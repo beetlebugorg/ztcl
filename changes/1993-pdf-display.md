@@ -1,0 +1,1 @@
+- **Added:** `ztcl::pdf display` gives the display list of a page of a file: each fill, stroke, image, and glyph that a viewer draws, in order, with its paths, its colors as RGB, its opacity and blend mode, and the tree of the clips (#1993).

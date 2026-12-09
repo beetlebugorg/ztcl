@@ -75,6 +75,7 @@ Each command links to its page in the command reference, with each option, the e
 | [`ztcl::pdf open BYTES ?-password TEXT?`](https://beetlebug.org/ztcl/reference/ztcl-pdf/open/) | Reads a PDF file and gives the handle of its document. |
 | [`ztcl::pdf status DOC`](https://beetlebug.org/ztcl/reference/ztcl-pdf/status/) | Gives the facts of a file of `open`: its version, its count of pages and of objects, and how it was read. |
 | [`ztcl::pdf pageinfo DOC PAGE`](https://beetlebug.org/ztcl/reference/ztcl-pdf/pageinfo/) | Gives the size, the rotation, the boxes, and the label of a page of a file of `open`. |
+| [`ztcl::pdf display DOC PAGE ?-annotations BOOLEAN?`](https://beetlebug.org/ztcl/reference/ztcl-pdf/display/) | Gives the display list of a page: each fill, stroke, image, and glyph that a viewer draws, in order. |
 | [`ztcl::pdf extract DOC PAGE ?-format FORMAT? ?-box BOX? ?-annotations BOOLEAN?`](https://beetlebug.org/ztcl/reference/ztcl-pdf/extract/) | Gives the text of a page of a file of `open`, as one string or as its lines, words, or characters with their boxes. |
 | [`ztcl::pdf search DOC PATTERN ?-pages LIST? ?-nocase BOOLEAN? ?-regexp BOOLEAN? ?-limit COUNT?`](https://beetlebug.org/ztcl/reference/ztcl-pdf/search/) | Finds a text or a regular expression in the text of the pages of a file of `open`, and gives each match with its boxes. |
 | [`ztcl::pdf set DOC PATH VALUE ?-data BYTES?`](https://beetlebug.org/ztcl/reference/ztcl-pdf/set/) | Changes a value of a file of `open`: a key of a dictionary, an element of an array, or a whole object. |
@@ -174,6 +175,22 @@ set a [ztcl::pdf open $bytesA]
 set b [ztcl::pdf open $bytesB]
 ztcl::pdf insert $a [expr {[ztcl::pdf pages $a] + 1}] $b
 set merged [ztcl::pdf bytes $a -objectstreams 1]
+```
+
+## The display list
+
+`display` gives what a viewer draws on a page of a file of `open`, in order, with no pixels: each fill and stroke with its path as SVG path data, each image with its transform, and each glyph with its font, its code, and its transform, and the clips that hold them. The points are those of the page, with the transforms of the content applied. A program such as the canvas of ztk paints the list.
+
+```tcl
+set rd [ztcl::pdf open $bytes]
+foreach item [dict get [ztcl::pdf display $rd 1] items] {
+    switch [dict get $item type] {
+        fill   { puts "fill [dict get $item path] in [dict get $item color]" }
+        stroke { puts "stroke of width [dict get $item width]" }
+        image  { puts "image [dict get $item object] at [dict get $item matrix]" }
+        glyph  { puts "glyph [dict get $item text] of [dict get $item font]" }
+    }
+}
 ```
 
 ## Drawing on a file

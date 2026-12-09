@@ -1,0 +1,990 @@
+//! The display list of a page (ISO 32000-2, 8): the interpreter of the
+//! operators of the content that draw, with the graphics state, form
+//! XObjects, and the appearances of the annotations. It gives each
+//! fill, stroke, image, and glyph in order, with no pixels: a viewer
+//! paints the list.
+//!
+//! The points of each path are in the default user space of the page,
+//! as `pageinfo` gives its boxes: the matrix of the content (`cm`) is
+//! applied when a point goes in the path, as PDF asks. A stroke keeps
+//! its width in that space: the width times the square root of the
+//! determinant of the matrix, which is exact for a matrix that scales
+//! both axes the same, and turns.
+//!
+//! The clips make a tree: each one has the clip around it as its
+//! parent, and an item names the innermost clip that holds it. `Q` goes
+//! back to the clip of its `q`.
+//!
+//! A color becomes RGB from DeviceGray, DeviceRGB, DeviceCMYK (with the
+//! simple formula of 10.4.2.3), ICCBased by its count of components,
+//! Indexed by its table, and CalGray, CalRGB, and Lab by their count.
+//! Separation and DeviceN give gray from their tints, and a pattern
+//! gives mid gray, until the functions and the shadings of the display
+//! come in. The opacities and the blend mode come from `gs`.
+//!
+//! A glyph is its code, its font, and its matrix (the text matrix times
+//! the font size, the scale, the rise, and the matrix of the content):
+//! a viewer draws the glyph of the font with that matrix.
+//!
+//! SPDX-License-Identifier: BSD-2-Clause
+
+const std = @import("std");
+const obj = @import("obj.zig");
+const content = @import("content.zig");
+const fonts = @import("fonts.zig");
+const Document = @import("doc.zig").Document;
+const Object = obj.Object;
+const Dict = obj.Dict;
+
+pub const Error = error{ OutOfMemory, TooLarge };
+
+/// The most operators of a page, forms included, and the most items and
+/// path segments.
+pub const max_ops = 1 << 23;
+pub const max_items = 1 << 21;
+pub const max_segs = 1 << 23;
+const max_form_depth = 12;
+const max_q = 256;
+
+pub const M = [6]f64;
+pub const identity: M = .{ 1, 0, 0, 1, 0, 0 };
+
+pub fn mul(m: M, n: M) M {
+    return .{
+        m[0] * n[0] + m[1] * n[2],        m[0] * n[1] + m[1] * n[3],
+        m[2] * n[0] + m[3] * n[2],        m[2] * n[1] + m[3] * n[3],
+        m[4] * n[0] + m[5] * n[2] + n[4], m[4] * n[1] + m[5] * n[3] + n[5],
+    };
+}
+
+fn apply(m: M, x: f64, y: f64) [2]f64 {
+    return .{ x * m[0] + y * m[2] + m[4], x * m[1] + y * m[3] + m[5] };
+}
+
+fn finite(m: M) bool {
+    for (m) |v| if (!std.math.isFinite(v) or @abs(v) > 1e9) return false;
+    return true;
+}
+
+pub const Seg = union(enum) {
+    move: [2]f64,
+    line: [2]f64,
+    curve: [6]f64,
+    close,
+};
+
+pub const Cap = enum { butt, round, square };
+pub const Join = enum { miter, round, bevel };
+
+pub const Stroke = struct {
+    width: f64,
+    cap: Cap,
+    join: Join,
+    miter: f64,
+    dash: []const f64,
+    phase: f64,
+};
+
+/// The blend modes of PDF (11.3.5), by name.
+pub const blend_modes = [_][]const u8{ "Normal", "Multiply", "Screen", "Overlay", "Darken", "Lighten", "ColorDodge", "ColorBurn", "HardLight", "SoftLight", "Difference", "Exclusion", "Hue", "Saturation", "Color", "Luminosity" };
+
+pub const Paint = struct {
+    rgb: [3]f32,
+    alpha: f32,
+    /// An index in `blend_modes`.
+    blend: u8,
+};
+
+pub const Image = struct {
+    /// The unit square of the image goes to the page by this matrix.
+    matrix: M,
+    width: u32,
+    height: u32,
+    /// The object of the image, or null for an inline image.
+    ref: ?obj.Ref,
+    /// An image mask paints the fill color where it is set.
+    mask: bool,
+};
+
+pub const Glyph = struct {
+    code: u32,
+    /// The text of the glyph, from the font, as UTF-8.
+    text: []const u8,
+    /// The font by `/BaseFont`, with no subset tag.
+    font: []const u8,
+    /// The object of the font dictionary, or null.
+    font_ref: ?obj.Ref,
+    /// The glyph space of 1000 units (or the matrix of a Type 3 font)
+    /// goes to the page by the matrix divided by 1000: here the matrix
+    /// is for a glyph of size 1.
+    matrix: M,
+    /// The render mode of `Tr`: 0 fill, 1 stroke, 2 both, 3 none, and 4
+    /// to 7 the same with a clip.
+    mode: u3,
+};
+
+pub const Kind = union(enum) {
+    fill: struct { path: []const Seg, evenodd: bool },
+    stroke: struct { path: []const Seg, style: Stroke },
+    image: Image,
+    glyph: Glyph,
+};
+
+pub const Item = struct {
+    kind: Kind,
+    paint: Paint,
+    /// The clip that holds it: 0 for none, else the index in `clips`
+    /// plus 1.
+    clip: u32,
+};
+
+pub const Clip = struct {
+    /// The clip around this one, as `Item.clip`.
+    parent: u32,
+    path: []const Seg,
+    evenodd: bool,
+};
+
+pub const List = struct {
+    items: []Item,
+    clips: []Clip,
+};
+
+const Space = union(enum) {
+    gray,
+    rgb,
+    cmyk,
+    /// The tints of Separation and DeviceN, as gray.
+    tint: u8,
+    indexed: struct { base: *const Space, hival: u32, table: []const u8 },
+    pattern,
+
+    fn count(s: Space) usize {
+        return switch (s) {
+            .gray, .indexed, .pattern => 1,
+            .rgb => 3,
+            .cmyk => 4,
+            .tint => |n| n,
+        };
+    }
+
+    fn toRgb(s: Space, v: []const f64) [3]f32 {
+        const c = struct {
+            fn f(x: f64) f32 {
+                return @floatCast(std.math.clamp(x, 0, 1));
+            }
+            fn at(vv: []const f64, i: usize) f64 {
+                return if (i < vv.len) vv[i] else 0;
+            }
+        };
+        return switch (s) {
+            .gray => .{ c.f(c.at(v, 0)), c.f(c.at(v, 0)), c.f(c.at(v, 0)) },
+            .rgb => .{ c.f(c.at(v, 0)), c.f(c.at(v, 1)), c.f(c.at(v, 2)) },
+            .cmyk => {
+                const k = c.at(v, 3);
+                return .{ c.f((1 - c.at(v, 0)) * (1 - k)), c.f((1 - c.at(v, 1)) * (1 - k)), c.f((1 - c.at(v, 2)) * (1 - k)) };
+            },
+            .tint => {
+                var t: f64 = 0;
+                for (v) |x| t = @max(t, x);
+                return .{ c.f(1 - t), c.f(1 - t), c.f(1 - t) };
+            },
+            .indexed => |ix| {
+                const i: usize = @intFromFloat(std.math.clamp(@round(c.at(v, 0)), 0, @as(f64, @floatFromInt(ix.hival))));
+                const n = ix.base.count();
+                var comp: [4]f64 = .{ 0, 0, 0, 0 };
+                for (0..n) |k| {
+                    const at = i * n + k;
+                    comp[k] = if (at < ix.table.len) @as(f64, @floatFromInt(ix.table[at])) / 255 else 0;
+                }
+                return ix.base.toRgb(comp[0..n]);
+            },
+            .pattern => .{ 0.5, 0.5, 0.5 },
+        };
+    }
+
+    fn initial(s: Space) [3]f32 {
+        return switch (s) {
+            .cmyk => .{ 0, 0, 0 },
+            .tint => .{ 0, 0, 0 },
+            else => s.toRgb(&.{0}),
+        };
+    }
+};
+
+const Gs = struct {
+    ctm: M = identity,
+    fill_space: Space = .gray,
+    stroke_space: Space = .gray,
+    fill: [3]f32 = .{ 0, 0, 0 },
+    stroke: [3]f32 = .{ 0, 0, 0 },
+    fill_alpha: f32 = 1,
+    stroke_alpha: f32 = 1,
+    blend: u8 = 0,
+    width: f64 = 1,
+    cap: Cap = .butt,
+    join: Join = .miter,
+    miter: f64 = 10,
+    dash: []const f64 = &.{},
+    phase: f64 = 0,
+    clip: u32 = 0,
+    // Text.
+    font: ?*fonts.Font = null,
+    font_ref: ?obj.Ref = null,
+    size: f64 = 0,
+    tc: f64 = 0,
+    tw: f64 = 0,
+    th: f64 = 1,
+    tl: f64 = 0,
+    rise: f64 = 0,
+    mode: u3 = 0,
+};
+
+const Ctx = struct {
+    d: *Document,
+    a: std.mem.Allocator,
+    items: std.ArrayList(Item) = .empty,
+    clips: std.ArrayList(Clip) = .empty,
+    ops: usize = 0,
+    segs: usize = 0,
+    font_cache: *std.AutoHashMapUnmanaged(u32, *fonts.Font),
+    forms: std.ArrayList(u32) = .empty,
+};
+
+fn num(o: Object) f64 {
+    return o.number() orelse 0;
+}
+
+fn nums(args: []const Object, comptime n: usize) ?[n]f64 {
+    if (args.len < n) return null;
+    var out: [n]f64 = undefined;
+    for (args[args.len - n ..], &out) |a, *o| o.* = a.number() orelse return null;
+    return out;
+}
+
+/// The numbers at the end of `args`, at most 32.
+fn tail(args: []const Object, buf: *[32]f64) []const f64 {
+    var n: usize = 0;
+    for (args) |a| if (a.number()) |x| {
+        if (n == buf.len) break;
+        buf[n] = x;
+        n += 1;
+    };
+    return buf[0..n];
+}
+
+fn resource(c: *Ctx, res: ?Dict, kind: []const u8, name: []const u8) ?Object {
+    const r = res orelse return null;
+    const sub = c.d.resolve(r.get(kind) orelse return null);
+    if (sub != .dict) return null;
+    return sub.dict.get(name);
+}
+
+fn fontOf(c: *Ctx, res: ?Dict, name: []const u8, ref_out: *?obj.Ref) ?*fonts.Font {
+    const fo = resource(c, res, "Font", name) orelse return null;
+    ref_out.* = if (fo == .ref) fo.ref else null;
+    if (fo == .ref) if (c.font_cache.get(fo.ref.num)) |f| return f;
+    const fd = c.d.resolve(fo);
+    if (fd != .dict) return null;
+    const f = fonts.load(c.d, c.a, fd.dict) catch return null;
+    if (fo == .ref) c.font_cache.put(c.a, fo.ref.num, f) catch {};
+    return f;
+}
+
+/// The color space of a name or an array (8.6), at a depth of at most 4.
+fn space(c: *Ctx, res: ?Dict, o0: Object, depth: usize) Error!Space {
+    var o = c.d.resolve(o0);
+    if (o == .name) {
+        const n = o.name;
+        if (std.mem.eql(u8, n, "DeviceGray") or std.mem.eql(u8, n, "G") or std.mem.eql(u8, n, "CalGray")) return .gray;
+        if (std.mem.eql(u8, n, "DeviceRGB") or std.mem.eql(u8, n, "RGB") or std.mem.eql(u8, n, "CalRGB")) return .rgb;
+        if (std.mem.eql(u8, n, "DeviceCMYK") or std.mem.eql(u8, n, "CMYK")) return .cmyk;
+        if (std.mem.eql(u8, n, "Pattern")) return .pattern;
+        const r = resource(c, res, "ColorSpace", n) orelse return .gray;
+        o = c.d.resolve(r);
+        if (o == .name) return if (depth < 4) space(c, null, o, depth + 1) else .gray;
+    }
+    if (o != .array or o.array.len == 0) return .gray;
+    const arr = o.array;
+    const fam = c.d.resolve(arr[0]);
+    if (fam != .name) return .gray;
+    const f = fam.name;
+    if (std.mem.eql(u8, f, "CalGray")) return .gray;
+    if (std.mem.eql(u8, f, "CalRGB") or std.mem.eql(u8, f, "Lab")) return .rgb;
+    if (std.mem.eql(u8, f, "Pattern")) return .pattern;
+    if (std.mem.eql(u8, f, "ICCBased") and arr.len >= 2) {
+        const s = c.d.resolve(arr[1]);
+        if (s == .stream) {
+            const n = c.d.resolve(s.stream.dict.get("N") orelse Object.null).number() orelse 3;
+            return switch (@as(i64, @intFromFloat(n))) {
+                1 => .gray,
+                4 => .cmyk,
+                else => .rgb,
+            };
+        }
+        return .rgb;
+    }
+    if (std.mem.eql(u8, f, "Separation")) return .{ .tint = 1 };
+    if (std.mem.eql(u8, f, "DeviceN") and arr.len >= 2) {
+        const names = c.d.resolve(arr[1]);
+        const n: usize = if (names == .array) names.array.len else 1;
+        return .{ .tint = @intCast(std.math.clamp(n, 1, 32)) };
+    }
+    if ((std.mem.eql(u8, f, "Indexed") or std.mem.eql(u8, f, "I")) and arr.len >= 4 and depth < 4) {
+        const base = try c.a.create(Space);
+        base.* = try space(c, res, arr[1], depth + 1);
+        if (base.* == .indexed or base.* == .pattern) base.* = .rgb;
+        const hival: u32 = @intFromFloat(std.math.clamp(c.d.resolve(arr[2]).number() orelse 0, 0, 255));
+        const t = c.d.resolve(arr[3]);
+        const table: []const u8 = switch (t) {
+            .string => |s| s,
+            .stream => |s| c.d.streamDataIn(c.a, s) catch "",
+            else => "",
+        };
+        return .{ .indexed = .{ .base = base, .hival = hival, .table = table } };
+    }
+    return .gray;
+}
+
+fn blendIndex(o: Object) ?u8 {
+    const n = switch (o) {
+        .name => |s| s,
+        .array => |a| if (a.len > 0 and a[0] == .name) a[0].name else return null,
+        else => return null,
+    };
+    for (blend_modes, 0..) |b, i| if (std.mem.eql(u8, b, n)) return @intCast(i);
+    if (std.mem.eql(u8, n, "Compatible")) return 0;
+    return null;
+}
+
+/// `gs`: the entries of an ExtGState that draw (8.4.5).
+fn extGState(c: *Ctx, res: ?Dict, gs: *Gs, name: []const u8) Error!void {
+    const o = c.d.resolve(resource(c, res, "ExtGState", name) orelse return);
+    if (o != .dict) return;
+    const e = o.dict;
+    if (e.get("ca")) |v| if (c.d.resolve(v).number()) |x| {
+        gs.fill_alpha = @floatCast(std.math.clamp(x, 0, 1));
+    };
+    if (e.get("CA")) |v| if (c.d.resolve(v).number()) |x| {
+        gs.stroke_alpha = @floatCast(std.math.clamp(x, 0, 1));
+    };
+    if (e.get("BM")) |v| if (blendIndex(c.d.resolve(v))) |b| {
+        gs.blend = b;
+    };
+    if (e.get("LW")) |v| if (c.d.resolve(v).number()) |x| {
+        if (x >= 0) gs.width = x;
+    };
+    if (e.get("LC")) |v| if (c.d.resolve(v).number()) |x| {
+        gs.cap = capOf(x);
+    };
+    if (e.get("LJ")) |v| if (c.d.resolve(v).number()) |x| {
+        gs.join = joinOf(x);
+    };
+    if (e.get("ML")) |v| if (c.d.resolve(v).number()) |x| {
+        if (x >= 1) gs.miter = x;
+    };
+    if (e.get("D")) |v| {
+        const dv = c.d.resolve(v);
+        if (dv == .array and dv.array.len == 2) try setDash(c, gs, c.d.resolve(dv.array[0]), c.d.resolve(dv.array[1]));
+    }
+}
+
+fn capOf(x: f64) Cap {
+    return switch (@as(i64, @intFromFloat(std.math.clamp(x, 0, 2)))) {
+        1 => .round,
+        2 => .square,
+        else => .butt,
+    };
+}
+
+fn joinOf(x: f64) Join {
+    return switch (@as(i64, @intFromFloat(std.math.clamp(x, 0, 2)))) {
+        1 => .round,
+        2 => .bevel,
+        else => .miter,
+    };
+}
+
+fn setDash(c: *Ctx, gs: *Gs, arr: Object, phase: Object) Error!void {
+    if (arr != .array) return;
+    var out: std.ArrayList(f64) = .empty;
+    var sum: f64 = 0;
+    for (arr.array) |x| {
+        const v = c.d.resolve(x).number() orelse return;
+        if (v < 0 or out.items.len == 32) return;
+        sum += v;
+        try out.append(c.a, v);
+    }
+    // All zeros is a solid line.
+    gs.dash = if (sum > 0) out.items else &.{};
+    gs.phase = phase.number() orelse 0;
+}
+
+fn add(c: *Ctx, kind: Kind, paint: Paint, clip: u32) Error!void {
+    if (c.items.items.len >= max_items) return error.TooLarge;
+    try c.items.append(c.a, .{ .kind = kind, .paint = paint, .clip = clip });
+}
+
+fn scaleOf(m: M) f64 {
+    return @sqrt(@abs(m[0] * m[3] - m[1] * m[2]));
+}
+
+/// Runs a content stream.
+fn run(c: *Ctx, data: []const u8, res: ?Dict, gs0: Gs, depth: usize) Error!void {
+    var stack: std.ArrayList(Gs) = .empty;
+    var gs = gs0;
+    var tm: M = identity;
+    var tlm: M = identity;
+    var path: std.ArrayList(Seg) = .empty;
+    var cur: [2]f64 = .{ 0, 0 };
+    var start: [2]f64 = .{ 0, 0 };
+    var pending_clip: ?bool = null;
+    var r = content.Reader.init(c.a, data);
+    while (r.next()) |op| {
+        c.ops += 1;
+        if (c.ops > max_ops) return;
+        const n = op.name;
+        const args = op.args;
+        if (n.len == 0 or n.len > 3) continue;
+        // Path construction (8.5.2).
+        if (n.len <= 2) {
+            const seg: ?Seg = switch (n[0]) {
+                'm' => if (n.len == 1) if (nums(args, 2)) |v| blk: {
+                    cur = apply(gs.ctm, v[0], v[1]);
+                    start = cur;
+                    break :blk Seg{ .move = cur };
+                } else null else null,
+                'l' => if (n.len == 1) if (nums(args, 2)) |v| blk: {
+                    cur = apply(gs.ctm, v[0], v[1]);
+                    break :blk Seg{ .line = cur };
+                } else null else null,
+                'c' => if (n.len == 1) if (nums(args, 6)) |v| blk: {
+                    const p1 = apply(gs.ctm, v[0], v[1]);
+                    const p2 = apply(gs.ctm, v[2], v[3]);
+                    const p3 = apply(gs.ctm, v[4], v[5]);
+                    const s: Seg = .{ .curve = .{ p1[0], p1[1], p2[0], p2[1], p3[0], p3[1] } };
+                    cur = p3;
+                    break :blk s;
+                } else null else null,
+                'v' => if (n.len == 1) if (nums(args, 4)) |v| blk: {
+                    const p2 = apply(gs.ctm, v[0], v[1]);
+                    const p3 = apply(gs.ctm, v[2], v[3]);
+                    const s: Seg = .{ .curve = .{ cur[0], cur[1], p2[0], p2[1], p3[0], p3[1] } };
+                    cur = p3;
+                    break :blk s;
+                } else null else null,
+                'y' => if (n.len == 1) if (nums(args, 4)) |v| blk: {
+                    const p1 = apply(gs.ctm, v[0], v[1]);
+                    const p3 = apply(gs.ctm, v[2], v[3]);
+                    const s: Seg = .{ .curve = .{ p1[0], p1[1], p3[0], p3[1], p3[0], p3[1] } };
+                    cur = p3;
+                    break :blk s;
+                } else null else null,
+                'h' => if (n.len == 1) blk: {
+                    cur = start;
+                    break :blk Seg.close;
+                } else null,
+                else => null,
+            };
+            if (seg) |s| {
+                c.segs += 1;
+                if (c.segs > max_segs) return error.TooLarge;
+                try path.append(c.a, s);
+                continue;
+            }
+            if (std.mem.eql(u8, n, "re")) {
+                if (nums(args, 4)) |v| {
+                    const pts = [4][2]f64{ apply(gs.ctm, v[0], v[1]), apply(gs.ctm, v[0] + v[2], v[1]), apply(gs.ctm, v[0] + v[2], v[1] + v[3]), apply(gs.ctm, v[0], v[1] + v[3]) };
+                    c.segs += 5;
+                    if (c.segs > max_segs) return error.TooLarge;
+                    try path.appendSlice(c.a, &.{ .{ .move = pts[0] }, .{ .line = pts[1] }, .{ .line = pts[2] }, .{ .line = pts[3] }, .close });
+                    cur = pts[0];
+                    start = pts[0];
+                }
+                continue;
+            }
+        }
+        // Path painting (8.5.3).
+        const paint_op: ?struct { fill: bool, stroke: bool, evenodd: bool, close: bool } = if (n.len <= 2) switch (n[0]) {
+            'f', 'F' => if (n.len == 1) .{ .fill = true, .stroke = false, .evenodd = false, .close = false } else if (n[1] == '*') .{ .fill = true, .stroke = false, .evenodd = true, .close = false } else null,
+            'S' => if (n.len == 1) .{ .fill = false, .stroke = true, .evenodd = false, .close = false } else null,
+            's' => if (n.len == 1) .{ .fill = false, .stroke = true, .evenodd = false, .close = true } else null,
+            'B' => if (n.len == 1) .{ .fill = true, .stroke = true, .evenodd = false, .close = false } else if (n[1] == '*') .{ .fill = true, .stroke = true, .evenodd = true, .close = false } else null,
+            'b' => if (n.len == 1) .{ .fill = true, .stroke = true, .evenodd = false, .close = true } else if (n[1] == '*') .{ .fill = true, .stroke = true, .evenodd = true, .close = true } else null,
+            'n' => if (n.len == 1) .{ .fill = false, .stroke = false, .evenodd = false, .close = false } else null,
+            else => null,
+        } else null;
+        if (paint_op) |po| {
+            if (po.close) try path.append(c.a, .close);
+            const segs = path.items;
+            if (segs.len > 0) {
+                if (po.fill) try add(c, .{ .fill = .{ .path = segs, .evenodd = po.evenodd } }, .{ .rgb = gs.fill, .alpha = gs.fill_alpha, .blend = gs.blend }, gs.clip);
+                if (po.stroke) try add(c, .{ .stroke = .{ .path = segs, .style = .{
+                    .width = gs.width * scaleOf(gs.ctm),
+                    .cap = gs.cap,
+                    .join = gs.join,
+                    .miter = gs.miter,
+                    .dash = try scaled(c, gs.dash, scaleOf(gs.ctm)),
+                    .phase = gs.phase * scaleOf(gs.ctm),
+                } } }, .{ .rgb = gs.stroke, .alpha = gs.stroke_alpha, .blend = gs.blend }, gs.clip);
+                if (pending_clip) |eo| {
+                    try c.clips.append(c.a, .{ .parent = gs.clip, .path = segs, .evenodd = eo });
+                    gs.clip = @intCast(c.clips.items.len);
+                }
+            }
+            pending_clip = null;
+            path = .empty;
+            continue;
+        }
+        switch (n[0]) {
+            'W' => if (n.len == 1) {
+                pending_clip = false;
+            } else if (n.len == 2 and n[1] == '*') {
+                pending_clip = true;
+            },
+            'q' => if (n.len == 1 and stack.items.len < max_q) try stack.append(c.a, gs),
+            'Q' => if (n.len == 1) {
+                if (stack.pop()) |g| gs = g;
+            },
+            'c' => if (std.mem.eql(u8, n, "cm")) {
+                if (nums(args, 6)) |m| {
+                    const nc = mul(m, gs.ctm);
+                    if (finite(nc)) gs.ctm = nc;
+                }
+            } else if (std.mem.eql(u8, n, "cs")) {
+                if (args.len >= 1) {
+                    gs.fill_space = try space(c, res, args[args.len - 1], 0);
+                    gs.fill = gs.fill_space.initial();
+                }
+            },
+            'C' => if (std.mem.eql(u8, n, "CS")) {
+                if (args.len >= 1) {
+                    gs.stroke_space = try space(c, res, args[args.len - 1], 0);
+                    gs.stroke = gs.stroke_space.initial();
+                }
+            },
+            'g' => if (n.len == 1) {
+                if (nums(args, 1)) |v| {
+                    gs.fill_space = .gray;
+                    gs.fill = Space.toRgb(.gray, &v);
+                }
+            } else if (std.mem.eql(u8, n, "gs")) {
+                if (args.len >= 1 and args[args.len - 1] == .name) try extGState(c, res, &gs, args[args.len - 1].name);
+            },
+            'G' => if (n.len == 1) if (nums(args, 1)) |v| {
+                gs.stroke_space = .gray;
+                gs.stroke = Space.toRgb(.gray, &v);
+            },
+            'r' => if (std.mem.eql(u8, n, "rg")) if (nums(args, 3)) |v| {
+                gs.fill_space = .rgb;
+                gs.fill = Space.toRgb(.rgb, &v);
+            },
+            'R' => if (std.mem.eql(u8, n, "RG")) if (nums(args, 3)) |v| {
+                gs.stroke_space = .rgb;
+                gs.stroke = Space.toRgb(.rgb, &v);
+            },
+            'k' => if (n.len == 1) if (nums(args, 4)) |v| {
+                gs.fill_space = .cmyk;
+                gs.fill = Space.toRgb(.cmyk, &v);
+            },
+            'K' => if (n.len == 1) if (nums(args, 4)) |v| {
+                gs.stroke_space = .cmyk;
+                gs.stroke = Space.toRgb(.cmyk, &v);
+            },
+            's' => if (std.mem.eql(u8, n, "sc") or std.mem.eql(u8, n, "scn")) {
+                var buf: [32]f64 = undefined;
+                gs.fill = gs.fill_space.toRgb(tail(args, &buf));
+            },
+            'w' => if (n.len == 1) if (nums(args, 1)) |v| {
+                if (v[0] >= 0) gs.width = v[0];
+            },
+            'J' => if (n.len == 1) if (nums(args, 1)) |v| {
+                gs.cap = capOf(v[0]);
+            },
+            'j' => if (n.len == 1) if (nums(args, 1)) |v| {
+                gs.join = joinOf(v[0]);
+            },
+            'M' => if (n.len == 1) if (nums(args, 1)) |v| {
+                if (v[0] >= 1) gs.miter = v[0];
+            },
+            'd' => if (n.len == 1 and args.len >= 2) {
+                try setDash(c, &gs, args[args.len - 2], args[args.len - 1]);
+            },
+            'B' => if (std.mem.eql(u8, n, "BT")) {
+                tm = identity;
+                tlm = identity;
+            } else if (std.mem.eql(u8, n, "BI")) {
+                if (args.len >= 1 and args[args.len - 1] == .dict) {
+                    const dd = args[args.len - 1].dict;
+                    const w = c.d.resolve(dd.get("W") orelse dd.get("Width") orelse Object.null).number() orelse 0;
+                    const h = c.d.resolve(dd.get("H") orelse dd.get("Height") orelse Object.null).number() orelse 0;
+                    const im = c.d.resolve(dd.get("IM") orelse dd.get("ImageMask") orelse Object.null);
+                    try addImage(c, gs, w, h, null, im == .boolean and im.boolean);
+                }
+            },
+            'S' => if (std.mem.eql(u8, n, "SC") or std.mem.eql(u8, n, "SCN")) {
+                var buf: [32]f64 = undefined;
+                gs.stroke = gs.stroke_space.toRgb(tail(args, &buf));
+            },
+            'T' => {
+                if (n.len != 2) continue;
+                switch (n[1]) {
+                    'f' => if (args.len >= 2 and args[args.len - 2] == .name) {
+                        gs.font = fontOf(c, res, args[args.len - 2].name, &gs.font_ref);
+                        gs.size = num(args[args.len - 1]);
+                    },
+                    'c' => if (nums(args, 1)) |v| {
+                        gs.tc = v[0];
+                    },
+                    'w' => if (nums(args, 1)) |v| {
+                        gs.tw = v[0];
+                    },
+                    'z' => if (nums(args, 1)) |v| {
+                        gs.th = v[0] / 100;
+                    },
+                    'L' => if (nums(args, 1)) |v| {
+                        gs.tl = v[0];
+                    },
+                    's' => if (nums(args, 1)) |v| {
+                        gs.rise = v[0];
+                    },
+                    'r' => if (nums(args, 1)) |v| {
+                        gs.mode = @intFromFloat(std.math.clamp(v[0], 0, 7));
+                    },
+                    'd', 'D' => if (nums(args, 2)) |v| {
+                        if (n[1] == 'D') gs.tl = -v[1];
+                        tlm = mul(.{ 1, 0, 0, 1, v[0], v[1] }, tlm);
+                        tm = tlm;
+                    },
+                    'm' => if (nums(args, 6)) |m| {
+                        if (finite(m)) {
+                            tlm = m;
+                            tm = m;
+                        }
+                    },
+                    '*' => {
+                        tlm = mul(.{ 1, 0, 0, 1, 0, -gs.tl }, tlm);
+                        tm = tlm;
+                    },
+                    'j' => if (args.len >= 1 and args[args.len - 1] == .string) {
+                        try show(c, &gs, &tm, args[args.len - 1].string);
+                    },
+                    'J' => if (args.len >= 1 and args[args.len - 1] == .array) {
+                        for (args[args.len - 1].array) |item| switch (item) {
+                            .string => |s| try show(c, &gs, &tm, s),
+                            .int, .real => tm = mul(.{ 1, 0, 0, 1, -num(item) / 1000 * gs.size * gs.th, 0 }, tm),
+                            else => {},
+                        };
+                    },
+                    else => {},
+                }
+            },
+            '\'', '"' => if (n.len == 1) {
+                if (n[0] == '"') if (args.len >= 3) {
+                    gs.tw = num(args[args.len - 3]);
+                    gs.tc = num(args[args.len - 2]);
+                };
+                tlm = mul(.{ 1, 0, 0, 1, 0, -gs.tl }, tlm);
+                tm = tlm;
+                if (args.len >= 1 and args[args.len - 1] == .string) try show(c, &gs, &tm, args[args.len - 1].string);
+            },
+            'D' => if (std.mem.eql(u8, n, "Do") and args.len >= 1 and args[args.len - 1] == .name) {
+                try xobject(c, res, gs, args[args.len - 1].name, depth);
+            },
+            else => {},
+        }
+    }
+}
+
+fn scaled(c: *Ctx, dash: []const f64, k: f64) Error![]const f64 {
+    if (dash.len == 0) return &.{};
+    const out = try c.a.alloc(f64, dash.len);
+    for (dash, out) |x, *o| o.* = x * k;
+    return out;
+}
+
+fn addImage(c: *Ctx, gs: Gs, w: f64, h: f64, ref: ?obj.Ref, mask: bool) Error!void {
+    const wi: u32 = @intFromFloat(std.math.clamp(w, 0, 1 << 30));
+    const hi: u32 = @intFromFloat(std.math.clamp(h, 0, 1 << 30));
+    try add(c, .{ .image = .{ .matrix = gs.ctm, .width = wi, .height = hi, .ref = ref, .mask = mask } }, .{ .rgb = gs.fill, .alpha = gs.fill_alpha, .blend = gs.blend }, gs.clip);
+}
+
+/// `Do`: an image, or the content of a form with its matrix, its box
+/// as a clip, and its resources.
+fn xobject(c: *Ctx, res: ?Dict, gs: Gs, name: []const u8, depth: usize) Error!void {
+    const fo = resource(c, res, "XObject", name) orelse return;
+    return xobjectOf(c, res, gs, fo, depth);
+}
+
+fn xobjectOf(c: *Ctx, res: ?Dict, gs: Gs, fo: Object, depth: usize) Error!void {
+    if (depth >= max_form_depth) return;
+    if (fo == .ref) {
+        for (c.forms.items) |n| if (n == fo.ref.num) return;
+    }
+    const x = c.d.resolve(fo);
+    if (x != .stream) return;
+    const sd = x.stream.dict;
+    const st = c.d.resolve(sd.get("Subtype") orelse Object.null);
+    if (st.isName("Image")) {
+        const w = c.d.resolve(sd.get("Width") orelse Object.null).number() orelse 0;
+        const h = c.d.resolve(sd.get("Height") orelse Object.null).number() orelse 0;
+        const im = c.d.resolve(sd.get("ImageMask") orelse Object.null);
+        return addImage(c, gs, w, h, if (fo == .ref) fo.ref else null, im == .boolean and im.boolean);
+    }
+    if (!st.isName("Form")) return;
+    const data = c.d.streamDataIn(c.a, x.stream) catch return;
+    var g = gs;
+    const mo = c.d.resolve(sd.get("Matrix") orelse Object.null);
+    if (mo == .array and mo.array.len == 6) {
+        var m: M = undefined;
+        for (mo.array, &m) |v, *o| o.* = c.d.resolve(v).number() orelse 0;
+        const nc = mul(m, g.ctm);
+        if (finite(nc)) g.ctm = nc;
+    }
+    const bb = c.d.resolve(sd.get("BBox") orelse Object.null);
+    if (bb == .array and bb.array.len == 4) {
+        var b: [4]f64 = undefined;
+        for (bb.array, &b) |v, *o| o.* = c.d.resolve(v).number() orelse 0;
+        const pts = [4][2]f64{ apply(g.ctm, b[0], b[1]), apply(g.ctm, b[2], b[1]), apply(g.ctm, b[2], b[3]), apply(g.ctm, b[0], b[3]) };
+        const segs = try c.a.dupe(Seg, &.{ .{ .move = pts[0] }, .{ .line = pts[1] }, .{ .line = pts[2] }, .{ .line = pts[3] }, .close });
+        try c.clips.append(c.a, .{ .parent = g.clip, .path = segs, .evenodd = false });
+        g.clip = @intCast(c.clips.items.len);
+    }
+    const fr = c.d.resolve(sd.get("Resources") orelse Object.null);
+    try c.forms.append(c.a, if (fo == .ref) fo.ref.num else std.math.maxInt(u32));
+    defer _ = c.forms.pop();
+    try run(c, data, if (fr == .dict) fr.dict else res, g, depth + 1);
+}
+
+/// The glyphs of a string, and the advance of each (9.4.4).
+fn show(c: *Ctx, gs: *Gs, tm: *M, s: []const u8) Error!void {
+    const f = gs.font orelse return;
+    var i: usize = 0;
+    while (i < s.len) {
+        const g = f.next(s[i..]);
+        i += g.len;
+        const trm = mul(.{ gs.size * gs.th, 0, 0, gs.size, 0, gs.rise }, mul(tm.*, gs.ctm));
+        if (gs.mode != 3 and gs.mode != 7 and finite(trm)) {
+            var utf: std.ArrayList(u8) = .empty;
+            for (g.text) |cp| {
+                var b: [4]u8 = undefined;
+                const len = std.unicode.utf8Encode(cp, &b) catch continue;
+                try utf.appendSlice(c.a, b[0..len]);
+            }
+            const paint: Paint = if (gs.mode == 1 or gs.mode == 5)
+                .{ .rgb = gs.stroke, .alpha = gs.stroke_alpha, .blend = gs.blend }
+            else
+                .{ .rgb = gs.fill, .alpha = gs.fill_alpha, .blend = gs.blend };
+            try add(c, .{ .glyph = .{ .code = g.code, .text = utf.items, .font = f.name, .font_ref = gs.font_ref, .matrix = trm, .mode = gs.mode } }, paint, gs.clip);
+        }
+        if (f.vertical) {
+            tm.* = mul(.{ 1, 0, 0, 1, 0, -(gs.size + gs.tc + (if (g.space) gs.tw else 0)) }, tm.*);
+        } else {
+            const tx = (g.width * gs.size + gs.tc + (if (g.space) gs.tw else 0)) * gs.th;
+            tm.* = mul(.{ 1, 0, 0, 1, tx, 0 }, tm.*);
+        }
+    }
+}
+
+fn pageContent(d: *Document, a: std.mem.Allocator, pd: Dict) Error![]const u8 {
+    const co = d.resolve(pd.get("Contents") orelse return "");
+    switch (co) {
+        .stream => |s| return d.streamDataIn(a, s) catch "",
+        .array => |arr| {
+            var out: std.ArrayList(u8) = .empty;
+            for (arr) |part| {
+                const p = d.resolve(part);
+                if (p != .stream) continue;
+                const data = d.streamDataIn(a, p.stream) catch continue;
+                if (out.items.len + data.len > d.opts.max_stream) return error.TooLarge;
+                try out.appendSlice(a, data);
+                try out.append(a, '\n');
+            }
+            return out.items;
+        },
+        else => return "",
+    }
+}
+
+/// The normal appearance of each annotation that a viewer shows, as a
+/// form on its `/Rect` (12.5.5).
+fn annotations(c: *Ctx, pd: Dict) Error!void {
+    const ao = c.d.resolve(pd.get("Annots") orelse return);
+    if (ao != .array) return;
+    for (ao.array) |aref| {
+        const an = c.d.resolve(aref);
+        if (an != .dict) continue;
+        const ad = an.dict;
+        const sub = c.d.resolve(ad.get("Subtype") orelse Object.null);
+        if (sub.isName("Popup")) continue;
+        const fl = c.d.resolve(ad.get("F") orelse Object.null).number() orelse 0;
+        const flags: i64 = @intFromFloat(fl);
+        // Invisible, hidden, or no view.
+        if (flags & (1 | 2 | 32) != 0) continue;
+        const ap = c.d.resolve(ad.get("AP") orelse continue);
+        if (ap != .dict) continue;
+        // The appearance, by its reference when it has one, so that a
+        // loop of forms stops.
+        var nref = ap.dict.get("N") orelse continue;
+        var nobj = c.d.resolve(nref);
+        if (nobj == .dict) {
+            const as = c.d.resolve(ad.get("AS") orelse continue);
+            if (as != .name) continue;
+            nref = nobj.dict.get(as.name) orelse continue;
+            nobj = c.d.resolve(nref);
+        }
+        if (nobj != .stream) continue;
+        const ro = c.d.resolve(ad.get("Rect") orelse continue);
+        if (ro != .array or ro.array.len != 4) continue;
+        var rect: [4]f64 = undefined;
+        for (ro.array, &rect) |v, *o| o.* = c.d.resolve(v).number() orelse 0;
+        const bo = c.d.resolve(nobj.stream.dict.get("BBox") orelse continue);
+        if (bo != .array or bo.array.len != 4) continue;
+        var bb: [4]f64 = undefined;
+        for (bo.array, &bb) |v, *o| o.* = c.d.resolve(v).number() orelse 0;
+        var fm: M = identity;
+        const mo = c.d.resolve(nobj.stream.dict.get("Matrix") orelse Object.null);
+        if (mo == .array and mo.array.len == 6) for (mo.array, &fm) |v, *o| {
+            o.* = c.d.resolve(v).number() orelse 0;
+        };
+        // The box of the form, through its matrix, maps on the rect
+        // (12.5.5, algorithm 8.1).
+        const pts = [4][2]f64{ apply(fm, bb[0], bb[1]), apply(fm, bb[2], bb[1]), apply(fm, bb[0], bb[3]), apply(fm, bb[2], bb[3]) };
+        var t: [4]f64 = .{ pts[0][0], pts[0][1], pts[0][0], pts[0][1] };
+        for (pts[1..]) |p| {
+            t[0] = @min(t[0], p[0]);
+            t[1] = @min(t[1], p[1]);
+            t[2] = @max(t[2], p[0]);
+            t[3] = @max(t[3], p[1]);
+        }
+        const tw = t[2] - t[0];
+        const th = t[3] - t[1];
+        if (tw == 0 or th == 0) continue;
+        const sx = (rect[2] - rect[0]) / tw;
+        const sy = (rect[3] - rect[1]) / th;
+        const a: M = .{ sx, 0, 0, sy, rect[0] - t[0] * sx, rect[1] - t[1] * sy };
+        if (!finite(a)) continue;
+        try xobjectOf(c, null, .{ .ctm = a }, nref, 0);
+    }
+}
+
+/// The display list of page `index` (from 0). With `annots`, the
+/// appearances of the annotations come after the content.
+pub fn page(d: *Document, a: std.mem.Allocator, index: usize, cache: *std.AutoHashMapUnmanaged(u32, *fonts.Font), annots: bool) Error!List {
+    const pages = d.pageList() catch return .{ .items = &.{}, .clips = &.{} };
+    if (index >= pages.len) return .{ .items = &.{}, .clips = &.{} };
+    const p = pages[index];
+    var c: Ctx = .{ .d = d, .a = a, .font_cache = cache };
+    const data = try pageContent(d, a, p.dict);
+    const ro = if (p.resources) |r| d.resolve(r) else Object.null;
+    try run(&c, data, if (ro == .dict) ro.dict else null, .{}, 0);
+    if (annots) try annotations(&c, p.dict);
+    return .{ .items = c.items.items, .clips = c.clips.items };
+}
+
+const testing = std.testing;
+
+fn testPdf(a: std.mem.Allocator, body: []const u8) ![]u8 {
+    var b: std.ArrayList(u8) = .empty;
+    try b.appendSlice(a, "%PDF-1.7\n");
+    var offs: [8]usize = undefined;
+    offs[1] = b.items.len;
+    try b.appendSlice(a, "1 0 obj << /Type /Catalog /Pages 2 0 R >> endobj\n");
+    offs[2] = b.items.len;
+    try b.appendSlice(a, "2 0 obj << /Type /Pages /Kids [3 0 R] /Count 1 >> endobj\n");
+    offs[3] = b.items.len;
+    try b.appendSlice(a, "3 0 obj << /Type /Page /Parent 2 0 R /MediaBox [0 0 300 300] /Contents 4 0 R /Resources << /Font << /F1 5 0 R >> /XObject << /X1 6 0 R /Im 7 0 R >> /ExtGState << /G1 << /ca 0.5 /CA 0.25 /BM /Multiply /LW 4 >> >> /ColorSpace << /CS0 [/Indexed /DeviceRGB 2 <ff000000ff000000ff>] /CS1 [/Separation /Spot /DeviceCMYK 0 0 R] >> >> >> endobj\n");
+    offs[4] = b.items.len;
+    try b.print(a, "4 0 obj << /Length {d} >> stream\n{s}\nendstream endobj\n", .{ body.len, body });
+    offs[5] = b.items.len;
+    try b.appendSlice(a, "5 0 obj << /Type /Font /Subtype /Type1 /BaseFont /Helvetica >> endobj\n");
+    offs[6] = b.items.len;
+    const form_src = "BT /F1 10 Tf 0 0 Td (ab) Tj ET";
+    try b.print(a, "6 0 obj << /Type /XObject /Subtype /Form /BBox [0 0 100 100] /Matrix [1 0 0 1 50 50] /Length {d} >> stream\n{s}\nendstream endobj\n", .{ form_src.len, form_src });
+    offs[7] = b.items.len;
+    try b.appendSlice(a, "7 0 obj << /Type /XObject /Subtype /Image /Width 4 /Height 2 /ColorSpace /DeviceGray /BitsPerComponent 8 /Length 8 >> stream\n01234567\nendstream endobj\n");
+    const xref = b.items.len;
+    try b.appendSlice(a, "xref\n0 8\n0000000000 65535 f \n");
+    for (1..8) |i| try b.print(a, "{d:0>10} 00000 n \n", .{offs[i]});
+    try b.print(a, "trailer << /Size 8 /Root 1 0 R >>\nstartxref\n{d}\n%%EOF\n", .{xref});
+    return b.items;
+}
+
+fn listOf(a: std.mem.Allocator, body: []const u8) !struct { d: *Document, l: List } {
+    const d = try Document.open(testing.allocator, try testPdf(a, body), .{});
+    var cache: std.AutoHashMapUnmanaged(u32, *fonts.Font) = .empty;
+    return .{ .d = d, .l = try page(d, d.arena(), 0, &cache, true) };
+}
+
+test "fills, strokes, the matrix, and the width of a stroke" {
+    var arena = std.heap.ArenaAllocator.init(testing.allocator);
+    defer arena.deinit();
+    const r = try listOf(arena.allocator(), "1 0 0 rg 10 10 m 20 10 l 20 20 l h f 2 0 0 2 0 0 cm 0 0 1 RG 3 w 1 J 2 j [2 1] 0 d 5 5 10 10 re S");
+    defer r.d.deinit();
+    try testing.expectEqual(@as(usize, 2), r.l.items.len);
+    const f = r.l.items[0];
+    try testing.expectEqual([3]f32{ 1, 0, 0 }, f.paint.rgb);
+    try testing.expectEqual(@as(usize, 4), f.kind.fill.path.len);
+    try testing.expectEqual([2]f64{ 20, 20 }, f.kind.fill.path[2].line);
+    const s = r.l.items[1].kind.stroke;
+    try testing.expectEqual([2]f64{ 10, 10 }, s.path[0].move);
+    try testing.expectEqual([2]f64{ 30, 30 }, s.path[2].line);
+    try testing.expectEqual(@as(f64, 6), s.style.width);
+    try testing.expectEqual(Cap.round, s.style.cap);
+    try testing.expectEqual(Join.bevel, s.style.join);
+    try testing.expectEqualSlices(f64, &.{ 4, 2 }, s.style.dash);
+}
+
+test "clips nest and end at Q, and a form clips to its box" {
+    var arena = std.heap.ArenaAllocator.init(testing.allocator);
+    defer arena.deinit();
+    const r = try listOf(arena.allocator(), "q 0 0 50 50 re W n q 10 10 m 40 10 l 40 40 l h W* n 0 0 100 100 re f Q 0 0 1 1 re f Q 0 0 2 2 re f /X1 Do");
+    defer r.d.deinit();
+    try testing.expectEqual(@as(usize, 3), r.l.clips.len);
+    try testing.expectEqual(@as(u32, 0), r.l.clips[0].parent);
+    try testing.expectEqual(@as(u32, 1), r.l.clips[1].parent);
+    try testing.expect(r.l.clips[1].evenodd);
+    try testing.expectEqual(@as(u32, 2), r.l.items[0].clip);
+    try testing.expectEqual(@as(u32, 1), r.l.items[1].clip);
+    try testing.expectEqual(@as(u32, 0), r.l.items[2].clip);
+    // The form: its box at 50 50, and its two glyphs in it.
+    try testing.expectEqual([2]f64{ 150, 150 }, r.l.clips[2].path[2].line);
+    try testing.expectEqual(@as(usize, 5), r.l.items.len);
+    const g = r.l.items[3];
+    try testing.expectEqual(@as(u32, 3), g.clip);
+    try testing.expectEqualStrings("a", g.kind.glyph.text);
+    try testing.expectEqualStrings("Helvetica", g.kind.glyph.font);
+    try testing.expectEqual(M{ 10, 0, 0, 10, 50, 50 }, g.kind.glyph.matrix);
+    // b comes after a: the width of a in Helvetica is 0.556.
+    try testing.expectApproxEqAbs(@as(f64, 55.56), r.l.items[4].kind.glyph.matrix[4], 1e-9);
+}
+
+test "colors of each space, ExtGState, and images" {
+    var arena = std.heap.ArenaAllocator.init(testing.allocator);
+    defer arena.deinit();
+    const r = try listOf(arena.allocator(), "0 0 0 1 k 0 0 1 1 re f /CS0 cs 2 sc 0 0 1 1 re f /CS1 cs 0.25 scn 0 0 1 1 re f /G1 gs 0 0 1 1 re B q 10 0 0 20 5 5 cm /Im Do Q BI /W 2 /H 3 /IM true ID \x00\x00\x00 EI");
+    defer r.d.deinit();
+    const it = r.l.items;
+    try testing.expectEqual([3]f32{ 0, 0, 0 }, it[0].paint.rgb);
+    try testing.expectEqual([3]f32{ 0, 0, 1 }, it[1].paint.rgb);
+    try testing.expectEqual([3]f32{ 0.75, 0.75, 0.75 }, it[2].paint.rgb);
+    try testing.expectEqual(@as(f32, 0.5), it[3].paint.alpha);
+    try testing.expectEqual(@as(f32, 0.25), it[4].paint.alpha);
+    try testing.expectEqualStrings("Multiply", blend_modes[it[3].paint.blend]);
+    try testing.expectEqual(@as(f64, 4), it[4].kind.stroke.style.width);
+    const im = it[5].kind.image;
+    try testing.expectEqual(M{ 10, 0, 0, 20, 5, 5 }, im.matrix);
+    try testing.expectEqual(@as(u32, 4), im.width);
+    try testing.expectEqual(@as(u32, 7), im.ref.?.num);
+    try testing.expect(it[6].kind.image.mask);
+    try testing.expect(it[6].kind.image.ref == null);
+}
+
+test "damaged content gives items or none, and no crash" {
+    for ([_][]const u8{ "", "f S B n W", "0 0 m 1e308 1e308 l 1e308 0 0 1e308 0 0 cm 0 0 1 1 re f", "/X1 Do /X1 Do q q q Q Q Q Q Q", "/CS9 cs 1 2 3 4 5 6 sc /CS0 cs -5 sc 99 sc f", "/G9 gs [1 -1] 0 d [0 0] 0 d 1e9 w -1 J 9 j 0 M", "BT /F1 12 Tf 7 Tr (x) Tj 3 Tr (y) Tj ET", "BI /W -5 /H 1e20 ID x EI" }) |body| {
+        var arena = std.heap.ArenaAllocator.init(testing.allocator);
+        defer arena.deinit();
+        const r = try listOf(arena.allocator(), body);
+        r.d.deinit();
+    }
+}

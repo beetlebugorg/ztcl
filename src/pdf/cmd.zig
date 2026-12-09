@@ -784,6 +784,145 @@ pub fn extract(it: *Interp, gpa: std.mem.Allocator, d: *Document, argv: []const 
     return value.wrapList(it.alloc(), items.items);
 }
 
+/// A number with at most 3 decimals and no trailing zeros.
+fn putNum(a: std.mem.Allocator, out: *std.ArrayList(u8), v: f64) Error!void {
+    var buf: [64]u8 = undefined;
+    var t: []const u8 = std.fmt.bufPrint(&buf, "{d:.3}", .{v}) catch "0";
+    if (std.mem.indexOfScalar(u8, t, '.') != null) {
+        t = std.mem.trimEnd(u8, t, "0");
+        t = std.mem.trimEnd(u8, t, ".");
+    }
+    if (std.mem.eql(u8, t, "-0")) t = "0";
+    try out.appendSlice(a, t);
+}
+
+/// A path of the display list as SVG path data.
+fn pathValue(it: *Interp, segs: []const pdf.display.Seg) Error!Value {
+    const a = it.alloc();
+    var out: std.ArrayList(u8) = .empty;
+    for (segs) |sg| {
+        if (out.items.len > 0) try out.append(a, ' ');
+        const pts: []const f64 = switch (sg) {
+            .move => |p| blk: {
+                try out.appendSlice(a, "M");
+                break :blk &p;
+            },
+            .line => |p| blk: {
+                try out.appendSlice(a, "L");
+                break :blk &p;
+            },
+            .curve => |p| blk: {
+                try out.appendSlice(a, "C");
+                break :blk &p;
+            },
+            .close => blk: {
+                try out.appendSlice(a, "Z");
+                break :blk &.{};
+            },
+        };
+        for (pts) |v| {
+            try out.append(a, ' ');
+            try putNum(a, &out, v);
+        }
+    }
+    return .{ .str = out.items };
+}
+
+fn matrixValue(it: *Interp, m: [6]f64) Error!Value {
+    var v: [6]Value = undefined;
+    for (m, &v) |x, *o| {
+        var out: std.ArrayList(u8) = .empty;
+        try putNum(it.alloc(), &out, x);
+        o.* = .{ .str = out.items };
+    }
+    return list(it, &v);
+}
+
+fn refValue(it: *Interp, r: ?pdf.Ref) Error!Value {
+    const x = r orelse return Value.empty;
+    return .{ .str = try std.fmt.allocPrint(it.alloc(), "{d} {d} R", .{ x.num, x.gen }) };
+}
+
+/// `ztcl::pdf display doc page ?-annotations bool?`: the display list of
+/// a page.
+pub fn display(it: *Interp, gpa: std.mem.Allocator, d: *Document, argv: []const Value) Error!Value {
+    const usage = "ztcl::pdf display doc page ?-annotations bool?";
+    if (argv.len != 4 and argv.len != 6) return it.wrongArgs(usage);
+    const index = try pageIndex(it, d, argv[3]);
+    var annots = true;
+    if (argv.len == 6) {
+        const o = try it.str(argv[4]);
+        if (!std.mem.eql(u8, o, "-annotations")) return it.failWord("TCL LOOKUP INDEX option", o, "bad option \"{s}\": must be -annotations", .{o});
+        annots = try boolOpt(it, argv[5]);
+    }
+    var arena = std.heap.ArenaAllocator.init(gpa);
+    defer arena.deinit();
+    var cache: FontCache = .empty;
+    const dl = pdf.display.page(d, arena.allocator(), index, &cache, annots) catch |e| return switch (e) {
+        error.OutOfMemory => error.OutOfMemory,
+        error.TooLarge => it.failCode("ZTCL PDF SIZE", "the content of the page is larger than the limit", .{}),
+    };
+    try charge(it, (dl.items.len + dl.clips.len) * 256);
+    const rule = struct {
+        fn of(eo: bool) Value {
+            return .{ .str = if (eo) "evenodd" else "nonzero" };
+        }
+    }.of;
+    var items: std.ArrayList(Value) = .empty;
+    for (dl.items) |item| {
+        var kv: std.ArrayList(Value) = .empty;
+        const A = it.alloc();
+        switch (item.kind) {
+            .fill => |f| try kv.appendSlice(A, &.{ .{ .str = "type" }, .{ .str = "fill" }, .{ .str = "path" }, try pathValue(it, f.path), .{ .str = "rule" }, rule(f.evenodd) }),
+            .stroke => |st| {
+                var dash: std.ArrayList(Value) = .empty;
+                for (st.style.dash) |x| try dash.append(A, .{ .double = x });
+                try kv.appendSlice(A, &.{
+                    .{ .str = "type" },  .{ .str = "stroke" },
+                    .{ .str = "path" },  try pathValue(it, st.path),
+                    .{ .str = "width" }, .{ .double = st.style.width },
+                    .{ .str = "cap" },   .{ .str = @tagName(st.style.cap) },
+                    .{ .str = "join" },  .{ .str = @tagName(st.style.join) },
+                    .{ .str = "miter" }, .{ .double = st.style.miter },
+                    .{ .str = "dash" },  try value.wrapList(A, dash.items),
+                    .{ .str = "phase" }, .{ .double = st.style.phase },
+                });
+            },
+            .image => |im| try kv.appendSlice(A, &.{
+                .{ .str = "type" },   .{ .str = "image" },
+                .{ .str = "matrix" }, try matrixValue(it, im.matrix),
+                .{ .str = "width" },  .{ .int = im.width },
+                .{ .str = "height" }, .{ .int = im.height },
+                .{ .str = "object" }, try refValue(it, im.ref),
+                .{ .str = "mask" },   .{ .int = @intFromBool(im.mask) },
+            }),
+            .glyph => |g| try kv.appendSlice(A, &.{
+                .{ .str = "type" },   .{ .str = "glyph" },
+                .{ .str = "font" },   .{ .str = try A.dupe(u8, g.font) },
+                .{ .str = "object" }, try refValue(it, g.font_ref),
+                .{ .str = "code" },   .{ .int = g.code },
+                .{ .str = "text" },   .{ .str = try A.dupe(u8, g.text) },
+                .{ .str = "matrix" }, try matrixValue(it, g.matrix),
+                .{ .str = "mode" },   .{ .int = g.mode },
+            }),
+        }
+        try kv.appendSlice(A, &.{
+            .{ .str = "color" }, try colorValue(it, item.paint.rgb),
+            .{ .str = "alpha" }, .{ .double = std.math.round(@as(f64, item.paint.alpha) * 1000) / 1000 },
+            .{ .str = "blend" }, .{ .str = pdf.display.blend_modes[item.paint.blend] },
+            .{ .str = "clip" },  .{ .int = item.clip },
+        });
+        try items.append(A, try value.wrapList(A, kv.items));
+    }
+    var clips: std.ArrayList(Value) = .empty;
+    for (dl.clips) |cl| try clips.append(it.alloc(), try list(it, &.{
+        .{ .str = "parent" }, .{ .int = cl.parent },
+        .{ .str = "path" },   try pathValue(it, cl.path),
+        .{ .str = "rule" },   rule(cl.evenodd),
+    }));
+    return list(it, &.{ .{ .str = "items" }, try value.wrapList(it.alloc(), items.items), .{ .str = "clips" }, try value.wrapList(it.alloc(), clips.items) });
+}
+
 /// The boxes of the chars of a match: one for each line.
 fn matchBoxes(it: *Interp, chars: []const pdf.extract.Char, idx: []const u32) Error!Value {
     var boxes: std.ArrayList(Value) = .empty;

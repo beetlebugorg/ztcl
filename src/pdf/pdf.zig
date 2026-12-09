@@ -18,6 +18,7 @@ pub const cmap = @import("cmap.zig");
 pub const content = @import("content.zig");
 pub const fonts = @import("fonts.zig");
 pub const extract = @import("extract.zig");
+pub const display = @import("display.zig");
 pub const labels = @import("labels.zig");
 pub const write = @import("write.zig");
 pub const edit = @import("edit.zig");
@@ -39,6 +40,7 @@ test {
     _ = content;
     _ = fonts;
     _ = extract;
+    _ = display;
     _ = write;
     _ = edit;
     _ = labels;
