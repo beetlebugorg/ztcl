@@ -459,13 +459,28 @@ fn pdfTestInterp(it: *Interp) !void {
     );
 }
 
+test "ztcl::pdf: the palette of an image is encrypted with the other strings of a file" {
+    var it: Interp = undefined;
+    try pdfTestInterp(&it);
+    defer it.deinit();
+    try it.allow(@backingInt(interp.Capability.random));
+    try std.testing.expectEqualStrings("1", try pdfOutcome(&it,
+        \\set fh [open docs/images/pdf/labels.png rb]; set png [read $fh]; close $fh
+        \\ztcl::pdf place $d $p [lindex [ztcl::pdf image $d $png] 0] 0 0 10 10
+        \\set plain [ztcl::pdf open [ztcl::pdf bytes $d]]
+        \\set enc [ztcl::pdf open [ztcl::pdf bytes $d -encrypt aes128 -password pw] -password pw]
+        \\set path {Root Pages Kids 0 Resources XObject Im0 ColorSpace 3}
+        \\string equal [ztcl::pdf get $plain $path] [ztcl::pdf get $enc $path]
+    ));
+}
+
 test "ztcl::pdf: -compress and -ligatures read the booleans of Tcl (#760)" {
     var it: Interp = undefined;
     try pdfTestInterp(&it);
     defer it.deinit();
-    _ = try it.eval("proc size {v} {set x [ztcl::pdf create -compress $v]; ztcl::pdf page $x; set n [string length [ztcl::pdf bytes $x]]; ztcl::pdf delete $x; set n}");
+    _ = try it.eval("proc size {v} {set x [ztcl::pdf create -compress $v]; ztcl::pdf page $x; for {set i 0} {$i < 20} {incr i} {ztcl::pdf rect $x 0 $i $i 10 10}; set n [string length [ztcl::pdf bytes $x]]; ztcl::pdf delete $x; set n}");
     // Each false word gives the size of 0, and each true word the size of 1.
-    try std.testing.expectEqualStrings("1 1 1 1 1 1 1", try pdfOutcome(&it, "list [expr {[size 0] < [size 1]}] [expr {[size no] == [size 0]}] [expr {[size false] == [size 0]}] [expr {[size off] == [size 0]}] [expr {[size yes] == [size 1]}] [expr {[size 2] == [size 1]}] [expr {[size on] == [size 1]}]"));
+    try std.testing.expectEqualStrings("1 1 1 1 1 1 1", try pdfOutcome(&it, "list [expr {[size 1] < [size 0]}] [expr {[size no] == [size 0]}] [expr {[size false] == [size 0]}] [expr {[size off] == [size 0]}] [expr {[size yes] == [size 1]}] [expr {[size 2] == [size 1]}] [expr {[size on] == [size 1]}]"));
     try std.testing.expectEqualStrings("expected boolean value but got \"x\" | TCL VALUE NUMBER", try pdfOutcome(&it, "ztcl::pdf create -compress x"));
     try std.testing.expectEqualStrings("expected boolean value but got \"x\" | TCL VALUE NUMBER", try pdfOutcome(&it, "ztcl::pdf text $d $p $f 10 72 700 fi -ligatures x"));
     // A refused -compress makes no document: the handles before and

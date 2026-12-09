@@ -1,0 +1,1 @@
+- **Fixed:** `ztcl::pdf bytes -encrypt` encrypts the palette of an image with the other strings of the file, so a reader shows its colors (#1992). The writer of `create` now writes through the writer of `open`.

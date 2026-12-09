@@ -15,9 +15,9 @@ The specification is ISO 32000-2 (PDF 2.0), with ISO 32000-1 (PDF 1.7) for the o
 | Graphics | `rect` with a fill, `line` with a width and a color. No paths, transforms, clips, opacity, or gradients. |
 | Images | PNG (8 bits, with the alpha as a soft mask) and JPEG, with `image` and `place`. |
 | Navigation | `link` to a URI or a destination, `dest`, `outline`. |
-| Output | `bytes`: PDF 1.7, Flate streams, one cross-reference table, and AES-256 or AES-128 encryption with `-encrypt` (P2). `info` for the document information. |
+| Output | `bytes`: PDF 1.7, Flate streams of more than 64 bytes, one cross-reference table, and AES-256 or AES-128 encryption with `-encrypt` (P2). `info` for the document information. |
 | Reading | `open` with `-password`, `status`, `pageinfo`, `get`, `stream`, `info`, and `pages` (P1, P2), and `extract` and `search` for text (P3). The reader is the module `pdf` in `src/pdf/`. |
-| Editing | `set`, `new`, `insert`, `remove`, `move`, `pageset`, `info`, `metadata`, and `bytes` of a file of `open`, in full or as an incremental update (P4): `src/pdf/edit.zig` and `src/pdf/write.zig`. The writer of `create` (`src/typeset/pdf.zig`) is not on this layer yet. |
+| Editing | `set`, `new`, `insert`, `remove`, `move`, `pageset`, `info`, `metadata`, and `bytes` of a file of `open`, in full or as an incremental update (P4): `src/pdf/edit.zig` and `src/pdf/write.zig`. The writer of `create` (`src/typeset/pdf.zig`) makes its objects on the same layer, and `src/pdf/write.zig` writes them. |
 
 `ztcl::typeset` writes its books through this writer. ztk has no PDF code. Poppler (`pdftotext`, `pdftoppm`, `pdfinfo`) is on the Pi test host. qpdf, MuPDF, Ghostscript, and veraPDF are not.
 
