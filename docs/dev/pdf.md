@@ -12,7 +12,7 @@ The specification is ISO 32000-2 (PDF 2.0), with ISO 32000-1 (PDF 1.7) for the o
 |---|---|
 | Pages | `page` with a size. |
 | Text | `text` with an embedded TrueType subset as a Type 0 font, Identity-H, and a ToUnicode map. `measure`. |
-| Graphics | `rect`, `line`, and `path` of SVG path data with fills, strokes, dashes, opacity, and blend modes; `save`, `restore`, `transform`, and `clip` (P5a). No gradients or soft masks. |
+| Graphics | `rect`, `line`, and `path` of SVG path data with fills, strokes, dashes, opacity, and blend modes; `save`, `restore`, `transform`, and `clip`; linear and radial gradients of `shading` for `path -paint`, transparency groups of `group`, and soft masks of `mask` (P5). No mesh shadings or tiling patterns. |
 | Images | PNG (8 bits, with the alpha as a soft mask) and JPEG, with `image` and `place`. |
 | Navigation | `link` to a URI or a destination, `dest`, `outline`. |
 | Output | `bytes`: PDF 1.7, Flate streams of more than 64 bytes, one cross-reference table, and AES-256 or AES-128 encryption with `-encrypt` (P2). `info` for the document information. |
