@@ -14,6 +14,20 @@ The module needs no capability. It is in each native build, and not in the WebAs
 
 ## Commands
 
+Each command links to its page in the command reference, with each option, the errors, and the examples.
+
+[//]: # (commands ztcl::crypto)
+
+| Command | Description |
+|---|---|
+| [`ztcl::crypto verify ?-encoding der\|raw? ALGORITHM PUBLICKEY MESSAGE SIGNATURE`](https://beetlebug.org/ztcl/reference/ztcl-crypto/verify/) | Checks the signature of a message. |
+| [`ztcl::crypto sign ed25519 SEED MESSAGE`](https://beetlebug.org/ztcl/reference/ztcl-crypto/sign/) | Signs a message with an Ed25519 seed. |
+| [`ztcl::crypto pubkey ed25519 SEED`](https://beetlebug.org/ztcl/reference/ztcl-crypto/pubkey/) | Gives the public key of an Ed25519 seed. |
+| [`ztcl::crypto hash ALGORITHM DATA`](https://beetlebug.org/ztcl/reference/ztcl-crypto/hash/) | Gives the MD5, SHA-1, SHA-256, SHA-384, or SHA-512 digest of bytes. |
+| [`ztcl::crypto hmac ALGORITHM KEY DATA`](https://beetlebug.org/ztcl/reference/ztcl-crypto/hmac/) | Gives the HMAC of bytes with a key. |
+
+[//]: # (end commands)
+
 ```tcl
 ztcl::crypto verify ?-encoding der|raw? ALGORITHM PUBLICKEY MESSAGE SIGNATURE
 ztcl::crypto sign ed25519 SEED MESSAGE

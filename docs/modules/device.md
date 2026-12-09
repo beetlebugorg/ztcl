@@ -70,6 +70,21 @@ The `ztcl` program has no device; `--fake-device` gives it the fake host of the 
 
 ## Commands
 
+Each command links to its page in the command reference, with each option, the errors, and the examples.
+
+[//]: # (commands ztcl::device)
+
+| Command | Description |
+|---|---|
+| [`ztcl::device battery`](https://beetlebug.org/ztcl/reference/ztcl-device/battery/) | Gives the level and the state of the battery. |
+| [`ztcl::device network`](https://beetlebug.org/ztcl/reference/ztcl-device/network/) | Gives the state of the network. |
+| [`ztcl::device vibrate MS` or `ztcl::device vibrate -pattern LIST`](https://beetlebug.org/ztcl/reference/ztcl-device/vibrate/) | Vibrates the device. |
+| [`ztcl::device haptic KIND`](https://beetlebug.org/ztcl/reference/ztcl-device/haptic/) | Gives a haptic feedback. |
+| [`ztcl::device watch battery\|network -command SCRIPT`](https://beetlebug.org/ztcl/reference/ztcl-device/watch/) | Runs a script at each change of the battery or the network. |
+| [`ztcl::device cancel HANDLE`](https://beetlebug.org/ztcl/reference/ztcl-device/cancel/) | Stops a watch. |
+
+[//]: # (end commands)
+
 | Command | Description |
 |---|---|
 | `ztcl::device battery` | The battery: the dict of the table above. |

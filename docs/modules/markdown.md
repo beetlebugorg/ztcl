@@ -31,6 +31,18 @@ ztcl::markdown tree TEXT ?-gfm VALUE? ?-positions chars|bytes|lines? ?-ids BOOLE
 
 ## Commands
 
+Each command links to its page in the command reference, with each option, the errors, and the examples.
+
+[//]: # (commands ztcl::markdown)
+
+| Command | Description |
+|---|---|
+| [`ztcl::markdown html TEXT ?-gfm VALUE? ?-html escape\|keep? ?-ids BOOLEAN? ?-fence CMD? ?-link CMD? ?-heading CMD?`](https://beetlebug.org/ztcl/reference/ztcl-markdown/html/) | Gives the HTML of a Markdown text. |
+| [`ztcl::markdown events TEXT ?-gfm VALUE? ?-positions chars\|bytes\|lines? ?-ids BOOLEAN?`](https://beetlebug.org/ztcl/reference/ztcl-markdown/events/) | Gives the blocks and the inlines of a Markdown text as a flat list of events. |
+| [`ztcl::markdown tree TEXT ?-gfm VALUE? ?-positions chars\|bytes\|lines? ?-ids BOOLEAN?`](https://beetlebug.org/ztcl/reference/ztcl-markdown/tree/) | Gives the blocks and the inlines of a Markdown text as nested lists. |
+
+[//]: # (end commands)
+
 ### html
 
 Gives the HTML of `TEXT` in the form of the reference implementation of CommonMark. Raw HTML in the text goes out as text, and `-html keep` writes it as HTML.

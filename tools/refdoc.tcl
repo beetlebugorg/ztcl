@@ -1369,7 +1369,8 @@ proc refdoc::selftest {} {
 # subcommand of the entry: its synopsis, as a link to its page of the
 # reference, and its summary. So the table of a page and the reference
 # never differ. With -check, `tables` writes nothing and fails when a
-# table is not the one that it would write.
+# table is not the one that it would write, or when the page of a module
+# with an entry in the reference has no table.
 proc refdoc::tables {check} {
     set site [dict get [settings] site][dict get [settings] prefix]
     set byName [dict create]
@@ -1377,6 +1378,13 @@ proc refdoc::tables {check} {
     set fails 0
     foreach path [lsort [glob -nocomplain docs/modules/*.md]] {
         set text [readfile $path]
+        # A page of a module with an entry in the reference has its table:
+        # docs/modules/wasm-host.md is the page of ztcl::wasm::host.
+        set own ztcl::[string map {- ::} [file rootname [file tail $path]]]
+        if {[dict exists $byName $own] && ![regexp {\[//\]: # \(commands } $text]} {
+            puts "$path: no command table of $own: add the lines (commands $own) and (end commands)"
+            incr fails
+        }
         set out ""
         set at 0
         foreach {all name} [regexp -all -inline -indices {\[//\]: # \(commands (\S+)\)} $text] {
