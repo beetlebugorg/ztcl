@@ -1,0 +1,1 @@
+- **The site builds again**: the pages of the modules mark their command tables with lines that Markdown shows as nothing, `[//]: # (commands NAME)`, in place of HTML comments, which Flight Manual reads as directives of a code block.

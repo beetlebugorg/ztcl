@@ -1358,10 +1358,12 @@ proc refdoc::selftest {} {
 }
 
 # The command tables of the pages of the modules (docs/modules/*.md). A
-# page marks the place of its table with two comments:
+# page marks the place of its table with two lines that Markdown shows as
+# nothing (link reference definitions; an HTML comment is a directive of
+# Flight Manual before a code block):
 #
-#   <!-- commands: ztcl::pdf -->
-#   <!-- end commands -->
+#   [//]: # (commands ztcl::pdf)
+#   [//]: # (end commands)
 #
 # and `tables` writes between them a table with a row for each
 # subcommand of the entry: its synopsis, as a link to its page of the
@@ -1377,11 +1379,11 @@ proc refdoc::tables {check} {
         set text [readfile $path]
         set out ""
         set at 0
-        foreach {all name} [regexp -all -inline -indices {<!-- commands: (\S+) -->} $text] {
+        foreach {all name} [regexp -all -inline -indices {\[//\]: # \(commands (\S+)\)} $text] {
             set n [string range $text {*}$name]
             set start [expr {[lindex $all 1] + 1}]
-            set end [string first "<!-- end commands -->" $text $start]
-            if {$end < 0} { puts "$path: <!-- commands: $n --> has no <!-- end commands -->"; incr fails; continue }
+            set end [string first "\[//\]: # (end commands)" $text $start]
+            if {$end < 0} { puts "$path: (commands $n) has no (end commands)"; incr fails; continue }
             if {![dict exists $byName $n]} { puts "$path: no entry $n in the reference"; incr fails; continue }
             set e [dict get $byName $n]
             set rows "| Command | Description |\n|---|---|\n"

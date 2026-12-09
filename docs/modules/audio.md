@@ -144,7 +144,7 @@ An embedder gives the functions `session`, `play`, `volume`, and `stop` of `Inte
 
 ## Commands
 
-<!-- commands: ztcl::audio -->
+[//]: # (commands ztcl::audio)
 
 | Command | Description |
 |---|---|
@@ -164,4 +164,4 @@ An embedder gives the functions `session`, `play`, `volume`, and `stop` of `Inte
 | [`ztcl::audio render MS ?-format s16\|f32?`](https://beetlebug.org/ztcl/reference/ztcl-audio/render/) | Renders the sound of the device offline. |
 | [`ztcl::audio info ?ID?`](https://beetlebug.org/ztcl/reference/ztcl-audio/info/) | Gives the ids of the audio engine, or the facts of one. |
 
-<!-- end commands -->
+[//]: # (end commands)
