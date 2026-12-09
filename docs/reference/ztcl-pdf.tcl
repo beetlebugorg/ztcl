@@ -54,8 +54,8 @@ command ztcl::pdf {
     example {string range [ztcl::pdf bytes $doc] 0 7} %PDF-1.7
     example {ztcl::pdf pages $doc} 1
     example {ztcl::pdf pages $rd} 2
-    error {ztcl::pdf crea} {unknown subcommand "crea": must be bytes, clip, create, delete, dest, extract, font, get, group, image, info, insert, line, link, mask, measure, metadata, move, new, open, outline, page, pageinfo, pages, pageset, path, place, rect, remove, restore, save, search, set, shading, status, stream, text, or transform} {TCL LOOKUP SUBCOMMAND crea} -note {A subcommand has no short form.}
-    error {ztcl::pdf} {wrong # args: should be "ztcl::pdf create|open|font|page|text|measure|rect|line|path|save|restore|transform|clip|shading|group|mask|image|place|link|dest|outline|info|bytes|pages|pageinfo|status|get|stream|extract|search|set|new|insert|remove|move|pageset|metadata|delete ?arg ...?"} {TCL WRONGARGS}
+    error {ztcl::pdf crea} {unknown subcommand "crea": must be bytes, clip, create, delete, dest, display, extract, font, get, group, image, info, insert, line, link, mask, measure, metadata, move, new, open, outline, page, pageinfo, pages, pageset, path, place, rect, remove, restore, save, search, set, shading, status, stream, text, or transform} {TCL LOOKUP SUBCOMMAND crea} -note {A subcommand has no short form.}
+    error {ztcl::pdf} {wrong # args: should be "ztcl::pdf create|open|font|page|text|measure|rect|line|path|save|restore|transform|clip|shading|group|mask|image|place|link|dest|outline|info|bytes|pages|pageinfo|status|get|stream|extract|display|search|set|new|insert|remove|move|pageset|metadata|delete ?arg ...?"} {TCL WRONGARGS}
     error {ztcl::pdf pages nodoc} {can not find document "nodoc"} {ZTCL PDF HANDLE}
     error {ztcl::pdf dest $rd top 0 1 1} {the document "pdf2" is in the form of a file, and the command needs a document of create that no command of open changed} {ZTCL PDF READONLY}
 
@@ -1129,7 +1129,7 @@ command ztcl::pdf {
         example {set d [ztcl::pdf create]; ztcl::pdf delete $d} {}
         example {catch {ztcl::pdf pages $d}} 1
         error {ztcl::pdf delete nodoc} {can not find document "nodoc"} {ZTCL PDF HANDLE}
-        error {ztcl::pdf delete} {wrong # args: should be "ztcl::pdf create|open|font|page|text|measure|rect|line|path|save|restore|transform|clip|shading|group|mask|image|place|link|dest|outline|info|bytes|pages|pageinfo|status|get|stream|extract|search|set|new|insert|remove|move|pageset|metadata|delete ?arg ...?"} {TCL WRONGARGS}
+        error {ztcl::pdf delete} {wrong # args: should be "ztcl::pdf create|open|font|page|text|measure|rect|line|path|save|restore|transform|clip|shading|group|mask|image|place|link|dest|outline|info|bytes|pages|pageinfo|status|get|stream|extract|display|search|set|new|insert|remove|move|pageset|metadata|delete ?arg ...?"} {TCL WRONGARGS}
     }
 
     subcommand open {
@@ -1229,6 +1229,50 @@ command ztcl::pdf {
         example {dict get [ztcl::pdf pageinfo $rd 2] label} 2
         error {ztcl::pdf pageinfo $rd 3} {there is no page 3: the document has 2 pages} {ZTCL PDF INDEX}
         error {ztcl::pdf pageinfo $rd} {wrong # args: should be "ztcl::pdf pageinfo doc page"} {TCL WRONGARGS}
+    }
+
+    subcommand display {
+        since 1.0.0-beta.17
+        synopsis {ztcl::pdf display DOC PAGE ?-annotations BOOLEAN?}
+        summary {Gives the display list of a page: each fill, stroke, image, and glyph that a viewer draws, in order.}
+        description {
+            Reads the content of the page as a viewer draws it, with the graphics state, the forms, and the appearances of the annotations, and gives what it paints with no pixels. The result is a dict with the keys `items` and `clips`.
+
+            Each item is a dict with the key `type` and its own keys, and the keys `color` (the color as `#rrggbb`), `alpha` (its opacity from 0 to 1), `blend` (the blend mode of PDF, such as `Normal` or `Multiply`), and `clip` (the clip that holds it, from 1, or 0 for none). The points are in points from the lower-left corner of the media box, as the boxes of `pageinfo` are, with the transforms of the content applied. A path is SVG path data with `M`, `L`, `C`, and `Z`, as for `path`.
+
+            - `fill`: `path`, and `rule` (`nonzero` or `evenodd`).
+            - `stroke`: `path`, `width`, `cap`, `join`, `miter`, `dash`, and `phase`. The width and the dashes are in points of the page: the width of the content times the scale of its transform.
+            - `image`: `matrix`, the transform of the unit square of the image to the page; `width` and `height` in pixels; `object`, the reference of the image for `get` and `stream`, empty for an inline image; and `mask`, 1 for an image mask, which paints its color.
+            - `glyph`: `font`, the name of the font with no subset tag; `object`, the reference of the font dictionary; `code`, the code of the glyph in the font; `text`, its text; `matrix`, the transform of a glyph of size 1 to the page; and `mode`, the render mode of `Tr` (0 fills, 1 strokes, 2 does both, and 4 to 6 also clip).
+
+            Each clip is a dict with `parent` (the clip around it, from 1, or 0 for none), `path`, and `rule`. An item shows only inside its clip and each parent of it. A form clips to its box.
+
+            The colors of DeviceGray, DeviceRGB, DeviceCMYK, ICCBased, Indexed, CalGray, CalRGB, and Lab become RGB. A Separation or a DeviceN color is a gray from its tints, and a pattern is mid gray.
+        }
+        returns {A dict with the keys `items` and `clips`.}
+        see {{ztcl::pdf extract} {ztcl::pdf pageinfo}}
+        argument DOC {
+            type handle
+            summary {A document of `open`.}
+        }
+        argument PAGE {
+            type integer
+            summary {The number of the page, from 1.}
+        }
+        example {llength [dict get [ztcl::pdf display $rd 1] items]} 37 -note {A glyph for each character of the two lines of text.}
+        example {dict get [lindex [dict get [ztcl::pdf display $rd 1] items] 0] text} F
+        example {dict get [lindex [dict get [ztcl::pdf display $rd 1] items] 11] color} {#0000ff}
+        error {ztcl::pdf display $rd 9} {there is no page 9: the document has 2 pages} {ZTCL PDF INDEX}
+        error {ztcl::pdf display $rd} {wrong # args: should be "ztcl::pdf display doc page ?-annotations bool?"} {TCL WRONGARGS}
+        option -annotations {
+            value BOOLEAN
+            type boolean
+            default 1
+            summary {Whether the appearances of the annotations come after the content.}
+            description {With a true value, the normal appearance of each annotation that a viewer shows is drawn on its rectangle after the content of the page, as `extract` reads it.}
+            example {llength [dict get [ztcl::pdf display $rd 1 -annotations 0] items]} 37
+            error {ztcl::pdf display $rd 1 -box 1} {bad option "-box": must be -annotations} {TCL LOOKUP INDEX option -box}
+        }
     }
 
     subcommand extract {
