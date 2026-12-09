@@ -1,0 +1,1 @@
+- **The site, the README, and the compatibility page give the suite counts of main on 2026-12-09**: 39,628 of the 40,422 tests of the Tcl 8.6.16 suite that apply pass (98.0 %), up from 38,813 of 40,458 (95.9 %), with the same count with the JIT.
