@@ -32,7 +32,7 @@ command ztcl::pdf {
     description {
         Makes PDF 1.7 files in memory. A script makes a document with `create`, adds fonts, pages, and images, draws on the pages, and gets the bytes of the file with `bytes`. Load the module with `package require ztcl::pdf`.
 
-        Reads PDF files of each version from 1.0 to 2.0 with `open`. A script gets the facts of the file with `status`, the size and the boxes of a page with `pageinfo`, any object with `get`, and the data of a stream with `stream`. The reader repairs a file with a damaged table of cross references, as other readers do. An encrypted file of the standard security handler opens with its password: RC4 of 40 to 128 bits, AES-128, and AES-256. A document of `open` can not be changed yet.
+        Reads PDF files of each version from 1.0 to 2.0 with `open`. A script gets the facts of the file with `status`, the size and the boxes of a page with `pageinfo`, any object with `get`, and the data of a stream with `stream`. The reader repairs a file with a damaged table of cross references, as other readers do. An encrypted file of the standard security handler opens with its password: RC4 of 40 to 128 bits, AES-128, and AES-256. A document of `open` changes with `set`, `new`, and the commands of the pages, and `bytes` writes it in full or as an incremental update. Only a document of `create` draws.
 
         The reader is made for files from anywhere. It runs no script of a file and opens no other file. Each document keeps its objects until `delete`, a stream has at most 1 GiB once decoded, and the nesting of arrays and dictionaries has a limit. A damaged file gives a document or an error, never a crash: the reader is fuzzed with damaged files.
 
@@ -54,10 +54,10 @@ command ztcl::pdf {
     example {string range [ztcl::pdf bytes $doc] 0 7} %PDF-1.7
     example {ztcl::pdf pages $doc} 1
     example {ztcl::pdf pages $rd} 2
-    error {ztcl::pdf crea} {unknown subcommand "crea": must be bytes, create, delete, dest, extract, font, get, image, info, line, link, measure, open, outline, page, pageinfo, pages, place, rect, search, status, stream, or text} {TCL LOOKUP SUBCOMMAND crea} -note {A subcommand has no short form.}
-    error {ztcl::pdf} {wrong # args: should be "ztcl::pdf create|open|font|page|text|measure|rect|line|image|place|link|dest|outline|info|bytes|pages|pageinfo|status|get|stream|extract|search|delete ?arg ...?"} {TCL WRONGARGS}
+    error {ztcl::pdf crea} {unknown subcommand "crea": must be bytes, create, delete, dest, extract, font, get, image, info, insert, line, link, measure, metadata, move, new, open, outline, page, pageinfo, pages, pageset, place, rect, remove, search, set, status, stream, or text} {TCL LOOKUP SUBCOMMAND crea} -note {A subcommand has no short form.}
+    error {ztcl::pdf} {wrong # args: should be "ztcl::pdf create|open|font|page|text|measure|rect|line|image|place|link|dest|outline|info|bytes|pages|pageinfo|status|get|stream|extract|search|set|new|insert|remove|move|pageset|metadata|delete ?arg ...?"} {TCL WRONGARGS}
     error {ztcl::pdf pages nodoc} {can not find document "nodoc"} {ZTCL PDF HANDLE}
-    error {ztcl::pdf rect $rd 0 0 0 1 1} {the document "pdf2" was opened from a file and can not be changed yet} {ZTCL PDF READONLY}
+    error {ztcl::pdf rect $rd 0 0 0 1 1} {the document "pdf2" was opened from a file, and only a document of create draws} {ZTCL PDF READONLY}
     error {ztcl::pdf status $doc} {the document "pdf0" was made by create and has no file to read yet} {ZTCL PDF WRITEONLY}
 
     subcommand create {
@@ -536,11 +536,11 @@ command ztcl::pdf {
 
     subcommand info {
         synopsis {ztcl::pdf info DOC ?KEY? ?VALUE?}
-        summary {Sets the title, the author, the subject, or the keywords of a document of `create`, or gives the document information of a file.}
+        summary {Sets the title, the author, the subject, or the keywords of a document, or gives the document information of a file of `open`.}
         description {
             Of a document of `create`, sets one field of the document information, which a reader shows in the properties of the file. KEY is `Title`, `Author`, `Subject`, or `Keywords`, in any case of the letters.
 
-            Of a document of `open`, gives the document information as a dict of its keys and their text, or with KEY the text of one key. A key that the file has not set gives an empty string. A key is in the case of the file, such as `Title` or `CreationDate`.
+            Of a document of `open`, gives the document information as a dict of its keys and their text, or with KEY the text of one key. A key that the file has not set gives an empty string. A key is in the case of the file, such as `Title` or `CreationDate`. With VALUE, sets the key, which can be any key of 1 to 127 bytes, or removes it for an empty VALUE. `bytes` writes the change.
         }
         returns {An empty string, a dict, or the text of a key.}
         see {{ztcl::pdf outline} {ztcl::pdf get}}
@@ -565,25 +565,28 @@ command ztcl::pdf {
         example {ztcl::pdf info $rd Title} {Field notes}
         example {dict get [ztcl::pdf info $rd] Title} {Field notes}
         example {ztcl::pdf info $rd Author} {}
+        example {set e [ztcl::pdf open $file]; ztcl::pdf info $e Producer "My tool"; ztcl::pdf info [ztcl::pdf open [ztcl::pdf bytes $e]] Producer} {My tool}
         error {ztcl::pdf info $doc Creator K} {unknown key "Creator": the keys are Title, Author, Subject, and Keywords} {TCL LOOKUP INDEX key Creator}
         error {ztcl::pdf info $doc Title} {wrong # args: should be "ztcl::pdf info doc key value"} {TCL WRONGARGS}
     }
 
     subcommand bytes {
-        synopsis {ztcl::pdf bytes DOC ?-encrypt METHOD? ?-password TEXT? ?-ownerpassword TEXT? ?-permissions LIST?}
-        summary {Gives the bytes of the PDF file of a document, encrypted with a password when an option asks for it.}
+        synopsis {ztcl::pdf bytes DOC ?-encrypt METHOD? ?-password TEXT? ?-ownerpassword TEXT? ?-permissions LIST? ?-incremental BOOLEAN? ?-objectstreams BOOLEAN? ?-compress BOOLEAN?}
+        summary {Gives the bytes of the PDF file of a document, with the changes of a file of `open`, or encrypted with a password when an option asks for it.}
         description {
             Gives the whole file as a byte string, from `%PDF-1.7` to `%%EOF`. The document stays, so a script can add more pages and call `bytes` again. Write the bytes to a channel in binary mode, such as `open $path wb`.
 
             Any of the four options encrypts the file with the standard security handler: each string and stream of the file has the encryption, and a reader asks for the password. An encrypted file needs the capability `random` for its keys, and two calls give different bytes. `ztcl-shell.wasm` has no entropy of the system, so an option of encryption gives an error there. A file with no option has no encryption, and the same document gives the same bytes.
 
             A link to a name with no `dest` is an error here.
+
+            Of a document of `open`, gives the file with the changes of `set`, `new`, `info`, `metadata`, and the commands of the pages, with the options `-incremental`, `-objectstreams`, and `-compress`. A full write keeps only the objects that the file reaches, so a removed page and what only it used go. An encrypted file stays encrypted, with its keys and passwords; the other options of encryption are for a document of `create`.
         }
         returns {A byte string.}
         see {{ztcl::pdf delete} open puts}
         argument DOC {
             type handle
-            summary {A document of `create`.}
+            summary {A document of `create` or of `open`.}
         }
         example {string range [ztcl::pdf bytes $doc] 0 7} %PDF-1.7
         example {string trim [string range [ztcl::pdf bytes $doc] end-5 end]} %%EOF
@@ -649,6 +652,39 @@ command ztcl::pdf {
             example {dict get [ztcl::pdf status [ztcl::pdf open [ztcl::pdf bytes $doc -permissions {print copy}]]] permissions} {print copy accessibility}
             error {ztcl::pdf bytes $doc -permissions read} {bad permission "read": must be print, print-high, modify, copy, annotate, fill, assemble, or accessibility} {TCL LOOKUP INDEX permission read}
         }
+        option -incremental {
+            value BOOLEAN
+            type boolean
+            default 0
+            summary {For a file of `open`: whether to append the changes to the bytes of the file, as an incremental update.}
+            description {
+                The bytes of the file stay the same, and the changed and new objects come after them, so a signature of the file stays good. A file that the reader repaired has no table for an update to point to, and needs a full write.
+            }
+            example {set e [ztcl::pdf open $file]; ztcl::pdf info $e Author Ana; string equal $file [string range [ztcl::pdf bytes $e -incremental 1] 0 [string length $file]-1]} 1
+            error {ztcl::pdf bytes $rd -incremental 1 -objectstreams 1} {an incremental update keeps the form of the file: -objectstreams needs a full write} {ZTCL PDF VALUE}
+        }
+        option -objectstreams {
+            value BOOLEAN
+            type boolean
+            default 0
+            summary {For a file of `open`: whether to put the objects in object streams, for a smaller file of PDF 1.5.}
+            description {
+                The objects that are not streams go in compressed object streams of 100 objects, and a cross-reference stream takes the place of the table.
+            }
+            example {string range [ztcl::pdf bytes $rd -objectstreams 1] 0 7} %PDF-1.7
+            noerrors {Each boolean value is valid.}
+        }
+        option -compress {
+            value BOOLEAN
+            type boolean
+            default 1
+            summary {For a file of `open`: whether to compress each stream of more than 64 bytes that has no filter.}
+            description {
+                A stream with a filter stays as it is.
+            }
+            example {ztcl::pdf pages [ztcl::pdf open [ztcl::pdf bytes $rd -compress 0]]} 2
+            noerrors {Each boolean value is valid.}
+        }
     }
 
     subcommand pages {
@@ -684,7 +720,7 @@ command ztcl::pdf {
         example {set d [ztcl::pdf create]; ztcl::pdf delete $d} {}
         example {catch {ztcl::pdf pages $d}} 1
         error {ztcl::pdf delete nodoc} {can not find document "nodoc"} {ZTCL PDF HANDLE}
-        error {ztcl::pdf delete} {wrong # args: should be "ztcl::pdf create|open|font|page|text|measure|rect|line|image|place|link|dest|outline|info|bytes|pages|pageinfo|status|get|stream|extract|search|delete ?arg ...?"} {TCL WRONGARGS}
+        error {ztcl::pdf delete} {wrong # args: should be "ztcl::pdf create|open|font|page|text|measure|rect|line|image|place|link|dest|outline|info|bytes|pages|pageinfo|status|get|stream|extract|search|set|new|insert|remove|move|pageset|metadata|delete ?arg ...?"} {TCL WRONGARGS}
     }
 
     subcommand open {
@@ -925,6 +961,258 @@ The river was high in May.}
         example {llength [dict get [lindex [ztcl::pdf search $rd notes] 0] boxes]} 1
         example {ztcl::pdf search $rd FIELD} {}
         error {ztcl::pdf search $rd {}} {the pattern is empty} {ZTCL PDF VALUE}
+    }
+
+    subcommand set {
+        synopsis {ztcl::pdf set DOC PATH VALUE ?-data BYTES?}
+        summary {Changes a value of a file of `open`: a key of a dictionary, an element of an array, or a whole object.}
+        description {
+            PATH is a path of `get`: keys and indexes from the trailer, or from a reference such as `{4 0 R}`. The last element of the path is the key or the index that changes. A key that is not there yet is added, and an index one past the end of an array adds an element. The value `null` removes a key. A path of only a reference changes the whole object.
+
+            VALUE is a typed list, as `get` gives it: `{int 3}`, `{real 0.5}`, `{bool true}`, `null`, `{name Page}`, `{string BYTES}`, `{array {ITEM ...}}`, `{dict {KEY ITEM ...}}`, or `{ref 4 0}`. With `-data`, VALUE is a dict or a stream, and the object becomes a stream with the bytes of `-data` and no filter.
+
+            The change goes on the last object of the path that is a reference, as a new version of it. `bytes` writes the changes.
+        }
+        returns {An empty string.}
+        see {{ztcl::pdf get} {ztcl::pdf new} {ztcl::pdf bytes}}
+        argument DOC {
+            type handle
+            summary {A document of `open`.}
+        }
+        argument PATH {
+            type list
+            summary {The path of the value to change.}
+        }
+        argument VALUE {
+            type list
+            summary {The new value, as a typed list.}
+        }
+        option -data {
+            value BYTES
+            type string
+            summary {The data of a stream, with no filter.}
+            description {
+                The writer compresses the data when `bytes` has `-compress 1`, as it has by default.
+            }
+            example {set e [ztcl::pdf open $file]; set r [ztcl::pdf new $e {dict {}}]; ztcl::pdf set $e $r {dict {}} -data "BT ET"; ztcl::pdf stream $e $r} {BT ET}
+            error {ztcl::pdf set $rd {Root Lang} {name x} -data abc} {-data needs a value of the type stream or dict} {ZTCL PDF VALUE}
+        }
+        example {set e [ztcl::pdf open $file]; ztcl::pdf set $e {Root Lang} {string en}; ztcl::pdf get $e {Root Lang} -plain 1} en
+        example {set e [ztcl::pdf open $file]; ztcl::pdf set $e {Root Pages Kids 0 Rotate} {int 90}; dict get [ztcl::pdf pageinfo $e 1] rotate} 90
+        error {ztcl::pdf set $rd {Root Nope Deeper} {int 1}} {the path names no value to change} {ZTCL PDF PATH}
+        error {ztcl::pdf set $rd {Root Lang} {text en}} {unknown type "text": must be null, bool, int, real, name, string, array, dict, or ref} {ZTCL PDF VALUE}
+        error {ztcl::pdf set $doc {Root Lang} {string en}} {the document "pdf0" was made by create and has no file to read yet} {ZTCL PDF WRITEONLY}
+    }
+
+    subcommand new {
+        synopsis {ztcl::pdf new DOC VALUE ?-data BYTES?}
+        summary {Adds an object to a file of `open`, and gives its reference.}
+        description {
+            VALUE is a typed list, as `set` takes it. The reference, such as `14 0 R`, goes in a value of `set`, as `{ref 14 0}`, or starts a path of `get`. An object that no other object reaches is not in the file that `bytes` writes in full.
+        }
+        returns {A reference, `N 0 R`.}
+        see {{ztcl::pdf set} {ztcl::pdf get}}
+        argument DOC {
+            type handle
+            summary {A document of `open`.}
+        }
+        argument VALUE {
+            type list
+            summary {The object, as a typed list.}
+        }
+        option -data {
+            value BYTES
+            type string
+            summary {The data of a stream, with no filter.}
+            description {
+                VALUE is then a dict or a stream, the dictionary of the stream.
+            }
+            example {set e [ztcl::pdf open $file]; ztcl::pdf stream $e [ztcl::pdf new $e {dict {Type {name EmbeddedFile}}} -data hello]} hello
+            error {ztcl::pdf new $rd {stream {}}} {a stream needs its data with -data} {ZTCL PDF VALUE}
+        }
+        example {set e [ztcl::pdf open $file]; set r [ztcl::pdf new $e {dict {Type {name Example}}}]; ztcl::pdf get $e [list $r Type] -plain 1} Example
+        error {ztcl::pdf new $rd {int}} {a PDF value is a typed list such as {int 3}, {name Page}, or {dict {Type {name Page}}}} {ZTCL PDF VALUE}
+    }
+
+    subcommand pageset {
+        synopsis {ztcl::pdf pageset DOC PAGE OPTION VALUE ?OPTION VALUE ...?}
+        summary {Sets the rotation or a box of a page of a file of `open`.}
+        description {
+            Each box is four numbers in points, the lower-left and the upper-right corner. The value is on the page itself, so it stays when the page moves to another document with `insert`. Each value is checked before the first change.
+        }
+        returns {An empty string.}
+        see {{ztcl::pdf pageinfo} {ztcl::pdf set}}
+        example {set e [ztcl::pdf open $file]; ztcl::pdf pageset $e 1 -rotate 90 -mediabox {0 0 100 50}; dict get [ztcl::pdf pageinfo $e 1] size} {50.0 100.0}
+        argument DOC {
+            type handle
+            summary {A document of `open`.}
+        }
+        argument PAGE {
+            type integer
+            summary {The number of the page, from 1.}
+        }
+        option -rotate {
+            value DEGREES
+            type integer
+            summary {The turn of the page clockwise, a multiple of 90.}
+            description {
+                A value of 360 or more, or below 0, is the same turn from 0 to 270.
+            }
+            example {set e [ztcl::pdf open $file]; ztcl::pdf pageset $e 1 -rotate -90; dict get [ztcl::pdf pageinfo $e 1] rotate} 270
+            error {ztcl::pdf pageset $rd 1 -rotate 45} {the rotation must be a multiple of 90, not 45} {ZTCL PDF VALUE}
+        }
+        option -mediabox {
+            value BOX
+            type list
+            summary {The media box: the size of the page.}
+            description {
+                The other boxes of `pageinfo` are cut to it.
+            }
+            example {set e [ztcl::pdf open $file]; ztcl::pdf pageset $e 1 -mediabox {0 0 100 50}; dict get [ztcl::pdf pageinfo $e 1] size} {100.0 50.0}
+            error {ztcl::pdf pageset $rd 1 -mediabox {0 0 0 0}} {a box must be at least 1 point wide and high} {ZTCL PDF BOX}
+        }
+        option -cropbox {
+            value BOX
+            type list
+            summary {The crop box: the part of the page that a viewer shows.}
+            description {
+                `size` of `pageinfo` is the size of the crop box.
+            }
+            example {set e [ztcl::pdf open $file]; ztcl::pdf pageset $e 1 -cropbox {10 10 110 60}; dict get [ztcl::pdf pageinfo $e 1] size} {100.0 50.0}
+            error {ztcl::pdf pageset $rd 1 -cropbox {0 0 1}} {a box is a list of four numbers: x0 y0 x1 y1} {ZTCL PDF BOX}
+        }
+        option -trimbox {
+            value BOX
+            type list
+            summary {The trim box: the size of the page after the cut in print.}
+            description {
+                A viewer does not show it.
+            }
+            example {set e [ztcl::pdf open $file]; ztcl::pdf pageset $e 1 -trimbox {5 5 295 195}; dict get [ztcl::pdf pageinfo $e 1] trimbox} {5.0 5.0 295.0 195.0}
+            error {ztcl::pdf pageset $rd 1 -trimbox x} {a box is a list of four numbers: x0 y0 x1 y1} {ZTCL PDF BOX}
+        }
+        option -bleedbox {
+            value BOX
+            type list
+            summary {The bleed box: the area that a printer fills past the trim box.}
+            description {
+                A viewer does not show it.
+            }
+            example {set e [ztcl::pdf open $file]; ztcl::pdf pageset $e 1 -bleedbox {0 0 300 200}; dict get [ztcl::pdf pageinfo $e 1] bleedbox} {0.0 0.0 300.0 200.0}
+            error {ztcl::pdf pageset $rd 1 -bleedbox {a b c d}} {a box is a list of four numbers: x0 y0 x1 y1} {ZTCL PDF BOX}
+        }
+        option -artbox {
+            value BOX
+            type list
+            summary {The art box: the part of the page with its content.}
+            description {
+                A viewer does not show it.
+            }
+            example {set e [ztcl::pdf open $file]; ztcl::pdf pageset $e 1 -artbox {20 20 200 180}; dict get [ztcl::pdf pageinfo $e 1] artbox} {20.0 20.0 200.0 180.0}
+            error {ztcl::pdf pageset $rd 1 -artbox {}} {a box is a list of four numbers: x0 y0 x1 y1} {ZTCL PDF BOX}
+        }
+        error {ztcl::pdf pageset $rd 1 -size 1} {bad option "-size": must be -artbox, -bleedbox, -cropbox, -mediabox, -rotate, or -trimbox} {TCL LOOKUP INDEX option -size}
+        error {ztcl::pdf pageset $rd 3 -rotate 90} {there is no page 3: the document has 2 pages} {ZTCL PDF INDEX}
+    }
+
+    subcommand insert {
+        synopsis {ztcl::pdf insert DOC AT SOURCE ?PAGES?}
+        summary {Copies pages of a document of `open` into a file of `open`, before a page: a merge of two files.}
+        description {
+            Each page comes with a copy of all that it uses: its content, its fonts, its images, and its annotations. A link or a destination to a page of SOURCE that is not copied becomes empty. SOURCE can be DOC, to copy pages of the same file.
+
+            The pages go before the page AT. AT one past the count of pages adds them at the end.
+        }
+        returns {The count of pages of DOC.}
+        see {{ztcl::pdf remove} {ztcl::pdf move}}
+        argument DOC {
+            type handle
+            summary {A document of `open`, which gets the pages.}
+        }
+        argument AT {
+            type integer
+            summary {The number of the page that the copies go before, from 1.}
+        }
+        argument SOURCE {
+            type handle
+            summary {A document of `open`, which gives the pages.}
+        }
+        argument PAGES {
+            type list
+            optional
+            summary {The numbers of the pages of SOURCE to copy, from 1, in the order to put them: all of them when it is not given.}
+        }
+        example {set e [ztcl::pdf open $file]; ztcl::pdf insert $e 3 $rd} 4
+        example {set e [ztcl::pdf open $file]; ztcl::pdf insert $e 1 $rd {2}; lmap x [dict get [ztcl::pdf pageinfo $e 1] size] {format %g $x}} {595.276 841.89}
+        error {ztcl::pdf insert $rd 4 $rd} {there is no page 4 to insert before: the document has 2 pages} {ZTCL PDF INDEX}
+        error {ztcl::pdf insert $rd 1 $rd {9}} {there is no page 9: the document has 2 pages} {ZTCL PDF INDEX}
+    }
+
+    subcommand remove {
+        synopsis {ztcl::pdf remove DOC PAGES}
+        summary {Removes pages from a file of `open`.}
+        description {
+            A link, a destination, or an item of the outline to a removed page becomes empty when `bytes` writes the file in full.
+        }
+        returns {The count of pages that stay.}
+        see {{ztcl::pdf insert} {ztcl::pdf move}}
+        argument DOC {
+            type handle
+            summary {A document of `open`.}
+        }
+        argument PAGES {
+            type list
+            summary {The numbers of the pages, from 1.}
+        }
+        example {set e [ztcl::pdf open $file]; ztcl::pdf remove $e 1} 1
+        example {set e [ztcl::pdf open $file]; ztcl::pdf remove $e {1 2}} 0
+        error {ztcl::pdf remove $rd 3} {there is no page 3: the document has 2 pages} {ZTCL PDF INDEX}
+    }
+
+    subcommand move {
+        synopsis {ztcl::pdf move DOC FROM TO}
+        summary {Moves a page of a file of `open` to another place.}
+        description {
+            After the move the page has the number TO, and the pages between move up or down by one.
+        }
+        returns {An empty string.}
+        see {{ztcl::pdf insert} {ztcl::pdf remove}}
+        argument DOC {
+            type handle
+            summary {A document of `open`.}
+        }
+        argument FROM {
+            type integer
+            summary {The number of the page to move, from 1.}
+        }
+        argument TO {
+            type integer
+            summary {Its new number, from 1.}
+        }
+        example {set e [ztcl::pdf open $file]; ztcl::pdf move $e 2 1; dict get [ztcl::pdf pageinfo $e 2] size} {300.0 200.0}
+        error {ztcl::pdf move $rd 1 3} {there is no page 3: the document has 2 pages} {ZTCL PDF INDEX}
+    }
+
+    subcommand metadata {
+        synopsis {ztcl::pdf metadata DOC ?XMP?}
+        summary {Gives or sets the XMP metadata of a file of `open`.}
+        description {
+            With no XMP, gives the XMP packet of the catalog as text, or an empty string for a file with none. With XMP, puts the packet in a new stream of the catalog. A PDF/A file needs XMP that agrees with the document information.
+        }
+        returns {The XMP text, or an empty string.}
+        see {{ztcl::pdf info}}
+        argument DOC {
+            type handle
+            summary {A document of `open`.}
+        }
+        argument XMP {
+            type string
+            optional
+            summary {The new XMP packet.}
+        }
+        example {ztcl::pdf metadata $rd} {}
+        example {set e [ztcl::pdf open $file]; ztcl::pdf metadata $e {<x:xmpmeta xmlns:x="adobe:ns:meta/"/>}; ztcl::pdf metadata $e} {<x:xmpmeta xmlns:x="adobe:ns:meta/"/>}
+        error {ztcl::pdf metadata $rd a b} {wrong # args: should be "ztcl::pdf metadata doc ?xmp?"} {TCL WRONGARGS}
     }
 
     subcommand get {
