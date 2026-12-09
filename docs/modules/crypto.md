@@ -28,29 +28,6 @@ Each command links to its page in the command reference, with each option, the e
 
 [//]: # (end commands)
 
-```tcl
-ztcl::crypto verify ?-encoding der|raw? ALGORITHM PUBLICKEY MESSAGE SIGNATURE
-ztcl::crypto sign ed25519 SEED MESSAGE
-ztcl::crypto pubkey ed25519 SEED
-ztcl::crypto hash md5|sha1|sha256|sha384|sha512 DATA
-ztcl::crypto hmac md5|sha1|sha256|sha384|sha512 KEY DATA
-```
-
-- `verify` gives 1 when SIGNATURE is a valid signature of MESSAGE by PUBLICKEY, and 0 otherwise. A signature of the wrong length or form gives 0.
-- `sign` gives the 64-byte Ed25519 signature of MESSAGE by the key of the 32-byte SEED. It uses no noise, so the same seed and message give the same signature.
-- `pubkey` gives the 32-byte Ed25519 public key of SEED.
-- `hash` gives the digest of DATA (FIPS 180-4): 32, 48, or 64 bytes. `binary encode hex` gives its hex form.
-- `hmac` gives the HMAC of DATA with KEY (RFC 2104), with the length of the digest.
-
-Each argument and each result is a byte string, as `binary` gives it.
-
-| ALGORITHM | Public key | Signature | Source |
-|---|---|---|---|
-| `ed25519` | 32 bytes | 64 bytes | `std.crypto.sign.Ed25519` (RFC 8032) |
-| `ecdsa-p256-sha256` | a SEC 1 point: 65 bytes, or 33 compressed | DER (the default), or the 64 bytes of r and s with `-encoding raw` | `std.crypto.sign.ecdsa.EcdsaP256Sha256` |
-
-ECDSA hashes MESSAGE with SHA-256. A WebAuthn assertion with the algorithm ES256 is such a signature in DER: its message is the authenticator data, then the SHA-256 of the client data.
-
 ## Cost
 
 Each command charges one compute unit for each 4,096 bytes of the message, the data, and the key. The signature commands charge 64 more units for the work on the curve.

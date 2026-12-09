@@ -34,32 +34,6 @@ Each command links to its page in the command reference, with each option, the e
 
 [//]: # (end commands)
 
-```tcl
-ztcl::sysinfo sample ?-parts LIST? ?-gpu BOOLEAN? ?-detail PIDS? ?-interval MS?
-ztcl::sysinfo::sample ?-parts LIST? ?-gpu BOOLEAN? ?-detail PIDS? ?-interval MS?
-```
-
-- `-parts` picks the parts of the sample. The default is each part. The key `os` is in each sample, so `-parts os` gives the OS of the host with no other read.
-- `-gpu 1` adds the GPU time of each process to each GPU. The read is slow.
-- `-detail PIDS` adds the command line of these processes, in the column `cmd`. The read is slow, so a monitor asks for the rows that it shows.
-- `-interval MS` is the time between two samples of the caller. A backend that measures a rate itself uses it; the macOS backend reads only counters.
-
-The call charges one compute unit for each part and one for each process.
-
-### Signals and priorities
-
-```tcl
-ztcl::sysinfo signal PID NAME
-ztcl::sysinfo nice PID VALUE
-```
-
-These two change a process, so they need the capability `signal` (`--allow signal`), apart from `sysinfo`. A monitor can show the processes with no power to end them. `ztcl::sysinfo` exists with either capability and offers the subcommands of the ones that are on. Before, a script could end a process only with `exec kill`, and `exec` gives the full power of the user.
-
-- `signal` sends `HUP`, `INT`, `QUIT`, `KILL`, `USR1`, `USR2`, `ALRM`, `TERM`, `CONT`, `STOP`, `TSTP`, or `WINCH`, with or without `SIG`, with kill(2). On Windows `TERM` and `KILL` end the process with TerminateProcess, and each other name is an error.
-- `nice` sets the nice value, from -20 to 19, with setpriority(2). On Windows it picks the nearest priority class: high, above normal, normal, below normal, or idle.
-
-The OS decides which processes the user can reach. A PID of 0 or less is an error, because kill(2) would reach a group of processes. A child interp has the capability only when its parent has it.
-
 ## The sample
 
 The sample is a dict. A counter stays raw and grows from the boot, so a rate needs two samples; a replay of saved samples then gives the same rates. A field that the OS cannot give is absent, and `missing` gives the reason in one line.

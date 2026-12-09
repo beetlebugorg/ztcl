@@ -32,30 +32,6 @@ Each command links to its page in the command reference, with each option, the e
 
 [//]: # (end commands)
 
-```tcl
-ztcl::meter create NAME ?-budget UNITS? ?-tenant TEXT?
-ztcl::meter get NAME
-ztcl::meter list
-ztcl::meter reset NAME
-ztcl::meter delete NAME
-ztcl::meter run NAME SCRIPT
-ztcl::meter record NAME ?-tenant TEXT? ?-script TEXT? ?-sign? ?-key SEED?
-ztcl::meter verify RECORD PUBLICKEY
-ztcl::meter pubkey SEED
-```
-
-- `create` makes the meter `NAME`, or sets the options of the meter `NAME`, and gives the name. `-budget` caps the compute units of all the work of the meter. An empty budget removes the cap. `-tenant` is a text for the records.
-- `thread::create -meter NAME` and `interp create -meter NAME` make the meter when it does not exist.
-- `get` gives the dict of the counts (below).
-- `reset` sets each count to zero, and the start time of the next record to now.
-- `delete` removes the name. A thread that counts in the meter goes on to count in it until the thread ends.
-- `run` runs `SCRIPT` in the current interpreter and counts it in `NAME`. The budget of the meter caps the units of the script. At the end of the budget, the script gets the error `compute limit reached`, and the caller can catch it.
-- `record` gives the usage record of the meter (below).
-- `verify` gives 1 when the signature of a record matches the hex public key, and 0 otherwise.
-- `pubkey` gives the hex Ed25519 public key of a hex seed of 32 bytes.
-
-All the threads of a thread group share the names of the meters.
-
 ## The counts
 
 | Key | What it counts |
@@ -80,6 +56,8 @@ The counts of a thread come in at its safe points, at the end of each script tha
 A compute unit is the same on each machine, with the JIT on or off, and at each isolation level. The tests run one script in a thread with the JIT on, with the JIT off, and in a child process, and get the same units.
 
 ## Budgets
+
+`thread::create -meter NAME` and `interp create -meter NAME` make the meter when it does not exist, and count the work of the thread or of the interpreter in it.
 
 A thread that starts with a meter that has a budget gets at most the units that are left, and the meter holds them until the thread ends. Two threads that run at the same time therefore cannot spend more than the budget. At the end of its units, a thread gets the compute-limit error, which no script can catch, and ends. `thread::create -compute UNITS` caps one thread.
 

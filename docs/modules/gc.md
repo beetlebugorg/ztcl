@@ -26,30 +26,7 @@ Each command links to its page in the command reference, with each option, the e
 
 [//]: # (end commands)
 
-```tcl
-ztcl::gc stats
-ztcl::gc collect
-ztcl::gc reset
-```
-
-- `stats` gives a dict of the counts below.
-- `collect` runs a collection now, at the safe point of the command. A build that cannot collect at that point, such as WebAssembly in a native frame, runs none.
-- `reset` starts the counts again: the collections, the times, the pauses, the bytes allocated and freed, and the peak of the heap.
-
-| Key | What it counts |
-|---|---|
-| `collections` | The collections since the start of the counts. |
-| `gc_ns`, `mark_ns`, `sweep_ns` | The time of the collections, of their marks, and of their sweeps, in ns. |
-| `pause_p50_ns`, `pause_p99_ns`, `pause_max_ns` | The median, the 99th percentile, and the longest pause, in ns. The percentiles come from the last 1,024 collections. |
-| `heap_bytes`, `heap_peak` | The bytes of the pages of the heap now, and their peak. |
-| `live_bytes` | The bytes of the blocks that the last collection kept. |
-| `used_bytes` | The bytes of the blocks in use now, live or not. |
-| `threshold` | The bytes of the heap at which the next collection starts. |
-| `allocated`, `freed` | The bytes that the program allocated, and the bytes that the collections freed. |
-| `alloc_rate` | The allocated bytes a second since the start of the counts. |
-| `uptime_ns` | The time since the start of the counts. |
-| `rss`, `rss_peak` | The resident set of the process and its peak, from the system: the working set on Windows, `VmRSS` and `VmHWM` on Linux, and the resident size of `task_info` on macOS. 0 on a target with no count. |
-| `returned`, `retained` | The bytes of free pages that the heap gave back to the system, and the bytes of free pages that it keeps for its next spans. After a sweep the heap keeps the free pages that it fills before its next collection (its threshold less the bytes of its spans), and at least 4 MiB. The pages of an arena with none in use go back on a thread of their own, so they leave the resident set a moment after the collection. 0 on WebAssembly, where the heap has no page pool. |
+## The counts
 
 The times come from a clock that does not go back. The collector reads it only at the start of a collection, at the end of its mark, and at the end of its sweep, so an allocation costs no more. The count of allocated bytes comes from the collections too: the blocks in use before a sweep, less the live bytes after the last one.
 

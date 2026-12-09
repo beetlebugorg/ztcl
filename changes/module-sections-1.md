@@ -1,0 +1,1 @@
+- **The pages of gc, crypto, sysinfo, template, and meter have one list of commands**: the table of the reference. Their own lists of the commands, which said the same as the reference, are gone.
