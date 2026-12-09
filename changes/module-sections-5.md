@@ -1,0 +1,1 @@
+- **The page of ztcl::pty has one list of commands**: the table of the reference. The entry of `ztcl::pty status` says how `close` ends the program: the hangup, and after 500 ms the end of each process of its tree.
