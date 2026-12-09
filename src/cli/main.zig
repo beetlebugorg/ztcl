@@ -929,6 +929,8 @@ fn helpText(args: []const [:0]const u8) ?[]const u8 {
         .{ "run", tcl.runcmd.usage },
         .{ "test", tcl.testcmd.usage },
         .{ "build", @import("buildcmd.zig").usage },
+        .{ "runtime", tcl.runtimecmd.usage },
+        .{ "sdk", tcl.sdkcmd.usage },
         .{ "compile", @import("compile.zig").usage ++ @import("compilecmd.zig").usage },
         .{ "bench", tcl.benchcmd.usage },
         .{ "top", tcl.topcmd.usage },
@@ -1250,6 +1252,20 @@ pub fn runWith(init: std.process.Init, setup: ?*const fn (*tcl.Interp) anyerror!
     const out = &out_w.interface;
     defer out.flush() catch {};
 
+    // `ztcl runtime` and `ztcl sdk`: the runtimes and the SDKs of the
+    // release in the cache of the user (ztcl#2066).
+    if (setup == null and args.len > 1 and (std.mem.eql(u8, args[1], "runtime") or std.mem.eql(u8, args[1], "sdk"))) {
+        var err_buf: [1024]u8 = undefined;
+        var err_w: Io.File.Writer = .initStreaming(tcl.sys.stdFile(.stderr()), io, &err_buf);
+        const code = if (std.mem.eql(u8, args[1], "runtime"))
+            try tcl.runtimecmd.run(io, arena, init.environ_map, args[2..], out, &err_w.interface)
+        else
+            try tcl.sdkcmd.run(io, arena, init.environ_map, args[2..], out, &err_w.interface);
+        out.flush() catch {};
+        err_w.interface.flush() catch {};
+        if (code != 0) std.process.exit(code);
+        return;
+    }
     if (setup == null and args.len > 1 and std.mem.eql(u8, args[1], "build")) {
         const code = try @import("buildcmd.zig").run(io, arena, init.environ_map, args[2..], out);
         out.flush() catch {};

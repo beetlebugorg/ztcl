@@ -8,9 +8,10 @@ ztcl comes in several forms: a program, SDKs for other languages, runtimes, and 
 |---|---|---|
 | Run Tcl scripts | the `ztcl` program | `brew install beetlebugorg/tap/ztcl`, or the release archive ([Install](install.md)) |
 | Ship a script as one program file | the `ztcl` program, which has the runtime of its own platform | `ztcl build` ([Build a program](build.md)) |
+| Ship a script for another platform | the runtime of that platform | `ztcl runtime install TARGET`, or `ztcl build --target T` asks ([Runtimes](#runtimes)) |
 | Run Tcl in a browser or in Node.js | the web build | `npm install @beetlebug/ztcl` ([WebAssembly](webassembly.md)) |
 | Embed ztcl in a Zig program | the Zig package | `zig fetch --save git+https://github.com/beetlebugorg/ztcl` ([Embed in Zig](embedding.md)) |
-| Embed ztcl in a C, Go, or Rust program | the embed SDK and a binding | `zig build embed` for now (see [Gaps](#gaps)) ([C and iOS](embedding.md#c-and-ios)) |
+| Embed ztcl in a C, Go, or Rust program | the embed SDK and a binding | `ztcl sdk install`, then `eval "$(ztcl sdk env)"` ([The embed SDK](#the-embed-sdk)) |
 | Run a C program or a Tcl extension written for Tcl 8.6 | the libztcl SDK | the release archive `libztcl-VERSION-TARGET.tar.gz` ([libztcl](libztcl.md)) |
 | Use speech to text from C, Go, or Rust | the speech SDK | `zig build libspeech` for now (see [Gaps](#gaps)) ([`ztcl::speech`](modules/speech.md)) |
 | Write a window app | ztk, not ztcl | [ztk: programs, SDKs, and runtimes](https://beetlebug.org/ztk/sdks/) |
@@ -37,7 +38,17 @@ An archive has the program, `ztcl-aot.wasm` (the compiler of `ztcl build --aot`)
 
 ## Runtimes
 
-`ztcl build` makes one program file from your scripts. It copies a runtime and adds the scripts to the copy. The `ztcl` program is the runtime of its own platform, so a build for the computer that you work on needs nothing more. A build for another platform needs the runtime of that platform: [Build a program](build.md) tells where `ztcl build` looks for it.
+`ztcl build` makes one program file from your scripts. It copies a runtime and adds the scripts to the copy. The `ztcl` program is the runtime of its own platform, so a build for the computer that you work on needs nothing more. For another platform, `ztcl runtime install TARGET` downloads the runtime, checks it, and keeps it in the cache of your user. `ztcl build --target T` asks before it downloads a missing runtime, and downloads with no question with `--yes` or `ZTCL_RUNTIME_DOWNLOAD=1`.
+
+The release has `ztcl-runtime-VERSION-TARGET.gz` for each target and each SDK. `ztcl-runtimes-VERSION.json` lists them with their size and SHA-256, and `ztcl-runtimes-VERSION.json.sig` is its Ed25519 signature. `ztcl runtime` installs a file only when the signature checks with the key in the program, the list is for the same version as the program, and the SHA-256 is the one in the list. [Build a program](build.md) tells where `ztcl build` looks for a runtime.
+
+| Command | Description |
+|---|---|
+| `ztcl runtime list` | Each target, and where its runtime is. |
+| `ztcl runtime install TARGET...` | Downloads, checks, and installs runtimes. `all` names each target. |
+| `ztcl runtime update` | Gets the runtimes of this version in place of those of an older version. |
+| `ztcl runtime remove TARGET...`, `ztcl runtime prune` | Removes runtimes, or those of the other versions, from the cache. |
+| `ztcl runtime path TARGET` | The file of the runtime of TARGET. |
 
 ## The web build
 
@@ -60,11 +71,15 @@ A Zig program adds ztcl as a package and builds it from source with its own `zig
 
 The embed SDK is the C API of `include/ztcl.h` in the static library `libztcl-embed.a`. A C, Go, or Rust program links it. The interpreter has no capability by default, so a script cannot reach the files, the network, or the processes of the computer.
 
-- C: include `ztcl.h` and link `libztcl-embed.a`.
-- Go: the package `github.com/beetlebugorg/ztcl/bindings/go/ztcl`.
-- Rust: the crate `bindings/rust/ztcl`.
+1. Get the SDK: `ztcl sdk install`. It downloads one archive for your platform, checks it, and keeps it in the cache of your user.
+2. Give the SDK to your tools in each new shell: `eval "$(ztcl sdk env)"`. In PowerShell, use `ztcl sdk env -shell pwsh | Invoke-Expression`. It sets `ZTCL_SDK`, `ZTCL_LIB_DIR`, `CGO_LDFLAGS`, `PKG_CONFIG_PATH`, and `RUSTFLAGS`.
+3. Build with `cc`, `go build`, or `cargo build` as usual.
 
-[C and iOS](embedding.md#c-and-ios) has the API and examples in each language. Each page of the command reference has its examples in C, Zig, Go, and Rust, made from this API (ztcl#2047).
+- C: `cc app.c $(pkg-config --cflags --libs ztcl)`.
+- Go: the package `github.com/beetlebugorg/ztcl/bindings/go/ztcl`, also in `go/` of the SDK.
+- Rust: the crate in `rust/` of the SDK. Its `build.rs` finds the library through `ZTCL_LIB_DIR`.
+
+`ztcl sdk path` gives the folder of the SDK. [C and iOS](embedding.md#c-and-ios) has the API and examples in each language. Each page of the command reference has its examples in C, Zig, Go, and Rust, made from this API (ztcl#2047).
 
 ## The libztcl SDK
 
@@ -78,11 +93,9 @@ The release has `libztcl-VERSION-TARGET.tar.gz` for Linux (x86-64, glibc) and ma
 
 ## Gaps
 
-You can get these SDKs only with a build from source today. A release file and a `ztcl sdk install` command, as `ztk sdk install` has, come next:
+You can get these only with a build from source today:
 
 | SDK | Build command |
 |---|---|
-| The embed SDK | `zig build embed` |
 | The speech SDK | `zig build libspeech` |
-| The runtimes of other platforms | `zig build runtimes` |
 | libztcl for Windows and for arm64 Linux | none yet (ztcl#1626 for Windows) |

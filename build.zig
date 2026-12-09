@@ -96,6 +96,13 @@ pub fn build(b: *std.Build) void {
     // The version of build.zig.zon, for `ztcl version` and `ztcl --version`.
     gc_options.addOption([]const u8, "version", ztcl_version);
     lib_options.addOption([]const u8, "version", ztcl_version);
+    // The public key of the manifests of the runtimes and the SDKs of a
+    // release (`ztcl runtime`, src/cli/runtimes.zig): -Druntime-key=HEX,
+    // else src/cli/runtime-key.txt, the key of ztk too.
+    const runtime_key = b.option([]const u8, "runtime-key", "The Ed25519 public key in hex of the manifests of the runtimes (default: src/cli/runtime-key.txt)") orelse
+        std.mem.trim(u8, @embedFile("src/cli/runtime-key.txt"), " \t\r\n");
+    gc_options.addOption([]const u8, "runtime_key", runtime_key);
+    lib_options.addOption([]const u8, "runtime_key", runtime_key);
     // The commit of the source tree, for the line of `ztcl version`. The
     // default is empty: a value from git here changes the options of
     // each build after each commit, and then no build comes from the
