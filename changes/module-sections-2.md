@@ -1,0 +1,1 @@
+- **The pages of file, probe, watch, and notify have one list of commands**: the table of the reference. Their own lists of the commands, which said the same as the reference, are gone. The helper of notify is in its own section, Try it.

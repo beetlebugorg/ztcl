@@ -40,26 +40,6 @@ Each command links to its page in the command reference, with each option, the e
 
 [//]: # (end commands)
 
-### sync
-
-```tcl
-ztcl::file sync CHANNEL
-```
-
-Flushes the buffer of `CHANNEL`, then syncs the file to the disk. The result is empty. The channel stays open. On Linux the command calls `fsync`, on macOS `F_FULLFSYNC`, and on Windows `FlushFileBuffers`.
-
-A channel that is not a file of the disk, such as a socket or a pipe, is an error. A channel of a file that the interpreter opened for reading has no buffer to flush.
-
-### sync -dir
-
-```tcl
-ztcl::file sync -dir PATH
-```
-
-Syncs the folder `PATH`, for use after a rename into the folder. The result is empty. `PATH` follows the rules of `file` and `open`: with a root folder (`--root DIR`, or `fsroot.setRoot` in Zig), a path outside the root is an error, and a symlink cannot lead out of it. In host mode, `PATH` is a path of the host.
-
-On Windows the command checks the path, then does nothing and gives no error, since Windows has no sync of a folder.
-
 ## Errors
 
 | Error code | Message | Cause |
