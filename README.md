@@ -46,7 +46,7 @@ brew install beetlebugorg/tap/ztcl     # macOS and Linux
 npm install @beetlebug/ztcl            # WebAssembly, for the browser and Node.js
 ```
 
-[Install](https://beetlebug.org/ztcl/install/) has the release binaries and the build from source. [Programs, kits, and runtimes](https://beetlebug.org/ztcl/kits/) tells which form of ztcl you need: the program, a kit for C, Go, or Rust, a runtime, or the web build.
+[Install](https://beetlebug.org/ztcl/install/) has the release binaries and the build from source. [Programs, SDKs, and runtimes](https://beetlebug.org/ztcl/sdks/) tells which form of ztcl you need: the program, an SDK for C, Go, or Rust, a runtime, or the web build.
 
 ## Example
 

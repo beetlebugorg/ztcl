@@ -10,7 +10,7 @@ name: release
 #   libztcl-VERSION-{x86_64-linux-gnu,x86_64-macos,aarch64-macos}.tar.gz
 #   SHA256SUMS
 #
-# docs/kits.md has a row for each file (the check kits-doc).
+# docs/sdks.md has a row for each file (the check sdks-doc).
 #
 # Each tag, also vX.Y.Z-alpha and vX.Y.Z-beta, is a full release, marked
 # as the latest.
@@ -44,7 +44,7 @@ env:
   DRY_RUN: ${{ inputs.dry_run == true }}
 
 # The jobs run at the same time: the tests, one job for each target of the
-# runner, one for each kit of libztcl, and one for the wasm library. Each
+# runner, one for each SDK of libztcl, and one for the wasm library. Each
 # uploads its archive as the artifact dist-NAME. The check of the Linux
 # runner reads the archive of x86_64-linux-musl. publish needs each job,
 # so a failure in any of them stops the release.
@@ -124,7 +124,7 @@ jobs:
           path: dist/*
           if-no-files-found: error
 
-  # The kit of libztcl (docs/libztcl.md): Linux on glibc and macOS.
+  # The SDK of libztcl (docs/libztcl.md): Linux on glibc and macOS.
   libztcl:
     name: libztcl ${{ matrix.target }}
     needs: tag
@@ -151,7 +151,7 @@ jobs:
           cp LICENSE "pkg/$name/"
           cp -r licenses "pkg/$name/"
           tar -C pkg -czf "dist/$name.tar.gz" "$name"
-      - name: Check the kit
+      - name: Check the SDK
         if: matrix.target == 'x86_64-linux-gnu'
         run: |
           command -v tclsh > /dev/null || sudo apt-get install -y -qq tcl > /dev/null
@@ -247,7 +247,7 @@ jobs:
       - name: Count the files
         run: |
           set -eu
-          # 5 runners, 3 kits of libztcl, and the wasm library.
+          # 5 runners, 3 SDKs of libztcl, and the wasm library.
           test "$(ls dist | wc -l)" -eq 9
           (cd dist && sha256sum -- * > SHA256SUMS && cat SHA256SUMS) | tee -a "$GITHUB_STEP_SUMMARY"
       # A run by hand from a branch never publishes, so a test of this
