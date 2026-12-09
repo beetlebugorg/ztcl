@@ -1,0 +1,1 @@
+- **Added:** `tools/bench/speech-wer.tcl` gives the word error rate and the speed of `ztcl::speech` on a test set such as LibriSpeech test-clean, and scores the output of another tool with the same rules (#2012). `docs/dev/speech-plan.md` compares `ztcl::speech` with other local speech-to-text tools and lists the work that closes each gap.
