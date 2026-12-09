@@ -133,7 +133,7 @@ ztcl.sys.ignorePipeSignal(); // a write to a closed peer is an error, with no si
 | `clock` | `Interp.clock_host`: the time, the zone data of a name, and the zone of the system (`local`). With no `local`, the local zone is UTC. |
 | `channels`, `file` | `ztcl.fsroot.setRoot`: the one root folder. Or `ztcl.fsroot.setHost`: the real paths of the host, as in tclsh. Or `ztcl.fsroot.setReadOnly`: a list of host folders for reading only ([Limits](limits.md#read-only-folders)). Or `ztcl.memfs.mount`: a root folder in memory ([A root folder in memory](#a-root-folder-in-memory)). |
 | `event` | `Interp.event_host`: a clock that does not go back, and a sleep. |
-| `socket` | `Interp.net`: the network policy. The default is `loopback`. A rule is an address, a range, a host, or `*.SUFFIX` for each host below SUFFIX, each with an optional port. |
+| `socket` | `Interp.net`: the network policy. The default is `loopback`. A rule is an address, a range, a host, or `*.SUFFIX` for each host below SUFFIX, each with an optional port. `Interp.net_ask`, with `net_ask_ctx`, is called when the policy refuses a connection of the root interpreter, or its DNS lookup, with the host and the port: an app can ask its user. When it returns true it has changed `Interp.net`, and the check runs once again. |
 | `exec` | `Interp.exec_host`: the program list, the list of files below the root, the time limit, and the environment. |
 | `launch` | `Interp.launch_host`: an opener for `ztcl::open` in place of the system. It gets the URL or the full host path of the file. |
 | `registry` | `Interp.registry_allow`: the registry keys that a script reaches, with the keys below them. |
