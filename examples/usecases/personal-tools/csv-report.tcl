@@ -41,12 +41,12 @@ proc write_json {r path} {
     close $out
 }
 
-if {[info exists argv]} {
+if {[info exists argv] && [llength $argv]} {
     set json ""
     if {[set i [lsearch $argv -json]] >= 0} { set json [lindex $argv $i+1] }
     run_one [lindex $argv 0] $json
 } else {
-    # No argv: the `ztcl` program ran the script without --tclsh. Each CSV at the
+    # No arguments, as when the `ztcl` program runs the script with no --tclsh: each CSV at the
     # top of the root folder gets its report.
     foreach in [lsort [glob -nocomplain -types f /*.csv]] {
         puts "== [file tail $in]"
