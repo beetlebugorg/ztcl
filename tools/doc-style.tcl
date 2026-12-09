@@ -142,6 +142,9 @@ proc check_text {lines line} {
             set in_comment [expr {[string first "-->" $l] < 0}]
             continue
         }
+        # A link reference definition with no use, such as the markers of
+        # a command table, `[//]: # (commands ztcl::pdf)`, shows nothing.
+        if {[string match {\[//\]: #*} $l]} continue
         if {[regexp {^#{1,6} (.*)$} $l - h] && [regexp "^${NS}(\\s|\$)" $h]} {
             say $n "a command name in a heading: put it in code"
         }
