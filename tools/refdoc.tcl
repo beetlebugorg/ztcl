@@ -1385,10 +1385,15 @@ proc refdoc::tables {check} {
             if {![dict exists $byName $n]} { puts "$path: no entry $n in the reference"; incr fails; continue }
             set e [dict get $byName $n]
             set rows "| Command | Description |\n|---|---|\n"
-            foreach t [get $e subs] {
+            # A command with no subcommand has one row: the command.
+            set items [get $e subs]
+            if {![llength $items]} { set items [list $e] }
+            foreach t $items {
                 set syn [lmap l [get $t synopsis] { string cat "`" [string map {| \\|} $l] "`" }]
                 set sum [join [regexp -all -inline {\S+} [get $t summary]] " "]
-                append rows "| \[[join $syn " or "]\]($site[slug $n]/[slug [get $t name]]/) | [string map {| \\|} $sum] |\n"
+                set url $site[slug $n]/
+                if {$t ne $e} { append url [slug [get $t name]]/ }
+                append rows "| \[[join $syn " or "]\]($url) | [string map {| \\|} $sum] |\n"
             }
             append out [string range $text $at [expr {$start - 1}]] "\n\n$rows\n"
             set at $end

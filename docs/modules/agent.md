@@ -15,47 +15,7 @@ dict get $r result
 
 The module needs `ztcl::json` in the build: in a build without it, `package require ztcl::agent` gives an error. It needs the capability `thread` in the host. The host posts to the endpoint, so it also needs `socket` and `channels`, and its network policy must allow the endpoint. An `https` endpoint needs the module `ztcl::tls`.
 
-## Commands
-
-```tcl
-ztcl::agent run ?-option value ...?
-ztcl::agent doc NAME TEXT ?ARG TYPE ...?
-ztcl::agent describe NAME
-ztcl::agent check SCHEMA VALUE
-ztcl::agent schema SCHEMA
-ztcl::agent post URL HEADERS BODY
-```
-
-- `run` runs the loop and gives a dict: `result` (the checked result), `log` (a list of dicts, one for each model call, tool call, and the result), `turns`, `calls`, `input_tokens`, and `output_tokens`.
-- `doc` sets the text of the tool NAME and the types of its arguments, for its schema. An argument with no type is a `string`.
-- `describe` gives the spec of the host command NAME as a tool: `NAME TEXT SCHEMA PARAMS`. SCHEMA is JSON from `info args` and `info default` of the proc and from `doc`: an argument with a default is optional, and `args` is an array. A command that is not a proc has one argument: an array `args` of words.
-- `check` gives VALUE when it matches the result schema SCHEMA, and the error `ZTCL AGENT RESULT` otherwise.
-- `schema` gives the JSON schema of a result schema, as the model sees it.
-- `post` sends one HTTP/1.1 POST with a JSON body and gives `status N body TEXT`. `run` uses it.
-
-## Options of run
-
-| Option | Value | Default |
-|---|---|---|
-| `-endpoint URL` | The one URL of the model, `http://` or `https://`. | none: it is needed |
-| `-header LIST` | The headers of the host, such as the key, as names and values. The thread never gets them. | none |
-| `-model NAME` | The `model` field that the host puts in each request. | none |
-| `-system TEXT` | The system text. | none |
-| `-prompt TEXT` | The first user text. | none |
-| `-data LIST` | Names and values. Each value goes in the first user message as `<data name="NAME">`. | none |
-| `-tools LIST` | The names of host commands. The thread gets a command of each name, and a call runs the command of the host at the global level with the words from the input of the model. | none |
-| `-local LIST` | The names of commands of the thread, made by `-setup`, that the model can call. | none |
-| `-setup SCRIPT` | A script that runs in the thread before the loop. It can use `::agent::doc` in place of `ztcl::agent doc`. | none |
-| `-api FORM` | `messages` (the Messages API) or `openai` (chat completions, as llama-server serves it). | `messages` |
-| `-result SCHEMA` | The schema of the result. | `answer string` |
-| `-isolation LEVEL` | `process`, `interp`, or `vm`. | `process` |
-| `-compute UNITS` | The compute limit of the thread. | the limit of the thread group |
-| `-meter NAME` | A meter of [`ztcl::meter`](meter.md), with the capability `meter`. | none |
-| `-turns N` | The most model calls. | 8 |
-| `-calls N` | The most tool calls, of the host and of the thread. | 16 |
-| `-tokens N` | The most tokens: the sum of `usage.input_tokens` and `usage.output_tokens` of the replies. | 100,000 |
-| `-max-tokens N` | The `max_tokens` field of each request. | 4,096 |
-| `-log CMD` | A command prefix that gets each entry of the log at once. | none |
+## The thread
 
 The thread starts with `thread::create -caps {}`: it has no file, socket, program, clock, or thread command, so it has no `thread::send` to the host.
 
@@ -81,6 +41,21 @@ Each entry is a dict with `kind`:
 ## The protocol
 
 With `-api messages`, the requests have `messages` with `tool_use` and `tool_result` blocks and `tools` with `input_schema`, and the token counts are `usage.input_tokens` and `usage.output_tokens`. With `-api openai`, they have `messages` with `tool_calls` and `tool` messages and `tools` of type `function`, and the counts are `usage.prompt_tokens` and `usage.completion_tokens`. The loop ends when the model calls the tool `result`. A reply with no tool call gets one more user message that asks for the result tool, and a second such reply is the error `ZTCL AGENT MODEL`.
+
+## Commands
+
+<!-- commands: ztcl::agent -->
+
+| Command | Description |
+|---|---|
+| [`ztcl::agent run ?-option value ...?`](https://beetlebug.org/ztcl/reference/ztcl-agent/run/) | Runs the loop of the model and gives a dict of the result, the log, and the counts. |
+| [`ztcl::agent doc NAME TEXT ?ARG TYPE ...?`](https://beetlebug.org/ztcl/reference/ztcl-agent/doc/) | Sets the text of a tool and the types of its arguments. |
+| [`ztcl::agent describe NAME`](https://beetlebug.org/ztcl/reference/ztcl-agent/describe/) | Gives the spec of a command as a tool. |
+| [`ztcl::agent check SCHEMA VALUE`](https://beetlebug.org/ztcl/reference/ztcl-agent/check/) | Gives a value when it matches a result schema. |
+| [`ztcl::agent schema SCHEMA`](https://beetlebug.org/ztcl/reference/ztcl-agent/schema/) | Gives the JSON schema of a result schema. |
+| [`ztcl::agent post URL HEADERS BODY`](https://beetlebug.org/ztcl/reference/ztcl-agent/post/) | Sends one HTTP/1.1 POST of a JSON body. |
+
+<!-- end commands -->
 
 ## Errors
 

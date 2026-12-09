@@ -241,11 +241,11 @@ command ztcl::agent {
         }
         option -isolation {
             value LEVEL
-            type {process or interp}
+            type {process, interp, or vm}
             default process
-            values {process interp}
+            values {process interp vm}
             summary {Gives the isolation level of the thread.}
-            description {The level of `thread::create -isolation`: `process` runs the thread in a child process, and `interp` in an interpreter of this process.}
+            description {The level of `thread::create -isolation`: `process` runs the thread in a child process, `interp` in an interpreter of this process, and `vm` in a guest of `ztcl::vm`. The level `vm` needs the setup of [Isolated threads](isolation/#the-levels).}
             example {
                 replies [call result {{"answer":"x"}}]
                 dict get [ztcl::agent run -endpoint $url -isolation interp] result
