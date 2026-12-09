@@ -626,3 +626,68 @@ test "dns: the resolver of Windows gives the addresses of localhost" {
     try t.expect(out.items.len > 0);
     for (out.items) |addr| try t.expect(tcl.sock.isLocal(addr));
 }
+
+/// A fake `Interp.net_ask`: it counts the questions, keeps the last host
+/// and port, and with `grant` sets the policy `to`.
+const FakeAsk = struct {
+    asks: u32 = 0,
+    host: [64]u8 = undefined,
+    host_len: usize = 0,
+    port: u16 = 0,
+    grant: bool = false,
+    to: []const u8 = "",
+
+    fn ask(ctx: ?*anyopaque, it: *tcl.Interp, host: []const u8, port: u16) bool {
+        const f: *FakeAsk = @ptrCast(@alignCast(ctx.?));
+        f.asks += 1;
+        f.host_len = @min(host.len, f.host.len);
+        @memcpy(f.host[0..f.host_len], host[0..f.host_len]);
+        f.port = port;
+        if (!f.grant) return false;
+        it.net = (tcl.sock.parsePolicy(it.alloc(), f.to) catch return false).?;
+        return true;
+    }
+};
+
+test "dns: net_ask asks the embedder at a refusal, and the new policy is checked again (ztk#1937)" {
+    if (!on) return error.SkipZigTest;
+    var s: Server = undefined;
+    s = .{ .fd = undefined, .addr = undefined };
+    try s.start();
+    defer s.end();
+    var it: tcl.Interp = undefined;
+    try testInterp(&it, &s, "loopback");
+    defer it.deinit();
+    var f: FakeAsk = .{};
+    it.net_ask = FakeAsk.ask;
+    it.net_ask_ctx = &f;
+    const port = try ev(&it, "set srv [socket -server {apply {{c a p} {close $c}}} -myaddr 127.0.0.1 0]; lindex [fconfigure $srv -sockname] 2");
+    const connect = try std.fmt.allocPrint(it.alloc(), "if {{[catch {{close [socket here.example.test {s}]}} m o]}} {{dict get $o -errorcode}} else {{set _ ok}}", .{port});
+    // A no: the error of the policy, and no query.
+    try t.expectEqualStrings("ZTCL NET DENIED", try ev(&it, connect));
+    try t.expectEqual(@as(u32, 1), f.asks);
+    try t.expectEqualStrings("here.example.test", f.host[0..f.host_len]);
+    try t.expectEqual(try std.fmt.parseInt(u16, port, 10), f.port);
+    try t.expectEqual(@as(u32, 0), s.queries.load(.monotonic));
+    // A yes with a policy that allows the name and its address: the
+    // lookup and the connection go on.
+    f.grant = true;
+    f.to = "allow=here.example.test,127.0.0.1";
+    try t.expectEqualStrings("ok", try ev(&it, connect));
+    try t.expectEqual(@as(u32, 2), f.asks);
+    // An allowed connection asks nothing.
+    try t.expectEqualStrings("ok", try ev(&it, connect));
+    try t.expectEqual(@as(u32, 2), f.asks);
+    // An address that the policy refuses after the lookup asks too. A
+    // yes that does not allow it still gives the error of the policy.
+    it.net = (try tcl.sock.parsePolicy(it.alloc(), "allow=here.example.test")).?;
+    f.to = "allow=here.example.test";
+    try t.expectEqualStrings("ZTCL NET DENIED", try ev(&it, connect));
+    try t.expectEqual(@as(u32, 3), f.asks);
+    // A literal address that the policy refuses: a yes opens it.
+    f.to = "loopback";
+    const literal = try std.fmt.allocPrint(it.alloc(), "if {{[catch {{close [socket 127.0.0.1 {s}]}} m o]}} {{dict get $o -errorcode}} else {{set _ ok}}", .{port});
+    try t.expectEqualStrings("ok", try ev(&it, literal));
+    try t.expectEqual(@as(u32, 4), f.asks);
+    try t.expectEqualStrings("127.0.0.1", f.host[0..f.host_len]);
+}

@@ -1155,6 +1155,14 @@ pub const Interp = struct {
     events: ?*@import("event.zig").State = null,
     /// The network policy of `socket`. The embedder sets it.
     net: @import("sock.zig").Policy = .loopback,
+    /// Asked when the network policy refuses a connection of the root
+    /// interpreter to `host` and `port`, or the DNS lookup of `host`,
+    /// with `net_ask_ctx`: the embedder can show a dialog
+    /// (beetlebugorg/ztk#1937). When it returns true, it has changed
+    /// `net`, and the check runs once again with the new policy. A child
+    /// interpreter never asks: its parent gives its policy.
+    net_ask: ?*const fn (ctx: ?*anyopaque, it: *Interp, host: []const u8, port: u16) bool = null,
+    net_ask_ctx: ?*anyopaque = null,
     /// The native function of each base of the built-in ensembles that
     /// the interpreter registered (`builtinens.bases`), and whether the
     /// commands of their maps are made (`builtinens.make`).
