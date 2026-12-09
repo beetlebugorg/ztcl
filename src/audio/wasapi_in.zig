@@ -144,7 +144,7 @@ fn start(c: *Capture, s: *Session) bool {
     var out: ?*anyopaque = null;
     if (w.CoCreateInstance(&w.clsid_enumerator, null, w.clsctx_all, &w.iid_enumerator, &out) < 0) return false;
     s.enumerator = @ptrCast(@alignCast(out));
-    s.device = find(c.gpa, s.enumerator.?, c.name) orelse return false;
+    s.device = find(c.gpa, s.enumerator.?, e_capture, c.name) orelse return false;
     const dev = s.device.?;
     // Mono first; an endpoint that refuses it gets stereo.
     for ([_]u16{ 1, 2 }) |ch| {
@@ -169,16 +169,17 @@ fn start(c: *Capture, s: *Session) bool {
     return cl.vt.start(cl) >= 0;
 }
 
-/// The active capture endpoint whose name or id is `name`, or the
-/// default for an empty `name`.
-fn find(gpa: std.mem.Allocator, en: *w.Enumerator, name: []const u8) ?*w.MMDevice {
+/// The active endpoint of `flow` (`w.e_render` or `e_capture`) whose
+/// name or id is `name`, or the default of the console role for an
+/// empty `name`.
+pub fn find(gpa: std.mem.Allocator, en: *w.Enumerator, flow: u32, name: []const u8) ?*w.MMDevice {
     if (name.len == 0) {
         var dev: ?*w.MMDevice = null;
-        if (en.vt.default_endpoint(en, e_capture, w.e_console, &dev) < 0) return null;
+        if (en.vt.default_endpoint(en, flow, w.e_console, &dev) < 0) return null;
         return dev;
     }
     var list: ?*w.Collection = null;
-    if (en.vt.enum_endpoints(en, e_capture, state_active, &list) < 0) return null;
+    if (en.vt.enum_endpoints(en, flow, state_active, &list) < 0) return null;
     const l = list.?;
     defer _ = l.vt.base.release(l);
     var n: u32 = 0;
@@ -280,7 +281,7 @@ pub fn inputs(gpa: std.mem.Allocator, out: *std.ArrayList(u8)) bool {
 }
 
 /// The name of the endpoint in UTF-8, or null.
-fn friendlyName(gpa: std.mem.Allocator, d: *w.MMDevice) ?[]u8 {
+pub fn friendlyName(gpa: std.mem.Allocator, d: *w.MMDevice) ?[]u8 {
     var store: ?*w.PropertyStore = null;
     if (d.vt.open_property_store(d, stgm_read, &store) < 0) return null;
     const st = store.?;
@@ -294,7 +295,7 @@ fn friendlyName(gpa: std.mem.Allocator, d: *w.MMDevice) ?[]u8 {
 }
 
 /// The id of the endpoint in UTF-8, or null.
-fn endpointId(gpa: std.mem.Allocator, d: *w.MMDevice) ?[]u8 {
+pub fn endpointId(gpa: std.mem.Allocator, d: *w.MMDevice) ?[]u8 {
     var id: ?[*:0]u16 = null;
     if (d.vt.get_id(d, &id) < 0) return null;
     const p = id orelse return null;
