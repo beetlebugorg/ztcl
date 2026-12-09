@@ -1,0 +1,1 @@
+- **The pages of json and wasm have one list of commands**: the table of the reference. Their own lists of the same commands are gone.
