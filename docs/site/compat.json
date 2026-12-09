@@ -2,7 +2,7 @@
  "suite": "Tcl 8.6.16",
  "files": 152,
  "total": 47064,
- "applicable": 40422,
+ "applicable": 40410,
  "pass": 39628,
  "run": {
   "date": "2026-12-09",
@@ -26,19 +26,13 @@
    "key": "feature",
    "label": "Missing feature",
    "group": "open",
-   "count": 306
+   "count": 307
   },
   {
    "key": "message",
    "label": "Message differs",
    "group": "open",
    "count": 32
-  },
-  {
-   "key": "untriaged",
-   "label": "Not triaged",
-   "group": "open",
-   "count": 13
   },
   {
    "key": "internals",
@@ -56,7 +50,7 @@
    "key": "platform",
    "label": "Other platform",
    "group": "na",
-   "count": 729
+   "count": 741
   },
   {
    "key": "design",
@@ -75,8 +69,7 @@
    "counts": {
     "bug": 5,
     "feature": 165,
-    "message": 8,
-    "untriaged": 0
+    "message": 8
    }
   },
   {
@@ -88,8 +81,7 @@
    "counts": {
     "bug": 49,
     "feature": 42,
-    "message": 5,
-    "untriaged": 0
+    "message": 5
    }
   },
   {
@@ -101,8 +93,7 @@
    "counts": {
     "bug": 70,
     "feature": 9,
-    "message": 0,
-    "untriaged": 0
+    "message": 0
    }
   },
   {
@@ -113,22 +104,8 @@
    "open": 70,
    "counts": {
     "bug": 62,
-    "feature": 0,
-    "message": 7,
-    "untriaged": 1
-   }
-  },
-  {
-   "name": "Sockets and HTTP",
-   "files": 5,
-   "applicable": 249,
-   "pass": 188,
-   "open": 61,
-   "counts": {
-    "bug": 5,
-    "feature": 43,
-    "message": 1,
-    "untriaged": 12
+    "feature": 1,
+    "message": 7
    }
   },
   {
@@ -140,8 +117,7 @@
    "counts": {
     "bug": 14,
     "feature": 43,
-    "message": 0,
-    "untriaged": 0
+    "message": 0
    }
   },
   {
@@ -153,8 +129,19 @@
    "counts": {
     "bug": 51,
     "feature": 0,
-    "message": 2,
-    "untriaged": 0
+    "message": 2
+   }
+  },
+  {
+   "name": "Sockets and HTTP",
+   "files": 5,
+   "applicable": 237,
+   "pass": 188,
+   "open": 49,
+   "counts": {
+    "bug": 5,
+    "feature": 43,
+    "message": 1
    }
   },
   {
@@ -166,8 +153,7 @@
    "counts": {
     "bug": 33,
     "feature": 4,
-    "message": 2,
-    "untriaged": 0
+    "message": 2
    }
   },
   {
@@ -179,8 +165,7 @@
    "counts": {
     "bug": 33,
     "feature": 0,
-    "message": 0,
-    "untriaged": 0
+    "message": 0
    }
   },
   {
@@ -192,8 +177,7 @@
    "counts": {
     "bug": 21,
     "feature": 0,
-    "message": 3,
-    "untriaged": 0
+    "message": 3
    }
   },
   {
@@ -205,8 +189,7 @@
    "counts": {
     "bug": 22,
     "feature": 0,
-    "message": 0,
-    "untriaged": 0
+    "message": 0
    }
   },
   {
@@ -218,8 +201,7 @@
    "counts": {
     "bug": 16,
     "feature": 0,
-    "message": 2,
-    "untriaged": 0
+    "message": 2
    }
   },
   {
@@ -231,8 +213,7 @@
    "counts": {
     "bug": 17,
     "feature": 0,
-    "message": 0,
-    "untriaged": 0
+    "message": 0
    }
   },
   {
@@ -244,8 +225,7 @@
    "counts": {
     "bug": 16,
     "feature": 0,
-    "message": 0,
-    "untriaged": 0
+    "message": 0
    }
   },
   {
@@ -257,8 +237,7 @@
    "counts": {
     "bug": 10,
     "feature": 0,
-    "message": 0,
-    "untriaged": 0
+    "message": 0
    }
   },
   {
@@ -270,8 +249,7 @@
    "counts": {
     "bug": 8,
     "feature": 0,
-    "message": 1,
-    "untriaged": 0
+    "message": 1
    }
   },
   {
@@ -283,8 +261,7 @@
    "counts": {
     "bug": 8,
     "feature": 0,
-    "message": 1,
-    "untriaged": 0
+    "message": 1
    }
   },
   {
@@ -296,8 +273,7 @@
    "counts": {
     "bug": 2,
     "feature": 0,
-    "message": 0,
-    "untriaged": 0
+    "message": 0
    }
   },
   {
@@ -309,8 +285,7 @@
    "counts": {
     "bug": 1,
     "feature": 0,
-    "message": 0,
-    "untriaged": 0
+    "message": 0
    }
   },
   {
@@ -322,8 +297,7 @@
    "counts": {
     "bug": 0,
     "feature": 0,
-    "message": 0,
-    "untriaged": 0
+    "message": 0
    }
   }
  ]
