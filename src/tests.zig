@@ -4184,7 +4184,9 @@ test "upvar, namespace upvar, and global in a namespace eval make a variable of 
         .{ "namespace eval b {lappend ids z}; set a::ids", "y 2 z" },
         // `upvar 0`, `global`, and a link on a variable of `variable`.
         .{ "namespace eval d {upvar 0 ::a::ids other}; set d::other", "y 2 z" },
-        .{ "namespace eval e {global gx; set gx 5}; list [set e::gx] [set ::gx]", "5 5" },
+        // `global` outside a proc does nothing (Tcl_GlobalObjCmd of
+        // tclVar.c): gx is a variable of the namespace.
+        .{ "namespace eval e {global gx; set gx 5}; list [set e::gx] [info exists ::gx]", "5 0" },
         .{ "namespace eval f {variable v; upvar #0 ::a::ids v}; set f::v", "y 2 z" },
         // A variable with a value is no link.
         .{ "namespace eval g {variable w 1}; catch {namespace eval g {upvar #0 ::a::ids w}} m; set m", "variable \"w\" already exists" },

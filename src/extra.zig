@@ -568,7 +568,11 @@ fn cmdArray(it: *Interp, argv: []const Value, cmd: ?*Cmd) Error!Value {
             const items = try it.list(argv[3]);
             if (items.len % 2 != 0) return it.failCode("TCL WRONGARGS", "list must have an even number of elements", .{});
             if (map == null) {
-                if (!it.parentNsExists(name)) return it.fail("can't set \"{s}\": parent namespace doesn't exist", .{name});
+                // Tcl says "access" in a proc and "set" in a namespace body.
+                if (!it.parentNsExists(name)) {
+                    const verb = if (it.frame != &it.global and it.frame.ns == null) "access" else "set";
+                    return it.failWords(&.{ "TCL", "LOOKUP", "VARNAME", name }, "can't {s} \"{s}\": parent namespace doesn't exist", .{ verb, name });
+                }
                 // An element cannot hold an array.
                 if (interp.Interp.splitName(name)[1] != null) return it.failCode(try it.str(try value.newList(a, &.{ .{ .str = "TCL" }, .{ .str = "LOOKUP" }, .{ .str = "VARNAME" }, .{ .str = name } })), "can't set \"{s}\": variable isn't array", .{name});
                 const c = (try it.findVar(it.frame, name, true)).?;

@@ -180,6 +180,10 @@ pub fn cmdIncr(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
     if (argv.len != 2 and argv.len != 3) return it.wrongArgs("incr varName ?increment?");
     const name = try it.str(argv[1]);
     const by: Value = if (argv.len == 3) argv[2] else .{ .int = 1 };
+    // Tcl reads the variable first, so a missing namespace is an error of
+    // the read.
+    if (std.mem.indexOf(u8, name, "::") != null and !it.parentNsExists(Interp.splitName(name)[0]))
+        return it.failWords(&.{ "TCL", "LOOKUP", "VARNAME", Interp.splitName(name)[0] }, "can't read \"{s}\": parent namespace doesn't exist", .{name});
     const cur: Value = (try it.getVarOpt(name)) orelse .{ .int = 0 };
     var fault: expr.IncrFault = .none;
     const out = expr.incrSum(it, cur, by, &fault) catch |e| {
@@ -234,13 +238,17 @@ pub fn appendBytes(it: *Interp, cur: Value, parts: []const Value) Error!?Value {
 }
 
 fn cmdGlobal(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
-    if (it.frame == &it.global) return Value.empty;
+    // Outside a proc, as in a namespace body, global does nothing.
+    if (it.frame == &it.global or it.frame.ns != null) return Value.empty;
     for (argv[1..]) |v| {
         const name = try it.str(v);
         const base = Interp.splitName(name)[0];
         const space = stripNs(ns.qualifiers(base));
         if (space.len > 0 and !it.namespaces.contains(space)) return it.failCode(try codeText(it, &.{ "TCL", "LOOKUP", "VARNAME", base }), "can't access \"{s}\": parent namespace doesn't exist", .{name});
-        const target = try it.linkTarget(&it.global, name);
+        // A qualified name is relative to the global namespace, and not
+        // to the namespace of the proc (Tcl_GlobalObjCmd of tclVar.c).
+        const full = if (std.mem.startsWith(u8, name, "::")) name else try std.fmt.allocPrint(it.alloc(), "::{s}", .{name});
+        const target = try it.linkTarget(&it.global, full);
         try it.linkVar(ns.tail(name), target);
     }
     return Value.empty;
@@ -253,6 +261,13 @@ fn cmdVariable(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
     while (i < argv.len) : (i += 2) {
         const given = try it.str(argv[i]);
         if (Interp.splitName(given)[1] != null) return it.failCode("TCL UPVAR LOCAL_ELEMENT", "can't define \"{s}\": name refers to an element in an array", .{given});
+        // A qualified name needs its namespace: a relative one below the
+        // current namespace (Tcl_VariableObjCmd of tclVar.c). Tcl says
+        // "define" in a namespace body and "access" in a proc.
+        if (std.mem.indexOf(u8, given, "::") != null and !it.parentNsExists(given)) {
+            const verb = if (it.frame != &it.global and it.frame.ns == null) "access" else "define";
+            return it.failCode(try codeText(it, &.{ "TCL", "LOOKUP", "VARNAME", given }), "can't {s} \"{s}\": parent namespace doesn't exist", .{ verb, given });
+        }
         // The variable of the current namespace is a global cell with
         // the full name.
         const name = try it.qualify(given);
