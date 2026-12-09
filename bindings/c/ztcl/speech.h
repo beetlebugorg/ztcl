@@ -89,7 +89,7 @@ typedef struct ztcl_speech_stream ztcl_speech_stream;
 typedef struct {
     uint32_t rate;       /* of the samples of feed; 0 means 16000 */
     uint32_t step_ms;    /* between two passes; 0 means 600 */
-    uint32_t silence_ms; /* that ends an utterance; 0 means 400 */
+    uint32_t silence_ms; /* that ends an utterance; 0 means 300 */
 } ztcl_speech_stream_config;
 typedef struct {
     int final;           /* 1 for a final text, 0 for a partial text */
