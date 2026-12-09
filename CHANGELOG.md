@@ -22,6 +22,7 @@ The text of PDF pages, speech to text in one line, and one table of commands on 
 
 ### Docs
 
+- **The site, the README, and the compatibility page give the suite counts of main on 2026-12-09**: 39,628 of the 40,422 tests of the Tcl 8.6.16 suite that apply pass (98.0 %), up from 38,813 of 40,458 (95.9 %), with the same count with the JIT.
 - **Each page of a module has one table of its commands**, made from the command reference by `tools/refdoc.tcl tables` (`docs/dev/pages.md`). Each row links to the page of the command. The check `module-tables` fails when a page and the reference differ, or when a module with commands in the reference has no table. The own lists of the same commands are gone from 40 pages, and the rest of their text has sections of its own: the events and hooks of `ztcl::markdown`, the `-grapheme` forms of `ztcl::text`, the rules of `ztcl::code`, and the end of a program at `close` of `ztcl::pty`.
 
 ## v1.0.0-beta.15 (2026-12-08)
