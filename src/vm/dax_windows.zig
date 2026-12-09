@@ -281,7 +281,7 @@ pub const Window = struct {
         const Fn = *const fn (Partition, [*]const Range, u32, u32, *const Advice, u32) callconv(.winapi) HRESULT;
         const f: Fn = if (advise_fn) |p0| @ptrCast(p0) else blk: {
             const lib = GetModuleHandleA("winhvplatform.dll") orelse return;
-            const got: Fn = @ptrCast(GetProcAddress(lib, "WHvAdviseGpaRange") orelse return);
+            const got: Fn = @ptrCast(@alignCast(GetProcAddress(lib, "WHvAdviseGpaRange") orelse return));
             advise_fn = got;
             break :blk got;
         };

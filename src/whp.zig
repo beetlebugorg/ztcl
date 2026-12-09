@@ -234,8 +234,8 @@ pub fn load() bool {
 fn loadAll() bool {
     const plat = LoadLibraryExW(std.unicode.utf8ToUtf16LeStringLiteral("winhvplatform.dll"), null, load_library_search_system32) orelse return false;
     const emu = LoadLibraryExW(std.unicode.utf8ToUtf16LeStringLiteral("winhvemulation.dll"), null, load_library_search_system32) orelse return false;
-    inline for (platform_fns) |n| @field(Machine, n) = @ptrCast(GetProcAddress(@ptrCast(plat), n) orelse return false);
-    inline for (emulation_fns) |n| @field(Machine, n) = @ptrCast(GetProcAddress(@ptrCast(emu), n) orelse return false);
+    inline for (platform_fns) |n| @field(Machine, n) = @ptrCast(@alignCast(GetProcAddress(@ptrCast(plat), n) orelse return false));
+    inline for (emulation_fns) |n| @field(Machine, n) = @ptrCast(@alignCast(GetProcAddress(@ptrCast(emu), n) orelse return false));
     return true;
 }
 
@@ -641,7 +641,7 @@ fn advise(p: Partition, gpa: u64, size: u64) bool {
     const Advice = extern struct { flags: u32, access: u32 };
     const Fn = *const fn (Partition, [*]const Range, u32, u32, *const Advice, u32) callconv(.winapi) HRESULT;
     const lib = GetModuleHandleA("winhvplatform.dll") orelse return false;
-    const f: Fn = @ptrCast(GetProcAddress(lib, "WHvAdviseGpaRange") orelse return false);
+    const f: Fn = @ptrCast(@alignCast(GetProcAddress(lib, "WHvAdviseGpaRange") orelse return false));
     const range = [1]Range{.{ .gpa = gpa, .size = size }};
     const advice: Advice = .{ .flags = 1, .access = 1 };
     // WHvAdviseGpaRangeCodePopulate.

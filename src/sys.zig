@@ -329,7 +329,7 @@ const darwin = struct {
 
 const is_win = builtin.os.tag == .windows;
 const on_mac = builtin.os.tag.isDarwin();
-/// The Windows form. ARM64 Windows stays off until its tests can run.
+/// The Windows form, on x86_64 and ARM64.
 pub const win = @import("sys_windows.zig");
 /// The WASI form: preview 1 (`sys_wasi.zig`), or WASI 0.3.2
 /// (`sys_wasi3.zig`) when the root file of the program declares
@@ -342,7 +342,7 @@ pub const wasi_p3 = is_wasi and @hasDecl(@import("root"), "ztcl_wasi_p3");
 const wasi = if (wasi_p3) @import("sys_wasi3.zig") else @import("sys_wasi.zig");
 /// The host part of WASI 0.3.2 for `src/cli/wasi_run.zig`.
 pub const wasi3 = if (wasi_p3) wasi else struct {};
-pub const supported = builtin.os.tag == .linux or (is_win and builtin.cpu.arch == .x86_64) or on_mac or is_wasi;
+pub const supported = builtin.os.tag == .linux or is_win or on_mac or is_wasi;
 /// The targets with the channel commands: the targets of `supported`,
 /// and wasm32-freestanding with `-Dmemfs=true`, with the files of
 /// `memfs.zig` only.
