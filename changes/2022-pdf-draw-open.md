@@ -1,0 +1,1 @@
+- **Added:** `ztcl::pdf` draws on a file of `open`: `text`, `rect`, `line`, `place`, `link -uri`, and `page` work on its pages (#2022). A document of `create` takes `set`, `insert`, `extract`, and the other commands of `open`, and `bytes -objectstreams`.

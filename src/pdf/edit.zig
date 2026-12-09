@@ -222,6 +222,21 @@ pub fn movePage(d: *Document, from: usize, to: usize) Error!void {
 
 /// Sets an attribute of the page `index` (from 0), such as `/Rotate` or
 /// `/CropBox`.
+/// Adds an empty page of `width` by `height` points after the last one.
+pub fn addPage(d: *Document, width: f64, height: f64) Error!Ref {
+    const a = d.arena();
+    const t = try flatPages(d);
+    const n = try d.newObject(.null);
+    const keys = try a.dupe([]const u8, &.{ "Type", "Parent", "MediaBox", "Resources" });
+    const vals = try a.dupe(Object, &.{ .{ .name = "Page" }, .{ .ref = t.root }, try boxObject(a, .{ 0, 0, width, height }), .{ .dict = .{} } });
+    try d.setObject(n.num, .{ .dict = .{ .keys = keys, .vals = vals } });
+    const list = try a.alloc(Ref, t.pages.len + 1);
+    @memcpy(list[0..t.pages.len], t.pages);
+    list[t.pages.len] = n;
+    try setPages(d, t.root, list);
+    return n;
+}
+
 pub fn setPageKey(d: *Document, index: usize, key: []const u8, v: Object) Error!void {
     const t = try flatPages(d);
     if (index >= t.pages.len) return error.NoPage;
