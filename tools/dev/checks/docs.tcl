@@ -82,6 +82,20 @@ check sdks-doc docs {
     if {[llength $missing]} { fail "docs/sdks.md has no row for [join [lsort -unique $missing] {, }]" }
 }
 
+# The ports of the command reference to C, Zig, Go, and Rust: each
+# entry has a port or waits in tools/docs/ports-pending.tsv, and each
+# language with its compiler on the PATH prints the results of the
+# reference (ztcl#2047, ztcl#2049).
+check ports docs {
+    zig build install embed
+    set z [shellQuote [runner]]
+    set d [tmp ports]
+    sh $z --allow interp,file,channels,exec --tclsh tools/docs/ports.tcl $d
+    set out [sh $z --allow file,channels --tclsh tools/docs/ports-pending.tcl $d]
+    if {[regexp {(\d+) entries with no port} $out - n]} {metric no-port $n "" -better low}
+    sh $z --allow file,channels,exec,env --tclsh tools/docs/ports-check.tcl $d
+}
+
 # The self test of the tool of the command reference.
 check refdoc-selftest docs {
     sh -cases [shellQuote [runner]] --allow interp,file,channels,exec --tclsh tools/refdoc.tcl selftest
