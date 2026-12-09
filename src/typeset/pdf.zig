@@ -32,7 +32,7 @@ const crypt = rd.crypt;
 
 const Allocator = std.mem.Allocator;
 
-pub const Error = error{ OutOfMemory, BadFont, Unsupported, BadImage, BadDest, BadPage };
+pub const Error = error{ OutOfMemory, BadFont, Unsupported, BadImage, BadDest, BadPage, NoSave };
 
 pub const Rgb = [3]f32;
 
@@ -77,6 +77,10 @@ const Page = struct {
     links: std.ArrayList(Link) = .empty,
     fonts_used: std.ArrayList(u32) = .empty,
     images_used: std.ArrayList(u32) = .empty,
+    gstates_used: std.ArrayList(u32) = .empty,
+    /// The number of `save` with no `restore` yet. The content of the
+    /// page ends with a `Q` for each.
+    depth: u32 = 0,
     label: ?[]u8 = null,
     /// The object of the page in a document of the reader, for a layer
     /// that draws on a file of `open`; null for a new page of `create`.
@@ -85,6 +89,33 @@ const Page = struct {
 
 const Dest = struct { page: u32, x: f32, y: f32 };
 
+pub const Cap = enum { butt, round, square };
+pub const Join = enum { miter, round, bevel };
+
+/// The blend modes of PDF (ISO 32000-1, section 11.3.5), by name.
+pub const blend_modes = [_][]const u8{ "Normal", "Multiply", "Screen", "Overlay", "Darken", "Lighten", "ColorDodge", "ColorBurn", "HardLight", "SoftLight", "Difference", "Exclusion", "Hue", "Saturation", "Color", "Luminosity" };
+
+/// How `path` paints. A null field keeps the value of the state around
+/// the path.
+pub const PathStyle = struct {
+    fill: ?Rgb = null,
+    stroke: ?Rgb = null,
+    width: ?f32 = null,
+    cap: ?Cap = null,
+    join: ?Join = null,
+    miter: ?f32 = null,
+    dash: ?[]const f32 = null,
+    dash_phase: f32 = 0,
+    evenodd: bool = false,
+    fill_opacity: ?f32 = null,
+    stroke_opacity: ?f32 = null,
+    /// An index in `blend_modes`.
+    blend: ?u8 = null,
+};
+
+/// The entries of an ExtGState dictionary: `ca`, `CA`, and `BM`.
+const GState = struct { fill: ?f32, stroke: ?f32, blend: ?u8 };
+
 const OutlineItem = struct { title: []u8, level: u8, dest: Dest };
 
 pub const Doc = struct {
@@ -92,6 +123,7 @@ pub const Doc = struct {
     pages: std.ArrayList(Page) = .empty,
     fonts: std.ArrayList(*FontRec) = .empty,
     images: std.ArrayList(Image) = .empty,
+    gstates: std.ArrayList(GState) = .empty,
     dests: std.StringHashMapUnmanaged(Dest) = .empty,
     outline: std.ArrayList(OutlineItem) = .empty,
     info: [4]?[]u8 = .{ null, null, null, null },
@@ -118,6 +150,7 @@ pub const Doc = struct {
         p.links.deinit(gpa);
         p.fonts_used.deinit(gpa);
         p.images_used.deinit(gpa);
+        p.gstates_used.deinit(gpa);
         if (p.label) |l| gpa.free(l);
     }
 
@@ -136,6 +169,7 @@ pub const Doc = struct {
     }
 
     pub fn deinit(d: *Doc) void {
+        d.gstates.deinit(d.gpa);
         const gpa = d.gpa;
         for (d.pages.items) |*p| d.freePage(p);
         d.pages.deinit(gpa);
@@ -278,6 +312,80 @@ pub const Doc = struct {
         try d.out(p, "{d:.3} {d:.3} {d:.3} RG\n{d:.3} w\n{d:.3} {d:.3} m {d:.3} {d:.3} l S\n", .{ color[0], color[1], color[2], width, x0, y0, x1, y1 });
     }
 
+    /// Paints the path operators `ops` (of `pathdata.toPdf`) on page
+    /// `pg`, in a state of its own between `q` and `Q`. A path with no
+    /// fill and no stroke fills in black.
+    pub fn path(d: *Doc, pg: u32, ops: []const u8, st: PathStyle) Error!void {
+        const p = try d.page(pg);
+        try p.content.appendSlice(d.gpa, "q\n");
+        if (st.fill_opacity != null or st.stroke_opacity != null or st.blend != null) {
+            const g = try d.gstate(p, .{ .fill = st.fill_opacity, .stroke = st.stroke_opacity, .blend = st.blend });
+            try d.out(p, "/{s}GS{d} gs\n", .{ d.prefix, g });
+        }
+        const fill: ?Rgb = st.fill orelse if (st.stroke == null) .{ 0, 0, 0 } else null;
+        if (fill) |c| try d.out(p, "{d:.3} {d:.3} {d:.3} rg\n", .{ c[0], c[1], c[2] });
+        if (st.stroke) |c| try d.out(p, "{d:.3} {d:.3} {d:.3} RG\n", .{ c[0], c[1], c[2] });
+        if (st.width) |x| try d.out(p, "{d:.3} w\n", .{x});
+        if (st.cap) |c| try d.out(p, "{d} J\n", .{@backingInt(c)});
+        if (st.join) |j| try d.out(p, "{d} j\n", .{@backingInt(j)});
+        if (st.miter) |m| try d.out(p, "{d:.3} M\n", .{m});
+        if (st.dash) |ds| {
+            try p.content.append(d.gpa, '[');
+            for (ds, 0..) |x, i| try d.out(p, "{s}{d:.3}", .{ if (i > 0) " " else "", x });
+            try d.out(p, "] {d:.3} d\n", .{st.dash_phase});
+        }
+        try p.content.appendSlice(d.gpa, ops);
+        const op = if (fill != null and st.stroke != null)
+            (if (st.evenodd) "B*" else "B")
+        else if (fill != null)
+            (if (st.evenodd) "f*" else "f")
+        else
+            "S";
+        try d.out(p, "{s}\nQ\n", .{op});
+    }
+
+    /// The number of the graphics state `g`, used on page `p`.
+    fn gstate(d: *Doc, p: *Page, g: GState) Error!u32 {
+        const i: u32 = for (d.gstates.items, 0..) |x, i| {
+            if (std.meta.eql(x, g)) break @intCast(i);
+        } else blk: {
+            try d.gstates.append(d.gpa, g);
+            break :blk @intCast(d.gstates.items.len - 1);
+        };
+        if (std.mem.indexOfScalar(u32, p.gstates_used.items, i) == null) try p.gstates_used.append(d.gpa, i);
+        return i;
+    }
+
+    /// Saves the graphics state of page `pg` (`q`).
+    pub fn save(d: *Doc, pg: u32) Error!void {
+        const p = try d.page(pg);
+        try p.content.appendSlice(d.gpa, "q\n");
+        p.depth += 1;
+    }
+
+    /// Restores the state of the last `save` (`Q`).
+    pub fn restore(d: *Doc, pg: u32) Error!void {
+        const p = try d.page(pg);
+        if (p.depth == 0) return error.NoSave;
+        try p.content.appendSlice(d.gpa, "Q\n");
+        p.depth -= 1;
+    }
+
+    /// Multiplies the matrix of page `pg` by `m` (`cm`): the next
+    /// drawing goes through `m` first.
+    pub fn transform(d: *Doc, pg: u32, m: [6]f32) Error!void {
+        const p = try d.page(pg);
+        try d.out(p, "{d:.5} {d:.5} {d:.5} {d:.5} {d:.3} {d:.3} cm\n", .{ m[0], m[1], m[2], m[3], m[4], m[5] });
+    }
+
+    /// Cuts the drawing of page `pg` to the inside of the path `ops`
+    /// until the next `restore`, or to the end of the page.
+    pub fn clip(d: *Doc, pg: u32, ops: []const u8, evenodd: bool) Error!void {
+        const p = try d.page(pg);
+        try p.content.appendSlice(d.gpa, ops);
+        try p.content.appendSlice(d.gpa, if (evenodd) "W* n\n" else "W n\n");
+    }
+
     pub fn link(d: *Doc, pg: u32, r: [4]f32, uri: ?[]const u8, dest: ?[]const u8) Error!void {
         const p = try d.page(pg);
         const u = if (uri) |x| try d.gpa.dupe(u8, x) else null;
@@ -402,6 +510,8 @@ pub const Doc = struct {
             p.links.clearRetainingCapacity();
             p.fonts_used.clearRetainingCapacity();
             p.images_used.clearRetainingCapacity();
+            p.gstates_used.clearRetainingCapacity();
+            p.depth = 0;
         }
         for (d.fonts.items) |f| {
             @memset(f.used, false);
@@ -488,6 +598,11 @@ pub const Doc = struct {
                 }
                 res = try rd.doc.dictWith(w.a, res, "XObject", .{ .dict = xo });
             }
+            if (p.gstates_used.items.len > 0) {
+                var gs = doc.resolve(res.get("ExtGState") orelse .null).dictOf() orelse rd.Dict{};
+                for (p.gstates_used.items) |g| gs = try rd.doc.dictWith(w.a, gs, try std.fmt.allocPrint(w.a, "{s}GS{d}", .{ d.prefix, g }), try gstateDict(w.a, d.gstates.items[g]));
+                res = try rd.doc.dictWith(w.a, res, "ExtGState", .{ .dict = gs });
+            }
             var parts: std.ArrayList(Obj) = .empty;
             try parts.append(w.a, .{ .ref = try w.newStream("q\n") });
             if (cur.get("Contents")) |c| switch (doc.resolve(c)) {
@@ -495,7 +610,7 @@ pub const Doc = struct {
                 .stream => try parts.append(w.a, c),
                 else => {},
             };
-            try parts.append(w.a, .{ .ref = try w.newStream(try std.mem.concat(w.a, u8, &.{ "Q\n", p.content.items })) });
+            try parts.append(w.a, .{ .ref = try w.newStream(try closed(w.a, "Q\n", p.*)) });
             var nd = try rd.doc.dictWith(w.a, cur, "Resources", .{ .dict = res });
             nd = try rd.doc.dictWith(w.a, nd, "Contents", .{ .array = parts.items });
             if (p.links.items.len > 0) {
@@ -602,6 +717,11 @@ pub const Doc = struct {
                 for (p.images_used.items) |m| try xo.put(try std.fmt.allocPrint(w.a, "{s}Im{d}", .{ d.prefix, m }), ref(image_base + m * 2));
                 try res.put("XObject", xo.obj());
             }
+            if (p.gstates_used.items.len > 0) {
+                var gs: DictB = .{ .a = w.a };
+                for (p.gstates_used.items) |g| try gs.put(try std.fmt.allocPrint(w.a, "{s}GS{d}", .{ d.prefix, g }), try gstateDict(w.a, d.gstates.items[g]));
+                try res.put("ExtGState", gs.obj());
+            }
             var pg: DictB = .{ .a = w.a };
             try pg.put("Type", pname("Page"));
             try pg.put("Parent", ref(2));
@@ -614,7 +734,7 @@ pub const Doc = struct {
                 try pg.put("Annots", .{ .array = annots });
             }
             try w.set(num, pg.obj());
-            try w.stream(num + 1, .{}, try w.a.dupe(u8, p.content.items));
+            try w.stream(num + 1, .{}, try closed(w.a, "", p));
             for (p.links.items) |l| {
                 var an: DictB = .{ .a = w.a };
                 try an.put("Type", pname("Annot"));
@@ -1014,6 +1134,26 @@ const DictB = struct {
         return .{ .dict = b.done() };
     }
 };
+
+/// The content of page `p` after `head`, with a `Q` for each `save`
+/// that has no `restore`.
+fn closed(a: Allocator, head: []const u8, p: Page) Error![]u8 {
+    const out = try a.alloc(u8, head.len + p.content.items.len + 2 * p.depth);
+    @memcpy(out[0..head.len], head);
+    @memcpy(out[head.len..][0..p.content.items.len], p.content.items);
+    var i = head.len + p.content.items.len;
+    while (i < out.len) : (i += 2) @memcpy(out[i..][0..2], "Q\n");
+    return out;
+}
+
+fn gstateDict(a: Allocator, g: GState) Error!Obj {
+    var b: DictB = .{ .a = a };
+    try b.put("Type", pname("ExtGState"));
+    if (g.fill) |x| try b.put("ca", real(x, 3));
+    if (g.stroke) |x| try b.put("CA", real(x, 3));
+    if (g.blend) |x| try b.put("BM", pname(blend_modes[x]));
+    return b.obj();
+}
 
 fn pname(s: []const u8) Obj {
     return .{ .name = s };

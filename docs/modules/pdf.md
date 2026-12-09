@@ -1,6 +1,6 @@
 # Module `ztcl::pdf`
 
-`ztcl::pdf` makes PDF files: pages, text in embedded TrueType fonts with kerning and ligatures, rectangles and lines, PNG and JPEG images, links to URLs and to places in the document, the outline (the bookmarks of a reader), and the document information. Use it for reports, invoices, letters, labels, and printed documentation. With `ztcl::typeset`, the same document gets justified paragraphs, hyphenation, and whole books from Markdown.
+`ztcl::pdf` makes PDF files: pages, text in embedded TrueType fonts with kerning and ligatures, paths of SVG path data with fills, strokes, opacity, and blend modes, clips and transforms, PNG and JPEG images, links to URLs and to places in the document, the outline (the bookmarks of a reader), and the document information. Use it for reports, invoices, letters, labels, and printed documentation. With `ztcl::typeset`, the same document gets justified paragraphs, hyphenation, and whole books from Markdown.
 
 > [!NOTE]
 > `ztcl::pdf` is in the native builds and in `ztcl-shell.wasm`, the build of the shell and the live examples of the site, and not in `ztcl.wasm`, which stays small.
@@ -55,6 +55,11 @@ Each command links to its page in the command reference, with each option, the e
 | [`ztcl::pdf measure DOC FONT SIZE STRING`](https://beetlebug.org/ztcl/reference/ztcl-pdf/measure/) | Gives the width of a string in a font of a document. |
 | [`ztcl::pdf rect DOC PAGE X Y WIDTH HEIGHT ?-fill RGB?`](https://beetlebug.org/ztcl/reference/ztcl-pdf/rect/) | Fills a rectangle on a page. |
 | [`ztcl::pdf line DOC PAGE X0 Y0 X1 Y1 ?-width W? ?-color RGB?`](https://beetlebug.org/ztcl/reference/ztcl-pdf/line/) | Strokes a straight line on a page. |
+| [`ztcl::pdf path DOC PAGE DATA ?-fill RGB? ?-stroke RGB? ?-width W? ?-cap CAP? ?-join JOIN? ?-miter LIMIT? ?-dash LIST? ?-dashoffset N? ?-rule RULE? ?-opacity A? ?-fillopacity A? ?-strokeopacity A? ?-blend MODE?`](https://beetlebug.org/ztcl/reference/ztcl-pdf/path/) | Fills or strokes a path of SVG path data on a page. |
+| [`ztcl::pdf save DOC PAGE`](https://beetlebug.org/ztcl/reference/ztcl-pdf/save/) | Saves the graphics state of a page. |
+| [`ztcl::pdf restore DOC PAGE`](https://beetlebug.org/ztcl/reference/ztcl-pdf/restore/) | Gives back the graphics state of the last save of a page. |
+| [`ztcl::pdf transform DOC PAGE MATRIX`](https://beetlebug.org/ztcl/reference/ztcl-pdf/transform/) | Moves, scales, turns, or skews the drawing that comes next on a page. |
+| [`ztcl::pdf clip DOC PAGE DATA ?-rule RULE?`](https://beetlebug.org/ztcl/reference/ztcl-pdf/clip/) | Cuts the drawing that comes next on a page to the inside of a path. |
 | [`ztcl::pdf image DOC BYTES`](https://beetlebug.org/ztcl/reference/ztcl-pdf/image/) | Adds a PNG or JPEG image to a document and gives its number and size. |
 | [`ztcl::pdf place DOC PAGE IMAGE X Y WIDTH HEIGHT`](https://beetlebug.org/ztcl/reference/ztcl-pdf/place/) | Shows an image of a document in a rectangle of a page. |
 | [`ztcl::pdf link DOC PAGE X0 Y0 X1 Y1 -uri URL` or `ztcl::pdf link DOC PAGE X0 Y0 X1 Y1 -dest NAME`](https://beetlebug.org/ztcl/reference/ztcl-pdf/link/) | Makes a rectangle of a page a link to a URL or to a named place of the document. |
@@ -80,6 +85,29 @@ Each command links to its page in the command reference, with each option, the e
 | [`ztcl::pdf stream DOC PATH ?-raw BOOLEAN?`](https://beetlebug.org/ztcl/reference/ztcl-pdf/stream/) | Gives the decoded data of a stream of a file of `open`. |
 
 [//]: # (end commands)
+
+## Paths, transforms, and clips
+
+`path` draws SVG path data, the `d` of an SVG `path` element: lines, cubic and quadratic curves, and arcs. It fills with `-fill`, strokes with `-stroke`, or does both, and takes the stroke options of SVG: `-width`, `-cap`, `-join`, `-miter`, `-dash`, and `-dashoffset`. `-rule evenodd` makes a shape inside another one a hole. `-opacity`, `-fillopacity`, and `-strokeopacity` make the paint clear in part, and `-blend` mixes it with the colors under it by a blend mode of CSS, such as `multiply`.
+
+```tcl
+ztcl::pdf path $doc $page {M 72 72 L 200 72 L 136 180 Z} -fill {0 0.5 1}
+ztcl::pdf path $doc $page {M 300 100 a 50 50 0 1 1 100 0 a 50 50 0 1 1 -100 0 z} \
+    -stroke {0 0 0} -width 2 -dash {6 3}
+ztcl::pdf path $doc $page {M 60 180 h 100 v 100 h -100 z} -fill {1 1 0} -blend multiply
+```
+
+The points of a path are in points from the lower-left corner of the page, with y up, as for `rect`. `transform` changes that for the drawing that comes next: it takes the matrix `a b c d e f` of PDF, and a point x, y goes to a x + c y + e, b x + d y + f. `clip` cuts the drawing that comes next to the inside of a path. `save` and `restore` put a transform and a clip around some of the drawing:
+
+```tcl
+ztcl::pdf save $doc $page
+ztcl::pdf clip $doc $page {M 250 300 a 40 40 0 1 1 80 0 a 40 40 0 1 1 -80 0 z}
+ztcl::pdf transform $doc $page {0.866 0.5 -0.5 0.866 290 300}  ;# a turn of 30 degrees
+ztcl::pdf rect $doc $page -50 -10 100 20 -fill {0.5 0 0.5}
+ztcl::pdf restore $doc $page
+```
+
+The end of a page closes each `save` that has no `restore`.
 
 ## Reading a file
 

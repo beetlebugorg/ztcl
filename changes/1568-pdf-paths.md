@@ -1,0 +1,1 @@
+- **Added:** `ztcl::pdf path` draws SVG path data with fills, strokes, dashes, opacity, and blend modes, and `save`, `restore`, `transform`, and `clip` change the graphics state of a page (#1568). `ztcl::typeset svg` reads each command of SVG path data, with quadratic curves and arcs.
