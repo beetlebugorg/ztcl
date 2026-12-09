@@ -18,7 +18,7 @@ command ztcl::speech {
     cost {Each stage charges the compute limit by its count of multiply-adds, at the cost of a multiply-add of `ztcl::tensor matmul`.}
     noerrors {The command is an ensemble. Each error belongs to a subcommand.}
     page modules/speech/
-    names {ztcl::speech::load ztcl::speech::families}
+    names {ztcl::speech::load ztcl::speech::families ztcl::speech::models ztcl::speech::fetch ztcl::speech::import ztcl::speech::cache}
     example {ztcl::speech families} {cohere_asr_v2 whisper}
 
     subcommand families {
@@ -34,7 +34,7 @@ command ztcl::speech {
         synopsis {ztcl::speech load PATH ?-weights file|int8?}
         summary {Loads a speech model from a folder and gives a model command.}
         description {
-            PATH is a folder with `config.json`, `tokenizer.json`, and `model.safetensors`, or the path of a `.safetensors` file in such a folder. The weights stay in a read-only map of the file where the platform has one. Each file is checked before use: a header, an offset, or a shape that does not match gives an error. `-weights int8` turns the big weight matrices into int8 in memory, with one scale for each output channel. The matmul is faster, and the text changes little. `-weights file`, the default, uses the weights of the file as they are.
+            PATH is a folder with `config.json`, `tokenizer.json`, and `model.safetensors`, or the path of a `.safetensors` file in such a folder. PATH can also be the name of a model of `ztcl::speech models`, such as `whisper-base`, when no file of that name is in the current folder. A model of the catalog that is not in the cache gets a `fetch` first, which needs the capability `socket`. The weights stay in a read-only map of the file where the platform has one. Each file is checked before use: a header, an offset, or a shape that does not match gives an error. `-weights int8` turns the big weight matrices into int8 in memory, with one scale for each output channel. The matmul is faster, and the text changes little. `-weights file`, the default, uses the weights of the file as they are.
 
             The result is the name of a new command MODEL:
 
@@ -53,5 +53,59 @@ command ztcl::speech {
         capability file
         example {catch {ztcl::speech load} msg; set msg} {wrong # args: should be "ztcl::speech load path ?-weights file|int8?"} -note {A real load needs a model folder; the page of ztcl::speech has a full example.}
         error {ztcl::speech load} {wrong # args: should be "ztcl::speech load path ?-weights file|int8?"} {TCL WRONGARGS}
+    }
+
+    subcommand models {
+        synopsis {ztcl::speech models}
+        summary {Gives the models of the catalog and of the cache, with their size, license, and state.}
+        description {
+            Gives a list of dicts, one for each model of the catalog of the build and one for each other folder of `import` in the cache. The keys are `name`, `family`, `parameters`, `bytes` (the size of the files), `license`, `source` (the page of the model, or the folder of an import), `cached` (1 when each file is in the cache with its size), and `default` (1 for the default model of the platform).
+
+            The catalog pins each model to one commit of its repository on Hugging Face, with the size and the SHA-256 of each file. The default model is `cohere-transcribe-2.0-nano`, and `whisper-base` on Android and iOS.
+        }
+        returns {A list of dicts.}
+        capability file
+        flags {--allow file}
+        example {ztcl::speech cache [file join [pwd] no-cache]; lmap m [ztcl::speech models] {dict get $m name}} {cohere-transcribe-2.0-nano whisper-tiny whisper-base whisper-small}
+        error {ztcl::speech models x} {wrong # args: should be "ztcl::speech models"} {TCL WRONGARGS}
+    }
+
+    subcommand fetch {
+        synopsis {ztcl::speech fetch ?NAME? ?-progress COMMAND?}
+        summary {Downloads the files of a model of the catalog into the cache and gives its folder.}
+        description {
+            NAME is a name of `ztcl::speech models`, and the default model of the platform when it is missing. Each file that is not in the cache with its size goes first to a file with the extension `.part`. A download that stops goes on from the end of that file at the next `fetch`. The size and the SHA-256 of each file must match the catalog, or the file is deleted and `fetch` gives an error with the errorcode `ZTCL SPEECH DIGEST`. A file of the cache is always whole.
+
+            The client is HTTP/1.1 over `ztcl::tls socket`, with the redirects of the CDN of Hugging Face. It needs the capabilities `file` and `socket`, and a network policy that allows `huggingface.co` and `*.hf.co`, such as `--net allow=huggingface.co:443,*.hf.co:443`. With no network, the error has the errorcode `ZTCL SPEECH OFFLINE`; get the files on another machine and use `ztcl::speech import`.
+
+            `-progress COMMAND` runs COMMAND with a dict appended after each block of 1 MB: `model`, `file`, `done` (bytes), and `total` (bytes).
+        }
+        returns {The folder of the model in the cache.}
+        capability socket
+        example {catch {ztcl::speech fetch no-such-model} msg; set msg} {ztcl::speech fetch: no model "no-such-model" in the catalog: must be cohere-transcribe-2.0-nano, whisper-tiny, whisper-base, whisper-small}
+        error {ztcl::speech fetch a b} {wrong # args: should be "ztcl::speech fetch ?name? ?-progress command?"} {TCL WRONGARGS}
+    }
+
+    subcommand import {
+        synopsis {ztcl::speech import PATH ?-name NAME?}
+        summary {Copies a model folder into the cache, for a machine with no network.}
+        description {
+            PATH is a folder with `config.json`, `tokenizer.json`, and `model.safetensors`, and the folder `alignment_tokenizer` when it has one. NAME is the name in the cache, and the last part of PATH by default. When NAME is a name of the catalog, the size and the SHA-256 of each file must match the catalog. Then `ztcl::speech load NAME` loads the copy.
+        }
+        returns {The folder of the model in the cache.}
+        capability file
+        example {catch {ztcl::speech import} msg; set msg} {wrong # args: should be "ztcl::speech import path ?-name name?"}
+        error {ztcl::speech import} {wrong # args: should be "ztcl::speech import path ?-name name?"} {TCL WRONGARGS}
+    }
+
+    subcommand cache {
+        synopsis {ztcl::speech cache ?DIR?}
+        summary {Gives or sets the cache folder of the models.}
+        description {
+            The cache folder is `speech` in the data folder of `ztcl::appdata ztcl` by default, such as `~/.local/share/ztcl/speech` on Linux. `cache DIR` sets the folder for the interpreter. A model of the cache is the folder `DIR/NAME`.
+        }
+        returns {The cache folder.}
+        example {ztcl::speech cache /models} {/models}
+        error {ztcl::speech cache a b} {wrong # args: should be "ztcl::speech cache ?dir?"} {TCL WRONGARGS}
     }
 }
