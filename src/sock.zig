@@ -300,6 +300,14 @@ fn denied(it: *Interp, what: []const u8, word: []const u8) Error {
     return it.failCode("ZTCL NET DENIED", "couldn't open socket: the network policy does not allow the {s} \"{s}\"", .{ what, word });
 }
 
+/// True when the embedder changed the policy after a refusal of `host`
+/// and `p` (`Interp.net_ask`). Only the root interpreter asks.
+fn ask(it: *Interp, host: []const u8, p: u16) bool {
+    if (it.parent != null) return false;
+    const f = it.net_ask orelse return false;
+    return f(it.net_ask_ctx, it, host, p);
+}
+
 /// The addresses of a host word that the policy allows.
 fn allowed(it: *Interp, host: []const u8, p: u16, what: []const u8) Error![]sys.Addr {
     const a = it.alloc();
@@ -321,7 +329,8 @@ fn allowed(it: *Interp, host: []const u8, p: u16, what: []const u8) Error![]sys.
         from_dns = true;
     }
     if (found.items.len == 0) return it.failCode("POSIX ENOENT {host is unknown}", "couldn't open socket: host is unreachable (Name or service not known)", .{});
-    const out = try policyAddrs(it, found.items, p, name, from_dns);
+    var out = try policyAddrs(it, found.items, p, name, from_dns);
+    if (out.len == 0 and ask(it, host, p)) out = try policyAddrs(it, found.items, p, name, from_dns);
     if (out.len == 0) return denied(it, what, host);
     return out;
 }
@@ -363,7 +372,22 @@ const PolicyPort = struct {
 fn prepare(it: *Interp, host: []const u8, p: u16, what: []const u8) Error!dnsjob.Source {
     // A name with other bytes goes to no resolver (ztcl#1279).
     if (!dns.validName(host)) return it.failCode("POSIX EINVAL {invalid argument}", "couldn't open socket: bad host name \"{s}\": a name has letters, digits, hyphens, underscores, and dots", .{host});
+    // A refusal asks the embedder once, then checks the new policy.
+    if (source(it, host, p)) |src| return src;
+    if (ask(it, host, p)) if (source(it, host, p)) |src| return src;
+    return refusal(it, what, host);
+}
+
+/// The error of a lookup that the policy refuses.
+fn refusal(it: *Interp, what: []const u8, host: []const u8) Error {
     if (it.net == .loopback) return it.failCode("ZTCL NET DENIED", "couldn't open socket: the network policy loopback allows no DNS lookup of \"{s}\"", .{host});
+    return denied(it, what, host);
+}
+
+/// The part of `prepare` that reads the policy: null when it refuses
+/// the lookup.
+fn source(it: *Interp, host: []const u8, p: u16) ?dnsjob.Source {
+    if (it.net == .loopback) return null;
     // Under `allow`, a query carries only a name of a host rule: the
     // name, or the name with a search name of resolv.conf.
     const ctx: PolicyPort = .{ .policy = it.net, .port = p };
@@ -373,7 +397,7 @@ fn prepare(it: *Interp, host: []const u8, p: u16, what: []const u8) Error!dnsjob
     // Windows, macOS, and iOS: the resolver of the system, unless the
     // embedder gives the servers (as the tests do).
     if ((comptime builtin.os.tag == .windows or builtin.os.tag.isDarwin()) and root.dns_servers == null) {
-        if (filter) |f| if (!f.ok(f.ctx, host)) return denied(it, what, host);
+        if (filter) |f| if (!f.ok(f.ctx, host)) return null;
         return .system;
     }
     // The servers of the embedder come with no search list.
@@ -383,9 +407,9 @@ fn prepare(it: *Interp, host: []const u8, p: u16, what: []const u8) Error!dnsjob
         @memcpy(conf.servers.items[0..n], list[0..n]);
         conf.servers.len = n;
     } else dns.systemConfig(&conf);
-    const plan = dns.plan(&conf, host, filter);
-    if (plan.n == 0) return denied(it, what, host);
-    return .{ .client = .{ .conf = conf, .plan = plan } };
+    const pl = dns.plan(&conf, host, filter);
+    if (pl.n == 0) return null;
+    return .{ .client = .{ .conf = conf, .plan = pl } };
 }
 
 /// The result of `runLookup`.

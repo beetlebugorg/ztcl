@@ -1,0 +1,1 @@
+- An embedder can ask its user when the network policy refuses a connection (beetlebugorg/ztk#1937): `Interp.net_ask` gets the host and the port of each refused connection, and of each refused DNS lookup, of the root interpreter. When it returns true, it has changed `Interp.net`, and the check runs once again with the new policy.
