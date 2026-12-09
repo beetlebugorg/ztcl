@@ -27,7 +27,7 @@ whole paragraph.
 
 Each command links to its page in the command reference, with each option, the errors, and the examples.
 
-<!-- commands: ztcl::typeset -->
+[//]: # (commands ztcl::typeset)
 
 | Command | Description |
 |---|---|
@@ -42,7 +42,7 @@ Each command links to its page in the command reference, with each option, the e
 | [`ztcl::typeset markdown DOC TEXT -fonts FONTS ?-style STYLE? ?-run PREFIX?`](https://beetlebug.org/ztcl/reference/ztcl-typeset/markdown/) | Lays out Markdown text into new pages of a PDF document and gives a dict of counts. |
 | [`ztcl::typeset book DOC CHAPTERS -fonts FONTS ?-style STYLE? ?-run PREFIX? ?-front FRONT?`](https://beetlebug.org/ztcl/reference/ztcl-typeset/book/) | Lays out a list of Markdown chapters into new pages of a PDF document. |
 
-<!-- end commands -->
+[//]: # (end commands)
 
 ## Errors
 
