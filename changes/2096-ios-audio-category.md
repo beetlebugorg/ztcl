@@ -1,0 +1,1 @@
+- **Fixed:** on iOS the output of `ztcl::audio` plays in the category `playback` of the audio session, so Silent mode does not mute it and it plays with the screen locked (#2096). The new option `ztcl::audio configure -category playback|ambient|playandrecord` sets it; while `listen` has an input open, the session stays PlayAndRecord with the output on the speaker.

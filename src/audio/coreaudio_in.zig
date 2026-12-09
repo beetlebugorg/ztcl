@@ -238,22 +238,7 @@ pub fn permission() ?u32 {
 /// Sets the category PlayAndRecord, with the output on the speaker, and
 /// makes the session active. False when the runtime refuses.
 fn sessionForRecord() bool {
-    if (comptime !is_ios) return true;
-    const objc = ca.dlopen("/usr/lib/libobjc.A.dylib", 1) orelse return false;
-    const av = ca.dlopen("/System/Library/Frameworks/AVFAudio.framework/AVFAudio", 1) orelse return false;
-    const getClass: *const fn ([*:0]const u8) callconv(.c) ?*anyopaque = @ptrCast(@alignCast(ca.dlsym(objc, "objc_getClass") orelse return false));
-    const sel: *const fn ([*:0]const u8) callconv(.c) ?*anyopaque = @ptrCast(@alignCast(ca.dlsym(objc, "sel_registerName") orelse return false));
-    const send = ca.dlsym(objc, "objc_msgSend") orelse return false;
-    const category: *const ?*anyopaque = @ptrCast(@alignCast(ca.dlsym(av, "AVAudioSessionCategoryPlayAndRecord") orelse return false));
-    const cls = getClass("AVAudioSession") orelse return false;
-    const shared: *const fn (?*anyopaque, ?*anyopaque) callconv(.c) ?*anyopaque = @ptrCast(@alignCast(send));
-    const session = shared(cls, sel("sharedInstance")) orelse return false;
-    // AVAudioSessionCategoryOptionDefaultToSpeaker | AllowBluetooth.
-    const options: u64 = 0x8 | 0x4;
-    const set: *const fn (?*anyopaque, ?*anyopaque, ?*anyopaque, u64, ?*anyopaque) callconv(.c) u8 = @ptrCast(@alignCast(send));
-    if (set(session, sel("setCategory:withOptions:error:"), category.*, options, null) == 0) return false;
-    const active: *const fn (?*anyopaque, ?*anyopaque, u8, ?*anyopaque) callconv(.c) u8 = @ptrCast(@alignCast(send));
-    return active(session, sel("setActive:error:"), 1, null) != 0;
+    return ca.setSession(ca.sessionFor(.playandrecord, true));
 }
 
 // ---- The unit ----
