@@ -1,0 +1,1 @@
+- The release code (`src/cli/release.zig`) takes the largest size of a download (`Config.max_size`, 256 MiB by default), for a large package of `ztk get` such as Chromium (beetlebugorg/ztk#1871).
