@@ -167,6 +167,24 @@ test "websocket: a frame over the limit closes with 1009" {
     , "close 1009 closed 1009");
 }
 
+test "websocket: a frame over the limit gives no background error" {
+    try run(
+        \\set ::bg {}
+        \\proc bgerror {m} {lappend ::bg $m}
+        \\set srv [rawsrv {apply {{ch} {
+        \\    raw $ch ccS 0x82 126 200
+        \\    puts -nonewline $ch [string repeat a 200]
+        \\    flush $ch
+        \\}}}]
+        \\set c [ztcl::websocket connect ws://127.0.0.1:$port/ -maxframe 100]
+        \\set m [ztcl::websocket recv $c]
+        \\after 20 {set ::w 1}
+        \\vwait ::w
+        \\close $srv
+        \\list [lindex $m 0] $::bg
+    , "close {}");
+}
+
 test "websocket: a message over the limit closes with 1009" {
     try run(
         \\set srv [rawsrv {apply {{ch} {
