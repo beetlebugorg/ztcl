@@ -1,0 +1,157 @@
+// SPDX-License-Identifier: BSD-2-Clause
+
+// Package ztcl is the Go binding of the C API of ztcl (include/ztcl.h):
+// an interpreter of Tcl with no capability, so no command reaches the
+// files, the network, the processes, the clock, or the environment of the
+// host. Build the library with `zig build embed` and give its folders to
+// cgo, for example
+// CGO_CFLAGS="-I$PWD/zig-out/include" CGO_LDFLAGS="-L$PWD/zig-out/lib".
+package ztcl
+
+/*
+#cgo LDFLAGS: -lztcl-embed -lm -lpthread
+#include <stdint.h>
+#include <stdlib.h>
+#include "ztcl.h"
+
+extern void ztclGoOutput(uintptr_t ctx, char *bytes, size_t len);
+
+static void ztcl_go_output(void *ctx, const char *bytes, size_t len) {
+	ztclGoOutput((uintptr_t)ctx, (char *)bytes, len);
+}
+
+static void ztcl_go_set_output(ztcl *h, uintptr_t ctx) {
+	ztcl_set_output(h, ctx ? ztcl_go_output : NULL, (void *)ctx);
+}
+*/
+import "C"
+
+import (
+	"errors"
+	"io"
+	"runtime/cgo"
+	"unsafe"
+)
+
+// Error is the message of a Tcl error.
+type Error struct{ Message string }
+
+func (e *Error) Error() string { return e.Message }
+
+// ErrClosed is the error of a call on a closed interpreter.
+var ErrClosed = errors.New("ztcl: the interpreter is closed")
+
+// Interp is one interpreter. It is for one goroutine at a time.
+type Interp struct {
+	h   *C.ztcl
+	out cgo.Handle
+}
+
+// New makes an interpreter of Tcl 9.1.
+func New() (*Interp, error) {
+	h := C.ztcl_new()
+	if h == nil {
+		return nil, errors.New("ztcl: out of memory")
+	}
+	return &Interp{h: h}, nil
+}
+
+// Close frees the interpreter.
+func (in *Interp) Close() {
+	if in.h == nil {
+		return
+	}
+	C.ztcl_delete(in.h)
+	in.h = nil
+	if in.out != 0 {
+		in.out.Delete()
+		in.out = 0
+	}
+}
+
+//export ztclGoOutput
+func ztclGoOutput(ctx C.uintptr_t, bytes *C.char, n C.size_t) {
+	w := cgo.Handle(ctx).Value().(io.Writer)
+	w.Write(C.GoBytes(unsafe.Pointer(bytes), C.int(n)))
+}
+
+// SetOutput sends the text of puts to w. A nil w drops it.
+func (in *Interp) SetOutput(w io.Writer) {
+	if in.h == nil {
+		return
+	}
+	var ctx cgo.Handle
+	if w != nil {
+		ctx = cgo.NewHandle(w)
+	}
+	C.ztcl_go_set_output(in.h, C.uintptr_t(ctx))
+	if in.out != 0 {
+		in.out.Delete()
+	}
+	in.out = ctx
+}
+
+// SetTclVersion sets the Tcl level: "8.6", "9.0", or "9.1".
+func (in *Interp) SetTclVersion(v string) error {
+	if in.h == nil {
+		return ErrClosed
+	}
+	cs := C.CString(v)
+	defer C.free(unsafe.Pointer(cs))
+	if C.ztcl_set_tcl_version(in.h, cs, C.size_t(len(v))) != 0 {
+		return errors.New("ztcl: no Tcl level " + v)
+	}
+	return nil
+}
+
+// SetRoot turns on the file commands and the file channels in the folder
+// dir, the root folder of the scripts.
+func (in *Interp) SetRoot(dir string) error {
+	if in.h == nil {
+		return ErrClosed
+	}
+	cs := C.CString(dir)
+	defer C.free(unsafe.Pointer(cs))
+	switch C.ztcl_set_root(in.h, cs, C.size_t(len(dir))) {
+	case 0:
+		return nil
+	case 1:
+		return errors.New("ztcl: cannot open the folder " + dir)
+	default:
+		return errors.New("ztcl: out of memory")
+	}
+}
+
+// SetComputeLimit sets the compute units that the scripts can use.
+func (in *Interp) SetComputeLimit(units uint64) {
+	if in.h != nil {
+		C.ztcl_set_compute_limit(in.h, C.uint64_t(units))
+	}
+}
+
+// SetMemLimit sets the memory limit in bytes.
+func (in *Interp) SetMemLimit(bytes uint) {
+	if in.h != nil {
+		C.ztcl_set_mem_limit(in.h, C.size_t(bytes))
+	}
+}
+
+// Eval runs script and gives its result, or an *Error with the message.
+func (in *Interp) Eval(script string) (string, error) {
+	if in.h == nil {
+		return "", ErrClosed
+	}
+	cs := C.CString(script)
+	defer C.free(unsafe.Pointer(cs))
+	rc := C.ztcl_eval(in.h, cs, C.size_t(len(script)))
+	var n C.size_t
+	r := C.ztcl_result(in.h, &n)
+	text := C.GoStringN(r, C.int(n))
+	if rc != 0 {
+		return "", &Error{Message: text}
+	}
+	return text, nil
+}
+
+// Version gives the version of ztcl.
+func Version() string { return C.GoString(C.ztcl_version()) }

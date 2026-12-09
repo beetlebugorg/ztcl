@@ -822,6 +822,19 @@ pub fn build(b: *std.Build) void {
         ios_step.dependOn(&b.addInstallArtifact(lib, .{ .dest_dir = .{ .override = .{ .custom = b.fmt("lib/ios/{s}", .{name}) } } }).step);
     }
     ios_step.dependOn(&b.addInstallHeaderFile(b.path("include/ztcl.h"), "ztcl.h").step);
+    // `zig build ports -Dports-main=FILE`: the Zig program of the ports of
+    // the command reference (tools/docs/ports.tcl), with the module ztcl
+    // of this checkout, as zig-out/bin/ztcl-ports.
+    const ports_step = b.step("ports", "Build the Zig program of the ports of the reference (-Dports-main=FILE)");
+    if (b.option([]const u8, "ports-main", "The main.zig of tools/docs/ports.tcl for `zig build ports`")) |main| {
+        const pexe = b.addExecutable(.{ .name = "ztcl-ports", .root_module = b.createModule(.{
+            .root_source_file = .{ .cwd_relative = main },
+            .target = target,
+            .optimize = optimize,
+            .imports = &.{.{ .name = "ztcl", .module = ztcl }},
+        }) });
+        ports_step.dependOn(&b.addInstallArtifact(pexe, .{}).step);
+    }
     const capi_mod = b.createModule(.{ .root_source_file = b.path("src/capi.zig"), .target = target, .optimize = optimize, .link_libc = true, .imports = &.{.{ .name = "ztcl", .module = ztcl }} });
     test_step.dependOn(&b.addRunArtifact(b.addTest(.{ .root_module = capi_mod })).step);
     // The shards of the unit tests go after the other tests of the step,
@@ -1595,7 +1608,12 @@ fn addEmbed(b: *std.Build, target: std.Build.ResolvedTarget, optimize: std.built
     lib.addOptions("build_options", opts);
     if (ios) addCrypto(b, lib) else addVt(b, lib, target, optimize);
     const m = b.createModule(.{ .root_source_file = b.path("src/capi.zig"), .target = target, .optimize = optimize, .link_libc = true, .pic = true, .imports = &.{.{ .name = "ztcl", .module = lib }} });
-    return b.addLibrary(.{ .name = "ztcl-embed", .linkage = .static, .root_module = m });
+    const out = b.addLibrary(.{ .name = "ztcl-embed", .linkage = .static, .root_module = m });
+    // A C, Go, or Rust program links the archive with its own linker,
+    // which has no compiler_rt of Zig: the archive brings it, for the
+    // f128 compares of the JSON reader and the other calls of it.
+    out.bundle_compiler_rt = true;
+    return out;
 }
 
 /// Adds the ELF form of the code region of `-Daot-region`

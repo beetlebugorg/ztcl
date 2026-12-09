@@ -273,6 +273,23 @@ The interpreter has no capability, so no command reaches the files, the network,
 
 An iOS build has no JIT, so `ztcl_has_jit()` gives 0 and each proc runs in the interpreter. An App Store app cannot map memory that is both written and run. The iOS build also has no `ztcl::vt`: libghostty-vt needs the iOS SDK when the build is configured.
 
+The Go binding of this API is `bindings/go/ztcl`, and the Rust binding is the crate `bindings/rust/ztcl`. Both link `libztcl-embed.a`:
+
+```go
+in, _ := ztcl.New()
+defer in.Close()
+in.SetOutput(os.Stdout)
+r, err := in.Eval("expr {6*7}")
+```
+
+```rust
+let mut it = ztcl::Interp::new()?;
+it.set_output(Some(Box::new(std::io::stdout())));
+let r = it.eval("expr {6*7}")?;
+```
+
+Give cgo the folders with `CGO_CFLAGS=-I$PWD/zig-out/include CGO_LDFLAGS=-L$PWD/zig-out/lib`, and cargo the folder of the library with `ZTCL_LIB_DIR=$PWD/zig-out/lib`.
+
 `tests/ios-sim.tcl` builds `tests/ios/smoke.c` against the simulator library and runs it in an iOS Simulator.
 
 ## WebAssembly
