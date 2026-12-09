@@ -1,0 +1,1 @@
+- The release code of `ztcl runtime` and `ztk runtime` (`src/cli/release.zig`) takes a folder of the cache and a start of the names of its environment variables, and gives the newest release of any version (`latestRelease`), for the packages of `ztk get` (beetlebugorg/ztk#1871).

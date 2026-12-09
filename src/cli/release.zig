@@ -62,6 +62,14 @@ pub const Config = struct {
     /// The targets that may come from another release of the same minor
     /// version when this version has no release.
     fall_back: []const []const u8 = &.{},
+    /// The folder of the cache below the folder of the program: `runtime`
+    /// for the runtimes, or `packages/NAME` for a package of `ztk get`,
+    /// such as `packages/chromium` (ztk#1871).
+    folder: []const u8 = "runtime",
+    /// The start of the names of the environment variables, such as
+    /// `ZTK_RUNTIME` for `ZTK_RUNTIME_URL` and `ZTK_RUNTIME_DOWNLOAD`.
+    /// Empty: the name of the program in capitals, and `_RUNTIME`.
+    env: []const u8 = "",
 };
 
 /// The functions of the release of the program of `cfg`.
@@ -120,15 +128,15 @@ pub fn Release(comptime cfg: Config) type {
         pub fn cacheBase(a: std.mem.Allocator, env: *const std.process.Environ.Map) ![]const u8 {
             if (builtin.os.tag == .windows) {
                 const local = env.get("LOCALAPPDATA") orelse return error.NoCacheFolder;
-                return std.fs.path.join(a, &.{ local, cfg.name, "runtime" });
+                return std.fs.path.join(a, &.{ local, cfg.name, cfg.folder });
             }
             if (builtin.os.tag == .macos) {
                 const home = env.get("HOME") orelse return error.NoCacheFolder;
-                return std.fs.path.join(a, &.{ home, "Library", "Caches", cfg.name, "runtime" });
+                return std.fs.path.join(a, &.{ home, "Library", "Caches", cfg.name, cfg.folder });
             }
-            if (env.get("XDG_CACHE_HOME")) |x| if (x.len > 0) return std.fs.path.join(a, &.{ x, cfg.name, "runtime" });
+            if (env.get("XDG_CACHE_HOME")) |x| if (x.len > 0) return std.fs.path.join(a, &.{ x, cfg.name, cfg.folder });
             const home = env.get("HOME") orelse return error.NoCacheFolder;
-            return std.fs.path.join(a, &.{ home, ".cache", cfg.name, "runtime" });
+            return std.fs.path.join(a, &.{ home, ".cache", cfg.name, cfg.folder });
         }
 
         /// The path of the runtime of `t` in the cache, installed or not.
@@ -202,7 +210,7 @@ pub fn Release(comptime cfg: Config) type {
         }
 
         /// The folder of the release of version `v`.
-        fn folderOf(a: std.mem.Allocator, src: Source, v: []const u8) ![]const u8 {
+        pub fn folderOf(a: std.mem.Allocator, src: Source, v: []const u8) ![]const u8 {
             if (src.fixed) |f| return f;
             return std.fmt.allocPrint(a, "{s}/v{s}", .{ src.base, v });
         }
@@ -265,7 +273,7 @@ pub fn Release(comptime cfg: Config) type {
         }
 
         /// Downloads and checks the manifest of version `v` of `src`.
-        fn fetchFrom(io: Io, a: std.mem.Allocator, src: Source, v: []const u8) Error!Manifest {
+        pub fn fetchFrom(io: Io, a: std.mem.Allocator, src: Source, v: []const u8) Error!Manifest {
             const key = src.key orelse return error.NoKey;
             const base = try folderOf(a, src, v);
             const scheme = schemeOf(base);
@@ -297,6 +305,31 @@ pub fn Release(comptime cfg: Config) type {
             return best;
         }
 
+        /// The newest release of `src` that is not a draft, of any version,
+        /// or null: the version of a package with no version asked for
+        /// (`ztk get NAME`). A pre-release counts only when `pre` is true.
+        pub fn latestRelease(io: Io, a: std.mem.Allocator, src: Source, pre: bool) ?[]const u8 {
+            const text = https.get(io, a, src.list, schemeOf(src.list), max_list) catch return null;
+            return latestOf(a, text, pre);
+        }
+
+        /// `latestRelease` from the text of the list of the releases.
+        pub fn latestOf(a: std.mem.Allocator, text: []const u8, pre: bool) ?[]const u8 {
+            const Rel = struct { tag_name: []const u8, draft: bool = false, prerelease: bool = false };
+            const list = std.json.parseFromSliceLeaky([]const Rel, a, text, .{ .ignore_unknown_fields = true }) catch return null;
+            var best: ?[]const u8 = null;
+            var best_v: std.SemanticVersion = undefined;
+            for (list) |r| {
+                if (r.draft or (r.prerelease and !pre)) continue;
+                const name = std.mem.trimStart(u8, r.tag_name, "v");
+                const v = std.SemanticVersion.parse(name) catch continue;
+                if (best != null and v.order(best_v) != .gt) continue;
+                best = name;
+                best_v = v;
+            }
+            return best;
+        }
+
         /// Downloads the runtime of `e`, checks it, and writes it to `dest`
         /// through a file next to it, so a stopped download leaves no file.
         pub fn install(io: Io, a: std.mem.Allocator, env: *const std.process.Environ.Map, e: Entry, dest: []const u8) Error!void {
@@ -304,7 +337,7 @@ pub fn Release(comptime cfg: Config) type {
         }
 
         /// `install` from the folder of a release, `base`.
-        fn installFrom(io: Io, a: std.mem.Allocator, base: []const u8, e: Entry, dest: []const u8) Error!void {
+        pub fn installFrom(io: Io, a: std.mem.Allocator, base: []const u8, e: Entry, dest: []const u8) Error!void {
             const gz = try https.get(io, a, try std.fmt.allocPrint(a, "{s}/{s}", .{ base, e.asset }), schemeOf(base), max_runtime);
             const bytes = gunzip(a, gz, e.size) catch return error.BadChecksum;
             var digest: [Sha256.digest_length]u8 = undefined;
@@ -515,8 +548,9 @@ pub fn Release(comptime cfg: Config) type {
         }
 
         /// `PREFIX_RUNTIME_URL` and `PREFIX_RUNTIME_DOWNLOAD` of this program.
-        const env_url = upper(cfg.name) ++ "_RUNTIME_URL";
-        const env_download = upper(cfg.name) ++ "_RUNTIME_DOWNLOAD";
+        const env_start = if (cfg.env.len > 0) cfg.env else upper(cfg.name) ++ "_RUNTIME";
+        const env_url = env_start ++ "_URL";
+        const env_download = env_start ++ "_DOWNLOAD";
 
         /// The text `s` with each ZTK as the name of the program, and each
         /// ZTK_ as the name in capitals.
@@ -765,4 +799,33 @@ test "runtimes: the web runtime of the newest release of the same minor version,
     msg.clearRetainingCapacity();
     try std.testing.expect(T.obtainFrom(io, a, &env, src, "aarch64-ios", .yes, &msg.writer) == null);
     try std.testing.expect(std.mem.indexOf(u8, msg.written(), "the release has no such file") != null);
+}
+
+test "release: a package has its own folder of the cache and its own variables (ztk#1871)" {
+    const P = Release(.{ .name = "ztk", .repo = "beetlebugorg/ztk-chromium", .version = "", .key_hex = "", .targets = &test_targets, .folder = "packages/chromium", .env = "ZTK_PACKAGE" });
+    const a = std.testing.allocator;
+    var env: std.process.Environ.Map = .init(a);
+    defer env.deinit();
+    try env.put("XDG_CACHE_HOME", "/c");
+    try env.put("HOME", "/h");
+    try env.put("LOCALAPPDATA", "/l");
+    try env.put("ZTK_PACKAGE_URL", "http://127.0.0.1:1/rel/");
+    try env.put("ZTK_RUNTIME_URL", "http://127.0.0.1:2/");
+    const base = try P.cacheBase(a, &env);
+    defer a.free(base);
+    try std.testing.expect(std.mem.endsWith(u8, base, "chromium") and std.mem.indexOf(u8, base, "packages") != null);
+    try std.testing.expectEqualStrings("http://127.0.0.1:1/rel", P.sourceOf(&env).fixed.?);
+    try std.testing.expectEqualStrings("https://github.com/beetlebugorg/ztk-chromium/releases/download", P.sourceOf(&env).base);
+}
+
+test "release: the newest release of any version, with or without the pre-releases" {
+    var arena = std.heap.ArenaAllocator.init(std.testing.allocator);
+    defer arena.deinit();
+    const list =
+        \\[{"tag_name":"v2.0.0-beta.1","prerelease":true},{"tag_name":"v1.10.0"},{"tag_name":"v1.9.3"},
+        \\ {"tag_name":"v3.0.0","draft":true},{"tag_name":"latest"}]
+    ;
+    try std.testing.expectEqualStrings("1.10.0", T.latestOf(arena.allocator(), list, false).?);
+    try std.testing.expectEqualStrings("2.0.0-beta.1", T.latestOf(arena.allocator(), list, true).?);
+    try std.testing.expect(T.latestOf(arena.allocator(), "[]", false) == null);
 }
