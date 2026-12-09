@@ -45,6 +45,43 @@ check module-tables docs {
     sh [shellQuote [runner]] --allow interp,file,channels,exec --tclsh tools/refdoc.tcl tables -check
 }
 
+# docs/kits.md names each file of a release: the list at the top of
+# .github/workflows/release.yml, with each {A,B} part as each choice.
+# A file of the libztcl kit is on the page as libztcl-VERSION-TARGET.
+check kits-doc docs {
+    set f [open .github/workflows/release.yml]
+    set yml [read $f]
+    close $f
+    set f [open docs/kits.md]
+    fconfigure $f -encoding utf-8
+    set page [read $f]
+    close $f
+    set names {}
+    set on 0
+    foreach line [split $yml \n] {
+        if {[string match "# The files of a release*" $line]} { set on 1; continue }
+        if {!$on} continue
+        if {![regexp {^#   (\S+)} $line -> name]} break
+        if {$name eq "SHA256SUMS"} break
+        set todo [list $name]
+        while {[llength $todo]} {
+            set todo [lassign $todo n]
+            if {[regexp {^(.*?)\{([^\}]*)\}(.*)$} $n -> a choices b]} {
+                foreach c [split $choices ,] { lappend todo $a$c$b }
+            } else {
+                lappend names $n
+            }
+        }
+    }
+    if {![llength $names]} { fail "no list of the files of a release in release.yml" }
+    set missing {}
+    foreach n $names {
+        if {[string match libztcl-* $n]} { set n libztcl-VERSION-TARGET.tar.gz }
+        if {[string first $n $page] < 0} { lappend missing $n }
+    }
+    if {[llength $missing]} { fail "docs/kits.md has no row for [join [lsort -unique $missing] {, }]" }
+}
+
 # The self test of the tool of the command reference.
 check refdoc-selftest docs {
     sh -cases [shellQuote [runner]] --allow interp,file,channels,exec --tclsh tools/refdoc.tcl selftest
