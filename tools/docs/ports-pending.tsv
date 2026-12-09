@@ -1,0 +1,79 @@
+# The entries of the command reference that wait for a port to C, Zig,
+# Go, and Rust (ztcl#2048, ztcl#2049). tools/docs/ports.tcl cannot write
+# their ports yet: the reason is the flag of the `ztcl` program that the
+# API of a language does not have. tools/docs/ports-pending.tcl fails
+# when an entry with no port is not in this list, and when an entry of
+# the list has a port now or is gone: the list only gets shorter.
+# Columns: the name of the entry, the reason.
+after	needs the capability event
+auto_execok	needs the capability exec
+auto_load	needs the capability package
+auto_mkindex	needs the capability package
+chan	needs the capability event
+clock	needs the capability clock
+close	needs the capability event
+exec	needs the capability exec
+exit	needs the flag --tclsh
+fblocked	needs the capability event
+fconfigure	needs the capability event
+fcopy	needs the capability event
+fileevent	needs the capability event
+history	needs the capability package
+http	needs the capability package
+interp	needs the capability interp
+msgcat	needs the capability clock
+package	needs the capability package
+pid	needs the capability exec
+pkg_mkIndex	needs the capability package
+platform::generic	needs the capability package
+safe::interpCreate	needs the capability package
+socket	needs the capability event
+sqlite3	needs the capability sqlite
+tcl::Bgerror	needs the capability event
+tcl::OptProc	needs the capability package
+tcl::tm::path	needs the capability package
+tclPkgUnknown	needs the capability package
+tell	needs the capability event
+thread	needs the capability thread
+time	needs the capability clock
+timerate	needs the capability clock
+tls	needs the capability package
+tpool	needs the capability thread
+tsv	needs the capability thread
+tui::bind	needs the capability tui
+tui::button	needs the capability tui
+tui::click	needs the capability tui
+tui::configure	needs the capability tui
+tui::destroy	needs the capability tui
+tui::focus	needs the capability tui
+tui::frame	needs the capability tui
+tui::label	needs the capability tui
+tui::pack	needs the capability tui
+tui::send	needs the capability tui
+tui::snapshot	needs the capability tui
+tui::update	needs the capability tui
+tui::winfo	needs the capability tui
+unload	needs the capability package
+update	needs the capability event
+vwait	needs the capability event
+ztcl::agent	needs the capability thread
+ztcl::audio	needs the capability audio
+ztcl::browser	needs the capability package
+ztcl::cdp	needs the capability package
+ztcl::code	needs the capability exec
+ztcl::device	needs the capability device
+ztcl::gc	needs the capability meter
+ztcl::location	needs the capability location
+ztcl::meter	needs the capability meter
+ztcl::motion	needs the capability sensors
+ztcl::notify	needs the capability notify
+ztcl::open	needs the capability launch
+ztcl::pdf	needs the capability random
+ztcl::pty	needs the capability exec
+ztcl::sysinfo	needs the capability sysinfo
+ztcl::template	needs the capability package
+ztcl::tensor	needs the capability gpu
+ztcl::tls	needs the capability socket
+ztcl::typeset	reads files of the repository
+ztcl::wasm::host	needs the capability vm
+ztcl::websocket	needs the capability package

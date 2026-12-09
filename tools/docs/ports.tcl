@@ -18,7 +18,10 @@
 #   `ztcl` program that the API of a language does not have);
 # - all/main.c, all/main.zig, all/main.go, all/main.rs: one program of
 #   each language with the code of every port, after a line `== NAME`;
-# - expected.txt: the output that each program of all/ must print.
+# - expected.txt: the output that each program of all/ must print;
+# - skips.tsv: each entry with no port, and the reason, one to a line.
+#   tools/docs/ports-pending.tcl compares it with the list of the entries
+#   that wait for a port, tools/docs/ports-pending.tsv (ztcl#2049).
 #
 # tools/docs/ports-check.tcl builds and runs the programs of all/. The C
 # API is include/ztcl.h, the Go binding bindings/go/ztcl, the Rust binding
@@ -220,10 +223,12 @@ proc ports::main {out} {
     set expected ""
     set nports 0
     set nskip 0
+    set skips ""
     foreach e [refdoc::loadall] {
         set name [refdoc::get $e name]
         if {[catch {groups $e} groups]} {
             lappend json $name [refdoc::jobj skip [refdoc::jstr $groups]]
+            append skips $name \t $groups \n
             incr nskip
             continue
         }
@@ -242,6 +247,7 @@ proc ports::main {out} {
         write [file join $out all main.$ext] [program_$lang [dict get $all $lang]]
     }
     write [file join $out expected.txt] $expected
+    write [file join $out skips.tsv] $skips
     puts "ports: $nports entries with ports, $nskip with none, in $out"
 }
 
