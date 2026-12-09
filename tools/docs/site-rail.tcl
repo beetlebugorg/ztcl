@@ -108,7 +108,7 @@ proc checks {st} {
 }
 
 go reference/
-set first [run {(document.querySelector(".sidebar a.cmd:nth-of-type(5)") || {}).href || ""}]
+set first [run {(document.querySelectorAll(".sidebar a.cmd")[4] || {}).href || ""}]
 check $first "the rail of reference/ has no entries of commands"
 go $first
 set a [state]
