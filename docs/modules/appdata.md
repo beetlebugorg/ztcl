@@ -14,14 +14,6 @@ puts [ztcl::appdata cardbox]
 /.local/share/cardbox
 ```
 
-## Synopsis
-
-```tcl
-ztcl::appdata NAME
-```
-
-`NAME` is the name of the app, one path element. The command exists when the embedder turns on `file`. The `ztcl` program turns it on with `--allow file`. The command gives the path of the folder and does not make the folder: a program makes it with `file mkdir` when it needs it.
-
 ## The folder
 
 With a root folder (`--root DIR`, or `fsroot.setRoot` in Zig), the folder is `/.local/share/NAME` inside the root, the same on each system. `file home` gives `/` there.
@@ -36,9 +28,17 @@ In host mode (`fsroot.setHost` in Zig, or no `--root` in the `ztcl` program), th
 
 An empty variable counts as absent. With no `HOME` (and no `APPDATA` on Windows), the command gives `TCL VALUE PATH HOMELESS`, as `file home` does.
 
-## NAME
+WebAssembly and WASI have only the folder in a root folder, `/.local/share/NAME`: host mode there has no environment of the process.
 
-`NAME` is one path element: it is not empty, has no `/` and no `\`, and is not `.` or `..`. Another name gives `TCL VALUE PATH NAME`.
+## Commands
+
+<!-- commands: ztcl::appdata -->
+
+| Command | Description |
+|---|---|
+| [`ztcl::appdata NAME`](https://beetlebug.org/ztcl/reference/ztcl-appdata/) | Gives the data folder of an app for the user, with no env capability. |
+
+<!-- end commands -->
 
 ## Errors
 
@@ -60,10 +60,3 @@ puts [dict get $o -errorcode]
 bad name "a/b": must be one path element
 TCL VALUE PATH NAME
 ```
-
-## Platforms
-
-- Linux: `$XDG_DATA_HOME`, else `$HOME/.local/share`, in host mode, and `/.local/share` in a root folder.
-- macOS: `$HOME/Library/Application Support` in host mode, and `/.local/share` in a root folder.
-- Windows: `%APPDATA%`, else `$HOME\AppData\Roaming`, in host mode, and `/.local/share` in a root folder.
-- WebAssembly and WASI: `/.local/share` in a root folder. Host mode has no environment of the process.

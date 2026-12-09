@@ -1,0 +1,1 @@
+- docs: The pages of `ztcl::agent`, `ztcl::appdata`, and `ztcl::audio` list their commands in the table that `tools/refdoc.tcl tables` writes from the reference. A command with no subcommand gets one row in the table. The option `-isolation` of `ztcl::agent run` lists the level `vm` in the reference.
