@@ -78,10 +78,10 @@ command ztcl::pdf {
             default 1
             summary {Compresses the streams of the file with Flate.}
             description {
-                With a false value the streams of the file stay as plain text, to read the file in a text editor. The value is a boolean of Tcl, so `no`, `false`, and `off` are false too.
+                With a false value the streams of the file stay as plain text, to read the file in a text editor. With a true value each stream of more than 64 bytes is compressed. The value is a boolean of Tcl, so `no`, `false`, and `off` are false too.
             }
             example {set u [ztcl::pdf create -compress 0]; ztcl::pdf page $u; regexp FlateDecode [ztcl::pdf bytes $u]} 0
-            example {regexp FlateDecode [ztcl::pdf bytes $doc]} 1
+            example {regexp FlateDecode [ztcl::pdf bytes $w]} 1 -note {A stream of 64 bytes or less stays plain: Flate makes a short stream longer.}
             error {ztcl::pdf create -compress maybe} {expected boolean value but got "maybe"} {TCL VALUE NUMBER}
         }
     }

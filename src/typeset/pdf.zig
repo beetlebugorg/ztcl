@@ -3,9 +3,11 @@
 //!
 //! A document has pages, fonts, images, links, named destinations, an
 //! outline, and the document information. Each page has a content
-//! stream of PDF operators that the calls append. At `write`, the
-//! writer numbers the objects, compresses each stream with Flate, and
-//! adds the cross-reference table and the trailer.
+//! stream of PDF operators that the calls append. At `write`, each
+//! part becomes objects of a document of the reader with no file
+//! (`Document.empty`), and the writer of the reader (`src/pdf/write.zig`)
+//! writes it in full: the numbers, Flate for each stream of more than 64
+//! bytes, the encryption, the cross-reference table, and the trailer.
 //!
 //! A font is a TrueType font as a Type 0 font with the encoding
 //! Identity-H: the codes of the text are glyph numbers ("Composite
@@ -25,7 +27,8 @@ const std = @import("std");
 const Font = @import("font.zig").Font;
 const Glyph = @import("font.zig").Glyph;
 const subset = @import("subset.zig");
-const crypt = @import("pdf").crypt;
+const rd = @import("pdf");
+const crypt = rd.crypt;
 
 const Allocator = std.mem.Allocator;
 
@@ -319,23 +322,22 @@ pub const Doc = struct {
     }
 
     /// The bytes of the PDF file, encrypted with `enc` when it is set.
+    /// Each part becomes objects of a document with no file, and the
+    /// writer of the reader writes it in full.
     pub fn writeWith(d: *Doc, enc: ?Encrypt) Error![]u8 {
-        var w: Writer = .{ .gpa = d.gpa, .compress = d.compress };
-        defer w.offsets.deinit(d.gpa);
-        errdefer w.buf.deinit(d.gpa);
+        const doc = rd.Document.empty(d.gpa) catch return error.OutOfMemory;
+        defer doc.deinit();
+        var w: Writer = .{ .doc = doc, .a = doc.arena() };
         // An encrypted file has a random /ID, known before the objects:
         // the key of revision 4 depends on it.
         var made: ?crypt.Made = null;
         var csprng: std.Random.DefaultCsprng = undefined;
-        var id: [16]u8 = undefined;
+        var id: [16]u8 = @splat(0);
         if (enc) |e| {
             csprng = .init(e.seed[64..96].*);
             csprng.random().bytes(&id);
             made = crypt.create(e.revision, e.user, e.owner, crypt.permissionBits(e.permissions), &id, e.seed[0..64]);
-            w.sec = &made.?.security;
-            w.rng = csprng.random();
         }
-        try w.raw("%PDF-1.7\n%\xe2\xe3\xcf\xd3\n");
 
         // Fixed numbers: 1 catalog, 2 page tree, 3 info.
         var next: u32 = 4;
@@ -351,31 +353,37 @@ pub const Doc = struct {
         next += @intCast(d.outline.items.len);
         var annot_next = next;
 
-        // Catalog.
-        try w.begin(1);
-        try w.raw("<< /Type /Catalog /Pages 2 0 R");
-        if (d.outline.items.len > 0) try w.print(" /Outlines {d} 0 R /PageMode /UseOutlines", .{outline_root});
-        try d.writeLabels(&w);
+        var cat: DictB = .{ .a = w.a };
+        try cat.put("Type", pname("Catalog"));
+        try cat.put("Pages", ref(2));
+        if (d.outline.items.len > 0) {
+            try cat.put("Outlines", ref(outline_root));
+            try cat.put("PageMode", pname("UseOutlines"));
+        }
+        if (try d.labels(&w)) |l| try cat.put("PageLabels", l);
         // Revision 6 is of PDF 2.0, or of PDF 1.7 with this extension.
-        if (enc) |e| if (e.revision == 6) try w.raw(" /Extensions << /ADBE << /BaseVersion /1.7 /ExtensionLevel 8 >> >>");
-        try w.raw(" >>\n");
-        try w.end();
-
-        try w.begin(2);
-        try w.print("<< /Type /Pages /Count {d} /Kids [", .{d.pages.items.len});
-        for (0..d.pages.items.len) |i| try w.print(" {d} 0 R", .{page_base + i * 2});
-        try w.raw(" ] >>\n");
-        try w.end();
-
-        try w.begin(3);
-        try w.raw("<< /Producer ");
-        try w.literal("ztcl::pdf");
-        for (d.info, 0..) |v, k| if (v) |s| {
-            try w.print(" /{s} ", .{info_keys[k]});
-            try w.textString(s);
+        if (enc) |e| if (e.revision == 6) {
+            var adbe: DictB = .{ .a = w.a };
+            try adbe.put("BaseVersion", pname("1.7"));
+            try adbe.put("ExtensionLevel", .{ .int = 8 });
+            var ext: DictB = .{ .a = w.a };
+            try ext.put("ADBE", adbe.obj());
+            try cat.put("Extensions", ext.obj());
         };
-        try w.raw(" >>\n");
-        try w.end();
+        try w.set(1, cat.obj());
+
+        const kids = try w.a.alloc(Obj, d.pages.items.len);
+        for (kids, 0..) |*k, i| k.* = ref(page_base + @as(u32, @intCast(i)) * 2);
+        var tree: DictB = .{ .a = w.a };
+        try tree.put("Type", pname("Pages"));
+        try tree.put("Count", .{ .int = @intCast(d.pages.items.len) });
+        try tree.put("Kids", .{ .array = kids });
+        try w.set(2, tree.obj());
+
+        var info: DictB = .{ .a = w.a };
+        try info.put("Producer", .{ .string = "ztcl::pdf" });
+        for (d.info, 0..) |v, k| if (v) |s| try info.put(info_keys[k], .{ .string = try rd.edit.textString(w.a, s) });
+        try w.set(3, info.obj());
 
         // A font with no glyph on a page stays out of the file.
         for (d.fonts.items, 0..) |f, i| if (f.text.count() > 0) try d.writeFont(&w, f, font_base + @as(u32, @intCast(i)) * 5);
@@ -383,79 +391,106 @@ pub const Doc = struct {
 
         for (d.pages.items, 0..) |p, i| {
             const num = page_base + @as(u32, @intCast(i)) * 2;
-            try w.begin(num);
-            try w.print("<< /Type /Page /Parent 2 0 R /MediaBox [0 0 {d:.3} {d:.3}] /Contents {d} 0 R /Resources << /Font <<", .{ p.width, p.height, num + 1 });
-            for (p.fonts_used.items) |f| try w.print(" /F{d} {d} 0 R", .{ f, font_base + f * 5 });
-            try w.raw(" >>");
+            var fonts: DictB = .{ .a = w.a };
+            for (p.fonts_used.items) |f| try fonts.put(try std.fmt.allocPrint(w.a, "F{d}", .{f}), ref(font_base + f * 5));
+            var res: DictB = .{ .a = w.a };
+            try res.put("Font", fonts.obj());
             if (p.images_used.items.len > 0) {
-                try w.raw(" /XObject <<");
-                for (p.images_used.items) |m| try w.print(" /Im{d} {d} 0 R", .{ m, image_base + m * 2 });
-                try w.raw(" >>");
+                var xo: DictB = .{ .a = w.a };
+                for (p.images_used.items) |m| try xo.put(try std.fmt.allocPrint(w.a, "Im{d}", .{m}), ref(image_base + m * 2));
+                try res.put("XObject", xo.obj());
             }
-            try w.raw(" >>");
+            var pg: DictB = .{ .a = w.a };
+            try pg.put("Type", pname("Page"));
+            try pg.put("Parent", ref(2));
+            try pg.put("MediaBox", try w.arr(&.{ .{ .int = 0 }, .{ .int = 0 }, real(p.width, 3), real(p.height, 3) }));
+            try pg.put("Contents", ref(num + 1));
+            try pg.put("Resources", res.obj());
             if (p.links.items.len > 0) {
-                try w.raw(" /Annots [");
-                for (0..p.links.items.len) |k| try w.print(" {d} 0 R", .{annot_next + k});
-                try w.raw(" ]");
+                const annots = try w.a.alloc(Obj, p.links.items.len);
+                for (annots, 0..) |*x, k| x.* = ref(annot_next + @as(u32, @intCast(k)));
+                try pg.put("Annots", .{ .array = annots });
             }
-            try w.raw(" >>\n");
-            try w.end();
-            try w.stream(num + 1, "", p.content.items, true);
+            try w.set(num, pg.obj());
+            try w.stream(num + 1, .{}, p.content.items);
             for (p.links.items) |l| {
-                try w.begin(annot_next);
-                annot_next += 1;
-                try w.print("<< /Type /Annot /Subtype /Link /Rect [{d:.2} {d:.2} {d:.2} {d:.2}] /Border [0 0 0]", .{ l.rect[0], l.rect[1], l.rect[2], l.rect[3] });
+                var an: DictB = .{ .a = w.a };
+                try an.put("Type", pname("Annot"));
+                try an.put("Subtype", pname("Link"));
+                try an.put("Rect", try w.arr(&.{ real(l.rect[0], 2), real(l.rect[1], 2), real(l.rect[2], 2), real(l.rect[3], 2) }));
+                try an.put("Border", try w.arr(&.{ .{ .int = 0 }, .{ .int = 0 }, .{ .int = 0 } }));
                 if (l.uri) |u| {
-                    try w.raw(" /A << /S /URI /URI ");
-                    try w.literal(u);
-                    try w.raw(" >>");
-                } else if (l.dest) |name| {
-                    const de = d.dests.get(name) orelse return error.BadDest;
-                    try w.print(" /Dest [{d} 0 R /XYZ {d:.2} {d:.2} null]", .{ page_base + de.page * 2, de.x, de.y });
+                    var act: DictB = .{ .a = w.a };
+                    try act.put("S", pname("URI"));
+                    try act.put("URI", .{ .string = u });
+                    try an.put("A", act.obj());
+                } else if (l.dest) |dn| {
+                    const de = d.dests.get(dn) orelse return error.BadDest;
+                    try an.put("Dest", try w.arr(&.{ ref(page_base + de.page * 2), pname("XYZ"), real(de.x, 2), real(de.y, 2), .null }));
                 }
-                try w.raw(" >>\n");
-                try w.end();
+                try w.set(annot_next, an.obj());
+                annot_next += 1;
             }
         }
 
         if (d.outline.items.len > 0) try d.writeOutline(&w, outline_root, outline_base, page_base);
 
-        // The encryption dictionary, itself with no encryption.
-        const encrypt_num = annot_next;
-        if (made) |m| {
-            w.sec = null;
-            try w.begin(encrypt_num);
+        var trailer: DictB = .{ .a = w.a };
+        try trailer.put("Root", ref(1));
+        try trailer.put("Info", ref(3));
+        if (made) |*m| {
+            // The encryption dictionary, itself with no encryption.
             const r6 = m.ou_len == 48;
-            try w.print("<< /Filter /Standard /V {d} /R {d} /Length {d} /CF << /StdCF << /AuthEvent /DocOpen /CFM /{s} /Length {d} >> >> /StmF /StdCF /StrF /StdCF /P {d} /O <{x}> /U <{x}>", .{
-                @as(u8, if (r6) 5 else 4), @as(u8, if (r6) 6 else 4), @as(u16, if (r6) 256 else 128), if (r6) "AESV3" else "AESV2", @as(u8, if (r6) 32 else 16), m.security.p, m.o[0..m.ou_len], m.u[0..m.ou_len],
-            });
-            if (r6) try w.print(" /OE <{x}> /UE <{x}> /Perms <{x}>", .{ &m.oe, &m.ue, &m.perms });
-            try w.raw(" >>\n");
-            try w.end();
-            annot_next += 1;
+            var std_cf: DictB = .{ .a = w.a };
+            try std_cf.put("AuthEvent", pname("DocOpen"));
+            try std_cf.put("CFM", pname(if (r6) "AESV3" else "AESV2"));
+            try std_cf.put("Length", .{ .int = if (r6) 32 else 16 });
+            var cf: DictB = .{ .a = w.a };
+            try cf.put("StdCF", std_cf.obj());
+            var ed: DictB = .{ .a = w.a };
+            try ed.put("Filter", pname("Standard"));
+            try ed.put("V", .{ .int = if (r6) 5 else 4 });
+            try ed.put("R", .{ .int = if (r6) 6 else 4 });
+            try ed.put("Length", .{ .int = if (r6) 256 else 128 });
+            try ed.put("CF", cf.obj());
+            try ed.put("StmF", pname("StdCF"));
+            try ed.put("StrF", pname("StdCF"));
+            try ed.put("P", .{ .int = m.security.p });
+            try ed.put("O", .{ .string = try w.a.dupe(u8, m.o[0..m.ou_len]) });
+            try ed.put("U", .{ .string = try w.a.dupe(u8, m.u[0..m.ou_len]) });
+            if (r6) {
+                try ed.put("OE", .{ .string = try w.a.dupe(u8, &m.oe) });
+                try ed.put("UE", .{ .string = try w.a.dupe(u8, &m.ue) });
+                try ed.put("Perms", .{ .string = try w.a.dupe(u8, &m.perms) });
+            }
+            try w.set(annot_next, ed.obj());
+            try trailer.put("Encrypt", ref(annot_next));
+            try trailer.put("ID", try w.arr(&.{ .{ .string = try w.a.dupe(u8, &id) }, .{ .string = try w.a.dupe(u8, &id) } }));
+            doc.encrypted = true;
+            doc.encrypt_num = annot_next;
+            doc.security = m.security;
         }
-        const xref = w.buf.items.len;
-        const count = annot_next;
-        try w.print("xref\n0 {d}\n0000000000 65535 f \n", .{count});
-        for (1..count) |n| {
-            const off = if (n < w.offsets.items.len) w.offsets.items[n] else 0;
-            // A number with no object (an outline root with no outline) is free.
-            if (off == 0) try w.raw("0000000000 65535 f \n") else try w.print("{d:0>10} 00000 n \n", .{off});
-        }
-        if (made == null) std.crypto.hash.Md5.hash(w.buf.items, &id, .{});
-        try w.print("trailer\n<< /Size {d} /Root 1 0 R /Info 3 0 R /ID [<{x}> <{x}>]", .{ count, &id, &id });
-        if (made != null) try w.print(" /Encrypt {d} 0 R", .{encrypt_num});
-        try w.print(" >>\nstartxref\n{d}\n%%EOF\n", .{xref});
-        return w.buf.toOwnedSlice(d.gpa);
+        doc.trailer = trailer.done();
+        return rd.write.write(doc, d.gpa, .{
+            .compress = d.compress,
+            .rng = if (made != null) csprng.random() else null,
+        }) catch |e| switch (e) {
+            // Only a document of more objects than a file holds.
+            error.OutOfMemory, error.TooLarge => error.OutOfMemory,
+            // The keys are new, and the write is in full.
+            error.Encrypted, error.Repaired => unreachable,
+        };
     }
 
-    fn writeLabels(d: *Doc, w: *Writer) Error!void {
+    /// The page labels of the catalog: a range of folios starts at each
+    /// page whose label is not the one of the page before.
+    fn labels(d: *Doc, w: *Writer) Error!?Obj {
         var any = false;
         for (d.pages.items) |p| if (p.label != null) {
             any = true;
         };
-        if (!any) return;
-        try w.raw(" /PageLabels << /Nums [");
+        if (!any) return null;
+        var nums: std.ArrayList(Obj) = .empty;
         var prev: ?[]const u8 = null;
         for (d.pages.items, 0..) |p, i| {
             const l = p.label orelse "";
@@ -465,11 +500,17 @@ pub const Doc = struct {
             var it = std.mem.splitScalar(u8, l, ':');
             const style = it.next() orelse "";
             const start = std.fmt.parseInt(u32, it.next() orelse "1", 10) catch 1;
-            const s: []const u8 = if (std.mem.eql(u8, style, "roman")) "/r" else if (std.mem.eql(u8, style, "arabic")) "/D" else "";
+            const s: []const u8 = if (std.mem.eql(u8, style, "roman")) "r" else if (std.mem.eql(u8, style, "arabic")) "D" else "";
             if (s.len == 0) continue;
-            try w.print(" {d} << /S {s} /St {d} >>", .{ i, s, start });
+            var r: DictB = .{ .a = w.a };
+            try r.put("S", pname(s));
+            try r.put("St", .{ .int = start });
+            try nums.append(w.a, .{ .int = @intCast(i) });
+            try nums.append(w.a, r.obj());
         }
-        try w.raw(" ] >>");
+        var pl: DictB = .{ .a = w.a };
+        try pl.put("Nums", .{ .array = nums.items });
+        return pl.obj();
     }
 
     fn writeOutline(d: *Doc, w: *Writer, root: u32, base: u32, page_base: u32) Error!void {
@@ -530,24 +571,31 @@ pub const Doc = struct {
         for (parent) |p| if (p == null) {
             top_count += 1;
         };
-        try w.begin(root);
-        try w.print("<< /Type /Outlines /First {d} 0 R /Last {d} 0 R /Count {d} >>\n", .{ base + top_first.?, base + top_last.?, top_count });
-        try w.end();
+        var top: DictB = .{ .a = w.a };
+        try top.put("Type", pname("Outlines"));
+        try top.put("First", ref(base + @as(u32, @intCast(top_first.?))));
+        try top.put("Last", ref(base + @as(u32, @intCast(top_last.?))));
+        try top.put("Count", .{ .int = @intCast(top_count) });
+        try w.set(root, top.obj());
         for (items, 0..) |it, k| {
-            try w.begin(base + @as(u32, @intCast(k)));
-            try w.raw("<< /Title ");
-            try w.textString(it.title);
-            try w.print(" /Parent {d} 0 R", .{if (parent[k]) |p| base + p else root});
-            if (prev[k]) |p| try w.print(" /Prev {d} 0 R", .{base + p});
-            if (nxt[k]) |p| try w.print(" /Next {d} 0 R", .{base + p});
-            if (first[k]) |p| try w.print(" /First {d} 0 R /Last {d} 0 R /Count -{d}", .{ base + p, base + last[k].?, count[k] });
-            try w.print(" /Dest [{d} 0 R /XYZ 0 {d:.2} null] >>\n", .{ page_base + it.dest.page * 2, it.dest.y });
-            try w.end();
+            var e: DictB = .{ .a = w.a };
+            try e.put("Title", .{ .string = try rd.edit.textString(w.a, it.title) });
+            try e.put("Parent", ref(if (parent[k]) |p| base + @as(u32, @intCast(p)) else root));
+            if (prev[k]) |p| try e.put("Prev", ref(base + @as(u32, @intCast(p))));
+            if (nxt[k]) |p| try e.put("Next", ref(base + @as(u32, @intCast(p))));
+            if (first[k]) |p| {
+                try e.put("First", ref(base + @as(u32, @intCast(p))));
+                try e.put("Last", ref(base + @as(u32, @intCast(last[k].?))));
+                try e.put("Count", .{ .int = -@as(i64, @intCast(count[k])) });
+            }
+            try e.put("Dest", try w.arr(&.{ ref(page_base + it.dest.page * 2), pname("XYZ"), .{ .int = 0 }, real(it.dest.y, 2), .null }));
+            try w.set(base + @as(u32, @intCast(k)), e.obj());
         }
     }
 
     fn writeFont(d: *Doc, w: *Writer, f: *FontRec, num: u32) Error!void {
-        const gpa = d.gpa;
+        _ = d;
+        const gpa = w.a;
         const ft = &f.font;
         const upem = ft.unitsPerEm();
         const scale = 1000.0 / upem;
@@ -560,54 +608,71 @@ pub const Doc = struct {
             c.* = 'A' + @as(u8, @intCast(hv % 26));
             hv /= 26;
         }
+        const base_font = try std.fmt.allocPrint(w.a, "{s}+{s}", .{ &tag, ft.psName() });
         // Type 0 font.
-        try w.begin(num);
-        try w.print("<< /Type /Font /Subtype /Type0 /BaseFont /{s}+{s} /Encoding /Identity-H /DescendantFonts [{d} 0 R] /ToUnicode {d} 0 R >>\n", .{ &tag, ft.psName(), num + 1, num + 3 });
-        try w.end();
+        var t0: DictB = .{ .a = w.a };
+        try t0.put("Type", pname("Font"));
+        try t0.put("Subtype", pname("Type0"));
+        try t0.put("BaseFont", pname(base_font));
+        try t0.put("Encoding", pname("Identity-H"));
+        try t0.put("DescendantFonts", try w.arr(&.{ref(num + 1)}));
+        try t0.put("ToUnicode", ref(num + 3));
+        try w.set(num, t0.obj());
         // CID font with the widths.
-        try w.begin(num + 1);
-        try w.print("<< /Type /Font /Subtype /CIDFontType2 /BaseFont /{s}+{s} /CIDSystemInfo << /Registry ", .{ &tag, ft.psName() });
-        try w.literal("Adobe");
-        try w.raw(" /Ordering ");
-        try w.literal("Identity");
-        try w.print(" /Supplement 0 >> /FontDescriptor {d} 0 R /CIDToGIDMap /Identity /DW 0 /W [", .{num + 2});
+        var widths: std.ArrayList(Obj) = .empty;
         var g: usize = 0;
         while (g < f.used.len) {
             if (!f.used[g]) {
                 g += 1;
                 continue;
             }
-            try w.print(" {d} [", .{g});
+            try widths.append(w.a, .{ .int = @intCast(g) });
+            var run: std.ArrayList(Obj) = .empty;
             while (g < f.used.len and f.used[g]) : (g += 1) {
-                try w.print(" {d}", .{@as(i64, @intFromFloat(@round(@as(f32, @floatFromInt(ft.face.advance(@intCast(g)))) * scale)))});
+                try run.append(w.a, .{ .int = @intFromFloat(@round(@as(f32, @floatFromInt(ft.face.advance(@intCast(g)))) * scale)) });
             }
-            try w.raw(" ]");
+            try widths.append(w.a, .{ .array = run.items });
         }
-        try w.raw(" ] >>\n");
-        try w.end();
+        var csi: DictB = .{ .a = w.a };
+        try csi.put("Registry", .{ .string = "Adobe" });
+        try csi.put("Ordering", .{ .string = "Identity" });
+        try csi.put("Supplement", .{ .int = 0 });
+        var cid: DictB = .{ .a = w.a };
+        try cid.put("Type", pname("Font"));
+        try cid.put("Subtype", pname("CIDFontType2"));
+        try cid.put("BaseFont", pname(base_font));
+        try cid.put("CIDSystemInfo", csi.obj());
+        try cid.put("FontDescriptor", ref(num + 2));
+        try cid.put("CIDToGIDMap", pname("Identity"));
+        try cid.put("DW", .{ .int = 0 });
+        try cid.put("W", .{ .array = widths.items });
+        try w.set(num + 1, cid.obj());
         // Descriptor.
         var flags: u32 = 32; // nonsymbolic
         if (ft.fixed_pitch) flags |= 1;
         if (ft.serif) flags |= 2;
         if (ft.italic_angle != 0) flags |= 64;
         const s = struct {
-            fn v(x: i32, sc: f32) i64 {
-                return @intFromFloat(@round(@as(f32, @floatFromInt(x)) * sc));
+            fn v(x: i32, sc: f32) Obj {
+                return .{ .int = @intFromFloat(@round(@as(f32, @floatFromInt(x)) * sc)) };
             }
         };
-        try w.begin(num + 2);
-        try w.print("<< /Type /FontDescriptor /FontName /{s}+{s} /Flags {d} /FontBBox [{d} {d} {d} {d}] /ItalicAngle {d:.2} /Ascent {d} /Descent {d} /CapHeight {d} /XHeight {d} /StemV 80 /FontFile2 {d} 0 R >>\n", .{
-            &tag,                        ft.psName(),               flags,
-            s.v(ft.bbox[0], scale),      s.v(ft.bbox[1], scale),    s.v(ft.bbox[2], scale),
-            s.v(ft.bbox[3], scale),      ft.italic_angle,           s.v(ft.face.ascent, scale),
-            s.v(ft.face.descent, scale), s.v(ft.cap_height, scale), s.v(ft.x_height, scale),
-            num + 4,
-        });
-        try w.end();
+        var fd: DictB = .{ .a = w.a };
+        try fd.put("Type", pname("FontDescriptor"));
+        try fd.put("FontName", pname(base_font));
+        try fd.put("Flags", .{ .int = flags });
+        try fd.put("FontBBox", try w.arr(&.{ s.v(ft.bbox[0], scale), s.v(ft.bbox[1], scale), s.v(ft.bbox[2], scale), s.v(ft.bbox[3], scale) }));
+        try fd.put("ItalicAngle", real(ft.italic_angle, 2));
+        try fd.put("Ascent", s.v(ft.face.ascent, scale));
+        try fd.put("Descent", s.v(ft.face.descent, scale));
+        try fd.put("CapHeight", s.v(ft.cap_height, scale));
+        try fd.put("XHeight", s.v(ft.x_height, scale));
+        try fd.put("StemV", .{ .int = 80 });
+        try fd.put("FontFile2", ref(num + 4));
+        try w.set(num + 2, fd.obj());
         // ToUnicode.
         var cmap: std.ArrayList(u8) = .empty;
-        defer cmap.deinit(gpa);
-        try cmap.appendSlice(gpa, "/CIDInit /ProcSet findresource begin\n12 dict begin\nbegincmap\n/CIDSystemInfo << /Registry (Adobe) /Ordering (UCS) /Supplement 0 >> def\n/CMapName /Adobe-Identity-UCS def\n/CMapType 2 def\n1 begincodespacerange\n<0000> <FFFF>\nendcodespacerange\n");
+        try cmap.appendSlice(w.a, "/CIDInit /ProcSet findresource begin\n12 dict begin\nbegincmap\n/CIDSystemInfo << /Registry (Adobe) /Ordering (UCS) /Supplement 0 >> def\n/CMapName /Adobe-Identity-UCS def\n/CMapType 2 def\n1 begincodespacerange\n<0000> <FFFF>\nendcodespacerange\n");
         var keys: std.ArrayList(u16) = .empty;
         defer keys.deinit(gpa);
         var kit = f.text.keyIterator();
@@ -617,9 +682,9 @@ pub const Doc = struct {
         while (at < keys.items.len) {
             const chunk = @min(100, keys.items.len - at);
             var line_buf: [64]u8 = undefined;
-            try cmap.appendSlice(gpa, std.fmt.bufPrint(&line_buf, "{d} beginbfchar\n", .{chunk}) catch unreachable);
+            try cmap.appendSlice(w.a, std.fmt.bufPrint(&line_buf, "{d} beginbfchar\n", .{chunk}) catch unreachable);
             for (keys.items[at .. at + chunk]) |k| {
-                try cmap.appendSlice(gpa, std.fmt.bufPrint(&line_buf, "<{x:0>4}> <", .{k}) catch unreachable);
+                try cmap.appendSlice(w.a, std.fmt.bufPrint(&line_buf, "<{x:0>4}> <", .{k}) catch unreachable);
                 const t = f.text.get(k).?;
                 var view = std.unicode.Utf8View.init(t) catch std.unicode.Utf8View.initUnchecked("");
                 var cps = view.iterator();
@@ -633,51 +698,61 @@ pub const Doc = struct {
                         u16buf[0] = @intCast(0xd800 + (v >> 10));
                         u16buf[1] = @intCast(0xdc00 + (v & 0x3ff));
                     } else u16buf[0] = @intCast(cp);
-                    for (u16buf[0..n]) |u| try cmap.appendSlice(gpa, std.fmt.bufPrint(&line_buf, "{x:0>4}", .{u}) catch unreachable);
+                    for (u16buf[0..n]) |u| try cmap.appendSlice(w.a, std.fmt.bufPrint(&line_buf, "{x:0>4}", .{u}) catch unreachable);
                 }
-                if (!any) try cmap.appendSlice(gpa, "fffd");
-                try cmap.appendSlice(gpa, ">\n");
+                if (!any) try cmap.appendSlice(w.a, "fffd");
+                try cmap.appendSlice(w.a, ">\n");
             }
-            try cmap.appendSlice(gpa, "endbfchar\n");
+            try cmap.appendSlice(w.a, "endbfchar\n");
             at += chunk;
         }
-        try cmap.appendSlice(gpa, "endcmap\nCMapName currentdict /CMap defineresource pop\nend\nend\n");
-        try w.stream(num + 3, "", cmap.items, true);
+        try cmap.appendSlice(w.a, "endcmap\nCMapName currentdict /CMap defineresource pop\nend\nend\n");
+        try w.stream(num + 3, .{}, cmap.items);
         // The font program.
-        const prog = subset.subset(gpa, &ft.face, f.used) catch |e| switch (e) {
+        const prog = subset.subset(w.a, &ft.face, f.used) catch |e| switch (e) {
             error.OutOfMemory => return error.OutOfMemory,
         };
-        defer gpa.free(prog);
-        var len_buf: [32]u8 = undefined;
-        try w.stream(num + 4, std.fmt.bufPrint(&len_buf, " /Length1 {d}", .{prog.len}) catch unreachable, prog, true);
+        var ff: DictB = .{ .a = w.a };
+        try ff.put("Length1", .{ .int = @intCast(prog.len) });
+        try w.stream(num + 4, ff.done(), prog);
     }
 };
 
 fn writeImage(w: *Writer, im: Image, num: u32) Error!void {
-    var dict: std.ArrayList(u8) = .empty;
-    defer dict.deinit(w.gpa);
-    var b: [256]u8 = undefined;
-    try dict.appendSlice(w.gpa, std.fmt.bufPrint(&b, " /Type /XObject /Subtype /Image /Width {d} /Height {d} /BitsPerComponent {d}", .{ im.width, im.height, im.bits }) catch unreachable);
+    var dd: DictB = .{ .a = w.a };
+    try dd.put("Type", pname("XObject"));
+    try dd.put("Subtype", pname("Image"));
+    try dd.put("Width", .{ .int = @intCast(im.width) });
+    try dd.put("Height", .{ .int = @intCast(im.height) });
+    try dd.put("BitsPerComponent", .{ .int = @intCast(im.bits) });
     if (im.palette.len > 0) {
-        try dict.appendSlice(w.gpa, std.fmt.bufPrint(&b, " /ColorSpace [/Indexed /DeviceRGB {d} <", .{im.palette.len / 3 - 1}) catch unreachable);
-        for (im.palette) |c| try dict.appendSlice(w.gpa, std.fmt.bufPrint(&b, "{x:0>2}", .{c}) catch unreachable);
-        try dict.appendSlice(w.gpa, ">]");
-    } else try dict.appendSlice(w.gpa, std.fmt.bufPrint(&b, " /ColorSpace /{s}", .{im.space}) catch unreachable);
-    if (im.alpha != null) try dict.appendSlice(w.gpa, std.fmt.bufPrint(&b, " /SMask {d} 0 R", .{num + 1}) catch unreachable);
+        try dd.put("ColorSpace", try w.arr(&.{ pname("Indexed"), pname("DeviceRGB"), .{ .int = @intCast(im.palette.len / 3 - 1) }, .{ .string = im.palette } }));
+    } else try dd.put("ColorSpace", pname(im.space));
+    if (im.alpha != null) try dd.put("SMask", ref(num + 1));
     switch (im.filter) {
-        .dct => {
-            try dict.appendSlice(w.gpa, " /Filter /DCTDecode");
-            try w.stream(num, dict.items, im.data, false);
-        },
+        .dct => try dd.put("Filter", pname("DCTDecode")),
         .flate => {
-            try dict.appendSlice(w.gpa, " /Filter /FlateDecode");
-            if (im.predictor) try dict.appendSlice(w.gpa, std.fmt.bufPrint(&b, " /DecodeParms << /Predictor 15 /Colors {d} /BitsPerComponent {d} /Columns {d} >>", .{ im.colors, im.bits, im.width }) catch unreachable);
-            try w.stream(num, dict.items, im.data, false);
+            try dd.put("Filter", pname("FlateDecode"));
+            if (im.predictor) {
+                var dp: DictB = .{ .a = w.a };
+                try dp.put("Predictor", .{ .int = 15 });
+                try dp.put("Colors", .{ .int = @intCast(im.colors) });
+                try dp.put("BitsPerComponent", .{ .int = @intCast(im.bits) });
+                try dp.put("Columns", .{ .int = @intCast(im.width) });
+                try dd.put("DecodeParms", dp.obj());
+            }
         },
     }
+    try w.stream(num, dd.done(), im.data);
     if (im.alpha) |a| {
-        const sm = std.fmt.bufPrint(&b, " /Type /XObject /Subtype /Image /Width {d} /Height {d} /BitsPerComponent 8 /ColorSpace /DeviceGray", .{ im.width, im.height }) catch unreachable;
-        try w.stream(num + 1, sm, a, true);
+        var sm: DictB = .{ .a = w.a };
+        try sm.put("Type", pname("XObject"));
+        try sm.put("Subtype", pname("Image"));
+        try sm.put("Width", .{ .int = @intCast(im.width) });
+        try sm.put("Height", .{ .int = @intCast(im.height) });
+        try sm.put("BitsPerComponent", .{ .int = 8 });
+        try sm.put("ColorSpace", pname("DeviceGray"));
+        try w.stream(num + 1, sm.done(), a);
     }
 }
 
@@ -692,103 +767,62 @@ pub const Encrypt = struct {
     seed: [96]u8,
 };
 
+const Obj = rd.Object;
+
+/// The objects of a file in the making, in a document of the reader with
+/// no file. Each one is in the arena of that document.
 const Writer = struct {
-    gpa: Allocator,
-    buf: std.ArrayList(u8) = .empty,
-    offsets: std.ArrayList(usize) = .empty,
-    compress: bool,
-    /// The keys of an encrypted file, the number of the object that is
-    /// being written, and the source of the IVs.
-    sec: ?*const crypt.Security = null,
-    num: u32 = 0,
-    rng: ?std.Random = null,
+    doc: *rd.Document,
+    a: Allocator,
 
-    fn raw(w: *Writer, s: []const u8) Error!void {
-        try w.buf.appendSlice(w.gpa, s);
+    fn set(w: *Writer, num: u32, o: Obj) Error!void {
+        w.doc.setObject(num, o) catch return error.OutOfMemory;
     }
 
-    fn print(w: *Writer, comptime fmt: []const u8, args: anytype) Error!void {
-        try w.buf.print(w.gpa, fmt, args);
+    /// A stream: the writer deflates it when the document compresses.
+    fn stream(w: *Writer, num: u32, dict: rd.Dict, data: []const u8) Error!void {
+        try w.set(num, .{ .stream = .{ .dict = dict, .raw = data } });
     }
 
-    fn begin(w: *Writer, num: u32) Error!void {
-        while (w.offsets.items.len <= num) try w.offsets.append(w.gpa, 0);
-        w.offsets.items[num] = w.buf.items.len;
-        w.num = num;
-        try w.print("{d} 0 obj\n", .{num});
-    }
-
-    fn end(w: *Writer) Error!void {
-        try w.raw("endobj\n");
-    }
-
-    /// A stream object. `extra` goes in the dictionary. With `deflate`,
-    /// the data goes in compressed (when the doc compresses).
-    fn stream(w: *Writer, num: u32, extra: []const u8, data: []const u8, deflate: bool) Error!void {
-        try w.begin(num);
-        const z: ?[]u8 = if (deflate and w.compress) try zlib(w.gpa, data) else null;
-        defer if (z) |x| w.gpa.free(x);
-        const plain = z orelse data;
-        const out = if (w.sec) |s| try s.encrypt(w.gpa, s.stm, num, 0, plain, w.iv()) else plain;
-        defer if (w.sec != null) w.gpa.free(out);
-        try w.print("<<{s} /Length {d}{s} >>\nstream\n", .{ extra, out.len, if (z != null) " /Filter /FlateDecode" else "" });
-        try w.raw(out);
-        try w.raw("\nendstream\n");
-        try w.end();
-    }
-
-    fn iv(w: *Writer) [16]u8 {
-        var b: [16]u8 = undefined;
-        w.rng.?.bytes(&b);
-        return b;
-    }
-
-    /// The bytes of a string: encrypted in hex, else in hex for a
-    /// string of UTF-16, else literal.
-    fn stringBytes(w: *Writer, s: []const u8, hex: bool) Error!void {
-        if (w.sec) |sec| {
-            const e = try sec.encrypt(w.gpa, sec.str, w.num, 0, s, w.iv());
-            defer w.gpa.free(e);
-            return w.print("<{x}>", .{e});
-        }
-        if (hex) return w.print("<{X}>", .{s});
-        try w.raw("(");
-        for (s) |c| switch (c) {
-            '(', ')', '\\' => {
-                try w.raw("\\");
-                try w.buf.append(w.gpa, c);
-            },
-            0...0x1f, 0x7f...0xff => try w.print("\\{o:0>3}", .{c}),
-            else => try w.buf.append(w.gpa, c),
-        };
-        try w.raw(")");
-    }
-
-    /// A text string: PDFDocEncoding for ASCII, else UTF-16BE with a BOM.
-    fn textString(w: *Writer, s: []const u8) Error!void {
-        var ascii = true;
-        for (s) |c| if (c >= 0x80) {
-            ascii = false;
-        };
-        if (ascii) return w.literal(s);
-        var u: std.ArrayList(u8) = .empty;
-        defer u.deinit(w.gpa);
-        try u.appendSlice(w.gpa, "\xfe\xff");
-        var view = std.unicode.Utf8View.init(s) catch std.unicode.Utf8View.initUnchecked("");
-        var it = view.iterator();
-        while (it.nextCodepoint()) |cp| {
-            if (cp >= 0x10000) {
-                const v = cp - 0x10000;
-                for ([2]u21{ 0xd800 + (v >> 10), 0xdc00 + (v & 0x3ff) }) |unit| try u.appendSlice(w.gpa, &.{ @intCast(unit >> 8), @truncate(unit) });
-            } else try u.appendSlice(w.gpa, &.{ @intCast(cp >> 8), @truncate(cp) });
-        }
-        try w.stringBytes(u.items, true);
-    }
-
-    fn literal(w: *Writer, s: []const u8) Error!void {
-        try w.stringBytes(s, false);
+    fn arr(w: *Writer, items: []const Obj) Error!Obj {
+        return .{ .array = try w.a.dupe(Obj, items) };
     }
 };
+
+/// A dictionary built key by key.
+const DictB = struct {
+    a: Allocator,
+    keys: std.ArrayList([]const u8) = .empty,
+    vals: std.ArrayList(Obj) = .empty,
+
+    fn put(b: *DictB, k: []const u8, v: Obj) Error!void {
+        try b.keys.append(b.a, k);
+        try b.vals.append(b.a, v);
+    }
+
+    fn done(b: *DictB) rd.Dict {
+        return .{ .keys = b.keys.items, .vals = b.vals.items };
+    }
+
+    fn obj(b: *DictB) Obj {
+        return .{ .dict = b.done() };
+    }
+};
+
+fn pname(s: []const u8) Obj {
+    return .{ .name = s };
+}
+
+fn ref(num: u32) Obj {
+    return .{ .ref = .{ .num = num, .gen = 0 } };
+}
+
+/// A number rounded to `places` decimals, so that a value of f32 such
+/// as 595.28 does not get the digits of its binary form.
+fn real(x: f32, comptime places: u8) Obj {
+    const m = std.math.pow(f64, 10, places);
+    return .{ .real = @round(@as(f64, x) * m) / m };
+}
 
 pub fn zlib(gpa: Allocator, data: []const u8) Error![]u8 {
     var aw: std.Io.Writer.Allocating = try .initCapacity(gpa, data.len / 2 + 64);
