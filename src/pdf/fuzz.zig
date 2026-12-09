@@ -167,6 +167,10 @@ fn read(gpa: std.mem.Allocator, d: *Document) void {
         var cache: std.AutoHashMapUnmanaged(u32, *fonts.Font) = .empty;
         const pg = extract.page(d, arena.allocator(), i, &cache) catch continue;
         _ = extract.pageText(arena.allocator(), pg, null) catch {};
+        // The display list: the paths, the colors, the forms, and the
+        // annotations.
+        var dcache: std.AutoHashMapUnmanaged(u32, *fonts.Font) = .empty;
+        _ = @import("display.zig").page(d, arena.allocator(), i, &dcache, true) catch {};
     }
 }
 

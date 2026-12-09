@@ -1915,6 +1915,7 @@ sub: ztcl::pdf delete DOC | Frees a document and its handle.
 sub: ztcl::pdf open BYTES ?-password TEXT? | Reads a PDF file and gives the handle of its document.
 sub: ztcl::pdf status DOC | Gives the facts of a file of open: its version, its count of pages and of objects, and how it was read.
 sub: ztcl::pdf pageinfo DOC PAGE | Gives the size, the rotation, the boxes, and the label of a page of a file of open.
+sub: ztcl::pdf display DOC PAGE ?-annotations BOOLEAN? | Gives the display list of a page: each fill, stroke, image, and glyph that a viewer draws, in order.
 sub: ztcl::pdf extract DOC PAGE ?-format FORMAT? ?-box BOX? ?-annotations BOOLEAN? | Gives the text of a page of a file of open, as one string or as its lines, words, or characters with their boxes.
 sub: ztcl::pdf search DOC PATTERN ?-pages LIST? ?-nocase BOOLEAN? ?-regexp BOOLEAN? ?-limit COUNT? | Finds a text or a regular expression in the text of the pages of a file of open, and gives each match with its boxes.
 sub: ztcl::pdf set DOC PATH VALUE ?-data BYTES? | Changes a value of a file of open: a key of a dictionary, an element of an array, or a whole object.
