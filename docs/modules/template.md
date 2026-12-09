@@ -33,25 +33,6 @@ Each command links to its page in the command reference, with each option, the e
 
 [//]: # (end commands)
 
-```tcl
-ztcl::template render TEXT DATA
-ztcl::template eval TEXT ?DATA?
-ztcl::template compile TEXT
-ztcl::template build ?-namespace NS? ?-standalone? ?-o FILE? NAME TEXT ?NAME TEXT ...?
-ztcl::template build ?-namespace NS? ?-standalone? ?-o FILE? FOLDER
-ztcl::template partial NAME TEXT
-ztcl::template helper NAME ?COMMAND?
-```
-
-| Command | Description |
-|---|---|
-| `render TEXT DATA` | Gives the text of the template with the values of the dict `DATA`. |
-| `eval TEXT ?DATA?` | Same as `render`. With no `DATA`, the variables of the caller are the data, and an array is a dict. |
-| `compile TEXT` | Gives a command that renders the template: `CMD DATA`. The same text gives the same command. |
-| `build ?OPTION ...? NAME TEXT ...` | Gives the text of a Tcl file with a proc `NS::NAME DATA` for each template. With a `FOLDER`, each file `NAME.hbs` of the folder is a template. See [Build ahead of time](#build-ahead-of-time). |
-| `partial NAME TEXT` | Makes the template `TEXT` available as `{{> NAME}}`. |
-| `helper NAME ?COMMAND?` | Makes `COMMAND` available as `{{NAME ARG ...}}`. The command gets the values of the arguments, and a dict of the pairs `key=value` as a last argument when the call has some. With no `COMMAND`, gives the command. An empty `COMMAND` removes the helper. |
-
 ## Tags
 
 | Tag | What it gives |
