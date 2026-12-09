@@ -514,7 +514,6 @@ pub fn Release(comptime cfg: Config) type {
             };
         }
 
-
         /// `PREFIX_RUNTIME_URL` and `PREFIX_RUNTIME_DOWNLOAD` of this program.
         const env_url = upper(cfg.name) ++ "_RUNTIME_URL";
         const env_download = upper(cfg.name) ++ "_RUNTIME_DOWNLOAD";
