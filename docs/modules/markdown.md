@@ -43,46 +43,9 @@ Each command links to its page in the command reference, with each option, the e
 
 [//]: # (end commands)
 
-### html
+## The events
 
-Gives the HTML of `TEXT` in the form of the reference implementation of CommonMark. Raw HTML in the text goes out as text, and `-html keep` writes it as HTML.
-
-| Option | Value |
-|---|---|
-| `-gfm` | `1` (the default) for each GFM extension, `0` for plain CommonMark, or a list of the extensions to turn on: `table`, `tasklist`, `strike`, `autolink`, and `tagfilter`. |
-| `-html` | `escape` (the default) or `keep`. |
-| `-ids` | `1` gives each heading an `id`: the slug of its text, with `-1`, `-2`, and so on after a slug that came before. The rule is the rule of the anchors of this site. |
-| `-fence CMD` | Runs `CMD` with the info string and the text of each fenced code block. A result other than the empty string replaces the HTML of the block. |
-| `-link CMD` | Runs `CMD` with the URL of each link and image. The result is the URL to write. |
-| `-heading CMD` | Runs `CMD` with the level, the text, and the id of each heading. The result is the `id` of the heading. |
-
-A hook is a command prefix. It runs in the interpreter during the render, with the compute units of the script, and an error of a hook is the error of `html`.
-
-<!-- run -->
-```tcl
-package require ztcl::markdown
-proc diagram {info text} {
-    if {$info ne "diagram"} { return "" }
-    return "<figure>[string length $text] bytes</figure>"
-}
-puts [ztcl::markdown html "```diagram\nA -> B\n```\n" -fence diagram]
-puts [ztcl::markdown html {See [the pad](pad.md).} -link {string map {.md .html}}]
-puts [ztcl::markdown html "## Fuel and crew\n\n## Fuel and crew\n" -ids 1]
-```
-
-```text
-<figure>7 bytes</figure>
-
-<p>See <a href="pad.html">the pad</a>.</p>
-
-<h2 id="fuel-and-crew">Fuel and crew</h2>
-<h2 id="fuel-and-crew-1">Fuel and crew</h2>
-
-```
-
-### events
-
-Gives the blocks and the inlines of `TEXT` as a flat list of events, in the order of the text. An event has one of four forms:
+`ztcl::markdown events` gives the blocks and the inlines of a text as a flat list of events, in the order of the text. An event has one of four forms:
 
 | Event | What it is |
 |---|---|
@@ -128,19 +91,9 @@ The kinds and their attributes:
 
 A code block, an HTML block, a code span, and raw HTML in a paragraph (`htmlspan`) have their text as one `text` between their enter and their exit.
 
-### tree
+## Hooks
 
-Gives the same data as `events` as nested lists: the `document` node. A node is a list of five elements: the kind, the dict of attributes, the start, the end, and the list of its children. A text and a break have the form of their event. The options are those of `events`.
-
-<!-- run -->
-```tcl
-package require ztcl::markdown
-puts [ztcl::markdown tree {Go &amp; [see](/pad)}]
-```
-
-```text
-document {} 0 20 {{paragraph {} 0 20 {{text 0 9 {Go & }} {link {url /pad title {}} 9 20 {{text 10 13}}}}}}
-```
+A hook is a command prefix. It runs in the interpreter during the render, with the compute units of the script, and an error of a hook is the error of `html`.
 
 ## Limits
 
