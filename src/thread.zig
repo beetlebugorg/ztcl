@@ -927,6 +927,30 @@ pub const Guest = enum { linux, unikernel };
 const iso_ok = @import("isothread.zig").supported;
 const meter_mod = @import("meter.zig");
 
+/// The bytes of the static TLS of the process when ztcl links libc, else 0.
+/// glibc puts the static TLS at the top of the stack of a thread, and
+/// pthread_create gives EINVAL when the stack has no room for it: the TLS of
+/// ztcl in a Debug build is larger than `min_stack`. The sum of the TLS
+/// segments of the loaded objects, plus 64 KiB for glibc and the surplus of
+/// dlopen, keeps `-stack` the room of the script.
+fn libcTls() usize {
+    if (comptime !builtin.link_libc or builtin.object_format != .elf) return 0;
+    const S = struct {
+        var bytes = std.atomic.Value(usize).init(0);
+        fn add(info: *std.posix.dl_phdr_info, _: usize, sum: *usize) error{Stop}!void {
+            for (info.phdr[0..info.phnum]) |ph| {
+                if (ph.type == .TLS) sum.* += ph.memsz;
+            }
+        }
+    };
+    const n = S.bytes.load(.monotonic);
+    if (n != 0) return n;
+    var sum: usize = 64 << 10;
+    std.posix.dl_iterate_phdr(&sum, error{Stop}, S.add) catch {};
+    S.bytes.store(sum, .monotonic);
+    return sum;
+}
+
 /// Starts a thread with options. Gives its id.
 pub fn createOpts(it: *Interp, script: []const u8, o: Opts) Error!u64 {
     const joinable = o.joinable;
@@ -1015,7 +1039,8 @@ pub fn createOpts(it: *Interp, script: []const u8, o: Opts) Error!u64 {
     };
     // The lock stays held across the spawn, so the new thread finds its
     // handle in `w.os` when it ends.
-    const spawned = if (comptime !iso_ok) OsThread.spawn(.{ .stack_size = stack, .allocator = g.gpa }, threadMain, .{ w, st }) else if (iso) |b| OsThread.spawn(.{ .stack_size = stack, .allocator = g.gpa }, @import("isothread.zig").bridgeMain, .{ w, b, st }) else OsThread.spawn(.{ .stack_size = stack, .allocator = g.gpa }, threadMain, .{ w, st });
+    const os_stack = stack + libcTls();
+    const spawned = if (comptime !iso_ok) OsThread.spawn(.{ .stack_size = os_stack, .allocator = g.gpa }, threadMain, .{ w, st }) else if (iso) |b| OsThread.spawn(.{ .stack_size = os_stack, .allocator = g.gpa }, @import("isothread.zig").bridgeMain, .{ w, b, st }) else OsThread.spawn(.{ .stack_size = os_stack, .allocator = g.gpa }, threadMain, .{ w, st });
     w.os = spawned catch {
         if (comptime iso_ok) if (iso) |b| @import("isothread.zig").unprepare(b);
         _ = g.workers.pop();

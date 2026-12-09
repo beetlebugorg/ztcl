@@ -36,6 +36,9 @@ pub const Handle = struct {
     /// The text of the last result, owned by the handle, with a zero
     /// byte after it.
     result: std.ArrayList(u8) = .empty,
+    /// A copy of the environment of the process for `exec` and `env`, as
+    /// `NAME=VALUE`, made by `ztcl_allow`.
+    env: [][:0]u8 = &.{},
     out_fn: ?OutputFn = null,
     out_ctx: ?*anyopaque = null,
     err_fn: ?OutputFn = null,
@@ -83,6 +86,7 @@ export fn ztcl_new() ?*Handle {
 export fn ztcl_delete(h: *Handle) void {
     h.result.deinit(gpa);
     h.it.deinit();
+    freeEnv(h.env);
     gpa.destroy(h);
 }
 
@@ -129,6 +133,80 @@ export fn ztcl_set_root(h: *Handle, dir: [*]const u8, len: usize) c_int {
     ztcl.fsroot.setRoot(&h.it, dir[0..len]) catch |e| return if (e == error.OutOfMemory) 2 else 1;
     const bits = @backingInt(ztcl.interp.Capability.file) | @backingInt(ztcl.interp.Capability.channels);
     h.it.allow(bits) catch return 2;
+    return 0;
+}
+
+/// The `Io` of the clock and the event loop of `ztcl_allow`.
+fn hostIo() std.Io {
+    return std_options_debug_io;
+}
+
+fn realNow(_: ?*anyopaque) i64 {
+    return @intCast(@divFloor(std.Io.Clock.real.now(hostIo()).toNanoseconds(), 1000));
+}
+
+fn awakeNow(_: ?*anyopaque) i64 {
+    return @intCast(@divFloor(std.Io.Clock.awake.now(hostIo()).toNanoseconds(), 1000));
+}
+
+fn sleepMicros(_: ?*anyopaque, micros: i64) void {
+    std.Io.sleep(hostIo(), .fromNanoseconds(micros * 1000), .awake) catch {};
+}
+
+/// Turns on the capabilities of a list of names with commas, such as
+/// `event,package`, as `--allow` of the `ztcl` program does. `clock` and
+/// `event` get the clock of the host, in UTC: the handle has no zone
+/// data. Gives 0, 1 for an unknown name, or 2 when the memory is full.
+/// A copy of the environment of the process, as the `ztcl` program gives
+/// it to `exec` and to the array `env`.
+fn copyEnv() ![][:0]u8 {
+    if (@import("builtin").os.tag == .windows) {
+        var map = std.process.Environ.Map.init(gpa);
+        defer map.deinit();
+        try map.putWindowsBlock(.{ .ptr = std.os.windows.peb().ProcessParameters.Environment });
+        const out = try gpa.alloc([:0]u8, map.count());
+        var done: usize = 0;
+        errdefer freeEnv(out[0..done]);
+        var e = map.iterator();
+        while (e.next()) |kv| : (done += 1) out[done] = try std.fmt.allocPrintSentinel(gpa, "{s}={s}", .{ kv.key_ptr.*, kv.value_ptr.* }, 0);
+        return out;
+    }
+    var n: usize = 0;
+    while (std.c.environ[n] != null) n += 1;
+    const out = try gpa.alloc([:0]u8, n);
+    var done: usize = 0;
+    errdefer freeEnv(out[0..done]);
+    while (done < n) : (done += 1) out[done] = try gpa.dupeSentinel(u8, std.mem.span(std.c.environ[done].?), 0);
+    return out;
+}
+
+fn freeEnv(env: [][:0]u8) void {
+    for (env) |e| gpa.free(e);
+    if (env.len != 0) gpa.free(env);
+}
+
+export fn ztcl_allow(h: *Handle, ptr: [*]const u8, len: usize) c_int {
+    const bits = ztcl.interp.Capability.parse(ptr[0..len]) orelse return 1;
+    const timed = @backingInt(ztcl.interp.Capability.clock) | @backingInt(ztcl.interp.Capability.event);
+    const env_bits = @backingInt(ztcl.interp.Capability.exec) | @backingInt(ztcl.interp.Capability.env);
+    if (bits & env_bits != 0 and h.env.len == 0) {
+        h.env = copyEnv() catch return 2;
+        h.it.host_env = h.env;
+    }
+    if (bits & timed != 0) {
+        if (h.it.clock_host == null) h.it.clock_host = .{ .now = realNow };
+        if (h.it.event_host == null) h.it.event_host = .{ .now = awakeNow, .sleep = sleepMicros };
+    }
+    h.it.allow(bits) catch return 2;
+    if (bits & @backingInt(ztcl.interp.Capability.channels) != 0 and h.it.chans.table.get("stdin") == null) {
+        ztcl.chan.useStdio(&h.it) catch return 2;
+    }
+    // The files of the host, as the `ztcl` program gives them with no
+    // --root. A root of ztcl_set_root stays.
+    const fs_bits = @backingInt(ztcl.interp.Capability.file) | @backingInt(ztcl.interp.Capability.channels);
+    if (bits & fs_bits != 0 and h.it.fs.path.len == 0 and !h.it.fs.host and h.it.fs.ro.len == 0) {
+        ztcl.fsroot.setHost(&h.it) catch |e| return if (e == error.OutOfMemory) 2 else 1;
+    }
     return 0;
 }
 
@@ -229,6 +307,30 @@ test "capi: the root folder keeps the files of a script in it" {
     try std.testing.expectEqualStrings("hello", std.mem.span(ztcl_result(h, null)));
     try std.testing.expectEqual(@as(c_int, 1), evalText(h, "open /etc/hosts"));
     try std.testing.expectEqual(@as(c_int, 1), evalText(h, "exec true"));
+}
+
+test "capi: ztcl_allow turns on capabilities by name" {
+    const h = ztcl_new().?;
+    defer ztcl_delete(h);
+    try std.testing.expectEqual(@as(c_int, 1), evalText(h, "after 1 {set x 1}"));
+    try std.testing.expectEqual(@as(c_int, 1), ztcl_allow(h, "nosuch", 6));
+    const names = "event,package,clock";
+    try std.testing.expectEqual(@as(c_int, 0), ztcl_allow(h, names.ptr, names.len));
+    try std.testing.expectEqual(@as(c_int, 0), evalText(h, "after 1 {set ::x done}; vwait ::x; set x"));
+    try std.testing.expectEqualStrings("done", std.mem.span(ztcl_result(h, null)));
+    try std.testing.expectEqual(@as(c_int, 0), evalText(h, "expr {[clock seconds] > 1700000000}"));
+    try std.testing.expectEqualStrings("1", std.mem.span(ztcl_result(h, null)));
+    try std.testing.expectEqual(@as(c_int, 1), evalText(h, "exec true"));
+}
+
+test "capi: ztcl_allow gives the files of the host with no root" {
+    if (comptime @import("builtin").os.tag == .windows) return error.SkipZigTest;
+    const h = ztcl_new().?;
+    defer ztcl_delete(h);
+    const names = "file,env";
+    try std.testing.expectEqual(@as(c_int, 0), ztcl_allow(h, names.ptr, names.len));
+    try std.testing.expectEqual(@as(c_int, 0), evalText(h, "list [file isdirectory /] [string index [pwd] 0] [expr {[array size ::env] > 0}]"));
+    try std.testing.expectEqualStrings("1 / 1", std.mem.span(ztcl_result(h, null)));
 }
 
 test "capi: the compute limit stops a loop" {

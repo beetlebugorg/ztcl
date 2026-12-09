@@ -167,7 +167,8 @@ proc ::ztcl::websocket::Readable {tok} {
             default {Fail $tok 1002 "an unknown opcode $opcode"; return}
         }
     }
-    if {[eof $s(sock)]} {Closed $tok 1006 "the connection ended with no close frame"}
+    # Frames closes the connection itself for a frame over the limit.
+    if {$s(state) ne "closed" && [eof $s(sock)]} {Closed $tok 1006 "the connection ended with no close frame"}
 }
 
 proc ::ztcl::websocket::Message {tok type data} {

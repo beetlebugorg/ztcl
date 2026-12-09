@@ -36,6 +36,17 @@ void ztcl_set_mem_limit(ztcl *h, size_t bytes);
  * the root folder of the scripts: 0, 1 when the folder cannot be opened
  * or the build has no file layer, 2 when the memory is full. */
 int ztcl_set_root(ztcl *h, const char *dir, size_t len);
+
+/* Turns on the capabilities of a list of names with commas, such as
+ * "event,package", as the flag --allow of the ztcl program does. clock
+ * and event get the clock of the host, in UTC, and channels makes stdin,
+ * stdout, and stderr channels on the descriptors 0, 1, and 2 of the
+ * process. file and channels give the files of the host when there is
+ * no root of ztcl_set_root. exec and env get a copy of the environment
+ * of the process. A capability gives a script that power of the host:
+ * exec gives it the power of the user. Gives 0, 1 for an unknown name or
+ * a build with no file layer, or 2 when the memory is full. */
+int ztcl_allow(ztcl *h, const char *names, size_t len);
 /* 0, or 1 with the error message in the result. */
 int ztcl_eval(ztcl *h, const char *script, size_t len);
 /* Valid until the next call with h. len may be NULL. */

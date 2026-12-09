@@ -60,10 +60,14 @@ proc ports::lit {text} {
     return "$out\""
 }
 
-# 1 when FLAGS of the `ztcl` program need the root folder, 0 when they
-# need nothing; an error when the API cannot give them.
+# The needs of FLAGS of the `ztcl` program: a list of 1 when they need the
+# root folder `.`, and the names of the capabilities for ztcl_allow; an
+# error when the API cannot give them. ztcl_allow gives file and channels
+# as the flag --allow does: the files of the host with no root, and the
+# channels stdin, stdout, and stderr.
 proc ports::root {flags} {
     set root 0
+    set caps {}
     set i 0
     while {$i < [llength $flags]} {
         set f [lindex $flags $i]
@@ -72,9 +76,12 @@ proc ports::root {flags} {
         switch -- $f {
             --allow {
                 foreach c [split $v ,] {
-                    if {$c ni {file channels}} { return -code error "needs the capability $c" }
+                    switch -- $c {
+                        sqlite { return -code error "needs a build with -Dmod-sqlite" }
+                        launch { return -code error "needs the launcher of the ztcl program" }
+                        default { if {$c ni $caps} { lappend caps $c } }
+                    }
                 }
-                set root 1
             }
             --root {
                 if {$v ne "."} { return -code error "needs --root $v" }
@@ -83,7 +90,7 @@ proc ports::root {flags} {
             default { return -code error "needs the flag $f" }
         }
     }
-    return $root
+    return [list $root $caps]
 }
 
 # The groups of the entry E for the ports: a list of dicts with the keys
@@ -94,7 +101,7 @@ proc ports::groups {e} {
     foreach g [refdoc::groups $e] {
         lassign $g where tcl flags items
         if {$tcl ne "" && $tcl ne $level} continue
-        set root [root $flags]
+        lassign [root $flags] root caps
         # A setup that reads a file of the repository, such as a font of
         # book/fonts, works only in the check of the repository.
         if {[string match *../* [refdoc::get $e setup]]} { return -code error "reads files of the repository" }
@@ -112,7 +119,7 @@ proc ports::groups {e} {
             }
         }
         if {![llength $scripts]} continue
-        lappend out [dict create level $level root $root setup [refdoc::get $e setup] scripts $scripts expected $expected]
+        lappend out [dict create level $level root $root caps [join $caps ,] setup [refdoc::get $e setup] scripts $scripts expected $expected]
     }
     if {![llength $out]} { return -code error "has no example of Tcl $level" }
     return $out
@@ -120,41 +127,59 @@ proc ports::groups {e} {
 
 # --- The code of one group in each language. ---
 
+# The helper that runs an example of the group G: runc with the channel
+# stdout, which keeps a line with no newline in its buffer, as the page
+# shows the output of each example before its result.
+proc ports::runner {g} {
+    expr {"channels" in [split [dict get $g caps] ,] ? "runc" : "run"}
+}
+
 proc ports::group_c {g} {
-    set b "    \{\n        ztcl *h = ztcl_new();\n        ztcl_set_output(h, out, NULL);\n"
+    set b "    \{\n        ztcl *h = ztcl_new();\n        ztcl_set_output(h, out, NULL);\n        ztcl_set_error_output(h, err, NULL);\n"
     append b "        ztcl_set_tcl_version(h, [lit [dict get $g level]], [string length [dict get $g level]]);\n"
     if {[dict get $g root]} { append b "        ztcl_set_root(h, \".\", 1);\n" }
+    if {[set c [dict get $g caps]] ne ""} { append b "        ztcl_allow(h, [lit $c], [string length $c]);\n" }
     if {[set s [string trim [dict get $g setup]]] ne ""} { append b "        ztcl_eval(h, [lit $s], [string length [encoding convertto utf-8 $s]]);\n" }
-    foreach s [dict get $g scripts] { append b "        run(h, [lit $s]);\n" }
+    foreach s [dict get $g scripts] { append b "        [runner $g](h, [lit $s]);\n" }
     append b "        ztcl_delete(h);\n    \}\n"
 }
 
 proc ports::group_zig {g} {
-    set b "    \{\n        const it = try gpa.create(ztcl.Interp);\n        defer gpa.destroy(it);\n        try it.init(gpa);\n        defer it.deinit();\n        it.output = .\{ .ctx = &out.interface, .write = write \};\n"
+    set b "    \{\n        const it = try gpa.create(ztcl.Interp);\n        defer gpa.destroy(it);\n        try it.init(gpa);\n        defer it.deinit();\n        it.output = .\{ .ctx = &out.interface, .write = write, .err = writeErr \};\n"
     append b "        try it.setTclVersion(ztcl.interp.TclVersion.parse([lit [dict get $g level]]).?);\n"
     if {[dict get $g root]} {
         append b "        try ztcl.fsroot.setRoot(it, \".\");\n        try it.allow(@backingInt(ztcl.interp.Capability.file) | @backingInt(ztcl.interp.Capability.channels));\n"
     }
+    if {[set c [dict get $g caps]] ne ""} {
+        if {[regexp {(^|,)(clock|event)(,|$)} $c]} {
+            append b "        it.clock_host = .\{ .now = realNow \};\n        it.event_host = .\{ .now = awakeNow, .sleep = sleepMicros \};\n"
+        }
+        append b "        try it.allow(ztcl.interp.Capability.parse([lit $c]).?);\n"
+        if {"channels" in [split $c ,]} { append b "        try ztcl.chan.useStdio(it);\n" }
+        if {![dict get $g root] && [regexp {(^|,)(file|channels)(,|$)} $c]} { append b "        try ztcl.fsroot.setHost(it);\n" }
+    }
     if {[set s [string trim [dict get $g setup]]] ne ""} { append b "        _ = it.eval([lit $s]) catch null;\n" }
-    foreach s [dict get $g scripts] { append b "        try run(it, &out.interface, [lit $s]);\n" }
+    foreach s [dict get $g scripts] { append b "        try [runner $g](it, &out.interface, [lit $s]);\n" }
     append b "    \}\n"
 }
 
 proc ports::group_go {g} {
-    set b "\t\{\n\t\tin, err := ztcl.New()\n\t\tif err != nil \{\n\t\t\tpanic(err)\n\t\t\}\n\t\tin.SetOutput(os.Stdout)\n"
+    set b "\t\{\n\t\tin, err := ztcl.New()\n\t\tif err != nil \{\n\t\t\tpanic(err)\n\t\t\}\n\t\tin.SetOutput(os.Stdout)\n\t\tin.SetErrorOutput(os.Stderr)\n"
     append b "\t\tin.SetTclVersion([lit [dict get $g level]])\n"
     if {[dict get $g root]} { append b "\t\tin.SetRoot(\".\")\n" }
+    if {[set c [dict get $g caps]] ne ""} { append b "\t\tif err := in.Allow([lit $c]); err != nil \{\n\t\t\tpanic(err)\n\t\t\}\n" }
     if {[set s [string trim [dict get $g setup]]] ne ""} { append b "\t\tin.Eval([lit $s])\n" }
-    foreach s [dict get $g scripts] { append b "\t\trun(in, [lit $s])\n" }
+    foreach s [dict get $g scripts] { append b "\t\t[runner $g](in, [lit $s])\n" }
     append b "\t\tin.Close()\n\t\}\n"
 }
 
 proc ports::group_rust {g} {
-    set b "    \{\n        let mut it = ztcl::Interp::new().unwrap();\n        it.set_output(Some(Box::new(std::io::stdout())));\n"
+    set b "    \{\n        let mut it = ztcl::Interp::new().unwrap();\n        it.set_output(Some(Box::new(std::io::stdout())));\n        it.set_error_output(Some(Box::new(std::io::stderr())));\n"
     append b "        it.set_tcl_version([lit [dict get $g level]]).unwrap();\n"
     if {[dict get $g root]} { append b "        it.set_root(\".\").unwrap();\n" }
+    if {[set c [dict get $g caps]] ne ""} { append b "        it.allow([lit $c]).unwrap();\n" }
     if {[set s [string trim [dict get $g setup]]] ne ""} { append b "        let _ = it.eval([lit $s]);\n" }
-    foreach s [dict get $g scripts] { append b "        run(&mut it, [lit $s]);\n" }
+    foreach s [dict get $g scripts] { append b "        [runner $g](&mut it, [lit $s]);\n" }
     append b "    \}\n"
 }
 
@@ -164,20 +189,32 @@ proc ports::group_rust {g} {
 
 proc ports::mark {lang bodies name} {
     if {[llength $bodies] == 2} { return "" }
+    set dir [lit e[expr {[lsearch -exact $bodies $name] / 2 + 1}]]
     switch -- $lang {
-        c { return "    printf(\"%s\\n\", [lit "== $name"]);\n" }
-        zig { return "    try out.interface.print(\"\{s\}\\n\", .\{[lit "== $name"]\});\n" }
-        go { return "\tfmt.Println([lit "== $name"])\n" }
-        rust { return "    println!(\"\{\}\", [lit "== $name"]);\n" }
+        c { return "    printf(\"%s\\n\", [lit "== $name"]);\n    enter($dir);\n" }
+        zig { return "    try out.interface.print(\"\{s\}\\n\", .\{[lit "== $name"]\});\n    try enter($dir);\n" }
+        go { return "\tfmt.Println([lit "== $name"])\n\tenter($dir)\n" }
+        rust { return "    println!(\"\{\}\", [lit "== $name"]);\n    enter($dir);\n" }
     }
 }
 
 proc ports::program_c {bodies} {
     set p "#include <stdio.h>\n#include <string.h>\n#include \"ztcl.h\"\n\n"
     append p "static void out(void *ctx, const char *bytes, size_t len) \{\n    (void)ctx;\n    fwrite(bytes, 1, len, stdout);\n\}\n\n"
+    append p "static void err(void *ctx, const char *bytes, size_t len) \{\n    (void)ctx;\n    fwrite(bytes, 1, len, stderr);\n\}\n\n"
     append p "// Runs a script and prints its result, or the message of its error.\n"
     append p "static void run(ztcl *h, const char *script) \{\n    int rc = ztcl_eval(h, script, strlen(script));\n    size_t n;\n    const char *r = ztcl_result(h, &n);\n    printf(\"%s%.*s\\n\", rc ? \"error: \" : \"\", (int)n, r);\n\}\n\n"
-    append p "int main(void) \{\n"
+    if {[string match *runc(* $bodies]} {
+        set p [string map {"<string.h>\n" "<string.h>\n#include <stdlib.h>\n"} $p]
+        append p "// Runs a script, writes what waits in the buffer of the channel stdout,\n// and prints the result, or the message of the error.\n"
+        append p "static void runc(ztcl *h, const char *script) \{\n    int rc = ztcl_eval(h, script, strlen(script));\n    size_t n;\n    const char *r = ztcl_result(h, &n);\n    char *text = malloc(n + 1);\n    memcpy(text, r, n);\n    ztcl_eval(h, \"flush stdout\", 12);\n    printf(\"%s%.*s\\n\", rc ? \"error: \" : \"\", (int)n, text);\n    free(text);\n\}\n\n"
+    }
+    if {[llength $bodies] > 2} {
+        set p [string map {"#include \"ztcl.h\"\n" "#include \"ztcl.h\"\n#ifdef _WIN32\n#include <direct.h>\n#define mkdir(path, mode) _mkdir(path)\n#define chdir _chdir\n#else\n#include <sys/stat.h>\n#include <unistd.h>\n#endif\n"} $p]
+        append p "// Goes to a new folder for the next entry, as each page runs in its own.\n"
+        append p "static void enter(const char *dir) \{\n    static int inside;\n    if (inside && chdir(\"..\") != 0) return;\n    mkdir(dir, 0777);\n    inside = chdir(dir) == 0;\n\}\n\n"
+    }
+    append p "int main(void) \{\n    // The channel stdout writes to the descriptor, so the output of puts\n    // and of run must not wait in a buffer.\n    setvbuf(stdout, NULL, _IONBF, 0);\n"
     foreach {name body} $bodies { append p [mark c $bodies $name] $body }
     append p "    return 0;\n\}\n"
 }
@@ -185,9 +222,22 @@ proc ports::program_c {bodies} {
 proc ports::program_zig {bodies} {
     set p "const std = @import(\"std\");\nconst ztcl = @import(\"ztcl\");\n\n"
     append p "fn write(ctx: ?*anyopaque, bytes: \[\]const u8) void \{\n    const w: *std.Io.Writer = @ptrCast(@alignCast(ctx));\n    w.writeAll(bytes) catch \{\};\n\}\n\n"
+    append p "fn writeErr(_: ?*anyopaque, bytes: \[\]const u8) void \{\n    std.Io.File.stderr().writeStreamingAll(host_io, bytes) catch \{\};\n\}\n\n"
+    append p "// The Io of the host: for stderr, and the clock of the capabilities\n// clock and event.\nvar host_io: std.Io = undefined;\n\n"
+    append p "fn realNow(_: ?*anyopaque) i64 \{\n    return @intCast(@divFloor(std.Io.Clock.real.now(host_io).toNanoseconds(), 1000));\n\}\n\n"
+    append p "fn awakeNow(_: ?*anyopaque) i64 \{\n    return @intCast(@divFloor(std.Io.Clock.awake.now(host_io).toNanoseconds(), 1000));\n\}\n\n"
+    append p "fn sleepMicros(_: ?*anyopaque, micros: i64) void \{\n    std.Io.sleep(host_io, .fromNanoseconds(micros * 1000), .awake) catch \{\};\n\}\n\n"
     append p "// Runs a script and prints its result, or the message of its error.\n"
     append p "fn run(it: *ztcl.Interp, w: *std.Io.Writer, script: \[\]const u8) !void \{\n    if (it.eval(script)) |v| \{\n        try w.print(\"\{s\}\\n\", .\{try it.str(v)\});\n    \} else |e| \{\n        if (e != error.TclError) return e;\n        try w.print(\"error: \{s\}\\n\", .\{try it.str(it.result)\});\n    \}\n\}\n\n"
-    append p "pub fn main(init: std.process.Init) !void \{\n    const gpa = init.gpa;\n    var buf: \[4096\]u8 = undefined;\n    var out: std.Io.File.Writer = .initStreaming(std.Io.File.stdout(), init.io, &buf);\n    defer out.interface.flush() catch \{\};\n"
+    if {[string match *runc(* $bodies]} {
+        append p "// Runs a script, writes what waits in the buffer of the channel stdout,\n// and prints the result, or the message of the error.\n"
+        append p "fn runc(it: *ztcl.Interp, w: *std.Io.Writer, script: \[\]const u8) !void \{\n    const a = it.alloc();\n    var bad = false;\n    const text = if (it.eval(script)) |v| try a.dupe(u8, try it.str(v)) else |e| blk: \{\n        if (e != error.TclError) return e;\n        bad = true;\n        break :blk try a.dupe(u8, try it.str(it.result));\n    \};\n    defer a.free(text);\n    _ = it.eval(\"flush stdout\") catch \{\};\n    try w.print(\"\{s\}\{s\}\\n\", .\{ if (bad) \"error: \" else \"\", text \});\n\}\n\n"
+    }
+    if {[llength $bodies] > 2} {
+        append p "// Goes to a new folder for the next entry, as each page runs in its own.\nvar inside = false;\n\n"
+        append p "fn enter(dir: \[\]const u8) !void \{\n    if (inside) try std.process.setCurrentPath(host_io, \"..\");\n    std.Io.Dir.cwd().createDir(host_io, dir, .default_dir) catch |e| if (e != error.PathAlreadyExists) return e;\n    try std.process.setCurrentPath(host_io, dir);\n    inside = true;\n\}\n\n"
+    }
+    append p "pub fn main(init: std.process.Init) !void \{\n    const gpa = init.gpa;\n    host_io = init.io;\n    var out: std.Io.File.Writer = .initStreaming(std.Io.File.stdout(), init.io, &.\{\});\n    defer out.interface.flush() catch \{\};\n"
     foreach {name body} $bodies { append p [mark zig $bodies $name] $body }
     append p "\}\n"
 }
@@ -196,6 +246,14 @@ proc ports::program_go {bodies} {
     set p "package main\n\nimport (\n\t\"fmt\"\n\t\"os\"\n\n\t\"github.com/beetlebugorg/ztcl/bindings/go/ztcl\"\n)\n\n"
     append p "// run runs a script and prints its result, or the message of its error.\n"
     append p "func run(in *ztcl.Interp, script string) \{\n\tr, err := in.Eval(script)\n\tif err != nil \{\n\t\tfmt.Println(\"error: \" + err.Error())\n\t\treturn\n\t\}\n\tfmt.Println(r)\n\}\n\n"
+    if {[string match *runc(* $bodies]} {
+        append p "// runc runs a script, writes what waits in the buffer of the channel\n// stdout, and prints the result, or the message of the error.\n"
+        append p "func runc(in *ztcl.Interp, script string) \{\n\tr, err := in.Eval(script)\n\tin.Eval(\"flush stdout\")\n\tif err != nil \{\n\t\tfmt.Println(\"error: \" + err.Error())\n\t\treturn\n\t\}\n\tfmt.Println(r)\n\}\n\n"
+    }
+    if {[llength $bodies] > 2} {
+        append p "// enter goes to a new folder for the next entry, as each page runs in\n// its own.\nvar inside bool\n\n"
+        append p "func enter(dir string) \{\n\tif inside \{\n\t\tos.Chdir(\"..\")\n\t\}\n\tos.Mkdir(dir, 0o777)\n\tif err := os.Chdir(dir); err != nil \{\n\t\tpanic(err)\n\t\}\n\tinside = true\n\}\n\n"
+    }
     append p "func main() \{\n"
     foreach {name body} $bodies { append p [mark go $bodies $name] $body }
     append p "\}\n"
@@ -204,6 +262,14 @@ proc ports::program_go {bodies} {
 proc ports::program_rust {bodies} {
     set p "use std::io::Write;\n\n// Runs a script and prints its result, or the message of its error.\n"
     append p "fn run(it: &mut ztcl::Interp, script: &str) \{\n    let r = it.eval(script);\n    let mut o = std::io::stdout();\n    let _ = match r \{\n        Ok(r) => writeln!(o, \"\{r\}\"),\n        Err(e) => writeln!(o, \"error: \{e\}\"),\n    \};\n\}\n\n"
+    if {[string match *runc(* $bodies]} {
+        append p "// Runs a script, writes what waits in the buffer of the channel stdout,\n// and prints the result, or the message of the error.\n"
+        append p "fn runc(it: &mut ztcl::Interp, script: &str) \{\n    let r = it.eval(script);\n    let _ = it.eval(\"flush stdout\");\n    let mut o = std::io::stdout();\n    let _ = match r \{\n        Ok(r) => writeln!(o, \"\{r\}\"),\n        Err(e) => writeln!(o, \"error: \{e\}\"),\n    \};\n\}\n\n"
+    }
+    if {[llength $bodies] > 2} {
+        append p "// Goes to a new folder for the next entry, as each page runs in its own.\n"
+        append p "fn enter(dir: &str) \{\n    static INSIDE: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);\n    if INSIDE.swap(true, std::sync::atomic::Ordering::Relaxed) \{\n        std::env::set_current_dir(\"..\").unwrap();\n    \}\n    let _ = std::fs::create_dir(dir);\n    std::env::set_current_dir(dir).unwrap();\n\}\n\n"
+    }
     append p "fn main() \{\n"
     foreach {name body} $bodies { append p [mark rust $bodies $name] $body }
     append p "\}\n"
