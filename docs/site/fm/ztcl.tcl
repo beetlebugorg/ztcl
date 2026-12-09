@@ -656,7 +656,7 @@ proc z::reflinks {p body} {
 # of a page (build-docs.py pdf_head). tools/site.tcl of ztcl writes
 # ztcl.pdf after the build.
 proc z::pdfhead {body root} {
-    set icon "<a class=\"page-pdf\" href=\"${root}ztcl.pdf\" title=\"All the docs as one PDF\" aria-label=\"Download all the docs as one PDF\"><svg width=\"16\" height=\"16\" viewBox=\"0 0 32 32\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2.2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" aria-hidden=\"true\"><path d=\"M19 3H8a2 2 0 0 0-2 2v22a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2V10Z\"/><path d=\"M19 3v7h7\"/><path d=\"M16 14v9M12 19.5l4 4 4-4\"/></svg></a>"
+    set icon "<a class=\"page-pdf\" href=\"${root}ztcl.pdf\" title=\"All the docs as one PDF\" aria-label=\"Download all the docs as one PDF\"><svg width=\"14\" height=\"14\" viewBox=\"0 0 32 32\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2.6\" stroke-linecap=\"square\" stroke-linejoin=\"miter\" aria-hidden=\"true\"><path d=\"M16 4v16M9 13l7 7 7-7\"/><path d=\"M5 22v6h22v-6\"/></svg><span>PDF</span></a>"
     # The h1 of a page of the reference comes after its trail of links.
     if {![regexp -indices {<h1[^>]*>.*?</h1>} $body h1]} { return $icon$body }
     lassign $h1 s e
