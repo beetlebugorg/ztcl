@@ -84,7 +84,7 @@ log 7
 
 ### A GUI app in another language
 
-A host function is enough for a program in Rust, Go, or JavaScript to drive a native window of [ztk](https://beetlebug.org/ztk/). The module calls one import with a Tk command as text, and the host calls one export for each event. The repository [ztk-wasm-demos](https://github.com/beetlebugorg/ztk-wasm-demos) has a spreadsheet and a vector drawing app in each of the three languages, with one host script of 96 lines. [Apps in Rust, Go, or JavaScript](https://beetlebug.org/ztk/wasm-apps/) in the ztk docs tells how it works.
+A host function is enough for a program in Rust, Go, or JavaScript to drive a native window of [ztk](https://beetlebug.org/ztk/). The module calls one import with a Tk command as text, and the host calls one export for each event. The repository [ztk-wasm-demos](https://github.com/beetlebugorg/ztk-wasm-demos) has a spreadsheet and a vector drawing app in each of the three languages, with one host script of 96 lines. [Apps in Rust, Go, or JavaScript](https://beetlebug.org/ztk/other-languages/) in the ztk docs tells how it works.
 
 ### Features of ztcl in another language
 
