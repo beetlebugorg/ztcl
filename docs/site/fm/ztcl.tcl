@@ -168,6 +168,7 @@ proc z::pages {list} {
 # The pages of the command reference, and the index for reference/.
 proc z::reference {known} {
     variable areas
+    set refArea [dict create]
     variable refTops
     variable refNames
     variable refIndex
@@ -194,6 +195,7 @@ proc z::reference {known} {
             if {[dict get $e area] ne $area} { continue }
             set slug [slug [dict get $e name]]
             set page reference/$slug/
+            dict set refArea $page $label
             foreach p $pages {
                 if {![string match $page* [dict get $p page]]} { continue }
                 set at [dict get $p page]
@@ -229,7 +231,10 @@ proc z::reference {known} {
     # its subcommands.
     set refTops {}
     foreach p $out {
-        if {[regexp {^reference/[^/]+/$} [dict get $p page]]} { lappend refTops [dict get $p title] [dict get $p page] }
+        set at [dict get $p page]
+        if {[regexp {^reference/[^/]+/$} $at]} {
+            lappend refTops [dict get $p title] $at [expr {[dict exists $refArea $at] ? [dict get $refArea $at] : ""}]
+        }
     }
     set n [llength $out]
     for {set i 0} {$i < $n} {incr i} {
@@ -666,10 +671,20 @@ proc z::pdfhead {body root} {
 proc z::nav {page nav} {
     variable refTops
     set p [dict get $page page]
-    set rail ""
-    foreach {title top} $refTops {
+    # The commands in the groups of their area, in the order of the
+    # index of the reference. The group of the command of the page is
+    # open; the other groups are closed.
+    set groups {}
+    foreach {title top area} $refTops {
         set mark [expr {$top eq $p ? { aria-current="page"} : [string match $top* $p] ? { aria-current="true"} : ""}]
-        append rail "<li><a class=\"cmd\" href=\"[rel $p $top]\"$mark>[esc $title]</a></li>\n"
+        if {![llength $groups] || [lindex $groups end-2] ne $area} { lappend groups $area 0 "" }
+        if {$mark ne ""} { lset groups end-1 1 }
+        lset groups end "[lindex $groups end]<li><a class=\"cmd\" href=\"[rel $p $top]\"$mark>[esc $title]</a></li>\n"
+    }
+    set rail ""
+    foreach {area open items} $groups {
+        if {$area eq ""} { append rail $items; continue }
+        append rail "<li><details class=\"cmd-area\"[expr {$open ? " open" : ""}]><summary>[esc $area]</summary><ul>\n$items</ul></details></li>\n"
     }
     set at [string first ">Commands</a></li>\n" $nav]
     if {$at < 0} { return $nav }
