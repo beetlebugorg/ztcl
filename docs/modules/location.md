@@ -25,6 +25,8 @@ This example runs with `ztcl --allow location,event --fake-device`: the fake hos
 
 So no position arrives while the event loop does not run: a script needs `vwait`, `update`, or the event loop of Tk. `get` runs SCRIPT one time and ends, with a position or a failure. `watch` runs it at each move until a failure or `ztcl::location cancel HANDLE`.
 
+`request`, `get`, and `watch` give a handle such as `location1`. `request` picks the moment of the dialog; `get` and `watch` also ask when the permission is undetermined, so a short script works.
+
 ## The readings
 
 | Key | Unit | Meaning |
@@ -84,15 +86,7 @@ Each command links to its page in the command reference, with each option, the e
 
 [//]: # (end commands)
 
-| Command | Description |
-|---|---|
-| `ztcl::location status` | `permission` (`granted`, `denied`, or `undetermined`) and `enabled` (1 when the location service of the device is on). It shows no dialog. |
-| `ztcl::location request -command SCRIPT` | Shows the dialog of the OS when the permission is undetermined, and runs SCRIPT one time with `{permission granted}` or `{permission denied}`. |
-| `ztcl::location get ?-accuracy A? ?-timeout MS? -command SCRIPT` | Runs SCRIPT one time with a position, or with `{error denied}`, `{error unavailable}`, or `{error timeout}`. |
-| `ztcl::location watch ?-accuracy A? ?-distance M? ?-interval MS? -command SCRIPT` | Runs SCRIPT at each new position. An error ends it. |
-| `ztcl::location cancel HANDLE` | Stops a handle. A handle that ended is no error. |
-
-`request`, `get`, and `watch` give a handle such as `location1`. `request` picks the moment of the dialog; `get` and `watch` also ask when the permission is undetermined, so a short script works.
+## The capability
 
 The command is not a package: it exists when the embedder turns on the capability `location`, and it is absent otherwise. A child interp has it only when its parent has it. While a handle is active, the event loop wakes at least every 20 milliseconds, since the host gives the positions from its own thread. The interpreter stops each handle when it ends.
 

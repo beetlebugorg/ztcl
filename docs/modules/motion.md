@@ -80,11 +80,7 @@ Each command links to its page in the command reference, with each option, the e
 
 [//]: # (end commands)
 
-| Command | Description |
-|---|---|
-| `ztcl::motion has KIND` | 1 when the device has the sensor KIND: `accelerometer`, `gyroscope`, `rotation`, or `heading`. |
-| `ztcl::motion watch KIND ?-interval MS? -command SCRIPT` | Gives a handle such as `motion1`, and runs SCRIPT with a reading about each MS milliseconds. |
-| `ztcl::motion cancel HANDLE` | Stops a watch. A handle that ended is no error. |
+## The capability
 
 The command is not a package: it exists when the embedder turns on the capability `sensors`, and it is absent otherwise. A child interp has it only when its parent has it. While a watch is active, the event loop wakes at least every 20 milliseconds, since the host gives the readings from its own thread.
 
