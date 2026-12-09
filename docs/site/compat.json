@@ -1,12 +1,12 @@
 {
  "suite": "Tcl 8.6.16",
  "files": 152,
- "total": 47133,
- "applicable": 40458,
- "pass": 38813,
+ "total": 47064,
+ "applicable": 40422,
+ "pass": 39628,
  "run": {
-  "date": "2026-12-02",
-  "commit": "c88f29e7"
+  "date": "2026-12-09",
+  "commit": "d40668a7"
  },
  "page": "compatibility/",
  "results": [
@@ -14,266 +14,290 @@
    "key": "pass",
    "label": "Pass",
    "group": "pass",
-   "count": 38813
+   "count": 39628
   },
   {
    "key": "bug",
    "label": "Bug",
    "group": "open",
-   "count": 1030
+   "count": 443
   },
   {
    "key": "feature",
    "label": "Missing feature",
    "group": "open",
-   "count": 503
+   "count": 306
   },
   {
    "key": "message",
    "label": "Message differs",
    "group": "open",
-   "count": 112
+   "count": 32
+  },
+  {
+   "key": "untriaged",
+   "label": "Not triaged",
+   "group": "open",
+   "count": 13
   },
   {
    "key": "internals",
    "label": "Tcl internals",
    "group": "na",
-   "count": 3170
+   "count": 3168
   },
   {
    "key": "tcl",
    "label": "Skipped by tclsh too",
    "group": "na",
-   "count": 2251
+   "count": 2250
   },
   {
    "key": "platform",
    "label": "Other platform",
    "group": "na",
-   "count": 738
+   "count": 729
   },
   {
    "key": "design",
    "label": "Absent by design",
    "group": "na",
-   "count": 516
+   "count": 495
   }
  ],
  "areas": [
   {
-   "name": "Channels",
-   "files": 6,
-   "applicable": 1186,
-   "pass": 966,
-   "open": 220,
-   "counts": {
-    "bug": 209,
-    "feature": 4,
-    "message": 7
-   }
-  },
-  {
-   "name": "Commands and variables",
-   "files": 22,
-   "applicable": 1648,
-   "pass": 1432,
-   "open": 216,
-   "counts": {
-    "bug": 200,
-    "feature": 12,
-    "message": 4
-   }
-  },
-  {
    "name": "Packages and loading",
    "files": 12,
    "applicable": 813,
-   "pass": 614,
-   "open": 199,
+   "pass": 635,
+   "open": 178,
    "counts": {
-    "bug": 20,
+    "bug": 5,
     "feature": 165,
-    "message": 14
+    "message": 8,
+    "untriaged": 0
    }
   },
   {
    "name": "Interpreters and safety",
    "files": 4,
    "applicable": 438,
-   "pass": 255,
-   "open": 183,
+   "pass": 342,
+   "open": 96,
    "counts": {
-    "bug": 82,
-    "feature": 95,
-    "message": 6
+    "bug": 49,
+    "feature": 42,
+    "message": 5,
+    "untriaged": 0
    }
   },
   {
-   "name": "Files and paths",
-   "files": 9,
-   "applicable": 559,
-   "pass": 387,
-   "open": 172,
+   "name": "Commands and variables",
+   "files": 22,
+   "applicable": 1648,
+   "pass": 1569,
+   "open": 79,
    "counts": {
-    "bug": 116,
-    "feature": 4,
-    "message": 52
-   }
-  },
-  {
-   "name": "Namespaces and objects",
-   "files": 5,
-   "applicable": 781,
-   "pass": 650,
-   "open": 131,
-   "counts": {
-    "bug": 101,
-    "feature": 12,
-    "message": 18
-   }
-  },
-  {
-   "name": "Time and clock",
-   "files": 1,
-   "applicable": 8518,
-   "pass": 8411,
-   "open": 107,
-   "counts": {
-    "bug": 58,
-    "feature": 47,
-    "message": 2
+    "bug": 70,
+    "feature": 9,
+    "message": 0,
+    "untriaged": 0
    }
   },
   {
    "name": "Binary and compression",
    "files": 2,
    "applicable": 710,
-   "pass": 618,
-   "open": 92,
+   "pass": 640,
+   "open": 70,
    "counts": {
-    "bug": 20,
-    "feature": 71,
-    "message": 1
+    "bug": 62,
+    "feature": 0,
+    "message": 7,
+    "untriaged": 1
+   }
+  },
+  {
+   "name": "Sockets and HTTP",
+   "files": 5,
+   "applicable": 249,
+   "pass": 188,
+   "open": 61,
+   "counts": {
+    "bug": 5,
+    "feature": 43,
+    "message": 1,
+    "untriaged": 12
    }
   },
   {
    "name": "Regular expressions",
    "files": 3,
    "applicable": 1435,
-   "pass": 1347,
-   "open": 88,
+   "pass": 1378,
+   "open": 57,
    "counts": {
-    "bug": 38,
-    "feature": 50,
-    "message": 0
-   }
-  },
-  {
-   "name": "Sockets and HTTP",
-   "files": 5,
-   "applicable": 311,
-   "pass": 261,
-   "open": 50,
-   "counts": {
-    "bug": 6,
+    "bug": 14,
     "feature": 43,
-    "message": 1
+    "message": 0,
+    "untriaged": 0
    }
   },
   {
-   "name": "Expressions and math",
-   "files": 6,
-   "applicable": 15270,
-   "pass": 15234,
-   "open": 36,
+   "name": "Files and paths",
+   "files": 9,
+   "applicable": 580,
+   "pass": 527,
+   "open": 53,
    "counts": {
-    "bug": 36,
+    "bug": 51,
     "feature": 0,
-    "message": 0
+    "message": 2,
+    "untriaged": 0
+   }
+  },
+  {
+   "name": "Channels",
+   "files": 6,
+   "applicable": 1188,
+   "pass": 1149,
+   "open": 39,
+   "counts": {
+    "bug": 33,
+    "feature": 4,
+    "message": 2,
+    "untriaged": 0
+   }
+  },
+  {
+   "name": "Processes and environment",
+   "files": 6,
+   "applicable": 152,
+   "pass": 119,
+   "open": 33,
+   "counts": {
+    "bug": 33,
+    "feature": 0,
+    "message": 0,
+    "untriaged": 0
    }
   },
   {
    "name": "Parser and bytecode",
    "files": 10,
    "applicable": 681,
-   "pass": 646,
-   "open": 35,
+   "pass": 657,
+   "open": 24,
    "counts": {
-    "bug": 32,
+    "bug": 21,
     "feature": 0,
-    "message": 3
+    "message": 3,
+    "untriaged": 0
    }
   },
   {
-   "name": "Processes and environment",
+   "name": "Expressions and math",
    "files": 6,
-   "applicable": 151,
-   "pass": 116,
-   "open": 35,
+   "applicable": 15270,
+   "pass": 15248,
+   "open": 22,
    "counts": {
-    "bug": 35,
+    "bug": 22,
     "feature": 0,
-    "message": 0
+    "message": 0,
+    "untriaged": 0
    }
   },
   {
    "name": "Control flow and procs",
    "files": 16,
    "applicable": 705,
-   "pass": 681,
-   "open": 24,
+   "pass": 687,
+   "open": 18,
    "counts": {
-    "bug": 20,
+    "bug": 16,
     "feature": 0,
-    "message": 4
+    "message": 2,
+    "untriaged": 0
    }
   },
   {
    "name": "C API of Tcl",
    "files": 12,
    "applicable": 2192,
-   "pass": 2172,
-   "open": 20,
+   "pass": 2175,
+   "open": 17,
    "counts": {
-    "bug": 20,
+    "bug": 17,
     "feature": 0,
-    "message": 0
+    "message": 0,
+    "untriaged": 0
    }
   },
   {
    "name": "Lists and dicts",
    "files": 12,
    "applicable": 2731,
-   "pass": 2713,
-   "open": 18,
+   "pass": 2715,
+   "open": 16,
    "counts": {
-    "bug": 18,
+    "bug": 16,
     "feature": 0,
-    "message": 0
+    "message": 0,
+    "untriaged": 0
    }
   },
   {
    "name": "Strings",
    "files": 7,
    "applicable": 2134,
-   "pass": 2119,
-   "open": 15,
+   "pass": 2124,
+   "open": 10,
    "counts": {
-    "bug": 15,
+    "bug": 10,
     "feature": 0,
-    "message": 0
+    "message": 0,
+    "untriaged": 0
+   }
+  },
+  {
+   "name": "Namespaces and objects",
+   "files": 5,
+   "applicable": 781,
+   "pass": 772,
+   "open": 9,
+   "counts": {
+    "bug": 8,
+    "feature": 0,
+    "message": 1,
+    "untriaged": 0
+   }
+  },
+  {
+   "name": "Time and clock",
+   "files": 1,
+   "applicable": 8520,
+   "pass": 8511,
+   "open": 9,
+   "counts": {
+    "bug": 8,
+    "feature": 0,
+    "message": 1,
+    "untriaged": 0
    }
   },
   {
    "name": "Events, timers, and threads",
    "files": 4,
    "applicable": 111,
-   "pass": 108,
-   "open": 3,
+   "pass": 109,
+   "open": 2,
    "counts": {
-    "bug": 3,
+    "bug": 2,
     "feature": 0,
-    "message": 0
+    "message": 0,
+    "untriaged": 0
    }
   },
   {
@@ -285,7 +309,8 @@
    "counts": {
     "bug": 1,
     "feature": 0,
-    "message": 0
+    "message": 0,
+    "untriaged": 0
    }
   },
   {
@@ -297,7 +322,8 @@
    "counts": {
     "bug": 0,
     "feature": 0,
-    "message": 0
+    "message": 0,
+    "untriaged": 0
    }
   }
  ]
