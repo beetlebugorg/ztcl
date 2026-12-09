@@ -8,6 +8,9 @@ name: release
 #   ztcl-VERSION-x86_64-windows.zip
 #   ztcl-VERSION-wasm.tar.gz
 #   libztcl-VERSION-{x86_64-linux-gnu,x86_64-macos,aarch64-macos}.tar.gz
+#   ztcl-runtime-VERSION-TARGET.gz (each runtime and SDK of src/cli/runtimes.zig)
+#   ztcl-runtimes-VERSION.json
+#   ztcl-runtimes-VERSION.json.sig
 #   SHA256SUMS
 #
 # docs/sdks.md has a row for each file (the check sdks-doc).
@@ -122,6 +125,23 @@ jobs:
         with:
           name: dist-${{ matrix.target }}
           path: dist/*
+          if-no-files-found: error
+      # The runtime of `ztcl build --target` and the SDK of `ztcl sdk` of
+      # this target (tools/release/runtimes.tcl, ztcl#2066). The job
+      # publish packs and signs them.
+      - name: Runtime and SDK
+        env:
+          T: ${{ matrix.target }}
+        run: |
+          set -eu
+          command -v tclsh > /dev/null || sudo apt-get install -y -qq tcl > /dev/null
+          exe=ztcl; case "$T" in *windows*) exe=ztcl.exe ;; esac
+          tclsh tools/release/runtimes.tcl runtime rt "$T" "out/$T/bin/$exe"
+          tclsh tools/release/runtimes.tcl sdk rt "$T"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: rt-${{ matrix.target }}
+          path: rt/
           if-no-files-found: error
 
   # The SDK of libztcl (docs/libztcl.md): Linux on glibc and macOS.
@@ -244,11 +264,34 @@ jobs:
           path: dist
           pattern: dist-*
           merge-multiple: true
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          path: rt
+          pattern: rt-*
+          merge-multiple: true
+      - uses: ./.github/actions/setup-zig
+        with:
+          version: ${{ env.ZIG_VERSION }}
+      # The runtimes and the SDKs, and their signed manifest. The secret
+      # key is the one of the public key of src/cli/runtime-key.txt.
+      - name: Sign the runtimes
+        env:
+          ZTK_RUNTIME_SIGNING_KEY: ${{ secrets.ZTK_RUNTIME_SIGNING_KEY }}
+        run: |
+          set -eu
+          if [ -z "$ZTK_RUNTIME_SIGNING_KEY" ]; then
+            echo "::warning::no secret ZTK_RUNTIME_SIGNING_KEY: the release has no runtimes for ztcl runtime"
+          else
+            command -v tclsh > /dev/null || sudo apt-get install -y -qq tcl > /dev/null
+            tclsh tools/release/runtimes.tcl pack "${TAG#v}" rt dist
+          fi
       - name: Count the files
         run: |
           set -eu
-          # 5 runners, 3 SDKs of libztcl, and the wasm library.
-          test "$(ls dist | wc -l)" -eq 9
+          # 5 runners, 3 SDKs of libztcl, and the wasm library; with the
+          # key, 5 runtimes, 5 SDKs, the manifest, and its signature.
+          n=$(ls dist | wc -l)
+          test "$n" -eq 9 || test "$n" -eq 21
           (cd dist && sha256sum -- * > SHA256SUMS && cat SHA256SUMS) | tee -a "$GITHUB_STEP_SUMMARY"
       # A run by hand from a branch never publishes, so a test of this
       # file on a branch cannot change a release.
