@@ -67,10 +67,38 @@ Each command links to its page in the command reference, with each option, the e
 | [`ztcl::pdf open BYTES ?-password TEXT?`](https://beetlebug.org/ztcl/reference/ztcl-pdf/open/) | Reads a PDF file and gives the handle of its document. |
 | [`ztcl::pdf status DOC`](https://beetlebug.org/ztcl/reference/ztcl-pdf/status/) | Gives the facts of a file of `open`: its version, its count of pages and of objects, and how it was read. |
 | [`ztcl::pdf pageinfo DOC PAGE`](https://beetlebug.org/ztcl/reference/ztcl-pdf/pageinfo/) | Gives the size, the rotation, the boxes, and the label of a page of a file of `open`. |
+| [`ztcl::pdf extract DOC PAGE ?-format FORMAT? ?-box BOX? ?-annotations BOOLEAN?`](https://beetlebug.org/ztcl/reference/ztcl-pdf/extract/) | Gives the text of a page of a file of `open`, as one string or as its lines, words, or characters with their boxes. |
+| [`ztcl::pdf search DOC PATTERN ?-pages LIST? ?-nocase BOOLEAN? ?-regexp BOOLEAN? ?-limit COUNT?`](https://beetlebug.org/ztcl/reference/ztcl-pdf/search/) | Finds a text or a regular expression in the text of the pages of a file of `open`, and gives each match with its boxes. |
 | [`ztcl::pdf get DOC PATH ?-plain BOOLEAN? ?-resolve BOOLEAN?`](https://beetlebug.org/ztcl/reference/ztcl-pdf/get/) | Gives an object of a file of `open`, by its path from the trailer or from a reference. |
 | [`ztcl::pdf stream DOC PATH ?-raw BOOLEAN?`](https://beetlebug.org/ztcl/reference/ztcl-pdf/stream/) | Gives the decoded data of a stream of a file of `open`. |
 
 <!-- end commands -->
+
+## Reading a file
+
+A document of `open` is a file to read. It can not be changed yet. The command reference has each option and each result.
+
+```tcl
+set f [open notes.pdf rb]; set data [read $f]; close $f
+set d [ztcl::pdf open $data]
+puts [ztcl::pdf extract $d 1]
+foreach m [ztcl::pdf search $d river -nocase 1] {
+    puts "page [dict get $m page]: [dict get $m boxes]"
+}
+ztcl::pdf delete $d
+```
+
+| Command | Gives |
+|---|---|
+| `ztcl::pdf open BYTES ?-password TEXT?` | A document to read. An encrypted file opens with its user or owner password. |
+| `ztcl::pdf status DOC` | The version, the count of pages, the encryption and permissions, and whether the reader repaired the file. |
+| `ztcl::pdf pageinfo DOC PAGE` | The size, the rotation, the boxes, and the label of a page. |
+| `ztcl::pdf get DOC PATH ?-plain BOOL? ?-resolve BOOL?` | An object of the file by its path, such as `{Root Pages Count}`. |
+| `ztcl::pdf stream DOC PATH ?-raw BOOL?` | The data of a stream, decoded. |
+| `ztcl::pdf extract DOC PAGE ?-format text\|lines\|words\|chars? ?-box BOX? ?-annotations BOOL?` | The text of a page, or its lines, words, or characters, each with its box. The words and characters also have their font, size, and color. |
+| `ztcl::pdf search DOC PATTERN ?-pages LIST? ?-nocase BOOL? ?-regexp BOOL? ?-limit N?` | Each match of a text or a regular expression, with its page and the box of each of its lines. |
+| `ztcl::pdf info DOC ?KEY?` | The document information as text. |
+| `ztcl::pdf pages DOC` | The count of pages. |
 
 ## Errors
 
@@ -88,4 +116,15 @@ Each command links to its page in the command reference, with each option, the e
 | `TCL LOOKUP INDEX option X` | An unknown option `X`. |
 | `TCL LOOKUP INDEX key X` | A key `X` of `info` that is not `Title`, `Author`, `Subject`, or `Keywords`. |
 | `TCL VALUE NUMBER` | A value of `-compress` or `-ligatures` that is no boolean. |
-| `ZTCL PDF SIZE` | The data has more than 64 MiB, or the document more than 100,000 pages. |
+| `ZTCL PDF SIZE` | The data has more than 64 MiB, or the document more than 100,000 pages. For a file to read: the file has more than 2 GiB, or a stream or the content of a page is larger than the limit. |
+| `ZTCL PDF FORMAT` | The data of `open` is not a PDF file. |
+| `ZTCL PDF DAMAGED` | The file has no document catalog, even after a repair. |
+| `ZTCL PDF ENCRYPTED` | The file is encrypted with a security handler that is not supported. |
+| `ZTCL PDF PASSWORD` | The password does not open the file. |
+| `ZTCL PDF PATH` | A path of `get` or `stream` names no object. |
+| `ZTCL PDF TYPE` | The object of `stream` is not a stream. |
+| `ZTCL PDF READONLY` | A command that changes a document got a document of `open`. |
+| `ZTCL PDF WRITEONLY` | A command that reads a file got a document of `create`. |
+| `ZTCL PDF BOX` | A box of `extract` is not four numbers. |
+| `ZTCL PDF VALUE` | The pattern of `search` is empty, or its limit is below 0. |
+| `ZTCL PDF CAPABILITY` | `bytes -encrypt` with no capability `random` for its keys. |

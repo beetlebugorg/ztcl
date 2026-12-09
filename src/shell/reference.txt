@@ -1905,6 +1905,8 @@ sub: ztcl::pdf delete DOC | Frees a document and its handle.
 sub: ztcl::pdf open BYTES ?-password TEXT? | Reads a PDF file and gives the handle of its document.
 sub: ztcl::pdf status DOC | Gives the facts of a file of open: its version, its count of pages and of objects, and how it was read.
 sub: ztcl::pdf pageinfo DOC PAGE | Gives the size, the rotation, the boxes, and the label of a page of a file of open.
+sub: ztcl::pdf extract DOC PAGE ?-format FORMAT? ?-box BOX? ?-annotations BOOLEAN? | Gives the text of a page of a file of open, as one string or as its lines, words, or characters with their boxes.
+sub: ztcl::pdf search DOC PATTERN ?-pages LIST? ?-nocase BOOLEAN? ?-regexp BOOLEAN? ?-limit COUNT? | Finds a text or a regular expression in the text of the pages of a file of open, and gives each match with its boxes.
 sub: ztcl::pdf get DOC PATH ?-plain BOOLEAN? ?-resolve BOOLEAN? | Gives an object of a file of open, by its path from the trailer or from a reference.
 sub: ztcl::pdf stream DOC PATH ?-raw BOOLEAN? | Gives the decoded data of a stream of a file of open.
 == ztcl::probe
@@ -1931,13 +1933,18 @@ sub: ztcl::pty status CHANNEL | Gives whether the program runs, or how it ended.
 sub: ztcl::pty pid CHANNEL | Gives the process id of the program.
 sub: ztcl::pty tty raw|restore|size | Sets raw mode on the terminal of the program of the interpreter, or gives its size.
 sub: ztcl::pty kill CHANNEL ?SIGNAL? | Sends a signal to the program.
-== ztcl::speech ztcl::speech::load ztcl::speech::families
+== ztcl::speech ztcl::speech::load ztcl::speech::families ztcl::speech::models ztcl::speech::fetch ztcl::speech::import ztcl::speech::cache
 syn: ztcl::speech SUBCOMMAND ?ARG ...?
 does: Loads a speech model and gives the text of an audio file or of samples.
 ex: ztcl::speech families => cohere_asr_v2 whisper
 ex: ztcl::speech families => cohere_asr_v2 whisper
+ex: ztcl::speech cache /models => /models
 sub: ztcl::speech families | Gives the names of the model families that the build can run.
 sub: ztcl::speech load PATH ?-weights file|int8? | Loads a speech model from a folder and gives a model command.
+sub: ztcl::speech models | Gives the models of the catalog and of the cache, with their size, license, and state.
+sub: ztcl::speech fetch ?NAME? ?-progress COMMAND? | Downloads the files of a model of the catalog into the cache and gives its folder.
+sub: ztcl::speech import PATH ?-name NAME? | Copies a model folder into the cache, for a machine with no network.
+sub: ztcl::speech cache ?DIR? | Gives or sets the cache folder of the models.
 == ztcl::sysinfo
 syn: ztcl::sysinfo SUBCOMMAND ?ARG ...?
 does: Reads the processors, the memory, the processes, the disks, the network, the GPUs, and the battery of the host.

@@ -14,6 +14,10 @@ pub const filter = @import("filter.zig");
 pub const doc = @import("doc.zig");
 pub const crypt = @import("crypt.zig");
 pub const text = @import("text.zig");
+pub const cmap = @import("cmap.zig");
+pub const content = @import("content.zig");
+pub const fonts = @import("fonts.zig");
+pub const extract = @import("extract.zig");
 pub const labels = @import("labels.zig");
 
 pub const Object = obj.Object;
@@ -29,6 +33,10 @@ test {
     _ = doc;
     _ = crypt;
     _ = text;
+    _ = cmap;
+    _ = content;
+    _ = fonts;
+    _ = extract;
     _ = labels;
     _ = @import("fuzz.zig");
 }

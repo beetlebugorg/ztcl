@@ -120,3 +120,14 @@ zig build tzpack -- DIR VERSION OUT
 ```
 
 Not run here: `tzdata-update.tcl` makes the input folder.
+
+## pdf-fonts.tcl
+
+Writes `src/pdf/fontdata.zig`, the font data of the PDF reader: the Adobe Glyph List, StandardEncoding, and the widths and metrics of the 14 standard fonts (docs/references/pdf.md).
+
+```sh
+zig-out/bin/ztcl --allow file,channels --tclsh tools/gen/pdf-fonts.tcl DIR > src/pdf/fontdata.zig
+zig fmt src/pdf/fontdata.zig
+```
+
+DIR has `glyphlist.txt` and `zapfdingbats.txt` of https://github.com/adobe-type-tools/agl-aglfn, and the 14 Core AFM files of Adobe, such as `Helvetica.afm`.
