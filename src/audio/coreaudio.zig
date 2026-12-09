@@ -305,10 +305,6 @@ pub fn @"resume"(d: *Device) bool {
     return api.?.start(u) == 0;
 }
 
-/// The sound output of the host table of an interpreter for
-/// `ztcl::audio configure -device default`: `fill` sets `audio_open`,
-/// `audio_close`, `audio_pause`, and `audio_resume`, with one device at a
-/// time, and `audio_decode` with `decode`. Another system keeps the table as it is.
 // ---- The audio session of iOS ----
 
 /// A category of AVAudioSession and its options.
@@ -359,6 +355,10 @@ pub fn setSession(s: Session) bool {
     return active(session, sel("setActive:error:"), 1, null) != 0;
 }
 
+/// The sound output of the host table of an interpreter for
+/// `ztcl::audio configure -device default`: `fill` sets `audio_open`,
+/// `audio_close`, `audio_pause`, `audio_resume`, and `audio_category`, with one device at a
+/// time, and `audio_decode` with `decode`. Another system keeps the table as it is.
 pub const HostOutput = struct {
     gpa: std.mem.Allocator,
     dev: ?*Device = null,
