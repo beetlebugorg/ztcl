@@ -1,0 +1,1 @@
+- **The page of ztcl::markdown has one list of commands**: the table of the reference. The format of the events and the rules of the hooks have sections of their own.
