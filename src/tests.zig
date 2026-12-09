@@ -1805,6 +1805,8 @@ fn isZombie(pid: i32) bool {
 /// Runs a script that starts a process that leaves the process group,
 /// and checks that the time limit kills it. The process writes its pid
 /// to a file of the root folder.
+/// The limit is 2 seconds: on a slow host the 300 ms of before could end
+/// before the process wrote its pid, so the check had no pid to read.
 fn escapeKilled(script: []const u8) !void {
     var name: [64:0]u8 = undefined;
     const root = try tmpFolder(&name, "tree");
@@ -1812,8 +1814,8 @@ fn escapeKilled(script: []const u8) !void {
     var it: tcl.Interp = undefined;
     try execJail(&it, root);
     defer it.deinit();
-    it.exec_host = .{ .allow = &.{ "sh", "setsid", "sleep", "perl" }, .timeout_ms = 300, .env = &.{"PATH=/usr/bin:/bin"} };
-    try std.testing.expectEqualStrings("1 {child killed: the time limit of 300 ms ended}", try it.str(try it.eval(script)));
+    it.exec_host = .{ .allow = &.{ "sh", "setsid", "sleep", "perl" }, .timeout_ms = 2000, .env = &.{"PATH=/usr/bin:/bin"} };
+    try std.testing.expectEqualStrings("1 {child killed: the time limit of 2000 ms ended}", try it.str(try it.eval(script)));
     const text = try it.str(try it.eval("set f [open /pid]; set p [string trim [read $f]]; close $f; set p"));
     try std.testing.expect(processEnds(try std.fmt.parseInt(i32, text, 10)));
 }
