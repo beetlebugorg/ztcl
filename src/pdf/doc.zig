@@ -149,8 +149,6 @@ pub const Document = struct {
         return top;
     }
 
-    /// Puts `o`, in the arena of the document, in place of the object
-    /// `num`. The pages are read again after it.
     /// A document with no file, for a writer that makes each object with
     /// `setObject`.
     pub fn empty(gpa: std.mem.Allocator) error{OutOfMemory}!*Document {
@@ -159,6 +157,8 @@ pub const Document = struct {
         return d;
     }
 
+    /// Puts `o`, in the arena of the document, in place of the object
+    /// `num`. The pages are read again after it.
     pub fn setObject(d: *Document, num: u32, o: Object) error{ OutOfMemory, TooLarge }!void {
         if (num == 0 or num > max_object) return error.TooLarge;
         try d.changed.put(d.arena(), num, o);
