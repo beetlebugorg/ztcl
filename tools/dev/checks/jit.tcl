@@ -65,8 +65,10 @@ check jit-perf jit -needs perf {
     perfCases [sh -nofail [shellQuote [runner]] --allow file,channels,exec,env --tclsh tools/bench/jit-perf.tcl -r [shellQuote $z] --check off]
 }
 
-# Random scripts give the same output in ztcl and in tclsh 8.6.
-check diff-tclsh jit -needs tclsh8.6 -limit 60 {
+# Random scripts give the same output in ztcl and in tclsh 8.6. The run
+# takes about 15 s; the limit has room for the build of the fast `ztcl`
+# program when no check of the run built it first (7 min on 4 cores).
+check diff-tclsh jit -needs tclsh8.6 -limit 900 {
     set z [runner fast]
     sh -cases [shellQuote [file normalize $z]] --allow file,channels,exec --tclsh tools/suite/diff-tclsh.tcl -r [shellQuote [file normalize $z]] -t tclsh8.6 -n 200 -s 1
 }
