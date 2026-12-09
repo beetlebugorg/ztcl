@@ -1,6 +1,6 @@
 # Module `ztcl::pdf`
 
-`ztcl::pdf` makes PDF files: pages, text in embedded TrueType fonts with kerning and ligatures, paths of SVG path data with fills, strokes, opacity, and blend modes, clips and transforms, PNG and JPEG images, links to URLs and to places in the document, the outline (the bookmarks of a reader), and the document information. Use it for reports, invoices, letters, labels, and printed documentation. With `ztcl::typeset`, the same document gets justified paragraphs, hyphenation, and whole books from Markdown.
+`ztcl::pdf` makes PDF files: pages, text in embedded TrueType fonts with kerning and ligatures, paths of SVG path data with fills, strokes, gradients, opacity, and blend modes, clips, transforms, groups, and soft masks, PNG and JPEG images, links to URLs and to places in the document, the outline (the bookmarks of a reader), and the document information. Use it for reports, invoices, letters, labels, and printed documentation. With `ztcl::typeset`, the same document gets justified paragraphs, hyphenation, and whole books from Markdown.
 
 > [!NOTE]
 > `ztcl::pdf` is in the native builds and in `ztcl-shell.wasm`, the build of the shell and the live examples of the site, and not in `ztcl.wasm`, which stays small.
@@ -55,12 +55,15 @@ Each command links to its page in the command reference, with each option, the e
 | [`ztcl::pdf measure DOC FONT SIZE STRING`](https://beetlebug.org/ztcl/reference/ztcl-pdf/measure/) | Gives the width of a string in a font of a document. |
 | [`ztcl::pdf rect DOC PAGE X Y WIDTH HEIGHT ?-fill RGB?`](https://beetlebug.org/ztcl/reference/ztcl-pdf/rect/) | Fills a rectangle on a page. |
 | [`ztcl::pdf line DOC PAGE X0 Y0 X1 Y1 ?-width W? ?-color RGB?`](https://beetlebug.org/ztcl/reference/ztcl-pdf/line/) | Strokes a straight line on a page. |
-| [`ztcl::pdf path DOC PAGE DATA ?-fill RGB? ?-stroke RGB? ?-width W? ?-cap CAP? ?-join JOIN? ?-miter LIMIT? ?-dash LIST? ?-dashoffset N? ?-rule RULE? ?-opacity A? ?-fillopacity A? ?-strokeopacity A? ?-blend MODE?`](https://beetlebug.org/ztcl/reference/ztcl-pdf/path/) | Fills or strokes a path of SVG path data on a page. |
+| [`ztcl::pdf path DOC PAGE DATA ?-fill RGB? ?-stroke RGB? ?-width W? ?-cap CAP? ?-join JOIN? ?-miter LIMIT? ?-dash LIST? ?-dashoffset N? ?-rule RULE? ?-opacity A? ?-fillopacity A? ?-strokeopacity A? ?-blend MODE? ?-paint SHADING?`](https://beetlebug.org/ztcl/reference/ztcl-pdf/path/) | Fills or strokes a path of SVG path data on a page. |
 | [`ztcl::pdf save DOC PAGE`](https://beetlebug.org/ztcl/reference/ztcl-pdf/save/) | Saves the graphics state of a page. |
 | [`ztcl::pdf restore DOC PAGE`](https://beetlebug.org/ztcl/reference/ztcl-pdf/restore/) | Gives back the graphics state of the last save of a page. |
 | [`ztcl::pdf transform DOC PAGE MATRIX`](https://beetlebug.org/ztcl/reference/ztcl-pdf/transform/) | Moves, scales, turns, or skews the drawing that comes next on a page. |
 | [`ztcl::pdf clip DOC PAGE DATA ?-rule RULE?`](https://beetlebug.org/ztcl/reference/ztcl-pdf/clip/) | Cuts the drawing that comes next on a page to the inside of a path. |
 | [`ztcl::pdf image DOC BYTES`](https://beetlebug.org/ztcl/reference/ztcl-pdf/image/) | Adds a PNG or JPEG image to a document and gives its number and size. |
+| [`ztcl::pdf shading DOC ?-type TYPE? -coords LIST -stops LIST ?-extend LIST?`](https://beetlebug.org/ztcl/reference/ztcl-pdf/shading/) | Makes a linear or a radial gradient for `path -paint`. |
+| [`ztcl::pdf group DOC PAGE begin ?-opacity A? ?-blend MODE?` or `ztcl::pdf group DOC PAGE end`](https://beetlebug.org/ztcl/reference/ztcl-pdf/group/) | Draws a part of a page as one picture with an opacity and a blend mode. |
+| [`ztcl::pdf mask DOC PAGE begin ?-type TYPE?` or `ztcl::pdf mask DOC PAGE end`](https://beetlebug.org/ztcl/reference/ztcl-pdf/mask/) | Makes a soft mask from a drawing, for the drawing that comes after it. |
 | [`ztcl::pdf place DOC PAGE IMAGE X Y WIDTH HEIGHT`](https://beetlebug.org/ztcl/reference/ztcl-pdf/place/) | Shows an image of a document in a rectangle of a page. |
 | [`ztcl::pdf link DOC PAGE X0 Y0 X1 Y1 -uri URL` or `ztcl::pdf link DOC PAGE X0 Y0 X1 Y1 -dest NAME`](https://beetlebug.org/ztcl/reference/ztcl-pdf/link/) | Makes a rectangle of a page a link to a URL or to a named place of the document. |
 | [`ztcl::pdf dest DOC NAME PAGE X Y`](https://beetlebug.org/ztcl/reference/ztcl-pdf/dest/) | Names a place of a document, for a link with -dest. |
@@ -108,6 +111,27 @@ ztcl::pdf restore $doc $page
 ```
 
 The end of a page closes each `save` that has no `restore`.
+
+## Gradients, groups, and masks
+
+`shading` makes a linear or a radial gradient from color stops, and `path -paint` fills a path with it. `group` draws a part of a page as one picture with an opacity and a blend mode, so the shapes in it do not show each other through. `mask` makes a soft mask from a drawing: the drawing after it shows as much as the mask is white, up to the next `restore`.
+
+```tcl
+set fade [ztcl::pdf shading $doc -coords {72 0 272 0} -stops {0 {1 1 1} 1 {0 0 0}}]
+ztcl::pdf path $doc $page {M 72 72 h 200 v 100 h -200 z} -paint $fade
+
+ztcl::pdf group $doc $page begin -opacity 0.5
+ztcl::pdf rect $doc $page 72 300 100 100 -fill {1 0 0}
+ztcl::pdf rect $doc $page 122 350 100 100 -fill {0 0 1}
+ztcl::pdf group $doc $page end
+
+ztcl::pdf save $doc $page
+ztcl::pdf mask $doc $page begin
+ztcl::pdf path $doc $page {M 300 300 h 200 v 100 h -200 z} -paint $fade
+ztcl::pdf mask $doc $page end
+ztcl::pdf rect $doc $page 300 300 200 100 -fill {0.5 0 0.5}   ;# fades out to the right
+ztcl::pdf restore $doc $page
+```
 
 ## Reading a file
 

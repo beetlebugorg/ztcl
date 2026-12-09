@@ -32,7 +32,7 @@ const crypt = rd.crypt;
 
 const Allocator = std.mem.Allocator;
 
-pub const Error = error{ OutOfMemory, BadFont, Unsupported, BadImage, BadDest, BadPage, NoSave };
+pub const Error = error{ OutOfMemory, BadFont, Unsupported, BadImage, BadDest, BadPage, NoSave, NoGroup, OpenGroup };
 
 pub const Rgb = [3]f32;
 
@@ -78,6 +78,8 @@ const Page = struct {
     fonts_used: std.ArrayList(u32) = .empty,
     images_used: std.ArrayList(u32) = .empty,
     gstates_used: std.ArrayList(u32) = .empty,
+    shadings_used: std.ArrayList(u32) = .empty,
+    frames: std.ArrayList(Frame) = .empty,
     /// The number of `save` with no `restore` yet. The content of the
     /// page ends with a `Q` for each.
     depth: u32 = 0,
@@ -111,10 +113,42 @@ pub const PathStyle = struct {
     stroke_opacity: ?f32 = null,
     /// An index in `blend_modes`.
     blend: ?u8 = null,
+    /// A shading of `addShading` that fills the path in place of `fill`.
+    paint: ?u32 = null,
+};
+
+/// A color stop of a shading: an offset from 0 to 1 along it.
+pub const Stop = struct { offset: f32, color: Rgb };
+
+/// An axial (linear) or a radial shading. `coords` is x0 y0 x1 y1, or
+/// x0 y0 r0 x1 y1 r1.
+const Shading = struct { radial: bool, coords: [6]f32, stops: []Stop, extend: [2]bool };
+
+/// A form XObject of page `page`: the drawing of a group or of a soft
+/// mask.
+const Form = struct { page: u32, content: []u8 };
+
+/// A group or a mask that has a begin and no end yet: the content of the
+/// page around it, and how it paints at its end.
+const Frame = struct {
+    mask: bool,
+    saved: std.ArrayList(u8),
+    depth: u32,
+    opacity: ?f32,
+    blend: ?u8,
+    alpha: bool,
 };
 
 /// The entries of an ExtGState dictionary: `ca`, `CA`, and `BM`.
-const GState = struct { fill: ?f32, stroke: ?f32, blend: ?u8 };
+const GState = struct {
+    fill: ?f32 = null,
+    stroke: ?f32 = null,
+    blend: ?u8 = null,
+    /// A form of `forms` as a soft mask: of its alpha, or of its
+    /// luminosity.
+    smask: ?u32 = null,
+    alpha: bool = false,
+};
 
 const OutlineItem = struct { title: []u8, level: u8, dest: Dest };
 
@@ -124,6 +158,8 @@ pub const Doc = struct {
     fonts: std.ArrayList(*FontRec) = .empty,
     images: std.ArrayList(Image) = .empty,
     gstates: std.ArrayList(GState) = .empty,
+    shadings: std.ArrayList(Shading) = .empty,
+    forms: std.ArrayList(Form) = .empty,
     dests: std.StringHashMapUnmanaged(Dest) = .empty,
     outline: std.ArrayList(OutlineItem) = .empty,
     info: [4]?[]u8 = .{ null, null, null, null },
@@ -151,7 +187,15 @@ pub const Doc = struct {
         p.fonts_used.deinit(gpa);
         p.images_used.deinit(gpa);
         p.gstates_used.deinit(gpa);
+        p.shadings_used.deinit(gpa);
+        for (p.frames.items) |*f| f.saved.deinit(gpa);
+        p.frames.deinit(gpa);
         if (p.label) |l| gpa.free(l);
+    }
+
+    fn freeForms(d: *Doc) void {
+        for (d.forms.items) |f| d.gpa.free(f.content);
+        d.forms.clearRetainingCapacity();
     }
 
     fn freeLinks(gpa: Allocator, p: *Page) void {
@@ -170,6 +214,10 @@ pub const Doc = struct {
 
     pub fn deinit(d: *Doc) void {
         d.gstates.deinit(d.gpa);
+        for (d.shadings.items) |x| d.gpa.free(x.stops);
+        d.shadings.deinit(d.gpa);
+        d.freeForms();
+        d.forms.deinit(d.gpa);
         const gpa = d.gpa;
         for (d.pages.items) |*p| d.freePage(p);
         d.pages.deinit(gpa);
@@ -317,11 +365,21 @@ pub const Doc = struct {
     /// fill and no stroke fills in black.
     pub fn path(d: *Doc, pg: u32, ops: []const u8, st: PathStyle) Error!void {
         const p = try d.page(pg);
-        try p.content.appendSlice(d.gpa, "q\n");
-        if (st.fill_opacity != null or st.stroke_opacity != null or st.blend != null) {
-            const g = try d.gstate(p, .{ .fill = st.fill_opacity, .stroke = st.stroke_opacity, .blend = st.blend });
-            try d.out(p, "/{s}GS{d} gs\n", .{ d.prefix, g });
+        if (st.paint) |sh| {
+            // The shading fills the inside of the path as a clip.
+            try p.content.appendSlice(d.gpa, "q\n");
+            try d.pathState(p, st);
+            try p.content.appendSlice(d.gpa, ops);
+            try d.out(p, "{s} n\n/{s}Sh{d} sh\nQ\n", .{ if (st.evenodd) "W*" else "W", d.prefix, sh });
+            if (std.mem.indexOfScalar(u32, p.shadings_used.items, sh) == null) try p.shadings_used.append(d.gpa, sh);
+            if (st.stroke == null) return;
+            var rest = st;
+            rest.paint = null;
+            rest.fill = null;
+            return d.path(pg, ops, rest);
         }
+        try p.content.appendSlice(d.gpa, "q\n");
+        try d.pathState(p, st);
         const fill: ?Rgb = st.fill orelse if (st.stroke == null) .{ 0, 0, 0 } else null;
         if (fill) |c| try d.out(p, "{d:.3} {d:.3} {d:.3} rg\n", .{ c[0], c[1], c[2] });
         if (st.stroke) |c| try d.out(p, "{d:.3} {d:.3} {d:.3} RG\n", .{ c[0], c[1], c[2] });
@@ -342,6 +400,100 @@ pub const Doc = struct {
         else
             "S";
         try d.out(p, "{s}\nQ\n", .{op});
+    }
+
+    fn pathState(d: *Doc, p: *Page, st: PathStyle) Error!void {
+        if (st.fill_opacity != null or st.stroke_opacity != null or st.blend != null) {
+            const g = try d.gstate(p, .{ .fill = st.fill_opacity, .stroke = st.stroke_opacity, .blend = st.blend });
+            try d.out(p, "/{s}GS{d} gs\n", .{ d.prefix, g });
+        }
+    }
+
+    /// A shading for `PathStyle.paint`: the colors of `stops` between
+    /// two points (`radial` false) or two circles. The stops go in the
+    /// order of their offsets, and the colors before the first and after
+    /// the last are their own colors. `extend` paints on past each end.
+    pub fn addShading(d: *Doc, radial: bool, coords: [6]f32, stops: []const Stop, extend: [2]bool) Error!u32 {
+        const s = try d.gpa.dupe(Stop, stops);
+        errdefer d.gpa.free(s);
+        try d.shadings.append(d.gpa, .{ .radial = radial, .coords = coords, .stops = s, .extend = extend });
+        return @intCast(d.shadings.items.len - 1);
+    }
+
+    /// Starts a group (`mask` false) or a soft mask on page `pg`: the
+    /// drawing up to `end` goes in a form of its own. A group paints at
+    /// its end with `opacity` and `blend` over the page as one picture.
+    /// A mask at its end becomes the soft mask of the state of the page,
+    /// of its luminosity, or of its alpha with `alpha`, up to the next
+    /// `restore`.
+    pub fn begin(d: *Doc, pg: u32, mask: bool, opacity: ?f32, blend: ?u8, alpha: bool) Error!void {
+        const p = try d.page(pg);
+        try p.frames.append(d.gpa, .{ .mask = mask, .saved = p.content, .depth = p.depth, .opacity = opacity, .blend = blend, .alpha = alpha });
+        p.content = .empty;
+        p.depth = 0;
+    }
+
+    /// Ends the last `begin` of page `pg`, of the same kind.
+    pub fn end(d: *Doc, pg: u32, mask: bool) Error!void {
+        const p = try d.page(pg);
+        if (p.frames.items.len == 0 or p.frames.items[p.frames.items.len - 1].mask != mask) return error.NoGroup;
+        for (0..p.depth) |_| try p.content.appendSlice(d.gpa, "Q\n");
+        try d.forms.ensureUnusedCapacity(d.gpa, 1);
+        const f = p.frames.pop().?;
+        const fi: u32 = @intCast(d.forms.items.len);
+        d.forms.appendAssumeCapacity(.{ .page = pg, .content = p.content.toOwnedSlice(d.gpa) catch unreachable });
+        p.content = f.saved;
+        p.depth = f.depth;
+        if (mask) {
+            const g = try d.gstate(p, .{ .smask = fi, .alpha = f.alpha });
+            try d.out(p, "/{s}GS{d} gs\n", .{ d.prefix, g });
+            return;
+        }
+        try p.content.appendSlice(d.gpa, "q\n");
+        if (f.opacity != null or f.blend != null) {
+            const g = try d.gstate(p, .{ .fill = f.opacity, .stroke = f.opacity, .blend = f.blend });
+            try d.out(p, "/{s}GS{d} gs\n", .{ d.prefix, g });
+        }
+        try d.out(p, "/{s}Fm{d} Do\nQ\n", .{ d.prefix, fi });
+    }
+
+    /// Fails when a page has a group or a mask with no end.
+    fn checkFrames(d: *Doc) Error!void {
+        for (d.pages.items) |p| if (p.frames.items.len > 0) return error.OpenGroup;
+    }
+
+    /// Puts the shadings and the forms of page `pg` in the resources
+    /// `res`, and writes the forms with those resources. `form_first` is
+    /// the object of form 0.
+    fn formsAndShadings(d: *Doc, w: *Writer, pg: u32, p: Page, res: rd.Dict, form_first: u32) Error!rd.Dict {
+        var r = res;
+        if (p.shadings_used.items.len > 0) {
+            var sh = w.doc.resolve(r.get("Shading") orelse .null).dictOf() orelse rd.Dict{};
+            for (p.shadings_used.items) |x| sh = try rd.doc.dictWith(w.a, sh, try std.fmt.allocPrint(w.a, "{s}Sh{d}", .{ d.prefix, x }), try shadingDict(w, d.shadings.items[x]));
+            r = try rd.doc.dictWith(w.a, r, "Shading", .{ .dict = sh });
+        }
+        var any = false;
+        for (d.forms.items) |f| any = any or f.page == pg;
+        if (!any) return r;
+        var xo = w.doc.resolve(r.get("XObject") orelse .null).dictOf() orelse rd.Dict{};
+        for (d.forms.items, 0..) |f, i| if (f.page == pg) {
+            xo = try rd.doc.dictWith(w.a, xo, try std.fmt.allocPrint(w.a, "{s}Fm{d}", .{ d.prefix, i }), ref(form_first + @as(u32, @intCast(i))));
+        };
+        r = try rd.doc.dictWith(w.a, r, "XObject", .{ .dict = xo });
+        for (d.forms.items, 0..) |f, i| if (f.page == pg) {
+            var grp: DictB = .{ .a = w.a };
+            try grp.put("Type", pname("Group"));
+            try grp.put("S", pname("Transparency"));
+            try grp.put("CS", pname("DeviceRGB"));
+            var fd: DictB = .{ .a = w.a };
+            try fd.put("Type", pname("XObject"));
+            try fd.put("Subtype", pname("Form"));
+            try fd.put("BBox", try w.arr(&.{ .{ .int = 0 }, .{ .int = 0 }, real(p.width, 3), real(p.height, 3) }));
+            try fd.put("Group", grp.obj());
+            try fd.put("Resources", .{ .dict = r });
+            try w.stream(form_first + @as(u32, @intCast(i)), fd.done(), try w.a.dupe(u8, f.content));
+        };
+        return r;
     }
 
     /// The number of the graphics state `g`, used on page `p`.
@@ -511,8 +663,10 @@ pub const Doc = struct {
             p.fonts_used.clearRetainingCapacity();
             p.images_used.clearRetainingCapacity();
             p.gstates_used.clearRetainingCapacity();
+            p.shadings_used.clearRetainingCapacity();
             p.depth = 0;
         }
+        d.freeForms();
         for (d.fonts.items) |f| {
             @memset(f.used, false);
             var it = f.text.valueIterator();
@@ -559,6 +713,7 @@ pub const Doc = struct {
     /// links join its annotations. Each font with glyphs in use gets a
     /// new subset of the glyphs since the last time.
     pub fn flushInto(d: *Doc, doc: *rd.Document) Error!void {
+        try d.checkFrames();
         var any = false;
         for (d.pages.items) |p| if (p.ref != null and (p.content.items.len > 0 or p.links.items.len > 0)) {
             any = true;
@@ -571,7 +726,8 @@ pub const Doc = struct {
             font_nums[i] = try w.reserve(5);
             try d.writeFont(&w, f, font_nums[i]);
         };
-        for (d.pages.items) |*p| {
+        const form_first: u32 = if (d.forms.items.len > 0) try w.reserve(@intCast(d.forms.items.len)) else 0;
+        for (d.pages.items, 0..) |*p, pi| {
             if (p.content.items.len == 0 and p.links.items.len == 0) continue;
             const r = p.ref orelse continue;
             const cur = (doc.load(r) orelse continue).dictOf() orelse continue;
@@ -600,9 +756,10 @@ pub const Doc = struct {
             }
             if (p.gstates_used.items.len > 0) {
                 var gs = doc.resolve(res.get("ExtGState") orelse .null).dictOf() orelse rd.Dict{};
-                for (p.gstates_used.items) |g| gs = try rd.doc.dictWith(w.a, gs, try std.fmt.allocPrint(w.a, "{s}GS{d}", .{ d.prefix, g }), try gstateDict(w.a, d.gstates.items[g]));
+                for (p.gstates_used.items) |g| gs = try rd.doc.dictWith(w.a, gs, try std.fmt.allocPrint(w.a, "{s}GS{d}", .{ d.prefix, g }), try gstateDict(w.a, d.gstates.items[g], form_first));
                 res = try rd.doc.dictWith(w.a, res, "ExtGState", .{ .dict = gs });
             }
+            res = try d.formsAndShadings(&w, @intCast(pi), p.*, res, form_first);
             var parts: std.ArrayList(Obj) = .empty;
             try parts.append(w.a, .{ .ref = try w.newStream("q\n") });
             if (cur.get("Contents")) |c| switch (doc.resolve(c)) {
@@ -645,6 +802,7 @@ pub const Doc = struct {
     /// file, and its trailer. With `enc`, `csprng` gets the source of
     /// the IVs.
     fn build(d: *Doc, doc: *rd.Document, enc: ?Encrypt, csprng: *std.Random.DefaultCsprng) Error!Layout {
+        try d.checkFrames();
         var w: Writer = .{ .doc = doc, .a = doc.arena() };
         // An encrypted file has a random /ID, known before the objects:
         // the key of revision 4 depends on it.
@@ -668,6 +826,8 @@ pub const Doc = struct {
         next += 1;
         const outline_base = next;
         next += @intCast(d.outline.items.len);
+        const form_first = next;
+        next += @intCast(d.forms.items.len);
         var annot_next = next;
 
         var cat: DictB = .{ .a = w.a };
@@ -719,15 +879,16 @@ pub const Doc = struct {
             }
             if (p.gstates_used.items.len > 0) {
                 var gs: DictB = .{ .a = w.a };
-                for (p.gstates_used.items) |g| try gs.put(try std.fmt.allocPrint(w.a, "{s}GS{d}", .{ d.prefix, g }), try gstateDict(w.a, d.gstates.items[g]));
+                for (p.gstates_used.items) |g| try gs.put(try std.fmt.allocPrint(w.a, "{s}GS{d}", .{ d.prefix, g }), try gstateDict(w.a, d.gstates.items[g], form_first));
                 try res.put("ExtGState", gs.obj());
             }
+            const res_all = try d.formsAndShadings(&w, @intCast(i), p, res.done(), form_first);
             var pg: DictB = .{ .a = w.a };
             try pg.put("Type", pname("Page"));
             try pg.put("Parent", ref(2));
             try pg.put("MediaBox", try w.arr(&.{ .{ .int = 0 }, .{ .int = 0 }, real(p.width, 3), real(p.height, 3) }));
             try pg.put("Contents", ref(num + 1));
-            try pg.put("Resources", res.obj());
+            try pg.put("Resources", .{ .dict = res_all });
             if (p.links.items.len > 0) {
                 const annots = try w.a.alloc(Obj, p.links.items.len);
                 for (annots, 0..) |*x, k| x.* = ref(annot_next + @as(u32, @intCast(k)));
@@ -1146,12 +1307,69 @@ fn closed(a: Allocator, head: []const u8, p: Page) Error![]u8 {
     return out;
 }
 
-fn gstateDict(a: Allocator, g: GState) Error!Obj {
+fn gstateDict(a: Allocator, g: GState, form_first: u32) Error!Obj {
     var b: DictB = .{ .a = a };
     try b.put("Type", pname("ExtGState"));
     if (g.fill) |x| try b.put("ca", real(x, 3));
     if (g.stroke) |x| try b.put("CA", real(x, 3));
     if (g.blend) |x| try b.put("BM", pname(blend_modes[x]));
+    if (g.smask) |x| {
+        var m: DictB = .{ .a = a };
+        try m.put("Type", pname("Mask"));
+        try m.put("S", pname(if (g.alpha) "Alpha" else "Luminosity"));
+        try m.put("G", ref(form_first + x));
+        try b.put("SMask", m.obj());
+    }
+    return b.obj();
+}
+
+/// A shading of type 2 or 3 with its stops as a function of type 2 for
+/// two stops, or of type 3 that stitches one of type 2 for each pair.
+fn shadingDict(w: *Writer, sh: Shading) Error!Obj {
+    var stops: std.ArrayList(Stop) = .empty;
+    if (sh.stops[0].offset > 0) try stops.append(w.a, .{ .offset = 0, .color = sh.stops[0].color });
+    try stops.appendSlice(w.a, sh.stops);
+    const last = sh.stops[sh.stops.len - 1];
+    if (last.offset < 1) try stops.append(w.a, .{ .offset = 1, .color = last.color });
+    const s = stops.items;
+    const pair = struct {
+        fn f(wr: *Writer, a: Stop, b: Stop) Error!Obj {
+            var fd: DictB = .{ .a = wr.a };
+            try fd.put("FunctionType", .{ .int = 2 });
+            try fd.put("Domain", try wr.arr(&.{ .{ .int = 0 }, .{ .int = 1 } }));
+            try fd.put("C0", try wr.arr(&.{ real(a.color[0], 4), real(a.color[1], 4), real(a.color[2], 4) }));
+            try fd.put("C1", try wr.arr(&.{ real(b.color[0], 4), real(b.color[1], 4), real(b.color[2], 4) }));
+            try fd.put("N", .{ .int = 1 });
+            return fd.obj();
+        }
+    }.f;
+    var func: Obj = undefined;
+    if (s.len == 2) {
+        func = try pair(w, s[0], s[1]);
+    } else {
+        const fs = try w.a.alloc(Obj, s.len - 1);
+        const bounds = try w.a.alloc(Obj, s.len - 2);
+        const encode = try w.a.alloc(Obj, 2 * (s.len - 1));
+        for (fs, 0..) |*x, i| x.* = try pair(w, s[i], s[i + 1]);
+        for (bounds, 0..) |*x, i| x.* = real(s[i + 1].offset, 4);
+        for (encode, 0..) |*x, i| x.* = .{ .int = @intCast(i % 2) };
+        var fd: DictB = .{ .a = w.a };
+        try fd.put("FunctionType", .{ .int = 3 });
+        try fd.put("Domain", try w.arr(&.{ .{ .int = 0 }, .{ .int = 1 } }));
+        try fd.put("Functions", .{ .array = fs });
+        try fd.put("Bounds", .{ .array = bounds });
+        try fd.put("Encode", .{ .array = encode });
+        func = fd.obj();
+    }
+    const n: usize = if (sh.radial) 6 else 4;
+    const coords = try w.a.alloc(Obj, n);
+    for (coords, 0..) |*x, i| x.* = real(sh.coords[i], 3);
+    var b: DictB = .{ .a = w.a };
+    try b.put("ShadingType", .{ .int = if (sh.radial) 3 else 2 });
+    try b.put("ColorSpace", pname("DeviceRGB"));
+    try b.put("Coords", .{ .array = coords });
+    try b.put("Function", func);
+    try b.put("Extend", try w.arr(&.{ .{ .boolean = sh.extend[0] }, .{ .boolean = sh.extend[1] } }));
     return b.obj();
 }
 

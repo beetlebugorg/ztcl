@@ -28,7 +28,7 @@ command ztcl::pdf {
         set rd [ztcl::pdf open $file]
     }
     synopsis {ztcl::pdf SUBCOMMAND ?ARG ...?}
-    summary {Makes a PDF document with pages, text in embedded TrueType fonts, paths, clips, transforms, opacity, images, links, an outline, and the document information, and reads the objects, pages, and streams of a PDF file.}
+    summary {Makes a PDF document with pages, text in embedded TrueType fonts, paths, clips, transforms, gradients, transparency, images, links, an outline, and the document information, and reads the objects, pages, and streams of a PDF file.}
     description {
         Makes PDF 1.7 files in memory. A script makes a document with `create`, adds fonts, pages, and images, draws on the pages, and gets the bytes of the file with `bytes`. Load the module with `package require ztcl::pdf`.
 
@@ -54,8 +54,8 @@ command ztcl::pdf {
     example {string range [ztcl::pdf bytes $doc] 0 7} %PDF-1.7
     example {ztcl::pdf pages $doc} 1
     example {ztcl::pdf pages $rd} 2
-    error {ztcl::pdf crea} {unknown subcommand "crea": must be bytes, clip, create, delete, dest, extract, font, get, image, info, insert, line, link, measure, metadata, move, new, open, outline, page, pageinfo, pages, pageset, path, place, rect, remove, restore, save, search, set, status, stream, text, or transform} {TCL LOOKUP SUBCOMMAND crea} -note {A subcommand has no short form.}
-    error {ztcl::pdf} {wrong # args: should be "ztcl::pdf create|open|font|page|text|measure|rect|line|path|save|restore|transform|clip|image|place|link|dest|outline|info|bytes|pages|pageinfo|status|get|stream|extract|search|set|new|insert|remove|move|pageset|metadata|delete ?arg ...?"} {TCL WRONGARGS}
+    error {ztcl::pdf crea} {unknown subcommand "crea": must be bytes, clip, create, delete, dest, extract, font, get, group, image, info, insert, line, link, mask, measure, metadata, move, new, open, outline, page, pageinfo, pages, pageset, path, place, rect, remove, restore, save, search, set, shading, status, stream, text, or transform} {TCL LOOKUP SUBCOMMAND crea} -note {A subcommand has no short form.}
+    error {ztcl::pdf} {wrong # args: should be "ztcl::pdf create|open|font|page|text|measure|rect|line|path|save|restore|transform|clip|shading|group|mask|image|place|link|dest|outline|info|bytes|pages|pageinfo|status|get|stream|extract|search|set|new|insert|remove|move|pageset|metadata|delete ?arg ...?"} {TCL WRONGARGS}
     error {ztcl::pdf pages nodoc} {can not find document "nodoc"} {ZTCL PDF HANDLE}
     error {ztcl::pdf dest $rd top 0 1 1} {the document "pdf2" is in the form of a file, and the command needs a document of create that no command of open changed} {ZTCL PDF READONLY}
 
@@ -349,15 +349,15 @@ command ztcl::pdf {
 
     subcommand path {
         since 1.0.0-beta.17
-        synopsis {ztcl::pdf path DOC PAGE DATA ?-fill RGB? ?-stroke RGB? ?-width W? ?-cap CAP? ?-join JOIN? ?-miter LIMIT? ?-dash LIST? ?-dashoffset N? ?-rule RULE? ?-opacity A? ?-fillopacity A? ?-strokeopacity A? ?-blend MODE?}
+        synopsis {ztcl::pdf path DOC PAGE DATA ?-fill RGB? ?-stroke RGB? ?-width W? ?-cap CAP? ?-join JOIN? ?-miter LIMIT? ?-dash LIST? ?-dashoffset N? ?-rule RULE? ?-opacity A? ?-fillopacity A? ?-strokeopacity A? ?-blend MODE? ?-paint SHADING?}
         summary {Fills or strokes a path of SVG path data on a page.}
         description {
             DATA is the path data of SVG: the commands `M`, `L`, `H`, `V`, `C`, `S`, `Q`, `T`, `A`, and `Z`, and their relative forms in lower case. The points are in the coordinates of the page, with y up, through the matrix of `transform`. A quadratic curve and an arc go into the file as cubic curves of the same shape.
 
-            The path fills with `-fill`, strokes with `-stroke`, or does both, with the fill under the stroke. With neither, it fills in black. Each option holds for this path only: the path is drawn between `q` and `Q`. An empty DATA draws nothing.
+            The path fills with `-fill` or with a gradient of `-paint`, strokes with `-stroke`, or does both, with the fill under the stroke. With none of them, it fills in black. Each option holds for this path only: the path is drawn between `q` and `Q`. An empty DATA draws nothing.
         }
         returns {An empty string.}
-        see {{ztcl::pdf clip} {ztcl::pdf transform} {ztcl::pdf rect}}
+        see {{ztcl::pdf clip} {ztcl::pdf transform} {ztcl::pdf shading} {ztcl::pdf rect}}
         argument DOC {
             type handle
             summary {A document of `create` or of `open`.}
@@ -376,7 +376,7 @@ command ztcl::pdf {
         error {ztcl::pdf path $doc $page {M 72 72 L 200}} {the path data is not valid at index 13} {ZTCL PDF PATH}
         error {ztcl::pdf path $doc $page {L 72 72}} {the path data is not valid at index 0} {ZTCL PDF PATH} -note {A path starts with a move.}
         error {ztcl::pdf path $doc $page {M 1e9 0}} {a number of the path data at index 7 is outside the range of a PDF} {ZTCL PDF NUMBER}
-        error {ztcl::pdf path $doc $page} {wrong # args: should be "ztcl::pdf path doc page data ?-fill rgb? ?-stroke rgb? ?-width w? ?-cap butt|round|square? ?-join miter|round|bevel? ?-miter limit? ?-dash list? ?-dashoffset n? ?-rule nonzero|evenodd? ?-opacity a? ?-fillopacity a? ?-strokeopacity a? ?-blend mode?"} {TCL WRONGARGS}
+        error {ztcl::pdf path $doc $page} {wrong # args: should be "ztcl::pdf path doc page data ?-fill rgb? ?-stroke rgb? ?-width w? ?-cap butt|round|square? ?-join miter|round|bevel? ?-miter limit? ?-dash list? ?-dashoffset n? ?-rule nonzero|evenodd? ?-opacity a? ?-fillopacity a? ?-strokeopacity a? ?-blend mode? ?-paint shading?"} {TCL WRONGARGS}
         error {ztcl::pdf path $doc 5 {M 0 0}} {there is no page 5} {ZTCL PDF INDEX}
         option -fill {
             value RGB
@@ -500,6 +500,14 @@ command ztcl::pdf {
             values {normal multiply screen overlay darken lighten color-dodge color-burn hard-light soft-light difference exclusion hue saturation color luminosity}
             example {ztcl::pdf path $doc $page {M 380 480 h 100 v 100 h -100 z} -fill {1 1 0} -blend multiply} {}
             error {ztcl::pdf path $doc $page {M 0 0} -blend Multiply} {bad blend "Multiply": must be normal, multiply, screen, overlay, darken, lighten, color-dodge, color-burn, hard-light, soft-light, difference, exclusion, hue, saturation, color, or luminosity} {TCL LOOKUP INDEX blend Multiply}
+        }
+        option -paint {
+            value SHADING
+            type integer
+            summary {A gradient of `shading` that fills the path.}
+            description {The number of a shading of the document. It fills the inside of the path in place of `-fill`, with `-rule` and `-fillopacity`. A stroke of `-stroke` goes over it.}
+            example {ztcl::pdf path $doc $page {M 72 200 h 200 v 50 h -200 z} -paint [ztcl::pdf shading $doc -coords {72 0 272 0} -stops {0 {0 0 0} 1 {1 1 1}}] -stroke {0 0 0}} {}
+            error {ztcl::pdf path $doc $page {M 0 0} -paint 99} {there is no shading 99} {ZTCL PDF INDEX}
         }
     }
 
@@ -632,6 +640,141 @@ command ztcl::pdf {
         example {ztcl::pdf image $doc $png} {1 510 660}
         error {ztcl::pdf image $doc abc} {the image is not a valid PNG or JPEG file} {ZTCL PDF IMAGE}
         error {ztcl::pdf image $doc} {wrong # args: should be "ztcl::pdf image doc bytes"} {TCL WRONGARGS}
+    }
+
+    subcommand shading {
+        since 1.0.0-beta.17
+        synopsis {ztcl::pdf shading DOC ?-type TYPE? -coords LIST -stops LIST ?-extend LIST?}
+        summary {Makes a linear or a radial gradient for `path -paint`.}
+        description {
+            A `linear` shading goes from the point x0, y0 to the point x1, y1 of `-coords`, with the colors of `-stops` across the lines at a right angle to it. A `radial` shading goes from the circle x0, y0, r0 to the circle x1, y1, r1. The coordinates are those of the page where a path paints with it, through the matrix of `transform` at that place.
+
+            The result is the number of the shading in the document, from 0. One shading can paint many paths on many pages. A stop has no opacity: give the path `-fillopacity`, or put it under a `mask`.
+        }
+        returns {The number of the shading.}
+        see {{ztcl::pdf path} {ztcl::pdf mask}}
+        argument DOC {
+            type handle
+            summary {A document of `create` or of `open`.}
+        }
+        example {string is integer [ztcl::pdf shading $doc -coords {72 0 272 0} -stops {0 {1 0 0} 1 {0 0 1}}]} 1
+        example {ztcl::pdf path $doc $page {M 72 72 h 200 v 100 h -200 z} -paint [ztcl::pdf shading $doc -coords {72 0 272 0} -stops {0 {1 0 0} 0.5 {1 1 0} 1 {0 0 1}}]} {}
+        error {ztcl::pdf shading $doc -coords {0 0 1 1} -extend {1 1}} {a shading needs -coords and -stops} {ZTCL PDF SHADING}
+        error {ztcl::pdf shading $doc} {wrong # args: should be "ztcl::pdf shading doc ?-type linear|radial? -coords list -stops list ?-extend list?"} {TCL WRONGARGS}
+        option -type {
+            value TYPE
+            type word
+            default linear
+            summary {A gradient along a line, or between two circles.}
+            description {A `linear` shading has the colors in bands at a right angle to its line, as `linearGradient` of SVG. A `radial` shading has them in circles, as `radialGradient` of SVG.}
+            choice linear {Shading type 2 of PDF: between two points.}
+            choice radial {Shading type 3 of PDF: between two circles.}
+            example {ztcl::pdf path $doc $page {M 300 300 a 50 50 0 1 1 100 0 a 50 50 0 1 1 -100 0 z} -paint [ztcl::pdf shading $doc -type radial -coords {350 300 0 350 300 50} -stops {0 {1 1 1} 1 {0 0.4 0}}]} {}
+            error {ztcl::pdf shading $doc -type conic -coords {0 0 1 1} -stops {0 {0 0 0}}} {bad type "conic": must be linear or radial} {TCL LOOKUP INDEX type conic}
+        }
+        option -coords {
+            value LIST
+            type {list of numbers}
+            summary {The two points or the two circles.}
+            description {`x0 y0 x1 y1` for a `linear` shading, and `x0 y0 r0 x1 y1 r1` for a `radial` one, with each radius 0 or more. Offset 0 of `-stops` is at the first, and offset 1 at the second.}
+            example {string is integer [ztcl::pdf shading $doc -type radial -coords {0 0 0 0 0 10} -stops {0 {1 1 1} 1 {0 0 0}}]} 1
+            error {ztcl::pdf shading $doc -coords {0 0 1} -stops {0 {0 0 0}}} {the -coords of a linear shading are x0 y0 x1 y1} {ZTCL PDF SHADING}
+            error {ztcl::pdf shading $doc -type radial -coords {0 0 -1 0 0 1} -stops {0 {0 0 0}}} {a radius is 0 or more} {ZTCL PDF SHADING}
+        }
+        option -stops {
+            value LIST
+            type {list of offsets and colors}
+            summary {The colors of the gradient and where they are.}
+            description {An offset from 0 to 1 and a color of 3 numbers from 0 to 1 for each stop, from 1 to 64 stops, with the offsets in order. Two stops at the same offset make a hard edge. Before the first stop the color is the one of the first, and after the last the one of the last.}
+            example {string is integer [ztcl::pdf shading $doc -coords {0 0 100 0} -stops {0 {1 0 0} 0.5 {1 0 0} 0.5 {0 0 1} 1 {0 0 1}}]} 1 -note {A hard edge in the middle.}
+            error {ztcl::pdf shading $doc -coords {0 0 1 1} -stops {0.5 {0 0 0} 0.25 {1 1 1}}} {-stops is a list of an offset from 0 to 1 and a color for each stop, from 1 to 64 stops, with offsets in order} {ZTCL PDF SHADING}
+        }
+        option -extend {
+            value LIST
+            type {list of 2 booleans}
+            default {1 1}
+            summary {Whether the gradient paints on past each end.}
+            description {Two booleans: before the start, and after the end. Past an end that does not extend, the shading paints nothing.}
+            example {string is integer [ztcl::pdf shading $doc -coords {0 0 100 0} -stops {0 {1 0 0} 1 {0 0 1}} -extend {0 0}]} 1
+            error {ztcl::pdf shading $doc -coords {0 0 1 1} -stops {0 {0 0 0}} -extend 1} {-extend is a list of 2 booleans: before the start and after the end} {ZTCL PDF SHADING}
+        }
+    }
+
+    subcommand group {
+        since 1.0.0-beta.17
+        synopsis {ztcl::pdf group DOC PAGE begin ?-opacity A? ?-blend MODE?}
+        synopsis {ztcl::pdf group DOC PAGE end}
+        summary {Draws a part of a page as one picture with an opacity and a blend mode.}
+        description {
+            The drawing on the page from `begin` to `end` goes in a transparency group: a form of its own, which `end` paints on the page with `-opacity` and `-blend`. So two shapes of the group that overlap do not show each other through, as they do with an opacity on each one. Groups and masks nest. `bytes` and the commands of `open` fail while a page has a group or a mask with no end.
+        }
+        returns {An empty string.}
+        see {{ztcl::pdf mask} {ztcl::pdf path}}
+        argument DOC {
+            type handle
+            summary {A document of `create` or of `open`.}
+        }
+        argument PAGE {
+            type integer
+            summary {A page number of the document.}
+        }
+        example {ztcl::pdf group $doc $page begin -opacity 0.5; ztcl::pdf rect $doc $page 72 72 100 100 -fill {1 0 0}; ztcl::pdf rect $doc $page 122 122 100 100 -fill {0 0 1}; ztcl::pdf group $doc $page end} {}
+        error {ztcl::pdf group $doc $page end} {the page 0 has no group to end} {ZTCL PDF STATE}
+        error {ztcl::pdf group $doc $page start} {bad action "start": must be begin or end} {TCL LOOKUP INDEX action start}
+        error {ztcl::pdf group $doc $page} {wrong # args: should be "ztcl::pdf group doc page begin|end ?-opacity a? ?-blend mode?"} {TCL WRONGARGS}
+        option -opacity {
+            value A
+            type {number from 0 to 1}
+            default 1
+            summary {The opacity of the group as a whole.}
+            description {0 is clear and 1 is solid.}
+            example {ztcl::pdf group $doc $page begin -opacity 0.25; ztcl::pdf group $doc $page end} {}
+            error {ztcl::pdf group $doc $page begin -opacity 3} {an opacity is a number from 0 to 1} {ZTCL PDF NUMBER}
+        }
+        option -blend {
+            value MODE
+            type word
+            default normal
+            summary {How the group mixes with the colors under it.}
+            description {A blend mode, as `-blend` of `path`.}
+            values {normal multiply screen overlay darken lighten color-dodge color-burn hard-light soft-light difference exclusion hue saturation color luminosity}
+            example {ztcl::pdf group $doc $page begin -blend multiply; ztcl::pdf group $doc $page end} {}
+            error {ztcl::pdf group $doc $page begin -blend mix} {bad blend "mix": must be normal, multiply, screen, overlay, darken, lighten, color-dodge, color-burn, hard-light, soft-light, difference, exclusion, hue, saturation, color, or luminosity} {TCL LOOKUP INDEX blend mix}
+        }
+    }
+
+    subcommand mask {
+        since 1.0.0-beta.17
+        synopsis {ztcl::pdf mask DOC PAGE begin ?-type TYPE?}
+        synopsis {ztcl::pdf mask DOC PAGE end}
+        summary {Makes a soft mask from a drawing, for the drawing that comes after it.}
+        description {
+            The drawing on the page from `begin` to `end` makes the mask, and does not show. After `end` the drawing on the page shows as much as the mask at each point: fully where the mask is white (or solid, with `-type alpha`), and not at all where it is black (or clear). The mask holds up to the `restore` of a `save`, so put a `save` before the `begin`. A gradient in the mask fades the drawing.
+        }
+        returns {An empty string.}
+        see {{ztcl::pdf group} {ztcl::pdf shading} {ztcl::pdf save}}
+        argument DOC {
+            type handle
+            summary {A document of `create` or of `open`.}
+        }
+        argument PAGE {
+            type integer
+            summary {A page number of the document.}
+        }
+        example {ztcl::pdf save $doc $page; ztcl::pdf mask $doc $page begin; ztcl::pdf path $doc $page {M 72 400 h 200 v 100 h -200 z} -paint [ztcl::pdf shading $doc -coords {72 0 272 0} -stops {0 {1 1 1} 1 {0 0 0}}]; ztcl::pdf mask $doc $page end; ztcl::pdf rect $doc $page 72 400 200 100 -fill {0.5 0 0.5}; ztcl::pdf restore $doc $page} {} -note {A rectangle that fades from left to right.}
+        error {ztcl::pdf mask $doc $page end} {the page 0 has no mask to end} {ZTCL PDF STATE}
+        error {ztcl::pdf mask $doc $page} {wrong # args: should be "ztcl::pdf mask doc page begin|end ?-type luminosity|alpha?"} {TCL WRONGARGS}
+        option -type {
+            value TYPE
+            type word
+            default luminosity
+            summary {Whether the mask is of the brightness or of the opacity of its drawing.}
+            description {With `luminosity` white shows and black hides, and a place with no drawing hides. With `alpha` the opacity of the drawing of the mask is the opacity of the drawing after it, and its colors do not count.}
+            choice luminosity {Of the brightness of the drawing.}
+            choice alpha {Of the opacity of the drawing.}
+            example {ztcl::pdf save $doc $page; ztcl::pdf mask $doc $page begin -type alpha; ztcl::pdf mask $doc $page end; ztcl::pdf restore $doc $page} {}
+            error {ztcl::pdf mask $doc $page begin -type red} {bad type "red": must be luminosity or alpha} {TCL LOOKUP INDEX type red}
+        }
     }
 
     subcommand place {
@@ -986,7 +1129,7 @@ command ztcl::pdf {
         example {set d [ztcl::pdf create]; ztcl::pdf delete $d} {}
         example {catch {ztcl::pdf pages $d}} 1
         error {ztcl::pdf delete nodoc} {can not find document "nodoc"} {ZTCL PDF HANDLE}
-        error {ztcl::pdf delete} {wrong # args: should be "ztcl::pdf create|open|font|page|text|measure|rect|line|path|save|restore|transform|clip|image|place|link|dest|outline|info|bytes|pages|pageinfo|status|get|stream|extract|search|set|new|insert|remove|move|pageset|metadata|delete ?arg ...?"} {TCL WRONGARGS}
+        error {ztcl::pdf delete} {wrong # args: should be "ztcl::pdf create|open|font|page|text|measure|rect|line|path|save|restore|transform|clip|shading|group|mask|image|place|link|dest|outline|info|bytes|pages|pageinfo|status|get|stream|extract|search|set|new|insert|remove|move|pageset|metadata|delete ?arg ...?"} {TCL WRONGARGS}
     }
 
     subcommand open {

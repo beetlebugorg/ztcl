@@ -1,0 +1,1 @@
+- **Added:** `ztcl::pdf shading` makes linear and radial gradients for `path -paint`, `ztcl::pdf group` draws a part of a page as one picture with an opacity and a blend mode, and `ztcl::pdf mask` makes a soft mask from a drawing (#1568).
