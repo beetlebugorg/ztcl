@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: BSD-2-Clause
 #
-# The ports of the examples of the command reference to C, Zig, Go, and
-# Rust (ztcl#2047). For each entry of docs/reference/, a port is a short
+# The ports of the examples of the command reference to C, Zig, Go, Rust,
+# and JavaScript (ztcl#2047). For each entry of docs/reference/, a port is a short
 # program that runs the examples of the entry through the API of its
 # language, as tools/refdoc.tcl check runs them in the `ztcl` program:
 # one interpreter of Tcl 9.1 for each group of examples (the command and
@@ -16,9 +16,11 @@
 # - ports.json: for each entry, the code of each language, or `skip` with
 #   the reason why the generator cannot write a port (a flag of the
 #   `ztcl` program that the API of a language does not have);
-# - all/main.c, all/main.zig, all/main.go, all/main.rs: one program of
-#   each language with the code of every port, after a line `== NAME`;
-# - expected.txt: the output that each program of all/ must print;
+# - all/main.c, all/main.zig, all/main.go, all/main.rs, all/main.mjs: one
+#   program of each language with the code of every port, after a line
+#   `== NAME`;
+# - expected.txt: the output that each program of all/ must print, and
+#   expected-js.txt the one of all/main.mjs;
 # - skips.tsv: each entry with no port, and the reason, one to a line.
 #   tools/docs/ports-pending.tcl compares it with the list of the entries
 #   that wait for a port, tools/docs/ports-pending.tsv (ztcl#2049).
@@ -26,14 +28,25 @@
 # tools/docs/ports-check.tcl builds and runs the programs of all/. The C
 # API is include/ztcl.h, the Go binding bindings/go/ztcl, the Rust binding
 # bindings/rust/ztcl, and the Zig API the module ztcl (docs/embedding.md).
-# The flags `--allow file`, `--allow channels`, and `--root .` become the
-# root folder of the API (ztcl_set_root): the folder where the port runs.
+# The flags `--allow NAME` become ztcl_allow, and `--root .` the root
+# folder of the API (ztcl_set_root): the folder where the port runs.
+#
+# The JavaScript port runs on the module of npm, @beetlebug/ztcl
+# (web/ztcl.mjs and ztcl.wasm), in Node.js. The WebAssembly build reaches
+# nothing of the host, so an entry has a JavaScript port only when no
+# group needs a capability or the root folder; ports.json has no key js
+# for the others, until the binding of Node.js (ztcl#2073).
 
 source [file join [file dirname [file dirname [info script]]] refdoc.tcl]
 
 namespace eval ports {
     # The Tcl level of the ports: the shell of the pages runs 9.1.
     variable level 9.1
+    # The commands that the WebAssembly build of the JavaScript port does
+    # not have (docs/webassembly.md): the coroutines, and the modules that
+    # the build leaves out. An entry that runs one has no JavaScript port.
+    variable wasm_missing {coroutine yield yieldto coroinject coroprobe
+        tcl::unsupported::corotype tcl::unsupported::inject ztcl::crypto ztcl::probe}
 }
 
 # TEXT as a string literal of C, Zig, Go, and Rust: the four languages
@@ -173,6 +186,22 @@ proc ports::group_go {g} {
     append b "\t\tin.Close()\n\t\}\n"
 }
 
+# The code of the group G in JavaScript, or an error when the WebAssembly
+# build cannot run it.
+proc ports::group_js {g} {
+    variable wasm_missing
+    if {[dict get $g root] || [dict get $g caps] ne ""} { return -code error "needs the host" }
+    foreach s [list [dict get $g setup] {*}[dict get $g scripts]] {
+        set re {(?:^|[\s\[;])(}
+        append re [join $wasm_missing |] {)(?:[\s\];]|$)}
+        if {[regexp $re $s - cmd]} { return -code error "needs $cmd" }
+    }
+    set b "\{\n  const tcl = await Interp.create(\{ tcl: [lit [dict get $g level]] \});\n"
+    if {[set s [string trim [dict get $g setup]]] ne ""} { append b "  tcl.eval([lit $s]);\n" }
+    foreach s [dict get $g scripts] { append b "  run(tcl, [lit $s]);\n" }
+    append b "  tcl.close();\n\}\n"
+}
+
 proc ports::group_rust {g} {
     set b "    \{\n        let mut it = ztcl::Interp::new().unwrap();\n        it.set_output(Some(Box::new(std::io::stdout())));\n        it.set_error_output(Some(Box::new(std::io::stderr())));\n"
     append b "        it.set_tcl_version([lit [dict get $g level]]).unwrap();\n"
@@ -195,6 +224,7 @@ proc ports::mark {lang bodies name} {
         zig { return "    try out.interface.print(\"\{s\}\\n\", .\{[lit "== $name"]\});\n    try enter($dir);\n" }
         go { return "\tfmt.Println([lit "== $name"])\n\tenter($dir)\n" }
         rust { return "    println!(\"\{\}\", [lit "== $name"]);\n    enter($dir);\n" }
+        js { return "process.stdout.write([lit "== $name\n"]);\n" }
     }
 }
 
@@ -275,6 +305,14 @@ proc ports::program_rust {bodies} {
     append p "\}\n"
 }
 
+proc ports::program_js {bodies} {
+    set p "import \{ Interp \} from \"@beetlebug/ztcl\";\n\n"
+    append p "// Runs a script and prints its output and its result, or the message of\n// its error.\n"
+    append p "function run(tcl, script) \{\n  const r = tcl.eval(script);\n  process.stdout.write(r.output + (r.ok ? \"\" : \"error: \") + r.result + \"\\n\");\n\}\n\n"
+    foreach {name body} $bodies { append p [mark js $bodies $name] $body }
+    return $p
+}
+
 proc ports::write {path text} {
     file mkdir [file dirname $path]
     set f [open $path w]
@@ -285,8 +323,10 @@ proc ports::write {path text} {
 
 proc ports::main {out} {
     set json {}
-    set all {c {} zig {} go {} rust {}}
+    set all {c {} zig {} go {} rust {} js {}}
     set expected ""
+    set expected_js ""
+    set njs 0
     set nports 0
     set nskip 0
     set skips ""
@@ -304,17 +344,25 @@ proc ports::main {out} {
             lappend entry $lang [refdoc::jstr [program_$lang [list $name $body]]]
             dict lappend all $lang $name $body
         }
+        set text [join [lmap g $groups { dict get $g expected }] ""]
+        if {![catch {join [lmap g $groups { group_js $g }] ""} body]} {
+            lappend entry js [refdoc::jstr [program_js [list $name $body]]]
+            dict lappend all js $name $body
+            append expected_js "== $name\n" $text
+            incr njs
+        }
         lappend json $name [refdoc::jobj {*}$entry]
-        append expected "== $name\n" [join [lmap g $groups { dict get $g expected }] ""]
+        append expected "== $name\n" $text
         incr nports
     }
     write [file join $out ports.json] [refdoc::jobj {*}$json]
-    foreach {lang ext} {c c zig zig go go rust rs} {
+    foreach {lang ext} {c c zig zig go go rust rs js mjs} {
         write [file join $out all main.$ext] [program_$lang [dict get $all $lang]]
     }
     write [file join $out expected.txt] $expected
+    write [file join $out expected-js.txt] $expected_js
     write [file join $out skips.tsv] $skips
-    puts "ports: $nports entries with ports, $nskip with none, in $out"
+    puts "ports: $nports entries with ports, $njs of them in JavaScript, $nskip with none, in $out"
 }
 
 if {[info exists argv0] && [file normalize $argv0] eq [file normalize [info script]]} {
