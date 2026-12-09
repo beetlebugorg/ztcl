@@ -32,13 +32,13 @@ WebAssembly and WASI have only the folder in a root folder, `/.local/share/NAME`
 
 ## Commands
 
-<!-- commands: ztcl::appdata -->
+[//]: # (commands ztcl::appdata)
 
 | Command | Description |
 |---|---|
 | [`ztcl::appdata NAME`](https://beetlebug.org/ztcl/reference/ztcl-appdata/) | Gives the data folder of an app for the user, with no env capability. |
 
-<!-- end commands -->
+[//]: # (end commands)
 
 ## Errors
 

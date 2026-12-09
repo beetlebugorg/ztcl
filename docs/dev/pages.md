@@ -35,12 +35,16 @@ together, and a complete example. It has these parts, in this order:
    units, the event loop, the limits. A section explains an idea, not
    one command.
 6. `## Commands`: the table of the commands. `tools/refdoc.tcl tables`
-   writes it between the two comments of the page:
+   writes it between two lines of the page that Markdown shows as
+   nothing:
 
    ```markdown
-   <!-- commands: ztcl::NAME -->
-   <!-- end commands -->
+   [//]: # (commands ztcl::NAME)
+   [//]: # (end commands)
    ```
+
+   An HTML comment does not work here: Flight Manual reads a comment
+   line as a directive of the next code block.
 
    Each row has the synopsis, as a link to the page of the subcommand
    in the reference, and its summary. Do not edit the table: change the

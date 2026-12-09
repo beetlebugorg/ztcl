@@ -44,7 +44,7 @@ With `-api messages`, the requests have `messages` with `tool_use` and `tool_res
 
 ## Commands
 
-<!-- commands: ztcl::agent -->
+[//]: # (commands ztcl::agent)
 
 | Command | Description |
 |---|---|
@@ -55,7 +55,7 @@ With `-api messages`, the requests have `messages` with `tool_use` and `tool_res
 | [`ztcl::agent schema SCHEMA`](https://beetlebug.org/ztcl/reference/ztcl-agent/schema/) | Gives the JSON schema of a result schema. |
 | [`ztcl::agent post URL HEADERS BODY`](https://beetlebug.org/ztcl/reference/ztcl-agent/post/) | Sends one HTTP/1.1 POST of a JSON body. |
 
-<!-- end commands -->
+[//]: # (end commands)
 
 ## Errors
 
