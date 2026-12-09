@@ -1,0 +1,54 @@
+# The structure of the pages
+
+Each page of the site has a kind, and each kind has one structure. A
+fact has one place: a page links to the place of a fact, and does not
+copy it. A generated part comes from a structured source, and a check
+fails when the page and the source differ.
+
+## The kinds
+
+| Kind | Source | Written by |
+|---|---|---|
+| Command reference | `docs/reference/*.tcl` | `tools/refdoc.tcl`: generated |
+| Module page | `docs/modules/NAME.md` | a person, with generated tables |
+| Guide | `docs/*.md` | a person |
+| Course lesson | `docs/learn/` | a person |
+
+## The command reference
+
+The reference has the details of each command and subcommand: the
+synopsis, the summary, the description, each argument and option, the
+return value, the errors, and the examples. Each detail of a command is
+in its entry, and nowhere else. The format is in
+[reference.md](reference.md).
+
+## A module page
+
+A module page explains a module: what it is for, how its parts work
+together, and a complete example. It has these parts, in this order:
+
+1. The heading `# Module ztcl::NAME`.
+2. One paragraph: what the module does, and what it is for.
+3. A note on the builds that have the module, when not each build has it.
+4. A complete example that runs, with its output.
+5. The sections that explain the ideas of the module: the handles, the
+   units, the event loop, the limits. A section explains an idea, not
+   one command.
+6. `## Commands`: the table of the commands. `tools/refdoc.tcl tables`
+   writes it between the two comments of the page:
+
+   ```markdown
+   <!-- commands: ztcl::NAME -->
+   <!-- end commands -->
+   ```
+
+   Each row has the synopsis, as a link to the page of the subcommand
+   in the reference, and its summary. Do not edit the table: change the
+   reference, and run `tools/refdoc.tcl tables`. The check
+   `module-tables` fails when a table differs from the reference.
+7. `## Errors`: the error codes of the module and their meaning.
+8. `## See also`: the guides and the other modules.
+
+A module page has no section for each command, such as `### parse`: the
+options, the arguments, and the errors of a command go in its entry of
+the reference.

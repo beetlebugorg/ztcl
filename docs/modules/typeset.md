@@ -27,6 +27,8 @@ whole paragraph.
 
 Each command links to its page in the command reference, with each option, the errors, and the examples.
 
+<!-- commands: ztcl::typeset -->
+
 | Command | Description |
 |---|---|
 | [`ztcl::typeset break TEXT -width W ?OPTION VALUE ...?`](https://beetlebug.org/ztcl/reference/ztcl-typeset/break/) | Breaks a paragraph into lines and gives each line with the x position of each word. |
@@ -39,6 +41,8 @@ Each command links to its page in the command reference, with each option, the e
 | [`ztcl::typeset font measure FONT SIZE STRING`](https://beetlebug.org/ztcl/reference/ztcl-typeset/font-measure/) | Gives the width of a string in a font, in points. |
 | [`ztcl::typeset markdown DOC TEXT -fonts FONTS ?-style STYLE? ?-run PREFIX?`](https://beetlebug.org/ztcl/reference/ztcl-typeset/markdown/) | Lays out Markdown text into new pages of a PDF document and gives a dict of counts. |
 | [`ztcl::typeset book DOC CHAPTERS -fonts FONTS ?-style STYLE? ?-run PREFIX? ?-front FRONT?`](https://beetlebug.org/ztcl/reference/ztcl-typeset/book/) | Lays out a list of Markdown chapters into new pages of a PDF document. |
+
+<!-- end commands -->
 
 ## Errors
 

@@ -44,6 +44,8 @@ The guide [PDF documents](../pdf.md) has five complete programs: an invoice, a r
 
 Each command links to its page in the command reference, with each option, the errors, and the examples.
 
+<!-- commands: ztcl::pdf -->
+
 | Command | Description |
 |---|---|
 | [`ztcl::pdf create ?-compress BOOLEAN?`](https://beetlebug.org/ztcl/reference/ztcl-pdf/create/) | Makes a new empty document and gives its handle. |
@@ -67,6 +69,8 @@ Each command links to its page in the command reference, with each option, the e
 | [`ztcl::pdf pageinfo DOC PAGE`](https://beetlebug.org/ztcl/reference/ztcl-pdf/pageinfo/) | Gives the size, the rotation, the boxes, and the label of a page of a file of `open`. |
 | [`ztcl::pdf get DOC PATH ?-plain BOOLEAN? ?-resolve BOOLEAN?`](https://beetlebug.org/ztcl/reference/ztcl-pdf/get/) | Gives an object of a file of `open`, by its path from the trailer or from a reference. |
 | [`ztcl::pdf stream DOC PATH ?-raw BOOLEAN?`](https://beetlebug.org/ztcl/reference/ztcl-pdf/stream/) | Gives the decoded data of a stream of a file of `open`. |
+
+<!-- end commands -->
 
 ## Errors
 
