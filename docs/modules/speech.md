@@ -136,7 +136,7 @@ $s close
 
 - `-rate HZ` is the rate of the samples of `feed` (16000 by default). A resampler in the stream takes them to 16 kHz.
 - `-language`, `-mode`, and `-threads` are the same as for `transcribe`.
-- `-step MS` (600 by default) is the new audio between two passes. `-silence MS` (400 by default) is the silence that ends an utterance.
+- `-step MS` (600 by default) is the new audio between two passes. `-silence MS` (300 by default) is the silence that ends an utterance.
 - `-partial SCRIPT` and `-final SCRIPT` run with a dict appended: `text`, and `start` and `end` in seconds of the stream. A partial text can still change. A final text does not change.
 - `STREAM feed DATA` adds samples: a tensor of f32 or f64 of rank 1, or a list of numbers.
 - `STREAM flush` ends the utterance at the end of the samples, waits for its text, and runs the scripts at once. It needs no event loop.
@@ -148,9 +148,10 @@ How the stream works:
 1. A voice detector looks at each 20 ms of audio: its energy against a floor of the noise, and its count of sign changes for the sounds of "s" and "f". Two frames with voice start an utterance. The utterance keeps the 300 ms before it.
 2. After each step of new audio, the worker decodes all of the utterance again. It skips a pass when the last pass, scaled to the new length, takes more than 2 steps. So a slow machine gets fewer partial texts and no queue.
 3. Local agreement: the words that two passes in a row agree on, from the start, go out as final text. The other words go out as partial text.
-4. An endpoint comes after the silence of `-silence`, or when an utterance is 25 seconds long. The worker decodes the utterance one more time, and the words after the final words go out as final text. The `end` of that text is the end of the last frame with voice.
+4. An endpoint comes after the silence of `-silence`, or when an utterance is 25 seconds long. The text of the endpoint is a decode of the utterance up to 200 ms after its last frame with voice. Its words after the final words go out as final text. The `end` of that text is the end of the last frame with voice.
+5. The pass of the endpoint starts early: after 200 ms of silence, the worker decodes the same audio as the endpoint. When the silence reaches `-silence` with no new voice, the endpoint uses that text. No partial pass starts after the voice stops.
 
-The event loop wakes at most once each 20 ms while a stream is open. The latency from the end of the speech to its final text is the silence of `-silence` and one pass over the utterance. `tests/speech/stream.tcl` measures it with the sample of a model folder, fed at the speed of the audio. A pass of Whisper always reads 30 seconds of audio, so a Cohere Transcribe 2 model is the better choice for live text.
+The event loop wakes at most once each 20 ms while a stream is open. The latency from the end of the speech to its final text is the larger of `-silence` and 200 ms plus one pass over the utterance. `tests/speech/stream.tcl` measures it with the sample of a model folder, fed at the speed of the audio. A pass of Whisper always reads 30 seconds of audio, so a Cohere Transcribe 2 model is the better choice for live text.
 
 ## The API in each language
 

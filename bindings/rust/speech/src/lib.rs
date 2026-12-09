@@ -237,7 +237,7 @@ impl Drop for Model {
 }
 
 /// The settings of a live stream. A zero field has its default: 16000
-/// Hz, a pass each 600 ms, and an endpoint after 400 ms of silence.
+/// Hz, a pass each 600 ms, and an endpoint after 300 ms of silence.
 #[derive(Debug, Clone, Copy, Default)]
 pub struct StreamConfig {
     pub rate: u32,
