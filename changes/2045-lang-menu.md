@@ -1,0 +1,2 @@
+- **A menu of the programming language on the site** (#2045): Tcl, C, Zig, Go, Rust, or JavaScript. On each page of the command reference, the section Examples has a tab for each language: the examples in Tcl, and the program of `tools/docs/ports.tcl` that runs them with the API of the language. The menu in the top bar opens the same language on each page, and keeps it from page to page. A page with no program in the chosen language says so.
+- The page of each release of the changelog has its parts as h2 headings.

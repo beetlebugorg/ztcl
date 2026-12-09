@@ -7,7 +7,9 @@
 # 1. gets Flight Manual at the commit of `pin` below into
 #    zig-out/flight-manual, or uses the checkout of -fm DIR;
 # 2. writes the JSON files of the command reference (zig-out/fm/) with
-#    tools/refdoc.tcl, for the plugin of the site;
+#    tools/refdoc.tcl, and the examples of the reference in C, Zig, Go,
+#    and Rust (zig-out/fm/ports/) with tools/docs/ports.tcl, for the
+#    plugin of the site;
 # 3. builds the site into OUT with the `ztcl` program of zig-out/bin, or
 #    the program of -runner FILE;
 # 4. sets the pages of the menu as one book, OUT/ztcl.pdf, with
@@ -100,6 +102,9 @@ foreach kind {pages legacy} {
     run $runner --allow interp,file,channels,exec --tclsh [file join $root tools refdoc.tcl] \
         $kind [file join $root zig-out fm $kind.json]
 }
+# The examples of the reference in C, Zig, Go, and Rust (ztcl#2045).
+run $runner --allow interp,file,channels,exec --tclsh [file join $root tools docs ports.tcl] \
+    [file join $root zig-out fm ports]
 
 # The site. The plugin of the site gets the capability file of its site
 # file, so Flight Manual needs no exec.

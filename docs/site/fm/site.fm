@@ -80,6 +80,7 @@ assets {
     docs/site/live.js           assets
     docs/site/shell.js          assets
     docs/site/helper.js         assets
+    docs/site/tabs.js           assets
     docs/site/compat.json       assets
     docs/site/social.png        assets
     docs/site/fonts             assets/fonts
