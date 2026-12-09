@@ -312,6 +312,8 @@ test "runtimecmd: list shows the runtimes of another version, and prune removes 
     var env: std.process.Environ.Map = .init(a);
     try env.put("HOME", home);
     try env.put("XDG_CACHE_HOME", home);
+    // Windows reads the cache of LOCALAPPDATA.
+    try env.put("LOCALAPPDATA", home);
     const base = try runtimes.cacheBase(a, &env);
     // The runtimes of an old ztcl and of a newer one, as an upgrade and a
     // downgrade leave them.
