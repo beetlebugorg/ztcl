@@ -1,0 +1,1 @@
+- **The page of ztcl::text has one list of commands**: the table of the reference. The `-grapheme` forms of `string` and `split` have a section of their own.
