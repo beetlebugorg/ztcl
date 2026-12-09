@@ -37,68 +37,6 @@ Each command links to its page in the command reference, with each option, the e
 
 [//]: # (end commands)
 
-### spawn
-
-```tcl
-ztcl::pty spawn ?-isolation none|vm? ?-size {COLS ROWS}? ?-cwd DIR? ?-env {NAME VALUE ...}? ?VM OPTION ...? ?--? PROGRAM ?ARG ...?
-```
-
-Starts `PROGRAM` with its arguments on a new PTY and gives a channel. The channel is readable and writable, binary, and has no buffering. `fileevent` and `fconfigure -blocking 0` work on it as on a pipe.
-
-| Option | Default | Description |
-|---|---|---|
-| `-size {COLS ROWS}` | `{80 24}` | The size of the terminal. |
-| `-cwd DIR` | the current folder of `file` | The working folder: a folder of `file`, so it needs the capability `file`. |
-| `-env {NAME VALUE ...}` | none | Pairs added to the environment of `exec_host.env`. |
-| `-isolation none\|vm` | `none` | `vm` runs the program in a new guest of `ztcl::vm`: see [A program in a guest](#a-program-in-a-guest). |
-
-The program runs directly from its argument list, with no shell. Its environment is `exec_host.env`, then the pairs of `-env`, then `TERM=xterm-256color` when no entry sets `TERM`.
-
-### resize and size
-
-```tcl
-ztcl::pty resize CHANNEL COLS ROWS
-ztcl::pty size CHANNEL
-```
-
-`resize` sets the size of the terminal, and the program gets the change (SIGWINCH on Linux and macOS, the console event on Windows). `size` gives `{COLS ROWS}`.
-
-### status
-
-```tcl
-ztcl::pty status CHANNEL
-```
-
-Gives `running`, `{exit CODE}`, or `{signal NAME}` (for example `{signal KILL}`), with no wait. The status stays until `close`.
-
-### kill
-
-```tcl
-ztcl::pty kill CHANNEL ?SIGNAL?
-```
-
-Sends a signal to the program. `SIGNAL` is `HUP` (the default), `INT`, `QUIT`, `KILL`, `TERM`, `CONT`, `STOP`, `WINCH`, the same names with `SIG` in front, or a number from 1 to 64. The [platforms](#platforms) differ in what a signal does.
-
-### pid
-
-```tcl
-ztcl::pty pid CHANNEL
-```
-
-Gives the process id of the program. In a `process` thread on Linux, the id is the id in the PID namespace of the thread, as the program sees it.
-
-### tty
-
-```tcl
-ztcl::pty tty raw|restore|size
-```
-
-Acts on the terminal of the program that runs the interpreter, such as the `ztcl` program, for a full-screen program in Tcl. `raw` turns off the echo, the line input, and the keys of signals, so each key comes as its bytes. `restore` puts back the mode from before the first `raw`. `size` gives `{COLS ROWS}`. On Windows, `raw` also turns on the virtual terminal input and output of the console. `ztcl code claude` uses it.
-
-### close
-
-`close $t` closes the PTY and ends the program: the program gets the hangup of its terminal, and after 500 ms each process of its tree that still runs ends. `close` does not report the exit code as an error, because a terminal program often ends with a code other than 0.
-
 ## A program in a guest
 
 `-isolation vm` runs the program on a PTY of a new guest of [`ztcl::vm`](vm.md), as `exec -isolation vm` runs a pipeline. It needs the capability `vm`, and it works on x86-64 Linux with KVM and on x86-64 Windows with the Windows Hypervisor Platform. On Windows the guest has one CPU. The options `-image`, `-snapshot`, `-memory`, `-cpus`, `-net`, `-allow`, `-deny`, `-dns`, `-share`, `-kernel`, `-initrd`, and `-cmdline` go to `ztcl::vm create`, and the default is `-image ztcl-guest`. Each `-share {HOST GUEST ?rw?}` goes at its folder `GUEST` of the guest before the program starts.
