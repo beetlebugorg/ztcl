@@ -42,97 +42,31 @@ The guide [PDF documents](../pdf.md) has five complete programs: an invoice, a r
 
 ## Commands
 
-### `ztcl::pdf create ?-compress BOOL?`
+Each command links to its page in the command reference, with each option, the errors, and the examples.
 
-Makes a new document and gives its handle, such as `pdf0`.
-
-| Option | Value |
+| Command | Description |
 |---|---|
-| `-compress BOOL` | 1 (the default) compresses the streams. 0 writes them with no compression, to read the file in a text editor. Each boolean of Tcl is valid, so `no`, `false`, and `off` are false too. Another value is an error. |
-
-### `ztcl::pdf font DOC BYTES`
-
-Adds a TrueType font from the bytes of the file and gives its number in the document. A font with CFF outlines, a font collection, or a variable font gives the error `ZTCL PDF UNSUPPORTED`.
-
-### `ztcl::pdf page DOC ?WIDTH HEIGHT?`
-
-Adds a page and gives its number, from 0. The default size is A4 (595.276 by 841.89 points). US Letter is 612 by 792.
-
-### `ztcl::pdf text DOC PAGE FONT SIZE X Y STRING ?-color RGB? ?-ligatures BOOL?`
-
-Shows STRING with its left baseline at (X, Y) and gives its width in points. The text has the kerning of the font.
-
-| Option | Value |
-|---|---|
-| `-color RGB` | The color of the text. The default is black. |
-| `-ligatures BOOL` | 1 (the default) uses the `fi`, `fl`, and other ligatures of the font. 0 shows each character alone. |
-
-### `ztcl::pdf measure DOC FONT SIZE STRING`
-
-Gives the width of STRING in points, with the same kerning and ligatures as `text`.
-
-### `ztcl::pdf rect DOC PAGE X Y WIDTH HEIGHT ?-fill RGB?`
-
-Fills the rectangle with its lower-left corner at (X, Y).
-
-| Option | Value |
-|---|---|
-| `-fill RGB` | The color. The default is black. |
-
-### `ztcl::pdf line DOC PAGE X0 Y0 X1 Y1 ?-width W? ?-color RGB?`
-
-Strokes a line from (X0, Y0) to (X1, Y1).
-
-| Option | Value |
-|---|---|
-| `-width W` | The width in points. The default is 1. A width below 0 is an error. |
-| `-color RGB` | The color. The default is black. |
-
-### `ztcl::pdf image DOC BYTES`
-
-Adds a PNG or JPEG image and gives the list `{number width height}`, with the size in pixels.
-
-| Format | What the module reads |
-|---|---|
-| PNG | 8 bits for each sample and no interlace. Gray, RGB, a palette, and an alpha channel are valid. |
-| JPEG | Each JPEG. It goes into the file with no change. |
-
-### `ztcl::pdf place DOC PAGE IMAGE X Y WIDTH HEIGHT`
-
-Shows an image of the document in the rectangle with its lower-left corner at (X, Y).
-
-### `ztcl::pdf link DOC PAGE X0 Y0 X1 Y1 -uri URL|-dest NAME`
-
-Makes the rectangle from (X0, Y0) to (X1, Y1) a link. Give one of the two options:
-
-| Option | Target |
-|---|---|
-| `-uri URL` | A URL. |
-| `-dest NAME` | A place of the document that `dest` names. A name with no `dest` is an error of `bytes`. |
-
-### `ztcl::pdf dest DOC NAME PAGE X Y`
-
-Names a place of the document, for `link -dest`.
-
-### `ztcl::pdf outline DOC TITLE LEVEL PAGE Y`
-
-Adds an entry to the outline. Level 1 is the top level, and an entry of level 2 after it is its child. The entry goes to the height Y of the page.
-
-### `ztcl::pdf info DOC KEY VALUE`
-
-Sets the `Title`, `Author`, `Subject`, or `Keywords` of the document.
-
-### `ztcl::pdf bytes DOC`
-
-Gives the bytes of the PDF file. Write them to a channel with the `binary` translation (`open $path wb`).
-
-### `ztcl::pdf pages DOC`
-
-Gives the count of pages.
-
-### `ztcl::pdf delete DOC`
-
-Frees the document.
+| [`ztcl::pdf create ?-compress BOOLEAN?`](https://beetlebug.org/ztcl/reference/ztcl-pdf/create/) | Makes a new empty document and gives its handle. |
+| [`ztcl::pdf font DOC BYTES`](https://beetlebug.org/ztcl/reference/ztcl-pdf/font/) | Adds a TrueType font to a document and gives its number. |
+| [`ztcl::pdf page DOC ?WIDTH HEIGHT?`](https://beetlebug.org/ztcl/reference/ztcl-pdf/page/) | Adds a page to a document and gives its number. |
+| [`ztcl::pdf text DOC PAGE FONT SIZE X Y STRING ?-color RGB? ?-ligatures BOOLEAN?`](https://beetlebug.org/ztcl/reference/ztcl-pdf/text/) | Shows a line of text on a page and gives its width. |
+| [`ztcl::pdf measure DOC FONT SIZE STRING`](https://beetlebug.org/ztcl/reference/ztcl-pdf/measure/) | Gives the width of a string in a font of a document. |
+| [`ztcl::pdf rect DOC PAGE X Y WIDTH HEIGHT ?-fill RGB?`](https://beetlebug.org/ztcl/reference/ztcl-pdf/rect/) | Fills a rectangle on a page. |
+| [`ztcl::pdf line DOC PAGE X0 Y0 X1 Y1 ?-width W? ?-color RGB?`](https://beetlebug.org/ztcl/reference/ztcl-pdf/line/) | Strokes a straight line on a page. |
+| [`ztcl::pdf image DOC BYTES`](https://beetlebug.org/ztcl/reference/ztcl-pdf/image/) | Adds a PNG or JPEG image to a document and gives its number and size. |
+| [`ztcl::pdf place DOC PAGE IMAGE X Y WIDTH HEIGHT`](https://beetlebug.org/ztcl/reference/ztcl-pdf/place/) | Shows an image of a document in a rectangle of a page. |
+| [`ztcl::pdf link DOC PAGE X0 Y0 X1 Y1 -uri URL` or `ztcl::pdf link DOC PAGE X0 Y0 X1 Y1 -dest NAME`](https://beetlebug.org/ztcl/reference/ztcl-pdf/link/) | Makes a rectangle of a page a link to a URL or to a named place of the document. |
+| [`ztcl::pdf dest DOC NAME PAGE X Y`](https://beetlebug.org/ztcl/reference/ztcl-pdf/dest/) | Names a place of a document, for a link with -dest. |
+| [`ztcl::pdf outline DOC TITLE LEVEL PAGE Y`](https://beetlebug.org/ztcl/reference/ztcl-pdf/outline/) | Adds an entry to the outline of a document: the bookmarks of a reader. |
+| [`ztcl::pdf info DOC ?KEY? ?VALUE?`](https://beetlebug.org/ztcl/reference/ztcl-pdf/info/) | Sets the title, the author, the subject, or the keywords of a document of `create`, or gives the document information of a file. |
+| [`ztcl::pdf bytes DOC ?-encrypt METHOD? ?-password TEXT? ?-ownerpassword TEXT? ?-permissions LIST?`](https://beetlebug.org/ztcl/reference/ztcl-pdf/bytes/) | Gives the bytes of the PDF file of a document, encrypted with a password when an option asks for it. |
+| [`ztcl::pdf pages DOC`](https://beetlebug.org/ztcl/reference/ztcl-pdf/pages/) | Gives the count of pages of a document. |
+| [`ztcl::pdf delete DOC`](https://beetlebug.org/ztcl/reference/ztcl-pdf/delete/) | Frees a document and its handle. |
+| [`ztcl::pdf open BYTES ?-password TEXT?`](https://beetlebug.org/ztcl/reference/ztcl-pdf/open/) | Reads a PDF file and gives the handle of its document. |
+| [`ztcl::pdf status DOC`](https://beetlebug.org/ztcl/reference/ztcl-pdf/status/) | Gives the facts of a file of `open`: its version, its count of pages and of objects, and how it was read. |
+| [`ztcl::pdf pageinfo DOC PAGE`](https://beetlebug.org/ztcl/reference/ztcl-pdf/pageinfo/) | Gives the size, the rotation, the boxes, and the label of a page of a file of `open`. |
+| [`ztcl::pdf get DOC PATH ?-plain BOOLEAN? ?-resolve BOOLEAN?`](https://beetlebug.org/ztcl/reference/ztcl-pdf/get/) | Gives an object of a file of `open`, by its path from the trailer or from a reference. |
+| [`ztcl::pdf stream DOC PATH ?-raw BOOLEAN?`](https://beetlebug.org/ztcl/reference/ztcl-pdf/stream/) | Gives the decoded data of a stream of a file of `open`. |
 
 ## Errors
 
