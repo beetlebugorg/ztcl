@@ -293,7 +293,7 @@ pub const StreamConfig = extern struct {
     /// The rate of the samples of feed; 0 means 16000.
     rate: u32 = 0,
     /// The time between two passes, and the silence of an endpoint, in
-    /// milliseconds; 0 means the default (600 and 400).
+    /// milliseconds; 0 means the default (600 and 300).
     step_ms: u32 = 0,
     silence_ms: u32 = 0,
 };

@@ -213,7 +213,7 @@ func (m *Model) segs(samples []float32, rate int, o *Options, words bool) ([]Seg
 }
 
 // StreamConfig sets a live stream. A zero field has its default: 16000
-// Hz, a pass each 600 ms, and an endpoint after 400 ms of silence.
+// Hz, a pass each 600 ms, and an endpoint after 300 ms of silence.
 type StreamConfig struct {
 	Rate      int
 	StepMs    int

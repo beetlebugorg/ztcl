@@ -1,0 +1,1 @@
+- **Changed:** The live text of `ztcl::speech` comes sooner after the end of the speech (#2012). The stream decodes the utterance after 200 ms of silence, and the endpoint uses that text when no voice came after it. No partial pass starts after the voice stops. The default `-silence` is 300 ms, from 400 ms.
