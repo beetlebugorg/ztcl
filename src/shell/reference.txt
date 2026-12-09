@@ -1672,15 +1672,18 @@ syn: ztcl::audio SUBCOMMAND ?ARG ...?
 does: Plays sounds on a phone, sets its audio session, and runs the audio engine.
 ex: ztcl::audio session => ambient
 ex: ztcl::audio tempo $m 90; ztcl::audio cget $m -tempo => 90
-ex: ztcl::audio stop audio7 => 
-ex: ztcl::audio stop voice7 => 
+ex: catch {ztcl::audio listen -rate 5 -command {}} msg; set msg => bad rate "5": must be 8000 to 192000
+ex: set names [expr {[catch {ztcl::audio inputs} r] ? {} : $r}]; string is list $names => 1
 sub: ztcl::audio session ?KIND? | Gives or sets the audio session.
 sub: ztcl::audio play FILE ?OPTION VALUE ...? | Plays a sound.
 sub: ztcl::audio play -data BYTES ?OPTION VALUE ...? | Plays a sound.
 sub: ztcl::audio play SOUND ?-in MS|-at FRAME? ?-gain G? ?-pan P? ?-choke GROUP? ?-command SCRIPT? | Plays a sound.
 sub: ztcl::audio pattern TRACKS ?OPTION VALUE ...? | Starts a pattern of steps in the sequencer of the audio engine.
 sub: ztcl::audio tempo PATTERN BPM ?-bar N|-at FRAME? | Changes the tempo of a pattern at once, at a bar, or at a frame.
+sub: ztcl::audio listen ?-rate HZ? ?-device NAME? ?-block MS? -command SCRIPT | Opens a sound input, such as a microphone, and gives its samples to a script.
+sub: ztcl::audio inputs | Gives the names of the sound inputs.
 sub: ztcl::audio stop HANDLE | Stops a sound or a pattern.
+sub: ztcl::audio stop MIC | Stops a sound or a pattern.
 sub: ztcl::audio stop VOICE ?-in MS|-at FRAME? | Stops a sound or a pattern.
 sub: ztcl::audio stop PATTERN ?-in MS|-at FRAME? | Stops a sound or a pattern.
 sub: ztcl::audio volume HANDLE ?VALUE? | Gives or sets the volume of a sound.
@@ -1934,7 +1937,7 @@ does: Loads a speech model and gives the text of an audio file or of samples.
 ex: ztcl::speech families => cohere_asr_v2 whisper
 ex: ztcl::speech families => cohere_asr_v2 whisper
 sub: ztcl::speech families | Gives the names of the model families that the build can run.
-sub: ztcl::speech load PATH | Loads a speech model from a folder and gives a model command.
+sub: ztcl::speech load PATH ?-weights file|int8? | Loads a speech model from a folder and gives a model command.
 == ztcl::sysinfo
 syn: ztcl::sysinfo SUBCOMMAND ?ARG ...?
 does: Reads the processors, the memory, the processes, the disks, the network, the GPUs, and the battery of the host.
