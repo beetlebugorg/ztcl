@@ -59,23 +59,7 @@ So the end does not arrive while the event loop does not run: a script needs `vw
 
 The `ztcl` program has no player; `--fake-device` gives it the fake host of the examples (`src/device_fake.zig`). `docs/dev/audio-engine.md` of the repository is the design of an audio engine with exact timing, for each platform.
 
-## Commands
-
-| Command | Description |
-|---|---|
-| `ztcl::audio session ?KIND?` | Gives the audio session, or sets it: `ambient`, `playback`, or `solo`. |
-| `ztcl::audio play FILE ?OPTION VALUE ...?` | Plays an audio file, such as WAV, MP3, or AAC, and gives a handle such as `audio1`. |
-| `ztcl::audio play -data BYTES ?OPTION VALUE ...?` | Plays the bytes of an audio file, such as the result of `read` or of `binary`. |
-| `ztcl::audio stop HANDLE` | Stops a sound. A handle that ended is no error. |
-| `ztcl::audio volume HANDLE ?VALUE?` | Gives the volume of a sound that plays, or sets it, from 0.0 to 1.0. |
-
-The options of `play`:
-
-| Option | Description |
-|---|---|
-| `-volume V` | The volume, from 0.0 to 1.0. The default is 1.0. |
-| `-loop COUNT` | Plays the sound COUNT times, 1 to 1,000, or until `stop` with 0. The default is 1. |
-| `-command SCRIPT` | Runs SCRIPT at the end of the sound, with the dict of the end. |
+## Files and the capability
 
 ztcl reads FILE with the `open` and `read` of the script, so a file follows the root folder of the interpreter and needs the capability `channels`. The host gets only the bytes, at most 64 MiB, and opens no path.
 
@@ -96,20 +80,7 @@ foreach beat {0 1 2 3} {
 set bytes [ztcl::audio render 2000]   ;# 2 s at 120 BPM: 4 clicks, 16-bit stereo
 ```
 
-| Command | Description |
-|---|---|
-| `ztcl::audio configure ?OPTION VALUE ...?` | The options of the engine, as a widget: `-device` (`none`, `offline`, `default`, or the name of an output of the host, such as a PCM of ALSA), `-rate` (Hz), `-latency` (ms), `-command`, `-interruption` (`pause` or `resume`), and `-nowplaying` (a dict of `title`, `artist`, `album`, and `duration` for the lock screen). |
-| `ztcl::audio cget OPTION` | One option of the engine. |
-| `ztcl::audio load FILE\|-data BYTES\|-wave SHAPE\|-layers LAYERS ?OPTION VALUE ...?` | Makes a sound: a WAV file decoded and resampled to the rate, or a wave (`sine`, `square`, `saw`, `noise`) with `-freq`, `-length`, and an envelope (`-attack`, `-decay`, `-sustain`, `-release`). `-layers {0.5 {soft1.wav soft2.wav} 1.0 {hard1.wav hard2.wav}}` gives velocity layers: a hit plays the layer of its gain, and the recordings of a layer in turn. Gives an id such as `sound1`. |
-| `ztcl::audio unload SOUND` | Frees a sound, and stops its voices. |
-| `ztcl::audio play SOUND ?OPTION VALUE ...?` | Starts a voice `-in MS` from now or `-at FRAME`, with `-gain`, `-pan`, `-choke GROUP`, and `-command`. Gives an id such as `voice2`. |
-| `ztcl::audio pattern TRACKS ?OPTION VALUE ...?` | Starts a pattern of steps with `-tempo`, `-meter`, `-subdivision`, `-swing`, `-accent`, `-loop`, `-gap`, `-countin`, `-in` or `-at`, and `-command`. Gives an id such as `pattern3`. |
-| `ztcl::audio tempo PATTERN BPM ?-bar N\|-at FRAME?` | Changes the tempo at once, on the first step of bar N, or at a frame. |
-| `ztcl::audio stop VOICE\|PATTERN ?-in MS\|-at FRAME?` | Stops a voice with a short fade, or a pattern. An id that ended is no error, as for `after cancel`. |
-| `ztcl::audio configure ID ?OPTION VALUE ...?`, `cget ID OPTION` | The options of a sound (`-gain`, `-frames`, `-length`), of a voice (`-gain`, `-pan`, `-sound`), or of a pattern (the options of `pattern`, and `-tracks`). |
-| `ztcl::audio position ?-heard? ?PATTERN?` | The clock: `frame`, `ms`, and `time` (ns). With PATTERN: `bar`, `beat`, `step`, and `muted`. `-heard` subtracts the render lead of `cget -lead`. |
-| `ztcl::audio render MS ?-format s16\|f32?` | With the device `offline`: mixes MS milliseconds and gives the bytes. |
-| `ztcl::audio info ?ID?` | The live ids, as `after info`, or the facts of one id. |
+[Commands](#commands) lists the commands of the engine: `configure`, `cget`, `load`, `unload`, `play` of a sound, `pattern`, `tempo`, `stop`, `position`, `render`, and `info`.
 
 ### Patterns
 
@@ -170,3 +141,27 @@ ztcl::audio stop $mic
 ## The host
 
 An embedder gives the functions `session`, `play`, `volume`, and `stop` of `Interp.device_host`. `play` gets a `Sink`, a handle, and the bytes, the volume, and the count of plays; it posts the end of the sound to the sink as a `sound` reading, from any thread. A sound is a handle of the same table as the watches of `ztcl::device`, `ztcl::location`, and `ztcl::motion`. After `stop` of a handle, the interpreter ignores its end.
+
+## Commands
+
+<!-- commands: ztcl::audio -->
+
+| Command | Description |
+|---|---|
+| [`ztcl::audio session ?KIND?`](https://beetlebug.org/ztcl/reference/ztcl-audio/session/) | Gives or sets the audio session. |
+| [`ztcl::audio play FILE ?OPTION VALUE ...?` or `ztcl::audio play -data BYTES ?OPTION VALUE ...?` or `ztcl::audio play SOUND ?-in MS\|-at FRAME? ?-gain G? ?-pan P? ?-choke GROUP? ?-command SCRIPT?`](https://beetlebug.org/ztcl/reference/ztcl-audio/play/) | Plays a sound. |
+| [`ztcl::audio pattern TRACKS ?OPTION VALUE ...?`](https://beetlebug.org/ztcl/reference/ztcl-audio/pattern/) | Starts a pattern of steps in the sequencer of the audio engine. |
+| [`ztcl::audio tempo PATTERN BPM ?-bar N\|-at FRAME?`](https://beetlebug.org/ztcl/reference/ztcl-audio/tempo/) | Changes the tempo of a pattern at once, at a bar, or at a frame. |
+| [`ztcl::audio listen ?-rate HZ? ?-device NAME? ?-block MS? -command SCRIPT`](https://beetlebug.org/ztcl/reference/ztcl-audio/listen/) | Opens a sound input, such as a microphone, and gives its samples to a script. |
+| [`ztcl::audio inputs`](https://beetlebug.org/ztcl/reference/ztcl-audio/inputs/) | Gives the names of the sound inputs. |
+| [`ztcl::audio stop HANDLE` or `ztcl::audio stop MIC` or `ztcl::audio stop VOICE ?-in MS\|-at FRAME?` or `ztcl::audio stop PATTERN ?-in MS\|-at FRAME?`](https://beetlebug.org/ztcl/reference/ztcl-audio/stop/) | Stops a sound or a pattern. |
+| [`ztcl::audio volume HANDLE ?VALUE?`](https://beetlebug.org/ztcl/reference/ztcl-audio/volume/) | Gives or sets the volume of a sound. |
+| [`ztcl::audio configure ?OPTION? ?VALUE OPTION VALUE ...?` or `ztcl::audio configure ID ?OPTION? ?VALUE OPTION VALUE ...?`](https://beetlebug.org/ztcl/reference/ztcl-audio/configure/) | Gives or sets the options of the audio engine or of an id. |
+| [`ztcl::audio cget OPTION` or `ztcl::audio cget ID OPTION`](https://beetlebug.org/ztcl/reference/ztcl-audio/cget/) | Gives an option of the audio engine or of an id. |
+| [`ztcl::audio load FILE ?-gain G?` or `ztcl::audio load -data BYTES ?-gain G?` or `ztcl::audio load -wave sine\|square\|saw\|noise ?OPTION VALUE ...?` or `ztcl::audio load -layers {TOP {FILE ...} ...} ?-gain G?`](https://beetlebug.org/ztcl/reference/ztcl-audio/load/) | Makes a sound of the audio engine. |
+| [`ztcl::audio unload SOUND`](https://beetlebug.org/ztcl/reference/ztcl-audio/unload/) | Frees a sound of the audio engine. |
+| [`ztcl::audio position ?-heard? ?PATTERN?`](https://beetlebug.org/ztcl/reference/ztcl-audio/position/) | Gives the clock of the audio engine, or the position of a pattern. |
+| [`ztcl::audio render MS ?-format s16\|f32?`](https://beetlebug.org/ztcl/reference/ztcl-audio/render/) | Renders the sound of the device offline. |
+| [`ztcl::audio info ?ID?`](https://beetlebug.org/ztcl/reference/ztcl-audio/info/) | Gives the ids of the audio engine, or the facts of one. |
+
+<!-- end commands -->
