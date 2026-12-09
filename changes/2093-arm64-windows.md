@@ -1,0 +1,1 @@
+- **ztcl for ARM64 Windows has its files, channels, `exec`, `ztcl::pty`, `ztcl::watch`, and serial ports** (ztcl#2093): the Windows system layer, which was on for x86-64 only, now builds for `aarch64-windows` too, and a program that links ztcl, such as ztk, compiles for ARM64 Windows. It has no JIT and no coroutines.
