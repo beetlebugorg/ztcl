@@ -882,6 +882,21 @@ jobs:
           version: ${{ env.ZIG_VERSION }}
           configs: ${{ needs.plan.outputs.cfg_docs }}
       - run: zig build install
+      # The ports of the reference to C, Zig, Go, and Rust (#2047): each one
+      # builds, runs, and prints the output of its page. The image of GitHub
+      # has Go and rustup; a cloud runner gets them here.
+      - name: Build and run the ports of the reference
+        env:
+          PORTS_LANGS: c zig go rust
+        run: |
+          if ! command -v go > /dev/null; then
+            sudo apt-get update -qq && sudo apt-get install -y -qq golang-go > /dev/null
+          fi
+          if ! command -v cargo > /dev/null; then
+            curl -fsSL --retry 5 https://sh.rustup.rs | sh -s -- -y --profile minimal --no-modify-path
+            export PATH="$HOME/.cargo/bin:$PATH"
+          fi
+          ./dev check run -strict ports
       # The examples themselves run in the job doc-examples.
       - name: Check the reference and the pages of the commands
         run: |
