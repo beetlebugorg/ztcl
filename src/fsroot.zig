@@ -44,7 +44,7 @@ const on_mac = builtin.os.tag.isDarwin();
 // The seccomp filter of an Android app kills the process at openat2, so
 // Android opens a path below the root one name at a time, as macOS does.
 const on_android = builtin.abi.isAndroid();
-const on_win = builtin.os.tag == .windows and builtin.cpu.arch == .x86_64;
+const on_win = builtin.os.tag == .windows;
 const win = @import("fsroot_windows.zig");
 const on_wasi = builtin.os.tag == .wasi;
 /// A system with no files of its own: only the root of `memfs.zig`.

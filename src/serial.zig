@@ -38,7 +38,7 @@ const Error = ztcl.interp.Error;
 const on_linux = builtin.os.tag == .linux;
 const on_mac = builtin.os.tag == .macos;
 const on_android = builtin.abi.isAndroid();
-const on_win = builtin.os.tag == .windows and builtin.cpu.arch == .x86_64;
+const on_win = builtin.os.tag == .windows;
 
 /// True on the targets with serial ports.
 pub const supported = on_linux or on_mac or on_win;
