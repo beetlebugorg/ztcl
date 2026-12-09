@@ -86,6 +86,19 @@ jobs:
       # Each page has the search field of the header: a page with no field
       # stops the deploy.
       - run: '"$ZTCL" --allow file,channels --tclsh tests/site-field.tcl site'
+      # The top bar in Chromium and in Firefox (beetlebugorg/ztk#1874): one
+      # row from 1024 px, and a search field of 360 to 640 px. A failure
+      # stops the deploy.
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: 24
+      - name: Check the top bar
+        run: |
+          (cd site && python3 -m http.server 8765 --bind 127.0.0.1 >/dev/null 2>&1 &)
+          for i in $(seq 50); do curl -sf http://127.0.0.1:8765/ >/dev/null && break; sleep 0.2; done
+          mkdir -p "$RUNNER_TEMP/header-chrome" "$RUNNER_TEMP/header-firefox"
+          node tests/web/site-header.mjs chromium google-chrome "$RUNNER_TEMP/header-chrome" http://127.0.0.1:8765/reference/
+          node tests/web/site-header.mjs firefox firefox "$RUNNER_TEMP/header-firefox" http://127.0.0.1:8765/reference/
       - name: Add the 404 page of the lamplighter
         run: cp .github/pages-404.html site/404.html
       - uses: actions/upload-pages-artifact@56afc609e74202658d3ffba0e8f6dda462b719fa # v3
