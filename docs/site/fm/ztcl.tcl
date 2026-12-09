@@ -898,7 +898,7 @@ proc z::files {} {
     }
     set f [rel learn/ $first]
     set json [strings $table]
-    lappend out learn/index.html "<!doctype html><meta charset=\"utf-8\"><meta name=\"color-scheme\" content=\"light dark\"><style>html{background:#131416}@media (prefers-color-scheme: light){html{background:#ecebe6}}</style><title>Learn Tcl</title><link rel=\"canonical\" href=\"$site$first\"><script>const t = $json; location.replace(t\[location.hash.slice(1)\] || \"$f\");</script><meta http-equiv=\"refresh\" content=\"0; url=$f\"><a href=\"$f\">The course starts here.</a>\n"
+    lappend out learn/index.html "<!doctype html><meta charset=\"utf-8\"><meta name=\"color-scheme\" content=\"light dark\"><style>html{background:#131416}@media (prefers-color-scheme: light){html{background:#ecebe6}}html\[data-theme=light\]{background:#ecebe6}html\[data-theme=dark\]{background:#131416}</style><script>try{var m=localStorage.getItem(\"beetlebug-theme\");if(m==\"light\"||m==\"dark\")document.documentElement.dataset.theme=m}catch(e){}</script><title>Learn Tcl</title><link rel=\"canonical\" href=\"$site$first\"><script>const t = $json; location.replace(t\[location.hash.slice(1)\] || \"$f\");</script><meta http-equiv=\"refresh\" content=\"0; url=$f\"><a href=\"$f\">The course starts here.</a>\n"
     lappend out .nojekyll "" reference/api.json [api]
     # The Markdown files of the book ztcl.pdf, in the order of the menu.
     # tools/site.tcl of ztcl sets the book with tools/site-pdf.tcl and
@@ -964,11 +964,7 @@ proc z::links {root current} {
         set rows {try/ Shell {} playground/ Playground {} reference/ Reference {title="Command reference"} overview/ Docs {class="bb-keep"}}
     }
     set links {}
-    variable first
     foreach {href name attr} $rows {
-        # Learn goes to the first lesson, and not to learn/: that page
-        # only sends the browser on, and showed as a white flash.
-        if {$href eq "learn/" && $first ne ""} { set href $first }
         if {![string match https:* $href]} { set href $root$href }
         if {$attr ne ""} { set attr " $attr" }
         set mark [expr {$name eq $current ? { aria-current="page"} : ""}]
