@@ -59,6 +59,9 @@ const Image = struct {
     predictor: bool,
     colors: u8,
     alpha: ?[]u8 = null,
+    /// The object of the image in a document of the reader, once it is
+    /// there (`toDocument`, `flushInto`).
+    ref: ?rd.Ref = null,
 };
 
 const Link = struct {
@@ -75,6 +78,9 @@ const Page = struct {
     fonts_used: std.ArrayList(u32) = .empty,
     images_used: std.ArrayList(u32) = .empty,
     label: ?[]u8 = null,
+    /// The object of the page in a document of the reader, for a layer
+    /// that draws on a file of `open`; null for a new page of `create`.
+    ref: ?rd.Ref = null,
 };
 
 const Dest = struct { page: u32, x: f32, y: f32 };
@@ -91,6 +97,13 @@ pub const Doc = struct {
     info: [4]?[]u8 = .{ null, null, null, null },
     /// Compress the streams. Off gives readable files for the tests.
     compress: bool = true,
+    /// The prefix of the names of fonts and images in the content. A
+    /// layer on a file of `open` has a new one after each flush, such as
+    /// `Ztcl1R`, so that its names are not the names of the page, and a
+    /// new subset of a font does not take the name of an older one.
+    prefix: []const u8 = "",
+    prefix_buf: [24]u8 = undefined,
+    flushes: u32 = 0,
 
     pub const info_keys = [_][]const u8{ "Title", "Author", "Subject", "Keywords" };
 
@@ -98,19 +111,33 @@ pub const Doc = struct {
         return .{ .gpa = gpa };
     }
 
+    fn freePage(d: *Doc, p: *Page) void {
+        const gpa = d.gpa;
+        p.content.deinit(gpa);
+        freeLinks(gpa, p);
+        p.links.deinit(gpa);
+        p.fonts_used.deinit(gpa);
+        p.images_used.deinit(gpa);
+        if (p.label) |l| gpa.free(l);
+    }
+
+    fn freeLinks(gpa: Allocator, p: *Page) void {
+        for (p.links.items) |l| {
+            if (l.uri) |u| gpa.free(u);
+            if (l.dest) |x| gpa.free(x);
+        }
+    }
+
+    /// Makes the document a layer on a file of `open`, or gives the
+    /// layer the names of its next flush.
+    pub fn nextLayerNames(d: *Doc) void {
+        d.flushes += 1;
+        d.prefix = std.fmt.bufPrint(&d.prefix_buf, "Ztcl{d}R", .{d.flushes}) catch unreachable;
+    }
+
     pub fn deinit(d: *Doc) void {
         const gpa = d.gpa;
-        for (d.pages.items) |*p| {
-            p.content.deinit(gpa);
-            for (p.links.items) |l| {
-                if (l.uri) |u| gpa.free(u);
-                if (l.dest) |x| gpa.free(x);
-            }
-            p.links.deinit(gpa);
-            p.fonts_used.deinit(gpa);
-            p.images_used.deinit(gpa);
-            if (p.label) |l| gpa.free(l);
-        }
+        for (d.pages.items) |*p| d.freePage(p);
         d.pages.deinit(gpa);
         for (d.fonts.items) |f| {
             gpa.free(f.data);
@@ -201,7 +228,7 @@ pub const Doc = struct {
         try d.markGlyphs(f, glyphs, src);
         const ft = &d.fonts.items[f].font;
         const upem = ft.unitsPerEm();
-        try d.out(p, "BT\n{d:.3} {d:.3} {d:.3} rg\n/F{d} {d:.2} Tf\n{d:.3} {d:.3} Td\n[<", .{ color[0], color[1], color[2], f, size, x, y });
+        try d.out(p, "BT\n{d:.3} {d:.3} {d:.3} rg\n/{s}F{d} {d:.2} Tf\n{d:.3} {d:.3} Td\n[<", .{ color[0], color[1], color[2], d.prefix, f, size, x, y });
         for (glyphs, 0..) |g, i| {
             try d.out(p, "{x:0>4}", .{g.id});
             const natural: i32 = ft.face.advance(g.id);
@@ -294,7 +321,7 @@ pub const Doc = struct {
         const p = try d.page(pg);
         if (img >= d.images.items.len) return error.BadImage;
         if (std.mem.indexOfScalar(u32, p.images_used.items, img) == null) try p.images_used.append(d.gpa, img);
-        try d.out(p, "q {d:.3} 0 0 {d:.3} {d:.3} {d:.3} cm /Im{d} Do Q\n", .{ w, h, x, y, img });
+        try d.out(p, "q {d:.3} 0 0 {d:.3} {d:.3} {d:.3} cm /{s}Im{d} Do Q\n", .{ w, h, x, y, d.prefix, img });
     }
 
     pub fn imageSize(d: *Doc, img: u32) [2]u32 {
@@ -322,19 +349,194 @@ pub const Doc = struct {
     }
 
     /// The bytes of the PDF file, encrypted with `enc` when it is set.
-    /// Each part becomes objects of a document with no file, and the
-    /// writer of the reader writes it in full.
     pub fn writeWith(d: *Doc, enc: ?Encrypt) Error![]u8 {
+        return d.writeOpts(enc, false);
+    }
+
+    /// The bytes of the PDF file: each part becomes objects of a
+    /// document with no file, and the writer of the reader writes it in
+    /// full, with object streams when `object_streams` is set.
+    pub fn writeOpts(d: *Doc, enc: ?Encrypt, object_streams: bool) Error![]u8 {
         const doc = rd.Document.empty(d.gpa) catch return error.OutOfMemory;
         defer doc.deinit();
+        var csprng: std.Random.DefaultCsprng = undefined;
+        _ = try d.build(doc, enc, &csprng);
+        return rd.write.write(doc, d.gpa, .{
+            .compress = d.compress,
+            .object_streams = object_streams,
+            .rng = if (enc != null) csprng.random() else null,
+        }) catch |e| switch (e) {
+            // Only a document of more objects than a file holds.
+            error.OutOfMemory, error.TooLarge => error.OutOfMemory,
+            // The keys are new, and the write is in full.
+            error.Encrypted, error.Repaired => unreachable,
+        };
+    }
+
+    /// The objects of the document in a new document of the reader with
+    /// no file, which a script edits as a file of `open`. The document
+    /// `d` stays to draw on it: each page gets the reference of its
+    /// object, each image the reference of its object, and the names of
+    /// its resources a prefix, so that they are new on each page.
+    pub fn toDocument(d: *Doc) Error!*rd.Document {
+        const doc = rd.Document.empty(d.gpa) catch return error.OutOfMemory;
+        errdefer doc.deinit();
+        var unused: std.Random.DefaultCsprng = undefined;
+        const l = try d.build(doc, null, &unused);
+        for (d.images.items, 0..) |*im, i| im.ref = .{ .num = l.image_base + @as(u32, @intCast(i)) * 2, .gen = 0 };
+        d.dropDrawn();
+        for (d.pages.items, 0..) |*p, i| p.ref = .{ .num = l.page_base + @as(u32, @intCast(i)) * 2, .gen = 0 };
+        d.nextLayerNames();
+        return doc;
+    }
+
+    const Layout = struct { image_base: u32, page_base: u32 };
+
+    /// Forgets what the pages hold and which glyphs the fonts hold, once
+    /// it is in a document of the reader.
+    fn dropDrawn(d: *Doc) void {
+        const gpa = d.gpa;
+        for (d.pages.items) |*p| {
+            p.content.clearRetainingCapacity();
+            freeLinks(gpa, p);
+            p.links.clearRetainingCapacity();
+            p.fonts_used.clearRetainingCapacity();
+            p.images_used.clearRetainingCapacity();
+        }
+        for (d.fonts.items) |f| {
+            @memset(f.used, false);
+            var it = f.text.valueIterator();
+            while (it.next()) |v| gpa.free(v.*);
+            f.text.clearRetainingCapacity();
+        }
+    }
+
+    /// Makes the pages of a layer on a file of `open` the pages of `doc`,
+    /// in its order: a page keeps what it holds by the reference of its
+    /// object, and a page of the file with no layer page gets one.
+    pub fn syncPages(d: *Doc, doc: *rd.Document) Error!void {
+        const gpa = d.gpa;
+        const list = doc.pageList() catch return error.BadPage;
+        var by: std.AutoHashMapUnmanaged(u32, usize) = .empty;
+        defer by.deinit(gpa);
+        for (d.pages.items, 0..) |p, i| if (p.ref) |r| try by.put(gpa, r.num, i);
+        const taken = try gpa.alloc(bool, d.pages.items.len);
+        defer gpa.free(taken);
+        @memset(taken, false);
+        var next: std.ArrayList(Page) = .empty;
+        errdefer next.deinit(gpa);
+        try next.ensureTotalCapacity(gpa, list.len);
+        for (list) |rp| {
+            if (rp.ref) |r| if (by.get(r.num)) |i| if (!taken[i]) {
+                taken[i] = true;
+                next.appendAssumeCapacity(d.pages.items[i]);
+                continue;
+            };
+            const b = rp.media_box;
+            next.appendAssumeCapacity(.{ .width = @floatCast(@abs(b[2] - b[0])), .height = @floatCast(@abs(b[3] - b[1])), .ref = rp.ref });
+        }
+        for (d.pages.items, taken) |*p, t| if (!t) d.freePage(p);
+        d.pages.deinit(gpa);
+        d.pages = next;
+    }
+
+    /// Puts what a layer drew on the pages of a file of `open` in the
+    /// objects of `doc`, then forgets it. A page keeps its content in a
+    /// pair `q` and `Q`, so that a change of the graphics state that it
+    /// leaves does not move what the layer drew, and gets a content
+    /// stream of its own after it. The fonts and the images of the page
+    /// join its resources with the names of `prefix`, and its
+    /// links join its annotations. Each font with glyphs in use gets a
+    /// new subset of the glyphs since the last time.
+    pub fn flushInto(d: *Doc, doc: *rd.Document) Error!void {
+        var any = false;
+        for (d.pages.items) |p| if (p.ref != null and (p.content.items.len > 0 or p.links.items.len > 0)) {
+            any = true;
+        };
+        if (!any) return d.dropDrawn();
+        var w: Writer = .{ .doc = doc, .a = doc.arena() };
+        const list = doc.pageList() catch return error.BadPage;
+        const font_nums = try w.a.alloc(u32, d.fonts.items.len);
+        for (d.fonts.items, 0..) |f, i| if (f.text.count() > 0) {
+            font_nums[i] = try w.reserve(5);
+            try d.writeFont(&w, f, font_nums[i]);
+        };
+        for (d.pages.items) |*p| {
+            if (p.content.items.len == 0 and p.links.items.len == 0) continue;
+            const r = p.ref orelse continue;
+            const cur = (doc.load(r) orelse continue).dictOf() orelse continue;
+            var res: rd.Dict = .{};
+            for (list) |lp| if (lp.ref) |lr| if (lr.num == r.num) {
+                if (lp.resources) |o| res = doc.resolve(o).dictOf() orelse .{};
+                break;
+            };
+            if (p.fonts_used.items.len > 0) {
+                var fonts = doc.resolve(res.get("Font") orelse .null).dictOf() orelse rd.Dict{};
+                for (p.fonts_used.items) |f| fonts = try rd.doc.dictWith(w.a, fonts, try std.fmt.allocPrint(w.a, "{s}F{d}", .{ d.prefix, f }), ref(font_nums[f]));
+                res = try rd.doc.dictWith(w.a, res, "Font", .{ .dict = fonts });
+            }
+            if (p.images_used.items.len > 0) {
+                var xo = doc.resolve(res.get("XObject") orelse .null).dictOf() orelse rd.Dict{};
+                for (p.images_used.items) |m| {
+                    const im = &d.images.items[m];
+                    if (im.ref == null) {
+                        const n = try w.reserve(2);
+                        try writeImage(&w, im.*, n);
+                        im.ref = .{ .num = n, .gen = 0 };
+                    }
+                    xo = try rd.doc.dictWith(w.a, xo, try std.fmt.allocPrint(w.a, "{s}Im{d}", .{ d.prefix, m }), .{ .ref = im.ref.? });
+                }
+                res = try rd.doc.dictWith(w.a, res, "XObject", .{ .dict = xo });
+            }
+            var parts: std.ArrayList(Obj) = .empty;
+            try parts.append(w.a, .{ .ref = try w.newStream("q\n") });
+            if (cur.get("Contents")) |c| switch (doc.resolve(c)) {
+                .array => |arr| try parts.appendSlice(w.a, arr),
+                .stream => try parts.append(w.a, c),
+                else => {},
+            };
+            try parts.append(w.a, .{ .ref = try w.newStream(try std.mem.concat(w.a, u8, &.{ "Q\n", p.content.items })) });
+            var nd = try rd.doc.dictWith(w.a, cur, "Resources", .{ .dict = res });
+            nd = try rd.doc.dictWith(w.a, nd, "Contents", .{ .array = parts.items });
+            if (p.links.items.len > 0) {
+                var annots: std.ArrayList(Obj) = .empty;
+                if (cur.get("Annots")) |a| switch (doc.resolve(a)) {
+                    .array => |arr| try annots.appendSlice(w.a, arr),
+                    else => {},
+                };
+                for (p.links.items) |l| {
+                    var an: DictB = .{ .a = w.a };
+                    try an.put("Type", pname("Annot"));
+                    try an.put("Subtype", pname("Link"));
+                    try an.put("Rect", try w.arr(&.{ real(l.rect[0], 2), real(l.rect[1], 2), real(l.rect[2], 2), real(l.rect[3], 2) }));
+                    try an.put("Border", try w.arr(&.{ .{ .int = 0 }, .{ .int = 0 }, .{ .int = 0 } }));
+                    if (l.uri) |u| {
+                        var act: DictB = .{ .a = w.a };
+                        try act.put("S", pname("URI"));
+                        try act.put("URI", .{ .string = try w.a.dupe(u8, u) });
+                        try an.put("A", act.obj());
+                    }
+                    try annots.append(w.a, .{ .ref = doc.newObject(an.obj()) catch return error.OutOfMemory });
+                }
+                nd = try rd.doc.dictWith(w.a, nd, "Annots", .{ .array = annots.items });
+            }
+            try w.set(r.num, .{ .dict = nd });
+        }
+        d.dropDrawn();
+        d.nextLayerNames();
+    }
+
+    /// Puts the objects of the document in `doc`, a document with no
+    /// file, and its trailer. With `enc`, `csprng` gets the source of
+    /// the IVs.
+    fn build(d: *Doc, doc: *rd.Document, enc: ?Encrypt, csprng: *std.Random.DefaultCsprng) Error!Layout {
         var w: Writer = .{ .doc = doc, .a = doc.arena() };
         // An encrypted file has a random /ID, known before the objects:
         // the key of revision 4 depends on it.
         var made: ?crypt.Made = null;
-        var csprng: std.Random.DefaultCsprng = undefined;
         var id: [16]u8 = @splat(0);
         if (enc) |e| {
-            csprng = .init(e.seed[64..96].*);
+            csprng.* = .init(e.seed[64..96].*);
             csprng.random().bytes(&id);
             made = crypt.create(e.revision, e.user, e.owner, crypt.permissionBits(e.permissions), &id, e.seed[0..64]);
         }
@@ -392,12 +594,12 @@ pub const Doc = struct {
         for (d.pages.items, 0..) |p, i| {
             const num = page_base + @as(u32, @intCast(i)) * 2;
             var fonts: DictB = .{ .a = w.a };
-            for (p.fonts_used.items) |f| try fonts.put(try std.fmt.allocPrint(w.a, "F{d}", .{f}), ref(font_base + f * 5));
+            for (p.fonts_used.items) |f| try fonts.put(try std.fmt.allocPrint(w.a, "{s}F{d}", .{ d.prefix, f }), ref(font_base + f * 5));
             var res: DictB = .{ .a = w.a };
             try res.put("Font", fonts.obj());
             if (p.images_used.items.len > 0) {
                 var xo: DictB = .{ .a = w.a };
-                for (p.images_used.items) |m| try xo.put(try std.fmt.allocPrint(w.a, "Im{d}", .{m}), ref(image_base + m * 2));
+                for (p.images_used.items) |m| try xo.put(try std.fmt.allocPrint(w.a, "{s}Im{d}", .{ d.prefix, m }), ref(image_base + m * 2));
                 try res.put("XObject", xo.obj());
             }
             var pg: DictB = .{ .a = w.a };
@@ -412,7 +614,7 @@ pub const Doc = struct {
                 try pg.put("Annots", .{ .array = annots });
             }
             try w.set(num, pg.obj());
-            try w.stream(num + 1, .{}, p.content.items);
+            try w.stream(num + 1, .{}, try w.a.dupe(u8, p.content.items));
             for (p.links.items) |l| {
                 var an: DictB = .{ .a = w.a };
                 try an.put("Type", pname("Annot"));
@@ -422,7 +624,7 @@ pub const Doc = struct {
                 if (l.uri) |u| {
                     var act: DictB = .{ .a = w.a };
                     try act.put("S", pname("URI"));
-                    try act.put("URI", .{ .string = u });
+                    try act.put("URI", .{ .string = try w.a.dupe(u8, u) });
                     try an.put("A", act.obj());
                 } else if (l.dest) |dn| {
                     const de = d.dests.get(dn) orelse return error.BadDest;
@@ -471,15 +673,7 @@ pub const Doc = struct {
             doc.security = m.security;
         }
         doc.trailer = trailer.done();
-        return rd.write.write(doc, d.gpa, .{
-            .compress = d.compress,
-            .rng = if (made != null) csprng.random() else null,
-        }) catch |e| switch (e) {
-            // Only a document of more objects than a file holds.
-            error.OutOfMemory, error.TooLarge => error.OutOfMemory,
-            // The keys are new, and the write is in full.
-            error.Encrypted, error.Repaired => unreachable,
-        };
+        return .{ .image_base = image_base, .page_base = page_base };
     }
 
     /// The page labels of the catalog: a range of folios starts at each
@@ -782,6 +976,18 @@ const Writer = struct {
     /// A stream: the writer deflates it when the document compresses.
     fn stream(w: *Writer, num: u32, dict: rd.Dict, data: []const u8) Error!void {
         try w.set(num, .{ .stream = .{ .dict = dict, .raw = data } });
+    }
+
+    /// The first number of `n` new objects in a row.
+    fn reserve(w: *Writer, n: u32) Error!u32 {
+        const first = (w.doc.newObject(.null) catch return error.OutOfMemory).num;
+        for (1..n) |_| _ = w.doc.newObject(.null) catch return error.OutOfMemory;
+        return first;
+    }
+
+    /// A new stream object of `data`, copied.
+    fn newStream(w: *Writer, data: []const u8) Error!rd.Ref {
+        return w.doc.newObject(.{ .stream = .{ .dict = .{}, .raw = try w.a.dupe(u8, data) } }) catch error.OutOfMemory;
     }
 
     fn arr(w: *Writer, items: []const Obj) Error!Obj {

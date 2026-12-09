@@ -32,13 +32,13 @@ command ztcl::pdf {
     description {
         Makes PDF 1.7 files in memory. A script makes a document with `create`, adds fonts, pages, and images, draws on the pages, and gets the bytes of the file with `bytes`. Load the module with `package require ztcl::pdf`.
 
-        Reads PDF files of each version from 1.0 to 2.0 with `open`. A script gets the facts of the file with `status`, the size and the boxes of a page with `pageinfo`, any object with `get`, and the data of a stream with `stream`. The reader repairs a file with a damaged table of cross references, as other readers do. An encrypted file of the standard security handler opens with its password: RC4 of 40 to 128 bits, AES-128, and AES-256. A document of `open` changes with `set`, `new`, and the commands of the pages, and `bytes` writes it in full or as an incremental update. Only a document of `create` draws.
+        Reads PDF files of each version from 1.0 to 2.0 with `open`. A script gets the facts of the file with `status`, the size and the boxes of a page with `pageinfo`, any object with `get`, and the data of a stream with `stream`. The reader repairs a file with a damaged table of cross references, as other readers do. An encrypted file of the standard security handler opens with its password: RC4 of 40 to 128 bits, AES-128, and AES-256. A document of `open` changes with `set`, `new`, and the commands of the pages, and `bytes` writes it in full or as an incremental update. The commands that draw, such as `text`, `rect`, and `place`, draw on the pages of a file of `open` too, and `page` adds a page at its end. A document of `create` takes the form of a file at its first command of `open`, such as `set` or `extract`. Then it changes as a file of `open`, and `dest`, `outline`, a link to a name, and `ztcl::typeset book` need a document of `create` that no such command changed.
 
         The reader is made for files from anywhere. It runs no script of a file and opens no other file. Each document keeps its objects until `delete`, a stream has at most 1 GiB once decoded, and the nesting of arrays and dictionaries has a limit. A damaged file gives a document or an error, never a crash: the reader is fuzzed with damaged files.
 
         The module needs no capability, except `random` for the keys of an encrypted file of `bytes`, and reads or writes no file: a script gives it the bytes of each font and image, and writes the bytes of the PDF to a channel of its own. The native builds and `ztcl-shell.wasm` have the module, and `ztcl.wasm` does not.
 
-        A document has a handle such as `pdf0`, of `create` or of `open`. A page, a font, and an image have a number in their document, from 0. The coordinates are in points (1/72 inch) from the lower-left corner of the page. A text position is the left end of the baseline. A color is a list of three numbers from 0 to 1, red, green, and blue: `{0.1 0.2 0.5}`.
+        A document has a handle such as `pdf0`, of `create` or of `open`. A page, a font, and an image have a number in their document, from 0. The commands that draw take that number of a page, and the commands of `open`, such as `pageinfo` and `extract`, take the number of a page from 1. The coordinates are in points (1/72 inch) from the lower-left corner of the page. A text position is the left end of the baseline. A color is a list of three numbers from 0 to 1, red, green, and blue: `{0.1 0.2 0.5}`.
 
         Each font goes into the file as a subset with only the glyphs that the document uses, with the widths and a map back to Unicode, so a reader can copy and search the text. The streams are compressed with Flate unless `create -compress 0`. The same calls give the same bytes.
 
@@ -57,8 +57,7 @@ command ztcl::pdf {
     error {ztcl::pdf crea} {unknown subcommand "crea": must be bytes, create, delete, dest, extract, font, get, image, info, insert, line, link, measure, metadata, move, new, open, outline, page, pageinfo, pages, pageset, place, rect, remove, search, set, status, stream, or text} {TCL LOOKUP SUBCOMMAND crea} -note {A subcommand has no short form.}
     error {ztcl::pdf} {wrong # args: should be "ztcl::pdf create|open|font|page|text|measure|rect|line|image|place|link|dest|outline|info|bytes|pages|pageinfo|status|get|stream|extract|search|set|new|insert|remove|move|pageset|metadata|delete ?arg ...?"} {TCL WRONGARGS}
     error {ztcl::pdf pages nodoc} {can not find document "nodoc"} {ZTCL PDF HANDLE}
-    error {ztcl::pdf rect $rd 0 0 0 1 1} {the document "pdf2" was opened from a file, and only a document of create draws} {ZTCL PDF READONLY}
-    error {ztcl::pdf status $doc} {the document "pdf0" was made by create and has no file to read yet} {ZTCL PDF WRITEONLY}
+    error {ztcl::pdf dest $rd top 0 1 1} {the document "pdf2" is in the form of a file, and the command needs a document of create that no command of open changed} {ZTCL PDF READONLY}
 
     subcommand create {
         synopsis {ztcl::pdf create ?-compress BOOLEAN?}
@@ -98,7 +97,7 @@ command ztcl::pdf {
         see {{ztcl::pdf text} {ztcl::pdf measure} {ztcl::typeset font load}}
         argument DOC {
             type handle
-            summary {A document of `create`.}
+            summary {A document of `create` or of `open`.}
         }
         argument BYTES {
             type {byte string}
@@ -114,13 +113,13 @@ command ztcl::pdf {
         synopsis {ztcl::pdf page DOC ?WIDTH HEIGHT?}
         summary {Adds a page to a document and gives its number.}
         description {
-            Adds a page at the end of the document. The first page has the number 0. With no size the page is A4, 595.276 by 841.89 points. US Letter is 612 by 792. Each side is from 1 to 14,400 points.
+            Adds a page at the end of the document. The first page has the number 0. On a file of `open` the page goes at the end of its page tree. With no size the page is A4, 595.276 by 841.89 points. US Letter is 612 by 792. Each side is from 1 to 14,400 points.
         }
         returns {The number of the page.}
         see {{ztcl::pdf pages}}
         argument DOC {
             type handle
-            summary {A document of `create`.}
+            summary {A document of `create` or of `open`.}
         }
         argument WIDTH {
             type number
@@ -149,12 +148,14 @@ command ztcl::pdf {
             Shows STRING in FONT at SIZE points, with the left end of its baseline at X and Y. The text has the kerning of the font, and its ligatures such as `fi` and `fl` unless `-ligatures 0`. The width is the same as the result of `measure`.
 
             The text is one line: `text` does not break it. Use `ztcl::typeset break` for a paragraph. An empty STRING gives 0.0.
+
+            On a file of `open`, PAGE is the number of a page of the file from 0, and the text goes on that page over its content. The next command of `open`, such as `extract` or `bytes`, puts it in the objects of the file, with a subset of the glyphs of each font since the last such command.
         }
         returns {The width of the text in points.}
         see {{ztcl::pdf measure} {ztcl::typeset break}}
         argument DOC {
             type handle
-            summary {A document of `create`.}
+            summary {A document of `create` or of `open`.}
         }
         argument PAGE {
             type integer
@@ -182,6 +183,7 @@ command ztcl::pdf {
         }
         example {ztcl::pdf text $doc $page $font 12 72 700 Hello} 31.764
         example {ztcl::pdf text $doc $page $font 12 72 700 ""} 0.0
+        example {set e [ztcl::pdf open $file]; ztcl::pdf text $e 0 [ztcl::pdf font $e $serif] 12 20 40 Added; string match *Added [ztcl::pdf extract $e 1]} 1
         error {ztcl::pdf text $doc 9 $font 12 72 700 Hi} {there is no page 9} {ZTCL PDF INDEX}
         error {ztcl::pdf text $doc $page 9 12 72 700 Hi} {there is no font 9} {ZTCL PDF INDEX}
         error {ztcl::pdf text $doc x $font 12 72 700 Hi} {expected integer but got "x"} {TCL VALUE NUMBER}
@@ -219,7 +221,7 @@ command ztcl::pdf {
         see {{ztcl::pdf text} {ztcl::typeset font measure}}
         argument DOC {
             type handle
-            summary {A document of `create`.}
+            summary {A document of `create` or of `open`.}
         }
         argument FONT {
             type integer
@@ -252,7 +254,7 @@ command ztcl::pdf {
         see {{ztcl::pdf line}}
         argument DOC {
             type handle
-            summary {A document of `create`.}
+            summary {A document of `create` or of `open`.}
         }
         argument PAGE {
             type integer
@@ -299,7 +301,7 @@ command ztcl::pdf {
         see {{ztcl::pdf rect}}
         argument DOC {
             type handle
-            summary {A document of `create`.}
+            summary {A document of `create` or of `open`.}
         }
         argument PAGE {
             type integer
@@ -357,7 +359,7 @@ command ztcl::pdf {
         see {{ztcl::pdf place}}
         argument DOC {
             type handle
-            summary {A document of `create`.}
+            summary {A document of `create` or of `open`.}
         }
         argument BYTES {
             type {byte string}
@@ -379,7 +381,7 @@ command ztcl::pdf {
         see {{ztcl::pdf image}}
         argument DOC {
             type handle
-            summary {A document of `create`.}
+            summary {A document of `create` or of `open`.}
         }
         argument PAGE {
             type integer
@@ -417,13 +419,13 @@ command ztcl::pdf {
         description {
             Makes the rectangle from X0, Y0 to X1, Y1 a link, with no border. A click in a reader opens the URL of `-uri`, or goes to the place NAME of `dest`. The link is not visible: draw the text of the link with `text`.
 
-            A link has one of the two options. A NAME with no `dest` is an error of `bytes`, so a `dest` can come after the link.
+            A link has one of the two options. A NAME with no `dest` is an error of `bytes`, so a `dest` can come after the link. A link to a NAME needs a document of `create` that no command of `open` changed.
         }
         returns {An empty string.}
         see {{ztcl::pdf dest} {ztcl::pdf outline}}
         argument DOC {
             type handle
-            summary {A document of `create`.}
+            summary {A document of `create` or of `open`.}
         }
         argument PAGE {
             type integer
@@ -580,7 +582,7 @@ command ztcl::pdf {
 
             A link to a name with no `dest` is an error here.
 
-            Of a document of `open`, gives the file with the changes of `set`, `new`, `info`, `metadata`, and the commands of the pages, with the options `-incremental`, `-objectstreams`, and `-compress`. A full write keeps only the objects that the file reaches, so a removed page and what only it used go. An encrypted file stays encrypted, with its keys and passwords; the other options of encryption are for a document of `create`.
+            Of a document of `open`, gives the file with the changes of `set`, `new`, `info`, `metadata`, and the commands of the pages, with the options `-incremental`, `-objectstreams`, and `-compress`. A full write keeps only the objects that the file reaches, so a removed page and what only it used go. An encrypted file stays encrypted, with its keys and passwords; the other options of encryption are for a document of `create`. A document of `create` takes `-objectstreams` too.
         }
         returns {A byte string.}
         see {{ztcl::pdf delete} open puts}
@@ -594,8 +596,8 @@ command ztcl::pdf {
         error {ztcl::pdf bytes nodoc} {can not find document "nodoc"} {ZTCL PDF HANDLE}
         example {set e [ztcl::pdf bytes $doc -password secret]; catch {ztcl::pdf open $e}} 1
         example {ztcl::pdf pages [ztcl::pdf open $e -password secret]} 1
-        error {ztcl::pdf bytes $doc x} {wrong # args: should be "ztcl::pdf bytes doc ?-encrypt aes256|aes128? ?-password text? ?-ownerpassword text? ?-permissions list?"} {TCL WRONGARGS}
-        error {ztcl::pdf bytes $doc -x 1} {bad option "-x": must be -encrypt, -password, -ownerpassword, or -permissions} {TCL LOOKUP INDEX option -x}
+        error {ztcl::pdf bytes $doc x} {wrong # args: should be "ztcl::pdf bytes doc ?-encrypt aes256|aes128? ?-password text? ?-ownerpassword text? ?-permissions list? ?-objectstreams bool?"} {TCL WRONGARGS}
+        error {ztcl::pdf bytes $doc -x 1} {bad option "-x": must be -encrypt, -objectstreams, -ownerpassword, -password, or -permissions} {TCL LOOKUP INDEX option -x}
         option -encrypt {
             value METHOD
             type string
@@ -667,11 +669,12 @@ command ztcl::pdf {
             value BOOLEAN
             type boolean
             default 0
-            summary {For a file of `open`: whether to put the objects in object streams, for a smaller file of PDF 1.5.}
+            summary {Whether to put the objects in object streams, for a smaller file of PDF 1.5.}
             description {
                 The objects that are not streams go in compressed object streams of 100 objects, and a cross-reference stream takes the place of the table.
             }
             example {string range [ztcl::pdf bytes $rd -objectstreams 1] 0 7} %PDF-1.7
+            example {regexp ObjStm [ztcl::pdf bytes $doc -objectstreams 1]} 1
             noerrors {Each boolean value is valid.}
         }
         option -compress {
@@ -1001,7 +1004,6 @@ The river was high in May.}
         example {set e [ztcl::pdf open $file]; ztcl::pdf set $e {Root Pages Kids 0 Rotate} {int 90}; dict get [ztcl::pdf pageinfo $e 1] rotate} 90
         error {ztcl::pdf set $rd {Root Nope Deeper} {int 1}} {the path names no value to change} {ZTCL PDF PATH}
         error {ztcl::pdf set $rd {Root Lang} {text en}} {unknown type "text": must be null, bool, int, real, name, string, array, dict, or ref} {ZTCL PDF VALUE}
-        error {ztcl::pdf set $doc {Root Lang} {string en}} {the document "pdf0" was made by create and has no file to read yet} {ZTCL PDF WRITEONLY}
     }
 
     subcommand new {
