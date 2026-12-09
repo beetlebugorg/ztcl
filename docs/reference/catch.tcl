@@ -44,5 +44,5 @@ command catch {
     example "catch {set a 1\nerror b} msg opts; dict get \$opts -errorline" 2 -note {The error is on the second line of the script.}
     error {catch} {wrong # args: should be "catch script ?resultVarName? ?optionVarName?"} {TCL WRONGARGS}
     error {catch {} a b c} {wrong # args: should be "catch script ?resultVarName? ?optionVarName?"} {TCL WRONGARGS}
-    error {catch {error x} ::nons::m} {can't set "::nons::m": parent namespace doesn't exist} NONE -note {The error of the variable is an error of catch itself.}
+    error {catch {error x} ::nons::m} {can't set "::nons::m": parent namespace doesn't exist} {TCL LOOKUP VARNAME ::nons::m} -note {The error of the variable is an error of catch itself.}
 }
