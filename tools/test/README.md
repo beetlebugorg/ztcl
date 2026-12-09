@@ -103,3 +103,11 @@ With no `ZTCL_TEST_LLM`:
 ```text
 skip: no ZTCL_TEST_LLM
 ```
+
+## pdf-text.tcl
+
+Compares the words of `ztcl::pdf extract` with those of `pdftotext` of Poppler, page by page. For each file it prints the recall and the precision of the words, counted as multisets on each page. With `-v` it also prints the words that differ on the pages under 95% recall. With no `pdftotext` it prints `skip` and exits with 0.
+
+```sh
+zig-out/bin/ztcl --allow file,channels,exec,package --tclsh tools/test/pdf-text.tcl ?-v? FILE ...
+```
