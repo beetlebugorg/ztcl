@@ -488,7 +488,16 @@ fn load(it: *Interp, s: *State, args: []const Value, readFile: *const fn (*Inter
     }
     const pcm = if (wave) |w| sound.fromWave(a, w, e.rate) catch |err| return soundError(it, err) else blk: {
         const bytes = if (data) |d| try @import("../more.zig").bytesOf(it, d) else try readFile(it, args[0]);
-        break :blk sound.fromWav(a, bytes, e.rate) catch |err| return soundError(it, err);
+        break :blk sound.fromWav(a, bytes, e.rate) catch |err| switch (err) {
+            // A file that is no WAV goes to the decoder of the host, as
+            // MP3, AAC, or CAF. The device offline decodes only WAV, so
+            // a render gives the same bytes on each host.
+            error.BadWav => if (hostDecoder(it, s)) |dec|
+                dec(it.device_host.?.ctx, a, bytes, e.rate, sound.max_frames) catch |derr| return decodeError(it, derr)
+            else
+                return soundError(it, err),
+            else => return soundError(it, err),
+        };
     };
     const snd = a.create(Sound) catch |err| {
         a.free(pcm);
@@ -513,6 +522,20 @@ fn addSound(it: *Interp, s: *State, snd: *Sound) Error!Value {
         return err;
     };
     return .{ .str = try std.fmt.allocPrint(it.alloc(), "sound{d}", .{id}) };
+}
+
+fn hostDecoder(it: *Interp, s: *const State) ?@typeInfo(@FieldType(device.Host, "audio_decode")).optional.child {
+    if (s.device != .default) return null;
+    const h = it.device_host orelse return null;
+    return h.audio_decode;
+}
+
+fn decodeError(it: *Interp, err: device.DecodeError) Error {
+    return switch (err) {
+        error.BadFormat => it.failCode("ZTCL AUDIO FORMAT", "not a WAV file or an audio file that this host decodes", .{}),
+        error.TooLong => soundError(it, error.TooLong),
+        error.OutOfMemory => error.OutOfMemory,
+    };
 }
 
 fn soundError(it: *Interp, err: sound.Error) Error {
@@ -1671,6 +1694,29 @@ test "audio pattern: the limits and the errors" {
     try expectEval(&it, "ztcl::audio stop $m; ztcl::audio pattern [list $k x]", "pattern19");
 }
 
+test "audio load: a file that is no WAV goes to the decoder of the host" {
+    var it: Interp = undefined;
+    try testInterp(&it);
+    defer it.deinit();
+    var f: FakeOutput = .{};
+    var host = f.table();
+    host.audio_decode = FakeOutput.decode;
+    it.device_host = host;
+    // The device offline decodes only WAV.
+    _ = try it.eval("ztcl::audio configure -device offline");
+    try expectError(&it, "ztcl::audio load -data FAKE", "not a WAV file of PCM or float, with 1 or 2 channels", "ZTCL AUDIO FORMAT");
+    _ = try it.eval("ztcl::audio configure -device default");
+    try expectEval(&it, "set s [ztcl::audio load -data FAKE]; ztcl::audio play $s; llength [ztcl::audio info]", "2");
+    try std.testing.expectEqual(@as(f32, 0.5), f.pull(50));
+    try expectError(&it, "ztcl::audio load -data MP3?", "not a WAV file or an audio file that this host decodes", "ZTCL AUDIO FORMAT");
+    // A WAV file still decodes in ztcl.
+    const wav = try sound.wavBytes(std.testing.allocator, 48000, 1, &.{ 8192, 8192 });
+    defer std.testing.allocator.free(wav);
+    try it.setVar("wav", try @import("../more.zig").bytesValue(&it, try it.alloc().dupe(u8, wav)));
+    try expectEval(&it, "ztcl::audio load -data $wav", "sound3");
+    _ = try it.eval("ztcl::audio configure -device none");
+}
+
 test "audio pattern: the bytes of a render are the same on each run" {
     var it: Interp = undefined;
     try seqInterp(&it);
@@ -1749,6 +1795,16 @@ const FakeOutput = struct {
 
     fn table(f: *FakeOutput) device.Host {
         return .{ .ctx = f, .audio_open = FakeOutput.open, .audio_close = FakeOutput.close, .audio_pause = FakeOutput.pause, .audio_resume = FakeOutput.@"resume", .audio_nowplaying = FakeOutput.nowplaying };
+    }
+
+    /// A decoder of the host that knows one format: the bytes `FAKE`,
+    /// 100 frames of a gain of one half.
+    fn decode(_: ?*anyopaque, a: std.mem.Allocator, bytes: []const u8, _: u32, max_frames: u64) device.DecodeError![]f32 {
+        if (!std.mem.eql(u8, bytes, "FAKE")) return error.BadFormat;
+        if (max_frames < 100) return error.TooLong;
+        const pcm = try a.alloc(f32, 200);
+        @memset(pcm, 0.5);
+        return pcm;
     }
 
     /// An event of the audio session, posted as the host does.
