@@ -793,8 +793,8 @@ a.path:hover .path-link { text-decoration: underline; }
    each docs page, in a square frame like the button of the theme. */
 .page-head { display: flex; align-items: center; gap: 16px; }
 .page-head > h1 { flex: 1; min-width: 0; }
-.page-pdf { flex: none; display: grid; place-items: center; width: 30px; height: 30px; border: 1px solid var(--line-strong); background: var(--surface); color: var(--text-2); text-decoration: none; }
-.page-pdf:hover { color: var(--text); background: var(--bg-soft); }
+.page-pdf { flex: none; display: inline-flex; align-items: center; gap: 6px; height: 30px; padding: 0 10px; border: 1px solid var(--text); background: transparent; color: var(--text); font: 600 12px/1 var(--head); text-transform: uppercase; letter-spacing: .06em; text-decoration: none; }
+.page-pdf:hover { background: var(--bg-soft); color: var(--text); }
 .page-pdf:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 @media print { .page-pdf { display: none; } }
 /* The meter of the compute units of a live example (live.js). */
