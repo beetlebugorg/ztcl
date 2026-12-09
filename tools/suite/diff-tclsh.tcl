@@ -777,7 +777,7 @@ for {set i 0} {$i < [llength $argv]} {incr i} {
         default usage
     }
 }
-if {[dict get $A `ztcl` program] eq ""} usage
+if {[dict get $A runner] eq ""} usage
 set work [file join [expr {[info exists ::env(TMPDIR)] ? $::env(TMPDIR) : "/tmp"}] diff-tclsh-[pid]]
 file mkdir $work
 foreach t {timeout gtimeout} {
