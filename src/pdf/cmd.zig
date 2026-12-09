@@ -352,7 +352,8 @@ pub fn pageinfo(it: *Interp, d: *Document, argv: []const Value) Error!Value {
 /// `ztcl::pdf info doc ?key?` of an open file: the document information
 /// as text.
 pub fn info(it: *Interp, d: *Document, argv: []const Value) Error!Value {
-    if (argv.len != 3 and argv.len != 4) return it.wrongArgs("ztcl::pdf info doc ?key?");
+    if (argv.len == 5) return setInfo(it, d, argv);
+    if (argv.len != 3 and argv.len != 4) return it.wrongArgs("ztcl::pdf info doc ?key? ?value?");
     const a = it.alloc();
     const dict: pdf.Dict = blk: {
         const o = d.get(d.trailer, "Info") orelse break :blk .{};
@@ -370,6 +371,286 @@ pub fn info(it: *Interp, d: *Document, argv: []const Value) Error!Value {
         try items.append(a, try plain(it, v));
     }
     return value.wrapList(a, items.items);
+}
+
+// ---- Edits ----
+
+/// The object of a typed value, as `get` gives it, in the arena of the
+/// document.
+fn fromTyped(it: *Interp, d: *Document, v: Value, depth: usize) Error!Object {
+    const a = d.arena();
+    const bad = "a PDF value is a typed list such as {{int 3}}, {{name Page}}, or {{dict {{Type {{name Page}}}}}}";
+    if (depth > 64) return it.failCode("ZTCL PDF VALUE", "the value is nested more than 64 deep", .{});
+    const items = try it.list(v);
+    if (items.len == 0) return it.failCode("ZTCL PDF VALUE", bad, .{});
+    const kind = try it.str(items[0]);
+    const Kind = enum { null, bool, int, real, name, string, array, dict, ref, stream };
+    const k = std.meta.stringToEnum(Kind, kind) orelse return it.failCode("ZTCL PDF VALUE", "unknown type \"{s}\": must be null, bool, int, real, name, string, array, dict, or ref", .{kind});
+    const want: usize = switch (k) {
+        .null => 1,
+        .ref => 3,
+        else => 2,
+    };
+    if (items.len != want) return it.failCode("ZTCL PDF VALUE", bad, .{});
+    switch (k) {
+        .null => return .null,
+        .bool => return .{ .boolean = try boolOpt(it, items[1]) },
+        .int => return .{ .int = try it.int(items[1]) },
+        .real => {
+            const n = items[1].asNumber() orelse return it.failCode("ZTCL PDF VALUE", "a real is a number, not \"{s}\"", .{try it.str(items[1])});
+            const x: f64 = switch (n) {
+                .int => |i| @floatFromInt(i),
+                .double => |f| f,
+                else => 0,
+            };
+            if (!std.math.isFinite(x)) return it.failCode("ZTCL PDF VALUE", "a real must be finite", .{});
+            return .{ .real = x };
+        },
+        .name => return .{ .name = try a.dupe(u8, try it.str(items[1])) },
+        .string => return .{ .string = try a.dupe(u8, try more.bytesOf(it, items[1])) },
+        .ref => {
+            const n = try it.int(items[1]);
+            const g = try it.int(items[2]);
+            if (n < 1 or n > pdf.doc.max_object or g < 0 or g > 65535) return it.failCode("ZTCL PDF VALUE", "no object has the number {d} {d}", .{ n, g });
+            return .{ .ref = .{ .num = @intCast(n), .gen = @intCast(g) } };
+        },
+        .array => {
+            const xs = try it.list(items[1]);
+            const out = try a.alloc(Object, xs.len);
+            for (xs, out) |x, *o| o.* = try fromTyped(it, d, x, depth + 1);
+            return .{ .array = out };
+        },
+        .dict, .stream => {
+            const xs = try it.list(items[1]);
+            if (xs.len % 2 != 0) return it.failCode("ZTCL PDF VALUE", "a dict has keys and values in pairs", .{});
+            const keys = try a.alloc([]const u8, xs.len / 2);
+            const vals = try a.alloc(Object, xs.len / 2);
+            for (keys, vals, 0..) |*key, *val, i| {
+                key.* = try a.dupe(u8, try it.str(xs[2 * i]));
+                val.* = try fromTyped(it, d, xs[2 * i + 1], depth + 1);
+            }
+            if (k == .stream) return .{ .stream = .{ .dict = .{ .keys = keys, .vals = vals }, .raw = "" } };
+            return .{ .dict = .{ .keys = keys, .vals = vals } };
+        },
+    }
+}
+
+/// A value with `-data`: the bytes of a stream, with no filter.
+fn withData(it: *Interp, d: *Document, o: Object, data: ?Value) Error!Object {
+    const dv = data orelse {
+        if (o == .stream) return it.failCode("ZTCL PDF VALUE", "a stream needs its data with -data", .{});
+        return o;
+    };
+    const b = try more.bytesOf(it, dv);
+    try charge(it, b.len);
+    const dd: pdf.Dict = switch (o) {
+        .stream => |s| s.dict,
+        .dict => |x| x,
+        else => return it.failCode("ZTCL PDF VALUE", "-data needs a value of the type stream or dict", .{}),
+    };
+    var nd = try pdf.doc.dictWith(d.arena(), dd, "Filter", null);
+    nd = try pdf.doc.dictWith(d.arena(), nd, "DecodeParms", null);
+    nd = try pdf.doc.dictWith(d.arena(), nd, "Length", null);
+    return .{ .stream = .{ .dict = nd, .raw = try d.arena().dupe(u8, b) } };
+}
+
+fn editError(it: *Interp, e: pdf.edit.Error) Error {
+    return switch (e) {
+        error.OutOfMemory => error.OutOfMemory,
+        error.TooLarge => it.failCode("ZTCL PDF SIZE", "the document has more objects than the limit", .{}),
+        error.Damaged => it.failCode("ZTCL PDF DAMAGED", "the PDF file is damaged: it has no document catalog or page tree", .{}),
+        error.Path => it.failCode("ZTCL PDF PATH", "the path names no value to change", .{}),
+        error.NoPage => it.failCode("ZTCL PDF INDEX", "there is no such page", .{}),
+    };
+}
+
+/// The options of a command: `-name value` pairs from `argv[from]`.
+fn optValue(it: *Interp, argv: []const Value, from: usize, names: []const []const u8, out: []?Value, must: []const u8) Error!void {
+    if ((argv.len - from) % 2 != 0) return it.failCode("TCL WRONGARGS", "an option has no value", .{});
+    var i = from;
+    while (i < argv.len) : (i += 2) {
+        const o = try it.str(argv[i]);
+        for (names, 0..) |n, k| {
+            if (std.mem.eql(u8, o, n)) {
+                out[k] = argv[i + 1];
+                break;
+            }
+        } else return it.failWord("TCL LOOKUP INDEX option", o, "bad option \"{s}\": must be {s}", .{ o, must });
+    }
+}
+
+/// The keys of a path, and its reference first or none for the trailer.
+fn pathKeys(it: *Interp, path: Value) Error!struct { start: ?pdf.Ref, keys: []const []const u8 } {
+    const elems = try it.list(path);
+    var start: ?pdf.Ref = null;
+    var from: usize = 0;
+    if (elems.len > 0) {
+        if (parseRef(try it.str(elems[0]))) |r| {
+            start = r;
+            from = 1;
+        } else if (elems.len >= 3 and std.mem.eql(u8, try it.str(elems[2]), "R")) {
+            const text = try std.fmt.allocPrint(it.alloc(), "{s} {s} R", .{ try it.str(elems[0]), try it.str(elems[1]) });
+            if (parseRef(text)) |r| {
+                start = r;
+                from = 3;
+            }
+        }
+    }
+    const keys = try it.alloc().alloc([]const u8, elems.len - from);
+    for (elems[from..], keys) |e, *k| k.* = try it.str(e);
+    return .{ .start = start, .keys = keys };
+}
+
+/// `ztcl::pdf set doc path value ?-data bytes?`: changes a value of the
+/// file. An empty path after a reference changes the whole object.
+pub fn set(it: *Interp, d: *Document, argv: []const Value) Error!Value {
+    if (argv.len != 5 and argv.len != 7) return it.wrongArgs("ztcl::pdf set doc path value ?-data bytes?");
+    var opts: [1]?Value = .{null};
+    try optValue(it, argv, 5, &.{"-data"}, &opts, "-data");
+    const p = try pathKeys(it, argv[3]);
+    if (p.start == null and p.keys.len == 0) return it.failCode("ZTCL PDF PATH", "the path names no value to change", .{});
+    const v = try withData(it, d, try fromTyped(it, d, argv[4], 0), opts[0]);
+    if (v == .stream and p.keys.len > 0) return it.failCode("ZTCL PDF VALUE", "a stream is an object of its own: make it with new and put its reference", .{});
+    pdf.edit.setPath(d, p.start, p.keys, v) catch |e| return editError(it, e);
+    return Value.empty;
+}
+
+/// `ztcl::pdf new doc value ?-data bytes?`: adds an object, and gives
+/// its reference.
+pub fn new(it: *Interp, d: *Document, argv: []const Value) Error!Value {
+    if (argv.len != 4 and argv.len != 6) return it.wrongArgs("ztcl::pdf new doc value ?-data bytes?");
+    var opts: [1]?Value = .{null};
+    try optValue(it, argv, 4, &.{"-data"}, &opts, "-data");
+    const v = try withData(it, d, try fromTyped(it, d, argv[3], 0), opts[0]);
+    const r = d.newObject(v) catch |e| return editError(it, e);
+    return .{ .str = try std.fmt.allocPrint(it.alloc(), "{d} 0 R", .{r.num}) };
+}
+
+/// `ztcl::pdf bytes doc ?-incremental bool? ?-objectstreams bool?
+/// ?-compress bool?` of a file of `open`: the bytes of the document with
+/// its changes.
+pub fn save(it: *Interp, gpa: std.mem.Allocator, d: *Document, argv: []const Value) Error!Value {
+    if (argv.len < 3 or argv.len % 2 != 1) return it.wrongArgs("ztcl::pdf bytes doc ?-incremental bool? ?-objectstreams bool? ?-compress bool?");
+    var opts: [3]?Value = .{ null, null, null };
+    try optValue(it, argv, 3, &.{ "-incremental", "-objectstreams", "-compress" }, &opts, "-compress, -incremental, or -objectstreams");
+    var o: pdf.write.Options = .{};
+    if (opts[0]) |v| o.incremental = try boolOpt(it, v);
+    if (opts[1]) |v| o.object_streams = try boolOpt(it, v);
+    if (opts[2]) |v| o.compress = try boolOpt(it, v);
+    if (o.incremental and o.object_streams) return it.failCode("ZTCL PDF VALUE", "an incremental update keeps the form of the file: -objectstreams needs a full write", .{});
+    try charge(it, d.bytes.len);
+    const out = pdf.write.write(d, gpa, o) catch |e| return switch (e) {
+        error.OutOfMemory => error.OutOfMemory,
+        error.TooLarge => it.failCode("ZTCL PDF SIZE", "the document has more objects than the limit", .{}),
+        error.Encrypted => it.failCode("ZTCL PDF ENCRYPTED", "the file is encrypted, and the reader has no key for its objects: it can not be written", .{}),
+        error.Repaired => it.failCode("ZTCL PDF REPAIRED", "the reader repaired the file, so an update can not point to its table: write it with no -incremental", .{}),
+    };
+    defer gpa.free(out);
+    try charge(it, out.len);
+    return more.bytesValue(it, try it.alloc().dupe(u8, out));
+}
+
+/// A list of page numbers from 1, as indexes from 0.
+fn pageList(it: *Interp, d: *Document, v: Value) Error![]usize {
+    const items = try it.list(v);
+    const out = try it.alloc().alloc(usize, items.len);
+    for (items, out) |x, *o| o.* = try pageIndex(it, d, x);
+    return out;
+}
+
+/// `ztcl::pdf remove doc pages`.
+pub fn remove(it: *Interp, d: *Document, argv: []const Value) Error!Value {
+    if (argv.len != 4) return it.wrongArgs("ztcl::pdf remove doc pages");
+    const which = try pageList(it, d, argv[3]);
+    pdf.edit.removePages(d, which) catch |e| return editError(it, e);
+    return pageCount(it, d);
+}
+
+/// `ztcl::pdf move doc from to`, pages from 1.
+pub fn move(it: *Interp, d: *Document, argv: []const Value) Error!Value {
+    if (argv.len != 5) return it.wrongArgs("ztcl::pdf move doc from to");
+    const from = try pageIndex(it, d, argv[3]);
+    const to = try pageIndex(it, d, argv[4]);
+    pdf.edit.movePage(d, from, to) catch |e| return editError(it, e);
+    return Value.empty;
+}
+
+/// `ztcl::pdf insert doc at source ?pages?`: copies of pages of the
+/// document `source` before the page `at`, or after the last page for
+/// a number one past the count.
+pub fn insert(it: *Interp, d: *Document, src: *Document, argv: []const Value) Error!Value {
+    if (argv.len != 5 and argv.len != 6) return it.wrongArgs("ztcl::pdf insert doc at source ?pages?");
+    const count = (d.pageList() catch |e| return openError(it, e)).len;
+    const at = try it.int(argv[3]);
+    if (at < 1 or at > count + 1) return it.failCode("ZTCL PDF INDEX", "there is no page {d} to insert before: the document has {d} pages", .{ at, count });
+    const which: []usize = if (argv.len == 6) try pageList(it, src, argv[5]) else blk: {
+        const n = (src.pageList() catch |e| return openError(it, e)).len;
+        const all = try it.alloc().alloc(usize, n);
+        for (all, 0..) |*x, i| x.* = i;
+        break :blk all;
+    };
+    const src_pages = (src.pageList() catch |e| return openError(it, e)).len;
+    try charge(it, src.bytes.len / 16 * which.len / @max(1, src_pages));
+    pdf.edit.insertPages(d, @intCast(at - 1), src, which) catch |e| return editError(it, e);
+    return pageCount(it, d);
+}
+
+/// `ztcl::pdf pageset doc page ?-rotate n? ?-mediabox box? ?-cropbox
+/// box? ?-trimbox box? ?-bleedbox box? ?-artbox box?`.
+pub fn pageset(it: *Interp, d: *Document, argv: []const Value) Error!Value {
+    if (argv.len < 6 or argv.len % 2 != 0) return it.wrongArgs("ztcl::pdf pageset doc page option value ?option value ...?");
+    const index = try pageIndex(it, d, argv[3]);
+    const names = [_][]const u8{ "-rotate", "-mediabox", "-cropbox", "-trimbox", "-bleedbox", "-artbox" };
+    const keys = [_][]const u8{ "Rotate", "MediaBox", "CropBox", "TrimBox", "BleedBox", "ArtBox" };
+    var opts: [names.len]?Value = @splat(null);
+    try optValue(it, argv, 4, &names, &opts, "-artbox, -bleedbox, -cropbox, -mediabox, -rotate, or -trimbox");
+    // Check each value before the first change.
+    var vals: [names.len]?Object = @splat(null);
+    for (opts, &vals, 0..) |ov, *o, k| {
+        const v = ov orelse continue;
+        if (k == 0) {
+            const r = try it.int(v);
+            if (@mod(r, 90) != 0) return it.failCode("ZTCL PDF VALUE", "the rotation must be a multiple of 90, not {d}", .{r});
+            o.* = .{ .int = @mod(r, 360) };
+        } else {
+            const b = try parseBox(it, v);
+            if (b[2] - b[0] < 1 or b[3] - b[1] < 1) return it.failCode("ZTCL PDF BOX", "a box must be at least 1 point wide and high", .{});
+            const arr = try d.arena().alloc(Object, 4);
+            for (b, arr) |x, *y| y.* = .{ .real = x };
+            o.* = .{ .array = arr };
+        }
+    }
+    for (vals, keys) |ov, key| if (ov) |o| {
+        pdf.edit.setPageKey(d, index, key, o) catch |e| return editError(it, e);
+    };
+    return Value.empty;
+}
+
+/// `ztcl::pdf metadata doc ?xmp?`: the XMP packet of the catalog, or a
+/// new one.
+pub fn metadata(it: *Interp, d: *Document, argv: []const Value) Error!Value {
+    if (argv.len != 3 and argv.len != 4) return it.wrongArgs("ztcl::pdf metadata doc ?xmp?");
+    if (argv.len == 4) {
+        const x = try it.str(argv[3]);
+        try charge(it, x.len);
+        pdf.edit.setMetadata(d, x) catch |e| return editError(it, e);
+        return Value.empty;
+    }
+    const c = d.catalog() orelse return Value.empty;
+    const m = d.resolve(c.get("Metadata") orelse return Value.empty);
+    if (m != .stream) return Value.empty;
+    const data = d.streamData(m.stream) catch |e| return openError(it, e);
+    try charge(it, data.len);
+    return .{ .str = try pdf.text.bytesAsUtf8(it.alloc(), data) };
+}
+
+/// `ztcl::pdf info doc key value` of a file of `open`: sets an entry of
+/// the document information, or removes it for an empty value.
+pub fn setInfo(it: *Interp, d: *Document, argv: []const Value) Error!Value {
+    const key = try it.str(argv[3]);
+    if (key.len == 0 or key.len > 127) return it.failCode("ZTCL PDF VALUE", "a key of the information is a name of 1 to 127 bytes", .{});
+    pdf.edit.setInfo(d, key, try it.str(argv[4])) catch |e| return editError(it, e);
+    return Value.empty;
 }
 
 // ---- Text ----
@@ -659,7 +940,7 @@ test "ztcl::pdf open: the errors and their codes" {
     try tt.expectEqualStrings("the array at {Root Pages Kids} has 2 elements: there is no element 5 | ZTCL PDF PATH", try outcome(&it, "ztcl::pdf get $d {Root Pages Kids 5}"));
     try tt.expectEqualStrings("the object at {Root Type} is not a dictionary or an array | ZTCL PDF PATH", try outcome(&it, "ztcl::pdf get $d {Root Type x}"));
     try tt.expectEqualStrings("the object at {Root} is not a stream | ZTCL PDF TYPE", try outcome(&it, "ztcl::pdf stream $d Root"));
-    try tt.expectEqualStrings("the document \"pdf1\" was opened from a file and can not be changed yet | ZTCL PDF READONLY", try outcome(&it, "ztcl::pdf rect $d 0 0 0 1 1"));
+    try tt.expectEqualStrings("the document \"pdf1\" was opened from a file, and only a document of create draws | ZTCL PDF READONLY", try outcome(&it, "ztcl::pdf rect $d 0 0 0 1 1"));
     try tt.expectEqualStrings("the document \"pdf0\" was made by create and has no file to read yet | ZTCL PDF WRITEONLY", try outcome(&it, "ztcl::pdf status $w"));
     try tt.expectEqualStrings("bad option \"-x\": must be -plain or -resolve | TCL LOOKUP INDEX option -x", try outcome(&it, "ztcl::pdf get $d {} -x 1"));
     // A deleted document: its handle is never used again.
@@ -770,4 +1051,42 @@ test "ztcl::pdf extract and search: the text of a page, its words, and the match
     try tt.expectEqualStrings("the document \"pdf0\" was made by create and has no file to read yet | ZTCL PDF WRITEONLY", try outcome(&it, "ztcl::pdf extract $w 1"));
     // The text of the writer's own file: it has none.
     try tt.expectEqualStrings("", try it.str(try it.eval("ztcl::pdf extract $d 1")));
+}
+
+test "ztcl::pdf set, new, the pages, and bytes of a file of open" {
+    var it: Interp = undefined;
+    try testInterp(&it);
+    defer it.deinit();
+    // $d has two pages: 300 by 200, and A4.
+    _ = try it.eval(
+        \\set e [ztcl::pdf open $bytes]
+        \\ztcl::pdf set $e {Root Lang} {string en}
+        \\set r [ztcl::pdf new $e {dict {Type {name Note}}}]
+        \\ztcl::pdf set $e {Root Note} [list ref {*}[lrange $r 0 1]]
+        \\ztcl::pdf info $e Author "Zoë"
+        \\ztcl::pdf insert $e 3 $d 1
+        \\ztcl::pdf move $e 3 1
+        \\ztcl::pdf pageset $e 2 -rotate 90 -cropbox {0 0 100 100}
+        \\ztcl::pdf remove $e 3
+        \\set full [ztcl::pdf bytes $e]
+        \\set f [ztcl::pdf open $full]
+    );
+    try tt.expectEqualStrings("2", try it.str(try it.eval("ztcl::pdf pages $f")));
+    try tt.expectEqualStrings("en Note Zoë", try it.str(try it.eval("list [ztcl::pdf get $f {Root Lang} -plain 1] [ztcl::pdf get $f {Root Note Type} -plain 1] [ztcl::pdf info $f Author]")));
+    try tt.expectEqualStrings("{300.0 200.0} 0 {100.0 100.0} 90", try it.str(try it.eval("list [dict get [ztcl::pdf pageinfo $f 1] size] [dict get [ztcl::pdf pageinfo $f 1] rotate] [dict get [ztcl::pdf pageinfo $f 2] size] [dict get [ztcl::pdf pageinfo $f 2] rotate]")));
+    // An update keeps the bytes; object streams make a file of 1.5 or later.
+    try tt.expectEqualStrings("1 1", try it.str(try it.eval("set g [ztcl::pdf open $full]; ztcl::pdf info $g Title New; set u [ztcl::pdf bytes $g -incremental 1]; list [string equal $full [string range $u 0 [string length $full]-1]] [expr {[ztcl::pdf info [ztcl::pdf open $u] Title] eq {New}}]")));
+    try tt.expectEqualStrings("%PDF-1.7 2", try it.str(try it.eval("set o [ztcl::pdf bytes $e -objectstreams 1]; list [string range $o 0 7] [ztcl::pdf pages [ztcl::pdf open $o]]")));
+    try tt.expectEqualStrings("hello", try it.str(try it.eval("ztcl::pdf stream $e [ztcl::pdf new $e {dict {}} -data hello]")));
+    try tt.expectEqualStrings("<x/>", try it.str(try it.eval("ztcl::pdf metadata $e <x/>; ztcl::pdf metadata [ztcl::pdf open [ztcl::pdf bytes $e]]")));
+    try tt.expectEqualStrings("the path names no value to change | ZTCL PDF PATH", try outcome(&it, "ztcl::pdf set $e {Root Nope Deeper} {int 1}"));
+    try tt.expectEqualStrings("unknown type \"text\": must be null, bool, int, real, name, string, array, dict, or ref | ZTCL PDF VALUE", try outcome(&it, "ztcl::pdf set $e {Root Lang} {text en}"));
+    try tt.expectEqualStrings("a stream needs its data with -data | ZTCL PDF VALUE", try outcome(&it, "ztcl::pdf new $e {stream {}}"));
+    try tt.expectEqualStrings("the rotation must be a multiple of 90, not 45 | ZTCL PDF VALUE", try outcome(&it, "ztcl::pdf pageset $e 1 -rotate 45"));
+    try tt.expectEqualStrings("there is no page 4 to insert before: the document has 2 pages | ZTCL PDF INDEX", try outcome(&it, "ztcl::pdf insert $e 4 $d"));
+    try tt.expectEqualStrings("an incremental update keeps the form of the file: -objectstreams needs a full write | ZTCL PDF VALUE", try outcome(&it, "ztcl::pdf bytes $e -incremental 1 -objectstreams 1"));
+    try tt.expectEqualStrings("the document \"pdf0\" was made by create and has no file to read yet | ZTCL PDF WRITEONLY", try outcome(&it, "ztcl::pdf remove $w 1"));
+    // An encrypted file stays encrypted with its password.
+    try it.allow(@backingInt(interp.Capability.random));
+    try tt.expectEqualStrings("1 2 Ana", try it.str(try it.eval("set s [ztcl::pdf open [ztcl::pdf bytes $w -password pw] -password pw]; ztcl::pdf info $s Author Ana; set sb [ztcl::pdf bytes $s]; list [catch {ztcl::pdf open $sb}] [ztcl::pdf pages [set s2 [ztcl::pdf open $sb -password pw]]] [ztcl::pdf info $s2 Author]")));
 }

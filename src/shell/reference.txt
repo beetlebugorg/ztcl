@@ -1898,8 +1898,8 @@ sub: ztcl::pdf link DOC PAGE X0 Y0 X1 Y1 -uri URL | Makes a rectangle of a page 
 sub: ztcl::pdf link DOC PAGE X0 Y0 X1 Y1 -dest NAME | Links the rectangle to a place of the document that dest names.
 sub: ztcl::pdf dest DOC NAME PAGE X Y | Names a place of a document, for a link with -dest.
 sub: ztcl::pdf outline DOC TITLE LEVEL PAGE Y | Adds an entry to the outline of a document: the bookmarks of a reader.
-sub: ztcl::pdf info DOC ?KEY? ?VALUE? | Sets the title, the author, the subject, or the keywords of a document of create, or gives the document information of a file.
-sub: ztcl::pdf bytes DOC ?-encrypt METHOD? ?-password TEXT? ?-ownerpassword TEXT? ?-permissions LIST? | Gives the bytes of the PDF file of a document, encrypted with a password when an option asks for it.
+sub: ztcl::pdf info DOC ?KEY? ?VALUE? | Sets the title, the author, the subject, or the keywords of a document, or gives the document information of a file of open.
+sub: ztcl::pdf bytes DOC ?-encrypt METHOD? ?-password TEXT? ?-ownerpassword TEXT? ?-permissions LIST? ?-incremental BOOLEAN? ?-objectstreams BOOLEAN? ?-compress BOOLEAN? | Gives the bytes of the PDF file of a document, with the changes of a file of open, or encrypted with a password when an option asks for it.
 sub: ztcl::pdf pages DOC | Gives the count of pages of a document.
 sub: ztcl::pdf delete DOC | Frees a document and its handle.
 sub: ztcl::pdf open BYTES ?-password TEXT? | Reads a PDF file and gives the handle of its document.
@@ -1907,6 +1907,13 @@ sub: ztcl::pdf status DOC | Gives the facts of a file of open: its version, its 
 sub: ztcl::pdf pageinfo DOC PAGE | Gives the size, the rotation, the boxes, and the label of a page of a file of open.
 sub: ztcl::pdf extract DOC PAGE ?-format FORMAT? ?-box BOX? ?-annotations BOOLEAN? | Gives the text of a page of a file of open, as one string or as its lines, words, or characters with their boxes.
 sub: ztcl::pdf search DOC PATTERN ?-pages LIST? ?-nocase BOOLEAN? ?-regexp BOOLEAN? ?-limit COUNT? | Finds a text or a regular expression in the text of the pages of a file of open, and gives each match with its boxes.
+sub: ztcl::pdf set DOC PATH VALUE ?-data BYTES? | Changes a value of a file of open: a key of a dictionary, an element of an array, or a whole object.
+sub: ztcl::pdf new DOC VALUE ?-data BYTES? | Adds an object to a file of open, and gives its reference.
+sub: ztcl::pdf pageset DOC PAGE OPTION VALUE ?OPTION VALUE ...? | Sets the rotation or a box of a page of a file of open.
+sub: ztcl::pdf insert DOC AT SOURCE ?PAGES? | Copies pages of a document of open into a file of open, before a page: a merge of two files.
+sub: ztcl::pdf remove DOC PAGES | Removes pages from a file of open.
+sub: ztcl::pdf move DOC FROM TO | Moves a page of a file of open to another place.
+sub: ztcl::pdf metadata DOC ?XMP? | Gives or sets the XMP metadata of a file of open.
 sub: ztcl::pdf get DOC PATH ?-plain BOOLEAN? ?-resolve BOOLEAN? | Gives an object of a file of open, by its path from the trailer or from a reference.
 sub: ztcl::pdf stream DOC PATH ?-raw BOOLEAN? | Gives the decoded data of a stream of a file of open.
 == ztcl::probe

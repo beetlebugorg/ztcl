@@ -60,8 +60,8 @@ Each command links to its page in the command reference, with each option, the e
 | [`ztcl::pdf link DOC PAGE X0 Y0 X1 Y1 -uri URL` or `ztcl::pdf link DOC PAGE X0 Y0 X1 Y1 -dest NAME`](https://beetlebug.org/ztcl/reference/ztcl-pdf/link/) | Makes a rectangle of a page a link to a URL or to a named place of the document. |
 | [`ztcl::pdf dest DOC NAME PAGE X Y`](https://beetlebug.org/ztcl/reference/ztcl-pdf/dest/) | Names a place of a document, for a link with -dest. |
 | [`ztcl::pdf outline DOC TITLE LEVEL PAGE Y`](https://beetlebug.org/ztcl/reference/ztcl-pdf/outline/) | Adds an entry to the outline of a document: the bookmarks of a reader. |
-| [`ztcl::pdf info DOC ?KEY? ?VALUE?`](https://beetlebug.org/ztcl/reference/ztcl-pdf/info/) | Sets the title, the author, the subject, or the keywords of a document of `create`, or gives the document information of a file. |
-| [`ztcl::pdf bytes DOC ?-encrypt METHOD? ?-password TEXT? ?-ownerpassword TEXT? ?-permissions LIST?`](https://beetlebug.org/ztcl/reference/ztcl-pdf/bytes/) | Gives the bytes of the PDF file of a document, encrypted with a password when an option asks for it. |
+| [`ztcl::pdf info DOC ?KEY? ?VALUE?`](https://beetlebug.org/ztcl/reference/ztcl-pdf/info/) | Sets the title, the author, the subject, or the keywords of a document, or gives the document information of a file of `open`. |
+| [`ztcl::pdf bytes DOC ?-encrypt METHOD? ?-password TEXT? ?-ownerpassword TEXT? ?-permissions LIST? ?-incremental BOOLEAN? ?-objectstreams BOOLEAN? ?-compress BOOLEAN?`](https://beetlebug.org/ztcl/reference/ztcl-pdf/bytes/) | Gives the bytes of the PDF file of a document, with the changes of a file of `open`, or encrypted with a password when an option asks for it. |
 | [`ztcl::pdf pages DOC`](https://beetlebug.org/ztcl/reference/ztcl-pdf/pages/) | Gives the count of pages of a document. |
 | [`ztcl::pdf delete DOC`](https://beetlebug.org/ztcl/reference/ztcl-pdf/delete/) | Frees a document and its handle. |
 | [`ztcl::pdf open BYTES ?-password TEXT?`](https://beetlebug.org/ztcl/reference/ztcl-pdf/open/) | Reads a PDF file and gives the handle of its document. |
@@ -69,6 +69,13 @@ Each command links to its page in the command reference, with each option, the e
 | [`ztcl::pdf pageinfo DOC PAGE`](https://beetlebug.org/ztcl/reference/ztcl-pdf/pageinfo/) | Gives the size, the rotation, the boxes, and the label of a page of a file of `open`. |
 | [`ztcl::pdf extract DOC PAGE ?-format FORMAT? ?-box BOX? ?-annotations BOOLEAN?`](https://beetlebug.org/ztcl/reference/ztcl-pdf/extract/) | Gives the text of a page of a file of `open`, as one string or as its lines, words, or characters with their boxes. |
 | [`ztcl::pdf search DOC PATTERN ?-pages LIST? ?-nocase BOOLEAN? ?-regexp BOOLEAN? ?-limit COUNT?`](https://beetlebug.org/ztcl/reference/ztcl-pdf/search/) | Finds a text or a regular expression in the text of the pages of a file of `open`, and gives each match with its boxes. |
+| [`ztcl::pdf set DOC PATH VALUE ?-data BYTES?`](https://beetlebug.org/ztcl/reference/ztcl-pdf/set/) | Changes a value of a file of `open`: a key of a dictionary, an element of an array, or a whole object. |
+| [`ztcl::pdf new DOC VALUE ?-data BYTES?`](https://beetlebug.org/ztcl/reference/ztcl-pdf/new/) | Adds an object to a file of `open`, and gives its reference. |
+| [`ztcl::pdf pageset DOC PAGE OPTION VALUE ?OPTION VALUE ...?`](https://beetlebug.org/ztcl/reference/ztcl-pdf/pageset/) | Sets the rotation or a box of a page of a file of `open`. |
+| [`ztcl::pdf insert DOC AT SOURCE ?PAGES?`](https://beetlebug.org/ztcl/reference/ztcl-pdf/insert/) | Copies pages of a document of `open` into a file of `open`, before a page: a merge of two files. |
+| [`ztcl::pdf remove DOC PAGES`](https://beetlebug.org/ztcl/reference/ztcl-pdf/remove/) | Removes pages from a file of `open`. |
+| [`ztcl::pdf move DOC FROM TO`](https://beetlebug.org/ztcl/reference/ztcl-pdf/move/) | Moves a page of a file of `open` to another place. |
+| [`ztcl::pdf metadata DOC ?XMP?`](https://beetlebug.org/ztcl/reference/ztcl-pdf/metadata/) | Gives or sets the XMP metadata of a file of `open`. |
 | [`ztcl::pdf get DOC PATH ?-plain BOOLEAN? ?-resolve BOOLEAN?`](https://beetlebug.org/ztcl/reference/ztcl-pdf/get/) | Gives an object of a file of `open`, by its path from the trailer or from a reference. |
 | [`ztcl::pdf stream DOC PATH ?-raw BOOLEAN?`](https://beetlebug.org/ztcl/reference/ztcl-pdf/stream/) | Gives the decoded data of a stream of a file of `open`. |
 
@@ -76,7 +83,7 @@ Each command links to its page in the command reference, with each option, the e
 
 ## Reading a file
 
-A document of `open` is a file to read. It can not be changed yet. The command reference has each option and each result.
+A document of `open` is a file to read and to change. `bytes` writes it with its changes. The commands of `create` that draw, such as `text` and `rect`, are for a new document only. The command reference has each option and each result.
 
 ```tcl
 set f [open notes.pdf rb]; set data [read $f]; close $f
@@ -97,8 +104,25 @@ ztcl::pdf delete $d
 | `ztcl::pdf stream DOC PATH ?-raw BOOL?` | The data of a stream, decoded. |
 | `ztcl::pdf extract DOC PAGE ?-format text\|lines\|words\|chars? ?-box BOX? ?-annotations BOOL?` | The text of a page, or its lines, words, or characters, each with its box. The words and characters also have their font, size, and color. |
 | `ztcl::pdf search DOC PATTERN ?-pages LIST? ?-nocase BOOL? ?-regexp BOOL? ?-limit N?` | Each match of a text or a regular expression, with its page and the box of each of its lines. |
-| `ztcl::pdf info DOC ?KEY?` | The document information as text. |
+| `ztcl::pdf info DOC ?KEY? ?VALUE?` | The document information as text, or a change of one key. |
 | `ztcl::pdf pages DOC` | The count of pages. |
+| `ztcl::pdf set DOC PATH VALUE ?-data BYTES?` | Changes a value by its path, or a whole object. |
+| `ztcl::pdf new DOC VALUE ?-data BYTES?` | Adds an object and gives its reference. |
+| `ztcl::pdf insert DOC AT SOURCE ?PAGES?` | Copies pages of another document, with all that they use. |
+| `ztcl::pdf remove DOC PAGES` | Removes pages. |
+| `ztcl::pdf move DOC FROM TO` | Moves a page. |
+| `ztcl::pdf pageset DOC PAGE -rotate N -cropbox BOX ...` | Sets the rotation and the boxes of a page. |
+| `ztcl::pdf metadata DOC ?XMP?` | The XMP packet, or a new one. |
+| `ztcl::pdf bytes DOC ?-incremental BOOL? ?-objectstreams BOOL? ?-compress BOOL?` | The file with its changes: in full, or as an incremental update that keeps the bytes of the file. |
+
+A merge of two files:
+
+```tcl
+set a [ztcl::pdf open $bytesA]
+set b [ztcl::pdf open $bytesB]
+ztcl::pdf insert $a [expr {[ztcl::pdf pages $a] + 1}] $b
+set merged [ztcl::pdf bytes $a -objectstreams 1]
+```
 
 ## Errors
 
@@ -123,8 +147,9 @@ ztcl::pdf delete $d
 | `ZTCL PDF PASSWORD` | The password does not open the file. |
 | `ZTCL PDF PATH` | A path of `get` or `stream` names no object. |
 | `ZTCL PDF TYPE` | The object of `stream` is not a stream. |
-| `ZTCL PDF READONLY` | A command that changes a document got a document of `open`. |
+| `ZTCL PDF READONLY` | A command that draws, such as `text` or `rect`, got a document of `open`. |
 | `ZTCL PDF WRITEONLY` | A command that reads a file got a document of `create`. |
 | `ZTCL PDF BOX` | A box of `extract` is not four numbers. |
-| `ZTCL PDF VALUE` | The pattern of `search` is empty, or its limit is below 0. |
+| `ZTCL PDF VALUE` | The pattern of `search` is empty, or its limit is below 0. A value of `set` or `new` is not a typed list of PDF. |
+| `ZTCL PDF REPAIRED` | `bytes -incremental` of a file that the reader repaired. |
 | `ZTCL PDF CAPABILITY` | `bytes -encrypt` with no capability `random` for its keys. |
