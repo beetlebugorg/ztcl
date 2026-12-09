@@ -51,20 +51,16 @@ const Handle = struct {
 };
 
 const subs = [_]struct { name: []const u8, f: interp.NativeFn }{
-    .{ .name = "load", .f = cmdLoad },
+    .{ .name = "_load", .f = cmdLoad },
     .{ .name = "families", .f = cmdFamilies },
+    .{ .name = "_digest", .f = cmdDigest },
 };
 
 const modules_list = [_]mods.Module{.{
     .name = "ztcl::speech",
     .version = "0.1",
     .install = install,
-    .script =
-    \\namespace eval ::ztcl::speech {
-    \\    namespace export *
-    \\    namespace ensemble create
-    \\}
-    ,
+    .script = @embedFile("speech.tcl"),
 }};
 
 pub const modules: []const mods.Module = &modules_list;
@@ -86,6 +82,32 @@ fn cmdFamilies(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
     var items: [speech.families.len]Value = undefined;
     for (&items, speech.families) |*o, n| o.* = .{ .str = n };
     return value.newList(it.alloc(), &items);
+}
+
+/// `_digest PATH`: the SHA-256 of the file PATH in hex, read in blocks
+/// of 64 KB, for `fetch` and `import` of speech.tcl.
+fn cmdDigest(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
+    if (argv.len != 2) return it.wrongArgs("ztcl::speech::_digest path");
+    try needFile(it, "digest");
+    const path = try it.str(argv[1]);
+    const fd = try open(it, path);
+    defer sys.close(fd);
+    var h = std.crypto.hash.sha2.Sha256.init(.{});
+    var buf: [1 << 16]u8 = undefined;
+    while (true) {
+        const n = switch (sys.readFile(fd, &buf)) {
+            .n => |x| x,
+            .err => |e| return fsroot.posixError(it, e, try std.fmt.allocPrint(it.alloc(), "error reading \"{s}\": ", .{path})),
+        };
+        if (n == 0) break;
+        // The cost of a hash of the bytes, as `ztcl::crypto hash`.
+        try cmds.chargeWork(it, n);
+        h.update(buf[0..n]);
+    }
+    var d: [32]u8 = undefined;
+    h.final(&d);
+    const hex = std.fmt.bytesToHex(d, .lower);
+    return .{ .str = try it.alloc().dupe(u8, &hex) };
 }
 
 fn needFile(it: *Interp, what: []const u8) Error!void {

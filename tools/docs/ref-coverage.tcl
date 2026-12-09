@@ -21,7 +21,7 @@ namespace eval refcov {
     variable ALLOW package,interp,clock,channels,file,event,socket,exec,thread,launch,notify,device,location,sensors,audio
     # Commands of the internals of a module, and the commands of the maps
     # of the built-in ensembles (src/builtinens.zig).
-    variable SKIP {^(ztcl::json::_|oo::Obj\d+::my$|oo::Link$|oo::UnknownDefinition$|tcl::SourceIndex$|tcl::UnknownBuiltin$|tcl::LibraryIndex$|tcl::tm::(Add|Defaults)$|auto_mkindex_parser::([A-Z]|mkindex$)|tcl::clock::SetMsg$|tcl::string::|tcl::(array|binary|chan|clock|dict|encoding|file|info|namespace|prefix|zipfs)::|oo::Info(Class|Object)|msgcat::[A-Z]|tcl::history::)}
+    variable SKIP {^(ztcl::json::_|ztcl::speech::_|oo::Obj\d+::my$|oo::Link$|oo::UnknownDefinition$|tcl::SourceIndex$|tcl::UnknownBuiltin$|tcl::LibraryIndex$|tcl::tm::(Add|Defaults)$|auto_mkindex_parser::([A-Z]|mkindex$)|tcl::clock::SetMsg$|tcl::string::|tcl::(array|binary|chan|clock|dict|encoding|file|info|namespace|prefix|zipfs)::|oo::Info(Class|Object)|msgcat::[A-Z]|tcl::history::)}
     # The script of RUNNER: the names of the commands, and the
     # subcommands of each ensemble.
     variable SCRIPT {
