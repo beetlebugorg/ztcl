@@ -44,8 +44,8 @@
   --header-h: 96px;                       /* the top bar and the sub-bar, with their borders */
   /* The width of the search field of the top bar. It is the same on each
      site, so the field has the same place on each site: the center of
-     the page. Below 1200 px the field gets narrower first. */
-  --bb-search-w: clamp(200px, 100vw - 760px, 440px);
+     the page. Below 1400 px the field gets narrower first. */
+  --bb-search-w: clamp(140px, 100vw - 1120px, 280px);
   --fs-body: 16px;
   --lh-body: 1.6;
   --fs-h1: clamp(2rem, 5vw, 3.2rem);
@@ -144,7 +144,7 @@ h1, h2, h3, h4 { font-family: var(--head); }
   /* The header has its own font and size, whatever the body of the page uses. */
   font: 16px/1.4 var(--sans);
 }
-.bb-wrap { display: grid; grid-template-columns: minmax(0, 1fr) var(--bb-search-w) minmax(0, 1fr); align-items: center; column-gap: 16px; height: 60px; max-width: var(--wrap); margin: 0 auto; padding: 0 24px; }
+.bb-wrap { display: grid; grid-template-columns: minmax(0, 1fr) var(--bb-search-w) minmax(max-content, 1fr); align-items: center; column-gap: 16px; height: 60px; max-width: var(--wrap); margin: 0 auto; padding: 0 24px; }
 /* A site with no search field gives the center column to the brand. */
 .bb-wrap:not(:has(> form.search)) { grid-template-columns: minmax(0, 1fr) 0 auto; }
 .bb-brand { grid-column: 1; display: flex; align-items: center; gap: 16px; min-width: 0; }
