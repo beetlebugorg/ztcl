@@ -2,6 +2,28 @@
 
 ## Unreleased
 
+## v1.0.0-beta.16 (2026-12-09)
+
+The text of PDF pages, speech to text in one line, and one table of commands on each module page.
+
+### Added
+
+- `ztcl::pdf extract` gives the text of a page of a file of `open`, as one string or as its lines, words, or characters, each with its box, font, size, and color (#1991). It reads simple, Type 0, and Type 3 fonts with their encodings, `/Differences`, `/ToUnicode` maps, and CMaps, the widths of the 14 standard fonts, forms, `/ActualText`, and the appearances of annotations. `ztcl::pdf search` finds a text or a regular expression on the pages and gives the boxes of each match.
+- One-line calls of `ztcl::speech` (#2012). `ztcl::speech transcribe FILE` gives the text with the default model, which downloads into the cache at the first call and loads once. `ztcl::speech listen -command puts` gives the live text of the microphone. `-model NAME` picks another model of the catalog or of the cache.
+- `ztcl::speech` downloads its models (#2012). `models` lists a catalog of Cohere Transcribe 2 nano and Whisper tiny, base, and small, each pinned to one commit on Hugging Face with the size and the SHA-256 of each file. `fetch ?NAME? ?-progress CMD?` downloads a model into the cache folder over `ztcl::tls`, goes on after a stop, and checks each file. `import PATH` copies a folder into the cache for a machine with no network. `cache ?DIR?` gives or sets the cache folder. `load NAME` loads a model of the catalog or of the cache, and downloads a model of the catalog first.
+- `tools/bench/speech-wer.tcl` gives the word error rate and the speed of `ztcl::speech` on a test set such as LibriSpeech test-clean, and scores the output of another tool with the same rules (#2012). `docs/dev/speech-plan.md` compares `ztcl::speech` with other local speech-to-text tools and lists the work that closes each gap.
+- The bidirectional algorithm of UAX #9 in the Zig API of `ztcl::text`, as `text.bidi` (src/text/bidi.zig). `resolve` gives the embedding level of each code point of a text: the paragraph level by the first strong letter or by the caller, the explicit embeddings, overrides, and isolates, the weak and neutral types, the paired brackets, and the reset of separators and of the white space at the end of a line. `reorder` gives the visual order of a line, `mirror` the mirrored glyph of a code point, and `classOf` its Bidi_Class. The tables come from the Unicode Character Database 18.0.0 (tools/gen/bidi-gen.tcl), and the tests run all of BidiTest.txt and BidiCharacterTest.txt of the same version. ztk orders the text of Arabic and Hebrew with it.
+
+### Fixed
+
+- **The site builds again**: the pages of the modules mark their command tables with lines that Markdown shows as nothing, `[//]: # (commands NAME)`, in place of HTML comments, which Flight Manual reads as directives of a code block.
+- **The search pane of the site shows the pictures in the dark scheme**: Flight Manual at a commit that gives each URL of srcset its path from the root.
+- **The command reference on the site groups its commands by area again** in the left rail: Strings, Lists, and the other areas, each a group that opens and closes, with the group of the page open.
+
+### Docs
+
+- **Each page of a module has one table of its commands**, made from the command reference by `tools/refdoc.tcl tables` (`docs/dev/pages.md`). Each row links to the page of the command. The check `module-tables` fails when a page and the reference differ, or when a module with commands in the reference has no table. The own lists of the same commands are gone from 40 pages, and the rest of their text has sections of its own: the events and hooks of `ztcl::markdown`, the `-grapheme` forms of `ztcl::text`, the rules of `ztcl::code`, and the end of a program at `close` of `ztcl::pty`.
+
 ## v1.0.0-beta.15 (2026-12-08)
 
 Speech to text, sound input on each platform, and PDF files.
