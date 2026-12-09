@@ -85,15 +85,7 @@ Each command links to its page in the command reference, with each option, the e
 
 [//]: # (end commands)
 
-| Command | Description |
-|---|---|
-| `ztcl::device battery` | The battery: the dict of the table above. |
-| `ztcl::device network` | The network: the dict of the table above. |
-| `ztcl::device vibrate MS` | Vibrates for MS milliseconds, 0 to 10,000. |
-| `ztcl::device vibrate -pattern LIST` | Vibrates with a pattern: on, off, on, and so on, 1 to 64 times of 0 to 10,000 milliseconds. On iOS a time or a pattern needs Core Haptics. |
-| `ztcl::device haptic KIND` | A haptic feedback: `light`, `medium`, `heavy`, `success`, `warning`, or `error`. |
-| `ztcl::device watch battery\|network -command SCRIPT` | Gives a handle, and runs SCRIPT with the dict of `battery` or `network` at the start and at each change. |
-| `ztcl::device cancel HANDLE` | Stops a watch. A handle that ended is no error. |
+## The capability
 
 The command is not a package: it exists when the embedder turns on the capability `device`, and it is absent otherwise. A child interp has it only when its parent has it. While a watch is active, the event loop wakes at least every 20 milliseconds, since the host gives the readings from its own thread. The interpreter stops each watch when it ends.
 
