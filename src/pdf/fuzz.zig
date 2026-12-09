@@ -45,6 +45,8 @@ const filter = @import("filter.zig");
 const crypt = @import("crypt.zig");
 const obj = @import("obj.zig");
 const extract = @import("extract.zig");
+const write = @import("write.zig");
+const edit = @import("edit.zig");
 const fonts = @import("fonts.zig");
 
 const Document = doc_mod.Document;
@@ -112,10 +114,38 @@ fn mutate(r: std.Random, buf: *std.ArrayList(u8), gpa: std.mem.Allocator) !void 
     }
 }
 
-/// Opens the bytes and reads all that the reader can reach.
+/// Opens the bytes and reads all that the reader can reach, then writes
+/// the document and opens what it wrote.
 pub fn exercise(gpa: std.mem.Allocator, bytes: []const u8) void {
     const d = Document.open(gpa, bytes, .{ .max_stream = 1 << 20 }) catch return;
     defer d.deinit();
+    read(gpa, d);
+    roundTrip(gpa, d, bytes.len % 2 == 0);
+}
+
+/// A full write gives a file that opens with no repair and has the same
+/// pages; an incremental update keeps the bytes before it.
+fn roundTrip(gpa: std.mem.Allocator, d: *Document, object_streams: bool) void {
+    const before = (d.pageList() catch return).len;
+    const out = write.write(d, gpa, .{ .object_streams = object_streams }) catch |e| switch (e) {
+        error.OutOfMemory, error.TooLarge, error.Encrypted, error.Repaired => return,
+    };
+    defer gpa.free(out);
+    const e = Document.open(gpa, out, .{ .max_stream = 1 << 20 }) catch |err| std.debug.panic("a written file does not open: {s}", .{@errorName(err)});
+    defer e.deinit();
+    if (e.repaired) std.debug.panic("a written file needs a repair", .{});
+    const after = (e.pageList() catch |err| std.debug.panic("a written file has no pages: {s}", .{@errorName(err)})).len;
+    if (after != before) std.debug.panic("a written file has {d} pages, not {d}", .{ after, before });
+    edit.setInfo(e, "Title", "x") catch return;
+    const inc = write.write(e, gpa, .{ .incremental = true }) catch return;
+    defer gpa.free(inc);
+    if (!std.mem.eql(u8, out, inc[0..out.len])) std.debug.panic("an update changed the bytes before it", .{});
+    const f = Document.open(gpa, inc, .{ .max_stream = 1 << 20 }) catch |err| std.debug.panic("an updated file does not open: {s}", .{@errorName(err)});
+    defer f.deinit();
+    if (f.repaired) std.debug.panic("an updated file needs a repair", .{});
+}
+
+fn read(gpa: std.mem.Allocator, d: *Document) void {
     var nums: std.ArrayList(u32) = .empty;
     defer nums.deinit(gpa);
     var it = d.entries.keyIterator();
@@ -443,6 +473,23 @@ test "the seeds open, with their pages and streams" {
             try t.expectEqualStrings("A locked seed", info.get("Title").?.string);
             const c = e.load(.{ .num = 4, .gen = 0 }).?.stream;
             try t.expectEqualStrings("BT /F1 12 Tf 10 50 Td (Hidden text) Tj ET", try e.streamData(c));
+            // Written again, in full and as an update, the file stays
+            // encrypted, and opens with the same password.
+            for ([_]write.Options{ .{}, .{ .object_streams = true }, .{ .incremental = true } }) |wo| {
+                try edit.setInfo(e, "Subject", "again");
+                const out = try write.write(e, t.allocator, wo);
+                defer t.allocator.free(out);
+                try t.expect(std.mem.indexOf(u8, out, "Hidden text") == null);
+                try t.expect(std.mem.indexOf(u8, out, "again") == null);
+                try t.expectError(error.Password, Document.open(t.allocator, out, .{ .password = "wrong" }));
+                const f = try Document.open(t.allocator, out, .{ .password = pw });
+                defer f.deinit();
+                const fi = f.resolve(f.trailer.get("Info").?).dict;
+                try t.expectEqualStrings("A locked seed", fi.get("Title").?.string);
+                try t.expectEqualStrings("again", fi.get("Subject").?.string);
+                const p = (try f.pageList())[0];
+                try t.expectEqualStrings("BT /F1 12 Tf 10 50 Td (Hidden text) Tj ET", try f.streamData(f.resolve(p.dict.get("Contents").?).stream));
+            }
         }
         try t.expectError(error.Password, Document.open(t.allocator, ss[i], .{ .password = "wrong" }));
     }

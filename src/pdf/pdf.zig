@@ -19,6 +19,8 @@ pub const content = @import("content.zig");
 pub const fonts = @import("fonts.zig");
 pub const extract = @import("extract.zig");
 pub const labels = @import("labels.zig");
+pub const write = @import("write.zig");
+pub const edit = @import("edit.zig");
 
 pub const Object = obj.Object;
 pub const Dict = obj.Dict;
@@ -37,6 +39,8 @@ test {
     _ = content;
     _ = fonts;
     _ = extract;
+    _ = write;
+    _ = edit;
     _ = labels;
     _ = @import("fuzz.zig");
 }

@@ -124,7 +124,7 @@ fn lookupHandle(it: *Interp, v: Value) Error!struct { h: Handle, index: usize } 
 fn lookup(it: *Interp, v: Value) Error!*pdf.Doc {
     return switch ((try lookupHandle(it, v)).h) {
         .write => |d| d,
-        .read => it.failCode("ZTCL PDF READONLY", "the document \"{s}\" was opened from a file and can not be changed yet", .{try it.str(v)}),
+        .read => it.failCode("ZTCL PDF READONLY", "the document \"{s}\" was opened from a file, and only a document of create draws", .{try it.str(v)}),
     };
 }
 
@@ -222,11 +222,18 @@ fn options(it: *Interp, argv: []const Value, comptime names: []const []const u8,
     return out;
 }
 
-const pdf_usage = "ztcl::pdf create|open|font|page|text|measure|rect|line|image|place|link|dest|outline|info|bytes|pages|pageinfo|status|get|stream|extract|search|delete ?arg ...?";
+const pdf_usage = "ztcl::pdf create|open|font|page|text|measure|rect|line|image|place|link|dest|outline|info|bytes|pages|pageinfo|status|get|stream|extract|search|set|new|insert|remove|move|pageset|metadata|delete ?arg ...?";
 
 /// The subcommands of `ztcl::pdf`, in the order of the message of an
 /// unknown one.
-const pdf_subs = [_][]const u8{ "bytes", "create", "delete", "dest", "extract", "font", "get", "image", "info", "line", "link", "measure", "open", "outline", "page", "pageinfo", "pages", "place", "rect", "search", "status", "stream", "text" };
+const pdf_subs = [_][]const u8{ "bytes", "create", "delete", "dest", "extract", "font", "get", "image", "info", "insert", "line", "link", "measure", "metadata", "move", "new", "open", "outline", "page", "pageinfo", "pages", "pageset", "place", "rect", "remove", "search", "set", "status", "stream", "text" };
+
+/// The subcommands of a document of `open` only.
+const read_only_subs = std.StaticStringMap(void).initComptime(.{
+    .{"status"}, .{"get"}, .{"stream"}, .{"pageinfo"}, .{"extract"}, .{"search"},
+    .{"set"},    .{"new"}, .{"remove"}, .{"move"},     .{"pageset"}, .{"metadata"},
+    .{"insert"},
+});
 
 fn pdfCmd(it: *Interp, argv: []const Value, _: ?*interp.Cmd) Error!Value {
     if (argv.len < 2) return it.wrongArgs(pdf_usage);
@@ -289,7 +296,18 @@ fn pdfCmd(it: *Interp, argv: []const Value, _: ?*interp.Cmd) Error!Value {
         if (std.mem.eql(u8, sub, "info")) return readcmd.info(it, rd, argv);
         if (std.mem.eql(u8, sub, "extract")) return readcmd.extract(it, gpa, rd, argv);
         if (std.mem.eql(u8, sub, "search")) return readcmd.search(it, gpa, rd, argv);
-    } else if (std.mem.eql(u8, sub, "status") or std.mem.eql(u8, sub, "get") or std.mem.eql(u8, sub, "stream") or std.mem.eql(u8, sub, "pageinfo") or std.mem.eql(u8, sub, "extract") or std.mem.eql(u8, sub, "search")) {
+        if (std.mem.eql(u8, sub, "set")) return readcmd.set(it, rd, argv);
+        if (std.mem.eql(u8, sub, "new")) return readcmd.new(it, rd, argv);
+        if (std.mem.eql(u8, sub, "bytes")) return readcmd.save(it, gpa, rd, argv);
+        if (std.mem.eql(u8, sub, "remove")) return readcmd.remove(it, rd, argv);
+        if (std.mem.eql(u8, sub, "move")) return readcmd.move(it, rd, argv);
+        if (std.mem.eql(u8, sub, "pageset")) return readcmd.pageset(it, rd, argv);
+        if (std.mem.eql(u8, sub, "metadata")) return readcmd.metadata(it, rd, argv);
+        if (std.mem.eql(u8, sub, "insert")) {
+            if (argv.len != 5 and argv.len != 6) return it.wrongArgs("ztcl::pdf insert doc at source ?pages?");
+            return readcmd.insert(it, rd, try lookupRead(it, argv[4]), argv);
+        }
+    } else if (read_only_subs.has(sub)) {
         _ = try lookupRead(it, argv[2]);
     }
     const d = try lookup(it, argv[2]);
@@ -471,7 +489,7 @@ test "ztcl::pdf: the subcommand is checked before the handle, and each lookup ha
     var it: Interp = undefined;
     try pdfTestInterp(&it);
     defer it.deinit();
-    const sub = "unknown subcommand \"{s}\": must be bytes, create, delete, dest, extract, font, get, image, info, line, link, measure, open, outline, page, pageinfo, pages, place, rect, search, status, stream, or text | TCL LOOKUP SUBCOMMAND {s}";
+    const sub = "unknown subcommand \"{s}\": must be bytes, create, delete, dest, extract, font, get, image, info, insert, line, link, measure, metadata, move, new, open, outline, page, pageinfo, pages, pageset, place, rect, remove, search, set, status, stream, or text | TCL LOOKUP SUBCOMMAND {s}";
     try std.testing.expectEqualStrings(std.fmt.comptimePrint(sub, .{ "bogus", "bogus" }), try pdfOutcome(&it, "ztcl::pdf bogus"));
     try std.testing.expectEqualStrings(std.fmt.comptimePrint(sub, .{ "bogus", "bogus" }), try pdfOutcome(&it, "ztcl::pdf bogus x"));
     try std.testing.expectEqualStrings(std.fmt.comptimePrint(sub, .{ "bogus", "bogus" }), try pdfOutcome(&it, "ztcl::pdf bogus $d"));

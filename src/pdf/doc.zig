@@ -88,9 +88,23 @@ pub const Document = struct {
     crypt_bits: i64 = 0,
     /// The number of the encryption dictionary, which has no encryption.
     encrypt_num: ?u32 = null,
+    /// The encryption dictionary as `open` read it. A later scan of a
+    /// damaged file can lose its object, and a write needs it.
+    encrypt_dict: ?Dict = null,
     warnings: std.ArrayList([]const u8) = .empty,
     pages: ?[]const Page = null,
     opts: Options,
+    /// The offset of the last cross-reference section, from
+    /// `startxref`, when the file needed no repair: the `/Prev` of an
+    /// incremental update. And whether that section is a stream.
+    startxref: ?usize = null,
+    xref_is_stream: bool = false,
+    /// The objects that an edit changed or added (`setObject`,
+    /// `newObject`). `load` gives them before the objects of the file.
+    changed: std.AutoHashMapUnmanaged(u32, Object) = .empty,
+    /// The next number of a new object, from 1 more than the largest
+    /// number of the file.
+    next_num: u32 = 0,
 
     pub fn arena(d: *Document) std.mem.Allocator {
         return d.arena_state.allocator();
@@ -120,6 +134,44 @@ pub const Document = struct {
         return d;
     }
 
+    // ---- Edits ----
+
+    /// The largest object number of the file and of the edits.
+    pub fn highestNumber(d: *Document) u32 {
+        var top: u32 = 0;
+        var it = d.entries.keyIterator();
+        while (it.next()) |k| top = @max(top, k.*);
+        var ci = d.changed.keyIterator();
+        while (ci.next()) |k| top = @max(top, k.*);
+        if (d.trailer.get("Size")) |s| if (s.integer()) |n| if (n > 0 and n <= max_object + 1) {
+            top = @max(top, @as(u32, @intCast(n - 1)));
+        };
+        return top;
+    }
+
+    /// Puts `o`, in the arena of the document, in place of the object
+    /// `num`. The pages are read again after it.
+    pub fn setObject(d: *Document, num: u32, o: Object) error{ OutOfMemory, TooLarge }!void {
+        if (num == 0 or num > max_object) return error.TooLarge;
+        try d.changed.put(d.arena(), num, o);
+        d.pages = null;
+    }
+
+    /// Adds `o` as a new object, and gives its reference.
+    pub fn newObject(d: *Document, o: Object) error{ OutOfMemory, TooLarge }!Ref {
+        if (d.next_num == 0) d.next_num = d.highestNumber() + 1;
+        const num = d.next_num;
+        if (num > max_object) return error.TooLarge;
+        d.next_num += 1;
+        try d.setObject(num, o);
+        return .{ .num = num, .gen = 0 };
+    }
+
+    /// Puts a key of the trailer, such as `/Info`.
+    pub fn setTrailer(d: *Document, key: []const u8, v: Object) error{OutOfMemory}!void {
+        d.trailer = try dictWith(d.arena(), d.trailer, key, v);
+    }
+
     pub fn deinit(d: *Document) void {
         const gpa = d.arena_state.child_allocator;
         d.arena_state.deinit();
@@ -139,6 +191,7 @@ pub const Document = struct {
             return;
         }
         const ed = e.dict;
+        d.encrypt_dict = ed;
         const f = d.resolve(ed.get("Filter") orelse Object.null);
         d.handler = if (f == .name) f.name else "";
         const int = struct {
@@ -224,18 +277,7 @@ pub const Document = struct {
             .dict => |dd| return .{ .dict = d.decryptDict(s, dd, num, gen) },
             .stream => |st| {
                 const dd = d.decryptDict(s, st.dict, num, gen);
-                var m = s.stm;
-                if (st.dict.get("Type")) |ty| if (ty.isName("EmbeddedFile")) {
-                    m = s.eff;
-                };
-                if (isXrefStream(st.dict) or s.locked) m = .none;
-                if (!s.encrypt_metadata) if (st.dict.get("Type")) |ty| if (ty.isName("Metadata")) {
-                    m = .none;
-                };
-                // A stream with its own crypt filter: Identity is none.
-                const fl = d.resolve(st.dict.get("Filter") orelse Object.null);
-                const first = if (fl == .array and fl.array.len > 0) d.resolve(fl.array[0]) else fl;
-                if (first.isName("Crypt")) m = .none;
+                const m = streamMethod(d, s, st.dict);
                 const raw = if (m == .none) st.raw else s.decrypt(a, m, num, gen, st.raw) catch st.raw;
                 return .{ .stream = .{ .dict = dd, .raw = raw } };
             },
@@ -265,7 +307,11 @@ pub const Document = struct {
     /// The object of a reference, or null for a free, missing, or
     /// broken one (PDF reads a missing object as null).
     pub fn load(d: *Document, ref: Ref) ?Object {
+        // Object 0 is the head of the list of free objects, never an object.
+        if (ref.num == 0) return null;
+        if (d.changed.get(ref.num)) |o| return o;
         if (d.cache.get(ref.num)) |o| return o;
+        if (d.encrypt_num == ref.num) if (d.encrypt_dict) |e| return .{ .dict = e };
         if (d.loading.contains(ref.num)) return null;
         d.loading.put(d.arena(), ref.num, {}) catch return null;
         defer _ = d.loading.remove(ref.num);
@@ -476,6 +522,10 @@ pub const Document = struct {
                 };
                 return false;
             };
+            if (first) {
+                d.startxref = off;
+                d.xref_is_stream = !std.mem.startsWith(u8, std.mem.trimStart(u8, d.bytes[off..@min(d.bytes.len, off + 64)], " \t\r\n\x0c\x00"), "xref");
+            }
             if (!d.mergeTrailer(t, first)) return false;
             first = false;
             // A hybrid file: the stream of its new objects first.
@@ -651,7 +701,7 @@ pub const Document = struct {
             if (i > 0 and !lex.isWhite(b[i - 1]) and !lex.isDelim(b[i - 1])) continue;
             const num = std.fmt.parseInt(u32, b[i..num_end], 10) catch continue;
             const gen = std.fmt.parseInt(u16, b[gen_start..gen_end], 10) catch continue;
-            if (num > max_object) continue;
+            if (num == 0 or num > max_object) continue;
             try found.put(d.arena(), num, .{ .offset = .{ .at = i, .gen = gen } });
         }
         // The objects found replace the table, and the trailers merge,
@@ -813,6 +863,50 @@ fn cryptMethod(d: *Document, cf: ?Dict, name: ?Object) crypt.Method {
     return .none;
 }
 
+/// A copy of a dictionary, in `a`, with `key` set to `v`, or with no
+/// `key` for a null `v`.
+pub fn dictWith(a: std.mem.Allocator, dd: Dict, key: []const u8, v: ?Object) error{OutOfMemory}!Dict {
+    var keys: std.ArrayList([]const u8) = .empty;
+    var vals: std.ArrayList(Object) = .empty;
+    var done = false;
+    for (dd.keys, dd.vals) |k, x| {
+        if (std.mem.eql(u8, k, key)) {
+            done = true;
+            if (v) |nv| if (nv != .null) {
+                try keys.append(a, k);
+                try vals.append(a, nv);
+            };
+            continue;
+        }
+        try keys.append(a, k);
+        try vals.append(a, x);
+    }
+    if (!done) if (v) |nv| if (nv != .null) {
+        try keys.append(a, try a.dupe(u8, key));
+        try vals.append(a, nv);
+    };
+    return .{ .keys = keys.items, .vals = vals.items };
+}
+
+/// The encryption of a stream: none for the cross-reference streams,
+/// the metadata of a file that leaves it clear, the streams with their
+/// own crypt filter, and the streams of a locked file; the filter of
+/// embedded files for them.
+pub fn streamMethod(d: *Document, s: *const crypt.Security, dict: Dict) crypt.Method {
+    var m = s.stm;
+    if (dict.get("Type")) |ty| if (ty.isName("EmbeddedFile")) {
+        m = s.eff;
+    };
+    if (isXrefStream(dict) or s.locked) m = .none;
+    if (!s.encrypt_metadata) if (dict.get("Type")) |ty| if (ty.isName("Metadata")) {
+        m = .none;
+    };
+    const fl = d.resolve(dict.get("Filter") orelse Object.null);
+    const first = if (fl == .array and fl.array.len > 0) d.resolve(fl.array[0]) else fl;
+    if (first.isName("Crypt")) m = .none;
+    return m;
+}
+
 fn isXrefStream(dict: Dict) bool {
     const t = dict.get("Type") orelse return false;
     return t.isName("XRef");
@@ -882,6 +976,17 @@ test "a page tree with a loop ends" {
     const d = try Document.open(tst.allocator, bytes, .{});
     defer d.deinit();
     try tst.expectEqual(@as(usize, 1), (try d.pageList()).len);
+}
+
+test "object 0 is no object, not even to the scan" {
+    const bytes =
+        \\%PDF-1.4
+        \\0 0 obj << /Type /Catalog /Pages 2 0 R >> endobj
+        \\2 0 obj << /Type /Pages /Kids [3 0 R] /Count 1 >> endobj
+        \\3 0 obj << /Type /Page /Parent 2 0 R >> endobj
+        \\trailer << /Root 0 0 R >>
+    ;
+    try tst.expectError(error.Damaged, Document.open(tst.allocator, bytes, .{}));
 }
 
 test "not a PDF" {
