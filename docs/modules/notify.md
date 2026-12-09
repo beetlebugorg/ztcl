@@ -20,19 +20,7 @@ Each command links to its page in the command reference, with each option, the e
 
 [//]: # (end commands)
 
-```tcl
-ztcl::notify TITLE ?-subtitle TEXT? ?-body TEXT?
-```
-
-Shows one notification and gives an empty string. The options can come in any order, and a later option replaces an earlier one with the same name.
-
-| Text | Limit |
-|---|---|
-| `TITLE` | 1 to 256 bytes of UTF-8 |
-| `-subtitle` | 0 to 256 bytes of UTF-8 |
-| `-body` | 0 to 4,096 bytes of UTF-8 |
-
-No text can have a NUL byte.
+## Try it
 
 The browser page cannot show a notification of the system, so the commands of this helper do not run in the page. The helper builds the command and checks the lengths of the texts from the table above.
 
