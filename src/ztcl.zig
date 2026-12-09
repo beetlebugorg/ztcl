@@ -293,6 +293,7 @@ test {
     _ = @import("audio/wasapi.zig");
     _ = @import("audio/coreaudio.zig");
     _ = @import("audio/coreaudio_in.zig");
+    _ = @import("audio/coreaudio_session.zig");
     _ = @import("audio/aaudio.zig");
     _ = @import("audio/alsa.zig");
     _ = @import("audio/alsa_in.zig");

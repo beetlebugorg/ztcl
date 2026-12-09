@@ -18,8 +18,10 @@
 //! mute it and it plays with the screen locked, or the category of
 //! `ztcl::audio configure -category` (#2096). While the input of
 //! `coreaudio_in.zig` is open, the session stays PlayAndRecord with the
-//! output on the speaker (`sessionFor`). Interruptions and routes are
-//! stage 4 of the design.
+//! output on the speaker (`sessionFor`). While the output plays,
+//! `coreaudio_session.zig` posts the interruptions, the route changes,
+//! and the commands of the lock screen of iOS to the engine, and
+//! `audio_nowplaying` fills the lock screen.
 //!
 //! `HostOutput` puts the device in the host table of an interpreter
 //! (`device.Host.audio_open` and the rest, section 9 of the design), and
@@ -34,6 +36,7 @@ const std = @import("std");
 const builtin = @import("builtin");
 const device = @import("../device.zig");
 const coreaudio_in = @import("coreaudio_in.zig");
+const session_events = @import("coreaudio_session.zig");
 
 pub const supported = builtin.os.tag == .macos or builtin.os.tag == .ios;
 const is_ios = builtin.os.tag == .ios;
@@ -366,6 +369,9 @@ pub const HostOutput = struct {
     mic: ?*coreaudio_in.Capture = null,
     /// The category of `ztcl::audio configure -category`.
     category: device.AudioCategory = .playback,
+    /// The events of the session and of the lock screen of iOS, while
+    /// the output plays.
+    events: session_events.Events = .{},
 
     pub fn fill(o: *HostOutput, host: *device.Host) void {
         if (comptime !supported) return;
@@ -379,6 +385,11 @@ pub const HostOutput = struct {
         host.mic_inputs = micInputs;
         host.audio_decode = hostDecode;
         host.audio_category = hostCategory;
+        if (is_ios) host.audio_nowplaying = hostNowPlaying;
+    }
+
+    fn hostNowPlaying(_: ?*anyopaque, info: *const device.NowPlaying) bool {
+        return session_events.nowPlaying(info);
     }
 
     /// Sets the session for the output and the input that are open now.
@@ -421,6 +432,7 @@ pub const HostOutput = struct {
 
     fn hostOpen(ctx: ?*anyopaque, stream: *const device.AudioStream, rate: u32, latency_ms: u32) ?device.AudioInfo {
         const o = of(ctx);
+        o.events.stop();
         if (o.dev) |d| close(d);
         o.dev = null;
         // A session that the runtime refuses still plays, in the category
@@ -429,11 +441,13 @@ pub const HostOutput = struct {
         const s: Stream = .{ .engine = @constCast(stream), .render = hostRender };
         const d = open(o.gpa, s, rate, latency_ms) catch return null;
         o.dev = d;
+        o.events.start(stream);
         return .{ .rate = d.info.rate, .buffer = d.info.buffer, .latency_ms = d.info.latency_ms };
     }
 
     fn hostClose(ctx: ?*anyopaque) void {
         const o = of(ctx);
+        o.events.stop();
         if (o.dev) |d| close(d);
         o.dev = null;
     }
@@ -443,7 +457,10 @@ pub const HostOutput = struct {
     }
 
     fn hostResume(ctx: ?*anyopaque) bool {
-        const d = of(ctx).dev orelse return false;
+        const o = of(ctx);
+        const d = o.dev orelse return false;
+        // After an interruption iOS needs the session active again.
+        o.session();
         return @"resume"(d);
     }
 
