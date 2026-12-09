@@ -19,6 +19,7 @@ test {
     _ = @import("cloud/tarball.zig");
     if (@import("build_options").mod_wasmrt and @import("fsroot.zig").supported) _ = @import("wasmrt/tests.zig");
     _ = @import("text/tests.zig");
+    _ = @import("text/bidi.zig");
     _ = @import("crypto/tests.zig");
     _ = @import("tensor/tests.zig");
     _ = @import("tensor/value.zig");
