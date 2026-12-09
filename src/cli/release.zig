@@ -70,6 +70,9 @@ pub const Config = struct {
     /// `ZTK_RUNTIME` for `ZTK_RUNTIME_URL` and `ZTK_RUNTIME_DOWNLOAD`.
     /// Empty: the name of the program in capitals, and `_RUNTIME`.
     env: []const u8 = "",
+    /// The largest file of a download, before and after gzip: 256 MiB for
+    /// a runtime; more for a large package, such as Chromium (ztk#1871).
+    max_size: u64 = 256 << 20,
 };
 
 /// The functions of the release of the program of `cfg`.
@@ -84,7 +87,7 @@ pub fn Release(comptime cfg: Config) type {
         const releases_api = "https://api.github.com/repos/" ++ cfg.repo ++ "/releases?per_page=100";
 
         /// The largest runtime, manifest, and list of releases of a download.
-        const max_runtime: u64 = 256 << 20;
+        const max_runtime: u64 = cfg.max_size;
         const max_manifest: u64 = 256 << 10;
         const max_list: u64 = 8 << 20;
 
@@ -828,4 +831,10 @@ test "release: the newest release of any version, with or without the pre-releas
     try std.testing.expectEqualStrings("1.10.0", T.latestOf(arena.allocator(), list, false).?);
     try std.testing.expectEqualStrings("2.0.0-beta.1", T.latestOf(arena.allocator(), list, true).?);
     try std.testing.expect(T.latestOf(arena.allocator(), "[]", false) == null);
+}
+
+test "release: a package can allow a larger file than a runtime" {
+    const Big = Release(.{ .name = "ztk", .repo = "beetlebugorg/ztk-chromium", .version = "", .key_hex = "", .targets = &test_targets, .max_size = 1 << 30 });
+    try std.testing.expectEqual(@as(u64, 1 << 30), Big.max_runtime);
+    try std.testing.expectEqual(@as(u64, 256 << 20), T.max_runtime);
 }
