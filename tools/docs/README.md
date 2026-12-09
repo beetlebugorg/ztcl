@@ -22,6 +22,25 @@ does: Adds text to the end of the string in a variable.
 ex: set s buy; append s " " milk => buy milk
 ```
 
+## ports.tcl and ports-check.tcl
+
+The ports of the examples of the command reference to C, Zig, Go, and Rust (ztcl#2047). `ports.tcl` writes, for each entry of `docs/reference/`, a program in each language that runs the examples of the entry through the API of the language and prints each result. It also writes one program of each language with every port, and the output that the programs must print. An entry that needs a flag of the `ztcl` program that the API does not have gets the reason in place of a port. `ports-check.tcl` builds and runs the programs: C with `cc`, Zig with `zig build ports`, Go with `go`, and Rust with `cargo`.
+
+```sh
+zig build install embed
+zig-out/bin/ztcl --allow interp,file,channels,exec --tclsh tools/docs/ports.tcl zig-out/ports
+zig-out/bin/ztcl --allow file,channels,exec,env --tclsh tools/docs/ports-check.tcl zig-out/ports
+```
+
+The end of the output:
+
+```text
+ports-check: c: ok
+ports-check: zig: ok
+ports-check: go: ok
+ports-check: rust: ok
+```
+
 ## ref-coverage.tcl
 
 Checks that the command reference has an entry for each registered command and for each subcommand of an ensemble. It exits with 1 when a name has no entry.

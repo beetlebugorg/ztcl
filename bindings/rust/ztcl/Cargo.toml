@@ -1,0 +1,9 @@
+[package]
+name = "ztcl"
+version = "0.1.0"
+edition = "2021"
+license = "BSD-2-Clause"
+description = "The Rust binding of the C API of ztcl: a sandboxed Tcl interpreter"
+
+[lib]
+name = "ztcl"

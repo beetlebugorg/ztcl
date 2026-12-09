@@ -1447,8 +1447,12 @@ proc refdoc::main {argv} {
     }
 }
 
-if {[catch {refdoc::main $argv} code]} {
-    puts "error: $code"
-    exit 1
+# A tool can source this file for the procs, such as
+# tools/docs/ports.tcl; then no command runs.
+if {[info exists argv0] && [file normalize $argv0] eq [file normalize [info script]]} {
+    if {[catch {refdoc::main $argv} code]} {
+        puts "error: $code"
+        exit 1
+    }
+    exit $code
 }
-exit $code
