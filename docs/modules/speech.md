@@ -2,6 +2,33 @@
 
 `ztcl::speech` loads a speech-to-text model and gives the text of a WAV file or of a buffer of samples. The weights loader, the audio decoder, the features, the kernels, and the tokenizer are native code of ztcl. The module starts no process. It makes a network connection only in `fetch`, and only with the capability `socket`.
 
+## Quick start
+
+The text of a WAV file:
+
+```tcl
+package require ztcl::speech
+puts [ztcl::speech transcribe talk.wav]
+```
+
+The live text of the microphone:
+
+```tcl
+package require ztcl::speech
+ztcl::speech listen -command puts
+vwait forever
+```
+
+Run each script with the capabilities and the network policy of the first download:
+
+```sh
+ztcl --allow file,channels,socket,audio,mic,event --net 'allow=huggingface.co:443,*.hf.co:443' talk.tcl
+```
+
+The first call downloads the default model into the cache (the section [The catalog and the cache](#the-catalog-and-the-cache)), and the next calls load it from the cache with no network. `-model NAME` picks another model, such as `whisper-base`. The language is `auto` by default, and Cohere Transcribe 2 gives the text with punctuation and case.
+
+For more control, load a model and call its methods:
+
 ```tcl
 package require ztcl::speech
 set m [ztcl::speech load cohere-transcribe-2.0-nano]
@@ -50,6 +77,9 @@ set m [ztcl::speech load cohere-transcribe-2.0-nano]
 `import` checks the files of a name of the catalog against the catalog. A folder with another name goes into the cache with no check, and `load NAME` loads it too.
 
 ## The commands
+
+- `ztcl::speech transcribe FILE ?-model NAME? ?OPTION VALUE ...?` and `ztcl::speech transcribe -samples DATA ...` give the text with a model that loads once: the default model, or NAME. The options are the options of `MODEL transcribe`.
+- `ztcl::speech listen ?-model NAME? ?-command CMD? ?-partial CMD? ?-final CMD? ?-language LANG? ?-device NAME? ?-silence MS?` opens the microphone and a stream, and gives a listener command with `stop` and `info`. `-command` gets the text of each final result, and `-partial` and `-final` get the dicts of the stream.
 
 - `ztcl::speech load PATH ?-weights file|int8?` gives a model command, such as `speech1`. PATH is the folder or its `.safetensors` file, or a name of the catalog or of the cache. `-weights int8` turns the big weight matrices into int8 with one scale for each output channel. The matmul reads a quarter of the bytes of f32 and half of the bytes of BF16, and the text changes little. `-weights file` (the default) uses the weights of the file as they are.
 - `MODEL transcribe FILE ?OPTION VALUE ...?` gives the text of a WAV file.
