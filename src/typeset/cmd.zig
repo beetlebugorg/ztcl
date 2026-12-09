@@ -203,7 +203,11 @@ fn num(it: *Interp, v: Value) Error!f32 {
         .double => |x| x,
         else => unreachable,
     };
-    if (!std.math.isFinite(d) or @abs(d) > 1e7) return it.failCode("ZTCL PDF NUMBER", "the number {d} is outside the range of a PDF", .{d});
+    if (!std.math.isFinite(d) or @abs(d) > 1e7) {
+        // A huge number in the short form of an exponent, not 300 digits.
+        if (@abs(d) < 1e15) return it.failCode("ZTCL PDF NUMBER", "the number {d} is outside the range of a PDF", .{d});
+        return it.failCode("ZTCL PDF NUMBER", "the number {e} is outside the range of a PDF", .{d});
+    }
     return @floatCast(d);
 }
 
@@ -285,6 +289,7 @@ fn docError(it: *Interp, e: anyerror) Error {
         error.BadImage => it.failCode("ZTCL PDF IMAGE", "the image is not a valid PNG or JPEG file", .{}),
         error.BadDest => it.failCode("ZTCL PDF DEST", "a link names a target that the document does not have", .{}),
         error.BadPage => it.failCode("ZTCL PDF INDEX", "there is no such page", .{}),
+        error.OpenGroup => it.failCode("ZTCL PDF STATE", "a page has a group or a mask with no end", .{}),
         error.TooMuchWork => it.fail("compute limit reached", .{}),
         else => it.fail("ztcl::pdf: {s}", .{@errorName(e)}),
     };
@@ -320,18 +325,19 @@ fn options(it: *Interp, argv: []const Value, comptime names: []const []const u8,
     return out;
 }
 
-const pdf_usage = "ztcl::pdf create|open|font|page|text|measure|rect|line|path|save|restore|transform|clip|image|place|link|dest|outline|info|bytes|pages|pageinfo|status|get|stream|extract|search|set|new|insert|remove|move|pageset|metadata|delete ?arg ...?";
+const pdf_usage = "ztcl::pdf create|open|font|page|text|measure|rect|line|path|save|restore|transform|clip|shading|group|mask|image|place|link|dest|outline|info|bytes|pages|pageinfo|status|get|stream|extract|search|set|new|insert|remove|move|pageset|metadata|delete ?arg ...?";
 
 /// The subcommands of `ztcl::pdf`, in the order of the message of an
 /// unknown one.
-const pdf_subs = [_][]const u8{ "bytes", "clip", "create", "delete", "dest", "extract", "font", "get", "image", "info", "insert", "line", "link", "measure", "metadata", "move", "new", "open", "outline", "page", "pageinfo", "pages", "pageset", "path", "place", "rect", "remove", "restore", "save", "search", "set", "status", "stream", "text", "transform" };
+const pdf_subs = [_][]const u8{ "bytes", "clip", "create", "delete", "dest", "extract", "font", "get", "group", "image", "info", "insert", "line", "link", "mask", "measure", "metadata", "move", "new", "open", "outline", "page", "pageinfo", "pages", "pageset", "path", "place", "rect", "remove", "restore", "save", "search", "set", "shading", "status", "stream", "text", "transform" };
 
 /// The subcommands that draw, on a document of `create` or on the layer
 /// of a document in the form of a file.
 const draw_subs = std.StaticStringMap(void).initComptime(.{
     .{"font"},  .{"page"},    .{"text"},      .{"measure"}, .{"rect"},    .{"line"},
     .{"image"}, .{"place"},   .{"link"},      .{"dest"},    .{"outline"}, .{"path"},
-    .{"save"},  .{"restore"}, .{"transform"}, .{"clip"},
+    .{"save"},  .{"restore"}, .{"transform"}, .{"clip"},    .{"shading"}, .{"group"},
+    .{"mask"},
 });
 
 /// The subcommands of a document in the form of a file. A document of
@@ -479,9 +485,9 @@ fn pdfCmd(it: *Interp, argv: []const Value, _: ?*interp.Cmd) Error!Value {
         return Value.empty;
     }
     if (std.mem.eql(u8, sub, "path")) {
-        const usage = "ztcl::pdf path doc page data ?-fill rgb? ?-stroke rgb? ?-width w? ?-cap butt|round|square? ?-join miter|round|bevel? ?-miter limit? ?-dash list? ?-dashoffset n? ?-rule nonzero|evenodd? ?-opacity a? ?-fillopacity a? ?-strokeopacity a? ?-blend mode?";
+        const usage = "ztcl::pdf path doc page data ?-fill rgb? ?-stroke rgb? ?-width w? ?-cap butt|round|square? ?-join miter|round|bevel? ?-miter limit? ?-dash list? ?-dashoffset n? ?-rule nonzero|evenodd? ?-opacity a? ?-fillopacity a? ?-strokeopacity a? ?-blend mode? ?-paint shading?";
         if (argv.len < 5) return it.wrongArgs(usage);
-        const o = try options(it, argv[5..], &.{ "-fill", "-stroke", "-width", "-cap", "-join", "-miter", "-dash", "-dashoffset", "-rule", "-opacity", "-fillopacity", "-strokeopacity", "-blend" }, usage);
+        const o = try options(it, argv[5..], &.{ "-fill", "-stroke", "-width", "-cap", "-join", "-miter", "-dash", "-dashoffset", "-rule", "-opacity", "-fillopacity", "-strokeopacity", "-blend", "-paint" }, usage);
         const pg = try drawPage(it, d, argv[3]);
         var st: pdf.PathStyle = .{};
         if (o[0]) |v| st.fill = try color(it, v);
@@ -519,6 +525,7 @@ fn pdfCmd(it: *Interp, argv: []const Value, _: ?*interp.Cmd) Error!Value {
         if (o[10]) |v| st.fill_opacity = try opacity(it, v);
         if (o[11]) |v| st.stroke_opacity = try opacity(it, v);
         if (o[12]) |v| st.blend = @intCast(try word(it, v, "blend", &blend_names));
+        if (o[13]) |v| st.paint = try index(it, v, d.shadings.items.len, "shading");
         const ops = try pathOps(it, argv[4]);
         defer gpa.free(ops);
         if (ops.len > 0) d.path(pg, ops, st) catch |e| return docError(it, e);
@@ -541,6 +548,67 @@ fn pdfCmd(it: *Interp, argv: []const Value, _: ?*interp.Cmd) Error!Value {
         var m: [6]f32 = undefined;
         for (items, 0..) |x, i| m[i] = try num(it, x);
         d.transform(pg, m) catch |e| return docError(it, e);
+        return Value.empty;
+    }
+    if (std.mem.eql(u8, sub, "shading")) {
+        const usage = "ztcl::pdf shading doc ?-type linear|radial? -coords list -stops list ?-extend list?";
+        if (argv.len < 7) return it.wrongArgs(usage);
+        const o = try options(it, argv[3..], &.{ "-type", "-coords", "-stops", "-extend" }, usage);
+        const radial = if (o[0]) |v| try word(it, v, "type", &.{ "linear", "radial" }) == 1 else false;
+        const cv = o[1] orelse return it.failCode("ZTCL PDF SHADING", "a shading needs -coords and -stops", .{});
+        const sv = o[2] orelse return it.failCode("ZTCL PDF SHADING", "a shading needs -coords and -stops", .{});
+        const items = try it.list(cv);
+        const n: usize = if (radial) 6 else 4;
+        if (items.len != n) return if (radial)
+            it.failCode("ZTCL PDF SHADING", "the -coords of a radial shading are x0 y0 r0 x1 y1 r1", .{})
+        else
+            it.failCode("ZTCL PDF SHADING", "the -coords of a linear shading are x0 y0 x1 y1", .{});
+        var coords: [6]f32 = @splat(0);
+        for (items, 0..) |x, i| coords[i] = try num(it, x);
+        if (radial and !(coords[2] >= 0 and coords[5] >= 0)) return it.failCode("ZTCL PDF SHADING", "a radius is 0 or more", .{});
+        const stop_msg = "-stops is a list of an offset from 0 to 1 and a color for each stop, from 1 to 64 stops, with offsets in order";
+        const sl = try it.list(sv);
+        if (sl.len == 0 or sl.len % 2 != 0 or sl.len > 128) return it.failCode("ZTCL PDF SHADING", stop_msg, .{});
+        var stops: [64]pdf.Stop = undefined;
+        for (0..sl.len / 2) |k| {
+            const off = try num(it, sl[2 * k]);
+            if (!(off >= 0 and off <= 1) or (k > 0 and off < stops[k - 1].offset)) return it.failCode("ZTCL PDF SHADING", stop_msg, .{});
+            stops[k] = .{ .offset = off, .color = try color(it, sl[2 * k + 1]) };
+        }
+        var extend: [2]bool = .{ true, true };
+        if (o[3]) |v| {
+            const e = try it.list(v);
+            if (e.len != 2) return it.failCode("ZTCL PDF SHADING", "-extend is a list of 2 booleans: before the start and after the end", .{});
+            extend = .{ try boolean(it, e[0]), try boolean(it, e[1]) };
+        }
+        const id = d.addShading(radial, coords, stops[0 .. sl.len / 2], extend) catch |e| return docError(it, e);
+        return .{ .int = id };
+    }
+    if (std.mem.eql(u8, sub, "group") or std.mem.eql(u8, sub, "mask")) {
+        const mask = sub[0] == 'm';
+        const mask_usage = "ztcl::pdf mask doc page begin|end ?-type luminosity|alpha?";
+        const group_usage = "ztcl::pdf group doc page begin|end ?-opacity a? ?-blend mode?";
+        if (argv.len < 5) return if (mask) it.wrongArgs(mask_usage) else it.wrongArgs(group_usage);
+        const pg = try drawPage(it, d, argv[3]);
+        const which = try word(it, argv[4], "action", &.{ "begin", "end" });
+        if (which == 1) {
+            if (argv.len != 5) return if (mask) it.wrongArgs(mask_usage) else it.wrongArgs(group_usage);
+            d.end(pg, mask) catch |e| return switch (e) {
+                error.NoGroup => it.failCode("ZTCL PDF STATE", "the page {d} has no {s} to end", .{ pg, sub }),
+                else => docError(it, e),
+            };
+            return Value.empty;
+        }
+        if (mask) {
+            const o = try options(it, argv[5..], &.{"-type"}, mask_usage);
+            const alpha = if (o[0]) |v| try word(it, v, "type", &.{ "luminosity", "alpha" }) == 1 else false;
+            d.begin(pg, true, null, null, alpha) catch |e| return docError(it, e);
+        } else {
+            const o = try options(it, argv[5..], &.{ "-opacity", "-blend" }, group_usage);
+            const op: ?f32 = if (o[0]) |v| try opacity(it, v) else null;
+            const bl: ?u8 = if (o[1]) |v| @intCast(try word(it, v, "blend", &blend_names)) else null;
+            d.begin(pg, false, op, bl, false) catch |e| return docError(it, e);
+        }
         return Value.empty;
     }
     if (std.mem.eql(u8, sub, "clip")) {
@@ -799,9 +867,89 @@ test "ztcl::pdf: path and clip on a file of open, and the errors of the graphics
         .{ "ztcl::pdf path $d $p {M0 0} -dash {0 0}", "a dash is a list of at most 16 lengths of 0 or more, not all 0 | ZTCL PDF DASH" },
         .{ "ztcl::pdf path $d $p {M0 0} -dash {1 -1}", "a dash is a list of at most 16 lengths of 0 or more, not all 0 | ZTCL PDF DASH" },
         .{ "ztcl::pdf transform $d $p {1 0 0 1}", "a matrix is a list of 6 numbers: a b c d e f | ZTCL PDF MATRIX" },
+        .{ "ztcl::pdf transform $d $p {1 0 0 1 0 1e300}", "the number 1e300 is outside the range of a PDF | ZTCL PDF NUMBER" },
         .{ "ztcl::pdf transform $d $p {1 0 0 1 0 x}", "expected number but got \"x\" | NONE" },
         .{ "ztcl::pdf save $d", "wrong # args: should be \"ztcl::pdf save doc page\" | TCL WRONGARGS" },
-        .{ "ztcl::pdf path $d $p {M0 0} -fill", "wrong # args: should be \"ztcl::pdf path doc page data ?-fill rgb? ?-stroke rgb? ?-width w? ?-cap butt|round|square? ?-join miter|round|bevel? ?-miter limit? ?-dash list? ?-dashoffset n? ?-rule nonzero|evenodd? ?-opacity a? ?-fillopacity a? ?-strokeopacity a? ?-blend mode?\" | TCL WRONGARGS" },
+        .{ "ztcl::pdf path $d $p {M0 0} -fill", "wrong # args: should be \"ztcl::pdf path doc page data ?-fill rgb? ?-stroke rgb? ?-width w? ?-cap butt|round|square? ?-join miter|round|bevel? ?-miter limit? ?-dash list? ?-dashoffset n? ?-rule nonzero|evenodd? ?-opacity a? ?-fillopacity a? ?-strokeopacity a? ?-blend mode? ?-paint shading?\" | TCL WRONGARGS" },
+    };
+    for (cases) |c| try std.testing.expectEqualStrings(c[1], try pdfOutcome(&it, c[0]));
+}
+
+test "ztcl::pdf: shading, group, and mask write shadings, forms, and soft masks (#1568)" {
+    var it: Interp = undefined;
+    try pdfTestInterp(&it);
+    defer it.deinit();
+    _ = try it.eval(
+        \\set c [ztcl::pdf create -compress 0]
+        \\ztcl::pdf page $c 200 100
+        \\set lin [ztcl::pdf shading $c -coords {0 0 100 0} -stops {0 {1 0 0} 1 {0 0 1}}]
+        \\set rad [ztcl::pdf shading $c -type radial -coords {50 50 0 50 50 40} -stops {0.25 {1 1 1} 0.5 {0 1 0} 1 {0 0 0}} -extend {0 1}]
+        \\ztcl::pdf path $c 0 {M0 0 H10 V10 Z} -paint $rad -stroke {0 0 0} -rule evenodd
+        \\ztcl::pdf group $c 0 begin -opacity 0.5 -blend screen
+        \\ztcl::pdf mask $c 0 begin -type alpha
+        \\ztcl::pdf path $c 0 {M0 0 H10 V10 Z} -paint $lin
+        \\ztcl::pdf mask $c 0 end
+        \\ztcl::pdf save $c 0
+        \\ztcl::pdf rect $c 0 0 0 5 5
+        \\ztcl::pdf group $c 0 end
+        \\set r [ztcl::pdf open [ztcl::pdf bytes $c]]
+        \\set res {Root Pages Kids 0 Resources}
+    );
+    try std.testing.expectEqualStrings("0 1", try pdfOutcome(&it, "list $lin $rad"));
+    try std.testing.expectEqualStrings(
+        \\q
+        \\0 0 m
+        \\10 0 l
+        \\10 10 l
+        \\h
+        \\W* n
+        \\/Sh1 sh
+        \\Q
+        \\q
+        \\0.000 0.000 0.000 RG
+        \\0 0 m
+        \\10 0 l
+        \\10 10 l
+        \\h
+        \\S
+        \\Q
+        \\q
+        \\/GS1 gs
+        \\/Fm1 Do
+        \\Q
+        \\
+    , try pdfOutcome(&it, "ztcl::pdf stream $r {Root Pages Kids 0 Contents}"));
+    // The mask is form 0, inside the group (form 1); the save in the
+    // group closes at its end.
+    try std.testing.expectEqualStrings("/GS0 gs\nq\n0.000 0.000 0.000 rg\n0.000 0.000 5.000 5.000 re f\nQ\n", try pdfOutcome(&it, "ztcl::pdf stream $r [list {*}$res XObject Fm1]"));
+    try std.testing.expectEqualStrings("Type Mask S Alpha G {6 0 R}", try pdfOutcome(&it, "ztcl::pdf get $r [list {*}$res ExtGState GS0 SMask] -plain 1"));
+    try std.testing.expectEqualStrings("Type ExtGState ca 0.5 CA 0.5 BM Screen", try pdfOutcome(&it, "ztcl::pdf get $r [list {*}$res ExtGState GS1] -plain 1"));
+    try std.testing.expectEqualStrings("Form Transparency 0 0 200 100", try pdfOutcome(&it, "list [ztcl::pdf get $r [list {*}$res XObject Fm0 Subtype] -plain 1] [ztcl::pdf get $r [list {*}$res XObject Fm0 Group S] -plain 1] {*}[ztcl::pdf get $r [list {*}$res XObject Fm0 BBox] -plain 1]"));
+    // Three stops and a pad before the first: a function of type 3.
+    try std.testing.expectEqualStrings("ShadingType 3 ColorSpace DeviceRGB Coords {50 50 0 50 50 40} Function {FunctionType 3 Domain {0 1} Functions {{FunctionType 2 Domain {0 1} C0 {1 1 1} C1 {1 1 1} N 1} {FunctionType 2 Domain {0 1} C0 {1 1 1} C1 {0 1 0} N 1} {FunctionType 2 Domain {0 1} C0 {0 1 0} C1 {0 0 0} N 1}} Bounds {0.25 0.5} Encode {0 1 0 1 0 1}} Extend {0 1}", try pdfOutcome(&it, "ztcl::pdf get $r [list {*}$res Shading Sh1] -plain 1"));
+    try std.testing.expectEqualStrings("FunctionType 2 Domain {0 1} C0 {1 0 0} C1 {0 0 1} N 1", try pdfOutcome(&it, "ztcl::pdf get $r [list {*}$res Shading Sh0 Function] -plain 1"));
+    const cases = [_][2][]const u8{
+        .{ "ztcl::pdf shading $d -coords {0 0 1 1} -extend {1 1}", "a shading needs -coords and -stops | ZTCL PDF SHADING" },
+        .{ "ztcl::pdf shading $d -coords {0 0 1} -stops {0 {0 0 0}}", "the -coords of a linear shading are x0 y0 x1 y1 | ZTCL PDF SHADING" },
+        .{ "ztcl::pdf shading $d -type radial -coords {0 0 1 1} -stops {0 {0 0 0}}", "the -coords of a radial shading are x0 y0 r0 x1 y1 r1 | ZTCL PDF SHADING" },
+        .{ "ztcl::pdf shading $d -type radial -coords {0 0 -1 0 0 1} -stops {0 {0 0 0}}", "a radius is 0 or more | ZTCL PDF SHADING" },
+        .{ "ztcl::pdf shading $d -coords {0 0 1 1} -stops {0.5 {0 0 0} 0.25 {1 1 1}}", "-stops is a list of an offset from 0 to 1 and a color for each stop, from 1 to 64 stops, with offsets in order | ZTCL PDF SHADING" },
+        .{ "ztcl::pdf shading $d -coords {0 0 1 1} -stops {0 {0 0 0} 1}", "-stops is a list of an offset from 0 to 1 and a color for each stop, from 1 to 64 stops, with offsets in order | ZTCL PDF SHADING" },
+        .{ "ztcl::pdf shading $d -coords {0 0 1 1} -stops {0 {0 0 0}} -extend 1", "-extend is a list of 2 booleans: before the start and after the end | ZTCL PDF SHADING" },
+        .{ "ztcl::pdf shading $d -type conic -coords {0 0 1 1} -stops {0 {0 0 0}}", "bad type \"conic\": must be linear or radial | TCL LOOKUP INDEX type conic" },
+        .{ "ztcl::pdf path $d $p {M0 0} -paint 5", "there is no shading 5 | ZTCL PDF INDEX" },
+        .{ "ztcl::pdf group $d $p end", "the page 0 has no group to end | ZTCL PDF STATE" },
+        .{ "ztcl::pdf group $d $p start", "bad action \"start\": must be begin or end | TCL LOOKUP INDEX action start" },
+        .{ "ztcl::pdf mask $d $p begin -type red", "bad type \"red\": must be luminosity or alpha | TCL LOOKUP INDEX type red" },
+        .{ "ztcl::pdf group $d $p begin -opacity 3", "an opacity is a number from 0 to 1 | ZTCL PDF NUMBER" },
+        .{ "ztcl::pdf mask $d $p", "wrong # args: should be \"ztcl::pdf mask doc page begin|end ?-type luminosity|alpha?\" | TCL WRONGARGS" },
+        .{ "ztcl::pdf group $d $p end extra", "wrong # args: should be \"ztcl::pdf group doc page begin|end ?-opacity a? ?-blend mode?\" | TCL WRONGARGS" },
+        // A group with no end stops bytes and the commands of open, and
+        // an end of the other kind is no end.
+        .{ "ztcl::pdf group $d $p begin; ztcl::pdf bytes $d", "a page has a group or a mask with no end | ZTCL PDF STATE" },
+        .{ "ztcl::pdf mask $d $p end", "the page 0 has no mask to end | ZTCL PDF STATE" },
+        .{ "ztcl::pdf extract $d 1", "a page has a group or a mask with no end | ZTCL PDF STATE" },
+        .{ "ztcl::pdf group $d $p end; expr {[string length [ztcl::pdf bytes $d]] > 0}", "1" },
     };
     for (cases) |c| try std.testing.expectEqualStrings(c[1], try pdfOutcome(&it, c[0]));
 }
@@ -851,7 +999,7 @@ test "ztcl::pdf: the subcommand is checked before the handle, and each lookup ha
     var it: Interp = undefined;
     try pdfTestInterp(&it);
     defer it.deinit();
-    const sub = "unknown subcommand \"{s}\": must be bytes, clip, create, delete, dest, extract, font, get, image, info, insert, line, link, measure, metadata, move, new, open, outline, page, pageinfo, pages, pageset, path, place, rect, remove, restore, save, search, set, status, stream, text, or transform | TCL LOOKUP SUBCOMMAND {s}";
+    const sub = "unknown subcommand \"{s}\": must be bytes, clip, create, delete, dest, extract, font, get, group, image, info, insert, line, link, mask, measure, metadata, move, new, open, outline, page, pageinfo, pages, pageset, path, place, rect, remove, restore, save, search, set, shading, status, stream, text, or transform | TCL LOOKUP SUBCOMMAND {s}";
     try std.testing.expectEqualStrings(std.fmt.comptimePrint(sub, .{ "bogus", "bogus" }), try pdfOutcome(&it, "ztcl::pdf bogus"));
     try std.testing.expectEqualStrings(std.fmt.comptimePrint(sub, .{ "bogus", "bogus" }), try pdfOutcome(&it, "ztcl::pdf bogus x"));
     try std.testing.expectEqualStrings(std.fmt.comptimePrint(sub, .{ "bogus", "bogus" }), try pdfOutcome(&it, "ztcl::pdf bogus $d"));

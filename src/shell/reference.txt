@@ -1880,7 +1880,7 @@ does: Opens a URL or a file in the default app of the system.
 ex: info commands ztcl::open => ::ztcl::open
 == ztcl::pdf
 syn: ztcl::pdf SUBCOMMAND ?ARG ...?
-does: Makes a PDF document with pages, text in embedded TrueType fonts, paths, clips, transforms, opacity, images, links, an outline, and the document information, and reads the objects, pages, and streams of a PDF file.
+does: Makes a PDF document with pages, text in embedded TrueType fonts, paths, clips, transforms, gradients, transparency, images, links, an outline, and the document information, and reads the objects, pages, and streams of a PDF file.
 ex: ztcl::pdf text $doc $page $font 24 72 760 "Hello, PDF" => 124.056
 ex: string range [ztcl::pdf bytes $doc] 0 7 => %PDF-1.7
 ex: ztcl::pdf pages $doc => 1
@@ -1892,12 +1892,17 @@ sub: ztcl::pdf text DOC PAGE FONT SIZE X Y STRING ?-color RGB? ?-ligatures BOOLE
 sub: ztcl::pdf measure DOC FONT SIZE STRING | Gives the width of a string in a font of a document.
 sub: ztcl::pdf rect DOC PAGE X Y WIDTH HEIGHT ?-fill RGB? | Fills a rectangle on a page.
 sub: ztcl::pdf line DOC PAGE X0 Y0 X1 Y1 ?-width W? ?-color RGB? | Strokes a straight line on a page.
-sub: ztcl::pdf path DOC PAGE DATA ?-fill RGB? ?-stroke RGB? ?-width W? ?-cap CAP? ?-join JOIN? ?-miter LIMIT? ?-dash LIST? ?-dashoffset N? ?-rule RULE? ?-opacity A? ?-fillopacity A? ?-strokeopacity A? ?-blend MODE? | Fills or strokes a path of SVG path data on a page.
+sub: ztcl::pdf path DOC PAGE DATA ?-fill RGB? ?-stroke RGB? ?-width W? ?-cap CAP? ?-join JOIN? ?-miter LIMIT? ?-dash LIST? ?-dashoffset N? ?-rule RULE? ?-opacity A? ?-fillopacity A? ?-strokeopacity A? ?-blend MODE? ?-paint SHADING? | Fills or strokes a path of SVG path data on a page.
 sub: ztcl::pdf save DOC PAGE | Saves the graphics state of a page.
 sub: ztcl::pdf restore DOC PAGE | Gives back the graphics state of the last save of a page.
 sub: ztcl::pdf transform DOC PAGE MATRIX | Moves, scales, turns, or skews the drawing that comes next on a page.
 sub: ztcl::pdf clip DOC PAGE DATA ?-rule RULE? | Cuts the drawing that comes next on a page to the inside of a path.
 sub: ztcl::pdf image DOC BYTES | Adds a PNG or JPEG image to a document and gives its number and size.
+sub: ztcl::pdf shading DOC ?-type TYPE? -coords LIST -stops LIST ?-extend LIST? | Makes a linear or a radial gradient for path -paint.
+sub: ztcl::pdf group DOC PAGE begin ?-opacity A? ?-blend MODE? | Draws a part of a page as one picture with an opacity and a blend mode.
+sub: ztcl::pdf group DOC PAGE end | Draws a part of a page as one picture with an opacity and a blend mode.
+sub: ztcl::pdf mask DOC PAGE begin ?-type TYPE? | Makes a soft mask from a drawing, for the drawing that comes after it.
+sub: ztcl::pdf mask DOC PAGE end | Makes a soft mask from a drawing, for the drawing that comes after it.
 sub: ztcl::pdf place DOC PAGE IMAGE X Y WIDTH HEIGHT | Shows an image of a document in a rectangle of a page.
 sub: ztcl::pdf link DOC PAGE X0 Y0 X1 Y1 -uri URL | Makes a rectangle of a page a link to a URL or to a named place of the document.
 sub: ztcl::pdf link DOC PAGE X0 Y0 X1 Y1 -dest NAME | Links the rectangle to a place of the document that dest names.
