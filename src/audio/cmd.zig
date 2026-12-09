@@ -91,6 +91,8 @@ pub const State = struct {
     /// True while an interruption or a lost output holds the output.
     paused: bool = false,
     interruption: Policy = .pause,
+    /// The category of the audio session of iOS (`-category`).
+    category: device.AudioCategory = .playback,
     /// The dict of `-nowplaying`, as the script gave it.
     nowplaying: []const u8 = "",
     /// The name of the output of the host for `-device NAME` (the device
@@ -304,7 +306,8 @@ fn engineOption(it: *Interp, s: *State, name: []const u8) Error!Value {
     if (eql(u8, name, "-command")) return .{ .str = s.command };
     if (eql(u8, name, "-interruption")) return .{ .str = @tagName(s.interruption) };
     if (eql(u8, name, "-nowplaying")) return .{ .str = s.nowplaying };
-    return it.fail("bad option \"{s}\": must be -command, -device, -interruption, -latency, -lead, -nowplaying, or -rate", .{name});
+    if (eql(u8, name, "-category")) return .{ .str = @tagName(s.category) };
+    return it.fail("bad option \"{s}\": must be -category, -command, -device, -interruption, -latency, -lead, -nowplaying, or -rate", .{name});
 }
 
 /// The render lead in ms: the time from a frame in `render` to the ear.
@@ -315,7 +318,7 @@ fn leadMs(s: *const State) u32 {
     return s.route_lead orelse s.info.latency_ms;
 }
 
-const engine_options = [_][]const u8{ "-command", "-device", "-interruption", "-latency", "-lead", "-nowplaying", "-rate" };
+const engine_options = [_][]const u8{ "-category", "-command", "-device", "-interruption", "-latency", "-lead", "-nowplaying", "-rate" };
 
 /// The dict of `-nowplaying`: the keys `title`, `artist`, `album`, and
 /// `duration` in seconds. The strings stay in the dict of the script.
@@ -347,6 +350,7 @@ fn configureEngine(it: *Interp, s: *State, args: []const Value) Error!Value {
     var latency = s.latency;
     var command = s.command;
     var policy = s.interruption;
+    var category = s.category;
     var np: ?device.NowPlaying = null;
     var np_text: []const u8 = s.nowplaying;
     var i: usize = 0;
@@ -373,6 +377,9 @@ fn configureEngine(it: *Interp, s: *State, args: []const Value) Error!Value {
         } else if (std.mem.eql(u8, name, "-interruption")) {
             const t = try it.str(v);
             policy = std.meta.stringToEnum(Policy, t) orelse return it.fail("bad interruption \"{s}\": must be pause or resume", .{t});
+        } else if (std.mem.eql(u8, name, "-category")) {
+            const t = try it.str(v);
+            category = std.meta.stringToEnum(device.AudioCategory, t) orelse return it.fail("bad category \"{s}\": must be ambient, playandrecord, or playback", .{t});
         } else if (std.mem.eql(u8, name, "-nowplaying")) {
             np = try nowPlaying(it, v);
             np_text = try it.str(v);
@@ -403,6 +410,8 @@ fn configureEngine(it: *Interp, s: *State, args: []const Value) Error!Value {
             const d = try device.state(it);
             s.stream = .{ .engine = s.engine.?, .render = renderOnDevice, .sink = &d.sink };
             const lat: u32 = @intFromFloat(@round(latency));
+            // The session of iOS gets its category before the output starts.
+            if (h.audio_category) |f| f(h.ctx, category);
             const named = if (h.audio_name) |f| f(h.ctx, if (dev_name.len == 0) null else dev_name) else true;
             const got = if (named) open_fn.?(h.ctx, &s.stream, rate, lat) else null;
             s.route_lead = null;
@@ -422,6 +431,10 @@ fn configureEngine(it: *Interp, s: *State, args: []const Value) Error!Value {
     } else if (dev == .default and s.paused and !resumeDevice(it, s)) {
         return it.failCode("ZTCL AUDIO INTERRUPTED", "the system does not let the sound play now", .{});
     }
+    if (category != s.category and s.live) {
+        if (it.device_host) |h| if (h.audio_category) |f| f(h.ctx, category);
+    }
+    s.category = category;
     if (np) |shown| {
         const text = try gpa(it).dupe(u8, np_text);
         gpa(it).free(s.nowplaying);
@@ -1395,7 +1408,7 @@ test "audio engine: the errors" {
     try expectError(&it, "ztcl::audio load -wave sine", "no audio device: use ztcl::audio configure -device", "ZTCL AUDIO DEVICE");
     try expectError(&it, "ztcl::audio configure -device default", "the audio device is not available on this platform", "ZTCL AUDIO UNAVAILABLE");
     try expectError(&it, "ztcl::audio configure -device loud", "bad device \"loud\": must be default, none, or offline", "NONE");
-    try expectError(&it, "ztcl::audio configure -fast 1", "bad option \"-fast\": must be -command, -device, -interruption, -latency, -lead, -nowplaying, or -rate", "NONE");
+    try expectError(&it, "ztcl::audio configure -fast 1", "bad option \"-fast\": must be -category, -command, -device, -interruption, -latency, -lead, -nowplaying, or -rate", "NONE");
     _ = try it.eval("ztcl::audio configure -device offline; set s [ztcl::audio load -wave sine]");
     try expectError(&it, "ztcl::audio play sound9", "sound \"sound9\" doesn't exist", "TCL LOOKUP AUDIO sound9");
     try expectError(&it, "ztcl::audio cget voice7 -gain", "voice \"voice7\" doesn't exist", "TCL LOOKUP AUDIO voice7");
@@ -1756,6 +1769,9 @@ const FakeOutput = struct {
     title: [32]u8 = undefined,
     title_len: usize = 0,
     duration: f64 = 0,
+    /// The categories that the host got, in order.
+    categories: [8]device.AudioCategory = undefined,
+    ncategories: usize = 0,
 
     fn open(ctx: ?*anyopaque, stream: *const device.AudioStream, rate: u32, latency_ms: u32) ?device.AudioInfo {
         const f: *FakeOutput = @ptrCast(@alignCast(ctx.?));
@@ -1793,8 +1809,14 @@ const FakeOutput = struct {
         return true;
     }
 
+    fn category(ctx: ?*anyopaque, c: device.AudioCategory) void {
+        const f: *FakeOutput = @ptrCast(@alignCast(ctx.?));
+        f.categories[f.ncategories] = c;
+        f.ncategories += 1;
+    }
+
     fn table(f: *FakeOutput) device.Host {
-        return .{ .ctx = f, .audio_open = FakeOutput.open, .audio_close = FakeOutput.close, .audio_pause = FakeOutput.pause, .audio_resume = FakeOutput.@"resume", .audio_nowplaying = FakeOutput.nowplaying };
+        return .{ .ctx = f, .audio_open = FakeOutput.open, .audio_close = FakeOutput.close, .audio_pause = FakeOutput.pause, .audio_resume = FakeOutput.@"resume", .audio_nowplaying = FakeOutput.nowplaying, .audio_category = FakeOutput.category };
     }
 
     /// A decoder of the host that knows one format: the bytes `FAKE`,
@@ -2022,6 +2044,27 @@ test "audio engine: headphones out pause the output, and the events of a route a
     // output.
     _ = try it.eval("set ::ev {}; ztcl::audio configure -device offline");
     try std.testing.expect(f.stream == null);
+}
+
+test "audio engine: -category goes to the host before the output starts, and at each change (#2096)" {
+    var it: Interp = undefined;
+    try testInterp(&it);
+    defer it.deinit();
+    var f: FakeOutput = .{};
+    it.device_host = f.table();
+    // The default is playback, and a device that is not live sets nothing.
+    try expectEval(&it, "ztcl::audio cget -category", "playback");
+    try expectEval(&it, "ztcl::audio configure -category ambient; ztcl::audio cget -category", "ambient");
+    try std.testing.expectEqual(@as(usize, 0), f.ncategories);
+    try expectEval(&it, "ztcl::audio configure -device default", "");
+    try std.testing.expectEqual(@as(usize, 1), f.ncategories);
+    try std.testing.expectEqual(device.AudioCategory.ambient, f.categories[0]);
+    try expectEval(&it, "ztcl::audio configure -category playback; ztcl::audio configure -category playback", "");
+    try std.testing.expectEqual(@as(usize, 2), f.ncategories);
+    try std.testing.expectEqual(device.AudioCategory.playback, f.categories[1]);
+    try expectError(&it, "ztcl::audio configure -category loud", "bad category \"loud\": must be ambient, playandrecord, or playback", "NONE");
+    try expectEval(&it, "catch {ztcl::audio configure -category ambient -interruption later}; ztcl::audio cget -category", "playback");
+    try std.testing.expectEqual(@as(usize, 2), f.ncategories);
 }
 
 test "audio engine: -nowplaying gives the lock screen a title and a duration" {

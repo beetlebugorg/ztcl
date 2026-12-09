@@ -13,8 +13,13 @@
 //! `Stream.render` with the host time of its first frame: `mHostTime` of
 //! the time stamp of the buffer, in mach ticks, times the time base.
 //!
-//! The session of iOS (the category, interruptions, and routes) is stage
-//! 4 of the design: this file plays in the session that the app has.
+//! On iOS the output sets the category of the audio session before it
+//! starts (`setSession`): `playback` by default, so Silent mode does not
+//! mute it and it plays with the screen locked, or the category of
+//! `ztcl::audio configure -category` (#2096). While the input of
+//! `coreaudio_in.zig` is open, the session stays PlayAndRecord with the
+//! output on the speaker (`sessionFor`). Interruptions and routes are
+//! stage 4 of the design.
 //!
 //! `HostOutput` puts the device in the host table of an interpreter
 //! (`device.Host.audio_open` and the rest, section 9 of the design), and
@@ -304,11 +309,63 @@ pub fn @"resume"(d: *Device) bool {
 /// `ztcl::audio configure -device default`: `fill` sets `audio_open`,
 /// `audio_close`, `audio_pause`, and `audio_resume`, with one device at a
 /// time, and `audio_decode` with `decode`. Another system keeps the table as it is.
+// ---- The audio session of iOS ----
+
+/// A category of AVAudioSession and its options.
+pub const Session = struct {
+    /// The name of the constant of AVFAudio for the category.
+    category: [:0]const u8,
+    options: u64,
+};
+
+/// AVAudioSessionCategoryOptions: AllowBluetooth (the headset of HFP,
+/// for its microphone), DefaultToSpeaker, and AllowBluetoothA2DP.
+const allow_bluetooth: u64 = 0x4;
+const default_to_speaker: u64 = 0x8;
+const allow_bluetooth_a2dp: u64 = 0x20;
+
+/// The session for the output of `want`, and the input when `input` is
+/// open. An open input needs PlayAndRecord whatever the category; there
+/// the output goes to the speaker, not the receiver.
+pub fn sessionFor(want: device.AudioCategory, input: bool) Session {
+    if (input or want == .playandrecord) return .{
+        .category = "AVAudioSessionCategoryPlayAndRecord",
+        .options = default_to_speaker | allow_bluetooth | allow_bluetooth_a2dp,
+    };
+    return switch (want) {
+        .playback => .{ .category = "AVAudioSessionCategoryPlayback", .options = 0 },
+        .ambient => .{ .category = "AVAudioSessionCategoryAmbient", .options = 0 },
+        .playandrecord => unreachable,
+    };
+}
+
+/// Sets the category of the shared AVAudioSession, through the
+/// Objective-C runtime, and makes the session active. False when the
+/// runtime refuses. Does nothing off iOS.
+pub fn setSession(s: Session) bool {
+    if (comptime !is_ios) return true;
+    const objc = dlopen("/usr/lib/libobjc.A.dylib", 1) orelse return false;
+    const av = dlopen("/System/Library/Frameworks/AVFAudio.framework/AVFAudio", 1) orelse return false;
+    const getClass: *const fn ([*:0]const u8) callconv(.c) ?*anyopaque = @ptrCast(@alignCast(dlsym(objc, "objc_getClass") orelse return false));
+    const sel: *const fn ([*:0]const u8) callconv(.c) ?*anyopaque = @ptrCast(@alignCast(dlsym(objc, "sel_registerName") orelse return false));
+    const send = dlsym(objc, "objc_msgSend") orelse return false;
+    const category: *const ?*anyopaque = @ptrCast(@alignCast(dlsym(av, s.category.ptr) orelse return false));
+    const cls = getClass("AVAudioSession") orelse return false;
+    const shared: *const fn (?*anyopaque, ?*anyopaque) callconv(.c) ?*anyopaque = @ptrCast(@alignCast(send));
+    const session = shared(cls, sel("sharedInstance")) orelse return false;
+    const set: *const fn (?*anyopaque, ?*anyopaque, ?*anyopaque, u64, ?*anyopaque) callconv(.c) u8 = @ptrCast(@alignCast(send));
+    if (set(session, sel("setCategory:withOptions:error:"), category.*, s.options, null) == 0) return false;
+    const active: *const fn (?*anyopaque, ?*anyopaque, u8, ?*anyopaque) callconv(.c) u8 = @ptrCast(@alignCast(send));
+    return active(session, sel("setActive:error:"), 1, null) != 0;
+}
+
 pub const HostOutput = struct {
     gpa: std.mem.Allocator,
     dev: ?*Device = null,
     /// The input of `ztcl::audio listen` (`coreaudio_in.zig`).
     mic: ?*coreaudio_in.Capture = null,
+    /// The category of `ztcl::audio configure -category`.
+    category: device.AudioCategory = .playback,
 
     pub fn fill(o: *HostOutput, host: *device.Host) void {
         if (comptime !supported) return;
@@ -321,6 +378,18 @@ pub const HostOutput = struct {
         host.mic_close = micClose;
         host.mic_inputs = micInputs;
         host.audio_decode = hostDecode;
+        host.audio_category = hostCategory;
+    }
+
+    /// Sets the session for the output and the input that are open now.
+    fn session(o: *HostOutput) void {
+        _ = setSession(sessionFor(o.category, o.mic != null));
+    }
+
+    fn hostCategory(ctx: ?*anyopaque, c: device.AudioCategory) void {
+        const o = of(ctx);
+        o.category = c;
+        if (o.dev != null) o.session();
     }
 
     fn hostDecode(_: ?*anyopaque, gpa: std.mem.Allocator, bytes: []const u8, rate: u32, max_frames: u64) device.DecodeError![]f32 {
@@ -338,6 +407,8 @@ pub const HostOutput = struct {
         const o = of(ctx);
         if (o.mic) |c| coreaudio_in.close(c);
         o.mic = null;
+        // The output goes on in its own category.
+        if (o.dev != null) o.session();
     }
 
     fn micInputs(_: ?*anyopaque, gpa: std.mem.Allocator, out: *std.ArrayList(u8)) bool {
@@ -352,6 +423,9 @@ pub const HostOutput = struct {
         const o = of(ctx);
         if (o.dev) |d| close(d);
         o.dev = null;
+        // A session that the runtime refuses still plays, in the category
+        // that the app has.
+        o.session();
         const s: Stream = .{ .engine = @constCast(stream), .render = hostRender };
         const d = open(o.gpa, s, rate, latency_ms) catch return null;
         o.dev = d;
@@ -607,4 +681,19 @@ test "decode reads CAF and AAC in memory, resampled to stereo at the rate of the
         try std.testing.expectError(error.TooLong, decode(ta, bytes, 48_000, 1000));
     }
     try std.testing.expectError(error.BadFormat, decode(ta, "not a sound", 48_000, 48_000));
+}
+
+test "coreaudio: the category of the session of iOS for the output and the input (#2096)" {
+    const pr = "AVAudioSessionCategoryPlayAndRecord";
+    try std.testing.expectEqualStrings("AVAudioSessionCategoryPlayback", sessionFor(.playback, false).category);
+    try std.testing.expectEqual(@as(u64, 0), sessionFor(.playback, false).options);
+    try std.testing.expectEqualStrings("AVAudioSessionCategoryAmbient", sessionFor(.ambient, false).category);
+    try std.testing.expectEqualStrings(pr, sessionFor(.playandrecord, false).category);
+    // An open input keeps PlayAndRecord, with the output on the speaker
+    // and on Bluetooth.
+    for ([_]device.AudioCategory{ .playback, .ambient, .playandrecord }) |c| {
+        const s = sessionFor(c, true);
+        try std.testing.expectEqualStrings(pr, s.category);
+        try std.testing.expect(s.options & default_to_speaker != 0 and s.options & allow_bluetooth_a2dp != 0);
+    }
 }
