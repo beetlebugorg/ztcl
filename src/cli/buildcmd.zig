@@ -179,7 +179,7 @@ pub fn run(io: Io, a: std.mem.Allocator, env: anytype, args: []const [:0]const u
             }
             try scripts.append(a, main);
             for ([_][]const []const u8{ proj.files, proj.data }) |list| for (list) |path| try embeds.append(a, path);
-            if (nat.allow.len == 0) nat.allow = try std.mem.join(a, ",", proj.allow);
+            if (nat.allow.len == 0) nat.allow = try project.joinCapabilities(a, proj.allow);
             if (nat.read_only.len == 0) nat.read_only = try std.mem.join(a, ",", proj.read_only);
             if (!tcl_given) if (proj.tcl) |v| {
                 nat.tcl = v;

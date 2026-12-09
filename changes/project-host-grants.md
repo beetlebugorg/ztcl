@@ -1,0 +1,1 @@
+- **Projects:** The key `allow` of `ztcl.project` takes the grants of ztk, `webview`, `chromium`, and `hotkey`, next to the capabilities of ztcl. `ztcl run` and `ztcl build` leave them out.

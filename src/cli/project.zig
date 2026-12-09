@@ -200,14 +200,37 @@ const Reader = struct {
         return t;
     }
 
-    /// The names of `allow`: each one a capability of `--allow`.
+    /// The names of `allow`: each one a capability of `--allow`, or a
+    /// grant of ztk (`host_grants`).
     fn capabilities(r: *Reader, text: []const u8) Fail![]const []const u8 {
         const names = try r.list("allow", text);
-        for (names) |n| if (std.meta.stringToEnum(interp.Capability, n) == null)
+        for (names) |n| if (std.meta.stringToEnum(interp.Capability, n) == null and !isHostGrant(n))
             return r.fail("unknown capability \"{s}\" in allow", .{n});
         return names;
     }
 };
+
+/// The grants of ztk that the key `allow` takes next to the capabilities
+/// of ztcl: the web view, its Chromium engine, and global hotkeys. ztk
+/// gives them to the app. ztcl has no such command, so they change
+/// nothing in `ztcl run` and `ztcl build`.
+pub const host_grants = [_][]const u8{ "webview", "chromium", "hotkey" };
+
+/// The names of `allow` with no grant of ztk, joined by commas, as
+/// `--allow` takes them.
+pub fn joinCapabilities(a: Allocator, names: []const []const u8) Allocator.Error![]const u8 {
+    var out: std.ArrayListUnmanaged(u8) = .empty;
+    for (names) |n| if (!isHostGrant(n)) {
+        if (out.items.len > 0) try out.append(a, ',');
+        try out.appendSlice(a, n);
+    };
+    return out.toOwnedSlice(a);
+}
+
+pub fn isHostGrant(name: []const u8) bool {
+    for (host_grants) |g| if (std.mem.eql(u8, g, name)) return true;
+    return false;
+}
 
 /// The text of a literal value of the parser: a word such as `1` is an
 /// int, and its text is its decimal form, as written.
@@ -462,6 +485,8 @@ test "project: the errors of the reader, with their lines" {
     try expectErr("format 1\nkind tool\nname a\nmain m.tcl\nversion 1.0", 5, "bad version \"1.0\": must be MAJOR.MINOR.PATCH");
     try expectErr("format 1\nkind tool\nname a\nmain m.tcl\ntcl 8.5", 5, "bad tcl \"8.5\": must be 8.6, 9.0, or 9.1");
     try expectErr("format 1\nkind tool\nname a\nmain m.tcl\nallow {file disk}", 5, "unknown capability \"disk\" in allow");
+    // The grants of ztk are names of `allow` too.
+    try std.testing.expect(isHostGrant("webview") and isHostGrant("chromium") and isHostGrant("hotkey") and !isHostGrant("disk"));
     try expectErr("format 1\nkind tool\nname a\nmain m.tcl\nrequires {x}", 5, "the value of requires is not a dict: it has an odd count of elements");
     // The limits of the threads (ztcl#1915).
     var tl_arena = std.heap.ArenaAllocator.init(testing.allocator);
