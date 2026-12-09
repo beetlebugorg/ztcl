@@ -55,7 +55,7 @@ pub fn get(io: std.Io, gpa: std.mem.Allocator, url: []const u8, scheme: []const 
     errdefer body.deinit();
     var left: u64 = max + 1;
     while (true) {
-        const n = r.stream(&body.writer, .limited(left)) catch |e| switch (e) {
+        const n = r.stream(&body.writer, .limited(@intCast(@min(left, std.math.maxInt(usize))))) catch |e| switch (e) {
             error.EndOfStream => break,
             error.ReadFailed => return error.Network,
             error.WriteFailed => return error.OutOfMemory,
