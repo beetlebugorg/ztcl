@@ -18,7 +18,7 @@ command ztcl::speech {
     cost {Each stage charges the compute limit by its count of multiply-adds, at the cost of a multiply-add of `ztcl::tensor matmul`.}
     noerrors {The command is an ensemble. Each error belongs to a subcommand.}
     page modules/speech/
-    names {ztcl::speech::load ztcl::speech::families ztcl::speech::models ztcl::speech::fetch ztcl::speech::import ztcl::speech::cache}
+    names {ztcl::speech::load ztcl::speech::families ztcl::speech::models ztcl::speech::fetch ztcl::speech::import ztcl::speech::cache ztcl::speech::transcribe ztcl::speech::listen}
     example {ztcl::speech families} {cohere_asr_v2 whisper}
 
     subcommand families {
@@ -107,5 +107,39 @@ command ztcl::speech {
         returns {The cache folder.}
         example {ztcl::speech cache /models} {/models}
         error {ztcl::speech cache a b} {wrong # args: should be "ztcl::speech cache ?dir?"} {TCL WRONGARGS}
+    }
+
+    subcommand transcribe {
+        synopsis {ztcl::speech transcribe FILE ?-model NAME? ?OPTION VALUE ...?}
+        synopsis {ztcl::speech transcribe -samples DATA ?-model NAME? ?OPTION VALUE ...?}
+        summary {Gives the text of a WAV file or of samples with a model of the cache, in one call.}
+        description {
+            Loads the model NAME once, and the default model of the platform with no `-model` (`ztcl::speech models` marks it). A model of the catalog that is not in the cache gets a `fetch` first, which needs the capability `socket`. The next calls use the same model. A Cohere Transcribe 2 model loads with `-weights int8`.
+
+            Each other option goes to `MODEL transcribe` of `load`: `-language` (`auto` by default), `-mode`, `-threads`, `-segments`, `-words`, and `-rate` with `-samples`.
+        }
+        returns {The text, or the list of `-segments` or `-words`.}
+        capability file
+        example {catch {ztcl::speech transcribe} msg; set msg} {wrong # args: should be "ztcl::speech transcribe file|-samples data ?-model name? ?option value ...?"} -note {A real call needs a model in the cache; the page of ztcl::speech has a full example.}
+        error {ztcl::speech transcribe} {wrong # args: should be "ztcl::speech transcribe file|-samples data ?-model name? ?option value ...?"} {TCL WRONGARGS}
+    }
+
+    subcommand listen {
+        synopsis {ztcl::speech listen ?-model NAME? ?-command COMMAND? ?-partial COMMAND? ?-final COMMAND? ?-language LANG? ?-device NAME? ?-silence MS?}
+        summary {Gives the live text of the microphone, in one call.}
+        description {
+            Opens the microphone with `ztcl::audio listen` at 16 kHz and a stream of the model NAME (the default model with no `-model`), as `transcribe` loads it. The result is a command LISTENER.
+
+            - `-command COMMAND` runs COMMAND with the text of each final result appended.
+            - `-partial COMMAND` and `-final COMMAND` run COMMAND with the dict of each result of `MODEL stream` appended: `text`, `start`, and `end`.
+            - `-language` is `auto` by default. `-device` is an input of `ztcl::audio inputs`. `-silence` is the silence that ends an utterance, as for `MODEL stream`.
+            - `LISTENER stop` stops the microphone, runs the commands of the last text at once, and closes the stream. `LISTENER info` gives the dict of `STREAM info`.
+
+            The commands run from the event loop, so the script needs `vwait` or an event loop of its own. The microphone needs the capabilities `audio` and `mic`, and a sound input of the platform (the page of `ztcl::audio` lists them).
+        }
+        returns {The name of the listener command.}
+        capability mic
+        example {catch {ztcl::speech listen -color red} msg; set msg} {bad option "-color": must be -model, -command, -partial, -final, -language, -device, -silence}
+        error {ztcl::speech listen -model} {wrong # args: should be "ztcl::speech listen ?-model name? ?-command command? ?-partial command? ?-final command? ?-language lang? ?-device name? ?-silence ms?"} {TCL WRONGARGS}
     }
 }
