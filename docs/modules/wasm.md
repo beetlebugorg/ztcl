@@ -51,40 +51,6 @@ Each command links to its page in the command reference, with each option, the e
 
 [//]: # (end commands)
 
-| Command | Description |
-|---|---|
-| `ztcl::wasm load fileName` | Reads, decodes, and validates a module file. Gives a module handle `wasmmodN`. Needs `file`. |
-| `ztcl::wasm new BYTES` | Decodes and validates the bytes of a module (a byte string, as from `binary decode`). Gives a module handle. |
-| `ztcl::wasm instantiate MODULE ?OPTION VALUE ...?` | Links the imports, runs the start function, and gives an instance handle `wasmN`. |
-| `ztcl::wasm call INSTANCE FUNCTION ?-limit UNITS? ?-raw? ?--? ?ARG ...?` | Calls an exported function. Gives the result, a list for more than one result, or an empty string for none. |
-| `ztcl::wasm package fileName ?PREFIX? ?-wasi DICT?` | Loads a Tcl C package built for `wasm32-wasi` with `libztclstubs.a`, and runs its init function `Prefix_Init`. Needs `file`. See [C packages](#c-packages). |
-| `ztcl::wasm run module\|fileName ?OPTION VALUE ...?` | Runs a WASI command: instantiates it with the WASI imports, calls `_start`, and gives the exit code. |
-| `ztcl::wasm memory INSTANCE size` | The size of the memory in pages of 65,536 bytes. |
-| `ztcl::wasm memory INSTANCE grow PAGES` | Grows the memory. Gives the old size in pages, or -1. |
-| `ztcl::wasm memory INSTANCE read ADDRESS LENGTH` | The bytes at `address`, as a byte string. |
-| `ztcl::wasm memory INSTANCE write ADDRESS BYTES ?-text?` | Writes a byte string at `address`. With `-text`, writes the UTF-8 bytes of a string. Gives the count of bytes. |
-| `ztcl::wasm memory INSTANCE string ADDRESS ?LENGTH?` | The UTF-8 text at `address`, up to a zero byte or `length` bytes. |
-| `ztcl::wasm global INSTANCE NAME ?VALUE?` | Reads an exported global, or sets a mutable one. |
-| `ztcl::wasm exports module\|instance` | A list of name, kind, and type for each export. |
-| `ztcl::wasm imports MODULE` | A list of module, name, kind, and type for each import. |
-| `ztcl::wasm info MODULE` | A dict of counts and the features that the module uses. |
-| `ztcl::wasm delete HANDLE ?HANDLE ...?` | Deletes modules and instances. |
-| `ztcl::wasm jit ?BOOLEAN?` | Reads or sets the use of the JIT tier. Gives 1 when it is on. |
-
-The memory commands use the memory that the instance exports as `memory`, or its first memory.
-
-### Options of instantiate
-
-| Option | Value |
-|---|---|
-| `-imports dict` | For each import module, a dict of names and Tcl command prefixes. A call of the import calls the prefix with the arguments as Tcl values. The result of the command is the result of the import. |
-| `-link dict` | For each import module, an instance handle. An import gets the export of the same name from the instance: a function, a table, a memory, or a global. |
-| `-wasi dict` | Gives the module the imports of WASI preview 1. The keys are `args` (a list), `env` (a dict), `dirs` (a dict of guest names and paths), and `stdin` (text). |
-| `-command name` | Makes a command `name function ?arg ...?` that calls the exports. |
-| `-limit units` | The most compute units for the start function. |
-
-A module that imports from `wasi_snapshot_preview1` and exports `_initialize` (a WASI reactor) runs `_initialize` after the instantiation.
-
 ## Values
 
 | Type | Tcl value |
