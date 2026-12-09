@@ -3,8 +3,8 @@
 //! by an event.
 //!
 //! `open` starts a thread of its own. The thread opens the default output
-//! of the console role and sets interleaved stereo f32 at the rate of
-//! the engine, with `AUDCLNT_STREAMFLAGS_AUTOCONVERTPCM`, so Windows
+//! of the console role, or the active render endpoint whose name or id
+//! is `name`, and sets interleaved stereo f32 at the rate of the engine, with `AUDCLNT_STREAMFLAGS_AUTOCONVERTPCM`, so Windows
 //! converts the frames to the format of the device. At each event of the
 //! device, the thread fills the free part of the buffer with
 //! `Stream.render`. The thread runs in the class "Pro Audio" of the
@@ -15,12 +15,14 @@
 //! of `IAudioClock`, plus the frames that the device has not played yet.
 //!
 //! A device that goes away (a headset unplugged): the thread opens the
-//! new default output and calls `Stream.changed`. With no output left,
-//! the thread ends and sets `lost`. The rest of the engine keeps its
+//! new default output, or the endpoint of `name` again when it is still
+//! there, and calls `Stream.changed`. With no output left, the thread
+//! ends and sets `lost`. The rest of the engine keeps its
 //! state, so a new `open` starts again on the new default output.
 //!
 //! `HostOutput` gives the device to the host table of the interpreter
-//! (`device.Host.audio_open` and `audio_close`, section 9), and the sound
+//! (`device.Host.audio_open`, `audio_close`, and `audio_name`, section
+//! 9), and the sound
 //! input of `wasapi_in.zig` (`mic_open`, `mic_close`, and `mic_inputs`).
 
 const std = @import("std");
@@ -51,6 +53,8 @@ pub const Error = error{ Unavailable, OutOfMemory };
 pub const Device = struct {
     gpa: std.mem.Allocator,
     stream: Stream,
+    /// The endpoint to open, or empty for the default output.
+    name: []u8,
     rate: u32,
     want_ms: u32,
     info: Info = .{ .rate = 0, .buffer = 0, .latency_ms = 0 },
@@ -72,10 +76,12 @@ pub const Device = struct {
     late: std.atomic.Value(u32) = .init(0),
 };
 
-/// Opens the default output with a buffer of about `latency_ms`, and
-/// starts the thread of the device. `error.Unavailable` when the system
-/// has no output, or on another system.
-pub fn open(gpa: std.mem.Allocator, stream: Stream, rate: u32, latency_ms: u32) Error!*Device {
+/// Opens the output `name` (null for the default) with a buffer of about
+/// `latency_ms`, and starts the thread of the device. `name` is the name
+/// of the endpoint in the Sound settings of Windows, or its id.
+/// `error.Unavailable` when the system has no such output, or on
+/// another system.
+pub fn open(gpa: std.mem.Allocator, name: ?[]const u8, stream: Stream, rate: u32, latency_ms: u32) Error!*Device {
     if (comptime !supported) return error.Unavailable;
     if (rate < 8_000 or rate > 192_000) return error.Unavailable;
     const ready = CreateEventW(null, 1, 0, null) orelse return error.Unavailable;
@@ -94,7 +100,11 @@ pub fn open(gpa: std.mem.Allocator, stream: Stream, rate: u32, latency_ms: u32) 
         _ = CloseHandle(wake);
         return e;
     };
-    d.* = .{ .gpa = gpa, .stream = stream, .rate = rate, .want_ms = @max(latency_ms, 3), .ready = ready, .quit = quit, .wake = wake };
+    d.* = .{ .gpa = gpa, .stream = stream, .name = &.{}, .rate = rate, .want_ms = @max(latency_ms, 3), .ready = ready, .quit = quit, .wake = wake };
+    d.name = gpa.dupe(u8, name orelse "") catch |e| {
+        free(d);
+        return e;
+    };
     d.thread = std.Thread.spawn(.{}, run, .{d}) catch {
         free(d);
         return error.Unavailable;
@@ -137,6 +147,7 @@ fn free(d: *Device) void {
     _ = CloseHandle(d.ready);
     _ = CloseHandle(d.quit);
     _ = CloseHandle(d.wake);
+    d.gpa.free(d.name);
     d.gpa.destroy(d);
 }
 
@@ -185,7 +196,8 @@ fn run(d: *Device) void {
         // With no event for 2 seconds the device stalled. The next fill
         // checks whether it went away.
         if (fill(d, &s)) continue;
-        // The output went away: the new default output, if there is one.
+        // The output went away: the new default output, or the same
+        // named output, if there is one.
         if (s.client) |c| _ = c.vt.stop(c);
         s.release();
         s = .{};
@@ -199,12 +211,16 @@ fn run(d: *Device) void {
     if (s.client) |c| _ = c.vt.stop(c);
 }
 
-/// The sound output of the host table: `fill` sets `audio_open` and
-/// `audio_close` of `host` to the default output of Windows. One output
-/// plays at a time, as the engine opens one.
+/// The sound output of the host table: `fill` sets `audio_open`,
+/// `audio_close`, `audio_pause`, `audio_resume`, and `audio_name` of
+/// `host` to the outputs of Windows. One output plays at a time, as the
+/// engine opens one.
 pub const HostOutput = struct {
     gpa: std.mem.Allocator,
     dev: ?*Device = null,
+    /// The endpoint of the next `audio_open`. Empty for the default.
+    name: [max_name]u8 = undefined,
+    name_len: usize = 0,
     /// The input of `ztcl::audio listen` (`wasapi_in.zig`).
     mic: ?*wasapi_in.Capture = null,
 
@@ -215,6 +231,7 @@ pub const HostOutput = struct {
         host.audio_close = hostClose;
         host.audio_pause = hostPause;
         host.audio_resume = hostResume;
+        host.audio_name = hostName;
         host.mic_open = micOpen;
         host.mic_close = micClose;
         host.mic_inputs = micInputs;
@@ -242,7 +259,8 @@ fn hostOpen(ctx: ?*anyopaque, stream: *const device.AudioStream, rate: u32, late
     const o: *HostOutput = @ptrCast(@alignCast(ctx.?));
     if (o.dev) |d| close(d);
     o.dev = null;
-    const d = open(o.gpa, .{ .engine = @constCast(stream), .render = hostRender, .changed = hostChanged }, rate, latency_ms) catch return null;
+    const name: ?[]const u8 = if (o.name_len == 0) null else o.name[0..o.name_len];
+    const d = open(o.gpa, name, .{ .engine = @constCast(stream), .render = hostRender, .changed = hostChanged }, rate, latency_ms) catch return null;
     o.dev = d;
     return .{ .rate = d.info.rate, .buffer = d.info.buffer, .latency_ms = d.info.latency_ms };
 }
@@ -264,6 +282,21 @@ fn hostResume(ctx: ?*anyopaque) bool {
     return @"resume"(d);
 }
 
+/// The longest name of `audio_name`, in bytes. The id of an endpoint has
+/// about 55, and a name of the Sound settings fewer.
+const max_name = 256;
+
+/// Sets the endpoint of the next `audio_open`: null for the default.
+/// False for a name that is too long or has a NUL byte.
+fn hostName(ctx: ?*anyopaque, name: ?[]const u8) bool {
+    const o: *HostOutput = @ptrCast(@alignCast(ctx.?));
+    const n = name orelse "";
+    if (n.len > max_name or std.mem.indexOfScalar(u8, n, 0) != null) return false;
+    @memcpy(o.name[0..n.len], n);
+    o.name_len = n.len;
+    return true;
+}
+
 fn hostRender(p: *anyopaque, out: []f32, host_ns: u64) void {
     const st: *const device.AudioStream = @ptrCast(@alignCast(p));
     st.render(st.engine, out, host_ns);
@@ -272,7 +305,8 @@ fn hostRender(p: *anyopaque, out: []f32, host_ns: u64) void {
 /// A change of the output, as the event `{route other reason old lead L}`
 /// of the engine. WASAPI gives no kind of output here, so it is `other`.
 /// The engine pauses the output at this event, as at headphones out on
-/// iOS, and `configure -device default` plays it again on the new output.
+/// iOS, and `configure -device default` plays it again on the new output
+/// (`configure -device NAME` on the same named output).
 /// With no output left the lead is 0, and that `configure` fails.
 fn hostChanged(p: *anyopaque, info: ?Info) void {
     const st: *const device.AudioStream = @ptrCast(@alignCast(p));
@@ -284,11 +318,10 @@ fn start(d: *Device, s: *Session) bool {
     if (CoCreateInstance(&clsid_enumerator, null, clsctx_all, &iid_enumerator, &out) < 0) return false;
     s.enumerator = @ptrCast(@alignCast(out));
     const en = s.enumerator.?;
-    var dev: ?*MMDevice = null;
-    if (en.vt.default_endpoint(en, e_render, e_console, &dev) < 0) return false;
+    const dev = wasapi_in.find(d.gpa, en, e_render, d.name) orelse return false;
     s.device = dev;
     out = null;
-    if (dev.?.vt.activate(dev.?, &iid_client, clsctx_all, null, &out) < 0) return false;
+    if (dev.vt.activate(dev, &iid_client, clsctx_all, null, &out) < 0) return false;
     s.client = @ptrCast(@alignCast(out));
     const c = s.client.?;
     const fmt: WaveFormat = .{ .tag = wave_format_ieee_float, .channels = 2, .rate = d.rate, .bytes_per_sec = d.rate * 8, .block = 8, .bits = 32, .extra = 0 };
@@ -425,7 +458,7 @@ const iid_clock = Guid.parse("CD63314F-3FBA-4A1B-812C-EF96358728E7");
 
 pub const clsctx_all: u32 = 0x17;
 pub const coinit_multithreaded: u32 = 0;
-const e_render: u32 = 0;
+pub const e_render: u32 = 0;
 pub const e_console: u32 = 0;
 pub const sharemode_shared: u32 = 0;
 pub const streamflags_eventcallback: u32 = 0x0004_0000;
@@ -574,7 +607,7 @@ test "the WASAPI device renders silence on the default output" {
     };
     var c: Count = .{};
     // A machine with no output, such as a server of CI, skips the test.
-    const d = open(std.testing.allocator, .{ .engine = &c, .render = Count.render }, 48_000, 20) catch |e| switch (e) {
+    const d = open(std.testing.allocator, null, .{ .engine = &c, .render = Count.render }, 48_000, 20) catch |e| switch (e) {
         error.Unavailable => return error.SkipZigTest,
         else => return e,
     };
@@ -607,7 +640,7 @@ test "the WASAPI device renders no buffer while it is paused" {
         }
     };
     var c: Count = .{};
-    const d = open(std.testing.allocator, .{ .engine = &c, .render = Count.render }, 48_000, 20) catch |e| switch (e) {
+    const d = open(std.testing.allocator, null, .{ .engine = &c, .render = Count.render }, 48_000, 20) catch |e| switch (e) {
         error.Unavailable => return error.SkipZigTest,
         else => return e,
     };
@@ -622,4 +655,56 @@ test "the WASAPI device renders no buffer while it is paused" {
     try std.testing.expect(@"resume"(d));
     Sleep(200);
     try std.testing.expect(c.calls.load(.monotonic) >= at_pause + 3);
+}
+
+test "the WASAPI device opens an output by its name or its id" {
+    if (comptime !supported) return error.SkipZigTest;
+    const gpa = std.testing.allocator;
+    const Count = struct {
+        frames: std.atomic.Value(u64) = .init(0),
+
+        fn render(p: *anyopaque, out: []f32, _: u64) void {
+            const c: *@This() = @ptrCast(@alignCast(p));
+            @memset(out, 0);
+            _ = c.frames.fetchAdd(out.len / 2, .monotonic);
+        }
+    };
+    var c: Count = .{};
+    const s: Stream = .{ .engine = &c, .render = Count.render };
+    try std.testing.expectError(error.Unavailable, open(gpa, "No output has this name", s, 48_000, 20));
+    // The name and the id of the default output.
+    const co = CoInitializeEx(null, coinit_multithreaded);
+    defer if (co >= 0) CoUninitialize();
+    var p: ?*anyopaque = null;
+    if (CoCreateInstance(&clsid_enumerator, null, clsctx_all, &iid_enumerator, &p) < 0) return error.SkipZigTest;
+    const en: *Enumerator = @ptrCast(@alignCast(p));
+    defer _ = en.vt.base.release(en);
+    // A machine with no output, such as a server of CI, skips the rest.
+    const def = wasapi_in.find(gpa, en, e_render, "") orelse return error.SkipZigTest;
+    defer _ = def.vt.base.release(def);
+    const name = wasapi_in.friendlyName(gpa, def) orelse return error.SkipZigTest;
+    defer gpa.free(name);
+    const id = wasapi_in.endpointId(gpa, def) orelse return error.SkipZigTest;
+    defer gpa.free(id);
+    for ([2][]const u8{ name, id }) |n| {
+        c.frames.store(0, .monotonic);
+        const d = try open(gpa, n, s, 48_000, 20);
+        Sleep(100);
+        close(d);
+        try std.testing.expect(c.frames.load(.monotonic) > 0);
+    }
+}
+
+test "the host output of WASAPI keeps the name of audio_name" {
+    var o: HostOutput = .{ .gpa = std.testing.allocator };
+    var host: device.Host = .{};
+    o.fill(&host);
+    if (comptime !supported) return error.SkipZigTest;
+    try std.testing.expect(host.audio_name.?(host.ctx, "Speakers (Realtek(R) Audio)"));
+    try std.testing.expectEqualStrings("Speakers (Realtek(R) Audio)", o.name[0..o.name_len]);
+    const too_long: [max_name + 1]u8 = @splat('a');
+    try std.testing.expect(!host.audio_name.?(host.ctx, &too_long));
+    try std.testing.expect(!host.audio_name.?(host.ctx, "a\x00b"));
+    try std.testing.expect(host.audio_name.?(host.ctx, null));
+    try std.testing.expectEqual(@as(usize, 0), o.name_len);
 }
