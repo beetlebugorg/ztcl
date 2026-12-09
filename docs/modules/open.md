@@ -22,6 +22,18 @@ Opens the target and gives an empty string. The command returns once the system 
 
 A word whose first part is a scheme (a letter, then letters, digits, `+`, `-`, or `.`, then `:`, with two characters or more before the colon) is a URL. Another word is a path, so `C:/a.txt` is a path.
 
+## Commands
+
+Each command links to its page in the command reference, with each option, the errors, and the examples.
+
+[//]: # (commands ztcl::open)
+
+| Command | Description |
+|---|---|
+| [`ztcl::open URL-OR-PATH`](https://beetlebug.org/ztcl/reference/ztcl-open/) | Opens a URL or a file in the default app of the system. |
+
+[//]: # (end commands)
+
 ## Capability
 
 | What | Capability | Runner |

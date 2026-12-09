@@ -38,6 +38,31 @@ ztcl::cdp close BROWSER
 
 The [reference](../reference/ztcl-cdp.tcl) has each subcommand and each option.
 
+## Commands
+
+Each command links to its page in the command reference, with each option, the errors, and the examples.
+
+[//]: # (commands ztcl::cdp)
+
+| Command | Description |
+|---|---|
+| [`ztcl::cdp launch ?-chrome PATH? ?-args LIST? ?-timeout MS?`](https://beetlebug.org/ztcl/reference/ztcl-cdp/launch/) | Starts a headless browser and connects to it. |
+| [`ztcl::cdp page BROWSER ?URL?`](https://beetlebug.org/ztcl/reference/ztcl-cdp/page/) | Makes a page and gives its token. |
+| [`ztcl::cdp call TARGET METHOD ?PARAMS?`](https://beetlebug.org/ztcl/reference/ztcl-cdp/call/) | Sends a command of the protocol and gives its result. |
+| [`ztcl::cdp navigate PAGE URL`](https://beetlebug.org/ztcl/reference/ztcl-cdp/navigate/) | Loads a URL in a page and waits for the load event. |
+| [`ztcl::cdp eval PAGE EXPRESSION`](https://beetlebug.org/ztcl/reference/ztcl-cdp/eval/) | Runs JavaScript in a page and gives the value. |
+| [`ztcl::cdp wait TARGET EVENT ?-timeout MS?`](https://beetlebug.org/ztcl/reference/ztcl-cdp/wait/) | Waits for an event and gives its params. |
+| [`ztcl::cdp events TARGET ?PATTERN?`](https://beetlebug.org/ztcl/reference/ztcl-cdp/events/) | Takes the events of the queue whose names match a pattern. |
+| [`ztcl::cdp screenshot PAGE FILE ?-clip RECT?`](https://beetlebug.org/ztcl/reference/ztcl-cdp/screenshot/) | Writes a PNG of a page to a file. |
+| [`ztcl::cdp key PAGE TYPE KEY ?-code CODE? ?-text TEXT? ?-modifiers N? ?-vk N?`](https://beetlebug.org/ztcl/reference/ztcl-cdp/key/) | Sends one key event to a page. |
+| [`ztcl::cdp mouse PAGE TYPE X Y ?-button NAME? ?-buttons N? ?-clickcount N?`](https://beetlebug.org/ztcl/reference/ztcl-cdp/mouse/) | Sends one mouse event to a page. |
+| [`ztcl::cdp viewport PAGE WIDTH HEIGHT ?-mobile BOOL? ?-scale N?`](https://beetlebug.org/ztcl/reference/ztcl-cdp/viewport/) | Sets the size of the window of a page. |
+| [`ztcl::cdp sleep MS`](https://beetlebug.org/ztcl/reference/ztcl-cdp/sleep/) | Waits in the event loop. |
+| [`ztcl::cdp waitfor PAGE EXPRESSION ?-timeout MS? ?-interval MS?`](https://beetlebug.org/ztcl/reference/ztcl-cdp/waitfor/) | Waits until a JavaScript expression is true in a page. |
+| [`ztcl::cdp close BROWSER`](https://beetlebug.org/ztcl/reference/ztcl-cdp/close/) | Closes the browser and frees its token. |
+
+[//]: # (end commands)
+
 ## Browsers and pages
 
 `launch` starts the program with `--headless=new --remote-debugging-port=0` and a new profile folder. It reads the port and the path of the browser target from the file `DevToolsActivePort` of the profile, and connects. With no `-chrome`, it uses the first of `chromium`, `chromium-browser`, `google-chrome`, and `chrome` on the PATH. A container that runs as root needs `-args --no-sandbox`.

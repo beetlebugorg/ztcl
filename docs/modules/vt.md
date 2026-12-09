@@ -86,6 +86,28 @@ ztcl::vt delete T
 
 ## Commands
 
+Each command links to its page in the command reference, with each option, the errors, and the examples.
+
+[//]: # (commands ztcl::vt)
+
+| Command | Description |
+|---|---|
+| [`ztcl::vt new ?-size {COLS ROWS}? ?-scrollback LINES?`](https://beetlebug.org/ztcl/reference/ztcl-vt/new/) | Makes a terminal and gives its handle. |
+| [`ztcl::vt feed HANDLE BYTES`](https://beetlebug.org/ztcl/reference/ztcl-vt/feed/) | Feeds the bytes of a program to a terminal and gives its reply. |
+| [`ztcl::vt resize HANDLE COLS ROWS`](https://beetlebug.org/ztcl/reference/ztcl-vt/resize/) | Changes the size of a terminal. |
+| [`ztcl::vt size HANDLE`](https://beetlebug.org/ztcl/reference/ztcl-vt/size/) | Gives the count of columns and of rows of a terminal. |
+| [`ztcl::vt cursor HANDLE`](https://beetlebug.org/ztcl/reference/ztcl-vt/cursor/) | Gives the place of the cursor. |
+| [`ztcl::vt modes HANDLE`](https://beetlebug.org/ztcl/reference/ztcl-vt/modes/) | Gives a dict of the modes of a terminal. |
+| [`ztcl::vt rows HANDLE ?FIRST? ?LAST?`](https://beetlebug.org/ztcl/reference/ztcl-vt/rows/) | Gives the text of the rows of a terminal. |
+| [`ztcl::vt cells HANDLE ?FIRST? ?LAST?`](https://beetlebug.org/ztcl/reference/ztcl-vt/cells/) | Gives the cells of the rows of a terminal. |
+| [`ztcl::vt dirty HANDLE`](https://beetlebug.org/ztcl/reference/ztcl-vt/dirty/) | Gives the rows that changed since the last call. |
+| [`ztcl::vt scrollback HANDLE`](https://beetlebug.org/ztcl/reference/ztcl-vt/scrollback/) | Gives the count of lines in the scrollback. |
+| [`ztcl::vt title HANDLE`](https://beetlebug.org/ztcl/reference/ztcl-vt/title/) | Gives the title of a terminal. |
+| [`ztcl::vt bells HANDLE`](https://beetlebug.org/ztcl/reference/ztcl-vt/bells/) | Gives the count of bells since the terminal was made. |
+| [`ztcl::vt delete HANDLE`](https://beetlebug.org/ztcl/reference/ztcl-vt/delete/) | Frees a terminal. |
+
+[//]: # (end commands)
+
 ### new
 
 ```tcl
