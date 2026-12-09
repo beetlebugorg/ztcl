@@ -1,10 +1,10 @@
 # Module `ztcl::speech`
 
-`ztcl::speech` loads a speech-to-text model and gives the text of a WAV file or of a buffer of samples. The weights loader, the audio decoder, the features, the kernels, and the tokenizer are native code of ztcl. The module starts no process and makes no network connection.
+`ztcl::speech` loads a speech-to-text model and gives the text of a WAV file or of a buffer of samples. The weights loader, the audio decoder, the features, the kernels, and the tokenizer are native code of ztcl. The module starts no process. It makes a network connection only in `fetch`, and only with the capability `socket`.
 
 ```tcl
 package require ztcl::speech
-set m [ztcl::speech load ~/models/cohere-transcribe-2.0-nano]
+set m [ztcl::speech load cohere-transcribe-2.0-nano]
 puts [$m transcribe talk.wav -language en]
 foreach seg [$m transcribe long.wav -segments 1] {
     puts "[dict get $seg start]-[dict get $seg end]: [dict get $seg text]"
@@ -21,11 +21,37 @@ The family of a model comes from `model_type` in its `config.json`. `ztcl::speec
 | Cohere Transcribe 2 | `cohere_asr_v2` | `CohereLabs/cohere-transcribe-2.0-nano` (450M parameters) and `CohereLabs/cohere-transcribe-2.0` (2B parameters) on Hugging Face, Apache 2.0 |
 | OpenAI Whisper | `whisper` | `openai/whisper-tiny` to `openai/whisper-large-v3` in the safetensors layout of `transformers` on Hugging Face |
 
-A model folder has `config.json`, `tokenizer.json`, and `model.safetensors`. ztcl does not download a model. Get the files from Hugging Face with a tool of your choice.
+A model folder has `config.json`, `tokenizer.json`, and `model.safetensors`.
+
+## The catalog and the cache
+
+`ztcl::speech models` lists the models that ztcl can download: `cohere-transcribe-2.0-nano`, `whisper-tiny`, `whisper-base`, and `whisper-small`. The catalog pins each model to one commit of its repository on Hugging Face, with the size and the SHA-256 of each file. `ztcl::speech fetch NAME` downloads the files into the cache folder, and `ztcl::speech load NAME` loads them. `load` of a name of the catalog that is not in the cache downloads it first.
+
+```tcl
+# ztcl --allow file,channels,socket --net 'allow=huggingface.co:443,*.hf.co:443' fetch.tcl
+package require ztcl::speech
+ztcl::speech fetch whisper-base -progress {apply {d {
+    puts -nonewline "\r[dict get $d file] [dict get $d done]/[dict get $d total]"
+    flush stdout
+}}}
+```
+
+- The cache folder is `speech` in the data folder of `ztcl::appdata ztcl`, such as `~/.local/share/ztcl/speech` on Linux. `ztcl::speech cache DIR` sets another folder.
+- A download goes to a file `.part` first, and goes on from its end after a stop. A file gets its name only after the check of its size and its SHA-256.
+- The default model is `cohere-transcribe-2.0-nano`, and `whisper-base` on Android and iOS. `fetch` with no name downloads the default model.
+
+With no network, download the files on another machine, copy the folder, and import it:
+
+```tcl
+ztcl::speech import /media/usb/cohere-transcribe-2.0-nano
+set m [ztcl::speech load cohere-transcribe-2.0-nano]
+```
+
+`import` checks the files of a name of the catalog against the catalog. A folder with another name goes into the cache with no check, and `load NAME` loads it too.
 
 ## The commands
 
-- `ztcl::speech load PATH ?-weights file|int8?` gives a model command, such as `speech1`. PATH is the folder or its `.safetensors` file. `-weights int8` turns the big weight matrices into int8 with one scale for each output channel. The matmul reads a quarter of the bytes of f32 and half of the bytes of BF16, and the text changes little. `-weights file` (the default) uses the weights of the file as they are.
+- `ztcl::speech load PATH ?-weights file|int8?` gives a model command, such as `speech1`. PATH is the folder or its `.safetensors` file, or a name of the catalog or of the cache. `-weights int8` turns the big weight matrices into int8 with one scale for each output channel. The matmul reads a quarter of the bytes of f32 and half of the bytes of BF16, and the text changes little. `-weights file` (the default) uses the weights of the file as they are.
 - `MODEL transcribe FILE ?OPTION VALUE ...?` gives the text of a WAV file.
 - `MODEL transcribe -samples DATA ?-rate HZ? ...` gives the text of mono samples: a tensor of `ztcl::tensor` (f32 or f64, rank 1) or a list of numbers.
 - The options: `-language LANG` (or `auto`, the default), `-mode verbatim|clean`, `-threads N`, `-segments 1` for a list of dicts `{start S end S text T}`, and `-words 1` for the timed words.
@@ -166,7 +192,7 @@ The C ABI has no folder jail: the caller picks the paths. `ztcl_speech_load` tak
 
 ## Limits and capabilities
 
-- `load` and `transcribe FILE` need the capability `file`, and each path stays inside the root folder. `transcribe -samples` and `stream` need no capability. The scripts of a stream run from the event loop, or at `flush` with no event loop.
+- `load` and `transcribe FILE` need the capability `file`, and each path stays inside the root folder. `fetch` needs `file` and `socket`, and a network policy that allows `huggingface.co` and `*.hf.co`. The cache folder is outside the root folder only in host mode. `transcribe -samples` and `stream` need no capability. The scripts of a stream run from the event loop, or at `flush` with no event loop.
 - The worker of a stream has its buffers outside the memory limit: at most 10 minutes of audio that waits, and one utterance of at most 25 seconds. The stream charges the compute limit of the work of the worker when the event loop or `flush` runs its scripts.
 - The buffers of the model and of each run count against the memory limit. The map of the weights is a read-only map of the file and does not count.
 - Each stage charges the compute limit before it runs, by its count of multiply-adds.
