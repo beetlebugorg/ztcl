@@ -39,6 +39,9 @@
 const std = @import("std");
 const t = @import("tables.zig");
 
+/// The bidirectional algorithm of UAX #9 (bidi.zig).
+pub const bidi = @import("bidi.zig");
+
 pub const Gcb = enum(u4) { other, cr, lf, control, extend, zwj, ri, prepend, spacing_mark, l, v, t, lv, lvt, _ };
 pub const Wb = enum(u5) { other, cr, lf, newline, extend, zwj, ri, format, katakana, hebrew_letter, aletter, single_quote, double_quote, midnumlet, midletter, midnum, numeric, extendnumlet, wsegspace, _ };
 pub const Sb = enum(u4) { other, cr, lf, extend, sep, format, sp, lower, upper, oletter, numeric, aterm, scontinue, sterm, close, _ };

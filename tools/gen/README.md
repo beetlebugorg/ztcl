@@ -33,6 +33,16 @@ zig-out/bin/ztcl --allow file,channels --tclsh tools/gen/text-gen.tcl UCD_DIR | 
 
 Not run here: it needs the files of the UCD. The top of the tool lists them.
 
+## bidi-gen.tcl
+
+Writes `src/text/bidi_tables.zig`, the Bidi_Class of each code point, the paired brackets, and the mirrored glyphs of the bidirectional algorithm of `ztcl::text` (UAX #9, `src/text/bidi.zig`), from the files of the Unicode Character Database.
+
+```sh
+zig-out/bin/ztcl --allow file,channels --tclsh tools/gen/bidi-gen.tcl UCD_DIR | zig fmt --stdin > src/text/bidi_tables.zig
+```
+
+Not run here: it needs the files of the UCD. The top of the tool lists them. `src/text/bidi_tests.zig` runs BidiTest.txt and BidiCharacterTest.txt of the same version, which `src/testdata/unicode/` keeps compressed with xz.
+
 ## hpack-tables.tcl
 
 Makes `src/h2/hpack_tables.zig` from the text of RFC 7541: the static table, the Huffman code, and the examples of appendix C.
