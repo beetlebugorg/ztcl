@@ -1,0 +1,1 @@
+- **The pages of device, location, and motion have one table of commands**: the table of the reference. Their own tables of the same commands are gone, and the note on the capability is in its own section.
