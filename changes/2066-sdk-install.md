@@ -1,0 +1,1 @@
+- **`ztcl runtime` and `ztcl sdk`** (#2066): `ztcl runtime install TARGET` downloads the runtime of another platform for `ztcl build --target`. `ztcl sdk install` and `ztcl sdk env` give a C, Go, or Rust program the embed SDK. Both check the signed list of the release, as `ztk runtime` and `ztk sdk` do. The release has the runtimes, the SDKs, and the list.

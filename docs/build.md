@@ -58,6 +58,7 @@ Each target has a prebuilt runtime binary. `ztcl build` copies it, adds the payl
 2. `T/ztcl` (or `T/ztcl.exe`) in the folder of the environment variable `ZTCL_RUNTIME_DIR`.
 3. `../lib/ztcl/runtime/T/` next to the folder of the `ztcl` program.
 4. For the host target, the `ztcl` program itself.
+5. The cache of the user, where `ztcl runtime install T` puts it. When it is not there, `ztcl build` asks before it downloads it from the release of the same version, and downloads with no question with `--yes` or `ZTCL_RUNTIME_DOWNLOAD=1` ([Runtimes](sdks.md#runtimes)).
 
 A build from source makes the runtimes with `zig build runtimes`, into `zig-out/lib/ztcl/runtime/`.
 

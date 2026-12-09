@@ -77,6 +77,7 @@ check sdks-doc docs {
     set missing {}
     foreach n $names {
         if {[string match libztcl-* $n]} { set n libztcl-VERSION-TARGET.tar.gz }
+        if {[string match ztcl-runtime-* $n]} { set n ztcl-runtime-VERSION-TARGET.gz }
         if {[string first $n $page] < 0} { lappend missing $n }
     }
     if {[llength $missing]} { fail "docs/sdks.md has no row for [join [lsort -unique $missing] {, }]" }

@@ -52,7 +52,7 @@ const runcmd = tcl.runcmd;
 
 pub const usage =
     \\usage: ztcl build ?--target T? ?--runtime FILE? ?--allow LIST? ?--root PATH? ?--read-only A,B? ?--no-jit? ?--aot? ?--threads N ...?
-    \\                  [--tcl 8.6] [--compress] [--embed PATH]... -o OUT script.tcl...
+    \\                  [--tcl 8.6] [--compress] [--yes] [--embed PATH]... -o OUT script.tcl...
     \\       ztcl build [--target T] [--aot]         in the folder of a project: build/NAME from ztcl.project
     \\       ztcl build --strip [--keep LIST] [--drop-module LIST] [--trust-scan] [--check] [--profile]
     \\                  [--test FILE]... [--strip-manifest FILE] [--src DIR] [other options] -o OUT script.tcl...
@@ -130,6 +130,8 @@ pub fn run(io: Io, a: std.mem.Allocator, env: anytype, args: []const [:0]const u
             };
         } else if (std.mem.eql(u8, arg, "--compress")) {
             nat.compress = true;
+        } else if (std.mem.eql(u8, arg, "--yes")) {
+            nat.yes = true;
         } else if (std.mem.eql(u8, arg, "-o") and has_value) {
             i += 1;
             output = args[i];
@@ -326,7 +328,8 @@ const stripbuild = tcl.stripbuild;
 
 /// The runtime of `target`: `--runtime`, then ZTCL_RUNTIME_DIR, then
 /// `../lib/ztcl/runtime/` next to the program, then for the host target
-/// the program itself. Null for an unknown target.
+/// the program itself, then the cache of the user (`ztcl runtime`), with a
+/// download when the user consents. Null for an unknown target.
 fn runtimePath(io: Io, a: std.mem.Allocator, env: anytype, nat: Native, target: []const u8) !?[]const u8 {
     if (nat.runtime) |r| return r;
     var file: ?[]const u8 = null;
@@ -339,6 +342,17 @@ fn runtimePath(io: Io, a: std.mem.Allocator, env: anytype, nat: Native, target: 
     const shipped = try std.fs.path.join(a, &.{ exe_dir, "..", "lib", "ztcl", "runtime", target, file.? });
     if (Io.Dir.cwd().access(io, shipped, .{})) |_| return shipped else |_| {}
     if (std.mem.eql(u8, target, bn.hostTarget())) return try std.process.executablePathAlloc(io, a);
+    // The cache of `ztcl runtime install` (ztcl#2066), and with the
+    // consent of the user a download into it.
+    const R = tcl.runtimes.R;
+    if (R.find(target)) |t| {
+        const cached = try R.cachedPath(a, env, t);
+        if (R.exists(io, cached)) return cached;
+        var err_buf: [512]u8 = undefined;
+        var err_w: Io.File.Writer = .initStreaming(tcl.sys.stdFile(.stderr()), io, &err_buf);
+        defer err_w.interface.flush() catch {};
+        if (R.obtain(io, a, env, target, R.consentOf(env, nat.yes), &err_w.interface)) |p| return p;
+    }
     return shipped;
 }
 
@@ -368,6 +382,8 @@ const Native = struct {
     read_only: []const u8 = "",
     jit: bool = true,
     compress: bool = false,
+    /// `--yes`: download a missing runtime with no question (ztcl#2066).
+    yes: bool = false,
     /// `--aot`, and the file of `--aot-layout`.
     aot: bool = false,
     aot_layout: ?[]const u8 = null,

@@ -24,6 +24,8 @@ pub const main =
     \\       ztcl code [SCRIPT | COMMAND ARG ...]          the tools of ztcl::code with short output
     \\       ztcl debug [options] script.tcl               run with probes and write a report
     \\       ztcl build [options] -o OUT script.tcl ...    make one program file from scripts
+    \\       ztcl runtime list|install|path ...            the runtimes of ztcl build --target
+    \\       ztcl sdk install|path|env                     the SDK of ztcl for C, Go, and Rust
     \\       ztcl compile [options] -o OUT ...             compile to WebAssembly
     \\       ztcl bench [options] [FILE ...]               run benchmarks
     \\       ztcl top [--json] PID|ADDRESS                 the threads of a program with --observe
