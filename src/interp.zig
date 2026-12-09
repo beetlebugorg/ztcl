@@ -4254,7 +4254,7 @@ pub const Interp = struct {
         const cell = if (std.mem.indexOf(u8, name, "::") == null)
             (try it.findVar(it.frame, name, true)).?
         else if (try it.findVar(it.frame, name, false)) |c| c else blk: {
-            if (!it.parentNsExists(name)) return it.fail("can't set \"{s}\": parent namespace doesn't exist", .{full});
+            if (!it.parentNsExists(name)) return it.failWords(&.{ "TCL", "LOOKUP", "VARNAME", name }, "can't set \"{s}\": parent namespace doesn't exist", .{full});
             break :blk (try it.findVar(it.frame, name, true)).?;
         };
         if (idx == null and cell.plainStore()) {
@@ -4284,9 +4284,8 @@ pub const Interp = struct {
         cell.v = .{ .val = v };
     }
 
-    /// True when the namespace of a qualified variable name exists. A
-    /// relative name looks in the current namespace, then in the global
-    /// namespace, as in Tcl 8.6.
+    /// True when the namespace of a new qualified variable exists. A
+    /// relative name is below the current namespace.
     pub fn parentNsExists(it: *Interp, name: []const u8) bool {
         const at = std.mem.lastIndexOf(u8, name, "::") orelse return true;
         var space = std.mem.trimEnd(u8, name[0..at], ":");
@@ -4294,8 +4293,12 @@ pub const Interp = struct {
             space = std.mem.trimStart(u8, space, ":");
             return space.len == 0 or it.namespaces.contains(space);
         }
-        if (it.namespaces.contains(space)) return true;
-        if (it.ns.len == 0) return false;
+        // A relative name makes its variable below the current namespace
+        // only: the fall-back to the global namespace is for a lookup, not
+        // for a new variable (TclLookupSimpleVar of tclVar.c, Tcl 8.6.16:
+        // TclGetNamespaceForQualName gives varNsPtr from the current
+        // namespace).
+        if (it.ns.len == 0) return it.namespaces.contains(space);
         var buf: [512]u8 = undefined;
         const full = std.fmt.bufPrint(&buf, "{s}::{s}", .{ it.ns, space }) catch return true;
         return it.namespaces.contains(full);
