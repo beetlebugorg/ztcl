@@ -205,7 +205,7 @@ command ztcl::pty {
     subcommand status {
         synopsis {ztcl::pty status CHANNEL}
         summary {Gives whether the program runs, or how it ended.}
-        description {Gives `running`, `{exit CODE}`, or `{signal NAME}`, such as `{signal KILL}`, with no wait. The status stays until `close`, and `close` ends the program and does not report its exit code as an error, since a terminal program often ends with a code other than 0.}
+        description {Gives `running`, `{exit CODE}`, or `{signal NAME}`, such as `{signal KILL}`, with no wait. The status stays until `close`. `close` closes the PTY and ends the program: the program gets the hangup of its terminal, and after 500 ms each process of its tree that still runs ends. `close` does not report the exit code as an error, since a terminal program often ends with a code other than 0.}
         returns {running, a list of exit and a code, or a list of signal and a name.}
         see {{ztcl::pty kill} close}
         argument CHANNEL {
