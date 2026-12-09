@@ -1,0 +1,1 @@
+- **The command reference on the site groups its commands by area again** in the left rail: Strings, Lists, and the other areas, each a group that opens and closes, with the group of the page open.
