@@ -7,7 +7,10 @@ name: release
 #   ztcl-VERSION-{x86_64,aarch64}-macos.tar.gz
 #   ztcl-VERSION-x86_64-windows.zip
 #   ztcl-VERSION-wasm.tar.gz
+#   libztcl-VERSION-{x86_64-linux-gnu,x86_64-macos,aarch64-macos}.tar.gz
 #   SHA256SUMS
+#
+# docs/kits.md has a row for each file (the check kits-doc).
 #
 # Each tag, also vX.Y.Z-alpha and vX.Y.Z-beta, is a full release, marked
 # as the latest.
