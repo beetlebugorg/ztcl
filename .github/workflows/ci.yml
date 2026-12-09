@@ -882,13 +882,17 @@ jobs:
           version: ${{ env.ZIG_VERSION }}
           configs: ${{ needs.plan.outputs.cfg_docs }}
       - run: zig build install
-      # The ports of the reference to C, Zig, Go, and Rust (#2047): each one
-      # builds, runs, and prints the output of its page. The image of GitHub
-      # has Go and rustup; a cloud runner gets them here.
+      # The ports of the reference to C, Zig, Go, Rust, and JavaScript
+      # (#2047): each one builds, runs, and prints the output of its page.
+      # The image of GitHub has Go, rustup, and node; a cloud runner gets
+      # them here.
       - name: Build and run the ports of the reference
         env:
-          PORTS_LANGS: c zig go rust
+          PORTS_LANGS: c zig go rust js
         run: |
+          if ! command -v node > /dev/null; then
+            sudo apt-get update -qq && sudo apt-get install -y -qq nodejs > /dev/null
+          fi
           if ! command -v go > /dev/null; then
             sudo apt-get update -qq && sudo apt-get install -y -qq golang-go > /dev/null
           fi

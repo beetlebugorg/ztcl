@@ -4,15 +4,18 @@
 # (tools/docs/ports.tcl, ztcl#2047), and checks that the output of each
 # language equals expected.txt: the results of the reference.
 #
-#   zig build install embed
+#   zig build install embed wasm
 #   zig-out/bin/ztcl --allow interp,file,channels,exec --tclsh tools/docs/ports.tcl OUT
 #   zig-out/bin/ztcl --allow file,channels,exec,env --tclsh tools/docs/ports-check.tcl OUT ?LANG ...?
 #
-# LANG is c, zig, go, or rust; the default is each language with its
-# compiler on the PATH. C needs cc, Go needs go with cgo, and Rust needs
-# cargo. Zig builds the program with the module ztcl of this checkout
-# (`zig build ports -Dports-main=FILE`). The C, Go, and Rust programs link
-# zig-out/lib/libztcl-embed.a.
+# LANG is c, zig, go, rust, or js; the default is each language with its
+# compiler on the PATH. C needs cc, Go needs go with cgo, Rust needs
+# cargo, and JavaScript needs node. Zig builds the program with the module
+# ztcl of this checkout (`zig build ports -Dports-main=FILE`). The C, Go,
+# and Rust programs link zig-out/lib/libztcl-embed.a. The JavaScript
+# program imports @beetlebug/ztcl from a folder node_modules with
+# web/ztcl.mjs and zig-out/lib/ztcl.wasm, and its output must equal
+# expected-js.txt.
 #
 # A line of expected.txt that is "?" is an example with no result in the
 # reference: any line passes there. A result of several lines must
@@ -103,6 +106,19 @@ proc build_go {out} {
     runProgram "the Go program" [file join $dir go.bin]
 }
 
+proc build_js {out} {
+    global root
+    here $out js
+    set pkg [file join node_modules @beetlebug ztcl]
+    file mkdir $pkg
+    set f [open [file join $pkg package.json] w]
+    puts $f "\{\"name\": \"@beetlebug/ztcl\", \"type\": \"module\", \"exports\": \"./ztcl.mjs\"\}"
+    close $f
+    file copy [file join $root web ztcl.mjs] [file join $root zig-out lib ztcl.wasm] $pkg
+    file copy [file join $out all main.mjs] main.mjs
+    runProgram "the JavaScript program" node main.mjs
+}
+
 proc build_rust {out} {
     global root
     set dir [file join $out rust]
@@ -164,15 +180,18 @@ if {$out eq "" || ![file isfile [file join $out expected.txt]]} {
 }
 set langs [lrange $argv 1 end]
 if {![llength $langs]} {
-    foreach {lang tool} {c cc zig zig go go rust cargo} {
+    foreach {lang tool} {c cc zig zig go go rust cargo js node} {
         if {[onPath $tool] ne ""} { lappend langs $lang }
     }
 }
 set want [readfile [file join $out expected.txt]]
+set want_js [readfile [file join $out expected-js.txt]]
 set failed 0
 foreach lang $langs {
     set got [build_$lang $out]
-    set bad [compare $lang $got $want]
+    set expected $want
+    if {$lang eq "js"} { set expected $want_js }
+    set bad [compare $lang $got $expected]
     puts "ports-check: $lang: [expr {$bad ? "$bad differences" : "ok"}]"
     if {$bad} { incr failed }
 }
