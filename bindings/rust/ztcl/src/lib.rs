@@ -20,8 +20,10 @@ extern "C" {
     fn ztcl_new() -> *mut Raw;
     fn ztcl_delete(h: *mut Raw);
     fn ztcl_set_output(h: *mut Raw, f: Option<OutputFn>, ctx: *mut c_void);
+    fn ztcl_set_error_output(h: *mut Raw, f: Option<OutputFn>, ctx: *mut c_void);
     fn ztcl_set_tcl_version(h: *mut Raw, v: *const c_char, len: usize) -> c_int;
     fn ztcl_set_root(h: *mut Raw, dir: *const c_char, len: usize) -> c_int;
+    fn ztcl_allow(h: *mut Raw, names: *const c_char, len: usize) -> c_int;
     fn ztcl_set_compute_limit(h: *mut Raw, units: u64);
     fn ztcl_set_mem_limit(h: *mut Raw, bytes: usize);
     fn ztcl_eval(h: *mut Raw, script: *const c_char, len: usize) -> c_int;
@@ -47,6 +49,7 @@ type Sink = Box<dyn Write>;
 pub struct Interp {
     h: *mut Raw,
     out: Option<Box<Sink>>,
+    err: Option<Box<Sink>>,
 }
 
 extern "C" fn write_out(ctx: *mut c_void, bytes: *const c_char, len: usize) {
@@ -62,7 +65,11 @@ impl Interp {
         if h.is_null() {
             return Err(Error("ztcl: out of memory".into()));
         }
-        Ok(Interp { h, out: None })
+        Ok(Interp {
+            h,
+            out: None,
+            err: None,
+        })
     }
 
     /// Sends the text of `puts` to `w`. `None` drops it.
@@ -81,11 +88,44 @@ impl Interp {
         }
     }
 
+    /// Sends the text of `puts stderr` to `w`. `None` sends it to the
+    /// writer of `set_output`.
+    pub fn set_error_output(&mut self, w: Option<Sink>) {
+        match w {
+            Some(w) => {
+                let mut b: Box<Sink> = Box::new(w);
+                let ctx = &mut *b as *mut Sink as *mut c_void;
+                unsafe { ztcl_set_error_output(self.h, Some(write_out), ctx) };
+                self.err = Some(b);
+            }
+            None => {
+                unsafe { ztcl_set_error_output(self.h, None, std::ptr::null_mut()) };
+                self.err = None;
+            }
+        }
+    }
+
     /// Sets the Tcl level: "8.6", "9.0", or "9.1".
     pub fn set_tcl_version(&mut self, v: &str) -> Result<(), Error> {
         match unsafe { ztcl_set_tcl_version(self.h, v.as_ptr() as *const c_char, v.len()) } {
             0 => Ok(()),
             _ => Err(Error(format!("ztcl: no Tcl level {v}"))),
+        }
+    }
+
+    /// Turns on the capabilities of a list of names with commas, such as
+    /// `event,package`, as the flag `--allow` of the ztcl program does.
+    /// `clock` and `event` get the clock of the host, in UTC, and
+    /// `channels` makes `stdin`, `stdout`, and `stderr` channels on the
+    /// descriptors of the process. `file` and `channels` give the files
+    /// of the host when there is no root of `set_root`. `exec` and `env`
+    /// get a copy of the environment of the process. A capability gives a script that
+    /// power of the host.
+    pub fn allow(&mut self, names: &str) -> Result<(), Error> {
+        match unsafe { ztcl_allow(self.h, names.as_ptr() as *const c_char, names.len()) } {
+            0 => Ok(()),
+            1 => Err(Error(format!("ztcl: unknown capability in {names}"))),
+            _ => Err(Error("ztcl: out of memory".into())),
         }
     }
 
@@ -114,7 +154,9 @@ impl Interp {
         let rc = unsafe { ztcl_eval(self.h, script.as_ptr() as *const c_char, script.len()) };
         let mut n = 0usize;
         let r = unsafe { ztcl_result(self.h, &mut n) };
-        let text = String::from_utf8_lossy(unsafe { std::slice::from_raw_parts(r as *const u8, n) }).into_owned();
+        let text =
+            String::from_utf8_lossy(unsafe { std::slice::from_raw_parts(r as *const u8, n) })
+                .into_owned();
         if rc != 0 {
             Err(Error(text))
         } else {
@@ -131,5 +173,7 @@ impl Drop for Interp {
 
 /// The version of ztcl.
 pub fn version() -> String {
-    unsafe { CStr::from_ptr(ztcl_version()) }.to_string_lossy().into_owned()
+    unsafe { CStr::from_ptr(ztcl_version()) }
+        .to_string_lossy()
+        .into_owned()
 }

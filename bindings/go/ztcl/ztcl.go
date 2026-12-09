@@ -23,6 +23,10 @@ static void ztcl_go_output(void *ctx, const char *bytes, size_t len) {
 static void ztcl_go_set_output(ztcl *h, uintptr_t ctx) {
 	ztcl_set_output(h, ctx ? ztcl_go_output : NULL, (void *)ctx);
 }
+
+static void ztcl_go_set_error_output(ztcl *h, uintptr_t ctx) {
+	ztcl_set_error_output(h, ctx ? ztcl_go_output : NULL, (void *)ctx);
+}
 */
 import "C"
 
@@ -45,6 +49,7 @@ var ErrClosed = errors.New("ztcl: the interpreter is closed")
 type Interp struct {
 	h   *C.ztcl
 	out cgo.Handle
+	err cgo.Handle
 }
 
 // New makes an interpreter of Tcl 9.1.
@@ -66,6 +71,10 @@ func (in *Interp) Close() {
 	if in.out != 0 {
 		in.out.Delete()
 		in.out = 0
+	}
+	if in.err != 0 {
+		in.err.Delete()
+		in.err = 0
 	}
 }
 
@@ -91,6 +100,23 @@ func (in *Interp) SetOutput(w io.Writer) {
 	in.out = ctx
 }
 
+// SetErrorOutput sends the text of puts stderr to w. A nil w sends it to
+// the writer of SetOutput.
+func (in *Interp) SetErrorOutput(w io.Writer) {
+	if in.h == nil {
+		return
+	}
+	var ctx cgo.Handle
+	if w != nil {
+		ctx = cgo.NewHandle(w)
+	}
+	C.ztcl_go_set_error_output(in.h, C.uintptr_t(ctx))
+	if in.err != 0 {
+		in.err.Delete()
+	}
+	in.err = ctx
+}
+
 // SetTclVersion sets the Tcl level: "8.6", "9.0", or "9.1".
 func (in *Interp) SetTclVersion(v string) error {
 	if in.h == nil {
@@ -102,6 +128,29 @@ func (in *Interp) SetTclVersion(v string) error {
 		return errors.New("ztcl: no Tcl level " + v)
 	}
 	return nil
+}
+
+// Allow turns on the capabilities of a list of names with commas, such
+// as "event,package", as the flag --allow of the ztcl program does. clock
+// and event get the clock of the host, in UTC, and channels makes stdin,
+// stdout, and stderr channels on the descriptors of the process. file
+// and channels give the files of the host when there is no root of
+// SetRoot. exec and env get a copy of the environment of the process. A capability
+// gives a script that power of the host.
+func (in *Interp) Allow(names string) error {
+	if in.h == nil {
+		return ErrClosed
+	}
+	cs := C.CString(names)
+	defer C.free(unsafe.Pointer(cs))
+	switch C.ztcl_allow(in.h, cs, C.size_t(len(names))) {
+	case 0:
+		return nil
+	case 1:
+		return errors.New("ztcl: unknown capability in " + names)
+	default:
+		return errors.New("ztcl: out of memory")
+	}
 }
 
 // SetRoot turns on the file commands and the file channels in the folder

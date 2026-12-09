@@ -46,6 +46,20 @@ proc run {what args} {
     return $out
 }
 
+# Runs a program of the ports in its folder and gives its stdout. Its
+# stderr goes to the file stderr.txt next to that folder, as the stderr
+# of the examples is not in their output; a failure ends the check with
+# that text.
+proc runProgram {what args} {
+    if {[catch {exec -keepnewline {*}$args 2> ../stderr.txt} out]} {
+        set f [open ../stderr.txt]
+        set err [read $f]
+        close $f
+        fail "$what: [string range "$out\n$err" 0 2000]"
+    }
+    return $out
+}
+
 # Goes to a new empty folder for the run of the program of LANG: the
 # root folder of its examples with files.
 proc here {out lang} {
@@ -61,7 +75,7 @@ proc build_c {out} {
     run "cc" cc -O1 -o $exe [file join $out all main.c] -I [file join $root zig-out include] \
         [file join $root zig-out lib libztcl-embed.a] -lm -lpthread
     here $out c
-    run "the C program" $exe
+    runProgram "the C program" $exe
 }
 
 proc build_zig {out} {
@@ -69,7 +83,7 @@ proc build_zig {out} {
     cd $root
     run "zig build ports" zig build ports -Dports-main=[file join $out all main.zig]
     here $out zig
-    run "the Zig program" [file join $root zig-out bin ztcl-ports]
+    runProgram "the Zig program" [file join $root zig-out bin ztcl-ports]
 }
 
 proc build_go {out} {
@@ -86,7 +100,7 @@ proc build_go {out} {
     cd $dir
     run "go build" go build -o go.bin .
     here $out go
-    run "the Go program" [file join $dir go.bin]
+    runProgram "the Go program" [file join $dir go.bin]
 }
 
 proc build_rust {out} {
@@ -101,7 +115,7 @@ proc build_rust {out} {
     cd $dir
     run "cargo build" cargo build -q --release
     here $out rust
-    run "the Rust program" [file join $dir target release ports]
+    runProgram "the Rust program" [file join $dir target release ports]
 }
 
 # The blocks of TEXT: a dict of the name of each line `== NAME` to the
@@ -126,7 +140,10 @@ proc compare {lang got want} {
     set g [blocks $got]
     set bad 0
     dict for {name w} [blocks $want] {
-        set have [expr {[dict exists $g $name] ? [dict get $g $name] : "(no output)"}]
+        # Not expr: it would make the text of a number, such as "0\n", a
+        # number.
+        set have "(no output)"
+        if {[dict exists $g $name]} { set have [dict get $g $name] }
         if {$have eq $w} continue
         incr bad
         if {$bad <= 15} {
