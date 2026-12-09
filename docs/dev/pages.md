@@ -49,7 +49,9 @@ together, and a complete example. It has these parts, in this order:
    Each row has the synopsis, as a link to the page of the subcommand
    in the reference, and its summary. Do not edit the table: change the
    reference, and run `tools/refdoc.tcl tables`. The check
-   `module-tables` fails when a table differs from the reference.
+   `module-tables` fails when a table differs from the reference, and
+   when the page of a module with an entry in the reference has no
+   table. The page `NAME-PART.md` is the page of `ztcl::NAME::PART`.
 7. `## Errors`: the error codes of the module and their meaning.
 8. `## See also`: the guides and the other modules.
 

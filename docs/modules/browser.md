@@ -105,6 +105,37 @@ ztcl::browser report ?-json FILE? ?-exit BOOLEAN?
 
 The [reference](../reference/ztcl-browser.tcl) has each subcommand and each option.
 
+## Commands
+
+Each command links to its page in the command reference, with each option, the errors, and the examples.
+
+[//]: # (commands ztcl::browser)
+
+| Command | Description |
+|---|---|
+| [`ztcl::browser configure ?OPTION? ?VALUE OPTION VALUE ...?`](https://beetlebug.org/ztcl/reference/ztcl-browser/configure/) | Gives or sets the options of the pool and of the waits. |
+| [`ztcl::browser pool start\|stop\|stats\|list ?-size N?`](https://beetlebug.org/ztcl/reference/ztcl-browser/pool/) | Starts, stops, and shows the pool of browsers. |
+| [`ztcl::browser open ?URL? ?-size WIDTHxHEIGHT?`](https://beetlebug.org/ztcl/reference/ztcl-browser/open/) | Takes a browser from the pool and gives a new page on it. |
+| [`ztcl::browser close PAGE`](https://beetlebug.org/ztcl/reference/ztcl-browser/close/) | Closes a page and gives its browser back to the pool. |
+| [`ztcl::browser goto PAGE URL ?-timeout MS?`](https://beetlebug.org/ztcl/reference/ztcl-browser/goto/) | Loads a URL in a page and waits for its load event. |
+| [`ztcl::browser click PAGE TARGET ?-timeout MS?`](https://beetlebug.org/ztcl/reference/ztcl-browser/click/) | Waits for a target and clicks its center with the mouse. |
+| [`ztcl::browser type PAGE TARGET TEXT ?-timeout MS?`](https://beetlebug.org/ztcl/reference/ztcl-browser/type/) | Clicks a target and types text into it, one key at a time. |
+| [`ztcl::browser key PAGE NAME`](https://beetlebug.org/ztcl/reference/ztcl-browser/key/) | Presses one key, with modifiers. |
+| [`ztcl::browser expect PAGE KIND ARG ?-glob\|-regexp? ?-timeout MS?`](https://beetlebug.org/ztcl/reference/ztcl-browser/expect/) | Waits until the page matches a pattern or a target. |
+| [`ztcl::browser eval PAGE EXPRESSION`](https://beetlebug.org/ztcl/reference/ztcl-browser/eval/) | Runs JavaScript in the page and gives its value. |
+| [`ztcl::browser text PAGE ?TARGET? ?-timeout MS?`](https://beetlebug.org/ztcl/reference/ztcl-browser/text/) | Gives the visible text of the page or of a target. |
+| [`ztcl::browser shot PAGE FILE ?TARGET? ?-timeout MS?`](https://beetlebug.org/ztcl/reference/ztcl-browser/shot/) | Writes a PNG screenshot of the viewport or of a target. |
+| [`ztcl::browser viewport PAGE WIDTH HEIGHT ?SCALE?`](https://beetlebug.org/ztcl/reference/ztcl-browser/viewport/) | Sets the size of the viewport of a page. |
+| [`ztcl::browser console PAGE ?PATTERN?`](https://beetlebug.org/ztcl/reference/ztcl-browser/console/) | Gives the console messages of a page. |
+| [`ztcl::browser wait MS`](https://beetlebug.org/ztcl/reference/ztcl-browser/wait/) | Waits in the event loop for a time. |
+| [`ztcl::browser parallel SCRIPT ?SCRIPT ...?`](https://beetlebug.org/ztcl/reference/ztcl-browser/parallel/) | Runs scripts at the same time, each in a coroutine, and gives their results. |
+| [`ztcl::browser test NAME ?-timeout MS? BODY`](https://beetlebug.org/ztcl/reference/ztcl-browser/test/) | Runs a block of a test, records its result, and prints one line. |
+| [`ztcl::browser page URL ?-size WIDTHxHEIGHT? BODY`](https://beetlebug.org/ztcl/reference/ztcl-browser/page/) | Opens a page, runs a block with the page commands bound to it, and closes the page. |
+| [`ztcl::browser report ?-json FILE? ?-exit BOOLEAN?`](https://beetlebug.org/ztcl/reference/ztcl-browser/report/) | Prints the counts of the tests, and ends the script with exit code 1 when a test failed. |
+| [`ztcl::browser suite ?-json FILE? ?-exit BOOLEAN? BODY`](https://beetlebug.org/ztcl/reference/ztcl-browser/suite/) | Runs a block of tests and ends with report. |
+
+[//]: # (end commands)
+
 ## The pool
 
 Each page comes from the pool. The pool is a set of headless Chromium browsers. Each browser has its own profile folder, its own debug port, and one connection. No command of the package starts a browser outside the pool.

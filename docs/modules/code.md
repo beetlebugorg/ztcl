@@ -37,6 +37,31 @@ In a script of `package require ztcl::code`, call the tools as `ztcl::code grep 
 
 ## Commands
 
+Each command links to its page in the command reference, with each option, the errors, and the examples.
+
+[//]: # (commands ztcl::code)
+
+| Command | Description |
+|---|---|
+| [`ztcl::code grep PATTERN ?PATH ...? ?-re? ?-w? ?-i? ?-glob G? ?-c N? ?-n MAX? ?-files?`](https://beetlebug.org/ztcl/reference/ztcl-code/grep/) | Searches the files of the tree and gives the hits by file. |
+| [`ztcl::code def NAME ?PATH ...? ?-glob G? ?-show?`](https://beetlebug.org/ztcl/reference/ztcl-code/def/) | Gives each definition of a name in the tree, with its line range. |
+| [`ztcl::code outline FILE ?FILE ...? ?-full?`](https://beetlebug.org/ztcl/reference/ztcl-code/outline/) | Gives the definitions of each file with their line ranges. |
+| [`ztcl::code show FILE ?SPEC ...? ?-n MAX?`](https://beetlebug.org/ztcl/reference/ztcl-code/show/) | Gives lines of a file with their numbers. |
+| [`ztcl::code files ?PATH ...? ?-glob G? ?-n MAX?`](https://beetlebug.org/ztcl/reference/ztcl-code/files/) | Gives the files of the tree. |
+| [`ztcl::code tree ?PATH? ?-depth N?`](https://beetlebug.org/ztcl/reference/ztcl-code/tree/) | Gives the folders of the tree with the count of files of each one. |
+| [`ztcl::code replace FILE OLD NEW ?-all?`](https://beetlebug.org/ztcl/reference/ztcl-code/replace/) | Changes the one place of a text in a file. |
+| [`ztcl::code edit FILE {OLD NEW ?OLD NEW ...?}`](https://beetlebug.org/ztcl/reference/ztcl-code/edit/) | Makes several changes in one file, all of them or none. |
+| [`ztcl::code lines FILE A B TEXT ?-expect T?`](https://beetlebug.org/ztcl/reference/ztcl-code/lines/) | Replaces a range of lines of a file. |
+| [`ztcl::code insert FILE LINE TEXT`](https://beetlebug.org/ztcl/reference/ztcl-code/insert/) | Puts lines before a line of a file. |
+| [`ztcl::code write FILE TEXT`](https://beetlebug.org/ztcl/reference/ztcl-code/write/) | Makes or replaces a file. |
+| [`ztcl::code sub OLD NEW ?PATH ...? ?-re? ?-w? ?-i? ?-glob G? ?-dry?`](https://beetlebug.org/ztcl/reference/ztcl-code/sub/) | Changes a text in each file of the tree. |
+| [`ztcl::code run ?-keep RE? ?-c N? ?-tail N? ?-all? ?-ask QUESTION? ?-cd DIR? COMMAND ?ARG ...?`](https://beetlebug.org/ztcl/reference/ztcl-code/run/) | Runs a program and gives short output. |
+| [`ztcl::code digest ?-q QUESTION? ?-words N? TEXT`](https://beetlebug.org/ztcl/reference/ztcl-code/digest/) | Gives the answer of a cheap model to a question about a text. |
+| [`ztcl::code help`](https://beetlebug.org/ztcl/reference/ztcl-code/help/) | Gives a list of the subcommands with their options. |
+| [`ztcl::code script TEXT`](https://beetlebug.org/ztcl/reference/ztcl-code/script/) | Runs a script one command at a time and prints the result of each command. |
+
+[//]: # (end commands)
+
 | Command | Description |
 |---|---|
 | `grep PATTERN ?PATH ...? ?-re? ?-w? ?-i? ?-glob G? ?-c N? ?-n MAX? ?-files?` | Searches the files. PATTERN is literal unless `-re`. `-w` matches whole words, `-i` ignores case, `-c N` shows N lines of context, `-n MAX` shows at most MAX hits (60), and `-files` gives the count of each file. |

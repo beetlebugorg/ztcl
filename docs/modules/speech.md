@@ -39,6 +39,25 @@ foreach seg [$m transcribe long.wav -segments 1] {
 $m close
 ```
 
+## Commands
+
+Each command links to its page in the command reference, with each option, the errors, and the examples.
+
+[//]: # (commands ztcl::speech)
+
+| Command | Description |
+|---|---|
+| [`ztcl::speech families`](https://beetlebug.org/ztcl/reference/ztcl-speech/families/) | Gives the names of the model families that the build can run. |
+| [`ztcl::speech load PATH ?-weights file\|int8?`](https://beetlebug.org/ztcl/reference/ztcl-speech/load/) | Loads a speech model from a folder and gives a model command. |
+| [`ztcl::speech models`](https://beetlebug.org/ztcl/reference/ztcl-speech/models/) | Gives the models of the catalog and of the cache, with their size, license, and state. |
+| [`ztcl::speech fetch ?NAME? ?-progress COMMAND?`](https://beetlebug.org/ztcl/reference/ztcl-speech/fetch/) | Downloads the files of a model of the catalog into the cache and gives its folder. |
+| [`ztcl::speech import PATH ?-name NAME?`](https://beetlebug.org/ztcl/reference/ztcl-speech/import/) | Copies a model folder into the cache, for a machine with no network. |
+| [`ztcl::speech cache ?DIR?`](https://beetlebug.org/ztcl/reference/ztcl-speech/cache/) | Gives or sets the cache folder of the models. |
+| [`ztcl::speech transcribe FILE ?-model NAME? ?OPTION VALUE ...?` or `ztcl::speech transcribe -samples DATA ?-model NAME? ?OPTION VALUE ...?`](https://beetlebug.org/ztcl/reference/ztcl-speech/transcribe/) | Gives the text of a WAV file or of samples with a model of the cache, in one call. |
+| [`ztcl::speech listen ?-model NAME? ?-command COMMAND? ?-partial COMMAND? ?-final COMMAND? ?-language LANG? ?-device NAME? ?-silence MS?`](https://beetlebug.org/ztcl/reference/ztcl-speech/listen/) | Gives the live text of the microphone, in one call. |
+
+[//]: # (end commands)
+
 ## Models
 
 The family of a model comes from `model_type` in its `config.json`. `ztcl::speech families` lists the families of the build.

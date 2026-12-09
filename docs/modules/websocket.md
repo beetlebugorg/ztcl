@@ -28,6 +28,25 @@ ztcl::websocket state TOKEN
 
 The [reference](../reference/ztcl-websocket.tcl) has each subcommand and each option, with examples that run.
 
+## Commands
+
+Each command links to its page in the command reference, with each option, the errors, and the examples.
+
+[//]: # (commands ztcl::websocket)
+
+| Command | Description |
+|---|---|
+| [`ztcl::websocket connect URL ?-timeout MS? ?-headers DICT? ?-maxframe N? ?-maxmessage N? ?-onmessage SCRIPT?`](https://beetlebug.org/ztcl/reference/ztcl-websocket/connect/) | Opens a WebSocket connection to a server and gives its token. |
+| [`ztcl::websocket server PORT COMMAND ?-host HOST? ?-maxframe N? ?-maxmessage N? ?-onmessage SCRIPT? ?-timeout MS?`](https://beetlebug.org/ztcl/reference/ztcl-websocket/server/) | Listens for WebSocket connections and calls a command with the token of each. |
+| [`ztcl::websocket send TOKEN ?text\|binary? DATA`](https://beetlebug.org/ztcl/reference/ztcl-websocket/send/) | Sends one message. |
+| [`ztcl::websocket recv TOKEN ?-timeout MS?`](https://beetlebug.org/ztcl/reference/ztcl-websocket/recv/) | Waits for the next message and gives it. |
+| [`ztcl::websocket ping TOKEN ?DATA?`](https://beetlebug.org/ztcl/reference/ztcl-websocket/ping/) | Sends a ping frame. |
+| [`ztcl::websocket close TOKEN ?CODE? ?REASON?`](https://beetlebug.org/ztcl/reference/ztcl-websocket/close/) | Closes the connection and frees its token. |
+| [`ztcl::websocket onmessage TOKEN ?SCRIPT?`](https://beetlebug.org/ztcl/reference/ztcl-websocket/onmessage/) | Sets or gives the script that gets the messages of a connection. |
+| [`ztcl::websocket state TOKEN`](https://beetlebug.org/ztcl/reference/ztcl-websocket/state/) | Gives the state of the connection and the code of its close. |
+
+[//]: # (end commands)
+
 ## Messages
 
 A message is `text` or `binary`. `send` encodes text as UTF-8. `recv` decodes it. A binary message has one byte for each character below 256. The result of `recv` is a list of two elements:

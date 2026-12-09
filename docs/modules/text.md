@@ -34,6 +34,20 @@ split STRING SPLITCHARS -grapheme
 
 ## Commands
 
+Each command links to its page in the command reference, with each option, the errors, and the examples.
+
+[//]: # (commands ztcl::text)
+
+| Command | Description |
+|---|---|
+| [`ztcl::text graphemes STRING`](https://beetlebug.org/ztcl/reference/ztcl-text/graphemes/) | Gives the list of the grapheme clusters of a string. |
+| [`ztcl::text words ?-all? STRING`](https://beetlebug.org/ztcl/reference/ztcl-text/words/) | Gives the list of the words of a string. |
+| [`ztcl::text sentences STRING`](https://beetlebug.org/ztcl/reference/ztcl-text/sentences/) | Gives the list of the sentences of a string. |
+| [`ztcl::text width ?-ambiguous narrow\|wide? STRING`](https://beetlebug.org/ztcl/reference/ztcl-text/width/) | Gives the count of columns of a string in a terminal or a monospace font. |
+| [`ztcl::text bounds ?-unit grapheme\|word\|sentence? STRING`](https://beetlebug.org/ztcl/reference/ztcl-text/bounds/) | Gives the character index of each boundary of a string. |
+
+[//]: # (end commands)
+
 ### graphemes
 
 Gives the list of the extended grapheme clusters of `STRING`. `join` of the list gives `STRING` again. A loop over the clusters is `foreach g [ztcl::text graphemes $s] {...}`.

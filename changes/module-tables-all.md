@@ -1,0 +1,1 @@
+- **Each page of a module with commands in the reference has a table of its commands**: 27 more pages, from browser to websocket, each row a link to the page of the command in the reference. The check fails when a page of such a module has no table.

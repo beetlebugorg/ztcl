@@ -22,6 +22,18 @@ Dark Alley, a monitor of the processes in Tk, is the first user, and the sample 
 
 ## Commands
 
+Each command links to its page in the command reference, with each option, the errors, and the examples.
+
+[//]: # (commands ztcl::sysinfo)
+
+| Command | Description |
+|---|---|
+| [`ztcl::sysinfo sample ?-parts LIST? ?-gpu BOOLEAN? ?-detail PIDS? ?-interval MS?`](https://beetlebug.org/ztcl/reference/ztcl-sysinfo/sample/) | Gives one sample of the host as a dict. |
+| [`ztcl::sysinfo signal PID NAME`](https://beetlebug.org/ztcl/reference/ztcl-sysinfo/signal/) | Sends a signal to a process. |
+| [`ztcl::sysinfo nice PID VALUE`](https://beetlebug.org/ztcl/reference/ztcl-sysinfo/nice/) | Changes the priority of a process. |
+
+[//]: # (end commands)
+
 ```tcl
 ztcl::sysinfo sample ?-parts LIST? ?-gpu BOOLEAN? ?-detail PIDS? ?-interval MS?
 ztcl::sysinfo::sample ?-parts LIST? ?-gpu BOOLEAN? ?-detail PIDS? ?-interval MS?

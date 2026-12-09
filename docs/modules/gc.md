@@ -14,6 +14,18 @@ The command is not a package: it exists when the embedder turns on the capabilit
 
 ## Commands
 
+Each command links to its page in the command reference, with each option, the errors, and the examples.
+
+[//]: # (commands ztcl::gc)
+
+| Command | Description |
+|---|---|
+| [`ztcl::gc stats`](https://beetlebug.org/ztcl/reference/ztcl-gc/stats/) | Gives a dict of the counts of the collector. |
+| [`ztcl::gc collect`](https://beetlebug.org/ztcl/reference/ztcl-gc/collect/) | Runs a collection now. |
+| [`ztcl::gc reset`](https://beetlebug.org/ztcl/reference/ztcl-gc/reset/) | Starts the counts again. |
+
+[//]: # (end commands)
+
 ```tcl
 ztcl::gc stats
 ztcl::gc collect

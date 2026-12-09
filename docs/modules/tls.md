@@ -47,6 +47,20 @@ ztcl::tls import $s -servername mail.example.com
 
 Scripts written for the C extension tcltls run with `package require tls`: `tls::socket`, `tls::import`, `tls::status`, `tls::handshake`, `tls::init`, and `http::register https 443 ::tls::socket` work over `ztcl::tls`. It also needs the capability `package`. The client checks the certificate of the server by default, where tcltls checks it only with `-require 1`; `-require 0` turns the check off. An option that needs TLS 1.2 or older, an OpenSSL cipher list, a client certificate, a server, or a callback is an error. The [reference](../reference/tls.tcl) has each command.
 
+## Commands
+
+Each command links to its page in the command reference, with each option, the errors, and the examples.
+
+[//]: # (commands ztcl::tls)
+
+| Command | Description |
+|---|---|
+| [`ztcl::tls socket ?-servername NAME? ?-alpn PROTOCOLS? ?-cadata PEM? ?-verify BOOLEAN? HOST PORT`](https://beetlebug.org/ztcl/reference/ztcl-tls/socket/) | Opens the connection and gives the name of the channel. |
+| [`ztcl::tls import CHANNEL ?-servername NAME? ?-alpn PROTOCOLS? ?-cadata PEM? ?-verify BOOLEAN?`](https://beetlebug.org/ztcl/reference/ztcl-tls/import/) | Starts TLS on a socket that is open already, as STARTTLS does. |
+| [`ztcl::tls status CHANNEL`](https://beetlebug.org/ztcl/reference/ztcl-tls/status/) | Gives the protocol, the suite, and the certificate of the server of a TLS channel. |
+
+[//]: # (end commands)
+
 ## The checks
 
 The client offers X25519, P-256, and P-384 for the key exchange, and the suites AES-128-GCM, AES-256-GCM, and ChaCha20-Poly1305. It checks the chain of the server with the rules of RFC 5280, the host name with the rules of RFC 6125, and the dates against the clock of the host.
