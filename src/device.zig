@@ -205,6 +205,11 @@ pub const AudioStream = struct {
 /// milliseconds of a sound device that `audio_open` started.
 pub const AudioInfo = struct { rate: u32, buffer: u32, latency_ms: u32 };
 
+/// The errors of `Host.audio_decode`: `BadFormat` for bytes that the
+/// host cannot decode, and `TooLong` for a sound of more than
+/// `max_frames` frames.
+pub const DecodeError = error{ BadFormat, TooLong, OutOfMemory };
+
 pub const Host = struct {
     ctx: ?*anyopaque = null,
     battery: ?*const fn (ctx: ?*anyopaque) ?Battery = null,
@@ -254,6 +259,10 @@ pub const Host = struct {
     audio_resume: ?*const fn (ctx: ?*anyopaque) bool = null,
     /// Shows `info` on the lock screen, or nothing for an empty title.
     audio_nowplaying: ?*const fn (ctx: ?*anyopaque, info: *const NowPlaying) bool = null,
+    /// Decodes an audio file of a format of the host, such as MP3, AAC,
+    /// or CAF, to interleaved stereo f32 at `rate`, in memory of `gpa`.
+    /// `ztcl::audio load` asks it for a file that is no WAV.
+    audio_decode: ?*const fn (ctx: ?*anyopaque, gpa: std.mem.Allocator, bytes: []const u8, rate: u32, max_frames: u64) DecodeError![]f32 = null,
     /// Opens the sound input `name` (null for the default input) at about
     /// `rate` Hz, and starts a thread of the host that pushes mono
     /// samples into `ring`. Gives the rate of the samples, or 0 when the

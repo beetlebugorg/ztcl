@@ -145,7 +145,23 @@ pub extern "c" fn dlsym(handle: ?*anyopaque, name: [*:0]const u8) ?*anyopaque;
 const MachTimebase = extern struct { numer: u32, denom: u32 };
 extern "c" fn mach_timebase_info(info: *MachTimebase) c_int;
 
+/// The functions of Audio File Services and Extended Audio File
+/// Services, for `decode`.
+const FileApi = struct {
+    open: *const fn (?*anyopaque, ReadFn, ?*const anyopaque, SizeFn, ?*const anyopaque, u32, *?*anyopaque) callconv(.c) OSStatus,
+    close: *const fn (*anyopaque) callconv(.c) OSStatus,
+    wrap: *const fn (*anyopaque, u8, *?*anyopaque) callconv(.c) OSStatus,
+    dispose: *const fn (*anyopaque) callconv(.c) OSStatus,
+    get_property: *const fn (*anyopaque, u32, *u32, *anyopaque) callconv(.c) OSStatus,
+    set_property: *const fn (*anyopaque, u32, u32, *const anyopaque) callconv(.c) OSStatus,
+    read: *const fn (*anyopaque, *u32, *BufferList) callconv(.c) OSStatus,
+};
+
+const ReadFn = *const fn (ctx: ?*anyopaque, pos: i64, count: u32, buf: ?*anyopaque, got: *u32) callconv(.c) OSStatus;
+const SizeFn = *const fn (ctx: ?*anyopaque) callconv(.c) i64;
+
 var api: ?Api = null;
+var file_api: ?FileApi = null;
 var timebase: MachTimebase = .{ .numer = 1, .denom = 1 };
 
 /// AudioToolbox, loaded at the first call; null on failure. The input
@@ -170,6 +186,25 @@ pub fn load() ?Api {
     }
     _ = mach_timebase_info(&timebase);
     api = a;
+    return a;
+}
+
+fn loadFile() ?FileApi {
+    if (file_api) |a| return a;
+    const lib = dlopen("/System/Library/Frameworks/AudioToolbox.framework/AudioToolbox", 1) orelse return null;
+    var a: FileApi = undefined;
+    inline for (.{
+        .{ "open", "AudioFileOpenWithCallbacks" },
+        .{ "close", "AudioFileClose" },
+        .{ "wrap", "ExtAudioFileWrapAudioFileID" },
+        .{ "dispose", "ExtAudioFileDispose" },
+        .{ "get_property", "ExtAudioFileGetProperty" },
+        .{ "set_property", "ExtAudioFileSetProperty" },
+        .{ "read", "ExtAudioFileRead" },
+    }) |p| {
+        @field(a, p[0]) = @ptrCast(@alignCast(dlsym(lib, p[1]) orelse return null));
+    }
+    file_api = a;
     return a;
 }
 
@@ -268,7 +303,7 @@ pub fn @"resume"(d: *Device) bool {
 /// The sound output of the host table of an interpreter for
 /// `ztcl::audio configure -device default`: `fill` sets `audio_open`,
 /// `audio_close`, `audio_pause`, and `audio_resume`, with one device at a
-/// time. Another system keeps the table as it is.
+/// time, and `audio_decode` with `decode`. Another system keeps the table as it is.
 pub const HostOutput = struct {
     gpa: std.mem.Allocator,
     dev: ?*Device = null,
@@ -285,6 +320,11 @@ pub const HostOutput = struct {
         host.mic_open = micOpen;
         host.mic_close = micClose;
         host.mic_inputs = micInputs;
+        host.audio_decode = hostDecode;
+    }
+
+    fn hostDecode(_: ?*anyopaque, gpa: std.mem.Allocator, bytes: []const u8, rate: u32, max_frames: u64) device.DecodeError![]f32 {
+        return decode(gpa, bytes, rate, max_frames);
     }
 
     fn micOpen(ctx: ?*anyopaque, ring: *device.MicRing, rate: u32, name: ?[]const u8) u32 {
@@ -338,6 +378,100 @@ pub const HostOutput = struct {
         st.render(st.engine, out, host_ns);
     }
 };
+
+// ---- The decoder of the host ----
+
+/// `kExtAudioFileProperty_FileDataFormat`, `_ClientDataFormat`, and
+/// `_FileLengthFrames`.
+const prop_file_format = fourcc("ffmt");
+const prop_client_format = fourcc("cfmt");
+const prop_length_frames = fourcc("#frm");
+
+/// The bytes of a file in memory, for the callbacks of `AudioFile`.
+const Memory = struct {
+    bytes: []const u8,
+
+    fn readAt(ctx: ?*anyopaque, pos: i64, count: u32, buf: ?*anyopaque, got: *u32) callconv(.c) OSStatus {
+        const m: *const Memory = @ptrCast(@alignCast(ctx.?));
+        got.* = 0;
+        if (pos < 0) return -40; // posErr
+        if (pos >= m.bytes.len) return -39; // eofErr
+        const start: usize = @intCast(pos);
+        const n = @min(count, m.bytes.len - start);
+        const dst: [*]u8 = @ptrCast(buf.?);
+        @memcpy(dst[0..n], m.bytes[start..][0..n]);
+        got.* = @intCast(n);
+        return 0;
+    }
+
+    fn size(ctx: ?*anyopaque) callconv(.c) i64 {
+        const m: *const Memory = @ptrCast(@alignCast(ctx.?));
+        return @intCast(m.bytes.len);
+    }
+};
+
+/// The type of file that the first bytes name, as a hint for
+/// `AudioFile`: a raw MP3 or ADTS stream has no header that it finds by
+/// itself. 0 lets `AudioFile` look.
+fn typeHint(b: []const u8) u32 {
+    if (b.len >= 3 and std.mem.eql(u8, b[0..3], "ID3")) return fourcc("MPG3");
+    if (b.len >= 2 and b[0] == 0xff and b[1] & 0xf6 == 0xf0) return fourcc("adts");
+    if (b.len >= 2 and b[0] == 0xff and b[1] & 0xe0 == 0xe0) return fourcc("MPG3");
+    return 0;
+}
+
+/// Decodes an audio file in memory to interleaved stereo f32 at `rate`,
+/// in memory of `gpa`. `error.BadFormat` when the system has no decoder
+/// for the bytes, and `error.TooLong` past `max_frames` frames.
+pub fn decode(gpa: std.mem.Allocator, bytes: []const u8, rate: u32, max_frames: u64) device.DecodeError![]f32 {
+    if (comptime !supported) return error.BadFormat;
+    if (rate < 8_000 or rate > 192_000 or bytes.len == 0) return error.BadFormat;
+    const a = loadFile() orelse return error.BadFormat;
+    var mem: Memory = .{ .bytes = bytes };
+    var file: ?*anyopaque = null;
+    if (a.open(&mem, Memory.readAt, null, Memory.size, null, typeHint(bytes), &file) != 0 or file == null) return error.BadFormat;
+    defer _ = a.close(file.?);
+    var ext: ?*anyopaque = null;
+    if (a.wrap(file.?, 0, &ext) != 0 or ext == null) return error.BadFormat;
+    defer _ = a.dispose(ext.?);
+    const x = ext.?;
+    var src: StreamDescription = undefined;
+    var size: u32 = @sizeOf(StreamDescription);
+    if (a.get_property(x, prop_file_format, &size, &src) != 0 or src.sample_rate <= 0) return error.BadFormat;
+    const client: StreamDescription = .{
+        .sample_rate = @floatFromInt(rate),
+        .format_id = fourcc("lpcm"),
+        .format_flags = format_float_packed,
+        .bytes_per_packet = 8,
+        .frames_per_packet = 1,
+        .bytes_per_frame = 8,
+        .channels_per_frame = 2,
+        .bits_per_channel = 32,
+    };
+    if (a.set_property(x, prop_client_format, @sizeOf(StreamDescription), &client) != 0) return error.BadFormat;
+    // The length is a guess for some formats, so the buffer grows as
+    // the frames come; the guess sets its first size.
+    var length: i64 = 0;
+    size = 8;
+    _ = a.get_property(x, prop_length_frames, &size, &length);
+    const guess: f64 = @as(f64, @floatFromInt(@max(length, 0))) * @as(f64, @floatFromInt(rate)) / src.sample_rate;
+    if (guess > @as(f64, @floatFromInt(max_frames))) return error.TooLong;
+    var out: std.ArrayList(f32) = .empty;
+    errdefer out.deinit(gpa);
+    try out.ensureTotalCapacity(gpa, @as(usize, @intFromFloat(guess)) * 2 + 8192);
+    while (true) {
+        if (out.unusedCapacitySlice().len < 8192) try out.ensureUnusedCapacity(gpa, @max(8192, out.items.len / 2));
+        const room = out.unusedCapacitySlice();
+        var frames: u32 = @intCast(@min(room.len / 2, 1 << 20));
+        var list: BufferList = .{ .count = 1, .buffers = .{.{ .channels = 2, .bytes = frames * 8, .data = room.ptr }} };
+        if (a.read(x, &frames, &list) != 0) return error.BadFormat;
+        if (frames == 0) break;
+        out.items.len += @as(usize, frames) * 2;
+        if (out.items.len / 2 > max_frames) return error.TooLong;
+    }
+    if (out.items.len == 0) return error.BadFormat;
+    return out.toOwnedSlice(gpa);
+}
 
 /// Stops the device and frees `d`. After `close` the callback runs no more.
 pub fn close(d: *Device) void {
@@ -426,4 +560,51 @@ test "HostOutput opens, pauses, resumes, and closes the default output" {
     try std.testing.expect(host.audio_resume.?(host.ctx));
     Count.wait(200);
     try std.testing.expect(c.frames.load(.monotonic) > paused);
+}
+
+test "decode reads CAF and AAC in memory, resampled to stereo at the rate of the engine" {
+    if (comptime !supported) return error.SkipZigTest;
+    if (comptime is_ios) return error.SkipZigTest;
+    const ta = std.testing.allocator;
+    // One second of a mono 440 Hz sine at 44.1 kHz, as WAV; afconvert
+    // makes the CAF and the AAC of it.
+    const sound = @import("sound.zig");
+    var samples: [44100]i16 = undefined;
+    for (&samples, 0..) |*x, i| x.* = @intFromFloat(@sin(@as(f64, @floatFromInt(i)) * 2 * std.math.pi * 440 / 44100) * 16000);
+    const wav = try sound.wavBytes(ta, 44100, 1, &samples);
+    defer ta.free(wav);
+    var tmp = std.testing.tmpDir(.{});
+    defer tmp.cleanup();
+    const io = std.testing.io;
+    try tmp.dir.writeFile(io, .{ .sub_path = "in.wav", .data = wav });
+    const Conv = struct { name: []const u8, format: []const u8, data: []const u8 };
+    for ([_]Conv{
+        .{ .name = "out.caf", .format = "caff", .data = "LEI16" },
+        .{ .name = "out.m4a", .format = "m4af", .data = "aac" },
+    }) |c| {
+        // A system with no afconvert skips the test.
+        const r = std.process.run(ta, io, .{
+            .argv = &.{ "/usr/bin/afconvert", "-f", c.format, "-d", c.data, "in.wav", c.name },
+            .cwd = .{ .dir = tmp.dir },
+        }) catch return error.SkipZigTest;
+        ta.free(r.stdout);
+        ta.free(r.stderr);
+        if (r.term != .exited or r.term.exited != 0) return error.SkipZigTest;
+        const bytes = try tmp.dir.readFileAlloc(io, c.name, ta, .limited(1 << 20));
+        defer ta.free(bytes);
+        const pcm = try decode(ta, bytes, 48_000, 48_000 * 60);
+        defer ta.free(pcm);
+        // About one second at 48 kHz: AAC adds a little at its ends.
+        const frames = pcm.len / 2;
+        try std.testing.expect(frames >= 47_000 and frames <= 50_000);
+        // Both sides have the mono channel, at about its level.
+        var peak: f32 = 0;
+        for (0..frames) |i| {
+            try std.testing.expectApproxEqAbs(pcm[i * 2], pcm[i * 2 + 1], 1e-6);
+            peak = @max(peak, @abs(pcm[i * 2]));
+        }
+        try std.testing.expect(peak > 0.4 and peak < 0.6);
+        try std.testing.expectError(error.TooLong, decode(ta, bytes, 48_000, 1000));
+    }
+    try std.testing.expectError(error.BadFormat, decode(ta, "not a sound", 48_000, 48_000));
 }
