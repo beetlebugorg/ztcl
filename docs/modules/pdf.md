@@ -83,7 +83,7 @@ Each command links to its page in the command reference, with each option, the e
 
 ## Reading a file
 
-A document of `open` is a file to read and to change. `bytes` writes it with its changes. The commands of `create` that draw, such as `text` and `rect`, are for a new document only. The command reference has each option and each result.
+A document of `open` is a file to read and to change. `bytes` writes it with its changes. The command reference has each option and each result.
 
 ```tcl
 set f [open notes.pdf rb]; set data [read $f]; close $f
@@ -113,7 +113,7 @@ ztcl::pdf delete $d
 | `ztcl::pdf move DOC FROM TO` | Moves a page. |
 | `ztcl::pdf pageset DOC PAGE -rotate N -cropbox BOX ...` | Sets the rotation and the boxes of a page. |
 | `ztcl::pdf metadata DOC ?XMP?` | The XMP packet, or a new one. |
-| `ztcl::pdf bytes DOC ?-incremental BOOL? ?-objectstreams BOOL? ?-compress BOOL?` | The file with its changes: in full, or as an incremental update that keeps the bytes of the file. |
+| `ztcl::pdf bytes DOC ?-incremental BOOL? ?-objectstreams BOOL? ?-compress BOOL?` | The file with its changes: in full, or as an incremental update that keeps the bytes of the file. A document of `create` takes `-objectstreams` too. |
 
 A merge of two files:
 
@@ -123,6 +123,19 @@ set b [ztcl::pdf open $bytesB]
 ztcl::pdf insert $a [expr {[ztcl::pdf pages $a] + 1}] $b
 set merged [ztcl::pdf bytes $a -objectstreams 1]
 ```
+
+## Drawing on a file
+
+The commands that draw, such as `text`, `rect`, `place`, and `link -uri`, draw on the pages of a file of `open` too. They take the number of a page from 0, as on a document of `create`, and `page` adds a page at the end of the file. What they draw stays in a layer until the next command of `open`, such as `extract` or `bytes`. That command puts it in the objects of the file: each page keeps its content and gets a content stream after it, and each font gets a subset of the glyphs that the layer used since the last such command.
+
+```tcl
+set d [ztcl::pdf open $data]
+set f [ztcl::pdf font $d $fontBytes]
+ztcl::pdf text $d 0 $f 9 36 20 "Reviewed 2026-12-09"
+set stamped [ztcl::pdf bytes $d -incremental 1]
+```
+
+A document of `create` takes the form of a file at its first command of `open`, such as `set` or `pageinfo`. It keeps its fonts and images, and the commands that draw go on. `dest`, `outline`, a link to a name, and `ztcl::typeset book` need a document of `create` that no command of `open` changed.
 
 ## Errors
 
@@ -147,8 +160,8 @@ set merged [ztcl::pdf bytes $a -objectstreams 1]
 | `ZTCL PDF PASSWORD` | The password does not open the file. |
 | `ZTCL PDF PATH` | A path of `get` or `stream` names no object. |
 | `ZTCL PDF TYPE` | The object of `stream` is not a stream. |
-| `ZTCL PDF READONLY` | A command that draws, such as `text` or `rect`, got a document of `open`. |
-| `ZTCL PDF WRITEONLY` | A command that reads a file got a document of `create`. |
+| `ZTCL PDF READONLY` | `dest`, `outline`, a link to a name, or `ztcl::typeset book` got a document in the form of a file: of `open`, or of `create` after a command of `open`. |
+| `ZTCL PDF PAGE` | A command that draws got a page of a file that is not an object of its own. |
 | `ZTCL PDF BOX` | A box of `extract` is not four numbers. |
 | `ZTCL PDF VALUE` | The pattern of `search` is empty, or its limit is below 0. A value of `set` or `new` is not a typed list of PDF. |
 | `ZTCL PDF REPAIRED` | `bytes -incremental` of a file that the reader repaired. |

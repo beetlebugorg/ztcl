@@ -51,7 +51,23 @@ const FontRec = struct { data: []u8, font: Font };
 /// `open` read from a file (`src/pdf/cmd.zig`).
 const Handle = union(enum) {
     write: *pdf.Doc,
-    read: *reader.Document,
+    read: Read,
+};
+
+/// A document in the form of a file: of `open`, or of `create` after a
+/// command of `open`. `layer` holds what the commands that draw put on
+/// its pages until the next other command (`pdf.Doc.flushInto`).
+const Read = struct {
+    doc: *reader.Document,
+    layer: ?*pdf.Doc = null,
+
+    fn deinit(r: Read, gpa: std.mem.Allocator) void {
+        r.doc.deinit();
+        if (r.layer) |l| {
+            l.deinit();
+            gpa.destroy(l);
+        }
+    }
 };
 
 const State = struct {
@@ -80,7 +96,7 @@ pub fn closeAll(it: *Interp) void {
             p.deinit();
             gpa.destroy(p);
         },
-        .read => |p| p.deinit(),
+        .read => |r| r.deinit(gpa),
     };
     s.docs.deinit(gpa);
     for (s.fonts.items) |f| gpa.free(f.data);
@@ -120,20 +136,63 @@ fn lookupHandle(it: *Interp, v: Value) Error!struct { h: Handle, index: usize } 
     return it.failCode("ZTCL PDF HANDLE", "can not find document \"{s}\"", .{name});
 }
 
-/// A document that the commands write.
+/// A document of `create` that is not in the form of a file.
 fn lookup(it: *Interp, v: Value) Error!*pdf.Doc {
     return switch ((try lookupHandle(it, v)).h) {
         .write => |d| d,
-        .read => it.failCode("ZTCL PDF READONLY", "the document \"{s}\" was opened from a file, and only a document of create draws", .{try it.str(v)}),
+        .read => readOnly(it, v),
     };
 }
 
-/// A document that `open` read.
+fn readOnly(it: *Interp, v: Value) Error {
+    return it.failCode("ZTCL PDF READONLY", "the document \"{s}\" is in the form of a file, and the command needs a document of create that no command of open changed", .{try it.str(v)});
+}
+
+/// A document in the form of a file, with what its layer drew in its
+/// objects. A document of `create` takes the form of a file here.
 fn lookupRead(it: *Interp, v: Value) Error!*reader.Document {
-    return switch ((try lookupHandle(it, v)).h) {
-        .read => |d| d,
-        .write => it.failCode("ZTCL PDF WRITEONLY", "the document \"{s}\" was made by create and has no file to read yet", .{try it.str(v)}),
+    const found = try lookupHandle(it, v);
+    const r = switch (found.h) {
+        .read => |r| r,
+        .write => |d| blk: {
+            const doc = d.toDocument() catch |e| return docError(it, e);
+            const r: Read = .{ .doc = doc, .layer = d };
+            (try state(it)).docs.items[found.index] = .{ .read = r };
+            break :blk r;
+        },
     };
+    if (r.layer) |l| l.flushInto(r.doc) catch |e| return docError(it, e);
+    return r.doc;
+}
+
+/// The document that a command that draws draws on: a document of
+/// `create`, or the layer of a document in the form of a file, with
+/// the pages of the file.
+fn lookupDraw(it: *Interp, v: Value) Error!*pdf.Doc {
+    const found = try lookupHandle(it, v);
+    switch (found.h) {
+        .write => |d| return d,
+        .read => |r| {
+            const l = r.layer orelse blk: {
+                const gpa = it.heap.backing;
+                const l = try gpa.create(pdf.Doc);
+                l.* = pdf.Doc.init(gpa);
+                l.nextLayerNames();
+                (try state(it)).docs.items[found.index].?.read.layer = l;
+                break :blk l;
+            };
+            l.syncPages(r.doc) catch |e| return docError(it, e);
+            return l;
+        },
+    }
+}
+
+/// The index of a page to draw on. A page of a file whose object has no
+/// number of its own can not take a layer.
+fn drawPage(it: *Interp, d: *pdf.Doc, v: Value) Error!u32 {
+    const pg = try index(it, v, d.pages.items.len, "page");
+    if (d.prefix.len > 0 and d.pages.items[pg].ref == null) return it.failCode("ZTCL PDF PAGE", "the page {d} is not an object of its own in the file, so it takes no drawing", .{pg});
+    return pg;
 }
 
 fn num(it: *Interp, v: Value) Error!f32 {
@@ -228,7 +287,15 @@ const pdf_usage = "ztcl::pdf create|open|font|page|text|measure|rect|line|image|
 /// unknown one.
 const pdf_subs = [_][]const u8{ "bytes", "create", "delete", "dest", "extract", "font", "get", "image", "info", "insert", "line", "link", "measure", "metadata", "move", "new", "open", "outline", "page", "pageinfo", "pages", "pageset", "place", "rect", "remove", "search", "set", "status", "stream", "text" };
 
-/// The subcommands of a document of `open` only.
+/// The subcommands that draw, on a document of `create` or on the layer
+/// of a document in the form of a file.
+const draw_subs = std.StaticStringMap(void).initComptime(.{
+    .{"font"},  .{"page"},  .{"text"}, .{"measure"}, .{"rect"},    .{"line"},
+    .{"image"}, .{"place"}, .{"link"}, .{"dest"},    .{"outline"},
+});
+
+/// The subcommands of a document in the form of a file. A document of
+/// `create` takes that form at the first one.
 const read_only_subs = std.StaticStringMap(void).initComptime(.{
     .{"status"}, .{"get"}, .{"stream"}, .{"pageinfo"}, .{"extract"}, .{"search"},
     .{"set"},    .{"new"}, .{"remove"}, .{"move"},     .{"pageset"}, .{"metadata"},
@@ -260,7 +327,7 @@ fn pdfCmd(it: *Interp, argv: []const Value, _: ?*interp.Cmd) Error!Value {
     }
     if (std.mem.eql(u8, sub, "open")) {
         const d = try readcmd.open(it, gpa, argv);
-        s.docs.append(gpa, .{ .read = d }) catch |e| {
+        s.docs.append(gpa, .{ .read = .{ .doc = d } }) catch |e| {
             d.deinit();
             return e;
         };
@@ -275,13 +342,14 @@ fn pdfCmd(it: *Interp, argv: []const Value, _: ?*interp.Cmd) Error!Value {
                 p.deinit();
                 gpa.destroy(p);
             },
-            .read => |p| p.deinit(),
+            .read => |r| r.deinit(gpa),
         }
         s.docs.items[found.index] = null;
         return Value.empty;
     }
-    if (found.h == .read) {
-        const rd = found.h.read;
+    // A command of open, on any document but the source of insert.
+    if (!draw_subs.has(sub) and (found.h == .read or read_only_subs.has(sub))) {
+        const rd = try lookupRead(it, argv[2]);
         if (std.mem.eql(u8, sub, "status")) {
             if (argv.len != 3) return it.wrongArgs("ztcl::pdf status doc");
             return readcmd.status(it, rd);
@@ -307,10 +375,9 @@ fn pdfCmd(it: *Interp, argv: []const Value, _: ?*interp.Cmd) Error!Value {
             if (argv.len != 5 and argv.len != 6) return it.wrongArgs("ztcl::pdf insert doc at source ?pages?");
             return readcmd.insert(it, rd, try lookupRead(it, argv[4]), argv);
         }
-    } else if (read_only_subs.has(sub)) {
-        _ = try lookupRead(it, argv[2]);
     }
-    const d = try lookup(it, argv[2]);
+    const d = try lookupDraw(it, argv[2]);
+    const file = d.prefix.len > 0;
     if (std.mem.eql(u8, sub, "font")) {
         if (argv.len != 4) return it.wrongArgs("ztcl::pdf font doc bytes");
         const id = d.addFont(try bytesArg(it, argv[3])) catch |e| return docError(it, e);
@@ -322,13 +389,19 @@ fn pdfCmd(it: *Interp, argv: []const Value, _: ?*interp.Cmd) Error!Value {
         const w: f32 = if (argv.len == 5) try num(it, argv[3]) else 595.276;
         const h: f32 = if (argv.len == 5) try num(it, argv[4]) else 841.89;
         if (w < 1 or h < 1 or w > 14400 or h > 14400) return it.failCode("ZTCL PDF NUMBER", "a page side is from 1 to 14400 points", .{});
+        if (file) {
+            const doc = (try lookupHandle(it, argv[2])).h.read.doc;
+            _ = reader.edit.addPage(doc, w, h) catch |e| return readcmd.editError(it, e);
+            d.syncPages(doc) catch |e| return docError(it, e);
+            return .{ .int = @intCast(d.pages.items.len - 1) };
+        }
         return .{ .int = d.addPage(w, h) catch |e| return docError(it, e) };
     }
     if (std.mem.eql(u8, sub, "text")) {
         const usage = "ztcl::pdf text doc page font size x y string ?-color rgb? ?-ligatures bool?";
         if (argv.len < 9) return it.wrongArgs(usage);
         const o = try options(it, argv[9..], &.{ "-color", "-ligatures" }, usage);
-        const pg = try index(it, argv[3], d.pages.items.len, "page");
+        const pg = try drawPage(it, d, argv[3]);
         const f = try index(it, argv[4], d.fonts.items.len, "font");
         const text = try it.str(argv[8]);
         try charge(it, 1 + text.len / 256);
@@ -351,7 +424,7 @@ fn pdfCmd(it: *Interp, argv: []const Value, _: ?*interp.Cmd) Error!Value {
         const usage = "ztcl::pdf rect doc page x y width height ?-fill rgb?";
         if (argv.len < 8) return it.wrongArgs(usage);
         const o = try options(it, argv[8..], &.{"-fill"}, usage);
-        const pg = try index(it, argv[3], d.pages.items.len, "page");
+        const pg = try drawPage(it, d, argv[3]);
         d.rect(pg, try num(it, argv[4]), try num(it, argv[5]), try num(it, argv[6]), try num(it, argv[7]), if (o[0]) |c| try color(it, c) else .{ 0, 0, 0 }) catch |e| return docError(it, e);
         return Value.empty;
     }
@@ -359,7 +432,7 @@ fn pdfCmd(it: *Interp, argv: []const Value, _: ?*interp.Cmd) Error!Value {
         const usage = "ztcl::pdf line doc page x0 y0 x1 y1 ?-width w? ?-color rgb?";
         if (argv.len < 8) return it.wrongArgs(usage);
         const o = try options(it, argv[8..], &.{ "-width", "-color" }, usage);
-        const pg = try index(it, argv[3], d.pages.items.len, "page");
+        const pg = try drawPage(it, d, argv[3]);
         const width: f32 = if (o[0]) |v| try num(it, v) else 1;
         if (!(width >= 0)) return it.failCode("ZTCL PDF NUMBER", "a line width is 0 or more", .{});
         d.line(pg, try num(it, argv[4]), try num(it, argv[5]), try num(it, argv[6]), try num(it, argv[7]), width, if (o[1]) |c| try color(it, c) else .{ 0, 0, 0 }) catch |e| return docError(it, e);
@@ -376,7 +449,7 @@ fn pdfCmd(it: *Interp, argv: []const Value, _: ?*interp.Cmd) Error!Value {
     }
     if (std.mem.eql(u8, sub, "place")) {
         if (argv.len != 9) return it.wrongArgs("ztcl::pdf place doc page image x y width height");
-        const pg = try index(it, argv[3], d.pages.items.len, "page");
+        const pg = try drawPage(it, d, argv[3]);
         const im = try index(it, argv[4], d.images.items.len, "image");
         d.image(pg, im, try num(it, argv[5]), try num(it, argv[6]), try num(it, argv[7]), try num(it, argv[8])) catch |e| return docError(it, e);
         return Value.empty;
@@ -384,25 +457,28 @@ fn pdfCmd(it: *Interp, argv: []const Value, _: ?*interp.Cmd) Error!Value {
     if (std.mem.eql(u8, sub, "link")) {
         const usage = "ztcl::pdf link doc page x0 y0 x1 y1 -uri url|-dest name";
         if (argv.len != 10) return it.wrongArgs(usage);
-        const pg = try index(it, argv[3], d.pages.items.len, "page");
+        const pg = try drawPage(it, d, argv[3]);
         const r = [4]f32{ try num(it, argv[4]), try num(it, argv[5]), try num(it, argv[6]), try num(it, argv[7]) };
         const kind = try it.str(argv[8]);
         const target = try it.str(argv[9]);
         if (std.mem.eql(u8, kind, "-uri")) {
             d.link(pg, r, target, null) catch |e| return docError(it, e);
         } else if (std.mem.eql(u8, kind, "-dest")) {
+            if (file) return readOnly(it, argv[2]);
             d.link(pg, r, null, target) catch |e| return docError(it, e);
         } else return it.wrongArgs(usage);
         return Value.empty;
     }
     if (std.mem.eql(u8, sub, "dest")) {
         if (argv.len != 7) return it.wrongArgs("ztcl::pdf dest doc name page x y");
+        if (file) return readOnly(it, argv[2]);
         const pg = try index(it, argv[4], d.pages.items.len, "page");
         d.addDest(try it.str(argv[3]), pg, try num(it, argv[5]), try num(it, argv[6])) catch |e| return docError(it, e);
         return Value.empty;
     }
     if (std.mem.eql(u8, sub, "outline")) {
         if (argv.len != 7) return it.wrongArgs("ztcl::pdf outline doc title level page y");
+        if (file) return readOnly(it, argv[2]);
         const lv = try it.int(argv[4]);
         if (lv < 1 or lv > 16) return it.failCode("ZTCL PDF INDEX", "the level {d} is outside 1 to 16", .{lv});
         const pg = try index(it, argv[5], d.pages.items.len, "page");
@@ -421,10 +497,19 @@ fn pdfCmd(it: *Interp, argv: []const Value, _: ?*interp.Cmd) Error!Value {
         return it.failWord("TCL LOOKUP INDEX key", k, "unknown key \"{s}\": the keys are Title, Author, Subject, and Keywords", .{k});
     }
     if (std.mem.eql(u8, sub, "bytes")) {
-        const usage = "ztcl::pdf bytes doc ?-encrypt aes256|aes128? ?-password text? ?-ownerpassword text? ?-permissions list?";
+        const usage = "ztcl::pdf bytes doc ?-encrypt aes256|aes128? ?-password text? ?-ownerpassword text? ?-permissions list? ?-objectstreams bool?";
         if (argv.len % 2 == 0) return it.wrongArgs(usage);
-        const enc = try encryptOptions(it, argv[3..]);
-        const b = d.writeWith(enc) catch |e| return docError(it, e);
+        // -objectstreams, and the options of the encryption.
+        var rest: std.ArrayList(Value) = .empty;
+        var object_streams = false;
+        var i: usize = 3;
+        while (i < argv.len) : (i += 2) {
+            if (std.mem.eql(u8, try it.str(argv[i]), "-objectstreams")) {
+                object_streams = try boolean(it, argv[i + 1]);
+            } else try rest.appendSlice(it.alloc(), argv[i .. i + 2]);
+        }
+        const enc = try encryptOptions(it, rest.items);
+        const b = d.writeOpts(enc, object_streams) catch |e| return docError(it, e);
         defer gpa.free(b);
         try charge(it, b.len / 4096);
         return more.bytesValue(it, try it.alloc().dupe(u8, b));
@@ -457,6 +542,47 @@ fn pdfTestInterp(it: *Interp) !void {
         \\set p [ztcl::pdf page $d]
         \\set f [ztcl::pdf font $d $bytes]
     );
+}
+
+test "ztcl::pdf: the commands that draw draw on a file of open (#2022)" {
+    var it: Interp = undefined;
+    try pdfTestInterp(&it);
+    defer it.deinit();
+    _ = try it.eval(
+        \\ztcl::pdf text $d $p $f 12 72 700 "First"
+        \\set r [ztcl::pdf open [ztcl::pdf bytes $d]]
+        \\set rf [ztcl::pdf font $r $bytes]
+        \\ztcl::pdf text $r 0 $rf 12 72 600 "Second"
+    );
+    try std.testing.expectEqualStrings("First\n\nSecond", try pdfOutcome(&it, "ztcl::pdf extract $r 1"));
+    // A text after a flush has a font of its own: the one before keeps
+    // its glyphs.
+    try std.testing.expectEqualStrings("First\n\nSecond\n\nThird", try pdfOutcome(&it, "ztcl::pdf text $r 0 $rf 12 72 500 Third; ztcl::pdf extract $r 1"));
+    try std.testing.expectEqualStrings("1 1", try pdfOutcome(&it, "list [ztcl::pdf pages [ztcl::pdf open [ztcl::pdf bytes $r]]] [ztcl::pdf page $r 100 100]"));
+    try std.testing.expectEqualStrings("Fourth", try pdfOutcome(&it, "ztcl::pdf text $r 1 $rf 12 10 50 Fourth; ztcl::pdf extract $r 2"));
+    try std.testing.expectEqualStrings("1", try pdfOutcome(&it, "ztcl::pdf link $r 0 0 0 10 10 -uri https://example.com/; llength [ztcl::pdf get $r {Root Pages Kids 0 Annots} -plain 1]"));
+    const ro = "the document \"pdf1\" is in the form of a file, and the command needs a document of create that no command of open changed | ZTCL PDF READONLY";
+    try std.testing.expectEqualStrings(ro, try pdfOutcome(&it, "ztcl::pdf dest $r top 0 0 0"));
+    try std.testing.expectEqualStrings(ro, try pdfOutcome(&it, "ztcl::pdf outline $r Top 1 0 0"));
+    try std.testing.expectEqualStrings(ro, try pdfOutcome(&it, "ztcl::pdf link $r 0 0 0 1 1 -dest top"));
+    try std.testing.expectEqualStrings("there is no page 2 | ZTCL PDF INDEX", try pdfOutcome(&it, "ztcl::pdf rect $r 2 0 0 1 1"));
+}
+
+test "ztcl::pdf: a document of create takes the form of a file at a command of open (#2022)" {
+    var it: Interp = undefined;
+    try pdfTestInterp(&it);
+    defer it.deinit();
+    _ = try it.eval(
+        \\ztcl::pdf text $d $p $f 12 72 700 "Before"
+        \\ztcl::pdf outline $d Top 1 $p 700
+        \\ztcl::pdf set $d {Root Lang} {string en}
+        \\ztcl::pdf text $d $p $f 12 72 600 "After"
+    );
+    try std.testing.expectEqualStrings("Before\n\nAfter|en", try pdfOutcome(&it, "join [list [ztcl::pdf extract $d 1] [ztcl::pdf get $d {Root Lang} -plain 1]] |"));
+    try std.testing.expectEqualStrings("Top", try pdfOutcome(&it, "ztcl::pdf get $d {Root Outlines First Title} -plain 1"));
+    try std.testing.expectEqualStrings("the document \"pdf0\" is in the form of a file, and the command needs a document of create that no command of open changed | ZTCL PDF READONLY", try pdfOutcome(&it, "ztcl::pdf outline $d Two 1 0 0"));
+    // -objectstreams for a document of create.
+    try std.testing.expectEqualStrings("1 Before", try pdfOutcome(&it, "set c [ztcl::pdf create]; set cf [ztcl::pdf font $c $bytes]; ztcl::pdf text $c [ztcl::pdf page $c] $cf 12 72 700 Before; set b [ztcl::pdf bytes $c -objectstreams 1]; list [regexp ObjStm $b] [ztcl::pdf extract [ztcl::pdf open $b] 1]"));
 }
 
 test "ztcl::pdf: the palette of an image is encrypted with the other strings of a file" {
@@ -1272,7 +1398,7 @@ fn encryptOptions(it: *Interp, opts: []const Value) Error!?pdf.Encrypt {
                     return it.failWord("TCL LOOKUP INDEX permission", name, "bad permission \"{s}\": must be print, print-high, modify, copy, annotate, fill, assemble, or accessibility", .{name});
                 try perms.append(it.alloc(), p);
             }
-        } else return it.failWord("TCL LOOKUP INDEX option", o, "bad option \"{s}\": must be -encrypt, -password, -ownerpassword, or -permissions", .{o});
+        } else return it.failWord("TCL LOOKUP INDEX option", o, "bad option \"{s}\": must be -encrypt, -objectstreams, -ownerpassword, -password, or -permissions", .{o});
     }
     if (it.capabilities & @backingInt(interp.Capability.random) == 0)
         return it.failCode("ZTCL PDF CAPABILITY", "an encrypted file needs the capability random for its keys", .{});

@@ -454,7 +454,7 @@ fn withData(it: *Interp, d: *Document, o: Object, data: ?Value) Error!Object {
     return .{ .stream = .{ .dict = nd, .raw = try d.arena().dupe(u8, b) } };
 }
 
-fn editError(it: *Interp, e: pdf.edit.Error) Error {
+pub fn editError(it: *Interp, e: pdf.edit.Error) Error {
     return switch (e) {
         error.OutOfMemory => error.OutOfMemory,
         error.TooLarge => it.failCode("ZTCL PDF SIZE", "the document has more objects than the limit", .{}),
@@ -940,13 +940,14 @@ test "ztcl::pdf open: the errors and their codes" {
     try tt.expectEqualStrings("the array at {Root Pages Kids} has 2 elements: there is no element 5 | ZTCL PDF PATH", try outcome(&it, "ztcl::pdf get $d {Root Pages Kids 5}"));
     try tt.expectEqualStrings("the object at {Root Type} is not a dictionary or an array | ZTCL PDF PATH", try outcome(&it, "ztcl::pdf get $d {Root Type x}"));
     try tt.expectEqualStrings("the object at {Root} is not a stream | ZTCL PDF TYPE", try outcome(&it, "ztcl::pdf stream $d Root"));
-    try tt.expectEqualStrings("the document \"pdf1\" was opened from a file, and only a document of create draws | ZTCL PDF READONLY", try outcome(&it, "ztcl::pdf rect $d 0 0 0 1 1"));
-    try tt.expectEqualStrings("the document \"pdf0\" was made by create and has no file to read yet | ZTCL PDF WRITEONLY", try outcome(&it, "ztcl::pdf status $w"));
+    try tt.expectEqualStrings("the document \"pdf1\" is in the form of a file, and the command needs a document of create that no command of open changed | ZTCL PDF READONLY", try outcome(&it, "ztcl::pdf dest $d top 0 0 0"));
+    // A document of create takes the form of a file at a command of open.
+    try tt.expectEqualStrings("0", try it.str(try it.eval("dict get [ztcl::pdf status [ztcl::pdf create]] pages")));
     try tt.expectEqualStrings("bad option \"-x\": must be -plain or -resolve | TCL LOOKUP INDEX option -x", try outcome(&it, "ztcl::pdf get $d {} -x 1"));
     // A deleted document: its handle is never used again.
     _ = try it.eval("ztcl::pdf delete $d; set d2 [ztcl::pdf open $bytes]");
     try tt.expectEqualStrings("can not find document \"pdf1\" | ZTCL PDF HANDLE", try outcome(&it, "ztcl::pdf pages $d"));
-    try tt.expectEqualStrings("pdf2", try it.str(try it.eval("set d2")));
+    try tt.expectEqualStrings("pdf3", try it.str(try it.eval("set d2")));
 }
 
 test "ztcl::pdf open: a file cut at each length opens or gives an error" {
@@ -1000,8 +1001,8 @@ test "ztcl::pdf bytes -encrypt: a file opens with each password and has its perm
     try tt.expectEqualStrings("1", try it.str(try it.eval("string equal [ztcl::pdf bytes $w] $bytes")));
     try tt.expectEqualStrings("bad method \"rc4\": must be aes256 or aes128 | TCL LOOKUP INDEX method rc4", try outcome(&it, "ztcl::pdf bytes $w -encrypt rc4"));
     try tt.expectEqualStrings("bad permission \"read\": must be print, print-high, modify, copy, annotate, fill, assemble, or accessibility | TCL LOOKUP INDEX permission read", try outcome(&it, "ztcl::pdf bytes $w -permissions {print read}"));
-    try tt.expectEqualStrings("bad option \"-x\": must be -encrypt, -password, -ownerpassword, or -permissions | TCL LOOKUP INDEX option -x", try outcome(&it, "ztcl::pdf bytes $w -x 1"));
-    try tt.expectEqualStrings("wrong # args: should be \"ztcl::pdf bytes doc ?-encrypt aes256|aes128? ?-password text? ?-ownerpassword text? ?-permissions list?\" | TCL WRONGARGS", try outcome(&it, "ztcl::pdf bytes $w -password"));
+    try tt.expectEqualStrings("bad option \"-x\": must be -encrypt, -objectstreams, -ownerpassword, -password, or -permissions | TCL LOOKUP INDEX option -x", try outcome(&it, "ztcl::pdf bytes $w -x 1"));
+    try tt.expectEqualStrings("wrong # args: should be \"ztcl::pdf bytes doc ?-encrypt aes256|aes128? ?-password text? ?-ownerpassword text? ?-permissions list? ?-objectstreams bool?\" | TCL WRONGARGS", try outcome(&it, "ztcl::pdf bytes $w -password"));
     try tt.expectEqualStrings("bad option \"-pw\": must be -password | TCL LOOKUP INDEX option -pw", try outcome(&it, "ztcl::pdf open $bytes -pw x"));
 }
 
@@ -1048,7 +1049,7 @@ test "ztcl::pdf extract and search: the text of a page, its words, and the match
     try tt.expectEqualStrings("there is no page 2: the document has 1 pages | ZTCL PDF INDEX", try outcome(&it, "ztcl::pdf search $t x -pages {1 2}"));
     try tt.expectEqualStrings("a box is a list of four numbers: x0 y0 x1 y1 | ZTCL PDF BOX", try outcome(&it, "ztcl::pdf extract $t 1 -box {0 0 1}"));
     try tt.expectEqualStrings("the pattern is empty | ZTCL PDF VALUE", try outcome(&it, "ztcl::pdf search $t {}"));
-    try tt.expectEqualStrings("the document \"pdf0\" was made by create and has no file to read yet | ZTCL PDF WRITEONLY", try outcome(&it, "ztcl::pdf extract $w 1"));
+    try tt.expectEqualStrings("", try it.str(try it.eval("set n [ztcl::pdf create]; ztcl::pdf page $n; ztcl::pdf extract $n 1")));
     // The text of the writer's own file: it has none.
     try tt.expectEqualStrings("", try it.str(try it.eval("ztcl::pdf extract $d 1")));
 }
@@ -1085,7 +1086,7 @@ test "ztcl::pdf set, new, the pages, and bytes of a file of open" {
     try tt.expectEqualStrings("the rotation must be a multiple of 90, not 45 | ZTCL PDF VALUE", try outcome(&it, "ztcl::pdf pageset $e 1 -rotate 45"));
     try tt.expectEqualStrings("there is no page 4 to insert before: the document has 2 pages | ZTCL PDF INDEX", try outcome(&it, "ztcl::pdf insert $e 4 $d"));
     try tt.expectEqualStrings("an incremental update keeps the form of the file: -objectstreams needs a full write | ZTCL PDF VALUE", try outcome(&it, "ztcl::pdf bytes $e -incremental 1 -objectstreams 1"));
-    try tt.expectEqualStrings("the document \"pdf0\" was made by create and has no file to read yet | ZTCL PDF WRITEONLY", try outcome(&it, "ztcl::pdf remove $w 1"));
+    try tt.expectEqualStrings("1", try it.str(try it.eval("set n [ztcl::pdf create]; ztcl::pdf page $n; ztcl::pdf page $n; ztcl::pdf remove $n 1")));
     // An encrypted file stays encrypted with its password.
     try it.allow(@backingInt(interp.Capability.random));
     try tt.expectEqualStrings("1 2 Ana", try it.str(try it.eval("set s [ztcl::pdf open [ztcl::pdf bytes $w -password pw] -password pw]; ztcl::pdf info $s Author Ana; set sb [ztcl::pdf bytes $s]; list [catch {ztcl::pdf open $sb}] [ztcl::pdf pages [set s2 [ztcl::pdf open $sb -password pw]]] [ztcl::pdf info $s2 Author]")));
