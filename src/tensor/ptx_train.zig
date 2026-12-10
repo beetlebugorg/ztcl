@@ -55,6 +55,7 @@ pub fn write(o: *Writer) Writer.Error!void {
         try rowKernel(o, dt, .softmax);
         try rowKernel(o, dt, .logsoftmax);
         try rowKernel(o, dt, .layernorm);
+        try lnGrad(o, dt);
         try rowKernel(o, dt, .sum);
         try rowKernel(o, dt, .mean);
         try adam(o, dt, false);
@@ -63,6 +64,7 @@ pub fn write(o: *Writer) Writer.Error!void {
         try colsum(o, dt);
     }
     try adamf(o);
+    try copyN(o);
     inline for (.{ .{ DT.f32, DT.f64 }, .{ DT.f64, DT.f32 }, .{ DT.i32, DT.f32 }, .{ DT.i32, DT.f64 } }) |pr| try castKernel(o, pr[0], pr[1]);
     inline for (.{ DT.f32, DT.f64, DT.i32 }) |dt| {
         inline for (.{ Red.sumt, Red.sum, Red.mean, Red.max, Red.min, Red.copy }) |k| try reduce(o, dt, k);
@@ -455,6 +457,167 @@ fn blockSum(o: *Writer, v: u32) Writer.Error!void {
     try o.print("    ld.shared.f64 %d{d}, [%r40];\n    bar.sync 0;\n", .{v});
 }
 
+/// The entries of one launch of `copyn`.
+pub const copy_batch = 160;
+
+/// copyn: up to `copy_batch` copies in one launch. The table of the
+/// copies is a parameter of the kernel, so no upload comes before it:
+/// entry e at 24 e has the source, the destination, and the count of
+/// 4-byte words, each a u64. Row %ctaid.y of the grid copies entry e,
+/// and the blocks of the row stride its words.
+fn copyN(o: *Writer) Writer.Error!void {
+    try o.print(
+        \\.visible .entry copyn(.param .align 8 .b8 ptab[{d}], .param .u32 pn)
+        \\{{
+        \\    .reg .pred %p<4>;
+        \\    .reg .b32 %r<8>;
+        \\    .reg .b64 %rd<16>;
+        \\    ld.param.u32 %r1, [pn];
+        \\    mov.u32 %r2, %ctaid.y;
+        \\    setp.ge.u32 %p1, %r2, %r1;
+        \\    @%p1 bra NDONE;
+        \\    mov.u64 %rd1, ptab;
+        \\    mul.wide.u32 %rd2, %r2, 24;
+        \\    add.u64 %rd1, %rd1, %rd2;
+        \\    ld.param.u64 %rd3, [%rd1];
+        \\    ld.param.u64 %rd4, [%rd1+8];
+        \\    ld.param.u64 %rd5, [%rd1+16];
+        \\    cvta.to.global.u64 %rd3, %rd3;
+        \\    cvta.to.global.u64 %rd4, %rd4;
+        \\    mov.u32 %r3, %ctaid.x;
+        \\    mov.u32 %r4, %ntid.x;
+        \\    mov.u32 %r5, %tid.x;
+        \\    mad.lo.u32 %r6, %r3, %r4, %r5;
+        \\    cvt.u64.u32 %rd6, %r6;
+        \\    mov.u32 %r7, %nctaid.x;
+        \\    mul.wide.u32 %rd7, %r7, %r4;
+        \\NLOOP:
+        \\    setp.ge.u64 %p2, %rd6, %rd5;
+        \\    @%p2 bra NDONE;
+        \\    shl.b64 %rd8, %rd6, 2;
+        \\    add.u64 %rd9, %rd3, %rd8;
+        \\    ld.global.u32 %r1, [%rd9];
+        \\    add.u64 %rd9, %rd4, %rd8;
+        \\    st.global.u32 [%rd9], %r1;
+        \\    add.u64 %rd6, %rd6, %rd7;
+        \\    bra.uni NLOOP;
+        \\NDONE:
+        \\    ret;
+        \\}}
+        \\
+        \\
+    , .{24 * copy_batch});
+}
+
+/// lngrad_T: the gradient of layernorm with respect to X and xh, block
+/// %ctaid.x for row r: the ops of `kernels.layernormGrad` in T, with each
+/// sum in f64 in the tree of `blockSum`.
+fn lnGrad(o: *Writer, dt: DT) Writer.Error!void {
+    const t = ptx.ty(dt);
+    const m = ptx.mem(dt);
+    const es = ptx.size(dt);
+    try o.print(".visible .entry lngrad_{s}(.param .u64 pa, .param .u64 pw, .param .u64 pg, .param .u64 pdx, .param .u64 pxh, .param .u32 pcols, .param .f64 peps)\n{{\n", .{@tagName(dt)});
+    try regs(o, dt);
+    try o.writeAll(
+        \\    .shared .align 8 .b8 sd[2048];
+        \\    ld.param.u64 %rd1, [pa];
+        \\    ld.param.u64 %rd2, [pw];
+        \\    ld.param.u64 %rd3, [pg];
+        \\    ld.param.u64 %rd4, [pdx];
+        \\    ld.param.u64 %rd9, [pxh];
+        \\    ld.param.u32 %r3, [pcols];
+        \\    ld.param.f64 %d20, [peps];
+        \\    cvt.rn.f64.u32 %d21, %r3;
+        \\    mov.u32 %r8, %tid.x;
+        \\    mov.u32 %r40, sd;
+        \\    mov.u32 %r9, %ctaid.x;
+        \\    mul.wide.u32 %rd10, %r9, %r3;
+        \\
+    );
+    try o.print("    shl.b64 %rd10, %rd10, {d};\n    add.u64 %rd1, %rd1, %rd10;\n    add.u64 %rd3, %rd3, %rd10;\n    add.u64 %rd4, %rd4, %rd10;\n    add.u64 %rd9, %rd9, %rd10;\n", .{std.math.log2_int(u32, es)});
+    try fromD(o, dt, "%x10", "%d20");
+    const Loop = struct {
+        fn head(out: *Writer, comptime name: []const u8) Writer.Error!void {
+            try out.writeAll("    mov.u32 %r1, %r8;\n" ++ name ++ ":\n    setp.ge.u32 %p1, %r1, %r3;\n    @%p1 bra " ++ name ++ "_END;\n");
+        }
+        fn tail(out: *Writer, comptime name: []const u8) Writer.Error!void {
+            try out.writeAll("    add.u32 %r1, %r1, 256;\n    bra.uni " ++ name ++ ";\n" ++ name ++ "_END:\n");
+        }
+    };
+    // mu = T(sum x / n)
+    try o.writeAll("    mov.f64 %d1, 0d0000000000000000;\n");
+    try Loop.head(o, "GA");
+    try at(o, 5, 1, "%r1", es);
+    try o.print("    ld.global.{s} %x1, [%rd5];\n", .{m});
+    try toD(o, dt, "%d2", "%x1");
+    try o.writeAll("    add.rn.f64 %d1, %d1, %d2;\n");
+    try Loop.tail(o, "GA");
+    try blockSum(o, 1);
+    try o.writeAll("    div.rn.f64 %d1, %d1, %d21;\n");
+    try fromD(o, dt, "%x5", "%d1");
+    // v = T(sum T(c c) / n), rs = T(1 / T(sqrt(T(v + eps))))
+    try o.writeAll("    mov.f64 %d3, 0d0000000000000000;\n");
+    try Loop.head(o, "GB");
+    try at(o, 5, 1, "%r1", es);
+    try o.print("    ld.global.{s} %x1, [%rd5];\n    sub.rn.{s} %x2, %x1, %x5;\n    mul.rn.{s} %x3, %x2, %x2;\n", .{ m, t, t });
+    try toD(o, dt, "%d2", "%x3");
+    try o.writeAll("    add.rn.f64 %d3, %d3, %d2;\n");
+    try Loop.tail(o, "GB");
+    try blockSum(o, 3);
+    try o.writeAll("    div.rn.f64 %d3, %d3, %d21;\n");
+    try fromD(o, dt, "%x6", "%d3");
+    try o.print("    add.rn.{s} %x6, %x6, %x10;\n    sqrt.rn.{s} %x6, %x6;\n    div.rn.{s} %x7, {s}, %x6;\n", .{ t, t, t, ptx.imm(dt, 1) });
+    // xh = T(c rs) to pxh, gh = T(g w), s1 = sum gh, s2 = sum T(gh xh)
+    try o.writeAll("    mov.f64 %d6, 0d0000000000000000;\n    mov.f64 %d7, 0d0000000000000000;\n");
+    try Loop.head(o, "GC");
+    try at(o, 5, 1, "%r1", es);
+    try at(o, 6, 2, "%r1", es);
+    try at(o, 7, 3, "%r1", es);
+    try at(o, 8, 9, "%r1", es);
+    try o.print(
+        \\    ld.global.{s} %x1, [%rd5];
+        \\    ld.global.{s} %x2, [%rd6];
+        \\    ld.global.{s} %x3, [%rd7];
+        \\    sub.rn.{s} %x1, %x1, %x5;
+        \\    mul.rn.{s} %x1, %x1, %x7;
+        \\    st.global.{s} [%rd8], %x1;
+        \\    mul.rn.{s} %x4, %x3, %x2;
+        \\    mul.rn.{s} %x8, %x4, %x1;
+        \\
+    , .{ m, m, m, t, t, m, t, t });
+    try toD(o, dt, "%d2", "%x4");
+    try o.writeAll("    add.rn.f64 %d6, %d6, %d2;\n");
+    try toD(o, dt, "%d2", "%x8");
+    try o.writeAll("    add.rn.f64 %d7, %d7, %d2;\n");
+    try Loop.tail(o, "GC");
+    try blockSum(o, 6);
+    try blockSum(o, 7);
+    try o.writeAll("    div.rn.f64 %d6, %d6, %d21;\n    div.rn.f64 %d7, %d7, %d21;\n");
+    try fromD(o, dt, "%x11", "%d6");
+    try fromD(o, dt, "%x12", "%d7");
+    // dx = T(rs T(T(gh - m1) - T(xh m2)))
+    try Loop.head(o, "GD");
+    try at(o, 6, 2, "%r1", es);
+    try at(o, 7, 3, "%r1", es);
+    try at(o, 8, 9, "%r1", es);
+    try at(o, 11, 4, "%r1", es);
+    try o.print(
+        \\    ld.global.{s} %x2, [%rd6];
+        \\    ld.global.{s} %x3, [%rd7];
+        \\    ld.global.{s} %x1, [%rd8];
+        \\    mul.rn.{s} %x4, %x3, %x2;
+        \\    sub.rn.{s} %x4, %x4, %x11;
+        \\    mul.rn.{s} %x8, %x1, %x12;
+        \\    sub.rn.{s} %x4, %x4, %x8;
+        \\    mul.rn.{s} %x4, %x7, %x4;
+        \\
+    , .{ m, m, m, t, t, t, t, t });
+    try ptx.plainNan(o, dt, "%x4");
+    try o.print("    st.global.{s} [%rd11], %x4;\n", .{m});
+    try Loop.tail(o, "GD");
+    try o.writeAll("    ret;\n}\n\n");
+}
+
 /// softmax, logsoftmax, and layernorm: block %ctaid.x has row r. The
 /// threads stride the row by 256.
 fn rowKernel(o: *Writer, dt: DT, comptime k: Row) Writer.Error!void {
@@ -632,22 +795,27 @@ fn pick(o: *Writer, dt: DT) Writer.Error!void {
     try ptx.loopTail(o);
 }
 
-/// The sum of the rows of an R by C tensor: one thread for each column,
-/// which adds the rows in rising order in the dtype from +0, as
-/// `kernels.sumto` does, with 16 loads at a time so that the latency of
-/// memory overlaps. A row past R loads nothing and adds nothing.
+/// The sum of the rows of an R by C tensor, with the bits of
+/// `kernels.sumto`: each column adds its rows in rising order in the
+/// dtype from +0. Block b has the 8 columns from 8 b. Its 256 threads load
+/// a tile of 128 rows by 8 columns into shared memory (4 loads each, so
+/// many loads of many blocks are in flight), then the 8 threads of the
+/// first warp add the 128 rows of their column in order. A row or a
+/// column past the end loads nothing and adds nothing.
 fn colsum(o: *Writer, dt: DT) Writer.Error!void {
     const t = ptx.ty(dt);
+    const m = ptx.mem(dt);
     const es = ptx.size(dt);
-    const u = 16;
+    const zero = if (dt == .f64) "0d0000000000000000" else "0f00000000";
     try o.print(
         \\.visible .entry colsum_{s}(.param .u64 pa, .param .u64 po, .param .u32 prows, .param .u32 pcols)
         \\{{
-        \\    .reg .pred %p<{d}>;
-        \\    .reg .b32 %r<16>;
-        \\    .reg .b64 %rd<{d}>;
-        \\    .reg .{s} %v<{d}>;
+        \\    .reg .pred %p<8>;
+        \\    .reg .b32 %r<32>;
+        \\    .reg .b64 %rd<16>;
+        \\    .reg .{s} %v<4>;
         \\    .reg .{s} %acc;
+        \\    .shared .align 8 .b8 tile[{d}];
         \\    ld.param.u64 %rd1, [pa];
         \\    ld.param.u64 %rd2, [po];
         \\    ld.param.u32 %r1, [prows];
@@ -655,45 +823,77 @@ fn colsum(o: *Writer, dt: DT) Writer.Error!void {
         \\    cvta.to.global.u64 %rd1, %rd1;
         \\    cvta.to.global.u64 %rd2, %rd2;
         \\    mov.u32 %r3, %ctaid.x;
-        \\    mov.u32 %r4, %ntid.x;
         \\    mov.u32 %r5, %tid.x;
-        \\    mad.lo.u32 %r6, %r3, %r4, %r5;
-        \\    setp.ge.u32 %p0, %r6, %r2;
-        \\    @%p0 bra CDONE;
-        \\    mov.{s} %acc, 0{s};
-        \\    mul.wide.u32 %rd3, %r6, {d};
-        \\    add.s64 %rd3, %rd1, %rd3;
-        \\    mul.wide.u32 %rd4, %r2, {d};
-        \\    mov.u32 %r7, 0;
-        \\CLOOP:
-        \\    setp.ge.u32 %p0, %r7, %r1;
+        \\    shl.b32 %r6, %r3, 3;
+        \\    and.b32 %r7, %r5, 7;
+        \\    shr.u32 %r8, %r5, 3;
+        \\    add.u32 %r9, %r6, %r7;
+        \\    setp.lt.u32 %p6, %r9, %r2;
+        \\    mov.u32 %r20, tile;
+        \\    mov.{s} %acc, {s};
+        \\    mov.u32 %r10, 0;
+        \\CTILE:
+        \\    setp.ge.u32 %p0, %r10, %r1;
         \\    @%p0 bra CEND;
         \\
-    , .{ @tagName(dt), u + 1, u + 8, t, u, t, t, if (dt == .f64) "d0000000000000000" else "f00000000", es, es });
-    // The loads of the next 16 rows, then the adds in order.
-    for (0..u) |k| {
+    , .{ @tagName(dt), t, t, 128 * 8 * es, t, zero });
+    // 4 loads: rows r10 + r8 + 32 q, column r9.
+    for (0..4) |q| {
         try o.print(
-            \\    add.u32 %r8, %r7, {d};
-            \\    setp.lt.u32 %p{d}, %r8, %r1;
-            \\    @%p{d} ld.global.{s} %v{d}, [%rd3];
-            \\    add.s64 %rd3, %rd3, %rd4;
+            \\    add.u32 %r11, %r10, %r8;
+            \\    add.u32 %r11, %r11, {d};
+            \\    setp.lt.u32 %p1, %r11, %r1;
+            \\    and.pred %p1, %p1, %p6;
+            \\    mov.{s} %v{d}, {s};
+            \\    mul.wide.u32 %rd3, %r11, %r2;
+            \\    cvt.u64.u32 %rd4, %r9;
+            \\    add.u64 %rd3, %rd3, %rd4;
+            \\    shl.b64 %rd3, %rd3, {d};
+            \\    add.u64 %rd3, %rd1, %rd3;
+            \\    @%p1 ld.global.{s} %v{d}, [%rd3];
+            \\    add.u32 %r12, %r8, {d};
+            \\    shl.b32 %r12, %r12, 3;
+            \\    add.u32 %r12, %r12, %r7;
+            \\    shl.b32 %r12, %r12, {d};
+            \\    add.u32 %r12, %r12, %r20;
+            \\    st.shared.{s} [%r12], %v{d};
             \\
-        , .{ k, k + 1, k + 1, ptx.mem(dt), k });
+        , .{ 32 * q, t, q, zero, std.math.log2_int(u32, es), m, q, 32 * q, std.math.log2_int(u32, es), m, q });
     }
-    for (0..u) |k| try o.print("    @%p{d} add.rn.{s} %acc, %acc, %v{d};\n", .{ k + 1, t, k });
     try o.print(
-        \\    add.u32 %r7, %r7, {d};
-        \\    bra CLOOP;
+        \\    bar.sync 0;
+        \\    setp.ge.u32 %p2, %r5, 8;
+        \\    @%p2 bra CNEXT;
+        \\    sub.u32 %r13, %r1, %r10;
+        \\    min.u32 %r13, %r13, 128;
+        \\    shl.b32 %r14, %r5, {d};
+        \\    add.u32 %r14, %r14, %r20;
+        \\    mov.u32 %r15, 0;
+        \\CADD:
+        \\    setp.ge.u32 %p3, %r15, %r13;
+        \\    @%p3 bra CNEXT;
+        \\    ld.shared.{s} %v0, [%r14];
+        \\    add.rn.{s} %acc, %acc, %v0;
+        \\    add.u32 %r14, %r14, {d};
+        \\    add.u32 %r15, %r15, 1;
+        \\    bra CADD;
+        \\CNEXT:
+        \\    bar.sync 0;
+        \\    add.u32 %r10, %r10, 128;
+        \\    bra CTILE;
         \\CEND:
-        \\    mul.wide.u32 %rd5, %r6, {d};
-        \\    add.s64 %rd5, %rd2, %rd5;
+        \\    setp.lt.u32 %p4, %r5, 8;
+        \\    and.pred %p4, %p4, %p6;
+        \\    @!%p4 bra CDONE;
+        \\    mul.wide.u32 %rd5, %r9, {d};
+        \\    add.u64 %rd5, %rd2, %rd5;
         \\    st.global.{s} [%rd5], %acc;
         \\CDONE:
         \\    ret;
         \\}}
         \\
         \\
-    , .{ u, es, ptx.mem(dt) });
+    , .{ std.math.log2_int(u32, es), m, t, 8 * es, es, m });
 }
 
 /// unpick on a zero output: o[r * cols + idx[r]] = g[r].

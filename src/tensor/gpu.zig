@@ -666,6 +666,43 @@ pub fn copy(it: *Interp, dst: u64, src: u64, n: usize) Error!void {
     st.copies += 1;
 }
 
+const CopyPair = struct { dst: u64, src: u64, bytes: usize };
+
+/// The copies of `ps` on the GPU: on CUDA, `copyn` launches of up to
+/// `ptx_train.copy_batch` copies each, in place of a call of the driver
+/// for each copy; on Metal, one copy at a time.
+fn copyMany(it: *Interp, ps: []const CopyPair) Error!void {
+    if (comptime !enabled) unreachable;
+    if (comptime is_metal) {
+        for (ps) |p| try copy(it, p.dst, p.src, p.bytes);
+        return;
+    }
+    const st = try stateOf(it);
+    _ = try device(it, st, "gpu");
+    const f = try function(it, st, .train, "copyn");
+    const B = @import("ptx_train.zig").copy_batch;
+    var at: usize = 0;
+    while (at < ps.len) {
+        const n = @min(B, ps.len - at);
+        var tab: [3 * B]u64 align(8) = undefined;
+        var most: usize = 0;
+        for (ps[at..][0..n], 0..) |p, j| {
+            // Each dtype has a size of 4 or 8 bytes.
+            std.debug.assert(p.bytes % 4 == 0);
+            tab[3 * j] = p.src;
+            tab[3 * j + 1] = p.dst;
+            tab[3 * j + 2] = p.bytes / 4;
+            most = @max(most, p.bytes / 4);
+        }
+        var cnt: u32 = @intCast(n);
+        var params = [_]?*anyopaque{ &tab, &cnt };
+        const gx: u32 = @intCast(@max(1, @min((most + 255) / 256, 64)));
+        try launch(it, st, f, .{ gx, cnt }, 256, &params);
+        st.copies += n;
+        at += n;
+    }
+}
+
 /// The name `name` (in `buf`) with the suffix of a tile of Metal.
 fn tiled(buf: []u8, name: [:0]const u8, suffix: []const u8) [:0]const u8 {
     if (suffix.len == 0) return name;
@@ -696,8 +733,51 @@ pub fn gemm(it: *Interp, l: ptx.Layout, a: *const Tensor, b: *const Tensor, c: *
         .i32 => try function(it, st, .gemm_i32, tiled(&nbuf, ptx.gemmName(&nbuf, .i32, l, false), suffix)),
     };
     var params = [_]?*anyopaque{ &ga.a, &ga.b, &ga.c, &ga.m, &ga.n, &ga.k, &ga.sai, &ga.sak, &ga.sbk, &ga.sbj };
+    if (!is_metal and a.dtype == .f32 and (st.precision == .bf16 or st.precision == .fp16)) return mmaSplit(it, st, f, ga);
     const ts: u32 = if (is_metal) msl.tileFor(ga.m, ga.n) else 128;
     try launch(it, st, f, .{ (ga.n + ts - 1) / ts, (ga.m + ts - 1) / ts }, 256, &params);
+}
+
+/// The count of splits of K of an `mma` of M by N by K: 1 when the
+/// tiles of 128 by 128 fill the SMs; else enough splits for 2 blocks
+/// on each SM, each with at least 256 of K. The count depends only on
+/// the shape and the device, so a product has the same bits each time.
+fn kSplits(sms: u32, m: u32, n: u32, k: u32) u32 {
+    const blocks = ((m + 127) / 128) * ((n + 127) / 128);
+    if (blocks >= sms or k < 512) return 1;
+    const want = (2 * sms + blocks - 1) / blocks;
+    return @max(1, @min(want, k / 256));
+}
+
+/// An `mma` launch with the splits of K of `kSplits`: each split to its
+/// part of a scratch tensor, then `ksum` adds the parts in order.
+fn mmaSplit(it: *Interp, st: *State, f: drv.Function, ga: *ptx.GemmArgs) Error!void {
+    const mt = (ga.m + 127) / 128;
+    const nt = (ga.n + 127) / 128;
+    var splits = kSplits(@max(1, st.dev.?.sms), ga.m, ga.n, ga.k);
+    // A chunk of K is a multiple of 32, the K of one tile.
+    var chunk: u32 = ((ga.k + splits - 1) / splits + 31) / 32 * 32;
+    if (chunk == 0) chunk = 32;
+    splits = @max(1, (ga.k + chunk - 1) / chunk);
+    var pmt = mt;
+    if (splits == 1) {
+        chunk = @max(ga.k, 1);
+        var params = [_]?*anyopaque{ &ga.a, &ga.b, &ga.c, &ga.m, &ga.n, &ga.k, &ga.sai, &ga.sak, &ga.sbk, &ga.sbj, &chunk, &pmt };
+        return launch(it, st, f, .{ nt, mt }, 256, &params);
+    }
+    const parts = try newDev(it, .f32, &.{ splits, ga.m, ga.n });
+    const out = ga.c;
+    ga.c = bufOf(parts).ptr;
+    var params = [_]?*anyopaque{ &ga.a, &ga.b, &ga.c, &ga.m, &ga.n, &ga.k, &ga.sai, &ga.sak, &ga.sbk, &ga.sbj, &chunk, &pmt };
+    try launch(it, st, f, .{ nt, mt * splits }, 256, &params);
+    const fs = try function(it, st, .mma, "ksum");
+    var pp = ga.c;
+    var po = out;
+    var cnt: u32 = ga.m * ga.n;
+    var sp = splits;
+    var p2 = [_]?*anyopaque{ &pp, &po, &cnt, &sp };
+    try launch(it, st, fs, .{ elemGrid(st, cnt), 1 }, 256, &p2);
+    ga.c = out;
 }
 
 // ---- The command `ztcl::tensor gpu` ----
@@ -839,20 +919,34 @@ fn graphCmd(it: *Interp, a: []const Value) Error!Value {
         return .{ .str = "" };
     }
     if (eql(u8, sub, "clone")) {
-        if (a.len != 2) return it.wrongArgs("ztcl::tensor gpu graph clone tensor");
-        const t = try tensorArg(it, a[1]);
-        const o = try newDev(it, t.dtype, t.dims());
-        try copy(it, bufOf(o).ptr, bufOf(t).ptr, t.count * t.dtype.size());
-        return .{ .tensor = o };
+        if (a.len < 2) return it.wrongArgs("ztcl::tensor gpu graph clone tensor ?tensor ...?");
+        var pairs_ = std.ArrayList(CopyPair).empty;
+        defer pairs_.deinit(ca);
+        var outs = try std.ArrayList(Value).initCapacity(it.alloc(), a.len - 1);
+        for (a[1..]) |v| {
+            const t = try tensorArg(it, v);
+            const o = try newDev(it, t.dtype, t.dims());
+            try outs.append(it.alloc(), .{ .tensor = o });
+            try pairs_.append(ca, .{ .dst = bufOf(o).ptr, .src = bufOf(t).ptr, .bytes = t.count * t.dtype.size() });
+        }
+        try copyMany(it, pairs_.items);
+        if (outs.items.len == 1) return outs.items[0];
+        return value.newList(it.alloc(), outs.items);
     }
     if (eql(u8, sub, "write")) {
-        if (a.len != 3) return it.wrongArgs("ztcl::tensor gpu graph write dst src");
-        const dst = try tensorArg(it, a[1]);
-        const src = try tensorArg(it, a[2]);
-        if (dst.dtype != src.dtype or !std.mem.eql(u32, dst.dims(), src.dims())) return fail(it, "ztcl::tensor gpu graph write: the tensors differ in dtype or shape", .{});
-        const bd = bufOf(dst);
-        const bs = bufOf(src);
-        if (bd != bs) try copy(it, bd.ptr, bs.ptr, src.count * src.dtype.size());
+        if (a.len < 3 or a.len % 2 == 0) return it.wrongArgs("ztcl::tensor gpu graph write dst src ?dst src ...?");
+        var pairs_ = std.ArrayList(CopyPair).empty;
+        defer pairs_.deinit(ca);
+        var i: usize = 1;
+        while (i < a.len) : (i += 2) {
+            const dst = try tensorArg(it, a[i]);
+            const src = try tensorArg(it, a[i + 1]);
+            if (dst.dtype != src.dtype or !std.mem.eql(u32, dst.dims(), src.dims())) return fail(it, "ztcl::tensor gpu graph write: the tensors differ in dtype or shape", .{});
+            const bd = bufOf(dst);
+            const bs = bufOf(src);
+            if (bd != bs) try pairs_.append(ca, .{ .dst = bd.ptr, .src = bs.ptr, .bytes = src.count * src.dtype.size() });
+        }
+        try copyMany(it, pairs_.items);
         return .{ .str = "" };
     }
     return fail(it, "ztcl::tensor gpu graph: unknown subcommand \"{s}\": must be abort, begin, capturing, clone, end, free, kind, launch, supported, or write", .{sub});
