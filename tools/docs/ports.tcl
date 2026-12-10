@@ -15,7 +15,10 @@
 # OUT gets:
 # - ports.json: for each entry, the code of each language, or `skip` with
 #   the reason why the generator cannot write a port (a flag of the
-#   `ztcl` program that the API of a language does not have);
+#   `ztcl` program that the API of a language does not have); and
+#   `one`: for the command and each subcommand, the code of each
+#   language that runs one example, with "@CODE@" in the place of the
+#   example, for the search of the site (docs/site/fm/ztcl.tcl);
 # - all/main.c, all/main.zig, all/main.go, all/main.rs, all/main.mjs: one
 #   program of each language with the code of every port, after a line
 #   `== NAME`;
@@ -132,7 +135,7 @@ proc ports::groups {e} {
             }
         }
         if {![llength $scripts]} continue
-        lappend out [dict create level $level root $root caps [join $caps ,] setup [refdoc::get $e setup] scripts $scripts expected $expected]
+        lappend out [dict create where $where level $level root $root caps [join $caps ,] setup [refdoc::get $e setup] scripts $scripts expected $expected]
     }
     if {![llength $out]} { return -code error "has no example of Tcl $level" }
     return $out
@@ -210,6 +213,22 @@ proc ports::group_rust {g} {
     if {[set s [string trim [dict get $g setup]]] ne ""} { append b "        let _ = it.eval([lit $s]);\n" }
     foreach s [dict get $g scripts] { append b "        [runner $g](&mut it, [lit $s]);\n" }
     append b "    \}\n"
+}
+
+# The code of the group G in LANG with one example, "@CODE@", and with
+# no braces of the block around it: the lines that make the interpreter
+# and run the example, for the search of the site.
+proc ports::one {lang g} {
+    dict set g scripts [list @CODE@]
+    set lines [split [string trimright [group_$lang $g] \n] \n]
+    set lines [lrange $lines 1 end-1]
+    set cut 99
+    foreach l $lines {
+        if {[string trim $l] eq ""} continue
+        regexp {^[ \t]*} $l lead
+        set cut [expr {min($cut, [string length $lead])}]
+    }
+    join [lmap l $lines { string range $l $cut end }] \n
 }
 
 # --- The program of each language around the code of the entries: a list
@@ -344,6 +363,15 @@ proc ports::main {out} {
             lappend entry $lang [refdoc::jstr [program_$lang [list $name $body]]]
             dict lappend all $lang $name $body
         }
+        set one {}
+        foreach g $groups {
+            set codes {}
+            foreach lang {c zig go rust js} {
+                if {![catch {one $lang $g} code]} { lappend codes $lang [refdoc::jstr $code] }
+            }
+            lappend one [dict get $g where] [refdoc::jobj {*}$codes]
+        }
+        lappend entry one [refdoc::jobj {*}$one]
         set text [join [lmap g $groups { dict get $g expected }] ""]
         if {![catch {join [lmap g $groups { group_js $g }] ""} body]} {
             lappend entry js [refdoc::jstr [program_js [list $name $body]]]

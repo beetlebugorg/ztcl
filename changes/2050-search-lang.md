@@ -1,0 +1,1 @@
+- **The search of the site shows the code of the menu Language** (#2050). The pane of a command and "Run it here" of the search page show its examples in C, Zig, Go, Rust, or JavaScript, and a note when a command has no port in that language.

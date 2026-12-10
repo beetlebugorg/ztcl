@@ -960,6 +960,7 @@ proc z::files {} {
     variable book
     lappend out pdf-pages.txt [join $book \n]\n
     foreach {src path} [kitpages] { lappend out $path [kitpage $src $path] }
+    if {[set ports [portsFile]] ne ""} { lappend out assets/ports.json $ports }
     return $out
 }
 
@@ -1122,6 +1123,10 @@ proc z::examples {body} {
     join [lmap x [lrange [lsort -integer -index 0 $out] 0 2] { lindex $x 1 }] "\n---\n"
 }
 
+# The hook search, after z::examples: the data is in Tcl, the key lang
+# of the index. The panel makes the same examples in C, Zig, Go, Rust,
+# and JavaScript from assets/ports.json (z::portsFile), so the pane
+# shows the code of the language of the menu (ztcl#2050).
 proc z::search {index} {
     set examples [dict create]
     foreach p [json zig-out/fm/pages.json] {
@@ -1136,12 +1141,40 @@ proc z::search {index} {
         lappend out $en
     }
     dict set index entries $out
+    dict set index lang Tcl
     return $index
+}
+
+# The text of assets/ports.json, for the panel: the code of each
+# language that runs one example of a command or a subcommand (the key
+# one of ports.json of tools/docs/ports.tcl), with "@CODE@" in the place
+# of the example. "t" is the list of the codes, each one time, and "w"
+# gives for the name of each command and subcommand the number of its
+# code in C, Zig, Go, Rust, and JavaScript, or -1 with no port.
+proc z::portsFile {} {
+    if {[fm::kind zig-out/fm/ports/ports.json] ne "file"} { return "" }
+    set codes {}
+    set w {}
+    dict for {name e} [ztcl::json parse [fm::read zig-out/fm/ports/ports.json]] {
+        if {![dict exists $e one]} continue
+        dict for {where c} [dict get $e one] {
+            set ns {}
+            foreach key {c zig go rust js} {
+                if {![dict exists $c $key]} { lappend ns -1; continue }
+                set x [dict get $c $key]
+                if {![dict exists $codes $x]} { dict set codes $x [dict size $codes] }
+                lappend ns [dict get $codes $x]
+            }
+            lappend w $where [ztcl::json array {*}$ns]
+        }
+    }
+    ztcl::json object t [ztcl::json array {*}[lmap x [dict keys $codes] { ztcl::json string $x }]] w [ztcl::json object {*}$w]
 }
 
 # The hook searchext: a query hook sends phrases of the clock to the
 # command clock. The default preview of the panel shows the example of a
-# command and its result.
+# command and its result, in the language of the menu (the data file
+# assets/ports.json).
 proc z::searchext {} {
     return [dict create script {
 namespace eval ztcl::search {}
@@ -1153,5 +1186,54 @@ fm::find::hook query ztcl::search::query
 # search page runs them ("Run it here").
 set fm::panel::runHere 1
 
-}]
+# The examples of a command in the language of the menu (ztcl#2050):
+# the code of its port in that language from assets/ports.json
+# (z::portsFile), with each example of the data in the place of @CODE@,
+# as a string literal.
+namespace eval ztcl::ports {
+    variable text ""
+    variable d ""
+}
+proc ztcl::ports::load {t} { variable text $t }
+proc ztcl::ports::data {r lang} {
+    variable text
+    variable d
+    set i [lsearch -exact {C Zig Go Rust JavaScript} $lang]
+    if {$i < 0 || $text eq ""} { return "" }
+    if {$d eq ""} { set d [ztcl::json parse $text] }
+    set where [dict get $r title]
+    if {![dict exists $d w $where]} { return "" }
+    set n [lindex [dict get $d w $where] $i]
+    if {$n < 0} { return "" }
+    set code [lindex [dict get $d t] $n]
+    set out {}
+    foreach x [split [string map [list "\n---\n" \x1f] [dict get $r data]] \x1f] {
+        regexp {^(.*?)(?: => (.*))?$} $x -> tcl res
+        set c [string map [list {"@CODE@"} [lit $tcl]] $code]
+        lappend out [expr {$res eq "" ? $c : "$c => $res"}]
+    }
+    join $out "\n---\n"
+}
+# TEXT as a string literal of C, Zig, Go, Rust, and JavaScript, as
+# tools/docs/ports.tcl writes it.
+proc ztcl::ports::lit {text} {
+    set out "\""
+    foreach ch [split $text ""] {
+        switch -- $ch {
+            "\\" { append out "\\\\" }
+            "\"" { append out "\\\"" }
+            "\n" { append out "\\n" }
+            "\t" { append out "\\t" }
+            "\r" { append out "\\r" }
+            default {
+                scan $ch %c c
+                append out [expr {$c < 32 || $c == 127 ? [format "\\x%02x" $c] : $ch}]
+            }
+        }
+    }
+    return "$out\""
+}
+set fm::panel::langData ztcl::ports::data
+
+} data {{assets/ports.json ztcl::ports::load}}]
 }
