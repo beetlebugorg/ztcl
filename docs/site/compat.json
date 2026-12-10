@@ -3,10 +3,10 @@
  "files": 152,
  "total": 47133,
  "applicable": 40482,
- "pass": 39718,
+ "pass": 39738,
  "run": {
   "date": "2026-12-10",
-  "commit": "aabd2983"
+  "commit": "53b6d73f"
  },
  "page": "compatibility/",
  "results": [
@@ -14,13 +14,13 @@
    "key": "pass",
    "label": "Pass",
    "group": "pass",
-   "count": 39718
+   "count": 39738
   },
   {
    "key": "bug",
    "label": "Bug",
    "group": "open",
-   "count": 426
+   "count": 406
   },
   {
    "key": "feature",
@@ -124,10 +124,10 @@
    "name": "Files and paths",
    "files": 9,
    "applicable": 578,
-   "pass": 539,
-   "open": 39,
+   "pass": 544,
+   "open": 34,
    "counts": {
-    "bug": 35,
+    "bug": 30,
     "feature": 0,
     "message": 4
    }
@@ -265,18 +265,6 @@
    }
   },
   {
-   "name": "Expressions and math",
-   "files": 6,
-   "applicable": 15270,
-   "pass": 15248,
-   "open": 22,
-   "counts": {
-    "bug": 22,
-    "feature": 0,
-    "message": 0
-   }
-  },
-  {
    "name": "Time and clock",
    "files": 1,
    "applicable": 8520,
@@ -286,6 +274,18 @@
     "bug": 8,
     "feature": 0,
     "message": 1
+   }
+  },
+  {
+   "name": "Expressions and math",
+   "files": 6,
+   "applicable": 15270,
+   "pass": 15263,
+   "open": 7,
+   "counts": {
+    "bug": 7,
+    "feature": 0,
+    "message": 0
    }
   },
   {
