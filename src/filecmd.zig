@@ -877,6 +877,11 @@ pub fn cmdFile(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
         return error.TclError;
     }
     const s = sub.?;
+    // A safe child of the rule of Tcl runs these subcommands only as the
+    // hidden commands `tcl:file:NAME` (`child.zig`, `giveCaps`).
+    if (comptime features.on("interp")) {
+        if (it.file_guard and @import("child.zig").fileHidden(s)) return it.fail("not allowed to invoke subcommand {s} of file", .{s});
+    }
     const args = argv[2..];
     const one = struct {
         fn f(x: *Interp, n: []const u8, ar: []const Value) Error![]const u8 {

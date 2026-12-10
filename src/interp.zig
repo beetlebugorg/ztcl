@@ -1280,6 +1280,16 @@ pub const Interp = struct {
     /// The capabilities of the hidden commands of a safe child: a subset
     /// of the capabilities of its parent (`child.zig`, `hideCaps`).
     hidden_caps: u32 = 0,
+    /// The rule of the safe children of this interpreter. False: a safe
+    /// child has the commands of the safe interpreter of Tcl, the visible
+    /// and the hidden ones, as far as the capabilities of its parent
+    /// allow. True: it has each command of the capabilities of its
+    /// parent, hidden. An embedder sets it; `interp create -safe -strict`
+    /// sets it for one child. A child has the value of its parent.
+    safe_strict: bool = false,
+    /// True in a safe child of the rule of Tcl: `file` refuses the
+    /// subcommands that Tcl hides (`tcl:file:atime` and the others).
+    file_guard: bool = false,
     /// The handler of `namespace unknown` for each namespace.
     ns_unknown: std.StringHashMapUnmanaged(Value) = .empty,
     /// The key that each import key came from (`namespace import`): an
