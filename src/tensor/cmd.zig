@@ -46,6 +46,7 @@ const point = @import("../point.zig");
 const chan = @import("../chan.zig");
 const pool = @import("pool.zig");
 const gpu = @import("gpu.zig");
+const causal = @import("causal.zig");
 const ptx = @import("ptx.zig");
 const Interp = interp.Interp;
 const Error = interp.Error;
@@ -150,6 +151,8 @@ const subs = [_]Sub{
     .{ .name = "adam", .f = cmdAdam },
     .{ .name = "sgd", .f = cmdSgd },
     .{ .name = "attention", .f = cmdAttention },
+    .{ .name = "causal", .f = cmdCausal },
+    .{ .name = "causalgrad", .f = cmdCausalgrad },
     .{ .name = "rmsnorm", .f = cmdRmsnorm },
     .{ .name = "layernorm", .f = cmdLayernorm },
     .{ .name = "l2norm", .f = cmdL2norm },
@@ -1424,6 +1427,147 @@ fn cmdAttention(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
     }
     o.plainNans();
     return ret(o);
+}
+
+/// The arguments of `causal` and `causalgrad`: Q and K (n by d), V (n
+/// by dv), the tensors of EXTRA (n by dv), and the option -spans with
+/// the lengths of the spans (one span of n by default).
+const CausalArgs = struct {
+    q: *Tensor,
+    k: *Tensor,
+    v: *Tensor,
+    g: ?*Tensor = null,
+    dims: causal.Dims,
+    longest: usize,
+    pairs: usize,
+};
+
+fn causalArgs(it: *Interp, argv: []const Value, comptime grad: bool, comptime who: []const u8, comptime usage: []const u8) Error!CausalArgs {
+    const fixed: usize = if (grad) 5 else 4;
+    if (argv.len != fixed and argv.len != fixed + 2) return it.wrongArgs("ztcl::tensor " ++ usage);
+    if (argv.len == fixed + 2 and !eql(try it.str(argv[fixed]), "-spans")) {
+        return fail(it, "tensor " ++ who ++ ": unknown option \"{s}\": must be -spans", .{try it.str(argv[fixed])});
+    }
+    var a: CausalArgs = .{ .q = try tensorOf(it, argv[1]), .k = try tensorOf(it, argv[2]), .v = try tensorOf(it, argv[3]), .dims = undefined, .longest = 0, .pairs = 0 };
+    if (grad) a.g = try tensorOf(it, argv[4]);
+    const q = a.q;
+    if (q.dtype == .i32) return fail(it, "tensor " ++ who ++ ": the operation needs a float dtype", .{});
+    if (a.k.dtype != q.dtype or a.v.dtype != q.dtype or (a.g != null and a.g.?.dtype != q.dtype)) return fail(it, "tensor " ++ who ++ ": the tensors differ in dtype", .{});
+    const ok = q.rank == 2 and std.mem.eql(u32, a.k.dims(), q.dims()) and a.v.rank == 2 and a.v.shape[0] == q.shape[0] and
+        (a.g == null or std.mem.eql(u32, a.g.?.dims(), a.v.dims()));
+    if (!ok) return fail(it, "tensor " ++ who ++ ": the shapes do not match: the command needs Q and K {{n d}}" ++ (if (grad) " and V and G" else " and V") ++ " {{n dv}}", .{});
+    const n: usize = q.shape[0];
+    var spans: []u32 = undefined;
+    if (argv.len == fixed + 2) {
+        const items = try it.list(argv[fixed + 1]);
+        spans = try it.alloc().alloc(u32, items.len);
+        var total: usize = 0;
+        for (items, spans) |x, *o| {
+            const l = try it.int(x);
+            if (l < 1 or l > n) return fail(it, "tensor " ++ who ++ ": a span has from 1 to {d} rows", .{n});
+            o.* = @intCast(l);
+            total += o.*;
+        }
+        if (total != n) return fail(it, "tensor " ++ who ++ ": the spans have {d} rows, and Q has {d}", .{ total, n });
+    } else {
+        spans = try it.alloc().alloc(u32, if (n == 0) 0 else 1);
+        if (n > 0) spans[0] = @intCast(n);
+    }
+    for (spans) |l| {
+        a.longest = @max(a.longest, l);
+        a.pairs +|= @as(usize, l) * (l + 1) / 2;
+    }
+    a.dims = .{ .d = q.shape[1], .dv = a.v.shape[1], .spans = spans };
+    return a;
+}
+
+/// The scale of the scores, 1 / sqrt(d), as the tape computes it.
+fn causalScale(d: usize) f64 {
+    return 1.0 / @sqrt(@as(f64, @floatFromInt(d)));
+}
+
+/// The parts of a causal kernel on the threads of the pool: rows (or key
+/// rows) of the parts in turn, with a scratch row for each part.
+const CausalJob = struct {
+    a: *const CausalArgs,
+    kind: enum { forward, rows, keys },
+    out: [3]?*Tensor,
+    st: ?[*]u8,
+    scratch: []u8,
+    rows: usize,
+    parts: usize,
+
+    fn part(ctx: *const anyopaque, idx: usize) void {
+        const j: *const CausalJob = @ptrCast(@alignCast(ctx));
+        const per = (j.rows + j.parts - 1) / j.parts;
+        const r0 = @min(j.rows, idx * per);
+        const r1 = @min(j.rows, r0 + per);
+        if (r0 == r1) return;
+        const a = j.a;
+        switch (a.q.dtype) {
+            inline .f32, .f64 => |d| {
+                const T = comptime d.Elem();
+                const S = causal.Stats(T);
+                const sc: T = @floatCast(causalScale(a.dims.d));
+                const bytes = a.longest * @sizeOf(T);
+                const pv: []T = @as([*]T, @ptrCast(@alignCast(j.scratch.ptr + idx * bytes)))[0..a.longest];
+                switch (j.kind) {
+                    .forward => causal.forward(T, P(T, a.q), P(T, a.k), P(T, a.v), P(T, j.out[0].?), a.dims, sc, r0, r1, pv),
+                    .rows => causal.backwardRows(T, P(T, a.q), P(T, a.k), P(T, a.v), P(T, a.g.?), P(T, j.out[0].?), @as([*]S, @ptrCast(@alignCast(j.st.?))), a.dims, sc, r0, r1, pv),
+                    .keys => causal.backwardKeys(T, P(T, a.q), P(T, a.k), P(T, a.v), P(T, a.g.?), @as([*]const S, @ptrCast(@alignCast(j.st.?))), P(T, j.out[1].?), P(T, j.out[2].?), a.dims, sc, r0, r1),
+                }
+            },
+            .i32 => unreachable,
+        }
+    }
+};
+
+fn runCausal(it: *Interp, job: *CausalJob, work: usize) Error!void {
+    job.parts = @min(partsOf(it, work), @max(job.rows, 1));
+    const esize = job.a.q.dtype.size();
+    job.scratch = try it.alloc().alignedAlloc(u8, .@"16", job.parts * @max(job.a.longest, 1) * esize);
+    if (job.rows > 0) pool.run(@intCast(job.parts), job.parts, job, CausalJob.part);
+}
+
+/// tensor causal Q K V ?-spans LENGTHS?: the causal self-attention
+/// softmax(Q K^T / sqrt(d) + M) V of each span of rows, with the bits of
+/// the tape method `causal` and no n by n table (causal.zig).
+fn cmdCausal(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
+    const usage = "causal q k v ?-spans lengths?";
+    var a = try causalArgs(it, argv, false, "causal", usage);
+    const o = try newT(it, a.q.dtype, &.{ a.q.shape[0], a.v.shape[1] });
+    try charge(it, a.pairs *| (a.dims.d + a.dims.dv), W.madd);
+    try charge(it, a.pairs, W.math);
+    var job: CausalJob = .{ .a = &a, .kind = .forward, .out = .{ o, null, null }, .st = null, .scratch = &.{}, .rows = a.q.shape[0], .parts = 1 };
+    try runCausal(it, &job, a.pairs *| (a.dims.d + a.dims.dv));
+    o.plainNans();
+    return ret(o);
+}
+
+/// tensor causalgrad Q K V G ?-spans LENGTHS?: the gradients {dQ dK dV}
+/// of `causal` for the gradient G of its output, with the bits of the
+/// backward of the tape method `causal`.
+fn cmdCausalgrad(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
+    const usage = "causalgrad q k v g ?-spans lengths?";
+    var a = try causalArgs(it, argv, true, "causalgrad", usage);
+    const n = a.q.shape[0];
+    const dq = try newT(it, a.q.dtype, a.q.dims());
+    const dk = try newT(it, a.q.dtype, a.q.dims());
+    const dv = try newT(it, a.q.dtype, a.v.dims());
+    const work = a.pairs *| (2 * a.dims.d + 2 * a.dims.dv);
+    try charge(it, work *| 2, W.madd);
+    try charge(it, a.pairs *| 2, W.math);
+    const ssize: usize = switch (a.q.dtype) {
+        .f32 => @sizeOf(causal.Stats(f32)),
+        else => @sizeOf(causal.Stats(f64)),
+    };
+    const st = try it.alloc().alignedAlloc(u8, .@"16", @max(n, 1) * ssize);
+    var job: CausalJob = .{ .a = &a, .kind = .rows, .out = .{ dq, dk, dv }, .st = st.ptr, .scratch = &.{}, .rows = n, .parts = 1 };
+    try runCausal(it, &job, work);
+    job.kind = .keys;
+    try runCausal(it, &job, work);
+    for ([_]*Tensor{ dq, dk, dv }) |t| t.plainNans();
+    return list3(it, &.{ dq, dk, dv });
 }
 
 /// tensor rmsnorm X W EPS: each row x of X times r = 1 / sqrt(mean(x * x)

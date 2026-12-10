@@ -627,21 +627,67 @@ proc ::ztcl::tensor::tape::b_xent {T i g} {
     acc $T [lindex $A($i) 0] [mul $gz $s]
 }
 
-# causal Q K V: the causal self-attention of one head, softmax(Q K^T /
-# sqrt(d) + M) V, with Q, K, and V each n by d. M is 0 on and below the
-# diagonal and -Inf above it, so row i reads only the rows 0..i of K and
-# V. Each step is a node of the tape, so the rules of linear, mul, add,
-# softmax, and matmul give the gradients.
-proc ::ztcl::tensor::tape::m_causal {T q k v} {
-    variable masks
+# causal Q K V ?-spans LENGTHS?: the causal self-attention of one head,
+# softmax(Q K^T / sqrt(d) + M) V, with Q, K, and V each n by d (V n by
+# dv). M is 0 on and below the diagonal and -Inf above it, so row i reads
+# only the rows 0..i of K and V. With -spans, the rows are cut into spans
+# of those lengths (the examples of a batch, stacked), and row i reads
+# only the rows of its own span up to i.
+#
+# On the CPU it is one node of the command `causal`, and its backward is
+# `causalgrad`: the same bits as the steps below, with no n by n table.
+# Elsewhere each step is a node of the tape (linear, mul, add, softmax,
+# matmul), and their rules give the gradients.
+proc ::ztcl::tensor::tape::m_causal {T q k v args} {
     set qv [v $T $q]
     lassign [shape $qv] n d
     if {[llength [shape $qv]] != 2 || [shp $T $k] ne [shape $qv] || [lindex [shp $T $v] 0] != $n} {
         return -code error -errorcode {ZTCL TENSOR} "tape causal: Q and K need the same shape {n d}, and V needs n rows"
     }
+    if {[llength $args] == 0} {
+        set spans [list $n]
+    } elseif {[llength $args] == 2 && [lindex $args 0] eq "-spans"} {
+        set spans [lindex $args 1]
+    } else {
+        return -code error -errorcode {TCL WRONGARGS} {wrong # args: should be "tape causal q k v ?-spans lengths?"}
+    }
+    if {[device $qv] eq "cpu"} {
+        return [push $T causal [causal $qv [v $T $k] [v $T $v] -spans $spans] [list $q $k $v] [list $spans]]
+    }
+    if {[llength $spans] == 1 && [lindex $spans 0] == $n} {
+        return [causalSteps $T $q $k $v]
+    }
+    set outs {}; set at 0; set total 0
+    foreach L $spans { incr total $L }
+    if {$total != $n} {
+        return -code error -errorcode {ZTCL TENSOR} "tape causal: the spans have $total rows, and Q has $n"
+    }
+    foreach L $spans {
+        set e [expr {$at + $L - 1}]
+        lappend outs [causalSteps $T [m_rows $T $q $at $e] [m_rows $T $k $at $e] [m_rows $T $v $at $e]]
+        incr at $L
+    }
+    m_concat $T {*}$outs
+}
+
+# The gradients of `causal` in the order of the steps: V, then Q, then K.
+proc ::ztcl::tensor::tape::b_causal {T i g} {
+    namespace upvar $T A A X X R R
+    lassign $A($i) q k v
+    lassign [causalgrad [v $T $q] [v $T $k] [v $T $v] $g -spans [lindex $X($i) 0]] dq dk dv
+    if {$R($v)} { acc $T $v $dv }
+    if {$R($q)} { acc $T $q $dq }
+    if {$R($k)} { acc $T $k $dk }
+}
+
+# The steps of `causal` for one span, as nodes of the tape.
+proc ::ztcl::tensor::tape::causalSteps {T q k v} {
+    variable masks
+    variable maskmax
+    set qv [v $T $q]
+    lassign [shape $qv] n d
     set dt [dtype $qv]
     set key [list $n $dt [device $qv]]
-    variable maskmax
     if {![dict exists $masks $key]} {
         set i [arange $n $dt]
         set up [cast [gt [reshape $i [list 1 $n]] [reshape $i [list $n 1]]] $dt]

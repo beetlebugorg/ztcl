@@ -112,7 +112,8 @@ proc patches {name} { global NP PD; g [list $NP $PD] [string length $name] }
 # UiBatchLoss T P CFG BATCH: the loss of a batch of examples {NAME IDS}
 # in one tape: the rows of all examples are stacked (each example its
 # patches, then its tokens but the last), so each matmul, layernorm, and
-# gelu runs once over the batch. Only the attention is split by example.
+# gelu runs once over the batch, and each head is one causal node with
+# a span for each example.
 # The loss is the mean cross-entropy of all the tokens of the batch.
 proc UiBatchLoss {T P cfg batch} {
     global NP
@@ -139,6 +140,7 @@ proc UiBatchLoss {T P cfg batch} {
         incr r $NP; incr e [expr {$n - 1}]; incr at $L
     }
     set h [$T concat {*}$parts]
+    set lengths [lmap sp $spans { expr {[lindex $sp 1] - [lindex $sp 0] + 1} }]
     set H [dict get $cfg heads]
     for {set l 0} {$l < [dict get $cfg layers]} {incr l} {
         set a [$T layernorm $h [dict get $P l$l.g1] [dict get $P l$l.b1] 1e-5]
@@ -146,12 +148,8 @@ proc UiBatchLoss {T P cfg batch} {
             set q [$T matmul $a [dict get $P l$l.q$j]]
             set k [$T matmul $a [dict get $P l$l.k$j]]
             set v [$T matmul $a [dict get $P l$l.v$j]]
-            set outs {}
-            foreach sp $spans {
-                lassign $sp f t
-                lappend outs [$T causal [$T rows $q $f $t] [$T rows $k $f $t] [$T rows $v $f $t]]
-            }
-            set h [$T add $h [$T matmul [$T concat {*}$outs] [dict get $P l$l.o$j]]]
+            set att [$T causal $q $k $v -spans $lengths]
+            set h [$T add $h [$T matmul $att [dict get $P l$l.o$j]]]
         }
         set h [$T add $h [dict get $P l$l.bo]]
         set a [$T layernorm $h [dict get $P l$l.g2] [dict get $P l$l.b2] 1e-5]
