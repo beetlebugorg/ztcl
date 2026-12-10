@@ -1,0 +1,3 @@
+- **Changed:** the HTML tokenizer reads tag names, attribute names, and unquoted attribute values a run at a time, checks the UTF-8 of its input a vector at a time, and finds a character reference with its `;` in one search. It reads the 1,204 pages of the site at 365 MB/s, and text in Japanese, Russian, and Greek at 1.2 to 1.5 GB/s.
+- **Fixed:** a tag with many attributes took time in the square of their count in the HTML tokenizer: 2.7 seconds for 50,000 attributes. A tag of 16 attributes or more checks for a duplicate name with a hash set.
+- **Changed:** `string first` and `string last` find a needle of up to 64 bytes a vector at a time, with the first and the last byte of the needle as the filter.
