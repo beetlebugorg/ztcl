@@ -21,6 +21,7 @@ The table below is made from the command reference by `tools/refdoc.tcl tables`.
 | [`string range -grapheme`](https://beetlebug.org/ztcl/reference/string/range/#-grapheme) | 1.0.0-beta.1 | Counts FIRST and LAST in grapheme clusters. |
 | [`string reverse -grapheme`](https://beetlebug.org/ztcl/reference/string/reverse/#-grapheme) | 1.0.0-beta.1 | Reverses the order of the grapheme clusters, each with its characters in order. |
 | [`file sync`](https://beetlebug.org/ztcl/reference/file/sync/) | 1.0.0-beta.17 | Flushes a channel and syncs its file, or syncs a folder. |
+| [`interp create -strict`](https://beetlebug.org/ztcl/reference/interp/create/#-strict) | 1.0.0-beta.17 | Hides each command of a capability in a safe child. |
 | [`interp create -meter`](https://beetlebug.org/ztcl/reference/interp/create/#-meter) | 1.0.0-beta.1 | Counts the child in a named meter. |
 
 [//]: # (end extensions)

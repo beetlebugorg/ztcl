@@ -263,8 +263,8 @@ fn create(it: *Interp, name: []const u8, safe: bool, strict: bool, ver: interp.T
 /// The visible commands of a safe interpreter of Tcl 8.6 that a
 /// capability of ztcl gives (`interp create -safe; info commands`).
 pub const tcl_visible = std.StaticStringMap(void).initComptime(.{
-    .{"chan"}, .{"close"}, .{"eof"}, .{"fblocked"}, .{"fcopy"}, .{"flush"}, .{"gets"}, .{"read"}, .{"seek"}, .{"tell"},
-    .{"clock"}, .{"time"}, .{"pid"}, .{"interp"}, .{"after"}, .{"update"}, .{"vwait"}, .{"fileevent"}, .{"package"},
+    .{"chan"},  .{"close"}, .{"eof"}, .{"fblocked"}, .{"fcopy"}, .{"flush"},  .{"gets"},  .{"read"},      .{"seek"},    .{"tell"},
+    .{"clock"}, .{"time"},  .{"pid"}, .{"interp"},   .{"after"}, .{"update"}, .{"vwait"}, .{"fileevent"}, .{"package"},
 });
 
 /// The hidden commands of a safe interpreter of Tcl 8.6
@@ -278,9 +278,9 @@ const tcl_hidden = std.StaticStringMap(void).initComptime(.{
 /// `tcl:file:NAME`. The others (`channels`, `join`, `pathtype`,
 /// `separator`, `split`, `system`) read no file.
 pub const file_hidden = [_][]const u8{
-    "atime",      "attributes", "copy",     "delete", "dirname",   "executable", "exists",   "extension", "isdirectory", "isfile",
-    "link",       "lstat",      "mkdir",    "mtime",  "nativename", "normalize", "owned",    "readable",  "readlink",    "rename",
-    "rootname",   "size",       "stat",     "tail",   "tempfile",  "type",       "volumes",  "writable",
+    "atime",    "attributes", "copy",  "delete", "dirname",    "executable", "exists",  "extension", "isdirectory", "isfile",
+    "link",     "lstat",      "mkdir", "mtime",  "nativename", "normalize",  "owned",   "readable",  "readlink",    "rename",
+    "rootname", "size",       "stat",  "tail",   "tempfile",   "type",       "volumes", "writable",
 };
 
 pub fn fileHidden(sub: []const u8) bool {
