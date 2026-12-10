@@ -20,6 +20,12 @@ const Document = @import("doc.zig").Document;
 const Object = obj.Object;
 
 const max_depth = 16;
+/// The objects that one call of `visible` reads at most. References can
+/// share an expression, so a depth of 16 alone lets a small file ask for
+/// 100^16 steps: past the budget the content is visible.
+const max_steps = 4096;
+
+const Budget = error{Budget};
 
 pub const Config = struct {
     base_on: bool = true,
@@ -49,11 +55,13 @@ pub const Config = struct {
     /// Whether the content of `o`, an OCG or an OCMD (or a reference to
     /// one), is visible.
     pub fn visible(cfg: Config, d: *Document, o: Object) bool {
-        return cfg.eval(d, o, 0);
+        var left: u32 = max_steps;
+        return cfg.eval(d, o, 0, &left) catch true;
     }
 
-    fn eval(cfg: Config, d: *Document, o: Object, depth: usize) bool {
+    fn eval(cfg: Config, d: *Document, o: Object, depth: usize, left: *u32) Budget!bool {
         if (depth > max_depth) return true;
+        try step(left);
         const x = d.resolve(o);
         const dict = x.dictOf() orelse return true;
         const ty = d.resolve(dict.get("Type") orelse Object.null);
@@ -61,7 +69,7 @@ pub const Config = struct {
         if (!ty.isName("OCMD")) return true;
         if (dict.get("VE")) |ve| {
             const v = d.resolve(ve);
-            if (v == .array and v.array.len > 0) return cfg.expr(d, ve, depth + 1);
+            if (v == .array and v.array.len > 0) return cfg.expr(d, ve, depth + 1, left);
         }
         const p = d.resolve(dict.get("P") orelse Object.null);
         const all = p.isName("AllOn") or p.isName("AllOff");
@@ -73,6 +81,7 @@ pub const Config = struct {
         var count: usize = 0;
         for (list) |g| {
             if (g != .ref) continue;
+            try step(left);
             const gd = d.resolve(g).dictOf() orelse continue;
             if (!d.resolve(gd.get("Type") orelse Object.null).isName("OCG")) continue;
             count += 1;
@@ -85,8 +94,9 @@ pub const Config = struct {
 
     /// A visibility expression: an OCG, or an array of And, Or, or Not
     /// and its operands.
-    fn expr(cfg: Config, d: *Document, o: Object, depth: usize) bool {
+    fn expr(cfg: Config, d: *Document, o: Object, depth: usize, left: *u32) Budget!bool {
         if (depth > max_depth) return true;
+        try step(left);
         const x = d.resolve(o);
         if (x != .array) {
             if (o == .ref) return cfg.groupOn(o.ref.num);
@@ -95,18 +105,23 @@ pub const Config = struct {
         if (x.array.len == 0) return true;
         const op = d.resolve(x.array[0]);
         const args = x.array[1..];
-        if (op.isName("Not")) return if (args.len >= 1) !cfg.expr(d, args[0], depth + 1) else true;
+        if (op.isName("Not")) return if (args.len >= 1) !(try cfg.expr(d, args[0], depth + 1, left)) else true;
         if (op.isName("And")) {
-            for (args) |a| if (!cfg.expr(d, a, depth + 1)) return false;
+            for (args) |a| if (!(try cfg.expr(d, a, depth + 1, left))) return false;
             return true;
         }
         if (op.isName("Or")) {
-            for (args) |a| if (cfg.expr(d, a, depth + 1)) return true;
+            for (args) |a| if (try cfg.expr(d, a, depth + 1, left)) return true;
             return args.len == 0;
         }
         return true;
     }
 };
+
+fn step(left: *u32) Budget!void {
+    if (left.* == 0) return error.Budget;
+    left.* -= 1;
+}
 
 fn refs(d: *Document, a: std.mem.Allocator, o: ?Object) error{OutOfMemory}![]const u32 {
     const x = d.resolve(o orelse return &.{});
