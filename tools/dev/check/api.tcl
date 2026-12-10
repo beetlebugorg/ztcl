@@ -273,7 +273,9 @@ proc dev::ck::vectors {out} {
 proc dev::ck::main {name body} {
     variable failed
     cd [dev::path]
-    if {[catch {namespace eval ::dev::ck $body} msg opts]} {
+    # A body that ends with return, such as a skip, gives code 2 and no
+    # -errorcode: it is no failure.
+    if {[catch {namespace eval ::dev::ck $body} msg opts] == 1} {
         if {[dict get $opts -errorcode] ne "DEVFAIL"} {
             puts [dict get $opts -errorinfo]
             record fail [string range [lindex [split $msg \n] 0] 0 119]
