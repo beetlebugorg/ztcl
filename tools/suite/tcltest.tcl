@@ -92,6 +92,10 @@ proc tcltest::testConstraint {name args} {
     # these tests pass (ztcl#634). So the constraint stays false, and the
     # tests count as skipped with the bucket design.
     if {$name eq "memory"} { return 0 }
+    # The tests with notWsl are unix tests of the permissions of files.
+    # tclsh skips them on Windows, so on a Windows host they stay off
+    # here too, where `unix` is on.
+    if {$name eq "notWsl" && [info exists ::tt_host] && $::tt_host eq "windows"} { return 0 }
     if {[llength $args] > 0} {
         set tt_cons($name) [lindex $args 0]
     }
