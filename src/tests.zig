@@ -5164,3 +5164,24 @@ test "source applies the code of a return, file attributes checks the value firs
     ));
     try std.testing.expectEqualStrings("3 {Silly result} 1 {} {Simulated stuff\n    invoked from within\n\"source s2\"} {a b c} up 1 {could not set group for file \"nope\": group \"foozzz\" does not exist} 1 {could not set permissions for file \"nope\": no such file or directory} 00472 040751 /h/a*b /h/a*b/", got);
 }
+
+test "background error with no event capability: bgerror runs (ztk#1545)" {
+    // A callback of another capability, such as the accept command of
+    // `socket -server`, can fail with no `::tcl::Bgerror`.
+    var it: tcl.Interp = undefined;
+    try it.init(std.testing.allocator);
+    defer it.deinit();
+    try std.testing.expect(it.findCommand("::tcl::Bgerror") == null);
+    it.event_host = .{ .now = bgNow, .sleep = bgSleep };
+    _ = try it.eval("proc bgerror {m} {set ::got [list $m $::errorCode]}");
+    const c = try @import("cmds.zig").runCaught(&it, it.scriptOfText("error boom {} {X Y}"));
+    try tcl.event.background(&it, c);
+    _ = try tcl.event.doOne(&it, false, false);
+    try std.testing.expectEqualStrings("boom {X Y}", try it.str(try it.eval("set ::got")));
+}
+
+fn bgNow(_: ?*anyopaque) i64 {
+    return 0;
+}
+
+fn bgSleep(_: ?*anyopaque, _: i64) void {}
