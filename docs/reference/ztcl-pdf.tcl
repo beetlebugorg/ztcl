@@ -1252,9 +1252,9 @@ command ztcl::pdf {
         synopsis {ztcl::pdf display DOC PAGE ?-annotations BOOLEAN?}
         summary {Gives the display list of a page: each fill, stroke, image, and glyph that a viewer draws, in order.}
         description {
-            Reads the content of the page as a viewer draws it, with the graphics state, the forms, and the appearances of the annotations, and gives what it paints with no pixels. The result is a dict with the keys `items` and `clips`.
+            Reads the content of the page as a viewer draws it, with the graphics state, the forms, and the appearances of the annotations, and gives what it paints with no pixels. The result is a dict with the keys `items`, `clips`, and `groups`.
 
-            Each item is a dict with the key `type` and its own keys, and the keys `color` (the color as `#rrggbb`), `alpha` (its opacity from 0 to 1), `blend` (the blend mode of PDF, such as `Normal` or `Multiply`), and `clip` (the clip that holds it, from 1, or 0 for none). The points are in points from the lower-left corner of the media box, as the boxes of `pageinfo` are, with the transforms of the content applied. A path is SVG path data with `M`, `L`, `C`, and `Z`, as for `path`.
+            Each item is a dict with the key `type` and its own keys, and the keys `color` (the color as `#rrggbb`), `alpha` (its opacity from 0 to 1), `blend` (the blend mode of PDF, such as `Normal` or `Multiply`), `clip` (the clip that holds it, from 1, or 0 for none), `group` (the innermost group that holds it, from 1, or 0 for the page), and `smask` (the group of its soft mask, or 0 for none). The points are in points from the lower-left corner of the media box, as the boxes of `pageinfo` are, with the transforms of the content applied. A path is SVG path data with `M`, `L`, `C`, and `Z`, as for `path`.
 
             - `fill`: `path`, and `rule` (`nonzero` or `evenodd`).
             - `stroke`: `path`, `width`, `cap`, `join`, `miter`, `dash`, and `phase`. The width and the dashes are in points of the page: the width of the content times the scale of its transform.
@@ -1262,12 +1262,21 @@ command ztcl::pdf {
             - `glyph`: `font`, the name of the font with no subset tag; `object`, the reference of the font dictionary; `code`, the code of the glyph in the font; `text`, its text; `matrix`, the transform of a glyph of size 1 to the page; `mode`, the render mode of `Tr` (0 fills, 1 strokes, 2 does both, and 4 to 6 also clip); and `path`, the outline of the glyph on the page as SVG path data, from the TrueType, CFF, or Type 1 program of the font, or empty for a font with no program in the file.
 
             - `shading`: `kind` (`function`, `axial`, `radial`, `triangles`, or `patches`), `matrix` (the space of the shading to the page), and `background` (a color, or empty). An axial or a radial shading has `coords` (`x0 y0 x1 y1`, or `x0 y0 r0 x1 y1 r1` of two circles), `extend` (two booleans for the ends), and `stops`, a list of t from 0 to 1 and its color. A function shading has `domain` (`x0 x1 y0 y1`) and `grid`, 16 rows of 16 colors from y0. A mesh has `triangles`, each the 6 numbers of its corners on the page and their 3 colors, or `patches`, each the 32 numbers of its 4 by 4 points on the page, row by row, and the colors of the corners p00, p03, p33, and p30. `sh` gives a shading in the current clip, and a fill with a shading pattern gives a clip of its path with the shading in it.
+            - `pattern`: a fill with a tiling pattern, in a clip of its path. `cell` is the group of the items of one tile, which repeats to fill the clip.
 
             Each clip is a dict with `parent` (the clip around it, from 1, or 0 for none), `path`, and `rule`. An item shows only inside its clip and each parent of it. A form clips to its box.
 
-            The colors of DeviceGray, DeviceRGB, DeviceCMYK, ICCBased, Indexed, CalGray, CalRGB, and Lab become RGB. A Separation or a DeviceN color goes through its tint transform to its alternate space. A tiling pattern is mid gray.
+            Each group is a dict with `kind` and `parent` (the group around it, from 1, or 0 for the page), and the keys of its kind:
+
+            - `transparency`: a form with a transparency group, which paints as one object. `isolated` and `knockout` are 0 or 1, and `alpha`, `blend`, and `smask` apply to the group as a whole: its items start with none of them.
+            - `luminosity` or `alpha`: a soft mask, from the brightness or the opacity of its items, with `backdrop`, the color of a luminosity mask where its items do not paint. An item with the mask in `smask` shows as much as the mask at each point.
+            - `tiling`: the cell of a tiling pattern, with `matrix` (the space of the pattern to the page), `bbox` (the box of a tile), and `xstep` and `ystep` (the step from tile to tile in the space of the pattern). The cell of an uncolored pattern paints with the color of its fill.
+
+            The items of a mask and of a cell show only through the item that names them.
+
+            The colors of DeviceGray, DeviceRGB, DeviceCMYK, ICCBased, Indexed, CalGray, CalRGB, and Lab become RGB. A Separation or a DeviceN color goes through its tint transform to its alternate space. A stroke or text with a pattern is mid gray.
         }
-        returns {A dict with the keys `items` and `clips`.}
+        returns {A dict with the keys `items`, `clips`, and `groups`.}
         see {{ztcl::pdf extract} {ztcl::pdf pageinfo}}
         argument DOC {
             type handle
@@ -1282,6 +1291,7 @@ command ztcl::pdf {
         example {string range [dict get [lindex [dict get [ztcl::pdf display $rd 1] items] 0] path] 0 0} M -note {The outline of the F, from the TrueType font of the file.}
         example {dict get [lindex [dict get [ztcl::pdf display $rd 1] items] 11] color} {#0000ff}
         example {set g [ztcl::pdf create]; set p [ztcl::pdf page $g 200 100]; ztcl::pdf path $g $p {M 0 0 h 200 v 100 h -200 z} -paint [ztcl::pdf shading $g -coords {0 0 200 0} -stops {0 {1 0 0} 1 {0 0 1}}]; set it [lindex [dict get [ztcl::pdf display [ztcl::pdf open [ztcl::pdf bytes $g]] 1] items] 0]; list [dict get $it kind] [dict get $it stops] [dict get $it clip]} {axial {0 #ff0000 1 #0000ff} 1} -note {A gradient of `path -paint`: the shading in the clip of its path.}
+        example {set g [ztcl::pdf create]; set p [ztcl::pdf page $g 200 100]; ztcl::pdf save $g $p; ztcl::pdf mask $g $p begin; ztcl::pdf rect $g $p 0 0 100 100 -fill {1 1 1}; ztcl::pdf mask $g $p end; ztcl::pdf group $g $p begin -opacity 0.5; ztcl::pdf rect $g $p 0 0 50 50 -fill {1 0 0}; ztcl::pdf group $g $p end; ztcl::pdf restore $g $p; set l [ztcl::pdf display [ztcl::pdf open [ztcl::pdf bytes $g]] 1]; list [lmap x [dict get $l groups] {dict get $x kind}] [lmap x [dict get $l items] {dict get $x group}]} {{luminosity transparency} {1 2}} -note {The mask is a group of its own with the white square, and the group of `group` holds the red square.}
         error {ztcl::pdf display $rd 9} {there is no page 9: the document has 2 pages} {ZTCL PDF INDEX}
         error {ztcl::pdf display $rd} {wrong # args: should be "ztcl::pdf display doc page ?-annotations bool?"} {TCL WRONGARGS}
         option -annotations {
