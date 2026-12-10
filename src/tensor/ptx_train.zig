@@ -57,10 +57,13 @@ pub fn write(o: *Writer) Writer.Error!void {
         try rowKernel(o, dt, .layernorm);
         try rowKernel(o, dt, .sum);
         try rowKernel(o, dt, .mean);
-        try adam(o, dt);
+        try adam(o, dt, false);
+        try adam(o, dt, true);
         try sgd(o, dt);
         try colsum(o, dt);
     }
+    try adamf(o);
+    inline for (.{ .{ DT.f32, DT.f64 }, .{ DT.f64, DT.f32 }, .{ DT.i32, DT.f32 }, .{ DT.i32, DT.f64 } }) |pr| try castKernel(o, pr[0], pr[1]);
     inline for (.{ DT.f32, DT.f64, DT.i32 }) |dt| {
         inline for (.{ Red.sumt, Red.sum, Red.mean, Red.max, Red.min, Red.copy }) |k| try reduce(o, dt, k);
         try pick(o, dt);
@@ -719,9 +722,11 @@ fn onehot(o: *Writer, dt: DT) Writer.Error!void {
     try o.writeAll("    ld.param.u64 %rd2, [pi];\n    ld.param.u64 %rd3, [po];\n    ld.param.u32 %r3, [pn];\n    ld.param.u32 %r9, [pcols];\n");
     try ptx.loopHead(o);
     try at(o, 5, 2, "%r1", 4);
-    try o.writeAll("    ld.global.u32 %r10, [%rd5];\n    mad.lo.u32 %r11, %r1, %r9, %r10;\n");
+    // An index outside 0..cols-1 (only from an index on the GPU in a
+    // capture, which the host can not check) writes nothing.
+    try o.writeAll("    ld.global.u32 %r10, [%rd5];\n    setp.lt.u32 %p2, %r10, %r9;\n    mad.lo.u32 %r11, %r1, %r9, %r10;\n");
     try at(o, 7, 3, "%r11", es);
-    try o.print("    mov.{s} %x1, {s};\n    st.global.{s} [%rd7], %x1;\n", .{ ptx.ty(dt), ptx.imm(dt, 1), m });
+    try o.print("    mov.{s} %x1, {s};\n    @%p2 st.global.{s} [%rd7], %x1;\n", .{ ptx.ty(dt), ptx.imm(dt, 1), m });
     try ptx.loopTail(o);
 }
 
@@ -769,10 +774,17 @@ fn ungather(o: *Writer, dt: DT) Writer.Error!void {
 }
 
 /// The f64 options of `adam`: lr, b1, b2, eps, decay, c1, c2.
-fn adam(o: *Writer, dt: DT) Writer.Error!void {
+/// adam_T takes its 7 f64 (lr, beta1, beta2, eps, decay, and the two
+/// bias corrections) as a parameter; adamd_T reads them from the device
+/// address pf, where `adamf` wrote them, for a graph whose step changes.
+fn adam(o: *Writer, dt: DT, dev: bool) Writer.Error!void {
     const m = ptx.mem(dt);
     const es = ptx.size(dt);
-    try o.print(".visible .entry adam_{s}(.param .u64 pp, .param .u64 pg, .param .u64 pm, .param .u64 pv, .param .u64 ppo, .param .u64 pmo, .param .u64 pvo, .param .u32 pn, .param .align 8 .b8 pf[56])\n{{\n", .{@tagName(dt)});
+    if (dev) {
+        try o.print(".visible .entry adamd_{s}(.param .u64 pp, .param .u64 pg, .param .u64 pm, .param .u64 pv, .param .u64 ppo, .param .u64 pmo, .param .u64 pvo, .param .u32 pn, .param .u64 pf)\n{{\n", .{@tagName(dt)});
+    } else {
+        try o.print(".visible .entry adam_{s}(.param .u64 pp, .param .u64 pg, .param .u64 pm, .param .u64 pv, .param .u64 ppo, .param .u64 pmo, .param .u64 pvo, .param .u32 pn, .param .align 8 .b8 pf[56])\n{{\n", .{@tagName(dt)});
+    }
     try regs(o, dt);
     try o.writeAll(
         \\    ld.param.u64 %rd10, [pp];
@@ -783,13 +795,15 @@ fn adam(o: *Writer, dt: DT) Writer.Error!void {
         \\    ld.param.u64 %rd15, [pmo];
         \\    ld.param.u64 %rd16, [pvo];
         \\    ld.param.u32 %r3, [pn];
-        \\    ld.param.f64 %d20, [pf];
-        \\    ld.param.f64 %d21, [pf+8];
-        \\    ld.param.f64 %d22, [pf+16];
-        \\    ld.param.f64 %d23, [pf+24];
-        \\    ld.param.f64 %d24, [pf+32];
-        \\    ld.param.f64 %d25, [pf+40];
-        \\    ld.param.f64 %d26, [pf+48];
+        \\
+    );
+    if (dev) {
+        try o.writeAll("    ld.param.u64 %rd17, [pf];\n    cvta.to.global.u64 %rd17, %rd17;\n");
+        inline for (0..7) |k| try o.print("    ld.global.f64 %d{d}, [%rd17+{d}];\n", .{ 20 + k, 8 * k });
+    } else {
+        inline for (0..7) |k| try o.print("    ld.param.f64 %d{d}, [pf+{d}];\n", .{ 20 + k, 8 * k });
+    }
+    try o.writeAll(
         \\    sub.rn.f64 %d27, 0d3FF0000000000000, %d21;
         \\    sub.rn.f64 %d28, 0d3FF0000000000000, %d22;
         \\    mul.rn.f64 %d29, %d20, %d24;
@@ -839,6 +853,139 @@ fn adam(o: *Writer, dt: DT) Writer.Error!void {
         \\
     , .{ m, m, m });
     try ptx.loopTail(o);
+}
+
+/// cast_F_T: each element converted as `kernels.cast` does: f32 to f64
+/// exact, f64 to f32 and i32 to a float rounded to nearest even, and a
+/// NaN made the NaN of `std.math.nan` (`Tensor.plainNans`).
+fn castKernel(o: *Writer, f: DT, t: DT) Writer.Error!void {
+    try o.print(".visible .entry cast_{s}_{s}(.param .u64 pa, .param .u64 po, .param .u32 pn)\n{{\n", .{ @tagName(f), @tagName(t) });
+    try regs(o, .f64);
+    try o.writeAll("    .reg .f32 %f<4>;\n    ld.param.u64 %rd1, [pa];\n    ld.param.u64 %rd3, [po];\n    ld.param.u32 %r3, [pn];\n");
+    try ptx.loopHead(o);
+    try at(o, 5, 1, "%r1", ptx.size(f));
+    try at(o, 7, 3, "%r1", ptx.size(t));
+    switch (f) {
+        .f32 => try o.writeAll("    ld.global.f32 %f1, [%rd5];\n    cvt.f64.f32 %d1, %f1;\n    testp.notanumber.f64 %p2, %d1;\n    @%p2 mov.f64 %d1, 0d7FF8000000000000;\n    st.global.f64 [%rd7], %d1;\n"),
+        .f64 => try o.writeAll("    ld.global.f64 %d1, [%rd5];\n    cvt.rn.f32.f64 %f1, %d1;\n    testp.notanumber.f32 %p2, %f1;\n    @%p2 mov.f32 %f1, 0f7FC00000;\n    st.global.f32 [%rd7], %f1;\n"),
+        .i32 => if (t == .f32)
+            try o.writeAll("    ld.global.s32 %r10, [%rd5];\n    cvt.rn.f32.s32 %f1, %r10;\n    st.global.f32 [%rd7], %f1;\n")
+        else
+            try o.writeAll("    ld.global.s32 %r10, [%rd5];\n    cvt.rn.f64.s32 %d1, %r10;\n    st.global.f64 [%rd7], %d1;\n"),
+    }
+    try ptx.loopTail(o);
+}
+
+/// adamf: one thread writes the 7 f64 of adamd at pout: lr (pf[0], or
+/// the tensor at plr: plrdt 1 f32, 2 f64), beta1, beta2, eps, decay, and
+/// 1 / (1 - beta^t) for each beta, with t the i32 at pstep (or pstepc
+/// when pstep is 0). beta^t follows `std.math.pow` of an integer power:
+/// the squares of the significand of frexp, each `.rn`, with the
+/// exponent apart, and a scale at the end. A power below 2^-1000 gives 0,
+/// as 1 - p is then 1 in f64 for each p of that size.
+fn adamf(o: *Writer) Writer.Error!void {
+    try o.writeAll(
+        \\.visible .entry adamf(.param .u64 pout, .param .u64 plr, .param .u32 plrdt, .param .u64 pstep, .param .u32 pstepc, .param .align 8 .b8 pf[40])
+        \\{
+        \\    .reg .pred %p<8>;
+        \\    .reg .b32 %r<24>;
+        \\    .reg .b64 %rd<16>;
+        \\    .reg .f64 %d<24>;
+        \\    .reg .f32 %f1;
+        \\    ld.param.u64 %rd1, [pout];
+        \\    ld.param.u64 %rd2, [plr];
+        \\    ld.param.u32 %r1, [plrdt];
+        \\    ld.param.u64 %rd3, [pstep];
+        \\    ld.param.u32 %r2, [pstepc];
+        \\    cvta.to.global.u64 %rd1, %rd1;
+        \\    ld.param.f64 %d1, [pf];
+        \\    ld.param.f64 %d2, [pf+8];
+        \\    ld.param.f64 %d3, [pf+16];
+        \\    ld.param.f64 %d4, [pf+24];
+        \\    ld.param.f64 %d5, [pf+32];
+        \\    setp.eq.u32 %p1, %r1, 1;
+        \\    setp.eq.u32 %p2, %r1, 2;
+        \\    cvta.to.global.u64 %rd2, %rd2;
+        \\    @%p1 ld.global.f32 %f1, [%rd2];
+        \\    @%p1 cvt.f64.f32 %d1, %f1;
+        \\    @%p2 ld.global.f64 %d1, [%rd2];
+        \\    setp.ne.u64 %p3, %rd3, 0;
+        \\    cvta.to.global.u64 %rd3, %rd3;
+        \\    @%p3 ld.global.u32 %r2, [%rd3];
+        \\
+    );
+    try powInt(o, "%d2", "%d10", "A");
+    try powInt(o, "%d3", "%d11", "B");
+    try o.writeAll(
+        \\    sub.rn.f64 %d10, 0d3FF0000000000000, %d10;
+        \\    div.rn.f64 %d10, 0d3FF0000000000000, %d10;
+        \\    sub.rn.f64 %d11, 0d3FF0000000000000, %d11;
+        \\    div.rn.f64 %d11, 0d3FF0000000000000, %d11;
+        \\    st.global.f64 [%rd1], %d1;
+        \\    st.global.f64 [%rd1+8], %d2;
+        \\    st.global.f64 [%rd1+16], %d3;
+        \\    st.global.f64 [%rd1+24], %d4;
+        \\    st.global.f64 [%rd1+32], %d5;
+        \\    st.global.f64 [%rd1+40], %d10;
+        \\    st.global.f64 [%rd1+48], %d11;
+        \\    ret;
+        \\}
+        \\
+        \\
+    );
+}
+
+/// out = x^t for the i32 t in %r2 (see `adamf`). Uses %r10-%r16,
+/// %rd10-%rd12, %d12-%d15, and %p4-%p7.
+fn powInt(o: *Writer, x: []const u8, out: []const u8, l: []const u8) Writer.Error!void {
+    try o.print(
+        \\    mov.b64 %rd10, {s};
+        \\    shr.u64 %rd11, %rd10, 52;
+        \\    cvt.u32.u64 %r10, %rd11;
+        \\    and.b32 %r10, %r10, 2047;
+        \\    sub.s32 %r11, %r10, 1022;
+        \\    and.b64 %rd10, %rd10, 0x800FFFFFFFFFFFFF;
+        \\    or.b64 %rd10, %rd10, 0x3FE0000000000000;
+        \\    mov.b64 %d12, %rd10;
+        \\    setp.eq.u32 %p4, %r10, 0;
+        \\    @%p4 mov.f64 %d12, 0d0000000000000000;
+        \\    @%p4 mov.s32 %r11, 0;
+        \\    mov.f64 %d13, 0d3FF0000000000000;
+        \\    mov.s32 %r12, 0;
+        \\    mov.s32 %r13, %r2;
+        \\POW{s}:
+        \\    setp.eq.s32 %p4, %r13, 0;
+        \\    @%p4 bra POWEND{s};
+        \\    setp.lt.s32 %p4, %r11, -4096;
+        \\    setp.gt.s32 %p5, %r11, 4096;
+        \\    or.pred %p4, %p4, %p5;
+        \\    @%p4 add.s32 %r12, %r12, %r11;
+        \\    @%p4 bra POWEND{s};
+        \\    and.b32 %r14, %r13, 1;
+        \\    setp.eq.u32 %p4, %r14, 1;
+        \\    @%p4 mul.rn.f64 %d13, %d13, %d12;
+        \\    @%p4 add.s32 %r12, %r12, %r11;
+        \\    mul.rn.f64 %d12, %d12, %d12;
+        \\    shl.b32 %r11, %r11, 1;
+        \\    setp.lt.f64 %p4, %d12, 0d3FE0000000000000;
+        \\    @%p4 add.rn.f64 %d12, %d12, %d12;
+        \\    @%p4 sub.s32 %r11, %r11, 1;
+        \\    shr.s32 %r13, %r13, 1;
+        \\    bra POW{s};
+        \\POWEND{s}:
+        \\    add.s32 %r15, %r12, 1023;
+        \\    max.s32 %r15, %r15, 23;
+        \\    min.s32 %r15, %r15, 2023;
+        \\    cvt.u64.u32 %rd12, %r15;
+        \\    shl.b64 %rd12, %rd12, 52;
+        \\    mov.b64 %d14, %rd12;
+        \\    mul.rn.f64 {s}, %d13, %d14;
+        \\    setp.lt.s32 %p4, %r12, -1000;
+        \\    @%p4 mov.f64 {s}, 0d0000000000000000;
+        \\    setp.gt.s32 %p4, %r12, 1000;
+        \\    @%p4 mov.f64 {s}, 0d7FF0000000000000;
+        \\
+    , .{ x, l, l, l, l, l, out, out, out });
 }
 
 /// The f64 options of `sgd`: lr, mu, decay, nesterov (0 or 1).
