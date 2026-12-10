@@ -215,3 +215,19 @@ test "ztcl::gc and ztcl::meter take a unique prefix and name an unknown word in 
     try testing.expectEqualStrings("{unknown or ambiguous subcommand \"r\": must be create, delete, get, list, pubkey, record, reset, run, or verify} {TCL LOOKUP SUBCOMMAND r}", try evalStr(&it, "catch {ztcl::meter r x} m o; list $m [dict get $o -errorcode]"));
     try testing.expectEqualStrings("x", try evalStr(&it, "ztcl::meter cr x"));
 }
+
+test "tcl::pkgconfig: list, get, prefixes, counts, and the code of a bad key" {
+    var it: tcl.Interp = undefined;
+    try host(&it, false);
+    defer it.deinit();
+    try testing.expectEqualStrings("1", try evalStr(&it, "expr {\"threaded\" in [::tcl::pkgconfig list]}"));
+    try testing.expectEqualStrings("1", try evalStr(&it, "::tcl::pkgconfig get threaded"));
+    try testing.expectEqualStrings("1", try evalStr(&it, "string equal [::tcl::pkgconfig l] [::tcl::pkgconfig list]"));
+    try testing.expectEqualStrings("1", try evalStr(&it, "::tcl::pkgconfig g threaded"));
+    try testing.expectEqualStrings("wrong # args: should be \"::tcl::pkgconfig list\"", try evalStr(&it, "catch {::tcl::pkgconfig list a} m; set m"));
+    try testing.expectEqualStrings("wrong # args: should be \"::tcl::pkgconfig subcommand ?arg?\"", try evalStr(&it, "catch {::tcl::pkgconfig get a b} m; set m"));
+    try testing.expectEqualStrings("wrong # args: should be \"::tcl::pkgconfig get key\"", try evalStr(&it, "catch {::tcl::pkgconfig get} m; set m"));
+    try testing.expectEqualStrings("wrong # args: should be \"::tcl::pkgconfig subcommand ?arg?\"", try evalStr(&it, "catch {::tcl::pkgconfig} m; set m"));
+    try testing.expectEqualStrings("bad subcommand \"x\": must be get or list", try evalStr(&it, "catch {::tcl::pkgconfig x} m; set m"));
+    try testing.expectEqualStrings("{key not known} {TCL LOOKUP CONFIG nope}", try evalStr(&it, "catch {::tcl::pkgconfig get nope} m o; list $m [dict get $o -errorcode]"));
+}
