@@ -567,13 +567,26 @@ fn envOf(env: []const [:0]const u8, name: []const u8) ?[]const u8 {
 /// `\`, or `:` is a host path, or a file of `allow_root`. A bare name
 /// goes through the `PATH` of the embedder.
 pub fn resolve(it: *Interp, word: []const u8) Error![]const u8 {
+    return (try find(it, word)).run;
+}
+
+/// A program that `find` found: `run` is the final path, the one that
+/// runs and that the checks saw, and `shown` is the path before links,
+/// the first word of the command line of the program.
+pub const Found = struct { run: []const u8, shown: []const u8 };
+
+/// Finds the program `word`. A link keeps its own name in the command
+/// line, as in Tcl: a link `tclsh8.6` to ztcl.exe acts as tclsh8.6.
+pub fn find(it: *Interp, word: []const u8) Error!Found {
     const a = it.alloc();
     if (hasSep(word)) {
-        if (try rootProgram(it, word)) |p| return p;
+        if (try rootProgram(it, word)) |p| return .{ .run = p, .shown = p };
         if (!isFull(word)) return denied(it, word, "a program path must be a full path or a bare name");
         const p = (try canonical(a, word)) orelse return cannotRun(it, word, .NOENT);
         if (!try isFile(a, p)) return cannotRun(it, word, .NOENT);
-        return checked(it, word, p);
+        const shown = try a.dupe(u8, word);
+        std.mem.replaceScalar(u8, shown, '/', '\\');
+        return .{ .run = try checked(it, word, p), .shown = shown };
     }
     var sysdir: [261]u16 = undefined;
     const sn = GetSystemDirectoryW(&sysdir, sysdir.len);
@@ -596,9 +609,10 @@ pub fn resolve(it: *Interp, word: []const u8) Error![]const u8 {
         if (dir.len == 0 or !isFull(dir)) continue;
         const sep: []const u8 = if (dir[dir.len - 1] == '\\' or dir[dir.len - 1] == '/') "" else "\\";
         for (exts.items) |e| {
-            const p = (try canonical(a, try std.mem.concat(a, u8, &.{ dir, sep, word, e }))) orelse continue;
+            const shown = try std.mem.concat(a, u8, &.{ dir, sep, word, e });
+            const p = (try canonical(a, shown)) orelse continue;
             if (!try isFile(a, p)) continue;
-            return checked(it, word, p);
+            return .{ .run = try checked(it, word, p), .shown = shown };
         }
     }
     return cannotRun(it, word, .NOENT);
@@ -728,10 +742,11 @@ const Started = struct {
 };
 
 /// Starts one program in the job with its three handles.
-fn spawn(it: *Interp, job: HANDLE, prog: []const u8, words: []const []const u8, env: []u16, cwd: ?[:0]const u16, hin: HANDLE, hout: HANDLE, herr: HANDLE) Error!PROCESS_INFORMATION {
+fn spawn(it: *Interp, job: HANDLE, found: Found, words: []const []const u8, env: []u16, cwd: ?[:0]const u16, hin: HANDLE, hout: HANDLE, herr: HANDLE) Error!PROCESS_INFORMATION {
     const a = it.alloc();
+    const prog = found.run;
     var argv = try a.dupe([]const u8, words);
-    argv[0] = prog;
+    argv[0] = found.shown;
     const line = try wide(a, try commandLine(a, argv));
     // stderr on the handle of stdout (`2>@1`, `>&`) gets a handle of its
     // own, as in tclsh: a child that closes one of them keeps the other
@@ -876,11 +891,11 @@ fn start(it: *Interp, plan: *Plan, want_out: bool, want_in: bool) Error!Started 
     defer it.exec_host.env = saved_env;
     const count = plan.cmds.items.len;
     // The checks and the paths come before the first process.
-    const progs = try a.alloc([]const u8, count);
+    const progs = try a.alloc(Found, count);
     for (plan.cmds.items, 0..) |c, k| {
         const word = c.words.items[0];
         try noTilde(it, word);
-        progs[k] = try resolve(it, word);
+        progs[k] = try find(it, word);
     }
     const env = try envBlockOf(a, it.exec_host.env);
     // The working folder: the current folder of `file`.
