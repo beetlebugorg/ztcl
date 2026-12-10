@@ -631,10 +631,11 @@ fn isAscii(s: []const u8) bool {
 pub fn concat(it: *Interp, args: []const Value) Error![]const u8 {
     var out: std.ArrayList(u8) = .empty;
     for (args) |v| {
-        var s = value.trimSpace(try it.str(v));
+        // One call of it.str: a second call can return another buffer.
+        const raw = try it.str(v);
+        var s = value.trimSpace(raw);
         if (s.len == 0) continue;
         // A space after a backslash at the end stays: one space is kept.
-        const raw = try it.str(v);
         const end = @intFromPtr(s.ptr) - @intFromPtr(raw.ptr) + s.len;
         if (s[s.len - 1] == '\\' and end < raw.len) s = raw[@intFromPtr(s.ptr) - @intFromPtr(raw.ptr) ..][0 .. s.len + 1];
         if (out.items.len > 0) try out.append(it.alloc(), ' ');
