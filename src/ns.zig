@@ -116,6 +116,12 @@ fn ensembleOf(it: *Interp, name: []const u8) ?*Ensemble {
 fn ensembleFor(it: *Interp, name: []const u8, own: bool) Error!?*Ensemble {
     if (ensembleOf(it, name)) |e| return e;
     const c = it.findCommand(name) orelse return null;
+    return builtinEnsemble(it, c, own);
+}
+
+/// The ensemble of the built-in ensemble `c`, with the map of
+/// `builtinens.zig`. With `own`, `c` becomes that ensemble.
+pub fn builtinEnsemble(it: *Interp, c: *interp.Command, own: bool) Error!?*Ensemble {
     const b = builtinens.of(it, c) orelse return null;
     const a = it.alloc();
     const map = try a.alloc(Value, b.map.len * 2);
@@ -246,6 +252,7 @@ fn ensemble(it: *Interp, args: []const Value) Error!Value {
         } else try ensembleOption(it, e, o, args[i + 1], true);
     }
     if (name.len == 0) return it.fail("an ensemble of the global namespace needs -command", .{});
+    try builtinens.defining(it, name);
     const c = try a.create(interp.Command);
     c.* = .{ .name = name, .impl = .{ .native = ensembleCall }, .ctx = e };
     try it.commands.put(a, name, c);
@@ -797,6 +804,7 @@ pub fn cmdNamespace(it: *Interp, argv: []const Value, cmd: ?*Cmd) Error!Value {
             }
             for (gone.items) |k| {
                 const c = it.commands.fetchRemove(k) orelse continue;
+                try builtinens.replaced(it, c.value);
                 // As in Tcl, the delete traces and the delete proc run.
                 trace.commandEvent(it, c.value, k, "", 2) catch |e| if (e == error.OutOfMemory) return e;
                 if (c.value.on_delete) |f| f(it, c.value);
@@ -938,6 +946,7 @@ pub fn cmdNamespace(it: *Interp, argv: []const Value, cmd: ?*Cmd) Error!Value {
                     return it.fail("import pattern \"{s}\" would create a loop containing command \"::{s}\"", .{ text, name });
                 }
                 target.imported = true;
+                try builtinens.defining(it, name);
                 try it.commands.put(a, name, target);
                 try it.import_from.put(a, name, k);
             }

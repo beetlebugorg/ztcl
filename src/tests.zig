@@ -4781,6 +4781,31 @@ test "the built-in ensembles of Tcl: the code of tkchat in Tcl 8.6 and 9.1" {
     }
 }
 
+test "the built-in ensembles of Tcl: a replaced command of a map is what the ensemble calls" {
+    for ([_]tcl.interp.TclVersion{ .v8_6, .v9_1 }) |ver| {
+        var it: tcl.Interp = undefined;
+        try it.init(std.testing.allocator);
+        defer it.deinit();
+        try it.setTclVersion(ver);
+        // `info loaded` and the others go through the map, as in Tcl: a
+        // proc made before the commands of the maps, a rename, a rename
+        // to the name, and a command of a nested map.
+        const got = try it.eval(
+            \\proc use {} { string length abc }
+            \\set a [use]
+            \\proc ::tcl::string::length args {return P}
+            \\rename ::tcl::info::hostname ::h
+            \\proc ::tcl::info::hostname {} {return H}
+            \\proc foo args {return F}
+            \\rename ::tcl::info::level {}
+            \\rename foo ::tcl::info::level
+            \\proc ::tcl::binary::encode::base64 args {return B}
+            \\list $a [use] [string length x] [info hostname] [info level] [binary encode base64 x] [binary encode hex A] [dict get {a 1} a]
+        );
+        try std.testing.expectEqualStrings("3 P P H F B 41 1", try it.str(got));
+    }
+}
+
 test "the built-in ensembles of Tcl: errors, prefixes, -unknown, and a hidden base" {
     for ([_]tcl.interp.TclVersion{ .v8_6, .v9_1 }) |ver| {
         var it: tcl.Interp = undefined;

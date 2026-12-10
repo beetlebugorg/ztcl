@@ -816,6 +816,7 @@ fn cmdProc(it: *Interp, argv: []const Value, cmd: ?*Cmd) Error!Value {
     if (cmd) |c| try infoframe.procOrigin(it, p, c);
     // The proc runs in the namespace of its name.
     p.ns = try it.internNs(space);
+    try @import("builtinens.zig").defining(it, name);
     const prev = it.commands.get(name);
     if (prev) |old| try trace.commandEvent(it, old, name, "", 2);
     const c = try a.create(interp.Command);
@@ -933,6 +934,7 @@ fn cmdRename(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
     const kv = it.commands.fetchRemove(old) orelse
         return it.failCode(try codeText(it, &.{ "TCL", "LOOKUP", "COMMAND", old }), "can't {s} \"{s}\": command doesn't exist", .{ if (new.len == 0) "delete" else "rename", old });
     it.epoch += 1;
+    try @import("builtinens.zig").replaced(it, kv.value);
     if (new.len == 0) {
         try trace.commandEvent(it, kv.value, old, "", 2);
         if (kv.value.on_delete) |f| f(it, kv.value);
@@ -959,9 +961,10 @@ fn cmdRename(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
         try ns.dropImportsOf(it, old);
         return Value.empty;
     }
+    if (!it.ens_made and @import("builtinens.zig").wanted(it, new)) try @import("builtinens.zig").make(it);
     if (it.commands.contains(new)) {
         try it.commands.put(it.alloc(), kv.key, kv.value);
-        return it.failCode("TCL OPERATION RENAME TARGET_EXISTS", "can't rename to \"{s}\": command already exists", .{new});
+        return it.failCode("TCL OPERATION RENAME TARGET_EXISTS", "can't rename to \"{s}\": command already exists", .{new_given});
     }
     // An alias must not get a name that makes it call itself.
     if (comptime @import("features.zig").on("interp")) {

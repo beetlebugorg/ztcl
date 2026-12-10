@@ -709,6 +709,7 @@ pub fn makeAlias(it: *Interp, src: *Interp, src_name: []const u8, target: *Inter
         src.epoch += 1;
         if (lost) return it.failCode("TCL OPERATION INTERP ALIAS", "cannot define or rename alias \"{s}\": interpreter deleted", .{src_name});
     };
+    try @import("builtinens.zig").defining(src, name);
     const cmd = try a.create(interp.Command);
     cmd.* = .{ .name = name, .impl = .{ .native = aliasCall }, .ctx = al };
     try src.commands.put(a, name, cmd);
