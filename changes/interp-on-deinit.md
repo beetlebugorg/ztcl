@@ -1,0 +1,1 @@
+- **Embedding:** `Interp.on_deinit` is called first when an interpreter is deleted, while it still works, so an embedder can free the data of a child interpreter, such as the Tk app of ztk.

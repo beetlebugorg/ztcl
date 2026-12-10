@@ -1058,6 +1058,11 @@ pub const Interp = struct {
     /// The seed of `noise2` and `noise3`. The embedder sets it.
     noise_seed: u32 = @import("noise.zig").default_seed,
     /// Data of the embedder (for example the point of a point proc).
+    /// Called first in `deinit`, while the interpreter still works: an
+    /// embedder frees the data of `user` that belongs to this
+    /// interpreter, such as the Tk app of a child interpreter. A child
+    /// starts with no hook.
+    on_deinit: ?*const fn (it: *Interp) void = null,
     user: ?*anyopaque = null,
     /// The point procs. `point.install` sets it.
     points: ?*@import("point.zig").State = null,
@@ -2137,6 +2142,10 @@ pub const Interp = struct {
     }
 
     pub fn deinit(it: *Interp) void {
+        if (it.on_deinit) |f| {
+            it.on_deinit = null;
+            f(it);
+        }
         @import("observehook.zig").removed(it);
         if (comptime @import("build_options").mod_tensor) {
             if (it.isRoot()) @import("tensor/gpu.zig").deinit(it);
