@@ -869,24 +869,12 @@ const Parser = struct {
                 return @intCast(n);
             },
             'U' => {
-                // Up to 8 digits. A digit that would pass 0x10FFFF stays in
-                // the pattern, and the escape gives U+FFFD.
-                var n: u32 = 0;
-                var k: usize = 0;
-                var over = false;
-                while (k < 8 and p.more()) : (k += 1) {
-                    const c = p.peek();
-                    if (c >= 128 or !std.ascii.isHex(@intCast(c))) break;
-                    const d: u32 = std.fmt.charToDigit(@intCast(c), 16) catch 0;
-                    if (n > (0x10FFFF - d) / 16) {
-                        over = true;
-                        break;
-                    }
-                    n = n * 16 + d;
-                    p.pos += 1;
-                }
-                if (k == 0) return p.fail(Fault.escape);
-                return if (over) 0xFFFD else @intCast(n);
+                // Tcl 9 rule: lexdigits of regc_lex.c reads up to 8 digits and
+                // stops once the value is past 0x10FFF. The value is kept,
+                // so \U1000000 is U+100000 then "0". Tcl 8.6 maps a value
+                // over 0xFFFF to U+FFFD, a known difference (reg.test 13.33).
+                const n = p.hexDigits(8) orelse return p.fail(Fault.escape);
+                return @intCast(n);
             },
             'x' => {
                 // Tcl 8.6 reads at most two digits (lexescape of
