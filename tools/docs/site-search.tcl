@@ -9,10 +9,11 @@
 #     (cd site && python3 -m http.server 8123) &
 #     ztcl --allow file,channels,socket,package,clock,event,exec --tclsh tools/docs/site-search.tcl chromium ztcl http://127.0.0.1:8123/overview/
 #
-# The tests check that the index loads on the first focus and not with
-# the page, the first result of each query, the groups, each key of the
-# panel and of its pane, the roles of ARIA, and the field and the folded
-# pane of a phone of 390 px. It uses the test language of ztcl::browser (docs/modules/browser.md).
+# The tests check that the panel stays closed until the focus, the first
+# result of each query, the groups, each key of the panel and of its
+# pane, the roles of ARIA, the code of the menu Language in the pane, and
+# the field and the folded pane of a phone of 390 px. They use the test
+# language of ztcl::browser (docs/modules/browser.md).
 # The exit code is 0 when each test passes, and 1 when a test fails.
 
 package require ztcl::browser
@@ -65,16 +66,16 @@ namespace eval ::ztcl::browser::dsl {
     proc lang {name} {
         eval [string map [list LL $name] {(() => { localStorage.setItem("ztcl-docs-lang", "LL"); const m = document.querySelector(".lang-switch select"); if (m) { m.value = "LL"; m.dispatchEvent(new Event("change")); } else { document.documentElement.dataset.lang = document.body.dataset.lang = "LL"; } })()}]
     }
-    proc loaded {} {
-        eval {performance.getEntriesByType("resource").some((r) => r.name.endsWith("/search.json"))}
-    }
 }
 
 browser suite {
     page $url -size 1280x900 {
-        test "the field is at the top, and the index waits for the focus" {
+        # Flight Manual preloads search.json with a low priority and
+        # starts the engine at idle after the load, so the test checks
+        # only that the panel stays closed until the focus.
+        test "the field is at the top, and the panel is closed before the focus" {
             expect visible #site-q
-            must {[loaded] eq "false"} "search.json loaded with the page"
+            must {[eval {document.getElementById("site-q").getAttribute("aria-expanded") !== "true"}] eq "true"} "the panel is open before the focus"
             set top [eval {Math.round(document.getElementById("site-q").getBoundingClientRect().top)}]
             must {$top < 40} "the field is not in the top bar: top $top"
         }
@@ -160,22 +161,18 @@ browser suite {
             wait 100
             must {[eval {document.activeElement.id}] eq $back} "the focus is on [eval {document.activeElement.id || document.activeElement.tagName}], not $back"
         }
-        test "Right goes into the pane, Tab moves in it, Left goes back, c copies" {
+        test "Right goes into the pane, Tab moves in it, Left goes back, Ctrl+C copies" {
             eval {window.__copied = ""; navigator.clipboard.writeText = (t) => { window.__copied = t; return Promise.resolve(); }}
             ask [lindex $queries 0]
             expect visible "#fm-pane .fm-pane-head"
             key ArrowRight
             must {[eval {!!document.activeElement.closest("#fm-pane")}] eq "true"} "Right did not go into the pane"
-            set a [eval {document.activeElement.outerHTML.slice(0, 40)}]
+            # Two links of the pane can have the same HTML, such as the
+            # title and "Open the page", so the test marks the element.
+            eval {window.__before = document.activeElement}
             key Tab
             must {[eval {!!document.activeElement.closest("#fm-pane")}] eq "true"} "Tab left the pane"
-            must {[eval {document.activeElement.outerHTML.slice(0, 40)}] ne $a} "Tab did not move"
-            if {[eval {!!document.querySelector("#fm-pane [data-fm-copy]")}]} {
-                key c
-                wait 100
-                set want [eval {document.querySelector("#fm-pane [data-fm-copy]").dataset.fmCopy}]
-                must {[eval {window.__copied}] eq $want} "c copied \"[eval {window.__copied}]\""
-            }
+            must {[eval {document.activeElement !== window.__before}] eq "true"} "Tab did not move"
             key ArrowLeft
             must {[eval {document.activeElement.id}] eq "site-q"} "Left did not go back to the field"
             if {[eval {!!document.querySelector("#fm-pane [data-fm-copy]")}]} {
