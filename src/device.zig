@@ -9,6 +9,7 @@
 //!   ztcl::device battery
 //!   ztcl::device network
 //!   ztcl::device watch battery|network -command SCRIPT
+//!   ztcl::device services browse|resolve ...   (services.zig, #2183)
 //!   ztcl::device cancel HANDLE
 //!
 //! ztcl has no code of a platform here. The embedder gives
@@ -41,6 +42,7 @@ const std = @import("std");
 const interp = @import("interp.zig");
 const value = @import("value.zig");
 const thread = @import("thread.zig");
+const services = @import("services.zig");
 const Interp = interp.Interp;
 const Value = value.Value;
 const Error = interp.Error;
@@ -235,6 +237,16 @@ pub const Host = struct {
     watch: ?*const fn (ctx: ?*anyopaque, sink: *Sink, handle: u32, what: Watched) bool = null,
     /// Ends a watch or a handle of `locate`.
     stop: ?*const fn (ctx: ?*anyopaque, handle: u32) void = null,
+    /// Starts a DNS-SD browse of the service type `kind` in `domain`: the
+    /// host posts each service that comes and goes to `q` for `handle`,
+    /// until `services_stop` (`services.zig`).
+    services_browse: ?*const fn (ctx: ?*anyopaque, q: *services.Queue, handle: u32, kind: []const u8, domain: []const u8) bool = null,
+    /// Starts a resolve of the service `name`: the host posts one
+    /// `resolved` or `failed` to `q` for `handle`.
+    services_resolve: ?*const fn (ctx: ?*anyopaque, q: *services.Queue, handle: u32, name: []const u8, kind: []const u8, domain: []const u8) bool = null,
+    /// Ends a browse or a resolve. A handle that the host does not know
+    /// is no error.
+    services_stop: ?*const fn (ctx: ?*anyopaque, handle: u32) void = null,
     /// The permission and whether the location service of the device is on.
     location_status: ?*const fn (ctx: ?*anyopaque) ?LocationStatus = null,
     /// Starts `what`: the host posts a `location`, a `permission`, or a
@@ -422,6 +434,8 @@ pub const State = struct {
     /// transcript of `ztcl::speech`: the event loop polls while one is
     /// open, and calls `poll` of each one.
     pollers: std.ArrayListUnmanaged(Poller) = .empty,
+    /// The answers of the DNS-SD browses and resolves of the host.
+    services: services.Queue = .{},
 };
 
 /// A source of events with a thread of its own. `poll` runs the scripts
@@ -469,7 +483,7 @@ pub fn active(it: *Interp) bool {
 /// True when readings wait for the event loop.
 pub fn pending(it: *Interp) bool {
     const s = it.device orelse return false;
-    return s.later.items.len > 0 or s.sink.waiting();
+    return s.later.items.len > 0 or s.sink.waiting() or s.services.waiting();
 }
 
 /// Runs the script of each reading that waits, for the event loop of
@@ -517,6 +531,14 @@ pub fn serve(cur: *Interp, it: *Interp) Error!bool {
             ran = true;
         }
     }
+    // The answers of DNS-SD: a resolve and an error end the handle.
+    while (s.services.take()) |ev| {
+        defer s.services.done(ev);
+        const e = s.scripts.get(ev.handle) orelse continue;
+        if (ev.kind == .resolved or ev.kind == .failed) finish(it, ev.handle);
+        try runValue(cur, it, e.script, try services.eventDict(it, ev));
+        ran = true;
+    }
     while (s.later.items.len > 0) {
         const l = s.later.orderedRemove(0);
         try run(cur, it, l.script, l.reading);
@@ -544,7 +566,12 @@ pub fn serve(cur: *Interp, it: *Interp) Error!bool {
 fn run(cur: *Interp, it: *Interp, script: []const u8, r: Reading) Error!void {
     // A sound with no -command has no script.
     if (script.len == 0) return;
-    const d = try readingDict(it, r);
+    return runValue(cur, it, script, try readingDict(it, r));
+}
+
+/// Runs `script` with the dict `d` appended, as one more word.
+fn runValue(cur: *Interp, it: *Interp, script: []const u8, d: Value) Error!void {
+    if (script.len == 0) return;
     var text: std.ArrayList(u8) = .empty;
     try text.appendSlice(it.alloc(), script);
     try text.append(it.alloc(), ' ');
@@ -556,7 +583,10 @@ fn run(cur: *Interp, it: *Interp, script: []const u8, r: Reading) Error!void {
 fn finish(it: *Interp, h: u32) void {
     const s = it.device orelse return;
     if (!s.scripts.remove(h)) return;
-    if (it.device_host) |host| if (host.stop) |stop| stop(host.ctx, h);
+    if (it.device_host) |host| {
+        if (host.stop) |stop| stop(host.ctx, h);
+        if (host.services_stop) |stop| stop(host.ctx, h);
+    }
 }
 
 /// Ends the handle `h` now, and runs its script with `r` from the event
@@ -603,10 +633,17 @@ pub fn cancel(it: *Interp, text: []const u8, prefix: []const u8, code: []const u
 /// Stops each watch of `it`, when the interpreter ends.
 pub fn closeAll(it: *Interp) void {
     const s = it.device orelse return;
-    if (it.device_host) |h| if (h.stop) |stop| {
-        var keys = s.scripts.keyIterator();
-        while (keys.next()) |k| stop(h.ctx, k.*);
-    };
+    if (it.device_host) |h| {
+        if (h.stop) |stop| {
+            var keys = s.scripts.keyIterator();
+            while (keys.next()) |k| stop(h.ctx, k.*);
+        }
+        if (h.services_stop) |stop| {
+            var keys = s.scripts.keyIterator();
+            while (keys.next()) |k| stop(h.ctx, k.*);
+        }
+    }
+    s.services.deinit();
     if (s.audio) |a| if (s.audio_close) |f| f(it, a);
     while (s.pollers.pop()) |p| p.close(it, p.ctx);
     it.device = null;
@@ -752,11 +789,66 @@ fn cmdDevice(it: *Interp, argv: []const Value, _: ?*interp.Cmd) Error!Value {
         const h = try open(it, argv[4], .{ .script = "" }, Start{ .f = f, .ctx = host.?.ctx, .what = what }, Start.go) orelse return unavailable(it, name);
         return .{ .str = try std.fmt.allocPrint(it.alloc(), "device{d}", .{h}) };
     }
+    if (eql(u8, sub, "services")) return servicesCmd(it, argv);
     if (eql(u8, sub, "cancel")) {
         if (argv.len != 3) return it.wrongArgs("ztcl::device cancel handle");
         return cancel(it, try it.str(argv[2]), "device", "ZTCL DEVICE HANDLE");
     }
-    return it.failCode("TCL LOOKUP SUBCOMMAND", "unknown or ambiguous subcommand \"{s}\": must be battery, cancel, haptic, network, vibrate, or watch", .{sub});
+    return it.failCode("TCL LOOKUP SUBCOMMAND", "unknown or ambiguous subcommand \"{s}\": must be battery, cancel, haptic, network, services, vibrate, or watch", .{sub});
+}
+
+/// `ztcl::device services browse TYPE ?-domain D? -command SCRIPT` and
+/// `ztcl::device services resolve NAME TYPE ?-domain D? -command SCRIPT`.
+fn servicesCmd(it: *Interp, argv: []const Value) Error!Value {
+    const eql = std.mem.eql;
+    if (argv.len < 3) return it.wrongArgs("ztcl::device services browse|resolve ?arg ...?");
+    const op = try it.str(argv[2]);
+    const browse = eql(u8, op, "browse");
+    if (!browse and !eql(u8, op, "resolve")) return it.failCode("TCL LOOKUP SUBCOMMAND", "unknown or ambiguous subcommand \"{s}\": must be browse or resolve", .{op});
+    const fixed: usize = if (browse) 4 else 5;
+    if (argv.len < fixed or (argv.len - fixed) % 2 != 0) return if (browse)
+        it.wrongArgs("ztcl::device services browse type ?-domain domain? -command script")
+    else
+        it.wrongArgs("ztcl::device services resolve name type ?-domain domain? -command script");
+    const name = if (browse) "" else try it.str(argv[3]);
+    const kind = try it.str(argv[fixed - 1]);
+    var domain: []const u8 = "local.";
+    var script: ?Value = null;
+    var i = fixed;
+    while (i < argv.len) : (i += 2) {
+        const opt = try it.str(argv[i]);
+        if (eql(u8, opt, "-domain")) {
+            domain = try it.str(argv[i + 1]);
+        } else if (eql(u8, opt, "-command")) {
+            script = argv[i + 1];
+        } else return it.failCode("TCL LOOKUP OPTION", "bad option \"{s}\": must be -command or -domain", .{opt});
+    }
+    const cmd = script orelse return it.failCode("TCL WRONGARGS", "{s} needs -command", .{op});
+    if (!services.validType(kind)) return it.failCode("ZTCL DEVICE VALUE", "bad service type \"{s}\": must be _NAME._tcp or _NAME._udp", .{kind});
+    if (!services.validDomain(domain)) return it.failCode("ZTCL DEVICE VALUE", "bad domain \"{s}\": must end with a dot, such as local.", .{domain});
+    if (!browse and (name.len == 0 or name.len > 63)) return it.failCode("ZTCL DEVICE VALUE", "bad service name \"{s}\": must have 1 to 63 bytes", .{name});
+    if (!services.allowed(it.services_allow, kind)) return it.failCode("ZTCL DEVICE DENIED", "service type \"{s}\" is not allowed: the embedder lists the types", .{kind});
+    const host = it.device_host orelse return unavailable(it, "DNS-SD");
+    const Start = struct {
+        host: Host,
+        browse: bool,
+        name: []const u8,
+        kind: []const u8,
+        domain: []const u8,
+        q: *services.Queue,
+        fn go(x: @This(), _: *Sink, h: u32) bool {
+            if (x.browse) {
+                const f = x.host.services_browse orelse return false;
+                return f(x.host.ctx, x.q, h, x.kind, x.domain);
+            }
+            const f = x.host.services_resolve orelse return false;
+            return f(x.host.ctx, x.q, h, x.name, x.kind, x.domain);
+        }
+    };
+    if ((if (browse) host.services_browse == null else host.services_resolve == null)) return unavailable(it, "DNS-SD");
+    const s = try state(it);
+    const h = try open(it, cmd, .{ .script = "" }, Start{ .host = host, .browse = browse, .name = name, .kind = kind, .domain = domain, .q = &s.services }, Start.go) orelse return unavailable(it, "DNS-SD");
+    return .{ .str = try std.fmt.allocPrint(it.alloc(), "device{d}", .{h}) };
 }
 
 // ---- Tests, with a fake host ----
@@ -861,10 +953,34 @@ test "device: the errors of the arguments and of a host with no service" {
         .{ "ztcl::device vibrate -pattern {}", "a pattern of vibration has 1 to 64 times" },
         .{ "ztcl::device watch gps -command x", "bad watch \"gps\": must be battery or network" },
         .{ "ztcl::device cancel x1", "bad handle \"x1\"" },
-        .{ "ztcl::device bogus", "unknown or ambiguous subcommand \"bogus\": must be battery, cancel, haptic, network, vibrate, or watch" },
+        .{ "ztcl::device bogus", "unknown or ambiguous subcommand \"bogus\": must be battery, cancel, haptic, network, services, vibrate, or watch" },
+        .{ "ztcl::device services", "wrong # args: should be \"ztcl::device services browse|resolve ?arg ...?\"" },
+        .{ "ztcl::device services find _x._tcp", "unknown or ambiguous subcommand \"find\": must be browse or resolve" },
+        .{ "ztcl::device services browse", "wrong # args: should be \"ztcl::device services browse type ?-domain domain? -command script\"" },
+        .{ "ztcl::device services resolve _x._tcp -command x", "wrong # args: should be \"ztcl::device services resolve name type ?-domain domain? -command script\"" },
+        .{ "ztcl::device services browse _x._tcp", "browse needs -command" },
+        .{ "ztcl::device services browse _x._tcp -port 1", "bad option \"-port\": must be -command or -domain" },
+        .{ "ztcl::device services browse http._tcp -command x", "bad service type \"http._tcp\": must be _NAME._tcp or _NAME._udp" },
+        .{ "ztcl::device services browse _x._tcp -domain local -command x", "bad domain \"local\": must end with a dot, such as local." },
+        .{ "ztcl::device services resolve {} _x._tcp -command x", "bad service name \"\": must have 1 to 63 bytes" },
+        .{ "ztcl::device services browse _x._tcp -command x", "service type \"_x._tcp\" is not allowed: the embedder lists the types" },
     };
     for (cases) |c| {
         _ = it.eval(c[0]) catch {};
         try std.testing.expectEqualStrings(c[1], try it.str(it.result));
     }
+    // A listed type on a host with no DNS-SD.
+    const list = [_][]const u8{"_x._tcp"};
+    it.services_allow = &list;
+    _ = it.eval("ztcl::device services browse _x._tcp -command x") catch {};
+    try std.testing.expectEqualStrings("DNS-SD is not available on this platform", try it.str(it.result));
+}
+
+test "device: services is absent by default (rule 3)" {
+    var it: Interp = undefined;
+    try it.init(std.testing.allocator);
+    defer it.deinit();
+    _ = it.eval("ztcl::device services browse _http._tcp -command x") catch {};
+    try std.testing.expectEqualStrings("invalid command name \"ztcl::device\"", try it.str(it.result));
+    try std.testing.expectEqual(@as(usize, 0), it.services_allow.len);
 }

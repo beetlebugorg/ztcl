@@ -1184,6 +1184,9 @@ pub const Interp = struct {
     keychain_allow: []const []const u8 = &.{},
     /// The defaults domains of `ztcl::mac::defaults`. Empty: none.
     defaults_allow: []const []const u8 = &.{},
+    /// The DNS-SD service types of `ztcl::device services`, such as
+    /// `_http._tcp` (#2183). Empty: none.
+    services_allow: []const []const u8 = &.{},
     /// The notifier of `ztcl::notify`, from the embedder. Null: the system.
     notify_host: ?@import("notify.zig").Host = null,
     /// The device services of the embedder for `ztcl::device`, and the
@@ -1804,6 +1807,7 @@ pub const Interp = struct {
         it.credential_allow = keep.credential_allow;
         it.keychain_allow = keep.keychain_allow;
         it.defaults_allow = keep.defaults_allow;
+        it.services_allow = keep.services_allow;
         it.notify_host = keep.notify_host;
         it.vm_host = keep.vm_host;
         it.exec_host = keep.exec_host;

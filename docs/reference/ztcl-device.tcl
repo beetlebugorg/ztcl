@@ -20,7 +20,7 @@ command ztcl::device {
     see {ztcl::notify}
     example {catch {ztcl::device battery} msg opts; list $msg [dict get $opts -errorcode]} {{the battery is not available on this platform} {ZTCL DEVICE UNAVAILABLE}}
     error {ztcl::device} {wrong # args: should be "ztcl::device subcommand ?arg ...?"} {TCL WRONGARGS}
-    error {ztcl::device bogus} {unknown or ambiguous subcommand "bogus": must be battery, cancel, haptic, network, vibrate, or watch} {TCL LOOKUP SUBCOMMAND}
+    error {ztcl::device bogus} {unknown or ambiguous subcommand "bogus": must be battery, cancel, haptic, network, services, vibrate, or watch} {TCL LOOKUP SUBCOMMAND}
 
     subcommand battery {
         synopsis {ztcl::device battery}
@@ -99,10 +99,38 @@ command ztcl::device {
         error {ztcl::device watch battery} {wrong # args: should be "ztcl::device watch battery|network -command script"} {TCL WRONGARGS}
     }
 
+    subcommand services {
+        synopsis {ztcl::device services browse TYPE ?-domain DOMAIN? -command SCRIPT}
+        synopsis {ztcl::device services resolve NAME TYPE ?-domain DOMAIN? -command SCRIPT}
+        summary {Finds the services of the local network with DNS-SD (Bonjour), and gives the host and the port of one.}
+        description {
+            `browse` looks for the services of the type TYPE, such as `_http._tcp`, and runs SCRIPT for each service that comes or goes, with a dict appended: `{found NAME type TYPE domain DOMAIN}` or `{lost NAME type TYPE domain DOMAIN}`. The browse goes on until `ztcl::device cancel`.
+
+            `resolve` asks for the host and the port of the service NAME of the type TYPE, and runs SCRIPT one time with `{resolved NAME host HOST port PORT txt DICT}`. DICT has the pairs of the TXT record of the service: `KEY=VALUE` gives KEY and VALUE, and a KEY alone gives an empty value. A resolve with no answer in 10 seconds ends with `{error timeout}`. Then connect with `socket HOST PORT`, which follows the network policy of the embedder.
+
+            An error of the system ends a browse or a resolve with `{error MESSAGE}`, such as `{error {the user denied the local network}}` on iOS.
+
+            TYPE is an underscore, a name of 1 to 15 letters, digits, and hyphens, then `._tcp` or `._udp`. DOMAIN is `local.` by default, and ends with a dot. The embedder lists the types that a script may use (`--services-allow T,T` of the `ztcl` program), and the list is empty by default. So with the capability `device` alone, each type gives the error `ZTCL DEVICE DENIED`.
+
+            On macOS and iOS the services come from `dns_sd` of the system. An iOS app also needs `NSLocalNetworkUsageDescription` and each type in `NSBonjourServices` of its Info.plist; the first browse asks the user for the local network. Linux, Windows, Android, and the web have no DNS-SD yet: the error is `ZTCL DEVICE UNAVAILABLE`.
+        }
+        returns {A handle, such as `device1`.}
+        see {{ztcl::device cancel} socket}
+        example {catch {ztcl::device services browse _http._tcp -command {puts}} msg; set msg} {service type "_http._tcp" is not allowed: the embedder lists the types} -note {The examples run with no list of types.}
+        error {ztcl::device services browse _http._tcp -command {puts}} {service type "_http._tcp" is not allowed: the embedder lists the types} {ZTCL DEVICE DENIED}
+        error {ztcl::device services browse http._tcp -command {puts}} {bad service type "http._tcp": must be _NAME._tcp or _NAME._udp} {ZTCL DEVICE VALUE}
+        error {ztcl::device services browse _http._tcp -domain local -command {puts}} {bad domain "local": must end with a dot, such as local.} {ZTCL DEVICE VALUE}
+        error {ztcl::device services browse _http._tcp} {browse needs -command} {TCL WRONGARGS}
+        error {ztcl::device services browse _http._tcp -port 80} {bad option "-port": must be -command or -domain} {TCL LOOKUP OPTION}
+        error {ztcl::device services find} {unknown or ambiguous subcommand "find": must be browse or resolve} {TCL LOOKUP SUBCOMMAND}
+        error {ztcl::device services} {wrong # args: should be "ztcl::device services browse|resolve ?arg ...?"} {TCL WRONGARGS}
+        since 1.0.0-beta.17
+    }
+
     subcommand cancel {
         synopsis {ztcl::device cancel HANDLE}
-        summary {Stops a watch.}
-        description {Stops the watch of HANDLE: its script runs no more. A handle that ended, or that no watch has now, is no error.}
+        summary {Stops a watch, a browse, or a resolve.}
+        description {Stops the watch, the browse, or the resolve of HANDLE: its script runs no more. A handle that ended, or that no watch has now, is no error.}
         returns {An empty string.}
         see {{ztcl::device watch}}
         example {ztcl::device cancel device7} {}
