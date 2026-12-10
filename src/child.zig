@@ -184,6 +184,8 @@ fn create(it: *Interp, name: []const u8, safe: bool, strict: bool, ver: interp.T
     child.parent = it;
     child.is_safe = safe or it.is_safe;
     child.safe_strict = strict or it.safe_strict;
+    // A safe interp has no standard channel: `interp share` gives one.
+    if (child.is_safe) stdClosed(child);
     child.mem_limit = it.mem_limit;
     child.compute_limit = it.compute_limit;
     child.tensor_threads = it.tensor_threads;
@@ -1066,7 +1068,7 @@ pub fn cmdInterp(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
     if (argv.len < 2) return it.wrongArgs("interp cmd ?arg ...?");
     const a = it.alloc();
     const word = try it.str(argv[1]);
-    const names = [_][]const u8{ "alias", "aliases", "bgerror", "cancel", "children", "create", "debug", "delete", "eval", "exists", "expose", "hide", "hidden", "invokehidden", "issafe", "limit", "marktrusted", "recursionlimit", "slaves", "target" };
+    const names = [_][]const u8{ "alias", "aliases", "bgerror", "cancel", "children", "create", "debug", "delete", "eval", "exists", "expose", "hide", "hidden", "invokehidden", "issafe", "limit", "marktrusted", "recursionlimit", "share", "slaves", "target", "transfer" };
     var sub: []const u8 = word;
     var hits: usize = 0;
     for (names) |n| {
@@ -1080,9 +1082,18 @@ pub fn cmdInterp(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
             hits += 1;
         }
     }
-    if (hits != 1) return it.failCode(try std.fmt.allocPrint(a, "TCL LOOKUP INDEX option {s}", .{word}), "{s} option \"{s}\": must be alias, aliases, bgerror, cancel, children, create, debug, delete, eval, exists, expose, hide, hidden, issafe, invokehidden, limit, marktrusted, recursionlimit, slaves, or target", .{ if (hits > 1) "ambiguous" else "bad", word });
+    if (hits != 1) return it.failCode(try std.fmt.allocPrint(a, "TCL LOOKUP INDEX option {s}", .{word}), "{s} option \"{s}\": must be alias, aliases, bgerror, cancel, children, create, debug, delete, eval, exists, expose, hide, hidden, issafe, invokehidden, limit, marktrusted, recursionlimit, share, slaves, target, or transfer", .{ if (hits > 1) "ambiguous" else "bad", word });
     const args = argv[2..];
     if (eql(sub, "cancel")) return cancelCmd(it, args);
+    if (eql(sub, "share") or eql(sub, "transfer")) {
+        if (args.len != 3) {
+            if (eql(sub, "share")) return it.wrongArgs("interp share srcPath channelId destPath");
+            return it.wrongArgs("interp transfer srcPath channelId destPath");
+        }
+        const src = try resolve(it, args[0]);
+        const dst = try resolve(it, args[2]);
+        return passChanCmd(it, src, dst, try it.str(args[1]), eql(sub, "transfer"));
+    }
     if (eql(sub, "create")) {
         var safe = false;
         var strict = false;
@@ -1253,4 +1264,16 @@ pub fn cmdInterp(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
     const t = try resolve(it, path);
     if (try common(it, t, sub, rest, null)) |v| return v;
     return it.fail("interp {s} is not available", .{sub});
+}
+
+fn stdClosed(child: *Interp) void {
+    if (comptime @hasField(@TypeOf(child.chans), "std_closed")) child.chans.std_closed = 7;
+}
+
+fn passChanCmd(it: *Interp, src: *Interp, dst: *Interp, name: []const u8, move: bool) Error!Value {
+    if (comptime @hasField(@TypeOf(it.chans), "std_closed")) {
+        try @import("chan.zig").passChan(it, src, dst, name, move);
+        return Value.empty;
+    }
+    return it.failCode("TCL LOOKUP CHANNEL", "can not find channel named \"{s}\"", .{name});
 }

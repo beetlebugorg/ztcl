@@ -68,6 +68,9 @@ pub const Filter = struct {
 
 pub const Channel = struct {
     name: []const u8,
+    /// The count of other interps that hold the channel after
+    /// `interp share`. The last holder to close it closes the descriptor.
+    refs: u32 = 0,
     fd: i32,
     readable: bool,
     writable: bool,
@@ -321,6 +324,40 @@ fn stdBit(name: []const u8) u3 {
 fn virtualStd(it: *Interp, name: []const u8) bool {
     const b = stdBit(name);
     return b != 0 and it.chans.table.get(name) == null and it.chans.std_closed & b == 0;
+}
+
+/// `interp share` and `interp transfer` of a channel: the interp `dst`
+/// gets the channel `name` of `src`. With `move`, `src` loses it. A
+/// standard channel that `src` has no entry for is only a bit.
+/// This follows Tcl_ShareChannel and Tcl_UnregisterChannel of
+/// generic/tclIO.c (core-8-6-16).
+pub fn passChan(it: *Interp, src: *Interp, dst: *Interp, name: []const u8, move: bool) Error!void {
+    const b = stdBit(name);
+    const c = src.chans.table.get(name) orelse {
+        if (b != 0 and src.chans.std_closed & b == 0) {
+            dst.chans.std_closed &= ~b;
+            if (move) src.chans.std_closed |= b;
+            return;
+        }
+        return it.failCode(try std.fmt.allocPrint(it.alloc(), "TCL LOOKUP CHANNEL {s}", .{name}), "can not find channel named \"{s}\"", .{name});
+    };
+    if (src == dst) return;
+    if (dst.chans.table.get(name) == c) {
+        // The two interps hold it already: a move leaves one holder.
+        if (move) {
+            event.unwatch(src, name);
+            _ = src.chans.table.orderedRemove(name);
+            if (c.refs > 0) c.refs -= 1;
+        }
+        return;
+    }
+    // The key is the name of the channel, which lives as long as the channel.
+    try dst.chans.table.put(dst.alloc(), c.name, c);
+    if (b != 0) dst.chans.std_closed &= ~b;
+    if (move) {
+        event.unwatch(src, name);
+        _ = src.chans.table.orderedRemove(name);
+    } else c.refs += 1;
 }
 
 fn find(it: *Interp, v: Value) Error!*Channel {
@@ -1015,6 +1052,14 @@ fn closeFds(it: *Interp, c: *Channel) void {
 }
 
 pub fn closeChan(it: *Interp, c: *Channel) Error!void {
+    if (c.refs > 0) {
+        // Another interp holds the channel: this interp lets it go.
+        try flushOut(it, c);
+        event.unwatch(it, c.name);
+        _ = it.chans.table.orderedRemove(c.name);
+        c.refs -= 1;
+        return;
+    }
     if (c.writable and !c.draining) try endEncoding(it, c);
     if (c.writable and c.eof_out != 0 and !c.draining) {
         try c.wbuf.append(it.alloc(), c.eof_out);
@@ -1060,6 +1105,10 @@ pub fn closeChan(it: *Interp, c: *Channel) Error!void {
 pub fn closeAll(it: *Interp) void {
     for (it.chans.table.values()) |c| {
         flushOut(it, c) catch {};
+        if (c.refs > 0) {
+            c.refs -= 1;
+            continue;
+        }
         // The descriptors 0, 1, and 2 of `useStdio` belong to the process,
         // which writes to them after the interp: the report of the leak
         // check of a Debug build goes to stderr at the exit. In a sandbox
