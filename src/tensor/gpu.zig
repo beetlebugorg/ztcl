@@ -34,7 +34,13 @@
 const std = @import("std");
 const builtin = @import("builtin");
 const cuda = @import("cuda.zig");
+const metal = @import("metal.zig");
+/// The driver: Metal on macOS, CUDA elsewhere. Both have the same calls.
+pub const drv = if (metal.supported) metal else cuda;
+/// True on Metal, which has no f64.
+pub const is_metal = metal.supported;
 const ptx = @import("ptx.zig");
+const msl = @import("msl.zig");
 const interp = @import("../interp.zig");
 const value = @import("../value.zig");
 const heap_mod = @import("../heap.zig");
@@ -46,8 +52,9 @@ const Value = value.Value;
 const Tensor = tv.Tensor;
 const DType = tv.DType;
 
-/// True when the build has the backend: Linux with libc, not wasm.
-pub const enabled = cuda.supported;
+/// True when the build has a backend: Metal on macOS, or CUDA on Linux
+/// with libc; never wasm.
+pub const enabled = drv.supported;
 
 const ca = if (enabled) std.heap.c_allocator else undefined;
 
@@ -65,11 +72,11 @@ pub const Buf = struct {
 const Entry = struct { t: *Tensor, buf: *Buf };
 
 pub const State = struct {
-    dev: ?*cuda.Device,
+    dev: ?*drv.Device,
     /// The reason that there is no GPU, when `dev` is null.
     none: []const u8 = "",
-    stream: cuda.Stream = null,
-    mods: [@typeInfo(ptx.Mod).@"enum".field_names.len]cuda.Module = @splat(null),
+    stream: drv.Stream = null,
+    mods: [@typeInfo(ptx.Mod).@"enum".field_names.len]drv.Module = @splat(null),
     entries: std.ArrayList(Entry) = .empty,
     free: std.ArrayList(*Buf) = .empty,
     /// The bytes of the live and the cached buffers.
@@ -101,18 +108,17 @@ pub fn stateOf(it: *Interp) Error!*State {
     const root = rootOf(it);
     if (root.gpu) |p| {
         const st: *State = @ptrCast(@alignCast(p));
-        if (st.dev) |d| cuda.bind(d);
+        if (st.dev) |d| drv.bind(d);
         return st;
     }
     const st = ca.create(State) catch return error.OutOfMemory;
     st.* = .{ .dev = null };
     tv.dev_hooks = &hooks;
-    switch (cuda.get()) {
+    switch (drv.get()) {
         .ok => |d| {
-            cuda.bind(d);
-            var s: cuda.Stream = null;
-            // 1 is CU_STREAM_NON_BLOCKING.
-            if (d.api.cuStreamCreate(&s, 1) != 0) {
+            drv.bind(d);
+            var s: drv.Stream = null;
+            if (drv.streamCreate(d, &s) != 0) {
                 st.none = "cuStreamCreate failed";
             } else {
                 st.dev = d;
@@ -135,7 +141,7 @@ pub fn fakeNone(it: *Interp, reason: []const u8) Error!void {
 }
 
 /// The device, or the error of a missing or lost one.
-fn device(it: *Interp, st: *State, comptime who: []const u8) Error!*cuda.Device {
+fn device(it: *Interp, st: *State, comptime who: []const u8) Error!*drv.Device {
     const d = st.dev orelse return fail(it, "ztcl::tensor " ++ who ++ ": no GPU: {s}", .{st.none});
     if (st.lost) return fail(it, "ztcl::tensor " ++ who ++ ": the GPU context was lost", .{});
     return d;
@@ -149,13 +155,11 @@ pub fn available(it: *Interp) Error!bool {
 }
 
 /// Checks a result of the driver.
-fn check(it: *Interp, st: *State, r: cuda.Result, comptime what: []const u8) Error!void {
+fn check(it: *Interp, st: *State, r: drv.Result, comptime what: []const u8) Error!void {
     if (r == 0) return;
     const d = st.dev.?;
-    // 700 illegal address, 702 launch timeout, 719 launch failed, and
-    // 999 unknown leave the context unusable.
-    if (r == 700 or r == 702 or r == 719 or r == 999) st.lost = true;
-    return fail(it, "ztcl::tensor: CUDA error {s} ({d}) in " ++ what, .{ cuda.errorName(d, r), r });
+    if (drv.fatal(r)) st.lost = true;
+    return fail(it, "ztcl::tensor: " ++ drv.name ++ " error {s} ({d}) in " ++ what, .{ drv.errorName(d, r), r });
 }
 
 /// The limit of device memory of the tree.
@@ -175,7 +179,7 @@ fn rounded(n: usize) usize {
 fn dropCache(st: *State) void {
     const d = st.dev orelse return;
     for (st.free.items) |b| {
-        _ = d.api.cuMemFree_v2(b.ptr);
+        _ = drv.memFreeSized(d, b.ptr, b.bytes);
         st.held -= b.bytes;
         ca.destroy(b);
     }
@@ -219,15 +223,15 @@ fn allocBuf(it: *Interp, st: *State, n: usize) Error!*Buf {
         if (st.held +| size > limit) return fail(it, "ztcl::tensor: GPU memory limit of {d} bytes", .{limit});
     }
     var p: u64 = 0;
-    var r = d.api.cuMemAlloc_v2(&p, size);
+    var r = drv.memAlloc(d, &p, size);
     if (r == 2) {
-        // CUDA_ERROR_OUT_OF_MEMORY: give back the cache and try again.
+        // Out of memory: give back the cache and try again.
         dropCache(st);
-        r = d.api.cuMemAlloc_v2(&p, size);
+        r = drv.memAlloc(d, &p, size);
     }
     try check(it, st, r, "cuMemAlloc");
     const b = ca.create(Buf) catch {
-        _ = d.api.cuMemFree_v2(p);
+        _ = drv.memFreeSized(d, p, size);
         return error.OutOfMemory;
     };
     b.* = .{ .ptr = p, .bytes = size, .refs = 0, .st = st };
@@ -252,6 +256,7 @@ var no_data: u64 = 0;
 pub fn newDev(it: *Interp, dt: DType, dims: []const u32) Error!*Tensor {
     if (comptime !enabled) unreachable;
     const st = try stateOf(it);
+    if (is_metal and dt == .f64) return fail(it, "ztcl::tensor: the Metal GPU has no f64: use f32", .{});
     const n = tv.countOf(dims) orelse return fail(it, "tensor: the shape is too large", .{});
     const b = try allocBuf(it, st, n * dt.size());
     errdefer {
@@ -286,7 +291,7 @@ pub fn upload(it: *Interp, t: *const Tensor) Error!*Tensor {
     const d = try device(it, st, "to");
     const o = try newDev(it, t.dtype, t.dims());
     const nb = t.count * t.dtype.size();
-    if (nb > 0) try check(it, st, d.api.cuMemcpyHtoDAsync_v2(bufOf(o).ptr, t.data, nb, st.stream), "cuMemcpyHtoD");
+    if (nb > 0) try check(it, st, drv.htod(d, bufOf(o).ptr, t.data, nb, st.stream), "cuMemcpyHtoD");
     st.copies += 1;
     return o;
 }
@@ -302,9 +307,9 @@ fn fetch(t: *Tensor, a: std.mem.Allocator) std.mem.Allocator.Error![]u8 {
     const d = st.dev orelse return error.OutOfMemory;
     if (st.lost) return error.OutOfMemory;
     if (nb > 0) {
-        if (d.api.cuMemcpyDtoHAsync_v2(p, b.ptr, nb, st.stream) != 0) return error.OutOfMemory;
-        if (d.api.cuStreamSynchronize(st.stream) != 0) {
-            st.lost = true;
+        const r = drv.dtoh(d, p, b.ptr, nb, st.stream);
+        if (r != 0) {
+            if (drv.fatal(r)) st.lost = true;
             return error.OutOfMemory;
         }
     }
@@ -351,7 +356,7 @@ pub fn sweep(root: *Interp, h: *heap_mod.Heap) void {
         _ = st.entries.swapRemove(i);
         e.buf.refs -= 1;
         if (e.buf.refs == 0) st.free.append(ca, e.buf) catch {
-            if (st.dev) |d| _ = d.api.cuMemFree_v2(e.buf.ptr);
+            if (st.dev) |d| _ = drv.memFreeSized(d, e.buf.ptr, e.buf.bytes);
             st.held -= e.buf.bytes;
             ca.destroy(e.buf);
         };
@@ -364,18 +369,18 @@ pub fn deinit(root: *Interp) void {
     const p = root.gpu orelse return;
     const st: *State = @ptrCast(@alignCast(p));
     if (st.dev) |d| {
-        cuda.bind(d);
-        _ = d.api.cuStreamSynchronize(st.stream);
+        drv.bind(d);
+        _ = drv.streamSync(d, st.stream);
         var seen: std.AutoHashMapUnmanaged(*Buf, void) = .empty;
         defer seen.deinit(ca);
         for (st.entries.items) |e| {
             const gop = seen.getOrPut(ca, e.buf) catch continue;
             if (gop.found_existing) continue;
-            _ = d.api.cuMemFree_v2(e.buf.ptr);
+            _ = drv.memFreeSized(d, e.buf.ptr, e.buf.bytes);
             ca.destroy(e.buf);
         }
         dropCache(st);
-        if (st.stream != null) _ = d.api.cuStreamDestroy_v2(st.stream);
+        if (st.stream != null) _ = drv.streamDestroy(d, st.stream);
     }
     st.entries.deinit(ca);
     st.free.deinit(ca);
@@ -385,30 +390,25 @@ pub fn deinit(root: *Interp) void {
 
 // ---- Kernels ----
 
-fn function(it: *Interp, st: *State, which: ptx.Mod, name: [:0]const u8) Error!cuda.Function {
+fn function(it: *Interp, st: *State, which: ptx.Mod, name: [:0]const u8) Error!drv.Function {
     const d = try device(it, st, "gpu");
     const i = @backingInt(which);
     if (st.mods[i] == null) {
-        if (which == .mma and d.cc < 80) return fail(it, "ztcl::tensor: the precisions bf16 and fp16 need a GPU of compute capability 8.0 or more", .{});
-        const text = ptx.module(ca, which) catch return error.OutOfMemory;
-        defer ca.free(text);
+        if (!is_metal and which == .mma and d.cc < 80) return fail(it, "ztcl::tensor: the precisions bf16 and fp16 need a GPU of compute capability 8.0 or more", .{});
         var log: [4096]u8 = @splat(0);
-        // 5 is CU_JIT_ERROR_LOG_BUFFER, 6 its size.
-        var opts = [_]c_int{ 5, 6 };
-        var vals = [_]?*anyopaque{ &log, @ptrFromInt(log.len - 1) };
-        var m: cuda.Module = null;
-        const r = d.api.cuModuleLoadDataEx(&m, text.ptr, 2, &opts, &vals);
-        if (r != 0) return fail(it, "ztcl::tensor: the driver did not load the module {s}: {s}: {s}", .{ @tagName(which), cuda.errorName(d, r), std.mem.sliceTo(&log, 0) });
+        var m: drv.Module = null;
+        const r = drv.moduleLoad(d, &m, which, &log);
+        if (r != 0) return fail(it, "ztcl::tensor: the driver did not load the module {s}: {s}: {s}", .{ @tagName(which), drv.errorName(d, r), std.mem.sliceTo(&log, 0) });
         st.mods[i] = m;
     }
-    var f: cuda.Function = null;
-    try check(it, st, d.api.cuModuleGetFunction(&f, st.mods[i], name), "cuModuleGetFunction");
+    var f: drv.Function = null;
+    try check(it, st, drv.getFunction(d, &f, st.mods[i], name), "cuModuleGetFunction");
     return f;
 }
 
-fn launch(it: *Interp, st: *State, f: cuda.Function, grid: [2]u32, threads: u32, params: []?*anyopaque) Error!void {
+fn launch(it: *Interp, st: *State, f: drv.Function, grid: [2]u32, threads: u32, params: []?*anyopaque) Error!void {
     const d = st.dev.?;
-    try check(it, st, d.api.cuLaunchKernel(f, grid[0], grid[1], 1, threads, 1, 1, 0, st.stream, params.ptr, null), "cuLaunchKernel");
+    try check(it, st, drv.launch(d, f, grid, threads, st.stream, params), "cuLaunchKernel");
     st.launches += 1;
 }
 
@@ -486,7 +486,7 @@ pub fn zero(it: *Interp, t: *const Tensor) Error!void {
     const st = try stateOf(it);
     const d = try device(it, st, "gpu");
     const nb = t.count * t.dtype.size();
-    if (nb > 0) try check(it, st, d.api.cuMemsetD32Async(bufOf(t).ptr, 0, nb / 4, st.stream), "cuMemsetD32");
+    if (nb > 0) try check(it, st, drv.memset32(d, bufOf(t).ptr, 0, nb / 4, st.stream), "cuMemsetD32");
 }
 
 /// Copies `n` bytes on the GPU from the address `src` to `dst`.
@@ -494,8 +494,17 @@ pub fn copy(it: *Interp, dst: u64, src: u64, n: usize) Error!void {
     if (comptime !enabled) unreachable;
     const st = try stateOf(it);
     const d = try device(it, st, "gpu");
-    if (n > 0) try check(it, st, d.api.cuMemcpyDtoDAsync_v2(dst, src, n, st.stream), "cuMemcpyDtoD");
+    if (n > 0) try check(it, st, drv.dtod(d, dst, src, n, st.stream), "cuMemcpyDtoD");
     st.copies += 1;
+}
+
+/// The name `name` (in `buf`) with the suffix of a tile of Metal.
+fn tiled(buf: []u8, name: [:0]const u8, suffix: []const u8) [:0]const u8 {
+    if (suffix.len == 0) return name;
+    const n = name.len;
+    @memcpy(buf[n..][0..suffix.len], suffix);
+    buf[n + suffix.len] = 0;
+    return buf[0 .. n + suffix.len :0];
 }
 
 /// C (m by n) = A B with the layout `l` and the strides of `ga` (see
@@ -507,18 +516,20 @@ pub fn gemm(it: *Interp, l: ptx.Layout, a: *const Tensor, b: *const Tensor, c: *
     ga.b = bufOf(b).ptr;
     ga.c = bufOf(c).ptr;
     var nbuf: [48]u8 = undefined;
+    const suffix: []const u8 = if (is_metal) msl.tileName(msl.tileFor(ga.m, ga.n)) else "";
     const f = switch (a.dtype) {
         .f32 => switch (st.precision) {
-            .fp32 => try function(it, st, .gemm_f32, ptx.gemmName(&nbuf, .f32, l, false)),
-            .fma => try function(it, st, .gemm_f32, ptx.gemmName(&nbuf, .f32, l, true)),
-            .bf16 => try function(it, st, .mma, ptx.mmaName(&nbuf, .bf16, l)),
-            .fp16 => try function(it, st, .mma, ptx.mmaName(&nbuf, .f16, l)),
+            .fp32 => try function(it, st, .gemm_f32, tiled(&nbuf, ptx.gemmName(&nbuf, .f32, l, false), suffix)),
+            .fma => try function(it, st, .gemm_f32, tiled(&nbuf, ptx.gemmName(&nbuf, .f32, l, true), suffix)),
+            .bf16 => try function(it, st, .mma, tiled(&nbuf, ptx.mmaName(&nbuf, .bf16, l), suffix)),
+            .fp16 => try function(it, st, .mma, tiled(&nbuf, ptx.mmaName(&nbuf, .f16, l), suffix)),
         },
         .f64 => try function(it, st, .gemm_f64, ptx.gemmName(&nbuf, .f64, l, false)),
-        .i32 => try function(it, st, .gemm_i32, ptx.gemmName(&nbuf, .i32, l, false)),
+        .i32 => try function(it, st, .gemm_i32, tiled(&nbuf, ptx.gemmName(&nbuf, .i32, l, false), suffix)),
     };
     var params = [_]?*anyopaque{ &ga.a, &ga.b, &ga.c, &ga.m, &ga.n, &ga.k, &ga.sai, &ga.sak, &ga.sbk, &ga.sbj };
-    try launch(it, st, f, .{ (ga.n + 127) / 128, (ga.m + 127) / 128 }, 256, &params);
+    const ts: u32 = if (is_metal) msl.tileFor(ga.m, ga.n) else 128;
+    try launch(it, st, f, .{ (ga.n + ts - 1) / ts, (ga.m + ts - 1) / ts }, 256, &params);
 }
 
 // ---- The command `ztcl::tensor gpu` ----
@@ -550,7 +561,7 @@ fn cmdGpu(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
         if (comptime !enabled) return fail(it, "ztcl::tensor gpu sync: no GPU: {s}", .{noBackend()});
         const st = try stateOf(it);
         const d = try device(it, st, "gpu sync");
-        try check(it, st, d.api.cuStreamSynchronize(st.stream), "cuStreamSynchronize");
+        try check(it, st, drv.streamSync(d, st.stream), "cuStreamSynchronize");
         return .{ .str = "" };
     }
     if (eql(u8, sub, "configure")) return configure(it, argv[2..]);
@@ -558,7 +569,7 @@ fn cmdGpu(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
 }
 
 fn noBackend() []const u8 {
-    return switch (cuda.get()) {
+    return switch (drv.get()) {
         .none => |r| r,
         .ok => "",
     };
@@ -575,8 +586,10 @@ fn info(it: *Interp) Error!Value {
     }
     const st = try stateOf(it);
     const d = st.dev orelse return pairs(it, &.{ .{ .str = "available" }, .{ .int = 0 }, .{ .str = "reason" }, .{ .str = st.none } });
-    const cc = try std.fmt.allocPrint(it.alloc(), "{d}.{d}", .{ d.cc / 10, d.cc % 10 });
-    const drv = try std.fmt.allocPrint(it.alloc(), "{d}.{d}", .{ @divTrunc(d.driver, 1000), @divTrunc(@mod(d.driver, 1000), 10) });
+    var cb: [32]u8 = undefined;
+    var db: [32]u8 = undefined;
+    const cc = try it.alloc().dupe(u8, drv.ccText(d, &cb));
+    const dv = try it.alloc().dupe(u8, drv.driverText(d, &db));
     const limit = @min(root.gpu_memory_limit, st.cap);
     return pairs(it, &.{
         .{ .str = "available" }, .{ .int = @intFromBool(!st.lost) },
@@ -584,7 +597,8 @@ fn info(it: *Interp) Error!Value {
         .{ .str = "cc" },        .{ .str = cc },
         .{ .str = "sms" },       .{ .int = d.sms },
         .{ .str = "memory" },    .{ .int = @intCast(d.total) },
-        .{ .str = "driver" },    .{ .str = drv },
+        .{ .str = "driver" },    .{ .str = dv },
+        .{ .str = "backend" },   .{ .str = drv.name },
         .{ .str = "limit" },     .{ .int = @intCast(@min(limit, std.math.maxInt(i64))) },
         .{ .str = "matmul" },    .{ .str = @tagName(st.precision) },
     });
