@@ -37,11 +37,12 @@ proc dev::read {path} {
     return $text
 }
 
-# Writes a file, in UTF-8. With -append, adds to the end.
+# Writes a file, in UTF-8, with the line ends of the text on each host:
+# on Windows a "\n" stays one LF. With -append, adds to the end.
 proc dev::write {path text {mode w}} {
     if {$mode eq "-append"} {set mode a}
     set fh [open $path $mode]
-    fconfigure $fh -encoding utf-8
+    fconfigure $fh -encoding utf-8 -translation lf
     puts -nonewline $fh $text
     close $fh
 }
