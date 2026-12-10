@@ -224,7 +224,7 @@ pub fn create(it: *Interp, argv: []const Value) Error!Value {
     c.filter = &r.filter;
     try it.chans.table.put(a, name, c);
     try @import("chan.zig").takeStd(it, c);
-    return .{ .str = name };
+    return .{ .str = c.name };
 }
 
 /// Calls `watch` when the events with a handler change.

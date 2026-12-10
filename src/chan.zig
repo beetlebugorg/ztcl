@@ -67,9 +67,6 @@ pub const Filter = struct {
 };
 
 pub const Channel = struct {
-    /// The standard channels that this channel is too, after a close of
-    /// them (`takeStd`): bit 0 stdin, bit 1 stdout, bit 2 stderr.
-    std_alias: u3 = 0,
     name: []const u8,
     fd: i32,
     readable: bool,
@@ -896,7 +893,7 @@ fn cmdOpen(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
         try c.rbuf.appendSlice(a, data);
         try it.chans.table.put(a, name, c);
         try takeStd(it, c);
-        return .{ .str = name };
+        return .{ .str = c.name };
     }
     var perm: u32 = 0o666;
     if (argv.len == 4) perm = @intCast((try it.int86(argv[3])) & 0o777);
@@ -930,35 +927,32 @@ fn cmdOpen(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
     if (m.binary) setBinary(c);
     try it.chans.table.put(a, name, c);
     try takeStd(it, c);
-    return .{ .str = name };
+    return .{ .str = c.name };
 }
 
-/// A new channel is the first standard channel that a script closed
-/// too, in the order stdin, stdout, stderr, as Tcl_CreateChannel does
-/// (the manual Tcl_StandardChannels; io-14.8, Tcl_Main-6.6).
+/// A new channel is the first standard channel that a script closed, in
+/// the order stdin, stdout, stderr, as Tcl_CreateChannel does (the manual
+/// Tcl_StandardChannels; io-14.4, io-14.8, Tcl_Main-6.6): it gets that
+/// name, so `open` gives `stdout` after `close stdout`. The caller gives
+/// `c.name` after this call.
 pub fn takeStd(it: *Interp, c: *Channel) Error!void {
     const s = &it.chans;
     if (s.std_closed == 0) return;
     for ([_][]const u8{ "stdin", "stdout", "stderr" }, 0..) |n, k| {
         const b: u3 = @as(u3, 1) << @intCast(k);
         if (s.std_closed & b == 0) continue;
-        s.std_closed &= ~b;
         try s.table.put(it.alloc(), n, c);
-        c.std_alias |= b;
+        _ = s.table.orderedRemove(c.name);
+        s.std_closed &= ~b;
+        c.name = n;
         return;
     }
 }
 
-/// Takes the names of the standard channels of `c` out of the table: the
-/// slots are closed again, for the next new channel.
+/// The close of a standard channel leaves its slot to the next new
+/// channel.
 fn dropStd(it: *Interp, c: *Channel) void {
-    const own = stdBit(c.name) | c.std_alias;
-    for ([_][]const u8{ "stdin", "stdout", "stderr" }, 0..) |n, k| {
-        const b: u3 = @as(u3, 1) << @intCast(k);
-        if (c.std_alias & b != 0) _ = it.chans.table.orderedRemove(n);
-    }
-    c.std_alias = 0;
-    it.chans.std_closed |= own;
+    if (it.chans.table.get(c.name) == c) it.chans.std_closed |= stdBit(c.name);
 }
 
 /// The flag `b` or `BINARY` of `open`, for each kind of channel: a file
