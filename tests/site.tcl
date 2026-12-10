@@ -87,8 +87,11 @@ foreach p [lsort [find $site *.html]] {
     if {![regexp {<nav class="bb-links"[^>]*?>(.*?)</nav>} $html - nav]} continue
     incr barred
     set got {}
+    # 404.html can show at any path, so its links have the full URL.
+    set is404 [expr {[file tail $p] eq "404.html"}]
     foreach {- href name} [regexp -all -inline {<a href="([^"]*)"[^>]*>([^<]*)</a>} $nav] {
         regsub {^(\./|\.\./)*} $href {} href
+        if {$is404} {regsub {^https://beetlebug\.org/ztcl/} $href {} href}
         lappend got $name $href
     }
     if {$got ne $want} {lappend bad "[string range $p [string length $site/] end]: $got"}
@@ -230,6 +233,9 @@ set pages 0
 foreach p [lsort [find $site *.html]] {
     set html [run::readBinary $p]
     if {[string first {http-equiv="refresh"} $html] >= 0} continue
+    # 404.html loads its style and fonts from the deployed site, not
+    # from this build.
+    if {[file tail $p] eq "404.html"} continue
     incr pages
     set path [string range $p [string length $site/] end]
     set key [fontKey $path $html]
