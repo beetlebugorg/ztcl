@@ -35,6 +35,12 @@ check libztcl cext -needs tclsh8.6 {
     }
 }
 
+# include/ztcl.h and the Go and Rust bindings match the model of the C
+# API (src/api/ztcl.zig): bindgen renders them again and compares.
+check bindgen cext {
+    zig build bindgen-check
+}
+
 # The wasm engine: the fuzzer and the programs of tests/wasm/ in C, Zig,
 # and Go, against wasmtime where it is.
 check wasm-engine cext {

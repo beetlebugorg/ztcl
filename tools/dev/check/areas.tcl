@@ -100,6 +100,7 @@ namespace eval dev::check {
     # of each night runs them too.
     area cext -ci {cext cext_wasm wasm_engine} \
         -globs {src/cext/** src/wasmrt/** src/wasm_spec.zig src/wasm_fuzz.zig src/capi.zig src/libztcl.zig
+                src/api/** tools/bindgen/** include/** bindings/**
                 src/tclstub.zig src/cext_stubs.zig tests/cext/** tests/libztcl/** tests/wasm/**
                 tests/wasm-spec.sh tools/cext/** tools/libztcl/** packaging/libztcl/**}
 }

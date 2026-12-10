@@ -228,6 +228,7 @@ src/modules.zig registry
 src/ztcl.zig api
 src/wasm.zig api
 src/capi.zig api
+src/api/ api
 src/enclave_core.zig api
 
 # tests.
