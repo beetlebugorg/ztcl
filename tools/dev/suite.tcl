@@ -257,8 +257,10 @@ dev::sub suite run {
     set serialFiles $::dev::suite::serial
     # The `ztcl` program, the options, and the folder of the tests.
     if {$runner eq ""} {
-        set runner [dev::path zig-out bin ztcl-suite]
-        if {![file exists $runner]} {set runner [dev::path zig-out bin ztcl]}
+        # The programs of Windows end in .exe.
+        set x [expr {$::tcl_platform(platform) eq "windows" ? ".exe" : ""}]
+        set runner [dev::path zig-out bin ztcl-suite$x]
+        if {![file exists $runner]} {set runner [dev::path zig-out bin ztcl$x]}
     }
     set runner [file normalize $runner]
     if {![file exists $runner]} {dev::fail "no runner $runner: zig build -Doptimize=ReleaseSafe suite-runner"}
