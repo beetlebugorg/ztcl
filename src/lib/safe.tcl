@@ -84,10 +84,13 @@ proc ::safe::Options {key} {
 proc ::safe::interpCreate {args} {
     ::tcl::OptKeyParse ::safe::interpCreate $args
     set opts [Options ::safe::interpCreate]
+    # The command of the child goes in the global namespace, as in
+    # safe.tcl InterpCreate of Tcl 8.6: interp create makes it in the
+    # current namespace.
     if {"?slave?" in $::tcl::OptGiven(::safe::interpCreate)} {
-        set child [interp create -safe -- $slave]
+        set child [namespace eval :: [list interp create -safe -- $slave]]
     } else {
-        set child [interp create -safe]
+        set child [namespace eval :: {interp create -safe}]
     }
     if {[catch {Init $child $opts} msg o]} {
         catch {interp delete $child}
