@@ -67,6 +67,9 @@ pub const Filter = struct {
 };
 
 pub const Channel = struct {
+    /// The standard channels that this channel is too, after a close of
+    /// them (`takeStd`): bit 0 stdin, bit 1 stdout, bit 2 stderr.
+    std_alias: u3 = 0,
     name: []const u8,
     fd: i32,
     readable: bool,
@@ -210,8 +213,9 @@ pub const State = struct {
     /// The error of a `finalize` of a reflected channel or transform in
     /// the last close, for `close` to give.
     close_error: ?struct { result: Value, code: Value } = null,
-    /// The standard channels that a child with no table entry for them
-    /// has closed: bit 0 stdin, bit 1 stdout, bit 2 stderr.
+    /// The standard channels that a script closed: bit 0 stdin, bit 1
+    /// stdout, bit 2 stderr. The next new channel gets the first of
+    /// them (`takeStd`). A closed one is in no list of `chan names`.
     std_closed: u3 = 0,
     /// The counters of the names of a thread group. With them, each
     /// channel of the group has its own name, so a channel can move to
@@ -891,6 +895,7 @@ fn cmdOpen(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
         if (m.binary) setBinary(c);
         try c.rbuf.appendSlice(a, data);
         try it.chans.table.put(a, name, c);
+        try takeStd(it, c);
         return .{ .str = name };
     }
     var perm: u32 = 0o666;
@@ -924,7 +929,36 @@ fn cmdOpen(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
     if (!m.binary and !eql(it.sys_encoding, "utf-8")) try setEncoding(it, c, it.sys_encoding);
     if (m.binary) setBinary(c);
     try it.chans.table.put(a, name, c);
+    try takeStd(it, c);
     return .{ .str = name };
+}
+
+/// A new channel is the first standard channel that a script closed
+/// too, in the order stdin, stdout, stderr, as Tcl_CreateChannel does
+/// (the manual Tcl_StandardChannels; io-14.8, Tcl_Main-6.6).
+pub fn takeStd(it: *Interp, c: *Channel) Error!void {
+    const s = &it.chans;
+    if (s.std_closed == 0) return;
+    for ([_][]const u8{ "stdin", "stdout", "stderr" }, 0..) |n, k| {
+        const b: u3 = @as(u3, 1) << @intCast(k);
+        if (s.std_closed & b == 0) continue;
+        s.std_closed &= ~b;
+        try s.table.put(it.alloc(), n, c);
+        c.std_alias |= b;
+        return;
+    }
+}
+
+/// Takes the names of the standard channels of `c` out of the table: the
+/// slots are closed again, for the next new channel.
+fn dropStd(it: *Interp, c: *Channel) void {
+    const own = stdBit(c.name) | c.std_alias;
+    for ([_][]const u8{ "stdin", "stdout", "stderr" }, 0..) |n, k| {
+        const b: u3 = @as(u3, 1) << @intCast(k);
+        if (c.std_alias & b != 0) _ = it.chans.table.orderedRemove(n);
+    }
+    c.std_alias = 0;
+    it.chans.std_closed |= own;
 }
 
 /// The flag `b` or `BINARY` of `open`, for each kind of channel: a file
@@ -959,6 +993,7 @@ pub fn closeChan(it: *Interp, c: *Channel) Error!void {
         c.eof_out = 0;
     }
     const r = flushOut(it, c);
+    if (!c.draining) dropStd(it, c);
     if (c.wbuf.items.len > 0 and !c.blocking and !c.draining) {
         // The channel leaves the table of the script under a name that
         // no script can give, and the event loop ends the write.
@@ -1019,6 +1054,7 @@ pub fn adopt(it: *Interp, prefix: []const u8, fd: i32, readable: bool, writable:
     const name = try std.fmt.allocPrint(a, "{s}{d}", .{ prefix, n });
     c.* = .{ .name = name, .fd = fd, .readable = readable, .writable = writable };
     try it.chans.table.put(a, name, c);
+    try takeStd(it, c);
     return c;
 }
 
@@ -1093,7 +1129,7 @@ pub fn lookup(it: *Interp, name: []const u8) ?*Channel {
 pub fn channelNames(it: *Interp, pat: ?[]const u8) Error!Value {
     var out: std.ArrayList(Value) = .empty;
     for ([_][]const u8{ "stderr", "stdin", "stdout" }) |n| {
-        if (it.chans.table.get(n) != null) continue;
+        if (!virtualStd(it, n)) continue;
         if (pat) |q| if (!cmds.globMatch(q, n, false)) continue;
         try out.append(it.alloc(), .{ .str = n });
     }
