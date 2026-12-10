@@ -231,7 +231,8 @@ fn cmdTestRegexp(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
     var about = false;
     var partial = false;
     var bos = false;
-    var syntaxes: u8 = 0;
+    // The cflags bits of Tcl (regex.h): EXTENDED 1, ADVF 2, QUOTE 4.
+    var cflags: u8 = 3;
     var i: usize = 1;
     while (i < argv.len) : (i += 1) {
         const o = try it.str(argv[i]);
@@ -258,19 +259,11 @@ fn cmdTestRegexp(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
             i += 1;
             if (i >= argv.len) return it.fail("missing value for -xflags", .{});
             for (try it.str(argv[i])) |f| switch (f) {
-                'b' => {
-                    opts.syntax = .bre;
-                    syntaxes += 1;
-                },
-                'e' => {
-                    opts.syntax = .ere;
-                    syntaxes += 1;
-                },
-                'a' => syntaxes += 1,
-                'q' => {
-                    opts.syntax = .literal;
-                    syntaxes += 1;
-                },
+                // TestregexpXflags of tclTest.c changes the bits in order.
+                'a' => cflags |= 2,
+                'b' => cflags &= ~@as(u8, 3),
+                'e' => cflags = (cflags & ~@as(u8, 3)) | 1,
+                'q' => cflags = (cflags & ~@as(u8, 3)) | 4,
                 's' => bos = true,
                 'o' => opts.nosub = true,
                 '^' => opts.notbol = true,
@@ -281,13 +274,18 @@ fn cmdTestRegexp(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
         } else break;
     }
     if (i >= argv.len) return it.wrongArgs("testregexp ?-switch ...? exp string ?matchVar? ?subMatchVar ...?");
-    // Two syntax letters, or q with a mode flag, give REG_INVARG.
-    if (syntaxes > 1 or (opts.syntax == .literal and (opts.expanded or opts.linestop or opts.lineanchor))) {
+    // compile of regcomp.c: QUOTE with ADVANCED, EXPANDED, or NEWLINE bits,
+    // or ADVF without EXTENDED, gives REG_INVARG.
+    const quote = cflags & 4 != 0;
+    if ((quote and (cflags & 3 != 0 or opts.expanded or opts.linestop or opts.lineanchor)) or
+        (cflags & 2 != 0 and cflags & 1 == 0))
+    {
         const text = "invalid argument to regex function";
         it.result = .{ .str = "couldn't compile regular expression pattern: " ++ text };
         it.error_code = try tcl.value.newList(it.alloc(), &.{ .{ .str = "REGEXP" }, .{ .str = "REG_INVARG" }, .{ .str = text } });
         return error.TclError;
     }
+    opts.syntax = if (quote) .literal else if (cflags & 3 == 3) .are else if (cflags & 1 != 0) .ere else .bre;
     const re = try regex.compile(it, try it.str(argv[i]), opts);
     if (about) return regex.aboutValue(it, re);
     if (i + 1 >= argv.len) return it.wrongArgs("testregexp ?-switch ...? exp string ?matchVar? ?subMatchVar ...?");
