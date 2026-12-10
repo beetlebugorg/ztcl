@@ -635,7 +635,8 @@ pub fn concat(it: *Interp, args: []const Value) Error![]const u8 {
         const raw = try it.str(v);
         var s = value.trimSpace(raw);
         if (s.len == 0) continue;
-        // A space after a backslash at the end stays: one space is kept.
+        // Tcl_Concat (generic/tclUtil.c): a space after a backslash at the
+        // end stays, so one space is kept.
         const end = @intFromPtr(s.ptr) - @intFromPtr(raw.ptr) + s.len;
         if (s[s.len - 1] == '\\' and end < raw.len) s = raw[@intFromPtr(s.ptr) - @intFromPtr(raw.ptr) ..][0 .. s.len + 1];
         if (out.items.len > 0) try out.append(it.alloc(), ' ');

@@ -82,6 +82,10 @@ fn globOne(pat: []const u8, p_in: usize, c_in: u21, nocase: bool) ?usize {
                 const second = ucd.next(pat, p);
                 hi = second.cp;
                 p += second.len;
+            } else if (p + 1 == pat.len and pat[p] == '-') {
+                // Tcl_StringCaseMatch (generic/tclUtil.c): a range with
+                // no end character never matches.
+                return null;
             }
             if (nocase) {
                 lo = ucd.toLower(lo);

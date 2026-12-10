@@ -2523,7 +2523,7 @@ pub const Interp = struct {
     }
 
     pub fn evalTop(it: *Interp, s: *Script) Error!Value {
-        value.precision = it.precision;
+        value.precision = trace.currentPrecision(it);
         // A child of the other release can run inside this call, so the
         // number form of the caller comes back at the end.
         const octal_zero = value.octal_zero;

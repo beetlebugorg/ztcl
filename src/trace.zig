@@ -59,6 +59,9 @@ pub const Traced = struct {
     /// and an unset keeps the value. It does not turn the inline forms
     /// off, because a store to a `.traced` cell uses the general path.
     precision: bool = false,
+    /// The print precision of the cell. A parent and its children share
+    /// the cell, so they share this value.
+    prec: u8 = 0,
     /// The cell counts in `Interp.var_traces`. A cell with only probe
     /// entries does not count, so the inline forms stay on. A store to
     /// a `.traced` cell uses the general path.
@@ -96,8 +99,17 @@ fn setPrecision(it: *Interp, t: *Traced, old: @FieldType(Traced, "inner"), v: Va
         t.inner = old;
         return it.fail("can't set \"tcl_precision\": improper value for precision", .{});
     }
-    it.precision = @intCast(n.?);
-    value.precision = it.precision;
+    t.prec = @intCast(n.?);
+    it.precision = t.prec;
+    value.precision = t.prec;
+}
+
+/// The print precision of the interp. It comes from the shared cell of
+/// `tcl_precision`, so a write in a child shows in the parent.
+pub fn currentPrecision(it: *Interp) u8 {
+    const c = (it.findVar(&it.global, "tcl_precision", false) catch return it.precision) orelse return it.precision;
+    if (c.v == .traced and c.v.traced.precision) return c.v.traced.prec;
+    return it.precision;
 }
 
 const ExecTrace = struct { ops: u8, cmd: Value };
