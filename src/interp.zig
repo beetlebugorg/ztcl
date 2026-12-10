@@ -1288,6 +1288,11 @@ pub const Interp = struct {
     script_name: []const u8 = "",
     /// The state of TclOO. The first use of an `oo::` command makes it.
     oo: ?*anyopaque = null,
+    /// The calls of methods that run, from the first to the last (each an
+    /// `oo.Call`). Each coroutine has its own list, which the switch
+    /// swaps with this one (coro.zig), so a yield in a method does not
+    /// mix its call with the calls of the resumer.
+    oo_calls: std.ArrayList(*anyopaque) = .empty,
     /// The terminals of the module `ztcl::vt` (`vt.State`).
     vt_state: ?*anyopaque = null,
     /// The widgets and the bindings of `tui::` (`tui/cmd.zig`), or null.
