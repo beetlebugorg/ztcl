@@ -47,10 +47,10 @@ pub fn index(it: *Interp, v: Value, len: usize) Error!i64 {
     var base: i128 = undefined;
     var rest: []const u8 = undefined;
     var word: usize = 0;
-    while (word < t.len and word < 3 and t[word] == "end"[word]) word += 1;
-    if (word > 0 and (word == t.len or t[word] == '+' or t[word] == '-')) {
+    while (word < s.len and word < 3 and s[word] == "end"[word]) word += 1;
+    if (word > 0 and (word == s.len or s[word] == '+' or s[word] == '-')) {
         base = @as(i128, @intCast(len)) - 1;
-        rest = t[word..];
+        rest = s[word..];
         if (rest.len == 0) return @intCast(base);
         if (rest[0] != '+' and rest[0] != '-') return it.failCode("TCL VALUE INDEX", bad, .{s});
     } else {
@@ -631,8 +631,12 @@ fn isAscii(s: []const u8) bool {
 pub fn concat(it: *Interp, args: []const Value) Error![]const u8 {
     var out: std.ArrayList(u8) = .empty;
     for (args) |v| {
-        const s = value.trimSpace(try it.str(v));
+        var s = value.trimSpace(try it.str(v));
         if (s.len == 0) continue;
+        // A space after a backslash at the end stays: one space is kept.
+        const raw = try it.str(v);
+        const end = @intFromPtr(s.ptr) - @intFromPtr(raw.ptr) + s.len;
+        if (s[s.len - 1] == '\\' and end < raw.len) s = raw[@intFromPtr(s.ptr) - @intFromPtr(raw.ptr) ..][0 .. s.len + 1];
         if (out.items.len > 0) try out.append(it.alloc(), ' ');
         try out.appendSlice(it.alloc(), s);
     }
