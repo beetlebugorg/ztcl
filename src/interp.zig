@@ -940,6 +940,9 @@ pub const Interp = struct {
     logged_len: usize = std.math.maxInt(usize),
     /// The last command of the unwind, for the line of `proc_line`.
     log_cmd: ?*const Cmd = null,
+    /// The outermost command that a break, continue, or return left, for
+    /// the trace of the error that the top level makes of it.
+    exc_cmd: ?*const Cmd = null,
     /// True when `proc_line` is already a line of the script around the
     /// command that raised the error again, such as the line of an error
     /// in the literal body of `try`. The next `noteLine` keeps it.
@@ -2668,19 +2671,51 @@ pub const Interp = struct {
 
     fn evalTopInner(it: *Interp, s: *Script) Error!Value {
         if (it.allow_exceptions) return it.evalAllowing(s);
+        it.exc_cmd = null;
         return it.evalScript(s) catch |e| switch (e) {
             error.TclReturn => {
+                // Levels left at the top make the code return, as in
+                // TclUpdateReturnInfo (generic/tclBasic.c).
+                if (it.ret_level > 1) return it.unexpected("command returned bad code: 2", .{});
                 if (it.ret_code == .ok) return it.result;
                 if (it.ret_code == .@"error") return error.TclError;
                 if (it.ret_code == .@"break" or it.ret_code == .@"continue")
-                    return it.fail("invoked \"{s}\" outside of a loop", .{@tagName(it.ret_code)});
-                return it.fail("command returned bad code: {d}", .{@backingInt(it.ret_code)});
+                    return it.unexpected("invoked \"{s}\" outside of a loop", .{@tagName(it.ret_code)});
+                return it.unexpected("command returned bad code: {d}", .{@backingInt(it.ret_code)});
             },
-            error.TclCustom => it.fail("command returned bad code: {d}", .{it.customCode()}),
-            error.TclBreak => it.fail("invoked \"break\" outside of a loop", .{}),
-            error.TclContinue => it.fail("invoked \"continue\" outside of a loop", .{}),
+            error.TclCustom => it.unexpected("command returned bad code: {d}", .{it.customCode()}),
+            error.TclBreak => it.unexpected("invoked \"break\" outside of a loop", .{}),
+            error.TclContinue => it.unexpected("invoked \"continue\" outside of a loop", .{}),
             else => e,
         };
+    }
+
+    /// The error that the top level makes of a break, a continue, or a
+    /// return code. The trace has the command that left it, as
+    /// `ProcessUnexpectedResult` and `Tcl_LogCommandInfo` give it in Tcl
+    /// (generic/tclBasic.c).
+    /// `unexpected` for the code that an `evalBody` of a file left.
+    pub fn unexpectedCode(it: *Interp, e: Error) Error {
+        return switch (e) {
+            error.TclBreak => it.unexpected("invoked \"break\" outside of a loop", .{}),
+            error.TclContinue => it.unexpected("invoked \"continue\" outside of a loop", .{}),
+            error.TclCustom => it.unexpected("command returned bad code: {d}", .{it.customCode()}),
+            else => if (it.ret_level > 1) it.unexpected("command returned bad code: 2", .{}) else if (it.ret_code == .@"break" or it.ret_code == .@"continue")
+                it.unexpected("invoked \"{s}\" outside of a loop", .{@tagName(it.ret_code)})
+            else
+                it.unexpected("command returned bad code: {d}", .{@backingInt(it.ret_code)}),
+        };
+    }
+
+    fn unexpected(it: *Interp, comptime fmt: []const u8, args: anytype) Error {
+        const err = it.fail(fmt, args);
+        if (it.exc_cmd) |c| {
+            it.exc_cmd = null;
+            it.proc_line = c.line;
+            it.log_cmd = c;
+            it.addErrorInfo(@constCast(c)) catch {};
+        }
+        return err;
     }
 
     pub fn compile(it: *Interp, text: []const u8) Error!*Script {
@@ -3300,7 +3335,10 @@ pub const Interp = struct {
 
     pub fn noteLine(it: *Interp, c: *Cmd, raw: Error) Error {
         const e = it.limitError(raw);
-        if (e != error.TclError) return e;
+        if (e != error.TclError) {
+            if (e == error.TclBreak or e == error.TclContinue or e == error.TclReturn or e == error.TclCustom) it.exc_cmd = c;
+            return e;
+        }
         if (it.error_line == 0) it.error_line = c.line;
         if (it.in_error and it.error_info.items.len == it.logged_len) {
             // A command around the logged one in the same evaluation.

@@ -26,6 +26,7 @@ apply {{file enc} {
         set call [list source]
         if {$enc ne ""} {lappend call -encoding $enc}
         lappend call $file
+        set ::tcl::tclshSource $file
         if {[catch {uplevel #0 $call} msg opts] == 1} {
             set info [apply $trim [dict get $opts -errorinfo] $uplevelTail]
             set info [apply $trim $info "\n    invoked from within\n\"source "]
@@ -89,7 +90,12 @@ apply {{file enc} {
         set now $cmd
         set cmd {}
         set code [catch {uplevel #0 $now} msg opts]
-        if {$code == 1} {
+        if {$code == 3 || $code == 4} {
+            # Level 0 makes an error of it, as Tcl_EvalObjEx does.
+            set msg "invoked \"[lindex {{} {} {} break continue} $code]\" outside of a loop"
+            set ::errorInfo "$msg\n    while executing\n\"[string trimright $now \n]\""
+            apply $put stderr $msg\n
+        } elseif {$code == 1} {
             set ::errorInfo [apply $trim [dict get $opts -errorinfo] $uplevelTail]
             apply $put stderr $msg\n
         } elseif {$code == 0 && $msg ne "" && [apply $interactive]} {

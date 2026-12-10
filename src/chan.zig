@@ -2242,7 +2242,21 @@ fn sourceText(it: *Interp, argv: []const Value, path: []const u8, text: []const 
     const script = try it.compile(body);
     Interp.markFile(script);
     const keep = [_]usize{ @intFromPtr(script), @intFromPtr(text.ptr), @intFromPtr(saved.ptr) };
-    return it.evalBody(script, argv, &keep) catch |e| {
+    return it.evalBody(script, argv, &keep) catch |e0| {
+        var e = e0;
+        const saved_result = it.result;
+        // The loop of the `ztcl` program as tclsh sources the script at
+        // level 0: a break, a continue, or a return code there is an
+        // error with a trace, as in Tcl_EvalFile (generic/tclBasic.c).
+        if (e == error.TclBreak or e == error.TclContinue or e == error.TclCustom or (e == error.TclReturn and it.ret_level <= 1 and it.ret_code != .ok and it.ret_code != .@"error")) {
+            if (it.getVarPlain("::tcl::tclshSource")) |v| {
+                if (eql(try it.str(v), path)) e = it.unexpectedCode(e);
+            } else |_| it.result = saved_result;
+        } else if (e == error.TclReturn and it.ret_level > 1) {
+            if (it.getVarPlain("::tcl::tclshSource")) |v| {
+                if (eql(try it.str(v), path) and it.ret_level == 2) e = it.unexpectedCode(e);
+            } else |_| it.result = saved_result;
+        }
         // A return in the file ends it, and its -code and -level apply
         // as at the end of a proc body, as TclUpdateReturnInfo of Tcl.
         if (e == error.TclReturn) {

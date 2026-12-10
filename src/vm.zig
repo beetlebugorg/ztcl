@@ -2322,6 +2322,12 @@ inline fn runLoop(it: *Interp, code: *Code, jf: ?*jit.Fn, af: ?u32, stack: [*]Va
                     return err;
                 },
                 error.TclBreak, error.TclContinue => {
+                    for (code.ranges) |r| {
+                        if (pc >= r.start and pc < r.end) if (r.cmd) |cmd| {
+                            it.exc_cmd = cmd;
+                            break;
+                        };
+                    }
                     const target = for (code.ranges) |r| {
                         if (pc < r.start or pc >= r.end or r.cmd != null) continue;
                         const t = if (e == error.TclBreak) r.brk else r.cont;
@@ -2332,7 +2338,15 @@ inline fn runLoop(it: *Interp, code: *Code, jf: ?*jit.Fn, af: ?u32, stack: [*]Va
                     pc = target;
                     continue;
                 },
-                else => return e,
+                error.TclReturn, error.TclCustom => {
+                    for (code.ranges) |r| {
+                        if (pc >= r.start and pc < r.end) if (r.cmd) |cmd| {
+                            it.exc_cmd = cmd;
+                            break;
+                        };
+                    }
+                    return e;
+                },
             }
         };
     }

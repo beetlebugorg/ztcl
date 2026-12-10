@@ -1,0 +1,1 @@
+- **Level 0 break, continue, and return codes.** A script file that ends with `break`, `continue`, or `return -code return` now gives an error with a trace and the file line, as tclsh does. An alias to a command of a child that runs `return` gives the result of the command. A proc that a delete trace of its own command replaces keeps its namespace.

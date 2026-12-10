@@ -674,7 +674,12 @@ fn aliasRun(it: *Interp, argv: []const Value, al: *const Alias) Error!Value {
     @memcpy(words[0..al.words.len], al.words);
     for (argv[1..], words[al.words.len..]) |v, *o| o.* = try carry(it, t, v);
     const s = enter(it, t);
-    const r = callTarget(t, words);
+    const r = callTarget(t, words) catch |e| blk: {
+        // The target is at level 0 when no eval runs in it: a return
+        // there ends as in `evalTopInner`, as in Tcl_EvalObjv (generic/tclBasic.c).
+        if (e == error.TclReturn and s.nest == 0 and s.depth == 0 and t.ret_level <= 1 and t.ret_code == .ok) break :blk t.result;
+        break :blk e;
+    };
     const out = if (r) |v| carry(t, it, v) else |e| blk: {
         if (e == error.TclError) t.finishError() catch {};
         break :blk passErrorAfter(it, t, e);

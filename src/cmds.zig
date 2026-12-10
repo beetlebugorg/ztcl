@@ -822,7 +822,12 @@ fn cmdProc(it: *Interp, argv: []const Value, cmd: ?*Cmd) Error!Value {
     p.ns = try it.internNs(space);
     try @import("builtinens.zig").defining(it, name);
     const prev = it.commands.get(name);
-    if (prev) |old| try trace.commandEvent(it, old, name, "", 2);
+    if (prev) |old| {
+        try trace.commandEvent(it, old, name, "", 2);
+        // The delete trace can delete the namespace of the proc. The new
+        // proc keeps it (Bug 0e4d88b650, Tcl_CreateObjCommand).
+        p.ns = try it.internNs(space);
+    }
     const c = try a.create(interp.Command);
     c.* = .{ .name = name, .impl = .{ .proc = p } };
     try it.commands.put(a, name, c);
