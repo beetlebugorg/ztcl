@@ -110,6 +110,13 @@ proc dev::suite::prepare {cfg file} {
         file mkdir [file join $root usr lib tcl8.6]
         file copy $enc [file join $root usr lib tcl8.6]
     }
+    # The real tcltest package, for a file that tests it in a child
+    # interpreter (tcltest.test).
+    set pkg [file join $tests .. library tcltest]
+    if {[file isdirectory $pkg] && [file tail $file] eq "tcltest.test"} {
+        file mkdir [file join $root usr lib tcl8.6]
+        file copy $pkg [file join $root usr lib tcl8.6]
+    }
     set options [runnerOptions $cfg $root]
     if {$::tcl_platform(platform) eq "windows"} {
         # Windows runs no shell script as a program: `ztclsh` is a copy of
