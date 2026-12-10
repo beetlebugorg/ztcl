@@ -46,6 +46,18 @@ zig build markdown-fuzz -- [--count N] [--seed N]
 2000 inputs, 18 patterns: ok
 ```
 
+## html-fuzz.zig
+
+The fuzzer of the HTML tokenizer (`src/html/`). It makes random texts from pieces of HTML and random bytes: CR, NUL, controls, bad UTF-8, noncharacters, and lone surrogates. For each text, `prepare` must give the bytes of a scalar form, and the tokens and the errors with the vector scans of runs must equal those with each character through `consume` (`Tokenizer.runs` false). A start tag of a text element switches the state, so the runs of RCDATA, RAWTEXT, script data, and PLAINTEXT get inputs too. The debug allocator checks for leaks. Then the time of 2n repeats of each pattern must be at most 3 times the time of n repeats.
+
+```sh
+zig build html-fuzz -- [--seconds N] [--count N] [--seed N]
+```
+
+```text
+html-fuzz: 144384 inputs, 22 patterns: ok
+```
+
 ## point-wasm-fuzz.zig
 
 The differential fuzzer of compiled point procs. For each case it makes a random proc and random points, runs `Program.run` and `point.runSlow`, and compiles the proc to wasm in the SIMD form or the scalar form. All results must be equal, bit for bit.

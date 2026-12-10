@@ -23,6 +23,9 @@ const mods = @import("../modules.zig");
 const cmds = @import("../cmds.zig");
 const value = @import("../value.zig");
 const seg = @import("seg.zig");
+const bytescan = @import("bytescan");
+const ucd = @import("../ucd.zig");
+const stringcmd = @import("../stringcmd.zig");
 const Interp = interp.Interp;
 const Value = value.Value;
 const Error = interp.Error;
@@ -34,7 +37,7 @@ const modules_list = [_]mods.Module{.{
     .install = install,
     .script =
     \\namespace eval ::ztcl::text {
-    \\    namespace export graphemes words sentences width bounds
+    \\    namespace export graphemes words sentences width bounds find count
     \\    namespace ensemble create
     \\}
     ,
@@ -48,6 +51,8 @@ fn install(it: *Interp) Error!void {
     try it.register("ztcl::text::sentences", cmdSentences);
     try it.register("ztcl::text::width", cmdWidth);
     try it.register("ztcl::text::bounds", cmdBounds);
+    try it.register("ztcl::text::find", cmdFind);
+    try it.register("ztcl::text::count", cmdCount);
 }
 
 fn charge(it: *Interp, s: []const u8) Error!void {
@@ -157,6 +162,122 @@ fn cmdBounds(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
     }
     if (s.len == 0) out.items.len = 1;
     return value.wrapList(a, out.items);
+}
+
+// ---- find and count: the characters of a set ----
+
+/// The characters of CHARS for `find` and `count`. The ASCII ones are a
+/// set of bytes for the vector scan of src/bytescan.zig. Each other one
+/// stops the scan at its lead byte, and a sorted list of their code
+/// points answers for the character there.
+const CharSet = struct {
+    /// The bytes that stop the scan: the members (the other characters
+    /// with -not) below 0x80, and the lead bytes past ASCII that can start
+    /// an answer.
+    stop: bytescan.Dyn,
+    high: []const u21,
+    not: bool,
+
+    fn init(it: *Interp, chars: []const u8, not: bool) Error!CharSet {
+        var t: [256]bool = @splat(false);
+        var high: std.ArrayList(u21) = .empty;
+        var i: usize = 0;
+        while (i < chars.len) {
+            const d = ucd.next(chars, i);
+            if (d.cp < 0x80) t[d.cp] = true else try high.append(it.alloc(), d.cp);
+            i += d.len;
+        }
+        std.mem.sort(u21, high.items, {}, std.sort.asc(u21));
+        if (not) {
+            for (t[0..0x80]) |*x| x.* = !x.*;
+        }
+        // With -not each character past ASCII can answer. With no -not
+        // only a member can, so the scan stops at the lead bytes of the
+        // members and goes over the other characters.
+        if (not) {
+            @memset(t[0x80..], true);
+        } else for (high.items) |cp| {
+            var buf: [4]u8 = undefined;
+            const n = std.unicode.wtf8Encode(cp, &buf) catch 1;
+            t[if (n == 1) cp & 0xff else buf[0]] = true;
+        }
+        return .{ .stop = .init(t), .high = high.items, .not = not };
+    }
+
+    /// True when the character at a byte past ASCII is an answer.
+    fn answers(c: *const CharSet, cp: u21) bool {
+        const in = std.sort.binarySearch(u21, c.high, cp, struct {
+            fn order(x: u21, y: u21) std.math.Order {
+                return std.math.order(x, y);
+            }
+        }.order) != null;
+        return in != c.not;
+    }
+
+    /// The byte offset of the first answer at or after `from`, or s.len.
+    fn find(c: *const CharSet, s: []const u8, from: usize) usize {
+        var i = from;
+        while (true) {
+            i = c.stop.find(s, i);
+            if (i >= s.len or s[i] < 0x80) return i;
+            const d = ucd.next(s, i);
+            if (c.answers(d.cp)) return i;
+            i += d.len;
+        }
+    }
+};
+
+/// Reads `?option ...? chars string`. The options come while more than
+/// two arguments are left, so the last two are always CHARS and STRING.
+fn setArgs(it: *Interp, argv: []const Value, comptime usage: []const u8, comptime with_start: bool) Error!struct { set: CharSet, s: []const u8, start: ?Value } {
+    if (argv.len < 3) return it.wrongArgs(usage);
+    var not = false;
+    var start: ?Value = null;
+    var k: usize = 1;
+    while (argv.len - k > 2) : (k += 1) {
+        const o = try it.str(argv[k]);
+        if (std.mem.eql(u8, o, "-not")) {
+            not = true;
+        } else if (with_start and std.mem.eql(u8, o, "-start") and argv.len - k > 3) {
+            k += 1;
+            start = argv[k];
+        } else if (with_start) {
+            return it.failWord("TCL LOOKUP INDEX option", o, "bad option \"{s}\": must be -not or -start", .{o});
+        } else return it.failWord("TCL LOOKUP INDEX option", o, "bad option \"{s}\": must be -not", .{o});
+    }
+    return .{ .set = try .init(it, try it.str(argv[k]), not), .s = try it.str(argv[k + 1]), .start = start };
+}
+
+fn cmdFind(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
+    const r = try setArgs(it, argv, "ztcl::text find ?-not? ?-start index? chars string", true);
+    const s = r.s;
+    try charge(it, s);
+    const n = stringcmd.charCountOf(it, s);
+    var from: usize = 0;
+    if (r.start) |sv| {
+        const k = try cmds.index(it, sv, n);
+        if (k >= @as(i64, @intCast(n))) return .{ .int = -1 };
+        from = stringcmd.byteAt(it, s, n, @intCast(@max(k, 0)));
+    }
+    const pos = r.set.find(s, from);
+    if (pos >= s.len) return .{ .int = -1 };
+    return .{ .int = @intCast(stringcmd.charAt(it, s, n, pos)) };
+}
+
+fn cmdCount(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
+    const r = try setArgs(it, argv, "ztcl::text count ?-not? chars string", false);
+    const s = r.s;
+    try charge(it, s);
+    // Only ASCII bytes can answer: one vector count.
+    if (r.set.high.len == 0 and !r.set.not) return .{ .int = @intCast(r.set.stop.count(s)) };
+    var n: usize = 0;
+    var i: usize = 0;
+    while (true) : (n += 1) {
+        i = r.set.find(s, i);
+        if (i >= s.len) break;
+        i += ucd.next(s, i).len;
+    }
+    return .{ .int = @intCast(n) };
 }
 
 // ---- The -grapheme forms of the core commands ----
