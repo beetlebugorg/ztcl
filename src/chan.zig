@@ -392,8 +392,16 @@ fn flushOut(it: *Interp, c: *Channel) Error!void {
         return sysError(it, .{ .name = "ENOTCONN", .text = "socket is not connected" }, try std.fmt.allocPrint(it.alloc(), "error writing \"{s}\": ", .{c.name}));
     }
     if (c.filter) |f| {
-        defer c.wbuf.clearRetainingCapacity();
-        return f.write(f, it, outFd(c), c.wbuf.items);
+        f.write(f, it, outFd(c), c.wbuf.items) catch |e| {
+            c.wbuf.clearRetainingCapacity();
+            return e;
+        };
+        // The bytes that a reflected channel could not take yet stay.
+        const keep = if (c.refl) |r| refl_mod.left(r) else 0;
+        const n = c.wbuf.items.len;
+        std.mem.copyForwards(u8, c.wbuf.items[0..keep], c.wbuf.items[n - keep ..]);
+        c.wbuf.items.len = keep;
+        return;
     }
     var at: usize = 0;
     while (at < c.wbuf.items.len) {
@@ -857,11 +865,12 @@ fn parseMode(it: *Interp, text: []const u8) Error!struct { flags: sys.OpenFlags,
             f.create = true;
             f.append = true;
         } else if (eql(body, "a+")) {
+            // The channel starts at the end, but with no O_APPEND: a seek
+            // places the next write (ioCmd.test 13.11, Tcl bug 1773127).
             r = true;
             w = true;
             ap = true;
             f.create = true;
-            f.append = true;
         } else return it.fail("illegal access mode \"{s}\"", .{text});
     }
     f.access = if (r and w) .read_write else if (w) .write else .read;
