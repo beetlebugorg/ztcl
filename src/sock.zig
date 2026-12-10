@@ -257,7 +257,10 @@ fn nameList(it: *Interp, n: sys.Addr) Error!Value {
 
 /// One option of `fconfigure` on a socket, or null.
 pub fn option(it: *Interp, c: *chan.Channel, o: []const u8) Error!?Value {
-    if (eql(o, "-sockname")) return try nameList(it, sys.sockName(c.fd) orelse return Value.empty);
+    // A socket that still connects has no names yet, as in Tcl
+    // (socket.test 14.16 and 14.17).
+    if (c.connecting and (eql(o, "-sockname") or eql(o, "-peername"))) return Value.empty;
+    if (eql(o, "-sockname")) return try sockNames(it, c);
     if (c.kind == .server) return null;
     if (eql(o, "-peername")) {
         const n = sys.peerName(c.fd) orelse return it.fail("can't get peername: socket is not connected", .{});
@@ -283,10 +286,26 @@ pub fn options(it: *Interp, c: *chan.Channel, out: *std.ArrayList(Value)) Error!
             try out.append(a, try nameList(it, n));
         }
     }
-    if (sys.sockName(c.fd)) |n| {
+    if (sys.sockName(c.fd) != null) {
         try out.append(a, .{ .str = "-sockname" });
-        try out.append(a, try nameList(it, n));
+        try out.append(a, try sockNames(it, c));
     }
+}
+
+/// The address, the name, and the port of a socket. A server gives them
+/// for each of its sockets, one for each address that it listens on, as
+/// Tcl does.
+fn sockNames(it: *Interp, c: *chan.Channel) Error!Value {
+    const first = sys.sockName(c.fd) orelse return Value.empty;
+    if (c.kind != .server or c.sibling == null) return nameList(it, first);
+    const a = it.alloc();
+    var out: std.ArrayList(Value) = .empty;
+    var cur: ?*chan.Channel = c;
+    while (cur) |s| : (cur = s.sibling) {
+        const n = sys.sockName(s.fd) orelse continue;
+        try out.appendSlice(a, try it.list(try nameList(it, n)));
+    }
+    return value.newList(a, out.items);
 }
 
 fn portOf(it: *Interp, v: Value) Error!u16 {
@@ -485,6 +504,7 @@ fn startAsync(it: *Interp, host: []const u8, p: u16, local: ?sys.Addr, my_addr: 
     c.connecting = true;
     c.dns_job = started.job;
     c.peer_host = try it.alloc().dupe(u8, host);
+    try event.watch(it, c.name);
     if (@import("meter.zig").of(it)) |m| m.addConnection(host);
     return .{ .str = c.name };
 }
@@ -524,7 +544,7 @@ fn finishWith(it: *Interp, c: *chan.Channel, j: *const dnsjob.Job) Error!void {
     const targets = try policyAddrs(it, j.found(), j.port, name, true);
     if (targets.len == 0) return fail(c, "EACCES", "permission denied");
     var failure: ?sys.Fail = null;
-    for (targets) |t_in| {
+    for (targets, 0..) |t_in, k| {
         var t = t_in;
         t.port = j.port;
         var local = j.local;
@@ -538,6 +558,7 @@ fn finishWith(it: *Interp, c: *chan.Channel, j: *const dnsjob.Job) Error!void {
                 // in the background with the same channel.
                 sys.close(c.fd);
                 c.fd = fd;
+                try keepLater(it, c, targets[k + 1 ..], j.port, j.local, j.my_addr);
                 return;
             },
             .err => |f| failure = failure orelse f,
@@ -545,6 +566,42 @@ fn finishWith(it: *Interp, c: *chan.Channel, j: *const dnsjob.Job) Error!void {
     }
     const f = failure orelse sys.Fail{ .name = "EADDRNOTAVAIL", .text = "can't assign requested address" };
     fail(c, f.name, f.text);
+}
+
+/// Keeps the addresses after the one of a background connect, with the
+/// port, for `retry`.
+fn keepLater(it: *Interp, c: *chan.Channel, rest: []const sys.Addr, port: u16, local: ?sys.Addr, my_addr: bool) Error!void {
+    const list = try it.alloc().dupe(sys.Addr, rest);
+    for (list) |*t| t.port = port;
+    c.later = list;
+    c.later_local = local;
+    c.later_my = my_addr;
+}
+
+/// Starts the connect of a channel to the next address of its host,
+/// after a failed one. Gives false when no address is left or each
+/// connect failed at once; the channel keeps its error then.
+pub fn retry(c: *chan.Channel) bool {
+    while (c.later.len > 0) {
+        const t = c.later[0];
+        c.later = c.later[1..];
+        var local = c.later_local;
+        if (local) |*l| {
+            if (c.later_my and l.v6 != t.v6) continue;
+            l.v6 = t.v6;
+        }
+        switch (sys.connectTo(t, local, false)) {
+            .fd => |fd| {
+                sys.close(c.fd);
+                c.fd = fd;
+                c.fail = null;
+                c.connecting = true;
+                return true;
+            },
+            .err => {},
+        }
+    }
+    return false;
 }
 
 /// Checks that the network policy allows a connection to `host` and
@@ -595,7 +652,8 @@ pub fn cmdSocket(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
         if (my_port != null) return it.fail("option -myport is not valid for servers", .{});
         if (rest.len != 1) return it.wrongArgs(usage);
         const p = try portOf(it, rest[0]);
-        // The addresses to listen on. With no address, a loopback
+        // The addresses to listen on: each address of -myaddr, as Tcl
+        // binds each address of the name. With no address, a loopback
         // policy listens on both loopback addresses, and each other
         // policy listens on all addresses and checks each peer.
         var binds: std.ArrayList(sys.Addr) = .empty;
@@ -641,8 +699,6 @@ pub fn cmdSocket(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
                     if (failure == null) failure = f;
                 },
             }
-            // A server with one address in the command has one socket.
-            if (my_addr != null and first != null) break;
         }
         const c = first orelse return sysError(it, failure.?, "couldn't open socket: ");
         return .{ .str = c.name };
@@ -668,7 +724,7 @@ pub fn cmdSocket(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
     if (is_async) if (try startAsync(it, host, p, mine, my_addr != null)) |v| return v;
     const targets = try allowed(it, host, p, "host");
     var failure: ?sys.Fail = null;
-    for (targets) |t_in| {
+    for (targets, 0..) |t_in, k| {
         var t = t_in;
         t.port = p;
         var local = mine;
@@ -694,6 +750,13 @@ pub fn cmdSocket(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
         const c = try chan.adopt(it, "sock", fd, true, true);
         c.kind = .socket;
         c.connecting = is_async;
+        if (is_async) {
+            try keepLater(it, c, targets[k + 1 ..], p, mine, my_addr != null);
+            // The event loop ends the connect with no handler of the
+            // script, so a failed address goes on to the next one
+            // (socket.test 14.0.1).
+            try event.watch(it, c.name);
+        }
         c.peer_host = try a.dupe(u8, host);
         if (@import("meter.zig").of(it)) |m| m.addConnection(host);
         return .{ .str = c.name };
