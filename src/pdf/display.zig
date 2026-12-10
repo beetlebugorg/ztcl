@@ -23,8 +23,9 @@
 //! come in. The opacities and the blend mode come from `gs`.
 //!
 //! A glyph is its code, its font, and its matrix (the text matrix times
-//! the font size, the scale, the rise, and the matrix of the content):
-//! a viewer draws the glyph of the font with that matrix.
+//! the font size, the scale, the rise, and the matrix of the content),
+//! with its outline in the space of the page from the font program of
+//! TrueType, CFF, or Type 1 (glyph.zig).
 //!
 //! SPDX-License-Identifier: BSD-2-Clause
 
@@ -32,6 +33,8 @@ const std = @import("std");
 const obj = @import("obj.zig");
 const content = @import("content.zig");
 const fonts = @import("fonts.zig");
+const glyph = @import("glyph.zig");
+const pen = @import("pen.zig");
 const Document = @import("doc.zig").Document;
 const Object = obj.Object;
 const Dict = obj.Dict;
@@ -66,12 +69,7 @@ fn finite(m: M) bool {
     return true;
 }
 
-pub const Seg = union(enum) {
-    move: [2]f64,
-    line: [2]f64,
-    curve: [6]f64,
-    close,
-};
+pub const Seg = pen.Seg;
 
 pub const Cap = enum { butt, round, square };
 pub const Join = enum { miter, round, bevel };
@@ -121,6 +119,9 @@ pub const Glyph = struct {
     /// The render mode of `Tr`: 0 fill, 1 stroke, 2 both, 3 none, and 4
     /// to 7 the same with a clip.
     mode: u3,
+    /// The outline of the glyph in the space of the page, from the font
+    /// program; empty for a font with no program.
+    path: []const Seg,
 };
 
 pub const Kind = union(enum) {
@@ -775,7 +776,10 @@ fn show(c: *Ctx, gs: *Gs, tm: *M, s: []const u8) Error!void {
                 .{ .rgb = gs.stroke, .alpha = gs.stroke_alpha, .blend = gs.blend }
             else
                 .{ .rgb = gs.fill, .alpha = gs.fill_alpha, .blend = gs.blend };
-            try add(c, .{ .glyph = .{ .code = g.code, .text = utf.items, .font = f.name, .font_ref = gs.font_ref, .matrix = trm, .mode = gs.mode } }, paint, gs.clip);
+            const path = glyphPath(c, f, g, trm);
+            c.segs += path.len;
+            if (c.segs > max_segs) return error.TooLarge;
+            try add(c, .{ .glyph = .{ .code = g.code, .text = utf.items, .font = f.name, .font_ref = gs.font_ref, .matrix = trm, .mode = gs.mode, .path = path } }, paint, gs.clip);
         }
         if (f.vertical) {
             tm.* = mul(.{ 1, 0, 0, 1, 0, -(gs.size + gs.tc + (if (g.space) gs.tw else 0)) }, tm.*);
@@ -784,6 +788,26 @@ fn show(c: *Ctx, gs: *Gs, tm: *M, s: []const u8) Error!void {
             tm.* = mul(.{ 1, 0, 0, 1, tx, 0 }, tm.*);
         }
     }
+}
+
+/// The outline of a glyph from the program of its font, loaded once.
+fn glyphPath(c: *Ctx, f: *fonts.Font, g: fonts.Glyph, trm: M) []const Seg {
+    if (!f.prog_tried) {
+        f.prog_tried = true;
+        if (f.dict) |fd| f.prog = glyph.load(c.d, c.a, fd);
+    }
+    const p = f.prog orelse return &.{};
+    const simple = f.kind != .type0 and g.code < 256;
+    const uni: u21 = if (simple and f.uni[g.code].len > 0) f.uni[g.code][0] else if (g.text.len == 1) g.text[0] else 0;
+    return glyph.outline(p, c.a, .{
+        .code = g.code,
+        .cid = g.cid,
+        .type0 = f.kind == .type0,
+        .name = if (simple) f.names[g.code] else "",
+        .uni = uni,
+        .builtin = f.builtin,
+        .symbolic = f.symbolic,
+    }, trm);
 }
 
 fn pageContent(d: *Document, a: std.mem.Allocator, pd: Dict) Error![]const u8 {
@@ -987,4 +1011,70 @@ test "damaged content gives items or none, and no crash" {
         const r = try listOf(arena.allocator(), body);
         r.d.deinit();
     }
+}
+
+/// A PDF of the objects 1 to n, with a stream for each object that has
+/// data.
+fn pdfOf(a: std.mem.Allocator, objs: []const struct { dict: []const u8, data: ?[]const u8 = null }) ![]u8 {
+    var b: std.ArrayList(u8) = .empty;
+    try b.appendSlice(a, "%PDF-1.7\n");
+    const offs = try a.alloc(usize, objs.len);
+    for (objs, 0..) |o, i| {
+        offs[i] = b.items.len;
+        if (o.data) |data| {
+            try b.print(a, "{d} 0 obj << {s} /Length {d} >> stream\n", .{ i + 1, o.dict, data.len });
+            try b.appendSlice(a, data);
+            try b.appendSlice(a, "\nendstream endobj\n");
+        } else try b.print(a, "{d} 0 obj {s} endobj\n", .{ i + 1, o.dict });
+    }
+    const xref = b.items.len;
+    try b.print(a, "xref\n0 {d}\n0000000000 65535 f \n", .{objs.len + 1});
+    for (offs) |o| try b.print(a, "{d:0>10} 00000 n \n", .{o});
+    try b.print(a, "trailer << /Size {d} /Root 1 0 R >>\nstartxref\n{d}\n%%EOF\n", .{ objs.len + 1, xref });
+    return b.items;
+}
+
+test "the outlines of glyphs of TrueType, CFF, and Type 1 programs (#1993)" {
+    var arena = std.heap.ArenaAllocator.init(testing.allocator);
+    defer arena.deinit();
+    const a = arena.allocator();
+    const body = "BT /F1 10 Tf 100 200 Td (A) Tj /F2 10 Tf (A) Tj /F3 10 Tf (A) Tj /F4 10 Tf (A) Tj ET";
+    const data = try pdfOf(a, &.{
+        .{ .dict = "<< /Type /Catalog /Pages 2 0 R >>" },
+        .{ .dict = "<< /Type /Pages /Kids [3 0 R] /Count 1 >>" },
+        .{ .dict = "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 300 300] /Contents 4 0 R /Resources << /Font << /F1 5 0 R /F2 7 0 R /F3 9 0 R /F4 11 0 R >> >> >>" },
+        .{ .dict = "", .data = body },
+        .{ .dict = "<< /Type /Font /Subtype /TrueType /BaseFont /T /FontDescriptor 6 0 R >>" },
+        .{ .dict = "<< /Type /FontDescriptor /Flags 4 /FontFile2 13 0 R >>" },
+        .{ .dict = "<< /Type /Font /Subtype /Type1 /BaseFont /C /Encoding << /Differences [65 /A] >> /FontDescriptor 8 0 R >>" },
+        .{ .dict = "<< /Type /FontDescriptor /Flags 32 /FontFile3 14 0 R >>" },
+        .{ .dict = "<< /Type /Font /Subtype /Type1 /BaseFont /P /FontDescriptor 10 0 R >>" },
+        .{ .dict = "<< /Type /FontDescriptor /Flags 4 /FontFile 15 0 R >>" },
+        .{ .dict = "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>" },
+        .{ .dict = "null" },
+        .{ .dict = "", .data = try glyph.testTrueType(a) },
+        .{ .dict = "/Subtype /Type1C", .data = try @import("cff.zig").testCff(a) },
+        .{ .dict = "", .data = try @import("type1.zig").testType1(a) },
+    });
+    const d = try Document.open(testing.allocator, data, .{});
+    defer d.deinit();
+    var cache: std.AutoHashMapUnmanaged(u32, *fonts.Font) = .empty;
+    const l = try page(d, d.arena(), 0, &cache, false);
+    try testing.expectEqual(@as(usize, 4), l.items.len);
+    // TrueType: the (3,0) cmap, 1000 units to the em, size 10.
+    const tt = l.items[0].kind.glyph.path;
+    try testing.expectEqual(@as(usize, 5), tt.len);
+    try testing.expectEqual([2]f64{ 100, 200 }, tt[0].move);
+    try testing.expectEqual([2]f64{ 105, 200 }, tt[1].line);
+    // CFF: the name of /Differences.
+    const c = l.items[1].kind.glyph.path;
+    try testing.expectEqual(@as(usize, 5), c.len);
+    try testing.expectEqual([2]f64{ 101, 200 }, c[1].line);
+    // Type 1: the encoding of the program and its FontMatrix of 0.002.
+    const t1 = l.items[2].kind.glyph.path;
+    try testing.expectEqual(@as(usize, 4), t1.len);
+    try testing.expectEqual([2]f64{ 101, 200 }, t1[0].move);
+    try testing.expectEqual([2]f64{ 103, 202 }, t1[2].line);
+    // No program: no outline.
+    try testing.expectEqual(@as(usize, 0), l.items[3].kind.glyph.path.len);
 }

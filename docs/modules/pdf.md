@@ -179,7 +179,7 @@ set merged [ztcl::pdf bytes $a -objectstreams 1]
 
 ## The display list
 
-`display` gives what a viewer draws on a page of a file of `open`, in order, with no pixels: each fill and stroke with its path as SVG path data, each image with its transform, and each glyph with its font, its code, and its transform, and the clips that hold them. The points are those of the page, with the transforms of the content applied. A program such as the canvas of ztk paints the list.
+`display` gives what a viewer draws on a page of a file of `open`, in order, with no pixels: each fill and stroke with its path as SVG path data, each image with its transform, and each glyph with its font, its code, its transform, and its outline from the font program of the file (TrueType, CFF, or Type 1), and the clips that hold them. The points are those of the page, with the transforms of the content applied. A program such as the canvas of ztk paints the list.
 
 ```tcl
 set rd [ztcl::pdf open $bytes]

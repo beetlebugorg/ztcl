@@ -1243,7 +1243,7 @@ command ztcl::pdf {
             - `fill`: `path`, and `rule` (`nonzero` or `evenodd`).
             - `stroke`: `path`, `width`, `cap`, `join`, `miter`, `dash`, and `phase`. The width and the dashes are in points of the page: the width of the content times the scale of its transform.
             - `image`: `matrix`, the transform of the unit square of the image to the page; `width` and `height` in pixels; `object`, the reference of the image for `get` and `stream`, empty for an inline image; and `mask`, 1 for an image mask, which paints its color.
-            - `glyph`: `font`, the name of the font with no subset tag; `object`, the reference of the font dictionary; `code`, the code of the glyph in the font; `text`, its text; `matrix`, the transform of a glyph of size 1 to the page; and `mode`, the render mode of `Tr` (0 fills, 1 strokes, 2 does both, and 4 to 6 also clip).
+            - `glyph`: `font`, the name of the font with no subset tag; `object`, the reference of the font dictionary; `code`, the code of the glyph in the font; `text`, its text; `matrix`, the transform of a glyph of size 1 to the page; `mode`, the render mode of `Tr` (0 fills, 1 strokes, 2 does both, and 4 to 6 also clip); and `path`, the outline of the glyph on the page as SVG path data, from the TrueType, CFF, or Type 1 program of the font, or empty for a font with no program in the file.
 
             Each clip is a dict with `parent` (the clip around it, from 1, or 0 for none), `path`, and `rule`. An item shows only inside its clip and each parent of it. A form clips to its box.
 
@@ -1261,6 +1261,7 @@ command ztcl::pdf {
         }
         example {llength [dict get [ztcl::pdf display $rd 1] items]} 37 -note {A glyph for each character of the two lines of text.}
         example {dict get [lindex [dict get [ztcl::pdf display $rd 1] items] 0] text} F
+        example {string range [dict get [lindex [dict get [ztcl::pdf display $rd 1] items] 0] path] 0 0} M -note {The outline of the F, from the TrueType font of the file.}
         example {dict get [lindex [dict get [ztcl::pdf display $rd 1] items] 11] color} {#0000ff}
         error {ztcl::pdf display $rd 9} {there is no page 9: the document has 2 pages} {ZTCL PDF INDEX}
         error {ztcl::pdf display $rd} {wrong # args: should be "ztcl::pdf display doc page ?-annotations bool?"} {TCL WRONGARGS}

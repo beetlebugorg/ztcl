@@ -1,0 +1,1 @@
+- **Added:** `ztcl::pdf display` gives the outline of each glyph as SVG path data on the page, from the TrueType, CFF, or Type 1 program of its font (#1993).
