@@ -490,6 +490,16 @@ pub fn run(it: *Interp, name: [:0]const u8, grid: u32, threads: u32, params: []?
     try launch(it, st, f, .{ grid, 1 }, threads, params);
 }
 
+/// Runs the attention kernel `name` (`ptx_attn.zig`) on `grid` blocks
+/// of 256 threads. Metal has no such kernel.
+pub fn runAttn(it: *Interp, name: [:0]const u8, grid: u32, params: []?*anyopaque) Error!void {
+    if (comptime !enabled) unreachable;
+    const st = try stateOf(it);
+    _ = try device(it, st, "gpu");
+    const f = try function(it, st, .attn, name);
+    try launch(it, st, f, .{ grid, 1 }, 256, params);
+}
+
 /// Sets the elements of a tensor on the GPU to zero bits.
 pub fn zero(it: *Interp, t: *const Tensor) Error!void {
     if (comptime !enabled) unreachable;
