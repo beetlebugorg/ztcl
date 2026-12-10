@@ -230,6 +230,8 @@ fn cmdTestRegexp(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
     var indices = false;
     var about = false;
     var partial = false;
+    var bos = false;
+    var syntaxes: u8 = 0;
     var i: usize = 1;
     while (i < argv.len) : (i += 1) {
         const o = try it.str(argv[i]);
@@ -256,9 +258,20 @@ fn cmdTestRegexp(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
             i += 1;
             if (i >= argv.len) return it.fail("missing value for -xflags", .{});
             for (try it.str(argv[i])) |f| switch (f) {
-                'b' => opts.syntax = .bre,
-                'e' => opts.syntax = .ere,
-                'q' => opts.syntax = .literal,
+                'b' => {
+                    opts.syntax = .bre;
+                    syntaxes += 1;
+                },
+                'e' => {
+                    opts.syntax = .ere;
+                    syntaxes += 1;
+                },
+                'a' => syntaxes += 1,
+                'q' => {
+                    opts.syntax = .literal;
+                    syntaxes += 1;
+                },
+                's' => bos = true,
                 'o' => opts.nosub = true,
                 '^' => opts.notbol = true,
                 '$' => opts.noteol = true,
@@ -268,6 +281,13 @@ fn cmdTestRegexp(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
         } else break;
     }
     if (i >= argv.len) return it.wrongArgs("testregexp ?-switch ...? exp string ?matchVar? ?subMatchVar ...?");
+    // Two syntax letters, or q with a mode flag, give REG_INVARG.
+    if (syntaxes > 1 or (opts.syntax == .literal and (opts.expanded or opts.linestop or opts.lineanchor))) {
+        const text = "invalid argument to regex function";
+        it.result = .{ .str = "couldn't compile regular expression pattern: " ++ text };
+        it.error_code = try tcl.value.newList(it.alloc(), &.{ .{ .str = "REGEXP" }, .{ .str = "REG_INVARG" }, .{ .str = text } });
+        return error.TclError;
+    }
     const re = try regex.compile(it, try it.str(argv[i]), opts);
     if (about) return regex.aboutValue(it, re);
     if (i + 1 >= argv.len) return it.wrongArgs("testregexp ?-switch ...? exp string ?matchVar? ?subMatchVar ...?");
@@ -276,6 +296,7 @@ fn cmdTestRegexp(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
     const s = try it.str(argv[i + 1]);
     var m = try regex.Matcher.init(it, re, s);
     if (!try m.search(0)) return .{ .int = 0 };
+    if (bos and (m.caps[0] orelse 0) != 0) return .{ .int = 0 };
     for (argv[i + 2 ..], 0..) |v, k| {
         try it.setVar(try it.str(v), try regex.capValue(it, &m, k, indices));
     }

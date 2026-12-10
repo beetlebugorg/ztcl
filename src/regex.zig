@@ -869,9 +869,24 @@ const Parser = struct {
                 return @intCast(n);
             },
             'U' => {
-                const n = p.hexDigits(8) orelse return p.fail(Fault.escape);
-                if (n > 0x10FFFF) return 0xFFFD;
-                return @intCast(n);
+                // Up to 8 digits. A digit that would pass 0x10FFFF stays in
+                // the pattern, and the escape gives U+FFFD.
+                var n: u32 = 0;
+                var k: usize = 0;
+                var over = false;
+                while (k < 8 and p.more()) : (k += 1) {
+                    const c = p.peek();
+                    if (c >= 128 or !std.ascii.isHex(@intCast(c))) break;
+                    const d = std.fmt.charToDigit(@intCast(c), 16) catch 0;
+                    if (n > (0x10FFFF - d) / 16) {
+                        over = true;
+                        break;
+                    }
+                    n = n * 16 + d;
+                    p.pos += 1;
+                }
+                if (k == 0) return p.fail(Fault.escape);
+                return if (over) 0xFFFD else @intCast(n);
             },
             'x' => {
                 // Tcl 8.6 reads at most two digits (lexescape of
