@@ -894,12 +894,14 @@ pub fn cmdNamespace(it: *Interp, argv: []const Value, cmd: ?*Cmd) Error!Value {
                 if (eql(name, k)) continue;
                 if (it.commands.get(name)) |old| {
                     if (old == target) {
-                        // The source may import from this namespace: a loop.
+                        // A loop exists when a link of the chain is the command
+                        // at the destination (tclNamesp.c, DoImport).
                         var cur = k;
                         var hops: usize = 0;
                         while (it.import_from.get(cur)) |src| : (hops += 1) {
                             if (hops > it.commands.count()) break;
-                            if (eql(qualifiers(src), it.ns)) {
+                            try cmds.chargeEntries(it, 1);
+                            if (eql(src, name)) {
                                 return it.fail("import pattern \"{s}\" would create a loop containing command \"::{s}\"", .{ text, name });
                             }
                             cur = src;
@@ -944,8 +946,12 @@ pub fn cmdNamespace(it: *Interp, argv: []const Value, cmd: ?*Cmd) Error!Value {
                     const src = it.import_from.get(key) orelse continue;
                     if (!eql(qualifiers(src), from)) continue;
                 }
-                // Match the origin name of a renamed import, as Tcl does.
-                const mname = if (has_ns) tail(it.import_from.get(key) orelse key) else tail(key);
+                // Tcl_ForgetImport (tclNamesp.c): match the name of the origin
+                // when it is in the pattern namespace, else the first link.
+                const org = e.value_ptr.*.name;
+                const mname = if (has_ns and !eql(qualifiers(org), from))
+                    tail(it.import_from.get(key) orelse key)
+                else if (has_ns) tail(org) else tail(key);
                 if (try cmds.globSteps(it, pat, mname, false)) try gone.append(a, key);
             }
             for (gone.items) |k| {
