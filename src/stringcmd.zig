@@ -140,7 +140,7 @@ pub const Meter = struct {
 /// `needle.len` units of the compute limit, so a text that makes each
 /// position compare the full needle uses steps for that work.
 fn findFirst(it: *Interp, hay: []const u8, start: usize, needle: []const u8) Error!?usize {
-    if (needle.len <= 4 or hay.len < 52) return std.mem.indexOfPos(u8, hay, start, needle);
+    if (needle.len <= vector_needle) return findVector(it, hay, start, needle);
     if (needle.len > hay.len) return null;
     var skip: [256]usize = @splat(needle.len);
     for (needle[0 .. needle.len - 1], 0..) |c, k| skip[c] = needle.len - 1 - k;
@@ -154,10 +154,43 @@ fn findFirst(it: *Interp, hay: []const u8, start: usize, needle: []const u8) Err
     return null;
 }
 
+/// The longest needle of the vector search (`bytescan.indexOf`). A
+/// window of `find_window` bytes then has at most `find_window` times
+/// this many compares, and each window charges its bytes to the meter
+/// before the search, so the compute limit stops a long search on time.
+/// A longer needle goes through the steps of `findFirst`.
+const vector_needle = 64;
+const find_window = 1 << 16;
+
+fn findVector(it: *Interp, hay: []const u8, start: usize, needle: []const u8) Error!?usize {
+    if (needle.len == 0 or needle.len > hay.len) return null;
+    var i = start;
+    while (i + needle.len <= hay.len) {
+        const end = @min(hay.len, i + find_window + needle.len - 1);
+        try chargeWork(it, end - i);
+        if (bytescan.indexOf(hay[0..end], i, needle)) |p| return p;
+        i = end - needle.len + 1;
+    }
+    return null;
+}
+
+fn findVectorLast(it: *Interp, hay: []const u8, needle: []const u8) Error!?usize {
+    if (needle.len == 0 or needle.len > hay.len) return null;
+    var end = hay.len;
+    while (end >= needle.len) {
+        const lo = end -| (find_window + needle.len - 1);
+        try chargeWork(it, end - lo);
+        if (bytescan.lastIndexOf(hay[lo..end], needle)) |p| return lo + p;
+        if (lo == 0) break;
+        end = lo + needle.len - 1;
+    }
+    return null;
+}
+
 /// The last position of `needle` in `hay`, or null. It is the reverse
 /// form of `findFirst`, with the same use of steps.
 fn findLast(it: *Interp, hay: []const u8, needle: []const u8) Error!?usize {
-    if (needle.len <= 4 or hay.len < 52) return std.mem.lastIndexOf(u8, hay, needle);
+    if (needle.len <= vector_needle) return findVectorLast(it, hay, needle);
     if (needle.len > hay.len) return null;
     var skip: [256]usize = @splat(needle.len);
     var k = needle.len - 1;
