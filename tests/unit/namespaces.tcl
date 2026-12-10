@@ -145,3 +145,6 @@ test {namespaces/2072 variable of a relative name in a proc and in a namespace b
 test {namespaces/2072 incr reads first} {namespace eval n2072c {}; list [catch {namespace eval n2072c {incr zz::i}} m] $m} {1 {can't read "zz::i": parent namespace doesn't exist}}
 test {namespaces/2072 global of a relative name is from the global namespace} {namespace eval n2072d::b {}; proc n2072d::t {} {global n2072d::b::g; set g 2}; n2072d::t; set ::n2072d::b::g} 2
 test {namespaces/2072 global in a namespace body does nothing} {namespace eval n2072e::b {}; namespace eval n2072e {global n2072e::b::g; set g 1}; list [info exists ::n2072e::b::g] [info exists ::n2072e::g]} {0 1}
+# A renamed import runs in the namespace of its origin, as constraints.tcl
+# of Tk needs for `namespace code` in a proc of `Export`.
+test namespaces/65 {namespace eval a {namespace eval b {namespace export s; proc s {} {namespace current}}}; namespace eval a {namespace import ::a::b::s; rename s s2}; list [a::s2] [a::b::s] [namespace origin a::s2]} {::a::b ::a::b ::a::b::s}
