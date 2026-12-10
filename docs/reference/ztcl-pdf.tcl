@@ -1275,6 +1275,8 @@ command ztcl::pdf {
             The items of a mask and of a cell show only through the item that names them.
 
             The colors of DeviceGray, DeviceRGB, DeviceCMYK, ICCBased, Indexed, CalGray, CalRGB, and Lab become RGB. A Separation or a DeviceN color goes through its tint transform to its alternate space. A stroke or text with a pattern is mid gray.
+
+            Optional content that is off in the default configuration of the file gives no items: the marked content of a group or a membership dictionary that is off, and a form, an image, or an annotation with one.
         }
         returns {A dict with the keys `items`, `clips`, and `groups`.}
         see {{ztcl::pdf extract} {ztcl::pdf pageinfo}}
