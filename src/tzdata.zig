@@ -17,6 +17,7 @@
 //!
 //! The data of tzdata and the TZif files of zic are in the public domain.
 //!
+//! Copyright (c) 2026 Jeremy Collins
 //! SPDX-License-Identifier: BSD-2-Clause
 
 const std = @import("std");

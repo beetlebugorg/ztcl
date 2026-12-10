@@ -29,6 +29,7 @@
 //! context unusable (a fault in a kernel, a timeout of the watchdog)
 //! marks the state lost, and each later command gives an error.
 //!
+//! Copyright (c) 2026 Jeremy Collins
 //! SPDX-License-Identifier: BSD-2-Clause
 
 const std = @import("std");

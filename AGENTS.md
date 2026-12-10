@@ -72,7 +72,7 @@ A tool `tools/NAME.tcl` runs in ztcl: `zig-out/bin/ztcl --allow file,channels,ex
 5. Keep the limits: the compute limit (in compute units), memory, nesting, and native stack. A script must not crash the host.
 6. Keep the fast path and the slow path of a point proc equal, bit for bit.
 7. Add no dependency. The approved dependencies are libghostty-vt at the tag of `build.zig.zon`, built with `-Dsimd=false` and linked statically, and the amalgamation of SQLite (public domain) at the version and hash of `build.zig.zon`, compiled from source in a build with `-Dmod-sqlite=true` (ztcl#1218). Copy no code from a project with a copyleft license. Tcl has the Tcl/Tk license (BSD style, `licenses/tcl-license.txt`), so code can follow the C source of Tcl: read the function of Tcl at the `core-` tag, and write the same rules in the structure and the style of ztcl, with a comment that names the file and the function of Tcl. Do not translate the C code line by line. The public headers of Tcl 8.6.16 in `packaging/libztcl/include/` are copies, which the kit of libztcl installs with no change. Credit each source in `docs/references/`.
-8. Start each source file with a `//!` comment that explains its algorithm, and an SPDX line for BSD-2-Clause.
+8. Start each source file with a `//!` comment that explains its algorithm, the line `Copyright (c) 2026 Jeremy Collins`, and an SPDX line for BSD-2-Clause after it. The check `copyright` (`tools/copyright.tcl`) finds a header without the copyright line.
 9. Stop only your own processes, by PID.
 10. The JIT and the interpreter must agree: the same output, errors, compute units, and memory count for each script. Run `tools/jit/jit-diff.tcl` and `./dev suite run -jit` after a change to `src/vm.zig` or `src/jit/`.
 

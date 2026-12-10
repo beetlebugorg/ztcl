@@ -1,3 +1,4 @@
+# Copyright (c) 2026 Jeremy Collins
 # SPDX-License-Identifier: BSD-2-Clause
 # 200 000 passes of llength and lindex on a string of 100 words.
 proc run {} {

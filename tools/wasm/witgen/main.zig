@@ -5,6 +5,7 @@
 //! bindings of the functions of NEEDED to OUT. With `--check` in front, it
 //! compares the output with OUT, and the exit code is 1 when they differ.
 //!
+//! Copyright (c) 2026 Jeremy Collins
 //! SPDX-License-Identifier: BSD-2-Clause
 
 const std = @import("std");

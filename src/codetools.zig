@@ -7,6 +7,7 @@
 //! the one write. `ztcl code` (`src/cli/codecmd.zig`) runs a script with
 //! the commands. `docs/modules/code.md` has the commands.
 //!
+//! Copyright (c) 2026 Jeremy Collins
 //! SPDX-License-Identifier: BSD-2-Clause
 
 const mods = @import("modules.zig");

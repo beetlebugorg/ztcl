@@ -1,4 +1,5 @@
-/* SPDX-License-Identifier: BSD-2-Clause
+/* Copyright (c) 2026 Jeremy Collins
+ * SPDX-License-Identifier: BSD-2-Clause
  * The bignum functions that a _tkinter of Tcl 8.6 imports, in libztcl at
  * 8.6 (ztcl#1968), built against the headers of Tcl 8.6.16 of
  * packaging/libztcl/include: mp_init, mp_clear, mp_read_radix,

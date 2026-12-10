@@ -1,6 +1,7 @@
 //! The tests of `hpack.zig`: the examples of RFC 7541 appendix C byte
 //! for byte, round trips of random fields, and bad blocks.
 //!
+//! Copyright (c) 2026 Jeremy Collins
 //! SPDX-License-Identifier: BSD-2-Clause
 
 const std = @import("std");

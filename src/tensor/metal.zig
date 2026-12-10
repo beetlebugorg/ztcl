@@ -32,6 +32,7 @@
 //! type. So `gpu.zig` gives a launch the same list of parameters on both
 //! drivers.
 //!
+//! Copyright (c) 2026 Jeremy Collins
 //! SPDX-License-Identifier: BSD-2-Clause
 
 const std = @import("std");

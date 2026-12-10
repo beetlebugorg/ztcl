@@ -1,6 +1,7 @@
 # A pipeline of 4 threads with 100 000 messages. Each stage adds 1 and
 # sends the value to the next stage. The queue of each stage holds at
 # most 1000 messages (-eventmark). Prints the time in milliseconds.
+# Copyright (c) 2026 Jeremy Collins
 # SPDX-License-Identifier: BSD-2-Clause
 package require Thread
 set n 100000

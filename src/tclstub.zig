@@ -14,6 +14,7 @@
 //! The symbols have hidden visibility, so each extension has its own
 //! pointers and two extensions in one process do not share them.
 //!
+//! Copyright (c) 2026 Jeremy Collins
 //! SPDX-License-Identifier: BSD-2-Clause
 
 const std = @import("std");

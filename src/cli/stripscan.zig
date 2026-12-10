@@ -27,6 +27,7 @@
 //! it or one of its commands is used, and each module stays for a
 //! `package require` of a computed name.
 //!
+//! Copyright (c) 2026 Jeremy Collins
 //! SPDX-License-Identifier: BSD-2-Clause
 
 const std = @import("std");

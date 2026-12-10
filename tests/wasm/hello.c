@@ -1,3 +1,4 @@
+// Copyright (c) 2026 Jeremy Collins
 // SPDX-License-Identifier: BSD-2-Clause
 // A WASI program for the tests of ztcl::wasm: arguments, environment,
 // standard output and error, the exit code, and some arithmetic.

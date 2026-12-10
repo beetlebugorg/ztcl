@@ -14,6 +14,7 @@
 // puts the text on the line of the shell. The reader runs it with Enter.
 // A helper changes the shell only when the reader clicks its button.
 //
+// Copyright (c) 2026 Jeremy Collins
 // SPDX-License-Identifier: BSD-2-Clause
 
 import { pageShell } from "./shell.js";

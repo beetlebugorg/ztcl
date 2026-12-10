@@ -6,6 +6,7 @@
 # presets std and full). The tests of `run` need `exec` and a `sh` on the
 # PATH. No test reaches a model: the `digest` test uses the backend
 # http on a port with no server.
+# Copyright (c) 2026 Jeremy Collins
 # SPDX-License-Identifier: BSD-2-Clause
 
 package require ztcl::code

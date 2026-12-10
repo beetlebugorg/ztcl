@@ -14,6 +14,7 @@
 // The canvas renders again only after a key, a paste, a scroll, a resize,
 // or a change of the color scheme. Nothing runs between those events.
 //
+// Copyright (c) 2026 Jeremy Collins
 // SPDX-License-Identifier: BSD-2-Clause
 
 const LIMIT = 10_000_000;

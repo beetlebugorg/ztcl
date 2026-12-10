@@ -2,6 +2,7 @@
 # cross-origin isolation. tests/web/wasm-threads.mjs runs the file in
 # Chromium. A line "# ---- wait: EXPR" ends a step: the host runs the
 # next step when EXPR is true, so the replies of the step can come.
+# Copyright (c) 2026 Jeremy Collins
 # SPDX-License-Identifier: BSD-2-Clause
 set main [thread::id]
 test id-1 {set main} tid0x1

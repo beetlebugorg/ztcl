@@ -1,3 +1,4 @@
+# Copyright (c) 2026 Jeremy Collins
 # SPDX-License-Identifier: BSD-2-Clause
 # Differential test: TclOO methods, constructors, next, and self.
 oo::class create Base {

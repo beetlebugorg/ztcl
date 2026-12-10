@@ -3,6 +3,7 @@
 //
 //   node tests/web/web-api.mjs zig-out/lib/ztcl.wasm zig-out/lib/ztcl-host.wasm
 //
+// Copyright (c) 2026 Jeremy Collins
 // SPDX-License-Identifier: BSD-2-Clause
 import { compile, Interp } from "../../web/ztcl.mjs";
 import * as web from "../../web/ztcl-web.mjs";

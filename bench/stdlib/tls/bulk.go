@@ -1,5 +1,6 @@
 // The bulk speed of Go AEAD on 16 KiB records: go run bulk.go
 // Prints "aes-128-gcm MB/s" and "chacha20-poly1305 MB/s".
+// Copyright (c) 2026 Jeremy Collins
 // SPDX-License-Identifier: BSD-2-Clause
 package main
 

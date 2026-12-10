@@ -41,6 +41,7 @@
 //! are absent. The shell of the site sets `writable`. The full virtual
 //! file system of issue #40 replaces this table.
 //!
+//! Copyright (c) 2026 Jeremy Collins
 //! SPDX-License-Identifier: BSD-2-Clause
 
 const std = @import("std");

@@ -15,6 +15,7 @@
 //! this `Io` for its files. In ztcl, only `ztcl::tls` reads files through
 //! it (the certificates of the system), and only with `socket` on.
 //!
+//! Copyright (c) 2026 Jeremy Collins
 //! SPDX-License-Identifier: BSD-2-Clause
 
 const std = @import("std");

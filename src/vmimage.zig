@@ -29,6 +29,7 @@
 //! signs only a range of counters: the two SSH keys of the release only
 //! counter 1 (`vm-image-v1`), and the runtime key from counter 2.
 //!
+//! Copyright (c) 2026 Jeremy Collins
 //! SPDX-License-Identifier: BSD-2-Clause
 const std = @import("std");
 const builtin = @import("builtin");

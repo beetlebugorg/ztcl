@@ -10,6 +10,7 @@
 // has its own memory. A message is a script, and a reply is the result
 // as bytes. The host routes them with postMessage. The worker runs one
 // message at a time, between the turns of its event loop.
+// Copyright (c) 2026 Jeremy Collins
 // SPDX-License-Identifier: BSD-2-Clause
 
 const node = typeof WorkerGlobalScope === "undefined";

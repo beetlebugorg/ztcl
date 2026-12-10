@@ -21,6 +21,7 @@
 //! Positions in the matcher count characters. `Matcher.caps` has byte
 //! offsets, for the callers that slice the subject.
 //!
+//! Copyright (c) 2026 Jeremy Collins
 //! SPDX-License-Identifier: BSD-2-Clause
 
 const std = @import("std");

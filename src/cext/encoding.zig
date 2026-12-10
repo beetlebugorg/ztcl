@@ -19,6 +19,7 @@
 //! character of UTF-8 is the character of the same value, and a
 //! character that an external encoding does not have is `?`.
 //!
+//! Copyright (c) 2026 Jeremy Collins
 //! SPDX-License-Identifier: BSD-2-Clause
 
 const std = @import("std");

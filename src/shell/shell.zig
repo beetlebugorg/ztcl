@@ -50,6 +50,7 @@
 //! and the embedder edits the text and calls `setLine`.
 //! `Options.compute_limit` sets the compute units of each command.
 //!
+//! Copyright (c) 2026 Jeremy Collins
 //! SPDX-License-Identifier: BSD-2-Clause
 
 const std = @import("std");

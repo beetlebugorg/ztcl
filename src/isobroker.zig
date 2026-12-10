@@ -26,6 +26,7 @@
 //! `thread::eval` run their script in the child between `LOCK` and
 //! `UNLOCK`, and `tsv::object` makes a command of the child.
 //!
+//! Copyright (c) 2026 Jeremy Collins
 //! SPDX-License-Identifier: BSD-2-Clause
 const std = @import("std");
 const interp = @import("interp.zig");

@@ -1,3 +1,4 @@
+# Copyright (c) 2026 Jeremy Collins
 # SPDX-License-Identifier: BSD-2-Clause
 # Sums one million products of doubles with expr in a loop. A literal
 # word is a string, so x gets its double from expr.

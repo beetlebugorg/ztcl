@@ -1,5 +1,6 @@
 # 64 threads that start and end in a loop, 200 times.
 # thread-tests-flags: --threads 64
+# Copyright (c) 2026 Jeremy Collins
 # SPDX-License-Identifier: BSD-2-Clause
 
 set ok 0

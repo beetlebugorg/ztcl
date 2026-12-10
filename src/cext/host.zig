@@ -12,6 +12,7 @@
 //! (`ztcl_cext_buf`). ztcl calls a command of a package through
 //! `ztcl_cext_dispatch` with the arguments in `ztcl_cext_args`.
 //!
+//! Copyright (c) 2026 Jeremy Collins
 //! SPDX-License-Identifier: BSD-2-Clause
 
 const std = @import("std");

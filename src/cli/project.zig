@@ -15,6 +15,7 @@
 //! `read` gives the project, or the line and the message of the first
 //! error. The memory of the result comes from the allocator of the call,
 //! an arena of the caller.
+//! Copyright (c) 2026 Jeremy Collins
 //! SPDX-License-Identifier: BSD-2-Clause
 
 const std = @import("std");

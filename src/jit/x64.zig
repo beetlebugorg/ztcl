@@ -15,6 +15,7 @@
 //! branch uses and that is not bound. A value never wraps: a caller
 //! makes each displacement with `at`, which checks the range.
 //!
+//! Copyright (c) 2026 Jeremy Collins
 //! SPDX-License-Identifier: BSD-2-Clause
 
 const std = @import("std");

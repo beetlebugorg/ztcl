@@ -18,6 +18,7 @@
 //! field of the reply that is missing or of another type is
 //! error.Protocol.
 //!
+//! Copyright (c) 2026 Jeremy Collins
 //! SPDX-License-Identifier: BSD-2-Clause
 
 const std = @import("std");

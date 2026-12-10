@@ -27,6 +27,7 @@
 //! CoreServices and CoreFoundation load with `dlopen` on the first
 //! `add`, so a program with no watch does not link them.
 //!
+//! Copyright (c) 2026 Jeremy Collins
 //! SPDX-License-Identifier: BSD-2-Clause
 
 const std = @import("std");

@@ -30,6 +30,7 @@
 //! command and gives a text or an error. In a doc text, `{name}` names
 //! another function; each language writes it with its own name.
 //!
+//! Copyright (c) 2026 Jeremy Collins
 //! SPDX-License-Identifier: BSD-2-Clause
 
 pub const Type = enum { void, handle, text, u64, usize, output, command, status, bool, cstr };

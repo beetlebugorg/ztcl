@@ -3,6 +3,7 @@
 //! `model.safetensors`, and `sample.wav`. With no variable, the test
 //! skips. The weights are not in the repository (docs/dev/transcribe.md).
 //! ZTCL_SPEECH_EXPECT, when set, is a text that the transcript must hold.
+//! Copyright (c) 2026 Jeremy Collins
 //! SPDX-License-Identifier: BSD-2-Clause
 const std = @import("std");
 const speech = @import("speech.zig");

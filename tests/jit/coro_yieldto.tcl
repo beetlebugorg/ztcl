@@ -1,3 +1,4 @@
+# Copyright (c) 2026 Jeremy Collins
 # SPDX-License-Identifier: BSD-2-Clause
 # Differential test: yield in lsort -command, the codes of the end of a
 # coroutine, the namespace of its command, and yieldto after a delete.

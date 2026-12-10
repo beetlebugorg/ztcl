@@ -39,6 +39,7 @@
 //! are in one row of slots, and passes the address of the first
 //! variadic slot as the `va_list`.
 //!
+//! Copyright (c) 2026 Jeremy Collins
 //! SPDX-License-Identifier: BSD-2-Clause
 
 const std = @import("std");

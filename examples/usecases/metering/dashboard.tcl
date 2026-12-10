@@ -1,3 +1,4 @@
+# Copyright (c) 2026 Jeremy Collins
 # SPDX-License-Identifier: BSD-2-Clause
 #! Usage Dashboard: a ztk window that shows a usage report of host.tcl.
 #!

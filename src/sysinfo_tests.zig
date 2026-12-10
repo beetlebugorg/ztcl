@@ -4,6 +4,7 @@
 //! itself, and on Linux the parsers of /proc with made-up text and the
 //! numbers of the host.
 //!
+//! Copyright (c) 2026 Jeremy Collins
 //! SPDX-License-Identifier: BSD-2-Clause
 
 const std = @import("std");

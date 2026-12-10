@@ -1,3 +1,4 @@
+# Copyright (c) 2026 Jeremy Collins
 # SPDX-License-Identifier: BSD-2-Clause
 # Differential test: `info exists name` with a literal name in a proc is
 # a test of the slot. Each form of a variable gives the result of the

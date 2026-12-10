@@ -8,6 +8,7 @@
 //! end of each vector. `Assembler` joins the handshake messages of one
 //! or more records, and gives each whole message with its header.
 //!
+//! Copyright (c) 2026 Jeremy Collins
 //! SPDX-License-Identifier: BSD-2-Clause
 
 const std = @import("std");

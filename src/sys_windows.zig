@@ -17,6 +17,7 @@
 //! listener has SO_EXCLUSIVEADDRUSE, because SO_REUSEADDR on Windows
 //! lets another socket bind the same port.
 //!
+//! Copyright (c) 2026 Jeremy Collins
 //! SPDX-License-Identifier: BSD-2-Clause
 
 const std = @import("std");

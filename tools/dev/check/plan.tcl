@@ -1,3 +1,4 @@
+# Copyright (c) 2026 Jeremy Collins
 # SPDX-License-Identifier: BSD-2-Clause
 #
 # The plan of a run of CI (./dev check plan, docs/dev/ci-plan.md): the

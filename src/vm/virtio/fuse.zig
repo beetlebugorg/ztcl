@@ -24,6 +24,7 @@
 //! This file makes no system calls. An error is a Linux errno, sent as
 //! its negative in the reply header with no payload.
 //!
+//! Copyright (c) 2026 Jeremy Collins
 //! SPDX-License-Identifier: BSD-2-Clause
 const std = @import("std");
 const ninep = @import("ninep.zig");

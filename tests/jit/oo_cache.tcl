@@ -1,3 +1,4 @@
+# Copyright (c) 2026 Jeremy Collins
 # SPDX-License-Identifier: BSD-2-Clause
 # The caches of a method call: the command of a name word, the call
 # chain of an object, and the global cells of the declared variables.

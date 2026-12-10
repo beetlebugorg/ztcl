@@ -19,6 +19,7 @@
 //! interpreter has the capabilities that the host gives in `START`, and
 //! only `thread` and `tsv` reach the host, through the protocol.
 //!
+//! Copyright (c) 2026 Jeremy Collins
 //! SPDX-License-Identifier: BSD-2-Clause
 const std = @import("std");
 const builtin = @import("builtin");

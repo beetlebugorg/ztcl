@@ -28,6 +28,7 @@
 //! x9 to x15 are scratch; x16 and x17 are the temporaries of the
 //! encoders of large offsets, and x18 is the platform register.
 //!
+//! Copyright (c) 2026 Jeremy Collins
 //! SPDX-License-Identifier: BSD-2-Clause
 
 const std = @import("std");

@@ -12,6 +12,7 @@
 //!
 //! Usage: wasm-fuzz ?-seed N? ?-count N?
 //!
+//! Copyright (c) 2026 Jeremy Collins
 //! SPDX-License-Identifier: BSD-2-Clause
 
 const std = @import("std");

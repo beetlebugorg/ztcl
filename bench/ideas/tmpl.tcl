@@ -1,3 +1,4 @@
+# Copyright (c) 2026 Jeremy Collins
 # SPDX-License-Identifier: BSD-2-Clause
 # Makes one HTML fragment for each record: string map, subst, format, append.
 proc render {n} {

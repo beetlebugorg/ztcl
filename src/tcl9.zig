@@ -18,6 +18,7 @@
 //! by the same power of ten. This follows the behavior of tclsh 9.1.0;
 //! `docs/references/tcl.md` lists it.
 //!
+//! Copyright (c) 2026 Jeremy Collins
 //! SPDX-License-Identifier: BSD-2-Clause
 
 const std = @import("std");

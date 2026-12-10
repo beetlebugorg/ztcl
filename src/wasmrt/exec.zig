@@ -21,6 +21,7 @@
 //! accepts the new bytes. The count of frames and the count of stack
 //! slots have a maximum, and a deeper call traps.
 //!
+//! Copyright (c) 2026 Jeremy Collins
 //! SPDX-License-Identifier: BSD-2-Clause
 
 const std = @import("std");

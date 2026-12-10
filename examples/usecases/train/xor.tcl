@@ -1,5 +1,6 @@
 # The vocabulary in one page: a tensor, a net, a new op, grad, and train.
 # Run: ztcl --allow file,channels xor.tcl
+# Copyright (c) 2026 Jeremy Collins
 # SPDX-License-Identifier: BSD-2-Clause
 source [file join [file dirname [file normalize [info script]]] lib ai.tcl]
 

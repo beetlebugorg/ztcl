@@ -12,6 +12,7 @@
 //! of its own, so a new command with the old name, as Expect makes for
 //! `close`, does not change what the function runs.
 //!
+//! Copyright (c) 2026 Jeremy Collins
 //! SPDX-License-Identifier: BSD-2-Clause
 
 const std = @import("std");

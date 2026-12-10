@@ -13,6 +13,7 @@
 //! found on the way, and the last one is the longest ("consume the
 //! maximum number of characters possible").
 //!
+//! Copyright (c) 2026 Jeremy Collins
 //! SPDX-License-Identifier: BSD-2-Clause
 
 const std = @import("std");

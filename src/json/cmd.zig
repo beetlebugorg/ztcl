@@ -17,6 +17,7 @@
 //! schema. The tcllib names are Tcl procs in `compat.tcl` over these
 //! commands and three hidden helpers.
 //!
+//! Copyright (c) 2026 Jeremy Collins
 //! SPDX-License-Identifier: BSD-2-Clause
 
 const std = @import("std");

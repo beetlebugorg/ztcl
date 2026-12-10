@@ -8,6 +8,7 @@
 //! source at a `core-` tag, VERSION is that tag, and OUT is
 //! `src/encdata/encodings.bin`. The same folder gives the same bytes.
 //!
+//! Copyright (c) 2026 Jeremy Collins
 //! SPDX-License-Identifier: BSD-2-Clause
 
 const std = @import("std");

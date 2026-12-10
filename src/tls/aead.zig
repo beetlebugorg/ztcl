@@ -16,6 +16,7 @@
 //! model, has no check at run time, so the module is never called and
 //! each key uses `std.crypto` (ztcl#1457). The build does not fail.
 //!
+//! Copyright (c) 2026 Jeremy Collins
 //! SPDX-License-Identifier: BSD-2-Clause
 
 const std = @import("std");

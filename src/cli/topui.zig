@@ -39,6 +39,7 @@
 //! The tests and `--shots` draw a fixed model, so each picture of
 //! docs/observe.md comes from this code.
 //!
+//! Copyright (c) 2026 Jeremy Collins
 //! SPDX-License-Identifier: BSD-2-Clause
 
 const std = @import("std");

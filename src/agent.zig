@@ -6,6 +6,7 @@
 //! reaches the thread. `docs/dev/agent-sandbox.md` has the design and
 //! the threat model.
 //!
+//! Copyright (c) 2026 Jeremy Collins
 //! SPDX-License-Identifier: BSD-2-Clause
 
 const mods = @import("modules.zig");

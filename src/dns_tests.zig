@@ -2,6 +2,7 @@
 //! loopback: the records, the network policy before and after a query,
 //! and the answers that try to get past the policy. No test sends a
 //! packet off the machine.
+//! Copyright (c) 2026 Jeremy Collins
 //! SPDX-License-Identifier: BSD-2-Clause
 
 const std = @import("std");

@@ -2,6 +2,7 @@
 // LIB is simdjson-dom, simdjson-ondemand, or yyjson. MODE is validate,
 // parse, query, read3, or walk. Prints the best time of one run, in
 // seconds, or "skip". The paths are the same as in paths.json.
+// Copyright (c) 2026 Jeremy Collins
 // SPDX-License-Identifier: BSD-2-Clause
 #include "simdjson.h"
 #include "yyjson.h"

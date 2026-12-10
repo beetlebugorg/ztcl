@@ -27,6 +27,7 @@
 //! manifest. With no test, `--check` and `--profile` run the program
 //! itself with no arguments.
 //!
+//! Copyright (c) 2026 Jeremy Collins
 //! SPDX-License-Identifier: BSD-2-Clause
 
 const std = @import("std");

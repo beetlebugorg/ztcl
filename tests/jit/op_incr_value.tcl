@@ -1,3 +1,4 @@
+# Copyright (c) 2026 Jeremy Collins
 # SPDX-License-Identifier: BSD-2-Clause
 # Differential test: the instruction incr_value.
 proc f {by} { set a 10; incr a $by; return $a }

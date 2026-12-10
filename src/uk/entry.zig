@@ -2,6 +2,7 @@
 //! isolated thread (`isothread.childMain`) on the vsock stream of the
 //! host.
 //!
+//! Copyright (c) 2026 Jeremy Collins
 //! SPDX-License-Identifier: BSD-2-Clause
 const std = @import("std");
 const uk = @import("uk.zig");

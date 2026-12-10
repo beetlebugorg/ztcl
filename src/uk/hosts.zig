@@ -8,6 +8,7 @@
 //! sleep of the event loop halts the CPU until the TSC deadline timer of
 //! the local APIC or a frame of the host, and runs that frame.
 //!
+//! Copyright (c) 2026 Jeremy Collins
 //! SPDX-License-Identifier: BSD-2-Clause
 const std = @import("std");
 const uk = @import("uk.zig");

@@ -20,6 +20,7 @@
 //! The state starts at the first use of an `oo::` command, so an
 //! interpreter with no objects pays only for five command entries.
 //!
+//! Copyright (c) 2026 Jeremy Collins
 //! SPDX-License-Identifier: BSD-2-Clause
 
 const std = @import("std");

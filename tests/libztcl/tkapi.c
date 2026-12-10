@@ -1,4 +1,5 @@
-/* SPDX-License-Identifier: BSD-2-Clause
+/* Copyright (c) 2026 Jeremy Collins
+ * SPDX-License-Identifier: BSD-2-Clause
  * The Tcl functions that Python's _tkinter imports (the import table of
  * the spec on beetlebugorg/ztk#880), each called once with the variable
  * types of _tkinter.c, built against the real headers of a Tcl release

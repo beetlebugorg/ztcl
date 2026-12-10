@@ -26,6 +26,7 @@
 //! a rate out of the table of `termios` with the ioctl `IOSSIOSPEED`.
 //! Windows sets the `DCB` of the port.
 //!
+//! Copyright (c) 2026 Jeremy Collins
 //! SPDX-License-Identifier: BSD-2-Clause
 
 const std = @import("std");

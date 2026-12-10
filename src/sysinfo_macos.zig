@@ -32,6 +32,7 @@
 //! The temperatures of the chip are only in a private API, and the power
 //! of each part needs root, so both are in `missing`.
 //!
+//! Copyright (c) 2026 Jeremy Collins
 //! SPDX-License-Identifier: BSD-2-Clause
 
 const std = @import("std");

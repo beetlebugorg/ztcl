@@ -4,6 +4,7 @@
 //! `create` makes the entries of the encryption dictionary of a new file
 //! from random bytes that the caller gives.
 //!
+//! Copyright (c) 2026 Jeremy Collins
 //! SPDX-License-Identifier: BSD-2-Clause
 
 const std = @import("std");

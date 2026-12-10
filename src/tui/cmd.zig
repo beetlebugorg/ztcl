@@ -25,6 +25,7 @@
 //! cursor) is accepted and has no effect; an option with no form in a
 //! terminal, such as `-image`, is an error that names it.
 //!
+//! Copyright (c) 2026 Jeremy Collins
 //! SPDX-License-Identifier: BSD-2-Clause
 
 const std = @import("std");

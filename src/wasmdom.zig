@@ -58,6 +58,7 @@
 //! `ztcl_dom_reply` too, and its page gives the import `ztcl_host.dom`
 //! with `DomHost` of `web/ztcl.mjs`.
 //!
+//! Copyright (c) 2026 Jeremy Collins
 //! SPDX-License-Identifier: BSD-2-Clause
 
 const std = @import("std");

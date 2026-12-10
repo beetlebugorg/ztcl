@@ -1,3 +1,4 @@
+# Copyright (c) 2026 Jeremy Collins
 # SPDX-License-Identifier: BSD-2-Clause
 #
 # Makes the PSS signature of pss_padding.zig: EMSA-PSS-ENCODE of RFC 8017

@@ -21,6 +21,7 @@
 //! each length against its limits before it allocates, and a list of the
 //! byte form nests at most `max_depth` levels.
 //!
+//! Copyright (c) 2026 Jeremy Collins
 //! SPDX-License-Identifier: BSD-2-Clause
 const std = @import("std");
 const builtin = @import("builtin");

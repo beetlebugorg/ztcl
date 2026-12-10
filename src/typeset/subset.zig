@@ -9,6 +9,7 @@
 //! The glyph count ends after the last glyph in use. The loca table
 //! has the long form, and each table has its checksum.
 //!
+//! Copyright (c) 2026 Jeremy Collins
 //! SPDX-License-Identifier: BSD-2-Clause
 
 const std = @import("std");

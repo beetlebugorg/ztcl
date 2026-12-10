@@ -1,3 +1,4 @@
+# Copyright (c) 2026 Jeremy Collins
 # SPDX-License-Identifier: BSD-2-Clause
 # Reads web server log lines with one regexp with six groups and counts by status and path.
 proc gen {n} {

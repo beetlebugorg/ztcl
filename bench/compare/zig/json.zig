@@ -1,5 +1,6 @@
 //! Parses a JSON file of records and writes it again with no spaces.
 //!
+//! Copyright (c) 2026 Jeremy Collins
 //! SPDX-License-Identifier: BSD-2-Clause
 const std = @import("std");
 

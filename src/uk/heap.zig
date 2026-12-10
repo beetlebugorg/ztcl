@@ -17,6 +17,7 @@
 //! no lock. A page that no code touched has no host memory, so the
 //! heap writes no page before it gives the page out.
 //!
+//! Copyright (c) 2026 Jeremy Collins
 //! SPDX-License-Identifier: BSD-2-Clause
 const std = @import("std");
 const Allocator = std.mem.Allocator;

@@ -17,6 +17,7 @@
 //!   waits a short time, then calls `next` with `flush` true, and the
 //!   decoder gives the Escape key.
 //!
+//! Copyright (c) 2026 Jeremy Collins
 //! SPDX-License-Identifier: BSD-2-Clause
 
 const std = @import("std");

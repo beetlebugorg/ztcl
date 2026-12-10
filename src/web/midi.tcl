@@ -5,6 +5,7 @@
 # {144 60 100} for a note on. The host runs this script for allow:
 # ["web:midi"].
 #
+# Copyright (c) 2026 Jeremy Collins
 # SPDX-License-Identifier: BSD-2-Clause
 
 namespace eval ::web::midi {

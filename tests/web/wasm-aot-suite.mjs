@@ -21,6 +21,7 @@
 // ./dev suite run. `-out` writes one line for each file:
 // `file<TAB>pass<TAB>fail<TAB>skip<TAB>same<TAB>found<TAB>missed`.
 // The exit status is 1 when a file differs.
+// Copyright (c) 2026 Jeremy Collins
 // SPDX-License-Identifier: BSD-2-Clause
 import fs from "node:fs";
 import os from "node:os";

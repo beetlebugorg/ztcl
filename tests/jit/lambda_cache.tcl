@@ -1,3 +1,4 @@
+# Copyright (c) 2026 Jeremy Collins
 # SPDX-License-Identifier: BSD-2-Clause
 # Differential test: the proc cache of apply, and eval and uplevel of
 # lists. A write in place to a lambda gives a new proc.

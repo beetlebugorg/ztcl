@@ -35,6 +35,7 @@
 //! version in the cache, and the file `TARGET.from` in the folder of this
 //! version names it, so the next run finds it with no request to the
 //! network.
+//! Copyright (c) 2026 Jeremy Collins
 //! SPDX-License-Identifier: BSD-2-Clause
 
 const std = @import("std");

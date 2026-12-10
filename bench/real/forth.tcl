@@ -2,6 +2,7 @@
 # loops, IF ELSE THEN, and user definitions. It runs a program that
 # finds the primes below 30,000, sums the Collatz steps of 1 to 3,000,
 # and prints the results.
+# Copyright (c) 2026 Jeremy Collins
 # SPDX-License-Identifier: BSD-2-Clause
 
 set program {

@@ -27,6 +27,7 @@
 //! comma, a hyphen, or a quote at the end of a line goes a part of its
 //! width into the margin, so the edge of the text looks straight.
 //!
+//! Copyright (c) 2026 Jeremy Collins
 //! SPDX-License-Identifier: BSD-2-Clause
 
 const std = @import("std");

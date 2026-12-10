@@ -49,6 +49,7 @@
 //!   `kill` is `TerminateJobObject` with the code 137, the code of a
 //!   killed `exec`.
 //!
+//! Copyright (c) 2026 Jeremy Collins
 //! SPDX-License-Identifier: BSD-2-Clause
 
 const std = @import("std");

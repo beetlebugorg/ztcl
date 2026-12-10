@@ -1,5 +1,6 @@
 # The module ztcl::wasm::host: import families of ztcl features for
 # WebAssembly modules.
+# Copyright (c) 2026 Jeremy Collins
 # SPDX-License-Identifier: BSD-2-Clause
 #
 # A family is a set of imports with one wasm module name, such as `vm`.

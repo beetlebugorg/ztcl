@@ -56,6 +56,7 @@
 //! The commands exist only after `ztcl_web_allow`, so they are absent by
 //! default and in `ztcl.wasm`.
 //!
+//! Copyright (c) 2026 Jeremy Collins
 //! SPDX-License-Identifier: BSD-2-Clause
 
 const std = @import("std");

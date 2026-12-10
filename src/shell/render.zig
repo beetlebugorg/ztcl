@@ -33,6 +33,7 @@
 //! then moves to the cursor. Each move is relative to the row of the
 //! cursor, so the frame needs no row number of the terminal.
 //!
+//! Copyright (c) 2026 Jeremy Collins
 //! SPDX-License-Identifier: BSD-2-Clause
 
 const std = @import("std");

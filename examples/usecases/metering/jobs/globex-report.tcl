@@ -1,3 +1,4 @@
+# Copyright (c) 2026 Jeremy Collins
 # SPDX-License-Identifier: BSD-2-Clause
 # Tenant globex: build a JSON report of 2,000 orders.
 package require ztcl::json

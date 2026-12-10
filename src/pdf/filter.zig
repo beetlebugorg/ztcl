@@ -9,6 +9,7 @@
 //! at the limit. Damaged data gives the bytes decoded before the damage
 //! and `Result.damaged`, as other readers do.
 //!
+//! Copyright (c) 2026 Jeremy Collins
 //! SPDX-License-Identifier: BSD-2-Clause
 
 const std = @import("std");

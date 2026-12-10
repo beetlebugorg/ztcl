@@ -1,5 +1,6 @@
 /* The test package of the area scripts and results. The command
  * cxscript::run NAME ARG runs one check and gives its result.
+ * Copyright (c) 2026 Jeremy Collins
  * SPDX-License-Identifier: BSD-2-Clause */
 #include <stdarg.h>
 #include <string.h>

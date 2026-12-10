@@ -36,6 +36,7 @@
 //! Each op and each step of a loop spends one compute unit, and a
 //! partial counts as one level of the nesting limit.
 //!
+//! Copyright (c) 2026 Jeremy Collins
 //! SPDX-License-Identifier: BSD-2-Clause
 
 const std = @import("std");

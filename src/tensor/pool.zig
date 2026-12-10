@@ -27,6 +27,7 @@
 //! A target with no threads (wasm, a single-threaded build) compiles no
 //! thread: `run` calls each part in order.
 //!
+//! Copyright (c) 2026 Jeremy Collins
 //! SPDX-License-Identifier: BSD-2-Clause
 
 const std = @import("std");

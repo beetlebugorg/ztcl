@@ -17,6 +17,7 @@
 //! goes to the background error handler as an idle script. The time
 //! comes from `Interp.event_host`, a callback of the embedder.
 //!
+//! Copyright (c) 2026 Jeremy Collins
 //! SPDX-License-Identifier: BSD-2-Clause
 
 const std = @import("std");

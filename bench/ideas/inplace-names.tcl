@@ -1,3 +1,4 @@
+# Copyright (c) 2026 Jeremy Collins
 # SPDX-License-Identifier: BSD-2-Clause
 # Times dict set, lset, and lappend on global, namespace, array, and object variables. Needs --allow clock.
 proc t {name body} {

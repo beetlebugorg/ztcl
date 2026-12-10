@@ -26,6 +26,7 @@
 //! when it grows), r13 and r14 the address and the length of memory 0.
 //! A trap restores the stack pointer of the entry and returns a code.
 //!
+//! Copyright (c) 2026 Jeremy Collins
 //! SPDX-License-Identifier: BSD-2-Clause
 
 const std = @import("std");

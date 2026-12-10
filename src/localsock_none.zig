@@ -2,6 +2,7 @@
 //! as WASI and the browser: each call fails, and the build has no call
 //! of a system.
 //!
+//! Copyright (c) 2026 Jeremy Collins
 //! SPDX-License-Identifier: BSD-2-Clause
 
 const Error = @import("localsock.zig").Error;

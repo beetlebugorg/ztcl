@@ -35,6 +35,7 @@
 //! count of compute units that the interpreter used, so a run gives the
 //! same records each time.
 //!
+//! Copyright (c) 2026 Jeremy Collins
 //! SPDX-License-Identifier: BSD-2-Clause
 
 const std = @import("std");

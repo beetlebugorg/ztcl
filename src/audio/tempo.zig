@@ -21,6 +21,7 @@
 //! later segment. After each change the map computes the frame of each
 //! later segment again from the segment before it.
 //!
+//! Copyright (c) 2026 Jeremy Collins
 //! SPDX-License-Identifier: BSD-2-Clause
 const std = @import("std");
 

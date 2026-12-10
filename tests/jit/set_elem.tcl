@@ -1,3 +1,4 @@
+# Copyright (c) 2026 Jeremy Collins
 # SPDX-License-Identifier: BSD-2-Clause
 # Differential test: `set name(index) value` on local, global, linked,
 # traced, and scalar variables, in a proc and in named code.

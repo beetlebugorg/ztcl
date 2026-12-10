@@ -1,3 +1,4 @@
+# Copyright (c) 2026 Jeremy Collins
 # SPDX-License-Identifier: BSD-2-Clause
 #
 # Makes the golden table of the x86-64 or the AArch64 assembler of the JIT.
@@ -350,7 +351,7 @@ foreach f {cqo ret int3 ud2 nop} {addForm $f 0 0 0 0 0}
 set bytes [assemble g]
 set o [open $work/x64_golden.zig w]
 fconfigure $o -translation lf
-puts -nonewline $o "//! The bytes of `zig cc` for each instruction form of `x64.zig`.\n//!\n//! tools/jit/jit-asm-golden.tcl writes this file. Do not change it by hand.\n//!\n//! SPDX-License-Identifier: BSD-2-Clause\n\nconst Row = @import(\"x64.zig\").Row;\n\npub const rows = \[_\]Row{\n"
+puts -nonewline $o "//! The bytes of `zig cc` for each instruction form of `x64.zig`.\n//!\n//! tools/jit/jit-asm-golden.tcl writes this file. Do not change it by hand.\n//!\n//! Copyright (c) 2026 Jeremy Collins\n//! SPDX-License-Identifier: BSD-2-Clause\n\nconst Row = @import(\"x64.zig\").Row;\n\npub const rows = \[_\]Row{\n"
 foreach row $rows hex $bytes {
     lassign [lindex $row 0] f a b d i k
     set parts [list ".f = .$f"]

@@ -13,6 +13,7 @@
 //! the expected result, each with the reason. The run fails when another
 //! case has the wrong result.
 //!
+//! Copyright (c) 2026 Jeremy Collins
 //! SPDX-License-Identifier: BSD-2-Clause
 
 const std = @import("std");

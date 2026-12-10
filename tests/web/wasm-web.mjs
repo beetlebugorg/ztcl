@@ -1,5 +1,6 @@
 // Tests web/ztcl.mjs and the Node.js example on ztcl.wasm.
 //   node tests/web/wasm-web.mjs zig-out/lib/ztcl.wasm
+// Copyright (c) 2026 Jeremy Collins
 // SPDX-License-Identifier: BSD-2-Clause
 import { spawnSync } from "node:child_process";
 import { fileURLToPath } from "node:url";

@@ -15,6 +15,7 @@
 # with the store of the system. tcltls checks them only with -require
 # 1. Here -require 0 or -request 0 turns the check off.
 #
+# Copyright (c) 2026 Jeremy Collins
 # SPDX-License-Identifier: BSD-2-Clause
 
 package require ztcl::tls

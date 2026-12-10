@@ -1,3 +1,4 @@
+# Copyright (c) 2026 Jeremy Collins
 # SPDX-License-Identifier: BSD-2-Clause
 # Times a list of records as dicts: build, filter, dict set, dict lappend, and three sorts. Needs --allow clock.
 proc t {name body} {

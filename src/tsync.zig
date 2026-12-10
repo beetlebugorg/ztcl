@@ -13,6 +13,7 @@
 //! no object goes away while a thread waits on it. At the end of a
 //! thread, `releaseOwned` frees each lock that the thread holds.
 //!
+//! Copyright (c) 2026 Jeremy Collins
 //! SPDX-License-Identifier: BSD-2-Clause
 
 const std = @import("std");

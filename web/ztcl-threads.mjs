@@ -15,6 +15,7 @@
 //   ztcl-async.wasm, each with its own memory. Only the commands that
 //   do not wait work. A command that waits gives an error that names
 //   the headers COOP and COEP.
+// Copyright (c) 2026 Jeremy Collins
 // SPDX-License-Identifier: BSD-2-Clause
 
 import { compile } from "./ztcl.mjs";

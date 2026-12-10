@@ -29,6 +29,7 @@
 //! Each shape comes from `config.json` and has a bound. `load` checks
 //! the shape and the dtype of each tensor against the config before a
 //! kernel reads it.
+//! Copyright (c) 2026 Jeremy Collins
 //! SPDX-License-Identifier: BSD-2-Clause
 const std = @import("std");
 const st = @import("safetensors.zig");

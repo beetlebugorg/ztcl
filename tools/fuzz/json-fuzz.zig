@@ -10,6 +10,7 @@
 //! surrogate: std.json rejects a lone surrogate, and ztcl makes it U+FFFD. The run stops at the first
 //! difference and prints the input as hex.
 //!
+//! Copyright (c) 2026 Jeremy Collins
 //! SPDX-License-Identifier: BSD-2-Clause
 
 const std = @import("std");

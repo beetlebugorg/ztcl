@@ -2,6 +2,7 @@
 # replies. No test reaches a real model: the server is a thread of this
 # process on a loopback port.
 # thread-tests-flags: --allow socket,channels,meter
+# Copyright (c) 2026 Jeremy Collins
 # SPDX-License-Identifier: BSD-2-Clause
 
 package require ztcl::agent

@@ -26,6 +26,7 @@
 # the replies have the form of the Messages API (-api messages) or of
 # the chat completions API (-api openai).
 #
+# Copyright (c) 2026 Jeremy Collins
 # SPDX-License-Identifier: BSD-2-Clause
 
 package require ztcl::json

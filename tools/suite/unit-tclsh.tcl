@@ -16,6 +16,7 @@
 # It exits with 1 when a case without -ztcl differs, or when a case
 # with -ztcl gives the expected result.
 #
+# Copyright (c) 2026 Jeremy Collins
 # SPDX-License-Identifier: BSD-2-Clause
 
 set verbose 0

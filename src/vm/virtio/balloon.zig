@@ -17,6 +17,7 @@
 //!
 //! Buffers of inflateq and deflateq go to the used ring with no action.
 //!
+//! Copyright (c) 2026 Jeremy Collins
 //! SPDX-License-Identifier: BSD-2-Clause
 const std = @import("std");
 const queue = @import("queue.zig");

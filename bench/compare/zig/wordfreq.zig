@@ -1,5 +1,6 @@
 //! Counts the words of a text and writes the 20 most frequent.
 //!
+//! Copyright (c) 2026 Jeremy Collins
 //! SPDX-License-Identifier: BSD-2-Clause
 const std = @import("std");
 

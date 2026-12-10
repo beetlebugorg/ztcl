@@ -13,6 +13,7 @@
 //!
 //! A certificate that `x509.parse` refuses is left out.
 //!
+//! Copyright (c) 2026 Jeremy Collins
 //! SPDX-License-Identifier: BSD-2-Clause
 
 const std = @import("std");

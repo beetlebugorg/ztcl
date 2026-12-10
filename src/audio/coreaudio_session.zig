@@ -23,6 +23,7 @@
 //! iOS. The maps from the values of iOS to the events are plain functions
 //! with unit tests; the rest needs a device.
 //!
+//! Copyright (c) 2026 Jeremy Collins
 //! SPDX-License-Identifier: BSD-2-Clause
 
 const std = @import("std");

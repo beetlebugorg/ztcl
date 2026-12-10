@@ -1,3 +1,4 @@
+# Copyright (c) 2026 Jeremy Collins
 # SPDX-License-Identifier: BSD-2-Clause
 # Reads fields of CSV lines as numbers and sums them by group: split, lindex, expr on strings, dict.
 # numeric strings from split used in expr: shimmer test

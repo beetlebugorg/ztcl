@@ -2,6 +2,7 @@
 //! and the file channels in a root in memory, their errors, the memory
 //! limit, the capability, and the load and the reports of the embedder.
 //!
+//! Copyright (c) 2026 Jeremy Collins
 //! SPDX-License-Identifier: BSD-2-Clause
 
 const std = @import("std");

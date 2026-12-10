@@ -9,6 +9,7 @@
 //! write of 0xfe to port 0x64, and the monitor of `src/kvm.zig` treats it
 //! as the end of the guest.
 //!
+//! Copyright (c) 2026 Jeremy Collins
 //! SPDX-License-Identifier: BSD-2-Clause
 const std = @import("std");
 pub const heap = @import("heap.zig");

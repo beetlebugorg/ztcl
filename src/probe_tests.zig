@@ -2,6 +2,7 @@
 //! queries, and the rule that a probe does not change the compute units,
 //! the result, or the error state of a script.
 //!
+//! Copyright (c) 2026 Jeremy Collins
 //! SPDX-License-Identifier: BSD-2-Clause
 
 const std = @import("std");

@@ -5,6 +5,7 @@
 //! never reaches another group. A command that waits runs the messages
 //! of its own queue and checks the stop flag after each wait slice.
 //!
+//! Copyright (c) 2026 Jeremy Collins
 //! SPDX-License-Identifier: BSD-2-Clause
 
 const std = @import("std");

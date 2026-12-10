@@ -36,6 +36,7 @@
 //! token from the file next to the address, and gives the line of one
 //! snapshot. `ztcl top` and the panel of ztk use it.
 //!
+//! Copyright (c) 2026 Jeremy Collins
 //! SPDX-License-Identifier: BSD-2-Clause
 
 const std = @import("std");

@@ -1,3 +1,4 @@
+# Copyright (c) 2026 Jeremy Collins
 # SPDX-License-Identifier: BSD-2-Clause
 # Times regexp with and without groups on one log line. Needs --allow clock.
 proc t {name body} {

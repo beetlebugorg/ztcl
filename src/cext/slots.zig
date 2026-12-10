@@ -4,6 +4,7 @@
 //! Each public slot has the area of its group of the build-out, and the
 //! signature of its integer types (the letters are in stubs.tcl).
 //!
+//! Copyright (c) 2026 Jeremy Collins
 //! SPDX-License-Identifier: BSD-2-Clause
 
 pub const Area = enum {

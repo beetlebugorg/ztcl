@@ -11,6 +11,7 @@
 //! a reserved slot is null. Each path has its own list of groups, and
 //! the groups of `obj.zig` and `mem.zig` are in both lists.
 //!
+//! Copyright (c) 2026 Jeremy Collins
 //! SPDX-License-Identifier: BSD-2-Clause
 
 const abi = @import("abi.zig");

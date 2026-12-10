@@ -1,6 +1,7 @@
 // Tests `ztcl build --wasm` and the bundle API of web/ztcl.mjs in
 // Node.js. The output of each bundle must equal the output of `ztcl`.
 //   node tests/web/wasm-bundle.mjs zig-out/bin/ztcl zig-out/lib/ztcl.wasm
+// Copyright (c) 2026 Jeremy Collins
 // SPDX-License-Identifier: BSD-2-Clause
 import fs from "node:fs";
 import os from "node:os";

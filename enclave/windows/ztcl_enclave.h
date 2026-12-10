@@ -3,6 +3,7 @@
  * enclave reads and writes them only with EnclaveCopyIntoEnclave and
  * EnclaveCopyOutOfEnclave. See docs/dev/enclave.md.
  *
+ * Copyright (c) 2026 Jeremy Collins
  * SPDX-License-Identifier: BSD-2-Clause
  */
 #ifndef ZTCL_ENCLAVE_H

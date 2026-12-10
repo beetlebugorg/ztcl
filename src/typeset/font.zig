@@ -8,6 +8,7 @@
 //! and the text that it shows, for the ToUnicode map of the PDF.
 //! The source is the OpenType specification (docs/references/typeset.md).
 //!
+//! Copyright (c) 2026 Jeremy Collins
 //! SPDX-License-Identifier: BSD-2-Clause
 
 const std = @import("std");

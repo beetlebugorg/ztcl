@@ -1,3 +1,4 @@
+# Copyright (c) 2026 Jeremy Collins
 # SPDX-License-Identifier: BSD-2-Clause
 # Encodes or decodes one text of base64 or hex many times.
 #   ztcl bench/ideas/base64.tcl encode|decode|hexenc|hexdec SIZE COUNT

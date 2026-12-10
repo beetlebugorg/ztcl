@@ -2,6 +2,7 @@
 //! (`proc_windows.zig`). The programs are `cmd.exe`, `findstr.exe`,
 //! `whoami.exe`, and `ping.exe` of the system folder, and no test opens
 //! a window or a network connection to another machine.
+//! Copyright (c) 2026 Jeremy Collins
 //! SPDX-License-Identifier: BSD-2-Clause
 
 const std = @import("std");

@@ -28,6 +28,7 @@
 //!   precise functions of Metal in f32: a few ulp from the CPU.
 //! - The NaN of a float result is the plain NaN of `Tensor.plainNans`.
 //!
+//! Copyright (c) 2026 Jeremy Collins
 //! SPDX-License-Identifier: BSD-2-Clause
 
 const std = @import("std");

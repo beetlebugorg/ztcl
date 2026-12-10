@@ -1,3 +1,4 @@
+# Copyright (c) 2026 Jeremy Collins
 # SPDX-License-Identifier: BSD-2-Clause
 #
 # Writes src/text/tables.zig, the break and width tables of ztcl::text.
@@ -191,7 +192,7 @@ proc main {ucd} {
     puts -nonewline "//! mid_bits)\]`. `ascii` is the row of each ASCII code point.\n"
     puts -nonewline "//! The data is $total bytes.\n"
     puts -nonewline "//!\n"
-    puts -nonewline "//! SPDX-License-Identifier: BSD-2-Clause AND Unicode-3.0\n\n"
+    puts -nonewline "//! Copyright (c) 2026 Jeremy Collins\n//! SPDX-License-Identifier: BSD-2-Clause AND Unicode-3.0\n\n"
     puts -nonewline "pub const leaf_bits = $lb;\n"
     puts -nonewline "pub const mid_bits = $mb;\n"
     puts -nonewline "pub const leaf_mask = [expr {(1 << $lb) - 1}];\n"

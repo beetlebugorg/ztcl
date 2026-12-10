@@ -51,6 +51,7 @@
 //! has no guard-free copy yet, so the flag prints a note and changes
 //! nothing.
 //!
+//! Copyright (c) 2026 Jeremy Collins
 //! SPDX-License-Identifier: BSD-2-Clause
 
 const std = @import("std");

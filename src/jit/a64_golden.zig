@@ -3,6 +3,7 @@
 //! tools/jit/jit-asm-golden.tcl --arch aarch64 writes this file. Do not
 //! change it by hand.
 //!
+//! Copyright (c) 2026 Jeremy Collins
 //! SPDX-License-Identifier: BSD-2-Clause
 
 const Row = @import("a64.zig").Row;

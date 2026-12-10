@@ -1,4 +1,5 @@
-/* SPDX-License-Identifier: BSD-2-Clause
+/* Copyright (c) 2026 Jeremy Collins
+ * SPDX-License-Identifier: BSD-2-Clause
  * A C package of Tcl 9 built with the stub libraries of Tcl 9.0.5
  * (tclStubLib.c and tclTomMathStubLib.c) and its headers, with
  * USE_TCL_STUBS (ztcl#1363). Its init function calls Tcl_InitStubs for

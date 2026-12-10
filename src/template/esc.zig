@@ -3,6 +3,7 @@
 //! tests a vector of bytes at a time (src/bytescan.zig), and the runs
 //! between the escaped bytes are copied whole.
 //!
+//! Copyright (c) 2026 Jeremy Collins
 //! SPDX-License-Identifier: BSD-2-Clause
 
 const std = @import("std");

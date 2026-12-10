@@ -1,3 +1,4 @@
+# Copyright (c) 2026 Jeremy Collins
 # SPDX-License-Identifier: BSD-2-Clause
 # Memory test: binary decode base64 of a 174764 byte text.
 # The pass count is the first word of argv. The memory must stay flat when it grows.

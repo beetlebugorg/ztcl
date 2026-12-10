@@ -44,6 +44,7 @@
 //! the JIT memory limit. A state with `no_region` uses only the table and
 //! maps no executable memory, so it needs no `mem.selfTest`.
 //!
+//! Copyright (c) 2026 Jeremy Collins
 //! SPDX-License-Identifier: BSD-2-Clause
 
 const std = @import("std");

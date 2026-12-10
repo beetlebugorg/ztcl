@@ -30,6 +30,7 @@
 //! `Interp.overLimit` compares with the limit of the worker, so a memory
 //! check between the two steps gives no false error.
 //!
+//! Copyright (c) 2026 Jeremy Collins
 //! SPDX-License-Identifier: BSD-2-Clause
 
 const std = @import("std");

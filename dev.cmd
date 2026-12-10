@@ -1,4 +1,5 @@
 @echo off
+rem Copyright (c) 2026 Jeremy Collins
 rem SPDX-License-Identifier: BSD-2-Clause
 rem
 rem The entry of the dev tool on Windows (docs/dev/dev-tool.md): dev help

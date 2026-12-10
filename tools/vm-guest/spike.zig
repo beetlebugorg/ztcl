@@ -17,6 +17,7 @@
 //!
 //! The tools/vm-guest/spike.tcl script builds, signs, and runs it.
 //!
+//! Copyright (c) 2026 Jeremy Collins
 //! SPDX-License-Identifier: BSD-2-Clause
 const std = @import("std");
 const vz = @import("vz");

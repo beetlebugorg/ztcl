@@ -8,6 +8,7 @@
 //! block, which must end with a field, the end, or an error, and never
 //! with a crash. ReleaseSafe checks each bound and each integer.
 //!
+//! Copyright (c) 2026 Jeremy Collins
 //! SPDX-License-Identifier: BSD-2-Clause
 
 const std = @import("std");

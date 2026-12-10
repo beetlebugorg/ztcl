@@ -19,6 +19,7 @@
 # of a dict of parameters, in the order of the dict, with the native
 # kernels `adam` and `sgd`.
 #
+# Copyright (c) 2026 Jeremy Collins
 # SPDX-License-Identifier: BSD-2-Clause
 
 namespace eval ::ztcl::tensor::tape {

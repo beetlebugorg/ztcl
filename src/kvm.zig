@@ -60,6 +60,7 @@
 //! `KVM_RUN` returns. Each thread waits on a futex until the host sets
 //! `want` back.
 //!
+//! Copyright (c) 2026 Jeremy Collins
 //! SPDX-License-Identifier: BSD-2-Clause
 const std = @import("std");
 

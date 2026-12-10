@@ -6,5 +6,6 @@
 # read mem_limit with a plain load. docs/threads.md describes the
 # order. The report of this pair has stopWorker in the stack of the
 # store.
+# Copyright (c) 2026 Jeremy Collins
 # SPDX-License-Identifier: BSD-2-Clause
 race:thread.stopWorker

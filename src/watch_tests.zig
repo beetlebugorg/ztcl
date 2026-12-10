@@ -1,6 +1,7 @@
 //! Tests of `ztcl::watch` (`watch.zig`) in a root folder below
 //! `.zig-cache`, on each platform of `watch.supported`.
 //!
+//! Copyright (c) 2026 Jeremy Collins
 //! SPDX-License-Identifier: BSD-2-Clause
 
 const std = @import("std");

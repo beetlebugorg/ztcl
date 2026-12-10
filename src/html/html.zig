@@ -5,6 +5,7 @@
 //! has the tokenizer and its table of named character references. The
 //! tree builder, the serializer, and the command `ztcl::html` follow.
 //!
+//! Copyright (c) 2026 Jeremy Collins
 //! SPDX-License-Identifier: BSD-2-Clause
 
 pub const tokenizer = @import("tokenizer.zig");

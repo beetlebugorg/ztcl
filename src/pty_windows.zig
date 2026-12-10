@@ -37,6 +37,7 @@
 //! `ClosePseudoConsole` of a Windows before 11 24H2 returns only after
 //! the console wrote its last output, which the channel reads.
 //!
+//! Copyright (c) 2026 Jeremy Collins
 //! SPDX-License-Identifier: BSD-2-Clause
 const std = @import("std");
 const builtin = @import("builtin");

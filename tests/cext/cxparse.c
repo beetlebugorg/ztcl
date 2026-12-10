@@ -7,6 +7,7 @@
  *   cxparse var TEXT        gives Tcl_ParseVar and the rest of TEXT.
  *   cxparse tokens TEXT     gives Tcl_EvalTokens of the first word.
  *   cxparse args ARG...     runs Tcl_ParseArgsObjv on the arguments.
+ * Copyright (c) 2026 Jeremy Collins
  * SPDX-License-Identifier: BSD-2-Clause */
 #include <stdio.h>
 #include <string.h>

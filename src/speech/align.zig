@@ -15,6 +15,7 @@
 //! - When the frames are fewer than the labels plus the repeats, each
 //!   frame is used two times (`processing_cohere_asr_v2.py` of
 //!   `transformers`, `_align_row`).
+//! Copyright (c) 2026 Jeremy Collins
 //! SPDX-License-Identifier: BSD-2-Clause
 const std = @import("std");
 

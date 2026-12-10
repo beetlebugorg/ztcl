@@ -26,6 +26,7 @@
 //! changes the epoch, so the inline checks of the site fail and the call
 //! goes to the helper of `invoke`.
 //!
+//! Copyright (c) 2026 Jeremy Collins
 //! SPDX-License-Identifier: BSD-2-Clause
 
 const std = @import("std");

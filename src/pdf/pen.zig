@@ -6,6 +6,7 @@
 //! TrueType becomes the cubic with the same curve: its controls are at
 //! two thirds of the way from each end to the control point.
 //!
+//! Copyright (c) 2026 Jeremy Collins
 //! SPDX-License-Identifier: BSD-2-Clause
 
 const std = @import("std");

@@ -1,3 +1,4 @@
+# Copyright (c) 2026 Jeremy Collins
 # SPDX-License-Identifier: BSD-2-Clause
 #
 # The page-load benchmark of libztcl with NaviServer (docs/dev/libztcl.md).

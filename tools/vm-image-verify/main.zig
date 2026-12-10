@@ -4,6 +4,7 @@
 //! that DIR has. Prints the key, then each file, and exits with 1 on the
 //! first failure. The CI of the image runs it before an upload.
 //!
+//! Copyright (c) 2026 Jeremy Collins
 //! SPDX-License-Identifier: BSD-2-Clause
 const std = @import("std");
 const ztcl = @import("ztcl");

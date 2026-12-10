@@ -3,6 +3,7 @@
 //! of the last failure of this thread: dlerror, or the message of the
 //! system for the error code of Windows.
 //!
+//! Copyright (c) 2026 Jeremy Collins
 //! SPDX-License-Identifier: BSD-2-Clause
 
 const std = @import("std");

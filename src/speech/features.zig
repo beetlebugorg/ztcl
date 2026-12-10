@@ -19,6 +19,7 @@
 //!
 //! The reference adds a dither of 1e-5 with a seed. This code adds no
 //! dither, so the features are a function of the samples only.
+//! Copyright (c) 2026 Jeremy Collins
 //! SPDX-License-Identifier: BSD-2-Clause
 const std = @import("std");
 

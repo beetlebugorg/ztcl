@@ -1,3 +1,4 @@
+# Copyright (c) 2026 Jeremy Collins
 # SPDX-License-Identifier: BSD-2-Clause
 # Runs after a test file. Prints the reason for each skipped test and
 # the counts, also for a file that stops before its cleanupTests.

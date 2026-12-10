@@ -1,3 +1,4 @@
+// Copyright (c) 2026 Jeremy Collins
 // SPDX-License-Identifier: BSD-2-Clause
 // A WASI program in Go (TinyGo) for the tests of ztcl::wasm.
 package main

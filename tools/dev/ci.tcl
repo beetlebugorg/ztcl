@@ -1,3 +1,4 @@
+# Copyright (c) 2026 Jeremy Collins
 # SPDX-License-Identifier: BSD-2-Clause
 #
 # ./dev ci: the steps of CI around ./dev check (docs/dev/dev-tool.md).

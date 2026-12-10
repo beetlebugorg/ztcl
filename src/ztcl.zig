@@ -11,6 +11,7 @@
 //! const v = try it.eval("expr {6 * 7}");
 //! ```
 //!
+//! Copyright (c) 2026 Jeremy Collins
 //! SPDX-License-Identifier: BSD-2-Clause
 
 const std = @import("std");

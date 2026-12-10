@@ -1,5 +1,6 @@
 //! The tests of `conn.zig` with a client in memory.
 //!
+//! Copyright (c) 2026 Jeremy Collins
 //! SPDX-License-Identifier: BSD-2-Clause
 
 const std = @import("std");

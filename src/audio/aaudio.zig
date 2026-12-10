@@ -24,6 +24,7 @@
 //! (`device.Host.audio_open` and the rest, section 9 of the design), as
 //! `coreaudio.HostOutput` does. ztk fills it on Android.
 //!
+//! Copyright (c) 2026 Jeremy Collins
 //! SPDX-License-Identifier: BSD-2-Clause
 
 const std = @import("std");

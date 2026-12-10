@@ -1,3 +1,4 @@
+# Copyright (c) 2026 Jeremy Collins
 # SPDX-License-Identifier: BSD-2-Clause
 # A nested loop that builds lists with lappend and reads llength.
 proc nested {n m} {

@@ -1,3 +1,4 @@
+# Copyright (c) 2026 Jeremy Collins
 # SPDX-License-Identifier: BSD-2-Clause
 # The op `list_shimmer`: a list read of text keeps the text as the string form (#284).
 proc c1 {} { set l "a  b"; llength $l; return $l }

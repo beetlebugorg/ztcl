@@ -2,6 +2,7 @@
 //! label of a page, such as "iv" or "A-3", from `/PageLabels` of the
 //! catalog.
 //!
+//! Copyright (c) 2026 Jeremy Collins
 //! SPDX-License-Identifier: BSD-2-Clause
 
 const std = @import("std");

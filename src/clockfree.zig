@@ -15,6 +15,7 @@
 //! relative months, days, and seconds, the weekday, and the ordinal
 //! month. A part that the text does not have is null.
 //!
+//! Copyright (c) 2026 Jeremy Collins
 //! SPDX-License-Identifier: BSD-2-Clause
 
 const std = @import("std");

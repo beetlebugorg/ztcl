@@ -12,6 +12,7 @@
 #
 # The messages of the namespace ::tcl::clock also go to the store of
 # src/clock.zig through ::tcl::clock::SetMsg, for the formats of clock.
+# Copyright (c) 2026 Jeremy Collins
 # SPDX-License-Identifier: BSD-2-Clause
 
 namespace eval ::msgcat {

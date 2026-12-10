@@ -1,3 +1,4 @@
+# Copyright (c) 2026 Jeremy Collins
 # SPDX-License-Identifier: BSD-2-Clause
 #
 # Joins the entries of image.tcl into a manifest (docs/dev/vm-image.md):

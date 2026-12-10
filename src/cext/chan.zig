@@ -19,6 +19,7 @@
 //! call this layer (`native.zig`). The WebAssembly library has no
 //! channel commands, so there only C code reaches a channel of a package.
 //!
+//! Copyright (c) 2026 Jeremy Collins
 //! SPDX-License-Identifier: BSD-2-Clause
 
 const std = @import("std");

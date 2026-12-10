@@ -2,6 +2,7 @@
 //! unikernel (ztcl#471): the one vsock stream of `vsock.zig`. It passes
 //! no descriptors.
 //!
+//! Copyright (c) 2026 Jeremy Collins
 //! SPDX-License-Identifier: BSD-2-Clause
 const std = @import("std");
 const vsock = @import("vsock.zig");

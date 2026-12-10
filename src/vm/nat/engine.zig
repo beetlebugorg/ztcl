@@ -35,6 +35,7 @@
 //! limit. Each other query gets a REFUSED answer from the engine. Each
 //! query and each refusal is an event.
 //!
+//! Copyright (c) 2026 Jeremy Collins
 //! SPDX-License-Identifier: BSD-2-Clause
 const std = @import("std");
 const builtin = @import("builtin");

@@ -18,6 +18,7 @@
 //! numbers draws an accented glyph of the standard encoding (seac). The
 //! limits are 10 levels of subroutines and 65 536 operators a glyph.
 //!
+//! Copyright (c) 2026 Jeremy Collins
 //! SPDX-License-Identifier: BSD-2-Clause
 
 const std = @import("std");

@@ -1,6 +1,7 @@
 /* The test package of the hash table and assoc data slots. The command
  * cxhash runs one group of checks. A failed check gives an error with
  * its text.
+ * Copyright (c) 2026 Jeremy Collins
  * SPDX-License-Identifier: BSD-2-Clause */
 #include <stdio.h>
 #include <string.h>

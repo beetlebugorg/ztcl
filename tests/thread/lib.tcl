@@ -4,6 +4,7 @@
 # `test name script want` runs the script at the global level. An error
 # gives its message with a "!" in front. `testglob` compares with a
 # pattern of `string match`. `done` writes the counts.
+# Copyright (c) 2026 Jeremy Collins
 # SPDX-License-Identifier: BSD-2-Clause
 set ::pass 0
 set ::fail 0

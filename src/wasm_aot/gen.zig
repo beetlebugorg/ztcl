@@ -31,6 +31,7 @@
 //! for each instruction (`insBytes`) and its hash. The runtime and the
 //! compiler use the same functions.
 //!
+//! Copyright (c) 2026 Jeremy Collins
 //! SPDX-License-Identifier: BSD-2-Clause
 
 const std = @import("std");

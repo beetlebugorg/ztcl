@@ -10,6 +10,7 @@
 //! form for an `O_PATH` descriptor (chmod, utimensat, linkat) use
 //! `/proc/self/fd/N`, which names that same file.
 //!
+//! Copyright (c) 2026 Jeremy Collins
 //! SPDX-License-Identifier: BSD-2-Clause
 const std = @import("std");
 const linux = std.os.linux;

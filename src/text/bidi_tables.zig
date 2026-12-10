@@ -9,6 +9,7 @@
 //! with a mirrored glyph, and that glyph. All three are in the order
 //! of the code points.
 //!
+//! Copyright (c) 2026 Jeremy Collins
 //! SPDX-License-Identifier: BSD-2-Clause AND Unicode-3.0
 
 pub const classes = [_]u32{

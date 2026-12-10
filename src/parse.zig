@@ -7,6 +7,7 @@
 //! `interp.zig` names each public declaration of this file, so the
 //! other files keep their `interp.X` names.
 //!
+//! Copyright (c) 2026 Jeremy Collins
 //! SPDX-License-Identifier: BSD-2-Clause
 const std = @import("std");
 const bytescan = @import("bytescan");

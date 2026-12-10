@@ -1,6 +1,7 @@
 # Trains an MLP on MNIST and prints the test accuracy and the wall time.
 # Run: ztcl --allow file,channels,clock --tclsh mnist.tcl ?hidden? ?epochs?
 # Get the data first: ztcl --allow file,channels,exec --tclsh get-mnist.tcl
+# Copyright (c) 2026 Jeremy Collins
 # SPDX-License-Identifier: BSD-2-Clause
 source [file join [file dirname [file normalize [info script]]] lib ai.tcl]
 

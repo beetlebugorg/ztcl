@@ -21,6 +21,7 @@
 //! wait of `run` ends at the first deadline. `wake` triggers an
 //! EVFILT_USER event.
 //!
+//! Copyright (c) 2026 Jeremy Collins
 //! SPDX-License-Identifier: BSD-2-Clause
 
 const std = @import("std");

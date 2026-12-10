@@ -1,6 +1,7 @@
 # A reader of a parsed document for docs/dev/values.md:
 #   ztcl --allow channels,clock --root DATA --tclsh read_ztcl.tcl FILE.json N
 # Prints the time of one read.
+# Copyright (c) 2026 Jeremy Collins
 # SPDX-License-Identifier: BSD-2-Clause
 lassign $argv file n
 package require ztcl::json

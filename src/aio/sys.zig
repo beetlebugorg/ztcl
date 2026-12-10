@@ -3,6 +3,7 @@
 //! (Winsock, in `win.zig`). Each function
 //! gives the value of the call, or a negative errno.
 //!
+//! Copyright (c) 2026 Jeremy Collins
 //! SPDX-License-Identifier: BSD-2-Clause
 
 const std = @import("std");

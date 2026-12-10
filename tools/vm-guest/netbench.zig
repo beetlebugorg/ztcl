@@ -8,6 +8,7 @@
 //!   netbench rr HOST PORT COUNT     request and answer of 1 byte, COUNT times
 //!   netbench crr HOST PORT COUNT    connect, 1 byte each way, close; COUNT times
 //!
+//! Copyright (c) 2026 Jeremy Collins
 //! SPDX-License-Identifier: BSD-2-Clause
 const std = @import("std");
 const linux = std.os.linux;

@@ -1,4 +1,5 @@
 # The thread pools.
+# Copyright (c) 2026 Jeremy Collins
 # SPDX-License-Identifier: BSD-2-Clause
 
 set p [tpool::create -minworkers 1 -maxworkers 4 -initcmd {proc sq {x} {expr {$x * $x}}}]

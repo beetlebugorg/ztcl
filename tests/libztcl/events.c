@@ -1,4 +1,5 @@
-/* SPDX-License-Identifier: BSD-2-Clause
+/* Copyright (c) 2026 Jeremy Collins
+ * SPDX-License-Identifier: BSD-2-Clause
  * The event functions of the C API in libztcl (ztcl#1969), as Python's
  * _tkinter calls them: timers, events of another thread, a wait with
  * TCL_DONT_WAIT, the `after` of an interp, and on Unix a file handler.

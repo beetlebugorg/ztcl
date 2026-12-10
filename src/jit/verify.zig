@@ -28,6 +28,7 @@
 //! limit stops each loop. A
 //! depth-first search over the other instructions finds a cycle.
 //!
+//! Copyright (c) 2026 Jeremy Collins
 //! SPDX-License-Identifier: BSD-2-Clause
 
 const std = @import("std");

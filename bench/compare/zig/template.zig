@@ -2,6 +2,7 @@
 //! template engine, so the rows come from a format string and an escape
 //! function.
 //!
+//! Copyright (c) 2026 Jeremy Collins
 //! SPDX-License-Identifier: BSD-2-Clause
 const std = @import("std");
 

@@ -1,4 +1,5 @@
 #!/bin/sh
+# Copyright (c) 2026 Jeremy Collins
 # SPDX-License-Identifier: BSD-2-Clause
 # Builds libztcl at the levels 8.6, 9.0, and 9.1. At 9.0 and 9.1 it runs:
 # tests/libztcl/size9.c, the Tcl_Size slots that _tkinter calls

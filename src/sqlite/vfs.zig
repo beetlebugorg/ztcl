@@ -13,6 +13,7 @@
 //! connections of one process to one file see no lock of each other. WAL
 //! needs the shared memory of the VFS (version 2), which this VFS does
 //! not have yet, so a database stays in the rollback journal modes.
+//! Copyright (c) 2026 Jeremy Collins
 //! SPDX-License-Identifier: BSD-2-Clause
 
 const std = @import("std");

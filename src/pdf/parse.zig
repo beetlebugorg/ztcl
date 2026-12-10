@@ -7,6 +7,7 @@
 //! entries of one array or dictionary. A stream with a bad `/Length`
 //! ends at its `endstream`, as other readers do.
 //!
+//! Copyright (c) 2026 Jeremy Collins
 //! SPDX-License-Identifier: BSD-2-Clause
 
 const std = @import("std");

@@ -1,3 +1,4 @@
+# Copyright (c) 2026 Jeremy Collins
 # SPDX-License-Identifier: BSD-2-Clause
 # Sums a list of 100 000 integers with foreach, ten times.
 proc go {} {

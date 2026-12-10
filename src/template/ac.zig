@@ -19,6 +19,7 @@
 //! overlaps included. So `Delims.next(p, from)` gives the same position as
 //! `std.mem.indexOfPos(u8, text, from, pattern p)`.
 //!
+//! Copyright (c) 2026 Jeremy Collins
 //! SPDX-License-Identifier: BSD-2-Clause
 
 const std = @import("std");

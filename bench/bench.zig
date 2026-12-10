@@ -5,6 +5,7 @@
 //! the normal interpreter for each point), and prints the time for each
 //! point. `--no-slow` leaves the slow path out.
 //!
+//! Copyright (c) 2026 Jeremy Collins
 //! SPDX-License-Identifier: BSD-2-Clause
 
 const std = @import("std");

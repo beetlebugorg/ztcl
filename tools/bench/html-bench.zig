@@ -15,6 +15,7 @@
 //! a tag must stay the same as the count grows: a shape whose time of a
 //! tag at 1,000,000 tags is more than 3 times that at 10,000 fails.
 //!
+//! Copyright (c) 2026 Jeremy Collins
 //! SPDX-License-Identifier: BSD-2-Clause
 
 const std = @import("std");

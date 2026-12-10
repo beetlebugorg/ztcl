@@ -16,6 +16,7 @@
 //!
 //! `writeSecret` makes its folder and its file with the same descriptor.
 //!
+//! Copyright (c) 2026 Jeremy Collins
 //! SPDX-License-Identifier: BSD-2-Clause
 
 const std = @import("std");

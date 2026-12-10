@@ -2,6 +2,7 @@
  * image, DllMain, and the routine ztcl_run. The interpreter is in
  * ztcl-enclave-core.lib (src/enclave_core.zig). See docs/dev/enclave.md.
  *
+ * Copyright (c) 2026 Jeremy Collins
  * SPDX-License-Identifier: BSD-2-Clause
  */
 #include <winenclave.h>

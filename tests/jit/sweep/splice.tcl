@@ -1,3 +1,4 @@
+# Copyright (c) 2026 Jeremy Collins
 # SPDX-License-Identifier: BSD-2-Clause
 # Compute limit sweep of the op `lsplice` (#1657).
 proc K {x y} {set x}

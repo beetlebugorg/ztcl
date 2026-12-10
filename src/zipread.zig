@@ -16,6 +16,7 @@
 //! with `inflate.zig` into a buffer of the size in the central header,
 //! gives an error for more or less output, and checks the CRC-32.
 //!
+//! Copyright (c) 2026 Jeremy Collins
 //! SPDX-License-Identifier: BSD-2-Clause
 
 const std = @import("std");

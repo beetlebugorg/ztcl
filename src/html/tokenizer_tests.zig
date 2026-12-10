@@ -1,6 +1,7 @@
 //! Unit tests of the tokenizer of src/html/. The conformance suite is
 //! tools/test/html5lib.zig.
 //!
+//! Copyright (c) 2026 Jeremy Collins
 //! SPDX-License-Identifier: BSD-2-Clause
 
 const std = @import("std");

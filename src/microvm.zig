@@ -48,6 +48,7 @@
 //! Linux is the 9p device of ztcl (`vm/virtio/ninep.zig`), with the tag
 //! `share0`, `share1`, ..., and the agent mounts it with 9p.
 //!
+//! Copyright (c) 2026 Jeremy Collins
 //! SPDX-License-Identifier: BSD-2-Clause
 const std = @import("std");
 const builtin = @import("builtin");

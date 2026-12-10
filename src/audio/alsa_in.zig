@@ -18,6 +18,7 @@
 //!
 //! `inputs` lists the PCMs of `snd_device_name_hint` with an input.
 //!
+//! Copyright (c) 2026 Jeremy Collins
 //! SPDX-License-Identifier: BSD-2-Clause
 const std = @import("std");
 const builtin = @import("builtin");

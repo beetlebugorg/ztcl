@@ -17,6 +17,7 @@
 //! A syntax error of `Tcl_ParseExpr` sets the result text and the error
 //! code {TCL PARSE EXPR ...} of Tcl.
 //!
+//! Copyright (c) 2026 Jeremy Collins
 //! SPDX-License-Identifier: BSD-2-Clause
 
 const std = @import("std");

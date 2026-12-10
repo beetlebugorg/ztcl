@@ -10,6 +10,7 @@
 //! command names the command and the flag that keeps it. A dropped
 //! option of a command in the build gives the error of `fail`.
 //!
+//! Copyright (c) 2026 Jeremy Collins
 //! SPDX-License-Identifier: BSD-2-Clause
 
 const std = @import("std");

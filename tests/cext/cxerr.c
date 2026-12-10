@@ -2,6 +2,7 @@
  * code, the error info, the return options, errno names, the error code
  * of Tcl_ParseExpr, and background errors. Each op of the command
  * `cxerr` sets a part of the error state.
+ * Copyright (c) 2026 Jeremy Collins
  * SPDX-License-Identifier: BSD-2-Clause */
 #include <errno.h>
 #include <string.h>
