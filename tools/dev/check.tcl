@@ -160,6 +160,10 @@ dev::sub check run {
     set results [dict create]
     foreach n $skip {dict set results $n skip}
     set left 0
+    # A temporary folder that a check leaves. Other processes of the host
+    # make and remove such folders too, so a folder counts only when it
+    # still exists at the end of the run.
+    set newTmp [dict create]
     foreach n $run {
         if {$n in $skip} continue
         set before [dev::check::tmpDirs]
@@ -167,10 +171,14 @@ dev::sub check run {
         dict set results $n $state
         foreach d [dict keys [dev::check::tmpDirs]] {
             if {[dict exists $before $d]} continue
-            dev::events::emit note $n [format "FAIL  %-16s %s left %s" tmp $n $d]
-            incr left
+            dict set newTmp $d $n
         }
         if {$state eq "fail" && $stop} break
+    }
+    dict for {d n} $newTmp {
+        if {![file exists $d]} continue
+        dev::events::emit note $n [format "FAIL  %-16s %s left %s" tmp $n $d]
+        incr left
     }
     set ok [llength [dict keys [dict filter $results value ok]]]
     set fail [expr {[llength [dict keys [dict filter $results value fail]]] + $left}]
