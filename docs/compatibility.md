@@ -1,6 +1,6 @@
 # Compatibility
 
-ztcl runs the test suite of Tcl 8.6.16: 152 files with 47,133 tests. The run is from 2026-12-10, at commit `aabd2983`. 6,651 of the tests do not apply to ztcl. Of the 40,482 tests that apply, 39,718 pass (98.1 %) and 764 are open.
+ztcl runs the test suite of Tcl 8.6.16: 152 files with 47,133 tests. The run is from 2026-12-10, at commit `53b6d73f`. 6,651 of the tests do not apply to ztcl. Of the 40,482 tests that apply, 39,738 pass (98.2 %) and 744 are open.
 
 A test is open when it applies and does not pass. Each open test is a bug, a missing feature, or a message that differs.
 
@@ -10,16 +10,16 @@ A test is open when it applies and does not pass. Each open test is a bug, a mis
 |---|--:|--:|
 | All tests | 47,133 | 100 % |
 | Tests that apply | 40,482 | 85.9 % |
-| Pass | 39,718 | 84.3 % |
-| Open | 764 | 1.6 % |
+| Pass | 39,738 | 84.3 % |
+| Open | 744 | 1.6 % |
 | Do not apply | 6,651 | 14.1 % |
 
 ## What each result means
 
 | Result | Applies | Meaning | Tests |
 |---|---|---|--:|
-| Pass | Yes | The test passes. | 39,718 |
-| Bug | Yes | A bug in ztcl. | 426 |
+| Pass | Yes | The test passes. | 39,738 |
+| Bug | Yes | A bug in ztcl. | 406 |
 | Missing feature | Yes | ztcl does not have the command or the option yet. | 304 |
 | Message differs | Yes | The error message or the `-errorcode` differs from Tcl. | 34 |
 | Tcl internals | No | The test needs a C test command or the memory debugger of the Tcl test binary. | 3,168 |
@@ -38,7 +38,7 @@ Each test file has one area in `tools/suite/suite-areas.tsv`. The table has the 
 | Interpreters and safety | 4 | 438 | 345 | 49 | 39 | 5 | 78.8 % |
 | Sockets and HTTP | 5 | 311 | 263 | 4 | 43 | 1 | 84.6 % |
 | Binary and compression | 2 | 710 | 640 | 62 | 1 | 7 | 90.1 % |
-| Files and paths | 9 | 578 | 539 | 35 | 0 | 4 | 93.3 % |
+| Files and paths | 9 | 578 | 544 | 30 | 0 | 4 | 94.1 % |
 | Commands and variables | 22 | 1,648 | 1,569 | 70 | 9 | 0 | 95.2 % |
 | Regular expressions | 3 | 1,435 | 1,378 | 14 | 43 | 0 | 96.0 % |
 | Parser and bytecode | 10 | 681 | 657 | 21 | 0 | 3 | 96.5 % |
@@ -50,8 +50,8 @@ Each test file has one area in `tools/suite/suite-areas.tsv`. The table has the 
 | C API of Tcl | 12 | 2,192 | 2,175 | 17 | 0 | 0 | 99.2 % |
 | Lists and dicts | 12 | 2,731 | 2,715 | 16 | 0 | 0 | 99.4 % |
 | Strings | 7 | 2,134 | 2,124 | 10 | 0 | 0 | 99.5 % |
-| Expressions and math | 6 | 15,270 | 15,248 | 22 | 0 | 0 | 99.9 % |
 | Time and clock | 1 | 8,520 | 8,511 | 8 | 0 | 1 | 99.9 % |
+| Expressions and math | 6 | 15,270 | 15,263 | 7 | 0 | 0 | 100.0 % |
 | Windows only | 8 | 0 | 0 | 0 | 0 | 0 | - |
 
 ## Open tests by file
@@ -79,7 +79,6 @@ The table has the files with the lowest pass rate first, so the worst file is at
 | `info.test` | Commands and variables | 263 | 234 | 29 | 0 | 0 | 89.0 % |
 | `fileName.test` | Files and paths | 117 | 105 | 12 | 0 | 0 | 89.7 % |
 | `rename.test` | Commands and variables | 11 | 10 | 1 | 0 | 0 | 90.9 % |
-| `fileSystem.test` | Files and paths | 78 | 71 | 7 | 0 | 0 | 91.0 % |
 | `init.test` | Packages and loading | 36 | 33 | 3 | 0 | 0 | 91.7 % |
 | `proc-old.test` | Control flow and procs | 74 | 68 | 6 | 0 | 0 | 91.9 % |
 | `var.test` | Commands and variables | 90 | 83 | 7 | 0 | 0 | 92.2 % |
@@ -103,6 +102,7 @@ The table has the files with the lowest pass rate first, so the worst file is at
 | `httpold.test` | Sockets and HTTP | 32 | 31 | 0 | 1 | 0 | 96.9 % |
 | `socket.test` | Sockets and HTTP | 164 | 159 | 4 | 0 | 1 | 97.0 % |
 | `namespace.test` | Namespaces and objects | 309 | 300 | 8 | 0 | 1 | 97.1 % |
+| `fileSystem.test` | Files and paths | 78 | 76 | 2 | 0 | 0 | 97.4 % |
 | `lindex.test` | Lists and dicts | 83 | 81 | 2 | 0 | 0 | 97.6 % |
 | `foreach.test` | Control flow and procs | 43 | 42 | 1 | 0 | 0 | 97.7 % |
 | `append.test` | Commands and variables | 45 | 44 | 1 | 0 | 0 | 97.8 % |
@@ -115,19 +115,19 @@ The table has the files with the lowest pass rate first, so the worst file is at
 | `lsearch.test` | Lists and dicts | 118 | 116 | 2 | 0 | 0 | 98.3 % |
 | `ioCmd.test` | Channels | 246 | 242 | 4 | 0 | 0 | 98.4 % |
 | `ioTrans.test` | Channels | 69 | 68 | 1 | 0 | 0 | 98.6 % |
-| `expr-old.test` | Expressions and math | 444 | 438 | 6 | 0 | 0 | 98.6 % |
 | `set-old.test` | Commands and variables | 153 | 151 | 2 | 0 | 0 | 98.7 % |
 | `list.test` | Lists and dicts | 78 | 77 | 1 | 0 | 0 | 98.7 % |
 | `lset.test` | Lists and dicts | 88 | 87 | 1 | 0 | 0 | 98.9 % |
 | `error.test` | Commands and variables | 309 | 306 | 3 | 0 | 0 | 99.0 % |
 | `util.test` | C API of Tcl | 2,147 | 2,130 | 17 | 0 | 0 | 99.2 % |
 | `format.test` | Strings | 257 | 255 | 2 | 0 | 0 | 99.2 % |
+| `expr-old.test` | Expressions and math | 444 | 441 | 3 | 0 | 0 | 99.3 % |
 | `parseOld.test` | Parser and bytecode | 155 | 154 | 1 | 0 | 0 | 99.4 % |
 | `package.test` | Packages and loading | 402 | 400 | 2 | 0 | 0 | 99.5 % |
 | `regexp.test` | Regular expressions | 241 | 240 | 1 | 0 | 0 | 99.6 % |
 | `mathop.test` | Expressions and math | 349 | 348 | 1 | 0 | 0 | 99.7 % |
-| `expr.test` | Expressions and math | 14,151 | 14,136 | 15 | 0 | 0 | 99.9 % |
 | `clock.test` | Time and clock | 8,520 | 8,511 | 8 | 0 | 1 | 99.9 % |
+| `expr.test` | Expressions and math | 14,151 | 14,148 | 3 | 0 | 0 | 100.0 % |
 | `aaa_exit.test` | Control flow and procs | 2 | 2 | 0 | 0 | 0 | 100.0 % |
 | `appendComp.test` | Commands and variables | 43 | 43 | 0 | 0 | 0 | 100.0 % |
 | `apply.test` | Control flow and procs | 38 | 38 | 0 | 0 | 0 | 100.0 % |

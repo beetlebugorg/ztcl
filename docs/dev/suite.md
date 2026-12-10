@@ -1,6 +1,6 @@
 # Tcl 8.6.16 suite results
 
-`./dev suite pages` makes this page. Do not edit it by hand. Run on 2026-12-10 at commit `aabd2983`, with the suite runner `zig-out/bin/ztcl-suite` (ReleaseSafe) on all 152 test files. `docs/dev/suite-tests.tsv` has one line for each test.
+`./dev suite pages` makes this page. Do not edit it by hand. Run on 2026-12-10 at commit `53b6d73f`, with the suite runner `zig-out/bin/ztcl-suite` (ReleaseSafe) on all 152 test files. `docs/dev/suite-tests.tsv` has one line for each test.
 
 A test is applicable when it is outside the buckets `design`, `platform`, `internals`, and `tcl`. The goal of issue 244 is a pass for each applicable test.
 
@@ -8,8 +8,8 @@ A test is applicable when it is outside the buckets `design`, `platform`, `inter
 
 | Run | Total | Pass | Fail | Skip | Unreached |
 |---|---|---|---|---|---|
-| Interpreter | 47,133 | 39,718 | 1,041 | 6,256 | 118 |
-| JIT (`-j`) | 47,133 | 39,718 | 1,041 | 6,256 | 118 |
+| Interpreter | 47,133 | 39,738 | 1,021 | 6,256 | 118 |
+| JIT (`-j`) | 47,133 | 39,738 | 1,021 | 6,256 | 118 |
 
 Unreached is the test count of `tools/suite/suite-scope.tsv` minus the tests that ran: the file stopped before them.
 
@@ -28,7 +28,7 @@ The tests of the interpreter run that do not pass, by bucket.
 
 | Bucket | Meaning | Tests |
 |---|---|---|
-| `bug` | A bug in ztcl | 426 |
+| `bug` | A bug in ztcl | 406 |
 | `feature` | A missing feature or option | 304 |
 | `message` | An error message or -errorcode differs | 34 |
 | `internals` | Needs Tcl internals (C test commands, memory debugging) | 3,168 |
@@ -37,7 +37,7 @@ The tests of the interpreter run that do not pass, by bucket.
 | `tcl` | Skipped by tclsh too (knownBug, emptyTest, and others) | 2,251 |
 | `untriaged` | Not triaged yet | 0 |
 
-Applicable tests: 40,482. Pass rate of the applicable tests: 98.1 %.
+Applicable tests: 40,482. Pass rate of the applicable tests: 98.2 %.
 
 ## Reasons
 
@@ -50,9 +50,8 @@ The tests of the buckets `bug`, `feature`, `message`, and `untriaged`, by the re
 | `bug` | channels: the result differs | 27 |
 | `bug` | the setup or the cleanup of the test fails | 27 |
 | `bug` | 'interp': the result differs | 25 |
-| `bug` | 'expr': the result differs | 21 |
 | `bug` | 'trace': the result differs | 20 |
-| `bug` | file names and 'glob': the result differs | 19 |
+| `bug` | file names and 'glob': the result differs | 14 |
 | `bug` | safe interpreters: hidden commands and their messages | 14 |
 | `bug` | the recursion limit and its message | 11 |
 | `bug` | 'binary': the result differs | 10 |
@@ -61,6 +60,7 @@ The tests of the buckets `bug`, `feature`, `message`, and `untriaged`, by the re
 | `bug` | regular expressions: the match differs | 8 |
 | `bug` | the standard channels are not in the channel table | 8 |
 | `bug` | encodings: the result differs | 7 |
+| `bug` | 'expr': the result differs | 6 |
 | `bug` | regular expressions: the error class of a bad pattern | 5 |
 | `feature` | the real 'tcltest' package; the suite runs a stand-in | 157 |
 | `feature` | the REG_U flags of 'regexp -about' | 43 |
@@ -149,11 +149,11 @@ Each test has the same result in the two runs.
 | event.test | decide | 66 | 35 | 2 | 29 | 0 | 35 | 2 | 29 |
 | exec.test | decide | 100 | 88 | 3 | 9 | 0 | 88 | 3 | 9 |
 | execute.test | in | 157 | 73 | 4 | 80 | 0 | 73 | 4 | 80 |
-| expr-old.test | in | 460 | 438 | 6 | 16 | 0 | 438 | 6 | 16 |
-| expr.test | in | 14,185 | 14,136 | 15 | 34 | 0 | 14,136 | 15 | 34 |
+| expr-old.test | in | 460 | 441 | 3 | 16 | 0 | 441 | 3 | 16 |
+| expr.test | in | 14,185 | 14,148 | 3 | 34 | 0 | 14,148 | 3 | 34 |
 | fCmd.test | decide | 256 | 183 | 25 | 48 | 0 | 183 | 25 | 48 |
 | fileName.test | decide | 300 | 105 | 17 | 178 | 0 | 105 | 17 | 178 |
-| fileSystem.test | decide | 137 | 71 | 7 | 59 | 0 | 71 | 7 | 59 |
+| fileSystem.test | decide | 137 | 76 | 2 | 59 | 0 | 76 | 2 | 59 |
 | fileSystemEncoding.test | decide | 1 | 0 | 1 | 0 | 0 | 0 | 1 | 0 |
 | for-old.test | in | 9 | 9 | 0 | 0 | 0 | 9 | 0 | 0 |
 | for.test | in | 88 | 64 | 0 | 24 | 0 | 64 | 0 | 24 |
@@ -903,15 +903,15 @@ Each failure has its own line. Skips are grouped by the constraint that stopped 
 |---|---|---|
 | env-1.1 | `design`: the suite runs without the 'env' capability, so 'env' is ... | code 1/0,2: can't read "env(test)": no such element in array \| want: garbage |
 | env-1.3 | `bug`: the result differs from tclsh 8.6.16 | code 0/0,2: 0 \| want: 1 |
-| env-2.1 | `bug`: the result differs from tclsh 8.6.16 | code 0/0,2: HOME=/tmp/ztcl-suite-2421073/28 PWD=/tmp/ztcl-suite-2421073/28 SHLVL=0 \| w... |
-| env-2.2 | `bug`: the result differs from tclsh 8.6.16 | code 0/0,2: HOME=/tmp/ztcl-suite-2421073/28 PWD=/tmp/ztcl-suite-2421073/28 SHLVL=0 \| w... |
-| env-2.3 | `bug`: the result differs from tclsh 8.6.16 | code 0/0,2: HOME=/tmp/ztcl-suite-2421073/28 PWD=/tmp/ztcl-suite-2421073/28 SHLVL=0 \| w... |
-| env-2.4 | `bug`: the result differs from tclsh 8.6.16 | code 0/0,2: HOME=/tmp/ztcl-suite-2421073/28 PWD=/tmp/ztcl-suite-2421073/28 SHLVL=0 \| w... |
-| env-3.1 | `bug`: the result differs from tclsh 8.6.16 | code 0/0,2: HOME=/tmp/ztcl-suite-2421073/28 PWD=/tmp/ztcl-suite-2421073/28 SHLVL=0 \| w... |
-| env-4.1 | `bug`: the result differs from tclsh 8.6.16 | code 0/0,2: HOME=/tmp/ztcl-suite-2421073/28 PWD=/tmp/ztcl-suite-2421073/28 SHLVL=0 \| w... |
-| env-4.3 | `bug`: the result differs from tclsh 8.6.16 | code 0/0,2: HOME=/tmp/ztcl-suite-2421073/28 PWD=/tmp/ztcl-suite-2421073/28 SHLVL=0 \| w... |
-| env-4.4 | `bug`: the result differs from tclsh 8.6.16 | code 0/0,2: HOME=/tmp/ztcl-suite-2421073/28 PWD=/tmp/ztcl-suite-2421073/28 SHLVL=0 \| w... |
-| env-4.5 | `bug`: the result differs from tclsh 8.6.16 | code 0/0,2: HOME=/tmp/ztcl-suite-2421073/28 PWD=/tmp/ztcl-suite-2421073/28 SHLVL=0 \| w... |
+| env-2.1 | `bug`: the result differs from tclsh 8.6.16 | code 0/0,2: HOME=/tmp/ztcl-suite-2944206/28 PWD=/tmp/ztcl-suite-2944206/28 SHLVL=0 \| w... |
+| env-2.2 | `bug`: the result differs from tclsh 8.6.16 | code 0/0,2: HOME=/tmp/ztcl-suite-2944206/28 PWD=/tmp/ztcl-suite-2944206/28 SHLVL=0 \| w... |
+| env-2.3 | `bug`: the result differs from tclsh 8.6.16 | code 0/0,2: HOME=/tmp/ztcl-suite-2944206/28 PWD=/tmp/ztcl-suite-2944206/28 SHLVL=0 \| w... |
+| env-2.4 | `bug`: the result differs from tclsh 8.6.16 | code 0/0,2: HOME=/tmp/ztcl-suite-2944206/28 PWD=/tmp/ztcl-suite-2944206/28 SHLVL=0 \| w... |
+| env-3.1 | `bug`: the result differs from tclsh 8.6.16 | code 0/0,2: HOME=/tmp/ztcl-suite-2944206/28 PWD=/tmp/ztcl-suite-2944206/28 SHLVL=0 \| w... |
+| env-4.1 | `bug`: the result differs from tclsh 8.6.16 | code 0/0,2: HOME=/tmp/ztcl-suite-2944206/28 PWD=/tmp/ztcl-suite-2944206/28 SHLVL=0 \| w... |
+| env-4.3 | `bug`: the result differs from tclsh 8.6.16 | code 0/0,2: HOME=/tmp/ztcl-suite-2944206/28 PWD=/tmp/ztcl-suite-2944206/28 SHLVL=0 \| w... |
+| env-4.4 | `bug`: the result differs from tclsh 8.6.16 | code 0/0,2: HOME=/tmp/ztcl-suite-2944206/28 PWD=/tmp/ztcl-suite-2944206/28 SHLVL=0 \| w... |
+| env-4.5 | `bug`: the result differs from tclsh 8.6.16 | code 0/0,2: HOME=/tmp/ztcl-suite-2944206/28 PWD=/tmp/ztcl-suite-2944206/28 SHLVL=0 \| w... |
 | env-5.3 | `design`: the suite runs without the 'env' capability, so 'env' is ... | code 1/0,2: can't read "env(THIS_SHOULD_EXIST)": no such element in array \| want: a 1 |
 | env-5.4 | `design`: the suite runs without the 'env' capability, so 'env' is ... | code 1/0,2: can't read "env(THIS_SHOULD_EXIST)": no such element in array \| want: 1 a 1 |
 
@@ -976,9 +976,6 @@ Each failure has its own line. Skips are grouped by the constraint that stopped 
 | Test | Bucket | Result (start) |
 |---|---|---|
 | expr-old-37.18 | `bug`: 'expr': the result differs | code 1/0,2: empty expression in expression "" \| want: This is a result: 0.0 |
-| expr-old-37.20 | `bug`: 'expr': the result differs | code 1/0,2: expected floating-point number but got "10000000000000000000000000000000000... |
-| expr-old-37.22 | `bug`: 'expr': the result differs | code 1/0,2: expected floating-point number but got "17976931348623157000000000000000000... |
-| expr-old-37.24 | `bug`: 'expr': the result differs | code 1/0,2: expected floating-point number but got "17976931348623165000000000000000000... |
 | expr-old-37.3 | `bug`: 'expr': the result differs | code 1/0,2: empty expression in expression "" \| want: This is a result: 0 |
 | expr-old-38.2 | `bug`: 'expr': the result differs | code 1/0,2: empty expression in expression "" \| want: 0 |
 
@@ -994,18 +991,6 @@ Each failure has its own line. Skips are grouped by the constraint that stopped 
 |---|---|---|
 | expr-29.1 | `bug`: 'expr': the result differs | code 0/0,2: 0 0x0000000000000001 0 0x0000000000000000 0 0x0000000000000000 \| want: 0 0... |
 | expr-29.2 | `bug`: 'expr': the result differs | code 0/0,2: 0 0x8000000000000001 0 0x8000000000000000 0 0x8000000000000000 \| want: 0 0... |
-| expr-39.1 | `bug`: 'expr': the result differs | code 0/0,2: 5 \| want: This is a result: 5 |
-| expr-39.14 | `bug`: 'expr': the result differs | code 0/0,2: -2147483648 \| want: This is a result: -2147483648 |
-| expr-39.17 | `bug`: 'expr': the result differs | code 0/0,2: 5.0 \| want: This is a result: 5.0 |
-| expr-39.19 | `bug`: 'expr': the result differs | code 0/0,2: 1e+17 \| want: This is a result: 1e+17 |
-| expr-39.2 | `bug`: 'expr': the result differs | code 0/0,2: 3 \| want: This is a result: 3 |
-| expr-39.20 | `bug`: 'expr': the result differs | code 1/0,2: expected floating-point number but got "10000000000000000000000000000000000... |
-| expr-39.21 | `bug`: 'expr': the result differs | code 0/0,2: 1.7976931348623157e+308 \| want: This is a result: 1.7976931348623157e+308 |
-| expr-39.22 | `bug`: 'expr': the result differs | code 1/0,2: expected floating-point number but got "17976931348623157000000000000000000... |
-| expr-39.23 | `bug`: 'expr': the result differs | code 0/0,2: Inf \| want: This is a result: Inf |
-| expr-39.24 | `bug`: 'expr': the result differs | code 1/0,2: expected floating-point number but got "17976931348623165000000000000000000... |
-| expr-39.4 | `bug`: 'expr': the result differs | code 0/0,2: 3 \| want: This is a result: 3 |
-| expr-39.8 | `bug`: 'expr': the result differs | code 0/0,2: -2147483648 \| want: This is a result: -2147483648 |
 | expr-52.1 | `bug`: 'expr': the result differs | code 1/0,2: invalid command name "::tcl::unsupported::representation" \| want: 0 0 1 1 |
 
 | Skipped by | Tests | Bucket |
@@ -1091,11 +1076,6 @@ Each failure has its own line. Skips are grouped by the constraint that stopped 
 | Test | Bucket | Result (start) |
 |---|---|---|
 | filesystem-1.30.3 | `bug`: file names and 'glob': the result differs | code 0/0,2: 1 0 \| want: 1 1 |
-| filesystem-1.45 | `bug`: file names and 'glob': the result differs | code 1/0,2: couldn't access "/xxx/../../bar": permission denied \| want: ok |
-| filesystem-1.47 | `bug`: file names and 'glob': the result differs | code 1/0,2: couldn't access "/..": permission denied \| want: ok |
-| filesystem-1.48 | `bug`: file names and 'glob': the result differs | code 1/0,2: couldn't access "/../": permission denied \| want: ok |
-| filesystem-1.51 | `bug`: file names and 'glob': the result differs | code 1/0,2: couldn't access "/../..": permission denied \| want: ok |
-| filesystem-1.51.1 | `bug`: file names and 'glob': the result differs | code 1/0,2: couldn't access "/../../": permission denied \| want: ok |
 | filesystem-1.53 | `bug`: file names and 'glob': the result differs | code 0/0,2: 1 \| want: 0 |
 
 | Skipped by | Tests | Bucket |
@@ -1335,7 +1315,7 @@ Each failure has its own line. Skips are grouped by the constraint that stopped 
 | interp-34.6 | `bug`: 'interp': the result differs | code 0/0,2: 3 7 b \| want: 6 4 b |
 | interp-34.7 | `bug`: 'interp': the result differs | code 1/0,2: attempt to call eval in deleted interpreter \| want: 4 0 |
 | interp-34.8 | `message`: an error where tclsh also gives one, with another message | code 1/1: can't wait for variable "x": would wait forever \| want: limit exceeded |
-| interp-34.9 | `bug`: 'interp': the result differs | code 0/0,2: 0 {} 10001 \| want: 1 {time limit exceeded} OK |
+| interp-34.9 | `bug`: 'interp': the result differs | code 0/0,2: 0 {} 10005 \| want: 1 {time limit exceeded} OK |
 | interp-36.3 | `bug`: 'interp': the result differs | setup: interpreter named "child" already exists, cannot create |
 
 | Skipped by | Tests | Bucket |
@@ -2075,7 +2055,7 @@ Each failure has its own line. Skips are grouped by the constraint that stopped 
 
 | Test | Bucket | Result (start) |
 |---|---|---|
-| unixInit-1.2 | `bug`: the result differs from tclsh 8.6.16 | code 0/0,2: Expected: '127.0.0.1 localhost 33987', Got '' \| want: OK |
+| unixInit-1.2 | `bug`: the result differs from tclsh 8.6.16 | code 0/0,2: Expected: '127.0.0.1 localhost 40839', Got '' \| want: OK |
 | unixInit-3.2 | `bug`: the result differs from tclsh 8.6.16 | code 0/0,2: 1 \| want: 0 |
 | unixInit-7.1 | `bug`: the result differs from tclsh 8.6.16 | code 1/0: couldn't open "/dev/null": no such file or directory \| want:  |
 

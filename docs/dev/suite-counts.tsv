@@ -33,11 +33,11 @@ eval.test	12	12
 event.test	35	35
 exec.test	88	88
 execute.test	73	73
-expr-old.test	438	438
-expr.test	14136	14136
+expr-old.test	441	441
+expr.test	14148	14148
 fCmd.test	183	183
 fileName.test	105	105
-fileSystem.test	71	71
+fileSystem.test	76	76
 fileSystemEncoding.test	0	0
 for-old.test	9	9
 for.test	64	64
@@ -151,4 +151,4 @@ winPipe.test	0	0
 winTime.test	0	0
 word.test	50	50
 zlib.test	13	13
-total	39718	39718
+total	39738	39738
