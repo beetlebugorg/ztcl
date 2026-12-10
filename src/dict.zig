@@ -793,7 +793,12 @@ fn writeBack(it: *Interp, var_name: []const u8, path: []const Value, names: Name
     }
     const now = try it.getVarOpt(var_name) orelse return;
     const edits = try names.edits(it);
-    const base = try pairs(it, if (path.len == 0) now else try getIn(it, now, path));
+    // A path that the script removed has no dict to write to.
+    const inner = if (path.len == 0) now else getIn(it, now, path) catch |e| {
+        if (e == error.TclError and std.mem.startsWith(u8, try it.str(it.error_code), "TCL LOOKUP DICT")) return;
+        return e;
+    };
+    const base = try pairs(it, inner);
     const out = try applyEdits(it, base, edits);
     try it.setVar(var_name, if (path.len == 0) out else try setIn(it, now, path, out));
     before.own();
@@ -1125,6 +1130,15 @@ pub fn cmdDict(it: *Interp, argv: []const Value, cmd: ?*interp.Cmd) Error!Value 
             return Value.empty;
         },
         .merge => {
+            // Tcl keeps the first dict as it is when no other dict has a key.
+            if (args.len >= 1) {
+                _ = try pairs(it, args[0]);
+                var more = false;
+                for (args[1..]) |d| {
+                    if ((try pairs(it, d)).len != 0) more = true;
+                }
+                if (!more) return args[0];
+            }
             var out: std.ArrayList(Value) = .empty;
             for (args) |d| try out.appendSlice(a, try pairs(it, d));
             return wrapDict(it, try pairs(it, try value.wrapList(a, out.items)));
