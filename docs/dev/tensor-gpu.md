@@ -121,6 +121,17 @@ The test computes the bound of each element from the inputs, so a test does not 
 - The seeds of `rand`, `randn`, `init`, and `perm` run on the CPU. `to gpu` copies the result. So a seed gives the same start values on each device.
 - The commands with the same bits as the CPU (the table above) give the same bits on each GPU.
 
+## Graphs
+
+A step of training on a GPU is several hundred tape nodes, and each node costs about 37 us of Tcl on the host. A batch of 4 by 900 tokens on an A10G took 186 ms a step, and the GPU waited for the host for part of it. `ztcl::tensor graph` captures the kernels of a step one time with the stream capture of the driver (`cuStreamBeginCapture` in the relaxed mode), and launches the graph for each later step: 140 ms a step, with the same bits.
+
+- **The buffers.** A buffer that the capture touches is pinned to the graph (`Buf.pins`): a buffer that a kernel of the capture writes or reads, and each tensor of `graph begin`. A pinned buffer never goes to the cache of free buffers while the graph lives. A buffer that the capture frees can serve a later allocation of the same capture, as the order of the stream keeps the two uses apart.
+- **The uploads.** An upload during the capture runs at once on a second stream into a new buffer, a constant of the graph. That buffer never comes from the free list of the capture, as an earlier kernel of the graph may write the buffers of that list when it runs.
+- **Reads on the host.** A read on the host during the capture fails, and `graph end` names the error. So `clip` keeps its sums and its factor on the GPU in a capture (the same bits: the sums in f64 in the same order, and MAXNORM / max(NORM, MAXNORM)), `onehot` uses its index of the GPU as it is (a row out of range gets no 1), and `adam` reads its step and its learning rate from tensors with `adamf`, which follows `std.math.pow` of an integer power for the bias corrections.
+- **The arguments.** The Tcl command walks the arguments of each run. Each tensor of the GPU is an input: the run copies it into the copy that the capture read. Each other leaf is a constant; when one changes, or the count or a shape of the tensors, the run captures again.
+- **The limits.** A launch uses the compute units that the capture used, so a run of a graph uses as many units as a run of its body.
+- **Metal** has no graphs: `ztcl::tensor graph` runs its body each time.
+
 ## The limits
 
 - **The compute limit.** A command on the GPU charges the same compute units as the same command on the CPU, before the launch. So the count of a script does not depend on the device, and the limit bounds the work that a script can give the GPU.

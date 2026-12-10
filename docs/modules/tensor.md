@@ -84,6 +84,7 @@ ztcl::tensor axpby A X B Y
 ztcl::tensor map ?-interp|-compiled? ?-dtype DTYPE? PARAMS EXPR ?ARG ...?
 ztcl::tensor kernel NAME PARAMS EXPR ?OPTION ...?
 ztcl::tensor tape
+ztcl::tensor graph PARAMS BODY
 ztcl::tensor adam P G M V STEP ?-lr LR? ?-beta1 B1? ?-beta2 B2? ?-eps EPS? ?-decay WD?
 ztcl::tensor sgd P G M ?-lr LR? ?-momentum MU? ?-decay WD? ?-nesterov BOOL?
 ztcl::tensor optimizer KIND ?OPTION VALUE ...?
@@ -202,6 +203,7 @@ Each command links to its page in the command reference, with each option, the e
 | [`ztcl::tensor window X W`](https://beetlebug.org/ztcl/reference/ztcl-tensor/window/) | Puts each run of W rows of a matrix side by side. |
 | [`ztcl::tensor unwindow G W`](https://beetlebug.org/ztcl/reference/ztcl-tensor/unwindow/) | Adds the parts of each row back to the rows of a window. |
 | [`ztcl::tensor tape`](https://beetlebug.org/ztcl/reference/ztcl-tensor/tape/) | Makes a tape of reverse-mode automatic differentiation. |
+| [`ztcl::tensor graph PARAMS BODY`](https://beetlebug.org/ztcl/reference/ztcl-tensor/graph/) | Makes a command that runs a step of work on the GPU again with no Tcl for each kernel. |
 | [`ztcl::tensor adam P G M V STEP ?-lr LR? ?-beta1 B1? ?-beta2 B2? ?-eps EPS? ?-decay WD?`](https://beetlebug.org/ztcl/reference/ztcl-tensor/adam/) | Does one step of Adam on one parameter tensor. |
 | [`ztcl::tensor sgd P G M ?-lr LR? ?-momentum MU? ?-decay WD? ?-nesterov BOOL?`](https://beetlebug.org/ztcl/reference/ztcl-tensor/sgd/) | Does one step of SGD with momentum on one parameter tensor. |
 | [`ztcl::tensor optimizer KIND ?OPTION VALUE ...?`](https://beetlebug.org/ztcl/reference/ztcl-tensor/optimizer/) | Makes the state of an optimizer for `update`. |
@@ -286,6 +288,7 @@ for {set step 0} {$step < 100} {incr step} {
 - **Attention.** `$t causal Q K V ?-spans LENGTHS?` is the causal self-attention of one head. A model with H heads uses one `causal` for each head, each with its own weights. With `-spans`, the rows of a batch of examples, stacked, are one node, and each example reads only its own rows. On the CPU the node is the command `causal`, with no table of n by n, and its backward is `causalgrad`: the bits are those of the steps of linear, mul, add, softmax, and matmul, which Metal and other shapes still use. On CUDA, for f32 and a head width of 32, 64, or 128, the node is a fused kernel within 2e-6 of the CPU.
 - **The losses.** `xent` is the cross-entropy of the softmax of each row, in one node, with optional weights for each row (for example a mask). `infonce` is the contrastive loss with in-batch negatives. `mse` is the mean square error, and `cosine` the cosine of each pair of rows.
 - **The optimizers.** `optimizer` makes the state of SGD with momentum, Adam, or AdamW, and `update` steps a dict of parameters. `adam` and `sgd` are the native kernels of one tensor, and `clip` scales a dict of gradients to a largest norm.
+- **A step with no Tcl for each kernel.** On a CUDA GPU, a step of training is hundreds of nodes, and each node costs time on the host in Tcl. `graph {P opt batch} {...}` captures the kernels of the step one time, then each `$g run $P $opt $batch` copies the new tensors in and runs the kernels again, with the bits of the step. Put the step of the optimizer on the GPU (`dict set opt step [to gpu [of {0} -dtype i32]]`), and a learning rate that changes as a tensor in `-lr`, as the step keeps each other value of its first run. The body must not read a tensor on the host, so it gives the loss as a tensor. On the CPU and on Metal the step runs as written.
 - **A convolution.** `window` puts each run of W rows side by side, so a convolution over the rows of a sequence is one `matmul`. Its gradient is `unwindow`.
 - **An embedding.** `$t gather` takes rows of a table, and its gradient is `ungather`: the sum of the gradient rows at their index. To step only the rows of a batch, gather the rows of the batch as a param, step them with `adam`, and write them back with `scatter`.
 - **The start values.** `init` makes the weights of He or Glorot, or a normal of a given deviation, from a seed.
