@@ -76,6 +76,12 @@ A tool `tools/NAME.tcl` runs in ztcl: `zig-out/bin/ztcl --allow file,channels,ex
 9. Stop only your own processes, by PID.
 10. The JIT and the interpreter must agree: the same output, errors, compute units, and memory count for each script. Run `tools/jit/jit-diff.tcl` and `./dev suite run -jit` after a change to `src/vm.zig` or `src/jit/`.
 
+## Hooks and agents of Claude Code
+
+`.claude/settings.json` runs `tools/claude/guard` before each Bash call of Claude Code, and at the start of a session. The guard denies a call that breaks a rule: attribution text, a push to main, a force push without a lease, a merge that is not by rebase, a merge of a PR whose head commit has no gate stamp, an issue outside beetlebugorg, and `zig build` on Linux without the memory cap. `./dev check run` writes the gate stamp of a commit when all checks, an area, or `-changed` pass on a clean tree.
+
+Two agents of `.claude/agents/` save tokens. `scout` (Haiku) finds code and reads long output. `drafter` (Sonnet) writes the first code of a well-specified fix in a worktree. The session reviews, tests, and merges.
+
 ## Token use
 
 Use as few tokens as the work permits. These rules apply to your thoughts, to the messages between agents and sessions, and to the tool calls. They do not apply to the text that a person reads: commits, PRs, issues, docs, and the report to the user follow WRITING.md.
