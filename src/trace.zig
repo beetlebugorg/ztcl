@@ -843,7 +843,9 @@ fn needCommand(it: *Interp, name: []const u8) Error!*interp.Command {
 
 /// The wrapper of a command with an execution trace.
 fn execCall(it: *Interp, argv: []const Value, c: ?*Cmd) Error!Value {
-    const self = it.findCommand(try it.str(argv[0])) orelse return it.fail("invalid command name \"{s}\"", .{try it.str(argv[0])});
+    const lname = it.trace_lookup orelse try it.str(argv[0]);
+    it.trace_lookup = null;
+    const self = it.findCommand(lname) orelse return it.fail("invalid command name \"{s}\"", .{try it.str(argv[0])});
     const t = self.traces.?;
     const under: interp.Command = .{ .name = self.name, .impl = t.orig.?, .ctx = self.ctx };
     var inner = under;
@@ -865,8 +867,11 @@ fn execCall(it: *Interp, argv: []const Value, c: ?*Cmd) Error!Value {
     // An enter trace can delete the command.
     // An enter trace can also put a new command in its place, which
     // then runs, as in Tcl.
-    if (it.findCommand(try it.str(argv[0]))) |now| {
-        if (now != self) return it.call(now, argv, c);
+    if (it.findCommand(lname)) |now| {
+        if (now != self) {
+            if (now.traces != null) it.trace_lookup = lname;
+            return it.call(now, argv, c);
+        }
     } else return it.fail("invalid command name \"{s}\"", .{try it.str(argv[0])});
     if (t.probes != 0) probe.fireCommand(it, self, argv, null);
     // The step traces watch each command inside the call.
@@ -912,7 +917,7 @@ fn execCall(it: *Interp, argv: []const Value, c: ?*Cmd) Error!Value {
     t.busy = true;
     // The leave traces run oldest first, and not after a delete of the
     // command.
-    const gone = it.findCommand(try it.str(argv[0])) != self;
+    const gone = it.findCommand(lname) != self;
     var li = snapshot.len;
     while (li > 0 and !gone) {
         li -= 1;
