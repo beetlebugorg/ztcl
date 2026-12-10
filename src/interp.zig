@@ -231,6 +231,12 @@ pub const Frame = struct {
     ns: ?[]const u8 = null,
     /// The namespace where the code of the frame runs.
     space: []const u8 = "",
+    /// The command that `tailcall` scheduled in this frame, and the
+    /// namespace of the frame. `popFrame` hands both to the caller.
+    tail: ?[]const Value = null,
+    tail_ns: []const u8 = "",
+    /// The name of the command as `tailcall` resolved it.
+    tail_name: Value = Value.empty,
     /// The next frame of the free list.
     next_free: ?*Frame = null,
     /// The first `own` entries of `vars` belong to the frame: their
@@ -1140,6 +1146,10 @@ pub const Interp = struct {
     word_chunk: usize = first_chunk,
     /// The command of a pending `tailcall`.
     tail_words: ?[]const Value = null,
+    /// The namespace and the resolved name of the frame that scheduled
+    /// `tail_words`.
+    tail_ns: []const u8 = "",
+    tail_name: Value = Value.empty,
     /// The address of the words of a call of `dict` or `lset` whose
     /// result the bytecode drops (see `vm.dropHint`), or 0. The command
     /// reads it with `takeDropped` and can then keep the ownership of
@@ -3787,6 +3797,13 @@ pub const Interp = struct {
             e.cell.next_free = it.free_vars;
             it.free_vars = e.cell;
         }
+        if (f.tail != null) {
+            @branchHint(.cold);
+            it.tail_words = f.tail;
+            it.tail_ns = f.tail_ns;
+            it.tail_name = f.tail_name;
+            f.tail = null;
+        }
         it.frame = f.parent.?;
         it.levels = f.lv.next;
         it.depth -= 1;
@@ -3801,14 +3818,22 @@ pub const Interp = struct {
     pub fn callProcFast(it: *Interp, p: *Proc, argv: []const Value, site: ?*const Cmd) Error!Value {
         const bc = p.code orelse return it.callProc(p, argv, site);
         if (gc.precise or p.has_args or argv.len - 1 != p.params.len) return it.callProc(p, argv, site);
-        return it.runProcFast(p, bc, argv, site) catch |e| it.procTail(e, site);
+        return it.procTail(it.runProcFast(p, bc, argv, site), site);
     }
 
-    /// The end of a proc call that failed with `e`: a pending tail call
-    /// runs in the frame of the caller.
-    inline fn procTail(it: *Interp, e: Error, site: ?*const Cmd) Error!Value {
-        if (e == error.TclCustom and it.custom_code == coro.tail_code and it.tail_words != null) return it.runTail(site);
-        return e;
+    /// The end of a proc call with the result `r`: a tail call that the
+    /// proc scheduled runs in the frame of the caller, but only after a
+    /// result with no error (Tcl: `TclNRTailcallEval`).
+    inline fn procTail(it: *Interp, r: Error!Value, site: ?*const Cmd) Error!Value {
+        if (it.tail_words == null) return r;
+        return it.tailEnd(r, site);
+    }
+
+    noinline fn tailEnd(it: *Interp, r: Error!Value, site: ?*const Cmd) Error!Value {
+        if (r) |_| return it.runTail(site) else |_| {
+            it.tail_words = null;
+            return r;
+        }
     }
 
     inline fn runProcFast(it: *Interp, p: *Proc, bc: *vm.Code, argv: []const Value, site: ?*const Cmd) Error!Value {
@@ -3875,14 +3900,11 @@ pub const Interp = struct {
         it.setNs(saved_ns);
         const site = it.frame.lv.site;
         it.popFrame();
-        return v catch |e| it.procTail(e, site);
+        return it.procTail(v, site);
     }
 
     fn callProc(it: *Interp, p: *Proc, argv: []const Value, site: ?*const Cmd) Error!Value {
-        return it.runProc(p, argv, argv[1..], null, site, null) catch |e| {
-            if (e == error.TclCustom and it.custom_code == coro.tail_code and it.tail_words != null) return it.runTail(site);
-            return e;
-        };
+        return it.procTail(it.runProc(p, argv, argv[1..], null, site, null), site);
     }
 
     /// Runs pending tail calls in a loop, in the frame of the caller.
@@ -3890,44 +3912,48 @@ pub const Interp = struct {
     /// the levels of `info frame` of the new command start there.
     noinline fn runTail(it: *Interp, site: ?*const Cmd) Error!Value {
         while (true) {
-            // A script can forge the tail code with `return -code`.
-            const words = it.tail_words orelse return error.TclCustom;
+            const words = it.tail_words orelse unreachable;
             it.tail_words = null;
+            const space = it.tail_ns;
+            if (space.len > 0 and !it.namespaces.contains(space)) return it.fail("namespace \"::{s}\" not found", .{space});
             if (it.compute_limit == 0) try it.limitOut();
             it.compute_limit -= 1;
-            const name = try it.str(words[0]);
+            const name = try it.str(it.tail_name);
+            // A name that did not resolve yet resolves in the namespace of
+            // the proc that scheduled it.
+            const home = it.ns;
+            it.setNs(space);
             const command = it.findCommand(name) orelse &it.missing;
+            it.setNs(home);
             const r = if (it.exec_hooks.items.len != 0) trace.callHooked(it, command, words, null) else switch (command.impl) {
                 .proc => |p| it.runProc(p, words, words[1..], null, site, null),
                 .native => native: {
+                    // A native command of the namespace, such as `my`, reads
+                    // its own full name.
+                    const full = try it.alloc().dupe(Value, words);
+                    it.setNs("");
+                    if (it.findCommand(try it.str(words[0])) == null) full[0] = it.tail_name;
+                    it.setNs(home);
                     it.next_site = site;
-                    break :native it.call(command, words, null);
+                    break :native it.call(command, full, null);
                 },
             };
-            if (r) |v| {
-                return v;
-            } else |e| {
-                if (e == error.TclCustom and it.custom_code == coro.tail_code and it.tail_words != null) continue;
-                return e;
+            if (it.tail_words != null) {
+                if (r) |_| continue else |_| it.tail_words = null;
             }
+            return r;
         }
     }
 
     /// Runs the body of a method. The arguments start at `argv[skip]`.
     /// `method` is the data of the method for `info frame`.
     pub fn callMethod(it: *Interp, p: *Proc, argv: []const Value, skip: usize, site: ?*const Cmd, method: *const anyopaque) Error!Value {
-        return it.runProc(p, argv, argv[skip..], null, site, method) catch |e| {
-            if (e == error.TclCustom and it.custom_code == coro.tail_code and it.tail_words != null) return it.runTail(site);
-            return e;
-        };
+        return it.procTail(it.runProc(p, argv, argv[skip..], null, site, method), site);
     }
 
     /// Runs a lambda of `apply`. The frame has all the words of the call.
     pub fn callLambda(it: *Interp, p: *Proc, argv: []const Value, site: ?*const Cmd) Error!Value {
-        return it.runProc(p, argv, argv[2..], argv[1], site, null) catch |e| {
-            if (e == error.TclCustom and it.custom_code == coro.tail_code and it.tail_words != null) return it.runTail(site);
-            return e;
-        };
+        return it.procTail(it.runProc(p, argv, argv[2..], argv[1], site, null), site);
     }
 
     inline fn runProc(it: *Interp, p: *Proc, argv: []const Value, args: []const Value, lambda: ?Value, site: ?*const Cmd, method: ?*const anyopaque) Error!Value {
