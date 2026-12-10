@@ -659,6 +659,10 @@ fn tclshSetup(it: *tcl.Interp) !void {
 /// The part of `tclsh` that the Tcl tests use for a child process.
 fn runTclsh(it: *tcl.Interp, out: *Io.Writer, words: []const []const u8, root: ?[]const u8, cwd: ?[]const u8) !void {
     exit_out = out;
+    // A pipeline of `&` outlives the program, as in tclsh (exec.test 11.5).
+    if (comptime exec_ok) {
+        if (@hasField(@TypeOf(it.exec_host), "keep_background")) it.exec_host.keep_background = true;
+    }
     const channels = chan_ok and it.capabilities & @backingInt(tcl.interp.Capability.channels) != 0;
     if (comptime chan_ok) {
         tcl.sys.ignorePipeSignal();

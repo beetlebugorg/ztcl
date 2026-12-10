@@ -1,0 +1,1 @@
+- **`exec` follows tclsh in two more cases**: a pipeline with no input redirection reads the standard input of the application when the `stdin` channel is a file of the host, and a pipeline of `&` keeps running after the `ztcl` program that acts as tclsh ends. An embedder still gets an empty input and the kill of each `&` pipeline at the end of the interpreter.

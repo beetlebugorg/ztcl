@@ -35,7 +35,8 @@
 //! With no cgroup, the kill stops the process group and each process
 //! that a scan of /proc finds below the pipeline, and then kills them.
 //! `abandonAll` kills each tree that still runs when the interpreter
-//! ends.
+//! ends, except a pipeline of `&` with `keep_background`, which leaves
+//! its cgroup and runs on, as in tclsh.
 //!
 //! The error output and the text of `<<` use an anonymous memory file,
 //! so the parent waits on one descriptor only. macOS has no memory file,
@@ -88,6 +89,10 @@ pub const Host = struct {
     /// counts only in host mode with no allowlist: a sandbox still
     /// refuses each relative path.
     relative: bool = false,
+    /// A pipeline of `&` keeps running when the interpreter ends, as in
+    /// tclsh (exec.test 11.5). The `ztcl` program turns it on when it acts
+    /// as tclsh; else `abandonAll` kills it.
+    keep_background: bool = false,
 };
 
 pub const State = struct {
@@ -240,7 +245,13 @@ fn checkWhere(it: *Interp, w: *const Where) Error!void {
     if (w.fresh and it.execs.fresh == null) return noVm(it);
 }
 
-const Group = struct { tree: Tree, pids: []const i32, start: i64 };
+const Group = struct {
+    tree: Tree,
+    pids: []const i32,
+    start: i64,
+    /// A pipeline of `&`.
+    background: bool = false,
+};
 
 fn eql(a: []const u8, b: []const u8) bool {
     return std.mem.eql(u8, a, b);
@@ -412,6 +423,14 @@ fn openFile(it: *Interp, path: []const u8, flags: sys.OpenFlags, what: []const u
 }
 
 const chanFd = common.chanFd;
+
+/// The file of the host under the `stdin` channel of the interpreter, or
+/// null when it has no such channel or the channel has no file.
+fn stdinFd(it: *Interp) ?i32 {
+    const c = chan.lookup(it, "stdin") orelse return null;
+    if (!c.readable or c.fd < 0) return null;
+    return c.fd;
+}
 
 /// Reads the words of `exec` into a plan. Each redirection opens here.
 fn parse(it: *Interp, words: []const []const u8, plan: *Plan) Error!void {
@@ -790,6 +809,12 @@ fn start(it: *Interp, plan: *Plan, want_out: bool, want_in: bool) Error!Started 
             in_pipe = try pipe(it);
             first_in = in_pipe.?[0];
             st.in = in_pipe.?[1];
+        } else if (stdinFd(it)) |fd| {
+            // With no input redirection the pipeline reads the standard
+            // input of the application, as in Tcl (exec.test 6.3). Only a
+            // `stdin` channel on a file of the host gives it; else the
+            // input is empty, so an embedder keeps its own input.
+            first_in = fd;
         },
     }
     var last_out: i32 = 1;
@@ -1151,6 +1176,31 @@ pub fn treeClose(t: *Tree) void {
     t.* = .{ .pgid = t.pgid };
 }
 
+/// Lets the processes of a tree run on: each moves to the parent
+/// cgroup, and the empty cgroup goes away. No process is killed.
+fn treeRelease(t: *Tree) void {
+    if (t.dir < 0) return;
+    const rrc = linux.openat(t.dir, "cgroup.procs", .{ .ACCMODE = .RDONLY, .CLOEXEC = true }, 0);
+    const wrc = linux.openat(t.parent, "cgroup.procs", .{ .ACCMODE = .WRONLY, .CLOEXEC = true }, 0);
+    if (linux.errno(rrc) == .SUCCESS and linux.errno(wrc) == .SUCCESS) {
+        var buf: [4096]u8 = undefined;
+        const n = switch (sys.read(@intCast(rrc), &buf)) {
+            .n => |x| x,
+            else => 0,
+        };
+        var lines = std.mem.tokenizeScalar(u8, buf[0..n], '\n');
+        // One pid for each write, as the kernel takes it.
+        while (lines.next()) |pid| _ = linux.write(@intCast(wrc), pid.ptr, pid.len);
+    }
+    if (linux.errno(rrc) == .SUCCESS) sys.close(@intCast(rrc));
+    if (linux.errno(wrc) == .SUCCESS) sys.close(@intCast(wrc));
+    sys.close(t.procs);
+    sys.close(t.dir);
+    _ = linux.unlinkat(t.parent, &t.name, linux.AT.REMOVEDIR);
+    sys.close(t.parent);
+    t.* = .{ .pgid = t.pgid };
+}
+
 /// Ends a pipeline whose programs ended. A tree that still has a
 /// process goes to the list, so the time limit and `abandonAll` still
 /// reach it.
@@ -1411,7 +1461,7 @@ fn cmdExec(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
     if (where.isolated()) return runRemote(it, &where, &plan);
     if (plan.background) {
         const st = try start(it, &plan, false, false);
-        try it.execs.groups.append(a, .{ .tree = st.tree, .pids = st.pids, .start = st.start });
+        try it.execs.groups.append(a, .{ .tree = st.tree, .pids = st.pids, .start = st.start, .background = true });
         var out: std.ArrayList(Value) = .empty;
         for (st.pids) |p| try out.append(a, .{ .int = p });
         return value.wrapList(a, out.items);
@@ -1629,6 +1679,10 @@ pub fn abandonAll(it: *Interp) void {
     }
     it.execs.jobs = .empty;
     for (it.execs.groups.items) |*g| {
+        if (g.background and it.exec_host.keep_background) {
+            treeRelease(&g.tree);
+            continue;
+        }
         treeKill(&g.tree, g.pids);
         for (g.pids) |p| _ = waitPid(p, true);
         treeClose(&g.tree);
