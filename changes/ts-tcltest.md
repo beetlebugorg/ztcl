@@ -1,0 +1,2 @@
+- **Compatibility: tcltest.test** The test file `tcltest.test` passes 42 tests, from 2. `interp create` with a qualified name, such as `::a::i`, makes the command in that namespace. A trace on one element of an array runs while a trace of another element of the same array runs, as in Tcl. `--library` puts the folder in `auto_path`. The suite gives the real `tcltest` package to a file that runs it in a child.
+<!-- area: Compatibility -->

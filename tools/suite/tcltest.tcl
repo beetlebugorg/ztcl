@@ -98,6 +98,7 @@ proc tcltest::testConstraint {name args} {
     if {$name eq "notWsl" && [info exists ::tt_host] && $::tt_host eq "windows"} { return 0 }
     if {[llength $args] > 0} {
         set tt_cons($name) [lindex $args 0]
+        set ::tcltest::testConstraints($name) [lindex $args 0]
     }
     if {[info exists tt_cons($name)]} { return $tt_cons($name) }
     return 0
@@ -333,7 +334,66 @@ proc tcltest::cleanupTests {args} {
 }
 proc tcltest::loadTestedCommands {args} {}
 proc tcltest::configure {args} {}
-proc tcltest::verbose {args} {}
+# The accessors of the options of tcltest, for tcltest.test. They keep
+# their value in a variable of the namespace, as tcltest does. The real
+# package runs in the child interpreters of that file.
+proc tcltest::verbose {{level ""}} {
+    variable verbose
+    if {[llength [info level 0]] == 2} {
+        # AcceptVerbose of tcltest.tcl.
+        set levelMap {l list p pass b body s skip t start e error l line m msec u usec}
+        set re "^([join [dict values $levelMap] |])\$"
+        set level [lrange $level 0 end]
+        if {[llength $level] == 1 && ![regexp $re $level]} {
+            set level [string map $levelMap [split $level {}]]
+        }
+        set verbose [lmap v $level {if {![regexp $re $v]} continue; set v}]
+    }
+    return $verbose
+}
+proc tcltest::match {{p ""}} {
+    variable match
+    if {[llength [info level 0]] == 2} {set match $p}
+    return $match
+}
+proc tcltest::skip {{p ""}} {
+    variable skip
+    if {[llength [info level 0]] == 2} {set skip $p}
+    return $skip
+}
+proc tcltest::debug {{level ""}} {
+    variable debug
+    if {[llength [info level 0]] == 2} {set debug $level}
+    return $debug
+}
+set tcltest::match *
+set tcltest::skip {}
+set tcltest::debug 0
+set tcltest::outputChannel stdout
+set tcltest::errorChannel stderr
+set tcltest::outputFile stdout
+set tcltest::errorFile stderr
+foreach tt_k {output error} {
+    proc tcltest::${tt_k}Channel {{filename ""}} [string map [list KIND $tt_k] {
+        variable KINDChannel
+        if {[llength [info level 0]] == 1} {return $KINDChannel}
+        if {$KINDChannel ni {stdout stderr}} {close $KINDChannel}
+        if {$filename in {stdout stderr}} {
+            set KINDChannel $filename
+        } else {
+            set KINDChannel [open $filename a]
+        }
+        return $KINDChannel
+    }]
+    proc tcltest::${tt_k}File {{filename ""}} [string map [list KIND $tt_k] {
+        variable KINDFile
+        if {[llength [info level 0]] == 2} {
+            set KINDFile $filename
+            KINDChannel $filename
+        }
+        return $KINDFile
+    }]
+}
 # The debug output of a test file goes nowhere.
 proc tcltest::DebugPuts {level string} {}
 # The variables of tcltest that test files read.
@@ -424,6 +484,11 @@ if {[llength [info commands package]] == 0} {
 } else {
     package provide Tcl 8.6.16
     package provide tcltest 2.5.9
+    # tcltest.test runs the real package in a child: the script that
+    # tools/dev/suite.tcl copied to the library folder.
+    if {[file readable /usr/lib/tcl8.6/tcltest/tcltest.tcl]} {
+        package ifneeded tcltest 2.5.9 {source -encoding utf-8 /usr/lib/tcl8.6/tcltest/tcltest.tcl}
+    }
 }
 set tcl_library /usr/lib/tcl8.6
 # The variables that tclsh sets for a script with no arguments.

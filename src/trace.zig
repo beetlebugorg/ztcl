@@ -48,13 +48,20 @@ pub const VarTrace = struct {
     probe: ?*anyopaque = null,
 };
 
+const Active = struct { idx: ?[]const u8, next: ?*const Active };
+
 pub const Traced = struct {
     inner: union(enum) { undef, val: Value, arr: *interp.ArrayMap } = .undef,
     list: std.ArrayList(VarTrace) = .empty,
     /// Goes up at each change of `list`. A run of the traces checks that
     /// a trace is still in the list only after a change.
     changes: u32 = 0,
-    busy: bool = false,
+    /// The runs of traces that are active now, newest first. A trace
+    /// does not run again for the same element, or for the whole
+    /// variable, while one runs for it. A trace of another element runs,
+    /// as in Tcl, where each element has its own flag (tclTrace.c,
+    /// TclCallVarTraces).
+    busy: ?*const Active = null,
     /// The cell of `tcl_precision`. A write sets the print precision,
     /// and an unset keeps the value. It does not turn the inline forms
     /// off, because a store to a `.traced` cell uses the general path.
@@ -203,9 +210,15 @@ fn fire(it: *Interp, t: *Traced, name: []const u8, idx: ?[]const u8, op: u8) Err
     // that the trace runs starts with no such name.
     const shown = it.trace_shown;
     it.trace_shown = null;
-    if (t.busy) return null;
-    t.busy = true;
-    defer t.busy = false;
+    var link: ?*const Active = t.busy;
+    while (link) |l| : (link = l.next) {
+        if (l.idx == null) {
+            if (idx == null) return null;
+        } else if (idx != null and eql(l.idx.?, idx.?)) return null;
+    }
+    var mine: Active = .{ .idx = idx, .next = t.busy };
+    t.busy = &mine;
+    defer t.busy = mine.next;
     try cmds.chargeEntries(it, t.list.items.len - t.probes);
     const snapshot = try it.alloc().dupe(VarTrace, t.list.items);
     const changes = t.changes;
