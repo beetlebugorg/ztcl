@@ -1,0 +1,1 @@
+- **Added:** `ztcl::pdf annotations`, `annotate`, `annotset`, and `annotdelete` read, add, change, and remove the annotations of a page of a file of `open`, with an appearance stream for each type that they make: notes, text boxes, the marks of text, lines, shapes, ink, and links (#1994).

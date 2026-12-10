@@ -1048,6 +1048,198 @@ pub fn display(it: *Interp, gpa: std.mem.Allocator, d: *Document, argv: []const 
 }
 
 /// The boxes of the chars of a match: one for each line.
+// ---- Annotations ----
+
+/// The numbers of a list, each finite.
+fn floats(it: *Interp, v: Value, what: []const u8) Error![]f64 {
+    const items = try it.list(v);
+    const out = try it.alloc().alloc(f64, items.len);
+    for (items, out) |x, *o| {
+        const n = x.asNumber() orelse return it.failCode("ZTCL PDF VALUE", "{s} is a list of numbers", .{what});
+        o.* = switch (n) {
+            .int => |k| @floatFromInt(k),
+            .double => |f| f,
+            else => return it.failCode("ZTCL PDF VALUE", "{s} is a list of numbers", .{what}),
+        };
+        if (!std.math.isFinite(o.*)) return it.failCode("ZTCL PDF VALUE", "{s} is a list of numbers", .{what});
+    }
+    return out;
+}
+
+fn annotError(it: *Interp, e: pdf.annot.Error) Error {
+    return switch (e) {
+        error.NoAnnot => it.failCode("ZTCL PDF INDEX", "there is no such annotation on the page", .{}),
+        error.NoRect => it.failCode("ZTCL PDF VALUE", "the annotation needs -rect, or points to make it from", .{}),
+        error.OutOfMemory, error.TooLarge, error.Damaged, error.Path, error.NoPage => |x| editError(it, x),
+    };
+}
+
+const annot_opts = [_][]const u8{ "-rect", "-contents", "-author", "-color", "-interior", "-width", "-opacity", "-quads", "-line", "-vertices", "-ink", "-uri", "-page", "-icon", "-open", "-size" };
+const annot_must = "-author, -color, -contents, -icon, -ink, -interior, -line, -open, -opacity, -page, -quads, -rect, -size, -uri, -vertices, or -width";
+
+/// The keys of the options of `annotate` and `annotset`, checked before
+/// any change.
+fn annotSpec(it: *Interp, d: *Document, argv: []const Value, from: usize) Error!pdf.annot.Spec {
+    var opts: [annot_opts.len]?Value = @splat(null);
+    try optValue(it, argv, from, &annot_opts, &opts, annot_must);
+    var s: pdf.annot.Spec = .{};
+    if (opts[0]) |v| s.rect = try parseBox(it, v);
+    if (opts[1]) |v| s.contents = try it.str(v);
+    if (opts[2]) |v| s.author = try it.str(v);
+    for ([_]usize{ 3, 4 }) |k| if (opts[k]) |v| {
+        const c = try floats(it, v, "a color");
+        if (c.len != 0 and c.len != 3) return it.failCode("ZTCL PDF VALUE", "a color is a list of 3 numbers from 0 to 1, or empty for none", .{});
+        for (c) |x| if (x < 0 or x > 1) return it.failCode("ZTCL PDF VALUE", "a color is a list of 3 numbers from 0 to 1, or empty for none", .{});
+        if (k == 3) s.color = c else s.interior = c;
+    };
+    if (opts[5]) |v| {
+        const w = try floats(it, v, "the width");
+        if (w.len != 1 or w[0] < 0 or w[0] > 1000) return it.failCode("ZTCL PDF VALUE", "the width is a number from 0 to 1000", .{});
+        s.width = w[0];
+    }
+    if (opts[6]) |v| {
+        const o = try floats(it, v, "the opacity");
+        if (o.len != 1 or o[0] < 0 or o[0] > 1) return it.failCode("ZTCL PDF VALUE", "the opacity is a number from 0 to 1", .{});
+        s.opacity = o[0];
+    }
+    if (opts[7]) |v| {
+        const q = try floats(it, v, "the quadrilaterals");
+        if (q.len == 0 or q.len % 8 != 0) return it.failCode("ZTCL PDF VALUE", "the quadrilaterals are 8 numbers each: upper left, upper right, lower left, lower right", .{});
+        s.quads = q;
+    }
+    if (opts[8]) |v| {
+        const l = try floats(it, v, "a line");
+        if (l.len != 4) return it.failCode("ZTCL PDF VALUE", "a line is 4 numbers: x1 y1 x2 y2", .{});
+        s.line = .{ l[0], l[1], l[2], l[3] };
+    }
+    if (opts[9]) |v| {
+        const p = try floats(it, v, "the vertices");
+        if (p.len < 4 or p.len % 2 != 0) return it.failCode("ZTCL PDF VALUE", "the vertices are pairs of numbers, at least 2 points", .{});
+        s.vertices = p;
+    }
+    if (opts[10]) |v| {
+        const paths = try it.list(v);
+        const out = try it.alloc().alloc([]const f64, paths.len);
+        for (paths, out) |p, *o| {
+            o.* = try floats(it, p, "a path of ink");
+            if (o.len < 2 or o.len % 2 != 0) return it.failCode("ZTCL PDF VALUE", "a path of ink is pairs of numbers", .{});
+        }
+        if (out.len == 0) return it.failCode("ZTCL PDF VALUE", "the ink is a list of paths", .{});
+        s.ink = out;
+    }
+    if (opts[11]) |v| s.uri = try it.str(v);
+    if (opts[12]) |v| s.page = try pageIndex(it, d, v);
+    if (opts[13]) |v| {
+        const n = try it.str(v);
+        if (n.len == 0 or n.len > 127) return it.failCode("ZTCL PDF VALUE", "an icon is a name of 1 to 127 bytes", .{});
+        s.icon = n;
+    }
+    if (opts[14]) |v| s.open = try boolOpt(it, v);
+    if (opts[15]) |v| {
+        const z = try floats(it, v, "the size");
+        if (z.len != 1 or z[0] <= 0 or z[0] > 1000) return it.failCode("ZTCL PDF VALUE", "the size is a number above 0, up to 1000", .{});
+        s.size = z[0];
+    }
+    return s;
+}
+
+fn annotIndex(it: *Interp, v: Value) Error!usize {
+    const n = try it.int(v);
+    if (n < 1) return it.failCode("ZTCL PDF INDEX", "there is no such annotation on the page", .{});
+    return @intCast(n - 1);
+}
+
+/// `ztcl::pdf annotations doc page`: the annotations of a page.
+pub fn annotations(it: *Interp, d: *Document, argv: []const Value) Error!Value {
+    if (argv.len != 4) return it.wrongArgs("ztcl::pdf annotations doc page");
+    const index = try pageIndex(it, d, argv[3]);
+    const infos = pdf.annot.list(d, it.alloc(), index) catch |e| return annotError(it, e);
+    try charge(it, infos.len * 256);
+    const A = it.alloc();
+    var out: std.ArrayList(Value) = .empty;
+    for (infos, 1..) |x, n| {
+        const m = x.model;
+        var kv: std.ArrayList(Value) = .empty;
+        const ty: []const u8 = if (m.type) |t| @tagName(t) else try std.ascii.allocLowerString(A, x.subtype);
+        const rgb = struct {
+            fn of(i: *Interp, c: ?[3]f64) Error!Value {
+                const v = c orelse return Value.empty;
+                return colorValue(i, .{ @floatCast(std.math.clamp(v[0], 0, 1)), @floatCast(std.math.clamp(v[1], 0, 1)), @floatCast(std.math.clamp(v[2], 0, 1)) });
+            }
+        }.of;
+        try kv.appendSlice(A, &.{
+            .{ .str = "index" },    .{ .int = @intCast(n) },
+            .{ .str = "type" },     .{ .str = ty },
+            .{ .str = "rect" },     try boxValue(it, m.rect),
+            .{ .str = "contents" }, .{ .str = try A.dupe(u8, m.contents) },
+            .{ .str = "author" },   .{ .str = try A.dupe(u8, x.author) },
+            .{ .str = "color" },    try rgb(it, m.color),
+            .{ .str = "opacity" },  .{ .double = m.opacity },
+            .{ .str = "flags" },    .{ .int = x.flags },
+            .{ .str = "object" },   try refValue(it, x.ref),
+        });
+        if (m.type) |t| switch (t) {
+            .square, .circle, .polygon, .line, .polyline, .ink, .freetext => {
+                try kv.appendSlice(A, &.{ .{ .str = "width" }, .{ .double = m.width } });
+                if (t != .ink and t != .freetext and t != .polyline) try kv.appendSlice(A, &.{ .{ .str = "interior" }, try rgb(it, m.interior) });
+                switch (t) {
+                    .line => try kv.appendSlice(A, &.{ .{ .str = "line" }, if (m.line) |l| try numsValue(it, &l) else Value.empty }),
+                    .polygon, .polyline => try kv.appendSlice(A, &.{ .{ .str = "vertices" }, try numsValue(it, m.vertices) }),
+                    .ink => {
+                        var paths: std.ArrayList(Value) = .empty;
+                        for (m.ink) |p| try paths.append(A, try numsValue(it, p));
+                        try kv.appendSlice(A, &.{ .{ .str = "ink" }, try value.wrapList(A, paths.items) });
+                    },
+                    .freetext => try kv.appendSlice(A, &.{ .{ .str = "size" }, .{ .double = m.size } }),
+                    else => {},
+                }
+            },
+            .highlight, .underline, .squiggly, .strikeout => try kv.appendSlice(A, &.{ .{ .str = "quads" }, try numsValue(it, m.quads) }),
+            .text => try kv.appendSlice(A, &.{ .{ .str = "icon" }, .{ .str = try A.dupe(u8, x.icon) }, .{ .str = "open" }, .{ .int = @intFromBool(x.open) } }),
+            .link => try kv.appendSlice(A, &.{
+                .{ .str = "uri" },  .{ .str = try A.dupe(u8, x.uri) },
+                .{ .str = "page" }, if (x.dest) |p| Value{ .int = @intCast(p + 1) } else Value.empty,
+            }),
+        };
+        try out.append(A, try value.wrapList(A, kv.items));
+    }
+    return value.wrapList(A, out.items);
+}
+
+const annot_types = "circle, freetext, highlight, ink, line, link, polygon, polyline, square, squiggly, strikeout, text, or underline";
+
+/// `ztcl::pdf annotate doc page type ?option value ...?`: adds an
+/// annotation, and gives its number on the page.
+pub fn annotate(it: *Interp, d: *Document, argv: []const Value) Error!Value {
+    if (argv.len < 5) return it.wrongArgs("ztcl::pdf annotate doc page type ?option value ...?");
+    const index = try pageIndex(it, d, argv[3]);
+    const tn = try it.str(argv[4]);
+    const ty = std.meta.stringToEnum(pdf.annot.Type, tn) orelse return it.failWord("TCL LOOKUP INDEX type", tn, "bad type \"{s}\": must be {s}", .{ tn, annot_types });
+    const s = try annotSpec(it, d, argv, 5);
+    const n = pdf.annot.add(d, index, ty, s) catch |e| return annotError(it, e);
+    return .{ .int = @intCast(n) };
+}
+
+/// `ztcl::pdf annotset doc page index option value ?option value ...?`:
+/// changes an annotation and draws it again.
+pub fn annotset(it: *Interp, d: *Document, argv: []const Value) Error!Value {
+    if (argv.len < 7) return it.wrongArgs("ztcl::pdf annotset doc page index option value ?option value ...?");
+    const index = try pageIndex(it, d, argv[3]);
+    const n = try annotIndex(it, argv[4]);
+    const s = try annotSpec(it, d, argv, 5);
+    pdf.annot.set(d, index, n, s) catch |e| return annotError(it, e);
+    return Value.empty;
+}
+
+/// `ztcl::pdf annotdelete doc page index`: removes an annotation.
+pub fn annotdelete(it: *Interp, d: *Document, argv: []const Value) Error!Value {
+    if (argv.len != 5) return it.wrongArgs("ztcl::pdf annotdelete doc page index");
+    const index = try pageIndex(it, d, argv[3]);
+    const n = try annotIndex(it, argv[4]);
+    pdf.annot.delete(d, index, n) catch |e| return annotError(it, e);
+    return Value.empty;
+}
+
 fn matchBoxes(it: *Interp, chars: []const pdf.extract.Char, idx: []const u32) Error!Value {
     var boxes: std.ArrayList(Value) = .empty;
     var cur: ?[4]f64 = null;

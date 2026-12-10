@@ -18,6 +18,7 @@ The specification is ISO 32000-2 (PDF 2.0), with ISO 32000-1 (PDF 1.7) for the o
 | Output | `bytes`: PDF 1.7, Flate streams of more than 64 bytes, one cross-reference table, and AES-256 or AES-128 encryption with `-encrypt` (P2). `info` for the document information. |
 | Reading | `open` with `-password`, `status`, `pageinfo`, `get`, `stream`, `info`, and `pages` (P1, P2), `extract` and `search` for text (P3), and `display` for the display list of a page: paths, clips, colors, images, and glyphs by code (P7a), with their outlines from the TrueType, CFF, and Type 1 programs (P7b), and shadings of types 1 to 7, shading patterns, and the functions of PDF for shadings and tints (P7c), and tiling patterns, soft masks, and transparency groups as a tree of groups (P7d), and optional content by the default configuration (P7e). The reader is the module `pdf` in `src/pdf/`. |
 | Editing | `set`, `new`, `insert`, `remove`, `move`, `pageset`, `info`, `metadata`, and `bytes` of a file of `open`, in full or as an incremental update (P4): `src/pdf/edit.zig` and `src/pdf/write.zig`. The writer of `create` (`src/typeset/pdf.zig`) makes its objects on the same layer, and `src/pdf/write.zig` writes them. The commands that draw draw on a file of `open` through a layer (`pdf.Doc.flushInto`), and a document of `create` takes the form of a file at a command of `open` (#2022). |
+| Annotations | `annotations`, `annotate`, `annotset`, and `annotdelete` of a file of `open` (P9a): `src/pdf/annot.zig`, with an appearance stream for each type that it makes. No form fields yet (P9b). |
 
 `ztcl::typeset` writes its books through this writer. ztk has no PDF code. Poppler (`pdftotext`, `pdftoppm`, `pdfinfo`) is on the Pi test host. qpdf, MuPDF, Ghostscript, and veraPDF are not.
 
@@ -135,9 +136,9 @@ ztk draws a page from it: `CANVAS create pdfpage X Y -document $doc -page N`, an
 ### Annotations and forms
 
 ```tcl
-ztcl::pdf annotations $doc N                   ;# list of dicts: id, type, rect, contents, author, color, ...
-ztcl::pdf annotate $doc N TYPE RECT ?OPTION VALUE ...?   ;# highlight, underline, strikeout, note, freetext, ink, square, circle, line, stamp, link
-ztcl::pdf annotset $doc ID ?OPTION VALUE ...? / annotdelete $doc ID
+ztcl::pdf annotations $doc N                   ;# list of dicts: index, type, rect, contents, author, color, ...
+ztcl::pdf annotate $doc N TYPE ?OPTION VALUE ...?   ;# text, freetext, line, square, circle, polygon, polyline, highlight, underline, squiggly, strikeout, ink, link
+ztcl::pdf annotset $doc N INDEX OPTION VALUE ... / annotdelete $doc N INDEX
 ztcl::pdf fields $doc                          ;# the form fields: name, type, value, options, rect, page
 ztcl::pdf fill $doc {NAME VALUE ...}           ;# sets the values and makes the appearances
 ztcl::pdf flatten $doc ?-annotations? ?-fields?
