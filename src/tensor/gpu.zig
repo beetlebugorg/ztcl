@@ -26,6 +26,18 @@
 //!   allocation runs a collection first, because a tensor on the GPU has
 //!   a small host block and the host memory does not start one.
 //!
+//! A graph (`gpu graph`, CUDA only) is the work of the stream between a
+//! `begin` and an `end`, which the driver captures in place of running
+//! it; `launch` runs it again, with no Tcl and no host work for each
+//! kernel. Each buffer that the capture touches is pinned to the graph
+//! (`Buf.pins`), so no other tensor gets it while the graph lives. A
+//! buffer that the capture frees can serve a later allocation of the same
+//! capture, as the order of the stream keeps the uses apart. A read on
+//! the host during the capture fails, because the work has not run. An
+//! upload during the capture runs at once on a second stream: its bytes
+//! stay in the pinned buffer, a constant of the graph. A launch uses the
+//! compute units that the capture used.
+//!
 //! An error of the driver gives a Tcl error. An error that leaves the
 //! context unusable (a fault in a kernel, a timeout of the watchdog)
 //! marks the state lost, and each later command gives an error.
@@ -69,6 +81,22 @@ pub const Buf = struct {
     /// The count of entries of the table on this buffer.
     refs: u32,
     st: *State,
+    /// The count of graphs that use this buffer, and the first of them.
+    pins: u32 = 0,
+    pinned_by: ?*Graph = null,
+    /// The bytes of an upload during a capture: a constant of the graph,
+    /// which no later allocation of the capture may reuse.
+    constant: bool = false,
+};
+
+/// A graph of `gpu graph`: its launch and the buffers it uses.
+pub const Graph = struct {
+    id: u32,
+    exec: drv.GraphExec = null,
+    bufs: std.ArrayList(*Buf) = .empty,
+    /// The buffers the capture freed, for its later allocations.
+    free: std.ArrayList(*Buf) = .empty,
+    units: u64 = 0,
 };
 
 const Entry = struct { t: *Tensor, buf: *Buf };
@@ -92,6 +120,15 @@ pub const State = struct {
     launches: u64 = 0,
     copies: u64 = 0,
     lost: bool = false,
+    graphs: std.ArrayList(*Graph) = .empty,
+    capturing: ?*Graph = null,
+    /// A read on the host was refused during the capture.
+    read_in_capture: bool = false,
+    /// The compute units left when the capture began.
+    units_mark: u64 = 0,
+    next_graph: u32 = 1,
+    /// The stream of the uploads during a capture.
+    side: drv.Stream = null,
 };
 
 fn rootOf(it: *Interp) *Interp {
@@ -207,6 +244,22 @@ fn allocBuf(it: *Interp, st: *State, n: usize) Error!*Buf {
         st.since_gc = 0;
         it.collect();
     }
+    if (st.capturing) |g| {
+        for (g.free.items, 0..) |b, i| {
+            if (b.bytes == size) {
+                _ = g.free.swapRemove(i);
+                b.refs = 0;
+                return b;
+            }
+        }
+        const b = try allocPlain(it, st, d, size, limit);
+        try pin(g, b);
+        return b;
+    }
+    return allocPlain(it, st, d, size, limit);
+}
+
+fn allocPlain(it: *Interp, st: *State, d: *drv.Device, size: usize, limit: usize) Error!*Buf {
     if (takeCached(st, size)) |b| {
         b.refs = 0;
         return b;
@@ -251,6 +304,50 @@ fn allocBuf(it: *Interp, st: *State, n: usize) Error!*Buf {
     return b;
 }
 
+/// Pins `b` to the graph `g` once.
+fn pin(g: *Graph, b: *Buf) Error!void {
+    if (b.pinned_by == g) return;
+    for (g.bufs.items) |x| if (x == b) return;
+    g.bufs.append(ca, b) catch return error.OutOfMemory;
+    b.pins += 1;
+    if (b.pinned_by == null) b.pinned_by = g;
+}
+
+/// A buffer with no tensor: to the cache, or to the graph that pins it.
+fn release(st: *State, b: *Buf) void {
+    if (b.pins > 0) {
+        if (st.capturing) |g| {
+            if (b.pins == 1 and b.pinned_by == g and !b.constant) g.free.append(ca, b) catch {};
+        }
+        return;
+    }
+    b.constant = false;
+    st.free.append(ca, b) catch {
+        if (st.dev) |d| _ = drv.memFreeSized(d, b.ptr, b.bytes);
+        st.held -= b.bytes;
+        ca.destroy(b);
+    };
+}
+
+/// Frees the graph `g` and unpins its buffers.
+fn graphFree(st: *State, g: *Graph) void {
+    if (comptime drv.has_graphs) {
+        if (g.exec != null) drv.graphFree(st.dev.?, g.exec);
+    }
+    for (g.bufs.items) |b| {
+        b.pins -= 1;
+        if (b.pinned_by == g) b.pinned_by = null;
+        if (b.pins == 0 and b.refs == 0) release(st, b);
+    }
+    g.bufs.deinit(ca);
+    g.free.deinit(ca);
+    for (st.graphs.items, 0..) |x, i| if (x == g) {
+        _ = st.graphs.swapRemove(i);
+        break;
+    };
+    ca.destroy(g);
+}
+
 /// Puts `t` on `b` in the table.
 fn attach(st: *State, t: *Tensor, b: *Buf) Error!void {
     st.entries.append(ca, .{ .t = t, .buf = b }) catch return error.OutOfMemory;
@@ -269,9 +366,24 @@ pub fn newDev(it: *Interp, dt: DType, dims: []const u32) Error!*Tensor {
     if (is_metal and dt == .f64) return fail(it, "ztcl::tensor: the Metal GPU has no f64: use f32", .{});
     const n = tv.countOf(dims) orelse return fail(it, "tensor: the shape is too large", .{});
     const b = try allocBuf(it, st, n * dt.size());
-    errdefer {
-        st.free.append(ca, b) catch {};
-    }
+    errdefer release(st, b);
+    const t = try it.alloc().create(Tensor);
+    t.* = .{ .dtype = dt, .rank = @intCast(dims.len), .shape = @splat(0), .count = n, .data = @ptrCast(&no_data), .owner = it.alloc().ptr };
+    @memcpy(t.shape[0..dims.len], dims);
+    try attach(st, t, b);
+    return t;
+}
+
+/// A new tensor for an upload during a capture: a buffer from outside the
+/// free list of the capture, as an earlier kernel of the graph may still
+/// write the buffers of that list when the graph runs.
+fn newConstant(it: *Interp, st: *State, dt: DType, dims: []const u32) Error!*Tensor {
+    const g = st.capturing.?;
+    const n = tv.countOf(dims) orelse return fail(it, "tensor: the shape is too large", .{});
+    const d = try device(it, st, "to");
+    const b = try allocPlain(it, st, d, rounded(n * dt.size()), limitOf(it, st));
+    try pin(g, b);
+    b.constant = true;
     const t = try it.alloc().create(Tensor);
     t.* = .{ .dtype = dt, .rank = @intCast(dims.len), .shape = @splat(0), .count = n, .data = @ptrCast(&no_data), .owner = it.alloc().ptr };
     @memcpy(t.shape[0..dims.len], dims);
@@ -291,7 +403,10 @@ pub fn view(it: *Interp, src: *const Tensor, dims: []const u32) Error!*Tensor {
 }
 
 fn bufOf(t: *const Tensor) *Buf {
-    return @ptrCast(@alignCast(t.dev.?));
+    const b: *Buf = @ptrCast(@alignCast(t.dev.?));
+    // A tensor from before the capture: the graph reads its buffer.
+    if (b.st.capturing) |g| pin(g, b) catch {};
+    return b;
 }
 
 /// A copy of the host tensor `t` on the GPU.
@@ -299,9 +414,17 @@ pub fn upload(it: *Interp, t: *const Tensor) Error!*Tensor {
     if (comptime !enabled) unreachable;
     const st = try stateOf(it);
     const d = try device(it, st, "to");
-    const o = try newDev(it, t.dtype, t.dims());
+    const o = if (st.capturing != null) try newConstant(it, st, t.dtype, t.dims()) else try newDev(it, t.dtype, t.dims());
     const nb = t.count * t.dtype.size();
-    if (nb > 0) try check(it, st, drv.htod(d, bufOf(o).ptr, t.data, nb, st.stream), "cuMemcpyHtoD");
+    if (nb > 0) {
+        if (st.capturing != null) {
+            if (comptime drv.has_graphs) {
+                if (st.side == null) try check(it, st, drv.streamCreate(d, &st.side), "cuStreamCreate");
+                try check(it, st, drv.htod(d, bufOf(o).ptr, t.data, nb, st.side), "cuMemcpyHtoD");
+                try check(it, st, drv.streamSync(d, st.side), "cuStreamSynchronize");
+            }
+        } else try check(it, st, drv.htod(d, bufOf(o).ptr, t.data, nb, st.stream), "cuMemcpyHtoD");
+    }
     st.copies += 1;
     return o;
 }
@@ -316,6 +439,10 @@ fn fetch(t: *Tensor, a: std.mem.Allocator) std.mem.Allocator.Error![]u8 {
     const st = b.st;
     const d = st.dev orelse return error.OutOfMemory;
     if (st.lost) return error.OutOfMemory;
+    if (st.capturing != null) {
+        st.read_in_capture = true;
+        return error.OutOfMemory;
+    }
     if (nb > 0) {
         const r = drv.dtoh(d, p, b.ptr, nb, st.stream);
         if (r != 0) {
@@ -340,6 +467,10 @@ pub fn hostOf(it: *Interp, t: *Tensor) Error!void {
     const b = bufOf(t);
     const d = try device(it, b.st, "to");
     _ = d;
+    if (b.st.capturing != null) {
+        b.st.read_in_capture = true;
+        return fail(it, "ztcl::tensor: a graph can not read a tensor of the GPU on the host", .{});
+    }
     _ = fetch(t, it.alloc()) catch return fail(it, "ztcl::tensor: the copy from the GPU failed", .{});
 }
 
@@ -365,11 +496,7 @@ pub fn sweep(root: *Interp, h: *heap_mod.Heap) void {
         }
         _ = st.entries.swapRemove(i);
         e.buf.refs -= 1;
-        if (e.buf.refs == 0) st.free.append(ca, e.buf) catch {
-            if (st.dev) |d| _ = drv.memFreeSized(d, e.buf.ptr, e.buf.bytes);
-            st.held -= e.buf.bytes;
-            ca.destroy(e.buf);
-        };
+        if (e.buf.refs == 0) release(st, e.buf);
     }
 }
 
@@ -380,7 +507,18 @@ pub fn deinit(root: *Interp) void {
     const st: *State = @ptrCast(@alignCast(p));
     if (st.dev) |d| {
         drv.bind(d);
+        if (comptime drv.has_graphs) {
+            if (st.capturing != null) {
+                var x: drv.GraphExec = null;
+                if (drv.captureEnd(d, st.stream, &x) == 0) drv.graphFree(d, x);
+                st.capturing = null;
+            }
+        }
         _ = drv.streamSync(d, st.stream);
+        while (st.graphs.items.len > 0) graphFree(st, st.graphs.items[0]);
+        if (comptime drv.has_graphs) {
+            if (st.side != null) _ = drv.streamDestroy(d, st.side);
+        }
         var seen: std.AutoHashMapUnmanaged(*Buf, void) = .empty;
         defer seen.deinit(ca);
         for (st.entries.items) |e| {
@@ -394,6 +532,7 @@ pub fn deinit(root: *Interp) void {
     }
     st.entries.deinit(ca);
     st.free.deinit(ca);
+    st.graphs.deinit(ca);
     ca.destroy(st);
     root.gpu = null;
 }
@@ -490,6 +629,15 @@ pub fn run(it: *Interp, name: [:0]const u8, grid: u32, threads: u32, params: []?
     try launch(it, st, f, .{ grid, 1 }, threads, params);
 }
 
+/// True while a capture of `gpu graph` runs: a command must not read the
+/// GPU on the host, and its scalars stay as they are in each launch.
+pub fn capturing(it: *Interp) bool {
+    if (comptime !enabled) return false;
+    const p = rootOf(it).gpu orelse return false;
+    const st: *State = @ptrCast(@alignCast(p));
+    return st.capturing != null;
+}
+
 /// Runs the attention kernel `name` (`ptx_attn.zig`) on `grid` blocks
 /// of 256 threads. Metal has no such kernel.
 pub fn runAttn(it: *Interp, name: [:0]const u8, grid: u32, params: []?*anyopaque) Error!void {
@@ -561,7 +709,7 @@ pub fn register(it: *Interp) std.mem.Allocator.Error!void {
 }
 
 fn cmdGpu(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
-    if (argv.len < 2) return it.wrongArgs("ztcl::tensor gpu available|info|configure|sync|stats ?arg ...?");
+    if (argv.len < 2) return it.wrongArgs("ztcl::tensor gpu available|configure|graph|info|stats|sync ?arg ...?");
     const sub = try it.str(argv[1]);
     const eql = std.mem.eql;
     if (eql(u8, sub, "available")) {
@@ -585,7 +733,129 @@ fn cmdGpu(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
         return .{ .str = "" };
     }
     if (eql(u8, sub, "configure")) return configure(it, argv[2..]);
-    return fail(it, "ztcl::tensor gpu: unknown subcommand \"{s}\": must be available, configure, info, stats, or sync", .{sub});
+    if (eql(u8, sub, "graph")) return graphCmd(it, argv[2..]);
+    return fail(it, "ztcl::tensor gpu: unknown subcommand \"{s}\": must be available, configure, graph, info, stats, or sync", .{sub});
+}
+
+// ---- gpu graph ----
+
+fn graphOf(it: *Interp, st: *State, v: Value) Error!*Graph {
+    const id = try it.int(v);
+    for (st.graphs.items) |g| if (g.id == id) return g;
+    return fail(it, "ztcl::tensor gpu graph: no graph {d}", .{id});
+}
+
+fn tensorArg(it: *Interp, v: Value) Error!*Tensor {
+    if (v != .tensor) return fail(it, "ztcl::tensor gpu graph: the value is not a tensor of the GPU", .{});
+    const t = v.tensor;
+    if (t.dev == null) return fail(it, "ztcl::tensor gpu graph: the tensor is not on the GPU", .{});
+    return t;
+}
+
+/// gpu graph supported|begin ?T ...?|end|abort|launch ID|free ID|clone T|write DST SRC
+fn graphCmd(it: *Interp, a: []const Value) Error!Value {
+    const usage = "ztcl::tensor gpu graph supported|capturing|kind value|begin ?tensor ...?|end|abort|launch id|free id|clone tensor|write dst src";
+    if (a.len < 1) return it.wrongArgs(usage);
+    const sub = try it.str(a[0]);
+    const eql = std.mem.eql;
+    if (eql(u8, sub, "kind")) {
+        // The kind of a value with no parse and no copy from the GPU:
+        // gpu, cpu (a tensor on the host), or "" (not a tensor).
+        if (a.len != 2) return it.wrongArgs("ztcl::tensor gpu graph kind value");
+        if (a[1] != .tensor) return .{ .str = "" };
+        return .{ .str = if (a[1].tensor.dev != null) "gpu" else "cpu" };
+    }
+    if (eql(u8, sub, "capturing")) {
+        if (a.len != 1) return it.wrongArgs("ztcl::tensor gpu graph capturing");
+        return .{ .int = @intFromBool(capturing(it)) };
+    }
+    if (eql(u8, sub, "supported")) {
+        if (a.len != 1) return it.wrongArgs("ztcl::tensor gpu graph supported");
+        if (comptime !enabled or !drv.has_graphs) return .{ .int = 0 };
+        const st = try stateOf(it);
+        const d = st.dev orelse return .{ .int = 0 };
+        return .{ .int = @intFromBool(drv.graphsOk(d)) };
+    }
+    if (comptime !enabled or !drv.has_graphs) {
+        return it.failCode("ZTCL TENSOR NOGRAPH", "ztcl::tensor gpu graph: this GPU has no graphs", .{});
+    }
+    const st = try stateOf(it);
+    const d = try device(it, st, "gpu graph");
+    if (!drv.graphsOk(d)) return it.failCode("ZTCL TENSOR NOGRAPH", "ztcl::tensor gpu graph: the driver has no graphs", .{});
+    if (eql(u8, sub, "begin")) {
+        if (st.capturing != null) return fail(it, "ztcl::tensor gpu graph begin: a capture is running", .{});
+        const g = ca.create(Graph) catch return error.OutOfMemory;
+        g.* = .{ .id = st.next_graph };
+        st.graphs.append(ca, g) catch {
+            ca.destroy(g);
+            return error.OutOfMemory;
+        };
+        st.next_graph += 1;
+        for (a[1..]) |v| {
+            const t = tensorArg(it, v) catch |e| {
+                graphFree(st, g);
+                return e;
+            };
+            try pin(g, @ptrCast(@alignCast(t.dev.?)));
+        }
+        try check(it, st, drv.captureBegin(d, st.stream), "cuStreamBeginCapture");
+        st.capturing = g;
+        st.read_in_capture = false;
+        st.units_mark = it.compute_limit;
+        return .{ .int = g.id };
+    }
+    if (eql(u8, sub, "end") or eql(u8, sub, "abort")) {
+        if (a.len != 1) return it.wrongArgs("ztcl::tensor gpu graph end|abort");
+        const g = st.capturing orelse return fail(it, "ztcl::tensor gpu graph {s}: no capture is running", .{sub});
+        st.capturing = null;
+        g.free.clearRetainingCapacity();
+        g.units = st.units_mark -| it.compute_limit;
+        const r = drv.captureEnd(d, st.stream, &g.exec);
+        if (eql(u8, sub, "abort") or r != 0 or st.read_in_capture) {
+            if (r != 0) g.exec = null;
+            graphFree(st, g);
+            if (st.read_in_capture) return fail(it, "ztcl::tensor gpu graph: the script read a tensor of the GPU on the host", .{});
+            if (r != 0) try check(it, st, r, "cuStreamEndCapture");
+            return .{ .str = "" };
+        }
+        return .{ .int = g.id };
+    }
+    if (eql(u8, sub, "launch")) {
+        if (a.len != 2) return it.wrongArgs("ztcl::tensor gpu graph launch id");
+        const g = try graphOf(it, st, a[1]);
+        if (st.capturing != null) return fail(it, "ztcl::tensor gpu graph launch: a capture is running", .{});
+        try it.spendUnits(g.units);
+        try check(it, st, drv.graphLaunch(d, g.exec, st.stream), "cuGraphLaunch");
+        st.launches += 1;
+        return .{ .str = "" };
+    }
+    if (eql(u8, sub, "free")) {
+        if (a.len != 2) return it.wrongArgs("ztcl::tensor gpu graph free id");
+        const g = try graphOf(it, st, a[1]);
+        if (st.capturing == g) return fail(it, "ztcl::tensor gpu graph free: the capture is running", .{});
+        // The graph may still run on the stream.
+        try check(it, st, drv.streamSync(d, st.stream), "cuStreamSynchronize");
+        graphFree(st, g);
+        return .{ .str = "" };
+    }
+    if (eql(u8, sub, "clone")) {
+        if (a.len != 2) return it.wrongArgs("ztcl::tensor gpu graph clone tensor");
+        const t = try tensorArg(it, a[1]);
+        const o = try newDev(it, t.dtype, t.dims());
+        try copy(it, bufOf(o).ptr, bufOf(t).ptr, t.count * t.dtype.size());
+        return .{ .tensor = o };
+    }
+    if (eql(u8, sub, "write")) {
+        if (a.len != 3) return it.wrongArgs("ztcl::tensor gpu graph write dst src");
+        const dst = try tensorArg(it, a[1]);
+        const src = try tensorArg(it, a[2]);
+        if (dst.dtype != src.dtype or !std.mem.eql(u32, dst.dims(), src.dims())) return fail(it, "ztcl::tensor gpu graph write: the tensors differ in dtype or shape", .{});
+        const bd = bufOf(dst);
+        const bs = bufOf(src);
+        if (bd != bs) try copy(it, bd.ptr, bs.ptr, src.count * src.dtype.size());
+        return .{ .str = "" };
+    }
+    return fail(it, "ztcl::tensor gpu graph: unknown subcommand \"{s}\": must be abort, begin, capturing, clone, end, free, kind, launch, supported, or write", .{sub});
 }
 
 fn noBackend() []const u8 {

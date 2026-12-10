@@ -31,6 +31,8 @@ pub const Ctx = ?*anyopaque;
 pub const Module = ?*anyopaque;
 pub const Function = ?*anyopaque;
 pub const Stream = ?*anyopaque;
+pub const Graph = ?*anyopaque;
+pub const GraphExec = ?*anyopaque;
 
 /// The functions of the driver that the backend calls.
 pub const Api = struct {
@@ -61,6 +63,17 @@ pub const Api = struct {
     cuGetErrorName: *const fn (Result, *?[*:0]const u8) callconv(.c) Result,
 };
 
+/// The calls of the graphs of the driver (CUDA 11.4 and later). A driver
+/// without them still runs each command; only `gpu graph` needs them.
+const GraphApi = struct {
+    cuStreamBeginCapture_v2: *const fn (Stream, c_int) callconv(.c) Result,
+    cuStreamEndCapture: *const fn (Stream, *Graph) callconv(.c) Result,
+    cuGraphInstantiateWithFlags: *const fn (*GraphExec, Graph, u64) callconv(.c) Result,
+    cuGraphLaunch: *const fn (GraphExec, Stream) callconv(.c) Result,
+    cuGraphExecDestroy: *const fn (GraphExec) callconv(.c) Result,
+    cuGraphDestroy: *const fn (Graph) callconv(.c) Result,
+};
+
 /// The device of the process, after a successful `get`.
 pub const Device = struct {
     api: Api,
@@ -75,6 +88,7 @@ pub const Device = struct {
     sms: u32,
     /// The most bytes of shared memory of a block with the opt-in.
     smem_optin: u32,
+    graph: ?GraphApi = null,
 
     pub fn nameText(d: *const Device) []const u8 {
         return d.name[0..d.name_len];
@@ -130,6 +144,13 @@ fn load() State {
         const p = std.c.dlsym(h, fname) orelse return .{ .failed = "libcuda.so.1 has no function " ++ fname };
         @field(api, fname) = @ptrCast(@alignCast(p));
     }
+    var gapi: GraphApi = undefined;
+    var have_graphs = true;
+    inline for (@typeInfo(GraphApi).@"struct".field_names) |fname| {
+        if (std.c.dlsym(h, fname)) |p| {
+            @field(gapi, fname) = @ptrCast(@alignCast(p));
+        } else have_graphs = false;
+    }
     if (api.cuInit(0) != 0) return .{ .failed = "cuInit failed: no usable NVIDIA GPU or driver" };
     var count: c_int = 0;
     if (api.cuDeviceGetCount(&count) != 0 or count < 1) return .{ .failed = "the driver found no GPU" };
@@ -151,6 +172,7 @@ fn load() State {
     d.name_len = std.mem.indexOfScalar(u8, &d.name, 0) orelse d.name.len;
     _ = api.cuDeviceTotalMem_v2(&d.total, d.dev);
     _ = api.cuDriverGetVersion(&d.driver);
+    if (have_graphs) d.graph = gapi;
     if (api.cuDevicePrimaryCtxRetain(&d.ctx, d.dev) != 0) return .{ .failed = "the primary context of the GPU is not available" };
     return .{ .ok = d };
 }
@@ -231,4 +253,40 @@ pub fn getFunction(d: *Device, f: *Function, m: Module, fname: [:0]const u8) Res
 
 pub fn launch(d: *Device, f: Function, grid: [2]u32, threads: u32, s: Stream, params: []?*anyopaque) Result {
     return d.api.cuLaunchKernel(f, grid[0], grid[1], 1, threads, 1, 1, 0, s, params.ptr, null);
+}
+
+// ---- Graphs: the capture of the work of a stream, run again later ----
+
+pub const has_graphs = true;
+
+pub fn graphsOk(d: *const Device) bool {
+    return d.graph != null;
+}
+
+/// Starts the capture of `s`. 2 is CU_STREAM_CAPTURE_MODE_RELAXED: the
+/// thread may load modules and allocate memory while the stream captures.
+pub fn captureBegin(d: *Device, s: Stream) Result {
+    return d.graph.?.cuStreamBeginCapture_v2(s, 2);
+}
+
+/// Ends the capture of `s` and makes the graph ready to launch.
+pub fn captureEnd(d: *Device, s: Stream, exec: *GraphExec) Result {
+    const g = d.graph.?;
+    var graph: Graph = null;
+    const r = g.cuStreamEndCapture(s, &graph);
+    if (r != 0) {
+        if (graph != null) _ = g.cuGraphDestroy(graph);
+        return r;
+    }
+    const ri = g.cuGraphInstantiateWithFlags(exec, graph, 0);
+    _ = g.cuGraphDestroy(graph);
+    return ri;
+}
+
+pub fn graphLaunch(d: *Device, exec: GraphExec, s: Stream) Result {
+    return d.graph.?.cuGraphLaunch(exec, s);
+}
+
+pub fn graphFree(d: *Device, exec: GraphExec) void {
+    _ = d.graph.?.cuGraphExecDestroy(exec);
 }

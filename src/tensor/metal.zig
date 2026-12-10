@@ -626,3 +626,12 @@ test "layout reads the parameters of a PTX entry" {
     try std.testing.expectEqual(@as(u16, 56), x.offs[7]);
     try std.testing.expectEqual(@as(u16, 64), x.offs[8]);
 }
+
+// ---- Graphs: Metal has none; `gpu graph` runs its script each time ----
+
+pub const has_graphs = false;
+pub const GraphExec = ?*anyopaque;
+
+pub fn graphsOk(_: *const Device) bool {
+    return false;
+}
