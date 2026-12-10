@@ -9,6 +9,8 @@
 
 pub const tokenizer = @import("tokenizer.zig");
 pub const entities = @import("entities.zig");
+pub const tree = @import("tree.zig");
+pub const builder = @import("builder.zig");
 pub const Tokenizer = tokenizer.Tokenizer;
 pub const Token = tokenizer.Token;
 
@@ -16,4 +18,8 @@ test {
     _ = tokenizer;
     _ = entities;
     _ = @import("tokenizer_tests.zig");
+    _ = tree;
+    _ = builder;
+    _ = @import("stack.zig");
+    _ = @import("select.zig");
 }
