@@ -18,9 +18,12 @@
 //! A color becomes RGB from DeviceGray, DeviceRGB, DeviceCMYK (with the
 //! simple formula of 10.4.2.3), ICCBased by its count of components,
 //! Indexed by its table, and CalGray, CalRGB, and Lab by their count.
-//! Separation and DeviceN give gray from their tints, and a pattern
-//! gives mid gray, until the functions and the shadings of the display
-//! come in. The opacities and the blend mode come from `gs`.
+//! Separation and DeviceN by their tint transforms (function.zig), or
+//! gray from their tints when the transform is not valid. A fill with a
+//! shading pattern becomes a clip of its path with the shading in it, and
+//! `sh` paints a shading in the current clip (shading.zig). Another
+//! pattern gives mid gray. The opacities and the blend mode come from
+//! `gs`.
 //!
 //! A glyph is its code, its font, and its matrix (the text matrix times
 //! the font size, the scale, the rise, and the matrix of the content),
@@ -35,6 +38,8 @@ const content = @import("content.zig");
 const fonts = @import("fonts.zig");
 const glyph = @import("glyph.zig");
 const pen = @import("pen.zig");
+const function = @import("function.zig");
+pub const shading = @import("shading.zig");
 const Document = @import("doc.zig").Document;
 const Object = obj.Object;
 const Dict = obj.Dict;
@@ -129,6 +134,7 @@ pub const Kind = union(enum) {
     stroke: struct { path: []const Seg, style: Stroke },
     image: Image,
     glyph: Glyph,
+    shading: shading.Shading,
 };
 
 pub const Item = struct {
@@ -155,8 +161,9 @@ const Space = union(enum) {
     gray,
     rgb,
     cmyk,
-    /// The tints of Separation and DeviceN, as gray.
-    tint: u8,
+    /// The tints of Separation and DeviceN, by the tint transform to the
+    /// alternate space, or as gray.
+    tint: struct { n: u8, f: ?function.Funcs = null, alt: *const Space = &.gray },
     indexed: struct { base: *const Space, hival: u32, table: []const u8 },
     pattern,
 
@@ -165,7 +172,7 @@ const Space = union(enum) {
             .gray, .indexed, .pattern => 1,
             .rgb => 3,
             .cmyk => 4,
-            .tint => |n| n,
+            .tint => |t| t.n,
         };
     }
 
@@ -185,7 +192,11 @@ const Space = union(enum) {
                 const k = c.at(v, 3);
                 return .{ c.f((1 - c.at(v, 0)) * (1 - k)), c.f((1 - c.at(v, 1)) * (1 - k)), c.f((1 - c.at(v, 2)) * (1 - k)) };
             },
-            .tint => {
+            .tint => |tn| {
+                if (tn.f) |f| {
+                    var out: [function.max_out]f64 = undefined;
+                    return tn.alt.toRgb(f.eval(v, &out));
+                }
                 var t: f64 = 0;
                 for (v) |x| t = @max(t, x);
                 return .{ c.f(1 - t), c.f(1 - t), c.f(1 - t) };
@@ -207,7 +218,7 @@ const Space = union(enum) {
     fn initial(s: Space) [3]f32 {
         return switch (s) {
             .cmyk => .{ 0, 0, 0 },
-            .tint => .{ 0, 0, 0 },
+            .tint => |tn| if (tn.f != null) s.toRgb(&.{ 1, 1, 1, 1, 1, 1, 1, 1 }) else .{ 0, 0, 0 },
             else => s.toRgb(&.{0}),
         };
     }
@@ -229,6 +240,11 @@ const Gs = struct {
     dash: []const f64 = &.{},
     phase: f64 = 0,
     clip: u32 = 0,
+    /// The patterns of `scn` and `SCN`, and the space of the patterns:
+    /// the matrix at the start of the content.
+    fill_pattern: ?Object = null,
+    stroke_pattern: ?Object = null,
+    base: M = identity,
     // Text.
     font: ?*fonts.Font = null,
     font_ref: ?obj.Ref = null,
@@ -325,11 +341,21 @@ fn space(c: *Ctx, res: ?Dict, o0: Object, depth: usize) Error!Space {
         }
         return .rgb;
     }
-    if (std.mem.eql(u8, f, "Separation")) return .{ .tint = 1 };
-    if (std.mem.eql(u8, f, "DeviceN") and arr.len >= 2) {
+    const sep = std.mem.eql(u8, f, "Separation");
+    if (sep or (std.mem.eql(u8, f, "DeviceN") and arr.len >= 2)) {
         const names = c.d.resolve(arr[1]);
-        const n: usize = if (names == .array) names.array.len else 1;
-        return .{ .tint = @intCast(std.math.clamp(n, 1, 32)) };
+        const n: usize = if (sep) 1 else if (names == .array) names.array.len else 1;
+        var t: Space = .{ .tint = .{ .n = @intCast(std.math.clamp(n, 1, 32)) } };
+        if (arr.len >= 4 and depth < 4) {
+            const alt = try c.a.create(Space);
+            alt.* = try space(c, res, arr[2], depth + 1);
+            const fs = function.Funcs.load(c.d, c.a, arr[3]);
+            if (fs != null and alt.* != .pattern and alt.* != .indexed) {
+                t.tint.f = fs;
+                t.tint.alt = alt;
+            }
+        }
+        return t;
     }
     if ((std.mem.eql(u8, f, "Indexed") or std.mem.eql(u8, f, "I")) and arr.len >= 4 and depth < 4) {
         const base = try c.a.create(Space);
@@ -430,10 +456,51 @@ fn scaleOf(m: M) f64 {
     return @sqrt(@abs(m[0] * m[3] - m[1] * m[2]));
 }
 
+fn spaceRgb(ctx: *const anyopaque, v: []const f64) [3]f32 {
+    const sp: *const Space = @ptrCast(@alignCast(ctx));
+    return sp.toRgb(v);
+}
+
+/// A shading item of a shading dictionary or stream, with `m` from its
+/// space to the page; nothing for a shading that is not valid.
+fn addShading(c: *Ctx, res: ?Dict, so: Object, m: M, alpha: f32, blend: u8, clip: u32) Error!void {
+    const sd = so.dictOf() orelse return;
+    const sp = try c.a.create(Space);
+    sp.* = try space(c, res, sd.get("ColorSpace") orelse Object.null, 0);
+    if (sp.* == .pattern) return;
+    const col: shading.Color = .{ .ctx = sp, .n = sp.count(), .rgb = spaceRgb };
+    const sh = (try shading.parse(c.d, c.a, so, col, m)) orelse return;
+    c.segs += sh.triangles.len * 3 + sh.patches.len * 16;
+    if (c.segs > max_segs) return error.TooLarge;
+    try add(c, .{ .shading = sh }, .{ .rgb = sh.background orelse .{ 0, 0, 0 }, .alpha = alpha, .blend = blend }, clip);
+}
+
+/// A fill with a shading pattern (PatternType 2): a clip of the path, and
+/// the shading in it. False for another fill.
+fn patternShading(c: *Ctx, res: ?Dict, gs: Gs, segs: []const Seg, evenodd: bool) Error!bool {
+    if (gs.fill_space != .pattern) return false;
+    const po = c.d.resolve(gs.fill_pattern orelse return false);
+    const pd = po.dictOf() orelse return false;
+    const pt = c.d.resolve(pd.get("PatternType") orelse Object.null).integer() orelse return false;
+    if (pt != 2) return false;
+    var pm: M = identity;
+    const mo = c.d.resolve(pd.get("Matrix") orelse Object.null);
+    if (mo == .array and mo.array.len == 6) {
+        for (mo.array, 0..) |x, i| pm[i] = c.d.resolve(x).number() orelse 0;
+    }
+    const m = mul(pm, gs.base);
+    if (!finite(m)) return true;
+    try c.clips.append(c.a, .{ .parent = gs.clip, .path = segs, .evenodd = evenodd });
+    const clip: u32 = @intCast(c.clips.items.len);
+    try addShading(c, res, c.d.resolve(pd.get("Shading") orelse return true), m, gs.fill_alpha, gs.blend, clip);
+    return true;
+}
+
 /// Runs a content stream.
 fn run(c: *Ctx, data: []const u8, res: ?Dict, gs0: Gs, depth: usize) Error!void {
     var stack: std.ArrayList(Gs) = .empty;
     var gs = gs0;
+    gs.base = gs0.ctm;
     var tm: M = identity;
     var tlm: M = identity;
     var path: std.ArrayList(Seg) = .empty;
@@ -519,7 +586,9 @@ fn run(c: *Ctx, data: []const u8, res: ?Dict, gs0: Gs, depth: usize) Error!void 
             if (po.close) try path.append(c.a, .close);
             const segs = path.items;
             if (segs.len > 0) {
-                if (po.fill) try add(c, .{ .fill = .{ .path = segs, .evenodd = po.evenodd } }, .{ .rgb = gs.fill, .alpha = gs.fill_alpha, .blend = gs.blend }, gs.clip);
+                if (po.fill) {
+                    if (try patternShading(c, res, gs, segs, po.evenodd)) {} else try add(c, .{ .fill = .{ .path = segs, .evenodd = po.evenodd } }, .{ .rgb = gs.fill, .alpha = gs.fill_alpha, .blend = gs.blend }, gs.clip);
+                }
                 if (po.stroke) try add(c, .{ .stroke = .{ .path = segs, .style = .{
                     .width = gs.width * scaleOf(gs.ctm),
                     .cap = gs.cap,
@@ -595,6 +664,13 @@ fn run(c: *Ctx, data: []const u8, res: ?Dict, gs0: Gs, depth: usize) Error!void 
             's' => if (std.mem.eql(u8, n, "sc") or std.mem.eql(u8, n, "scn")) {
                 var buf: [32]f64 = undefined;
                 gs.fill = gs.fill_space.toRgb(tail(args, &buf));
+                gs.fill_pattern = if (gs.fill_space == .pattern and args.len >= 1 and args[args.len - 1] == .name) resource(c, res, "Pattern", args[args.len - 1].name) else null;
+            } else if (std.mem.eql(u8, n, "sh")) {
+                if (args.len >= 1 and args[args.len - 1] == .name) {
+                    if (resource(c, res, "Shading", args[args.len - 1].name)) |so| {
+                        try addShading(c, res, c.d.resolve(so), gs.ctm, gs.fill_alpha, gs.blend, gs.clip);
+                    }
+                }
             },
             'w' => if (n.len == 1) if (nums(args, 1)) |v| {
                 if (v[0] >= 0) gs.width = v[0];
@@ -626,6 +702,7 @@ fn run(c: *Ctx, data: []const u8, res: ?Dict, gs0: Gs, depth: usize) Error!void 
             'S' => if (std.mem.eql(u8, n, "SC") or std.mem.eql(u8, n, "SCN")) {
                 var buf: [32]f64 = undefined;
                 gs.stroke = gs.stroke_space.toRgb(tail(args, &buf));
+                gs.stroke_pattern = if (gs.stroke_space == .pattern and args.len >= 1 and args[args.len - 1] == .name) resource(c, res, "Pattern", args[args.len - 1].name) else null;
             },
             'T' => {
                 if (n.len != 2) continue;
@@ -1077,4 +1154,37 @@ test "the outlines of glyphs of TrueType, CFF, and Type 1 programs (#1993)" {
     try testing.expectEqual([2]f64{ 103, 202 }, t1[2].line);
     // No program: no outline.
     try testing.expectEqual(@as(usize, 0), l.items[3].kind.glyph.path.len);
+}
+
+test "sh, a fill with a shading pattern, and a tint transform (#1993)" {
+    var arena = std.heap.ArenaAllocator.init(testing.allocator);
+    defer arena.deinit();
+    const a = arena.allocator();
+    const body = "q 2 0 0 2 0 0 cm /Sh1 sh Q /Pattern cs /P1 scn 0 0 50 50 re f /CS1 cs 0.5 scn 0 0 10 10 re f";
+    const red_blue = "<< /FunctionType 2 /Domain [0 1] /C0 [1 0 0] /C1 [0 0 1] /N 1 >>";
+    const data = try pdfOf(a, &.{
+        .{ .dict = "<< /Type /Catalog /Pages 2 0 R >>" },
+        .{ .dict = "<< /Type /Pages /Kids [3 0 R] /Count 1 >>" },
+        .{ .dict = "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 300 300] /Contents 4 0 R /Resources << /Shading << /Sh1 5 0 R >> /Pattern << /P1 << /PatternType 2 /Shading 5 0 R /Matrix [1 0 0 1 10 0] >> >> /ColorSpace << /CS1 [/Separation /Spot /DeviceRGB << /FunctionType 2 /Domain [0 1] /C0 [1 1 1] /C1 [0 1 0] /N 1 >>] >> >> >>" },
+        .{ .dict = "", .data = body },
+        .{ .dict = try std.fmt.allocPrint(a, "<< /ShadingType 2 /ColorSpace /DeviceRGB /Coords [0 0 100 0] /Extend [true false] /Function {s} >>", .{red_blue}) },
+    });
+    const d = try Document.open(testing.allocator, data, .{});
+    defer d.deinit();
+    var cache: std.AutoHashMapUnmanaged(u32, *fonts.Font) = .empty;
+    const l = try page(d, d.arena(), 0, &cache, false);
+    try testing.expectEqual(@as(usize, 3), l.items.len);
+    const s0 = l.items[0].kind.shading;
+    try testing.expectEqual(shading.Kind.axial, s0.kind);
+    try testing.expectEqual(M{ 2, 0, 0, 2, 0, 0 }, s0.matrix);
+    try testing.expectEqual([2]bool{ true, false }, s0.extend);
+    try testing.expectEqual(@as(usize, 2), s0.stops.len);
+    try testing.expectEqual([3]f32{ 1, 0, 0 }, s0.stops[0].rgb);
+    try testing.expectEqual(@as(u32, 0), l.items[0].clip);
+    // The pattern: a clip of the square, and the shading in it.
+    try testing.expectEqual(@as(usize, 1), l.clips.len);
+    try testing.expectEqual(@as(u32, 1), l.items[1].clip);
+    try testing.expectEqual(M{ 1, 0, 0, 1, 10, 0 }, l.items[1].kind.shading.matrix);
+    // Separation: the tint 0.5 halfway from white to green.
+    try testing.expectEqual([3]f32{ 0.5, 1, 0.5 }, l.items[2].paint.rgb);
 }

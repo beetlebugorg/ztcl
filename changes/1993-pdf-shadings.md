@@ -1,0 +1,1 @@
+- **Added:** `ztcl::pdf display` gives the shadings of a page, of types 1 to 7 with their colors, for `sh` and for a fill with a shading pattern, and the colors of Separation and DeviceN through their tint transforms (#1993).

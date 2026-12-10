@@ -838,6 +838,96 @@ fn matrixValue(it: *Interp, m: [6]f64) Error!Value {
     return list(it, &v);
 }
 
+/// Numbers as a string of a Tcl list.
+fn numsValue(it: *Interp, xs: []const f64) Error!Value {
+    var out: std.ArrayList(u8) = .empty;
+    for (xs, 0..) |x, i| {
+        if (i > 0) try out.append(it.alloc(), ' ');
+        try putNum(it.alloc(), &out, x);
+    }
+    return .{ .str = out.items };
+}
+
+fn hexColor(a: std.mem.Allocator, out: *std.ArrayList(u8), c: [3]f32) Error!void {
+    try out.print(a, "#{x:0>2}{x:0>2}{x:0>2}", .{ @as(u8, @intFromFloat(@round(std.math.clamp(c[0], 0, 1) * 255))), @as(u8, @intFromFloat(@round(std.math.clamp(c[1], 0, 1) * 255))), @as(u8, @intFromFloat(@round(std.math.clamp(c[2], 0, 1) * 255))) });
+}
+
+/// The keys of a shading item.
+fn shadingKeys(it: *Interp, kv: *std.ArrayList(Value), sh: pdf.display.shading.Shading) Error!void {
+    const A = it.alloc();
+    try kv.appendSlice(A, &.{
+        .{ .str = "type" },   .{ .str = "shading" },
+        .{ .str = "kind" },   .{ .str = @tagName(sh.kind) },
+        .{ .str = "matrix" }, try matrixValue(it, sh.matrix),
+    });
+    switch (sh.kind) {
+        .axial, .radial => {
+            var stops: std.ArrayList(u8) = .empty;
+            for (sh.stops, 0..) |st, i| {
+                if (i > 0) try stops.append(A, ' ');
+                try putNum(A, &stops, st.t);
+                try stops.append(A, ' ');
+                try hexColor(A, &stops, st.rgb);
+            }
+            try kv.appendSlice(A, &.{
+                .{ .str = "coords" }, try numsValue(it, sh.coords[0..if (sh.kind == .axial) 4 else 6]),
+                .{ .str = "extend" }, try numsValue(it, &.{ @floatFromInt(@intFromBool(sh.extend[0])), @floatFromInt(@intFromBool(sh.extend[1])) }),
+                .{ .str = "stops" },  .{ .str = stops.items },
+            });
+        },
+        .function => {
+            var cols: std.ArrayList(u8) = .empty;
+            for (sh.grid, 0..) |g, i| {
+                if (i > 0) try cols.append(A, ' ');
+                try hexColor(A, &cols, g);
+            }
+            try kv.appendSlice(A, &.{
+                .{ .str = "domain" }, try numsValue(it, &sh.domain),
+                .{ .str = "grid" },   .{ .str = cols.items },
+            });
+        },
+        .triangles => {
+            var out: std.ArrayList(Value) = .empty;
+            for (sh.triangles) |t| {
+                var b: std.ArrayList(u8) = .empty;
+                for (t.p, 0..) |p, i| {
+                    if (i > 0) try b.append(A, ' ');
+                    try putNum(A, &b, p[0]);
+                    try b.append(A, ' ');
+                    try putNum(A, &b, p[1]);
+                }
+                for (t.c) |c| {
+                    try b.append(A, ' ');
+                    try hexColor(A, &b, c);
+                }
+                try out.append(A, .{ .str = b.items });
+            }
+            try kv.appendSlice(A, &.{ .{ .str = "triangles" }, try value.wrapList(A, out.items) });
+        },
+        .patches => {
+            var out: std.ArrayList(Value) = .empty;
+            for (sh.patches) |pt| {
+                var b: std.ArrayList(u8) = .empty;
+                for (pt.p, 0..) |p, i| {
+                    if (i > 0) try b.append(A, ' ');
+                    try putNum(A, &b, p[0]);
+                    try b.append(A, ' ');
+                    try putNum(A, &b, p[1]);
+                }
+                for (pt.c) |c| {
+                    try b.append(A, ' ');
+                    try hexColor(A, &b, c);
+                }
+                try out.append(A, .{ .str = b.items });
+            }
+            try kv.appendSlice(A, &.{ .{ .str = "patches" }, try value.wrapList(A, out.items) });
+        },
+    }
+    var bg: std.ArrayList(u8) = .empty;
+    if (sh.background) |c| try hexColor(A, &bg, c);
+    try kv.appendSlice(A, &.{ .{ .str = "background" }, .{ .str = bg.items } });
+}
+
 fn refValue(it: *Interp, r: ?pdf.Ref) Error!Value {
     const x = r orelse return Value.empty;
     return .{ .str = try std.fmt.allocPrint(it.alloc(), "{d} {d} R", .{ x.num, x.gen }) };
@@ -896,6 +986,7 @@ pub fn display(it: *Interp, gpa: std.mem.Allocator, d: *Document, argv: []const 
                 .{ .str = "object" }, try refValue(it, im.ref),
                 .{ .str = "mask" },   .{ .int = @intFromBool(im.mask) },
             }),
+            .shading => |sh| try shadingKeys(it, &kv, sh),
             .glyph => |g| try kv.appendSlice(A, &.{
                 .{ .str = "type" },   .{ .str = "glyph" },
                 .{ .str = "font" },   .{ .str = try A.dupe(u8, g.font) },
