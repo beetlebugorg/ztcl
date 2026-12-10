@@ -1,0 +1,1 @@
+- **Added:** `ztcl::pdf display` gives the transparency groups, the soft masks, and the cells of tiling patterns of a page as a tree of groups, and each item names its group and its soft mask (#1993).
