@@ -8,11 +8,11 @@ assocd.test	0	0
 async.test	0	0
 autoMkindex.test	10	10
 basic.test	104	104
-binary.test	627	627
+binary.test	635	635
 case.test	15	15
 chan.test	41	41
-chanio.test	375	375
-clock.test	8511	8511
+chanio.test	383	383
+clock.test	8516	8516
 cmdAH.test	131	131
 cmdIL.test	137	137
 cmdInfo.test	0	0
@@ -24,7 +24,7 @@ concat.test	9	9
 config.test	0	0
 coroutine.test	56	56
 dcall.test	0	0
-dict.test	333	333
+dict.test	336	336
 dstring.test	0	0
 encoding.test	83	83
 env.test	9	9
@@ -36,7 +36,7 @@ execute.test	73	73
 expr-old.test	441	441
 expr.test	14148	14148
 fCmd.test	183	183
-fileName.test	105	105
+fileName.test	116	116
 fileSystem.test	76	76
 fileSystemEncoding.test	0	0
 for-old.test	9	9
@@ -57,7 +57,7 @@ indexObj.test	0	0
 info.test	234	234
 init.test	33	33
 interp.test	279	279
-io.test	423	423
+io.test	434	434
 ioCmd.test	242	242
 ioTrans.test	68	68
 iogt.test	0	0
@@ -65,7 +65,7 @@ join.test	10	10
 lindex.test	81	81
 link.test	0	0
 linsert.test	28	28
-list.test	77	77
+list.test	78	78
 listObj.test	42	42
 llength.test	6	6
 lmap.test	66	66
@@ -83,7 +83,7 @@ mathop.test	348	348
 misc.test	1	1
 msgcat.test	101	101
 namespace-old.test	126	126
-namespace.test	300	300
+namespace.test	302	302
 notify.test	0	0
 nre.test	5	5
 obj.test	3	3
@@ -100,7 +100,7 @@ platform.test	5	5
 proc-old.test	68	68
 proc.test	29	29
 pwd.test	3	3
-reg.test	959	959
+reg.test	965	965
 regexp.test	240	240
 regexpComp.test	179	179
 registry.test	0	0
@@ -115,7 +115,7 @@ set-old.test	151	151
 set.test	63	63
 socket.test	159	159
 source.test	23	23
-split.test	16	16
+split.test	17	17
 stack.test	1	1
 string.test	1248	1248
 stringComp.test	278	278
@@ -127,7 +127,7 @@ tcltest.test	2	2
 thread.test	18	18
 timer.test	54	54
 tm.test	21	21
-trace.test	258	258
+trace.test	259	259
 unixFCmd.test	23	23
 unixFile.test	0	0
 unixForkEvent.test	0	0
@@ -137,9 +137,9 @@ unknown.test	7	7
 unload.test	7	7
 uplevel.test	56	56
 upvar.test	54	54
-utf.test	137	137
-util.test	2130	2130
-var.test	83	83
+utf.test	144	144
+util.test	2146	2146
+var.test	84	84
 while-old.test	15	15
 while.test	46	46
 winConsole.test	0	0
@@ -151,4 +151,4 @@ winPipe.test	0	0
 winTime.test	0	0
 word.test	50	50
 zlib.test	13	13
-total	39738	39738
+total	39819	39819

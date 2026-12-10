@@ -647,7 +647,7 @@ binary.test	binary-13.1	pass	pass
 binary.test	binary-13.10	skip	skip	platform	bigEndian
 binary.test	binary-13.11	pass	pass		
 binary.test	binary-13.12	skip	skip	platform	bigEndian
-binary.test	binary-13.13	fail	fail	bug	code 0/0,2:   ÂÃ¿ \| want: Ã¿Ã¿Ã¿
+binary.test	binary-13.13	pass	pass		
 binary.test	binary-13.14	skip	skip	platform	bigEndian
 binary.test	binary-13.15	pass	pass		
 binary.test	binary-13.16	pass	pass		
@@ -930,8 +930,8 @@ binary.test	binary-4.6	pass	pass
 binary.test	binary-4.7	pass	pass		
 binary.test	binary-4.8	pass	pass		
 binary.test	binary-4.9	pass	pass		
-binary.test	binary-40.3	fail	fail	bug	code 0/0,2: 1 NaN \| want: 1 -NaN*
-binary.test	binary-40.4	fail	fail	bug	code 0/0,2: 1 NaN \| want: 1 -NaN*
+binary.test	binary-40.3	pass	pass		
+binary.test	binary-40.4	pass	pass		
 binary.test	binary-41.1	pass	pass		
 binary.test	binary-41.2	pass	pass		
 binary.test	binary-41.3	pass	pass		
@@ -1031,8 +1031,8 @@ binary.test	binary-51.9	pass	pass
 binary.test	binary-53.1	pass	pass		
 binary.test	binary-53.10	pass	pass		
 binary.test	binary-53.11	pass	pass		
-binary.test	binary-53.12	fail	fail	bug	code 0/0,2: Ã¿Â   \| want: Ã¿Ã¿Ã¿
-binary.test	binary-53.13	fail	fail	bug	code 0/0,2:   ÂÃ¿ \| want: Ã¿Ã¿Ã¿
+binary.test	binary-53.12	pass	pass		
+binary.test	binary-53.13	pass	pass		
 binary.test	binary-53.14	pass	pass		
 binary.test	binary-53.15	pass	pass		
 binary.test	binary-53.16	pass	pass		
@@ -1144,9 +1144,9 @@ binary.test	binary-62.4	pass	pass
 binary.test	binary-62.5	pass	pass		
 binary.test	binary-62.6	pass	pass		
 binary.test	binary-63.1	pass	pass		
-binary.test	binary-63.2	fail	fail	bug	code 0/0,2: 0x7ff0000000000000 \| want: 0xfff0000000000000
-binary.test	binary-63.3	fail	fail	bug	code 1/0,2: expected floating-point number but got "NaN(3123456789aBc)" \| want: 0x7ff3123456789abc
-binary.test	binary-63.4	fail	fail	bug	code 1/0,2: expected floating-point number but got "NaN( 3123456789aBc)" \| want: 0x7ff3123456789abc
+binary.test	binary-63.2	pass	pass		
+binary.test	binary-63.3	pass	pass		
+binary.test	binary-63.4	pass	pass		
 binary.test	binary-63.5	pass	pass		
 binary.test	binary-63.6	pass	pass		
 binary.test	binary-63.7	pass	pass		
@@ -1405,12 +1405,12 @@ chanio.test	chan-io-13.7	skip	skip	internals	testchannel
 chanio.test	chan-io-13.8	pass	pass		
 chanio.test	chan-io-13.9	pass	pass		
 chanio.test	chan-io-14.1	skip	skip	internals	testchannel
-chanio.test	chan-io-14.2	fail	fail	bug	code 0/0,2: {} {} {} \| want: line line none
+chanio.test	chan-io-14.2	pass	pass		
 chanio.test	chan-io-14.3	fail	fail	bug	cleanup: can not find channel named "file217"
 chanio.test	chan-io-14.4	fail	fail	bug	cleanup: can not find channel named "file218"
-chanio.test	chan-io-14.5	fail	fail	bug	code 0/0,2: {can not find channel named "stdin"} {can not find channel named "stdin"} {can not find channel named "stdin"} \| want: {channel "stdin" wasn't opened for writing} {} {can not find chan...
-chanio.test	chan-io-14.6	fail	fail	bug	code 0/0,2: {} {can not find channel named "stdout"} {} \| want: {} {} {can not find channel named "stdout"}
-chanio.test	chan-io-14.7	fail	fail	bug	code 0/0,2: {} {can not find channel named "stderr"} {} \| want: {} {} {can not find channel named "stderr"}
+chanio.test	chan-io-14.5	pass	pass		
+chanio.test	chan-io-14.6	pass	pass		
+chanio.test	chan-io-14.7	pass	pass		
 chanio.test	chan-io-14.8	pass	pass		
 chanio.test	chan-io-14.9	pass	pass		
 chanio.test	chan-io-15.1	skip	skip	tcl	emptyTest
@@ -1738,8 +1738,8 @@ chanio.test	chan-io-50.5	skip	skip	internals	testchannelevent
 chanio.test	chan-io-50.6	skip	skip	internals	testchannelevent
 chanio.test	chan-io-51.1	pass	pass		
 chanio.test	chan-io-52.1	pass	pass		
-chanio.test	chan-io-52.10	fail	fail	bug	code 0/0,2: 3 \| want: 5
-chanio.test	chan-io-52.11	fail	fail	bug	code 0/0,2: 5 \| want: 3
+chanio.test	chan-io-52.10	pass	pass		
+chanio.test	chan-io-52.11	pass	pass		
 chanio.test	chan-io-52.2	pass	pass		
 chanio.test	chan-io-52.3	pass	pass		
 chanio.test	chan-io-52.4	pass	pass		
@@ -1747,7 +1747,7 @@ chanio.test	chan-io-52.5	pass	pass
 chanio.test	chan-io-52.5a	pass	pass		
 chanio.test	chan-io-52.5b	pass	pass		
 chanio.test	chan-io-52.6	pass	pass		
-chanio.test	chan-io-52.7	fail	fail	bug	code 2/0,2: 0 0 \| want: 0 0 ok
+chanio.test	chan-io-52.7	pass	pass		
 chanio.test	chan-io-52.8	pass	pass		
 chanio.test	chan-io-52.9	pass	pass		
 chanio.test	chan-io-53.1	pass	pass		
@@ -1826,7 +1826,7 @@ chanio.test	chan-io-6.7	pass	pass
 chanio.test	chan-io-6.8	pass	pass		
 chanio.test	chan-io-6.9	pass	pass		
 chanio.test	chan-io-60.1	skip	skip	internals	testbytestring
-chanio.test	chan-io-61.1	fail	fail	bug	code 0/0,2: 77 {} 77 \| want: 77 = 23431
+chanio.test	chan-io-61.1	pass	pass		
 chanio.test	chan-io-7.1	pass	pass		
 chanio.test	chan-io-7.2	pass	pass		
 chanio.test	chan-io-7.3	skip	skip	internals	testchannel
@@ -8790,7 +8790,7 @@ clock.test	clock-31.3	skip	skip	platform	win
 clock.test	clock-31.4	skip	skip	platform	win
 clock.test	clock-31.5	skip	skip	platform	win
 clock.test	clock-31.6	skip	skip	platform	win
-clock.test	clock-32.1	fail	fail	bug	code 0/0,2: formatting -6857222400: 1752-247 should be 1752-258 scanning 1752-258: -6857222400 should be -6856272000 formatting -6857136000: 1752-248 sh \| want: 
+clock.test	clock-32.1	pass	pass		
 clock.test	clock-33.1	pass	pass		
 clock.test	clock-33.10	pass	pass		
 clock.test	clock-33.10a	pass	pass		
@@ -9824,9 +9824,9 @@ clock.test	clock-56.4	fail	fail	internals	setup: can't read "::tcl::clock::Zonei
 clock.test	clock-57.1	pass	pass		
 clock.test	clock-57.2	pass	pass		
 clock.test	clock-57.3	pass	pass		
-clock.test	clock-58.1	fail	fail	bug	code 0/0,2:  1872-12-31 converts to 12/31/1872 and should be \u897f\u66a61872\u5e7412\u670831\u65e5 1873-01-01 converts to 01/01/1873 and should be \u66 \| want: 
-clock.test	clock-59.1	fail	fail	bug	code 0/0,2: pzone Z hour 0 ps1 is 946702800 mzone Z ms1 is 946702800 pzone A hour 1 ps1 is 946702800 mzone N ms1 is 946702800 pzone B hour 2 ps1 is 9467 \| want: 
-clock.test	clock-59.2	fail	fail	bug	code 0/0,2: 1 {0 (1700007080 != 1700000000 for 2023-11-15 00:13:20 +02)} 1 {0 (1700007080 != 1700000000 for 2023-11-15 00:13:20 +02)} 1 {0 (1301191080 ! \| want: 1 1 1 1 1 1 1 1 1 1 1 1
+clock.test	clock-58.1	fail	fail	bug	code 0/0,2:  1873-01-01 converts to \u660e\u6cbb6\u5e7401\u670801\u65e5 and should be \u660e\u6cbb06\u5e7401\u670801\u65e5 1912-07-30 converts to \u5927 \| want: 
+clock.test	clock-59.1	pass	pass		
+clock.test	clock-59.2	pass	pass		
 clock.test	clock-6.0	pass	pass		
 clock.test	clock-6.1	pass	pass		
 clock.test	clock-6.10	pass	pass		
@@ -9855,13 +9855,13 @@ clock.test	clock-61.1	pass	pass
 clock.test	clock-61.2	pass	pass		
 clock.test	clock-61.3	pass	pass		
 clock.test	clock-61.4	pass	pass		
-clock.test	clock-62.1	fail	fail	bug	setup: invalid command name "::tcl::clock::ClearCaches"
+clock.test	clock-62.1	pass	pass		
 clock.test	clock-63.1	fail	fail	message	code 1/1: invalid command name "::tcl::clock::ConvertLocalToUTC" \| want: key "localseconds" not found in dictionary
 clock.test	clock-64.1	pass	pass		
 clock.test	clock-64.2	pass	pass		
 clock.test	clock-65.1	pass	pass		
 clock.test	clock-65.2	pass	pass		
-clock.test	clock-66.1	fail	fail	bug	setup: invalid command name "::tcl::clock::ClearCaches"
+clock.test	clock-66.1	pass	pass		
 clock.test	clock-67.1	pass	pass		
 clock.test	clock-67.2	pass	pass		
 clock.test	clock-67.3	pass	pass		
@@ -11937,8 +11937,8 @@ dict.test	dict-20.18	pass	pass
 dict.test	dict-20.19	pass	pass		
 dict.test	dict-20.2	pass	pass		
 dict.test	dict-20.20	pass	pass		
-dict.test	dict-20.21	fail	fail	bug	code 0/0,2: a b c d \| want:  a b c d 
-dict.test	dict-20.22	fail	fail	bug	code 0/0,2: a b c d \| want:  a b c d 
+dict.test	dict-20.21	pass	pass		
+dict.test	dict-20.22	pass	pass		
 dict.test	dict-20.23	pass	pass		
 dict.test	dict-20.24	pass	pass		
 dict.test	dict-20.25	pass	pass		
@@ -11967,7 +11967,7 @@ dict.test	dict-21.7	pass	pass
 dict.test	dict-21.8	pass	pass		
 dict.test	dict-21.9	pass	pass		
 dict.test	dict-22.1	pass	pass		
-dict.test	dict-22.10	fail	fail	bug	code 1/0,2: key "b" not known in dictionary \| want: 0 {}
+dict.test	dict-22.10	pass	pass		
 dict.test	dict-22.11	pass	pass		
 dict.test	dict-22.12	pass	pass		
 dict.test	dict-22.13	pass	pass		
@@ -12268,16 +12268,16 @@ encoding.test	encoding-bug-183a1adcc0-5	skip	skip	internals	testencoding
 env.test	env-1.1	fail	fail	design	code 1/0,2: can't read "env(test)": no such element in array \| want: garbage
 env.test	env-1.2	pass	pass		
 env.test	env-1.3	fail	fail	bug	code 0/0,2: 0 \| want: 1
-env.test	env-2.1	fail	fail	bug	code 0/0,2: HOME=/tmp/ztcl-suite-2944206/28 PWD=/tmp/ztcl-suite-2944206/28 SHLVL=0 \| want: 
-env.test	env-2.2	fail	fail	bug	code 0/0,2: HOME=/tmp/ztcl-suite-2944206/28 PWD=/tmp/ztcl-suite-2944206/28 SHLVL=0 \| want: NAME1=test string
-env.test	env-2.3	fail	fail	bug	code 0/0,2: HOME=/tmp/ztcl-suite-2944206/28 PWD=/tmp/ztcl-suite-2944206/28 SHLVL=0 \| want: NAME1=test string NAME2=more
-env.test	env-2.4	fail	fail	bug	code 0/0,2: HOME=/tmp/ztcl-suite-2944206/28 PWD=/tmp/ztcl-suite-2944206/28 SHLVL=0 \| want: NAME1=test string NAME2=more XYZZY=garbage
+env.test	env-2.1	fail	fail	bug	code 0/0,2: HOME=/tmp/ztcl-suite-3227848/28 PWD=/tmp/ztcl-suite-3227848/28 SHLVL=0 \| want: 
+env.test	env-2.2	fail	fail	bug	code 0/0,2: HOME=/tmp/ztcl-suite-3227848/28 PWD=/tmp/ztcl-suite-3227848/28 SHLVL=0 \| want: NAME1=test string
+env.test	env-2.3	fail	fail	bug	code 0/0,2: HOME=/tmp/ztcl-suite-3227848/28 PWD=/tmp/ztcl-suite-3227848/28 SHLVL=0 \| want: NAME1=test string NAME2=more
+env.test	env-2.4	fail	fail	bug	code 0/0,2: HOME=/tmp/ztcl-suite-3227848/28 PWD=/tmp/ztcl-suite-3227848/28 SHLVL=0 \| want: NAME1=test string NAME2=more XYZZY=garbage
 env.test	env-2.5	skip	skip	platform	win
-env.test	env-3.1	fail	fail	bug	code 0/0,2: HOME=/tmp/ztcl-suite-2944206/28 PWD=/tmp/ztcl-suite-2944206/28 SHLVL=0 \| want: NAME1=test string NAME2=new value XYZZY=garbage
-env.test	env-4.1	fail	fail	bug	code 0/0,2: HOME=/tmp/ztcl-suite-2944206/28 PWD=/tmp/ztcl-suite-2944206/28 SHLVL=0 \| want: NAME1=test string XYZZY=garbage
-env.test	env-4.3	fail	fail	bug	code 0/0,2: HOME=/tmp/ztcl-suite-2944206/28 PWD=/tmp/ztcl-suite-2944206/28 SHLVL=0 \| want: \u00a7=\u00b6
-env.test	env-4.4	fail	fail	bug	code 0/0,2: HOME=/tmp/ztcl-suite-2944206/28 PWD=/tmp/ztcl-suite-2944206/28 SHLVL=0 \| want: \u00a7=\u00a7
-env.test	env-4.5	fail	fail	bug	code 0/0,2: HOME=/tmp/ztcl-suite-2944206/28 PWD=/tmp/ztcl-suite-2944206/28 SHLVL=0 \| want: \u00b6=\u00a7
+env.test	env-3.1	fail	fail	bug	code 0/0,2: HOME=/tmp/ztcl-suite-3227848/28 PWD=/tmp/ztcl-suite-3227848/28 SHLVL=0 \| want: NAME1=test string NAME2=new value XYZZY=garbage
+env.test	env-4.1	fail	fail	bug	code 0/0,2: HOME=/tmp/ztcl-suite-3227848/28 PWD=/tmp/ztcl-suite-3227848/28 SHLVL=0 \| want: NAME1=test string XYZZY=garbage
+env.test	env-4.3	fail	fail	bug	code 0/0,2: HOME=/tmp/ztcl-suite-3227848/28 PWD=/tmp/ztcl-suite-3227848/28 SHLVL=0 \| want: \u00a7=\u00b6
+env.test	env-4.4	fail	fail	bug	code 0/0,2: HOME=/tmp/ztcl-suite-3227848/28 PWD=/tmp/ztcl-suite-3227848/28 SHLVL=0 \| want: \u00a7=\u00a7
+env.test	env-4.5	fail	fail	bug	code 0/0,2: HOME=/tmp/ztcl-suite-3227848/28 PWD=/tmp/ztcl-suite-3227848/28 SHLVL=0 \| want: \u00b6=\u00a7
 env.test	env-5.0	pass	pass		
 env.test	env-5.1	pass	pass		
 env.test	env-5.2	pass	pass		
@@ -27898,23 +27898,23 @@ fileName.test	filename-11.17.5	pass	pass
 fileName.test	filename-11.17.6	pass	pass		
 fileName.test	filename-11.17.7	fail	fail	design	code 1/0,2: could not create new link "link": links are not available in the root folder \| want: globTest/link
 fileName.test	filename-11.17.8	fail	fail	design	code 1/0,2: could not create new link "link": links are not available in the root folder \| want: globTest/link
-fileName.test	filename-11.18	fail	fail	bug	code 0/0,2: globTest/a1 globTest/a2 globTest/a3 globTest/nonexistent {globTest/weird name.c} globTest/x,z1.c globTest/x1.c globTest/y1.c globTest/z1.c \| want: globTest/a1 globTest/a2 globTest/a3 {...
+fileName.test	filename-11.18	pass	pass		
 fileName.test	filename-11.18.1	skip	skip	platform	win
-fileName.test	filename-11.19	fail	fail	bug	code 0/0,2: globTest/a1 globTest/a2 globTest/a3 globTest/nonexistent {globTest/weird name.c} globTest/x,z1.c globTest/x1.c globTest/y1.c globTest/z1.c \| want: globTest/a1 globTest/a2 globTest/a3 {...
+fileName.test	filename-11.19	pass	pass		
 fileName.test	filename-11.19.1	skip	skip	platform	win
 fileName.test	filename-11.2	pass	pass		
-fileName.test	filename-11.20	fail	fail	bug	code 0/0,2: globTest/a1 globTest/a2 globTest/a3 globTest/nonexistent \| want: globTest/a1 globTest/a2 globTest/a3
+fileName.test	filename-11.20	pass	pass		
 fileName.test	filename-11.21	pass	pass		
 fileName.test	filename-11.21.1	pass	pass		
-fileName.test	filename-11.22	fail	fail	bug	code 0/0,2: glob\[\{Test/a1 glob\[\{Test/a2 glob\[\{Test/a3 glob\[\{Test/nonexistent glob\[\{Test/weird\ name.c glob\[\{Test/x,z1.c glob\[\{Test/x1.c gl \| want: glob\[\{Test/a1 glob\[\{Test/a2 glo...
+fileName.test	filename-11.22	pass	pass		
 fileName.test	filename-11.22.1	skip	skip	platform	win
-fileName.test	filename-11.23	fail	fail	bug	code 0/0,2: glob\[\{Test/a1 glob\[\{Test/a2 glob\[\{Test/a3 glob\[\{Test/nonexistent glob\[\{Test/weird\ name.c glob\[\{Test/x,z1.c glob\[\{Test/x1.c gl \| want: glob\[\{Test/a1 glob\[\{Test/a2 glo...
+fileName.test	filename-11.23	pass	pass		
 fileName.test	filename-11.23.1	skip	skip	platform	win
-fileName.test	filename-11.24	fail	fail	bug	code 0/0,2: glob\[\{Test/a1 glob\[\{Test/a2 glob\[\{Test/a3 glob\[\{Test/nonexistent glob\[\{Test/weird\ name.c glob\[\{Test/x,z1.c glob\[\{Test/x1.c gl \| want: glob\[\{Test/a1 glob\[\{Test/a2 glo...
+fileName.test	filename-11.24	pass	pass		
 fileName.test	filename-11.24.1	skip	skip	platform	win
-fileName.test	filename-11.25	fail	fail	bug	code 0/0,2: glob\[\{Test/a1 glob\[\{Test/a2 glob\[\{Test/a3 glob\[\{Test/nonexistent \| want: glob\[\{Test/a1 glob\[\{Test/a2 glob\[\{Test/a3
-fileName.test	filename-11.25.1	fail	fail	bug	code 0/0,2: glob\[\{Test/a1 glob\[\{Test/a2 glob\[\{Test/a3 glob\[\{Test/nonexistent \| want: glob\[\{Test/a1 glob\[\{Test/a2 glob\[\{Test/a3
-fileName.test	filename-11.25.2	fail	fail	bug	code 0/0,2: glob\[\{Test/a1 glob\[\{Test/a2 glob\[\{Test/a3 glob\[\{Test/nonexistent \| want: glob\[\{Test/a1 glob\[\{Test/a2 glob\[\{Test/a3
+fileName.test	filename-11.25	pass	pass		
+fileName.test	filename-11.25.1	pass	pass		
+fileName.test	filename-11.25.2	pass	pass		
 fileName.test	filename-11.26	pass	pass		
 fileName.test	filename-11.27	pass	pass		
 fileName.test	filename-11.28	pass	pass		
@@ -27983,7 +27983,7 @@ fileName.test	filename-13.9	pass	pass
 fileName.test	filename-14.1	pass	pass		
 fileName.test	filename-14.11	pass	pass		
 fileName.test	filename-14.13	pass	pass		
-fileName.test	filename-14.15	fail	fail	bug	code 0/0,2: globTest/a1/ globTest/a2/ globTest/a3/ globTest/nonexistent/ \| want: globTest/a1/ globTest/a2/ globTest/a3/
+fileName.test	filename-14.15	pass	pass		
 fileName.test	filename-14.17	pass	pass		
 fileName.test	filename-14.18	pass	pass		
 fileName.test	filename-14.20	pass	pass		
@@ -28002,7 +28002,7 @@ fileName.test	filename-14.3	pass	pass
 fileName.test	filename-14.30	pass	pass		
 fileName.test	filename-14.31	pass	pass		
 fileName.test	filename-14.5	pass	pass		
-fileName.test	filename-14.7	fail	fail	bug	code 0/0,2: globTest/a1 globTest/a2 globTest/a3 globTest/nonexistent {globTest/weird name.c} globTest/x,z1.c globTest/x1.c globTest/y1.c globTest/z1.c \| want: globTest/a1 globTest/a2 globTest/a3 {...
+fileName.test	filename-14.7	pass	pass		
 fileName.test	filename-14.7.1	skip	skip	platform	win
 fileName.test	filename-14.9	pass	pass		
 fileName.test	filename-15.1	skip	skip	tcl	nonPortable
@@ -31493,7 +31493,7 @@ interp.test	interp-14.6	pass	pass
 interp.test	interp-14.7	pass	pass		
 interp.test	interp-14.8	pass	pass		
 interp.test	interp-14.9	pass	pass		
-interp.test	interp-15.1	fail	fail	bug	code 1/0,2: can not find channel named "stdout" \| want: 1 {can not find channel named "stdout"}
+interp.test	interp-15.1	fail	fail	bug	code 0/0,2: 0 {} \| want: 1 {can not find channel named "stdout"}
 interp.test	interp-15.2	fail	fail	feature	code 1/0,2: bad option "share": must be alias, aliases, bgerror, cancel, children, create, debug, delete, eval, exists, expose, hide, hidden, issafe, in \| want: 
 interp.test	interp-15.3	fail	fail	bug	code 0/0,2: 0 {} \| want: 1 {can not find channel named "stdout"}
 interp.test	interp-15.4	fail	fail	feature	code 1/0,2: bad option "share": must be alias, aliases, bgerror, cancel, children, create, debug, delete, eval, exists, expose, hide, hidden, issafe, in \| want: 
@@ -31731,7 +31731,7 @@ interp.test	interp-34.5	fail	fail	bug	code 0/0,2: 3 7 b \| want: 6 4 b
 interp.test	interp-34.6	fail	fail	bug	code 0/0,2: 3 7 b \| want: 6 4 b
 interp.test	interp-34.7	fail	fail	bug	code 1/0,2: attempt to call eval in deleted interpreter \| want: 4 0
 interp.test	interp-34.8	fail	fail	message	code 1/1: can't wait for variable "x": would wait forever \| want: limit exceeded
-interp.test	interp-34.9	fail	fail	bug	code 0/0,2: 0 {} 10005 \| want: 1 {time limit exceeded} OK
+interp.test	interp-34.9	fail	fail	bug	code 0/0,2: 0 {} 10008 \| want: 1 {time limit exceeded} OK
 interp.test	interp-35.1	pass	pass		
 interp.test	interp-35.10	pass	pass		
 interp.test	interp-35.11	pass	pass		
@@ -31842,12 +31842,12 @@ io.test	io-13.8.2	pass	pass
 io.test	io-13.8.3	pass	pass		
 io.test	io-13.9	pass	pass		
 io.test	io-14.1	skip	skip	internals	testchannel
-io.test	io-14.2	fail	fail	bug	code 0/0,2: {} {} {} \| want: line line none
+io.test	io-14.2	pass	pass		
 io.test	io-14.3	fail	fail	bug	code 1/0,2: child process exited abnormally \| want: { out } {err }
 io.test	io-14.4	fail	fail	bug	code 1/0,2: child process exited abnormally \| want: { close stdin stdout } {stderr }
-io.test	io-14.5	fail	fail	bug	code 0/0,2: {can not find channel named "stdin"} {can not find channel named "stdin"} {can not find channel named "stdin"} \| want: {channel "stdin" wasn't opened for writing} {} {can not find chan...
-io.test	io-14.6	fail	fail	bug	code 0/0,2: {} {can not find channel named "stdout"} {} \| want: {} {} {can not find channel named "stdout"}
-io.test	io-14.7	fail	fail	bug	code 0/0,2: {} {can not find channel named "stderr"} {} \| want: {} {} {can not find channel named "stderr"}
+io.test	io-14.5	pass	pass		
+io.test	io-14.6	pass	pass		
+io.test	io-14.7	pass	pass		
 io.test	io-14.8	pass	pass		
 io.test	io-14.9	pass	pass		
 io.test	io-15.1	skip	skip	tcl	emptyTest
@@ -32190,8 +32190,8 @@ io.test	io-50.5	skip	skip	internals	testchannelevent
 io.test	io-50.6	skip	skip	internals	testchannelevent
 io.test	io-51.1	pass	pass		
 io.test	io-52.1	pass	pass		
-io.test	io-52.10	fail	fail	bug	code 0/0,2: 3 \| want: 5
-io.test	io-52.11	fail	fail	bug	code 0/0,2: 5 \| want: 3
+io.test	io-52.10	pass	pass		
+io.test	io-52.11	pass	pass		
 io.test	io-52.12	pass	pass		
 io.test	io-52.13	pass	pass		
 io.test	io-52.14	pass	pass		
@@ -32210,7 +32210,7 @@ io.test	io-52.5	pass	pass
 io.test	io-52.5a	pass	pass		
 io.test	io-52.5b	pass	pass		
 io.test	io-52.6	pass	pass		
-io.test	io-52.7	fail	fail	bug	code 0/0,2: 0 0 \| want: 0 0 ok
+io.test	io-52.7	pass	pass		
 io.test	io-52.8	pass	pass		
 io.test	io-52.9	pass	pass		
 io.test	io-53.1	pass	pass		
@@ -32218,9 +32218,9 @@ io.test	io-53.10	pass	pass
 io.test	io-53.11	pass	pass		
 io.test	io-53.12	pass	pass		
 io.test	io-53.13	fail	fail	message	code 1/1: FAIL \| want: error reading "*": *
-io.test	io-53.14	fail	fail	bug	code 0/1: 4 \| want: error writing "*": *
-io.test	io-53.15	fail	fail	bug	code 0/0,2: 0 \| want: 100
-io.test	io-53.16	fail	fail	bug	code 0/0,2: 0 \| want: 100
+io.test	io-53.14	fail	fail	message	code 1/1: FAIL \| want: error writing "*": *
+io.test	io-53.15	pass	pass		
+io.test	io-53.16	pass	pass		
 io.test	io-53.17	pass	pass		
 io.test	io-53.2	pass	pass		
 io.test	io-53.3	pass	pass		
@@ -32298,7 +32298,7 @@ io.test	io-6.7	pass	pass
 io.test	io-6.8	pass	pass		
 io.test	io-6.9	pass	pass		
 io.test	io-60.1	skip	skip	internals	testbytestring
-io.test	io-61.1	fail	fail	bug	code 0/0,2: 77 {} 77 \| want: 77 = 23431
+io.test	io-61.1	pass	pass		
 io.test	io-7.1	pass	pass		
 io.test	io-7.2	pass	pass		
 io.test	io-7.3	skip	skip	internals	testchannel
@@ -32620,7 +32620,7 @@ io.test	io-73.4	pass	pass
 io.test	io-73.5	pass	pass		
 io.test	io-74.1	skip	skip	internals	testobj
 io.test	io-75.1	pass	pass		
-io.test	io-75.2	fail	fail	bug	code 0/0,2: A" \| want: A?
+io.test	io-75.2	pass	pass		
 io.test	io-75.3	pass	pass		
 io.test	io-75.4	pass	pass		
 io.test	io-75.5	pass	pass		
@@ -33271,7 +33271,7 @@ list.test	list-1.22	pass	pass
 list.test	list-1.23	pass	pass		
 list.test	list-1.24	pass	pass		
 list.test	list-1.25	pass	pass		
-list.test	list-1.26	fail	fail	bug	code 0/0,2: #\{ #\{ \| want: \#\{ #\{
+list.test	list-1.26	pass	pass		
 list.test	list-1.27	pass	pass		
 list.test	list-1.28	pass	pass		
 list.test	list-1.29	pass	pass		
@@ -36510,7 +36510,7 @@ namespace.test	namespace-10.1	pass	pass
 namespace.test	namespace-10.2	pass	pass		
 namespace.test	namespace-10.3	pass	pass		
 namespace.test	namespace-10.4	pass	pass		
-namespace.test	namespace-10.5	fail	fail	bug	code 0/1:  \| want: *
+namespace.test	namespace-10.5	pass	pass		
 namespace.test	namespace-10.6	pass	pass		
 namespace.test	namespace-10.7	pass	pass		
 namespace.test	namespace-10.8	pass	pass		
@@ -36817,7 +36817,7 @@ namespace.test	namespace-9.5	pass	pass
 namespace.test	namespace-9.6	pass	pass		
 namespace.test	namespace-9.7	pass	pass		
 namespace.test	namespace-9.8	pass	pass		
-namespace.test	namespace-9.9	fail	fail	bug	code 0/1: ::one::cmd \| want: import pattern * would create a loop*
+namespace.test	namespace-9.9	pass	pass		
 notify.test	notify-1.1	skip	skip	internals	testevent
 notify.test	notify-1.2	skip	skip	internals	testevent
 notify.test	notify-1.3	skip	skip	internals	testevent
@@ -39027,11 +39027,11 @@ reg.test	reg-19.5 ARE.compile	fail	fail	feature	code 0/0,2: {} \| want: REG_UUNP
 reg.test	reg-19.5 ARE.execute	pass	pass		
 reg.test	reg-19.5 BRE.compile	fail	fail	feature	code 0/0,2: {} \| want: REG_UUNPORT
 reg.test	reg-19.5 BRE.execute	pass	pass		
-reg.test	reg-2.1.error	fail	fail	bug	code 0/0,2: 0 REG_BADRPT \| want: 1 REG_INVARG
-reg.test	reg-2.2.error	fail	fail	bug	code 0/0,2: 0 REG_BADRPT \| want: 1 REG_INVARG
-reg.test	reg-2.3.error	fail	fail	bug	code 0/0,2: 0 REG_BADRPT \| want: 1 REG_INVARG
-reg.test	reg-2.4.error	fail	fail	bug	code 0/0,2: 0 REG_BADRPT \| want: 1 REG_INVARG
-reg.test	reg-2.5.error	fail	fail	bug	code 0/0,2: 0 REG_BADRPT \| want: 1 REG_INVARG
+reg.test	reg-2.1.error	pass	pass		
+reg.test	reg-2.2.error	pass	pass		
+reg.test	reg-2.3.error	pass	pass		
+reg.test	reg-2.4.error	pass	pass		
+reg.test	reg-2.5.error	pass	pass		
 reg.test	reg-20.1 ARE.error	pass	pass		
 reg.test	reg-20.1 BRE.error	pass	pass		
 reg.test	reg-20.10.error	pass	pass		
@@ -39422,7 +39422,7 @@ reg.test	reg-30.6 BRE.execute	pass	pass
 reg.test	reg-30.7.compile	pass	pass		
 reg.test	reg-30.7.execute	pass	pass		
 reg.test	reg-30.8.compile	pass	pass		
-reg.test	reg-30.8.execute	fail	fail	bug	code 0/0,2: 1 \| want: 0
+reg.test	reg-30.8.execute	pass	pass		
 reg.test	reg-30.9.compile	pass	pass		
 reg.test	reg-30.9.execute	pass	pass		
 reg.test	reg-31.1	pass	pass		
@@ -41081,7 +41081,7 @@ split.test	split-1.11	pass	pass
 split.test	split-1.12	pass	pass		
 split.test	split-1.13	pass	pass		
 split.test	split-1.14	pass	pass		
-split.test	split-1.15	fail	fail	bug	code 0/0,2: a ï¿½ \| want: a ð© b
+split.test	split-1.15	pass	pass		
 split.test	split-1.2	pass	pass		
 split.test	split-1.3	pass	pass		
 split.test	split-1.4	pass	pass		
@@ -43229,7 +43229,7 @@ trace.test	trace-17.3	pass	pass
 trace.test	trace-18.1	pass	pass		
 trace.test	trace-18.2	pass	pass		
 trace.test	trace-18.3	pass	pass		
-trace.test	trace-18.4	fail	fail	bug	code 0/0,2:  \| want: 1110
+trace.test	trace-18.4	pass	pass		
 trace.test	trace-19.0.1	pass	pass		
 trace.test	trace-19.0.2	pass	pass		
 trace.test	trace-19.1	pass	pass		
@@ -43451,7 +43451,7 @@ unixFile.test	unixFile-1.6	skip	skip	internals	testfindexecutable
 unixFile.test	unixFile-1.7	skip	skip	internals	testfindexecutable
 unixForkEvent.test	unixforkevent-1.1	skip	skip	internals	testfork
 unixInit.test	unixInit-1.1	pass	pass		
-unixInit.test	unixInit-1.2	fail	fail	bug	code 0/0,2: Expected: '127.0.0.1 localhost 40839', Got '' \| want: OK
+unixInit.test	unixInit-1.2	fail	fail	bug	code 0/0,2: Expected: '127.0.0.1 localhost 46559', Got '' \| want: OK
 unixInit.test	unixInit-3.1	pass	pass		
 unixInit.test	unixInit-3.2	fail	fail	bug	code 0/0,2: 1 \| want: 0
 unixInit.test	unixInit-4.1	pass	pass		
@@ -43684,7 +43684,7 @@ utf.test	utf-10.41	pass	pass
 utf.test	utf-10.42	pass	pass		
 utf.test	utf-10.43	pass	pass		
 utf.test	utf-10.44	skip	skip	tcl	pre388
-utf.test	utf-10.45	fail	fail	bug	code 0/0,2: 225 \| want: 60
+utf.test	utf-10.45	pass	pass		
 utf.test	utf-10.46	pass	pass		
 utf.test	utf-10.47	pass	pass		
 utf.test	utf-10.48	pass	pass		
@@ -43696,14 +43696,14 @@ utf.test	utf-10.52	pass	pass
 utf.test	utf-10.53	pass	pass		
 utf.test	utf-10.54	pass	pass		
 utf.test	utf-10.55	pass	pass		
-utf.test	utf-10.56	fail	fail	bug	code 0/0,2: 65533 \| want: 69632
-utf.test	utf-10.57	fail	fail	bug	code 0/0,2: 65533 \| want: 69632
-utf.test	utf-10.58	fail	fail	bug	code 0/0,2: 65533 \| want: 69632
+utf.test	utf-10.56	pass	pass		
+utf.test	utf-10.57	pass	pass		
+utf.test	utf-10.58	pass	pass		
 utf.test	utf-10.59	pass	pass		
 utf.test	utf-10.6	skip	skip	internals	testbytestring
-utf.test	utf-10.60	fail	fail	bug	code 0/0,2: 65533 \| want: 1114111
-utf.test	utf-10.61	fail	fail	bug	code 0/0,2: 65533 \| want: 1114111
-utf.test	utf-10.62	fail	fail	bug	code 0/0,2: 65533 \| want: 1048575
+utf.test	utf-10.60	pass	pass		
+utf.test	utf-10.61	pass	pass		
+utf.test	utf-10.62	pass	pass		
 utf.test	utf-10.7	skip	skip	internals	testbytestring
 utf.test	utf-10.8	pass	pass		
 utf.test	utf-10.9	pass	pass		
@@ -44389,8 +44389,8 @@ util.test	util-13.96	skip	skip	internals	testdoubledigits
 util.test	util-13.97	skip	skip	internals	testdoubledigits
 util.test	util-13.98	skip	skip	internals	testdoubledigits
 util.test	util-13.99	skip	skip	internals	testdoubledigits
-util.test	util-14.1	fail	fail	bug	code 0/0,2: NaN \| want: -NaN
-util.test	util-14.2	fail	fail	bug	code 0/0,2: NaN \| want: -NaN(3456789abcdef)
+util.test	util-14.1	pass	pass		
+util.test	util-14.2	fail	fail	bug	code 0/0,2: -NaN \| want: -NaN(3456789abcdef)
 util.test	util-15.1	pass	pass		
 util.test	util-15.2	pass	pass		
 util.test	util-15.3	pass	pass		
@@ -46258,17 +46258,17 @@ util.test	util-18.5	skip	skip	internals	testprint
 util.test	util-18.6	skip	skip	internals	testprint
 util.test	util-2.1	pass	pass		
 util.test	util-2.2	pass	pass		
-util.test	util-3.1	fail	fail	bug	code 0/0,2: #\ \\\{\ \\ 1 \| want: \#\ \\\{\ \\ 1
+util.test	util-3.1	pass	pass		
 util.test	util-3.2	pass	pass		
-util.test	util-3.3	fail	fail	bug	code 0/0,2: #\{ # a \| want: \#\{ # a
+util.test	util-3.3	pass	pass		
 util.test	util-3.4	pass	pass		
 util.test	util-3.4.1	pass	pass		
 util.test	util-3.5	pass	pass		
-util.test	util-3.5.1	fail	fail	bug	code 0/0,2:  \| want: #
+util.test	util-3.5.1	pass	pass		
 util.test	util-3.6	pass	pass		
-util.test	util-4.1	fail	fail	bug	code 0/0,2: a b\ c \| want: a b\  c
-util.test	util-4.2	fail	fail	bug	code 0/0,2: a b\ c \| want: a b\  c
-util.test	util-4.3	fail	fail	bug	code 0/0,2: a b\\ c \| want: a b\\  c
+util.test	util-4.1	pass	pass		
+util.test	util-4.2	pass	pass		
+util.test	util-4.3	pass	pass		
 util.test	util-4.4	pass	pass		
 util.test	util-4.5	pass	pass		
 util.test	util-4.6	pass	pass		
@@ -46308,11 +46308,11 @@ util.test	util-5.37	pass	pass
 util.test	util-5.38	pass	pass		
 util.test	util-5.39	pass	pass		
 util.test	util-5.4	pass	pass		
-util.test	util-5.40	fail	fail	bug	code 0/0,2: 1 \| want: 0
-util.test	util-5.41	fail	fail	bug	code 0/0,2: 0 \| want: 1
+util.test	util-5.40	pass	pass		
+util.test	util-5.41	pass	pass		
 util.test	util-5.42	pass	pass		
-util.test	util-5.43	fail	fail	bug	code 0/0,2: 0 \| want: 1
-util.test	util-5.44	fail	fail	bug	code 0/0,2: 0 \| want: 1
+util.test	util-5.43	pass	pass		
+util.test	util-5.44	pass	pass		
 util.test	util-5.45	pass	pass		
 util.test	util-5.46	pass	pass		
 util.test	util-5.47	pass	pass		
@@ -46333,8 +46333,8 @@ util.test	util-6.4	pass	pass
 util.test	util-6.5	pass	pass		
 util.test	util-6.6	pass	pass		
 util.test	util-7.1	pass	pass		
-util.test	util-7.2	fail	fail	bug	code 0/0,2: 0 12 \| want: 12 6
-util.test	util-7.3	fail	fail	bug	code 0/0,2: {0 8} 12 \| want: {1 {can't set "tcl_precision": can't modify precision from a safe interpreter}} 12
+util.test	util-7.2	pass	pass		
+util.test	util-7.3	pass	pass		
 util.test	util-7.4	pass	pass		
 util.test	util-8.1	pass	pass		
 util.test	util-8.10	skip	skip	internals	testdstring
@@ -46370,8 +46370,8 @@ util.test	util-9.17	pass	pass
 util.test	util-9.18	pass	pass		
 util.test	util-9.19	pass	pass		
 util.test	util-9.2.0	pass	pass		
-util.test	util-9.2.1	fail	fail	bug	code 0/1: d \| want: *
-util.test	util-9.2.2	fail	fail	bug	code 0/1: d \| want: *
+util.test	util-9.2.1	pass	pass		
+util.test	util-9.2.2	pass	pass		
 util.test	util-9.20	pass	pass		
 util.test	util-9.21	pass	pass		
 util.test	util-9.22	pass	pass		
@@ -46401,7 +46401,7 @@ util.test	util-9.43	pass	pass
 util.test	util-9.44	pass	pass		
 util.test	util-9.5.0	pass	pass		
 util.test	util-9.5.1	pass	pass		
-util.test	util-9.5.2	fail	fail	bug	code 0/1: c \| want: *
+util.test	util-9.5.2	pass	pass		
 util.test	util-9.6	pass	pass		
 util.test	util-9.7	pass	pass		
 util.test	util-9.8	pass	pass		
@@ -46503,7 +46503,7 @@ var.test	var-7.7	pass	pass
 var.test	var-7.8	pass	pass		
 var.test	var-7.9	fail	fail	bug	code 0/0,2: ::test_ns_var2::x 1 0 0 {1 {can't read "test_ns_var2::y": no such variable}} ::test_ns_var2::x 0 0 hello 1 0 {0 {}} ::test_ns_var2::x 0 0 {1 \| want: {::test_ns_var2::x ::test_ns_var2::...
 var.test	var-8.1	pass	pass		
-var.test	var-8.2	fail	fail	bug	code 0/0,2: {} {} \| want: {} {::test_ns_var::v {} unset}
+var.test	var-8.2	pass	pass		
 var.test	var-8.3	skip	skip	design	memory
 var.test	var-9.1	skip	skip	internals	testsetnoerr
 var.test	var-9.10	skip	skip	internals	testsetnoerr
