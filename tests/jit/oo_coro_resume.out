@@ -1,0 +1,5 @@
+a: OBJ Work
+a inner: Inner ::W OBJ Work
+b: OBJ Work
+b inner: Inner ::W OBJ Work
+Run

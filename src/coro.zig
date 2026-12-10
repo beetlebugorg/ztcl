@@ -56,6 +56,9 @@ const Saved = struct {
     /// The levels of `info frame` of the coroutine. While it runs, the
     /// levels of the resumer.
     levels: ?*interp.Level = null,
+    /// The calls of methods of the coroutine (`it.oo_calls`). While it
+    /// runs, the calls of the resumer.
+    oo_calls: std.ArrayList(*anyopaque) = .empty,
 };
 
 pub const Coro = struct {
@@ -293,6 +296,7 @@ fn exchange(it: *Interp, s: *Saved) void {
     std.mem.swap(usize, &it.max_native, &s.max_native);
     std.mem.swap(usize, &it.word_chunk, &s.word_chunk);
     std.mem.swap(?*interp.Level, &it.levels, &s.levels);
+    std.mem.swap(std.ArrayList(*anyopaque), &it.oo_calls, &s.oo_calls);
 }
 
 /// The depth of `it` from the base of the running coroutine: a resume
