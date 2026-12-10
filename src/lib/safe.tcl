@@ -10,8 +10,9 @@
 # against the access path before it reads a file. The state of a child
 # is the array ::safe::S<child>.
 #
-# A safe child of ztcl has no hidden commands, so the source alias
-# reads the file here and evaluates the text in the child. The child
+# A safe child of ztcl has a hidden source only when its parent has
+# the capability file, so the source alias reads the file here and
+# evaluates the text in the child. The child
 # has the small package command, which runs no ifneeded script.
 # Copyright (c) 2026 Jeremy Collins
 # SPDX-License-Identifier: BSD-2-Clause

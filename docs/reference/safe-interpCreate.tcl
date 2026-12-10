@@ -29,7 +29,7 @@ command safe::interpCreate {
     returns {The name of the new child.}
     names {safe::interpInit safe::interpConfigure safe::interpDelete safe::interpAddToAccessPath safe::interpFindInAccessPath safe::setLogCmd}
     see {{interp create} {interp alias} source tcl::OptProc}
-    difference {A safe child of ztcl has no hidden commands, so the source alias reads the file in the parent and evaluates its text in the child. The child has the small `package` command, which loads the built-in modules and runs no `ifneeded` script.}
+    difference {A safe child of ztcl has a hidden `source` only when its parent has the capability `file`, so the source alias reads the file in the parent and evaluates its text in the child. The child has the small `package` command, which loads the built-in modules and runs no `ifneeded` script.}
     argument CHILD {
         type {interpreter path}
         optional
@@ -68,7 +68,7 @@ command safe::interpCreate {
         type boolean
         default 0
         summary {Says if the child can load packages into its own children.}
-        description {The value is a flag of the state of the child, which `safe::interpConfigure` gives. A safe child of ztcl has no `interp`, so the flag changes no command.}
+        description {The value is a flag of the state of the child, which `safe::interpConfigure` gives. A safe child of ztcl has no visible `interp`, so the flag changes no command.}
         example {safe::interpConfigure [safe::interpCreate -nested 1] -nested} {-nested 1}
         error {safe::interpCreate -nested maybe} {bad value "maybe" for parameter
     -nested boolean (false) nested loading} NONE

@@ -237,8 +237,17 @@ fn create(it: *Interp, name: []const u8, safe: bool, ver: interp.TclVersion) Err
         try child.allow((if (child.fs_ok()) it.capabilities else it.capabilities & ~@as(u32, 8 | 16)) & no_thread);
     }
     // A safe child has the event loop of its parent. A timer reaches
-    // no host data.
-    if (child.is_safe) try child.allow(it.capabilities & @backingInt(interp.Capability.event));
+    // no host data. It gets each other capability of its parent as
+    // hidden commands, as Tcl hides `exec`, `open`, and `file` in a safe
+    // interpreter. A capability that the parent lacks gives no command,
+    // not even a hidden one.
+    if (child.is_safe) {
+        const event = @backingInt(interp.Capability.event);
+        const reach = it.capabilities | it.hidden_caps;
+        try child.allow(reach & event);
+        const no = event | @backingInt(interp.Capability.thread) | @backingInt(interp.Capability.vm);
+        try hideCaps(it, child, reach & ~@as(u32, no));
+    }
     const c = try a.create(Child);
     c.* = .{ .name = try a.dupe(u8, name), .it = child };
     try it.children.put(a, c.name, c);
@@ -247,6 +256,74 @@ fn create(it: *Interp, name: []const u8, safe: bool, ver: interp.TclVersion) Err
     try it.commands.put(a, c.name, cmd);
     it.epoch += 1;
     return child;
+}
+
+/// Gives the safe interpreter `child` the commands of the capabilities
+/// `bits`, each one hidden. One capability at a time, the commands that
+/// `allow` adds move to the hidden table, with the bits that the call
+/// added in `needs`. The bits leave the capabilities of the child, so no
+/// visible command gets them: `hidden_caps` keeps them. A command of a
+/// namespace gets the token of Tcl, `tcl:file:atime` for
+/// `::tcl::file::atime`. A command that the child had stays as it was,
+/// and a global variable that a capability made goes (`env`,
+/// `auto_path`).
+fn hideCaps(parent: *Interp, child: *Interp, bits: u32) Error!void {
+    if (bits == 0) return;
+    const a = child.alloc();
+    const file_bits = @backingInt(interp.Capability.file) | @backingInt(interp.Capability.channels);
+    if (comptime @import("fsroot.zig").files) {
+        if (bits & file_bits != 0 and parent.fs_ok()) {
+            try @import("fsroot.zig").shareRoot(parent, child);
+            child.fs.cwd = try a.dupe(u8, parent.fs.cwd);
+            child.fs.path = try a.dupe(u8, parent.fs.path);
+        }
+    }
+    const saved_result = child.result;
+    defer child.result = saved_result;
+    const vars_before = child.eval("info vars ::*") catch Value.empty;
+    const old_vars = try child.list(vars_before);
+    var before: std.StringHashMapUnmanaged(*interp.Command) = .empty;
+    var rest = bits;
+    while (rest != 0) {
+        const bit = rest & (~rest +% 1);
+        rest &= ~bit;
+        before.clearRetainingCapacity();
+        var iter = child.commands.iterator();
+        while (iter.next()) |e| try before.put(a, e.key_ptr.*, e.value_ptr.*);
+        const caps = child.capabilities;
+        try child.allow(bit);
+        const got = child.capabilities & ~caps;
+        child.capabilities = caps;
+        child.hidden_caps |= got;
+        var moved: std.ArrayList([]const u8) = .empty;
+        var now = child.commands.iterator();
+        while (now.next()) |e| {
+            if (before.get(e.key_ptr.*)) |was| {
+                if (was != e.value_ptr.*) e.value_ptr.* = was;
+            } else try moved.append(a, e.key_ptr.*);
+        }
+        for (moved.items) |key| {
+            const kv = child.commands.fetchRemove(key) orelse continue;
+            kv.value.needs |= got;
+            const token = try std.mem.replaceOwned(u8, a, std.mem.trimStart(u8, key, ":"), "::", ":");
+            try child.hidden.put(a, token, kv.value);
+            @import("builtinens.zig").noteHidden(child, kv.value, true);
+        }
+    }
+    child.epoch += 1;
+    // The variables that the capabilities made go.
+    const vars_after = child.eval("info vars ::*") catch Value.empty;
+    for (try child.list(vars_after)) |v| {
+        const n = try child.str(v);
+        var old = false;
+        for (old_vars) |o| {
+            if (eql(try child.str(o), n)) old = true;
+        }
+        if (!old) {
+            const words = [_]Value{ .{ .str = "unset" }, .{ .str = "-nocomplain" }, v };
+            _ = child.callWords(&words) catch {};
+        }
+    }
 }
 
 fn inTree(top: *const Interp, x: *const Interp) bool {
@@ -596,6 +673,14 @@ pub fn aliasOf(src: *Interp, name_in: []const u8) Error!?struct { target: *Inter
     return .{ .target = al.target, .words = al.words };
 }
 
+/// The target interpreter and the words of the alias command `c`, or
+/// null when `c` is no alias (`captree_tests.zig`).
+pub fn aliasOfCommand(c: *const interp.Command) ?struct { target: *Interp, words: []const Value } {
+    if (c.impl != .native or c.impl.native != &aliasCall) return null;
+    const al: *Alias = @ptrCast(@alignCast(c.ctx.?));
+    return .{ .target = al.target, .words = al.words };
+}
+
 fn aliasNames(it: *Interp, src: *Interp) Error!Value {
     var out: std.ArrayList(Value) = .empty;
     try cmds.chargeEntries(it, src.commands.count());
@@ -627,6 +712,9 @@ pub fn hideCmd(it: *Interp, target: *Interp, name: []const u8, as: []const u8) E
 pub fn exposeCmd(it: *Interp, target: *Interp, name: []const u8, as: []const u8) Error!Value {
     const kv = target.hidden.fetchRemove(name) orelse return it.fail("unknown hidden command \"{s}\"", .{name});
     try target.commands.put(target.alloc(), try target.alloc().dupe(u8, as), kv.value);
+    // An exposed command of a capability gives the child that
+    // capability, a subset of the capabilities of its parent.
+    target.capabilities |= kv.value.needs;
     @import("builtinens.zig").noteHidden(target, kv.value, false);
     target.epoch += 1;
     return Value.empty;
@@ -667,6 +755,10 @@ fn invokeHidden(it: *Interp, target: *Interp, all: []const Value, who: ?[]const 
     const c = target.hidden.get(name) orelse return it.failCode(try std.fmt.allocPrint(it.alloc(), "TCL LOOKUP HIDDENTOKEN {s}", .{name}), "invalid hidden command name \"{s}\"", .{name});
     const argv = try target.alloc().alloc(Value, words.len);
     for (words, argv) |v, *o| o.* = try carry(it, target, v);
+    // The command has the capabilities that it needs while it runs.
+    const caps = target.capabilities;
+    target.capabilities |= c.needs;
+    defer target.capabilities = caps;
     if (target == it) return callHidden(target, c, argv, global, space);
     const s = enter(it, target);
     const r = callHidden(target, c, argv, global, space);
