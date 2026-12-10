@@ -1147,6 +1147,17 @@ test "file and channels cannot leave the root folder" {
     try std.testing.expectEqualStrings("hidden", buf[0..n]);
     try std.testing.expectEqual(linux.E.NOENT, linux.errno(linux.openat(base, "made", .{}, 0)));
     try std.testing.expectEqualStrings("ok", try it.str(try it.eval("set f [open sub/a.txt w]; puts $f ok; close $f; set f [open sub/a.txt]; set l [gets $f]; close $f; set l")));
+    // /dev/null is the null device below the root too, as in Tcl; no
+    // other name of /dev is there.
+    if (@import("builtin").os.tag != .windows) {
+        try std.testing.expectEqualStrings("characterSpecial |", try it.str(try it.eval("set f [open /dev/null r+]; puts $f x; flush $f; set d [read $f]; close $f; list [file type /dev/null] |$d")));
+        for ([_][]const u8{ "open /dev/zero", "open /dev/../secret", "open dev/null/x", "glob -directory /dev *" }) |script| {
+            if (it.eval(script)) |_| {
+                std.debug.print("escaped: {s}\n", .{script});
+                return error.TestUnexpectedResult;
+            } else |e| try std.testing.expectEqual(error.TclError, e);
+        }
+    }
 }
 
 test "the parent of a path refuses a last name that is not a plain entry" {
