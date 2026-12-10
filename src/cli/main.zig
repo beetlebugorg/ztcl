@@ -670,40 +670,42 @@ fn runTclsh(it: *tcl.Interp, out: *Io.Writer, words: []const []const u8, root: ?
     try it.register("exit", cmdExit);
     if (tclsh_name) try tclshSetup(it);
     const a = it.alloc();
+    // The words of tclsh: ?-encoding NAME? ?FILE ARG ...?. When the first
+    // word starts with `-`, there is no script file, and each word is in
+    // argv (Tcl_Main-1.2); `-encoding` has no short form (Tcl_Main-1.9).
+    var file: ?[]const u8 = null;
+    var enc: []const u8 = "";
+    var rest = words;
+    if (words.len >= 3 and std.mem.eql(u8, words[0], "-encoding")) {
+        enc = words[1];
+        file = words[2];
+        rest = words[3..];
+    } else if (words.len >= 1 and !std.mem.startsWith(u8, words[0], "-")) {
+        file = words[0];
+        rest = words[1..];
+    }
     var list: std.ArrayList(tcl.Value) = .empty;
-    if (words.len > 1) for (words[1..]) |w| try list.append(a, .{ .str = w });
+    for (rest) |w| try list.append(a, .{ .str = w });
     try it.setVar("argv", try tcl.value.wrapList(a, list.items));
     try it.setVar("argc", .{ .int = @intCast(list.items.len) });
-    try it.setVar("argv0", .{ .str = if (words.len > 0) words[0] else "tclsh" });
+    try it.setVar("argv0", .{ .str = file orelse if (it.exe_name.len > 0) it.exe_name else "tclsh" });
     try it.setVar("tcl_interactive", .{ .int = 0 });
-    const script: []const u8 = if (words.len > 0)
-        try std.fmt.allocPrint(a, "source {s}", .{try it.str(try tcl.value.newList(a, &.{.{ .str = words[0] }}))})
-    else
-        // The commands of stdin, one complete command at a time.
-        \\apply {{} {
-        \\    set cmd {}
-        \\    while {[gets stdin line] >= 0} {
-        \\        append cmd $line \n
-        \\        if {![info complete $cmd]} continue
-        \\        set now $cmd
-        \\        set cmd {}
-        \\        if {[catch {uplevel #0 $now} msg]} { puts stderr $msg }
-        \\    }
-        \\    if {$cmd ne {}} { catch {uplevel #0 $cmd} }
-        \\}}
-    ;
-    if (words.len > 0 and (!channels or tclsh_name)) {
+    // The script file, or the loop of the commands of stdin (tclsh.tcl).
+    const loop = std.mem.trimEnd(u8, @embedFile("tclsh.tcl"), " \r\n");
+    const loop_args = try it.str(try tcl.value.newList(a, &.{ .{ .str = file orelse "" }, .{ .str = enc } }));
+    const script = try std.fmt.allocPrint(a, "{s} {s}", .{ loop, loop_args });
+    if (file != null and (!channels or (tclsh_name and enc.len == 0))) {
         // A script that cannot be read gives the message of tclsh and the
         // exit code 1.
-        const text = host.read(words[0], a) catch |e| {
+        const text = host.read(file.?, a) catch |e| {
             const why = if (e == error.FileNotFound) "no such file or directory" else @errorName(e);
-            const msg = try std.fmt.allocPrint(a, "couldn't read file \"{s}\": {s}\n", .{ words[0], why });
+            const msg = try std.fmt.allocPrint(a, "couldn't read file \"{s}\": {s}\n", .{ file.?, why });
             if (comptime chan_ok) {
                 _ = tcl.sys.write(2, msg);
             } else out.writeAll(msg) catch {};
             leave(it, 1);
         };
-        it.script_name = words[0];
+        it.script_name = file.?;
         _ = it.evalFile(text) catch |e| {
             // The `ztcl` program as tclsh (a name of tclsh, or --tclsh) prints the
             // trace of the error and the line of the file, as tclsh does
@@ -722,7 +724,7 @@ fn runTclsh(it: *tcl.Interp, out: *Io.Writer, words: []const []const u8, root: ?
                         _ = tcl.sys.write(2, "\n");
                     }
                 }
-                traceOut(it, words[0], msg);
+                traceOut(it, file.?, msg);
                 leave(it, 1);
             }
             return tclshError(it, e);

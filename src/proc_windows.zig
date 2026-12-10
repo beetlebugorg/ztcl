@@ -143,6 +143,9 @@ extern "kernel32" fn TerminateJobObject(job: HANDLE, code: u32) callconv(.winapi
 extern "kernel32" fn TerminateProcess(proc: HANDLE, code: u32) callconv(.winapi) BOOL;
 extern "kernel32" fn ResumeThread(h: HANDLE) callconv(.winapi) DWORD;
 extern "kernel32" fn CloseHandle(h: HANDLE) callconv(.winapi) BOOL;
+extern "kernel32" fn GetCurrentProcess() callconv(.winapi) HANDLE;
+extern "kernel32" fn DuplicateHandle(src_proc: HANDLE, src: HANDLE, dst_proc: HANDLE, dst: *HANDLE, access: DWORD, inherit: BOOL, options: DWORD) callconv(.winapi) BOOL;
+const DUPLICATE_SAME_ACCESS: DWORD = 2;
 extern "kernel32" fn WaitForSingleObject(h: HANDLE, ms: DWORD) callconv(.winapi) DWORD;
 extern "kernel32" fn GetExitCodeProcess(h: HANDLE, code: *DWORD) callconv(.winapi) BOOL;
 extern "kernel32" fn GetCurrentProcessId() callconv(.winapi) DWORD;
@@ -714,10 +717,22 @@ fn spawn(it: *Interp, job: HANDLE, prog: []const u8, words: []const []const u8, 
     var argv = try a.dupe([]const u8, words);
     argv[0] = prog;
     const line = try wide(a, try commandLine(a, argv));
+    // stderr on the handle of stdout (`2>@1`, `>&`) gets a handle of its
+    // own, as in tclsh: a child that closes one of them keeps the other
+    // (Tcl_Main-5.7).
+    var err_dup: ?HANDLE = null;
+    defer if (err_dup) |h| {
+        _ = CloseHandle(h);
+    };
+    if (herr == hout or herr == hin) {
+        var h: HANDLE = undefined;
+        if (DuplicateHandle(GetCurrentProcess(), herr, GetCurrentProcess(), &h, 0, 0, DUPLICATE_SAME_ACCESS) != 0) err_dup = h;
+    }
+    const herr_own = err_dup orelse herr;
     // The handle list has no repeat.
     var list: [3]HANDLE = undefined;
     var n: usize = 0;
-    for ([_]HANDLE{ hin, hout, herr }) |h| {
+    for ([_]HANDLE{ hin, hout, herr_own }) |h| {
         if (std.mem.indexOfScalar(HANDLE, list[0..n], h) == null) {
             list[n] = h;
             n += 1;
@@ -733,7 +748,7 @@ fn spawn(it: *Interp, job: HANDLE, prog: []const u8, words: []const []const u8, 
     if (InitializeProcThreadAttributeList(attrs.ptr, 1, 0, &size) == 0) return posix(it, lastErrno(), "couldn't start a process: ");
     defer DeleteProcThreadAttributeList(attrs.ptr);
     if (UpdateProcThreadAttribute(attrs.ptr, 0, PROC_THREAD_ATTRIBUTE_HANDLE_LIST, @ptrCast(&list), n * @sizeOf(HANDLE), null, null) == 0) return posix(it, lastErrno(), "couldn't start a process: ");
-    var si: STARTUPINFOEXW = .{ .info = .{ .cb = @sizeOf(STARTUPINFOEXW), .dwFlags = STARTF_USESTDHANDLES, .hStdInput = hin, .hStdOutput = hout, .hStdError = herr }, .attrs = attrs.ptr };
+    var si: STARTUPINFOEXW = .{ .info = .{ .cb = @sizeOf(STARTUPINFOEXW), .dwFlags = STARTF_USESTDHANDLES, .hStdInput = hin, .hStdOutput = hout, .hStdError = herr_own }, .attrs = attrs.ptr };
     var pi: PROCESS_INFORMATION = undefined;
     var flags: DWORD = CREATE_SUSPENDED | CREATE_UNICODE_ENVIRONMENT | EXTENDED_STARTUPINFO_PRESENT;
     if (GetConsoleWindow() == null) flags |= CREATE_NO_WINDOW;
