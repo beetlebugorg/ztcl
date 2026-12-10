@@ -1345,7 +1345,10 @@ test "damaged content gives items or none, and no crash" {
 
 /// A PDF of the objects 1 to n, with a stream for each object that has
 /// data.
-fn pdfOf(a: std.mem.Allocator, objs: []const struct { dict: []const u8, data: ?[]const u8 = null }) ![]u8 {
+/// One object of a file of `pdfOf`: a dictionary, or a stream with data.
+const TestObj = struct { dict: []const u8, data: ?[]const u8 = null };
+
+fn pdfOf(a: std.mem.Allocator, objs: []const TestObj) ![]u8 {
     var b: std.ArrayList(u8) = .empty;
     try b.appendSlice(a, "%PDF-1.7\n");
     const offs = try a.alloc(usize, objs.len);
@@ -1495,6 +1498,38 @@ test "soft masks, transparency groups, and tiling patterns (#1993)" {
     // pattern with the same color is the same cell.
     try testing.expectEqual(@as(u32, 1), l.items[7].smask);
     try testing.expectEqual(@as(u32, 3), l.items[8].kind.pattern);
+}
+
+test "a visibility expression of shared references ends in its budget (#1993)" {
+    var arena = std.heap.ArenaAllocator.init(testing.allocator);
+    defer arena.deinit();
+    const a = arena.allocator();
+    // Objects 7 to 26 are each [/And] of 100 references to the next one,
+    // and the last one names the group that is off: 100^20 steps in full.
+    var objs: std.ArrayList(TestObj) = .empty;
+    try objs.appendSlice(a, &.{
+        .{ .dict = "<< /Type /Catalog /Pages 2 0 R /OCProperties << /OCGs [5 0 R] /D << /OFF [5 0 R] >> >> >>" },
+        .{ .dict = "<< /Type /Pages /Kids [3 0 R] /Count 1 >>" },
+        .{ .dict = "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 300 300] /Contents 4 0 R /Resources << /Properties << /M 6 0 R >> >> >>" },
+        .{ .dict = "", .data = "/OC /M BDC 0 0 1 1 re f EMC" },
+        .{ .dict = "<< /Type /OCG /Name (off) >>" },
+        .{ .dict = "<< /Type /OCMD /OCGs 5 0 R /VE 7 0 R >>" },
+    });
+    for (7..27) |k| {
+        var b: std.ArrayList(u8) = .empty;
+        try b.appendSlice(a, "[/And");
+        const next = if (k == 26) 5 else k + 1;
+        for (0..100) |_| try b.print(a, " {d} 0 R", .{next});
+        try b.append(a, ']');
+        try objs.append(a, .{ .dict = b.items });
+    }
+    const data = try pdfOf(a, objs.items);
+    const d = try Document.open(testing.allocator, data, .{});
+    defer d.deinit();
+    var cache: std.AutoHashMapUnmanaged(u32, *fonts.Font) = .empty;
+    const l = try page(d, d.arena(), 0, &cache, false);
+    // Past the budget the content is visible.
+    try testing.expectEqual(@as(usize, 1), l.items.len);
 }
 
 test "optional content of the default configuration (#1993)" {
