@@ -5259,3 +5259,15 @@ test "on_deinit runs once when a child is deleted" {
     _ = try it.eval("interp create d; interp create {d e}");
     it.children.get("d").?.it.children.get("e").?.it.on_deinit = seeDeinit;
 }
+
+test "a name with three leading colons is the global variable without the first colon" {
+    var it: tcl.Interp = undefined;
+    try it.init(std.testing.allocator);
+    defer it.deinit();
+    it.compute_limit = 10_000_000;
+    _ = try it.eval("set :::v 1");
+    try std.testing.expectEqualStrings("1", try evalStr(&it, "info exists v"));
+    try std.testing.expectEqualStrings("0", try evalStr(&it, "info exists :v"));
+    _ = try it.eval("proc p {} { global :w; set :w 2 }; p");
+    try std.testing.expectEqualStrings("0", try evalStr(&it, "info exists w"));
+}
