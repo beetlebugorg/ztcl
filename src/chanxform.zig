@@ -32,6 +32,7 @@ const std = @import("std");
 const interp = @import("interp.zig");
 const value = @import("value.zig");
 const chan = @import("chan.zig");
+const zlib = @import("zlib.zig");
 const more = @import("more.zig");
 const Value = value.Value;
 const Interp = interp.Interp;
@@ -64,6 +65,8 @@ pub const Xform = struct {
     /// A method of the handler runs: a `chan pop` in it calls no other
     /// method of this transform but `finalize`, as in Tcl.
     busy: bool = false,
+    /// The state of `zlib push`: it takes the place of the handler.
+    zl: ?*zlib.Push = null,
 
     fn has(x: *const Xform, m: Method) bool {
         return x.methods & bit(m) != 0;
@@ -73,6 +76,7 @@ pub const Xform = struct {
     /// any, and gives the bytes of the result.
     fn call(x: *Xform, m: Method, data: ?[]const u8) Error![]const u8 {
         const it = x.it;
+        if (x.zl) |z| return z.handle(it, @tagName(m), data);
         const n: usize = if (data != null) 3 else 2;
         const words = try it.alloc().alloc(Value, x.prefix.len + n);
         @memcpy(words[0..x.prefix.len], x.prefix);
@@ -90,6 +94,13 @@ pub const Xform = struct {
     }
 
     fn readBelow(x: *Xform, buf: []u8) Error!usize {
+        // The read of the descriptor waits for data, so a channel that
+        // does not block cannot take a `zlib push` yet.
+        if (x.zl != null and !x.c.blocking and x.below == null and !x.c.mem) {
+            var w = [_]@import("sys.zig").Want{.{ .fd = x.c.fd, .read = true }};
+            @import("sys.zig").poll(x.it.alloc(), &w, 0);
+            if (!w[0].can_read) return x.it.failCode("TCL ZLIB UNSUPPORTED", "zlib push does not read a channel with -blocking 0 yet", .{});
+        }
         if (x.below) |b| return b.read(b, x.it, x.c.fd, buf);
         return chan.rawRead(x.it, x.c, buf);
     }
@@ -251,6 +262,54 @@ pub fn push(it: *Interp, argv: []const Value) Error!Value {
     c.filter = &x.filter;
     c.xform = x;
     return .{ .str = c.name };
+}
+
+/// `zlib push`: a transform with the state `z` in place of a handler.
+pub fn pushNative(it: *Interp, chan_word: Value, z: *zlib.Push) Error!Value {
+    const c = try chan.findChannel(it, chan_word);
+    if (c.ext != null) return it.fail("channel \"{s}\" belongs to a C package", .{c.name});
+    const name = try std.fmt.allocPrint(it.alloc(), "rt{d}", .{it.chans.next_rt});
+    it.chans.next_rt += 1;
+    var methods: u16 = bit(.initialize) | bit(.finalize);
+    if (c.readable) methods |= bit(.read) | bit(.drain);
+    if (c.writable) methods |= bit(.write) | bit(.flush);
+    try chan.flushChannel(it, c);
+    const x = try it.alloc().create(Xform);
+    x.* = .{ .it = it, .c = c, .name = name, .prefix = &.{}, .methods = methods, .below = c.filter, .under = c.xform, .zl = z };
+    c.filter = &x.filter;
+    c.xform = x;
+    return .{ .str = c.name };
+}
+
+/// The options of `fconfigure` of a `zlib push` channel: `-checksum`,
+/// `-dictionary`, and `-header` of a gunzip channel.
+pub fn zlibGet(c: *Channel, o: []const u8) ?Value {
+    const z = (c.xform orelse return null).zl orelse return null;
+    if (std.mem.eql(u8, o, "-checksum")) return .{ .int = z.checksum(c.writable) };
+    if (std.mem.eql(u8, o, "-dictionary")) return .{ .str = z.dict };
+    if (std.mem.eql(u8, o, "-header") and z.rd.mode == .gunzip) return z.rd.head_value;
+    return null;
+}
+
+/// `fconfigure -dictionary` and `-flush` of a `zlib push` channel.
+pub fn zlibSet(it: *Interp, c: *Channel, o: []const u8, v: Value) Error!bool {
+    const x = c.xform orelse return false;
+    const z = x.zl orelse return false;
+    if (std.mem.eql(u8, o, "-dictionary")) {
+        z.dict = try it.alloc().dupe(u8, try it.str(v));
+        return true;
+    }
+    if (std.mem.eql(u8, o, "-flush")) {
+        const f = try it.str(v);
+        if (!std.mem.eql(u8, f, "sync") and !std.mem.eql(u8, f, "full"))
+            return it.fail("bad value for -flush: must be one of full or sync", .{});
+        if (c.writable) {
+            try chan.flushChannel(it, c);
+            try x.writeBelow(try z.syncFlush(it));
+        }
+        return true;
+    }
+    return false;
 }
 
 /// `chan pop channel`: removes the top transform. A channel with no
