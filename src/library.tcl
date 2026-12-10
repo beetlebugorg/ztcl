@@ -233,7 +233,17 @@ proc ::tclPkgSetup {dir pkg version files} {
 rename ::unknown ::tcl::UnknownBuiltin
 proc ::unknown {cmd args} {
     if {[::auto_load $cmd [uplevel 1 {namespace current}]]} {
-        return [uplevel 1 [list [regsub -all {:::+} $cmd ::] {*}$args]]
+        # A code other than ok and error goes to the caller with one
+        # more level, as the unknown of Tcl's init.tcl gives it
+        # (init.test 5.0). An error goes through as it is.
+        try {
+            uplevel 1 [list $cmd {*}$args]
+        } on ok result {
+            return $result
+        } on return {msg opts} - on break {msg opts} - on continue {msg opts} {
+            dict incr opts -level
+            return -options $opts $msg
+        }
     }
     if {[info level] == 1 && [info script] eq "" &&
             [info exists ::tcl_interactive] && [string is true -strict $::tcl_interactive]} {
@@ -261,6 +271,16 @@ proc ::tcl::LibraryIndex {} {
     foreach c {interpCreate interpInit interpConfigure interpDelete
             interpAddToAccessPath interpFindInAccessPath setLogCmd} {
         set ::auto_index(::safe::$c) {package forget safe; package require safe}
+    }
+    # The helper of history.tcl that adds an event, on the native
+    # history (init.test 2.8).
+    set ::auto_index(::tcl::HistAdd) {
+        proc ::tcl::HistAdd {event {exec {}}} {
+            if {$exec eq ""} {
+                return [history add $event]
+            }
+            return [uplevel #0 [list history add $event $exec]]
+        }
     }
     set ::auto_index(parray) {
         # Prints the elements of an array, one on each line, with the

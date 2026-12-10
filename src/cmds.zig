@@ -1180,7 +1180,9 @@ pub const Caught = struct {
 
     /// The options dict: the third argument of `catch`.
     pub fn options(c: Caught, it: *Interp) Error!Value {
-        if (c.code == 2 and c.ret_opts.len > 0) return c.returnOptions(it);
+        // A caught `return -code error` has `-errorcode NONE` with no
+        // other option too (init.test 5.0).
+        if (c.code == 2 and (c.ret_opts.len > 0 or c.ret_code == .@"error")) return c.returnOptions(it);
         if (c.code == 0 and c.ok_opts.len > 0) {
             const a = it.alloc();
             var o: std.ArrayList(Value) = .empty;

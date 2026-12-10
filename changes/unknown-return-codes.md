@@ -1,0 +1,1 @@
+- **`unknown` follows Tcl for an autoloaded command**: a code other than ok and error, such as `return -code error -level 2`, goes to the caller with its options, the command runs under the name as it was typed, a caught `return -code error` has `-errorcode NONE`, and `tcl::HistAdd` of the Tcl library loads through `auto_index`.
