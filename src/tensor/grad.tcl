@@ -60,6 +60,7 @@ proc ::ztcl::tensor::tape {} {
             variable X
             variable R
             variable G
+            variable S
         }
         proc $T {{method ""} args} [string map [list %T $T] {
             if {![set %T::live]} {
@@ -152,6 +153,7 @@ proc ::ztcl::tensor::tape::m_value {T i} { v $T $i }
 # path reaches it.
 proc ::ztcl::tensor::tape::m_grad {T i} {
     namespace upvar $T G G
+    fold $T $i
     set x [v $T $i]
     if {[info exists G($i)]} { return $G($i) }
     on $x [zeros [shape $x] [dtype $x]]
@@ -173,8 +175,8 @@ proc ::ztcl::tensor::tape::m_size {T} {
 }
 
 proc ::ztcl::tensor::tape::m_destroy {T} {
-    namespace upvar $T n n live live V V O O A A X X R R G G
-    foreach a {V O A X R G} { array unset $a }
+    namespace upvar $T n n live live V V O O A A X X R R G G S S
+    foreach a {V O A X R G S} { array unset $a }
     set n 0
     set live 0
     lappend ::ztcl::tensor::tape::free $T
@@ -184,9 +186,10 @@ proc ::ztcl::tensor::tape::m_destroy {T} {
 # backward NODE ?SEED?: the gradients of each node with respect to NODE.
 # NODE has one element, or SEED is the gradient of NODE.
 proc ::ztcl::tensor::tape::m_backward {T y args} {
-    namespace upvar $T n n O O R R G G X X A A
+    namespace upvar $T n n O O R R G G X X A A S S
     set vy [v $T $y]
     array unset G
+    array unset S
     if {[llength $args] > 1} {
         return -code error -errorcode {TCL WRONGARGS} {wrong # args: should be "tape backward node ?seed?"}
     }
@@ -202,6 +205,7 @@ proc ::ztcl::tensor::tape::m_backward {T y args} {
     if {!$R($y)} return
     set G($y) $seed
     for {set i $y} {$i > 0} {incr i -1} {
+        fold $T $i
         if {![info exists G($i)]} continue
         set op $O($i)
         if {$op eq "param" || $op eq "const"} continue
@@ -425,17 +429,40 @@ proc ::ztcl::tensor::tape::m_rows {T a first last} {
     push $T rows [rows [v $T $a] $first $last] [list $a] [list $first $last]
 }
 proc ::ztcl::tensor::tape::b_rows {T i g} {
-    namespace upvar $T A A X X
+    namespace upvar $T A A X X R R S S
     set a [lindex $A($i) 0]
-    lassign $X($i) first last
-    set x [v $T $a]
+    if {!$R($a)} return
+    # The piece waits in S until the backward reaches node a (fold), so
+    # the pieces of a node split in rows become one concat, not a sum of
+    # tensors of its full size.
+    lappend S($a) [list [lindex $X($i) 0] $g]
+}
+
+# Adds the pieces of rows of node I (S, from b_rows) to its gradient:
+# the pieces in the order of their first row, with zeros between them,
+# as one concat. A piece that overlaps the one before it is added alone.
+proc ::ztcl::tensor::tape::fold {T i} {
+    namespace upvar $T S S
+    if {![info exists S($i)]} return
+    set pieces [lsort -integer -index 0 $S($i)]
+    unset S($i)
+    set x [v $T $i]
     set sh [shape $x]
-    set parts {}
-    if {$first > 0} { lappend parts [on $x [zeros [lreplace $sh 0 0 $first] [dtype $x]]] }
-    lappend parts $g
-    set after [expr {[lindex $sh 0] - $last - 1}]
-    if {$after > 0} { lappend parts [on $x [zeros [lreplace $sh 0 0 $after] [dtype $x]]] }
-    acc $T $a [concat {*}$parts]
+    set rows [lindex $sh 0]
+    set parts {}; set at 0; set rest {}
+    foreach p $pieces {
+        lassign $p first g
+        if {$first < $at} { lappend rest $p; continue }
+        if {$first > $at} { lappend parts [on $x [zeros [lreplace $sh 0 0 [expr {$first - $at}]] [dtype $x]]] }
+        lappend parts $g
+        set at [expr {$first + [lindex [shape $g] 0]}]
+    }
+    if {$at < $rows} { lappend parts [on $x [zeros [lreplace $sh 0 0 [expr {$rows - $at}]] [dtype $x]]] }
+    acc $T $i [expr {[llength $parts] == 1 ? [lindex $parts 0] : [concat {*}$parts]}]
+    foreach p $rest {
+        set S($i) [list $p]
+        fold $T $i
+    }
 }
 
 proc ::ztcl::tensor::tape::m_concat {T args} {
