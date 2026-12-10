@@ -1,0 +1,1 @@
+- **Tcl suite:** `subst` reports a syntax error in a bracket after `continue`, and an alias target runs in the global namespace (parse.test).
