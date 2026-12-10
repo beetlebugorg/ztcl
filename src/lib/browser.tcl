@@ -832,15 +832,31 @@ proc ::ztcl::browser::Match {mode pattern value} {
     string match *$pattern* $value
 }
 
-# ztcl::browser expect PAGE KIND ARG ?-glob|-regexp? ?-timeout MS?
+# ztcl::browser expect PAGE KIND ARG ?-glob|-regexp? ?-in TARGET? ?-timeout MS?
+# With -in, `expect text` matches the text of the element of TARGET (a
+# CSS selector or visible text), not the text of the whole body.
 proc ::ztcl::browser::expect {p kind arg args} {
     variable find
     variable page
     Get $p
     set mode -glob
+    set in ""
     set rest {}
-    foreach a $args {
-        if {$a in {-glob -regexp} && ![llength $rest]} {set mode $a} else {lappend rest $a}
+    for {set i 0} {$i < [llength $args]} {incr i} {
+        set a [lindex $args $i]
+        if {$a in {-glob -regexp} && ![llength $rest]} {
+            set mode $a
+        } elseif {$a eq "-in" && ![llength $rest]} {
+            if {$i + 1 >= [llength $args]} {
+                return -code error -errorcode {ZTCL BROWSER OPTION} "missing value for option \"-in\""
+            }
+            set in [lindex $args [incr i]]
+        } else {
+            lappend rest $a
+        }
+    }
+    if {$in ne "" && $kind ne "text"} {
+        return -code error -errorcode {ZTCL BROWSER OPTION} "-in works only with the kind text"
     }
     set ms [Timeout "expect $kind" $rest]
     if {$mode eq "-regexp" && [catch {regexp -- $arg ""} msg]} {
@@ -849,6 +865,14 @@ proc ::ztcl::browser::expect {p kind arg args} {
     set what "expect $kind \"$arg\""
     switch -- $kind {
         text {
+            if {$in ne ""} {
+                append what " in \"$in\""
+                set js "(function(){var e=$find\([Str $in]\);return e ? String(e.innerText||e.value||'') : null;})()"
+                return [lindex [Poll $p $what $ms {
+                    set v [Js $p $js]
+                    list [expr {$v ne "" && [Match $mode $arg $v]}] $v
+                }] 0]
+            }
             return [lindex [Poll $p $what $ms {
                 set v [Js $p {document.body ? document.body.innerText : ""}]
                 list [Match $mode $arg $v] $v
