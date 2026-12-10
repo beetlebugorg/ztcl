@@ -1,4 +1,4 @@
-//! The fuzzer of the HTML tokenizer (src/html/, ztcl#2112).
+//! The fuzzer of the HTML parser (src/html/, ztcl#2112).
 //!
 //!   zig build html-fuzz -- [--seconds N] [--count N] [--seed N]
 //!
@@ -9,11 +9,18 @@
 //! - the tokens and the errors with the vector scans of runs are those of
 //!   the tokenizer with no runs (`Tokenizer.runs`), each character
 //!   through `consume`;
+//! - the tree builder makes a tree whose links agree (each child has its
+//!   parent, its siblings, and the last child of its parent), with no
+//!   cycle, as a document and as a fragment in a context of the input's
+//!   seed;
 //! - no crash, and no leak (a leak check of the debug allocator).
 //!
 //! Then it checks that the time is linear: for each pattern, the time of
-//! 2n repeats is at most 3 times the time of n repeats. The run stops at
-//! the first failure and prints the input and its seed.
+//! 2n repeats is at most 3 times the time of n repeats, in the tokenizer
+//! and in the tree builder. It checks that a document of n^2 clones
+//! stops at its budget, and that a document nested 200,000 deep parses
+//! and its links agree. The run stops at the first failure and prints the input
+//! and its seed.
 //!
 //! SPDX-License-Identifier: BSD-2-Clause
 
@@ -23,17 +30,23 @@ const html = @import("html");
 const tk = html.tokenizer;
 
 const pieces = [_][]const u8{
-    "a",                                        "b c",                               " ",           "\t",         "\n",          "\r",        "\r\n",         "\x0c",       "\x00",        "\x01",
-    "\x7f",                                     "<",                                 ">",           "</",         "/>",          "<a",        "<a b",         "<a b=c",     "<a b='c'",    "<a b=\"c\"",
-    "<A B=C>",                                  "</a>",                              "<p>",         "</p>",       "<br/>",       "=",         "\"",           "'",          "`",           "&",
-    "&amp",                                     "&amp;",                             "&notin;",     "&notit;",    "&#",          "&#x",       "&#65;",        "&#x41;",     "&#0;",        "&#x110000;",
-    "&#xd800;",                                 "&#128;",                            "&AElig",      "<!--",       "-->",         "--!>",      "<!-",          "-",          "--",          "<!---->",
-    "<!DOCTYPE",                                " html",                             " PUBLIC",     " SYSTEM",    " \"-//W3C//", "<![CDATA[", "]]>",          "<?",         "<?xml",       "?>",
-    "<script>",                                 "</script",                          "<!--<script", "<style>",    "</style>",    "<title>",   "</title>",     "<textarea>", "<plaintext>", "<xmp>",
+    "a",                                        "b c",                               " ",           "\t",         "\n",                                  "\r",              "\r\n",         "\x0c",       "\x00",                "\x01",
+    "\x7f",                                     "<",                                 ">",           "</",         "/>",                                  "<a",              "<a b",         "<a b=c",     "<a b='c'",            "<a b=\"c\"",
+    "<A B=C>",                                  "</a>",                              "<p>",         "</p>",       "<br/>",                               "=",               "\"",           "'",          "`",                   "&",
+    "&amp",                                     "&amp;",                             "&notin;",     "&notit;",    "&#",                                  "&#x",             "&#65;",        "&#x41;",     "&#0;",                "&#x110000;",
+    "&#xd800;",                                 "&#128;",                            "&AElig",      "<!--",       "-->",                                 "--!>",            "<!-",          "-",          "--",                  "<!---->",
+    "<!DOCTYPE",                                " html",                             " PUBLIC",     " SYSTEM",    " \"-//W3C//",                         "<![CDATA[",       "]]>",          "<?",         "<?xml",               "?>",
+    "<script>",                                 "</script",                          "<!--<script", "<style>",    "</style>",                            "<title>",         "</title>",     "<textarea>", "<plaintext>",         "<xmp>",
     "é",
-    "\u{00a0}",                                 "\u{fffe}",                          "\u{fdd0}",    "\u{10ffff}", "\u{1f600}",   "\u{80}",    "\xed\xa0\x80", "\xc0\xaf",   "\xe0\x80",    "\xff",
+    "\u{00a0}",                                 "\u{fffe}",                          "\u{fdd0}",    "\u{10ffff}", "\u{1f600}",                           "\u{80}",          "\xed\xa0\x80", "\xc0\xaf",   "\xe0\x80",            "\xff",
     "\xf4\x90\x80\x80",                         "\xc3",
     "日本語",
+    "<table>",                                  "</table>",                          "<tr>",        "<td>",       "</td>",                               "<th>",            "<tbody>",      "<caption>",  "<colgroup>",          "<col>",
+    "<select>",                                 "</select>",                         "<option>",    "<optgroup>", "<selectedcontent>",                   "<button>",        "</button>",    "<template>", "</template>",         "<svg>",
+    "</svg>",                                   "<math>",                            "<mi>",        "<mtext>",    "<annotation-xml encoding=text/html>", "<foreignObject>", "<desc>",       "<b>",        "</b>",                "<i>",
+    "</i>",                                     "<a href=x>",                        "<nobr>",      "<form>",     "</form>",                             "<frameset>",      "<frame>",      "<li>",       "<dd>",                "<ruby><rt>",
+    "<div>",                                    "</div>",                            "<html>",      "<head>",     "<body>",                              "</body>",         "</html>",      "<noscript>", "<input type=hidden>", "<hr>",
+    "<!DOCTYPE html>",                          "<image>",                           "<isindex>",   "<marquee>",  "<object>",                            "<h1>",            "</h3>",        "<pre>\n",    "<listing>",           "<font color=red>",
     "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx", "                                 ",
 };
 
@@ -145,6 +158,67 @@ fn tokens(a: std.mem.Allocator, src: []const u8, runs: bool) ![]u8 {
     return out.toOwnedSlice(a);
 }
 
+/// The context elements of the fragments.
+const contexts = [_]html.builder.Context{
+    .{ .name = "body" },              .{ .name = "div" },                           .{ .name = "td" },               .{ .name = "tr" },
+    .{ .name = "table" },             .{ .name = "tbody" },                         .{ .name = "caption" },          .{ .name = "colgroup" },
+    .{ .name = "select" },            .{ .name = "template" },                      .{ .name = "html" },             .{ .name = "head" },
+    .{ .name = "frameset" },          .{ .name = "title" },                         .{ .name = "textarea" },         .{ .name = "script" },
+    .{ .name = "style" },             .{ .name = "plaintext" },                     .{ .name = "noscript" },         .{ .name = "form" },
+    .{ .ns = .svg, .name = "svg" },   .{ .ns = .svg, .name = "foreignObject" },     .{ .ns = .svg, .name = "desc" }, .{ .ns = .mathml, .name = "math" },
+    .{ .ns = .mathml, .name = "mi" }, .{ .ns = .mathml, .name = "annotation-xml" },
+};
+
+/// The links of the tree below the document node agree, with no cycle.
+/// A list of the nodes whose children are left to check stands for a
+/// call stack: a deep tree needs no deep recursion.
+fn checkLinks(a: std.mem.Allocator, d: *const html.tree.Document) !void {
+    const none = html.tree.none;
+    var todo: std.ArrayList(html.tree.Id) = .empty;
+    defer todo.deinit(a);
+    try todo.append(a, 0);
+    var seen: usize = 0;
+    while (todo.pop()) |root| {
+        var prev: html.tree.Id = none;
+        var c = d.get(root).first;
+        while (c != none) : (c = d.get(c).next) {
+            seen += 1;
+            if (seen > d.nodes.items.len) return error.TreeCycle;
+            const n = d.get(c);
+            if (n.parent != root or n.prev != prev) return error.TreeLinks;
+            if (n.kind == .document or n.kind == .fragment) return error.TreeLinks;
+            if (n.content != none) {
+                if (d.get(n.content).kind != .fragment or d.get(n.content).parent != none) return error.TreeLinks;
+                try todo.append(a, n.content);
+            }
+            try todo.append(a, c);
+            prev = c;
+        }
+        if (d.get(root).last != prev) return error.TreeLinks;
+    }
+}
+
+fn checkTree(a: std.mem.Allocator, input: []const u8, context: html.builder.Context, scripting: bool) !void {
+    var errs: std.ArrayList(html.builder.ParseError) = .empty;
+    defer errs.deinit(a);
+    for (0..2) |k| {
+        var d = try html.tree.Document.init(a);
+        defer d.deinit();
+        errs.clearRetainingCapacity();
+        const opts: html.builder.Options = .{ .scripting = scripting };
+        const count = if (k == 0)
+            try html.builder.parse(a, &d, input, opts, &errs)
+        else
+            (try html.builder.parseFragment(a, &d, input, context, opts, &errs)).errors;
+        if (count != errs.items.len) return error.ErrorCount;
+        var j: usize = 1;
+        while (j < errs.items.len) : (j += 1) {
+            if (errs.items[j].offset < errs.items[j - 1].offset) return error.ErrorOrder;
+        }
+        try checkLinks(a, &d);
+    }
+}
+
 fn check(a: std.mem.Allocator, input: []const u8) !void {
     const src = try tk.prepare(a, input);
     defer if (src.ptr != input.ptr) a.free(src);
@@ -238,6 +312,74 @@ fn distinctTime(a: std.mem.Allocator, io: Io, n: usize) !u64 {
     return @max(1, best);
 }
 
+/// The patterns of the tree builder: deep trees, the scope checks, the
+/// list of active formatting elements, the adoption agency, tables, and
+/// selects. A pattern is its prefix once and its text n times.
+const TreePattern = struct { pre: []const u8 = "", rep: []const u8 };
+const tree_patterns = [_]TreePattern{
+    .{ .rep = "<div>" },                                      .{ .rep = "<p>" },                          .{ .rep = "<b>" },
+    .{ .rep = "<b><div>" },                                   .{ .rep = "<a>x" },                         .{ .rep = "<table><tr><td>" },
+    .{ .rep = "<span>" },                                     .{ .rep = "</p>" },                         .{ .rep = "<b>x</b>" },
+    .{ .rep = "<i><b><p>" },                                  .{ .rep = "</x>" },                         .{ .rep = "<td>" },
+    .{ .rep = "<svg><g>" },                                   .{ .rep = "<math><mi>" },                   .{ .rep = "<template>" },
+    .{ .rep = "<li>" },                                       .{ .rep = "<dd><dt>" },                     .{ .rep = "<select><option>" },
+    .{ .rep = "<button>" },                                   .{ .rep = "<table>x" },                     .{ .rep = "<font><nobr>" },
+    .{ .rep = "<b></div>" },                                  .{ .rep = "<h1>" },                         .{ .rep = "<form><div>" },
+    .{ .rep = "<div><li></li>" },                             .{ .rep = "<span></x-y>" },                 .{ .rep = "<x-a></x-b>" },
+    .{ .pre = "<p><button>", .rep = "<div>" },                .{ .pre = "<span>", .rep = "<div></div>" }, .{ .pre = "<ul><li>", .rep = "<span><li>" },
+    .{ .pre = "<select>", .rep = "<div><optgroup><option>" }, .{ .pre = "<select>", .rep = "<div>" },     .{ .pre = "<select><option>x", .rep = "<selectedcontent></selectedcontent>" },
+    .{ .rep = "<select><div>" },                              .{ .rep = "<b><p>x</b>" },                  .{ .rep = "<a><div>" },
+};
+
+/// The best time of 3 parses of a pattern with n repeats as a document.
+fn treeTime(a: std.mem.Allocator, io: Io, p: TreePattern, n: usize) !u64 {
+    const s = try a.alloc(u8, p.pre.len + p.rep.len * n);
+    defer a.free(s);
+    @memcpy(s[0..p.pre.len], p.pre);
+    for (0..n) |k| @memcpy(s[p.pre.len + k * p.rep.len ..][0..p.rep.len], p.rep);
+    var best: u64 = std.math.maxInt(u64);
+    for (0..3) |_| {
+        const t0 = Io.Clock.awake.now(io);
+        var d = try html.tree.Document.init(a);
+        defer d.deinit();
+        _ = try html.builder.parse(a, &d, s, .{}, null);
+        best = @min(best, @as(u64, @intCast(t0.untilNow(io, .awake).toNanoseconds())));
+    }
+    return @max(best, 1);
+}
+
+/// A document that clones n elements for each of n paragraphs: n^2
+/// nodes from 16n bytes, 3 GB at n = 5,000. The parse must stop at its
+/// budget with error.DocumentTooLarge.
+fn checkBudget(a: std.mem.Allocator) !void {
+    var s: std.ArrayList(u8) = .empty;
+    defer s.deinit(a);
+    const n = 5_000;
+    try s.appendSlice(a, "<p>");
+    for (0..n) |k| try s.print(a, "<b x={d}>", .{k});
+    for (0..n) |_| try s.appendSlice(a, "</p><p>x");
+    var d = try html.tree.Document.init(a);
+    defer d.deinit();
+    if (html.builder.parse(a, &d, s.items, .{}, null)) |_| return error.NoBudget else |e| switch (e) {
+        error.DocumentTooLarge => {},
+        else => return e,
+    }
+}
+
+/// A document nested 200,000 deep: the parse and the walk of its links
+/// use no deep call stack. (A dump of it in the form of the tests is
+/// 40 GB of indent.)
+fn checkDepth(a: std.mem.Allocator) !void {
+    const n = 200_000;
+    const s = try a.alloc(u8, 5 * n);
+    defer a.free(s);
+    for (0..n) |k| @memcpy(s[5 * k ..][0..5], "<div>");
+    var d = try html.tree.Document.init(a);
+    defer d.deinit();
+    _ = try html.builder.parse(a, &d, s, .{}, null);
+    try checkLinks(a, &d);
+}
+
 pub fn main(init: std.process.Init) !void {
     const io = init.io;
     const args = try init.minimal.args.toSlice(init.arena.allocator());
@@ -274,6 +416,11 @@ pub fn main(init: std.process.Init) !void {
             std.debug.print("seed {d}: {s}\n{any}\n", .{ seed +% i, @errorName(e), buf.items });
             std.process.exit(1);
         };
+        const context = contexts[prng.random().uintLessThan(usize, contexts.len)];
+        checkTree(a, buf.items, context, prng.random().boolean()) catch |e| {
+            std.debug.print("seed {d}: {s} in the tree, context {s}\n{any}\n", .{ seed +% i, @errorName(e), context.name, buf.items });
+            std.process.exit(1);
+        };
     }
     const patterns = [_][]const u8{
         "a",          "<a b=c ",    "<a b c d ", "<a b=\"",       "&amp",     "&#x41", "&a",   "<!--",
@@ -305,10 +452,32 @@ pub fn main(init: std.process.Init) !void {
             std.process.exit(1);
         }
     }
+    checkBudget(a) catch |e| {
+        std.debug.print("a document of n^2 clones: {s}\n", .{@errorName(e)});
+        std.process.exit(1);
+    };
+    checkDepth(a) catch |e| {
+        std.debug.print("a deep document: {s}\n", .{@errorName(e)});
+        std.process.exit(1);
+    };
+    // Each slow pattern is printed before the exit.
+    var slow: usize = 0;
+    for (tree_patterns) |p| {
+        for (0..2) |round| {
+            const small = try treeTime(a, io, p, 5_000);
+            const big = try treeTime(a, io, p, 10_000);
+            if (big <= small * 3 or big <= 2_000_000) break;
+            if (round == 1) {
+                std.debug.print("tree pattern \"{s}\" then \"{s}\": {d} ns for 5000 repeats, {d} ns for 10000\n", .{ p.pre, p.rep, small, big });
+                slow += 1;
+            }
+        }
+    }
+    if (slow > 0) std.process.exit(1);
     buf.deinit(a);
     if (dbg.deinit() == .leak) {
         std.debug.print("leak\n", .{});
         std.process.exit(1);
     }
-    std.debug.print("html-fuzz: {d} inputs, {d} patterns: ok\n", .{ i, patterns.len });
+    std.debug.print("html-fuzz: {d} inputs, {d} patterns: ok\n", .{ i, patterns.len + tree_patterns.len });
 }
