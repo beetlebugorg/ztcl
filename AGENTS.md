@@ -78,7 +78,7 @@ A tool `tools/NAME.tcl` runs in ztcl: `zig-out/bin/ztcl --allow file,channels,ex
 
 ## Hooks and agents of Claude Code
 
-`.claude/settings.json` runs `tools/claude/guard` before each Bash call of Claude Code, and at the start of a session. The guard denies a call that breaks a rule: attribution text, a push to main, a force push without a lease, a merge that is not by rebase, a merge of a PR whose head commit has no gate stamp, an issue outside beetlebugorg, and `zig build` on Linux without the memory cap. `./dev check run` writes the gate stamp of a commit when all checks, an area, or `-changed` pass on a clean tree.
+`.claude/settings.json` runs `tools/claude/guard` before each Bash call of Claude Code, and at the start of a session. The guard denies a call that breaks a rule: attribution text, a push to main, a force push without a lease, a merge that is not by rebase, and an issue outside beetlebugorg. An agent merges its own PR when its local tests pass.
 
 Two agents of `.claude/agents/` save tokens. `scout` (Haiku) finds code and reads long output. `drafter` (Sonnet) writes the first code of a well-specified fix in a worktree. The session reviews, tests, and merges.
 
