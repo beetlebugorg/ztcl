@@ -1,6 +1,6 @@
 # Tcl 8.6.16 suite results
 
-`./dev suite pages` makes this page. Do not edit it by hand. Run on 2026-12-10 at commit `196523f8`, with the suite runner `zig-out/bin/ztcl-suite` (ReleaseSafe) on all 152 test files. `docs/dev/suite-tests.tsv` has one line for each test.
+`./dev suite pages` makes this page. Do not edit it by hand. Run on 2026-12-10 at commit `6d27b81b`, with the suite runner `zig-out/bin/ztcl-suite` (ReleaseSafe) on all 152 test files. `docs/dev/suite-tests.tsv` has one line for each test.
 
 A test is applicable when it is outside the buckets `design`, `platform`, `internals`, and `tcl`. The goal of issue 244 is a pass for each applicable test.
 
@@ -8,8 +8,8 @@ A test is applicable when it is outside the buckets `design`, `platform`, `inter
 
 | Run | Total | Pass | Fail | Skip | Unreached |
 |---|---|---|---|---|---|
-| Interpreter | 47,133 | 39,851 | 909 | 6,255 | 118 |
-| JIT (`-j`) | 47,133 | 39,851 | 909 | 6,255 | 118 |
+| Interpreter | 47,133 | 39,852 | 908 | 6,255 | 118 |
+| JIT (`-j`) | 47,133 | 39,852 | 908 | 6,255 | 118 |
 
 Unreached is the test count of `tools/suite/suite-scope.tsv` minus the tests that ran: the file stopped before them.
 
@@ -28,7 +28,7 @@ The tests of the interpreter run that do not pass, by bucket.
 
 | Bucket | Meaning | Tests |
 |---|---|---|
-| `bug` | A bug in ztcl | 293 |
+| `bug` | A bug in ztcl | 292 |
 | `feature` | A missing feature or option | 303 |
 | `message` | An error message or -errorcode differs | 35 |
 | `internals` | Needs Tcl internals (C test commands, memory debugging) | 3,168 |
@@ -45,7 +45,7 @@ The tests of the buckets `bug`, `feature`, `message`, and `untriaged`, by the re
 
 | Bucket | Reason | Tests |
 |---|---|---|
-| `bug` | the result differs from tclsh 8.6.16 | 150 |
+| `bug` | the result differs from tclsh 8.6.16 | 149 |
 | `bug` | 'info': the result differs | 29 |
 | `bug` | the setup or the cleanup of the test fails | 27 |
 | `bug` | 'interp': the result differs | 23 |
@@ -119,7 +119,7 @@ Each test has the same result in the two runs.
 | assocd.test | na | 11 | 0 | 0 | 11 | 0 | 0 | 0 | 11 |
 | async.test | na | 12 | 0 | 0 | 12 | 0 | 0 | 0 | 12 |
 | autoMkindex.test | decide | 11 | 10 | 0 | 1 | 0 | 10 | 0 | 1 |
-| basic.test | in | 146 | 104 | 8 | 34 | 0 | 104 | 8 | 34 |
+| basic.test | in | 146 | 105 | 7 | 34 | 0 | 105 | 7 | 34 |
 | binary.test | in | 717 | 635 | 3 | 79 | 0 | 635 | 3 | 79 |
 | case.test | in | 15 | 15 | 0 | 0 | 0 | 15 | 0 | 0 |
 | chan.test | decide | 41 | 41 | 0 | 0 | 0 | 41 | 0 | 0 |
@@ -601,7 +601,6 @@ Each failure has its own line. Skips are grouped by the constraint that stopped 
 | Test | Bucket | Result (start) |
 |---|---|---|
 | basic-15.2 | `bug`: the setup or the cleanup of the test fails | cleanup: unknown namespace "n" in namespace delete command |
-| basic-18.5 | `bug`: the result differs from tclsh 8.6.16 | code 0/0,2: 1 {can't rename to "george::martha": command already exists} \| want: 1 {ca... |
 | basic-46.1 | `bug`: the result differs from tclsh 8.6.16 | code 0/0,2: 1 {DONE } \| want: 1 {invoked "continue" outside of a loop     while execut... |
 | basic-46.2 | `message`: an error where tclsh also gives one, with another message | code 1/1: hello invoked "break" outside of a loop \| want: hello invoked "break" outsid... |
 | basic-46.3 | `message`: an error where tclsh also gives one, with another message | code 1/1: invoked "break" outside of a loop \| want: invoked "break" outside of a loop ... |
@@ -875,15 +874,15 @@ Each failure has its own line. Skips are grouped by the constraint that stopped 
 |---|---|---|
 | env-1.1 | `design`: the suite runs without the 'env' capability, so 'env' is ... | code 1/0,2: can't read "env(test)": no such element in array \| want: garbage |
 | env-1.3 | `bug`: the result differs from tclsh 8.6.16 | code 0/0,2: 0 \| want: 1 |
-| env-2.1 | `bug`: the result differs from tclsh 8.6.16 | code 0/0,2: HOME=/tmp/ztcl-suite-3539888/28 PWD=/tmp/ztcl-suite-3539888/28 SHLVL=0 \| w... |
-| env-2.2 | `bug`: the result differs from tclsh 8.6.16 | code 0/0,2: HOME=/tmp/ztcl-suite-3539888/28 PWD=/tmp/ztcl-suite-3539888/28 SHLVL=0 \| w... |
-| env-2.3 | `bug`: the result differs from tclsh 8.6.16 | code 0/0,2: HOME=/tmp/ztcl-suite-3539888/28 PWD=/tmp/ztcl-suite-3539888/28 SHLVL=0 \| w... |
-| env-2.4 | `bug`: the result differs from tclsh 8.6.16 | code 0/0,2: HOME=/tmp/ztcl-suite-3539888/28 PWD=/tmp/ztcl-suite-3539888/28 SHLVL=0 \| w... |
-| env-3.1 | `bug`: the result differs from tclsh 8.6.16 | code 0/0,2: HOME=/tmp/ztcl-suite-3539888/28 PWD=/tmp/ztcl-suite-3539888/28 SHLVL=0 \| w... |
-| env-4.1 | `bug`: the result differs from tclsh 8.6.16 | code 0/0,2: HOME=/tmp/ztcl-suite-3539888/28 PWD=/tmp/ztcl-suite-3539888/28 SHLVL=0 \| w... |
-| env-4.3 | `bug`: the result differs from tclsh 8.6.16 | code 0/0,2: HOME=/tmp/ztcl-suite-3539888/28 PWD=/tmp/ztcl-suite-3539888/28 SHLVL=0 \| w... |
-| env-4.4 | `bug`: the result differs from tclsh 8.6.16 | code 0/0,2: HOME=/tmp/ztcl-suite-3539888/28 PWD=/tmp/ztcl-suite-3539888/28 SHLVL=0 \| w... |
-| env-4.5 | `bug`: the result differs from tclsh 8.6.16 | code 0/0,2: HOME=/tmp/ztcl-suite-3539888/28 PWD=/tmp/ztcl-suite-3539888/28 SHLVL=0 \| w... |
+| env-2.1 | `bug`: the result differs from tclsh 8.6.16 | code 0/0,2: HOME=/tmp/ztcl-suite-3725668/28 PWD=/tmp/ztcl-suite-3725668/28 SHLVL=0 \| w... |
+| env-2.2 | `bug`: the result differs from tclsh 8.6.16 | code 0/0,2: HOME=/tmp/ztcl-suite-3725668/28 PWD=/tmp/ztcl-suite-3725668/28 SHLVL=0 \| w... |
+| env-2.3 | `bug`: the result differs from tclsh 8.6.16 | code 0/0,2: HOME=/tmp/ztcl-suite-3725668/28 PWD=/tmp/ztcl-suite-3725668/28 SHLVL=0 \| w... |
+| env-2.4 | `bug`: the result differs from tclsh 8.6.16 | code 0/0,2: HOME=/tmp/ztcl-suite-3725668/28 PWD=/tmp/ztcl-suite-3725668/28 SHLVL=0 \| w... |
+| env-3.1 | `bug`: the result differs from tclsh 8.6.16 | code 0/0,2: HOME=/tmp/ztcl-suite-3725668/28 PWD=/tmp/ztcl-suite-3725668/28 SHLVL=0 \| w... |
+| env-4.1 | `bug`: the result differs from tclsh 8.6.16 | code 0/0,2: HOME=/tmp/ztcl-suite-3725668/28 PWD=/tmp/ztcl-suite-3725668/28 SHLVL=0 \| w... |
+| env-4.3 | `bug`: the result differs from tclsh 8.6.16 | code 0/0,2: HOME=/tmp/ztcl-suite-3725668/28 PWD=/tmp/ztcl-suite-3725668/28 SHLVL=0 \| w... |
+| env-4.4 | `bug`: the result differs from tclsh 8.6.16 | code 0/0,2: HOME=/tmp/ztcl-suite-3725668/28 PWD=/tmp/ztcl-suite-3725668/28 SHLVL=0 \| w... |
+| env-4.5 | `bug`: the result differs from tclsh 8.6.16 | code 0/0,2: HOME=/tmp/ztcl-suite-3725668/28 PWD=/tmp/ztcl-suite-3725668/28 SHLVL=0 \| w... |
 | env-5.3 | `design`: the suite runs without the 'env' capability, so 'env' is ... | code 1/0,2: can't read "env(THIS_SHOULD_EXIST)": no such element in array \| want: a 1 |
 | env-5.4 | `design`: the suite runs without the 'env' capability, so 'env' is ... | code 1/0,2: can't read "env(THIS_SHOULD_EXIST)": no such element in array \| want: 1 a 1 |
 
@@ -1261,7 +1260,7 @@ Each failure has its own line. Skips are grouped by the constraint that stopped 
 | interp-34.6 | `bug`: 'interp': the result differs | code 0/0,2: 3 7 b \| want: 6 4 b |
 | interp-34.7 | `bug`: 'interp': the result differs | code 1/0,2: attempt to call eval in deleted interpreter \| want: 4 0 |
 | interp-34.8 | `message`: an error where tclsh also gives one, with another message | code 1/1: can't wait for variable "x": would wait forever \| want: limit exceeded |
-| interp-34.9 | `bug`: 'interp': the result differs | code 0/0,2: 0 {} 10001 \| want: 1 {time limit exceeded} OK |
+| interp-34.9 | `bug`: 'interp': the result differs | code 0/0,2: 0 {} 10000 \| want: 1 {time limit exceeded} OK |
 
 | Skipped by | Tests | Bucket |
 |---|---|---|
@@ -1954,7 +1953,7 @@ Each failure has its own line. Skips are grouped by the constraint that stopped 
 
 | Test | Bucket | Result (start) |
 |---|---|---|
-| unixInit-1.2 | `bug`: the result differs from tclsh 8.6.16 | code 0/0,2: Expected: '127.0.0.1 localhost 42835', Got '' \| want: OK |
+| unixInit-1.2 | `bug`: the result differs from tclsh 8.6.16 | code 0/0,2: Expected: '127.0.0.1 localhost 35397', Got '' \| want: OK |
 | unixInit-3.2 | `bug`: the result differs from tclsh 8.6.16 | code 0/0,2: 1 \| want: 0 |
 | unixInit-7.1 | `bug`: the result differs from tclsh 8.6.16 | code 1/0: couldn't open "/dev/null": no such file or directory \| want:  |
 

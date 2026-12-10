@@ -1,6 +1,6 @@
 # Compatibility
 
-ztcl runs the test suite of Tcl 8.6.16: 152 files with 47,133 tests. The run is from 2026-12-10, at commit `196523f8`. 6,651 of the tests do not apply to ztcl. Of the 40,482 tests that apply, 39,851 pass (98.4 %) and 631 are open.
+ztcl runs the test suite of Tcl 8.6.16: 152 files with 47,133 tests. The run is from 2026-12-10, at commit `6d27b81b`. 6,651 of the tests do not apply to ztcl. Of the 40,482 tests that apply, 39,852 pass (98.4 %) and 630 are open.
 
 A test is open when it applies and does not pass. Each open test is a bug, a missing feature, or a message that differs.
 
@@ -10,16 +10,16 @@ A test is open when it applies and does not pass. Each open test is a bug, a mis
 |---|--:|--:|
 | All tests | 47,133 | 100 % |
 | Tests that apply | 40,482 | 85.9 % |
-| Pass | 39,851 | 84.6 % |
-| Open | 631 | 1.3 % |
+| Pass | 39,852 | 84.6 % |
+| Open | 630 | 1.3 % |
 | Do not apply | 6,651 | 14.1 % |
 
 ## What each result means
 
 | Result | Applies | Meaning | Tests |
 |---|---|---|--:|
-| Pass | Yes | The test passes. | 39,851 |
-| Bug | Yes | A bug in ztcl. | 293 |
+| Pass | Yes | The test passes. | 39,852 |
+| Bug | Yes | A bug in ztcl. | 292 |
 | Missing feature | Yes | ztcl does not have the command or the option yet. | 303 |
 | Message differs | Yes | The error message or the `-errorcode` differs from Tcl. | 35 |
 | Tcl internals | No | The test needs a C test command or the memory debugger of the Tcl test binary. | 3,168 |
@@ -41,7 +41,7 @@ Each test file has one area in `tools/suite/suite-areas.tsv`. The table has the 
 | Commands and variables | 22 | 1,648 | 1,581 | 58 | 9 | 0 | 95.9 % |
 | Files and paths | 9 | 578 | 555 | 19 | 0 | 4 | 96.0 % |
 | Regular expressions | 3 | 1,435 | 1,384 | 8 | 43 | 0 | 96.4 % |
-| Parser and bytecode | 10 | 681 | 660 | 18 | 0 | 3 | 96.9 % |
+| Parser and bytecode | 10 | 681 | 661 | 17 | 0 | 3 | 97.1 % |
 | Control flow and procs | 16 | 705 | 687 | 16 | 0 | 2 | 97.4 % |
 | Events, timers, and threads | 4 | 111 | 109 | 2 | 0 | 0 | 98.2 % |
 | Channels | 6 | 1,188 | 1,168 | 13 | 4 | 3 | 98.3 % |
@@ -81,7 +81,7 @@ The table has the files with the lowest pass rate first, so the worst file is at
 | `init.test` | Packages and loading | 36 | 33 | 3 | 0 | 0 | 91.7 % |
 | `proc-old.test` | Control flow and procs | 74 | 68 | 6 | 0 | 0 | 91.9 % |
 | `msgcat.test` | Packages and loading | 109 | 101 | 0 | 8 | 0 | 92.7 % |
-| `basic.test` | Parser and bytecode | 112 | 104 | 5 | 0 | 3 | 92.9 % |
+| `basic.test` | Parser and bytecode | 112 | 105 | 4 | 0 | 3 | 93.8 % |
 | `cmdAH.test` | Files and paths | 139 | 131 | 8 | 0 | 0 | 94.2 % |
 | `event.test` | Events, timers, and threads | 37 | 35 | 2 | 0 | 0 | 94.6 % |
 | `upvar.test` | Commands and variables | 57 | 54 | 3 | 0 | 0 | 94.7 % |
