@@ -5123,6 +5123,40 @@ test "file rename of the root, a copy into a missing folder, glob of an empty pa
     try std.testing.expectEqualStrings("1 {error renaming \"/\" to \"td1\": file already exists} 1 {error renaming \"/\" to \"tf1\": trying to rename a volume or move a directory into itself} 1 {error copying \"f\" to \"no/such/g\": no such file or directory} 0 h/ . 1 0 1 1 1 {couldn't open \"f@\": filename is invalid on this platform}", got);
 }
 
+test "glob -types l matches a symbolic link, also one that names no file, as tclsh (#1708)" {
+    if (!tcl.fsroot.supported or @import("builtin").os.tag == .windows) return error.SkipZigTest;
+    var name: [64:0]u8 = undefined;
+    const root = try tmpFolder(&name, "glob1708");
+    defer removeFolder(root);
+    var it: tcl.Interp = undefined;
+    try it.init(std.testing.allocator);
+    defer it.deinit();
+    try it.setTclVersion(.v8_6);
+    // Host mode, as tclsh: a root folder follows no link at all.
+    try tcl.fsroot.setHost(&it);
+    try it.setVar("dir", .{ .str = root });
+    const cap = tcl.interp.Capability;
+    try it.allow(@backingInt(cap.channels) | @backingInt(cap.file));
+    // `file link` needs its target, so the test makes the links here.
+    const linux = tcl.sys.os;
+    const dir: i32 = @intCast(linux.open(root, .{ .DIRECTORY = true }, 0));
+    defer _ = linux.close(dir);
+    for ([_][2][:0]const u8{ .{ "f", "lf" }, .{ "d", "ld" }, .{ "gone", "dangling" } }) |l| {
+        try std.testing.expectEqual(linux.E.SUCCESS, linux.errno(linux.symlinkat(l[0], dir, l[1])));
+    }
+    const got = try it.str(try it.eval(
+        \\cd $dir
+        \\file mkdir d
+        \\close [open f w]
+        \\set r {}
+        \\foreach t {l {d l} d f {f l} r} { lappend r [lsort [glob -nocomplain -types $t *]] }
+        \\lappend r [catch {glob ~nouser/*} m] $m
+    ));
+    // The values of tclsh 8.6.16 and 9.1.0 for the same folder. A link
+    // that names no file matches only `l`.
+    try std.testing.expectEqualStrings("{dangling ld lf} {d dangling ld lf} {d ld} {f lf} {dangling f ld lf} {d f ld lf} 1 {user \"nouser\" doesn't exist}", got);
+}
+
 test "source applies the code of a return, file attributes checks the value first, and file copy keeps the mode, as tclsh 8.6 (#244)" {
     if (!tcl.fsroot.supported or @import("builtin").os.tag == .windows) return error.SkipZigTest;
     var name: [64:0]u8 = undefined;

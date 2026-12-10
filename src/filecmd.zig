@@ -140,6 +140,11 @@ fn extOf(p: []const u8) []const u8 {
 }
 
 fn statInfo(it: *Interp, p: []const u8) Error!?fsroot.Info {
+    return statInfoOf(it, p, true);
+}
+
+/// `statInfo` with no symbolic link followed when `follow` is false.
+fn statInfoOf(it: *Interp, p: []const u8, follow: bool) Error!?fsroot.Info {
     if (try vfs.gate(it, p, .file, "could not read")) |h| return vfs.stat(it, h);
     // In Tcl 8.6 `~user` is the home of a user, and ztcl knows no user:
     // no file, also when the folder holds a file of that name.
@@ -148,7 +153,7 @@ fn statInfo(it: *Interp, p: []const u8) Error!?fsroot.Info {
         return null;
     };
     const rel = (try fsroot.normal(it, p)) orelse return null;
-    return switch (try fsroot.stat(it, rel)) {
+    return switch (try if (follow) fsroot.stat(it, rel) else fsroot.lstat(it, rel)) {
         .ok => |x| x,
         .err => null,
     };
@@ -1209,14 +1214,24 @@ const GlobTypes = struct {
         return t.kinds.len > 0 or t.read or t.write or t.exec or t.readonly or t.hidden or t.mac;
     }
 
-    fn ok(t: GlobTypes, mode: u32, name: []const u8) bool {
+    /// True for a file of a listed type and with each listed permission.
+    /// `mode` is the mode of the file that a link names, or null for a
+    /// link that names no file. As `NativeMatchType` of `tclUnixFile.c`:
+    /// the type `l` matches a symbolic link itself, and each other type
+    /// matches the file that the link names.
+    fn ok(t: GlobTypes, mode_of: ?u32, link: bool, name: []const u8) bool {
         if (t.mac) return false;
         if (t.hidden and (name.len == 0 or name[0] != '.')) return false;
+        const perms = t.read or t.write or t.exec or t.readonly;
+        if (perms and mode_of == null) return false;
+        const mode = mode_of orelse 0;
         if (t.read and mode & 0o444 == 0) return false;
         if (t.write and mode & 0o222 == 0) return false;
         if (t.exec and mode & 0o111 == 0) return false;
         if (t.readonly and mode & 0o222 != 0) return false;
-        if (t.kinds.len == 0) return true;
+        if (t.kinds.len == 0) return mode_of != null or link;
+        if (link and std.mem.indexOfScalar(u8, t.kinds, 'l') != null) return true;
+        if (mode_of == null) return false;
         const kind: u8 = switch (mode & 0o170000) {
             0o060000 => 'b',
             0o020000 => 'c',
@@ -1420,8 +1435,9 @@ fn cmdGlob(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
     var out: std.ArrayList(Value) = .empty;
     for (results.items) |r| {
         if (types.any()) {
-            const st = (try statInfo(it, r)) orelse continue;
-            if (!types.ok(st.mode, tailOf(r))) continue;
+            const st = try statInfo(it, r);
+            const link = if (try statInfoOf(it, r, false)) |l| l.mode & 0o170000 == 0o120000 else false;
+            if (!types.ok(if (st) |x| x.mode else null, link, tailOf(r))) continue;
         }
         var shown = r;
         if (tails) {

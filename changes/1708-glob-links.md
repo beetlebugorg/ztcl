@@ -1,0 +1,1 @@
+- **Fixed:** `glob -types l` matched no symbolic link, also inside a list such as `-types {d l}` (#1708). As in tclsh, `l` now matches a link itself, also a link that names no file, and each other type matches the file that a link names. In 8.6 mode `glob ~nouser/*` gives the error "user "nouser" doesn't exist" again.
