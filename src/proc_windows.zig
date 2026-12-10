@@ -1038,16 +1038,21 @@ fn finish(it: *Interp, st: *Started, text: *std.ArrayList(u8), ignore_err: bool)
         _ = sys.seek(st.err, 0, 0);
         var buf: [4096]u8 = undefined;
         const before = text.items.len;
+        var passed: std.ArrayList(u8) = .empty;
         while (true) {
             switch (sys.read(st.err, &buf)) {
                 .n => |n| if (n > 0) {
-                    if (ignore_err) try common.passStderr(it, buf[0..n]) else try text.appendSlice(a, buf[0..n]);
+                    try (if (ignore_err) &passed else text).appendSlice(a, buf[0..n]);
                     continue;
                 },
                 else => {},
             }
             break;
         }
+        // With -ignorestderr, the stderr of the program goes to the channel
+        // stderr, which writes each LF as CR LF: its CR LF become LF first,
+        // or each line ends in CR CR LF (exec-14.5).
+        if (passed.items.len > 0) try common.passStderr(it, try lines(a, passed.items));
         sys.close(st.err);
         st.err = -1;
         if (text.items.len > before) {
