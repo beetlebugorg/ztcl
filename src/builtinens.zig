@@ -125,21 +125,62 @@ pub fn noteHidden(it: *Interp, c: *const interp.Command, on: bool) void {
     };
 }
 
+/// Notes that a script replaces or removes the command `c`. When `c` is a
+/// command of a map, such as `::tcl::info::loaded`, a call of the
+/// ensemble must reach what now has its name, as in Tcl, where `info
+/// loaded` goes through the map. So the base (`info`), and each
+/// ensemble of a map between the base and `c` (`::tcl::binary::encode`
+/// for `::tcl::binary::encode::base64`), becomes an ensemble of
+/// `ns.zig`, as `namespace ensemble configure` makes it.
+pub fn replaced(it: *Interp, c: *const interp.Command) Error!void {
+    if (c.impl != .native or c.impl.native != &subCall) return;
+    try replacedTarget(it, @ptrCast(@alignCast(c.ctx orelse return)));
+}
+
+/// Notes that a script makes a command named `name`, which can replace
+/// a command of a map (`replaced`), made or not yet made.
+pub fn defining(it: *Interp, name: []const u8) Error!void {
+    if (!it.ens_made and wanted(it, name)) try make(it);
+    if (it.commands.get(std.mem.trimStart(u8, name, ":"))) |old| try replaced(it, old);
+}
+
+fn replacedTarget(it: *Interp, t: *const Target) Error!void {
+    const ns = @import("ns.zig");
+    const base = baseIndex(t.words[0]) orelse return;
+    if (it.ens_cmd[base]) |b| _ = try ns.builtinEnsemble(it, @constCast(b), true);
+    var k: usize = 2;
+    while (k < t.words.len) : (k += 1) {
+        for (targets(it)) |*o| {
+            if (!eqlWords(o.words, t.words[0..k])) continue;
+            const m = it.commands.get(o.name) orelse continue;
+            if (m.impl == .native and m.impl.native == &subCall) _ = try ns.builtinEnsemble(it, m, true);
+        }
+    }
+}
+
 /// Makes the commands of the maps of the Tcl release in use, one time:
 /// each one whose base the interpreter has and whose name no command
 /// has.
 pub fn make(it: *Interp) Error!void {
     if (it.ens_made) return;
     it.ens_made = true;
+    var taken: std.ArrayList(*const Target) = .empty;
     for (targets(it)) |*t| {
         const base = baseIndex(t.words[0]) orelse continue;
-        if (it.ens_base[base] == null or it.commands.contains(t.name)) continue;
+        if (it.ens_base[base] == null) continue;
+        if (it.commands.contains(t.name)) {
+            // A script made this command first, such as a proc
+            // `::tcl::info::loaded`: the ensemble calls it.
+            try taken.append(it.alloc(), t);
+            continue;
+        }
         if (std.mem.lastIndexOf(u8, t.name, "::")) |i| _ = try it.internNs(t.name[0..i]);
         const c = try it.alloc().create(interp.Command);
         c.* = .{ .name = t.name, .impl = .{ .native = subCall }, .ctx = @ptrCast(@constCast(t)) };
         try it.commands.put(it.alloc(), t.name, c);
     }
     it.epoch += 1;
+    for (taken.items) |t| try replacedTarget(it, t);
 }
 
 /// A command of a map: runs the native command of its base with its
