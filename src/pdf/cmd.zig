@@ -904,6 +904,7 @@ pub fn display(it: *Interp, gpa: std.mem.Allocator, d: *Document, argv: []const 
                 .{ .str = "text" },   .{ .str = try A.dupe(u8, g.text) },
                 .{ .str = "matrix" }, try matrixValue(it, g.matrix),
                 .{ .str = "mode" },   .{ .int = g.mode },
+                .{ .str = "path" },   try pathValue(it, g.path),
             }),
         }
         try kv.appendSlice(A, &.{
