@@ -525,7 +525,9 @@ const Parser = struct {
                 } else if (isUnit(n2)) {
                     p.relUnits(sign *% n1.v, 2);
                 } else {
-                    p.timezone = -%(sign *% (if (n1.v < 100) n1.v *% 60 else @rem(n1.v, 100) +% @divTrunc(n1.v, 100) *% 60));
+                    // Zone offset. Follows rule nmzone of tclGetDate.y: up to two
+                    // digits are hours, more digits are HHMM.
+                    p.timezone = -%(sign *% (if (n1.digits <= 2) n1.v *% 60 else @rem(n1.v, 100) +% @divTrunc(n1.v, 100) *% 60));
                     p.dst_mode = 1;
                     p.i += 2;
                     p.have_zone += 1;
@@ -639,4 +641,8 @@ test "the free-form scan of Tcl" {
     try std.testing.expect((try scan(a, "10:00 11:00", .{ 2000, 1, 1 })) == .fail);
     const z = (try scan(a, "23:59:59 -0100", .{ 2000, 1, 1 })).ok;
     try std.testing.expectEqual([2]i64{ -60, 0 }, z.zone.?);
+    const z4 = (try scan(a, "23:59:59 +0030", .{ 2000, 1, 1 })).ok;
+    try std.testing.expectEqual([2]i64{ 30, 0 }, z4.zone.?);
+    const z2 = (try scan(a, "23:59:59 +03", .{ 2000, 1, 1 })).ok;
+    try std.testing.expectEqual([2]i64{ 180, 0 }, z2.zone.?);
 }

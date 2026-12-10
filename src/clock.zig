@@ -106,11 +106,13 @@ fn toJd(y: i64, m: i64, d: i64, change: i64) i64 {
 }
 
 /// The Julian day of 1 January of the year of `jd`, in the calendar of `jd`.
+/// Follows GetGregorianEraYearDay of tclClock.c.
 fn jan1Of(y: i64, jd: i64, change: i64) i64 {
     return if (jd >= change) gregorianToJd(y, 1, 1) else julianToJd(y, 1, 1);
 }
 
 /// The Julian day of day `yday` of year `y`. The result picks the calendar.
+/// Follows GetJulianDayFromEraYearDay of tclClock.c.
 fn ydayToJd(y: i64, yday: i64, change: i64) i64 {
     const g = gregorianToJd(y, 1, 1) + yday - 1;
     if (g >= change) return g;
