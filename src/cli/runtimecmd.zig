@@ -17,6 +17,7 @@
 //! they ask no question. They accept `--yes` before or after the targets,
 //! as `ztcl build` does, so one command line serves both; it has no
 //! effect for them. Another word with `-` first is an error.
+//! Copyright (c) 2026 Jeremy Collins
 //! SPDX-License-Identifier: BSD-2-Clause
 
 const std = @import("std");

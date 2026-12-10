@@ -1,3 +1,4 @@
+# Copyright (c) 2026 Jeremy Collins
 # SPDX-License-Identifier: BSD-2-Clause
 #
 # The checks of the area core: the `ztcl` program, its unit tests, its command
@@ -20,6 +21,12 @@ check build core {
 # The Zig files have the format of zig fmt.
 check fmt core -limit 600 {
     zig fmt --check build.zig src
+}
+
+# Each BSD-2-Clause header has the line "Copyright (c) 2026 Jeremy
+# Collins" before its SPDX line (tools/copyright.tcl).
+check copyright core {
+    sh [shellQuote [runner]] --allow file,channels,exec --tclsh tools/copyright.tcl
 }
 
 # The unit tests of the `ztcl` program.

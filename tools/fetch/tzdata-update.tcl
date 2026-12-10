@@ -1,3 +1,4 @@
+# Copyright (c) 2026 Jeremy Collins
 # SPDX-License-Identifier: BSD-2-Clause
 #
 # Makes the zone data of the build (src/tzdata/zones.bin and

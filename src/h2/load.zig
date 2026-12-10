@@ -10,6 +10,7 @@
 //! (the HPACK state of the connection needs it), and counts the DATA
 //! bytes.
 //!
+//! Copyright (c) 2026 Jeremy Collins
 //! SPDX-License-Identifier: BSD-2-Clause
 
 const std = @import("std");

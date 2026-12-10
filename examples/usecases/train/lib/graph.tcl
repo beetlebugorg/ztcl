@@ -13,6 +13,7 @@
 # vocabulary: each op word adds a node and gives its id. So `grad` is a
 # transform from a graph to a graph (reverse mode), and its result goes
 # through the same rewrite rules, code generator, and runner as a net.
+# Copyright (c) 2026 Jeremy Collins
 # SPDX-License-Identifier: BSD-2-Clause
 
 namespace eval ::ai {

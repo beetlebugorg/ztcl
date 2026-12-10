@@ -21,6 +21,7 @@
 //! link or a symbolic link to a file, the target of a junction, the
 //! attributes `-archive`, `-hidden`, `-longname`, `-readonly`,
 //! `-shortname`, and `-system`, and the times.
+// Copyright (c) 2026 Jeremy Collins
 // SPDX-License-Identifier: BSD-2-Clause
 
 const std = @import("std");

@@ -1,3 +1,4 @@
+# Copyright (c) 2026 Jeremy Collins
 # SPDX-License-Identifier: BSD-2-Clause
 # jit-diff-flags: --allow interp
 # Differential test: a child interpreter runs its own procs.

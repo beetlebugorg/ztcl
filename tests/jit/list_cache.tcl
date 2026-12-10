@@ -1,3 +1,4 @@
+# Copyright (c) 2026 Jeremy Collins
 # SPDX-License-Identifier: BSD-2-Clause
 # Differential test: each list reader of a string goes through the parse
 # cache. The string form of a value stays its exact text, and a string

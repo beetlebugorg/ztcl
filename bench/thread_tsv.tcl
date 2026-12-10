@@ -1,5 +1,6 @@
 # 8 threads with 100 000 tsv::incr each on one element, then on 8
 # elements. Prints the two times in milliseconds.
+# Copyright (c) 2026 Jeremy Collins
 # SPDX-License-Identifier: BSD-2-Clause
 package require Thread
 proc run {script} {

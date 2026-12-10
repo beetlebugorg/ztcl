@@ -13,6 +13,7 @@
 //! delete of a namespace. An ensemble is a command token of
 //! `interps.zig`, and its slots use `namespace ensemble configure`.
 //!
+//! Copyright (c) 2026 Jeremy Collins
 //! SPDX-License-Identifier: BSD-2-Clause
 
 const std = @import("std");

@@ -1,6 +1,7 @@
 //! Tests of `ztcl debug` (`debug.zig`) and its MCP server
 //! (`debugmcp.zig`), with no terminal and no process.
 //!
+//! Copyright (c) 2026 Jeremy Collins
 //! SPDX-License-Identifier: BSD-2-Clause
 
 const std = @import("std");

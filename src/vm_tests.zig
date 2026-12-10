@@ -3,6 +3,7 @@
 //! The tests moved from tests.zig with no change (#537, item 3 of the
 //! review); tests.zig imports this file.
 //!
+//! Copyright (c) 2026 Jeremy Collins
 //! SPDX-License-Identifier: BSD-2-Clause
 
 const std = @import("std");

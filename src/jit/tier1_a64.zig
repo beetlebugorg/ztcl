@@ -32,6 +32,7 @@
 //! one. A `Code` whose code is above 1 MiB has a branch that does not
 //! reach, so the assembler fails and the `Code` stays in the interpreter.
 //!
+//! Copyright (c) 2026 Jeremy Collins
 //! SPDX-License-Identifier: BSD-2-Clause
 
 const std = @import("std");

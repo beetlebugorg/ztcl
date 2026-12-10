@@ -1,4 +1,5 @@
-/* SPDX-License-Identifier: BSD-2-Clause
+/* Copyright (c) 2026 Jeremy Collins
+ * SPDX-License-Identifier: BSD-2-Clause
  *
  * The C ABI of the speech-to-text core of ztcl (src/speech/capi.zig).
  * Build the library with `zig build libspeech`: it gives

@@ -34,6 +34,7 @@
 //! indicators is 2. The rules give the cursor moves of libghostty-vt
 //! with mode 2027, which src/text/tests.zig checks.
 //!
+//! Copyright (c) 2026 Jeremy Collins
 //! SPDX-License-Identifier: BSD-2-Clause
 
 const std = @import("std");

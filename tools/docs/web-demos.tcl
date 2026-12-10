@@ -1,3 +1,4 @@
+# Copyright (c) 2026 Jeremy Collins
 # SPDX-License-Identifier: BSD-2-Clause
 #
 # Runs the demo pages of the Web APIs (docs/site/playground/*.html) in a

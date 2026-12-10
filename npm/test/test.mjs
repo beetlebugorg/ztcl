@@ -2,6 +2,7 @@
 // copies this file into a new project, installs the package tarball,
 // and runs `node test.mjs`. The name of the package comes from the
 // dependencies of that project.
+// Copyright (c) 2026 Jeremy Collins
 // SPDX-License-Identifier: BSD-2-Clause
 import fs from "node:fs";
 

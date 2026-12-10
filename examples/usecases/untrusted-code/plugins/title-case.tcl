@@ -1,3 +1,4 @@
+# Copyright (c) 2026 Jeremy Collins
 # SPDX-License-Identifier: BSD-2-Clause
 # A good plugin: it makes the first letter of each word upper case.
 proc run {text} {

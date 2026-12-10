@@ -6,6 +6,7 @@
 //! `dm-mod.create="root,,,ro,0 8 verity 1 ..."`. The quotes are no part
 //! of the value. A word with no `=` is a flag with no value.
 //!
+//! Copyright (c) 2026 Jeremy Collins
 //! SPDX-License-Identifier: BSD-2-Clause
 
 const std = @import("std");

@@ -11,6 +11,7 @@
 //! Windows has no pipe for IOCP with no names, so `pipe` gives the two
 //! ends of a loopback TCP connection.
 //!
+//! Copyright (c) 2026 Jeremy Collins
 //! SPDX-License-Identifier: BSD-2-Clause
 
 const std = @import("std");

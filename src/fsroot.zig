@@ -30,6 +30,7 @@
 //! delete, a rename, a new folder or link), and each path outside the
 //! list give EACCES.
 //!
+//! Copyright (c) 2026 Jeremy Collins
 //! SPDX-License-Identifier: BSD-2-Clause
 
 const std = @import("std");

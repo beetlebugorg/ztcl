@@ -1,3 +1,4 @@
+# Copyright (c) 2026 Jeremy Collins
 # SPDX-License-Identifier: BSD-2-Clause
 #
 # The boot test of `ztcl::vm create -image` on KVM: RELDIR is a test

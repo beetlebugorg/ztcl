@@ -9,6 +9,7 @@
 # The container has no privileges, a limit of CPUs, memory, and
 # processes, and a low CPU share, so that it does not starve the other
 # work of the host.
+# Copyright (c) 2026 Jeremy Collins
 # SPDX-License-Identifier: BSD-2-Clause
 set -eu
 here=$(dirname "$0")

@@ -26,6 +26,7 @@
 //! with a session ID gets the ID back and one change_cipher_spec record
 //! after the first ServerHello or HelloRetryRequest.
 //!
+//! Copyright (c) 2026 Jeremy Collins
 //! SPDX-License-Identifier: BSD-2-Clause
 
 const std = @import("std");

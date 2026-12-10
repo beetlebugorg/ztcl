@@ -1,3 +1,4 @@
+# Copyright (c) 2026 Jeremy Collins
 # SPDX-License-Identifier: BSD-2-Clause
 #
 # Checks the development kit of libztcl (docs/libztcl.md) under PREFIX,

@@ -5,6 +5,7 @@
 //! `fontdata.zig`. Type 0 fonts have their CMap and `/W`. `/ToUnicode`
 //! comes first for each kind.
 //!
+//! Copyright (c) 2026 Jeremy Collins
 //! SPDX-License-Identifier: BSD-2-Clause
 
 const std = @import("std");

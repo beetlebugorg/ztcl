@@ -18,6 +18,7 @@
 //! The record mode writes the arguments and the body of each proc that
 //! compiles to bytecode, so a test can compile each proc of a run.
 //!
+//! Copyright (c) 2026 Jeremy Collins
 //! SPDX-License-Identifier: BSD-2-Clause
 
 const std = @import("std");

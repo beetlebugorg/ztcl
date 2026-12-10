@@ -12,6 +12,7 @@
 //! also pass `markdown.checkEvents`. The spec files are not in the
 //! repository: tools/test/markdown-spec.tcl fetches them.
 //!
+//! Copyright (c) 2026 Jeremy Collins
 //! SPDX-License-Identifier: BSD-2-Clause
 
 const std = @import("std");

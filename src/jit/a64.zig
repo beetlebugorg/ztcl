@@ -20,6 +20,7 @@
 //! and `finish` returns `error.Range`. `finish` also fails for a label
 //! that a branch uses and that is not bound.
 //!
+//! Copyright (c) 2026 Jeremy Collins
 //! SPDX-License-Identifier: BSD-2-Clause
 
 const std = @import("std");

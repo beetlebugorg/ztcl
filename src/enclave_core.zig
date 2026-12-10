@@ -3,6 +3,7 @@
 //! no import. The shim in `enclave/` links it into `ztcl-enclave.dll`.
 //! See docs/dev/enclave.md.
 //!
+//! Copyright (c) 2026 Jeremy Collins
 //! SPDX-License-Identifier: BSD-2-Clause
 
 const std = @import("std");

@@ -19,6 +19,7 @@
 //! and the update reads each node once. No walk recurses: a deep tree
 //! needs no deep call stack.
 //!
+//! Copyright (c) 2026 Jeremy Collins
 //! SPDX-License-Identifier: BSD-2-Clause
 
 const std = @import("std");

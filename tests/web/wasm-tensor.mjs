@@ -4,6 +4,7 @@
 // script: the search model of the docs sites on 4,096 rows.
 //   zig build && zig build wasm wasm-host wasm-shell
 //   node tests/web/wasm-tensor.mjs zig-out/bin/ztcl zig-out/lib/ztcl.wasm zig-out/lib/ztcl-host.wasm zig-out/lib/ztcl-shell.wasm
+// Copyright (c) 2026 Jeremy Collins
 // SPDX-License-Identifier: BSD-2-Clause
 import { spawnSync } from "node:child_process";
 import { readFileSync } from "node:fs";

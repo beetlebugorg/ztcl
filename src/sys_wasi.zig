@@ -7,6 +7,7 @@
 //! Preview 1 has no socket that a program can open, so each socket
 //! function gives ENOTSUP or no answer.
 //!
+//! Copyright (c) 2026 Jeremy Collins
 //! SPDX-License-Identifier: BSD-2-Clause
 
 const std = @import("std");

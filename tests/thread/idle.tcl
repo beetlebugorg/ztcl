@@ -1,6 +1,7 @@
 # The wait of the main thread ends when each other thread is idle: it
 # waits for a message with no timer, no channel handler, and no script
 # that runs (ztcl#1254). A thread with work keeps the wait.
+# Copyright (c) 2026 Jeremy Collins
 # SPDX-License-Identifier: BSD-2-Clause
 
 # An idle thread: the wait of the main thread ends at once.

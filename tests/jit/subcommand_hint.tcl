@@ -1,3 +1,4 @@
+# Copyright (c) 2026 Jeremy Collins
 # SPDX-License-Identifier: BSD-2-Clause
 # Differential test: the subcommand hint of a site of `info` and `string`.
 # A rename, an expanded word, and a prefix find the subcommand again.

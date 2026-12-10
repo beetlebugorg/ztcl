@@ -11,6 +11,7 @@
 //! functions of the OS layer. `malloc` and the others go to the allocator
 //! of `alloc.zig`, but SQLite calls them only before
 //! `SQLITE_CONFIG_MALLOC`, which `sqlite.zig` sets first.
+//! Copyright (c) 2026 Jeremy Collins
 //! SPDX-License-Identifier: BSD-2-Clause
 
 const std = @import("std");

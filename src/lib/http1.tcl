@@ -8,6 +8,7 @@
 # data or to Content-Length. The status is ok, eof, error, reset, or
 # timeout. A -command runs when the reply is complete, and http_reset
 # and a timeout do not run it.
+# Copyright (c) 2026 Jeremy Collins
 # SPDX-License-Identifier: BSD-2-Clause
 
 namespace eval ::http1 {}

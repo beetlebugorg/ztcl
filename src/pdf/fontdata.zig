@@ -12,6 +12,7 @@
 //! The glyph list is Copyright 2002-2019 Adobe (http://www.adobe.com/),
 //! under the license in licenses/adobe-glyph-list.txt.
 //!
+//! Copyright (c) 2026 Jeremy Collins
 //! SPDX-License-Identifier: BSD-2-Clause AND BSD-3-Clause
 
 /// The names of the glyph list, sorted, one after the other.

@@ -23,6 +23,7 @@
 //! with a new session, as the plan has it. On Windows, `spawn` gives an
 //! error. The design of ConPTY is in the plan.
 //!
+//! Copyright (c) 2026 Jeremy Collins
 //! SPDX-License-Identifier: BSD-2-Clause
 
 const std = @import("std");

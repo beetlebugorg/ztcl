@@ -33,6 +33,7 @@
 //! one compute unit for each process and each part. Its output depends on
 //! the host, so it stays off by default (rule 4 of AGENTS.md).
 //!
+//! Copyright (c) 2026 Jeremy Collins
 //! SPDX-License-Identifier: BSD-2-Clause
 
 const std = @import("std");

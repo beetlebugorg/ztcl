@@ -2,6 +2,7 @@
 //! (`src/cext/wasm_stubs.zig`). The root is in `src/`, so the files of
 //! the library can import `src/value.zig`.
 //!
+//! Copyright (c) 2026 Jeremy Collins
 //! SPDX-License-Identifier: BSD-2-Clause
 
 pub const wasm_stubs = @import("cext/wasm_stubs.zig");

@@ -2,6 +2,7 @@
 # start in the sandbox of the thread, and with -write they change only
 # the listed paths (Linux and macOS).
 # thread-tests-host-flags: --allow exec,channels,file,env
+# Copyright (c) 2026 Jeremy Collins
 # SPDX-License-Identifier: BSD-2-Clause
 
 set here [pwd]

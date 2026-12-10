@@ -16,6 +16,7 @@
 //! With `--plan`, the tool prints the tier 2 plan of each loop, with the
 //! kind `int` for each slot at the head.
 //!
+//! Copyright (c) 2026 Jeremy Collins
 //! SPDX-License-Identifier: BSD-2-Clause
 
 const std = @import("std");

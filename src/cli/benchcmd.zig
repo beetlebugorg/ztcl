@@ -29,6 +29,7 @@
 //! This file has the parts with no interpreter and no clock: the flags,
 //! the growth of N, and the three forms of the output.
 //!
+//! Copyright (c) 2026 Jeremy Collins
 //! SPDX-License-Identifier: BSD-2-Clause
 
 const std = @import("std");

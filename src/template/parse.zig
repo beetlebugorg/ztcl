@@ -24,6 +24,7 @@
 //! The tree holds slices of the text of the template and of an arena:
 //! free the arena to free the tree.
 //!
+//! Copyright (c) 2026 Jeremy Collins
 //! SPDX-License-Identifier: BSD-2-Clause
 
 const std = @import("std");

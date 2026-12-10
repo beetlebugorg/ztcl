@@ -11,6 +11,7 @@
 //! state of ztcl. When a command of the package ends with TCL_ERROR or
 //! TCL_RETURN, `giveError` gives its state to ztcl.
 //!
+//! Copyright (c) 2026 Jeremy Collins
 //! SPDX-License-Identifier: BSD-2-Clause
 
 const std = @import("std");

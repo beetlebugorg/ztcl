@@ -28,6 +28,7 @@
 //! which resets the stream. A stream past `max_streams` gets
 //! REFUSED_STREAM.
 //!
+//! Copyright (c) 2026 Jeremy Collins
 //! SPDX-License-Identifier: BSD-2-Clause
 
 const std = @import("std");

@@ -11,6 +11,7 @@
 //! reads the path and size of a pax header, and the path of a GNU long
 //! name. The data of a file points into the archive.
 //!
+//! Copyright (c) 2026 Jeremy Collins
 //! SPDX-License-Identifier: BSD-2-Clause
 
 const std = @import("std");

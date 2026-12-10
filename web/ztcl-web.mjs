@@ -7,6 +7,7 @@
 // The bridge calls only a member of the table of the Web IDL
 // (web/webidl-table.mjs), and it converts each value by its type.
 //
+// Copyright (c) 2026 Jeremy Collins
 // SPDX-License-Identifier: BSD-2-Clause
 import * as defaultTable from "./webidl-table.mjs";
 

@@ -1,5 +1,6 @@
 # A reader for IDX files (the format of MNIST). It checks the magic number
 # and the size of the file against the header.
+# Copyright (c) 2026 Jeremy Collins
 # SPDX-License-Identifier: BSD-2-Clause
 
 # idx read PATH ?-dtype DT? ?-scale S? ?-rows N?

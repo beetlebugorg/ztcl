@@ -1,4 +1,5 @@
 #!/bin/bash
+# Copyright (c) 2026 Jeremy Collins
 # SPDX-License-Identifier: BSD-2-Clause
 # The `zig` of the CI jobs on hosted Linux runners (action.yml). It runs
 # the real zig. When zig stops on a signal, as in issue 1119, it prints

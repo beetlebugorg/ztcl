@@ -1,3 +1,4 @@
+# Copyright (c) 2026 Jeremy Collins
 # SPDX-License-Identifier: BSD-2-Clause
 #
 # Writes src/pdf/fontdata.zig, the font data of the PDF reader: the Adobe
@@ -77,6 +78,7 @@ puts {//! The font data of the PDF reader: the Adobe Glyph List,
 //! The glyph list is Copyright 2002-2019 Adobe (http://www.adobe.com/),
 //! under the license in licenses/adobe-glyph-list.txt.
 //!
+//! Copyright (c) 2026 Jeremy Collins
 //! SPDX-License-Identifier: BSD-2-Clause AND BSD-3-Clause
 }
 

@@ -9,6 +9,7 @@
 //! the reader gives stays good until `deinit` (docs/dev/pdf.md,
 //! "Security and robustness").
 //!
+//! Copyright (c) 2026 Jeremy Collins
 //! SPDX-License-Identifier: BSD-2-Clause
 
 const std = @import("std");

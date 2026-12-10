@@ -14,6 +14,7 @@
 // The browser test needs Chromium and playwright-core. Set CHROME to the
 // browser and PLAYWRIGHT_CORE to the folder of playwright-core. With no
 // PLAYWRIGHT_CORE, the test installs playwright-core in a work folder.
+// Copyright (c) 2026 Jeremy Collins
 // SPDX-License-Identifier: BSD-2-Clause
 import fs from "node:fs";
 import os from "node:os";

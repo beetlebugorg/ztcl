@@ -18,6 +18,7 @@
 //! `no_application_protocol` alert. A client with no ALPN gets
 //! close_notify after the handshake. Neither gets HTTP/2.
 //!
+//! Copyright (c) 2026 Jeremy Collins
 //! SPDX-License-Identifier: BSD-2-Clause
 
 const std = @import("std");

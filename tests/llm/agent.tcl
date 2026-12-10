@@ -6,6 +6,7 @@
 #
 # The model output changes from run to run, so the file prints the log
 # and checks only the form of each run.
+# Copyright (c) 2026 Jeremy Collins
 # SPDX-License-Identifier: BSD-2-Clause
 
 package require ztcl::agent

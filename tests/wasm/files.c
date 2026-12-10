@@ -1,3 +1,4 @@
+// Copyright (c) 2026 Jeremy Collins
 // SPDX-License-Identifier: BSD-2-Clause
 // A WASI program for the tests of ztcl::wasm: files in a preopened
 // folder, a folder list, and a path that leaves the folder.

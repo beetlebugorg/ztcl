@@ -5,6 +5,7 @@
 #   ztcl ... bench_ztcl.tcl MODE FILE.json COUNT
 # runs the operation COUNT times with no clock and prints "done", for a
 # count of cycles and instructions with perf.
+# Copyright (c) 2026 Jeremy Collins
 # SPDX-License-Identifier: BSD-2-Clause
 lassign $argv mode file count
 if {[catch {package require ztcl::json}]} { puts skip; return }

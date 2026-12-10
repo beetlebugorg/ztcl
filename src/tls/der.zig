@@ -7,6 +7,7 @@
 //! has no bounds checks, so the TLS code does not use it on bytes from
 //! a peer.
 //!
+//! Copyright (c) 2026 Jeremy Collins
 //! SPDX-License-Identifier: BSD-2-Clause
 
 const std = @import("std");

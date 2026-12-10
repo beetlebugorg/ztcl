@@ -6,6 +6,7 @@
 //! capability `socket` and has no commands. The tests of the module
 //! system use them, and the flag `-Dmod-hello` leaves them out.
 //!
+//! Copyright (c) 2026 Jeremy Collins
 //! SPDX-License-Identifier: BSD-2-Clause
 
 const std = @import("std");

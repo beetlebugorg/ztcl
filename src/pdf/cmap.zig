@@ -4,6 +4,7 @@
 //! files use: the code space ranges, `cidrange`, `cidchar`, `bfchar`,
 //! and `bfrange`, and `usecmap` of Identity-H and Identity-V.
 //!
+//! Copyright (c) 2026 Jeremy Collins
 //! SPDX-License-Identifier: BSD-2-Clause
 
 const std = @import("std");

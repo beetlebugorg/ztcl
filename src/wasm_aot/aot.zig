@@ -12,6 +12,7 @@
 //! and in each literal word that parses as a script. A body that the
 //! scan misses runs in the interpreter.
 //!
+//! Copyright (c) 2026 Jeremy Collins
 //! SPDX-License-Identifier: BSD-2-Clause
 
 const std = @import("std");

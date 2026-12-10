@@ -12,6 +12,7 @@
 # must be the size of the file, so no read goes past the end and no byte
 # stays unread. Then it reads the tensors in order with one read each.
 # The file needs the capabilities file and channels.
+# Copyright (c) 2026 Jeremy Collins
 # SPDX-License-Identifier: BSD-2-Clause
 
 package require ztcl::tensor

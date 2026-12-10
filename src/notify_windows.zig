@@ -19,6 +19,7 @@
 //! `windows.ui.notifications.h` and `windows.data.xml.dom.h` of the
 //! Windows SDK 10.0.26100.0. A WinRT interface has the 6 slots of
 //! `IInspectable` first.
+//! Copyright (c) 2026 Jeremy Collins
 //! SPDX-License-Identifier: BSD-2-Clause
 const std = @import("std");
 const notify = @import("notify.zig");

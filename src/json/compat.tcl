@@ -5,6 +5,7 @@
 # null, and accepts the numbers "1." and ".1", as tcllib does. Inputs that tcllib accepts and RFC 8259 rejects,
 # and the messages of syntax errors, are listed in docs/modules/json.md.
 #
+# Copyright (c) 2026 Jeremy Collins
 # SPDX-License-Identifier: BSD-2-Clause
 
 # The aliases json and json::write run this script once each. The second

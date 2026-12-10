@@ -1,3 +1,4 @@
+# Copyright (c) 2026 Jeremy Collins
 # SPDX-License-Identifier: BSD-2-Clause
 #
 # The AArch64 part of tools/jit/jit-asm-golden.tcl.
@@ -295,6 +296,7 @@ lappend out "//!\n"
 lappend out "//! tools/jit/jit-asm-golden.tcl --arch aarch64 writes this file. Do not\n"
 lappend out "//! change it by hand.\n"
 lappend out "//!\n"
+lappend out "//! Copyright (c) 2026 Jeremy Collins"
 lappend out "//! SPDX-License-Identifier: BSD-2-Clause\n\n"
 lappend out "const Row = @import(\"a64.zig\").Row;\n\n"
 lappend out "pub const rows = \[_\]Row\{\n"

@@ -2,6 +2,7 @@
  * "mem", a channel on a buffer in memory, and the transform "rot13",
  * which stacks on any channel. The command cxchan runs the C calls of
  * the channel slots on a channel by its name.
+ * Copyright (c) 2026 Jeremy Collins
  * SPDX-License-Identifier: BSD-2-Clause */
 #include <errno.h>
 #include <stdio.h>

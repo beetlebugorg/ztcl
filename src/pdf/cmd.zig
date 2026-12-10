@@ -4,6 +4,7 @@
 //! handles and calls these. The reader itself is the module `pdf`
 //! (`src/pdf/pdf.zig`), with no Tcl.
 //!
+//! Copyright (c) 2026 Jeremy Collins
 //! SPDX-License-Identifier: BSD-2-Clause
 
 const std = @import("std");

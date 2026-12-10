@@ -9,6 +9,7 @@
 // i64 result of `run` and the bits of each output column that the proc
 // writes and that out_mask has, in column order.
 //
+// Copyright (c) 2026 Jeremy Collins
 // SPDX-License-Identifier: BSD-2-Clause
 import fs from "node:fs";
 

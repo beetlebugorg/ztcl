@@ -20,6 +20,7 @@
 //! handler stops the query, and the script gets the compute limit error.
 //! A `db progress N script` of the script runs on the same handler.
 //!
+//! Copyright (c) 2026 Jeremy Collins
 //! SPDX-License-Identifier: BSD-2-Clause
 
 const std = @import("std");

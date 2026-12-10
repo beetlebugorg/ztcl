@@ -1,6 +1,7 @@
 /* A test of the C ABI of ztcl::speech: loads the model folder of argv[1]
  * and prints the text of its sample.wav. Build libztcl-speech first
  * (`zig build libspeech`).
+ * Copyright (c) 2026 Jeremy Collins
  * SPDX-License-Identifier: BSD-2-Clause */
 #include <stdio.h>
 #include <stdlib.h>

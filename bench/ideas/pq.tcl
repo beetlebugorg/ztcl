@@ -1,3 +1,4 @@
+# Copyright (c) 2026 Jeremy Collins
 # SPDX-License-Identifier: BSD-2-Clause
 # A binary heap in a list and a shortest path search on a grid: lset, lrange, dict set, dict get.
 # binary heap priority queue + dijkstra on a grid graph

@@ -12,6 +12,7 @@
 //! WASI has no mode bits, users, or groups. `stat` gives 0o755 for a
 //! folder, 0o644 for other files, and 0 for the user and the group.
 //!
+//! Copyright (c) 2026 Jeremy Collins
 //! SPDX-License-Identifier: BSD-2-Clause
 
 const std = @import("std");

@@ -1,3 +1,4 @@
+# Copyright (c) 2026 Jeremy Collins
 # SPDX-License-Identifier: BSD-2-Clause
 #
 # Runs test.tcl with zig-out/bin/ztcl, which `zig build` signs ad hoc

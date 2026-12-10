@@ -16,6 +16,7 @@
 //! vector program keeps a double. `%` gets two integers, and `/` and
 //! `**` get a double or two integers, as the check needs.
 //!
+//! Copyright (c) 2026 Jeremy Collins
 //! SPDX-License-Identifier: BSD-2-Clause
 
 const std = @import("std");

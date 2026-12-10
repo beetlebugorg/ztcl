@@ -22,6 +22,7 @@
 //! functions of `names86`, the ones that a `_tkinter` of 8.6 imports, and
 //! the slots of the public table (ztcl#1968).
 //!
+//! Copyright (c) 2026 Jeremy Collins
 //! SPDX-License-Identifier: BSD-2-Clause
 
 const std = @import("std");

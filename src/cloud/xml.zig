@@ -4,6 +4,7 @@
 //! that it builds, and each text slice points into the input or into
 //! the arena. It has no DTD, no external entity, and no validation.
 //!
+//! Copyright (c) 2026 Jeremy Collins
 //! SPDX-License-Identifier: BSD-2-Clause
 
 const std = @import("std");

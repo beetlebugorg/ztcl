@@ -1,0 +1,1 @@
+- **Copyright lines:** each source file of ztcl now has the line `Copyright (c) 2026 Jeremy Collins` before its SPDX line, and so do the files that the generators write. The new check `copyright` finds a header without the line.

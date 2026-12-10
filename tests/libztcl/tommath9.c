@@ -1,4 +1,5 @@
-/* SPDX-License-Identifier: BSD-2-Clause
+/* Copyright (c) 2026 Jeremy Collins
+ * SPDX-License-Identifier: BSD-2-Clause
  * The bignum functions of a 9 level of libztcl (ztcl#1363), with the
  * names of libtommath, as a _tkinter built with TCL_WITH_EXTERNAL_TOMMATH
  * calls them, and our own prototypes with the mp_int of tclTomMath.h.

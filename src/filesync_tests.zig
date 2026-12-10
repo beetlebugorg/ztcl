@@ -1,6 +1,7 @@
 //! Tests of `ztcl::file sync` (`filesync.zig`) in a root folder below
 //! `.zig-cache`, on each platform with `file`.
 //!
+//! Copyright (c) 2026 Jeremy Collins
 //! SPDX-License-Identifier: BSD-2-Clause
 
 const std = @import("std");

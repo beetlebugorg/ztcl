@@ -1,4 +1,5 @@
-/* SPDX-License-Identifier: BSD-2-Clause
+/* Copyright (c) 2026 Jeremy Collins
+ * SPDX-License-Identifier: BSD-2-Clause
  * Loads tests/libztcl/stubs9ext.c, a package built with the stub
  * libraries of Tcl 9, into an interp of a 9 level of libztcl
  * (ztcl#1363), and checks its command. argv[1] is the path of the

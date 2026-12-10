@@ -1,3 +1,4 @@
+# Copyright (c) 2026 Jeremy Collins
 # SPDX-License-Identifier: BSD-2-Clause
 # A script that runs over its compute limit. The loop of countWords
 # skips an empty line with continue, before the incr of its index, so

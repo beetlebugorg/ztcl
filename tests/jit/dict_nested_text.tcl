@@ -1,3 +1,4 @@
+# Copyright (c) 2026 Jeremy Collins
 # SPDX-License-Identifier: BSD-2-Clause
 # Differential test: dict get with a path of keys through dicts in text.
 # Each level keeps its string form, with its spaces and its key that

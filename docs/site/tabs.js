@@ -1,3 +1,4 @@
+// Copyright (c) 2026 Jeremy Collins
 // SPDX-License-Identifier: BSD-2-Clause
 // The language of a page with tab groups: the examples of the reference
 // in each programming language (z::portTabs of docs/site/fm/ztcl.tcl). A

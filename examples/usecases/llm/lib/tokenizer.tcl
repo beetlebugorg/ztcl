@@ -17,6 +17,7 @@
 #
 # Decode gives the bytes of a piece. After BOS, a leading space goes away.
 # A piece of the form <0xHH> is the one byte HH.
+# Copyright (c) 2026 Jeremy Collins
 # SPDX-License-Identifier: BSD-2-Clause
 
 namespace eval ::tokenizer {}

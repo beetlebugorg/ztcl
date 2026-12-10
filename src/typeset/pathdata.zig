@@ -25,6 +25,7 @@
 //! At the first error the output holds the operators of the segments
 //! before it, as SVG draws a path up to its first error; `at` gives the
 //! index in the data.
+// Copyright (c) 2026 Jeremy Collins
 // SPDX-License-Identifier: BSD-2-Clause
 
 const std = @import("std");

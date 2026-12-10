@@ -15,6 +15,7 @@
 //! of the line breaker. A font or an image has at most 64 MiB, and a
 //! document has at most 100,000 pages.
 //!
+//! Copyright (c) 2026 Jeremy Collins
 //! SPDX-License-Identifier: BSD-2-Clause
 
 const std = @import("std");

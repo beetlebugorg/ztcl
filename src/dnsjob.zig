@@ -24,6 +24,7 @@
 //! on a target with no threads or no pipes (Windows, WebAssembly), the
 //! lookup blocks in the call as before.
 //!
+//! Copyright (c) 2026 Jeremy Collins
 //! SPDX-License-Identifier: BSD-2-Clause
 
 const std = @import("std");

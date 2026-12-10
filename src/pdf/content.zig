@@ -4,6 +4,7 @@
 //! skipped. A token that is not an object or an operator is skipped, as
 //! other readers do with damaged content.
 //!
+//! Copyright (c) 2026 Jeremy Collins
 //! SPDX-License-Identifier: BSD-2-Clause
 
 const std = @import("std");

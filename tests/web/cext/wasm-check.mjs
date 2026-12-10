@@ -5,6 +5,7 @@
 //
 //   node tests/web/cext/wasm-check.mjs zig-out/lib/ztcl-host.wasm SCRIPT
 //
+// Copyright (c) 2026 Jeremy Collins
 // SPDX-License-Identifier: BSD-2-Clause
 import { existsSync, readFileSync } from "node:fs";
 import { Interp } from "../../../web/ztcl.mjs";

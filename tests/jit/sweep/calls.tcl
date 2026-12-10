@@ -1,3 +1,4 @@
+# Copyright (c) 2026 Jeremy Collins
 # SPDX-License-Identifier: BSD-2-Clause
 # Compute limit sweep.
 proc g {x} { return [expr {$x * 2}] }

@@ -34,6 +34,7 @@
 //! in this version: the guest of a boot image has no pointer cursor of
 //! its own.
 //!
+//! Copyright (c) 2026 Jeremy Collins
 //! SPDX-License-Identifier: BSD-2-Clause
 const std = @import("std");
 const queue = @import("queue.zig");

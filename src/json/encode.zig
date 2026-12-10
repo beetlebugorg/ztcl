@@ -20,6 +20,7 @@
 //! The writer pays one step for each 4096 bytes of output and one step
 //! for each value, and checks the memory limit, at least each 64 KiB.
 //!
+//! Copyright (c) 2026 Jeremy Collins
 //! SPDX-License-Identifier: BSD-2-Clause
 
 const std = @import("std");

@@ -16,6 +16,7 @@
 //! color of a hint, and the mark of a proposal of a model. The pictures
 //! of 16 colors, of no color, and of ASCII come from the same fixtures.
 //!
+//! Copyright (c) 2026 Jeremy Collins
 //! SPDX-License-Identifier: BSD-2-Clause
 const std = @import("std");
 const tui = @import("../tui/screen.zig");

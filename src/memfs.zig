@@ -27,6 +27,7 @@
 //! The file system ends with the last descriptor, at the delete of the
 //! interpreter. A thread of the interpreter gets no root folder.
 //!
+//! Copyright (c) 2026 Jeremy Collins
 //! SPDX-License-Identifier: BSD-2-Clause
 
 const std = @import("std");

@@ -2,6 +2,7 @@
 # generated messages of up to 600 bytes, and a URI parser over 20,000
 # generated URIs. Prints the digests of a few messages, a checksum of
 # the others, and counts of the URI parts.
+# Copyright (c) 2026 Jeremy Collins
 # SPDX-License-Identifier: BSD-2-Clause
 
 set K {

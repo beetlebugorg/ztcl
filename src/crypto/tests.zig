@@ -3,6 +3,7 @@
 //! "sample"), a changed message and a changed signature, the errors,
 //! and the presence of the module in an interpreter with no capability.
 //!
+//! Copyright (c) 2026 Jeremy Collins
 //! SPDX-License-Identifier: BSD-2-Clause
 
 const std = @import("std");

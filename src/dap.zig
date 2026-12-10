@@ -31,6 +31,7 @@
 //! (`startChild`), over DEBUG frames: the parent sends the requests of
 //! the thread there and passes the answers and events on.
 //!
+//! Copyright (c) 2026 Jeremy Collins
 //! SPDX-License-Identifier: BSD-2-Clause
 
 const std = @import("std");

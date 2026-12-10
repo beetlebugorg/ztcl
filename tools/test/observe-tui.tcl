@@ -12,6 +12,7 @@
 # The children get only the environment of --exec-env: on Windows the
 # program and the panel need the same LOCALAPPDATA, the folder of the
 # token file.
+# Copyright (c) 2026 Jeremy Collins
 # SPDX-License-Identifier: BSD-2-Clause
 
 package require ztcl::vt

@@ -1,3 +1,4 @@
+# Copyright (c) 2026 Jeremy Collins
 # SPDX-License-Identifier: BSD-2-Clause
 #! CSV Report: the window of csv-report. Drop a CSV file on the window, or
 #! give its path as the argument. The window shows the spending of each

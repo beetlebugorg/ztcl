@@ -24,6 +24,7 @@
 //! the next item and no block of an item ends with one before the next
 //! block.
 //!
+//! Copyright (c) 2026 Jeremy Collins
 //! SPDX-License-Identifier: BSD-2-Clause
 
 const std = @import("std");

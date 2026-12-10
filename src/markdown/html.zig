@@ -19,6 +19,7 @@
 //! replace the HTML of a fenced code block, the URL of a link or an
 //! image, and the id of a heading.
 //!
+//! Copyright (c) 2026 Jeremy Collins
 //! SPDX-License-Identifier: BSD-2-Clause
 
 const std = @import("std");

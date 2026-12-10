@@ -17,6 +17,7 @@
 //! and a match at the start of a word or right after the last match
 //! scores more.
 //!
+//! Copyright (c) 2026 Jeremy Collins
 //! SPDX-License-Identifier: BSD-2-Clause
 
 const std = @import("std");

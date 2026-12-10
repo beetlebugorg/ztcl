@@ -1,3 +1,4 @@
+# Copyright (c) 2026 Jeremy Collins
 # SPDX-License-Identifier: BSD-2-Clause
 # The report of the example: a greeting, a count of messages with the
 # plural of the language, and a date, each in the locale of msgcat.

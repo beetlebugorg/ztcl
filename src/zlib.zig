@@ -17,6 +17,7 @@
 //! input and output. `zlib push` and `zlib stream` (the transforms of
 //! channels) are not here yet.
 //!
+//! Copyright (c) 2026 Jeremy Collins
 //! SPDX-License-Identifier: BSD-2-Clause
 
 const std = @import("std");

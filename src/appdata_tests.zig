@@ -2,6 +2,7 @@
 //! capability `file`, gives `/.local/share/NAME` in a root folder and
 //! the folder of the system in host mode, and takes one path element.
 //!
+//! Copyright (c) 2026 Jeremy Collins
 //! SPDX-License-Identifier: BSD-2-Clause
 
 const std = @import("std");

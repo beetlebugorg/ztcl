@@ -2,6 +2,7 @@
 # ztcl::wasm::host: the device APIs of a phone for a WebAssembly module.
 # wit/device/*.wit has the interfaces (the package ztcl:device@0.1.0),
 # and docs/modules/wasm-device.md the guide.
+# Copyright (c) 2026 Jeremy Collins
 # SPDX-License-Identifier: BSD-2-Clause
 #
 # Each import calls the Tcl command of its feature in the interpreter of

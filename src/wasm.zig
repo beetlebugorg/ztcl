@@ -3,6 +3,7 @@
 //! The host calls `ztcl_alloc`, writes the script into the memory, and
 //! calls `ztcl_eval`. See docs/embedding.md for an example.
 //!
+//! Copyright (c) 2026 Jeremy Collins
 //! SPDX-License-Identifier: BSD-2-Clause
 
 const std = @import("std");

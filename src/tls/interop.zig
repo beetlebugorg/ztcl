@@ -16,6 +16,7 @@
 //! the SNI name. A connection with a failed handshake prints its error
 //! and does not stop the server.
 //!
+//! Copyright (c) 2026 Jeremy Collins
 //! SPDX-License-Identifier: BSD-2-Clause
 
 const std = @import("std");

@@ -11,6 +11,7 @@
 //! search holds a copy of the keys and the values, so a change of the
 //! dict does not change a search that runs.
 //!
+//! Copyright (c) 2026 Jeremy Collins
 //! SPDX-License-Identifier: BSD-2-Clause
 
 const std = @import("std");

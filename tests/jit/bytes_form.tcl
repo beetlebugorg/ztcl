@@ -1,3 +1,4 @@
+# Copyright (c) 2026 Jeremy Collins
 # SPDX-License-Identifier: BSD-2-Clause
 # Differential test: a string that `binary` made or read keeps its byte
 # form, and each later use of the string gives the same result as a

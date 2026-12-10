@@ -1,6 +1,7 @@
 //! The tables and the examples of RFC 7541, from
 //! tools/gen/hpack-tables.tcl. Do not edit.
 //!
+//! Copyright (c) 2026 Jeremy Collins
 //! SPDX-License-Identifier: BSD-2-Clause
 
 pub const Field = struct { name: []const u8, value: []const u8 };

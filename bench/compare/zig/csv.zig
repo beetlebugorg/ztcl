@@ -2,6 +2,7 @@
 //! each region and product. The Zig standard library has no CSV parser,
 //! so the fields come from a small parser of quoted fields.
 //!
+//! Copyright (c) 2026 Jeremy Collins
 //! SPDX-License-Identifier: BSD-2-Clause
 const std = @import("std");
 

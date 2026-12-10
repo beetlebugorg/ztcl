@@ -1,5 +1,6 @@
 # The TechEmpower plaintext and JSON tests as a plain ASGI app:
 #   uvicorn --app-dir bench/stdlib/http app:app --port PORT
+# Copyright (c) 2026 Jeremy Collins
 # SPDX-License-Identifier: BSD-2-Clause
 import json
 

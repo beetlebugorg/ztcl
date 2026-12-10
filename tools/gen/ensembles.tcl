@@ -9,6 +9,7 @@
 # keeps the ensembles of the commands that ztcl has (`bases`) and the
 # ensembles that their maps name, such as ::tcl::binary::encode.
 #
+# Copyright (c) 2026 Jeremy Collins
 # SPDX-License-Identifier: BSD-2-Clause
 
 proc walk {ns} {
@@ -108,6 +109,7 @@ puts {//! The built-in ensembles of Tcl 8.6 and 9.1 (ztcl#1492), from
 //! `tools/gen/ensembles.tcl` run with tclsh 8.6.16 and 9.1.0. Do not edit:
 //! run the tool again. `builtinens.zig` has the algorithm.
 //!
+//! Copyright (c) 2026 Jeremy Collins
 //! SPDX-License-Identifier: BSD-2-Clause
 
 /// An ensemble: its name and namespace with no leading "::", whether

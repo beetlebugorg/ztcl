@@ -34,6 +34,7 @@
 //! Linux, macOS, and Windows. On Windows a descriptor is a SOCKET in an
 //! `i32` (`win.zig`).
 //!
+//! Copyright (c) 2026 Jeremy Collins
 //! SPDX-License-Identifier: BSD-2-Clause
 
 const std = @import("std");

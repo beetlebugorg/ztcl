@@ -19,6 +19,7 @@
 //! comes back to the sender. At the end of the group each detached
 //! channel closes.
 //!
+//! Copyright (c) 2026 Jeremy Collins
 //! SPDX-License-Identifier: BSD-2-Clause
 
 const std = @import("std");

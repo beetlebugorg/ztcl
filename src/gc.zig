@@ -47,6 +47,7 @@
 //! roots. The list cache and the tails of `append` hold no state that a
 //! script can see. They go away at each collection.
 //!
+//! Copyright (c) 2026 Jeremy Collins
 //! SPDX-License-Identifier: BSD-2-Clause
 
 const std = @import("std");

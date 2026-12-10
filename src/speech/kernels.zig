@@ -17,6 +17,7 @@
 //!   int8 values to f32, sums them as for BF16, and multiplies the sum of
 //!   the row by its scale at the end.
 //! - The activations are f32, row by row.
+//! Copyright (c) 2026 Jeremy Collins
 //! SPDX-License-Identifier: BSD-2-Clause
 const std = @import("std");
 const pool = @import("../tensor/pool.zig");

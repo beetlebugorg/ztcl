@@ -5,6 +5,7 @@
 # The model: dim 16, hidden_dim 40, 2 layers, 4 heads, vocab 64, seq_len
 # 32. SHARED 0 writes a separate output matrix. KVHEADS below 4 gives
 # grouped heads.
+# Copyright (c) 2026 Jeremy Collins
 # SPDX-License-Identifier: BSD-2-Clause
 package require ztcl::tensor
 lassign $argv out seed shared kvh

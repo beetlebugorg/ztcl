@@ -1,3 +1,4 @@
+# Copyright (c) 2026 Jeremy Collins
 # SPDX-License-Identifier: BSD-2-Clause
 #! csv-report: sums a CSV of money by category and by month. It prints a
 #! table, and it writes the report as JSON.

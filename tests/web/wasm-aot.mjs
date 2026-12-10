@@ -13,6 +13,7 @@
 // collects at each Nth safe point in both runs. `--sweep K` also runs
 // each script with K compute limits below its count, so a script stops at
 // each of them in both runs.
+// Copyright (c) 2026 Jeremy Collins
 // SPDX-License-Identifier: BSD-2-Clause
 import fs from "node:fs";
 import os from "node:os";

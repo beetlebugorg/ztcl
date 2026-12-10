@@ -13,6 +13,7 @@
 //! notification center (`notify_windows.zig`). Linux has no backend yet:
 //! with no host, the command gives the error `ZTCL NOTIFY UNAVAILABLE`.
 //!
+//! Copyright (c) 2026 Jeremy Collins
 //! SPDX-License-Identifier: BSD-2-Clause
 const std = @import("std");
 const builtin = @import("builtin");

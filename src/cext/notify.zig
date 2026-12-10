@@ -39,6 +39,7 @@
 //! source with a `wait` waits in its place, also at most 20 ms, so a
 //! `Tcl_ThreadAlert` ends it in that time.
 //!
+//! Copyright (c) 2026 Jeremy Collins
 //! SPDX-License-Identifier: BSD-2-Clause
 
 const std = @import("std");

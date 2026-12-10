@@ -3,6 +3,7 @@
 // and COEP to each response of the site. The page registers it and
 // loads one more time. Then `crossOriginIsolated` is true, and the
 // threads of ztcl use one shared memory. See docs/embedding.md.
+// Copyright (c) 2026 Jeremy Collins
 // SPDX-License-Identifier: BSD-2-Clause
 
 self.addEventListener("install", () => self.skipWaiting());

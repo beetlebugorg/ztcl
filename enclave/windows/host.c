@@ -10,6 +10,7 @@
  * A run writes the blob and the report into ztcl-enclave.blob and
  * ztcl-enclave.report. With -unseal, a new enclave unseals the blob.
  *
+ * Copyright (c) 2026 Jeremy Collins
  * SPDX-License-Identifier: BSD-2-Clause
  */
 #include <windows.h>

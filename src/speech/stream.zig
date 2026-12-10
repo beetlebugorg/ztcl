@@ -39,6 +39,7 @@
 //! waits has a bound of `max_inbox` samples; `feed` gives
 //! `error.TooLong` past it. Each pass adds its multiply-adds to `madds`,
 //! so the caller can charge them.
+//! Copyright (c) 2026 Jeremy Collins
 //! SPDX-License-Identifier: BSD-2-Clause
 const std = @import("std");
 const builtin = @import("builtin");

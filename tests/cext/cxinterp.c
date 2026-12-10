@@ -2,6 +2,7 @@
  * command traces, math functions, child interps, aliases, hidden
  * commands, and limits. The commands of the package run from
  * cxinterp.tcl, and from cxchild.tcl through cxchild.c.
+ * Copyright (c) 2026 Jeremy Collins
  * SPDX-License-Identifier: BSD-2-Clause */
 #include <stdlib.h>
 #include <string.h>

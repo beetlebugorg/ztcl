@@ -19,6 +19,7 @@
 //! it read each chain of the transmit queue, and it raises an interrupt
 //! only when the driver asked for one with `used_event`.
 //!
+//! Copyright (c) 2026 Jeremy Collins
 //! SPDX-License-Identifier: BSD-2-Clause
 const std = @import("std");
 const mmio = @import("mmio.zig");

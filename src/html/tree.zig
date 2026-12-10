@@ -21,6 +21,7 @@
 //! `dump` writes the tree in the form of the tree-construction tests of
 //! html5lib-tests (docs/references/html.md).
 //!
+//! Copyright (c) 2026 Jeremy Collins
 //! SPDX-License-Identifier: BSD-2-Clause
 
 const std = @import("std");

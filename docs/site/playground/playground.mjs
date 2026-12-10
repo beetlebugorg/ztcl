@@ -1,4 +1,5 @@
 // The playground page: an editor, Run and Stop, and the limits.
+// Copyright (c) 2026 Jeremy Collins
 // SPDX-License-Identifier: BSD-2-Clause
 import { WorkerInterp } from "./ztcl.mjs";
 import { ThreadInterp, isolated } from "./ztcl-threads.mjs";

@@ -3,6 +3,7 @@
 //! and the errno of a failed region. CI runs it on each runner, so a log
 //! shows which form the JIT uses there, or why it is off.
 //!
+//! Copyright (c) 2026 Jeremy Collins
 //! SPDX-License-Identifier: BSD-2-Clause
 
 const std = @import("std");

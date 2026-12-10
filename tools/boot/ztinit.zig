@@ -23,6 +23,7 @@
 //! The program uses no libc: `zig build ztinit` builds it for x86-64 and
 //! arm64 Linux.
 //!
+//! Copyright (c) 2026 Jeremy Collins
 //! SPDX-License-Identifier: BSD-2-Clause
 
 const std = @import("std");

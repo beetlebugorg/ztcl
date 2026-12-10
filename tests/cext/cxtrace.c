@@ -1,6 +1,7 @@
 /* The test package of the execution traces: Tcl_CreateObjTrace,
  * Tcl_CreateTrace, and Tcl_DeleteTrace. The commands of the package
  * run from cxtrace.tcl.
+ * Copyright (c) 2026 Jeremy Collins
  * SPDX-License-Identifier: BSD-2-Clause */
 #include <string.h>
 #include <tcl.h>

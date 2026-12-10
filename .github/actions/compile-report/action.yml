@@ -1,3 +1,4 @@
+# Copyright (c) 2026 Jeremy Collins
 # SPDX-License-Identifier: BSD-2-Clause
 # Lists the compiles of a job after the action use-build: each new entry
 # of .zig-cache/o with a program, a library, or an object file. A job on

@@ -1,5 +1,6 @@
 # Runs the module of this crate with the family `motion`, and prints
 # what it logs. ztcl --allow package,file,channels,event,sensors --fake-device host.tcl
+# Copyright (c) 2026 Jeremy Collins
 # SPDX-License-Identifier: BSD-2-Clause
 package require ztcl::wasm::host
 set here [file dirname [info script]]

@@ -24,6 +24,7 @@
 //! Undo keeps a copy of the buffer and the cursor before each change.
 //! The characters of one insert are one change.
 //!
+//! Copyright (c) 2026 Jeremy Collins
 //! SPDX-License-Identifier: BSD-2-Clause
 
 const std = @import("std");

@@ -1,5 +1,6 @@
 //! Tests of the meters of ztcl#243 (`meter.zig`, `metercmd.zig`).
 //!
+//! Copyright (c) 2026 Jeremy Collins
 //! SPDX-License-Identifier: BSD-2-Clause
 
 const std = @import("std");

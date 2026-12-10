@@ -6,6 +6,7 @@
 //! core import with the type of its WIT function. The module also runs
 //! the comptime layout checks of each type.
 //!
+//! Copyright (c) 2026 Jeremy Collins
 //! SPDX-License-Identifier: BSD-2-Clause
 
 const p3 = @import("p3");

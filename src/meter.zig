@@ -33,6 +33,7 @@
 //! so a removed or changed record breaks the chain. With a key, the
 //! record ends with an Ed25519 signature of the text before it.
 //!
+//! Copyright (c) 2026 Jeremy Collins
 //! SPDX-License-Identifier: BSD-2-Clause
 
 const std = @import("std");

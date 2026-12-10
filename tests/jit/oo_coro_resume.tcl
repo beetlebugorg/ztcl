@@ -1,3 +1,4 @@
+# Copyright (c) 2026 Jeremy Collins
 # SPDX-License-Identifier: BSD-2-Clause
 # jit-diff-flags: --allow event
 # Differential test (ztcl#2119, oo-22.3 of Tcl): a method that a coroutine

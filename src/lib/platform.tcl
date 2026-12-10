@@ -5,6 +5,7 @@
 # An identifier is OS-CPU. The OS part comes from tcl_platform(os) with
 # the names of Tcl (macosx, linux, win32), and the CPU part from
 # tcl_platform(machine), with ix86 for the 32-bit Intel CPUs.
+# Copyright (c) 2026 Jeremy Collins
 # SPDX-License-Identifier: BSD-2-Clause
 
 namespace eval ::platform {

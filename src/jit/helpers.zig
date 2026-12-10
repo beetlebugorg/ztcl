@@ -8,6 +8,7 @@
 //! through the table, so the code has no absolute address. The table is
 //! a constant of the binary.
 //!
+//! Copyright (c) 2026 Jeremy Collins
 //! SPDX-License-Identifier: BSD-2-Clause
 
 const std = @import("std");

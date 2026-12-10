@@ -1,3 +1,4 @@
+# Copyright (c) 2026 Jeremy Collins
 # SPDX-License-Identifier: BSD-2-Clause
 # Differential test: `switch -glob` with literal patterns and bodies
 # compiles to `str_eq_jump` with a glob test.

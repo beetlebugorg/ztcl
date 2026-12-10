@@ -20,6 +20,7 @@
 //! drops the new samples; `info` of `ztcl::audio` is not changed, and
 //! the count of dropped samples is in `ztcl::audio inputs -stats`.
 //!
+//! Copyright (c) 2026 Jeremy Collins
 //! SPDX-License-Identifier: BSD-2-Clause
 const std = @import("std");
 const interp = @import("../interp.zig");

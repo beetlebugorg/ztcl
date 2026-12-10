@@ -19,6 +19,7 @@
 # at the end, the words that start with - are flags: a prefix of a flag
 # name, in any case, or -- to end the flags. An optional parameter
 # leaves a word that does not fit its type. -help gives the usage.
+# Copyright (c) 2026 Jeremy Collins
 # SPDX-License-Identifier: BSD-2-Clause
 
 namespace eval ::tcl {

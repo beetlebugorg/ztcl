@@ -1,3 +1,4 @@
+// Copyright (c) 2026 Jeremy Collins
 // SPDX-License-Identifier: BSD-2-Clause
 
 // Package ztcl is the Go binding of the C API of ztcl (include/ztcl.h).

@@ -11,6 +11,7 @@
 #
 # With `-auto N`, the script starts at once, stops after N new tokens,
 # and then ends, so that `--screenshot` writes the last frame.
+# Copyright (c) 2026 Jeremy Collins
 # SPDX-License-Identifier: BSD-2-Clause
 
 source [file join [file dirname [file normalize [info script]]] lib llm.tcl]

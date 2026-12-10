@@ -1,3 +1,4 @@
+# Copyright (c) 2026 Jeremy Collins
 # SPDX-License-Identifier: BSD-2-Clause
 #
 # The script of tests/web/wasm-tensor.mjs: it runs in each WebAssembly

@@ -9,6 +9,7 @@
 //! `jit.enter` can check an entry. Each failure gives null, and the
 //! `Code` then stays in the interpreter.
 //!
+//! Copyright (c) 2026 Jeremy Collins
 //! SPDX-License-Identifier: BSD-2-Clause
 
 const std = @import("std");

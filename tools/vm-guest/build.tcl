@@ -1,3 +1,4 @@
+# Copyright (c) 2026 Jeremy Collins
 # SPDX-License-Identifier: BSD-2-Clause
 #
 # Builds the kernel of the spike guest of ztcl::vm (ztcl#203) on Linux,

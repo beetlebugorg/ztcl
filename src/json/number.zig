@@ -17,6 +17,7 @@
 //! time with the rules of the paper: a power with q >= 0 is truncated,
 //! and a power with q < 0 is rounded up.
 //!
+//! Copyright (c) 2026 Jeremy Collins
 //! SPDX-License-Identifier: BSD-2-Clause
 
 const std = @import("std");

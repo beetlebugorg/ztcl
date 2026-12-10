@@ -23,6 +23,7 @@
 # temporary folder. The level `interp` runs the thread in this process,
 # and Claude Code then has the full power of the user.
 #
+# Copyright (c) 2026 Jeremy Collins
 # SPDX-License-Identifier: BSD-2-Clause
 
 package require ztcl::vt

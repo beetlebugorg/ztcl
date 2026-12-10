@@ -1,3 +1,4 @@
+# Copyright (c) 2026 Jeremy Collins
 # SPDX-License-Identifier: BSD-2-Clause
 # Differential test: catch and try around compiled code.
 proc f {n} { if {$n > 2} { error "n=$n" } ; return [expr {$n * 10}] }

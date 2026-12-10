@@ -16,6 +16,7 @@
 //! `start` gives `regexp -start` the characters between the two, so
 //! `^` does not match at `text` when `text` is after `start`.
 //!
+//! Copyright (c) 2026 Jeremy Collins
 //! SPDX-License-Identifier: BSD-2-Clause
 
 const std = @import("std");

@@ -1,3 +1,4 @@
+# Copyright (c) 2026 Jeremy Collins
 # SPDX-License-Identifier: BSD-2-Clause
 # Differential test: a text that `subst` reads again gets its parts from
 # the parse cache. The output of each read is the same as the first.

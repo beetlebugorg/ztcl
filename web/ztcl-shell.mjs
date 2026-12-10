@@ -8,6 +8,7 @@
 // shell has no capability of ztcl. files() gives it read-only files for
 // `source`, `open`, and `glob`, so Tab completes their names.
 //
+// Copyright (c) 2026 Jeremy Collins
 // SPDX-License-Identifier: BSD-2-Clause
 
 import { Interp, compile } from "./ztcl.mjs";

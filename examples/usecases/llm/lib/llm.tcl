@@ -5,6 +5,7 @@
 # so far, the position, the random state, and the options. `llm step GEN`
 # runs one forward pass and gives the new generator. So a caller can run
 # one step for each event of an event loop.
+# Copyright (c) 2026 Jeremy Collins
 # SPDX-License-Identifier: BSD-2-Clause
 
 namespace eval ::llm {}

@@ -22,6 +22,7 @@
 //! setting of the module: a name and its value. The setting `tcl` with
 //! the value `8.6` makes the interpreters of the module follow Tcl 8.6.
 //!
+//! Copyright (c) 2026 Jeremy Collins
 //! SPDX-License-Identifier: BSD-2-Clause
 
 const std = @import("std");

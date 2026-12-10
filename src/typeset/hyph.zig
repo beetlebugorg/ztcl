@@ -15,6 +15,7 @@
 //! The patterns of American English (`data/hyph-en-us.pat.txt`) are in
 //! the binary; docs/references/typeset.md has their license.
 //!
+//! Copyright (c) 2026 Jeremy Collins
 //! SPDX-License-Identifier: BSD-2-Clause
 
 const std = @import("std");

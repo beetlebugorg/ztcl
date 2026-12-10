@@ -7,6 +7,7 @@
 //! `X.Y.Z`: the linker of Zig writes no compatibility version, and
 //! libztcl has the versions of its Tcl level (ztcl#1359).
 //!
+//! Copyright (c) 2026 Jeremy Collins
 //! SPDX-License-Identifier: BSD-2-Clause
 const std = @import("std");
 const macho = @import("macho");

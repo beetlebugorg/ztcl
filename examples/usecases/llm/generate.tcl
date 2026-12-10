@@ -6,6 +6,7 @@
 #
 # At the end it prints the counts and the times on stderr when the script
 # has the clock.
+# Copyright (c) 2026 Jeremy Collins
 # SPDX-License-Identifier: BSD-2-Clause
 
 source [file join [file dirname [info script]] lib llm.tcl]

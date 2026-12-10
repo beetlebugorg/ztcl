@@ -16,6 +16,7 @@
 //! The copy goes to a new arena before any state changes. After an
 //! error, the interpreter and the roots stay as they were.
 //!
+//! Copyright (c) 2026 Jeremy Collins
 //! SPDX-License-Identifier: BSD-2-Clause
 
 const std = @import("std");

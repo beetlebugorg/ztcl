@@ -17,6 +17,7 @@
 //! 0600 (or with the DACL of the user) that did not exist, and
 //! `readSecret` reads one: the token of a service.
 //!
+//! Copyright (c) 2026 Jeremy Collins
 //! SPDX-License-Identifier: BSD-2-Clause
 
 const std = @import("std");

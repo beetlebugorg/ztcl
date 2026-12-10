@@ -1,5 +1,6 @@
 // The TechEmpower plaintext and JSON tests in Go net/http:
 //   go run server.go PORT [h2c]
+// Copyright (c) 2026 Jeremy Collins
 // SPDX-License-Identifier: BSD-2-Clause
 package main
 

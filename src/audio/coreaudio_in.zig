@@ -27,6 +27,7 @@
 //! stream (`kAudioDevicePropertyStreamConfiguration`), with CoreAudio
 //! and CoreFoundation loaded with `dlopen`. iOS lists `default`.
 //!
+//! Copyright (c) 2026 Jeremy Collins
 //! SPDX-License-Identifier: BSD-2-Clause
 
 const std = @import("std");

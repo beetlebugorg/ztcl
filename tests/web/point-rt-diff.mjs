@@ -10,6 +10,7 @@
 // compares the bits. The order of the outputs is the order of
 // tools/jit/point-rt-ref.zig.
 //
+// Copyright (c) 2026 Jeremy Collins
 // SPDX-License-Identifier: BSD-2-Clause
 import fs from "node:fs";
 import { spawnSync } from "node:child_process";

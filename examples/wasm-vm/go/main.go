@@ -4,6 +4,7 @@
 //
 // Build: tinygo build -target=wasm-unknown -opt=z -no-debug -o vm-go.wasm .
 //
+// Copyright (c) 2026 Jeremy Collins
 // SPDX-License-Identifier: BSD-2-Clause
 package main
 

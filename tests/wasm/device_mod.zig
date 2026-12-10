@@ -8,6 +8,7 @@
 //!     -fno-entry -rdynamic -O ReleaseSmall -femit-bin=device_mod.wasm
 //!
 //! The hex of the file is in host_device_tests.zig.
+//! Copyright (c) 2026 Jeremy Collins
 //! SPDX-License-Identifier: BSD-2-Clause
 
 extern "info" fn battery_level() i32;

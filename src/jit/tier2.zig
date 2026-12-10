@@ -28,6 +28,7 @@
 //! store, and the tag of each slot after the helper call of
 //! `foreach_next_lists`.
 //!
+//! Copyright (c) 2026 Jeremy Collins
 //! SPDX-License-Identifier: BSD-2-Clause
 
 const std = @import("std");
