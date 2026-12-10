@@ -5236,3 +5236,26 @@ test "a compact keeps an ensemble with -unknown (#2140)" {
     try std.testing.expectEqualStrings("A A", try evalStr(&it, "list [ens a] [ens zz]"));
     try std.testing.expectEqualStrings("A A", try evalStr(&it, "set r"));
 }
+
+var deinit_seen: u32 = 0;
+fn seeDeinit(it: *tcl.Interp) void {
+    // The interpreter still works in the hook.
+    _ = it.eval("set x 1") catch return;
+    deinit_seen += 1;
+}
+
+test "on_deinit runs once when a child is deleted" {
+    var it: tcl.Interp = undefined;
+    try it.init(std.testing.allocator);
+    defer it.deinit();
+    try it.allow(@backingInt(tcl.interp.Capability.interp));
+    _ = try it.eval("interp create c");
+    const c = it.children.get("c").?.it;
+    c.on_deinit = seeDeinit;
+    deinit_seen = 0;
+    _ = try it.eval("interp delete c");
+    try std.testing.expectEqual(@as(u32, 1), deinit_seen);
+    // A child of a child runs its hook when the root goes.
+    _ = try it.eval("interp create d; interp create {d e}");
+    it.children.get("d").?.it.children.get("e").?.it.on_deinit = seeDeinit;
+}
