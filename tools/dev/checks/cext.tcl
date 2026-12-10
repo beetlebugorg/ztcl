@@ -45,7 +45,7 @@ check bindgen cext {
 # of `zig build embed`: tests/capi/api.c, bindings/go/ztcl/ztcl_test.go,
 # and bindings/rust/ztcl/tests/.
 check bindings cext -needs {cc go cargo} {
-    zig build install embed
+    zig build embed
     set inc [shellQuote [file normalize zig-out/include]]
     set lib [shellQuote [file normalize zig-out/lib]]
     set bin [shellQuote [file join [tmp capi] api]]
