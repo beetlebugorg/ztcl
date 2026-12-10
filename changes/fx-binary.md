@@ -1,0 +1,1 @@
+- **`binary format` clamps a double beyond the float range, and NaN keeps its sign** (fx-binary): `f`, `r`, and `R` give the largest finite float. `-NaN` and `NaN(hex)` read as numbers.

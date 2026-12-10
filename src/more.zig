@@ -748,7 +748,10 @@ fn binaryFormat(it: *Interp, argv: []const Value) Error!Value {
         for (vals) |x| {
             var bits: u64 = 0;
             if (spec.float) {
-                const d = try it.real(x);
+                var d = try it.real(x);
+                // A double beyond the float range gives the largest finite float.
+                if (spec.size == 4 and !std.math.isNan(d) and @abs(d) > std.math.floatMax(f32))
+                    d = std.math.copysign(@as(f64, std.math.floatMax(f32)), d);
                 bits = if (spec.size == 8) @bitCast(d) else @as(u32, @bitCast(@as(f32, @floatCast(d))));
             } else bits = @bitCast(try fieldInt(it, x));
             for (0..spec.size) |k| {
