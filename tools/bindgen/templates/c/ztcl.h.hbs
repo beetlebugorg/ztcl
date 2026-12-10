@@ -20,10 +20,14 @@ extern "C" {
 typedef struct ztcl ztcl;
 /* The function of an output: the bytes of one write of puts. */
 typedef void (*ztcl_output_fn)(void *ctx, const char *bytes, size_t len);
+/* The function of a command of ztcl_register: the words of one call, each
+ * with a zero byte after it, the name of the command first. It gives 0,
+ * or 1 for an error, with the text of ztcl_set_result. */
+typedef int (*ztcl_command_fn)(void *ctx, ztcl *h, size_t argc, const char *const *argv, const size_t *lens);
 {{#each fns}}
 
-{{{ccomment doc (codes "c" fails)}}}
-{{{cdecl ret (fname "c" name)}}}({{#if (eq kind "new")}}void{{/if}}{{#if (eq kind "static")}}void{{/if}}{{#if (eq kind "delete")}}ztcl *h{{/if}}{{#if (eq kind "method")}}ztcl *h{{/if}}{{#if (eq kind "eval")}}ztcl *h{{/if}}{{#if (eq kind "result")}}ztcl *h, size_t *len{{/if}}{{#each params}}, {{#if (eq type "text")}}const char *{{name}}, size_t len{{else if (eq type "output")}}ztcl_output_fn f, void *ctx{{else}}{{{cdecl type name}}}{{/if}}{{/each}});
+{{{ccomment doc (lennote kind) (codes "c" fails)}}}
+{{{cdecl ret (fname "c" name)}}}({{#if (eq kind "new")}}void{{/if}}{{#if (eq kind "static")}}void{{/if}}{{#if (eq kind "delete")}}ztcl *h{{/if}}{{#if (eq kind "method")}}ztcl *h{{/if}}{{#if (eq kind "eval")}}ztcl *h{{/if}}{{#if (eq kind "text")}}ztcl *h, size_t *len{{/if}}{{#each params}}, {{#if (eq type "text")}}const char *{{name}}, size_t {{name}}_len{{else if (eq type "output")}}ztcl_output_fn f, void *ctx{{else if (eq type "command")}}ztcl_command_fn f, void *ctx{{else}}{{{cdecl type name}}}{{/if}}{{/each}});
 {{/each}}
 
 #ifdef __cplusplus

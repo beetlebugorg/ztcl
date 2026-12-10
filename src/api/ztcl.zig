@@ -12,30 +12,35 @@
 //! - `new` makes a handle; null is "out of memory".
 //! - `delete` frees a handle.
 //! - `method` takes the handle first. A result of type `status` is 0, or
-//!   the code of an entry of `fails`.
-//! - `eval` is a method that gives 0 or 1 and leaves its text in the
-//!   function of kind `result`.
-//! - `result` gives the text of the last `eval`, valid until the next
-//!   call with the handle. Only C sees it: the other languages get the
-//!   text from their `eval`.
+//!   the code of an entry of `fails`. A fail with `result` has its
+//!   message in the text of `result`.
+//! - `eval` is a method that gives 0 or 1 and leaves its text, the value
+//!   or the message of the error, in the text of `result`.
+//! - `text` is a method that gives a text, valid until the next call with
+//!   the handle. In C it also gives the length.
 //! - `static` takes no handle.
+//!
+//! A function with `c_only` is in the C header only: the other languages
+//! do its work in their own code, as Go and Rust read the text of `eval`.
 //!
 //! A type `text` is one string: a pointer and a length in C. A type
 //! `output` is a callback and its context in C, and a writer in the
-//! other languages. In a doc text, `{name}` names another function; each
-//! language writes it with its own name.
+//! other languages. A type `command` is a callback and its context in C,
+//! and a function in the other languages: it gets the words of the
+//! command and gives a text or an error. In a doc text, `{name}` names
+//! another function; each language writes it with its own name.
 //!
 //! SPDX-License-Identifier: BSD-2-Clause
 
-pub const Type = enum { void, handle, text, u64, usize, output, status, bool, cstr };
+pub const Type = enum { void, handle, text, u64, usize, output, command, status, bool, cstr };
 
 pub const Param = struct { name: []const u8, type: Type };
 
 /// An error code of a function: its text, and the parameter whose value
 /// ends the text, if any.
-pub const Fail = struct { code: u8, text: []const u8, arg: []const u8 = "" };
+pub const Fail = struct { code: u8, text: []const u8, arg: []const u8 = "", result: bool = false };
 
-pub const Kind = enum { new, delete, method, eval, result, static };
+pub const Kind = enum { new, delete, method, eval, text, static };
 
 pub const Fn = struct {
     name: []const u8,
@@ -44,6 +49,7 @@ pub const Fn = struct {
     params: []const Param = &.{},
     ret: Type = .void,
     fails: []const Fail = &.{},
+    c_only: bool = false,
 };
 
 pub const oom: Fail = .{ .code = 2, .text = "out of memory" };
@@ -108,7 +114,39 @@ pub const fns = [_]Fn{
         .fails = &.{.{ .code = 1, .text = "a Tcl error, with its message in {result}" }},
         .doc = "Runs script and gives its result, or the message of its error.",
     },
-    .{ .name = "result", .kind = .result, .ret = .cstr, .doc = "Gives the text of the last {eval}, valid until the next call with the handle. len gets its length when it is not null." },
+    .{ .name = "result", .kind = .text, .ret = .cstr, .c_only = true, .doc = "Gives the text of the last {eval}, {get_var}, or {set_var}: a value or the message of an error." },
+    .{ .name = "error_info", .kind = .text, .ret = .cstr, .doc = "Gives the trace of the last error, the value of errorInfo." },
+    .{
+        .name = "set_var",
+        .kind = .method,
+        .params = &.{ .{ .name = "name", .type = .text }, .{ .name = "value", .type = .text } },
+        .ret = .status,
+        .fails = &.{ .{ .code = 1, .text = "a Tcl error", .result = true }, oom },
+        .doc = "Sets the variable name to value. A name can have a namespace, or an element of an array, as a(k).",
+    },
+    .{
+        .name = "get_var",
+        .kind = .eval,
+        .params = &.{.{ .name = "name", .type = .text }},
+        .ret = .status,
+        .fails = &.{.{ .code = 1, .text = "a Tcl error, with its message in {result}" }},
+        .doc = "Gives the value of the variable name, or an error when it does not exist.",
+    },
+    .{
+        .name = "register",
+        .kind = .method,
+        .params = &.{ .{ .name = "name", .type = .text }, .{ .name = "f", .type = .command } },
+        .ret = .status,
+        .fails = &.{oom},
+        .doc = "Makes the command name, which calls f with the words of each call, the name of the command first. f gives the result of the command, or an error with its message. f can call {eval}. A command of the same name goes.",
+    },
+    .{
+        .name = "set_result",
+        .kind = .method,
+        .params = &.{.{ .name = "text", .type = .text }},
+        .c_only = true,
+        .doc = "Sets the result of a command of {register}, in its function. The function then gives 0 for a result, or 1 for an error with this text as its message.",
+    },
     .{ .name = "has_jit", .kind = .static, .ret = .bool, .doc = "Tells whether the build has the JIT. An iOS build has none." },
     .{ .name = "version", .kind = .static, .ret = .cstr, .doc = "Gives the version of ztcl." },
 };

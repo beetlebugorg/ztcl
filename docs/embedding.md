@@ -290,6 +290,25 @@ let r = it.eval("expr {6*7}")?;
 
 Give cgo the folders with `CGO_CFLAGS=-I$PWD/zig-out/include CGO_LDFLAGS=-L$PWD/zig-out/lib`, and cargo the folder of the library with `ZTCL_LIB_DIR=$PWD/zig-out/lib`.
 
+A host command is a function of the app that a script calls. `ztcl_register` makes one: the function gets the words of each call, sets the result with `ztcl_set_result`, and gives 0, or 1 for an error with that text as its message. It can call `ztcl_eval`. `ztcl_set_var` and `ztcl_get_var` set and read a variable, and `ztcl_error_info` gives the trace of the last error.
+
+```c
+static int twice(void *ctx, ztcl *h, size_t argc, const char *const *argv, const size_t *lens) {
+    char buf[32];
+    if (argc != 2) { ztcl_set_result(h, "wrong # args: should be \"twice n\"", 33); return 1; }
+    snprintf(buf, sizeof buf, "%ld", 2 * strtol(argv[1], NULL, 10));
+    ztcl_set_result(h, buf, strlen(buf));
+    return 0;
+}
+
+ztcl_register(h, "twice", 5, twice, NULL);
+ztcl_eval(h, "twice 21", 8);   /* the result is 42 */
+```
+
+In Go, `Register` takes a `func(args []string) (string, error)`, and in Rust `register` takes a boxed closure that gives a `Result<String, Error>`. `SetVar`, `GetVar`, and `ErrorInfo` (`set_var`, `get_var`, and `error_info`) are the other functions.
+
+bindgen writes `include/ztcl.h` and both bindings from the model of the API, `src/api/ztcl.zig`, with the templates of `tools/bindgen/templates/`. Change the model or a template, then run `zig build bindgen`. `./dev check run bindings` runs the tests of the C API and of both bindings.
+
 `tests/ios-sim.tcl` builds `tests/ios/smoke.c` against the simulator library and runs it in an iOS Simulator.
 
 ## WebAssembly
