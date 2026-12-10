@@ -63,6 +63,10 @@ pub const Refl = struct {
     finalized: bool = false,
     /// The last `read` failed with `EAGAIN`: no data yet, and no end.
     again: bool = false,
+    /// The bytes at the end of the last write that `write` did not take
+    /// because it failed with `EAGAIN`. They stay in the buffer of the
+    /// channel, and `watch` asks for write events until they go.
+    wleft: usize = 0,
 
     pub fn has(r: *const Refl, m: Method) bool {
         return r.methods & bit(m) != 0;
@@ -128,19 +132,40 @@ fn isEagain(it: *Interp) bool {
 
 fn fWrite(f: *chan.Filter, it: *Interp, _: i32, data: []const u8) Error!void {
     const r = of(f);
+    const had = r.wleft;
+    r.wleft = 0;
     var at: usize = 0;
     while (at < data.len) {
         const rest = data[at..];
         // The text is a copy: the write buffer of the channel changes
         // after the call, and the script can keep the value.
         const own = try more.bytesValue(it, try it.alloc().dupe(u8, rest));
-        const n = try it.int(try r.call(.write, &.{own}));
+        const got = r.call(.write, &.{own}) catch |e| {
+            // `EAGAIN`: the handler can not take the bytes now. They
+            // wait, and the channel asks for write events (ioCmd.test
+            // 24.15).
+            if (e == error.TclError and isEagain(it)) {
+                it.in_error = false;
+                it.result = Value.empty;
+                r.wleft = rest.len;
+                try rewatch(r);
+                return;
+            }
+            return e;
+        };
+        const n = try it.int(got);
         // A negative count is a failed write: the bytes go.
         if (n < 0) return;
         if (n == 0) return it.fail("write wrote nothing", .{});
         if (n > rest.len) return it.fail("write wrote more than requested", .{});
         at += @intCast(n);
     }
+    if (had > 0) try rewatch(r);
+}
+
+/// The count of bytes at the end of the last write that wait.
+pub fn left(r: *const Refl) usize {
+    return r.wleft;
 }
 
 fn fCloseWrite(_: *chan.Filter, _: *Interp, _: i32) void {}
@@ -230,7 +255,7 @@ pub fn create(it: *Interp, argv: []const Value) Error!Value {
 /// Calls `watch` when the events with a handler change.
 pub fn rewatch(r: *Refl) Error!void {
     const c = r.c;
-    const now: u8 = @as(u8, @intFromBool(c.on_read != null)) | @as(u8, @intFromBool(c.on_write != null)) << 1;
+    const now: u8 = @as(u8, @intFromBool(c.on_read != null)) | @as(u8, @intFromBool(c.on_write != null or r.wleft > 0)) << 1;
     if (now == r.watching) return;
     r.watching = now;
     var evs: std.ArrayList(Value) = .empty;

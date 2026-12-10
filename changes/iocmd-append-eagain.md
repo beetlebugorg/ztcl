@@ -1,0 +1,1 @@
+- **Two fixes of channels from ioCmd.test**: `open` with `a+` starts at the end of the file with no O_APPEND, so a `seek` places the next write, and a `write` of a `chan create` handler that fails with `EAGAIN` keeps the bytes in the buffer of the channel and asks for write events through `watch`, as in Tcl.
