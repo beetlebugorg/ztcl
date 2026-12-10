@@ -850,11 +850,11 @@ pub fn backslashHalves(a: Allocator, s: []const u8, i: usize, out: *std.ArrayLis
         '0'...'7' => {
             var v: u32 = c - '0';
             var k: usize = 1;
-            while (k < 3 and j < s.len and s[j] >= '0' and s[j] <= '7') : (k += 1) {
+            while (k < 3 and j < s.len and s[j] >= '0' and s[j] <= '7' and v * 8 + (s[j] - '0') <= 0xff) : (k += 1) {
                 v = v * 8 + (s[j] - '0');
                 j += 1;
             }
-            try appendCodepoint(a, out, v & 0xff);
+            try appendCodepoint(a, out, v);
         },
         'x', 'u', 'U' => {
             const max: usize = if (c == 'x') 2 else if (c == 'u') 4 else 8;
@@ -877,6 +877,10 @@ pub fn backslashHalves(a: Allocator, s: []const u8, i: usize, out: *std.ArrayLis
                     return j + 6;
                 }
             }
+            // A `\U` value above U+10FFFF drops low digits until it fits.
+            if (c == 'U') while (v > 0x10ffff) {
+                v >>= 4;
+            };
             try appendCodepoint(a, out, v);
         },
         else => try out.append(a, c),

@@ -1,0 +1,1 @@
+- **Octal and `\U` escapes follow Tcl**: `\741` is `\74` then `1`, and a `\U` value above U+10FFFF drops low digits until it fits.
