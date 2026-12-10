@@ -148,3 +148,7 @@ test {namespaces/2072 global in a namespace body does nothing} {namespace eval n
 # A renamed import runs in the namespace of its origin, as constraints.tcl
 # of Tk needs for `namespace code` in a proc of `Export`.
 test namespaces/65 {namespace eval a {namespace eval b {namespace export s; proc s {} {namespace current}}}; namespace eval a {namespace import ::a::b::s; rename s s2}; list [a::s2] [a::b::s] [namespace origin a::s2]} {::a::b ::a::b ::a::b::s}
+# A deleted namespace runs the unset traces of its variables, with the
+# full name, after the namespace is gone, as tclsh 8.6 does; ttk/entry.test
+# of Tk needs it for a -textvariable of a deleted namespace.
+test {namespaces/nsu unset traces run at namespace delete} {set ::nsu {}; namespace eval nsu1 {variable v 1}; trace add variable nsu1::v unset {apply {{n1 n2 op} {lappend ::nsu $n1 $op [namespace exists ::nsu1]}}}; namespace delete nsu1; list $::nsu [info exists nsu1::v]} {{::nsu1::v unset 0} 0}
