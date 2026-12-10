@@ -109,6 +109,31 @@ no runs  3731162 tokens  135.5 MB/s  peak 252707 bytes
 
 The scalar runs of the first tokenizer gave 200 MB/s on the same pages. On 21.8 MB of Japanese, Russian, and Greek text with LF line ends, the runs give 360 MB/s and the first tokenizer 187 MB/s.
 
+## html-search.tcl
+
+Compares two ways to get the text of the pages of a site for a search index: the regexp passes of `fm::search` in Flight Manual (`lib/search.tcl`, the procs `plain` and `text`), and `ztcl::html text` (ztcl#2112). It reads the part from `<main>` to `</main>` of each `.html` file under a folder, and prints the best time of each way and the words that each one finds.
+
+```sh
+zig-out/bin/ztcl --allow file,channels,clock,package --tclsh tools/bench/html-search.tcl ?--runs N? DIR
+```
+
+On the 1,215 pages of the site (`tools/docs/site.tcl`, 15.4 MiB of main parts), a ReleaseFast `ztcl` program, Windows 11, Intel Core i7-1165G7, 2026-12-10, best of 3 runs:
+
+```text
+| Way | ms | MB/s |
+|---|--:|--:|
+| fm::search regexp passes | 2215.1 | 7.3 |
+| ztcl::html text | 166.8 | 96.5 |
+
+| Words | Count | Examples |
+|---|--:|---|
+| In both | 8973 | |
+| Only from the regexp passes | 40 | 250000, 57600, arse, ath, ccess, efore, egister, elete, etup, ey |
+| Only from ztcl::html | 1884 | 10all, 115200250000576009600, 11all, 12all, 12beta, 13beta, 14beta, 14json, 15beta, 16beta |
+```
+
+The words differ where a tag sits inside a word or between two words with no space. The regexp passes make each tag a space, so `<var>R</var>egister` gives the word `egister`, and an entity other than the five of `fm::search::text` gives words such as `nbsp`. `ztcl::html text` gives the text as `textContent` does, so `<var>R</var>egister` gives `register`, and two links with no space between them, such as `beta.12</a><a>All releases`, give one word `12all`. A browser shows such links apart because of their CSS.
+
 ## tls-bench.tcl
 
 Prints the speed of the TLS record layer of ztcl (`zig build tls-bench`) for the native CPU and the baseline CPU, next to `openssl speed -evp` for the same AEADs.
