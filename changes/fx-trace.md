@@ -1,1 +1,1 @@
-- **Traces:** `array get` runs read traces, `array` ops skip scalar traces, and late leave traces run.
+- **Traces:** `array get` runs read traces, array traces fire only on an array or an undefined variable, and late leave traces run.
