@@ -5321,3 +5321,22 @@ test "a name with three leading colons is the global variable without the first 
     try std.testing.expectEqualStrings("2", try evalStr(&it, "proc r {} {global :w; set :w}; r"));
     _ = try it.eval("proc q {} {global {}}; q");
 }
+
+fn testExitCmd(it: *tcl.Interp, _: []const tcl.Value, _: ?*tcl.interp.Cmd) tcl.Error!tcl.Value {
+    return it.fail("exit of the root", .{});
+}
+
+test "a child has the exit of its parent, and none when the parent has none" {
+    var it: tcl.Interp = undefined;
+    try it.init(std.testing.allocator);
+    defer it.deinit();
+    try it.allow(@backingInt(tcl.interp.Capability.interp));
+    const none = try it.eval("interp create a; list [a eval {info commands exit}]");
+    try std.testing.expectEqualStrings("{}", try it.str(none));
+    try it.register("exit", testExitCmd);
+    const got = try it.eval(
+        \\interp create b; interp create c -safe
+        \\list [b eval {info commands exit}] [catch {b eval exit} m] $m [c eval {info commands exit}] [interp hidden c]
+    );
+    try std.testing.expectEqualStrings("exit 1 {exit of the root} {} exit", try it.str(got));
+}
