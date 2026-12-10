@@ -1842,7 +1842,7 @@ fn nsVarNames(it: *Interp, space: []const u8, pattern: []const u8, full: bool, o
             name = name[space.len + 2 ..];
         }
         if (std.mem.indexOf(u8, name, "::") != null) continue;
-        if (!isSet(e.cell, true)) continue;
+        if (!isSet(e.cell, true) and !it.declared.contains(e.name)) continue;
         if (!try globSteps(it, pattern, name, false)) continue;
         const v: Value = if (!full) .{ .str = name } else if (space.len > 0) .{ .str = try std.fmt.allocPrint(it.alloc(), "::{s}::{s}", .{ space, name }) } else .{ .str = try std.fmt.allocPrint(it.alloc(), "::{s}", .{name}) };
         try out.append(it.alloc(), v);
