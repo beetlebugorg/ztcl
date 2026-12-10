@@ -23,7 +23,7 @@ command tcl::mathfunc {
     release {Tcl 9.1 adds the functions of C99 and the tests of the class of a float, such as `trunc`, `log2`, `cbrt`, and `isnan`.}
     release {In Tcl 8.6 `int` keeps the low 64 bits of the integer part, as `wide` does. In Tcl 9.1 `int` gives the whole integer part, as `entier` does.}
     release {In Tcl 9.1 the message of an argument that is not a number names the value: `cannot use non-numeric string "x" as operand of "abs"`. In Tcl 8.6 a function reads its argument as a number, and the message is `expected number but got "x"`, or `expected floating-point number but got "x"` for a function of doubles.}
-    difference {`rand()` has a fixed seed in a new interpreter, so a script with no capability gives the same output in each run. Tcl seeds it from the clock.}
+    difference {`rand()` has a fixed seed in a new interpreter, so a script with no capability gives the same output in each run. Tcl seeds it from the clock; ztcl with the capability `random` seeds it from the entropy of the system.}
     difference {The functions of Tcl 9.1 come from `std.math` of Zig. The last digit of a result can differ from tclsh 9.1.0.}
     example {expr {max(3, 9, 4)}} 9
     example {expr {round(2.5)}} 3
@@ -487,7 +487,7 @@ command tcl::mathfunc {
         description {
             Gives the next value of the pseudo-random generator of the interpreter: a float greater than 0 and less than 1. `srand` sets the seed and gives the first value. The generator is the one of Tcl, the minimal standard generator of Park and Miller, so a seed gives the numbers of tclsh.
 
-            A new interpreter has a fixed seed, so the values are the same in each run of a script. The first `rand()` of a new interpreter is the same as the result of `srand(1)`.
+            A new interpreter has a fixed seed, so the values are the same in each run of a script. The first `rand()` of a new interpreter is the same as the result of `srand(1)`. With the capability `random`, as in a `ztcl` program with the name `tclsh`, the first `rand()` before any `srand` takes its seed from the entropy of the system, so each run gives new values, as in tclsh. The wasm build has no such source, and keeps the seed 1.
         }
         returns {A float greater than 0 and less than 1.}
         see {{tcl::mathfunc srand}}

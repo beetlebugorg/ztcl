@@ -1124,13 +1124,51 @@ fn orderOf(it: *Interp, x: Value, y: Value) Error!?std.math.Order {
 /// of Park and Miller, as `TclRand` of `generic/tclBasic.c` in Tcl 9.1.0
 /// has it, so a seed gives the numbers of tclsh (#1673). The seed stays
 /// from 1 to 2^31 - 2.
-pub fn nextRand(it: *Interp) f64 {
+pub fn nextRand(it: *Interp) Error!f64 {
+    if (it.rand_fresh) {
+        it.rand_fresh = false;
+        // With `random` on, a first `rand()` with no `srand` takes its seed
+        // from the system, as tclsh takes one from the clock
+        // (`ExprRandFunc` of `generic/tclBasic.c`). With it off the seed
+        // stays 1, so a sandboxed script gives the same numbers on each run.
+        // A recorded run keeps the seed on its tape.
+        // The wasm build has no random source of a system: there the seed
+        // stays 1.
+        const has_source = switch (@import("builtin").os.tag) {
+            .linux, .macos, .ios, .windows => true,
+            else => false,
+        };
+        if (has_source and it.capabilities & @backingInt(interp.Capability.random) != 0) {
+            var n: usize = 4;
+            if (try @import("tape.zig").bytes(it, .random, &n, fillSeed)) |b| {
+                if (b.len == 4) it.rand_state = seedOf(std.mem.readInt(u32, b[0..4], .little));
+            }
+        }
+    }
     const s: i64 = @intCast(it.rand_state);
     const tmp = @divTrunc(s, rand_iq);
     var n = rand_ia * (s - tmp * rand_iq) - rand_ir * tmp;
     if (n < 0) n += rand_im;
     it.rand_state = @intCast(n);
     return @as(f64, @floatFromInt(n)) * (1.0 / @as(f64, rand_im));
+}
+
+fn fillSeed(ctx: ?*anyopaque, al: std.mem.Allocator) std.mem.Allocator.Error!?[]const u8 {
+    const n: *const usize = @ptrCast(@alignCast(ctx.?));
+    const buf = try al.alloc(u8, n.*);
+    switch (@import("builtin").os.tag) {
+        .linux, .macos, .ios, .windows => @import("isoproto.zig").entropy(buf),
+        else => @memset(buf, 1),
+    }
+    return buf;
+}
+
+/// The seed of the low 31 bits of `n`. A seed of 0 or 0x7FFFFFFF changes
+/// by `rand_mask`, as in `srand`.
+fn seedOf(n: u64) u64 {
+    var seed = n & 0x7FFFFFFF;
+    if (seed == 0 or seed == 0x7FFFFFFF) seed ^= rand_mask;
+    return seed;
 }
 
 const rand_ia = 16807;
@@ -1153,10 +1191,9 @@ fn srandOf(it: *Interp, v: Value) Error!Value {
         const code = if (v == .double or value.parseDouble(value.trimSpace(t)) != null) "TCL VALUE INTEGER" else "TCL VALUE NUMBER";
         return it.failCode(code, "expected integer but got \"{s}\"", .{t});
     };
-    var seed: u64 = @as(u64, @bitCast(n)) & 0x7FFFFFFF;
-    if (seed == 0 or seed == 0x7FFFFFFF) seed ^= rand_mask;
-    it.rand_state = seed;
-    return .{ .double = nextRand(it) };
+    it.rand_state = seedOf(@bitCast(n));
+    it.rand_fresh = false;
+    return .{ .double = try nextRand(it) };
 }
 
 /// The low 64 bits of an integer of any size, or null when `v` is no
@@ -1264,7 +1301,7 @@ pub fn applyFunc(it: *Interp, f: Func, vals: []const Value) Error!Value {
             return bigint.isqrt(it, try toEntier(it, x));
         },
         .srand => unreachable,
-        .rand => nextRand(it),
+        .rand => try nextRand(it),
         .double => blk: {
             if (x == .str and std.math.isInf(fx)) return it.fail("floating-point value too large to represent", .{});
             break :blk fx;
@@ -1317,4 +1354,27 @@ test "minF, maxF, and clamp give a fixed result for zeros and NaN" {
     try std.testing.expectEqual(bits(2.0), bits(maxF(nan, 2.0)));
     try std.testing.expectEqual(bits(2.0), bits(maxF(2.0, nan)));
     try std.testing.expectEqual(bits(0.5), bits(clamp(nan, 0.5, 1.0)));
+}
+
+test "rand() takes a seed from the system only with the capability random (#2116)" {
+    const first = struct {
+        fn of(caps: u32, script: []const u8) !f64 {
+            var it: Interp = undefined;
+            try it.init(std.testing.allocator);
+            defer it.deinit();
+            if (caps != 0) try it.allow(caps);
+            const v = try it.eval(script);
+            return std.fmt.parseFloat(f64, try it.str(v));
+        }
+    }.of;
+    const random = @backingInt(interp.Capability.random);
+    // With no capability, the seed is 1, as srand(1) gives it.
+    try std.testing.expectEqual(@as(f64, 7.826369259425611e-6), try first(0, "expr {rand()}"));
+    // With `random`, two interpreters start at two seeds. The chance of
+    // one seed in both is 1 in 2^31.
+    const a = try first(random, "expr {rand()}");
+    const b = try first(random, "expr {rand()}");
+    try std.testing.expect(a != b);
+    // srand sets the seed in both cases.
+    try std.testing.expectEqual(@as(f64, 0.2630755762863325), try first(random, "expr {srand(2)}; expr {rand()}"));
 }
