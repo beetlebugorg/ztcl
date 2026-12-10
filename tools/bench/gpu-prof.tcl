@@ -17,6 +17,9 @@ namespace path ::ztcl::train
 lassign $argv prec quick
 if {$prec eq "-"} { set prec "" }
 if {$prec ne ""} { ztcl::tensor gpu configure -matmul $prec }
+# The tape of one sample holds the n by n tables of each head: give the
+# GPU 8 GB, or less on a smaller device.
+ztcl::tensor gpu configure -memory 8000000000
 proc ms {script {n 10}} {
     uplevel 1 $script; ztcl::tensor gpu sync
     set t [clock microseconds]
