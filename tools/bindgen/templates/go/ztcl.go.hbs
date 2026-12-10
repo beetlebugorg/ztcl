@@ -19,9 +19,14 @@ package ztcl
 #include "ztcl.h"
 
 extern void ztclGoOutput(uintptr_t ctx, char *bytes, size_t len);
+extern int ztclGoCommand(uintptr_t ctx, ztcl *h, size_t argc, char **argv, size_t *lens);
 
 static void ztcl_go_output(void *ctx, const char *bytes, size_t len) {
 	ztclGoOutput((uintptr_t)ctx, (char *)bytes, len);
+}
+
+static int ztcl_go_command(void *ctx, ztcl *h, size_t argc, const char *const *argv, const size_t *lens) {
+	return ztclGoCommand((uintptr_t)ctx, h, argc, (char **)argv, (size_t *)lens);
 }
 {{#each fns}}
 {{#each params}}
@@ -32,6 +37,12 @@ static void ztcl_go_{{../name}}(ztcl *h, uintptr_t ctx) {
 }
 {{/if}}
 {{/each}}
+{{#if (has params "command")}}
+
+static int ztcl_go_{{name}}(ztcl *h{{#each params}}{{#if (eq type "text")}}, const char *{{name}}, size_t {{name}}_len{{else}}, uintptr_t ctx{{/if}}{{/each}}) {
+	return ztcl_{{name}}(h{{#each params}}{{#if (eq type "text")}}, {{name}}, {{name}}_len{{else}}, ztcl_go_command, (void *)ctx{{/if}}{{/each}});
+}
+{{/if}}
 {{/each}}
 */
 import "C"
@@ -48,6 +59,11 @@ type Error struct{ Message string }
 
 func (e *Error) Error() string { return e.Message }
 
+// Command is the function of a command of Register. It gets the words of
+// one call, the name of the command first, and gives the result of the
+// command, or an error whose text is the message of the Tcl error.
+type Command func(args []string) (string, error)
+
 // ErrClosed is the error of a call on a closed interpreter.
 var ErrClosed = errors.New("ztcl: the interpreter is closed")
 
@@ -61,6 +77,10 @@ type Interp struct {
 	{{camel ../name}} cgo.Handle
 {{/if}}
 {{/each}}
+{{#if (has params "command")}}
+	// The functions of {{{fname "go" name}}}, freed by Close.
+	{{camel name}} []cgo.Handle
+{{/if}}
 {{/each}}
 }
 
@@ -68,6 +88,36 @@ type Interp struct {
 func ztclGoOutput(ctx C.uintptr_t, bytes *C.char, n C.size_t) {
 	w := cgo.Handle(ctx).Value().(io.Writer)
 	w.Write(C.GoBytes(unsafe.Pointer(bytes), C.int(n)))
+}
+
+//export ztclGoCommand
+func ztclGoCommand(ctx C.uintptr_t, h *C.ztcl, argc C.size_t, argv **C.char, lens *C.size_t) C.int {
+	f := cgo.Handle(ctx).Value().(Command)
+	n := int(argc)
+	ps := unsafe.Slice(argv, n)
+	ls := unsafe.Slice(lens, n)
+	args := make([]string, n)
+	for i := range args {
+		args[i] = C.GoStringN(ps[i], C.int(ls[i]))
+	}
+	text, err := f(args)
+	rc := C.int(0)
+	if err != nil {
+		text = err.Error()
+		rc = 1
+	}
+	cs := C.CString(text)
+	defer C.free(unsafe.Pointer(cs))
+	C.ztcl_set_result(h, cs, C.size_t(len(text)))
+	return rc
+}
+
+// result gives the text of the last call: a value or the message of an
+// error.
+func (in *Interp) result() string {
+	var n C.size_t
+	r := C.ztcl_result(in.h, &n)
+	return C.GoStringN(r, C.int(n))
 }
 {{#each fns}}
 {{#if (eq kind "new")}}
@@ -99,10 +149,16 @@ func (in *Interp) Close() {
 	}
 {{/if}}
 {{/each}}
+{{#if (has params "command")}}
+	for _, c := range in.{{camel name}} {
+		c.Delete()
+	}
+	in.{{camel name}} = nil
+{{/if}}
 {{/each}}
 }
 {{/if}}
-{{#if (eq kind "method")}}
+{{#if (and (eq kind "method") (not c_only))}}
 
 {{{comment "go" "// " (lead (fname "go" name) doc)}}}
 {{#if (has params "output")}}
@@ -120,6 +176,25 @@ func (in *Interp) {{fname "go" name}}(w io.Writer) {
 	}
 	in.{{camel name}} = ctx
 }
+{{else if (has params "command")}}
+func (in *Interp) {{fname "go" name}}({{#each params}}{{#unless @first}}, {{/unless}}{{name}} {{{type "go" type}}}{{/each}}) error {
+	if in.h == nil {
+		return ErrClosed
+	}
+{{#each params}}
+{{#if (eq type "text")}}
+	{{name}}C := C.CString({{name}})
+	defer C.free(unsafe.Pointer({{name}}C))
+{{/if}}
+{{/each}}
+	ctx := cgo.NewHandle(f)
+	if C.ztcl_go_{{name}}(in.h{{#each params}}{{#if (eq type "text")}}, {{name}}C, C.size_t(len({{name}})){{else}}, C.uintptr_t(ctx){{/if}}{{/each}}) != 0 {
+		ctx.Delete()
+		return errors.New("ztcl: out of memory")
+	}
+	in.{{camel name}} = append(in.{{camel name}}, ctx)
+	return nil
+}
 {{else}}
 {{> gomethod}}
 {{/if}}
@@ -136,13 +211,23 @@ func (in *Interp) {{fname "go" name}}({{#each params}}{{name}} {{{type "go" type
 	defer C.free(unsafe.Pointer({{name}}C))
 {{/each}}
 	rc := C.ztcl_{{name}}(in.h{{#each params}}, {{name}}C, C.size_t(len({{name}})){{/each}})
-	var n C.size_t
-	r := C.ztcl_result(in.h, &n)
-	text := C.GoStringN(r, C.int(n))
+	text := in.result()
 	if rc != 0 {
 		return "", &Error{Message: text}
 	}
 	return text, nil
+}
+{{/if}}
+{{#if (and (eq kind "text") (not c_only))}}
+
+{{{comment "go" "// " (lead (fname "go" name) doc)}}}
+func (in *Interp) {{fname "go" name}}() string {
+	if in.h == nil {
+		return ""
+	}
+	var n C.size_t
+	r := C.ztcl_{{name}}(in.h, &n)
+	return C.GoStringN(r, C.int(n))
 }
 {{/if}}
 {{#if (eq kind "static")}}

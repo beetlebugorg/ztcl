@@ -15,3 +15,4 @@ status	int	error	C.int	Result<(), Error>	c_int
 bool	int	bool	C.int	bool	c_int
 cstr	const char *	string	*C.char	String	*const c_char
 output	ztcl_output_fn	io.Writer	-	Option<Sink>	Option<OutputFn>
+command	ztcl_command_fn	Command	-	Command	Option<CommandFn>

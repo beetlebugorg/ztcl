@@ -43,7 +43,17 @@ pub const Handle = struct {
     out_ctx: ?*anyopaque = null,
     err_fn: ?OutputFn = null,
     err_ctx: ?*anyopaque = null,
+    /// The text of `ztcl_error_info`, with a zero byte after it.
+    info: std.ArrayList(u8) = .empty,
 };
+
+/// The callback of `ztcl_register`: the words of one call of the
+/// command, each with a zero byte after it. It gives 0, or 1 for an
+/// error, with the text of `ztcl_set_result`.
+pub const CommandFn = *const fn (ctx: ?*anyopaque, h: *Handle, argc: usize, argv: [*]const [*:0]const u8, lens: [*]const usize) callconv(.c) c_int;
+
+/// The data of a command of `ztcl_register`, freed with the command.
+const HostCmd = struct { h: *Handle, f: CommandFn, ctx: ?*anyopaque };
 
 fn write(ctx: ?*anyopaque, bytes: []const u8) void {
     const h: *Handle = @ptrCast(@alignCast(ctx.?));
@@ -85,6 +95,7 @@ export fn ztcl_new() ?*Handle {
 
 export fn ztcl_delete(h: *Handle) void {
     h.result.deinit(gpa);
+    h.info.deinit(gpa);
     h.it.deinit();
     freeEnv(h.env);
     gpa.destroy(h);
@@ -233,6 +244,105 @@ export fn ztcl_result(h: *Handle, len: ?*usize) [*:0]const u8 {
     return @ptrCast(h.result.items.ptr);
 }
 
+/// The value of `errorInfo`, the trace of the last error, with a zero
+/// byte after it. It stays valid until the next call of this function.
+export fn ztcl_error_info(h: *Handle, len: ?*usize) [*:0]const u8 {
+    const v = h.it.getVarQuiet("::errorInfo") catch null;
+    const text = if (v) |x| h.it.str(x) catch "" else "";
+    h.info.clearRetainingCapacity();
+    h.info.ensureTotalCapacity(gpa, text.len + 1) catch {
+        if (len) |l| l.* = 0;
+        return "";
+    };
+    h.info.appendSliceAssumeCapacity(text);
+    h.info.appendAssumeCapacity(0);
+    if (len) |l| l.* = text.len;
+    return @ptrCast(h.info.items.ptr);
+}
+
+/// Sets a variable. Gives 0, 1 with the error message in the result, or
+/// 2 when the memory is full.
+export fn ztcl_set_var(h: *Handle, name: [*]const u8, name_len: usize, value: [*]const u8, value_len: usize) c_int {
+    const v = h.it.alloc().dupe(u8, value[0..value_len]) catch return 2;
+    h.it.setVar(name[0..name_len], .{ .str = v }) catch |e| {
+        if (e == error.OutOfMemory) return 2;
+        setResult(h, if (e == error.TclError) h.it.str(h.it.result) catch "out of memory" else @errorName(e));
+        return 1;
+    };
+    setResult(h, value[0..value_len]);
+    return 0;
+}
+
+/// Reads a variable. Gives 0 with its value in the result, or 1 with the
+/// error message in the result.
+export fn ztcl_get_var(h: *Handle, name: [*]const u8, name_len: usize) c_int {
+    if (h.it.getVar(name[0..name_len])) |v| {
+        setResult(h, h.it.str(v) catch "out of memory");
+        return 0;
+    } else |e| {
+        setResult(h, if (e == error.TclError) h.it.str(h.it.result) catch "out of memory" else @errorName(e));
+        return 1;
+    }
+}
+
+/// Makes a command that calls `f`. Gives 0, or 2 when the memory is full.
+export fn ztcl_register(h: *Handle, name: [*]const u8, name_len: usize, f: ?CommandFn, ctx: ?*anyopaque) c_int {
+    const hc = gpa.create(HostCmd) catch return 2;
+    hc.* = .{ .h = h, .f = f orelse {
+        gpa.destroy(hc);
+        return 2;
+    }, .ctx = ctx };
+    const a = h.it.alloc();
+    const full = std.mem.trimStart(u8, name[0..name_len], ":");
+    const owned = a.dupe(u8, full) catch {
+        gpa.destroy(hc);
+        return 2;
+    };
+    const c = a.create(ztcl.interp.Command) catch {
+        gpa.destroy(hc);
+        return 2;
+    };
+    c.* = .{ .name = owned, .impl = .{ .native = hostCall }, .ctx = hc, .on_delete = hostGone };
+    if (h.it.commands.fetchRemove(owned)) |old| if (old.value.on_delete) |od| od(&h.it, old.value);
+    h.it.commands.put(a, owned, c) catch {
+        gpa.destroy(hc);
+        return 2;
+    };
+    h.it.epoch += 1;
+    return 0;
+}
+
+fn hostGone(_: *ztcl.Interp, c: *ztcl.interp.Command) void {
+    const hc: *HostCmd = @ptrCast(@alignCast(c.ctx.?));
+    gpa.destroy(hc);
+}
+
+/// A call of a command of `ztcl_register`: the words go to the callback
+/// as C strings, and its result text becomes the result or the error.
+fn hostCall(it: *ztcl.Interp, argv: []const ztcl.Value, _: ?*ztcl.interp.Cmd) ztcl.interp.Error!ztcl.Value {
+    const self = it.findCommand(try it.str(argv[0])) orelse return it.fail("invalid command name", .{});
+    const hc: *HostCmd = @ptrCast(@alignCast(self.ctx.?));
+    const a = it.alloc();
+    const ptrs = try a.alloc([*:0]const u8, argv.len);
+    const lens = try a.alloc(usize, argv.len);
+    for (argv, 0..) |w, i| {
+        const t = try a.dupeSentinel(u8, try it.str(w), 0);
+        ptrs[i] = t.ptr;
+        lens[i] = t.len;
+    }
+    hc.h.result.clearRetainingCapacity();
+    const rc = hc.f(hc.ctx, hc.h, argv.len, ptrs.ptr, lens.ptr);
+    const text = if (hc.h.result.items.len == 0) "" else hc.h.result.items[0 .. hc.h.result.items.len - 1];
+    const owned = try a.dupe(u8, text);
+    if (rc != 0) return it.fail("{s}", .{owned});
+    return .{ .str = owned };
+}
+
+/// Sets the result of a command of `ztcl_register`, in its callback.
+export fn ztcl_set_result(h: *Handle, text: [*]const u8, text_len: usize) void {
+    setResult(h, text[0..text_len]);
+}
+
 /// 1 when the build has the JIT, else 0. An iOS build gives 0.
 export fn ztcl_has_jit() c_int {
     return @intFromBool(ztcl.has_jit);
@@ -356,11 +466,12 @@ fn checkExport(comptime f: model.Fn) void {
     switch (f.kind) {
         .new, .static => {},
         .delete, .method, .eval => want = want ++ .{*Handle},
-        .result => want = want ++ .{ *Handle, ?*usize },
+        .text => want = want ++ .{ *Handle, ?*usize },
     }
     for (f.params) |p| want = want ++ switch (p.type) {
         .text => .{ [*]const u8, usize },
         .output => .{ ?OutputFn, ?*anyopaque },
+        .command => .{ ?CommandFn, ?*anyopaque },
         .u64 => .{u64},
         .usize => .{usize},
         else => @compileError(name ++ ": no C form of the parameter " ++ p.name),

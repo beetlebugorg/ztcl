@@ -46,6 +46,7 @@ const partials = [_]struct { []const u8, []const u8 }{
 /// - `ccomment TEXT ...`: the texts as one C comment.
 /// - `cdecl T NAME`: the C type T and NAME, as in a declaration.
 /// - `codes LANG FAILS`: the sentence of the error codes of a function.
+/// - `lennote KIND`: the sentence of the length of a text in C.
 /// - `has PARAMS T`: whether a parameter has the type T.
 /// - `lead NAME TEXT`: a doc text that starts with the name, for Go.
 const helpers =
@@ -92,6 +93,7 @@ const helpers =
     \\    foreach f $fails {
     \\        set t [dict get $f text]
     \\        if {[dict get $f arg] ne ""} {append t " " [dict get $f arg]}
+    \\        if {[dict get $f result]} {append t ", with its message in {result}"}
     \\        lappend parts "[dict get $f code], $t"
     \\    }
     \\    return "Gives 0 or an error code: [join $parts {; }]."
@@ -108,7 +110,8 @@ const helpers =
     \\}
     \\proc has {params t} {expr {[lsearch -exact [lmap p $params {dict get $p type}] $t] >= 0}}
     \\proc lead {name text} {return "$name [string tolower $text 0 0]"}
-    \\foreach h {type fname camel comment codes cdecl ccomment lead has} {ztcl::template helper $h $h}
+    \\proc lennote {kind} {expr {$kind eq "text" ? "len gets its length when it is not null." : ""}}
+    \\foreach h {type fname camel comment codes cdecl ccomment lead has lennote} {ztcl::template helper $h $h}
     \\set model [ztcl::json parse $modelJson]
 ;
 

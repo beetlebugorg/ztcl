@@ -23,20 +23,32 @@ struct Raw {
 }
 
 type OutputFn = extern "C" fn(ctx: *mut c_void, bytes: *const c_char, len: usize);
+type CommandFn = extern "C" fn(
+    ctx: *mut c_void,
+    h: *mut Raw,
+    argc: usize,
+    argv: *const *const c_char,
+    lens: *const usize,
+) -> c_int;
 
 extern "C" {
     fn ztcl_new() -> *mut Raw;
     fn ztcl_delete(h: *mut Raw);
     fn ztcl_set_output(h: *mut Raw, f: Option<OutputFn>, ctx: *mut c_void);
     fn ztcl_set_error_output(h: *mut Raw, f: Option<OutputFn>, ctx: *mut c_void);
-    fn ztcl_set_tcl_version(h: *mut Raw, v: *const c_char, len: usize) -> c_int;
+    fn ztcl_set_tcl_version(h: *mut Raw, v: *const c_char, v_len: usize) -> c_int;
     fn ztcl_set_compute_limit(h: *mut Raw, units: u64);
     fn ztcl_compute_left(h: *mut Raw) -> u64;
     fn ztcl_set_mem_limit(h: *mut Raw, bytes: usize);
-    fn ztcl_set_root(h: *mut Raw, dir: *const c_char, len: usize) -> c_int;
-    fn ztcl_allow(h: *mut Raw, names: *const c_char, len: usize) -> c_int;
-    fn ztcl_eval(h: *mut Raw, script: *const c_char, len: usize) -> c_int;
+    fn ztcl_set_root(h: *mut Raw, dir: *const c_char, dir_len: usize) -> c_int;
+    fn ztcl_allow(h: *mut Raw, names: *const c_char, names_len: usize) -> c_int;
+    fn ztcl_eval(h: *mut Raw, script: *const c_char, script_len: usize) -> c_int;
     fn ztcl_result(h: *mut Raw, len: *mut usize) -> *const c_char;
+    fn ztcl_error_info(h: *mut Raw, len: *mut usize) -> *const c_char;
+    fn ztcl_set_var(h: *mut Raw, name: *const c_char, name_len: usize, value: *const c_char, value_len: usize) -> c_int;
+    fn ztcl_get_var(h: *mut Raw, name: *const c_char, name_len: usize) -> c_int;
+    fn ztcl_register(h: *mut Raw, name: *const c_char, name_len: usize, f: Option<CommandFn>, ctx: *mut c_void) -> c_int;
+    fn ztcl_set_result(h: *mut Raw, text: *const c_char, text_len: usize);
     fn ztcl_has_jit() -> c_int;
     fn ztcl_version() -> *const c_char;
 }
@@ -56,6 +68,11 @@ impl std::error::Error for Error {}
 /// A writer of an output.
 pub type Sink = Box<dyn Write>;
 
+/// The function of a command of `register`. It gets the words of one
+/// call, the name of the command first, and gives the result of the
+/// command, or an error with the message of the Tcl error.
+pub type Command = Box<dyn FnMut(&[String]) -> Result<String, Error>>;
+
 /// One interpreter. It is for one thread at a time.
 pub struct Interp {
     h: *mut Raw,
@@ -63,12 +80,42 @@ pub struct Interp {
     set_output: Option<Box<Sink>>,
     /// The writer of `set_error_output`.
     set_error_output: Option<Box<Sink>>,
+    /// The functions of `register`.
+    register: Vec<Box<Command>>,
 }
 
 extern "C" fn write_out(ctx: *mut c_void, bytes: *const c_char, len: usize) {
     let sink = unsafe { &mut *(ctx as *mut Sink) };
     let data = unsafe { std::slice::from_raw_parts(bytes as *const u8, len) };
     let _ = sink.write_all(data);
+}
+
+extern "C" fn run_command(
+    ctx: *mut c_void,
+    h: *mut Raw,
+    argc: usize,
+    argv: *const *const c_char,
+    lens: *const usize,
+) -> c_int {
+    let f = unsafe { &mut *(ctx as *mut Command) };
+    let args: Vec<String> = (0..argc)
+        .map(|i| {
+            let p = unsafe { *argv.add(i) } as *const u8;
+            let n = unsafe { *lens.add(i) };
+            String::from_utf8_lossy(unsafe { std::slice::from_raw_parts(p, n) }).into_owned()
+        })
+        .collect();
+    let (rc, text) = match f(&args) {
+        Ok(t) => (0, t),
+        Err(e) => (1, e.0),
+    };
+    unsafe { ztcl_set_result(h, text.as_ptr() as *const c_char, text.len()) };
+    rc
+}
+
+/// The text of a call of `ztcl_result` or `ztcl_error_info`.
+fn text_of(r: *const c_char, n: usize) -> String {
+    String::from_utf8_lossy(unsafe { std::slice::from_raw_parts(r as *const u8, n) }).into_owned()
 }
 
 impl Interp {
@@ -83,6 +130,7 @@ impl Interp {
             h,
             set_output: None,
             set_error_output: None,
+            register: Vec::new(),
         })
     }
 
@@ -174,16 +222,64 @@ impl Interp {
     /// Runs script and gives its result, or the message of its error.
     pub fn eval(&mut self, script: &str) -> Result<String, Error> {
         let rc = unsafe { ztcl_eval(self.h, script.as_ptr() as *const c_char, script.len()) };
-        let mut n = 0usize;
-        let r = unsafe { ztcl_result(self.h, &mut n) };
-        let text =
-            String::from_utf8_lossy(unsafe { std::slice::from_raw_parts(r as *const u8, n) })
-                .into_owned();
+        let text = self.result();
         if rc != 0 {
             Err(Error(text))
         } else {
             Ok(text)
         }
+    }
+
+    /// Gives the trace of the last error, the value of errorInfo.
+    pub fn error_info(&mut self) -> String {
+        let mut n = 0usize;
+        let r = unsafe { ztcl_error_info(self.h, &mut n) };
+        text_of(r, n)
+    }
+
+    /// Sets the variable name to value. A name can have a namespace, or an
+    /// element of an array, as a(k).
+    pub fn set_var(&mut self, name: &str, value: &str) -> Result<(), Error> {
+        match unsafe { ztcl_set_var(self.h, name.as_ptr() as *const c_char, name.len(), value.as_ptr() as *const c_char, value.len()) } {
+            0 => Ok(()),
+            1 => Err(Error(self.result())),
+            _ => Err(Error("ztcl: out of memory".into())),
+        }
+    }
+
+    /// Gives the value of the variable name, or an error when it does not
+    /// exist.
+    pub fn get_var(&mut self, name: &str) -> Result<String, Error> {
+        let rc = unsafe { ztcl_get_var(self.h, name.as_ptr() as *const c_char, name.len()) };
+        let text = self.result();
+        if rc != 0 {
+            Err(Error(text))
+        } else {
+            Ok(text)
+        }
+    }
+
+    /// Makes the command name, which calls f with the words of each call,
+    /// the name of the command first. f gives the result of the command, or
+    /// an error with its message. f can call `eval`. A command of the same
+    /// name goes.
+    pub fn register(&mut self, name: &str, f: Command) -> Result<(), Error> {
+        let mut b: Box<Command> = Box::new(f);
+        let ctx = &mut *b as *mut Command as *mut c_void;
+        match unsafe { ztcl_register(self.h, name.as_ptr() as *const c_char, name.len(), Some(run_command), ctx) } {
+            0 => {
+                self.register.push(b);
+                Ok(())
+            }
+            _ => Err(Error("ztcl: out of memory".into())),
+        }
+    }
+
+    /// The text of the last call: a value or the message of an error.
+    fn result(&mut self) -> String {
+        let mut n = 0usize;
+        let r = unsafe { ztcl_result(self.h, &mut n) };
+        text_of(r, n)
     }
 }
 

@@ -28,7 +28,11 @@ func (in *Interp) {{fname "go" name}}({{#each params}}{{#unless @first}}, {{/unl
 {{else}}
 	case {{code}}:
 {{/if}}
+{{#if result}}
+		return &Error{Message: in.result()}
+{{else}}
 		return errors.New("ztcl: {{{text}}}{{#if arg}} " + {{arg}}{{else}}"{{/if}})
+{{/if}}
 {{/each}}
 	}
 {{else if (eq ret "void")}}

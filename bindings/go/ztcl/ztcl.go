@@ -23,9 +23,14 @@ package ztcl
 #include "ztcl.h"
 
 extern void ztclGoOutput(uintptr_t ctx, char *bytes, size_t len);
+extern int ztclGoCommand(uintptr_t ctx, ztcl *h, size_t argc, char **argv, size_t *lens);
 
 static void ztcl_go_output(void *ctx, const char *bytes, size_t len) {
 	ztclGoOutput((uintptr_t)ctx, (char *)bytes, len);
+}
+
+static int ztcl_go_command(void *ctx, ztcl *h, size_t argc, const char *const *argv, const size_t *lens) {
+	return ztclGoCommand((uintptr_t)ctx, h, argc, (char **)argv, (size_t *)lens);
 }
 
 static void ztcl_go_set_output(ztcl *h, uintptr_t ctx) {
@@ -34,6 +39,10 @@ static void ztcl_go_set_output(ztcl *h, uintptr_t ctx) {
 
 static void ztcl_go_set_error_output(ztcl *h, uintptr_t ctx) {
 	ztcl_set_error_output(h, ctx ? ztcl_go_output : NULL, (void *)ctx);
+}
+
+static int ztcl_go_register(ztcl *h, const char *name, size_t name_len, uintptr_t ctx) {
+	return ztcl_register(h, name, name_len, ztcl_go_command, (void *)ctx);
 }
 */
 import "C"
@@ -50,6 +59,11 @@ type Error struct{ Message string }
 
 func (e *Error) Error() string { return e.Message }
 
+// Command is the function of a command of Register. It gets the words of
+// one call, the name of the command first, and gives the result of the
+// command, or an error whose text is the message of the Tcl error.
+type Command func(args []string) (string, error)
+
 // ErrClosed is the error of a call on a closed interpreter.
 var ErrClosed = errors.New("ztcl: the interpreter is closed")
 
@@ -60,12 +74,44 @@ type Interp struct {
 	setOutput cgo.Handle
 	// The writer of SetErrorOutput.
 	setErrorOutput cgo.Handle
+	// The functions of Register, freed by Close.
+	register []cgo.Handle
 }
 
 //export ztclGoOutput
 func ztclGoOutput(ctx C.uintptr_t, bytes *C.char, n C.size_t) {
 	w := cgo.Handle(ctx).Value().(io.Writer)
 	w.Write(C.GoBytes(unsafe.Pointer(bytes), C.int(n)))
+}
+
+//export ztclGoCommand
+func ztclGoCommand(ctx C.uintptr_t, h *C.ztcl, argc C.size_t, argv **C.char, lens *C.size_t) C.int {
+	f := cgo.Handle(ctx).Value().(Command)
+	n := int(argc)
+	ps := unsafe.Slice(argv, n)
+	ls := unsafe.Slice(lens, n)
+	args := make([]string, n)
+	for i := range args {
+		args[i] = C.GoStringN(ps[i], C.int(ls[i]))
+	}
+	text, err := f(args)
+	rc := C.int(0)
+	if err != nil {
+		text = err.Error()
+		rc = 1
+	}
+	cs := C.CString(text)
+	defer C.free(unsafe.Pointer(cs))
+	C.ztcl_set_result(h, cs, C.size_t(len(text)))
+	return rc
+}
+
+// result gives the text of the last call: a value or the message of an
+// error.
+func (in *Interp) result() string {
+	var n C.size_t
+	r := C.ztcl_result(in.h, &n)
+	return C.GoStringN(r, C.int(n))
 }
 
 // New makes an interpreter of Tcl 9.1, with no capability, no compute
@@ -93,6 +139,10 @@ func (in *Interp) Close() {
 		in.setErrorOutput.Delete()
 		in.setErrorOutput = 0
 	}
+	for _, c := range in.register {
+		c.Delete()
+	}
+	in.register = nil
 }
 
 // SetOutput sends the text of puts to w. With none, the text is lost.
@@ -221,13 +271,76 @@ func (in *Interp) Eval(script string) (string, error) {
 	scriptC := C.CString(script)
 	defer C.free(unsafe.Pointer(scriptC))
 	rc := C.ztcl_eval(in.h, scriptC, C.size_t(len(script)))
-	var n C.size_t
-	r := C.ztcl_result(in.h, &n)
-	text := C.GoStringN(r, C.int(n))
+	text := in.result()
 	if rc != 0 {
 		return "", &Error{Message: text}
 	}
 	return text, nil
+}
+
+// ErrorInfo gives the trace of the last error, the value of errorInfo.
+func (in *Interp) ErrorInfo() string {
+	if in.h == nil {
+		return ""
+	}
+	var n C.size_t
+	r := C.ztcl_error_info(in.h, &n)
+	return C.GoStringN(r, C.int(n))
+}
+
+// SetVar sets the variable name to value. A name can have a namespace, or
+// an element of an array, as a(k).
+func (in *Interp) SetVar(name string, value string) error {
+	if in.h == nil {
+		return ErrClosed
+	}
+	nameC := C.CString(name)
+	defer C.free(unsafe.Pointer(nameC))
+	valueC := C.CString(value)
+	defer C.free(unsafe.Pointer(valueC))
+	switch C.ztcl_set_var(in.h, nameC, C.size_t(len(name)), valueC, C.size_t(len(value))) {
+	case 0:
+		return nil
+	case 1:
+		return &Error{Message: in.result()}
+	default:
+		return errors.New("ztcl: out of memory")
+	}
+}
+
+// GetVar gives the value of the variable name, or an error when it does not
+// exist.
+func (in *Interp) GetVar(name string) (string, error) {
+	if in.h == nil {
+		return "", ErrClosed
+	}
+	nameC := C.CString(name)
+	defer C.free(unsafe.Pointer(nameC))
+	rc := C.ztcl_get_var(in.h, nameC, C.size_t(len(name)))
+	text := in.result()
+	if rc != 0 {
+		return "", &Error{Message: text}
+	}
+	return text, nil
+}
+
+// Register makes the command name, which calls f with the words of each
+// call, the name of the command first. f gives the result of the command,
+// or an error with its message. f can call Eval. A command of the same name
+// goes.
+func (in *Interp) Register(name string, f Command) error {
+	if in.h == nil {
+		return ErrClosed
+	}
+	nameC := C.CString(name)
+	defer C.free(unsafe.Pointer(nameC))
+	ctx := cgo.NewHandle(f)
+	if C.ztcl_go_register(in.h, nameC, C.size_t(len(name)), C.uintptr_t(ctx)) != 0 {
+		ctx.Delete()
+		return errors.New("ztcl: out of memory")
+	}
+	in.register = append(in.register, ctx)
+	return nil
 }
 
 // HasJit tells whether the build has the JIT. An iOS build has none.

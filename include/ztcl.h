@@ -24,6 +24,10 @@ extern "C" {
 typedef struct ztcl ztcl;
 /* The function of an output: the bytes of one write of puts. */
 typedef void (*ztcl_output_fn)(void *ctx, const char *bytes, size_t len);
+/* The function of a command of ztcl_register: the words of one call, each
+ * with a zero byte after it, the name of the command first. It gives 0,
+ * or 1 for an error, with the text of ztcl_set_result. */
+typedef int (*ztcl_command_fn)(void *ctx, ztcl *h, size_t argc, const char *const *argv, const size_t *lens);
 
 /* Makes an interpreter of Tcl 9.1, with no capability, no compute limit,
  * and a memory limit of 2 GiB. */
@@ -41,7 +45,7 @@ void ztcl_set_error_output(ztcl *h, ztcl_output_fn f, void *ctx);
 
 /* Sets the Tcl level: "8.6", "9.0", or "9.1". Gives 0 or an error code: 1,
  * no Tcl level v; 2, out of memory. */
-int ztcl_set_tcl_version(ztcl *h, const char *v, size_t len);
+int ztcl_set_tcl_version(ztcl *h, const char *v, size_t v_len);
 
 /* Sets the compute units that the scripts can use. */
 void ztcl_set_compute_limit(ztcl *h, uint64_t units);
@@ -56,7 +60,7 @@ void ztcl_set_mem_limit(ztcl *h, size_t bytes);
  * root folder of the scripts. A build with no file layer cannot open it.
  * Gives 0 or an error code: 1, cannot open the folder dir; 2, out of
  * memory. */
-int ztcl_set_root(ztcl *h, const char *dir, size_t len);
+int ztcl_set_root(ztcl *h, const char *dir, size_t dir_len);
 
 /* Turns on the capabilities of a list of names with commas, such as
  * "event,package", as the flag --allow of the ztcl program does. clock and
@@ -68,15 +72,41 @@ int ztcl_set_root(ztcl *h, const char *dir, size_t len);
  * it the power of the user. A build with no file layer knows no name of the
  * host. Gives 0 or an error code: 1, unknown capability in names; 2, out of
  * memory. */
-int ztcl_allow(ztcl *h, const char *names, size_t len);
+int ztcl_allow(ztcl *h, const char *names, size_t names_len);
 
 /* Runs script and gives its result, or the message of its error. Gives 0 or
  * an error code: 1, a Tcl error, with its message in ztcl_result. */
-int ztcl_eval(ztcl *h, const char *script, size_t len);
+int ztcl_eval(ztcl *h, const char *script, size_t script_len);
 
-/* Gives the text of the last ztcl_eval, valid until the next call with the
- * handle. len gets its length when it is not null. */
+/* Gives the text of the last ztcl_eval, ztcl_get_var, or ztcl_set_var: a
+ * value or the message of an error. len gets its length when it is not
+ * null. */
 const char *ztcl_result(ztcl *h, size_t *len);
+
+/* Gives the trace of the last error, the value of errorInfo. len gets its
+ * length when it is not null. */
+const char *ztcl_error_info(ztcl *h, size_t *len);
+
+/* Sets the variable name to value. A name can have a namespace, or an
+ * element of an array, as a(k). Gives 0 or an error code: 1, a Tcl error,
+ * with its message in ztcl_result; 2, out of memory. */
+int ztcl_set_var(ztcl *h, const char *name, size_t name_len, const char *value, size_t value_len);
+
+/* Gives the value of the variable name, or an error when it does not exist.
+ * Gives 0 or an error code: 1, a Tcl error, with its message in
+ * ztcl_result. */
+int ztcl_get_var(ztcl *h, const char *name, size_t name_len);
+
+/* Makes the command name, which calls f with the words of each call, the
+ * name of the command first. f gives the result of the command, or an error
+ * with its message. f can call ztcl_eval. A command of the same name goes.
+ * Gives 0 or an error code: 2, out of memory. */
+int ztcl_register(ztcl *h, const char *name, size_t name_len, ztcl_command_fn f, void *ctx);
+
+/* Sets the result of a command of ztcl_register, in its function. The
+ * function then gives 0 for a result, or 1 for an error with this text as
+ * its message. */
+void ztcl_set_result(ztcl *h, const char *text, size_t text_len);
 
 /* Tells whether the build has the JIT. An iOS build has none. */
 int ztcl_has_jit(void);
