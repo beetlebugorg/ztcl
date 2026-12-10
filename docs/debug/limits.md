@@ -30,12 +30,12 @@ ztcl --compute 1000000 --report examples/debug/over-limit.tcl
 ```
 
 ```text
-examples/debug/over-limit.tcl:18: compute limit reached
+examples/debug/over-limit.tcl:19: compute limit reached
 report compute=1000000 mem=212744 peak=212744
 gc collections=0
 ```
 
-The script used each of its 1,000,000 compute units, and the exit code is 1. The memory counts of the report differ between builds: the numbers here are an example. The error gives the line of the command at the top level, line 18, and no stack. A probe gives the values inside the proc. Put it on line 6 of `countWords`, the `if`, and capture `i` and `line`:
+The script used each of its 1,000,000 compute units, and the exit code is 1. The memory counts of the report differ between builds: the numbers here are an example. The error gives the line of the command at the top level, line 19, and no stack. A probe gives the values inside the proc. Put it on line 6 of `countWords`, the `if`, and capture `i` and `line`:
 
 ```sh
 ztcl debug --compute 1000000 --last 3 \
@@ -95,7 +95,7 @@ ztcl --mem 10000000 --report examples/debug/over-memory.tcl
 ```
 
 ```text
-examples/debug/over-memory.tcl:14: the script used too much memory
+examples/debug/over-memory.tcl:15: the script used too much memory
 report compute=164210 mem=10001248 peak=10868480
 gc collections=3
 ```
