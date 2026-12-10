@@ -138,7 +138,6 @@ pub const State = struct {
     /// superclass, the class of an object, or the set of objects. The
     /// chains of the object caches are valid for one epoch.
     epoch: u64 = 1,
-    stack: std.ArrayList(*Call) = .empty,
     defs: std.ArrayList(Def) = .empty,
     object_class: *Object = undefined,
     class_class: *Object = undefined,
@@ -865,14 +864,21 @@ fn usage(it: *Interp, call: *const Call, p: *const interp.Proc) Error {
     return error.TclError;
 }
 
+/// The calls of methods that run in the current coroutine (or outside
+/// each coroutine), from the first to the last.
+fn calls(it: *Interp) []*Call {
+    return @ptrCast(it.oo_calls.items);
+}
+
 /// Runs the link `call.at` of a chain.
 fn run(it: *Interp, st: *State, call: *Call) Error!Value {
     const a = it.alloc();
     const m = call.chain[call.at].m;
     const args = call.argv[call.skip..];
-    call.from = if (st.stack.items.len > 0) st.stack.items[st.stack.items.len - 1] else null;
-    try st.stack.append(a, call);
-    defer _ = st.stack.pop();
+    const stack = calls(it);
+    call.from = if (stack.len > 0) stack[stack.len - 1] else null;
+    try it.oo_calls.append(a, call);
+    defer _ = it.oo_calls.pop();
     const was_filtering = call.obj.filtering;
     if (call.chain[call.at].filter) {
         call.obj.filtering = true;
@@ -918,7 +924,7 @@ fn run(it: *Interp, st: *State, call: *Call) Error!Value {
             if (args.len < last_required or (args.len > p.params.len and !p.has_args)) return usage(it, call, p);
             p.ns = call.obj.ns;
             call.level = it.frame.level + 1;
-            // `st.stack` names this record, and its fields stay in use.
+            // `it.oo_calls` names this record, and its fields stay in use.
             const mark = try it.beginProcBody(call.argv, &.{ @intFromPtr(call.obj), @intFromPtr(call.chain.ptr), @intFromPtr(call.name.ptr), @intFromPtr(m), @intFromPtr(p) });
             defer it.endProcBody(mark);
             const info: FrameInfo = .{ .call = call, .m = m };
@@ -1073,10 +1079,12 @@ pub fn myCmd(it: *Interp, argv: []const Value, site: ?*Cmd) Error!Value {
 
 /// The record of the method that runs in the current frame.
 fn current(it: *Interp, st: *State) ?*Call {
-    var i = st.stack.items.len;
+    _ = st;
+    const stack = calls(it);
+    var i = stack.len;
     while (i > 0) {
         i -= 1;
-        const c = st.stack.items[i];
+        const c = stack[i];
         // The script of `eval` runs in a frame of its method.
         if (c.level == it.frame.level and (c.eval_frame or c.chain[c.at].m.kind == .proc)) return c;
         if (c.level != 0 and c.level < it.frame.level) return null;
@@ -1215,10 +1223,10 @@ fn cmdLink(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
     // The object of the method that runs, when the namespace is its
     // namespace. Its cache then maps a name to the global cell.
     var owner: ?*Object = null;
-    if (it.oo) |p| {
-        const st: *State = @ptrCast(@alignCast(p));
-        if (st.stack.items.len > 0) {
-            const o = st.stack.items[st.stack.items.len - 1].obj;
+    if (it.oo != null) {
+        const stack = calls(it);
+        if (stack.len > 0) {
+            const o = stack[stack.len - 1].obj;
             if (o.ns.ptr == it.ns.ptr and o.ns.len == it.ns.len) owner = o;
         }
     }
