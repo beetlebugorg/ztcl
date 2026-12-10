@@ -1,0 +1,2 @@
+- **Fixed:** `env.test` cases: the interps of one family share the array `env`, as in Tcl, so a write or an unset of an element in a child reaches its parent and the other way, and `unset env` removes an interp from the family. The runs of the Tcl suite start the runner with a fixed environment in place of `--exec-env`, so each program of `exec` gets the array `env` as the test leaves it.
+<!-- area: Compatibility -->

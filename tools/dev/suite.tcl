@@ -84,8 +84,7 @@ proc dev::suite::runnerOptions {cfg root} {
     variable limits
     variable programs
     concat [dict get $cfg opts] $limits [list --allow $caps --root $root \
-        --exec-timeout 120000 --exec-env PATH=/usr/bin:/bin --exec-env HOME=$root \
-        --exec-env LANG=C --exec-allow $programs --exec-allow-root /ztclsh \
+        --exec-timeout 120000 --exec-allow $programs --exec-allow-root /ztclsh \
         --exe-name /ztclsh --library /usr/lib/tcl8.6]
 }
 
@@ -108,10 +107,9 @@ proc dev::suite::prepare {cfg file} {
     set options [runnerOptions $cfg $root]
     if {$::tcl_platform(platform) eq "windows"} {
         # Windows runs no shell script as a program: `ztclsh` is a copy of
-        # the `ztcl` program, with its options in a file, one word on each line
-        # (ZTCL_SUITE_ARGS of src/cli/main.zig).
+        # the `ztcl` program, with its options in the file ROOT.args, one
+        # word on each line (suiteArgs of src/cli/main.zig).
         file mkdir $root.tmp
-        lappend options --exec-env ZTCL_SUITE_ARGS=$root.args --exec-env TMP=$root.tmp
         file copy $runner [file join $root ztclsh]
         dev::write $root.args [join [concat $options --tclsh] \n]\n
     } else {
@@ -119,12 +117,22 @@ proc dev::suite::prepare {cfg file} {
         dev::write $sh "#!/bin/sh\nexec [shq $runner] [join [lmap w $options {shq $w}]] --cwd \"\$PWD\" --tclsh \"\$@\"\n"
         file attributes $sh -permissions 0755
     }
-    # The run has no data of the caller: the local zone is the zone of the
-    # tests of clock.test, and TCL_TZ is unset. MSYS2_ARG_CONV_EXCL keeps
-    # Git Bash from changing the paths of the root.
-    set env [list env -u TCL_TZ TZ=:America/Detroit]
+    # The run has no data of the caller: its environment is this list,
+    # the array `env` of the tests, and each program of `exec` gets that
+    # array as it is (env.test). The local zone is the zone of the tests
+    # of clock.test. On Windows a program needs the folders of the
+    # system, and MSYS2_ARG_CONV_EXCL keeps Git Bash from changing the
+    # paths of the root.
+    set env [list env -i PATH=/usr/bin:/bin HOME=$root LANG=C TZ=:America/Detroit]
+    # The name of the user, for tcl_platform(user) (safe-16.2).
+    foreach name {USER LOGNAME USERNAME} {
+        if {[info exists ::env($name)]} {lappend env $name=$::env($name)}
+    }
     if {$::tcl_platform(platform) eq "windows"} {
-        lappend env MSYS2_ARG_CONV_EXCL=/ztclsh\;/usr/lib/tcl8.6
+        foreach name {SYSTEMROOT SYSTEMDRIVE WINDIR USERPROFILE COMSPEC PATHEXT} {
+            if {[info exists ::env($name)]} {lappend env $name=$::env($name)}
+        }
+        lappend env TMP=$root.tmp TEMP=$root.tmp MSYS2_ARG_CONV_EXCL=/ztclsh\;/usr/lib/tcl8.6
     }
     set cmd [concat $env [timeLimit] [list $runner] $options --keep-going [dict get $cfg extra] \
         [list [dev::path tools suite tcltest.tcl] $file [dev::path tools suite tcltest-end.tcl]]]

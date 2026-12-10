@@ -1215,6 +1215,9 @@ pub const Interp = struct {
     /// programs get the array `env` (`programEnv`) while
     /// `exec_host.env` is still `host_env`.
     exec_env_array: bool = false,
+    /// The family of the array `env` that the interp is in
+    /// (`envshare.zig`), or null.
+    env_family: ?*@import("envshare.zig").Family = null,
     /// The shadow `Tcl_Interp` of C packages (`cext/cext.zig`).
     cext: ?*anyopaque = null,
     execs: ProcState = .{},
@@ -1761,6 +1764,7 @@ pub const Interp = struct {
         it.exec_host = keep.exec_host;
         it.host_env = keep.host_env;
         it.exec_env_array = keep.exec_env_array;
+        it.env_family = keep.env_family;
         it.net = keep.net;
         it.thread_limits = keep.thread_limits;
         // A meter of the embedder counts on across the reset.
@@ -2006,18 +2010,10 @@ pub const Interp = struct {
     /// Puts each variable of `host_env` in the array `env`, as tclsh
     /// does. The array is a copy: a write to it changes no environment
     /// of the host. With `exec`, the next program gets it (`programEnv`).
+    /// The array `env`: shared with the parent when the parent has one,
+    /// as in Tcl (`envshare.zig`), else from the environment of the host.
     fn fillEnvArray(it: *Interp) Allocator.Error!void {
-        for (it.host_env) |pair| {
-            const eq = std.mem.indexOfScalar(u8, pair, '=') orelse continue;
-            // A name of Windows such as `=C:` starts with `=`.
-            if (eq == 0) continue;
-            const name = try std.fmt.allocPrint(it.alloc(), "::env({s})", .{pair[0..eq]});
-            const val = try it.alloc().dupe(u8, pair[eq + 1 ..]);
-            it.setVar(name, .{ .str = val }) catch |e| switch (e) {
-                error.OutOfMemory => return error.OutOfMemory,
-                else => {},
-            };
-        }
+        return @import("envshare.zig").fill(it, it.host_env);
     }
 
     /// The environment of a program that `exec`, `open |`, or `ztcl::pty
@@ -2163,6 +2159,7 @@ pub const Interp = struct {
             it.on_deinit = null;
             f(it);
         }
+        if (it.env_family) |f| @import("envshare.zig").leave(it, f);
         @import("observehook.zig").removed(it);
         if (comptime @import("build_options").mod_tensor) {
             if (it.isRoot()) @import("tensor/gpu.zig").deinit(it);

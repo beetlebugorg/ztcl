@@ -68,6 +68,9 @@ pub const Traced = struct {
     counted: bool = true,
     /// The count of probe entries in `list`.
     probes: u32 = 0,
+    /// The family of the array `env` (`envshare.zig`): a write or an
+    /// unset of an element reaches the other interps of the family.
+    env: ?*@import("envshare.zig").Family = null,
     /// A constant of `const` (TIP 677). A write is an error. The cell
     /// keeps the form `.traced` with an empty `list`, so each store
     /// uses the general path and finds this flag.
@@ -341,6 +344,7 @@ pub fn write(it: *Interp, cell: *Var, name: []const u8, idx: ?[]const u8, v: Val
         const gop = try t.inner.arr.getOrPut(it.alloc(), i);
         if (!gop.found_existing) gop.key_ptr.* = try it.alloc().dupe(u8, i);
         gop.value_ptr.* = v;
+        if (t.env) |fam| try @import("envshare.zig").wrote(it, fam, i, v);
     } else {
         if (t.inner == .arr) return it.fail("can't set \"{s}\": variable is array", .{name});
         const old = t.inner;
@@ -369,6 +373,7 @@ pub fn unset(it: *Interp, cell: *Var, name: []const u8, idx: ?[]const u8) Error!
             try fireElemUnset(it, t, name, i);
             return false;
         }
+        if (t.env) |fam| @import("envshare.zig").removed(it, fam, i);
         // The traces of the element go away before they run. The first
         // pass can fail, and it changes no state. The second pass keeps the
         // other traces in one pass.
@@ -389,6 +394,11 @@ pub fn unset(it: *Interp, cell: *Var, name: []const u8, idx: ?[]const u8) Error!
         return true;
     }
     const existed = t.inner != .undef;
+    // `unset env` removes the interp from the family of `env` (env-5.2).
+    if (t.env) |fam| {
+        t.env = null;
+        @import("envshare.zig").leave(it, fam);
+    }
     // All traces go away before they run. A trace can add a new one.
     var gone: Traced = .{ .inner = t.inner };
     gone.list = t.list;
