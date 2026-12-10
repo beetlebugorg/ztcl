@@ -130,8 +130,7 @@ pub fn cmdPkgconfig(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
         const key = try it.str(argv[2]);
         if (std.mem.eql(u8, key, "zlibVersion")) return .{ .str = "1.3.1" };
         // Tcl: tclConfig.c, QueryConfigObjCmd.
-        const code = try std.fmt.allocPrint(it.alloc(), "TCL LOOKUP CONFIG {s}", .{key});
-        return it.failCode(code, "key not known in package configuration", .{});
+        return it.failWords(&.{ "TCL", "LOOKUP", "CONFIG", key }, "key not known", .{});
     }
     return it.failCode("TCL LOOKUP INDEX subcommand", "bad subcommand \"{s}\": must be get or list", .{sub});
 }
