@@ -340,6 +340,19 @@ proc tcltest::DebugPuts {level string} {}
 set tcltest::verbose {body error}
 
 }
+# A file of Windows only (win*.test, registry.test) on a Windows host
+# gets the platform constraints of tcltest on Windows: tools/dev/suite.tcl
+# sets tt_platform for it. Its child interpreters get them too.
+if {[info exists tt_platform] && $tt_platform eq "windows"} {
+    append tt_script {
+array set tt_cons {
+    unix 0 unixOnly 0 win 1 winOnly 1 pc 1 nt 1 mac 0
+    unixOrPc 1 macOrPc 1 macOrUnix 0 unixOrWin 1 macOrWin 1
+    tempNotPc 0 tempNotWin 0 tempNotMac 1 tempNotUnix 1
+    unixCrash 1 winCrash 0 pcCrash 0 macCrash 1
+}
+}
+}
 eval $tt_script
 # `RunTest` again, with its body in this file, so that `info frame`
 # gives its lines in tcltest.tcl, as in tcltest.
