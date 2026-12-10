@@ -828,86 +828,86 @@ test "the training commands on the gpu agree with the cpu" {
     try evalGpu(&.{
         .{
             metal_line ++
-            \\set out {}
-            \\foreach dt [expr {$metal ? {f32} : {f32 f64}}] {
-            \\    set x [randn {67 1029} -seed 1 -dtype $dt]
-            \\    set y [randn {67 1029} -seed 2 -dtype $dt]
-            \\    set w [randn {1029} -seed 3 -dtype $dt]
-            \\    set gx [to gpu $x]
-            \\    set gy [to gpu $y]
-            \\    set gw [to gpu $w]
-            \\    set lab [cast [mul [rand {67} -seed 5] 1029] i32]
-            \\    set gi [cast [mul [rand {300} -seed 6] 67] i32]
-            \\    set gg [randn {300 1029} -seed 7 -dtype $dt]
-            \\    set m [randn {67 1029} -seed 8 -dtype $dt]
-            \\    set v [abs $y]
-            \\    foreach {c g} [list \
-            \\        [sum $x -axis 0] [sum $gx -axis 0] \
-            \\        [max $x -axis 0] [max $gx -axis 0] \
-            \\        [min $x] [min $gx] \
-            \\        [sumto $x {1029}] [sumto $gx {1029}] \
-            \\        [sumto $x {67 1}] [sumto $gx {67 1}] \
-            \\        [expand $w {5 1029}] [expand $gw {5 1029}] \
-            \\        [transpose $x] [transpose $gx] \
-            \\        [rows $x 3 9] [rows $gx 3 9] \
-            \\        [concat $x [rows $x 1 2]] [concat $gx [rows $gx 1 2]] \
-            \\        [gather $x {5 0 66 5}] [gather $gx {5 0 66 5}] \
-            \\        [pick $x $lab] [pick $gx $lab] \
-            \\        [unpick [rows $w 0 66] $lab {67 1029}] [unpick [to gpu [rows $w 0 66]] $lab {67 1029}] \
-            \\        [onehot $lab 1029 $dt] [onehot [to gpu $lab] 1029 $dt] \
-            \\        [ungather $gg $gi 67] [ungather [to gpu $gg] $gi 67] \
-            \\    ] {
-            \\        lappend out [equal $c [to cpu $g]]
-            \\    }
-            \\    set ca [lindex [adam $x $y $m $v 3 -lr 0.01 -decay 0.1] 0]
-            \\    set ga [lindex [adam $gx $gy [to gpu $m] [to gpu $v] 3 -lr 0.01 -decay 0.1] 0]
-            \\    set cs [lindex [sgd $x $y $m -momentum 0.9 -nesterov 1] 0]
-            \\    set gs [lindex [sgd $gx $gy [to gpu $m] -momentum 0.9 -nesterov 1] 0]
-            \\    if {$dt eq "f32"} {
-            \\        foreach {c g} [list [sum $x] [sum $gx] [mean $x -axis 1] [mean $gx -axis 1]] {
-            \\            lappend out [equal $c [to cpu $g]]
-            \\        }
-            \\    }
-            \\    if {!$metal} {
-            \\        lappend out [equal $ca [to cpu $ga]] [equal $cs [to cpu $gs]]
-            \\        if {$dt eq "f32"} {
-            \\            foreach {c g} [list [layernorm $x $w $w 1e-5] [layernorm $gx $gw $gw 1e-5] [gelu $x] [gelu $gx] \
-            \\                [gelugrad $y $x] [gelugrad $gy $gx]] {
-            \\                lappend out [equal $c [to cpu $g]]
-            \\            }
-            \\        }
-            \\    } else {
-            \\        # Metal computes these f64 steps of the CPU in f32: |gpu - cpu| <= 8 u s,
-            \\        # with u = 2^-24 and s the scale of the inputs and the result.
-            \\        set ew [expand $w {67 1029}]
-            \\        set cl [layernorm $x $w $w 1e-5]
-            \\        foreach {c g sc} [list $ca $ga [add [abs $ca] [abs $x]] $cs $gs [add [abs $cs] [abs $x]] \
-            \\            $cl [layernorm $gx $gw $gw 1e-5] [add [abs $cl] [mul [abs $ew] 4]] \
-            \\            [gelu $x] [gelu $gx] [add [abs [gelu $x]] [abs $x]] \
-            \\            [gelugrad $y $x] [gelugrad $gy $gx] [add [abs [gelugrad $y $x]] [abs $y]]] {
-            \\            lappend out [expr {[item [max [sub [abs [sub [to cpu $g] $c]] [mul $sc [expr {8 * pow(2, -24)}]]]]] <= 0}]
-            \\        }
-            \\    }
-            \\}
-            \\lsort -unique $out
+                \\set out {}
+                \\foreach dt [expr {$metal ? {f32} : {f32 f64}}] {
+                \\    set x [randn {67 1029} -seed 1 -dtype $dt]
+                \\    set y [randn {67 1029} -seed 2 -dtype $dt]
+                \\    set w [randn {1029} -seed 3 -dtype $dt]
+                \\    set gx [to gpu $x]
+                \\    set gy [to gpu $y]
+                \\    set gw [to gpu $w]
+                \\    set lab [cast [mul [rand {67} -seed 5] 1029] i32]
+                \\    set gi [cast [mul [rand {300} -seed 6] 67] i32]
+                \\    set gg [randn {300 1029} -seed 7 -dtype $dt]
+                \\    set m [randn {67 1029} -seed 8 -dtype $dt]
+                \\    set v [abs $y]
+                \\    foreach {c g} [list \
+                \\        [sum $x -axis 0] [sum $gx -axis 0] \
+                \\        [max $x -axis 0] [max $gx -axis 0] \
+                \\        [min $x] [min $gx] \
+                \\        [sumto $x {1029}] [sumto $gx {1029}] \
+                \\        [sumto $x {67 1}] [sumto $gx {67 1}] \
+                \\        [expand $w {5 1029}] [expand $gw {5 1029}] \
+                \\        [transpose $x] [transpose $gx] \
+                \\        [rows $x 3 9] [rows $gx 3 9] \
+                \\        [concat $x [rows $x 1 2]] [concat $gx [rows $gx 1 2]] \
+                \\        [gather $x {5 0 66 5}] [gather $gx {5 0 66 5}] \
+                \\        [pick $x $lab] [pick $gx $lab] \
+                \\        [unpick [rows $w 0 66] $lab {67 1029}] [unpick [to gpu [rows $w 0 66]] $lab {67 1029}] \
+                \\        [onehot $lab 1029 $dt] [onehot [to gpu $lab] 1029 $dt] \
+                \\        [ungather $gg $gi 67] [ungather [to gpu $gg] $gi 67] \
+                \\    ] {
+                \\        lappend out [equal $c [to cpu $g]]
+                \\    }
+                \\    set ca [lindex [adam $x $y $m $v 3 -lr 0.01 -decay 0.1] 0]
+                \\    set ga [lindex [adam $gx $gy [to gpu $m] [to gpu $v] 3 -lr 0.01 -decay 0.1] 0]
+                \\    set cs [lindex [sgd $x $y $m -momentum 0.9 -nesterov 1] 0]
+                \\    set gs [lindex [sgd $gx $gy [to gpu $m] -momentum 0.9 -nesterov 1] 0]
+                \\    if {$dt eq "f32"} {
+                \\        foreach {c g} [list [sum $x] [sum $gx] [mean $x -axis 1] [mean $gx -axis 1]] {
+                \\            lappend out [equal $c [to cpu $g]]
+                \\        }
+                \\    }
+                \\    if {!$metal} {
+                \\        lappend out [equal $ca [to cpu $ga]] [equal $cs [to cpu $gs]]
+                \\        if {$dt eq "f32"} {
+                \\            foreach {c g} [list [layernorm $x $w $w 1e-5] [layernorm $gx $gw $gw 1e-5] [gelu $x] [gelu $gx] \
+                \\                [gelugrad $y $x] [gelugrad $gy $gx]] {
+                \\                lappend out [equal $c [to cpu $g]]
+                \\            }
+                \\        }
+                \\    } else {
+                \\        # Metal computes these f64 steps of the CPU in f32: |gpu - cpu| <= 8 u s,
+                \\        # with u = 2^-24 and s the scale of the inputs and the result.
+                \\        set ew [expand $w {67 1029}]
+                \\        set cl [layernorm $x $w $w 1e-5]
+                \\        foreach {c g sc} [list $ca $ga [add [abs $ca] [abs $x]] $cs $gs [add [abs $cs] [abs $x]] \
+                \\            $cl [layernorm $gx $gw $gw 1e-5] [add [abs $cl] [mul [abs $ew] 4]] \
+                \\            [gelu $x] [gelu $gx] [add [abs [gelu $x]] [abs $x]] \
+                \\            [gelugrad $y $x] [gelugrad $gy $gx] [add [abs [gelugrad $y $x]] [abs $y]]] {
+                \\            lappend out [expr {[item [max [sub [abs [sub [to cpu $g] $c]] [mul $sc [expr {8 * pow(2, -24)}]]]]] <= 0}]
+                \\        }
+                \\    }
+                \\}
+                \\lsort -unique $out
             ,
             "1",
         },
         .{
             metal_line ++
-            \\set out {}
-            \\foreach {dt u} [expr {$metal ? {f32 1.2e-7} : {f32 1.2e-7 f64 2.3e-16}}] {
-            \\    set x [randn {67 1029} -seed 1 -dtype $dt]
-            \\    set gx [to gpu $x]
-            \\    foreach {op r} {exp 4 tanh 4 sigmoid 4 gelu 4 softmax 32 logsoftmax 32 log 4} {
-            \\        set a [expr {$op eq "log" ? [abs $x] : $x}]
-            \\        set c [$op $a]
-            \\        set d [sub [to cpu [$op [to gpu $a]]] $c]
-            \\        set s [expr {$op eq "gelu" ? [add [abs $c] [abs $x]] : [abs $c]}]
-            \\        lappend out [expr {[item [max [sub [abs $d] [mul $s [expr {$r * $u}]]]]] <= 0}]
-            \\    }
-            \\}
-            \\lsort -unique $out
+                \\set out {}
+                \\foreach {dt u} [expr {$metal ? {f32 1.2e-7} : {f32 1.2e-7 f64 2.3e-16}}] {
+                \\    set x [randn {67 1029} -seed 1 -dtype $dt]
+                \\    set gx [to gpu $x]
+                \\    foreach {op r} {exp 4 tanh 4 sigmoid 4 gelu 4 softmax 32 logsoftmax 32 log 4} {
+                \\        set a [expr {$op eq "log" ? [abs $x] : $x}]
+                \\        set c [$op $a]
+                \\        set d [sub [to cpu [$op [to gpu $a]]] $c]
+                \\        set s [expr {$op eq "gelu" ? [add [abs $c] [abs $x]] : [abs $c]}]
+                \\        lappend out [expr {[item [max [sub [abs $d] [mul $s [expr {$r * $u}]]]]] <= 0}]
+                \\    }
+                \\}
+                \\lsort -unique $out
             ,
             "1",
         },
