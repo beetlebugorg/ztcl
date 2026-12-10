@@ -250,7 +250,7 @@ fn cmdGlobal(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
         // to the namespace of the proc (Tcl_GlobalObjCmd of tclVar.c).
         // A name with one leading colon is the plain name: "::" + ":v"
         // would read as the global "v".
-        const full = if (std.mem.startsWith(u8, name, "::") or name[0] == ':') name else try std.fmt.allocPrint(it.alloc(), "::{s}", .{name});
+        const full = if (std.mem.startsWith(u8, name, "::") or (name.len > 0 and name[0] == ':')) name else try std.fmt.allocPrint(it.alloc(), "::{s}", .{name});
         const target = try it.linkTarget(&it.global, full);
         try it.linkVar(ns.tail(name), target);
     }
