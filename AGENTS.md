@@ -33,6 +33,7 @@ A tool `tools/NAME.tcl` runs in ztcl: `zig-out/bin/ztcl --allow file,channels,ex
 | `zig-out/bin/ztcl --allow file,channels,exec,clock --tclsh tools/bench/bench.tcl --tclsh tclsh` | Compares the scripts in `bench/` with a tclsh. `--tclsh NAME=PATH`, given more than once, adds a column for each release. A time counts only when the output of ztcl equals the output of the tclsh. |
 | `zig build wasm` | Builds the WebAssembly library. |
 | `node tests/web/wasm-web.mjs zig-out/lib/ztcl.wasm` | Tests `web/ztcl.mjs` and the Node.js example. |
+| `zig build bindgen` | Writes `include/ztcl.h` and the Go and Rust bindings from the model of the C API (`src/api/ztcl.zig`) with the templates of `tools/bindgen/templates/`. `zig build bindgen-check` compares them with the tree. |
 | `zig build webidl` | Writes `web/webidl-table.mjs` from the Web IDL files of `tools/wasm/webidl/idl/`. |
 | `node tests/web/web-api.mjs zig-out/lib/ztcl.wasm zig-out/lib/ztcl-host.wasm` | Tests the commands `web::` of `ztcl-host.wasm` with a fake `navigator.serial`. |
 | `node tests/web/web-groups.mjs zig-out/lib/ztcl-host.wasm` | Tests the Tcl wrappers of the groups of `web::` (`src/web/`) and the demo scripts of the playground with fake device APIs. |

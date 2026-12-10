@@ -1081,6 +1081,10 @@ jobs:
         run: TCLSH=tclsh8.6 zig-out/bin/ztcl --allow file,channels,exec,env --tclsh tools/cext/check.tcl zig-out/bin/ztcl
       - name: Check the coverage table
         run: zig-out/bin/ztcl --allow file,channels --tclsh tools/cext/coverage.tcl --check
+      # include/ztcl.h and the Go and Rust bindings from the model of the
+      # C API (src/api/ztcl.zig, tools/bindgen/).
+      - name: Check the files of bindgen
+        run: zig build bindgen-check
       - name: Build libztcl and compare embedders with libtcl8.6
         run: |
           ulimit -v 6000000

@@ -1,0 +1,17 @@
+# The type of each language for each type of the model of the API
+# (src/api/ztcl.zig), for the helper `type` of bindgen. A tab separates
+# the fields. "-" is no type. The first line without # names the columns:
+# c, the C type; go, the Go type; goc, the cgo type of a value for C;
+# rust, the Rust type; ffi, the Rust type of the C function.
+#
+# SPDX-License-Identifier: BSD-2-Clause
+type	c	go	goc	rust	ffi
+void	void	-	-	-	-
+handle	ztcl *	*Interp	*C.ztcl	Interp	*mut Raw
+text	const char *	string	*C.char	&str	*const c_char
+u64	uint64_t	uint64	C.uint64_t	u64	u64
+usize	size_t	uint	C.size_t	usize	usize
+status	int	error	C.int	Result<(), Error>	c_int
+bool	int	bool	C.int	bool	c_int
+cstr	const char *	string	*C.char	String	*const c_char
+output	ztcl_output_fn	io.Writer	-	Option<Sink>	Option<OutputFn>

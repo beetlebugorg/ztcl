@@ -1,11 +1,19 @@
 // SPDX-License-Identifier: BSD-2-Clause
 
-// Package ztcl is the Go binding of the C API of ztcl (include/ztcl.h):
-// an interpreter of Tcl with no capability, so no command reaches the
-// files, the network, the processes, the clock, or the environment of the
-// host. Build the library with `zig build embed` and give its folders to
-// cgo, for example
+// Package ztcl is the Go binding of the C API of ztcl (include/ztcl.h).
+// An interpreter of Tcl with no capability: no command reaches the files,
+// the network, the processes, the clock, or the environment of the host,
+// and puts goes to the writer of SetOutput. SetRoot turns on the files of
+// one folder, and Allow turns on other capabilities. A handle is for one
+// thread at a time.
+//
+// Build the library with `zig build embed` and give its folders to cgo,
+// for example
 // CGO_CFLAGS="-I$PWD/zig-out/include" CGO_LDFLAGS="-L$PWD/zig-out/lib".
+//
+// bindgen writes this file from src/api/ztcl.zig and
+// tools/bindgen/templates/go/ztcl.go.hbs: change those, then run
+// zig build bindgen.
 package ztcl
 
 /*
@@ -47,12 +55,21 @@ var ErrClosed = errors.New("ztcl: the interpreter is closed")
 
 // Interp is one interpreter. It is for one goroutine at a time.
 type Interp struct {
-	h   *C.ztcl
-	out cgo.Handle
-	err cgo.Handle
+	h *C.ztcl
+	// The writer of SetOutput.
+	setOutput cgo.Handle
+	// The writer of SetErrorOutput.
+	setErrorOutput cgo.Handle
 }
 
-// New makes an interpreter of Tcl 9.1.
+//export ztclGoOutput
+func ztclGoOutput(ctx C.uintptr_t, bytes *C.char, n C.size_t) {
+	w := cgo.Handle(ctx).Value().(io.Writer)
+	w.Write(C.GoBytes(unsafe.Pointer(bytes), C.int(n)))
+}
+
+// New makes an interpreter of Tcl 9.1, with no capability, no compute
+// limit, and a memory limit of 2 GiB.
 func New() (*Interp, error) {
 	h := C.ztcl_new()
 	if h == nil {
@@ -68,23 +85,17 @@ func (in *Interp) Close() {
 	}
 	C.ztcl_delete(in.h)
 	in.h = nil
-	if in.out != 0 {
-		in.out.Delete()
-		in.out = 0
+	if in.setOutput != 0 {
+		in.setOutput.Delete()
+		in.setOutput = 0
 	}
-	if in.err != 0 {
-		in.err.Delete()
-		in.err = 0
+	if in.setErrorOutput != 0 {
+		in.setErrorOutput.Delete()
+		in.setErrorOutput = 0
 	}
 }
 
-//export ztclGoOutput
-func ztclGoOutput(ctx C.uintptr_t, bytes *C.char, n C.size_t) {
-	w := cgo.Handle(ctx).Value().(io.Writer)
-	w.Write(C.GoBytes(unsafe.Pointer(bytes), C.int(n)))
-}
-
-// SetOutput sends the text of puts to w. A nil w drops it.
+// SetOutput sends the text of puts to w. With none, the text is lost.
 func (in *Interp) SetOutput(w io.Writer) {
 	if in.h == nil {
 		return
@@ -94,13 +105,13 @@ func (in *Interp) SetOutput(w io.Writer) {
 		ctx = cgo.NewHandle(w)
 	}
 	C.ztcl_go_set_output(in.h, C.uintptr_t(ctx))
-	if in.out != 0 {
-		in.out.Delete()
+	if in.setOutput != 0 {
+		in.setOutput.Delete()
 	}
-	in.out = ctx
+	in.setOutput = ctx
 }
 
-// SetErrorOutput sends the text of puts stderr to w. A nil w sends it to
+// SetErrorOutput sends the text of puts stderr to w. With none, it goes to
 // the writer of SetOutput.
 func (in *Interp) SetErrorOutput(w io.Writer) {
 	if in.h == nil {
@@ -111,10 +122,10 @@ func (in *Interp) SetErrorOutput(w io.Writer) {
 		ctx = cgo.NewHandle(w)
 	}
 	C.ztcl_go_set_error_output(in.h, C.uintptr_t(ctx))
-	if in.err != 0 {
-		in.err.Delete()
+	if in.setErrorOutput != 0 {
+		in.setErrorOutput.Delete()
 	}
-	in.err = ctx
+	in.setErrorOutput = ctx
 }
 
 // SetTclVersion sets the Tcl level: "8.6", "9.0", or "9.1".
@@ -122,46 +133,52 @@ func (in *Interp) SetTclVersion(v string) error {
 	if in.h == nil {
 		return ErrClosed
 	}
-	cs := C.CString(v)
-	defer C.free(unsafe.Pointer(cs))
-	if C.ztcl_set_tcl_version(in.h, cs, C.size_t(len(v))) != 0 {
-		return errors.New("ztcl: no Tcl level " + v)
-	}
-	return nil
-}
-
-// Allow turns on the capabilities of a list of names with commas, such
-// as "event,package", as the flag --allow of the ztcl program does. clock
-// and event get the clock of the host, in UTC, and channels makes stdin,
-// stdout, and stderr channels on the descriptors of the process. file
-// and channels give the files of the host when there is no root of
-// SetRoot. exec and env get a copy of the environment of the process. A capability
-// gives a script that power of the host.
-func (in *Interp) Allow(names string) error {
-	if in.h == nil {
-		return ErrClosed
-	}
-	cs := C.CString(names)
-	defer C.free(unsafe.Pointer(cs))
-	switch C.ztcl_allow(in.h, cs, C.size_t(len(names))) {
+	vC := C.CString(v)
+	defer C.free(unsafe.Pointer(vC))
+	switch C.ztcl_set_tcl_version(in.h, vC, C.size_t(len(v))) {
 	case 0:
 		return nil
 	case 1:
-		return errors.New("ztcl: unknown capability in " + names)
+		return errors.New("ztcl: no Tcl level " + v)
 	default:
 		return errors.New("ztcl: out of memory")
 	}
 }
 
+// SetComputeLimit sets the compute units that the scripts can use.
+func (in *Interp) SetComputeLimit(units uint64) {
+	if in.h == nil {
+		return
+	}
+	C.ztcl_set_compute_limit(in.h, C.uint64_t(units))
+}
+
+// ComputeLeft gives the compute units that the scripts can still use.
+func (in *Interp) ComputeLeft() uint64 {
+	if in.h == nil {
+		return 0
+	}
+	return uint64(C.ztcl_compute_left(in.h))
+}
+
+// SetMemLimit sets the memory limit in bytes.
+func (in *Interp) SetMemLimit(bytes uint) {
+	if in.h == nil {
+		return
+	}
+	C.ztcl_set_mem_limit(in.h, C.size_t(bytes))
+}
+
 // SetRoot turns on the file commands and the file channels in the folder
-// dir, the root folder of the scripts.
+// dir, the root folder of the scripts. A build with no file layer cannot
+// open it.
 func (in *Interp) SetRoot(dir string) error {
 	if in.h == nil {
 		return ErrClosed
 	}
-	cs := C.CString(dir)
-	defer C.free(unsafe.Pointer(cs))
-	switch C.ztcl_set_root(in.h, cs, C.size_t(len(dir))) {
+	dirC := C.CString(dir)
+	defer C.free(unsafe.Pointer(dirC))
+	switch C.ztcl_set_root(in.h, dirC, C.size_t(len(dir))) {
 	case 0:
 		return nil
 	case 1:
@@ -171,28 +188,39 @@ func (in *Interp) SetRoot(dir string) error {
 	}
 }
 
-// SetComputeLimit sets the compute units that the scripts can use.
-func (in *Interp) SetComputeLimit(units uint64) {
-	if in.h != nil {
-		C.ztcl_set_compute_limit(in.h, C.uint64_t(units))
+// Allow turns on the capabilities of a list of names with commas, such as
+// "event,package", as the flag --allow of the ztcl program does. clock and
+// event get the clock of the host, in UTC, and channels makes stdin,
+// stdout, and stderr channels on the descriptors 0, 1, and 2 of the
+// process. file and channels give the files of the host when there is no
+// root of SetRoot. exec and env get a copy of the environment of the
+// process. A capability gives a script that power of the host: exec gives
+// it the power of the user. A build with no file layer knows no name of the
+// host.
+func (in *Interp) Allow(names string) error {
+	if in.h == nil {
+		return ErrClosed
+	}
+	namesC := C.CString(names)
+	defer C.free(unsafe.Pointer(namesC))
+	switch C.ztcl_allow(in.h, namesC, C.size_t(len(names))) {
+	case 0:
+		return nil
+	case 1:
+		return errors.New("ztcl: unknown capability in " + names)
+	default:
+		return errors.New("ztcl: out of memory")
 	}
 }
 
-// SetMemLimit sets the memory limit in bytes.
-func (in *Interp) SetMemLimit(bytes uint) {
-	if in.h != nil {
-		C.ztcl_set_mem_limit(in.h, C.size_t(bytes))
-	}
-}
-
-// Eval runs script and gives its result, or an *Error with the message.
+// Eval runs script and gives its result, or the message of its error.
 func (in *Interp) Eval(script string) (string, error) {
 	if in.h == nil {
 		return "", ErrClosed
 	}
-	cs := C.CString(script)
-	defer C.free(unsafe.Pointer(cs))
-	rc := C.ztcl_eval(in.h, cs, C.size_t(len(script)))
+	scriptC := C.CString(script)
+	defer C.free(unsafe.Pointer(scriptC))
+	rc := C.ztcl_eval(in.h, scriptC, C.size_t(len(script)))
 	var n C.size_t
 	r := C.ztcl_result(in.h, &n)
 	text := C.GoStringN(r, C.int(n))
@@ -201,6 +229,9 @@ func (in *Interp) Eval(script string) (string, error) {
 	}
 	return text, nil
 }
+
+// HasJit tells whether the build has the JIT. An iOS build has none.
+func HasJit() bool { return C.ztcl_has_jit() != 0 }
 
 // Version gives the version of ztcl.
 func Version() string { return C.GoString(C.ztcl_version()) }

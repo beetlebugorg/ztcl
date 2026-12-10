@@ -1,0 +1,39 @@
+func (in *Interp) {{fname "go" name}}({{#each params}}{{#unless @first}}, {{/unless}}{{name}} {{{type "go" type}}}{{/each}}){{#if (ne ret "void")}} {{{type "go" ret}}}{{/if}} {
+{{#if (eq ret "status")}}
+	if in.h == nil {
+		return ErrClosed
+	}
+{{else if (eq ret "void")}}
+	if in.h == nil {
+		return
+	}
+{{else}}
+	if in.h == nil {
+		return 0
+	}
+{{/if}}
+{{#each params}}
+{{#if (eq type "text")}}
+	{{name}}C := C.CString({{name}})
+	defer C.free(unsafe.Pointer({{name}}C))
+{{/if}}
+{{/each}}
+{{#if (eq ret "status")}}
+	switch C.ztcl_{{name}}(in.h{{> goargs}}) {
+	case 0:
+		return nil
+{{#each fails}}
+{{#if @last}}
+	default:
+{{else}}
+	case {{code}}:
+{{/if}}
+		return errors.New("ztcl: {{{text}}}{{#if arg}} " + {{arg}}{{else}}"{{/if}})
+{{/each}}
+	}
+{{else if (eq ret "void")}}
+	C.ztcl_{{name}}(in.h{{> goargs}})
+{{else}}
+	return {{{type "go" ret}}}(C.ztcl_{{name}}(in.h{{> goargs}}))
+{{/if}}
+}

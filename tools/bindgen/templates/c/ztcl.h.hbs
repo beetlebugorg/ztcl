@@ -1,0 +1,33 @@
+/* The C API of ztcl for a native app (src/capi.zig, docs/embedding.md).
+ * bindgen writes this file from src/api/ztcl.zig and
+ * tools/bindgen/templates/c/ztcl.h.hbs: change those, then run
+ * zig build bindgen.
+ *
+{{{comment "c" " * " doc}}}
+ *
+ * SPDX-License-Identifier: BSD-2-Clause
+ */
+#ifndef ZTCL_H
+#define ZTCL_H
+
+#include <stddef.h>
+#include <stdint.h>
+
+#ifdef __cplusplus
+extern "C" {
+#endif
+
+typedef struct ztcl ztcl;
+/* The function of an output: the bytes of one write of puts. */
+typedef void (*ztcl_output_fn)(void *ctx, const char *bytes, size_t len);
+{{#each fns}}
+
+{{{ccomment doc (codes "c" fails)}}}
+{{{cdecl ret (fname "c" name)}}}({{#if (eq kind "new")}}void{{/if}}{{#if (eq kind "static")}}void{{/if}}{{#if (eq kind "delete")}}ztcl *h{{/if}}{{#if (eq kind "method")}}ztcl *h{{/if}}{{#if (eq kind "eval")}}ztcl *h{{/if}}{{#if (eq kind "result")}}ztcl *h, size_t *len{{/if}}{{#each params}}, {{#if (eq type "text")}}const char *{{name}}, size_t len{{else if (eq type "output")}}ztcl_output_fn f, void *ctx{{else}}{{{cdecl type name}}}{{/if}}{{/each}});
+{{/each}}
+
+#ifdef __cplusplus
+}
+#endif
+
+#endif

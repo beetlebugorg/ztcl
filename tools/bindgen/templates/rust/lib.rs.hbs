@@ -1,0 +1,157 @@
+// SPDX-License-Identifier: BSD-2-Clause
+//! The Rust binding of the C API of ztcl (include/ztcl.h).
+{{{comment "rust" "//! " doc}}}
+//!
+//! Build the library with `zig build embed` and set `ZTCL_LIB_DIR` to its
+//! folder (zig-out/lib).
+//!
+//! bindgen writes this file from src/api/ztcl.zig and
+//! tools/bindgen/templates/rust/lib.rs.hbs: change those, then run
+//! zig build bindgen.
+
+use std::ffi::{c_char, c_int, c_void, CStr};
+use std::fmt;
+use std::io::Write;
+
+#[repr(C)]
+struct Raw {
+    _private: [u8; 0],
+}
+
+type OutputFn = extern "C" fn(ctx: *mut c_void, bytes: *const c_char, len: usize);
+
+extern "C" {
+{{#each fns}}
+    fn ztcl_{{name}}({{> rsffi}}){{#if (ne ret "void")}} -> {{{type "ffi" ret}}}{{/if}};
+{{/each}}
+}
+
+/// The message of a Tcl error.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Error(pub String);
+
+impl fmt::Display for Error {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(&self.0)
+    }
+}
+
+impl std::error::Error for Error {}
+
+/// A writer of an output.
+pub type Sink = Box<dyn Write>;
+
+/// One interpreter. It is for one thread at a time.
+pub struct Interp {
+    h: *mut Raw,
+{{#each fns}}
+{{#if (has params "output")}}
+    /// The writer of {{{fname "rust" name}}}.
+    {{name}}: Option<Box<Sink>>,
+{{/if}}
+{{/each}}
+}
+
+extern "C" fn write_out(ctx: *mut c_void, bytes: *const c_char, len: usize) {
+    let sink = unsafe { &mut *(ctx as *mut Sink) };
+    let data = unsafe { std::slice::from_raw_parts(bytes as *const u8, len) };
+    let _ = sink.write_all(data);
+}
+
+impl Interp {
+{{#each fns}}
+{{#if (eq kind "new")}}
+{{{comment "rust" "    /// " doc}}}
+    pub fn {{name}}() -> Result<Interp, Error> {
+        let h = unsafe { ztcl_{{name}}() };
+        if h.is_null() {
+            return Err(Error("ztcl: out of memory".into()));
+        }
+        Ok(Interp {
+            h,
+{{#each @root.fns}}
+{{#if (has params "output")}}
+            {{name}}: None,
+{{/if}}
+{{/each}}
+        })
+    }
+{{/if}}
+{{#if (eq kind "method")}}
+
+{{{comment "rust" "    /// " doc}}}
+{{#if (has params "output")}}
+    pub fn {{name}}(&mut self, w: Option<Sink>) {
+        match w {
+            Some(w) => {
+                let mut b: Box<Sink> = Box::new(w);
+                let ctx = &mut *b as *mut Sink as *mut c_void;
+                unsafe { ztcl_{{name}}(self.h, Some(write_out), ctx) };
+                self.{{name}} = Some(b);
+            }
+            None => {
+                unsafe { ztcl_{{name}}(self.h, None, std::ptr::null_mut()) };
+                self.{{name}} = None;
+            }
+        }
+    }
+{{else if (eq ret "status")}}
+    pub fn {{name}}(&mut self{{#each params}}, {{name}}: {{{type "rust" type}}}{{/each}}) -> Result<(), Error> {
+        match unsafe { ztcl_{{name}}(self.h{{> rsargs}}) } {
+            0 => Ok(()),
+{{#each fails}}
+            {{#if @last}}_{{else}}{{code}}{{/if}} => Err(Error({{#if arg}}format!("ztcl: {{{text}}} { {{~arg~}} }"){{else}}"ztcl: {{{text}}}".into(){{/if}})),
+{{/each}}
+        }
+    }
+{{else}}
+    pub fn {{name}}(&mut self{{#each params}}, {{name}}: {{{type "rust" type}}}{{/each}}){{#if (ne ret "void")}} -> {{{type "rust" ret}}}{{/if}} {
+        unsafe { ztcl_{{name}}(self.h{{> rsargs}}) }
+    }
+{{/if}}
+{{/if}}
+{{#if (eq kind "eval")}}
+
+{{{comment "rust" "    /// " doc}}}
+    pub fn {{name}}(&mut self{{#each params}}, {{name}}: {{{type "rust" type}}}{{/each}}) -> Result<String, Error> {
+        let rc = unsafe { ztcl_{{name}}(self.h{{> rsargs}}) };
+        let mut n = 0usize;
+        let r = unsafe { ztcl_result(self.h, &mut n) };
+        let text =
+            String::from_utf8_lossy(unsafe { std::slice::from_raw_parts(r as *const u8, n) })
+                .into_owned();
+        if rc != 0 {
+            Err(Error(text))
+        } else {
+            Ok(text)
+        }
+    }
+{{/if}}
+{{/each}}
+}
+{{#each fns}}
+{{#if (eq kind "delete")}}
+
+impl Drop for Interp {
+{{{comment "rust" "    /// " doc}}}
+    fn drop(&mut self) {
+        unsafe { ztcl_{{name}}(self.h) };
+    }
+}
+{{/if}}
+{{#if (eq kind "static")}}
+
+{{{comment "rust" "/// " doc}}}
+{{#if (eq ret "bool")}}
+pub fn {{name}}() -> bool {
+    unsafe { ztcl_{{name}}() != 0 }
+}
+{{else}}
+pub fn {{name}}() -> String {
+    unsafe { CStr::from_ptr(ztcl_{{name}}()) }
+        .to_string_lossy()
+        .into_owned()
+}
+{{/if}}
+{{/if}}
+{{/each}}

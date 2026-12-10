@@ -24,6 +24,8 @@ pub const app_only = @hasDecl(@import("build_options"), "app_only") and @import(
 /// such option, such as the WebAssembly and the enclave builds.
 /// The `std.Io` of the locks and clocks, and on iOS the `Io` of the files.
 pub const procio = @import("procio.zig");
+/// The model of the C API (`include/ztcl.h`), for `src/capi.zig` and bindgen.
+pub const api = @import("api/ztcl.zig");
 /// True when the build has the JIT compiler.
 pub const has_jit: bool = @import("build_options").jit;
 // SQLite (src/sqlite) has no command yet. Its C functions and its OS
