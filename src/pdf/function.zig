@@ -57,11 +57,16 @@ pub const Func = struct {
         const m = @min(f.ins(), max_in);
         for (0..m) |i| {
             const x = if (i < in0.len) in0[i] else 0;
-            in[i] = clamp(x, f.domain[2 * i], f.domain[2 * i + 1]);
+            // A NaN, from numbers of a file near the end of the range
+            // of f64, takes the low end of the domain.
+            in[i] = if (std.math.isNan(x)) f.domain[2 * i] else clamp(x, f.domain[2 * i], f.domain[2 * i + 1]);
         }
         const o = out[0..@min(f.outs, out.len)];
         @memset(o, 0);
         f.run(in[0..m], o) catch @memset(o, 0);
+        for (o) |*v| if (std.math.isNan(v.*)) {
+            v.* = 0;
+        };
         if (f.range) |r| for (o, 0..) |*v, j| {
             if (2 * j + 1 < r.len) v.* = clamp(v.*, r[2 * j], r[2 * j + 1]);
         };
@@ -123,9 +128,9 @@ fn sampled(f: *const Func, s: anytype, in: []const f64, out: []f64) void {
     for (0..m) |i| {
         const sz = s.size[i];
         const e = clamp(interp(in[i], f.domain[2 * i], f.domain[2 * i + 1], s.encode[2 * i], s.encode[2 * i + 1]), 0, @floatFromInt(sz - 1));
-        const fl = @floor(e);
+        const fl = if (std.math.isNan(e)) 0 else @floor(e);
         lo[i] = @intFromFloat(fl);
-        w[i] = e - fl;
+        w[i] = if (std.math.isNan(e)) 0 else e - fl;
         if (lo[i] >= sz - 1) {
             lo[i] = sz - 1;
             w[i] = 0;
