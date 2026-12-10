@@ -1,0 +1,10 @@
+{
+  "extraKnownMarketplaces": {
+    "ztcl": {
+      "source": { "source": "directory", "path": "." }
+    }
+  },
+  "enabledPlugins": {
+    "ztcl-lsp@ztcl": true
+  }
+}
