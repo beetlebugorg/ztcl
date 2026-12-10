@@ -327,11 +327,11 @@ fn options(it: *Interp, argv: []const Value, comptime names: []const []const u8,
     return out;
 }
 
-const pdf_usage = "ztcl::pdf create|open|font|page|text|measure|rect|line|path|save|restore|transform|clip|shading|group|mask|image|place|link|dest|outline|info|bytes|pages|pageinfo|status|get|stream|extract|display|search|set|new|insert|remove|move|pageset|metadata|delete ?arg ...?";
+const pdf_usage = "ztcl::pdf create|open|font|page|text|measure|rect|line|path|save|restore|transform|clip|shading|group|mask|image|place|link|dest|outline|info|bytes|pages|pageinfo|status|get|stream|extract|display|search|set|new|insert|remove|move|pageset|metadata|annotations|annotate|annotset|annotdelete|delete ?arg ...?";
 
 /// The subcommands of `ztcl::pdf`, in the order of the message of an
 /// unknown one.
-const pdf_subs = [_][]const u8{ "bytes", "clip", "create", "delete", "dest", "display", "extract", "font", "get", "group", "image", "info", "insert", "line", "link", "mask", "measure", "metadata", "move", "new", "open", "outline", "page", "pageinfo", "pages", "pageset", "path", "place", "rect", "remove", "restore", "save", "search", "set", "shading", "status", "stream", "text", "transform" };
+const pdf_subs = [_][]const u8{ "annotate", "annotations", "annotdelete", "annotset", "bytes", "clip", "create", "delete", "dest", "display", "extract", "font", "get", "group", "image", "info", "insert", "line", "link", "mask", "measure", "metadata", "move", "new", "open", "outline", "page", "pageinfo", "pages", "pageset", "path", "place", "rect", "remove", "restore", "save", "search", "set", "shading", "status", "stream", "text", "transform" };
 
 /// The subcommands that draw, on a document of `create` or on the layer
 /// of a document in the form of a file.
@@ -347,6 +347,7 @@ const draw_subs = std.StaticStringMap(void).initComptime(.{
 const read_only_subs = std.StaticStringMap(void).initComptime(.{
     .{"status"}, .{"get"}, .{"stream"}, .{"pageinfo"}, .{"extract"}, .{"search"},   .{"display"},
     .{"set"},    .{"new"}, .{"remove"}, .{"move"},     .{"pageset"}, .{"metadata"}, .{"insert"},
+    .{"annotations"}, .{"annotate"}, .{"annotset"}, .{"annotdelete"},
 });
 
 fn pdfCmd(it: *Interp, argv: []const Value, _: ?*interp.Cmd) Error!Value {
@@ -419,6 +420,10 @@ fn pdfCmd(it: *Interp, argv: []const Value, _: ?*interp.Cmd) Error!Value {
         if (std.mem.eql(u8, sub, "move")) return readcmd.move(it, rd, argv);
         if (std.mem.eql(u8, sub, "pageset")) return readcmd.pageset(it, rd, argv);
         if (std.mem.eql(u8, sub, "metadata")) return readcmd.metadata(it, rd, argv);
+        if (std.mem.eql(u8, sub, "annotations")) return readcmd.annotations(it, rd, argv);
+        if (std.mem.eql(u8, sub, "annotate")) return readcmd.annotate(it, rd, argv);
+        if (std.mem.eql(u8, sub, "annotset")) return readcmd.annotset(it, rd, argv);
+        if (std.mem.eql(u8, sub, "annotdelete")) return readcmd.annotdelete(it, rd, argv);
         if (std.mem.eql(u8, sub, "insert")) {
             if (argv.len != 5 and argv.len != 6) return it.wrongArgs("ztcl::pdf insert doc at source ?pages?");
             return readcmd.insert(it, rd, try lookupRead(it, argv[4]), argv);
@@ -1039,7 +1044,7 @@ test "ztcl::pdf: the subcommand is checked before the handle, and each lookup ha
     var it: Interp = undefined;
     try pdfTestInterp(&it);
     defer it.deinit();
-    const sub = "unknown subcommand \"{s}\": must be bytes, clip, create, delete, dest, display, extract, font, get, group, image, info, insert, line, link, mask, measure, metadata, move, new, open, outline, page, pageinfo, pages, pageset, path, place, rect, remove, restore, save, search, set, shading, status, stream, text, or transform | TCL LOOKUP SUBCOMMAND {s}";
+    const sub = "unknown subcommand \"{s}\": must be annotate, annotations, annotdelete, annotset, bytes, clip, create, delete, dest, display, extract, font, get, group, image, info, insert, line, link, mask, measure, metadata, move, new, open, outline, page, pageinfo, pages, pageset, path, place, rect, remove, restore, save, search, set, shading, status, stream, text, or transform | TCL LOOKUP SUBCOMMAND {s}";
     try std.testing.expectEqualStrings(std.fmt.comptimePrint(sub, .{ "bogus", "bogus" }), try pdfOutcome(&it, "ztcl::pdf bogus"));
     try std.testing.expectEqualStrings(std.fmt.comptimePrint(sub, .{ "bogus", "bogus" }), try pdfOutcome(&it, "ztcl::pdf bogus x"));
     try std.testing.expectEqualStrings(std.fmt.comptimePrint(sub, .{ "bogus", "bogus" }), try pdfOutcome(&it, "ztcl::pdf bogus $d"));

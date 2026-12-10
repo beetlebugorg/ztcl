@@ -85,6 +85,10 @@ Each command links to its page in the command reference, with each option, the e
 | [`ztcl::pdf remove DOC PAGES`](https://beetlebug.org/ztcl/reference/ztcl-pdf/remove/) | Removes pages from a file of `open`. |
 | [`ztcl::pdf move DOC FROM TO`](https://beetlebug.org/ztcl/reference/ztcl-pdf/move/) | Moves a page of a file of `open` to another place. |
 | [`ztcl::pdf metadata DOC ?XMP?`](https://beetlebug.org/ztcl/reference/ztcl-pdf/metadata/) | Gives or sets the XMP metadata of a file of `open`. |
+| [`ztcl::pdf annotations DOC PAGE`](https://beetlebug.org/ztcl/reference/ztcl-pdf/annotations/) | Gives the annotations of a page of a file of `open`. |
+| [`ztcl::pdf annotate DOC PAGE TYPE ?OPTION VALUE ...?`](https://beetlebug.org/ztcl/reference/ztcl-pdf/annotate/) | Adds an annotation to a page of a file of `open`, with its appearance. |
+| [`ztcl::pdf annotset DOC PAGE INDEX OPTION VALUE ?OPTION VALUE ...?`](https://beetlebug.org/ztcl/reference/ztcl-pdf/annotset/) | Changes an annotation of a page of a file of `open`, and draws its appearance again. |
+| [`ztcl::pdf annotdelete DOC PAGE INDEX`](https://beetlebug.org/ztcl/reference/ztcl-pdf/annotdelete/) | Removes an annotation from a page of a file of `open`. |
 | [`ztcl::pdf get DOC PATH ?-plain BOOLEAN? ?-resolve BOOLEAN?`](https://beetlebug.org/ztcl/reference/ztcl-pdf/get/) | Gives an object of a file of `open`, by its path from the trailer or from a reference. |
 | [`ztcl::pdf stream DOC PATH ?-raw BOOLEAN?`](https://beetlebug.org/ztcl/reference/ztcl-pdf/stream/) | Gives the decoded data of a stream of a file of `open`. |
 
@@ -166,6 +170,9 @@ ztcl::pdf delete $d
 | `ztcl::pdf move DOC FROM TO` | Moves a page. |
 | `ztcl::pdf pageset DOC PAGE -rotate N -cropbox BOX ...` | Sets the rotation and the boxes of a page. |
 | `ztcl::pdf metadata DOC ?XMP?` | The XMP packet, or a new one. |
+| `ztcl::pdf annotations DOC PAGE` | The annotations of a page: type, box, text, author, color, and the keys of each type. |
+| `ztcl::pdf annotate DOC PAGE TYPE ?OPTION VALUE ...?` | Adds a note, a text box, a highlight, an underline, a squiggly line, a strikeout, a line, a square, a circle, a polygon, ink, or a link, with an appearance. |
+| `ztcl::pdf annotset DOC PAGE INDEX OPTION VALUE ...` and `annotdelete DOC PAGE INDEX` | Change an annotation and draw it again, or remove it. |
 | `ztcl::pdf bytes DOC ?-incremental BOOL? ?-objectstreams BOOL? ?-compress BOOL?` | The file with its changes: in full, or as an incremental update that keeps the bytes of the file. A document of `create` takes `-objectstreams` too. |
 
 A merge of two files:

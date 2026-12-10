@@ -27,6 +27,7 @@ const type1 = @import("type1.zig");
 pub const labels = @import("labels.zig");
 pub const write = @import("write.zig");
 pub const edit = @import("edit.zig");
+pub const annot = @import("annot.zig");
 
 pub const Object = obj.Object;
 pub const Dict = obj.Dict;

@@ -56,8 +56,8 @@ command ztcl::pdf {
     example {string range [ztcl::pdf bytes $doc] 0 7} %PDF-1.7
     example {ztcl::pdf pages $doc} 1
     example {ztcl::pdf pages $rd} 2
-    error {ztcl::pdf crea} {unknown subcommand "crea": must be bytes, clip, create, delete, dest, display, extract, font, get, group, image, info, insert, line, link, mask, measure, metadata, move, new, open, outline, page, pageinfo, pages, pageset, path, place, rect, remove, restore, save, search, set, shading, status, stream, text, or transform} {TCL LOOKUP SUBCOMMAND crea} -note {A subcommand has no short form.}
-    error {ztcl::pdf} {wrong # args: should be "ztcl::pdf create|open|font|page|text|measure|rect|line|path|save|restore|transform|clip|shading|group|mask|image|place|link|dest|outline|info|bytes|pages|pageinfo|status|get|stream|extract|display|search|set|new|insert|remove|move|pageset|metadata|delete ?arg ...?"} {TCL WRONGARGS}
+    error {ztcl::pdf crea} {unknown subcommand "crea": must be annotate, annotations, annotdelete, annotset, bytes, clip, create, delete, dest, display, extract, font, get, group, image, info, insert, line, link, mask, measure, metadata, move, new, open, outline, page, pageinfo, pages, pageset, path, place, rect, remove, restore, save, search, set, shading, status, stream, text, or transform} {TCL LOOKUP SUBCOMMAND crea} -note {A subcommand has no short form.}
+    error {ztcl::pdf} {wrong # args: should be "ztcl::pdf create|open|font|page|text|measure|rect|line|path|save|restore|transform|clip|shading|group|mask|image|place|link|dest|outline|info|bytes|pages|pageinfo|status|get|stream|extract|display|search|set|new|insert|remove|move|pageset|metadata|annotations|annotate|annotset|annotdelete|delete ?arg ...?"} {TCL WRONGARGS}
     error {ztcl::pdf pages nodoc} {can not find document "nodoc"} {ZTCL PDF HANDLE}
     error {ztcl::pdf dest $rd top 0 1 1} {the document "pdf2" is in the form of a file, and the command needs a document of create that no command of open changed} {ZTCL PDF READONLY}
 
@@ -1145,7 +1145,7 @@ command ztcl::pdf {
         example {set d [ztcl::pdf create]; ztcl::pdf delete $d} {}
         example {catch {ztcl::pdf pages $d}} 1
         error {ztcl::pdf delete nodoc} {can not find document "nodoc"} {ZTCL PDF HANDLE}
-        error {ztcl::pdf delete} {wrong # args: should be "ztcl::pdf create|open|font|page|text|measure|rect|line|path|save|restore|transform|clip|shading|group|mask|image|place|link|dest|outline|info|bytes|pages|pageinfo|status|get|stream|extract|display|search|set|new|insert|remove|move|pageset|metadata|delete ?arg ...?"} {TCL WRONGARGS}
+        error {ztcl::pdf delete} {wrong # args: should be "ztcl::pdf create|open|font|page|text|measure|rect|line|path|save|restore|transform|clip|shading|group|mask|image|place|link|dest|outline|info|bytes|pages|pageinfo|status|get|stream|extract|display|search|set|new|insert|remove|move|pageset|metadata|annotations|annotate|annotset|annotdelete|delete ?arg ...?"} {TCL WRONGARGS}
     }
 
     subcommand open {
@@ -1516,6 +1516,247 @@ The river was high in May.}
         }
         example {set e [ztcl::pdf open $file]; set r [ztcl::pdf new $e {dict {Type {name Example}}}]; ztcl::pdf get $e [list $r Type] -plain 1} Example
         error {ztcl::pdf new $rd {int}} {a PDF value is a typed list such as {int 3}, {name Page}, or {dict {Type {name Page}}}} {ZTCL PDF VALUE}
+    }
+
+    subcommand annotations {
+        since 1.0.0-beta.17
+        synopsis {ztcl::pdf annotations DOC PAGE}
+        summary {Gives the annotations of a page of a file of `open`.}
+        description {
+            Each annotation is a dict, in the order of the page, with `index` (its number on the page, from 1, for `annotset` and `annotdelete`), `type`, `rect` (its box in points), `contents` (its text), `author`, `color` (as `#rrggbb`, or empty), `opacity`, `flags` (the flags of PDF: 2 hides it, 4 prints it), and `object` (its reference for `get`, or empty for a dictionary in the array of the page).
+
+            The type is `text`, `freetext`, `line`, `square`, `circle`, `polygon`, `polyline`, `highlight`, `underline`, `squiggly`, `strikeout`, `ink`, or `link`, or the subtype of PDF in lowercase for another one, such as `widget` or `popup`. Some types have more keys:
+
+            - `square`, `circle`, `polygon`, and `line`: `width` (of the border) and `interior` (the fill color, or empty).
+            - `line`: `line`, the 4 numbers of its ends. `polygon` and `polyline`: `vertices`. `ink`: `ink`, a list of paths of points.
+            - `freetext`: `width` and `size` (the size of its text).
+            - `highlight`, `underline`, `squiggly`, and `strikeout`: `quads`, 8 numbers for each quadrilateral of text: the upper left, the upper right, the lower left, and the lower right corner.
+            - `text`: `icon` (such as `Note`) and `open`.
+            - `link`: `uri`, and `page` (the page of its destination, or empty).
+        }
+        returns {A list of dicts, one for each annotation.}
+        see {{ztcl::pdf annotate} {ztcl::pdf annotset} {ztcl::pdf annotdelete} {ztcl::pdf display}}
+        argument DOC {
+            type handle
+            summary {A document of `open`.}
+        }
+        argument PAGE {
+            type integer
+            summary {The number of the page, from 1.}
+        }
+        example {dict get [lindex [ztcl::pdf annotations $rd 1] 0] uri} https://example.com/ -note {The link of the setup.}
+        example {dict get [lindex [ztcl::pdf annotations $rd 1] 0] type} link
+        example {ztcl::pdf annotations $rd 2} {}
+        error {ztcl::pdf annotations $rd 9} {there is no such page} {ZTCL PDF INDEX}
+        error {ztcl::pdf annotations $rd} {wrong # args: should be "ztcl::pdf annotations doc page"} {TCL WRONGARGS}
+    }
+
+    subcommand annotate {
+        since 1.0.0-beta.17
+        synopsis {ztcl::pdf annotate DOC PAGE TYPE ?OPTION VALUE ...?}
+        summary {Adds an annotation to a page of a file of `open`, with its appearance.}
+        description {
+            TYPE is `text` (a note), `freetext` (text in a box on the page), `line`, `square`, `circle`, `polygon`, `polyline`, `highlight`, `underline`, `squiggly`, `strikeout`, `ink` (free-hand paths), or `link`. The annotation goes at the end of the page, and prints.
+
+            Each type but `link` gets an appearance stream, so that each viewer shows it the same: a note is a yellow square with lines, the text of `freetext` is in Helvetica in lines that fit the box, a highlight fills its quadrilaterals with the blend mode Multiply, and the marks of text go under the text, through it, or as a wave under it. A viewer draws the border of a link.
+
+            `-rect` gives the box. A type with points (`line`, `polygon`, `polyline`, `ink`, and the types of text with `-quads`) can leave it out: the box goes around its points and its border, with 1 point more at each side.
+        }
+        returns {The number of the annotation on the page, from 1.}
+        see {{ztcl::pdf annotations} {ztcl::pdf annotset} {ztcl::pdf annotdelete}}
+        argument DOC {
+            type handle
+            summary {A document of `open`.}
+        }
+        argument PAGE {
+            type integer
+            summary {The number of the page, from 1.}
+        }
+        argument TYPE {
+            type word
+            summary {The type of the annotation.}
+        }
+        example {set e [ztcl::pdf open $file]; ztcl::pdf annotate $e 1 square -rect {50 50 150 100} -color {1 0 0} -contents "Check this"} 2 -note {The link of the setup is annotation 1.}
+        example {set e [ztcl::pdf open $file]; ztcl::pdf annotate $e 1 highlight -quads {20 170 120 170 20 156 120 156}; dict get [lindex [ztcl::pdf annotations $e 1] end] rect} {18.5 154.5 121.5 171.5} -note {A highlight over the title, with the box from its points.}
+        example {set e [ztcl::pdf open $file]; ztcl::pdf annotate $e 2 freetext -rect {72 600 272 650} -contents "Reviewed on 3 May." -size 14; llength [ztcl::pdf annotations [ztcl::pdf open [ztcl::pdf bytes $e]] 2]} 1 -note {The annotation stays in the bytes of the file.}
+        error {ztcl::pdf annotate [ztcl::pdf open $file] 1 star -rect {0 0 9 9}} {bad type "star": must be circle, freetext, highlight, ink, line, link, polygon, polyline, square, squiggly, strikeout, text, or underline} {TCL LOOKUP INDEX type star}
+        error {ztcl::pdf annotate [ztcl::pdf open $file] 1 square} {the annotation needs -rect, or points to make it from} {ZTCL PDF VALUE}
+        error {ztcl::pdf annotate $rd 1} {wrong # args: should be "ztcl::pdf annotate doc page type ?option value ...?"} {TCL WRONGARGS}
+        option -rect {
+            value BOX
+            type list
+            summary {The box of the annotation: x0 y0 x1 y1 in points.}
+            example {set e [ztcl::pdf open $file]; ztcl::pdf annotate $e 1 circle -rect {10 10 60 40}; dict get [lindex [ztcl::pdf annotations $e 1] end] rect} {10.0 10.0 60.0 40.0}
+            error {ztcl::pdf annotate $rd 1 circle -rect {0 0 1}} {a box is a list of four numbers: x0 y0 x1 y1} {ZTCL PDF BOX}
+        }
+        option -contents {
+            value TEXT
+            type string
+            summary {The text of the annotation: the note of `text`, and the text that `freetext` shows.}
+            example {set e [ztcl::pdf open $file]; ztcl::pdf annotate $e 1 text -rect {200 150 220 170} -contents "See page 2."; dict get [lindex [ztcl::pdf annotations $e 1] end] contents} {See page 2.}
+            noerrors {Any text is a valid value.}
+        }
+        option -author {
+            value TEXT
+            type string
+            summary {The name of the author.}
+            example {set e [ztcl::pdf open $file]; ztcl::pdf annotate $e 1 text -rect {200 150 220 170} -author Ana; dict get [lindex [ztcl::pdf annotations $e 1] end] author} Ana
+            noerrors {Any text is a valid value; an empty one removes it.}
+        }
+        option -color {
+            value RGB
+            type list
+            summary {The color of the border, the line, or the mark, as three numbers from 0 to 1, or empty for none.}
+            description {
+                A square, a circle, or a polygon with no color has no border. A highlight is yellow by default, and a note is light orange. The color of a `freetext` is its background.
+            }
+            example {set e [ztcl::pdf open $file]; ztcl::pdf annotate $e 1 underline -quads {20 170 120 170 20 156 120 156} -color {0 0.5 0}; dict get [lindex [ztcl::pdf annotations $e 1] end] color} {#008000}
+            error {ztcl::pdf annotate $rd 1 square -rect {0 0 9 9} -color {2 0 0}} {a color is a list of 3 numbers from 0 to 1, or empty for none} {ZTCL PDF VALUE}
+        }
+        option -interior {
+            value RGB
+            type list
+            summary {The fill color of a square, a circle, or a polygon, or empty for none.}
+            example {set e [ztcl::pdf open $file]; ztcl::pdf annotate $e 1 square -rect {50 50 150 100} -interior {1 1 0}; dict get [lindex [ztcl::pdf annotations $e 1] end] interior} {#ffff00}
+            error {ztcl::pdf annotate $rd 1 square -rect {0 0 9 9} -interior {1 0}} {a color is a list of 3 numbers from 0 to 1, or empty for none} {ZTCL PDF VALUE}
+        }
+        option -width {
+            value POINTS
+            type number
+            default 1
+            summary {The width of the border or of the line; 0 for none.}
+            example {set e [ztcl::pdf open $file]; ztcl::pdf annotate $e 1 line -line {10 10 100 60} -width 3; dict get [lindex [ztcl::pdf annotations $e 1] end] width} 3.0
+            error {ztcl::pdf annotate $rd 1 line -line {10 10 100 60} -width -1} {the width is a number from 0 to 1000} {ZTCL PDF VALUE}
+        }
+        option -opacity {
+            value ALPHA
+            type number
+            default 1
+            summary {The opacity of the appearance, from 0 to 1.}
+            example {set e [ztcl::pdf open $file]; ztcl::pdf annotate $e 1 square -rect {50 50 150 100} -color {0 0 1} -opacity 0.5; dict get [lindex [ztcl::pdf annotations $e 1] end] opacity} 0.5
+            error {ztcl::pdf annotate $rd 1 square -rect {0 0 9 9} -opacity 2} {the opacity is a number from 0 to 1} {ZTCL PDF VALUE}
+        }
+        option -quads {
+            value POINTS
+            type list
+            summary {The quadrilaterals of the text of a highlight, an underline, a squiggly line, or a strikeout: 8 numbers each.}
+            description {
+                The corners of each quadrilateral are the upper left, the upper right, the lower left, and the lower right, as x and y. The boxes of the words of `extract -format words` give them. With no quadrilaterals, the mark covers the box.
+            }
+            example {set e [ztcl::pdf open $file]; ztcl::pdf annotate $e 1 strikeout -quads {20 140 150 140 20 128 150 128}; dict get [lindex [ztcl::pdf annotations $e 1] end] quads} {20 140 150 140 20 128 150 128}
+            error {ztcl::pdf annotate $rd 1 highlight -quads {1 2 3}} {the quadrilaterals are 8 numbers each: upper left, upper right, lower left, lower right} {ZTCL PDF VALUE}
+        }
+        option -line {
+            value POINTS
+            type list
+            summary {The two ends of a line: x1 y1 x2 y2.}
+            example {set e [ztcl::pdf open $file]; ztcl::pdf annotate $e 1 line -line {10 10 100 60}; dict get [lindex [ztcl::pdf annotations $e 1] end] line} {10 10 100 60}
+            error {ztcl::pdf annotate $rd 1 line -line {10 10}} {a line is 4 numbers: x1 y1 x2 y2} {ZTCL PDF VALUE}
+        }
+        option -vertices {
+            value POINTS
+            type list
+            summary {The points of a polygon or a polyline, as x y pairs.}
+            example {set e [ztcl::pdf open $file]; ztcl::pdf annotate $e 1 polygon -vertices {10 10 60 10 35 50} -color {0 0 0}; dict get [lindex [ztcl::pdf annotations $e 1] end] vertices} {10 10 60 10 35 50}
+            error {ztcl::pdf annotate $rd 1 polygon -vertices {10 10 60}} {the vertices are pairs of numbers, at least 2 points} {ZTCL PDF VALUE}
+        }
+        option -ink {
+            value PATHS
+            type list
+            summary {The paths of an ink annotation: a list of lists of x y pairs.}
+            example {set e [ztcl::pdf open $file]; ztcl::pdf annotate $e 1 ink -ink {{10 10 20 30 30 10} {40 10 50 30}}; llength [dict get [lindex [ztcl::pdf annotations $e 1] end] ink]} 2
+            error {ztcl::pdf annotate $rd 1 ink -ink {{10}}} {a path of ink is pairs of numbers} {ZTCL PDF VALUE}
+        }
+        option -uri {
+            value URI
+            type string
+            summary {The address that a link opens.}
+            example {set e [ztcl::pdf open $file]; ztcl::pdf annotate $e 2 link -rect {72 72 200 90} -uri https://example.org/; dict get [lindex [ztcl::pdf annotations $e 2] 0] uri} https://example.org/
+            noerrors {Any text is a valid value.}
+        }
+        option -page {
+            value PAGE
+            type integer
+            summary {The page that a link goes to, from 1.}
+            example {set e [ztcl::pdf open $file]; ztcl::pdf annotate $e 1 link -rect {72 72 200 90} -page 2; dict get [lindex [ztcl::pdf annotations $e 1] end] page} 2
+            error {ztcl::pdf annotate $rd 1 link -rect {0 0 9 9} -page 7} {there is no page 7: the document has 2 pages} {ZTCL PDF INDEX}
+        }
+        option -icon {
+            value NAME
+            type word
+            summary {The name of the icon of a note, such as `Note`, `Comment`, or `Help`, for a viewer that draws its own.}
+            example {set e [ztcl::pdf open $file]; ztcl::pdf annotate $e 1 text -rect {200 150 220 170} -icon Comment; dict get [lindex [ztcl::pdf annotations $e 1] end] icon} Comment
+            error {ztcl::pdf annotate $rd 1 text -rect {0 0 9 9} -icon {}} {an icon is a name of 1 to 127 bytes} {ZTCL PDF VALUE}
+        }
+        option -open {
+            value BOOLEAN
+            type boolean
+            default false
+            summary {Whether a viewer shows the text of a note open at first.}
+            example {set e [ztcl::pdf open $file]; ztcl::pdf annotate $e 1 text -rect {200 150 220 170} -open 1; dict get [lindex [ztcl::pdf annotations $e 1] end] open} 1
+            error {ztcl::pdf annotate $rd 1 text -rect {0 0 9 9} -open maybe} {expected boolean value but got "maybe"} {TCL VALUE NUMBER}
+        }
+        option -size {
+            value POINTS
+            type number
+            default 12
+            summary {The size of the text of a `freetext`.}
+            example {set e [ztcl::pdf open $file]; ztcl::pdf annotate $e 1 freetext -rect {150 20 290 60} -contents "Draft" -size 18; dict get [lindex [ztcl::pdf annotations $e 1] end] size} 18.0
+            error {ztcl::pdf annotate $rd 1 freetext -rect {0 0 9 9} -size 0} {the size is a number above 0, up to 1000} {ZTCL PDF VALUE}
+        }
+    }
+
+    subcommand annotset {
+        since 1.0.0-beta.17
+        synopsis {ztcl::pdf annotset DOC PAGE INDEX OPTION VALUE ?OPTION VALUE ...?}
+        summary {Changes an annotation of a page of a file of `open`, and draws its appearance again.}
+        description {
+            The options are those of `annotate`, and each one changes its value only: the other values stay. Each value is checked before the first change. An annotation of a type that `annotate` makes gets a new appearance; another one keeps its appearance.
+        }
+        returns {An empty string.}
+        see {{ztcl::pdf annotate} {ztcl::pdf annotations}}
+        argument DOC {
+            type handle
+            summary {A document of `open`.}
+        }
+        argument PAGE {
+            type integer
+            summary {The number of the page, from 1.}
+        }
+        argument INDEX {
+            type integer
+            summary {The number of the annotation on the page, from 1, as `annotations` gives it.}
+        }
+        example {set e [ztcl::pdf open $file]; ztcl::pdf annotate $e 1 square -rect {50 50 150 100} -contents "Old"; ztcl::pdf annotset $e 1 2 -contents "New" -interior {0.9 0.9 1}; dict get [lindex [ztcl::pdf annotations $e 1] 1] contents} New
+        example {set e [ztcl::pdf open $file]; ztcl::pdf annotset $e 1 1 -uri https://example.org/; dict get [lindex [ztcl::pdf annotations $e 1] 0] uri} https://example.org/ -note {The link of the setup goes to a new address.}
+        error {ztcl::pdf annotset [ztcl::pdf open $file] 1 5 -contents x} {there is no such annotation on the page} {ZTCL PDF INDEX}
+        error {ztcl::pdf annotset $rd 1 1} {wrong # args: should be "ztcl::pdf annotset doc page index option value ?option value ...?"} {TCL WRONGARGS}
+    }
+
+    subcommand annotdelete {
+        since 1.0.0-beta.17
+        synopsis {ztcl::pdf annotdelete DOC PAGE INDEX}
+        summary {Removes an annotation from a page of a file of `open`.}
+        description {
+            The annotations after it move up by one. The popup window of the annotation, if it has one, goes with it.
+        }
+        returns {An empty string.}
+        see {{ztcl::pdf annotations} {ztcl::pdf annotate}}
+        argument DOC {
+            type handle
+            summary {A document of `open`.}
+        }
+        argument PAGE {
+            type integer
+            summary {The number of the page, from 1.}
+        }
+        argument INDEX {
+            type integer
+            summary {The number of the annotation on the page, from 1.}
+        }
+        example {set e [ztcl::pdf open $file]; ztcl::pdf annotdelete $e 1 1; llength [ztcl::pdf annotations $e 1]} 0
+        error {ztcl::pdf annotdelete [ztcl::pdf open $file] 1 0} {there is no such annotation on the page} {ZTCL PDF INDEX}
+        error {ztcl::pdf annotdelete $rd 1} {wrong # args: should be "ztcl::pdf annotdelete doc page index"} {TCL WRONGARGS}
     }
 
     subcommand pageset {
