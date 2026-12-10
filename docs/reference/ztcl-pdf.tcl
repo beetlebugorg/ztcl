@@ -1547,7 +1547,7 @@ The river was high in May.}
         example {dict get [lindex [ztcl::pdf annotations $rd 1] 0] uri} https://example.com/ -note {The link of the setup.}
         example {dict get [lindex [ztcl::pdf annotations $rd 1] 0] type} link
         example {ztcl::pdf annotations $rd 2} {}
-        error {ztcl::pdf annotations $rd 9} {there is no such page} {ZTCL PDF INDEX}
+        error {ztcl::pdf annotations $rd 9} {there is no page 9: the document has 2 pages} {ZTCL PDF INDEX}
         error {ztcl::pdf annotations $rd} {wrong # args: should be "ztcl::pdf annotations doc page"} {TCL WRONGARGS}
     }
 
