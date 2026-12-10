@@ -1821,6 +1821,7 @@ fn cmdConfigure(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
     const opts = argv[2..];
     const get = struct {
         fn f(x: *Interp, ch: *Channel, o: []const u8) Error!?Value {
+            if (xform_mod.zlibGet(ch, o)) |zv| return zv;
             if (eql(o, "-blocking")) return .{ .int = @intFromBool(ch.blocking) };
             if (eql(o, "-buffering")) return .{ .str = ch.buffering };
             if (eql(o, "-buffersize")) return .{ .int = ch.buffersize };
@@ -1862,6 +1863,13 @@ fn cmdConfigure(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
             try out.append(a, .{ .str = o });
             try out.append(a, (try get(it, c, o)).?);
         }
+        if (c.xform) |zx| if (zx.zl != null) {
+            for ([_][]const u8{ "-checksum", "-dictionary" }) |o| {
+                try out.append(a, .{ .str = o });
+                try out.append(a, xform_mod.zlibGet(c, o).?);
+            }
+            if (xform_mod.zlibGet(c, "-header")) |hv| try out.appendSlice(a, &.{ .{ .str = "-header" }, hv });
+        };
         if (c.kind == .socket or c.kind == .server) try @import("sock.zig").options(it, c, &out);
         if (c.kind == .file and !c.mem) try serial.options(it, c.fd, &out);
         if (c.refl) |r| if (r.has(.cgetall)) {
@@ -1996,6 +2004,8 @@ fn cmdConfigure(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
             c.eof_in = ch[0];
             c.eof_out = ch[1];
             cutAtEof(c, c.rpos);
+        } else if (try xform_mod.zlibSet(it, c, o, v)) {
+            // An option of `zlib push`.
         } else if (it.tcl9() and eql(o, "-profile")) {
             c.profile = try enc.parseProfile(it, v);
         } else if (c.kind == .file and !c.mem and try serial.set(it, c.fd, o, v)) {
