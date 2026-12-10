@@ -1,0 +1,20 @@
+#!/bin/sh
+# Copyright (c) 2026 Jeremy Collins
+# SPDX-License-Identifier: BSD-2-Clause
+#
+# Runs tools/claude/guard.tcl with the first Tcl that it finds: the `ztcl`
+# program of this tree, a `ztcl` on the PATH, or a tclsh 8.6 or later.
+# With no Tcl, the hook lets the call go and says so once.
+top=$(cd "$(dirname "$0")/../.." && pwd)
+for t in "$top/zig-out/bin/ztcl" ztcl; do
+    if command -v "$t" > /dev/null 2>&1; then
+        exec "$t" --allow file,channels,exec,env --tclsh "$top/tools/claude/guard.tcl" "$@"
+    fi
+done
+for t in tclsh9.1 tclsh9.0 tclsh8.6 tclsh; do
+    if command -v "$t" > /dev/null 2>&1; then
+        exec "$t" "$top/tools/claude/guard.tcl" "$@"
+    fi
+done
+cat > /dev/null
+echo '{"systemMessage": "guard: no Tcl on this machine, so the rules of tools/claude/guard.tcl are off. Build ztcl or install tclsh."}'
