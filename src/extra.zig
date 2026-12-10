@@ -427,7 +427,7 @@ fn arrayFor(it: *Interp, argv: []const Value, cmd: ?*Cmd) Error!Value {
     if (names.len != 2) return it.fail("must have two variable names", .{});
     const name = try it.str(argv[3]);
     const cell = try it.findVar(it.frame, name, false);
-    if (cell != null and cell.?.v == .traced) try trace.arrayOp(it, cell.?, name);
+    if (cell != null and cell.?.v == .traced and cell.?.v.traced.inner != .val) try trace.arrayOp(it, cell.?, name);
     var map: ?*interp.ArrayMap = if (cell != null and cell.?.v == .arr) cell.?.v.arr else null;
     if (cell != null and cell.?.v == .traced and cell.?.v.traced.inner == .arr) map = cell.?.v.traced.inner.arr;
     const m = map orelse return it.failCode(try std.fmt.allocPrint(it.alloc(), "TCL LOOKUP ARRAY {s}", .{name}), "\"{s}\" isn't an array", .{name});
@@ -598,6 +598,17 @@ fn cmdArray(it: *Interp, argv: []const Value, cmd: ?*Cmd) Error!Value {
             if (argv.len > 4) return it.wrongArgs("array get arrayName ?pattern?");
             const pattern: ?[]const u8 = if (argv.len == 4) try it.str(argv[3]) else null;
             var out: std.ArrayList(Value) = .empty;
+            if (map != null and cell.?.v == .traced) {
+                // Read traces run on the array and on each element, and
+                // can change the array.
+                _ = try trace.readOpt(it, cell.?, name, null);
+                const keys = try a.dupe([]const u8, map.?.keys());
+                for (keys) |k| {
+                    if (pattern) |p| if (!try cmds.globSteps(it, p, k, false)) continue;
+                    if (cell.?.v == .traced) _ = try trace.readOpt(it, cell.?, name, k);
+                }
+                map = if (cell.?.v == .traced and cell.?.v.traced.inner == .arr) cell.?.v.traced.inner.arr else null;
+            }
             if (map) |m| try cmds.chargeEntries(it, m.count());
             if (map) |m| for (m.keys(), m.values()) |k, v| {
                 if (pattern) |p| if (!try cmds.globSteps(it, p, k, false)) continue;
