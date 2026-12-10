@@ -18,8 +18,9 @@
 //! restores these three fields with the registers. No SEH unwinding
 //! crosses a switch.
 //!
-//! `tailcall` ends the proc with a private return code. The proc call
-//! runs the new command after the frame is gone, in a loop, so a chain
+//! `tailcall` stores the command in its frame and ends the proc with a
+//! plain return. The pop of the frame hands the command to the proc call. It
+//! runs the command after the frame is gone, in a loop, so a chain
 //! of tail calls uses no native stack.
 //!
 //! Copyright (c) 2026 Jeremy Collins
@@ -41,8 +42,6 @@ pub const supported = on_arm or on_x86 or on_win;
 
 const stack_size: usize = if (builtin.mode == .debug) 16 << 20 else 1 << 20;
 
-/// The return code of a pending `tailcall`.
-pub const tail_code: u32 = 0x7fff_fff0;
 
 const Saved = struct {
     frame: *interp.Frame,
@@ -602,14 +601,20 @@ fn qualified(it: *Interp, v: Value) Error!Value {
 }
 
 fn cmdTailcall(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
-    if (argv.len < 2) return it.wrongArgs("tailcall command ?arg ...?");
+    if (argv.len < 1) return it.wrongArgs("tailcall ?command? ?arg ...?");
     if (it.frame == &it.global or it.frame.ns != null) {
         return it.failCode("TCL TAILCALL ILLEGAL", "tailcall can only be called from a proc, lambda or method", .{});
     }
-    const words = try it.alloc().dupe(Value, argv[1..]);
-    words[0] = try qualified(it, words[0]);
-    it.tail_words = words;
-    it.ret_code = @fromBackingInt(@intCast(tail_code));
+    // No words clears a scheduled call; words replace it.
+    const f = it.frame;
+    f.tail = null;
+    if (argv.len > 1) {
+        const words = try it.alloc().dupe(Value, argv[1..]);
+        f.tail = words;
+        f.tail_name = try qualified(it, words[0]);
+        f.tail_ns = try it.alloc().dupe(u8, f.space);
+    }
+    it.ret_code = .ok;
     it.ret_level = 1;
     it.ret_opts = &.{};
     it.result = Value.empty;

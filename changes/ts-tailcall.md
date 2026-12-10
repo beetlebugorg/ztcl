@@ -1,0 +1,1 @@
+`tailcall` now stores its command in the frame and runs it after the proc ends with no error, as Tcl does. A `catch` around `tailcall` no longer drops the call. `tailcall` with no words clears a scheduled call. The command name resolves in the namespace of the proc. Four more tests of `tailcall.test` pass.
