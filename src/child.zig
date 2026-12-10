@@ -172,7 +172,7 @@ pub fn resolve(it: *Interp, path: Value) Error!*Interp {
     return cur;
 }
 
-fn create(it: *Interp, name: []const u8, safe: bool, ver: interp.TclVersion) Error!*Interp {
+fn create(it: *Interp, name: []const u8, safe: bool, strict: bool, ver: interp.TclVersion) Error!*Interp {
     const a = it.alloc();
     const raw = it.heap.backing;
     const child = raw.create(Interp) catch return error.OutOfMemory;
@@ -182,6 +182,7 @@ fn create(it: *Interp, name: []const u8, safe: bool, ver: interp.TclVersion) Err
     };
     child.parent = it;
     child.is_safe = safe or it.is_safe;
+    child.safe_strict = strict or it.safe_strict;
     child.mem_limit = it.mem_limit;
     child.compute_limit = it.compute_limit;
     child.tensor_threads = it.tensor_threads;
@@ -246,7 +247,7 @@ fn create(it: *Interp, name: []const u8, safe: bool, ver: interp.TclVersion) Err
         const reach = it.capabilities | it.hidden_caps;
         try child.allow(reach & event);
         const no = event | @backingInt(interp.Capability.thread) | @backingInt(interp.Capability.vm);
-        try hideCaps(it, child, reach & ~@as(u32, no));
+        try giveCaps(it, child, reach & ~@as(u32, no));
     }
     const c = try a.create(Child);
     c.* = .{ .name = try a.dupe(u8, name), .it = child };
@@ -258,18 +259,74 @@ fn create(it: *Interp, name: []const u8, safe: bool, ver: interp.TclVersion) Err
     return child;
 }
 
+/// The visible commands of a safe interpreter of Tcl 8.6 that a
+/// capability of ztcl gives (`interp create -safe; info commands`).
+pub const tcl_visible = std.StaticStringMap(void).initComptime(.{
+    .{"chan"}, .{"close"}, .{"eof"}, .{"fblocked"}, .{"fcopy"}, .{"flush"}, .{"gets"}, .{"read"}, .{"seek"}, .{"tell"},
+    .{"clock"}, .{"time"}, .{"pid"}, .{"interp"}, .{"after"}, .{"update"}, .{"vwait"}, .{"fileevent"}, .{"package"},
+});
+
+/// The hidden commands of a safe interpreter of Tcl 8.6
+/// (`interp create -safe; interp hidden`), less `tcl:encoding:dirs` and
+/// `tcl:file:*`, which `giveCaps` makes.
+const tcl_hidden = std.StaticStringMap(void).initComptime(.{
+    .{"cd"}, .{"encoding"}, .{"exec"}, .{"exit"}, .{"fconfigure"}, .{"file"}, .{"glob"}, .{"load"}, .{"open"}, .{"pwd"}, .{"socket"}, .{"source"}, .{"unload"},
+});
+
+/// The subcommands of `file` that Tcl hides in a safe interpreter, as
+/// `tcl:file:NAME`. The others (`channels`, `join`, `pathtype`,
+/// `separator`, `split`, `system`) read no file.
+pub const file_hidden = [_][]const u8{
+    "atime",      "attributes", "copy",     "delete", "dirname",   "executable", "exists",   "extension", "isdirectory", "isfile",
+    "link",       "lstat",      "mkdir",    "mtime",  "nativename", "normalize", "owned",    "readable",  "readlink",    "rename",
+    "rootname",   "size",       "stat",     "tail",   "tempfile",  "type",       "volumes",  "writable",
+};
+
+pub fn fileHidden(sub: []const u8) bool {
+    for (file_hidden) |n| if (eql(n, sub)) return true;
+    return false;
+}
+
+/// A hidden command of one subcommand, such as `tcl:file:atime`: it runs
+/// the command `base` with the subcommand first.
+const SubCmd = struct { base: *interp.Command, sub: []const u8 };
+
+fn subCall(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
+    // The command by its name: a hidden one, or one that `interp expose`
+    // made visible.
+    const name = try it.str(argv[0]);
+    const self = it.hidden.get(name) orelse it.findCommand(name) orelse return it.fail("invalid command name \"{s}\"", .{name});
+    if (self.impl != .native or self.impl.native != &subCall) return it.fail("invalid command name \"{s}\"", .{name});
+    const sc: *SubCmd = @ptrCast(@alignCast(self.ctx.?));
+    const words = try it.alloc().alloc(Value, argv.len + 1);
+    words[0] = .{ .str = sc.base.name };
+    words[1] = .{ .str = sc.sub };
+    @memcpy(words[2..], argv[1..]);
+    const guard = it.file_guard;
+    it.file_guard = false;
+    defer it.file_guard = guard;
+    return it.call(sc.base, words, null);
+}
+
 /// Gives the safe interpreter `child` the commands of the capabilities
-/// `bits`, each one hidden. One capability at a time, the commands that
-/// `allow` adds move to the hidden table, with the bits that the call
-/// added in `needs`. The bits leave the capabilities of the child, so no
-/// visible command gets them: `hidden_caps` keeps them. A command of a
-/// namespace gets the token of Tcl, `tcl:file:atime` for
-/// `::tcl::file::atime`. A command that the child had stays as it was,
-/// and a global variable that a capability made goes (`env`,
-/// `auto_path`).
-fn hideCaps(parent: *Interp, child: *Interp, bits: u32) Error!void {
-    if (bits == 0) return;
+/// `bits`. One capability at a time, `allow` adds the commands, and the
+/// bits that the call added leave the capabilities of the child for
+/// `hidden_caps`, so no visible command gets them; `needs` of each new
+/// command holds them.
+///
+/// With `safe_strict`, each new command is hidden: a command of a
+/// namespace gets the token of Tcl, `ztcl:file` for `::ztcl::file`.
+/// Else the child gets what the safe interpreter of Tcl has: a command of
+/// its visible list stays visible, a command of its hidden list is
+/// hidden, and another command goes. Then `file` hides its subcommands as
+/// `tcl:file:NAME`, `encoding dirs` is `tcl:encoding:dirs`, and `exit`
+/// and `load` of the parent are hidden commands of the child.
+///
+/// A command that the child had stays as it was, and a global variable
+/// that a capability made goes (`env`, `auto_path`).
+fn giveCaps(parent: *Interp, child: *Interp, bits: u32) Error!void {
     const a = child.alloc();
+    const strict = child.safe_strict;
     const file_bits = @backingInt(interp.Capability.file) | @backingInt(interp.Capability.channels);
     if (comptime @import("fsroot.zig").files) {
         if (bits & file_bits != 0 and parent.fs_ok()) {
@@ -283,6 +340,12 @@ fn hideCaps(parent: *Interp, child: *Interp, bits: u32) Error!void {
     const vars_before = child.eval("info vars ::*") catch Value.empty;
     const old_vars = try child.list(vars_before);
     var before: std.StringHashMapUnmanaged(*interp.Command) = .empty;
+    var drop: std.ArrayList([]const u8) = .empty;
+    // The commands of the child before: a new key of one of them (a
+    // `rename` of the library) goes with no delete of the command.
+    var first: std.AutoHashMapUnmanaged(*interp.Command, void) = .empty;
+    var fi = child.commands.iterator();
+    while (fi.next()) |e| try first.put(a, e.value_ptr.*, {});
     var rest = bits;
     while (rest != 0) {
         const bit = rest & (~rest +% 1);
@@ -300,14 +363,51 @@ fn hideCaps(parent: *Interp, child: *Interp, bits: u32) Error!void {
         while (now.next()) |e| {
             if (before.get(e.key_ptr.*)) |was| {
                 if (was != e.value_ptr.*) e.value_ptr.* = was;
-            } else try moved.append(a, e.key_ptr.*);
+            } else if (first.contains(e.value_ptr.*)) {
+                // A new name of a command that the child had.
+                try drop.append(a, e.key_ptr.*);
+            } else {
+                e.value_ptr.*.needs |= got;
+                const key = e.key_ptr.*;
+                if (strict or tcl_hidden.has(key)) {
+                    try moved.append(a, key);
+                } else if (!tcl_visible.has(key)) try drop.append(a, key);
+            }
         }
         for (moved.items) |key| {
             const kv = child.commands.fetchRemove(key) orelse continue;
-            kv.value.needs |= got;
             const token = try std.mem.replaceOwned(u8, a, std.mem.trimStart(u8, key, ":"), "::", ":");
             try child.hidden.put(a, token, kv.value);
             @import("builtinens.zig").noteHidden(child, kv.value, true);
+        }
+    }
+    // The commands that the safe interpreter of Tcl does not have go,
+    // as `rename` deletes them.
+    for (drop.items) |key| {
+        const c = child.commands.get(key) orelse continue;
+        if (first.contains(c)) {
+            _ = child.commands.remove(key);
+            continue;
+        }
+        const words = [_]Value{ .{ .str = "rename" }, .{ .str = try std.mem.concat(a, u8, &.{ "::", key }) }, .{ .str = "" } };
+        _ = child.callWords(&words) catch {};
+    }
+    if (!strict) {
+        if (child.hidden.get("file")) |f| {
+            for (file_hidden) |sub| try addSub(child, f, sub, "tcl:file:");
+            // `file` itself reads no file: the subcommands that do are
+            // the hidden ones.
+            f.needs = 0;
+            child.file_guard = true;
+        }
+        if (child.hidden.get("encoding")) |e| try addSub(child, e, "dirs", "tcl:encoding:");
+        // `exit` and `load` of the parent, which no capability gives.
+        for ([_][]const u8{ "exit", "load" }) |n| {
+            if (child.hidden.contains(n) or child.commands.contains(n)) continue;
+            const pc = parent.commands.get(n) orelse continue;
+            const c = try a.create(interp.Command);
+            c.* = .{ .name = n, .impl = pc.impl, .ctx = pc.ctx };
+            try child.hidden.put(a, n, c);
         }
     }
     child.epoch += 1;
@@ -324,6 +424,17 @@ fn hideCaps(parent: *Interp, child: *Interp, bits: u32) Error!void {
             _ = child.callWords(&words) catch {};
         }
     }
+}
+
+/// Adds the hidden command PREFIX+SUB of `child`, which runs `base SUB`.
+fn addSub(child: *Interp, base: *interp.Command, sub: []const u8, prefix: []const u8) Error!void {
+    const a = child.alloc();
+    const sc = try a.create(SubCmd);
+    sc.* = .{ .base = base, .sub = sub };
+    const token = try std.mem.concat(a, u8, &.{ prefix, sub });
+    const c = try a.create(interp.Command);
+    c.* = .{ .name = token, .impl = .{ .native = subCall }, .ctx = sc, .needs = base.needs };
+    try child.hidden.put(a, token, c);
 }
 
 fn inTree(top: *const Interp, x: *const Interp) bool {
@@ -945,6 +1056,7 @@ pub fn cmdInterp(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
     if (eql(sub, "cancel")) return cancelCmd(it, args);
     if (eql(sub, "create")) {
         var safe = false;
+        var strict = false;
         var ver = it.tcl;
         var meter_name: ?[]const u8 = null;
         var path: ?Value = null;
@@ -955,6 +1067,14 @@ pub fn cmdInterp(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
             if (!end_opts and o.len > 0 and o[0] == '-') {
                 if (eql(o, "-safe")) {
                     safe = true;
+                    continue;
+                }
+                // `-strict` is an option of ztcl: a safe child gets each
+                // command of the capabilities of its parent hidden, not
+                // the commands of the safe interpreter of Tcl. The error
+                // message stays the message of Tcl.
+                if (eql(o, "-strict")) {
+                    strict = true;
                     continue;
                 }
                 if (eql(o, "--")) {
@@ -1004,7 +1124,7 @@ pub fn cmdInterp(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
                 if (!parent.children.contains(name) and !parent.commands.contains(name)) break;
             }
         }
-        const child = try create(parent, name, safe, ver);
+        const child = try create(parent, name, safe, strict, ver);
         if (meter_name) |mn| {
             const mt = @import("meter.zig");
             const m = try (try mt.registry(it)).obtain(mn);

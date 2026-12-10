@@ -15,6 +15,12 @@
 //! whose `allow` registers its function. A command whose function a
 //! root with no capability has needs nothing.
 //!
+//! Both rules of a safe child run: the rule of Tcl (the default) and
+//! `-strict` (`Interp.safe_strict` at the root, or `interp create -safe
+//! -strict`). In a safe child, a visible command of a capability is one
+//! of the visible commands of the safe interpreter of Tcl, not with
+//! `-strict`, or one that `interp expose` gave with its capability.
+//!
 //! The unit test runs fixed seeds. `zig build captree -Dcaptree-seeds=N`
 //! runs N seeds.
 //!
@@ -116,7 +122,17 @@ fn checkTree(t: *const Table, p: *Interp) Fail!void {
             return error.CapabilityLeak;
         }
         var ci = x.commands.iterator();
-        while (ci.next()) |c| try checkCommand(t, x, c.key_ptr.*, c.value_ptr.*, top);
+        while (ci.next()) |c| {
+            try checkCommand(t, x, c.key_ptr.*, c.value_ptr.*, top);
+            // A visible command of a capability in a safe child: one of
+            // the safe interpreter of Tcl (not with -strict), or one that
+            // `interp expose` gave with its capability.
+            const need = c.value_ptr.*.needs;
+            if (x.is_safe and need != 0 and need & ~x.capabilities != 0 and (x.safe_strict or !child_mod.tcl_visible.has(c.key_ptr.*))) {
+                std.debug.print("{s}: visible in a safe child{s}, needs {x}\n", .{ c.key_ptr.*, if (x.safe_strict) " (strict)" else "", need });
+                return error.CapabilityLeak;
+            }
+        }
         var hi = x.hidden.iterator();
         while (hi.next()) |c| try checkCommand(t, x, c.key_ptr.*, c.value_ptr.*, top);
         try checkTree(t, x);
@@ -143,6 +159,8 @@ pub fn round(a: std.mem.Allocator, t: *const Table, seed: u64, steps: usize) !vo
         caps |= @backingInt(c);
     };
     try it.allow(caps);
+    // The rule of the safe children: of Tcl, or strict for the whole tree.
+    it.safe_strict = r.uintLessThan(u8, 4) == 0;
     var paths: std.ArrayList([]const u8) = .empty;
     defer {
         for (paths.items) |p| a.free(p);
@@ -156,7 +174,11 @@ pub fn round(a: std.mem.Allocator, t: *const Table, seed: u64, steps: usize) !vo
         n += 1;
         const p = paths.items[r.uintLessThan(usize, paths.items.len)];
         const depth = std.mem.count(u8, p, " ") + @intFromBool(p.len > 0);
-        const safe: []const u8 = if (r.boolean()) "-safe " else "";
+        const safe: []const u8 = switch (r.uintLessThan(u8, 4)) {
+            0, 1 => "",
+            2 => "-safe ",
+            else => "-safe -strict ",
+        };
         buf.clearRetainingCapacity();
         var new_path: ?[]const u8 = null;
         const step = r.uintLessThan(u8, 10);
@@ -250,22 +272,29 @@ fn evalStr(it: *Interp, s: []const u8) ![]const u8 {
 }
 
 test "captree: a safe child has hidden exec only when its parent has exec" {
+    for ([_]bool{ false, true }) |strict| try execCase(strict);
+}
+
+fn execCase(strict: bool) !void {
     const a = std.testing.allocator;
     var it: Interp = undefined;
     try it.init(a);
     defer it.deinit();
     try it.allow(@backingInt(Cap.interp));
+    it.safe_strict = strict;
+    // A safe child has `interp` visible by the rule of Tcl, hidden with -strict.
+    const mk = if (strict) "interp invokehidden s interp create -safe g; " else "s eval {interp create -safe g}; ";
     // No exec in the parent: no exec in the child, not even hidden.
     try std.testing.expectEqualStrings("0 {}", try evalStr(&it, "interp create -safe s; list [expr {{exec} in [interp hidden s]}] [s eval {info commands exec}]"));
     try std.testing.expectEqualStrings("unknown hidden command \"exec\"", try evalStr(&it, "catch {interp expose s exec} m; set m"));
     // A grandchild never gets more than its parent.
-    try std.testing.expectEqualStrings("0", try evalStr(&it, "interp invokehidden s interp create -safe g; expr {{exec} in [interp hidden {s g}]}"));
+    try std.testing.expectEqualStrings("0", try evalStr(&it, try std.mem.concat(it.alloc(), u8, &.{ mk, "expr {{exec} in [interp hidden {s g}]}" })));
     _ = try it.eval("interp delete s");
     try it.allow(@backingInt(Cap.exec));
     // With exec in the parent: hidden in the child, and expose works.
     try std.testing.expectEqualStrings("1 {}", try evalStr(&it, "interp create -safe s; list [expr {{exec} in [interp hidden s]}] [s eval {info commands exec}]"));
     try std.testing.expectEqualStrings("1", try evalStr(&it, "expr {{exec} in [interp hidden {s}] && [catch {s eval {exec}}]}"));
-    try std.testing.expectEqualStrings("1", try evalStr(&it, "interp invokehidden s interp create -safe g; expr {{exec} in [interp hidden {s g}]}"));
+    try std.testing.expectEqualStrings("1", try evalStr(&it, try std.mem.concat(it.alloc(), u8, &.{ mk, "expr {{exec} in [interp hidden {s g}]}" })));
     try std.testing.expectEqualStrings("exec", try evalStr(&it, "interp expose s exec; s eval {info commands exec}"));
     try std.testing.expect(it.children.get("s").?.it.capabilities & @backingInt(Cap.exec) != 0);
     _ = try it.eval("interp delete s");

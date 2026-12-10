@@ -11,7 +11,7 @@ command interp {
     description {
         Makes and runs child interpreters. A child has its own commands, variables, and procs, and a script in it cannot see the variables of its parent. A child never has more capabilities than its parent. An alias is a command of a child that runs a command of the parent, and it is the way to give a child one exact power.
 
-        The command exists only with the capability `interp`. A child of an interpreter with `interp` also has `interp`, and a safe child has the commands of the capabilities of its parent only as hidden commands.
+        The command exists only with the capability `interp`. A child of an interpreter with `interp` also has `interp`, and a safe child has the commands of the safe interpreter of Tcl, as far as the capabilities of its parent allow.
 
         A path names an interpreter from the current one. It is a list of names: `{}` is the current interpreter, `a` is its child `a`, and `{a b}` is the child `b` of `a`. A path never names a parent.
 
@@ -37,7 +37,7 @@ command interp {
         description {
             Makes a new interpreter at PATH and gives PATH. With no PATH the name is `interpN`, with the first N from 0 that no child of the current interpreter has. A PATH with more than one name makes a child of the interpreter of the path before the last name, and that interpreter must exist.
 
-            A new child has the commands of a new interpreter and the capabilities of its parent. With `-safe` it is a safe interpreter: it has no visible command of a capability, no `interp`, and no `exit`. As in Tcl, it has the commands of each capability of its parent, such as `exec`, `open`, `file`, and `socket`, as hidden commands, which `interp invokehidden` runs and `interp expose` makes visible. A capability that the parent lacks gives no command, not even a hidden one. With no capability, `interp hidden` gives an empty list for a safe child. No command with the name of the path is made: the parent reaches the child through `interp eval`.
+            A new child has the commands of a new interpreter and the capabilities of its parent. With `-safe` it is a safe interpreter, with the commands of the safe interpreter of Tcl: the safe ones are visible, such as `chan`, `clock`, and `interp`, and the others are hidden, such as `exec`, `open`, `file`, `socket`, and `tcl:file:exists`, which `interp invokehidden` runs and `interp expose` makes visible. A command comes only with the capability of the parent that gives it: a capability that the parent lacks gives no command, not even a hidden one, so with no capability `interp hidden` gives an empty list for a safe child. With `-strict` each command of a capability of the parent is hidden. No command with the name of the path is made: the parent reaches the child through `interp eval`.
 
             An option can come before or after PATH, and `--` ends the options, for a PATH that starts with `-`.
         }
@@ -61,10 +61,18 @@ command interp {
         option -safe {
             type flag
             summary {Makes a safe interpreter.}
-            description {The child has only the visible commands that reach no host resource and no other interpreter: no `interp`, no `exit`, and no command of a capability such as `file` or `clock`. The commands of the capabilities of the parent are hidden commands of the child. `interp issafe` gives 1 for it. A safe child can get one power from its parent through an alias.}
+            description {The child has the visible commands of the safe interpreter of Tcl, which reach no file, process, or socket, and the hidden commands of Tcl, such as `exec`, `open`, and `file`, each one only when the parent has its capability. A safe child of a safe child is safe. `interp issafe` gives 1 for it. A safe child can get one power from its parent through an alias.}
             example {set s [interp create -safe]; interp issafe $s} 1
-            example {interp eval $s {info commands interp}} {}
+            example {interp eval $s {info commands exec}} {}
             example {interp create sandbox -safe} sandbox -note {The option can come after PATH.}
+            noerrors {A flag has no value to check.}
+        }
+        option -strict {
+            ztcl 1.0.0-beta.17
+            type flag
+            summary {Hides each command of a capability in a safe child.}
+            description {With `-safe`, the child gets each command of each capability of its parent as a hidden command, also the ones that the safe interpreter of Tcl has visible, such as `chan`, `clock`, `time`, and `interp`, and the commands of ztcl such as `ztcl::file` (the hidden command `ztcl:file`). A capability that the parent lacks gives no command. Each child of the child is strict too. An embedder sets `Interp.safe_strict` for each safe child of an interpreter. The message of a bad option lists only `-safe` and `--`.}
+            example {set t [interp create -safe -strict]; interp eval $t {info commands interp}} {}
             noerrors {A flag has no value to check.}
         }
         option -meter {
@@ -373,7 +381,7 @@ command interp {
     subcommand hidden {
         synopsis {interp hidden ?PATH?}
         summary {Gives the names of the hidden commands of an interpreter.}
-        description {Gives the name of each hidden command of the interpreter of PATH, or of the current interpreter with no PATH. A new interpreter has no hidden commands. A new safe interpreter has the commands of the capabilities of its parent as hidden commands, and none when its parent has no capability. The hidden command of a command of a namespace has the name of Tcl: `ztcl:file` for `::ztcl::file`.}
+        description {Gives the name of each hidden command of the interpreter of PATH, or of the current interpreter with no PATH. A new interpreter has no hidden commands. A new safe interpreter has the hidden commands of the safe interpreter of Tcl whose capabilities its parent has, and none when its parent has no capability. With `-strict` it has each command of the capabilities of its parent, and a command of a namespace has the name of Tcl: `ztcl:file` for `::ztcl::file`.}
         returns {A list of names.}
         see {{interp hide} {interp invokehidden}}
         argument PATH {
@@ -385,13 +393,13 @@ command interp {
         example {set c [interp create]; interp hidden $c} {}
         example {interp hide $c list; interp hidden $c} list
         error {interp hidden nope} {could not find interpreter "nope"} {TCL LOOKUP INTERP nope}
-        difference {Tcl hides the same commands in each safe interpreter. ztcl hides the commands of the capabilities of the parent, so the list depends on those capabilities, and it is empty when the parent has none.}
+        difference {Tcl hides the same commands in each safe interpreter. ztcl hides only the ones whose capabilities the parent has, so the list depends on those capabilities, and it is empty when the parent has none. `load` is hidden only when the parent has a `load`.}
     }
 
     subcommand invokehidden {
         synopsis {interp invokehidden PATH ?-namespace NS? ?-global? ?--? NAME ?ARG ...?}
         summary {Runs a hidden command of an interpreter.}
-        description {Runs the hidden command NAME of the interpreter of PATH with the ARG words, and gives its result. The command runs in that interpreter, so a `set` sets a variable of the child. It runs in the current frame of that interpreter. With `-namespace` it runs in the namespace NS, as with `namespace eval`, which makes NS when it does not exist, and with `-global` in the global namespace. Both run in a frame on top of the global frame, so `info level` gives 1. The later of `-global` and `-namespace` wins. `--` ends the options. A hidden command of a capability of a safe child has that capability while it runs, and `interp expose` gives the capability to the child for good: a capability of its parent.}
+        description {Runs the hidden command NAME of the interpreter of PATH with the ARG words, and gives its result. The command runs in that interpreter, so a `set` sets a variable of the child. It runs in the current frame of that interpreter. With `-namespace` it runs in the namespace NS, as with `namespace eval`, which makes NS when it does not exist, and with `-global` in the global namespace. Both run in a frame on top of the global frame, so `info level` gives 1. The later of `-global` and `-namespace` wins. `--` ends the options. A hidden command of a capability of a safe child has that capability while it runs, and `interp expose` gives the capability to the child for good: a capability of its parent. In a safe child, `file` refuses the subcommands that Tcl hides, also through `interp invokehidden`: the hidden commands `tcl:file:NAME` run them.}
         returns {The result of the hidden command.}
         see {{interp hide} {interp hidden}}
         argument PATH {
@@ -498,7 +506,7 @@ command interp {
             summary {The interpreter.}
         }
         example {interp create -safe s; interp marktrusted s; interp issafe s} 0
-        example {interp eval s {info commands interp}} {} -note {The interpreter has no new command.}
+        example {interp eval s {info commands exec}} {} -note {The interpreter has no new command: `exec` stays hidden, or absent.}
         error {interp marktrusted nope} {could not find interpreter "nope"} {TCL LOOKUP INTERP nope}
     }
 

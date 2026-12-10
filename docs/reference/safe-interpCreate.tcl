@@ -29,7 +29,7 @@ command safe::interpCreate {
     returns {The name of the new child.}
     names {safe::interpInit safe::interpConfigure safe::interpDelete safe::interpAddToAccessPath safe::interpFindInAccessPath safe::setLogCmd}
     see {{interp create} {interp alias} source tcl::OptProc}
-    difference {A safe child of ztcl has a hidden `source` only when its parent has the capability `file`, so the source alias reads the file in the parent and evaluates its text in the child. The child has the small `package` command, which loads the built-in modules and runs no `ifneeded` script.}
+    difference {A safe child of ztcl has a hidden `source` only when its parent has the capability `channels`, so the source alias reads the file in the parent and evaluates its text in the child. The child has the small `package` command, which loads the built-in modules and runs no `ifneeded` script.}
     argument CHILD {
         type {interpreter path}
         optional

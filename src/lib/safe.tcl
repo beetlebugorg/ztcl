@@ -11,7 +11,7 @@
 # is the array ::safe::S<child>.
 #
 # A safe child of ztcl has a hidden source only when its parent has
-# the capability file, so the source alias reads the file here and
+# the capability channels, so the source alias reads the file here and
 # evaluates the text in the child. The child
 # has the small package command, which runs no ifneeded script.
 # Copyright (c) 2026 Jeremy Collins
@@ -229,6 +229,12 @@ proc ::safe::Init {child opts {reconfigure 0}} {
         }
         foreach sub $FileBad {
             interp alias $child ::tcl::file::$sub {} ::safe::BadSubcommand $child file $sub
+        }
+        # As in Tcl, the file ensemble of the child is visible: its
+        # subcommands that read a file are the aliases above. A strict
+        # child keeps its hidden file.
+        if {"tcl:file:atime" in [interp hidden $child]} {
+            interp expose $child file
         }
         interp eval $child [ChildFile]
     } else {
