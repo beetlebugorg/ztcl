@@ -316,9 +316,13 @@ test "runtimecmd: list shows the runtimes of another version, and prune removes 
     try env.put("LOCALAPPDATA", home);
     const base = try runtimes.cacheBase(a, &env);
     // The runtimes of an old ztcl and of a newer one, as an upgrade and a
-    // downgrade leave them.
-    for ([_][2][]const u8{ .{ "0.0.1", "aarch64-windows" }, .{ "0.0.1", "x86_64-windows" }, .{ "99.0.0", "sdk-aarch64-macos" } }) |v| {
+    // downgrade leave them. The runtime of the host is this program, so
+    // the test leaves it out.
+    var made: usize = 0;
+    for ([_][2][]const u8{ .{ "0.0.1", "aarch64-windows" }, .{ "0.0.1", "x86_64-windows" }, .{ "0.0.1", "x86_64-linux" }, .{ "99.0.0", "sdk-aarch64-macos" } }) |v| {
         const t2 = runtimes.find(v[1]).?;
+        if (std.mem.eql(u8, t2.name, bn.hostTarget())) continue;
+        made += 1;
         const dir = try std.fs.path.join(a, &.{ base, v[0], t2.name });
         try Io.Dir.cwd().createDirPath(io, dir);
         try Io.Dir.cwd().writeFile(io, .{ .sub_path = try std.fs.path.join(a, &.{ dir, t2.file }), .data = "x" });
@@ -329,7 +333,8 @@ test "runtimecmd: list shows the runtimes of another version, and prune removes 
     const text = w.buffered();
     try t.expect(std.mem.indexOf(u8, text, "outdated      ztcl 0.0.1: ") != null);
     try t.expect(std.mem.indexOf(u8, text, "newer         ztcl 99.0.0: ") != null);
-    try t.expect(std.mem.indexOf(u8, text, "3 runtimes are of another version of ztcl. `ztcl runtime update` gets the runtimes of ztcl ") != null);
+    const want = try std.fmt.allocPrint(a, "{d} runtimes are of another version of ztcl. `ztcl runtime update` gets the runtimes of ztcl ", .{made});
+    try t.expect(std.mem.indexOf(u8, text, want) != null);
     var buf2: [512]u8 = undefined;
     var w2: Io.Writer = .fixed(&buf2);
     try t.expectEqual(@as(u8, 0), try prune(io, a, &env, &w2, &w2));
