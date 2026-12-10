@@ -1101,9 +1101,6 @@ fn cmdReturn(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
             it.last_stack = v;
         }
     }
-    // A forged tail code must not run tail call words that a `catch`
-    // stopped earlier.
-    if (@backingInt(code) == @import("coro.zig").tail_code) it.tail_words = null;
     if (level == 0) {
         // The code applies to the `return` command itself.
         return switch (code) {
