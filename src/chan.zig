@@ -210,6 +210,9 @@ pub const State = struct {
     /// The error of a `finalize` of a reflected channel or transform in
     /// the last close, for `close` to give.
     close_error: ?struct { result: Value, code: Value } = null,
+    /// The standard channels that a child with no table entry for them
+    /// has closed: bit 0 stdin, bit 1 stdout, bit 2 stderr.
+    std_closed: u3 = 0,
     /// The counters of the names of a thread group. With them, each
     /// channel of the group has its own name, so a channel can move to
     /// another thread (`tchan.zig`).
@@ -292,6 +295,21 @@ fn isTls(c: *const Channel) bool {
     var x = c.xform;
     while (x) |t| : (x = t.under) f = t.below;
     return f != null;
+}
+
+/// The bit of a standard channel name in `std_closed`, or 0.
+fn stdBit(name: []const u8) u3 {
+    if (eql(name, "stdin")) return 1;
+    if (eql(name, "stdout")) return 2;
+    if (eql(name, "stderr")) return 4;
+    return 0;
+}
+
+/// True for a standard channel that an interp has no entry for and that
+/// a script did not close.
+fn virtualStd(it: *Interp, name: []const u8) bool {
+    const b = stdBit(name);
+    return b != 0 and it.chans.table.get(name) == null and it.chans.std_closed & b == 0;
 }
 
 fn find(it: *Interp, v: Value) Error!*Channel {
@@ -722,6 +740,14 @@ fn writeBytes(it: *Interp, c: *Channel, text: []const u8) Error!void {
         if (c.binary and ch >= 0xC0) {
             // The low byte of the character, as in Tcl.
             const n = std.unicode.utf8ByteSequenceLength(ch) catch 1;
+            // iso8859-1 writes a character above U+00FF as a question mark.
+            if (n >= 2 and i + n <= text.len and eql(c.enc_name, "iso8859-1")) {
+                if (std.unicode.utf8Decode(text[i .. i + n])) |cp| {
+                    try c.wbuf.append(a, if (cp > 0xff) '?' else @intCast(cp));
+                    i += n - 1;
+                    continue;
+                } else |_| {}
+            }
             if (n == 2 and i + 1 < text.len) {
                 // Two bytes, also the form C0 80 of a NUL.
                 try c.wbuf.append(a, (ch << 6) | (text[i + 1] & 63));
@@ -1209,6 +1235,10 @@ fn cmdFblocked(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
 
 fn cmdClose(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
     if (argv.len != 2 and argv.len != 3) return it.wrongArgs("close channelId ?direction?");
+    if (argv.len == 2 and virtualStd(it, try it.str(argv[1]))) {
+        it.chans.std_closed |= stdBit(try it.str(argv[1]));
+        return Value.empty;
+    }
     const c = try find(it, argv[1]);
     if (c.ext != null) return extCall(it, c, "close", argv[2..]);
     if (argv.len == 3) {
@@ -1249,7 +1279,10 @@ fn cmdClose(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
 fn cmdFlush(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
     if (argv.len != 2) return it.wrongArgs("flush channelId");
     const name = try it.str(argv[1]);
-    if (it.chans.table.get(name) == null and (eql(name, "stdout") or eql(name, "stderr"))) return Value.empty;
+    if (virtualStd(it, name)) {
+        if (eql(name, "stdin")) return it.fail("channel \"stdin\" wasn't opened for writing", .{});
+        return Value.empty;
+    }
     const c = try find(it, argv[1]);
     if (c.ext != null) return extCall(it, c, "flush", argv[2..]);
     if (!c.writable) return it.fail("channel \"{s}\" wasn't opened for writing", .{name});
@@ -1644,7 +1677,11 @@ fn cmdConfigure(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
     if (argv.len < 2 or (argv.len > 3 and argv.len % 2 != 0)) return it.wrongArgs("fconfigure channelId ?-option value ...?");
     const a = it.alloc();
     const name = try it.str(argv[1]);
-    if (it.chans.table.get(name) == null and (eql(name, "stdout") or eql(name, "stderr") or eql(name, "stdin"))) return Value.empty;
+    if (virtualStd(it, name)) {
+        // The defaults of Tcl: stdin and stdout by line, stderr none.
+        if (argv.len == 3 and eql(try it.str(argv[2]), "-buffering")) return .{ .str = if (eql(name, "stderr")) "none" else "line" };
+        return Value.empty;
+    }
     const c = try find(it, argv[1]);
     if (c.ext != null) return extCall(it, c, "fconfigure", argv[2..]);
     const opts = argv[2..];
@@ -1810,6 +1847,18 @@ fn cmdConfigure(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
                 ch[k] = if (t.len > 0) t[0] else 0;
             }
             if (l.len == 1) ch[1] = ch[0];
+            // A new -eofchar ends the old end of the input. The bytes that
+            // the old one cut off are read again from the file.
+            if (c.eof_drop != 0 and c.kind == .file and !c.mem and c.refl == null and c.xform == null) {
+                switch (sys.seek(c.fd, -@as(i64, @intCast(c.eof_drop)), 1)) {
+                    .at => {
+                        c.eof_drop = 0;
+                        c.hit_eof = false;
+                        c.at_eof = false;
+                    },
+                    .err => {},
+                }
+            }
             c.eof_in = ch[0];
             c.eof_out = ch[1];
             cutAtEof(c, c.rpos);
@@ -1863,28 +1912,63 @@ fn cmdFcopy(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
     if (from.ext != null or to.ext != null) return copyChars(it, from, to, limit);
     var total: usize = 0;
     try copyData(it, from, to, limit, &total);
+    // The copy ends with the output written, as in Tcl.
+    try flushOut(it, to);
     return .{ .int = @intCast(total) };
+}
+
+/// Reads more bytes for a copy. A reflected channel that has no data yet
+/// is read again when the copy blocks, so a blocked read is not the end.
+fn fillCopy(it: *Interp, from: *Channel) Error!bool {
+    while (true) {
+        if (try fill(it, from)) return true;
+        if (from.refl == null or !from.blocked or !from.blocking) return false;
+        from.blocked = false;
+    }
 }
 
 /// Copies input to output until the end of the input, `limit` bytes,
 /// or no data without a block.
 fn copyData(it: *Interp, from: *Channel, to: *Channel, limit: ?usize, total: *usize) Error!void {
     while (limit == null or total.* < limit.?) {
-        if (from.rpos >= from.rbuf.items.len and !try fill(it, from)) break;
+        if (from.rpos >= from.rbuf.items.len and !try fillCopy(it, from)) break;
         var chunk = from.rbuf.items[from.rpos..];
         if (limit) |n| chunk = chunk[0..@min(chunk.len, n - total.*)];
         if (from.enc) |e| {
             const r = try decodeTable(it, from, e, chunk, from.hit_eof, std.math.maxInt(usize));
-            try writeText(it, to, r.text);
+            // A binary output takes the UTF-8 bytes of the text as they are.
+            if (try rawOut(it, to)) try writeRaw(it, to, r.text, false) else try writeText(it, to, r.text);
             from.rpos += r.used;
             total.* += r.used;
             // The first bytes of a character wait for the rest.
-            if (r.used < chunk.len and !from.hit_eof and !try fill(it, from)) break;
+            if (r.used < chunk.len and !from.hit_eof and !try fillCopy(it, from)) break;
             continue;
         }
         // Binary input to binary output: the bytes, with no conversion.
         if (from.binary and from.input == .lf and try rawOut(it, to)) {
             try writeRaw(it, to, chunk, false);
+        } else if (from.binary and from.enc == null and to.enc != null and from.input == .lf) {
+            // Binary input is UTF-8 text for an output with an encoding.
+            // The bytes of an unfinished character wait for the rest.
+            var n = chunk.len;
+            if (!from.hit_eof) {
+                var k: usize = 0;
+                while (k < 3 and k < n) : (k += 1) {
+                    const b = chunk[n - 1 - k];
+                    if (b & 0xC0 == 0x80) continue;
+                    const need: usize = if (b >= 0xF0) 4 else if (b >= 0xE0) 3 else if (b >= 0xC0) 2 else 1;
+                    if (need > k + 1) n -= k + 1;
+                    break;
+                }
+            }
+            if (n == 0) {
+                if (!try fillCopy(it, from)) break;
+                continue;
+            }
+            try writeText(it, to, chunk[0..n]);
+            from.rpos += n;
+            total.* += n;
+            continue;
         } else try writeText(it, to, try decode(it, from, chunk));
         from.rpos += chunk.len;
         total.* += chunk.len;
