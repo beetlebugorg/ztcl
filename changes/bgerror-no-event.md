@@ -1,0 +1,1 @@
+- **Background errors with no `event` capability:** a callback of another capability, such as the accept command of `socket -server`, that fails now reports its error through `bgerror` or to the error output. Before, the only output was `invalid command name "::tcl::Bgerror"` (ztk#1545).
