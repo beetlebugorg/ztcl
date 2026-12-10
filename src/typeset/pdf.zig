@@ -27,12 +27,13 @@ const std = @import("std");
 const Font = @import("font.zig").Font;
 const Glyph = @import("font.zig").Glyph;
 const subset = @import("subset.zig");
+pub const vary = @import("vary.zig");
 const rd = @import("pdf");
 const crypt = rd.crypt;
 
 const Allocator = std.mem.Allocator;
 
-pub const Error = error{ OutOfMemory, BadFont, Unsupported, BadImage, BadDest, BadPage, NoSave, NoGroup, OpenGroup };
+pub const Error = error{ OutOfMemory, BadFont, Unsupported, BadAxis, BadImage, BadDest, BadPage, NoSave, NoGroup, OpenGroup };
 
 pub const Rgb = [3]f32;
 
@@ -245,7 +246,9 @@ pub const Doc = struct {
     }
 
     /// Adds a font from the bytes of a TrueType file. The doc keeps a copy.
+    /// A variable font gives its default instance.
     pub fn addFont(d: *Doc, bytes: []const u8) Error!u32 {
+        if (vary.isVariable(bytes)) return d.addFontInstance(bytes, &.{});
         const gpa = d.gpa;
         const rec = try gpa.create(FontRec);
         errdefer gpa.destroy(rec);
@@ -257,6 +260,20 @@ pub const Doc = struct {
         rec.* = .{ .data = data, .font = ft, .used = used };
         try d.fonts.append(gpa, rec);
         return @intCast(d.fonts.items.len - 1);
+    }
+
+    /// Adds the instance of a variable TrueType font at the values of
+    /// `axes` (`vary.zig`). An axis that `axes` leaves out keeps its
+    /// default. A font with no variations takes no axes.
+    pub fn addFontInstance(d: *Doc, bytes: []const u8, axes: []const vary.Axis) Error!u32 {
+        const data = vary.instance(d.gpa, bytes, axes) catch |e| return switch (e) {
+            error.BadAxis => error.BadAxis,
+            error.BadFont => error.BadFont,
+            error.Unsupported => error.Unsupported,
+            error.OutOfMemory => error.OutOfMemory,
+        };
+        defer d.gpa.free(data);
+        return d.addFont(data);
     }
 
     pub fn font(d: *Doc, id: u32) *const Font {
