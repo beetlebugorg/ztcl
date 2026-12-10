@@ -10901,17 +10901,17 @@ cmdAH.test	cmdAH-30.7	pass	pass
 cmdAH.test	cmdAH-30.8	pass	pass		
 cmdAH.test	cmdAH-31.1	pass	pass		
 cmdAH.test	cmdAH-31.10	fail	fail	bug	code 1/0,2: can not find channel named "file25" \| want: 
-cmdAH.test	cmdAH-31.11	fail	fail	bug	code 1/0,2: invalid command name "file" \| want: {} file25
-cmdAH.test	cmdAH-31.12	fail	fail	bug	code 1/0,2: invalid command name "file" \| want: file25 stdout
-cmdAH.test	cmdAH-31.13	fail	fail	bug	code 1/0,2: invalid command name "close" \| want: stdout
+cmdAH.test	cmdAH-31.11	fail	fail	bug	code 0/0,2: file25 {} \| want: {} file25
+cmdAH.test	cmdAH-31.12	fail	fail	bug	code 0/0,2: stderr stdin stdout \| want: file25 stdout
+cmdAH.test	cmdAH-31.13	fail	fail	bug	code 1/0,2: can not find channel named "file25" \| want: stdout
 cmdAH.test	cmdAH-31.2	pass	pass		
 cmdAH.test	cmdAH-31.3	pass	pass		
 cmdAH.test	cmdAH-31.4	pass	pass		
 cmdAH.test	cmdAH-31.5	pass	pass		
-cmdAH.test	cmdAH-31.6	fail	fail	bug	code 1/0,2: invalid command name "file" \| want: 
+cmdAH.test	cmdAH-31.6	fail	fail	bug	code 0/0,2: stderr stdin stdout \| want: 
 cmdAH.test	cmdAH-31.7	pass	pass		
-cmdAH.test	cmdAH-31.8	fail	fail	bug	code 1/0,2: invalid command name "file" \| want: file25 file25
-cmdAH.test	cmdAH-31.9	fail	fail	bug	code 1/0,2: invalid command name "file" \| want: file25 stdout
+cmdAH.test	cmdAH-31.8	fail	fail	bug	code 0/0,2: file25 {} \| want: file25 file25
+cmdAH.test	cmdAH-31.9	fail	fail	bug	code 0/0,2: stderr stdin stdout \| want: file25 stdout
 cmdAH.test	cmdAH-32.1	pass	pass		
 cmdAH.test	cmdAH-32.2	pass	pass		
 cmdAH.test	cmdAH-32.3	pass	pass		
@@ -12268,16 +12268,16 @@ encoding.test	encoding-bug-183a1adcc0-5	skip	skip	internals	testencoding
 env.test	env-1.1	fail	fail	design	code 1/0,2: can't read "env(test)": no such element in array \| want: garbage
 env.test	env-1.2	pass	pass		
 env.test	env-1.3	fail	fail	bug	code 0/0,2: 0 \| want: 1
-env.test	env-2.1	fail	fail	bug	code 0/0,2: HOME=/tmp/ztcl-suite-3227848/28 PWD=/tmp/ztcl-suite-3227848/28 SHLVL=0 \| want: 
-env.test	env-2.2	fail	fail	bug	code 0/0,2: HOME=/tmp/ztcl-suite-3227848/28 PWD=/tmp/ztcl-suite-3227848/28 SHLVL=0 \| want: NAME1=test string
-env.test	env-2.3	fail	fail	bug	code 0/0,2: HOME=/tmp/ztcl-suite-3227848/28 PWD=/tmp/ztcl-suite-3227848/28 SHLVL=0 \| want: NAME1=test string NAME2=more
-env.test	env-2.4	fail	fail	bug	code 0/0,2: HOME=/tmp/ztcl-suite-3227848/28 PWD=/tmp/ztcl-suite-3227848/28 SHLVL=0 \| want: NAME1=test string NAME2=more XYZZY=garbage
+env.test	env-2.1	fail	fail	bug	code 0/0,2: HOME=/tmp/ztcl-suite-3539888/28 PWD=/tmp/ztcl-suite-3539888/28 SHLVL=0 \| want: 
+env.test	env-2.2	fail	fail	bug	code 0/0,2: HOME=/tmp/ztcl-suite-3539888/28 PWD=/tmp/ztcl-suite-3539888/28 SHLVL=0 \| want: NAME1=test string
+env.test	env-2.3	fail	fail	bug	code 0/0,2: HOME=/tmp/ztcl-suite-3539888/28 PWD=/tmp/ztcl-suite-3539888/28 SHLVL=0 \| want: NAME1=test string NAME2=more
+env.test	env-2.4	fail	fail	bug	code 0/0,2: HOME=/tmp/ztcl-suite-3539888/28 PWD=/tmp/ztcl-suite-3539888/28 SHLVL=0 \| want: NAME1=test string NAME2=more XYZZY=garbage
 env.test	env-2.5	skip	skip	platform	win
-env.test	env-3.1	fail	fail	bug	code 0/0,2: HOME=/tmp/ztcl-suite-3227848/28 PWD=/tmp/ztcl-suite-3227848/28 SHLVL=0 \| want: NAME1=test string NAME2=new value XYZZY=garbage
-env.test	env-4.1	fail	fail	bug	code 0/0,2: HOME=/tmp/ztcl-suite-3227848/28 PWD=/tmp/ztcl-suite-3227848/28 SHLVL=0 \| want: NAME1=test string XYZZY=garbage
-env.test	env-4.3	fail	fail	bug	code 0/0,2: HOME=/tmp/ztcl-suite-3227848/28 PWD=/tmp/ztcl-suite-3227848/28 SHLVL=0 \| want: \u00a7=\u00b6
-env.test	env-4.4	fail	fail	bug	code 0/0,2: HOME=/tmp/ztcl-suite-3227848/28 PWD=/tmp/ztcl-suite-3227848/28 SHLVL=0 \| want: \u00a7=\u00a7
-env.test	env-4.5	fail	fail	bug	code 0/0,2: HOME=/tmp/ztcl-suite-3227848/28 PWD=/tmp/ztcl-suite-3227848/28 SHLVL=0 \| want: \u00b6=\u00a7
+env.test	env-3.1	fail	fail	bug	code 0/0,2: HOME=/tmp/ztcl-suite-3539888/28 PWD=/tmp/ztcl-suite-3539888/28 SHLVL=0 \| want: NAME1=test string NAME2=new value XYZZY=garbage
+env.test	env-4.1	fail	fail	bug	code 0/0,2: HOME=/tmp/ztcl-suite-3539888/28 PWD=/tmp/ztcl-suite-3539888/28 SHLVL=0 \| want: NAME1=test string XYZZY=garbage
+env.test	env-4.3	fail	fail	bug	code 0/0,2: HOME=/tmp/ztcl-suite-3539888/28 PWD=/tmp/ztcl-suite-3539888/28 SHLVL=0 \| want: \u00a7=\u00b6
+env.test	env-4.4	fail	fail	bug	code 0/0,2: HOME=/tmp/ztcl-suite-3539888/28 PWD=/tmp/ztcl-suite-3539888/28 SHLVL=0 \| want: \u00a7=\u00a7
+env.test	env-4.5	fail	fail	bug	code 0/0,2: HOME=/tmp/ztcl-suite-3539888/28 PWD=/tmp/ztcl-suite-3539888/28 SHLVL=0 \| want: \u00b6=\u00a7
 env.test	env-5.0	pass	pass		
 env.test	env-5.1	pass	pass		
 env.test	env-5.2	pass	pass		
@@ -31560,19 +31560,19 @@ interp.test	interp-20.2	pass	pass
 interp.test	interp-20.20	pass	pass		
 interp.test	interp-20.21	pass	pass		
 interp.test	interp-20.22	pass	pass		
-interp.test	interp-20.23	fail	fail	bug	code 0/0,2: 1 {invalid command name "interp"} \| want: 1 {permission denied: safe interpreter cannot hide commands}
-interp.test	interp-20.24	fail	fail	bug	code 0/0,2: 1 {invalid command name "interp"} \| want: 1 {permission denied: safe interpreter cannot hide commands}
+interp.test	interp-20.23	pass	pass		
+interp.test	interp-20.24	pass	pass		
 interp.test	interp-20.25	pass	pass		
 interp.test	interp-20.26	pass	pass		
 interp.test	interp-20.27	pass	pass		
-interp.test	interp-20.28	fail	fail	bug	code 0/0,2: 0 {} 1 {invalid command name "interp"} \| want: 0 {} 1 {permission denied: safe interpreter cannot expose commands}
-interp.test	interp-20.29	fail	fail	bug	code 0/0,2: 0 {} 1 {invalid command name "interp"} \| want: 0 {} 1 {permission denied: safe interpreter cannot expose commands}
+interp.test	interp-20.28	pass	pass		
+interp.test	interp-20.29	pass	pass		
 interp.test	interp-20.3	pass	pass		
-interp.test	interp-20.30	fail	fail	bug	code 0/0,2: 0 {} 1 {invalid command name "interp"} \| want: 0 {} 1 {permission denied: safe interpreter cannot expose commands}
+interp.test	interp-20.30	pass	pass		
 interp.test	interp-20.31	pass	pass		
-interp.test	interp-20.32	fail	fail	bug	code 0/0,2: 1 {invalid command name "interp"} \| want: 1 {not allowed to invoke hidden commands from safe interpreter}
-interp.test	interp-20.33	fail	fail	bug	code 0/0,2: 1 {invalid command name "interp"} 0 {a b c} \| want: 1 {not allowed to invoke hidden commands from safe interpreter} 0 {a b c}
-interp.test	interp-20.34	fail	fail	bug	code 0/0,2: 1 {invalid command name "interp"} 0 {a b c} \| want: 1 {not allowed to invoke hidden commands from safe interpreter} 0 {a b c}
+interp.test	interp-20.32	pass	pass		
+interp.test	interp-20.33	pass	pass		
+interp.test	interp-20.34	pass	pass		
 interp.test	interp-20.35	pass	pass		
 interp.test	interp-20.36	pass	pass		
 interp.test	interp-20.37	pass	pass		
@@ -31588,7 +31588,7 @@ interp.test	interp-20.45	pass	pass
 interp.test	interp-20.46	pass	pass		
 interp.test	interp-20.47	pass	pass		
 interp.test	interp-20.48	pass	pass		
-interp.test	interp-20.49	fail	fail	bug	code 1/0,2: invalid hidden command name "source" \| want: ::foo
+interp.test	interp-20.49	pass	pass		
 interp.test	interp-20.5	pass	pass		
 interp.test	interp-20.50	pass	pass		
 interp.test	interp-20.50.1	fail	fail	bug	code 0/0: wrong # args: should be "coroutine name cmd ?arg ...?"     invoked from within "child invokehidden coroutine" \| want: wrong # args: should be "coroutine name cmd ?arg ...?"     while exe...
@@ -31600,26 +31600,26 @@ interp.test	interp-21.1	pass	pass
 interp.test	interp-21.2	pass	pass		
 interp.test	interp-21.3	pass	pass		
 interp.test	interp-21.4	pass	pass		
-interp.test	interp-21.5	fail	fail	bug	code 0/0,2:  \| want: cd encoding exec exit fconfigure file glob load open pwd socket source tcl:encoding:dirs tcl:file:atime tcl:file:attributes tcl:file:copy tc
+interp.test	interp-21.5	fail	fail	bug	code 0/0,2: cd encoding exec fconfigure file glob open pwd socket source tcl:encoding:dirs tcl:file:atime tcl:file:attributes tcl:file:copy tcl:file:del \| want: cd encoding exec exit fconfigure fi...
 interp.test	interp-21.6	pass	pass		
 interp.test	interp-21.7	pass	pass		
-interp.test	interp-21.8	fail	fail	bug	code 0/0,2:  \| want: cd encoding exec exit fconfigure file glob load open pwd socket source tcl:encoding:dirs tcl:file:atime tcl:file:attributes tcl:file:copy tc
+interp.test	interp-21.8	fail	fail	bug	code 0/0,2: cd encoding exec fconfigure file glob open pwd socket source tcl:encoding:dirs tcl:file:atime tcl:file:attributes tcl:file:copy tcl:file:del \| want: cd encoding exec exit fconfigure fi...
 interp.test	interp-21.9	pass	pass		
 interp.test	interp-22.1	pass	pass		
 interp.test	interp-22.2	pass	pass		
 interp.test	interp-22.3	pass	pass		
 interp.test	interp-22.4	pass	pass		
-interp.test	interp-22.5	fail	fail	bug	code 0/0,2: invalid command name "interp" \| want: permission denied: safe interpreter cannot mark trusted
+interp.test	interp-22.5	pass	pass		
 interp.test	interp-22.6	pass	pass		
 interp.test	interp-22.7	pass	pass		
 interp.test	interp-22.8	pass	pass		
 interp.test	interp-22.9	pass	pass		
 interp.test	interp-23.1	pass	pass		
-interp.test	interp-23.2	fail	fail	bug	code 0/0,2: {} bar {} bar bar {} {} \| want: {cd encoding exec exit fconfigure file glob load open pwd socket source tcl:encoding:dirs tcl:file:atime tcl:file:attributes tcl:file:copy t
+interp.test	interp-23.2	fail	fail	bug	code 0/0,2: {cd encoding exec fconfigure file glob open pwd socket source tcl:encoding:dirs tcl:file:atime tcl:file:attributes tcl:file:copy tcl:file:de \| want: {cd encoding exec exit fconfigure f...
 interp.test	interp-24.1	pass	pass		
-interp.test	interp-24.10	fail	fail	bug	code 0/0,2: 1 {invalid command name "interp"} 1 {invalid command name "interp"} \| want: 1 {1 2 3} 1 {3 4 5}
+interp.test	interp-24.10	pass	pass		
 interp.test	interp-24.11	pass	pass		
-interp.test	interp-24.12	fail	fail	bug	code 0/0,2: 1 {invalid command name "interp"} 1 {invalid command name "interp"} \| want: 1 {1 2 3} 1 {1 2 3}
+interp.test	interp-24.12	pass	pass		
 interp.test	interp-24.2	pass	pass		
 interp.test	interp-24.3	pass	pass		
 interp.test	interp-24.4	pass	pass		
@@ -31693,15 +31693,15 @@ interp.test	interp-29.5.2	fail	fail	bug	code 1/0,2: the recursion limit of this 
 interp.test	interp-29.5.3	fail	fail	bug	code 1/0,2: the recursion limit of this interpreter is 600 \| want: 1 20000
 interp.test	interp-29.5.4	fail	fail	bug	code 1/0,2: the recursion limit of this interpreter is 600 \| want: 1 20000
 interp.test	interp-29.6.1	fail	fail	bug	code 0/0,2: 600 \| want: 1000
-interp.test	interp-29.6.10	fail	fail	bug	code 1/0,2: interpreter named "child" already exists, cannot create \| want: 1 {permission denied: safe interpreters cannot change recursion limit}
+interp.test	interp-29.6.10	pass	pass		
 interp.test	interp-29.6.2	fail	fail	bug	code 0/0,2: 600 \| want: 1000
 interp.test	interp-29.6.3	pass	pass		
 interp.test	interp-29.6.4	pass	pass		
 interp.test	interp-29.6.5	pass	pass		
 interp.test	interp-29.6.6	pass	pass		
 interp.test	interp-29.6.7	pass	pass		
-interp.test	interp-29.6.8	fail	fail	bug	code 0/0,2: 1 {invalid command name "interp"} \| want: 1 {permission denied: safe interpreters cannot change recursion limit}
-interp.test	interp-29.6.9	fail	fail	bug	code 1/0,2: invalid command name "interp" \| want: 1 {permission denied: safe interpreters cannot change recursion limit}
+interp.test	interp-29.6.8	pass	pass		
+interp.test	interp-29.6.9	pass	pass		
 interp.test	interp-3.1	pass	pass		
 interp.test	interp-3.10	pass	pass		
 interp.test	interp-3.11	pass	pass		
@@ -31731,7 +31731,7 @@ interp.test	interp-34.5	fail	fail	bug	code 0/0,2: 3 7 b \| want: 6 4 b
 interp.test	interp-34.6	fail	fail	bug	code 0/0,2: 3 7 b \| want: 6 4 b
 interp.test	interp-34.7	fail	fail	bug	code 1/0,2: attempt to call eval in deleted interpreter \| want: 4 0
 interp.test	interp-34.8	fail	fail	message	code 1/1: can't wait for variable "x": would wait forever \| want: limit exceeded
-interp.test	interp-34.9	fail	fail	bug	code 0/0,2: 0 {} 10008 \| want: 1 {time limit exceeded} OK
+interp.test	interp-34.9	fail	fail	bug	code 0/0,2: 0 {} 10001 \| want: 1 {time limit exceeded} OK
 interp.test	interp-35.1	pass	pass		
 interp.test	interp-35.10	pass	pass		
 interp.test	interp-35.11	pass	pass		
@@ -31758,7 +31758,7 @@ interp.test	interp-35.8	pass	pass
 interp.test	interp-35.9	pass	pass		
 interp.test	interp-36.1	pass	pass		
 interp.test	interp-36.2	pass	pass		
-interp.test	interp-36.3	fail	fail	bug	setup: interpreter named "child" already exists, cannot create
+interp.test	interp-36.3	pass	pass		
 interp.test	interp-36.4	pass	pass		
 interp.test	interp-36.5	pass	pass		
 interp.test	interp-36.6	pass	pass		
@@ -37914,7 +37914,7 @@ parse.test	parse-18.15	pass	pass
 parse.test	parse-18.16	pass	pass		
 parse.test	parse-18.17	pass	pass		
 parse.test	parse-18.18	pass	pass		
-parse.test	parse-18.19	fail	fail	bug	code 0/0,2: 0 abc, \| want: 1 {extra characters after close-brace}
+parse.test	parse-18.19	pass	pass		
 parse.test	parse-18.2	pass	pass		
 parse.test	parse-18.20	pass	pass		
 parse.test	parse-18.21	pass	pass		
@@ -40372,9 +40372,9 @@ result.test	result-6.2	pass	pass
 result.test	result-6.3	fail	fail	internals	code 0/0,2: eek \| want: bad -errorcode value: expected a list but got "{}a"
 result.test	result-6.4	fail	fail	internals	code 0/0,2: {list element in braces followed by "a" instead of space} {TCL VALUE LIST JUNK} {INNER {return -code error -errorstack {{}a} eek} UP 1} \| want: {bad -errorstack value: expected a list ...
 result.test	result-6.5	fail	fail	internals	code 0/0,2: eek NONE a \| want: {forbidden odd-sized list for -errorstack: "a"} {TCL RESULT ODDSIZEDLIST_ERRORSTACK} {INNER * UP 1}
-safe-stock.test	safe-stock-7.1	fail	fail	feature	code 1/0,2: can't find package http 2 \| want: 2.*
-safe-stock.test	safe-stock-7.2	fail	fail	feature	code 0/0,2: {$p(:0:)} {$p(:1:)} -- 1 {can't find package http 1} -- {TCLLIB TESTSDIRdummyTESTSDIRunixlikeTESTSDIRtestTESTSDIRpath} -- {} \| want: {$p(:0:)} {$p(:*:)} -- 1 {can't find package http 1...
-safe-stock.test	safe-stock-7.4	fail	fail	feature	code 0/0,2: {$p(:0:)} {$p(:1:)} -- 1 {can't find package http 1} -- {TCLLIB TCLLIBTESTSDIRhttp1.0} -- {} \| want: {$p(:0:)} {$p(:*:)} -- 0 1.0 -- {TCLLIB *TCLLIB/http1.0} -- {}
+safe-stock.test	safe-stock-7.1	fail	fail	feature	code 1/0,2: invalid command name "::tcl::tm::UnknownHandler" \| want: 2.*
+safe-stock.test	safe-stock-7.2	fail	fail	feature	code 0/0,2: {$p(:0:)} {$p(:1:)} -- 1 {invalid command name "::tcl::tm::UnknownHandler"} -- {TCLLIB TESTSDIRdummyTESTSDIRunixlikeTESTSDIRtestTESTSDIRpath \| want: {$p(:0:)} {$p(:*:)} -- 1 {can't fin...
+safe-stock.test	safe-stock-7.4	fail	fail	feature	code 0/0,2: {$p(:0:)} {$p(:1:)} -- 1 {invalid command name "::tcl::tm::UnknownHandler"} -- {TCLLIB TCLLIBTESTSDIRhttp1.0} -- {} \| want: {$p(:0:)} {$p(:*:)} -- 0 1.0 -- {TCLLIB *TCLLIB/http1.0} -- {}
 safe-stock.test	safe-stock-9.8	pass	pass		
 safe.test	safe-1.1	pass	pass		
 safe.test	safe-1.2	pass	pass		
@@ -40445,11 +40445,11 @@ safe.test	safe-5.6	fail	fail	feature	code 1/0,2: invalid command name "test0::tr
 safe.test	safe-6.1	fail	fail	feature	code 0/0,2: tcl_interactive tcl_patchLevel tcl_platform tcl_precision tcl_version \| want: tcl_interactive tcl_patchLevel tcl_platform tcl_version
 safe.test	safe-6.2	pass	pass		
 safe.test	safe-6.3	pass	pass		
-safe.test	safe-7.1	fail	fail	feature	code 1/0,2: can't find package SafeTestPackage1 \| want: 1.2.3
-safe.test	safe-7.2	fail	fail	feature	code 0/0,2: {$p(:0:)} {$p(:1:)} {$p(:2:)} -- 1 {can't find package SafeTestPackage1} -- {TCLLIB TESTSDIRdummyTESTSDIRunixlikeTESTSDIRtestTESTSDIRpath TE \| want: {$p(:0:)} {$p(:*:)} {$p(:*:)} -- 1 ...
+safe.test	safe-7.1	fail	fail	feature	code 1/0,2: invalid command name "::tcl::tm::UnknownHandler" \| want: 1.2.3
+safe.test	safe-7.2	fail	fail	feature	code 0/0,2: {$p(:0:)} {$p(:1:)} {$p(:2:)} -- 1 {invalid command name "::tcl::tm::UnknownHandler"} -- {TCLLIB TESTSDIRdummyTESTSDIRunixlikeTESTSDIRtestTE \| want: {$p(:0:)} {$p(:*:)} {$p(:*:)} -- 1 ...
 safe.test	safe-7.3	pass	pass		
 safe.test	safe-7.3.1	pass	pass		
-safe.test	safe-7.4	fail	fail	feature	code 0/0,2: {$p(:0:)} {$p(:1:)} -- 1 {can't find package SafeTestPackage1} -- {TCLLIB TESTSDIRauto0TESTSDIRauto1} -- {} \| want: {$p(:0:)} {$p(:*:)} -- 0 1.2.3 -- {TCLLIB * TESTSDIR/auto0/auto1} -- {}
+safe.test	safe-7.4	fail	fail	feature	code 0/0,2: {$p(:0:)} {$p(:1:)} -- 1 {invalid command name "::tcl::tm::UnknownHandler"} -- {TCLLIB TESTSDIRauto0TESTSDIRauto1} -- {} \| want: {$p(:0:)} {$p(:*:)} -- 0 1.2.3 -- {TCLLIB * TESTSDIR/au...
 safe.test	safe-8.1	pass	pass		
 safe.test	safe-8.10	fail	fail	feature	code 1/0,2: boom \| want: ok
 safe.test	safe-8.2	pass	pass		
@@ -40462,8 +40462,8 @@ safe.test	safe-8.8	skip	skip	tcl	emptyTest
 safe.test	safe-8.9	pass	pass		
 safe.test	safe-9.1	pass	pass		
 safe.test	safe-9.10	fail	fail	feature	code 0/0,2: {$p(:1:)} {$p(:2:)} -- {$p(:2:)} {$p(:1:)} -- 1 {invalid command name "report1"} 1 {invalid command name "report2"} -- {TCLLIB TESTSDIRauto0 \| want: {$p(:1:)} {$p(:2:)} -- {$p(:2:)} {$...
-safe.test	safe-9.11	fail	fail	feature	code 0/0,2: {$p(:2:)} {$p(:3:)} -- {$p(:3:)} {$p(:2:)} -- 1 {can't find package SafeTestPackage1} 1 {can't find package SafeTestPackage2} -- {TCLLIB TES \| want: {$p(:2:)} {$p(:3:)} -- {$p(:3:)} {$...
-safe.test	safe-9.12	fail	fail	feature	code 0/0,2: {$p(:1:)} {$p(:2:)} -- {$p(:2:)} {$p(:1:)} -- 1 {can't find package SafeTestPackage1} 1 {can't find package SafeTestPackage2} -- {TCLLIB TES \| want: {$p(:1:)} {$p(:2:)} -- {$p(:2:)} {$...
+safe.test	safe-9.11	fail	fail	feature	code 0/0,2: {$p(:2:)} {$p(:3:)} -- {$p(:3:)} {$p(:2:)} -- 1 {invalid command name "::tcl::tm::UnknownHandler"} 1 {invalid command name "::tcl::tm::Unkno \| want: {$p(:2:)} {$p(:3:)} -- {$p(:3:)} {$...
+safe.test	safe-9.12	fail	fail	feature	code 0/0,2: {$p(:1:)} {$p(:2:)} -- {$p(:2:)} {$p(:1:)} -- 1 {invalid command name "::tcl::tm::UnknownHandler"} 1 {invalid command name "::tcl::tm::Unkno \| want: {$p(:1:)} {$p(:2:)} -- {$p(:2:)} {$...
 safe.test	safe-9.13	fail	fail	feature	code 0/0,2: {$p(:1:)} {$p(:2:)} -- 1 {/auto0/auto1 not found in access path} -- 1 {/auto0/auto2 not found in access path} -- 1 1 -- {TCLLIB TESTSDIRauto \| want: {$p(:1:)} {$p(:2:)} -- 1 {* not fou...
 safe.test	safe-9.2	pass	pass		
 safe.test	safe-9.20	fail	fail	feature	code 1/0,2: invalid command name "tcl::tm::path" \| want: {{$p(:1:)} {$p(:2:)} {$p(:3:)}} -- {{$p(:1:)}} -- 0 0.5 0 1.0 0 2.0 -- {TCLLIB TESTSDIR/auto0/modules TESTSDIR/auto0/modules/mod1 TESTSDIR/a
@@ -42726,8 +42726,8 @@ subst.test	subst-10.6	pass	pass
 subst.test	subst-11.1	pass	pass		
 subst.test	subst-11.2	pass	pass		
 subst.test	subst-11.3	pass	pass		
-subst.test	subst-11.4	fail	fail	bug	code 0/1: foo  \| want: extra characters after close-brace
-subst.test	subst-11.5	fail	fail	bug	code 0/1: foo  \| want: extra characters after close-brace
+subst.test	subst-11.4	pass	pass		
+subst.test	subst-11.5	pass	pass		
 subst.test	subst-11.6	pass	pass		
 subst.test	subst-12.1	pass	pass		
 subst.test	subst-12.2	pass	pass		
@@ -43101,10 +43101,10 @@ tm.test	tm-3.9	pass	pass
 trace.test	trace-0.0	pass	pass		
 trace.test	trace-1.1	pass	pass		
 trace.test	trace-1.10	pass	pass		
-trace.test	trace-1.11	fail	fail	bug	code 0/0,2: bar 0 \| want: 
-trace.test	trace-1.12	fail	fail	bug	code 0/0,2: bar 0 \| want: 
-trace.test	trace-1.13	fail	fail	bug	code 0/0,2: 0 {bar 0} \| want: 1 {can't read "x(bar)": no such variable}
-trace.test	trace-1.14	fail	fail	bug	code 0/0,2: 0 {bar 0} \| want: 1 {can't read "x(bar)": no such variable}
+trace.test	trace-1.11	pass	pass		
+trace.test	trace-1.12	pass	pass		
+trace.test	trace-1.13	pass	pass		
+trace.test	trace-1.14	pass	pass		
 trace.test	trace-1.2	pass	pass		
 trace.test	trace-1.3	pass	pass		
 trace.test	trace-1.4	pass	pass		
@@ -43303,7 +43303,7 @@ trace.test	trace-25.6	pass	pass
 trace.test	trace-25.7	pass	pass		
 trace.test	trace-25.8	pass	pass		
 trace.test	trace-25.9	pass	pass		
-trace.test	trace-26.1	fail	fail	bug	code 0/0,2: {foo {::foo 1 2} enter} \| want: {foo {foo 1 2} enter}
+trace.test	trace-26.1	pass	pass		
 trace.test	trace-26.2	pass	pass		
 trace.test	trace-27.1	pass	pass		
 trace.test	trace-27.2	pass	pass		
@@ -43348,11 +43348,11 @@ trace.test	trace-36.2	pass	pass
 trace.test	trace-36.3	pass	pass		
 trace.test	trace-36.4	pass	pass		
 trace.test	trace-37.1	pass	pass		
-trace.test	trace-37.2	fail	fail	bug	code 0/0,2: - * \| want: -* *
+trace.test	trace-37.2	pass	pass		
 trace.test	trace-37.3	pass	pass		
 trace.test	trace-37.4	pass	pass		
 trace.test	trace-38.1	pass	pass		
-trace.test	trace-38.2	fail	fail	bug	code 0/0,2: - * \| want: -* *
+trace.test	trace-38.2	pass	pass		
 trace.test	trace-38.3	pass	pass		
 trace.test	trace-38.4	pass	pass		
 trace.test	trace-39	pass	pass		
@@ -43372,7 +43372,7 @@ trace.test	trace-5.2	pass	pass
 trace.test	trace-5.3	pass	pass		
 trace.test	trace-5.4	pass	pass		
 trace.test	trace-5.5	pass	pass		
-trace.test	trace-5.6	fail	fail	bug	code 0/0,2: x {} array \| want: 
+trace.test	trace-5.6	pass	pass		
 trace.test	trace-5.7	pass	pass		
 trace.test	trace-5.8	pass	pass		
 trace.test	trace-6.1	pass	pass		
@@ -43451,7 +43451,7 @@ unixFile.test	unixFile-1.6	skip	skip	internals	testfindexecutable
 unixFile.test	unixFile-1.7	skip	skip	internals	testfindexecutable
 unixForkEvent.test	unixforkevent-1.1	skip	skip	internals	testfork
 unixInit.test	unixInit-1.1	pass	pass		
-unixInit.test	unixInit-1.2	fail	fail	bug	code 0/0,2: Expected: '127.0.0.1 localhost 46559', Got '' \| want: OK
+unixInit.test	unixInit-1.2	fail	fail	bug	code 0/0,2: Expected: '127.0.0.1 localhost 42835', Got '' \| want: OK
 unixInit.test	unixInit-3.1	pass	pass		
 unixInit.test	unixInit-3.2	fail	fail	bug	code 0/0,2: 1 \| want: 0
 unixInit.test	unixInit-4.1	pass	pass		
@@ -46482,7 +46482,7 @@ var.test	var-5.3	pass	pass
 var.test	var-6.1	pass	pass		
 var.test	var-6.2	pass	pass		
 var.test	var-6.3	pass	pass		
-var.test	var-6.4	fail	fail	bug	code 0/0,2: broken \| want: fixed
+var.test	var-6.4	pass	pass		
 var.test	var-6.5	pass	pass		
 var.test	var-6.6	pass	pass		
 var.test	var-7.1	pass	pass		
@@ -46501,7 +46501,7 @@ var.test	var-7.5	pass	pass
 var.test	var-7.6	pass	pass		
 var.test	var-7.7	pass	pass		
 var.test	var-7.8	pass	pass		
-var.test	var-7.9	fail	fail	bug	code 0/0,2: ::test_ns_var2::x 1 0 0 {1 {can't read "test_ns_var2::y": no such variable}} ::test_ns_var2::x 0 0 hello 1 0 {0 {}} ::test_ns_var2::x 0 0 {1 \| want: {::test_ns_var2::x ::test_ns_var2::...
+var.test	var-7.9	pass	pass		
 var.test	var-8.1	pass	pass		
 var.test	var-8.2	pass	pass		
 var.test	var-8.3	skip	skip	design	memory
@@ -46943,8 +46943,8 @@ word.test	word-6.3	pass	pass
 word.test	word-6.4	pass	pass		
 zlib.test	zlib-1.1	pass	pass		
 zlib.test	zlib-1.2	pass	pass		
-zlib.test	zlib-1.3	fail	fail	bug	code 1/0,2: invalid command name "zlib::pkgconfig" \| want: zlibVersion
-zlib.test	zlib-1.4	fail	fail	bug	code 1/0,2: package zlib is not present \| want: 2.0.1
+zlib.test	zlib-1.3	pass	pass		
+zlib.test	zlib-1.4	pass	pass		
 zlib.test	zlib-10.0	fail	fail	message	code 1/1: zlib push is not supported yet: use zlib compress, deflate, or gzip on the whole data \| want: bad event name "xyzzy": must be readable or writable
 zlib.test	zlib-10.1	fail	fail	bug	code 1/0,2: zlib push is not supported yet: use zlib compress, deflate, or gzip on the whole data \| want: error {invalid block type}
 zlib.test	zlib-10.2	fail	fail	bug	code 1/0,2: zlib push is not supported yet: use zlib compress, deflate, or gzip on the whole data \| want: error {invalid block type}
@@ -46960,7 +46960,7 @@ zlib.test	zlib-15.1	fail	fail	bug	setup: zlib stream is not supported yet: use z
 zlib.test	zlib-2.1	pass	pass		
 zlib.test	zlib-3.1	pass	pass		
 zlib.test	zlib-4.1	pass	pass		
-zlib.test	zlib-4.2	fail	fail	bug	code 1/0,2: bad option "-header": must be -headerVar \| want: abcdefabcdefabcdefabcdefabcdef gorp 30
+zlib.test	zlib-4.2	pass	pass		
 zlib.test	zlib-5.1	pass	pass		
 zlib.test	zlib-5.2	pass	pass		
 zlib.test	zlib-5.3	pass	pass		
@@ -46982,7 +46982,7 @@ zlib.test	zlib-7.7	fail	fail	bug	code 1/0,2: zlib stream is not supported yet: u
 zlib.test	zlib-7.8	fail	fail	bug	code 1/0,2: zlib stream is not supported yet: use zlib compress, deflate, or gzip on the whole data \| want: 120185 18003000
 zlib.test	zlib-7.9	fail	fail	bug	setup: zlib stream is not supported yet: use zlib compress, deflate, or gzip on the whole data
 zlib.test	zlib-8.1	fail	fail	bug	cleanup: can't read "f": no such variable
-zlib.test	zlib-8.10	skip	skip	feature	recentZlib
+zlib.test	zlib-8.10	fail	fail	bug	code 1/0,2: zlib push is not supported yet: use zlib compress, deflate, or gzip on the whole data \| want: 254 212 {data error} {TCL ZLIB DATA}
 zlib.test	zlib-8.11	fail	fail	bug	setup: zlib stream is not supported yet: use zlib compress, deflate, or gzip on the whole data
 zlib.test	zlib-8.12	fail	fail	bug	setup: zlib stream is not supported yet: use zlib compress, deflate, or gzip on the whole data
 zlib.test	zlib-8.13	fail	fail	bug	setup: zlib stream is not supported yet: use zlib compress, deflate, or gzip on the whole data

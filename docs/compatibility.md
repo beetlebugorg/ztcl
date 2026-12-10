@@ -1,6 +1,6 @@
 # Compatibility
 
-ztcl runs the test suite of Tcl 8.6.16: 152 files with 47,133 tests. The run is from 2026-12-10, at commit `a85ee8fb`. 6,651 of the tests do not apply to ztcl. Of the 40,482 tests that apply, 39,819 pass (98.4 %) and 663 are open.
+ztcl runs the test suite of Tcl 8.6.16: 152 files with 47,133 tests. The run is from 2026-12-10, at commit `196523f8`. 6,651 of the tests do not apply to ztcl. Of the 40,482 tests that apply, 39,851 pass (98.4 %) and 631 are open.
 
 A test is open when it applies and does not pass. Each open test is a bug, a missing feature, or a message that differs.
 
@@ -10,17 +10,17 @@ A test is open when it applies and does not pass. Each open test is a bug, a mis
 |---|--:|--:|
 | All tests | 47,133 | 100 % |
 | Tests that apply | 40,482 | 85.9 % |
-| Pass | 39,819 | 84.5 % |
-| Open | 663 | 1.4 % |
+| Pass | 39,851 | 84.6 % |
+| Open | 631 | 1.3 % |
 | Do not apply | 6,651 | 14.1 % |
 
 ## What each result means
 
 | Result | Applies | Meaning | Tests |
 |---|---|---|--:|
-| Pass | Yes | The test passes. | 39,819 |
-| Bug | Yes | A bug in ztcl. | 324 |
-| Missing feature | Yes | ztcl does not have the command or the option yet. | 304 |
+| Pass | Yes | The test passes. | 39,851 |
+| Bug | Yes | A bug in ztcl. | 293 |
+| Missing feature | Yes | ztcl does not have the command or the option yet. | 303 |
 | Message differs | Yes | The error message or the `-errorcode` differs from Tcl. | 35 |
 | Tcl internals | No | The test needs a C test command or the memory debugger of the Tcl test binary. | 3,168 |
 | Skipped by tclsh too | No | tclsh 8.6.16 on Linux skips the test too, for example `knownBug` and `emptyTest`. | 2,251 |
@@ -35,13 +35,13 @@ Each test file has one area in `tools/suite/suite-areas.tsv`. The table has the 
 |---|--:|--:|--:|--:|--:|--:|--:|
 | Packages and loading | 12 | 813 | 635 | 5 | 165 | 8 | 78.1 % |
 | Processes and environment | 6 | 152 | 119 | 33 | 0 | 0 | 78.3 % |
-| Interpreters and safety | 4 | 438 | 345 | 49 | 39 | 5 | 78.8 % |
+| Interpreters and safety | 4 | 438 | 361 | 33 | 39 | 5 | 82.4 % |
 | Sockets and HTTP | 5 | 311 | 263 | 4 | 43 | 1 | 84.6 % |
-| Binary and compression | 2 | 710 | 648 | 54 | 1 | 7 | 91.3 % |
-| Commands and variables | 22 | 1,648 | 1,571 | 68 | 9 | 0 | 95.3 % |
+| Binary and compression | 2 | 710 | 651 | 52 | 0 | 7 | 91.7 % |
+| Commands and variables | 22 | 1,648 | 1,581 | 58 | 9 | 0 | 95.9 % |
 | Files and paths | 9 | 578 | 555 | 19 | 0 | 4 | 96.0 % |
 | Regular expressions | 3 | 1,435 | 1,384 | 8 | 43 | 0 | 96.4 % |
-| Parser and bytecode | 10 | 681 | 657 | 21 | 0 | 3 | 96.5 % |
+| Parser and bytecode | 10 | 681 | 660 | 18 | 0 | 3 | 96.9 % |
 | Control flow and procs | 16 | 705 | 687 | 16 | 0 | 2 | 97.4 % |
 | Events, timers, and threads | 4 | 111 | 109 | 2 | 0 | 0 | 98.2 % |
 | Channels | 6 | 1,188 | 1,168 | 13 | 4 | 3 | 98.3 % |
@@ -65,7 +65,7 @@ The table has the files with the lowest pass rate first, so the worst file is at
 | `load.test` | Packages and loading | 8 | 0 | 0 | 0 | 8 | 0.0 % |
 | `fileSystemEncoding.test` | Encodings | 1 | 0 | 1 | 0 | 0 | 0.0 % |
 | `tcltest.test` | Packages and loading | 159 | 2 | 0 | 157 | 0 | 1.3 % |
-| `zlib.test` | Binary and compression | 72 | 13 | 52 | 1 | 6 | 18.1 % |
+| `zlib.test` | Binary and compression | 72 | 16 | 50 | 0 | 6 | 22.2 % |
 | `safe-stock.test` | Interpreters and safety | 4 | 1 | 0 | 3 | 0 | 25.0 % |
 | `stack.test` | Parser and bytecode | 3 | 1 | 2 | 0 | 0 | 33.3 % |
 | `main.test` | Processes and environment | 31 | 14 | 17 | 0 | 0 | 45.2 % |
@@ -75,24 +75,23 @@ The table has the files with the lowest pass rate first, so the worst file is at
 | `safe.test` | Interpreters and safety | 94 | 64 | 0 | 30 | 0 | 68.1 % |
 | `tailcall.test` | Control flow and procs | 29 | 20 | 7 | 0 | 2 | 69.0 % |
 | `unixFCmd.test` | Files and paths | 29 | 23 | 4 | 0 | 2 | 79.3 % |
-| `interp.test` | Interpreters and safety | 339 | 279 | 49 | 6 | 5 | 82.3 % |
+| `interp.test` | Interpreters and safety | 339 | 295 | 33 | 6 | 5 | 87.0 % |
 | `info.test` | Commands and variables | 263 | 234 | 29 | 0 | 0 | 89.0 % |
 | `rename.test` | Commands and variables | 11 | 10 | 1 | 0 | 0 | 90.9 % |
 | `init.test` | Packages and loading | 36 | 33 | 3 | 0 | 0 | 91.7 % |
 | `proc-old.test` | Control flow and procs | 74 | 68 | 6 | 0 | 0 | 91.9 % |
 | `msgcat.test` | Packages and loading | 109 | 101 | 0 | 8 | 0 | 92.7 % |
 | `basic.test` | Parser and bytecode | 112 | 104 | 5 | 0 | 3 | 92.9 % |
-| `trace.test` | Commands and variables | 278 | 259 | 19 | 0 | 0 | 93.2 % |
-| `var.test` | Commands and variables | 90 | 84 | 6 | 0 | 0 | 93.3 % |
 | `cmdAH.test` | Files and paths | 139 | 131 | 8 | 0 | 0 | 94.2 % |
 | `event.test` | Events, timers, and threads | 37 | 35 | 2 | 0 | 0 | 94.6 % |
 | `upvar.test` | Commands and variables | 57 | 54 | 3 | 0 | 0 | 94.7 % |
 | `execute.test` | Parser and bytecode | 77 | 73 | 4 | 0 | 0 | 94.8 % |
 | `reg.test` | Regular expressions | 1,015 | 965 | 7 | 43 | 0 | 95.1 % |
-| `parse.test` | Parser and bytecode | 119 | 114 | 5 | 0 | 0 | 95.8 % |
+| `var.test` | Commands and variables | 90 | 86 | 4 | 0 | 0 | 95.6 % |
+| `trace.test` | Commands and variables | 278 | 267 | 11 | 0 | 0 | 96.0 % |
+| `parse.test` | Parser and bytecode | 119 | 115 | 4 | 0 | 0 | 96.6 % |
 | `exec.test` | Processes and environment | 91 | 88 | 3 | 0 | 0 | 96.7 % |
 | `history.test` | Commands and variables | 62 | 60 | 2 | 0 | 0 | 96.8 % |
-| `subst.test` | Parser and bytecode | 62 | 60 | 2 | 0 | 0 | 96.8 % |
 | `fCmd.test` | Files and paths | 189 | 183 | 4 | 0 | 2 | 96.8 % |
 | `httpold.test` | Sockets and HTTP | 32 | 31 | 0 | 1 | 0 | 96.9 % |
 | `socket.test` | Sockets and HTTP | 164 | 159 | 4 | 0 | 1 | 97.0 % |
@@ -177,6 +176,7 @@ The table has the files with the lowest pass rate first, so the worst file is at
 | `split.test` | Strings | 17 | 17 | 0 | 0 | 0 | 100.0 % |
 | `string.test` | Strings | 1,248 | 1,248 | 0 | 0 | 0 | 100.0 % |
 | `stringComp.test` | Strings | 278 | 278 | 0 | 0 | 0 | 100.0 % |
+| `subst.test` | Parser and bytecode | 62 | 62 | 0 | 0 | 0 | 100.0 % |
 | `thread.test` | Events, timers, and threads | 18 | 18 | 0 | 0 | 0 | 100.0 % |
 | `timer.test` | Events, timers, and threads | 54 | 54 | 0 | 0 | 0 | 100.0 % |
 | `tm.test` | Packages and loading | 21 | 21 | 0 | 0 | 0 | 100.0 % |
