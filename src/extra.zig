@@ -551,7 +551,9 @@ fn cmdArray(it: *Interp, argv: []const Value, cmd: ?*Cmd) Error!Value {
     }
     const name = try it.str(argv[2]);
     const cell = try it.findVar(it.frame, name, false);
-    if (cell != null and cell.?.v == .traced) try trace.arrayOp(it, cell.?, name);
+    // Follows LocateArray in generic/tclVar.c of Tcl: array traces fire
+    // only on an array or an undefined variable, not on a scalar.
+    if (cell != null and cell.?.v == .traced and cell.?.v.traced.inner != .val) try trace.arrayOp(it, cell.?, name);
     var map: ?*interp.ArrayMap = if (cell != null and cell.?.v == .arr) cell.?.v.arr else null;
     if (cell != null and cell.?.v == .traced and cell.?.v.traced.inner == .arr) map = cell.?.v.traced.inner.arr;
     switch (sub) {
@@ -606,13 +608,22 @@ fn cmdArray(it: *Interp, argv: []const Value, cmd: ?*Cmd) Error!Value {
                 try cmds.chargeEntries(it, keys.len);
                 for (keys) |k| {
                     if (pattern) |p| if (!try cmds.globSteps(it, p, k, false)) continue;
-                    const v = if (cell.?.v == .traced) try trace.readOpt(it, cell.?, name, k) else null;
+                    // A read trace can drop itself or unset the array, so
+                    // look the variable up again for each element.
+                    const cur = (try it.findVar(it.frame, name, false)) orelse
+                        return it.readFail(.lookup_elem, name, "can't read \"{s}({s})\": no such variable", .{ name, k });
+                    const v: ?Value = switch (cur.v) {
+                        .traced => try trace.readOpt(it, cur, name, k),
+                        .arr => |am| am.get(k),
+                        else => null,
+                    };
                     if (v) |val| {
                         try out.append(a, .{ .str = k });
                         try out.append(a, val);
-                    } else if (cell.?.v != .traced or cell.?.v.traced.inner != .arr) {
-                        // A trace unset the array.
-                        return it.readFail(.lookup_elem, name, "can't read \"{s}({s})\": no such variable", .{ name, k });
+                    } else {
+                        const live = (try it.findVar(it.frame, name, false)) orelse null;
+                        const still = if (live) |l| (l.v == .arr or (l.v == .traced and l.v.traced.inner == .arr)) else false;
+                        if (!still) return it.readFail(.lookup_elem, name, "can't read \"{s}({s})\": no such variable", .{ name, k });
                     }
                 }
                 return value.wrapList(a, out.items);
