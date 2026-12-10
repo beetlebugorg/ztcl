@@ -48,7 +48,7 @@ zig build markdown-fuzz -- [--count N] [--seed N]
 
 ## html-fuzz.zig
 
-The fuzzer of the HTML tokenizer (`src/html/`). It makes random texts from pieces of HTML and random bytes: CR, NUL, controls, bad UTF-8, noncharacters, and lone surrogates. For each text, `prepare` must give the bytes of a scalar form, and the tokens and the errors with the vector scans of runs must equal those with each character through `consume` (`Tokenizer.runs` false). A start tag of a text element switches the state, so the runs of RCDATA, RAWTEXT, script data, and PLAINTEXT get inputs too. The debug allocator checks for leaks. Then the time of 2n repeats of each pattern must be at most 3 times the time of n repeats.
+The fuzzer of the HTML tokenizer (`src/html/`). It makes random texts from pieces of HTML and random bytes: CR, NUL, controls, bad UTF-8, noncharacters, and lone surrogates. For each text, `prepare` must give the bytes of a scalar form, and the tokens and the errors with the vector scans of runs must equal those with each character through `consume` (`Tokenizer.runs` false). A start tag of a text element switches the state, so the runs of RCDATA, RAWTEXT, script data, and PLAINTEXT get inputs too. Each input also makes a tag of 10 to 60 attributes with names from a few letters: the attributes must be the first of each name, with one error for each other one, past the size at which the tokenizer checks with a hash set. The debug allocator checks for leaks. Then the time of 2n repeats of each pattern, and of a tag of 2n distinct attributes, must be at most 3 times the time of n, in two measures in a row.
 
 ```sh
 zig build html-fuzz -- [--seconds N] [--count N] [--seed N]

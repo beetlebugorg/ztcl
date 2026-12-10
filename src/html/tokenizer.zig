@@ -235,13 +235,15 @@ pub const Token = union(enum) {
 /// (WTF-)UTF-8 as U+FFFD: `input` itself when it has neither, else a new
 /// buffer of `gpa`.
 pub fn prepare(gpa: Allocator, input: []const u8) Allocator.Error![]const u8 {
-    const stop = comptime Set.of("\r").with(Set.range(0x80, 0xff));
+    // The vector check of WTF-8 (`bytescan.wtf8End`) stops at a CR, and a
+    // vector before an error; the character there goes one at a time.
+    const cr = comptime Set.of("\r");
     var i: usize = 0;
     const clean = while (true) {
-        i = bytescan.find(stop, input, i);
+        i = bytescan.wtf8End(cr, input, i);
         if (i >= input.len) break true;
         if (input[i] == '\r') break false;
-        const n = seqLen(input[i..]);
+        const n = if (input[i] < 0x80) 1 else seqLen(input[i..]);
         if (n == 0) break false;
         i += n;
     };
@@ -249,10 +251,10 @@ pub fn prepare(gpa: Allocator, input: []const u8) Allocator.Error![]const u8 {
     var out: std.ArrayList(u8) = .empty;
     errdefer out.deinit(gpa);
     try out.ensureTotalCapacity(gpa, input.len);
-    // The bytes before the first change go in as they are.
+    // The text before the first change goes in as it is.
     out.appendSliceAssumeCapacity(input[0..i]);
-    while (i < input.len) {
-        const end = bytescan.find(stop, input, i);
+    while (true) {
+        const end = bytescan.wtf8End(cr, input, i);
         try out.appendSlice(gpa, input[i..end]);
         i = end;
         if (i >= input.len) break;
@@ -261,7 +263,7 @@ pub fn prepare(gpa: Allocator, input: []const u8) Allocator.Error![]const u8 {
             i += if (i + 1 < input.len and input[i + 1] == '\n') 2 else 1;
             continue;
         }
-        const n = seqLen(input[i..]);
+        const n = if (input[i] < 0x80) 1 else seqLen(input[i..]);
         if (n == 0) {
             try out.appendSlice(gpa, "\xef\xbf\xbd");
             i += 1;
@@ -420,6 +422,33 @@ fn c1Replacement(c: u32) ?u21 {
     };
 }
 
+/// The tag size at which `leaveAttrName` uses the hash set.
+const attr_set_min = 16;
+
+/// Hashes the attributes of `attr_set` by their names in `attr_bytes`.
+const AttrContext = struct {
+    t: *const Tokenizer,
+
+    pub fn hash(c: AttrContext, i: u32) u64 {
+        return std.hash.Wyhash.hash(0, c.t.attrName(i));
+    }
+    pub fn eql(c: AttrContext, a: u32, b: u32) bool {
+        return std.mem.eql(u8, c.t.attrName(a), c.t.attrName(b));
+    }
+};
+
+/// Looks up a name of `attr_set` before it has an index.
+const NameAdapter = struct {
+    t: *const Tokenizer,
+
+    pub fn hash(_: NameAdapter, name: []const u8) u64 {
+        return std.hash.Wyhash.hash(0, name);
+    }
+    pub fn eql(a: NameAdapter, name: []const u8, i: u32) bool {
+        return std.mem.eql(u8, name, a.t.attrName(i));
+    }
+};
+
 const RawAttr = struct {
     name_start: u32,
     name_end: u32,
@@ -458,6 +487,10 @@ pub const Tokenizer = struct {
     tag_name: std.ArrayList(u8) = .empty,
     attr_bytes: std.ArrayList(u8) = .empty,
     raw_attrs: std.ArrayList(RawAttr) = .empty,
+    /// The indexes in `raw_attrs` of the names of the current tag, once it
+    /// has `attr_set_min` attributes: the check of a duplicate is then one
+    /// lookup, so a tag with many attributes takes linear time.
+    attr_set: std.HashMapUnmanaged(u32, void, AttrContext, 80) = .empty,
     attrs: std.ArrayList(Attr) = .empty,
     /// The current comment, or the data of the current processing
     /// instruction.
@@ -500,6 +533,7 @@ pub const Tokenizer = struct {
         const a = t.gpa;
         inline for (.{ &t.text, &t.tag_name, &t.attr_bytes, &t.data, &t.dt_name, &t.dt_public, &t.dt_system, &t.pi_target, &t.temp, &t.last_start_tag }) |l| l.deinit(a);
         t.raw_attrs.deinit(a);
+        t.attr_set.deinit(a);
         t.attrs.deinit(a);
         t.errors.deinit(a);
     }
@@ -610,6 +644,18 @@ pub const Tokenizer = struct {
         return if (t.runs) runEnd(stop, t.src, t.pos) else t.pos;
     }
 
+    /// Appends the run of a tag name or an attribute name at `pos` to
+    /// `list`, with the ASCII upper case letters in lower case.
+    fn nameRun(t: *Tokenizer, comptime stop: Set, list: *std.ArrayList(u8)) Allocator.Error!void {
+        const start = t.pos;
+        t.pos = t.runTo(stop);
+        if (t.pos == start) return;
+        if (t.pos > t.checked) t.checked = t.pos;
+        const at = list.items.len;
+        try list.appendSlice(t.gpa, t.src[start..t.pos]);
+        for (list.items[at..]) |*b| b.* = std.ascii.toLower(b.*);
+    }
+
     /// Emits the run of characters at `pos` with no byte of `stop` and no
     /// error of the input stream, as one range.
     fn textRun(t: *Tokenizer, comptime stop: Set) Allocator.Error!void {
@@ -692,6 +738,7 @@ pub const Tokenizer = struct {
         t.tag_name.clearRetainingCapacity();
         t.attr_bytes.clearRetainingCapacity();
         t.raw_attrs.clearRetainingCapacity();
+        t.attr_set.clearRetainingCapacity();
     }
 
     fn emitTag(t: *Tokenizer) Allocator.Error!void {
@@ -735,20 +782,41 @@ pub const Tokenizer = struct {
     /// The end of the name of the current attribute (13.2.5.33, "when the
     /// user agent leaves the attribute name state"): the value starts here,
     /// and a name that an earlier attribute has drops the attribute.
-    fn leaveAttrName(t: *Tokenizer) void {
+    fn leaveAttrName(t: *Tokenizer) Allocator.Error!void {
         const items = t.raw_attrs.items;
         const r = &items[items.len - 1];
         r.name_end = @intCast(t.attr_bytes.items.len);
         r.value_start = r.name_end;
         r.value_end = r.name_end;
         const name = t.attr_bytes.items[r.name_start..r.name_end];
-        for (items[0 .. items.len - 1]) |o| {
-            if (!o.dropped and std.mem.eql(u8, t.attr_bytes.items[o.name_start..o.name_end], name)) {
-                t.err(.duplicate_attribute);
-                r.dropped = true;
-                break;
+        const last: u32 = @intCast(items.len - 1);
+        if (last < attr_set_min) {
+            for (items[0..last]) |o| {
+                if (!o.dropped and std.mem.eql(u8, t.attr_bytes.items[o.name_start..o.name_end], name)) {
+                    t.err(.duplicate_attribute);
+                    r.dropped = true;
+                    return;
+                }
+            }
+            return;
+        }
+        const ctx: AttrContext = .{ .t = t };
+        if (last == attr_set_min) {
+            for (items[0..last], 0..) |o, i| {
+                if (!o.dropped) try t.attr_set.putContext(t.gpa, @intCast(i), {}, ctx);
             }
         }
+        const gop = try t.attr_set.getOrPutContextAdapted(t.gpa, name, NameAdapter{ .t = t }, ctx);
+        if (gop.found_existing) {
+            t.err(.duplicate_attribute);
+            r.dropped = true;
+        } else gop.key_ptr.* = last;
+    }
+
+    /// The name of attribute `i` of the current tag.
+    fn attrName(t: *const Tokenizer, i: u32) []const u8 {
+        const r = t.raw_attrs.items[i];
+        return t.attr_bytes.items[r.name_start..r.name_end];
     }
 
     fn appendAttrValue(t: *Tokenizer, s: []const u8) Allocator.Error!void {
@@ -794,6 +862,37 @@ pub const Tokenizer = struct {
             .attribute_value_double, .attribute_value_single, .attribute_value_unquoted => true,
             else => false,
         };
+    }
+
+    /// 13.2.5.78 with the `&` before `pos`. The code points consumed as
+    /// a character reference are the `&` and the name in the source, so
+    /// a flush appends the source bytes, and a run of text stays a slice
+    /// of the source.
+    fn namedRef(t: *Tokenizer) Allocator.Error!void {
+        const amp = t.pos - 1;
+        t.state = t.return_state;
+        const m = entities.longest(t.src[t.pos..]) orelse {
+            try t.refOut(amp, t.pos, "&");
+            t.state = .ambiguous_ampersand;
+            return;
+        };
+        t.pos += m.len;
+        t.cur_len = 1;
+        if (t.pos > t.checked) t.checked = t.pos;
+        const semi = t.src[t.pos - 1] == ';';
+        const nxt: u8 = if (t.pos < t.src.len) t.src[t.pos] else 0;
+        if (t.inAttr() and !semi and (nxt == '=' or isAlnum(nxt))) {
+            try t.refOut(amp, t.pos, t.src[amp..t.pos]);
+            return;
+        }
+        if (!semi) t.errAt(.missing_semicolon_after_character_reference, t.pos);
+        if (t.inAttr()) try t.appendAttrValue(m.text) else try t.emitStr(m.text);
+    }
+
+    /// Flushes the source bytes `src[start..end]`, which are `s`: to the
+    /// attribute value, or as text.
+    fn refOut(t: *Tokenizer, start: usize, end: usize, s: []const u8) Allocator.Error!void {
+        if (t.inAttr()) try t.appendAttrValue(s) else try t.emitRange(start, end);
     }
 
     /// "Flush code points consumed as a character reference".
@@ -949,6 +1048,7 @@ pub const Tokenizer = struct {
                 },
                 // 13.2.5.8
                 .tag_name => {
+                    try t.nameRun(comptime plain_stop.with(Set.of("\t\n\x0c />")), &t.tag_name);
                     const c = t.consume() orelse {
                         t.err(.eof_in_tag);
                         t.emitEof();
@@ -1215,19 +1315,20 @@ pub const Tokenizer = struct {
                 },
                 // 13.2.5.33
                 .attribute_name => {
+                    try t.nameRun(comptime plain_stop.with(Set.of("\t\n\x0c />=\"'<")), &t.attr_bytes);
                     const c = t.consume();
                     if (c == null) {
-                        t.leaveAttrName();
+                        try t.leaveAttrName();
                         t.reconsume(.after_attribute_name);
                         continue;
                     }
                     switch (c.?) {
                         '\t', '\n', 0x0c, ' ', '/', '>' => {
-                            t.leaveAttrName();
+                            try t.leaveAttrName();
                             t.reconsume(.after_attribute_name);
                         },
                         '=' => {
-                            t.leaveAttrName();
+                            try t.leaveAttrName();
                             t.state = .before_attribute_value;
                         },
                         '"', '\'', '<' => {
@@ -1307,6 +1408,12 @@ pub const Tokenizer = struct {
                 },
                 // 13.2.5.38
                 .attribute_value_unquoted => {
+                    const run_start = t.pos;
+                    t.pos = t.runTo(comptime plain_stop.with(Set.of("\t\n\x0c &>\"'<=`")));
+                    if (t.pos > run_start) {
+                        try t.appendAttrValue(t.src[run_start..t.pos]);
+                        if (t.pos > t.checked) t.checked = t.pos;
+                    }
                     const c = t.consume() orelse {
                         t.err(.eof_in_tag);
                         t.emitEof();
@@ -1937,12 +2044,16 @@ pub const Tokenizer = struct {
                 },
                 // 13.2.5.77
                 .char_ref => {
+                    // A named reference needs no temporary buffer: its
+                    // flush is the bytes of the source (`namedRef`).
+                    if (t.pos < t.src.len and isAlnum(t.src[t.pos])) {
+                        t.state = .named_char_ref;
+                        continue;
+                    }
                     t.temp.clearRetainingCapacity();
                     try t.temp.append(t.gpa, '&');
                     const c = t.consume();
-                    if (c != null and isAlnum(c.?)) {
-                        t.reconsume(.named_char_ref);
-                    } else if (c != null and c.? == '#') {
+                    if (c != null and c.? == '#') {
                         try t.temp.append(t.gpa, '#');
                         t.state = .numeric_char_ref;
                     } else {
@@ -1951,30 +2062,7 @@ pub const Tokenizer = struct {
                     }
                 },
                 // 13.2.5.78
-                .named_char_ref => {
-                    if (entities.longest(t.src[t.pos..])) |m| {
-                        const name = t.src[t.pos .. t.pos + m.len];
-                        try t.temp.appendSlice(t.gpa, name);
-                        t.pos += m.len;
-                        t.cur_len = 1;
-                        if (t.pos > t.checked) t.checked = t.pos;
-                        const semi = name[name.len - 1] == ';';
-                        const nxt: u8 = if (t.pos < t.src.len) t.src[t.pos] else 0;
-                        if (t.inAttr() and !semi and (nxt == '=' or isAlnum(nxt))) {
-                            try t.flushRef();
-                            t.state = t.return_state;
-                        } else {
-                            if (!semi) t.errAt(.missing_semicolon_after_character_reference, t.pos);
-                            t.temp.clearRetainingCapacity();
-                            try t.temp.appendSlice(t.gpa, m.text);
-                            try t.flushRef();
-                            t.state = t.return_state;
-                        }
-                    } else {
-                        try t.flushRef();
-                        t.state = .ambiguous_ampersand;
-                    }
-                },
+                .named_char_ref => try t.namedRef(),
                 // 13.2.5.79
                 .ambiguous_ampersand => {
                     const c = t.consume();

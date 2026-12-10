@@ -161,6 +161,46 @@ fn check(a: std.mem.Allocator, input: []const u8) !void {
     }
 }
 
+/// A tag of 10 to 60 attributes with names from a few letters: the
+/// attributes must be the first of each name in order, with one error
+/// for each other one, also past the size at which the tokenizer checks
+/// with a hash set.
+fn checkAttrs(a: std.mem.Allocator, r: std.Random) !void {
+    var src: std.ArrayList(u8) = .empty;
+    defer src.deinit(a);
+    var want: std.ArrayList([]const u8) = .empty;
+    defer {
+        for (want.items) |w| a.free(w);
+        want.deinit(a);
+    }
+    try src.appendSlice(a, "<a");
+    var dups: usize = 0;
+    const n = r.intRangeAtMost(usize, 10, 60);
+    for (0..n) |_| {
+        var name: [3]u8 = undefined;
+        const len = r.intRangeAtMost(usize, 1, 3);
+        for (name[0..len]) |*c| c.* = "abcX"[r.uintLessThan(usize, 4)];
+        try src.print(a, " {s}={d}", .{ name[0..len], want.items.len });
+        const low = try std.ascii.allocLowerString(a, name[0..len]);
+        for (want.items) |w| {
+            if (std.mem.eql(u8, w, low)) {
+                dups += 1;
+                a.free(low);
+                break;
+            }
+        } else try want.append(a, low);
+    }
+    try src.append(a, '>');
+    var t = tk.Tokenizer.init(a, src.items);
+    defer t.deinit();
+    const tok = try t.next();
+    if (tok.start_tag.attrs.len != want.items.len) return error.AttrCount;
+    for (tok.start_tag.attrs, want.items) |got, w| {
+        if (!std.mem.eql(u8, got.name, w)) return error.AttrName;
+    }
+    if (t.errors.items.len != dups) return error.DuplicateErrors;
+}
+
 /// The best time of 3 runs of the tokenizer on n repeats of `pat`.
 fn timeOf(a: std.mem.Allocator, io: Io, pat: []const u8, n: usize) !u64 {
     const s = try a.alloc(u8, pat.len * n);
@@ -177,6 +217,25 @@ fn timeOf(a: std.mem.Allocator, io: Io, pat: []const u8, n: usize) !u64 {
         best = @min(best, @as(u64, @intCast(t0.untilNow(io, .awake).toNanoseconds())));
     }
     return @max(best, 1);
+}
+
+/// The best time of 3 runs on a tag of `n` attributes with distinct
+/// names.
+fn distinctTime(a: std.mem.Allocator, io: Io, n: usize) !u64 {
+    var s: std.ArrayList(u8) = .empty;
+    defer s.deinit(a);
+    try s.appendSlice(a, "<a");
+    for (0..n) |k| try s.print(a, " x{d}", .{k});
+    try s.append(a, '>');
+    var best: u64 = std.math.maxInt(u64);
+    for (0..3) |_| {
+        const t0 = Io.Clock.awake.now(io);
+        var t = tk.Tokenizer.init(a, s.items);
+        defer t.deinit();
+        while (try t.next() != .eof) {}
+        best = @min(best, @as(u64, @intCast(t0.untilNow(io, .awake).toNanoseconds())));
+    }
+    return @max(1, best);
 }
 
 pub fn main(init: std.process.Init) !void {
@@ -207,6 +266,10 @@ pub fn main(init: std.process.Init) !void {
         // One seed for each input, so a failure gives its input again.
         var prng = std.Random.DefaultPrng.init(seed +% i);
         try gen(prng.random(), &buf, a);
+        checkAttrs(a, prng.random()) catch |e| {
+            std.debug.print("seed {d}: {s} in a tag of many attributes\n", .{ seed +% i, @errorName(e) });
+            std.process.exit(1);
+        };
         check(a, buf.items) catch |e| {
             std.debug.print("seed {d}: {s}\n{any}\n", .{ seed +% i, @errorName(e), buf.items });
             std.process.exit(1);
@@ -219,10 +282,26 @@ pub fn main(init: std.process.Init) !void {
         "\x00",       "&notin",     "<a b='&am", "<!-- - -- ---", "</a b=c ", "x\r\n", "\xff",
     };
     for (patterns) |p| {
-        const small = try timeOf(a, io, p, 20_000);
-        const big = try timeOf(a, io, p, 40_000);
-        if (big > small * 3 and big > 2_000_000) {
-            std.debug.print("pattern {any}: {d} ns for 20000 repeats, {d} ns for 40000\n", .{ p, small, big });
+        // A time can jump on a busy machine: a pattern fails when two
+        // measures in a row grow faster than the input.
+        for (0..2) |round| {
+            const small = try timeOf(a, io, p, 20_000);
+            const big = try timeOf(a, io, p, 40_000);
+            if (big <= small * 3 or big <= 2_000_000) break;
+            if (round == 1) {
+                std.debug.print("pattern {any}: {d} ns for 20000 repeats, {d} ns for 40000\n", .{ p, small, big });
+                std.process.exit(1);
+            }
+        }
+    }
+    // A tag of distinct attribute names: the check of duplicates must
+    // take linear time.
+    for (0..2) |round| {
+        const few = try distinctTime(a, io, 20_000);
+        const many = try distinctTime(a, io, 40_000);
+        if (many <= few * 3 or many <= 2_000_000) break;
+        if (round == 1) {
+            std.debug.print("distinct attributes: {d} ns for 20000, {d} ns for 40000\n", .{ few, many });
             std.process.exit(1);
         }
     }

@@ -93,7 +93,10 @@ Prints the speed of the HTML tokenizer (`src/html/`) in MB/s of input, the best 
 
 ```sh
 zig build html-bench -- FILE|DIR ...
+zig build html-bench -- --stress
 ```
+
+`--stress` makes documents of 1,000 to 1,000,000 tags in nine shapes (flat paragraphs, nested and closing tags, tags with attributes, one tag with many attributes, comments, character references, script data, and broken tags) and prints the MB/s and the time of a tag. It fails when the time of a tag at 1,000,000 tags is more than 3 times that at 10,000.
 
 On the 1,204 pages of the site (54.6 MB), x86-64 with AVX2:
 

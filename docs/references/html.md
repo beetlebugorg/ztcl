@@ -8,7 +8,7 @@ HTML Living Standard, by WHATWG, chapter 13.2 "Parsing HTML documents", https://
 
 ## The named character references
 
-The HTML Standard, section 13.5, https://html.spec.whatwg.org/multipage/named-characters.html, and its file https://html.spec.whatwg.org/entities.json. **License:** CC BY 4.0. **What ztcl takes:** the names and the code points. `tools/gen/html-entities.tcl` reads `entities.json` and writes `src/html/entities.zig`: all 2,231 names, with their `;` when they have one, without the `&`, in sorted order.
+The HTML Standard, section 13.5, https://html.spec.whatwg.org/multipage/named-characters.html, and its file https://html.spec.whatwg.org/entities.json. **License:** CC BY 4.0. **What ztcl takes:** the names and the code points. `tools/gen/html-entities.tcl` reads `entities.json` and writes `src/html/entity_table.zig`: all 2,231 names, with their `;` when they have one, without the `&`, in sorted order.
 
 ## html5lib-tests
 

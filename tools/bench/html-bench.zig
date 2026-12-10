@@ -5,9 +5,15 @@
 //! input.
 //!
 //!   zig build html-bench -- FILE|DIR ...
+//!   zig build html-bench -- --stress
 //!
 //! A directory gives each .html file under it, joined as one input of
 //! one tokenizer for each file.
+//!
+//! --stress makes documents of 1,000 to 1,000,000 tags in the shapes of
+//! `shapes` and prints the speed and the time of each tag. The time of
+//! a tag must stay the same as the count grows: a shape whose time of a
+//! tag at 1,000,000 tags is more than 3 times that at 10,000 fails.
 //!
 //! SPDX-License-Identifier: BSD-2-Clause
 
@@ -73,10 +79,62 @@ fn addFile(a: std.mem.Allocator, io: Io, files: *std.ArrayList([]const u8), dir:
     try files.append(a, try dir.readFileAlloc(io, path, a, .unlimited));
 }
 
+/// The shapes of --stress: the text of one tag, repeated, with a head
+/// before the repeats and a tail after them.
+const Shape = struct { name: []const u8, head: []const u8 = "", unit: []const u8, tail: []const u8 = "" };
+
+const shapes = [_]Shape{
+    .{ .name = "flat", .unit = "<p class=\"note\" id=x>Some text &amp; more.</p>\n" },
+    .{ .name = "nested", .unit = "<div><span>" },
+    .{ .name = "close", .unit = "</span></div>" },
+    .{ .name = "attrs", .unit = "<a href=\"/x\" class=a id=b title='t' data-x=1 data-y=2 hidden>" },
+    .{ .name = "one tag", .head = "<a", .unit = " d=1", .tail = ">" },
+    .{ .name = "comments", .unit = "<!-- a comment -->" },
+    .{ .name = "entities", .unit = "&amp;&lt;&#x41;&notin;" },
+    .{ .name = "script", .head = "<script>", .unit = "if (a < b && c) { x = '</'; }\n", .tail = "</script>" },
+    .{ .name = "bogus", .unit = "<a <b </ <! <? =" },
+};
+
+fn stressOne(a: std.mem.Allocator, io: Io, sh: Shape, n: usize) !struct { mbs: f64, ns: f64 } {
+    var s: std.ArrayList(u8) = .empty;
+    defer s.deinit(a);
+    try s.ensureTotalCapacity(a, sh.head.len + n * sh.unit.len + sh.tail.len);
+    s.appendSliceAssumeCapacity(sh.head);
+    for (0..n) |_| s.appendSliceAssumeCapacity(sh.unit);
+    s.appendSliceAssumeCapacity(sh.tail);
+    var best: u64 = std.math.maxInt(u64);
+    for (0..3) |_| {
+        const t0 = Io.Clock.awake.now(io);
+        _ = try tokenize(a, &.{s.items}, true);
+        best = @min(best, @as(u64, @intCast(t0.untilNow(io, .awake).toNanoseconds())));
+    }
+    const ns: f64 = @floatFromInt(@max(best, 1));
+    return .{ .mbs = @as(f64, @floatFromInt(s.items.len)) / (ns / 1e9) / 1e6, .ns = ns / @as(f64, @floatFromInt(n)) };
+}
+
+fn stress(a: std.mem.Allocator, io: Io) !void {
+    var bad = false;
+    std.debug.print("shape\ttags\tMB/s\tns/tag\n", .{});
+    for (shapes) |sh| {
+        var at_10k: f64 = 0;
+        for ([_]usize{ 1_000, 10_000, 100_000, 1_000_000 }) |n| {
+            const r = try stressOne(a, io, sh, n);
+            std.debug.print("{s}\t{d}\t{d:.1}\t{d:.1}\n", .{ sh.name, n, r.mbs, r.ns });
+            if (n == 10_000) at_10k = r.ns;
+            if (n == 1_000_000 and r.ns > 3 * at_10k) {
+                std.debug.print("{s}: {d:.1} ns a tag at 1000000 tags, {d:.1} at 10000\n", .{ sh.name, r.ns, at_10k });
+                bad = true;
+            }
+        }
+    }
+    if (bad) std.process.exit(1);
+}
+
 pub fn main(init: std.process.Init) !void {
     const io = init.io;
     const a = init.gpa;
     const args = try init.minimal.args.toSlice(init.arena.allocator());
+    if (args.len == 2 and std.mem.eql(u8, args[1], "--stress")) return stress(a, io);
     var files: std.ArrayList([]const u8) = .empty;
     for (args[1..]) |path| {
         var d = Io.Dir.cwd().openDir(io, path, .{ .iterate = true }) catch {
