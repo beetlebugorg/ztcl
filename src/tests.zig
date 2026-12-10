@@ -5270,4 +5270,6 @@ test "a name with three leading colons is the global variable without the first 
     try std.testing.expectEqualStrings("0", try evalStr(&it, "info exists :v"));
     _ = try it.eval("proc p {} { global :w; set :w 2 }; p");
     try std.testing.expectEqualStrings("0", try evalStr(&it, "info exists w"));
+    try std.testing.expectEqualStrings("2", try evalStr(&it, "proc r {} {global :w; set :w}; r"));
+    _ = try it.eval("proc q {} {global {}}; q");
 }
