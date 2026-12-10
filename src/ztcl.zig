@@ -71,6 +71,12 @@ pub const text = @import("text/seg.zig");
 /// The Markdown reader (src/markdown/), for tools/test/markdown-spec.zig and
 /// tools/fuzz/markdown-fuzz.zig.
 pub const markdown = @import("markdown/markdown.zig");
+/// The PDF reader of `ztcl::pdf` (src/pdf/).
+pub const pdf = @import("pdf");
+/// The PDF writer of `ztcl::pdf` (src/typeset/pdf.zig): pages of
+/// vectors, embedded subsets of TrueType fonts, and images. `ztk` writes
+/// the PDF export of a canvas with it.
+pub const pdf_writer = @import("typeset/pdf.zig");
 pub const notify = @import("notify.zig");
 pub const watch = @import("watch.zig");
 pub const appdata = @import("appdata.zig");

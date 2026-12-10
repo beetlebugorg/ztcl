@@ -1,0 +1,1 @@
+- **The Zig module exports the PDF reader and writer:** `@import("ztcl").pdf` is the reader of `ztcl::pdf`, and `@import("ztcl").pdf_writer` is its writer: pages of vectors, embedded subsets of TrueType fonts, and images. ztk uses the writer for the PDF export of a canvas (ztk#1228).
