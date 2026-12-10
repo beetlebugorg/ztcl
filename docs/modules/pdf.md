@@ -49,7 +49,7 @@ Each command links to its page in the command reference, with each option, the e
 | Command | Description |
 |---|---|
 | [`ztcl::pdf create ?-compress BOOLEAN?`](https://beetlebug.org/ztcl/reference/ztcl-pdf/create/) | Makes a new empty document and gives its handle. |
-| [`ztcl::pdf font DOC BYTES`](https://beetlebug.org/ztcl/reference/ztcl-pdf/font/) | Adds a TrueType font to a document and gives its number. |
+| [`ztcl::pdf font DOC BYTES ?-axes LIST?`](https://beetlebug.org/ztcl/reference/ztcl-pdf/font/) | Adds a TrueType font to a document and gives its number. |
 | [`ztcl::pdf page DOC ?WIDTH HEIGHT?`](https://beetlebug.org/ztcl/reference/ztcl-pdf/page/) | Adds a page to a document and gives its number. |
 | [`ztcl::pdf text DOC PAGE FONT SIZE X Y STRING ?-color RGB? ?-ligatures BOOLEAN?`](https://beetlebug.org/ztcl/reference/ztcl-pdf/text/) | Shows a line of text on a page and gives its width. |
 | [`ztcl::pdf measure DOC FONT SIZE STRING`](https://beetlebug.org/ztcl/reference/ztcl-pdf/measure/) | Gives the width of a string in a font of a document. |

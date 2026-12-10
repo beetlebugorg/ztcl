@@ -32,6 +32,12 @@ The OpenType specification (Microsoft and Adobe), for the tables `cmap`, `head`,
 
 The subset of a font (`src/typeset/subset.zig`) keeps the glyph numbers and empties the glyphs that the document does not use, as ISO 32000-2 permits for a font of a CIDFontType2 with the identity map.
 
+## Variable fonts
+
+The OpenType specification, the chapter "OpenType font variations overview" and the tables `fvar`, `avar`, and `gvar`: the normalized coordinates, the scalar of a tuple, the packed point numbers and deltas, the inferred deltas of the points that a tuple does not list, and the phantom points. `src/typeset/vary.zig` makes a static instance with these rules. The instancer of fontTools (`fontTools.varLib.instancer`, MIT license) was the reference for a check of the output on two variable fonts, and for the values of the tests; no code comes from it. Like it, ztcl rounds the normalized coordinates to F2Dot14 after the map of avar and not before.
+
+`src/typeset/data/vary-test.ttf` is a font of four glyphs of our own, made for the tests with the FontBuilder of fontTools.
+
 ## The fonts of the book
 
 `book/fonts/` has three families of Adobe, from the static TrueType files that Google Fonts serves (downloaded on 2026-11-27):
