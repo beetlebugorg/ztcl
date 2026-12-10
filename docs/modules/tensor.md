@@ -63,8 +63,8 @@ ztcl::tensor scatter TENSOR INDEX ROWS
 ztcl::tensor window X W
 ztcl::tensor unwindow G W
 ztcl::tensor attention Q K V SCALE
-ztcl::tensor causal Q K V ?-spans LENGTHS?
-ztcl::tensor causalgrad Q K V G ?-spans LENGTHS?
+ztcl::tensor causal Q K V ?-spans LENGTHS? ?-stats?
+ztcl::tensor causalgrad Q K V G ?-spans LENGTHS? ?-out O -stats L?
 ztcl::tensor rmsnorm X W EPS
 ztcl::tensor layernorm X W B EPS
 ztcl::tensor l2norm X ?EPS?
@@ -141,8 +141,8 @@ Each command links to its page in the command reference, with each option, the e
 | [`ztcl::tensor matmul A B`](https://beetlebug.org/ztcl/reference/ztcl-tensor/matmul/) | Gives the matrix product of two matrices. |
 | [`ztcl::tensor linear X W`](https://beetlebug.org/ztcl/reference/ztcl-tensor/linear/) | Gives the product of a matrix and the transpose of another. |
 | [`ztcl::tensor attention Q K V SCALE`](https://beetlebug.org/ztcl/reference/ztcl-tensor/attention/) | Gives the attention of one query row of each head over a key-value cache. |
-| [`ztcl::tensor causal Q K V ?-spans LENGTHS?`](https://beetlebug.org/ztcl/reference/ztcl-tensor/causal/) | Gives the causal self-attention of one head, with no table of n by n. |
-| [`ztcl::tensor causalgrad Q K V G ?-spans LENGTHS?`](https://beetlebug.org/ztcl/reference/ztcl-tensor/causalgrad/) | Gives the gradients of causal for the gradient of its output. |
+| [`ztcl::tensor causal Q K V ?-spans LENGTHS? ?-stats?`](https://beetlebug.org/ztcl/reference/ztcl-tensor/causal/) | Gives the causal self-attention of one head, with no table of n by n. |
+| [`ztcl::tensor causalgrad Q K V G ?-spans LENGTHS? ?-out O -stats L?`](https://beetlebug.org/ztcl/reference/ztcl-tensor/causalgrad/) | Gives the gradients of causal for the gradient of its output. |
 | [`ztcl::tensor rmsnorm X W EPS`](https://beetlebug.org/ztcl/reference/ztcl-tensor/rmsnorm/) | Gives the root-mean-square norm of each row, times a weight row. |
 | [`ztcl::tensor layernorm X W B EPS`](https://beetlebug.org/ztcl/reference/ztcl-tensor/layernorm/) | Gives the layer norm of each row, times a weight row, plus a bias row. |
 | [`ztcl::tensor l2norm X ?EPS?`](https://beetlebug.org/ztcl/reference/ztcl-tensor/l2norm/) | Gives each row over its length. |
@@ -283,7 +283,7 @@ for {set step 0} {$step < 100} {incr step} {
 ```
 
 - **The tape.** `tape` gives a command. `$t param` and `$t const` make the leaf nodes, and each op of the tape (`$t matmul`, `$t relu`, `$t xent`, ...) records a node. `$t backward LOSS` walks the nodes from the last to the first. The [reference](../reference/ztcl-tensor.tcl) lists the ops.
-- **Attention.** `$t causal Q K V ?-spans LENGTHS?` is the causal self-attention of one head. A model with H heads uses one `causal` for each head, each with its own weights. With `-spans`, the rows of a batch of examples, stacked, are one node, and each example reads only its own rows. On the CPU the node is the command `causal`, with no table of n by n, and its backward is `causalgrad`: the bits are those of the steps of linear, mul, add, softmax, and matmul, which the other devices still use.
+- **Attention.** `$t causal Q K V ?-spans LENGTHS?` is the causal self-attention of one head. A model with H heads uses one `causal` for each head, each with its own weights. With `-spans`, the rows of a batch of examples, stacked, are one node, and each example reads only its own rows. On the CPU the node is the command `causal`, with no table of n by n, and its backward is `causalgrad`: the bits are those of the steps of linear, mul, add, softmax, and matmul, which Metal and other shapes still use. On CUDA, for f32 and a head width of 32, 64, or 128, the node is a fused kernel within 2e-6 of the CPU.
 - **The losses.** `xent` is the cross-entropy of the softmax of each row, in one node, with optional weights for each row (for example a mask). `infonce` is the contrastive loss with in-batch negatives. `mse` is the mean square error, and `cosine` the cosine of each pair of rows.
 - **The optimizers.** `optimizer` makes the state of SGD with momentum, Adam, or AdamW, and `update` steps a dict of parameters. `adam` and `sgd` are the native kernels of one tensor, and `clip` scales a dict of gradients to a largest norm.
 - **A convolution.** `window` puts each run of W rows side by side, so a convolution over the rows of a sequence is one `matmul`. Its gradient is `unwindow`.

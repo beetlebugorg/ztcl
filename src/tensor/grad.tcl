@@ -636,8 +636,10 @@ proc ::ztcl::tensor::tape::b_xent {T i g} {
 #
 # On the CPU it is one node of the command `causal`, and its backward is
 # `causalgrad`: the same bits as the steps below, with no n by n table.
-# Elsewhere each step is a node of the tape (linear, mul, add, softmax,
-# matmul), and their rules give the gradients.
+# On a GPU with a kernel for the shapes (CUDA, f32, a width of 32, 64, or
+# 128) it is one node too, within the bounds of the steps. Elsewhere each
+# step is a node of the tape (linear, mul, add, softmax, matmul), and
+# their rules give the gradients.
 proc ::ztcl::tensor::tape::m_causal {T q k v args} {
     set qv [v $T $q]
     lassign [shape $qv] n d
@@ -653,6 +655,15 @@ proc ::ztcl::tensor::tape::m_causal {T q k v args} {
     }
     if {[device $qv] eq "cpu"} {
         return [push $T causal [causal $qv [v $T $k] [v $T $v] -spans $spans] [list $q $k $v] [list $spans]]
+    }
+    # A GPU with a kernel keeps the statistics of each row for the
+    # backward. Without one (ZTCL TENSOR NOKERNEL), the steps run.
+    if {![catch {causal $qv [v $T $k] [v $T $v] -spans $spans -stats} r opts]} {
+        lassign $r o st
+        return [push $T causal $o [list $q $k $v] [list $spans $st]]
+    }
+    if {[dict get $opts -errorcode] ne {ZTCL TENSOR NOKERNEL}} {
+        return -options $opts $r
     }
     if {[llength $spans] == 1 && [lindex $spans 0] == $n} {
         return [causalSteps $T $q $k $v]
@@ -674,7 +685,10 @@ proc ::ztcl::tensor::tape::m_causal {T q k v args} {
 proc ::ztcl::tensor::tape::b_causal {T i g} {
     namespace upvar $T A A X X R R
     lassign $A($i) q k v
-    lassign [causalgrad [v $T $q] [v $T $k] [v $T $v] $g -spans [lindex $X($i) 0]] dq dk dv
+    namespace upvar $T V V
+    set extra {}
+    if {[llength $X($i)] > 1} { set extra [list -out $V($i) -stats [lindex $X($i) 1]] }
+    lassign [causalgrad [v $T $q] [v $T $k] [v $T $v] $g -spans [lindex $X($i) 0] {*}$extra] dq dk dv
     if {$R($v)} { acc $T $v $dv }
     if {$R($q)} { acc $T $q $dq }
     if {$R($k)} { acc $T $k $dk }

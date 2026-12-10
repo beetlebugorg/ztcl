@@ -1016,6 +1016,42 @@ test "a tape trains a causal transformer on the gpu as on the cpu" {
     }, 1 << 30, null);
 }
 
+test "causal and causalgrad on the gpu agree with the cpu" {
+    if (!try haveGpu()) return;
+    // CUDA: within 2e-6 of the largest output; Metal: the steps, NOKERNEL.
+    try evalGpu(&.{
+        .{
+            \\set out {}
+            \\foreach {d spans} {32 {5} 64 {1 64 65 200} 128 {33 300 7}} {
+            \\    set n [tcl::mathop::+ {*}$spans]
+            \\    foreach {nm s} {q 1 k 2 v 3 g 4} { set $nm [randn [list $n $d] -seed [expr {$s + $n}]] }
+            \\    set o [causal $q $k $v -spans $spans]
+            \\    set cg [causalgrad $q $k $v $g -spans $spans]
+            \\    if {[catch {causal [to gpu $q] [to gpu $k] [to gpu $v] -spans $spans -stats} r opts]} {
+            \\        lappend out [lindex [dict get $opts -errorcode] end]
+            \\        continue
+            \\    }
+            \\    lassign $r go gs
+            \\    set gg [causalgrad [to gpu $q] [to gpu $k] [to gpu $v] [to gpu $g] -spans $spans -out $go -stats $gs]
+            \\    foreach a [list $o {*}$cg] b [list $go {*}$gg] {
+            \\        set m [item [max [abs $a]]]
+            \\        lappend out [expr {[item [max [abs [sub [to cpu $b] $a]]]] <= 2e-6 * $m}]
+            \\    }
+            \\}
+            \\expr {[lsort -unique $out] in {1 NOKERNEL}}
+            ,
+            "1",
+        },
+        .{
+            \\set x [randn {3600 256} -seed 3]
+            \\set y [randn {7 5 3} -seed 4]
+            \\list [equal [sumto $x {256}] [to cpu [sumto [to gpu $x] {256}]]] [equal [sumto $y {5 3}] [to cpu [sumto [to gpu $y] {5 3}]]]
+            ,
+            "1 1",
+        },
+    }, 1 << 30, null);
+}
+
 test "ztcl::train trains on the gpu as on the cpu" {
     if (!try haveGpu()) return;
     try evalGpu(&.{
