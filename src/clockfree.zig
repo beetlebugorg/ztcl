@@ -123,7 +123,7 @@ const zones = [_]Word{
 };
 
 /// The military zone of a letter, with HOUR(100) added as Tcl marks it.
-fn military(c: u8) ?i64 {
+pub fn military(c: u8) ?i64 {
     const h: i64 = switch (c) {
         'a'...'i' => -@as(i64, c - 'a' + 1),
         'k'...'m' => -@as(i64, c - 'k' + 10),
@@ -525,7 +525,7 @@ const Parser = struct {
                 } else if (isUnit(n2)) {
                     p.relUnits(sign *% n1.v, 2);
                 } else {
-                    p.timezone = -%(sign *% (@rem(n1.v, 100) +% @divTrunc(n1.v, 100) *% 60));
+                    p.timezone = -%(sign *% (if (n1.v < 100) n1.v *% 60 else @rem(n1.v, 100) +% @divTrunc(n1.v, 100) *% 60));
                     p.dst_mode = 1;
                     p.i += 2;
                     p.have_zone += 1;
