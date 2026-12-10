@@ -52,6 +52,7 @@ test {
     _ = type1;
     _ = @import("function.zig");
     _ = @import("shading.zig");
+    _ = @import("optional.zig");
     _ = write;
     _ = edit;
     _ = labels;

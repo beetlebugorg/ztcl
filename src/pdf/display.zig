@@ -36,6 +36,12 @@
 //! viewer repeats it. The items of a mask or of a cell do not show by
 //! themselves. The transfer function (`TR`) of a soft mask is not used.
 //!
+//! Optional content (optional.zig) that is off in the default
+//! configuration of the document gives no items: the marked content of
+//! `/OC ... BDC` to its `EMC`, a form or an image with `/OC`, and an
+//! annotation with `/OC`. The operators in it still change the graphics
+//! state.
+//!
 //! A glyph is its code, its font, and its matrix (the text matrix times
 //! the font size, the scale, the rise, and the matrix of the content),
 //! with its outline in the space of the page from the font program of
@@ -52,6 +58,7 @@ const glyph = @import("glyph.zig");
 const pen = @import("pen.zig");
 const function = @import("function.zig");
 pub const shading = @import("shading.zig");
+const optional = @import("optional.zig");
 const Document = @import("doc.zig").Document;
 const Object = obj.Object;
 const Dict = obj.Dict;
@@ -324,6 +331,10 @@ const Ctx = struct {
     /// The graphics state of the content that runs, for the group and
     /// the soft mask of each item.
     gs: ?*const Gs = null,
+    /// The default configuration of optional content, and the count of
+    /// the marked content that it hides around the operator that runs.
+    oc: optional.Config = .{},
+    hidden: u32 = 0,
     ops: usize = 0,
     segs: usize = 0,
     font_cache: *std.AutoHashMapUnmanaged(u32, *fonts.Font),
@@ -522,6 +533,7 @@ fn setDash(c: *Ctx, gs: *Gs, arr: Object, phase: Object) Error!void {
 const Made = struct { num: u32, m: M, kind: GroupKind, rgb: [3]f32, group: u32 };
 
 fn add(c: *Ctx, kind: Kind, paint: Paint, clip: u32) Error!void {
+    if (c.hidden > 0) return;
     if (c.items.items.len >= max_items) return error.TooLarge;
     const g = c.gs orelse &Gs{};
     try c.items.append(c.a, .{ .kind = kind, .paint = paint, .clip = clip, .group = g.group, .smask = g.smask });
@@ -613,6 +625,10 @@ fn softMask(c: *Ctx, sd: Dict, ctm: M, depth: usize) Error!u32 {
     const g = try addGroup(c, .{ .kind = kind, .parent = 0, .isolated = true, .backdrop = bd });
     key.group = g;
     if (go == .ref) try c.made.append(c.a, key);
+    // A mask keeps its items in hidden content, for its use after it.
+    const hidden = c.hidden;
+    c.hidden = 0;
+    defer c.hidden = hidden;
     try xobjectOf(c, null, .{ .ctm = ctm, .group = g }, go, depth, false);
     return g;
 }
@@ -675,6 +691,9 @@ fn tilingCell(c: *Ctx, res: ?Dict, gs: Gs, pref: Object, m: M, depth: usize) Err
     const fr = c.d.resolve(sd.get("Resources") orelse Object.null);
     try c.forms.append(c.a, if (pref == .ref) pref.ref.num else std.math.maxInt(u32));
     defer _ = c.forms.pop();
+    const hidden = c.hidden;
+    c.hidden = 0;
+    defer c.hidden = hidden;
     try run(c, data, if (fr == .dict) fr.dict else res, cg, depth + 1);
     return g;
 }
@@ -693,6 +712,12 @@ fn run(c: *Ctx, data: []const u8, res: ?Dict, gs0: Gs, depth: usize) Error!void 
     const outer = c.gs;
     c.gs = &gs;
     defer c.gs = outer;
+    // The marked content of this stream, true for each that hides; the
+    // ones left open at the end close with it.
+    var marks: std.ArrayList(bool) = .empty;
+    defer for (marks.items) |h| {
+        if (h) c.hidden -= 1;
+    };
     var tm: M = identity;
     var tlm: M = identity;
     var path: std.ArrayList(Seg) = .empty;
@@ -883,6 +908,17 @@ fn run(c: *Ctx, data: []const u8, res: ?Dict, gs0: Gs, depth: usize) Error!void 
             'B' => if (std.mem.eql(u8, n, "BT")) {
                 tm = identity;
                 tlm = identity;
+            } else if (std.mem.eql(u8, n, "BMC") or std.mem.eql(u8, n, "BDC")) {
+                // Optional content (8.11.3.2): `/OC /name BDC` hides
+                // what it holds when its group is off.
+                var hide = false;
+                if (n[1] == 'D' and args.len >= 2 and args[args.len - 2].isName("OC")) {
+                    const p = args[args.len - 1];
+                    const po: ?Object = if (p == .name) resource(c, res, "Properties", p.name) else p;
+                    if (po) |o| hide = !c.oc.visible(c.d, o);
+                }
+                try marks.append(c.a, hide);
+                if (hide) c.hidden += 1;
             } else if (std.mem.eql(u8, n, "BI")) {
                 if (args.len >= 1 and args[args.len - 1] == .dict) {
                     const dd = args[args.len - 1].dict;
@@ -959,6 +995,11 @@ fn run(c: *Ctx, data: []const u8, res: ?Dict, gs0: Gs, depth: usize) Error!void 
                 tm = tlm;
                 if (args.len >= 1 and args[args.len - 1] == .string) try show(c, &gs, &tm, args[args.len - 1].string);
             },
+            'E' => if (std.mem.eql(u8, n, "EMC")) {
+                if (marks.pop()) |h| if (h) {
+                    c.hidden -= 1;
+                };
+            },
             'D' => if (std.mem.eql(u8, n, "Do") and args.len >= 1 and args[args.len - 1] == .name) {
                 try xobject(c, res, gs, args[args.len - 1].name, depth);
             },
@@ -998,6 +1039,7 @@ fn xobjectOf(c: *Ctx, res: ?Dict, gs: Gs, fo: Object, depth: usize, as_group: bo
     const x = c.d.resolve(fo);
     if (x != .stream) return;
     const sd = x.stream.dict;
+    if (sd.get("OC")) |oc| if (!c.oc.visible(c.d, oc)) return;
     const st = c.d.resolve(sd.get("Subtype") orelse Object.null);
     if (st.isName("Image")) {
         const w = c.d.resolve(sd.get("Width") orelse Object.null).number() orelse 0;
@@ -1132,6 +1174,7 @@ fn annotations(c: *Ctx, pd: Dict) Error!void {
         const flags: i64 = @intFromFloat(fl);
         // Invisible, hidden, or no view.
         if (flags & (1 | 2 | 32) != 0) continue;
+        if (ad.get("OC")) |oc| if (!c.oc.visible(c.d, oc)) continue;
         const ap = c.d.resolve(ad.get("AP") orelse continue);
         if (ap != .dict) continue;
         // The appearance, by its reference when it has one, so that a
@@ -1185,7 +1228,7 @@ pub fn page(d: *Document, a: std.mem.Allocator, index: usize, cache: *std.AutoHa
     const pages = d.pageList() catch return .{ .items = &.{}, .clips = &.{} };
     if (index >= pages.len) return .{ .items = &.{}, .clips = &.{} };
     const p = pages[index];
-    var c: Ctx = .{ .d = d, .a = a, .font_cache = cache };
+    var c: Ctx = .{ .d = d, .a = a, .font_cache = cache, .oc = try optional.Config.load(d, a) };
     const data = try pageContent(d, a, p.dict);
     const ro = if (p.resources) |r| d.resolve(r) else Object.null;
     try run(&c, data, if (ro == .dict) ro.dict else null, .{}, 0);
@@ -1452,4 +1495,36 @@ test "soft masks, transparency groups, and tiling patterns (#1993)" {
     // pattern with the same color is the same cell.
     try testing.expectEqual(@as(u32, 1), l.items[7].smask);
     try testing.expectEqual(@as(u32, 3), l.items[8].kind.pattern);
+}
+
+test "optional content of the default configuration (#1993)" {
+    var arena = std.heap.ArenaAllocator.init(testing.allocator);
+    defer arena.deinit();
+    const a = arena.allocator();
+    const body = "/OC /A BDC 0 0 1 1 re f EMC /OC /B BDC 0 0 2 2 re f /OC /A BDC 0 0 3 3 re f EMC EMC /OC /M BDC 0 0 4 4 re f EMC /OC /V BDC 0 0 5 5 re f EMC /Fo Do /Span BMC 0 0 6 6 re f EMC /OC /B BDC /GS1 gs EMC /GS1 gs 0 0 8 8 re f /OC /B BDC";
+    const data = try pdfOf(a, &.{
+        .{ .dict = "<< /Type /Catalog /Pages 2 0 R /OCProperties << /OCGs [5 0 R 6 0 R] /D << /OFF [6 0 R] >> >> >>" },
+        .{ .dict = "<< /Type /Pages /Kids [3 0 R] /Count 1 >>" },
+        .{ .dict = "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 300 300] /Contents 4 0 R /Resources << /Properties << /A 5 0 R /B 6 0 R /M 7 0 R /V 8 0 R >> /XObject << /Fo 9 0 R >> /ExtGState << /GS1 << /SMask << /S /Alpha /G 10 0 R >> >> >> >> >>" },
+        .{ .dict = "", .data = body },
+        .{ .dict = "<< /Type /OCG /Name (on) >>" },
+        .{ .dict = "<< /Type /OCG /Name (off) >>" },
+        .{ .dict = "<< /Type /OCMD /OCGs [5 0 R 6 0 R] /P /AllOn >>" },
+        .{ .dict = "<< /Type /OCMD /OCGs 6 0 R /VE [/Or 6 0 R [/Not 6 0 R]] >>" },
+        .{ .dict = "/Type /XObject /Subtype /Form /BBox [0 0 50 50] /OC 6 0 R", .data = "0 0 7 7 re f" },
+        .{ .dict = "/Type /XObject /Subtype /Form /BBox [0 0 50 50]", .data = "0 0 9 9 re f" },
+    });
+    const d = try Document.open(testing.allocator, data, .{});
+    defer d.deinit();
+    var cache: std.AutoHashMapUnmanaged(u32, *fonts.Font) = .empty;
+    const l = try page(d, d.arena(), 0, &cache, false);
+    // The group on, the expression on, and plain marked content show;
+    // the group off, what it holds, AllOn of on and off, and the form of
+    // the group off do not.
+    // A mask made in hidden content keeps its square for its use after it.
+    try testing.expectEqual(@as(usize, 5), l.items.len);
+    const want = [_]f64{ 1, 5, 6, 9, 8 };
+    for (l.items, want) |it, w| try testing.expectEqual(w, it.kind.fill.path[1].line[0]);
+    try testing.expectEqual(@as(u32, 1), l.items[3].group);
+    try testing.expectEqual(@as(u32, 1), l.items[4].smask);
 }
