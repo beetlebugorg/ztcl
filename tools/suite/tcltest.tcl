@@ -176,6 +176,12 @@ proc tcltest::test {name desc args} {
         tt_skip hang:[dict get $tt_hangs($tt_host) $name] $name
         return
     }
+    # Tests filename-11.17.7 and 11.17.8 make a link, which the jail
+    # forbids. Their cleanup never runs, and the folder "nonexistent"
+    # stays in globTest. Remove it before the next glob test.
+    if {$name eq "filename-11.18"} {
+        catch {file delete -force [file join globTest nonexistent]}
+    }
     set constraints {}
     set setup {}
     set cleanup {}

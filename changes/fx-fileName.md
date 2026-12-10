@@ -1,0 +1,1 @@
+- **Suite shim** (fx/fileName): the stand-in for `tcltest` removes the folder that the blocked link tests of `fileName.test` leave in `globTest`, so the glob tests 11.18 to 14.15 run on a clean tree.
