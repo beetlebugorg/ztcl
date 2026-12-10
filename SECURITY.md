@@ -34,7 +34,7 @@ The embedder turns on each capability by name: `--allow NAME,NAME` in the `ztcl`
 
 ## Capabilities
 
-Each capability is off in a new interpreter, in the library, in the WebAssembly build, and in the `ztcl` program. A child interpreter never has more capabilities than its parent. The names are the names of `--allow` and of `Interp.Capability` (`src/interp.zig`). The docs build checks that this table has each name of that enum.
+Each capability is off in a new interpreter, in the library, in the WebAssembly build, and in the `ztcl` program. A child interpreter never has more capabilities than its parent. A safe child has the commands of the capabilities of its parent as hidden commands, as in Tcl; `interp expose` gives one to it. The property test `captree` (`src/captree_tests.zig`) checks the rule on random trees of interpreters: `zig build captree -Dcaptree-seeds=N`. The names are the names of `--allow` and of `Interp.Capability` (`src/interp.zig`). The docs build checks that this table has each name of that enum.
 
 | Capability | What it adds | Default |
 |---|---|---|
