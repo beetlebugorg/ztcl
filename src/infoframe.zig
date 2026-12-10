@@ -88,6 +88,10 @@ pub fn enter(it: *Interp, lv: *Level, s: *Script) void {
         it.next_site = null;
         lv.within = it.next_within;
         it.next_within = "";
+        if (s.part_of) |c| {
+            lv.site = c;
+            lv.within = s.text;
+        }
         lv.file = if (s.origin == .file) it.script_name else "";
     }
     it.levels = lv;

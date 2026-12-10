@@ -1,0 +1,1 @@
+- **`info frame` places the words of `{*}`.** The test file `info.test` passes 13 more tests. A quoted word after `{*}` that has no escape keeps its place in the source, as a braced word does. A literal word after `{*}` is parsed on each call, so its items keep that place. A command with two such scripts, such as `for`, finds the place of each.

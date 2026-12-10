@@ -117,6 +117,9 @@ pub const Script = struct {
     /// level: 0 for none yet.
     inline_rule: u8 = 0,
     owner: ?*Cmd = null,
+    /// The command whose `{*}` word has this script as a part: `scriptOf`
+    /// sets it, as a command with two such scripts runs them in turn.
+    part_of: ?*Cmd = null,
     /// The text of the parse.
     text: []const u8 = "",
 
@@ -368,6 +371,8 @@ pub const Parser = struct {
             return .{ .expand = expand, .kind = .{ .lit = literal(text) } };
         }
         var parts: Parts = .{ .a = p.a };
+        var quoted_start: usize = 0;
+        var quoted_end: usize = 0;
         if (c == '"') {
             // Rule 4: double quotes group, with substitution.
             const quote = p.pos;
@@ -377,6 +382,8 @@ pub const Parser = struct {
                 p.term = quote;
                 return p.fail("missing \"");
             }
+            quoted_start = quote + 1;
+            quoted_end = p.pos;
             p.pos += 1;
             if (!p.wordEnd(bracket)) {
                 p.term = p.pos;
@@ -388,7 +395,14 @@ pub const Parser = struct {
         const list = try parts.finish();
         if (list.len == 0) return .{ .expand = expand, .kind = .{ .lit = Value.empty } };
         if (list.len == 1) {
-            if (list[0] == .lit) return .{ .expand = expand, .kind = .{ .lit = literal(list[0].lit) } };
+            if (list[0] == .lit) {
+                // A quoted word of `{*}` with no escape is the text of the
+                // source, as a braced word is, so its parts keep their
+                // place (`infoframe.zig`).
+                var text = list[0].lit;
+                if (expand and quoted_end > quoted_start and quoted_end - quoted_start == text.len) text = p.src[quoted_start..quoted_end];
+                return .{ .expand = expand, .kind = .{ .lit = literal(text) } };
+            }
             return .{ .expand = expand, .kind = .{ .single = list[0] } };
         }
         return .{ .expand = expand, .kind = .{ .multi = list } };
