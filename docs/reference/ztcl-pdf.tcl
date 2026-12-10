@@ -1261,9 +1261,11 @@ command ztcl::pdf {
             - `image`: `matrix`, the transform of the unit square of the image to the page; `width` and `height` in pixels; `object`, the reference of the image for `get` and `stream`, empty for an inline image; and `mask`, 1 for an image mask, which paints its color.
             - `glyph`: `font`, the name of the font with no subset tag; `object`, the reference of the font dictionary; `code`, the code of the glyph in the font; `text`, its text; `matrix`, the transform of a glyph of size 1 to the page; `mode`, the render mode of `Tr` (0 fills, 1 strokes, 2 does both, and 4 to 6 also clip); and `path`, the outline of the glyph on the page as SVG path data, from the TrueType, CFF, or Type 1 program of the font, or empty for a font with no program in the file.
 
+            - `shading`: `kind` (`function`, `axial`, `radial`, `triangles`, or `patches`), `matrix` (the space of the shading to the page), and `background` (a color, or empty). An axial or a radial shading has `coords` (`x0 y0 x1 y1`, or `x0 y0 r0 x1 y1 r1` of two circles), `extend` (two booleans for the ends), and `stops`, a list of t from 0 to 1 and its color. A function shading has `domain` (`x0 x1 y0 y1`) and `grid`, 16 rows of 16 colors from y0. A mesh has `triangles`, each the 6 numbers of its corners on the page and their 3 colors, or `patches`, each the 32 numbers of its 4 by 4 points on the page, row by row, and the colors of the corners p00, p03, p33, and p30. `sh` gives a shading in the current clip, and a fill with a shading pattern gives a clip of its path with the shading in it.
+
             Each clip is a dict with `parent` (the clip around it, from 1, or 0 for none), `path`, and `rule`. An item shows only inside its clip and each parent of it. A form clips to its box.
 
-            The colors of DeviceGray, DeviceRGB, DeviceCMYK, ICCBased, Indexed, CalGray, CalRGB, and Lab become RGB. A Separation or a DeviceN color is a gray from its tints, and a pattern is mid gray.
+            The colors of DeviceGray, DeviceRGB, DeviceCMYK, ICCBased, Indexed, CalGray, CalRGB, and Lab become RGB. A Separation or a DeviceN color goes through its tint transform to its alternate space. A tiling pattern is mid gray.
         }
         returns {A dict with the keys `items` and `clips`.}
         see {{ztcl::pdf extract} {ztcl::pdf pageinfo}}
@@ -1279,6 +1281,7 @@ command ztcl::pdf {
         example {dict get [lindex [dict get [ztcl::pdf display $rd 1] items] 0] text} F
         example {string range [dict get [lindex [dict get [ztcl::pdf display $rd 1] items] 0] path] 0 0} M -note {The outline of the F, from the TrueType font of the file.}
         example {dict get [lindex [dict get [ztcl::pdf display $rd 1] items] 11] color} {#0000ff}
+        example {set g [ztcl::pdf create]; set p [ztcl::pdf page $g 200 100]; ztcl::pdf path $g $p {M 0 0 h 200 v 100 h -200 z} -paint [ztcl::pdf shading $g -coords {0 0 200 0} -stops {0 {1 0 0} 1 {0 0 1}}]; set it [lindex [dict get [ztcl::pdf display [ztcl::pdf open [ztcl::pdf bytes $g]] 1] items] 0]; list [dict get $it kind] [dict get $it stops] [dict get $it clip]} {axial {0 #ff0000 1 #0000ff} 1} -note {A gradient of `path -paint`: the shading in the clip of its path.}
         error {ztcl::pdf display $rd 9} {there is no page 9: the document has 2 pages} {ZTCL PDF INDEX}
         error {ztcl::pdf display $rd} {wrong # args: should be "ztcl::pdf display doc page ?-annotations bool?"} {TCL WRONGARGS}
         option -annotations {

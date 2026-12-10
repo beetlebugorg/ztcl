@@ -49,6 +49,8 @@ test {
     _ = glyph;
     _ = cff;
     _ = type1;
+    _ = @import("function.zig");
+    _ = @import("shading.zig");
     _ = write;
     _ = edit;
     _ = labels;
