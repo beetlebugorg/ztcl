@@ -182,5 +182,5 @@ exports: 1 functions, 0 others
 The speed of `ztcl::tensor` on the GPU: the ops of a small transformer one by one, then one training sample in sections. Build with `-Dgpu=true` first.
 
 ```sh
-zig-out/bin/ztcl --allow gpu,clock,package --tclsh tools/bench/gpu-prof.tcl bf16
+zig-out/bin/ztcl --allow gpu,clock,package --gpu-memory 8000000000 --tclsh tools/bench/gpu-prof.tcl bf16
 ```
