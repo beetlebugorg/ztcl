@@ -119,6 +119,16 @@ pub const Channel = struct {
     connecting: bool = false,
     /// The error of a background connect, for `fconfigure -error`.
     fail: ?sys.Fail = null,
+    /// The error of a write of the event loop, which `close` reports, as
+    /// the unreported error of Tcl (socket.test 14.11.0).
+    late: ?sys.Fail = null,
+    /// The addresses of the host that a background connect tries after
+    /// the one now, with their ports, and the local address.
+    later: []const sys.Addr = &.{},
+    later_local: ?sys.Addr = null,
+    /// The local address came from -myaddr: an address of the other
+    /// family is not tried.
+    later_my: bool = false,
     /// The DNS lookup of `socket -async` (a `dnsjob.Job`) while it runs.
     /// `fd` is then the read end of the pipe of the job.
     dns_job: ?*anyopaque = null,
@@ -332,7 +342,14 @@ fn outFd(c: *const Channel) i32 {
 
 /// Waits for the end of a background connect.
 fn settle(it: *Interp, c: *Channel) void {
-    if (!c.connecting or !c.blocking) return;
+    if (!c.connecting) return;
+    if (!c.blocking) {
+        // A non-blocking channel does not wait, but a connect that has
+        // ended counts now, with no turn of the event loop
+        // (socket.test 14.8.2).
+        progress(it, c);
+        return;
+    }
     if (c.dns_job != null) {
         // A signal can end the wait early (EINTR): the job is done only
         // when its pipe is ready.
@@ -341,14 +358,22 @@ fn settle(it: *Interp, c: *Channel) void {
         @import("sock.zig").finishLookup(it, c);
         if (!c.connecting) return;
     }
-    var w = [_]sys.Want{.{ .fd = c.fd, .write = true }};
-    sys.poll(it.alloc(), &w, -1);
-    connected(c);
+    // A failed address goes on to the next one, so the wait can be
+    // for more than one connect.
+    while (c.connecting) {
+        var w = [_]sys.Want{.{ .fd = c.fd, .write = true }};
+        sys.poll(it.alloc(), &w, -1);
+        connected(c);
+    }
 }
 
+/// The end of a background connect. A failed connect with more
+/// addresses of the host starts the connect to the next one, as Tcl
+/// tries each address (socket.test 14.0.1).
 fn connected(c: *Channel) void {
     c.connecting = false;
     c.fail = sys.connectError(c.fd);
+    if (c.fail != null and c.later.len > 0 and @import("sock.zig").retry(c)) return;
     if (c.blocking) sys.setBlocking(c.fd, true);
 }
 
@@ -1029,6 +1054,7 @@ pub fn closeChan(it: *Interp, c: *Channel) Error!void {
     }
     if (c.draining) return;
     try r;
+    if (c.late) |f| return sysError(it, f, "");
     if (comptime proc_ok) {
         if (c.pty) {
             pty_mod.hangup(it, c);
@@ -1209,7 +1235,10 @@ pub fn serve(cur: *Interp, it: *Interp, name: []const u8, can_read: bool, can_wr
         }
     }
     if (can_write and c.wbuf.items.len > 0 and !c.blocking) {
-        flushOut(it, c) catch {};
+        flushOut(it, c) catch {
+            // A write after a failed connect: the error of the write.
+            if (c.fail != null) c.late = .{ .name = "ENOTCONN", .text = "socket is not connected" };
+        };
         if (c.draining and c.wbuf.items.len == 0) {
             c.draining = false;
             closeChan(it, c) catch {};
