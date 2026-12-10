@@ -603,7 +603,7 @@ fn cmdArray(it: *Interp, argv: []const Value, cmd: ?*Cmd) Error!Value {
             if (map != null and cell.?.v == .traced) {
                 // Follows ArrayGetCmd in generic/tclVar.c of Tcl: take the
                 // names first, then read each element through the trace
-                // path. No trace runs on the whole array.
+                // path. No read trace runs on the whole array.
                 const keys = try a.dupe([]const u8, map.?.keys());
                 try cmds.chargeEntries(it, keys.len);
                 for (keys) |k| {
@@ -612,17 +612,32 @@ fn cmdArray(it: *Interp, argv: []const Value, cmd: ?*Cmd) Error!Value {
                     // look the variable up again for each element.
                     const cur = (try it.findVar(it.frame, name, false)) orelse
                         return it.readFail(.lookup_elem, name, "can't read \"{s}({s})\": no such variable", .{ name, k });
-                    const v: ?Value = switch (cur.v) {
-                        .traced => try trace.readOpt(it, cur, name, k),
+                    var failed = false;
+                    var v: ?Value = switch (cur.v) {
+                        .traced => trace.readOpt(it, cur, name, k) catch |e| blk: {
+                            if (e != error.TclError) return e;
+                            failed = true;
+                            break :blk null;
+                        },
                         .arr => |am| am.get(k),
                         else => null,
                     };
+                    // The trace may have removed itself: read the plain array.
+                    if (v == null and !failed and cur.v != .traced) {
+                        if ((try it.findVar(it.frame, name, false))) |l| if (l.v == .arr) {
+                            v = l.v.arr.get(k);
+                        };
+                    }
                     if (v) |val| {
                         try out.append(a, .{ .str = k });
                         try out.append(a, val);
                     } else {
                         const live = (try it.findVar(it.frame, name, false)) orelse null;
                         const still = if (live) |l| (l.v == .arr or (l.v == .traced and l.v.traced.inner == .arr)) else false;
+                        // ArrayGetCmd in generic/tclVar.c: skip the element while
+                        // the variable is still an array, else give the error.
+                        if (!still and failed) return error.TclError;
+                        if (!still and live != null) return it.readFail(.lookup_elem, name, "can't read \"{s}({s})\": no such element in array", .{ name, k });
                         if (!still) return it.readFail(.lookup_elem, name, "can't read \"{s}({s})\": no such variable", .{ name, k });
                     }
                 }
