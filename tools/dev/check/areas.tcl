@@ -26,6 +26,7 @@ namespace eval dev::check {
                 tools/fuzz/*.tcl tools/gen/*.tcl tools/jit/*.tcl tools/suite/*.tcl tools/test/*.tcl
                 tools/tsan/*.tcl tools/wasm/*.tcl} \
         -skip {tests/site.tcl tools/*/markdown-* tools/test/tls-interop.tcl
+               src/html/** tests/html5lib/** tools/test/html5lib.zig tools/gen/html-entities.tcl
                tools/fetch/fetch-wycheproof.tcl tools/fetch/fetch-x509-limbo.tcl tools/test/sqlite-fresh.tcl}
     area docs -ci {docs doc_examples} \
         -roots [list $runner src/wasm.zig src/wasm_shell.zig] \
@@ -34,7 +35,7 @@ namespace eval dev::check {
                 tools/gen/*.tcl tools/jit/*.tcl tools/suite/*.tcl tools/test/*.tcl tools/tsan/*.tcl
                 tools/wasm/*.tcl tools/doc-* tools/site-*
                 tests/site.tcl} \
-        -skip {docs/site/** docs/references/** tools/build-docs.py tools/docs/docs-* tools/docs/site-* tools/site-*
+        -skip {docs/site/** docs/references/** tools/build-docs.py tools/gen/html-entities.tcl tools/docs/docs-* tools/docs/site-* tools/site-*
                tools/doc-style.tcl tests/site.tcl}
     # The pages, the site, and web/, with no roots: the checks of the site
     # in Chrome (the live examples and the accessibility, job site-chrome)
@@ -61,6 +62,11 @@ namespace eval dev::check {
     area markdown -ci markdown \
         -roots {tools/test/markdown-spec.zig tools/fuzz/markdown-fuzz.zig} \
         -globs {tools/test/markdown-spec.tcl}
+    # The HTML parser is a Zig module of its own that imports only std
+    # (build.zig, `zig build html-test`), so no other root reaches it.
+    area html -ci html \
+        -roots {src/html/html.zig tools/test/html5lib.zig} \
+        -globs {tests/html5lib/** tools/gen/html-entities.tcl}
     area sqlite -ci sqlite -globs {build.zig.zon src/sqlite/** tools/test/sqlite-fresh.tcl}
     area suite -ci suite \
         -roots [list $runner tools/build/suite_cmds.zig] \

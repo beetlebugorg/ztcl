@@ -1,0 +1,1 @@
+- **Added:** the tokenizer of a new HTML parser in `src/html/`, written from the HTML Standard (#2112): its 84 states, the character references, and the parse errors with their positions. It is a Zig module of its own, and `zig build html-test` builds it alone and runs all the tokenizer tests of html5lib-tests, which pass. The tree builder and the module `ztcl::html` follow.

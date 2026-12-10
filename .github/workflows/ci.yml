@@ -74,6 +74,7 @@ jobs:
       full: ${{ steps.p.outputs.full }}
       fuzz_dns: ${{ steps.p.outputs.fuzz_dns }}
       fuzz_virtio: ${{ steps.p.outputs.fuzz_virtio }}
+      html: ${{ steps.p.outputs.html }}
       jit: ${{ steps.p.outputs.jit }}
       markdown: ${{ steps.p.outputs.markdown }}
       native: ${{ steps.p.outputs.native }}
@@ -107,6 +108,7 @@ jobs:
       cfg_test: ${{ steps.p.outputs.cfg_test }}
       cfg_cli: ${{ steps.p.outputs.cfg_cli }}
       cfg_sqlite: ${{ steps.p.outputs.cfg_sqlite }}
+      cfg_html: ${{ steps.p.outputs.cfg_html }}
       cfg_fuzz: ${{ steps.p.outputs.cfg_fuzz }}
       cfg_doc_examples: ${{ steps.p.outputs.cfg_doc_examples }}
       cfg_docs: ${{ steps.p.outputs.cfg_docs }}
@@ -824,6 +826,24 @@ jobs:
       - run: zig build install
       - name: Build SQLite with a new package cache
         run: zig-out/bin/ztcl --allow file,channels,exec,env --tclsh tools/test/sqlite-fresh.tcl
+
+  # The HTML parser (src/html/): its unit tests and html5lib-tests. It is
+  # a Zig module of its own that imports only std, so the job compiles it
+  # by itself in a few seconds and needs no build of the run.
+  html:
+    name: HTML parser
+    needs: plan
+    if: needs.plan.outputs.html == 'true'
+    runs-on: ${{ vars.CLOUD_CI != 'off' && github.event.pull_request.head.repo.fork != true && 'ztcl-cloud-small' || 'ubuntu-latest' }}
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+      - uses: ./.github/actions/setup-zig
+        with:
+          version: ${{ env.ZIG_VERSION }}
+          use-cache: false
+      - run: zig fmt --check src/html tools/test/html5lib.zig
+      - run: zig build html-test
 
   # The examples of the module pages, the Learn course, and the command
   # reference: about 10,000 runs of the runner, each in its own process.
@@ -1927,7 +1947,7 @@ jobs:
   report:
     name: Report the state of main
     if: ${{ !cancelled() && github.ref == 'refs/heads/main' && needs.plan.outputs.inputs != '' }}
-    needs: [plan, build-linux-native, build-linux-utest, build-linux-gc, build-linux-nojit, build-linux-safe, build-linux-fast, build-linux-point, build-linux-aot, build-linux-cext, build-linux-fuzz, build-linux-wasm, build-linux-cwasm, build-linux-wasi, build-linux-rt, build-macos, modmap, check-targets, test, cli, fuzz, sqlite, cext, cext-macos, cext-wasm, build-native, android, ios, jit-macos, jit-arm64-linux, suite, suite-full, suite-9, wasm, wasm-aot, wasm-point, wasm-point-macos, wasi, device-examples, size-cliffs, wasm-engine, docs, site, site-chrome, doc-examples, test-full, build-native-full]
+    needs: [plan, build-linux-native, build-linux-utest, build-linux-gc, build-linux-nojit, build-linux-safe, build-linux-fast, build-linux-point, build-linux-aot, build-linux-cext, build-linux-fuzz, build-linux-wasm, build-linux-cwasm, build-linux-wasi, build-linux-rt, build-macos, modmap, check-targets, test, cli, fuzz, sqlite, html, cext, cext-macos, cext-wasm, build-native, android, ios, jit-macos, jit-arm64-linux, suite, suite-full, suite-9, wasm, wasm-aot, wasm-point, wasm-point-macos, wasi, device-examples, size-cliffs, wasm-engine, docs, site, site-chrome, doc-examples, test-full, build-native-full]
     runs-on: ${{ vars.CLOUD_CI != 'off' && github.event.pull_request.head.repo.fork != true && 'ztcl-cloud-small' || 'ubuntu-latest' }}
     permissions:
       actions: read
@@ -1974,7 +1994,7 @@ jobs:
   linux-ok:
     name: Linux ok
     if: ${{ !cancelled() }}
-    needs: [plan, quick-build, quick-docs, build-linux-native, build-linux-utest, build-linux-gc, build-linux-nojit, build-linux-safe, build-linux-fast, build-linux-point, build-linux-aot, build-linux-cext, build-linux-fuzz, build-linux-wasm, build-linux-cwasm, build-linux-wasi, build-linux-rt, check-targets, test, cli, fuzz, sqlite, cext, cext-wasm, build-native, android, jit-arm64-linux, suite, wasm, wasm-aot, wasm-point, wasi, device-examples, size-cliffs, wasm-engine, docs, site, site-chrome, doc-examples]
+    needs: [plan, quick-build, quick-docs, build-linux-native, build-linux-utest, build-linux-gc, build-linux-nojit, build-linux-safe, build-linux-fast, build-linux-point, build-linux-aot, build-linux-cext, build-linux-fuzz, build-linux-wasm, build-linux-cwasm, build-linux-wasi, build-linux-rt, check-targets, test, cli, fuzz, sqlite, html, cext, cext-wasm, build-native, android, jit-arm64-linux, suite, wasm, wasm-aot, wasm-point, wasi, device-examples, size-cliffs, wasm-engine, docs, site, site-chrome, doc-examples]
     runs-on: ${{ vars.CLOUD_CI != 'off' && github.event.pull_request.head.repo.fork != true && 'ztcl-cloud-small' || 'ubuntu-latest' }}
     steps:
       - name: Check the results of the jobs
@@ -1992,7 +2012,7 @@ jobs:
   run-time:
     name: Runner time
     if: ${{ !cancelled() }}
-    needs: [plan, quick-build, quick-docs, build-linux-native, build-linux-utest, build-linux-gc, build-linux-nojit, build-linux-safe, build-linux-fast, build-linux-point, build-linux-aot, build-linux-cext, build-linux-fuzz, build-linux-wasm, build-linux-cwasm, build-linux-wasi, build-linux-rt, build-macos, modmap, check-targets, test, cli, fuzz, sqlite, cext, cext-macos, cext-wasm, build-native, android, ios, jit-macos, jit-arm64-linux, suite, suite-full, suite-9, wasm, wasm-aot, wasm-point, wasm-point-macos, wasi, device-examples, size-cliffs, wasm-engine, docs, site, site-chrome, doc-examples, test-full, build-native-full, linux-ok]
+    needs: [plan, quick-build, quick-docs, build-linux-native, build-linux-utest, build-linux-gc, build-linux-nojit, build-linux-safe, build-linux-fast, build-linux-point, build-linux-aot, build-linux-cext, build-linux-fuzz, build-linux-wasm, build-linux-cwasm, build-linux-wasi, build-linux-rt, build-macos, modmap, check-targets, test, cli, fuzz, sqlite, html, cext, cext-macos, cext-wasm, build-native, android, ios, jit-macos, jit-arm64-linux, suite, suite-full, suite-9, wasm, wasm-aot, wasm-point, wasm-point-macos, wasi, device-examples, size-cliffs, wasm-engine, docs, site, site-chrome, doc-examples, test-full, build-native-full, linux-ok]
     runs-on: ${{ vars.CLOUD_CI != 'off' && github.event.pull_request.head.repo.fork != true && 'ztcl-cloud-small' || 'ubuntu-latest' }}
     steps:
       - name: Write the runner time of the run

@@ -1027,6 +1027,22 @@ pub fn build(b: *std.Build) void {
         r.addPassthruArgs();
         b.step(jt[0], jt[2]).dependOn(&r.step);
     }
+    // The HTML parser (src/html/, ztcl#2112) is a module of its own: it
+    // imports only std, so `zig build html-test` compiles it alone, and the
+    // job html of CI runs it with no build of ztcl. The step runs its unit
+    // tests and the conformance tests of tests/html5lib/.
+    const html = b.addModule("html", .{ .root_source_file = b.path("src/html/html.zig"), .target = target, .optimize = optimize });
+    const html_test = b.step("html-test", "Run the tests of the HTML parser: its unit tests and html5lib-tests (tests/html5lib/)");
+    html_test.dependOn(&b.addRunArtifact(b.addTest(.{ .root_module = html })).step);
+    const h5 = b.addRunArtifact(b.addExecutable(.{ .name = "html5lib", .root_module = b.createModule(.{
+        .root_source_file = b.path("tools/test/html5lib.zig"),
+        .target = target,
+        .optimize = optimize,
+        .imports = &.{.{ .name = "html", .module = html }},
+    }) }));
+    h5.addDirectoryArg(b.path("tests/html5lib"));
+    h5.addPassthruArgs();
+    html_test.dependOn(&h5.step);
     // The spec tests of the wasm engine of `ztcl::wasm` (docs/dev/wasm-engine.md).
     const wspec = b.addExecutable(.{ .name = "wasm-spec", .root_module = b.createModule(.{
         .root_source_file = b.path("src/wasm_spec.zig"),
