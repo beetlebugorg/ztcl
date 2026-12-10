@@ -44,16 +44,25 @@ pub const Translation = enum { auto, lf, cr, crlf, binary };
 pub const platform_eol: Translation = if (builtin.os.tag == .windows) .crlf else .lf;
 
 /// A layer between the buffers of a channel and its descriptor, such as
-/// TLS (`src/tls/cmd.zig`). A channel with a filter blocks. `read` fills
-/// `buf` with data for the channel and gives 0 at the end. `write`
-/// gives all of `data` to the layer. `closeWrite` ends the output of
-/// the layer, and `deinit` frees the layer before the descriptor
-/// closes.
+/// TLS (`src/tls/cmd.zig`). `read` fills `buf` with data for the channel
+/// and gives 0 at the end. `write` gives all of `data` to the layer.
+/// `closeWrite` ends the output of the layer, and `deinit` frees the
+/// layer before the descriptor closes.
+///
+/// A layer with `buffered` can work on a channel of `-blocking 0`: the
+/// channel sets `blocking` false, and a `read` with no data to give
+/// returns 0 with `again` set, as a read of the descriptor gives EAGAIN.
+/// `buffered` is true while the layer holds input that a `read` gives
+/// with no new bytes from the descriptor, so the event loop runs the
+/// readable handler for it.
 pub const Filter = struct {
     read: *const fn (f: *Filter, it: *Interp, fd: i32, buf: []u8) Error!usize,
     write: *const fn (f: *Filter, it: *Interp, fd: i32, data: []const u8) Error!void,
     closeWrite: *const fn (f: *Filter, it: *Interp, fd: i32) void,
     deinit: *const fn (f: *Filter, it: *Interp) void,
+    buffered: ?*const fn (f: *const Filter) bool = null,
+    blocking: bool = true,
+    again: bool = false,
 };
 
 pub const Channel = struct {
@@ -422,6 +431,10 @@ fn fillMore(it: *Interp, c: *Channel) Error!Fill {
             meterIo(it, c, true, n);
             if (n == 0) if (c.refl) |r| if (r.again) {
                 r.again = false;
+                return .again;
+            };
+            if (n == 0) if (c.filter) |f| if (f.again) {
+                f.again = false;
                 return .again;
             };
             if (n == 0) {
@@ -1078,7 +1091,8 @@ pub fn wanted(it: *Interp, name: []const u8) ?struct { fd: i32, wfd: i32, read: 
     const pending = c.wbuf.items.len > 0 and !c.blocking;
     const w = c.on_write != null or c.connecting or pending;
     if (!r and !w) return null;
-    const has_data = c.rpos < c.rbuf.items.len and !c.blocked;
+    const held = if (c.filter) |f| if (f.buffered) |b| b(f) else false else false;
+    const has_data = (c.rpos < c.rbuf.items.len and !c.blocked) or held;
     return .{ .fd = c.fd, .wfd = outFd(c), .read = r and !c.hit_eof, .write = w, .ready = r and (has_data or c.hit_eof) };
 }
 
@@ -1743,7 +1757,12 @@ fn cmdConfigure(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
                 c.blocking = b;
                 continue;
             }
-            if (!b and isTls(c)) return it.fail("-blocking 0 is not supported on a TLS channel", .{});
+            // A layer that can give EAGAIN works in both modes; a
+            // transform above TLS still blocks.
+            if (!b and isTls(c) and (c.xform != null or c.filter.?.buffered == null)) return it.fail("-blocking 0 is not supported on a TLS channel", .{});
+            if (c.xform == null) if (c.filter) |f| {
+                f.blocking = b;
+            };
             c.blocking = b;
             if (!c.connecting) {
                 sys.setBlocking(c.fd, c.blocking);

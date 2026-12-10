@@ -171,3 +171,130 @@ test "package tls: the options that ztcl::tls cannot keep" {
     // The default policy allows loopback only, as for `socket`.
     try std.testing.expectEqualStrings("1 {ZTCL NET DENIED}", try eval(&it, "list [catch {tls::socket 192.0.2.1 443} m o] [dict get $o -errorcode]"));
 }
+
+/// An HTTPS server on loopback for `http::geturl` (#2105). It serves the
+/// connections in order. Each one reads a request, then by its mode
+/// answers with `body`, or stalls: it sends nothing and waits until the
+/// client closes. The answer goes out in TCP pieces of 512 bytes, so the
+/// client gets partial records.
+const Https = struct {
+    listener: std.Io.net.Server,
+    modes: []const Mode,
+
+    const Mode = enum { answer, stall };
+    const body_len = 40_000;
+
+    fn body(i: usize) u8 {
+        return 'a' + @as(u8, @intCast(i % 26));
+    }
+
+    fn run(h: *Https) void {
+        for (h.modes) |m| h.serve(m) catch {};
+    }
+
+    fn serve(h: *Https, mode: Mode) !void {
+        const io = std.testing.io;
+        var arena = std.heap.ArenaAllocator.init(std.heap.page_allocator);
+        defer arena.deinit();
+        const a = arena.allocator();
+        var blocks = pem.Iterator.init(@embedFile("tls/testdata/server/p256.pem"));
+        const cert = (try blocks.next(a)).?;
+        const key = try pem.privateKey((try blocks.next(a)).?);
+        const chain = [_][]const u8{cert.der};
+        const stream = try h.listener.accept(io);
+        defer stream.close(io);
+        const rbuf = try a.alloc(u8, record.max_record);
+        const wbuf = try a.alloc(u8, 512);
+        var sr = stream.reader(io, rbuf);
+        var sw = stream.writer(io, wbuf);
+        const r = &sr.interface;
+        const w = &sw.interface;
+        const s = try a.create(server.Server);
+        var ent: server.Entropy = undefined;
+        io.random(std.mem.asBytes(&ent));
+        s.init(.{ .chain = &chain, .key = key }, ent);
+        var req: std.ArrayList(u8) = .empty;
+        while (true) {
+            const rec = try client.readRecord(r);
+            switch (try s.handleRecord(w, rec)) {
+                .data => |d| try req.appendSlice(a, d),
+                .closed => return,
+                else => {},
+            }
+            try w.flush();
+            if (std.mem.indexOf(u8, req.items, "\r\n\r\n") != null) break;
+        }
+        if (mode == .stall) {
+            // Until the client closes: its -timeout ends the request.
+            while (true) _ = try client.readRecord(r);
+        }
+        const text = try a.alloc(u8, body_len);
+        for (text, 0..) |*c, i| c.* = body(i);
+        const head = try std.fmt.allocPrint(a, "HTTP/1.1 200 OK\r\nContent-Type: text/plain\r\nContent-Length: {d}\r\nConnection: close\r\n\r\n", .{body_len});
+        try s.write(w, head);
+        try s.write(w, text);
+        try s.close(w);
+        try w.flush();
+    }
+};
+
+test "package tls: http::geturl of https on a non-blocking TLS channel, with -timeout, -command, and a server that stalls (#2105)" {
+    if (modules.find("ztcl::tls") == null) return error.SkipZigTest;
+    const io = std.testing.io;
+    const modes = [_]Https.Mode{ .answer, .answer, .answer, .stall, .answer };
+    var h: Https = .{ .listener = try (try std.Io.net.IpAddress.parse("127.0.0.1", 0)).listen(io, .{}), .modes = &modes };
+    defer h.listener.deinit(io);
+    const th = try std.Thread.spawn(.{}, Https.run, .{&h});
+    defer th.join();
+    var it: tcl.Interp = undefined;
+    try setup(&it);
+    defer it.deinit();
+    try it.allow(@backingInt(Cap.event));
+    it.event_host = .{ .now = realNow, .sleep = realSleep };
+    var want: [Https.body_len]u8 = undefined;
+    for (&want, 0..) |*c, i| c.* = Https.body(i);
+    try it.setVar("want", .{ .str = &want });
+    var port_buf: [8]u8 = undefined;
+    try it.setVar("port", .{ .str = try std.fmt.bufPrint(&port_buf, "{d}", .{h.listener.socket.address.getPort()}) });
+    const script =
+        \\package require http
+        \\package require ztcl::tls
+        \\# The test certificate is self-signed: the chain check is off.
+        \\http::register https 443 [list apply {{args} {
+        \\    lassign [lrange $args end-1 end] host port
+        \\    ztcl::tls socket -verify 0 $host $port
+        \\}}]
+        \\set url https://127.0.0.1:$port/x
+        \\set out {}
+        \\# Without -timeout, then with one that does not end it.
+        \\foreach o {{} {-timeout 5000}} {
+        \\    set t [http::geturl $url {*}$o]
+        \\    lappend out [http::status $t] [http::ncode $t] [string equal [http::data $t] $want]
+        \\    http::cleanup $t
+        \\}
+        \\# -command: geturl returns at once, and the callback gets the token.
+        \\proc done {t} {set ::done [list [http::status $t] [string length [http::data $t]]]}
+        \\set t [http::geturl $url -command done]
+        \\vwait ::done
+        \\lappend out {*}$::done
+        \\# A server that stalls: -timeout ends the request.
+        \\set t [http::geturl $url -timeout 300]
+        \\lappend out [http::status $t]
+        \\http::cleanup $t
+        \\# The next connection works.
+        \\set t [http::geturl $url -timeout 5000]
+        \\lappend out [http::status $t] [string equal [http::data $t] $want]
+        \\set out
+    ;
+    try std.testing.expectEqualStrings("ok 200 1 ok 200 1 ok 40000 timeout ok 1", try eval(&it, script));
+}
+
+/// The clock of the host: the test talks to a real server, so the
+/// timers of the event loop must wait in real time.
+fn realNow(_: ?*anyopaque) i64 {
+    return @intCast(@divFloor(std.Io.Clock.awake.now(std.testing.io).toNanoseconds(), 1000));
+}
+
+fn realSleep(_: ?*anyopaque, micros: i64) void {
+    std.Io.sleep(std.testing.io, .fromNanoseconds(micros * 1000), .awake) catch {};
+}

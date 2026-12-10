@@ -1,0 +1,1 @@
+- **`http::geturl` of an `https` URL works with `-timeout` and `-command`** (#2105). A TLS channel reads in non-blocking mode, and `fileevent readable` sees the records that the TLS layer holds. Before, `fconfigure -blocking 0` on a TLS channel gave an error.

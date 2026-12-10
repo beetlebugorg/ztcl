@@ -9,7 +9,14 @@
 //! read buffer of the channel. A write of the channel goes out in
 //! sealed records. `close` sends close_notify.
 //!
-//! The channel blocks. The trust anchors are the store of the system
+//! The channel blocks by default. With `-blocking 0` a read gives the
+//! plaintext of the whole records that came, and keeps a partial record
+//! in `raw` until the rest comes; with no plaintext it reports EAGAIN to
+//! the channel (`chan.Filter.again`). `buffered` tells the event loop of
+//! plaintext or a whole record that the filter holds, so `fileevent
+//! readable` runs for it. A write sends all of its records before it
+//! returns, in both modes. The handshake of `socket` and `import` runs
+//! before the command returns. The trust anchors are the store of the system
 //! (`roots.zig`), which loads once for each process, or the PEM text of
 //! `-cadata`. The dates of the certificates are checked against the
 //! clock of the host.
@@ -77,7 +84,7 @@ fn systemRoots() []const x509.Cert {
 
 /// The state of one TLS channel.
 const Tls = struct {
-    filter: chan.Filter = .{ .read = read, .write = write, .closeWrite = closeWrite, .deinit = deinit },
+    filter: chan.Filter = .{ .read = read, .write = write, .closeWrite = closeWrite, .deinit = deinit, .buffered = buffered },
     c: client.Client,
     /// The bytes from the peer that are not a whole record yet.
     raw: [record.max_record]u8 = undefined,
@@ -138,9 +145,28 @@ const Tls = struct {
         return it.failCode(try std.fmt.allocPrint(a, "ZTCL TLS ERROR {s}", .{alert}), "TLS error: {t} (alert {s})", .{ e, alert });
     }
 
+    /// What `fillRecord` got.
+    const Fill = enum { record, eof, again };
+
+    /// True when `raw` holds one whole record.
+    fn wholeRecord(t: *const Tls) bool {
+        if (t.raw_len < record.header_len) return false;
+        return t.raw_len >= record.header_len + std.mem.readInt(u16, t.raw[3..5], .big);
+    }
+
     /// Reads to one whole record in `raw`. Gives false at the end of
     /// the TCP stream.
     fn fillRecord(t: *Tls, it: *Interp, fd: i32) Error!bool {
+        return switch (try t.fill(it, fd, true)) {
+            .record => true,
+            .eof => false,
+            .again => unreachable,
+        };
+    }
+
+    /// Reads to one whole record in `raw`: `again` when `wait` is false
+    /// and the descriptor has no more bytes now.
+    fn fill(t: *Tls, it: *Interp, fd: i32, wait: bool) Error!Fill {
         while (true) {
             if (t.raw_len >= record.header_len) {
                 const len = std.mem.readInt(u16, t.raw[3..5], .big);
@@ -157,19 +183,20 @@ const Tls = struct {
                     sendAll(it, fd, w.buffered()) catch {};
                     return t.tlsError(it, if (al == .unexpected_message) error.UnexpectedMessage else error.RecordOverflow);
                 }
-                if (t.raw_len >= record.header_len + len) return true;
+                if (t.raw_len >= record.header_len + len) return .record;
             }
             switch (sys.read(fd, t.raw[t.raw_len..])) {
                 .n => |n| {
-                    if (n == 0) return false;
+                    if (n == 0) return .eof;
                     t.raw_len += n;
                 },
                 .again => {
+                    if (!wait) return .again;
                     var w = [_]sys.Want{.{ .fd = fd, .read = true }};
                     sys.poll(it.alloc(), &w, -1);
                 },
                 .err => |f| {
-                    if (eql(f.name, "ECONNRESET")) return false;
+                    if (eql(f.name, "ECONNRESET")) return .eof;
                     return ioError(it, "error reading TLS channel: ", f);
                 },
             }
@@ -210,11 +237,18 @@ const Tls = struct {
         const t = of(f);
         while (t.pending.len == 0) {
             if (t.eof) return 0;
-            if (!try t.fillRecord(it, fd)) {
+            switch (try t.fill(it, fd, f.blocking)) {
+                .record => {},
                 // A TCP end with no close_notify reads as the end too,
                 // as many servers close with no alert.
-                t.eof = true;
-                return 0;
+                .eof => {
+                    t.eof = true;
+                    return 0;
+                },
+                .again => {
+                    f.again = true;
+                    return 0;
+                },
             }
             switch (try t.step(it, fd)) {
                 .data => |d| t.pending = d,
@@ -226,6 +260,13 @@ const Tls = struct {
         @memcpy(buf[0..n], t.pending[0..n]);
         t.pending = t.pending[n..];
         return n;
+    }
+
+    /// Plaintext, or a whole record, that a read takes with no new
+    /// bytes from the descriptor.
+    fn buffered(f: *const chan.Filter) bool {
+        const t: *const Tls = @alignCast(@fieldParentPtr("filter", f));
+        return t.pending.len > 0 or t.wholeRecord();
     }
 
     fn write(f: *chan.Filter, it: *Interp, fd: i32, data: []const u8) Error!void {
