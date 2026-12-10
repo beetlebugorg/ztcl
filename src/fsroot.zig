@@ -522,6 +522,12 @@ pub fn noUser(it: *Interp, path: []const u8) Error!void {
 /// The normal form of a path: relative to the root, with no `.`, `..`,
 /// or empty parts. Gives null for a path above the root.
 pub fn normal(it: *Interp, path0: []const u8) Error!?[]const u8 {
+    return normalClamp(it, path0, false);
+}
+
+/// Like `normal`. With `clamp`, an absolute path keeps at the root when
+/// it has `..` above the root, as `file normalize` does in Tcl.
+pub fn normalClamp(it: *Interp, path0: []const u8, clamp: bool) Error!?[]const u8 {
     const a = it.alloc();
     // In host mode the normal form is the absolute path of the host.
     if (it.fs.host) {
@@ -545,7 +551,10 @@ pub fn normal(it: *Interp, path0: []const u8) Error!?[]const u8 {
         if (std.mem.indexOfScalar(u8, w, 0) != null) return null;
         if (std.mem.eql(u8, w, ".")) continue;
         if (std.mem.eql(u8, w, "..")) {
-            if (parts.items.len == 0) return null;
+            if (parts.items.len == 0) {
+                if (clamp and absolute) continue;
+                return null;
+            }
             parts.items.len -= 1;
             continue;
         }
@@ -1022,4 +1031,10 @@ pub fn renameAt(p: Parent, q: Parent) ?sys.Errno {
 pub fn need(it: *Interp, path: []const u8) Error![]const u8 {
     try noUser(it, path);
     return (try normal(it, path)) orelse escaped(it, path);
+}
+
+/// `need` for `file normalize`: `..` above the root stays at the root.
+pub fn needClamp(it: *Interp, path: []const u8) Error![]const u8 {
+    try noUser(it, path);
+    return (try normalClamp(it, path, true)) orelse escaped(it, path);
 }
