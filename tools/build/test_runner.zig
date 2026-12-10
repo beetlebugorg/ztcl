@@ -40,6 +40,10 @@ const runner_io: Io = Io.Threaded.global_single_threaded.io();
 /// The indexes in `builtin.test_functions` of the tests of this shard.
 var shard: []const u32 = &.{};
 
+/// With `--filter=TEXT`, the ztcl-unit program runs only the tests whose
+/// names have TEXT.
+var filter: ?[]const u8 = null;
+
 pub fn main(init: std.process.Init.Minimal) void {
     const args = init.args.toSlice(fba.allocator()) catch |err| std.debug.panic("unable to parse command line args: {t}", .{err});
     var listen = false;
@@ -50,6 +54,8 @@ pub fn main(init: std.process.Init.Minimal) void {
             listen = true;
         } else if (std.mem.startsWith(u8, arg, "--seed=")) {
             testing.random_seed = std.fmt.parseUnsigned(u32, arg["--seed=".len..], 0) catch @panic("bad --seed");
+        } else if (std.mem.startsWith(u8, arg, "--filter=")) {
+            filter = arg["--filter=".len..];
         } else if (std.mem.startsWith(u8, arg, "--shard=")) {
             const v = arg["--shard=".len..];
             const slash = std.mem.indexOfScalar(u8, v, '/') orelse @panic("bad --shard: give K/N");
@@ -216,6 +222,10 @@ fn mainTerminal(init: std.process.Init.Minimal) void {
     var logged: usize = 0;
     for (shard, 1..) |i, num| {
         const test_fn = builtin.test_functions[i];
+        if (filter) |f| if (std.mem.indexOf(u8, test_fn.name, f) == null) {
+            skipped += 1;
+            continue;
+        };
         begin(init);
         testing.log_level = .warn;
         std.debug.print("{d}/{d} {s}...", .{ num, shard.len, test_fn.name });

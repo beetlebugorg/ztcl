@@ -147,6 +147,25 @@ Each step is one pull request on main.
 3. The kernels of the tape: the backward of each op of `grad.tcl` that a transformer uses, `causal` on each device, the fused `xent`, `adam` and `clip`. The agreement tests.
 4. A decoder-only transformer trainer in Tcl in Flight Manual, with the owners of its two models: a BPE tokenizer on the corpus, causal LM pretraining, warmup and a cosine schedule of the learning rate, the gradient clip, bf16 matmuls with f32 master weights, the accumulation of gradients, and the loss on a held-out split. Then the heads for the search (embeddings) and for text to UI. The browser gets only small distilled int8 models.
 
+## Metal
+
+The owner asked for training on the GPU of a Mac (2026-12-09). The Metal driver (`src/tensor/metal.zig`) has the calls of `cuda.zig` that `gpu.zig` makes, so `gpu.zig` runs both with the same code: `gpu.drv` is `metal.zig` on macOS and `cuda.zig` elsewhere.
+
+- **The load.** `metal.zig` loads Metal and the Objective-C runtime with `dlopen`, as `vz.zig` does, so each macOS build has the backend and needs no SDK. It needs the family Metal 3, for the GPU addresses of buffers. `gpu info` gives `backend Metal`, the Apple family as `cc` (such as `apple7` for an M1), and `recommendedMaxWorkingSetSize` as `memory`.
+- **Memory.** A device pointer is a GPU address in a chunk: a shared buffer of 256 MiB, or of the size of a larger allocation, with a list of free ranges that merge. A chunk stays until the end of the process, so no command on the GPU reads a released buffer. Each compute encoder makes each chunk resident with `useResource:usage:`.
+- **Order.** A stream is a command queue with one open command buffer. The launches go into one compute encoder with serial dispatch. A copy and a fill go into a blit encoder of the same command buffer, so each runs in the order of the commands. A copy from the host goes through a staging buffer. A command buffer goes to the GPU after 64 dispatches and at each sync, and a copy to the host waits for the queue.
+- **Kernels.** `msl.zig` has the kernels in the Metal Shading Language, with the names, the parameters, and the grids of the PTX kernels. The library compiles with the fast math off. A kernel takes its parameters as one struct; `metal.zig` packs them with the layout that it reads from the PTX entry of the same name, so the PTX stays the one source of the parameters.
+- **GEMM tiles.** The GEMM of Metal has tiles of 128, 64, 32, and 16 (`msl.tileFor`): the largest tile with 64 groups or more. A tape runs one sequence at a time, so its products are small (128 by 128 for a context of 128), and one tile of 128 used one core of eight on an M1. Each output still adds its products in rising K from +0, so each tile gives the same bits.
+- **No f64.** Metal has no double type. `newDev` refuses f64 on Metal. The steps that the PTX kernels compute in f64 use two floats (`df` in `msl.zig`) for the sums, `fma` for the moments of `adam` and `sgd`, and the precise functions of Metal for `exp`, `log`, and `tanh`. `gelu` uses 2 sigmoid(2z) in place of 1 + tanh(z), which has no cancellation in f32. The tests take a Metal branch with the bounds of the section on the bits of [the module page](../modules/tensor.md).
+- **Syncs.** A read on the host waits for the queue, which costs about 100 to 500 us on an M1. The tape and the trainer read the host less for it: `clip` reads the sums of all the gradients in one `flat`, `trainer step` reads the losses after its loop, and a test of a tensor against `""` in `expr` makes no text of the tensor.
+
+Speed on an M1 (8 GPU cores), `ztcl::train` in ReleaseFast, against the CPU with 8 threads:
+
+| Model | CPU | Metal |
+|---|---|---|
+| dim 128, 4 layers, ctx 128, batch 8 (0.85M params) | 724 ms a step | 162 ms a step |
+| dim 256, 6 layers, ctx 256, batch 8 (4.9M params) | 1,984 ms a step | 627 ms a step |
+
 ## Decisions
 
 - The owner chose `-Dgpu=true` with glibc linked dynamically (2026-12-06). The default runner and the release runner stay static with no GPU code. `-Dgpu=true` builds are for the hosts that train.
