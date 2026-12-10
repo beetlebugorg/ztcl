@@ -27,6 +27,7 @@ const Cmd = interp.Cmd;
 const Error = interp.Error;
 
 pub fn register(it: *Interp) std.mem.Allocator.Error!void {
+    try it.register("tcl::pkgconfig", cmdPkgconfig);
     const table = .{
         .{ "set", cmdSet },              .{ "unset", cmdUnset },        .{ "incr", cmdIncr },
         .{ "append", cmdAppend },        .{ "if", cmdIf },              .{ "while", cmdWhile },
@@ -2273,4 +2274,50 @@ fn cmdNoise3(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
         c[i] = try it.real(v);
     }
     return .{ .double = noise.noise3Seed(it.noise_seed, c[0], c[1], c[2]) };
+}
+
+/// Keys of `::tcl::pkgconfig`, as in Tcl (tclPkgConfig.c, `Tcl_RegisterConfig`):
+/// the names of the build, with the value of each. Paths of an install
+/// are empty here: ztcl is one program with no install folder.
+const pkgconfig_keys = [_][2][]const u8{
+    .{ "64bit", "1" },           .{ "bindir,install", "" },    .{ "bindir,runtime", "" },
+    .{ "compile_debug", "0" },   .{ "compile_stats", "0" },    .{ "debug", "0" },
+    .{ "docdir,install", "" },   .{ "docdir,runtime", "" },    .{ "includedir,install", "" },
+    .{ "includedir,runtime", "" }, .{ "libdir,install", "" },  .{ "libdir,runtime", "" },
+    .{ "mem_debug", "0" },       .{ "optimized", "1" },        .{ "profiled", "0" },
+    .{ "scriptdir,install", "" }, .{ "scriptdir,runtime", "" }, .{ "threaded", "1" },
+};
+
+/// `::tcl::pkgconfig list|get key`. Follows `Tcl_PkgConfigObjCmd` of
+/// tclPkgConfig.c in Tcl 8.6.16. The subcommand takes a unique prefix, as
+/// `Tcl_GetIndexFromObj` does. More than one argument gives the general
+/// message first, as in Tcl; then each subcommand checks its own count.
+fn cmdPkgconfig(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
+    if (argv.len < 2 or argv.len > 3) return it.wrongArgs("::tcl::pkgconfig subcommand ?arg?");
+    const sub = try it.str(argv[1]);
+    const names = [_][]const u8{ "get", "list" };
+    var hit: ?usize = null;
+    var count: usize = 0;
+    for (names, 0..) |n, i| {
+        if (std.mem.eql(u8, n, sub)) {
+            hit = i;
+            count = 1;
+            break;
+        }
+        if (sub.len > 0 and std.mem.startsWith(u8, n, sub)) {
+            hit = i;
+            count += 1;
+        }
+    }
+    if (count != 1) return it.fail("{s} subcommand \"{s}\": must be get or list", .{ if (count > 1) "ambiguous" else "bad", sub });
+    if (hit.? == 1) {
+        if (argv.len != 2) return it.wrongArgs("::tcl::pkgconfig list");
+        var out: std.ArrayList(Value) = .empty;
+        for (pkgconfig_keys) |kv| try out.append(it.alloc(), .{ .str = kv[0] });
+        return value.wrapList(it.alloc(), out.items);
+    }
+    if (argv.len != 3) return it.wrongArgs("::tcl::pkgconfig get key");
+    const key = try it.str(argv[2]);
+    for (pkgconfig_keys) |kv| if (std.mem.eql(u8, kv[0], key)) return .{ .str = kv[1] };
+    return it.failWords(&.{ "TCL", "LOOKUP", "CONFIG", key }, "key not known", .{});
 }
