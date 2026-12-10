@@ -158,6 +158,9 @@ pub fn build(b: *std.Build) void {
     const jit_bug = b.option(bool, "jit_bug", "Plant a known bug in tier 1 for the fuzzer test") orelse false;
     gc_options.addOption(bool, "jit_bug", jit_bug);
     lib_options.addOption(bool, "jit_bug", jit_bug);
+    // `-Dcaptree-seeds=N` gives the property test of the capabilities of
+    // a tree of interpreters (`src/captree_tests.zig`) N seeds.
+    gc_options.addOption(u64, "captree_seeds", b.option(u64, "captree-seeds", "Seeds of the property test of the capabilities of a tree of interpreters (zig build captree)") orelse 0);
     // `-Daot-region` gives the runtime of `ztcl build --aot`: the `ztcl` program
     // with the code region of 1 MiB (src/jit/aotregion.zig).
     const aot_region = b.option(bool, "aot-region", "Add the code region of ztcl build --aot to the runner") orelse false;
@@ -492,6 +495,8 @@ pub fn build(b: *std.Build) void {
         b.step("aio-stress", "Run the stress test of aio: zig build aio-stress -- --conns N --seconds S").dependOn(&stress.step);
     }
     // The tests of C packages only, for a build with `-Dcext=true`.
+    const captree_tests = b.addTest(.{ .root_module = ztcl, .filters = &.{"captree:"} });
+    b.step("captree", "Run the property test of the capabilities of a tree of interpreters: zig build captree -Dcaptree-seeds=N").dependOn(&b.addRunArtifact(captree_tests).step);
     const cext_tests = b.addTest(.{ .root_module = ztcl, .filters = &.{"cext:"} });
     b.step("test-cext-native", "Run the tests of the native loader of C packages").dependOn(&b.addRunArtifact(cext_tests).step);
 

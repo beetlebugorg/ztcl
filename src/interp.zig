@@ -323,6 +323,10 @@ pub const Command = struct {
     /// Runs when a script deletes the command: the delete proc of a
     /// command of a C package.
     on_delete: ?*const fn (it: *Interp, c: *Command) void = null,
+    /// The capabilities that a hidden command of a safe child needs: the
+    /// child has them only while `interp invokehidden` runs the command,
+    /// and for good after `interp expose` (`child.zig`, `hideCaps`).
+    needs: u32 = 0,
 };
 
 /// The command table: a hash map from the full name to the command. It
@@ -1273,6 +1277,9 @@ pub const Interp = struct {
     /// codes on in place of an error, for `interp eval`.
     allow_exceptions: bool = false,
     hidden: std.StringHashMapUnmanaged(*Command) = .empty,
+    /// The capabilities of the hidden commands of a safe child: a subset
+    /// of the capabilities of its parent (`child.zig`, `hideCaps`).
+    hidden_caps: u32 = 0,
     /// The handler of `namespace unknown` for each namespace.
     ns_unknown: std.StringHashMapUnmanaged(Value) = .empty,
     /// The key that each import key came from (`namespace import`): an
