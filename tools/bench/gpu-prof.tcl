@@ -105,3 +105,85 @@ for {set r 0} {$r < 3} {incr r} {
     dict for {k p} $params { ztcl::tensor adam $p [dict get $gr $k] $p $p 1 -lr 1e-4 }; ztcl::tensor gpu sync; set t4 [clock microseconds]
     puts [format "one sample: fwd %.1f bwd %.1f gradadd %.1f adam %.1f ms (%d params)" [expr {($t1-$t0)/1e3}] [expr {($t2-$t1)/1e3}] [expr {($t3-$t2)/1e3}] [expr {($t4-$t3)/1e3}] [dict size $params]]
 }
+
+# A batch of 4 examples of 900 tokens: 4 tapes, then one tape with the
+# rows of the 4 stacked (UiBatchLoss), forward and backward.
+proc patches {name} { global NP PD; g [list $NP $PD] [string length $name] }
+# UiBatchLoss T P CFG BATCH: the loss of a batch of examples {NAME IDS}
+# in one tape: the rows of all examples are stacked (each example its
+# patches, then its tokens but the last), so each matmul, layernorm, and
+# gelu runs once over the batch. Only the attention is split by example.
+# The loss is the mean cross-entropy of all the tokens of the batch.
+proc UiBatchLoss {T P cfg batch} {
+    global NP
+    set max [expr {[dict get $cfg ctx] - $NP + 1}]
+    set pts {}; set ins {}; set labels {}; set lens {}
+    foreach ex $batch {
+        lassign $ex name ids
+        if {[llength $ids] > $max} { set ids [lrange $ids 0 [expr {$max - 1}]] }
+        lappend pts [patches $name]
+        lappend ins {*}[lrange $ids 0 end-1]
+        lappend labels {*}$ids
+        lappend lens [llength $ids]
+    }
+    # The patches of all examples in one matmul, the tokens in one gather.
+    set img [$T add [$T matmul [$T const [ztcl::tensor concat {*}$pts]] [dict get $P img.w]] [dict get $P img.b]]
+    set emb [$T gather [dict get $P emb] [ztcl::tensor of $ins -dtype i32]]
+    set parts {}; set spans {}; set r 0; set e 0; set at 0
+    foreach n $lens {
+        set L [expr {$NP + $n - 1}]
+        set x [$T rows $img $r [expr {$r + $NP - 1}]]
+        if {$n > 1} { set x [$T concat $x [$T rows $emb $e [expr {$e + $n - 2}]]] }
+        lappend parts [$T add $x [$T rows [dict get $P pos] 0 [expr {$L - 1}]]]
+        lappend spans [list $at [expr {$at + $L - 1}] $n]
+        incr r $NP; incr e [expr {$n - 1}]; incr at $L
+    }
+    set h [$T concat {*}$parts]
+    set H [dict get $cfg heads]
+    for {set l 0} {$l < [dict get $cfg layers]} {incr l} {
+        set a [$T layernorm $h [dict get $P l$l.g1] [dict get $P l$l.b1] 1e-5]
+        for {set j 0} {$j < $H} {incr j} {
+            set q [$T matmul $a [dict get $P l$l.q$j]]
+            set k [$T matmul $a [dict get $P l$l.k$j]]
+            set v [$T matmul $a [dict get $P l$l.v$j]]
+            set outs {}
+            foreach sp $spans {
+                lassign $sp f t
+                lappend outs [$T causal [$T rows $q $f $t] [$T rows $k $f $t] [$T rows $v $f $t]]
+            }
+            set h [$T add $h [$T matmul [$T concat {*}$outs] [dict get $P l$l.o$j]]]
+        }
+        set h [$T add $h [dict get $P l$l.bo]]
+        set a [$T layernorm $h [dict get $P l$l.g2] [dict get $P l$l.b2] 1e-5]
+        set f [$T gelu [$T add [$T matmul $a [dict get $P l$l.w1]] [dict get $P l$l.c1]]]
+        set h [$T add $h [$T add [$T matmul $f [dict get $P l$l.w2]] [dict get $P l$l.c2]]]
+    }
+    set h [$T layernorm $h [dict get $P gf] [dict get $P bf] 1e-5]
+    # The rows that predict a token: from the last patch of each example.
+    set outs {}
+    foreach sp $spans {
+        lassign $sp f t
+        lappend outs [$T rows $h [expr {$f + $NP - 1}] $t]
+    }
+    $T xent [$T linear [$T concat {*}$outs] [dict get $P emb]] $labels
+}
+set nb [expr {$quick eq "" ? 900 : 30}]
+set batch {}
+foreach b {1 2 3 4} {
+    set ids {}; for {set i 0} {$i < $nb} {incr i} { lappend ids [expr {($i * 7919 + $b) % 8000}] }
+    lappend batch [list [string repeat x $b] $ids]
+}
+for {set r 0} {$r < 3} {incr r} {
+    ztcl::tensor gpu sync; set t0 [clock microseconds]
+    foreach ex $batch {
+        set T [ztcl::tensor tape]; set P [$T params $params]
+        $T backward [$T xent [UiLogits $T $P $cfg [patches [lindex $ex 0]] [lindex $ex 1]] [lindex $ex 1]]
+        $T grads $P; $T destroy
+    }
+    ztcl::tensor gpu sync; set t1 [clock microseconds]
+    set T [ztcl::tensor tape]; set P [$T params $params]
+    $T backward [UiBatchLoss $T $P $cfg $batch]
+    $T grads $P; $T destroy
+    ztcl::tensor gpu sync; set t2 [clock microseconds]
+    puts [format "batch 4x%d fwd+bwd: 4 tapes %.1f ms, one tape %.1f ms" $nb [expr {($t1-$t0)/1e3}] [expr {($t2-$t1)/1e3}]]
+}
