@@ -3,7 +3,9 @@
 #
 # Starts `ztcl lsp` through a pipe and sends it the messages of a short
 # editor session: initialize, didOpen, documentSymbol, definition, hover,
-# diagnostics, workspace/symbol, shutdown, and exit. It checks each answer.
+# diagnostics, references, call hierarchy, implementation, workspace/symbol,
+# shutdown, and exit. It checks each answer. It also runs the Claude Code
+# wrapper tools/claude/plugins/ztcl-lsp/bin/ztcl-lsp.
 #
 #   zig-out/bin/ztcl --allow file,channels,exec --tclsh tests/lsp/lsp.tcl [ztcl]
 #
@@ -107,6 +109,24 @@ check hover-builtin [string match {*puts*} $r] $r
 set r [request workspace/symbol {{"query":"ru"}}]
 check workspace-symbol [string match {*"name":"util::run"*} $r] $r
 
+# References, call hierarchy, and implementation on the document of the session.
+set text2 "proc helper \{\} \{\}\nproc run \{\} \{ helper; if \{\[helper\] > 0\} \{ helper \} \}\noo::class create C \{\n  method a \{\} \{ my b \}\n  method b \{\} \{\}\n\}\nhelper\n"
+notify textDocument/didOpen "\{\"textDocument\":\{\"uri\":\"file:///t/b.tcl\",\"languageId\":\"tcl\",\"version\":1,\"text\":[jstr $text2]\}\}"
+set r [request textDocument/references {{"textDocument":{"uri":"file:///t/b.tcl"},"position":{"line":0,"character":6},"context":{"includeDeclaration":false}}}]
+check references [expr {[regexp -all {"range"} $r] == 4}] $r
+set r [request textDocument/references {{"textDocument":{"uri":"file:///t/b.tcl"},"position":{"line":0,"character":6},"context":{"includeDeclaration":true}}}]
+check references-decl [expr {[regexp -all {"range"} $r] == 5}] $r
+set r [request textDocument/prepareCallHierarchy {{"textDocument":{"uri":"file:///t/b.tcl"},"position":{"line":1,"character":6}}}]
+check prepare-call [string match {*"name":"run"*"kind":12*} $r] $r
+set r [request callHierarchy/incomingCalls {{"item":{"uri":"file:///t/b.tcl","selectionRange":{"start":{"line":0,"character":5},"end":{"line":0,"character":11}}}}}]
+check incoming [expr {[regexp -all {"from"} $r] == 1 && [string match {*"name":"run"*} $r]}] $r
+set r [request callHierarchy/outgoingCalls {{"item":{"uri":"file:///t/b.tcl","selectionRange":{"start":{"line":1,"character":5},"end":{"line":1,"character":8}}}}}]
+check outgoing [expr {[regexp -all {"to"} $r] == 1 && [string match {*"name":"helper"*} $r]}] $r
+set r [request textDocument/implementation {{"textDocument":{"uri":"file:///t/b.tcl"},"position":{"line":3,"character":19}}}]
+check implementation [string match {*"start":{"line":4,"character":9}*} $r] $r
+notify textDocument/didClose {{"textDocument":{"uri":"file:///t/b.tcl"}}}
+set m [recv]
+
 notify textDocument/didChange "\{\"textDocument\":\{\"uri\":\"file:///t/a.tcl\",\"version\":2\},\"contentChanges\":\[\{\"text\":[jstr "proc broken \{\} \{\n puts hi\n"]\}\]\}"
 set m [recv]
 check diagnostics-error [expr {[string match {*publishDiagnostics*} $m] && [string match {*"severity":1*} $m]}] $m
@@ -121,6 +141,18 @@ check alive-after-bad-input [string match {*"result"*} $r] $r
 
 set r [request shutdown null]
 check shutdown [string match {*"result":null*} $r] $r
+notify exit {}
+close $ch
+
+# The wrapper of the Claude Code plugin starts the program of the project.
+set wrapper [file join $top tools claude plugins ztcl-lsp bin ztcl-lsp]
+set env(CLAUDE_PROJECT_DIR) $top
+set ch [open |[list $wrapper 2>@stderr] r+]
+chan configure $ch -translation binary -buffering full
+set r [request initialize {{"rootUri":null,"capabilities":{}}}]
+check wrapper-initialize [string match {*"callHierarchyProvider":true*} $r] $r
+set r [request shutdown null]
+check wrapper-shutdown [string match {*"result":null*} $r] $r
 notify exit {}
 close $ch
 puts [expr {$fail ? "FAILED" : "all ok"}]
