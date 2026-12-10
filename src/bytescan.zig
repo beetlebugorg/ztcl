@@ -176,6 +176,137 @@ pub inline fn none(comptime set: Set, s: []const u8) bool {
     return find(set, s, 0) == s.len;
 }
 
+/// The first index at or after `from` of `needle` in `hay`, or null. A
+/// vector compares the first byte of `needle` at each of its places and
+/// the last byte at the place `needle.len - 1` later; a place with both
+/// is a candidate, and only a candidate compares the whole needle.
+pub fn indexOf(hay: []const u8, from: usize, needle: []const u8) ?usize {
+    const n = needle.len;
+    if (n == 0) return if (from <= hay.len) from else null;
+    if (n > hay.len or from > hay.len - n) return null;
+    if (n == 1) {
+        const i = std.mem.indexOfScalarPos(u8, hay, from, needle[0]);
+        return i;
+    }
+    const first: V = @splat(needle[0]);
+    const last: V = @splat(needle[n - 1]);
+    var i = from;
+    while (i + n - 1 + lanes <= hay.len) : (i += lanes) {
+        const a: V = hay[i..][0..lanes].*;
+        const b: V = hay[i + n - 1 ..][0..lanes].*;
+        var m: Mask = @as(Mask, @bitCast(a == first)) & @as(Mask, @bitCast(b == last));
+        while (m != 0) : (m &= m - 1) {
+            const at = i + @ctz(m);
+            if (std.mem.eql(u8, hay[at + 1 ..][0 .. n - 2], needle[1 .. n - 1])) return at;
+        }
+    }
+    while (i + n <= hay.len) : (i += 1) {
+        if (hay[i] == needle[0] and std.mem.eql(u8, hay[i..][0..n], needle)) return i;
+    }
+    return null;
+}
+
+/// The last index of `needle` in `hay`, or null: the reverse form of
+/// `indexOf`.
+pub fn lastIndexOf(hay: []const u8, needle: []const u8) ?usize {
+    const n = needle.len;
+    if (n == 0) return hay.len;
+    if (n > hay.len) return null;
+    if (n == 1) return std.mem.lastIndexOfScalar(u8, hay, needle[0]);
+    const first: V = @splat(needle[0]);
+    const last: V = @splat(needle[n - 1]);
+    // The places of [i, i + lanes) are candidates; i goes down.
+    var end = hay.len - n + 1;
+    while (end >= lanes) : (end -= lanes) {
+        const i = end - lanes;
+        const a: V = hay[i..][0..lanes].*;
+        const b: V = hay[i + n - 1 ..][0..lanes].*;
+        var m: Mask = @as(Mask, @bitCast(a == first)) & @as(Mask, @bitCast(b == last));
+        while (m != 0) {
+            const k = lanes - 1 - @clz(m);
+            const at = i + k;
+            if (std.mem.eql(u8, hay[at + 1 ..][0 .. n - 2], needle[1 .. n - 1])) return at;
+            m &= ~(@as(Mask, 1) << @intCast(k));
+        }
+    }
+    while (end > 0) {
+        end -= 1;
+        if (hay[end] == needle[0] and std.mem.eql(u8, hay[end..][0..n], needle)) return end;
+    }
+    return null;
+}
+
+/// The end of the run of `s` from `from` that is whole characters of
+/// WTF-8 (UTF-8 with the lone surrogates) with no byte of `stop`, a
+/// vector at a time: the index of the first byte of `stop`, or of a
+/// character start at most one vector before the first error, or
+/// `s.len` (a character start). A caller
+/// goes on from there one character at a time, and calls again after the
+/// stop or the error.
+///
+/// The test of a vector uses masks of one bit for each byte: the
+/// continuation bytes must be the bytes after the lead bytes (one after a
+/// lead of 2, two after a lead of 3, three after a lead of 4), with the
+/// bits past the vector carried into the next one. The lead bytes C0, C1,
+/// and F5 to FF are errors, and so are an overlong form after E0 or F0
+/// and a code point past U+10FFFF after F4.
+pub fn wtf8End(comptime stop: Set, s: []const u8, from: usize) usize {
+    const Vs = @Vector(lanes, u8);
+    var i = from;
+    // The continuation bytes that the last vector asks of this one, and
+    // the bytes after an E0, F0, or F4 at its end.
+    var want_in: Mask = 0;
+    var e0_in: Mask = 0;
+    var f0_in: Mask = 0;
+    var f4_in: Mask = 0;
+    while (i + lanes <= s.len) : (i += lanes) {
+        const v: Vs = s[i..][0..lanes].*;
+        const cont: Mask = @bitCast((v & @as(Vs, @splat(0xc0))) == @as(Vs, @splat(0x80)));
+        const l2: Mask = @bitCast(v >= @as(Vs, @splat(0xc0)));
+        const l3: Mask = @bitCast(v >= @as(Vs, @splat(0xe0)));
+        const l4: Mask = @bitCast(v >= @as(Vs, @splat(0xf0)));
+        const bad: Mask = @bitCast((v -% @as(Vs, @splat(0xc0)) <= @as(Vs, @splat(1))) | (v >= @as(Vs, @splat(0xf5))));
+        const e0: Mask = @bitCast(v == @as(Vs, @splat(0xe0)));
+        const f0: Mask = @bitCast(v == @as(Vs, @splat(0xf0)));
+        const f4: Mask = @bitCast(v == @as(Vs, @splat(0xf4)));
+        const below_a0: Mask = @bitCast(v < @as(Vs, @splat(0xa0)));
+        const below_90: Mask = @bitCast(v < @as(Vs, @splat(0x90)));
+        const want = (l2 << 1) | (l3 << 2) | (l4 << 3) | want_in;
+        const err = bad | (cont ^ want) | (((e0 << 1) | e0_in) & below_a0) | (((f0 << 1) | f0_in) & below_90) |
+            (((f4 << 1) | f4_in) & ~below_90);
+        const stops = mask(stop, v);
+        if (err != 0 or stops != 0) {
+            // A stop before the first error is the answer, when no
+            // character of this vector is open there. Else the answer is
+            // the start of the character open at the start of the vector:
+            // the text before it has no error.
+            if (stops != 0 and (err == 0 or @ctz(stops) < @ctz(err))) return i + @ctz(stops);
+            return openStart(s, from, i, want_in);
+        }
+        const top = lanes - 1;
+        want_in = (l2 >> top) | (l3 >> (top - 1)) | (l4 >> (top - 2));
+        e0_in = e0 >> top;
+        f0_in = f0 >> top;
+        f4_in = f4 >> top;
+    }
+    // The tail is the caller's, from the start of a character that the
+    // last vector began.
+    return openStart(s, from, i, want_in);
+}
+
+/// The start of the character open at `i`: `i` when `want_in` asks no
+/// continuation byte of it, else the lead byte of the character, in the
+/// 3 bytes before `i`.
+fn openStart(s: []const u8, from: usize, i: usize, want_in: anytype) usize {
+    if (want_in == 0) return i;
+    var j = i;
+    while (j > from) {
+        j -= 1;
+        if (s[j] & 0xc0 != 0x80) break;
+    }
+    return j;
+}
+
 /// The most runs of a `Dyn` for the vector loop.
 pub const max_runs = 8;
 
@@ -329,6 +460,83 @@ test "bytescan: a Dyn agrees with its table" {
     const odd: Dyn = .of("acegikmoqsuwy");
     try std.testing.expect(odd.n == null);
     try std.testing.expectEqual(@as(usize, 2), odd.find("bdcf", 0));
+}
+
+/// The length of the WTF-8 character at the start of `s`, or 0.
+fn wtf8Len(s: []const u8) usize {
+    const b = s[0];
+    if (b < 0x80) return 1;
+    const n: usize = if (b >= 0xc2 and b <= 0xdf) 2 else if (b >= 0xe0 and b <= 0xef) 3 else if (b >= 0xf0 and b <= 0xf4) 4 else return 0;
+    if (s.len < n) return 0;
+    for (s[1..n]) |c| if (c & 0xc0 != 0x80) return 0;
+    if (b == 0xe0 and s[1] < 0xa0) return 0;
+    if (b == 0xf0 and s[1] < 0x90) return 0;
+    if (b == 0xf4 and s[1] > 0x8f) return 0;
+    return n;
+}
+
+test "bytescan: wtf8End stops at a character start at or before the first error" {
+    var prng: std.Random.DefaultPrng = .init(0x77);
+    const r = prng.random();
+    const pieces = [_][]const u8{ "a", "\r", "é", "日", "\u{1f600}", "\xed\xa0\x80", "\xc0\xaf", "\xe0\x80\x80", "\xf0\x80\x80\x80", "\xf4\x90\x80\x80", "\x80", "\xff", "\xc3", "\xe6\x97", "\u{10ffff}", "\u{80}" };
+    const stop = comptime Set.of("\r");
+    var buf: std.ArrayList(u8) = .empty;
+    defer buf.deinit(std.testing.allocator);
+    for (0..3000) |round| {
+        buf.clearRetainingCapacity();
+        const n = r.uintLessThan(usize, 200);
+        for (0..n) |_| {
+            // Mostly good text, so the errors fall in each lane.
+            const k = if (r.uintLessThan(u8, 10) < 8) r.uintLessThan(usize, 5) else r.uintLessThan(usize, pieces.len);
+            try buf.appendSlice(std.testing.allocator, pieces[k]);
+        }
+        const s = buf.items;
+        // The scalar answer: the first stop byte or bad character.
+        var want: usize = 0;
+        while (want < s.len and s[want] != '\r') {
+            const l = wtf8Len(s[want..]);
+            if (l == 0) break;
+            want += l;
+        }
+        const got = wtf8End(stop, s, 0);
+        // The vector may stop early, at a character start of good text,
+        // but never past the scalar answer; the walk from there reaches
+        // the same place.
+        if (got > want) return error.PastTheError;
+        var at = got;
+        while (at < s.len and s[at] != '\r') {
+            const l = wtf8Len(s[at..]);
+            if (l == 0) break;
+            at += l;
+        }
+        std.testing.expectEqual(want, at) catch |e| {
+            std.debug.print("round {d}: got {d} want {d}\n", .{ round, got, want });
+            return e;
+        };
+        // On clean text only the bytes after the last whole vector, and
+        // the character open there, are left to the caller.
+        if (want == s.len and got + lanes + 3 < s.len) return error.EarlyOnCleanText;
+    }
+}
+
+test "bytescan: indexOf and lastIndexOf agree with std.mem" {
+    var prng: std.Random.DefaultPrng = .init(0x1d);
+    const r = prng.random();
+    var hay: [300]u8 = undefined;
+    var needle: [40]u8 = undefined;
+    for (0..3000) |round| {
+        // A few letters, so that the candidates are many.
+        const hl = r.uintLessThan(usize, hay.len + 1);
+        for (hay[0..hl]) |*c| c.* = "aab"[r.uintLessThan(usize, 3)];
+        const nl = r.uintLessThan(usize, if (round % 4 == 0) needle.len else 6);
+        for (needle[0..nl]) |*c| c.* = "aab"[r.uintLessThan(usize, 3)];
+        const h = hay[0..hl];
+        const nd = needle[0..nl];
+        const from = r.uintLessThan(usize, hl + 2);
+        const want: ?usize = if (from <= hl) std.mem.indexOfPos(u8, h, from, nd) else null;
+        try std.testing.expectEqual(want, indexOf(h, from, nd));
+        try std.testing.expectEqual(std.mem.lastIndexOf(u8, h, nd), lastIndexOf(h, nd));
+    }
 }
 
 test "bytescan: a match in each lane and in the tail" {
