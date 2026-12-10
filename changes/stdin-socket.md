@@ -1,0 +1,1 @@
+- **A standard channel on a socket is a socket channel**: when the `ztcl` program starts with a socket as its standard input, `chan configure stdin -peername` gives the peer, as in tclsh.
