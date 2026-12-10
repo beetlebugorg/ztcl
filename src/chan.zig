@@ -1084,6 +1084,11 @@ pub fn closeChan(it: *Interp, c: *Channel) Error!void {
     closeFds(it, c);
     event.unwatch(it, c.name);
     _ = it.chans.table.orderedRemove(c.name);
+    for ([_][]const u8{ "stdin", "stdout", "stderr" }) |n| {
+        if (it.chans.table.get(n)) |o| if (o == c) {
+            _ = it.chans.table.orderedRemove(n);
+        };
+    }
     var next_sib = c.sibling;
     while (next_sib) |sib| {
         sys.close(sib.fd);
@@ -2033,9 +2038,15 @@ fn cmdFcopy(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
     }
     if (from.ext != null or to.ext != null) return copyChars(it, from, to, limit);
     var total: usize = 0;
-    try copyData(it, from, to, limit, &total);
+    copyData(it, from, to, limit, &total) catch |e| {
+        if (to.refl != null and !std.mem.startsWith(u8, it.str(it.result) catch "", "error reading")) return copyFail(it, e, to, "writing");
+        return e;
+    };
     // The copy ends with the output written, as in Tcl.
-    try flushOut(it, to);
+    flushOut(it, to) catch |e| {
+        if (to.refl != null) return copyFail(it, e, to, "writing");
+        return e;
+    };
     return .{ .int = @intCast(total) };
 }
 
@@ -2043,10 +2054,22 @@ fn cmdFcopy(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
 /// is read again when the copy blocks, so a blocked read is not the end.
 fn fillCopy(it: *Interp, from: *Channel) Error!bool {
     while (true) {
-        if (try fill(it, from)) return true;
+        if (from.refl != null) {
+            const got = fill(it, from) catch |e| return copyFail(it, e, from, "reading");
+            if (got) return true;
+        } else if (try fill(it, from)) return true;
         if (from.refl == null or !from.blocked or !from.blocking) return false;
         from.blocked = false;
     }
+}
+
+/// A script error of a reflected driver ends a copy with the error of the
+/// channel and EINVAL, as in Tcl: the message of the driver is lost.
+/// This follows TclCopyChannel and CopyData in generic/tclIO.c of Tcl 8.6.
+fn copyFail(it: *Interp, e: Error, c: *Channel, what: []const u8) Error {
+    if (e != error.TclError) return e;
+    const f: sys.Fail = .{ .name = "EINVAL", .text = "invalid argument" };
+    return sysError(it, f, std.fmt.allocPrint(it.alloc(), "error {s} \"{s}\": ", .{ what, c.name }) catch return error.OutOfMemory);
 }
 
 /// Copies input to output until the end of the input, `limit` bytes,

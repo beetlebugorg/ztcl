@@ -1538,7 +1538,9 @@ pub fn openPipeline(it: *Interp, command: []const u8, readable: bool, writable: 
         return e;
     };
     errdefer closePlan(&plan);
-    if (plan.background) return it.fail("illegal use of & in a command pipeline", .{});
+    // A trailing & of `open |cmd &` is accepted, as in Tcl: the channel
+    // still reads and writes the pipe (TclCreatePipeline, tclUnixPipe.c).
+    plan.background = false;
     if (readable and plan.out != .none) return it.failCode("TCL OPERATION EXEC BADREDIRECT", "can't read output from command: standard output was redirected", .{});
     if (writable and plan.in != .none) return it.failCode("TCL OPERATION EXEC BADREDIRECT", "can't write input to command: standard input was redirected", .{});
     if (where.isolated()) return openRemote(it, &where, &plan, readable, writable);
