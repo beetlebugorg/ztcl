@@ -48,7 +48,7 @@ pub const Type = enum { text, freetext, line, square, circle, polygon, polyline,
 pub const subtypes = [_][]const u8{ "Text", "FreeText", "Line", "Square", "Circle", "Polygon", "PolyLine", "Highlight", "Underline", "Squiggly", "StrikeOut", "Ink", "Link" };
 
 pub fn typeOf(subtype: []const u8) ?Type {
-    for (subtypes, 0..) |s, i| if (std.mem.eql(u8, s, subtype)) return @enumFromInt(i);
+    for (subtypes, 0..) |s, i| if (std.mem.eql(u8, s, subtype)) return @fromBackingInt(@intCast(i));
     return null;
 }
 
@@ -325,7 +325,7 @@ pub fn add(d: *Document, index: usize, ty: Type, s: Spec) Error!usize {
     const cur = try annots(d, index);
     var dd: Dict = .{};
     try put(a, &dd, "Type", .{ .name = "Annot" });
-    try put(a, &dd, "Subtype", .{ .name = subtypes[@intFromEnum(ty)] });
+    try put(a, &dd, "Subtype", .{ .name = subtypes[@backingInt(ty)] });
     // Print.
     try put(a, &dd, "F", .{ .int = 4 });
     try put(a, &dd, "P", .{ .ref = cur.page });
