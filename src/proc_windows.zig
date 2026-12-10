@@ -697,6 +697,22 @@ fn stdOr(which: DWORD, nul: HANDLE) HANDLE {
     return if (h == invalid) nul else h;
 }
 
+/// The output of a program with no redirection: the channel `name`
+/// (stdout or stderr) of the interp, as in tclsh. After a close of it, a
+/// new channel can have its place (exec-17.1), and with none the program
+/// writes to NUL. An interp with no such channel gives the standard
+/// handle of the process.
+fn stdOut(it: *Interp, name: []const u8, which: DWORD, bit: u3, nul: HANDLE) HANDLE {
+    if (chan.lookup(it, name)) |c| {
+        if (c.writable) {
+            const fd = common.chanFd(it, name, true) catch return nul;
+            if (fd >= 0) return handleOf(fd);
+        }
+    }
+    if (it.chans.std_closed & bit != 0) return nul;
+    return stdOr(which, nul);
+}
+
 const Started = struct {
     pids: []i32,
     /// The read side of the output of the last program, or -1.
@@ -894,7 +910,7 @@ fn start(it: *Interp, plan: *Plan, want_out: bool, want_in: bool) Error!Started 
         },
     }
     var in_child: ?i32 = if (plan.in == .none and want_in) sys.win.fdOfHandle(first_in) else null;
-    var last_out: HANDLE = stdOr(@bitCast(@as(i32, -11)), nul);
+    var last_out: HANDLE = stdOut(it, "stdout", @bitCast(@as(i32, -11)), 2, nul);
     var out_child: ?i32 = null;
     switch (plan.out) {
         .fd, .owned => |x| last_out = handleOf(x),
@@ -905,7 +921,7 @@ fn start(it: *Interp, plan: *Plan, want_out: bool, want_in: bool) Error!Started 
             out_child = p[1];
         },
     }
-    var err_h: ?HANDLE = stdOr(@bitCast(@as(i32, -12)), nul);
+    var err_h: ?HANDLE = stdOut(it, "stderr", @bitCast(@as(i32, -12)), 4, nul);
     switch (plan.err) {
         .fd, .owned => |x| err_h = handleOf(x),
         .to_out => err_h = null,

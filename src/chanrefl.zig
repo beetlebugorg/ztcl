@@ -223,6 +223,7 @@ pub fn create(it: *Interp, argv: []const Value) Error!Value {
     c.refl = r;
     c.filter = &r.filter;
     try it.chans.table.put(a, name, c);
+    try @import("chan.zig").takeStd(it, c);
     return .{ .str = name };
 }
 
