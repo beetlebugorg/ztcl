@@ -793,7 +793,9 @@ test "a child has no more capabilities than its parent" {
     // The child has no full `package`: `ifneeded` needs the capability.
     try std.testing.expectEqualStrings("1 0", try it.str(try it.eval("interp create c; list [c eval {catch {package ifneeded a 1 {}}}] [interp issafe c]")));
     try std.testing.expectEqualStrings("interp", try it.str(try it.eval("c eval {info commands interp}")));
-    try std.testing.expectEqualStrings("{}", try it.str(try it.eval("interp create -safe s; list [s eval {info commands interp}]")));
+    // A safe child has `interp` visible, as in Tcl, and hidden with -strict.
+    try std.testing.expectEqualStrings("interp", try it.str(try it.eval("interp create -safe s; s eval {info commands interp}")));
+    try std.testing.expectEqualStrings("{} interp", try it.str(try it.eval("interp create -safe -strict t; list [t eval {info commands interp}] [interp hidden t]")));
     try std.testing.expectEqualStrings("7", try it.str(try it.eval("interp alias c dbl {} expr 3+; c eval {dbl 4}")));
     _ = try it.eval("interp delete c");
 }
