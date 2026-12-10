@@ -774,23 +774,36 @@ proc z::portTabs {at name body} {
 # The areas of the classifier of an entry (z::area): the one table of
 # AREA and a regular expression. The first area whose expression matches
 # the text wins. A line `<!-- area: NAME -->` in the file wins over it.
-# A `ztcl::NAME` in the bold start gives the area Modules, and an entry
-# that matches nothing is in Core.
+# The first `ztcl::NAME` of an entry gives its area through z::moduleArea.
+# An entry that matches nothing is in Core.
 proc z::areaWords {} { return {
-    Docs          {\m(site|docs?|page|pages|reference)\M}
-    Compatibility {\m(suite|tclsh|compatibility)\M}
-    JIT           {\m(jit|aot|faster|speed|bench\w*)\M}
-    Web           {\m(wasm|web|browser)\M}
-    Platforms     {\m(windows|macos|ios|android|arm64|linux|wayland)\M}
-    Tools         {\m(tools?|dev|debugger|lsp)\M}
+    Bindings          {\m(bindgen|bindings?|C ABI|C API|libztcl|cext)\M}
+    {Text Processing} {\m(pdf|typeset|markdown|html|svg|font|fonts|unicode|regexp?)\M}
+    JIT               {\m(jit|aot)\M}
+    Performance       {\m(faster|speed|bench\w*|tclbench)\M}
+    Web               {\m(wasm|web|browser|playground)\M}
+    Platforms         {\m(windows|macos|ios|android|arm64|linux|wayland|pi)\M}
+    Compatibility     {\m(suite|tclsh|compatibility)\M}
+    Tools             {\m(tools?|dev|debugger|lsp)\M}
+    Docs              {\m(docs|site|reference|page of|search field)\M}
 } }
+
+# The area of a module NAME of ztcl::NAME.
+proc z::moduleArea {name} {
+    switch -- $name {
+        pdf - typeset - markdown - html - text - font - svg - regex { return {Text Processing} }
+        tensor - llm { return {Machine Learning} }
+        audio - speech { return {Audio and Speech} }
+        jit - aot { return JIT }
+        web - wasm { return Web }
+        default { return Modules }
+    }
+}
 
 # The area of an entry TEXT.
 proc z::area {text} {
     if {[regexp -line {^<!--\s*area:\s*(.*?)\s*-->\s*$} $text -> a] && $a ne ""} { return $a }
-    set start $text
-    regexp {^\s*-?\s*\*\*.*?\*\*} $text start
-    if {[regexp {ztcl::\w+} $start]} { return Modules }
+    if {[regexp {ztcl::(\w+)} $text -> mod]} { return [z::moduleArea $mod] }
     foreach {area re} [z::areaWords] {
         if {[regexp -nocase $re $text]} { return $area }
     }
