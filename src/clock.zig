@@ -830,7 +830,11 @@ fn formatInto(it: *Interp, out: *std.ArrayList(u8), f: []const u8, c: *const Ctx
                 },
                 'y' => {
                     if (try eraOf(it, L, c.local)) |e| {
-                        try out.appendSlice(a, try it.str(try numeral(it, L, yr - e.offset)));
+                        // clock.tcl FormatClock (8.6.16): a year of the era
+                        // from 0 to 99 gets two digits, other years stay plain.
+                        const n = yr - e.offset;
+                        const nv = try numeral(it, L, n);
+                        if (nv == .int and n >= 0 and n < 100) try pad(a, out, n, 2, '0') else try out.appendSlice(a, try it.str(nv));
                     } else try pad(a, out, @mod(yr, 100), 2, '0');
                 },
                 'Y' => {
@@ -927,6 +931,12 @@ fn parseOpts(it: *Interp, args: []const Value, usage: []const u8, allow_format: 
             gmt = try @import("expr.zig").truthy(it, v);
         } else if (w.len > 1 and std.mem.startsWith(u8, "-locale", w)) {
             o.locale = try std.ascii.allocLowerString(it.alloc(), try it.str(v));
+            // `current` names the locale of msgcat at the time of the call
+            // (clock.tcl EnterLocale: mcpackagelocale preferences, first entry).
+            if (eql(o.locale, "current") and it.clock.msgcat) {
+                const r = try it.callWords(&.{.{ .str = "::msgcat::mclocale" }});
+                o.locale = try std.ascii.allocLowerString(it.alloc(), try it.str(r));
+            }
         } else if (w.len > 1 and std.mem.startsWith(u8, "-timezone", w)) {
             o.zone = try it.str(v);
             zone_given = true;
