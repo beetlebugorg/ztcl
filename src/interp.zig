@@ -2726,6 +2726,7 @@ pub const Interp = struct {
                 };
                 it.next_site = c;
                 it.next_within = text;
+                s.part_of = c;
                 return s;
             }
             const s = try it.scriptOfValue(argv[i_given], null);
@@ -2993,7 +2994,9 @@ pub const Interp = struct {
             for (c.words) |*w| {
                 const v = it.evalWord(w) catch |e| return it.noteLine(c, e);
                 if (w.expand) {
-                    try tmp.appendSlice(it.alloc(), try it.list(v));
+                    // The items of a literal word keep their place in its text
+                    // (`inBracedExpand`), so no parse cache copies them.
+                    try tmp.appendSlice(it.alloc(), try it.expandItems(w, v));
                 } else try tmp.append(it.alloc(), v);
             }
             if (tmp.items.len == 0) return Value.empty;
@@ -3003,6 +3006,10 @@ pub const Interp = struct {
         if (from_exec) it.markDirect(command, argv.ptr);
         defer if (from_exec) it.clearDirect();
         return it.call(command, argv, c) catch |e| it.noteLine(c, e);
+    }
+
+    noinline fn expandItems(it: *Interp, w: *const Word, v: Value) Error![]const Value {
+        return if (w.kind == .lit and v == .str) it.parseList(v) else it.list(v);
     }
 
     /// The command of a site. A literal name stays in the site for the
