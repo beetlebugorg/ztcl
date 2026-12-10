@@ -1,0 +1,1 @@
+- **zlib** Add `zlib::pkgconfig`, the package `zlib`, and the short option `-header` of `zlib gunzip`.

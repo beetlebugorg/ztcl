@@ -102,7 +102,8 @@ pub fn cmdZlib(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
         var head_var: ?[]const u8 = null;
         if (args.len == 3) {
             const opt = try it.str(args[1]);
-            if (!std.mem.eql(u8, opt, "-headerVar")) return it.failCode("TCL LOOKUP INDEX option", "bad option \"{s}\": must be -headerVar", .{opt});
+            // Tcl accepts each prefix of the option, such as -header.
+            if (opt.len < 2 or !std.mem.startsWith(u8, "-headerVar", opt)) return it.failCode("TCL LOOKUP INDEX option", "bad option \"{s}\": must be -headerVar", .{opt});
             head_var = try it.str(args[2]);
         }
         const data = try bytesOf(it, args[0]);
@@ -111,6 +112,23 @@ pub fn cmdZlib(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
         return out(it, g.bytes);
     }
     return it.failCode("TCL ZLIB UNSUPPORTED", "zlib {s} is not supported yet: use zlib compress, deflate, or gzip on the whole data", .{sub});
+}
+
+/// The command `zlib::pkgconfig`: `list` gives the keys, `get KEY` the value.
+pub fn cmdPkgconfig(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
+    if (argv.len < 2 or argv.len > 3) return it.wrongArgs("zlib::pkgconfig subcommand ?arg?");
+    const sub = try it.str(argv[1]);
+    if (std.mem.eql(u8, sub, "list")) {
+        if (argv.len != 2) return it.wrongArgs("zlib::pkgconfig list");
+        return .{ .str = "zlibVersion" };
+    }
+    if (std.mem.eql(u8, sub, "get")) {
+        if (argv.len != 3) return it.wrongArgs("zlib::pkgconfig get key");
+        const key = try it.str(argv[2]);
+        if (std.mem.eql(u8, key, "zlibVersion")) return .{ .str = "1.3.1" };
+        return it.fail("bad key \"{s}\"", .{key});
+    }
+    return it.failCode("TCL LOOKUP INDEX subcommand", "bad subcommand \"{s}\": must be get or list", .{sub});
 }
 
 /// The bytes of a value: a byte array as it is, or a string with one
