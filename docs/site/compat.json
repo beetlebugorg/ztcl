@@ -3,10 +3,10 @@
  "files": 152,
  "total": 47133,
  "applicable": 40482,
- "pass": 39819,
+ "pass": 39851,
  "run": {
   "date": "2026-12-10",
-  "commit": "a85ee8fb"
+  "commit": "196523f8"
  },
  "page": "compatibility/",
  "results": [
@@ -14,19 +14,19 @@
    "key": "pass",
    "label": "Pass",
    "group": "pass",
-   "count": 39819
+   "count": 39851
   },
   {
    "key": "bug",
    "label": "Bug",
    "group": "open",
-   "count": 324
+   "count": 293
   },
   {
    "key": "feature",
    "label": "Missing feature",
    "group": "open",
-   "count": 304
+   "count": 303
   },
   {
    "key": "message",
@@ -88,10 +88,10 @@
    "name": "Interpreters and safety",
    "files": 4,
    "applicable": 438,
-   "pass": 345,
-   "open": 93,
+   "pass": 361,
+   "open": 77,
    "counts": {
-    "bug": 49,
+    "bug": 33,
     "feature": 39,
     "message": 5
    }
@@ -112,11 +112,11 @@
    "name": "Binary and compression",
    "files": 2,
    "applicable": 710,
-   "pass": 648,
-   "open": 62,
+   "pass": 651,
+   "open": 59,
    "counts": {
-    "bug": 54,
-    "feature": 1,
+    "bug": 52,
+    "feature": 0,
     "message": 7
    }
   },
@@ -124,10 +124,10 @@
    "name": "Commands and variables",
    "files": 22,
    "applicable": 1648,
-   "pass": 1571,
-   "open": 77,
+   "pass": 1581,
+   "open": 67,
    "counts": {
-    "bug": 68,
+    "bug": 58,
     "feature": 9,
     "message": 0
    }
@@ -160,10 +160,10 @@
    "name": "Parser and bytecode",
    "files": 10,
    "applicable": 681,
-   "pass": 657,
-   "open": 24,
+   "pass": 660,
+   "open": 21,
    "counts": {
-    "bug": 21,
+    "bug": 18,
     "feature": 0,
     "message": 3
    }
