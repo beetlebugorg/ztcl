@@ -630,13 +630,16 @@ pub fn commandLine(a: std.mem.Allocator, words: []const []const u8) Error![]cons
             try out.appendSlice(a, w);
             continue;
         }
-        try out.append(a, '"');
+        // Only an empty word or one with a space goes in quotes, as in
+        // Tcl: `a="b"` is `a=\"b\"` (winpipe-7.6).
+        const quoted = w.len == 0 or std.mem.indexOfAny(u8, w, " \t\n\x0b") != null;
+        if (quoted) try out.append(a, '"');
         var i: usize = 0;
         while (true) {
             var slashes: usize = 0;
             while (i < w.len and w[i] == '\\') : (i += 1) slashes += 1;
             if (i == w.len) {
-                try out.appendNTimes(a, '\\', slashes * 2);
+                try out.appendNTimes(a, '\\', if (quoted) slashes * 2 else slashes);
                 break;
             }
             if (w[i] == '"') {
@@ -645,7 +648,7 @@ pub fn commandLine(a: std.mem.Allocator, words: []const []const u8) Error![]cons
             try out.append(a, w[i]);
             i += 1;
         }
-        try out.append(a, '"');
+        if (quoted) try out.append(a, '"');
     }
     return out.items;
 }

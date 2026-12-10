@@ -83,8 +83,14 @@ proc dev::suite::runnerOptions {cfg root} {
     variable caps
     variable limits
     variable programs
+    set allow $programs
+    # winPipe.test runs $env(COMSPEC), the shell of Windows, as the other
+    # files run sh.
+    if {$::tcl_platform(platform) eq "windows" && [info exists ::env(COMSPEC)]} {
+        append allow , $::env(COMSPEC)
+    }
     concat [dict get $cfg opts] $limits [list --allow $caps --root $root \
-        --exec-timeout 120000 --exec-allow $programs --exec-allow-root /ztclsh \
+        --exec-timeout 120000 --exec-allow $allow --exec-allow-root /ztclsh \
         --exe-name /ztclsh --library /usr/lib/tcl8.6]
 }
 

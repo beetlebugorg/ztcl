@@ -48,7 +48,7 @@ test "exec on Windows: the command line gives each argument back to CommandLineT
     var arena = std.heap.ArenaAllocator.init(t.allocator);
     defer arena.deinit();
     const a = arena.allocator();
-    const words = [_][]const u8{ "C:\\Program Files\\x.exe", "plain", "two words", "", "say \"hi\"", "end\\", "dir with\\", "a\\\\\"b", "tab\there" };
+    const words = [_][]const u8{ "C:\\Program Files\\x.exe", "plain", "two words", "", "say \"hi\"", "end\\", "dir with\\", "a\\\\\"b", "tab\there", "\"", "\"\"", "a=\"b\"", "x\\\"y\\" };
     const line = try pw.commandLine(a, &words);
     const w = try std.unicode.utf8ToUtf16LeAllocZ(a, line);
     var n: c_int = 0;
