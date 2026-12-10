@@ -1,0 +1,1 @@
+- **Compact with an ensemble with -unknown:** a compact of an interpreter with an ensemble that has `-unknown` read freed stack memory, which could crash it or make the compact fail. It now copies the handler in place.

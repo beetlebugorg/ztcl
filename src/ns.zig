@@ -302,11 +302,10 @@ pub fn copyEnsemble(c: *@import("compact.zig").Copier, ctx: *anyopaque) Allocato
     e.map = try c.vals(old.map);
     e.params = try c.vals(old.params);
     if (old.subs) |l| e.subs = try c.vals(l);
-    if (old.unknown) |u| {
-        var copy = u;
-        try c.val(&copy);
-        e.unknown = copy;
-    }
+    // The copier records the place of each string and fills it at its
+    // end, so the value is copied in its place in the new ensemble: a
+    // local copy left the record pointing into the stack (#2140).
+    if (e.unknown != null) try c.val(&e.unknown.?);
     return e;
 }
 
