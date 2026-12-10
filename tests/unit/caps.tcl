@@ -110,7 +110,7 @@ proc rneg {} {return -code 4294967295 hi}
 lappend r [catch rneg m] $m
 lappend r [catch {interp eval a {return -code return x}} m o] $m [dict get $o -level]
 lappend r [interp debug a] [interp debug a -frame 1] [interp debug a -frame 0]
-lappend r [catch {interp c} m] $m} {-1 0 1 2 3 4 5 -1 hi 2 x 1 {-frame 0} 1 1 1 {ambiguous option "c": must be alias, aliases, bgerror, cancel, children, create, debug, delete, eval, exists, expose, hide, hidden, issafe, invokehidden, limit, marktrusted, recursionlimit, slaves, or target}} -allow interp -ztcl {ztcl has no interp share or transfer}
+lappend r [catch {interp c} m] $m} {-1 0 1 2 3 4 5 -1 hi 2 x 1 {-frame 0} 1 1 1 {ambiguous option "c": must be alias, aliases, bgerror, cancel, children, create, debug, delete, eval, exists, expose, hide, hidden, issafe, invokehidden, limit, marktrusted, recursionlimit, share, slaves, target, or transfer}} -allow interp -ztcl {ztcl has no interp share or transfer}
 
 test {interp invokehidden -global runs at level 1, and the later of -global and -namespace wins (#244)/1} {list [interp invokehidden g -global info level] [interp invokehidden g -namespace foo info level]} {1 1} -allow interp -setup {interp create g; interp hide g namespace; interp hide g info; interp hide g set}
 
