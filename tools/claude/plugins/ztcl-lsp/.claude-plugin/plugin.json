@@ -1,0 +1,5 @@
+{
+  "name": "ztcl-lsp",
+  "description": "Tcl language server for Claude Code: definitions, references, call hierarchy, hover, symbols, and diagnostics from ztcl lsp.",
+  "version": "0.1.0"
+}

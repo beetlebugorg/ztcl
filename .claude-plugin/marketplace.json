@@ -1,0 +1,13 @@
+{
+  "name": "ztcl",
+  "owner": {
+    "name": "beetlebugorg"
+  },
+  "plugins": [
+    {
+      "name": "ztcl-lsp",
+      "source": "./tools/claude/plugins/ztcl-lsp",
+      "description": "Tcl language server (ztcl lsp) for Claude Code."
+    }
+  ]
+}
