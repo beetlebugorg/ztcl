@@ -345,8 +345,8 @@ const draw_subs = std.StaticStringMap(void).initComptime(.{
 /// The subcommands of a document in the form of a file. A document of
 /// `create` takes that form at the first one.
 const read_only_subs = std.StaticStringMap(void).initComptime(.{
-    .{"status"}, .{"get"}, .{"stream"}, .{"pageinfo"}, .{"extract"}, .{"search"},   .{"display"},
-    .{"set"},    .{"new"}, .{"remove"}, .{"move"},     .{"pageset"}, .{"metadata"}, .{"insert"},
+    .{"status"},      .{"get"},      .{"stream"},   .{"pageinfo"},    .{"extract"}, .{"search"},   .{"display"},
+    .{"set"},         .{"new"},      .{"remove"},   .{"move"},        .{"pageset"}, .{"metadata"}, .{"insert"},
     .{"annotations"}, .{"annotate"}, .{"annotset"}, .{"annotdelete"},
 });
 
