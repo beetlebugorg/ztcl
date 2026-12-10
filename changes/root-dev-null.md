@@ -1,0 +1,1 @@
+- **`/dev/null` in a root folder**: on Linux and macOS, `open /dev/null` and `file type /dev/null` work below a root folder as in tclsh, on the null device of the host. No other name of `/dev` is there.

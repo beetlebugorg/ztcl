@@ -709,6 +709,7 @@ pub fn openRel(it: *Interp, rel: []const u8, flags: sys.OpenFlags, mode: u32) Er
     if (isNone(rel)) return .{ .err = .NOENT };
     if (inMem(it)) return memfs.openRel(it, rel, flags);
     if (it.fs.host) return hostOpen(it, rel, flags, mode);
+    if (nullDevice(it, rel)) return hostOpen(it, "/dev/null", flags, mode);
     if (comptime ro_ok) if (it.fs.ro.len > 0) return roOpen(it, rel, flags, mode);
     if (comptime on_win) return win.openRel(it, rel, flags, mode);
     if (comptime on_wasi) return wfs.openRel(it, rel, flags, mode);
@@ -861,10 +862,25 @@ fn lstatHost(it: *Interp, rel: []const u8) Error!StatResult {
     return statOf(it, rel, false);
 }
 
+/// True for `/dev/null` below a root folder: the null device of the
+/// host, as in Tcl. It reads nothing and keeps nothing, so it reaches no
+/// data of the host (unixFCmd.test 2.3, unixInit.test 7.1).
+fn nullDevice(it: *Interp, rel: []const u8) bool {
+    if (comptime on_win or on_wasi or !supported) return false;
+    return !it.fs.host and std.mem.eql(u8, rel, "dev/null");
+}
+
 /// The data of `rel`. With `follow`, a symbolic link gives the data of
 /// its target on Linux and macOS.
 fn statOf(it: *Interp, rel: []const u8, follow: bool) Error!StatResult {
     if (inMem(it)) return memfs.stat(it, rel);
+    if (nullDevice(it, rel)) switch (try hostOpen(it, "/dev/null", .{}, 0)) {
+        .fd => |fd| {
+            defer sys.close(fd);
+            return statFd(fd);
+        },
+        .err => |e| return .{ .err = e },
+    };
     if (comptime on_free) return .{ .err = .NOSYS };
     if (it.fs.host and comptime on_win) return win.hostStat(it, rel);
     if (comptime ro_ok) if (it.fs.ro.len > 0) return roStat(it, rel, follow);
