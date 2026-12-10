@@ -1072,6 +1072,11 @@ pub fn useStdio(it: *Interp) Error!void {
         c.lazy_enc = sp[1] != 0;
         if (sp[1] == 1) c.buffering = "line";
         if (sp[1] == 2) c.buffering = "none";
+        // A standard channel on a socket is a socket channel, with
+        // -peername and -sockname, as in Tcl (unixInit.test 1.2).
+        if (comptime @import("builtin").os.tag != .windows) {
+            if (sys.sockName(sp[1]) != null) c.kind = .socket;
+        }
         try it.chans.table.put(a, sp[0], c);
     }
 }
