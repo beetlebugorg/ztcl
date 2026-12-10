@@ -1,0 +1,1 @@
+{{#each params}}, {{#if (eq type "text")}}{{name}}.as_ptr() as *const c_char, {{name}}.len(){{else}}{{name}}{{/if}}{{/each}}

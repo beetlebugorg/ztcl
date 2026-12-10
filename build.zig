@@ -843,6 +843,24 @@ pub fn build(b: *std.Build) void {
         ports_step.dependOn(&b.addInstallArtifact(pexe, .{}).step);
     }
     const capi_mod = b.createModule(.{ .root_source_file = b.path("src/capi.zig"), .target = target, .optimize = optimize, .link_libc = true, .imports = &.{.{ .name = "ztcl", .module = ztcl }} });
+    // `zig build bindgen`: include/ztcl.h and the Go and Rust bindings
+    // from the model src/api/ztcl.zig (tools/bindgen/main.zig, #1924).
+    // `zig build bindgen-check` compares them with the tree.
+    {
+        const bg = b.addExecutable(.{ .name = "bindgen", .root_module = b.createModule(.{
+            .root_source_file = b.path("tools/bindgen/main.zig"),
+            .target = target,
+            .optimize = optimize,
+            .imports = &.{.{ .name = "ztcl", .module = ztcl }},
+        }) });
+        const run_bg = b.addRunArtifact(bg);
+        run_bg.setCwd(b.path("."));
+        b.step("bindgen", "Write include/ztcl.h and bindings/ from src/api/ztcl.zig").dependOn(&run_bg.step);
+        const check_bg = b.addRunArtifact(bg);
+        check_bg.setCwd(b.path("."));
+        check_bg.addArg("-check");
+        b.step("bindgen-check", "Check that include/ztcl.h and bindings/ match src/api/ztcl.zig").dependOn(&check_bg.step);
+    }
     test_step.dependOn(&b.addRunArtifact(b.addTest(.{ .root_module = capi_mod })).step);
     // The shards of the unit tests go after the other tests of the step,
     // so that the build runner starts the compile of the other tests

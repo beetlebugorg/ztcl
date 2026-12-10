@@ -339,3 +339,42 @@ test "capi: the compute limit stops a loop" {
     ztcl_set_compute_limit(h, 10_000);
     try std.testing.expectEqual(@as(c_int, 1), evalText(h, "while 1 {}"));
 }
+
+/// The model of this API (`src/api/ztcl.zig`), from which bindgen writes
+/// `include/ztcl.h` and the bindings. Each function of the model is an
+/// export here with the C types of the model, or the build fails.
+const model = ztcl.api;
+
+comptime {
+    for (model.fns) |f| checkExport(f);
+}
+
+fn checkExport(comptime f: model.Fn) void {
+    const name = model.name ++ "_" ++ f.name;
+    const info = @typeInfo(@TypeOf(@field(@This(), name))).@"fn";
+    var want: []const type = &.{};
+    switch (f.kind) {
+        .new, .static => {},
+        .delete, .method, .eval => want = want ++ .{*Handle},
+        .result => want = want ++ .{ *Handle, ?*usize },
+    }
+    for (f.params) |p| want = want ++ switch (p.type) {
+        .text => .{ [*]const u8, usize },
+        .output => .{ ?OutputFn, ?*anyopaque },
+        .u64 => .{u64},
+        .usize => .{usize},
+        else => @compileError(name ++ ": no C form of the parameter " ++ p.name),
+    };
+    const ret = switch (f.ret) {
+        .void => void,
+        .handle => ?*Handle,
+        .status, .bool => c_int,
+        .u64 => u64,
+        .usize => usize,
+        .cstr => [*:0]const u8,
+        else => @compileError(name ++ ": no C form of the result"),
+    };
+    if (info.param_types.len != want.len) @compileError(name ++ ": the export and the model have another count of parameters");
+    for (info.param_types, want) |p, t| if (p.? != t) @compileError(name ++ ": a parameter of the export is not " ++ @typeName(t));
+    if (info.return_type.? != ret) @compileError(name ++ ": the result of the export is not " ++ @typeName(ret));
+}
