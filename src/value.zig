@@ -644,7 +644,17 @@ fn parseDoubleRaw(text: []const u8) ?f64 {
     if (std.ascii.eqlIgnoreCase(t, "inf") or std.ascii.eqlIgnoreCase(t, "infinity")) {
         return if (s[0] == '-') -std.math.inf(f64) else std.math.inf(f64);
     }
-    if (std.ascii.eqlIgnoreCase(t, "nan")) return std.math.nan(f64);
+    const neg = s[0] == '-';
+    if (std.ascii.eqlIgnoreCase(t, "nan")) return if (neg) -std.math.nan(f64) else std.math.nan(f64);
+    if (t.len > 4 and std.ascii.eqlIgnoreCase(t[0..4], "nan(") and t[t.len - 1] == ')') {
+        // The form "NaN(hex)" sets the 52 bits of the significand.
+        const hex = std.mem.trimStart(u8, t[4 .. t.len - 1], " \t");
+        if (hex.len == 0 or hex.len > 13) return null;
+        const payload = std.fmt.parseUnsigned(u64, hex, 16) catch return null;
+        if (hex[0] == '+' or hex[0] == '-') return null;
+        const bits: u64 = 0x7ff0000000000000 | payload | (if (neg) @as(u64, 1) << 63 else 0);
+        return @bitCast(bits);
+    }
     var digits = false;
     for (t) |c| switch (c) {
         '0'...'9' => digits = true,
