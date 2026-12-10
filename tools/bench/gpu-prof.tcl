@@ -11,15 +11,21 @@
 # (fp32, fma, bf16, fp16); quick uses small sizes, for a check of the
 # script. Each time ends with `ztcl::tensor gpu sync`.
 #
-#   ztcl --allow gpu,clock,package --tclsh tools/bench/gpu-prof.tcl bf16
+# The training sample needs about 8 GB of GPU memory, above the default
+# limit of 2 GB: give it with --gpu-memory.
+#
+#   ztcl --allow gpu,clock,package --gpu-memory 8000000000 --tclsh tools/bench/gpu-prof.tcl bf16
 package require ztcl::train
 namespace path ::ztcl::train
 lassign $argv prec quick
 if {$prec eq "-"} { set prec "" }
 if {$prec ne ""} { ztcl::tensor gpu configure -matmul $prec }
-# The tape of one sample holds the n by n tables of each head: give the
-# GPU 8 GB, or less on a smaller device.
-ztcl::tensor gpu configure -memory 8000000000
+# The tape of one sample holds the n by n tables of each head: about
+# 8 GB. Only the embedder sets the GPU memory limit (--gpu-memory).
+set limit [dict get [ztcl::tensor gpu configure] -memory]
+if {$quick eq "" && $limit < 8000000000} {
+    puts "note: the GPU memory limit is $limit bytes; the training sample needs about 8 GB: run with --gpu-memory 8000000000"
+}
 proc ms {script {n 10}} {
     uplevel 1 $script; ztcl::tensor gpu sync
     set t [clock microseconds]
