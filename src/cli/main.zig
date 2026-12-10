@@ -1739,6 +1739,9 @@ pub fn runHost(h: *const Host, setup: ?*const fn (*tcl.Interp) anyerror!void) !v
         if (std.mem.eql(u8, arg, "--library") and i + 1 < args.len) {
             i += 1;
             try it.setVar("::tcl_library", .{ .str = args[i] });
+            // As init.tcl of Tcl, the library folder is in auto_path, so
+            // `package require` finds a package in a folder of it.
+            try it.setVar("::auto_path", try tcl.value.newList(it.alloc(), &.{.{ .str = args[i] }}));
             continue;
         }
         if (std.mem.eql(u8, arg, "--cwd") and i + 1 < args.len) {

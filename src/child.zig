@@ -264,8 +264,12 @@ fn create(it: *Interp, name: []const u8, safe: bool, strict: bool, ver: interp.T
     c.* = .{ .name = try a.dupe(u8, name), .it = child };
     try it.children.put(a, c.name, c);
     const cmd = try a.create(interp.Command);
-    cmd.* = .{ .name = c.name, .impl = .{ .native = childCmd }, .ctx = c, .on_delete = childCmdGone };
-    try it.commands.put(a, c.name, cmd);
+    // A name with a leading `::`, such as `::a::i`, makes the command in that
+    // namespace (tcltest.test). A plain name stays in the global
+    // namespace, as the Safe Base needs.
+    const key = if (std.mem.startsWith(u8, c.name, "::")) try it.qualify(c.name) else c.name;
+    cmd.* = .{ .name = key, .impl = .{ .native = childCmd }, .ctx = c, .on_delete = childCmdGone };
+    try it.commands.put(a, key, cmd);
     it.epoch += 1;
     return child;
 }
