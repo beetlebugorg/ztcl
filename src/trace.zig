@@ -74,12 +74,23 @@ pub const Traced = struct {
 /// Makes the variable `tcl_precision`.
 pub fn installPrecision(it: *Interp) std.mem.Allocator.Error!void {
     const cell = (try it.findVar(&it.global, "tcl_precision", true)).?;
+    // A child shares the cell of its parent, so both see each write.
+    if (it.parent) |p| if (try p.findVar(&p.global, "tcl_precision", false)) |pc| {
+        if (pc.v == .traced and pc.v.traced.precision) {
+            cell.v = pc.v;
+            return;
+        }
+    };
     const t = try it.alloc().create(Traced);
     t.* = .{ .inner = .{ .val = .{ .int = 0 } }, .precision = true };
     cell.v = .{ .traced = t };
 }
 
 fn setPrecision(it: *Interp, t: *Traced, old: @FieldType(Traced, "inner"), v: Value) Error!void {
+    if (it.is_safe) {
+        t.inner = old;
+        return it.fail("can't set \"tcl_precision\": can't modify precision from a safe interpreter", .{});
+    }
     const n: ?i64 = v.asInt();
     if (n == null or n.? < 0 or n.? > 17) {
         t.inner = old;

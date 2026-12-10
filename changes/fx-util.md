@@ -1,0 +1,1 @@
+- **Util conformance** (fx/util): list quoting of a leading `#`, `concat` of a backslash-space, `string match` ranges ending in `]`, `-NaN`, a shared `tcl_precision`, and `end` index with spaces now follow Tcl.

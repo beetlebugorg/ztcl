@@ -772,7 +772,7 @@ pub fn exactDigits(x: f64, p: usize, out: []u8) i32 {
 /// The string form of a double as Tcl prints it: the shortest digits
 /// that read back to the same double, with ".0" on a whole number.
 pub fn formatDouble(a: Allocator, x: f64) Allocator.Error![]const u8 {
-    if (std.math.isNan(x)) return "NaN";
+    if (std.math.isNan(x)) return if (std.math.signbit(x)) "-NaN" else "NaN";
     if (std.math.isInf(x)) return if (x < 0) "-Inf" else "Inf";
     var buf: [64]u8 = undefined;
     var digs: [32]u8 = undefined;
@@ -1136,7 +1136,8 @@ pub fn appendElement(a: Allocator, out: *std.ArrayList(u8), s: []const u8, first
         try out.appendSlice(a, s);
         return out.append(a, '}');
     }
-    for (s) |c| {
+    for (s, 0..) |c, k| {
+        if (first and k == 0 and c == '#') try out.append(a, '\\');
         switch (c) {
             '{', '}' => {
                 if (!balanced) try out.append(a, '\\');

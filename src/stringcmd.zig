@@ -76,7 +76,7 @@ fn globOne(pat: []const u8, p_in: usize, c_in: u21, nocase: bool) ?usize {
             var lo = first.cp;
             var hi = lo;
             p += first.len;
-            if (p + 1 < pat.len and pat[p] == '-' and pat[p + 1] != ']') {
+            if (p + 1 < pat.len and pat[p] == '-') {
                 p += 1;
                 if (pat[p] == '\\' and p + 1 < pat.len) p += 1;
                 const second = ucd.next(pat, p);
