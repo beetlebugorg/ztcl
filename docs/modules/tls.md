@@ -91,7 +91,7 @@ puts [dict get $opts -errorcode]   ;# ZTCL TLS CERTIFICATE HostName
 
 ## Limits of this version
 
-- A TLS channel blocks. `fconfigure $s -blocking 0` gives an error.
+- A TLS channel reads in non-blocking mode after `fconfigure $s -blocking 0`, and `fileevent readable` fires when a whole record or decrypted bytes wait, so `http::geturl` keeps `-timeout` and `-command` on `https`. A write sends all of its bytes before it returns, in both modes. With a transform such as `zlib push` on the TLS channel, `-blocking 0` gives an error.
 - A TLS channel cannot move to another thread with `thread::transfer`.
 - The client sends no certificate. A server that asks for one gets an empty Certificate message.
 - There is no session resumption and no 0-RTT data.

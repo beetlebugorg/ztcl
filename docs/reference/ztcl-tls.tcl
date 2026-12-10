@@ -30,7 +30,7 @@ command ztcl::tls {
 
         Load the module with `package require ztcl::tls`. It needs the capabilities `socket` and `channels`, and the network policy of the embedder applies as it does to `socket`: the default policy allows loopback addresses only, so a server on the internet also needs `--net any` or a rule for the host. The command is also `ztcl::tls::socket`. WebAssembly builds do not have the module.
 
-        This version has the client only. A TLS channel blocks, so `fconfigure $s -blocking 0` gives an error, and it cannot move to another thread with `thread::transfer`. The client sends no certificate, and there is no session resumption and no 0-RTT data.
+        This version has the client only. A read of a TLS channel with `-blocking 0` gives the bytes that are ready and does not wait, but a write sends all of its bytes. A TLS channel cannot move to another thread with `thread::transfer`. The client sends no certificate, and there is no session resumption and no 0-RTT data.
 
         The examples of this page run with `--allow socket,channels,thread,event`. The setup starts a plain TCP server on 127.0.0.1 in a thread, so each example gets a fixed reply of a server with no handshake of its own.
     }
