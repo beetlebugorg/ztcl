@@ -186,7 +186,7 @@ pub fn make(it: *Interp) Error!void {
 /// A command of a map: runs the native command of its base with its
 /// words and the arguments. The call site of the bytecode goes with
 /// other words, so the native command gets none.
-fn subCall(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
+fn subCall(it: *Interp, argv: []const Value, site: ?*Cmd) Error!Value {
     const name = try it.str(argv[0]);
     const self = it.findCommand(name) orelse return it.fail("invalid command name \"{s}\"", .{name});
     if (self.impl != .native or self.impl.native != &subCall) return it.fail("invalid command name \"{s}\"", .{name});
@@ -196,6 +196,10 @@ fn subCall(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
     const words = try it.alloc().alloc(Value, t.words.len + argv.len - 1);
     for (t.words, 0..) |w, i| words[i] = .{ .str = w };
     @memcpy(words[t.words.len..], argv[1..]);
+    // A body word of the call keeps its place for `info frame`, as the
+    // body of the subcommand (`Interp.scriptOf`).
+    it.sub_site = if (site) |c| .{ .cmd = c, .shift = @intCast(t.words.len - 1) } else null;
+    defer it.sub_site = null;
     return f(it, words, null) catch |err| {
         if (err == error.TclError) try wrongArgsName(it, t.words, name);
         return err;

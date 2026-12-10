@@ -307,6 +307,10 @@ fn cmdUpvar(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
     while (i + 1 < argv.len) : (i += 2) {
         const other = try it.str(argv[i]);
         const base, const elem = Interp.splitName(other);
+        // A variable of a namespace lives longer than the frame of a
+        // procedure, so it cannot link to a local, as in Tcl.
+        if (it.frame.ns != null and frame != &it.global and frame.ns == null and std.mem.indexOf(u8, base, "::") == null)
+            return it.failCode("TCL UPVAR INVERTED", "bad variable name \"{s}\": can't create namespace variable that refers to procedure variable", .{try it.str(argv[i + 1])});
         if (elem) |at| {
             const array = (try it.findVar(frame, base, true)).?;
             if (array.v == .val) return it.fail("can't upvar from variable to itself", .{});
@@ -1831,10 +1835,10 @@ fn namesList(it: *Interp, frame: *interp.Frame, pattern: ?[]const u8, links: boo
 }
 
 fn isSet(cell: *interp.Var, links: bool) bool {
-    var c = cell;
-    if (c.v == .link and !links) return false;
-    while (c.v == .link) c = c.v.link;
-    return !(c.v == .undef or (c.v == .traced and c.v.traced.inner == .undef));
+    // A link is a variable of its frame, set or not, as in Tcl, whose
+    // `info vars` lists each link.
+    if (cell.v == .link) return links;
+    return !(cell.v == .undef or cell.v == .dead or (cell.v == .traced and cell.v.traced.inner == .undef));
 }
 
 /// The variables of the namespace `space` (no leading "::", "" for the
