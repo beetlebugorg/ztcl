@@ -1087,6 +1087,20 @@ jobs:
         run: TCLSH=tclsh8.6 zig-out/bin/ztcl --allow file,channels,exec,env --tclsh tools/cext/check.tcl zig-out/bin/ztcl
       - name: Check the coverage table
         run: zig-out/bin/ztcl --allow file,channels --tclsh tools/cext/coverage.tcl --check
+      - name: Build libztcl and compare embedders with libtcl8.6
+        run: |
+          ulimit -v 6000000
+          zig build libztcl
+          TCLSH=tclsh8.6 zig-out/bin/ztcl --allow file,channels,exec,env --tclsh tools/libztcl/check.tcl
+          TCLSH=tclsh8.6 zig-out/bin/ztcl --allow file,channels,exec,env --tclsh tools/libztcl/tclsh.tcl
+          zig build libztcl --prefix "$RUNNER_TEMP/kit"
+          TCLSH=tclsh8.6 zig-out/bin/ztcl --allow file,channels,exec,env --tclsh tools/libztcl/kit.tcl "$RUNNER_TEMP/kit" zig-out/bin/ztcl
+      # The import table of _tkinter at each level (ztcl#1365): at 8.6
+      # also on the Tcl 8.6.16 of the step above.
+      - name: Check the import table of _tkinter
+        run: |
+          ulimit -v 6000000
+          for level in 8.6 9.0 9.1; do tools/libztcl/api.sh "$level" || exit 1; done
       # include/ztcl.h and the Go and Rust bindings from the model of the
       # C API (src/api/ztcl.zig, tools/bindgen/).
       - name: Check the files of bindgen
@@ -1103,20 +1117,6 @@ jobs:
             export PATH="$HOME/.cargo/bin:$PATH"
           fi
           ./dev check run -strict bindings
-      - name: Build libztcl and compare embedders with libtcl8.6
-        run: |
-          ulimit -v 6000000
-          zig build libztcl
-          TCLSH=tclsh8.6 zig-out/bin/ztcl --allow file,channels,exec,env --tclsh tools/libztcl/check.tcl
-          TCLSH=tclsh8.6 zig-out/bin/ztcl --allow file,channels,exec,env --tclsh tools/libztcl/tclsh.tcl
-          zig build libztcl --prefix "$RUNNER_TEMP/kit"
-          TCLSH=tclsh8.6 zig-out/bin/ztcl --allow file,channels,exec,env --tclsh tools/libztcl/kit.tcl "$RUNNER_TEMP/kit" zig-out/bin/ztcl
-      # The import table of _tkinter at each level (ztcl#1365): at 8.6
-      # also on the Tcl 8.6.16 of the step above.
-      - name: Check the import table of _tkinter
-        run: |
-          ulimit -v 6000000
-          for level in 8.6 9.0 9.1; do tools/libztcl/api.sh "$level" || exit 1; done
 
   # The checks of the cext job on macOS, with the Tcl 8.6 of Homebrew:
   # the loader of dyld, its text of a failed load, and the BSD tools of
