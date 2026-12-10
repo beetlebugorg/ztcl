@@ -738,7 +738,6 @@ pub fn cmdNamespace(it: *Interp, argv: []const Value, cmd: ?*Cmd) Error!Value {
             try cmds.chargeEntries(it, it.namespaces.count() +| it.commands.count() +| it.global.vars.items.len);
             // The objects of the namespace end first.
             if (comptime @import("features.zig").on("oo")) try @import("oo.zig").namespaceGone(it, space, prefix);
-            try unsetNsVarTraces(it, prefix);
             // The namespace, its children, its commands, and its variables.
             var drop: std.ArrayList(usize) = .empty;
             for (it.namespaces.keys(), 0..) |k, i| {
@@ -1038,20 +1037,3 @@ pub fn cmdNamespace(it: *Interp, argv: []const Value, cmd: ?*Cmd) Error!Value {
     return it.failCode("TCL LOOKUP INDEX subcommand", "unknown or ambiguous subcommand \"{s}\": must be children, code, current, delete, ensemble, eval, exists, export, forget, import, inscope, origin, parent, path, qualifiers, tail, unknown, upvar, or which", .{word});
 }
 
-// The unset traces of the variables of a namespace run first, with the
-// full name and no element. A trace can change the table, so the pass
-// works on a copy. Errors of the traces go away, as in Tcl, but the end
-// of a limit stops the pass.
-fn unsetNsVarTraces(it: *Interp, prefix: []const u8) Error!void {
-    const g = &it.global;
-    var traced: std.ArrayList(@TypeOf(g.vars.items[0])) = .empty;
-    for (g.vars.items) |e| {
-        if (e.cell.v == .traced and std.mem.startsWith(u8, e.name, prefix)) try traced.append(it.alloc(), e);
-    }
-    for (traced.items) |e| {
-        if (e.cell.v != .traced) continue;
-        const full = try std.fmt.allocPrint(it.alloc(), "::{s}", .{e.name});
-        _ = trace.unset(it, e.cell, full, null) catch |err| if (err == error.OutOfMemory) return err;
-        if (it.uncatchable()) return error.TclError;
-    }
-}
