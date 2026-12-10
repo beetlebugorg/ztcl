@@ -35,7 +35,7 @@ exec.test	88	88
 execute.test	73	73
 expr-old.test	438	438
 expr.test	14136	14136
-fCmd.test	172	172
+fCmd.test	183	183
 fileName.test	105	105
 fileSystem.test	71	71
 fileSystemEncoding.test	0	0
@@ -108,12 +108,12 @@ rename.test	10	10
 resolver.test	0	0
 result.test	1	1
 safe-stock.test	1	1
-safe.test	61	61
+safe.test	64	64
 scan.test	180	180
 security.test	1	1
 set-old.test	151	151
 set.test	63	63
-socket.test	84	84
+socket.test	159	159
 source.test	23	23
 split.test	16	16
 stack.test	1	1
@@ -128,7 +128,7 @@ thread.test	18	18
 timer.test	54	54
 tm.test	21	21
 trace.test	258	258
-unixFCmd.test	21	21
+unixFCmd.test	23	23
 unixFile.test	0	0
 unixForkEvent.test	0	0
 unixInit.test	3	3
@@ -151,4 +151,4 @@ winPipe.test	0	0
 winTime.test	0	0
 word.test	50	50
 zlib.test	13	13
-total	39628	39628
+total	39718	39718
