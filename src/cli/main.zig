@@ -953,10 +953,12 @@ fn isPointCompile(args: []const [:0]const u8) bool {
 /// suite runner passes its test commands here.
 /// The words of the suite runner as the `tclsh` of the tests on Windows
 /// (tools/dev/suite.tcl). A shell script can not run there, so `/ztclsh` is
-/// a copy of the `ztcl` program, and the file of ZTCL_SUITE_ARGS has the options
-/// of the shell script of Linux, one on each line, up to `--tclsh`. The
-/// words of the call follow them, after `--cwd` with the folder of the
-/// process.
+/// a copy of the `ztcl` program in the root folder ROOT, and the file
+/// ROOT.args has the options of the shell script of Linux, one on each
+/// line, up to `--tclsh`. The words of the call follow them, after
+/// `--cwd` with the folder of the process. The file comes from the path
+/// of the program, as a test can change each variable of the
+/// environment (env.test).
 fn suiteArgs(io: Io, a: std.mem.Allocator, args: []const [:0]const u8, path: []const u8) ![]const [:0]const u8 {
     const text = try Io.Dir.cwd().readFileAlloc(io, path, a, .limited(1 << 16));
     var words: std.ArrayList([:0]const u8) = .empty;
@@ -976,9 +978,12 @@ pub fn runWith(init: std.process.Init, setup: ?*const fn (*tcl.Interp) anyerror!
     host_io = io;
     var args = try init.minimal.args.toSlice(arena);
     host_preopens = init.preopens;
-    if (builtin.os.tag == .windows and setup != null) if (init.environ_map.get("ZTCL_SUITE_ARGS")) |p| {
-        args = try suiteArgs(io, arena, args, p);
-    };
+    if (builtin.os.tag == .windows and setup != null) if (std.process.executablePathAlloc(io, arena)) |exe| {
+        const p = try std.fmt.allocPrint(arena, "{s}.args", .{std.fs.path.dirname(exe) orelse "."});
+        if (Io.Dir.cwd().access(io, p, .{})) |_| {
+            args = try suiteArgs(io, arena, args, p);
+        } else |_| {}
+    } else |_| {};
     // The child process of an isolated thread (ztcl#209): `--iso-fd N`,
     // or `--iso-handle 0x...` on Windows, the value of an inherited handle.
     if (comptime tcl.isothread.supported) {

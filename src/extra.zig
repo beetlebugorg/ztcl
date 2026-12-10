@@ -688,6 +688,11 @@ fn cmdArray(it: *Interp, argv: []const Value, cmd: ?*Cmd) Error!Value {
                     for (m.keys(), 0..) |k, i| {
                         if (try cmds.globSteps(it, p, k, false)) try gone.append(a, i);
                     }
+                    // The elements of `env` go from the other interps of
+                    // its family too (`envshare.zig`).
+                    if (cell.?.v == .traced) if (cell.?.v.traced.env) |fam| {
+                        for (gone.items) |i| @import("envshare.zig").removed(it, fam, m.keys()[i]);
+                    };
                     try m.orderedRemoveAtMany(a, gone.items);
                 } else if (cell.?.v == .traced) {
                     _ = try it.unsetVar(name);

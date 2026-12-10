@@ -844,6 +844,32 @@ test "env gives the array env and starts no program" {
     try std.testing.expectEqual(@as(usize, 0), it.exec_host.env.len);
 }
 
+test "a child with env shares the array env of its parent, as in Tcl" {
+    var it: tcl.Interp = undefined;
+    try it.init(std.testing.allocator);
+    defer it.deinit();
+    it.host_env = &env_1179;
+    const cap = tcl.interp.Capability;
+    try it.allow(@backingInt(cap.env) | @backingInt(cap.interp));
+    const cases = [_][2][]const u8{
+        // The child starts with the elements of the parent.
+        .{ "set env(A) 1; interp create c; c eval {set env(A)}", "1" },
+        .{ "c eval {set env(ZTCL_T1179)}", "one" },
+        // A write and an unset in one reach the other (env-1.1, 1.3, 5.3).
+        .{ "set env(B) 2; c eval {set env(B)}", "2" },
+        .{ "c eval {set env(C) 3}; set env(C)", "3" },
+        .{ "unset env(A); c eval {info exists env(A)}", "0" },
+        .{ "c eval {array unset env C}; info exists env(C)", "0" },
+        // `unset env` removes the child from the family (env-5.2).
+        .{ "c eval {unset env; set env(D) 4}; info exists env(D)", "0" },
+        .{ "set env(E) 5; c eval {info exists env(E)}", "0" },
+        // The parent goes on after the child goes.
+        .{ "interp create d; interp delete c; set env(F) 6; d eval {set env(F)}", "6" },
+        .{ "interp delete d; set env(G) 7", "7" },
+    };
+    for (cases) |c| try std.testing.expectEqualStrings(c[1], try it.str(try it.eval(c[0])));
+}
+
 test "exec includes env, and each program gets the array env as it is" {
     if (!@hasField(@FieldType(tcl.Interp, "exec_host"), "env")) return error.SkipZigTest;
     var it: tcl.Interp = undefined;
