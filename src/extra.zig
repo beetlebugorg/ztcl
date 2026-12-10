@@ -599,15 +599,23 @@ fn cmdArray(it: *Interp, argv: []const Value, cmd: ?*Cmd) Error!Value {
             const pattern: ?[]const u8 = if (argv.len == 4) try it.str(argv[3]) else null;
             var out: std.ArrayList(Value) = .empty;
             if (map != null and cell.?.v == .traced) {
-                // Read traces run on the array and on each element, and
-                // can change the array.
-                _ = try trace.readOpt(it, cell.?, name, null);
+                // Follows ArrayGetCmd in generic/tclVar.c of Tcl: take the
+                // names first, then read each element through the trace
+                // path. No trace runs on the whole array.
                 const keys = try a.dupe([]const u8, map.?.keys());
+                try cmds.chargeEntries(it, keys.len);
                 for (keys) |k| {
                     if (pattern) |p| if (!try cmds.globSteps(it, p, k, false)) continue;
-                    if (cell.?.v == .traced) _ = try trace.readOpt(it, cell.?, name, k);
+                    const v = if (cell.?.v == .traced) try trace.readOpt(it, cell.?, name, k) else null;
+                    if (v) |val| {
+                        try out.append(a, .{ .str = k });
+                        try out.append(a, val);
+                    } else if (cell.?.v != .traced or cell.?.v.traced.inner != .arr) {
+                        // A trace unset the array.
+                        return it.readFail(.lookup_elem, name, "can't read \"{s}({s})\": no such variable", .{ name, k });
+                    }
                 }
-                map = if (cell.?.v == .traced and cell.?.v.traced.inner == .arr) cell.?.v.traced.inner.arr else null;
+                return value.wrapList(a, out.items);
             }
             if (map) |m| try cmds.chargeEntries(it, m.count());
             if (map) |m| for (m.keys(), m.values()) |k, v| {
