@@ -50,11 +50,20 @@ proc dev::pages::unreachedBucket {rules fname} {
     return untriaged
 }
 
-# Compares {name open}: the larger open first, then the name.
-proc dev::pages::byOpen {a b} {
-    set d [expr {[lindex $b 1] - [lindex $a 1]}]
+# Compares {name open apply}: the lowest pass rate first, so the worst
+# file is at the top; then the larger open, then the name. A row with no
+# test that applies goes last.
+proc dev::pages::byRate {a b} {
+    lassign $a na oa aa
+    lassign $b nb ob ab
+    if {($aa == 0) != ($ab == 0)} {return [expr {$aa == 0 ? 1 : -1}]}
+    if {$aa > 0} {
+        set d [expr {double($aa - $oa) / $aa - double($ab - $ob) / $ab}]
+        if {$d != 0} {return [expr {$d < 0 ? -1 : 1}]}
+    }
+    set d [expr {$ob - $oa}]
     if {$d != 0} {return [expr {$d < 0 ? -1 : 1}]}
-    string compare [lindex $a 0] [lindex $b 0]
+    string compare $na $nb
 }
 
 # JSON text of a value in the layout of Python json.dump(indent=1).
@@ -168,8 +177,8 @@ proc dev::pages::compatMd {} {
         dict for {k v} $c {dict incr x $k $v}
         dict set areas $a $x
     }
-    set areaRows [lsort -command byOpen [lmap {n a} $areas {list $n [lindex [summary $a] 1]}]]
-    set fileRows [lsort -command byOpen [lmap {f c} $per {list $f [lindex [summary $c] 1]}]]
+    set areaRows [lsort -command byRate [lmap {n a} $areas {lassign [summary $a] ap op; list $n $op $ap}]]
+    set fileRows [lsort -command byRate [lmap {f c} $per {lassign [summary $c] ap op; list $f $op $ap}]]
     set used [lmap k $open {if {![dict get $tot $k] && $k eq "untriaged"} continue; set k}]
 
     set run {}
@@ -223,7 +232,7 @@ proc dev::pages::compatMd {} {
     set heads [join [lmap k $used {dict get $label $k}] " | "]
     set dashes [string repeat "--:|" [llength $used]]
     lappend out "" "## Open tests by area" ""
-    lappend out "Each test file has one area in `tools/suite/suite-areas.tsv`. The table has the areas with the most open tests first." ""
+    lappend out "Each test file has one area in `tools/suite/suite-areas.tsv`. The table has the areas with the lowest pass rate first." ""
     lappend out "| Area | Files | Apply | Pass | $heads | Pass % |" "|---|--:|--:|--:|${dashes}--:|"
     foreach r $areaRows {
         set n [lindex $r 0]
@@ -232,7 +241,7 @@ proc dev::pages::compatMd {} {
         lappend out "| $n | [dict get $a files] | [commas $app] | [commas [dict get $a pass]] | [join [lmap k $used {commas [dict get $a $k]}] " | "] | [pct [dict get $a pass] $app] |"
     }
     lappend out "" "## Open tests by file" ""
-    lappend out "The table has the files with the most open tests first. A file with no test that applies has a dash in the column Pass %." ""
+    lappend out "The table has the files with the lowest pass rate first, so the worst file is at the top. A file with no test that applies has a dash in the column Pass % and comes last." ""
     lappend out "| File | Area | Apply | Pass | $heads | Pass % |" "|---|---|--:|--:|${dashes}--:|"
     foreach r $fileRows {
         set f [lindex $r 0]

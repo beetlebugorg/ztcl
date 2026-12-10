@@ -1,12 +1,12 @@
 {
  "suite": "Tcl 8.6.16",
  "files": 152,
- "total": 47064,
- "applicable": 40410,
- "pass": 39628,
+ "total": 47133,
+ "applicable": 40482,
+ "pass": 39718,
  "run": {
-  "date": "2026-12-09",
-  "commit": "d40668a7"
+  "date": "2026-12-10",
+  "commit": "aabd2983"
  },
  "page": "compatibility/",
  "results": [
@@ -14,25 +14,25 @@
    "key": "pass",
    "label": "Pass",
    "group": "pass",
-   "count": 39628
+   "count": 39718
   },
   {
    "key": "bug",
    "label": "Bug",
    "group": "open",
-   "count": 443
+   "count": 426
   },
   {
    "key": "feature",
    "label": "Missing feature",
    "group": "open",
-   "count": 307
+   "count": 304
   },
   {
    "key": "message",
    "label": "Message differs",
    "group": "open",
-   "count": 32
+   "count": 34
   },
   {
    "key": "internals",
@@ -44,19 +44,19 @@
    "key": "tcl",
    "label": "Skipped by tclsh too",
    "group": "na",
-   "count": 2250
+   "count": 2251
   },
   {
    "key": "platform",
    "label": "Other platform",
    "group": "na",
-   "count": 741
+   "count": 738
   },
   {
    "key": "design",
    "label": "Absent by design",
    "group": "na",
-   "count": 495
+   "count": 494
   }
  ],
  "areas": [
@@ -73,27 +73,39 @@
    }
   },
   {
+   "name": "Processes and environment",
+   "files": 6,
+   "applicable": 152,
+   "pass": 119,
+   "open": 33,
+   "counts": {
+    "bug": 33,
+    "feature": 0,
+    "message": 0
+   }
+  },
+  {
    "name": "Interpreters and safety",
    "files": 4,
    "applicable": 438,
-   "pass": 342,
-   "open": 96,
+   "pass": 345,
+   "open": 93,
    "counts": {
     "bug": 49,
-    "feature": 42,
+    "feature": 39,
     "message": 5
    }
   },
   {
-   "name": "Commands and variables",
-   "files": 22,
-   "applicable": 1648,
-   "pass": 1569,
-   "open": 79,
+   "name": "Sockets and HTTP",
+   "files": 5,
+   "applicable": 311,
+   "pass": 263,
+   "open": 48,
    "counts": {
-    "bug": 70,
-    "feature": 9,
-    "message": 0
+    "bug": 4,
+    "feature": 43,
+    "message": 1
    }
   },
   {
@@ -109,6 +121,30 @@
    }
   },
   {
+   "name": "Files and paths",
+   "files": 9,
+   "applicable": 578,
+   "pass": 539,
+   "open": 39,
+   "counts": {
+    "bug": 35,
+    "feature": 0,
+    "message": 4
+   }
+  },
+  {
+   "name": "Commands and variables",
+   "files": 22,
+   "applicable": 1648,
+   "pass": 1569,
+   "open": 79,
+   "counts": {
+    "bug": 70,
+    "feature": 9,
+    "message": 0
+   }
+  },
+  {
    "name": "Regular expressions",
    "files": 3,
    "applicable": 1435,
@@ -117,54 +153,6 @@
    "counts": {
     "bug": 14,
     "feature": 43,
-    "message": 0
-   }
-  },
-  {
-   "name": "Files and paths",
-   "files": 9,
-   "applicable": 580,
-   "pass": 527,
-   "open": 53,
-   "counts": {
-    "bug": 51,
-    "feature": 0,
-    "message": 2
-   }
-  },
-  {
-   "name": "Sockets and HTTP",
-   "files": 5,
-   "applicable": 237,
-   "pass": 188,
-   "open": 49,
-   "counts": {
-    "bug": 5,
-    "feature": 43,
-    "message": 1
-   }
-  },
-  {
-   "name": "Channels",
-   "files": 6,
-   "applicable": 1188,
-   "pass": 1149,
-   "open": 39,
-   "counts": {
-    "bug": 33,
-    "feature": 4,
-    "message": 2
-   }
-  },
-  {
-   "name": "Processes and environment",
-   "files": 6,
-   "applicable": 152,
-   "pass": 119,
-   "open": 33,
-   "counts": {
-    "bug": 33,
-    "feature": 0,
     "message": 0
    }
   },
@@ -181,15 +169,15 @@
    }
   },
   {
-   "name": "Expressions and math",
+   "name": "Channels",
    "files": 6,
-   "applicable": 15270,
-   "pass": 15248,
-   "open": 22,
+   "applicable": 1188,
+   "pass": 1149,
+   "open": 39,
    "counts": {
-    "bug": 22,
-    "feature": 0,
-    "message": 0
+    "bug": 33,
+    "feature": 4,
+    "message": 2
    }
   },
   {
@@ -202,6 +190,42 @@
     "bug": 16,
     "feature": 0,
     "message": 2
+   }
+  },
+  {
+   "name": "Events, timers, and threads",
+   "files": 4,
+   "applicable": 111,
+   "pass": 109,
+   "open": 2,
+   "counts": {
+    "bug": 2,
+    "feature": 0,
+    "message": 0
+   }
+  },
+  {
+   "name": "Encodings",
+   "files": 2,
+   "applicable": 84,
+   "pass": 83,
+   "open": 1,
+   "counts": {
+    "bug": 1,
+    "feature": 0,
+    "message": 0
+   }
+  },
+  {
+   "name": "Namespaces and objects",
+   "files": 5,
+   "applicable": 781,
+   "pass": 772,
+   "open": 9,
+   "counts": {
+    "bug": 8,
+    "feature": 0,
+    "message": 1
    }
   },
   {
@@ -241,15 +265,15 @@
    }
   },
   {
-   "name": "Namespaces and objects",
-   "files": 5,
-   "applicable": 781,
-   "pass": 772,
-   "open": 9,
+   "name": "Expressions and math",
+   "files": 6,
+   "applicable": 15270,
+   "pass": 15248,
+   "open": 22,
    "counts": {
-    "bug": 8,
+    "bug": 22,
     "feature": 0,
-    "message": 1
+    "message": 0
    }
   },
   {
@@ -262,30 +286,6 @@
     "bug": 8,
     "feature": 0,
     "message": 1
-   }
-  },
-  {
-   "name": "Events, timers, and threads",
-   "files": 4,
-   "applicable": 111,
-   "pass": 109,
-   "open": 2,
-   "counts": {
-    "bug": 2,
-    "feature": 0,
-    "message": 0
-   }
-  },
-  {
-   "name": "Encodings",
-   "files": 2,
-   "applicable": 84,
-   "pass": 83,
-   "open": 1,
-   "counts": {
-    "bug": 1,
-    "feature": 0,
-    "message": 0
    }
   },
   {

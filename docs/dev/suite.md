@@ -1,6 +1,6 @@
 # Tcl 8.6.16 suite results
 
-`./dev suite pages` makes this page. Do not edit it by hand. Run on 2026-12-09 at commit `d40668a7`, with the suite runner `zig-out/bin/ztcl-suite` (ReleaseSafe) on all 152 test files. `docs/dev/suite-tests.tsv` has one line for each test.
+`./dev suite pages` makes this page. Do not edit it by hand. Run on 2026-12-10 at commit `aabd2983`, with the suite runner `zig-out/bin/ztcl-suite` (ReleaseSafe) on all 152 test files. `docs/dev/suite-tests.tsv` has one line for each test.
 
 A test is applicable when it is outside the buckets `design`, `platform`, `internals`, and `tcl`. The goal of issue 244 is a pass for each applicable test.
 
@@ -8,8 +8,8 @@ A test is applicable when it is outside the buckets `design`, `platform`, `inter
 
 | Run | Total | Pass | Fail | Skip | Unreached |
 |---|---|---|---|---|---|
-| Interpreter | 47,064 | 39,628 | 1,059 | 6,258 | 119 |
-| JIT (`-j`) | 47,064 | 39,628 | 1,059 | 6,258 | 119 |
+| Interpreter | 47,133 | 39,718 | 1,041 | 6,256 | 118 |
+| JIT (`-j`) | 47,133 | 39,718 | 1,041 | 6,256 | 118 |
 
 Unreached is the test count of `tools/suite/suite-scope.tsv` minus the tests that ran: the file stopped before them.
 
@@ -28,16 +28,16 @@ The tests of the interpreter run that do not pass, by bucket.
 
 | Bucket | Meaning | Tests |
 |---|---|---|
-| `bug` | A bug in ztcl | 443 |
-| `feature` | A missing feature or option | 307 |
-| `message` | An error message or -errorcode differs | 32 |
+| `bug` | A bug in ztcl | 426 |
+| `feature` | A missing feature or option | 304 |
+| `message` | An error message or -errorcode differs | 34 |
 | `internals` | Needs Tcl internals (C test commands, memory debugging) | 3,168 |
-| `design` | Absent by design | 495 |
-| `platform` | Platform only | 741 |
-| `tcl` | Skipped by tclsh too (knownBug, emptyTest, and others) | 2,250 |
+| `design` | Absent by design | 494 |
+| `platform` | Platform only | 738 |
+| `tcl` | Skipped by tclsh too (knownBug, emptyTest, and others) | 2,251 |
 | `untriaged` | Not triaged yet | 0 |
 
-Applicable tests: 40,410. Pass rate of the applicable tests: 98.1 %.
+Applicable tests: 40,482. Pass rate of the applicable tests: 98.1 %.
 
 ## Reasons
 
@@ -45,10 +45,10 @@ The tests of the buckets `bug`, `feature`, `message`, and `untriaged`, by the re
 
 | Bucket | Reason | Tests |
 |---|---|---|
-| `bug` | the result differs from tclsh 8.6.16 | 195 |
+| `bug` | the result differs from tclsh 8.6.16 | 179 |
 | `bug` | 'info': the result differs | 29 |
-| `bug` | the setup or the cleanup of the test fails | 28 |
 | `bug` | channels: the result differs | 27 |
+| `bug` | the setup or the cleanup of the test fails | 27 |
 | `bug` | 'interp': the result differs | 25 |
 | `bug` | 'expr': the result differs | 21 |
 | `bug` | 'trace': the result differs | 20 |
@@ -65,13 +65,13 @@ The tests of the buckets `bug`, `feature`, `message`, and `untriaged`, by the re
 | `feature` | the real 'tcltest' package; the suite runs a stand-in | 157 |
 | `feature` | the REG_U flags of 'regexp -about' | 43 |
 | `feature` | the 'http' package | 43 |
-| `feature` | the 'safe' package | 30 |
+| `feature` | the 'safe' package | 27 |
 | `feature` | the 'interp' subcommands bgerror, cancel, debug, limit, share, and transfer | 10 |
 | `feature` | 'tcl::pkgconfig' | 9 |
 | `feature` | the 'msgcat' package | 8 |
 | `feature` | a library package of Tcl: safe, msgcat, http, the package index, tcl::tm, or opt | 6 |
 | `feature` | ztcl has no zlib::pkgconfig, so the test file cannot read the version of zlib | 1 |
-| `message` | an error where tclsh also gives one, with another message | 32 |
+| `message` | an error where tclsh also gives one, with another message | 34 |
 
 ## Internals by test command
 
@@ -129,7 +129,7 @@ Each test has the same result in the two runs.
 | chan.test | decide | 41 | 41 | 0 | 0 | 0 | 41 | 0 | 0 |
 | chanio.test | decide | 777 | 375 | 14 | 388 | 0 | 375 | 14 | 388 |
 | clock.test | decide | 8,532 | 8,511 | 13 | 7 | 1 | 8,511 | 13 | 7 |
-| cmdAH.test | decide | 323 | 132 | 11 | 180 | 0 | 132 | 11 | 180 |
+| cmdAH.test | decide | 323 | 131 | 10 | 182 | 0 | 131 | 10 | 182 |
 | cmdIL.test | in | 146 | 137 | 3 | 6 | 0 | 137 | 3 | 6 |
 | cmdInfo.test | na | 12 | 0 | 0 | 12 | 0 | 0 | 0 | 12 |
 | cmdMZ.test | in | 92 | 91 | 0 | 1 | 0 | 91 | 0 | 1 |
@@ -151,7 +151,7 @@ Each test has the same result in the two runs.
 | execute.test | in | 157 | 73 | 4 | 80 | 0 | 73 | 4 | 80 |
 | expr-old.test | in | 460 | 438 | 6 | 16 | 0 | 438 | 6 | 16 |
 | expr.test | in | 14,185 | 14,136 | 15 | 34 | 0 | 14,136 | 15 | 34 |
-| fCmd.test | decide | 256 | 172 | 36 | 47 | 1 | 172 | 36 | 47 |
+| fCmd.test | decide | 256 | 183 | 25 | 48 | 0 | 183 | 25 | 48 |
 | fileName.test | decide | 300 | 105 | 17 | 178 | 0 | 105 | 17 | 178 |
 | fileSystem.test | decide | 137 | 71 | 7 | 59 | 0 | 71 | 7 | 59 |
 | fileSystemEncoding.test | decide | 1 | 0 | 1 | 0 | 0 | 0 | 1 | 0 |
@@ -224,12 +224,12 @@ Each test has the same result in the two runs.
 | resolver.test | na | 10 | 0 | 0 | 10 | 0 | 0 | 0 | 10 |
 | result.test | na | 26 | 1 | 3 | 22 | 0 | 1 | 3 | 22 |
 | safe-stock.test | decide | 4 | 1 | 3 | 0 | 0 | 1 | 3 | 0 |
-| safe.test | decide | 102 | 61 | 33 | 8 | 0 | 61 | 33 | 8 |
+| safe.test | decide | 102 | 64 | 30 | 8 | 0 | 64 | 30 | 8 |
 | scan.test | in | 181 | 180 | 0 | 1 | 0 | 180 | 0 | 1 |
 | security.test | decide | 1 | 1 | 0 | 0 | 0 | 1 | 0 | 0 |
 | set-old.test | in | 153 | 151 | 2 | 0 | 0 | 151 | 2 | 0 |
 | set.test | in | 64 | 63 | 0 | 1 | 0 | 63 | 0 | 1 |
-| socket.test | decide | 106 | 84 | 6 | 16 | 0 | 84 | 6 | 16 |
+| socket.test | decide | 175 | 159 | 5 | 11 | 0 | 159 | 5 | 11 |
 | source.test | decide | 23 | 23 | 0 | 0 | 0 | 23 | 0 | 0 |
 | split.test | in | 17 | 16 | 1 | 0 | 0 | 16 | 1 | 0 |
 | stack.test | decide | 3 | 1 | 2 | 0 | 0 | 1 | 2 | 0 |
@@ -244,7 +244,7 @@ Each test has the same result in the two runs.
 | timer.test | decide | 54 | 54 | 0 | 0 | 0 | 54 | 0 | 0 |
 | tm.test | decide | 21 | 21 | 0 | 0 | 0 | 21 | 0 | 0 |
 | trace.test | in | 295 | 258 | 20 | 17 | 0 | 258 | 20 | 17 |
-| unixFCmd.test | decide | 49 | 21 | 9 | 19 | 0 | 21 | 9 | 19 |
+| unixFCmd.test | decide | 49 | 23 | 7 | 19 | 0 | 23 | 7 | 19 |
 | unixFile.test | decide | 7 | 0 | 0 | 7 | 0 | 0 | 0 | 7 |
 | unixForkEvent.test | na | 1 | 0 | 0 | 1 | 0 | 0 | 0 | 1 |
 | unixInit.test | decide | 8 | 3 | 3 | 2 | 0 | 3 | 3 | 2 |
@@ -702,17 +702,16 @@ Each failure has its own line. Skips are grouped by the constraint that stopped 
 
 | Test | Bucket | Result (start) |
 |---|---|---|
-| cmdAH-19.11 | `bug`: the result differs from tclsh 8.6.16 | code 0/0,2: 1 \| want: 0 |
 | cmdAH-25.3 | `bug`: the result differs from tclsh 8.6.16 | code 0/0,2: 1 \| want: 0 |
 | cmdAH-29.4 | `design`: 'file link' is outside the root folder model of the file ... | code 1/0,2: could not create new link "/link.file": links are not available in the root... |
 | cmdAH-29.4.1 | `design`: 'file link' is outside the root folder model of the file ... | code 1/0,2: could not create new link "/link.dir": links are not available in the root ... |
-| cmdAH-31.10 | `bug`: the result differs from tclsh 8.6.16 | code 1/0,2: can not find channel named "file27" \| want:  |
-| cmdAH-31.11 | `bug`: the result differs from tclsh 8.6.16 | code 1/0,2: invalid command name "file" \| want: {} file27 |
-| cmdAH-31.12 | `bug`: the result differs from tclsh 8.6.16 | code 1/0,2: invalid command name "file" \| want: file27 stdout |
+| cmdAH-31.10 | `bug`: the result differs from tclsh 8.6.16 | code 1/0,2: can not find channel named "file25" \| want:  |
+| cmdAH-31.11 | `bug`: the result differs from tclsh 8.6.16 | code 1/0,2: invalid command name "file" \| want: {} file25 |
+| cmdAH-31.12 | `bug`: the result differs from tclsh 8.6.16 | code 1/0,2: invalid command name "file" \| want: file25 stdout |
 | cmdAH-31.13 | `bug`: the result differs from tclsh 8.6.16 | code 1/0,2: invalid command name "close" \| want: stdout |
 | cmdAH-31.6 | `bug`: the result differs from tclsh 8.6.16 | code 1/0,2: invalid command name "file" \| want:  |
-| cmdAH-31.8 | `bug`: the result differs from tclsh 8.6.16 | code 1/0,2: invalid command name "file" \| want: file27 file27 |
-| cmdAH-31.9 | `bug`: the result differs from tclsh 8.6.16 | code 1/0,2: invalid command name "file" \| want: file27 stdout |
+| cmdAH-31.8 | `bug`: the result differs from tclsh 8.6.16 | code 1/0,2: invalid command name "file" \| want: file25 file25 |
+| cmdAH-31.9 | `bug`: the result differs from tclsh 8.6.16 | code 1/0,2: invalid command name "file" \| want: file25 stdout |
 
 | Skipped by | Tests | Bucket |
 |---|---|---|
@@ -720,6 +719,7 @@ Each failure has its own line. Skips are grouped by the constraint that stopped 
 | win | 22 | `platform`: a constraint of another platform or word size |
 | nonPortable | 8 | `tcl`: tclsh skips it too |
 | testchmod | 5 | `internals`: a C test command of the Tcl test binary, with no stand-in yet |
+| filetime64bit | 2 | `platform`: a property of the host: a second device, a writable home, IPv6 on localhost, ... |
 
 ### cmdIL.test
 
@@ -903,15 +903,15 @@ Each failure has its own line. Skips are grouped by the constraint that stopped 
 |---|---|---|
 | env-1.1 | `design`: the suite runs without the 'env' capability, so 'env' is ... | code 1/0,2: can't read "env(test)": no such element in array \| want: garbage |
 | env-1.3 | `bug`: the result differs from tclsh 8.6.16 | code 0/0,2: 0 \| want: 1 |
-| env-2.1 | `bug`: the result differs from tclsh 8.6.16 | code 0/0,2: HOME=/tmp/ztcl-suite-13223/28 PWD=/tmp/ztcl-suite-13223/28 \| want:  |
-| env-2.2 | `bug`: the result differs from tclsh 8.6.16 | code 0/0,2: HOME=/tmp/ztcl-suite-13223/28 PWD=/tmp/ztcl-suite-13223/28 \| want: NAME1=t... |
-| env-2.3 | `bug`: the result differs from tclsh 8.6.16 | code 0/0,2: HOME=/tmp/ztcl-suite-13223/28 PWD=/tmp/ztcl-suite-13223/28 \| want: NAME1=t... |
-| env-2.4 | `bug`: the result differs from tclsh 8.6.16 | code 0/0,2: HOME=/tmp/ztcl-suite-13223/28 PWD=/tmp/ztcl-suite-13223/28 \| want: NAME1=t... |
-| env-3.1 | `bug`: the result differs from tclsh 8.6.16 | code 0/0,2: HOME=/tmp/ztcl-suite-13223/28 PWD=/tmp/ztcl-suite-13223/28 \| want: NAME1=t... |
-| env-4.1 | `bug`: the result differs from tclsh 8.6.16 | code 0/0,2: HOME=/tmp/ztcl-suite-13223/28 PWD=/tmp/ztcl-suite-13223/28 \| want: NAME1=t... |
-| env-4.3 | `bug`: the result differs from tclsh 8.6.16 | code 0/0,2: HOME=/tmp/ztcl-suite-13223/28 PWD=/tmp/ztcl-suite-13223/28 \| want: \u00a7=... |
-| env-4.4 | `bug`: the result differs from tclsh 8.6.16 | code 0/0,2: HOME=/tmp/ztcl-suite-13223/28 PWD=/tmp/ztcl-suite-13223/28 \| want: \u00a7=... |
-| env-4.5 | `bug`: the result differs from tclsh 8.6.16 | code 0/0,2: HOME=/tmp/ztcl-suite-13223/28 PWD=/tmp/ztcl-suite-13223/28 \| want: \u00b6=... |
+| env-2.1 | `bug`: the result differs from tclsh 8.6.16 | code 0/0,2: HOME=/tmp/ztcl-suite-2421073/28 PWD=/tmp/ztcl-suite-2421073/28 SHLVL=0 \| w... |
+| env-2.2 | `bug`: the result differs from tclsh 8.6.16 | code 0/0,2: HOME=/tmp/ztcl-suite-2421073/28 PWD=/tmp/ztcl-suite-2421073/28 SHLVL=0 \| w... |
+| env-2.3 | `bug`: the result differs from tclsh 8.6.16 | code 0/0,2: HOME=/tmp/ztcl-suite-2421073/28 PWD=/tmp/ztcl-suite-2421073/28 SHLVL=0 \| w... |
+| env-2.4 | `bug`: the result differs from tclsh 8.6.16 | code 0/0,2: HOME=/tmp/ztcl-suite-2421073/28 PWD=/tmp/ztcl-suite-2421073/28 SHLVL=0 \| w... |
+| env-3.1 | `bug`: the result differs from tclsh 8.6.16 | code 0/0,2: HOME=/tmp/ztcl-suite-2421073/28 PWD=/tmp/ztcl-suite-2421073/28 SHLVL=0 \| w... |
+| env-4.1 | `bug`: the result differs from tclsh 8.6.16 | code 0/0,2: HOME=/tmp/ztcl-suite-2421073/28 PWD=/tmp/ztcl-suite-2421073/28 SHLVL=0 \| w... |
+| env-4.3 | `bug`: the result differs from tclsh 8.6.16 | code 0/0,2: HOME=/tmp/ztcl-suite-2421073/28 PWD=/tmp/ztcl-suite-2421073/28 SHLVL=0 \| w... |
+| env-4.4 | `bug`: the result differs from tclsh 8.6.16 | code 0/0,2: HOME=/tmp/ztcl-suite-2421073/28 PWD=/tmp/ztcl-suite-2421073/28 SHLVL=0 \| w... |
+| env-4.5 | `bug`: the result differs from tclsh 8.6.16 | code 0/0,2: HOME=/tmp/ztcl-suite-2421073/28 PWD=/tmp/ztcl-suite-2421073/28 SHLVL=0 \| w... |
 | env-5.3 | `design`: the suite runs without the 'env' capability, so 'env' is ... | code 1/0,2: can't read "env(THIS_SHOULD_EXIST)": no such element in array \| want: a 1 |
 | env-5.4 | `design`: the suite runs without the 'env' capability, so 'env' is ... | code 1/0,2: can't read "env(THIS_SHOULD_EXIST)": no such element in array \| want: 1 a 1 |
 
@@ -1018,17 +1018,11 @@ Each failure has its own line. Skips are grouped by the constraint that stopped 
 
 | Test | Bucket | Result (start) |
 |---|---|---|
-| fCmd-12.8 | `bug`: the result differs from tclsh 8.6.16 | code 0/0,2: 0 \| want: 1 |
-| fCmd-14.8 | `bug`: the result differs from tclsh 8.6.16 | code 0/0,2: 0 \| want: 1 |
-| fCmd-16.9 | `bug`: the result differs from tclsh 8.6.16 | code 0/0,2: 0 \| want: 1 |
-| fCmd-17.1 | `bug`: the result differs from tclsh 8.6.16 | code 0/0,2: 0 \| want: 1 |
 | fCmd-18.12 | `design`: 'file link' is outside the root folder model of the file ... | code 1/0,2: could not create new link "tfa2": links are not available in the root folde... |
 | fCmd-18.13 | `design`: 'file link' is outside the root folder model of the file ... | code 1/0,2: could not create new link "tfa2": links are not available in the root folde... |
 | fCmd-18.14 | `design`: 'file link' is outside the root folder model of the file ... | code 1/0,2: could not create new link "/tfa2/b alias": links are not available in the r... |
 | fCmd-18.15 | `design`: 'file link' is outside the root folder model of the file ... | code 1/0,2: could not create new link "tfalink": links are not available in the root fo... |
 | fCmd-18.16 | `design`: 'file link' is outside the root folder model of the file ... | code 1/0,2: could not create new link "tfalink": links are not available in the root fo... |
-| fCmd-19.2 | `bug`: the result differs from tclsh 8.6.16 | code 0/0,2: 0 \| want: 1 |
-| fCmd-20.1 | `bug`: the setup or the cleanup of the test fails | cleanup: could not set permissions for file "tfa/a": no such file or directory |
 | fCmd-21.7.2 | `design`: 'file link' is outside the root folder model of the file ... | code 1/0,2: could not create new link "tfalink": links are not available in the root fo... |
 | fCmd-21.8.2 | `design`: 'file link' is outside the root folder model of the file ... | code 1/0,2: could not create new link "tfalink": links are not available in the root fo... |
 | fCmd-21.9 | `design`: 'file link' is outside the root folder model of the file ... | code 1/0,2: could not create new link "tfad1/tfalink": links are not available in the r... |
@@ -1046,24 +1040,19 @@ Each failure has its own line. Skips are grouped by the constraint that stopped 
 | fCmd-28.21 | `bug`: the result differs from tclsh 8.6.16 | code 1/0,2: could not create new link "d1/l2": target "d2" doesn't exist \| want: d2 |
 | fCmd-28.22 | `bug`: the result differs from tclsh 8.6.16 | code 1/0,2: could not create new link "d1/l2": target "d2/d3" doesn't exist \| want: d2/d3 |
 | fCmd-28.9 | `design`: 'file link' is outside the root folder model of the file ... | code 1/0,2: could not create new link "abc.link": links are not available in the root f... |
-| fCmd-4.14 | `bug`: the result differs from tclsh 8.6.16 | code 0/1:  \| want: can't create directory "foo/tf1": permission denied |
 | fCmd-5.7 | `bug`: the result differs from tclsh 8.6.16 | code 1/0,2: couldn't open "~/tf1": no such file or directory \| want:  |
-| fCmd-6.24 | `bug`: the result differs from tclsh 8.6.16 | code 0/1:  \| want: error copying "~/td1": permission denied |
-| fCmd-6.25 | `bug`: the result differs from tclsh 8.6.16 | code 0/1:  \| want: error copying "td2" to "~/td1/td2": permission denied |
-| fCmd-6.26 | `bug`: the result differs from tclsh 8.6.16 | code 0/1:  \| want: error copying "~/td1" to "td1": "/root/td1/td2": permission denied |
-| fCmd-6.30 | `bug`: the result differs from tclsh 8.6.16 | code 0/1:  \| want: *: permission denied |
-| fCmd-8.2 | `bug`: the result differs from tclsh 8.6.16 | code 1/0,2: user "root" doesn't exist \| want: 0 |
-| fCmd-9.1 | `bug`: the result differs from tclsh 8.6.16 | code 0/1:  \| want: error renaming "td1" to "td2/td1": permission denied |
+| fCmd-6.25 | `message`: an error where tclsh also gives one, with another message | code 1/1: can't create directory "td2": permission denied \| want: error copying "td2" ... |
+| fCmd-6.26 | `message`: an error where tclsh also gives one, with another message | code 1/1: error copying "~/td1": permission denied \| want: error copying "~/td1" to "t... |
 
 | Skipped by | Tests | Bucket |
 |---|---|---|
-| (file stopped early, status 0) | 1 | `design`: the suite runs without the 'env' capability, so 'env(HOME)' is not set |
 | testchmod | 19 | `internals`: a C test command of the Tcl test binary, with no stand-in yet |
 | win | 11 | `platform`: a constraint of another platform or word size |
 | xdev | 6 | `platform`: a property of the host: a second device, a writable home, IPv6 on localhost, ... |
 | dontCopyLinks | 3 | `design`: 'file link' is outside the root folder model of the file capability |
 | notNetworkFilesystem | 3 | `tcl`: the test file sets the constraint false, or it is false in tclsh 8.6 on Linux |
 | emptyTest | 2 | `tcl`: tclsh skips it too |
+| knownBug | 1 | `tcl`: tclsh skips it too |
 | nonPortable | 1 | `tcl`: tclsh skips it too |
 | testsetplatform | 1 | `internals`: a C test command of the Tcl test binary, with no stand-in yet |
 | winLessThan10 | 1 | `platform`: a constraint of another platform or word size |
@@ -1072,7 +1061,7 @@ Each failure has its own line. Skips are grouped by the constraint that stopped 
 
 | Test | Bucket | Result (start) |
 |---|---|---|
-| filename-11.13 | `bug`: file names and 'glob': the result differs | code 1/0,2: no files matched glob pattern "~" \| want: /root |
+| filename-11.13 | `bug`: file names and 'glob': the result differs | code 1/0,2: no files matched glob pattern "~" \| want: /home/jcollins |
 | filename-11.17.2 | `design`: 'file link' is outside the root folder model of the file ... | code 1/0,2: could not create new link "link": links are not available in the root folde... |
 | filename-11.17.3 | `design`: 'file link' is outside the root folder model of the file ... | code 1/0,2: could not create new link "link": links are not available in the root folde... |
 | filename-11.17.4 | `design`: 'file link' is outside the root folder model of the file ... | code 1/0,2: could not create new link "link": links are not available in the root folde... |
@@ -1828,9 +1817,6 @@ Each failure has its own line. Skips are grouped by the constraint that stopped 
 | safe-14.1 | `feature`: a library package of Tcl: safe, msgcat, http, the package... | code 1/0,2: invalid command name "::tcl::tm::path" \| want:  |
 | safe-15.1 | `feature`: the 'safe' package | code 1/0,2: invalid command name "tcl::file::split" \| want: 1 {a b c} 1 {a b c} 1 {inv... |
 | safe-15.2 | `feature`: the 'safe' package | code 1/0,2: invalid command name "tcl::file::split" \| want: 1 {a b c} 1 {a b c} 1 {inv... |
-| safe-16.2 | `feature`: the 'safe' package | code 0/0,2: ./~ \| want: ./~USER |
-| safe-16.7 | `feature`: the 'safe' package | code 0/0,2: ~ \| want: ~USER |
-| safe-16.8 | `feature`: the 'safe' package | code 0/0,2: ~ \| want: ~USER |
 | safe-2.3 | `feature`: the 'safe' package | code 0/0,2:  \| want: ::tcl::mathfunc::max ::tcl::mathfunc::min clock |
 | safe-3.3 | `feature`: the 'safe' package | code 1/0,2: no such file or directory \| want:  |
 | safe-3.4 | `feature`: the 'safe' package | code 1/0,2: no such file or directory \| want:  |
@@ -1888,13 +1874,11 @@ Each failure has its own line. Skips are grouped by the constraint that stopped 
 | socket-14.5 | `message`: an error where tclsh also gives one, with another message | code 1/1: couldn't open socket: the network policy does not allow the address "192.0.2.... |
 | socket-14.8.0 | `bug`: the result differs from tclsh 8.6.16 | code 0/0,2:  \| want: ok |
 | socket-14.8.2 | `bug`: the result differs from tclsh 8.6.16 | code 0/0,2: {} {connection refused} {} \| want: {error reading "sock*": socket is not c... |
-| socket_inet-5.1 | `bug`: the result differs from tclsh 8.6.16 | code 2/0,2: htons problem, should be disallowed, are you running as SU? \| want: couldn... |
-| socket_inet-5.3 | `bug`: the result differs from tclsh 8.6.16 | code 2/0,2: htons problem, should be disallowed, are you running as SU? \| want: couldn... |
+| socket-15.1.6 | `bug`: the result differs from tclsh 8.6.16 | code 0/1: sock2842 \| want: couldn't open socket: connection refused |
 
 | Skipped by | Tests | Bucket |
 |---|---|---|
-| supported_inet6 | 12 | `platform`: the host of the run has no IPv6 |
-| localhost_v6 | 2 | `platform`: a property of the host: a second device, a writable home, IPv6 on localhost, ... |
+| localhost_v6 | 9 | `platform`: a property of the host: a second device, a writable home, IPv6 on localhost, ... |
 | nonPortable | 1 | `tcl`: tclsh skips it too |
 | win | 1 | `platform`: a constraint of another platform or word size |
 
@@ -2060,12 +2044,10 @@ Each failure has its own line. Skips are grouped by the constraint that stopped 
 
 | Test | Bucket | Result (start) |
 |---|---|---|
-| unixFCmd-1.1 | `bug`: the result differs from tclsh 8.6.16 | code 0/1:  \| want: error renaming "td1/td2/td3": permission denied |
-| unixFCmd-1.7 | `bug`: the result differs from tclsh 8.6.16 | code 0/1:  \| want: *: permission denied |
-| unixFCmd-13.2 | `bug`: the result differs from tclsh 8.6.16 | code 0/0,2: 0 \| want: root |
-| unixFCmd-15.2 | `message`: an error where tclsh also gives one, with another message | code 1/1: could not set group for file "foo.test": group "root" does not exist \| want:... |
-| unixFCmd-16.1 | `bug`: the result differs from tclsh 8.6.16 | code 1/0,2: could not set owner for file "foo.test": user "root" does not exist \| want... |
-| unixFCmd-16.2 | `message`: an error where tclsh also gives one, with another message | code 1/1: could not set owner for file "foo.test": user "root" does not exist \| want: ... |
+| unixFCmd-13.2 | `bug`: the result differs from tclsh 8.6.16 | code 0/0,2: 1000 \| want: jcollins |
+| unixFCmd-15.2 | `message`: an error where tclsh also gives one, with another message | code 1/1: could not set group for file "foo.test": group "jcollins" does not exist \| w... |
+| unixFCmd-16.1 | `bug`: the result differs from tclsh 8.6.16 | code 1/0,2: could not set owner for file "foo.test": user "jcollins" does not exist \| ... |
+| unixFCmd-16.2 | `message`: an error where tclsh also gives one, with another message | code 1/1: could not set owner for file "foo.test": user "jcollins" does not exist \| wa... |
 | unixFCmd-2.2.2 | `design`: 'file link' is outside the root folder model of the file ... | code 1/0,2: could not create new link "tf2": links are not available in the root folder... |
 | unixFCmd-2.3 | `bug`: the result differs from tclsh 8.6.16 | code 1/0,2: could not read "/dev/null": no such file or directory \| want:  |
 | unixFCmd-2.4 | `bug`: the result differs from tclsh 8.6.16 | code 1/0,2: error copying "tf1": permission denied \| want: fifo fifo |
@@ -2093,7 +2075,7 @@ Each failure has its own line. Skips are grouped by the constraint that stopped 
 
 | Test | Bucket | Result (start) |
 |---|---|---|
-| unixInit-1.2 | `bug`: the result differs from tclsh 8.6.16 | code 0/0,2: Expected: '127.0.0.1 localhost 44079', Got '' \| want: OK |
+| unixInit-1.2 | `bug`: the result differs from tclsh 8.6.16 | code 0/0,2: Expected: '127.0.0.1 localhost 33987', Got '' \| want: OK |
 | unixInit-3.2 | `bug`: the result differs from tclsh 8.6.16 | code 0/0,2: 1 \| want: 0 |
 | unixInit-7.1 | `bug`: the result differs from tclsh 8.6.16 | code 1/0: couldn't open "/dev/null": no such file or directory \| want:  |
 
@@ -2196,7 +2178,7 @@ Each failure has its own line. Skips are grouped by the constraint that stopped 
 | var-1.16 | `bug`: the result differs from tclsh 8.6.16 | code 1/0,2: can't read "result": no such variable \| want: 0 2 1 {can't set "foo": upva... |
 | var-1.17 | `bug`: the result differs from tclsh 8.6.16 | code 1/0,2: can't read "result": no such variable \| want: 0 2 1 {can't set "foo": upva... |
 | var-1.18 | `bug`: the result differs from tclsh 8.6.16 | code 1/0,2: can't read "result": no such variable \| want: 0 2 1 {can't set "foo": upva... |
-| var-7.7 | `bug`: the result differs from tclsh 8.6.16 | code 0/1:  \| want: can't define "sev:::en": parent namespace doesn't exist |
+| var-6.4 | `bug`: the result differs from tclsh 8.6.16 | code 0/0,2: broken \| want: fixed |
 | var-7.9 | `bug`: the result differs from tclsh 8.6.16 | code 0/0,2: ::test_ns_var2::x 1 0 0 {1 {can't read "test_ns_var2::y": no such variable}... |
 | var-8.2 | `bug`: the result differs from tclsh 8.6.16 | code 0/0,2: {} {} \| want: {} {::test_ns_var::v {} unset} |
 
