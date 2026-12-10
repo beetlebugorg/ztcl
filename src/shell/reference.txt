@@ -1886,7 +1886,7 @@ ex: string range [ztcl::pdf bytes $doc] 0 7 => %PDF-1.7
 ex: ztcl::pdf pages $doc => 1
 ex: ztcl::pdf pages $rd => 2
 sub: ztcl::pdf create ?-compress BOOLEAN? | Makes a new empty document and gives its handle.
-sub: ztcl::pdf font DOC BYTES | Adds a TrueType font to a document and gives its number.
+sub: ztcl::pdf font DOC BYTES ?-axes LIST? | Adds a TrueType font to a document and gives its number.
 sub: ztcl::pdf page DOC ?WIDTH HEIGHT? | Adds a page to a document and gives its number.
 sub: ztcl::pdf text DOC PAGE FONT SIZE X Y STRING ?-color RGB? ?-ligatures BOOLEAN? | Shows a line of text on a page and gives its width.
 sub: ztcl::pdf measure DOC FONT SIZE STRING | Gives the width of a string in a font of a document.

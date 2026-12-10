@@ -11,6 +11,8 @@ command ztcl::pdf {
         # so the fonts and images of the repository are three folders up.
         proc slurp {path} { set f [open $path rb]; set data [read $f]; close $f; return $data }
         set serif [slurp ../../../book/fonts/SourceSerif4-Regular.ttf]
+        # A variable font of four glyphs, with the axis wght from 100 to 900.
+        set vary [slurp ../../../src/typeset/data/vary-test.ttf]
         set png [slurp ../../../docs/images/pdf/labels.png]
         set doc [ztcl::pdf create]
         set font [ztcl::pdf font $doc $serif]
@@ -86,10 +88,12 @@ command ztcl::pdf {
     }
 
     subcommand font {
-        synopsis {ztcl::pdf font DOC BYTES}
+        synopsis {ztcl::pdf font DOC BYTES ?-axes LIST?}
         summary {Adds a TrueType font to a document and gives its number.}
         description {
-            Reads a TrueType font from the bytes of its file and adds it to the document. The first font has the number 0. A font with CFF outlines, a font collection, or a variable font gives the error `ZTCL PDF UNSUPPORTED`.
+            Reads a TrueType font from the bytes of its file and adds it to the document. The first font has the number 0. A font with CFF outlines or a font collection gives the error `ZTCL PDF UNSUPPORTED`.
+
+            A variable font, such as Inter, gives one instance of its design space: by default the default instance of the font, and with `-axes` the instance at the values of its axes. The document embeds the instance as a font with no variations, with the outlines and the advances of that point.
 
             Read the file with a channel in binary mode, such as `open $path rb`. The same bytes added twice give two fonts.
         }
@@ -103,10 +107,22 @@ command ztcl::pdf {
             type {byte string}
             summary {The bytes of a .ttf file.}
         }
+        option -axes {
+            value LIST
+            type list
+            summary {The values of the axes of a variable font, as pairs of a tag and a number.}
+            description {
+                Each pair names an axis of the fvar table of the font, such as `wght` for the weight or `wdth` for the width, and gives a value in the units of the axis, such as 700. A value outside the range of the axis takes the nearest end. An axis that LIST leaves out keeps its default. A font with no variations takes no axes.
+            }
+            example {set bold [ztcl::pdf font $doc $vary -axes {wght 900}]; ztcl::pdf measure $doc $bold 10 A} 6.8 -note {The A of the font has an advance of 600 units at the default weight and 680 at 900.}
+            error {ztcl::pdf font $doc $vary -axes {wdth 50}} {an axis of -axes is not an axis of the font} {ZTCL PDF AXIS}
+            error {ztcl::pdf font $doc $serif -axes {wght 700}} {an axis of -axes is not an axis of the font} {ZTCL PDF AXIS}
+            error {ztcl::pdf font $doc $vary -axes wght} {the axes are a list of tags and values, such as {wght 700}} {ZTCL PDF AXIS}
+        }
         example {ztcl::pdf font $doc $serif} 1 -note {The setup added the font 0.}
         error {ztcl::pdf font $doc abc} {the font is not a valid TrueType font} {ZTCL PDF FONT}
         error {ztcl::pdf font nodoc $serif} {can not find document "nodoc"} {ZTCL PDF HANDLE}
-        error {ztcl::pdf font $doc} {wrong # args: should be "ztcl::pdf font doc bytes"} {TCL WRONGARGS}
+        error {ztcl::pdf font $doc} {wrong # args: should be "ztcl::pdf font doc bytes ?-axes list?"} {TCL WRONGARGS}
     }
 
     subcommand page {

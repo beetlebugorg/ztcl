@@ -285,7 +285,8 @@ fn docError(it: *Interp, e: anyerror) Error {
         error.OutOfMemory => error.OutOfMemory,
         error.BadFont => it.failCode("ZTCL PDF FONT", "the font is not a valid TrueType font", .{}),
         // A font: `image` gives the message of an image before this.
-        error.Unsupported => it.failCode("ZTCL PDF UNSUPPORTED", "the font has a form that ztcl::pdf does not read (CFF outlines, a font collection, or a variable font)", .{}),
+        error.Unsupported => it.failCode("ZTCL PDF UNSUPPORTED", "the font has a form that ztcl::pdf does not read (CFF outlines or a font collection)", .{}),
+        error.BadAxis => it.failCode("ZTCL PDF AXIS", "an axis of -axes is not an axis of the font", .{}),
         error.BadImage => it.failCode("ZTCL PDF IMAGE", "the image is not a valid PNG or JPEG file", .{}),
         error.BadDest => it.failCode("ZTCL PDF DEST", "a link names a target that the document does not have", .{}),
         error.BadPage => it.failCode("ZTCL PDF INDEX", "there is no such page", .{}),
@@ -425,8 +426,26 @@ fn pdfCmd(it: *Interp, argv: []const Value, _: ?*interp.Cmd) Error!Value {
     const d = try lookupDraw(it, argv[2]);
     const file = d.prefix.len > 0;
     if (std.mem.eql(u8, sub, "font")) {
-        if (argv.len != 4) return it.wrongArgs("ztcl::pdf font doc bytes");
-        const id = d.addFont(try bytesArg(it, argv[3])) catch |e| return docError(it, e);
+        const usage = "ztcl::pdf font doc bytes ?-axes list?";
+        if (argv.len != 4 and argv.len != 6) return it.wrongArgs(usage);
+        const opts = try options(it, argv[4..], &.{"-axes"}, usage);
+        var axes: [16]pdf.vary.Axis = undefined;
+        var n_axes: usize = 0;
+        if (opts[0]) |list| {
+            const items = try it.list(list);
+            if (items.len % 2 != 0) return it.failCode("ZTCL PDF AXIS", "the axes are a list of tags and values, such as {{wght 700}}", .{});
+            if (items.len / 2 > axes.len) return it.failCode("ZTCL PDF AXIS", "a font has at most 16 axes", .{});
+            var k: usize = 0;
+            while (k < items.len) : (k += 2) {
+                const tag = try it.str(items[k]);
+                if (tag.len == 0 or tag.len > 4) return it.failCode("ZTCL PDF AXIS", "an axis tag has 1 to 4 characters: \"{s}\"", .{tag});
+                var tg: [4]u8 = @splat(' ');
+                @memcpy(tg[0..tag.len], tag);
+                axes[n_axes] = .{ .tag = tg, .value = try num(it, items[k + 1]) };
+                n_axes += 1;
+            }
+        }
+        const id = d.addFontInstance(try bytesArg(it, argv[3]), axes[0..n_axes]) catch |e| return docError(it, e);
         return .{ .int = id };
     }
     if (std.mem.eql(u8, sub, "page")) {
@@ -753,6 +772,26 @@ test "ztcl::pdf: the commands that draw draw on a file of open (#2022)" {
     try std.testing.expectEqualStrings("there is no page 2 | ZTCL PDF INDEX", try pdfOutcome(&it, "ztcl::pdf rect $r 2 0 0 1 1"));
 }
 
+test "ztcl::pdf: font takes a variable font and the values of its axes (#2131)" {
+    var it: Interp = undefined;
+    try pdfTestInterp(&it);
+    defer it.deinit();
+    _ = try it.eval(
+        \\set fh [open src/typeset/data/vary-test.ttf rb]; set vf [read $fh]; close $fh
+        \\set v0 [ztcl::pdf font $d $vf]
+        \\set v1 [ztcl::pdf font $d $vf -axes {wght 900}]
+        \\ztcl::pdf text $d $p $v1 12 72 700 "AB A"
+    );
+    // The advance of A is 600 units in the default instance and 680 at
+    // `wght` 900.
+    try std.testing.expectEqualStrings("12.0 13.6", try pdfOutcome(&it, "list [format %.1f [ztcl::pdf measure $d $v0 20 A]] [format %.1f [ztcl::pdf measure $d $v1 20 A]]"));
+    try std.testing.expectEqualStrings("AB A", try pdfOutcome(&it, "ztcl::pdf extract [ztcl::pdf open [ztcl::pdf bytes $d]] 1"));
+    try std.testing.expectEqualStrings("an axis of -axes is not an axis of the font | ZTCL PDF AXIS", try pdfOutcome(&it, "ztcl::pdf font $d $vf -axes {wdth 50}"));
+    try std.testing.expectEqualStrings("an axis of -axes is not an axis of the font | ZTCL PDF AXIS", try pdfOutcome(&it, "ztcl::pdf font $d $bytes -axes {wght 700}"));
+    try std.testing.expectEqualStrings("the axes are a list of tags and values, such as {wght 700} | ZTCL PDF AXIS", try pdfOutcome(&it, "ztcl::pdf font $d $vf -axes wght"));
+    try std.testing.expectEqualStrings("an axis tag has 1 to 4 characters: \"weight\" | ZTCL PDF AXIS", try pdfOutcome(&it, "ztcl::pdf font $d $vf -axes {weight 700}"));
+}
+
 test "ztcl::pdf: a document of create takes the form of a file at a command of open (#2022)" {
     var it: Interp = undefined;
     try pdfTestInterp(&it);
@@ -1039,7 +1078,7 @@ test "ztcl::pdf: text gives the width of measure, and a 16-bit PNG has the messa
     // A PNG of 1 by 1 with 16 bits for each sample: the signature, IHDR,
     // and IEND.
     try std.testing.expectEqualStrings("the image has a form that ztcl::pdf does not read (an interlaced PNG, or a PNG with a bit depth other than 8) | ZTCL PDF UNSUPPORTED", try pdfOutcome(&it, "ztcl::pdf image $d [binary format H* 89504e470d0a1a0a0000000d494844520000000100000001100000000000000000000000000049454e44ae426082]"));
-    try std.testing.expectEqualStrings("the font has a form that ztcl::pdf does not read (CFF outlines, a font collection, or a variable font) | ZTCL PDF UNSUPPORTED", try pdfOutcome(&it, "ztcl::pdf font $d [binary format H* 4f54544f000000000000000000000000]"));
+    try std.testing.expectEqualStrings("the font has a form that ztcl::pdf does not read (CFF outlines or a font collection) | ZTCL PDF UNSUPPORTED", try pdfOutcome(&it, "ztcl::pdf font $d [binary format H* 4f54544f000000000000000000000000]"));
 }
 
 const ts_usage = "ztcl::typeset hyphenate|break|justify|svg|pages|font|book|markdown ?arg ...?";

@@ -6,6 +6,7 @@
 pub const ttf = @import("ttf.zig");
 pub const font = @import("font.zig");
 pub const subset = @import("subset.zig");
+pub const vary = @import("vary.zig");
 pub const pdf = @import("pdf.zig");
 pub const hyph = @import("hyph.zig");
 pub const knuth = @import("knuth.zig");
@@ -18,6 +19,7 @@ test {
     _ = knuth;
     _ = md;
     _ = para;
+    _ = vary;
     _ = @import("svg.zig");
     _ = @import("pathdata.zig");
     _ = @import("cmd.zig");

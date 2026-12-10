@@ -304,11 +304,22 @@ pub const Face = struct {
 
     /// Reads the tables. `data` must stay valid as long as the Face.
     pub fn init(data: []const u8) error{ BadFont, Unsupported }!Face {
+        return open(data, false);
+    }
+
+    /// `init` for a variable font. The face reads the outlines and the
+    /// metrics of the default instance, and no variation table.
+    /// `vary.zig` reads it to make an instance.
+    pub fn initVariable(data: []const u8) error{ BadFont, Unsupported }!Face {
+        return open(data, true);
+    }
+
+    fn open(data: []const u8, variable: bool) error{ BadFont, Unsupported }!Face {
         if (data.len < 12) return error.BadFont;
         const version = try be32(data, 0);
         if (version == 0x4f54544f or version == 0x74746366) return error.Unsupported; // OTTO, ttcf
         if (version != 0x00010000 and version != 0x74727565) return error.BadFont;
-        if ((try table(data, "fvar")) != null) return error.Unsupported;
+        if (!variable and (try table(data, "fvar")) != null) return error.Unsupported;
         const head = (try table(data, "head")) orelse return error.BadFont;
         const hhea = (try table(data, "hhea")) orelse return error.BadFont;
         const maxp = (try table(data, "maxp")) orelse return error.BadFont;
