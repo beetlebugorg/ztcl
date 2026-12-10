@@ -936,6 +936,7 @@ fn helpText(args: []const [:0]const u8) ?[]const u8 {
         .{ "bench", tcl.benchcmd.usage },
         .{ "top", tcl.topcmd.usage },
         .{ "debug", tcl.debug.help },
+        .{ "lsp", tcl.lsp.usage },
     };
     for (subs) |s| if (std.mem.eql(u8, args[1], s[0])) return s[1];
     return null;
@@ -1212,6 +1213,19 @@ pub fn runWith(init: std.process.Init, setup: ?*const fn (*tcl.Interp) anyerror!
         };
         try out.print("{s}: a program of ztcl build\n{s}", .{ path, text });
         return;
+    }
+    // `ztcl lsp`: a language server on stdin and stdout. It never runs a file.
+    if (setup == null and args.len > 1 and std.mem.eql(u8, args[1], "lsp")) {
+        if (args.len != 2) {
+            std.debug.print("{s}", .{tcl.lsp.usage});
+            std.process.exit(64);
+        }
+        var in_buf: [1 << 16]u8 = undefined;
+        var in_r: Io.File.Reader = .init(tcl.sys.stdFile(.stdin()), io, &in_buf);
+        var out_buf: [8192]u8 = undefined;
+        var out_w: Io.File.Writer = .initStreaming(tcl.sys.stdFile(.stdout()), io, &out_buf);
+        const code = try tcl.lsp.serve(init.gpa, io, &in_r.interface, &out_w.interface);
+        std.process.exit(code);
     }
     // `ztcl doc NAME` prints the reference of a command from the table in
     // the program, and `ztcl doc -all` lists each command.

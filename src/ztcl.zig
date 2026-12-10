@@ -87,6 +87,7 @@ pub const probe = @import("probe.zig");
 pub const debug = @import("debug.zig");
 pub const debugmcp = @import("debugmcp.zig");
 pub const dap = @import("dap.zig");
+pub const lsp = @import("lsp.zig");
 pub const tape = @import("tape.zig");
 pub const vfs = @import("vfs.zig");
 pub const zipread = @import("zipread.zig");
@@ -241,6 +242,7 @@ test {
     _ = @import("memfs_tests.zig");
     _ = @import("probe_tests.zig");
     _ = @import("debug_tests.zig");
+    _ = @import("lsp.zig");
     _ = @import("meter_tests.zig");
     _ = @import("sysinfo_tests.zig");
     _ = @import("meter.zig");
