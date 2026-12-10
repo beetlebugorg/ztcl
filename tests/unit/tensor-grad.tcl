@@ -190,3 +190,6 @@ test tensor-grad/fit-adamw {lindex [fit adamw -lr 0.1 -clip 5] 0} 1 -setup "$set
 # `causal` keeps the masks of the last 4 sizes only: a mask of each length
 # of a training set filled the memory of a GPU.
 test tensor-grad/causal-masks {foreach n {2 3 4 5 6 7 3} {set t [tape]; set q [$t param [randn [list $n 4] -seed $n]]; $t causal $q $q $q; $t destroy}; list [dict size $::ztcl::tensor::tape::masks] [lsort -integer [lmap k [dict keys $::ztcl::tensor::tape::masks] {lindex $k 0}]]} {4 {3 5 6 7}} -setup $setup -needs module:ztcl::tensor
+# The pieces of `rows` of one node fold into its gradient: in any order,
+# with gaps, and with overlaps.
+test tensor-grad/rows-fold {set t [tape]; set x [$t param [zeros {5 2}]]; set y [$t concat [$t rows $x 3 3] [$t rows $x 0 1] [$t rows $x 1 2]]; $t backward [$t sum [$t mul $y [$t const [of {{1 2} {3 4} {5 6} {7 8} {9 10}}]]]]; set g [$t grad $x]; $t destroy; tolist $g} {{3.0 4.0} {12.0 14.0} {9.0 10.0} {1.0 2.0} {0.0 0.0}} -setup $setup -needs module:ztcl::tensor
