@@ -1,6 +1,6 @@
 # Compatibility
 
-ztcl runs the test suite of Tcl 8.6.16: 152 files with 47,133 tests. The run is from 2026-12-10, at commit `6d27b81b`. 6,651 of the tests do not apply to ztcl. Of the 40,482 tests that apply, 39,852 pass (98.4 %) and 630 are open.
+ztcl runs the test suite of Tcl 8.6.16: 152 files with 47,133 tests. 6,648 of the tests do not apply to ztcl. Of the 40,485 tests that apply, 39,929 pass (98.6 %) and 556 are open.
 
 A test is open when it applies and does not pass. Each open test is a bug, a missing feature, or a message that differs.
 
@@ -9,23 +9,23 @@ A test is open when it applies and does not pass. Each open test is a bug, a mis
 | Tests | Count | Share of all tests |
 |---|--:|--:|
 | All tests | 47,133 | 100 % |
-| Tests that apply | 40,482 | 85.9 % |
-| Pass | 39,852 | 84.6 % |
-| Open | 630 | 1.3 % |
-| Do not apply | 6,651 | 14.1 % |
+| Tests that apply | 40,485 | 85.9 % |
+| Pass | 39,929 | 84.7 % |
+| Open | 556 | 1.2 % |
+| Do not apply | 6,648 | 14.1 % |
 
 ## What each result means
 
 | Result | Applies | Meaning | Tests |
 |---|---|---|--:|
-| Pass | Yes | The test passes. | 39,852 |
-| Bug | Yes | A bug in ztcl. | 292 |
-| Missing feature | Yes | ztcl does not have the command or the option yet. | 303 |
-| Message differs | Yes | The error message or the `-errorcode` differs from Tcl. | 35 |
+| Pass | Yes | The test passes. | 39,929 |
+| Bug | Yes | A bug in ztcl. | 262 |
+| Missing feature | Yes | ztcl does not have the command or the option yet. | 263 |
+| Message differs | Yes | The error message or the `-errorcode` differs from Tcl. | 31 |
 | Tcl internals | No | The test needs a C test command or the memory debugger of the Tcl test binary. | 3,168 |
 | Skipped by tclsh too | No | tclsh 8.6.16 on Linux skips the test too, for example `knownBug` and `emptyTest`. | 2,251 |
 | Other platform | No | The test is for Windows or macOS, or needs a property of the host. | 738 |
-| Absent by design | No | The test checks a part of Tcl that ztcl leaves out on purpose, such as the bytecode assembler. | 494 |
+| Absent by design | No | The test checks a part of Tcl that ztcl leaves out on purpose, such as the bytecode assembler. | 491 |
 
 ## Open tests by area
 
@@ -33,18 +33,18 @@ Each test file has one area in `tools/suite/suite-areas.tsv`. The table has the 
 
 | Area | Files | Apply | Pass | Bug | Missing feature | Message differs | Pass % |
 |---|--:|--:|--:|--:|--:|--:|--:|
-| Packages and loading | 12 | 813 | 635 | 5 | 165 | 8 | 78.1 % |
-| Processes and environment | 6 | 152 | 119 | 33 | 0 | 0 | 78.3 % |
-| Interpreters and safety | 4 | 438 | 361 | 33 | 39 | 5 | 82.4 % |
-| Sockets and HTTP | 5 | 311 | 263 | 4 | 43 | 1 | 84.6 % |
+| Packages and loading | 12 | 813 | 636 | 4 | 165 | 8 | 78.2 % |
+| Interpreters and safety | 4 | 438 | 366 | 31 | 36 | 5 | 83.6 % |
 | Binary and compression | 2 | 710 | 651 | 52 | 0 | 7 | 91.7 % |
 | Commands and variables | 22 | 1,648 | 1,581 | 58 | 9 | 0 | 95.9 % |
 | Files and paths | 9 | 578 | 555 | 19 | 0 | 4 | 96.0 % |
+| Processes and environment | 6 | 155 | 149 | 6 | 0 | 0 | 96.1 % |
 | Regular expressions | 3 | 1,435 | 1,384 | 8 | 43 | 0 | 96.4 % |
-| Parser and bytecode | 10 | 681 | 661 | 17 | 0 | 3 | 97.1 % |
+| Sockets and HTTP | 5 | 311 | 300 | 4 | 6 | 1 | 96.5 % |
+| Parser and bytecode | 10 | 681 | 661 | 20 | 0 | 0 | 97.1 % |
 | Control flow and procs | 16 | 705 | 687 | 16 | 0 | 2 | 97.4 % |
 | Events, timers, and threads | 4 | 111 | 109 | 2 | 0 | 0 | 98.2 % |
-| Channels | 6 | 1,188 | 1,168 | 13 | 4 | 3 | 98.3 % |
+| Channels | 6 | 1,188 | 1,172 | 10 | 4 | 2 | 98.7 % |
 | Encodings | 2 | 84 | 83 | 1 | 0 | 0 | 98.8 % |
 | Namespaces and objects | 5 | 781 | 774 | 6 | 0 | 1 | 99.1 % |
 | Lists and dicts | 12 | 2,731 | 2,719 | 12 | 0 | 0 | 99.6 % |
@@ -60,7 +60,6 @@ The table has the files with the lowest pass rate first, so the worst file is at
 
 | File | Area | Apply | Pass | Bug | Missing feature | Message differs | Pass % |
 |---|---|--:|--:|--:|--:|--:|--:|
-| `http11.test` | Sockets and HTTP | 42 | 0 | 0 | 42 | 0 | 0.0 % |
 | `config.test` | Commands and variables | 9 | 0 | 0 | 9 | 0 | 0.0 % |
 | `load.test` | Packages and loading | 8 | 0 | 0 | 0 | 8 | 0.0 % |
 | `fileSystemEncoding.test` | Encodings | 1 | 0 | 1 | 0 | 0 | 0.0 % |
@@ -68,20 +67,19 @@ The table has the files with the lowest pass rate first, so the worst file is at
 | `zlib.test` | Binary and compression | 72 | 16 | 50 | 0 | 6 | 22.2 % |
 | `safe-stock.test` | Interpreters and safety | 4 | 1 | 0 | 3 | 0 | 25.0 % |
 | `stack.test` | Parser and bytecode | 3 | 1 | 2 | 0 | 0 | 33.3 % |
-| `main.test` | Processes and environment | 31 | 14 | 17 | 0 | 0 | 45.2 % |
-| `env.test` | Processes and environment | 19 | 9 | 10 | 0 | 0 | 47.4 % |
 | `unixInit.test` | Processes and environment | 6 | 3 | 3 | 0 | 0 | 50.0 % |
 | `misc.test` | Commands and variables | 2 | 1 | 1 | 0 | 0 | 50.0 % |
-| `safe.test` | Interpreters and safety | 94 | 64 | 0 | 30 | 0 | 68.1 % |
 | `tailcall.test` | Control flow and procs | 29 | 20 | 7 | 0 | 2 | 69.0 % |
+| `safe.test` | Interpreters and safety | 94 | 67 | 0 | 27 | 0 | 71.3 % |
 | `unixFCmd.test` | Files and paths | 29 | 23 | 4 | 0 | 2 | 79.3 % |
-| `interp.test` | Interpreters and safety | 339 | 295 | 33 | 6 | 5 | 87.0 % |
+| `interp.test` | Interpreters and safety | 339 | 297 | 31 | 6 | 5 | 87.6 % |
+| `http11.test` | Sockets and HTTP | 42 | 37 | 0 | 5 | 0 | 88.1 % |
 | `info.test` | Commands and variables | 263 | 234 | 29 | 0 | 0 | 89.0 % |
 | `rename.test` | Commands and variables | 11 | 10 | 1 | 0 | 0 | 90.9 % |
 | `init.test` | Packages and loading | 36 | 33 | 3 | 0 | 0 | 91.7 % |
 | `proc-old.test` | Control flow and procs | 74 | 68 | 6 | 0 | 0 | 91.9 % |
 | `msgcat.test` | Packages and loading | 109 | 101 | 0 | 8 | 0 | 92.7 % |
-| `basic.test` | Parser and bytecode | 112 | 105 | 4 | 0 | 3 | 93.8 % |
+| `basic.test` | Parser and bytecode | 112 | 105 | 7 | 0 | 0 | 93.8 % |
 | `cmdAH.test` | Files and paths | 139 | 131 | 8 | 0 | 0 | 94.2 % |
 | `event.test` | Events, timers, and threads | 37 | 35 | 2 | 0 | 0 | 94.6 % |
 | `upvar.test` | Commands and variables | 57 | 54 | 3 | 0 | 0 | 94.7 % |
@@ -102,25 +100,25 @@ The table has the files with the lowest pass rate first, so the worst file is at
 | `append.test` | Commands and variables | 45 | 44 | 1 | 0 | 0 | 97.8 % |
 | `cmdIL.test` | Lists and dicts | 140 | 137 | 3 | 0 | 0 | 97.9 % |
 | `compile.test` | Parser and bytecode | 98 | 96 | 2 | 0 | 0 | 98.0 % |
-| `io.test` | Channels | 443 | 434 | 5 | 2 | 2 | 98.0 % |
 | `switch.test` | Control flow and procs | 113 | 111 | 2 | 0 | 0 | 98.2 % |
 | `uplevel.test` | Commands and variables | 57 | 56 | 1 | 0 | 0 | 98.2 % |
 | `lsearch.test` | Lists and dicts | 118 | 116 | 2 | 0 | 0 | 98.3 % |
 | `ioCmd.test` | Channels | 246 | 242 | 4 | 0 | 0 | 98.4 % |
-| `chanio.test` | Channels | 389 | 383 | 3 | 2 | 1 | 98.5 % |
+| `io.test` | Channels | 443 | 436 | 3 | 2 | 2 | 98.4 % |
 | `ioTrans.test` | Channels | 69 | 68 | 1 | 0 | 0 | 98.6 % |
 | `set-old.test` | Commands and variables | 153 | 151 | 2 | 0 | 0 | 98.7 % |
 | `dict.test` | Lists and dicts | 340 | 336 | 4 | 0 | 0 | 98.8 % |
 | `lset.test` | Lists and dicts | 88 | 87 | 1 | 0 | 0 | 98.9 % |
+| `chanio.test` | Channels | 389 | 385 | 2 | 2 | 0 | 99.0 % |
 | `error.test` | Commands and variables | 309 | 306 | 3 | 0 | 0 | 99.0 % |
 | `fileName.test` | Files and paths | 117 | 116 | 1 | 0 | 0 | 99.1 % |
 | `format.test` | Strings | 257 | 255 | 2 | 0 | 0 | 99.2 % |
 | `expr-old.test` | Expressions and math | 444 | 441 | 3 | 0 | 0 | 99.3 % |
 | `parseOld.test` | Parser and bytecode | 155 | 154 | 1 | 0 | 0 | 99.4 % |
-| `package.test` | Packages and loading | 402 | 400 | 2 | 0 | 0 | 99.5 % |
 | `binary.test` | Binary and compression | 638 | 635 | 2 | 0 | 1 | 99.5 % |
 | `regexp.test` | Regular expressions | 241 | 240 | 1 | 0 | 0 | 99.6 % |
 | `mathop.test` | Expressions and math | 349 | 348 | 1 | 0 | 0 | 99.7 % |
+| `package.test` | Packages and loading | 402 | 401 | 1 | 0 | 0 | 99.8 % |
 | `clock.test` | Time and clock | 8,520 | 8,516 | 3 | 0 | 1 | 100.0 % |
 | `util.test` | C API of Tcl | 2,147 | 2,146 | 1 | 0 | 0 | 100.0 % |
 | `expr.test` | Expressions and math | 14,151 | 14,148 | 3 | 0 | 0 | 100.0 % |
@@ -136,6 +134,7 @@ The table has the files with the lowest pass rate first, so the worst file is at
 | `concat.test` | Commands and variables | 9 | 9 | 0 | 0 | 0 | 100.0 % |
 | `coroutine.test` | Control flow and procs | 56 | 56 | 0 | 0 | 0 | 100.0 % |
 | `encoding.test` | Encodings | 83 | 83 | 0 | 0 | 0 | 100.0 % |
+| `env.test` | Processes and environment | 22 | 22 | 0 | 0 | 0 | 100.0 % |
 | `eval.test` | Commands and variables | 12 | 12 | 0 | 0 | 0 | 100.0 % |
 | `for-old.test` | Control flow and procs | 9 | 9 | 0 | 0 | 0 | 100.0 % |
 | `for.test` | Control flow and procs | 64 | 64 | 0 | 0 | 0 | 100.0 % |
@@ -155,6 +154,7 @@ The table has the files with the lowest pass rate first, so the worst file is at
 | `lrepeat.test` | Lists and dicts | 12 | 12 | 0 | 0 | 0 | 100.0 % |
 | `lreplace.test` | Lists and dicts | 1,787 | 1,787 | 0 | 0 | 0 | 100.0 % |
 | `lsetComp.test` | Lists and dicts | 19 | 19 | 0 | 0 | 0 | 100.0 % |
+| `main.test` | Processes and environment | 31 | 31 | 0 | 0 | 0 | 100.0 % |
 | `namespace-old.test` | Namespaces and objects | 126 | 126 | 0 | 0 | 0 | 100.0 % |
 | `nre.test` | Parser and bytecode | 5 | 5 | 0 | 0 | 0 | 100.0 % |
 | `obj.test` | C API of Tcl | 3 | 3 | 0 | 0 | 0 | 100.0 % |
