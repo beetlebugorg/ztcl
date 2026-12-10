@@ -187,3 +187,6 @@ set fit {
 test tensor-grad/fit-sgd {lassign [fit sgd -lr 0.05 -momentum 0.9] ok w; lassign [fit sgd -lr 0.05 -momentum 0.9] ok2 w2; list $ok [equal $w $w2]} {1 1} -setup "$setup\n$fit" -needs module:ztcl::tensor
 test tensor-grad/fit-adam {lindex [fit adam -lr 0.1] 0} 1 -setup "$setup\n$fit" -needs module:ztcl::tensor
 test tensor-grad/fit-adamw {lindex [fit adamw -lr 0.1 -clip 5] 0} 1 -setup "$setup\n$fit" -needs module:ztcl::tensor
+# `causal` keeps the masks of the last 4 sizes only: a mask of each length
+# of a training set filled the memory of a GPU.
+test tensor-grad/causal-masks {foreach n {2 3 4 5 6 7 3} {set t [tape]; set q [$t param [randn [list $n 4] -seed $n]]; $t causal $q $q $q; $t destroy}; list [dict size $::ztcl::tensor::tape::masks] [lsort -integer [lmap k [dict keys $::ztcl::tensor::tape::masks] {lindex $k 0}]]} {4 {3 5 6 7}} -setup $setup -needs module:ztcl::tensor

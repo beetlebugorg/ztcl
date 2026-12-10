@@ -33,8 +33,12 @@ namespace eval ::ztcl::tensor::tape {
         window pick softmax logsoftmax layernorm l2norm cosine xent infonce mse
         causal
     }
-    # The causal masks of `causal`, by size, dtype, and device.
+    # The causal masks of `causal`, by size, dtype, and device: the last
+    # `maskmax` of them. The layers of one pass share one size, so they
+    # share a mask; a mask of each size seen would hold n*n numbers for
+    # each length of a training set, gigabytes on a GPU.
     variable masks [dict create]
+    variable maskmax 4
 }
 
 # tape: a new tape. Gives its command name. A destroyed tape goes to a
@@ -610,9 +614,14 @@ proc ::ztcl::tensor::tape::m_causal {T q k v} {
     }
     set dt [dtype $qv]
     set key [list $n $dt [device $qv]]
+    variable maskmax
     if {![dict exists $masks $key]} {
         set i [arange $n $dt]
         set up [cast [gt [reshape $i [list 1 $n]] [reshape $i [list $n 1]]] $dt]
+        # The oldest mask goes first.
+        if {[dict size $masks] >= $maskmax} {
+            set masks [dict remove $masks [lindex [dict keys $masks] 0]]
+        }
         dict set masks $key [on $qv [log [sub 1 $up]]]
     }
     set s [m_linear $T $q $k]

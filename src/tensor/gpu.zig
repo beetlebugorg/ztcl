@@ -20,7 +20,8 @@
 //! - An allocation reuses a cached buffer of the same rounded size, or
 //!   calls `cuMemAlloc`. The bytes of the live and the cached buffers
 //!   count against the limit. An allocation above the limit frees the
-//!   cache, runs a collection, and tries again. When the bytes allocated
+//!   cache, runs a collection, and tries again; so does an allocation that
+//!   the driver refuses for lack of memory. When the bytes allocated
 //!   since the last collection pass a quarter of the limit, an
 //!   allocation runs a collection first, because a tensor on the GPU has
 //!   a small host block and the host memory does not start one.
@@ -226,9 +227,17 @@ fn allocBuf(it: *Interp, st: *State, n: usize) Error!*Buf {
     var p: u64 = 0;
     var r = drv.memAlloc(d, &p, size);
     if (r == 2) {
-        // Out of memory: give back the cache and try again.
+        // Out of memory on the device: give back the cache and try again,
+        // then run a collection, as above the limit, because the device
+        // can be full before the limit (a limit above its memory).
         dropCache(st);
         r = drv.memAlloc(d, &p, size);
+        if (r == 2) {
+            st.since_gc = 0;
+            it.collect();
+            dropCache(st);
+            r = drv.memAlloc(d, &p, size);
+        }
     }
     try check(it, st, r, "cuMemAlloc");
     const b = ca.create(Buf) catch {
