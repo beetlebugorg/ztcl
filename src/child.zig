@@ -659,10 +659,7 @@ fn aliasRun(it: *Interp, argv: []const Value, al: *const Alias) Error!Value {
                 return it.call(c, words, null);
             }
         }
-        // The target runs in the global namespace, as in Tcl.
-        const saved_ns = it.ns;
-        it.setNs("");
-        defer it.setNs(saved_ns);
+        // A command found only by `unknown` runs in the frame of the caller.
         return it.callWords(words);
     }
     const t = al.target;
@@ -670,16 +667,27 @@ fn aliasRun(it: *Interp, argv: []const Value, al: *const Alias) Error!Value {
     @memcpy(words[0..al.words.len], al.words);
     for (argv[1..], words[al.words.len..]) |v, *o| o.* = try carry(it, t, v);
     const s = enter(it, t);
-    const saved_ns = t.ns;
-    t.setNs("");
-    const r = t.callWords(words);
-    t.setNs(saved_ns);
+    const r = callTarget(t, words);
     const out = if (r) |v| carry(t, it, v) else |e| blk: {
         if (e == error.TclError) t.finishError() catch {};
         break :blk passErrorAfter(it, t, e);
     };
     leave(it, t, s);
     return out;
+}
+
+/// Calls the target of an alias in `t`. The command name counts from the
+/// global namespace, as in Tcl (AliasObjCmd). The namespace of `t` stays.
+fn callTarget(t: *Interp, words: []Value) Error!Value {
+    const tname = try t.str(words[0]);
+    if (!std.mem.startsWith(u8, tname, "::")) {
+        const full = try std.mem.concat(t.alloc(), u8, &.{ "::", tname });
+        if (t.findCommand(full)) |c| {
+            if (c.traces != null) words[0] = .{ .str = full };
+            return t.call(c, words, null);
+        }
+    }
+    return t.callWords(words);
 }
 
 pub fn makeAlias(it: *Interp, src: *Interp, src_name: []const u8, target: *Interp, words: []const Value) Error!Value {
