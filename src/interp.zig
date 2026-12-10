@@ -1091,9 +1091,6 @@ pub const Interp = struct {
     /// The command of the next script level with no place of its own:
     /// `scriptOf` sets it for a word that is not a literal.
     next_site: ?*const Cmd = null,
-    /// The full name of the command that `trace.execCall` runs next, when
-    /// its first word is not the name that finds it (a target of an alias).
-    trace_lookup: ?[]const u8 = null,
     /// The frame of the code of the next script level, when the command
     /// that runs it made a frame: `namespace eval`.
     next_frame: ?*Frame = null,

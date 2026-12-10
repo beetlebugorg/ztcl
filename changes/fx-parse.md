@@ -1,1 +1,2 @@
 - **Tcl suite:** `subst` reports a syntax error in a bracket after `continue`, (parse.test).
+- **Interpreter:** an alias call passes the looked-up name through `trace.callNamed`, so no stale name stays between traced commands.
