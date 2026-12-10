@@ -981,7 +981,11 @@ pub fn cmdFile(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
     if (eql(s, "readlink")) return fileattr.readLink(it, try one(it, s, args));
     if (eql(s, "attributes")) return fileattr.attributes(it, args);
     if (eql(s, "exists") or eql(s, "isfile") or eql(s, "isdirectory") or eql(s, "readable") or eql(s, "writable") or eql(s, "executable") or eql(s, "owned")) {
-        const st = (try statInfo(it, try one(it, s, args))) orelse return .{ .int = 0 };
+        const path = try one(it, s, args);
+        const st = (try statInfo(it, path)) orelse return .{ .int = 0 };
+        // The root of a sandbox stands for the root of a file system,
+        // which the user of the script does not own.
+        if (eql(s, "owned") and !it.fs.host and ((try fsroot.normal(it, path)) orelse @as([]const u8, "x")).len == 0) return .{ .int = 0 };
         const b = if (eql(s, "isfile")) fsroot.isFile(st.mode) else if (eql(s, "isdirectory")) fsroot.isDir(st.mode) else if (eql(s, "readable")) st.mode & 0o444 != 0 else if (eql(s, "writable")) st.mode & 0o222 != 0 else if (eql(s, "executable")) st.mode & 0o111 != 0 else if (eql(s, "owned")) ownedByUs(st) else true;
         return .{ .int = @intFromBool(b) };
     }

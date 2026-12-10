@@ -1,0 +1,1 @@
+- **Added:** `interp share` and `interp transfer` give a channel to a child interp. A safe interp has no standard channels until one is shared. `file owned` is false for the root of a sandbox.
