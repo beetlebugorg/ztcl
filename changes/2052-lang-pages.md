@@ -1,0 +1,1 @@
+- **A page of prose no longer says that it is in Tcl only when it has the code of the menu Language** (#2052). A page with no tabs, such as Embedding, shows the note only when it has no code block in that language. A new check, `./dev check run site-lang`, tests the menu Language on the reference, the prose, and the search at a width of 1280 and 390 pixels.

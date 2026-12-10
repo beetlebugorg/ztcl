@@ -983,7 +983,8 @@ jobs:
 
   # The checks of the site in Chrome, in shards that run at the same
   # time: the live examples of the pages (live, tools/docs/docs-live.tcl)
-  # and the accessibility (a11y, tools/site-a11y.tcl). Shard K of N takes
+  # the accessibility (a11y, tools/site-a11y.tcl), and the menu Language
+  # (lang, tools/docs/site-lang.tcl). Shard K of N takes
   # each Nth page. They run for a change of the pages, the site, or web/
   # (the key pages), and in the full run, not for each change of the
   # runner: the job site builds the site and checks its links.
@@ -1002,6 +1003,7 @@ jobs:
           - {check: live, shard: 2, of: 3}
           - {check: a11y, shard: 0, of: 2}
           - {check: a11y, shard: 1, of: 2}
+          - {check: lang, shard: 0, of: 1}
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
       - uses: ./.github/actions/use-build
@@ -1019,6 +1021,7 @@ jobs:
       - run: zig-out/bin/ztcl --allow file,channels,exec --tclsh tools/docs/site.tcl -runner zig-out/safe/bin/ztcl site
         timeout-minutes: 15
       - name: The pages of the shard
+        if: matrix.check != 'lang'
         env:
           CHECK: ${{ matrix.check }}
           SHARD: ${{ matrix.shard }}
@@ -1046,6 +1049,9 @@ jobs:
         run: |
           [ -s "$RUNNER_TEMP/pages.txt" ] || exit 0
           zig-out/bin/ztcl --allow file,channels,socket,package,clock,event,exec --tclsh tools/site-a11y.tcl site /usr/bin/google-chrome $(cat "$RUNNER_TEMP/pages.txt")
+      # The menu Language on the reference, the prose, and the search.
+      - if: matrix.check == 'lang'
+        run: zig-out/bin/ztcl --allow file,channels,socket,package,clock,event,exec --tclsh tools/docs/site-lang.tcl site /usr/bin/google-chrome
       - uses: ./.github/actions/compile-report
         if: ${{ !cancelled() }}
 

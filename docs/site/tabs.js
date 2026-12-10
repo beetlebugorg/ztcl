@@ -14,8 +14,9 @@
 //
 // The menu is on each page with code, with the same languages in the same
 // order, so a reader finds it in one place. When a group has no tab of the
-// language, or the page has code only in Tcl, a note says so: the switch
-// never shows Tcl in the place of another language with no word.
+// language, or the page has no code block of the language, a note says so
+// and names the languages of its code: the switch never shows one
+// language in the place of another with no word.
 const key = "ztcl-docs-lang";
 const order = ["Tcl", "C", "Zig", "Go", "Rust", "JavaScript"];
 const groups = [...document.querySelectorAll(".tabs")];
@@ -36,6 +37,21 @@ function note(where, text) {
   n.textContent = text;
 }
 
+// The languages of the menu that the code blocks of the page have, in
+// the order of the menu (the class language-NAME of Flight Manual).
+const blockClass = { Tcl: "tcl", C: "c", Zig: "zig", Go: "go", Rust: "rust", JavaScript: "js" };
+function pageLangs() {
+  const main = document.querySelector("article, main");
+  if (!main) return [];
+  return order.filter((n) => main.querySelector(`pre code.language-${blockClass[n]}` + (n === "JavaScript" ? ", pre code.language-javascript" : "")));
+}
+
+// NAMES as words: "Tcl", "Tcl and C", or "Tcl, C, and Go".
+function words(names) {
+  if (names.length < 3) return names.join(" and ");
+  return `${names.slice(0, -1).join(", ")}, and ${names[names.length - 1]}`;
+}
+
 function choose(name) {
   for (const g of groups) {
     const tabs = tabsOf(g);
@@ -44,9 +60,13 @@ function choose(name) {
     note(g, tab ? "" : `No ${name} version of this example yet: it is in ${tabs[0].dataset.tab}.`);
   }
   document.documentElement.dataset.lang = document.body.dataset.lang = name;
-  // A page with code and no tab group has its code only in Tcl.
+  // A page with code and no tab group, such as Embedding with blocks of
+  // C, Zig, Go, and Rust: a note when it has no block of the language.
   const main = document.querySelector("article, main");
-  if (main && !groups.length) note(main, name === "Tcl" ? "" : `The code of this page is in Tcl only.`);
+  if (main && !groups.length) {
+    const have = pageLangs();
+    note(main, !have.length || have.includes(name) ? "" : `This page has no ${name} code. Its code is in ${words(have)}.`);
+  }
 }
 
 // The search panel reads the language from <body data-lang>, also on a
