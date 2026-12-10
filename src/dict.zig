@@ -624,11 +624,25 @@ fn indexRemove(idx: *value.DictIndex, at: usize, slot: ?usize) void {
 }
 
 fn getIn(it: *Interp, d: Value, keys: []const Value) Error!Value {
+    return try getInOpt(it, d, keys) orelse {
+        // The walk found a missing key: name the first one that is absent.
+        var cur = d;
+        for (keys) |k| {
+            const items = try readPairs(it, cur);
+            const at = try lookup(it, cur, items, k) orelse
+                return it.failWord("TCL LOOKUP DICT", try it.str(k), "key \"{s}\" not known in dictionary", .{try it.str(k)});
+            cur = items[at + 1];
+        }
+        unreachable;
+    };
+}
+
+/// Like `getIn`, but gives null for a missing key and sets no error.
+fn getInOpt(it: *Interp, d: Value, keys: []const Value) Error!?Value {
     var cur = d;
     for (keys, 0..) |k, ki| {
         const items = try readPairs(it, cur);
-        const at = try lookup(it, cur, items, k) orelse
-            return it.failWord("TCL LOOKUP DICT", try it.str(k), "key \"{s}\" not known in dictionary", .{try it.str(k)});
+        const at = try lookup(it, cur, items, k) orelse return null;
         const inner = items[at + 1];
         // A dict inside a marked dict, in text: the next key reads it, so
         // it gets its dict form in its slot one time, as `listShimmer` of
@@ -793,11 +807,9 @@ fn writeBack(it: *Interp, var_name: []const u8, path: []const Value, names: Name
     }
     const now = try it.getVarOpt(var_name) orelse return;
     const edits = try names.edits(it);
-    // A path that the script removed has no dict to write to.
-    const inner = if (path.len == 0) now else getIn(it, now, path) catch |e| {
-        if (e == error.TclError and std.mem.startsWith(u8, try it.str(it.error_code), "TCL LOOKUP DICT")) return;
-        return e;
-    };
+    // A path that the script removed has no dict to write to. This
+    // follows TclDictWithFinish in tclDictObj.c (DICT_PATH_EXISTS).
+    const inner = if (path.len == 0) now else try getInOpt(it, now, path) orelse return;
     const base = try pairs(it, inner);
     const out = try applyEdits(it, base, edits);
     try it.setVar(var_name, if (path.len == 0) out else try setIn(it, now, path, out));
@@ -1131,6 +1143,7 @@ pub fn cmdDict(it: *Interp, argv: []const Value, cmd: ?*interp.Cmd) Error!Value 
         },
         .merge => {
             // Tcl keeps the first dict as it is when no other dict has a key.
+            // This follows DictMergeCmd in tclDictObj.c.
             if (args.len >= 1) {
                 _ = try pairs(it, args[0]);
                 var more = false;
