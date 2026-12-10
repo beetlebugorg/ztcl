@@ -1,0 +1,1 @@
+- **Variables** (fx-var): `info vars` lists a variable that `variable` declared with no value, `namespace delete` runs the unset traces of its variables, and `global :v` links the variable `:v`.
