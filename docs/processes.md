@@ -62,6 +62,10 @@ Runs a pipeline and gives the standard output of its last program, with the last
 | `2>@1` | The error output goes with the output. It is the last word. |
 | `&` as the last word | Runs the pipeline in the background and gives the list of its process ids. |
 
+With no input redirection, the first program reads the standard input of the application when the `stdin` channel of the interpreter is a file of the host, as in tclsh. Else its input is empty, so an embedder keeps its own input.
+
+A pipeline of `&` that still runs when the interpreter ends is killed, unless the host keeps it: the `ztcl` program that acts as tclsh (a name `tclsh`, or `--tclsh`) leaves it running, as tclsh does.
+
 The pipeline fails, and `exec` gives an error with the output as the result, when:
 
 - a program ends with a code other than 0: `-errorcode` is `CHILDSTATUS PID CODE`;

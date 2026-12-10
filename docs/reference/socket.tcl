@@ -14,7 +14,7 @@ command socket {
 
         With `-server`, `socket` makes a server that listens on PORT and gives the channel of the server. For each new connection, the event loop calls COMMAND with three more words: the channel of the connection, the address of the client, and its port. The script must run the event loop, with `vwait`, for the server to take a connection. Close the channel of the server to stop it.
 
-        PORT 0 asks the system for a free port: `fconfigure CHAN -sockname` gives it. A HOST can be a name or an address. Each address goes through the network policy of the host: the loopback addresses 127.0.0.0/8 and ::1 by default (`ztcl --net`). The policy checks each resolved address, the address of each connection, and each peer of a server. A server with no `-myaddr` listens on the loopback address under that policy.
+        PORT 0 asks the system for a free port: `fconfigure CHAN -sockname` gives it. A HOST can be a name or an address. Each address goes through the network policy of the host: the loopback addresses 127.0.0.0/8 and ::1 by default (`ztcl --net`). The policy checks each resolved address, the address of each connection, and each peer of a server. A server with no `-myaddr` listens on the loopback address under that policy. A server with `-myaddr NAME` listens on each address of NAME that the policy allows, such as 127.0.0.1 and ::1 for `localhost`, and its `-sockname` lists the address, the name, and the port of each. With `-async`, the connect tries each address of HOST in turn until one connects; `-sockname` and `-peername` are empty until then.
 
         A new interpreter has no `socket`: the host turns on the capability `socket`. The channel commands of the socket also need `channels`.
     }
