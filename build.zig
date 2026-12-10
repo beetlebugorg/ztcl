@@ -1413,6 +1413,8 @@ const all_modules = [_]Mod{
     .{ .name = "text", .std = true },
     .{ .name = "crypto", .std = true },
     .{ .name = "markdown", .std = true },
+    // The HTML parser (src/html/, ztcl#2112).
+    .{ .name = "html", .std = true },
     .{ .name = "typeset", .std = true },
     .{ .name = "tensor", .std = true },
     // Speech to text (docs/modules/speech.md): native code only.
@@ -1741,8 +1743,8 @@ fn addCrypto(b: *std.Build, m: *std.Build.Module) void {
 /// src/ in the build, so a new one goes here and in `sharedModule`.
 /// `inflate` and `pdf` are the deflate decoder and the PDF reader
 /// (`pdfModules`). `bytescan` is the vector scan of bytes
-/// (`bytescanModule`).
-const shared_names = [_][]const u8{ "crypto_x86_avx2", "crypto_arm_aes", "json_index", "b64_simd", "inflate", "pdf", "bytescan" };
+/// (`bytescanModule`), and `html` the HTML parser (`htmlModule`).
+const shared_names = [_][]const u8{ "crypto_x86_avx2", "crypto_arm_aes", "json_index", "b64_simd", "inflate", "pdf", "bytescan", "html" };
 
 /// The modules of the PDF reader and of the deflate decoder for each
 /// target and mode: one of each, as a file is in one module of a
@@ -1772,6 +1774,7 @@ fn sharedModule(b: *std.Build, comptime name: []const u8, t: std.Build.ResolvedT
     if (comptime std.mem.eql(u8, name, "inflate")) return pdfModules(b, t, opt).inflate;
     if (comptime std.mem.eql(u8, name, "pdf")) return pdfModules(b, t, opt).pdf;
     if (comptime std.mem.eql(u8, name, "bytescan")) return bytescanModule(b, t, opt);
+    if (comptime std.mem.eql(u8, name, "html")) return htmlModule(b, t, opt);
     const kt = kernelTarget(b, t);
     if (comptime std.mem.eql(u8, name, "json_index")) return jsonIndex(b, t, kt, opt);
     const file = comptime if (std.mem.eql(u8, name, "crypto_x86_avx2"))
@@ -1878,6 +1881,28 @@ fn bytescanModule(b: *std.Build, t: std.Build.ResolvedTarget, opt: ?std.builtin.
 }
 
 var bytescan_mods: @TypeOf(json_mods) = .empty;
+
+/// The HTML parser (src/html/) of the interpreter for a target and mode:
+/// one of each, as a file is in one module of a compile. It reads
+/// untrusted pages, so it keeps the runtime safety checks in each mode,
+/// as the PDF reader does: Debug and ReleaseSafe keep their mode, and the
+/// others are ReleaseSafe. It imports the `bytescan` of the mode of the
+/// interpreter, which the interpreter imports too.
+fn htmlModule(b: *std.Build, t: std.Build.ResolvedTarget, opt: ?std.builtin.OptimizeMode) *std.Build.Module {
+    for (html_mods.items) |e| {
+        if (e.opt == opt and std.meta.eql(e.t.query, t.query)) return e.m;
+    }
+    const safe: ?std.builtin.OptimizeMode = if (opt) |o| switch (o) {
+        .Debug, .ReleaseSafe => o,
+        .ReleaseFast, .ReleaseSmall => .ReleaseSafe,
+    } else null;
+    const m = b.createModule(.{ .root_source_file = b.path("src/html/html.zig"), .target = t, .optimize = safe });
+    m.addImport("bytescan", bytescanModule(b, t, opt));
+    html_mods.append(b.allocator, .{ .t = t, .opt = opt, .m = m }) catch @panic("OOM");
+    return m;
+}
+
+var html_mods: @TypeOf(json_mods) = .empty;
 
 fn jsonIndex(b: *std.Build, t: std.Build.ResolvedTarget, kt: std.Build.ResolvedTarget, opt: ?std.builtin.OptimizeMode) *std.Build.Module {
     for (json_mods.items) |e| {

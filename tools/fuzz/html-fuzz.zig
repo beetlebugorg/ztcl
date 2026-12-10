@@ -207,11 +207,19 @@ fn checkTree(a: std.mem.Allocator, input: []const u8, context: html.builder.Cont
         defer d.deinit();
         errs.clearRetainingCapacity();
         const opts: html.builder.Options = .{ .scripting = scripting };
+        var root: html.tree.Id = 0;
         const count = if (k == 0)
             try html.builder.parse(a, &d, input, opts, &errs)
-        else
-            (try html.builder.parseFragment(a, &d, input, context, opts, &errs)).errors;
+        else blk: {
+            const r = try html.builder.parseFragment(a, &d, input, context, opts, &errs);
+            root = r.root;
+            break :blk r.errors;
+        };
         if (count != errs.items.len) return error.ErrorCount;
+        // The serializer walks each tree once (13.3).
+        var out: std.ArrayList(u8) = .empty;
+        defer out.deinit(a);
+        try html.serialize.inner(&d, a, root, .{ .scripting = scripting }, &out);
         var j: usize = 1;
         while (j < errs.items.len) : (j += 1) {
             if (errs.items[j].offset < errs.items[j - 1].offset) return error.ErrorOrder;
@@ -344,6 +352,9 @@ fn treeTime(a: std.mem.Allocator, io: Io, p: TreePattern, n: usize) !u64 {
         var d = try html.tree.Document.init(a);
         defer d.deinit();
         _ = try html.builder.parse(a, &d, s, .{}, null);
+        var out: std.ArrayList(u8) = .empty;
+        defer out.deinit(a);
+        try html.serialize.inner(&d, a, 0, .{}, &out);
         best = @min(best, @as(u64, @intCast(t0.untilNow(io, .awake).toNanoseconds())));
     }
     return @max(best, 1);
@@ -379,6 +390,10 @@ fn checkDepth(a: std.mem.Allocator) !void {
     defer d.deinit();
     _ = try html.builder.parse(a, &d, s, .{}, null);
     try checkLinks(a, &d);
+    var out: std.ArrayList(u8) = .empty;
+    defer out.deinit(a);
+    try html.serialize.inner(&d, a, 0, .{}, &out);
+    if (out.items.len != 11 * n + "<html><head></head><body></body></html>".len) return error.DeepSerialize;
 }
 
 pub fn main(init: std.process.Init) !void {

@@ -68,6 +68,7 @@ docs/modules/sqlite.md modules/sqlite/ sqlite3
 group "Modules/Text and PDF"
 docs/modules/text.md modules/text/ ztcl::text
 docs/modules/markdown.md modules/markdown/ ztcl::markdown
+docs/modules/html.md modules/html/ ztcl::html
 docs/modules/typeset.md modules/typeset/ ztcl::typeset
 docs/modules/pdf.md modules/pdf/ ztcl::pdf
 docs/modules/template.md modules/template/ ztcl::template

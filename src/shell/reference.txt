@@ -1807,6 +1807,19 @@ ex: dict exists [ztcl::gc s] collections => 1
 sub: ztcl::gc stats | Gives a dict of the counts of the collector.
 sub: ztcl::gc collect | Runs a collection now.
 sub: ztcl::gc reset | Starts the counts again.
+== ztcl::html ztcl::html::tree ztcl::html::html ztcl::html::text ztcl::html::find ztcl::html::errors ztcl::html::dump
+syn: ztcl::html SUBCOMMAND ?ARG ...?
+does: Parses HTML as a browser does and gives its tree, its HTML, its text, its elements of some names, or its parse errors.
+ex: ztcl::html text {<p>Pad <b>39A</b>} => Pad 39A
+ex: ztcl::html html {<p>a<p>b} -fragment div => <p>a</p><p>b</p>
+ex: lindex [ztcl::html tree {<!DOCTYPE html>x}] 1 0 => doctype html {} {}
+ex: ztcl::html html {<ul><li>a<li>b</ul>} -fragment body => <ul><li>a</li><li>b</li></ul>
+sub: ztcl::html tree HTML ?-fragment CONTEXT? ?-scripting BOOLEAN? | Gives the tree of an HTML text as nested lists.
+sub: ztcl::html html HTML ?-fragment CONTEXT? ?-scripting BOOLEAN? ?-skip NAMES? | Gives the HTML of the tree of an HTML text.
+sub: ztcl::html text HTML ?-fragment CONTEXT? ?-scripting BOOLEAN? ?-skip NAMES? ?-blocks SEP? | Gives the text of an HTML text.
+sub: ztcl::html find HTML NAMES ?-fragment CONTEXT? ?-scripting BOOLEAN? ?-as tree|html|text? ?-skip NAMES? ?-blocks SEP? | Gives the elements of some names of an HTML text.
+sub: ztcl::html errors HTML ?-fragment CONTEXT? ?-scripting BOOLEAN? | Gives the parse errors of an HTML text.
+sub: ztcl::html dump HTML ?-fragment CONTEXT? ?-scripting BOOLEAN? | Gives the tree of an HTML text in the form of the tree-construction tests.
 == ztcl::json ztcl::json::parse ztcl::json::valid ztcl::json::get ztcl::json::exists ztcl::json::encode ztcl::json::object ztcl::json::array ztcl::json::string ztcl::json::number ztcl::json::bool ztcl::json::null ztcl::json::raw ztcl::json::pretty
 syn: ztcl::json SUBCOMMAND ?ARG ...?
 does: Parses, reads, checks, and writes JSON.
