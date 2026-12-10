@@ -700,6 +700,7 @@ pub const Heap = struct {
             h.freeSpan(s);
             return null;
         };
+        if (!noscan) @memset(mem[0..size], 0);
         return mem;
     }
 
@@ -709,15 +710,28 @@ pub const Heap = struct {
         if (len > max_small or alignment.toByteUnits() > max_small_align) return h.allocLarge(len, alignment);
         const kind: usize = @intFromBool(alignment.toByteUnits() < @sizeOf(usize));
         const index = kind * class_count + classOf(len);
-        if (h.cur[index]) |s| {
-            const w = s.free[s.cursor];
-            if (w != 0) {
-                s.free[s.cursor] = w & (w - 1);
-                const bit = s.cursor * 64 + @ctz(w);
-                return @ptrFromInt(s.base + bit * s.size);
+        // A block that a scan reads starts with zero words. A block keeps
+        // the words of its last use, and its user writes only part of it:
+        // the slack of a size class, the capacity of a list. An old
+        // pointer there kept a dead block alive, and its old words kept
+        // more, so the live bytes after a collection, the next threshold,
+        // and the peak of the memory count changed with the addresses of
+        // a run (ztcl#2132). The clear here writes a line that the user
+        // writes next; a clear at the sweep wrote dead memory and made
+        // each pause longer.
+        const p = blk: {
+            if (h.cur[index]) |s| {
+                const w = s.free[s.cursor];
+                if (w != 0) {
+                    s.free[s.cursor] = w & (w - 1);
+                    const bit = s.cursor * 64 + @ctz(w);
+                    break :blk @as([*]u8, @ptrFromInt(s.base + bit * s.size));
+                }
             }
-        }
-        return h.allocSlow(index);
+            break :blk h.allocSlow(index) orelse return null;
+        };
+        if (kind == 0) @memset(p[0..class_size[classOf(len)]], 0);
+        return p;
     }
 
     /// Finds a page with a free block for the class, or makes one.
