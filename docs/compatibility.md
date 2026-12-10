@@ -1,6 +1,6 @@
 # Compatibility
 
-ztcl runs the test suite of Tcl 8.6.16: 152 files with 47,133 tests. The run is from 2026-12-10, at commit `53b6d73f`. 6,651 of the tests do not apply to ztcl. Of the 40,482 tests that apply, 39,738 pass (98.2 %) and 744 are open.
+ztcl runs the test suite of Tcl 8.6.16: 152 files with 47,133 tests. The run is from 2026-12-10, at commit `a85ee8fb`. 6,651 of the tests do not apply to ztcl. Of the 40,482 tests that apply, 39,819 pass (98.4 %) and 663 are open.
 
 A test is open when it applies and does not pass. Each open test is a bug, a missing feature, or a message that differs.
 
@@ -10,18 +10,18 @@ A test is open when it applies and does not pass. Each open test is a bug, a mis
 |---|--:|--:|
 | All tests | 47,133 | 100 % |
 | Tests that apply | 40,482 | 85.9 % |
-| Pass | 39,738 | 84.3 % |
-| Open | 744 | 1.6 % |
+| Pass | 39,819 | 84.5 % |
+| Open | 663 | 1.4 % |
 | Do not apply | 6,651 | 14.1 % |
 
 ## What each result means
 
 | Result | Applies | Meaning | Tests |
 |---|---|---|--:|
-| Pass | Yes | The test passes. | 39,738 |
-| Bug | Yes | A bug in ztcl. | 406 |
+| Pass | Yes | The test passes. | 39,819 |
+| Bug | Yes | A bug in ztcl. | 324 |
 | Missing feature | Yes | ztcl does not have the command or the option yet. | 304 |
-| Message differs | Yes | The error message or the `-errorcode` differs from Tcl. | 34 |
+| Message differs | Yes | The error message or the `-errorcode` differs from Tcl. | 35 |
 | Tcl internals | No | The test needs a C test command or the memory debugger of the Tcl test binary. | 3,168 |
 | Skipped by tclsh too | No | tclsh 8.6.16 on Linux skips the test too, for example `knownBug` and `emptyTest`. | 2,251 |
 | Other platform | No | The test is for Windows or macOS, or needs a property of the host. | 738 |
@@ -37,21 +37,21 @@ Each test file has one area in `tools/suite/suite-areas.tsv`. The table has the 
 | Processes and environment | 6 | 152 | 119 | 33 | 0 | 0 | 78.3 % |
 | Interpreters and safety | 4 | 438 | 345 | 49 | 39 | 5 | 78.8 % |
 | Sockets and HTTP | 5 | 311 | 263 | 4 | 43 | 1 | 84.6 % |
-| Binary and compression | 2 | 710 | 640 | 62 | 1 | 7 | 90.1 % |
-| Files and paths | 9 | 578 | 544 | 30 | 0 | 4 | 94.1 % |
-| Commands and variables | 22 | 1,648 | 1,569 | 70 | 9 | 0 | 95.2 % |
-| Regular expressions | 3 | 1,435 | 1,378 | 14 | 43 | 0 | 96.0 % |
+| Binary and compression | 2 | 710 | 648 | 54 | 1 | 7 | 91.3 % |
+| Commands and variables | 22 | 1,648 | 1,571 | 68 | 9 | 0 | 95.3 % |
+| Files and paths | 9 | 578 | 555 | 19 | 0 | 4 | 96.0 % |
+| Regular expressions | 3 | 1,435 | 1,384 | 8 | 43 | 0 | 96.4 % |
 | Parser and bytecode | 10 | 681 | 657 | 21 | 0 | 3 | 96.5 % |
-| Channels | 6 | 1,188 | 1,149 | 33 | 4 | 2 | 96.7 % |
 | Control flow and procs | 16 | 705 | 687 | 16 | 0 | 2 | 97.4 % |
 | Events, timers, and threads | 4 | 111 | 109 | 2 | 0 | 0 | 98.2 % |
+| Channels | 6 | 1,188 | 1,168 | 13 | 4 | 3 | 98.3 % |
 | Encodings | 2 | 84 | 83 | 1 | 0 | 0 | 98.8 % |
-| Namespaces and objects | 5 | 781 | 772 | 8 | 0 | 1 | 98.8 % |
-| C API of Tcl | 12 | 2,192 | 2,175 | 17 | 0 | 0 | 99.2 % |
-| Lists and dicts | 12 | 2,731 | 2,715 | 16 | 0 | 0 | 99.4 % |
-| Strings | 7 | 2,134 | 2,124 | 10 | 0 | 0 | 99.5 % |
-| Time and clock | 1 | 8,520 | 8,511 | 8 | 0 | 1 | 99.9 % |
+| Namespaces and objects | 5 | 781 | 774 | 6 | 0 | 1 | 99.1 % |
+| Lists and dicts | 12 | 2,731 | 2,719 | 12 | 0 | 0 | 99.6 % |
+| Strings | 7 | 2,134 | 2,132 | 2 | 0 | 0 | 99.9 % |
+| Time and clock | 1 | 8,520 | 8,516 | 3 | 0 | 1 | 100.0 % |
 | Expressions and math | 6 | 15,270 | 15,263 | 7 | 0 | 0 | 100.0 % |
+| C API of Tcl | 12 | 2,192 | 2,191 | 1 | 0 | 0 | 100.0 % |
 | Windows only | 8 | 0 | 0 | 0 | 0 | 0 | - |
 
 ## Open tests by file
@@ -77,56 +77,53 @@ The table has the files with the lowest pass rate first, so the worst file is at
 | `unixFCmd.test` | Files and paths | 29 | 23 | 4 | 0 | 2 | 79.3 % |
 | `interp.test` | Interpreters and safety | 339 | 279 | 49 | 6 | 5 | 82.3 % |
 | `info.test` | Commands and variables | 263 | 234 | 29 | 0 | 0 | 89.0 % |
-| `fileName.test` | Files and paths | 117 | 105 | 12 | 0 | 0 | 89.7 % |
 | `rename.test` | Commands and variables | 11 | 10 | 1 | 0 | 0 | 90.9 % |
 | `init.test` | Packages and loading | 36 | 33 | 3 | 0 | 0 | 91.7 % |
 | `proc-old.test` | Control flow and procs | 74 | 68 | 6 | 0 | 0 | 91.9 % |
-| `var.test` | Commands and variables | 90 | 83 | 7 | 0 | 0 | 92.2 % |
 | `msgcat.test` | Packages and loading | 109 | 101 | 0 | 8 | 0 | 92.7 % |
-| `trace.test` | Commands and variables | 278 | 258 | 20 | 0 | 0 | 92.8 % |
 | `basic.test` | Parser and bytecode | 112 | 104 | 5 | 0 | 3 | 92.9 % |
-| `split.test` | Strings | 17 | 16 | 1 | 0 | 0 | 94.1 % |
+| `trace.test` | Commands and variables | 278 | 259 | 19 | 0 | 0 | 93.2 % |
+| `var.test` | Commands and variables | 90 | 84 | 6 | 0 | 0 | 93.3 % |
 | `cmdAH.test` | Files and paths | 139 | 131 | 8 | 0 | 0 | 94.2 % |
-| `reg.test` | Regular expressions | 1,015 | 959 | 13 | 43 | 0 | 94.5 % |
 | `event.test` | Events, timers, and threads | 37 | 35 | 2 | 0 | 0 | 94.6 % |
 | `upvar.test` | Commands and variables | 57 | 54 | 3 | 0 | 0 | 94.7 % |
 | `execute.test` | Parser and bytecode | 77 | 73 | 4 | 0 | 0 | 94.8 % |
-| `utf.test` | Strings | 144 | 137 | 7 | 0 | 0 | 95.1 % |
-| `io.test` | Channels | 443 | 423 | 17 | 2 | 1 | 95.5 % |
+| `reg.test` | Regular expressions | 1,015 | 965 | 7 | 43 | 0 | 95.1 % |
 | `parse.test` | Parser and bytecode | 119 | 114 | 5 | 0 | 0 | 95.8 % |
-| `chanio.test` | Channels | 389 | 375 | 11 | 2 | 1 | 96.4 % |
 | `exec.test` | Processes and environment | 91 | 88 | 3 | 0 | 0 | 96.7 % |
 | `history.test` | Commands and variables | 62 | 60 | 2 | 0 | 0 | 96.8 % |
 | `subst.test` | Parser and bytecode | 62 | 60 | 2 | 0 | 0 | 96.8 % |
 | `fCmd.test` | Files and paths | 189 | 183 | 4 | 0 | 2 | 96.8 % |
 | `httpold.test` | Sockets and HTTP | 32 | 31 | 0 | 1 | 0 | 96.9 % |
 | `socket.test` | Sockets and HTTP | 164 | 159 | 4 | 0 | 1 | 97.0 % |
-| `namespace.test` | Namespaces and objects | 309 | 300 | 8 | 0 | 1 | 97.1 % |
 | `fileSystem.test` | Files and paths | 78 | 76 | 2 | 0 | 0 | 97.4 % |
 | `lindex.test` | Lists and dicts | 83 | 81 | 2 | 0 | 0 | 97.6 % |
 | `foreach.test` | Control flow and procs | 43 | 42 | 1 | 0 | 0 | 97.7 % |
+| `namespace.test` | Namespaces and objects | 309 | 302 | 6 | 0 | 1 | 97.7 % |
 | `append.test` | Commands and variables | 45 | 44 | 1 | 0 | 0 | 97.8 % |
 | `cmdIL.test` | Lists and dicts | 140 | 137 | 3 | 0 | 0 | 97.9 % |
-| `dict.test` | Lists and dicts | 340 | 333 | 7 | 0 | 0 | 97.9 % |
 | `compile.test` | Parser and bytecode | 98 | 96 | 2 | 0 | 0 | 98.0 % |
+| `io.test` | Channels | 443 | 434 | 5 | 2 | 2 | 98.0 % |
 | `switch.test` | Control flow and procs | 113 | 111 | 2 | 0 | 0 | 98.2 % |
 | `uplevel.test` | Commands and variables | 57 | 56 | 1 | 0 | 0 | 98.2 % |
-| `binary.test` | Binary and compression | 638 | 627 | 10 | 0 | 1 | 98.3 % |
 | `lsearch.test` | Lists and dicts | 118 | 116 | 2 | 0 | 0 | 98.3 % |
 | `ioCmd.test` | Channels | 246 | 242 | 4 | 0 | 0 | 98.4 % |
+| `chanio.test` | Channels | 389 | 383 | 3 | 2 | 1 | 98.5 % |
 | `ioTrans.test` | Channels | 69 | 68 | 1 | 0 | 0 | 98.6 % |
 | `set-old.test` | Commands and variables | 153 | 151 | 2 | 0 | 0 | 98.7 % |
-| `list.test` | Lists and dicts | 78 | 77 | 1 | 0 | 0 | 98.7 % |
+| `dict.test` | Lists and dicts | 340 | 336 | 4 | 0 | 0 | 98.8 % |
 | `lset.test` | Lists and dicts | 88 | 87 | 1 | 0 | 0 | 98.9 % |
 | `error.test` | Commands and variables | 309 | 306 | 3 | 0 | 0 | 99.0 % |
-| `util.test` | C API of Tcl | 2,147 | 2,130 | 17 | 0 | 0 | 99.2 % |
+| `fileName.test` | Files and paths | 117 | 116 | 1 | 0 | 0 | 99.1 % |
 | `format.test` | Strings | 257 | 255 | 2 | 0 | 0 | 99.2 % |
 | `expr-old.test` | Expressions and math | 444 | 441 | 3 | 0 | 0 | 99.3 % |
 | `parseOld.test` | Parser and bytecode | 155 | 154 | 1 | 0 | 0 | 99.4 % |
 | `package.test` | Packages and loading | 402 | 400 | 2 | 0 | 0 | 99.5 % |
+| `binary.test` | Binary and compression | 638 | 635 | 2 | 0 | 1 | 99.5 % |
 | `regexp.test` | Regular expressions | 241 | 240 | 1 | 0 | 0 | 99.6 % |
 | `mathop.test` | Expressions and math | 349 | 348 | 1 | 0 | 0 | 99.7 % |
-| `clock.test` | Time and clock | 8,520 | 8,511 | 8 | 0 | 1 | 99.9 % |
+| `clock.test` | Time and clock | 8,520 | 8,516 | 3 | 0 | 1 | 100.0 % |
+| `util.test` | C API of Tcl | 2,147 | 2,146 | 1 | 0 | 0 | 100.0 % |
 | `expr.test` | Expressions and math | 14,151 | 14,148 | 3 | 0 | 0 | 100.0 % |
 | `aaa_exit.test` | Control flow and procs | 2 | 2 | 0 | 0 | 0 | 100.0 % |
 | `appendComp.test` | Commands and variables | 43 | 43 | 0 | 0 | 0 | 100.0 % |
@@ -151,6 +148,7 @@ The table has the files with the lowest pass rate first, so the worst file is at
 | `incr.test` | Commands and variables | 66 | 66 | 0 | 0 | 0 | 100.0 % |
 | `join.test` | Strings | 10 | 10 | 0 | 0 | 0 | 100.0 % |
 | `linsert.test` | Lists and dicts | 28 | 28 | 0 | 0 | 0 | 100.0 % |
+| `list.test` | Lists and dicts | 78 | 78 | 0 | 0 | 0 | 100.0 % |
 | `listObj.test` | C API of Tcl | 42 | 42 | 0 | 0 | 0 | 100.0 % |
 | `llength.test` | Lists and dicts | 6 | 6 | 0 | 0 | 0 | 100.0 % |
 | `lmap.test` | Control flow and procs | 66 | 66 | 0 | 0 | 0 | 100.0 % |
@@ -176,6 +174,7 @@ The table has the files with the lowest pass rate first, so the worst file is at
 | `security.test` | Interpreters and safety | 1 | 1 | 0 | 0 | 0 | 100.0 % |
 | `set.test` | Commands and variables | 63 | 63 | 0 | 0 | 0 | 100.0 % |
 | `source.test` | Files and paths | 23 | 23 | 0 | 0 | 0 | 100.0 % |
+| `split.test` | Strings | 17 | 17 | 0 | 0 | 0 | 100.0 % |
 | `string.test` | Strings | 1,248 | 1,248 | 0 | 0 | 0 | 100.0 % |
 | `stringComp.test` | Strings | 278 | 278 | 0 | 0 | 0 | 100.0 % |
 | `thread.test` | Events, timers, and threads | 18 | 18 | 0 | 0 | 0 | 100.0 % |
@@ -184,6 +183,7 @@ The table has the files with the lowest pass rate first, so the worst file is at
 | `unixNotfy.test` | Events, timers, and threads | 2 | 2 | 0 | 0 | 0 | 100.0 % |
 | `unknown.test` | Commands and variables | 7 | 7 | 0 | 0 | 0 | 100.0 % |
 | `unload.test` | Packages and loading | 7 | 7 | 0 | 0 | 0 | 100.0 % |
+| `utf.test` | Strings | 144 | 144 | 0 | 0 | 0 | 100.0 % |
 | `while-old.test` | Control flow and procs | 15 | 15 | 0 | 0 | 0 | 100.0 % |
 | `while.test` | Control flow and procs | 46 | 46 | 0 | 0 | 0 | 100.0 % |
 | `word.test` | Parser and bytecode | 50 | 50 | 0 | 0 | 0 | 100.0 % |

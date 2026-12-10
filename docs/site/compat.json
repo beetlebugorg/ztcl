@@ -3,10 +3,10 @@
  "files": 152,
  "total": 47133,
  "applicable": 40482,
- "pass": 39738,
+ "pass": 39819,
  "run": {
   "date": "2026-12-10",
-  "commit": "53b6d73f"
+  "commit": "a85ee8fb"
  },
  "page": "compatibility/",
  "results": [
@@ -14,13 +14,13 @@
    "key": "pass",
    "label": "Pass",
    "group": "pass",
-   "count": 39738
+   "count": 39819
   },
   {
    "key": "bug",
    "label": "Bug",
    "group": "open",
-   "count": 406
+   "count": 324
   },
   {
    "key": "feature",
@@ -32,7 +32,7 @@
    "key": "message",
    "label": "Message differs",
    "group": "open",
-   "count": 34
+   "count": 35
   },
   {
    "key": "internals",
@@ -112,46 +112,46 @@
    "name": "Binary and compression",
    "files": 2,
    "applicable": 710,
-   "pass": 640,
-   "open": 70,
+   "pass": 648,
+   "open": 62,
    "counts": {
-    "bug": 62,
+    "bug": 54,
     "feature": 1,
     "message": 7
-   }
-  },
-  {
-   "name": "Files and paths",
-   "files": 9,
-   "applicable": 578,
-   "pass": 544,
-   "open": 34,
-   "counts": {
-    "bug": 30,
-    "feature": 0,
-    "message": 4
    }
   },
   {
    "name": "Commands and variables",
    "files": 22,
    "applicable": 1648,
-   "pass": 1569,
-   "open": 79,
+   "pass": 1571,
+   "open": 77,
    "counts": {
-    "bug": 70,
+    "bug": 68,
     "feature": 9,
     "message": 0
+   }
+  },
+  {
+   "name": "Files and paths",
+   "files": 9,
+   "applicable": 578,
+   "pass": 555,
+   "open": 23,
+   "counts": {
+    "bug": 19,
+    "feature": 0,
+    "message": 4
    }
   },
   {
    "name": "Regular expressions",
    "files": 3,
    "applicable": 1435,
-   "pass": 1378,
-   "open": 57,
+   "pass": 1384,
+   "open": 51,
    "counts": {
-    "bug": 14,
+    "bug": 8,
     "feature": 43,
     "message": 0
    }
@@ -166,18 +166,6 @@
     "bug": 21,
     "feature": 0,
     "message": 3
-   }
-  },
-  {
-   "name": "Channels",
-   "files": 6,
-   "applicable": 1188,
-   "pass": 1149,
-   "open": 39,
-   "counts": {
-    "bug": 33,
-    "feature": 4,
-    "message": 2
    }
   },
   {
@@ -205,6 +193,18 @@
    }
   },
   {
+   "name": "Channels",
+   "files": 6,
+   "applicable": 1188,
+   "pass": 1168,
+   "open": 20,
+   "counts": {
+    "bug": 13,
+    "feature": 4,
+    "message": 3
+   }
+  },
+  {
    "name": "Encodings",
    "files": 2,
    "applicable": 84,
@@ -220,34 +220,22 @@
    "name": "Namespaces and objects",
    "files": 5,
    "applicable": 781,
-   "pass": 772,
-   "open": 9,
+   "pass": 774,
+   "open": 7,
    "counts": {
-    "bug": 8,
+    "bug": 6,
     "feature": 0,
     "message": 1
-   }
-  },
-  {
-   "name": "C API of Tcl",
-   "files": 12,
-   "applicable": 2192,
-   "pass": 2175,
-   "open": 17,
-   "counts": {
-    "bug": 17,
-    "feature": 0,
-    "message": 0
    }
   },
   {
    "name": "Lists and dicts",
    "files": 12,
    "applicable": 2731,
-   "pass": 2715,
-   "open": 16,
+   "pass": 2719,
+   "open": 12,
    "counts": {
-    "bug": 16,
+    "bug": 12,
     "feature": 0,
     "message": 0
    }
@@ -256,10 +244,10 @@
    "name": "Strings",
    "files": 7,
    "applicable": 2134,
-   "pass": 2124,
-   "open": 10,
+   "pass": 2132,
+   "open": 2,
    "counts": {
-    "bug": 10,
+    "bug": 2,
     "feature": 0,
     "message": 0
    }
@@ -268,10 +256,10 @@
    "name": "Time and clock",
    "files": 1,
    "applicable": 8520,
-   "pass": 8511,
-   "open": 9,
+   "pass": 8516,
+   "open": 4,
    "counts": {
-    "bug": 8,
+    "bug": 3,
     "feature": 0,
     "message": 1
    }
@@ -284,6 +272,18 @@
    "open": 7,
    "counts": {
     "bug": 7,
+    "feature": 0,
+    "message": 0
+   }
+  },
+  {
+   "name": "C API of Tcl",
+   "files": 12,
+   "applicable": 2192,
+   "pass": 2191,
+   "open": 1,
+   "counts": {
+    "bug": 1,
     "feature": 0,
     "message": 0
    }
