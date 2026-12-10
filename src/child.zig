@@ -892,7 +892,14 @@ fn invokeHidden(it: *Interp, target: *Interp, all: []const Value, who: ?[]const 
     const s = enter(it, target);
     const r = callHidden(target, c, argv, global, space);
     const out = if (r) |v| carry(target, it, v) else |e| blk: {
-        if (e == error.TclError) target.finishError() catch {};
+        if (e == error.TclError) {
+            // The hidden command is a command of the child, as Tcl gives
+            // it in the trace (interp-20.50.1).
+            if (value.newList(target.alloc(), argv)) |l| {
+                if (target.str(l)) |text| target.addErrorText(text) catch {} else |_| {}
+            } else |_| {}
+            target.finishError() catch {};
+        }
         break :blk passErrorAfter(it, target, e);
     };
     leave(it, target, s);

@@ -2199,6 +2199,9 @@ pub fn cmdPuts(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
         if (it.chans.table.count() > 0) {
             if (try @import("chan.zig").putsValue(it, std_name, args[0], newline)) return Value.empty;
         }
+        // A standard channel that the script closed is gone (interp-15.1).
+        const bit: u3 = if (eql(std_name, "stderr")) 4 else 2;
+        if (it.chans.std_closed & bit != 0) return it.fail("can not find channel named \"{s}\"", .{std_name});
     }
     if (it.output) |out| {
         // One call for each `puts`, so a host that shows each call sees

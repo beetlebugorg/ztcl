@@ -408,19 +408,31 @@ proc ::safe::AliasExeName {child} {
 }
 
 proc ::safe::AliasEncoding {child args} {
-    # The alias has its own usage, as in the Safe Base of Tcl 8.6.
+    # The alias has its own usage, as in the Safe Base of Tcl 8.6: the
+    # subcommands are a prefix of convertfrom, convertto, names, or
+    # system, and `encoding dirs` is not there (safe-11.1a).
     if {[llength $args] == 0} {
         return -code error "wrong # args: should be \"encoding option ?arg ...?\""
     }
-    if {[llength $args] >= 2 &&
-            [string length [lindex $args 0]] >= 1 &&
-            [string equal -length [string length [lindex $args 0]] [lindex $args 0] system]} {
-        return -code error "wrong # args: should be \"encoding system\""
+    set args [lassign $args option]
+    set option [::tcl::prefix match -error [list -level 1 \
+        -errorcode [list TCL LOOKUP INDEX option $option]] \
+        {convertfrom convertto names system} $option]
+    if {$option eq "system" && [llength $args]} {
+        return -code error -errorcode {TCL WRONGARGS} \
+            "wrong # args: should be \"encoding system\""
     }
-    if {[catch {::encoding {*}$args} r]} {
-        return -code error $r
+    # The encodings are those of the process, in the order of the parent
+    # (safe-11.4).
+    if {$option eq "names"} {
+        tailcall ::encoding names {*}$args
     }
-    return $r
+    # The hidden encoding of the child runs it, as in Tcl, so its
+    # errors name the command of the child (safe-11.7.1).
+    if {"encoding" in [::interp hidden $child]} {
+        tailcall ::interp invokehidden $child encoding $option {*}$args
+    }
+    tailcall ::encoding $option {*}$args
 }
 
 # The file subcommands that read no file. A name that starts with ~ is

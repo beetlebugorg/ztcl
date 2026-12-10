@@ -192,7 +192,7 @@ fn subCall(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
     if (self.impl != .native or self.impl.native != &subCall) return it.fail("invalid command name \"{s}\"", .{name});
     const t: *const Target = @ptrCast(@alignCast(self.ctx.?));
     const f = it.ens_base[baseIndex(t.words[0]).?] orelse return it.fail("invalid command name \"{s}\"", .{name});
-    if (it.ens_hidden[baseIndex(t.words[0]).?]) return it.fail("invalid command name \"{s}\"", .{name});
+    if (it.ens_hidden[baseIndex(t.words[0]).?] and !safeFileSub(it, t)) return it.fail("invalid command name \"{s}\"", .{name});
     const words = try it.alloc().alloc(Value, t.words.len + argv.len - 1);
     for (t.words, 0..) |w, i| words[i] = .{ .str = w };
     @memcpy(words[t.words.len..], argv[1..]);
@@ -200,6 +200,14 @@ fn subCall(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
         if (err == error.TclError) try wrongArgsName(it, t.words, name);
         return err;
     };
+}
+
+/// True for a subcommand of a hidden `file` that a safe child keeps
+/// under the rule of Tcl (`file_guard`): `::tcl::file::split` runs, and
+/// `::tcl::file::isdirectory` does not (safe-15.1).
+fn safeFileSub(it: *const Interp, t: *const Target) bool {
+    if (!it.file_guard or t.words.len != 2 or !std.mem.eql(u8, t.words[0], "file")) return false;
+    return !@import("child.zig").fileHidden(t.words[1]);
 }
 
 /// A `wrong # args` error of the native command names the command as
