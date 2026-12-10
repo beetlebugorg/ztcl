@@ -1,0 +1,1 @@
+- **Suite stand-ins:** `testexprlongobj` and `testexprdoubleobj` give the formatted result, and the double stand-ins accept big integer text (expr.test 39.x).
