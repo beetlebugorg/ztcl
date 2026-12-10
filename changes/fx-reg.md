@@ -1,0 +1,1 @@
+- **Suite shim and regex:** `testregexp` rejects conflicting `-xflags` and handles the flag `s`, and `\U` reads up to eight hex digits (reg.test).
