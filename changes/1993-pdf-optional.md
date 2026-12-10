@@ -1,0 +1,1 @@
+- **Added:** `ztcl::pdf display` leaves out the optional content that is off in the default configuration of the file: marked content, forms, images, and annotations of an optional content group or membership dictionary that is off (#1993).
