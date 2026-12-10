@@ -1,0 +1,1 @@
+- **A renamed import runs in the namespace of its origin:** `rename` of an imported proc changed the namespace of the origin proc, so `namespace code` in it gave the namespace of the import. The `Export` helper of the Tk tests (`constraints.tcl`) needs the namespace of the origin.
