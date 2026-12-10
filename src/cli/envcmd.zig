@@ -12,6 +12,7 @@
 //! environment. `render` writes one of the three forms. The order of the
 //! settings is fixed, so two runs give the same text.
 //!
+//! Copyright (c) 2026 Jeremy Collins
 //! SPDX-License-Identifier: BSD-2-Clause
 
 const std = @import("std");

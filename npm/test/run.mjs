@@ -17,6 +17,7 @@
 // browser and PLAYWRIGHT_CORE to the folder of playwright-core. With no
 // PLAYWRIGHT_CORE, the test installs playwright-core in the work folder.
 // Set KEEP=1 to keep the work folder.
+// Copyright (c) 2026 Jeremy Collins
 // SPDX-License-Identifier: BSD-2-Clause
 import fs from "node:fs";
 import os from "node:os";

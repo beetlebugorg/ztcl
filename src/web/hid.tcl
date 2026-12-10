@@ -4,6 +4,7 @@
 # report, and `feature` reads or writes a feature report. The host runs
 # this script for allow: ["web:hid"].
 #
+# Copyright (c) 2026 Jeremy Collins
 # SPDX-License-Identifier: BSD-2-Clause
 
 namespace eval ::web::hid {

@@ -10,6 +10,7 @@
 //! command reads it as a number. Only a computed number is an int or a
 //! double, and its string form is the canonical one.
 //!
+//! Copyright (c) 2026 Jeremy Collins
 //! SPDX-License-Identifier: BSD-2-Clause
 
 const std = @import("std");

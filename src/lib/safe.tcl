@@ -13,6 +13,7 @@
 # A safe child of ztcl has no hidden commands, so the source alias
 # reads the file here and evaluates the text in the child. The child
 # has the small package command, which runs no ifneeded script.
+# Copyright (c) 2026 Jeremy Collins
 # SPDX-License-Identifier: BSD-2-Clause
 
 package require opt 0.4.9

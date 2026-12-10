@@ -22,6 +22,7 @@
 //! and its links agree. The run stops at the first failure and prints the input
 //! and its seed.
 //!
+//! Copyright (c) 2026 Jeremy Collins
 //! SPDX-License-Identifier: BSD-2-Clause
 
 const std = @import("std");

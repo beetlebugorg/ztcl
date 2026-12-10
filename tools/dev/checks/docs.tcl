@@ -1,3 +1,4 @@
+# Copyright (c) 2026 Jeremy Collins
 # SPDX-License-Identifier: BSD-2-Clause
 #
 # The checks of the area docs: the command reference, the pages that the

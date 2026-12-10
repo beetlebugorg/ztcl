@@ -30,6 +30,7 @@
 //! ENOTSUP. `poll` marks each wanted read and write as ready, so the next
 //! call blocks until it ends.
 //!
+//! Copyright (c) 2026 Jeremy Collins
 //! SPDX-License-Identifier: BSD-2-Clause
 
 const std = @import("std");

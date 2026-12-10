@@ -1,3 +1,4 @@
+# Copyright (c) 2026 Jeremy Collins
 # SPDX-License-Identifier: BSD-2-Clause
 #
 # Writes the slots of the four stubs tables of one Tcl release (8.6, 9.0,
@@ -165,6 +166,7 @@ puts "//! The slots of the four stubs tables of Tcl $version, from the Unix head
 //! Each public slot has the area of its group of the build-out, and the
 //! signature of its integer types (the letters are in stubs.tcl).
 //!
+//! Copyright (c) 2026 Jeremy Collins
 //! SPDX-License-Identifier: BSD-2-Clause
 "
 if {$version ne "8.6"} {

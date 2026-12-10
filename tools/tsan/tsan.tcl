@@ -1,3 +1,4 @@
+# Copyright (c) 2026 Jeremy Collins
 # SPDX-License-Identifier: BSD-2-Clause
 #
 # Builds ztcl with ThreadSanitizer and runs the thread tests with it.

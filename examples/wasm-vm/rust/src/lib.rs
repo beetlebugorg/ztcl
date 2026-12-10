@@ -4,6 +4,7 @@
 //!
 //! Build: cargo build --release --target wasm32-unknown-unknown
 //!
+//! Copyright (c) 2026 Jeremy Collins
 //! SPDX-License-Identifier: BSD-2-Clause
 
 mod vm {

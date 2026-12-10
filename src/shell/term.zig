@@ -29,6 +29,7 @@
 //! are a terminal and TERM is not "dumb". Each other case gets plain
 //! line input in the shell.
 //!
+//! Copyright (c) 2026 Jeremy Collins
 //! SPDX-License-Identifier: BSD-2-Clause
 
 const std = @import("std");

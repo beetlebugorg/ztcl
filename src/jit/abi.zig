@@ -7,6 +7,7 @@
 //! the prologue. The scratch registers are caller-saved, so no value
 //! stays in one across a helper call.
 //!
+//! Copyright (c) 2026 Jeremy Collins
 //! SPDX-License-Identifier: BSD-2-Clause
 
 const x64 = @import("x64.zig");

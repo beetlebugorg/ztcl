@@ -11,6 +11,7 @@
 #
 # The prototype of this package also had a WebAssembly backend for a ztcl
 # with no ztcl::tensor. This copy has only the native module.
+# Copyright (c) 2026 Jeremy Collins
 # SPDX-License-Identifier: BSD-2-Clause
 
 package require ztcl::tensor

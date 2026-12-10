@@ -1,3 +1,4 @@
+# Copyright (c) 2026 Jeremy Collins
 # SPDX-License-Identifier: BSD-2-Clause
 # Differential test: lmap compiled with the foreach loop.
 proc a {} {lmap x {1 2 3} {if {$x==2} continue; expr {$x*2}}}

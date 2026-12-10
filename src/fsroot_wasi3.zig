@@ -17,6 +17,7 @@
 //! folder, 0o644 for other files, 0 for the user and the group, and the
 //! two halves of `metadata-hash-at` as the inode and the device.
 //!
+//! Copyright (c) 2026 Jeremy Collins
 //! SPDX-License-Identifier: BSD-2-Clause
 
 const std = @import("std");

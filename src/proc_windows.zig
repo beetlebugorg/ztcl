@@ -43,6 +43,7 @@
 //! `CHILDKILLED pid SIGKILL`. The error output and the text of `<<` use
 //! a temporary file with `FILE_FLAG_DELETE_ON_CLOSE`.
 //!
+//! Copyright (c) 2026 Jeremy Collins
 //! SPDX-License-Identifier: BSD-2-Clause
 
 const std = @import("std");

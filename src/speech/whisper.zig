@@ -19,6 +19,7 @@
 //!   <|notimestamps|>`. With no language, the language token is the one
 //!   with the largest logit after `<|startoftranscript|>`. The greedy
 //!   search picks only text tokens and `<|endoftext|>`.
+//! Copyright (c) 2026 Jeremy Collins
 //! SPDX-License-Identifier: BSD-2-Clause
 const std = @import("std");
 const st = @import("safetensors.zig");

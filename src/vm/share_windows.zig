@@ -17,6 +17,7 @@
 //! and `link` give EPERM, and `readlink` gives EINVAL. `setattr` changes
 //! the size and the times, and keeps the mode and the owner.
 //!
+//! Copyright (c) 2026 Jeremy Collins
 //! SPDX-License-Identifier: BSD-2-Clause
 const std = @import("std");
 const ninep = @import("virtio/ninep.zig");

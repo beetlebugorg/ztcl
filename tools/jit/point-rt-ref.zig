@@ -6,6 +6,7 @@
 //! of `tests/web/point-rt-diff.mjs`. It calls the functions of `point.zig`
 //! and `noise.zig` that `src/point_rt.zig` calls.
 //!
+//! Copyright (c) 2026 Jeremy Collins
 //! SPDX-License-Identifier: BSD-2-Clause
 
 const std = @import("std");

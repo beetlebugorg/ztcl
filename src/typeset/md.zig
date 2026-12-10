@@ -23,6 +23,7 @@
 //! target), index entries `{^term}` (no text), and the escape `\`. The
 //! reader makes the typographic quotes and the en dash (`--`).
 //!
+//! Copyright (c) 2026 Jeremy Collins
 //! SPDX-License-Identifier: BSD-2-Clause
 
 const std = @import("std");

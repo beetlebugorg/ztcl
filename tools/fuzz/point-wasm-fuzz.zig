@@ -20,6 +20,7 @@
 //! differences of the slow path and writes the first proc to
 //! `zig-out/point-wasm-fuzz-slow.tcl`.
 //!
+//! Copyright (c) 2026 Jeremy Collins
 //! SPDX-License-Identifier: BSD-2-Clause
 
 const std = @import("std");

@@ -25,6 +25,7 @@
 //! 9P2000.L additions (the message types 6 to 77) as the diod project
 //! documents them.
 //!
+//! Copyright (c) 2026 Jeremy Collins
 //! SPDX-License-Identifier: BSD-2-Clause
 const std = @import("std");
 const queue = @import("queue.zig");

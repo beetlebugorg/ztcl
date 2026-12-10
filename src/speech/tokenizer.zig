@@ -15,6 +15,7 @@
 //! decodes each character of a piece to one byte by the inverse of the
 //! table `bytes_to_unicode` of GPT-2: the printable bytes are their own
 //! character, and the other bytes are U+0100 and on, in byte order.
+//! Copyright (c) 2026 Jeremy Collins
 //! SPDX-License-Identifier: BSD-2-Clause
 const std = @import("std");
 

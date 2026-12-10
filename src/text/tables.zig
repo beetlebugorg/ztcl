@@ -9,6 +9,7 @@
 //! mid_bits)]`. `ascii` is the row of each ASCII code point.
 //! The data is 23584 bytes.
 //!
+//! Copyright (c) 2026 Jeremy Collins
 //! SPDX-License-Identifier: BSD-2-Clause AND Unicode-3.0
 
 pub const leaf_bits = 4;

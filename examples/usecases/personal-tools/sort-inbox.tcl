@@ -1,3 +1,4 @@
+# Copyright (c) 2026 Jeremy Collins
 # SPDX-License-Identifier: BSD-2-Clause
 #! sort-inbox: keeps a downloads folder in order. Each new file at the top
 #! of the folder moves into a folder of its kind (images, documents,

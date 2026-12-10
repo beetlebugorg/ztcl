@@ -15,6 +15,7 @@
 //! process run one at a time, so they share the clock: a test that reads
 //! it sets it to 0 first.
 //!
+//! Copyright (c) 2026 Jeremy Collins
 //! SPDX-License-Identifier: BSD-2-Clause
 const std = @import("std");
 const Interp = @import("interp.zig").Interp;

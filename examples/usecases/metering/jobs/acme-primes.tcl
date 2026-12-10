@@ -1,3 +1,4 @@
+# Copyright (c) 2026 Jeremy Collins
 # SPDX-License-Identifier: BSD-2-Clause
 # Tenant acme: count the primes below 20,000 with a sieve.
 set n 20000

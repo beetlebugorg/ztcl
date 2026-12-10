@@ -1,3 +1,4 @@
+// Copyright (c) 2026 Jeremy Collins
 // SPDX-License-Identifier: BSD-2-Clause
 // Gives the folder of libztcl-embed.a to the linker: ZTCL_LIB_DIR, as from
 // `zig build embed` (zig-out/lib).

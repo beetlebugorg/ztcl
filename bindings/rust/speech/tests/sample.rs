@@ -1,3 +1,4 @@
+// Copyright (c) 2026 Jeremy Collins
 // SPDX-License-Identifier: BSD-2-Clause
 // Needs ZTCL_SPEECH_MODEL: a model folder with sample.wav.
 use ztcl_speech::{Error, Model, Options, StreamConfig};

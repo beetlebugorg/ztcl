@@ -17,6 +17,7 @@
 //! An opcode that is not in the table stops the pass with an error, so
 //! a new instruction from the compiler fails the build.
 //!
+//! Copyright (c) 2026 Jeremy Collins
 //! SPDX-License-Identifier: BSD-2-Clause
 
 const std = @import("std");

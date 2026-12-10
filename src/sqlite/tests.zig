@@ -1,6 +1,7 @@
 //! The tests of the SQLite build (`zig build sqlite-smoke`): SQL in
 //! memory, a file below the root folder, a path above it, the capability
 //! `file`, and the memory limit.
+//! Copyright (c) 2026 Jeremy Collins
 //! SPDX-License-Identifier: BSD-2-Clause
 
 const std = @import("std");

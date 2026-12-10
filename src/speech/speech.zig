@@ -11,6 +11,7 @@
 //!   5 s of a chunk (`_split_audio_chunks_energy` of `transformers`).
 //!   Each chunk has its features, one encoder pass, and a greedy decode
 //!   from the prompt of the family.
+//! Copyright (c) 2026 Jeremy Collins
 //! SPDX-License-Identifier: BSD-2-Clause
 const std = @import("std");
 const st = @import("safetensors.zig");

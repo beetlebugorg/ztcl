@@ -2,6 +2,7 @@
 //! does a full handshake, checks the certificate against CA_FILE, reads
 //! 1 MiB to the end, and closes.
 //!
+//! Copyright (c) 2026 Jeremy Collins
 //! SPDX-License-Identifier: BSD-2-Clause
 const std = @import("std");
 const tls = std.crypto.tls;

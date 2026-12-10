@@ -1,5 +1,6 @@
 // The same SQLite work in the C API: bench ROWS
 // Prints "insert SECONDS" and "select SECONDS", the best of 3 runs.
+// Copyright (c) 2026 Jeremy Collins
 // SPDX-License-Identifier: BSD-2-Clause
 #include <sqlite3.h>
 #include <stdio.h>

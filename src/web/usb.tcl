@@ -5,6 +5,7 @@
 # bytes of transferIn, and a write goes to transferOut. The host runs
 # this script for allow: ["web:usb"].
 #
+# Copyright (c) 2026 Jeremy Collins
 # SPDX-License-Identifier: BSD-2-Clause
 
 namespace eval ::web::usb {

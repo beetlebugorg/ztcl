@@ -6,6 +6,7 @@
 //! the tests reach the frames that the package never makes: fragments,
 //! a masked frame from a server, and a frame over the limit.
 //!
+//! Copyright (c) 2026 Jeremy Collins
 //! SPDX-License-Identifier: BSD-2-Clause
 
 const std = @import("std");

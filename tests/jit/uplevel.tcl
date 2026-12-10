@@ -1,3 +1,4 @@
+# Copyright (c) 2026 Jeremy Collins
 # SPDX-License-Identifier: BSD-2-Clause
 # Differential test: uplevel, eval, and namespace eval change compiled locals.
 proc setter {} { uplevel 1 {set y [expr {$x * 3}]} }

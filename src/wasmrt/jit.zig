@@ -6,6 +6,7 @@
 //! `jit_a64.zig`. Elsewhere, such as iOS, which forbids code made at run
 //! time, `supported` is false and the engine interprets.
 //!
+//! Copyright (c) 2026 Jeremy Collins
 //! SPDX-License-Identifier: BSD-2-Clause
 
 const builtin = @import("builtin");

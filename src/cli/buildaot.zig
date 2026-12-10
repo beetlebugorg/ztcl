@@ -17,6 +17,7 @@
 //! code can run in `ztcl.wasm`. The caller signs a Mach-O file after the
 //! change of the region (`buildnative.bundle`).
 //!
+//! Copyright (c) 2026 Jeremy Collins
 //! SPDX-License-Identifier: BSD-2-Clause
 
 const std = @import("std");

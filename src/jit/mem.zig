@@ -59,6 +59,7 @@
 //! then `FlushInstructionCache`. Each function also gets an entry in the
 //! growable function table of the region (`win.Unwind`).
 //!
+//! Copyright (c) 2026 Jeremy Collins
 //! SPDX-License-Identifier: BSD-2-Clause
 
 const std = @import("std");

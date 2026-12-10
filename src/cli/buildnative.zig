@@ -25,6 +25,7 @@
 //! The functions here use only byte slices, so the same code can run
 //! in `ztcl.wasm`.
 //!
+//! Copyright (c) 2026 Jeremy Collins
 //! SPDX-License-Identifier: BSD-2-Clause
 
 const std = @import("std");

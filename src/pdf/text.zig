@@ -3,6 +3,7 @@
 //! PDFDocEncoding (Annex D). A bad code is U+FFFD. The escapes of the
 //! language of a UTF-16 string (U+001B, a code, U+001B) are left out.
 //!
+//! Copyright (c) 2026 Jeremy Collins
 //! SPDX-License-Identifier: BSD-2-Clause
 
 const std = @import("std");

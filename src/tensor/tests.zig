@@ -5,6 +5,7 @@
 //! Each test runs Tcl scripts in a new interpreter and compares the
 //! result text.
 //!
+//! Copyright (c) 2026 Jeremy Collins
 //! SPDX-License-Identifier: BSD-2-Clause
 
 const std = @import("std");

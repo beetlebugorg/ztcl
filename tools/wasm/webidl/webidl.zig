@@ -16,6 +16,7 @@
 //! with the name of an earlier one (an overload) is left out. The mixins
 //! of `includes` go into their interfaces.
 //!
+//! Copyright (c) 2026 Jeremy Collins
 //! SPDX-License-Identifier: BSD-2-Clause
 
 const std = @import("std");

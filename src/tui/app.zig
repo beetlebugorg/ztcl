@@ -17,6 +17,7 @@
 //! it: a button that is not disabled. The focused widget has the accent
 //! color and a mark, so the focus also shows with no color.
 //!
+//! Copyright (c) 2026 Jeremy Collins
 //! SPDX-License-Identifier: BSD-2-Clause
 
 const std = @import("std");

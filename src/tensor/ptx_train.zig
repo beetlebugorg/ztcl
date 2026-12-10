@@ -32,6 +32,7 @@
 //! - `adam_DT`, `sgd_DT`: the steps of `kernels.adam` and `kernels.sgd`
 //!   in f64 with `.rn` ops, rounded once: the bits of the CPU.
 //!
+//! Copyright (c) 2026 Jeremy Collins
 //! SPDX-License-Identifier: BSD-2-Clause
 
 const std = @import("std");

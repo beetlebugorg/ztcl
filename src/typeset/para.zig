@@ -19,6 +19,7 @@
 //! number of characters: the extra spaces of a justified line go to the
 //! gaps from the left, one each, in turn.
 //!
+//! Copyright (c) 2026 Jeremy Collins
 //! SPDX-License-Identifier: BSD-2-Clause
 
 const std = @import("std");

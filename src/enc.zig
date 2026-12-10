@@ -21,6 +21,7 @@
 //! - `E` (escape-driven): an escape sequence selects one of the other
 //!   tables, as in `iso2022-jp`.
 //!
+//! Copyright (c) 2026 Jeremy Collins
 //! SPDX-License-Identifier: BSD-2-Clause
 
 const std = @import("std");

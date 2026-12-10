@@ -9,6 +9,7 @@
 //! that declares it. A slot with no function gets its own small function
 //! that records the call (`cext.missing`) and returns 0.
 //!
+//! Copyright (c) 2026 Jeremy Collins
 //! SPDX-License-Identifier: BSD-2-Clause
 
 const std = @import("std");

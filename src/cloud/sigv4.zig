@@ -11,6 +11,7 @@
 //! puts the credential and the other `X-Amz-*` parameters in the query
 //! and signs the `host` header only.
 //!
+//! Copyright (c) 2026 Jeremy Collins
 //! SPDX-License-Identifier: BSD-2-Clause
 
 const std = @import("std");

@@ -1,5 +1,6 @@
 //! Tests of `ztcl::pty` on Windows (`pty_windows.zig`): `cmd.exe` on a
 //! pseudo console. A pseudo console has no window, so no test opens one.
+//! Copyright (c) 2026 Jeremy Collins
 //! SPDX-License-Identifier: BSD-2-Clause
 
 const std = @import("std");

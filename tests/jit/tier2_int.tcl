@@ -1,3 +1,4 @@
+# Copyright (c) 2026 Jeremy Collins
 # SPDX-License-Identifier: BSD-2-Clause
 # Integer loops for tier 2: overflow, compares, break, continue, a loop
 # in an expression, and a slot that becomes a link after the compile.

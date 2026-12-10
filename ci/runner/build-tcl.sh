@@ -10,6 +10,7 @@
 # /usr/local and run ldconfig. The Dockerfile of the CI image and the
 # jobs on the runners of GitHub use this script. Tcl is under a BSD
 # license (license.terms of the release).
+# Copyright (c) 2026 Jeremy Collins
 # SPDX-License-Identifier: BSD-2-Clause
 set -eu
 dest=${1:?usage: build-tcl.sh DESTDIR}

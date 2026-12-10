@@ -11,6 +11,7 @@
 //! OUT.verity.txt has the words of `veritysetup verify`: the root hash,
 //! the salt, the offset of the tree, and the count of data blocks.
 //!
+//! Copyright (c) 2026 Jeremy Collins
 //! SPDX-License-Identifier: BSD-2-Clause
 
 const std = @import("std");

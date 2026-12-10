@@ -1,3 +1,4 @@
+# Copyright (c) 2026 Jeremy Collins
 # SPDX-License-Identifier: BSD-2-Clause
 # The direct call of a compiled proc from machine code (jit/call.zig):
 # each case that leaves the direct path, and each state that the call

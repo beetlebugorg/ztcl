@@ -30,6 +30,7 @@
 //! `wasapi.HostOutput` and `alsa.HostOutput` do: the `ztcl` program
 //! fills it on macOS, and ztk on macOS and iOS.
 //!
+//! Copyright (c) 2026 Jeremy Collins
 //! SPDX-License-Identifier: BSD-2-Clause
 
 const std = @import("std");

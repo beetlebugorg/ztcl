@@ -13,6 +13,7 @@
 //! the top level down. With one data block there is no level, and the
 //! root hash is the hash of the data block.
 //!
+//! Copyright (c) 2026 Jeremy Collins
 //! SPDX-License-Identifier: BSD-2-Clause
 
 const std = @import("std");

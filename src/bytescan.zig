@@ -27,6 +27,7 @@
 //! (`bytescan` in build.zig): the HTML parser, the JSON parser, the
 //! templates, and the regular expressions use it.
 //!
+//! Copyright (c) 2026 Jeremy Collins
 //! SPDX-License-Identifier: BSD-2-Clause
 
 const std = @import("std");

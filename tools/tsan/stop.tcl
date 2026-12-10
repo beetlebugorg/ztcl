@@ -4,6 +4,7 @@
 # Each tsv::incr locks a mutex, and the lock gives the loop of the thread
 # new epochs of ThreadSanitizer. In a loop with no lock, such as
 # `while 1 {}`, ThreadSanitizer gave no report of this pair.
+# Copyright (c) 2026 Jeremy Collins
 # SPDX-License-Identifier: BSD-2-Clause
 tsv::set a x 0
 set c [thread::create]

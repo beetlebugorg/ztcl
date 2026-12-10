@@ -19,6 +19,7 @@
 //! each run, and writes the line `ns T`, the median time of one run in
 //! nanoseconds.
 //!
+//! Copyright (c) 2026 Jeremy Collins
 //! SPDX-License-Identifier: BSD-2-Clause
 
 const std = @import("std");

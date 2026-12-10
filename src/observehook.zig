@@ -18,6 +18,7 @@
 //! values. The slot lives in the interpreter, so it lives as long as the
 //! node of the service.
 //!
+//! Copyright (c) 2026 Jeremy Collins
 //! SPDX-License-Identifier: BSD-2-Clause
 
 const std = @import("std");

@@ -3,6 +3,7 @@
 // evaluates the script in ztcl-host.wasm with the grants of the page.
 // The script starts no device and no sound before a click of the user.
 //
+// Copyright (c) 2026 Jeremy Collins
 // SPDX-License-Identifier: BSD-2-Clause
 import { Interp } from "./ztcl.mjs";
 import * as web from "./ztcl-web.mjs";

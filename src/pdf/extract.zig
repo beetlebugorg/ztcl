@@ -6,6 +6,7 @@
 //! The boxes are in the default user space of the page, as `pageinfo`
 //! gives the boxes of the page: points, from the lower-left corner.
 //!
+//! Copyright (c) 2026 Jeremy Collins
 //! SPDX-License-Identifier: BSD-2-Clause
 
 const std = @import("std");

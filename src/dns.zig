@@ -44,6 +44,7 @@
 //! `socket -async` runs a lookup on a helper thread (`dnsjob.zig`).
 //! `Cache` keeps the answers of a root interpreter for their TTL.
 //!
+//! Copyright (c) 2026 Jeremy Collins
 //! SPDX-License-Identifier: BSD-2-Clause
 
 const std = @import("std");

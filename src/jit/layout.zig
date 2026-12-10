@@ -21,6 +21,7 @@
 //! record of the runtime of that target, and the runtime compares the
 //! record with its own probe at start.
 //!
+//! Copyright (c) 2026 Jeremy Collins
 //! SPDX-License-Identifier: BSD-2-Clause
 
 const std = @import("std");

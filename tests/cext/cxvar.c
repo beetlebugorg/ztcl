@@ -1,5 +1,6 @@
 /* The test package of the area variables: unset, upvar, traces, and
  * linked variables. The commands of the package run from cxvar.tcl.
+ * Copyright (c) 2026 Jeremy Collins
  * SPDX-License-Identifier: BSD-2-Clause */
 #include <string.h>
 #include <tcl.h>

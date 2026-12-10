@@ -11,6 +11,7 @@
 //! overflow and against B - A. A tensor that fails a check makes the
 //! whole file an error. The data stays in the bytes of the caller (a map
 //! of the file): `parse` copies only the names and the shapes.
+//! Copyright (c) 2026 Jeremy Collins
 //! SPDX-License-Identifier: BSD-2-Clause
 const std = @import("std");
 

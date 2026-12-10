@@ -4,6 +4,7 @@
 #
 #   zig-out/bin/ztcl --allow file,channels,exec,thread,event,clock,env tests/stdlib/claude.test
 #
+# Copyright (c) 2026 Jeremy Collins
 # SPDX-License-Identifier: BSD-2-Clause
 
 package require ztcl::code::claude

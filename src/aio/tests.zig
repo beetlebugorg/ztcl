@@ -2,6 +2,7 @@
 //! io_uring and epoll on Linux, kqueue on macOS, IOCP on Windows. io_uring is skipped
 //! when the kernel refuses it.
 //!
+//! Copyright (c) 2026 Jeremy Collins
 //! SPDX-License-Identifier: BSD-2-Clause
 
 const std = @import("std");

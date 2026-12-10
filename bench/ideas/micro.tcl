@@ -1,3 +1,4 @@
+# Copyright (c) 2026 Jeremy Collins
 # SPDX-License-Identifier: BSD-2-Clause
 # Times 38 small procs, one idiom each. Needs --allow clock. count.tcl runs one proc of this file.
 proc t {name body} {

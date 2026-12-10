@@ -1,3 +1,4 @@
+# Copyright (c) 2026 Jeremy Collins
 # SPDX-License-Identifier: BSD-2-Clause
 #
 # Inflate (RFC 1951) in Tcl, for the tools that read a gzip or zlib stream

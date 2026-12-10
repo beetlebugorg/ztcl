@@ -6,6 +6,7 @@
 //! `**` folds from the right, as the operator does. A comparison is
 //! true when each adjacent pair of arguments compares true.
 //!
+//! Copyright (c) 2026 Jeremy Collins
 //! SPDX-License-Identifier: BSD-2-Clause
 
 const std = @import("std");

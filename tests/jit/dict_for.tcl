@@ -1,3 +1,4 @@
+# Copyright (c) 2026 Jeremy Collins
 # SPDX-License-Identifier: BSD-2-Clause
 # Differential test: `dict for` with two literal names and a literal
 # body compiles to the loop of `foreach` on the pairs of the dict.

@@ -5,6 +5,7 @@
 //! The method is the gradient noise of Ken Perlin ("Improving Noise",
 //! 2002), with a hash of the cell corner in place of his table.
 //!
+//! Copyright (c) 2026 Jeremy Collins
 //! SPDX-License-Identifier: BSD-2-Clause
 
 const std = @import("std");

@@ -24,6 +24,7 @@
 //! Each error of the server ends the connection with the alert of the
 //! RFC. The alert goes out before `handleRecord` gives the error.
 //!
+//! Copyright (c) 2026 Jeremy Collins
 //! SPDX-License-Identifier: BSD-2-Clause
 
 const std = @import("std");

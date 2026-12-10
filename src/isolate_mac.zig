@@ -20,6 +20,7 @@
 //! the child (`proc_pid_rusage`), and the parent ends a child past its
 //! limit. The child sets `RLIMIT_CORE` to 0.
 //!
+//! Copyright (c) 2026 Jeremy Collins
 //! SPDX-License-Identifier: BSD-2-Clause
 const std = @import("std");
 const c = std.c;

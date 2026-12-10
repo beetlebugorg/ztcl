@@ -3,6 +3,7 @@
 //! Tcl 9.1, and compares each result with the result of tclsh 8.6.16 and
 //! tclsh 9.1.0. A result that starts with "!" is an error message.
 //!
+//! Copyright (c) 2026 Jeremy Collins
 //! SPDX-License-Identifier: BSD-2-Clause
 
 const std = @import("std");

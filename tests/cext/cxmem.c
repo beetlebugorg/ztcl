@@ -1,6 +1,7 @@
 /* The test package of the memory and package slots. Cxmem_Init runs
  * the checks. A failed check sets interp->result to its name and makes
  * the init fail.
+ * Copyright (c) 2026 Jeremy Collins
  * SPDX-License-Identifier: BSD-2-Clause */
 #define USE_INTERP_RESULT
 #include <string.h>

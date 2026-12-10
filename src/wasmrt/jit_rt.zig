@@ -16,6 +16,7 @@
 //! `MAP_JIT` with the write switch of each thread and the flush of the
 //! instruction cache on arm64 macOS.
 //!
+//! Copyright (c) 2026 Jeremy Collins
 //! SPDX-License-Identifier: BSD-2-Clause
 
 const std = @import("std");

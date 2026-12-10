@@ -1,5 +1,6 @@
 //! Reads 1M strings and sorts them.
 //!
+//! Copyright (c) 2026 Jeremy Collins
 //! SPDX-License-Identifier: BSD-2-Clause
 const std = @import("std");
 

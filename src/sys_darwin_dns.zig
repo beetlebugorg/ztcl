@@ -23,6 +23,7 @@
 //!
 //! The caller checks the network policy before the call and on each
 //! address after it (`sock.zig`), whichever resolver gave the address.
+//! Copyright (c) 2026 Jeremy Collins
 //! SPDX-License-Identifier: BSD-2-Clause
 
 const std = @import("std");

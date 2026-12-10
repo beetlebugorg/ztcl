@@ -12,6 +12,7 @@
 //! An iOS build has none, so each proc runs in the interpreter, as App
 //! Store rules want: no page of the app is both written and run.
 //!
+//! Copyright (c) 2026 Jeremy Collins
 //! SPDX-License-Identifier: BSD-2-Clause
 
 const std = @import("std");

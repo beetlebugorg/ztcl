@@ -14,6 +14,7 @@
 //! its call in the shadow (`missing`), and the call into C then ends
 //! with a Tcl error that names the slot.
 //!
+//! Copyright (c) 2026 Jeremy Collins
 //! SPDX-License-Identifier: BSD-2-Clause
 
 const std = @import("std");

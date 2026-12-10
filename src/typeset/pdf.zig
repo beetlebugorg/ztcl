@@ -21,6 +21,7 @@
 //! with the PNG predictors, and an alpha channel goes in as a soft mask.
 //! A JPEG goes in with no change, with the filter DCTDecode.
 //!
+//! Copyright (c) 2026 Jeremy Collins
 //! SPDX-License-Identifier: BSD-2-Clause
 
 const std = @import("std");

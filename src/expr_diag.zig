@@ -20,6 +20,7 @@
 //! the arguments of a math function, `diagnose` returns null and the
 //! message of `expr.zig` stays.
 //!
+//! Copyright (c) 2026 Jeremy Collins
 //! SPDX-License-Identifier: BSD-2-Clause
 
 const std = @import("std");

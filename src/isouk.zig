@@ -13,6 +13,7 @@
 //! writes to it only on a panic or an exception, and `consoleText`
 //! reads that text for the error of a failed start.
 //!
+//! Copyright (c) 2026 Jeremy Collins
 //! SPDX-License-Identifier: BSD-2-Clause
 const std = @import("std");
 const builtin = @import("builtin");

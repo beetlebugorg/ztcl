@@ -38,6 +38,7 @@
 //! `open "|..."` run it on a thread of their own, and the wait of
 //! `close` or of the sweep of `proc.zig` joins that thread.
 //!
+//! Copyright (c) 2026 Jeremy Collins
 //! SPDX-License-Identifier: BSD-2-Clause
 const std = @import("std");
 const builtin = @import("builtin");

@@ -10,6 +10,7 @@
 //! or a seed whose public key is not the runtime key of `vmimage.zig`,
 //! the tool writes no file and fails. It never prints the seed.
 //!
+//! Copyright (c) 2026 Jeremy Collins
 //! SPDX-License-Identifier: BSD-2-Clause
 
 const std = @import("std");

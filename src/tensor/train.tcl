@@ -25,6 +25,7 @@
 #   them on the GPU when the capability gpu is on and a GPU is usable.
 #   Each command runs on the device of the params.
 #
+# Copyright (c) 2026 Jeremy Collins
 # SPDX-License-Identifier: BSD-2-Clause
 
 package require ztcl::tensor

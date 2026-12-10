@@ -35,6 +35,7 @@
 //! `serve` checks the deadlines on the clock of the event loop, runs the
 //! script with `{error timeout}`, and stops the handle at the host.
 //!
+//! Copyright (c) 2026 Jeremy Collins
 //! SPDX-License-Identifier: BSD-2-Clause
 const std = @import("std");
 const interp = @import("interp.zig");

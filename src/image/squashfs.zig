@@ -18,6 +18,7 @@
 //! the highest number and each entry of a folder has a higher number than
 //! the entry before it.
 //!
+//! Copyright (c) 2026 Jeremy Collins
 //! SPDX-License-Identifier: BSD-2-Clause
 
 const std = @import("std");

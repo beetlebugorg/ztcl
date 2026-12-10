@@ -11,6 +11,7 @@
 //!   `ztcl_speech_status_text` gives its text.
 //! - A text or a segment list comes from the allocator of the library.
 //!   The caller frees it with the matching free call.
+//! Copyright (c) 2026 Jeremy Collins
 //! SPDX-License-Identifier: BSD-2-Clause
 const std = @import("std");
 const builtin = @import("builtin");

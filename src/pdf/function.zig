@@ -15,6 +15,7 @@
 //! function that is not valid gives null at its load, and a call that
 //! fails gives zeros. The depth of stitching is at most 8.
 //!
+//! Copyright (c) 2026 Jeremy Collins
 //! SPDX-License-Identifier: BSD-2-Clause
 
 const std = @import("std");

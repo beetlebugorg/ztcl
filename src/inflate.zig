@@ -12,6 +12,7 @@
 //! goes here, because the decoder of the Zig standard library ends
 //! with an integer overflow panic on some bad input.
 //!
+//! Copyright (c) 2026 Jeremy Collins
 //! SPDX-License-Identifier: BSD-2-Clause
 
 const std = @import("std");

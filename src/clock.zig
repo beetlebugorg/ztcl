@@ -14,6 +14,7 @@
 //! A name with no colon and no POSIX rule, such as `Europe/Paris`, is
 //! the zone of that name, as in tclsh.
 //!
+//! Copyright (c) 2026 Jeremy Collins
 //! SPDX-License-Identifier: BSD-2-Clause
 
 const std = @import("std");

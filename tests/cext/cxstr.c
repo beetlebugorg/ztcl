@@ -2,6 +2,7 @@
  * and Tcl_UniChar functions, classes, case maps, matches, backslashes,
  * and the Unicode form of an object. Cxstr_Init appends each result to
  * a list and gives the list as the error message of load.
+ * Copyright (c) 2026 Jeremy Collins
  * SPDX-License-Identifier: BSD-2-Clause */
 #include <string.h>
 #include <tcl.h>

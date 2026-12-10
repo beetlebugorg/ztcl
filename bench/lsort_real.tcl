@@ -1,3 +1,4 @@
+# Copyright (c) 2026 Jeremy Collins
 # SPDX-License-Identifier: BSD-2-Clause
 # Sorts 300,000 reals, increasing and decreasing.
 expr {srand(2)}

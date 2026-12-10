@@ -1,5 +1,6 @@
 // The JSON benchmark of Node.js: node bench.js MODE FILE.json
 // Prints the best time of one run of MODE, in seconds, or "skip".
+// Copyright (c) 2026 Jeremy Collins
 // SPDX-License-Identifier: BSD-2-Clause
 const fs = require("fs");
 const path = require("path");

@@ -4,6 +4,7 @@
 //! disassemblers of `x64_dis.zig` and `a64_dis.zig`, for the target of
 //! the host.
 //!
+//! Copyright (c) 2026 Jeremy Collins
 //! SPDX-License-Identifier: BSD-2-Clause
 
 const std = @import("std");

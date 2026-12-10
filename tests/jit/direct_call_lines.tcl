@@ -1,3 +1,4 @@
+# Copyright (c) 2026 Jeremy Collins
 # SPDX-License-Identifier: BSD-2-Clause
 # The direct call of a compiled proc (jit/call.zig): -errorline, info
 # level, and errorInfo of an error deep in a call chain. The lines of

@@ -4,6 +4,7 @@
 //! calls the callback with the next event. `zig build wasi-spike
 //! -Dwasi-lift=callback` makes the component.
 //!
+//! Copyright (c) 2026 Jeremy Collins
 //! SPDX-License-Identifier: BSD-2-Clause
 
 const async_abi = @import("async");

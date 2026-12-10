@@ -11,6 +11,7 @@
 //
 // With --browser, a local page runs the same code in that browser. The
 // page and the results use the loopback address only.
+// Copyright (c) 2026 Jeremy Collins
 // SPDX-License-Identifier: BSD-2-Clause
 import fs from "node:fs";
 import http from "node:http";

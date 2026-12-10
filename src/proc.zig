@@ -45,6 +45,7 @@
 //! with POSIX_SPAWN_CLOEXEC_DEFAULT, so a program gets descriptors 0, 1,
 //! and 2 and no other, and with POSIX_SPAWN_SETPGROUP for the group.
 //!
+//! Copyright (c) 2026 Jeremy Collins
 //! SPDX-License-Identifier: BSD-2-Clause
 
 const std = @import("std");

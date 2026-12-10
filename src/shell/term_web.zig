@@ -5,6 +5,7 @@
 //! shell, and sets `cols` and `rows` to the size of its terminal. The
 //! embedder gives the key bytes to `Shell.feed`, so `read` gives no input.
 //!
+//! Copyright (c) 2026 Jeremy Collins
 //! SPDX-License-Identifier: BSD-2-Clause
 
 const std = @import("std");

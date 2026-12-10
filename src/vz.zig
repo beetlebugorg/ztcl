@@ -14,6 +14,7 @@
 //! The process needs the entitlement `com.apple.security.virtualization`
 //! (tools/vm-guest/vz.entitlements) in its signature, an ad hoc one too.
 //!
+//! Copyright (c) 2026 Jeremy Collins
 //! SPDX-License-Identifier: BSD-2-Clause
 const std = @import("std");
 

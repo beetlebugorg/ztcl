@@ -18,6 +18,7 @@
 //! and a lookup is a binary search for the rules that can contain the
 //! address, then a scan of those.
 //!
+//! Copyright (c) 2026 Jeremy Collins
 //! SPDX-License-Identifier: BSD-2-Clause
 const std = @import("std");
 const nat = @import("nat.zig");

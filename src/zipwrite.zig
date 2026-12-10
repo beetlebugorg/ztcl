@@ -8,6 +8,7 @@
 //! stored when deflate gives no smaller data. There is no zip64 form:
 //! an archive of 4 GiB or more is `error.TooLarge`.
 //!
+//! Copyright (c) 2026 Jeremy Collins
 //! SPDX-License-Identifier: BSD-2-Clause
 
 const std = @import("std");

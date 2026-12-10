@@ -1,6 +1,7 @@
 //! Tests of `ztcl::pty` (`pty.zig`). The programs are small programs of
 //! the system: `sh`, `stty`, `cat`, and `sleep`.
 //!
+//! Copyright (c) 2026 Jeremy Collins
 //! SPDX-License-Identifier: BSD-2-Clause
 
 const std = @import("std");

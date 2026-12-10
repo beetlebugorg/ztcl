@@ -3,6 +3,7 @@
 //! the library (build.zig), the C ABI of its slots (`abi.zig`), and the
 //! release of an interp of `Tcl_CreateInterp`.
 //!
+//! Copyright (c) 2026 Jeremy Collins
 //! SPDX-License-Identifier: BSD-2-Clause
 
 const std = @import("std");

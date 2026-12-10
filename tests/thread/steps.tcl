@@ -2,6 +2,7 @@
 # thread::errorproc and to the joiner. The limit is small: with
 # --gc-stress 1 each step of the loop runs a collection.
 # thread-tests-flags: --thread-compute 200000
+# Copyright (c) 2026 Jeremy Collins
 # SPDX-License-Identifier: BSD-2-Clause
 
 proc ::onerr {id info} {lappend ::errs [list $id [lindex [split $info \n] 0]]}

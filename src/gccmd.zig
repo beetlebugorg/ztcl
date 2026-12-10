@@ -30,6 +30,7 @@
 //!   system (`pagepool.zig`), and retained: the bytes of free pages that
 //!   it keeps for its next spans. 0 with no page pool.
 //!
+//! Copyright (c) 2026 Jeremy Collins
 //! SPDX-License-Identifier: BSD-2-Clause
 
 const std = @import("std");

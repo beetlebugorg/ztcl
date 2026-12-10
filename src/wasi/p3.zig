@@ -5,6 +5,7 @@
 //! layout of each type with the size and the alignment of the canonical
 //! ABI.
 //!
+//! Copyright (c) 2026 Jeremy Collins
 //! SPDX-License-Identifier: BSD-2-Clause
 
 /// A `list<T>` in memory: the address of the first element and the count.

@@ -5,6 +5,7 @@
 # command builds the objective and its gradient graph one time, then runs
 # the gradient graph for each batch. A run depends only on the net, the
 # data, the options, and the seed.
+# Copyright (c) 2026 Jeremy Collins
 # SPDX-License-Identifier: BSD-2-Clause
 
 namespace eval ::ai {

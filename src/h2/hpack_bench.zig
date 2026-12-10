@@ -8,6 +8,7 @@
 //! literals) and a later block (the fields in the dynamic table). The
 //! clock is the CPU time of the thread, the best of 5 runs.
 //!
+//! Copyright (c) 2026 Jeremy Collins
 //! SPDX-License-Identifier: BSD-2-Clause
 
 const std = @import("std");

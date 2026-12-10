@@ -1,3 +1,4 @@
+# Copyright (c) 2026 Jeremy Collins
 # SPDX-License-Identifier: BSD-2-Clause
 # A cell can own its list, and `lset` then writes in place. A value
 # that another place holds must never change. Each case below keeps a

@@ -3,6 +3,7 @@
  * install`, then:
  *   cc -Izig-out/include tests/capi/api.c -Lzig-out/lib -lztcl-embed -lm -lpthread -o api && ./api
  *
+ * Copyright (c) 2026 Jeremy Collins
  * SPDX-License-Identifier: BSD-2-Clause
  */
 #include <stdio.h>

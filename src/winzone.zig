@@ -14,6 +14,7 @@
 //! The build option `tzdata` (on by default) puts the data in the build.
 //! Without it, a name with no `TZDIR` file has no zone, as before.
 //!
+//! Copyright (c) 2026 Jeremy Collins
 //! SPDX-License-Identifier: BSD-2-Clause
 
 const std = @import("std");

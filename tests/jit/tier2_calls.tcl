@@ -1,3 +1,4 @@
+# Copyright (c) 2026 Jeremy Collins
 # SPDX-License-Identifier: BSD-2-Clause
 # Loops with helper calls in tier 2: to_bool of a value from a helper,
 # incr of a value from a helper, and a jump on a string.

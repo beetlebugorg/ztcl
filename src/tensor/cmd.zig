@@ -31,6 +31,7 @@
 //! - `concat` to a tensor of `reserve` writes the new rows in the spare
 //!   room of its block when no other tensor extends past it (`tv.Room`).
 //!
+//! Copyright (c) 2026 Jeremy Collins
 //! SPDX-License-Identifier: BSD-2-Clause
 
 const std = @import("std");

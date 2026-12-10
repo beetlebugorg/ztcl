@@ -1,3 +1,4 @@
+# Copyright (c) 2026 Jeremy Collins
 # SPDX-License-Identifier: BSD-2-Clause
 #! A plugin host. It runs each plugin of plugins/ in a new isolated thread
 #! and prints one line for each run: the plugin, the status, the compute

@@ -11,6 +11,7 @@
 // `new URL("./ztcl.wasm", import.meta.url)` form, and a CDN serves it
 // from the folder of this file.
 //
+// Copyright (c) 2026 Jeremy Collins
 // SPDX-License-Identifier: BSD-2-Clause
 
 const encoder = new TextEncoder();

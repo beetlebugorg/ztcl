@@ -50,6 +50,7 @@
 //! `cpu.weight`, and optional `io.max`. `usage` reads `cpu.stat` and
 //! `memory.peak`, so the counts do not depend on what the child says.
 //!
+//! Copyright (c) 2026 Jeremy Collins
 //! SPDX-License-Identifier: BSD-2-Clause
 const std = @import("std");
 const builtin = @import("builtin");

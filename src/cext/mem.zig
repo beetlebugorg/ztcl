@@ -12,6 +12,7 @@
 //! before it. `Tcl_EventuallyFree` of a pointer with no count frees it
 //! at once.
 //!
+//! Copyright (c) 2026 Jeremy Collins
 //! SPDX-License-Identifier: BSD-2-Clause
 
 const std = @import("std");

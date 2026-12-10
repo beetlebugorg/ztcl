@@ -26,6 +26,7 @@
 //! Each read checks its offset, so a bad font gives no outline and never
 //! a read outside its data.
 //!
+//! Copyright (c) 2026 Jeremy Collins
 //! SPDX-License-Identifier: BSD-2-Clause
 
 const std = @import("std");

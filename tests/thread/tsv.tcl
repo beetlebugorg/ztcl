@@ -1,4 +1,5 @@
 # The tsv commands, their errors, the keyed lists, and the locks.
+# Copyright (c) 2026 Jeremy Collins
 # SPDX-License-Identifier: BSD-2-Clause
 
 test set-1 {tsv::set a x 1} 1

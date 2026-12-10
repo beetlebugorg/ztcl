@@ -1,3 +1,4 @@
+# Copyright (c) 2026 Jeremy Collins
 # SPDX-License-Identifier: BSD-2-Clause
 #
 # Makes src/json/walk_wasm.zig from src/json/walk.zig: the same file

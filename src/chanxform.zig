@@ -25,6 +25,7 @@
 //! (tclsh 8.6.16 gives the end of the data), and the method `limit?`
 //! is accepted and not called.
 //!
+//! Copyright (c) 2026 Jeremy Collins
 //! SPDX-License-Identifier: BSD-2-Clause
 
 const std = @import("std");

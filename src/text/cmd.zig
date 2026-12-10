@@ -15,6 +15,7 @@
 //! Each command charges one compute unit for each 4,096 bytes that it
 //! reads, before the walk.
 //!
+//! Copyright (c) 2026 Jeremy Collins
 //! SPDX-License-Identifier: BSD-2-Clause
 
 const std = @import("std");

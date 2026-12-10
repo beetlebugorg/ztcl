@@ -16,6 +16,7 @@
 // clock, so a prelude gives `open`, `read`, `close`, `flush`, `pid`, `notify`,
 // and `clock milliseconds` with fixed results, and the time fields of
 // base64 are not compared. tclsh runs the files as they are.
+// Copyright (c) 2026 Jeremy Collins
 // SPDX-License-Identifier: BSD-2-Clause
 import fs from "node:fs";
 import os from "node:os";

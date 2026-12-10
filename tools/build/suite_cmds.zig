@@ -6,6 +6,7 @@
 //! Each command calls the real code of ztcl and returns its result. A
 //! command that inspects C internals of Tcl has no stand-in.
 //!
+//! Copyright (c) 2026 Jeremy Collins
 //! SPDX-License-Identifier: BSD-2-Clause
 
 const std = @import("std");

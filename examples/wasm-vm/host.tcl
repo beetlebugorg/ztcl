@@ -1,5 +1,6 @@
 # The host of the examples of examples/wasm-vm: it runs a WebAssembly
 # module with the import family `vm` of ztcl::wasm::host.
+# Copyright (c) 2026 Jeremy Collins
 # SPDX-License-Identifier: BSD-2-Clause
 #
 #   ztcl --allow vm,file,channels --tclsh host.tcl MODULE.wasm ?GUESTDIR?

@@ -1,6 +1,7 @@
 # The JSON benchmark of tclsh with tcllib: tclsh bench_tcllib.tcl MODE FILE.json
 # TCLLIB is the folder of the tcllib modules (it has json/json.tcl).
 # Prints the best time of one run of MODE, in seconds, or "skip".
+# Copyright (c) 2026 Jeremy Collins
 # SPDX-License-Identifier: BSD-2-Clause
 lassign $argv mode file
 lappend auto_path $env(TCLLIB)

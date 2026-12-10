@@ -1,5 +1,6 @@
 // The worker of WorkerInterp in ztcl.mjs. It holds one interpreter and
 // runs one script, or one call of a command, for each message.
+// Copyright (c) 2026 Jeremy Collins
 // SPDX-License-Identifier: BSD-2-Clause
 import { compile, Interp } from "./ztcl.mjs";
 

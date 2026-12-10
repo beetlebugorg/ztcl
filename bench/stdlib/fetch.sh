@@ -5,6 +5,7 @@
 #   bench/stdlib/fetch.sh [DIR]      (the default is zig-out/bench-data)
 #
 # Prints the folder.
+# Copyright (c) 2026 Jeremy Collins
 # SPDX-License-Identifier: BSD-2-Clause
 here=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)
 dir=${1:-$here/../../zig-out/bench-data}

@@ -2,6 +2,7 @@
 //! build test`; the spec examples run with tools/test/markdown-spec.tcl. Each
 //! case gives the Markdown, the options, and the HTML that it must give.
 //!
+//! Copyright (c) 2026 Jeremy Collins
 //! SPDX-License-Identifier: BSD-2-Clause
 
 const std = @import("std");

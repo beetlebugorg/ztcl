@@ -1,3 +1,4 @@
+# Copyright (c) 2026 Jeremy Collins
 # SPDX-License-Identifier: BSD-2-Clause
 # Times apply, a proc call, uplevel with a list, and lsort -command. Needs --allow clock.
 proc t {name body} {

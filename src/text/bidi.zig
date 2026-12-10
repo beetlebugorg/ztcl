@@ -18,6 +18,7 @@
 //! `mirror` the mirrored glyph of a code point at an odd level (L4).
 //! The classes, the brackets, and the mirrors come from the Unicode
 //! Character Database (bidi_tables.zig, tools/gen/bidi-gen.tcl).
+//! Copyright (c) 2026 Jeremy Collins
 //! SPDX-License-Identifier: BSD-2-Clause
 
 const std = @import("std");

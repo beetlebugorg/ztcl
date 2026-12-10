@@ -5,6 +5,7 @@
 //! `run` has a synchronous lift. `zig build wasi-spike` makes the
 //! component.
 //!
+//! Copyright (c) 2026 Jeremy Collins
 //! SPDX-License-Identifier: BSD-2-Clause
 
 const async_abi = @import("async");

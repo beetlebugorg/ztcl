@@ -2,6 +2,7 @@
 # graph of 200 x 200 nodes whose edge weights come from a fixed linear
 # congruential generator, then a breadth-first search for the hop counts.
 # Prints the distance to a few nodes and a checksum.
+# Copyright (c) 2026 Jeremy Collins
 # SPDX-License-Identifier: BSD-2-Clause
 
 set seed 12345

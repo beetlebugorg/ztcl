@@ -21,6 +21,7 @@
 //! The event of the read (`event`) is signaled when a completion waits,
 //! so an embedder can wait on it in the place of a descriptor.
 //!
+//! Copyright (c) 2026 Jeremy Collins
 //! SPDX-License-Identifier: BSD-2-Clause
 
 const std = @import("std");

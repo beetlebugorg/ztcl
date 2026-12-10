@@ -27,6 +27,7 @@
 //! Each command charges one compute unit for each 4,096 bytes of the
 //! message, and 64 units for the work on the curve.
 //!
+//! Copyright (c) 2026 Jeremy Collins
 //! SPDX-License-Identifier: BSD-2-Clause
 
 const std = @import("std");

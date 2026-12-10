@@ -1,3 +1,4 @@
+# Copyright (c) 2026 Jeremy Collins
 # SPDX-License-Identifier: BSD-2-Clause
 # A small stand-in for the tcltest package, for the test files of Tcl.
 #

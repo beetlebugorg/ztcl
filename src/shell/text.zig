@@ -16,6 +16,7 @@
 //! run of characters that are not spaces. The Emacs word motions use the
 //! vim `word` and skip the other characters.
 //!
+//! Copyright (c) 2026 Jeremy Collins
 //! SPDX-License-Identifier: BSD-2-Clause
 
 const std = @import("std");

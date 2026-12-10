@@ -30,6 +30,7 @@
 //! Each step of the work of the delimiter list and of the brackets spends
 //! one compute unit of the meter of the read.
 //!
+//! Copyright (c) 2026 Jeremy Collins
 //! SPDX-License-Identifier: BSD-2-Clause
 
 const std = @import("std");

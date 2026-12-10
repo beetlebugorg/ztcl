@@ -12,6 +12,7 @@
 //!   zig build-exe -target aarch64-linux-musl -O ReleaseSmall agent.zig
 //!   zig build-exe -target x86_64-linux-musl -O ReleaseSmall agent.zig
 //!
+//! Copyright (c) 2026 Jeremy Collins
 //! SPDX-License-Identifier: BSD-2-Clause
 const std = @import("std");
 const linux = std.os.linux;

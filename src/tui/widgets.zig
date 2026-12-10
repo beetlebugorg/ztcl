@@ -8,6 +8,7 @@
 //! and the partial blocks from `▏` to `▉`. In the ASCII mode of a screen,
 //! these characters become `.`, `:`, `=`, and `#` (`screen.asciiOf`).
 //!
+//! Copyright (c) 2026 Jeremy Collins
 //! SPDX-License-Identifier: BSD-2-Clause
 
 const std = @import("std");

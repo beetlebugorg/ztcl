@@ -21,6 +21,7 @@
 //! The module needs no capability. Each call costs one compute unit for
 //! each 256 bytes of the template.
 //!
+//! Copyright (c) 2026 Jeremy Collins
 //! SPDX-License-Identifier: BSD-2-Clause
 
 const std = @import("std");

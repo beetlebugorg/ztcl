@@ -1,4 +1,5 @@
-/* SPDX-License-Identifier: BSD-2-Clause
+/* Copyright (c) 2026 Jeremy Collins
+ * SPDX-License-Identifier: BSD-2-Clause
  * The Tcl_Size slots of a Tcl 9 level of libztcl (ztcl#1361), with our
  * own prototypes and no Tcl header: at 9 a length or a count is a
  * ptrdiff_t. Each Size output starts with all bits 1, so a slot that

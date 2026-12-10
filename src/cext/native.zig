@@ -6,6 +6,7 @@
 //! fills the arguments of `host.ztcl_cext_args` and calls
 //! `host.ztcl_cext_dispatch` with the id of the command.
 //!
+//! Copyright (c) 2026 Jeremy Collins
 //! SPDX-License-Identifier: BSD-2-Clause
 
 const std = @import("std");

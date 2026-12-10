@@ -8,6 +8,7 @@
 //! as in Tcl. The operators check for overflow and take the slow path
 //! only when it happens.
 //!
+//! Copyright (c) 2026 Jeremy Collins
 //! SPDX-License-Identifier: BSD-2-Clause
 
 const std = @import("std");

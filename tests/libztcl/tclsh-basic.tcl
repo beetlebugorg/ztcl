@@ -1,5 +1,6 @@
 # A script of tools/libztcl/tclsh.tcl: the tclsh of tclAppInit.c on
 # libtcl8.6 and on libztcl gives the same output.
+# Copyright (c) 2026 Jeremy Collins
 # SPDX-License-Identifier: BSD-2-Clause
 puts "argc $argc argv {$argv} interactive $tcl_interactive"
 puts "script [file tail [info script]] argv0 [file tail $argv0]"

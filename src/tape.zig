@@ -32,6 +32,7 @@
 //! The file is text: the line `ztcl-tape 1`, then one line for each
 //! entry: `KIND UNITS NUMBER BASE64`.
 //!
+//! Copyright (c) 2026 Jeremy Collins
 //! SPDX-License-Identifier: BSD-2-Clause
 
 const std = @import("std");

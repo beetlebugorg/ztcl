@@ -17,6 +17,7 @@
 //! application runs, and then the script runs or the commands of the
 //! standard input run one complete command at a time.
 //!
+//! Copyright (c) 2026 Jeremy Collins
 //! SPDX-License-Identifier: BSD-2-Clause
 
 const std = @import("std");

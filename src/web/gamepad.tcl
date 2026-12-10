@@ -8,6 +8,7 @@
 # and `rumble` release the handles that they read. The host runs this
 # script for allow: ["web:gamepad"].
 #
+# Copyright (c) 2026 Jeremy Collins
 # SPDX-License-Identifier: BSD-2-Clause
 
 namespace eval ::web::gamepad {

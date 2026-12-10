@@ -1,6 +1,7 @@
 //! The tests of the interactive shell of the `ztcl` program. `zig build test`
 //! runs them with the tests of the interpreter.
 //!
+//! Copyright (c) 2026 Jeremy Collins
 //! SPDX-License-Identifier: BSD-2-Clause
 
 test {

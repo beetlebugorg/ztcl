@@ -1,6 +1,7 @@
 /* The test package of the area lists and dicts: the list text slots and
  * the dict slots. Cxdict_Init appends each result to a list and gives
  * the list as the error message of load.
+ * Copyright (c) 2026 Jeremy Collins
  * SPDX-License-Identifier: BSD-2-Clause */
 #include <string.h>
 #include <tcl.h>

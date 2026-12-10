@@ -3,6 +3,7 @@
 //! descriptor. Each host of the plan (Virtualization.framework, KVM,
 //! HCS) gives a descriptor of a connection to port 1024 and calls these.
 //!
+//! Copyright (c) 2026 Jeremy Collins
 //! SPDX-License-Identifier: BSD-2-Clause
 const std = @import("std");
 const builtin = @import("builtin");

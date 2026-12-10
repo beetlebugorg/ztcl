@@ -3,6 +3,7 @@
 //! It also gives `::tcl::unsupported::disassemble`, in the shape of the
 //! output of Tcl where it can. The bytecode changes with any release.
 //!
+//! Copyright (c) 2026 Jeremy Collins
 //! SPDX-License-Identifier: BSD-2-Clause
 
 const std = @import("std");

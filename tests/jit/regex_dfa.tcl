@@ -1,3 +1,4 @@
+# Copyright (c) 2026 Jeremy Collins
 # SPDX-License-Identifier: BSD-2-Clause
 # Differential test: the lazy DFA of a pattern stays with the pattern,
 # and it runs the asserts of the start and the end of the text. Each

@@ -57,6 +57,7 @@
 //!   differ between two hosts. Each build on one host gives the same bits
 //!   on each run, so rule 4 holds for a host and a build.
 //!
+//! Copyright (c) 2026 Jeremy Collins
 //! SPDX-License-Identifier: BSD-2-Clause
 
 const std = @import("std");

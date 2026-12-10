@@ -32,6 +32,7 @@
 //! the same hash, and a `Code` with the hash of a function gives the
 //! same verifier facts and the same bytes of the templates.
 //!
+//! Copyright (c) 2026 Jeremy Collins
 //! SPDX-License-Identifier: BSD-2-Clause
 
 const std = @import("std");

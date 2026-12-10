@@ -1,3 +1,4 @@
+# Copyright (c) 2026 Jeremy Collins
 # SPDX-License-Identifier: BSD-2-Clause
 # A bad plugin: it tries to read files outside its folder. The host gives
 # it file and channels, so it can read the files of its own folder.

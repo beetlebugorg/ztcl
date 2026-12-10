@@ -1,6 +1,7 @@
 /* The test package of the area objects. Cxobj_Init runs each check and
  * appends its result to a list. The init gives the list as the error
  * message of load, so the script prints it line by line.
+ * Copyright (c) 2026 Jeremy Collins
  * SPDX-License-Identifier: BSD-2-Clause */
 #include <stdarg.h>
 #include <string.h>

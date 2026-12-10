@@ -3,6 +3,7 @@
 //! modules that `wasm-tools parse` made from the text format; the text
 //! is in the comment above each one.
 //!
+//! Copyright (c) 2026 Jeremy Collins
 //! SPDX-License-Identifier: BSD-2-Clause
 
 const std = @import("std");

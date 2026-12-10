@@ -9,6 +9,7 @@
 //! or a SEC 1 `EC PRIVATE KEY` (RFC 5915), for P-256, P-384, and
 //! Ed25519. RSA server keys are later work (task 24).
 //!
+//! Copyright (c) 2026 Jeremy Collins
 //! SPDX-License-Identifier: BSD-2-Clause
 
 const std = @import("std");

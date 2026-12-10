@@ -10,6 +10,7 @@
 //! socket of macOS has SO_NOSIGPIPE (`sys.zig`), so a closed peer gives
 //! an error and no signal.
 //!
+//! Copyright (c) 2026 Jeremy Collins
 //! SPDX-License-Identifier: BSD-2-Clause
 
 const std = @import("std");

@@ -9,6 +9,7 @@
 //! of the script becomes an end frame. So a half-close works the same on
 //! each hypervisor, with no shutdown of vsock, which
 //! Virtualization.framework loses when its buffer to the host holds data.
+//! Copyright (c) 2026 Jeremy Collins
 //! SPDX-License-Identifier: BSD-2-Clause
 
 const std = @import("std");

@@ -26,6 +26,7 @@
 //! engine keeps no congestion window: the link is the receive queue of
 //! the guest, which has backpressure and no loss.
 //!
+//! Copyright (c) 2026 Jeremy Collins
 //! SPDX-License-Identifier: BSD-2-Clause
 const std = @import("std");
 const nat = @import("nat.zig");

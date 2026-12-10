@@ -18,6 +18,7 @@
 # each 128 code points, and `items` gives an index into `cases` for each
 # code point of a block. Blocks with the same entries are one block.
 #
+# Copyright (c) 2026 Jeremy Collins
 # SPDX-License-Identifier: BSD-2-Clause
 
 lassign $argv in version out

@@ -3,6 +3,7 @@
 //! instruction. Only a listing asks for marks, so a compile for a run
 //! has none.
 //!
+//! Copyright (c) 2026 Jeremy Collins
 //! SPDX-License-Identifier: BSD-2-Clause
 
 const std = @import("std");

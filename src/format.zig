@@ -6,6 +6,7 @@
 //! 9.1 an integer conversion with no size keeps the low 32 bits, `L` is
 //! `ll`, and `j`, `q`, `z`, and `t` are `l` (TIP 697).
 //!
+//! Copyright (c) 2026 Jeremy Collins
 //! SPDX-License-Identifier: BSD-2-Clause
 
 const std = @import("std");

@@ -1,3 +1,4 @@
+// Copyright (c) 2026 Jeremy Collins
 // SPDX-License-Identifier: BSD-2-Clause
 // Checks the top bar of a built site (beetlebugorg/ztk#1874) in a headless Chromium,
 // over the DevTools protocol, or in a headless Firefox, over WebDriver

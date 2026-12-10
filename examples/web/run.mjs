@@ -5,6 +5,7 @@
 //   node examples/web/run.mjs [--compute N] [--mem MiB] [--wasm path] script.tcl
 //
 // The exit code is 0 on success and 1 on an error of the script.
+// Copyright (c) 2026 Jeremy Collins
 // SPDX-License-Identifier: BSD-2-Clause
 import fs from "node:fs";
 import { Interp } from "../../web/ztcl.mjs";

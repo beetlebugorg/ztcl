@@ -7,6 +7,7 @@
 //
 // The version is the --version value, or the tag on HEAD with no "v",
 // or the version in npm/package.json.
+// Copyright (c) 2026 Jeremy Collins
 // SPDX-License-Identifier: BSD-2-Clause
 import fs from "node:fs";
 import path from "node:path";

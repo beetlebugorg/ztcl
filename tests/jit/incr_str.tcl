@@ -1,3 +1,4 @@
+# Copyright (c) 2026 Jeremy Collins
 # SPDX-License-Identifier: BSD-2-Clause
 # Differential test: `incr name $x` with a string step reads the step
 # inline, with the parse and the errors of the command.

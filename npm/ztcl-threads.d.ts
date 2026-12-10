@@ -1,4 +1,5 @@
 // Types of ztcl-threads.mjs: ztcl with the capability `thread`.
+// Copyright (c) 2026 Jeremy Collins
 // SPDX-License-Identifier: BSD-2-Clause
 
 /** The capabilities that a thread interpreter can turn on. */

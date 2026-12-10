@@ -53,6 +53,7 @@
 //! must save them in the prologue of tier 1 or take them out of
 //! `extra_regs` and `extra_xregs`.
 //!
+//! Copyright (c) 2026 Jeremy Collins
 //! SPDX-License-Identifier: BSD-2-Clause
 
 const std = @import("std");

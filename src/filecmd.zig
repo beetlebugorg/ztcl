@@ -9,6 +9,7 @@
 //! levels. `file copy` compares the device and inode of each folder of
 //! the target path with the source, so a copy into the source fails.
 //!
+//! Copyright (c) 2026 Jeremy Collins
 //! SPDX-License-Identifier: BSD-2-Clause
 
 const std = @import("std");

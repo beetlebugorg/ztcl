@@ -21,6 +21,7 @@
 //! - `poll_oneoff` does not sleep: a clock subscription is due at once.
 //! - Sockets give ENOTSUP.
 //!
+//! Copyright (c) 2026 Jeremy Collins
 //! SPDX-License-Identifier: BSD-2-Clause
 
 const std = @import("std");

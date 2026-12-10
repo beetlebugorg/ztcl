@@ -5,6 +5,7 @@
 # The file needs a build with the test modules (`-Dmod-hello`, on in the
 # presets std and full). The child tests run when `interp` exists
 # (`--allow interp`).
+# Copyright (c) 2026 Jeremy Collins
 # SPDX-License-Identifier: BSD-2-Clause
 
 set passed 0

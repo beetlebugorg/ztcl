@@ -1,6 +1,7 @@
 # A parallel map: a list of 1 000 000 integers in 8 parts, a proc on
 # each element in 8 threads, and the results back. Prints the time of
 # the map in milliseconds.
+# Copyright (c) 2026 Jeremy Collins
 # SPDX-License-Identifier: BSD-2-Clause
 package require Thread
 set n 1000000

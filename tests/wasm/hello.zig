@@ -1,3 +1,4 @@
+// Copyright (c) 2026 Jeremy Collins
 // SPDX-License-Identifier: BSD-2-Clause
 // A WASI program in Zig for the tests of ztcl::wasm.
 const std = @import("std");

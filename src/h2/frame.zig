@@ -13,6 +13,7 @@
 //! the order of the frames, and the rules that need the bytes of the
 //! payload or the state of the streams stay in `conn.zig`.
 //!
+//! Copyright (c) 2026 Jeremy Collins
 //! SPDX-License-Identifier: BSD-2-Clause
 
 const std = @import("std");

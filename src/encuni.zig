@@ -18,6 +18,7 @@
 //! error at its index. With `replace` it is U+FFFD. With `tcl8` a
 //! surrogate half stays as it is, and the other errors are U+FFFD.
 //!
+//! Copyright (c) 2026 Jeremy Collins
 //! SPDX-License-Identifier: BSD-2-Clause
 
 const std = @import("std");

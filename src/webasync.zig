@@ -20,6 +20,7 @@
 //! the bytes of a string, or `l` with a 4-byte count and the items of a
 //! list. Numbers are little-endian.
 //!
+//! Copyright (c) 2026 Jeremy Collins
 //! SPDX-License-Identifier: BSD-2-Clause
 
 const std = @import("std");

@@ -11,6 +11,7 @@
 //! parameters other than MGF1 of the same hash and a salt of the hash
 //! length. The chain checks refuse a signature of a null kind.
 //!
+//! Copyright (c) 2026 Jeremy Collins
 //! SPDX-License-Identifier: BSD-2-Clause
 
 const std = @import("std");

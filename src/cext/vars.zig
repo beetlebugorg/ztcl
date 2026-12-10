@@ -14,6 +14,7 @@
 //! memory, a write parses the new value into the C memory, and an unset
 //! makes the variable and its trace again.
 //!
+//! Copyright (c) 2026 Jeremy Collins
 //! SPDX-License-Identifier: BSD-2-Clause
 
 const std = @import("std");

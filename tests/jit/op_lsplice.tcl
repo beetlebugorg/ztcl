@@ -1,3 +1,4 @@
+# Copyright (c) 2026 Jeremy Collins
 # SPDX-License-Identifier: BSD-2-Clause
 # The op `lsplice`: set x [lreplace $x ...] and [linsert], also with K (#1657).
 proc K {x y} {set x}

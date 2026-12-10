@@ -9,6 +9,7 @@
 //! because the import library of the Tcl DLL also has the name `mp_init`,
 //! the name of the export of this library.
 //!
+//! Copyright (c) 2026 Jeremy Collins
 //! SPDX-License-Identifier: BSD-2-Clause
 
 const builtin = @import("builtin");

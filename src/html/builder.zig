@@ -23,6 +23,7 @@
 //! error of tree construction has a name of this file, since the spec
 //! names only the errors of the tokenizer.
 //!
+//! Copyright (c) 2026 Jeremy Collins
 //! SPDX-License-Identifier: BSD-2-Clause
 
 const std = @import("std");

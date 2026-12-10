@@ -16,6 +16,7 @@
 //!   runs (`speech.Options.charge`).
 //! - `transcribe -samples` takes a tensor of f32 or f64 of rank 1 or a
 //!   list of numbers, so it needs no capability.
+//! Copyright (c) 2026 Jeremy Collins
 //! SPDX-License-Identifier: BSD-2-Clause
 const std = @import("std");
 const builtin = @import("builtin");

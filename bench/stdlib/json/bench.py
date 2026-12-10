@@ -1,6 +1,7 @@
 # The JSON benchmark of Python: python3 bench.py LIB MODE FILE.json
 # LIB is json, orjson, or simdjson (pysimdjson). Prints the best time of
 # one run of MODE, in seconds, or "skip".
+# Copyright (c) 2026 Jeremy Collins
 # SPDX-License-Identifier: BSD-2-Clause
 import json, os, sys, time
 lib, mode, file = sys.argv[1:4]

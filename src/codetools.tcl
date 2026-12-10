@@ -22,6 +22,7 @@
 # skips the folders whose names start with a dot and the build folders
 # of `skip_dirs`.
 #
+# Copyright (c) 2026 Jeremy Collins
 # SPDX-License-Identifier: BSD-2-Clause
 
 namespace eval ::ztcl::code {

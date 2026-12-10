@@ -10,6 +10,7 @@
 //! `pem.Iterator`. A build with safety checks stops at the first
 //! out-of-bounds read or overflow.
 //!
+//! Copyright (c) 2026 Jeremy Collins
 //! SPDX-License-Identifier: BSD-2-Clause
 
 const std = @import("std");

@@ -1,6 +1,7 @@
 // Runs one test file of tests/thread/ or tests/web/ in a ThreadInterp of
 // web/ztcl-threads.mjs. tests/web/wasm-threads.mjs uses it in Node.js and
 // in the test page of Chromium.
+// Copyright (c) 2026 Jeremy Collins
 // SPDX-License-Identifier: BSD-2-Clause
 
 export async function runPlan(plan, { mode, wasm, module = "./ztcl-threads.mjs", timeout = Number(globalThis.process?.env?.THREAD_TIMEOUT ?? 120_000) }) {

@@ -8,6 +8,7 @@
 //! on 1 and 2. POSIX_SPAWN_CLOEXEC_DEFAULT closes each other descriptor
 //! in the child.
 //!
+//! Copyright (c) 2026 Jeremy Collins
 //! SPDX-License-Identifier: BSD-2-Clause
 
 const std = @import("std");

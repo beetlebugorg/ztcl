@@ -2,6 +2,7 @@
 //! family `info` of ztcl::wasm::host. Build it with
 //! `cargo build --release --target wasm32-unknown-unknown`, then run
 //! `ztcl --allow package,file,channels,event,device --fake-device host.tcl`.
+//! Copyright (c) 2026 Jeremy Collins
 //! SPDX-License-Identifier: BSD-2-Clause
 
 #[link(wasm_import_module = "tk")]

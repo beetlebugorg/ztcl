@@ -1,3 +1,4 @@
+# Copyright (c) 2026 Jeremy Collins
 # SPDX-License-Identifier: BSD-2-Clause
 #
 # The dev tool of ztcl (docs/dev/dev-tool.md). Run it through the entry:

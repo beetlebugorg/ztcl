@@ -26,6 +26,7 @@
 //! is an error with the number of its line: the image and its `ztinit`
 //! come from one build, so a newer key has no older reader.
 //!
+//! Copyright (c) 2026 Jeremy Collins
 //! SPDX-License-Identifier: BSD-2-Clause
 
 const std = @import("std");

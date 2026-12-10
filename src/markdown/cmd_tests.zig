@@ -2,6 +2,7 @@
 //! options, the hooks, the events, the tree, the positions, and the
 //! limits of compute, memory, and nesting, each with its error.
 //!
+//! Copyright (c) 2026 Jeremy Collins
 //! SPDX-License-Identifier: BSD-2-Clause
 
 const std = @import("std");

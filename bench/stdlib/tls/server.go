@@ -1,6 +1,7 @@
 // A TLS 1.3 server in Go crypto/tls for openssl s_time:
 //   go run server.go PORT CERT KEY
 // It answers each connection with a short HTTP response and closes it.
+// Copyright (c) 2026 Jeremy Collins
 // SPDX-License-Identifier: BSD-2-Clause
 package main
 

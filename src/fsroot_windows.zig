@@ -24,6 +24,7 @@
 //! moved folder. An open and a stat check the object itself, so they give
 //! an error.
 //!
+//! Copyright (c) 2026 Jeremy Collins
 //! SPDX-License-Identifier: BSD-2-Clause
 
 const std = @import("std");

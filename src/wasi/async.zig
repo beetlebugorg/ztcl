@@ -12,6 +12,7 @@
 //! event. Wasmtime 50.0.0 rejects the synchronous form of `stream.write`
 //! with no extra feature.
 //!
+//! Copyright (c) 2026 Jeremy Collins
 //! SPDX-License-Identifier: BSD-2-Clause
 
 /// The result of a copy that did not end at once.

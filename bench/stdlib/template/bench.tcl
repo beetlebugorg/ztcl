@@ -1,3 +1,4 @@
+# Copyright (c) 2026 Jeremy Collins
 # SPDX-License-Identifier: BSD-2-Clause
 # The benchmark of ztcl::template: one page of HTML with #each, #if,
 # partials, and helpers, from a list of 50 products.

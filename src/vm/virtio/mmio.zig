@@ -17,6 +17,7 @@
 //! the input of the console. A write to QueueNotify runs the requests of
 //! the queue on the thread of that vCPU, before the access returns.
 //!
+//! Copyright (c) 2026 Jeremy Collins
 //! SPDX-License-Identifier: BSD-2-Clause
 const std = @import("std");
 const queue = @import("queue.zig");

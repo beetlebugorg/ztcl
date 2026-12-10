@@ -16,6 +16,7 @@
 //! fills the four columns: ShiftRows does not move a byte to a column
 //! with a different value.
 //!
+//! Copyright (c) 2026 Jeremy Collins
 //! SPDX-License-Identifier: BSD-2-Clause
 
 const std = @import("std");

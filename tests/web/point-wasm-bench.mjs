@@ -16,6 +16,7 @@
 //
 // Build first: zig build && zig build point-rt.
 //
+// Copyright (c) 2026 Jeremy Collins
 // SPDX-License-Identifier: BSD-2-Clause
 import fs from "node:fs";
 import os from "node:os";

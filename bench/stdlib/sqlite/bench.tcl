@@ -1,6 +1,7 @@
 # The SQLite benchmark of tclsh: tclsh bench.tcl ROWS
 # TCLSQLITE is the folder of the sqlite3 package. Prints
 # "select SECONDS" and "insert SECONDS", the best of 3 runs.
+# Copyright (c) 2026 Jeremy Collins
 # SPDX-License-Identifier: BSD-2-Clause
 lappend auto_path $env(TCLSQLITE)
 package require sqlite3

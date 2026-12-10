@@ -1,6 +1,7 @@
 /* The test package of the area namespaces: namespaces, exports and
  * imports, the unknown handler, and ensembles. The commands of the
  * package run from cxns.tcl.
+ * Copyright (c) 2026 Jeremy Collins
  * SPDX-License-Identifier: BSD-2-Clause */
 #include <string.h>
 #include <tcl.h>

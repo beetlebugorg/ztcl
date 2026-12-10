@@ -7,6 +7,7 @@
 //! bytes, and a CHS address for old readers: 255 heads and 63 sectors for
 //! each track, or the largest address when the sector is past it.
 //!
+//! Copyright (c) 2026 Jeremy Collins
 //! SPDX-License-Identifier: BSD-2-Clause
 
 const std = @import("std");

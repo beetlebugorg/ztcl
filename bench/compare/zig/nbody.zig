@@ -1,6 +1,7 @@
 //! Micro benchmark: the n-body simulation of the Computer Language
 //! Benchmarks Game, for N steps.
 //!
+//! Copyright (c) 2026 Jeremy Collins
 //! SPDX-License-Identifier: BSD-2-Clause
 const std = @import("std");
 

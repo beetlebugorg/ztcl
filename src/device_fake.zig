@@ -19,6 +19,7 @@
 //! - Each audio session exists. A sound ends at once with `done`, and a
 //!   sound of `-loop 0` plays until `stop`; the volume changes.
 //!
+//! Copyright (c) 2026 Jeremy Collins
 //! SPDX-License-Identifier: BSD-2-Clause
 const std = @import("std");
 const device = @import("device.zig");

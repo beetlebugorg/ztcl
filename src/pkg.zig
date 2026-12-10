@@ -9,6 +9,7 @@
 //! `provide`, `require`, and `versions`. It sees the built-in modules and
 //! the names that a script provides, and it runs no `ifneeded` script.
 //!
+//! Copyright (c) 2026 Jeremy Collins
 //! SPDX-License-Identifier: BSD-2-Clause
 
 const std = @import("std");

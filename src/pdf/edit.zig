@@ -16,6 +16,7 @@
 //! one page does not bring the whole tree of the other document, by the
 //! `/Parent` of the page or the `/P` of an annotation.
 //!
+//! Copyright (c) 2026 Jeremy Collins
 //! SPDX-License-Identifier: BSD-2-Clause
 
 const std = @import("std");

@@ -5,6 +5,7 @@
 //! of `exec -ignorestderr`. `proc.zig` (POSIX) and `proc_windows.zig` use
 //! them.
 //!
+//! Copyright (c) 2026 Jeremy Collins
 //! SPDX-License-Identifier: BSD-2-Clause
 const std = @import("std");
 const interp = @import("interp.zig");

@@ -28,6 +28,7 @@
 //! (`src/math/erf.c`, from FreeBSD msun and the fdlibm of Sun).
 //! `docs/references/tcl.md` lists the source.
 //!
+//! Copyright (c) 2026 Jeremy Collins
 //! SPDX-License-Identifier: BSD-2-Clause
 
 const std = @import("std");

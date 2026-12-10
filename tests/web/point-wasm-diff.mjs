@@ -10,6 +10,7 @@
 // the outputs of Program.run. The script compares the bits of each
 // output and the step count.
 //
+// Copyright (c) 2026 Jeremy Collins
 // SPDX-License-Identifier: BSD-2-Clause
 import fs from "node:fs";
 import os from "node:os";

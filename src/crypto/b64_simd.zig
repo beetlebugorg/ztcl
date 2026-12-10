@@ -24,6 +24,7 @@
 //! did. The scalar code of src/more.zig does the rest: the tail, the
 //! padding, the white space, and each error with its position.
 //!
+//! Copyright (c) 2026 Jeremy Collins
 //! SPDX-License-Identifier: BSD-2-Clause
 
 const std = @import("std");

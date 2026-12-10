@@ -1,5 +1,6 @@
 # The script of tools/libztcl/check.tcl: the same output on libtcl8.6
 # and on libztcl.
+# Copyright (c) 2026 Jeremy Collins
 # SPDX-License-Identifier: BSD-2-Clause
 puts "embed $embed argc $argc argv {$argv}"
 puts "argv0 [file tail $argv0] interactive $tcl_interactive"

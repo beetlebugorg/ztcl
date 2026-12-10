@@ -1,6 +1,7 @@
 # A list that a cell owns, the kept frames, and the caches of TclOO
 # with threads. A value that goes to another thread is a copy, so an
 # `lset` in place on one side does not change the other side.
+# Copyright (c) 2026 Jeremy Collins
 # SPDX-License-Identifier: BSD-2-Clause
 
 # The procs of both sides. `run` keeps the tape in an owned cell: the

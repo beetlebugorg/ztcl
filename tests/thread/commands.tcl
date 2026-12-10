@@ -1,4 +1,5 @@
 # The thread::* commands with good and bad arguments.
+# Copyright (c) 2026 Jeremy Collins
 # SPDX-License-Identifier: BSD-2-Clause
 
 set main [thread::id]

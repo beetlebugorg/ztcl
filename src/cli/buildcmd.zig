@@ -39,6 +39,7 @@
 //! hex). With `--aot` the JIT is off for the other code of the program,
 //! so the program maps no executable memory.
 //!
+//! Copyright (c) 2026 Jeremy Collins
 //! SPDX-License-Identifier: BSD-2-Clause
 
 /// Whether this build compiles AOT code (`--aot`): not on WebAssembly.

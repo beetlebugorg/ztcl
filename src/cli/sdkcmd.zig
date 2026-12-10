@@ -16,6 +16,7 @@
 //! the run path of the program), PKG_CONFIG_PATH, and RUSTFLAGS (the run
 //! path of a Rust program). On Windows it puts the folder of the DLLs on
 //! PATH in place of a run path, because Windows has no run path.
+//! Copyright (c) 2026 Jeremy Collins
 //! SPDX-License-Identifier: BSD-2-Clause
 
 const std = @import("std");

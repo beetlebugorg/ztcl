@@ -1,3 +1,4 @@
+# Copyright (c) 2026 Jeremy Collins
 # SPDX-License-Identifier: BSD-2-Clause
 # Sorts 200,000 short words as strings, with no case, and as a dictionary.
 expr {srand(3)}

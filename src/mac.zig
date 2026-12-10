@@ -16,6 +16,7 @@
 //! first call, so a build of ztcl for macOS needs no SDK, as from Linux.
 //! On another platform they give the error `ZTCL MAC UNAVAILABLE`.
 //!
+//! Copyright (c) 2026 Jeremy Collins
 //! SPDX-License-Identifier: BSD-2-Clause
 const std = @import("std");
 const builtin = @import("builtin");

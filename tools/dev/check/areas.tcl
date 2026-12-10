@@ -1,3 +1,4 @@
+# Copyright (c) 2026 Jeremy Collins
 # SPDX-License-Identifier: BSD-2-Clause
 #
 # The areas of the checks of ztcl (./dev check, tools/dev/check.tcl). The

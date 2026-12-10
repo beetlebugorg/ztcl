@@ -20,6 +20,7 @@
 //! gives, with RSI at `zero_page`, CR3 at `pml4_addr`, and the GDT at
 //! `gdt_addr`.
 //!
+//! Copyright (c) 2026 Jeremy Collins
 //! SPDX-License-Identifier: BSD-2-Clause
 const std = @import("std");
 const Mem = @import("virtio/queue.zig").Mem;

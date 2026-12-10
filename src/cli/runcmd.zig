@@ -34,6 +34,7 @@
 //! it in advance. The keys `requires` and `limits` are errors here until
 //! the dependencies and the limits of a project come.
 //!
+//! Copyright (c) 2026 Jeremy Collins
 //! SPDX-License-Identifier: BSD-2-Clause
 const std = @import("std");
 const Io = std.Io;

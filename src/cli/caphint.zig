@@ -21,6 +21,7 @@
 //! and on this system, with no list to keep. It runs only after the error
 //! of a script, when the `ztcl` program ends.
 //!
+//! Copyright (c) 2026 Jeremy Collins
 //! SPDX-License-Identifier: BSD-2-Clause
 
 const std = @import("std");

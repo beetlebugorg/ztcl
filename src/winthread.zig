@@ -2,6 +2,7 @@
 //! pages it uses (ztcl#1276). `std.Thread` gives the stack size to
 //! `NtCreateThreadEx` as the commit size, so each thread committed all
 //! of its stack.
+// Copyright (c) 2026 Jeremy Collins
 // SPDX-License-Identifier: BSD-2-Clause
 
 const std = @import("std");

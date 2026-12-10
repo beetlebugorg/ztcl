@@ -15,6 +15,7 @@
 //! runtime (names and producers) are dropped, and the new custom
 //! sections go at the end.
 //!
+//! Copyright (c) 2026 Jeremy Collins
 //! SPDX-License-Identifier: BSD-2-Clause
 
 const std = @import("std");

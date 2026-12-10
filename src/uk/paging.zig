@@ -18,6 +18,7 @@
 //! EFER.NXE turns on the NX bit, and CR0.WP makes a read-only page
 //! read-only for ring 0 too.
 //!
+//! Copyright (c) 2026 Jeremy Collins
 //! SPDX-License-Identifier: BSD-2-Clause
 const std = @import("std");
 const heap = @import("heap.zig");

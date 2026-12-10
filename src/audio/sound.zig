@@ -17,6 +17,7 @@
 //!
 //! The memory of each sound comes from the allocator of the caller, which
 //! counts it in the memory of the interpreter.
+//! Copyright (c) 2026 Jeremy Collins
 //! SPDX-License-Identifier: BSD-2-Clause
 const std = @import("std");
 

@@ -1,3 +1,4 @@
+# Copyright (c) 2026 Jeremy Collins
 # SPDX-License-Identifier: BSD-2-Clause
 #
 # The base procs that each command of the dev tool shares (docs/dev/dev-tool.md):

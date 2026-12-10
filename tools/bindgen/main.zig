@@ -14,6 +14,7 @@
 //! compares them with the files of the tree and fails on a difference.
 //! Both also write `zig-out/api/ztcl.json`, the model for other tools.
 //!
+//! Copyright (c) 2026 Jeremy Collins
 //! SPDX-License-Identifier: BSD-2-Clause
 
 const std = @import("std");

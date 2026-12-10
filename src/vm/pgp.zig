@@ -30,6 +30,7 @@
 //! that the vendor publishes in its setup page. A new key of the vendor
 //! needs a new release of ztcl. An embedder can pass a key of its own.
 //!
+//! Copyright (c) 2026 Jeremy Collins
 //! SPDX-License-Identifier: BSD-2-Clause
 
 const std = @import("std");

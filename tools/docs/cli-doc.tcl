@@ -5,6 +5,7 @@
 #   zig-out/bin/ztcl --allow file,channels,exec --tclsh tools/docs/cli-doc.tcl zig-out/bin/ztcl > docs/cli.md
 #
 # CI runs the tool and compares its output with docs/cli.md.
+# Copyright (c) 2026 Jeremy Collins
 # SPDX-License-Identifier: BSD-2-Clause
 
 set runner [lindex $argv 0]

@@ -18,6 +18,7 @@
 # gets "differs" when its output equals no tclsh. A script that exits
 # with an error gets "failed". The exit code is 1 when any cell is not
 # a time.
+# Copyright (c) 2026 Jeremy Collins
 # SPDX-License-Identifier: BSD-2-Clause
 
 set root [file dirname [file dirname [file dirname [file normalize [info script]]]]]

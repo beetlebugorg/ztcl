@@ -3,6 +3,7 @@
 //! it as a serial port. The test writes to the master side and reads it
 //! back on the port, and the other way.
 //!
+//! Copyright (c) 2026 Jeremy Collins
 //! SPDX-License-Identifier: BSD-2-Clause
 
 const std = @import("std");

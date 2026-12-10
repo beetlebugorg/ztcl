@@ -8,6 +8,7 @@
 # book/examples with ZTCL first in PATH, and a `tcl` block runs as a
 # script. The build fails when an output differs from the text.
 #
+# Copyright (c) 2026 Jeremy Collins
 # SPDX-License-Identifier: BSD-2-Clause
 
 package require ztcl::pdf

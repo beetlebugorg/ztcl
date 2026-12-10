@@ -27,6 +27,7 @@
 //! (a `close`) sends SIGHUP to the program. The free of the job deletes a guest of
 //! `-isolation vm`, on the thread of the interpreter.
 //!
+//! Copyright (c) 2026 Jeremy Collins
 //! SPDX-License-Identifier: BSD-2-Clause
 const std = @import("std");
 const interp = @import("interp.zig");

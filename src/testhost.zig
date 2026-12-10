@@ -37,6 +37,7 @@
 //! unit tests use this file. The `ztcl` program, the library, and the wasm build
 //! do not have the command `test`.
 //!
+//! Copyright (c) 2026 Jeremy Collins
 //! SPDX-License-Identifier: BSD-2-Clause
 
 const std = @import("std");

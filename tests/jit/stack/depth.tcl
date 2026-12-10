@@ -1,3 +1,4 @@
+# Copyright (c) 2026 Jeremy Collins
 # SPDX-License-Identifier: BSD-2-Clause
 # The native stack of 500 levels of proc calls. Only the suite runner
 # has `testnativedepth`. tools/jit/jit-diff.tcl runs it with and without the

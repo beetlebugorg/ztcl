@@ -16,6 +16,7 @@
 //! function. The Unicode form is the internal form of the type "string":
 //! the `Tcl_UniChar` array of the text, with a 0 at the end.
 //!
+//! Copyright (c) 2026 Jeremy Collins
 //! SPDX-License-Identifier: BSD-2-Clause
 
 const std = @import("std");

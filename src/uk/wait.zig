@@ -6,6 +6,7 @@
 //! wait checks its condition again after each return, as after the end
 //! of a wait slice on a host.
 //!
+//! Copyright (c) 2026 Jeremy Collins
 //! SPDX-License-Identifier: BSD-2-Clause
 const std = @import("std");
 const cpu = @import("cpu.zig");

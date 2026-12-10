@@ -24,6 +24,7 @@
 //! The sources are the documentation of Winsock 2 and of the IP Helper
 //! API of Microsoft.
 //!
+//! Copyright (c) 2026 Jeremy Collins
 //! SPDX-License-Identifier: BSD-2-Clause
 const std = @import("std");
 

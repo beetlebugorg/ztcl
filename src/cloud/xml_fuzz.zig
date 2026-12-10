@@ -7,6 +7,7 @@
 //! to `xml.parse`, which must end with a tree or an error, and never
 //! with a crash. The test runs 10,000 inputs from a fixed seed.
 //!
+//! Copyright (c) 2026 Jeremy Collins
 //! SPDX-License-Identifier: BSD-2-Clause
 
 const std = @import("std");

@@ -12,6 +12,7 @@
 // build with -Daot-region on ELF. The sizes are those of aotregion.zig,
 // and its test checks them.
 //
+// Copyright (c) 2026 Jeremy Collins
 // SPDX-License-Identifier: BSD-2-Clause
 
 #define ZTCL_AOT_SIZE 1048576

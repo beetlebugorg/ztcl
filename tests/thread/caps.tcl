@@ -1,6 +1,7 @@
 # thread::create -caps: a thread with a subset of the capabilities of
 # its creator, at the levels interp and process.
 # thread-tests-flags: --allow interp
+# Copyright (c) 2026 Jeremy Collins
 # SPDX-License-Identifier: BSD-2-Clause
 
 # 1. The interp level.

@@ -1,3 +1,4 @@
+# Copyright (c) 2026 Jeremy Collins
 # SPDX-License-Identifier: BSD-2-Clause
 # Differential test: a math function of tier 2 that ends a branch of
 # `?:`. At the join, the kind of its result merges with the kind of the

@@ -1,6 +1,7 @@
 //! The part of the C API of SQLite that ztcl calls, declared by hand from
 //! the documentation of SQLite (https://sqlite.org/c3ref/intro.html), so
 //! the build needs no C header translation.
+//! Copyright (c) 2026 Jeremy Collins
 //! SPDX-License-Identifier: BSD-2-Clause
 
 pub const OK = 0;

@@ -1,3 +1,4 @@
+# Copyright (c) 2026 Jeremy Collins
 # SPDX-License-Identifier: BSD-2-Clause
 #
 # The smoke tests of the WASI build. Run `zig build -Dtarget=wasm32-wasi`

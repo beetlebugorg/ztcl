@@ -16,6 +16,7 @@
 //! drops the new event and counts it. The status queue (1) has the LEDs
 //! of the driver, which the device consumes with no action.
 //!
+//! Copyright (c) 2026 Jeremy Collins
 //! SPDX-License-Identifier: BSD-2-Clause
 const std = @import("std");
 const queue = @import("queue.zig");

@@ -27,6 +27,7 @@
 //! bytes more than the data, and the data starts at the first address
 //! that is a multiple of 8, so an f64 element is aligned.
 //!
+//! Copyright (c) 2026 Jeremy Collins
 //! SPDX-License-Identifier: BSD-2-Clause
 
 const std = @import("std");

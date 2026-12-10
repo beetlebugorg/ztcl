@@ -7,6 +7,7 @@
 //! URL of now, in one of two buffers in turn (the URL of now points into
 //! the other one), and stops at a URL of another scheme. A body larger
 //! than the limit is an error before it is all in memory.
+//! Copyright (c) 2026 Jeremy Collins
 //! SPDX-License-Identifier: BSD-2-Clause
 
 const std = @import("std");

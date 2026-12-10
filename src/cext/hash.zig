@@ -23,6 +23,7 @@
 //! The assoc data of an interp is a list in the record of the interp.
 //! `dropAssoc` calls the delete proc of each entry when the interp goes.
 //!
+//! Copyright (c) 2026 Jeremy Collins
 //! SPDX-License-Identifier: BSD-2-Clause
 
 const std = @import("std");

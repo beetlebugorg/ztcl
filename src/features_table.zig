@@ -10,6 +10,7 @@
 //! The file has no imports, so build.zig, the interpreter
 //! (`features.zig`), and the scan (`stripscan.zig`) use the same table.
 //!
+//! Copyright (c) 2026 Jeremy Collins
 //! SPDX-License-Identifier: BSD-2-Clause
 
 pub const Kind = enum {

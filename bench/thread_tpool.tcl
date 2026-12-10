@@ -1,5 +1,6 @@
 # tpool with 8 workers and 100 000 small jobs, in batches of 1000.
 # Prints the time in milliseconds.
+# Copyright (c) 2026 Jeremy Collins
 # SPDX-License-Identifier: BSD-2-Clause
 package require Thread
 set p [tpool::create -minworkers 8 -maxworkers 8 -initcmd {proc job {x} {expr {$x * 2}}}]

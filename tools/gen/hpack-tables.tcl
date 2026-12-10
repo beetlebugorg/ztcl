@@ -1,3 +1,4 @@
+# Copyright (c) 2026 Jeremy Collins
 # SPDX-License-Identifier: BSD-2-Clause
 #
 # Makes src/h2/hpack_tables.zig from the text of RFC 7541: the static
@@ -147,6 +148,7 @@ set out {}
 lappend out "//! The tables and the examples of RFC 7541, from"
 lappend out "//! tools/gen/hpack-tables.tcl. Do not edit."
 lappend out "//!"
+lappend out "//! Copyright (c) 2026 Jeremy Collins"
 lappend out "//! SPDX-License-Identifier: BSD-2-Clause"
 lappend out ""
 lappend out "pub const Field = struct \{ name: \[\]const u8, value: \[\]const u8 \};"

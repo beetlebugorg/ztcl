@@ -11,6 +11,7 @@
 //! (https://creativecommons.org/licenses/by/4.0/). The change: the
 //! sorted order.
 //!
+//! Copyright (c) 2026 Jeremy Collins
 //! SPDX-License-Identifier: BSD-2-Clause
 
 pub const Entity = struct { name: []const u8, text: []const u8 };

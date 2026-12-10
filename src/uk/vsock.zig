@@ -28,6 +28,7 @@
 //! driver reads no InterruptStatus and writes no InterruptACK: the KVM
 //! device raises an edge on each interrupt, and the rings tell the work.
 //!
+//! Copyright (c) 2026 Jeremy Collins
 //! SPDX-License-Identifier: BSD-2-Clause
 const std = @import("std");
 const uk = @import("uk.zig");

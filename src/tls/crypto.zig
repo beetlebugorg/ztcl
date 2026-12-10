@@ -22,6 +22,7 @@
 //! with uncompressed points only. A shared secret of X25519 that is all
 //! zero gives an error (section 7.4.2).
 //!
+//! Copyright (c) 2026 Jeremy Collins
 //! SPDX-License-Identifier: BSD-2-Clause
 
 const std = @import("std");

@@ -5,6 +5,7 @@
 # notification runs the script of `notify` with the bytes of the value.
 # The host runs this script for allow: ["web:bluetooth"].
 #
+# Copyright (c) 2026 Jeremy Collins
 # SPDX-License-Identifier: BSD-2-Clause
 
 namespace eval ::web::bluetooth {

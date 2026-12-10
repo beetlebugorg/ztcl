@@ -10,6 +10,7 @@
 //! of a file finds the data that a writer appended after the end. The
 //! end at the `-eofchar` character stays until a `seek`.
 //!
+//! Copyright (c) 2026 Jeremy Collins
 //! SPDX-License-Identifier: BSD-2-Clause
 
 const std = @import("std");

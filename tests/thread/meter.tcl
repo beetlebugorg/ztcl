@@ -1,5 +1,6 @@
 # Meters of ztcl#243: units of threads at the levels interp and process.
 # thread-tests-flags: --allow meter,interp
+# Copyright (c) 2026 Jeremy Collins
 # SPDX-License-Identifier: BSD-2-Clause
 
 set work {

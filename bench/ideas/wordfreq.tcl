@@ -1,3 +1,4 @@
+# Copyright (c) 2026 Jeremy Collins
 # SPDX-License-Identifier: BSD-2-Clause
 # Counts the words of a text and sorts the counts: split, string, dict incr, lsort -index.
 # word frequency over generated text

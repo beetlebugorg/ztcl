@@ -21,6 +21,7 @@
 //! - An allocator: free lists of size classes on pages of
 //!   `memory.grow`, under one lock.
 //!
+//! Copyright (c) 2026 Jeremy Collins
 //! SPDX-License-Identifier: BSD-2-Clause
 
 const std = @import("std");

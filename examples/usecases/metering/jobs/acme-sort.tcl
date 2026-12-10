@@ -1,3 +1,4 @@
+# Copyright (c) 2026 Jeremy Collins
 # SPDX-License-Identifier: BSD-2-Clause
 # Tenant acme: sort 50,000 numbers from the fixed-seed random source.
 expr {srand(7)}

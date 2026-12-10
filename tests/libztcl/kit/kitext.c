@@ -3,6 +3,7 @@
  * -DUSE_TCL_STUBS and the stub library of the kit of libztcl, as a TEA
  * extension is, and it loads in Tcl, in libztcl, and in the `ztcl` program.
  *
+ * Copyright (c) 2026 Jeremy Collins
  * SPDX-License-Identifier: BSD-2-Clause
  */
 #include <tcl.h>

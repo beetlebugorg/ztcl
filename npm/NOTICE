@@ -1,5 +1,5 @@
 ztcl
-Copyright (c) 2026 The ztcl authors
+Copyright (c) 2026 Jeremy Collins
 Licensed under the BSD 2-Clause License. See LICENSE.
 
 ztcl.wasm contains the Zig standard library. The Zig standard library

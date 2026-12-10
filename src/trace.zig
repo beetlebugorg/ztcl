@@ -13,6 +13,7 @@
 //! inside the call runs the trace before it and after it, at each
 //! level. `Interp.compact` drops all traces.
 //!
+//! Copyright (c) 2026 Jeremy Collins
 //! SPDX-License-Identifier: BSD-2-Clause
 
 const std = @import("std");

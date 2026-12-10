@@ -2,6 +2,7 @@
 //! path. The Zig standard library has no regular expressions, so the
 //! fields come from a hand-written scan of each line.
 //!
+//! Copyright (c) 2026 Jeremy Collins
 //! SPDX-License-Identifier: BSD-2-Clause
 const std = @import("std");
 

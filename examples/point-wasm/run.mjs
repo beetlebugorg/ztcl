@@ -8,6 +8,7 @@
 // number of each point, calls `run` with a compute limit, and prints the
 // first outputs. The ABI is in docs/webassembly.md.
 //
+// Copyright (c) 2026 Jeremy Collins
 // SPDX-License-Identifier: BSD-2-Clause
 import fs from "node:fs";
 

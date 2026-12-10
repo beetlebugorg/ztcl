@@ -1,3 +1,4 @@
+# Copyright (c) 2026 Jeremy Collins
 # SPDX-License-Identifier: BSD-2-Clause
 #
 # Builds tests/ios/smoke.c against zig-out/lib/ios/SIM/libztcl-embed.a

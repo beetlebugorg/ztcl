@@ -1,3 +1,4 @@
+# Copyright (c) 2026 Jeremy Collins
 # SPDX-License-Identifier: BSD-2-Clause
 # Sets up Zig for a job of ci.yml, and puts the Zig cache of the build job
 # of this run in .zig-cache (docs/dev/ci-plan.md). The `zig build`

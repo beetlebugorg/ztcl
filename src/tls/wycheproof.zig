@@ -24,6 +24,7 @@
 //!
 //! The run fails when a case has the wrong result.
 //!
+//! Copyright (c) 2026 Jeremy Collins
 //! SPDX-License-Identifier: BSD-2-Clause
 
 const std = @import("std");

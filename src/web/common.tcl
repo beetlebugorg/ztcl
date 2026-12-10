@@ -2,6 +2,7 @@
 # runs this script before the script of each granted group (src/wasm.zig
 # ztcl_web_lib).
 #
+# Copyright (c) 2026 Jeremy Collins
 # SPDX-License-Identifier: BSD-2-Clause
 
 namespace eval ::web::lib {}

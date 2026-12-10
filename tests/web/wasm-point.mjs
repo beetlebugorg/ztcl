@@ -11,6 +11,7 @@
 // Program.steps. It also checks that `point` is absent without the
 // option `point`, and that the compute limit stops a run.
 //
+// Copyright (c) 2026 Jeremy Collins
 // SPDX-License-Identifier: BSD-2-Clause
 import fs from "node:fs";
 import os from "node:os";

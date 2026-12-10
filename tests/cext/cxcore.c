@@ -3,6 +3,7 @@
  * a string, and the error message of a Get slot. The init gives the
  * list as the result and fails, so the script reads the list as the
  * error message of load.
+ * Copyright (c) 2026 Jeremy Collins
  * SPDX-License-Identifier: BSD-2-Clause */
 #include <string.h>
 #include <tcl.h>

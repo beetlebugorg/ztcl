@@ -1,3 +1,4 @@
+# Copyright (c) 2026 Jeremy Collins
 # SPDX-License-Identifier: BSD-2-Clause
 # Differential test: the instruction jump_false.
 proc f {x} { if {$x} {return t}; return f }

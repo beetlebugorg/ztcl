@@ -22,6 +22,7 @@
 //! process with `Outcome.status`. The parts with no I/O (the text of the
 //! question and the lines of the store) are in `scriptallow.zig`.
 //!
+//! Copyright (c) 2026 Jeremy Collins
 //! SPDX-License-Identifier: BSD-2-Clause
 
 const std = @import("std");

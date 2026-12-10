@@ -12,6 +12,7 @@
 //! ends with a result and stays in its bounds. ReleaseSafe checks each
 //! bound and each integer, and the allocator checks for leaks.
 //!
+//! Copyright (c) 2026 Jeremy Collins
 //! SPDX-License-Identifier: BSD-2-Clause
 
 const std = @import("std");

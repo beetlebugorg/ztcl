@@ -1,3 +1,4 @@
+# Copyright (c) 2026 Jeremy Collins
 # SPDX-License-Identifier: BSD-2-Clause
 # Differential test: the reads `dict get`, `dict exists`, and `dict size`
 # of an owned dict keep the ownership, and a copy never changes.

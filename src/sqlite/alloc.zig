@@ -8,6 +8,7 @@
 //! A block has a header of 32 bytes before the bytes of SQLite: its
 //! length and the allocator that gave it, so a free reaches the same
 //! allocator from any interpreter.
+//! Copyright (c) 2026 Jeremy Collins
 //! SPDX-License-Identifier: BSD-2-Clause
 
 const std = @import("std");

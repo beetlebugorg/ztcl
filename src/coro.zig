@@ -22,6 +22,7 @@
 //! runs the new command after the frame is gone, in a loop, so a chain
 //! of tail calls uses no native stack.
 //!
+//! Copyright (c) 2026 Jeremy Collins
 //! SPDX-License-Identifier: BSD-2-Clause
 
 const std = @import("std");

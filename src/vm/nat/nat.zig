@@ -18,6 +18,7 @@
 //! RFC 1071 shows that the one's complement sum does not depend on the
 //! byte order of the words.
 //!
+//! Copyright (c) 2026 Jeremy Collins
 //! SPDX-License-Identifier: BSD-2-Clause
 const std = @import("std");
 

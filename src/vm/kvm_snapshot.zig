@@ -37,6 +37,7 @@
 //! A machine with 9p shares has no snapshot: the server state of a share
 //! (the open files of the guest) is outside the guest memory.
 //!
+//! Copyright (c) 2026 Jeremy Collins
 //! SPDX-License-Identifier: BSD-2-Clause
 const std = @import("std");
 const kvm = @import("../kvm.zig");

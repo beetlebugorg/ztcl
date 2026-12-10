@@ -1,3 +1,4 @@
+// Copyright (c) 2026 Jeremy Collins
 // SPDX-License-Identifier: BSD-2-Clause
 // The tests of the Rust binding. Build the library with `zig build embed`,
 // then run, from the root of the tree:

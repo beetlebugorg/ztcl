@@ -19,6 +19,7 @@
 //! (`requireSizes`, ztcl#1364), and at 8.6 a test of `cext.zig` checks
 //! the same.
 //!
+//! Copyright (c) 2026 Jeremy Collins
 //! SPDX-License-Identifier: BSD-2-Clause
 
 const std = @import("std");

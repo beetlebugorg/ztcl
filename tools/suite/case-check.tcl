@@ -8,6 +8,7 @@
 #   tclsh tools/suite/case-check.tcl > tcl.txt
 #   zig-out/bin/ztcl --tcl 9.1 tools/suite/case-check.tcl > ztcl.txt
 #
+# Copyright (c) 2026 Jeremy Collins
 # SPDX-License-Identifier: BSD-2-Clause
 
 for {set c 0} {$c < 0x20000} {incr c} {

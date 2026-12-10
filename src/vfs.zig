@@ -23,6 +23,7 @@
 //! memory of its own with `mountBytes`, as the payload of a binary of
 //! `ztcl build`.
 //!
+//! Copyright (c) 2026 Jeremy Collins
 //! SPDX-License-Identifier: BSD-2-Clause
 
 const std = @import("std");

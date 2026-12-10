@@ -16,6 +16,7 @@
 //! above it. The interpreter of wasm uses the compute units of the
 //! interpreter: one for each call and each pass of a loop.
 //!
+//! Copyright (c) 2026 Jeremy Collins
 //! SPDX-License-Identifier: BSD-2-Clause
 
 const std = @import("std");

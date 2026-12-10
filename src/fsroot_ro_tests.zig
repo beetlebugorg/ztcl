@@ -3,6 +3,7 @@
 //! and each write, each path outside the list, each `..` above a folder,
 //! and each magic link of /proc give "permission denied".
 //!
+//! Copyright (c) 2026 Jeremy Collins
 //! SPDX-License-Identifier: BSD-2-Clause
 
 const std = @import("std");

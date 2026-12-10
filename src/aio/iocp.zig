@@ -28,6 +28,7 @@
 //! CancelIoEx; the operation then ends with ERROR_OPERATION_ABORTED,
 //! which is -ECANCELED. `wake` posts an entry with the key `wake_key`.
 //!
+//! Copyright (c) 2026 Jeremy Collins
 //! SPDX-License-Identifier: BSD-2-Clause
 
 const std = @import("std");

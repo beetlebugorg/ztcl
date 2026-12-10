@@ -1,3 +1,4 @@
+# Copyright (c) 2026 Jeremy Collins
 # SPDX-License-Identifier: BSD-2-Clause
 # Differential test: the instruction guard.
 proc f {} { set a 1; incr a; set l {}; lappend l $a; return $l }

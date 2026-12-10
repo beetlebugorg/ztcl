@@ -1,3 +1,4 @@
+// Copyright (c) 2026 Jeremy Collins
 // SPDX-License-Identifier: BSD-2-Clause
 // The live examples of the docs pages. The docs site build writes a
 // <figure class="live-demo"> for each `tcl` block after a line

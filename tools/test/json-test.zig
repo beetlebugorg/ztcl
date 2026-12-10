@@ -8,6 +8,7 @@
 //! the value "null". The run fails when a `y_` or an `n_` file has the
 //! wrong result, or when the two forms do not agree.
 //!
+//! Copyright (c) 2026 Jeremy Collins
 //! SPDX-License-Identifier: BSD-2-Clause
 
 const std = @import("std");

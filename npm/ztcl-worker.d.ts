@@ -1,4 +1,5 @@
 // Types of ztcl-worker.mjs: the script that runs in a Web Worker.
+// Copyright (c) 2026 Jeremy Collins
 // SPDX-License-Identifier: BSD-2-Clause
 //
 // The module has no exports. Load it as a module worker. WorkerInterp

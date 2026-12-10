@@ -1,3 +1,4 @@
+# Copyright (c) 2026 Jeremy Collins
 # SPDX-License-Identifier: BSD-2-Clause
 # Times writes to a dict or a list in a proc with reads between the writes. Needs --allow clock.
 proc t {name body} {

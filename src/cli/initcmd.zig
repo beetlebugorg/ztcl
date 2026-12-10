@@ -15,6 +15,7 @@
 //! init`, no network. It writes into a new folder, or with `--force` into
 //! a folder that is not empty, and it never writes over a file. It prints
 //! each file that it writes. ztk passes its own templates to `write`.
+//! Copyright (c) 2026 Jeremy Collins
 //! SPDX-License-Identifier: BSD-2-Clause
 
 const std = @import("std");

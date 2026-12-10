@@ -1,6 +1,7 @@
 /* The test package of threads, mutexes, conditions, thread data, the
  * time, and the command info slots: src/cext/threads.zig and
  * src/cext/cmds.zig.
+ * Copyright (c) 2026 Jeremy Collins
  * SPDX-License-Identifier: BSD-2-Clause */
 #define TCL_THREADS 1
 #include <string.h>

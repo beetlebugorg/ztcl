@@ -15,6 +15,7 @@
 //! (`a{..}`) is a dict, a struct is a list, and a variant is a list of
 //! its signature and its value.
 //!
+//! Copyright (c) 2026 Jeremy Collins
 //! SPDX-License-Identifier: BSD-2-Clause
 
 const std = @import("std");

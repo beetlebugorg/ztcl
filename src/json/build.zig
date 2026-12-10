@@ -40,6 +40,7 @@
 //! for each 4096 bytes and one step for each value that it made, and it
 //! checks the memory limit.
 //!
+//! Copyright (c) 2026 Jeremy Collins
 //! SPDX-License-Identifier: BSD-2-Clause
 
 const std = @import("std");

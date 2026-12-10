@@ -17,6 +17,7 @@
 //! - The GDT of the image replaces the GDT of the monitor, with the
 //!   same segments, and the page tables of `paging.zig` replace its map.
 //!
+//! Copyright (c) 2026 Jeremy Collins
 //! SPDX-License-Identifier: BSD-2-Clause
 const std = @import("std");
 const uk = @import("uk.zig");

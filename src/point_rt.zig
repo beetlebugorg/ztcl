@@ -10,6 +10,7 @@
 //! `bound` gets the address of each column, or 0 for a missing column,
 //! and builds a `point.Points` for one block of points.
 //!
+//! Copyright (c) 2026 Jeremy Collins
 //! SPDX-License-Identifier: BSD-2-Clause
 
 const std = @import("std");

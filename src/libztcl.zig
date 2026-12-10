@@ -11,6 +11,7 @@
 //! functions of `tcl.h` outside the table (`Tcl_Main`, `Tcl_MainEx`,
 //! `Tcl_PkgInitStubsCheck`, `Tcl_GetMemoryInfo`) come from `app.zig`.
 //!
+//! Copyright (c) 2026 Jeremy Collins
 //! SPDX-License-Identifier: BSD-2-Clause
 
 const std = @import("std");

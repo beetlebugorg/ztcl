@@ -2,6 +2,7 @@
 # events, the scripts of messages, and the jobs of a pool worker. Each
 # loop makes much more garbage than the memory limit of a thread.
 # thread-tests-flags: --allow channels,socket --thread-mem 8388608
+# Copyright (c) 2026 Jeremy Collins
 # SPDX-License-Identifier: BSD-2-Clause
 
 set t [thread::create]

@@ -14,6 +14,7 @@
 //! On Windows the pthread calls come from `pthread_windows.zig`: an
 //! SRWLOCK, a CONDITION_VARIABLE, and CreateThread (ztcl#1368).
 //!
+//! Copyright (c) 2026 Jeremy Collins
 //! SPDX-License-Identifier: BSD-2-Clause
 
 const std = @import("std");

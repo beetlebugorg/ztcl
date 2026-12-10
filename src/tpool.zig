@@ -25,6 +25,7 @@
 //! Locks: the table lock guards the list of the pools. The pool lock
 //! guards one pool. Code locks the table first.
 //!
+//! Copyright (c) 2026 Jeremy Collins
 //! SPDX-License-Identifier: BSD-2-Clause
 
 const std = @import("std");

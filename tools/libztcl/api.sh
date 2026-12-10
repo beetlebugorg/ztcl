@@ -1,4 +1,5 @@
 #!/bin/sh
+# Copyright (c) 2026 Jeremy Collins
 # SPDX-License-Identifier: BSD-2-Clause
 # The C test of the import table of Python's _tkinter at one Tcl C API
 # level of libztcl (ztcl#1365): tests/libztcl/tkapi.c, built against the

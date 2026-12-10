@@ -4,6 +4,7 @@
 //! calls of the core, and ends the host. `std.testing.allocator` finds
 //! each leak of a thread, a message, or the group.
 //!
+//! Copyright (c) 2026 Jeremy Collins
 //! SPDX-License-Identifier: BSD-2-Clause
 
 const std = @import("std");

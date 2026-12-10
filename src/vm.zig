@@ -9,6 +9,7 @@
 //! renames or replaces one, the guard jumps to `eval_cmd`, and the
 //! general path of the interpreter runs the command.
 //!
+//! Copyright (c) 2026 Jeremy Collins
 //! SPDX-License-Identifier: BSD-2-Clause
 
 const std = @import("std");

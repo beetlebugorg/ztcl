@@ -16,6 +16,7 @@
 //! first. A name is the name of the Sound settings of Windows, such as
 //! "Microphone (Realtek(R) Audio)".
 //!
+//! Copyright (c) 2026 Jeremy Collins
 //! SPDX-License-Identifier: BSD-2-Clause
 const std = @import("std");
 const device = @import("../device.zig");

@@ -1,4 +1,5 @@
 #!/bin/sh
+# Copyright (c) 2026 Jeremy Collins
 # SPDX-License-Identifier: BSD-2-Clause
 # Builds libztcl at each Tcl C API level (-Dtcl-api, ztcl#1360) and checks
 # its exported names: a name of the stubs tables of one level only is an

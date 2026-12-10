@@ -6,6 +6,7 @@
 //! makes the UTF-8 text and compares the boundaries of each segmenter
 //! with the marks.
 //!
+//! Copyright (c) 2026 Jeremy Collins
 //! SPDX-License-Identifier: BSD-2-Clause
 
 const std = @import("std");

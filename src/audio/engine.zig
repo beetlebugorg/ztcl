@@ -37,6 +37,7 @@
 //! plays the sound of the first track on each beat. A muted bar of
 //! `-gap` plays no hit and posts its beats. All the math of time is in
 //! integers, so the frames are the same on each platform.
+//! Copyright (c) 2026 Jeremy Collins
 //! SPDX-License-Identifier: BSD-2-Clause
 const std = @import("std");
 const tempo = @import("tempo.zig");

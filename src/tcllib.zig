@@ -12,6 +12,7 @@
 //! `package` command (capability `package`). The scripts are text in
 //! the binary, and no file is read.
 //!
+//! Copyright (c) 2026 Jeremy Collins
 //! SPDX-License-Identifier: BSD-2-Clause
 
 pub const Lib = struct {

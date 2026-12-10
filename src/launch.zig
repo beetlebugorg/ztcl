@@ -27,6 +27,7 @@
 //! no backend yet: with no `launch_host`, the command gives the error
 //! `ZTCL OPEN UNAVAILABLE`.
 //!
+//! Copyright (c) 2026 Jeremy Collins
 //! SPDX-License-Identifier: BSD-2-Clause
 const std = @import("std");
 const builtin = @import("builtin");

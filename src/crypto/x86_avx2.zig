@@ -23,6 +23,7 @@
 //! multiplications by 0xC2 << 56. `std.crypto.ghash_polyval` of Zig has
 //! the same method (docs/references/stdlib.md).
 //!
+//! Copyright (c) 2026 Jeremy Collins
 //! SPDX-License-Identifier: BSD-2-Clause
 
 const std = @import("std");

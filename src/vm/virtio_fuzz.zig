@@ -17,6 +17,7 @@
 //! checks stops at the first out-of-bounds access, overflow, or failed
 //! check.
 //!
+//! Copyright (c) 2026 Jeremy Collins
 //! SPDX-License-Identifier: BSD-2-Clause
 const std = @import("std");
 const Io = std.Io;

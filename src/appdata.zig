@@ -10,6 +10,7 @@
 //! as `file home` is `/` there. The command gives the path and makes no
 //! folder.
 //!
+//! Copyright (c) 2026 Jeremy Collins
 //! SPDX-License-Identifier: BSD-2-Clause
 
 const std = @import("std");

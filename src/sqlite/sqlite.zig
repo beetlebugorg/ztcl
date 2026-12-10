@@ -12,6 +12,7 @@
 //! A caller of SQLite sets its interpreter with `alloc.enter` for each
 //! call, and `init` sets the allocator and the VFS once. The module
 //! `ztcl::sqlite` (ztcl#1218) comes on top of this file.
+//! Copyright (c) 2026 Jeremy Collins
 //! SPDX-License-Identifier: BSD-2-Clause
 
 const std = @import("std");

@@ -1,5 +1,6 @@
 # The default count limit of the level interp (ztcl#1270): 100 threads
 # start, answer, and end with no flag.
+# Copyright (c) 2026 Jeremy Collins
 # SPDX-License-Identifier: BSD-2-Clause
 
 set ts {}

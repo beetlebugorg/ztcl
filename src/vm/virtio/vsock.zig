@@ -36,6 +36,7 @@
 //!
 //! The backend calls each function with `Device.lock` held.
 //!
+//! Copyright (c) 2026 Jeremy Collins
 //! SPDX-License-Identifier: BSD-2-Clause
 const std = @import("std");
 const mmio = @import("mmio.zig");

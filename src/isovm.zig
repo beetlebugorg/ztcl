@@ -16,6 +16,7 @@
 //! At the end of the thread the `ztcl` program exits, and the kernel of the guest
 //! then stops the guest (`panic=-1` and `reboot=k` of the KVM monitor).
 //!
+//! Copyright (c) 2026 Jeremy Collins
 //! SPDX-License-Identifier: BSD-2-Clause
 const std = @import("std");
 const builtin = @import("builtin");

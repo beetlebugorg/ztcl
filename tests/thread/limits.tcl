@@ -1,5 +1,6 @@
 # The capability, max_threads, the memory limit of one thread, and cancel.
 # thread-tests-flags: --allow interp --threads 8 --threads-process 1 --thread-compute 20000000 --thread-mem 67108864
+# Copyright (c) 2026 Jeremy Collins
 # SPDX-License-Identifier: BSD-2-Clause
 
 set main [thread::id]

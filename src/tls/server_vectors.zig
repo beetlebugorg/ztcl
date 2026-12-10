@@ -13,6 +13,7 @@
 //! CertificateVerify (the key of the RFC is RSA 1024), the cookie of the
 //! HelloRetryRequest, and the NewSessionTicket of section 3.
 //!
+//! Copyright (c) 2026 Jeremy Collins
 //! SPDX-License-Identifier: BSD-2-Clause
 
 const std = @import("std");

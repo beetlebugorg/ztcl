@@ -1,3 +1,4 @@
+# Copyright (c) 2026 Jeremy Collins
 # SPDX-License-Identifier: BSD-2-Clause
 # The average of a list, with a bug: a negative item sets the count
 # back to 0, so the second call divides by zero.

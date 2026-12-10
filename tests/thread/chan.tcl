@@ -1,5 +1,6 @@
 # thread::transfer, thread::detach, and thread::attach.
 # thread-tests-flags: --allow channels,file,socket,exec --exec-allow cat
+# Copyright (c) 2026 Jeremy Collins
 # SPDX-License-Identifier: BSD-2-Clause
 
 set main [thread::id]

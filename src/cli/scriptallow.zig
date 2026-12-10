@@ -23,6 +23,7 @@
 //! the same confinement. A text of the script or of a folder name goes to
 //! the terminal with no control code (`clean`).
 //!
+//! Copyright (c) 2026 Jeremy Collins
 //! SPDX-License-Identifier: BSD-2-Clause
 
 const std = @import("std");

@@ -41,6 +41,7 @@
 //! (`WHvCancelRunVirtualProcessor`), and a paused thread waits with
 //! `WaitOnAddress` until the host sets `want` back.
 //!
+//! Copyright (c) 2026 Jeremy Collins
 //! SPDX-License-Identifier: BSD-2-Clause
 const std = @import("std");
 const builtin = @import("builtin");

@@ -5,6 +5,7 @@
 //! and with the JIT at threshold 0, and compares the result, the error
 //! text, `errorInfo`, and the steps used.
 //!
+//! Copyright (c) 2026 Jeremy Collins
 //! SPDX-License-Identifier: BSD-2-Clause
 
 const std = @import("std");

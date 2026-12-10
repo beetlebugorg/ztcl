@@ -11,6 +11,7 @@
 //! The source is the OpenType specification (see docs/references/typeset.md).
 //! The file is the parser of ztk (src/text/ttf.zig at e8a3363), so ztk can
 //! use this copy from ztcl. `table` is public for the PDF writer.
+//! Copyright (c) 2026 Jeremy Collins
 //! SPDX-License-Identifier: BSD-2-Clause
 
 const std = @import("std");

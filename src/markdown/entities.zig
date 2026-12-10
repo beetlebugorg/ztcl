@@ -9,6 +9,7 @@
 //! (https://creativecommons.org/licenses/by/4.0/). The change: only
 //! the names with a `;`, in sorted order.
 //!
+//! Copyright (c) 2026 Jeremy Collins
 //! SPDX-License-Identifier: BSD-2-Clause
 
 const std = @import("std");

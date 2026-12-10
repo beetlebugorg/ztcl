@@ -4,6 +4,7 @@
 //! the index in a u32 with no overflow check. Run one test at a time
 //! with `--test-filter`, because the first panic stops the test runner.
 //!
+//! Copyright (c) 2026 Jeremy Collins
 //! SPDX-License-Identifier: BSD-2-Clause
 
 const std = @import("std");

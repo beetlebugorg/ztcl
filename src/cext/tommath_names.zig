@@ -4,6 +4,7 @@
 //! `src/libtommath.zig` forwards their libtommath names. This file has no
 //! import, so the build of libtommath.dll needs no option of libztcl.
 //!
+//! Copyright (c) 2026 Jeremy Collins
 //! SPDX-License-Identifier: BSD-2-Clause
 
 /// The names of the slots of `tclTomMathStubs` of Tcl 9.0.5 and 9.1.0,

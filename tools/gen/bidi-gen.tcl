@@ -1,3 +1,4 @@
+# Copyright (c) 2026 Jeremy Collins
 # SPDX-License-Identifier: BSD-2-Clause
 #
 # Writes src/text/bidi_tables.zig, the tables of the bidirectional
@@ -101,6 +102,7 @@ proc main {ucd} {
     puts "//! with a mirrored glyph, and that glyph. All three are in the order"
     puts "//! of the code points."
     puts "//!"
+    puts "//! Copyright (c) 2026 Jeremy Collins"
     puts "//! SPDX-License-Identifier: BSD-2-Clause AND Unicode-3.0"
     puts ""
     puts "pub const classes = \[_\]u32\{"

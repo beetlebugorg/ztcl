@@ -22,6 +22,7 @@
 //! On the other platforms, `add` gives an error. The designs are in the
 //! plan.
 //!
+//! Copyright (c) 2026 Jeremy Collins
 //! SPDX-License-Identifier: BSD-2-Clause
 
 const std = @import("std");

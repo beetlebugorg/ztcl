@@ -23,6 +23,7 @@
 //! other side. A step "derive write traffic keys" makes the keys the
 //! current keys of the side, with the sequence number zero.
 //!
+//! Copyright (c) 2026 Jeremy Collins
 //! SPDX-License-Identifier: BSD-2-Clause
 
 const std = @import("std");

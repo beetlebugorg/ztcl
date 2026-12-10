@@ -16,6 +16,7 @@
 //! deterministic, so the second run is equal to the first. With a
 //! capability, the second run can differ, and the report says so.
 //!
+//! Copyright (c) 2026 Jeremy Collins
 //! SPDX-License-Identifier: BSD-2-Clause
 
 const std = @import("std");

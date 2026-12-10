@@ -8,6 +8,7 @@
 # GFLOP/s, and the speedup over the CPU at the count of threads of
 # --tensor-threads. A size above 2048 skips the CPU.
 #
+# Copyright (c) 2026 Jeremy Collins
 # SPDX-License-Identifier: BSD-2-Clause
 
 package require ztcl::tensor

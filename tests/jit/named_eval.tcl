@@ -1,3 +1,4 @@
+# Copyright (c) 2026 Jeremy Collins
 # SPDX-License-Identifier: BSD-2-Clause
 # Differential test: `eval` of one string 1000 times.
 set code {incr k; if {$k % 3 == 0} { append out . } else { set last [expr {$k * $k}] }}

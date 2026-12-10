@@ -20,6 +20,7 @@
 //! exceptions as the reader (`Document.streamMethod`). A file that the
 //! reader can not decrypt is not written.
 //!
+//! Copyright (c) 2026 Jeremy Collins
 //! SPDX-License-Identifier: BSD-2-Clause
 
 const std = @import("std");

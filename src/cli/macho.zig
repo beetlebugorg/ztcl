@@ -24,6 +24,7 @@
 //! big endian, and each number of the load commands is little endian.
 //! The code uses byte slices only, so it can run in `ztcl.wasm`.
 //!
+//! Copyright (c) 2026 Jeremy Collins
 //! SPDX-License-Identifier: BSD-2-Clause
 
 const std = @import("std");

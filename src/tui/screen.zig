@@ -26,6 +26,7 @@
 //! A cell holds one code point of one column; the kit has no wide
 //! characters.
 //!
+//! Copyright (c) 2026 Jeremy Collins
 //! SPDX-License-Identifier: BSD-2-Clause
 
 const std = @import("std");

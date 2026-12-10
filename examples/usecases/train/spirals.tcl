@@ -3,6 +3,7 @@
 # script.
 # Run: ztcl --compute 200000000 --mem 268435456 --report \
 #     lib/tensor.tcl lib/graph.tcl lib/train.tcl spirals.tcl
+# Copyright (c) 2026 Jeremy Collins
 # SPDX-License-Identifier: BSD-2-Clause
 
 # Two interleaved spirals: a task that a linear model cannot solve.

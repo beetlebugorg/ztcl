@@ -13,6 +13,7 @@
 //! degrees from north. A watch runs until `cancel`, an error of the
 //! host, or the end of the interpreter.
 //!
+//! Copyright (c) 2026 Jeremy Collins
 //! SPDX-License-Identifier: BSD-2-Clause
 const std = @import("std");
 const interp = @import("interp.zig");

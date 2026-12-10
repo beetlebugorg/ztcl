@@ -6,6 +6,7 @@
 //! (a string or a name) has a limit. The lexer allocates only the
 //! decoded bytes of names and strings, in the allocator it gets.
 //!
+//! Copyright (c) 2026 Jeremy Collins
 //! SPDX-License-Identifier: BSD-2-Clause
 
 const std = @import("std");

@@ -8,6 +8,7 @@
 //! (leaf 1, ECX bit 1), and the YMM state on in XCR0 (OSXSAVE, then
 //! XGETBV bits 1 and 2).
 //!
+//! Copyright (c) 2026 Jeremy Collins
 //! SPDX-License-Identifier: BSD-2-Clause
 
 const std = @import("std");

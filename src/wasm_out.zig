@@ -20,6 +20,7 @@
 //! (structure), 3 (validation), and 5 (binary format). See
 //! `docs/references/wasm-compile.md`.
 //!
+//! Copyright (c) 2026 Jeremy Collins
 //! SPDX-License-Identifier: BSD-2-Clause
 
 const std = @import("std");

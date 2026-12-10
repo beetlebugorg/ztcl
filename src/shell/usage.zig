@@ -12,6 +12,7 @@
 //! of the options, with its value when its line of the table has one,
 //! and `--` ends the options.
 //!
+//! Copyright (c) 2026 Jeremy Collins
 //! SPDX-License-Identifier: BSD-2-Clause
 
 const std = @import("std");

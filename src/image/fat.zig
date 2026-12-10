@@ -17,6 +17,7 @@
 //! flags shows the case. Each other name has long-name entries before a
 //! short entry `BASIS~N`.
 //!
+//! Copyright (c) 2026 Jeremy Collins
 //! SPDX-License-Identifier: BSD-2-Clause
 
 const std = @import("std");

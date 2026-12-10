@@ -18,6 +18,7 @@
 //! fields of Tcl 8.6, `stubTable`, and the result object. The two paths
 //! add their own fields after it.
 //!
+//! Copyright (c) 2026 Jeremy Collins
 //! SPDX-License-Identifier: BSD-2-Clause
 
 const std = @import("std");

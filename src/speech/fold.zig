@@ -12,6 +12,7 @@
 //!   compatibility form keeps that form. These differences change the
 //!   labels of a few words, and the word keeps the times of the labels
 //!   that it has.
+//! Copyright (c) 2026 Jeremy Collins
 //! SPDX-License-Identifier: BSD-2-Clause
 const std = @import("std");
 const ucd = @import("../ucd.zig");

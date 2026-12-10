@@ -1,3 +1,4 @@
+# Copyright (c) 2026 Jeremy Collins
 # SPDX-License-Identifier: BSD-2-Clause
 # Differential test: `binary encode` and `binary decode` of base64 and
 # hex on texts of many lengths. The vector loops do the whole blocks,

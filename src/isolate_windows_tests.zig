@@ -4,6 +4,7 @@
 //! Job Object, and skips when the `ztcl` program is not built. The files of a
 //! test are in `.zig-cache`, and no test opens a window or a network
 //! connection.
+//! Copyright (c) 2026 Jeremy Collins
 //! SPDX-License-Identifier: BSD-2-Clause
 
 const std = @import("std");

@@ -1,4 +1,5 @@
 // The TechEmpower plaintext and JSON tests in Node.js: node server.js PORT
+// Copyright (c) 2026 Jeremy Collins
 // SPDX-License-Identifier: BSD-2-Clause
 const http = require("http");
 http.createServer((req, res) => {

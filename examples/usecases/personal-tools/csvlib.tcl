@@ -1,3 +1,4 @@
+# Copyright (c) 2026 Jeremy Collins
 # SPDX-License-Identifier: BSD-2-Clause
 #! The parts of the CSV report that the command line tool and the window
 #! share. csv::parse reads RFC 4180 text: fields with quotes can hold

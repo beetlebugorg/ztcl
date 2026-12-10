@@ -1,3 +1,4 @@
+# Copyright (c) 2026 Jeremy Collins
 # SPDX-License-Identifier: BSD-2-Clause
 #
 # Builds the tclsh of Tcl 8.6.16 (unix/tclAppInit.c) twice, against the

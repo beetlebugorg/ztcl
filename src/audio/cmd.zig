@@ -48,6 +48,7 @@
 //! limit; `render` spends one compute unit for each block of 64 frames
 //! of each voice, and one for each block with no voice.
 //!
+//! Copyright (c) 2026 Jeremy Collins
 //! SPDX-License-Identifier: BSD-2-Clause
 const std = @import("std");
 const interp = @import("../interp.zig");

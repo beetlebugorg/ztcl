@@ -1,3 +1,4 @@
+# Copyright (c) 2026 Jeremy Collins
 # SPDX-License-Identifier: BSD-2-Clause
 # Differential test: `dict set`, `dict incr`, `dict lappend`, and `lset`
 # keep the ownership of a variable that is not a slot when the result is

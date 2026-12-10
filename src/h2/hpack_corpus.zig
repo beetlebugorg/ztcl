@@ -11,6 +11,7 @@
 //! and compares them. It prints the bytes of each folder, so the size of
 //! our blocks stands next to those of the other encoders.
 //!
+//! Copyright (c) 2026 Jeremy Collins
 //! SPDX-License-Identifier: BSD-2-Clause
 
 const std = @import("std");

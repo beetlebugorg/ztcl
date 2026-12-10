@@ -25,6 +25,7 @@
 # Sampling follows run.c of llama2.c: the xorshift64* generator, the
 # temperature, and top-p (nucleus) sampling. So a seed gives the same
 # random numbers as llama2.c.
+# Copyright (c) 2026 Jeremy Collins
 # SPDX-License-Identifier: BSD-2-Clause
 
 package require ztcl::tensor

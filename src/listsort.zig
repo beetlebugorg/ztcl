@@ -33,6 +33,7 @@
 //! maps an integer or a real to a key whose unsigned order is the order
 //! of the numbers.
 //!
+//! Copyright (c) 2026 Jeremy Collins
 //! SPDX-License-Identifier: BSD-2-Clause
 const std = @import("std");
 

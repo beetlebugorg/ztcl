@@ -1,6 +1,7 @@
 //! An HTTP/1.1 server with keep-alive from std.http.Server, on one
 //! thread. It serves one connection at a time.
 //!
+//! Copyright (c) 2026 Jeremy Collins
 //! SPDX-License-Identifier: BSD-2-Clause
 const std = @import("std");
 

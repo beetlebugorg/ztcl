@@ -37,6 +37,7 @@
 //! Not in this step: `thread::transfer` and a thread that an isolated
 //! thread creates. A script of the child that uses them gets an error.
 //!
+//! Copyright (c) 2026 Jeremy Collins
 //! SPDX-License-Identifier: BSD-2-Clause
 const std = @import("std");
 const meter_mod = @import("meter.zig");

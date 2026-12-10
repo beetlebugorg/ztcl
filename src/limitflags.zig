@@ -7,6 +7,7 @@
 //!
 //! A script has no command that raises one of these limits: only the
 //! embedder sets them, before it turns on the capability `thread`.
+//! Copyright (c) 2026 Jeremy Collins
 //! SPDX-License-Identifier: BSD-2-Clause
 
 const std = @import("std");

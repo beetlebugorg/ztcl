@@ -1,3 +1,4 @@
+# Copyright (c) 2026 Jeremy Collins
 # SPDX-License-Identifier: BSD-2-Clause
 # A good plugin: it counts the words and gives the five most frequent.
 proc run {text} {

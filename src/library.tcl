@@ -6,6 +6,7 @@
 # of Tcl 8.6. src/interp.zig evaluates
 # this file when it turns on package. A search needs the capability file
 # when it runs; with no file, it finds nothing.
+# Copyright (c) 2026 Jeremy Collins
 # SPDX-License-Identifier: BSD-2-Clause
 
 if {![info exists ::auto_path]} {set ::auto_path {}}

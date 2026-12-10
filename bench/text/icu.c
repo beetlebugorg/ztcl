@@ -6,6 +6,7 @@
 //   cc -O2 bench/text/icu.c -o icu-bench $(pkg-config --cflags --libs icu-uc)
 //   ./icu-bench FILE ROUNDS
 //
+// Copyright (c) 2026 Jeremy Collins
 // SPDX-License-Identifier: BSD-2-Clause
 #include <stdio.h>
 #include <stdlib.h>

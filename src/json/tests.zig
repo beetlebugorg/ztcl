@@ -1,6 +1,7 @@
 //! The tests of the JSON parser: the two forms of stage 1, the values of
 //! stage 2, the errors, and the limits.
 //!
+//! Copyright (c) 2026 Jeremy Collins
 //! SPDX-License-Identifier: BSD-2-Clause
 
 const std = @import("std");

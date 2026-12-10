@@ -11,6 +11,7 @@
 //! at the end. An operation uses steps in proportion to the square of
 //! the operand size, and a result has at most `max_bits` bits.
 //!
+//! Copyright (c) 2026 Jeremy Collins
 //! SPDX-License-Identifier: BSD-2-Clause
 
 const std = @import("std");

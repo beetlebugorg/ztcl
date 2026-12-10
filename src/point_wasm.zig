@@ -29,6 +29,7 @@
 //! later replaces it, because `bound` makes each non-finite output its
 //! start value.
 //!
+//! Copyright (c) 2026 Jeremy Collins
 //! SPDX-License-Identifier: BSD-2-Clause
 
 const std = @import("std");

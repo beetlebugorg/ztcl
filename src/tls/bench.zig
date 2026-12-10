@@ -13,6 +13,7 @@
 //! `tools/bench/tls-bench.tcl` runs it next to `openssl speed -evp` for the
 //! same AEADs.
 //!
+//! Copyright (c) 2026 Jeremy Collins
 //! SPDX-License-Identifier: BSD-2-Clause
 
 const std = @import("std");

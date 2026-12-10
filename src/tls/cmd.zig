@@ -21,6 +21,7 @@
 //! `-cadata`. The dates of the certificates are checked against the
 //! clock of the host.
 //!
+//! Copyright (c) 2026 Jeremy Collins
 //! SPDX-License-Identifier: BSD-2-Clause
 
 const std = @import("std");

@@ -3,6 +3,7 @@
 //! of `ztcl sdk` (ztcl#2066). The public key of the manifests is the one
 //! of ztk (`runtime-key.txt`, the build option `-Druntime-key`), so one
 //! secret signs the releases of both programs.
+//! Copyright (c) 2026 Jeremy Collins
 //! SPDX-License-Identifier: BSD-2-Clause
 
 const release = @import("release.zig");

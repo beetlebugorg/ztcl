@@ -3,6 +3,7 @@
 //! interp of a tclsh. Each other interpreter has the fixed values of
 //! `startVars`.
 //!
+//! Copyright (c) 2026 Jeremy Collins
 //! SPDX-License-Identifier: BSD-2-Clause
 
 const std = @import("std");

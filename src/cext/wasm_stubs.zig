@@ -13,6 +13,7 @@
 //! This file has the slots that call ztcl through the imports of the
 //! module, and the table (`table.zig` builds it from the three groups).
 //!
+//! Copyright (c) 2026 Jeremy Collins
 //! SPDX-License-Identifier: BSD-2-Clause
 
 const std = @import("std");

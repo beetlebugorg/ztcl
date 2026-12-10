@@ -2,6 +2,7 @@
 # quotes, emphasis, code spans, and links, with HTML escapes. The input
 # is 400 generated documents from a fixed generator. Prints the size and
 # a checksum of the HTML and the first document.
+# Copyright (c) 2026 Jeremy Collins
 # SPDX-License-Identifier: BSD-2-Clause
 
 set seed 42

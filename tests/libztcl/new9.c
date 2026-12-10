@@ -1,4 +1,5 @@
-/* SPDX-License-Identifier: BSD-2-Clause
+/* Copyright (c) 2026 Jeremy Collins
+ * SPDX-License-Identifier: BSD-2-Clause
  * The entry points that only Tcl 9 has, on a 9 level of libztcl
  * (ztcl#1362), with our own prototypes and no Tcl header.
  * tools/libztcl/size9.sh builds it against the 9.0 and 9.1 libraries and

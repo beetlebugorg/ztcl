@@ -22,6 +22,7 @@
 //! the first code and the place of its symbol in the list of symbols
 //! sorted by length.
 //!
+//! Copyright (c) 2026 Jeremy Collins
 //! SPDX-License-Identifier: BSD-2-Clause
 
 const std = @import("std");

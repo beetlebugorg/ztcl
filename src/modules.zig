@@ -12,6 +12,7 @@
 //! The script runs through `evalScript` at the global level, so the step
 //! limit, the memory limit, and the nesting limits apply to it.
 //!
+//! Copyright (c) 2026 Jeremy Collins
 //! SPDX-License-Identifier: BSD-2-Clause
 
 const std = @import("std");

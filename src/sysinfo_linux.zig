@@ -30,6 +30,7 @@
 //! NVIDIA cards (ztcl#1416) and the state of the systemd units over
 //! D-Bus (ztcl#1417) are not here, and `missing` says so.
 //!
+//! Copyright (c) 2026 Jeremy Collins
 //! SPDX-License-Identifier: BSD-2-Clause
 
 const std = @import("std");

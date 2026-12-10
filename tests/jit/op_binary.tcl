@@ -1,3 +1,4 @@
+# Copyright (c) 2026 Jeremy Collins
 # SPDX-License-Identifier: BSD-2-Clause
 # Differential test: the instruction binary.
 proc f {a b} { return [list [expr {($a + 1) * ($b - 1)}] [expr {($a + 0) < ($b + 0)}] [expr {($a + 0) / ($b + 0)}] [expr {($a + 0) % ($b + 0)}] [expr {($a + 0) ** 2}]] }
