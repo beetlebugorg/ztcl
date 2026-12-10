@@ -188,7 +188,8 @@ pub fn make(it: *Interp) Error!void {
 /// other words, so the native command gets none.
 fn subCall(it: *Interp, argv: []const Value, site: ?*Cmd) Error!Value {
     const name = try it.str(argv[0]);
-    const self = it.findCommand(name) orelse return it.fail("invalid command name \"{s}\"", .{name});
+    // A hidden command is not in the table (namespace-7.7).
+    const self = it.findCommand(name) orelse it.hidden.get(name) orelse return it.fail("invalid command name \"{s}\"", .{name});
     if (self.impl != .native or self.impl.native != &subCall) return it.fail("invalid command name \"{s}\"", .{name});
     const t: *const Target = @ptrCast(@alignCast(self.ctx.?));
     const f = it.ens_base[baseIndex(t.words[0]).?] orelse return it.fail("invalid command name \"{s}\"", .{name});

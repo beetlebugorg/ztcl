@@ -162,7 +162,28 @@ fn ensembleOption(it: *Interp, e: *Ensemble, o: []const u8, v: Value, creating: 
             w[0] = .{ .str = if (it.ns.len == 0) try std.fmt.allocPrint(it.alloc(), "::{s}", .{first}) else try std.fmt.allocPrint(it.alloc(), "::{s}::{s}", .{ it.ns, first }) };
             out[k] = try value.newList(it.alloc(), w);
         }
-        e.map = out;
+        // The map is a dict: a repeated key keeps its place, and the last
+        // value wins (namespace-42.10).
+        var n: usize = 0;
+        k = 0;
+        while (k < out.len) : (k += 2) {
+            const key = try it.str(out[k]);
+            var j: usize = 0;
+            var dup = false;
+            while (j < n) : (j += 2) {
+                if (eql(try it.str(out[j]), key)) {
+                    out[j + 1] = out[k + 1];
+                    dup = true;
+                    break;
+                }
+            }
+            if (!dup) {
+                out[n] = out[k];
+                out[n + 1] = out[k + 1];
+                n += 2;
+            }
+        }
+        e.map = out[0..n];
     } else if (eql(o, "-subcommands")) {
         const l = try it.list(v);
         e.subs = if (l.len == 0) null else l;
@@ -705,7 +726,8 @@ pub fn cmdNamespace(it: *Interp, argv: []const Value, cmd: ?*Cmd) Error!Value {
         if (args.len > 1) return it.wrongArgs("namespace parent ?name?");
         const space = if (args.len == 1) try resolve(it, try it.str(args[0])) else it.ns;
         if (space.len == 0) return Value.empty;
-        if (!it.namespaces.contains(space)) return notFound(it, try it.str(args[0]));
+        // The current namespace can be in its deletion: it still has a parent.
+        if (args.len == 1 and !it.namespaces.contains(space)) return notFound(it, try it.str(args[0]));
         return display(it, qualifiers(space));
     }
     if (eql(sub, "children")) {
@@ -803,10 +825,13 @@ pub fn cmdNamespace(it: *Interp, argv: []const Value, cmd: ?*Cmd) Error!Value {
                 if (ens or std.mem.startsWith(u8, k, prefix)) try gone.append(a, k);
             }
             for (gone.items) |k| {
+                // As in Tcl, the delete traces run while the command is still
+                // there (Tcl_DeleteCommandFromToken), so a trace can call it.
+                const live = it.commands.get(k) orelse continue;
+                trace.commandEvent(it, live, k, "", 2) catch |e| if (e == error.OutOfMemory) return e;
                 const c = it.commands.fetchRemove(k) orelse continue;
                 try builtinens.replaced(it, c.value);
-                // As in Tcl, the delete traces and the delete proc run.
-                trace.commandEvent(it, c.value, k, "", 2) catch |e| if (e == error.OutOfMemory) return e;
+                // As in Tcl, the delete proc runs.
                 if (c.value.on_delete) |f| f(it, c.value);
                 // The imports of the key in other namespaces go too.
                 try dropImportsOf(it, k);
@@ -849,6 +874,10 @@ pub fn cmdNamespace(it: *Interp, argv: []const Value, cmd: ?*Cmd) Error!Value {
             return Value.empty;
         }
         const key = it.commandKey(name) orelse return Value.empty;
+        // The command of a namespace in its deletion is not found by name
+        // (trace-34.5), though a delete trace can still call it.
+        const q = qualifiers(key);
+        if (q.len > 0 and !it.namespaces.contains(q)) return Value.empty;
         return display(it, key);
     }
     if (eql(sub, "origin")) {
@@ -1051,11 +1080,12 @@ pub fn dropVars(it: *Interp, space: []const u8) void {
                 kept += 1;
                 continue;
             }
-            if (space.len > 0 and kept >= g.own) {
-                e.cell.v = .{ .dead = .namespace };
-                continue;
-            }
-            e.cell.v = .undef;
+            // A running proc that linked the variable keeps its
+            // value: `info exists` in it still says 1 (namespace-46.8).
+            const gone = space.len > 0 and kept >= g.own;
+            if (!(space.len > 0 and linkedInFrames(it, e.cell)))
+                e.cell.v = if (gone) .{ .dead = .namespace } else .undef;
+            if (gone) continue;
         }
         g.vars.items[kept] = e;
         kept += 1;
@@ -1082,4 +1112,14 @@ pub fn leftDying(it: *Interp, now: []const u8) void {
         // its variables.
         if (!it.namespaces.contains(d)) dropVars(it, d);
     }
+}
+
+/// True when a frame that runs holds a link to `cell`.
+fn linkedInFrames(it: *Interp, cell: *interp.Var) bool {
+    var f: ?*interp.Frame = it.frame;
+    while (f) |fr| : (f = fr.parent) {
+        if (fr == &it.global) continue;
+        for (fr.vars.items) |v| if (v.cell.v == .link and v.cell.v.link == cell) return true;
+    }
+    return false;
 }
