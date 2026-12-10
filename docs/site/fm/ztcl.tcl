@@ -72,6 +72,8 @@ namespace eval z {
     variable pg {}
     # The links to the releases of each page of the changelog (z::source).
     variable clnav {}
+    # The HTML of the groups of the section Unreleased (z::changelog).
+    variable clgroups ""
 }
 
 proc z::esc {text} { string map {& &amp; < &lt; > &gt; \" &quot;} $text }
@@ -599,6 +601,8 @@ proc z::html {page body} {
     set p [dict get $page page]
     # The links to the releases on a page of the changelog.
     variable clnav
+    variable clgroups
+    set body [string map [list <p>FMZCLGROUPS</p> $clgroups] $body]
     if {[dict exists $clnav $p]} { set body [string map [list <p>FMZCLNAV</p> [dict get $clnav $p]] $body] }
     if {![dict exists $pg $p]} { dict set pg $p [dict create marks {} files {} checkpoint "" scripts {}] }
     # A Run link: [`command`](run: "result").
@@ -767,36 +771,128 @@ proc z::portTabs {at name body} {
 
 # ---- changelog
 
+# The areas of the classifier of an entry (z::area): the one table of
+# AREA and a regular expression. The first area whose expression matches
+# the text wins. A line `<!-- area: NAME -->` in the file wins over it.
+# A `ztcl::NAME` in the bold start gives the area Modules, and an entry
+# that matches nothing is in Core.
+proc z::areaWords {} { return {
+    Docs          {\m(site|docs?|page|pages|reference)\M}
+    Compatibility {\m(suite|tclsh|compatibility)\M}
+    JIT           {\m(jit|aot|faster|speed|bench\w*)\M}
+    Web           {\m(wasm|web|browser)\M}
+    Platforms     {\m(windows|macos|ios|android|arm64|linux|wayland)\M}
+    Tools         {\m(tools?|dev|debugger|lsp)\M}
+} }
+
+# The area of an entry TEXT.
+proc z::area {text} {
+    if {[regexp -line {^<!--\s*area:\s*(.*?)\s*-->\s*$} $text -> a] && $a ne ""} { return $a }
+    set start $text
+    regexp {^\s*-?\s*\*\*.*?\*\*} $text start
+    if {[regexp {ztcl::\w+} $start]} { return Modules }
+    foreach {area re} [z::areaWords] {
+        if {[regexp -nocase $re $text]} { return $area }
+    }
+    return Core
+}
+
+# "Dec 10, 14:05 UTC" from the time ISO, such as 2026-12-10T14:05:00Z.
+proc z::clTime {iso} {
+    set m {Jan Feb Mar Apr May Jun Jul Aug Sep Oct Nov Dec}
+    if {![regexp {^(\d+)-(\d+)-(\d+)T(\d+:\d+)} $iso -> y mo d hm]} { return $iso }
+    return "[lindex $m [expr {[scan $mo %d] - 1}]] [scan $d %d], $hm UTC"
+}
+
+# The bold title of an entry: the text of its first **...**, with no
+# trailing colon or full stop.
+proc z::clTitle {text} {
+    if {![regexp -indices {\*\*(.+?)\*\*} $text all in]} { return "" }
+    set t [string range $text {*}$in]
+    set rest [string range $text [expr {[lindex $all 1] + 1}] end]
+    set t [string trimright $t ":."]
+    # A word such as Added says little: use the start of the text after it.
+    if {$t in {Added Changed Fixed Removed Improved Faster Docs}} {
+        set rest [string trim [regsub -all {\(#?\w+/?\w*\)|^:} $rest ""]]
+        if {$rest ne ""} {
+            if {[string length $rest] > 60} { set rest "[string trimright [string range $rest 0 58]]…" }
+            set t "$t: $rest"
+        }
+    }
+    return [string map {` {}} $t]
+}
+
 # The entries of changes/ that no release has moved yet, at the end of
-# the section "## Unreleased" of CHANGELOG.md: each file in the order of
-# the number at the start of its name, then of its name. The files of a
-# release folder, such as changes/1.0.0-beta.16/, are in CHANGELOG.md.
+# the section "## Unreleased" of CHANGELOG.md. The entries are in one
+# <details> for each area, with the areas by name and the entries of an
+# area newest first. The time of each entry is in zig-out/fm/changes.tsv
+# (tools/docs/site.tcl). The files of a release folder, such as
+# changes/1.0.0-beta.16/, are in CHANGELOG.md.
 proc z::changelog {text} {
-    set files {}
+    set times {}
+    if {[fm::kind zig-out/fm/changes.tsv] eq "file"} {
+        foreach line [split [fm::read zig-out/fm/changes.tsv] \n] {
+            lassign [split $line \t] n t
+            if {$n ne ""} { dict set times $n $t }
+        }
+    }
+    set entries {}
     foreach f [fm::files changes] {
-        # A file of a release folder, such as changes/1.0.0-beta.16/, is
-        # in CHANGELOG.md already.
+        # A file of a release folder is in CHANGELOG.md already.
         set parts [split $f /]
         if {[llength $parts] != 2} { continue }
         set name [lindex $parts end]
         if {$name eq "README.md" || ![string match *.md $name]} { continue }
-        set n [expr {[regexp {^(\d+)} $name -> d] ? [scan $d %d] : 1 << 30}]
-        lappend files [list $n $name $f]
+        set t [string trim [fm::read $f]]
+        if {$t eq ""} { continue }
+        set iso [expr {[dict exists $times $name] ? [dict get $times $name] : "1970-01-01T00:00:00Z"}]
+        set body [string trim [regsub -all -line {^<!--\s*area:.*?-->\s*$} $t ""]]
+        lappend entries [list $iso $name [z::area $t] $body]
     }
-    set texts {}
-    foreach e [lsort -integer -index 0 [lsort -index 1 $files]] {
-        set t [string trim [fm::read [lindex $e 2]]]
-        if {$t ne ""} { lappend texts $t }
+    if {![llength $entries]} { return $text }
+    # Newest first, then by name.
+    set entries [lsort -decreasing -index 0 [lsort -index 1 $entries]]
+    set groups {}
+    foreach e $entries { dict lappend groups [lindex $e 2] $e }
+    set add ""
+    # The group of the newest entry opens.
+    set open [lindex $entries 0 2]
+    foreach area [lsort -dictionary [dict keys $groups]] {
+        set list [dict get $groups $area]
+        set titles {}
+        foreach e [lrange $list 0 2] {
+            set t [z::clTitle [lindex $e 3]]
+            if {$t ne ""} { lappend titles $t }
+        }
+        set sum [join $titles "; "]
+        if {[string length $sum] > 140} { set sum "[string trimright [string range $sum 0 138]]…" }
+        set n [llength $list]
+        append add "<details class=\"cl-group\"[expr {$area eq $open ? " open" : ""}]>\n<summary><span class=\"cl-area\">[z::esc $area]</span> "
+        append add "<span class=\"cl-count\">$n [expr {$n == 1 ? "entry" : "entries"}]</span> "
+        append add "<time class=\"cl-time\" datetime=\"[lindex $list 0 0]\">[z::clTime [lindex $list 0 0]]</time> "
+        append add "<span class=\"cl-sum\">[z::esc $sum]</span></summary>\n"
+        set items ""
+        foreach e $list {
+            lassign $e iso name - body
+            # The Markdown of the entry is a list item: the time goes at
+            # the end of the item.
+            set h [string trim [ztcl::markdown html $body]]
+            regsub {^<ul>\s*} $h {} h
+            regsub {\s*</ul>$} $h {} h
+            regsub {\s*</li>$} $h " <time class=\"cl-time\" datetime=\"$iso\">[z::clTime $iso]</time></li>" h
+            append items $h \n
+        }
+        append add "<ul>\n$items</ul>\n</details>\n"
     }
-    if {![llength $texts]} { return $text }
     set head "## Unreleased\n"
     set i [string first $head $text]
     if {$i < 0} { error "CHANGELOG.md has no section \"## Unreleased\"" }
     set j [string first "\n## " $text [expr {$i + [string length $head]}]]
     set end [expr {$j < 0 ? [string length $text] : $j + 1}]
     set body [string trimright [string range $text [expr {$i + [string length $head]}] [expr {$end - 1}]] \n]
-    set add [join $texts \n]
-    set body [expr {[string trim $body] ne "" ? "$body\n$add" : "\n$add"}]\n\n
+    variable clgroups
+    set clgroups $add
+    set body [expr {[string trim $body] ne "" ? "$body\n\nFMZCLGROUPS\n" : "\nFMZCLGROUPS\n"}]
     return [string range $text 0 [expr {$i - 1}]]$head$body[string range $text $end end]
 }
 

@@ -39,6 +39,9 @@ jobs:
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          # The times of changes/ come from the git history.
+          fetch-depth: 0
       # The ztcl program of the release, checked against SHA256SUMS.
       - name: Get ztcl ${{ env.ZTCL_VERSION }}
         env:

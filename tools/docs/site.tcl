@@ -103,6 +103,24 @@ foreach kind {pages legacy} {
     run $runner --allow interp,file,channels,exec --tclsh [file join $root tools refdoc.tcl] \
         $kind [file join $root zig-out fm $kind.json]
 }
+# The time of each entry of changes/: the name, a tab, and the ISO 8601
+# UTC time of the commit that added the file. A file that git does not
+# know has the time of now.
+set tsv {}
+foreach f [lsort [glob -nocomplain -tails -directory [file join $root changes] *.md]] {
+    if {$f eq "README.md"} { continue }
+    set t ""
+    catch {
+        set t [string trim [exec env TZ=UTC git -C $root log --diff-filter=A -1 \
+            --date=format-local:%Y-%m-%dT%H:%M:%SZ --format=%cd -- changes/$f]]
+    }
+    if {$t eq ""} { set t [string trim [exec date -u +%Y-%m-%dT%H:%M:%SZ]] }
+    append tsv $f \t $t \n
+}
+set ch [open [file join $root zig-out fm changes.tsv] w]
+puts -nonewline $ch $tsv
+close $ch
+
 # The examples of the reference in C, Zig, Go, and Rust (ztcl#2045).
 run $runner --allow interp,file,channels,exec --tclsh [file join $root tools docs ports.tcl] \
     [file join $root zig-out fm ports]

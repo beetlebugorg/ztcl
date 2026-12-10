@@ -827,6 +827,17 @@ a.path:hover .path-link { text-decoration: underline; }
 .cl-all li > a { font-weight: 600; }
 .cl-all .cl-date { margin-left: 8px; color: var(--text-2); font-size: 14px; }
 .cl-all p { margin: 4px 0 0; }
+/* The areas of the section Unreleased (z::changelog): one <details> for
+   each area, with the entries inside. */
+.cl-group { margin: 0 0 8px; border: 1px solid var(--line); border-radius: 3px; }
+.cl-group > summary { padding: 8px 12px; cursor: pointer; font-family: var(--sans); }
+.cl-group > summary:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.cl-group[open] > summary { border-bottom: 1px solid var(--line); }
+.cl-group > :not(summary) { margin-left: 12px; margin-right: 12px; }
+.cl-area { font-weight: 600; }
+.cl-count { margin-left: 8px; color: var(--text-3); font-size: 0.85em; }
+.cl-time { color: var(--text-3); font-size: 0.85em; white-space: nowrap; }
+.cl-sum { display: block; margin-top: 2px; color: var(--text-2); font-size: 0.9em; }
 
 /* A tab group (z::portTabs): radio inputs, each with its label and its
    panel. The labels are the first row, and the panel of the checked
