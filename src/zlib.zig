@@ -76,7 +76,7 @@ pub fn cmdZlib(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
                     if (std.mem.eql(u8, key, "comment")) head.comment = try bytesOf(it, items[k + 1]);
                     if (std.mem.eql(u8, key, "time")) head.time = @truncate(@as(u64, @bitCast(try it.int(items[k + 1]))));
                 }
-            } else return it.failCode("TCL LOOKUP INDEX option", "bad option \"{s}\": must be -header or -level", .{opt});
+            } else return it.failWords(&.{ "TCL", "LOOKUP", "INDEX", "option", opt }, "bad option \"{s}\": must be -header or -level", .{opt});
         }
         const data = try bytesOf(it, args[0]);
         return out(it, try pack(it, data, level, .gzip, head));
@@ -103,7 +103,7 @@ pub fn cmdZlib(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
         if (args.len == 3) {
             const opt = try it.str(args[1]);
             // Tcl accepts each prefix of the option, such as -header.
-            if (opt.len < 2 or !std.mem.startsWith(u8, "-headerVar", opt)) return it.failCode("TCL LOOKUP INDEX option", "bad option \"{s}\": must be -headerVar", .{opt});
+            if (opt.len < 2 or !std.mem.startsWith(u8, "-headerVar", opt)) return it.failWords(&.{ "TCL", "LOOKUP", "INDEX", "option", opt }, "bad option \"{s}\": must be -headerVar", .{opt});
             head_var = try it.str(args[2]);
         }
         const data = try bytesOf(it, args[0]);
@@ -132,7 +132,8 @@ pub fn cmdPkgconfig(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
         // Tcl: tclConfig.c, QueryConfigObjCmd.
         return it.failWords(&.{ "TCL", "LOOKUP", "CONFIG", key }, "key not known", .{});
     }
-    return it.failCode("TCL LOOKUP INDEX subcommand", "bad subcommand \"{s}\": must be get or list", .{sub});
+    // An empty word matches both names, so Tcl_GetIndexFromObj says "ambiguous".
+    return it.failWords(&.{ "TCL", "LOOKUP", "INDEX", "subcommand", sub }, "{s} subcommand \"{s}\": must be get or list", .{ if (sub.len == 0) "ambiguous" else "bad", sub });
 }
 
 /// The bytes of a value: a byte array as it is, or a string with one
