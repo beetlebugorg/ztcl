@@ -8,6 +8,9 @@ file, so their entries never conflict.
   as `1562-typeset-tables.md`.
 - Write one list item in the form of `CHANGELOG.md`: a bold start, the
   issue in parentheses, then the change.
+- Add a line `<!-- area: NAME -->` to put the entry in the area NAME of the
+  website. The line is invisible in Markdown. Without it, the first
+  `ztcl::NAME` in the bold start gives Modules, then keywords give Docs, Compatibility, JIT, Web, Platforms, or Tools, else Core.
 - A pull request with no change for users has no file.
 
 `zig-out/bin/ztcl --allow file,channels --tclsh tools/docs/changelog.tcl` shows the entries in order. At a release,
