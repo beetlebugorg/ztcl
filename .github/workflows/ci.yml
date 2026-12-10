@@ -1003,8 +1003,9 @@ jobs:
           - {check: live, shard: 0, of: 3}
           - {check: live, shard: 1, of: 3}
           - {check: live, shard: 2, of: 3}
-          - {check: a11y, shard: 0, of: 2}
-          - {check: a11y, shard: 1, of: 2}
+          - {check: a11y, shard: 0, of: 3}
+          - {check: a11y, shard: 1, of: 3}
+          - {check: a11y, shard: 2, of: 3}
           - {check: lang, shard: 0, of: 1}
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
