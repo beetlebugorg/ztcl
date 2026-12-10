@@ -843,8 +843,19 @@ fn needCommand(it: *Interp, name: []const u8) Error!*interp.Command {
 
 /// The wrapper of a command with an execution trace.
 fn execCall(it: *Interp, argv: []const Value, c: ?*Cmd) Error!Value {
-    const lname = it.trace_lookup orelse try it.str(argv[0]);
-    it.trace_lookup = null;
+    return execCallNamed(it, try it.str(argv[0]), argv, c);
+}
+
+/// Calls `command` with the words `argv`. A command with an execution
+/// trace finds itself by `lname`, which differs from the first word for
+/// the target of an alias. No state outlives the call.
+pub fn callNamed(it: *Interp, command: *interp.Command, lname: []const u8, argv: []const Value, c: ?*Cmd) Error!Value {
+    if (command.traces) |t| if (t.orig != null and command.impl == .native and command.impl.native == &execCall)
+        return execCallNamed(it, lname, argv, c);
+    return it.call(command, argv, c);
+}
+
+fn execCallNamed(it: *Interp, lname: []const u8, argv: []const Value, c: ?*Cmd) Error!Value {
     const self = it.findCommand(lname) orelse return it.fail("invalid command name \"{s}\"", .{try it.str(argv[0])});
     const t = self.traces.?;
     const under: interp.Command = .{ .name = self.name, .impl = t.orig.?, .ctx = self.ctx };
@@ -869,8 +880,7 @@ fn execCall(it: *Interp, argv: []const Value, c: ?*Cmd) Error!Value {
     // then runs, as in Tcl.
     if (it.findCommand(lname)) |now| {
         if (now != self) {
-            if (now.traces != null) it.trace_lookup = lname;
-            return it.call(now, argv, c);
+            return callNamed(it, now, lname, argv, c);
         }
     } else return it.fail("invalid command name \"{s}\"", .{try it.str(argv[0])});
     if (t.probes != 0) probe.fireCommand(it, self, argv, null);

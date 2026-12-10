@@ -800,6 +800,27 @@ test "a child has no more capabilities than its parent" {
     _ = try it.eval("interp delete c");
 }
 
+test "an alias to a command with a delete trace leaves no stale lookup" {
+    var it: tcl.Interp = undefined;
+    try it.init(std.testing.allocator);
+    defer it.deinit();
+    try it.allow(@backingInt(tcl.interp.Capability.interp));
+    const script = "proc foo {} {return foo}; proc bar {} {return bar}; trace add command foo delete {apply {args {}}}; " ++
+        "trace add execution bar enter {apply {args {lappend ::seen [lindex $args 0]}}}; interp alias {} a {} foo; " ++
+        "set ::seen {}; list [a] [bar] $::seen";
+    try std.testing.expectEqualStrings("foo bar bar", try it.str(try it.eval(script)));
+}
+
+test "an alias to a command with an execution trace runs the trace" {
+    var it: tcl.Interp = undefined;
+    try it.init(std.testing.allocator);
+    defer it.deinit();
+    try it.allow(@backingInt(tcl.interp.Capability.interp));
+    const script = "proc foo {} {return foo}; set ::seen {}; trace add execution foo enter {apply {args {lappend ::seen [lindex $args 0]}}}; " ++
+        "interp alias {} a {} foo; list [a] $::seen";
+    try std.testing.expectEqualStrings("foo foo", try it.str(try it.eval(script)));
+}
+
 /// The environment of the host of the tests of `env` and `exec`: a
 /// variable of the test, and the folder of the system programs.
 const env_1179 = if (@import("builtin").os.tag == .windows)
