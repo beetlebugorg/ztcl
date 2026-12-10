@@ -3908,8 +3908,13 @@ pub const Interp = struct {
                     },
                 };
             },
-            error.TclBreak => return it.fail("invoked \"break\" outside of a loop", .{}),
-            error.TclContinue => return it.fail("invoked \"continue\" outside of a loop", .{}),
+            error.TclBreak, error.TclContinue => {
+                // Tcl logs the proc line for this error, as for any other error.
+                it.proc_line = 1;
+                const err = if (e == error.TclBreak) it.fail("invoked \"break\" outside of a loop", .{}) else it.fail("invoked \"continue\" outside of a loop", .{});
+                it.startContext("", .{});
+                return it.procEnd(err, argv, lambda);
+            },
             error.TclError => {
                 if (it.in_error) {
                     it.error_stack.appendSlice(it.alloc(), &.{ .{ .str = "CALL" }, value.newList(it.alloc(), argv) catch return e }) catch {};

@@ -442,6 +442,12 @@ set tt_files {
     proc tcltest::temporaryDirectory {args} { return [pwd] }
     proc tcltest::testsDirectory {args} { return [pwd] }
     proc tcltest::workingDirectory {args} { return [pwd] }
+    # tcltest::normalizeMsg of Tcl 8.6.16 (library/tcltest/tcltest.tcl).
+    proc tcltest::normalizeMsg {msg} {
+        regsub "\n$" [string tolower $msg] "" msg
+        set msg [string map [list "\n\n" "\n"] $msg]
+        return [string map [list "\n\}" "\}"] $msg]
+    }
     proc tcltest::makeFile {contents name {dir {}}} {
         if {$dir eq ""} { set dir [pwd] }
         set path [file join $dir $name]
