@@ -762,6 +762,26 @@ pub fn cmdNamespace(it: *Interp, argv: []const Value, cmd: ?*Cmd) Error!Value {
                 for (path.*) |p| if (p.len == 0 or it.namespaces.contains(p)) try keep.append(a, p);
                 if (keep.items.len != path.len) path.* = keep.items;
             }
+            // The unset traces of the variables of the namespace run after
+            // the namespace is gone from the table and before the variables
+            // and the commands go, as in tclsh 8.6, which runs them with
+            // the full name of the variable. An error of a trace is
+            // dropped. A trace can add variables, so the names come first.
+            {
+                var traced: std.ArrayList([]const u8) = .empty;
+                for (it.global.vars.items) |e| {
+                    if (!std.mem.startsWith(u8, e.name, prefix)) continue;
+                    if (space.len == 0 and (eql(e.name, "errorInfo") or eql(e.name, "errorCode"))) continue;
+                    if (e.cell.v == .traced) try traced.append(a, e.name);
+                }
+                for (traced.items) |name| {
+                    const at = it.global.find(a, name) orelse continue;
+                    const cell = it.global.vars.items[at].cell;
+                    if (cell.v != .traced) continue;
+                    const full = try std.fmt.allocPrint(a, "::{s}", .{name});
+                    _ = trace.unset(it, cell, full, null) catch |e| if (e == error.OutOfMemory) return e;
+                }
+            }
             var gone: std.ArrayList([]const u8) = .empty;
             var iter = it.commands.iterator();
             while (iter.next()) |e| {

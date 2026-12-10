@@ -1,0 +1,1 @@
+- **`namespace delete` runs the unset traces of its variables:** as in Tcl 8.6, each unset trace on a variable of a deleted namespace runs with the full name of the variable, after the namespace is gone and before its variables and commands go. They did not run. ttk/entry.test of Tk needs it for a `-textvariable` of a deleted namespace.
