@@ -7,7 +7,7 @@ assemble.test	0	0
 assocd.test	0	0
 async.test	0	0
 autoMkindex.test	10	10
-basic.test	104	104
+basic.test	105	105
 binary.test	635	635
 case.test	15	15
 chan.test	41	41
@@ -151,4 +151,4 @@ winPipe.test	0	0
 winTime.test	0	0
 word.test	50	50
 zlib.test	16	16
-total	39851	39851
+total	39852	39852

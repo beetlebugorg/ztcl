@@ -3,10 +3,10 @@
  "files": 152,
  "total": 47133,
  "applicable": 40482,
- "pass": 39851,
+ "pass": 39852,
  "run": {
   "date": "2026-12-10",
-  "commit": "196523f8"
+  "commit": "6d27b81b"
  },
  "page": "compatibility/",
  "results": [
@@ -14,13 +14,13 @@
    "key": "pass",
    "label": "Pass",
    "group": "pass",
-   "count": 39851
+   "count": 39852
   },
   {
    "key": "bug",
    "label": "Bug",
    "group": "open",
-   "count": 293
+   "count": 292
   },
   {
    "key": "feature",
@@ -160,10 +160,10 @@
    "name": "Parser and bytecode",
    "files": 10,
    "applicable": 681,
-   "pass": 660,
-   "open": 21,
+   "pass": 661,
+   "open": 20,
    "counts": {
-    "bug": 18,
+    "bug": 17,
     "feature": 0,
     "message": 3
    }
