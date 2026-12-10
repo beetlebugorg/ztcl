@@ -1950,8 +1950,12 @@ fn copyData(it: *Interp, from: *Channel, to: *Channel, limit: ?usize, total: *us
         } else if (from.binary and from.enc == null and to.enc != null and from.input == .lf) {
             // Binary input is UTF-8 text for an output with an encoding.
             // The bytes of an unfinished character wait for the rest.
+            // At the size limit they do not wait: Tcl counts bytes here.
+            // This follows CopyData and WriteChars in generic/tclIO.c of
+            // Tcl 8.6: binary input goes to the output as characters.
             var n = chunk.len;
-            if (!from.hit_eof) {
+            const at_limit = limit != null and total.* + chunk.len >= limit.?;
+            if (!from.hit_eof and !at_limit) {
                 var k: usize = 0;
                 while (k < 3 and k < n) : (k += 1) {
                     const b = chunk[n - 1 - k];
@@ -1962,7 +1966,8 @@ fn copyData(it: *Interp, from: *Channel, to: *Channel, limit: ?usize, total: *us
                 }
             }
             if (n == 0) {
-                if (!try fillCopy(it, from)) break;
+                // At the end of the input, the next pass writes the bytes.
+                if (!try fillCopy(it, from) and !from.hit_eof) break;
                 continue;
             }
             try writeText(it, to, chunk[0..n]);
