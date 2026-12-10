@@ -27,6 +27,7 @@ namespace eval dev::check {
                 tools/tsan/*.tcl tools/wasm/*.tcl} \
         -skip {tests/site.tcl tools/*/markdown-* tools/test/tls-interop.tcl
                src/html/** tests/html5lib/** tools/test/html5lib.zig tools/gen/html-entities.tcl
+               tools/fuzz/html-fuzz.zig tools/bench/html-bench.zig
                tools/fetch/fetch-wycheproof.tcl tools/fetch/fetch-x509-limbo.tcl tools/test/sqlite-fresh.tcl}
     area docs -ci {docs doc_examples} \
         -roots [list $runner src/wasm.zig src/wasm_shell.zig] \
@@ -63,10 +64,11 @@ namespace eval dev::check {
         -roots {tools/test/markdown-spec.zig tools/fuzz/markdown-fuzz.zig} \
         -globs {tools/test/markdown-spec.tcl}
     # The HTML parser is a Zig module of its own that imports only std
-    # (build.zig, `zig build html-test`), so no other root reaches it.
+    # and src/bytescan.zig (build.zig, `zig build html-test`), so no other
+    # root reaches it. The vector scan is in core too.
     area html -ci html \
-        -roots {src/html/html.zig tools/test/html5lib.zig} \
-        -globs {tests/html5lib/** tools/gen/html-entities.tcl}
+        -roots {src/html/html.zig tools/test/html5lib.zig tools/fuzz/html-fuzz.zig tools/bench/html-bench.zig} \
+        -globs {tests/html5lib/** tools/gen/html-entities.tcl src/bytescan.zig}
     area sqlite -ci sqlite -globs {build.zig.zon src/sqlite/** tools/test/sqlite-fresh.tcl}
     area suite -ci suite \
         -roots [list $runner tools/build/suite_cmds.zig] \

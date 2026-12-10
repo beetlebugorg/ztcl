@@ -24,6 +24,7 @@
 //! SPDX-License-Identifier: BSD-2-Clause
 
 const std = @import("std");
+const bytescan = @import("bytescan");
 const interp = @import("interp.zig");
 const value = @import("value.zig");
 const ucd = @import("ucd.zig");
@@ -315,17 +316,10 @@ const Start = struct {
 
 /// The `Start` of a program, or null when the first threads depend on
 /// the position or can match the empty string.
-/// True when `s` has only ASCII bytes. It reads 32 bytes at a time: a
+/// True when `s` has only ASCII bytes. It reads a vector at a time: a
 /// search with -start on a long text pays this scan on each call.
 fn isAscii(s: []const u8) bool {
-    const V = @Vector(32, u8);
-    var i: usize = 0;
-    while (i + 32 <= s.len) : (i += 32) {
-        const v: V = s[i..][0..32].*;
-        if (@reduce(.Or, v) >= 0x80) return false;
-    }
-    for (s[i..]) |c| if (c >= 0x80) return false;
-    return true;
+    return bytescan.none(comptime bytescan.Set.range(0x80, 0xff), s);
 }
 
 /// True when each path from the start of the program begins with an

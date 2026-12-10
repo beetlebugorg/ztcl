@@ -6,25 +6,25 @@ command ztcl::text {
     since 1.0.0-beta.1
     setup {package require ztcl::text}
     synopsis {ztcl::text SUBCOMMAND ?ARG ...?}
-    summary {Cuts a string into grapheme clusters, words, or sentences, and gives its display width in columns.}
+    summary {Cuts a string into grapheme clusters, words, or sentences, gives its display width in columns, and finds and counts the characters of a set.}
     description {
-        The commands for the units of text that a reader sees. Tcl counts code points, and a user sees one character in `e` with a combining accent, in a flag of two regional indicators, and in a family emoji of several code points. `graphemes`, `words`, and `sentences` cut a string by the rules of Unicode 18.0.0 (UAX #29), `bounds` gives the indexes of the cuts, and `width` gives the count of columns of a string (UAX #11 and UTS #51).
+        The commands for the units of text that a reader sees. Tcl counts code points, and a user sees one character in `e` with a combining accent, in a flag of two regional indicators, and in a family emoji of several code points. `graphemes`, `words`, and `sentences` cut a string by the rules of Unicode 18.0.0 (UAX #29), `bounds` gives the indexes of the cuts, and `width` gives the count of columns of a string (UAX #11 and UTS #51). `find` and `count` scan a string for the characters of a set with vector compares of many bytes at a time.
 
         Load the module with `package require ztcl::text`. It needs no capability. Each subcommand is also the command `ztcl::text::NAME`, such as `ztcl::text::width`, and a unique prefix of a subcommand is the subcommand.
 
-        The last argument of each subcommand is the string, so `ztcl::text width -ambiguous` gives the width of the string `-ambiguous`. The `-grapheme` forms of `string length`, `string index`, `string range`, `string reverse`, and `split` count in grapheme clusters with no `package require`.
+        The last argument of each subcommand is the string, so `ztcl::text width -ambiguous` gives the width of the string `-ambiguous`, and the options of `find` and `count` come before the last two arguments. The `-grapheme` forms of `string length`, `string index`, `string range`, `string reverse`, and `split` count in grapheme clusters with no `package require`.
     }
     returns {The result of the subcommand.}
     cost {One compute unit for each 4,096 bytes of the string.}
     page modules/text/
-    names {ztcl::text::graphemes ztcl::text::words ztcl::text::sentences ztcl::text::width ztcl::text::bounds}
+    names {ztcl::text::graphemes ztcl::text::words ztcl::text::sentences ztcl::text::width ztcl::text::bounds ztcl::text::find ztcl::text::count}
     see {{string length} split}
     example {llength [ztcl::text graphemes "é\U1F44D\U1F3FD"]} 2
     example {ztcl::text words "Hello, world."} {Hello world}
     example {ztcl::text width "中文 ok"} 7
     example {ztcl::text bounds "ab́c"} {0 1 3 4}
     example {ztcl::text g ab} {a b}
-    error {ztcl::text bogus} {unknown or ambiguous subcommand "bogus": must be bounds, graphemes, sentences, width, or words} {TCL LOOKUP SUBCOMMAND bogus}
+    error {ztcl::text bogus} {unknown or ambiguous subcommand "bogus": must be bounds, count, find, graphemes, sentences, width, or words} {TCL LOOKUP SUBCOMMAND bogus}
     error {ztcl::text} {wrong # args: should be "ztcl::text subcommand ?arg ...?"} {TCL WRONGARGS}
 
     subcommand graphemes {
@@ -159,6 +159,86 @@ command ztcl::text {
             example {ztcl::text bounds -unit sentence "A b. C d."} {0 5 9}
             error {ztcl::text bounds -unit line a} {bad unit "line": must be grapheme, word, or sentence} {TCL LOOKUP INDEX value}
             error {ztcl::text bounds -unit w a} {bad unit "w": must be grapheme, word, or sentence} {TCL LOOKUP INDEX value}
+        }
+    }
+
+    subcommand find {
+        synopsis {ztcl::text find ?-not? ?-start INDEX? CHARS STRING}
+        summary {Gives the index of the first character of a string that is in a set of characters.}
+        description {
+            CHARS is the set: each of its characters, as for `string trim` and `split`, with no ranges. The result is the index of the first character of STRING in CHARS, or -1 when STRING has none. With `-not` it is the first character of STRING out of CHARS.
+
+            The scan reads a vector of 16 to 64 bytes at a time, with one compare for each run of the ASCII characters of the set. A character of CHARS past ASCII stops the scan at its first byte, and the scan checks the whole character there, so a set of ASCII characters on text of any script runs at the speed of the vector loop. A loop of `string index` or `string first` for each character of a set costs one pass of the string for each character.
+        }
+        returns {An index of a character of STRING, or -1.}
+        see {{string first} {ztcl::text count} {string trim}}
+        argument CHARS {
+            type string
+            summary {The characters of the set.}
+        }
+        argument STRING {
+            type string
+            summary {The string to scan.}
+        }
+        example {ztcl::text find "<&" "a<b&c"} 1
+        example {ztcl::text find " \t\n" "word next"} 4
+        example {ztcl::text find "é" "naïve café"} 9
+        example {ztcl::text find "x" "abc"} -1
+        example {ztcl::text find "" "abc"} -1
+        example {ztcl::text find -not -not} 0
+        error {ztcl::text find a} {wrong # args: should be "ztcl::text find ?-not? ?-start index? chars string"} {TCL WRONGARGS}
+        error {ztcl::text find -x a b} {bad option "-x": must be -not or -start} {TCL LOOKUP INDEX option -x}
+        option -not {
+            type flag
+            summary {Finds the first character out of the set.}
+            description {With `-not` the result is the first character of STRING that is not in CHARS. With an empty CHARS it is the first character of STRING.}
+            example {ztcl::text find -not " " "   text"} 3
+            example {ztcl::text find -not "日" "日日本"} 2
+            example {ztcl::text find -not "ab" "abba"} -1
+            noerrors {A flag has no value to check.}
+        }
+        option -start {
+            value INDEX
+            type index
+            default 0
+            summary {Starts the scan at a character index.}
+            description {INDEX is an index of `string index`, such as `3`, `end`, or `end-2`. An index below 0 starts at 0, and an index past the end gives -1.}
+            example {ztcl::text find -start 2 "a" "abca"} 3
+            example {ztcl::text find -start end-1 "c" "abc"} 2
+            example {ztcl::text find -start 9 "a" "abc"} -1
+            error {ztcl::text find -start x a b} {bad index "x": must be integer?[+-]integer? or end?[+-]integer?} {TCL VALUE INDEX}
+        }
+    }
+
+    subcommand count {
+        synopsis {ztcl::text count ?-not? CHARS STRING}
+        summary {Gives the count of the characters of a string that are in a set of characters.}
+        description {
+            CHARS is the set, as for `find`. The result is the count of the characters of STRING in CHARS, or with `-not` out of CHARS. A set of ASCII characters is one vector count of the bytes of STRING.
+        }
+        returns {An integer.}
+        see {{ztcl::text find} {string length}}
+        argument CHARS {
+            type string
+            summary {The characters of the set.}
+        }
+        argument STRING {
+            type string
+            summary {The string to count in.}
+        }
+        example {ztcl::text count "aeiou" "the quick brown fox"} 5
+        example {ztcl::text count "\n" "a\nb\nc"} 2
+        example {ztcl::text count "日" "日本日本日"} 3
+        example {ztcl::text count "" "abc"} 0
+        error {ztcl::text count a} {wrong # args: should be "ztcl::text count ?-not? chars string"} {TCL WRONGARGS}
+        error {ztcl::text count -start 1 a b} {bad option "-start": must be -not} {TCL LOOKUP INDEX option -start}
+        option -not {
+            type flag
+            summary {Counts the characters out of the set.}
+            description {With `-not` the result is the count of the characters of STRING that are not in CHARS.}
+            example {ztcl::text count -not " " "a b c"} 3
+            example {ztcl::text count -not "" "日本"} 2
+            noerrors {A flag has no value to check.}
         }
     }
 }

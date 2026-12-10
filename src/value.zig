@@ -13,6 +13,7 @@
 //! SPDX-License-Identifier: BSD-2-Clause
 
 const std = @import("std");
+const bytescan = @import("bytescan");
 const builtin = @import("builtin");
 const Allocator = std.mem.Allocator;
 pub const tensor = @import("tensor/value.zig");
@@ -217,18 +218,9 @@ pub fn newAsciiBytes(a: Allocator, data: []const u8) Allocator.Error!Value {
     return .{ .bytes = b };
 }
 
-/// The count of bytes of 0x80 or more, 32 at a time.
+/// The count of bytes of 0x80 or more, a vector at a time.
 pub fn highCount(raw: []const u8) usize {
-    const V = @Vector(32, u8);
-    const top: V = @splat(0x80);
-    var high: usize = 0;
-    var i: usize = 0;
-    while (i + 32 <= raw.len) : (i += 32) {
-        const v: V = raw[i..][0..32].*;
-        high += @popCount(@as(u32, @bitCast(v >= top)));
-    }
-    for (raw[i..]) |b| high += b >> 7;
-    return high;
+    return bytescan.count(comptime bytescan.Set.range(0x80, 0xff), raw);
 }
 
 /// The UTF-8 text of bytes with one character for each byte. A first

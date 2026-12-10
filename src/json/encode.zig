@@ -23,6 +23,7 @@
 //! SPDX-License-Identifier: BSD-2-Clause
 
 const std = @import("std");
+const bytescan = @import("bytescan");
 const interp = @import("../interp.zig");
 const value = @import("../value.zig");
 const dict = @import("../dict.zig");
@@ -298,30 +299,7 @@ fn find(it: *Interp, items: []const Value, key: []const u8) Error!?usize {
 
 /// The bytes that need an escape: '"', '\', below 0x20, and 0x7F.
 fn findEscape(s: []const u8, from: usize) usize {
-    const W = @Vector(32, u8);
-    var i = from;
-    while (i + 32 <= s.len) : (i += 32) {
-        const v: W = s[i..][0..32].*;
-        const m: u32 = @bitCast((v == @as(W, @splat('"'))) | (v == @as(W, @splat('\\'))) |
-            (v < @as(W, @splat(0x20))) | (v == @as(W, @splat(0x7F))));
-        if (m != 0) return i + @ctz(m);
-    }
-    // Eight bytes at a time: a zero byte of each XOR is a match.
-    const ones: u64 = 0x0101_0101_0101_0101;
-    const highs: u64 = 0x8080_8080_8080_8080;
-    while (i + 8 <= s.len) : (i += 8) {
-        const x = std.mem.readInt(u64, s[i..][0..8], .little);
-        const q = x ^ (ones * '"');
-        const b = x ^ (ones * '\\');
-        const d = x ^ (ones * 0x7F);
-        const m = ((q -% ones) & ~q) | ((b -% ones) & ~b) | ((d -% ones) & ~d) | ((x -% ones * 0x20) & ~x);
-        if (m & highs != 0) break;
-    }
-    while (i < s.len) : (i += 1) {
-        const c = s[i];
-        if (c == '"' or c == '\\' or c < 0x20 or c == 0x7F) return i;
-    }
-    return s.len;
+    return bytescan.find(comptime bytescan.Set.of("\"\\\x7f").with(bytescan.Set.range(0, 0x1f)), s, from);
 }
 
 /// True for the grammar of a JSON number (RFC 8259).

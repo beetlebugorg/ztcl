@@ -33,6 +33,7 @@
 //! SPDX-License-Identifier: BSD-2-Clause
 
 const std = @import("std");
+const bytescan = @import("bytescan");
 const scan = @import("scan.zig");
 const block = @import("block.zig");
 const markdown = @import("markdown.zig");
@@ -322,11 +323,27 @@ const Inline = struct {
         };
     }
 
+    /// The first byte at or after `i` that can end a run of plain text or
+    /// start an extended autolink: the loop of `plain` makes no change at the
+    /// other bytes.
+    fn nextStop(self: *const Inline, i: usize) usize {
+        const base = comptime bytescan.Set.of("\n\\`*_[]!<&");
+        const strike = comptime bytescan.Set.of("~");
+        const link = comptime bytescan.Set.of("whf");
+        const g = self.c.opts.gfm;
+        return switch (@as(u2, @intFromBool(g.strike)) << 1 | @intFromBool(g.autolink)) {
+            0 => bytescan.find(base, self.s, i),
+            1 => bytescan.find(comptime base.with(link), self.s, i),
+            2 => bytescan.find(comptime base.with(strike), self.s, i),
+            3 => bytescan.find(comptime base.with(strike).with(link), self.s, i),
+        };
+    }
+
     /// A run of plain text, or an extended autolink of GFM.
     fn plain(self: *Inline, start: usize) !usize {
         const s = self.s;
         var i = start;
-        while (i < s.len) : (i += 1) {
+        while (i < s.len) : (i = self.nextStop(i + 1)) {
             const c = s[i];
             if (i > start and self.isSpecial(c)) break;
             if (self.c.opts.gfm.autolink and (c == 'w' or c == 'h' or c == 'f')) {

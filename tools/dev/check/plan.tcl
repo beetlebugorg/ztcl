@@ -47,7 +47,7 @@ namespace eval dev::check {
     # build job gives them to the step compile (build.zig), which
     # compiles them and runs no test.
     variable runSteps {
-        test run jit-probe jit-fuzz markdown-spec markdown-fuzz proc-fuzz html-test
+        test run jit-probe jit-fuzz markdown-spec markdown-fuzz proc-fuzz html-test html-fuzz html-bench
         x509-fuzz virtio-fuzz dns-fuzz tls-wycheproof tls-x509-test
         image-sample point-wasm-fuzz wasm-spec wasm-fuzz witgen
         test-cext-native wasi-spike wasi-bindings wasi-component
