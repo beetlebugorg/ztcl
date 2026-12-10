@@ -1040,9 +1040,12 @@ pub const Interp = struct {
     chunk: usize = 0,
     top: usize = 0,
     /// The seed of `rand()` (`expr.nextRand`). A new interpreter has the
-    /// seed of `srand(1)`: it reads no clock, where Tcl seeds from the
-    /// clock.
+    /// seed of `srand(1)`. With the capability `random`, the first
+    /// `rand()` before any `srand` takes a seed from the entropy of the
+    /// system, where Tcl seeds from the clock (#2116).
     rand_state: u64 = 1,
+    /// No `rand()` or `srand()` ran yet.
+    rand_fresh: bool = true,
     /// The list item that the last pass of a `foreach` with one variable
     /// stored (`vm.foreachAdvance`). When an operator turns the text of
     /// the variable into a number (`vm.shimmer`) and the item still has

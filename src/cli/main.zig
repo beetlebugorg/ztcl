@@ -229,7 +229,7 @@ fn soundOutput(it: *tcl.Interp, gpa: std.mem.Allocator) void {
     it.device_host = table;
 }
 
-const tclsh_allow = "file,channels,exec,clock,socket,env,package,interp,event";
+const tclsh_allow = "file,channels,exec,clock,socket,env,package,interp,event,random";
 
 /// The Tcl level of a program name: 9.1 for `tclsh` and `tclsh9.1`, 8.6
 /// for `tclsh8.6`, and null for each other name. The name can have a

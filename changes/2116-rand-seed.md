@@ -1,0 +1,1 @@
+- **Fixed:** With `--allow random`, `rand()` gave the same numbers in each run (#2116). The first `rand()` before any `srand` now takes its seed from the entropy of the system, as tclsh takes one from the clock. Without the capability the seed stays 1, so a sandboxed script stays deterministic. A `ztcl` program with the name `tclsh` turns `random` on.
