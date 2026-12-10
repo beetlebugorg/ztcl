@@ -953,7 +953,7 @@ pub fn display(it: *Interp, gpa: std.mem.Allocator, d: *Document, argv: []const 
         error.OutOfMemory => error.OutOfMemory,
         error.TooLarge => it.failCode("ZTCL PDF SIZE", "the content of the page is larger than the limit", .{}),
     };
-    try charge(it, (dl.items.len + dl.clips.len) * 256);
+    try charge(it, (dl.items.len + dl.clips.len + dl.groups.len) * 256);
     const rule = struct {
         fn of(eo: bool) Value {
             return .{ .str = if (eo) "evenodd" else "nonzero" };
@@ -988,6 +988,7 @@ pub fn display(it: *Interp, gpa: std.mem.Allocator, d: *Document, argv: []const 
                 .{ .str = "mask" },   .{ .int = @intFromBool(im.mask) },
             }),
             .shading => |sh| try shadingKeys(it, &kv, sh),
+            .pattern => |g| try kv.appendSlice(A, &.{ .{ .str = "type" }, .{ .str = "pattern" }, .{ .str = "cell" }, .{ .int = g } }),
             .glyph => |g| try kv.appendSlice(A, &.{
                 .{ .str = "type" },   .{ .str = "glyph" },
                 .{ .str = "font" },   .{ .str = try A.dupe(u8, g.font) },
@@ -1004,6 +1005,8 @@ pub fn display(it: *Interp, gpa: std.mem.Allocator, d: *Document, argv: []const 
             .{ .str = "alpha" }, .{ .double = std.math.round(@as(f64, item.paint.alpha) * 1000) / 1000 },
             .{ .str = "blend" }, .{ .str = pdf.display.blend_modes[item.paint.blend] },
             .{ .str = "clip" },  .{ .int = item.clip },
+            .{ .str = "group" }, .{ .int = item.group },
+            .{ .str = "smask" }, .{ .int = item.smask },
         });
         try items.append(A, try value.wrapList(A, kv.items));
     }
@@ -1013,7 +1016,35 @@ pub fn display(it: *Interp, gpa: std.mem.Allocator, d: *Document, argv: []const 
         .{ .str = "path" },   try pathValue(it, cl.path),
         .{ .str = "rule" },   rule(cl.evenodd),
     }));
-    return list(it, &.{ .{ .str = "items" }, try value.wrapList(it.alloc(), items.items), .{ .str = "clips" }, try value.wrapList(it.alloc(), clips.items) });
+    var groups: std.ArrayList(Value) = .empty;
+    for (dl.groups) |g| {
+        const A = it.alloc();
+        var kv: std.ArrayList(Value) = .empty;
+        try kv.appendSlice(A, &.{ .{ .str = "kind" }, .{ .str = @tagName(g.kind) }, .{ .str = "parent" }, .{ .int = g.parent } });
+        switch (g.kind) {
+            .transparency => try kv.appendSlice(A, &.{
+                .{ .str = "isolated" }, .{ .int = @intFromBool(g.isolated) },
+                .{ .str = "knockout" }, .{ .int = @intFromBool(g.knockout) },
+                .{ .str = "alpha" },    .{ .double = std.math.round(@as(f64, g.alpha) * 1000) / 1000 },
+                .{ .str = "blend" },    .{ .str = pdf.display.blend_modes[g.blend] },
+                .{ .str = "smask" },    .{ .int = g.smask },
+            }),
+            .luminosity => try kv.appendSlice(A, &.{ .{ .str = "backdrop" }, try colorValue(it, g.backdrop) }),
+            .alpha => {},
+            .tiling => {
+                var bb: std.ArrayList(Value) = .empty;
+                for (g.bbox) |x| try bb.append(A, .{ .double = x });
+                try kv.appendSlice(A, &.{
+                    .{ .str = "matrix" }, try matrixValue(it, g.matrix),
+                    .{ .str = "bbox" },   try value.wrapList(A, bb.items),
+                    .{ .str = "xstep" },  .{ .double = g.xstep },
+                    .{ .str = "ystep" },  .{ .double = g.ystep },
+                });
+            },
+        }
+        try groups.append(A, try value.wrapList(A, kv.items));
+    }
+    return list(it, &.{ .{ .str = "items" }, try value.wrapList(it.alloc(), items.items), .{ .str = "clips" }, try value.wrapList(it.alloc(), clips.items), .{ .str = "groups" }, try value.wrapList(it.alloc(), groups.items) });
 }
 
 /// The boxes of the chars of a match: one for each line.

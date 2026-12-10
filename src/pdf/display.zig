@@ -21,9 +21,20 @@
 //! Separation and DeviceN by their tint transforms (function.zig), or
 //! gray from their tints when the transform is not valid. A fill with a
 //! shading pattern becomes a clip of its path with the shading in it, and
-//! `sh` paints a shading in the current clip (shading.zig). Another
-//! pattern gives mid gray. The opacities and the blend mode come from
-//! `gs`.
+//! `sh` paints a shading in the current clip (shading.zig). A fill with a
+//! tiling pattern becomes a clip of its path and an item that names the
+//! cell. A stroke or a text with a pattern gives mid gray. The opacities
+//! and the blend mode come from `gs`.
+//!
+//! The groups make a tree too, apart from the clips: a form with a
+//! transparency group is a group with the opacity, the blend mode, and
+//! the soft mask at its `Do`, and its content starts with none of them.
+//! A soft mask of `gs` is a group of its own with the items of its form,
+//! made once for each form and matrix, and each item after it names it
+//! until `Q`. The cell of a tiling pattern is a group with the items of
+//! one tile in the space of the pattern, its box, and its steps, and a
+//! viewer repeats it. The items of a mask or of a cell do not show by
+//! themselves. The transfer function (`TR`) of a soft mask is not used.
 //!
 //! A glyph is its code, its font, and its matrix (the text matrix times
 //! the font size, the scale, the rise, and the matrix of the content),
@@ -136,6 +147,9 @@ pub const Kind = union(enum) {
     image: Image,
     glyph: Glyph,
     shading: shading.Shading,
+    /// A fill with a tiling pattern: the group of its cell, as
+    /// `Item.group`, in the clip of the path.
+    pattern: u32,
 };
 
 pub const Item = struct {
@@ -144,6 +158,38 @@ pub const Item = struct {
     /// The clip that holds it: 0 for none, else the index in `clips`
     /// plus 1.
     clip: u32,
+    /// The innermost group that holds it: 0 for the page, else the
+    /// index in `groups` plus 1.
+    group: u32 = 0,
+    /// The soft mask of the graphics state, as a group of kind
+    /// `luminosity` or `alpha`: 0 for none.
+    smask: u32 = 0,
+};
+
+pub const GroupKind = enum { transparency, luminosity, alpha, tiling };
+
+/// A group of items that a viewer paints as one (11.4), a soft mask
+/// (11.6.5), or the cell of a tiling pattern (8.7.3). The items of a
+/// mask or of a cell do not show on the page by themselves.
+pub const Group = struct {
+    kind: GroupKind,
+    /// The group around this one, as `Item.group`.
+    parent: u32,
+    isolated: bool = false,
+    knockout: bool = false,
+    /// The opacity and the blend mode of a transparency group as a whole.
+    alpha: f32 = 1,
+    blend: u8 = 0,
+    /// The soft mask of a transparency group as a whole, as `Item.smask`.
+    smask: u32 = 0,
+    /// The backdrop of a luminosity mask (`BC`), as RGB.
+    backdrop: [3]f32 = .{ 0, 0, 0 },
+    /// A cell: its space to the page, its box, and its steps in its
+    /// space.
+    matrix: M = identity,
+    bbox: [4]f64 = .{ 0, 0, 0, 0 },
+    xstep: f64 = 0,
+    ystep: f64 = 0,
 };
 
 pub const Clip = struct {
@@ -156,6 +202,7 @@ pub const Clip = struct {
 pub const List = struct {
     items: []Item,
     clips: []Clip,
+    groups: []Group = &.{},
 };
 
 const Space = union(enum) {
@@ -166,7 +213,8 @@ const Space = union(enum) {
     /// alternate space, or as gray.
     tint: struct { n: u8, f: ?function.Funcs = null, alt: *const Space = &.gray },
     indexed: struct { base: *const Space, hival: u32, table: []const u8 },
-    pattern,
+    /// The space of the color of an uncolored pattern, or null.
+    pattern: ?*const Space,
 
     fn count(s: Space) usize {
         return switch (s) {
@@ -212,7 +260,7 @@ const Space = union(enum) {
                 }
                 return ix.base.toRgb(comp[0..n]);
             },
-            .pattern => .{ 0.5, 0.5, 0.5 },
+            .pattern => |b| if (b) |base| base.toRgb(v) else .{ 0.5, 0.5, 0.5 },
         };
     }
 
@@ -241,6 +289,11 @@ const Gs = struct {
     dash: []const f64 = &.{},
     phase: f64 = 0,
     clip: u32 = 0,
+    group: u32 = 0,
+    smask: u32 = 0,
+    /// In the cell of an uncolored tiling pattern, the operators of
+    /// color have no effect (8.7.3.3).
+    uncolored: bool = false,
     /// The patterns of `scn` and `SCN`, and the space of the patterns:
     /// the matrix at the start of the content.
     fill_pattern: ?Object = null,
@@ -263,6 +316,14 @@ const Ctx = struct {
     a: std.mem.Allocator,
     items: std.ArrayList(Item) = .empty,
     clips: std.ArrayList(Clip) = .empty,
+    groups: std.ArrayList(Group) = .empty,
+    /// The soft masks and the cells made so far, by the object of the
+    /// form or of the pattern, the matrix, the kind, and the backdrop of
+    /// a mask or the color of an uncolored cell, to make each one once.
+    made: std.ArrayList(Made) = .empty,
+    /// The graphics state of the content that runs, for the group and
+    /// the soft mask of each item.
+    gs: ?*const Gs = null,
     ops: usize = 0,
     segs: usize = 0,
     font_cache: *std.AutoHashMapUnmanaged(u32, *fonts.Font),
@@ -317,7 +378,7 @@ fn space(c: *Ctx, res: ?Dict, o0: Object, depth: usize) Error!Space {
         if (std.mem.eql(u8, n, "DeviceGray") or std.mem.eql(u8, n, "G") or std.mem.eql(u8, n, "CalGray")) return .gray;
         if (std.mem.eql(u8, n, "DeviceRGB") or std.mem.eql(u8, n, "RGB") or std.mem.eql(u8, n, "CalRGB")) return .rgb;
         if (std.mem.eql(u8, n, "DeviceCMYK") or std.mem.eql(u8, n, "CMYK")) return .cmyk;
-        if (std.mem.eql(u8, n, "Pattern")) return .pattern;
+        if (std.mem.eql(u8, n, "Pattern")) return .{ .pattern = null };
         const r = resource(c, res, "ColorSpace", n) orelse return .gray;
         o = c.d.resolve(r);
         if (o == .name) return if (depth < 4) space(c, null, o, depth + 1) else .gray;
@@ -329,7 +390,13 @@ fn space(c: *Ctx, res: ?Dict, o0: Object, depth: usize) Error!Space {
     const f = fam.name;
     if (std.mem.eql(u8, f, "CalGray")) return .gray;
     if (std.mem.eql(u8, f, "CalRGB") or std.mem.eql(u8, f, "Lab")) return .rgb;
-    if (std.mem.eql(u8, f, "Pattern")) return .pattern;
+    if (std.mem.eql(u8, f, "Pattern")) {
+        if (arr.len < 2 or depth >= 4) return .{ .pattern = null };
+        const base = try c.a.create(Space);
+        base.* = try space(c, res, arr[1], depth + 1);
+        if (base.* == .pattern) return .{ .pattern = null };
+        return .{ .pattern = base };
+    }
     if (std.mem.eql(u8, f, "ICCBased") and arr.len >= 2) {
         const s = c.d.resolve(arr[1]);
         if (s == .stream) {
@@ -386,7 +453,7 @@ fn blendIndex(o: Object) ?u8 {
 }
 
 /// `gs`: the entries of an ExtGState that draw (8.4.5).
-fn extGState(c: *Ctx, res: ?Dict, gs: *Gs, name: []const u8) Error!void {
+fn extGState(c: *Ctx, res: ?Dict, gs: *Gs, name: []const u8, depth: usize) Error!void {
     const o = c.d.resolve(resource(c, res, "ExtGState", name) orelse return);
     if (o != .dict) return;
     const e = o.dict;
@@ -399,6 +466,10 @@ fn extGState(c: *Ctx, res: ?Dict, gs: *Gs, name: []const u8) Error!void {
     if (e.get("BM")) |v| if (blendIndex(c.d.resolve(v))) |b| {
         gs.blend = b;
     };
+    if (e.get("SMask")) |v| {
+        const sv = c.d.resolve(v);
+        if (sv.isName("None")) gs.smask = 0 else if (sv == .dict) gs.smask = try softMask(c, sv.dict, gs.ctm, depth);
+    }
     if (e.get("LW")) |v| if (c.d.resolve(v).number()) |x| {
         if (x >= 0) gs.width = x;
     };
@@ -448,9 +519,46 @@ fn setDash(c: *Ctx, gs: *Gs, arr: Object, phase: Object) Error!void {
     gs.phase = phase.number() orelse 0;
 }
 
+const Made = struct { num: u32, m: M, kind: GroupKind, rgb: [3]f32, group: u32 };
+
 fn add(c: *Ctx, kind: Kind, paint: Paint, clip: u32) Error!void {
     if (c.items.items.len >= max_items) return error.TooLarge;
-    try c.items.append(c.a, .{ .kind = kind, .paint = paint, .clip = clip });
+    const g = c.gs orelse &Gs{};
+    try c.items.append(c.a, .{ .kind = kind, .paint = paint, .clip = clip, .group = g.group, .smask = g.smask });
+}
+
+fn addGroup(c: *Ctx, g: Group) Error!u32 {
+    if (c.groups.items.len >= max_items) return error.TooLarge;
+    try c.groups.append(c.a, g);
+    return @intCast(c.groups.items.len);
+}
+
+fn made(c: *Ctx, k: Made) ?u32 {
+    for (c.made.items) |x| {
+        if (x.num == k.num and x.kind == k.kind and std.mem.eql(f64, &x.m, &k.m) and std.mem.eql(f32, &x.rgb, &k.rgb)) return x.group;
+    }
+    return null;
+}
+
+fn matrixOf(c: *Ctx, o: Object) ?M {
+    const mo = c.d.resolve(o);
+    if (mo != .array or mo.array.len != 6) return null;
+    var m: M = undefined;
+    for (mo.array, &m) |v, *x| x.* = c.d.resolve(v).number() orelse return null;
+    return m;
+}
+
+fn rectPath(c: *Ctx, m: M, b: [4]f64) Error![]const Seg {
+    const pts = [4][2]f64{ apply(m, b[0], b[1]), apply(m, b[2], b[1]), apply(m, b[2], b[3]), apply(m, b[0], b[3]) };
+    return c.a.dupe(Seg, &.{ .{ .move = pts[0] }, .{ .line = pts[1] }, .{ .line = pts[2] }, .{ .line = pts[3] }, .close });
+}
+
+fn boxOf(c: *Ctx, o: Object) ?[4]f64 {
+    const bb = c.d.resolve(o);
+    if (bb != .array or bb.array.len != 4) return null;
+    var b: [4]f64 = undefined;
+    for (bb.array, &b) |v, *x| x.* = c.d.resolve(v).number() orelse return null;
+    return .{ @min(b[0], b[2]), @min(b[1], b[3]), @max(b[0], b[2]), @max(b[1], b[3]) };
 }
 
 fn scaleOf(m: M) f64 {
@@ -476,25 +584,105 @@ fn addShading(c: *Ctx, res: ?Dict, so: Object, m: M, alpha: f32, blend: u8, clip
     try add(c, .{ .shading = sh }, .{ .rgb = sh.background orelse .{ 0, 0, 0 }, .alpha = alpha, .blend = blend }, clip);
 }
 
-/// A fill with a shading pattern (PatternType 2): a clip of the path, and
-/// the shading in it. False for another fill.
-fn patternShading(c: *Ctx, res: ?Dict, gs: Gs, segs: []const Seg, evenodd: bool) Error!bool {
+/// The soft mask of an `SMask` dictionary (11.6.5.2): a group of kind
+/// `luminosity` or `alpha` with the items of the form `G`, in the matrix
+/// of the time of `gs` and with no clip. Its index, or 0.
+fn softMask(c: *Ctx, sd: Dict, ctm: M, depth: usize) Error!u32 {
+    const go = sd.get("G") orelse return 0;
+    const gx = c.d.resolve(go);
+    if (gx != .stream) return 0;
+    const kind: GroupKind = if (c.d.resolve(sd.get("S") orelse Object.null).isName("Alpha")) .alpha else .luminosity;
+    var bd: [3]f32 = .{ 0, 0, 0 };
+    if (kind == .luminosity) if (sd.get("BC")) |bo| {
+        const bc = c.d.resolve(bo);
+        const grp = c.d.resolve(gx.stream.dict.get("Group") orelse Object.null);
+        const fr = c.d.resolve(gx.stream.dict.get("Resources") orelse Object.null);
+        if (bc == .array and grp == .dict) if (grp.dict.get("CS")) |cs| {
+            const sp = try space(c, if (fr == .dict) fr.dict else null, cs, 0);
+            var buf: [32]f64 = undefined;
+            const n = @min(bc.array.len, buf.len);
+            for (bc.array[0..n], buf[0..n]) |x, *o| o.* = c.d.resolve(x).number() orelse 0;
+            bd = sp.toRgb(buf[0..n]);
+        };
+    };
+    var key: Made = .{ .num = std.math.maxInt(u32), .m = ctm, .kind = kind, .rgb = bd, .group = 0 };
+    if (go == .ref) {
+        key.num = go.ref.num;
+        if (made(c, key)) |g| return g;
+    }
+    const g = try addGroup(c, .{ .kind = kind, .parent = 0, .isolated = true, .backdrop = bd });
+    key.group = g;
+    if (go == .ref) try c.made.append(c.a, key);
+    try xobjectOf(c, null, .{ .ctm = ctm, .group = g }, go, depth, false);
+    return g;
+}
+
+/// A fill with a pattern: for a shading pattern (PatternType 2) a clip
+/// of the path and the shading in it, and for a tiling pattern
+/// (PatternType 1) a clip of the path and an item of its cell. False for
+/// a fill with no pattern.
+fn patternFill(c: *Ctx, res: ?Dict, gs: Gs, segs: []const Seg, evenodd: bool, depth: usize) Error!bool {
     if (gs.fill_space != .pattern) return false;
-    const po = c.d.resolve(gs.fill_pattern orelse return false);
+    const pref = gs.fill_pattern orelse return false;
+    const po = c.d.resolve(pref);
     const pd = po.dictOf() orelse return false;
     const pt = c.d.resolve(pd.get("PatternType") orelse Object.null).integer() orelse return false;
-    if (pt != 2) return false;
-    var pm: M = identity;
-    const mo = c.d.resolve(pd.get("Matrix") orelse Object.null);
-    if (mo == .array and mo.array.len == 6) {
-        for (mo.array, 0..) |x, i| pm[i] = c.d.resolve(x).number() orelse 0;
-    }
-    const m = mul(pm, gs.base);
+    if (pt != 1 and pt != 2) return false;
+    const m = mul(matrixOf(c, pd.get("Matrix") orelse Object.null) orelse identity, gs.base);
     if (!finite(m)) return true;
+    if (pt == 1) {
+        const cell = try tilingCell(c, res, gs, pref, m, depth) orelse return true;
+        try c.clips.append(c.a, .{ .parent = gs.clip, .path = segs, .evenodd = evenodd });
+        try add(c, .{ .pattern = cell }, .{ .rgb = gs.fill, .alpha = gs.fill_alpha, .blend = gs.blend }, @intCast(c.clips.items.len));
+        return true;
+    }
     try c.clips.append(c.a, .{ .parent = gs.clip, .path = segs, .evenodd = evenodd });
     const clip: u32 = @intCast(c.clips.items.len);
     try addShading(c, res, c.d.resolve(pd.get("Shading") orelse return true), m, gs.fill_alpha, gs.blend, clip);
     return true;
+}
+
+/// The cell of a tiling pattern (8.7.3.1): a group of kind `tiling` with
+/// the items of its content, in the clip of its box. A colored pattern
+/// keeps its colors, and an uncolored one paints with the fill color.
+fn tilingCell(c: *Ctx, res: ?Dict, gs: Gs, pref: Object, m: M, depth: usize) Error!?u32 {
+    if (depth >= max_form_depth) return null;
+    const x = c.d.resolve(pref);
+    if (x != .stream) return null;
+    const sd = x.stream.dict;
+    const uncolored = (c.d.resolve(sd.get("PaintType") orelse Object.null).integer() orelse 1) == 2;
+    var key: Made = .{ .num = std.math.maxInt(u32), .m = m, .kind = .tiling, .rgb = if (uncolored) gs.fill else .{ 0, 0, 0 }, .group = 0 };
+    if (pref == .ref) {
+        key.num = pref.ref.num;
+        if (made(c, key)) |g| return g;
+    }
+    if (pref == .ref) for (c.forms.items) |n| if (n == pref.ref.num) return null;
+    const b = boxOf(c, sd.get("BBox") orelse Object.null) orelse return null;
+    const xs = c.d.resolve(sd.get("XStep") orelse Object.null).number() orelse return null;
+    const ys = c.d.resolve(sd.get("YStep") orelse Object.null).number() orelse return null;
+    if (xs == 0 or ys == 0 or !std.math.isFinite(xs) or !std.math.isFinite(ys)) return null;
+    const data = c.d.streamDataIn(c.a, x.stream) catch return null;
+    const g = try addGroup(c, .{ .kind = .tiling, .parent = 0, .matrix = m, .bbox = b, .xstep = xs, .ystep = ys });
+    key.group = g;
+    if (pref == .ref) try c.made.append(c.a, key);
+    try c.clips.append(c.a, .{ .parent = 0, .path = try rectPath(c, m, b), .evenodd = false });
+    var cg: Gs = .{ .ctm = m, .group = g, .clip = @intCast(c.clips.items.len) };
+    if (uncolored) {
+        cg.uncolored = true;
+        cg.fill = gs.fill;
+        cg.stroke = gs.fill;
+    }
+    const fr = c.d.resolve(sd.get("Resources") orelse Object.null);
+    try c.forms.append(c.a, if (pref == .ref) pref.ref.num else std.math.maxInt(u32));
+    defer _ = c.forms.pop();
+    try run(c, data, if (fr == .dict) fr.dict else res, cg, depth + 1);
+    return g;
+}
+
+fn colorOp(n: []const u8) bool {
+    const ops = [_][]const u8{ "g", "G", "rg", "RG", "k", "K", "cs", "CS", "sc", "SC", "scn", "SCN" };
+    for (ops) |o| if (std.mem.eql(u8, n, o)) return true;
+    return false;
 }
 
 /// Runs a content stream.
@@ -502,6 +690,9 @@ fn run(c: *Ctx, data: []const u8, res: ?Dict, gs0: Gs, depth: usize) Error!void 
     var stack: std.ArrayList(Gs) = .empty;
     var gs = gs0;
     gs.base = gs0.ctm;
+    const outer = c.gs;
+    c.gs = &gs;
+    defer c.gs = outer;
     var tm: M = identity;
     var tlm: M = identity;
     var path: std.ArrayList(Seg) = .empty;
@@ -515,6 +706,7 @@ fn run(c: *Ctx, data: []const u8, res: ?Dict, gs0: Gs, depth: usize) Error!void 
         const n = op.name;
         const args = op.args;
         if (n.len == 0 or n.len > 3) continue;
+        if (gs.uncolored and colorOp(n)) continue;
         // Path construction (8.5.2).
         if (n.len <= 2) {
             const seg: ?Seg = switch (n[0]) {
@@ -588,7 +780,7 @@ fn run(c: *Ctx, data: []const u8, res: ?Dict, gs0: Gs, depth: usize) Error!void 
             const segs = path.items;
             if (segs.len > 0) {
                 if (po.fill) {
-                    if (try patternShading(c, res, gs, segs, po.evenodd)) {} else try add(c, .{ .fill = .{ .path = segs, .evenodd = po.evenodd } }, .{ .rgb = gs.fill, .alpha = gs.fill_alpha, .blend = gs.blend }, gs.clip);
+                    if (try patternFill(c, res, gs, segs, po.evenodd, depth)) {} else try add(c, .{ .fill = .{ .path = segs, .evenodd = po.evenodd } }, .{ .rgb = gs.fill, .alpha = gs.fill_alpha, .blend = gs.blend }, gs.clip);
                 }
                 if (po.stroke) try add(c, .{ .stroke = .{ .path = segs, .style = .{
                     .width = gs.width * scaleOf(gs.ctm),
@@ -640,7 +832,7 @@ fn run(c: *Ctx, data: []const u8, res: ?Dict, gs0: Gs, depth: usize) Error!void 
                     gs.fill = Space.toRgb(.gray, &v);
                 }
             } else if (std.mem.eql(u8, n, "gs")) {
-                if (args.len >= 1 and args[args.len - 1] == .name) try extGState(c, res, &gs, args[args.len - 1].name);
+                if (args.len >= 1 and args[args.len - 1] == .name) try extGState(c, res, &gs, args[args.len - 1].name, depth);
             },
             'G' => if (n.len == 1) if (nums(args, 1)) |v| {
                 gs.stroke_space = .gray;
@@ -792,10 +984,13 @@ fn addImage(c: *Ctx, gs: Gs, w: f64, h: f64, ref: ?obj.Ref, mask: bool) Error!vo
 /// as a clip, and its resources.
 fn xobject(c: *Ctx, res: ?Dict, gs: Gs, name: []const u8, depth: usize) Error!void {
     const fo = resource(c, res, "XObject", name) orelse return;
-    return xobjectOf(c, res, gs, fo, depth);
+    return xobjectOf(c, res, gs, fo, depth, true);
 }
 
-fn xobjectOf(c: *Ctx, res: ?Dict, gs: Gs, fo: Object, depth: usize) Error!void {
+/// With `as_group`, a form with a transparency group (11.6.6) makes a
+/// group with the opacity, the blend mode, and the soft mask of `gs`,
+/// and its content starts with none of them.
+fn xobjectOf(c: *Ctx, res: ?Dict, gs: Gs, fo: Object, depth: usize, as_group: bool) Error!void {
     if (depth >= max_form_depth) return;
     if (fo == .ref) {
         for (c.forms.items) |n| if (n == fo.ref.num) return;
@@ -813,21 +1008,35 @@ fn xobjectOf(c: *Ctx, res: ?Dict, gs: Gs, fo: Object, depth: usize) Error!void {
     if (!st.isName("Form")) return;
     const data = c.d.streamDataIn(c.a, x.stream) catch return;
     var g = gs;
-    const mo = c.d.resolve(sd.get("Matrix") orelse Object.null);
-    if (mo == .array and mo.array.len == 6) {
-        var m: M = undefined;
-        for (mo.array, &m) |v, *o| o.* = c.d.resolve(v).number() orelse 0;
+    if (matrixOf(c, sd.get("Matrix") orelse Object.null)) |m| {
         const nc = mul(m, g.ctm);
         if (finite(nc)) g.ctm = nc;
     }
-    const bb = c.d.resolve(sd.get("BBox") orelse Object.null);
-    if (bb == .array and bb.array.len == 4) {
-        var b: [4]f64 = undefined;
-        for (bb.array, &b) |v, *o| o.* = c.d.resolve(v).number() orelse 0;
-        const pts = [4][2]f64{ apply(g.ctm, b[0], b[1]), apply(g.ctm, b[2], b[1]), apply(g.ctm, b[2], b[3]), apply(g.ctm, b[0], b[3]) };
-        const segs = try c.a.dupe(Seg, &.{ .{ .move = pts[0] }, .{ .line = pts[1] }, .{ .line = pts[2] }, .{ .line = pts[3] }, .close });
-        try c.clips.append(c.a, .{ .parent = g.clip, .path = segs, .evenodd = false });
+    if (boxOf(c, sd.get("BBox") orelse Object.null)) |b| {
+        try c.clips.append(c.a, .{ .parent = g.clip, .path = try rectPath(c, g.ctm, b), .evenodd = false });
         g.clip = @intCast(c.clips.items.len);
+    }
+    const grp = c.d.resolve(sd.get("Group") orelse Object.null);
+    if (as_group and grp == .dict and c.d.resolve(grp.dict.get("S") orelse Object.null).isName("Transparency")) {
+        const flag = struct {
+            fn of(d: *Document, gd: Dict, key: []const u8) bool {
+                const v = d.resolve(gd.get(key) orelse Object.null);
+                return v == .boolean and v.boolean;
+            }
+        }.of;
+        g.group = try addGroup(c, .{
+            .kind = .transparency,
+            .parent = gs.group,
+            .isolated = flag(c.d, grp.dict, "I"),
+            .knockout = flag(c.d, grp.dict, "K"),
+            .alpha = gs.fill_alpha,
+            .blend = gs.blend,
+            .smask = gs.smask,
+        });
+        g.fill_alpha = 1;
+        g.stroke_alpha = 1;
+        g.blend = 0;
+        g.smask = 0;
     }
     const fr = c.d.resolve(sd.get("Resources") orelse Object.null);
     try c.forms.append(c.a, if (fo == .ref) fo.ref.num else std.math.maxInt(u32));
@@ -966,7 +1175,7 @@ fn annotations(c: *Ctx, pd: Dict) Error!void {
         const sy = (rect[3] - rect[1]) / th;
         const a: M = .{ sx, 0, 0, sy, rect[0] - t[0] * sx, rect[1] - t[1] * sy };
         if (!finite(a)) continue;
-        try xobjectOf(c, null, .{ .ctm = a }, nref, 0);
+        try xobjectOf(c, null, .{ .ctm = a }, nref, 0, true);
     }
 }
 
@@ -981,7 +1190,7 @@ pub fn page(d: *Document, a: std.mem.Allocator, index: usize, cache: *std.AutoHa
     const ro = if (p.resources) |r| d.resolve(r) else Object.null;
     try run(&c, data, if (ro == .dict) ro.dict else null, .{}, 0);
     if (annots) try annotations(&c, p.dict);
-    return .{ .items = c.items.items, .clips = c.clips.items };
+    return .{ .items = c.items.items, .clips = c.clips.items, .groups = c.groups.items };
 }
 
 const testing = std.testing;
@@ -1188,4 +1397,59 @@ test "sh, a fill with a shading pattern, and a tint transform (#1993)" {
     try testing.expectEqual(M{ 1, 0, 0, 1, 10, 0 }, l.items[1].kind.shading.matrix);
     // Separation: the tint 0.5 halfway from white to green.
     try testing.expectEqual([3]f32{ 0.5, 1, 0.5 }, l.items[2].paint.rgb);
+}
+
+test "soft masks, transparency groups, and tiling patterns (#1993)" {
+    var arena = std.heap.ArenaAllocator.init(testing.allocator);
+    defer arena.deinit();
+    const a = arena.allocator();
+    const body = "/GS1 gs 0 0 10 10 re f /Pattern cs /T1 scn 0 0 50 50 re f /CS2 cs 0 0 1 /T2 scn 0 0 20 20 re f 0 g q /GS2 gs /Fx Do Q /GS1 gs 0 0 1 1 re f /CS2 cs 0 0 1 /T2 scn 0 0 3 3 re f";
+    const data = try pdfOf(a, &.{
+        .{ .dict = "<< /Type /Catalog /Pages 2 0 R >>" },
+        .{ .dict = "<< /Type /Pages /Kids [3 0 R] /Count 1 >>" },
+        .{ .dict = "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 300 300] /Contents 4 0 R /Resources << /ExtGState << /GS1 << /SMask << /S /Luminosity /G 5 0 R /BC [0.5] >> >> /GS2 << /ca 0.5 /BM /Multiply /SMask /None >> >> /Pattern << /T1 6 0 R /T2 7 0 R >> /ColorSpace << /CS2 [/Pattern /DeviceRGB] >> /XObject << /Fx 8 0 R >> >> >>" },
+        .{ .dict = "", .data = body },
+        .{ .dict = "/Type /XObject /Subtype /Form /BBox [0 0 100 100] /Group << /S /Transparency /CS /DeviceGray >>", .data = "1 g 0 0 100 100 re f" },
+        .{ .dict = "/PatternType 1 /PaintType 1 /TilingType 1 /BBox [0 0 10 10] /XStep 10 /YStep 12 /Matrix [2 0 0 2 0 0] /Resources << >>", .data = "1 0 0 rg 0 0 5 5 re f" },
+        .{ .dict = "/PatternType 1 /PaintType 2 /TilingType 1 /BBox [0 0 10 10] /XStep 10 /YStep 10 /Resources << >>", .data = "1 0 0 rg 0 0 5 5 re f" },
+        .{ .dict = "/Type /XObject /Subtype /Form /BBox [0 0 50 50] /Group << /S /Transparency /I true >>", .data = "0 0 10 10 re f" },
+    });
+    const d = try Document.open(testing.allocator, data, .{});
+    defer d.deinit();
+    var cache: std.AutoHashMapUnmanaged(u32, *fonts.Font) = .empty;
+    const l = try page(d, d.arena(), 0, &cache, false);
+    try testing.expectEqual(@as(usize, 9), l.items.len);
+    try testing.expectEqual(@as(usize, 4), l.groups.len);
+    // The mask: its own group with the white square, and the fill after it.
+    try testing.expectEqual(GroupKind.luminosity, l.groups[0].kind);
+    try testing.expectEqual([3]f32{ 0.5, 0.5, 0.5 }, l.groups[0].backdrop);
+    try testing.expectEqual(@as(u32, 1), l.items[0].group);
+    try testing.expectEqual(@as(u32, 0), l.clips[l.items[0].clip - 1].parent);
+    try testing.expectEqual(@as(u32, 0), l.items[1].group);
+    try testing.expectEqual(@as(u32, 1), l.items[1].smask);
+    // A colored cell keeps its red; the pattern fill names it.
+    try testing.expectEqual(GroupKind.tiling, l.groups[1].kind);
+    try testing.expectEqual(M{ 2, 0, 0, 2, 0, 0 }, l.groups[1].matrix);
+    try testing.expectEqual(@as(f64, 12), l.groups[1].ystep);
+    try testing.expectEqual(@as(u32, 2), l.items[2].group);
+    try testing.expectEqual([3]f32{ 1, 0, 0 }, l.items[2].paint.rgb);
+    try testing.expectEqual(@as(u32, 0), l.items[2].smask);
+    try testing.expectEqual(@as(u32, 2), l.items[3].kind.pattern);
+    try testing.expectEqual(@as(u32, 1), l.items[3].smask);
+    // An uncolored cell paints with the color of scn.
+    try testing.expectEqual([3]f32{ 0, 0, 1 }, l.items[4].paint.rgb);
+    try testing.expectEqual(@as(u32, 3), l.items[5].kind.pattern);
+    // The group: the opacity and the blend mode of the Do, and none inside.
+    const g = l.groups[3];
+    try testing.expectEqual(GroupKind.transparency, g.kind);
+    try testing.expect(g.isolated and !g.knockout);
+    try testing.expectEqual(@as(f32, 0.5), g.alpha);
+    try testing.expectEqual(@as(u8, 1), g.blend);
+    try testing.expectEqual(@as(u32, 4), l.items[6].group);
+    try testing.expectEqual(@as(f32, 1), l.items[6].paint.alpha);
+    try testing.expectEqual(@as(u8, 0), l.items[6].paint.blend);
+    // The same mask again is the same group, and the same uncolored
+    // pattern with the same color is the same cell.
+    try testing.expectEqual(@as(u32, 1), l.items[7].smask);
+    try testing.expectEqual(@as(u32, 3), l.items[8].kind.pattern);
 }
