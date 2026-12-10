@@ -9,6 +9,11 @@
 //!
 //! The client offers the groups, the suites, and the signature schemes
 //! of `Options`, a key share for each group of `key_shares`, and ALPN.
+//! By default it offers the hybrid post-quantum group X25519MLKEM768
+//! first, then X25519, P-384, and P-256 last (ztcl#2171). It sends a key
+//! share for X25519MLKEM768 and one for X25519, so that a server with no
+//! post-quantum group needs no HelloRetryRequest. Each share has its own
+//! X25519 scalar.
 //! It handles one HelloRetryRequest. It checks the chain and the host
 //! name with `chain.verify`, the CertificateVerify with `crypto.verify`,
 //! and the Finished with `std.crypto.timing_safe.eql`. A request for a
@@ -105,9 +110,9 @@ pub const Options = struct {
     /// the server in `leaf_raw`, for `ztcl::tls status`.
     leaf_alloc: ?std.mem.Allocator = null,
     suites: []const Suite = &default_suites,
-    groups: []const Group = &.{ .x25519, .secp256r1, .secp384r1 },
+    groups: []const Group = &.{ .x25519_ml_kem768, .x25519, .secp384r1, .secp256r1 },
     /// The groups of the first key shares, a subset of `groups`.
-    key_shares: []const Group = &.{.x25519},
+    key_shares: []const Group = &.{ .x25519_ml_kem768, .x25519 },
     schemes: []const Scheme = &default_schemes,
     layout: []const HelloExt = &default_layout,
     compat: bool = true,
@@ -123,6 +128,8 @@ pub const Entropy = struct {
     x25519: [32]u8,
     p256: [32]u8,
     p384: [48]u8,
+    /// The ML-KEM-768 seed and the X25519 scalar of X25519MLKEM768.
+    hybrid: [96]u8,
 
     pub fn fill(io: std.Io) Entropy {
         var e: Entropy = undefined;
@@ -216,7 +223,7 @@ pub const Client = struct {
     kind: Kind = .sha256,
     transcript: Transcript = .none,
     /// The first ClientHello, kept to the ServerHello.
-    ch1: [2048]u8 = undefined,
+    ch1: [4096]u8 = undefined,
     ch1_len: usize = 0,
     cookie: [512]u8 = undefined,
     cookie_len: usize = 0,
@@ -268,6 +275,7 @@ pub const Client = struct {
             .x25519 => &c.ent.x25519,
             .secp256r1 => &c.ent.p256,
             .secp384r1 => &c.ent.p384,
+            .x25519_ml_kem768 => &c.ent.hybrid,
             _ => "",
         };
     }
@@ -336,7 +344,7 @@ pub const Client = struct {
                 try b.begin(2);
                 const list: []const Group = if (only) |g| &.{g} else c.opts.key_shares;
                 for (list) |g| {
-                    var pk: [97]u8 = undefined;
+                    var pk: [tcrypto.max_share]u8 = undefined;
                     const p = tcrypto.publicKey(g, c.privateOf(g), &pk) catch continue;
                     try b.int(u16, @backingInt(g));
                     try b.vec(2, p);
@@ -616,7 +624,7 @@ pub const Client = struct {
                 c.cookie_len = ck.len;
             }
             c.transcript.add(m);
-            var buf: [2048]u8 = undefined;
+            var buf: [4096]u8 = undefined;
             const ch2 = try c.buildHello(&buf, g);
             c.transcript.add(ch2);
             try c.sendCcs(w);

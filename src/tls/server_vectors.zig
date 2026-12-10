@@ -275,7 +275,9 @@ const roots = @import("roots.zig");
 /// key and a self-signed certificate of `testdata/server/`. The leaf is
 /// not a CA, so the client skips the chain check. It still checks the
 /// CertificateVerify with the key of the leaf.
-fn loopback(a: std.mem.Allocator, pem_text: []const u8, suite: record.Suite, server_groups: []const tcrypto.Group, alpn: bool) !void {
+/// Runs a handshake and data both ways. Gives the group of the
+/// HelloRetryRequest, or null with no HelloRetryRequest.
+fn loopback(a: std.mem.Allocator, pem_text: []const u8, suite: record.Suite, server_groups: []const tcrypto.Group, alpn: bool) !?tcrypto.Group {
     var it = pem.Iterator.init(pem_text);
     const cert = (try it.next(a)).?;
     const key = try pem.privateKey((try it.next(a)).?);
@@ -343,6 +345,7 @@ fn loopback(a: std.mem.Allocator, pem_text: []const u8, suite: record.Suite, ser
         try std.testing.expectEqualStrings("http/1.1", s.protocol().?);
     }
     try std.testing.expectEqualStrings("localhost.test", s.serverName().?);
+    return c.hrr_group;
 }
 
 test "the client of client.zig and the server, for each key, suite, and group" {
@@ -351,10 +354,20 @@ test "the client of client.zig and the server, for each key, suite, and group" {
     const a = arena.allocator();
     const keys = [_][]const u8{ @embedFile("testdata/server/p256.pem"), @embedFile("testdata/server/p384.pem"), @embedFile("testdata/server/ed25519.pem") };
     for (keys) |k| {
-        for (client.default_suites) |suite| try loopback(a, k, suite, &.{.x25519}, false);
+        for (client.default_suites) |suite| try std.testing.expectEqual(null, try loopback(a, k, suite, &.{.x25519}, false));
     }
-    // The client sends an X25519 share only, so P-256 and P-384 need a
-    // HelloRetryRequest.
-    try loopback(a, keys[0], .aes_128_gcm_sha256, &.{.secp256r1}, false);
-    try loopback(a, keys[0], .aes_256_gcm_sha384, &.{.secp384r1}, true);
+    // The client sends shares for X25519MLKEM768 and X25519 only, so
+    // P-256 and P-384 need a HelloRetryRequest.
+    try std.testing.expectEqual(.secp256r1, try loopback(a, keys[0], .aes_128_gcm_sha256, &.{.secp256r1}, false));
+    try std.testing.expectEqual(.secp384r1, try loopback(a, keys[0], .aes_256_gcm_sha384, &.{.secp384r1}, true));
+}
+
+test "the client and the server agree on X25519MLKEM768 with no HelloRetryRequest" {
+    var arena: std.heap.ArenaAllocator = .init(std.testing.allocator);
+    defer arena.deinit();
+    const a = arena.allocator();
+    const keys = [_][]const u8{ @embedFile("testdata/server/p256.pem"), @embedFile("testdata/server/ed25519.pem") };
+    for (keys) |k| {
+        for (client.default_suites) |suite| try std.testing.expectEqual(null, try loopback(a, k, suite, &.{ .x25519_ml_kem768, .x25519 }, false));
+    }
 }
