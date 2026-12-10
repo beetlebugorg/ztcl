@@ -14,7 +14,7 @@ plan ──┬── build-linux-GROUP (one job each) ───────┬�
        │                                           ├── wasm, wasm-aot, wasm-point, wasi, device-examples, wasm-engine
        │                                           └── suite-full, suite-9 (full run)
        ├── build-macos (one job for each config) ── cext-macos, wasm-point-macos, jit-macos (full run)
-       ├── modmap, check-targets, android, ios, jit-arm64-linux (each compiles for itself)
+       ├── modmap, check-targets, android, ios, jit-arm64-linux, html (each compiles for itself)
        └── test-full, build-native-full (full run on macOS and Windows; each compiles for itself)
 linux-ok: each Linux job.  run-time: each job.  report: each job (main only).
 ```
@@ -75,6 +75,7 @@ The jobs that compile for themselves, and the reason:
 | `sqlite` (its check) | The check fetches and compiles the package with a new cache. |
 | `build-native` (`tests/strip.tcl`) | A stripped program is a build of the runtime with the features of one script. |
 | `modmap` | It compiles only the small tool `tools/build/modmap.zig`. |
+| `html` | The HTML parser of `src/html/` is a Zig module of its own that imports only std. `zig build html-test` compiles it and the runner of `tests/html5lib/` in a few seconds, so a change of the parser runs this job alone. |
 | `wasm-engine` (`tests/wasm/run.tcl`) | It compiles one small WASI program with `zig build-exe`. |
 | `test-full`, `build-native-full`, `jit-macos` | They run only in a full run, and `test-full` and `build-native-full` are the only jobs of their system. |
 

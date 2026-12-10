@@ -47,7 +47,7 @@ namespace eval dev::check {
     # build job gives them to the step compile (build.zig), which
     # compiles them and runs no test.
     variable runSteps {
-        test run jit-probe jit-fuzz markdown-spec markdown-fuzz proc-fuzz
+        test run jit-probe jit-fuzz markdown-spec markdown-fuzz proc-fuzz html-test
         x509-fuzz virtio-fuzz dns-fuzz tls-wycheproof tls-x509-test
         image-sample point-wasm-fuzz wasm-spec wasm-fuzz witgen
         test-cext-native wasi-spike wasi-bindings wasi-component
@@ -101,6 +101,7 @@ namespace eval dev::check {
     job fuzz           {full {linux fz {proc-fuzz x509-fuzz virtio-fuzz dns-fuzz}}
                         tls {linux safe {tls-wycheproof tls-x509-test} linux debug {install tls-interop}}} {{Test (ubuntu-latest)}}
     job sqlite         {sqlite {linux debug install}} {}
+    job html           {html {}} {}
     job doc-examples   {doc_examples {linux debug install}} {{Doc examples 0} {Doc examples 1}}
     job docs           {docs {linux debug install} test {linux debug install}} {docs}
     job site           {site {linux debug install linux safe install linux web {wasm wasm-threads wasm-shell wasm-host}}
