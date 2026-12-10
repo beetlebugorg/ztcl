@@ -56,7 +56,7 @@ fn cextCmd(it: *ztcl.Interp, argv: []const Value, _: ?*ztcl.interp.Cmd) ztcl.int
     const t: *const Target = @ptrCast(@alignCast(self.ctx.?));
     const args = try it.alloc().alloc(Arg, argv.len);
     for (argv, args) |v, *a| a.* = try zside.argOf(it, v);
-    const code = glue.call(t.pkg, t.id, argv.len, args.ptr, it.precision);
+    const code = glue.call(t.pkg, t.id, argv.len, args.ptr, ztcl.trace.currentPrecision(it));
     return zside.resultOf(it, code, try zside.valueOf(it, reply));
 }
 

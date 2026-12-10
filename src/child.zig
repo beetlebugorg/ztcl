@@ -98,7 +98,7 @@ pub fn leave(from: *Interp, to: *Interp, s: Saved) void {
     to.mem_limit = s.limit;
     to.gc_scope = s.scope;
     to.heap.roots_ctx = from;
-    value.precision = from.precision;
+    value.precision = @import("trace.zig").currentPrecision(from);
     to.active -= 1;
     if (to.active == 0) to.cmd_saved = to.cmd_base -| real;
     limit.apply(from, real);
