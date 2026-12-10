@@ -10789,7 +10789,7 @@ cmdAH.test	cmdAH-18.5	skip	skip	platform	win
 cmdAH.test	cmdAH-18.6	pass	pass		
 cmdAH.test	cmdAH-19.1	pass	pass		
 cmdAH.test	cmdAH-19.10	pass	pass		
-cmdAH.test	cmdAH-19.11	fail	fail	bug	code 0/0,2: 1 \| want: 0
+cmdAH.test	cmdAH-19.11	pass	pass		
 cmdAH.test	cmdAH-19.12	pass	pass		
 cmdAH.test	cmdAH-19.2	pass	pass		
 cmdAH.test	cmdAH-19.3	pass	pass		
@@ -10843,8 +10843,8 @@ cmdAH.test	cmdAH-24.13	pass	pass
 cmdAH.test	cmdAH-24.14	skip	skip	platform	win
 cmdAH.test	cmdAH-24.14.1	skip	skip	platform	win
 cmdAH.test	cmdAH-24.2	pass	pass		
-cmdAH.test	cmdAH-24.20.1	pass	pass		
-cmdAH.test	cmdAH-24.20.2	pass	pass		
+cmdAH.test	cmdAH-24.20.1	skip	skip	platform	filetime64bit
+cmdAH.test	cmdAH-24.20.2	skip	skip	platform	filetime64bit
 cmdAH.test	cmdAH-24.3	pass	pass		
 cmdAH.test	cmdAH-24.4	pass	pass		
 cmdAH.test	cmdAH-24.5	pass	pass		
@@ -10900,9 +10900,9 @@ cmdAH.test	cmdAH-30.6	pass	pass
 cmdAH.test	cmdAH-30.7	pass	pass		
 cmdAH.test	cmdAH-30.8	pass	pass		
 cmdAH.test	cmdAH-31.1	pass	pass		
-cmdAH.test	cmdAH-31.10	fail	fail	bug	code 1/0,2: can not find channel named "file27" \| want: 
-cmdAH.test	cmdAH-31.11	fail	fail	bug	code 1/0,2: invalid command name "file" \| want: {} file27
-cmdAH.test	cmdAH-31.12	fail	fail	bug	code 1/0,2: invalid command name "file" \| want: file27 stdout
+cmdAH.test	cmdAH-31.10	fail	fail	bug	code 1/0,2: can not find channel named "file25" \| want: 
+cmdAH.test	cmdAH-31.11	fail	fail	bug	code 1/0,2: invalid command name "file" \| want: {} file25
+cmdAH.test	cmdAH-31.12	fail	fail	bug	code 1/0,2: invalid command name "file" \| want: file25 stdout
 cmdAH.test	cmdAH-31.13	fail	fail	bug	code 1/0,2: invalid command name "close" \| want: stdout
 cmdAH.test	cmdAH-31.2	pass	pass		
 cmdAH.test	cmdAH-31.3	pass	pass		
@@ -10910,8 +10910,8 @@ cmdAH.test	cmdAH-31.4	pass	pass
 cmdAH.test	cmdAH-31.5	pass	pass		
 cmdAH.test	cmdAH-31.6	fail	fail	bug	code 1/0,2: invalid command name "file" \| want: 
 cmdAH.test	cmdAH-31.7	pass	pass		
-cmdAH.test	cmdAH-31.8	fail	fail	bug	code 1/0,2: invalid command name "file" \| want: file27 file27
-cmdAH.test	cmdAH-31.9	fail	fail	bug	code 1/0,2: invalid command name "file" \| want: file27 stdout
+cmdAH.test	cmdAH-31.8	fail	fail	bug	code 1/0,2: invalid command name "file" \| want: file25 file25
+cmdAH.test	cmdAH-31.9	fail	fail	bug	code 1/0,2: invalid command name "file" \| want: file25 stdout
 cmdAH.test	cmdAH-32.1	pass	pass		
 cmdAH.test	cmdAH-32.2	pass	pass		
 cmdAH.test	cmdAH-32.3	pass	pass		
@@ -12268,16 +12268,16 @@ encoding.test	encoding-bug-183a1adcc0-5	skip	skip	internals	testencoding
 env.test	env-1.1	fail	fail	design	code 1/0,2: can't read "env(test)": no such element in array \| want: garbage
 env.test	env-1.2	pass	pass		
 env.test	env-1.3	fail	fail	bug	code 0/0,2: 0 \| want: 1
-env.test	env-2.1	fail	fail	bug	code 0/0,2: HOME=/tmp/ztcl-suite-13223/28 PWD=/tmp/ztcl-suite-13223/28 \| want: 
-env.test	env-2.2	fail	fail	bug	code 0/0,2: HOME=/tmp/ztcl-suite-13223/28 PWD=/tmp/ztcl-suite-13223/28 \| want: NAME1=test string
-env.test	env-2.3	fail	fail	bug	code 0/0,2: HOME=/tmp/ztcl-suite-13223/28 PWD=/tmp/ztcl-suite-13223/28 \| want: NAME1=test string NAME2=more
-env.test	env-2.4	fail	fail	bug	code 0/0,2: HOME=/tmp/ztcl-suite-13223/28 PWD=/tmp/ztcl-suite-13223/28 \| want: NAME1=test string NAME2=more XYZZY=garbage
+env.test	env-2.1	fail	fail	bug	code 0/0,2: HOME=/tmp/ztcl-suite-2421073/28 PWD=/tmp/ztcl-suite-2421073/28 SHLVL=0 \| want: 
+env.test	env-2.2	fail	fail	bug	code 0/0,2: HOME=/tmp/ztcl-suite-2421073/28 PWD=/tmp/ztcl-suite-2421073/28 SHLVL=0 \| want: NAME1=test string
+env.test	env-2.3	fail	fail	bug	code 0/0,2: HOME=/tmp/ztcl-suite-2421073/28 PWD=/tmp/ztcl-suite-2421073/28 SHLVL=0 \| want: NAME1=test string NAME2=more
+env.test	env-2.4	fail	fail	bug	code 0/0,2: HOME=/tmp/ztcl-suite-2421073/28 PWD=/tmp/ztcl-suite-2421073/28 SHLVL=0 \| want: NAME1=test string NAME2=more XYZZY=garbage
 env.test	env-2.5	skip	skip	platform	win
-env.test	env-3.1	fail	fail	bug	code 0/0,2: HOME=/tmp/ztcl-suite-13223/28 PWD=/tmp/ztcl-suite-13223/28 \| want: NAME1=test string NAME2=new value XYZZY=garbage
-env.test	env-4.1	fail	fail	bug	code 0/0,2: HOME=/tmp/ztcl-suite-13223/28 PWD=/tmp/ztcl-suite-13223/28 \| want: NAME1=test string XYZZY=garbage
-env.test	env-4.3	fail	fail	bug	code 0/0,2: HOME=/tmp/ztcl-suite-13223/28 PWD=/tmp/ztcl-suite-13223/28 \| want: \u00a7=\u00b6
-env.test	env-4.4	fail	fail	bug	code 0/0,2: HOME=/tmp/ztcl-suite-13223/28 PWD=/tmp/ztcl-suite-13223/28 \| want: \u00a7=\u00a7
-env.test	env-4.5	fail	fail	bug	code 0/0,2: HOME=/tmp/ztcl-suite-13223/28 PWD=/tmp/ztcl-suite-13223/28 \| want: \u00b6=\u00a7
+env.test	env-3.1	fail	fail	bug	code 0/0,2: HOME=/tmp/ztcl-suite-2421073/28 PWD=/tmp/ztcl-suite-2421073/28 SHLVL=0 \| want: NAME1=test string NAME2=new value XYZZY=garbage
+env.test	env-4.1	fail	fail	bug	code 0/0,2: HOME=/tmp/ztcl-suite-2421073/28 PWD=/tmp/ztcl-suite-2421073/28 SHLVL=0 \| want: NAME1=test string XYZZY=garbage
+env.test	env-4.3	fail	fail	bug	code 0/0,2: HOME=/tmp/ztcl-suite-2421073/28 PWD=/tmp/ztcl-suite-2421073/28 SHLVL=0 \| want: \u00a7=\u00b6
+env.test	env-4.4	fail	fail	bug	code 0/0,2: HOME=/tmp/ztcl-suite-2421073/28 PWD=/tmp/ztcl-suite-2421073/28 SHLVL=0 \| want: \u00a7=\u00a7
+env.test	env-4.5	fail	fail	bug	code 0/0,2: HOME=/tmp/ztcl-suite-2421073/28 PWD=/tmp/ztcl-suite-2421073/28 SHLVL=0 \| want: \u00b6=\u00a7
 env.test	env-5.0	pass	pass		
 env.test	env-5.1	pass	pass		
 env.test	env-5.2	pass	pass		
@@ -27619,7 +27619,7 @@ fCmd.test	fCmd-12.4	pass	pass
 fCmd.test	fCmd-12.5	pass	pass		
 fCmd.test	fCmd-12.6	pass	pass		
 fCmd.test	fCmd-12.7	pass	pass		
-fCmd.test	fCmd-12.8	fail	fail	bug	code 0/0,2: 0 \| want: 1
+fCmd.test	fCmd-12.8	pass	pass		
 fCmd.test	fCmd-12.9	pass	pass		
 fCmd.test	fCmd-13.1	pass	pass		
 fCmd.test	fCmd-13.2	pass	pass		
@@ -27637,7 +27637,7 @@ fCmd.test	fCmd-14.4	pass	pass
 fCmd.test	fCmd-14.5	pass	pass		
 fCmd.test	fCmd-14.6	pass	pass		
 fCmd.test	fCmd-14.7	pass	pass		
-fCmd.test	fCmd-14.8	fail	fail	bug	code 0/0,2: 0 \| want: 1
+fCmd.test	fCmd-14.8	pass	pass		
 fCmd.test	fCmd-15.1	pass	pass		
 fCmd.test	fCmd-15.2	pass	pass		
 fCmd.test	fCmd-15.3	pass	pass		
@@ -27656,8 +27656,8 @@ fCmd.test	fCmd-16.5	pass	pass
 fCmd.test	fCmd-16.6	pass	pass		
 fCmd.test	fCmd-16.7	pass	pass		
 fCmd.test	fCmd-16.8	pass	pass		
-fCmd.test	fCmd-16.9	fail	fail	bug	code 0/0,2: 0 \| want: 1
-fCmd.test	fCmd-17.1	fail	fail	bug	code 0/0,2: 0 \| want: 1
+fCmd.test	fCmd-16.9	pass	pass		
+fCmd.test	fCmd-17.1	pass	pass		
 fCmd.test	fCmd-17.2	pass	pass		
 fCmd.test	fCmd-17.3	pass	pass		
 fCmd.test	fCmd-18.1	pass	pass		
@@ -27677,10 +27677,10 @@ fCmd.test	fCmd-18.7	pass	pass
 fCmd.test	fCmd-18.8	skip	skip	tcl	notNetworkFilesystem
 fCmd.test	fCmd-18.9	pass	pass		
 fCmd.test	fCmd-19.1	pass	pass		
-fCmd.test	fCmd-19.2	fail	fail	bug	code 0/0,2: 0 \| want: 1
+fCmd.test	fCmd-19.2	pass	pass		
 fCmd.test	fCmd-19.3	pass	pass		
 fCmd.test	fCmd-2.1	pass	pass		
-fCmd.test	fCmd-20.1	fail	fail	bug	cleanup: could not set permissions for file "tfa/a": no such file or directory
+fCmd.test	fCmd-20.1	pass	pass		
 fCmd.test	fCmd-20.2	pass	pass		
 fCmd.test	fCmd-21.1	pass	pass		
 fCmd.test	fCmd-21.10	pass	pass		
@@ -27763,7 +27763,7 @@ fCmd.test	fCmd-4.1	pass	pass
 fCmd.test	fCmd-4.10	pass	pass		
 fCmd.test	fCmd-4.11	skip	skip	internals	testchmod
 fCmd.test	fCmd-4.13	pass	pass		
-fCmd.test	fCmd-4.14	fail	fail	bug	code 0/1:  \| want: can't create directory "foo/tf1": permission denied
+fCmd.test	fCmd-4.14	pass	pass		
 fCmd.test	fCmd-4.16	pass	pass		
 fCmd.test	fCmd-4.2	pass	pass		
 fCmd.test	fCmd-4.3	pass	pass		
@@ -27801,14 +27801,14 @@ fCmd.test	fCmd-6.20	skip	skip	platform	win
 fCmd.test	fCmd-6.21	pass	pass		
 fCmd.test	fCmd-6.22	pass	pass		
 fCmd.test	fCmd-6.23	skip	skip	platform	xdev
-fCmd.test	fCmd-6.24	fail	fail	bug	code 0/1:  \| want: error copying "~/td1": permission denied
-fCmd.test	fCmd-6.25	fail	fail	bug	code 0/1:  \| want: error copying "td2" to "~/td1/td2": permission denied
-fCmd.test	fCmd-6.26	fail	fail	bug	code 0/1:  \| want: error copying "~/td1" to "td1": "/root/td1/td2": permission denied
+fCmd.test	fCmd-6.24	pass	pass		
+fCmd.test	fCmd-6.25	fail	fail	message	code 1/1: can't create directory "td2": permission denied \| want: error copying "td2" to "~/td1/td2": permission denied
+fCmd.test	fCmd-6.26	fail	fail	message	code 1/1: error copying "~/td1": permission denied \| want: error copying "~/td1" to "td1": "/home/jcollins/td1/td2": permission denied
 fCmd.test	fCmd-6.27	skip	skip	platform	xdev
 fCmd.test	fCmd-6.28	skip	skip	platform	xdev
 fCmd.test	fCmd-6.29	skip	skip	platform	xdev
 fCmd.test	fCmd-6.3	pass	pass		
-fCmd.test	fCmd-6.30	fail	fail	bug	code 0/1:  \| want: *: permission denied
+fCmd.test	fCmd-6.30	pass	pass		
 fCmd.test	fCmd-6.31	skip	skip	platform	xdev
 fCmd.test	fCmd-6.32	pass	pass		
 fCmd.test	fCmd-6.4	pass	pass		
@@ -27820,9 +27820,10 @@ fCmd.test	fCmd-7.2	pass	pass
 fCmd.test	fCmd-7.3	pass	pass		
 fCmd.test	fCmd-7.4	pass	pass		
 fCmd.test	fCmd-7.5	pass	pass		
-fCmd.test	fCmd-8.2	fail	fail	bug	code 1/0,2: user "root" doesn't exist \| want: 0
+fCmd.test	fCmd-8.1	skip	skip	tcl	knownBug
+fCmd.test	fCmd-8.2	pass	pass		
 fCmd.test	fCmd-8.3	pass	pass		
-fCmd.test	fCmd-9.1	fail	fail	bug	code 0/1:  \| want: error renaming "td1" to "td2/td1": permission denied
+fCmd.test	fCmd-9.1	pass	pass		
 fCmd.test	fCmd-9.10	skip	skip	internals	testchmod
 fCmd.test	fCmd-9.11	skip	skip	internals	testchmod
 fCmd.test	fCmd-9.12	skip	skip	internals	testchmod
@@ -27884,7 +27885,7 @@ fileName.test	filename-11.1	pass	pass
 fileName.test	filename-11.10	skip	skip	internals	testsetplatform
 fileName.test	filename-11.11	skip	skip	internals	testsetplatform
 fileName.test	filename-11.12	skip	skip	internals	testsetplatform
-fileName.test	filename-11.13	fail	fail	bug	code 1/0,2: no files matched glob pattern "~" \| want: /root
+fileName.test	filename-11.13	fail	fail	bug	code 1/0,2: no files matched glob pattern "~" \| want: /home/jcollins
 fileName.test	filename-11.14	pass	pass		
 fileName.test	filename-11.15	pass	pass		
 fileName.test	filename-11.16	pass	pass		
@@ -40417,13 +40418,13 @@ safe.test	safe-14.1	fail	fail	feature	code 1/0,2: invalid command name "::tcl::t
 safe.test	safe-15.1	fail	fail	feature	code 1/0,2: invalid command name "tcl::file::split" \| want: 1 {a b c} 1 {a b c} 1 {invalid command name "file"} 1 0 {a b c} 1 {not allowed to invoke subcommand isdirectory of file}
 safe.test	safe-15.2	fail	fail	feature	code 1/0,2: invalid command name "tcl::file::split" \| want: 1 {a b c} 1 {a b c} 1 {invalid command name "file"} 1 0 {a b c} 1 {not allowed to invoke subcommand isdirectory of file     while execut...
 safe.test	safe-16.1	pass	pass		
-safe.test	safe-16.2	fail	fail	feature	code 0/0,2: ./~ \| want: ./~USER
+safe.test	safe-16.2	pass	pass		
 safe.test	safe-16.3	pass	pass		
 safe.test	safe-16.4	pass	pass		
 safe.test	safe-16.5	pass	pass		
 safe.test	safe-16.6	pass	pass		
-safe.test	safe-16.7	fail	fail	feature	code 0/0,2: ~ \| want: ~USER
-safe.test	safe-16.8	fail	fail	feature	code 0/0,2: ~ \| want: ~USER
+safe.test	safe-16.7	pass	pass		
+safe.test	safe-16.8	pass	pass		
 safe.test	safe-2.1	skip	skip	tcl	emptyTest
 safe.test	safe-2.2	pass	pass		
 safe.test	safe-2.3	fail	fail	feature	code 0/0,2:  \| want: ::tcl::mathfunc::max ::tcl::mathfunc::min clock
@@ -40877,10 +40878,10 @@ set.test	set-4.6	pass	pass
 set.test	set-5.1	skip	skip	internals	testset2
 set.test	set-5.2	pass	pass		
 socket.test	socket-14.0.0	pass	pass		
-socket.test	socket-14.0.1	skip	skip	platform	supported_inet6
+socket.test	socket-14.0.1	skip	skip	platform	localhost_v6
 socket.test	socket-14.1	pass	pass		
 socket.test	socket-14.10.0	pass	pass		
-socket.test	socket-14.10.1	skip	skip	platform	supported_inet6
+socket.test	socket-14.10.1	skip	skip	platform	localhost_v6
 socket.test	socket-14.11.0	fail	fail	bug	code 0/1:  \| want: socket is not connected
 socket.test	socket-14.11.1	skip	skip	tcl	nonPortable
 socket.test	socket-14.12	pass	pass		
@@ -40891,28 +40892,28 @@ socket.test	socket-14.16	skip	skip	platform	localhost_v6
 socket.test	socket-14.17	skip	skip	platform	localhost_v6
 socket.test	socket-14.18	pass	pass		
 socket.test	socket-14.2	pass	pass		
-socket.test	socket-14.3	skip	skip	platform	supported_inet6
+socket.test	socket-14.3	skip	skip	platform	localhost_v6
 socket.test	socket-14.4	pass	pass		
 socket.test	socket-14.5	fail	fail	message	code 1/1: couldn't open socket: the network policy does not allow the address "192.0.2.42" \| want: couldn't open socket: cannot assign requested address
 socket.test	socket-14.6.0	pass	pass		
-socket.test	socket-14.6.1	skip	skip	platform	supported_inet6
+socket.test	socket-14.6.1	skip	skip	platform	localhost_v6
 socket.test	socket-14.7.0	pass	pass		
-socket.test	socket-14.7.1	skip	skip	platform	supported_inet6
+socket.test	socket-14.7.1	skip	skip	platform	localhost_v6
 socket.test	socket-14.7.2	pass	pass		
 socket.test	socket-14.8.0	fail	fail	bug	code 0/0,2:  \| want: ok
-socket.test	socket-14.8.1	skip	skip	platform	supported_inet6
+socket.test	socket-14.8.1	skip	skip	platform	localhost_v6
 socket.test	socket-14.8.2	fail	fail	bug	code 0/0,2: {} {connection refused} {} \| want: {error reading "sock*": socket is not connected} {connection refused} {}
 socket.test	socket-14.9.0	pass	pass		
-socket.test	socket-14.9.1	skip	skip	platform	supported_inet6
+socket.test	socket-14.9.1	skip	skip	platform	localhost_v6
 socket.test	socket-15.1.0	pass	pass		
 socket.test	socket-15.1.1	pass	pass		
-socket.test	socket-15.1.2	skip	skip	platform	supported_inet6
+socket.test	socket-15.1.2	pass	pass		
 socket.test	socket-15.1.3	pass	pass		
 socket.test	socket-15.1.4	pass	pass		
-socket.test	socket-15.1.5	skip	skip	platform	supported_inet6
-socket.test	socket-15.1.6	skip	skip	platform	supported_inet6
-socket.test	socket-15.1.7	skip	skip	platform	supported_inet6
-socket.test	socket-15.1.8	skip	skip	platform	supported_inet6
+socket.test	socket-15.1.5	pass	pass		
+socket.test	socket-15.1.6	fail	fail	bug	code 0/1: sock2842 \| want: couldn't open socket: connection refused
+socket.test	socket-15.1.7	pass	pass		
+socket.test	socket-15.1.8	pass	pass		
 socket.test	socket_inet-1.1	pass	pass		
 socket.test	socket_inet-1.10	pass	pass		
 socket.test	socket_inet-1.11	pass	pass		
@@ -40966,9 +40967,9 @@ socket.test	socket_inet-3.1	pass	pass
 socket.test	socket_inet-3.2	pass	pass		
 socket.test	socket_inet-4.1	pass	pass		
 socket.test	socket_inet-4.2	pass	pass		
-socket.test	socket_inet-5.1	fail	fail	bug	code 2/0,2: htons problem, should be disallowed, are you running as SU? \| want: couldn't open socket: not owner
+socket.test	socket_inet-5.1	pass	pass		
 socket.test	socket_inet-5.2	pass	pass		
-socket.test	socket_inet-5.3	fail	fail	bug	code 2/0,2: htons problem, should be disallowed, are you running as SU? \| want: couldn't open socket: not owner
+socket.test	socket_inet-5.3	pass	pass		
 socket.test	socket_inet-6.1	pass	pass		
 socket.test	socket_inet-6.2	pass	pass		
 socket.test	socket_inet-6.3	pass	pass		
@@ -40982,6 +40983,75 @@ socket.test	socket_inet-8.1	pass	pass
 socket.test	socket_inet-9.1	pass	pass		
 socket.test	socket_inet-9.2	pass	pass		
 socket.test	socket_inet-9.3	pass	pass		
+socket.test	socket_inet6-1.1	pass	pass		
+socket.test	socket_inet6-1.10	pass	pass		
+socket.test	socket_inet6-1.11	pass	pass		
+socket.test	socket_inet6-1.12	pass	pass		
+socket.test	socket_inet6-1.13	pass	pass		
+socket.test	socket_inet6-1.14	pass	pass		
+socket.test	socket_inet6-1.2	pass	pass		
+socket.test	socket_inet6-1.3	pass	pass		
+socket.test	socket_inet6-1.4	pass	pass		
+socket.test	socket_inet6-1.5	pass	pass		
+socket.test	socket_inet6-1.6	pass	pass		
+socket.test	socket_inet6-1.7	pass	pass		
+socket.test	socket_inet6-1.8	pass	pass		
+socket.test	socket_inet6-1.9	pass	pass		
+socket.test	socket_inet6-10.1	pass	pass		
+socket.test	socket_inet6-11.1	pass	pass		
+socket.test	socket_inet6-11.10	pass	pass		
+socket.test	socket_inet6-11.11	pass	pass		
+socket.test	socket_inet6-11.12	pass	pass		
+socket.test	socket_inet6-11.13	pass	pass		
+socket.test	socket_inet6-11.2	pass	pass		
+socket.test	socket_inet6-11.3	pass	pass		
+socket.test	socket_inet6-11.4	pass	pass		
+socket.test	socket_inet6-11.5	pass	pass		
+socket.test	socket_inet6-11.6	pass	pass		
+socket.test	socket_inet6-11.7	pass	pass		
+socket.test	socket_inet6-11.8	pass	pass		
+socket.test	socket_inet6-11.9	pass	pass		
+socket.test	socket_inet6-12.1	pass	pass		
+socket.test	socket_inet6-12.2	pass	pass		
+socket.test	socket_inet6-12.3	pass	pass		
+socket.test	socket_inet6-13.1	pass	pass		
+socket.test	socket_inet6-13.2.cl1	pass	pass		
+socket.test	socket_inet6-13.2.cl2	pass	pass		
+socket.test	socket_inet6-13.2.tr1	pass	pass		
+socket.test	socket_inet6-13.2.tr2	pass	pass		
+socket.test	socket_inet6-2.1	pass	pass		
+socket.test	socket_inet6-2.10	pass	pass		
+socket.test	socket_inet6-2.11	pass	pass		
+socket.test	socket_inet6-2.12	pass	pass		
+socket.test	socket_inet6-2.13	pass	pass		
+socket.test	socket_inet6-2.2	pass	pass		
+socket.test	socket_inet6-2.3	pass	pass		
+socket.test	socket_inet6-2.4	pass	pass		
+socket.test	socket_inet6-2.5	pass	pass		
+socket.test	socket_inet6-2.6	pass	pass		
+socket.test	socket_inet6-2.7	pass	pass		
+socket.test	socket_inet6-2.8	pass	pass		
+socket.test	socket_inet6-2.9	pass	pass		
+socket.test	socket_inet6-3.1	pass	pass		
+socket.test	socket_inet6-3.2	pass	pass		
+socket.test	socket_inet6-4.1	pass	pass		
+socket.test	socket_inet6-4.2	pass	pass		
+socket.test	socket_inet6-5.1	pass	pass		
+socket.test	socket_inet6-5.2	pass	pass		
+socket.test	socket_inet6-5.3	pass	pass		
+socket.test	socket_inet6-6.1	pass	pass		
+socket.test	socket_inet6-6.2	pass	pass		
+socket.test	socket_inet6-6.3	pass	pass		
+socket.test	socket_inet6-7.1	pass	pass		
+socket.test	socket_inet6-7.2	pass	pass		
+socket.test	socket_inet6-7.3	pass	pass		
+socket.test	socket_inet6-7.4	pass	pass		
+socket.test	socket_inet6-7.5	pass	pass		
+socket.test	socket_inet6-7.6	pass	pass		
+socket.test	socket_inet6-8.1	pass	pass		
+socket.test	socket_inet6-9.1	pass	pass		
+socket.test	socket_inet6-9.2	pass	pass		
+socket.test	socket_inet6-9.3	pass	pass		
 source.test	source-1.1	pass	pass		
 source.test	source-1.2	pass	pass		
 source.test	source-1.3	pass	pass		
@@ -43323,13 +43393,13 @@ trace.test	trace-9.1	pass	pass
 trace.test	trace-9.2	pass	pass		
 trace.test	trace-9.3	pass	pass		
 trace.test	trace-9.4	pass	pass		
-unixFCmd.test	unixFCmd-1.1	fail	fail	bug	code 0/1:  \| want: error renaming "td1/td2/td3": permission denied
+unixFCmd.test	unixFCmd-1.1	pass	pass		
 unixFCmd.test	unixFCmd-1.2	pass	pass		
 unixFCmd.test	unixFCmd-1.3	pass	pass		
 unixFCmd.test	unixFCmd-1.4	skip	skip	tcl	emptyTest
 unixFCmd.test	unixFCmd-1.5	pass	pass		
 unixFCmd.test	unixFCmd-1.6	skip	skip	tcl	emptyTest
-unixFCmd.test	unixFCmd-1.7	fail	fail	bug	code 0/1:  \| want: *: permission denied
+unixFCmd.test	unixFCmd-1.7	pass	pass		
 unixFCmd.test	unixFCmd-1.8	skip	skip	tcl	nonPortable
 unixFCmd.test	unixFCmd-1.9	skip	skip	tcl	nonPortable
 unixFCmd.test	unixFCmd-10.1	skip	skip	tcl	emptyTest
@@ -43337,13 +43407,13 @@ unixFCmd.test	unixFCmd-11.1	skip	skip	tcl	emptyTest
 unixFCmd.test	unixFCmd-12.1	pass	pass		
 unixFCmd.test	unixFCmd-12.2	pass	pass		
 unixFCmd.test	unixFCmd-13.1	pass	pass		
-unixFCmd.test	unixFCmd-13.2	fail	fail	bug	code 0/0,2: 0 \| want: root
+unixFCmd.test	unixFCmd-13.2	fail	fail	bug	code 0/0,2: 1000 \| want: jcollins
 unixFCmd.test	unixFCmd-14.1	pass	pass		
 unixFCmd.test	unixFCmd-14.2	pass	pass		
 unixFCmd.test	unixFCmd-15.1	pass	pass		
-unixFCmd.test	unixFCmd-15.2	fail	fail	message	code 1/1: could not set group for file "foo.test": group "root" does not exist \| want: could not set group for file "foo.test": no such file or directory
-unixFCmd.test	unixFCmd-16.1	fail	fail	bug	code 1/0,2: could not set owner for file "foo.test": user "root" does not exist \| want: {} root
-unixFCmd.test	unixFCmd-16.2	fail	fail	message	code 1/1: could not set owner for file "foo.test": user "root" does not exist \| want: could not set owner for file "foo.test": no such file or directory
+unixFCmd.test	unixFCmd-15.2	fail	fail	message	code 1/1: could not set group for file "foo.test": group "jcollins" does not exist \| want: could not set group for file "foo.test": no such file or directory
+unixFCmd.test	unixFCmd-16.1	fail	fail	bug	code 1/0,2: could not set owner for file "foo.test": user "jcollins" does not exist \| want: {} jcollins
+unixFCmd.test	unixFCmd-16.2	fail	fail	message	code 1/1: could not set owner for file "foo.test": user "jcollins" does not exist \| want: could not set owner for file "foo.test": no such file or directory
 unixFCmd.test	unixFCmd-16.3	pass	pass		
 unixFCmd.test	unixFCmd-17.1	pass	pass		
 unixFCmd.test	unixFCmd-17.11	pass	pass		
@@ -43381,7 +43451,7 @@ unixFile.test	unixFile-1.6	skip	skip	internals	testfindexecutable
 unixFile.test	unixFile-1.7	skip	skip	internals	testfindexecutable
 unixForkEvent.test	unixforkevent-1.1	skip	skip	internals	testfork
 unixInit.test	unixInit-1.1	pass	pass		
-unixInit.test	unixInit-1.2	fail	fail	bug	code 0/0,2: Expected: '127.0.0.1 localhost 44079', Got '' \| want: OK
+unixInit.test	unixInit-1.2	fail	fail	bug	code 0/0,2: Expected: '127.0.0.1 localhost 33987', Got '' \| want: OK
 unixInit.test	unixInit-3.1	pass	pass		
 unixInit.test	unixInit-3.2	fail	fail	bug	code 0/0,2: 1 \| want: 0
 unixInit.test	unixInit-4.1	pass	pass		
@@ -46412,7 +46482,7 @@ var.test	var-5.3	pass	pass
 var.test	var-6.1	pass	pass		
 var.test	var-6.2	pass	pass		
 var.test	var-6.3	pass	pass		
-var.test	var-6.4	pass	pass		
+var.test	var-6.4	fail	fail	bug	code 0/0,2: broken \| want: fixed
 var.test	var-6.5	pass	pass		
 var.test	var-6.6	pass	pass		
 var.test	var-7.1	pass	pass		
@@ -46429,7 +46499,7 @@ var.test	var-7.3	pass	pass
 var.test	var-7.4	pass	pass		
 var.test	var-7.5	pass	pass		
 var.test	var-7.6	pass	pass		
-var.test	var-7.7	fail	fail	bug	code 0/1:  \| want: can't define "sev:::en": parent namespace doesn't exist
+var.test	var-7.7	pass	pass		
 var.test	var-7.8	pass	pass		
 var.test	var-7.9	fail	fail	bug	code 0/0,2: ::test_ns_var2::x 1 0 0 {1 {can't read "test_ns_var2::y": no such variable}} ::test_ns_var2::x 0 0 hello 1 0 {0 {}} ::test_ns_var2::x 0 0 {1 \| want: {::test_ns_var2::x ::test_ns_var2::...
 var.test	var-8.1	pass	pass		
