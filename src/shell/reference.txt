@@ -105,7 +105,7 @@ ex: split "a,b,,c" , => a b {} c
 ex: split ",a," , => {} a {}
 ex: split abc "" => a b c
 ex: split "a b\tc" => a b c
-opt: -grapheme | Splits in grapheme clusters in place of characters.
+opt: -grapheme | ztcl only, since 1.0.0-beta.1: Splits in grapheme clusters in place of characters.
 == string
 syn: string SUBCOMMAND ?ARG ...?
 does: The commands for text: length, search, compare, change, and test.
@@ -114,13 +114,13 @@ ex: string range "buy milk" 4 end => milk
 ex: string length -grapheme "\U1F1FA\U1F1F8 é" => 3
 ex: string equal [string reverse -grapheme "aé"] "éa" => 1
 sub: string length STRING | Gives the count of characters of a string.
-sub: string length -grapheme STRING | Counts grapheme clusters in place of characters.
+sub: string length -grapheme STRING | ztcl only, since 1.0.0-beta.1: Counts grapheme clusters in place of characters.
 sub: string bytelength STRING | Gives the count of bytes of the UTF-8 form of a string.
 sub: string insert STRING INDEX TEXT | Gives a string with text put before the character at an index.
 sub: string index STRING INDEX | Gives the character at an index of a string.
-sub: string index -grapheme STRING INDEX | Counts INDEX in grapheme clusters, and gives a whole cluster.
+sub: string index -grapheme STRING INDEX | ztcl only, since 1.0.0-beta.1: Counts INDEX in grapheme clusters, and gives a whole cluster.
 sub: string range STRING FIRST LAST | Gives the characters of a string from one index to another.
-sub: string range -grapheme STRING FIRST LAST | Counts FIRST and LAST in grapheme clusters.
+sub: string range -grapheme STRING FIRST LAST | ztcl only, since 1.0.0-beta.1: Counts FIRST and LAST in grapheme clusters.
 sub: string first NEEDLE HAYSTACK ?START? | Gives the index of the first match of a substring.
 sub: string last NEEDLE HAYSTACK ?LAST? | Gives the index of the last match of a substring.
 sub: string compare ?-nocase? ?-length N? A B | Compares two strings character by character.
@@ -130,7 +130,7 @@ sub: string map ?-nocase? MAPPING STRING | Replaces each key of a list of keys a
 sub: string repeat STRING COUNT | Gives a string repeated a number of times.
 sub: string replace STRING FIRST LAST ?NEW? | Gives a string with a range of characters replaced by other text.
 sub: string reverse STRING | Gives the characters of a string in the reverse order.
-sub: string reverse -grapheme STRING | Reverses the order of the grapheme clusters, each with its characters in order.
+sub: string reverse -grapheme STRING | ztcl only, since 1.0.0-beta.1: Reverses the order of the grapheme clusters, each with its characters in order.
 sub: string tolower STRING ?FIRST? ?LAST? | Gives a string with its letters in lowercase.
 sub: string toupper STRING ?FIRST? ?LAST? | Gives a string with its letters in uppercase.
 sub: string totitle STRING ?FIRST? ?LAST? | Gives a string with its first character in title case and the rest in lowercase.
@@ -960,6 +960,8 @@ ex: file extension notes.json => .json
 ex: file normalize a/../b/./c => /b/c
 ex: file join notes 2026 a.json => notes/2026/a.json
 sub: file join NAME ?NAME ...? | Joins parts into one path.
+sub: file sync CHANNEL | ztcl only, since 1.0.0-beta.17: Flushes a channel and syncs its file, or syncs a folder.
+sub: file sync -dir PATH | ztcl only, since 1.0.0-beta.17: Syncs the folder PATH in place of a channel.
 sub: file split NAME | Gives the parts of a path as a list.
 sub: file dirname NAME | Gives a path with no last part.
 sub: file tail NAME | Gives the last part of a path.

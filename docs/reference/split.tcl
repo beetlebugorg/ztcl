@@ -39,6 +39,7 @@ command split {
     error {split "a b" " " -bogus} {wrong # args: should be "split string ?splitChars?"} {TCL WRONGARGS}
 
     option -grapheme {
+        ztcl 1.0.0-beta.1
         type flag
         summary {Splits in grapheme clusters in place of characters.}
         description {

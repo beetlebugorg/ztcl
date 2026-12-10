@@ -122,3 +122,21 @@ test "ztcl::file sync errors" {
     try std.testing.expectEqualStrings("{wrong # args: should be \"ztcl::file sync ?-dir? channel\"} {TCL WRONGARGS}", try ev(&it, "catch {ztcl::file sync} m o; list $m [dict get $o -errorcode]"));
     try std.testing.expectEqualStrings("{wrong # args: should be \"ztcl::file sync -dir path\"} {TCL WRONGARGS}", try ev(&it, "catch {ztcl::file sync -dir} m o; list $m [dict get $o -errorcode]"));
 }
+
+test "file sync is the same command, and only the whole word" {
+    var it: tcl.Interp = undefined;
+    var buf: [400]u8 = undefined;
+    const root = try jail(&it, &buf);
+    defer {
+        _ = it.eval("file delete -force /s.txt") catch {};
+        it.deinit();
+        remove(root);
+    }
+    try std.testing.expectEqualStrings("", try ev(&it, "set f [open /s.txt w]; puts -nonewline $f hi; file sync $f"));
+    try std.testing.expectEqualStrings("", try ev(&it, "file sync -dir /"));
+    _ = try ev(&it, "close $f");
+    try std.testing.expectEqualStrings("wrong # args: should be \"file sync ?-dir? channel\"", try ev(&it, "catch {file sync} m; set m"));
+    // A prefix is no abbreviation, and the list of the error has no `sync`.
+    try std.testing.expectEqualStrings("1", try ev(&it, "catch {file syn x}"));
+    try std.testing.expectEqualStrings("-1", try ev(&it, "catch {file bogus} m; string first sync $m"));
+}

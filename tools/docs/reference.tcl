@@ -42,7 +42,7 @@ namespace eval reference {
         system {The system} ztcl {ztcl modules}
     }
     variable MULTI {syn sub opt ex err names diff}
-    variable SINGLE {does cap cost page flags tcl}
+    variable SINGLE {does cap cost page flags tcl ztcl}
     # Variables for the programs that tools/refdoc.tcl starts, each as
     # NAME=value. A program of exec gets only the variables of
     # --exec-env, and on Windows a program with no SystemRoot cannot open

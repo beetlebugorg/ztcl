@@ -103,6 +103,7 @@ A word with a block runs that block with the node of the block as the place of t
 | `choice NAME SUMMARY ?-tcl RELEASE?` | option, argument | One allowed value with its meaning, once for each value. |
 | `dbname TEXT`, `dbclass TEXT` | option | The option database name and class of a widget option. |
 | `tcl RELEASE` | command, subcommand, option | The one Tcl release that has it, such as `9.1`. Its examples run only in that release. |
+| `ztcl VERSION` | command, subcommand, option | The item is not in Tcl, and VERSION is the first release of ztcl that has it, such as `1.0.0-beta.17`. The page, the shell help, and `ztcl doc` show "ztcl only, since VERSION". `refdoc.tcl tables` lists each such item in `docs/extensions.md`. An item has `tcl` or `ztcl`, not both. An extension subcommand is not in the list of the error "must be ..." of its command. |
 | `capability NAME` | command, subcommand | The capability that it needs. |
 | `module NAME` | command | The optional module of the build that has it, such as `sqlite` for `-Dmod-sqlite=true`. `refdoc.tcl check` skips the entry with a runner that has no such command. |
 | `flags LIST` | command, subcommand | The flags of the `ztcl` program for the checks, such as `{--allow clock}`. |
