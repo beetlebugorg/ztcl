@@ -68,9 +68,10 @@ command interp {
             noerrors {A flag has no value to check.}
         }
         option -meter {
+            ztcl 1.0.0-beta.1
             value NAME
             type {meter name}
-            summary {Counts the child in a meter of ztcl::meter.}
+            summary {Counts the child in a named meter.}
             description {The compute units, time, memory, and I/O of the child count in the meter NAME of [ztcl::meter](modules/meter/), which the option makes when it does not exist. It needs the capability `meter`, and with no capability `meter` the option is a bad option. The message of a bad option lists only `-safe` and `--` in each case.}
             example {interp create -meter billing job} job
             example {dict get [ztcl::meter get billing] name} billing

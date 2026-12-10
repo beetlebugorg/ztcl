@@ -2,6 +2,8 @@
 
 `ztcl::file` writes the data of a file to the disk. A script uses it when the order of the writes matters, for example a file that a program renames over an older file, and then the folder of the rename. It needs the capability `file`, and each path stays inside the root folder.
 
+The subcommand `file sync` is the same command. It works for the forms `file sync CHANNEL` and `file sync -dir PATH`, and it is ztcl only: Tcl has no `file sync`. `ztcl::file` stays.
+
 > [!NOTE]
 > `ztcl::file sync CHANNEL` works on Linux, macOS, Windows, and WASI preview 1. `ztcl::file sync -dir PATH` works on Linux, macOS, and WASI preview 1. On Windows `sync -dir` checks the path, then does nothing and gives no error.
 
