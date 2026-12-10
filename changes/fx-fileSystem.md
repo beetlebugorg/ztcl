@@ -1,0 +1,1 @@
+- **Clamped normalize and empty glob part** (fx): `file normalize` keeps `..` above the root at the root, and `glob -dir DIR {{}}` gives DIR with no trailing slash.
