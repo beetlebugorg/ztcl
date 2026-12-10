@@ -1,0 +1,1 @@
+- **`dict get $d a b` reads a dict in text one time**: each level of a path of keys keeps its dict form, as in Tcl. Before, a large inner dict was parsed again at each `dict get`, and `ztcl::train::checkpoint load` of a model of 5M params took 42 s.
