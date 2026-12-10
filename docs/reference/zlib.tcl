@@ -131,7 +131,7 @@ command zlib {
             error {zlib gzip x -header {filename}} {missing value to go with key} NONE
         }
         example {zlib gunzip [zlib gzip hello -level 9]} hello
-        error {zlib gzip x -bogus 1} {bad option "-bogus": must be -header or -level} {TCL LOOKUP INDEX option}
+        error {zlib gzip x -bogus 1} {bad option "-bogus": must be -header or -level} {TCL LOOKUP INDEX option -bogus}
     }
 
     subcommand gunzip {
@@ -152,7 +152,7 @@ command zlib {
             summary {The name of a variable for the dict of the header.}
             description {The variable gets the dict after the data and its checks pass.}
             example {zlib gunzip [zlib gzip hey] -headerVar h; dict get $h size} 3
-            error {zlib gunzip x -bogus h} {bad option "-bogus": must be -headerVar} {TCL LOOKUP INDEX option}
+            error {zlib gunzip x -bogus h} {bad option "-bogus": must be -headerVar} {TCL LOOKUP INDEX option -bogus}
         }
         example {zlib gunzip [zlib gzip hi -header {filename a.txt}] -headerVar h; dict get $h filename} a.txt
         error {zlib gunzip hello} {incorrect header check} {TCL ZLIB DATA}
