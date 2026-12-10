@@ -41,6 +41,19 @@ check bindgen cext {
     zig build bindgen-check
 }
 
+# The tests of the C API and of its Go and Rust bindings, on the library
+# of `zig build embed`: tests/capi/api.c, bindings/go/ztcl/ztcl_test.go,
+# and bindings/rust/ztcl/tests/.
+check bindings cext -needs {cc go cargo} {
+    zig build install embed
+    set inc [shellQuote [file normalize zig-out/include]]
+    set lib [shellQuote [file normalize zig-out/lib]]
+    set bin [shellQuote [file join [tmp capi] api]]
+    sh "cc -Wall -I$inc tests/capi/api.c -L$lib -lztcl-embed -lm -lpthread -o $bin 2>&1 && $bin"
+    sh "CGO_CFLAGS=-I$inc CGO_LDFLAGS=-L$lib go -C bindings/go test ./ztcl 2>&1"
+    sh "ZTCL_LIB_DIR=$lib CARGO_TARGET_DIR=[shellQuote [tmp cargo]] cargo test -q --manifest-path bindings/rust/ztcl/Cargo.toml 2>&1"
+}
+
 # The wasm engine: the fuzzer and the programs of tests/wasm/ in C, Zig,
 # and Go, against wasmtime where it is.
 check wasm-engine cext {

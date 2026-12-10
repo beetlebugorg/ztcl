@@ -1091,6 +1091,18 @@ jobs:
       # C API (src/api/ztcl.zig, tools/bindgen/).
       - name: Check the files of bindgen
         run: zig build bindgen-check
+      # The tests of the C API and of its Go and Rust bindings. The image
+      # of GitHub has Go and rustup; a cloud runner gets them here.
+      - name: Test the C API and its bindings
+        run: |
+          if ! command -v go > /dev/null; then
+            sudo apt-get update -qq && sudo apt-get install -y -qq golang-go > /dev/null
+          fi
+          if ! command -v cargo > /dev/null; then
+            curl -fsSL --retry 5 https://sh.rustup.rs | sh -s -- -y --profile minimal --no-modify-path
+            export PATH="$HOME/.cargo/bin:$PATH"
+          fi
+          ./dev check run -strict bindings
       - name: Build libztcl and compare embedders with libtcl8.6
         run: |
           ulimit -v 6000000
