@@ -612,6 +612,8 @@ fn cmdArray(it: *Interp, argv: []const Value, cmd: ?*Cmd) Error!Value {
                     // look the variable up again for each element.
                     const cur = (try it.findVar(it.frame, name, false)) orelse
                         return it.readFail(.lookup_elem, name, "can't read \"{s}({s})\": no such variable", .{ name, k });
+                    // A trace can unset the array and leave an undefined cell.
+                    if (!cur.exists()) return it.readFail(.lookup_elem, name, "can't read \"{s}({s})\": no such variable", .{ name, k });
                     var failed = false;
                     var v: ?Value = switch (cur.v) {
                         .traced => trace.readOpt(it, cur, name, k) catch |e| blk: {
@@ -637,7 +639,7 @@ fn cmdArray(it: *Interp, argv: []const Value, cmd: ?*Cmd) Error!Value {
                         // ArrayGetCmd in generic/tclVar.c: skip the element while
                         // the variable is still an array, else give the error.
                         if (!still and failed) return error.TclError;
-                        if (!still and live != null) return it.readFail(.lookup_elem, name, "can't read \"{s}({s})\": no such element in array", .{ name, k });
+                        if (!still and live != null and live.?.exists()) return it.readFail(.lookup_elem, name, "can't read \"{s}({s})\": no such element in array", .{ name, k });
                         if (!still) return it.readFail(.lookup_elem, name, "can't read \"{s}({s})\": no such variable", .{ name, k });
                     }
                 }
