@@ -135,12 +135,20 @@ pub const Reading = union(enum) {
 /// starts and ends an interruption, the output changes, or the lock
 /// screen sends a command.
 pub const AudioEvent = union(enum) {
-    interruption_began,
+    /// The reason of iOS 17 and later, or `none` (a call, an alarm, or an
+    /// older iOS).
+    interruption_began: InterruptionReason,
     /// `may_resume` is true when the system says that the sound may play again.
     interruption_ended: struct { may_resume: bool },
     route: Route,
     remote: Remote,
 };
+
+/// Why the system interrupted the audio (AVAudioSessionInterruptionReasonKey,
+/// #2180): `route` is a lost output, such as headphones out, `suspended`
+/// an app that went to the background, and `mic` the built-in microphone
+/// muted. `none` is no reason, such as a call.
+pub const InterruptionReason = enum { none, route, suspended, mic };
 
 /// The output after a change of route, why it changed, and the latency
 /// of the new output in milliseconds. `old` is the reason when an output
@@ -672,7 +680,10 @@ pub fn readingDict(it: *Interp, r: Reading) Error!Value {
 fn audioDict(it: *Interp, e: AudioEvent) Error!Value {
     const a = it.alloc();
     return switch (e) {
-        .interruption_began => value.newList(a, &.{ .{ .str = "interruption" }, .{ .str = "began" } }),
+        .interruption_began => |r| if (r == .none)
+            value.newList(a, &.{ .{ .str = "interruption" }, .{ .str = "began" } })
+        else
+            value.newList(a, &.{ .{ .str = "interruption" }, .{ .str = "began" }, .{ .str = "reason" }, .{ .str = @tagName(r) } }),
         .interruption_ended => |x| value.newList(a, &.{ .{ .str = "interruption" }, .{ .str = "ended" }, .{ .str = "resume" }, .{ .int = @intFromBool(x.may_resume) } }),
         .route => |r| value.newList(a, &.{ .{ .str = "route" }, .{ .str = @tagName(r.output) }, .{ .str = "reason" }, .{ .str = @tagName(r.reason) }, .{ .str = "lead" }, .{ .int = r.lead_ms } }),
         .remote => |r| value.newList(a, &.{ .{ .str = "remote" }, .{ .str = @tagName(r) } }),

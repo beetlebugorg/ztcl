@@ -35,12 +35,26 @@ const is_ios = builtin.os.tag == .ios;
 // ---- The maps, with no device ----
 
 /// The event of an interruption notification: `kind` is the value of
-/// `AVAudioSessionInterruptionTypeKey` (1 began, 0 ended), and `options`
-/// the value of `AVAudioSessionInterruptionOptionKey`, whose bit 0 is
+/// `AVAudioSessionInterruptionTypeKey` (1 began, 0 ended), `reason` the
+/// value of `AVAudioSessionInterruptionReasonKey` (0 with no key), and
+/// `options` the value of `AVAudioSessionInterruptionOptionKey`, whose bit 0 is
 /// ShouldResume.
-pub fn interruptionOf(kind: usize, options: usize) device.AudioEvent {
-    if (kind == 1) return .interruption_began;
+pub fn interruptionOf(kind: usize, reason: usize, options: usize) device.AudioEvent {
+    if (kind == 1) return .{ .interruption_began = reasonOfInterruption(reason) };
     return .{ .interruption_ended = .{ .may_resume = options & 1 != 0 } };
+}
+
+/// The reason of an interruption from the value of
+/// `AVAudioSessionInterruptionReasonKey`: 1 appWasSuspended, 2
+/// builtInMicMuted, and 4 routeDisconnected (iOS 17). 0 (default), 3
+/// (sceneWasBackgrounded, visionOS), and an unknown value give `none`.
+pub fn reasonOfInterruption(reason: usize) device.InterruptionReason {
+    return switch (reason) {
+        1 => .suspended,
+        2 => .mic,
+        4 => .route,
+        else => .none,
+    };
 }
 
 /// The reason of a route change (`AVAudioSessionRouteChangeReason`):
@@ -281,7 +295,9 @@ pub const Events = struct {
         defer r.pool_pop(pool);
         const kind = number(r, note, "AVAudioSessionInterruptionTypeKey");
         const options = number(r, note, "AVAudioSessionInterruptionOptionKey");
-        b.ctx.post(interruptionOf(kind, options));
+        // The key of iOS 14.5 and later; with no key, 0 (default).
+        const reason = number(r, note, "AVAudioSessionInterruptionReasonKey");
+        b.ctx.post(interruptionOf(kind, reason, options));
     }
 
     fn onRoute(b: *Block(Events), note: Id) callconv(.c) void {
@@ -364,9 +380,14 @@ pub fn nowPlaying(info: *const device.NowPlaying) bool {
 
 test "coreaudio session: the events of the notifications of iOS (#1141)" {
     const t = std.testing;
-    try t.expectEqual(device.AudioEvent.interruption_began, interruptionOf(1, 0));
-    try t.expectEqual(true, interruptionOf(0, 1).interruption_ended.may_resume);
-    try t.expectEqual(false, interruptionOf(0, 0).interruption_ended.may_resume);
+    try t.expectEqual(device.InterruptionReason.none, interruptionOf(1, 0, 0).interruption_began);
+    try t.expectEqual(device.InterruptionReason.suspended, interruptionOf(1, 1, 0).interruption_began);
+    try t.expectEqual(device.InterruptionReason.mic, interruptionOf(1, 2, 0).interruption_began);
+    try t.expectEqual(device.InterruptionReason.none, interruptionOf(1, 3, 0).interruption_began);
+    try t.expectEqual(device.InterruptionReason.route, interruptionOf(1, 4, 0).interruption_began);
+    try t.expectEqual(device.InterruptionReason.none, interruptionOf(1, 99, 0).interruption_began);
+    try t.expectEqual(true, interruptionOf(0, 0, 1).interruption_ended.may_resume);
+    try t.expectEqual(false, interruptionOf(0, 4, 0).interruption_ended.may_resume);
     try t.expectEqual(device.RouteReason.new, reasonOf(1));
     try t.expectEqual(device.RouteReason.old, reasonOf(2));
     try t.expectEqual(device.RouteReason.category, reasonOf(3));

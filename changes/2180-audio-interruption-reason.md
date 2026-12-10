@@ -1,0 +1,1 @@
+- **ztcl::audio gives the reason of an interruption** (#2180): on iOS 17 and later, the event `{interruption began}` has the key `reason` when iOS gives one: `route` for a lost output, such as headphones out, `suspended`, or `mic`. A script can tell such an interruption from a call.

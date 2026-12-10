@@ -1991,7 +1991,7 @@ test "audio engine: an interruption pauses the output, and -interruption resume 
     it.device_host = f.table();
     try expectEval(&it, "ztcl::audio configure -device default -command {lappend ::ev}; ztcl::audio cget -interruption", "pause");
     // With the policy pause the output stays paused after the end.
-    f.post(.interruption_began);
+    f.post(.{ .interruption_began = .none });
     try expectEval(&it, "update; set ::ev", "{interruption began}");
     try std.testing.expect(f.paused);
     f.post(.{ .interruption_ended = .{ .may_resume = true } });
@@ -2003,16 +2003,25 @@ test "audio engine: an interruption pauses the output, and -interruption resume 
     try std.testing.expectEqual(@as(u32, 1), f.opens);
     // With the policy resume the end starts it, when the system allows it.
     _ = try it.eval("set ::ev {}; ztcl::audio configure -interruption resume");
-    f.post(.interruption_began);
+    f.post(.{ .interruption_began = .none });
     f.post(.{ .interruption_ended = .{ .may_resume = false } });
     try expectEval(&it, "update; set ::ev", "{interruption began} {interruption ended resume 0}");
+    // The reason of iOS 17 and later is a key of the dict (#2180), and a
+    // lost route pauses the output as a call does.
+    _ = try it.eval("set ::ev {}");
+    f.post(.{ .interruption_began = .route });
+    f.post(.{ .interruption_began = .suspended });
+    f.post(.{ .interruption_began = .mic });
+    try expectEval(&it, "update; set ::ev", "{interruption began reason route} {interruption began reason suspended} {interruption began reason mic}");
+    try expectEval(&it, "dict get [lindex $::ev 0] reason", "route");
     try std.testing.expect(f.paused);
-    f.post(.interruption_began);
+    try std.testing.expect(f.paused);
+    f.post(.{ .interruption_began = .none });
     f.post(.{ .interruption_ended = .{ .may_resume = true } });
     _ = try it.eval("update");
     try std.testing.expect(!f.paused);
     // The system can refuse a start of the script.
-    f.post(.interruption_began);
+    f.post(.{ .interruption_began = .none });
     _ = try it.eval("update");
     f.may_resume = false;
     try expectError(&it, "ztcl::audio configure -device default", "the system does not let the sound play now", "ZTCL AUDIO INTERRUPTED");
