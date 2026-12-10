@@ -2093,6 +2093,44 @@ fn cmdInfo(it: *Interp, argv: []const Value, cmd: ?*Cmd) Error!Value {
             }
         };
         std.mem.sort(Value, out.items, {}, S.less);
+        // A plain pattern also lists the namespaces of the path, after the
+        // current namespace and before the global one, with no repeat, as
+        // InfoCommandsCmd of generic/tclNamesp.c in Tcl 8.6.16.
+        if (which == .commands and !qualified and it.ns.len > 0) if (it.ns_paths.get(it.ns)) |path| if (path.len > 0) {
+            var locals: std.ArrayList(Value) = .empty;
+            var globals: std.ArrayList(Value) = .empty;
+            for (out.items) |v| {
+                const mine = try std.fmt.allocPrint(a, "{s}::{s}", .{ it.ns, v.str });
+                try (if (it.commands.contains(mine)) &locals else &globals).append(a, v);
+            }
+            var all: std.ArrayList(Value) = .empty;
+            try all.appendSlice(a, locals.items);
+            for (path) |pn| {
+                if (pn.len == 0) continue;
+                const start = all.items.len;
+                var it2 = it.commands.iterator();
+                while (it2.next()) |e| {
+                    const key = e.key_ptr.*;
+                    if (!eql(ns.qualifiers(key), pn)) continue;
+                    if (pat) |pp| if (!try globSteps(it, pp, ns.tail(key), false)) continue;
+                    const nm = ns.tail(key);
+                    var seen = false;
+                    for (all.items) |x| {
+                        if (eql(x.str, nm)) seen = true;
+                    }
+                    if (!seen) try all.append(a, .{ .str = nm });
+                }
+                std.mem.sort(Value, all.items[start..], {}, S.less);
+            }
+            for (globals.items) |g| {
+                var seen = false;
+                for (all.items) |x| {
+                    if (eql(x.str, g.str)) seen = true;
+                }
+                if (!seen) try all.append(a, g);
+            }
+            return value.wrapList(a, all.items);
+        };
         return value.wrapList(a, out.items);
     } else if (which == .default) {
         if (argv.len != 5) return it.wrongArgs("info default procname arg varname");
