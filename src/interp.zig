@@ -107,6 +107,10 @@ pub const Var = struct {
         traced: *trace.Traced,
         /// A link to one element of an array (`upvar a(i) x`).
         elem: *ElemLink,
+        /// A variable of a deleted namespace, or an element of a deleted
+        /// array, that a link still names. It reads as unset; a write
+        /// through the link fails, as in Tcl (var-1.15).
+        dead: Dead,
     } = .undef,
     next_free: ?*Var = null,
 
@@ -146,7 +150,7 @@ pub const Var = struct {
     /// Reads no trace and keeps the ownership.
     pub fn exists(c: *const Var) bool {
         return switch (c.v) {
-            .undef, .link => false,
+            .undef, .link, .dead => false,
             .val, .owned, .arr => true,
             .traced => |t| t.inner != .undef,
             .elem => |e| switch (e.array.v) {
@@ -158,11 +162,17 @@ pub const Var = struct {
     }
 };
 
+/// Why a cell is dead: its namespace or its array went away.
+pub const Dead = enum { namespace, array };
+
 pub const ElemLink = struct {
     /// The cell of the array and its name.
     array: *Var,
     name: []const u8,
     index: []const u8,
+    /// The array went away after the link was made (`unset`). A write
+    /// fails, as Tcl does for an element of a deleted array.
+    dead: bool = false,
 };
 
 /// An array element that owns its list: only the element holds the
@@ -1097,6 +1107,10 @@ pub const Interp = struct {
     /// The text of the next script level, when it is a part of a literal
     /// word of `next_site`: an arm of the list of `switch`.
     next_within: []const u8 = "",
+    /// The call site of a command of a built-in ensemble map, such as
+    /// `::tcl::dict::for`, and the count of words that the map adds
+    /// before the arguments (`builtinens.subCall`).
+    sub_site: ?struct { cmd: *Cmd, shift: u8 } = null,
 
     /// The running coroutine, the count of live ones, and free stacks.
     coro: ?*coro.Coro = null,
@@ -1336,6 +1350,12 @@ pub const Interp = struct {
     /// The count of variables with traces. Above zero, the inline
     /// forms of the bytecode and the direct forms are off.
     var_traces: u32 = 0,
+    /// The namespaces that `namespace delete` ended while they ran: their
+    /// variables go when the script leaves them (`ns.leftDying`).
+    ns_dying: std.ArrayListUnmanaged([]const u8) = .empty,
+    /// The live links to array elements, so that the unset of an array
+    /// marks its links dead.
+    elem_list: std.ArrayListUnmanaged(*ElemLink) = .empty,
     /// The execution hooks (`trace.ExecHook`), oldest first. While one
     /// exists, the command sites keep no cache, and each call goes
     /// through `hooked`.
@@ -2676,14 +2696,28 @@ pub const Interp = struct {
 
     /// The compiled script of argument `i` of a command. A literal word
     /// keeps its script in the cache slot of the command.
-    pub fn scriptOf(it: *Interp, argv: []const Value, i: usize, cmd: ?*Cmd) Error!*Script {
-        const c = cmd orelse return it.scriptOfValue(argv[i], null);
+    /// The call site and the index of the word `argv[k]` of a command of
+    /// a built-in ensemble map, when the word is the same text as that
+    /// word of the call.
+    fn subSite(it: *Interp, argv: []const Value, k: usize) ?struct { *Cmd, usize } {
+        const s = it.sub_site orelse return null;
+        if (k < s.shift or argv[k] != .str) return null;
+        const at = k - s.shift;
+        if (at >= s.cmd.words.len or s.cmd.words[at].kind != .lit or s.cmd.words[at].kind.lit != .str) return null;
+        const t = s.cmd.words[at].kind.lit.str;
+        if (t.ptr != argv[k].str.ptr or t.len != argv[k].str.len) return null;
+        it.sub_site = null;
+        return .{ s.cmd, at };
+    }
+
+    pub fn scriptOf(it: *Interp, argv: []const Value, i_given: usize, cmd: ?*Cmd) Error!*Script {
+        const c, const i = if (cmd) |c| .{ c, i_given } else if (it.subSite(argv, i_given)) |p| p else return it.scriptOfValue(argv[i_given], null);
         const slot = slotOf(c, i) orelse {
             // A word from `{*}` of a braced literal word is a part of it.
             // Its script is a parse of that text with no copy, so the
             // commands have their place in the word (`infoframe.zig`).
-            if (c.has_expand and argv[i] == .str and inBracedExpand(c, argv[i].str)) {
-                const text = argv[i].str;
+            if (c.has_expand and argv[i_given] == .str and inBracedExpand(c, argv[i_given].str)) {
+                const text = argv[i_given].str;
                 const key: SliceKey = .{ .ptr = @intFromPtr(text.ptr), .len = text.len };
                 const s = it.script_cache.get(key) orelse put: {
                     const sc = try it.compile(text);
@@ -2694,11 +2728,11 @@ pub const Interp = struct {
                 it.next_within = text;
                 return s;
             }
-            const s = try it.scriptOfValue(argv[i], null);
+            const s = try it.scriptOfValue(argv[i_given], null);
             it.next_site = c;
             return s;
         };
-        const s = try it.scriptOfValue(argv[i], slot);
+        const s = try it.scriptOfValue(argv[i_given], slot);
         s.own(c, i);
         return s;
     }
@@ -3212,6 +3246,7 @@ pub const Interp = struct {
     pub inline fn setNs(it: *Interp, space: []const u8) void {
         if ((it.commands.shadows != 0 or !it.commands.counted) and (space.ptr != it.ns.ptr or space.len != it.ns.len)) it.nsMoved();
         it.ns = space;
+        if (it.ns_dying.items.len != 0) @import("ns.zig").leftDying(it, space);
     }
 
     /// Clears the result of the guard for the namespace. The next guard
@@ -3635,6 +3670,7 @@ pub const Interp = struct {
             it.frame = f.parent.?;
             trace.frameGone(it, f);
             it.frame = f;
+            it.elemLinksGone(f);
         }
         for (f.vars.items[f.own..]) |e| {
             e.cell.next_free = it.free_vars;
@@ -4302,6 +4338,11 @@ pub const Interp = struct {
             return;
         }
         if (cell.v == .traced) return trace.write(it, cell, name, idx, v);
+        if (cell.v == .dead) {
+            const what = if (cell.v.dead == .namespace) "variable in deleted namespace" else "element in deleted array";
+            if (idx != null) return it.failWords(&.{ "TCL", "LOOKUP", "VARNAME", name }, "can't set \"{s}\": upvar refers to {s}", .{ full, what });
+            return it.failWords(&.{ "TCL", "WRITE", "VARNAME" }, "can't set \"{s}\": upvar refers to {s}", .{ full, what });
+        }
         if (cell.v == .elem) {
             if (idx != null) return it.failWords(&.{ "TCL", "LOOKUP", "VARNAME", name }, "can't set \"{s}\": variable isn't array", .{full});
             return it.writeElemLink(cell.v.elem, v, name);
@@ -4364,6 +4405,7 @@ pub const Interp = struct {
             return cell.v.arr.orderedRemove(i);
         }
         if (cell.v == .undef) return false;
+        if (cell.v == .arr) it.arrayGone(cell);
         cell.v = .undef;
         // A declared variable that `unset` removes is no longer declared.
         _ = it.declared.swapRemove(name);
@@ -4373,6 +4415,7 @@ pub const Interp = struct {
 
     fn elemValue(it: *Interp, e: *ElemLink) Error!?Value {
         it.dropElem();
+        if (e.dead) return null;
         return switch (e.array.v) {
             .arr => |m| elemOrDefault(m, e.index),
             .traced => |t| if (t.inner == .arr) elemOrDefault(t.inner.arr, e.index) else null,
@@ -4382,6 +4425,7 @@ pub const Interp = struct {
 
     fn readElemLink(it: *Interp, e: *ElemLink, local: []const u8) Error!Value {
         it.dropElem();
+        if (e.dead) return it.readFail(.lookup, local, "can't read \"{s}\": no such variable", .{local});
         if (e.array.v == .traced) {
             it.trace_shown = local;
             defer it.trace_shown = null;
@@ -4396,6 +4440,7 @@ pub const Interp = struct {
 
     fn writeElemLink(it: *Interp, e: *ElemLink, v: Value, local: []const u8) Error!void {
         it.dropElem();
+        if (e.dead) return it.failWords(&.{ "TCL", "WRITE", "VARNAME" }, "can't set \"{s}\": upvar refers to element in deleted array", .{local});
         const cell = e.array;
         if (cell.v == .traced) {
             it.trace_shown = local;
@@ -4412,6 +4457,39 @@ pub const Interp = struct {
         gop.value_ptr.* = v;
     }
 
+    /// Marks dead each link to an element of the array `cell`, which
+    /// goes away.
+    pub fn arrayGone(it: *Interp, cell: *Var) void {
+        var k: usize = 0;
+        while (k < it.elem_list.items.len) {
+            const e = it.elem_list.items[k];
+            if (e.array != cell) {
+                k += 1;
+                continue;
+            }
+            e.dead = true;
+            _ = it.elem_list.swapRemove(k);
+        }
+    }
+
+    /// The links to array elements of the frame `f` end with it. An
+    /// array that has no value yet becomes an empty array, as the array
+    /// that a link to an element makes in Tcl.
+    fn elemLinksGone(it: *Interp, f: *Frame) void {
+        if (it.elem_list.items.len == 0) return;
+        for (f.vars.items) |e| {
+            const c = if (e.cell.v == .link) e.cell.v.link else e.cell;
+            if (c.v != .elem) continue;
+            const link = c.v.elem;
+            const at = std.mem.indexOfScalar(*ElemLink, it.elem_list.items, link) orelse continue;
+            _ = it.elem_list.swapRemove(at);
+            if (link.array.v == .undef) {
+                const m = newArray(it.alloc()) catch continue;
+                link.array.v = .{ .arr = m };
+            }
+        }
+    }
+
     /// Makes a cell that links to an element of an array.
     pub fn elemCell(it: *Interp, array: *Var, name: []const u8, index: []const u8) Allocator.Error!*Var {
         it.dropElem();
@@ -4419,6 +4497,7 @@ pub const Interp = struct {
         e.* = .{ .array = array, .name = try it.alloc().dupe(u8, name), .index = try it.alloc().dupe(u8, index) };
         const c = try it.newCell();
         c.v = .{ .elem = e };
+        try it.elem_list.append(it.alloc(), e);
         // The count also turns the inline stores off for element links.
         it.var_traces += 1;
         it.epoch += 1;

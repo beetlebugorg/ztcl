@@ -176,6 +176,12 @@ fn ruleOf(o: *const Cmd) Rule {
         const sub = litStr(&o.words[1]) orelse return .never;
         if (eql(u8, sub, "for") or eql(u8, sub, "map") or eql(u8, sub, "update") or eql(u8, sub, "with")) return .in_proc;
     }
+    // The commands of the ensemble have the compilers of its
+    // subcommands, as in Tcl.
+    if (std.mem.startsWith(u8, name, "tcl::dict::")) {
+        const sub = name["tcl::dict::".len..];
+        if (eql(u8, sub, "for") or eql(u8, sub, "map") or eql(u8, sub, "update") or eql(u8, sub, "with")) return .in_proc;
+    }
     return .never;
 }
 

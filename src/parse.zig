@@ -530,6 +530,7 @@ pub const Parser = struct {
             };
             const name = p.src[i + 1 .. end];
             p.pos = end + 1;
+            p.line += @intCast(std.mem.count(u8, name, "\n"));
             // ${a(i)} names an element with a literal index.
             if (name.len > 0 and name[name.len - 1] == ')') {
                 if (std.mem.indexOfScalar(u8, name, '(')) |open| {

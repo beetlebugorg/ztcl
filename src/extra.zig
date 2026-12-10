@@ -696,7 +696,10 @@ fn cmdArray(it: *Interp, argv: []const Value, cmd: ?*Cmd) Error!Value {
                     try m.orderedRemoveAtMany(a, gone.items);
                 } else if (cell.?.v == .traced) {
                     _ = try it.unsetVar(name);
-                } else cell.?.v = .undef;
+                } else {
+                    if (cell.?.v == .arr) it.arrayGone(cell.?);
+                    cell.?.v = .undef;
+                }
             }
             return Value.empty;
         },

@@ -47,6 +47,8 @@ pub const Copier = struct {
     temp: Allocator,
     /// The element links that the copy has.
     elem_links: u32 = 0,
+    /// The live element links, in the new heap.
+    links: std.ArrayListUnmanaged(*interp.ElemLink) = .empty,
     lists: std.AutoHashMapUnmanaged(*value.ListObj, *value.ListObj) = .empty,
     /// Each tensor and each block of elements has one copy, so a value
     /// that is in many places and the views of `reshape` stay shared.
@@ -151,6 +153,7 @@ pub const Copier = struct {
     fn copyCell(c: *Copier, job: CellJob) Allocator.Error!void {
         switch (job.old.v) {
             .undef => {},
+            .dead => |d| job.new.v = .{ .dead = d },
             .val => |v| {
                 job.new.v = .{ .val = v };
                 try c.val(&job.new.v.val);
@@ -168,6 +171,7 @@ pub const Copier = struct {
                 try c.text(&link.index);
                 job.new.v = .{ .elem = link };
                 c.elem_links += 1;
+                if (!link.dead) try c.links.append(c.a, link);
             },
             // A compact drops the traces and keeps the value.
             .traced => |t| if (t.precision) {
@@ -428,6 +432,9 @@ pub fn run(it: *Interp, roots: []Value, opts: Options) Error!void {
     it.declared = declared;
     it.exports = exports;
     it.ns_paths = ns_paths;
+    var dying: @TypeOf(it.ns_dying) = .empty;
+    for (it.ns_dying.items) |d| try dying.append(a, try a.dupe(u8, d));
+    it.ns_dying = dying;
     it.script_name = "";
     it.re_memo = .empty;
     it.re_bits = .empty;
@@ -446,6 +453,7 @@ pub fn run(it: *Interp, roots: []Value, opts: Options) Error!void {
     it.exec_hooks = hooks;
     it.searches = .empty;
     it.var_traces = c.elem_links;
+    it.elem_list = c.links;
     if (opts.vars != .keep) {
         it.precision = 0;
         value.precision = 0;

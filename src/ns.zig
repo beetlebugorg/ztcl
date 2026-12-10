@@ -816,28 +816,13 @@ pub fn cmdNamespace(it: *Interp, argv: []const Value, cmd: ?*Cmd) Error!Value {
             // makes and deletes (#1840). A link to a cell keeps the cell,
             // which stays unset, as a variable of a deleted namespace in
             // Tcl. A new variable of the same name gets a new cell.
-            const g = &it.global;
-            var kept: usize = 0;
-            for (g.vars.items) |e| {
-                if (std.mem.startsWith(u8, e.name, prefix)) {
-                    // The global namespace keeps errorInfo and errorCode, so
-                    // an error that runs the delete keeps its report, as
-                    // TclTeardownNamespace of Tcl.
-                    if (space.len == 0 and (eql(e.name, "errorInfo") or eql(e.name, "errorCode"))) {
-                        g.vars.items[kept] = e;
-                        kept += 1;
-                        continue;
-                    }
-                    e.cell.v = .undef;
-                    if (space.len > 0 and kept >= g.own) continue;
-                }
-                g.vars.items[kept] = e;
-                kept += 1;
-            }
-            if (kept != g.vars.items.len) {
-                g.vars.shrinkRetainingCapacity(kept);
-                g.resetIndex();
-            }
+            // A namespace that runs now, as the namespace of `namespace
+            // eval`, keeps its variables until the script leaves it, as
+            // the activation count of Tcl (`setNs`).
+            if (space.len > 0 and (eql(it.ns, space) or std.mem.startsWith(u8, it.ns, prefix)))
+                try it.ns_dying.append(it.alloc(), try it.alloc().dupe(u8, space))
+            else
+                dropVars(it, space);
             it.epoch += 1;
         }
         return Value.empty;
@@ -1044,4 +1029,57 @@ pub fn cmdNamespace(it: *Interp, argv: []const Value, cmd: ?*Cmd) Error!Value {
     if (eql(sub, "ensemble")) return ensemble(it, args);
     if (eql(sub, "path")) return nsPath(it, args);
     return it.failCode("TCL LOOKUP INDEX subcommand", "unknown or ambiguous subcommand \"{s}\": must be children, code, current, delete, ensemble, eval, exists, export, forget, import, inscope, origin, parent, path, qualifiers, tail, unknown, upvar, or which", .{word});
+}
+
+/// Takes the variables of the namespace `space` and of its children out
+/// of the global frame. The entries go, so the table does not grow with
+/// each namespace that a script makes and deletes (#1840). A link to a
+/// cell keeps the cell, which is dead: a write through the link fails,
+/// as for a variable of a deleted namespace in Tcl. A new variable of
+/// the same name gets a new cell. The global namespace keeps its cells.
+pub fn dropVars(it: *Interp, space: []const u8) void {
+    const g = &it.global;
+    var kept: usize = 0;
+    for (g.vars.items) |e| {
+        const in = space.len == 0 or (std.mem.startsWith(u8, e.name, space) and std.mem.startsWith(u8, e.name[space.len..], "::"));
+        if (in) {
+            // The global namespace keeps errorInfo and errorCode, so
+            // an error that runs the delete keeps its report, as
+            // TclTeardownNamespace of Tcl.
+            if (space.len == 0 and (eql(e.name, "errorInfo") or eql(e.name, "errorCode"))) {
+                g.vars.items[kept] = e;
+                kept += 1;
+                continue;
+            }
+            if (space.len > 0 and kept >= g.own) {
+                e.cell.v = .{ .dead = .namespace };
+                continue;
+            }
+            e.cell.v = .undef;
+        }
+        g.vars.items[kept] = e;
+        kept += 1;
+    }
+    if (kept != g.vars.items.len) {
+        g.vars.shrinkRetainingCapacity(kept);
+        g.resetIndex();
+    }
+    it.epoch += 1;
+}
+
+/// Ends the namespaces that `namespace delete` left while they ran,
+/// once the current namespace `now` is outside them.
+pub fn leftDying(it: *Interp, now: []const u8) void {
+    var k: usize = 0;
+    while (k < it.ns_dying.items.len) {
+        const d = it.ns_dying.items[k];
+        if (eql(now, d) or (std.mem.startsWith(u8, now, d) and std.mem.startsWith(u8, now[d.len..], "::"))) {
+            k += 1;
+            continue;
+        }
+        _ = it.ns_dying.swapRemove(k);
+        // A namespace of the same name that a script made again keeps
+        // its variables.
+        if (!it.namespaces.contains(d)) dropVars(it, d);
+    }
 }
