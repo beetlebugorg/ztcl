@@ -1807,7 +1807,9 @@ sub: ztcl::device vibrate MS | Vibrates the device.
 sub: ztcl::device vibrate -pattern LIST | Vibrates the device.
 sub: ztcl::device haptic KIND | Gives a haptic feedback.
 sub: ztcl::device watch battery|network -command SCRIPT | Runs a script at each change of the battery or the network.
-sub: ztcl::device cancel HANDLE | Stops a watch.
+sub: ztcl::device services browse TYPE ?-domain DOMAIN? -command SCRIPT | Finds the services of the local network with DNS-SD (Bonjour), and gives the host and the port of one.
+sub: ztcl::device services resolve NAME TYPE ?-domain DOMAIN? -command SCRIPT | Finds the services of the local network with DNS-SD (Bonjour), and gives the host and the port of one.
+sub: ztcl::device cancel HANDLE | Stops a watch, a browse, or a resolve.
 == ztcl::file
 syn: ztcl::file SUBCOMMAND ?ARG ...?
 does: Flushes a file channel to the disk, and syncs a folder after a rename.

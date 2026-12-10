@@ -227,6 +227,7 @@ fn create(it: *Interp, name: []const u8, safe: bool, strict: bool, ver: interp.T
     child.keychain_allow = it.keychain_allow;
     child.vm_host = it.vm_host;
     child.defaults_allow = it.defaults_allow;
+    child.services_allow = it.services_allow;
     child.exec_host = it.exec_host;
     child.host_env = it.host_env;
     child.exec_env_array = it.exec_env_array;
