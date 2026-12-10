@@ -4116,7 +4116,12 @@ pub const Interp = struct {
                 }
             }
         }
-        if (it.lookupIn(keep, f, name)) |c| return c;
+        // In a frame of `namespace eval`, a name whose variable was unset
+        // is looked up again: Tcl 8.6 then finds the global variable
+        // (namespace-17.7).
+        if (it.lookupIn(keep, f, name)) |c| {
+            if (f.ns == null or c.target().v != .undef) return c;
+        }
         if (f.ns) |space| {
             // A frame of `namespace eval`: the variable of the namespace,
             // then, in Tcl 8.6, the global variable.
