@@ -137,7 +137,15 @@ proc dev::suite::prepare {cfg file} {
         }
         lappend env TMP=$root.tmp TEMP=$root.tmp MSYS2_ARG_CONV_EXCL=/ztclsh\;/usr/lib/tcl8.6
     }
-    set cmd [concat $env [timeLimit] [list $runner] $options --keep-going [dict get $cfg extra] \
+    # A file of Windows only runs with the platform constraints of
+    # Windows on a Windows host (tt_platform of tools/suite/tcltest.tcl).
+    set extra [dict get $cfg extra]
+    if {$::tcl_platform(platform) eq "windows" &&
+        ([string match win*.test $file] || $file eq "registry.test")} {
+        dev::write $root.platform.tcl "set tt_platform windows\n"
+        lappend extra $root.platform.tcl
+    }
+    set cmd [concat $env [timeLimit] [list $runner] $options --keep-going $extra \
         [list [dev::path tools suite tcltest.tcl] $file [dev::path tools suite tcltest-end.tcl]]]
     list $root $cmd
 }
