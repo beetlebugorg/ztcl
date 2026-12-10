@@ -269,6 +269,18 @@ fn dropBackground(s: *State, x: *Interp) void {
 /// bgerror`. The default handler is `::tcl::Bgerror`.
 fn report(cur: *Interp, s: *State, x: *Interp, b: BgError) Error!void {
     const a = x.alloc();
+    // The default handler is a command of the capability `event`. A
+    // callback of another capability, such as the accept command of
+    // `socket -server`, can fail without it: then the handler runs
+    // directly, so the error and the `bgerror` of the script still come.
+    if (x.bg_handler == null and x == cur and x.findCommand("::tcl::Bgerror") == null) {
+        _ = cmdBgerror(x, &.{ .{ .str = "::tcl::Bgerror" }, .{ .str = b.msg }, .{ .str = b.opts } }, null) catch |e| switch (e) {
+            error.OutOfMemory => return e,
+            error.TclBreak => dropBackground(s, x),
+            else => errOut(x, try std.fmt.allocPrint(a, "{s}\n", .{try x.str(x.result)})),
+        };
+        return;
+    }
     const h = x.bg_handler orelse "::tcl::Bgerror";
     const text = try std.fmt.allocPrint(a, "{s} {s}", .{ h, try quoted(x, &.{ b.msg, b.opts }) });
     const c = (try runGlobal(cur, x, text)) orelse return;
