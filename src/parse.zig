@@ -9,6 +9,7 @@
 //!
 //! SPDX-License-Identifier: BSD-2-Clause
 const std = @import("std");
+const bytescan = @import("bytescan");
 const Allocator = std.mem.Allocator;
 const value = @import("value.zig");
 const interp = @import("interp.zig");
@@ -272,7 +273,9 @@ pub const Parser = struct {
             }
             // Rule 10: a comment starts where a command starts.
             if (p.src[p.pos] == '#') {
-                while (p.pos < p.src.len and p.src[p.pos] != '\n') {
+                while (true) {
+                    p.pos = bytescan.find(comptime bytescan.Set.of("\n\\"), p.src, p.pos);
+                    if (p.pos >= p.src.len or p.src[p.pos] == '\n') break;
                     if (p.src[p.pos] == '\\' and p.pos + 1 < p.src.len) {
                         if (p.src[p.pos + 1] == '\n') p.line += 1;
                         p.pos += 1;
@@ -407,7 +410,10 @@ pub const Parser = struct {
         var depth: usize = 1;
         var has_cont = false;
         p.pos += 1;
-        while (p.pos < p.src.len) : (p.pos += 1) {
+        while (true) : (p.pos += 1) {
+            // The bytes with a rule of their own; the others are text.
+            p.pos = bytescan.find(comptime bytescan.Set.of("\\\n{}"), p.src, p.pos);
+            if (p.pos >= p.src.len) break;
             const c = p.src[p.pos];
             if (c == '\\') {
                 if (p.pos + 1 < p.src.len and p.src[p.pos + 1] == '\n') {
@@ -454,10 +460,33 @@ pub const Parser = struct {
 
     pub const Mode = enum { bare, bare_bracket, quote, index, all };
 
+    /// The bytes of `parseParts` with a rule of their own in `mode`: the
+    /// substitutions, the line feed (the line count), and the end of the
+    /// mode.
+    fn partStop(comptime mode: Mode) bytescan.Set {
+        const subst = bytescan.Set.of("\\$[\n");
+        return switch (mode) {
+            .bare => subst.with(bytescan.Set.of(" \t\r\x0b\x0c;")),
+            .bare_bracket => subst.with(bytescan.Set.of(" \t\r\x0b\x0c;]")),
+            .quote => subst.with(bytescan.Set.of("\"")),
+            .index => subst.with(bytescan.Set.of(")")),
+            .all => subst,
+        };
+    }
+
     /// Reads text with substitutions (rules 7, 8, and 9) until the end
     /// for the mode. `all` reads to the end of the text (`subst`).
     pub fn parseParts(p: *Parser, parts: *Parts, mode: Mode) PError!void {
         while (p.pos < p.src.len) {
+            // A run of plain text goes in with one copy.
+            const run_end = switch (mode) {
+                inline else => |m| bytescan.find(comptime partStop(m), p.src, p.pos),
+            };
+            if (run_end > p.pos) {
+                try parts.buf.appendSlice(p.a, p.src[p.pos..run_end]);
+                p.pos = run_end;
+                continue;
+            }
             const c = p.src[p.pos];
             switch (mode) {
                 .bare => if (isWordSpace(c) or c == '\n' or c == ';') return,

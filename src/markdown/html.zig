@@ -22,6 +22,7 @@
 //! SPDX-License-Identifier: BSD-2-Clause
 
 const std = @import("std");
+const bytescan = @import("bytescan");
 const markdown = @import("markdown.zig");
 const ucd = @import("../ucd.zig");
 
@@ -71,16 +72,16 @@ const R = struct {
 
     fn esc(r: *R, s: []const u8) !void {
         var start: usize = 0;
-        for (s, 0..) |c, i| {
-            const rep: []const u8 = switch (c) {
+        while (true) {
+            const i = bytescan.find(comptime bytescan.Set.of("&<>\""), s, start);
+            if (i == s.len) break;
+            try r.w(s[start..i]);
+            try r.w(switch (s[i]) {
                 '&' => "&amp;",
                 '<' => "&lt;",
                 '>' => "&gt;",
-                '"' => "&quot;",
-                else => continue,
-            };
-            try r.w(s[start..i]);
-            try r.w(rep);
+                else => "&quot;",
+            });
             start = i + 1;
         }
         try r.w(s[start..]);

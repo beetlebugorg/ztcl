@@ -1049,7 +1049,7 @@ pub fn build(b: *std.Build) void {
     // imports only std, so `zig build html-test` compiles it alone, and the
     // job html of CI runs it with no build of ztcl. The step runs its unit
     // tests and the conformance tests of tests/html5lib/.
-    const html = b.addModule("html", .{ .root_source_file = b.path("src/html/html.zig"), .target = target, .optimize = optimize });
+    const html = b.addModule("html", .{ .root_source_file = b.path("src/html/html.zig"), .target = target, .optimize = optimize, .imports = &.{.{ .name = "bytescan", .module = bytescanModule(b, target, optimize) }} });
     const html_test = b.step("html-test", "Run the tests of the HTML parser: its unit tests and html5lib-tests (tests/html5lib/)");
     html_test.dependOn(&b.addRunArtifact(b.addTest(.{ .root_module = html })).step);
     const h5 = b.addRunArtifact(b.addExecutable(.{ .name = "html5lib", .root_module = b.createModule(.{
@@ -1061,6 +1061,17 @@ pub fn build(b: *std.Build) void {
     h5.addDirectoryArg(b.path("tests/html5lib"));
     h5.addPassthruArgs();
     html_test.dependOn(&h5.step);
+    // The tests of the vector scan of bytes (src/bytescan.zig), which the
+    // tokenizer uses, and the fuzzer and the benchmark of the tokenizer.
+    // The benchmark builds in ReleaseFast.
+    html_test.dependOn(&b.addRunArtifact(b.addTest(.{ .root_module = b.createModule(.{ .root_source_file = b.path("src/bytescan.zig"), .target = target, .optimize = optimize }) })).step);
+    const html_fuzz = b.addRunArtifact(b.addExecutable(.{ .name = "html-fuzz", .root_module = b.createModule(.{ .root_source_file = b.path("tools/fuzz/html-fuzz.zig"), .target = target, .optimize = optimize, .imports = &.{.{ .name = "html", .module = html }} }) }));
+    html_fuzz.addPassthruArgs();
+    b.step("html-fuzz", "Run the fuzzer of the HTML tokenizer: zig build html-fuzz -- ?--seconds N? ?--count N? ?--seed N?").dependOn(&html_fuzz.step);
+    const html_fast = b.createModule(.{ .root_source_file = b.path("src/html/html.zig"), .target = target, .optimize = .ReleaseFast, .imports = &.{.{ .name = "bytescan", .module = bytescanModule(b, target, .ReleaseFast) }} });
+    const html_bench = b.addRunArtifact(b.addExecutable(.{ .name = "html-bench", .root_module = b.createModule(.{ .root_source_file = b.path("tools/bench/html-bench.zig"), .target = target, .optimize = .ReleaseFast, .imports = &.{.{ .name = "html", .module = html_fast }} }) }));
+    html_bench.addPassthruArgs();
+    b.step("html-bench", "Print the speed of the HTML tokenizer: zig build html-bench -- FILE|DIR ...").dependOn(&html_bench.step);
     // The spec tests of the wasm engine of `ztcl::wasm` (docs/dev/wasm-engine.md).
     const wspec = b.addExecutable(.{ .name = "wasm-spec", .root_module = b.createModule(.{
         .root_source_file = b.path("src/wasm_spec.zig"),
@@ -1723,8 +1734,9 @@ fn addCrypto(b: *std.Build, m: *std.Build.Module) void {
 /// stage 1 of the JSON parser. `addShared` gives them to each module of
 /// src/ in the build, so a new one goes here and in `sharedModule`.
 /// `inflate` and `pdf` are the deflate decoder and the PDF reader
-/// (`pdfModules`).
-const shared_names = [_][]const u8{ "crypto_x86_avx2", "crypto_arm_aes", "json_index", "b64_simd", "inflate", "pdf" };
+/// (`pdfModules`). `bytescan` is the vector scan of bytes
+/// (`bytescanModule`).
+const shared_names = [_][]const u8{ "crypto_x86_avx2", "crypto_arm_aes", "json_index", "b64_simd", "inflate", "pdf", "bytescan" };
 
 /// The modules of the PDF reader and of the deflate decoder for each
 /// target and mode: one of each, as a file is in one module of a
@@ -1753,6 +1765,7 @@ fn pdfModules(b: *std.Build, t: std.Build.ResolvedTarget, opt: ?std.builtin.Opti
 fn sharedModule(b: *std.Build, comptime name: []const u8, t: std.Build.ResolvedTarget, opt: ?std.builtin.OptimizeMode) *std.Build.Module {
     if (comptime std.mem.eql(u8, name, "inflate")) return pdfModules(b, t, opt).inflate;
     if (comptime std.mem.eql(u8, name, "pdf")) return pdfModules(b, t, opt).pdf;
+    if (comptime std.mem.eql(u8, name, "bytescan")) return bytescanModule(b, t, opt);
     const kt = kernelTarget(b, t);
     if (comptime std.mem.eql(u8, name, "json_index")) return jsonIndex(b, t, kt, opt);
     const file = comptime if (std.mem.eql(u8, name, "crypto_x86_avx2"))
@@ -1770,8 +1783,8 @@ fn sharedModule(b: *std.Build, comptime name: []const u8, t: std.Build.ResolvedT
 }
 
 /// True for a module of the interpreter: a root file in src/ of this
-/// build, other than the shared modules and the module of their AVX2
-/// JSON form.
+/// build, other than the shared modules, the module of their AVX2 JSON
+/// form, and the HTML parser (src/html/), which imports only `bytescan`.
 fn isSrcModule(b: *std.Build, m: *std.Build.Module) bool {
     if (m.resolved_target == null) return false;
     const root = m.root_source_file orelse return false;
@@ -1784,7 +1797,8 @@ fn isSrcModule(b: *std.Build, m: *std.Build.Module) bool {
     std.mem.replaceScalar(u8, p, '\\', '/');
     if (!std.mem.startsWith(u8, p, "src/")) return false;
     return !std.mem.startsWith(u8, p, "src/crypto/") and !std.mem.eql(u8, p, "src/json/index.zig") and
-        !std.mem.startsWith(u8, p, "src/pdf/") and !std.mem.eql(u8, p, "src/inflate.zig");
+        !std.mem.startsWith(u8, p, "src/pdf/") and !std.mem.eql(u8, p, "src/inflate.zig") and !std.mem.eql(u8, p, "src/bytescan.zig") and
+        !std.mem.startsWith(u8, p, "src/html/");
 }
 
 /// Gives each module of src/ in each compile step of the build each
@@ -1844,6 +1858,20 @@ fn kernelTarget(b: *std.Build, t: std.Build.ResolvedTarget) std.Build.ResolvedTa
 /// `kt`. The two import each other. One pair serves each target and
 /// mode, so a compilation never has two modules of the same file.
 var json_mods: std.ArrayList(struct { t: std.Build.ResolvedTarget, opt: ?std.builtin.OptimizeMode, m: *std.Build.Module }) = .empty;
+
+/// The module of src/bytescan.zig for each target and mode: one, as a
+/// file is in one module of a compile. It has the CPU of the target, with
+/// no check at run time.
+fn bytescanModule(b: *std.Build, t: std.Build.ResolvedTarget, opt: ?std.builtin.OptimizeMode) *std.Build.Module {
+    for (bytescan_mods.items) |e| {
+        if (e.opt == opt and std.meta.eql(e.t.query, t.query)) return e.m;
+    }
+    const m = b.createModule(.{ .root_source_file = b.path("src/bytescan.zig"), .target = t, .optimize = opt });
+    bytescan_mods.append(b.allocator, .{ .t = t, .opt = opt, .m = m }) catch @panic("OOM");
+    return m;
+}
+
+var bytescan_mods: @TypeOf(json_mods) = .empty;
 
 fn jsonIndex(b: *std.Build, t: std.Build.ResolvedTarget, kt: std.Build.ResolvedTarget, opt: ?std.builtin.OptimizeMode) *std.Build.Module {
     for (json_mods.items) |e| {

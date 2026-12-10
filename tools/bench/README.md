@@ -87,6 +87,23 @@ zig-out/bin/ztcl --allow file,channels,exec,env --tclsh tools/bench/kostya.tcl [
 
 Not run here: it downloads the programs (`tools/fetch/fetch-kostya.tcl`) and needs `perf`.
 
+## html-bench.zig
+
+Prints the speed of the HTML tokenizer (`src/html/`) in MB/s of input, the best of 5 runs: with the vector scans of runs (`src/bytescan.zig`), and with each character through `consume`. It also prints the peak of the memory that the tokenizer holds beside the input. A folder gives each `.html` file under it.
+
+```sh
+zig build html-bench -- FILE|DIR ...
+```
+
+On the 1,204 pages of the site (54.6 MB), x86-64 with AVX2:
+
+```text
+runs     3731162 tokens  296.0 MB/s  peak 212142 bytes
+no runs  3731162 tokens  135.5 MB/s  peak 252707 bytes
+```
+
+The scalar runs of the first tokenizer gave 200 MB/s on the same pages. On 21.8 MB of Japanese, Russian, and Greek text with LF line ends, the runs give 360 MB/s and the first tokenizer 187 MB/s.
+
 ## tls-bench.tcl
 
 Prints the speed of the TLS record layer of ztcl (`zig build tls-bench`) for the native CPU and the baseline CPU, next to `openssl speed -evp` for the same AEADs.

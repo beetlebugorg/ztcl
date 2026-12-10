@@ -24,6 +24,8 @@ ztcl::text words ?-all? STRING
 ztcl::text sentences STRING
 ztcl::text width ?-ambiguous narrow|wide? STRING
 ztcl::text bounds ?-unit grapheme|word|sentence? STRING
+ztcl::text find ?-not? ?-start INDEX? CHARS STRING
+ztcl::text count ?-not? CHARS STRING
 
 string length -grapheme STRING
 string index -grapheme STRING INDEX
@@ -45,8 +47,24 @@ Each command links to its page in the command reference, with each option, the e
 | [`ztcl::text sentences STRING`](https://beetlebug.org/ztcl/reference/ztcl-text/sentences/) | Gives the list of the sentences of a string. |
 | [`ztcl::text width ?-ambiguous narrow\|wide? STRING`](https://beetlebug.org/ztcl/reference/ztcl-text/width/) | Gives the count of columns of a string in a terminal or a monospace font. |
 | [`ztcl::text bounds ?-unit grapheme\|word\|sentence? STRING`](https://beetlebug.org/ztcl/reference/ztcl-text/bounds/) | Gives the character index of each boundary of a string. |
+| [`ztcl::text find ?-not? ?-start INDEX? CHARS STRING`](https://beetlebug.org/ztcl/reference/ztcl-text/find/) | Gives the index of the first character of a string that is in a set of characters. |
+| [`ztcl::text count ?-not? CHARS STRING`](https://beetlebug.org/ztcl/reference/ztcl-text/count/) | Gives the count of the characters of a string that are in a set of characters. |
 
 [//]: # (end commands)
+
+## Find and count the characters of a set
+
+`find` gives the index of the first character of a string in a set of characters, and `count` gives the count of them. With `-not` they take the characters out of the set. The scan reads a vector of 16 to 64 bytes at a time, as the parsers of ztcl do (the HTML tokenizer, JSON, Markdown, and the parser of Tcl scripts), so one call replaces a loop of `string first` for each character of the set.
+
+<!-- run -->
+```tcl
+package require ztcl::text
+set line "name=value; path=/a/b"
+puts [ztcl::text find "=;" $line]              ;# 4
+puts [ztcl::text find -start 5 "=;" $line]     ;# 10
+puts [ztcl::text count "/" $line]              ;# 2
+puts [ztcl::text find -not " " "   indented"]  ;# 3
+```
 
 ## The -grapheme forms
 
@@ -83,6 +101,7 @@ Each command uses one compute unit for each 4,096 bytes of its string.
 | `ztcl::text width -x a` | `wrong # args: should be "ztcl::text width ?-ambiguous narrow\|wide? string"` |
 | `ztcl::text width -ambiguous big a` | `bad value "big": must be narrow or wide` |
 | `ztcl::text bounds -unit line a` | `bad unit "line": must be grapheme, word, or sentence` |
+| `ztcl::text find -x a b` | `bad option "-x": must be -not or -start` |
 | `string length -grapheme x` in a build with no module | `-grapheme needs the module ztcl::text in the build` |
 
 ## Platforms

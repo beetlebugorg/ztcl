@@ -43,6 +43,7 @@
 //! SPDX-License-Identifier: BSD-2-Clause
 
 const std = @import("std");
+const bytescan = @import("bytescan");
 const builtin = @import("builtin");
 const index = @import("json_index");
 const number_mod = @import("number.zig");
@@ -426,17 +427,7 @@ pub inline fn isDigit(c: u8) bool {
 /// The place of the next quote or backslash at or after `from`, or the
 /// length of the input.
 pub fn findQuoteOrBackslash(in: []const u8, from: usize) usize {
-    const W = @Vector(32, u8);
-    var i = from;
-    while (i + 32 <= in.len) : (i += 32) {
-        const v: W = in[i..][0..32].*;
-        const m: u32 = @bitCast((v == @as(W, @splat('"'))) | (v == @as(W, @splat('\\'))));
-        if (m != 0) return i + @ctz(m);
-    }
-    while (i < in.len) : (i += 1) {
-        if (in[i] == '"' or in[i] == '\\') return i;
-    }
-    return in.len;
+    return bytescan.find(comptime bytescan.Set.of("\"\\"), in, from);
 }
 
 pub fn numberText(it: *Interp, v: Value) Error!Value {

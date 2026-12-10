@@ -33,6 +33,8 @@
 const std = @import("std");
 const Allocator = std.mem.Allocator;
 const entities = @import("entities.zig");
+const bytescan = @import("bytescan");
+const Set = bytescan.Set;
 
 pub const State = enum(u8) {
     data,
@@ -233,47 +235,39 @@ pub const Token = union(enum) {
 /// (WTF-)UTF-8 as U+FFFD: `input` itself when it has neither, else a new
 /// buffer of `gpa`.
 pub fn prepare(gpa: Allocator, input: []const u8) Allocator.Error![]const u8 {
-    var clean = true;
+    const stop = comptime Set.of("\r").with(Set.range(0x80, 0xff));
     var i: usize = 0;
-    while (i < input.len) {
-        const b = input[i];
-        if (b == '\r') {
-            clean = false;
-            break;
-        }
-        if (b < 0x80) {
-            i += 1;
-            continue;
-        }
+    const clean = while (true) {
+        i = bytescan.find(stop, input, i);
+        if (i >= input.len) break true;
+        if (input[i] == '\r') break false;
         const n = seqLen(input[i..]);
-        if (n == 0) {
-            clean = false;
-            break;
-        }
+        if (n == 0) break false;
         i += n;
-    }
+    };
     if (clean) return input;
     var out: std.ArrayList(u8) = .empty;
     errdefer out.deinit(gpa);
     try out.ensureTotalCapacity(gpa, input.len);
-    i = 0;
+    // The bytes before the first change go in as they are.
+    out.appendSliceAssumeCapacity(input[0..i]);
     while (i < input.len) {
-        const b = input[i];
-        if (b == '\r') {
+        const end = bytescan.find(stop, input, i);
+        try out.appendSlice(gpa, input[i..end]);
+        i = end;
+        if (i >= input.len) break;
+        if (input[i] == '\r') {
             try out.append(gpa, '\n');
             i += if (i + 1 < input.len and input[i + 1] == '\n') 2 else 1;
-        } else if (b < 0x80) {
-            try out.append(gpa, b);
+            continue;
+        }
+        const n = seqLen(input[i..]);
+        if (n == 0) {
+            try out.appendSlice(gpa, "\xef\xbf\xbd");
             i += 1;
         } else {
-            const n = seqLen(input[i..]);
-            if (n == 0) {
-                try out.appendSlice(gpa, "\xef\xbf\xbd");
-                i += 1;
-            } else {
-                try out.appendSlice(gpa, input[i .. i + n]);
-                i += n;
-            }
+            try out.appendSlice(gpa, input[i .. i + n]);
+            i += n;
         }
     }
     return out.toOwnedSlice(gpa);
@@ -291,6 +285,31 @@ fn seqLen(s: []const u8) usize {
     if (b == 0xf0 and s[1] < 0x90) return 0;
     if (b == 0xf4 and s[1] > 0x8f) return 0;
     return n;
+}
+
+/// The bytes that end a run of plain text: the controls but tab, line
+/// feed, and form feed, and the lead bytes of the characters past ASCII
+/// that can have an error of the input stream. The input is UTF-8 (WTF-8)
+/// after `prepare`, so the other bytes past ASCII stay in the run: C2
+/// starts the C1 controls (U+0080 to U+009F), ED the surrogates, EF the
+/// noncharacters U+FDD0 to U+FDEF, U+FFFE, and U+FFFF, and F0 to F4 those
+/// of the other planes. A state adds the bytes of its own rules.
+const plain_stop = Set.range(0, 0x1f).without(Set.of("\t\n\x0c")).with(Set.of("\x7f\xc2\xed\xef")).with(Set.range(0xf0, 0xff));
+
+/// The end of the run of `src` from `from` with no byte of `stop` and no
+/// character with an error of the input stream. At a lead byte of
+/// `plain_stop` the run goes on over a character with no error.
+fn runEnd(comptime stop: Set, src: []const u8, from: usize) usize {
+    var i = from;
+    while (true) {
+        i = bytescan.find(stop, src, i);
+        if (i >= src.len or src[i] < 0x80) return i;
+        const n = seqLen(src[i..]);
+        if (n == 0) return i;
+        const c = decode(src[i..]);
+        if (isSurrogate(c) or isNoncharacter(c) or isControl(c)) return i;
+        i += n;
+    }
 }
 
 fn decode(s: []const u8) u21 {
@@ -463,6 +482,10 @@ pub const Tokenizer = struct {
 
     errors: std.ArrayList(ParseError) = .empty,
 
+    /// False: each character goes through `consume`, with no vector scan
+    /// of a run. tools/fuzz/html-fuzz.zig compares the two forms.
+    runs: bool = true,
+
     /// The question of 13.2.5.42 for `<![CDATA[`: true when there is an
     /// adjusted current node that is not an element in the HTML
     /// namespace. The tree builder sets it.
@@ -582,6 +605,22 @@ pub const Tokenizer = struct {
     // The characters.
 
     /// Emits the current input character as a character token.
+    /// The end of the run at `pos` (`runEnd`), or `pos` with no `runs`.
+    fn runTo(t: *Tokenizer, comptime stop: Set) usize {
+        return if (t.runs) runEnd(stop, t.src, t.pos) else t.pos;
+    }
+
+    /// Emits the run of characters at `pos` with no byte of `stop` and no
+    /// error of the input stream, as one range.
+    fn textRun(t: *Tokenizer, comptime stop: Set) Allocator.Error!void {
+        const start = t.pos;
+        t.pos = t.runTo(stop);
+        if (t.pos > start) {
+            if (t.pos > t.checked) t.checked = t.pos;
+            try t.emitRange(start, t.pos);
+        }
+    }
+
     fn emitCur(t: *Tokenizer) Allocator.Error!void {
         try t.emitRange(t.pos - t.cur_len, t.pos);
     }
@@ -808,16 +847,7 @@ pub const Tokenizer = struct {
                 // 13.2.5.1
                 .data => {
                     // The characters with no rule of their own, in one run.
-                    const run_start = t.pos;
-                    while (t.pos < t.src.len) {
-                        const b = t.src[t.pos];
-                        if ((b < 0x20 and b != '\n' and b != '\t') or b >= 0x7f or b == '&' or b == '<') break;
-                        t.pos += 1;
-                    }
-                    if (t.pos > run_start) {
-                        if (t.pos > t.checked) t.checked = t.pos;
-                        try t.emitRange(run_start, t.pos);
-                    }
+                    try t.textRun(comptime plain_stop.with(Set.of("&<")));
                     const c = t.consume() orelse {
                         t.emitEof();
                         continue;
@@ -837,6 +867,7 @@ pub const Tokenizer = struct {
                 },
                 // 13.2.5.2
                 .rcdata => {
+                    try t.textRun(comptime plain_stop.with(Set.of("&<")));
                     const c = t.consume() orelse {
                         t.emitEof();
                         continue;
@@ -856,6 +887,7 @@ pub const Tokenizer = struct {
                 },
                 // 13.2.5.3, 13.2.5.4, 13.2.5.5
                 .rawtext, .script_data, .plaintext => {
+                    if (t.state == .plaintext) try t.textRun(plain_stop) else try t.textRun(comptime plain_stop.with(Set.of("<")));
                     const c = t.consume() orelse {
                         t.emitEof();
                         continue;
@@ -1254,11 +1286,7 @@ pub const Tokenizer = struct {
                     const quote: u8 = if (t.state == .attribute_value_double) '"' else '\'';
                     // The characters with no rule of their own, in one run.
                     const run_start = t.pos;
-                    while (t.pos < t.src.len) {
-                        const b = t.src[t.pos];
-                        if (b < 0x20 or b >= 0x7f or b == '&' or b == quote) break;
-                        t.pos += 1;
-                    }
+                    t.pos = if (quote == '"') t.runTo(comptime plain_stop.with(Set.of("&\""))) else t.runTo(comptime plain_stop.with(Set.of("&'")));
                     if (t.pos > run_start) {
                         try t.appendAttrValue(t.src[run_start..t.pos]);
                         if (t.pos > t.checked) t.checked = t.pos;
@@ -1418,11 +1446,7 @@ pub const Tokenizer = struct {
                 // 13.2.5.45
                 .comment => {
                     const run_start = t.pos;
-                    while (t.pos < t.src.len) {
-                        const b = t.src[t.pos];
-                        if (b < 0x20 or b >= 0x7f or b == '<' or b == '-') break;
-                        t.pos += 1;
-                    }
+                    t.pos = t.runTo(comptime plain_stop.with(Set.of("<-")));
                     if (t.pos > run_start) {
                         try t.data.appendSlice(t.gpa, t.src[run_start..t.pos]);
                         if (t.pos > t.checked) t.checked = t.pos;

@@ -7,6 +7,7 @@
 //!
 //! SPDX-License-Identifier: BSD-2-Clause
 const std = @import("std");
+const bytescan = @import("bytescan");
 const interp = @import("interp.zig");
 const value = @import("value.zig");
 const expr = @import("expr.zig");
@@ -536,11 +537,11 @@ pub fn cmdString(it: *Interp, argv: []const Value, cmd: ?*Cmd) Error!Value {
             var out: std.ArrayList(u8) = .empty;
             // Each compare of a key uses its length in units of work.
             var meter: Meter = .{};
+            const start_set: bytescan.Dyn = .init(starts);
             var i: usize = 0;
             outer: while (i < s.len) {
                 if (!starts[s[i]]) {
-                    var j = i + 1;
-                    while (j < s.len and !starts[s[j]]) j += 1;
+                    const j = start_set.find(s, i + 1);
                     // The units of the compares that the run skips: each
                     // key that fits at a position of the run.
                     var k: usize = 0;

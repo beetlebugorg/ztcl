@@ -7,6 +7,7 @@
 //!
 //! SPDX-License-Identifier: BSD-2-Clause
 const std = @import("std");
+const bytescan = @import("bytescan");
 const interp = @import("interp.zig");
 const value = @import("value.zig");
 const more = @import("more.zig");
@@ -607,16 +608,15 @@ pub fn cmdSplit(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
         }
         try out.append(a, .{ .str = s[start..] });
     } else {
-        // A bitmap of the split bytes makes the test of each byte one
-        // lookup, so the work is linear in both lengths.
-        var set = std.StaticBitSet(256).empty;
-        for (seps) |c| set.set(c);
+        // A set of the split bytes: a vector scan finds the next one, so
+        // the work is linear in both lengths.
+        const set: bytescan.Dyn = .of(seps);
         var start: usize = 0;
-        for (s, 0..) |c, i| {
-            if (set.isSet(c)) {
-                try out.append(a, .{ .str = s[start..i] });
-                start = i + 1;
-            }
+        while (true) {
+            const i = set.find(s, start);
+            if (i == s.len) break;
+            try out.append(a, .{ .str = s[start..i] });
+            start = i + 1;
         }
         try out.append(a, .{ .str = s[start..] });
     }
@@ -624,8 +624,7 @@ pub fn cmdSplit(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
 }
 
 fn isAscii(s: []const u8) bool {
-    for (s) |c| if (c >= 0x80) return false;
-    return true;
+    return bytescan.none(comptime bytescan.Set.range(0x80, 0xff), s);
 }
 
 pub fn concat(it: *Interp, args: []const Value) Error![]const u8 {

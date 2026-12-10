@@ -27,6 +27,7 @@
 //! SPDX-License-Identifier: BSD-2-Clause
 
 const std = @import("std");
+const bytescan = @import("bytescan");
 const scan = @import("scan.zig");
 const markdown = @import("markdown.zig");
 
@@ -166,8 +167,7 @@ pub const Parser = struct {
         p.root.end = @intCast(src.len);
         var i: usize = 0;
         while (i < src.len) {
-            var e = i;
-            while (e < src.len and src[e] != '\n' and src[e] != '\r') e += 1;
+            var e = bytescan.find(comptime bytescan.Set.of("\n\r"), src, i);
             p.prev_end = p.line_end;
             p.line_start = i;
             p.line_end = e;

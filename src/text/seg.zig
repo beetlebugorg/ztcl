@@ -37,6 +37,7 @@
 //! SPDX-License-Identifier: BSD-2-Clause
 
 const std = @import("std");
+const bytescan = @import("bytescan");
 const t = @import("tables.zig");
 
 /// The bidirectional algorithm of UAX #9 (bidi.zig).
@@ -457,21 +458,7 @@ pub const Sentences = struct {
     /// the full step.
     fn skipAscii(z: *Sentences, j0: usize) usize {
         const s = z.s;
-        var j = j0;
-        while (j + V <= s.len) {
-            const v: @Vector(V, u8) = s[j..][0..V].*;
-            const stop = (v >= @as(@Vector(V, u8), @splat(0x80))) | (v == @as(@Vector(V, u8), @splat('.'))) |
-                (v == @as(@Vector(V, u8), @splat('!'))) | (v == @as(@Vector(V, u8), @splat('?'))) |
-                (v == @as(@Vector(V, u8), @splat('\r'))) | (v == @as(@Vector(V, u8), @splat('\n')));
-            const m: Mask = @bitCast(stop);
-            if (m != 0) {
-                j += @ctz(m);
-                break;
-            }
-            j += V;
-        } else {
-            while (j < s.len and s[j] < 0x80 and s[j] != '.' and s[j] != '!' and s[j] != '?' and s[j] != '\r' and s[j] != '\n') j += 1;
-        }
+        const j = bytescan.find(comptime bytescan.Set.of(".!?\r\n").with(bytescan.Set.range(0x80, 0xff)), s, j0);
         if (j - j0 >= 2) {
             z.l2 = props(s[j - 2]).sb;
             z.l1 = props(s[j - 1]).sb;

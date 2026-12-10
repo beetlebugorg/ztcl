@@ -827,9 +827,10 @@ jobs:
       - name: Build SQLite with a new package cache
         run: zig-out/bin/ztcl --allow file,channels,exec,env --tclsh tools/test/sqlite-fresh.tcl
 
-  # The HTML parser (src/html/): its unit tests and html5lib-tests. It is
-  # a Zig module of its own that imports only std, so the job compiles it
-  # by itself in a few seconds and needs no build of the run.
+  # The HTML parser (src/html/): its unit tests, html5lib-tests, and 30
+  # seconds of its fuzzer. It is a Zig module of its own that imports only
+  # std and src/bytescan.zig, so the job compiles it by itself in a few
+  # seconds and needs no build of the run.
   html:
     name: HTML parser
     needs: plan
@@ -842,8 +843,9 @@ jobs:
         with:
           version: ${{ env.ZIG_VERSION }}
           use-cache: false
-      - run: zig fmt --check src/html tools/test/html5lib.zig
+      - run: zig fmt --check src/html src/bytescan.zig tools/test/html5lib.zig tools/fuzz/html-fuzz.zig tools/bench/html-bench.zig
       - run: zig build html-test
+      - run: zig build html-fuzz -- --seconds 30
 
   # The examples of the module pages, the Learn course, and the command
   # reference: about 10,000 runs of the runner, each in its own process.
