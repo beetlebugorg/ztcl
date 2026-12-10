@@ -480,6 +480,10 @@ const Parser = struct {
 
     /// Skips white space and comments in expanded mode.
     fn skip(p: *Parser) void {
+        const start = p.pos;
+        defer if (p.pos != start) {
+            p.info |= Info.nonposix;
+        };
         while (p.are() and p.more() and p.peek() == '(' and p.at(1) == '?' and p.at(2) == '#') {
             // A comment (?#...) of an ARE.
             var k = p.pos + 3;
@@ -849,7 +853,10 @@ const Parser = struct {
     /// The character of a character escape, or null.
     fn charEscape(p: *Parser, e: u21) Error!?u21 {
         switch (e) {
-            'a' => return 7,
+            'a' => {
+                p.info |= Info.locale;
+                return 7;
+            },
             'b' => return 8,
             'B' => return '\\',
             'e' => return 27,
@@ -871,9 +878,10 @@ const Parser = struct {
             'U' => {
                 // Tcl 9 rule: lexdigits of regc_lex.c reads up to 8 digits and
                 // stops once the value is past 0x10FFF. The value is kept,
-                // so \U1000000 is U+100000 then "0". Tcl 8.6 maps a value
-                // over 0xFFFF to U+FFFD, a known difference (reg.test 13.33).
+                // so \U1000000 is U+100000 then "0".
                 const n = p.hexDigits(8) orelse return p.fail(Fault.escape);
+                // lexescape of regc_lex.c (8.6.16): a value over 0xFFFF is U+FFFD.
+                if (!p.it.tcl9() and n > 0xFFFF) return 0xFFFD;
                 return @intCast(n);
             },
             'x' => {
@@ -981,7 +989,10 @@ const Parser = struct {
             p.pos += 2;
             if (name.len == 0) return p.fail(Fault.collate);
             p.last_equiv = kind == '=';
+            // lexer of regc_lex.c: [= and [. mark the locale; names of regc_locale.c (element).
+            if (kind == '=') p.info |= Info.locale;
             if (name.len == 1) return name[0];
+            p.info |= Info.locale;
             return collateName(name) orelse p.fail(Fault.collate);
         }
         if (c == '\\') p.info |= Info.bbs;
@@ -990,7 +1001,8 @@ const Parser = struct {
             const e = p.peek();
             p.pos += 1;
             p.info |= Info.nonposix;
-            if (e == 'x' or e == 'c' or e == '0') p.info |= Info.unport;
+            if (e == 'x' or e == 'c' or e == '0' or e == 'e') p.info |= Info.unport;
+            if (e == 'e') p.info |= Info.locale;
             if (try p.charEscape(e)) |x| return x;
             if (e < 128 and std.ascii.isAlphanumeric(@intCast(e))) return p.fail(Fault.escape);
             c = e;
@@ -1004,7 +1016,7 @@ const Parser = struct {
         if (p.pos + 5 < p.src.len + 1 and p.pos + 4 < p.src.len and p.src[p.pos] == '[' and p.src[p.pos + 1] == ':' and (p.src[p.pos + 2] == '<' or p.src[p.pos + 2] == '>') and p.src[p.pos + 3] == ':' and p.src[p.pos + 4] == ']' and p.pos + 5 < p.src.len and p.src[p.pos + 5] == ']') {
             const start = p.src[p.pos + 2] == '<';
             p.pos += 6;
-            p.info |= Info.nonposix;
+            p.info |= Info.nonposix | Info.locale;
             return p.assertNode(if (start) .word_start else .word_end);
         }
         const s = try a.create(Set);
@@ -1032,6 +1044,7 @@ const Parser = struct {
                 for (name, 0..) |x, i| buf[i] = if (x < 128) @intCast(x) else '?';
                 const cl = std.meta.stringToEnum(Class, buf[0..name.len]) orelse return p.fail(Fault.ctype);
                 s.addClass(cl);
+                p.info |= Info.locale;
                 p.pos = k + 2;
                 continue;
             }
@@ -1064,6 +1077,7 @@ const Parser = struct {
                 // A range is no end of another one: [a-b-c].
                 if (p.more() and p.peek() == '-' and p.at(1) != null and p.at(1).? != ']') return p.fail(Fault.range);
             }
+            if (lo != hi) p.info |= Info.unport;
             try s.addRange(a, lo, hi);
         }
         return p.node(.{ .kind = .{ .set = s } });
@@ -1399,7 +1413,6 @@ fn compileNew(it: *Interp, pat: []const u8, opts: Options) Error!*Regex {
     try e.emit(root);
     _ = try e.add(.match);
     var info = p.info;
-    if (p.opts.expanded) info |= Info.nonposix;
     if (impossible(root, p.opts)) info |= Info.impossible;
     if (root.pref == .lazy) info |= Info.shortest;
     if (canBeEmpty(root)) info |= Info.emptymatch;
