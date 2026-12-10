@@ -650,17 +650,7 @@ fn aliasRun(it: *Interp, argv: []const Value, al: *const Alias) Error!Value {
         @memcpy(words[al.words.len..], argv[1..]);
         // The target of an alias is a name of the global namespace, as
         // in Tcl, also when the alias runs in another namespace.
-        const tname = try it.str(words[0]);
-        if (!std.mem.startsWith(u8, tname, "::")) {
-            const full = try std.mem.concat(it.alloc(), u8, &.{ "::", tname });
-            if (it.findCommand(full)) |c| {
-                // A command with traces finds itself by its name.
-                if (c.traces != null) words[0] = .{ .str = full };
-                return it.call(c, words, null);
-            }
-        }
-        // A command found only by `unknown` runs in the frame of the caller.
-        return it.callWords(words);
+        return callTarget(it, words);
     }
     const t = al.target;
     const words = try t.alloc().alloc(Value, al.words.len + argv.len - 1);
@@ -683,7 +673,9 @@ fn callTarget(t: *Interp, words: []Value) Error!Value {
     if (!std.mem.startsWith(u8, tname, "::")) {
         const full = try std.mem.concat(t.alloc(), u8, &.{ "::", tname });
         if (t.findCommand(full)) |c| {
-            if (c.traces != null) words[0] = .{ .str = full };
+            // The words keep the name of the alias target for the traces.
+            // A command with traces finds itself by the full name.
+            if (c.traces != null) t.trace_lookup = full;
             return t.call(c, words, null);
         }
     }
