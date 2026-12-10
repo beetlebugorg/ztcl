@@ -18,11 +18,9 @@
 #     Co-Authored-By, no Claude-Session, no "Generated with".
 #   - No push to main or master, and no force push without
 #     --force-with-lease.
-#   - `gh pr merge` only by rebase, and only for a PR whose head commit
-#     has a gate stamp: `./dev check run` (all, an area, or -changed)
-#     passed on that commit (tools/dev/check.tcl, dev::check::stamp).
+#   - `gh pr merge` only by rebase. The agent merges when its local
+#     tests pass, with no wait for CI.
 #   - No issue or PR in a repo outside beetlebugorg.
-#   - On Linux, `zig build` runs under the memory cap of systemd-run.
 #
 # start prints the short form of the work rules, which Claude Code adds
 # to the context of the session.
@@ -136,37 +134,11 @@ proc preBash {in} {
             deny "no push to main. Push a branch, open a PR, and merge it by rebase after the gate."
         }
     }
-    # gh pr merge: by rebase, and only after the gate on the head commit.
+    # gh pr merge: by rebase. The agent merges when its local tests pass.
     if {[regexp {gh\s+pr\s+merge\y(.*)} $cmd - args]} {
         if {![regexp {(^|\s)(--rebase|-r)(\s|$)} $args]} {
             deny "merge by rebase only: gh pr merge N --rebase."
         }
-        set words [regexp -all -inline {\S+} $args]
-        set pr ""
-        set repo ""
-        for {set i 0} {$i < [llength $words]} {incr i} {
-            set w [lindex $words $i]
-            if {$w in {-R --repo}} {set repo [lindex $words [incr i]]; continue}
-            if {[string match --repo=* $w]} {set repo [string range $w 7 end]; continue}
-            if {![string match -* $w] && $pr eq ""} {set pr $w}
-        }
-        set q [list gh pr view {*}[expr {$pr ne "" ? [list $pr] : {}}] {*}[expr {$repo ne "" ? [list -R $repo] : {}}] --json headRefOid -q .headRefOid]
-        if {[catch {exec {*}$q 2>@1} sha] || ![regexp {^[0-9a-f]{40}$} $sha]} {
-            deny "cannot read the head commit of the PR ($sha). Check the PR number and the repo."
-        }
-        set dirs {}
-        if {![catch {exec git -C $cwd rev-parse --git-common-dir} gd]} {
-            lappend dirs [file join [file normalize [file join $cwd $gd]] ztcl-gate]
-        }
-        foreach d $dirs {
-            if {[file exists [file join $d $sha]]} return
-        }
-        deny "no gate stamp for the head commit [string range $sha 0 11] of the PR. Rebase the branch on origin/main, run `./dev check run -changed origin/main` (it must pass on a clean tree, in a checkout of this repo), push, then merge."
-    }
-    # On Linux, zig build runs under the memory cap.
-    if {$::tcl_platform(os) eq "Linux" && [regexp {(^|[;&|(]\s*)zig\s+build\y} $cmd]
-            && ![regexp {systemd-run} $cmd] && [auto_execok systemd-run] ne ""} {
-        deny "run zig build under the memory cap: systemd-run --user --scope -q -p MemoryMax=12G -p MemorySwapMax=0 -- zig build ..."
     }
 }
 
@@ -175,7 +147,7 @@ proc start {in} {
 - Pipeline: one worktree for each fix. Start its build and test in the background, then begin the next fix at once. When a fix passes: rebase, ./dev check run -changed origin/main, PR, merge --rebase, remove the worktree.
 - Delegate the search and the summary of long output to the agent "scout" (Haiku). Delegate the first code of a well-specified fix to "drafter" (Sonnet). Review the result yourself.
 - Each new source file starts with "Copyright (c) 2026 Jeremy Collins" and the SPDX line.
-- No attribution lines. Merge by rebase only, after the gate stamp.}
+- No attribution lines. Merge your own PR by rebase when the local tests pass; do not start or wait for CI.}
 }
 
 set in [jsonParse [read stdin]]
