@@ -57,6 +57,9 @@ pub const tcl9 = @import("tcl9.zig");
 pub const pkg = @import("pkg.zig");
 pub const more = @import("more.zig");
 pub const regex = @import("regex.zig");
+/// The Unicode classes of Tcl: `ucd.isWordChar` is the word rule of
+/// `string wordend` and `tcl_wordchars`.
+pub const ucd = @import("ucd.zig");
 pub const fsroot = @import("fsroot.zig");
 pub const memfs = @import("memfs.zig");
 pub const fileattr = @import("fileattr.zig");

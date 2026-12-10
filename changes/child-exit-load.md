@@ -1,0 +1,2 @@
+- **A child interpreter has the `exit` and the `load` of its parent**, as each child of Tcl has both. A parent with neither, such as the default interpreter, gives none. A safe child keeps them hidden, as before.
+- **The Zig module exports `ucd`**: `ztcl.ucd.isWordChar` is the word rule of `string wordend` and `tcl_wordchars`.

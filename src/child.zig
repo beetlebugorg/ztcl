@@ -237,6 +237,16 @@ fn create(it: *Interp, name: []const u8, safe: bool, strict: bool, ver: interp.T
         // the limits of `vm_host` count the guests of one interpreter.
         const no_thread = ~@as(u32, @backingInt(interp.Capability.thread) | @backingInt(interp.Capability.vm));
         try child.allow((if (child.fs_ok()) it.capabilities else it.capabilities & ~@as(u32, 8 | 16)) & no_thread);
+        // `exit` and `load` of the parent, which no capability gives:
+        // Tcl gives each child both. A parent with neither gives none.
+        for ([_][]const u8{ "exit", "load" }) |n| {
+            if (child.commands.contains(n)) continue;
+            const pc = it.commands.get(n) orelse continue;
+            const ca = child.alloc();
+            const c = try ca.create(interp.Command);
+            c.* = .{ .name = n, .impl = pc.impl, .ctx = pc.ctx };
+            try child.commands.put(ca, n, c);
+        }
     }
     // A safe child has the event loop of its parent. A timer reaches
     // no host data. It gets each other capability of its parent as
