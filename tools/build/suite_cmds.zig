@@ -33,8 +33,8 @@ fn setup(it: *Interp) anyerror!void {
     try it.register("testexprlong", exprCmd(.long));
     try it.register("testexprdouble", exprCmd(.double));
     try it.register("testexprstring", exprCmd(.string));
-    try it.register("testexprlongobj", exprCmd(.long_obj));
-    try it.register("testexprdoubleobj", exprCmd(.double_obj));
+    try it.register("testexprlongobj", exprCmd(.long));
+    try it.register("testexprdoubleobj", exprCmd(.double));
     try it.register("memory", cmdMemory);
 }
 
@@ -295,7 +295,7 @@ fn cmdTestEvalEx(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
     return it.evalScript(script);
 }
 
-const ExprKind = enum { long, double, string, long_obj, double_obj };
+const ExprKind = enum { long, double, string };
 
 /// The `testexpr*` commands: `expr`, then the conversion of the C call.
 fn exprCmd(comptime kind: ExprKind) tcl.interp.NativeFn {
@@ -306,22 +306,21 @@ fn exprCmd(comptime kind: ExprKind) tcl.interp.NativeFn {
             const v = try tcl.expr.numberForm(it, try tcl.expr.eval(it, n));
             switch (kind) {
                 .string => return v,
-                .long, .long_obj => {
+                .long => {
                     const x: i64 = switch (v) {
                         .int => |x| x,
                         .double => |d| @intFromFloat(d),
                         else => return it.fail("expected integer but got \"{s}\"", .{try it.str(v)}),
                     };
-                    if (kind == .long_obj) return .{ .int = x };
                     return .{ .str = try std.fmt.allocPrint(it.alloc(), "This is a result: {d}", .{x}) };
                 },
-                .double, .double_obj => {
+                .double => {
                     const d: f64 = switch (v) {
                         .int => |x| @floatFromInt(x),
                         .double => |x| x,
+                        .str => |s| tcl.value.parseDouble(s) orelse return it.fail("expected floating-point number but got \"{s}\"", .{s}),
                         else => return it.fail("expected floating-point number but got \"{s}\"", .{try it.str(v)}),
                     };
-                    if (kind == .double_obj) return .{ .double = d };
                     return .{ .str = try std.fmt.allocPrint(it.alloc(), "This is a result: {s}", .{try tcl.value.formatDouble(it.alloc(), d)}) };
                 },
             }
