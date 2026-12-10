@@ -187,9 +187,13 @@ set fit {
 test tensor-grad/fit-sgd {lassign [fit sgd -lr 0.05 -momentum 0.9] ok w; lassign [fit sgd -lr 0.05 -momentum 0.9] ok2 w2; list $ok [equal $w $w2]} {1 1} -setup "$setup\n$fit" -needs module:ztcl::tensor
 test tensor-grad/fit-adam {lindex [fit adam -lr 0.1] 0} 1 -setup "$setup\n$fit" -needs module:ztcl::tensor
 test tensor-grad/fit-adamw {lindex [fit adamw -lr 0.1 -clip 5] 0} 1 -setup "$setup\n$fit" -needs module:ztcl::tensor
-# `causal` keeps the masks of the last 4 sizes only: a mask of each length
-# of a training set filled the memory of a GPU.
-test tensor-grad/causal-masks {foreach n {2 3 4 5 6 7 3} {set t [tape]; set q [$t param [randn [list $n 4] -seed $n]]; $t causal $q $q $q; $t destroy}; list [dict size $::ztcl::tensor::tape::masks] [lsort -integer [lmap k [dict keys $::ztcl::tensor::tape::masks] {lindex $k 0}]]} {4 {3 5 6 7}} -setup $setup -needs module:ztcl::tensor
+# The steps of `causal` (the path of a device with no `causal` kernel)
+# keep the masks of the last 4 sizes only: a mask of each length of a
+# training set filled the memory of a GPU.
+test tensor-grad/causal-masks {foreach n {2 3 4 5 6 7 3} {set t [tape]; set q [$t param [randn [list $n 4] -seed $n]]; ::ztcl::tensor::tape::causalSteps $t $q $q $q; $t destroy}; list [dict size $::ztcl::tensor::tape::masks] [lsort -integer [lmap k [dict keys $::ztcl::tensor::tape::masks] {lindex $k 0}]]} {4 {3 5 6 7}} -setup $setup -needs module:ztcl::tensor
 # The pieces of `rows` of one node fold into its gradient: in any order,
 # with gaps, and with overlaps.
 test tensor-grad/rows-fold {set t [tape]; set x [$t param [zeros {5 2}]]; set y [$t concat [$t rows $x 3 3] [$t rows $x 0 1] [$t rows $x 1 2]]; $t backward [$t sum [$t mul $y [$t const [of {{1 2} {3 4} {5 6} {7 8} {9 10}}]]]]; set g [$t grad $x]; $t destroy; tolist $g} {{3.0 4.0} {12.0 14.0} {9.0 10.0} {1.0 2.0} {0.0 0.0}} -setup $setup -needs module:ztcl::tensor
+# The `causal` method on the CPU is one node of `causal` with the bits of
+# its steps, also with spans.
+test tensor-grad/causal-native {set q [randn {7 3} -seed 1]; set k [randn {7 3} -seed 2]; set v [randn {7 2} -seed 3]; set g [randn {7 2} -seed 4]; set r {}; foreach how {native steps} {set t [tape]; set Q [$t param $q]; set K [$t param $k]; set V [$t param $v]; if {$how eq "native"} {set o [$t causal $Q $K $V -spans {3 4}]} else {set o [$t concat [::ztcl::tensor::tape::causalSteps $t [$t rows $Q 0 2] [$t rows $K 0 2] [$t rows $V 0 2]] [::ztcl::tensor::tape::causalSteps $t [$t rows $Q 3 6] [$t rows $K 3 6] [$t rows $V 3 6]]]}; $t backward $o $g; lappend r [lmap x [list [$t value $o] [$t grad $Q] [$t grad $K] [$t grad $V]] {tolist $x}]; $t destroy}; expr {[lindex $r 0] eq [lindex $r 1]}} 1 -setup $setup -needs module:ztcl::tensor
