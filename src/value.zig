@@ -848,6 +848,8 @@ pub fn backslashHalves(a: Allocator, s: []const u8, i: usize, out: *std.ArrayLis
             try out.append(a, ' ');
         },
         '0'...'7' => {
+            // A third digit counts only if the value stays in a byte, as in
+            // TclParseBackslash in generic/tclParse.c of Tcl (core-8-6-16).
             var v: u32 = c - '0';
             var k: usize = 1;
             while (k < 3 and j < s.len and s[j] >= '0' and s[j] <= '7' and v * 8 + (s[j] - '0') <= 0xff) : (k += 1) {
@@ -860,7 +862,10 @@ pub fn backslashHalves(a: Allocator, s: []const u8, i: usize, out: *std.ArrayLis
             const max: usize = if (c == 'x') 2 else if (c == 'u') 4 else 8;
             var v: u32 = 0;
             var k: usize = 0;
-            while (k < max and j < s.len and std.ascii.isHex(s[j])) : (k += 1) {
+            // `\U` stops once the value passes 0x10FFF, so it never passes
+            // U+10FFFF. Later digits stay as text. This follows ParseHex in
+            // generic/tclParse.c of Tcl (core-8-6-16).
+            while (k < max and j < s.len and std.ascii.isHex(s[j]) and (c != 'U' or v <= 0x10fff)) : (k += 1) {
                 v = v *% 16 + (std.fmt.charToDigit(s[j], 16) catch unreachable);
                 j += 1;
             }
@@ -877,10 +882,6 @@ pub fn backslashHalves(a: Allocator, s: []const u8, i: usize, out: *std.ArrayLis
                     return j + 6;
                 }
             }
-            // A `\U` value above U+10FFFF drops low digits until it fits.
-            if (c == 'U') while (v > 0x10ffff) {
-                v >>= 4;
-            };
             try appendCodepoint(a, out, v);
         },
         else => try out.append(a, c),
