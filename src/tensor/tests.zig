@@ -778,7 +778,8 @@ test "the commands on the gpu give the bits of the cpu" {
         .{ "equal [matmul $a $b] [to cpu $c]", "1" },
         .{ "set w [randn {29 45} -seed 3]; equal [linear $a $w] [to cpu [linear $ga [to gpu $w]]]", "1" },
         .{ "set x [randn {67 29} -seed 4]; equal [tmatmul $a $x] [to cpu [tmatmul $ga [to gpu $x]]]", "1" },
-        .{ "set d [randn {300 300} -seed 5 -dtype f64]; set e [randn {300 7} -seed 6 -dtype f64]; equal [matmul $d $e] [to cpu [matmul [to gpu $d] [to gpu $e]]]", "1" },
+        // Metal has no f64 (msl.zig).
+        .{ "set d [randn {300 300} -seed 5 -dtype f64]; set e [randn {300 7} -seed 6 -dtype f64]; equal [matmul $d $e] [to cpu [matmul [to gpu $d] [to gpu $e]]]", if (gpu.is_metal) "!ztcl::tensor: the Metal GPU has no f64: use f32" else "1" },
         .{ "set i [of {{1 -2 3} {4 5 -6}} -dtype i32]; equal [matmul $i [transpose $i]] [to cpu [matmul [to gpu $i] [to gpu [transpose $i]]]]", "1" },
         .{
             \\set out {}
@@ -818,12 +819,17 @@ test "the commands on the gpu give the bits of the cpu" {
     }, 1 << 30, null);
 }
 
+/// `set metal 1` on the Metal driver, which has no f64 and computes the
+/// f64 steps of the CPU in f32 (msl.zig).
+const metal_line = if (gpu.is_metal) "set metal 1\n" else "set metal 0\n";
+
 test "the training commands on the gpu agree with the cpu" {
     if (!try haveGpu()) return;
     try evalGpu(&.{
         .{
+            metal_line ++
             \\set out {}
-            \\foreach dt {f32 f64} {
+            \\foreach dt [expr {$metal ? {f32} : {f32 f64}}] {
             \\    set x [randn {67 1029} -seed 1 -dtype $dt]
             \\    set y [randn {67 1029} -seed 2 -dtype $dt]
             \\    set w [randn {1029} -seed 3 -dtype $dt]
@@ -850,16 +856,36 @@ test "the training commands on the gpu agree with the cpu" {
             \\        [unpick [rows $w 0 66] $lab {67 1029}] [unpick [to gpu [rows $w 0 66]] $lab {67 1029}] \
             \\        [onehot $lab 1029 $dt] [onehot [to gpu $lab] 1029 $dt] \
             \\        [ungather $gg $gi 67] [ungather [to gpu $gg] $gi 67] \
-            \\        [lindex [adam $x $y $m $v 3 -lr 0.01 -decay 0.1] 0] [lindex [adam $gx $gy [to gpu $m] [to gpu $v] 3 -lr 0.01 -decay 0.1] 0] \
-            \\        [lindex [sgd $x $y $m -momentum 0.9 -nesterov 1] 0] [lindex [sgd $gx $gy [to gpu $m] -momentum 0.9 -nesterov 1] 0] \
             \\    ] {
             \\        lappend out [equal $c [to cpu $g]]
             \\    }
+            \\    set ca [lindex [adam $x $y $m $v 3 -lr 0.01 -decay 0.1] 0]
+            \\    set ga [lindex [adam $gx $gy [to gpu $m] [to gpu $v] 3 -lr 0.01 -decay 0.1] 0]
+            \\    set cs [lindex [sgd $x $y $m -momentum 0.9 -nesterov 1] 0]
+            \\    set gs [lindex [sgd $gx $gy [to gpu $m] -momentum 0.9 -nesterov 1] 0]
             \\    if {$dt eq "f32"} {
-            \\        foreach {c g} [list [sum $x] [sum $gx] [mean $x -axis 1] [mean $gx -axis 1] \
-            \\            [layernorm $x $w $w 1e-5] [layernorm $gx $gw $gw 1e-5] [gelu $x] [gelu $gx] \
-            \\            [gelugrad $y $x] [gelugrad $gy $gx]] {
+            \\        foreach {c g} [list [sum $x] [sum $gx] [mean $x -axis 1] [mean $gx -axis 1]] {
             \\            lappend out [equal $c [to cpu $g]]
+            \\        }
+            \\    }
+            \\    if {!$metal} {
+            \\        lappend out [equal $ca [to cpu $ga]] [equal $cs [to cpu $gs]]
+            \\        if {$dt eq "f32"} {
+            \\            foreach {c g} [list [layernorm $x $w $w 1e-5] [layernorm $gx $gw $gw 1e-5] [gelu $x] [gelu $gx] \
+            \\                [gelugrad $y $x] [gelugrad $gy $gx]] {
+            \\                lappend out [equal $c [to cpu $g]]
+            \\            }
+            \\        }
+            \\    } else {
+            \\        # Metal computes these f64 steps of the CPU in f32: |gpu - cpu| <= 8 u s,
+            \\        # with u = 2^-24 and s the scale of the inputs and the result.
+            \\        set ew [expand $w {67 1029}]
+            \\        set cl [layernorm $x $w $w 1e-5]
+            \\        foreach {c g sc} [list $ca $ga [add [abs $ca] [abs $x]] $cs $gs [add [abs $cs] [abs $x]] \
+            \\            $cl [layernorm $gx $gw $gw 1e-5] [add [abs $cl] [mul [abs $ew] 4]] \
+            \\            [gelu $x] [gelu $gx] [add [abs [gelu $x]] [abs $x]] \
+            \\            [gelugrad $y $x] [gelugrad $gy $gx] [add [abs [gelugrad $y $x]] [abs $y]]] {
+            \\            lappend out [expr {[item [max [sub [abs [sub [to cpu $g] $c]] [mul $sc [expr {8 * pow(2, -24)}]]]]] <= 0}]
             \\        }
             \\    }
             \\}
@@ -868,8 +894,9 @@ test "the training commands on the gpu agree with the cpu" {
             "1",
         },
         .{
+            metal_line ++
             \\set out {}
-            \\foreach {dt u} {f32 1.2e-7 f64 2.3e-16} {
+            \\foreach {dt u} [expr {$metal ? {f32 1.2e-7} : {f32 1.2e-7 f64 2.3e-16}}] {
             \\    set x [randn {67 1029} -seed 1 -dtype $dt]
             \\    set gx [to gpu $x]
             \\    foreach {op r} {exp 4 tanh 4 sigmoid 4 gelu 4 softmax 32 logsoftmax 32 log 4} {

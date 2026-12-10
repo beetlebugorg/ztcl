@@ -178,11 +178,17 @@ proc ::ztcl::tensor::tape::m_destroy {T} {
 
 # backward NODE ?SEED?: the gradients of each node with respect to NODE.
 # NODE has one element, or SEED is the gradient of NODE.
-proc ::ztcl::tensor::tape::m_backward {T y {seed ""}} {
+proc ::ztcl::tensor::tape::m_backward {T y args} {
     namespace upvar $T n n O O R R G G X X A A
     set vy [v $T $y]
     array unset G
-    if {$seed eq ""} {
+    if {[llength $args] > 1} {
+        return -code error -errorcode {TCL WRONGARGS} {wrong # args: should be "tape backward node ?seed?"}
+    }
+    # SEED is in ARGS, so a tensor on the GPU is never compared with "".
+    if {[llength $args]} {
+        set seed [lindex $args 0]
+    } else {
         if {[size $vy] != 1} {
             return -code error -errorcode {ZTCL TENSOR} "tape backward: the node has [size $vy] elements: give the seed of its gradient"
         }
@@ -258,8 +264,10 @@ proc ::ztcl::tensor::tape::fit {T i g} {
     if {[rank $g] > [llength [shp $T $i]]} { return [sum $g -axis 0] }
     return $g
 }
-proc ::ztcl::tensor::tape::rows2 {T x w {g ""}} {
-    set t [expr {$g eq "" ? [v $T $x] : $g}]
+# G is optional, in ARGS: a test of a tensor against "" would make its
+# text, and copy a tensor on the GPU to the host.
+proc ::ztcl::tensor::tape::rows2 {T x w args} {
+    set t [expr {[llength $args] ? [lindex $args 0] : [v $T $x]}]
     if {[rank [v $T $x]] == 3 && [llength [shp $T $w]] == 2} {
         return [reshape $t [list -1 [lindex [shape $t] end]]]
     }
@@ -707,8 +715,21 @@ proc ::ztcl::tensor::update {opt params grads} {
 # tensor in order, then the sum of the tensors in the order of the dict.
 # Gives the list {GRADS NORM}.
 proc ::ztcl::tensor::clip {grads maxnorm} {
+    # The sums of the tensors come to the host in one read: on the GPU,
+    # one wait in place of one for each tensor. The sum in Tcl keeps the
+    # order and the doubles of the sums.
+    set parts {}
+    set dts {}
+    dict for {k g} $grads {
+        lappend parts [reshape [sum [square $g]] {1}]
+        dict set dts [dtype $g] 1
+    }
     set s 0.0
-    dict for {k g} $grads { set s [expr {$s + [item [sum [square $g]]]}] }
+    if {[dict size $dts] == 1} {
+        foreach x [flat [concat {*}$parts]] { set s [expr {$s + $x}] }
+    } else {
+        foreach x $parts { set s [expr {$s + [item $x]}] }
+    }
     set norm [expr {sqrt($s)}]
     if {$norm > $maxnorm && $norm > 0} {
         set f [expr {double($maxnorm) / $norm}]

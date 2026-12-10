@@ -1002,6 +1002,10 @@ pub fn intOp(it: *Interp, op: BinOp, x: i64, y: i64) Error!Value {
 /// their bytes: the order of the bytes is the order of the UTF-8 texts.
 /// The text of a byte array is not made for the compare.
 pub fn textOrder(it: *Interp, x: Value, y: Value) Error!std.math.Order {
+    // The text of a tensor is never empty, so a compare with the empty
+    // string makes no text: `$t eq ""` copies no tensor from the GPU.
+    if (x == .tensor and y == .str and y.str.len == 0) return .gt;
+    if (y == .tensor and x == .str and x.str.len == 0) return .lt;
     // A byte array and a string compare with no string form of the
     // byte array.
     if (x == .bytes) {

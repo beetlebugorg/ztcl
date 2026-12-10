@@ -480,6 +480,7 @@ proc ::ztcl::train::trainer::step {tr batch args} {
     if {$gpu} { ztcl::tensor gpu configure -matmul [dict get $o -precision] }
     set grads {}
     set total 0.0
+    set losses {}
     set i 0
     set fn [dict get $opt -loss]
     set bfn [dict get $opt -batchloss]
@@ -498,7 +499,8 @@ proc ::ztcl::train::trainer::step {tr batch args} {
             set loss [LmLoss $T $P $cfg $seq [lindex [dict get $opt -masks] $i]]
         }
         $T backward $loss
-        set total [expr {$total + [item [$T value $loss]]}]
+        # The losses come to the host after the loop, in one read.
+        lappend losses [reshape [$T value $loss] {1}]
         set g [$T grads $P]
         if {$i == 0} {
             set grads $g
@@ -532,6 +534,7 @@ proc ::ztcl::train::trainer::step {tr batch args} {
     dict set tr model $m
     dict set tr step $s
     dict set tr state $st
+    foreach x [flat [concat {*}$losses]] { set total [expr {$total + $x}] }
     list $tr [expr {$total / $i}]
 }
 

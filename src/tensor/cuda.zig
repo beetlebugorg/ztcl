@@ -19,6 +19,7 @@
 
 const std = @import("std");
 const builtin = @import("builtin");
+const ptx = @import("ptx.zig");
 
 /// True when this build can load the driver.
 pub const supported = builtin.link_libc and builtin.os.tag == .linux and !builtin.cpu.arch.isWasm();
@@ -151,4 +152,82 @@ fn load() State {
     _ = api.cuDriverGetVersion(&d.driver);
     if (api.cuDevicePrimaryCtxRetain(&d.ctx, d.dev) != 0) return .{ .failed = "the primary context of the GPU is not available" };
     return .{ .ok = d };
+}
+
+// ---- The calls of the driver that gpu.zig makes (as metal.zig) ----
+
+pub const name = "CUDA";
+
+pub fn fatal(r: Result) bool {
+    // 700 illegal address, 702 launch timeout, 719 launch failed, and
+    // 999 unknown leave the context unusable.
+    return r == 700 or r == 702 or r == 719 or r == 999;
+}
+
+pub fn ccText(d: *const Device, buf: []u8) []const u8 {
+    return std.fmt.bufPrint(buf, "{d}.{d}", .{ d.cc / 10, d.cc % 10 }) catch "";
+}
+
+pub fn driverText(d: *const Device, buf: []u8) []const u8 {
+    return std.fmt.bufPrint(buf, "{d}.{d}", .{ @divTrunc(d.driver, 1000), @divTrunc(@mod(d.driver, 1000), 10) }) catch "";
+}
+
+pub fn streamCreate(d: *Device, s: *Stream) Result {
+    // 1 is CU_STREAM_NON_BLOCKING.
+    return d.api.cuStreamCreate(s, 1);
+}
+
+pub fn streamDestroy(d: *Device, s: Stream) Result {
+    return d.api.cuStreamDestroy_v2(s);
+}
+
+pub fn streamSync(d: *Device, s: Stream) Result {
+    return d.api.cuStreamSynchronize(s);
+}
+
+pub fn memAlloc(d: *Device, p: *u64, size: usize) Result {
+    return d.api.cuMemAlloc_v2(p, size);
+}
+
+pub fn memFreeSized(d: *Device, p: u64, _: usize) Result {
+    return d.api.cuMemFree_v2(p);
+}
+
+pub fn memInfo(d: *Device, free: *usize, total: *usize) Result {
+    return d.api.cuMemGetInfo_v2(free, total);
+}
+
+pub fn htod(d: *Device, dst: u64, src: *const anyopaque, n: usize, s: Stream) Result {
+    return d.api.cuMemcpyHtoDAsync_v2(dst, src, n, s);
+}
+
+pub fn dtoh(d: *Device, dst: *anyopaque, src: u64, n: usize, s: Stream) Result {
+    const r = d.api.cuMemcpyDtoHAsync_v2(dst, src, n, s);
+    if (r != 0) return r;
+    return d.api.cuStreamSynchronize(s);
+}
+
+pub fn dtod(d: *Device, dst: u64, src: u64, n: usize, s: Stream) Result {
+    return d.api.cuMemcpyDtoDAsync_v2(dst, src, n, s);
+}
+
+pub fn memset32(d: *Device, dst: u64, v: u32, count: usize, s: Stream) Result {
+    return d.api.cuMemsetD32Async(dst, v, count, s);
+}
+
+pub fn moduleLoad(d: *Device, m: *Module, which: ptx.Mod, log: []u8) Result {
+    const text = ptx.module(std.heap.c_allocator, which) catch return 2;
+    defer std.heap.c_allocator.free(text);
+    // 5 is CU_JIT_ERROR_LOG_BUFFER, 6 its size.
+    var opts = [_]c_int{ 5, 6 };
+    var vals = [_]?*anyopaque{ log.ptr, @ptrFromInt(log.len - 1) };
+    return d.api.cuModuleLoadDataEx(m, text.ptr, 2, &opts, &vals);
+}
+
+pub fn getFunction(d: *Device, f: *Function, m: Module, fname: [:0]const u8) Result {
+    return d.api.cuModuleGetFunction(f, m, fname);
+}
+
+pub fn launch(d: *Device, f: Function, grid: [2]u32, threads: u32, s: Stream, params: []?*anyopaque) Result {
+    return d.api.cuLaunchKernel(f, grid[0], grid[1], 1, threads, 1, 1, 0, s, params.ptr, null);
 }

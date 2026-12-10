@@ -294,7 +294,12 @@ for {set step 0} {$step < 100} {incr step} {
 
 ## The GPU
 
-A build with `-Dgpu=true` has a backend on an NVIDIA GPU. It loads the driver library `libcuda.so.1` at run time and runs kernels that ztcl has in its source, so the build needs no CUDA toolkit. `-Dgpu=true` links the C library of the host (glibc, dynamic), because the load needs `dlopen`. The default runner of Linux and the release runner stay static and have no GPU code. A `-Dgpu=true` build is for a host that trains models. The WebAssembly builds never have the backend. The first steps support Linux only.
+ztcl has two GPU backends, with the same commands:
+
+- **Metal on macOS.** Each macOS build has it, with no build option. It loads Metal at run time and compiles kernels that ztcl has in its source, in the Metal Shading Language. It needs Metal 3: a Mac with Apple silicon, or an AMD GPU of 2019 or later. Metal has no f64, so `to gpu` of an f64 tensor gives the error `the Metal GPU has no f64: use f32`.
+- **CUDA on Linux.** A build with `-Dgpu=true` has a backend on an NVIDIA GPU. It loads the driver library `libcuda.so.1` at run time and runs kernels that ztcl has in its source, so the build needs no CUDA toolkit. `-Dgpu=true` links the C library of the host (glibc, dynamic), because the load needs `dlopen`. The default runner of Linux and the release runner stay static and have no GPU code. A `-Dgpu=true` build is for a host that trains models.
+
+The WebAssembly builds never have a backend. `gpu info` gives the backend in its key `backend`: `Metal` or `CUDA`.
 
 The backend is the capability `gpu`. It is off by default. An embedder turns it on with `Interp.allow` and gives the GPU memory limit in `Interp.gpu_memory_limit` (0 by default, so no GPU memory). The runner turns it on with `--allow gpu` and gives 2 GiB, and `--gpu-memory BYTES` changes the limit. With the capability off, the command `ztcl::tensor gpu` does not exist and `to gpu` gives an error.
 
@@ -322,6 +327,7 @@ puts [shape [to cpu $c]]
 - **The bits of the training ops.** These ops give the bits of the CPU: the reductions with an axis, `sumto`, the copies, the index ops, `adam`, `sgd`, and `gelu` and `gelugrad` in f32. `sum` and `mean` of 1,024 or more elements in a row add in a tree of f64 sums in place of one chain, so an f64 result can differ in the last places (an f32 result rounds the f64 sum, so it almost always has the bits of the CPU). `exp`, `log`, `tanh`, and `sigmoid` compute in f64 with the code of ztcl and round once: within 4 ulp of the CPU. `gelu` and `gelugrad` in f64 are within 4 ulp of the size of x. `softmax` and `logsoftmax` add each row in f64 in a tree, and the CPU adds an f32 row in f32: within 32 ulp. `layernorm` adds in a tree of f64 sums too. The tests check each bound.
 - **The limits.** A command on the GPU charges the same compute units as on the CPU. The GPU memory of the tensors counts against the GPU memory limit, and not against the memory limit of the interpreter. The collector frees the GPU memory of a tensor that no value holds. A tensor on the GPU stays in its interpreter: `thread::send` and the pools copy it to the host.
 - **The driver.** The driver of NVIDIA compiles the kernels at the first use (a few seconds) and keeps the code in `~/.nv/ComputeCache`. ztcl does not control that cache.
+- **The bits on Metal.** The element ops, the copies, the index ops, the reductions with an axis, `sumto`, `sum`, `mean`, and `matmul`, `linear`, and `tmatmul` in `fp32` give the bits of the CPU, as on CUDA. Metal has no f64, so the steps that the CPU computes in f64 use two floats (about 48 bits) or a fused multiply-add: `adam`, `sgd`, `layernorm`, `gelu`, and `gelugrad` are within 8 u of the size of their inputs and their result (u = 2^-24), and `exp`, `log`, `tanh`, `sigmoid`, `softmax`, and `logsoftmax` are within the bounds of CUDA above. `bf16` and `fp16` round each input to 16 bits and add the exact products in f32, within the bounds of CUDA. A training run gives the losses of the CPU within 1e-5 in the tests.
 
 `gpu stats` gives the counts of the backend, and `bench/tensor-gpu.tcl` measures the matmul of each precision. [The design](../dev/tensor-gpu.md) has the kernels and the plan.
 
