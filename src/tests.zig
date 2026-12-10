@@ -5220,3 +5220,19 @@ fn bgNow(_: ?*anyopaque) i64 {
 }
 
 fn bgSleep(_: ?*anyopaque, _: i64) void {}
+
+test "a compact keeps an ensemble with -unknown (#2140)" {
+    var it: tcl.Interp = undefined;
+    try it.init(std.testing.allocator);
+    defer it.deinit();
+    it.compute_limit = 10_000_000;
+    _ = try it.eval(
+        \\namespace eval ::e { proc a {} { return A } }
+        \\proc ::unk {cmd sub args} { return [list ::e::a] }
+        \\namespace ensemble create -command ::ens -map {a ::e::a} -unknown ::unk
+        \\set r [list [ens a] [ens zz]]
+    );
+    try it.compact(&.{}, .{});
+    try std.testing.expectEqualStrings("A A", try evalStr(&it, "list [ens a] [ens zz]"));
+    try std.testing.expectEqualStrings("A A", try evalStr(&it, "set r"));
+}
