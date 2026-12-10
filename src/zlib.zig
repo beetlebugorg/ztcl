@@ -118,15 +118,20 @@ pub fn cmdZlib(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
 pub fn cmdPkgconfig(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
     if (argv.len < 2 or argv.len > 3) return it.wrongArgs("zlib::pkgconfig subcommand ?arg?");
     const sub = try it.str(argv[1]);
-    if (std.mem.eql(u8, sub, "list")) {
+    // Tcl accepts a unique prefix (Tcl_GetIndexFromObj in tclConfig.c, QueryConfigObjCmd).
+    const is_list = sub.len > 0 and std.mem.startsWith(u8, "list", sub);
+    const is_get = sub.len > 0 and std.mem.startsWith(u8, "get", sub);
+    if (is_list) {
         if (argv.len != 2) return it.wrongArgs("zlib::pkgconfig list");
         return .{ .str = "zlibVersion" };
     }
-    if (std.mem.eql(u8, sub, "get")) {
+    if (is_get) {
         if (argv.len != 3) return it.wrongArgs("zlib::pkgconfig get key");
         const key = try it.str(argv[2]);
         if (std.mem.eql(u8, key, "zlibVersion")) return .{ .str = "1.3.1" };
-        return it.fail("bad key \"{s}\"", .{key});
+        // Tcl: tclConfig.c, QueryConfigObjCmd.
+        const code = try std.fmt.allocPrint(it.alloc(), "TCL LOOKUP CONFIG {s}", .{key});
+        return it.failCode(code, "key not known in package configuration", .{});
     }
     return it.failCode("TCL LOOKUP INDEX subcommand", "bad subcommand \"{s}\": must be get or list", .{sub});
 }
