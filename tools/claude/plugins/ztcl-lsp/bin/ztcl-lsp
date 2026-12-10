@@ -1,0 +1,21 @@
+#!/bin/sh
+# Starts `ztcl lsp` for the Claude Code plugin ztcl-lsp.
+#
+# It runs the first ztcl program that exists: the build of the project
+# ($CLAUDE_PROJECT_DIR/zig-out/bin/ztcl), the build of the current folder,
+# then `ztcl` on the PATH. The arguments of the wrapper go after `lsp`.
+#
+# Copyright (c) 2026 Jeremy Collins
+# SPDX-License-Identifier: BSD-2-Clause
+
+if [ -n "$CLAUDE_PROJECT_DIR" ] && [ -x "$CLAUDE_PROJECT_DIR/zig-out/bin/ztcl" ]; then
+    exec "$CLAUDE_PROJECT_DIR/zig-out/bin/ztcl" lsp "$@"
+fi
+if [ -x ./zig-out/bin/ztcl ]; then
+    exec ./zig-out/bin/ztcl lsp "$@"
+fi
+if command -v ztcl >/dev/null 2>&1; then
+    exec ztcl lsp "$@"
+fi
+echo "ztcl-lsp: no ztcl program found. Build it with zig build, or put ztcl on the PATH." >&2
+exit 1

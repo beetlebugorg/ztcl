@@ -1,0 +1,11 @@
+{
+  "ztcl": {
+    "command": "${CLAUDE_PLUGIN_ROOT}/bin/ztcl-lsp",
+    "extensionToLanguage": {
+      ".tcl": "tcl",
+      ".tm": "tcl",
+      ".test": "tcl"
+    },
+    "restartOnCrash": true
+  }
+}
