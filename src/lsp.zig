@@ -213,14 +213,29 @@ fn hexVal(c: u8) ?u8 {
 }
 
 /// The path of a `file:` URI, or null for another scheme.
+const on_windows = @import("builtin").os.tag == .windows;
+
 pub fn uriToPath(a: Allocator, uri: []const u8) !?[]u8 {
+    return uriToPathOn(a, uri, on_windows);
+}
+
+/// The path of a file URI. On Windows (`win`), `file:///C:/a/b` is
+/// `C:\a\b`, and the host of `file://server/share/x` starts the path
+/// `\\server\share\x`.
+fn uriToPathOn(a: Allocator, uri: []const u8, win: bool) !?[]u8 {
     const pre = "file://";
     if (!std.mem.startsWith(u8, uri, pre)) return null;
     var rest = uri[pre.len..];
     // A host part, such as `localhost`, ends at the first slash.
     const slash = std.mem.indexOfScalar(u8, rest, '/') orelse return null;
+    const host = rest[0..slash];
     rest = rest[slash..];
     var out: std.ArrayList(u8) = .empty;
+    errdefer out.deinit(a);
+    if (win and host.len > 0 and !std.ascii.eqlIgnoreCase(host, "localhost")) {
+        try out.appendSlice(a, "//");
+        try out.appendSlice(a, host);
+    }
     var i: usize = 0;
     while (i < rest.len) : (i += 1) {
         if (rest[i] == '%' and i + 2 < rest.len + 0 and hexVal(rest[i + 1]) != null and hexVal(rest[i + 2]) != null) {
@@ -228,15 +243,42 @@ pub fn uriToPath(a: Allocator, uri: []const u8) !?[]u8 {
             i += 2;
         } else try out.append(a, rest[i]);
     }
+    if (win) {
+        // `/C:/a` is the drive path `C:/a`.
+        const t = out.items;
+        if (t.len >= 3 and t[0] == '/' and std.ascii.isAlphabetic(t[1]) and t[2] == ':') _ = out.orderedRemove(0);
+        std.mem.replaceScalar(u8, out.items, '/', '\\');
+    }
     return try out.toOwnedSlice(a);
 }
 
 pub fn pathToUri(a: Allocator, path: []const u8) ![]u8 {
+    return pathToUriOn(a, path, on_windows);
+}
+
+/// The file URI of a path. On Windows (`win`), `\` is `/`, the colon of
+/// a drive stays, and `\\server\share` gives the host `server`.
+fn pathToUriOn(a: Allocator, path: []const u8, win: bool) ![]u8 {
     var out: std.ArrayList(u8) = .empty;
+    errdefer out.deinit(a);
     try out.appendSlice(a, "file://");
-    if (path.len == 0 or path[0] != '/') try out.append(a, '/');
-    for (path) |c| {
-        if (std.ascii.isAlphanumeric(c) or std.mem.indexOfScalar(u8, "-._~/", c) != null) {
+    var p = path;
+    const sep = struct {
+        fn is(c: u8, w: bool) bool {
+            return c == '/' or (w and c == '\\');
+        }
+    };
+    if (win and p.len > 2 and sep.is(p[0], true) and sep.is(p[1], true)) {
+        // A UNC path: its server is the host.
+        p = p[2..];
+        const end = std.mem.indexOfAny(u8, p, "/\\") orelse p.len;
+        try out.appendSlice(a, p[0..end]);
+        p = p[end..];
+    } else if (p.len == 0 or !sep.is(p[0], win)) try out.append(a, '/');
+    for (p, 0..) |c, k| {
+        if (sep.is(c, win)) {
+            try out.append(a, '/');
+        } else if (std.ascii.isAlphanumeric(c) or std.mem.indexOfScalar(u8, "-._~", c) != null or (win and c == ':' and k == 1)) {
             try out.append(a, c);
         } else try out.print(a, "%{X:0>2}", .{c});
     }
@@ -851,9 +893,14 @@ pub const Server = struct {
         }
     }
 
+    /// A separator of a path: `/`, and `\` too on Windows.
+    fn isSep(c: u8) bool {
+        return c == '/' or (on_windows and c == '\\');
+    }
+
     fn underRoot(s: *Server, path: []const u8) bool {
         for (s.roots.items) |r| {
-            if (std.mem.startsWith(u8, path, r) and path.len > r.len and (path[r.len] == '/' or r.len == 0 or r[r.len - 1] == '/')) return true;
+            if (std.mem.startsWith(u8, path, r) and path.len > r.len and (isSep(path[r.len]) or r.len == 0 or isSep(r[r.len - 1]))) return true;
         }
         return false;
     }
@@ -1800,13 +1847,33 @@ test "UTF-16 positions" {
 
 test "uri round trip" {
     const a = testing.allocator;
-    const u = try pathToUri(a, "/tmp/a b/é.tcl");
+    const u = try pathToUriOn(a, "/tmp/a b/é.tcl", false);
     defer a.free(u);
     try testing.expectEqualStrings("file:///tmp/a%20b/%C3%A9.tcl", u);
-    const p = (try uriToPath(a, u)).?;
+    const p = (try uriToPathOn(a, u, false)).?;
     defer a.free(p);
     try testing.expectEqualStrings("/tmp/a b/é.tcl", p);
     try testing.expect((try uriToPath(a, "http://x/y")) == null);
+}
+
+test "uri round trip of a Windows path" {
+    const a = testing.allocator;
+    const cases = [_][2][]const u8{
+        .{ "C:\\w\\a b\\x.tcl", "file:///C:/w/a%20b/x.tcl" },
+        .{ "\\\\srv\\share\\x.tcl", "file://srv/share/x.tcl" },
+    };
+    for (cases) |c| {
+        const u = try pathToUriOn(a, c[0], true);
+        defer a.free(u);
+        try testing.expectEqualStrings(c[1], u);
+        const p = (try uriToPathOn(a, u, true)).?;
+        defer a.free(p);
+        try testing.expectEqualStrings(c[0], p);
+    }
+    // A client can write the colon of the drive as %3A.
+    const p = (try uriToPathOn(a, "file:///c%3A/w/x.tcl", true)).?;
+    defer a.free(p);
+    try testing.expectEqualStrings("c:\\w\\x.tcl", p);
 }
 
 test "open, symbols, definition, hover, and workspace symbols" {
