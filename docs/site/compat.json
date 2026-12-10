@@ -2,37 +2,34 @@
  "suite": "Tcl 8.6.16",
  "files": 152,
  "total": 47133,
- "applicable": 40482,
- "pass": 39852,
- "run": {
-  "date": "2026-12-10",
-  "commit": "6d27b81b"
- },
+ "applicable": 40485,
+ "pass": 39929,
+ "run": {},
  "page": "compatibility/",
  "results": [
   {
    "key": "pass",
    "label": "Pass",
    "group": "pass",
-   "count": 39852
+   "count": 39929
   },
   {
    "key": "bug",
    "label": "Bug",
    "group": "open",
-   "count": 292
+   "count": 262
   },
   {
    "key": "feature",
    "label": "Missing feature",
    "group": "open",
-   "count": 303
+   "count": 263
   },
   {
    "key": "message",
    "label": "Message differs",
    "group": "open",
-   "count": 35
+   "count": 31
   },
   {
    "key": "internals",
@@ -56,7 +53,7 @@
    "key": "design",
    "label": "Absent by design",
    "group": "na",
-   "count": 494
+   "count": 491
   }
  ],
  "areas": [
@@ -64,48 +61,24 @@
    "name": "Packages and loading",
    "files": 12,
    "applicable": 813,
-   "pass": 635,
-   "open": 178,
+   "pass": 636,
+   "open": 177,
    "counts": {
-    "bug": 5,
+    "bug": 4,
     "feature": 165,
     "message": 8
-   }
-  },
-  {
-   "name": "Processes and environment",
-   "files": 6,
-   "applicable": 152,
-   "pass": 119,
-   "open": 33,
-   "counts": {
-    "bug": 33,
-    "feature": 0,
-    "message": 0
    }
   },
   {
    "name": "Interpreters and safety",
    "files": 4,
    "applicable": 438,
-   "pass": 361,
-   "open": 77,
+   "pass": 366,
+   "open": 72,
    "counts": {
-    "bug": 33,
-    "feature": 39,
+    "bug": 31,
+    "feature": 36,
     "message": 5
-   }
-  },
-  {
-   "name": "Sockets and HTTP",
-   "files": 5,
-   "applicable": 311,
-   "pass": 263,
-   "open": 48,
-   "counts": {
-    "bug": 4,
-    "feature": 43,
-    "message": 1
    }
   },
   {
@@ -145,6 +118,18 @@
    }
   },
   {
+   "name": "Processes and environment",
+   "files": 6,
+   "applicable": 155,
+   "pass": 149,
+   "open": 6,
+   "counts": {
+    "bug": 6,
+    "feature": 0,
+    "message": 0
+   }
+  },
+  {
    "name": "Regular expressions",
    "files": 3,
    "applicable": 1435,
@@ -157,15 +142,27 @@
    }
   },
   {
+   "name": "Sockets and HTTP",
+   "files": 5,
+   "applicable": 311,
+   "pass": 300,
+   "open": 11,
+   "counts": {
+    "bug": 4,
+    "feature": 6,
+    "message": 1
+   }
+  },
+  {
    "name": "Parser and bytecode",
    "files": 10,
    "applicable": 681,
    "pass": 661,
    "open": 20,
    "counts": {
-    "bug": 17,
+    "bug": 20,
     "feature": 0,
-    "message": 3
+    "message": 0
    }
   },
   {
@@ -196,12 +193,12 @@
    "name": "Channels",
    "files": 6,
    "applicable": 1188,
-   "pass": 1168,
-   "open": 20,
+   "pass": 1172,
+   "open": 16,
    "counts": {
-    "bug": 13,
+    "bug": 10,
     "feature": 4,
-    "message": 3
+    "message": 2
    }
   },
   {

@@ -11,7 +11,7 @@ basic.test	105	105
 binary.test	635	635
 case.test	15	15
 chan.test	41	41
-chanio.test	383	383
+chanio.test	385	385
 clock.test	8516	8516
 cmdAH.test	131	131
 cmdIL.test	137	137
@@ -27,7 +27,7 @@ dcall.test	0	0
 dict.test	336	336
 dstring.test	0	0
 encoding.test	83	83
-env.test	9	9
+env.test	22	22
 error.test	306	306
 eval.test	12	12
 event.test	35	35
@@ -46,7 +46,7 @@ format.test	255	255
 get.test	6	6
 history.test	60	60
 http.test	73	73
-http11.test	0	0
+http11.test	37	37
 httpPipeline.test	0	0
 httpold.test	31	31
 if-old.test	33	33
@@ -56,8 +56,8 @@ incr.test	66	66
 indexObj.test	0	0
 info.test	234	234
 init.test	33	33
-interp.test	295	295
-io.test	434	434
+interp.test	297	297
+io.test	436	436
 ioCmd.test	242	242
 ioTrans.test	68	68
 iogt.test	0	0
@@ -78,7 +78,7 @@ lset.test	87	87
 lsetComp.test	19	19
 macOSXFCmd.test	0	0
 macOSXLoad.test	0	0
-main.test	14	14
+main.test	31	31
 mathop.test	348	348
 misc.test	1	1
 msgcat.test	101	101
@@ -90,7 +90,7 @@ obj.test	3	3
 oo.test	289	289
 ooNext2.test	57	57
 opt.test	31	31
-package.test	400	400
+package.test	401	401
 parse.test	115	115
 parseExpr.test	67	67
 parseOld.test	154	154
@@ -108,7 +108,7 @@ rename.test	10	10
 resolver.test	0	0
 result.test	1	1
 safe-stock.test	1	1
-safe.test	64	64
+safe.test	67	67
 scan.test	180	180
 security.test	1	1
 set-old.test	151	151
@@ -151,4 +151,4 @@ winPipe.test	0	0
 winTime.test	0	0
 word.test	50	50
 zlib.test	16	16
-total	39852	39852
+total	39929	39929

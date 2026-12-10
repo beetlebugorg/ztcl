@@ -505,9 +505,9 @@ basic.test	basic-43.1	skip	skip	tcl	emptyTest
 basic.test	basic-44.1	skip	skip	tcl	emptyTest
 basic.test	basic-45.1	skip	skip	tcl	emptyTest
 basic.test	basic-46.1	fail	fail	bug	code 0/0,2: 1 {DONE } \| want: 1 {invoked "continue" outside of a loop     while executing "continue" DONE }
-basic.test	basic-46.2	fail	fail	message	code 1/1: hello invoked "break" outside of a loop \| want: hello invoked "break" outside of a loop     while executing "break"     (file "*BREAKtest" line 3)
-basic.test	basic-46.3	fail	fail	message	code 1/1: invoked "break" outside of a loop \| want: invoked "break" outside of a loop     while executing "break"     (file "*BREAKtest" line 4)
-basic.test	basic-46.4	fail	fail	message	code 1/1: invoked "break" outside of a loop \| want: invoked "break" outside of a loop     while executing* "foo \[set a 1] \[break]"     (file "*BREAKtest" line 2)
+basic.test	basic-46.2	fail	fail	bug	code 0/1: hello \| want: hello invoked "break" outside of a loop     while executing "break"     (file "*BREAKtest" line 3)
+basic.test	basic-46.3	fail	fail	bug	code 0/1:  \| want: invoked "break" outside of a loop     while executing "break"     (file "*BREAKtest" line 4)
+basic.test	basic-46.4	fail	fail	bug	code 0/1:  \| want: invoked "break" outside of a loop     while executing* "foo \[set a 1] \[break]"     (file "*BREAKtest" line 2)
 basic.test	basic-46.5	fail	fail	bug	code 0/1:  \| want: command returned bad code: 2     while executing "return -code return"     (file "*BREAKtest" line 2)
 basic.test	basic-47.1	pass	pass		
 basic.test	basic-47.10.0	pass	pass		
@@ -1406,8 +1406,8 @@ chanio.test	chan-io-13.8	pass	pass
 chanio.test	chan-io-13.9	pass	pass		
 chanio.test	chan-io-14.1	skip	skip	internals	testchannel
 chanio.test	chan-io-14.2	pass	pass		
-chanio.test	chan-io-14.3	fail	fail	bug	cleanup: can not find channel named "file217"
-chanio.test	chan-io-14.4	fail	fail	bug	cleanup: can not find channel named "file218"
+chanio.test	chan-io-14.3	pass	pass		
+chanio.test	chan-io-14.4	fail	fail	bug	code 0/0,2: { chan close stdin file4 } {file5 } \| want: { chan close stdin stdout } {stderr }
 chanio.test	chan-io-14.5	pass	pass		
 chanio.test	chan-io-14.6	pass	pass		
 chanio.test	chan-io-14.7	pass	pass		
@@ -1432,7 +1432,7 @@ chanio.test	chan-io-2.4	pass	pass
 chanio.test	chan-io-20.1	pass	pass		
 chanio.test	chan-io-20.2	skip	skip	platform	win
 chanio.test	chan-io-20.3	pass	pass		
-chanio.test	chan-io-20.5	fail	fail	message	code 1/1:  \| want: 777
+chanio.test	chan-io-20.5	pass	pass		
 chanio.test	chan-io-21.1	skip	skip	tcl	emptyTest
 chanio.test	chan-io-22.1	skip	skip	tcl	emptyTest
 chanio.test	chan-io-23.1	skip	skip	internals	testchannel
@@ -1757,7 +1757,7 @@ chanio.test	chan-io-53.3	pass	pass
 chanio.test	chan-io-53.4	pass	pass		
 chanio.test	chan-io-53.5	pass	pass		
 chanio.test	chan-io-53.6	pass	pass		
-chanio.test	chan-io-53.7	fail	fail	bug	cleanup: can not find channel named "file688"
+chanio.test	chan-io-53.7	fail	fail	bug	cleanup: can not find channel named "file692"
 chanio.test	chan-io-53.8	pass	pass		
 chanio.test	chan-io-53.8a	pass	pass		
 chanio.test	chan-io-53.9	pass	pass		
@@ -12265,24 +12265,24 @@ encoding.test	encoding-bug-183a1adcc0-2	skip	skip	internals	testencoding
 encoding.test	encoding-bug-183a1adcc0-3	skip	skip	internals	testencoding
 encoding.test	encoding-bug-183a1adcc0-4	skip	skip	internals	testencoding
 encoding.test	encoding-bug-183a1adcc0-5	skip	skip	internals	testencoding
-env.test	env-1.1	fail	fail	design	code 1/0,2: can't read "env(test)": no such element in array \| want: garbage
+env.test	env-1.1	pass	pass		
 env.test	env-1.2	pass	pass		
-env.test	env-1.3	fail	fail	bug	code 0/0,2: 0 \| want: 1
-env.test	env-2.1	fail	fail	bug	code 0/0,2: HOME=/tmp/ztcl-suite-3725668/28 PWD=/tmp/ztcl-suite-3725668/28 SHLVL=0 \| want: 
-env.test	env-2.2	fail	fail	bug	code 0/0,2: HOME=/tmp/ztcl-suite-3725668/28 PWD=/tmp/ztcl-suite-3725668/28 SHLVL=0 \| want: NAME1=test string
-env.test	env-2.3	fail	fail	bug	code 0/0,2: HOME=/tmp/ztcl-suite-3725668/28 PWD=/tmp/ztcl-suite-3725668/28 SHLVL=0 \| want: NAME1=test string NAME2=more
-env.test	env-2.4	fail	fail	bug	code 0/0,2: HOME=/tmp/ztcl-suite-3725668/28 PWD=/tmp/ztcl-suite-3725668/28 SHLVL=0 \| want: NAME1=test string NAME2=more XYZZY=garbage
+env.test	env-1.3	pass	pass		
+env.test	env-2.1	pass	pass		
+env.test	env-2.2	pass	pass		
+env.test	env-2.3	pass	pass		
+env.test	env-2.4	pass	pass		
 env.test	env-2.5	skip	skip	platform	win
-env.test	env-3.1	fail	fail	bug	code 0/0,2: HOME=/tmp/ztcl-suite-3725668/28 PWD=/tmp/ztcl-suite-3725668/28 SHLVL=0 \| want: NAME1=test string NAME2=new value XYZZY=garbage
-env.test	env-4.1	fail	fail	bug	code 0/0,2: HOME=/tmp/ztcl-suite-3725668/28 PWD=/tmp/ztcl-suite-3725668/28 SHLVL=0 \| want: NAME1=test string XYZZY=garbage
-env.test	env-4.3	fail	fail	bug	code 0/0,2: HOME=/tmp/ztcl-suite-3725668/28 PWD=/tmp/ztcl-suite-3725668/28 SHLVL=0 \| want: \u00a7=\u00b6
-env.test	env-4.4	fail	fail	bug	code 0/0,2: HOME=/tmp/ztcl-suite-3725668/28 PWD=/tmp/ztcl-suite-3725668/28 SHLVL=0 \| want: \u00a7=\u00a7
-env.test	env-4.5	fail	fail	bug	code 0/0,2: HOME=/tmp/ztcl-suite-3725668/28 PWD=/tmp/ztcl-suite-3725668/28 SHLVL=0 \| want: \u00b6=\u00a7
+env.test	env-3.1	pass	pass		
+env.test	env-4.1	pass	pass		
+env.test	env-4.3	pass	pass		
+env.test	env-4.4	pass	pass		
+env.test	env-4.5	pass	pass		
 env.test	env-5.0	pass	pass		
 env.test	env-5.1	pass	pass		
 env.test	env-5.2	pass	pass		
-env.test	env-5.3	fail	fail	design	code 1/0,2: can't read "env(THIS_SHOULD_EXIST)": no such element in array \| want: a 1
-env.test	env-5.4	fail	fail	design	code 1/0,2: can't read "env(THIS_SHOULD_EXIST)": no such element in array \| want: 1 a 1
+env.test	env-5.3	pass	pass		
+env.test	env-5.4	pass	pass		
 env.test	env-5.5	skip	skip	platform	win
 env.test	env-6.1	pass	pass		
 env.test	env-7.1	pass	pass		
@@ -27803,7 +27803,7 @@ fCmd.test	fCmd-6.22	pass	pass
 fCmd.test	fCmd-6.23	skip	skip	platform	xdev
 fCmd.test	fCmd-6.24	pass	pass		
 fCmd.test	fCmd-6.25	fail	fail	message	code 1/1: can't create directory "td2": permission denied \| want: error copying "td2" to "~/td1/td2": permission denied
-fCmd.test	fCmd-6.26	fail	fail	message	code 1/1: error copying "~/td1": permission denied \| want: error copying "~/td1" to "td1": "/home/jcollins/td1/td2": permission denied
+fCmd.test	fCmd-6.26	fail	fail	message	code 1/1: error copying "~/td1": permission denied \| want: error copying "~/td1" to "td1": "/tmp/ztcl-suite-4005662/35/td1/td2": permission denied
 fCmd.test	fCmd-6.27	skip	skip	platform	xdev
 fCmd.test	fCmd-6.28	skip	skip	platform	xdev
 fCmd.test	fCmd-6.29	skip	skip	platform	xdev
@@ -27885,7 +27885,7 @@ fileName.test	filename-11.1	pass	pass
 fileName.test	filename-11.10	skip	skip	internals	testsetplatform
 fileName.test	filename-11.11	skip	skip	internals	testsetplatform
 fileName.test	filename-11.12	skip	skip	internals	testsetplatform
-fileName.test	filename-11.13	fail	fail	bug	code 1/0,2: no files matched glob pattern "~" \| want: /home/jcollins
+fileName.test	filename-11.13	fail	fail	bug	code 1/0,2: no files matched glob pattern "~" \| want: /tmp/ztcl-suite-4005662/36
 fileName.test	filename-11.14	pass	pass		
 fileName.test	filename-11.15	pass	pass		
 fileName.test	filename-11.16	pass	pass		
@@ -28847,49 +28847,49 @@ http.test	http-7.1	pass	pass
 http.test	http-7.2	pass	pass		
 http.test	http-7.3	pass	pass		
 http.test	http-7.4	pass	pass		
-http11.test	http11-1.0	fail	fail	feature	setup: can't wait for variable "httpd_output": would wait forever
-http11.test	http11-1.1	fail	fail	feature	setup: can't wait for variable "httpd_output": would wait forever
-http11.test	http11-1.10	fail	fail	feature	setup: can't wait for variable "httpd_output": would wait forever
-http11.test	http11-1.11	fail	fail	feature	setup: can't wait for variable "httpd_output": would wait forever
-http11.test	http11-1.12	fail	fail	feature	setup: can't wait for variable "httpd_output": would wait forever
-http11.test	http11-1.13	fail	fail	feature	setup: can't wait for variable "httpd_output": would wait forever
-http11.test	http11-1.2	fail	fail	feature	setup: can't wait for variable "httpd_output": would wait forever
-http11.test	http11-1.3	fail	fail	feature	setup: can't wait for variable "httpd_output": would wait forever
-http11.test	http11-1.4	fail	fail	feature	setup: can't wait for variable "httpd_output": would wait forever
-http11.test	http11-1.5	fail	fail	feature	setup: can't wait for variable "httpd_output": would wait forever
-http11.test	http11-1.6	fail	fail	feature	setup: can't wait for variable "httpd_output": would wait forever
-http11.test	http11-1.7	fail	fail	feature	setup: can't wait for variable "httpd_output": would wait forever
-http11.test	http11-1.8	fail	fail	feature	setup: can't wait for variable "httpd_output": would wait forever
-http11.test	http11-1.9	fail	fail	feature	setup: can't wait for variable "httpd_output": would wait forever
-http11.test	http11-2.0	fail	fail	feature	setup: can't wait for variable "httpd_output": would wait forever
-http11.test	http11-2.1	fail	fail	feature	setup: can't wait for variable "httpd_output": would wait forever
-http11.test	http11-2.10	fail	fail	feature	setup: can't wait for variable "httpd_output": would wait forever
-http11.test	http11-2.11	fail	fail	feature	setup: can't wait for variable "httpd_output": would wait forever
-http11.test	http11-2.12	fail	fail	feature	setup: can't wait for variable "httpd_output": would wait forever
-http11.test	http11-2.2	fail	fail	feature	setup: can't wait for variable "httpd_output": would wait forever
-http11.test	http11-2.3	fail	fail	feature	setup: can't wait for variable "httpd_output": would wait forever
-http11.test	http11-2.4	fail	fail	feature	setup: can't wait for variable "httpd_output": would wait forever
-http11.test	http11-2.4.1	fail	fail	feature	setup: can't wait for variable "httpd_output": would wait forever
+http11.test	http11-1.0	pass	pass		
+http11.test	http11-1.1	pass	pass		
+http11.test	http11-1.10	pass	pass		
+http11.test	http11-1.11	pass	pass		
+http11.test	http11-1.12	pass	pass		
+http11.test	http11-1.13	fail	fail	feature	code 0/0,2: ok {HTTP/1.1 200 OK} ok {} {} 0 close -- ok {HTTP/1.1 200 OK} ok {} {} 0 close \| want: ok {HTTP/1.1 200 OK} ok {} {} 0 keep-alive -- ok {HTTP/1.1 200 OK} ok {} {} 1 keep-alive
+http11.test	http11-1.2	pass	pass		
+http11.test	http11-1.3	pass	pass		
+http11.test	http11-1.4	pass	pass		
+http11.test	http11-1.5	pass	pass		
+http11.test	http11-1.6	pass	pass		
+http11.test	http11-1.7	fail	fail	feature	code 0/0,2: timeout {HTTP/1.1 200 OK} {crc32 mismatch: e348b7cd ne 9f51fad7} {} chunked \| want: ok {HTTP/1.1 200 OK} ok {} chunked
+http11.test	http11-1.8	pass	pass		
+http11.test	http11-1.9	pass	pass		
+http11.test	http11-2.0	pass	pass		
+http11.test	http11-2.1	pass	pass		
+http11.test	http11-2.10	fail	fail	feature	code 0/0,2: timeout {HTTP/1.1 200 OK} {crc32 mismatch: e348b7cd ne 0} {} deflate chunked 130034 \| want: ok {HTTP/1.1 200 OK} ok {} deflate chunked 0
+http11.test	http11-2.11	fail	fail	feature	code 0/0,2: timeout {HTTP/1.1 200 OK} {crc32 mismatch: e348b7cd ne 0} {} {} chunked \| want: ok {HTTP/1.1 200 OK} ok {} {} chunked
+http11.test	http11-2.12	fail	fail	feature	code 0/0,2: timeout {HTTP/1.1 200 OK} {crc32 mismatch: e348b7cd ne 0} {} gzip chunked gzip,deflate,compress 130034 \| want: ok {HTTP/1.1 200 OK} ok {} gzip chunked gzip,deflate,compress 0
+http11.test	http11-2.2	pass	pass		
+http11.test	http11-2.3	pass	pass		
+http11.test	http11-2.4	pass	pass		
+http11.test	http11-2.4.1	pass	pass		
 http11.test	http11-2.4.2	skip	skip	tcl	knownBug
-http11.test	http11-2.5	fail	fail	feature	setup: can't wait for variable "httpd_output": would wait forever
-http11.test	http11-2.6	fail	fail	feature	setup: can't wait for variable "httpd_output": would wait forever
-http11.test	http11-2.7	fail	fail	feature	setup: can't wait for variable "httpd_output": would wait forever
-http11.test	http11-2.8	fail	fail	feature	setup: can't wait for variable "httpd_output": would wait forever
-http11.test	http11-2.9	fail	fail	feature	setup: can't wait for variable "httpd_output": would wait forever
-http11.test	http11-3.0	fail	fail	feature	setup: can't wait for variable "httpd_output": would wait forever
-http11.test	http11-3.1	fail	fail	feature	setup: can't wait for variable "httpd_output": would wait forever
-http11.test	http11-3.2	fail	fail	feature	setup: can't wait for variable "httpd_output": would wait forever
-http11.test	http11-3.3	fail	fail	feature	setup: can't wait for variable "httpd_output": would wait forever
-http11.test	http11-3.4	fail	fail	feature	setup: can't wait for variable "httpd_output": would wait forever
-http11.test	http11-3.5	fail	fail	feature	setup: can't wait for variable "httpd_output": would wait forever
-http11.test	http11-3.6	fail	fail	feature	setup: can't wait for variable "httpd_output": would wait forever
-http11.test	http11-3.7	fail	fail	feature	setup: can't wait for variable "httpd_output": would wait forever
-http11.test	http11-3.8	fail	fail	feature	setup: can't wait for variable "httpd_output": would wait forever
-http11.test	http11-3.9	fail	fail	feature	setup: can't wait for variable "httpd_output": would wait forever
-http11.test	http11-4.0	fail	fail	feature	setup: can't wait for variable "httpd_output": would wait forever
-http11.test	http11-4.1	fail	fail	feature	setup: can't wait for variable "httpd_output": would wait forever
-http11.test	http11-4.2	fail	fail	feature	setup: can't wait for variable "httpd_output": would wait forever
-http11.test	http11-4.3	fail	fail	feature	setup: can't wait for variable "httpd_output": would wait forever
+http11.test	http11-2.5	pass	pass		
+http11.test	http11-2.6	pass	pass		
+http11.test	http11-2.7	pass	pass		
+http11.test	http11-2.8	pass	pass		
+http11.test	http11-2.9	pass	pass		
+http11.test	http11-3.0	pass	pass		
+http11.test	http11-3.1	pass	pass		
+http11.test	http11-3.2	pass	pass		
+http11.test	http11-3.3	pass	pass		
+http11.test	http11-3.4	pass	pass		
+http11.test	http11-3.5	pass	pass		
+http11.test	http11-3.6	pass	pass		
+http11.test	http11-3.7	pass	pass		
+http11.test	http11-3.8	pass	pass		
+http11.test	http11-3.9	pass	pass		
+http11.test	http11-4.0	pass	pass		
+http11.test	http11-4.1	pass	pass		
+http11.test	http11-4.2	pass	pass		
+http11.test	http11-4.3	pass	pass		
 httpPipeline.test	httpPipeline-1.10a-normal	skip	skip	tcl	serverNeeded
 httpPipeline.test	httpPipeline-1.10a-testEof	skip	skip	tcl	serverNeeded
 httpPipeline.test	httpPipeline-1.10b-normal	skip	skip	tcl	serverNeeded
@@ -31493,7 +31493,7 @@ interp.test	interp-14.6	pass	pass
 interp.test	interp-14.7	pass	pass		
 interp.test	interp-14.8	pass	pass		
 interp.test	interp-14.9	pass	pass		
-interp.test	interp-15.1	fail	fail	bug	code 0/0,2: 0 {} \| want: 1 {can not find channel named "stdout"}
+interp.test	interp-15.1	pass	pass		
 interp.test	interp-15.2	fail	fail	feature	code 1/0,2: bad option "share": must be alias, aliases, bgerror, cancel, children, create, debug, delete, eval, exists, expose, hide, hidden, issafe, in \| want: 
 interp.test	interp-15.3	fail	fail	bug	code 0/0,2: 0 {} \| want: 1 {can not find channel named "stdout"}
 interp.test	interp-15.4	fail	fail	feature	code 1/0,2: bad option "share": must be alias, aliases, bgerror, cancel, children, create, debug, delete, eval, exists, expose, hide, hidden, issafe, in \| want: 
@@ -31591,7 +31591,7 @@ interp.test	interp-20.48	pass	pass
 interp.test	interp-20.49	pass	pass		
 interp.test	interp-20.5	pass	pass		
 interp.test	interp-20.50	pass	pass		
-interp.test	interp-20.50.1	fail	fail	bug	code 0/0: wrong # args: should be "coroutine name cmd ?arg ...?"     invoked from within "child invokehidden coroutine" \| want: wrong # args: should be "coroutine name cmd ?arg ...?"     while exe...
+interp.test	interp-20.50.1	pass	pass		
 interp.test	interp-20.6	pass	pass		
 interp.test	interp-20.7	pass	pass		
 interp.test	interp-20.8	pass	pass		
@@ -31731,7 +31731,7 @@ interp.test	interp-34.5	fail	fail	bug	code 0/0,2: 3 7 b \| want: 6 4 b
 interp.test	interp-34.6	fail	fail	bug	code 0/0,2: 3 7 b \| want: 6 4 b
 interp.test	interp-34.7	fail	fail	bug	code 1/0,2: attempt to call eval in deleted interpreter \| want: 4 0
 interp.test	interp-34.8	fail	fail	message	code 1/1: can't wait for variable "x": would wait forever \| want: limit exceeded
-interp.test	interp-34.9	fail	fail	bug	code 0/0,2: 0 {} 10000 \| want: 1 {time limit exceeded} OK
+interp.test	interp-34.9	fail	fail	bug	code 0/0,2: 0 {} 10003 \| want: 1 {time limit exceeded} OK
 interp.test	interp-35.1	pass	pass		
 interp.test	interp-35.10	pass	pass		
 interp.test	interp-35.11	pass	pass		
@@ -31843,8 +31843,8 @@ io.test	io-13.8.3	pass	pass
 io.test	io-13.9	pass	pass		
 io.test	io-14.1	skip	skip	internals	testchannel
 io.test	io-14.2	pass	pass		
-io.test	io-14.3	fail	fail	bug	code 1/0,2: child process exited abnormally \| want: { out } {err }
-io.test	io-14.4	fail	fail	bug	code 1/0,2: child process exited abnormally \| want: { close stdin stdout } {stderr }
+io.test	io-14.3	pass	pass		
+io.test	io-14.4	fail	fail	bug	code 0/0,2: { close stdin file4 } {file5 } \| want: { close stdin stdout } {stderr }
 io.test	io-14.5	pass	pass		
 io.test	io-14.6	pass	pass		
 io.test	io-14.7	pass	pass		
@@ -31869,7 +31869,7 @@ io.test	io-2.4	pass	pass
 io.test	io-20.1	pass	pass		
 io.test	io-20.2	skip	skip	platform	win
 io.test	io-20.3	pass	pass		
-io.test	io-20.5	fail	fail	bug	code 0/0,2:  \| want: 777
+io.test	io-20.5	pass	pass		
 io.test	io-21.1	skip	skip	tcl	emptyTest
 io.test	io-22.1	skip	skip	tcl	emptyTest
 io.test	io-23.1	skip	skip	internals	testchannel
@@ -35554,23 +35554,23 @@ macOSXFCmd.test	macOSXFCmd-2.7	skip	skip	platform	macosxFileAttr
 macOSXFCmd.test	macOSXFCmd-3.1	skip	skip	platform	macosxFileAttr
 macOSXFCmd.test	macOSXFCmd-4.1	skip	skip	platform	macosxFileAttr
 main.test	Tcl_Main-1.1	pass	pass		
-main.test	Tcl_Main-1.2	fail	fail	bug	code 0/0,2: -script {} 0  \| want: /ztclsh -script 0 
+main.test	Tcl_Main-1.2	pass	pass		
 main.test	Tcl_Main-1.3	pass	pass		
 main.test	Tcl_Main-1.4	pass	pass		
 main.test	Tcl_Main-1.5	pass	pass		
 main.test	Tcl_Main-1.6	pass	pass		
-main.test	Tcl_Main-1.7	fail	fail	bug	cleanup: couldn't read file "-encoding": no such file or directory
-main.test	Tcl_Main-1.8	fail	fail	bug	cleanup: couldn't read file "-encoding": no such file or directory
-main.test	Tcl_Main-1.9	fail	fail	bug	cleanup: couldn't read file "-enc": no such file or directory
+main.test	Tcl_Main-1.7	pass	pass		
+main.test	Tcl_Main-1.8	pass	pass		
+main.test	Tcl_Main-1.9	pass	pass		
 main.test	Tcl_Main-2.1	skip	skip	internals	Tcltest
 main.test	Tcl_Main-2.2	skip	skip	internals	Tcltest
 main.test	Tcl_Main-2.3	skip	skip	internals	Tcltest
 main.test	Tcl_Main-2.4	skip	skip	internals	Tcltest
 main.test	Tcl_Main-2.5	skip	skip	internals	Tcltest
 main.test	Tcl_Main-3.1	pass	pass		
-main.test	Tcl_Main-3.2	fail	fail	bug	code 0/0,2: 1 {child process exited abnormally} {ERROR } \| want: 1 {child process exited abnormally} {ERROR     while executing*}
+main.test	Tcl_Main-3.2	pass	pass		
 main.test	Tcl_Main-3.3	pass	pass		
-main.test	Tcl_Main-3.4	fail	fail	bug	code 0/0,2: 1 child process exited abnormally missing close-brace  \| want: 1 child process exited abnormally missing close-brace     while executing*
+main.test	Tcl_Main-3.4	pass	pass		
 main.test	Tcl_Main-3.5	skip	skip	internals	Tcltest
 main.test	Tcl_Main-3.6	skip	skip	internals	Tcltest
 main.test	Tcl_Main-3.7	skip	skip	internals	Tcltest
@@ -35581,12 +35581,12 @@ main.test	Tcl_Main-4.2	skip	skip	internals	Tcltest
 main.test	Tcl_Main-4.3	skip	skip	internals	Tcltest
 main.test	Tcl_Main-4.4	skip	skip	internals	Tcltest
 main.test	Tcl_Main-4.5	skip	skip	internals	Tcltest
-main.test	Tcl_Main-5.1	fail	fail	bug	code 0/0,2:  \| want: can't set "tcl_interactive": variable must have boolean value 
+main.test	Tcl_Main-5.1	pass	pass		
 main.test	Tcl_Main-5.10	skip	skip	internals	Tcltest
 main.test	Tcl_Main-5.11	skip	skip	internals	Tcltest
 main.test	Tcl_Main-5.12	skip	skip	internals	Tcltest
 main.test	Tcl_Main-5.13	pass	pass		
-main.test	Tcl_Main-5.2	fail	fail	bug	code 0/0,2: 0 {} \| want: 0 SUCCESS
+main.test	Tcl_Main-5.2	pass	pass		
 main.test	Tcl_Main-5.3	pass	pass		
 main.test	Tcl_Main-5.4	pass	pass		
 main.test	Tcl_Main-5.5	pass	pass		
@@ -35594,13 +35594,13 @@ main.test	Tcl_Main-5.6	pass	pass
 main.test	Tcl_Main-5.7	pass	pass		
 main.test	Tcl_Main-5.8	skip	skip	internals	Tcltest
 main.test	Tcl_Main-5.9	skip	skip	internals	Tcltest
-main.test	Tcl_Main-6.1	fail	fail	bug	code 0/0,2:  \| want: 1 % 
+main.test	Tcl_Main-6.1	pass	pass		
 main.test	Tcl_Main-6.2	skip	skip	internals	Tcltest
-main.test	Tcl_Main-6.3	fail	fail	bug	code 0/0,2: not reached  \| want: 1 
-main.test	Tcl_Main-6.4	fail	fail	bug	code 0/0,2: YES  \| want: 1 % YES 
+main.test	Tcl_Main-6.3	pass	pass		
+main.test	Tcl_Main-6.4	pass	pass		
 main.test	Tcl_Main-6.5	skip	skip	internals	Tcltest
-main.test	Tcl_Main-6.6	fail	fail	bug	cleanup: can not find channel named "file45"
-main.test	Tcl_Main-6.7	fail	fail	bug	code 0/0,2: invalid command name "foo"  \| want: 1 % % 
+main.test	Tcl_Main-6.6	pass	pass		
+main.test	Tcl_Main-6.7	pass	pass		
 main.test	Tcl_Main-7.1	skip	skip	internals	Tcltest
 main.test	Tcl_Main-7.2	skip	skip	internals	Tcltest
 main.test	Tcl_Main-8.1	skip	skip	internals	Tcltest
@@ -35616,10 +35616,10 @@ main.test	Tcl_Main-8.6	skip	skip	internals	Tcltest
 main.test	Tcl_Main-8.7	skip	skip	internals	Tcltest
 main.test	Tcl_Main-8.8	skip	skip	internals	Tcltest
 main.test	Tcl_Main-8.9	skip	skip	internals	Tcltest
-main.test	Tcl_Main-9.1	fail	fail	bug	code 0/0,2: This is   a test  \| want: 1 one two This is   a test one 
-main.test	Tcl_Main-9.2	fail	fail	bug	code 0/0,2: can't read "errorInfo": no such variable  \| want: 1 foo % foo     while executing "error foo"     (script that generates prompt) foo % 
-main.test	Tcl_Main-9.3	fail	fail	bug	code 0/0,2:  \| want: 1 % 
-main.test	Tcl_Main-9.4	fail	fail	bug	code 0/0,2:  \| want: 1 foo 
+main.test	Tcl_Main-9.1	pass	pass		
+main.test	Tcl_Main-9.2	pass	pass		
+main.test	Tcl_Main-9.3	pass	pass		
+main.test	Tcl_Main-9.4	pass	pass		
 mathop.test	mathop-1.1	pass	pass		
 mathop.test	mathop-1.10	pass	pass		
 mathop.test	mathop-1.11	pass	pass		
@@ -37558,7 +37558,7 @@ package.test	package-12.1	pass	pass
 package.test	package-12.2	pass	pass		
 package.test	package-12.3	pass	pass		
 package.test	package-13.0	pass	pass		
-package.test	package-13.1	fail	fail	bug	code 0/0,2: stable \| want: latest
+package.test	package-13.1	pass	pass		
 package.test	package-14.0	pass	pass		
 package.test	package-14.1	pass	pass		
 package.test	package-15.0	pass	pass		
@@ -40386,16 +40386,16 @@ safe.test	safe-10.3	skip	skip	internals	TcltestPackage
 safe.test	safe-10.4	skip	skip	internals	TcltestPackage
 safe.test	safe-10.4.1	skip	skip	internals	TcltestPackage
 safe.test	safe-11.1	pass	pass		
-safe.test	safe-11.1a	fail	fail	feature	code 1/1: unknown or ambiguous subcommand "foobar": must be convertfrom, convertto, dirs, names, or system \| want: bad option "foobar": must be *
+safe.test	safe-11.1a	pass	pass		
 safe.test	safe-11.2	pass	pass		
 safe.test	safe-11.3	pass	pass		
 safe.test	safe-11.4	pass	pass		
 safe.test	safe-11.5	pass	pass		
 safe.test	safe-11.6	pass	pass		
 safe.test	safe-11.7	pass	pass		
-safe.test	safe-11.7.1	fail	fail	feature	code 0/0: wrong # args: should be "encoding convertfrom ?encoding? data"     invoked from within "encoding convertfrom"     invoked from within "inter \| want: wrong # args: should be "encoding con...
+safe.test	safe-11.7.1	fail	fail	feature	code 0/0: wrong # args: should be "encoding convertfrom ?encoding? data"     while executing "encoding convertfrom"     invoked from within "encoding  \| want: wrong # args: should be "encoding con...
 safe.test	safe-11.8	pass	pass		
-safe.test	safe-11.8.1	fail	fail	feature	code 0/0: wrong # args: should be "encoding convertto ?encoding? data"     invoked from within "encoding convertto"     invoked from within "interp ev \| want: wrong # args: should be "encoding con...
+safe.test	safe-11.8.1	fail	fail	feature	code 0/0: wrong # args: should be "encoding convertto ?encoding? data"     while executing "encoding convertto"     invoked from within "encoding conv \| want: wrong # args: should be "encoding con...
 safe.test	safe-12.1	pass	pass		
 safe.test	safe-12.2	pass	pass		
 safe.test	safe-12.3	pass	pass		
@@ -40415,8 +40415,8 @@ safe.test	safe-13.7.1	pass	pass
 safe.test	safe-13.8	pass	pass		
 safe.test	safe-13.9	pass	pass		
 safe.test	safe-14.1	fail	fail	feature	code 1/0,2: invalid command name "::tcl::tm::path" \| want: 
-safe.test	safe-15.1	fail	fail	feature	code 1/0,2: invalid command name "tcl::file::split" \| want: 1 {a b c} 1 {a b c} 1 {invalid command name "file"} 1 0 {a b c} 1 {not allowed to invoke subcommand isdirectory of file}
-safe.test	safe-15.2	fail	fail	feature	code 1/0,2: invalid command name "tcl::file::split" \| want: 1 {a b c} 1 {a b c} 1 {invalid command name "file"} 1 0 {a b c} 1 {not allowed to invoke subcommand isdirectory of file     while execut...
+safe.test	safe-15.1	pass	pass		
+safe.test	safe-15.2	pass	pass		
 safe.test	safe-16.1	pass	pass		
 safe.test	safe-16.2	pass	pass		
 safe.test	safe-16.3	pass	pass		
@@ -43451,13 +43451,13 @@ unixFile.test	unixFile-1.6	skip	skip	internals	testfindexecutable
 unixFile.test	unixFile-1.7	skip	skip	internals	testfindexecutable
 unixForkEvent.test	unixforkevent-1.1	skip	skip	internals	testfork
 unixInit.test	unixInit-1.1	pass	pass		
-unixInit.test	unixInit-1.2	fail	fail	bug	code 0/0,2: Expected: '127.0.0.1 localhost 35397', Got '' \| want: OK
+unixInit.test	unixInit-1.2	fail	fail	bug	code 0/0,2: Expected: '127.0.0.1 localhost 36659', Got '' \| want: OK
 unixInit.test	unixInit-3.1	pass	pass		
-unixInit.test	unixInit-3.2	fail	fail	bug	code 0/0,2: 1 \| want: 0
+unixInit.test	unixInit-3.2	fail	fail	bug	code 1/0,2: /bin/sh: warning: setlocale: LC_ALL: cannot change locale (japanese): No such file or directory \| want: 0
 unixInit.test	unixInit-4.1	pass	pass		
 unixInit.test	unixInit-5.1	skip	skip	tcl	emptyTest
 unixInit.test	unixInit-6.1	skip	skip	tcl	emptyTest
-unixInit.test	unixInit-7.1	fail	fail	bug	code 1/0: couldn't open "/dev/null": no such file or directory \| want: 
+unixInit.test	unixInit-7.1	fail	fail	bug	code 1/0: couldn't open "/dev/null": no such file or directory     while executing "open /dev/null"     (file "/crash.tcl" line 1)     while executing \| want: 
 unixNotfy.test	unixNotfy-1.1	skip	skip	tcl	unthreaded
 unixNotfy.test	unixNotfy-1.2	skip	skip	tcl	unthreaded
 unixNotfy.test	unixNotfy-2.1	pass	pass		
