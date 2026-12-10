@@ -37,7 +37,7 @@ ztcl has its own TLS 1.3 code, for the client and for the server, on the primiti
 |---|---|
 | `src/tls/schedule.zig` | HKDF-Expand-Label, Derive-Secret, the early, handshake, and master secrets, the finished key and the Finished HMAC, the traffic keys, the key update secret, and the PSK of a ticket. SHA-256 and SHA-384. |
 | `src/tls/record.zig` | Plain records, the seal and the open of protected records, the sequence numbers, the padding, the record limits, the key update, and the alerts. |
-| `src/tls/crypto.zig` | The signature checks (ECDSA on P-256 and P-384, RSASSA-PSS, RSASSA-PKCS1-v1_5, and Ed25519) and the key exchanges (X25519, P-256, and P-384) by the codes of `SignatureScheme` and `NamedGroup`. |
+| `src/tls/crypto.zig` | The signature checks (ECDSA on P-256 and P-384, RSASSA-PSS, RSASSA-PKCS1-v1_5, and Ed25519) and the key exchanges (X25519, P-256, P-384, and the hybrid X25519MLKEM768 of ML-KEM-768 and X25519) by the codes of `SignatureScheme` and `NamedGroup`. |
 | `src/tls/vectors.zig` | The replay of the five traces of RFC 8448. |
 | `src/tls/wycheproof.zig` | The `ztcl` program of the Wycheproof sets. |
 | `src/tls/der.zig` | A strict DER reader with a bounds check before each read. |
@@ -87,7 +87,7 @@ The `ztcl` program skips the cases of revocation, of the network, of ML-DSA, of 
 
 ## The client
 
-The client offers X25519, P-256, and P-384, the three suites, and the signature schemes of `crypto.zig`. It sends a key share for X25519 and handles one HelloRetryRequest. It checks the chain with `chain.verify`, the CertificateVerify with `crypto.verify`, and the Finished of the server. A request for a client certificate gets an empty Certificate message. The middlebox compatibility mode of RFC 8446 appendix D.4 is on by default. PSK resumption and 0-RTT are later work (task 20). No ztcl command uses the client yet.
+The client offers X25519MLKEM768, X25519, P-384, and P-256 in that order, the three suites, and the signature schemes of `crypto.zig`. It sends a key share for X25519MLKEM768 and one for X25519, and handles one HelloRetryRequest. It checks the chain with `chain.verify`, the CertificateVerify with `crypto.verify`, and the Finished of the server. A request for a client certificate gets an empty Certificate message. The middlebox compatibility mode of RFC 8446 appendix D.4 is on by default. PSK resumption and 0-RTT are later work (task 20). No ztcl command uses the client yet.
 
 `zig build test` replays the client side of RFC 8448 sections 3, 5, and 7. The test reads the options of the client from the first ClientHello of the trace, and each record of the client matches the trace byte for byte. The certificate of the RFC has an RSA key of 1024 bits, so the test skips the chain and the signature.
 

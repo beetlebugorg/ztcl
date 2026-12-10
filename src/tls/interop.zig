@@ -4,7 +4,7 @@
 //!
 //!   tls-interop PORT CA.pem HOST [--group G] [--suite S] [--alpn P]
 //!
-//! G is x25519, secp256r1, or secp384r1, and S is a name of
+//! G is x25519_ml_kem768, x25519, secp256r1, or secp384r1, and S is a name of
 //! `record.Suite`. The exit code is 0 for a good handshake and 1 for a
 //! failed one.
 //!
