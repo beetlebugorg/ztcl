@@ -928,10 +928,12 @@ fn execCallNamed(it: *Interp, lname: []const u8, argv: []const Value, c: ?*Cmd) 
     // The leave traces run oldest first, and not after a delete of the
     // command.
     const gone = it.findCommand(lname) != self;
-    var li = snapshot.len;
+    // A trace that the call added runs too.
+    const leave = try a.dupe(ExecTrace, t.execs.items);
+    var li = leave.len;
     while (li > 0 and !gone) {
         li -= 1;
-        const tr = snapshot[li];
+        const tr = leave[li];
         if (tr.ops & 2 == 0 or !try stillExec(it, t, tr)) continue;
         it.next_site = c;
         if (try runQuiet(it, tr.cmd, &.{ text, code_text, res_text, "leave" })) |msg| {
