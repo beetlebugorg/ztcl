@@ -177,8 +177,8 @@ proc tcltest::test {name desc args} {
         return
     }
     # Tests filename-11.17.7 and 11.17.8 make a link, which the jail
-    # forbids. Their cleanup never runs, and the folder "nonexistent"
-    # stays in globTest. Remove it before the next glob test.
+    # forbids. The body stops before `file delete nonexistent`, so the
+    # folder stays in globTest. Remove it before the next glob test.
     if {$name eq "filename-11.18"} {
         catch {file delete -force [file join globTest nonexistent]}
     }
