@@ -946,7 +946,7 @@ pub fn cmdFile(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
     if (try onMount(it, s, args)) |v| return v;
     if (eql(s, "normalize")) {
         const raw = try one(it, s, args);
-        const rel = try fsroot.need(it, raw);
+        const rel = try fsroot.needClamp(it, raw);
         return .{ .str = try fsroot.physical(it, raw, try fsroot.shown(it, rel)) };
     }
     if (eql(s, "link")) return fileattr.link(it, args);
@@ -1253,6 +1253,7 @@ fn globWalk(it: *Interp, base: []const u8, shown: []const u8, parts: []const []c
     it.compute_limit -= 1;
     const join = struct {
         fn f(x: std.mem.Allocator, l: []const u8, r: []const u8) ![]const u8 {
+            if (r.len == 0) return x.dupe(u8, l);
             if (l.len == 0) return x.dupe(u8, r);
             if (l[l.len - 1] == '/') return std.mem.concat(x, u8, &.{ l, r });
             return std.mem.concat(x, u8, &.{ l, "/", r });
