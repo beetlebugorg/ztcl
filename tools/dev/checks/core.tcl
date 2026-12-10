@@ -108,7 +108,7 @@ check cdp core -needs chrome -limit 120 {
 check browser core -needs chrome -limit 180 {
     set r [prog [runner] --allow file,channels,socket,package,clock,event,exec --tclsh tests/browser-smoke.tcl [tmp browser] [chrome]]
     want status [dict get $r code] 0
-    set want {{pool 3} {title Home} {text Saved} {console saved} {key Hello Ann} {eval 42} {shot 1}
+    set want {{pool 3} {title Home} {text Saved} {in Saved} {in-text Saved} {in-miss 1 1} {in-kind 1 -in works only with the kind text} {console saved} {key Hello Ann} {eval 42} {shot 1}
         {fail 1 ZTCL BROWSER TIMEOUT 1 1} {url 1} {reuse 3 6 0} {replace 1 3 -1} {parallel Slow Slow Slow 1}
         {idle 1} {stop 0} done}
     foreach line [split [string trim [dict get $r out]] \n] w $want {

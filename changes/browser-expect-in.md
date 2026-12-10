@@ -1,0 +1,1 @@
+- **`ztcl::browser expect text -in TARGET`:** waits until the text of one element matches, where TARGET is a CSS selector or visible text.

@@ -89,7 +89,7 @@ ztcl::browser goto PAGE URL ?-timeout MS?
 ztcl::browser click PAGE TARGET ?-timeout MS?
 ztcl::browser type PAGE TARGET TEXT ?-timeout MS?
 ztcl::browser key PAGE NAME
-ztcl::browser expect PAGE KIND ARG ?-glob|-regexp? ?-timeout MS?
+ztcl::browser expect PAGE KIND ARG ?-glob|-regexp? ?-in TARGET? ?-timeout MS?
 ztcl::browser eval PAGE EXPRESSION
 ztcl::browser text PAGE ?TARGET? ?-timeout MS?
 ztcl::browser shot PAGE FILE ?TARGET? ?-timeout MS?
@@ -121,7 +121,7 @@ Each command links to its page in the command reference, with each option, the e
 | [`ztcl::browser click PAGE TARGET ?-timeout MS?`](https://beetlebug.org/ztcl/reference/ztcl-browser/click/) | Waits for a target and clicks its center with the mouse. |
 | [`ztcl::browser type PAGE TARGET TEXT ?-timeout MS?`](https://beetlebug.org/ztcl/reference/ztcl-browser/type/) | Clicks a target and types text into it, one key at a time. |
 | [`ztcl::browser key PAGE NAME`](https://beetlebug.org/ztcl/reference/ztcl-browser/key/) | Presses one key, with modifiers. |
-| [`ztcl::browser expect PAGE KIND ARG ?-glob\|-regexp? ?-timeout MS?`](https://beetlebug.org/ztcl/reference/ztcl-browser/expect/) | Waits until the page matches a pattern or a target. |
+| [`ztcl::browser expect PAGE KIND ARG ?-glob\|-regexp? ?-in TARGET? ?-timeout MS?`](https://beetlebug.org/ztcl/reference/ztcl-browser/expect/) | Waits until the page matches a pattern or a target. |
 | [`ztcl::browser eval PAGE EXPRESSION`](https://beetlebug.org/ztcl/reference/ztcl-browser/eval/) | Runs JavaScript in the page and gives its value. |
 | [`ztcl::browser text PAGE ?TARGET? ?-timeout MS?`](https://beetlebug.org/ztcl/reference/ztcl-browser/text/) | Gives the visible text of the page or of a target. |
 | [`ztcl::browser shot PAGE FILE ?TARGET? ?-timeout MS?`](https://beetlebug.org/ztcl/reference/ztcl-browser/shot/) | Writes a PNG screenshot of the viewport or of a target. |
@@ -176,7 +176,7 @@ A script that ends with no `exit` leaves the browsers running. Put `pool stop` i
 
 ## Targets
 
-`click`, `type`, `text`, `shot`, and `expect visible` and `expect gone` take a target. A target is a CSS selector or visible text, by one rule:
+`click`, `type`, `text`, `shot`, `expect visible`, `expect gone`, and `expect text -in` take a target. A target is a CSS selector or visible text, by one rule:
 
 1. When `document.querySelectorAll` accepts the target and a visible element matches it, the target is the first such element.
 2. Otherwise the target is the first visible element, in the order of the document, whose text contains the target and that has no such element inside it.
@@ -196,6 +196,7 @@ Each run of white space counts as one space. The text of a field is its placehol
 | Kind | Passes when | Result |
 |---|---|---|
 | `text PATTERN` | the visible text of the body matches | the text |
+| `text PATTERN -in TARGET` | the text of the element of the target matches | the text |
 | `title PATTERN` | the title matches | the title |
 | `url PATTERN` | the URL matches | the URL |
 | `console PATTERN` | a console message after the last match matches | the message |

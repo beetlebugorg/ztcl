@@ -64,6 +64,11 @@ try {
     puts "title [ztcl::browser expect $p title Home]"
     ztcl::browser click $p Save
     puts "text [ztcl::browser text $p #status]"
+    puts "in [ztcl::browser expect $p text Sav* -in #status]"
+    puts "in-text [ztcl::browser expect $p text {^Saved$} -in {p#status} -regexp]"
+    set code [catch {ztcl::browser expect $p text Welcome -in #status -timeout 200} m]
+    puts "in-miss $code [string match {expect text "Welcome" in "#status": no match*} $m]"
+    puts "in-kind [catch {ztcl::browser expect $p title Home -in #status} m] $m"
     ztcl::browser expect $p gone #banner
     puts "console [ztcl::browser expect $p console sav*]"
     ztcl::browser type $p "Your name" Ann

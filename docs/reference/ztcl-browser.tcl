@@ -289,6 +289,15 @@ command ztcl::browser {
             type URL
             summary {The address.}
         }
+        option -in {
+            type string
+            value TARGET
+            summary {Matches the text of one element, for the kind text.}
+            description {TARGET is a CSS selector or visible text, as for `click`. The check passes when an element is visible for the target and its text, or the value of a field, matches the pattern. The option comes before `-timeout`.}
+            example {ztcl::browser expect $p text Sav* -in #status} Saved
+            error {ztcl::browser expect $p title Home -in #status} {-in works only with the kind text} {ZTCL BROWSER OPTION}
+            error {ztcl::browser expect $p text Saved -in} {missing value for option "-in"} {ZTCL BROWSER OPTION}
+        }
         option -timeout {
             type integer
             value MS
@@ -387,12 +396,12 @@ command ztcl::browser {
     }
 
     subcommand expect {
-        synopsis {ztcl::browser expect PAGE KIND ARG ?-glob|-regexp? ?-timeout MS?}
+        synopsis {ztcl::browser expect PAGE KIND ARG ?-glob|-regexp? ?-in TARGET? ?-timeout MS?}
         summary {Waits until the page matches a pattern or a target.}
         description {
             Checks the page every 50 ms until the check passes or the time ends. KIND is one of these:
 
-            - `text`: the visible text of the body matches the pattern ARG. The result is the text.
+            - `text`: the visible text of the body matches the pattern ARG. With `-in TARGET`, the text of the element of the target matches. The result is the text.
             - `title`: the title matches. The result is the title.
             - `url`: the URL matches. The result is the URL.
             - `console`: a console message after the last match of `expect console` matches. The result is the message, and the next `expect console` starts after it. An uncaught exception is a message too.
