@@ -366,7 +366,7 @@ proc http::geturl {url args} {
     array unset state
     array set state $opts
     array set state {
-        binary 0 body {} charset {} coding {} connection close
+        binary 0 body {} charset {} coding {} connection {}
         currentsize 0 http {} meta {} queryoffset 0 querylength 0
         reusing 0 sock {} state connecting status {} totalsize 0
         transfer {} type text/html
@@ -729,7 +729,7 @@ proc http::Chunks {token} {
     upvar 0 $token state
     set sock $state(sock)
     while {1} {
-        if {$state(chunk) < 0} {
+        if {$state(chunk) == -1} {
             if {[gets $sock line] < 0} break
             set line [string trim $line]
             if {$line eq ""} continue
@@ -906,7 +906,8 @@ proc http::KeepOpen {token} {
     if {![string match HTTP/1.1* $state(http)]} {return 0}
     if {"close" in [split [string map {" " ""} $state(connection)] ,]} {return 0}
     if {$state(state) eq "eof"} {return 0}
-    if {$state(connection) eq "close"} {set state(connection) keep-alive}
+    # The default of HTTP/1.1 is keep-alive (http.tcl of core-8-6-16).
+    if {$state(connection) eq ""} {set state(connection) keep-alive}
     return 1
 }
 
