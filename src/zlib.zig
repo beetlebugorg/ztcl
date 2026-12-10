@@ -14,8 +14,9 @@
 //!
 //! The command reaches nothing outside the interpreter, so it needs no
 //! capability. Each call costs one compute unit for each 256 bytes of
-//! input and output. `zlib push` and `zlib stream` (the transforms of
-//! channels) are not here yet.
+//! input and output. `zlib stream` keeps the input in memory: a compress
+//! stream writes the blocks at `flush` and `finalize`, and a decompress
+//! stream decodes the whole input that it holds.
 //!
 //! Copyright (c) 2026 Jeremy Collins
 //! SPDX-License-Identifier: BSD-2-Clause
@@ -67,15 +68,7 @@ pub fn cmdZlib(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
             if (std.mem.eql(u8, opt, "-level")) {
                 level = try levelOf(it, args[i + 1]);
             } else if (std.mem.eql(u8, opt, "-header")) {
-                const items = try it.list(args[i + 1]);
-                if (items.len % 2 != 0) return it.fail("missing value to go with key", .{});
-                var k: usize = 0;
-                while (k < items.len) : (k += 2) {
-                    const key = try it.str(items[k]);
-                    if (std.mem.eql(u8, key, "filename")) head.name = try bytesOf(it, items[k + 1]);
-                    if (std.mem.eql(u8, key, "comment")) head.comment = try bytesOf(it, items[k + 1]);
-                    if (std.mem.eql(u8, key, "time")) head.time = @truncate(@as(u64, @bitCast(try it.int(items[k + 1]))));
-                }
+                try parseHeader(it, args[i + 1], &head);
             } else return it.failWords(&.{ "TCL", "LOOKUP", "INDEX", "option", opt }, "bad option \"{s}\": must be -header or -level", .{opt});
         }
         const data = try bytesOf(it, args[0]);
@@ -86,16 +79,7 @@ pub fn cmdZlib(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
         const size: ?usize = if (args.len == 2) try sizeOf(it, args[1]) else null;
         const data = try bytesOf(it, args[0]);
         if (sub[0] == 'i') return out(it, (try unpack(it, data, size)).bytes);
-        // The zlib form: a header of 2 bytes, the raw data, and the
-        // Adler-32 of the output, big-endian.
-        if (data.len < 2 or data[0] & 0x0f != 8 or data[0] >> 4 > 7 or (@as(u16, data[0]) << 8 | data[1]) % 31 != 0)
-            return it.failCode(data_code, "incorrect header check", .{});
-        if (data[1] & 0x20 != 0) return it.failCode(data_code, "need dictionary", .{});
-        const r = try unpack(it, data[2..], size);
-        const end = 2 + r.used;
-        if (data.len - end < 4) return it.failCode(data_code, "unexpected end of data", .{});
-        if (std.mem.readInt(u32, data[end..][0..4], .big) != adler32(1, r.bytes)) return it.failCode(data_code, "incorrect data check", .{});
-        return out(it, r.bytes);
+        return out(it, try zlibDecode(it, data, size));
     }
     if (std.mem.eql(u8, sub, "gunzip")) {
         if (args.len != 1 and args.len != 3) return it.wrongArgs("zlib gunzip data ?-headerVar varName?");
@@ -111,7 +95,21 @@ pub fn cmdZlib(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
         if (head_var) |v| try it.setVar(v, g.head);
         return out(it, g.bytes);
     }
-    return it.failCode("TCL ZLIB UNSUPPORTED", "zlib {s} is not supported yet: use zlib compress, deflate, or gzip on the whole data", .{sub});
+    if (std.mem.eql(u8, sub, "stream")) return newStream(it, args);
+    return pushCmd(it, args);
+}
+
+/// The data of the zlib form: a header of 2 bytes, the raw data, and the
+/// Adler-32 of the output, big-endian.
+fn zlibDecode(it: *Interp, data: []const u8, size: ?usize) Error![]const u8 {
+    if (data.len < 2 or data[0] & 0x0f != 8 or data[0] >> 4 > 7 or (@as(u16, data[0]) << 8 | data[1]) % 31 != 0)
+        return it.failCode(data_code, "incorrect header check", .{});
+    if (data[1] & 0x20 != 0) return it.failCode(data_code, "need dictionary", .{});
+    const r = try unpack(it, data[2..], size);
+    const end = 2 + r.used;
+    if (data.len - end < 4) return it.failCode(data_code, "unexpected end of data", .{});
+    if (std.mem.readInt(u32, data[end..][0..4], .big) != adler32(1, r.bytes)) return it.failCode(data_code, "incorrect data check", .{});
+    return r.bytes;
 }
 
 /// The command `zlib::pkgconfig`: `list` gives the keys, `get KEY` the value.
@@ -174,7 +172,33 @@ pub fn crc32(start: u32, data: []const u8) u32 {
     return c.final();
 }
 
-const GzipHead = struct {
+/// The gzip header of a dict: `filename`, `comment`, and `time`. Each text is
+/// below 256 bytes and has no character above 0xFF (tclZlib.c, GenerateHeader).
+fn parseHeader(it: *Interp, v: Value, head: *GzipHead) Error!void {
+    const items = try it.list(v);
+    if (items.len % 2 != 0) return it.fail("missing value to go with key", .{});
+    var k: usize = 0;
+    while (k < items.len) : (k += 2) {
+        const key = try it.str(items[k]);
+        const is_name = std.mem.eql(u8, key, "filename");
+        if (is_name or std.mem.eql(u8, key, "comment")) {
+            const label: []const u8 = if (is_name) "Filename" else "Comment";
+            if (items[k + 1] != .bytes) {
+                var iter = std.unicode.Utf8View.initUnchecked(try it.str(items[k + 1])).iterator();
+                while (iter.nextCodepoint()) |cp| {
+                    if (cp > 0xff) return it.fail("{s} contains characters > 0xFF", .{label});
+                }
+            }
+            const b = try bytesOf(it, items[k + 1]);
+            if (b.len >= 256) return it.fail("{s} too large for zip", .{label});
+            if (is_name) head.name = b else head.comment = b;
+        } else if (std.mem.eql(u8, key, "time")) {
+            head.time = @truncate(@as(u64, @bitCast(try it.int(items[k + 1]))));
+        }
+    }
+}
+
+pub const GzipHead = struct {
     name: ?[]const u8 = null,
     comment: ?[]const u8 = null,
     time: u32 = 0,
@@ -187,6 +211,18 @@ fn pack(it: *Interp, data: []const u8, level: u4, container: flate.Container, he
     var w: std.Io.Writer.Allocating = std.Io.Writer.Allocating.initCapacity(a, data.len / 2 + 64) catch return error.OutOfMemory;
     errdefer w.deinit();
     const ww = &w.writer;
+    try writeHead(ww, container, level, head);
+    try deflateRaw(it, ww, data, level, true);
+    try writeTail(ww, container, switch (container) {
+        .zlib => adler32(1, data),
+        .gzip => crc32(0, data),
+        .raw => 0,
+    }, data.len);
+    return w.toOwnedSlice() catch error.OutOfMemory;
+}
+
+/// The header of the zlib or gzip form.
+fn writeHead(ww: *std.Io.Writer, container: flate.Container, level: u4, head: GzipHead) Error!void {
     switch (container) {
         .zlib => {
             // CMF: deflate with a window of 32 KiB. FLG: the level and
@@ -212,6 +248,12 @@ fn pack(it: *Interp, data: []const u8, level: u4, container: flate.Container, he
         },
         .raw => {},
     }
+}
+
+/// The raw deflate blocks of `data`; the last block ends the data.
+fn deflateRaw(it: *Interp, ww: *std.Io.Writer, data: []const u8, level: u4, last: bool) Error!void {
+    _ = last;
+    const a = it.alloc();
     if (level == 0) {
         storedBlocks(ww, data) catch return error.OutOfMemory;
     } else {
@@ -232,21 +274,24 @@ fn pack(it: *Interp, data: []const u8, level: u4, container: flate.Container, he
         c.writer.writeAll(data) catch return error.OutOfMemory;
         c.finish() catch return error.OutOfMemory;
     }
+}
+
+/// The trailer of the zlib or gzip form: the checksum of the data.
+fn writeTail(ww: *std.Io.Writer, container: flate.Container, sum: u32, len: usize) Error!void {
     switch (container) {
         .zlib => {
             var s: [4]u8 = undefined;
-            std.mem.writeInt(u32, &s, adler32(1, data), .big);
+            std.mem.writeInt(u32, &s, sum, .big);
             ww.writeAll(&s) catch return error.OutOfMemory;
         },
         .gzip => {
             var s: [8]u8 = undefined;
-            std.mem.writeInt(u32, s[0..4], crc32(0, data), .little);
-            std.mem.writeInt(u32, s[4..8], @truncate(data.len), .little);
+            std.mem.writeInt(u32, s[0..4], sum, .little);
+            std.mem.writeInt(u32, s[4..8], @truncate(len), .little);
             ww.writeAll(&s) catch return error.OutOfMemory;
         },
         .raw => {},
     }
-    return w.toOwnedSlice() catch error.OutOfMemory;
 }
 
 /// Raw deflate data of stored blocks only: level 0.
@@ -384,4 +429,328 @@ test "zlib: bad data and the header of gzip" {
     );
     defer std.testing.allocator.free(got);
     try std.testing.expectEqualStrings("1 {incorrect header check} {TCL ZLIB DATA} 1 {unexpected end of data} 1 {invalid compressed data} hi a.txt note 7 2 1 {level must be 0 to 9}", got);
+}
+
+// ---- zlib stream ----
+
+pub const Mode = enum { compress, decompress, deflate, gunzip, gzip, inflate };
+
+/// One `zlib stream`. A compress stream holds the data that no block has
+/// taken yet. A decompress stream holds all the input, and decodes it
+/// when the data is whole.
+pub const Stream = struct {
+    mode: Mode,
+    level: u4 = 6,
+    head: GzipHead = .{},
+    input: std.ArrayList(u8) = .empty,
+    output: std.ArrayList(u8) = .empty,
+    opos: usize = 0,
+    sum: u32,
+    total: usize = 0,
+    started: bool = false,
+    done: bool = false,
+    head_value: Value = Value.empty,
+
+    fn container(s: *const Stream) flate.Container {
+        return switch (s.mode) {
+            .compress, .decompress => .zlib,
+            .gzip, .gunzip => .gzip,
+            .deflate, .inflate => .raw,
+        };
+    }
+
+    fn compressing(s: *const Stream) bool {
+        return s.mode == .compress or s.mode == .deflate or s.mode == .gzip;
+    }
+
+    fn initSum(m: Mode) u32 {
+        return if (m == .gzip or m == .gunzip) 0 else 1;
+    }
+};
+
+var stream_count: u32 = 0;
+
+fn newStream(it: *Interp, args: []const Value) Error!Value {
+    if (args.len < 1) return it.wrongArgs("zlib stream mode ?options?");
+    const m = try it.str(args[0]);
+    const mode = std.meta.stringToEnum(Mode, m) orelse
+        return it.failWords(&.{ "TCL", "LOOKUP", "INDEX", "mode", m }, "bad mode \"{s}\": must be compress, decompress, deflate, gunzip, gzip, or inflate", .{m});
+    if ((args.len - 1) % 2 != 0) return it.fail("value missing for option \"{s}\"", .{try it.str(args[args.len - 1])});
+    const a = it.alloc();
+    const s = try a.create(Stream);
+    s.* = .{ .mode = mode, .sum = Stream.initSum(mode) };
+    var i: usize = 1;
+    while (i < args.len) : (i += 2) {
+        const opt = try it.str(args[i]);
+        if (std.mem.eql(u8, opt, "-level") and s.compressing()) {
+            s.level = try levelOf(it, args[i + 1]);
+        } else if (std.mem.eql(u8, opt, "-header") and mode == .gzip) {
+            try parseHeader(it, args[i + 1], &s.head);
+        } else if (std.mem.eql(u8, opt, "-dictionary")) {
+            return it.failCode("TCL ZLIB UNSUPPORTED", "zlib dictionaries are not supported yet", .{});
+        } else return it.failWords(&.{ "TCL", "LOOKUP", "INDEX", "option", opt }, "bad option \"{s}\": must be -dictionary, -header, or -level", .{opt});
+    }
+    var n: u32 = stream_count;
+    var name: []const u8 = undefined;
+    while (true) : (n += 1) {
+        name = try std.fmt.allocPrint(a, "zstream{d}", .{n});
+        if (it.findCommand(name) == null) break;
+    }
+    stream_count = n + 1;
+    const command = try a.create(interp.Command);
+    command.* = .{ .name = name, .impl = .{ .native = streamCmd }, .ctx = s };
+    try it.commands.put(a, name, command);
+    it.epoch += 1;
+    return .{ .str = name };
+}
+
+pub const Flush = enum { none, sync, finalize };
+
+const stream_subs = [_][]const u8{ "add", "checksum", "close", "eof", "finalize", "flush", "fullflush", "get", "header", "put", "reset" };
+
+fn streamCmd(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
+    const self_name = try it.str(argv[0]);
+    const self = it.findCommand(self_name) orelse return it.fail("invalid command name \"{s}\"", .{self_name});
+    const s: *Stream = @ptrCast(@alignCast(self.ctx.?));
+    if (argv.len < 2) return it.wrongArgs("option data ?...?");
+    const name = try it.str(argv[1]);
+    const sub = for (stream_subs) |x| {
+        if (std.mem.eql(u8, x, name)) break x;
+    } else return it.failWords(&.{ "TCL", "LOOKUP", "INDEX", "option", name }, "bad option \"{s}\": must be add, checksum, close, eof, finalize, flush, fullflush, get, header, put, or reset", .{name});
+    const args = argv[2..];
+    const is = struct {
+        fn f(a: []const u8, b: []const u8) bool {
+            return std.mem.eql(u8, a, b);
+        }
+    }.f;
+    if (is(sub, "close")) {
+        if (args.len != 0) return it.wrongArgs("close");
+        _ = it.commands.fetchRemove(self_name);
+        it.epoch += 1;
+        return Value.empty;
+    }
+    if (is(sub, "checksum")) {
+        if (args.len != 0) return it.wrongArgs("checksum");
+        return .{ .int = s.sum };
+    }
+    if (is(sub, "eof")) {
+        if (args.len != 0) return it.wrongArgs("eof");
+        return .{ .int = @intFromBool(s.done and s.opos >= s.output.items.len) };
+    }
+    if (is(sub, "header")) {
+        if (args.len != 0) return it.wrongArgs("header");
+        return s.head_value;
+    }
+    if (is(sub, "reset")) {
+        if (args.len != 0) return it.wrongArgs("reset");
+        s.input.clearRetainingCapacity();
+        s.output.clearRetainingCapacity();
+        s.opos = 0;
+        s.sum = Stream.initSum(s.mode);
+        s.total = 0;
+        s.started = false;
+        s.done = false;
+        s.head_value = Value.empty;
+        return Value.empty;
+    }
+    if (is(sub, "get")) {
+        if (args.len > 1) return it.wrongArgs("get ?count?");
+        const avail = s.output.items.len - s.opos;
+        var n = avail;
+        if (args.len == 1) {
+            const c = try it.int(args[0]);
+            if (c < 0) return it.fail("count must be at least 0", .{});
+            n = @min(avail, @as(usize, @intCast(c)));
+        }
+        const r = try value.newBytes(it.alloc(), try it.alloc().dupe(u8, s.output.items[s.opos .. s.opos + n]));
+        s.opos += n;
+        if (s.opos == s.output.items.len) {
+            s.output.clearRetainingCapacity();
+            s.opos = 0;
+        }
+        return r;
+    }
+    var flush: Flush = .none;
+    var payload: []const u8 = "";
+    if (is(sub, "finalize")) {
+        if (args.len != 0) return it.wrongArgs("finalize");
+        flush = .finalize;
+    } else if (is(sub, "flush") or is(sub, "fullflush")) {
+        if (args.len != 0) return it.wrongArgs("flush");
+        flush = .sync;
+    } else {
+        // add and put: ?-flush|-fullflush|-finalize? ?-dictionary d? data
+        if (args.len == 0) return it.wrongArgs("put ?-flush|-fullflush|-finalize? ?-dictionary dict? data");
+        var i: usize = 0;
+        while (i + 1 < args.len) {
+            const o = try it.str(args[i]);
+            if (is(o, "-flush") or is(o, "-fullflush")) {
+                flush = .sync;
+                i += 1;
+            } else if (is(o, "-finalize")) {
+                flush = .finalize;
+                i += 1;
+            } else if (is(o, "-dictionary")) {
+                return it.failCode("TCL ZLIB UNSUPPORTED", "zlib dictionaries are not supported yet", .{});
+            } else return it.failWords(&.{ "TCL", "LOOKUP", "INDEX", "option", o }, "bad option \"{s}\": must be -dictionary, -finalize, -flush, or -fullflush", .{o});
+        }
+        payload = try bytesOf(it, args[args.len - 1]);
+    }
+    try feed(it, s, flush, payload);
+    return Value.empty;
+}
+
+/// Gives `payload` to the stream, and ends a block or the data as `flush` says.
+pub fn feed(it: *Interp, s: *Stream, flush: Flush, payload: []const u8) Error!void {
+    try charge(it, payload.len);
+    const a = it.alloc();
+    if (s.compressing()) {
+        if (s.done) return it.fail("stream is finalized", .{});
+        try s.input.appendSlice(a, payload);
+        switch (s.mode) {
+            .gzip => s.sum = crc32(s.sum, payload),
+            .compress => s.sum = adler32(s.sum, payload),
+            else => {},
+        }
+        s.total += payload.len;
+        if (flush == .none) return;
+        var w: std.Io.Writer.Allocating = std.Io.Writer.Allocating.initCapacity(a, 4096) catch return error.OutOfMemory;
+        const ww = &w.writer;
+        if (!s.started) {
+            s.started = true;
+            try writeHead(ww, s.container(), s.level, s.head);
+        }
+        if (flush == .finalize) {
+            try deflateRaw(it, ww, s.input.items, s.level, true);
+            try writeTail(ww, s.container(), s.sum, s.total);
+            s.done = true;
+        } else {
+            // Non-final stored blocks, then the empty block of a sync flush.
+            var rest: []const u8 = s.input.items;
+            while (rest.len > 0) {
+                const n: u16 = @intCast(@min(rest.len, 65535));
+                ww.writeByte(0) catch return error.OutOfMemory;
+                var hdr: [4]u8 = undefined;
+                std.mem.writeInt(u16, hdr[0..2], n, .little);
+                std.mem.writeInt(u16, hdr[2..4], ~n, .little);
+                ww.writeAll(&hdr) catch return error.OutOfMemory;
+                ww.writeAll(rest[0..n]) catch return error.OutOfMemory;
+                rest = rest[n..];
+            }
+            ww.writeAll(&.{ 0, 0, 0, 0xff, 0xff }) catch return error.OutOfMemory;
+        }
+        s.input.clearRetainingCapacity();
+        try s.output.appendSlice(a, w.written());
+        return;
+    }
+    // A decompress stream.
+    if (s.done) return;
+    try s.input.appendSlice(a, payload);
+    const r = decodeStream(it, s) catch |e| {
+        if (e != error.TclError or flush == .finalize) return e;
+        // Not whole yet: wait for more input.
+        it.in_error = false;
+        it.result = Value.empty;
+        return;
+    };
+    try s.output.appendSlice(a, r);
+    s.sum = if (s.mode == .gunzip) crc32(0, r) else if (s.mode == .decompress) adler32(1, r) else 1;
+    s.done = true;
+    return;
+}
+
+fn decodeStream(it: *Interp, s: *Stream) Error![]const u8 {
+    const data = s.input.items;
+    return switch (s.mode) {
+        .inflate => (try unpack(it, data, null)).bytes,
+        .decompress => try zlibDecode(it, data, null),
+        else => blk: {
+            const g = try gunzip(it, data);
+            s.head_value = g.head;
+            break :blk g.bytes;
+        },
+    };
+}
+
+// ---- zlib push ----
+
+/// The state of `zlib push`: a channel transform. The write side
+/// compresses and the read side decompresses, both in the form of the
+/// mode. `chanxform.zig` calls `handle` in place of a Tcl handler.
+pub const Push = struct {
+    wr: Stream,
+    rd: Stream,
+    /// The `-dictionary` of the channel. Dictionaries are not supported:
+    /// a channel with one gives an error when data goes through.
+    dict: []const u8 = "",
+
+    /// Runs the method of a transform and gives its bytes. `write`
+    /// holds the data, `flush` and `finalize` end the output.
+    pub fn handle(z: *Push, it: *Interp, method: []const u8, data: ?[]const u8) Error![]const u8 {
+        const is = std.mem.eql;
+        if (is(u8, method, "write") or is(u8, method, "read")) {
+            if (z.dict.len > 0) return it.failCode("TCL ZLIB UNSUPPORTED", "zlib dictionaries are not supported yet", .{});
+            const s = if (method[0] == 'w') &z.wr else &z.rd;
+            try feed(it, s, .none, data.?);
+            return take(it, s);
+        }
+        if (is(u8, method, "flush")) {
+            if (!z.wr.done) try feed(it, &z.wr, .finalize, "");
+            return take(it, &z.wr);
+        }
+        if (is(u8, method, "drain")) {
+            if (!z.rd.done and z.rd.input.items.len > 0) try feed(it, &z.rd, .finalize, "");
+            return take(it, &z.rd);
+        }
+        return "";
+    }
+
+    /// A sync flush of the write side: the bytes go below.
+    pub fn syncFlush(z: *Push, it: *Interp) Error![]const u8 {
+        if (z.wr.done) return "";
+        try feed(it, &z.wr, .sync, "");
+        return take(it, &z.wr);
+    }
+
+    pub fn checksum(z: *const Push, writable: bool) u32 {
+        return if (writable) z.wr.sum else z.rd.sum;
+    }
+};
+
+fn take(it: *Interp, s: *Stream) Error![]const u8 {
+    const r = try it.alloc().dupe(u8, s.output.items[s.opos..]);
+    s.output.clearRetainingCapacity();
+    s.opos = 0;
+    return r;
+}
+
+/// `zlib push mode channel ?-dictionary d? ?-header h? ?-level n? ?-limit n?`.
+fn pushCmd(it: *Interp, args: []const Value) Error!Value {
+    if (args.len < 2) return it.wrongArgs("zlib push mode channel ?options...?");
+    const m = try it.str(args[0]);
+    const mode = std.meta.stringToEnum(Mode, m) orelse
+        return it.failWords(&.{ "TCL", "LOOKUP", "INDEX", "mode", m }, "bad mode \"{s}\": must be compress, decompress, deflate, gunzip, gzip, or inflate", .{m});
+    if ((args.len - 2) % 2 != 0) return it.fail("value missing for option \"{s}\"", .{try it.str(args[args.len - 1])});
+    const wm: Mode, const rm: Mode = switch (mode) {
+        .compress, .decompress => .{ .compress, .decompress },
+        .deflate, .inflate => .{ .deflate, .inflate },
+        .gzip, .gunzip => .{ .gzip, .gunzip },
+    };
+    const a = it.alloc();
+    const z = try a.create(Push);
+    z.* = .{ .wr = .{ .mode = wm, .sum = Stream.initSum(wm) }, .rd = .{ .mode = rm, .sum = Stream.initSum(rm) } };
+    var i: usize = 2;
+    while (i < args.len) : (i += 2) {
+        const opt = try it.str(args[i]);
+        if (std.mem.eql(u8, opt, "-level")) {
+            z.wr.level = try levelOf(it, args[i + 1]);
+        } else if (std.mem.eql(u8, opt, "-header") and (mode == .gzip or mode == .gunzip)) {
+            try parseHeader(it, args[i + 1], &z.wr.head);
+        } else if (std.mem.eql(u8, opt, "-dictionary")) {
+            z.dict = try a.dupe(u8, try bytesOf(it, args[i + 1]));
+        } else if (std.mem.eql(u8, opt, "-limit")) {
+            _ = try it.int(args[i + 1]);
+        } else return it.failWords(&.{ "TCL", "LOOKUP", "INDEX", "option", opt }, "bad option \"{s}\": must be -dictionary, -header, -level, or -limit", .{opt});
+    }
+    return @import("chanxform.zig").pushNative(it, args[1], z);
 }
