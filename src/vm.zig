@@ -946,6 +946,14 @@ const Compiler = struct {
         const eql = std.mem.eql;
         var kind: Access = undefined;
         var first: usize = 1;
+        if (eql(u8, name, "dict") and n > 4 and isWord(cmd.words[1], "get")) {
+            // `dict get $d a b ...` runs the general command. The text in
+            // a plain variable first gets its list, as for one key, so
+            // `dict.getIn` can keep the dict form of each inner level in
+            // its slot.
+            if (plainVarOf(cmd, 2)) |name_| _ = try c.emit(.{ .op = .list_shimmer, .a = try c.slot(name_) });
+            return false;
+        }
         if (eql(u8, name, "llength") and n == 2) {
             kind = .llength;
         } else if (eql(u8, name, "lindex") and n == 3) {
@@ -983,6 +991,13 @@ const Compiler = struct {
             c.push(1);
             for (cmd.words[first + 1 ..]) |*w| try c.compileWord(w);
         } else {
+            // A key with a command in it can change the variable, so
+            // there is no peek. The text in a plain variable still gets
+            // its list one time: that changes no value, and a loop of
+            // `dict get $d [key]` then parses the dict one time.
+            if (keeps) if (plainVarOf(cmd, first)) |name_| {
+                _ = try c.emit(.{ .op = .list_shimmer, .a = try c.slot(name_) });
+            };
             for (cmd.words[first..]) |*w| try c.compileWord(w);
         }
         _ = try c.emit(.{ .op = .access, .x = @backingInt(kind) });
@@ -1064,6 +1079,15 @@ const Compiler = struct {
         _ = try c.emit(.{ .op = .var_exists, .a = try c.slot(v) });
         try c.closeGuard(cmd, base, g, start);
         return true;
+    }
+
+    /// The name of the plain variable of word `at`, or null.
+    fn plainVarOf(cmd: *const Cmd, at: usize) ?[]const u8 {
+        const w = cmd.words[at];
+        if (w.kind != .single or w.kind.single != .variable) return null;
+        const v = w.kind.single.variable;
+        if (v.index != null or !plain(v.name)) return null;
+        return v.name;
     }
 
     /// The list or dict word `at` is one plain variable, and the word
@@ -1988,12 +2012,14 @@ pub inline fn opListShimmer(comptime named: Named, it: *Interp, f: *Frame, code:
     // `lset` after `lindex` then copied the whole list, at the top level
     // and in a proc. Only a cell with text changes here.
     const cell: *Var = if (isNamed(named, code)) it.slotTarget(code.names[i.a], &code.hints[i.a]) orelse return else f.vars.items[i.a].cell.target();
-    if (cell.v != .val or cell.v.val != .str) return;
+    if (cell.v != .val or (cell.v.val != .str and cell.v.val != .bytes)) return;
     return listShimmer(it, cell);
 }
 
 noinline fn listShimmer(it: *Interp, cell: anytype) Error!void {
-    const text = cell.v.val.str;
+    // Bytes, such as a file read with `rb`, have the text of their
+    // string form: the list keeps that text, as for text.
+    const text = if (cell.v.val == .str) cell.v.val.str else try it.str(cell.v.val);
     const items = value.Value.asList(.{ .str = text }, it.alloc()) catch |e| switch (e) {
         error.OutOfMemory => return error.OutOfMemory,
         error.BadList => return,
