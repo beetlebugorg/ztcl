@@ -155,6 +155,11 @@ opt: -novariables | Leaves each variable as it is.
 opt: -backslashes | Does the backslash substitution, and with the other options of its group only the ones that they name.
 opt: -commands | Does the command substitution, and with the other options of its group only the ones that they name.
 opt: -variables | Does the variable substitution, and with the other options of its group only the ones that they name.
+== tcl::pkgconfig
+syn: tcl::pkgconfig list
+syn: tcl::pkgconfig get KEY
+does: Gives the build keys of the interpreter, as Tcl does.
+ex: tcl::pkgconfig get threaded => 1
 == tcl::prefix
 syn: tcl::prefix SUBCOMMAND ?ARG ...?
 does: Matches a word to the entries of a table by a prefix, as a command does with its options.
