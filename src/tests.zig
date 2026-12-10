@@ -5409,3 +5409,19 @@ test "a child has the exit of its parent, and none when the parent has none" {
     );
     try std.testing.expectEqualStrings("exit 1 {exit of the root} {} exit", try it.str(got));
 }
+
+test "a link to a variable of a deleted namespace or array fails a write, as in Tcl" {
+    var it: tcl.Interp = undefined;
+    try it.init(std.testing.allocator);
+    defer it.deinit();
+    const got = try it.eval(
+        \\namespace eval a { variable foo 2 }
+        \\upvar 0 a::foo foo
+        \\namespace delete a
+        \\proc p {} { array set x {0 1}; upvar 0 x(0) y; unset x; list [catch {set y 1} m] $m }
+        \\proc q {} { upvar nosuch y; info vars }
+        \\set k [namespace eval n { variable r 1; namespace delete [namespace current]; set r }]
+        \\list [catch {set foo 3} m] $m [p] [q] $k
+    );
+    try std.testing.expectEqualStrings("1 {can't set \"foo\": upvar refers to variable in deleted namespace} {1 {can't set \"y\": upvar refers to element in deleted array}} y 1", try it.str(got));
+}
