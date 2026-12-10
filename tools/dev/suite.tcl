@@ -113,8 +113,11 @@ proc dev::suite::prepare {cfg file} {
         file copy $runner [file join $root ztclsh]
         dev::write $root.args [join [concat $options --tclsh] \n]\n
     } else {
+        # The shell adds PWD and SHLVL to the environment: env removes them
+        # out, so the program gets the environment of its caller
+        # (env.test).
         set sh [file join $root ztclsh]
-        dev::write $sh "#!/bin/sh\nexec [shq $runner] [join [lmap w $options {shq $w}]] --cwd \"\$PWD\" --tclsh \"\$@\"\n"
+        dev::write $sh "#!/bin/sh\nexec /usr/bin/env -u PWD -u SHLVL [shq $runner] [join [lmap w $options {shq $w}]] --cwd \"\$PWD\" --tclsh \"\$@\"\n"
         file attributes $sh -permissions 0755
     }
     # The run has no data of the caller: its environment is this list,
