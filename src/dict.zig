@@ -624,13 +624,44 @@ fn indexRemove(idx: *value.DictIndex, at: usize, slot: ?usize) void {
 
 fn getIn(it: *Interp, d: Value, keys: []const Value) Error!Value {
     var cur = d;
-    for (keys) |k| {
+    for (keys, 0..) |k, ki| {
         const items = try readPairs(it, cur);
         const at = try lookup(it, cur, items, k) orelse
             return it.failWord("TCL LOOKUP DICT", try it.str(k), "key \"{s}\" not known in dictionary", .{try it.str(k)});
-        cur = items[at + 1];
+        const inner = items[at + 1];
+        // A dict inside a marked dict, in text: the next key reads it, so
+        // it gets its dict form in its slot one time, as `listShimmer` of
+        // `vm.zig` does for a variable.
+        if (ki + 1 < keys.len and (inner == .str or inner == .bytes) and isChecked(cur)) {
+            if (try keepDict(it, try it.str(inner))) |l| {
+                @constCast(items)[at + 1] = l;
+                cur = l;
+                continue;
+            }
+        }
+        cur = inner;
     }
     return cur;
+}
+
+/// The marked dict of the text `text`, with `text` as its string form,
+/// or null when the text is no dict with unique keys. In Tcl the value
+/// keeps its dict form and its string (tclDictObj.c, `TclTraceDictPath`),
+/// so a path of keys parses each level one time. Without this, a text
+/// in a dict is parsed at each `dict get $d a b`: a large inner dict,
+/// such as the tensors of a checkpoint, cost a parse for each key.
+fn keepDict(it: *Interp, text: []const u8) Error!?Value {
+    const items = Value.asList(.{ .str = text }, it.alloc()) catch |e| switch (e) {
+        error.OutOfMemory => return error.OutOfMemory,
+        error.BadList => return null,
+    };
+    if (items.len < 2 or items.len % 2 != 0) return null;
+    const l = try value.wrapList(it.alloc(), @constCast(items));
+    _ = try readPairs(it, l);
+    if (!isChecked(l)) return null;
+    l.list.obj.str = text;
+    l.list.obj.str_for = items.len;
+    return l;
 }
 
 /// `dict get $d $key` with one key. The `access` form `dict_get` of the
