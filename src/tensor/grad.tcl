@@ -770,7 +770,16 @@ proc ::ztcl::tensor::optimizer {kind args} {
 proc ::ztcl::tensor::update {opt params grads} {
     set o [dict get $opt opts]
     set kind [dict get $opt kind]
-    set step [expr {[dict get $opt step] + 1}]
+    # A step on the GPU, an i32 tensor of one element, counts on the GPU,
+    # so that a graph of `gpu graph` gives adam the step of each launch.
+    set step [dict get $opt step]
+    if {[catch {device $step}]} {
+        set step [expr {$step + 1}]
+        set stepArg $step
+    } else {
+        set step [add $step 1]
+        set stepArg [expr {[graph::capturing] ? $step : [item $step]}]
+    }
     set st [dict get $opt state]
     if {[dict get $o -clip] > 0} {
         set grads [lindex [clip $grads [dict get $o -clip]] 0]
@@ -797,7 +806,7 @@ proc ::ztcl::tensor::update {opt params grads} {
             set decay [dict get $o -decay]
             set opts [list -lr [dict get $o -lr] -beta1 [dict get $o -beta1] -beta2 [dict get $o -beta2] -eps [dict get $o -eps]]
             if {$kind eq "adamw"} { lappend opts -decay $decay } elseif {$decay != 0} { set g [add $g [mul $p $decay]] }
-            lassign [adam $p $g $m $v $step {*}$opts] p m v
+            lassign [adam $p $g $m $v $stepArg {*}$opts] p m v
             dict set st $name [list $m $v]
         }
         dict set out $name $p
@@ -812,6 +821,7 @@ proc ::ztcl::tensor::update {opt params grads} {
 # tensor in order, then the sum of the tensors in the order of the dict.
 # Gives the list {GRADS NORM}.
 proc ::ztcl::tensor::clip {grads maxnorm} {
+    if {[graph::capturing]} { return [graph::clip $grads $maxnorm] }
     # The sums of the tensors come to the host in one read: on the GPU,
     # one wait in place of one for each tensor. The sum in Tcl keeps the
     # order and the doubles of the sums.
@@ -832,6 +842,36 @@ proc ::ztcl::tensor::clip {grads maxnorm} {
         set f [expr {double($maxnorm) / $norm}]
         set grads [dict map {k g} $grads { mul $g $f }]
     }
+    list $grads $norm
+}
+
+namespace eval ::ztcl::tensor::graph {
+    namespace path ::ztcl::tensor
+    variable count 0
+}
+
+# True while `gpu graph` captures the work of the GPU.
+proc ::ztcl::tensor::graph::capturing {} {
+    expr {[info commands ::ztcl::tensor::gpu] ne "" && [gpu graph capturing]}
+}
+
+# clip in a capture of `gpu graph`, with no read on the host: the same
+# sums in f64 in the same order on the device, and the factor
+# MAXNORM / max(NORM, MAXNORM), which is 1 when NORM is at most MAXNORM.
+# Each tensor gets the factor in its dtype, as a number would. NORM is a
+# tensor of one element on the GPU.
+proc ::ztcl::tensor::graph::clip {grads maxnorm} {
+    set parts {}
+    dict for {k g} $grads { lappend parts [cast [reshape [sum [square $g]] {1}] f64] }
+    if {![llength $parts]} { return [list $grads [to gpu [zeros {1} f64]]] }
+    set norm [sqrt [sum [concat {*}$parts]]]
+    set f [div [expr {double($maxnorm)}] [maximum $norm [expr {double($maxnorm)}]]]
+    set fs [dict create]
+    set grads [dict map {k g} $grads {
+        set dt [dtype $g]
+        if {![dict exists $fs $dt]} { dict set fs $dt [reshape [cast $f $dt] {1}] }
+        mul $g [dict get $fs $dt]
+    }]
     list $grads $norm
 }
 
@@ -864,4 +904,149 @@ proc ::ztcl::tensor::init {kind shape args} {
             return -code error -errorcode {ZTCL TENSOR} "tensor init: unknown kind \"$kind\": must be glorot, he, or normal"
         }
     }
+}
+
+# graph PARAMS BODY: a command G that runs the lambda {PARAMS BODY}, as
+# `G run ARG ...`, and `G destroy`. On a GPU with graphs (CUDA), the
+# first run captures the work of BODY on the GPU (`gpu graph`), with a
+# copy of each tensor of the GPU in the arguments in place of it. Each
+# run then copies the tensors of its arguments into those copies,
+# launches the graph, and gives a copy of the result of the capture,
+# with each tensor of the GPU copied. So no Tcl runs for each kernel.
+# A run walks each argument as a tree of lists: each tensor of the GPU is
+# an input, and each other leaf is a constant of the graph. When the
+# constants, the count of the tensors, or a shape differ from those of the
+# capture, the run captures again (`G captures` counts the captures).
+# Elsewhere (the CPU, Metal, or no tensor of the GPU in the arguments),
+# each run runs BODY.
+
+proc ::ztcl::tensor::graph {params body} {
+    set G ::ztcl::tensor::graph::g[incr graph::count]
+    namespace eval $G {
+        variable lambda
+        variable id ""
+        variable slots {}
+        variable fixed {}
+        variable result {}
+        variable eager 0
+        variable nargs 0
+        variable captures 0
+    }
+    set ${G}::lambda [list $params $body [uplevel 1 {namespace current}]]
+    proc $G {{method ""} args} [string map [list %G $G] {
+        switch -- $method {
+            run { tailcall ::ztcl::tensor::graph::run %G $args }
+            destroy { tailcall ::ztcl::tensor::graph::destroy %G }
+            captures { return [set %G::captures] }
+            default {
+                return -code error -errorcode {ZTCL TENSOR} "graph: unknown method \"$method\": must be captures, destroy, or run"
+            }
+        }
+    }]
+    return $G
+}
+
+# The tree V with each tensor of the GPU replaced by the result of the
+# command prefix ONT, depth first. Each other leaf goes to the list in
+# the variable FVAR of the caller. No value is parsed as a tensor, so no
+# tensor comes to the host.
+proc ::ztcl::tensor::graph::walk {v onT fVar} {
+    upvar 1 $fVar fs
+    switch -- [gpu graph kind $v] {
+        gpu { return [{*}$onT $v] }
+        cpu {
+            return -code error -errorcode {ZTCL TENSOR} "graph: an argument has a tensor on the CPU: put it on the GPU"
+        }
+    }
+    if {[catch {llength $v} n]} {
+        lappend fs $v
+        return $v
+    }
+    if {$n == 1} {
+        set e [lindex $v 0]
+        if {[gpu graph kind $e] eq "" && ([catch {llength $e} m] || $m < 2)} {
+            lappend fs $v
+            return $v
+        }
+    } elseif {$n == 0} {
+        lappend fs $v
+        return $v
+    }
+    set out {}
+    foreach e $v { lappend out [walk $e $onT fs] }
+    return $out
+}
+
+proc ::ztcl::tensor::graph::collect {var t} {
+    upvar #0 $var ts
+    lappend ts $t
+    return $t
+}
+
+proc ::ztcl::tensor::graph::next {var t} {
+    upvar #0 $var q
+    set s [lindex $q 0]
+    set q [lrange $q 1 end]
+    return $s
+}
+
+proc ::ztcl::tensor::graph::run {G argv} {
+    upvar #0 ${G}::lambda lambda ${G}::id id ${G}::slots slots ${G}::fixed fixed \
+        ${G}::result result ${G}::eager eager ${G}::nargs nargs
+    if {!$eager && [info commands ::ztcl::tensor::gpu] eq ""} { set eager 1 }
+    if {$eager} { return [apply $lambda {*}$argv] }
+    set ${G}::ts {}
+    set fs {}
+    foreach a $argv { walk $a [list ::ztcl::tensor::graph::collect ${G}::ts] fs }
+    set ts [set ${G}::ts]
+    if {$id ne ""} {
+        set same [expr {[llength $argv] == $nargs && [llength $ts] == [llength $slots] && $fs eq $fixed}]
+        if {$same} {
+            foreach s $slots t $ts {
+                if {[catch {gpu graph write $s $t}]} {
+                    set same 0
+                    break
+                }
+            }
+        }
+        if {!$same} {
+            gpu graph free $id
+            set id ""
+        }
+    }
+    if {$id eq ""} {
+        if {![llength $ts] || ![gpu graph supported]} {
+            set eager 1
+            return [apply $lambda {*}$argv]
+        }
+        set slots [lmap t $ts { gpu graph clone $t }]
+        set ${G}::q $slots
+        set sargs {}
+        set f2 {}
+        foreach a $argv { lappend sargs [walk $a [list ::ztcl::tensor::graph::next ${G}::q] f2] }
+        set id [gpu graph begin {*}$slots]
+        if {[catch {apply $lambda {*}$sargs} r opts]} {
+            gpu graph abort
+            set id ""
+            return -options $opts $r
+        }
+        if {[catch {gpu graph end} e o]} {
+            set id ""
+            return -options $o $e
+        }
+        set result $r
+        set fixed $fs
+        set nargs [llength $argv]
+        incr ${G}::captures
+    }
+    gpu graph launch $id
+    set none {}
+    return [walk $result {gpu graph clone} none]
+}
+
+proc ::ztcl::tensor::graph::destroy {G} {
+    upvar #0 ${G}::id id
+    if {$id ne ""} { gpu graph free $id }
+    namespace delete $G
+    rename $G {}
 }

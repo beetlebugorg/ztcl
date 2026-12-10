@@ -969,6 +969,25 @@ fn cmdReserve(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
 
 fn cmdCast(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
     try arity(it, argv, 2, "cast tensor dtype");
+    if (onDev(argv[1])) {
+        const t = argv[1].tensor;
+        const dt = try dtypeOf(it, argv[2]);
+        if (dt == t.dtype) return ret(t);
+        // A float to an i32 has no kernel; Metal has no f64.
+        if (dt == .i32 or gpu.is_metal) return noKernel(it);
+        try devCount(it, t.count);
+        const o = try gpu.newDev(it, dt, t.dims());
+        try charge(it, t.count, W.copy);
+        if (t.count > 0) {
+            var nb: [48]u8 = undefined;
+            var pa = gpu.ptrOf(t);
+            var po = gpu.ptrOf(o);
+            var cnt: u32 = @intCast(t.count);
+            var params = [_]?*anyopaque{ &pa, &po, &cnt };
+            try gpu.run(it, kname(&nb, "cast_{s}_{s}", .{ @tagName(t.dtype), @tagName(dt) }), try gpu.gridOf(it, t.count), 256, &params);
+        }
+        return ret(o);
+    }
     const t = try tensorOf(it, argv[1]);
     const dt = try dtypeOf(it, argv[2]);
     if (dt == t.dtype) return ret(t);
@@ -2221,9 +2240,60 @@ fn list3(it: *Interp, ts: []const *Tensor) Error!Value {
 /// tensor adam P G M V STEP ?-lr LR? ?-beta1 B1? ?-beta2 B2? ?-eps EPS?
 /// ?-decay WD?: one step of Adam (AdamW with -decay) on the parameter P
 /// with the gradient G and the moments M and V. Gives {P M V}.
-fn cmdAdam(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
-    if (argv.len < 6) return it.wrongArgs("ztcl::tensor adam p g m v step ?-lr lr? ?-beta1 b1? ?-beta2 b2? ?-eps eps? ?-decay wd?");
-    if (onDev(argv[1])) return devAdam(it, argv);
+/// The arguments of `adam` with a step or an -lr of one element as a
+/// tensor. Outside a capture of `gpu graph` the value is read as a
+/// number; in a capture, the tensor stays for `adamf` (on the GPU).
+const AdamScalars = struct {
+    buf: [16]Value = undefined,
+    n: usize = 0,
+    step: ?*Tensor = null,
+    lr: ?*Tensor = null,
+
+    fn args(a: *const AdamScalars) []const Value {
+        return a.buf[0..a.n];
+    }
+};
+
+fn scalarTensor(it: *Interp, v: Value, keep: bool, comptime what: []const u8) Error!struct { v: Value, t: ?*Tensor } {
+    if (v != .tensor) return .{ .v = v, .t = null };
+    const t = v.tensor;
+    if (t.count != 1) return fail(it, "tensor adam: the " ++ what ++ " tensor has {d} elements, not 1", .{t.count});
+    if (keep and t.dev != null) return .{ .v = .{ .int = 1 }, .t = t };
+    const h = try tensorOf(it, v);
+    const x: f64 = switch (h.dtype) {
+        .f32 => P(f32, h)[0],
+        .f64 => P(f64, h)[0],
+        .i32 => @floatFromInt(P(i32, h)[0]),
+    };
+    if (comptime std.mem.eql(u8, what, "step")) return .{ .v = .{ .int = @intFromFloat(@max(-1e18, @min(1e18, x))) }, .t = null };
+    return .{ .v = .{ .double = x }, .t = null };
+}
+
+fn adamScalars(it: *Interp, argv: []const Value) Error!AdamScalars {
+    var r: AdamScalars = .{};
+    if (argv.len > r.buf.len) return fail(it, "tensor adam: too many options", .{});
+    @memcpy(r.buf[0..argv.len], argv);
+    r.n = argv.len;
+    const keep = gpu.capturing(it);
+    const st = try scalarTensor(it, argv[5], keep, "step");
+    r.buf[5] = st.v;
+    r.step = st.t;
+    var i: usize = 6;
+    while (i + 1 < argv.len) : (i += 2) {
+        if (argv[i + 1] == .tensor and eql(try it.str(argv[i]), "-lr")) {
+            const lr = try scalarTensor(it, argv[i + 1], keep, "lr");
+            r.buf[i + 1] = lr.v;
+            r.lr = lr.t;
+        }
+    }
+    return r;
+}
+
+fn cmdAdam(it: *Interp, argv0: []const Value, _: ?*Cmd) Error!Value {
+    if (argv0.len < 6) return it.wrongArgs("ztcl::tensor adam p g m v step ?-lr lr? ?-beta1 b1? ?-beta2 b2? ?-eps eps? ?-decay wd?");
+    const sc = try adamScalars(it, argv0);
+    const argv = sc.args();
+    if (onDev(argv[1])) return devAdam(it, argv, &sc);
     const p = try tensorOf(it, argv[1]);
     const g = try tensorOf(it, argv[2]);
     const m = try tensorOf(it, argv[3]);
@@ -2960,11 +3030,36 @@ fn devPick(it: *Interp, comptime un: bool, argv: []const Value) Error!Value {
     return ret(o);
 }
 
+/// In a capture of `gpu graph`, an index of the GPU (i32, rank 1) that
+/// the host can not read: the kernel skips an element out of range.
+fn capturedIndex(it: *Interp, v: Value) ?*Tensor {
+    if (!gpu.capturing(it) or v != .tensor) return null;
+    const t = v.tensor;
+    if (t.dev == null or t.dtype != .i32 or t.rank != 1) return null;
+    return t;
+}
+
 fn devOnehot(it: *Interp, argv: []const Value) Error!Value {
     if (comptime !gpu.enabled) unreachable;
     const classes = try it.int(argv[2]);
     const cl = std.math.cast(u32, classes) orelse return fail(it, "tensor onehot: the count of classes {d} is out of range", .{classes});
     const dt: DType = if (argv.len == 4) try dtypeOf(it, argv[3]) else .f32;
+    if (capturedIndex(it, argv[1])) |ix| {
+        const rows: u32 = @intCast(ix.count);
+        try devCount(it, @as(usize, rows) *| cl);
+        const o = try gpu.newDev(it, dt, &.{ rows, cl });
+        try charge(it, o.count, W.copy);
+        try gpu.zero(it, o);
+        if (rows == 0 or cl == 0) return ret(o);
+        var nb: [48]u8 = undefined;
+        var pi = gpu.ptrOf(ix);
+        var po = gpu.ptrOf(o);
+        var cnt: u32 = rows;
+        var cols: u32 = cl;
+        var params = [_]?*anyopaque{ &pi, &po, &cnt, &cols };
+        try gpu.run(it, kname(&nb, "onehot_{s}", .{@tagName(dt)}), try gpu.gridOf(it, rows), 256, &params);
+        return ret(o);
+    }
     const idx = try indices(it, argv[1], "onehot");
     for (idx) |x| {
         if (x < 0 or x >= cl) return fail(it, "tensor onehot: index out of range", .{});
@@ -3096,7 +3191,7 @@ fn devMath(it: *Interp, comptime op: []const u8, t: *Tensor) Error!Value {
     return ret(o);
 }
 
-fn devAdam(it: *Interp, argv: []const Value) Error!Value {
+fn devAdam(it: *Interp, argv: []const Value, sc: *const AdamScalars) Error!Value {
     if (comptime !gpu.enabled) unreachable;
     const p = try devArg(it, argv[1], "adam");
     const g = try devArg(it, argv[2], "adam");
@@ -3114,7 +3209,25 @@ fn devAdam(it: *Interp, argv: []const Value) Error!Value {
     const mo = try gpu.newDev(it, p.dtype, p.dims());
     const vo = try gpu.newDev(it, p.dtype, p.dims());
     try charge(it, p.count, 10 * W.cheap + W.div);
-    if (p.count > 0) {
+    if (p.count > 0 and (sc.step != null or sc.lr != null)) {
+        // In a capture: the step and the lr come from the device.
+        if (sc.step) |x| if (x.dtype != .i32) return fail(it, "tensor adam: the step tensor needs the dtype i32", .{});
+        if (sc.lr) |x| if (x.dtype == .i32) return fail(it, "tensor adam: the lr tensor needs a float dtype", .{});
+        const fb = try gpu.newDev(it, .f64, &.{7});
+        var nb: [48]u8 = undefined;
+        var pout = gpu.ptrOf(fb);
+        var plr: u64 = if (sc.lr) |x| gpu.ptrOf(x) else 0;
+        var lrdt: u32 = if (sc.lr) |x| (if (x.dtype == .f32) 1 else 2) else 0;
+        var pst: u64 = if (sc.step) |x| gpu.ptrOf(x) else 0;
+        var stc: u32 = @intCast(@min(step, std.math.maxInt(i32)));
+        var fc = [5]f64{ o[0], o[1], o[2], o[3], o[4] };
+        var fparams = [_]?*anyopaque{ &pout, &plr, &lrdt, &pst, &stc, &fc };
+        try gpu.run(it, "adamf", 1, 1, &fparams);
+        var a = [_]u64{ gpu.ptrOf(p), gpu.ptrOf(g), gpu.ptrOf(m), gpu.ptrOf(v), gpu.ptrOf(po), gpu.ptrOf(mo), gpu.ptrOf(vo) };
+        var cnt: u32 = @intCast(p.count);
+        var params = [_]?*anyopaque{ &a[0], &a[1], &a[2], &a[3], &a[4], &a[5], &a[6], &cnt, &pout };
+        try gpu.run(it, kname(&nb, "adamd_{s}", .{@tagName(p.dtype)}), try gpu.gridOf(it, p.count), 256, &params);
+    } else if (p.count > 0) {
         var nb: [48]u8 = undefined;
         var a = [_]u64{ gpu.ptrOf(p), gpu.ptrOf(g), gpu.ptrOf(m), gpu.ptrOf(v), gpu.ptrOf(po), gpu.ptrOf(mo), gpu.ptrOf(vo) };
         var cnt: u32 = @intCast(p.count);

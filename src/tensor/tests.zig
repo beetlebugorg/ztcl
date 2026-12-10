@@ -1052,6 +1052,61 @@ test "causal and causalgrad on the gpu agree with the cpu" {
     }, 1 << 30, null);
 }
 
+test "a graph of a training step on the gpu has the bits of the step" {
+    if (!try haveGpu()) return;
+    // On CUDA the graph captures; on Metal it runs the body each time.
+    try evalGpu(&.{
+        .{
+            \\proc body {P opt x y} {
+            \\    set t [tape]
+            \\    set p [$t params $P]
+            \\    set h [$t gelu [$t matmul [$t gather [dict get $p emb] $x] [dict get $p w1]]]
+            \\    set loss [$t xent [$t linear $h [dict get $p out]] $y]
+            \\    $t backward $loss
+            \\    set gr [$t grads $p]
+            \\    set lv [$t value $loss]
+            \\    $t destroy
+            \\    lassign [update $opt $P $gr] opt P
+            \\    list $P $opt $lv
+            \\}
+            \\proc fresh {} {
+            \\    set P [dict create emb [mul [randn {11 8} -seed 1] 0.3] w1 [mul [randn {8 16} -seed 2] 0.3] out [mul [randn {11 16} -seed 3] 0.3]]
+            \\    set P [dict map {k v} $P { to gpu $v }]
+            \\    set opt [optimizer adamw -lr 0.01 -clip 0.5]
+            \\    dict set opt step [to gpu [of {0} -dtype i32]]
+            \\    list $P $opt
+            \\}
+            \\set x {1 2 3 4 5 6}
+            \\set y {2 3 4 5 6 7}
+            \\lassign [fresh] P opt
+            \\set ld {}
+            \\for {set i 0} {$i < 4} {incr i} { lassign [body $P $opt $x $y] P opt l; lappend ld [item $l] }
+            \\set Pd $P
+            \\lassign [fresh] P opt
+            \\set g [graph {P opt} { body $P $opt $::x $::y }]
+            \\set lg {}
+            \\for {set i 0} {$i < 4} {incr i} { lassign [$g run $P $opt] P opt l; lappend lg [item $l] }
+            \\set same [expr {$ld eq $lg}]
+            \\dict for {k v} $Pd { if {![equal [to cpu $v] [to cpu [dict get $P $k]]]} { set same 0 } }
+            \\set caps [$g captures]
+            \\$g destroy
+            \\list $same [expr {$caps <= 2}] [item [dict get $opt step]]
+            ,
+            "1 1 4",
+        },
+        .{
+            \\set a [randn {5 3} -seed 4]
+            \\set out {}
+            \\foreach dt {f64} { if {[catch {lappend out [equal [cast $a $dt] [to cpu [cast [to gpu $a] $dt]]]}]} { lappend out metal } }
+            \\set i [cast [of {3 -2 7}] i32]
+            \\lappend out [equal [cast $i f32] [to cpu [cast [to gpu $i] f32]]]
+            \\expr {[lsort -unique $out] in {1 {1 metal}}}
+            ,
+            "1",
+        },
+    }, 1 << 30, null);
+}
+
 test "ztcl::train trains on the gpu as on the cpu" {
     if (!try haveGpu()) return;
     try evalGpu(&.{
