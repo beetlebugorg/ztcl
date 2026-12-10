@@ -6,5 +6,22 @@
   },
   "enabledPlugins": {
     "ztcl-lsp@ztcl": true
+  },
+  "hooks": {
+    "PreToolUse": [
+      {
+        "matcher": "Bash",
+        "hooks": [
+          {"type": "command", "command": "\"$CLAUDE_PROJECT_DIR\"/tools/claude/guard pre-bash", "timeout": 30}
+        ]
+      }
+    ],
+    "SessionStart": [
+      {
+        "hooks": [
+          {"type": "command", "command": "\"$CLAUDE_PROJECT_DIR\"/tools/claude/guard start", "timeout": 10}
+        ]
+      }
+    ]
   }
 }

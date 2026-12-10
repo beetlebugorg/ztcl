@@ -130,7 +130,11 @@ dev::sub check run {
     if {$changed ne ""} {
         set selected [dev::check::changedAreas $changed]
         lappend areas {*}[dict keys $selected]
-        if {[llength $areas] == 0} {puts "check: no area changed"; return}
+        if {[llength $areas] == 0} {
+            puts "check: no area changed"
+            if {![llength $names]} {dev::check::stamp}
+            return
+        }
     }
     set run [lmap n $all {
         if {[llength $names] && $n ni $names} continue
@@ -175,6 +179,31 @@ dev::sub check run {
     dev::events::emit note "" "check: $ok ok, $fail failed, [llength $skipped] skipped$tail"
     dev::events::finish $ok $fail [llength $skipped]
     if {$fail || ($strict && [llength $skipped])} {exit 1}
+    if {![llength $names]} {dev::check::stamp}
+}
+
+# The gate stamp: after a run of the gate (all checks, an area, or
+# -changed) with no failure on a clean tree, the file
+# GITDIR/ztcl-gate/COMMIT records the run. The hook of Claude Code
+# (tools/claude/guard.tcl) lets `gh pr merge` go only for a PR whose head
+# commit has a stamp: the branch was rebased and tested before the merge.
+proc dev::check::stamp {} {
+    if {[catch {exec git status --porcelain --untracked-files=no} dirty] || $dirty ne ""} {
+        dev::events::emit note "" "note: no gate stamp: the tree has changes that are not committed"
+        return
+    }
+    if {[catch {
+        set sha [exec git rev-parse HEAD]
+        set dir [file join [file normalize [exec git rev-parse --git-common-dir]] ztcl-gate]
+        file mkdir $dir
+        set ch [open [file join $dir $sha] w]
+        puts $ch "[clock seconds] [lrange $::argv 2 end]"
+        close $ch
+    } err]} {
+        dev::events::emit note "" "note: no gate stamp: $err"
+        return
+    }
+    dev::events::emit note "" "gate stamp: [string range $sha 0 11]"
 }
 
 dev::sub check exec {

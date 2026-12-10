@@ -1,0 +1,1 @@
+- **Hooks of Claude Code:** `tools/claude/guard` enforces the rules of commits, pushes, and merges for each Claude Code session in this repo. `./dev check run` writes a gate stamp, and a merge needs the stamp of the head commit. The agents `scout` and `drafter` do searches and first drafts with cheaper models.
