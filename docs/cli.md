@@ -53,6 +53,7 @@ Capabilities and limits:
   --credential-allow S,S the services of ztcl::win::credential (Windows)
   --keychain-allow S,S  the services of ztcl::mac::keychain (macOS)
   --defaults-allow D,D  the domains of ztcl::mac::defaults (macOS)
+  --services-allow T,T  the DNS-SD types of ztcl::device services, such as _http._tcp
 
 The run:
   --tcl 8.6|9.0|9.1     the Tcl release that the script follows (default 9.1, or ZTCL_TCL)

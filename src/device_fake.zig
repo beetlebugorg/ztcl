@@ -16,6 +16,10 @@
 //!   `interval` apart: the phone lies flat and face up, and turns slowly
 //!   about the vertical axis.
 //! - Vibration and haptics do nothing and succeed.
+//! - A DNS-SD browse of any type finds the services `Studio A` and
+//!   `Studio B`, and a resolve gives `NAME.local.` (spaces as hyphens,
+//!   lower case), port 8080, and the TXT record `path=/songs`. The
+//!   embedder still lists the types (`Interp.services_allow`).
 //! - Each audio session exists. A sound ends at once with `done`, and a
 //!   sound of `-loop 0` plays until `stop`; the volume changes.
 //!
@@ -39,7 +43,27 @@ pub const host: device.Host = .{
     .session = session,
     .play = play,
     .volume = volume,
+    .services_browse = servicesBrowse,
+    .services_resolve = servicesResolve,
 };
+
+fn servicesBrowse(_: ?*anyopaque, q: *@import("services.zig").Queue, handle: u32, kind: []const u8, domain: []const u8) bool {
+    q.found(handle, "Studio A", kind, domain);
+    q.found(handle, "Studio B", kind, domain);
+    return true;
+}
+
+fn servicesResolve(_: ?*anyopaque, q: *@import("services.zig").Queue, handle: u32, name: []const u8, _: []const u8, _: []const u8) bool {
+    var buf: [80]u8 = undefined;
+    if (name.len > 63) {
+        q.failed(handle, "no such service");
+        return true;
+    }
+    for (name, 0..) |c, i| buf[i] = if (c == ' ') '-' else std.ascii.toLower(c);
+    @memcpy(buf[name.len..][0..7], ".local.");
+    q.resolved(handle, name, buf[0 .. name.len + 7], 8080, "\x0bpath=/songs");
+    return true;
+}
 
 /// The time of the first reading: 2026-01-01 00:00:00 UTC, in
 /// milliseconds of the epoch.
@@ -159,5 +183,32 @@ test "device_fake: the readings of each service" {
         \\ztcl::location get -command {apply {{d} {set ::fix [list [dict get $d latitude] [dict get $d longitude]]}}}
         \\vwait ::fix
         \\set fix
+    )));
+}
+
+test "device_fake: DNS-SD browse and resolve (#2183)" {
+    const it_mod = @import("interp.zig");
+    var it: it_mod.Interp = undefined;
+    try it.init(std.testing.allocator);
+    defer it.deinit();
+    @import("testkit.zig").fakeEvents(&it);
+    it.device_host = host;
+    try it.allow(@backingInt(it_mod.Capability.device) | @backingInt(it_mod.Capability.event));
+    // The embedder lists no type: each type is refused.
+    try std.testing.expectError(error.TclError, it.eval("ztcl::device services browse _stemstudio._tcp -command list"));
+    try std.testing.expectEqualStrings("service type \"_stemstudio._tcp\" is not allowed: the embedder lists the types", try it.str(it.result));
+    const list = [_][]const u8{"_stemstudio._tcp"};
+    it.services_allow = &list;
+    try std.testing.expectEqualStrings("{found {Studio A} type _stemstudio._tcp domain local.} {found {Studio B} type _stemstudio._tcp domain local.}", try it.str(try it.eval(
+        \\set got {}
+        \\set h [ztcl::device services browse _stemstudio._tcp -command {lappend ::got}]
+        \\update
+        \\ztcl::device cancel $h
+        \\set got
+    )));
+    try std.testing.expectEqualStrings("resolved {Studio A} host studio-a.local. port 8080 txt {path /songs}", try it.str(try it.eval(
+        \\ztcl::device services resolve {Studio A} _stemstudio._tcp -command {set ::res}
+        \\vwait ::res
+        \\set res
     )));
 }

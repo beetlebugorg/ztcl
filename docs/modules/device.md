@@ -1,6 +1,6 @@
 # Module `ztcl::device`
 
-`ztcl::device` gives the battery and the network state of a phone, and makes it vibrate or give a haptic feedback.
+`ztcl::device` gives the battery and the network state of a phone, makes it vibrate or give a haptic feedback, and finds the services of the local network with DNS-SD (Bonjour).
 
 <!-- run: --allow device,event --fake-device -->
 ```tcl
@@ -68,6 +68,39 @@ A watch sends the state at the start and at each change, not on a timer of the s
 
 The `ztcl` program has no device; `--fake-device` gives it the fake host of the examples (`src/device_fake.zig`).
 
+## Services of the local network
+
+`ztcl::device services browse` finds the services of one type, such as the servers of an app on the local network, and `resolve` gives the host and the port of one. Then `socket` connects to it.
+
+<!-- run: --allow device,event --fake-device --services-allow _stemstudio._tcp -->
+```tcl
+set h [ztcl::device services browse _stemstudio._tcp -command {apply {{d} {
+    if {[dict exists $d found]} { lappend ::found [dict get $d found] }
+}}}]
+update
+ztcl::device cancel $h
+puts $::found
+ztcl::device services resolve [lindex $::found 0] _stemstudio._tcp -command {set ::where}
+vwait ::where
+puts "[dict get $::where host] [dict get $::where port] [dict get $::where txt]"
+```
+
+```text
+{Studio A} {Studio B}
+studio-a.local. 8080 path /songs
+```
+
+The embedder lists the types that a script may browse: `--services-allow T,T` of the `ztcl` program. With no list, each type is an error, also with the capability `device`.
+
+| Platform | DNS-SD |
+|---|---|
+| macOS, the `ztcl` program and ztk | `dns_sd` of the system |
+| iOS (ztk) | `dns_sd` of the system. The Info.plist needs `NSLocalNetworkUsageDescription` and each type in `NSBonjourServices`. |
+| Linux | none yet. The plan: Avahi over D-Bus (`org.freedesktop.Avahi.ServiceBrowser`). |
+| Windows | none yet. The plan: `DnsServiceBrowse` and `DnsServiceResolve` of `dnsapi.dll` (Windows 10 and later). |
+| Android (ztk) | none yet. The plan: `NsdManager.discoverServices` and `resolveService`, through JNI. |
+| The web | none: a browser has no DNS-SD. |
+
 ## Commands
 
 Each command links to its page in the command reference, with each option, the errors, and the examples.
@@ -81,7 +114,8 @@ Each command links to its page in the command reference, with each option, the e
 | [`ztcl::device vibrate MS` or `ztcl::device vibrate -pattern LIST`](https://beetlebug.org/ztcl/reference/ztcl-device/vibrate/) | Vibrates the device. |
 | [`ztcl::device haptic KIND`](https://beetlebug.org/ztcl/reference/ztcl-device/haptic/) | Gives a haptic feedback. |
 | [`ztcl::device watch battery\|network -command SCRIPT`](https://beetlebug.org/ztcl/reference/ztcl-device/watch/) | Runs a script at each change of the battery or the network. |
-| [`ztcl::device cancel HANDLE`](https://beetlebug.org/ztcl/reference/ztcl-device/cancel/) | Stops a watch. |
+| [`ztcl::device services browse TYPE ?-domain DOMAIN? -command SCRIPT` or `ztcl::device services resolve NAME TYPE ?-domain DOMAIN? -command SCRIPT`](https://beetlebug.org/ztcl/reference/ztcl-device/services/) | Finds the services of the local network with DNS-SD (Bonjour), and gives the host and the port of one. |
+| [`ztcl::device cancel HANDLE`](https://beetlebug.org/ztcl/reference/ztcl-device/cancel/) | Stops a watch, a browse, or a resolve. |
 
 [//]: # (end commands)
 
@@ -93,4 +127,4 @@ The command is not a package: it exists when the embedder turns on the capabilit
 
 ## The host
 
-An embedder gives `Interp.device_host`, a table of functions: `battery`, `network`, `vibrate`, `haptic`, `watch`, and `stop`. Each one can be null, and gives false or null when the device cannot do it now. `watch` gets a `Sink` and a handle; the host calls `Sink.post` with each reading, from any thread.
+An embedder gives `Interp.device_host`, a table of functions: `battery`, `network`, `vibrate`, `haptic`, `watch`, `stop`, and `services_browse`, `services_resolve`, and `services_stop` for DNS-SD. `services_browse` and `services_resolve` get a `services.Queue` and a handle; the host calls `found`, `lost`, `resolved`, or `failed` of the queue from any thread. `dnssd_darwin.fill` puts the DNS-SD of macOS and iOS in a table. `Interp.services_allow` is the list of the types that a script may use. Each one can be null, and gives false or null when the device cannot do it now. `watch` gets a `Sink` and a handle; the host calls `Sink.post` with each reading, from any thread.

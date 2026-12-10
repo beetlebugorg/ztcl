@@ -15,7 +15,7 @@
 //! line at a time. The `ztcl` program reads the files itself; a script has no
 //! command that reads a file.
 //!
-//! `--allow a,b` turns on capabilities (`package`, `interp`, `clock`, `channels`, `file`, `event`, `socket`, `exec`, `random`, `env`, `sqlite`, `thread`, `vm`, and the others of `interp.Capability`). `--keychain-allow S,S` and `--defaults-allow D,D` list the keychain services and the defaults domains of `ztcl::mac`, and `--credential-allow S,S` the credential services of `ztcl::win::credential`. `--root DIR` is
+//! `--allow a,b` turns on capabilities (`package`, `interp`, `clock`, `channels`, `file`, `event`, `socket`, `exec`, `random`, `env`, `sqlite`, `thread`, `vm`, and the others of `interp.Capability`). `--keychain-allow S,S` and `--defaults-allow D,D` list the keychain services and the defaults domains of `ztcl::mac`, `--services-allow T,T` the DNS-SD types of `ztcl::device services`, and `--credential-allow S,S` the credential services of `ztcl::win::credential`. `--root DIR` is
 //! the one folder of `file` and channels. Only the
 //! suite passes it.
 //! On Windows a root has the path rules of Windows, and
@@ -230,7 +230,9 @@ fn soundOutput(it: *tcl.Interp, gpa: std.mem.Allocator) void {
     } else if (comptime tcl.alsa.loadable) {
         alsa_out = .{ .gpa = gpa };
         alsa_out.fill(&table);
-    } else return;
+    } else if (comptime !tcl.dnssd_darwin.supported) return;
+    // DNS-SD of ztcl::device services, on macOS (#2183).
+    tcl.dnssd_darwin.fill(&table);
     it.device_host = table;
 }
 
@@ -1835,6 +1837,14 @@ pub fn runHost(h: *const Host, setup: ?*const fn (*tcl.Interp) anyerror!void) !v
             var parts = std.mem.tokenizeScalar(u8, args[i], ',');
             while (parts.next()) |part| try list.append(arena, part);
             if (arg[2] == 'k') it.keychain_allow = list.items else it.defaults_allow = list.items;
+            continue;
+        }
+        if (std.mem.eql(u8, arg, "--services-allow") and i + 1 < args.len) {
+            i += 1;
+            var list: std.ArrayList([]const u8) = .empty;
+            var parts = std.mem.tokenizeScalar(u8, args[i], ',');
+            while (parts.next()) |part| try list.append(arena, part);
+            it.services_allow = list.items;
             continue;
         }
         if (std.mem.eql(u8, arg, "--credential-allow") and i + 1 < args.len) {
