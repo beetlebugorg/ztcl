@@ -1,0 +1,1 @@
+- **Namespace import and forget** (fx-namespace): `namespace import -force` finds a loop through a shared command, and `namespace forget` matches the origin name of a renamed import.

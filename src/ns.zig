@@ -893,7 +893,19 @@ pub fn cmdNamespace(it: *Interp, argv: []const Value, cmd: ?*Cmd) Error!Value {
                 const name = try it.qualify(k[prefix.len..]);
                 if (eql(name, k)) continue;
                 if (it.commands.get(name)) |old| {
-                    if (old == target) continue;
+                    if (old == target) {
+                        // The source may import from this namespace: a loop.
+                        var cur = k;
+                        var hops: usize = 0;
+                        while (it.import_from.get(cur)) |src| : (hops += 1) {
+                            if (hops > it.commands.count()) break;
+                            if (eql(qualifiers(src), it.ns)) {
+                                return it.fail("import pattern \"{s}\" would create a loop containing command \"::{s}\"", .{ text, name });
+                            }
+                            cur = src;
+                        }
+                        continue;
+                    }
                     if (eql(old.name, target.name)) continue;
                     if (eql(old.name, name) and eql(qualifiers(target.name), it.ns)) {
                         return it.fail("import pattern \"{s}\" would create a loop containing command \"::{s}\"", .{ text, name });
@@ -932,7 +944,9 @@ pub fn cmdNamespace(it: *Interp, argv: []const Value, cmd: ?*Cmd) Error!Value {
                     const src = it.import_from.get(key) orelse continue;
                     if (!eql(qualifiers(src), from)) continue;
                 }
-                if (try cmds.globSteps(it, pat, tail(key), false)) try gone.append(a, key);
+                // Match the origin name of a renamed import, as Tcl does.
+                const mname = if (has_ns) tail(it.import_from.get(key) orelse key) else tail(key);
+                if (try cmds.globSteps(it, pat, mname, false)) try gone.append(a, key);
             }
             for (gone.items) |k| {
                 _ = it.commands.remove(k);
