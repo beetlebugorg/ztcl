@@ -53,6 +53,7 @@ command string {
         example {string length -grapheme} 9 -note {With one argument, -grapheme is the string.}
         error {string length a b} {wrong # args: should be "string length string"} {TCL WRONGARGS}
         option -grapheme {
+            ztcl 1.0.0-beta.1
             type flag
             summary {Counts grapheme clusters in place of characters.}
             description {
@@ -147,6 +148,7 @@ command string {
         error {string index abc foo} {bad index "foo": must be integer?[+-]integer? or end?[+-]integer?} {TCL VALUE INDEX}
         error {string index abc} {wrong # args: should be "string index string charIndex"} {TCL WRONGARGS}
         option -grapheme {
+            ztcl 1.0.0-beta.1
             type flag
             summary {Counts INDEX in grapheme clusters, and gives a whole cluster.}
             description {
@@ -190,6 +192,7 @@ command string {
         error {string range abc 1} {wrong # args: should be "string range string first last"} {TCL WRONGARGS}
         error {string range abc x 1} {bad index "x": must be integer?[+-]integer? or end?[+-]integer?} {TCL VALUE INDEX}
         option -grapheme {
+            ztcl 1.0.0-beta.1
             type flag
             summary {Counts FIRST and LAST in grapheme clusters.}
             description {
@@ -527,6 +530,7 @@ command string {
         example {string reverse -grapheme} emehparg-
         error {string reverse} {wrong # args: should be "string reverse string"} {TCL WRONGARGS}
         option -grapheme {
+            ztcl 1.0.0-beta.1
             type flag
             summary {Reverses the order of the grapheme clusters, each with its characters in order.}
             description {

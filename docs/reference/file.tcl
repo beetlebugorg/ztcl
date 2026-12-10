@@ -47,6 +47,54 @@ command file {
         error {file join} {wrong # args: should be "file join name ?name ...?"} {TCL WRONGARGS}
     }
 
+    subcommand sync {
+        ztcl 1.0.0-beta.17
+        synopsis {file sync CHANNEL}
+        synopsis {file sync -dir PATH}
+        summary {Flushes a channel and syncs its file, or syncs a folder.}
+        description {
+            This subcommand is not in Tcl. It is the same command as `ztcl::file sync`, which stays. With CHANNEL, it flushes the buffer of the channel and syncs its file to the disk. The channel stays open, and the result is empty. A channel that is not a file of the disk, such as a socket or a pipe, is an error.
+
+            With `-dir`, it syncs the folder PATH, for use after a rename into the folder. On Windows it checks the path, then does nothing and gives no error.
+
+            Only the whole word `sync` is the subcommand: a prefix of it is no abbreviation. The subcommand is not in the list of the error "bad subcommand", so that error is the same as in Tcl.
+        }
+        returns {An empty string.}
+        see {ztcl::file flush}
+        argument CHANNEL {
+            type channel
+            summary {The file channel to flush and sync.}
+        }
+        argument PATH {
+            type path
+            summary {The folder to sync.}
+        }
+        option -dir {
+            type flag
+            summary {Syncs the folder PATH in place of a channel.}
+            description {With `-dir`, the argument is a folder path. The command syncs the folder, for use after a rename.}
+            example {
+                file mkdir d
+                set f [open d/a.txt w]
+                puts $f x
+                close $f
+                file rename d/a.txt d/b.txt
+                file sync -dir d
+            } {}
+            error {file sync -dir} {wrong # args: should be "file sync -dir path"} {TCL WRONGARGS}
+        }
+        example {
+            set f [open data.txt w]
+            puts -nonewline $f hello
+            file sync $f
+            close $f
+            file size data.txt
+        } 5
+        error {file sync nosuch} {can not find channel named "nosuch"} {TCL LOOKUP CHANNEL nosuch}
+        error {file sync} {wrong # args: should be "file sync ?-dir? channel"} {TCL WRONGARGS}
+        error {file sync -dir . extra} {wrong # args: should be "file sync -dir path"} {TCL WRONGARGS}
+    }
+
     subcommand split {
         synopsis {file split NAME}
         summary {Gives the parts of a path as a list.}

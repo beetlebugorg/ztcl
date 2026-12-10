@@ -57,17 +57,23 @@ fn syncDir(it: *Interp, path: []const u8) Error!Value {
     return Value.empty;
 }
 
+/// The arguments after the word `sync`, for `ztcl::file sync` and for
+/// `file sync`. `cmd` is the command word of the usage text.
+pub fn syncArgs(it: *Interp, cmd: []const u8, args: []const Value) Error!Value {
+    if (args.len < 1) return it.failCode("TCL WRONGARGS", "wrong # args: should be \"{s} sync ?-dir? channel\"", .{cmd});
+    if (eql(try it.str(args[0]), "-dir")) {
+        if (args.len != 2) return it.failCode("TCL WRONGARGS", "wrong # args: should be \"{s} sync -dir path\"", .{cmd});
+        return syncDir(it, try it.str(args[1]));
+    }
+    if (args.len != 1) return it.failCode("TCL WRONGARGS", "wrong # args: should be \"{s} sync channel\"", .{cmd});
+    return syncChannel(it, args[0]);
+}
+
 fn cmdFile(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
     if (argv.len < 2) return it.wrongArgs(usage);
     const sub = try it.str(argv[1]);
     if (!eql(sub, "sync")) return it.failWord("TCL LOOKUP SUBCOMMAND", sub, "unknown subcommand \"{s}\": must be sync", .{sub});
-    if (argv.len < 3) return it.wrongArgs(usage);
-    if (eql(try it.str(argv[2]), "-dir")) {
-        if (argv.len != 4) return it.wrongArgs("ztcl::file sync -dir path");
-        return syncDir(it, try it.str(argv[3]));
-    }
-    if (argv.len != 3) return it.wrongArgs("ztcl::file sync channel");
-    return syncChannel(it, argv[2]);
+    return syncArgs(it, "ztcl::file", argv[2..]);
 }
 
 pub fn register(it: *Interp) std.mem.Allocator.Error!void {

@@ -17,6 +17,7 @@ const interp = @import("interp.zig");
 const value = @import("value.zig");
 const fsroot = @import("fsroot.zig");
 const sys = @import("sys.zig");
+const features = @import("features.zig");
 const cmds = @import("cmds.zig");
 const vfs = @import("vfs.zig");
 const fileattr = @import("fileattr.zig");
@@ -843,6 +844,12 @@ pub fn cmdFile(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
     if (argv.len < 2) return it.wrongArgs("file subcommand ?arg ...?");
     const a = it.alloc();
     const word = try it.str(argv[1]);
+    // `sync` is an extension of ztcl (`ztcl::file sync`). Only the whole
+    // word matches, and the list of the error message does not have it,
+    // so no abbreviation and no message of Tcl changes.
+    if (comptime features.on("filesync")) {
+        if (eql(word, "sync")) return @import("filesync.zig").syncArgs(it, "file", argv[2..]);
+    }
     var sub: ?[]const u8 = null;
     var hits: usize = 0;
     const subs: []const []const u8 = if (it.tcl9()) &file_subs9 else &file_subs;

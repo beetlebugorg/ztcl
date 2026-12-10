@@ -68,7 +68,7 @@ namespace eval refdoc {
     variable KEYS {
         command block subcommand block option block argument block
         summary prose description prose returns prose noerrors prose
-        since text tcl text capability text module text cost text page text area text kind text setup text
+        since text tcl text ztcl text capability text module text cost text page text area text kind text setup text
         type text default text value text dbname text dbclass text
         synopsis repeat release repeat difference repeat
         see list names list flags list values list
@@ -79,9 +79,9 @@ namespace eval refdoc {
     # The keys of each kind of node. A key in REQUIRED must be there.
     variable ALLOWED
     array set ALLOWED {
-        command {area kind since setup synopsis summary description returns tcl capability module flags cost names page see release difference noerrors argument option example error subcommand look binding event state}
-        subcommand {since synopsis summary description returns tcl capability flags cost see release difference noerrors argument option example error}
-        option {value type default values choice summary description since tcl see noerrors dbname dbclass example error look}
+        command {area kind since setup synopsis summary description returns tcl ztcl capability module flags cost names page see release difference noerrors argument option example error subcommand look binding event state}
+        subcommand {since synopsis summary description returns tcl ztcl capability flags cost see release difference noerrors argument option example error}
+        option {value type default values choice summary description since tcl ztcl see noerrors dbname dbclass example error look}
         argument {type summary description default optional repeats values choice}
     }
     variable REQUIRED
@@ -395,6 +395,13 @@ proc refdoc::lint_node {id where} {
     }
     if {[has $id tcl] && [get $id tcl] ni [releases]} {
         lappend problems "$where: the release [get $id tcl] is not in _settings.tcl"
+    }
+    # `ztcl VERSION`: not in Tcl, so it has no `tcl` release.
+    if {[has $id ztcl]} {
+        if {![regexp {^\d+\.\d+\.\d+(-[A-Za-z0-9.]+)?$} [get $id ztcl]]} {
+            lappend problems "$where: `ztcl [get $id ztcl]` is not a version such as 1.0.0-beta.17"
+        }
+        if {[has $id tcl]} { lappend problems "$where: `ztcl` and `tcl` in one item" }
     }
     variable N
     if {[string match *TODO* $N($id)]} { lappend problems "$where: TODO" }
@@ -720,6 +727,15 @@ proc refdoc::tag {tcl} {
     expr {$tcl eq "" ? "" : "<span class=\"ref-tag\">Tcl [esc $tcl] only</span>"}
 }
 
+# The tags of an item: its Tcl release, or "ztcl only, since VERSION" for
+# an item that Tcl does not have.
+proc refdoc::etag {id} {
+    if {[has $id ztcl]} {
+        return "<span class=\"ref-tag ref-zt\">ztcl only, since [esc [get $id ztcl]]</span>"
+    }
+    return [tag [get $id tcl]]
+}
+
 # One example as lines of a session of the shell: a comment with its
 # release and its note, the command after a prompt, the output, and the
 # result or the error with its -errorcode. On a site with a shell, the
@@ -831,7 +847,7 @@ proc refdoc::options_html {t widget} {
     set parts {}
     foreach o $opts {
         set name [get $o name]
-        set t [tag [get $o tcl]]
+        set t [etag $o]
         set t [expr {$t eq "" ? "" : " $t"}]
         set dbcell [expr {$db ? "<td>[esc [get $o dbname]]</td>" : ""}]
         append rows "<tr><td><a href=\"#[esc $name]\"><code>[esc $name]</code></a></td><td>[esc [get $o type]]</td><td>[default_html $o none]</td>$dbcell<td>[inline [get $o summary]]$t</td></tr>"
@@ -953,7 +969,10 @@ proc refdoc::facts_html {t e} {
     set cap [get $t capability [get $e capability]]
     lappend rows Capability [expr {$cap ne "" ? "<code>[esc $cap]</code>. A new interpreter does not have it until the host turns it on." : "None."}]
     set tcl [get $t tcl [get $e tcl]]
-    if {[llength [releases]]} {
+    set zt [get $t ztcl [get $e ztcl]]
+    if {$zt ne ""} {
+        lappend rows "Tcl release" "None. ztcl only, since [esc $zt]. Tcl does not have it."
+    } elseif {[llength [releases]]} {
         lappend rows "Tcl release" [expr {$tcl ne "" ? "Tcl [esc $tcl] only." : "Tcl [join [releases] { and }]."}]
     }
     lappend rows Since "[esc [dict get $cfg product]] [esc [get $t since [get $e since]]]"
@@ -1007,7 +1026,7 @@ proc refdoc::pages {} {
             set nav "<nav class=\"ref-crumbs\" aria-label=\"Breadcrumb\"><a href=\"[href $index]\">[esc $label]</a>"
             if {$sub} { append nav " <span aria-hidden=\"true\">/</span> <a href=\"../\">[esc [get $e name]]</a>" }
             append nav "</nav>"
-            set tags [tag [get $t tcl]]
+            set tags [etag $t]
             if {[has $t capability]} { append tags "<span class=\"ref-tag ref-cap\">[esc [get $t capability]]</span>" }
             set syn {}
             foreach l [get $t synopsis] { lappend syn [synopsis_html $l] }
@@ -1018,7 +1037,7 @@ proc refdoc::pages {} {
             if {!$sub && [llength [get $e subs]]} {
                 set rows {}
                 foreach x [get $e subs] {
-                    set tg [tag [get $x tcl]]
+                    set tg [etag $x]
                     append rows "<tr><td><a href=\"[slug [get $x name]]/\"><code>[esc [get $x full]]</code></a></td><td>[inline [get $x summary]][expr {$tg eq "" ? "" : " $tg"}]</td></tr>"
                 }
                 set heading [expr {$kind eq "widget" ? "Widget commands" : "Subcommands"}]
@@ -1058,6 +1077,13 @@ proc refdoc::pages {} {
 # ---------------------------------------------------------------------------
 # legacy: the shape of tools/reference.py (ztcl).
 
+# The summary of an item for the shell table. An item with `ztcl` starts
+# with the mark, so the first sentence that the shell shows has it.
+proc refdoc::ztsummary {id} {
+    if {[has $id ztcl]} { return "ztcl only, since [get $id ztcl]: [get $id summary]" }
+    return [get $id summary]
+}
+
 proc refdoc::legacy {} {
     set out {}
     foreach e [loadall] {
@@ -1068,10 +1094,11 @@ proc refdoc::legacy {} {
             foreach syn [get $s synopsis] {
                 # A form with an option of its own gets the summary of that
                 # option: `string length -grapheme STRING`.
-                set summary [get $s summary]
+                set summary [ztsummary $s]
                 foreach o [get $s options] {
                     if {[get $o name] in [split $syn] && [get $o name] ni $first} {
-                        set summary [get $o summary]
+                        set summary [ztsummary $o]
+                        if {![has $o ztcl] && [has $s ztcl]} { set summary "ztcl only, since [get $s ztcl]: $summary" }
                         break
                     }
                 }
@@ -1080,7 +1107,7 @@ proc refdoc::legacy {} {
         }
         set opts {}
         foreach o [get $e options] {
-            lappend opts "[get $o name][expr {[has $o value] ? " [get $o value]" : ""}] | [get $o summary]"
+            lappend opts "[get $o name][expr {[has $o value] ? " [get $o value]" : ""}] | [ztsummary $o]"
         }
         set ex {}
         set err {}
@@ -1101,7 +1128,7 @@ proc refdoc::legacy {} {
         foreach {k v} [list sub $subs opt $opts ex $ex err $err diff [get $e difference]] {
             if {[llength $v]} { lappend fields $k [jstrs $v] }
         }
-        foreach {k key} {cap capability cost cost page page tcl tcl} {
+        foreach {k key} {cap capability cost cost page page tcl tcl ztcl ztcl} {
             if {[has $e $key]} { lappend fields $k [jstr [get $e $key]] }
         }
         if {[llength [get $e flags]]} { lappend fields flags [jstr [join [get $e flags]]] }
@@ -1372,6 +1399,52 @@ proc refdoc::selftest {} {
 # never differ. With -check, `tables` writes nothing and fails when a
 # table is not the one that it would write, or when the page of a module
 # with an entry in the reference has no table.
+# The rows of the table of docs/extensions.md: each item with a `ztcl`
+# word, as a link to its page, with its first release and its summary.
+proc refdoc::extension_rows {} {
+    set site [dict get [settings] site][dict get [settings] prefix]
+    set rows "| Item | Since | What it does |\n|---|---|---|\n"
+    set n 0
+    foreach e [loadall] {
+        foreach t [list $e {*}[get $e subs]] {
+            set url $site[slug [get $e name]]/
+            if {$t ne $e} { append url [slug [get $t name]]/ }
+            if {[has $t ztcl]} {
+                set sum [join [regexp -all -inline {\S+} [get $t summary]] " "]
+                append rows "| \[`[get $t full]`\]($url) | [get $t ztcl] | [string map {| \\|} $sum] |\n"
+                incr n
+            }
+            foreach o [get $t options] {
+                if {![has $o ztcl]} continue
+                set sum [join [regexp -all -inline {\S+} [get $o summary]] " "]
+                append rows "| \[`[get $t full] [get $o name]`\]($url#[get $o name]) | [get $o ztcl] | [string map {| \\|} $sum] |\n"
+                incr n
+            }
+        }
+    }
+    return $rows
+}
+
+# docs/extensions.md has the lines (extensions) and (end extensions) in
+# the form of the command tables of the module pages. The table between
+# them lists each extension of ztcl inside a standard command.
+proc refdoc::extensions {check} {
+    set path docs/extensions.md
+    set text [readfile $path]
+    set open "\[//\]: # (extensions)"
+    set close "\[//\]: # (end extensions)"
+    set start [string first $open $text]
+    set end [string first $close $text]
+    if {$start < 0 || $end < 0} { puts "$path: no lines (extensions) and (end extensions)"; return 1 }
+    set start [expr {$start + [string length $open] + 1}]
+    set out "[string range $text 0 [expr {$start - 1}]]\n[extension_rows]\n[string range $text $end end]"
+    if {$out eq $text} { return 0 }
+    if {$check} { puts "$path: the table is not the one of the reference: run tools/refdoc.tcl tables"; return 1 }
+    writefile $path $out
+    puts "wrote $path"
+    return 0
+}
+
 proc refdoc::tables {check} {
     set site [dict get [settings] site][dict get [settings] prefix]
     set byName [dict create]
@@ -1429,7 +1502,11 @@ proc refdoc::main {argv} {
     set args [lrange $argv 1 end]
     switch -- [lindex $argv 0] {
         lint { return [lint] }
-        tables { return [tables [expr {"-check" in $args}]] }
+        tables {
+            set c [expr {"-check" in $args}]
+            set r [tables $c]
+            return [expr {[extensions $c] || $r}]
+        }
         check {
             if {![llength $args]} { puts $usage; return 2 }
             return [check [file normalize [lindex $args 0]] [lrange $args 1 end]]
