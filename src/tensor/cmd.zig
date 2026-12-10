@@ -156,6 +156,7 @@ const subs = [_]Sub{
     .{ .name = "causalgrad", .f = cmdCausalgrad },
     .{ .name = "rmsnorm", .f = cmdRmsnorm },
     .{ .name = "layernorm", .f = cmdLayernorm },
+    .{ .name = "layernormgrad", .f = cmdLayernormgrad },
     .{ .name = "l2norm", .f = cmdL2norm },
     .{ .name = "topk", .f = cmdTopk },
     .{ .name = "dequant", .f = cmdDequant },
@@ -1817,6 +1818,59 @@ fn cmdLayernorm(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
     return ret(o);
 }
 
+/// tensor layernormgrad X W G EPS: {DX XH}, the gradient of layernorm
+/// with respect to X for the gradient G of its output, and X normalized
+/// (`k.layernormGrad`), with no tensor for each step.
+fn cmdLayernormgrad(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
+    try arity(it, argv, 4, "layernormgrad x w g eps");
+    const ondev = onDev(argv[1]);
+    const x = if (ondev) try devArg(it, argv[1], "layernormgrad") else try tensorOf(it, argv[1]);
+    const w = if (ondev) try devArg(it, argv[2], "layernormgrad") else try tensorOf(it, argv[2]);
+    const g = if (ondev) try devArg(it, argv[3], "layernormgrad") else try tensorOf(it, argv[3]);
+    const eps = try number(it, argv[4]);
+    if (x.dtype != w.dtype or x.dtype != g.dtype) return fail(it, "tensor layernormgrad: the tensors differ in dtype", .{});
+    if (x.dtype == .i32) return fail(it, "tensor layernormgrad: the operation needs a float dtype", .{});
+    if (x.rank == 0 or w.rank != 1 or w.shape[0] != x.shape[x.rank - 1] or w.shape[0] == 0 or !std.mem.eql(u32, x.dims(), g.dims())) {
+        return fail(it, "tensor layernormgrad: the shapes {{{s}}}, {{{s}}}, and {{{s}}} do not match: W is one row of X, and G has the shape of X", .{ try dimsText(it, x.dims()), try dimsText(it, w.dims()), try dimsText(it, g.dims()) });
+    }
+    const d = w.shape[0];
+    const rows = x.count / d;
+    if (ondev) {
+        if (comptime !gpu.enabled) unreachable;
+        if (gpu.is_metal) return it.failCode("ZTCL TENSOR NOKERNEL", "tensor layernormgrad: the Metal GPU has no kernel of layernormgrad", .{});
+        try devCount(it, 2 * x.count);
+        const dx = try gpu.newDev(it, x.dtype, x.dims());
+        const xh = try gpu.newDev(it, x.dtype, x.dims());
+        try charge(it, x.count, 12 * W.cheap);
+        if (rows > 0) {
+            var nb: [48]u8 = undefined;
+            var pa = gpu.ptrOf(x);
+            var pw = gpu.ptrOf(w);
+            var pg = gpu.ptrOf(g);
+            var pd = gpu.ptrOf(dx);
+            var ph = gpu.ptrOf(xh);
+            var cols: u32 = d;
+            var e = eps;
+            var params = [_]?*anyopaque{ &pa, &pw, &pg, &pd, &ph, &cols, &e };
+            try gpu.run(it, kname(&nb, "lngrad_{s}", .{@tagName(x.dtype)}), @intCast(rows), 256, &params);
+        }
+        return list3(it, &.{ dx, xh });
+    }
+    const dx = try newT(it, x.dtype, x.dims());
+    const xh = try newT(it, x.dtype, x.dims());
+    try charge(it, x.count, 12 * W.cheap);
+    switch (x.dtype) {
+        inline .f32, .f64 => |dt| {
+            const T = comptime dt.Elem();
+            k.layernormGrad(T, P(T, x), P(T, w), P(T, g), P(T, dx), P(T, xh), rows, d, eps);
+        },
+        .i32 => unreachable,
+    }
+    dx.plainNans();
+    xh.plainNans();
+    return list3(it, &.{ dx, xh });
+}
+
 /// tensor l2norm X ?EPS?: each row of the last axis over its L2 norm, or
 /// over EPS when the norm is smaller (`k.l2norm`).
 fn cmdL2norm(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
@@ -2863,7 +2917,7 @@ fn devSumto(it: *Interp, argv: []const Value) Error!Value {
         var rows: u32 = @intCast(count);
         var cols: u32 = @intCast(o.count);
         var params = [_]?*anyopaque{ &pa, &po, &rows, &cols };
-        try gpu.run(it, kname(&nb, "colsum_{s}", .{@tagName(t.dtype)}), @intCast((o.count + 255) / 256), 256, &params);
+        try gpu.run(it, kname(&nb, "colsum_{s}", .{@tagName(t.dtype)}), @intCast((o.count + 7) / 8), 256, &params);
         return ret(o);
     }
     try devRedRun(it, .sumt, t, o, &rp, nk, nr, @intCast(count));

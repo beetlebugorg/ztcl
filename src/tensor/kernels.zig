@@ -748,6 +748,47 @@ pub fn meanInt(s: i32, n: usize) i32 {
     return @intCast(@divTrunc(@as(i64, s), @as(i64, @intCast(n))));
 }
 
+/// The gradient of layernorm with respect to X (`layernormgrad`): the
+/// steps of the rule of the tape, each op in T and each mean in f64 in
+/// order, for each row of n: mu, c = x - mu, v = mean(c c), rs =
+/// 1 / sqrt(v + eps), xh = c rs, gh = g w, m1 = mean(gh), m2 = mean(gh
+/// xh), and dx = rs ((gh - m1) - xh m2). It also gives xh.
+pub fn layernormGrad(comptime T: type, x: [*]const T, w: [*]const T, g: [*]const T, dx: [*]T, xh: [*]T, rows: usize, n: usize, eps: f64) void {
+    const nf: f64 = @floatFromInt(n);
+    const e: T = @floatCast(eps);
+    for (0..rows) |r| {
+        const xr = x + r * n;
+        const gr = g + r * n;
+        const dr = dx + r * n;
+        const hr = xh + r * n;
+        var s: f64 = 0;
+        for (0..n) |j| s += xr[j];
+        const mu: T = @floatCast(s / nf);
+        s = 0;
+        for (0..n) |j| {
+            const c = xr[j] - mu;
+            s += c * c;
+        }
+        const v: T = @floatCast(s / nf);
+        const rs: T = 1 / @sqrt(v + e);
+        var s1: f64 = 0;
+        var s2: f64 = 0;
+        for (0..n) |j| {
+            const h = (xr[j] - mu) * rs;
+            hr[j] = h;
+            const gh = gr[j] * w[j];
+            s1 += gh;
+            s2 += gh * h;
+        }
+        const m1: T = @floatCast(s1 / nf);
+        const m2: T = @floatCast(s2 / nf);
+        for (0..n) |j| {
+            const gh = gr[j] * w[j];
+            dr[j] = rs * ((gh - m1) - hr[j] * m2);
+        }
+    }
+}
+
 pub fn reduce(comptime T: type, op: RedOp, a: [*]const T, out: [*]T, outer: usize, n: usize, inner: usize) void {
     const int = comptime isInt(T);
     const Acc = if (int) i32 else f64;

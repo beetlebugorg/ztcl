@@ -173,6 +173,7 @@ fn write(o: *Writer, which: Mod) Writer.Error!void {
             inline for (.{ Prec.bf16, Prec.f16 }) |p| {
                 inline for (layouts) |l| try mmaKernel(o, p, l);
             }
+            try ksum(o);
         },
     }
 }
@@ -582,6 +583,60 @@ fn gemmKernel(o: *Writer, dt: DT, l: Layout, fma: bool) Writer.Error!void {
     try o.writeAll("\tret;\n}\n\n");
 }
 
+/// ksum: out[i] = the sum of the parts p[s n + i] for s from 0 to S - 1,
+/// in that order in f32: the sum of the splits of K of an `mma`.
+fn ksum(o: *Writer) Writer.Error!void {
+    try o.writeAll(
+        \\.visible .entry ksum(.param .u64 pp, .param .u64 po, .param .u32 pn, .param .u32 ps)
+        \\{
+        \\    .reg .pred %p<4>;
+        \\    .reg .pred %pn;
+        \\    .reg .b32 %r<12>;
+        \\    .reg .b64 %rd<12>;
+        \\    .reg .f32 %f<4>;
+        \\    ld.param.u64 %rd1, [pp];
+        \\    ld.param.u64 %rd2, [po];
+        \\    ld.param.u32 %r1, [pn];
+        \\    ld.param.u32 %r2, [ps];
+        \\    mov.u32 %r3, %ctaid.x;
+        \\    mov.u32 %r4, %ntid.x;
+        \\    mov.u32 %r5, %tid.x;
+        \\    mad.lo.u32 %r6, %r3, %r4, %r5;
+        \\    mov.u32 %r7, %nctaid.x;
+        \\    mul.lo.u32 %r7, %r7, %r4;
+        \\    mul.wide.u32 %rd3, %r1, 4;
+        \\KI:
+        \\    setp.ge.u32 %p1, %r6, %r1;
+        \\    @%p1 bra KDONE;
+        \\    mul.wide.u32 %rd4, %r6, 4;
+        \\    add.u64 %rd5, %rd1, %rd4;
+        \\    ld.global.f32 %f1, [%rd5];
+        \\    mov.u32 %r8, 1;
+        \\KS:
+        \\    setp.ge.u32 %p2, %r8, %r2;
+        \\    @%p2 bra KST;
+        \\    add.u64 %rd5, %rd5, %rd3;
+        \\    ld.global.f32 %f2, [%rd5];
+        \\    add.rn.f32 %f1, %f1, %f2;
+        \\    add.u32 %r8, %r8, 1;
+        \\    bra.uni KS;
+        \\KST:
+        \\
+    );
+    try plainNan(o, .f32, "%f1");
+    try o.writeAll(
+        \\    add.u64 %rd6, %rd2, %rd4;
+        \\    st.global.f32 [%rd6], %f1;
+        \\    add.u32 %r6, %r6, %r7;
+        \\    bra.uni KI;
+        \\KDONE:
+        \\    ret;
+        \\}
+        \\
+        \\
+    );
+}
+
 /// The texts "%r0" to "%r127".
 const reg_names = blk: {
     @setEvalBranchQuota(100000);
@@ -605,7 +660,11 @@ fn mmaKernel(o: *Writer, p: Prec, l: Layout) Writer.Error!void {
     // 80 bytes, so the 32 lanes of a fragment load hit 32 banks.
     const row_bytes = 80;
     try o.print(".visible .entry {s}", .{mmaName(&nbuf, p, l)});
-    try gemmParams(o);
+    try o.writeAll(
+        \\(.param .u64 pa, .param .u64 pb, .param .u64 pc, .param .u32 pm, .param .u32 pn, .param .u32 pk,
+        \\    .param .u32 psai, .param .u32 psak, .param .u32 psbk, .param .u32 psbj, .param .u32 psk, .param .u32 pmt)
+        \\
+    );
     try o.print(
         \\{{
         \\    .reg .pred %p<16>;
@@ -618,6 +677,34 @@ fn mmaKernel(o: *Writer, p: Prec, l: Layout) Writer.Error!void {
         \\
     , .{ 128 * row_bytes, 128 * row_bytes });
     try gemmStart(o, 32);
+    // Split K: row %ctaid.y of the grid is the m tile y mod pmt and the
+    // split s = y / pmt. Split s has the K from s psk, at most psk of
+    // them, and writes its C at c + s M N.
+    try o.writeAll(
+        \\    ld.param.u32 %r18, [psk];
+        \\    ld.param.u32 %r19, [pmt];
+        \\    mov.u32 %r20, %ctaid.y;
+        \\    div.u32 %r21, %r20, %r19;
+        \\    rem.u32 %r20, %r20, %r19;
+        \\    shl.b32 %r9, %r20, 7;
+        \\    mul.lo.u32 %r22, %r21, %r18;
+        \\    sub.u32 %r3, %r3, %r22;
+        \\    min.u32 %r3, %r3, %r18;
+        \\    mul.wide.u32 %rd23, %r22, %r5;
+        \\    shl.b64 %rd23, %rd23, 2;
+        \\    add.u64 %rd1, %rd1, %rd23;
+        \\    mul.wide.u32 %rd23, %r22, %r6;
+        \\    shl.b64 %rd23, %rd23, 2;
+        \\    add.u64 %rd2, %rd2, %rd23;
+        \\    mul.wide.u32 %rd23, %r1, %r2;
+        \\    cvt.u64.u32 %rd22, %r21;
+        \\    mul.lo.u64 %rd23, %rd23, %rd22;
+        \\    shl.b64 %rd23, %rd23, 2;
+        \\    add.u64 %rd3, %rd3, %rd23;
+        \\    add.u32 %r11, %r3, 31;
+        \\    shr.u32 %r11, %r11, 5;
+        \\
+    );
     // lane (%r12), warp (%r13), g = lane >> 2 (%r26), t = lane & 3 (%r27).
     // The warp tile: rows wm = (warp >> 2) * 64 (%r28), columns wn =
     // (warp & 3) * 32 (%r29).

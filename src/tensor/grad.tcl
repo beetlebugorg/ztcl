@@ -538,6 +538,31 @@ proc ::ztcl::tensor::tape::b_layernorm {T i g} {
     set eps [lindex $X($i) 0]
     set x [v $T $xn]
     set w [v $T $wn]
+    set d [lindex [shape $x] end]
+    # One command gives dX and the normalized X: the bits of the steps
+    # below on the CPU, a kernel on CUDA. Metal runs the steps.
+    if {$R($xn) || $R($wn)} {
+        if {![catch {layernormgrad $x $w $g $eps} r opts]} {
+            lassign $r dx xh
+            if {$R($xn)} { acc $T $xn $dx }
+            if {$R($wn)} { acc $T $wn [sumto [mul $g $xh] [list $d]] }
+            if {$R($bn)} { acc $T $bn [sumto $g [list $d]] }
+            return
+        }
+        if {[dict get $opts -errorcode] ne {ZTCL TENSOR NOKERNEL}} {
+            return -options $opts $r
+        }
+    }
+    layernormSteps $T $i $g
+}
+
+# The rule of layernorm in steps of the tensor commands.
+proc ::ztcl::tensor::tape::layernormSteps {T i g} {
+    namespace upvar $T A A X X R R
+    lassign $A($i) xn wn bn
+    set eps [lindex $X($i) 0]
+    set x [v $T $xn]
+    set w [v $T $wn]
     set ax [lastAxis $x]
     set c [sub $x [mean $x -axis $ax -keepdims]]
     set rs [recip [sqrt [add [mean [square $c] -axis $ax -keepdims] $eps]]]
@@ -983,10 +1008,13 @@ proc ::ztcl::tensor::graph::collect {var t} {
     return $t
 }
 
+# The next tensor of the list in the variable VAR, at the index in
+# VAR.at (which starts at 0 when unset).
 proc ::ztcl::tensor::graph::next {var t} {
-    upvar #0 $var q
-    set s [lindex $q 0]
-    set q [lrange $q 1 end]
+    upvar #0 $var q $var.at i
+    if {![info exists i]} { set i 0 }
+    set s [lindex $q $i]
+    incr i
     return $s
 }
 
@@ -1002,12 +1030,9 @@ proc ::ztcl::tensor::graph::run {G argv} {
     if {$id ne ""} {
         set same [expr {[llength $argv] == $nargs && [llength $ts] == [llength $slots] && $fs eq $fixed}]
         if {$same} {
-            foreach s $slots t $ts {
-                if {[catch {gpu graph write $s $t}]} {
-                    set same 0
-                    break
-                }
-            }
+            set ws {}
+            foreach s $slots t $ts { lappend ws $s $t }
+            if {[catch {gpu graph write {*}$ws}]} { set same 0 }
         }
         if {!$same} {
             gpu graph free $id
@@ -1019,8 +1044,9 @@ proc ::ztcl::tensor::graph::run {G argv} {
             set eager 1
             return [apply $lambda {*}$argv]
         }
-        set slots [lmap t $ts { gpu graph clone $t }]
+        set slots [clones $ts]
         set ${G}::q $slots
+        unset -nocomplain ${G}::q.at
         set sargs {}
         set f2 {}
         foreach a $argv { lappend sargs [walk $a [list ::ztcl::tensor::graph::next ${G}::q] f2] }
@@ -1040,8 +1066,22 @@ proc ::ztcl::tensor::graph::run {G argv} {
         incr ${G}::captures
     }
     gpu graph launch $id
+    # The tensors of the result to clones, in one batch of copies.
     set none {}
-    return [walk $result {gpu graph clone} none]
+    set ${G}::ts {}
+    walk $result [list ::ztcl::tensor::graph::collect ${G}::ts] none
+    set ${G}::q [clones [set ${G}::ts]]
+    unset -nocomplain ${G}::q.at
+    return [walk $result [list ::ztcl::tensor::graph::next ${G}::q] none]
+}
+
+# Clones of the GPU tensors of the list TS, as a list.
+proc ::ztcl::tensor::graph::clones {ts} {
+    switch [llength $ts] {
+        0 { return {} }
+        1 { return [list [gpu graph clone [lindex $ts 0]]] }
+        default { return [gpu graph clone {*}$ts] }
+    }
 }
 
 proc ::ztcl::tensor::graph::destroy {G} {
