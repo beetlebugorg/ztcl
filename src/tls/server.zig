@@ -83,6 +83,8 @@ pub const Entropy = struct {
     x25519: [32]u8,
     p256: [32]u8,
     p384: [48]u8,
+    /// The encapsulation seed of ML-KEM-768 for X25519MLKEM768.
+    mlkem: [32]u8,
 
     pub fn fill(io: std.Io) Entropy {
         var e: Entropy = undefined;
@@ -367,6 +369,8 @@ pub const Server = struct {
             .x25519 => &s.ent.x25519,
             .secp256r1 => &s.ent.p256,
             .secp384r1 => &s.ent.p384,
+            // `encapsulate` makes the share of X25519MLKEM768.
+            .x25519_ml_kem768 => "",
             _ => "",
         };
     }
@@ -455,10 +459,18 @@ pub const Server = struct {
         s.transcript.add(m);
         const g = group.?;
         var shared_buf: [tcrypto.max_secret]u8 = undefined;
-        const shared = tcrypto.sharedSecret(g, s.privateOf(g), peer, &shared_buf) catch return s.fail(w, .illegal_parameter);
-        var pub_buf: [97]u8 = undefined;
-        const mine = tcrypto.publicKey(g, s.privateOf(g), &pub_buf) catch return s.fail(w, .internal_error);
-        var sh_buf: [256]u8 = undefined;
+        var pub_buf: [tcrypto.max_share]u8 = undefined;
+        var shared: []const u8 = undefined;
+        var mine: []const u8 = undefined;
+        if (g == .x25519_ml_kem768) {
+            const r = tcrypto.encapsulate(&s.ent.x25519, &s.ent.mlkem, peer, &pub_buf, &shared_buf) catch return s.fail(w, .illegal_parameter);
+            shared = r.secret;
+            mine = r.share;
+        } else {
+            shared = tcrypto.sharedSecret(g, s.privateOf(g), peer, &shared_buf) catch return s.fail(w, .illegal_parameter);
+            mine = tcrypto.publicKey(g, s.privateOf(g), &pub_buf) catch return s.fail(w, .internal_error);
+        }
+        var sh_buf: [256 + tcrypto.max_share]u8 = undefined;
         const sh = s.buildServerHello(&sh_buf, &s.ent.random, g, mine) catch return s.fail(w, .internal_error);
         s.transcript.add(sh);
         try s.sendPlain(w, .handshake, sh);

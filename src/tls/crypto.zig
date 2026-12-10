@@ -22,6 +22,16 @@
 //! with uncompressed points only. A shared secret of X25519 that is all
 //! zero gives an error (section 7.4.2).
 //!
+//! The hybrid group X25519MLKEM768 (draft-ietf-tls-ecdhe-mlkem) joins
+//! ML-KEM-768 (FIPS 203) and X25519. The key share of the client is the
+//! encapsulation key of ML-KEM-768 (1,184 bytes), then the X25519
+//! public key. The key share of the server is the ML-KEM ciphertext
+//! (1,088 bytes), then the X25519 public key. The shared secret is the
+//! ML-KEM shared secret, then the X25519 shared secret: 64 bytes. The
+//! private value of the client is the ML-KEM seed of 64 bytes, then the
+//! X25519 scalar. The server makes its share with `encapsulate`, from
+//! its X25519 scalar and an encapsulation seed of 32 bytes.
+//!
 //! Copyright (c) 2026 Jeremy Collins
 //! SPDX-License-Identifier: BSD-2-Clause
 
@@ -30,6 +40,7 @@ const crypto = std.crypto;
 const rsa = crypto.Certificate.rsa;
 const sha2 = crypto.hash.sha2;
 const der = @import("der.zig");
+const MlKem768 = crypto.kem.ml_kem.MLKem768;
 
 pub const Error = error{ BadSignature, BadKey, Unsupported };
 
@@ -222,34 +233,63 @@ pub const Group = enum(u16) {
     secp256r1 = 0x0017,
     secp384r1 = 0x0018,
     x25519 = 0x001d,
+    x25519_ml_kem768 = 0x11ec,
     _,
 
-    /// The length of a key share and of the shared secret.
+    /// The length of the key share of the client. For the curves, the
+    /// share of the server has the same length.
     pub fn shareLen(g: Group) usize {
         return switch (g) {
             .x25519 => 32,
             .secp256r1 => 65,
             .secp384r1 => 97,
+            .x25519_ml_kem768 => hybrid_client_share,
             _ => 0,
         };
+    }
+
+    /// The length of the key share of the server.
+    pub fn serverShareLen(g: Group) usize {
+        return if (g == .x25519_ml_kem768) hybrid_server_share else g.shareLen();
     }
 
     pub fn secretLen(g: Group) usize {
         return switch (g) {
             .x25519, .secp256r1 => 32,
             .secp384r1 => 48,
+            .x25519_ml_kem768 => 64,
+            _ => 0,
+        };
+    }
+
+    /// The length of the private value of the client.
+    pub fn privateLen(g: Group) usize {
+        return switch (g) {
+            .x25519, .secp256r1 => 32,
+            .secp384r1 => 48,
+            .x25519_ml_kem768 => MlKem768.seed_length + 32,
             _ => 0,
         };
     }
 };
 
-pub const max_secret = 48;
+const hybrid_client_share = MlKem768.PublicKey.encoded_length + 32;
+const hybrid_server_share = MlKem768.ciphertext_length + 32;
+
+pub const max_secret = 64;
+/// The longest key share: the share of the client for X25519MLKEM768.
+pub const max_share = hybrid_client_share;
 
 /// The shared secret of `private` (a scalar, big endian for the NIST
 /// curves) and the key share `peer`. Gives the first `g.secretLen()`
 /// bytes of `out`.
+///
+/// For X25519MLKEM768 this is the step of the client: `private` is the
+/// ML-KEM seed and the X25519 scalar, and `peer` is the share of the
+/// server.
 pub fn sharedSecret(g: Group, private: []const u8, peer: []const u8, out: *[max_secret]u8) Error![]const u8 {
-    if (peer.len != g.shareLen()) return error.BadKey;
+    if (peer.len != g.serverShareLen()) return error.BadKey;
+    if (g == .x25519_ml_kem768) return hybridDecaps(private, peer, out);
     switch (g) {
         .x25519 => {
             if (private.len != 32) return error.BadKey;
@@ -259,14 +299,23 @@ pub fn sharedSecret(g: Group, private: []const u8, peer: []const u8, out: *[max_
         },
         .secp256r1 => return nist(crypto.ecc.P256, private, peer, out),
         .secp384r1 => return nist(crypto.ecc.P384, private, peer, out),
+        .x25519_ml_kem768 => unreachable,
         _ => return error.Unsupported,
     }
 }
 
 /// The key share of `private` for `g`: the X25519 public key, or the
 /// uncompressed point.
-pub fn publicKey(g: Group, private: []const u8, out: *[97]u8) Error![]const u8 {
+pub fn publicKey(g: Group, private: []const u8, out: *[max_share]u8) Error![]const u8 {
     switch (g) {
+        .x25519_ml_kem768 => {
+            if (private.len != g.privateLen()) return error.BadKey;
+            const kp = MlKem768.KeyPair.generateDeterministic(private[0..MlKem768.seed_length].*) catch return error.BadKey;
+            const ek_len = MlKem768.PublicKey.encoded_length;
+            out[0..ek_len].* = kp.public_key.toBytes();
+            out[ek_len..][0..32].* = crypto.dh.X25519.recoverPublicKey(private[MlKem768.seed_length..][0..32].*);
+            return out[0..hybrid_client_share];
+        },
         .x25519 => {
             if (private.len != 32) return error.BadKey;
             out[0..32].* = crypto.dh.X25519.recoverPublicKey(private[0..32].*);
@@ -285,6 +334,34 @@ pub fn publicKey(g: Group, private: []const u8, out: *[97]u8) Error![]const u8 {
     }
 }
 
+/// The client step of X25519MLKEM768: decapsulate the ciphertext, and
+/// run X25519 on the rest of the share of the server.
+fn hybridDecaps(private: []const u8, peer: []const u8, out: *[max_secret]u8) Error![]const u8 {
+    if (private.len != Group.x25519_ml_kem768.privateLen()) return error.BadKey;
+    const kp = MlKem768.KeyPair.generateDeterministic(private[0..MlKem768.seed_length].*) catch return error.BadKey;
+    const ct_len = MlKem768.ciphertext_length;
+    out[0..32].* = kp.secret_key.decaps(peer[0..ct_len]) catch return error.BadKey;
+    out[32..64].* = crypto.dh.X25519.scalarmult(private[MlKem768.seed_length..][0..32].*, peer[ct_len..][0..32].*) catch return error.BadKey;
+    return out[0..64];
+}
+
+/// The server step of X25519MLKEM768. `x25519` is the scalar of the
+/// server, and `seed` the encapsulation seed. Checks the encapsulation
+/// key of the client (FIPS 203 section 7.2), writes the share of the
+/// server to `share`, and the shared secret to `secret`.
+pub fn encapsulate(x25519: *const [32]u8, seed: *const [32]u8, peer: []const u8, share: *[max_share]u8, secret: *[max_secret]u8) Error!struct { share: []const u8, secret: []const u8 } {
+    if (peer.len != hybrid_client_share) return error.BadKey;
+    const ek_len = MlKem768.PublicKey.encoded_length;
+    const ek = MlKem768.PublicKey.fromBytes(peer[0..ek_len]) catch return error.BadKey;
+    const e = ek.encapsDeterministic(seed);
+    const ct_len = MlKem768.ciphertext_length;
+    share[0..ct_len].* = e.ciphertext;
+    share[ct_len..][0..32].* = crypto.dh.X25519.recoverPublicKey(x25519.*);
+    secret[0..32].* = e.shared_secret;
+    secret[32..64].* = crypto.dh.X25519.scalarmult(x25519.*, peer[ek_len..][0..32].*) catch return error.BadKey;
+    return .{ .share = share[0..hybrid_server_share], .secret = secret[0..64] };
+}
+
 fn nist(comptime C: type, private: []const u8, peer: []const u8, out: *[max_secret]u8) Error![]const u8 {
     const n = C.scalar.encoded_length;
     if (private.len != n) return error.BadKey;
@@ -294,6 +371,43 @@ fn nist(comptime C: type, private: []const u8, peer: []const u8, out: *[max_secr
     const q = p.mul(private[0..n].*, .big) catch return error.BadKey;
     out[0..n].* = q.affineCoordinates().x.toBytes(.big);
     return out[0..n];
+}
+
+test "X25519MLKEM768: the client and the server get the same secret, and a changed share fails" {
+    const g = Group.x25519_ml_kem768;
+    var priv: [96]u8 = undefined;
+    for (&priv, 0..) |*b, i| b.* = @truncate(i * 7 + 1);
+    const sx: [32]u8 = @splat(0x42);
+    const seed: [32]u8 = @splat(0x17);
+    var cs_buf: [max_share]u8 = undefined;
+    const cs = try publicKey(g, &priv, &cs_buf);
+    try std.testing.expectEqual(@as(usize, 1216), cs.len);
+    var ss_buf: [max_share]u8 = undefined;
+    var sec_s: [max_secret]u8 = undefined;
+    const r = try encapsulate(&sx, &seed, cs, &ss_buf, &sec_s);
+    try std.testing.expectEqual(@as(usize, 1120), r.share.len);
+    try std.testing.expectEqual(@as(usize, 64), r.secret.len);
+    // The X25519 part of the server share is the public key of `sx`.
+    try std.testing.expectEqualSlices(u8, &crypto.dh.X25519.recoverPublicKey(sx), r.share[1088..]);
+    var sec_c: [max_secret]u8 = undefined;
+    const got = try sharedSecret(g, &priv, r.share, &sec_c);
+    try std.testing.expectEqualSlices(u8, r.secret, got);
+    // The X25519 half is the plain X25519 secret.
+    const x = try crypto.dh.X25519.scalarmult(priv[64..96].*, crypto.dh.X25519.recoverPublicKey(sx));
+    try std.testing.expectEqualSlices(u8, &x, got[32..64]);
+    // A changed ciphertext gives the implicit rejection of ML-KEM: a
+    // different secret, and no error.
+    var bad: [1120]u8 = r.share[0..1120].*;
+    bad[5] ^= 1;
+    var sec_b: [max_secret]u8 = undefined;
+    const other = try sharedSecret(g, &priv, &bad, &sec_b);
+    try std.testing.expect(!std.mem.eql(u8, other[0..32], r.secret[0..32]));
+    // Wrong lengths, and an encapsulation key that is not canonical.
+    try std.testing.expectError(error.BadKey, sharedSecret(g, &priv, bad[0..1119], &sec_b));
+    try std.testing.expectError(error.BadKey, encapsulate(&sx, &seed, cs[0..1215], &ss_buf, &sec_s));
+    var ek: [1216]u8 = cs[0..1216].*;
+    @memset(ek[0..2], 0xff);
+    try std.testing.expectError(error.BadKey, encapsulate(&sx, &seed, &ek, &ss_buf, &sec_s));
 }
 
 test "an unknown scheme and group give Unsupported" {

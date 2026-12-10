@@ -6,14 +6,16 @@ command ztcl::crypto {
     since 1.0.0-beta.10
     setup {package require ztcl::crypto}
     synopsis {ztcl::crypto SUBCOMMAND ?ARG ...?}
-    summary {Gives MD5, SHA-1, SHA-256, SHA-384, and SHA-512 hashes and HMACs of bytes, checks Ed25519 and ECDSA P-256 signatures, and signs bytes with an Ed25519 seed.}
+    summary {Gives MD5, SHA-1, SHA-256, SHA-384, and SHA-512 hashes and HMACs of bytes, checks Ed25519, ML-DSA, and ECDSA P-256 signatures, and signs bytes with an Ed25519 or ML-DSA seed.}
     description {
-        The hash and signature commands of `std.crypto` for a script: `hash` gives a digest, `hmac` gives an HMAC, `verify` checks an Ed25519 signature or an ECDSA signature on P-256 with SHA-256, `sign` makes an Ed25519 signature with a given seed, and `pubkey` gives the public key of a seed.
+        The hash and signature commands of `std.crypto` for a script: `hash` gives a digest, `hmac` gives an HMAC, `verify` checks an Ed25519 signature, an ML-DSA signature, or an ECDSA signature on P-256 with SHA-256, `sign` makes an Ed25519 or ML-DSA signature with a given seed, and `pubkey` gives the public key of a seed.
+
+        Use Ed25519 by default. Use ML-DSA (FIPS 204) for a signature that must resist a quantum computer. `ecdsa-p256-sha256` is for compatibility only: `verify` checks it for sites and devices that still use P-256, and `sign` does not make it ([ztcl#2171](https://github.com/beetlebugorg/ztcl/issues/2171)).
 
         Load the module with `package require ztcl::crypto`. It needs no capability: each command is a pure function of its arguments and reads no entropy. Each argument and each result is a byte string, as `binary` gives it. Each subcommand is also the command `ztcl::crypto::NAME`.
     }
     returns {The result of the subcommand.}
-    cost {One compute unit for each 4,096 bytes of the message, the data, and the key, and 64 more units for a signature command.}
+    cost {One compute unit for each 4,096 bytes of the message, the data, and the key, 64 more units for a signature command with Ed25519 or P-256, and 256 more units with ML-DSA.}
     page modules/crypto/
     names {ztcl::crypto::verify ztcl::crypto::sign ztcl::crypto::pubkey ztcl::crypto::hash ztcl::crypto::hmac}
     see {binary}
@@ -27,12 +29,17 @@ command ztcl::crypto {
     subcommand verify {
         synopsis {ztcl::crypto verify ?-encoding der|raw? ALGORITHM PUBLICKEY MESSAGE SIGNATURE}
         summary {Checks the signature of a message.}
-        description {Gives 1 when SIGNATURE is a valid signature of MESSAGE by the key PUBLICKEY, and 0 otherwise. ALGORITHM is `ed25519` (RFC 8032) or `ecdsa-p256-sha256` (ECDSA on the curve P-256 with SHA-256 of the message). An Ed25519 key is 32 bytes. A P-256 key is a SEC 1 point: 65 bytes uncompressed, or 33 bytes compressed. A signature of the wrong length or form gives 0. A key of the wrong form is an error.}
+        description {Gives 1 when SIGNATURE is a valid signature of MESSAGE by the key PUBLICKEY, and 0 otherwise. ALGORITHM is `ed25519` (RFC 8032), `ml-dsa-44`, `ml-dsa-65`, or `ml-dsa-87` (FIPS 204, with the empty context), or `ecdsa-p256-sha256` (ECDSA on the curve P-256 with SHA-256 of the message). An Ed25519 key is 32 bytes. An ML-DSA key is the encoded public key of FIPS 204: 1,312, 1,952, or 2,592 bytes. A P-256 key is a SEC 1 point: 65 bytes uncompressed, or 33 bytes compressed. A signature of the wrong length or form gives 0. A key of the wrong form is an error.}
         returns {1 or 0.}
         see {{ztcl::crypto sign}}
         argument ALGORITHM {
             type string
-            summary {`ed25519` or `ecdsa-p256-sha256`.}
+            summary {`ed25519`, `ml-dsa-44`, `ml-dsa-65`, `ml-dsa-87`, or `ecdsa-p256-sha256`.}
+            choice ed25519 {Ed25519 (RFC 8032). The default choice.}
+            choice ml-dsa-44 {ML-DSA-44 (FIPS 204), the post-quantum choice: a key of 1,312 bytes and a signature of 2,420 bytes.}
+            choice ml-dsa-65 {ML-DSA-65 (FIPS 204), the post-quantum choice: a key of 1,952 bytes and a signature of 3,309 bytes.}
+            choice ml-dsa-87 {ML-DSA-87 (FIPS 204), the post-quantum choice: a key of 2,592 bytes and a signature of 4,627 bytes.}
+            choice ecdsa-p256-sha256 {ECDSA on P-256 with SHA-256. For compatibility only ([ztcl#2171](https://github.com/beetlebugorg/ztcl/issues/2171)).}
         }
         argument PUBLICKEY {
             type bytes
@@ -44,7 +51,7 @@ command ztcl::crypto {
         }
         argument SIGNATURE {
             type bytes
-            summary {The signature: 64 bytes for Ed25519; DER or raw for ECDSA.}
+            summary {The signature: 64 bytes for Ed25519; the bytes of FIPS 204 for ML-DSA; DER or raw for ECDSA.}
         }
         example {
             set pub [binary decode hex d75a980182b10ab7d54bfed3c964073a0ee172f3daa62325af021a68f707511a]
@@ -56,7 +63,14 @@ command ztcl::crypto {
             set rs [binary decode hex efd48b2aacb6a8fd1140dd9cd45e81d69d2c877b56aaf991c34d0ea84eaf3716f7cb1c942d657c41d436c7a1b6e29f65f3e900dbb9aff4064dc4ab2f843acda8]
             ztcl::crypto verify -encoding raw ecdsa-p256-sha256 $pub sample $rs
         } 1
-        error {ztcl::crypto verify rsa a b c} {bad algorithm "rsa": must be ed25519 or ecdsa-p256-sha256} {ZTCL CRYPTO ALG}
+        example {
+            set seed [binary decode hex 9d61b19deffd5a60ba844af492ec2cc44449c5697b326919703bac031cae7f60]
+            set pub [ztcl::crypto pubkey ml-dsa-65 $seed]
+            set sig [ztcl::crypto sign ml-dsa-65 $seed hello]
+            list [ztcl::crypto verify ml-dsa-65 $pub hello $sig] [ztcl::crypto verify ml-dsa-65 $pub hullo $sig]
+        } {1 0}
+        error {ztcl::crypto verify rsa a b c} {bad algorithm "rsa": must be ed25519, ml-dsa-44, ml-dsa-65, ml-dsa-87, or ecdsa-p256-sha256} {ZTCL CRYPTO ALG}
+        error {ztcl::crypto verify ml-dsa-65 abc {} {}} {an ML-DSA-65 public key is 1952 bytes} {ZTCL CRYPTO KEY}
         error {ztcl::crypto verify ed25519 abc {} {}} {an Ed25519 public key is 32 bytes} {ZTCL CRYPTO KEY}
         error {ztcl::crypto verify ed25519 a b} {wrong # args: should be "ztcl::crypto verify ?-encoding der|raw? algorithm publickey message signature"} {TCL WRONGARGS}
         option -encoding {
@@ -65,7 +79,7 @@ command ztcl::crypto {
             default der
             summary {The form of an ECDSA signature: `der` (the default, as X.509 and WebAuthn give it) or `raw` (the 32 bytes of r, then the 32 bytes of s).}
             description {
-                The option applies to `ecdsa-p256-sha256`. An Ed25519 signature is always the 64 raw bytes. A signature in the other form gives 0.
+                The option applies to `ecdsa-p256-sha256`. An Ed25519 signature is always the 64 raw bytes, and an ML-DSA signature is always the bytes of FIPS 204. A signature in the other form gives 0.
             }
             example {
                 set pub [binary decode hex 0460fed4ba255a9d31c961eb74c6356d68c049b8923b61fa6ce669622e60f29fb67903fe1008b8bc99a41ae9e95628bc64f2f1b20c2d7e9f5177a3c294d4462299]
@@ -77,11 +91,15 @@ command ztcl::crypto {
     }
 
     subcommand sign {
-        synopsis {ztcl::crypto sign ed25519 SEED MESSAGE}
-        summary {Signs a message with an Ed25519 seed.}
-        description {Gives the Ed25519 signature of MESSAGE, 64 bytes, by the key of the 32-byte SEED. The signature uses no noise, so a seed and a message give the same signature each time. The command makes no key: the caller gives the seed.}
-        returns {64 bytes.}
+        synopsis {ztcl::crypto sign ALGORITHM SEED MESSAGE}
+        summary {Signs a message with an Ed25519 or ML-DSA seed.}
+        description {Gives the signature of MESSAGE by the key of the 32-byte SEED. An Ed25519 signature is 64 bytes. An ML-DSA signature is 2,420, 3,309, or 4,627 bytes. The signature uses no noise: ML-DSA uses the deterministic variant of FIPS 204, with the empty context. So a seed and a message give the same signature each time. The command makes no key: the caller gives the seed. The command does not sign with `ecdsa-p256-sha256`, which is for compatibility only ([ztcl#2171](https://github.com/beetlebugorg/ztcl/issues/2171)).}
+        returns {The signature, as bytes.}
         see {{ztcl::crypto verify} {ztcl::crypto pubkey}}
+        argument ALGORITHM {
+            type string
+            summary {`ed25519` (the default choice), or `ml-dsa-44`, `ml-dsa-65`, or `ml-dsa-87` (the post-quantum choice).}
+        }
         argument SEED {
             type bytes
             summary {The secret seed, 32 bytes.}
@@ -95,15 +113,24 @@ command ztcl::crypto {
             string range [binary encode hex [ztcl::crypto sign ed25519 $seed {}]] 0 15
         } e5564300c360ac72
         error {ztcl::crypto sign ed25519 abc x} {an Ed25519 seed is 32 bytes} {ZTCL CRYPTO KEY}
-        error {ztcl::crypto sign rsa a b} {bad algorithm "rsa": must be ed25519} {ZTCL CRYPTO ALG}
+        example {
+            set seed [binary decode hex 9d61b19deffd5a60ba844af492ec2cc44449c5697b326919703bac031cae7f60]
+            string length [ztcl::crypto sign ml-dsa-65 $seed {}]
+        } 3309
+        error {ztcl::crypto sign rsa a b} {bad algorithm "rsa": must be ed25519, ml-dsa-44, ml-dsa-65, or ml-dsa-87} {ZTCL CRYPTO ALG}
+        error {ztcl::crypto sign ml-dsa-65 abc x} {an ML-DSA-65 seed is 32 bytes} {ZTCL CRYPTO KEY}
     }
 
     subcommand pubkey {
-        synopsis {ztcl::crypto pubkey ed25519 SEED}
-        summary {Gives the public key of an Ed25519 seed.}
-        description {Gives the 32-byte Ed25519 public key of the 32-byte SEED.}
-        returns {32 bytes.}
+        synopsis {ztcl::crypto pubkey ALGORITHM SEED}
+        summary {Gives the public key of an Ed25519 or ML-DSA seed.}
+        description {Gives the public key of the 32-byte SEED: 32 bytes for Ed25519, and the encoded public key of FIPS 204 for ML-DSA (1,312, 1,952, or 2,592 bytes). The ML-DSA key is the key of ML-DSA.KeyGen_internal with SEED as the value xi.}
+        returns {The public key, as bytes.}
         see {{ztcl::crypto sign}}
+        argument ALGORITHM {
+            type string
+            summary {`ed25519`, `ml-dsa-44`, `ml-dsa-65`, or `ml-dsa-87`.}
+        }
         argument SEED {
             type bytes
             summary {The secret seed, 32 bytes.}
@@ -112,6 +139,10 @@ command ztcl::crypto {
             set seed [binary decode hex 9d61b19deffd5a60ba844af492ec2cc44449c5697b326919703bac031cae7f60]
             binary encode hex [ztcl::crypto pubkey ed25519 $seed]
         } d75a980182b10ab7d54bfed3c964073a0ee172f3daa62325af021a68f707511a
+        example {
+            set seed [binary decode hex 9d61b19deffd5a60ba844af492ec2cc44449c5697b326919703bac031cae7f60]
+            string length [ztcl::crypto pubkey ml-dsa-44 $seed]
+        } 1312
         error {ztcl::crypto pubkey ed25519 abc} {an Ed25519 seed is 32 bytes} {ZTCL CRYPTO KEY}
     }
 

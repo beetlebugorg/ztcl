@@ -168,6 +168,9 @@ if {$mode eq "server"} {
     ours p256 --group secp384r1
     check ok "s_client HelloRetryRequest" sni=localhost.test {*}[sc -groups X25519:P-384]
     check ok "curl HelloRetryRequest" sni=localhost.test {*}[cu --curves X25519:P-384]
+    # The server takes the hybrid post-quantum group when its list has it.
+    ours p256 --group x25519_ml_kem768
+    check ok "s_client X25519MLKEM768" sni=localhost.test {*}[sc -groups X25519MLKEM768]
     check fail "TLS 1.2 client" sni=localhost.test timeout 10 curl -s --tls-max 1.2 --cacert ca.pem --resolve localhost.test:$port:127.0.0.1 https://localhost.test:$port/
     if {[string first protocol_version [run::read server.log]] >= 0} {
         incr pass
@@ -222,16 +225,20 @@ foreach k {p256 p384 ed25519 rsa} {
     serve $k.pem $k.key
     expect ok "key $k" ca.pem localhost.test
 }
-serve p256.pem p256.key -ciphersuites TLS_AES_128_GCM_SHA256:TLS_AES_256_GCM_SHA384:TLS_CHACHA20_POLY1305_SHA256 -groups X25519:P-256:P-384
+serve p256.pem p256.key -ciphersuites TLS_AES_128_GCM_SHA256:TLS_AES_256_GCM_SHA384:TLS_CHACHA20_POLY1305_SHA256 -groups X25519MLKEM768:X25519:P-256:P-384
 foreach s {aes_128_gcm_sha256 aes_256_gcm_sha384 chacha20_poly1305_sha256} {
     expect ok "suite $s" ca.pem localhost.test --suite $s
 }
-foreach g {x25519 secp256r1 secp384r1} {
+foreach g {x25519_ml_kem768 x25519 secp256r1 secp384r1} {
     expect ok "group $g" ca.pem localhost.test --group $g
 }
+# The client sends a share for X25519MLKEM768 by default.
+serve p256.pem p256.key -groups X25519MLKEM768
+expect ok "X25519MLKEM768 with no HelloRetryRequest" ca.pem localhost.test
 serve p256.pem p256.key -alpn h2,http/1.1
 expect ok alpn ca.pem localhost.test --alpn h2
-# The client sends an X25519 share, and the server asks for P-384.
+# The client sends X25519MLKEM768 and X25519 shares, and the server
+# asks for P-384.
 serve p256.pem p256.key -groups P-384
 expect ok HelloRetryRequest ca.pem localhost.test
 serve p256.pem p256.key

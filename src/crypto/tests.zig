@@ -1,7 +1,8 @@
 //! Tests of ztcl::crypto: the vectors of RFC 8032 (Ed25519, tests 1 and
 //! 2) and of RFC 6979 (ECDSA on P-256 with SHA-256, the message
-//! "sample"), a changed message and a changed signature, the errors,
-//! and the presence of the module in an interpreter with no capability.
+//! "sample"), ML-DSA (FIPS 204) against keys and deterministic
+//! signatures from OpenSSL 3.6, a changed message and a changed
+//! signature, the errors, and the presence of the module in an interpreter with no capability.
 //!
 //! Copyright (c) 2026 Jeremy Collins
 //! SPDX-License-Identifier: BSD-2-Clause
@@ -75,14 +76,57 @@ test "ECDSA P-256: the vector of RFC 6979, DER and raw" {
 }
 
 test "the errors of ztcl::crypto" {
-    try evalSetup("list [catch {ztcl::crypto verify rsa $pub1 {} $sig1} m o] $m [dict get $o -errorcode]", "1 {bad algorithm \"rsa\": must be ed25519 or ecdsa-p256-sha256} {ZTCL CRYPTO ALG}");
+    try evalSetup("list [catch {ztcl::crypto verify rsa $pub1 {} $sig1} m o] $m [dict get $o -errorcode]", "1 {bad algorithm \"rsa\": must be ed25519, ml-dsa-44, ml-dsa-65, ml-dsa-87, or ecdsa-p256-sha256} {ZTCL CRYPTO ALG}");
     try evalSetup("list [catch {ztcl::crypto verify ed25519 abc {} $sig1} m o] $m [dict get $o -errorcode]", "1 {an Ed25519 public key is 32 bytes} {ZTCL CRYPTO KEY}");
     try evalSetup("list [catch {ztcl::crypto verify ecdsa-p256-sha256 $pub1 {} $pder} m o] $m [dict get $o -errorcode]", "1 {the bytes are no SEC 1 point of P-256} {ZTCL CRYPTO KEY}");
     try evalSetup("list [catch {ztcl::crypto sign ed25519 abc x} m o] $m [dict get $o -errorcode]", "1 {an Ed25519 seed is 32 bytes} {ZTCL CRYPTO KEY}");
-    try evalSetup("catch {ztcl::crypto sign ecdsa-p256-sha256 $seed1 x} m; set m", "bad algorithm \"ecdsa-p256-sha256\": must be ed25519");
+    try evalSetup("catch {ztcl::crypto sign ecdsa-p256-sha256 $seed1 x} m; set m", "bad algorithm \"ecdsa-p256-sha256\": must be ed25519, ml-dsa-44, ml-dsa-65, or ml-dsa-87");
     try evalSetup("catch {ztcl::crypto verify -encoding raw ed25519 $pub1 {} $sig1} m; set m", "-encoding is for ecdsa-p256-sha256");
     try evalSetup("catch {ztcl::crypto verify -encoding pem ecdsa-p256-sha256 $ppub {} $pder} m; set m", "bad encoding \"pem\": must be der or raw");
     try evalSetup("catch {ztcl::crypto verify ed25519 $pub1 {}} m; set m", "wrong # args: should be \"ztcl::crypto verify ?-encoding der|raw? algorithm publickey message signature\"");
+}
+
+// The SHA-256 of the public key and of the signature of "abc" from the
+// seed 00 01 .. 1f. OpenSSL 3.6.5 made them: `openssl genpkey -algorithm
+// ML-DSA-44 -pkeyopt hexseed:...`, and `openssl pkeyutl -sign -rawin
+// -pkeyopt deterministic:1`, with the empty context.
+const ml_setup =
+    \\set ms [h 000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f]
+    \\proc d {x} { binary encode hex [ztcl::crypto hash sha256 $x] }
+    \\
+;
+
+fn mlKat(comptime alg: []const u8, comptime pk_hash: []const u8, comptime sig_hash: []const u8) !void {
+    try evalSetup(ml_setup ++ "d [ztcl::crypto pubkey " ++ alg ++ " $ms]", pk_hash);
+    try evalSetup(ml_setup ++ "d [ztcl::crypto sign " ++ alg ++ " $ms abc]", sig_hash);
+    try evalSetup(ml_setup ++ "ztcl::crypto verify " ++ alg ++ " [ztcl::crypto pubkey " ++ alg ++ " $ms] abc [ztcl::crypto sign " ++ alg ++ " $ms abc]", "1");
+}
+
+test "ML-DSA: the keys and signatures of OpenSSL" {
+    try mlKat("ml-dsa-44", "9f107644c1084526af3bc8098680b05499a2325a644e388fb4f970e058d19d46", "9c2afc5db0e15c199977be79eaee52ca0b538a1b6f8039dcac032a06120cfa87");
+    try mlKat("ml-dsa-65", "d666806e11cee19a7c989f7445f90dd419cf4d2d51db8c0fdb4c0f0a542238c9", "4b01e98dfaa062b0ef64c949f50d2ee923d82f721379727d160ce6fccaa8a6e6");
+    try mlKat("ml-dsa-87", "91dc389cfaa01470b7f66eee45a4ae9026d154817c754dfe22298b3fa241ffcd", "91e6609815657b405b6868f9d7ef71ee7882e62a3f5609657156007cdd9a2137");
+}
+
+test "ML-DSA: the lengths, and a changed message, signature, or key fails" {
+    const pre = ml_setup ++
+        \\set pk [ztcl::crypto pubkey ml-dsa-65 $ms]
+        \\set sg [ztcl::crypto sign ml-dsa-65 $ms abc]
+        \\
+    ;
+    try evalSetup(pre ++ "list [string length $pk] [string length $sg]", "1952 3309");
+    try evalSetup(pre ++ "ztcl::crypto verify ml-dsa-65 $pk abd $sg", "0");
+    try evalSetup(pre ++ "ztcl::crypto verify ml-dsa-65 $pk abc [string replace $sg 9 9 [format %c [expr {[scan [string index $sg 9] %c] ^ 1}]]]", "0");
+    try evalSetup(pre ++ "ztcl::crypto verify ml-dsa-65 $pk abc [string range $sg 0 end-1]", "0");
+    try evalSetup(pre ++ "ztcl::crypto verify ml-dsa-65 [ztcl::crypto pubkey ml-dsa-65 $seed1] abc $sg", "0");
+    try evalSetup(pre ++ "ztcl::crypto verify ml-dsa-44 [ztcl::crypto pubkey ml-dsa-44 $ms] abc $sg", "0");
+    try evalSetup(pre ++ "list [catch {ztcl::crypto verify ml-dsa-87 $pk abc $sg} m o] $m [dict get $o -errorcode]", "1 {an ML-DSA-87 public key is 2592 bytes} {ZTCL CRYPTO KEY}");
+    try evalSetup(pre ++ "list [catch {ztcl::crypto sign ml-dsa-65 abc x} m o] $m [dict get $o -errorcode]", "1 {an ML-DSA-65 seed is 32 bytes} {ZTCL CRYPTO KEY}");
+    try evalSetup(pre ++ "catch {ztcl::crypto verify -encoding raw ml-dsa-65 $pk abc $sg} m; set m", "-encoding is for ecdsa-p256-sha256");
+}
+
+test "ML-DSA: sign and verify a long message" {
+    try evalSetup("set m [string repeat \\xff\\x00abc 5000]; ztcl::crypto verify ml-dsa-44 [ztcl::crypto pubkey ml-dsa-44 $seed2] $m [ztcl::crypto sign ml-dsa-44 $seed2 $m]", "1");
 }
 
 test "ztcl::crypto is in an interpreter with no capability, with no key generation" {
