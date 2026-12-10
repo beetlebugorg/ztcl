@@ -29,3 +29,12 @@ The widths, the ascent, the descent, the cap height, and the bounding box of Cou
 | `Times-Italic.afm` | `2f34d3bc49530532daa690aec165b68368162d4c27d24fbe6a3fb24aae49a74a` |
 | `Times-Roman.afm` | `b6dbde33196ff61f051f8468fb81a0dece63997a80b7fba058e8295f49480026` |
 | `ZapfDingbats.afm` | `d3e7b9f6366ab0df06acbb217c8586c5962ff2efbd4e1b5566c7eaf5b745dd41` |
+
+## The specifications of the font programs
+
+The outlines of glyphs of `display` (`src/pdf/glyph.zig`, `cff.zig`, `type1.zig`) follow these specifications, with no code of other readers:
+
+- The OpenType specification of Microsoft, the tables `head`, `maxp`, `cmap`, `loca`, and `glyf`: https://learn.microsoft.com/typography/opentype/spec/
+- Adobe Technical Note 5176, The Compact Font Format Specification, with its standard strings (appendix A) in `cff.zig`, and Technical Note 5177, The Type 2 Charstring Format.
+- Adobe Type 1 Font Format (version 1.1), for eexec, the charstrings, flex, and seac.
+- ISO 32000-2, 9.6 and 9.9, for the glyph of a code of each kind of font.

@@ -11,6 +11,7 @@ const std = @import("std");
 const obj = @import("obj.zig");
 const cmap = @import("cmap.zig");
 const fontdata = @import("fontdata.zig");
+const glyph = @import("glyph.zig");
 const Document = @import("doc.zig").Document;
 const Object = obj.Object;
 const Dict = obj.Dict;
@@ -19,6 +20,8 @@ pub const Kind = enum { simple, type0, type3 };
 
 pub const Glyph = struct {
     code: u32,
+    /// The CID of a Type 0 font, else the code.
+    cid: u32,
     /// The bytes of the code.
     len: u8,
     /// The Unicode of the glyph, empty for none.
@@ -50,6 +53,17 @@ pub const Font = struct {
     vertical: bool = false,
     /// A buffer for `next`.
     buf: [8]u21 = undefined,
+    /// The font dictionary.
+    dict: ?Dict = null,
+    /// The glyph names of `/Differences` of a simple font.
+    names: [256][]const u8 = @splat(""),
+    /// A simple font with the encoding of its program, and the flag
+    /// Symbolic of its descriptor.
+    builtin: bool = false,
+    symbolic: bool = false,
+    /// The font program for the outlines (glyph.zig), loaded once.
+    prog: ?*glyph.Program = null,
+    prog_tried: bool = false,
 
     /// The glyph of the code at the start of `bytes`.
     pub fn next(f: *Font, bytes: []const u8) Glyph {
@@ -65,14 +79,14 @@ pub const Font = struct {
                 f.buf[0] = @intCast(c.code);
                 text = f.buf[0..1];
             }
-            return .{ .code = c.code, .len = len, .text = text, .width = f.cidWidth(cid), .space = false };
+            return .{ .code = c.code, .cid = cid, .len = len, .text = text, .width = f.cidWidth(cid), .space = false };
         }
         const code = bytes[0];
         var text: []const u21 = f.uni[code];
         if (f.to_unicode) |*tu| {
             if (tu.unicode(code, 1, &f.buf)) |s| text = s;
         }
-        return .{ .code = code, .len = 1, .text = text, .width = f.widths[code], .space = code == 32 };
+        return .{ .code = code, .cid = code, .len = 1, .text = text, .width = f.widths[code], .space = code == 32 };
     }
 
     fn cidWidth(f: *const Font, cid: u32) f64 {
@@ -256,7 +270,7 @@ fn type1Encoding(d: *Document, a: std.mem.Allocator, f: *Font, desc: Dict) void 
 /// The font of a font dictionary.
 pub fn load(d: *Document, a: std.mem.Allocator, fd: Dict) !*Font {
     const f = try a.create(Font);
-    f.* = .{};
+    f.* = .{ .dict = fd };
     const sub = d.resolve(fd.get("Subtype") orelse Object.null);
     const base = d.resolve(fd.get("BaseFont") orelse Object.null);
     if (base == .name) {
@@ -323,6 +337,8 @@ pub fn load(d: *Document, a: std.mem.Allocator, fd: Dict) !*Font {
             f.uni[c] = one;
         }
     }
+    f.symbolic = symbolic;
+    f.builtin = basee == .builtin;
     if (basee == .builtin) {
         if (std14) |s| if (s.codes) |codes| for (0..256) |c| {
             f.uni[c] = &.{};
@@ -341,7 +357,10 @@ pub fn load(d: *Document, a: std.mem.Allocator, fd: Dict) !*Font {
             switch (v) {
                 .int => |i| code = @intCast(std.math.clamp(i, 0, 256)),
                 .name => |n| {
-                    if (code < 256) f.uni[code] = try glyphUnicode(a, n);
+                    if (code < 256) {
+                        f.uni[code] = try glyphUnicode(a, n);
+                        f.names[code] = n;
+                    }
                     code += 1;
                 },
                 else => {},
