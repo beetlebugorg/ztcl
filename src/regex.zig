@@ -877,7 +877,7 @@ const Parser = struct {
                 while (k < 8 and p.more()) : (k += 1) {
                     const c = p.peek();
                     if (c >= 128 or !std.ascii.isHex(@intCast(c))) break;
-                    const d = std.fmt.charToDigit(@intCast(c), 16) catch 0;
+                    const d: u32 = std.fmt.charToDigit(@intCast(c), 16) catch 0;
                     if (n > (0x10FFFF - d) / 16) {
                         over = true;
                         break;
