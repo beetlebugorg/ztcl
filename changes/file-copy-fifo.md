@@ -1,0 +1,1 @@
+- **`file copy` copies a named pipe** (FIFO) as a new named pipe on Linux, as tclsh does, where it gave "permission denied".

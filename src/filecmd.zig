@@ -454,6 +454,17 @@ fn copyTree(it: *Interp, from: []const u8, to: []const u8, shown: []const u8, ta
         .err => |e| return fsroot.posixError(it, e, what),
     };
     if (!fsroot.isDir(st.mode)) {
+        // A named pipe gets a new named pipe, as in tclsh
+        // (unixFCmd.test 2.4).
+        if (fsroot.isFifo(st.mode)) {
+            const p = switch (try fsroot.parentOf(it, to)) {
+                .ok => |x| x,
+                .err => |e| return fsroot.posixError(it, e, what),
+            };
+            defer sys.close(p.fd);
+            if (fsroot.mkfifoAt(p, st.mode)) |e| return fsroot.posixError(it, e, what);
+            return;
+        }
         if (!fsroot.isFile(st.mode)) return it.failCode("POSIX EACCES {permission denied}", "error copying \"{s}\": permission denied", .{shown});
         try copyFile(it, from, to, shown);
         return fileattr.copyMode(it, to, st.mode);

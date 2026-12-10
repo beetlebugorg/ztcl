@@ -1017,6 +1017,20 @@ pub fn mkdirAtMode(p: Parent, mode: u16) ?sys.Errno {
     return if (e == .SUCCESS) null else e;
 }
 
+/// True for a named pipe (FIFO).
+pub fn isFifo(mode: u32) bool {
+    return mode & 0o170000 == 0o010000;
+}
+
+/// Makes a named pipe at the last name of a parent, with the mode bits
+/// `mode`. Only Linux has it here.
+pub fn mkfifoAt(p: Parent, mode: u32) ?sys.Errno {
+    if (comptime builtin.os.tag != .linux) return .NOSYS;
+    if (memfs.isMem(p.fd)) return .NOSYS;
+    const e = linux.errno(linux.mknodat(p.fd, p.base, 0o010000 | (mode & 0o7777), 0));
+    return if (e == .SUCCESS) null else e;
+}
+
 /// Moves a name between two parents below the root.
 pub fn renameAt(p: Parent, q: Parent) ?sys.Errno {
     if (memfs.isMem(p.fd) or memfs.isMem(q.fd)) return memfs.renameAt(p, q);
