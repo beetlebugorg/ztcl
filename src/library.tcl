@@ -225,11 +225,32 @@ proc ::tclPkgSetup {dir pkg version files} {
 }
 
 # A command with no definition: auto_load can define it, and else the
-# error is the error of Tcl.
+# error is the error of Tcl. A command at the top level of an
+# interactive tclsh, outside of any script, runs the program of its name
+# when auto_execok finds one and auto_noexec is unset, and else a
+# command that the name is a unique abbreviation of (the unknown manual,
+# Tcl_Main-6.7).
 rename ::unknown ::tcl::UnknownBuiltin
 proc ::unknown {cmd args} {
     if {[::auto_load $cmd [uplevel 1 {namespace current}]]} {
         return [uplevel 1 [list [regsub -all {:::+} $cmd ::] {*}$args]]
+    }
+    if {[info level] == 1 && [info script] eq "" &&
+            [info exists ::tcl_interactive] && [string is true -strict $::tcl_interactive]} {
+        if {![info exists ::auto_noexec] && [llength [info commands ::exec]]} {
+            set new [::auto_execok $cmd]
+            if {$new ne ""} {
+                return [uplevel 1 [list ::exec {*}$new {*}$args <@stdin >@stdout 2>@stderr]]
+            }
+        }
+        set pattern [string map {\\ \\\\ * \\* ? \\? [ \\[ ] \\]} $cmd]*
+        set cmds [uplevel 1 [list ::info commands $pattern]]
+        if {[llength $cmds] == 1} {
+            return [uplevel 1 [list [lindex $cmds 0] {*}$args]]
+        }
+        if {[llength $cmds] > 1} {
+            return -code error "ambiguous command name \"$cmd\": [lsort $cmds]"
+        }
     }
     return -code error -errorcode [list TCL LOOKUP COMMAND $cmd] "invalid command name \"$cmd\""
 }
