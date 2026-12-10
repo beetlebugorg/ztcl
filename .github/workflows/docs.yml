@@ -71,6 +71,8 @@ jobs:
           done
           # The examples of the reference in C, Zig, Go, and Rust.
           "$ZTCL" --allow interp,file,channels,exec --tclsh tools/docs/ports.tcl zig-out/fm/ports
+          # The time of each entry of changes/, for the Changelog page.
+          "$ZTCL" --allow file,channels,exec,clock --tclsh tools/docs/change-times.tcl . zig-out/fm/changes.tsv
       # The model of the ranking by meaning of the search, by the hash of
       # its inputs (.fm-cache/ of Flight Manual): a build with the same
       # text does not train it again.
