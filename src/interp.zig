@@ -4053,9 +4053,7 @@ pub const Interp = struct {
         if (std.mem.indexOfScalar(u8, name, ':')) |colon| {
             if (std.mem.startsWith(u8, name, "::")) {
                 f = &it.global;
-                // ":::v" is the global variable ":v", so only "::" goes.
-                name = name[2..];
-                if (std.mem.startsWith(u8, name, "::")) name = std.mem.trimStart(u8, name, ":");
+                name = std.mem.trimStart(u8, name, ":");
             } else if (colon + 1 < name.len and name[colon + 1] == ':' and colon < (std.mem.indexOfScalar(u8, name, '(') orelse name.len)) {
                 // A relative name with a namespace: first the current
                 // namespace, then, in Tcl 8.6, the global namespace.

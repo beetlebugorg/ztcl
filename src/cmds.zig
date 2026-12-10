@@ -248,7 +248,9 @@ fn cmdGlobal(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
         if (space.len > 0 and !it.namespaces.contains(space)) return it.failCode(try codeText(it, &.{ "TCL", "LOOKUP", "VARNAME", base }), "can't access \"{s}\": parent namespace doesn't exist", .{name});
         // A qualified name is relative to the global namespace, and not
         // to the namespace of the proc (Tcl_GlobalObjCmd of tclVar.c).
-        const full = if (std.mem.startsWith(u8, name, "::")) name else try std.fmt.allocPrint(it.alloc(), "::{s}", .{name});
+        // A name with one leading colon is the plain name: "::" + ":v"
+        // would read as the global "v".
+        const full = if (std.mem.startsWith(u8, name, "::") or name[0] == ':') name else try std.fmt.allocPrint(it.alloc(), "::{s}", .{name});
         const target = try it.linkTarget(&it.global, full);
         try it.linkVar(ns.tail(name), target);
     }
