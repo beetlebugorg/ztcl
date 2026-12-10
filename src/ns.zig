@@ -1040,7 +1040,8 @@ pub fn cmdNamespace(it: *Interp, argv: []const Value, cmd: ?*Cmd) Error!Value {
 
 // The unset traces of the variables of a namespace run first, with the
 // full name and no element. A trace can change the table, so the pass
-// works on a copy. Errors of the traces go away, as in Tcl.
+// works on a copy. Errors of the traces go away, as in Tcl, but the end
+// of a limit stops the pass.
 fn unsetNsVarTraces(it: *Interp, prefix: []const u8) Error!void {
     const g = &it.global;
     var traced: std.ArrayList(@TypeOf(g.vars.items[0])) = .empty;
@@ -1051,5 +1052,6 @@ fn unsetNsVarTraces(it: *Interp, prefix: []const u8) Error!void {
         if (e.cell.v != .traced) continue;
         const full = try std.fmt.allocPrint(it.alloc(), "::{s}", .{e.name});
         _ = trace.unset(it, e.cell, full, null) catch |err| if (err == error.OutOfMemory) return err;
+        if (it.uncatchable()) return error.TclError;
     }
 }
