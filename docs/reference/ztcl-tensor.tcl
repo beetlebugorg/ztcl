@@ -397,12 +397,12 @@ command ztcl::tensor {
     }
 
     subcommand causal {
-        synopsis {ztcl::tensor causal Q K V ?-spans LENGTHS?}
+        synopsis {ztcl::tensor causal Q K V ?-spans LENGTHS? ?-stats?}
         summary {Gives the causal self-attention of one head, with no table of n by n.}
         description {
             Q and K are n by d, and V is n by dv. The result is softmax(Q K^T / sqrt(d) + M) V, n by dv, where M is 0 on and below the diagonal and -Inf above it: row i reads only the rows 0 to i of K and V. With -spans, the rows are cut into spans of those LENGTHS, which add up to n, and row i reads only the rows of its own span up to i. So the examples of a batch, stacked, are one call.
 
-            The bits are those of the steps of the tape method `causal` on each span: `linear` of Q and K, `mul` by 1 / sqrt(d), `add` of M, `softmax`, and `matmul` by V. The command keeps one row of scores at a time, so it needs no tensor of n by n. Its gradient is `causalgrad`. The cost is (d + dv) multiply-adds and one math operation for each pair of a row and a key at or before it.
+            The bits are those of the steps of the tape method `causal` on each span: `linear` of Q and K, `mul` by 1 / sqrt(d), `add` of M, `softmax`, and `matmul` by V. The command keeps one row of scores at a time, so it needs no tensor of n by n. Its gradient is `causalgrad`. With -stats the result is the list {O L}: L has one f32 for each row, log2 of the sum of exp of the scores of the row, which `causalgrad` takes with -stats. On a GPU with CUDA, the command runs a kernel for f32, d equal to dv, and d of 32, 64, or 128, within 2e-6 of the largest element of the result of the CPU; other shapes, and Metal, give the error code {ZTCL TENSOR NOKERNEL}. The cost is (d + dv) multiply-adds and one math operation for each pair of a row and a key at or before it.
         }
         returns {A tensor of n by dv.}
         example {ztcl::tensor causal [ztcl::tensor of {{1 0} {0 1}}] [ztcl::tensor of {{1 0} {0 1}}] [ztcl::tensor of {{2 0} {0 4}}]} {tensor f32 {2 2} {2.0 0.0 0.6604769 2.6790462}}
@@ -411,10 +411,10 @@ command ztcl::tensor {
     }
 
     subcommand causalgrad {
-        synopsis {ztcl::tensor causalgrad Q K V G ?-spans LENGTHS?}
+        synopsis {ztcl::tensor causalgrad Q K V G ?-spans LENGTHS? ?-out O -stats L?}
         summary {Gives the gradients of causal for the gradient of its output.}
         description {
-            G is the gradient of the output of `causal Q K V`, n by dv. The result is the list {dQ dK dV}. The bits are those of the backward of the steps of the tape method `causal`: dP = G V^T, the rule of `softmax` with the sum of each row of dP * P in f64, dS = P (dP - sum) times 1 / sqrt(d), then dQ = dS K, dK = dS^T Q, and dV = P^T G, each sum in the order of its `matmul` or `tmatmul`. The command computes P again from Q and K, one row at a time, so it needs no tensor of n by n. -spans is as in `causal`.
+            G is the gradient of the output of `causal Q K V`, n by dv. The result is the list {dQ dK dV}. The bits are those of the backward of the steps of the tape method `causal`: dP = G V^T, the rule of `softmax` with the sum of each row of dP * P in f64, dS = P (dP - sum) times 1 / sqrt(d), then dQ = dS K, dK = dS^T Q, and dV = P^T G, each sum in the order of its `matmul` or `tmatmul`. The command computes P again from Q and K, one row at a time, so it needs no tensor of n by n. -spans is as in `causal`. On a GPU, the command needs -out, the output O of `causal`, and -stats, its L, and has the rules of `causal` on a GPU; on the CPU it does not use them.
         }
         returns {A list of three tensors: dQ and dK (n by d) and dV (n by dv).}
         example {ztcl::tensor causalgrad [ztcl::tensor of {{1 0} {0 1}}] [ztcl::tensor of {{1 0} {0 1}}] [ztcl::tensor of {{2 0} {0 4}}] [ztcl::tensor of {{1 1} {1 1}}]} {{tensor f32 {2 2} {0.0 0.0 -0.3127972 0.3127972}} {tensor f32 {2 2} {0.0 -0.3127972 0.0 0.3127972}} {tensor f32 {2 2} {1.3302385 1.3302385 0.66976154 0.66976154}}}
@@ -990,7 +990,7 @@ The reference path (`-interp`) calls `apply {PARAMS {expr {EXPR}}}` for each ele
             - `$t gelu X`: the gelu of the form with tanh, 0.5 x (1 + tanh(sqrt(2 / pi) (x + 0.044715 x^3))).
             - `$t cosine A B`: the cosine of each pair of rows. `$t mse A B`: the mean of the squares of A - B.
             - `$t xent Z LABELS ?-weights W?`: the cross-entropy of the softmax of each row of Z with the class of LABELS, a scalar: the mean over the rows, or the sum of the losses times the weights W over the sum of W. One node does the softmax and the pick, so its gradient is (softmax(Z) - onehot) w / sum(w).
-            - `$t causal Q K V ?-spans LENGTHS?`: the causal self-attention of one head, softmax(Q K^T / sqrt(d) + M) V, with Q and K each n by d and V with n rows. M is 0 on and below the diagonal and -Inf above it, so row i reads only the rows 0 to i of K and V. With -spans, the rows are cut into spans of those lengths, and row i reads only the rows of its own span up to i: a batch of examples, stacked, is one node. On the CPU the op records one node of the command `causal`, whose backward is `causalgrad`. On a GPU it records nodes of `linear`, `mul`, `add`, `softmax`, and `matmul` for each span. Both give the same bits.
+            - `$t causal Q K V ?-spans LENGTHS?`: the causal self-attention of one head, softmax(Q K^T / sqrt(d) + M) V, with Q and K each n by d and V with n rows. M is 0 on and below the diagonal and -Inf above it, so row i reads only the rows 0 to i of K and V. With -spans, the rows are cut into spans of those lengths, and row i reads only the rows of its own span up to i: a batch of examples, stacked, is one node. On the CPU the op records one node of the command `causal`, whose backward is `causalgrad`, with the same bits as the steps. On a GPU with a kernel for the shapes it records one node of `causal` too, within its bounds. Elsewhere it records nodes of `linear`, `mul`, `add`, `softmax`, and `matmul` for each span.
             - `$t infonce Q K ?-tau T?`: the contrastive loss with in-batch negatives: row i of K is the pair of row i of Q, and each other row of K is a negative. It is `xent` of Q K^T / T with the labels 0 to n - 1. The default T is 0.07.
         }
         returns {The command name of the tape.}

@@ -101,6 +101,8 @@ fn write(o: *Writer, which: ptx.Mod) Writer.Error!void {
             try o.print("kernel void mma_f16_{s}{s}(constant GemmArgs<float>& p [[buffer(0)]], GEMM_GRID) {{ threadgroup float As[{d}], Bs[{d}]; gemm<float, {d}, 3, {d}>(p, GEMM_ARGS); }}\n", .{ l, tileName(ts), ts * 8, ts * 8, li, ts });
         },
         .gemm_f64 => {},
+        // Metal has no attention kernels: the tape uses the steps.
+        .attn => {},
         .train => {
             for ([_][]const u8{ "exp", "log", "tanh", "sigmoid", "gelu" }, 0..) |op, i| {
                 try o.print("kernel void un_{s}_f32(constant UnArgs<float>& p [[buffer(0)]], GRID) {{ unmath(p, {d}, GRID_ARGS); }}\n", .{ op, i });

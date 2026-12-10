@@ -130,7 +130,7 @@ pub fn header(o: *Writer, target: []const u8) Writer.Error!void {
 }
 
 /// The modules. The backend loads each one at its first use.
-pub const Mod = enum { elem, gemm_f32, gemm_f64, gemm_i32, mma, train };
+pub const Mod = enum { elem, gemm_f32, gemm_f64, gemm_i32, mma, train, attn };
 
 /// The text of a module.
 pub fn module(a: Allocator, which: Mod) Allocator.Error![:0]u8 {
@@ -167,6 +167,7 @@ fn write(o: *Writer, which: Mod) Writer.Error!void {
             inline for (layouts) |l| try gemmKernel(o, .i32, l, false);
         },
         .train => try @import("ptx_train.zig").write(o),
+        .attn => try @import("ptx_attn.zig").write(o),
         .mma => {
             try header(o, "sm_80");
             inline for (.{ Prec.bf16, Prec.f16 }) |p| {

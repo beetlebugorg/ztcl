@@ -47,6 +47,7 @@ const chan = @import("../chan.zig");
 const pool = @import("pool.zig");
 const gpu = @import("gpu.zig");
 const causal = @import("causal.zig");
+const ptx_attn = @import("ptx_attn.zig");
 const ptx = @import("ptx.zig");
 const Interp = interp.Interp;
 const Error = interp.Error;
@@ -1430,13 +1431,18 @@ fn cmdAttention(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
 }
 
 /// The arguments of `causal` and `causalgrad`: Q and K (n by d), V (n
-/// by dv), the tensors of EXTRA (n by dv), and the option -spans with
-/// the lengths of the spans (one span of n by default).
+/// by dv), G (n by dv, for `causalgrad`), and the options: -spans with
+/// the lengths of the spans (one span of n by default); for `causal`,
+/// -stats; for `causalgrad`, -out O and -stats S, the output and the
+/// statistics of `causal -stats`, which the GPU needs.
 const CausalArgs = struct {
     q: *Tensor,
     k: *Tensor,
     v: *Tensor,
     g: ?*Tensor = null,
+    out: ?*Tensor = null,
+    stats: ?*Tensor = null,
+    want_stats: bool = false,
     dims: causal.Dims,
     longest: usize,
     pairs: usize,
@@ -1444,12 +1450,36 @@ const CausalArgs = struct {
 
 fn causalArgs(it: *Interp, argv: []const Value, comptime grad: bool, comptime who: []const u8, comptime usage: []const u8) Error!CausalArgs {
     const fixed: usize = if (grad) 5 else 4;
-    if (argv.len != fixed and argv.len != fixed + 2) return it.wrongArgs("ztcl::tensor " ++ usage);
-    if (argv.len == fixed + 2 and !eql(try it.str(argv[fixed]), "-spans")) {
-        return fail(it, "tensor " ++ who ++ ": unknown option \"{s}\": must be -spans", .{try it.str(argv[fixed])});
+    if (argv.len < fixed) return it.wrongArgs("ztcl::tensor " ++ usage);
+    const dev = onDev(argv[1]);
+    const get = struct {
+        fn f(i: *Interp, v: Value, d: bool) Error!*Tensor {
+            return if (d) devArg(i, v, who) else tensorOf(i, v);
+        }
+    }.f;
+    var a: CausalArgs = .{ .q = try get(it, argv[1], dev), .k = try get(it, argv[2], dev), .v = try get(it, argv[3], dev), .dims = undefined, .longest = 0, .pairs = 0 };
+    if (grad) a.g = try get(it, argv[4], dev);
+    var spans_arg: ?Value = null;
+    var i = fixed;
+    while (i < argv.len) : (i += 1) {
+        const opt = try it.str(argv[i]);
+        if (eql(opt, "-spans") and i + 1 < argv.len) {
+            i += 1;
+            spans_arg = argv[i];
+        } else if (eql(opt, "-stats") and !grad) {
+            a.want_stats = true;
+        } else if (eql(opt, "-stats") and grad and i + 1 < argv.len) {
+            i += 1;
+            a.stats = try get(it, argv[i], dev);
+        } else if (eql(opt, "-out") and grad and i + 1 < argv.len) {
+            i += 1;
+            a.out = try get(it, argv[i], dev);
+        } else if (eql(opt, "-spans") or eql(opt, "-out") or (grad and eql(opt, "-stats"))) {
+            return it.wrongArgs("ztcl::tensor " ++ usage);
+        } else {
+            return fail(it, "tensor " ++ who ++ ": unknown option \"{s}\": must be " ++ (if (grad) "-out, -spans, or -stats" else "-spans or -stats"), .{opt});
+        }
     }
-    var a: CausalArgs = .{ .q = try tensorOf(it, argv[1]), .k = try tensorOf(it, argv[2]), .v = try tensorOf(it, argv[3]), .dims = undefined, .longest = 0, .pairs = 0 };
-    if (grad) a.g = try tensorOf(it, argv[4]);
     const q = a.q;
     if (q.dtype == .i32) return fail(it, "tensor " ++ who ++ ": the operation needs a float dtype", .{});
     if (a.k.dtype != q.dtype or a.v.dtype != q.dtype or (a.g != null and a.g.?.dtype != q.dtype)) return fail(it, "tensor " ++ who ++ ": the tensors differ in dtype", .{});
@@ -1458,8 +1488,8 @@ fn causalArgs(it: *Interp, argv: []const Value, comptime grad: bool, comptime wh
     if (!ok) return fail(it, "tensor " ++ who ++ ": the shapes do not match: the command needs Q and K {{n d}}" ++ (if (grad) " and V and G" else " and V") ++ " {{n dv}}", .{});
     const n: usize = q.shape[0];
     var spans: []u32 = undefined;
-    if (argv.len == fixed + 2) {
-        const items = try it.list(argv[fixed + 1]);
+    if (spans_arg) |sv| {
+        const items = try it.list(sv);
         spans = try it.alloc().alloc(u32, items.len);
         var total: usize = 0;
         for (items, spans) |x, *o| {
@@ -1533,23 +1563,57 @@ fn runCausal(it: *Interp, job: *CausalJob, work: usize) Error!void {
 /// softmax(Q K^T / sqrt(d) + M) V of each span of rows, with the bits of
 /// the tape method `causal` and no n by n table (causal.zig).
 fn cmdCausal(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
-    const usage = "causal q k v ?-spans lengths?";
+    const usage = "causal q k v ?-spans lengths? ?-stats?";
     var a = try causalArgs(it, argv, false, "causal", usage);
+    if (a.q.dev != null) return devCausal(it, &a);
     const o = try newT(it, a.q.dtype, &.{ a.q.shape[0], a.v.shape[1] });
     try charge(it, a.pairs *| (a.dims.d + a.dims.dv), W.madd);
     try charge(it, a.pairs, W.math);
     var job: CausalJob = .{ .a = &a, .kind = .forward, .out = .{ o, null, null }, .st = null, .scratch = &.{}, .rows = a.q.shape[0], .parts = 1 };
     try runCausal(it, &job, a.pairs *| (a.dims.d + a.dims.dv));
     o.plainNans();
-    return ret(o);
+    if (!a.want_stats) return ret(o);
+    // The statistics: the log2 of the sum of the exponentials of the
+    // scores of each row, as the GPU kernel gives them.
+    const n = a.q.shape[0];
+    const st = try newT(it, a.q.dtype, &.{n});
+    const scratch = try it.alloc().alloc(f64, @max(a.longest, 1));
+    switch (a.q.dtype) {
+        inline .f32, .f64 => |d| {
+            const T = comptime d.Elem();
+            const sc = causalScale(a.dims.d);
+            const q = P(T, a.q);
+            const kk = P(T, a.k);
+            for (0..n) |i| {
+                var base: usize = 0;
+                for (a.dims.spans) |l| {
+                    if (i < base + l) break;
+                    base += l;
+                }
+                var m: f64 = -std.math.inf(f64);
+                for (base..i + 1) |j| {
+                    var acc: f64 = 0;
+                    for (0..a.dims.d) |t| acc += @as(f64, q[i * a.dims.d + t]) * @as(f64, kk[j * a.dims.d + t]);
+                    scratch[j - base] = acc * sc;
+                    m = @max(m, acc * sc);
+                }
+                var sum: f64 = 0;
+                for (base..i + 1) |j| sum += @exp(scratch[j - base] - m);
+                P(T, st)[i] = @floatCast((m + @log(sum)) / std.math.ln2);
+            }
+        },
+        .i32 => unreachable,
+    }
+    return list3(it, &.{ o, st });
 }
 
 /// tensor causalgrad Q K V G ?-spans LENGTHS?: the gradients {dQ dK dV}
 /// of `causal` for the gradient G of its output, with the bits of the
 /// backward of the tape method `causal`.
 fn cmdCausalgrad(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
-    const usage = "causalgrad q k v g ?-spans lengths?";
+    const usage = "causalgrad q k v g ?-spans lengths? ?-out o -stats s?";
     var a = try causalArgs(it, argv, true, "causalgrad", usage);
+    if (a.q.dev != null) return devCausalgrad(it, &a);
     const n = a.q.shape[0];
     const dq = try newT(it, a.q.dtype, a.q.dims());
     const dk = try newT(it, a.q.dtype, a.q.dims());
@@ -1567,6 +1631,115 @@ fn cmdCausalgrad(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
     job.kind = .keys;
     try runCausal(it, &job, work);
     for ([_]*Tensor{ dq, dk, dv }) |t| t.plainNans();
+    return list3(it, &.{ dq, dk, dv });
+}
+
+/// The spans of rows as two i32 arrays on the GPU: the first and the last
+/// row of the span of each row.
+fn devSpans(it: *Interp, a: *const CausalArgs) Error![2]*Tensor {
+    const n = a.q.shape[0];
+    const first = try it.alloc().alloc(i32, @max(n, 1));
+    const last = try it.alloc().alloc(i32, @max(n, 1));
+    var base: usize = 0;
+    for (a.dims.spans) |l| {
+        for (base..base + l) |r| {
+            first[r] = @intCast(base);
+            last[r] = @intCast(base + l - 1);
+        }
+        base += l;
+    }
+    return .{ try devIdx(it, first[0..@max(n, 1)]), try devIdx(it, last[0..@max(n, 1)]) };
+}
+
+/// Fails with the error code ZTCL TENSOR NOKERNEL when the GPU has no
+/// kernel for the call: the tape then uses the steps.
+fn devAttnCheck(it: *Interp, a: *const CausalArgs, comptime who: []const u8) Error!void {
+    if (comptime !gpu.enabled) unreachable;
+    if (gpu.is_metal) return it.failCode("ZTCL TENSOR NOKERNEL", "tensor " ++ who ++ ": the Metal GPU has no kernel of " ++ who, .{});
+    const d = a.dims.d;
+    const sized = for (ptx_attn.dims) |x| {
+        if (x == d) break true;
+    } else false;
+    if (a.q.dtype != .f32 or a.dims.dv != d or !sized) {
+        return it.failCode("ZTCL TENSOR NOKERNEL", "tensor " ++ who ++ ": on the GPU the command needs f32, and Q, K, and V of the same width: 32, 64, or 128", .{});
+    }
+    try devCount(it, a.q.count);
+}
+
+/// The scale of the scores in the log2 units of the kernels.
+fn attnScales(d: usize) [2]f32 {
+    const sc = causalScale(d);
+    return .{ @floatCast(sc / std.math.ln2), @floatCast(sc) };
+}
+
+fn devCausal(it: *Interp, a: *const CausalArgs) Error!Value {
+    if (comptime !gpu.enabled) unreachable;
+    try devAttnCheck(it, a, "causal");
+    const n = a.q.shape[0];
+    const d: u32 = @intCast(a.dims.d);
+    const o = try gpu.newDev(it, .f32, &.{ n, d });
+    const st = try gpu.newDev(it, .f32, &.{n});
+    try charge(it, a.pairs *| (2 * d), W.madd);
+    try charge(it, a.pairs, W.math);
+    if (n > 0) {
+        const sp = try devSpans(it, a);
+        var pq = gpu.ptrOf(a.q);
+        var pk = gpu.ptrOf(a.k);
+        var pv = gpu.ptrOf(a.v);
+        var po = gpu.ptrOf(o);
+        var pl = gpu.ptrOf(st);
+        var prs = gpu.ptrOf(sp[0]);
+        var nn: u32 = @intCast(n);
+        var sl = attnScales(d)[0];
+        var params = [_]?*anyopaque{ &pq, &pk, &pv, &po, &pl, &prs, &nn, &sl };
+        var nb: [32]u8 = undefined;
+        try gpu.runAttn(it, kname(&nb, "attn_fwd_{d}", .{d}), @intCast((n + ptx_attn.block_rows - 1) / ptx_attn.block_rows), &params);
+    }
+    if (!a.want_stats) return ret(o);
+    return list3(it, &.{ o, st });
+}
+
+fn devCausalgrad(it: *Interp, a: *const CausalArgs) Error!Value {
+    if (comptime !gpu.enabled) unreachable;
+    try devAttnCheck(it, a, "causalgrad");
+    const n = a.q.shape[0];
+    const d: u32 = @intCast(a.dims.d);
+    const out = a.out orelse return fail(it, "tensor causalgrad: on the GPU the command needs -out O and -stats S of causal -stats", .{});
+    const stats = a.stats orelse return fail(it, "tensor causalgrad: on the GPU the command needs -out O and -stats S of causal -stats", .{});
+    if (!std.mem.eql(u32, out.dims(), a.v.dims()) or stats.rank != 1 or stats.shape[0] != n or out.dtype != .f32 or stats.dtype != .f32) {
+        return fail(it, "tensor causalgrad: -out needs the shape of V, and -stats one value for each row", .{});
+    }
+    const dq = try gpu.newDev(it, .f32, a.q.dims());
+    const dk = try gpu.newDev(it, .f32, a.q.dims());
+    const dv = try gpu.newDev(it, .f32, a.v.dims());
+    try charge(it, a.pairs *| (8 * d), W.madd);
+    try charge(it, a.pairs *| 2, W.math);
+    if (n > 0) {
+        const sp = try devSpans(it, a);
+        const dd = try gpu.newDev(it, .f32, &.{n});
+        const sc = attnScales(d);
+        var pq = gpu.ptrOf(a.q);
+        var pk = gpu.ptrOf(a.k);
+        var pv = gpu.ptrOf(a.v);
+        var po = gpu.ptrOf(out);
+        var pg = gpu.ptrOf(a.g.?);
+        var pl = gpu.ptrOf(stats);
+        var prs = gpu.ptrOf(sp[0]);
+        var pre = gpu.ptrOf(sp[1]);
+        var pdq = gpu.ptrOf(dq);
+        var pdk = gpu.ptrOf(dk);
+        var pdv = gpu.ptrOf(dv);
+        var pdd = gpu.ptrOf(dd);
+        var nn: u32 = @intCast(n);
+        var sl = sc[0];
+        var scl = sc[1];
+        const grid: u32 = @intCast((n + ptx_attn.block_rows - 1) / ptx_attn.block_rows);
+        var nb: [32]u8 = undefined;
+        var p1 = [_]?*anyopaque{ &pq, &pk, &pv, &po, &pg, &pl, &prs, &pdq, &pdd, &nn, &sl, &scl };
+        try gpu.runAttn(it, kname(&nb, "attn_dq_{d}", .{d}), grid, &p1);
+        var p2 = [_]?*anyopaque{ &pq, &pk, &pv, &pg, &pl, &pdd, &pre, &pdk, &pdv, &nn, &sl, &scl };
+        try gpu.runAttn(it, kname(&nb, "attn_dkv_{d}", .{d}), grid, &p2);
+    }
     return list3(it, &.{ dq, dk, dv });
 }
 
@@ -2582,10 +2755,18 @@ fn devSumto(it: *Interp, argv: []const Value) Error!Value {
         strides[j] = stride;
         stride *= t.shape[j];
     }
+    // The reduced axes before each kept axis: the sum of the rows of a
+    // matrix, as the gradient of a bias is (colsum).
+    var prefix = true;
+    var kept_seen = false;
     for (0..rank) |a| {
         const y: u32 = if (a + want.n >= rank) want.d[a + want.n - rank] else 1;
         const x = t.shape[a];
         if (y != 1 and y != x) return fail(it, "tensor sumto: {{{s}}} does not reduce to {{{s}}}", .{ try dimsText(it, t.dims()), try dimsText(it, want.slice()) });
+        if (x != 1) {
+            if (y == 1 and kept_seen) prefix = false;
+            if (y != 1) kept_seen = true;
+        }
         if (y == 1 and x != 1) {
             rp.rd[nr] = x;
             rp.rs[nr] = @intCast(strides[a]);
@@ -2603,6 +2784,16 @@ fn devSumto(it: *Interp, argv: []const Value) Error!Value {
     if (o.count == 0) return ret(o);
     if (t.count == 0) {
         try gpu.zero(it, o);
+        return ret(o);
+    }
+    if (prefix and t.dtype != .i32 and !gpu.is_metal) {
+        var nb: [32]u8 = undefined;
+        var pa = gpu.ptrOf(t);
+        var po = gpu.ptrOf(o);
+        var rows: u32 = @intCast(count);
+        var cols: u32 = @intCast(o.count);
+        var params = [_]?*anyopaque{ &pa, &po, &rows, &cols };
+        try gpu.run(it, kname(&nb, "colsum_{s}", .{@tagName(t.dtype)}), @intCast((o.count + 255) / 256), 256, &params);
         return ret(o);
     }
     try devRedRun(it, .sumt, t, o, &rp, nk, nr, @intCast(count));

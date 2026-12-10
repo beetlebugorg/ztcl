@@ -59,6 +59,7 @@ pub fn write(o: *Writer) Writer.Error!void {
         try rowKernel(o, dt, .mean);
         try adam(o, dt);
         try sgd(o, dt);
+        try colsum(o, dt);
     }
     inline for (.{ DT.f32, DT.f64, DT.i32 }) |dt| {
         inline for (.{ Red.sumt, Red.sum, Red.mean, Red.max, Red.min, Red.copy }) |k| try reduce(o, dt, k);
@@ -626,6 +627,70 @@ fn pick(o: *Writer, dt: DT) Writer.Error!void {
     try at(o, 7, 3, "%r1", es);
     try o.print("    st.global.{s} [%rd7], %x1;\n", .{m});
     try ptx.loopTail(o);
+}
+
+/// The sum of the rows of an R by C tensor: one thread for each column,
+/// which adds the rows in rising order in the dtype from +0, as
+/// `kernels.sumto` does, with 16 loads at a time so that the latency of
+/// memory overlaps. A row past R loads nothing and adds nothing.
+fn colsum(o: *Writer, dt: DT) Writer.Error!void {
+    const t = ptx.ty(dt);
+    const es = ptx.size(dt);
+    const u = 16;
+    try o.print(
+        \\.visible .entry colsum_{s}(.param .u64 pa, .param .u64 po, .param .u32 prows, .param .u32 pcols)
+        \\{{
+        \\    .reg .pred %p<{d}>;
+        \\    .reg .b32 %r<16>;
+        \\    .reg .b64 %rd<{d}>;
+        \\    .reg .{s} %v<{d}>;
+        \\    .reg .{s} %acc;
+        \\    ld.param.u64 %rd1, [pa];
+        \\    ld.param.u64 %rd2, [po];
+        \\    ld.param.u32 %r1, [prows];
+        \\    ld.param.u32 %r2, [pcols];
+        \\    cvta.to.global.u64 %rd1, %rd1;
+        \\    cvta.to.global.u64 %rd2, %rd2;
+        \\    mov.u32 %r3, %ctaid.x;
+        \\    mov.u32 %r4, %ntid.x;
+        \\    mov.u32 %r5, %tid.x;
+        \\    mad.lo.u32 %r6, %r3, %r4, %r5;
+        \\    setp.ge.u32 %p0, %r6, %r2;
+        \\    @%p0 bra CDONE;
+        \\    mov.{s} %acc, 0{s};
+        \\    mul.wide.u32 %rd3, %r6, {d};
+        \\    add.s64 %rd3, %rd1, %rd3;
+        \\    mul.wide.u32 %rd4, %r2, {d};
+        \\    mov.u32 %r7, 0;
+        \\CLOOP:
+        \\    setp.ge.u32 %p0, %r7, %r1;
+        \\    @%p0 bra CEND;
+        \\
+    , .{ @tagName(dt), u + 1, u + 8, t, u, t, t, if (dt == .f64) "d0000000000000000" else "f00000000", es, es });
+    // The loads of the next 16 rows, then the adds in order.
+    for (0..u) |k| {
+        try o.print(
+            \\    add.u32 %r8, %r7, {d};
+            \\    setp.lt.u32 %p{d}, %r8, %r1;
+            \\    @%p{d} ld.global.{s} %v{d}, [%rd3];
+            \\    add.s64 %rd3, %rd3, %rd4;
+            \\
+        , .{ k, k + 1, k + 1, ptx.mem(dt), k });
+    }
+    for (0..u) |k| try o.print("    @%p{d} add.rn.{s} %acc, %acc, %v{d};\n", .{ k + 1, t, k });
+    try o.print(
+        \\    add.u32 %r7, %r7, {d};
+        \\    bra CLOOP;
+        \\CEND:
+        \\    mul.wide.u32 %rd5, %r6, {d};
+        \\    add.s64 %rd5, %rd2, %rd5;
+        \\    st.global.{s} [%rd5], %acc;
+        \\CDONE:
+        \\    ret;
+        \\}}
+        \\
+        \\
+    , .{ u, es, ptx.mem(dt) });
 }
 
 /// unpick on a zero output: o[r * cols + idx[r]] = g[r].

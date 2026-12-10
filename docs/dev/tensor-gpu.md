@@ -105,12 +105,13 @@ The tests compare each GPU command with the CPU command on random inputs of many
 | `adam`, `sgd` | The same bits. The kernels compute each element in f64 with `.rn` ops and round once, as the CPU does. |
 | `exp`, `log`, `tanh`, `sigmoid` | At most 4 ulp of the dtype. The GPU computes them in f64 with the functions of `ptx_train.zig` and rounds once. |
 | `gelu`, `gelugrad` | The same bits in f32. In f64, at most 4 ulp of \|x\|. |
-| `sum`, `mean` with an axis, `max`, `min`, `sumto` | The same bits: one thread for each output adds in the order of the CPU. |
+| `sum`, `mean` with an axis, `max`, `min`, `sumto` | The same bits: one thread for each output adds in the order of the CPU. A `sumto` of the rows of a matrix (the gradient of a bias) runs `colsum`, which loads 16 rows at a time and adds them in order. |
 | `sum`, `mean` of 1,024 or more elements in a row, `layernorm` | The GPU adds in f64 in a fixed tree, and the CPU adds in f64 in order. Only the f64 rounding differs, so an f32 result almost always has the same bits. |
 | `softmax`, `logsoftmax` | At most 32 ulp. The CPU adds an f32 row in f32, and the GPU in f64. |
 | `matmul` with `fma` | \|gpu - cpu\| <= 2 K u (\|A\| \|B\|)ij, with u = 2^-24. |
 | `matmul` with `tf32`, `bf16`, `fp16` | \|gpu - cpu\| <= (2 r + 2 K u) (\|A\| \|B\|)ij, with r = 2^-11 for tf32 and fp16 and 2^-8 for bf16. The test also checks that the result is exact for inputs that the format holds with no rounding. |
-| `$tape causal` | The bounds of its nodes. A test trains a small transformer for 5 steps on each device: the losses agree within 1e-5. |
+| `causal`, `causalgrad` (CUDA, f32, a head width of 32, 64, or 128) | Within 2e-6 of the largest element of each output. The kernels of `ptx_attn.zig` use an online softmax with `ex2.approx` and `fma.rn`, in a fixed order, with no table of n by n. On Metal and for other shapes the commands give the error code `ZTCL TENSOR NOKERNEL`, and the tape uses its steps. |
+| `$tape causal` | The bounds of its nodes, or of `causal` where the GPU has the kernel. A test trains a small transformer for 5 steps on each device: the losses agree within 1e-5. |
 
 The test computes the bound of each element from the inputs, so a test does not pass by a loose fixed number.
 
