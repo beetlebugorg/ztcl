@@ -49,6 +49,7 @@ const Saved = struct { depth: u32, nest: u32, base: usize, native: usize, limit:
 
 const ns = @import("ns.zig");
 const limit = @import("interplimit.zig");
+const trace = @import("trace.zig");
 
 /// A call from `from` into `to`. A call into an interpreter that is not
 /// below `from`, such as an alias into a parent, starts a new chain of
@@ -675,8 +676,7 @@ fn callTarget(t: *Interp, words: []Value) Error!Value {
         if (t.findCommand(full)) |c| {
             // The words keep the name of the alias target for the traces.
             // A command with traces finds itself by the full name.
-            if (c.traces != null) t.trace_lookup = full;
-            return t.call(c, words, null);
+            return trace.callNamed(t, c, full, words, null);
         }
     }
     return t.callWords(words);
