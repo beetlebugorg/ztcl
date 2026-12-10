@@ -1685,8 +1685,7 @@ fn cmdSubst(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
                     .fail => return e,
                 };
             }
-            if (bad and !skip) return it.fail("{s}", .{q.message});
-            if (bad) return .{ .str = out.items };
+            if (bad) return it.fail("{s}", .{q.message});
             i = q.pos;
             if (!skip) try out.appendSlice(a, try it.str(res));
         } else {

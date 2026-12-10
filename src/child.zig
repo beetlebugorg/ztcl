@@ -659,6 +659,10 @@ fn aliasRun(it: *Interp, argv: []const Value, al: *const Alias) Error!Value {
                 return it.call(c, words, null);
             }
         }
+        // The target runs in the global namespace, as in Tcl.
+        const saved_ns = it.ns;
+        it.setNs("");
+        defer it.setNs(saved_ns);
         return it.callWords(words);
     }
     const t = al.target;
@@ -666,7 +670,10 @@ fn aliasRun(it: *Interp, argv: []const Value, al: *const Alias) Error!Value {
     @memcpy(words[0..al.words.len], al.words);
     for (argv[1..], words[al.words.len..]) |v, *o| o.* = try carry(it, t, v);
     const s = enter(it, t);
+    const saved_ns = t.ns;
+    t.setNs("");
     const r = t.callWords(words);
+    t.setNs(saved_ns);
     const out = if (r) |v| carry(t, it, v) else |e| blk: {
         if (e == error.TclError) t.finishError() catch {};
         break :blk passErrorAfter(it, t, e);
