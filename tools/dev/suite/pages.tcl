@@ -300,7 +300,7 @@ dev::sub suite pages {
             set dir [string trim [exec mktemp -d $tmp/ztcl-suite-run.XXXXXX]]
         }
         file mkdir $dir
-        set runner [dev::path zig-out bin ztcl-suite]
+        set runner [dev::path zig-out bin ztcl-suite[expr {$::tcl_platform(platform) eq "windows" ? ".exe" : ""}]]
         # The two runs go one after the other: the http tests of the two runs
         # use the same local port.
         foreach {mode extra suffix} {plain {} {} jit -jit -jit} {
