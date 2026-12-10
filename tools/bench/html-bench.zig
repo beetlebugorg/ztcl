@@ -1,8 +1,8 @@
-//! Prints the speed of the HTML tokenizer (src/html/) on files, in MB/s
-//! of input, the best of 5 runs: with the vector scans of runs, and with
-//! each character through `consume` (`Tokenizer.runs` false). It also
-//! prints the peak of the memory that the tokenizer holds, beside the
-//! input.
+//! Prints the speed of the HTML parser (src/html/) on files, in MB/s of
+//! input, the best of 5 runs: the tokenizer with the vector scans of
+//! runs, the tokenizer with each character through `consume`
+//! (`Tokenizer.runs` false), and the parse into a tree. It also prints
+//! the peak of the memory that each one holds, beside the input.
 //!
 //!   zig build html-bench -- FILE|DIR ...
 //!   zig build html-bench -- --stress
@@ -19,7 +19,8 @@
 
 const std = @import("std");
 const Io = std.Io;
-const tk = @import("html").tokenizer;
+const html = @import("html");
+const tk = html.tokenizer;
 
 /// An allocator that counts the bytes it holds and their peak.
 const Counting = struct {
@@ -60,6 +61,18 @@ const Counting = struct {
         c.now -= m.len;
     }
 };
+
+/// Parses each file into a tree; gives the count of nodes.
+fn parse(a: std.mem.Allocator, files: []const []const u8) !usize {
+    var n: usize = 0;
+    for (files) |f| {
+        var d = try html.tree.Document.init(a);
+        defer d.deinit();
+        _ = try html.builder.parse(a, &d, f, .{}, null);
+        n += d.nodes.items.len;
+    }
+    return n;
+}
 
 /// Tokenizes each file; gives the count of tokens.
 fn tokenize(a: std.mem.Allocator, files: []const []const u8, runs: bool) !usize {
@@ -155,16 +168,16 @@ pub fn main(init: std.process.Init) !void {
     var bytes: usize = 0;
     for (files.items) |f| bytes += f.len;
     std.debug.print("{d} files, {d} bytes\n", .{ files.items.len, bytes });
-    for ([_]bool{ true, false }) |runs| {
+    for ([_][]const u8{ "runs", "no runs", "tree" }) |what| {
         var best: u64 = std.math.maxInt(u64);
         var n: usize = 0;
         var c: Counting = .{ .child = a };
         for (0..5) |_| {
             const t0 = Io.Clock.awake.now(io);
-            n = try tokenize(c.allocator(), files.items, runs);
+            n = if (what[0] == 't') try parse(c.allocator(), files.items) else try tokenize(c.allocator(), files.items, what[0] == 'r');
             best = @min(best, @as(u64, @intCast(t0.untilNow(io, .awake).toNanoseconds())));
         }
         const mbs = @as(f64, @floatFromInt(bytes)) / (@as(f64, @floatFromInt(@max(best, 1))) / 1e9) / 1e6;
-        std.debug.print("{s}\t{d} tokens\t{d:.1} MB/s\tpeak {d} bytes\n", .{ if (runs) "runs" else "no runs", n, mbs, c.peak });
+        std.debug.print("{s}\t{d} {s}\t{d:.1} MB/s\tpeak {d} bytes\n", .{ what, n, if (what[0] == 't') "nodes" else "tokens", mbs, c.peak });
     }
 }
