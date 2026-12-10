@@ -1,0 +1,1 @@
+- **Fixed:** `clock` gives the day of the year of a Gregorian date after the change, reads military zone letters and `+02` zones, has `::tcl::clock::ClearCaches`, and knows the locales de and ja (tests clock-32.1, 58.1, 59.1, 59.2, 62.1, 66.1, 67.4, 67.5).

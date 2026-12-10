@@ -105,6 +105,18 @@ fn toJd(y: i64, m: i64, d: i64, change: i64) i64 {
     return julianToJd(yy, mm, 1) + d - 1;
 }
 
+/// The Julian day of 1 January of the year of `jd`, in the calendar of `jd`.
+fn jan1Of(y: i64, jd: i64, change: i64) i64 {
+    return if (jd >= change) gregorianToJd(y, 1, 1) else julianToJd(y, 1, 1);
+}
+
+/// The Julian day of day `yday` of year `y`. The result picks the calendar.
+fn ydayToJd(y: i64, yday: i64, change: i64) i64 {
+    const g = gregorianToJd(y, 1, 1) + yday - 1;
+    if (g >= change) return g;
+    return julianToJd(y, 1, 1) + yday - 1;
+}
+
 fn isLeap(y: i64, gregorian: bool) bool {
     if (!gregorian) return @mod(y, 4) == 0;
     return @mod(y, 4) == 0 and (@mod(y, 100) != 0 or @mod(y, 400) == 0);
@@ -134,7 +146,7 @@ fn fromJd(jd: i64, change: i64) Date {
         y = e - 4800 + @divFloor(g, 10);
     }
     var out: Date = .{ .jd = jd, .year = y, .month = m, .day = d };
-    out.yday = jd - toJd(y, 1, 1, change) + 1;
+    out.yday = jd - jan1Of(y, jd, change) + 1;
     out.wday = @mod(jd + 1, 7);
     // The ISO week holds the Thursday of the week.
     const iso_dow = if (out.wday == 0) 7 else out.wday;
@@ -615,11 +627,47 @@ const root_keys = [_]struct { []const u8, []const u8 }{
     .{ "GREGORIAN_CHANGE_DATE", "2299161" },
 };
 
+const Builtin = struct { []const u8, []const u8, []const u8 };
+
+/// The data of the locales de and ja (msgs/de.msg, msgs/ja.msg of Tcl).
+const builtin_msgs = [_]Builtin{
+    .{ "de", "DAYS_OF_WEEK_ABBREV", "So Mo Di Mi Do Fr Sa" },
+    .{ "de", "DAYS_OF_WEEK_FULL", "Sonntag Montag Dienstag Mittwoch Donnerstag Freitag Samstag" },
+    .{ "de", "MONTHS_ABBREV", "Jan Feb Mrz Apr Mai Jun Jul Aug Sep Okt Nov Dez" },
+    .{ "de", "MONTHS_FULL", "Januar Februar M\u{e4}rz April Mai Juni Juli August September Oktober November Dezember" },
+    .{ "de", "BCE", "v. Chr." },
+    .{ "de", "CE", "n. Chr." },
+    .{ "de", "AM", "vorm." },
+    .{ "de", "PM", "nachm." },
+    .{ "de", "DATE_FORMAT", "%d.%m.%Y" },
+    .{ "de", "TIME_FORMAT", "%H:%M:%S" },
+    .{ "de", "DATE_TIME_FORMAT", "%d.%m.%Y %H:%M:%S %z" },
+    .{ "de_de", "GREGORIAN_CHANGE_DATE", "2342032" },
+    .{ "ja", "DAYS_OF_WEEK_ABBREV", "\u{65e5} \u{6708} \u{706b} \u{6c34} \u{6728} \u{91d1} \u{571f}" },
+    .{ "ja", "DAYS_OF_WEEK_FULL", "\u{65e5}\u{66dc}\u{65e5} \u{6708}\u{66dc}\u{65e5} \u{706b}\u{66dc}\u{65e5} \u{6c34}\u{66dc}\u{65e5} \u{6728}\u{66dc}\u{65e5} \u{91d1}\u{66dc}\u{65e5} \u{571f}\u{66dc}\u{65e5}" },
+    .{ "ja", "MONTHS_FULL", "1\u{6708} 2\u{6708} 3\u{6708} 4\u{6708} 5\u{6708} 6\u{6708} 7\u{6708} 8\u{6708} 9\u{6708} 10\u{6708} 11\u{6708} 12\u{6708}" },
+    .{ "ja", "BCE", "\u{7d00}\u{5143}\u{524d}" },
+    .{ "ja", "CE", "\u{897f}\u{66a6}" },
+    .{ "ja", "AM", "\u{5348}\u{524d}" },
+    .{ "ja", "PM", "\u{5348}\u{5f8c}" },
+    .{ "ja", "DATE_FORMAT", "%Y/%m/%d" },
+    .{ "ja", "TIME_FORMAT", "%k:%M:%S" },
+    .{ "ja", "TIME_FORMAT_12", "%P %I:%M:%S" },
+    .{ "ja", "DATE_TIME_FORMAT", "%Y/%m/%d %k:%M:%S %z" },
+    .{ "ja", "LOCALE_DATE_FORMAT", "%EY\u{5e74}%m\u{6708}%d\u{65e5}" },
+    .{ "ja", "LOCALE_TIME_FORMAT", "%H\u{6642}%M\u{5206}%S\u{79d2}" },
+    .{ "ja", "LOCALE_DATE_TIME_FORMAT", "%EY\u{5e74}%m\u{6708}%d\u{65e5} (%a) %H\u{6642}%M\u{5206}%S\u{79d2} %z" },
+    .{ "ja", "LOCALE_ERAS", "{-9223372036854775808 \u{897f}\u{66a6} 0} {-3061011600 \u{660e}\u{6cbb} 1867} {-1812186000 \u{5927}\u{6b63} 1911} {-1357635600 \u{662d}\u{548c} 1925} {600220800 \u{5e73}\u{6210} 1988} {1556668800 \u{4ee4}\u{548c} 2018}" },
+};
+
 fn lookupIn(it: *Interp, locale: []const u8, key: []const u8) ?Value {
     var name = locale;
     while (true) {
         if (it.clock.locales.get(name)) |m| {
             if (m.get(key)) |v| return v;
+        }
+        for (builtin_msgs) |b| {
+            if (eql(b[0], name) and eql(b[1], key)) return .{ .str = b[2] };
         }
         if (name.len == 0) break;
         name = if (std.mem.lastIndexOfScalar(u8, name, '_')) |k| name[0..k] else "";
@@ -655,6 +703,13 @@ fn setMsg(it: *Interp, locale: []const u8, key: Value, v: Value) Error!void {
     const gop = try it.clock.locales.getOrPut(a, lo);
     if (!gop.found_existing) gop.value_ptr.* = .empty;
     try gop.value_ptr.put(a, try a.dupe(u8, try it.str(key)), v);
+}
+
+/// `::tcl::clock::ClearCaches`: the zone data has no cache here, so it
+/// does nothing.
+fn cmdClearCaches(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
+    if (argv.len != 1) return it.wrongArgs("::tcl::clock::ClearCaches");
+    return Value.empty;
 }
 
 /// `::tcl::clock::SetMsg locale src translation`: the store of the
@@ -1077,20 +1132,20 @@ fn formatDate(f: *const Fields, b: Date, change: i64) struct { jd: i64, tod: i64
         jd = f.jd.?;
     } else if (fs.len > 0 and fs[0] == .era) {
         const y = if (f.bce) 1 - full_year else full_year;
-        jd = if (fs[fs.len - 1] == .yday) toJd(y, 1, 1, change) + f.yday.? - 1 else toJd(y, f.month.?, f.day.?, change);
+        jd = if (fs[fs.len - 1] == .yday) ydayToJd(y, f.yday.?, change) else toJd(y, f.month.?, f.day.?, change);
     } else if (fs.len > 0 and fs[0] == .century) {
-        jd = if (fs[fs.len - 1] == .yday) toJd(full_year, 1, 1, change) + f.yday.? - 1 else toJd(full_year, f.month.?, f.day.?, change);
+        jd = if (fs[fs.len - 1] == .yday) ydayToJd(full_year, f.yday.?, change) else toJd(full_year, f.month.?, f.day.?, change);
     } else if (fs.len > 0 and fs[0] == .iso_century) {
         jd = isoJd(f.iso_year orelse 0, f.iso_week.?, f.dow.?, change);
     } else if (fs.len > 0 and fs[0] == .yy) {
         const y = twoDigit(f.yy.?);
-        jd = if (fs[fs.len - 1] == .yday) toJd(y, 1, 1, change) + f.yday.? - 1 else toJd(y, f.month.?, f.day.?, change);
+        jd = if (fs[fs.len - 1] == .yday) ydayToJd(y, f.yday.?, change) else toJd(y, f.month.?, f.day.?, change);
     } else if (fs.len > 0 and fs[0] == .iso_yy) {
         jd = isoJd(twoDigit(f.iso_yy.?), f.iso_week.?, f.dow.?, change);
     } else if (fs.len == 2 and fs[0] == .month) {
         jd = toJd(b.year, f.month.?, f.day.?, change);
     } else if (fs.len == 1 and fs[0] == .yday) {
-        jd = toJd(b.year, 1, 1, change) + f.yday.? - 1;
+        jd = ydayToJd(b.year, f.yday.?, change);
     } else if (fs.len == 2 and fs[0] == .iso_week) {
         jd = isoJd(b.iso_year, f.iso_week.?, f.dow.?, change);
     } else if (fs.len == 1 and fs[0] == .day) {
@@ -1307,7 +1362,12 @@ const Scan = struct {
                         while (p.i < p.s.len and std.ascii.isAlphabetic(p.s[p.i])) p.i += 1;
                         if (p.i == st) return false;
                         const nm = p.s[st..p.i];
-                        if (std.ascii.eqlIgnoreCase(nm, "gmt") or std.ascii.eqlIgnoreCase(nm, "utc")) f.offset = 0;
+                        if (std.ascii.eqlIgnoreCase(nm, "gmt") or std.ascii.eqlIgnoreCase(nm, "utc")) {
+                            f.offset = 0;
+                        } else if (nm.len == 1) {
+                            // A military zone is one letter.
+                            if (@import("clockfree.zig").military(std.ascii.toLower(nm[0]))) |m| f.offset = -(m - 6000) * 60;
+                        }
                     }
                 },
                 'E' => {
@@ -1421,7 +1481,7 @@ fn subScan(it: *Interp, args: []const Value) Error!Value {
         if (f.jd != null and f.pos_jd == best) {
             jd = f.jd.?;
         } else if ((f.yday != null) and f.pos_yd == best) {
-            jd = toJd(resolveYear(&f, b.year), 1, 1, change) + f.yday.? - 1;
+            jd = ydayToJd(resolveYear(&f, b.year), f.yday.?, change);
         } else if ((f.iso_week != null or f.iso_year != null or f.iso_yy != null or f.dow != null) and f.pos_wk == best and f.pos_wk != 0) {
             var iy = b.iso_year;
             if (f.iso_year) |v| {
@@ -1782,6 +1842,7 @@ pub fn register(it: *Interp) std.mem.Allocator.Error!void {
     try it.register("time", cmdTime);
     try it.register("timerate", cmdTimerate);
     try it.register("tcl::clock::SetMsg", cmdSetMsg);
+    try it.register("tcl::clock::ClearCaches", cmdClearCaches);
     // msgcat.tcl runs at the first call of a command of msgcat: its
     // procs and their first call hold about 300 KB of the heap, in each
     // interpreter and thread with the capability (ztcl#1276). Until
