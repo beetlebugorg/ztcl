@@ -16,7 +16,7 @@ clock.test	8519	8519
 cmdAH.test	139	139
 cmdIL.test	137	137
 cmdInfo.test	0	0
-cmdMZ.test	91	91
+cmdMZ.test	91	90
 compExpr-old.test	183	183
 compExpr.test	76	76
 compile.test	98	98
@@ -57,7 +57,7 @@ indexObj.test	0	0
 info.test	247	247
 init.test	36	36
 interp.test	321	321
-io.test	442	442
+io.test	442	440
 ioCmd.test	245	245
 ioTrans.test	68	68
 iogt.test	0	0
@@ -106,7 +106,7 @@ regexpComp.test	179	179
 registry.test	0	0
 rename.test	10	10
 resolver.test	0	0
-result.test	1	1
+result.test	4	4
 safe-stock.test	1	1
 safe.test	71	71
 scan.test	180	180
@@ -116,7 +116,7 @@ set.test	63	63
 socket.test	172	172
 source.test	23	23
 split.test	17	17
-stack.test	2	2
+stack.test	3	3
 string.test	1248	1248
 stringComp.test	278	278
 stringObj.test	0	0
@@ -131,7 +131,7 @@ trace.test	274	274
 unixFCmd.test	29	29
 unixFile.test	0	0
 unixForkEvent.test	0	0
-unixInit.test	5	5
+unixInit.test	6	6
 unixNotfy.test	2	2
 unknown.test	7	7
 unload.test	7	7
@@ -151,4 +151,4 @@ winPipe.test	0	0
 winTime.test	0	0
 word.test	50	50
 zlib.test	52	52
-total	40225	40225
+total	40230	40227
