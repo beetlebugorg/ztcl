@@ -104,7 +104,7 @@ pub fn coreFn(name: []const u8) ?interp.NativeFn {
         .{ "dict", @import("dict.zig").cmdDict }, .{ "lindex", cmdLindex },   .{ "llength", cmdLlength },
         .{ "string", cmdString },                 .{ "switch", cmdSwitch },   .{ "lassign", cmdLassign },
         .{ "lset", more.cmdLset },                .{ "lmap", cmdForeach },    .{ "lreplace", cmdLreplace },
-        .{ "linsert", cmdLinsert },
+        .{ "linsert", cmdLinsert },               .{ "info", cmdInfo },
     };
     for (table) |e| if (eql(e[0], name)) return e[1];
     return null;

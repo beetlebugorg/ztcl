@@ -1,0 +1,1 @@
+- **Fixed:** `info exists` in a proc runs a renamed or replaced `::tcl::info::exists`, as Tcl does: the inline form of the bytecode checks the `info` command too.
