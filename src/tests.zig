@@ -2405,6 +2405,16 @@ test "a child on the shared heap stops at the memory limit of its parent" {
     }
 }
 
+test "a read of tcl_precision keeps the text of the last write" {
+    var it: tcl.Interp = undefined;
+    try it.init(std.testing.allocator);
+    defer it.deinit();
+    try it.allow(@backingInt(tcl.interp.Capability.interp));
+    // As a linked variable of Tcl: the text stays while its number is the
+    // precision, and a change in a child gives the number.
+    try std.testing.expectEqualStrings("{ 6} { 6} 8", try it.str(try it.eval("list [set tcl_precision { 6}] $tcl_precision [interp create c; c eval {set tcl_precision 8}; set tcl_precision]")));
+}
+
 test "compact keeps a string in tcl_precision" {
     var it: tcl.Interp = undefined;
     try it.init(std.heap.page_allocator);
