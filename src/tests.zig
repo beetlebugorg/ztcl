@@ -661,17 +661,35 @@ test "ztcl::tls socket closes the channel after a failed handshake" {
     try std.testing.expectEqualStrings("1 {ZTCL TLS ERROR unexpected_message} {TLS error: UnexpectedMessage (alert unexpected_message)} 0", try it.str(try it.eval(script)));
 }
 
+test "the package tcl::idna" {
+    var it: tcl.Interp = undefined;
+    try it.init(std.testing.allocator);
+    defer it.deinit();
+    try it.setTclVersion(.v9_1);
+    try it.allow(@backingInt(tcl.interp.Capability.package));
+    try std.testing.expectEqualStrings(
+        "1.0.1 abc-k50ab xn--bcher-kva.example bücher.example {PUNYCODE BAD_INPUT CHAR}",
+        try it.str(try it.eval(
+            \\package require tcl::idna 1.0
+            \\list [::tcl::idna version] [::tcl::idna puny encode a\u20acb\u20acc] \
+            \\    [::tcl::idna encode b\u00fccher.example] [::tcl::idna decode xn--bcher-kva.example] \
+            \\    [expr {[catch {::tcl::idna puny decode !} m opts] ? [dict get $opts -errorcode] : 0}]
+        )),
+    );
+}
+
 test "the http package of the Tcl library" {
     var it: tcl.Interp = undefined;
     try it.init(std.testing.allocator);
     defer it.deinit();
+    try it.setTclVersion(.v9_1);
     // The library packages need the full `package` command.
     try std.testing.expectEqual(error.TclError, it.eval("package require http"));
     try it.allow(@backingInt(tcl.interp.Capability.package) | @backingInt(tcl.interp.Capability.socket) |
         @backingInt(tcl.interp.Capability.channels) | @backingInt(tcl.interp.Capability.event));
     testkit.clock = 0;
     testkit.fakeEvents(&it);
-    try std.testing.expectEqualStrings("2.9.8 {1.0 2.9.8}", try it.str(try it.eval(
+    try std.testing.expectEqualStrings("2.10.2 {1.0 2.10.2}", try it.str(try it.eval(
         \\list [package require http] [lsort [package versions http]]
     )));
     try std.testing.expectEqualStrings("a=1&b=x%20y%26z 1 {Unsupported URL: http:junk} 1 {Invalid port number: 99999}", try it.str(try it.eval(
@@ -696,7 +714,15 @@ test "the http package of the Tcl library" {
         \\set port [lindex [fconfigure $srv -sockname] 2]
         \\set t [http::geturl http://127.0.0.1:$port/a?b=1]
         \\close $srv
-        \\list [http::ncode $t] $::got [http::size $t] [dict get [http::meta $t] Content-Type]
+        \\list [http::ncode $t] $::got [http::size $t] [dict get [http::meta $t] content-type]
+    )));
+    // Tcl 8.6 mode has http 2.9.8 and no tcl::idna.
+    var it8: tcl.Interp = undefined;
+    try it8.init(std.testing.allocator);
+    defer it8.deinit();
+    try it8.allow(@backingInt(tcl.interp.Capability.package));
+    try std.testing.expectEqualStrings("2.9.8 1", try it8.str(try it8.eval(
+        \\list [package require http] [catch {package require tcl::idna}]
     )));
     // Version 1.0 has the global commands.
     var it1: tcl.Interp = undefined;

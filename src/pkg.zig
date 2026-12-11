@@ -256,6 +256,8 @@ fn require(it: *Interp, name: []const u8, reqs: []const Value, exact: bool) Erro
             var added = false;
             for (tcllib.table) |lib| {
                 if (!eql(lib.name, name)) continue;
+                if (lib.mode == .tcl8 and it.tcl9()) continue;
+                if (lib.mode == .tcl9 and !it.tcl9()) continue;
                 const v = try version(it, .{ .str = lib.version });
                 var have = false;
                 for (p.needed.items) |pair| {
