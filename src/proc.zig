@@ -1238,6 +1238,57 @@ pub fn waitPid(pid: i32, block: bool) ?u32 {
     }
 }
 
+/// The result of one `wait4` of `tcl::process status`. A pid that
+/// `wait4` refuses (a child that another reaper took) is `gone`: it has
+/// no status, and it does not count as an exit of 0.
+const Reaped = union(enum) { running, done: u32, gone };
+
+fn reapNow(pid: i32) Reaped {
+    var status: i32 = 0;
+    while (true) {
+        const rc = linux.wait4(pid, &status, linux.W.NOHANG, null);
+        switch (linux.errno(rc)) {
+            .SUCCESS => return if (rc == 0) .running else .{ .done = @bitCast(status) },
+            .INTR => continue,
+            else => return .gone,
+        }
+    }
+}
+
+/// The pids of a list word. A word that is no integer, or that is
+/// outside the range of a pid, gives a Tcl error and no panic.
+fn pidArgs(it: *Interp, word: Value) Error![]i32 {
+    const a = it.alloc();
+    var pids: std.ArrayList(i32) = .empty;
+    for (try it.list(word)) |v| {
+        const n = try @import("expr.zig").intArg(it, v);
+        if (n != .int or n.int < 0 or n.int > std.math.maxInt(i32)) {
+            return it.failCode("TCL VALUE PID", "bad process ID \"{s}\"", .{try it.str(v)});
+        }
+        try pids.append(a, @intCast(n.int));
+    }
+    return pids.items;
+}
+
+/// `status -wait` for one process: polls like the wait loop of `exec`,
+/// and checks the compute limit, a cancel, and the time limit of the
+/// embedder at each turn. Gives null when the time limit ends first.
+fn waitStatus(it: *Interp, pid: i32) Error!?Reaped {
+    const began = nowMs();
+    const limit = deadline(it, began);
+    while (true) {
+        switch (reapNow(pid)) {
+            .running => {},
+            else => |r| return r,
+        }
+        if (it.compute_limit == 0) try it.limitOut();
+        if (try it.takeCanceled(false) != 0) return error.TclError;
+        if (limit) |l| if (nowMs() >= l) return null;
+        var none: [0]sys.Want = .{};
+        sys.poll(it.alloc(), &none, 2);
+    }
+}
+
 const deadline = common.deadline;
 
 pub fn signalName(sig: u32) struct { []const u8, []const u8 } {
@@ -1769,9 +1820,7 @@ pub fn cmdProcess(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
             if (argv.len > 3) return it.wrongArgs("tcl::process purge ?pids?");
             var only: ?[]i32 = null;
             if (argv.len == 3) {
-                var pids: std.ArrayList(i32) = .empty;
-                for (try it.list(argv[2])) |v| try pids.append(a, @intCast((try @import("expr.zig").intArg(it, v)).int));
-                only = pids.items;
+                only = try pidArgs(it, argv[2]);
             }
             purgeEnded(it, only);
             return Value.empty;
@@ -1793,15 +1842,18 @@ pub fn cmdProcess(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
             if (argv.len - i > 1) return it.wrongArgs("tcl::process status ?switches? ?pids?");
             var only: ?[]i32 = null;
             if (i < argv.len) {
-                var pids: std.ArrayList(i32) = .empty;
-                for (try it.list(argv[i])) |v| try pids.append(a, @intCast((try @import("expr.zig").intArg(it, v)).int));
-                only = pids.items;
+                only = try pidArgs(it, argv[i]);
             }
             var out: std.ArrayList(Value) = .empty;
             for (procs.items) |*r| {
                 if (only) |o| if (std.mem.indexOfScalar(i32, o, r.pid) == null) continue;
                 if (r.status == null) {
-                    if (waitPid(r.pid, wait)) |st| r.status = st;
+                    const got: ?Reaped = if (wait) try waitStatus(it, r.pid) else reapNow(r.pid);
+                    if (got) |g| switch (g) {
+                        .done => |st| r.status = st,
+                        .running => {},
+                        .gone => return it.failCode("TCL OPERATION PROCESS", "error waiting for process {d}", .{r.pid}),
+                    };
                 }
                 try out.append(a, .{ .int = r.pid });
                 try out.append(a, if (r.status) |st| try statusValue(it, r.pid, st) else Value.empty);
