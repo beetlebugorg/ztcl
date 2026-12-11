@@ -10,7 +10,7 @@
 
 ## Steps
 
-1. Run `zig-out/bin/ztcl --allow file,channels --tclsh tools/docs/changelog.tcl --release VERSION` to copy the entries of `changes/` into `CHANGELOG.md` and move their files into `changes/VERSION/`, then name the section and give it a summary. Update the version in `build.zig.zon`. Update the two version lines of `docs/site/index.html` (the facts line and "Beta:") to the same version.
+1. Run `zig-out/bin/ztcl --allow file,channels --tclsh tools/docs/changelog.tcl --release VERSION` to copy the entries of `changes/` into `CHANGELOG.md` and move their files into `changes/VERSION/`, then name the section and give it a summary. Update the version in `build.zig.zon`. Update the two version lines of `docs/site/index.html` (the facts line and "Beta:") to the same version. Set `ZTCL_VERSION` of `.github/workflows/docs.yml` to the new release.
 2. Run the tests, the suite, and the wasm build.
 3. Push a tag. `.github/workflows/release.yml` runs.
 
