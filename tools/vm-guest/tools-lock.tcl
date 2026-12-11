@@ -3,8 +3,9 @@
 #
 # Makes tools.lock, the pinned packages of the tools disk of the guest
 # image (docs/dev/vm-image.md): Alpine packages of the musl C library, bash,
-# git, and the root certificates, with their dependencies, for arm64 and
-# x86_64.
+# git, jq, and the root certificates, with their dependencies, for arm64
+# and x86_64, and the packages of the root disk: BusyBox and the time zone
+# data.
 #
 #   tclsh tools/vm-guest/tools-lock.tcl > tools/vm-guest/tools.lock
 #
@@ -28,9 +29,10 @@ source $here/../lib/inflate.tcl
 
 set BRANCH v3.24
 set MIRROR https://dl-cdn.alpinelinux.org/alpine
-set WANT {musl bash git ca-certificates-bundle}
-# The packages of the root disk: BusyBox, static with musl.
-set ROOT {busybox-static}
+set WANT {musl bash git jq ca-certificates-bundle}
+# The packages of the root disk: BusyBox, static with musl, and the time
+# zone data of /usr/share/zoneinfo.
+set ROOT {busybox-static tzdata}
 set ARCHS {arm64 aarch64 x86_64 x86_64}
 # The keys of alpine-keys in aports (main/alpine-keys), by file name.
 set KEYS {

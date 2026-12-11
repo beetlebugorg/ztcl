@@ -60,7 +60,7 @@ The image is a separate aggregate: ztcl (BSD-2-Clause) runs it as data in a virt
 |---|---|---|
 | Linux $kernel (GPL-2.0 with the syscall note) | `$tar`, from cdn.kernel.org | `$sumTar` |
 | Its patches and configuration | `$gk`, beetlebugorg/ztcl-guest-kernel at `$gkCommit` | `$sumGk` |
-| BusyBox, and the tools disk: musl, bash, git, the root certificates, and their libraries (Alpine $branch) | `tools-sources.tar.gz`: the APKBUILD of each package at its aports commit and each of its source files, checked by SHA-512 (its SOURCES.txt lists them) | `$sumTools` |
+| BusyBox, the time zone data, and the tools disk: musl, bash, git, jq, the root certificates, and their libraries (Alpine $branch) | `tools-sources.tar.gz`: the APKBUILD of each package at its aports commit and each of its source files, checked by SHA-512 (its SOURCES.txt lists them) | `$sumTools` |
 
 License texts: `linux-$kernel-COPYING`, `linux-$kernel-GPL-2.0`, and `linux-$kernel-Linux-syscall-note` on this page; the license files of each package on the tools disk in `/usr/share/licenses`, with the list of the packages, their versions, and their licenses in `/usr/share/ztcl-tools/PACKAGES`.
 "

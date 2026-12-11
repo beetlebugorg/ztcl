@@ -5,7 +5,7 @@
 //! byte of 1.
 //!
 //! As the first process (`rdinit=/sbin/agent`), the agent mounts /proc,
-//! /sys, /dev, /tmp, and the virtio-fs share `share0` at /mnt/share when
+//! /sys (with cgroup2 and securityfs), /dev, /tmp, and the virtio-fs share `share0` at /mnt/share when
 //! the guest has it. Each connection runs in a child process. The agent
 //! uses no libc, so one file builds for each architecture:
 //!
@@ -106,6 +106,11 @@ fn mounts() void {
     mkdirs("/tmp");
     _ = linux.mount("proc", "/proc", "proc", 0, 0);
     _ = linux.mount("sys", "/sys", "sysfs", 0, 0);
+    // Process isolation (ztcl#1315): cgroup v2 for the limits of a child
+    // and securityfs for the list of the LSMs, with Landlock. sysfs has
+    // both folders when the kernel has the options.
+    _ = linux.mount("cgroup2", "/sys/fs/cgroup", "cgroup2", linux.MS.NOSUID | linux.MS.NODEV | linux.MS.NOEXEC, 0);
+    _ = linux.mount("securityfs", "/sys/kernel/security", "securityfs", linux.MS.NOSUID | linux.MS.NODEV | linux.MS.NOEXEC, 0);
     _ = linux.mount("dev", "/dev", "devtmpfs", 0, 0);
     // The PTYs of `EXEC` with bit 1: /dev/ptmx of devtmpfs opens the
     // instance of devpts at /dev/pts.
