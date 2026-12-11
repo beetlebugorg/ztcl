@@ -2047,9 +2047,12 @@ fn cmdInfo(it: *Interp, argv: []const Value, cmd: ?*Cmd) Error!Value {
         const cell = try it.findVar(it.frame, name, false) orelse return .{ .int = 0 };
         if (cell.v == .elem) return .{ .int = @intFromBool(cell.exists()) };
         if (cell.v == .traced) {
-            const inner = cell.v.traced.inner;
+            const t = cell.v.traced;
+            const inner = t.inner;
             if (idx) |i| return .{ .int = @intFromBool(inner == .arr and inner.arr.contains(i)) };
-            return .{ .int = @intFromBool(inner != .undef) };
+            // The read trace of `tcl_precision` makes the variable.
+            if (t.precision and inner == .undef) _ = try @import("trace.zig").read(it, cell, name, null);
+            return .{ .int = @intFromBool(t.inner != .undef) };
         }
         if (idx) |i| return .{ .int = @intFromBool(cell.v == .arr and cell.v.arr.contains(i)) };
         return .{ .int = @intFromBool(cell.exists()) };

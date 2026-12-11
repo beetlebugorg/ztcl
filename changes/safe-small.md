@@ -1,0 +1,1 @@
+- **Fixed:** A safe child has the aliases of Tcl: `clock`, `::tcl::mathfunc::min`, and `::tcl::mathfunc::max` run in the parent, and a child of `safe::interpCreate` has the procs `min` and `max` of init.tcl in their place. A child in Tcl 8.6 mode has its own `tcl_precision`, which shows in `info globals` only after its first read or write, with the value of its parent.

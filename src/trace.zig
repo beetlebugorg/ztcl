@@ -72,9 +72,13 @@ pub const Traced = struct {
     /// and an unset keeps the value. It does not turn the inline forms
     /// off, because a store to a `.traced` cell uses the general path.
     precision: bool = false,
-    /// The print precision of the cell. A parent and its children share
-    /// the cell, so they share this value.
+    /// The print precision of the cell. A child reads and writes the
+    /// value of the cell of its root interp (`from_parent`).
     prec: u8 = 0,
+    /// The cell of a child: the value is the one of the root interp,
+    /// and the variable has no value until its first read or write, as
+    /// a variable of Tcl that only a trace makes.
+    from_parent: bool = false,
     /// The cell counts in `Interp.var_traces`. A cell with only probe
     /// entries does not count, so the inline forms stay on. A store to
     /// a `.traced` cell uses the general path.
@@ -93,14 +97,17 @@ pub const Traced = struct {
 /// Makes the variable `tcl_precision`.
 pub fn installPrecision(it: *Interp) std.mem.Allocator.Error!void {
     const cell = (try it.findVar(&it.global, "tcl_precision", true)).?;
-    // A child shares the cell of its parent, so both see each write.
+    const t = try it.alloc().create(Traced);
+    // A child has its own variable with the value of its root interp,
+    // so each sees the writes of the other. The variable shows in
+    // `info globals` only after a read or a write, as in Tcl.
     if (it.parent) |p| if (try p.findVar(&p.global, "tcl_precision", false)) |pc| {
         if (pc.v == .traced and pc.v.traced.precision) {
-            cell.v = pc.v;
+            t.* = .{ .precision = true, .from_parent = true };
+            cell.v = .{ .traced = t };
             return;
         }
     };
-    const t = try it.alloc().create(Traced);
     t.* = .{ .inner = .{ .val = .{ .int = 0 } }, .precision = true };
     cell.v = .{ .traced = t };
 }
@@ -116,15 +123,33 @@ fn setPrecision(it: *Interp, t: *Traced, old: @FieldType(Traced, "inner"), v: Va
         return it.fail("can't set \"tcl_precision\": improper value for precision", .{});
     }
     t.prec = @intCast(n.?);
+    if (t.from_parent) rootCell(it).prec = t.prec;
     it.precision = t.prec;
     value.precision = t.prec;
+}
+
+/// The cell of `tcl_precision` that holds the value for `it`: the one
+/// of the nearest interp up the parents whose cell is its own.
+fn rootCell(it: *Interp) *Traced {
+    var at: ?*Interp = it;
+    var last: ?*Traced = null;
+    while (at) |x| : (at = x.parent) {
+        const c = (x.findVar(&x.global, "tcl_precision", false) catch null) orelse break;
+        if (c.v != .traced or !c.v.traced.precision) break;
+        last = c.v.traced;
+        if (!c.v.traced.from_parent) return c.v.traced;
+    }
+    return last.?;
 }
 
 /// The print precision of the interp. It comes from the shared cell of
 /// `tcl_precision`, so a write in a child shows in the parent.
 pub fn currentPrecision(it: *Interp) u8 {
     const c = (it.findVar(&it.global, "tcl_precision", false) catch return it.precision) orelse return it.precision;
-    if (c.v == .traced and c.v.traced.precision) return c.v.traced.prec;
+    if (c.v == .traced and c.v.traced.precision) {
+        const t = c.v.traced;
+        return if (t.from_parent) rootCell(it).prec else t.prec;
+    }
     return it.precision;
 }
 
@@ -292,6 +317,10 @@ pub fn read(it: *Interp, cell: *Var, name: []const u8, idx: ?[]const u8) Error!V
     it.dropElem();
     const t = cell.v.traced;
     const shown = it.trace_shown;
+    if (t.precision and idx == null) {
+        // The value of the root interp, as the read trace of Tcl gives.
+        t.inner = .{ .val = .{ .int = rootCell(it).prec } };
+    }
     // An element of a variable that is not an array has no trace to run.
     if (idx != null and t.inner != .arr) return peek(it, cell, name, idx, shown);
     const unsets = t.unsets;

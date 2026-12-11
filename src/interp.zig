@@ -152,7 +152,9 @@ pub const Var = struct {
         return switch (c.v) {
             .undef, .link, .dead => false,
             .val, .owned, .arr => true,
-            .traced => |t| t.inner != .undef,
+            // `tcl_precision` of a child exists before its first read: the
+            // read makes it, as the trace of Tcl does.
+            .traced => |t| t.inner != .undef or t.precision,
             .elem => |e| switch (e.array.v) {
                 .arr => |m| m.contains(e.index),
                 .traced => |t| t.inner == .arr and t.inner.arr.contains(e.index),

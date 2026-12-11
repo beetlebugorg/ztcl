@@ -204,3 +204,11 @@ set r [list $a $b]
 close $a
 close $b
 set r} {stdin stdout} -allow file,channels
+
+test {a safe child aliases clock, min, and max to its parent} {set c [interp create -safe]
+set r [lsort [interp aliases $c]]
+set s [safe::interpCreate]
+lappend r [interp eval $s {expr {max(1,5,3)}}] [lsort [interp eval $s {info procs ::tcl::mathfunc::m*}]]
+safe::interpDelete $s
+interp delete $c
+set r} {::tcl::mathfunc::max ::tcl::mathfunc::min clock 5 {::tcl::mathfunc::max ::tcl::mathfunc::min}} -allow interp,package,clock

@@ -240,6 +240,15 @@ proc ::safe::Init {child opts {reconfigure 0}} {
             interp expose $child file
         }
         interp eval $child [ChildFile]
+        # The child of the Safe Base runs init.tcl of Tcl, whose procs
+        # min and max of TIP 255 take the place of the aliases that a
+        # safe child gets (library/init.tcl of Tcl 8.6.16).
+        foreach f {min max} {
+            if {$f in [lmap a [interp aliases $child] {namespace tail $a}]} {
+                interp alias $child ::tcl::mathfunc::$f {}
+            }
+        }
+        interp eval $child [MathFuncs]
     } else {
         # A new path gives the child a new index of its commands.
         catch {interp eval $child {catch auto_reset}}
@@ -518,6 +527,41 @@ proc ::safe::AliasGlob {child args} {
 
 # The file ensemble of a child: the subcommands that read no file are
 # procs of the child, the others go to the aliases ::tcl::file::*.
+# The procs min and max of init.tcl of Tcl 8.6.16 (TIP 255).
+proc ::safe::MathFuncs {} {
+    return {
+        namespace eval ::tcl::mathfunc {
+            proc min {args} {
+                if {![llength $args]} {
+                    return -code error "not enough arguments to math function \"min\""
+                }
+                set val Inf
+                foreach arg $args {
+                    if {[catch {expr {double($arg)}} err]} {
+                        return -code error $err
+                    }
+                    if {$arg < $val} {set val $arg}
+                }
+                return $val
+            }
+            proc max {args} {
+                if {![llength $args]} {
+                    return -code error "not enough arguments to math function \"max\""
+                }
+                set val -Inf
+                foreach arg $args {
+                    if {[catch {expr {double($arg)}} err]} {
+                        return -code error $err
+                    }
+                    if {$arg > $val} {set val $arg}
+                }
+                return $val
+            }
+            namespace export min max
+        }
+    }
+}
+
 proc ::safe::ChildFile {} {
     return {
         namespace eval ::tcl::file {}
