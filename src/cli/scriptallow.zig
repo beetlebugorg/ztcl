@@ -180,6 +180,7 @@ fn about(c: Capability) []const u8 {
         .tui => "the terminal: raw keys and the screen",
         .gpu => "run ztcl::tensor kernels on the NVIDIA GPU",
         .mic => "the samples of a microphone or other sound input",
+        .dde => "DDE: a dde server lets other programs of your desktop run scripts here",
     };
 }
 

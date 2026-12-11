@@ -94,6 +94,8 @@ const Queued = union(enum) {
     soft: Watch,
     ext: Watch,
     device,
+    /// The messages of Windows of a DDE server or call (`dde.zig`).
+    dde,
 };
 
 pub const State = struct {
@@ -201,7 +203,7 @@ pub fn unwatch(it: *Interp, name: []const u8) void {
 /// Runs a script at the global level of `x`. `cur` is the interpreter
 /// that runs the loop. Gives null when the script deleted `x`: the
 /// memory of `x` is free then, and the result is gone with it.
-fn runGlobal(cur: *Interp, x: *Interp, text: []const u8) Error!?cmds.Caught {
+pub fn runGlobal(cur: *Interp, x: *Interp, text: []const u8) Error!?cmds.Caught {
     const frame = x.frame;
     const ns = x.ns;
     x.frame = &x.global;
@@ -434,6 +436,12 @@ pub fn doOne(it: *Interp, wait: bool, idle_only: bool) Error!bool {
             const device = @import("device.zig");
             if (device.pending(it)) timeout = 0;
             if (device.active(it) and (timeout < 0 or timeout > device.poll_us)) timeout = device.poll_us;
+            // A DDE server or call gets the messages of Windows, which
+            // wake no wait of the loop: the loop polls while one is
+            // active.
+            const dde = @import("dde.zig");
+            const dde_on = dde.active();
+            if (dde_on and (timeout < 0 or timeout > dde.poll_us)) timeout = dde.poll_us;
             // The channels of C packages with buffered input.
             var ext_ready: std.ArrayList(Watch) = .empty;
             if (comptime chan_ok) {
@@ -496,6 +504,7 @@ pub fn doOne(it: *Interp, wait: bool, idle_only: bool) Error!bool {
             }
             for (soft_ready.items) |o| try s.queue.append(s.a, .{ .soft = try ownWatch(s, o) });
             if (device.pending(it) or device.active(it)) try s.queue.append(s.a, .device);
+            if (dde_on) try s.queue.append(s.a, .dde);
             for (ext_ready.items) |o| try s.queue.append(s.a, .{ .ext = try ownWatch(s, o) });
             if (try serveQueued(it, s)) ran = true;
         }
@@ -533,7 +542,7 @@ fn serveQueued(it: *Interp, s: *State) Error!bool {
             .timers => |l| s.a.free(l),
             .chan => |c| s.a.free(c.w.name),
             .soft, .ext => |w| s.a.free(w.name),
-            .device => {},
+            .device, .dde => {},
         };
         var ran = false;
         switch (q) {
@@ -551,6 +560,9 @@ fn serveQueued(it: *Interp, s: *State) Error!bool {
                 if (try o.it.soft_chans.?.serve(it, o.it, o.name)) ran = true;
             },
             .device => if (try @import("device.zig").serve(it, it)) {
+                ran = true;
+            },
+            .dde => if (@import("dde.zig").pump(it)) {
                 ran = true;
             },
             .ext => |o| if (comptime chan_ok) {

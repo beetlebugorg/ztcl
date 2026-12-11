@@ -225,6 +225,43 @@ test "package registry: the registry command of Tcl on the keys of the allow lis
     try std.testing.expectEqualStrings("", try ev(&it, "registry keys {HKEY_CURRENT_USER\\Software} ztcl-test-tcl"));
 }
 
+test "package dde: a server, a client of the allow list, a safe child, and the strict flag" {
+    if (!tcl.dde.supported) return error.SkipZigTest;
+    var it: tcl.Interp = undefined;
+    try it.init(std.testing.allocator);
+    defer it.deinit();
+    const ev = struct {
+        fn f(i: *tcl.Interp, s: []const u8) ![]const u8 {
+            return i.str(try i.eval(s));
+        }
+    }.f;
+    const C = tcl.interp.Capability;
+    // No command and no package without the capability.
+    try it.allow(@backingInt(C.package) | @backingInt(C.interp));
+    try std.testing.expectEqualStrings("1", try ev(&it, "catch {package require dde}"));
+    try std.testing.expectEqualStrings("package \"Dde\" isn't loaded statically", try ev(&it, "catch {load {} Dde} m; set m"));
+    try it.allow(@backingInt(C.dde));
+    try std.testing.expectEqualStrings("1.4.4 {{{} Dde}} {}", try ev(&it, "list [package require dde] [info loaded {}] [info loaded {} Dde]"));
+    const name = try std.fmt.allocPrint(std.testing.allocator, "ztcl-unit-{d}", .{std.os.windows.GetCurrentProcessId()});
+    defer std.testing.allocator.free(name);
+    try it.setVar("::n", .{ .str = name });
+    try std.testing.expectEqualStrings(name, try ev(&it, "dde servername -- $n"));
+    try std.testing.expectEqualStrings("{TclEval $n}", try ev(&it, "string map [list $n {$n}] [dde services TclEval $n]"));
+    // An empty allow list reaches no service.
+    try std.testing.expectEqualStrings("ZTCL DDE DENIED", try ev(&it, "catch {dde eval $n set n}; set ::errorCode"));
+    const list = [_][]const u8{"TclEval"};
+    it.dde_allow = &list;
+    try std.testing.expectEqualStrings("6 1 boom 7", try ev(&it, "set v 7; list [dde eval $n expr 2*3] [catch {dde eval $n error boom} m] $m [dde request TclEval $n v]"));
+    // A safe child has `dde` as a hidden command, and its handler gets
+    // each script.
+    _ = try ev(&it, "interp create -safe c; c invokehidden load {} Dde; c eval {proc H {s} {return \"got $s\"}}");
+    try std.testing.expectEqualStrings("1 {got puts hi} 1", try ev(&it, "list [catch {c eval dde}] [dde eval [c invokehidden dde servername -handler H $n.c] puts hi] [catch {dde request TclEval $n.c v}]"));
+    _ = try ev(&it, "interp delete c");
+    // The strict flag makes -handler a need of servername.
+    it.dde_strict = true;
+    try std.testing.expectEqualStrings("ZTCL DDE HANDLER", try ev(&it, "catch {dde servername $n.s}; set ::errorCode"));
+}
+
 test "ztcl::open: the open program of macOS fails on a missing file" {
     if (@import("builtin").os.tag != .macos) return error.SkipZigTest;
     try std.testing.expect(!tcl.launch.mac.open(std.testing.allocator, "/ztcl-no-such-folder/none.txt"));
