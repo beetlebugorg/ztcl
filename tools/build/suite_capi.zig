@@ -48,6 +48,7 @@ pub fn register(it: *Interp) !void {
     try it.register("testasync", cmdAsync);
     try it.register("testfindexecutable", cmdFindExe);
     try it.register("testmutex", cmdMutex);
+    try it.register("testgetintforindex", cmdIntForIndex);
 }
 
 /// The text of `v` in C, with a NUL after it. The caller frees it.
@@ -1142,4 +1143,18 @@ fn cmdMutex(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
         out[side * 3 + 2] = .{ .int = t.timeouts[side] };
     }
     return tcl.value.newList(a, &out);
+}
+
+/// `testgetintforindex index endValue`: the index by Tcl_GetIntForIndex.
+fn cmdIntForIndex(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
+    if (argv.len != 3) return it.wrongArgs("testgetintforindex index endValue");
+    const end = try it.int(argv[2]);
+    const sh = try lt.cext.shadowOf(it);
+    const o = try lt.cext.toObj(it, argv[1]);
+    lt.obj.incr(o);
+    defer lt.obj.decr(o);
+    var r: lt.abi.Size = 0;
+    const rc = lt.obj.Tcl_GetIntForIndex(&sh.core, o, @intCast(end), &r);
+    if (rc != 0) return finish(it, sh, rc);
+    return .{ .int = @intCast(r) };
 }
