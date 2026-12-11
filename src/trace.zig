@@ -278,7 +278,7 @@ fn fire(it: *Interp, t: *Traced, name: []const u8, idx: ?[]const u8, op: u8) Err
             continue;
         }
         const word = if (tr.old != null) oldLetter(op) else opName(op);
-        if (try runHook(it, tr.cmd, &.{ shown orelse name, if (shown != null) "" else idx orelse "", word })) |msg| {
+        if (try runHook(it, tr.cmd, &.{ shown orelse name, if (shown != null and !it.tcl9()) "" else idx orelse "", word })) |msg| {
             if (op != op_unset) return msg;
         }
     };

@@ -4421,7 +4421,7 @@ pub const Interp = struct {
         }
         if (it.frame.find(it.alloc(), name)) |i| {
             const e = it.frame.vars.items[i];
-            if (e.cell == target) return it.fail("can't upvar from variable to itself", .{});
+            if (e.cell == target) return if (it.tcl9()) it.failCode("TCL UPVAR SELF", "can't upvar from variable to itself", .{}) else it.fail("can't upvar from variable to itself", .{});
             if (e.cell.v == .traced) return it.fail("variable \"{s}\" has traces: can't use for upvar", .{name});
             if (e.cell.v == .link or e.cell.v == .undef) {
                 e.cell.v = .{ .link = target };
@@ -4757,6 +4757,21 @@ pub const Interp = struct {
     /// Returns null when the word is not a level.
     pub fn frameAt(it: *Interp, spec: []const u8) Error!?*Frame {
         var target: u32 = undefined;
+        if (it.tcl9()) {
+            // TclObjGetFrame (tclProc.c, Tcl 9.1): a level is an int in 32
+            // bits, with no wrap, and a number that is no level is bad.
+            if (spec.len > 0 and spec[0] == '#') {
+                const n = value.parseIntStrict(spec[1..]) orelse return it.badLevel(spec);
+                if (n < 0 or n > it.frame.level) return it.badLevel(spec);
+                target = @intCast(n);
+            } else if (value.parseIntStrict(spec)) |up| {
+                if (up < 0 or up > it.frame.level) return it.badLevel(spec);
+                target = it.frame.level - @as(u32, @intCast(up));
+            } else return null;
+            var f9 = it.frame;
+            while (f9.level > target) f9 = f9.parent.?;
+            return f9;
+        }
         if (spec.len > 0 and spec[0] == '#') {
             const n = levelInt(spec[1..]) orelse return it.badLevel(spec);
             if (n < 0 or n > it.frame.level) return it.badLevel(spec);

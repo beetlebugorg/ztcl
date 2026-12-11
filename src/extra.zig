@@ -425,7 +425,7 @@ fn findSearch(it: *Interp, m: *interp.ArrayMap, name: []const u8, id: []const u8
 /// array.
 fn arrayFor(it: *Interp, argv: []const Value, cmd: ?*Cmd) Error!Value {
     it.dropElem();
-    if (argv.len != 5) return it.wrongArgs("array for {{key value}} arrayName body");
+    if (argv.len != 5) return it.wrongArgs("array for {{key value}} arrayName script");
     const names = try it.list(argv[2]);
     if (names.len != 2) return it.fail("must have two variable names", .{});
     const name = try it.str(argv[3]);
@@ -436,12 +436,29 @@ fn arrayFor(it: *Interp, argv: []const Value, cmd: ?*Cmd) Error!Value {
     const m = map orelse return it.failCode(try std.fmt.allocPrint(it.alloc(), "TCL LOOKUP ARRAY {s}", .{name}), "\"{s}\" isn't an array", .{name});
     try cmds.chargeEntries(it, m.count());
     const keys = try it.alloc().dupe([]const u8, m.keys());
-    const vals = try it.alloc().dupe(Value, m.values());
+    const count0 = m.count();
     const body = try it.scriptOf(argv, 4, cmd);
     const kname = try it.str(names[0]);
     const vname = try it.str(names[1]);
-    for (keys, vals) |k, v| {
+    for (keys) |k| {
         try cmds.step(it);
+        // ArrayObjNext (tclVar.c): a new or a deleted element ends the
+        // search with an error; a changed value is read as it is now.
+        {
+            const now = try it.findVar(it.frame, name, false);
+            var cur: ?*interp.ArrayMap = null;
+            if (now) |c| switch (c.v) {
+                .arr => |mm| cur = mm,
+                .traced => |t| if (t.inner == .arr) {
+                    cur = t.inner.arr;
+                },
+                else => {},
+            };
+            if (cur == null or cur.? != m or m.count() != count0 or m.get(k) == null)
+                return it.failCode("TCL READ array for", "array changed during iteration", .{});
+        }
+        const full = try std.fmt.allocPrint(it.alloc(), "{s}({s})", .{ name, k });
+        const v = try it.getVar(full);
         try it.setVar(kname, .{ .str = k });
         try it.setVar(vname, v);
         _ = it.evalScript(body) catch |e| switch (e) {
