@@ -1,0 +1,1 @@
+- **Added:** `Tcl_GetIntForIndex` of Tcl 9 in libztcl, with the rules of Tcl 9.1 for an index before the first one or after the last one. The suite runner built with `-Dcext=true -Dtcl-api=9.1` has a stand-in of `testgetintforindex`.
