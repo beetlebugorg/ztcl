@@ -1,0 +1,1 @@
+- **Added:** `tcl::build-info` of Tcl 9, in Tcl 9.1 mode. It gives the patch level, the commit, and the tags of the build, or one field, and 0 for each field that does not apply, as Tcl does.

@@ -155,6 +155,13 @@ opt: -novariables | Leaves each variable as it is.
 opt: -backslashes | Does the backslash substitution, and with the other options of its group only the ones that they name.
 opt: -commands | Does the command substitution, and with the other options of its group only the ones that they name.
 opt: -variables | Does the variable substitution, and with the other options of its group only the ones that they name.
+== tcl::build-info
+syn: tcl::build-info ?FIELD?
+does: Gives how the interpreter was built, as Tcl 9 does.
+ex: tcl::build-info version => 9.1
+ex: tcl::build-info static => 1
+ex: tcl::build-info no-deprecate => 0
+ex: tcl::build-info nope => 0
 == tcl::idna tcl::idna::encode tcl::idna::decode tcl::idna::puny tcl::idna::version
 syn: tcl::idna encode HOSTNAME
 syn: tcl::idna decode HOSTNAME
