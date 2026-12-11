@@ -1,5 +1,9 @@
-# The http package 2.10.2: the client side of HTTP/1.1, as the manual
-# page http.n of Tcl 8.6 describes it. src/tcllib.zig has this file.
+# The http package 2.10.2: the client side of HTTP/1.1. src/tcllib.zig
+# has this file. It is the package of Tcl 9.1 mode. The behavior follows
+# library/http/http.tcl of Tcl 9.1 (http::geturl, http::config,
+# http::meta, http::metaValue, and the request and response header
+# commands): the names, the options, and the error texts. The code is
+# new, and it follows the manual page http.n. Tcl 8.6 mode loads http8.tcl.
 #
 # A request is a token, the name of an array in ::http. geturl checks
 # the options and the URL, opens a socket (with -async when there is a

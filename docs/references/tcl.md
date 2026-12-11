@@ -8,6 +8,8 @@ ztcl is a Tcl interpreter in Zig. It follows the language rules and the command 
 
 Tcl, John Ousterhout and the Tcl Core Team. https://www.tcl-lang.org/ and https://github.com/tcltk/tcl, tag `core-8-6-16`. The rules of the language are in the manual page `Tcl.n` (the "Dodekalogue").
 
+The `http` package 2.10.2 and the package `tcl::idna` 1.0.1 of Tcl 9.1 mode (`src/lib/http.tcl`, `src/lib/idna.tcl`) follow the names, the options, and the error texts of `library/http/http.tcl` and `library/cookiejar/idna.tcl` of Tcl 9.1. The code is new (#2285). The package `http` 2.9.8 of Tcl 8.6 mode (`src/lib/http8.tcl`) follows the manual page `http.n`.
+
 **License:** Tcl/Tk License (BSD style). The terms are in [`licenses/tcl-license.txt`](../../licenses/tcl-license.txt).
 
 **How ztcl uses it:** `src/interp.zig` implements the 12 rules of `Tcl.n`. The commands of `src/cmds.zig`, `src/expr.zig`, and `src/format.zig` give the results and the error messages of Tcl 8.6, so that a script for Tcl runs the same. The results in `src/tests.zig` come from `tclsh` 8.6.16. The authors read the manual pages and the output of `tclsh`. It copies no C code of Tcl.
