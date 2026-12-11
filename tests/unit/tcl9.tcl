@@ -526,5 +526,7 @@ test {load words the prefix in Tcl 9.1} {catch {load {} Unknown} m; set m} {no l
 test {unload words the prefix in Tcl 9.1} {catch {unload {} Unknown} m; set m} {library with prefix "Unknown" is loaded statically and cannot be unloaded} -tcl 9.1 -allow package
 test {load words the package in Tcl 8.6} {catch {load {} Unknown} m; set m} {package "Unknown" isn't loaded statically} -tcl 8.6 -allow package
 test {interp limit time words in Tcl 9.1} {set i [interp create]; catch {interp limit $i time -seconds -1} m; interp delete $i; set m} {seconds must be non-negative} -tcl 9.1 -allow interp
-test {opt package has version 0.4.10} {package require opt} 0.4.10 -allow package
+test {opt package has version 0.4.10 in Tcl 9.1} {package require opt} 0.4.10 -tcl 9.1 -allow package
+test {opt package has version 0.4.9 in Tcl 8.6} {package require opt} 0.4.9 -tcl 8.6 -allow package
 test {msgcat mcn, mcutil, and mcpreferences with words} {namespace eval ::t1 {msgcat::mcset foo k v}; set l [msgcat::mclocale]; msgcat::mclocale foo; set r [list [msgcat::mcn ::t1 k] [msgcat::mcutil getpreferences DE_de] [msgcat::mcexists -namespace ::t1 k] [msgcat::mcpreferences x {}]]; msgcat::mclocale $l; set r} {v {de_de de {}} 1 {x {}}} -tcl 9.1 -allow clock,package
+test {msgcat 1.7 words are absent in Tcl 8.6} {list [catch {msgcat::mcpreferences x} m] $m [catch {msgcat::mcexists -namespace ::t1 k} m2] $m2 [catch {msgcat::mcn ::t1 k}] [info commands msgcat::mcutil] [lsearch -exact [namespace eval msgcat {namespace export}] mcn] [catch {msgcat::mcpackagelocale preferences x y}]} {1 {wrong # args: should be "msgcat::mcpreferences"} 1 {unknown option "-namespace"} 1 {} -1 1} -tcl 8.6 -allow clock,package
