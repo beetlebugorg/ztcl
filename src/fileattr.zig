@@ -13,9 +13,12 @@
 //! that the host made stays hidden.
 //!
 //! The names of `-owner` and `-group` come from `/etc/passwd` and
-//! `/etc/group` of the host, since ztcl links no C library: in host mode
-//! and below a root folder, as Tcl gives them. A user or a group with no
-//! line there shows as its number.
+//! `/etc/group` of the host on Linux, since ztcl links no C library there:
+//! in host mode and below a root folder, as Tcl gives them. A user or a
+//! group with no line there shows as its number. On macOS the users and
+//! groups are in Directory Services, not in those files, so the names
+//! come from `getpwuid_r`, `getpwnam_r`, `getgrgid_r`, and `getgrnam_r`
+//! of libSystem, which each program of macOS links.
 //!
 //! On Windows the calls are those of tclsh there, in host mode, with the
 //! functions of `fsroot_windows.zig`: a junction to a folder, a hard
@@ -462,15 +465,86 @@ pub fn permissions(s: []const u8, old: u32) ?u32 {
 fn nameOf(it: *Interp, db: []const u8, id: u32) Error![]const u8 {
     var buf: [16]u8 = undefined;
     const key = std.fmt.bufPrint(&buf, "{d}", .{id}) catch unreachable;
+    if (builtin.os.tag == .macos) {
+        if (macdb.name(eql(db, "/etc/group"), id)) |n| return it.alloc().dupe(u8, n);
+        return it.alloc().dupe(u8, key);
+    }
     if (try field(it, db, 2, key, 0)) |n| return n;
     return it.alloc().dupe(u8, key);
 }
 
 /// The ID of `name` in `/etc/passwd` or `/etc/group`, or null.
 fn idOf(it: *Interp, db: []const u8, name: []const u8) Error!?u32 {
+    if (builtin.os.tag == .macos) {
+        var z: [256]u8 = undefined;
+        if (name.len >= z.len) return null;
+        @memcpy(z[0..name.len], name);
+        z[name.len] = 0;
+        return macdb.id(eql(db, "/etc/group"), z[0..name.len :0]);
+    }
     const v = (try field(it, db, 0, name, 2)) orelse return null;
     return std.fmt.parseInt(u32, v, 10) catch null;
 }
+
+/// The users and groups of Directory Services on macOS, through the
+/// reentrant calls of libSystem. The name lives in a buffer of the
+/// thread until the next call.
+const macdb = struct {
+    const Passwd = extern struct {
+        name: ?[*:0]const u8,
+        passwd: ?[*:0]const u8,
+        uid: u32,
+        gid: u32,
+        change: isize,
+        class: ?[*:0]const u8,
+        gecos: ?[*:0]const u8,
+        dir: ?[*:0]const u8,
+        shell: ?[*:0]const u8,
+        expire: isize,
+    };
+    const Group = extern struct {
+        name: ?[*:0]const u8,
+        passwd: ?[*:0]const u8,
+        gid: u32,
+        mem: ?[*]?[*:0]const u8,
+    };
+    extern "c" fn getpwuid_r(uid: u32, pw: *Passwd, buf: [*]u8, len: usize, out: *?*Passwd) c_int;
+    extern "c" fn getpwnam_r(name: [*:0]const u8, pw: *Passwd, buf: [*]u8, len: usize, out: *?*Passwd) c_int;
+    extern "c" fn getgrgid_r(gid: u32, gr: *Group, buf: [*]u8, len: usize, out: *?*Group) c_int;
+    extern "c" fn getgrnam_r(name: [*:0]const u8, gr: *Group, buf: [*]u8, len: usize, out: *?*Group) c_int;
+
+    threadlocal var buf: [16384]u8 = undefined;
+
+    /// The name of the user or the group `n`, or null.
+    fn name(group: bool, n: u32) ?[]const u8 {
+        if (group) {
+            var g: Group = undefined;
+            var out: ?*Group = null;
+            if (getgrgid_r(n, &g, &buf, buf.len, &out) != 0) return null;
+            const r = out orelse return null;
+            return std.mem.span(r.name orelse return null);
+        }
+        var p: Passwd = undefined;
+        var out: ?*Passwd = null;
+        if (getpwuid_r(n, &p, &buf, buf.len, &out) != 0) return null;
+        const r = out orelse return null;
+        return std.mem.span(r.name orelse return null);
+    }
+
+    /// The ID of the user or the group `n`, or null.
+    fn id(group: bool, n: [:0]const u8) ?u32 {
+        if (group) {
+            var g: Group = undefined;
+            var out: ?*Group = null;
+            if (getgrnam_r(n.ptr, &g, &buf, buf.len, &out) != 0) return null;
+            return (out orelse return null).gid;
+        }
+        var p: Passwd = undefined;
+        var out: ?*Passwd = null;
+        if (getpwnam_r(n.ptr, &p, &buf, buf.len, &out) != 0) return null;
+        return (out orelse return null).uid;
+    }
+};
 
 /// Field `want` of the first line of the file `db` whose field `at` is
 /// `key`, with `:` between the fields.

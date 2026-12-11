@@ -1,0 +1,1 @@
+- **`file attributes -owner` and `-group` on macOS:** they give the name of each user and group, and take a name, as tclsh does. They read `/etc/passwd` and `/etc/group`, which on macOS do not list the users of the Mac, so the owner showed as a number and a name such as the name of the user was refused. On macOS they ask Directory Services now.
