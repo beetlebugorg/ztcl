@@ -1228,6 +1228,7 @@ sub: interp target PATH ALIAS | Gives the interpreter of the target of an alias.
 == load
 syn: load ?-global? ?-lazy? ?--? FILE ?PACKAGE? ?INTERP?
 does: Loads a C package into an interpreter, in a build with the loader of C packages.
+ex: catch {load {} Unknown} msg; set msg => package "Unknown" isn't loaded statically
 == package
 syn: package SUBCOMMAND ?ARG ...?
 does: Loads packages by name and version, and compares version numbers.
