@@ -249,7 +249,7 @@ const inline_names = [_][]const u8{
     "set",     "incr",   "expr",     "if",       "while",   "for",
     "foreach", "return", "break",    "continue", "lappend", "dict",
     "append",  "lindex", "llength",  "string",   "switch",  "lassign",
-    "lset",    "lmap",   "lreplace", "linsert",
+    "lset",    "lmap",   "lreplace", "linsert",  "info",
 };
 
 /// The read forms of the `access` instruction.
