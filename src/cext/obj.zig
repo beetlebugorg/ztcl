@@ -864,6 +864,15 @@ pub fn Tcl_ListObjIndex(interp: ?*Interp, o: *Obj, index: abi.Size, out: *?*Obj)
     return OK;
 }
 
+/// `Tcl_IsEmpty` of Tcl 9: whether the text of `o` is empty. A list with
+/// no text keeps its form: its length answers.
+pub fn Tcl_IsEmpty(o: *Obj) callconv(.c) c_int {
+    if (o.bytes == null and o.typePtr == &list_type) return @intFromBool(listRep(o).items.items.len == 0);
+    // A number with no text is never empty.
+    if (o.bytes == null and (isInt(o) or o.typePtr == &double_type)) return 0;
+    return @intFromBool(text(o).len == 0);
+}
+
 pub fn Tcl_ListObjLength(interp: ?*Interp, o: *Obj, len: *abi.Size) callconv(.c) c_int {
     const l = toList(interp, o) orelse return ERROR;
     len.* = @intCast(l.items.items.len);

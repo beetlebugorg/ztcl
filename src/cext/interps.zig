@@ -164,8 +164,15 @@ pub fn Tcl_GetCommandFromObj(ip: *Interp, o: *Obj) callconv(.c) ?*Command {
     return Tcl_FindCommand(ip, s.ptr, null, 0);
 }
 
+/// Takes the name that `rename` gave the command `c`, from the ztcl side
+/// when it is in the same program.
+fn followRename(ip: *Interp, c: *Command) void {
+    if (host.follow_rename) |f| f(ip, c);
+}
+
 /// The name of the token in its namespace, as in Tcl.
-pub fn Tcl_GetCommandName(_: *Interp, c: *Command) callconv(.c) [*:0]const u8 {
+pub fn Tcl_GetCommandName(ip: *Interp, c: *Command) callconv(.c) [*:0]const u8 {
+    followRename(ip, c);
     const tail = if (std.mem.lastIndexOf(u8, c.name, "::")) |i| c.name[i + 2 ..] else c.name;
     for (names.items) |*e| {
         if (e.c == c) {
@@ -181,7 +188,8 @@ pub fn Tcl_GetCommandName(_: *Interp, c: *Command) callconv(.c) [*:0]const u8 {
     return z.ptr;
 }
 
-pub fn Tcl_GetCommandFullName(_: *Interp, c: *Command, o: *Obj) callconv(.c) void {
+pub fn Tcl_GetCommandFullName(ip: *Interp, c: *Command, o: *Obj) callconv(.c) void {
+    followRename(ip, c);
     var buf: std.ArrayList(u8) = .empty;
     defer buf.deinit(gpa);
     const full = fullOf(&buf, c.name);

@@ -79,6 +79,9 @@ const StrCmd = struct {
     cd: ?*anyopaque,
     delete: ?DeleteProc,
     delete_data: ?*anyopaque,
+    /// Set by Tcl_SetCommandInfo. At 9, a command of Tcl_CreateCommand
+    /// has an `objProc2` of its own until then (cmdInfo.test).
+    from_info: bool = false,
 };
 
 /// The data of the object function of a command of ztcl: the hidden
@@ -223,14 +226,14 @@ fn infoOf(c: *Command, info: *CmdInfo) void {
     if (c.proc == &objToStr) {
         const sc: *StrCmd = @ptrCast(@alignCast(c.cd.?));
         info.* = .{
-            .is_native_object_proc = 0,
+            .is_native_object_proc = if (abi.version != .@"8.6" and !sc.from_info) 2 else 0,
             .obj_proc = &objToStr,
             .obj_client_data = sc,
             .proc = sc.proc,
             .client_data = sc.cd,
             .delete_proc = sc.delete,
             .delete_data = sc.delete_data,
-            .namespace = null,
+            .namespace = namespaceOf(c),
         };
         return;
     }
@@ -242,8 +245,19 @@ fn infoOf(c: *Command, info: *CmdInfo) void {
         .client_data = c,
         .delete_proc = c.delete,
         .delete_data = c.delete_data,
-        .namespace = null,
+        .namespace = namespaceOf(c),
     };
+}
+
+/// The namespace of the command `c`, from its full name.
+fn namespaceOf(c: *Command) ?*anyopaque {
+    const ns = @import("namespaces.zig");
+    const full = if (std.mem.startsWith(u8, c.name, "::")) c.name[2..] else c.name;
+    const i = std.mem.lastIndexOf(u8, full, "::") orelse return ns.Tcl_GetGlobalNamespace(c.interp);
+    var buf: std.ArrayList(u8) = .empty;
+    defer buf.deinit(gpa);
+    buf.print(gpa, "::{s}\x00", .{full[0..i]}) catch panicText("out of memory");
+    return ns.Tcl_FindNamespace(c.interp, @ptrCast(buf.items.ptr), null, 0);
 }
 
 pub fn Tcl_GetCommandInfo(ip: *Interp, name: [*:0]const u8, info: *CmdInfo) callconv(.c) c_int {
@@ -283,7 +297,7 @@ fn setInfo(c: *Command, info: *const CmdInfo) void {
         // A string function: the object function of the command gives
         // it the words as C strings.
         const sc = old orelse gpa.create(StrCmd) catch panicText("out of memory");
-        sc.* = .{ .proc = info.proc, .cd = info.client_data, .delete = info.delete_proc, .delete_data = info.delete_data };
+        sc.* = .{ .proc = info.proc, .cd = info.client_data, .delete = info.delete_proc, .delete_data = info.delete_data, .from_info = true };
         c.proc = &objToStr;
         c.cd = sc;
         c.delete = &strDelete;
