@@ -1,0 +1,1 @@
+- **File errors and permissions in Tcl 9.1** (ztcl#2282): In Tcl 9.1 mode, an error for a path that exists says `file exists` and sets the code `POSIX EEXIST {file exists}`. `file attributes -permissions` gives `0o472`. `file tildeexpand` names its argument `path` in the usage text. Tcl 8.6 mode stays as before.
