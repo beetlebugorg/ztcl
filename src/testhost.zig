@@ -107,7 +107,7 @@ const Options = struct {
     same: bool = false,
     limit: u64 = default_limit,
     tcl: ?interp_mod.TclVersion = null,
-    allow: u32 = 0,
+    allow: u64 = 0,
     errorcode: ?[]const u8 = null,
     needs: ?[]const u8 = null,
 };

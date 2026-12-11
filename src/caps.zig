@@ -65,7 +65,7 @@ test "caps: the release 9.0" {
 
 /// An optional group of commands. The default interpreter has none.
 /// The embedder turns one on with `Interp.allow`.
-pub const Capability = enum(u32) {
+pub const Capability = enum(u64) {
     package = 1,
     interp = 2,
     clock = 4,
@@ -175,8 +175,8 @@ pub const Capability = enum(u32) {
     mic = 2147483648,
 
     /// The bits of a list of names such as "package,interp".
-    pub fn parse(text: []const u8) ?u32 {
-        var bits: u32 = 0;
+    pub fn parse(text: []const u8) ?u64 {
+        var bits: u64 = 0;
         var iter = std.mem.tokenizeScalar(u8, text, ',');
         while (iter.next()) |w| {
             const c = std.meta.stringToEnum(Capability, w) orelse return null;
@@ -185,5 +185,27 @@ pub const Capability = enum(u32) {
         return bits;
     }
 };
+
+test "each capability keeps its bit in the set of 64 bits" {
+    // The bits of the 32 capabilities of the set of 32 bits (ztcl#2186):
+    // a store, a message of an isolated thread, and a mask of an
+    // embedder keep their meaning.
+    const want = [_]struct { []const u8, u64 }{
+        .{ "package", 1 },          .{ "interp", 2 },        .{ "clock", 4 },              .{ "channels", 8 },
+        .{ "file", 16 },            .{ "event", 32 },        .{ "socket", 64 },            .{ "exec", 128 },
+        .{ "random", 256 },         .{ "env", 512 },         .{ "sqlite", 1024 },          .{ "thread", 2048 },
+        .{ "embedded", 4096 },      .{ "launch", 8192 },     .{ "registry", 16384 },       .{ "notify", 32768 },
+        .{ "keychain", 65536 },     .{ "defaults", 131072 }, .{ "vm", 262144 },            .{ "cext", 524288 },
+        .{ "credential", 1 << 20 }, .{ "meter", 1 << 21 },   .{ "vm_downgrade", 1 << 22 }, .{ "location", 1 << 23 },
+        .{ "sensors", 1 << 24 },    .{ "audio", 1 << 25 },   .{ "device", 1 << 26 },       .{ "tui", 1 << 27 },
+        .{ "sysinfo", 1 << 28 },    .{ "signal", 1 << 29 },  .{ "gpu", 1 << 30 },          .{ "mic", 1 << 31 },
+    };
+    for (want) |w| {
+        const c = std.meta.stringToEnum(Capability, w[0]).?;
+        try std.testing.expectEqual(w[1], @backingInt(c));
+        try std.testing.expectEqual(w[1], Capability.parse(w[0]).?);
+    }
+    try std.testing.expectEqual(@as(u64, 1 | (1 << 31)), Capability.parse("package,mic").?);
+}
 
 pub const ReturnCode = enum(u32) { ok = 0, @"error" = 1, @"return" = 2, @"break" = 3, @"continue" = 4, _ };

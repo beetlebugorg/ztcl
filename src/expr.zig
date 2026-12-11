@@ -1359,7 +1359,7 @@ test "minF, maxF, and clamp give a fixed result for zeros and NaN" {
 
 test "rand() takes a seed from the system only with the capability random (#2116)" {
     const first = struct {
-        fn of(caps: u32, script: []const u8) !f64 {
+        fn of(caps: u64, script: []const u8) !f64 {
             var it: Interp = undefined;
             try it.init(std.testing.allocator);
             defer it.deinit();

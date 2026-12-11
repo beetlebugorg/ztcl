@@ -36,7 +36,7 @@ const setup = "package require ztcl::wasm\n" ++
     "set m [ztcl::wasm new [binary decode hex " ++ test_mod ++ "]]\n" ++
     "set w [ztcl::wasm instantiate $m -imports {env {cb cb}}]\n";
 
-fn run(script: []const u8, caps: u32, mem_limit: usize) ![]const u8 {
+fn run(script: []const u8, caps: u64, mem_limit: usize) ![]const u8 {
     var it: tcl.Interp = undefined;
     try it.init(std.testing.allocator);
     defer it.deinit();
@@ -56,7 +56,7 @@ fn expect(script: []const u8, want: []const u8) !void {
     return expectCaps(script, want, 0);
 }
 
-fn expectCaps(script: []const u8, want: []const u8, caps: u32) !void {
+fn expectCaps(script: []const u8, want: []const u8, caps: u64) !void {
     const got = try run(script, caps, 64 << 20);
     defer std.testing.allocator.free(got);
     std.testing.expectEqualStrings(want, got) catch |e| {

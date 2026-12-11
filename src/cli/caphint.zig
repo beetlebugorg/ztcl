@@ -51,8 +51,8 @@ pub fn packageOf(msg: []const u8) ?[]const u8 {
 
 /// The capabilities that register the command `name`, as bits, in a new
 /// interpreter for each capability.
-pub fn capabilitiesOf(gpa: std.mem.Allocator, name: []const u8) u32 {
-    var bits: u32 = 0;
+pub fn capabilitiesOf(gpa: std.mem.Allocator, name: []const u8) u64 {
+    var bits: u64 = 0;
     inline for (@typeInfo(Capability).@"enum".field_values) |v| {
         var it: tcl.Interp = undefined;
         if (it.init(gpa)) |_| {
@@ -88,7 +88,7 @@ pub fn hint(a: std.mem.Allocator, gpa: std.mem.Allocator, msg: []const u8) !?[]u
 /// The line of the hint for a library package of this build that the
 /// full capability `package` adds, or null. `capabilities` is the set of
 /// the interpreter that gave the error.
-pub fn packageHint(a: std.mem.Allocator, msg: []const u8, capabilities: u32) !?[]u8 {
+pub fn packageHint(a: std.mem.Allocator, msg: []const u8, capabilities: u64) !?[]u8 {
     if (capabilities & @backingInt(Capability.package) != 0) return null;
     const name = packageOf(msg) orelse return null;
     for (tcllib.table) |lib| {

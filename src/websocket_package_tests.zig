@@ -22,7 +22,7 @@ fn sleep(_: ?*anyopaque, micros: i64) void {
     tcl.proc.sleepMs(@intCast(@max(1, @divFloor(micros, 1000))));
 }
 
-fn setup(it: *tcl.Interp, caps: u32) !void {
+fn setup(it: *tcl.Interp, caps: u64) !void {
     try it.init(std.testing.allocator);
     errdefer it.deinit();
     try it.allow(caps);

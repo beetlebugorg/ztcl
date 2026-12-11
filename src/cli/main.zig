@@ -2114,7 +2114,7 @@ fn topWhy(e: anyerror) []const u8 {
 /// the clock and the event loop, the channels of stdio with `channels`,
 /// and the files of the host with `file` or `channels` unless a root
 /// folder came first.
-fn allowCaps(it: *tcl.Interp, h: *const Host, bits: u32, root: ?[]const u8) !void {
+fn allowCaps(it: *tcl.Interp, h: *const Host, bits: u64, root: ?[]const u8) !void {
     it.clock_host = h.clock;
     it.event_host = h.event;
     // A write to a closed pipe or socket is an error of the script. It
@@ -2224,7 +2224,7 @@ fn grantLines(it: *tcl.Interp, h: *const Host, out: *Io.Writer, a: std.mem.Alloc
 }
 
 /// Turns on the capabilities `need` and the root folder of the script.
-fn grantNow(it: *tcl.Interp, h: *const Host, need: u32, root: *?[]const u8, want_root: ?[]const u8) !void {
+fn grantNow(it: *tcl.Interp, h: *const Host, need: u64, root: *?[]const u8, want_root: ?[]const u8) !void {
     if (need != 0) try allowCaps(it, h, need, root.* orelse want_root);
     if (want_root) |r| {
         tcl.fsroot.setRoot(it, r) catch {
