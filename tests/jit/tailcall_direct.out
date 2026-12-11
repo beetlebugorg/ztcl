@@ -13,3 +13,9 @@ b got
 after
 T
 b got 
+boom
+    while executing
+"error boom"
+    (procedure "q" line 1)
+    invoked from within
+"q"
