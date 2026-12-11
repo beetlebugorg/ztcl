@@ -412,11 +412,11 @@ pub const Table = struct {
     /// The bytes of a character with no code in the table.
     fallback: u16 = '?',
 
-    fn toChar(t: *const Table, hi: u8, lo: u8) u16 {
+    pub fn toChar(t: *const Table, hi: u8, lo: u8) u16 {
         return if (t.to[hi]) |p| p[lo] else 0;
     }
 
-    fn fromChar(t: *const Table, cp: u21) u16 {
+    pub fn fromChar(t: *const Table, cp: u21) u16 {
         if (cp > 0xffff) return 0;
         return if (t.from[cp >> 8]) |p| p[cp & 0xff] else 0;
     }
@@ -682,7 +682,7 @@ fn latinTable(a: std.mem.Allocator, ascii: bool) !*const Table {
 }
 
 /// The table of sub-encoding `k`. It loads the table on first use.
-fn subTable(it: *Interp, x: *Escape, k: usize) Error!*const Table {
+pub fn subTable(it: *Interp, x: *Escape, k: usize) Error!*const Table {
     const s = &x.subs[k];
     if (s.table) |t| return t;
     if (eql(s.name, "ascii") or eql(s.name, "iso8859-1")) {

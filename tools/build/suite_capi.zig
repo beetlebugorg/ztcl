@@ -35,6 +35,7 @@ pub fn register(it: *Interp) !void {
     try it.register("testgetindexfromobjstruct", cmdIndexFromObjStruct);
     try it.register("testparseargs", cmdParseArgs);
     try it.register("testdstring", cmdDString);
+    try it.register("testencoding", cmdEncoding);
 }
 
 /// The text of `v` in C, with a NUL after it. The caller frees it.
@@ -361,4 +362,139 @@ fn cmdDString(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
         O.Tcl_DStringSetLength(ds, @intCast(try it.int(argv[2])));
     } else return it.fail("bad option \"{s}\": must be append, element, end, free, get, gresult, length, result, start, toobj, or trunc", .{op});
     return Value.empty;
+}
+
+/// The bytes of a byte string `v`. The caller frees them.
+fn bytesOf(it: *Interp, v: Value) Error![]u8 {
+    const sh = try lt.cext.shadowOf(it);
+    const o = try lt.cext.toObj(it, v);
+    lt.obj.incr(o);
+    defer lt.obj.decr(o);
+    var n: lt.abi.Size = 0;
+    const p = lt.obj.Tcl_GetBytesFromObj(&sh.core, o, &n) orelse {
+        _ = try finish(it, sh, 1);
+        unreachable;
+    };
+    return lt.cext.gpa.dupe(u8, p[0..@intCast(n)]);
+}
+
+const enc_flags = [_]struct { []const u8, c_int }{
+    .{ "start", 0x01 },         .{ "end", 0x02 },          .{ "stoponerror", 0x04 },
+    .{ "noterminate", 0x08 },   .{ "charlimit", 0x10 },    .{ "tcl8", 0x01000000 },
+    .{ "strict", 0x02000000 },  .{ "replace", 0x03000000 },
+};
+
+/// `testencoding CMD ENC SRC FLAGS STATE DSTLEN ?options?`: one call of
+/// Tcl_ExternalToUtf or Tcl_UtfToExternal (or their Ex forms) with a
+/// destination of DSTLEN bytes filled with FF. The options are
+/// `-srcreadvar`, `-dstwrotevar`, `-dstcharsvar` (also the limit of
+/// characters in), `-prefix` and `-prefixlen` (the source starts with
+/// PREFIXLEN bytes of copies of PREFIX). The result is the status, the
+/// state, and the destination buffer.
+fn cmdEncoding(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
+    const usage = "testencoding Tcl_ExternalToUtf|Tcl_UtfToExternal|Tcl_ExternalToUtfEx|Tcl_UtfToExternalEx ENCODING SRC FLAGS STATE DSTLEN ?options?";
+    const sh = try lt.cext.shadowOf(it);
+    const op = if (argv.len > 1) try it.str(argv[1]) else return it.wrongArgs(usage);
+    if (std.mem.eql(u8, op, "nullength")) {
+        if (argv.len != 3) return it.wrongArgs("testencoding nullength encoding");
+        const n = try cText(it, argv[2]);
+        defer lt.cext.gpa.free(n);
+        const e = lt.encoding.Tcl_GetEncoding(&sh.core, n.ptr) orelse return finish(it, sh, 1);
+        defer lt.encoding.Tcl_FreeEncoding(e);
+        return .{ .int = @intCast(lt.encoding.nullLength(e)) };
+    }
+    if (std.mem.eql(u8, op, "Tcl_GetEncodingNameFromEnvironment") or std.mem.eql(u8, op, "Tcl_GetEncodingNameForUser")) {
+        var ds: lt.obj.DString = undefined;
+        const p = if (op.len == "Tcl_GetEncodingNameForUser".len) lt.encoding.Tcl_GetEncodingNameForUser(&ds) else lt.encoding.Tcl_GetEncodingNameFromEnvironment(&ds);
+        defer lt.obj.Tcl_DStringFree(&ds);
+        return .{ .str = try it.alloc().dupe(u8, std.mem.span(p)) };
+    }
+    if (std.mem.eql(u8, op, "create") or std.mem.eql(u8, op, "delete"))
+        return it.fail("testencoding {s}: the encoding command of ztcl does not use the encodings of the C API", .{op});
+    if (argv.len < 7 or argv.len % 2 == 0) return it.wrongArgs(usage);
+    const to = if (std.mem.eql(u8, op, "Tcl_ExternalToUtf") or std.mem.eql(u8, op, "Tcl_ExternalToUtfEx"))
+        true
+    else if (std.mem.eql(u8, op, "Tcl_UtfToExternal") or std.mem.eql(u8, op, "Tcl_UtfToExternalEx"))
+        false
+    else
+        return it.fail("bad command \"{s}\"", .{op});
+    const name = try cText(it, argv[2]);
+    defer lt.cext.gpa.free(name);
+    const h = lt.encoding.Tcl_GetEncoding(&sh.core, name.ptr) orelse return finish(it, sh, 1);
+    defer lt.encoding.Tcl_FreeEncoding(h);
+    var flags: c_int = 0;
+    for (argv[4].asList(it.alloc()) catch return it.listError(argv[4])) |f| {
+        const fs = try it.str(f);
+        for (enc_flags) |e| {
+            if (std.mem.eql(u8, e[0], fs)) {
+                flags |= e[1];
+                break;
+            }
+        } else return it.fail("bad flag \"{s}\"", .{fs});
+    }
+    const state_word = try it.str(argv[5]);
+    var state: ?*anyopaque = null;
+    const has_state = state_word.len > 0;
+    if (has_state) state = @ptrFromInt(@as(usize, @intCast(try it.int(argv[5]))));
+    const dst_len: usize = @intCast(@max(try it.int(argv[6]), 0));
+    var read_var: ?[]const u8 = null;
+    var wrote_var: ?[]const u8 = null;
+    var chars_var: ?[]const u8 = null;
+    var prefix: []const u8 = "";
+    var prefix_len: usize = 0;
+    var k: usize = 7;
+    while (k < argv.len) : (k += 2) {
+        const opt = try it.str(argv[k]);
+        if (std.mem.eql(u8, opt, "-srcreadvar")) read_var = try it.str(argv[k + 1]) //
+        else if (std.mem.eql(u8, opt, "-dstwrotevar")) wrote_var = try it.str(argv[k + 1]) //
+        else if (std.mem.eql(u8, opt, "-dstcharsvar")) chars_var = try it.str(argv[k + 1]) //
+        else if (std.mem.eql(u8, opt, "-prefix")) prefix = try it.str(argv[k + 1]) //
+        else if (std.mem.eql(u8, opt, "-prefixlen")) prefix_len = @intCast(@max(try it.int(argv[k + 1]), 0)) //
+        else return it.fail("bad option \"{s}\"", .{opt});
+    }
+    const in = try bytesOf(it, argv[3]);
+    defer lt.cext.gpa.free(in);
+    var src: std.ArrayList(u8) = .empty;
+    defer src.deinit(lt.cext.gpa);
+    if (prefix_len > 0) {
+        const pv: Value = .{ .str = prefix };
+        const pb = try bytesOf(it, pv);
+        defer lt.cext.gpa.free(pb);
+        if (pb.len > 0) {
+            var n: usize = 0;
+            while (n + pb.len <= prefix_len) : (n += pb.len) try src.appendSlice(lt.cext.gpa, pb);
+        }
+    }
+    try src.appendSlice(lt.cext.gpa, in);
+    const dst = try lt.cext.gpa.alloc(u8, dst_len);
+    defer lt.cext.gpa.free(dst);
+    @memset(dst, 0xFF);
+    var r: c_int = 0;
+    var w: c_int = 0;
+    var c: c_int = 0;
+    if (chars_var) |v| {
+        if (it.getVar(v)) |x| c = @intCast(try it.int(x)) else |_| {}
+    }
+    const conv = if (to) &lt.encoding.Tcl_ExternalToUtf else &lt.encoding.Tcl_UtfToExternal;
+    const rc = conv(&sh.core, h, src.items.ptr, @intCast(src.items.len), flags, if (has_state) &state else null, dst.ptr, @intCast(dst_len), &r, &w, &c);
+    if (read_var) |v| try it.setVar(v, .{ .int = r });
+    if (wrote_var) |v| try it.setVar(v, .{ .int = w });
+    if (chars_var) |v| try it.setVar(v, .{ .int = c });
+    const status: []const u8 = switch (rc) {
+        0 => "ok",
+        -1 => "multibyte",
+        -2 => "syntax",
+        -3 => "unknown",
+        -4 => "nospace",
+        else => "?",
+    };
+    const bo = lt.obj.Tcl_NewByteArrayObj(dst.ptr, @intCast(dst_len));
+    lt.obj.incr(bo);
+    defer lt.obj.decr(bo);
+    const items = [_]Value{
+        .{ .str = status },
+        if (has_state) .{ .int = @intCast(@intFromPtr(state)) } else .{ .str = "" },
+        try lt.cext.fromObj(it, bo),
+    };
+    return tcl.value.newList(it.alloc(), &items);
 }
