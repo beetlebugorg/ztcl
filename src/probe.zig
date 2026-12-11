@@ -676,6 +676,8 @@ pub const Saved = struct {
     last_info: Value,
     pending_during: ?Value,
     tail_words: ?[]const Value,
+    tail_ns: []const u8,
+    tail_name: Value,
 
     pub fn take(it: *Interp) Saved {
         const sv: Saved = .{
@@ -695,6 +697,8 @@ pub const Saved = struct {
             .last_info = it.last_info,
             .pending_during = it.pending_during,
             .tail_words = it.tail_words,
+            .tail_ns = it.tail_ns,
+            .tail_name = it.tail_name,
         };
         it.in_error = false;
         it.error_info = .empty;
@@ -720,6 +724,8 @@ pub const Saved = struct {
         it.last_info = sv.last_info;
         it.pending_during = sv.pending_during;
         it.tail_words = sv.tail_words;
+        it.tail_ns = sv.tail_ns;
+        it.tail_name = sv.tail_name;
     }
 };
 
