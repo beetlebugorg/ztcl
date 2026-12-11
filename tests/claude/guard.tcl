@@ -1,0 +1,52 @@
+# Copyright (c) 2026 Jeremy Collins
+# SPDX-License-Identifier: BSD-2-Clause
+#
+# Tests of the hook tools/claude/guard.tcl: each case gives it the JSON of
+# a Bash call, as Claude Code does, and checks that it denies the call or
+# lets it go. A long command puts the number and the booleans of the input
+# far from its start, where the JSON reader once stopped with an error,
+# and the hook then let each call go.
+#
+# Use: ztcl --allow file,channels,exec --tclsh tests/claude/guard.tcl ZTCL
+
+set ztcl [lindex $argv 0]
+set guard [file join [file dirname [file dirname [file dirname [file normalize [info script]]]]] tools claude guard.tcl]
+
+proc jstr {s} {
+    return "\"[string map [list \\ \\\\ \" \\\" \n \\n] $s]\""
+}
+
+# The answer of the hook to a Bash call with the command `cmd`: deny, or
+# allow when it prints nothing.
+proc verdict {cmd} {
+    set json "{\"session_id\": \"s\", \"tool_name\": \"Bash\", \"tool_input\": {\"command\": [jstr $cmd], \"description\": \"d\", \"timeout\": 1800000, \"run_in_background\": false, \"dangerouslyDisableSandbox\": null}, \"cwd\": \"/tmp\", \"n\": -1.5e3}"
+    set out [exec $::ztcl --allow file,channels,exec,env --tclsh $::guard pre-bash << $json]
+    if {$out eq ""} {return allow}
+    if {[string match {*"permissionDecision": "deny"*} $out]} {return deny}
+    return "other: $out"
+}
+
+set long [string repeat "x" 4000]
+set fails 0
+foreach {name cmd want} [list \
+    "a short command" "ls" allow \
+    "a long command" "echo $long" allow \
+    "a push of a branch" "git push -u origin fix-1 # $long" allow \
+    "a push to main" "git push origin main # $long" deny \
+    "a force push" "git push --force origin fix-1 # $long" deny \
+    "a force push with a lease" "git push --force-with-lease origin fix-1 # $long" allow \
+    "a merge by squash" "gh pr merge 5 --squash # $long" deny \
+    "a merge by rebase" "gh pr merge 5 --rebase # $long" allow \
+    "attribution in a commit" "git commit -m \"x\n\nCo-Authored-By: a\" # $long" deny \
+    "an issue outside the org" "gh issue create -R other/repo -t x # $long" deny \
+] {
+    if {[catch {verdict $cmd} got]} {set got "error: $got"}
+    if {$got eq $want} {
+        puts "ok   $name"
+    } else {
+        puts "FAIL $name: want $want, got [string range $got 0 200]"
+        incr fails
+    }
+}
+puts "guard: [expr {10 - $fails}] ok, $fails failed"
+exit [expr {$fails > 0}]

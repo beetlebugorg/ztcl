@@ -29,6 +29,13 @@ check copyright core {
     sh [shellQuote [runner]] --allow file,channels,exec --tclsh tools/copyright.tcl
 }
 
+# The hook of Claude Code (tools/claude/guard.tcl) denies the calls that
+# break a rule and lets the others go, also with a long command.
+check guard core {
+    set exe [runner]
+    sh [shellQuote $exe] --allow file,channels,exec --tclsh tests/claude/guard.tcl [shellQuote $exe]
+}
+
 # The unit tests of the `ztcl` program.
 check unit core {
     zigTests [zig build test --summary all]
