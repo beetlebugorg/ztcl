@@ -259,7 +259,7 @@ pub const Service = struct {
         // the heap of its root.
         try w.print(",\"gcs\":{d}", .{@atomicLoad(u64, &it.heap.collections, .monotonic)});
         try w.writeAll(",\"caps\":[");
-        const bits = @atomicLoad(u32, &it.capabilities, .monotonic);
+        const bits = @atomicLoad(u64, &it.capabilities, .monotonic);
         var first = true;
         const info = @typeInfo(caps.Capability).@"enum";
         inline for (info.field_names, info.field_values) |cap, val| {

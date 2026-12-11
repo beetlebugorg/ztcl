@@ -570,7 +570,7 @@ pub const Bridge = struct {
     runner: ?[]const u8,
     spawner: ?Spawner,
     hosts: u8,
-    caps: u32,
+    caps: u64,
     /// The root folder of the creator and its current folder, or host
     /// mode, for the jail of the child.
     root: []const u8 = "",
@@ -1094,7 +1094,7 @@ fn sendStart(b: *Bridge, st: anytype) bool {
     var o: Out = .{ .a = a };
     defer o.deinit();
     o.int(u64, b.w.id) catch return false;
-    o.int(u32, st.caps) catch return false;
+    o.int(u64, st.caps) catch return false;
     o.int(u64, st.compute_limit) catch return false;
     o.int(u64, st.mem_limit) catch return false;
     o.list.append(a, b.hosts) catch return false;
@@ -1517,7 +1517,7 @@ fn childEnd(c: *Child) void {
 
 const StartIn = struct {
     id: u64,
-    caps: u32,
+    caps: u64,
     compute: u64,
     mem: u64,
     hosts: u8,
@@ -1537,7 +1537,7 @@ fn readStart(payload: []const u8) iso.Error!StartIn {
     var r: iso.Reader = .{ .b = payload };
     const s: StartIn = .{
         .id = try r.int(u64),
-        .caps = try r.int(u32),
+        .caps = try r.int(u64),
         .compute = try r.int(u64),
         .mem = try r.int(u64),
         .hosts = (try r.take(1))[0],
@@ -1728,7 +1728,7 @@ pub fn childMain(a: Allocator, t: iso.Transport, hosts: Hosts) u8 {
 /// The capabilities of a thread in the unikernel: `thread`, whose calls
 /// go to the parent, child interps, and the clock and the event loop of
 /// `uk/hosts.zig`.
-pub const uk_caps: u32 = @backingInt(interp.Capability.thread) | @backingInt(interp.Capability.interp) |
+pub const uk_caps: u64 = @backingInt(interp.Capability.thread) | @backingInt(interp.Capability.interp) |
     @backingInt(interp.Capability.clock) | @backingInt(interp.Capability.event);
 
 /// The bootstrap secret of the command line of the guest.
@@ -1792,7 +1792,8 @@ test "START gives the jit byte after files" {
         var o: Out = .{ .a = a };
         defer o.deinit();
         try o.int(u64, 7);
-        try o.int(u32, 0);
+        // The capabilities are 64 bits: a bit past 31 crosses.
+        try o.int(u64, 1 << 40 | 1);
         try o.int(u64, 100);
         try o.int(u64, 1 << 20);
         try o.list.append(a, 0);
@@ -1800,6 +1801,7 @@ test "START gives the jit byte after files" {
         try startTail(&o, "/root", "src", 1, on, &.{ "/a", "/tmp/b" });
         const st = try readStart(o.list.items);
         try std.testing.expectEqual(@as(u64, 7), st.id);
+        try std.testing.expectEqual(@as(u64, 1 << 40 | 1), st.caps);
         try std.testing.expectEqualStrings("/root", st.root);
         try std.testing.expectEqualStrings("src", st.cwd);
         try std.testing.expectEqual(@as(u8, 1), st.files);

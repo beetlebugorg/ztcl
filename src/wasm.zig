@@ -815,7 +815,7 @@ else
 /// build with one shared memory, `event`. Gives 0 on success, 1 when
 /// the memory ends, and 2 for another bit.
 fn ztcl_allow(h: *Handle, bits: u32) callconv(.c) i32 {
-    var ok: u32 = 0;
+    var ok: u64 = 0;
     for (web_caps) |c| ok |= @backingInt(c);
     if (bits & ~ok != 0) return 2;
     if (shared) {

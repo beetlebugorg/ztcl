@@ -42,7 +42,7 @@ const setup = "package require ztcl::wasm::host\n" ++
     "proc put {at bytes} { ztcl::wasm memory $::w write $at $bytes; string length $bytes }\n" ++
     "proc err {} { set n [ztcl::wasm call $::w last_error 60000 1000]; ztcl::wasm memory $::w string 60000 [expr {min($n, 1000)}] }\n";
 
-fn run(script: []const u8, caps: u32) ![]const u8 {
+fn run(script: []const u8, caps: u64) ![]const u8 {
     var it: tcl.Interp = undefined;
     try it.init(std.testing.allocator);
     defer it.deinit();
@@ -57,7 +57,7 @@ fn run(script: []const u8, caps: u32) ![]const u8 {
     return std.testing.allocator.dupe(u8, out);
 }
 
-fn expectCaps(script: []const u8, want: []const u8, caps: u32) !void {
+fn expectCaps(script: []const u8, want: []const u8, caps: u64) !void {
     const got = try run(script, caps);
     defer std.testing.allocator.free(got);
     std.testing.expectEqualStrings(want, got) catch |e| {

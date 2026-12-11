@@ -516,7 +516,7 @@ pub const Worker = struct {
 
 /// What a new thread gets from its creator.
 const Start = struct {
-    caps: u32,
+    caps: u64,
     tcl: interp.TclVersion,
     compute_limit: u64,
     mem_limit: usize,
@@ -908,7 +908,7 @@ pub const Opts = struct {
     write: []const []const u8 = &.{},
     /// `-caps`: the capabilities of the thread, a subset of the bits of
     /// its creator, or null for all of them.
-    caps: ?u32 = null,
+    caps: ?u64 = null,
     /// `-meter`: the meter of the thread. The caller holds a reference
     /// for the call.
     meter: ?*meter_mod.Meter = null,

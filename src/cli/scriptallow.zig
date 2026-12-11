@@ -32,7 +32,7 @@ const Capability = @import("../caps.zig").Capability;
 /// The capabilities and the root folder of the lines of a script.
 pub const Request = struct {
     /// The bits of `Capability`.
-    allow: u32 = 0,
+    allow: u64 = 0,
     /// The folder of `#: root`, as the line has it.
     root: ?[]const u8 = null,
 };
@@ -120,7 +120,7 @@ fn oddBackslashes(t: []const u8) bool {
 
 /// The names of the bits of `bits`, in the order of `Capability`, with
 /// `sep` between them.
-pub fn names(a: std.mem.Allocator, bits: u32, sep: []const u8) ![]const u8 {
+pub fn names(a: std.mem.Allocator, bits: u64, sep: []const u8) ![]const u8 {
     var out: std.ArrayList(u8) = .empty;
     inline for (@typeInfo(Capability).@"enum".field_names, @typeInfo(Capability).@"enum".field_values) |f_name, f_value| {
         if (bits & f_value != 0) {
@@ -140,7 +140,7 @@ fn fullPower(c: Capability) bool {
 
 /// `bits` with the capabilities that they include: `exec` includes `env`
 /// (ztcl#1179), as `Interp.allowCommands` gives it.
-pub fn withIncluded(bits: u32) u32 {
+pub fn withIncluded(bits: u64) u64 {
     if (bits & @backingInt(Capability.exec) == 0) return bits;
     return bits | @backingInt(Capability.env);
 }
@@ -216,7 +216,7 @@ pub const Files = struct {
 
 /// The question for `script`: a line for each capability of `bits`, and
 /// one for the root folder.
-pub fn question(w: *std.Io.Writer, script: []const u8, bits: u32, files: Files) !void {
+pub fn question(w: *std.Io.Writer, script: []const u8, bits: u64, files: Files) !void {
     try clean(w, script);
     try w.writeAll(" requests these capabilities:\n");
     inline for (@typeInfo(Capability).@"enum".field_names, @typeInfo(Capability).@"enum".field_values) |f_name, f_value| {
@@ -296,7 +296,7 @@ pub fn storable(text: []const u8) bool {
 /// commas, and the root folder or `host`. The confinement must be the
 /// same. A line with another count of fields or a control character in
 /// a field counts for no file.
-pub fn stored(store: []const u8, key: []const u8, bits: u32, confine: []const u8) bool {
+pub fn stored(store: []const u8, key: []const u8, bits: u64, confine: []const u8) bool {
     if (!storable(confine)) return false;
     var lines = std.mem.splitScalar(u8, store, '\n');
     while (lines.next()) |line| {
@@ -319,7 +319,7 @@ pub fn stored(store: []const u8, key: []const u8, bits: u32, confine: []const u8
 
 /// The line of the store for the file of hash `key`: the capabilities
 /// that the question showed, and the confinement.
-pub fn storeLine(a: std.mem.Allocator, key: []const u8, bits: u32, confine: []const u8) ![]const u8 {
+pub fn storeLine(a: std.mem.Allocator, key: []const u8, bits: u64, confine: []const u8) ![]const u8 {
     return std.fmt.allocPrint(a, "{s}\t{s}\t{s}\n", .{ key, try names(a, bits, ","), confine });
 }
 
@@ -332,7 +332,7 @@ pub fn projectKey(folder: []const u8) [64]u8 {
 
 /// The stored answer "always" of a project: its capabilities, and the
 /// hash of the code that it was given for.
-pub const ProjectAnswer = struct { have: u32, code: []const u8 };
+pub const ProjectAnswer = struct { have: u64, code: []const u8 };
 
 /// The fields of a line of a project in the store:
 /// `KEY<TAB>NAMES<TAB>CONFINEMENT<TAB>CODE`. A line of a script has
@@ -367,7 +367,7 @@ pub fn projectStored(store: []const u8, key: []const u8, confine: []const u8) ?P
 /// lines of other files and projects stay, each line of this project
 /// goes, and a line of `bits` for the code `code` comes at the end. With
 /// no bits, the project has no line.
-pub fn projectStore(a: std.mem.Allocator, store: []const u8, key: []const u8, bits: u32, confine: []const u8, code: []const u8) ![]const u8 {
+pub fn projectStore(a: std.mem.Allocator, store: []const u8, key: []const u8, bits: u64, confine: []const u8, code: []const u8) ![]const u8 {
     var w: std.Io.Writer.Allocating = .init(a);
     var lines = std.mem.splitScalar(u8, store, '\n');
     while (lines.next()) |line| {

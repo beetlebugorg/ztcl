@@ -375,7 +375,7 @@ test "isolate on Linux: a process thread starts with clock, channels, and socket
     const thr = @backingInt(C.thread);
     const file = @backingInt(C.file);
     const clock = @backingInt(C.clock);
-    const Case = struct { caps: u32, host: bool };
+    const Case = struct { caps: u64, host: bool };
     // With host files the Landlock ruleset handles no file right, so a
     // rule for the zone data or the resolver files must not go in.
     const cases = [_]Case{

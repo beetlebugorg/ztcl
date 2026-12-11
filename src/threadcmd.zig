@@ -46,7 +46,7 @@ fn cmdCreate(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
     var write: []const []const u8 = &.{};
     // prepare() copies the paths, so the list lives only for this call.
     defer if (write.len > 0) it.alloc().free(write);
-    var caps: ?u32 = null;
+    var caps: ?u64 = null;
     var meter_name: ?[]const u8 = null;
     var compute: ?u64 = null;
     var memory: ?usize = null;
@@ -138,10 +138,10 @@ fn cmdCreate(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
 
 /// The bits of a list of capability names for `-caps`. Each one must be
 /// a capability of the creator.
-fn capsOf(it: *Interp, v: Value) Error!u32 {
+fn capsOf(it: *Interp, v: Value) Error!u64 {
     var root = it;
     while (root.parent) |p| root = p;
-    var bits: u32 = 0;
+    var bits: u64 = 0;
     for (try it.list(v)) |w| {
         const name = try it.str(w);
         const c = std.meta.stringToEnum(interp.Capability, name) orelse return it.failCode("THREAD CAPS", "unknown capability \"{s}\"", .{name});

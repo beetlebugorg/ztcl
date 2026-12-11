@@ -33,7 +33,7 @@ pub const Module = struct {
     version: []const u8,
     aliases: []const Alias = &.{},
     /// The bits of `interp.Capability` that the module needs.
-    needs: u32 = 0,
+    needs: u64 = 0,
     /// Registers the native commands.
     install: ?*const fn (it: *Interp) Error!void = null,
     /// The Tcl code of the module, or empty.

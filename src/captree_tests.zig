@@ -38,7 +38,7 @@ const Command = tcl.interp.Command;
 /// tree grows.
 const pool = [_]Cap{ .package, .clock, .channels, .file, .event, .socket, .exec, .random, .env, .meter, .embedded };
 
-const Table = std.AutoHashMapUnmanaged(usize, u32);
+const Table = std.AutoHashMapUnmanaged(usize, u64);
 
 fn fnKey(c: *const Command) ?usize {
     return switch (c.impl) {
@@ -79,7 +79,7 @@ fn buildTable(a: std.mem.Allocator) !Table {
     return t;
 }
 
-fn reach(x: *const Interp) u32 {
+fn reach(x: *const Interp) u64 {
     return x.capabilities | x.hidden_caps;
 }
 
@@ -93,7 +93,7 @@ const Fail = error{CapabilityLeak};
 
 /// Checks that the command `c` of `x` needs no capability beyond `top`,
 /// the reach of the parent of `x`.
-fn checkCommand(t: *const Table, x: *Interp, name: []const u8, c: *const Command, top: u32) Fail!void {
+fn checkCommand(t: *const Table, x: *Interp, name: []const u8, c: *const Command, top: u64) Fail!void {
     if (c.needs & ~top != 0) {
         std.debug.print("{s}: needs {x}, parent reach {x}\n", .{ name, c.needs, top });
         return error.CapabilityLeak;
@@ -154,7 +154,7 @@ pub fn round(a: std.mem.Allocator, t: *const Table, seed: u64, steps: usize) !vo
     var it: Interp = undefined;
     try it.init(a);
     defer it.deinit();
-    var caps: u32 = @backingInt(Cap.interp);
+    var caps: u64 = @backingInt(Cap.interp);
     for (pool) |c| if (r.boolean()) {
         caps |= @backingInt(c);
     };
