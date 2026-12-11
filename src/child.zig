@@ -1055,10 +1055,38 @@ fn common(it: *Interp, target: *Interp, sub: []const u8, args: []const Value, wh
         return try exposeCmd(it, target, n, as);
     }
     if (eql(sub, "invokehidden")) return try invokeHidden(it, target, args, who);
+    // Tcl 9.1 `interp set`: reads or writes a variable in the current frame
+    // of the target (Tcl_InterpObjCmd and ChildObjCmd in generic/tclInterp.c).
+    if (it.tcl9() and eql(sub, "set")) {
+        if (args.len < 1 or args.len > 2) return usage(it, who, sub, "varName ?value?");
+        const a = target.alloc();
+        var words: [3]Value = .{ .{ .str = "set" }, .{ .str = try a.dupe(u8, try it.str(args[0])) }, undefined };
+        if (args.len == 2) words[2] = .{ .str = try a.dupe(u8, try it.str(args[1])) };
+        if (target == it) return try it.callWords(words[0 .. args.len + 1]);
+        const s = enter(it, target);
+        const r = target.callWords(words[0 .. args.len + 1]);
+        // `set` runs no script, so the child has no errorInfo to carry.
+        const out = if (r) |v| carry(target, it, v) else |e| blk: {
+            if (e != error.TclError) break :blk passErrorAfter(it, target, e);
+            it.result = carry(target, it, target.result) catch return error.OutOfMemory;
+            it.error_code = carry(target, it, target.error_code) catch return error.OutOfMemory;
+            it.in_error = true;
+            it.error_info = .empty;
+            it.error_info.appendSlice(it.alloc(), it.result.str) catch return error.OutOfMemory;
+            break :blk e;
+        };
+        leave(it, target, s);
+        return @as(?Value, try out);
+    }
     if (eql(sub, "recursionlimit")) {
         if (args.len > 1) return usage(it, who, sub, "?newlimit?");
         if (args.len == 1) {
-            var n = try it.int86(args[0]);
+            var n = if (it.tcl9()) args[0].asInt() orelse blk: {
+                // Tcl 9.1 reads a size here: a big integer overflows.
+                if (args[0] != .double and @import("bigint.zig").isIntegerText(try it.str(args[0])))
+                    return it.failCode("ARITH IOVERFLOW {integer value too large to represent}", "integer value too large to represent", .{});
+                break :blk try it.int86(args[0]);
+            } else try it.int86(args[0]);
             // Tcl 8.6 takes an int of 32 bits, and wraps a value up to
             // 4294967295: 2147483648 is negative there. Tcl 9.1 takes a
             // 64-bit size.
@@ -1125,6 +1153,7 @@ pub fn childCmd(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
         return makeAlias(it, c.it, name, it, argv[3..]);
     }
     if (try common(it, c.it, sub, argv[2..], try it.str(argv[0]))) |v| return v;
+    if (it.tcl9()) return it.failCode("TCL LOOKUP INDEX option", "bad option \"{s}\": must be alias, aliases, bgerror, debug, eval, expose, hide, hidden, issafe, invokehidden, limit, marktrusted, recursionlimit, or set", .{sub});
     return it.failCode("TCL LOOKUP INDEX option", "bad option \"{s}\": must be alias, aliases, bgerror, debug, eval, expose, hide, hidden, issafe, invokehidden, limit, marktrusted, or recursionlimit", .{sub});
 }
 
@@ -1132,10 +1161,11 @@ pub fn cmdInterp(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
     if (argv.len < 2) return it.wrongArgs("interp cmd ?arg ...?");
     const a = it.alloc();
     const word = try it.str(argv[1]);
-    const names = [_][]const u8{ "alias", "aliases", "bgerror", "cancel", "children", "create", "debug", "delete", "eval", "exists", "expose", "hide", "hidden", "invokehidden", "issafe", "limit", "marktrusted", "recursionlimit", "share", "slaves", "target", "transfer" };
+    const names = [_][]const u8{ "alias", "aliases", "bgerror", "cancel", "children", "create", "debug", "delete", "eval", "exists", "expose", "hide", "hidden", "invokehidden", "issafe", "limit", "marktrusted", "recursionlimit", "set", "share", "slaves", "target", "transfer" };
     var sub: []const u8 = word;
     var hits: usize = 0;
     for (names) |n| {
+        if (!it.tcl9() and eql(n, "set")) continue;
         if (eql(n, word)) {
             sub = n;
             hits = 1;
@@ -1146,6 +1176,7 @@ pub fn cmdInterp(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
             hits += 1;
         }
     }
+    if (hits != 1 and it.tcl9()) return it.failCode(try std.fmt.allocPrint(a, "TCL LOOKUP INDEX option {s}", .{word}), "{s} option \"{s}\": must be alias, aliases, bgerror, cancel, children, create, debug, delete, eval, exists, expose, hide, hidden, issafe, invokehidden, limit, marktrusted, recursionlimit, set, share, target, or transfer", .{ if (hits > 1) "ambiguous" else "bad", word });
     if (hits != 1) return it.failCode(try std.fmt.allocPrint(a, "TCL LOOKUP INDEX option {s}", .{word}), "{s} option \"{s}\": must be alias, aliases, bgerror, cancel, children, create, debug, delete, eval, exists, expose, hide, hidden, issafe, invokehidden, limit, marktrusted, recursionlimit, share, slaves, target, or transfer", .{ if (hits > 1) "ambiguous" else "bad", word });
     const args = argv[2..];
     if (eql(sub, "cancel")) return cancelCmd(it, args);

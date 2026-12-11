@@ -580,7 +580,8 @@ test "hintTk names ztk for a missing package Tk" {
 /// static, so a load by name fails, and a load of a file fails with the
 /// reason. The loader of `cext/cext.zig` takes the place of this command.
 pub fn cmdLoad(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
-    const usage = "load ?-global? ?-lazy? ?--? fileName ?packageName? ?interp?";
+    // Tcl 9.1 calls the package name a prefix (Tcl_LoadObjCmd, generic/tclLoad.c).
+
     var i: usize = 1;
     while (i + 1 < argv.len) : (i += 1) {
         const s = try it.str(argv[i]);
@@ -592,13 +593,22 @@ pub fn cmdLoad(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
         if (!eql(s, "-global") and !eql(s, "-lazy")) return it.failCode(try std.fmt.allocPrint(it.alloc(), "TCL LOOKUP INDEX option {s}", .{s}), "bad option \"{s}\": must be -global, -lazy, or --", .{s});
     }
     const rest = argv[i..];
-    if (rest.len < 1 or rest.len > 3) return it.wrongArgs(usage);
+    if (rest.len < 1 or rest.len > 3) {
+        if (it.tcl9()) return it.wrongArgs("load ?-global? ?-lazy? ?--? fileName ?prefix? ?interp?");
+        return it.wrongArgs("load ?-global? ?-lazy? ?--? fileName ?packageName? ?interp?");
+    }
     const file = try it.str(rest[0]);
     const name = if (rest.len >= 2) try it.str(rest[1]) else "";
     if (rest.len == 3 and (try it.str(rest[2])).len != 0) {
         if (comptime @import("features.zig").on("interp")) {
             _ = try @import("child.zig").resolve(it, rest[2]);
         } else return it.failCode(try std.fmt.allocPrint(it.alloc(), "TCL LOOKUP INTERP {s}", .{try it.str(rest[2])}), "could not find interpreter \"{s}\"", .{try it.str(rest[2])});
+    }
+    if (it.tcl9()) {
+        if (file.len == 0 and name.len == 0) return it.failCode("TCL OPERATION LOAD NOLIBRARY", "must specify either file name or prefix", .{});
+        if (file.len == 0) return it.failCode("TCL OPERATION LOAD NOTSTATIC", "no library with prefix \"{s}\" is loaded statically", .{name});
+        if (name.len == 0 and guessName(file).len == 0) return it.failCode("TCL OPERATION LOAD WHATPACKAGE", "cannot figure out prefix for {s}", .{file});
+        return it.fail("couldn't load file \"{s}\": this ztcl has no loader of C packages", .{file});
     }
     if (file.len == 0 and name.len == 0) return it.failCode("TCL OPERATION LOAD NOLIBRARY", "must specify either file name or package name", .{});
     if (file.len == 0) return it.failCode("TCL OPERATION LOAD NOTSTATIC", "package \"{s}\" isn't loaded statically", .{name});
@@ -623,7 +633,7 @@ fn guessName(file: []const u8) []const u8 {
 /// its words as Tcl does and reports that no such library was loaded,
 /// or nothing with `-nocomplain`.
 pub fn cmdUnload(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
-    const usage = "unload ?-switch ...? fileName ?packageName? ?interp?";
+
     var complain = true;
     var i: usize = 1;
     while (i < argv.len) : (i += 1) {
@@ -637,7 +647,10 @@ pub fn cmdUnload(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
         } else return it.failCode(try std.fmt.allocPrint(it.alloc(), "TCL LOOKUP INDEX option {s}", .{s}), "bad option \"{s}\": must be -nocomplain, -keeplibrary, or --", .{s});
     }
     const rest = argv[i..];
-    if (rest.len < 1 or rest.len > 3) return it.wrongArgs(usage);
+    if (rest.len < 1 or rest.len > 3) {
+        if (it.tcl9()) return it.wrongArgs("unload ?-switch ...? fileName ?prefix? ?interp?");
+        return it.wrongArgs("unload ?-switch ...? fileName ?packageName? ?interp?");
+    }
     const file = try it.str(rest[0]);
     const name = if (rest.len >= 2) try it.str(rest[1]) else "";
     if (rest.len == 3) {
@@ -645,8 +658,12 @@ pub fn cmdUnload(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
             _ = try @import("child.zig").resolve(it, rest[2]);
         } else return it.failCode(try std.fmt.allocPrint(it.alloc(), "TCL LOOKUP INTERP {s}", .{try it.str(rest[2])}), "could not find interpreter \"{s}\"", .{try it.str(rest[2])});
     }
-    if (file.len == 0 and name.len == 0) return it.failCode("TCL OPERATION UNLOAD NOLIBRARY", "must specify either file name or package name", .{});
+    if (file.len == 0 and name.len == 0) {
+        if (it.tcl9()) return it.failCode("TCL OPERATION UNLOAD NOLIBRARY", "must specify either file name or prefix", .{});
+        return it.failCode("TCL OPERATION UNLOAD NOLIBRARY", "must specify either file name or package name", .{});
+    }
     if (!complain) return Value.empty;
+    if (file.len == 0 and it.tcl9()) return it.failCode("TCL OPERATION UNLOAD STATIC", "library with prefix \"{s}\" is loaded statically and cannot be unloaded", .{name});
     if (file.len == 0) return it.failCode("TCL OPERATION UNLOAD STATIC", "package \"{s}\" is loaded statically and cannot be unloaded", .{name});
     return it.failCode("TCL OPERATION UNLOAD NEVERLOADED", "file \"{s}\" has never been loaded", .{file});
 }

@@ -10,7 +10,7 @@ command tcl::OptProc {
     synopsis {tcl::OptProc NAME DESCRIPTION BODY}
     summary {Makes a proc whose arguments are checked against a description of flags and parameters.}
     description {
-        The opt package 0.4.9 of the Tcl library, with `package require opt`. `tcl::OptProc` makes the proc NAME, which parses its words with DESCRIPTION before BODY runs. BODY sees a variable for each item of DESCRIPTION, and the variable `Args` with the words of the call.
+        The opt package 0.4.10 of the Tcl library, with `package require opt`. `tcl::OptProc` makes the proc NAME, which parses its words with DESCRIPTION before BODY runs. BODY sees a variable for each item of DESCRIPTION, and the variable `Args` with the words of the call.
 
         DESCRIPTION is a list of items. Each item is a list of a name, a type, a default value, and a help text:
 
@@ -41,7 +41,7 @@ command tcl::OptProc {
         type script
         summary {The body of the proc.}
     }
-    example {package require opt} 0.4.9
+    example {package require opt} 0.4.10
     example {
         tcl::OptProc greet {{name -string "who"} {-loud}} {list $name $loud}
         list [greet Ann -l] [greet Ann]

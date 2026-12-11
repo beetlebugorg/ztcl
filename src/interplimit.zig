@@ -338,10 +338,16 @@ pub fn cmd(it: *Interp, target: *Interp, args: []const Value, comptime usage: []
             if (try optInt(it, v, true)) |x| if (x < 0) return it.failCode("TCL OPERATION INTERP BADVALUE", "command limit value must be at least 0", .{});
             val = v;
         } else if (eql(n, "-seconds")) {
-            if (try optInt(it, v, false)) |x| if (x < 0) return it.failCode("TCL OPERATION INTERP BADVALUE", "seconds must be at least 0", .{});
+            if (try optInt(it, v, false)) |x| if (x < 0) {
+                if (it.tcl9()) return it.failCode("TCL OPERATION INTERP BADVALUE", "seconds must be non-negative", .{});
+                return it.failCode("TCL OPERATION INTERP BADVALUE", "seconds must be at least 0", .{});
+            };
             secs = v;
         } else {
-            if (try optInt(it, v, true)) |x| if (x < 0) return it.failCode("TCL OPERATION INTERP BADVALUE", "milliseconds must be at least 0", .{});
+            if (try optInt(it, v, true)) |x| if (x < 0) {
+                if (it.tcl9()) return it.failCode("TCL OPERATION INTERP BADVALUE", "milliseconds must be non-negative", .{});
+                return it.failCode("TCL OPERATION INTERP BADVALUE", "milliseconds must be at least 0", .{});
+            };
             ms = v;
         }
     }
