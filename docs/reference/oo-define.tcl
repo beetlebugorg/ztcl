@@ -23,7 +23,7 @@ command oo::define {
     returns {The result of the last definition word: an empty string for most words.}
     names {oo::define::classmethod oo::define::constructor oo::define::deletemethod oo::define::destructor oo::define::export oo::define::filter oo::define::forward oo::define::initialise oo::define::initialize oo::define::method oo::define::mixin oo::define::renamemethod oo::define::self oo::define::superclass oo::define::unexport oo::define::variable}
     see {oo::class oo::objdefine my next self}
-    difference {Tcl 9.1 has the definition words `private`, `classmethod`, `initialise`, and `definitionnamespace`, and the slot operations `-prepend` and `-remove`. The 9.1 mode of ztcl, the default, has them, and `oo::define CLASS classmethod` and `initialise` work. The 8.6 mode has only the words and the slot operations of Tcl 8.6.}
+    difference {Tcl 9.1 has the definition words `private`, `classmethod`, `initialise`, and `definitionnamespace`, and the slot operations `-prepend` and `-remove`. The 9.1 mode of ztcl, the default, has `classmethod`, `initialise`, `-prepend`, and `-remove`. Neither mode has `private` or `definitionnamespace`. The 8.6 mode has only the words and the slot operations of Tcl 8.6.}
     difference {The `-errorcode` of an unknown definition word is `TCL LOOKUP COMMAND`, with no name at its end.}
     example {
         oo::class create A
