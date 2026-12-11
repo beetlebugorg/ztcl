@@ -1201,6 +1201,8 @@ ex: set c [interp create]; interp eval $c {expr {6 * 7}} => 42
 ex: interp alias $c double {} apply {{x} {expr {$x * 2}}}; interp eval $c {double 4} => 8
 ex: interp eval $c {set secret 1}; info exists secret => 0
 ex: interp children => interp0
+sub: interp share SRCPATH CHANNEL DESTPATH | Gives a channel of one interpreter to a second interpreter too.
+sub: interp transfer SRCPATH CHANNEL DESTPATH | Moves a channel from one interpreter to a second interpreter.
 sub: interp create ?-safe? ?-meter NAME? ?--? ?PATH? | Makes a new child interpreter and gives its path.
 sub: interp eval PATH ARG ?ARG ...? | Runs a script in a child interpreter and gives its result.
 sub: interp alias SRCPATH SRCCMD | Makes, reads, or removes a command of one interpreter that runs a command of another.
