@@ -36,6 +36,13 @@ pub fn register(it: *Interp) !void {
     try it.register("testparseargs", cmdParseArgs);
     try it.register("testdstring", cmdDString);
     try it.register("testencoding", cmdEncoding);
+    try it.register("testsetassocdata", cmdSetAssoc);
+    try it.register("testgetassocdata", cmdGetAssoc);
+    try it.register("testdelassocdata", cmdDelAssoc);
+    try it.register("testcmdinfo", cmdCmdInfo);
+    try it.register("testcmdtoken", cmdCmdToken);
+    try it.register("testset2", cmdSet2);
+    try it.register("testisempty", cmdIsEmpty);
 }
 
 /// The text of `v` in C, with a NUL after it. The caller frees it.
@@ -496,5 +503,190 @@ fn cmdEncoding(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
         if (has_state) .{ .int = @intCast(@intFromPtr(state)) } else .{ .str = "" },
         try lt.cext.fromObj(it, bo),
     };
+    return tcl.value.newList(it.alloc(), &items);
+}
+
+/// Frees the text of an assoc data.
+fn freeAssoc(data: ?*anyopaque, _: *lt.obj.Interp) callconv(.c) void {
+    const p: [*:0]u8 = @ptrCast(data orelse return);
+    lt.cext.gpa.free(std.mem.span(p));
+}
+
+/// `testsetassocdata key text`: Tcl_SetAssocData with a copy of the
+/// text, and a function that frees it. The old text of the key is freed.
+fn cmdSetAssoc(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
+    if (argv.len != 3) return it.wrongArgs("testsetassocdata data_key data_item");
+    const sh = try lt.cext.shadowOf(it);
+    const key = try cText(it, argv[1]);
+    defer lt.cext.gpa.free(key);
+    const data = try cText(it, argv[2]);
+    var proc: ?lt.hash.InterpDeleteProc = null;
+    const old = lt.hash.Tcl_GetAssocData(&sh.core, key.ptr, &proc);
+    if (old != null and proc != null) proc.?(old, &sh.core);
+    lt.hash.Tcl_SetAssocData(&sh.core, key.ptr, &freeAssoc, data.ptr);
+    return .{ .str = "" };
+}
+
+/// `testgetassocdata key`: the text of the key, or nothing.
+fn cmdGetAssoc(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
+    if (argv.len != 2) return it.wrongArgs("testgetassocdata data_key");
+    const sh = try lt.cext.shadowOf(it);
+    const key = try cText(it, argv[1]);
+    defer lt.cext.gpa.free(key);
+    const p: [*:0]const u8 = @ptrCast(lt.hash.Tcl_GetAssocData(&sh.core, key.ptr, null) orelse return .{ .str = "" });
+    return .{ .str = try it.alloc().dupe(u8, std.mem.span(p)) };
+}
+
+/// `testdelassocdata key`: Tcl_DeleteAssocData.
+fn cmdDelAssoc(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
+    if (argv.len != 2) return it.wrongArgs("testdelassocdata data_key");
+    const sh = try lt.cext.shadowOf(it);
+    const key = try cText(it, argv[1]);
+    defer lt.cext.gpa.free(key);
+    lt.hash.Tcl_DeleteAssocData(&sh.core, key.ptr);
+    return .{ .str = "" };
+}
+
+const CI = lt.cmds;
+
+fn setText(ip: *lt.obj.Interp, parts: []const []const u8) void {
+    var buf: std.ArrayList(u8) = .empty;
+    defer buf.deinit(lt.cext.gpa);
+    for (parts, 0..) |p, k| {
+        if (k > 0) buf.append(lt.cext.gpa, ' ') catch return;
+        buf.appendSlice(lt.cext.gpa, p) catch return;
+    }
+    lt.obj.setResultText(ip, buf.items);
+}
+
+fn cdText(cd: ?*anyopaque) []const u8 {
+    const p: [*:0]const u8 = @ptrCast(cd orelse return "");
+    return std.mem.span(p);
+}
+
+fn cmdProc1(cd: ?*anyopaque, ip: *lt.obj.Interp, _: c_int, _: [*]?[*:0]const u8) callconv(.c) c_int {
+    setText(ip, &.{ "CmdProc1", cdText(cd) });
+    return 0;
+}
+
+fn cmdProc2(cd: ?*anyopaque, ip: *lt.obj.Interp, _: c_int, _: [*]?[*:0]const u8) callconv(.c) c_int {
+    setText(ip, &.{ "CmdProc2", cdText(cd) });
+    return 0;
+}
+
+/// The interp of the deletion functions, which get only their data.
+threadlocal var del_interp: ?*lt.obj.Interp = null;
+
+fn cmdDelProc1(cd: ?*anyopaque) callconv(.c) void {
+    if (del_interp) |ip| setText(ip, &.{ "CmdDelProc1", cdText(cd) });
+}
+
+fn cmdDelProc2(cd: ?*anyopaque) callconv(.c) void {
+    if (del_interp) |ip| setText(ip, &.{ "CmdDelProc2", cdText(cd) });
+}
+
+/// `testcmdinfo create|delete|get|modify name`: a command of C with
+/// Tcl_CreateCommand, and its info by Tcl_GetCommandInfo and
+/// Tcl_SetCommandInfo.
+fn cmdCmdInfo(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
+    if (argv.len != 3) return it.wrongArgs("testcmdinfo option cmdName");
+    const sh = try lt.cext.shadowOf(it);
+    const ip = &sh.core;
+    const op = try it.str(argv[1]);
+    const name = try cText(it, argv[2]);
+    defer lt.cext.gpa.free(name);
+    del_interp = ip;
+    lt.obj.setResultText(ip, "");
+    if (std.mem.eql(u8, op, "create")) {
+        _ = CI.Tcl_CreateCommand(ip, name.ptr, &cmdProc1, @constCast("original"), &cmdDelProc1);
+    } else if (std.mem.eql(u8, op, "delete")) {
+        _ = lt.host.Tcl_DeleteCommand(ip, name.ptr);
+    } else if (std.mem.eql(u8, op, "get")) {
+        var info: CI.CmdInfo = undefined;
+        if (CI.Tcl_GetCommandInfo(ip, name.ptr, &info) == 0) {
+            lt.obj.setResultText(ip, "??");
+        } else {
+            const proc = if (info.proc == &cmdProc1) "CmdProc1" else if (info.proc == &cmdProc2) "CmdProc2" else "CmdProc?";
+            const del = if (info.delete_proc == &cmdDelProc1) "CmdDelProc1" else if (info.delete_proc == &cmdDelProc2) "CmdDelProc2" else "CmdDelProc?";
+            const ns: []const u8 = if (info.namespace) |n| std.mem.span(@as(*const lt.namespaces.Namespace, @ptrCast(@alignCast(n))).full_name) else "NULL";
+            const kind = switch (info.is_native_object_proc) {
+                0 => "stringProc",
+                1 => "nativeObjectProc",
+                else => "nativeObjectProc2",
+            };
+            setText(ip, &.{ proc, cdText(info.client_data), del, cdText(info.delete_data), ns, kind });
+        }
+    } else if (std.mem.eql(u8, op, "modify")) {
+        var info: CI.CmdInfo = undefined;
+        @memset(std.mem.asBytes(&info), 0);
+        info.proc = &cmdProc2;
+        info.client_data = @constCast("new_command_data");
+        info.delete_proc = &cmdDelProc2;
+        info.delete_data = @constCast("new_delete_data");
+        lt.obj.setResultText(ip, if (CI.Tcl_SetCommandInfo(ip, name.ptr, &info) == 0) "0" else "1");
+    } else return it.fail("bad option \"{s}\": must be create, delete, get, or modify", .{op});
+    return finish(it, sh, 0);
+}
+
+/// `testcmdtoken create name` gives the token of a new command of C, and
+/// `testcmdtoken name token` its name and full name.
+fn cmdCmdToken(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
+    if (argv.len != 3) return it.wrongArgs("testcmdtoken option arg");
+    const sh = try lt.cext.shadowOf(it);
+    const ip = &sh.core;
+    const op = try it.str(argv[1]);
+    if (std.mem.eql(u8, op, "create")) {
+        const name = try cText(it, argv[2]);
+        defer lt.cext.gpa.free(name);
+        const tok = CI.Tcl_CreateCommand(ip, name.ptr, &cmdProc1, @constCast("original"), null);
+        return .{ .str = try std.fmt.allocPrint(it.alloc(), "{x}", .{@intFromPtr(tok)}) };
+    }
+    if (std.mem.eql(u8, op, "name")) {
+        const addr = std.fmt.parseInt(usize, try it.str(argv[2]), 16) catch return it.fail("bad command token \"{s}\"", .{try it.str(argv[2])});
+        const tok: *lt.host.Command = @ptrFromInt(addr);
+        const full = lt.obj.Tcl_NewObj();
+        lt.obj.incr(full);
+        defer lt.obj.decr(full);
+        lt.interps.Tcl_GetCommandFullName(ip, tok, full);
+        const items = [_]Value{
+            .{ .str = try it.alloc().dupe(u8, std.mem.span(lt.interps.Tcl_GetCommandName(ip, tok))) },
+            .{ .str = try it.alloc().dupe(u8, lt.obj.text(full)) },
+        };
+        return tcl.value.newList(it.alloc(), &items);
+    }
+    return it.fail("bad option \"{s}\": must be create or name", .{op});
+}
+
+/// `testset2 name1 name2 ?value?`: Tcl_ObjSetVar2 or Tcl_ObjGetVar2 with
+/// TCL_LEAVE_ERR_MSG.
+fn cmdSet2(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
+    if (argv.len != 3 and argv.len != 4) return it.wrongArgs("testset2 varName elemName ?newValue?");
+    const sh = try lt.cext.shadowOf(it);
+    const n1 = try lt.cext.toObj(it, argv[1]);
+    lt.obj.incr(n1);
+    defer lt.obj.decr(n1);
+    const n2 = try lt.cext.toObj(it, argv[2]);
+    lt.obj.incr(n2);
+    defer lt.obj.decr(n2);
+    const leave_err_msg = 0x200;
+    const r = if (argv.len == 4) blk: {
+        const v = try lt.cext.toObj(it, argv[3]);
+        break :blk lt.host.Tcl_ObjSetVar2(&sh.core, n1, n2, v, leave_err_msg);
+    } else lt.host.Tcl_ObjGetVar2(&sh.core, n1, n2, leave_err_msg);
+    const o = r orelse return finish(it, sh, 1);
+    return lt.cext.fromObj(it, o);
+}
+
+/// `testisempty value`: Tcl_IsEmpty, then whether the value still has
+/// no text, and the name of its type.
+fn cmdIsEmpty(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
+    if (argv.len != 2) return it.wrongArgs("testisempty value");
+    const o = try lt.cext.toObj(it, argv[1]);
+    lt.obj.incr(o);
+    defer lt.obj.decr(o);
+    const empty = lt.obj.Tcl_IsEmpty(o);
+    const pure = o.bytes == null;
+    const tname: []const u8 = if (o.typePtr) |t| std.mem.span(t.name) else "string";
+    const items = [_]Value{ .{ .int = empty }, .{ .str = if (pure) "pure" else "string" }, .{ .str = try it.alloc().dupe(u8, tname) } };
     return tcl.value.newList(it.alloc(), &items);
 }

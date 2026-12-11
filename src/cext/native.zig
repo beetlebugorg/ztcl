@@ -92,7 +92,26 @@ fn runC(it: *Interp, argv: []const Value, self: *interp_mod.Command) Error!Value
 fn cmdCreate(handle: u32, id: u32, name: [*]const u8, len: usize) callconv(.c) i32 {
     const c = zside.command(interpOf(handle), name[0..len], cmdC, @ptrFromInt(@as(usize, id) + 1)) catch return 1;
     c.on_delete = &cmdGone;
+    host.follow_rename = &followRename;
     return 0;
+}
+
+/// Takes the name of the command of ztcl of `c`, which `rename` changes.
+fn followRename(ip: *@import("obj.zig").Interp, c: *host.Command) void {
+    if (!c.live) return;
+    const id = std.mem.indexOfScalar(*host.Command, host.commands.items, c) orelse return;
+    const sh: *cext.Shadow = @ptrCast(@alignCast(ip));
+    var iter = sh.it.commands.iterator();
+    while (iter.next()) |kv| {
+        const z = kv.value_ptr.*;
+        if (z.impl == .native and z.impl.native == &cmdC and @intFromPtr(z.ctx) == id + 1) {
+            if (std.mem.eql(u8, z.name, c.name)) return;
+            const fresh = std.heap.c_allocator.dupeSentinel(u8, z.name, 0) catch return;
+            std.heap.c_allocator.free(c.name.ptr[0 .. c.name.len + 1]);
+            c.name = fresh;
+            return;
+        }
+    }
 }
 
 /// Runs the delete proc of a C command that a script deleted.

@@ -231,8 +231,12 @@ pub fn command(it: *Interp, qualified: []const u8, f: interp_mod.NativeFn, ctx: 
     const n = try a.dupe(u8, name);
     const c = try a.create(interp_mod.Command);
     c.* = .{ .name = n, .impl = .{ .native = f }, .ctx = ctx };
+    const prev = it.commands.get(n);
     try it.commands.put(a, n, c);
     it.epoch += 1;
+    // The command that the new one replaces is deleted, as in Tcl: its
+    // delete proc runs.
+    if (prev) |old| if (old.on_delete) |od| od(it, old);
     return c;
 }
 
