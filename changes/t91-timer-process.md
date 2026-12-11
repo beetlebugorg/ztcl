@@ -1,0 +1,1 @@
+- **`timer` and `tcl::process` of Tcl 9.1** (Tcl 9.1 suite): `timer at`, `timer in`, `timer sleep`, `timer idle`, `timer cancel`, and `timer info` run with a unit of time. `tcl::process autopurge`, `list`, `purge`, and `status` report the processes that `exec ... &` starts. Both follow the Tcl 9.1 tests. Tcl 8.6 has neither command.

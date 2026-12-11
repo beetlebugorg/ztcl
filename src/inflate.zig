@@ -27,6 +27,15 @@ const Huffman = struct {
     symbol: []u16,
 };
 
+/// The message of zlib for the last `error.BadData` of this thread: Tcl
+/// 9.1 gives it for the error of a channel with `zlib push`.
+pub threadlocal var msg: []const u8 = "invalid compressed data";
+
+fn bad(comptime text: []const u8) error{BadData} {
+    msg = text;
+    return error.BadData;
+}
+
 const State = struct {
     in: []const u8,
     pos: usize = 0,
@@ -63,7 +72,7 @@ const State = struct {
             first <<= 1;
             code <<= 1;
         }
-        return error.BadData;
+        return bad("invalid literal/length code");
     }
 
     fn put(s: *State, b: u8) Error!void {
@@ -111,12 +120,12 @@ fn codes(s: *State, lencode: *const Huffman, distcode: *const Huffman) Error!voi
             return;
         } else {
             const li = sym - 257;
-            if (li >= 29) return error.BadData;
+            if (li >= 29) return bad("invalid literal/length code");
             const len = len_base[li] + try s.bits(len_extra[li]);
             const di = try s.decode(distcode);
-            if (di >= 30) return error.BadData;
+            if (di >= 30) return bad("invalid distance code");
             const dist = dist_base[di] + try s.bits(dist_extra[di]);
-            if (dist > s.n) return error.BadData;
+            if (dist > s.n) return bad("invalid distance too far back");
             if (s.out.len - s.n < len) return error.TooLong;
             // The copy can overlap its source, so it goes byte by byte.
             for (0..len) |_| {
@@ -133,7 +142,7 @@ fn stored(s: *State) Error!void {
     if (s.in.len - s.pos < 4) return error.Truncated;
     const len = std.mem.readInt(u16, s.in[s.pos..][0..2], .little);
     const nlen = std.mem.readInt(u16, s.in[s.pos + 2 ..][0..2], .little);
-    if (len != ~nlen) return error.BadData;
+    if (len != ~nlen) return bad("invalid stored block lengths");
     s.pos += 4;
     if (s.in.len - s.pos < len) return error.Truncated;
     if (s.out.len - s.n < len) return error.TooLong;
@@ -164,14 +173,14 @@ fn dynamic(s: *State) Error!void {
     const nlen = try s.bits(5) + 257;
     const ndist = try s.bits(5) + 1;
     const ncode = try s.bits(4) + 4;
-    if (nlen > 286 or ndist > 30) return error.BadData;
+    if (nlen > 286 or ndist > 30) return bad("too many length or distance symbols");
     var lengths: [320]u8 = @splat(0);
     for (0..ncode) |i| lengths[order[i]] = @intCast(try s.bits(3));
     var lsym: [288]u16 = undefined;
     var dsym: [30]u16 = undefined;
     var lencode: Huffman = .{ .count = undefined, .symbol = &lsym };
     var distcode: Huffman = .{ .count = undefined, .symbol = &dsym };
-    if (try build(&lencode, lengths[0..19]) != 0) return error.BadData;
+    if (try build(&lencode, lengths[0..19]) != 0) return bad("invalid code lengths set");
     lengths = @splat(0);
     var index: usize = 0;
     while (index < nlen + ndist) {
@@ -183,7 +192,7 @@ fn dynamic(s: *State) Error!void {
         }
         var len: u8 = 0;
         if (sym == 16) {
-            if (index == 0) return error.BadData;
+            if (index == 0) return bad("invalid bit length repeat");
             len = lengths[index - 1];
             sym = @intCast(3 + try s.bits(2));
         } else if (sym == 17) {
@@ -191,16 +200,16 @@ fn dynamic(s: *State) Error!void {
         } else {
             sym = @intCast(11 + try s.bits(7));
         }
-        if (index + sym > nlen + ndist) return error.BadData;
+        if (index + sym > nlen + ndist) return bad("invalid bit length repeat");
         @memset(lengths[index..][0..sym], len);
         index += sym;
     }
-    if (lengths[256] == 0) return error.BadData;
+    if (lengths[256] == 0) return bad("invalid code -- missing end-of-block");
     // An incomplete code is allowed only for a single code.
     const lleft = try build(&lencode, lengths[0..nlen]);
-    if (lleft != 0 and nlen - lencode.count[0] != 1) return error.BadData;
+    if (lleft != 0 and nlen - lencode.count[0] != 1) return bad("invalid literal/lengths set");
     const dleft = try build(&distcode, lengths[nlen..][0..ndist]);
-    if (dleft != 0 and ndist - distcode.count[0] != 1) return error.BadData;
+    if (dleft != 0 and ndist - distcode.count[0] != 1) return bad("invalid distances set");
     try codes(s, &lencode, &distcode);
 }
 
@@ -220,7 +229,7 @@ pub fn inflateUsed(out: []u8, in: []const u8) Error![2]usize {
             0 => try stored(&s),
             1 => try fixed(&s),
             2 => try dynamic(&s),
-            else => return error.BadData,
+            else => return bad("invalid block type"),
         }
         if (last == 1) return .{ s.n, s.pos };
     }

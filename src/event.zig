@@ -64,6 +64,8 @@ const Timer = struct {
     script: []const u8,
     at: i64 = 0,
     idle: bool = false,
+    /// The wall clock time of `timer at` in microseconds; null for a monotonic timer.
+    wall: ?i64 = null,
     /// A pending background error. It is an idle entry with no script.
     bg: ?BgError = null,
     /// A step of a task of `chan.zig` in place of a script, such as a
@@ -156,6 +158,11 @@ fn state(it: *Interp) Error!*State {
 fn now(it: *Interp) Error!i64 {
     const h = it.event_host orelse return it.fail("the embedder gave no event clock", .{});
     return @import("tape.zig").time(it, .ticks, h.ctx, h.now);
+}
+
+/// The microseconds of the monotonic clock, for `clock monotonic`.
+pub fn monotonicMicros(it: *Interp) Error!i64 {
+    return now(it);
 }
 
 /// Removes the events of an interpreter that ends.
@@ -583,6 +590,20 @@ fn joined(it: *Interp, words: []const Value) Error![]const u8 {
     return cmds.concat(it, words);
 }
 
+/// A plain sleep of `us` microseconds. Each second of it uses one step.
+fn sleepMicros(it: *Interp, h: Host, us: i64) Error!void {
+    var left = us;
+    while (left > 0) {
+        const part = @min(left, 1_000_000);
+        if (thread.supported and it.worker != null and !it.worker.?.is_main) {
+            try thread.nap(it, @intCast(part * 1000));
+        } else if (!@import("tape.zig").skipSleep(it)) h.sleep.?(h.ctx, part);
+        left -= part;
+        if (it.compute_limit == 0) try it.limitOut();
+        it.compute_limit -= 1;
+    }
+}
+
 fn cmdAfter(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
     if (argv.len < 2) return it.wrongArgs("after option ?arg ...?");
     const s = try state(it);
@@ -593,17 +614,7 @@ fn cmdAfter(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
         const h = it.event_host orelse return it.fail("the embedder gave no event clock", .{});
         if (argv.len == 2) {
             if (h.sleep == null) return it.fail("can't wait {d} ms: the host runs the events", .{ms});
-            // A plain sleep. Each second of it uses one step.
-            var left: i64 = @as(i64, @min(ms, 1 << 40)) * 1000;
-            while (left > 0) {
-                const part = @min(left, 1_000_000);
-                if (thread.supported and it.worker != null and !it.worker.?.is_main) {
-                    try thread.nap(it, @intCast(part * 1000));
-                } else if (!@import("tape.zig").skipSleep(it)) h.sleep.?(h.ctx, part);
-                left -= part;
-                if (it.compute_limit == 0) try it.limitOut();
-                it.compute_limit -= 1;
-            }
+            try sleepMicros(it, h, @as(i64, @min(ms, 1 << 40)) * 1000);
             return Value.empty;
         }
         const t = try s.a.create(Timer);
@@ -630,20 +641,31 @@ fn cmdAfter(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
         return .{ .str = try idText(a, t.id) };
     }
     if (eql(sub.?, "cancel")) {
-        if (argv.len < 3) return it.wrongArgs("after cancel id|command");
-        const text = try joined(it, argv[2..]);
-        var hit: ?*Timer = null;
-        // The script form matches first, as in Tcl.
-        inline for (.{ &s.timers, &s.idles }) |l| {
-            for (l.items) |t| {
-                if (hit == null and t.it == it and t.bg == null and t.step == null and eql(t.script, text)) hit = t;
-            }
-        }
-        if (hit == null) hit = findById(s, it, text);
-        if (hit) |t| remove(s, t);
+        if (argv.len < 3) return if (it.tcl9()) it.wrongArgs("after cancel id|script ?script?") else it.wrongArgs("after cancel id|command");
+        cancel(s, it, try joined(it, argv[2..]), true);
         return Value.empty;
     }
-    // info
+    if (argv.len > 3) return it.wrongArgs("after info ?id?");
+    return timerInfo(it, s, argv, true);
+}
+
+/// `after cancel` and `timer cancel`. Only `after cancel` matches a
+/// script, and it matches first, as in Tcl (tclTimer.c, TimerCancelDo).
+fn cancel(s: *State, it: *Interp, text: []const u8, by_script: bool) void {
+    var hit: ?*Timer = null;
+    if (by_script) inline for (.{ &s.timers, &s.idles }) |l| {
+        for (l.items) |t| {
+            if (hit == null and t.it == it and t.bg == null and t.step == null and eql(t.script, text)) hit = t;
+        }
+    };
+    if (hit == null) hit = findById(s, it, text);
+    if (hit) |t| remove(s, t);
+}
+
+/// `after info` and `timer info` (tclTimer.c, TimerInfoDo): `argv` has
+/// the command, an optional subcommand word at 1 for `after`, and the id.
+fn timerInfo(it: *Interp, s: *State, argv: []const Value, is_after: bool) Error!Value {
+    const a = it.alloc();
     if (argv.len == 2) {
         var out: std.ArrayList(Value) = .empty;
         inline for (.{ &s.idles, &s.timers }) |l| {
@@ -656,13 +678,128 @@ fn cmdAfter(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
         }
         return value.wrapList(a, out.items);
     }
-    if (argv.len != 3) return it.wrongArgs("after info ?id?");
     const id = try it.str(argv[2]);
     const t = findById(s, it, id) orelse return it.failCode(try std.fmt.allocPrint(a, "TCL LOOKUP EVENT {s}", .{id}), "event \"{s}\" doesn't exist", .{id});
-    return value.newList(a, &.{ .{ .str = t.script }, .{ .str = if (t.idle) "idle" else "timer" } });
+    if (t.idle) return value.newList(a, &.{ .{ .str = t.script }, .{ .str = "idle" } });
+    if (is_after) return value.newList(a, &.{ .{ .str = t.script }, .{ .str = "timer" } });
+    if (t.wall) |w| return value.newList(a, &.{ .{ .str = t.script }, .{ .str = "wallclock" }, .{ .int = w } });
+    return value.newList(a, &.{ .{ .str = t.script }, .{ .str = "monotonic" }, .{ .int = t.at } });
+}
+
+const Unit = enum { us, microseconds, milliseconds, ms, s, seconds };
+
+/// The microseconds of the pair `time unit` of the words `argv[at]` and
+/// `argv[at + 1]`. With `unit == null` the unit is the default one
+/// (tclTimer.c, ParseTimeUnit). A negative time is zero.
+fn parseTime(it: *Interp, argv: []const Value, at: usize, default: ?Unit) Error!i64 {
+    const n = try @import("expr.zig").intArg(it, argv[at]);
+    var t: i64 = if (n == .int) @max(n.int, 0) else return it.failCode("TCL TIME OVERFLOW", "time too far away", .{});
+    const unit: Unit = default orelse blk: {
+        const w = try it.str(argv[at + 1]);
+        var hits: usize = 0;
+        var found: Unit = .us;
+        for (std.meta.tags(Unit)) |u| {
+            if (eql(@tagName(u), w)) {
+                found = u;
+                hits = 1;
+                break;
+            }
+            if (w.len > 0 and std.mem.startsWith(u8, @tagName(u), w)) {
+                found = u;
+                hits += 1;
+            }
+        }
+        if (hits != 1) return it.failCode("TCL LOOKUP INDEX unit", "{s} unit \"{s}\": must be us, microseconds, milliseconds, ms, s, or seconds", .{ if (hits == 0) "bad" else "ambiguous", w });
+        break :blk found;
+    };
+    const mul: i64 = switch (unit) {
+        .us, .microseconds => 1,
+        .ms, .milliseconds => 1000,
+        .s, .seconds => 1_000_000,
+    };
+    if (t > @divTrunc(std.math.maxInt(i64), mul)) return it.failCode("TCL TIME OVERFLOW", "time too far away", .{});
+    t *= mul;
+    return t;
+}
+
+fn wallMicros(it: *Interp) Error!i64 {
+    return @import("clock.zig").nowMicrosPub(it);
+}
+
+fn addTimer(it: *Interp, s: *State, script: []const u8, at: i64, wall: ?i64) Error!Value {
+    const a = it.alloc();
+    const t = try s.a.create(Timer);
+    t.* = .{ .id = s.next_id, .it = it, .script = try a.dupe(u8, script), .at = at, .wall = wall };
+    s.next_id += 1;
+    try s.timers.append(s.a, t);
+    return .{ .str = try idText(a, t.id) };
+}
+
+const TimerSub = enum { at, cancel, idle, in, info, sleep };
+
+/// `timer` of Tcl 9.1 (tclTimer.c, TimerAtCmd, TimerInCmd, TimerSleepCmd,
+/// TimerCancelDo, TimerIdleDo, TimerInfoDo).
+pub fn cmdTimer(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
+    if (argv.len < 2) return it.wrongArgs("timer subcommand ?arg ...?");
+    const s = try state(it);
+    const word = try it.str(argv[1]);
+    const sub = try @import("tcl9.zig").pick(it, TimerSub, word, .{ .code = "TCL LOOKUP SUBCOMMAND" });
+    switch (sub) {
+        .at, .in => {
+            if (argv.len != 5) return if (sub == .at) it.wrongArgs("timer at time unit script") else it.wrongArgs("timer in time unit script");
+            const us = try parseTime(it, argv, 2, null);
+            const script = try it.str(argv[4]);
+            const mono = try now(it);
+            if (sub == .in) {
+                const sum = @addWithOverflow(mono, us);
+                if (sum[1] != 0) return it.failCode("TCL TIME OVERFLOW", "time too far away", .{});
+                return addTimer(it, s, script, sum[0], null);
+            }
+            if (@divTrunc(us, 1_000_000) >= @divTrunc(std.math.maxInt(i64), 1_000_000)) return it.failCode("TCL TIME OVERFLOW", "time too far away", .{});
+            const wall_now = try wallMicros(it);
+            return addTimer(it, s, script, mono +| (us -| wall_now), us);
+        },
+        .sleep => {
+            if (argv.len < 4 or argv.len > 5) return it.wrongArgs("timer sleep option time ?unit?");
+            const Mode = enum { @"for", until };
+            const mode = try @import("tcl9.zig").pick(it, Mode, try it.str(argv[2]), .{ .head = "bad option", .code = "TCL LOOKUP INDEX option" });
+            const us = try parseTime(it, argv, 3, if (argv.len == 4) (if (mode == .@"for") Unit.ms else Unit.s) else null);
+            const h = it.event_host orelse return it.fail("the embedder gave no event clock", .{});
+            if (h.sleep == null) return it.fail("can't sleep: the host runs the events", .{});
+            if (mode == .@"for") {
+                if (@addWithOverflow(try now(it), us)[1] != 0) return it.failCode("TCL TIME OVERFLOW", "time too far away", .{});
+                try sleepMicros(it, h, us);
+            } else {
+                if (@divTrunc(us, 1_000_000) >= @divTrunc(std.math.maxInt(i64), 1_000_000)) return it.failCode("TCL TIME OVERFLOW", "time too far away", .{});
+                const wall_now = try wallMicros(it);
+                try sleepMicros(it, h, us -| wall_now);
+            }
+            return Value.empty;
+        },
+        .cancel => {
+            if (argv.len != 3) return it.wrongArgs("timer cancel id|script");
+            cancel(s, it, try it.str(argv[2]), false);
+            return Value.empty;
+        },
+        .idle => {
+            if (argv.len != 3) return it.wrongArgs("timer idle script");
+            const t = try s.a.create(Timer);
+            t.* = .{ .id = s.next_id, .it = it, .script = try it.alloc().dupe(u8, try it.str(argv[2])), .idle = true };
+            s.next_id += 1;
+            try s.idles.append(s.a, t);
+            return .{ .str = try idText(it.alloc(), t.id) };
+        },
+        .info => {
+            if (argv.len > 3) return it.wrongArgs("timer info ?id?");
+            return timerInfo(it, s, argv, false);
+        },
+    }
 }
 
 fn cmdVwait(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
+    // Tcl 9.1 takes no name or more than one: `vwait ?options? ?name ...?`.
+    // With no name there is nothing to wait for.
+    if (it.tcl9() and argv.len == 1) return Value.empty;
     if (argv.len != 2) return it.wrongArgs("vwait name");
     const name = try it.str(argv[1]);
     if (it.event_host) |h| if (h.sleep == null) return it.fail("can't wait for variable \"{s}\": the host runs the events", .{name});
@@ -708,6 +845,7 @@ pub fn register(it: *Interp) std.mem.Allocator.Error!void {
     try it.register("after", cmdAfter);
     try it.register("vwait", cmdVwait);
     try it.register("update", cmdUpdate);
+    if (it.tcl9()) try it.register("timer", cmdTimer);
     try it.register("tcl::Bgerror", cmdBgerror);
     if (comptime chan_ok) try it.register("fileevent", @import("chan.zig").cmdFileevent);
 }

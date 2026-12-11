@@ -491,7 +491,7 @@ if {[llength [info commands file]]} { eval $tt_files }
 if {[llength [info commands package]] == 0} {
     proc package {args} { return 8.6 }
 } else {
-    package provide Tcl 8.6.16
+    package provide Tcl [info patchlevel]
     package provide tcltest 2.5.9
     # tcltest.test runs the real package in a child: the script that
     # tools/dev/suite.tcl copied to the library folder.
@@ -513,7 +513,7 @@ proc tcltest::loadIntoChildInterpreter {child args} {
     interp eval $child $::tt_script
     if {[interp eval $child {llength [info commands file]}]} { interp eval $child $::tt_files }
     interp alias $child tt_note {} tt_note
-    interp eval $child {catch {package provide tcltest 2.5.9}; catch {package provide Tcl 8.6.16}}
+    interp eval $child {catch {package provide tcltest 2.5.9}; catch {package provide Tcl [info patchlevel]}}
     interp eval $child {namespace eval tcltest {namespace export *}; namespace import ::tcltest::*}
     return
 }

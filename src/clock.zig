@@ -1727,6 +1727,10 @@ fn subAdd(it: *Interp, args: []const Value) Error!Value {
 
 // ---- The command ----
 
+pub fn nowMicrosPub(it: *Interp) Error!i64 {
+    return nowMicros(it);
+}
+
 fn nowMicros(it: *Interp) Error!i64 {
     const h = it.clock_host orelse return it.fail("the embedder gave no clock", .{});
     return @import("tape.zig").time(it, .clock, h.ctx, h.now);
@@ -1735,7 +1739,9 @@ fn nowMicros(it: *Interp) Error!i64 {
 pub fn cmdClock(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
     if (argv.len < 2) return it.wrongArgs("clock subcommand ?arg ...?");
     const word = try it.str(argv[1]);
-    const names = [_][]const u8{ "add", "clicks", "format", "microseconds", "milliseconds", "scan", "seconds" };
+    const names8 = [_][]const u8{ "add", "clicks", "format", "microseconds", "milliseconds", "scan", "seconds" };
+    const names9 = [_][]const u8{ "add", "clicks", "format", "microseconds", "milliseconds", "monotonic", "scan", "seconds" };
+    const names: []const []const u8 = if (it.tcl9()) &names9 else &names8;
     var sub: ?[]const u8 = null;
     var hits: usize = 0;
     for (names) |n| {
@@ -1749,9 +1755,18 @@ pub fn cmdClock(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
             hits += 1;
         }
     }
-    if (hits != 1) return it.failCode("TCL LOOKUP INDEX subcommand", "unknown or ambiguous subcommand \"{s}\": must be add, clicks, format, microseconds, milliseconds, scan, or seconds", .{word});
+    if (hits != 1) {
+        if (it.tcl9()) return it.failCode("TCL LOOKUP INDEX subcommand", "unknown or ambiguous subcommand \"{s}\": must be add, clicks, format, microseconds, milliseconds, monotonic, scan, or seconds", .{word});
+        return it.failCode("TCL LOOKUP INDEX subcommand", "unknown or ambiguous subcommand \"{s}\": must be add, clicks, format, microseconds, milliseconds, scan, or seconds", .{word});
+    }
     const s = sub.?;
     const args = argv[2..];
+    if (eql(s, "monotonic")) {
+        // Tcl 9.1 (tclClock.c, ClockMonotonicObjCmd): microseconds on a clock that does not go back.
+        if (args.len != 0) return it.wrongArgs("clock monotonic");
+        if (it.event_host == null) return .{ .int = try nowMicros(it) };
+        return .{ .int = try @import("event.zig").monotonicMicros(it) };
+    }
     if (eql(s, "format")) return subFormat(it, args);
     if (eql(s, "scan")) return subScan(it, args);
     if (eql(s, "add")) return subAdd(it, args);

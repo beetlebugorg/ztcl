@@ -109,7 +109,20 @@ pub const State = struct {
     pty_fresh: ?PtyFreshFn = null,
     /// The pipelines of `-vm` in the background that can still run.
     jobs: std.ArrayList(Job) = .empty,
+    /// The processes of `exec ... &` for `tcl::process`.
+    procs: std.ArrayList(ProcRec) = .empty,
+    /// `tcl::process autopurge`: `exec` drops the ended processes.
+    autopurge: bool = true,
 };
+
+/// A process of `tcl::process`: the wait status (`wait4`) once it ended.
+pub const ProcRec = struct { pid: i32, status: ?u32 = null };
+
+fn recordStatus(it: *Interp, pid: i32, status: u32) void {
+    for (it.execs.procs.items) |*r| {
+        if (r.pid == pid and r.status == null) r.status = status;
+    }
+}
 
 /// One program of a pipeline that runs outside the host: its words, and
 /// true when its error output goes to the next program (`|&`).
@@ -481,7 +494,9 @@ fn parse(it: *Interp, words: []const []const u8, plan: *Plan, amp_literal: bool)
         const both = std.mem.indexOfScalar(u8, f, '&') != null;
         var t: Target = undefined;
         if (eql(f, "<<")) {
-            t = .{ .owned = try memFile(it, arg) };
+            // Tcl 9.1 writes the text in the system encoding.
+            const data = if (it.tcl9() and !eql(it.sys_encoding, "utf-8")) (try enc.encode(it, it.sys_encoding, arg, .replace)).text else arg;
+            t = .{ .owned = try memFile(it, data) };
         } else if (f[f.len - 1] == '@') {
             t = .{ .fd = try chanFd(it, arg, !is_in) };
         } else if (plan.isolated and (it.capabilities & @backingInt(interp.Capability.file) == 0 or !it.fs_ok())) {
@@ -1263,6 +1278,7 @@ fn finish(it: *Interp, st: Started, text: *std.ArrayList(u8), ignore_err: bool) 
             sys.poll(a, &none, 2);
         }
         const s = status.?;
+        recordStatus(it, pid, s);
         if (s & 0x7f == 0) {
             const exit_code = (s >> 8) & 0xff;
             if (exit_code != 0) {
@@ -1416,6 +1432,7 @@ fn runRemote(it: *Interp, where: *const Where, plan: *Plan) Error!Value {
 fn cmdExec(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
     const a = it.alloc();
     sweep(it);
+    if (it.execs.autopurge) purgeEnded(it, null);
     var plan: Plan = .{};
     var where: Where = .{};
     var encoding: ?[]const u8 = null;
@@ -1463,7 +1480,10 @@ fn cmdExec(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
         const st = try start(it, &plan, false, false);
         try it.execs.groups.append(a, .{ .tree = st.tree, .pids = st.pids, .start = st.start, .background = true });
         var out: std.ArrayList(Value) = .empty;
-        for (st.pids) |p| try out.append(a, .{ .int = p });
+        for (st.pids) |p| {
+            try out.append(a, .{ .int = p });
+            try it.execs.procs.append(a, .{ .pid = p });
+        }
         return value.wrapList(a, out.items);
     }
     var st = try start(it, &plan, true, false);
@@ -1501,7 +1521,9 @@ fn cmdExec(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
         return e;
     };
     try settle(it, st.tree, st.start);
-    const out = if (encoding) |e| try enc.decodeBytes(it, e, text.items) else text.items;
+    // Tcl 9.1 decodes the output with the system encoding when no -encoding is given.
+    const out_enc = encoding orelse (if (it.tcl9()) it.sys_encoding else null);
+    const out = if (out_enc) |e| try enc.decodeBytes(it, e, text.items) else text.items;
     const res = if (plan.keep_newline) out else stripNewline(out);
     if (failed) {
         it.result = .{ .str = res };
@@ -1549,6 +1571,7 @@ pub fn openPipeline(it: *Interp, command: []const u8, readable: bool, writable: 
     c.kind = .pipe;
     if (readable and writable) c.wfd = st.in;
     c.pids = st.pids;
+    for (st.pids) |p| try it.execs.procs.append(it.alloc(), .{ .pid = p });
     c.err_fd = st.err;
     c.started = st.start;
     c.tree = st.tree;
@@ -1660,7 +1683,7 @@ pub fn sweep(it: *Interp) void {
             // The group stays live while a wait gives no status. A pid
             // that was collected before gives an error, which counts
             // as ended.
-            if (waitPid(p, late) == null) live = true;
+            if (waitPid(p, late)) |st| recordStatus(it, p, st) else live = true;
         }
         // A process below the programs keeps the tree live.
         if (!late and treeLive(&g.tree)) live = true;
@@ -1690,6 +1713,102 @@ pub fn abandonAll(it: *Interp) void {
         treeClose(&g.tree);
     }
     it.execs.groups = .empty;
+}
+
+/// Drops the ended processes of `tcl::process`; `only` limits it to the
+/// pids of that list.
+fn purgeEnded(it: *Interp, only: ?[]const i32) void {
+    const l = &it.execs.procs;
+    var i: usize = 0;
+    while (i < l.items.len) {
+        const r = &l.items[i];
+        if (r.status == null) {
+            if (waitPid(r.pid, false)) |st| r.status = st;
+        }
+        const wanted = if (only) |o| std.mem.indexOfScalar(i32, o, r.pid) != null else true;
+        if (r.status != null and wanted) _ = l.orderedRemove(i) else i += 1;
+    }
+}
+
+/// The status value of `tcl::process status` for a wait status: `0`, or
+/// `1 message errorCode` (tclPipe.c, TclProcessWait).
+fn statusValue(it: *Interp, pid: i32, st: u32) Error!Value {
+    const a = it.alloc();
+    if (st & 0x7f == 0) {
+        const code = (st >> 8) & 0xff;
+        if (code == 0) return .{ .int = 0 };
+        return value.newList(a, &.{ .{ .int = 1 }, .{ .str = "child process exited abnormally" }, .{ .str = try std.fmt.allocPrint(a, "CHILDSTATUS {d} {d}", .{ pid, code }) } });
+    }
+    const name, const msg = signalName(st & 0x7f);
+    return value.newList(a, &.{ .{ .int = 1 }, .{ .str = try std.fmt.allocPrint(a, "child killed: {s}", .{msg}) }, .{ .str = try std.fmt.allocPrint(a, "CHILDKILLED {d} {s} {{{s}}}", .{ pid, name, msg }) } });
+}
+
+const ProcSub = enum { autopurge, list, purge, status };
+
+/// `tcl::process` of Tcl 9.1 (tclPipe.c, ProcessCmd and its helpers):
+/// `autopurge`, `list`, `purge`, and `status` for the processes of
+/// `exec ... &`.
+pub fn cmdProcess(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
+    if (argv.len < 2) return it.wrongArgs("tcl::process subcommand ?arg ...?");
+    const a = it.alloc();
+    const sub = try @import("tcl9.zig").pick(it, ProcSub, try it.str(argv[1]), .{ .code = "TCL LOOKUP SUBCOMMAND" });
+    const procs = &it.execs.procs;
+    switch (sub) {
+        .autopurge => {
+            if (argv.len > 3) return it.wrongArgs("tcl::process autopurge ?flag?");
+            if (argv.len == 3) it.execs.autopurge = try @import("expr.zig").truthy(it, argv[2]);
+            return .{ .int = @intFromBool(it.execs.autopurge) };
+        },
+        .list => {
+            if (argv.len != 2) return it.wrongArgs("tcl::process list");
+            var out: std.ArrayList(Value) = .empty;
+            for (procs.items) |r| try out.append(a, .{ .int = r.pid });
+            return value.wrapList(a, out.items);
+        },
+        .purge => {
+            if (argv.len > 3) return it.wrongArgs("tcl::process purge ?pids?");
+            var only: ?[]i32 = null;
+            if (argv.len == 3) {
+                var pids: std.ArrayList(i32) = .empty;
+                for (try it.list(argv[2])) |v| try pids.append(a, @intCast((try @import("expr.zig").intArg(it, v)).int));
+                only = pids.items;
+            }
+            purgeEnded(it, only);
+            return Value.empty;
+        },
+        .status => {
+            var i: usize = 2;
+            var wait = false;
+            while (i < argv.len) : (i += 1) {
+                const o = try it.str(argv[i]);
+                if (o.len == 0 or o[0] != '-') break;
+                if (eql(o, "--")) {
+                    i += 1;
+                    break;
+                }
+                if (std.mem.startsWith(u8, "-wait", o) and o.len > 1) {
+                    wait = true;
+                } else return it.failWord("TCL LOOKUP INDEX option", o, "bad option \"{s}\": must be -wait or --", .{o});
+            }
+            if (argv.len - i > 1) return it.wrongArgs("tcl::process status ?switches? ?pids?");
+            var only: ?[]i32 = null;
+            if (i < argv.len) {
+                var pids: std.ArrayList(i32) = .empty;
+                for (try it.list(argv[i])) |v| try pids.append(a, @intCast((try @import("expr.zig").intArg(it, v)).int));
+                only = pids.items;
+            }
+            var out: std.ArrayList(Value) = .empty;
+            for (procs.items) |*r| {
+                if (only) |o| if (std.mem.indexOfScalar(i32, o, r.pid) == null) continue;
+                if (r.status == null) {
+                    if (waitPid(r.pid, wait)) |st| r.status = st;
+                }
+                try out.append(a, .{ .int = r.pid });
+                try out.append(a, if (r.status) |st| try statusValue(it, r.pid, st) else Value.empty);
+            }
+            return value.wrapList(a, out.items);
+        },
+    }
 }
 
 fn cmdPid(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
@@ -1731,5 +1850,6 @@ fn cmdAutoExecok(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
 pub fn register(it: *Interp) std.mem.Allocator.Error!void {
     try it.register("exec", @import("tape.zig").command(cmdExec));
     try it.register("pid", @import("tape.zig").command(cmdPid));
+    if (it.tcl9()) try it.register("tcl::process", cmdProcess);
     try it.register("auto_execok", @import("tape.zig").command(cmdAutoExecok));
 }

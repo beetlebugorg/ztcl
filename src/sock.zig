@@ -314,6 +314,7 @@ fn portOf(it: *Interp, v: Value) Error!u16 {
     return @intCast(n);
 }
 
+const usage9 = "socket ?-async? ?-myaddr addr? ?-myport myport? host port\" or \"socket -server command ?-backlog count? ?-myaddr addr? ?-reuseaddr boolean? ?-reuseport boolean? port";
 const usage = "socket ?-myaddr addr? ?-myport myport? ?-async? host port\" or \"socket -server command ?-myaddr addr? port";
 
 fn denied(it: *Interp, what: []const u8, word: []const u8) Error {
@@ -622,7 +623,10 @@ pub fn cmdSocket(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
     var my_addr: ?[]const u8 = null;
     var my_port: ?Value = null;
     var is_async = false;
-    const reuse = true;
+    var reuse = true;
+    var reuse_port: ?bool = null;
+    var reuse_addr: ?bool = null;
+    var backlog: ?i64 = null;
     var i: usize = 1;
     while (i < argv.len) : (i += 1) {
         const o = try it.str(argv[i]);
@@ -644,13 +648,31 @@ pub fn cmdSocket(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
             i += 1;
             if (i >= argv.len) return it.fail("no argument given for -server option", .{});
             server = try it.str(argv[i]);
+        } else if (it.tcl9() and (eql(o, "-reuseaddr") or eql(o, "-reuseport") or eql(o, "-backlog"))) {
+            // Options of Tcl 9.1 (tclIOCmd.c, Tcl_SocketObjCmd).
+            i += 1;
+            if (i >= argv.len) return it.fail("no argument given for {s} option", .{o});
+            if (eql(o, "-backlog")) {
+                const n = try @import("expr.zig").intArg(it, argv[i]);
+                backlog = if (n == .int) n.int else std.math.maxInt(i32);
+            } else {
+                const b = try @import("expr.zig").truthy(it, argv[i]);
+                if (eql(o, "-reuseaddr")) reuse_addr = b else reuse_port = b;
+            }
+        } else if (it.tcl9()) {
+            return it.failCode("TCL LOOKUP INDEX option", "bad option \"{s}\": must be -async, -backlog, -myaddr, -myport, -reuseaddr, -reuseport, or -server", .{o});
         } else return it.failCode("TCL LOOKUP INDEX option", "bad option \"{s}\": must be -async, -myaddr, -myport, or -server", .{o});
     }
     const rest = argv[i..];
     const a = it.alloc();
+    if (server == null and (reuse_addr != null or reuse_port != null or backlog != null))
+        return it.fail("options -backlog, -reuseaddr, and -reuseport are only valid for servers", .{});
+    if (reuse_addr) |b| reuse = b;
+    sys.listen_reuseport = reuse_port orelse false;
+    sys.listen_backlog = if (backlog) |n| @intCast(std.math.clamp(n, 0, 65535)) else 128;
     if (server) |command| {
         if (my_port != null) return it.fail("option -myport is not valid for servers", .{});
-        if (rest.len != 1) return it.wrongArgs(usage);
+        if (rest.len != 1) return (if (it.tcl9()) it.wrongArgs(usage9) else it.wrongArgs(usage));
         const p = try portOf(it, rest[0]);
         // The addresses to listen on: each address of -myaddr, as Tcl
         // binds each address of the name. With no address, a loopback
@@ -703,7 +725,7 @@ pub fn cmdSocket(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
         const c = first orelse return sysError(it, failure.?, "couldn't open socket: ");
         return .{ .str = c.name };
     }
-    if (rest.len != 2) return it.wrongArgs(usage);
+    if (rest.len != 2) return (if (it.tcl9()) it.wrongArgs(usage9) else it.wrongArgs(usage));
     const host = try it.str(rest[0]);
     const p = try portOf(it, rest[1]);
     var mine: ?sys.Addr = null;

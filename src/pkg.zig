@@ -345,7 +345,11 @@ fn provideTcl(it: *Interp) Error!void {
     const level = it.getVar("::tcl_patchLevel") catch Value{ .str = it.tcl.patchLevel() };
     (try entry(it, "Tcl")).version = try it.alloc().dupe(u8, try it.str(level));
     // The command `zlib` has the package `zlib`. It adds no host power.
-    if (comptime @import("features.zig").on("zlib")) (try entry(it, "zlib")).version = try it.alloc().dupe(u8, "2.0.1");
+    if (comptime @import("features.zig").on("zlib")) {
+        (try entry(it, "zlib")).version = try it.alloc().dupe(u8, "2.0.1");
+        // Tcl 9.1 names it `tcl::zlib`.
+        if (it.tcl9()) (try entry(it, "tcl::zlib")).version = try it.alloc().dupe(u8, "2.0.1");
+    }
 }
 
 /// Sets the version of the package `Tcl` again after a change of

@@ -29,6 +29,7 @@
 const std = @import("std");
 const interp = @import("interp.zig");
 const zipread = @import("zipread.zig");
+const zipwrite = @import("zipwrite.zig");
 const cmds = @import("cmds.zig");
 const value = @import("value.zig");
 const Interp = interp.Interp;
@@ -336,7 +337,123 @@ fn cmdZipfs(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
         }
         return value.wrapList(a, out.items);
     }
+    if (it.tcl9()) {
+        if (try zipfs9(it, argv, sub)) |v| return v;
+        return it.failCode("TCL LOOKUP SUBCOMMAND", "unknown or ambiguous subcommand \"{s}\": must be canonical, exists, find, info, list, lmkimg, lmkzip, mkimg, mkkey, mkzip, mount, mountdata, root, or unmount", .{sub});
+    }
     return it.fail("unknown or ambiguous subcommand \"{s}\": must be exists, info, list, mount, root, or unmount", .{sub});
+}
+
+/// The subcommands that only Tcl 9.1 has (zipfs.c, ZipFSCanonicalObjCmd,
+/// ZipFSFindObjCmd, ZipFSMkZipObjCmd, ZipFSMountBufferObjCmd, and
+/// ZipFSMkKeyObjCmd). Gives null for a word that is none of them. `mkimg`
+/// and `lmkimg` need a program image, `lmkzip` a list form, and `mkkey` the
+/// encryption of zip: they give an error.
+fn zipfs9(it: *Interp, argv: []const Value, sub: []const u8) Error!?Value {
+    const eql = std.mem.eql;
+    const a = it.alloc();
+    if (eql(u8, sub, "canonical")) {
+        if (argv.len < 3 or argv.len > 4) return it.wrongArgs("zipfs canonical ?mountpoint? filename");
+        const file = try it.str(argv[argv.len - 1]);
+        var base: []const u8 = root;
+        if (argv.len == 4) {
+            const m = try it.str(argv[2]);
+            base = if (isZipPath(m)) m else try std.mem.concat(a, u8, &.{ root, std.mem.trimStart(u8, m, "/") });
+        }
+        if (isZipPath(file)) return .{ .str = file };
+        const sep = if (std.mem.endsWith(u8, base, "/")) "" else "/";
+        return .{ .str = try std.mem.concat(a, u8, &.{ base, sep, std.mem.trimStart(u8, file, "/") }) };
+    }
+    if (eql(u8, sub, "find")) {
+        if (argv.len != 3) return it.wrongArgs("zipfs find directoryName");
+        const dir = try it.str(argv[2]);
+        var out: std.ArrayList(Value) = .empty;
+        for (it.vfs.mounts.items) |m| {
+            for (m.z.entries) |e| {
+                const full = try std.mem.concat(a, u8, &.{ root, m.point, if (m.point.len > 0) "/" else "", e.name });
+                if (std.mem.startsWith(u8, full, dir) and (full.len == dir.len or full[dir.len] == '/' or std.mem.endsWith(u8, dir, "/")))
+                    try out.append(a, .{ .str = full });
+            }
+        }
+        return try value.wrapList(a, out.items);
+    }
+    if (eql(u8, sub, "mountdata")) {
+        if (argv.len != 4) return it.wrongArgs("zipfs mountdata data mountpoint");
+        const data = if (argv[2] == .bytes) argv[2].bytes.data else try @import("more.zig").toBytes(it, try it.str(argv[2]));
+        const word = try it.str(argv[3]);
+        const point = (try pointOf(it, word)) orelse return it.fail("bad mount point \"{s}\"", .{word});
+        if (data.len < 22) return it.fail("illegal file size", .{});
+        mountBytes(it, point, "", try a.dupe(u8, data)) catch |e| return switch (e) {
+            error.OutOfMemory => error.OutOfMemory,
+            error.InUse => it.fail("{s} is already mounted at {s}{s}", .{ word, root, point }),
+            error.NotZip => it.fail("archive directory end signature not found", .{}),
+            else => it.fail("archive directory truncated", .{}),
+        };
+        return Value.empty;
+    }
+    if (eql(u8, sub, "mkzip")) {
+        if (argv.len < 4 or argv.len > 6) return it.wrongArgs("zipfs mkzip outfile indir ?strip? ?password?");
+        if (argv.len == 6 and (try it.str(argv[5])).len > 0) return it.fail("zip passwords are not supported", .{});
+        if (!has(it, .file)) return it.fail("zipfs mkzip needs the file capability", .{});
+        const out_file = try it.str(argv[2]);
+        const in_dir = try it.str(argv[3]);
+        var entries: std.ArrayList(zipwrite.Entry) = .empty;
+        try walk(it, in_dir, "", &entries);
+        if (entries.items.len == 0) return it.fail("empty archive", .{});
+        const bytes = zipwrite.write(a, entries.items, true) catch |e| return switch (e) {
+            error.OutOfMemory => error.OutOfMemory,
+            error.TooLarge => it.fail("archive too large", .{}),
+        };
+        const fsroot = @import("fsroot.zig");
+        const what = try std.fmt.allocPrint(a, "couldn't open \"{s}\": ", .{out_file});
+        const rel = (try fsroot.normal(it, out_file)) orelse return it.failCode("POSIX EACCES {permission denied}", "{s}permission denied", .{what});
+        const fd = switch (try fsroot.openRel(it, rel, .{ .access = .write, .create = true, .truncate = true }, 0o644)) {
+            .fd => |x| x,
+            .err => |err| return fsroot.posixError(it, err, what),
+        };
+        defer @import("sys.zig").close(fd);
+        var off: usize = 0;
+        while (off < bytes.len) {
+            switch (@import("sys.zig").write(fd, bytes[off..])) {
+                .n => |n| off += n,
+                .again => {},
+                .err => |f| return it.failCode(try std.fmt.allocPrint(a, "POSIX {s} {{{s}}}", .{ f.name, f.text }), "{s}{s}", .{ what, f.text }),
+            }
+        }
+        return Value.empty;
+    }
+    if (eql(u8, sub, "mkkey") or eql(u8, sub, "mkimg") or eql(u8, sub, "lmkimg") or eql(u8, sub, "lmkzip"))
+        return it.fail("zipfs {s} is not supported", .{sub});
+    return null;
+}
+
+fn isZipPath(p: []const u8) bool {
+    return std.mem.startsWith(u8, p, "//zipfs:");
+}
+
+/// The files below `dir`, as entries with names relative to `dir`.
+fn walk(it: *Interp, dir: []const u8, prefix: []const u8, out: *std.ArrayList(zipwrite.Entry)) Error!void {
+    const fsroot = @import("fsroot.zig");
+    const a = it.alloc();
+    const rel = (try fsroot.normal(it, dir)) orelse return;
+    const names = switch (try fsroot.listDir(it, rel)) {
+        .ok => |l| l,
+        .err => return,
+    };
+    for (names) |n| {
+        const full = try std.mem.concat(a, u8, &.{ dir, "/", n });
+        const crel = (try fsroot.normal(it, full)) orelse continue;
+        const info = switch (try fsroot.stat(it, crel)) {
+            .ok => |i| i,
+            .err => continue,
+        };
+        const name = try std.mem.concat(a, u8, &.{ prefix, n });
+        if (fsroot.isDir(info.mode)) {
+            try walk(it, full, try std.mem.concat(a, u8, &.{ name, "/" }), out);
+        } else if (fsroot.isFile(info.mode)) {
+            try out.append(a, .{ .name = name, .data = try readHost(it, full) });
+        }
+    }
 }
 
 /// The bytes of a file of the jail or the host, for `zipfs mount`.

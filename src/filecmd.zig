@@ -989,7 +989,12 @@ pub fn cmdFile(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
     // The empty path is in no file system, as in Tcl.
     if ((eql(s, "separator") or eql(s, "system")) and args.len == 1 and (try it.str(args[0])).len == 0) return it.failCode("TCL LOOKUP FILESYSTEM {}", "unrecognised path", .{});
     if (eql(s, "separator")) return .{ .str = if (fsroot.winSyntax(it)) "\\" else "/" };
-    if (eql(s, "volumes")) return .{ .str = (try fsroot.hostVolumes(it)) orelse "/" };
+    if (eql(s, "volumes")) {
+        const native = (try fsroot.hostVolumes(it)) orelse "/";
+        // Tcl 9.1 lists the root of zipfs first.
+        if (it.tcl9() and it.commands.get("zipfs") != null) return .{ .str = try std.mem.concat(it.alloc(), u8, &.{ "//zipfs:/ ", native }) };
+        return .{ .str = native };
+    }
     if (eql(s, "system")) {
         const name = if (args.len > 0) (try fsroot.hostFsName(it, try it.str(args[0]))) else null;
         return value.newList(a, &.{ .{ .str = "native" }, .{ .str = name orelse "root" } });
