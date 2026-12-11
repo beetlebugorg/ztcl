@@ -192,7 +192,8 @@ proc dev::suite::prepare {cfg file} {
         set platform "set tt_platform windows\n"
         if {$file eq "registry.test"} {
             # registry-11.2 keeps its key.
-            append platform "set tt_after {registry delete HKEY_CURRENT_USER\\\\TclFoobar}\n"
+            # Tcl 9.1 runs it with tcl::registry.
+            append platform "set tt_after {foreach c {tcl::registry registry} {catch {\$c delete HKEY_CURRENT_USER\\\\TclFoobar}}}\n"
         }
         dev::write $root.platform.tcl $platform
         lappend extra $root.platform.tcl
