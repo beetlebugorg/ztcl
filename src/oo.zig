@@ -241,9 +241,11 @@ fn state(it: *Interp) Error!*State {
     inline for (.{ "constructor", "deletemethod", "destructor", "export", "forward", "method", "renamemethod", "self", "unexport" }) |n| {
         try it.register("oo::define::" ++ n, defineCmd);
     }
-    inline for (.{ "class", "deletemethod", "export", "forward", "method", "renamemethod", "self", "unexport" }) |n| {
+    inline for (.{ "class", "deletemethod", "export", "forward", "method", "renamemethod", "unexport" }) |n| {
         try it.register("oo::objdefine::" ++ n, defineCmd);
     }
+    // TIP 470: Tcl 8.6.16 has no `oo::objdefine self`.
+    if (it.tcl9()) try it.register("oo::objdefine::self", defineCmd);
     if (it.tcl9()) try it.register("oo::define::classmethod", defineCmd);
     try it.register("oo::Link", cmdLink);
     try it.register("self", cmdSelf);
@@ -265,7 +267,10 @@ fn state(it: *Interp) Error!*State {
 /// The helpers of TclOO in Tcl 9.1 that need no native support: `callback`,
 /// `mymethod`, `classvariable`, `link`, `initialise`, and the metaclasses
 /// `oo::singleton` and `oo::abstract` (TIP 478 and its follow-ups). The
-/// text is a script that the first use of TclOO runs once.
+/// text is a script that the first use of TclOO runs once. The procs follow
+/// `library/tclOOScript.tcl` of Tcl 9.1.0 (tag `core-9-1-0`), which
+/// `generic/tclOOScript.h` embeds, and the error texts of its singleton and
+/// abstract metaclasses. Credit: docs/references/tcl.md.
 const prelude_script =
     \\namespace eval ::oo::Helpers {
     \\    proc callback {method args} {
@@ -471,7 +476,7 @@ const ResolveClass = struct {
     fn resolve(it: *Interp, _: *State, call: *Call, args: []const Value) Error!Value {
         if (args.len != 1) return it.failCode("TCL WRONGARGS", "wrong # args: should be \"{s} list\"", .{try it.str(call.argv[0])});
         const word = try it.str(args[0]);
-        const o = findObject(it, word) orelse return args[0];
+        const o = (try findObject(it, word)) orelse return args[0];
         if (o.cls == null) return args[0];
         return fullV(it, o);
     }
@@ -566,7 +571,7 @@ fn need(it: *Interp, v: Value) Error!*Object {
 }
 
 /// The object that a word names inside a definition or outside, or null.
-fn findObject(it: *Interp, word: []const u8) ?*Object {
+fn findObject(it: *Interp, word: []const u8) Error!?*Object {
     const st: *State = @ptrCast(@alignCast(it.oo.?));
     var found: ?*Object = null;
     if (st.defs.items.len > 0 and !std.mem.startsWith(u8, word, "::")) {
@@ -578,16 +583,16 @@ fn findObject(it: *Interp, word: []const u8) ?*Object {
         while (i > 0 and found == null) {
             i -= 1;
             const from = st.defs.items[i].from;
-            found = lookup(it, std.fmt.allocPrint(it.alloc(), "::{s}{s}{s}", .{ from, if (from.len > 0) "::" else "", word }) catch return null);
+            found = lookup(it, try std.fmt.allocPrint(it.alloc(), "::{s}{s}{s}", .{ from, if (from.len > 0) "::" else "", word }));
         }
-        if (found == null) found = lookup(it, std.fmt.allocPrint(it.alloc(), "::{s}", .{word}) catch return null);
+        if (found == null) found = lookup(it, try std.fmt.allocPrint(it.alloc(), "::{s}", .{word}));
     } else found = lookup(it, word);
     return found;
 }
 
 fn needClass(it: *Interp, v: Value) Error!*Object {
     const word = try it.str(v);
-    const found = findObject(it, word);
+    const found = try findObject(it, word);
     // As Tcl, a name with no object is the error of an object.
     const o = found orelse return it.failCode(try std.fmt.allocPrint(it.alloc(), "TCL LOOKUP OBJECT {s}", .{word}), "{s} does not refer to an object", .{word});
     if (o.cls == null) return it.failCode(try std.fmt.allocPrint(it.alloc(), "TCL LOOKUP CLASS {s}", .{word}), "\"{s}\" is not a class", .{word});
@@ -1663,7 +1668,7 @@ fn cmdDefine(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
     // A word that is no definition command runs as a command of the
     // definition namespace.
     var known = false;
-    for (if (on_object) &objdefine_subs else &define_subs) |n| {
+    for (subsFor(it, on_object)) |n| {
         const w = try it.str(argv[2]);
         if (w.len > 0 and std.mem.startsWith(u8, n, w)) known = true;
     }
@@ -1744,7 +1749,7 @@ fn cmdUnknownDef(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
 /// to the list, as `filter f` in a script does. Null for another word.
 fn slotCall(it: *Interp, st: *State, on_object: bool, word: []const u8, args: []const Value) Error!?Value {
     if (word.len == 0) return null;
-    const table: []const []const u8 = if (on_object) &objdefine_subs else &define_subs;
+    const table = subsFor(it, on_object);
     var hit: ?[]const u8 = null;
     for (table) |n| {
         if (eql(n, word)) {
@@ -1769,7 +1774,14 @@ fn slotCall(it: *Interp, st: *State, on_object: bool, word: []const u8, args: []
 }
 
 const define_subs = [_][]const u8{ "constructor", "deletemethod", "destructor", "export", "filter", "forward", "method", "mixin", "renamemethod", "self", "superclass", "unexport", "variable" };
-const objdefine_subs = [_][]const u8{ "class", "deletemethod", "export", "filter", "forward", "method", "mixin", "renamemethod", "self", "unexport", "variable" };
+const objdefine_subs = [_][]const u8{ "class", "deletemethod", "export", "filter", "forward", "method", "mixin", "renamemethod", "unexport", "variable" };
+const objdefine_subs_91 = [_][]const u8{ "class", "deletemethod", "export", "filter", "forward", "method", "mixin", "renamemethod", "self", "unexport", "variable" };
+
+/// The subcommands of `oo::define` or `oo::objdefine` for the mode.
+fn subsFor(it: *Interp, on_object: bool) []const []const u8 {
+    if (!on_object) return &define_subs;
+    return if (it.tcl9()) &objdefine_subs_91 else &objdefine_subs;
+}
 
 /// The slot operation of a word: -append, -clear, or -set.
 fn slotOp(word: []const u8) ?u8 {
@@ -1786,7 +1798,7 @@ fn defineOne(it: *Interp, st: *State, sub_in: []const u8, argv: []const Value) E
     const a = it.alloc();
     const def = st.defs.items[st.defs.items.len - 1];
     const o = def.obj;
-    const table: []const []const u8 = if (def.on_object) &objdefine_subs else &define_subs;
+    const table = subsFor(it, def.on_object);
     var sub: ?[]const u8 = null;
     for (table) |s| {
         if (eql(s, sub_in)) sub = s;
@@ -1979,7 +1991,7 @@ fn defineOne(it: *Interp, st: *State, sub_in: []const u8, argv: []const Value) E
         }
         return Value.empty;
     }
-    if (eql(s, "self") and def.on_object) {
+    if (eql(s, "self") and def.on_object and it.tcl9()) {
         // TIP 470: `self` of oo::objdefine gives the name of the object.
         if (args.len != 0) return it.failCode("TCL WRONGARGS", "wrong # args: should be \"self\"", .{});
         return fullV(it, o);
