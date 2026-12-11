@@ -391,6 +391,16 @@ test "compact keeps the commands and returns the memory" {
     }
 }
 
+test "compact keeps the name of the system encoding" {
+    var it: tcl.Interp = undefined;
+    try it.init(std.testing.allocator);
+    defer it.deinit();
+    it.sys_encoding = try it.alloc().dupe(u8, "iso8859-1");
+    try it.compact(&.{}, .{});
+    _ = try it.eval("set junk [string repeat x 100000]");
+    try std.testing.expectEqualStrings("iso8859-1", it.sys_encoding);
+}
+
 test "compact keeps a root value and leaves shared data shared" {
     var it: tcl.Interp = undefined;
     try it.init(std.testing.allocator);

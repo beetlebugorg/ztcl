@@ -414,6 +414,10 @@ pub fn run(it: *Interp, roots: []Value, opts: Options) Error!void {
 
     var error_code = it.error_code;
     try c.val(&error_code);
+    // The name of the system encoding of a child or of `encoding system`
+    // is in the arena.
+    var sys_encoding = it.sys_encoding;
+    try c.text(&sys_encoding);
 
     const new_roots = try temp.dupe(Value, roots);
     for (new_roots) |*v| try c.val(v);
@@ -428,6 +432,7 @@ pub fn run(it: *Interp, roots: []Value, opts: Options) Error!void {
     @memcpy(roots, new_roots);
     if (it.points) |s| s.programs = programs;
     it.commands = commands;
+    it.sys_encoding = sys_encoding;
     it.namespaces = namespaces;
     it.declared = declared;
     it.exports = exports;
