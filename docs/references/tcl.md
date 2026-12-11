@@ -222,3 +222,10 @@ The procs `::tcl::mathfunc::min` and `::tcl::mathfunc::max` of `library/init.tcl
 **License:** Tcl/Tk License (BSD style). The terms are in [`licenses/tcl-license.txt`](../../licenses/tcl-license.txt).
 
 **How ztcl uses it:** `src/proc.zig` (`cmdProcess`), `src/event.zig` (timer), `src/chan.zig`, `src/sock.zig`, and `src/zlib.zig` follow the rules and messages of these functions, in the structure of ztcl. The wait of `tcl::process status -wait` polls and checks the limits, where Tcl blocks.
+### Core rules of Tcl 9.1
+
+The functions `Tcl_TimeRateObjCmd` of `generic/tclCmdMZ.c`, `ExpandedOptions` and `TclMergeReturnOptions` of `generic/tclResult.c`, `ArrayObjNext` of `generic/tclVar.c`, and `TclObjGetFrame` of `generic/tclProc.c`, at the tag `core-9-1-0`, https://github.com/tcltk/tcl/tree/core-9-1-0/generic (TIP 622 and later changes of 9.1).
+
+**License:** Tcl/Tk License (BSD style). The terms are in [`licenses/tcl-license.txt`](../../licenses/tcl-license.txt), which each release archive has.
+
+**How ztcl uses it:** With `--tcl 9.1`, `timerate`, `return -options`, `array for`, and the level words of `uplevel` and `upvar` follow the same rules. The code is written in the structure of ztcl, and each place has a comment that names the function.

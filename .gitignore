@@ -3,7 +3,7 @@ zig-out/
 zig-cache/
 dist/
 # The Tcl source that tools/fetch/fetch-tcl.tcl downloads.
-.tcl-src/
+.tcl-src
 
 # The benchmark files that tools/fetch/fetch-kostya.tcl downloads.
 .kostya/
