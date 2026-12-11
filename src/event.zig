@@ -375,6 +375,11 @@ const chan_ok = sys.supported;
 /// One pass of the loop. Gives true when a script ran. With `wait`, it
 /// blocks until a script can run, and gives false only when no timer
 /// and no channel handler exists.
+/// A queue outside the loop, which each pass serves first: the events
+/// that libztcl queues with `Tcl_QueueEvent`. It runs one event and is
+/// true when it ran one. libztcl sets it at its first queued event.
+pub var foreign: ?*const fn (it: *Interp) bool = null;
+
 pub fn doOne(it: *Interp, wait: bool, idle_only: bool) Error!bool {
     const s = try state(it);
     const a = it.alloc();
@@ -383,6 +388,9 @@ pub fn doOne(it: *Interp, wait: bool, idle_only: bool) Error!bool {
     if (!idle_only and try serveQueued(it, s)) return true;
     while (true) {
         var ran = false;
+        if (!idle_only) if (foreign) |f| {
+            if (f(it)) ran = true;
+        };
         if (src) |x| {
             if (!idle_only and try thread.serve(x, 64)) ran = true;
         }

@@ -39,6 +39,7 @@ pub const namespaces = @import("cext/namespaces.zig");
 /// The notifier of the C API: `Tcl_DoOneEvent` and its event sources.
 pub const notify = @import("cext/notify.zig");
 pub const zside = @import("cext/zside.zig");
+pub const mem = @import("cext/mem.zig");
 pub const threads = @import("cext/threads.zig");
 pub const pkgs = @import("cext/pkgs.zig");
 
