@@ -1,0 +1,1 @@
+- **Threads in a WebAssembly module of another program:** the module `ztcl` exports `webasync`, the thread commands of the `async` mode, and the build gives `ztcl-async.wasm` to a dependent build as the named path `ztcl-async.wasm`. The `async` mode also provides the package `Thread` 2.8.11. The web build of ztk uses both (ztk#2262).
