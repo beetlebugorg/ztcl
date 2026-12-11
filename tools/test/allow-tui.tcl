@@ -245,9 +245,10 @@ if {[file exists $icacls]} {
 set r [catch {exec $runner [file join $dir power.tcl] << ""} m]
 check "with no terminal the runner stops with the flags" [expr {$r && [string match "*give them on the command line: --allow file,exec*" $m]}]
 # The store of the answers is for the user only: mode 0600 where files
-# have a mode (no -permissions on Windows).
+# have a mode (no -permissions on Windows). Tcl 9.1 writes the mode as
+# 0o600, Tcl 8.6 as 00600.
 if {![catch {file attributes [file join $home .ztcl_allow] -permissions} perm]} {
-    check "the store has the mode 0600" [expr {$perm eq "00600"}]
+    check "the store has the mode 0600" [expr {$perm in {00600 0o600}}]
 }
 
 file delete -force $dir
