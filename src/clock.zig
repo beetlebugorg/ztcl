@@ -555,7 +555,7 @@ fn findZone(it: *Interp, spec: []const u8) Error!?*const Zone {
 /// The msgcat package in Tcl.
 const msgcat_script = @embedFile("msgcat.tcl");
 /// The exported commands of msgcat.tcl.
-const msgcat_exports = [_][]const u8{ "mc", "mcexists", "mcflmset", "mcflset", "mcload", "mclocale", "mcloadedlocales", "mcmax", "mcmset", "mcpackageconfig", "mcpackagelocale", "mcpreferences", "mcset", "mcunknown", "mcforgetpackage" };
+const msgcat_exports = [_][]const u8{ "mc", "mcexists", "mcflmset", "mcflset", "mcload", "mclocale", "mcloadedlocales", "mcmax", "mcmset", "mcpackageconfig", "mcpackagelocale", "mcpreferences", "mcset", "mcunknown", "mcforgetpackage", "mcn", "mcpackagenamespaceget", "mcutil" };
 const msgcat_exports_text = blk: {
     var t: []const u8 = "";
     for (msgcat_exports) |n| t = t ++ " " ++ n;

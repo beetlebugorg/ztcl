@@ -785,6 +785,45 @@ proc ::auto_mkindex_parser::slavehook {cmd} {
     lappend initCommands $cmd
 }
 
+# Tcl 9 name of slavehook.
+proc ::auto_mkindex_parser::childhook {cmd} {
+    variable initCommands
+    lappend initCommands $cmd
+}
+
+# ::tcl::InitAutoPath: adds tcl_library, its parent, and the elements of
+# tcl_pkgPath to auto_path when they are absent, as InitAutoPathObjCmd of
+# generic/tclInterp.c does. A safe interpreter gets an empty auto_path
+# when it has none. The folder lib beside the executable is not added.
+proc ::tcl::InitAutoPath {} {
+    if {[interp issafe]} {
+        if {![info exists ::auto_path]} {set ::auto_path {}}
+        return
+    }
+    if {[info exists ::auto_path]} {
+        set lst $::auto_path
+    } else {
+        set lst {}
+        if {[info exists ::env(TCLLIBPATH)]} {
+            foreach d $::env(TCLLIBPATH) {
+                if {$d ni $lst} {lappend lst $d}
+            }
+        }
+    }
+    if {[info exists ::tcl_library]} {
+        foreach d [list $::tcl_library [file dirname $::tcl_library]] {
+            if {$d ni $lst} {lappend lst $d}
+        }
+    }
+    if {[info exists ::tcl_pkgPath]} {
+        foreach d $::tcl_pkgPath {
+            if {$d ni $lst} {lappend lst $d}
+        }
+    }
+    set ::auto_path $lst
+    return $lst
+}
+
 # ---- history ----
 #
 # The events are in the array `events`, by number. `next` is the number

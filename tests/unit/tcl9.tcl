@@ -518,3 +518,13 @@ test {rand and srand give the numbers of tclsh/8 8.6} {catch {expr {srand("x")}}
 test {rand and srand give the numbers of tclsh/8 9.1} {catch {expr {srand("x")}} m o; list $m [dict get $o -errorcode]} {{} NONE} -tcl 9.1
 test {rand and srand give the numbers of tclsh/9 8.6} {expr {srand(1)}; catch {expr {srand(1e10)}}; expr {rand()}} 0.13153778814316625 -tcl 8.6
 test {rand and srand give the numbers of tclsh/9 9.1} {expr {srand(1)}; catch {expr {srand(1e10)}}; expr {rand()}} 0.13153778814316625 -tcl 9.1
+
+test {interp set in Tcl 9.1} {apply {{} {set x foo; list [interp set {} x bar] $x [interp set {} x]}}} {bar bar bar} -tcl 9.1 -allow interp
+test {interp set is absent in Tcl 8.6} {catch {interp set {} x}} 1 -tcl 8.6 -allow interp
+test {child set in Tcl 9.1} {set i [interp create]; $i set v 7; set r [list [$i set v] [$i eval {set v}]]; interp delete $i; set r} {7 7} -tcl 9.1 -allow interp
+test {load words the prefix in Tcl 9.1} {catch {load {} Unknown} m; set m} {no library with prefix "Unknown" is loaded statically} -tcl 9.1 -allow package
+test {unload words the prefix in Tcl 9.1} {catch {unload {} Unknown} m; set m} {library with prefix "Unknown" is loaded statically and cannot be unloaded} -tcl 9.1 -allow package
+test {load words the package in Tcl 8.6} {catch {load {} Unknown} m; set m} {package "Unknown" isn't loaded statically} -tcl 8.6 -allow package
+test {interp limit time words in Tcl 9.1} {set i [interp create]; catch {interp limit $i time -seconds -1} m; interp delete $i; set m} {seconds must be non-negative} -tcl 9.1 -allow interp
+test {opt package has version 0.4.10} {package require opt} 0.4.10 -allow package
+test {msgcat mcn, mcutil, and mcpreferences with words} {namespace eval ::t1 {msgcat::mcset foo k v}; set l [msgcat::mclocale]; msgcat::mclocale foo; set r [list [msgcat::mcn ::t1 k] [msgcat::mcutil getpreferences DE_de] [msgcat::mcexists -namespace ::t1 k] [msgcat::mcpreferences x {}]]; msgcat::mclocale $l; set r} {v {de_de de {}} 1 {x {}}} -tcl 9.1 -allow clock,package
