@@ -686,7 +686,7 @@ const file_subs9 = [_][]const u8{ "atime", "attributes", "channels", "copy", "de
 /// root folder the home folder of the current user is `/`.
 fn homeOf(it: *Interp, user: []const u8) Error![]const u8 {
     if (user.len == 0) {
-        if (!it.fs.host) return "/";
+        if (!it.fs.host) return fsroot.shown(it, "");
         // Tcl 9 on Windows sets HOME from USERPROFILE when it is not set.
         for ([_][]const u8{ "::env(HOME)", if (on_win) "::env(USERPROFILE)" else "::env(HOME)" }) |name| {
             const home = it.getVarOpt(name) catch null;
@@ -931,8 +931,9 @@ pub fn cmdFile(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
         const p = try one(it, s, args);
         try fsroot.noUser(it, p);
         // In host mode on Windows the native separator is `\`, as in
-        // tclsh. In the root folder the names are the names of a script.
-        if (!(it.fs.host and @import("builtin").os.tag == .windows)) return .{ .str = p };
+        // tclsh, and in a root with the path rules of Windows. In another
+        // root the names are the names of a script.
+        if (!fsroot.winSyntax(it)) return .{ .str = p };
         const native = try a.dupe(u8, p);
         std.mem.replaceScalar(u8, native, '/', '\\');
         return .{ .str = native };
@@ -941,11 +942,15 @@ pub fn cmdFile(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
         const p = try one(it, s, args);
         // In host mode on Windows, as in tclsh: a drive or a share is
         // absolute, and `/a` is on the volume of the current folder.
-        if (fsroot.hostPrefix(it, p) != null) return .{ .str = "absolute" };
+        if (fsroot.hostPrefix(it, p)) |pre| {
+            // `c:a` counts from the current folder of the drive.
+            if (pre.len == 2 and (p.len == 2 or std.mem.indexOfScalar(u8, seps, p[2]) == null)) return .{ .str = "volumerelative" };
+            return .{ .str = "absolute" };
+        }
         // Tcl 8.6 expands a leading `~` to a home folder, so the path is
         // absolute. Tcl 9 has no expansion of `~`.
         if (!it.tcl9() and p.len > 0 and p[0] == '~') return .{ .str = "absolute" };
-        if (it.fs.host and @import("builtin").os.tag == .windows and p.len > 0 and p[0] == '/') return .{ .str = "volumerelative" };
+        if (fsroot.winSyntax(it) and p.len > 0 and p[0] == '/') return .{ .str = "volumerelative" };
         return .{ .str = if (p.len > 0 and p[0] == '/') "absolute" else "relative" };
     }
     // In host mode on Windows: the separator, the drives, and the file
@@ -956,7 +961,7 @@ pub fn cmdFile(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
     if (eql(s, "system") and args.len > 1) return it.wrongArgs("file system name");
     // The empty path is in no file system, as in Tcl.
     if ((eql(s, "separator") or eql(s, "system")) and args.len == 1 and (try it.str(args[0])).len == 0) return it.failCode("TCL LOOKUP FILESYSTEM {}", "unrecognised path", .{});
-    if (eql(s, "separator")) return .{ .str = if (it.fs.host and @import("builtin").os.tag == .windows) "\\" else "/" };
+    if (eql(s, "separator")) return .{ .str = if (fsroot.winSyntax(it)) "\\" else "/" };
     if (eql(s, "volumes")) return .{ .str = (try fsroot.hostVolumes(it)) orelse "/" };
     if (eql(s, "system")) {
         const name = if (args.len > 0) (try fsroot.hostFsName(it, try it.str(args[0]))) else null;
