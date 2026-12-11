@@ -1,0 +1,1 @@
+- **GPU memory in a precise build** (ztcl#2287): when `ztcl::tensor` reaches the GPU memory limit inside a command, a build with the precise collector (`-Dgc-precise`) now frees the GPU buffers of the tensors that no script can reach, and collects at the next safe point. Before, a loop that made a GPU tensor in each pass failed after 3 passes under a limit of 4 MB.
