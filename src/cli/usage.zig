@@ -40,6 +40,7 @@ pub const main =
     \\  --root DIR            keep file and channels inside DIR (default: the paths of the host)
     \\  --root-paths RULES    the path rules of the root on Windows: windows or posix (default: windows)
     \\  --read-only A,B       give file and channels the host folders A,B for reading only
+    \\  --write A,B           give file and channels the host folders A,B for reading and writing, beside --read-only
     \\  --net POLICY          the network policy of socket (default: loopback)
     \\  --compute N           the compute limit, in compute units
     \\  --mem BYTES           the memory limit
@@ -114,7 +115,7 @@ pub const value_flags = [_][]const u8{
     "--library",          "--repeat",          "--gc",             "--gc-stress",        "--jit-threshold",
     "--jit-tier2-count",  "--jit-dump",        "--jit-stress",     "--jit-stress-alloc", "--iso-handle",
     "--exe-name",         "--tensor-threads",  "--read-only",      "--gpu-memory",       "--root-paths",
-    "--services-allow",   "--dde-allow",
+    "--services-allow",   "--dde-allow",       "--write",
 } ++ limitflags.flags;
 
 /// True for `--help` and `-h`.
