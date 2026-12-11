@@ -48,6 +48,6 @@ command tailcall {
     } h
     example {apply {{} {tailcall string toupper ab}}} AB
     error {tailcall set a 1} {tailcall can only be called from a proc, lambda or method} {TCL TAILCALL ILLEGAL}
-    error {proc t0 {} {tailcall}; t0} {wrong # args: should be "tailcall command ?arg ...?"} {TCL WRONGARGS}
+    example {proc t0 {} {tailcall; return kept}; t0} {} -note {With no words, tailcall clears a call that an earlier tailcall scheduled, and the proc ends with an empty result.}
     error {proc t1 {} {tailcall nosuch}; t1} {invalid command name "nosuch"} {TCL LOOKUP COMMAND nosuch}
 }

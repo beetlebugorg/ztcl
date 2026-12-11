@@ -851,6 +851,7 @@ fn pushCmd(it: *Interp, args: []const Value) Error!Value {
             _ = try it.int(args[i + 1]);
         } else return it.failWords(&.{ "TCL", "LOOKUP", "INDEX", "option", opt }, "bad option \"{s}\": must be -dictionary, -header, -level, or -limit", .{opt});
     }
+    if (comptime !@import("sys.zig").channels) return it.fail("zlib push is not available", .{});
     return @import("chanxform.zig").pushNative(it, args[1], z);
 }
 

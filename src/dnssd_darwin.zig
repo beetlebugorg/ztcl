@@ -63,8 +63,8 @@ fn load() ?Api {
     const lib = dlopen("/usr/lib/libSystem.B.dylib", 1) orelse return null;
     const names = .{ "DNSServiceBrowse", "DNSServiceResolve", "DNSServiceRefSockFD", "DNSServiceProcessResult", "DNSServiceRefDeallocate" };
     var a: Api = undefined;
-    inline for (std.meta.fields(Api), names) |f, n| {
-        @field(a, f.name) = @ptrCast(dlsym(lib, n) orelse return null);
+    inline for (@typeInfo(Api).@"struct".field_names, names) |fname, n| {
+        @field(a, fname) = @ptrCast(@alignCast(dlsym(lib, n) orelse return null));
     }
     api = a;
     api_once.store(2, .release);

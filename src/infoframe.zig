@@ -109,7 +109,7 @@ fn frameOf(it: *Interp, level: *const Level) *Frame {
     var lv = level;
     while (true) {
         switch (lv.kind) {
-            .proc, .lambda, .method => return @constCast(@as(*const Frame, @fieldParentPtr("lv", lv))),
+            .proc, .lambda, .method => return @constCast(@as(*const Frame, @alignCast(@fieldParentPtr("lv", lv)))),
             .script, .words => {
                 if (lv.frame) |f| return f;
                 lv = lv.next orelse return &it.global;

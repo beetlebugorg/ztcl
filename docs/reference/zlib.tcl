@@ -13,7 +13,7 @@ command zlib {
 
         The level is 0 to 9: 0 stores the data with no compression, 1 is the fastest, and 9 gives the smallest data. The default is 6. The compressed bytes can differ from those of Tcl, but each side reads the data of the other.
 
-        Bad compressed data gives an error with the error code `TCL ZLIB DATA`. `zlib` needs no capability. `zlib push` and `zlib stream`, the transforms of channels, are not supported yet.
+        Bad compressed data gives an error with the error code `TCL ZLIB DATA`. `zlib` needs no capability. `zlib push` needs the channels capability.
     }
     returns {The result of the subcommand.}
     see {binary {encoding convertto}}
@@ -201,25 +201,25 @@ command zlib {
 
     subcommand push {
         synopsis {zlib push MODE CHANNEL ?OPTION VALUE ...?}
-        summary {Not supported yet: a transform of a channel.}
+        summary {Adds a compression or decompression transform to a channel.}
         description {
-            In Tcl, adds a compression or decompression transform to a channel. ztcl does not support it yet: compress or decompress the whole data with the other subcommands.
+            Adds a transform to CHANNEL, as `chan push` does. MODE is `compress`, `decompress`, `deflate`, `inflate`, `gzip`, or `gunzip`. The options are `-level`, `-header`, `-dictionary`, and `-limit`. A write to the channel compresses, and a read decompresses. Needs the channels capability.
         }
-        returns {An error.}
-        see {{zlib gzip} {zlib gunzip}}
-        example {catch {zlib push gzip stdout}} 1
-        error {zlib push gzip stdout} {zlib push is not supported yet: use zlib compress, deflate, or gzip on the whole data} {TCL ZLIB UNSUPPORTED}
+        returns {The name of the channel.}
+        see {{zlib stream} {zlib gzip} {zlib gunzip}}
+        example {catch {zlib push bogus stdout} m; set m} {bad mode "bogus": must be compress, decompress, deflate, gunzip, gzip, or inflate}
+        error {zlib push bogus stdout} {bad mode "bogus": must be compress, decompress, deflate, gunzip, gzip, or inflate} {TCL LOOKUP INDEX mode bogus}
     }
 
     subcommand stream {
         synopsis {zlib stream MODE ?OPTION VALUE ...?}
-        summary {Not supported yet: a stream object for data in parts.}
+        summary {Makes a stream object for data in parts.}
         description {
-            In Tcl, makes a command that compresses or decompresses data in parts. ztcl does not support it yet: compress or decompress the whole data with the other subcommands.
+            Makes a command that compresses or decompresses data in parts. MODE is as for `zlib push`. The object has the subcommands `put`, `get`, `flush`, `finalize`, `reset`, `close`, and `checksum`.
         }
-        returns {An error.}
-        see {{zlib compress} {zlib decompress}}
-        example {catch {zlib stream compress}} 1
-        error {zlib stream compress} {zlib stream is not supported yet: use zlib compress, deflate, or gzip on the whole data} {TCL ZLIB UNSUPPORTED}
+        returns {The name of the stream command.}
+        see {{zlib compress} {zlib decompress} {zlib push}}
+        example {set s [zlib stream compress]; $s put -finalize abc; set r [zlib decompress [$s get]]; $s close; set r} abc
+        error {zlib stream bogus} {bad mode "bogus": must be compress, decompress, deflate, gunzip, gzip, or inflate} {TCL LOOKUP INDEX mode bogus}
     }
 }
