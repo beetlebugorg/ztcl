@@ -78,6 +78,20 @@ check unit-nojit core {
     zigTests [zig build test -Djit=false --summary all]
 }
 
+# The map of the areas knows each named module: each @import("NAME")
+# with no path has an entry in tools/dev/lib/paths.tcl, and each entry
+# is a file. A file that only an unknown name reaches selects too few
+# areas, so ./dev merge would run too few checks.
+check area-map core {
+    dict for {name file} [::dev::paths::unknownNames] {
+        case $name fail "$file imports it: add it to named or external in tools/dev/lib/paths.tcl"
+    }
+    dict for {name file} $::dev::paths::named {
+        if {![file isfile $file]} {case $name fail "named module $name: no file $file"}
+    }
+    case names ok
+}
+
 # The module map of src/: its tests, and the counts of imports and of
 # cycles. The map is an artifact.
 check modmap core {

@@ -18,8 +18,9 @@
 #     Co-Authored-By, no Claude-Session, no "Generated with".
 #   - No push to main or master, and no force push without
 #     --force-with-lease.
-#   - `gh pr merge` only by rebase. The agent merges when its local
-#     tests pass, with no wait for CI.
+#   - No `gh pr merge`: `./dev merge N` is the only merge path. It
+#     rebases the PR on main, runs the checks of its areas, and merges
+#     by rebase only when they pass.
 #   - No issue or PR in a repo outside beetlebugorg.
 #
 # start prints the short form of the work rules, which Claude Code adds
@@ -141,21 +142,19 @@ proc preBash {in} {
             deny "no push to main. Push a branch, open a PR, and merge it by rebase after the gate."
         }
     }
-    # gh pr merge: by rebase. The agent merges when its local tests pass.
-    if {[regexp -indices {gh\s+pr\s+merge\y} $cmd at]} {
-        set args [string range $cmd [expr {[lindex $at 1] + 1}] end]
-        if {![regexp {(^|\s)(--rebase|-r)(\s|$)} $args]} {
-            deny "merge by rebase only: gh pr merge N --rebase."
-        }
+    # gh pr merge: never by hand. ./dev merge N checks the PR on main and
+    # merges it by rebase.
+    if {[regexp {(^|[;&|(]|\n)\s*gh\s+pr\s+merge\y} $cmd]} {
+        deny "merge only with ./dev merge N (AGENTS.md): it rebases the PR on main, runs the checks of its areas, and merges by rebase when they pass."
     }
 }
 
 proc start {in} {
     puts {Work rules (tools/claude/guard.tcl enforces some of them):
-- Pipeline: one worktree for each fix. Start its build and test in the background, then begin the next fix at once. When a fix passes: rebase, ./dev check run -changed origin/main, PR, merge --rebase, remove the worktree.
+- Pipeline: one worktree for each fix. Start its build and test in the background, then begin the next fix at once. When a fix passes: PR, then ./dev merge N (the only merge path: it rebases, runs the checks, and merges), then remove the worktree.
 - Delegate the search and the summary of long output to the agent "scout" (Haiku). Delegate the first code of a well-specified fix to "drafter" (Sonnet). Review the result yourself.
 - Each new source file starts with "Copyright (c) 2026 Jeremy Collins" and the SPDX line.
-- No attribution lines. Merge your own PR by rebase when the local tests pass; do not start or wait for CI.}
+- No attribution lines. Merge your own PR only with ./dev merge N; do not start or wait for CI.}
 }
 
 set in [jsonParse [read stdin]]

@@ -27,6 +27,8 @@
 # 1. A deep file selects each area: the build, the workflows, and the
 #    dev tool.
 # 2. A quiet file selects no area: text for people, plans, other tools.
+#    A file of `loud` is not quiet: a check reads it, such as the pass
+#    counts of the suite in docs/dev/.
 # 3. A file in the paths of an area selects that area: a Zig file that
 #    a root of the area reaches, or a file of its globs.
 # 4. A file in no path selects each area, so a path that the table
@@ -50,7 +52,20 @@ namespace eval dev::check {
         AGENTS.md CLAUDE.md PROCESS.md WRITING.md DISCUSSIONS.md
         .github/ISSUE_TEMPLATE/** .github/DISCUSSION_TEMPLATE/**
         docs/dev/** specs/** ci/runner/** bench/** tools/bench/bench*
-        tools/vm-guest/** tools/vm-image-verify/**
+        tools/vm-guest/** tools/vm-image-verify/** tools/dev/merge.tcl
+    }
+    # The files of the quiet paths that a check reads: they follow rule 3.
+    # The slow checks that ./dev merge leaves to the hourly run of main
+    # (check run -merge): the other builds of the unit tests, the
+    # fuzzers, the ports, and the builds for the other targets. Each one
+    # takes more than 4 minutes, and a change seldom breaks it alone.
+    # `./dev merge -slow` runs them too.
+    variable later {
+        unit-gc unit-nojit sqlite-fresh proc-fuzz virtio-fuzz dns-fuzz tls-wycheproof tls-x509
+        ports aot-build jit-perf build-native strip wasm-point wasm-aot check-targets windows
+    }
+    variable loud {
+        docs/dev/suite-counts.tsv docs/dev/suite-counts-9.tsv bench/*.tcl bench/size/**
     }
 }
 
@@ -116,6 +131,8 @@ dev::sub check run {
     -ui      log     "the front end: log (one line for each check) or none"
     -cap     8G      "the memory cap of a heavy step; none for no cap"
     -chrome  ""      "the Chrome or Chromium of the checks in a browser"
+    -merge   flag    "the checks of ./dev merge: with -changed, also unit, wasm-build for a change of src/, and not the checks of later"
+    -slow    flag    "with -merge: also the checks of later"
     names... ""      "the checks to run, such as unit fmt"
 } {
     set all [dict keys $::dev::check::checks]
@@ -130,7 +147,7 @@ dev::sub check run {
     if {$changed ne ""} {
         set selected [dev::check::changedAreas $changed]
         lappend areas {*}[dict keys $selected]
-        if {[llength $areas] == 0} {
+        if {[llength $areas] == 0 && !$merge} {
             puts "check: no area changed"
             if {![llength $names]} {dev::check::stamp}
             return
@@ -141,12 +158,35 @@ dev::sub check run {
         if {[llength $areas] && [dict get $::dev::check::checks $n area] ni $areas} continue
         set n
     }]
+    set later {}
+    if {$merge} {
+        if {$changed eq ""} {dev::fail "-merge needs -changed"}
+        # The checks of a merge: the checks of the changed areas, the unit
+        # tests always, and the wasm build for a change of src/.
+        set must {unit}
+        if {[regexp -line {^src/} [dev::git diff --name-only $changed HEAD]]} {lappend must wasm-build}
+        set run [lmap n $all {
+            if {!([dict get $::dev::check::checks $n area] in $areas || $n in $must)} continue
+            if {[llength $names] && $n ni $names} continue
+            set n
+        }]
+        if {!$slow} {
+            set later [lmap n $::dev::check::later {
+                if {$n ni $run || $n in $skip} continue
+                lappend skip $n
+                set n
+            }]
+        }
+    }
     # The record of the run: the events and the log of each check.
     set logs [dev::events::start check [lrange $::argv 2 end] $ui]
     if {$changed ne ""} {
         dict for {a why} $selected {dev::events::emit note $a "area  [format %-16s $a] $why"}
     }
     foreach n $run {dev::events::emit plan $n [dict get $::dev::check::checks $n area]}
+    if {[llength $later]} {
+        dev::events::emit note "" "later: the hourly run of main runs [join $later {, }]"
+    }
     set capWords ""
     if {$cap ne "none" && $::tcl_platform(os) eq "Linux"} {
         set capWords "systemd-run --user --scope -q -p MemoryMax=$cap -p MemorySwapMax=0 --"

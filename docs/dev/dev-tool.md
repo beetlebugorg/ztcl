@@ -137,6 +137,37 @@ URL where the pictures are.
 The detail pane of the panel shows the same records in four tabs: Log,
 Cases, Metrics (the graphs), and Shots.
 
+## The merge
+
+`./dev merge N` is the only merge path of a PR (AGENTS.md). The guard of
+Claude Code denies `gh pr merge`. The command:
+
+1. Takes the lock of the repo, the file `GITDIR/dev-merge/lock`. A second
+   merge on the same machine waits. A lock of a process that is gone is
+   stale.
+2. Fetches main and the head of the PR, and rebases the head on
+   origin/main in the temp worktree `GITDIR/dev-merge/wt-N`. A conflict
+   or a merge commit stops it.
+3. Builds the `ztcl` program and runs
+   `./dev check run -changed origin/main -merge`. `-merge` adds `unit`
+   always and `wasm-build` for a change of `src/`. It leaves the slow
+   checks of the list `later` of `tools/dev/check.tcl` to the hourly run
+   of main. `-slow` runs them too.
+4. Fetches main again. When main moved during the checks, it rebases and
+   runs the checks again, at most 3 times (`-tries`).
+5. Pushes the rebased branch with `--force-with-lease`, and runs
+   `gh pr merge N --rebase --match-head-commit SHA`.
+6. Posts one comment on the PR with each check, its state, and its time.
+
+The Zig cache of the merges is `GITDIR/dev-merge/cache`, so each merge
+builds only what changed since the last one. `-wrap CMD` runs the build
+and the checks under CMD, such as a slot for builds. `-dry` checks and
+merges nothing.
+
+The workflow `main-check.yml` runs after each push to main: one build,
+`zig fmt --check`, and the checks of the reference and of the pages. When
+it fails, it comments on the PR of the commit.
+
 ## The layout
 
 ```
@@ -147,6 +178,7 @@ tools/
     lib/             The shared procs: base.tcl (files, git, run), paths.tcl
                      (the graph of imports and the globs).
     check.tcl        ./dev check: run, list, why.
+    merge.tcl        ./dev merge N: the only merge path of a PR.
     check/areas.tcl  The areas and their paths.
     check/plan.tcl   ./dev check plan and prove: the jobs and builds of CI.
     check/api.tcl    The procs of a check body (the contract above).

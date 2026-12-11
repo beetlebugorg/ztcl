@@ -55,7 +55,7 @@ The model has two aims: `main` stays correct, and the work goes in at a steady p
 3. The coordinator merges them on `main` in one test tree and runs the gate of the repository on that tree.
 4. If the gate fails, the coordinator finds the PR that causes the failure, removes it from the tree, and tells its worker.
 5. The coordinator checks that the head of each PR did not move during the test.
-6. The coordinator rebases each PR on `main`, writes the test result in a comment, and merges by rebase.
+6. The coordinator merges each PR with `./dev merge N`: it rebases the PR on `main`, runs the checks, writes the result in a comment, and merges by rebase.
 7. The workers continue to push during steps 2 to 6. A PR that arrives during a test goes into the next tree.
 8. After the merges, the coordinator reads the CI of `main` and of each other workflow on the new head. While one is red, no other PR merges, except the fix of the red.
 

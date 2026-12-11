@@ -25,7 +25,7 @@ namespace eval dev::check {
         -globs {src/**/*.zig src/**/*.tcl tools/**/*.zig tests/** packaging/**
                 tools/*.tcl tools/bench/*.tcl tools/bench/size-* tools/docs/*.tcl tools/fetch/* tools/claude/*
                 tools/fuzz/*.tcl tools/gen/*.tcl tools/jit/*.tcl tools/suite/*.tcl tools/test/*.tcl
-                tools/tsan/*.tcl tools/wasm/*.tcl} \
+                tools/tsan/*.tcl tools/wasm/*.tcl bench/sum.tcl} \
         -skip {tests/site.tcl tools/*/markdown-* tools/test/tls-interop.tcl
                src/html/** tests/html5lib/** tools/test/html5lib.zig tools/gen/html-entities.tcl
                tools/fuzz/html-fuzz.zig tools/bench/html-bench.zig
@@ -37,7 +37,7 @@ namespace eval dev::check {
                 tools/gen/*.tcl tools/jit/*.tcl tools/suite/*.tcl tools/test/*.tcl tools/tsan/*.tcl
                 tools/wasm/*.tcl tools/doc-* tools/site-*
                 tests/site.tcl} \
-        -skip {docs/site/** docs/references/** tools/build-docs.py tools/gen/html-entities.tcl tools/docs/docs-* tools/docs/site-* tools/site-*
+        -skip {docs/site/** docs/references/** docs/dev/** tools/build-docs.py tools/gen/html-entities.tcl tools/docs/docs-* tools/docs/site-* tools/site-*
                tools/doc-style.tcl tests/site.tcl}
     # The pages, the site, and web/, with no roots: the checks of the site
     # in Chrome (the live examples and the accessibility, job site-chrome)
@@ -46,7 +46,7 @@ namespace eval dev::check {
     area pages -ci pages \
         -globs {docs/** *.md examples/** web/** tools/docs/docs-* tools/docs/site-* tools/site-*
                 tools/doc-style.tcl tests/site.tcl} \
-        -skip {docs/references/**}
+        -skip {docs/references/** docs/dev/**}
     # The website: the pages, the build of the site, and its checks in a
     # browser. A change here runs no example of the pages.
     area site -ci site \
@@ -73,26 +73,27 @@ namespace eval dev::check {
     area sqlite -ci sqlite -globs {build.zig.zon src/sqlite/** tools/test/sqlite-fresh.tcl}
     area suite -ci suite \
         -roots [list $runner tools/build/suite_cmds.zig] \
-        -globs {tools/dev/suite.tcl tools/suite/tcltest*.tcl tools/fetch/fetch-tcl.tcl tests/tcl/**}
+        -globs {tools/dev/suite.tcl tools/suite/tcltest*.tcl tools/fetch/fetch-tcl.tcl tests/tcl/**
+                docs/dev/suite-counts.tsv docs/dev/suite-counts-9.tsv src/tclstub.zig src/cext_stubs.zig}
     # The JIT, the AOT code, and the job of arm64 Linux: only the files of
     # the JIT and the VM (rule 10 of AGENTS.md), with no roots, which
     # reach all of src/. The full run of each night runs them too.
     area jit -ci {jit native} \
         -globs {src/jit/** src/jit.zig src/vm.zig tests/jit/** tools/jit/jit-* tools/jit/aot-*
-                tools/fuzz/jit-*}
+                tools/fuzz/jit-* bench/*.tcl}
     # The builds for other targets: Android, iOS, and the compile of each
     # target. A Zig file of src/ turns them on only when its code
     # depends on the target: a switch on the OS or the CPU, the system
     # calls, C, or threads. build.zig and build.zig.zon are deep paths,
     # which select each area. The full run of each night runs them too.
     area targets -ci code \
-        -globs {packaging/** tests/targets.sh tools/bench/size-* tools/pe-*} \
+        -globs {packaging/** tests/targets.sh tools/bench/size-* tools/pe-* bench/size/**} \
         -match {src/**/*.zig {builtin\.(os|cpu|abi|target|link_libc)|\.os\.tag|\.cpu\.arch|native_(os|arch)|std\.(posix|os|c|Thread)\.|@cImport|extern "|callconv|asm volatile}}
     area wasm -ci {wasm wasm_compile} \
         -roots {src/wasm.zig src/wasm_shell.zig src/enclave_core.zig src/point_rt.zig
                 tools/jit/point-wasm-ref.zig tools/jit/point-rt-ref.zig} \
         -globs {web/** npm/** wit/** enclave/** examples/web/** tests/web/** tests/point/**
-                src/wasm_aot/** tools/wasm/wasm-* tools/bench/wasm-*
+                src/wasm_aot/** tools/wasm/wasm-* tools/bench/wasm-* bench/*.tcl
                 tools/fuzz/wasm-* tools/fuzz/point-* tools/jit/point-* tools/docs/web-*}
     area wasi -ci wasi \
         -roots [list $runner src/cli/wasi_run.zig src/wasi/p3.zig] \
