@@ -678,7 +678,10 @@ pub const Basic = extern struct { creation: i64, access: i64, write: i64, change
 /// The times and the attributes of the last name of `p`, a file or a
 /// folder, after the change to `new` when it is not null. A reparse
 /// point is an error.
-pub fn basicAt(p: fsroot.Parent, new: ?*const Basic) union(enum) { ok: Basic, err: E } {
+/// The basic data of a file, or the error.
+pub const BasicResult = union(enum) { ok: Basic, err: E };
+
+pub fn basicAt(p: fsroot.Parent, new: ?*const Basic) BasicResult {
     var buf: [name_cap]u16 = undefined;
     const wide = toWide(p.base, &buf) orelse return .{ .err = .ACCES };
     var h: HANDLE = null;
@@ -694,6 +697,16 @@ pub fn basicAt(p: fsroot.Parent, new: ?*const Basic) union(enum) { ok: Basic, er
     }
     var out: Basic = undefined;
     const rc = NtQueryInformationFile(h, &io, &out, @sizeOf(Basic), class_basic);
+    if (rc < 0) return .{ .err = ntError(rc) };
+    return .{ .ok = out };
+}
+
+/// The basic data of the root folder itself, from its handle. A script
+/// reads it with `file attributes /`, and changes it never.
+pub fn rootBasic(it: *const Interp) BasicResult {
+    var io: IoStatus = undefined;
+    var out: Basic = undefined;
+    const rc = NtQueryInformationFile(rootHandle(it), &io, &out, @sizeOf(Basic), class_basic);
     if (rc < 0) return .{ .err = ntError(rc) };
     return .{ .ok = out };
 }

@@ -121,6 +121,10 @@ fn winInput(it: *Interp, path_in: []const u8) Error!?[]const u8 {
     if (std.mem.startsWith(u8, p, "//?/")) {
         p = p[4..];
         if (!(p.len >= 2 and p[1] == ':')) return null;
+    } else if (std.mem.startsWith(u8, p, "///")) {
+        // Three slashes or more name no share: `///a` is `/a`, as in Tcl.
+        const k = std.mem.indexOfNone(u8, p, "/") orelse p.len;
+        p = p[k - 1 ..];
     } else if (std.mem.startsWith(u8, p, "//")) {
         // A UNC path or a device path.
         return null;
