@@ -1032,6 +1032,25 @@ pub fn cmdFile(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
             // a device path stays as it is.
             if (deviceName(raw)) |dev| return .{ .str = try std.ascii.allocUpperString(a, dev) };
             if (raw.len > 4 and std.mem.startsWith(u8, raw, "//./")) return .{ .str = raw };
+            // A drive other than the drive of the root has no folder in the
+            // root: its path is text from the top of the drive, as tclsh
+            // gives for a drive with no current folder (winFCmd-16.15).
+            if (!it.fs.host and raw.len >= 2 and std.ascii.isAlphabetic(raw[0]) and raw[1] == ':' and
+                (it.fs.drive == 0 or std.ascii.toUpper(raw[0]) != it.fs.drive))
+            {
+                var parts: std.ArrayList([]const u8) = .empty;
+                var iter = std.mem.tokenizeAny(u8, raw[2..], seps);
+                while (iter.next()) |w| {
+                    if (eql(w, ".")) continue;
+                    if (eql(w, "..")) {
+                        if (parts.items.len > 0) parts.items.len -= 1;
+                        continue;
+                    }
+                    try parts.append(a, w);
+                }
+                const top = [_]u8{ std.ascii.toUpper(raw[0]), ':', '/' };
+                return .{ .str = try std.mem.concat(a, u8, &.{ &top, try std.mem.join(a, "/", parts.items) }) };
+            }
             // `//?/c:/a` keeps its prefix and its drive, as in tclsh.
             if (raw.len >= 6 and std.mem.indexOfScalar(u8, seps, raw[0]) != null and std.mem.indexOfScalar(u8, seps, raw[1]) != null and
                 raw[2] == '?' and std.mem.indexOfScalar(u8, seps, raw[3]) != null and raw[5] == ':' and !it.fs.host)
