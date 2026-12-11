@@ -168,6 +168,7 @@ pub const observe = @import("observe.zig");
 pub const observehook = @import("observehook.zig");
 pub const localsock = @import("localsock.zig");
 pub const chan = @import("chan.zig");
+pub const enc = @import("enc.zig");
 pub const event = @import("event.zig");
 pub const sock = @import("sock.zig");
 pub const dns = @import("dns.zig");

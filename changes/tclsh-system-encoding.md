@@ -1,0 +1,1 @@
+- **tclsh mode**: with `env`, the system encoding comes from the locale of the host (`LC_ALL`, `LC_CTYPE`, or `LANG`), with the table of Tcl, as tclsh gives it on Linux and macOS. `LANG=C` gives `iso8859-1`. Other modes keep `utf-8`.

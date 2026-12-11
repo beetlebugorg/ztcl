@@ -55,6 +55,7 @@ A name of tclsh gets the arguments of tclsh, `?-encoding NAME? ?FILE ARG ...?`: 
 As tclsh, and with `--tclsh` or `--tclsh-mode`, the program also follows these rules of tclsh, which the name `ztcl` does not:
 
 - a pipeline of `exec ... &` keeps running after the program ends;
+- with `env`, the system encoding comes from `LC_ALL`, `LC_CTYPE`, or `LANG`: `iso8859-1` for the locale `C` or for none, as in tclsh (`encoding system`);
 - with `env` and `file`, a new child interp sources `init.tcl` of the folder of `TCL_LIBRARY`, when the variable is set and the file is there.
 
 `--tclsh-mode` gives these rules to the scripts of `ztcl` with its own options, as the runner of the Tcl test suite uses them.

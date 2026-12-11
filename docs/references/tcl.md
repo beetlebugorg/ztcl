@@ -173,6 +173,14 @@ The function `ParseExpr` and the function `ParseLexeme` of `generic/tclCompExpr.
 
 **How ztcl uses it:** `src/expr_diag.zig` reads an expression with a syntax error the way this parser of Tcl reads it: the same lexemes, the same precedence levels, and the same checks at each operator. So the message, the `_@_` mark, the part of the expression in the message, and the -errorcode `TCL PARSE EXPR` are the ones of Tcl 8.6.16. The Zig code is new, and no code of Tcl is in it. `parseExpr.test` checks the messages.
 
+### The system encoding of a locale
+
+The function `TclpSetInitialEncodings`, the function `Tcl_GetEncodingNameFromEnvironment`, and the table `localeTable` of `unix/tclUnixInit.c` of the Tcl source, tag `core-8-6-16`.
+
+**License:** Tcl/Tk License (BSD style)
+
+**How ztcl uses it:** in tclsh mode, `fromEnvironment` of `src/enc.zig` gives the system encoding from `LC_ALL`, `LC_CTYPE`, or `LANG`, the way tclsh does on Unix: the same order of the variables, the same names of locales, and the same encoding for a locale with no known name. `locale_table` has the entries of `localeTable`, with no entry of HP-UX. The test `unixInit-3.2` checks only one locale, so the tests do not give the other names. The Zig code is new.
+
 ## The fonts of the docs site
 
 [The fonts of the site](fonts.md) lists the Inter and IBM Plex Mono files of `docs/site/fonts/`, their releases, their SHA-256, and their license, the SIL Open Font License 1.1.

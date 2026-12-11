@@ -186,7 +186,7 @@ expr {"mine" in [encoding names]}} {1} -note {An empty file mine.enc in a folder
         synopsis {encoding system ?ENCODING?}
         summary {Gives or sets the system encoding.}
         description {
-            With no argument, gives the name of the system encoding: the encoding of `convertto` and `convertfrom` with one argument. It is `utf-8` at the start. A new channel has the encoding `utf-8`, whatever the system encoding is.
+            With no argument, gives the name of the system encoding: the encoding of `convertto` and `convertfrom` with one argument. It is `utf-8` at the start. In tclsh mode with `env` on Linux and macOS, it comes from the locale of the host, as in tclsh: the first of `LC_ALL`, `LC_CTYPE`, and `LANG` that is set, such as `utf-8` for `en_US.UTF-8`, `euc-jp` for `ja_JP.eucJP`, and `iso8859-1` for `C` or for no locale. A new file channel takes the system encoding.
 
             With ENCODING, sets the system encoding and gives an empty string. ENCODING must be a known encoding.
         }

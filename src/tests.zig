@@ -5831,3 +5831,22 @@ test "return -options with deep nesting is an error under Tcl 9.1" {
     ));
     try std.testing.expect(got.len > 0);
 }
+
+test "the system encoding of a locale, as tclsh gives it" {
+    var it: tcl.Interp = undefined;
+    try it.init(std.testing.allocator);
+    defer it.deinit();
+    const cases = [_]struct { env: []const [:0]const u8, want: []const u8 }{
+        .{ .env = &.{"LANG=C"}, .want = "iso8859-1" },
+        .{ .env = &.{}, .want = "iso8859-1" },
+        .{ .env = &.{"LANG=en_US.UTF-8"}, .want = "utf-8" },
+        .{ .env = &.{"LANG=de_DE.UTF-8@euro"}, .want = "iso8859-1" },
+        .{ .env = &.{"LANG=C.utf8"}, .want = "utf-8" },
+        .{ .env = &.{ "LANG=C", "LC_ALL=japanese" }, .want = "euc-jp" },
+        .{ .env = &.{ "LC_ALL=", "LC_CTYPE=ru_RU", "LANG=C" }, .want = "iso8859-5" },
+        .{ .env = &.{"LANG=fr_FR.ISO-8859-15"}, .want = "iso8859-15" },
+        .{ .env = &.{"LANG=xx_YY.nosuch"}, .want = "iso8859-1" },
+        .{ .env = &.{"LANG=xx.binary"}, .want = "iso8859-1" },
+    };
+    for (cases) |c| try std.testing.expectEqualStrings(c.want, tcl.enc.fromEnvironment(&it, c.env));
+}
