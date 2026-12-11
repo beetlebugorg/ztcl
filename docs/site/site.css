@@ -833,7 +833,9 @@ a.path:hover .path-link { text-decoration: underline; }
 .cl-group > summary { padding: 8px 12px; cursor: pointer; font-family: var(--sans); }
 .cl-group > summary:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 .cl-group[open] > summary { border-bottom: 1px solid var(--line); }
-.cl-group > :not(summary) { margin-left: 12px; margin-right: 12px; }
+/* details.cl-group outranks the margin of .fm-fold p (panel.css), so the
+   entries keep their indent. */
+details.cl-group > :not(summary) { margin-left: 12px; margin-right: 12px; }
 .cl-area { font-weight: 600; }
 .cl-count { margin-left: 8px; color: var(--text-3); font-size: 0.85em; }
 .cl-time { color: var(--text-3); font-size: 0.85em; white-space: nowrap; }
