@@ -102,6 +102,7 @@ test "tcl::process of Tcl 9.1: list, status, purge, autopurge" {
     try std.testing.expectEqualStrings("0 1 {}", try it.str(try it.eval("tcl::process autopurge 0; set pid [exec /bin/sh -c {exit 0} &]; set s [lindex [tcl::process status -wait $pid] 1]; set l [llength [tcl::process list]]; tcl::process purge; list $s $l [tcl::process list]")));
     try std.testing.expectEqualStrings("1", try it.str(try it.eval("set pid [exec /bin/sh -c {exit 3} &]; string match {1 {child process exited abnormally} {CHILDSTATUS * 3}} [lindex [tcl::process status -wait $pid] 1]")));
     try std.testing.expectEqualStrings("{wrong # args: should be \"tcl::process subcommand ?arg ...?\"}", try it.str(try it.eval("list [catch {tcl::process} m; set m]")));
+    try std.testing.expectEqualStrings("1 1 1", try it.str(try it.eval("list [catch {tcl::process purge 99999999999}] [catch {tcl::process status {1 99999999999999999999}}] [catch {tcl::process status -1}]")));
 }
 
 test "exec -ignorestderr: the error output of the program goes where puts stderr writes" {

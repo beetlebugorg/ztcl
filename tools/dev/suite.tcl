@@ -184,7 +184,8 @@ proc dev::suite::prepare {cfg file} {
     }
     set extra [dict get $cfg extra]
     # The helpers of the Tcl 9 tests (::tcltests::localIPv4Address).
-    if {[file exists [file join $root tcltests.tcl]]} {lappend extra [file join $root tcltests.tcl]}
+    # Only a run of Tcl 9.1: the files of Tcl 8.6 have no such helpers, and the constraints of this file skip tests there.
+    if {"9.1" in [dict get $cfg opts] && [file exists [file join $root tcltests.tcl]]} {lappend extra [file join $root tcltests.tcl]}
     if {$winFile} {
         # $env(TEMP) is the host path $root.tmp. With the path rules of
         # Windows a script reads it as a path of the root, below the

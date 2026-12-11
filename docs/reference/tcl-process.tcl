@@ -57,7 +57,7 @@ command tcl::process {
         synopsis {tcl::process status ?-wait? ?--? ?PIDS?}
         summary {Gives the status of the processes.}
         description {
-            Gives a dict of pid and status. A running process has an empty status. An ended process has `0`, or a list of `1`, a message, and an error code. With `-wait` the command waits for the processes.
+            Gives a dict of pid and status. A running process has an empty status. An ended process has `0`, or a list of `1`, a message, and an error code. With `-wait` the command waits for each process. The wait obeys the compute limit, a cancel, and the time limit of `exec`. A pid that is not an integer from 0 to 2147483647 gives an error. A pid that the system no longer knows gives an error.
         }
         returns {A dict.}
         argument PIDS {
