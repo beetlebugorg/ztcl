@@ -194,7 +194,7 @@ set r} {1000 10 9 9 10 {falling back due to new recursion limit}} -allow interp
 test {open of a pipeline gives a trailing & to the command as an argument} {set f [open "|echo a &" r]
 set r [read $f]
 close $f
-set r} "a &\n" -allow file,channels,exec -notclsh {the test needs echo}
+set r} "a &\n" -allow file,channels,exec -needs posix -notclsh {the test needs echo}
 
 test {open takes the closed standard slots in the order stdin, stdout, stderr} {close stdin
 close stdout
@@ -203,7 +203,7 @@ set b [open /dev/null r]
 set r [list $a $b]
 close $a
 close $b
-set r} {stdin stdout} -allow file,channels
+set r} {stdin stdout} -allow file,channels -needs posix
 
 test {a safe child aliases clock, min, and max to its parent} {set c [interp create -safe]
 set r [lsort [interp aliases $c]]
