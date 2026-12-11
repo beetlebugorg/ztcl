@@ -28,3 +28,4 @@ pkgua.soRequired	C package	The C test package pkgua for `load` and `unload`.
 testfevent	C package	Events that run in a second interpreter.
 drainEventQueue	C package	The event queue of the main thread, through `testthread event` of the Tcl test binary.
 testregexp	runner	`testregexp` exists in tools/build/suite_cmds.zig. The flag REG_EXPECT, the place where a partial match ends, has no stand-in.
+testencoding	C package	Tcl_ExternalToUtf and Tcl_UtfToExternal with each flag, profile, and size of buffer. With `-Dcext=true -Dtcl-api=9.1`, the runner has a stand-in over the C API of ztcl (`tools/build/suite_capi.zig`) for the tests of Tcl 9.1; its subcommands `create` and `delete` need the encodings of the C API in the `encoding` command, which ztcl does not have.

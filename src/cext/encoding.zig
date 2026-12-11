@@ -26,6 +26,7 @@ const std = @import("std");
 const abi = @import("abi.zig");
 const builtin = @import("builtin");
 const obj = @import("obj.zig");
+const convert9 = @import("convert9.zig");
 
 const Obj = obj.Obj;
 const Interp = obj.Interp;
@@ -63,13 +64,15 @@ pub const EncodingType = extern struct {
     null_size: c_int,
 };
 
-const Kind = enum { utf8, latin1, ascii, identity, unicode, package };
+const Kind = enum { utf8, latin1, ascii, identity, unicode, package, ztcl };
 
 const Enc = struct {
     name: [:0]const u8,
     kind: Kind,
     /// The type of an encoding of a package.
     type: EncodingType = undefined,
+    /// The encoding of ztcl of the kind `.ztcl`.
+    k9: convert9.Kind = .utf8,
     refs: usize = 1,
 };
 
@@ -103,7 +106,30 @@ fn find(name: []const u8) ?*Enc {
         }
     }
     for (builtins) |e| if (std.mem.eql(u8, e.name, name)) return e;
+    // Tcl 9 has the forms of Unicode and the tables of the .enc files.
+    if (wide) {
+        const k = convert9.kindOf(name) orelse return null;
+        const e = gpa.create(Enc) catch panicText("out of memory");
+        e.* = .{ .name = gpa.dupeSentinel(u8, name, 0) catch panicText("out of memory"), .kind = .ztcl, .k9 = k };
+        made.append(gpa, e) catch panicText("out of memory");
+        return e;
+    }
     return null;
+}
+
+/// The C API of Tcl 9 converts with the rules of `convert9.zig`.
+const wide = abi.version != .@"8.6";
+
+fn kind9(e: *Enc) convert9.Kind {
+    return switch (e.kind) {
+        .utf8 => .utf8,
+        .latin1 => .latin1,
+        .ascii => .ascii,
+        .identity => .identity,
+        .unicode => .{ .form = .{ .unit = .utf16, .le = builtin.cpu.arch.endian() == .little } },
+        .ztcl => e.k9,
+        .package => unreachable,
+    };
 }
 
 fn encOf(h: ?*anyopaque) *Enc {
@@ -197,6 +223,12 @@ pub fn Tcl_GetEncodingNameFromEnvironment(ds: *DString) callconv(.c) [*:0]const 
     obj.Tcl_DStringInit(ds);
     obj.dsAppend(ds, "utf-8");
     return @ptrCast(ds.string);
+}
+
+/// `Tcl_GetEncodingNameForUser` of Tcl 9: the encoding of the user, as
+/// `encoding user` gives it.
+pub fn Tcl_GetEncodingNameForUser(ds: *DString) callconv(.c) [*:0]const u8 {
+    return Tcl_GetEncodingNameFromEnvironment(ds);
 }
 
 pub fn Tcl_GetDefaultEncodingDir() callconv(.c) ?[*:0]const u8 {
@@ -325,7 +357,7 @@ fn toUtf(e: *Enc, src: []const u8, flags: c_int, dst: []u8, max_chars: usize) Go
                 }
                 out = buf[0..putCp(&buf, cp)];
             },
-            .package => unreachable,
+            .package, .ztcl => unreachable,
         }
         // As in Tcl, a character goes in only while the free space is
         // at least TCL_UTF_MAX bytes.
@@ -390,7 +422,7 @@ fn fromUtf(e: *Enc, src: []const u8, flags: c_int, dst: []u8) Got {
                     out = buf[0..2];
                 }
             },
-            .package => unreachable,
+            .package, .ztcl => unreachable,
         }
         if (cp == 0 and e.kind == .utf8) buf[0] = 0;
         // UTF-8 needs TCL_UTF_MAX bytes of free space for a character,
@@ -408,10 +440,17 @@ fn fromUtf(e: *Enc, src: []const u8, flags: c_int, dst: []u8) Got {
     return g;
 }
 
+/// The bytes of the terminator of text in the encoding `h`.
+pub fn nullLength(h: ?*anyopaque) usize {
+    const e = encOf(h);
+    return if (wide and e.kind != .package) convert9.nullSize(kind9(e)) else nullSize(e);
+}
+
 fn nullSize(e: *Enc) usize {
     return switch (e.kind) {
         .unicode => 2,
         .package => @intCast(@max(e.type.null_size, 1)),
+        .ztcl => convert9.nullSize(e.k9),
         else => 1,
     };
 }
@@ -448,7 +487,13 @@ fn convert(ip: ?*Interp, h: ?*anyopaque, to: bool, src0: ?[*]const u8, len: abi.
         if (chars) |x| x.* = c;
         return rc;
     }
-    const g = if (to) toUtf(e, src[0..n], flags, dst[0..space], max_chars) else fromUtf(e, src[0..n], flags, dst[0..space]);
+    const g: Got = if (wide) blk: {
+        var st: usize = if (state) |p| @intFromPtr(p.*) else 0;
+        const k = kind9(e);
+        const r = if (to) convert9.toUtf(k, src[0..n], flags, &st, dst[0..space], max_chars) else convert9.fromUtf(k, src[0..n], flags, &st, dst[0..space]);
+        if (state) |p| p.* = @ptrFromInt(st);
+        break :blk .{ .rc = r.rc, .read = r.read, .wrote = r.wrote, .chars = r.chars };
+    } else if (to) toUtf(e, src[0..n], flags, dst[0..space], max_chars) else fromUtf(e, src[0..n], flags, dst[0..space]);
     if (term > 0 and room >= term) @memset(dst[g.wrote..][0..term], 0);
     if (read) |x| x.* = @intCast(g.read);
     if (wrote) |x| x.* = @intCast(g.wrote);

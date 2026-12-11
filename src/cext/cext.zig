@@ -513,3 +513,35 @@ test "cext: Tcl_WrongNumArgs and an empty key of Tcl_GetIndexFromObj" {
     try std.testing.expectEqual(TCL_ERROR, obj.Tcl_GetIndexFromObj(&ip, key, @ptrCast(&table), "token", 0, &idx));
     try std.testing.expectEqualStrings("ambiguous token \"\": must be a, b, or c", obj.text(obj.result(&ip)));
 }
+
+test "cext: the conversions of Tcl 9 stop, replace, and wait as Tcl does" {
+    const c9 = @import("convert9.zig");
+    var dst: [16]u8 = undefined;
+    var st: usize = 0;
+    // A cut UTF-8 form waits for more bytes, and is not valid at the end.
+    var g = c9.toUtf(.utf8, "A\xC3", c9.START, &st, &dst, 99);
+    try std.testing.expectEqual(c9.MULTIBYTE, g.rc);
+    try std.testing.expectEqual(@as(usize, 1), g.read);
+    g = c9.toUtf(.utf8, "A\xC3", c9.START | c9.END, &st, &dst, 99);
+    try std.testing.expectEqual(c9.SYNTAX, g.rc);
+    g = c9.toUtf(.utf8, "A\xC3", c9.START | c9.END | c9.PROFILE_REPLACE, &st, &dst, 99);
+    try std.testing.expectEqualStrings("A\xEF\xBF\xBD", dst[0..g.wrote]);
+    // A NUL of UTF-8 is C0 80 inside, and a high half of CESU-8 waits
+    // with no error.
+    g = c9.toUtf(.utf8, "\x00", c9.START | c9.END, &st, &dst, 99);
+    try std.testing.expectEqualStrings("\xC0\x80", dst[0..g.wrote]);
+    g = c9.toUtf(.{ .form = .{ .unit = .cesu8, .le = true } }, "A\xED\xA0\xBD", c9.START, &st, &dst, 99);
+    try std.testing.expectEqual(c9.OK, g.rc);
+    try std.testing.expectEqual(@as(usize, 1), g.read);
+    // A character of UTF-16 above U+FFFF has two halves, and too little
+    // space stops.
+    const le16: c9.Kind = .{ .form = .{ .unit = .utf16, .le = true } };
+    g = c9.fromUtf(le16, "\xF0\x9F\x98\x80", c9.START | c9.END, &st, &dst);
+    try std.testing.expectEqualStrings("\x3D\xD8\x00\xDE", dst[0..g.wrote]);
+    g = c9.fromUtf(le16, "AB", c9.START | c9.END, &st, dst[0..3]);
+    try std.testing.expectEqual(c9.NOSPACE, g.rc);
+    try std.testing.expectEqual(@as(usize, 2), g.wrote);
+    // A character that ASCII does not have is unknown when strict.
+    g = c9.fromUtf(.ascii, "\xC3\xA9", c9.START | c9.END, &st, &dst);
+    try std.testing.expectEqual(c9.UNKNOWN, g.rc);
+}
