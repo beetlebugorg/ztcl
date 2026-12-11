@@ -27,6 +27,19 @@ const builtin = @import("builtin");
 const seps: []const u8 = if (builtin.os.tag == .windows) "/\\" else "/";
 
 /// The length of the drive of a path of Windows, such as `C:` of `C:\a`:
+/// The name of a device of Windows that is the whole path `p`, with no
+/// `:` at its end (`com1` of `com1:`), or null: CON, PRN, AUX, NUL, and
+/// COM1 to COM9 and LPT1 to LPT9, in any case.
+fn deviceName(p: []const u8) ?[]const u8 {
+    const n = if (p.len > 0 and p[p.len - 1] == ':') p[0 .. p.len - 1] else p;
+    for ([_][]const u8{ "con", "prn", "aux", "nul" }) |d| {
+        if (std.ascii.eqlIgnoreCase(n, d)) return n;
+    }
+    if (n.len == 4 and n[3] >= '1' and n[3] <= '9' and
+        (std.ascii.eqlIgnoreCase(n[0..3], "com") or std.ascii.eqlIgnoreCase(n[0..3], "lpt"))) return n;
+    return null;
+}
+
 /// 0 on other systems and for a path with no drive.
 fn driveLen(p: []const u8) usize {
     if (builtin.os.tag != .windows) return 0;
@@ -940,6 +953,8 @@ pub fn cmdFile(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
     }
     if (eql(s, "pathtype")) {
         const p = try one(it, s, args);
+        // A device of Windows (`com1`, `nul:`) is absolute, as in tclsh.
+        if (fsroot.winSyntax(it) and deviceName(p) != null) return .{ .str = "absolute" };
         // In host mode on Windows, as in tclsh: a drive or a share is
         // absolute, and `/a` is on the volume of the current folder.
         if (fsroot.hostPrefix(it, p)) |pre| {
@@ -974,6 +989,19 @@ pub fn cmdFile(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
     if (try onMount(it, s, args)) |v| return v;
     if (eql(s, "normalize")) {
         const raw = try one(it, s, args);
+        if (fsroot.winSyntax(it)) {
+            // A device of Windows is its name in capitals, as in tclsh, and
+            // a device path stays as it is.
+            if (deviceName(raw)) |dev| return .{ .str = try std.ascii.allocUpperString(a, dev) };
+            if (raw.len > 4 and std.mem.startsWith(u8, raw, "//./")) return .{ .str = raw };
+            // `//?/c:/a` keeps its prefix and its drive, as in tclsh.
+            if (raw.len >= 6 and std.mem.indexOfScalar(u8, seps, raw[0]) != null and std.mem.indexOfScalar(u8, seps, raw[1]) != null and
+                raw[2] == '?' and std.mem.indexOfScalar(u8, seps, raw[3]) != null and raw[5] == ':' and !it.fs.host)
+            {
+                const rel = try fsroot.needClamp(it, raw);
+                return .{ .str = try std.mem.concat(a, u8, &.{ "//?/", raw[4..6], "/", rel }) };
+            }
+        }
         const rel = try fsroot.needClamp(it, raw);
         return .{ .str = try fsroot.physical(it, raw, try fsroot.shown(it, rel)) };
     }
@@ -1446,7 +1474,9 @@ fn cmdGlob(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
                 const absolute = dir == null and (drive != null or (pat.len > 0 and pat[0] == '/'));
                 const top: []const u8 = if (drive) |l| try std.fmt.allocPrint(a, "{s}/", .{l}) else "/";
                 const from = if (absolute) top else (dir orelse ".");
-                const base = (try fsroot.normal(it, from)) orelse return it.failCode("POSIX EACCES {permission denied}", "couldn't read directory \"{s}\": permission denied", .{from});
+                // With -nocomplain a folder outside the root has no
+                // match, as a drive with no disk has none (winFCmd-17.1).
+                const base = (try fsroot.normal(it, from)) orelse if (nocomplain) continue else return it.failCode("POSIX EACCES {permission denied}", "couldn't read directory \"{s}\": permission denied", .{from});
                 const shown: []const u8 = if (absolute) top else (dir orelse "");
                 try globWalk(it, base, shown, parts.items, types.hidden, &results);
             }

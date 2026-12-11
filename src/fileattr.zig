@@ -551,9 +551,12 @@ fn attributesWin(it: *Interp, name: []const u8, opts: []const Value) Error!Value
     const a = it.alloc();
     _ = try info(it, name);
     const what = try std.fmt.allocPrint(a, "could not read \"{s}\": ", .{name});
-    const p = try parent(it, name, what);
-    defer sys.close(p.fd);
-    const b = switch (win.basicAt(p, null)) {
+    // The root folder has no parent in the root: its own handle gives its
+    // data, for reading only (winFCmd-11.6).
+    const top = !it.fs.host and (try fsroot.need(it, name)).len == 0;
+    const p: fsroot.Parent = if (top) .{ .fd = -1, .base = "" } else try parent(it, name, what);
+    defer if (!top) sys.close(p.fd);
+    const b = switch (if (top) win.rootBasic(it) else win.basicAt(p, null)) {
         .ok => |x| x,
         .err => |e| return fsroot.posixError(it, e, what),
     };
@@ -579,6 +582,7 @@ fn attributesWin(it: *Interp, name: []const u8, opts: []const Value) Error!Value
     // 0 keeps the attributes, so no flag at all is FILE_ATTRIBUTE_NORMAL.
     const new: win.Basic = .{ .creation = 0, .access = 0, .write = 0, .change = 0, .attributes = if (bits == 0) 0x80 else bits };
     const set_what = try std.fmt.allocPrint(a, "could not set attributes for file \"{s}\": ", .{name});
+    if (top) return fsroot.posixError(it, .ACCES, set_what);
     switch (win.basicAt(p, &new)) {
         .ok => {},
         .err => |e| return fsroot.posixError(it, e, set_what),
@@ -605,6 +609,12 @@ fn optionWin(it: *Interp, v: Value) Error!usize {
 
 fn getWin(it: *Interp, k: usize, name: []const u8, p: fsroot.Parent, b: win.Basic) Error!Value {
     if (win_attr_bits[k] != 0) return .{ .int = @intFromBool(b.attributes & win_attr_bits[k] != 0) };
+    // `-longname` gives the name with `/`, as in tclsh (winFCmd-12.5).
+    if (k == 2 and fsroot.winSyntax(it)) {
+        const long = try it.alloc().dupe(u8, name);
+        std.mem.replaceScalar(u8, long, '\\', '/');
+        return .{ .str = long };
+    }
     if (k == 4 and it.fs.host) {
         if (try win.shortNameAt(it.alloc(), p)) |short| {
             const cut = std.mem.lastIndexOfAny(u8, name, "/\\") orelse return .{ .str = short };
