@@ -31,7 +31,8 @@
 //! `ZTCL REGISTRY DENIED`.
 //!
 //! `package require registry` gives the `registry` command of Tcl
-//! (package `registry` 1.3.5) on the same capability and list: see
+//! (package `registry` 1.3.5 of Tcl 8.6, 1.4 and `tcl::registry` of Tcl
+//! 9.1) on the same capability and list: see
 //! `cmdTcl`.
 //!
 //! The command exists only on Windows.
@@ -115,6 +116,8 @@ pub fn register(it: *Interp) std.mem.Allocator.Error!void {
         // `package require registry` renames it to `::registry`
         // (src/lib/registry.tcl).
         try it.register("ztcl::win::tclregistry", cmdTcl);
+        // Tcl 9.1 has `tcl::registry` with no package.
+        if (it.tcl9()) try it.register("tcl::registry", cmdTcl);
     }
 }
 
@@ -458,7 +461,9 @@ fn tclOpen(it: *Interp, key: TclKey, sam: u32) Error!HKEY {
 
 fn cmdTcl(it: *Interp, args: []const Value, _: ?*interp.Cmd) Error!Value {
     const a = it.alloc();
-    const top = "wrong # args: should be \"registry ?-32bit|-64bit? option ?arg ...?\"";
+    // The usage names the command as the call named it, as
+    // Tcl_WrongNumArgs: `registry`, or `tcl::registry` of Tcl 9.1.
+    const cmd_name = try it.str(args[0]);
     var view: u32 = 0;
     var mode: []const u8 = "";
     var at: usize = 1;
@@ -470,7 +475,7 @@ fn cmdTcl(it: *Interp, args: []const Value, _: ?*interp.Cmd) Error!Value {
             at = 2;
         }
     }
-    if (args.len < at + 1) return it.failCode("TCL WRONGARGS", "{s}", .{top});
+    if (args.len < at + 1) return it.failCode("TCL WRONGARGS", "wrong # args: should be \"{s} ?-32bit|-64bit? option ?arg ...?\"", .{cmd_name});
     const word = try it.str(args[at]);
     const op = index(word, &tcl_options) orelse return it.failCode("TCL LOOKUP INDEX option", "bad option \"{s}\": must be broadcast, delete, get, keys, set, type, or values", .{word});
     const rest = args[at + 1 ..];
@@ -485,10 +490,10 @@ fn cmdTcl(it: *Interp, args: []const Value, _: ?*interp.Cmd) Error!Value {
     };
     if (!ok) {
         const sep = if (mode.len > 0) " " else "";
-        return it.failCode("TCL WRONGARGS", "wrong # args: should be \"registry{s}{s} {s} {s}\"", .{ sep, mode, tcl_options[op], tcl_usage[op] });
+        return it.failCode("TCL WRONGARGS", "wrong # args: should be \"{s}{s}{s} {s} {s}\"", .{ cmd_name, sep, mode, tcl_options[op], tcl_usage[op] });
     }
     if (op == 0) {
-        if (n == 3 and !std.mem.eql(u8, try it.str(rest[1]), "-timeout")) return it.failCode("TCL WRONGARGS", "wrong # args: should be \"registry broadcast keyName ?-timeout milliseconds?\"", .{});
+        if (n == 3 and !std.mem.eql(u8, try it.str(rest[1]), "-timeout")) return it.failCode("TCL WRONGARGS", "wrong # args: should be \"{s} broadcast keyName ?-timeout milliseconds?\"", .{cmd_name});
         return it.failCode("ZTCL REGISTRY DENIED", "unable to broadcast \"{s}\": permission denied", .{try it.str(rest[0])});
     }
     const key = try tclKey(it, try it.str(rest[0]));

@@ -27,7 +27,7 @@ The command does not exist without the capability, and it does not exist on Linu
 
 ## The `registry` package of Tcl
 
-With the capability, `package require registry` gives the `registry` command of Tcl (version 1.3.5): `registry ?-32bit|-64bit? option keyName ?arg ...?`, with the options `delete`, `get`, `keys`, `set`, `type`, and `values`, the keys of Tcl (`HKEY_CURRENT_USER\Software\MyApp`, with `\` between the parts), its types, and its error texts. It reaches the keys of the same allow list:
+With the capability, `package require registry` gives the `registry` command of Tcl (version 1.3.5 with `--tcl 8.6`, 1.4 with Tcl 9.1). With Tcl 9.1 the command `tcl::registry` exists with no package, as in Tcl 9.1, and `package require tcl::registry` gives 9.1.0. The command is `registry ?-32bit|-64bit? option keyName ?arg ...?`, with the options `delete`, `get`, `keys`, `set`, `type`, and `values`, the keys of Tcl (`HKEY_CURRENT_USER\Software\MyApp`, with `\` between the parts), its types, and its error texts. It reaches the keys of the same allow list:
 
 - A key outside the list gives the error of a key that Windows refuses: `unable to open key: Access is denied.` So does a key of another computer (`\\host\HKEY_LOCAL_MACHINE\...`).
 - `registry keys KEY NAME` with a NAME of no pattern character needs only the key `KEY\NAME` on the list: it says if that key exists.

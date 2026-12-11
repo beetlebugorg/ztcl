@@ -8,4 +8,5 @@
 if {[info commands ::registry] eq ""} {
     rename ::ztcl::win::tclregistry ::registry
 }
-package provide registry 1.3.5
+# Tcl 8.6 has the version 1.3.5, and Tcl 9.1 the version 1.4.
+package provide registry [expr {[package vsatisfies [package provide Tcl] 9-] ? "1.4" : "1.3.5"}]

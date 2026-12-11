@@ -205,13 +205,17 @@ test "package registry: the registry command of Tcl on the keys of the allow lis
     defer it.deinit();
     const list = [_][]const u8{"HKEY_CURRENT_USER\\Software\\ztcl-test-tcl"};
     it.registry_allow = &list;
+    try it.setTclVersion(.v9_1);
     try it.allow(@backingInt(tcl.interp.Capability.registry) | @backingInt(tcl.interp.Capability.package));
     const ev = struct {
         fn f(i: *tcl.Interp, s: []const u8) ![]const u8 {
             return i.str(try i.eval(s));
         }
     }.f;
-    try std.testing.expectEqualStrings("1.3.5", try ev(&it, "package require registry"));
+    // Tcl 9.1 has `tcl::registry` with no package, and the version 1.4
+    // of the package `registry`; Tcl 8.6 has 1.3.5.
+    try std.testing.expectEqualStrings("1.4 9.1.0", try ev(&it, "list [package require registry] [package require tcl::registry]"));
+    try std.testing.expectEqualStrings("wrong # args: should be \"tcl::registry -32bit delete keyName ?valueName?\"", try ev(&it, "catch {tcl::registry -32bit d} m; set m"));
     _ = try ev(&it, "set k {HKEY_CURRENT_USER\\Software\\ztcl-test-tcl}; registry delete $k");
     _ = try ev(&it, "registry set $k\\\\a s hello; registry set $k\\\\a d 0x20 dword_big_endian; registry set $k\\\\a m {x {} y} multi_sz; registry set $k\\\\a n 1 24");
     try std.testing.expectEqualStrings("hello 32 x 24 1 dword_big_endian", try ev(&it, "list [registry get $k\\\\a s] [registry get $k\\\\a d] [registry get $k\\\\a m] [registry type $k\\\\a n] [registry get $k\\\\a n] [registry type $k\\\\a d]"));
