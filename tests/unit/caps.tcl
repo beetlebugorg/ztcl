@@ -4,7 +4,7 @@
 
 test {the opt package of the Tcl library} {package require opt
 ::tcl::OptProc p {{x -string "a word"} {-flag} {?n? 3 "a count"}} {list $x $flag $n}
-list [package present opt] [p a] [p b -FL 4] [catch {p -x}]} {0.4.10 {a 0 3} {b 1 4} 1} -allow package
+list [package present opt] [p a] [p b -FL 4] [catch {p -x}]} {0.4.9 {a 0 3} {b 1 4} 1} -allow package
 
 # The first call loads the package through auto_index.
 test {the safe package of the Tcl library} {set c [safe::interpCreate -accessPath {/a /b}]

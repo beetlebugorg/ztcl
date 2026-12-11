@@ -18,7 +18,11 @@
 namespace eval ::msgcat {
     namespace export mc mcexists mcflmset mcflset mcload mclocale \
         mcloadedlocales mcmax mcmset mcpackageconfig mcpackagelocale \
-        mcpreferences mcset mcunknown mcforgetpackage mcn mcpackagenamespaceget mcutil
+        mcpreferences mcset mcunknown mcforgetpackage
+    # The commands of msgcat 1.7 (Tcl 9.x) only.
+    if {$::tcl_version >= 9} {
+        namespace export mcn mcpackagenamespaceget mcutil
+    }
     variable Msgs [dict create]
     variable Locale ""
     variable Loclist {{}}
@@ -84,11 +88,13 @@ proc ::msgcat::Caller {} {
     return $ns
 }
 
-proc ::msgcat::mcpackagenamespaceget {} {
-    return [uplevel 1 {::msgcat::Caller2}]
-}
-proc ::msgcat::Caller2 {} {
-    return [Caller]
+if {$::tcl_version >= 9} {
+    proc ::msgcat::mcpackagenamespaceget {} {
+        return [uplevel 1 {::msgcat::Caller2}]
+    }
+    proc ::msgcat::Caller2 {} {
+        return [Caller]
+    }
 }
 
 proc ::msgcat::mclocale {args} {
@@ -137,6 +143,9 @@ proc ::msgcat::mcpreferences {args} {
     variable PkgLocale
     variable Config
     variable CustomPrefs
+    if {[llength $args] && $::tcl_version < 9} {
+        return -code error "wrong # args: should be \"[lindex [info level 0] 0]\""
+    }
     if {[llength $args] && $args ne $Loclist} {
         set Loclist $args
         set CustomPrefs 1
@@ -286,10 +295,16 @@ proc ::msgcat::Find {ns src locales exactns} {
 }
 
 proc ::msgcat::mc {src args} {
-    tailcall ::msgcat::mcn [Caller] $src {*}$args
+    tailcall ::msgcat::McN [Caller] $src {*}$args
 }
 
-proc ::msgcat::mcn {ns src args} {
+if {$::tcl_version >= 9} {
+    proc ::msgcat::mcn {ns src args} {
+        tailcall ::msgcat::McN $ns $src {*}$args
+    }
+}
+
+proc ::msgcat::McN {ns src args} {
     set prefs [PkgPrefs $ns]
     lassign [Find $ns $src $prefs 0] found trans
     if {$found} {
@@ -338,6 +353,7 @@ proc ::msgcat::mcexists {args} {
             -exactnamespace {set exactns 1}
             -exactlocale {set exactloc 1}
             -namespace {
+                if {$::tcl_version < 9} {return -code error "unknown option \"$o\""}
                 if {[llength $args] < 2} {
                     return -code error "Argument missing for switch \"-namespace\""
                 }
@@ -412,7 +428,7 @@ proc ::msgcat::mcpackagelocale {args} {
     if {$sub ni $subs} {
         return -code error "unknown subcommand \"$sub\": must be clear, get, isset, loaded, present, set, or unset"
     }
-    if {$sub in {set present preferences}} {
+    if {$sub in {set present} || ($sub eq "preferences" && $::tcl_version >= 9)} {
         if {$sub eq "present" && [llength $args] != 2} {
             return -code error "wrong # args: should be \"mcpackagelocale present locale\""
         }
@@ -579,6 +595,7 @@ proc ::msgcat::InitLocale {} {
 }
 # The helpers of msgcat 1.7: mcutil getpreferences gives the preference list
 # of a locale; mcutil getsystemlocale gives the locale of the environment.
+if {$::tcl_version >= 9} {
 proc ::msgcat::mcutil {args} {
     if {[llength $args] < 1} {
         return -code error "wrong # args: should be \"mcutil subcommand ?arg ...?\""
@@ -608,6 +625,7 @@ proc ::msgcat::SystemLocale {} {
         }
     }
     return c
+}
 }
 
 ::msgcat::InitLocale

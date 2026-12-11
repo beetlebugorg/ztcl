@@ -1605,7 +1605,7 @@ sub: platform::patterns ID | Gives the identifiers that a package built for an i
 == tcl::OptProc tcl::OptKeyRegister tcl::OptKeyDelete tcl::OptKeyParse tcl::OptKeyError tcl::OptParse tcl::OptProcArgGiven tcl::OptCheckType tcl::Lempty tcl::Lget tcl::Lvarset tcl::Lvarset1 tcl::Lvarincr tcl::Lvarpop tcl::Lassign tcl::SetMax tcl::SetMin
 syn: tcl::OptProc NAME DESCRIPTION BODY
 does: Makes a proc whose arguments are checked against a description of flags and parameters.
-ex: package require opt => 0.4.10
+ex: package require opt => 0.4.9
 ex: tcl::OptKeyRegister {{x -int 0 "x"} {-y}} k1 => k1
 ex: tcl::OptKeyRegister {{-z}} => 0
 sub: tcl::OptKeyRegister DESCRIPTION ?KEY? | Keeps a description of arguments under a key, for tcl::OptKeyParse.

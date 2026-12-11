@@ -1085,7 +1085,7 @@ test "msgcat runs its script at the first call of one of its commands" {
     defer it.deinit();
     try it.allow(@backingInt(tcl.interp.Capability.clock));
     const before = it.memUsed();
-    try std.testing.expectEqualStrings("0 18", try it.str(try it.eval("list [llength [info procs ::msgcat::*]] [llength [info commands ::msgcat::*]]")));
+    try std.testing.expectEqualStrings("0 15", try it.str(try it.eval("list [llength [info procs ::msgcat::*]] [llength [info commands ::msgcat::*]]")));
     // A command that a script defines first stays, and an import gets
     // the proc of the script.
     _ = try it.eval("proc ::msgcat::mcunknown {locale src args} {return mine}; namespace eval app {namespace import ::msgcat::*}");
@@ -1099,7 +1099,7 @@ test "msgcat runs its script at the first call of one of its commands" {
     try it2.init(std.testing.allocator);
     defer it2.deinit();
     try it2.allow(@backingInt(tcl.interp.Capability.clock));
-    try std.testing.expectEqualStrings("x 32", try it2.str(try it2.eval("proc f {} {set x 1; msgcat::mcmax a; info locals}; list [f] [llength [info procs ::msgcat::*]]")));
+    try std.testing.expectEqualStrings("x 28", try it2.str(try it2.eval("proc f {} {set x 1; msgcat::mcmax a; info locals}; list [f] [llength [info procs ::msgcat::*]]")));
 }
 
 test "clock reads the time only from the host callback" {
