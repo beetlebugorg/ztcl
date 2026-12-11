@@ -763,6 +763,14 @@ fn hostOpen(it: *Interp, path: []const u8, flags: sys.OpenFlags, mode: u32) Erro
     return .{ .fd = @intCast(rc) };
 }
 
+/// Opens the file `path` of the host for reading, outside the root
+/// folder too: only for the user and group lists of `file attributes`
+/// (/etc/passwd and /etc/group), whose names Tcl gives in each mode.
+pub fn openHostFile(it: *Interp, path: []const u8) Error!OpenResult {
+    if (comptime on_win or on_wasi or on_free or !supported) return .{ .err = .NOSYS };
+    return hostOpen(it, path, .{}, 0);
+}
+
 pub const Parent = struct { fd: i32, base: [:0]const u8 };
 
 /// A descriptor of the parent folder and the last name of a normal path.
