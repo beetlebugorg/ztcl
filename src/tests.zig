@@ -5641,6 +5641,8 @@ test "Tcl 9.1 messages and forms of the expression and list commands" {
             return e;
         };
     }
+}
+
 test "file errors and permissions follow Tcl 9.1" {
     var it: tcl.Interp = undefined;
     try it.init(std.testing.allocator);
