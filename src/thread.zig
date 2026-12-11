@@ -534,6 +534,10 @@ const Start = struct {
     fs_final: []const u16 = &.{},
     fs_cwd: []const u8,
     fs_path: []const u8,
+    /// The path rules of the root on Windows and its drive
+    /// (`fsroot.State.win_paths`, `drive`).
+    fs_win_paths: bool = false,
+    fs_drive: u8 = 0,
     /// Host mode of the creator: a thread of the level interp gets the
     /// files of the host too, with the current folder of the creator.
     fs_host: bool = false,
@@ -1140,6 +1144,8 @@ fn startOf(it: *Interp) Error!Start {
             st.fs_cwd = root.fs.cwd;
             st.fs_path = root.fs.path;
             st.fs_final = root.fs.final;
+            st.fs_win_paths = root.fs.win_paths;
+            st.fs_drive = root.fs.drive;
             st.fs_fd = @import("fsroot_windows.zig").dupRootFd(root);
         }
     }
@@ -1191,6 +1197,8 @@ fn setup(w: *Worker, x: *Interp, st: Start) Allocator.Error!void {
             x.fs.final = try x.alloc().dupe(u16, st.fs_final);
             x.fs.cwd = try x.alloc().dupe(u8, st.fs_cwd);
             x.fs.path = try x.alloc().dupe(u8, st.fs_path);
+            x.fs.win_paths = st.fs_win_paths;
+            x.fs.drive = st.fs_drive;
         }
     }
     if (st.fs_host and !x.fs.host) {

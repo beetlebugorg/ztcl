@@ -56,7 +56,10 @@ test "fsroot: host mode uses the real paths of the host, and a root ends it" {
     // A root after host mode puts the interpreter in the jail again.
     try tcl.fsroot.setRoot(&it, ".");
     try std.testing.expect(!it.fs.host);
-    try std.testing.expectEqualStrings("/", try it.str(try it.eval("pwd")));
+    // On Windows the root is the drive of the real root folder.
+    const top = if (@import("builtin").os.tag == .windows) try std.fmt.allocPrint(std.testing.allocator, "{c}:/", .{it.fs.drive}) else try std.testing.allocator.dupe(u8, "/");
+    defer std.testing.allocator.free(top);
+    try std.testing.expectEqualStrings(top, try it.str(try it.eval("pwd")));
 }
 
 var launch_buf: [512]u8 = undefined;

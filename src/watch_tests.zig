@@ -75,6 +75,8 @@ fn jail(it: *tcl.Interp, buf: []u8) ![]const u8 {
     const root = try fresh("ztcl-watch", buf);
     try it.init(std.testing.allocator);
     try tcl.fsroot.setRoot(it, root);
+    // The paths of POSIX on each host, so the lists are the same.
+    tcl.fsroot.setWindowsPaths(it, false);
     try it.allow(@backingInt(cap.channels) | @backingInt(cap.file));
     return root;
 }

@@ -75,6 +75,27 @@ test "a thread gets a copy of a zip mount of a file" {
     try testing.expect((try it.int(v)) > 0);
 }
 
+test "a thread on Windows has the path rules of the root of its creator" {
+    if (!thread.supported or @import("builtin").os.tag != .windows) return error.SkipZigTest;
+    var tmp = testing.tmpDir(.{});
+    defer tmp.cleanup();
+    var it: tcl.Interp = undefined;
+    try host(&it);
+    defer it.deinit();
+    var buf: [256]u8 = undefined;
+    const root = try std.fmt.bufPrint(&buf, ".zig-cache/tmp/{s}", .{tmp.sub_path});
+    try tcl.fsroot.setRoot(&it, root);
+    try it.allow(@backingInt(tcl.interp.Capability.file) | @backingInt(tcl.interp.Capability.channels));
+    const want = try std.fmt.allocPrint(testing.allocator, "{c}:/", .{it.fs.drive});
+    defer testing.allocator.free(want);
+    const id = try thread.create(&it, "", false, false);
+    try testing.expectEqualStrings(want, try it.str(try thread.sendWait(&it, id, "pwd", false)));
+    // With the paths of POSIX in the creator, a new thread has them too.
+    tcl.fsroot.setWindowsPaths(&it, false);
+    const id2 = try thread.create(&it, "", false, false);
+    try testing.expectEqualStrings("/", try it.str(try thread.sendWait(&it, id2, "pwd", false)));
+}
+
 test "an error of a thread goes back to the sender" {
     if (!thread.supported) return error.SkipZigTest;
     var it: tcl.Interp = undefined;

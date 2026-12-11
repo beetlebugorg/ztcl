@@ -576,6 +576,9 @@ pub const Bridge = struct {
     root: []const u8 = "",
     cwd: []const u8 = "",
     host_files: bool = false,
+    /// A root of the creator on Windows with the paths of POSIX
+    /// (`fsroot.setWindowsPaths` off): the root of the child has them too.
+    posix_root: bool = false,
     /// `-write`: the paths that the child can change, in `gpa`.
     write: [][]const u8 = &.{},
     /// True when the creator has the JIT on, so the child turns it on.
@@ -712,6 +715,7 @@ pub fn prepare(it: *Interp, w: *Worker, st: anytype, host_files: bool, write: []
         .root = if (vm) "" else st.fs_path,
         .cwd = if (vm) "" else st.fs_cwd,
         .host_files = host_files and st.caps & file_bits != 0,
+        .posix_root = builtin.os.tag == .windows and !root.fs.host and !root.fs.win_paths,
         .jit = st.jit != null,
         .mem_limit = st.mem_limit,
         .write = wl,
@@ -1095,16 +1099,19 @@ fn sendStart(b: *Bridge, st: anytype) bool {
     o.int(u64, st.mem_limit) catch return false;
     o.list.append(a, b.hosts) catch return false;
     o.str(b.w.script) catch return false;
-    startTail(&o, b.root, b.cwd, b.host_files, b.jit, b.write) catch return false;
+    const files: u8 = if (b.host_files) 1 else if (b.posix_root) 2 else 0;
+    startTail(&o, b.root, b.cwd, files, b.jit, b.write) catch return false;
     return b.link.write(a, .start, 0, o.list.items);
 }
 
 /// The fields of `START` after the script: the root folder, the current
 /// folder, `files`, and `jit`.
-fn startTail(o: *Out, root: []const u8, cwd: []const u8, host_files: bool, jit_on: bool, write: []const []const u8) !void {
+/// `files`: 1 for host mode, 2 for a root with the paths of POSIX on
+/// Windows, else 0.
+fn startTail(o: *Out, root: []const u8, cwd: []const u8, files: u8, jit_on: bool, write: []const []const u8) !void {
     try o.str(root);
     try o.str(cwd);
-    try o.list.append(o.a, if (host_files) 1 else 0);
+    try o.list.append(o.a, files);
     try o.list.append(o.a, if (jit_on) 1 else 0);
     try o.int(u32, @intCast(write.len));
     for (write) |p| try o.str(p);
@@ -1562,6 +1569,7 @@ fn jail(a: Allocator, x: *Interp, st: StartIn, hosts: Hosts) ?[]const u8 {
         fsroot.setHost(x) catch return "the child could not set the host file mode";
     } else if (files and st.root.len > 0) {
         fsroot.setRoot(x, st.root) catch return "the child could not open its root folder";
+        if (st.files == 2) fsroot.setWindowsPaths(x, false);
         x.fs.cwd = x.alloc().dupe(u8, st.cwd) catch return "out of memory";
         if (comptime builtin.os.tag == .macos) real = @import("isolate_mac.zig").realPath(a, x.fs.fd);
     }
@@ -1789,7 +1797,7 @@ test "START gives the jit byte after files" {
         try o.int(u64, 1 << 20);
         try o.list.append(a, 0);
         try o.str("thread::wait");
-        try startTail(&o, "/root", "src", true, on, &.{ "/a", "/tmp/b" });
+        try startTail(&o, "/root", "src", 1, on, &.{ "/a", "/tmp/b" });
         const st = try readStart(o.list.items);
         try std.testing.expectEqual(@as(u64, 7), st.id);
         try std.testing.expectEqualStrings("/root", st.root);
