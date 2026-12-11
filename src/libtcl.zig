@@ -30,6 +30,11 @@ pub const encoding = @import("cext/encoding.zig");
 pub const listcmd = @import("listcmd.zig");
 pub const parse = @import("cext/parse.zig");
 pub const abi = @import("cext/abi.zig");
+pub const hash = @import("cext/hash.zig");
+pub const cmds = @import("cext/cmds.zig");
+pub const host = @import("cext/host.zig");
+pub const interps = @import("cext/interps.zig");
+pub const namespaces = @import("cext/namespaces.zig");
 /// The notifier of the C API: `Tcl_DoOneEvent` and its event sources.
 pub const notify = @import("cext/notify.zig");
 

@@ -313,6 +313,11 @@ pub const Command = struct {
 
 pub threadlocal var commands: std.ArrayList(*Command) = .empty;
 
+/// Sets the name of a command to the name of its command of ztcl, which
+/// `rename` changes. The ztcl side sets it (`native.zig`); a C side in
+/// another module, as in wasm, keeps the name of the creation.
+pub var follow_rename: ?*const fn (ip: *Interp, c: *Command) void = null;
+
 pub fn createCommand(ip: *Interp, name: [*:0]const u8, proc: ?ObjCmdProc, nre: ?ObjCmdProc, cd: ?*anyopaque, delete: ?DeleteProc) *Command {
     const c = gpa.create(Command) catch panicText("out of memory");
     const n = std.mem.span(name);
@@ -618,10 +623,24 @@ pub fn varName(buf: *std.ArrayList(u8), n1: []const u8, n2: ?[]const u8) []const
     return buf.items;
 }
 
+/// True, with the message of Tcl when `flags` asks for it, when `n1` names
+/// an element and `n2` is given too: the element is no array.
+fn elementWithIndex(ip: *Interp, n: []const u8, n1: []const u8, n2: ?[]const u8, op: []const u8, flags: c_int) bool {
+    if (n2 == null or n1.len == 0 or n1[n1.len - 1] != ')' or std.mem.indexOfScalar(u8, n1, '(') == null) return false;
+    if (flags & TCL_LEAVE_ERR_MSG != 0) {
+        var msg: std.ArrayList(u8) = .empty;
+        defer msg.deinit(gpa);
+        msg.print(gpa, "can't {s} \"{s}\": variable isn't array", .{ op, n }) catch panicText("out of memory");
+        obj.setResultText(ip, msg.items);
+    }
+    return true;
+}
+
 pub fn getVar(ip: *Interp, n1: []const u8, n2: ?[]const u8, flags: c_int) ?*Obj {
     var buf: std.ArrayList(u8) = .empty;
     defer buf.deinit(gpa);
     const n = varName(&buf, n1, n2);
+    if (elementWithIndex(ip, n, n1, n2, "read", flags)) return null;
     if (host.var_get(ip.handle, n.ptr, n.len, flags) != 0) {
         if (flags & TCL_LEAVE_ERR_MSG != 0) {
             takeReply(ip);
@@ -654,6 +673,7 @@ pub fn setVar(ip: *Interp, n1: []const u8, n2: ?[]const u8, v: *Obj, flags: c_in
     var buf: std.ArrayList(u8) = .empty;
     defer buf.deinit(gpa);
     const n = varName(&buf, n1, n2);
+    if (elementWithIndex(ip, n, n1, n2, "set", flags)) return null;
     const a = argOf(v);
     if (host.var_set(ip.handle, n.ptr, n.len, &a, flags) != 0) {
         if (flags & TCL_LEAVE_ERR_MSG != 0) {
