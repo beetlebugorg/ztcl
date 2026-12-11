@@ -190,3 +190,17 @@ lappend r [interp eval [list $c [interp eval $c {interp create}]] {interp recurs
 lappend r [interp eval $c {catch {eval {eval {interp recursionlimit {} 2}}} m; set m}]
 interp delete $c
 set r} {1000 10 9 9 10 {falling back due to new recursion limit}} -allow interp
+
+test {open of a pipeline gives a trailing & to the command as an argument} {set f [open "|echo a &" r]
+set r [read $f]
+close $f
+set r} "a &\n" -allow file,channels,exec -notclsh {the test needs echo}
+
+test {open takes the closed standard slots in the order stdin, stdout, stderr} {close stdin
+close stdout
+set a [open /dev/null r]
+set b [open /dev/null r]
+set r [list $a $b]
+close $a
+close $b
+set r} {stdin stdout} -allow file,channels

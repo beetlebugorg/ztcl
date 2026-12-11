@@ -366,12 +366,13 @@ fn openFile(it: *Interp, path: []const u8, flags: sys.OpenFlags, what: []const u
 const chanFd = common.chanFd;
 
 /// Reads the words of `exec` into a plan. Each redirection opens here.
-fn parse(it: *Interp, words: []const []const u8, plan: *Plan) Error!void {
+/// `strip_amp` removes a trailing `&` as `exec` does (Tcl_ExecObjCmd, tclIOCmd.c). `open` keeps it as an argument (TclCreatePipeline, tclPipe.c).
+fn parse(it: *Interp, words: []const []const u8, plan: *Plan, strip_amp: bool) Error!void {
     const a = it.alloc();
     var cur: One = .{};
     var i: usize = 0;
     var n = words.len;
-    if (n > 0 and eql(words[n - 1], "&")) {
+    if (strip_amp and n > 0 and eql(words[n - 1], "&")) {
         plan.background = true;
         n -= 1;
     }
@@ -1146,7 +1147,7 @@ fn cmdExec(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
     if (i >= argv.len) return it.wrongArgs("exec ?-option ...? arg ?arg ...?");
     const words = try a.alloc([]const u8, argv.len - i);
     for (argv[i..], words) |v, *w| w.* = try it.str(v);
-    parse(it, words, &plan) catch |e| {
+    parse(it, words, &plan, true) catch |e| {
         closePlan(&plan);
         return e;
     };
@@ -1213,12 +1214,12 @@ pub fn openPipeline(it: *Interp, command: []const u8, readable: bool, writable: 
     const words = try a.alloc([]const u8, list.len);
     for (list, words) |v, *w| w.* = try it.str(v);
     var plan: Plan = .{};
-    parse(it, words, &plan) catch |e| {
+    parse(it, words, &plan, false) catch |e| {
         closePlan(&plan);
         return e;
     };
     errdefer closePlan(&plan);
-    if (plan.background) return it.fail("illegal use of & in a command pipeline", .{});
+    // A trailing & stays a literal argument, as in Tcl_OpenCommandChannel (tclPipe.c, TclCreatePipeline).
     if (readable and plan.out != .none) return it.failCode("TCL OPERATION EXEC BADREDIRECT", "can't read output from command: standard output was redirected", .{});
     if (writable and plan.in != .none) return it.failCode("TCL OPERATION EXEC BADREDIRECT", "can't write input to command: standard input was redirected", .{});
     const st = try start(it, &plan, readable, writable);

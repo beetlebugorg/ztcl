@@ -165,7 +165,6 @@ puts $msg    ;# couldn't execute "C:/tools/build.bat": a .bat or .cmd file runs 
 | `illegal use of \| or \|& in command` | `NONE` |
 | `can't specify "W" as last word in command` | `NONE` |
 | `must specify "2>@1" as last word in command` | `NONE` |
-| `illegal use of & in a command pipeline` | `NONE` |
 | `can't read output from command: standard output was redirected` | `NONE` |
 | `can't write input to command: standard input was redirected` | `NONE` |
 | `can not find channel named "C"` | `NONE` |
