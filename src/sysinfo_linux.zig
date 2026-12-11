@@ -46,7 +46,12 @@ const linux = std.os.linux;
 
 /// USER_HZ: the kernel gives each CPU time of /proc in ticks of 10 ms.
 const tick_ns = 10_000_000;
-const page_size = 4096;
+/// The page of the kernel: 4 KB on x86_64, and 16 KB or 64 KB on some arm64
+/// kernels, such as the one of the Raspberry Pi 5. `statm` and `stat` count
+/// in these pages.
+fn pageSize() u64 {
+    return std.heap.pageSize();
+}
 
 pub fn fill(x: *Ctx) Error!void {
     var users: Users = .{ .a = x.a };
@@ -394,7 +399,7 @@ pub fn parseStat(text: []const u8) ?Stat {
         .threads = n.i(f[17]) orelse return null,
         .start_ns = (n.u(f[19]) orelse return null) * tick_ns,
         .vsz = n.u(f[20]) orelse return null,
-        .rss = (n.u(f[21]) orelse return null) * page_size,
+        .rss = (n.u(f[21]) orelse return null) * pageSize(),
     };
 }
 
