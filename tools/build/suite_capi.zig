@@ -45,6 +45,9 @@ pub fn register(it: *Interp) !void {
     try it.register("testisempty", cmdIsEmpty);
     try it.register("testlink", cmdLink);
     try it.register("testlinkarray", cmdLinkArray);
+    try it.register("testasync", cmdAsync);
+    try it.register("testfindexecutable", cmdFindExe);
+    try it.register("testmutex", cmdMutex);
 }
 
 /// The text of `v` in C, with a NUL after it. The caller frees it.
@@ -900,4 +903,243 @@ fn truthy(it: *Interp, v: Value) Error!bool {
     for ([_][]const u8{ "yes", "true", "on" }) |w| if (std.ascii.eqlIgnoreCase(s, w)) return true;
     for ([_][]const u8{ "no", "false", "off" }) |w| if (std.ascii.eqlIgnoreCase(s, w)) return false;
     return it.fail("expected boolean value but got \"{s}\"", .{s});
+}
+
+/// A handler of `testasync`: its id, its command, and its token.
+const AsyncEntry = struct {
+    id: i64,
+    cmd: []u8,
+    tok: *lt.threads.Async,
+};
+var asyncs: std.ArrayList(*AsyncEntry) = .empty;
+var async_ids: i64 = 0;
+
+/// The handler of `testasync create`: it runs `cmd result code` with
+/// the result and the code of the interp, and gives the code of that.
+fn asyncProc(cd: ?*anyopaque, ipo: ?*anyopaque, code: c_int) callconv(.c) c_int {
+    const e: *AsyncEntry = @ptrCast(@alignCast(cd.?));
+    const ip: *@FieldType(lt.cext.Shadow, "core") = @ptrCast(@alignCast(ipo orelse return code));
+    const objv = [_]*Obj{
+        lt.obj.Tcl_NewStringObj(e.cmd.ptr, @intCast(e.cmd.len)),
+        lt.obj.Tcl_DuplicateObj(lt.obj.Tcl_GetObjResult(ip)),
+        lt.obj.Tcl_NewIntObj(code),
+    };
+    for (objv) |o| lt.obj.incr(o);
+    defer for (objv) |o| lt.obj.decr(o);
+    return lt.host.Tcl_EvalObjv(ip, objv.len, &objv, 0);
+}
+
+fn asyncFind(it: *Interp, v: Value) Error!usize {
+    const id = try it.int(v);
+    for (asyncs.items, 0..) |e, i| if (e.id == id) return i;
+    return it.fail("no async handler \"{s}\"", .{try it.str(v)});
+}
+
+/// `testasync create cmd`, `testasync delete ?id?`, and `testasync mark
+/// id result code`: the async handlers of the C API. `mark` gives the
+/// interp `result` and `code`, marks the handler, and runs the marked
+/// handlers, as Tcl does after the command.
+fn cmdAsync(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
+    if (argv.len < 2) return it.wrongArgs("testasync option ?arg ...?");
+    const gpa = lt.cext.gpa;
+    const op = try it.str(argv[1]);
+    if (std.mem.eql(u8, op, "create")) {
+        if (argv.len != 3) return it.wrongArgs("testasync create command");
+        const e = try gpa.create(AsyncEntry);
+        async_ids += 1;
+        e.* = .{ .id = async_ids, .cmd = try gpa.dupe(u8, try it.str(argv[2])), .tok = lt.threads.Tcl_AsyncCreate(&asyncProc, e) orelse return error.OutOfMemory };
+        try asyncs.append(gpa, e);
+        return .{ .int = e.id };
+    }
+    if (std.mem.eql(u8, op, "delete")) {
+        if (argv.len > 3) return it.wrongArgs("testasync delete ?id?");
+        var i: usize = asyncs.items.len;
+        const only: ?usize = if (argv.len == 3) try asyncFind(it, argv[2]) else null;
+        while (i > 0) {
+            i -= 1;
+            if (only != null and only.? != i) continue;
+            const e = asyncs.orderedRemove(i);
+            lt.threads.Tcl_AsyncDelete(e.tok);
+            gpa.free(e.cmd);
+            gpa.destroy(e);
+        }
+        return Value.empty;
+    }
+    if (std.mem.eql(u8, op, "mark")) {
+        if (argv.len != 5) return it.wrongArgs("testasync mark id result code");
+        const e = asyncs.items[try asyncFind(it, argv[2])];
+        const code: c_int = @intCast(try it.int(argv[4]));
+        const sh = try lt.cext.shadowOf(it);
+        lt.obj.Tcl_SetObjResult(&sh.core, try lt.cext.toObj(it, argv[3]));
+        lt.threads.Tcl_AsyncMark(e.tok);
+        const rc = lt.threads.Tcl_AsyncInvoke(&sh.core, code);
+        return lt.zside.resultOf(it, rc, try lt.cext.takeResult(sh));
+    }
+    return it.fail("bad option \"{s}\": must be create, delete, or mark", .{op});
+}
+
+/// `testfindexecutable name`: the path that Tcl_FindExecutable finds
+/// for `name`, with the `PATH` of `env` and the current folder of the
+/// script. The process has them only during the call. In a root folder,
+/// each folder of `PATH` and the current folder are in the root, and the
+/// path found is given from the root.
+fn cmdFindExe(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
+    if (argv.len != 2) return it.wrongArgs("testfindexecutable argv0");
+    if (comptime @import("builtin").os.tag == .windows) return it.fail("testfindexecutable: not on Windows", .{});
+    const a = it.alloc();
+    const gpa = lt.cext.gpa;
+    const name = try cText(it, argv[1]);
+    defer gpa.free(name);
+    const root: []const u8 = if (it.fs.host) "" else it.fs.path;
+    const script_path = try it.str(it.getVar("::env(PATH)") catch Value.empty);
+    var path: std.ArrayList(u8) = .empty;
+    var dirs = std.mem.splitScalar(u8, script_path, ':');
+    var first = true;
+    while (dirs.next()) |d| : (first = false) {
+        if (!first) try path.append(a, ':');
+        if (d.len > 0 and d[0] == '/') try path.appendSlice(a, root);
+        try path.appendSlice(a, d);
+    }
+    try path.append(a, 0);
+    const cwd = if (it.fs.host) try a.dupeSentinel(u8, it.fs.cwd, 0) else try std.fmt.allocPrintSentinel(a, "{s}/{s}", .{ root, it.fs.cwd }, 0);
+    const c = std.c;
+    const old_path = if (c.getenv("PATH")) |p| try gpa.dupeSentinel(u8, std.mem.span(p), 0) else null;
+    defer if (old_path) |p| gpa.free(p);
+    var old_cwd: [4096]u8 = undefined;
+    const have_cwd = c.getcwd(&old_cwd, old_cwd.len) != null;
+    _ = setenv(path_name, @ptrCast(path.items.ptr), 1);
+    _ = c.chdir(cwd.ptr);
+    const old = lt.pkgs.exe_name;
+    lt.pkgs.slots.Tcl_FindExecutable(name.ptr);
+    const found = lt.pkgs.exe_name;
+    lt.pkgs.exe_name = old;
+    if (have_cwd) _ = c.chdir(@ptrCast(&old_cwd));
+    if (old_path) |p| _ = setenv(path_name, p.ptr, 1) else _ = unsetenv(path_name);
+    var f: []const u8 = if (found) |x| std.mem.span(x) else "";
+    if (root.len > 0 and std.mem.startsWith(u8, f, root)) f = f[root.len..];
+    return .{ .str = try a.dupe(u8, f) };
+}
+
+const path_name = "PATH";
+extern "c" fn setenv(name: [*:0]const u8, value: [*:0]const u8, overwrite: c_int) c_int;
+extern "c" fn unsetenv(name: [*:0]const u8) c_int;
+
+/// The shared state of `testmutex`: a counter, or a queue of `cap`
+/// items, under one mutex of Tcl.
+const MutexTest = struct {
+    lock: ?*lt.threads.Mutex = null,
+    not_full: ?*lt.threads.Cond = null,
+    not_empty: ?*lt.threads.Cond = null,
+    recursion: u32,
+    iters: u32,
+    yield: bool,
+    counter: u64 = 0,
+    queued: u32 = 0,
+    timeouts: [2]u32 = .{ 0, 0 },
+    const cap = 4;
+    /// The longest wait on a condition, in seconds: a wait that lasts so
+    /// long counts as a timeout.
+    const wait_s = 10;
+
+    fn lockAll(m: *MutexTest) void {
+        for (0..m.recursion) |_| lt.threads.Tcl_MutexLock(&m.lock);
+    }
+
+    fn unlockAll(m: *MutexTest) void {
+        for (0..m.recursion) |_| lt.threads.Tcl_MutexUnlock(&m.lock);
+    }
+
+    fn pause(m: *MutexTest) void {
+        if (m.yield) std.Thread.yield() catch {};
+    }
+};
+
+/// A thread of `testmutex`: its state and the count of its work.
+const MutexWorker = struct {
+    t: *MutexTest,
+    kind: enum { count, enqueue, dequeue },
+    done: u64 = 0,
+    id: ?*anyopaque = null,
+
+    fn run(cd: ?*anyopaque) callconv(.c) void {
+        const w: *MutexWorker = @ptrCast(@alignCast(cd.?));
+        const m = w.t;
+        for (0..m.iters) |_| {
+            m.lockAll();
+            switch (w.kind) {
+                .count => m.counter += 1,
+                .enqueue => {
+                    while (m.queued == MutexTest.cap) if (wait(m, &m.not_full)) {
+                        m.timeouts[0] += 1;
+                    };
+                    m.queued += 1;
+                    lt.threads.Tcl_ConditionNotify(&m.not_empty);
+                },
+                .dequeue => {
+                    while (m.queued == 0) if (wait(m, &m.not_empty)) {
+                        m.timeouts[1] += 1;
+                    };
+                    m.queued -= 1;
+                    lt.threads.Tcl_ConditionNotify(&m.not_full);
+                },
+            }
+            w.done += 1;
+            m.unlockAll();
+            m.pause();
+        }
+    }
+
+    /// Waits on `k` with each level of the lock held. True when the wait
+    /// lasted the longest wait.
+    fn wait(m: *MutexTest, k: *?*lt.threads.Cond) bool {
+        var t0: lt.threads.Time = undefined;
+        lt.threads.Tcl_GetTime(&t0);
+        var limit: lt.threads.Time = .{ .sec = MutexTest.wait_s, .usec = 0 };
+        lt.threads.Tcl_ConditionWait(k, &m.lock, &limit);
+        var t1: lt.threads.Time = undefined;
+        lt.threads.Tcl_GetTime(&t1);
+        return t1.sec - t0.sec >= MutexTest.wait_s;
+    }
+};
+
+/// `testmutex lock nthreads recursion iters yield`: `nthreads` threads
+/// each add 1 to a counter `iters` times, with the mutex locked
+/// `recursion` times; gives the counter. `testmutex condition ...`:
+/// `nthreads` threads put `iters` items each in a small queue and
+/// `nthreads` threads take them, with a wait on a condition when the
+/// queue is full or empty; gives {enqTotal enqPerThread enqTimeouts
+/// deqTotal deqPerThread deqTimeouts}.
+fn cmdMutex(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
+    if (argv.len != 6) return it.wrongArgs("testmutex lock|condition nthreads recursion iters yield");
+    const op = try it.str(argv[1]);
+    const cond = std.mem.eql(u8, op, "condition");
+    if (!cond and !std.mem.eql(u8, op, "lock")) return it.fail("bad option \"{s}\": must be lock or condition", .{op});
+    const n: usize = @intCast(std.math.clamp(try it.int(argv[2]), 1, 64));
+    var t: MutexTest = .{
+        .recursion = @intCast(std.math.clamp(try it.int(argv[3]), 1, 1000)),
+        .iters = @intCast(std.math.clamp(try it.int(argv[4]), 0, 100_000_000)),
+        .yield = try it.int(argv[5]) != 0,
+    };
+    const a = it.alloc();
+    const ws = try a.alloc(MutexWorker, if (cond) 2 * n else n);
+    for (ws, 0..) |*w, i| w.* = .{ .t = &t, .kind = if (!cond) .count else if (i < n) .enqueue else .dequeue };
+    for (ws) |*w| if (lt.threads.Tcl_CreateThread(&w.id, &MutexWorker.run, w, 0, 1) != 0) return it.fail("can't create a thread", .{});
+    for (ws) |*w| _ = lt.threads.Tcl_JoinThread(w.id, null);
+    lt.threads.Tcl_MutexFinalize(&t.lock);
+    lt.threads.Tcl_ConditionFinalize(&t.not_full);
+    lt.threads.Tcl_ConditionFinalize(&t.not_empty);
+    if (!cond) return .{ .int = @intCast(t.counter) };
+    var out: [6]Value = undefined;
+    for (0..2) |side| {
+        const per = try a.alloc(Value, n);
+        var total: u64 = 0;
+        for (ws[side * n ..][0..n], per) |w, *p| {
+            p.* = .{ .int = @intCast(w.done) };
+            total += w.done;
+        }
+        out[side * 3] = .{ .int = @intCast(total) };
+        out[side * 3 + 1] = try tcl.value.newList(a, per);
+        out[side * 3 + 2] = .{ .int = t.timeouts[side] };
+    }
+    return tcl.value.newList(a, &out);
 }

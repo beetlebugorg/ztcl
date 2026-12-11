@@ -43,8 +43,22 @@ const ERROR: c_int = 1;
 /// Guards the first use of each mutex, condition, and data key.
 var init_lock: c.pthread_mutex_t = .{};
 
-pub const Mutex = c.pthread_mutex_t;
+/// A mutex of Tcl. At 9 a thread can lock it again (TIP 509): the
+/// owner and the count make a plain lock recursive, and a wait on a
+/// condition frees each level and takes them all again.
+pub const Mutex = struct {
+    lock: c.pthread_mutex_t = .{},
+    owner: std.atomic.Value(usize) = .init(0),
+    count: u32 = 0,
+};
 pub const Cond = c.pthread_cond_t;
+
+/// The id of this thread for `Mutex.owner`: not zero.
+fn selfId() usize {
+    const t = c.pthread_self();
+    const n: usize = if (@typeInfo(c.pthread_t) == .int) @intCast(t) else @intFromPtr(t);
+    return n | @intFromBool(n == 0);
+}
 
 fn mutexOf(p: *?*Mutex) *Mutex {
     if (@atomicLoad(?*Mutex, p, .acquire)) |m| return m;
@@ -58,18 +72,31 @@ fn mutexOf(p: *?*Mutex) *Mutex {
 }
 
 pub fn Tcl_MutexLock(p: *?*Mutex) callconv(.c) void {
-    _ = c.pthread_mutex_lock(mutexOf(p));
+    const m = mutexOf(p);
+    const me = selfId();
+    if (m.owner.load(.monotonic) == me) {
+        m.count += 1;
+        return;
+    }
+    _ = c.pthread_mutex_lock(&m.lock);
+    m.owner.store(me, .monotonic);
+    m.count = 1;
 }
 
 pub fn Tcl_MutexUnlock(p: *?*Mutex) callconv(.c) void {
-    _ = c.pthread_mutex_unlock(mutexOf(p));
+    const m = mutexOf(p);
+    if (m.owner.load(.monotonic) != selfId()) return;
+    m.count -= 1;
+    if (m.count > 0) return;
+    m.owner.store(0, .monotonic);
+    _ = c.pthread_mutex_unlock(&m.lock);
 }
 
 pub fn Tcl_MutexFinalize(p: *?*Mutex) callconv(.c) void {
     _ = c.pthread_mutex_lock(&init_lock);
     defer _ = c.pthread_mutex_unlock(&init_lock);
     if (p.*) |m| {
-        _ = c.pthread_mutex_destroy(m);
+        _ = c.pthread_mutex_destroy(&m.lock);
         gpa.destroy(m);
         p.* = null;
     }
@@ -95,8 +122,15 @@ pub const Time = if (abi.version == .@"8.6") extern struct { sec: c_long, usec: 
 pub fn Tcl_ConditionWait(cp: *?*Cond, mp: *?*Mutex, t: ?*const Time) callconv(.c) void {
     const k = condOf(cp);
     const m = mutexOf(mp);
+    const levels = m.count;
+    m.count = 0;
+    m.owner.store(0, .monotonic);
+    defer {
+        m.owner.store(selfId(), .monotonic);
+        m.count = levels;
+    }
     const limit = t orelse {
-        _ = c.pthread_cond_wait(k, m);
+        _ = c.pthread_cond_wait(k, &m.lock);
         return;
     };
     var now: c.timespec = undefined;
@@ -106,7 +140,7 @@ pub fn Tcl_ConditionWait(cp: *?*Cond, mp: *?*Mutex, t: ?*const Time) callconv(.c
     ns = @mod(ns, std.time.ns_per_s);
     if (s < now.sec) s = now.sec;
     const abs: c.timespec = .{ .sec = @intCast(s), .nsec = @intCast(ns) };
-    _ = c.pthread_cond_timedwait(k, m, &abs);
+    _ = c.pthread_cond_timedwait(k, &m.lock, &abs);
 }
 
 /// Wakes each thread that waits on the condition.
@@ -238,11 +272,13 @@ pub fn Tcl_Sleep(ms: c_int) callconv(.c) void {
 }
 
 /// An async handler of `Tcl_AsyncCreate`. `Tcl_AsyncMark` is safe in a
-/// signal handler: it sets a flag. `Tcl_AsyncInvoke` runs the handlers
-/// with a flag. ztcl does not call `Tcl_AsyncInvoke` between commands
-/// yet, so a program that needs the handlers calls it.
+/// signal handler: it sets a flag. A C command of a package calls
+/// `Tcl_AsyncInvoke` when it returns, as Tcl does after each command:
+/// it runs the first marked handler in the order of creation, then looks
+/// again from the first, until none is marked. A handler does not run
+/// while a handler of the same thread runs.
 pub const AsyncProc = *const fn (?*anyopaque, ?*anyopaque, c_int) callconv(.c) c_int;
-const Async = struct {
+pub const Async = struct {
     proc: AsyncProc,
     cd: ?*anyopaque,
     ready: std.atomic.Value(bool) = .init(false),
@@ -250,14 +286,17 @@ const Async = struct {
 };
 var async_list: ?*Async = null;
 var async_any: std.atomic.Value(bool) = .init(false);
+threadlocal var async_active = false;
 
 pub fn Tcl_AsyncCreate(proc: AsyncProc, cd: ?*anyopaque) callconv(.c) ?*Async {
     const a = gpa.create(Async) catch return null;
     a.* = .{ .proc = proc, .cd = cd };
     _ = c.pthread_mutex_lock(&init_lock);
     defer _ = c.pthread_mutex_unlock(&init_lock);
-    a.next = async_list;
-    async_list = a;
+    var p = &async_list;
+    while (p.*) |x| p = &x.next;
+    p.* = a;
+    @import("host.zig").async_invoke = &Tcl_AsyncInvoke;
     return a;
 }
 
@@ -271,15 +310,26 @@ pub fn Tcl_AsyncReady() callconv(.c) c_int {
 }
 
 pub fn Tcl_AsyncInvoke(ip: ?*anyopaque, code: c_int) callconv(.c) c_int {
-    if (!async_any.swap(false, .acq_rel)) return code;
+    if (async_active or !async_any.load(.acquire)) return code;
+    async_active = true;
+    defer async_active = false;
     var r = code;
-    _ = c.pthread_mutex_lock(&init_lock);
-    var it = async_list;
-    _ = c.pthread_mutex_unlock(&init_lock);
-    while (it) |a| : (it = a.next) {
-        if (a.ready.swap(false, .acq_rel)) r = a.proc(a.cd, ip, r);
+    while (async_any.swap(false, .acq_rel)) {
+        while (nextReady()) |a| r = a.proc(a.cd, ip, r);
     }
     return r;
+}
+
+/// The first marked handler, unmarked. A handler can delete handlers, so
+/// each look starts again from the first.
+fn nextReady() ?*Async {
+    _ = c.pthread_mutex_lock(&init_lock);
+    defer _ = c.pthread_mutex_unlock(&init_lock);
+    var it = async_list;
+    while (it) |a| : (it = a.next) {
+        if (a.ready.swap(false, .acq_rel)) return a;
+    }
+    return null;
 }
 
 pub fn Tcl_AsyncDelete(a: *Async) callconv(.c) void {
@@ -352,4 +402,20 @@ test "threads: two threads with Tcl_MutexLock, a timed Tcl_ConditionWait, and Tc
     try std.testing.expect(id != Tcl_GetCurrentThread());
     Tcl_ConditionFinalize(&Shared.k);
     Tcl_MutexFinalize(&Shared.m);
+}
+
+test "a mutex locks again in its thread, and a wait frees each level" {
+    var m: ?*Mutex = null;
+    var k: ?*Cond = null;
+    Tcl_MutexLock(&m);
+    Tcl_MutexLock(&m);
+    try std.testing.expectEqual(@as(u32, 2), m.?.count);
+    const t: Time = .{ .sec = 0, .usec = 1000 };
+    Tcl_ConditionWait(&k, &m, &t);
+    try std.testing.expectEqual(@as(u32, 2), m.?.count);
+    Tcl_MutexUnlock(&m);
+    Tcl_MutexUnlock(&m);
+    try std.testing.expectEqual(@as(usize, 0), m.?.owner.load(.monotonic));
+    Tcl_ConditionFinalize(&k);
+    Tcl_MutexFinalize(&m);
 }

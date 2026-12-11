@@ -138,6 +138,12 @@ pub fn resultOf(it: *Interp, code: i32, r: Value) Error!Value {
             it.result = r;
             break :blk error.TclContinue;
         },
+        // A code of its own, such as 7, stays that code, as in Tcl.
+        5...std.math.maxInt(i32) => blk: {
+            it.result = r;
+            it.custom_code = @intCast(code);
+            break :blk error.TclCustom;
+        },
         else => blk: {
             it.result = r;
             it.error_code = pc orelse .{ .str = "NONE" };
@@ -204,8 +210,20 @@ pub fn codeOf(it: *Interp, e: Error, out: *Arg) i32 {
             put(it, it.result, out);
             break :blk 2;
         },
-        error.TclBreak => 3,
-        error.TclContinue => 4,
+        // Tcl keeps the result of a break, a continue, and a code of a
+        // script's own, such as 7.
+        error.TclBreak => blk: {
+            put(it, it.result, out);
+            break :blk 3;
+        },
+        error.TclContinue => blk: {
+            put(it, it.result, out);
+            break :blk 4;
+        },
+        error.TclCustom => blk: {
+            put(it, it.result, out);
+            break :blk @intCast(it.customCode());
+        },
         error.TclError => blk: {
             put(it, it.result, out);
             break :blk 1;

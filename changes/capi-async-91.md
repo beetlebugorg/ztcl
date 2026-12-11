@@ -1,0 +1,5 @@
+- **Fixed:** libztcl runs the async handlers that `Tcl_AsyncMark` marks when a C command returns, as Tcl does after a command. They run in the order of their creation.
+- **Fixed:** A C command or a script under the C API that returns a code of its own, such as 7, keeps that code and its result, and a break or a continue keeps its result. Before, the code was an error.
+- **Fixed:** `Tcl_FindExecutable` takes an empty element of `PATH` as the current folder, skips a folder, and leaves no name when it finds none, as in Tcl.
+- **Added:** The suite runner built with `-Dcext=true -Dtcl-api=9.1` has stand-ins of `testasync` and `testfindexecutable`.
+- **Changed:** A mutex of the C API can be locked again by the thread that holds it, as at Tcl 9 (TIP 509). The suite runner has a stand-in of `testmutex`.
