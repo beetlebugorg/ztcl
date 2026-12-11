@@ -47,6 +47,10 @@ namespace eval dev::ck {
     # The timing tests of these files change between runs, so their
     # counts can be lower by 2.
     variable loose {socket.test 2 io.test 2 chanio.test 2}
+    # The constraints of Tcl that skip a test on this host by design,
+    # such as notOSX on macOS (13 tests of socket.test). The counts come
+    # from Linux, so a file may pass that many tests less here.
+    variable platformSkips {Darwin {notOSX}}
 }
 
 # Runs the suite with the suite runner and these options of ./dev suite
@@ -54,7 +58,19 @@ namespace eval dev::ck {
 # the metrics of the totals. Gives the total pass count.
 proc dev::ck::suite {opts counts column} {
     variable loose
-    set out [sh [shellQuote [dev::path dev]] suite run -j 0 -runner [shellQuote [file normalize zig-out/bin/ztcl-suite]] {*}$opts]
+    variable platformSkips
+    set table [dev::path zig-out suite-check-[pid].tsv]
+    set out [sh [shellQuote [dev::path dev]] suite run -j 0 -runner [shellQuote [file normalize zig-out/bin/ztcl-suite]] -out [shellQuote $table] {*}$opts]
+    # The tests of each file that a constraint of this platform skips.
+    set hostSkips [dict create]
+    set mine [expr {[dict exists $platformSkips $::tcl_platform(os)] ? [dict get $platformSkips $::tcl_platform(os)] : {}}]
+    if {[file exists $table]} {
+        foreach line [split [dev::read $table] \n] {
+            lassign [split $line \t] f kind why n
+            if {$kind eq "skipped" && $why in $mine} {dict incr hostSkips $f $n}
+        }
+        file delete $table
+    }
     set base [dict create]
     if {$counts ne ""} {
         foreach line [split [dev::read $counts] \n] {
@@ -74,7 +90,8 @@ proc dev::ck::suite {opts counts column} {
             continue
         }
         if {[dict exists $base $f]} {
-            set want [expr {[dict get $base $f] - ([dict exists $loose $f] ? [dict get $loose $f] : 0)}]
+            set want [expr {[dict get $base $f] - ([dict exists $loose $f] ? [dict get $loose $f] : 0)
+                - ([dict exists $hostSkips $f] ? [dict get $hostSkips $f] : 0)}]
             if {$p < $want} {
                 case $f fail "pass $p, recorded [dict get $base $f]"
             } else {
