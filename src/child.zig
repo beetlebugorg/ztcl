@@ -207,6 +207,8 @@ fn create(it: *Interp, name: []const u8, safe: bool, strict: bool, ver: interp.T
     child.compute_limit = it.compute_limit;
     child.tensor_threads = it.tensor_threads;
     child.output = it.output;
+    // The system encoding is one for the process in Tcl.
+    child.sys_encoding = try child.alloc().dupe(u8, it.sys_encoding);
     child.user = it.user;
     child.noise_seed = it.noise_seed;
     try child.setTclVersion(ver);
