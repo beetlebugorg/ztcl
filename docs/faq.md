@@ -2,7 +2,7 @@
 
 ## Is ztcl a drop-in replacement for Tcl?
 
-Not yet. ztcl passes 40,223 of the 40,494 tests of the Tcl 8.6.16 suite that apply to it (99.3 %), and 35,354 of the 37,547 tests of the Tcl 9.1.0 suite that apply to it (94.2 %). The other tests do not apply. They need the internals of Tcl, are for another platform, test a part that ztcl leaves out by design, or tclsh skips them too. [Compatibility](compatibility.md) has the open tests by area and by file. Most scripts that use the core commands run unchanged. [The language](language.md) lists the differences. C extensions and Tk are out of scope. For a Tk replacement on ztcl, see [ztk](https://beetlebug.org/ztk/).
+Not yet. ztcl passes 40,225 of the 40,494 tests of the Tcl 8.6.16 suite that apply to it (99.3 %), and 37,516 of the 39,577 tests of the Tcl 9.1.0 suite that apply to it (94.8 %). The other tests do not apply. They need the internals of Tcl, are for another platform, test a part that ztcl leaves out by design, or tclsh skips them too. [Compatibility](compatibility.md) has the open tests by area and by file. Most scripts that use the core commands run unchanged. [The language](language.md) lists the differences. C extensions and Tk are out of scope. For a Tk replacement on ztcl, see [ztk](https://beetlebug.org/ztk/).
 
 ## Does it support Tcl 9?
 

@@ -58,7 +58,7 @@ info.test	247	247
 init.test	36	36
 interp.test	321	321
 io.test	442	442
-ioCmd.test	244	244
+ioCmd.test	245	245
 ioTrans.test	68	68
 iogt.test	0	0
 join.test	10	10
@@ -150,5 +150,5 @@ winNotify.test	0	0
 winPipe.test	0	0
 winTime.test	0	0
 word.test	50	50
-zlib.test	51	51
-total	40223	40223
+zlib.test	52	52
+total	40225	40225
