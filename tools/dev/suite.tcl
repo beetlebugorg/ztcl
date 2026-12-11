@@ -50,7 +50,7 @@ namespace eval dev::suite {
     variable flaky {chanio.test chan-io-36.1}
 
     # The capabilities, the limits, and the programs of `exec` of a run.
-    variable caps package,interp,clock,channels,file,event,socket,exec,thread
+    variable caps package,interp,clock,channels,file,event,socket,exec,thread,sqlite
     variable limits {--compute 200000000 --mem 2147483648 --threads 16}
     variable programs cat,echo,sh,/bin/sh,sleep,ls,grep,fgrep,wc,id,groups,whoami,ps,kill,mknod,true,false
     variable timeLimit 1200

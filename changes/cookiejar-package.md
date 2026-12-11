@@ -1,0 +1,1 @@
+- **The package `cookiejar` of Tcl 9.1** In Tcl 9.1 mode, a build with the module `sqlite` has the package `cookiejar` 0.2.0: the class `http::cookiejar`, which keeps the cookies of the package `http` in an SQLite database. httpcookie.test of Tcl 9.1 passes, 60 of 60.
