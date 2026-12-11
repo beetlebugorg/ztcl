@@ -2,7 +2,7 @@
 
 This page is for a reader who knows Tcl: what ztcl has, what it does not have, and how it differs from tclsh. To learn Tcl from the start, read [Learn Tcl](learn/01-read-a-command.md).
 
-ztcl follows the 12 language rules of Tcl and the core commands of Tcl 8.6: lists, strings, dicts, arrays, `expr`, `format`, `scan`, `binary`, `regexp`, namespaces, `try`, `apply`, `lmap`, `upvar`, `uplevel`, coroutines, and TclOO. It passes 39,628 of the 40,422 tests of the Tcl 8.6.16 suite that apply to it (98.0 %). The status of each command below comes from its test file. [Compatibility](compatibility.md) has the counts of all 152 files.
+ztcl follows the 12 language rules of Tcl and the core commands of Tcl 8.6: lists, strings, dicts, arrays, `expr`, `format`, `scan`, `binary`, `regexp`, namespaces, `try`, `apply`, `lmap`, `upvar`, `uplevel`, coroutines, and TclOO. It passes 40,223 of the 40,494 tests of the Tcl 8.6.16 suite that apply to it (99.3 %), and 35,354 of the 37,547 tests of the Tcl 9.1.0 suite that apply to it (94.2 %). The status of each command below comes from its test file. [Compatibility](compatibility.md) has the counts of all 152 files.
 
 ## Commands
 

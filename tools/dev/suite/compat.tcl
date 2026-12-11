@@ -1,9 +1,10 @@
 # Copyright (c) 2026 Jeremy Collins
 # SPDX-License-Identifier: BSD-2-Clause
 #
-# The pages of the compatibility of ztcl with the Tcl 8.6.16 suite, written by
-# ./dev suite pages (suite/pages.tcl calls these procs after it writes
-# docs/dev/suite-tests.tsv):
+# The pages of the compatibility of ztcl with the Tcl 8.6.16 suite and the
+# Tcl 9.1.0 suite, written by ./dev suite pages (suite/pages.tcl calls
+# these procs after it writes docs/dev/suite-tests.tsv and
+# docs/dev/suite9-tests.tsv):
 #
 #   docs/compatibility.md   the totals, the results, and the open tests by
 #                           area and by file
@@ -19,7 +20,13 @@
 # count of tools/suite/suite-scope.tsv minus the lines of the file, and the first
 # rule of kind `unreached` or `*` in tools/suite/suite-buckets.tsv, with no
 # regular expression, gives its bucket. tools/suite/suite-areas.tsv gives the
-# area of each file.
+# area of each file of Tcl 8.6.16.
+#
+# The two suites use the same rule for the pass rate: the tests that pass,
+# divided by the tests that apply. For Tcl 9.1.0, the record is
+# docs/dev/suite9-tests.tsv, the scope is tools/suite/suite9-scope.tsv,
+# and the rules of tools/suite/suite9-buckets.tsv come before the rules of
+# suite-buckets.tsv. The page has its totals and its files.
 
 namespace eval dev::pages {
     # Key, label, group, meaning. The order is the order of the chart.
@@ -102,20 +109,19 @@ proc dev::pages::json {v {depth 0}} {
     }
 }
 
-# Counts the tests of each file by result: file -> result -> count.
-proc dev::pages::countResults {} {
+# Counts the tests of each file of the release rel (8 or 9) by result:
+# file -> result -> count.
+proc dev::pages::countResults {{rel 8}} {
     variable results
-    set rules [lmap c [rows [dev::path tools suite suite-buckets.tsv]] {
-        if {[llength $c] != 5} continue
-        set c
-    }]
+    set fs [files $rel]
+    set rules [rules $rel]
     set zero [dict create]
     foreach {k l g m} $results {dict set zero $k 0}
     set scope [dict create]
-    foreach c [rows [dev::path tools suite suite-scope.tsv]] {dict set scope [lindex $c 0] [int [lindex $c 2]]}
+    foreach c [rows [dev::path tools suite [dict get $fs scope]]] {dict set scope [lindex $c 0] [int [lindex $c 2]]}
     set per [dict create]
     dict for {f n} $scope {dict set per $f $zero}
-    foreach c [rows [dev::path docs dev suite-tests.tsv]] {
+    foreach c [rows [dev::path docs dev [dict get $fs tests]]] {
         set fname [lindex $c 0]
         set bucket [lindex $c 4]
         if {![dict exists $per $fname]} {dict set per $fname $zero}
@@ -137,6 +143,56 @@ proc dev::pages::summary {c} {
     set open 0
     foreach k {bug feature message untriaged} {incr open [dict get $c $k]}
     list [expr {[dict get $c pass] + $open}] $open
+}
+
+# The totals of a dict of results of each file: a dict with files, total,
+# apply (the tests that apply), na, pass, open, and the count of each
+# result.
+proc dev::pages::totals {per} {
+    variable results
+    set tot [dict create files [dict size $per]]
+    foreach {k l g m} $results {
+        set n 0
+        dict for {f c} $per {incr n [dict get $c $k]}
+        dict set tot $k $n
+    }
+    set total 0
+    foreach {k l g m} $results {incr total [dict get $tot $k]}
+    set na 0
+    foreach k {internals tcl platform design} {incr na [dict get $tot $k]}
+    set open 0
+    foreach k {bug feature message untriaged} {incr open [dict get $tot $k]}
+    dict merge $tot [dict create total $total apply [expr {$total - $na}] na $na open $open]
+}
+
+# The lines of the section of the Tcl 9.1.0 suite of docs/compatibility.md.
+proc dev::pages::section9 {per t} {
+    variable results
+    set used [lmap k {bug feature message untriaged} {if {![dict get $t $k] && $k eq "untriaged"} continue; set k}]
+    set label [dict create]
+    foreach {k l g m} $results {dict set label $k $l}
+    set heads [join [lmap k $used {dict get $label $k}] " | "]
+    set dashes [string repeat "--:|" [llength $used]]
+    set out {}
+    lappend out "## Tcl 9.1.0" ""
+    lappend out "ztcl runs the test suite of Tcl 9.1.0 with `--tcl 9.1`: [dict get $t files] files with [commas [dict get $t total]] tests. The results and the rule of the pass rate are the same as for Tcl 8.6.16. [commas [dict get $t na]] of the tests do not apply to ztcl. Of the [commas [dict get $t apply]] tests that apply, [commas [dict get $t pass]] pass ([pct [dict get $t pass] [dict get $t apply]]) and [commas [dict get $t open]] are open. \[suite9-tests.tsv\](https://github.com/beetlebugorg/ztcl/blob/main/docs/dev/suite9-tests.tsv) has one line for each test." ""
+    lappend out "| Tests | Count | Share of all tests |" "|---|--:|--:|"
+    lappend out "| All tests | [commas [dict get $t total]] | 100 % |"
+    lappend out "| Tests that apply | [commas [dict get $t apply]] | [pct [dict get $t apply] [dict get $t total]] |"
+    lappend out "| Pass | [commas [dict get $t pass]] | [pct [dict get $t pass] [dict get $t total]] |"
+    lappend out "| Open | [commas [dict get $t open]] | [pct [dict get $t open] [dict get $t total]] |"
+    lappend out "| Do not apply | [commas [dict get $t na]] | [pct [dict get $t na] [dict get $t total]] |" ""
+    lappend out "The table has the files of Tcl 9.1.0 with an open test, with the lowest pass rate first." ""
+    lappend out "| File | Apply | Pass | $heads | Pass % |" "|---|--:|--:|${dashes}--:|"
+    set rows [lsort -command byRate [lmap {f c} $per {lassign [summary $c] ap op; list $f $op $ap}]]
+    foreach r $rows {
+        lassign $r f op app
+        if {!$op} continue
+        set c [dict get $per $f]
+        lappend out "| `$f` | [commas $app] | [commas [dict get $c pass]] | [join [lmap k $used {commas [dict get $c $k]}] " | "] | [pct [dict get $c pass] $app] |"
+    }
+    lappend out ""
+    return $out
 }
 
 # Writes docs/compatibility.md and docs/site/compat.json, and returns the
@@ -166,6 +222,11 @@ proc dev::pages::compatMd {} {
     set opened 0
     foreach k $open {incr opened [dict get $tot $k]}
     set npass [dict get $tot pass]
+    set t9 {}
+    if {[file exists [dev::path docs dev suite9-tests.tsv]]} {
+        set per9 [countResults 9]
+        set t9 [totals $per9]
+    }
 
     set areas [dict create]
     dict for {f c} $per {
@@ -206,10 +267,17 @@ proc dev::pages::compatMd {} {
         lappend areaJson [list o [list name [list s $n] files [list n [dict get $a files]] applicable [list n $app] pass [list n [dict get $a pass]] open [list n $op] counts [list o [concat {*}$counts]]]]
     }
     set runJson [list o [concat {*}[lmap {k v} $run {list $k [list s $v]}]]]
+    set also {}
+    set alsoJson {}
+    if {[llength $t9]} {
+        lappend also [dict create suite {Tcl 9.1.0} total [dict get $t9 total] applicable [dict get $t9 apply] pass [dict get $t9 pass]]
+        lappend alsoJson [list o [list suite {s {Tcl 9.1.0}} files [list n [dict get $t9 files]] total [list n [dict get $t9 total]] applicable [list n [dict get $t9 apply]] pass [list n [dict get $t9 pass]]]]
+    }
     set data [list o [list \
         suite {s {Tcl 8.6.16}} files [list n [dict size $per]] total [list n $total] \
         applicable [list n $applicable] pass [list n $npass] run $runJson \
-        page {s compatibility/} results [list a $resJson] areas [list a $areaJson]]]
+        page {s compatibility/} results [list a $resJson] areas [list a $areaJson] \
+        also [list a $alsoJson]]]
     dev::write [dev::path docs site compat.json] [json $data]\n
 
     set out {}
@@ -217,6 +285,13 @@ proc dev::pages::compatMd {} {
     if {[llength $run]} {set when " The run is from [dict get $run date], at commit `[dict get $run commit]`."}
     lappend out "# Compatibility" ""
     lappend out "ztcl runs the test suite of Tcl 8.6.16: [dict size $per] files with [commas $total] tests.$when [commas $nap] of the tests do not apply to ztcl. Of the [commas $applicable] tests that apply, [commas $npass] pass ([pct $npass $applicable]) and [commas $opened] are open." ""
+    if {[llength $t9]} {
+        lappend out "ztcl also runs the test suite of Tcl 9.1.0: [dict get $t9 files] files with [commas [dict get $t9 total]] tests. Of the [commas [dict get $t9 apply]] tests that apply, [commas [dict get $t9 pass]] pass ([pct [dict get $t9 pass] [dict get $t9 apply]]). \[Tcl 9.1.0\](#tcl-910) has its totals and its files." ""
+        lappend out "| Suite | Tests | Apply | Pass | Pass rate |" "|---|--:|--:|--:|--:|"
+        lappend out "| Tcl 8.6.16 | [commas $total] | [commas $applicable] | [commas $npass] | [pct $npass $applicable] |"
+        lappend out "| Tcl 9.1.0 | [commas [dict get $t9 total]] | [commas [dict get $t9 apply]] | [commas [dict get $t9 pass]] | [pct [dict get $t9 pass] [dict get $t9 apply]] |" ""
+        lappend out "The pass rate is the count of the tests that pass, divided by the count of the tests that apply." ""
+    }
     lappend out "A test is open when it applies and does not pass. Each open test is a bug, a missing feature, or a message that differs." ""
     lappend out "## Totals" "" "| Tests | Count | Share of all tests |" "|---|--:|--:|"
     lappend out "| All tests | [commas $total] | 100 % |"
@@ -250,14 +325,18 @@ proc dev::pages::compatMd {} {
         set app [lindex [summary $c] 0]
         lappend out "| `$f` | [dict get $area $f] | [commas $app] | [commas [dict get $c pass]] | [join [lmap k $used {commas [dict get $c $k]}] " | "] | [pct [dict get $c pass] $app] |"
     }
-    lappend out "" "## Each test" ""
+    lappend out ""
+    if {[llength $t9]} {lappend out {*}[section9 $per9 $t9]}
+    lappend out "## Each test" ""
     lappend out "\[The suite results\](https://github.com/beetlebugorg/ztcl/blob/main/docs/dev/suite.md) list each test that does not pass, with its result and the rule of its bucket. \[suite-tests.tsv\](https://github.com/beetlebugorg/ztcl/blob/main/docs/dev/suite-tests.tsv) has one line for each test." ""
     lappend out "The \[issues with the label `area: Compatibility`\]($issues) track the work on the open tests." ""
     lappend out "## Run the suite" ""
     lappend out "The repository has no copy of the tests. `./dev suite run` fetches the Tcl source at the tag `core-8-6-16`. Build the suite runner, then run all files:" ""
     lappend out "```sh" "zig build -Doptimize=ReleaseSafe suite-runner" "./dev suite run -all -j 0" "```" ""
-    lappend out "To make this page again, run `./dev suite pages -run`. It runs the suite with and without the JIT, and then writes this page and the pages of the suite results."
+    lappend out "The tag `core-9-1-0` runs the suite of Tcl 9.1.0. Its suite runner has the C API at 9.1:" ""
+    lappend out "```sh" "zig build -Dcext=true -Dtcl-api=9.1 -Doptimize=ReleaseSafe --prefix zig-out/suite-9.1 suite-runner" "./dev suite run -tag core-9-1-0 -all -j 0" "```" ""
+    lappend out "To make this page again, run `./dev suite pages -run`. It runs both suites with and without the JIT, and then writes this page and the pages of the suite results."
     dev::write [dev::path docs compatibility.md] [join $out \n]\n
     return [dict create total $total applicable $applicable pass $npass suite {Tcl 8.6.16} \
-        page compatibility/ results $res areas $areaData]
+        page compatibility/ results $res areas $areaData also $also]
 }

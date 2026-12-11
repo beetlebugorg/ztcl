@@ -1,6 +1,15 @@
 # Compatibility
 
-ztcl runs the test suite of Tcl 8.6.16: 152 files with 47,133 tests. The run is from 2026-12-11, at commit `91e06bf8`. 6,639 of the tests do not apply to ztcl. Of the 40,494 tests that apply, 40,223 pass (99.3 %) and 271 are open.
+ztcl runs the test suite of Tcl 8.6.16: 152 files with 47,133 tests. The run is from 2026-12-11, at commit `50096c1b`. 6,639 of the tests do not apply to ztcl. Of the 40,494 tests that apply, 40,223 pass (99.3 %) and 271 are open.
+
+ztcl also runs the test suite of Tcl 9.1.0: 176 files with 61,912 tests. Of the 37,547 tests that apply, 35,354 pass (94.2 %). [Tcl 9.1.0](#tcl-910) has its totals and its files.
+
+| Suite | Tests | Apply | Pass | Pass rate |
+|---|--:|--:|--:|--:|
+| Tcl 8.6.16 | 47,133 | 40,494 | 40,223 | 99.3 % |
+| Tcl 9.1.0 | 61,912 | 37,547 | 35,354 | 94.2 % |
+
+The pass rate is the count of the tests that pass, divided by the count of the tests that apply.
 
 A test is open when it applies and does not pass. Each open test is a bug, a missing feature, or a message that differs.
 
@@ -213,6 +222,112 @@ The table has the files with the lowest pass rate first, so the worst file is at
 | `winPipe.test` | Windows only | 0 | 0 | 0 | 0 | 0 | - |
 | `winTime.test` | Windows only | 0 | 0 | 0 | 0 | 0 | - |
 
+## Tcl 9.1.0
+
+ztcl runs the test suite of Tcl 9.1.0 with `--tcl 9.1`: 176 files with 61,912 tests. The results and the rule of the pass rate are the same as for Tcl 8.6.16. 24,365 of the tests do not apply to ztcl. Of the 37,547 tests that apply, 35,354 pass (94.2 %) and 2,193 are open. [suite9-tests.tsv](https://github.com/beetlebugorg/ztcl/blob/main/docs/dev/suite9-tests.tsv) has one line for each test.
+
+| Tests | Count | Share of all tests |
+|---|--:|--:|
+| All tests | 61,912 | 100 % |
+| Tests that apply | 37,547 | 60.6 % |
+| Pass | 35,354 | 57.1 % |
+| Open | 2,193 | 3.5 % |
+| Do not apply | 24,365 | 39.4 % |
+
+The table has the files of Tcl 9.1.0 with an open test, with the lowest pass rate first.
+
+| File | Apply | Pass | Bug | Missing feature | Message differs | Not triaged | Pass % |
+|---|--:|--:|--:|--:|--:|--:|--:|
+| `bigdata.test` | 113 | 0 | 0 | 0 | 0 | 113 | 0.0 % |
+| `idna.test` | 101 | 0 | 85 | 0 | 16 | 0 | 0.0 % |
+| `httpcookie.test` | 60 | 0 | 0 | 60 | 0 | 0 | 0.0 % |
+| `ooProp.test` | 59 | 0 | 34 | 0 | 25 | 0 | 0.0 % |
+| `icu.test` | 58 | 0 | 0 | 0 | 0 | 58 | 0.0 % |
+| `abstractlist.test` | 54 | 0 | 0 | 0 | 0 | 54 | 0.0 % |
+| `thread.test` | 52 | 0 | 0 | 0 | 0 | 52 | 0.0 % |
+| `httpProxy.test` | 50 | 0 | 0 | 50 | 0 | 0 | 0.0 % |
+| `http11.test` | 47 | 0 | 0 | 47 | 0 | 0 | 0.0 % |
+| `opt.test` | 30 | 0 | 0 | 30 | 0 | 0 | 0.0 % |
+| `source.test` | 23 | 0 | 0 | 0 | 0 | 23 | 0.0 % |
+| `iogt.test` | 17 | 0 | 0 | 0 | 0 | 17 | 0.0 % |
+| `process.test` | 17 | 0 | 15 | 0 | 2 | 0 | 0.0 % |
+| `fileSystemEncoding.test` | 1 | 0 | 0 | 0 | 0 | 1 | 0.0 % |
+| `http.test` | 73 | 2 | 0 | 71 | 0 | 0 | 2.7 % |
+| `zipfs.test` | 38 | 2 | 9 | 0 | 6 | 21 | 5.3 % |
+| `unload.test` | 27 | 2 | 0 | 0 | 5 | 20 | 7.4 % |
+| `load.test` | 25 | 2 | 0 | 0 | 6 | 17 | 8.0 % |
+| `safe-stock.test` | 10 | 1 | 0 | 9 | 0 | 0 | 10.0 % |
+| `ooUtil.test` | 33 | 4 | 24 | 0 | 5 | 0 | 12.1 % |
+| `tcltest.test` | 130 | 17 | 0 | 113 | 0 | 0 | 13.1 % |
+| `safe.test` | 153 | 51 | 0 | 102 | 0 | 0 | 33.3 % |
+| `socket.test` | 23 | 8 | 3 | 0 | 1 | 11 | 34.8 % |
+| `timer.test` | 136 | 53 | 50 | 0 | 33 | 0 | 39.0 % |
+| `platform.test` | 7 | 3 | 3 | 0 | 0 | 1 | 42.9 % |
+| `main.test` | 67 | 31 | 0 | 0 | 0 | 36 | 46.3 % |
+| `misc.test` | 2 | 1 | 1 | 0 | 0 | 0 | 50.0 % |
+| `zlib.test` | 72 | 48 | 22 | 0 | 2 | 0 | 66.7 % |
+| `unixInit.test` | 6 | 4 | 1 | 0 | 0 | 1 | 66.7 % |
+| `stack.test` | 3 | 2 | 1 | 0 | 0 | 0 | 66.7 % |
+| `exec.test` | 123 | 84 | 4 | 0 | 0 | 35 | 68.3 % |
+| `oo.test` | 372 | 265 | 79 | 1 | 27 | 0 | 71.2 % |
+| `unixFCmd.test` | 29 | 22 | 6 | 0 | 1 | 0 | 75.9 % |
+| `proc.test` | 38 | 29 | 0 | 0 | 0 | 9 | 76.3 % |
+| `lseq.test` | 135 | 108 | 22 | 0 | 0 | 5 | 80.0 % |
+| `pid.test` | 5 | 4 | 1 | 0 | 0 | 0 | 80.0 % |
+| `msgcat.test` | 135 | 109 | 0 | 26 | 0 | 0 | 80.7 % |
+| `fCmd.test` | 228 | 187 | 17 | 0 | 9 | 15 | 82.0 % |
+| `uplevel.test` | 57 | 47 | 5 | 0 | 5 | 0 | 82.5 % |
+| `ioCmd.test` | 274 | 226 | 31 | 0 | 4 | 13 | 82.5 % |
+| `get.test` | 6 | 5 | 1 | 0 | 0 | 0 | 83.3 % |
+| `utfext.test` | 2,406 | 2,010 | 0 | 0 | 0 | 396 | 83.5 % |
+| `event.test` | 36 | 32 | 4 | 0 | 0 | 0 | 88.9 % |
+| `interp.test` | 359 | 320 | 26 | 0 | 13 | 0 | 89.1 % |
+| `lpop.test` | 38 | 34 | 0 | 0 | 0 | 4 | 89.5 % |
+| `appendComp.test` | 48 | 43 | 0 | 0 | 0 | 5 | 89.6 % |
+| `autoMkindex.test` | 10 | 9 | 0 | 1 | 0 | 0 | 90.0 % |
+| `tm.test` | 21 | 19 | 0 | 0 | 0 | 2 | 90.5 % |
+| `rename.test` | 11 | 10 | 1 | 0 | 0 | 0 | 90.9 % |
+| `info.test` | 285 | 260 | 24 | 0 | 1 | 0 | 91.2 % |
+| `upvar.test` | 62 | 57 | 5 | 0 | 0 | 0 | 91.9 % |
+| `pkgMkIndex.test` | 27 | 25 | 0 | 0 | 0 | 2 | 92.6 % |
+| `chan.test` | 42 | 39 | 2 | 0 | 0 | 1 | 92.9 % |
+| `encoding.test` | 231 | 215 | 9 | 3 | 0 | 4 | 93.1 % |
+| `tailcall.test` | 29 | 27 | 0 | 0 | 2 | 0 | 93.1 % |
+| `append.test` | 52 | 49 | 3 | 0 | 0 | 0 | 94.2 % |
+| `execute.test` | 80 | 76 | 4 | 0 | 0 | 0 | 95.0 % |
+| `cmdMZ.test` | 96 | 92 | 2 | 0 | 0 | 2 | 95.8 % |
+| `parse.test` | 122 | 117 | 5 | 0 | 0 | 0 | 95.9 % |
+| `var.test` | 200 | 192 | 6 | 0 | 2 | 0 | 96.0 % |
+| `cmdIL.test` | 162 | 156 | 4 | 0 | 1 | 1 | 96.3 % |
+| `env.test` | 27 | 26 | 0 | 0 | 0 | 1 | 96.3 % |
+| `history.test` | 62 | 60 | 2 | 0 | 0 | 0 | 96.8 % |
+| `init.test` | 37 | 36 | 1 | 0 | 0 | 0 | 97.3 % |
+| `fileName.test` | 116 | 113 | 3 | 0 | 0 | 0 | 97.4 % |
+| `coroutine.test` | 79 | 77 | 2 | 0 | 0 | 0 | 97.5 % |
+| `foreach.test` | 43 | 42 | 1 | 0 | 0 | 0 | 97.7 % |
+| `utf.test` | 389 | 381 | 8 | 0 | 0 | 0 | 97.9 % |
+| `trace.test` | 273 | 268 | 4 | 0 | 1 | 0 | 98.2 % |
+| `string.test` | 1,411 | 1,388 | 23 | 0 | 0 | 0 | 98.4 % |
+| `parseExpr.test` | 67 | 66 | 0 | 0 | 1 | 0 | 98.5 % |
+| `ioTrans.test` | 69 | 68 | 1 | 0 | 0 | 0 | 98.6 % |
+| `set-old.test` | 153 | 151 | 2 | 0 | 0 | 0 | 98.7 % |
+| `namespace.test` | 310 | 306 | 4 | 0 | 0 | 0 | 98.7 % |
+| `compile.test` | 98 | 97 | 1 | 0 | 0 | 0 | 99.0 % |
+| `mathfunc.test` | 98 | 97 | 1 | 0 | 0 | 0 | 99.0 % |
+| `error.test` | 318 | 315 | 3 | 0 | 0 | 0 | 99.1 % |
+| `basic.test` | 116 | 115 | 1 | 0 | 0 | 0 | 99.1 % |
+| `expr-old.test` | 448 | 445 | 3 | 0 | 0 | 0 | 99.3 % |
+| `parseOld.test` | 158 | 157 | 1 | 0 | 0 | 0 | 99.4 % |
+| `util.test` | 321 | 319 | 2 | 0 | 0 | 0 | 99.4 % |
+| `reg.test` | 1,023 | 1,017 | 6 | 0 | 0 | 0 | 99.4 % |
+| `binary.test` | 666 | 663 | 2 | 0 | 0 | 1 | 99.5 % |
+| `regexp.test` | 253 | 252 | 1 | 0 | 0 | 0 | 99.6 % |
+| `format.test` | 267 | 266 | 1 | 0 | 0 | 0 | 99.6 % |
+| `mathop.test` | 385 | 384 | 1 | 0 | 0 | 0 | 99.7 % |
+| `lrange.test` | 1,764 | 1,760 | 4 | 0 | 0 | 0 | 99.8 % |
+| `expr.test` | 2,152 | 2,149 | 3 | 0 | 0 | 0 | 99.9 % |
+| `cmdAH.test` | 12,819 | 12,818 | 1 | 0 | 0 | 0 | 100.0 % |
+
 ## Each test
 
 [The suite results](https://github.com/beetlebugorg/ztcl/blob/main/docs/dev/suite.md) list each test that does not pass, with its result and the rule of its bucket. [suite-tests.tsv](https://github.com/beetlebugorg/ztcl/blob/main/docs/dev/suite-tests.tsv) has one line for each test.
@@ -228,4 +343,11 @@ zig build -Doptimize=ReleaseSafe suite-runner
 ./dev suite run -all -j 0
 ```
 
-To make this page again, run `./dev suite pages -run`. It runs the suite with and without the JIT, and then writes this page and the pages of the suite results.
+The tag `core-9-1-0` runs the suite of Tcl 9.1.0. Its suite runner has the C API at 9.1:
+
+```sh
+zig build -Dcext=true -Dtcl-api=9.1 -Doptimize=ReleaseSafe --prefix zig-out/suite-9.1 suite-runner
+./dev suite run -tag core-9-1-0 -all -j 0
+```
+
+To make this page again, run `./dev suite pages -run`. It runs both suites with and without the JIT, and then writes this page and the pages of the suite results.

@@ -53,6 +53,8 @@ binary.tcl 104
 | `suite-buckets.tsv` | The rules that put each test that does not pass in a bucket. |
 | `suite-internals.tsv` | The test commands of the Tcl test binary that block the bucket `internals`. |
 | `suite-scope.tsv` | The scope of each test file (in, decide, na), its test count, and the reason. |
+| `suite9-buckets.tsv` | The rules of the Tcl 9.1.0 suite. They come before the rules of `suite-buckets.tsv`. |
+| `suite9-scope.tsv` | The scope of each test file of Tcl 9.1.0, its test count, and the reason. |
 
 ## compat-nightly.tcl
 

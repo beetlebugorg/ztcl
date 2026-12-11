@@ -1,6 +1,6 @@
 # Tcl 8.6.16 suite results
 
-`./dev suite pages` makes this page. Do not edit it by hand. Run on 2026-12-11 at commit `91e06bf8`, with the suite runner `zig-out/bin/ztcl-suite` (ReleaseSafe) on all 152 test files. `docs/dev/suite-tests.tsv` has one line for each test.
+`./dev suite pages` makes this page. Do not edit it by hand. Run on 2026-12-11 at commit `50096c1b`, with the suite runner `zig-out/bin/ztcl-suite` (ReleaseSafe) on all 152 test files. `docs/dev/suite-tests.tsv` has one line for each test.
 
 A test is applicable when it is outside the buckets `design`, `platform`, `internals`, and `tcl`. The goal of issue 244 is a pass for each applicable test.
 
@@ -15,12 +15,16 @@ Unreached is the test count of `tools/suite/suite-scope.tsv` minus the tests tha
 
 ## Tcl 9.1.0
 
-`tools/suite.sh -t core-9-1-0` runs the 37 core test files of Tcl 9.1.0 with `--tcl 9.1`. `docs/dev/suite-counts-9.tsv` has the pass count of each file, and the scheduled CI run checks them. The counts do not compare with the counts of 8.6.16: the files differ.
+`./dev suite pages -run` runs the 176 test files of Tcl 9.1.0 with `--tcl 9.1`, with and without the JIT. `docs/dev/suite9-tests.tsv` has one line for each test, and `docs/dev/suite-counts-9.tsv` has the pass count of each file. The scheduled CI run checks the counts. The counts do not compare with the counts of 8.6.16: the files differ.
 
-| Run | Pass |
-|---|---|
-| Interpreter | 12,712 |
-| JIT (`-j`) | 12,712 |
+| Run | Total | Apply | Pass | Pass rate |
+|---|---|---|---|---|
+| Interpreter | 61,912 | 37,547 | 35,354 | 94.2 % |
+| JIT (`-j`) | 61,912 | 37,547 | 35,262 | 93.9 % |
+
+The pass count of the interpreter comes from the records of the tests, as on the page Compatibility. The pass count of the JIT comes from the summary line of each file. A file that stops before its summary line has no count there.
+
+A test applies when it is outside the buckets `design`, `platform`, `internals`, and `tcl`, as for 8.6.16. The rules of `tools/suite/suite9-buckets.tsv` come before the rules of `tools/suite/suite-buckets.tsv`. `tools/suite/suite9-scope.tsv` has the test count of each file.
 
 The test commands of the C API run in the suite runner with the C API at 9.1: `zig build -Dcext=true -Dtcl-api=9.1 -Doptimize=ReleaseSafe --prefix zig-out/suite-9.1 suite-runner`. `./dev suite run` takes that runner for a tag of Tcl 9 when it exists. The stand-ins are in `tools/build/suite_capi.zig`.
 
@@ -951,7 +955,7 @@ Each failure has its own line. Skips are grouped by the constraint that stopped 
 
 | Test | Bucket | Result (start) |
 |---|---|---|
-| filename-11.13 | `bug`: file names and 'glob': the result differs | code 1/0,2: no files matched glob pattern "~" \| want: /tmp/ztcl-suite-858521/36 |
+| filename-11.13 | `bug`: file names and 'glob': the result differs | code 1/0,2: no files matched glob pattern "~" \| want: /tmp/ztcl-suite-884038/36 |
 | filename-11.17.2 | `design`: 'file link' is outside the root folder model of the file ... | code 1/0,2: could not create new link "link": links are not available in the root folde... |
 | filename-11.17.3 | `design`: 'file link' is outside the root folder model of the file ... | code 1/0,2: could not create new link "link": links are not available in the root folde... |
 | filename-11.17.4 | `design`: 'file link' is outside the root folder model of the file ... | code 1/0,2: could not create new link "link": links are not available in the root folde... |
@@ -1101,7 +1105,7 @@ Each failure has its own line. Skips are grouped by the constraint that stopped 
 | interp-34.6 | `bug`: 'interp': the result differs | code 0/0,2: 3 7 b \| want: 6 4 b |
 | interp-34.7 | `bug`: 'interp': the result differs | code 1/0,2: attempt to call eval in deleted interpreter \| want: 4 0 |
 | interp-34.8 | `message`: an error where tclsh also gives one, with another message | code 1/1: can't wait for variable "x": would wait forever \| want: limit exceeded |
-| interp-34.9 | `bug`: 'interp': the result differs | code 0/0,2: 0 {} 10006 \| want: 1 {time limit exceeded} OK |
+| interp-34.9 | `bug`: 'interp': the result differs | code 0/0,2: 0 {} 10005 \| want: 1 {time limit exceeded} OK |
 
 | Skipped by | Tests | Bucket |
 |---|---|---|

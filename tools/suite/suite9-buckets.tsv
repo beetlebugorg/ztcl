@@ -1,0 +1,4 @@
+# The bucket of each test of the Tcl 9.1.0 suite that does not pass, when
+# it differs from the rules of suite-buckets.tsv. `./dev suite pages` reads
+# the rules of this file first, then the rules of suite-buckets.tsv. The
+# columns and the buckets are the same as in suite-buckets.tsv.

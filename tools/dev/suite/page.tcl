@@ -20,7 +20,7 @@ proc dev::pages::page {meta names tot jtot btot reasons blocked diffs rowsOut fa
     lappend out "| JIT (`-j`) | [commas [dict get $tot total]] | [commas [dict get $jtot pass]] | [commas [dict get $jtot fail]] | [commas [dict get $jtot skip]] | [commas $jun] |" ""
     lappend out "Unreached is the test count of `tools/suite/suite-scope.tsv` minus the tests that ran: the file stopped before them." ""
     set w9 [dev::path docs dev suite-counts-9.tsv]
-    if {[file exists $w9]} {
+    if {[file exists $w9] && [file exists [dev::path docs dev suite9-tests.tsv]]} {
         set c9 [dict create]
         foreach line [lines $w9] {
             if {[string index $line 0] eq "#" || [string trim $line] eq ""} continue
@@ -28,10 +28,13 @@ proc dev::pages::page {meta names tot jtot btot reasons blocked diffs rowsOut fa
             dict set c9 $n [list [int $p] [int $jp]]
         }
         lappend out "## Tcl 9.1.0" ""
-        lappend out "`tools/suite.sh -t core-9-1-0` runs the [expr {[dict size $c9] - 1}] core test files of Tcl 9.1.0 with `--tcl 9.1`. `docs/dev/suite-counts-9.tsv` has the pass count of each file, and the scheduled CI run checks them. The counts do not compare with the counts of 8.6.16: the files differ." ""
-        lappend out "| Run | Pass |" "|---|---|"
-        lappend out "| Interpreter | [commas [lindex [dict get $c9 total] 0]] |"
-        lappend out "| JIT (`-j`) | [commas [lindex [dict get $c9 total] 1]] |" ""
+        set t9 [totals [countResults 9]]
+        lappend out "`./dev suite pages -run` runs the [dict get $t9 files] test files of Tcl 9.1.0 with `--tcl 9.1`, with and without the JIT. `docs/dev/suite9-tests.tsv` has one line for each test, and `docs/dev/suite-counts-9.tsv` has the pass count of each file. The scheduled CI run checks the counts. The counts do not compare with the counts of 8.6.16: the files differ." ""
+        lappend out "| Run | Total | Apply | Pass | Pass rate |" "|---|---|---|---|---|"
+        lappend out "| Interpreter | [commas [dict get $t9 total]] | [commas [dict get $t9 apply]] | [commas [dict get $t9 pass]] | [pct [dict get $t9 pass] [dict get $t9 apply]] |"
+        lappend out "| JIT (`-j`) | [commas [dict get $t9 total]] | [commas [dict get $t9 apply]] | [commas [lindex [dict get $c9 total] 1]] | [pct [lindex [dict get $c9 total] 1] [dict get $t9 apply]] |" ""
+        lappend out "The pass count of the interpreter comes from the records of the tests, as on the page Compatibility. The pass count of the JIT comes from the summary line of each file. A file that stops before its summary line has no count there." ""
+        lappend out "A test applies when it is outside the buckets `design`, `platform`, `internals`, and `tcl`, as for 8.6.16. The rules of `tools/suite/suite9-buckets.tsv` come before the rules of `tools/suite/suite-buckets.tsv`. `tools/suite/suite9-scope.tsv` has the test count of each file." ""
         lappend out "The test commands of the C API run in the suite runner with the C API at 9.1: `zig build -Dcext=true -Dtcl-api=9.1 -Doptimize=ReleaseSafe --prefix zig-out/suite-9.1 suite-runner`. `./dev suite run` takes that runner for a tag of Tcl 9 when it exists. The stand-ins are in `tools/build/suite_capi.zig`." ""
         lappend out "These commands of the Tcl test binary check the internal forms of values in Tcl, which ztcl does not have. They have no stand-in, by design, and their tests stay skipped. The counts are of the run of all 176 files at commit `1e9c2a38`." ""
         lappend out "| Command | Skipped tests | What the tests check |" "|---|---|---|"

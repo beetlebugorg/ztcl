@@ -1,24 +1,31 @@
 # Copyright (c) 2026 Jeremy Collins
 # SPDX-License-Identifier: BSD-2-Clause
 #
-# ./dev suite pages: writes the pages of the Tcl 8.6.16 suite results
-# (docs/dev/suite.md, docs/dev/suite-tests.tsv, docs/dev/suite-counts.tsv)
-# from the logs of two suite runs, then calls the writers of
-# suite/compat.tcl for docs/compatibility.md, docs/site/compat.json, and
-# the chart of docs/site/index.html.
+# ./dev suite pages: writes the pages of the results of the Tcl 8.6.16
+# suite and the Tcl 9.1.0 suite. From the logs of the runs, it writes
+# docs/dev/suite.md, docs/dev/suite-tests.tsv, docs/dev/suite-counts.tsv,
+# docs/dev/suite9-tests.tsv, and docs/dev/suite-counts-9.tsv. Then it calls
+# the writers of suite/compat.tcl for docs/compatibility.md,
+# docs/site/compat.json, the chart of docs/site/index.html, and the
+# sentence with the two pass rates in README.md, docs/faq.md, and
+# docs/language.md.
 #
 # How the page is made:
 #
 # 1. DIR has files.tsv and tests.tsv (the run with no JIT), files-jit.tsv
 #    and tests-jit.tsv (the run with the JIT), and meta (date, commit,
-#    optimize). With -run, the command makes DIR with two runs of
-#    `./dev suite run -all`, one after the other: the http tests of the
-#    two runs use the same local port.
+#    optimize). files9.tsv, tests9.tsv, files9-jit.tsv, and tests9-jit.tsv
+#    are the same runs of the Tcl 9.1.0 suite. With -run, the command
+#    makes DIR with four runs of `./dev suite run -all`, one after the
+#    other: the http tests of the runs use the same local port.
 # 2. tools/suite/suite-buckets.tsv puts each test that does not pass into a
 #    bucket. The first rule that matches a test is its bucket: a kind
 #    (skip, fail, unreached, or *), a glob for `file/test name`, a
 #    regular expression for the detail, the bucket, and the reason. A
-#    test with no rule is in the bucket `untriaged`.
+#    test with no rule is in the bucket `untriaged`. For the Tcl 9.1.0
+#    suite, the rules of tools/suite/suite9-buckets.tsv come first, then
+#    the rules of suite-buckets.tsv. tools/suite/suite9-scope.tsv has the
+#    test count of each file of Tcl 9.1.0.
 # 3. The page has the totals, the buckets, the reasons, the tests that
 #    block the bucket `internals`, the tests with a different result in
 #    the JIT run, each file, and each test that does not pass.
@@ -79,20 +86,34 @@ proc dev::pages::int {s} {
 }
 
 # The rules of tools/suite/suite-buckets.tsv: {kind glob regexp bucket reason}.
-proc dev::pages::rules {} {
+# The rules of the release rel (8 or 9). For 9, the rules of
+# tools/suite/suite9-buckets.tsv come first.
+proc dev::pages::rules {{rel 8}} {
     variable buckets
-    set n 0
     set rules {}
-    foreach line [lines [dev::path tools suite suite-buckets.tsv]] {
-        incr n
-        if {[string index $line 0] eq "#" || [string trim $line] eq ""} continue
-        set c [split $line \t]
-        if {[llength $c] != 5 || ![dict exists $buckets [lindex $c 3]]} {
-            dev::fail "suite-buckets.tsv:$n: bad rule"
+    set names [expr {$rel == 9 ? {suite9-buckets.tsv suite-buckets.tsv} : {suite-buckets.tsv}}]
+    foreach name $names {
+        set n 0
+        foreach line [lines [dev::path tools suite $name]] {
+            incr n
+            if {[string index $line 0] eq "#" || [string trim $line] eq ""} continue
+            set c [split $line \t]
+            if {[llength $c] != 5 || ![dict exists $buckets [lindex $c 3]]} {
+                dev::fail "$name:$n: bad rule"
+            }
+            lappend rules $c
         }
-        lappend rules $c
     }
     return $rules
+}
+
+# The files of a release (8 or 9): the suffix of the logs, the scope, the
+# record of the tests, and the record of the counts.
+proc dev::pages::files {rel} {
+    if {$rel == 9} {
+        return {log 9 scope suite9-scope.tsv tests suite9-tests.tsv counts suite-counts-9.tsv}
+    }
+    return {log "" scope suite-scope.tsv tests suite-tests.tsv counts suite-counts.tsv}
 }
 
 # The bucket and the reason of a test.
@@ -188,25 +209,28 @@ proc dev::pages::get {d key default} {
     expr {[dict exists $d $key] ? [dict get $d $key] : $default}
 }
 
-# Writes docs/dev/suite.md, docs/dev/suite-tests.tsv, and
-# docs/dev/suite-counts.tsv from the logs in the folder d.
-proc dev::pages::suiteMd {d} {
+# Writes docs/dev/suite-tests.tsv, docs/dev/suite-counts.tsv, and
+# docs/dev/suite.md from the logs in the folder d. With rel 9, it writes
+# docs/dev/suite9-tests.tsv and docs/dev/suite-counts-9.tsv, and no page.
+proc dev::pages::suiteMd {d {rel 8}} {
     variable buckets
     set meta [dict create]
     foreach line [lines [file join $d meta]] {
         set i [string first \t $line]
         if {$i < 0} {dict set meta $line ""} else {dict set meta [string range $line 0 $i-1] [string range $line $i+1 end]}
     }
-    set rules [rules]
+    set fs [files $rel]
+    set lg [dict get $fs log]
+    set rules [rules $rel]
     set scope [dict create]
-    foreach c [rows [dev::path tools suite suite-scope.tsv]] {
+    foreach c [rows [dev::path tools suite [dict get $fs scope]]] {
         lassign $c name sc count why
         dict set scope $name [list $sc [int $count] $why]
     }
-    set files [loadFiles [file join $d files.tsv]]
-    set jfiles [loadFiles [file join $d files-jit.tsv]]
-    set tests [loadTests [file join $d tests.tsv]]
-    set jtests [loadTests [file join $d tests-jit.tsv]]
+    set files [loadFiles [file join $d files$lg.tsv]]
+    set jfiles [loadFiles [file join $d files$lg-jit.tsv]]
+    set tests [loadTests [file join $d tests$lg.tsv]]
+    set jtests [loadTests [file join $d tests$lg-jit.tsv]]
 
     set names [lsort -unique [concat [dict keys $files] [dict keys $scope]]]
     set per [dict create]
@@ -268,30 +292,37 @@ proc dev::pages::suiteMd {d} {
         }
         lappend rowsOut [list $fname $sc $total $p $x $s $unreached $jp $jx $js]
     }
-    set out [page $meta $names $tot $jtot $btot $reasons $blocked $diffs $rowsOut $fails $skips]
-    dev::write [dev::path docs dev suite.md] [join $out \n]\n
+    if {$rel == 8} {
+        set out [page $meta $names $tot $jtot $btot $reasons $blocked $diffs $rowsOut $fails $skips]
+        dev::write [dev::path docs dev suite.md] [join $out \n]\n
+    }
     set text "# file\ttest\tinterpreter\tjit\tbucket\tdetail\n"
     foreach r $tsv {
         append text [join [lrange $r 0 4] \t] \t [cell [lindex $r 5] 200] \n
     }
-    dev::write [dev::path docs dev suite-tests.tsv] $text
+    dev::write [dev::path docs dev [dict get $fs tests]] $text
     # The counts that the scheduled CI run compares.
     set text "# file\tpass\tjit pass\n"
     foreach r $rowsOut {append text [lindex $r 0] \t [lindex $r 3] \t [lindex $r 7] \n}
     append text total \t [dict get $tot pass] \t [dict get $jtot pass] \n
-    dev::write [dev::path docs dev suite-counts.tsv] $text
+    dev::write [dev::path docs dev [dict get $fs counts]] $text
 }
 
 dev::sub suite pages {
-    Write the pages of the suite results: docs/dev/suite.md,
-    docs/dev/suite-tests.tsv, docs/dev/suite-counts.tsv,
-    docs/compatibility.md, docs/site/compat.json, and the chart of
-    docs/site/index.html. With -run, run the suite first, with and without
-    the JIT. Build the `ztcl` program first: zig build -Doptimize=ReleaseSafe
-    suite-runner.
+    Write the pages of the results of the Tcl 8.6.16 suite and the Tcl
+    9.1.0 suite: docs/dev/suite.md, docs/dev/suite-tests.tsv,
+    docs/dev/suite-counts.tsv, docs/dev/suite9-tests.tsv,
+    docs/dev/suite-counts-9.tsv, docs/compatibility.md,
+    docs/site/compat.json, the chart of docs/site/index.html, and the pass
+    rates in README.md, docs/faq.md, and docs/language.md. With -run, run
+    both suites first, with and without the JIT. Build the two suite
+    runners first: zig build -Doptimize=ReleaseSafe suite-runner, and zig
+    build -Dcext=true -Dtcl-api=9.1 -Doptimize=ReleaseSafe --prefix
+    zig-out/suite-9.1 suite-runner.
 } {
     -dir      ""            "the folder of the logs (default with -run: a new folder in the temp folder)"
-    -run      flag          "run all files with the suite runner, without and with the JIT, into the folder"
+    -run      flag          "run all files of both suites with the suite runners, without and with the JIT, into the folder"
+    -j        1             "with -run, the count of files that run at one time; 0 is one for each core"
     -optimize ReleaseSafe   "the optimize mode of the build, for the page"
 } {
     if {$run} {
@@ -300,13 +331,18 @@ dev::sub suite pages {
             set dir [string trim [exec mktemp -d $tmp/ztcl-suite-run.XXXXXX]]
         }
         file mkdir $dir
-        set runner [dev::path zig-out bin ztcl-suite[expr {$::tcl_platform(platform) eq "windows" ? ".exe" : ""}]]
-        # The two runs go one after the other: the http tests of the two runs
-        # use the same local port.
-        foreach {mode extra suffix} {plain {} {} jit -jit -jit} {
-            catch {exec [dev::path dev] suite run -all {*}$extra -runner $runner \
+        set x [expr {$::tcl_platform(platform) eq "windows" ? ".exe" : ""}]
+        set runner [dev::path zig-out bin ztcl-suite$x]
+        set runner9 [dev::path zig-out suite-9.1 bin ztcl-suite$x]
+        if {![file exists $runner9]} {set runner9 $runner}
+        # The runs go one after the other: the http tests of the runs use
+        # the same local port.
+        foreach {tag run extra suffix} [list \
+                core-8-6-16 $runner {} {} core-8-6-16 $runner -jit -jit \
+                core-9-1-0 $runner9 {} 9 core-9-1-0 $runner9 -jit 9-jit] {
+            catch {exec [dev::path dev] suite run -all -j $j -tag $tag {*}$extra -runner $run \
                 -out $dir/files$suffix.tsv -records $dir/tests$suffix.tsv > $dir/out$suffix.txt 2>@1}
-            puts [lindex [split [string trimright [dev::read $dir/out$suffix.txt]] \n] end]
+            puts "$tag$extra: [lindex [split [string trimright [dev::read $dir/out$suffix.txt]] \n] end]"
         }
         dev::write [file join $dir meta] "date\t[clock format [clock seconds] -format %Y-%m-%d -timezone :UTC]\ncommit\t[string trim [dev::git rev-parse --short HEAD]]\noptimize\t$optimize\n"
     } elseif {$dir eq ""} {
@@ -314,8 +350,11 @@ dev::sub suite pages {
     } elseif {![file exists [file join $dir meta]]} {
         dev::fail "suite pages: no meta in $dir"
     }
-    dev::pages::suiteMd $dir
+    # The run of Tcl 9.1.0 goes first: the page of 8.6.16 reads its counts.
+    if {[file exists [file join $dir files9.tsv]]} {dev::pages::suiteMd $dir 9}
+    dev::pages::suiteMd $dir 8
     set data [dev::pages::compatMd]
     dev::pages::chart $data [dev::path docs site index.html]
+    dev::pages::rates $data
     puts "logs: $dir"
 }
