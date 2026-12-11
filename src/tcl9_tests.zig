@@ -146,3 +146,19 @@ test "const makes a constant in 9.1 mode, and 8.6 mode has no const" {
     try std.testing.expectEqualStrings("1 {invalid command name \"const\"}", try run(&it, "list [catch {const Y 1} m] $m"));
     try std.testing.expectEqualStrings("1", try run(&it, "catch {info consts}"));
 }
+
+test "a write trace that unsets the variable empties the result of each writer" {
+    var it: tcl.Interp = undefined;
+    try it.init(std.testing.allocator);
+    defer it.deinit();
+    // tclsh 8.6.16 gives these results for these (TclPtrSetVarIdx).
+    const rows = [_][2][]const u8{
+        .{ "trace add variable x write {apply {args {uplevel #0 unset x}}}; list [set x 5] [info exists x]", "{} 0" },
+        .{ "trace add variable y write {apply {args {uplevel #0 unset y}}}; list [lappend y 1] [append y 1] [incr y]", "{} 1 2" },
+        .{ "proc p {} {global z; trace add variable z write {apply {args {uplevel #0 unset z}}}; list [set z 5] [append z 1]}; p", "{} 1" },
+        // A write trace that changes the value gives the changed value.
+        .{ "trace add variable c write {apply {args {uplevel #0 set c 99}}}; list [append c 1] [lappend d 1]", "99 1" },
+        .{ "set b(1) 0; trace add variable b write {apply {args {uplevel #0 unset b(1)}}}; list [set b(1) 7] [array size b]", "{} 0" },
+    };
+    for (rows) |r| try std.testing.expectEqualStrings(r[1], try run(&it, r[0]));
+}

@@ -1,0 +1,1 @@
+- **Variable traces and links of array elements follow Tcl.** A write trace that unsets a variable makes `set`, `append`, `lappend`, and `incr` return the empty string. A write trace that changes the value makes these commands return the changed value. A link to a missing element names the local variable in the error. More tests of `trace.test` pass.

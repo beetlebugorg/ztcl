@@ -119,10 +119,9 @@ pub fn eql(a: []const u8, b: []const u8) bool {
 fn cmdSet(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
     if (argv.len == 3) {
         const name = try it.str(argv[1]);
-        try it.setVar(name, argv[2]);
-        // A write trace can change the value.
-        if (it.var_traces != 0) return it.getVarPlain(name);
-        return argv[2];
+        const res = try it.setVarResult(name, argv[2]);
+        // A write trace can change the value, or unset the variable.
+        return res;
     }
     if (argv.len == 2) return it.getVar(try it.str(argv[1]));
     return it.wrongArgs("set varName ?newValue?");
@@ -194,8 +193,7 @@ pub fn cmdIncr(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
         return e;
     };
     if (try trace.isConstant(it, name)) return it.failCode("TCL WRITE CONST", "can't incr \"{s}\": variable is a constant", .{name});
-    try it.setVar(name, out);
-    return out;
+    return it.setVarResult(name, out);
 }
 
 pub fn cmdAppend(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
@@ -209,20 +207,17 @@ pub fn cmdAppend(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
     // copies, as `Interp.appendStr` grows in place only the string of
     // its own last append.
     if (argv.len == 3 and (old == null or (old.? == .str and old.?.str.len == 0))) {
-        try it.setVar(name, argv[2]);
-        return argv[2];
+        return it.setVarResult(name, argv[2]);
     }
     if (try appendBytes(it, old orelse Value.empty, argv[2..])) |res| {
-        try it.setVar(name, res);
-        return res;
+        return it.setVarResult(name, res);
     }
     const cur = if (old) |v| try it.str(v) else "";
     var small: [8][]const u8 = undefined;
     const parts = if (argv.len - 2 <= small.len) small[0 .. argv.len - 2] else try it.alloc().alloc([]const u8, argv.len - 2);
     for (argv[2..], parts) |v, *s| s.* = try it.str(v);
     const res: Value = .{ .str = try it.appendStr(cur, parts) };
-    try it.setVar(name, res);
-    return res;
+    return it.setVarResult(name, res);
 }
 
 /// `append` of byte arrays to a byte array or to an empty string: a byte
