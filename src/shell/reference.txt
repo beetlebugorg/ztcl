@@ -1122,6 +1122,20 @@ does: Runs a script a count of times and gives the mean time of one run.
 ex: regexp {^[0-9.]+ microseconds per iteration$} [time {set a 1}] => 1
 ex: time {set a 1} 0 => 0 microseconds per iteration
 ex: time {set a 1} -5 => 0 microseconds per iteration
+== timer
+syn: timer SUBCOMMAND ?ARG ...?
+does: Runs a script at a time, or waits, with a unit of time.
+ex: timer in 10 ms {set ::done 1}; vwait done; set done => 1
+ex: timer at [expr {[clock microseconds] + 10000}] us {set ::done 1}; vwait done; set done => 1
+ex: timer sleep for 1 ms => 
+ex: string match after#* [timer idle {set x 1}] => 1
+sub: timer in TIME UNIT SCRIPT | Runs a script after a time from now.
+sub: timer at TIME UNIT SCRIPT | Runs a script at a time of the wall clock.
+sub: timer sleep for TIME ?UNIT? | Waits for a time, or until a time of the wall clock.
+sub: timer sleep until TIME ?UNIT? | Waits for a time, or until a time of the wall clock.
+sub: timer idle SCRIPT | Runs a script when the event loop has no other work.
+sub: timer cancel ID | Removes a timer or an idle script by its ID.
+sub: timer info ?ID? | Lists the IDs of the timers, or tells one timer.
 == timerate
 syn: timerate ?-direct? ?-calibrate? ?-overhead MICROSECONDS? SCRIPT ?TIME ?MAXCOUNT??
 does: Runs a script for a time and gives the time of one run, the count of runs, and the rate.
@@ -1600,6 +1614,17 @@ sub: tcl::OptParse DESCRIPTION ARGLIST | Parses a list of words with a descripti
 sub: tcl::OptKeyDelete KEY | Removes a kept description.
 sub: tcl::OptKeyError PREFIX KEY | Gives an error with a text and the table of the items of a description.
 sub: tcl::OptProcArgGiven NAME | In a proc of tcl::OptProc, tells whether the call gave a flag or a parameter.
+== tcl::process
+syn: tcl::process SUBCOMMAND ?ARG ...?
+does: Lists and collects the status of the processes that exec starts in the background.
+ex: tcl::process autopurge => 1
+ex: tcl::process list => 
+ex: tcl::process purge => 
+ex: tcl::process status => 
+sub: tcl::process autopurge ?FLAG? | Tells or sets whether exec purges the ended processes.
+sub: tcl::process list | Lists the pids of the processes in the table.
+sub: tcl::process purge ?PIDS? | Drops the ended processes from the table.
+sub: tcl::process status ?-wait? ?--? ?PIDS? | Gives the status of the processes.
 == tls tls::socket tls::import tls::status tls::handshake tls::connection tls::ciphers tls::protocols tls::version tls::init tls::unimport
 syn: tls::socket ?OPTIONS? HOST PORT
 does: The commands of the C extension tcltls, over the TLS 1.3 client of ztcl::tls.

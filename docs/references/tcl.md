@@ -214,3 +214,11 @@ The procs `::tcl::mathfunc::min` and `::tcl::mathfunc::max` of `library/init.tcl
 **License:** Tcl/Tk License (BSD style). The terms are in [`licenses/tcl-license.txt`](../../licenses/tcl-license.txt), which each release archive has.
 
 **How ztcl uses it:** `::safe::MathFuncs` of `src/lib/safe.tcl` defines the same two procs in a child of `safe::interpCreate`, as the Safe Base of Tcl does when the child runs init.tcl, so their aliases of a plain safe child go away (safe-3.2).
+
+### timer, tcl::process, and the channel rules of Tcl 9.1
+
+`TclProcessCmd` and its helpers of `generic/tclPipe.c`, the timer commands of `generic/tclTimer.c`, the access-mode and option checks of `generic/tclIOCmd.c` and `generic/tclIO.c`, and the zlib channel rules of `generic/tclZlib.c`, Tcl 9.1.0 (tag `core-9-1-0`), https://github.com/tcltk/tcl/tree/core-9-1-0/generic.
+
+**License:** Tcl/Tk License (BSD style). The terms are in [`licenses/tcl-license.txt`](../../licenses/tcl-license.txt).
+
+**How ztcl uses it:** `src/proc.zig` (`cmdProcess`), `src/event.zig` (timer), `src/chan.zig`, `src/sock.zig`, and `src/zlib.zig` follow the rules and messages of these functions, in the structure of ztcl. The wait of `tcl::process status -wait` polls and checks the limits, where Tcl blocks.
