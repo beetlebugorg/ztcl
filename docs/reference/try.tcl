@@ -59,7 +59,8 @@ command try {
     error {try {error a} on bogus {m} {}} {bad completion code "bogus": must be ok, error, return, break, continue, or an integer} {TCL RESULT ILLEGAL_CODE}
     error {try {error a} on error} {wrong # args to on clause: must be "... on code variableList script"} NONE
     error {try {error a} trap} {wrong # args to trap clause: must be "... trap pattern variableList script"} NONE
-    error {try {error a} on error {a b c} {}} {wrong # args to on clause: must be "... on code variableList script"} NONE -note {VARS has more than two names.}
+    error {try {error a} on error {a b c} {}} {wrong # args to on clause: must be "... on code variableList script"} NONE -note {VARS has more than two names.} -tcl 8.6
+    example {try {error a} on error {a b c} {}} {} -note {Tcl 9.1 does not check the count of names in VARS.} -tcl 9.1
     error {try {error a} on error {} -} {last non-finally clause must not have a body of "-"} NONE
     error {try {error a} finally} {wrong # args to finally clause: must be "... finally script"} NONE
     error {try {error a} foo} {wrong # args: should be "try body ?handler ...? ?finally script?"} {TCL WRONGARGS}
