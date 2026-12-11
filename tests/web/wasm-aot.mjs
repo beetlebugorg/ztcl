@@ -12,13 +12,16 @@
 // function, and exits with 1 when a script differs. `--gc-stress N`
 // collects at each Nth safe point in both runs. `--sweep K` also runs
 // each script with K compute limits below its count, so a script stops at
-// each of them in both runs.
+// each of them in both runs. The run is in a worker thread with a stack
+// of 64 MB: a proc at the recursion limit of 1000 levels needs more than
+// the default stack of V8, about 1 MB, when V8 optimizes the runtime.
 // Copyright (c) 2026 Jeremy Collins
 // SPDX-License-Identifier: BSD-2-Clause
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { execFileSync } from "node:child_process";
+import { Worker, isMainThread } from "node:worker_threads";
 
 const args = process.argv.slice(2);
 let runner = "zig-out/bin/ztcl";
@@ -103,6 +106,11 @@ async function main() {
   for (const file of files) {
     const text = fs.readFileSync(file, "utf8");
     const a = await runIn(base, text, { record: true });
+    if (a.rc === "trap") {
+      console.log(`TRAP ${file}: ${a.result}`);
+      bad++;
+      continue;
+    }
     const { app } = compileApp(file, a.record, dir);
     const b = await runIn(await WebAssembly.compile(fs.readFileSync(app)), text);
     if (!b.layoutOk) {
@@ -128,4 +136,9 @@ async function main() {
   process.exit(bad ? 1 : 0);
 }
 
-if (import.meta.url === `file://${process.argv[1]}` || process.argv[1]?.endsWith("wasm-aot.mjs")) await main();
+const isEntry = import.meta.url === `file://${process.argv[1]}` || process.argv[1]?.endsWith("wasm-aot.mjs");
+if (isEntry && isMainThread) {
+  const w = new Worker(new URL(import.meta.url), { argv: args, resourceLimits: { stackSizeMb: 64 } });
+  w.on("error", (e) => { console.error(e); process.exit(1); });
+  w.on("exit", (code) => process.exit(code));
+} else if (!isMainThread) await main();
