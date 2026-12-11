@@ -26,16 +26,33 @@ fn usage(it: *Interp, argv: []const Value, rest: []const u8) Error {
 /// `+`, `*`, `&`, `|`, and `^`: a fold from the identity of the operator.
 fn foldCmd(comptime op: BinOp, comptime identity: i64) interp.NativeFn {
     return struct {
-        fn call(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
-            return fold(it, argv, op, identity);
+        fn call(it: *Interp, argv: []const Value, site: ?*Cmd) Error!Value {
+            // A call by its literal name is the compiled form in Tcl.
+            const lit = if (site) |s| s.words.len > 0 and s.words[0].kind == .lit else false;
+            return fold(it, argv, op, identity, lit);
         }
     }.call;
 }
 
 /// The body of each command of `foldCmd`, one copy for all of them (#1306).
-noinline fn fold(it: *Interp, argv: []const Value, op: BinOp, identity: i64) Error!Value {
-    var acc: Value = .{ .int = identity };
-    for (argv[1..]) |v| acc = try expr.binaryOp(it, op, acc, v);
+noinline fn fold(it: *Interp, argv: []const Value, op: BinOp, identity: i64, compiled: bool) Error!Value {
+    // The compiled form (CompileAssociativeBinaryOpCmd in tclCompCmdsSZ.c)
+    // makes a lone argument the left operand of the identity, and from
+    // three arguments on, the new argument the left operand. The
+    // interpreted form (TclVariadicOpCmd) folds from the left, with the
+    // identity first. The operators commute, so only the side in an error
+    // message of Tcl 9 differs.
+    if (argv.len < 2) return .{ .int = identity };
+    if (argv.len == 2) {
+        if (compiled) return expr.binaryOp(it, op, argv[1], .{ .int = identity });
+        return expr.binaryOp(it, op, .{ .int = identity }, argv[1]);
+    }
+    var acc = argv[1];
+    if (compiled and argv.len > 3) {
+        for (argv[2..]) |v| acc = try expr.binaryOp(it, op, v, acc);
+    } else {
+        for (argv[2..]) |v| acc = try expr.binaryOp(it, op, acc, v);
+    }
     return acc;
 }
 
@@ -57,8 +74,8 @@ fn leftCmd(comptime op: BinOp) interp.NativeFn {
 
 fn powCmd(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
     if (argv.len < 2) return .{ .int = 1 };
-    for (argv[1..]) |v| _ = try expr.operand(it, v, "**");
-    var acc = try expr.operand(it, argv[argv.len - 1], "**");
+    if (argv.len == 2) return expr.binaryOp(it, .pow, argv[1], .{ .int = 1 });
+    var acc = argv[argv.len - 1];
     var i = argv.len - 2;
     while (i >= 1) : (i -= 1) acc = try expr.binaryOp(it, .pow, argv[i], acc);
     return acc;

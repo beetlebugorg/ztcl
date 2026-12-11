@@ -469,8 +469,10 @@ const ExprParser = struct {
             var i = e.p.pos;
             while (i < s.len and (std.ascii.isAlphanumeric(s[i]) or s[i] == '_')) i += 1;
             const name = s[e.p.pos..i];
-            var j = i;
-            while (j < s.len and (s[j] == ' ' or s[j] == '\t' or s[j] == '\n')) j += 1;
+            // Tcl 9.1 allows a comment between the name and the paren (TIP 582).
+            e.p.pos = i;
+            e.skip();
+            const j = e.p.pos;
             if (j < s.len and s[j] == '(') {
                 e.p.pos = j + 1;
                 var args: std.ArrayList(*Node) = .empty;
@@ -577,7 +579,7 @@ pub fn truthy(it: *Interp, v: Value) Error!bool {
             if (boolWord(s)) |b| return b;
             // TclParseNumber of Tcl 8.6 names a bad octal number.
             const octal = if (!it.tcl9() and badOctal(s)) " (looks like invalid octal number)" else "";
-            return it.failCode("TCL VALUE NUMBER", "expected boolean value but got \"{s}\"{s}", .{ s, octal });
+            return it.failCode("TCL VALUE NUMBER", "expected boolean value but got {s}{s}", .{ try it.gotText(v), octal });
         },
     }
 }
@@ -778,7 +780,7 @@ pub fn operand(it: *Interp, v: Value, op: []const u8) Error!Value {
 pub fn checkArity(it: *Interp, f: Func, n: usize) Error!void {
     const ar = f.arity();
     if (n < ar[0]) {
-        if (f == .max or f == .min) return it.fail("not enough arguments to math function \"{s}\"", .{@tagName(f)});
+        if ((f == .max or f == .min) and !it.tcl9()) return it.fail("not enough arguments to math function \"{s}\"", .{@tagName(f)});
         return it.failCode("TCL WRONGARGS", "not enough arguments for math function \"{s}\"", .{@tagName(f)});
     }
     if (n > ar[1]) return it.failCode("TCL WRONGARGS", "too many arguments for math function \"{s}\"", .{@tagName(f)});
@@ -1229,11 +1231,12 @@ inline fn numOf(it: *Interp, v: Value, f: Func) Error!Value {
     }
     // Tcl 8.6 reads an argument with `Tcl_GetDoubleFromObj`, which
     // rejects NaN. `min` and `max` are procs there, with no code.
-    if (!it.tcl9()) if (try numberOf(it, v)) |n| if (n == .double and std.math.isNan(n.double)) {
+    // Tcl 9.1 reads them the same way (ExprMathFunc, tclBasic.c).
+    if (try numberOf(it, v)) |n| if (n == .double and std.math.isNan(n.double)) {
         if (f == .max or f == .min) return it.fail("floating point value is Not a Number", .{});
         return notANumber(it);
     };
-    if (!it.tcl9()) if (try numberOf(it, v) == null) return funcArgError(it, v, f);
+    if (try numberOf(it, v) == null) return funcArgError(it, v, f);
     return num(it, v, @tagName(f));
 }
 
@@ -1248,6 +1251,11 @@ fn funcArgError(it: *Interp, v: Value, f: Func) Error {
         else => "floating-point number",
     };
     const octal = if (badOctal(value.trimSpace(s))) " (looks like invalid octal number)" else "";
+    if (it.tcl9()) {
+        const got = try it.gotText(v);
+        if (f == .max or f == .min) return it.fail("expected {s} but got {s}{s}", .{ what, got, octal });
+        return it.failCode("TCL VALUE NUMBER", "expected {s} but got {s}{s}", .{ what, got, octal });
+    }
     if (f == .max or f == .min) return it.fail("expected {s} but got \"{s}\"{s}", .{ what, s, octal });
     return it.failCode("TCL VALUE NUMBER", "expected {s} but got \"{s}\"{s}", .{ what, s, octal });
 }
