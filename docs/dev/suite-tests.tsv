@@ -27803,7 +27803,7 @@ fCmd.test	fCmd-6.22	pass	pass
 fCmd.test	fCmd-6.23	skip	skip	platform	xdev
 fCmd.test	fCmd-6.24	pass	pass		
 fCmd.test	fCmd-6.25	fail	fail	message	code 1/1: can't create directory "td2": permission denied \| want: error copying "td2" to "~/td1/td2": permission denied
-fCmd.test	fCmd-6.26	fail	fail	message	code 1/1: error copying "~/td1": permission denied \| want: error copying "~/td1" to "td1": "/tmp/ztcl-suite-372107/35/td1/td2": permission denied
+fCmd.test	fCmd-6.26	fail	fail	message	code 1/1: error copying "~/td1": permission denied \| want: error copying "~/td1" to "td1": "/tmp/ztcl-suite-388695/35/td1/td2": permission denied
 fCmd.test	fCmd-6.27	skip	skip	platform	xdev
 fCmd.test	fCmd-6.28	skip	skip	platform	xdev
 fCmd.test	fCmd-6.29	skip	skip	platform	xdev
@@ -27885,7 +27885,7 @@ fileName.test	filename-11.1	pass	pass
 fileName.test	filename-11.10	skip	skip	internals	testsetplatform
 fileName.test	filename-11.11	skip	skip	internals	testsetplatform
 fileName.test	filename-11.12	skip	skip	internals	testsetplatform
-fileName.test	filename-11.13	fail	fail	bug	code 1/0,2: no files matched glob pattern "~" \| want: /tmp/ztcl-suite-372107/36
+fileName.test	filename-11.13	fail	fail	bug	code 1/0,2: no files matched glob pattern "~" \| want: /tmp/ztcl-suite-388695/36
 fileName.test	filename-11.14	pass	pass		
 fileName.test	filename-11.15	pass	pass		
 fileName.test	filename-11.16	pass	pass		
@@ -31731,7 +31731,7 @@ interp.test	interp-34.5	fail	fail	bug	code 0/0,2: 3 7 b \| want: 6 4 b
 interp.test	interp-34.6	fail	fail	bug	code 0/0,2: 3 7 b \| want: 6 4 b
 interp.test	interp-34.7	fail	fail	bug	code 1/0,2: attempt to call eval in deleted interpreter \| want: 4 0
 interp.test	interp-34.8	fail	fail	message	code 1/1: can't wait for variable "x": would wait forever \| want: limit exceeded
-interp.test	interp-34.9	fail	fail	bug	code 0/0,2: 0 {} 10001 \| want: 1 {time limit exceeded} OK
+interp.test	interp-34.9	fail	fail	bug	code 0/0,2: 0 {} 10000 \| want: 1 {time limit exceeded} OK
 interp.test	interp-35.1	pass	pass		
 interp.test	interp-35.10	pass	pass		
 interp.test	interp-35.11	pass	pass		

@@ -1,6 +1,6 @@
 # Compatibility
 
-ztcl runs the test suite of Tcl 8.6.16: 152 files with 47,133 tests. The run is from 2026-12-11, at commit `32fa2b41`. 6,639 of the tests do not apply to ztcl. Of the 40,494 tests that apply, 40,217 pass (99.3 %) and 277 are open.
+ztcl runs the test suite of Tcl 8.6.16: 152 files with 47,133 tests. The run is from 2026-12-11, at commit `8b68fcbb`. 6,639 of the tests do not apply to ztcl. Of the 40,494 tests that apply, 40,217 pass (99.3 %) and 277 are open.
 
 A test is open when it applies and does not pass. Each open test is a bug, a missing feature, or a message that differs.
 
