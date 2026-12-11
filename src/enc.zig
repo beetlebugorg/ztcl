@@ -36,6 +36,7 @@ const vfs = @import("vfs.zig");
 const sys = @import("sys.zig");
 const encdata = @import("encdata.zig");
 const encuni = @import("encuni.zig");
+const ucd = @import("ucd.zig");
 
 pub const names = [_][]const u8{ "ascii", "binary", "identity", "iso8859-1", "utf-8" } ++ encuni.names;
 
@@ -174,14 +175,7 @@ fn usable(it: *Interp, name: []const u8) ?[]const u8 {
 /// Appends one character as UTF-8.
 fn put(a: std.mem.Allocator, out: *std.ArrayList(u8), cp: u21) !void {
     var buf: [4]u8 = undefined;
-    const n = std.unicode.utf8Encode(cp, &buf) catch blk: {
-        // A surrogate half has the three-byte form.
-        buf[0] = 0xE0 | @as(u8, @intCast(cp >> 12));
-        buf[1] = 0x80 | @as(u8, @intCast((cp >> 6) & 63));
-        buf[2] = 0x80 | @as(u8, @intCast(cp & 63));
-        break :blk 3;
-    };
-    try out.appendSlice(a, buf[0..n]);
+    try out.appendSlice(a, buf[0..ucd.encode(cp, &buf)]);
 }
 
 /// The characters of a text. A surrogate half in the three-byte form is

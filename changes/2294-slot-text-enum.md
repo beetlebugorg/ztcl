@@ -1,0 +1,2 @@
+- **C API case maps above U+FFFF (#2294):** at the C API levels 9.0 and 9.1, `Tcl_UniCharToLower`, `Tcl_UniCharToUpper`, and `Tcl_UniCharToTitle` give the whole code point of a character above U+FFFF, as Tcl 9 does. Before, they gave only its low 16 bits. The character slots and `Tcl_StringMatch` now come from the core functions of `string is` and `string match` through the adapter `tclSlot`.
+<!-- area: Compatibility -->

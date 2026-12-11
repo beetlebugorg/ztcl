@@ -27,6 +27,8 @@ const format = @import("../format.zig");
 const ucd = @import("../ucd.zig");
 const cmds = @import("../cmds.zig");
 const parse = @import("parse.zig");
+const wrap = @import("wrap.zig");
+const model = @import("model.zig");
 
 const Obj = obj.Obj;
 const Interp = obj.Interp;
@@ -37,8 +39,7 @@ const ERROR = obj.ERROR;
 const gpa = std.heap.c_allocator;
 const panicText = obj.panicText;
 
-/// `Tcl_UniChar`: 16 bits in Tcl 8.6, an `int` in Tcl 9.
-pub const UniChar = if (wide) c_int else u16;
+pub const UniChar = abi.UniChar;
 /// True when a `Tcl_UniChar` holds each code point, with no surrogates.
 const wide = abi.version != .@"8.6";
 
@@ -61,45 +62,9 @@ fn span(p: [*]const u8, length: abi.Size) []const u8 {
 const Char = struct { cp: u21, len: usize };
 
 fn decode(s: []const u8) Char {
-    const c = s[0];
-    if (c < 0x80) return .{ .cp = c, .len = 1 };
-    const more: usize = if (c >= 0xC0 and c < 0xE0) 1 else if (c >= 0xE0 and c < 0xF0) 2 else if (c >= 0xF0 and c < 0xF8) 3 else 0;
-    if (more == 0 or more >= s.len) return .{ .cp = c, .len = 1 };
-    var cp: u21 = c & (@as(u8, 0x3F) >> @intCast(more));
-    for (s[1..][0..more]) |b| {
-        if (b & 0xC0 != 0x80) return .{ .cp = c, .len = 1 };
-        cp = (cp << 6) | (b & 0x3F);
-    }
-    if (more == 3 and cp > 0x10FFFF) return .{ .cp = c, .len = 1 };
-    return .{ .cp = cp, .len = 1 + more };
-}
-
-/// The bytes of `cp` in `buf`: U+0000 is C0 80.
-fn encode(cp: u21, buf: *[4]u8) usize {
-    if (cp == 0) {
-        buf.* = .{ 0xC0, 0x80, 0, 0 };
-        return 2;
-    }
-    if (cp < 0x80) {
-        buf[0] = @intCast(cp);
-        return 1;
-    }
-    if (cp < 0x800) {
-        buf[0] = @intCast(0xC0 | (cp >> 6));
-        buf[1] = @intCast(0x80 | (cp & 0x3F));
-        return 2;
-    }
-    if (cp < 0x10000) {
-        buf[0] = @intCast(0xE0 | (cp >> 12));
-        buf[1] = @intCast(0x80 | ((cp >> 6) & 0x3F));
-        buf[2] = @intCast(0x80 | (cp & 0x3F));
-        return 3;
-    }
-    buf[0] = @intCast(0xF0 | (cp >> 18));
-    buf[1] = @intCast(0x80 | ((cp >> 12) & 0x3F));
-    buf[2] = @intCast(0x80 | ((cp >> 6) & 0x3F));
-    buf[3] = @intCast(0x80 | (cp & 0x3F));
-    return 4;
+    if (s.len > 1 and s[0] == 0xC0 and s[1] == 0x80) return .{ .cp = 0, .len = 2 };
+    const d = ucd.next(s, 0);
+    return .{ .cp = d.cp, .len = d.len };
 }
 
 /// The byte count of the NUL-terminated text at `p`, at most `max`.
@@ -138,7 +103,7 @@ fn fromUni(out: *std.ArrayList(u8), u: []const UniChar) void {
             i += 1;
         }
         var b: [4]u8 = undefined;
-        out.appendSlice(gpa, b[0..encode(cp, &b)]) catch panicText("out of memory");
+        out.appendSlice(gpa, b[0..ucd.encodeTcl(cp, &b)]) catch panicText("out of memory");
     }
 }
 
@@ -149,9 +114,7 @@ fn uniSpan(u: [*]const UniChar, length: abi.Size) []const UniChar {
     return u[0..n];
 }
 
-pub fn Tcl_NumUtfChars(src: [*]const u8, length: abi.Size) callconv(.c) abi.Size {
-    return @intCast(obj.charCount(span(src, length)));
-}
+pub const Tcl_NumUtfChars = wrap.tclSlot(model.num_utf_chars, .{ .len = true });
 
 pub fn Tcl_UtfToUniChar(src: [*]const u8, ch: *UniChar) callconv(.c) abi.Size {
     const d = decodeAt(src);
@@ -166,11 +129,7 @@ pub fn Tcl_UtfToUniChar(src: [*]const u8, ch: *UniChar) callconv(.c) abi.Size {
 }
 
 pub fn Tcl_UniCharToUtf(ch: c_int, buf: [*]u8) callconv(.c) abi.Size {
-    const cp: u21 = if (ch < 0 or ch > 0x10FFFF) 0xFFFD else @intCast(ch);
-    var b: [4]u8 = undefined;
-    const n = encode(cp, &b);
-    @memcpy(buf[0..n], b[0..n]);
-    return @intCast(n);
+    return @intCast(ucd.encodeTcl(if (ch < 0 or ch > 0x10FFFF) 0xFFFD else @intCast(ch), buf[0..4]));
 }
 
 pub fn Tcl_UniCharToUtfDString(u: [*]const UniChar, length: abi.Size, ds: *DString) callconv(.c) [*:0]u8 {
@@ -198,7 +157,7 @@ pub fn Tcl_Char16ToUtfDString(u: ?[*]const u16, length: abi.Size, ds: *DString) 
             i += 1;
         }
         var b: [4]u8 = undefined;
-        out.appendSlice(gpa, b[0..encode(cp, &b)]) catch panicText("out of memory");
+        out.appendSlice(gpa, b[0..ucd.encodeTcl(cp, &b)]) catch panicText("out of memory");
     }
     obj.dsAppend(ds, out.items);
     return @ptrCast(ds.string + old);
@@ -385,7 +344,7 @@ fn mapCase(src: [*]u8, comptime f: fn (u21) u21, comptime first: ?fn (u21) u21) 
         const d = decodeAt(src + r);
         const m = if (first != null and r == 0) first.?(d.cp) else f(d.cp);
         var b: [4]u8 = undefined;
-        const n = encode(m, &b);
+        const n = ucd.encodeTcl(m, &b);
         if (n <= d.len) {
             @memcpy(src[w..][0..n], b[0..n]);
             w += n;
@@ -458,65 +417,25 @@ pub fn Tcl_UtfNcasecmp(a: [*]const u8, b: [*]const u8, n: c_ulong) callconv(.c) 
 
 // ---- Classes and case maps ----
 
-/// The code point of the `int` of a class or case function: 16 bits in
-/// Tcl 8.6, as its `Tcl_UniChar`, and each code point in Tcl 9.
-fn cpOf(ch: c_int) u21 {
-    if (wide) return if (ch < 0 or ch > 0x10FFFF) 0xFFFD else @intCast(ch);
-    return @intCast(ch & 0xFFFF);
-}
-
-pub fn Tcl_UniCharToLower(ch: c_int) callconv(.c) UniChar {
-    return @intCast(ucd.toLower(cpOf(ch)) & 0xFFFF);
-}
-pub fn Tcl_UniCharToUpper(ch: c_int) callconv(.c) UniChar {
-    return @intCast(ucd.toUpper(cpOf(ch)) & 0xFFFF);
-}
-pub fn Tcl_UniCharToTitle(ch: c_int) callconv(.c) UniChar {
-    return @intCast(ucd.toTitle(cpOf(ch)) & 0xFFFF);
-}
-pub fn Tcl_UniCharIsAlnum(ch: c_int) callconv(.c) c_int {
-    return @intFromBool(ucd.isAlpha(cpOf(ch)) or ucd.isDigit(cpOf(ch)));
-}
-pub fn Tcl_UniCharIsAlpha(ch: c_int) callconv(.c) c_int {
-    return @intFromBool(ucd.isAlpha(cpOf(ch)));
-}
-pub fn Tcl_UniCharIsDigit(ch: c_int) callconv(.c) c_int {
-    return @intFromBool(ucd.isDigit(cpOf(ch)));
-}
-pub fn Tcl_UniCharIsLower(ch: c_int) callconv(.c) c_int {
-    return @intFromBool(ucd.isLower(cpOf(ch)));
-}
-pub fn Tcl_UniCharIsUpper(ch: c_int) callconv(.c) c_int {
-    return @intFromBool(ucd.isUpper(cpOf(ch)));
-}
-pub fn Tcl_UniCharIsSpace(ch: c_int) callconv(.c) c_int {
-    return @intFromBool(ucd.isSpace(cpOf(ch)));
-}
-pub fn Tcl_UniCharIsWordChar(ch: c_int) callconv(.c) c_int {
-    return @intFromBool(ucd.isWordChar(cpOf(ch)));
-}
-pub fn Tcl_UniCharIsControl(ch: c_int) callconv(.c) c_int {
-    return @intFromBool(ucd.isControl(cpOf(ch)));
-}
-pub fn Tcl_UniCharIsGraph(ch: c_int) callconv(.c) c_int {
-    return @intFromBool(ucd.isGraph(cpOf(ch)));
-}
-pub fn Tcl_UniCharIsPrint(ch: c_int) callconv(.c) c_int {
-    return @intFromBool(ucd.isPrint(cpOf(ch)));
-}
-pub fn Tcl_UniCharIsPunct(ch: c_int) callconv(.c) c_int {
-    return @intFromBool(ucd.isPunct(cpOf(ch)));
-}
+pub const Tcl_UniCharToLower = wrap.tclSlot(model.to_lower, .{});
+pub const Tcl_UniCharToUpper = wrap.tclSlot(model.to_upper, .{});
+pub const Tcl_UniCharToTitle = wrap.tclSlot(model.to_title, .{});
+pub const Tcl_UniCharIsAlnum = wrap.tclSlot(model.is_alnum, .{});
+pub const Tcl_UniCharIsAlpha = wrap.tclSlot(model.is_alpha, .{});
+pub const Tcl_UniCharIsDigit = wrap.tclSlot(model.is_digit, .{});
+pub const Tcl_UniCharIsLower = wrap.tclSlot(model.is_lower, .{});
+pub const Tcl_UniCharIsUpper = wrap.tclSlot(model.is_upper, .{});
+pub const Tcl_UniCharIsSpace = wrap.tclSlot(model.is_space, .{});
+pub const Tcl_UniCharIsWordChar = wrap.tclSlot(model.is_word_char, .{});
+pub const Tcl_UniCharIsControl = wrap.tclSlot(model.is_control, .{});
+pub const Tcl_UniCharIsGraph = wrap.tclSlot(model.is_graph, .{});
+pub const Tcl_UniCharIsPrint = wrap.tclSlot(model.is_print, .{});
+pub const Tcl_UniCharIsPunct = wrap.tclSlot(model.is_punct, .{});
 
 // ---- Matches, backslashes, and doubles ----
 
-pub fn Tcl_StringMatch(s: [*:0]const u8, pattern: [*:0]const u8) callconv(.c) c_int {
-    return @intFromBool(cmds.globMatch(std.mem.span(pattern), std.mem.span(s), false));
-}
-
-pub fn Tcl_StringCaseMatch(s: [*:0]const u8, pattern: [*:0]const u8, nocase: c_int) callconv(.c) c_int {
-    return @intFromBool(cmds.globMatch(std.mem.span(pattern), std.mem.span(s), nocase != 0));
-}
+pub const Tcl_StringMatch = wrap.tclSlot(model.string_match, .{});
+pub const Tcl_StringCaseMatch = wrap.tclSlot(model.string_case_match, .{});
 
 pub fn Tcl_UniCharCaseMatch(s: [*]const UniChar, pattern: [*]const UniChar, nocase: c_int) callconv(.c) c_int {
     var a: std.ArrayList(u8) = .empty;

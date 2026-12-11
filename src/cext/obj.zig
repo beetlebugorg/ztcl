@@ -503,6 +503,11 @@ pub fn charCount(s: []const u8) usize {
     return n;
 }
 
+/// `charCount` as a length.
+pub fn charCountSize(s: []const u8) isize {
+    return @intCast(charCount(s));
+}
+
 /// Sets the result to "expected WHAT but got "TEXT"", the error code to
 /// TCL VALUE NUMBER, and gives ERROR.
 pub fn expected(interp: ?*Interp, what: []const u8, o: *Obj) c_int {
