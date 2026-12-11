@@ -1156,7 +1156,12 @@ pub fn build(b: *std.Build) void {
     const threads_step = b.step("wasm-threads", "Build the WebAssembly libraries with threads");
     for ([_]struct { []const u8, WebThreads }{ .{ "ztcl-threads", .shared }, .{ "ztcl-async", .async } }) |wt| {
         const w = addWasm(b, wt[0], wt[1], gc_precise, size_plant, on, false, false);
-        threads_step.dependOn(installWasm(b, w));
+        const bin = packedWasm(b, w);
+        threads_step.dependOn(&b.addInstallFileWithDir(bin, .lib, b.fmt("{s}.wasm", .{wt[0]})).step);
+        // A program that embeds ztcl in its own WebAssembly module, as the
+        // web build of ztk, runs its threads in workers of this library:
+        // `dependency("ztcl", .{}).namedLazyPath("ztcl-async.wasm")`.
+        if (wt[1] == .async) b.addNamedLazyPath("ztcl-async.wasm", bin);
     }
     // Last: each module of src/ in each step gets the shared modules.
     addShared(b);
@@ -1227,6 +1232,14 @@ var wasm_pack_on: ?bool = null;
 fn installWasm(b: *std.Build, wasm: *std.Build.Step.Compile) *std.Build.Step {
     if (wasm_pack_on == null) wasm_pack_on = b.option(bool, "wasm-pack", "Write short numbers in the code of the WebAssembly libraries (default true)") orelse true;
     if (!wasm_pack_on.?) return &b.addInstallArtifact(wasm, .{ .dest_dir = .{ .override = .lib } }).step;
+    return &b.addInstallFileWithDir(packedWasm(b, wasm), .lib, b.fmt("{s}.wasm", .{wasm.name})).step;
+}
+
+/// The file of a WebAssembly library after wasm-pack, or the file of the
+/// compiler with `-Dwasm-pack=false`.
+fn packedWasm(b: *std.Build, wasm: *std.Build.Step.Compile) std.Build.LazyPath {
+    if (wasm_pack_on == null) wasm_pack_on = b.option(bool, "wasm-pack", "Write short numbers in the code of the WebAssembly libraries (default true)") orelse true;
+    if (!wasm_pack_on.?) return wasm.getEmittedBin();
     const exe = wasm_pack_exe orelse blk: {
         const e = b.addExecutable(.{ .name = "wasm-pack", .root_module = b.createModule(.{
             .root_source_file = b.path("tools/wasm/wasm-pack.zig"),
@@ -1238,9 +1251,7 @@ fn installWasm(b: *std.Build, wasm: *std.Build.Step.Compile) *std.Build.Step {
     };
     const run = b.addRunArtifact(exe);
     run.addArtifactArg(wasm);
-    const name = b.fmt("{s}.wasm", .{wasm.name});
-    const out = run.addOutputFileArg(name);
-    return &b.addInstallFileWithDir(out, .lib, name).step;
+    return run.addOutputFileArg(b.fmt("{s}.wasm", .{wasm.name}));
 }
 
 /// The runtime of compiled point procs: `src/point_rt.zig` for wasm32
