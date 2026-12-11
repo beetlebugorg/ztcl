@@ -808,7 +808,7 @@ pub fn cmdNamespace(it: *Interp, argv: []const Value, cmd: ?*Cmd) Error!Value {
                     const cell = it.global.vars.items[at].cell;
                     if (cell.v != .traced) continue;
                     const full = try std.fmt.allocPrint(a, "::{s}", .{name});
-                    _ = trace.unset(it, cell, full, null) catch |e| if (e == error.OutOfMemory) return e;
+                    _ = trace.unset(it, cell, full, null) catch |e| if (e == error.OutOfMemory or it.uncatchable()) return e;
                 }
             }
             var gone: std.ArrayList([]const u8) = .empty;
@@ -828,7 +828,7 @@ pub fn cmdNamespace(it: *Interp, argv: []const Value, cmd: ?*Cmd) Error!Value {
                 // As in Tcl, the delete traces run while the command is still
                 // there (Tcl_DeleteCommandFromToken), so a trace can call it.
                 const live = it.commands.get(k) orelse continue;
-                trace.commandEvent(it, live, k, "", 2) catch |e| if (e == error.OutOfMemory) return e;
+                trace.commandEvent(it, live, k, "", 2) catch |e| if (e == error.OutOfMemory or it.uncatchable()) return e;
                 const c = it.commands.fetchRemove(k) orelse continue;
                 try builtinens.replaced(it, c.value);
                 // As in Tcl, the delete proc runs.
@@ -1080,12 +1080,11 @@ pub fn dropVars(it: *Interp, space: []const u8) void {
                 kept += 1;
                 continue;
             }
-            // A running proc that linked the variable keeps its
-            // value: `info exists` in it still says 1 (namespace-46.8).
-            const gone = space.len > 0 and kept >= g.own;
-            if (!(space.len > 0 and linkedInFrames(it, e.cell)))
-                e.cell.v = if (gone) .{ .dead = .namespace } else .undef;
-            if (gone) continue;
+            if (space.len > 0 and kept >= g.own) {
+                e.cell.v = .{ .dead = .namespace };
+                continue;
+            }
+            e.cell.v = .undef;
         }
         g.vars.items[kept] = e;
         kept += 1;
@@ -1114,12 +1113,3 @@ pub fn leftDying(it: *Interp, now: []const u8) void {
     }
 }
 
-/// True when a frame that runs holds a link to `cell`.
-fn linkedInFrames(it: *Interp, cell: *interp.Var) bool {
-    var f: ?*interp.Frame = it.frame;
-    while (f) |fr| : (f = fr.parent) {
-        if (fr == &it.global) continue;
-        for (fr.vars.items) |v| if (v.cell.v == .link and v.cell.v.link == cell) return true;
-    }
-    return false;
-}
