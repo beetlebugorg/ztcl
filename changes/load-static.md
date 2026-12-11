@@ -1,0 +1,1 @@
+- **Added:** `load` with no loader of C packages, in an interpreter with the capability `package` (as the `tclsh` names have): it checks its words and gives the errors of Tcl, and a load by name gives "isn't loaded statically". The options of `load` come only before the last word, as in Tcl.

@@ -2106,6 +2106,10 @@ pub const Interp = struct {
         if (new & @backingInt(Capability.package) != 0) {
             try it.register("package", @import("pkg.zig").cmdPackage);
             try it.register("unload", @import("pkg.zig").cmdUnload);
+            // `load` with no loader of C packages: the checks of Tcl and
+            // its errors. The capability `cext` puts the loader in its
+            // place.
+            try it.register("load", @import("pkg.zig").cmdLoad);
             // TclOO 1.1.0 of Tcl 8.6.16, and its version variables.
             // As tclOO.c, `package ifneeded` knows it too, so `package
             // versions TclOO` lists it.

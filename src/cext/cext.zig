@@ -192,7 +192,8 @@ const usage = "load ?-global? ?-lazy? ?--? fileName ?packageName? ?interp?";
 fn cmdLoad(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
     var i: usize = 1;
     var global = false;
-    while (i < argv.len) {
+    // Options come only before the last word, as in Tcl_LoadObjCmd.
+    while (i + 1 < argv.len) {
         const a = try it.str(argv[i]);
         if (a.len == 0 or a[0] != '-') break;
         i += 1;
