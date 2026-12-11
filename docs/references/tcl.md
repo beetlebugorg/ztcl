@@ -237,3 +237,11 @@ The functions `Tcl_TimeRateObjCmd` of `generic/tclCmdMZ.c`, `ExpandedOptions` an
 **License:** Tcl/Tk License (BSD style). The terms are in [`licenses/tcl-license.txt`](../../licenses/tcl-license.txt), which each release archive has.
 
 **How ztcl uses it:** With `--tcl 9.1`, `timerate`, `return -options`, `array for`, and the level words of `uplevel` and `upvar` follow the same rules. The code is written in the structure of ztcl, and each place has a comment that names the function.
+
+### The helper script of TclOO
+
+`library/tclOOScript.tcl` of Tcl 9.1.0 (tag `core-9-1-0`), https://github.com/tcltk/tcl/blob/core-9-1-0/library/tclOOScript.tcl, embedded as `generic/tclOOScript.h`: the helpers `callback`, `mymethod`, `classvariable`, `link`, and `initialise`, and the metaclasses `oo::singleton` and `oo::abstract` (TIP 478).
+
+**License:** Tcl/Tk License (BSD style). The terms are in [`licenses/tcl-license.txt`](../../licenses/tcl-license.txt), which each release archive has.
+
+**How ztcl uses it:** `prelude_script` of `src/oo.zig` has the same procs and error texts, in the 9.1 mode only. The 8.6 mode has none of them.
