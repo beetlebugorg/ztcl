@@ -265,7 +265,11 @@ command file {
         error {
             set f [open x w]; close $f
             file mkdir x
-        } {can't create directory "x": file already exists} {POSIX EEXIST {file already exists}}
+        } {can't create directory "x": file already exists} {POSIX EEXIST {file already exists}} -tcl 8.6
+        error {
+            set f [open x w]; close $f
+            file mkdir x
+        } {can't create directory "x": file exists} {POSIX EEXIST {file exists}} -tcl 9.1
     }
 
     subcommand exists {
@@ -568,13 +572,24 @@ command file {
             set f [open n.txt w]; close $f
             file attributes n.txt -permissions 0640
             list mode [file attributes n.txt -perm]
-        } {mode 00640}
+        } {mode 00640} -tcl 8.6
+        example {
+            set f [open n.txt w]; close $f
+            file attributes n.txt -permissions 0640
+            list mode [file attributes n.txt -perm]
+        } {mode 0o640} -tcl 9.1
         example {
             set f [open n.txt w]; close $f
             file attributes n.txt -permissions rw-------
             file attributes n.txt -permissions u+x,g+r
             list mode [file attributes n.txt -permissions]
-        } {mode 00740}
+        } {mode 00740} -tcl 8.6
+        example {
+            set f [open n.txt w]; close $f
+            file attributes n.txt -permissions rw-------
+            file attributes n.txt -permissions u+x,g+r
+            list mode [file attributes n.txt -permissions]
+        } {mode 0o740} -tcl 9.1
         error {file attributes nope.txt} {could not read "nope.txt": no such file or directory} {POSIX ENOENT {no such file or directory}}
         error {
             set f [open n.txt w]; close $f
@@ -595,7 +610,7 @@ command file {
         }
         returns {An empty string.}
         see {{file rename} {file delete}}
-        difference {Tcl 9.0.4 on Windows says `file exists` for a target that exists, with `-errorcode POSIX EEXIST {file exists}`. ztcl says `file already exists` as Tcl 8.6.16 does.}
+        difference {Tcl 9.1 says `file exists` for a target that exists, with `-errorcode POSIX EEXIST {file exists}`. Tcl 8.6.16 says `file already exists`. ztcl follows the Tcl version of the interpreter.}
         argument SOURCE {
             type path
             repeats
@@ -626,7 +641,12 @@ command file {
             set f [open n2.txt w]; close $f
             file copy n2.txt m2.txt
             file copy n2.txt m2.txt
-        } {error copying "n2.txt" to "m2.txt": file already exists} {POSIX EEXIST {file already exists}}
+        } {error copying "n2.txt" to "m2.txt": file already exists} {POSIX EEXIST {file already exists}} -tcl 8.6
+        error {
+            set f [open n2.txt w]; close $f
+            file copy n2.txt m2.txt
+            file copy n2.txt m2.txt
+        } {error copying "n2.txt" to "m2.txt": file exists} {POSIX EEXIST {file exists}} -tcl 9.1
         error {file copy} {wrong # args: should be "file copy ?-option value ...? source ?source ...? target"} NONE
         option -force {
             type flag
@@ -728,7 +748,11 @@ command file {
         error {
             file mkdir data/sub
             file delete data
-        } {error deleting "data": directory not empty} {POSIX EEXIST {file already exists}}
+        } {error deleting "data": directory not empty} {POSIX EEXIST {file already exists}} -tcl 8.6
+        error {
+            file mkdir data/sub
+            file delete data
+        } {error deleting "data": directory not empty} {POSIX EEXIST {file exists}} -tcl 9.1
         option -force {
             type flag
             summary {Removes a folder with all its content.}
@@ -837,7 +861,7 @@ command file {
         example {expr {[file tildeexpand ~/notes] eq [file join [file home] notes]}} 1
         example {file tildeexpand a/~} a/~
         error {file tildeexpand ~nosuchuserx/a} {user "nosuchuserx" doesn't exist} {TCL VALUE PATH NOUSER}
-        error {file tildeexpand} {wrong # args: should be "file tildeexpand name"} {TCL WRONGARGS}
+        error {file tildeexpand} {wrong # args: should be "file tildeexpand path"} {TCL WRONGARGS}
     }
 
     subcommand tempdir {
@@ -941,7 +965,8 @@ command file {
         description {Gives the list of the volumes: the drives, such as `C:/ D:/`, in host mode on Windows, and `/` in the root folder and on Linux and macOS.}
         returns {A list of volumes.}
         see {{file system}}
-        example {file volumes} /
+        example {file volumes} / -tcl 8.6
+        example {file volumes} {//zipfs:/ /} -tcl 9.1
         error {file volumes a} {wrong # args: should be "file volumes"} {TCL WRONGARGS}
     }
 }

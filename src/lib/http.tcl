@@ -134,6 +134,10 @@ proc http::config {args} {
         if {$o in {-pipeline -postfresh -repost -zip} && ![string is boolean -strict $v]} {
             return -code error "Option $o must be a boolean, got \"$v\""
         }
+        # Tcl 9.1: http.tcl, http::config.
+        if {$o eq "-threadlevel" && $v ni {0 1 2}} {
+            return -code error {Option -threadlevel must be 0, 1 or 2}
+        }
     }
     foreach {o v} $args {set http($o) $v}
     return
@@ -328,7 +332,7 @@ proc http::geturl {url args} {
             return -code error "Unknown option $flag, can be: [join $options {, }]"
         }
         switch -- $flag {
-            -binary - -keepalive - -strict - -validate {
+            -binary - -guesstype - -keepalive - -strict - -validate {
                 if {![string is boolean -strict $value]} {
                     return -code error "Bad value for $flag ($value), must be boolean"
                 }

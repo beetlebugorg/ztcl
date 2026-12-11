@@ -32,7 +32,7 @@ command tcl::mathop {
     example {namespace path tcl::mathop; * 2 [+ 3 4]} 14 -note {With namespace path the operators read as plain commands.}
     example {tcl::mathop::* {*}{2 3 4}} 24 -note {The product of the elements of a list.}
     example {tcl::mathop::lt a b c} 1 -tcl 9.1
-    error {tcl::mathop::+ 2**3 1} {cannot use non-numeric string "2**3" as right operand of "+"} {ARITH DOMAIN {non-numeric string}} -tcl 9.1 -note {An argument is a value. The command does not read it as an expression.}
+    error {tcl::mathop::+ 2**3 1} {cannot use non-numeric string "2**3" as left operand of "+"} {ARITH DOMAIN {non-numeric string}} -tcl 9.1 -note {An argument is a value. The command does not read it as an expression.}
     error {tcl::mathop::+ 2**3 1} {can't use non-numeric string as operand of "+"} {ARITH DOMAIN {non-numeric string}} -tcl 8.6
     error {tcl::mathop::&& 1 1} {invalid command name "tcl::mathop::&&"} {TCL LOOKUP COMMAND tcl::mathop::&&} -note {&& and || have no command.}
 

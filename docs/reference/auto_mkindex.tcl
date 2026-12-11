@@ -32,8 +32,8 @@ command auto_mkindex {
         The commands exist with the capability `package`, and `auto_mkindex` needs `file` and `channels` when it runs. The setup of the examples makes the procs `w`, which writes a file, and `sets`, which gives the lines of a file that start with `set`.
     }
     returns {An empty string.}
-    names {auto_mkindex_parser::command auto_mkindex_parser::fullname auto_mkindex_parser::slavehook}
-    difference {Tcl parses the files in a safe child interpreter. ztcl reads each file as text and runs none of its commands, so the setup commands of `auto_mkindex_parser::slavehook` are kept and run nowhere.}
+    names {auto_mkindex_parser::command auto_mkindex_parser::fullname auto_mkindex_parser::slavehook auto_mkindex_parser::childhook}
+    difference {Tcl parses the files in a safe child interpreter. ztcl reads each file as text and runs none of its commands, so the setup commands of `auto_mkindex_parser::slavehook`, or `auto_mkindex_parser::childhook` in Tcl 9.1, are kept and run nowhere.}
     see {auto_load pkg_mkIndex tclPkgUnknown}
     argument DIR {
         type {folder path}

@@ -44,8 +44,10 @@ command puts {
     } {channel "fileN" wasn't opened for writing} NONE -note {The example puts fileN in place of the name of the channel, since the name changes from run to run.}
     error {puts nochan hi} {can not find channel named "nochan"} NONE
     error {puts -bogus hi} {can not find channel named "-bogus"} NONE -note {With two words, the first one is the channel.}
-    error {puts} {wrong # args: should be "puts ?-nonewline? ?channelId? string"} {TCL WRONGARGS}
-    error {puts a b c d} {wrong # args: should be "puts ?-nonewline? ?channelId? string"} {TCL WRONGARGS}
+    error {puts} {wrong # args: should be "puts ?-nonewline? ?channelId? string"} {TCL WRONGARGS} -tcl 8.6
+    error puts {wrong # args: should be "puts ?-nonewline? ?channel? string"} {TCL WRONGARGS} -tcl 9.1
+    error {puts a b c d} {wrong # args: should be "puts ?-nonewline? ?channelId? string"} {TCL WRONGARGS} -tcl 8.6
+    error {puts a b c d} {wrong # args: should be "puts ?-nonewline? ?channel? string"} {TCL WRONGARGS} -tcl 9.1
 
     option -nonewline {
         type flag

@@ -1205,9 +1205,11 @@ inline fn numOf(it: *Interp, v: Value, f: Func) Error!Value {
     }
     // Tcl 8.6 reads an argument with `Tcl_GetDoubleFromObj`, which
     // rejects NaN. `min` and `max` are procs there, with no code.
-    // Tcl 9.1 reads them the same way (ExprMathFunc, tclBasic.c).
+    // Tcl 9.1 reads them the same way (ExprMathFunc, tclBasic.c), and
+    // its `min` and `max` read each argument as a number
+    // (tclBasic.c, ExprMaxMinFunc), with an error code.
     if (try numberOf(it, v)) |n| if (n == .double and std.math.isNan(n.double)) {
-        if (f == .max or f == .min) return it.fail("floating point value is Not a Number", .{});
+        if ((f == .max or f == .min) and !it.tcl9()) return it.fail("floating point value is Not a Number", .{});
         return notANumber(it);
     };
     if (try numberOf(it, v) == null) return funcArgError(it, v, f);
@@ -1227,7 +1229,7 @@ fn funcArgError(it: *Interp, v: Value, f: Func) Error {
     const octal = if (badOctal(value.trimSpace(s))) " (looks like invalid octal number)" else "";
     if (it.tcl9()) {
         const got = try it.gotText(v);
-        if (f == .max or f == .min) return it.fail("expected {s} but got {s}{s}", .{ what, got, octal });
+        if (f == .max or f == .min) return it.failCode("TCL VALUE NUMBER", "expected number but got {s}{s}", .{ got, octal });
         return it.failCode("TCL VALUE NUMBER", "expected {s} but got {s}{s}", .{ what, got, octal });
     }
     if (f == .max or f == .min) return it.fail("expected {s} but got \"{s}\"{s}", .{ what, s, octal });

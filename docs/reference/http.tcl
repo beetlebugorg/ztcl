@@ -314,9 +314,11 @@ command http {
             value BOOLEAN
             type boolean
             default 0
-            summary {Asks for a guess of the type of the body. The option is in Tcl 9.1 only.}
+            summary {Asks for a guess of the type of the body.}
+            tcl 9.1
             description {The option is accepted for code of Tcl 9.1. ztcl does not guess a type, so `-binary` and the header Content-Type decide how the body is read.}
             example {http::data [http::geturl $url/a -guesstype 1]} {GET /a} -tcl 9.1
+            error {http::geturl $url/a -guesstype x} {Bad value for -guesstype (x), must be boolean} NONE -tcl 9.1
         }
     }
 
@@ -460,16 +462,20 @@ command http {
             value COMMAND
             type {command prefix}
             default {{}}
-            summary {Names a cookie jar. The option is in Tcl 9.1 only.}
+            summary {Names a cookie jar.}
+            tcl 9.1
             description {The package keeps the value for code that reads it. ztcl has no cookie jar, so a request sends and stores no cookies.}
+            noerrors {Each value is accepted: `http::config` does not check it.}
             example {http::config -cookiejar} {} -tcl 9.1
         }
         option -proxyauth {
             value TEXT
             type string
             default {{}}
-            summary {Gives the header Proxy-Authorization of a request that goes through a proxy. The option is in Tcl 9.1 only.}
+            summary {Gives the header Proxy-Authorization of a request that goes through a proxy.}
+            tcl 9.1
             description {When a request uses a proxy and TEXT is not empty, the request has the header `Proxy-Authorization: TEXT`. A request with no proxy does not send it.}
+            noerrors {Each value is accepted: `http::config` does not check it.}
             example {http::config -proxyauth {Basic abc}
 http::config -proxyauth} {Basic abc} -tcl 9.1
         }
@@ -477,8 +483,10 @@ http::config -proxyauth} {Basic abc} -tcl 9.1
             value LIST
             type list
             default {{}}
-            summary {Lists the host patterns that go with no proxy. The option is in Tcl 9.1 only.}
+            summary {Lists the host patterns that go with no proxy.}
+            tcl 9.1
             description {The default `-proxyfilter` gives no proxy for a host that matches a pattern of LIST, with `string match -nocase`.}
+            noerrors {Each value is accepted: `http::config` does not check it.}
             example {http::config -proxynot {*.example}
 http::config -proxynot} {*.example} -tcl 9.1
         }
@@ -486,9 +494,11 @@ http::config -proxynot} {*.example} -tcl 9.1
             value LEVEL
             type integer
             default 0
-            summary {Sets the use of threads. The option is in Tcl 9.1 only.}
+            summary {Sets the use of threads.}
+            tcl 9.1
             description {The package keeps the value. ztcl does not use a thread for a request, so the value has no effect.}
             example {http::config -threadlevel} 0 -tcl 9.1
+            error {http::config -threadlevel 3} {Option -threadlevel must be 0, 1 or 2} NONE -tcl 9.1
         }
     }
 
@@ -643,6 +653,7 @@ http::config -proxynot} {*.example} -tcl 9.1
         }
         example {dict get [http::responseHeaders [http::geturl $url]] content-type} text/plain
         example {http::responseHeaders [http::geturl $url] CONTENT-TYPE} {content-type text/plain}
+        error {http::responseHeaders} {wrong # args: should be "http::responseHeaders token ?arg ...?"} {TCL WRONGARGS}
     }
 
     subcommand responseHeaderValue {
@@ -657,6 +668,7 @@ http::config -proxynot} {*.example} -tcl 9.1
             summary {A token of `http::geturl`.}
         }
         example {http::responseHeaderValue [http::geturl $url] content-length} 5
+        error {http::responseHeaderValue} {wrong # args: should be "http::responseHeaderValue token header"} {TCL WRONGARGS}
     }
 
     subcommand requestHeaders {
@@ -671,6 +683,7 @@ http::config -proxynot} {*.example} -tcl 9.1
             summary {A token of `http::geturl`.}
         }
         example {dict get [http::requestHeaders [http::geturl $url -headers {X-Note hi}]] x-note} hi
+        error {http::requestHeaders} {wrong # args: should be "http::requestHeaders token ?arg ...?"} {TCL WRONGARGS}
     }
 
     subcommand requestHeaderValue {
@@ -685,6 +698,7 @@ http::config -proxynot} {*.example} -tcl 9.1
             summary {A token of `http::geturl`.}
         }
         example {http::requestHeaderValue [http::geturl $url -headers {X-Note hi}] X-NOTE} hi
+        error {http::requestHeaderValue} {wrong # args: should be "http::requestHeaderValue token header"} {TCL WRONGARGS}
     }
 
     subcommand responseLine {
@@ -699,6 +713,7 @@ http::config -proxynot} {*.example} -tcl 9.1
             summary {A token of `http::geturl`.}
         }
         example {http::responseLine [http::geturl $url]} {HTTP/1.1 200 OK}
+        error {http::responseLine} {wrong # args: should be "http::responseLine token"} {TCL WRONGARGS}
     }
 
     subcommand responseCode {
@@ -713,6 +728,7 @@ http::config -proxynot} {*.example} -tcl 9.1
             summary {A token of `http::geturl`.}
         }
         example {http::responseCode [http::geturl $url]} 200
+        error {http::responseCode} {wrong # args: should be "http::responseCode token"} {TCL WRONGARGS}
     }
 
     subcommand size {

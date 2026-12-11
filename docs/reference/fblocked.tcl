@@ -35,5 +35,6 @@ command fblocked {
     } {-1 1 0} -note {The server sent part of a line with no newline.}
     example {set f [open a.txt w]; puts $f x; close $f; set f [open a.txt]; gets $f; set r [fblocked $f]; close $f; set r} 0
     error {fblocked nochan} {can not find channel named "nochan"} {TCL LOOKUP CHANNEL nochan}
-    error {fblocked} {wrong # args: should be "fblocked channelId"} {TCL WRONGARGS}
+    error {fblocked} {wrong # args: should be "fblocked channelId"} {TCL WRONGARGS} -tcl 8.6
+    error fblocked {wrong # args: should be "fblocked channel"} {TCL WRONGARGS} -tcl 9.1
 }

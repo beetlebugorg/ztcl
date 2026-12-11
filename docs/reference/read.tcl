@@ -37,8 +37,10 @@ command read {
     error {set f [open t.txt]; catch {read $f -1} m; close $f; error $m} {expected non-negative integer but got "-1"} NONE
     error {set f [open t.txt]; catch {read $f abc} m; close $f; error $m} {expected non-negative integer but got "abc"} NONE
     error {read nochan} {can not find channel named "nochan"} {TCL LOOKUP CHANNEL nochan}
-    error {read} {wrong # args: should be "read channelId ?numChars?" or "read ?-nonewline? channelId"} {TCL WRONGARGS}
-    error {read stdin 3 4} {wrong # args: should be "read channelId ?numChars?" or "read ?-nonewline? channelId"} {TCL WRONGARGS}
+    error {read} {wrong # args: should be "read channelId ?numChars?" or "read ?-nonewline? channelId"} {TCL WRONGARGS} -tcl 8.6
+    error read {wrong # args: should be "read channel ?numChars?" or "read ?-nonewline? channel"} {TCL WRONGARGS} -tcl 9.1
+    error {read stdin 3 4} {wrong # args: should be "read channelId ?numChars?" or "read ?-nonewline? channelId"} {TCL WRONGARGS} -tcl 8.6
+    error {read stdin 3 4} {wrong # args: should be "read channel ?numChars?" or "read ?-nonewline? channel"} {TCL WRONGARGS} -tcl 9.1
 
     option -nonewline {
         type flag
