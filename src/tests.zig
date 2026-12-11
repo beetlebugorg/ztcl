@@ -1144,6 +1144,39 @@ test "clock scan -validate of Tcl 9.1" {
     for (cases) |c| try std.testing.expectEqualStrings(c[1], try it.str(try it.eval(c[0])));
 }
 
+test "a background fcopy ends at the close of its channel, and leaves the name to the next open" {
+    if (!tcl.fsroot.supported or @import("builtin").os.tag == .windows) return error.SkipZigTest;
+    const linux = tcl.sys.os;
+    var tmp = std.testing.tmpDir(.{});
+    defer tmp.cleanup();
+    var it: tcl.Interp = undefined;
+    try it.init(std.testing.allocator);
+    defer it.deinit();
+    const rc = if (@import("builtin").os.tag == .macos)
+        linux.openat(tmp.dir.handle, ".", .{ .DIRECTORY = true, .CLOEXEC = true }, 0)
+    else
+        linux.openat(tmp.dir.handle, ".", .{ .DIRECTORY = true, .PATH = true, .CLOEXEC = true }, 0);
+    try std.testing.expectEqual(linux.E.SUCCESS, linux.errno(rc));
+    it.fs.fd = @intCast(rc);
+    const cap = tcl.interp.Capability;
+    try it.allow(@backingInt(cap.channels) | @backingInt(cap.file) | @backingInt(cap.event));
+    testkit.fakeEvents(&it);
+    // The first copy ends with its channels, before its first step: the
+    // second copy has the same names, and only its callback runs.
+    const r = try it.eval(
+        \\set f [open src w]; puts -nonewline $f [string repeat x 5000]; close $f
+        \\set a [open src]; set b [open dst w]
+        \\fcopy $a $b -command {lappend ::got old}
+        \\close $a; close $b
+        \\set c [open src]; set d [open dst w]
+        \\fcopy $c $d -command {lappend ::got}
+        \\vwait got
+        \\close $c; close $d
+        \\list [expr {$a eq $c && $b eq $d}] $got [file size dst]
+    );
+    try std.testing.expectEqualStrings("1 5000 5000", try it.str(r));
+}
+
 test "file and channels cannot leave the root folder" {
     if (!tcl.fsroot.supported or @import("builtin").os.tag == .windows) return error.SkipZigTest;
     const linux = tcl.sys.os;

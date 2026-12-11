@@ -80,10 +80,11 @@ pub const Channel = struct {
     wbuf: std.ArrayList(u8) = .empty,
     at_eof: bool = false,
     hit_eof: bool = false,
-    /// A background `fcopy` (with `-command`) reads from the channel, or
-    /// writes to it. Each direction is busy on its own, as in Tcl.
-    copy_in: bool = false,
-    copy_out: bool = false,
+    /// The background `fcopy` (with `-command`) that reads from the
+    /// channel, and the one that writes to it. Each direction is busy on
+    /// its own, as in Tcl.
+    copy_in: ?*const Fcopy = null,
+    copy_out: ?*const Fcopy = null,
     input: Translation = .auto,
     output: Translation = .lf,
     binary: bool = false,
@@ -237,6 +238,17 @@ pub const State = struct {
     /// The name of a new channel. As in Tcl_CreateChannel (tclIO.c), a new
     /// channel takes the first empty slot of stdin, stdout, and stderr.
     fn newName(s: *State, a: std.mem.Allocator, prefix: []const u8) std.mem.Allocator.Error![]const u8 {
+        if (s.freeStd()) |n| return n;
+        // A name of a file after its descriptor (`fileName`) can hold a
+        // number of the count: the count goes on past it.
+        while (true) {
+            const n = try std.fmt.allocPrint(a, "{s}{d}", .{ prefix, s.number(eql(prefix, "sock")) });
+            if (s.table.get(n) == null) return n;
+        }
+    }
+
+    /// The name of a closed standard channel that a new channel takes.
+    fn freeStd(s: *State) ?[]const u8 {
         for ([_][]const u8{ "stdin", "stdout", "stderr" }) |n| {
             const b = stdBit(n);
             if (s.table.get(n) == null and (s.std_on or s.std_closed & b != 0)) {
@@ -244,7 +256,24 @@ pub const State = struct {
                 return n;
             }
         }
-        return std.fmt.allocPrint(a, "{s}{d}", .{ prefix, s.number(eql(prefix, "sock")) });
+        return null;
+    }
+
+    /// The name of a channel of a file of the host: `file` and the
+    /// number of its descriptor, as `TclpOpenFileChannel` of
+    /// `unix/tclUnixChan.c` in Tcl names it. A descriptor is unique in the
+    /// process while it is open, in each thread too, and the name of a
+    /// closed file comes back with its descriptor (ioCmd.test 12.4).
+    /// Windows, a file in memory, and a name in use take the count.
+    fn fileName(s: *State, a: std.mem.Allocator, fd: i32) std.mem.Allocator.Error![]const u8 {
+        if (s.freeStd()) |n| return n;
+        if (comptime builtin.os.tag == .linux or builtin.os.tag == .macos) {
+            if (fd > 2 and !@import("memfs.zig").isMem(fd)) {
+                const n = try std.fmt.allocPrint(a, "file{d}", .{fd});
+                if (s.table.get(n) == null) return n;
+            }
+        }
+        return s.newName(a, "file");
     }
 
     /// The number of the next name with `prefix`.
@@ -1001,7 +1030,7 @@ fn cmdOpen(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
         if (win_port == null and serial.isPort(fd)) serial.init(fd);
     }
     const c = try a.create(Channel);
-    const name = try it.chans.newName(a, "file");
+    const name = try it.chans.fileName(a, fd);
     // A file writes the line end of the platform, as in Tcl: crlf on
     // Windows.
     c.* = .{ .name = name, .fd = fd, .readable = m.read, .writable = m.write, .append = m.append, .output = platform_eol };
@@ -2023,8 +2052,8 @@ fn cmdFcopy(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
     if (argv.len < 3 or argv.len > 7 or argv.len % 2 == 0) return it.wrongArgs("fcopy input output ?-size size? ?-command callback?");
     const from = try find(it, argv[1]);
     const to = try find(it, argv[2]);
-    if (from.copy_in) return it.fail("channel \"{s}\" is busy", .{from.name});
-    if (to.copy_out) return it.fail("channel \"{s}\" is busy", .{to.name});
+    if (from.copy_in != null) return it.fail("channel \"{s}\" is busy", .{from.name});
+    if (to.copy_out != null) return it.fail("channel \"{s}\" is busy", .{to.name});
     if (!from.readable) return it.fail("channel \"{s}\" wasn't opened for reading", .{from.name});
     if (!to.writable) return it.fail("channel \"{s}\" wasn't opened for writing", .{to.name});
     var limit: ?usize = null;
@@ -2048,8 +2077,8 @@ fn cmdFcopy(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
         // and does not block, then the callback runs with the count.
         const task = try it.alloc().create(Fcopy);
         task.* = .{ .from = from.name, .to = to.name, .limit = limit, .command = cb };
-        from.copy_in = true;
-        to.copy_out = true;
+        from.copy_in = task;
+        to.copy_out = task;
         try event.later(it, 0, fcopyStep, task);
         return Value.empty;
     }
@@ -2163,14 +2192,23 @@ const Fcopy = struct {
 fn fcopyStep(it: *Interp, ctx: *anyopaque) Error!void {
     const task: *Fcopy = @ptrCast(@alignCast(ctx));
     const a = it.alloc();
-    const from_or = it.chans.table.get(task.from);
-    const to_or = it.chans.table.get(task.to);
+    // A channel of the copy is the one of its name only while it has
+    // this copy: a closed channel gives its name to the next open of
+    // the same descriptor, and the copy then ends with no callback.
+    var from_or = it.chans.table.get(task.from);
+    var to_or = it.chans.table.get(task.to);
+    if (from_or) |f| if (f.copy_in != task) {
+        from_or = null;
+    };
+    if (to_or) |t| if (t.copy_out != task) {
+        to_or = null;
+    };
     const from = from_or orelse {
-        if (to_or) |t| t.copy_out = false;
+        if (to_or) |t| t.copy_out = null;
         return;
     };
     const to = to_or orelse {
-        from.copy_in = false;
+        from.copy_in = null;
         return;
     };
     var err: ?[]const u8 = null;
@@ -2191,8 +2229,8 @@ fn fcopyStep(it: *Interp, ctx: *anyopaque) Error!void {
         return event.later(it, 5, fcopyStep, task);
     }
     flushOut(it, to) catch {};
-    from.copy_in = false;
-    to.copy_out = false;
+    from.copy_in = null;
+    to.copy_out = null;
     var words: std.ArrayList(Value) = .empty;
     try words.appendSlice(a, try it.list(task.command));
     try words.append(a, .{ .int = @intCast(task.total) });
