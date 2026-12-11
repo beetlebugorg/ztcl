@@ -31,6 +31,7 @@ pub const listcmd = @import("listcmd.zig");
 pub const parse = @import("cext/parse.zig");
 pub const abi = @import("cext/abi.zig");
 pub const hash = @import("cext/hash.zig");
+pub const vars = @import("cext/vars.zig");
 pub const cmds = @import("cext/cmds.zig");
 pub const host = @import("cext/host.zig");
 pub const interps = @import("cext/interps.zig");
