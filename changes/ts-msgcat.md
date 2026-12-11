@@ -1,1 +1,1 @@
-A new interpreter now has the command name in the current namespace. `interp create [namespace current]::i` makes the command `i` there. The Tcl suite file `msgcat.test` passes 109 of 109 tests.
+A new interpreter has its command in the namespace of its name, as in Tcl 8.6: a name with `::`, such as `[namespace current]::i`, is relative to the current namespace, and a plain name goes in the global namespace. The Tcl suite file `msgcat.test` passes 109 of 109 tests.
