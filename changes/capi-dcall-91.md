@@ -1,0 +1,1 @@
+- **Added:** The suite runner built with `-Dcext=true -Dtcl-api=9.1` has a stand-in of `testdcall`, over `Tcl_CallWhenDeleted` and `Tcl_DontCallWhenDeleted` of libztcl.
