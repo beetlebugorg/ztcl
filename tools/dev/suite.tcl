@@ -127,6 +127,12 @@ proc dev::suite::prepare {cfg file} {
     if {$::tcl_platform(platform) eq "windows" && !$winFile} {
         lappend options --root-paths posix
     }
+    if {$winFile && $file eq "registry.test"} {
+        # registry.test reaches the key HKEY_CURRENT_USER\TclFoobar of
+        # the user, and makes and deletes it, as in Tcl: the run has that
+        # key only.
+        lappend options --allow registry --registry-allow HKEY_CURRENT_USER\\TclFoobar
+    }
     if {$::tcl_platform(platform) eq "windows"} {
         # Windows runs no shell script as a program: `ztclsh` is a copy of
         # the `ztcl` program, with its options in the file ROOT.args, one
@@ -166,7 +172,12 @@ proc dev::suite::prepare {cfg file} {
         # drive: that folder exists in the root too, so the tests of
         # winFCmd find TEMP there, and a program of exec has the real one.
         file mkdir [file join $root {*}[lrange [file split [file normalize $root.tmp]] 1 end]]
-        dev::write $root.platform.tcl "set tt_platform windows\n"
+        set platform "set tt_platform windows\n"
+        if {$file eq "registry.test"} {
+            # registry-11.2 keeps its key.
+            append platform "set tt_after {registry delete HKEY_CURRENT_USER\\\\TclFoobar}\n"
+        }
+        dev::write $root.platform.tcl $platform
         lappend extra $root.platform.tcl
     }
     set cmd [concat $env [timeLimit] [list $runner] $options --keep-going $extra \

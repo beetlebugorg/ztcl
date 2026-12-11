@@ -198,6 +198,33 @@ test "ztcl::win::registry: set, get, type, keys, values, and delete" {
     try std.testing.expectEqualStrings("ZTCL REGISTRY NOENT", try ev(&it, "catch {ztcl::win::registry keys HKCU/Software/ztcl-test}; set ::errorCode"));
 }
 
+test "package registry: the registry command of Tcl on the keys of the allow list" {
+    if (!tcl.winreg.supported) return error.SkipZigTest;
+    var it: tcl.Interp = undefined;
+    try it.init(std.testing.allocator);
+    defer it.deinit();
+    const list = [_][]const u8{"HKEY_CURRENT_USER\\Software\\ztcl-test-tcl"};
+    it.registry_allow = &list;
+    try it.allow(@backingInt(tcl.interp.Capability.registry) | @backingInt(tcl.interp.Capability.package));
+    const ev = struct {
+        fn f(i: *tcl.Interp, s: []const u8) ![]const u8 {
+            return i.str(try i.eval(s));
+        }
+    }.f;
+    try std.testing.expectEqualStrings("1.3.5", try ev(&it, "package require registry"));
+    _ = try ev(&it, "set k {HKEY_CURRENT_USER\\Software\\ztcl-test-tcl}; registry delete $k");
+    _ = try ev(&it, "registry set $k\\\\a s hello; registry set $k\\\\a d 0x20 dword_big_endian; registry set $k\\\\a m {x {} y} multi_sz; registry set $k\\\\a n 1 24");
+    try std.testing.expectEqualStrings("hello 32 x 24 1 dword_big_endian", try ev(&it, "list [registry get $k\\\\a s] [registry get $k\\\\a d] [registry get $k\\\\a m] [registry type $k\\\\a n] [registry get $k\\\\a n] [registry type $k\\\\a d]"));
+    // A name with no pattern character needs only the key below.
+    try std.testing.expectEqualStrings("ztcl-test-tcl", try ev(&it, "registry keys {HKEY_CURRENT_USER\\Software} ztcl-test-tcl"));
+    try std.testing.expectEqualStrings("unable to open key: Access is denied.", try ev(&it, "catch {registry keys {HKEY_CURRENT_USER\\Software} ztcl-test*} m; set m"));
+    try std.testing.expectEqualStrings("unable to open key: Access is denied.", try ev(&it, "catch {registry get {\\\\host\\HKEY_CURRENT_USER\\Software\\ztcl-test-tcl} x} m; set m"));
+    try std.testing.expectEqualStrings("bad root name \"HKEY_C\": must be HKEY_LOCAL_MACHINE, HKEY_USERS, HKEY_CLASSES_ROOT, HKEY_CURRENT_USER, HKEY_CURRENT_CONFIG, HKEY_PERFORMANCE_DATA, or HKEY_DYN_DATA", try ev(&it, "catch {registry get HKEY_C x} m; set m"));
+    try std.testing.expectEqualStrings("ZTCL REGISTRY DENIED", try ev(&it, "catch {registry broadcast Environment}; set ::errorCode"));
+    _ = try ev(&it, "registry delete $k; registry delete $k");
+    try std.testing.expectEqualStrings("", try ev(&it, "registry keys {HKEY_CURRENT_USER\\Software} ztcl-test-tcl"));
+}
+
 test "ztcl::open: the open program of macOS fails on a missing file" {
     if (@import("builtin").os.tag != .macos) return error.SkipZigTest;
     try std.testing.expect(!tcl.launch.mac.open(std.testing.allocator, "/ztcl-no-such-folder/none.txt"));
