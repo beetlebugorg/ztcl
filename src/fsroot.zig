@@ -121,7 +121,12 @@ fn winInput(it: *Interp, path_in: []const u8) Error!?[]const u8 {
     if (std.mem.startsWith(u8, p, "//?/")) {
         p = p[4..];
         if (!(p.len >= 2 and p[1] == ':')) return null;
-    } else if (std.mem.startsWith(u8, p, "///")) {
+        return drivePart(it, p);
+    }
+    // Win32 drops the dots and spaces at the end of each name of a path
+    // with no `//?/`: `a./b. ` is `a/b`, the same file (winFCmd-19.7).
+    p = dropNameEnds(path);
+    if (std.mem.startsWith(u8, p, "///")) {
         // Three slashes or more name no share: `///a` is `/a`, as in Tcl.
         const k = std.mem.indexOfNone(u8, p, "/") orelse p.len;
         p = p[k - 1 ..];
@@ -129,12 +134,44 @@ fn winInput(it: *Interp, path_in: []const u8) Error!?[]const u8 {
         // A UNC path or a device path.
         return null;
     }
+    return drivePart(it, p);
+}
+
+/// The path of the root for a path with an optional drive: null for
+/// another drive.
+fn drivePart(it: *Interp, p: []const u8) ?[]const u8 {
     if (p.len >= 2 and p[1] == ':') {
         if (!std.ascii.isAlphabetic(p[0])) return null;
         if (it.fs.drive == 0 or std.ascii.toUpper(p[0]) != it.fs.drive) return null;
         return p[2..];
     }
     return p;
+}
+
+/// Drops the dots and spaces at the end of each name between `/`, in
+/// place, as Win32 does, and gives the shorter path. `.`, `..`, and a
+/// name of only dots and spaces stay.
+fn dropNameEnds(path: []u8) []u8 {
+    var out: usize = 0;
+    var i: usize = 0;
+    while (i < path.len) {
+        const end = std.mem.indexOfScalarPos(u8, path, i, '/') orelse path.len;
+        const name = path[i..end];
+        const keep = if (std.mem.indexOfNone(u8, name, ". ") == null) name.len else std.mem.trimEnd(u8, name, ". ").len;
+        std.mem.copyForwards(u8, path[out..], name[0..keep]);
+        out += keep;
+        if (end < path.len) {
+            path[out] = '/';
+            out += 1;
+        }
+        i = end + 1;
+    }
+    return path[0..out];
+}
+
+test "dropNameEnds drops the dots and spaces at the end of each name, as Win32" {
+    var buf = "C:/a. /b.../.././c . ./.../".*;
+    try std.testing.expectEqualStrings("C:/a/b/.././c/.../", dropNameEnds(&buf));
 }
 
 /// A read-only folder: its host path with no leading `/`, and its
