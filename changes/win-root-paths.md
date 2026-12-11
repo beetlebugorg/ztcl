@@ -1,0 +1,2 @@
+- **Added:** `fsroot.setWindowsPaths` for an embedder on Windows: the paths of the root folder follow the rules of Windows, with the root as the drive of the real root folder (`C:/a` is `/a`, `c:a` counts from the current folder, `\` is a separator), and another drive, a share, or a device path stays outside the root. The paths of the commands that show a path come in a later change.
+<!-- area: Platforms -->

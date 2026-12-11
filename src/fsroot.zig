@@ -91,7 +91,46 @@ pub const State = struct {
     /// The read-only folders, longest name first, or none. With a list
     /// there is no root: `fd` is -1 and `host` is false.
     ro: []const Mount = &.{},
+    /// Windows only: the paths of the root follow the rules of Windows
+    /// (`setWindowsPaths`). The root is one drive, `drive`.
+    win_paths: bool = false,
+    /// The drive letter of the real root folder on Windows (`C`), or 0
+    /// for a root on a share.
+    drive: u8 = 0,
 };
+
+/// On Windows, makes the paths of the root follow the rules of Windows,
+/// as in tclsh: `\` is a separator, the root is the drive of the real
+/// root folder (`C:/a` is `/a`), `c:a` counts from the current folder,
+/// and `//?/C:/a` is `C:/a`. Another drive, a UNC path, or a device path
+/// (`//./COM1`) is outside the root, as `..` above it is.
+pub fn setWindowsPaths(it: *Interp, on: bool) void {
+    it.fs.win_paths = on and on_win;
+}
+
+/// The path of the root that `path` names under the rules of Windows,
+/// with `/` separators and no drive: `/a` for `C:/a`, `a` for `c:a`.
+/// Gives null for a path outside the root.
+fn winInput(it: *Interp, path_in: []const u8) Error!?[]const u8 {
+    const path = try it.alloc().dupe(u8, path_in);
+    std.mem.replaceScalar(u8, path, '\\', '/');
+    var p: []const u8 = path;
+    // `//?/` gives the path after it with no change of the names, and
+    // `//./` a device: only a drive path after `//?/` can be in the root.
+    if (std.mem.startsWith(u8, p, "//?/")) {
+        p = p[4..];
+        if (!(p.len >= 2 and p[1] == ':')) return null;
+    } else if (std.mem.startsWith(u8, p, "//")) {
+        // A UNC path or a device path.
+        return null;
+    }
+    if (p.len >= 2 and p[1] == ':') {
+        if (!std.ascii.isAlphabetic(p[0])) return null;
+        if (it.fs.drive == 0 or std.ascii.toUpper(p[0]) != it.fs.drive) return null;
+        return p[2..];
+    }
+    return p;
+}
 
 /// A read-only folder: its host path with no leading `/`, and its
 /// descriptor.
@@ -539,7 +578,8 @@ pub fn normalClamp(it: *Interp, path0: []const u8, clamp: bool) Error!?[]const u
     }
     if (path0.len == 0) return none;
     // In the jail, $env(HOME) is a path of the jail too.
-    const path = try homeOf(it, path0);
+    const home = try homeOf(it, path0);
+    const path = if (it.fs.win_paths) (try winInput(it, home)) orelse return null else home;
     var parts: std.ArrayList([]const u8) = .empty;
     const absolute = path.len > 0 and path[0] == '/';
     if (!absolute and it.fs.cwd.len > 0) {
@@ -937,6 +977,8 @@ pub fn shareRoot(it: *const Interp, child: *Interp) std.mem.Allocator.Error!void
     // A child of a host-mode parent is in host mode too. A later setRoot of
     // the embedder can still put it in a jail.
     child.fs.host = it.fs.host;
+    child.fs.win_paths = it.fs.win_paths;
+    child.fs.drive = it.fs.drive;
     if (inMem(it)) return memfs.shareRoot(it, child);
     if (comptime on_win) return win.shareRoot(it, child);
     if (comptime on_wasi) return wfs.shareRoot(it, child);
