@@ -95,6 +95,17 @@ test "exec -encoding on Windows: the output in an encoding in Tcl 9.1" {
     try t.expectEqualStrings("bad option \"-encoding\": must be -ignorestderr, -keepnewline, or --", try ev(&it, "catch {exec -encoding ascii cmd.exe /c echo x} m; set m"));
 }
 
+test "exec on Windows: Tcl 9.1 writes << and reads the output in the system encoding" {
+    if (!on) return error.SkipZigTest;
+    var it: tcl.Interp = undefined;
+    try setup(&it, null);
+    defer it.deinit();
+    try it.setTclVersion(.v9_1);
+    // One byte E9 goes to findstr and comes back: one character. UTF-8 in
+    // one of the two ways gives two characters.
+    try t.expectEqualStrings("233", try ev(&it, "encoding system iso8859-1; set x [exec findstr.exe ^ << \\xe9]; encoding system utf-8; scan $x %c"));
+}
+
 test "exec on Windows: a program gets SYSTEMROOT when the list of the embedder has none" {
     if (!on) return error.SkipZigTest;
     var it: tcl.Interp = undefined;
