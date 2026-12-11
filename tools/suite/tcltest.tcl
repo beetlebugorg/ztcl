@@ -488,15 +488,22 @@ set tt_files {
 if {[llength [info commands file]]} { eval $tt_files }
 
 # The commands that test files call around the tests.
+set tt_tcltestVer 2.5.9
 if {[llength [info commands package]] == 0} {
     proc package {args} { return 8.6 }
 } else {
+    # tcltest of Tcl 9.1 is 2.6.0.
+    if {$::tcl_version >= 9} {
+        set tt_tcltestVer 2.6.0
+    } else {
+        set tt_tcltestVer 2.5.9
+    }
     package provide Tcl [info patchlevel]
-    package provide tcltest 2.5.9
+    package provide tcltest $tt_tcltestVer
     # tcltest.test runs the real package in a child: the script that
     # tools/dev/suite.tcl copied to the library folder.
     if {[file readable /usr/lib/tcl8.6/tcltest/tcltest.tcl]} {
-        package ifneeded tcltest 2.5.9 {source -encoding utf-8 /usr/lib/tcl8.6/tcltest/tcltest.tcl}
+        package ifneeded tcltest $tt_tcltestVer {source -encoding utf-8 /usr/lib/tcl8.6/tcltest/tcltest.tcl}
     }
 }
 set tcl_library /usr/lib/tcl8.6
@@ -513,7 +520,8 @@ proc tcltest::loadIntoChildInterpreter {child args} {
     interp eval $child $::tt_script
     if {[interp eval $child {llength [info commands file]}]} { interp eval $child $::tt_files }
     interp alias $child tt_note {} tt_note
-    interp eval $child {catch {package provide tcltest 2.5.9}; catch {package provide Tcl [info patchlevel]}}
+    interp eval $child [list catch [list package provide tcltest $::tt_tcltestVer]]
+    interp eval $child {catch {package provide Tcl [info patchlevel]}}
     interp eval $child {namespace eval tcltest {namespace export *}; namespace import ::tcltest::*}
     return
 }

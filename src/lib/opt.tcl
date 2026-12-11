@@ -1,4 +1,4 @@
-# The opt package 0.4.9: the argument parser of the Tcl library, with
+# The opt package 0.4.10: the argument parser of the Tcl library, with
 # ::tcl::OptProc. Tcl has no manual page for it, so the behavior
 # follows the tests of opt.test of Tcl 8.6. src/tcllib.zig has this
 # file.
@@ -414,4 +414,4 @@ proc ::tcl::SetMin {varName value} {
     return $v
 }
 
-package provide opt 0.4.9
+package provide opt 0.4.10

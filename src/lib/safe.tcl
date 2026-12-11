@@ -23,6 +23,8 @@ namespace eval ::safe {
     namespace export interpCreate interpInit interpConfigure interpDelete \
         interpAddToAccessPath interpFindInAccessPath setLogCmd
     variable Log {}
+    # Tcl 9 calls the safe interpreter a child; Tcl 8.6 calls it a slave.
+    variable W [expr {$::tcl_version >= 9 ? "child" : "slave"}]
     # The file subcommands that a child runs here, with ~ as a plain
     # name.
     variable FileSafe {dirname extension rootname tail}
@@ -32,25 +34,25 @@ namespace eval ::safe {
         writable}
 }
 
-::tcl::OptKeyRegister {
-    {?slave? -name {} "name of the slave (optional)"}
-    {-accessPath -list {} "access path for the slave"}
+eval [string map [list @W@ $::safe::W] {::tcl::OptKeyRegister {
+    {?@W@? -name {} "name of the @W@ (optional)"}
+    {-accessPath -list {} "access path for the @W@"}
     {-noStatics -boolflag "prevent loading of statically linked pkgs"}
     {-statics -boolean true "loading of statically linked pkgs"}
     {-nestedLoadOk -boolflag "allow nested loading"}
     {-nested -boolean false "nested loading"}
     {-deleteHook -script {} "delete hook"}
-} ::safe::interpCreate
+} ::safe::interpCreate}]
 
-::tcl::OptKeyRegister {
-    {slave -name {} "name of the slave"}
-    {-accessPath -list {} "access path for the slave"}
+eval [string map [list @W@ $::safe::W] {::tcl::OptKeyRegister {
+    {@W@ -name {} "name of the @W@"}
+    {-accessPath -list {} "access path for the @W@"}
     {-noStatics -boolflag "prevent loading of statically linked pkgs"}
     {-statics -boolean true "loading of statically linked pkgs"}
     {-nestedLoadOk -boolflag "allow nested loading"}
     {-nested -boolean false "nested loading"}
     {-deleteHook -script {} "delete hook"}
-} ::safe::interpIC
+} ::safe::interpIC}]
 
 # Checks the options of a parse of interpCreate or interpIC, and gives
 # the dict accessPath statics nested deleteHook, with only the options
@@ -87,7 +89,8 @@ proc ::safe::interpCreate {args} {
     # The command of the child goes in the global namespace, as in
     # safe.tcl InterpCreate of Tcl 8.6: interp create makes it in the
     # current namespace.
-    if {"?slave?" in $::tcl::OptGiven(::safe::interpCreate)} {
+    if {"?$::safe::W?" in $::tcl::OptGiven(::safe::interpCreate)} {
+        set slave [set $::safe::W]
         set child [namespace eval :: [list interp create -safe -- $slave]]
     } else {
         set child [namespace eval :: {interp create -safe}]
@@ -102,6 +105,7 @@ proc ::safe::interpCreate {args} {
 proc ::safe::interpInit {args} {
     ::tcl::OptKeyParse ::safe::interpIC $args
     set opts [Options ::safe::interpIC]
+    set slave [set $::safe::W]
     if {![interp exists $slave]} {
         return -code error "\"$slave\" is not an interpreter"
     }
@@ -141,6 +145,7 @@ proc ::safe::interpConfigure {args} {
     }
     ::tcl::OptKeyParse ::safe::interpIC $args
     set opts [Options ::safe::interpIC]
+    set slave [set $::safe::W]
     CheckInterp $slave
     Init $slave $opts 1
     return
@@ -159,7 +164,7 @@ proc ::safe::CheckInterp {child} {
 proc ::safe::Log {child msg {type ERROR}} {
     variable Log
     if {$Log eq ""} return
-    uplevel #0 [linsert $Log end "$type for slave $child : $msg"]
+    uplevel #0 [linsert $Log end "$type for $::safe::W $child : $msg"]
 }
 
 proc ::safe::setLogCmd {args} {
