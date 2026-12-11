@@ -1,0 +1,1 @@
+- **A new channel takes a free standard slot** The first channel that `open` makes after `chan close stdout` is named `stdout`, as in Tcl. The same holds for `stdin` and `stderr`. `open "|cmd &"` is no longer an error. The `&` goes to the command as an argument, as in Tcl. These changes pass 4 more tests of `chanio.test`.
