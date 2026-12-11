@@ -33,14 +33,15 @@ pub const slots = struct {
 
     /// Keeps the absolute path of the program, as Tcl does: a name with a
     /// `/` is taken from the current folder, and a name with none is
-    /// looked up in `PATH`.
+    /// looked up in `PATH`. A name that is not found leaves no name.
     pub fn Tcl_FindExecutable(argv0: ?[*:0]const u8) callconv(.c) void {
         const a = std.mem.span(argv0 orelse {
             exe_name = null;
             return;
         });
         var buf: [4096]u8 = undefined;
-        exe_name = cext.keep(findExe(a, &buf) orelse a) catch null;
+        // A name that is not found gives no name, as in Tcl.
+        exe_name = if (findExe(a, &buf)) |p| cext.keep(p) catch null else null;
     }
 
     pub fn Tcl_GetNameOfExecutable() callconv(.c) ?[*:0]const u8 {
@@ -68,6 +69,14 @@ fn findExe(a: []const u8, buf: *[4096]u8) ?[]const u8 {
     return if (comptime @import("builtin").os.tag == .windows) exeOfProcess(buf) else findExePosix(a, buf);
 }
 
+/// Whether `p` is not a folder: a folder opens with O_DIRECTORY.
+fn isFile(p: [:0]const u8) bool {
+    const fd = std.c.open(p.ptr, .{ .DIRECTORY = true });
+    if (fd < 0) return true;
+    _ = std.c.close(fd);
+    return false;
+}
+
 fn findExePosix(a: []const u8, buf: *[4096]u8) ?[]const u8 {
     if (a.len == 0) return null;
     if (std.mem.indexOfScalar(u8, a, '/') != null) {
@@ -78,11 +87,13 @@ fn findExePosix(a: []const u8, buf: *[4096]u8) ?[]const u8 {
         const r = std.c.realpath(@ptrCast(&z), buf) orelse return null;
         return std.mem.span(@as([*:0]u8, @ptrCast(r)));
     }
-    var dirs = std.mem.tokenizeScalar(u8, std.mem.span(std.c.getenv("PATH") orelse return null), ':');
+    // An empty element is the current folder, as in Tcl. Only a file
+    // that can run counts, not a folder.
+    var dirs = std.mem.splitScalar(u8, std.mem.span(std.c.getenv("PATH") orelse return null), ':');
     while (dirs.next()) |d| {
         var z: [4096]u8 = undefined;
-        const p = std.fmt.bufPrintSentinel(&z, "{s}/{s}", .{ d, a }, 0) catch continue;
-        if (std.c.access(p.ptr, 1) == 0) {
+        const p = std.fmt.bufPrintSentinel(&z, "{s}/{s}", .{ if (d.len == 0) "." else d, a }, 0) catch continue;
+        if (std.c.access(p.ptr, 1) == 0 and isFile(p)) {
             const r = std.c.realpath(p.ptr, buf) orelse continue;
             return std.mem.span(@as([*:0]u8, @ptrCast(r)));
         }
