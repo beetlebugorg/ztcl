@@ -16,12 +16,14 @@ command oo::define {
 
         `superclass`, `mixin`, `filter`, and `variable` are slots: objects of the class `oo::Slot`, such as `oo::define::superclass`. `superclass` and `mixin` replace their list, and `filter` and `variable` add to their list. The words `-append`, `-set`, and `-clear` before the values choose the change: `-append` adds the values at the end, `-set` replaces the list, and `-clear` empties it. A class of a script can have `oo::Slot` as its superclass, with the methods `Get` and `Set` of its own list.
 
+        In the 9.1 mode, `classmethod NAME ?ARGS BODY?` adds a method NAME to the class object itself, so `CLASS NAME` calls it. With no ARGS and BODY it only exports an existing method of the class object. `initialise SCRIPT` runs SCRIPT once, with the class as `self`, in the namespace of the class object. `initialize` is the same word with the other spelling. A slot also takes `-prepend`, `-remove`, and `-appendifnew` before its values. `method` takes `-export`, `-private`, or `-unexport` before its name.
+
         The examples of each page run in order in one interpreter.
     }
     returns {The result of the last definition word: an empty string for most words.}
-    names {oo::define::constructor oo::define::deletemethod oo::define::destructor oo::define::export oo::define::filter oo::define::forward oo::define::method oo::define::mixin oo::define::renamemethod oo::define::self oo::define::superclass oo::define::unexport oo::define::variable}
+    names {oo::define::classmethod oo::define::constructor oo::define::deletemethod oo::define::destructor oo::define::export oo::define::filter oo::define::forward oo::define::initialise oo::define::initialize oo::define::method oo::define::mixin oo::define::renamemethod oo::define::self oo::define::superclass oo::define::unexport oo::define::variable}
     see {oo::class oo::objdefine my next self}
-    difference {Tcl 9.1 has the definition words `private`, `classmethod`, `initialise`, and `definitionnamespace`, and the slot operations `-prepend` and `-remove`. ztcl has the words and the slot operations of Tcl 8.6 in each release.}
+    difference {Tcl 9.1 has the definition words `private`, `classmethod`, `initialise`, and `definitionnamespace`, and the slot operations `-prepend` and `-remove`. The 9.1 mode of ztcl, the default, has them, and `oo::define CLASS classmethod` and `initialise` work. The 8.6 mode has only the words and the slot operations of Tcl 8.6.}
     difference {The `-errorcode` of an unknown definition word is `TCL LOOKUP COMMAND`, with no name at its end.}
     example {
         oo::class create A
