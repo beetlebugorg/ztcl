@@ -435,8 +435,9 @@ fn interpRun(it: *Interp, op: u32, a: *const Arg, comptime H: type) Error!Value 
             try need(it, args, 1);
             const old = it.max_depth;
             const n = try it.int(args[0]);
-            if (n > 0) it.max_depth = @intCast(@min(n, 600));
-            return .{ .int = old };
+            // Tcl_SetRecursionLimit: any limit above 0, as in Tcl.
+            if (n > 0) it.max_depth = @intCast(n);
+            return .{ .int = @intCast(old) };
         },
         .active => return .{ .int = @intFromBool(it.active > 0 or it.depth > 0) },
         .exec_hook => {

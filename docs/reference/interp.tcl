@@ -27,8 +27,8 @@ command interp {
     example {interp eval $c {set secret 1}; info exists secret} 0 -note {The variables of a child are its own.}
     example {interp children} interp0
     example {interp cr box} box -note {A unique prefix of a subcommand is the subcommand.}
-    error {interp bogus} {bad option "bogus": must be alias, aliases, bgerror, cancel, children, create, debug, delete, eval, exists, expose, hide, hidden, issafe, invokehidden, limit, marktrusted, recursionlimit, slaves, or target} {TCL LOOKUP INDEX option bogus}
-    error {interp c} {ambiguous option "c": must be alias, aliases, bgerror, cancel, children, create, debug, delete, eval, exists, expose, hide, hidden, issafe, invokehidden, limit, marktrusted, recursionlimit, slaves, or target} {TCL LOOKUP INDEX option c} -note {The prefix c is the start of more than one subcommand.}
+    error {interp bogus} {bad option "bogus": must be alias, aliases, bgerror, cancel, children, create, debug, delete, eval, exists, expose, hide, hidden, issafe, invokehidden, limit, marktrusted, recursionlimit, share, slaves, target, or transfer} {TCL LOOKUP INDEX option bogus}
+    error {interp c} {ambiguous option "c": must be alias, aliases, bgerror, cancel, children, create, debug, delete, eval, exists, expose, hide, hidden, issafe, invokehidden, limit, marktrusted, recursionlimit, share, slaves, target, or transfer} {TCL LOOKUP INDEX option c} -note {The prefix c is the start of more than one subcommand.}
     error {interp} {wrong # args: should be "interp cmd ?arg ...?"} {TCL WRONGARGS}
 
     subcommand create {
@@ -567,9 +567,9 @@ command interp {
         synopsis {interp recursionlimit PATH ?LIMIT?}
         summary {Reads or sets the nesting limit of an interpreter.}
         description {
-            With no LIMIT, gives the nesting limit of the interpreter of PATH: the deepest nesting of calls of procs and of `eval`, `uplevel`, and the other commands that run a script. The default is 600. With LIMIT, sets it and gives it.
+            With no LIMIT, gives the nesting limit of the interpreter of PATH: the deepest nesting of calls of procs and of `eval`, `uplevel`, and the other commands that run a script, counted as Tcl counts them. The default is 1000, and a new child gets the limit of its parent. With LIMIT, sets it and gives it.
 
-            LIMIT is 1 or more, and at most the limit of the current interpreter, so a child never gets a deeper nesting than its parent. A script that goes past the limit stops with the error `too many nested evaluations (infinite loop?)`, and `catch` stops that error.
+            LIMIT is 1 or more. A script that goes past the limit stops with the error `too many nested evaluations (infinite loop?)`, and `catch` stops that error. A limit below the level of the `interp recursionlimit` command itself fails that command with `falling back due to new recursion limit`, and the new limit stays. The limits of the native stack and of the nesting of scripts stay under each limit: a deeper script stops with the same error before it can harm the host.
         }
         returns {The nesting limit.}
         see {{interp create} proc}
@@ -582,13 +582,12 @@ command interp {
             optional
             summary {The new nesting limit.}
         }
-        example {set c [interp create]; interp recursionlimit $c} 600
+        example {set c [interp create]; interp recursionlimit $c} 1000
         example {interp recursionlimit $c 20} 20
         example {interp eval $c {proc f {n} {f [incr n]}; catch {f 0} m; set m}} {too many nested evaluations (infinite loop?)}
         error {interp recursionlimit $c 0} {recursion limit must be > 0} {TCL OPERATION INTERP BADLIMIT}
         error {interp recursionlimit $c x} {expected integer but got "x"} {TCL VALUE NUMBER} -tcl 9.1
         error {interp recursionlimit $c x} {expected integer but got "x"} {TCL VALUE INTEGER} -tcl 8.6
-        error {interp recursionlimit $c 700} {the recursion limit of this interpreter is 600} NONE -note {A child cannot go deeper than its parent.}
         error {interp recursionlimit $c 5 6} {wrong # args: should be "interp recursionlimit path ?newlimit?"} {TCL WRONGARGS}
     }
 

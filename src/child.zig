@@ -45,7 +45,7 @@ fn carry(from: *Interp, to: *Interp, v: Value) Error!Value {
     return .{ .str = try to.alloc().dupe(u8, try from.str(v)) };
 }
 
-const Saved = struct { depth: u32, nest: u32, base: usize, native: usize, limit: usize, scope: u32, prev: ?*Interp, open: bool, mark: u64 };
+const Saved = struct { depth: u32, nest: u32, lev: u32, lev_base: u32, base: usize, native: usize, limit: usize, scope: u32, prev: ?*Interp, open: bool, mark: u64 };
 
 const ns = @import("ns.zig");
 const limit = @import("interplimit.zig");
@@ -65,7 +65,7 @@ pub fn enterOpen(from: *Interp, to: *Interp) Saved {
 
 fn enterWith(from: *Interp, to: *Interp, open: bool) Saved {
     const real = from.compute_limit + from.lim_hold;
-    const s: Saved = .{ .depth = to.depth, .nest = to.nest, .base = to.native_base, .native = to.max_native, .limit = to.mem_limit, .scope = to.gc_scope, .prev = to.lim_prev, .open = open, .mark = real };
+    const s: Saved = .{ .depth = to.depth, .nest = to.nest, .lev = to.lev, .lev_base = to.lev_base, .base = to.native_base, .native = to.max_native, .limit = to.mem_limit, .scope = to.gc_scope, .prev = to.lim_prev, .open = open, .mark = real };
     to.lim_prev = if (open) null else from;
     if (to.active == 0) {
         to.cmd_base = to.cmd_saved +| real;
@@ -77,6 +77,10 @@ fn enterWith(from: *Interp, to: *Interp, open: bool) Saved {
     if (to.meter != null) to.meter_mark = to.compute_limit;
     to.depth += from.depth;
     to.nest += from.nest + 1;
+    // The levels of the recursion limit count from here: a child has
+    // its own count, as in Tcl.
+    to.lev += from.lev;
+    to.lev_base = to.depth + to.lev;
     to.native_base = from.native_base;
     to.max_native = from.max_native;
     to.gc_scope = from.gc_scope;
@@ -94,6 +98,8 @@ pub fn leave(from: *Interp, to: *Interp, s: Saved) void {
     if (s.open) from.cmd_base -|= s.mark -| real;
     to.depth = s.depth;
     to.nest = s.nest;
+    to.lev = s.lev;
+    to.lev_base = s.lev_base;
     to.native_base = s.base;
     to.max_native = s.native;
     to.mem_limit = s.limit;
@@ -187,6 +193,8 @@ fn create(it: *Interp, name: []const u8, safe: bool, strict: bool, ver: interp.T
     // A safe interp has no standard channel: `interp share` gives one.
     if (child.is_safe) stdClosed(child);
     child.mem_limit = it.mem_limit;
+    // A child starts with the recursion limit of its parent, as in Tcl.
+    child.max_depth = it.max_depth;
     child.compute_limit = it.compute_limit;
     child.tensor_threads = it.tensor_threads;
     child.output = it.output;
@@ -1013,10 +1021,15 @@ fn common(it: *Interp, target: *Interp, sub: []const u8, args: []const Value, wh
                 n = @as(i32, @bitCast(@as(u32, @truncate(@as(u64, @bitCast(n))))));
             }
             if (n <= 0) return it.failCode("TCL OPERATION INTERP BADLIMIT", "recursion limit must be > 0", .{});
-            if (n > 600) return it.fail("the recursion limit of this interpreter is 600", .{});
+            // The limits of the native stack and of the nesting stay: a
+            // deeper script fails with the same error before it can
+            // crash the host.
             target.max_depth = @intCast(n);
+            // A limit below the level of this command fails it, as in
+            // Tcl; the new limit stays.
+            if (target == it and it.level() > target.max_depth) return it.fail("falling back due to new recursion limit", .{});
         }
-        return .{ .int = target.max_depth };
+        return .{ .int = @intCast(target.max_depth) };
     }
     if (eql(sub, "bgerror")) {
         if (args.len > 1) return usage(it, who, sub, "?cmdPrefix?");

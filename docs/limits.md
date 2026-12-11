@@ -56,7 +56,7 @@ The heap of an interpreter and its children never goes above twice the memory li
 - `ztcl`: `--mem BYTES` (default 2 GiB). Zig: `Interp.mem_limit`. JS: `memLimit`.
 - The process can hold up to 16 MiB more than the count of the heap. These are free pages of the heap that the interpreter keeps for its next pages, so a collection does not give them to the system and map them again. The count and the limit do not include them. Zig: `Interp.counter.spare.max` (0 gives each free page back at once).
 
-Nesting limits also protect the native stack: 600 levels of calls and 2000 levels of nested scripts.
+Nesting limits also protect the native stack: the recursion limit of Tcl, 1000 levels by default (`interp recursionlimit`), 2000 levels of nested scripts, and a limit of the native stack itself.
 
 ## Capabilities
 

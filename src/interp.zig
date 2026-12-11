@@ -1022,7 +1022,12 @@ pub const Interp = struct {
     /// not stop it. The end of the outer script of the interp clears it.
     cancel_unwinding: bool = false,
     depth: u32 = 0,
-    max_depth: u32 = 600,
+    max_depth: u64 = 1000,
+    /// The scripts that run now and that count as a level of the
+    /// recursion limit (`infoframe.countsLevel`), and the count of
+    /// `depth + lev` where the count of this interp starts.
+    lev: u32 = 0,
+    lev_base: u32 = 0,
     /// The nesting of scripts in scripts, and its limit.
     nest: u32 = 0,
     max_nest: u32 = 2000,
@@ -2919,6 +2924,11 @@ pub const Interp = struct {
             it.cancel_unwinding = false;
         };
         try it.checkNative();
+        const counted = infoframe.countsLevel(it, s);
+        if (counted) it.lev += 1;
+        defer if (counted) {
+            it.lev -= 1;
+        };
         var lv: Level = undefined;
         infoframe.enter(it, &lv, s);
         defer it.levels = lv.next;
@@ -3476,6 +3486,9 @@ pub const Interp = struct {
         switch (command.impl) {
             .native => |f| {
                 if (it.nest == 0) return it.hostNative(f, argv, c);
+                // Tcl checks the level only at a command that it does
+                // not compile into bytecode.
+                if (it.level() > it.max_depth and !tclCompiles(c)) return it.levelFail();
                 return f(it, argv, c);
             },
             .proc => |p| return it.callProcFast(p, argv, c),
@@ -3616,6 +3629,10 @@ pub const Interp = struct {
         if (it.nest >= it.max_nest) return it.fail("too many nested evaluations (infinite loop?)", .{});
         it.nest += 1;
         defer it.nest -= 1;
+        // A list that `eval` or `uplevel` runs is one level, as its
+        // script would be.
+        it.lev += 1;
+        defer it.lev -= 1;
         if (items.len == 0) return Value.empty;
         const mark_chunk = it.chunk;
         const mark_top = it.top;
@@ -3668,9 +3685,47 @@ pub const Interp = struct {
         it.levels = &f.lv;
     }
 
+    /// The level of the command that runs now, as Tcl counts the levels
+    /// for the recursion limit: each proc call, and each script of a
+    /// command that the compiler of Tcl does not put inline.
+    pub fn level(it: *const Interp) u32 {
+        return (it.depth + it.lev) -| it.lev_base;
+    }
+
+    /// The commands that the compiler of Tcl 8.6 puts into bytecode
+    /// when their name is a literal word (the compile procs of the
+    /// table of tclBasic.c).
+    const tcl_compiled = std.StaticStringMap(void).initComptime(.{
+        .{"append"},  .{"array"},    .{"break"},   .{"catch"},     .{"concat"},   .{"continue"},
+        .{"dict"},    .{"error"},    .{"expr"},    .{"for"},       .{"foreach"},  .{"format"},
+        .{"global"},  .{"if"},       .{"incr"},    .{"info"},      .{"join"},     .{"lappend"},
+        .{"lassign"}, .{"lindex"},   .{"linsert"}, .{"list"},      .{"llength"},  .{"lmap"},
+        .{"lrange"},  .{"lreplace"}, .{"lset"},    .{"namespace"}, .{"regexp"},   .{"regsub"},
+        .{"return"},  .{"set"},      .{"string"},  .{"subst"},     .{"switch"},   .{"tailcall"},
+        .{"throw"},   .{"try"},      .{"unset"},   .{"upvar"},     .{"variable"}, .{"while"},
+        .{"yield"},
+    });
+
+    /// True when Tcl compiles the call `c`: a literal name in
+    /// `tcl_compiled`.
+    fn tclCompiles(c: ?*Cmd) bool {
+        const cmd = c orelse return false;
+        if (cmd.words.len == 0 or cmd.words[0].kind != .lit or cmd.words[0].kind.lit != .str) return false;
+        const name = cmd.words[0].kind.lit.str;
+        return tcl_compiled.has(if (std.mem.startsWith(u8, name, "::")) name[2..] else name);
+    }
+
+    /// The error of a call above the recursion limit. Tcl checks the
+    /// level at each command that it does not compile, so a limit that
+    /// went down below the level stops the next such command.
+    pub noinline fn levelFail(it: *Interp) Error {
+        @branchHint(.cold);
+        return it.fail("too many nested evaluations (infinite loop?)", .{});
+    }
+
     /// A frame from the free list, with its own entries kept.
     inline fn takeFrame(it: *Interp, argv: []const Value) Error!*Frame {
-        if (it.depth >= it.max_depth) return it.fail("too many nested evaluations (infinite loop?)", .{});
+        if (it.level() > it.max_depth) return it.levelFail();
         it.depth += 1;
         const f = it.free_frames orelse try it.newFrame();
         it.free_frames = f.next_free;
