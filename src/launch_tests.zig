@@ -236,12 +236,13 @@ test "package dde: a server, a client of the allow list, a safe child, and the s
         }
     }.f;
     const C = tcl.interp.Capability;
+    try it.setTclVersion(.v9_1);
     // No command and no package without the capability.
     try it.allow(@backingInt(C.package) | @backingInt(C.interp));
     try std.testing.expectEqualStrings("1", try ev(&it, "catch {package require dde}"));
-    try std.testing.expectEqualStrings("package \"Dde\" isn't loaded statically", try ev(&it, "catch {load {} Dde} m; set m"));
+    try std.testing.expectEqualStrings("no library with prefix \"Dde\" is loaded statically", try ev(&it, "catch {load {} Dde} m; set m"));
     try it.allow(@backingInt(C.dde));
-    try std.testing.expectEqualStrings("1.4.4 {{{} Dde}} {}", try ev(&it, "list [package require dde] [info loaded {}] [info loaded {} Dde]"));
+    try std.testing.expectEqualStrings("1.5.0 {{{} Dde}} {}", try ev(&it, "list [package require dde] [info loaded {}] [info loaded {} Dde]"));
     const name = try std.fmt.allocPrint(std.testing.allocator, "ztcl-unit-{d}", .{std.os.windows.GetCurrentProcessId()});
     defer std.testing.allocator.free(name);
     try it.setVar("::n", .{ .str = name });

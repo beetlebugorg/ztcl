@@ -604,6 +604,7 @@ pub fn cmdLoad(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
             _ = try @import("child.zig").resolve(it, rest[2]);
         } else return it.failCode(try std.fmt.allocPrint(it.alloc(), "TCL LOOKUP INTERP {s}", .{try it.str(rest[2])}), "could not find interpreter \"{s}\"", .{try it.str(rest[2])});
     }
+    if (try loadStatic(it, file, name)) return Value.empty;
     if (it.tcl9()) {
         if (file.len == 0 and name.len == 0) return it.failCode("TCL OPERATION LOAD NOLIBRARY", "must specify either file name or prefix", .{});
         if (file.len == 0) return it.failCode("TCL OPERATION LOAD NOTSTATIC", "no library with prefix \"{s}\" is loaded statically", .{name});
@@ -611,7 +612,6 @@ pub fn cmdLoad(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
         return it.fail("couldn't load file \"{s}\": this ztcl has no loader of C packages", .{file});
     }
     if (file.len == 0 and name.len == 0) return it.failCode("TCL OPERATION LOAD NOLIBRARY", "must specify either file name or package name", .{});
-    if (try loadStatic(it, file, name)) return Value.empty;
     if (file.len == 0) return it.failCode("TCL OPERATION LOAD NOTSTATIC", "package \"{s}\" isn't loaded statically", .{name});
     if (name.len == 0 and guessName(file).len == 0) return it.failCode("TCL OPERATION LOAD WHATPACKAGE", "couldn't figure out package name for {s}", .{file});
     return it.fail("couldn't load file \"{s}\": this ztcl has no loader of C packages", .{file});

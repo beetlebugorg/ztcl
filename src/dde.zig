@@ -1,6 +1,6 @@
-//! The `dde` command of Tcl, the package `dde` 1.4.4 (capability `dde`),
-//! on Windows: Dynamic Data Exchange with the other programs of the
-//! desktop.
+//! The `dde` command of Tcl, the package `dde` 1.5.0 of Tcl 9 and 1.4.4
+//! of Tcl 8.6 (capability `dde`), on Windows: Dynamic Data Exchange with
+//! the other programs of the desktop.
 //!
 //!     dde servername ?-force? ?-handler proc? ?--? ?topic?
 //!     dde execute ?-async? ?-binary? service topic data
@@ -41,7 +41,10 @@ const Value = value.Value;
 const Error = interp.Error;
 
 pub const supported = builtin.os.tag == .windows;
-pub const version = "1.4.4";
+/// The version of the package: 1.4.4 of Tcl 8.6, and 1.5.0 of Tcl 9.
+pub fn version(it: *const Interp) []const u8 {
+    return if (it.tcl9()) "1.5.0" else "1.4.4";
+}
 /// The interval of the poll of the event loop while DDE is active.
 pub const poll_us: i64 = 10_000;
 
@@ -513,7 +516,8 @@ pub fn install(it: *Interp) Error!void {
         try it.hidden.put(a, "dde", c);
     } else try it.register("dde", cmdDde);
     it.dde_loaded = true;
-    _ = it.eval("package provide dde " ++ version) catch {};
+    const script = try std.fmt.allocPrint(it.alloc(), "package provide dde {s}", .{version(it)});
+    _ = it.eval(script) catch {};
 }
 
 fn allowed(it: *Interp, svc: []const u8) bool {

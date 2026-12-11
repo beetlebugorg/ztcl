@@ -33,6 +33,9 @@ pub const table = [_]Lib{
     .{ .name = "safe", .version = "0.10", .script = @embedFile("lib/safe.tcl") },
     .{ .name = "platform", .version = "1.0.19", .script = @embedFile("lib/platform.tcl") },
     .{ .name = "tls", .version = "1.7.22", .script = @embedFile("lib/tls.tcl") },
+    // `load {} Dde` of `dde.zig`, on Windows with the capability `dde`.
+    .{ .name = "dde", .version = "1.4.4", .script = @embedFile("lib/dde.tcl"), .mode = .tcl8 },
+    .{ .name = "dde", .version = "1.5.0", .script = @embedFile("lib/dde.tcl"), .mode = .tcl9 },
     .{ .name = "registry", .version = "1.3.5", .script = @embedFile("lib/registry.tcl") },
     .{ .name = "ztcl::websocket", .version = "1.0", .script = @embedFile("lib/websocket.tcl") },
     .{ .name = "ztcl::cdp", .version = "1.0", .script = @embedFile("lib/cdp.tcl") },
