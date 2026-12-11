@@ -27,6 +27,7 @@ const abi = @import("abi.zig");
 const builtin = @import("builtin");
 const obj = @import("obj.zig");
 const convert9 = @import("convert9.zig");
+const ucd = @import("../ucd.zig");
 
 const Obj = obj.Obj;
 const Interp = obj.Interp;
@@ -278,21 +279,6 @@ fn whole(s: []const u8) ?usize {
     return n;
 }
 
-fn putCp(buf: *[4]u8, cp: u21) usize {
-    if (cp == 0) {
-        buf[0] = 0xC0;
-        buf[1] = 0x80;
-        return 2;
-    }
-    return std.unicode.utf8Encode(cp, buf) catch blk: {
-        // A surrogate: the three bytes of its value.
-        buf[0] = @intCast(0xE0 | (cp >> 12));
-        buf[1] = @intCast(0x80 | ((cp >> 6) & 0x3F));
-        buf[2] = @intCast(0x80 | (cp & 0x3F));
-        break :blk 3;
-    };
-}
-
 fn decodeCp(s: []const u8, n: usize) u21 {
     if (n == 1) return s[0];
     var cp: u21 = s[0] & (@as(u8, 0x7F) >> @intCast(n));
@@ -311,13 +297,13 @@ fn toUtf(e: *Enc, src: []const u8, flags: c_int, dst: []u8, max_chars: usize) Go
         const rest = src[g.read..];
         switch (e.kind) {
             .identity => out = rest[0..1],
-            .latin1 => out = buf[0..putCp(&buf, rest[0])],
+            .latin1 => out = buf[0..ucd.encodeTcl(rest[0], &buf)],
             .ascii => {
                 if (rest[0] >= 0x80 and flags & STOPONERROR != 0) {
                     g.rc = SYNTAX;
                     break;
                 }
-                out = buf[0..putCp(&buf, if (rest[0] < 0x80) rest[0] else '?')];
+                out = buf[0..ucd.encodeTcl(if (rest[0] < 0x80) rest[0] else '?', &buf)];
             },
             .utf8 => {
                 const n0 = whole(rest);
@@ -331,9 +317,9 @@ fn toUtf(e: *Enc, src: []const u8, flags: c_int, dst: []u8, max_chars: usize) Go
                         g.rc = SYNTAX;
                         break;
                     }
-                    out = buf[0..putCp(&buf, rest[0])];
+                    out = buf[0..ucd.encodeTcl(rest[0], &buf)];
                 } else if (n == 1 and rest[0] == 0) {
-                    out = buf[0..putCp(&buf, 0)];
+                    out = buf[0..ucd.encodeTcl(0, &buf)];
                 } else {
                     out = rest[0..n];
                     used = n;
@@ -355,7 +341,7 @@ fn toUtf(e: *Enc, src: []const u8, flags: c_int, dst: []u8, max_chars: usize) Go
                         used = 4;
                     }
                 }
-                out = buf[0..putCp(&buf, cp)];
+                out = buf[0..ucd.encodeTcl(cp, &buf)];
             },
             .package, .ztcl => unreachable,
         }

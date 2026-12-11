@@ -3,7 +3,8 @@
 #
 # Writes the coverage table of the stubs tables into docs/dev/cext.md,
 # between the lines <!-- coverage --> and <!-- /coverage -->. A slot is
-# done in a path when a group file of the path has a pub fn of its name:
+# done in a path when a group file of the path has a pub fn of its name,
+# or a pub const of its name from the adapter `wrap.tclSlot`:
 # the groups of src/cext/stubs.zig (native) and of
 # src/cext/wasm_stubs.zig (WebAssembly).
 #
@@ -31,8 +32,8 @@ proc path_done {name} {
     if {[string first @This() $groups] >= 0} {lappend files $name}
     set out {}
     foreach f $files {
-        foreach {- n} [regexp -all -inline {pub fn (\w+)\(} [slurp [file join $src $f]]] {
-            dict set out $n 1
+        foreach {- n c} [regexp -all -inline {pub (?:fn (\w+)\(|const (\w+) = wrap\.tclSlot)} [slurp [file join $src $f]]] {
+            dict set out $n$c 1
         }
     }
     return $out

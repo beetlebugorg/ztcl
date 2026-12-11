@@ -179,7 +179,7 @@ Step 1 (ztcl#2294) has the first form of the adapter. The names in the code:
 
 The adapter cannot yet do these:
 
-- An argument of text (`const char *`, or a pointer and a length), an enum, a struct, a callback, or `*Interp`.
+- An argument of a struct, a callback, or `*Interp`. (Part 1 of step 2 adds text and enums.)
 - A slot with a different form, such as `Tcl_GetBoolFromObj` with its flags and its variable of one, two, or four bytes, and `Tcl_GetLongFromObj`, whose `long` has the size of the platform. These stay written by hand and call the core functions.
 - The C types from the letters of the slot. The adapter makes the C types from the core types and checks them against the letters. `requireSizes` of `src/cext/abi.zig` still checks the slots that are written by hand.
 - A form of `Message` with an argument other than the text of the first object.
@@ -189,6 +189,27 @@ The cost of step 1 at the level 9.1:
 - The size of `libtcl9.1.so` (ReleaseFast) went from 68,231,896 to 68,300,504 bytes: +0.10%.
 - The time of a Debug build with `-Dcext=true` and a new local cache has no clean measure yet. On the shared host, two pairs of builds gave 100 s before and 110 s after, then 159 s before and 293 s after. The load of other builds changes the time more than the change does. The adapter makes five small functions, so a measure on a quiet host is the next check.
 - Lines: the existing files lost 375 lines and got 61. The new files have 514 lines: `scalar.zig` 308 (with 52 lines of tests), `wrap.zig` 147, `model.zig` 21, `cext/model.zig` 38.
+
+### The result of step 2, part 1
+
+The first PR of step 2 (ztcl#2294) gives `tclSlot` more forms, and moves the copies of core rules out of `src/cext/`:
+
+- A core function with no error gives a slot with no interp, whose C result is the result of the function, such as `int Tcl_UniCharIsAlpha(int ch)`.
+- A `[]const u8` argument is a `const char *`. With the option `len`, it is a pointer and a `Tcl_Size`, and -1 is the text up to the NUL byte.
+- A `u21` is a character: an `int` argument, and a `Tcl_UniChar` result. Tcl 8.6 keeps 16 bits. Tcl 9 gives U+FFFD for an `int` that is no code point.
+- An enum is an `int`. The enum is `enum(c_int)` with `_`, so each `int` is a value of the enum.
+- The adapter takes up to four C arguments, and the message of an error gets the text of the first argument, an object or text.
+
+The slots that are now plain wrappers: the 11 character classes and the 3 case maps of `Tcl_UniChar*` on `ucd.zig`, `Tcl_StringMatch` and `Tcl_StringCaseMatch` on the glob match of `string match`, and `Tcl_NumUtfChars`. `ucd.zig` has the one encoder of UTF-8 (`encode`) and of the modified UTF-8 of Tcl (`encodeTcl`, U+0000 as C0 80). `strings.zig`, `convert9.zig`, `encoding.zig`, and `enc.zig` each had a copy. The decoder of `strings.zig` uses `ucd.next`, and the decoder of `convert9.zig` uses the decoders of the standard library. `tools/cext/coverage.tcl` counts a slot of `tclSlot` as done.
+
+Two rules stay in `src/cext/` because the core has no such rule. The decoder of the 8.6 conversions of `encoding.zig` takes a lead byte and its trail bytes with no check of the value, as Tcl 8.6 does. `obj.charCount` counts each byte that starts no whole sequence as one character, and the core counts each byte that is no trail byte.
+
+At the levels 9.0 and 9.1, the case maps of a character above U+FFFF now give the whole code point, as in Tcl 9. Before, they gave the low 16 bits.
+
+The cost, at the level 9.1, measured on the shared host with a new local cache for each build (`ZIG_LOCAL_CACHE_DIR`), one build at a time through the build slots, and the load average of the host beside each time:
+
+- The size of `libtcl9.1.so` (ReleaseFast) went from 68,425,736 to 68,418,728 bytes: -0.01%.
+- A Debug build with `-Dcext=true` took 66 s before (load 12.3) and 96 s after (load 13.5). The ReleaseFast build of `libztcl` took 819 s before (load 13.2) and 1,150 s after (load 18.2). The load of the other builds on the host changes the time more than the change does, so these times give no clean measure.
 
 ### Worked example 2: `pack` in ztk with no Tcl words
 

@@ -91,7 +91,7 @@ fn classHas(cl: Class, c: u21) bool {
         .lower => ucd.isLower(c),
         .digit => ucd.isDigit(c),
         .xdigit => c < 128 and std.ascii.isHex(@intCast(c)),
-        .alnum => ucd.isAlpha(c) or ucd.isDigit(c),
+        .alnum => ucd.isAlnum(c),
         .print => ucd.isPrint(c),
         .blank => c == ' ' or c == '\t' or c == 0xA0 or c == 0x3000 or (c >= 0x2000 and c <= 0x200A),
         .space => ucd.isSpace(c),

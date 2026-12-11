@@ -36,6 +36,7 @@
 const std = @import("std");
 const enc = @import("../enc.zig");
 const encuni = @import("../encuni.zig");
+const ucd = @import("../ucd.zig");
 const Interp = @import("../interp.zig").Interp;
 
 pub const START: c_int = 0x01;
@@ -144,69 +145,16 @@ const Step = union(enum) {
     bad: struct { len: usize, tcl8: ?u21 },
 };
 
-/// Appends the modified UTF-8 of `cp` to `buf`: U+0000 is C0 80, and a
-/// surrogate half has its three-byte form.
-fn internal(cp: u21, buf: *[4]u8) []const u8 {
-    if (cp == 0) {
-        buf[0] = 0xC0;
-        buf[1] = 0x80;
-        return buf[0..2];
-    }
-    return buf[0..utf8(cp, buf)];
-}
-
-fn utf8(cp: u21, buf: *[4]u8) usize {
-    if (cp < 0x80) {
-        buf[0] = @intCast(cp);
-        return 1;
-    }
-    if (cp < 0x800) {
-        buf[0] = @intCast(0xC0 | (cp >> 6));
-        buf[1] = @intCast(0x80 | (cp & 0x3F));
-        return 2;
-    }
-    if (cp < 0x10000) {
-        buf[0] = @intCast(0xE0 | (cp >> 12));
-        buf[1] = @intCast(0x80 | ((cp >> 6) & 0x3F));
-        buf[2] = @intCast(0x80 | (cp & 0x3F));
-        return 3;
-    }
-    buf[0] = @intCast(0xF0 | (cp >> 18));
-    buf[1] = @intCast(0x80 | ((cp >> 12) & 0x3F));
-    buf[2] = @intCast(0x80 | ((cp >> 6) & 0x3F));
-    buf[3] = @intCast(0x80 | (cp & 0x3F));
-    return 4;
-}
-
-/// The length of the UTF-8 form that the byte `b` starts, or 0.
-fn seqLen(b: u8) usize {
-    return if (b < 0x80) 1 else if (b & 0xE0 == 0xC0) 2 else if (b & 0xF0 == 0xE0) 3 else if (b & 0xF8 == 0xF0) 4 else 0;
-}
-
 /// A UTF-8 form at the start of `s`: its code point and length, null for
 /// bytes that are not a form, or `more` for the start of a form that
 /// `s` cuts. `surrogates` takes the three-byte forms of surrogate halves.
 const Utf8 = union(enum) { char: struct { cp: u21, len: usize }, more, none };
 
 fn utf8At(s: []const u8, surrogates: bool) Utf8 {
-    const n = seqLen(s[0]);
-    if (n == 0) return .none;
-    if (n == 1) return .{ .char = .{ .cp = s[0], .len = 1 } };
-    var cp: u21 = @as(u21, s[0]) & (@as(u21, 0x7F) >> @intCast(n));
-    var k: usize = 1;
-    while (k < n) : (k += 1) {
-        if (k >= s.len) return .more;
-        if (s[k] & 0xC0 != 0x80) return .none;
-        cp = (cp << 6) | (s[k] & 0x3F);
-    }
-    // Overlong forms, code points above U+10FFFF, and surrogate halves.
-    const min: u21 = switch (n) {
-        2 => 0x80,
-        3 => 0x800,
-        else => 0x10000,
-    };
-    if (cp < min or cp > 0x10FFFF) return .none;
-    if (!surrogates and cp >= 0xD800 and cp < 0xE000) return .none;
+    const n = std.unicode.utf8ByteSequenceLength(s[0]) catch return .none;
+    for (s[1..@min(n, s.len)]) |b| if (b & 0xC0 != 0x80) return .none;
+    if (n > s.len) return .more;
+    const cp = (if (surrogates) std.unicode.wtf8Decode(s[0..n]) else std.unicode.utf8Decode(s[0..n])) catch return .none;
     return .{ .char = .{ .cp = cp, .len = n } };
 }
 
@@ -345,7 +293,7 @@ pub fn toUtf(k: Kind, src: []const u8, flags: c_int, state: ?*usize, dst: []u8, 
                 continue;
             },
             .char => |c| {
-                out = internal(c.cp, &buf);
+                out = buf[0..ucd.encodeTcl(c.cp, &buf)];
                 used = c.len;
             },
             .pending => |cp| {
@@ -356,7 +304,7 @@ pub fn toUtf(k: Kind, src: []const u8, flags: c_int, state: ?*usize, dst: []u8, 
                     g.rc = SYNTAX;
                     break;
                 }
-                out = internal(if (profile == .tcl8) cp else 0xFFFD, &buf);
+                out = buf[0..ucd.encodeTcl(if (profile == .tcl8) cp else 0xFFFD, &buf)];
                 used = 3;
             },
             .more => {
@@ -368,7 +316,7 @@ pub fn toUtf(k: Kind, src: []const u8, flags: c_int, state: ?*usize, dst: []u8, 
                     g.rc = SYNTAX;
                     break;
                 }
-                out = internal(if (profile == .tcl8) tcl8Of(k, rest[0]) else 0xFFFD, &buf);
+                out = buf[0..ucd.encodeTcl(if (profile == .tcl8) tcl8Of(k, rest[0]) else 0xFFFD, &buf)];
                 used = moreLen(k, rest);
             },
             .bad => |b| {
@@ -376,7 +324,7 @@ pub fn toUtf(k: Kind, src: []const u8, flags: c_int, state: ?*usize, dst: []u8, 
                     g.rc = SYNTAX;
                     break;
                 }
-                out = internal(if (profile == .tcl8) (b.tcl8 orelse 0xFFFD) else 0xFFFD, &buf);
+                out = buf[0..ucd.encodeTcl(if (profile == .tcl8) (b.tcl8 orelse 0xFFFD) else 0xFFFD, &buf)];
                 used = b.len;
             },
         }
@@ -495,7 +443,7 @@ fn encodeChar(k: Kind, st: *enc.State, cp: u21, profile: Profile, buf: *[16]u8) 
     switch (k) {
         .utf8 => {
             var b: [4]u8 = undefined;
-            const n = utf8(cp, &b);
+            const n = ucd.encode(cp, &b);
             @memcpy(buf[0..n], b[0..n]);
             return buf[0..n];
         },
@@ -535,16 +483,16 @@ fn encodeChar(k: Kind, st: *enc.State, cp: u21, profile: Profile, buf: *[16]u8) 
                 var b: [4]u8 = undefined;
                 if (cp > 0xFFFF) {
                     const v = cp - 0x10000;
-                    _ = utf8(@intCast(0xD800 + (v >> 10)), &b);
+                    _ = ucd.encode(@intCast(0xD800 + (v >> 10)), &b);
                     @memcpy(buf[0..3], b[0..3]);
-                    _ = utf8(@intCast(0xDC00 + (v & 0x3FF)), &b);
+                    _ = ucd.encode(@intCast(0xDC00 + (v & 0x3FF)), &b);
                     @memcpy(buf[3..6], b[0..3]);
                     return buf[0..6];
                 }
                 const n = if (cp == 0) blk: {
                     buf[0] = 0;
                     break :blk 1;
-                } else utf8(cp, &b);
+                } else ucd.encode(cp, &b);
                 if (cp != 0) @memcpy(buf[0..n], b[0..n]);
                 return buf[0..n];
             },
