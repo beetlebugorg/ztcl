@@ -57,10 +57,11 @@ A row above the chart gives the pass rate of the tests that apply. Another site,
 | `page` | The link of "Where the bugs are", relative to the page of the chart. |
 | `results` | Each result, in the order of the bar and the legend. `key` is a word for the CSS class `cc-KEY`. `group` is `pass`, `open` (applies and does not pass), or `na` (does not apply). |
 | `areas` | Each area, with the most open tests first. `open` is the sum of `counts`. The chart shows the first 5 areas with open tests. |
+| `also` | The other suites, such as Tcl 9.1.0, each with `suite`, `files`, `total`, `applicable`, and `pass`. The chart has one more row of the pass rate for each. The pass rate of each suite is `pass` divided by `applicable`. |
 
 ## The markup
 
-`tools/dev/suite/chart.tcl` replaces the lines between `<!-- compat-chart:start -->` and `<!-- compat-chart:end -->`. Put the markers in the `<tbody>` of a `table.spec`. The script writes two rows:
+`tools/dev/suite/chart.tcl` replaces the lines between `<!-- compat-chart:start -->` and `<!-- compat-chart:end -->`. Put the markers in the `<tbody>` of a `table.spec`. The script writes a row of the pass rate for the suite and for each suite of `also`, then the row of the chart:
 
 ```html
 <tr><td class="val"><b>95.9 %</b><span class="meter"><i style="width:95.9%"></i></span></td>

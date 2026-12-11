@@ -12,7 +12,12 @@
 # The width of each segment of the bar is its share of all tests. The
 # classes and the data-group attributes select the colors in site.css. The
 # bar has an aria-label with each count, and the legend shows the same
-# counts as text. docs/dev/compat-chart.md has the shape of the data.
+# counts as text. docs/dev/compat-chart.md has the shape of the data. Each
+# suite of the key `also` of the data gets one more row with its pass rate.
+#
+# dev::pages::rates writes the pass rates of the suites into the sentence
+# of README.md, docs/faq.md, and docs/language.md that gives them, and
+# into the lede of docs/site/index.html.
 
 namespace eval dev::pages {
     variable chartAreas 5
@@ -30,14 +35,15 @@ proc dev::pages::chartRows {d} {
     set app [dict get $d applicable]
     set passed [dict get $d pass]
     set na [expr {$total - $app}]
-    set rate [expr {$app ? 100.0 * $passed / $app : 0.0}]
     set res [dict get $d results]
     set say [join [lmap r $res {string cat [dict get $r label] ": " [commas [dict get $r count]]}] "; "]
-    set r1 [format %.1f $rate]
-    set out [list \
-        "<tr><td class=\"val\"><b>$r1 %</b><span class=\"meter\"><i style=\"width:$r1%\"></i></span></td><td class=\"what\">Pass rate of the [commas $app] tests that apply<small>[commas $passed] of all [commas $total] tests of the [esc [dict get $d suite]] suite pass. [commas $na] tests do not apply.</small></td></tr>" \
+    set out {}
+    foreach s [concat [list $d] [get $d also {}]] {
+        lappend out [rateRow $s]
+    }
+    lappend out \
         {<tr><td colspan="2" class="cchart-cell"><div class="cchart">} \
-        "<p class=\"cchart-cap\">All [commas $total] tests</p>"]
+        "<p class=\"cchart-cap\">All [commas $total] tests of the [esc [dict get $d suite]] suite</p>"
     set segs ""
     foreach r $res {
         if {[dict get $r count]} {
@@ -65,6 +71,51 @@ proc dev::pages::chartRows {d} {
     lappend out "<p class=\"cchart-more\"><a href=\"[esc [dict get $d page]]\">Where the bugs are</a>: each area and each file</p>"
     lappend out "</div></td></tr>"
     join $out \n
+}
+
+# The row of the pass rate of a suite: a dict with suite, total,
+# applicable, and pass.
+proc dev::pages::rateRow {s} {
+    set total [dict get $s total]
+    set app [dict get $s applicable]
+    set passed [dict get $s pass]
+    set r1 [format %.1f [expr {$app ? 100.0 * $passed / $app : 0.0}]]
+    return "<tr><td class=\"val\"><b>$r1 %</b><span class=\"meter\"><i style=\"width:$r1%\"></i></span></td><td class=\"what\">Pass rate of the [commas $app] tests of the [esc [dict get $s suite]] suite that apply<small>[commas $passed] of all [commas $total] tests pass. [commas [expr {$total - $app}]] tests do not apply.</small></td></tr>"
+}
+
+# The text "P of the A tests of the SUITE suite that apply to it (R %)".
+proc dev::pages::rateText {s} {
+    set app [dict get $s applicable]
+    set passed [dict get $s pass]
+    return "[commas $passed] of the [commas $app] tests of the [dict get $s suite] suite that apply to it ([format %.1f [expr {$app ? 100.0 * $passed / $app : 0.0}]] %)"
+}
+
+# Writes the pass rates of the data d into the sentence of each page that
+# gives them. A page without the sentence is an error.
+proc dev::pages::rates {d} {
+    set one {[\d,]+ of the [\d,]+ tests of the Tcl [\d.]+ suite that apply to it \([\d.]+ %\)}
+    set rx "${one}(?:, and ${one})*"
+    set text [join [lmap s [concat [list $d] [get $d also {}]] {rateText $s}] ", and "]
+    foreach page {README.md docs/faq.md docs/language.md} {
+        set path [dev::path {*}[file split $page]]
+        set old [dev::read $path]
+        if {![regsub -- $rx $old [string map {\\ \\\\ & \\&} $text] new]} {
+            dev::fail "$page: no sentence with the pass rate"
+        }
+        if {$new ne $old} {dev::write $path $new}
+    }
+    # The lede of the home page gives the pass count and the pass rate of
+    # each suite.
+    set also [get $d also {}]
+    if {[llength $also] == 1} {
+        set s9 [lindex $also 0]
+        set path [dev::path docs site index.html]
+        set old [dev::read $path]
+        set rx {[\d,]+ tests of the Tcl 8\.6\.16 suite (?:\([\d.]+ %\) )?and [\d,]+ tests of the Tcl 9\.1\.0 (?:core files|suite)(?: \([\d.]+ %\))? pass}
+        set text "[commas [dict get $d pass]] tests of the [dict get $d suite] suite ([format %.1f [expr {100.0 * [dict get $d pass] / [dict get $d applicable]}]] %) and [commas [dict get $s9 pass]] tests of the [dict get $s9 suite] suite ([format %.1f [expr {100.0 * [dict get $s9 pass] / [dict get $s9 applicable]}]] %) pass"
+        if {![regsub -- $rx $old $text new]} {dev::fail "docs/site/index.html: no lede with the pass counts"}
+        if {$new ne $old} {dev::write $path $new}
+    }
 }
 
 # Writes the chart of the data d into the page.
