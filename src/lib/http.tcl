@@ -718,6 +718,12 @@ proc http::Body {token} {
             set state(binary) 1
         }
     }
+    # The bytes of a binary body go to -channel with no change of line
+    # ends or encoding: on Windows a file writes crlf by default
+    # (http-4.6).
+    if {$state(binary) && [info exists state(-channel)]} {
+        fconfigure $state(-channel) -translation binary
+    }
     set code [ncode $token]
     if {$state(method) eq "HEAD" || $code in {204 304}} {
         Done $token
