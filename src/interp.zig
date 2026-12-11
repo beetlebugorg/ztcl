@@ -3905,7 +3905,8 @@ pub const Interp = struct {
         return it.procTail(it.runProc(p, argv, argv[1..], null, site, null), site);
     }
 
-    /// Runs pending tail calls in a loop, in the frame of the caller.
+    /// Runs pending tail calls in a loop, in the frame of the caller
+    /// (`TclNRTailcallEval` of generic/tclBasic.c).
     /// `site` is the command of the call of the proc that ran `tailcall`:
     /// the levels of `info frame` of the new command start there.
     noinline fn runTail(it: *Interp, site: ?*const Cmd) Error!Value {
@@ -3930,7 +3931,11 @@ pub const Interp = struct {
                     // its own full name.
                     const full = try it.alloc().dupe(Value, words);
                     it.setNs("");
-                    if (it.findCommand(try it.str(words[0])) == null) full[0] = it.tail_name;
+                    const given = try it.str(words[0]);
+                    if (it.findCommand(given) == null) {
+                        it.setNs(space);
+                        if (it.commandKey(given)) |key| full[0] = .{ .str = try std.fmt.allocPrint(it.alloc(), "::{s}", .{key}) };
+                    }
                     it.setNs(home);
                     it.next_site = site;
                     break :native it.call(command, full, null);
@@ -3939,7 +3944,9 @@ pub const Interp = struct {
             if (it.tail_words != null) {
                 if (r) |_| continue else |_| it.tail_words = null;
             }
-            return r;
+            // The error trace names the command of the tail call, as Tcl
+            // evaluates it in the frame of the caller.
+            if (r) |_| return r else |e| return it.noteWords(words, e);
         }
     }
 
