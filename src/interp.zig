@@ -1125,6 +1125,8 @@ pub const Interp = struct {
     /// The running coroutine, the count of live ones, and free stacks.
     coro: ?*coro.Coro = null,
     coro_count: u32 = 0,
+    /// The count of `zlib stream` commands made in this interpreter: it names them.
+    zlib_streams: u32 = 0,
     /// For each deleted namespace, the count of `namespace delete` at its
     /// last delete. `yieldto` in a namespace deleted after the start of
     /// its coroutine is an error, as in Tcl, even when a new namespace of

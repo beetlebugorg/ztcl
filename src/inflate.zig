@@ -17,7 +17,8 @@
 
 const std = @import("std");
 
-pub const Error = error{ BadData, TooLong };
+/// `Truncated`: the input ended inside the data, so more input may finish it.
+pub const Error = error{ BadData, TooLong, Truncated };
 
 const max_bits = 15;
 
@@ -38,7 +39,7 @@ const State = struct {
         var val: u32 = s.bitbuf;
         var cnt: u32 = s.bitcnt;
         while (cnt < need) {
-            if (s.pos >= s.in.len) return error.BadData;
+            if (s.pos >= s.in.len) return error.Truncated;
             val |= @as(u32, s.in[s.pos]) << @intCast(cnt);
             s.pos += 1;
             cnt += 8;
@@ -129,12 +130,12 @@ fn codes(s: *State, lencode: *const Huffman, distcode: *const Huffman) Error!voi
 fn stored(s: *State) Error!void {
     s.bitbuf = 0;
     s.bitcnt = 0;
-    if (s.in.len - s.pos < 4) return error.BadData;
+    if (s.in.len - s.pos < 4) return error.Truncated;
     const len = std.mem.readInt(u16, s.in[s.pos..][0..2], .little);
     const nlen = std.mem.readInt(u16, s.in[s.pos + 2 ..][0..2], .little);
     if (len != ~nlen) return error.BadData;
     s.pos += 4;
-    if (s.in.len - s.pos < len) return error.BadData;
+    if (s.in.len - s.pos < len) return error.Truncated;
     if (s.out.len - s.n < len) return error.TooLong;
     @memcpy(s.out[s.n..][0..len], s.in[s.pos..][0..len]);
     s.pos += len;
@@ -250,7 +251,10 @@ test "inflate: a stored block and bad input" {
     try std.testing.expectEqualStrings("abc", out[0..3]);
     try std.testing.expectError(error.BadData, inflate(&out, &.{ 1, 3, 0, 0xfc, 0xfe, 'a', 'b', 'c' }));
     try std.testing.expectError(error.BadData, inflate(&out, &.{0x07}));
-    try std.testing.expectError(error.BadData, inflate(&out, &.{}));
+    try std.testing.expectError(error.Truncated, inflate(&out, &.{0x00}));
+    try std.testing.expectError(error.Truncated, inflate(&out, &.{}));
+    // A cut stored block is truncated, a bad length is not.
+    try std.testing.expectError(error.Truncated, inflate(&out, &.{ 1, 3, 0, 0xfc, 0xff, 'a' }));
     // Random input gives an error or output, and never a crash.
     var prng = std.Random.DefaultPrng.init(40);
     var in: [64]u8 = undefined;
