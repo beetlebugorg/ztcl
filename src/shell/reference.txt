@@ -1225,6 +1225,9 @@ sub: interp bgerror PATH ?PREFIX? | Reads or sets the handler of background erro
 sub: interp debug PATH ?-frame ?BOOL?? | Reads or turns on the debug flag of frames of an interpreter.
 sub: interp recursionlimit PATH ?LIMIT? | Reads or sets the nesting limit of an interpreter.
 sub: interp target PATH ALIAS | Gives the interpreter of the target of an alias.
+== load
+syn: load ?-global? ?-lazy? ?--? FILE ?PACKAGE? ?INTERP?
+does: Loads a C package into an interpreter, in a build with the loader of C packages.
 == package
 syn: package SUBCOMMAND ?ARG ...?
 does: Loads packages by name and version, and compares version numbers.

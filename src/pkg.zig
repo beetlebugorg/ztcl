@@ -567,6 +567,50 @@ test "hintTk names ztk for a missing package Tk" {
     try std.testing.expect(hintTk("can't find package http") == null);
 }
 
+/// `load ?-global? ?-lazy? ?--? fileName ?packageName? ?interp?` of an
+/// interpreter with no loader of C packages (a build with no `-Dcext`,
+/// or no capability `cext`). It checks its words as Tcl does: options
+/// come only before the last word, as in Tcl_LoadObjCmd. No package is
+/// static, so a load by name fails, and a load of a file fails with the
+/// reason. The loader of `cext/cext.zig` takes the place of this command.
+pub fn cmdLoad(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
+    const usage = "load ?-global? ?-lazy? ?--? fileName ?packageName? ?interp?";
+    var i: usize = 1;
+    while (i + 1 < argv.len) : (i += 1) {
+        const s = try it.str(argv[i]);
+        if (s.len == 0 or s[0] != '-') break;
+        if (eql(s, "--")) {
+            i += 1;
+            break;
+        }
+        if (!eql(s, "-global") and !eql(s, "-lazy")) return it.failCode(try std.fmt.allocPrint(it.alloc(), "TCL LOOKUP INDEX option {s}", .{s}), "bad option \"{s}\": must be -global, -lazy, or --", .{s});
+    }
+    const rest = argv[i..];
+    if (rest.len < 1 or rest.len > 3) return it.wrongArgs(usage);
+    const file = try it.str(rest[0]);
+    const name = if (rest.len >= 2) try it.str(rest[1]) else "";
+    if (rest.len == 3 and (try it.str(rest[2])).len != 0) {
+        if (comptime @import("features.zig").on("interp")) {
+            _ = try @import("child.zig").resolve(it, rest[2]);
+        } else return it.failCode(try std.fmt.allocPrint(it.alloc(), "TCL LOOKUP INTERP {s}", .{try it.str(rest[2])}), "could not find interpreter \"{s}\"", .{try it.str(rest[2])});
+    }
+    if (file.len == 0 and name.len == 0) return it.failCode("TCL OPERATION LOAD NOLIBRARY", "must specify either file name or package name", .{});
+    if (file.len == 0) return it.failCode("TCL OPERATION LOAD NOTSTATIC", "package \"{s}\" isn't loaded statically", .{name});
+    if (name.len == 0 and guessName(file).len == 0) return it.failCode("TCL OPERATION LOAD WHATPACKAGE", "couldn't figure out package name for {s}", .{file});
+    return it.fail("couldn't load file \"{s}\": this ztcl has no loader of C packages", .{file});
+}
+
+/// The name of the package of a file, as Tcl guesses it: the tail of
+/// the path less a "lib" at its start, up to the first character that
+/// is not a letter or `_`.
+fn guessName(file: []const u8) []const u8 {
+    var tail = file[if (std.mem.lastIndexOfAny(u8, file, "/\\")) |k| k + 1 else 0..];
+    if (std.mem.startsWith(u8, tail, "lib")) tail = tail[3..];
+    var n: usize = 0;
+    while (n < tail.len and (std.ascii.isAlphabetic(tail[n]) or tail[n] == '_')) n += 1;
+    return tail[0..n];
+}
+
 /// `unload ?-switch ...? fileName ?packageName? ?interp?`. ztcl unloads
 /// no library: a package of ztcl is a script or a built-in module, and
 /// a C package of `load` stays in the process. So the command checks
