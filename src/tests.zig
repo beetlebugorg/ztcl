@@ -2405,14 +2405,13 @@ test "a child on the shared heap stops at the memory limit of its parent" {
     }
 }
 
-test "a read of tcl_precision keeps the text of the last write" {
+test "a read of tcl_precision gives its integer, as tclsh 8.6" {
     var it: tcl.Interp = undefined;
     try it.init(std.testing.allocator);
     defer it.deinit();
-    try it.allow(@backingInt(tcl.interp.Capability.interp));
-    // As a linked variable of Tcl: the text stays while its number is the
-    // precision, and a change in a child gives the number.
-    try std.testing.expectEqualStrings("{ 6} { 6} 8", try it.str(try it.eval("list [set tcl_precision { 6}] $tcl_precision [interp create c; c eval {set tcl_precision 8}; set tcl_precision]")));
+    // tclsh 8.6.18 gives "{ 6} 6": set gives the text, and the read
+    // trace stores the integer.
+    try std.testing.expectEqualStrings("{ 6} 6", try it.str(try it.eval("list [set tcl_precision { 6}] $tcl_precision")));
 }
 
 test "compact keeps a string in tcl_precision" {

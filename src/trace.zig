@@ -319,11 +319,7 @@ pub fn read(it: *Interp, cell: *Var, name: []const u8, idx: ?[]const u8) Error!V
     const shown = it.trace_shown;
     if (t.precision and idx == null) {
         // The value of the root interp, as the read trace of Tcl gives.
-        // As a linked variable of Tcl, the text of the last write stays
-        // while its number is the precision: " 6" reads as " 6".
-        const prec = rootCell(it).prec;
-        const same = t.inner == .val and if (t.inner.val.asInt()) |n| n == prec else false;
-        if (!same) t.inner = .{ .val = .{ .int = prec } };
+        t.inner = .{ .val = .{ .int = rootCell(it).prec } };
     }
     // An element of a variable that is not an array has no trace to run.
     if (idx != null and t.inner != .arr) return peek(it, cell, name, idx, shown);
