@@ -518,10 +518,10 @@ pub fn posixError(it: *Interp, e: sys.Errno, what: []const u8) Error {
     const name: []const u8, const text: []const u8 = switch (e) {
         .NOENT => .{ "ENOENT", "no such file or directory" },
         .ACCES, .PERM, .XDEV, .LOOP => .{ "EACCES", "permission denied" },
-        .EXIST => .{ "EEXIST", "file already exists" },
+        .EXIST => .{ "EEXIST", if (it.tcl9()) "file exists" else "file already exists" },
         .NOTDIR => .{ "ENOTDIR", "not a directory" },
         .ISDIR => .{ "EISDIR", "illegal operation on a directory" },
-        .NOTEMPTY => .{ "ENOTEMPTY", "file already exists" },
+        .NOTEMPTY => .{ "ENOTEMPTY", if (it.tcl9()) "file exists" else "file already exists" },
         .INVAL => .{ "EINVAL", "invalid argument" },
         .NAMETOOLONG => .{ "ENAMETOOLONG", "file name too long" },
         .NOSYS => .{ "ENOSYS", "function not implemented" },
