@@ -265,11 +265,82 @@ pub fn Tcl_UtfCharComplete(src: [*]const u8, length: abi.Size) callconv(.c) c_in
 }
 
 pub fn Tcl_UtfNext(src: [*]const u8) callconv(.c) [*]const u8 {
+    if (wide) return utfNext9(src);
     if (src[0] == 0) return src;
     return src + decodeAt(src).len;
 }
 
+/// The bytes of the sequence that the byte `b` starts in Tcl 9: a trail
+/// byte and a byte that starts no sequence of at most 4 bytes stand
+/// for themselves.
+fn seqLen9(b: u8) usize {
+    return if (b < 0xC0) 1 else if (b < 0xE0) 2 else if (b < 0xF0) 3 else if (b < 0xF5) 4 else 1;
+}
+
+/// True when the lead byte `p[0]` and the trail byte `p[1]` start no
+/// character of Tcl 9: an overlong form, other than C0 80 for U+0000,
+/// or a code point above U+10FFFF.
+fn badStart9(p: [*]const u8) bool {
+    return switch (p[0]) {
+        0xC0 => p[1] != 0x80,
+        0xC1 => true,
+        0xE0 => p[1] < 0xA0,
+        0xF0 => p[1] < 0x90,
+        0xF4 => p[1] >= 0x90,
+        else => false,
+    };
+}
+
+fn isTrail(b: u8) bool {
+    return b & 0xC0 == 0x80;
+}
+
+/// Tcl_UtfNext of Tcl 9. The rules follow the cases of utf-6.* of
+/// utf.test of Tcl 9.1.0. From a trail byte, the step goes over at most
+/// three trail bytes. A lead byte with all its trail bytes is one
+/// character, unless the form is not valid; a lead byte with too few
+/// stands for itself.
+fn utfNext9(src: [*]const u8) [*]const u8 {
+    if (isTrail(src[0])) {
+        var n: usize = 1;
+        while (n < 3 and isTrail(src[n])) n += 1;
+        return src + n;
+    }
+    const len = seqLen9(src[0]);
+    var n: usize = 1;
+    while (n < len) : (n += 1) {
+        if (!isTrail(src[n])) return src + 1;
+    }
+    if (n == 1 or badStart9(src)) return src + 1;
+    return src + n;
+}
+
+/// Tcl_UtfPrev of Tcl 9, by the cases of utf-7.* of utf.test of Tcl
+/// 9.1.0. It goes back over at most four trail bytes to a lead byte. The
+/// lead byte starts the character when its sequence has room for the
+/// trail bytes seen, also when the sequence ends after `src`, and its
+/// form is valid; else the character is the byte before `src`.
+fn utfPrev9(src: [*]const u8, start: [*]const u8) [*]const u8 {
+    if (@intFromPtr(src) <= @intFromPtr(start) + 1) return start;
+    const fallback = src - 1;
+    var look = fallback;
+    var seen: usize = 0;
+    while (true) {
+        const b = look[0];
+        if (b < 0x80) return fallback;
+        if (b >= 0xC0) {
+            if (seqLen9(b) < seen + 1) return fallback;
+            if (seen > 0 and badStart9(look)) return fallback;
+            return look;
+        }
+        seen += 1;
+        if (look == start or seen >= 4) return fallback;
+        look -= 1;
+    }
+}
+
 pub fn Tcl_UtfPrev(src: [*]const u8, start: [*]const u8) callconv(.c) [*]const u8 {
+    if (wide) return utfPrev9(src, start);
     if (@intFromPtr(src) <= @intFromPtr(start)) return src;
     // The start of the last whole character before `src`.
     var back: usize = 1;
@@ -569,7 +640,8 @@ pub fn Tcl_GetUnicode(o: *Obj) callconv(.c) [*:0]UniChar {
 
 pub fn Tcl_GetUniChar(o: *Obj, index: abi.Size) callconv(.c) UniChar {
     const u = uniOf(o);
-    if (index < 0 or index >= u.len) return 0;
+    // Tcl 9 gives -1 for an index outside the text, and Tcl 8.6 gives 0.
+    if (index < 0 or index >= u.len) return if (wide) -1 else 0;
     return u[@intCast(index)];
 }
 

@@ -1,0 +1,364 @@
+//! The stand-ins of the suite runner for the `test*` commands of Tcl
+//! that call the C API: they call the functions of libztcl (`src/cext/`)
+//! in a build with `-Dcext=true`, as the test binary of Tcl calls the
+//! functions of libtcl. The tests of Tcl 9.1 need `-Dtcl-api=9.1`.
+//!
+//! A command takes the text of its words in the modified UTF-8 of the C
+//! API, where U+0000 is C0 80 (`cext.toObj`). `testbytestring` gives the
+//! bytes of its word as the text of a value, so a test can give the C
+//! functions text that is not valid UTF-8. Its bytes C0 80 and its NUL
+//! byte are both the NUL of ztcl, which the C side sees as C0 80.
+//!
+//! Copyright (c) 2026 Jeremy Collins
+//! SPDX-License-Identifier: BSD-2-Clause
+
+const std = @import("std");
+const tcl = @import("ztcl");
+
+const lt = tcl.libtcl;
+const Interp = tcl.Interp;
+const Value = tcl.Value;
+const Cmd = tcl.interp.Cmd;
+const Error = tcl.Error;
+const Obj = lt.obj.Obj;
+
+pub fn register(it: *Interp) !void {
+    try it.register("testbytestring", cmdByteString);
+    try it.register("testutfnext", cmdUtfNext);
+    try it.register("testutfprev", cmdUtfPrev);
+    try it.register("testnumutfchars", cmdNumUtfChars);
+    try it.register("testfindfirst", findCmd(true));
+    try it.register("testfindlast", findCmd(false));
+    try it.register("testgetunichar", cmdGetUniChar);
+    try it.register("testindexobj", cmdIndexObj);
+    try it.register("testwrongnumargs", cmdWrongNumArgs);
+    try it.register("testgetindexfromobjstruct", cmdIndexFromObjStruct);
+    try it.register("testparseargs", cmdParseArgs);
+    try it.register("testdstring", cmdDString);
+}
+
+/// The text of `v` in C, with a NUL after it. The caller frees it.
+fn cText(it: *Interp, v: Value) Error![:0]u8 {
+    const o = try lt.cext.toObj(it, v);
+    lt.obj.incr(o);
+    defer lt.obj.decr(o);
+    return lt.cext.gpa.dupeSentinel(u8, lt.obj.text(o), 0);
+}
+
+/// `testbytestring bytes`: a value with the bytes of the word as its
+/// text. Each character of the word is one byte.
+fn cmdByteString(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
+    if (argv.len != 2) return it.wrongArgs("testbytestring bytes");
+    const sh = try lt.cext.shadowOf(it);
+    const word = try lt.cext.toObj(it, argv[1]);
+    lt.obj.incr(word);
+    defer lt.obj.decr(word);
+    // Tcl_GetBytesFromObj fails for a character above U+00FF.
+    var n: lt.abi.Size = 0;
+    const p = lt.obj.Tcl_GetBytesFromObj(&sh.core, word, &n) orelse return finish(it, sh, 1);
+    // C0 80 is U+0000 in C, as `cext.fromObj` reads it.
+    const o = lt.obj.Tcl_NewStringObj(p, n);
+    lt.obj.incr(o);
+    defer lt.obj.decr(o);
+    return lt.cext.fromObj(it, o);
+}
+
+/// `testutfnext text`: the count of bytes that Tcl_UtfNext moves over.
+fn cmdUtfNext(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
+    if (argv.len != 2) return it.wrongArgs("testutfnext string");
+    const s = try cText(it, argv[1]);
+    defer lt.cext.gpa.free(s);
+    const p = lt.strings.Tcl_UtfNext(s.ptr);
+    return .{ .int = @intCast(@intFromPtr(p) - @intFromPtr(s.ptr)) };
+}
+
+/// `testutfprev text ?offset?`: the offset that Tcl_UtfPrev gives from
+/// the byte `offset`, by default the end of the text.
+fn cmdUtfPrev(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
+    if (argv.len != 2 and argv.len != 3) return it.wrongArgs("testutfprev string ?offset?");
+    const s = try cText(it, argv[1]);
+    defer lt.cext.gpa.free(s);
+    var at: usize = s.len;
+    if (argv.len == 3) {
+        const n = try it.int(argv[2]);
+        if (n < 0 or n > s.len) return it.fail("testutfprev: offset outside the text", .{});
+        at = @intCast(n);
+    }
+    const p = lt.strings.Tcl_UtfPrev(s.ptr + at, s.ptr);
+    return .{ .int = @intCast(@intFromPtr(p) - @intFromPtr(s.ptr)) };
+}
+
+/// `testnumutfchars text ?length?`: Tcl_NumUtfChars of the text, with the
+/// length in bytes, an index where `end` is the byte count, or -1 with no
+/// length.
+fn cmdNumUtfChars(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
+    if (argv.len != 2 and argv.len != 3) return it.wrongArgs("testnumutfchars string ?length?");
+    const s = try cText(it, argv[1]);
+    defer lt.cext.gpa.free(s);
+    var n: isize = -1;
+    if (argv.len == 3) n = @intCast(try lt.listcmd.index(it, argv[2], s.len + 1));
+    return .{ .int = @intCast(lt.strings.Tcl_NumUtfChars(s.ptr, n)) };
+}
+
+/// `testfindfirst text char` and `testfindlast text char`: the text from
+/// the character that Tcl_UtfFindFirst or Tcl_UtfFindLast finds.
+fn findCmd(comptime first: bool) tcl.interp.NativeFn {
+    return struct {
+        fn f(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
+            if (argv.len != 3) return it.wrongArgs(if (first) "testfindfirst string char" else "testfindlast string char");
+            const s = try cText(it, argv[1]);
+            defer lt.cext.gpa.free(s);
+            const ch: c_int = @intCast(try it.int(argv[2]));
+            const p = (if (first) lt.strings.Tcl_UtfFindFirst(s.ptr, ch) else lt.strings.Tcl_UtfFindLast(s.ptr, ch)) orelse return Value.empty;
+            const o = lt.obj.Tcl_NewStringObj(p, -1);
+            lt.obj.incr(o);
+            defer lt.obj.decr(o);
+            return lt.cext.fromObj(it, o);
+        }
+    }.f;
+}
+
+/// `testgetunichar text index`: the code of the character at `index`, by
+/// Tcl_GetUniChar.
+fn cmdGetUniChar(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
+    if (argv.len != 3) return it.wrongArgs("testgetunichar string index");
+    const o = try lt.cext.toObj(it, argv[1]);
+    lt.obj.incr(o);
+    defer lt.obj.decr(o);
+    return .{ .int = lt.strings.Tcl_GetUniChar(o, @intCast(try it.int(argv[2]))) };
+}
+
+/// The objects of `argv`, with a reference each. `freeObjs` drops them.
+fn objsOf(it: *Interp, argv: []const Value) Error![]*Obj {
+    const objs = try lt.cext.gpa.alloc(*Obj, argv.len);
+    for (argv, objs) |v, *o| {
+        o.* = try lt.cext.toObj(it, v);
+        lt.obj.incr(o.*);
+    }
+    return objs;
+}
+
+fn freeObjs(objs: []*Obj) void {
+    for (objs) |o| lt.obj.decr(o);
+    lt.cext.gpa.free(objs);
+}
+
+/// The result of a C function of the shadow of `it`: its result as an
+/// error when `rc` is not TCL_OK, else as the value.
+fn finish(it: *Interp, sh: *lt.cext.Shadow, rc: c_int) Error!Value {
+    const r = try lt.cext.takeResult(sh);
+    if (rc != 0) {
+        it.result = r;
+        return it.fail("{s}", .{try it.str(r)});
+    }
+    return r;
+}
+
+/// `testindexobj setError allowAbbrev key table ...`: the index of `key`
+/// in the table by Tcl_GetIndexFromObj, with the message word "token".
+/// With setError 0 the call has no interp, so an error has no message.
+fn cmdIndexObj(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
+    if (argv.len > 1 and std.mem.eql(u8, try it.str(argv[1]), "check")) return it.fail("testindexobj check: ztcl has no cached index in a value", .{});
+    if (argv.len < 4) return it.wrongArgs("testindexobj setError allowAbbrev key ?arg ...?");
+    const set_error = try it.int(argv[1]) != 0;
+    const exact: c_int = if (try it.int(argv[2]) != 0) 0 else 1;
+    const sh = try lt.cext.shadowOf(it);
+    const names = try lt.cext.gpa.alloc(?[*:0]const u8, argv.len - 4 + 1);
+    defer lt.cext.gpa.free(names);
+    var texts: std.ArrayList([:0]u8) = .empty;
+    defer {
+        for (texts.items) |t| lt.cext.gpa.free(t);
+        texts.deinit(lt.cext.gpa);
+    }
+    for (argv[4..], 0..) |v, i| {
+        const t = try cText(it, v);
+        try texts.append(lt.cext.gpa, t);
+        names[i] = t.ptr;
+    }
+    names[names.len - 1] = null;
+    const key = try lt.cext.toObj(it, argv[3]);
+    lt.obj.incr(key);
+    defer lt.obj.decr(key);
+    var idx: c_int = -1;
+    const rc = lt.obj.Tcl_GetIndexFromObj(if (set_error) &sh.core else null, key, @ptrCast(names.ptr), "token", exact, &idx);
+    if (rc != 0) return finish(it, sh, rc);
+    _ = try lt.cext.takeResult(sh);
+    return .{ .int = idx };
+}
+
+/// `testwrongnumargs n message word ...`: the message of
+/// Tcl_WrongNumArgs with the first `n` words.
+fn cmdWrongNumArgs(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
+    if (argv.len < 3) return it.wrongArgs("testwrongnumargs n message ?word ...?");
+    const n = try it.int(argv[1]);
+    if (n < 0 or n > argv.len - 3) return it.fail("testwrongnumargs: bad count", .{});
+    const sh = try lt.cext.shadowOf(it);
+    const msg = try cText(it, argv[2]);
+    defer lt.cext.gpa.free(msg);
+    const objs = try objsOf(it, argv[3..]);
+    defer freeObjs(objs);
+    lt.obj.Tcl_WrongNumArgs(&sh.core, @intCast(n), objs.ptr, msg.ptr);
+    return finish(it, sh, 0);
+}
+
+/// An entry of the table of `testgetindexfromobjstruct`: a name and a
+/// value, as a struct of C.
+const Entry = extern struct { name: ?[*:0]const u8, value: c_int };
+const dummy_table = [_]Entry{ .{ .name = "a", .value = 0 }, .{ .name = "c", .value = 1 }, .{ .name = "ee", .value = 2 }, .{ .name = null, .value = 0 } };
+
+/// `testgetindexfromobjstruct key expected ?flags?`: looks up `key` in
+/// the table {a c ee} by Tcl_GetIndexFromObjStruct. When the index is
+/// `expected`, the result is the message of Tcl_WrongNumArgs with all
+/// the words.
+fn cmdIndexFromObjStruct(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
+    if (argv.len != 3 and argv.len != 4) return it.wrongArgs("testgetindexfromobjstruct key expected ?flags?");
+    const want = try it.int(argv[2]);
+    const flags: c_int = if (argv.len == 4) @intCast(try it.int(argv[3])) else 0;
+    const sh = try lt.cext.shadowOf(it);
+    const objs = try objsOf(it, argv);
+    defer freeObjs(objs);
+    var idx: c_int = -2;
+    const rc = lt.obj.Tcl_GetIndexFromObjStruct(&sh.core, objs[1], @ptrCast(&dummy_table), @sizeOf(Entry), "dummy", flags, &idx);
+    if (rc != 0) return finish(it, sh, rc);
+    _ = try lt.cext.takeResult(sh);
+    if (idx != want) return it.fail("index value comparison failed: got {d}, expected {d}", .{ idx, want });
+    lt.obj.Tcl_WrongNumArgs(&sh.core, @intCast(objs.len), objs.ptr, null);
+    return finish(it, sh, 0);
+}
+
+const P = lt.parse;
+const media_table = [_]Entry{ .{ .name = "A4", .value = 0 }, .{ .name = "Legal", .value = 1 }, .{ .name = "Letter", .value = 2 }, .{ .name = null, .value = 0 } };
+const media_text = [_][*:0]const u8{ "Paper size is ISO A4", "Paper size is US Legal", "Paper size is US Letter" };
+
+/// The function of `-media`: the next word names a size of paper.
+fn parseMedia(_: ?*anyopaque, ip: *lt.obj.Interp, objc: c_int, objv: [*]const *Obj, dst: ?*anyopaque) callconv(.c) c_int {
+    if (objc < 1) return -1;
+    var idx: c_int = 0;
+    if (lt.obj.Tcl_GetIndexFromObjStruct(ip, objv[0], @ptrCast(&media_table), @sizeOf(Entry), "media", 0, &idx) != 0) return -1;
+    const out: *?[*:0]const u8 = @ptrCast(@alignCast(dst.?));
+    out.* = media_text[@intCast(idx)];
+    return 1;
+}
+
+/// `testparseargs ?arg ...?`: Tcl_ParseArgsObjv with the options -bool,
+/// -colormode, -media, --, and -help. The result is the value of -bool,
+/// the count and the list of the words left, and the values of
+/// -colormode and -media, or NULL.
+fn cmdParseArgs(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
+    const sh = try lt.cext.shadowOf(it);
+    var flag: c_int = 0;
+    var color: ?[*:0]const u8 = null;
+    var media: ?[*:0]const u8 = null;
+    const table = [_]P.ArgvInfo{
+        .{ .type = 15, .keyStr = "-bool", .srcPtr = @ptrFromInt(1), .dstPtr = @ptrCast(&flag), .helpStr = "booltest", .clientData = null },
+        .{ .type = 17, .keyStr = "-colormode", .srcPtr = null, .dstPtr = @ptrCast(&color), .helpStr = "color mode", .clientData = null },
+        .{ .type = 21, .keyStr = "-media", .srcPtr = @ptrCast(@constCast(&parseMedia)), .dstPtr = @ptrCast(&media), .helpStr = "media page size", .clientData = null },
+        .{ .type = 18, .keyStr = "--", .srcPtr = null, .dstPtr = null, .helpStr = "Marks the end of the options", .clientData = null },
+        .{ .type = 22, .keyStr = "-help", .srcPtr = null, .dstPtr = null, .helpStr = "Print summary of command-line options and abort", .clientData = null },
+        .{ .type = 23, .keyStr = null, .srcPtr = null, .dstPtr = null, .helpStr = null, .clientData = null },
+    };
+    const objs = try objsOf(it, argv);
+    defer freeObjs(objs);
+    var objc: lt.abi.Size = @intCast(objs.len);
+    var rem: [*]*Obj = undefined;
+    const rc = P.Tcl_ParseArgsObjv(&sh.core, &table, &objc, objs.ptr, &rem);
+    if (rc != 0) return finish(it, sh, rc);
+    _ = try lt.cext.takeResult(sh);
+    defer std.c.free(@ptrCast(rem));
+    const left = try it.alloc().alloc(Value, @intCast(objc));
+    for (left, 0..) |*v, i| v.* = try lt.cext.fromObj(it, rem[i]);
+    const nul: Value = .{ .str = "NULL" };
+    const items = try it.alloc().dupe(Value, &.{
+        .{ .int = flag },
+        .{ .int = @intCast(objc) },
+        try tcl.value.newList(it.alloc(), left),
+        if (color) |c| .{ .str = try it.alloc().dupe(u8, std.mem.span(c)) } else nul,
+        if (media) |m| .{ .str = try it.alloc().dupe(u8, std.mem.span(m)) } else nul,
+    });
+    return tcl.value.newList(it.alloc(), items);
+}
+
+/// The one Tcl_DString of `testdstring`, as in the test binary of Tcl.
+var dstring: lt.obj.DString = undefined;
+var dstring_ready = false;
+
+const static_large = "first0 first1 first2 first3 first4 first5 first6 first7 first8 first9\n" ++
+    "second0 second1 second2 second3 second4 second5 second6 second7 second8 second9\n" ++
+    "third0 third1 third2 third3 third4 third5 third6 third7 third8 third9\n" ++
+    "fourth0 fourth1 fourth2 fourth3 fourth4 fourth5 fourth6 fourth7 fourth8 fourth9\n" ++
+    "fifth0 fifth1 fifth2 fifth3 fifth4 fifth5 fifth6 fifth7 fifth8 fifth9\n" ++
+    "sixth0 sixth1 sixth2 sixth3 sixth4 sixth5 sixth6 sixth7 sixth8 sixth9\n" ++
+    "seventh0 seventh1 seventh2 seventh3 seventh4 seventh5 seventh6 seventh7 seventh8 seventh9\n";
+
+/// The free proc of the result of `testdstring gresult special`.
+fn specialFree(p: [*:0]u8) callconv(.c) void {
+    std.c.free(p);
+}
+
+/// `testdstring option ?arg ...?`: the functions of Tcl_DString on one
+/// string: append, element, end, free, get, gresult, length, result,
+/// start, toobj, and trunc.
+fn cmdDString(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
+    const O = lt.obj;
+    if (!dstring_ready) {
+        O.Tcl_DStringInit(&dstring);
+        dstring_ready = true;
+    }
+    if (argv.len < 2) return it.wrongArgs("testdstring option ?arg ...?");
+    const op = try it.str(argv[1]);
+    const ds = &dstring;
+    const sh = try lt.cext.shadowOf(it);
+    const eql = std.mem.eql;
+    if (eql(u8, op, "append")) {
+        if (argv.len != 4) return it.wrongArgs("testdstring append string length");
+        const t = try cText(it, argv[2]);
+        defer lt.cext.gpa.free(t);
+        _ = O.Tcl_DStringAppend(ds, t.ptr, @intCast(try it.int(argv[3])));
+    } else if (eql(u8, op, "element")) {
+        if (argv.len != 3) return it.wrongArgs("testdstring element string");
+        const t = try cText(it, argv[2]);
+        defer lt.cext.gpa.free(t);
+        _ = O.Tcl_DStringAppendElement(ds, t.ptr);
+    } else if (eql(u8, op, "end")) {
+        O.Tcl_DStringEndSublist(ds);
+    } else if (eql(u8, op, "free")) {
+        O.Tcl_DStringFree(ds);
+    } else if (eql(u8, op, "get")) {
+        const o = O.Tcl_NewStringObj(ds.string, ds.length);
+        O.incr(o);
+        defer O.decr(o);
+        return lt.cext.fromObj(it, o);
+    } else if (eql(u8, op, "gresult")) {
+        if (argv.len != 3) return it.wrongArgs("testdstring gresult staticsmall|staticlarge|free|special");
+        const kind = try it.str(argv[2]);
+        if (eql(u8, kind, "staticsmall")) {
+            O.Tcl_SetResult(&sh.core, @constCast("short"), 0);
+        } else if (eql(u8, kind, "staticlarge")) {
+            O.Tcl_SetResult(&sh.core, @constCast(static_large), 0);
+        } else if (eql(u8, kind, "free") or eql(u8, kind, "special")) {
+            const text = if (eql(u8, kind, "free")) "This is a malloc-ed string" else "This is a specially-allocated string";
+            const p: [*]u8 = @ptrCast(std.c.malloc(text.len + 1) orelse return error.OutOfMemory);
+            @memcpy(p[0..text.len], text);
+            p[text.len] = 0;
+            O.Tcl_SetResult(&sh.core, @ptrCast(p), if (eql(u8, kind, "free")) 3 else @intFromPtr(&specialFree));
+        } else return it.fail("bad gresult option \"{s}\": must be staticsmall, staticlarge, free, or special", .{kind});
+        O.Tcl_DStringGetResult(&sh.core, ds);
+        return finish(it, sh, 0);
+    } else if (eql(u8, op, "length")) {
+        return .{ .int = @intCast(ds.length) };
+    } else if (eql(u8, op, "result")) {
+        O.Tcl_DStringResult(&sh.core, ds);
+        return finish(it, sh, 0);
+    } else if (eql(u8, op, "start")) {
+        O.Tcl_DStringStartSublist(ds);
+    } else if (eql(u8, op, "toobj")) {
+        const o = O.Tcl_DStringToObj(ds);
+        O.incr(o);
+        defer O.decr(o);
+        return lt.cext.fromObj(it, o);
+    } else if (eql(u8, op, "trunc")) {
+        if (argv.len != 3) return it.wrongArgs("testdstring trunc length");
+        O.Tcl_DStringSetLength(ds, @intCast(try it.int(argv[2])));
+    } else return it.fail("bad option \"{s}\": must be append, element, end, free, get, gresult, length, result, start, toobj, or trunc", .{op});
+    return Value.empty;
+}

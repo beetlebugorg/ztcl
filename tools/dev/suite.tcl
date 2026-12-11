@@ -299,7 +299,7 @@ dev::sub suite run {
     file and the totals. With no file and no -all, it runs the 37 core
     files.
 } {
-    -runner  ""          "the runner (default zig-out/bin/ztcl-suite, else zig-out/bin/ztcl)"
+    -runner  ""          "the runner (default zig-out/bin/ztcl-suite, or zig-out/suite-9.1/bin/ztcl-suite for a tag of Tcl 9, else zig-out/bin/ztcl)"
     -tag     core-8-6-16 "the Tcl release of the tests; a tag of Tcl 9 runs with --tcl 9.1"
     -tests   ""          "a folder of test files, in place of -tag"
     -all     flag        "run each .test file of the folder"
@@ -320,6 +320,11 @@ dev::sub suite run {
         # The programs of Windows end in .exe.
         set x [expr {$::tcl_platform(platform) eq "windows" ? ".exe" : ""}]
         set runner [dev::path zig-out bin ztcl-suite$x]
+        # The tests of Tcl 9 use the runner with the C API at 9.1, when it
+        # is built: zig build -Dcext=true -Dtcl-api=9.1
+        # -Doptimize=ReleaseSafe --prefix zig-out/suite-9.1 suite-runner
+        set capi [dev::path zig-out suite-9.1 bin ztcl-suite$x]
+        if {[string match core-9-* $tag] && [file exists $capi]} {set runner $capi}
         if {![file exists $runner]} {set runner [dev::path zig-out bin ztcl$x]}
     }
     set runner [file normalize $runner]
