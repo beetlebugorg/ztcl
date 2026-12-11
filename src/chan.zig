@@ -225,12 +225,27 @@ pub const State = struct {
     close_error: ?struct { result: Value, code: Value } = null,
     /// The standard channels that a script closed: bit 0 stdin, bit 1
     /// stdout, bit 2 stderr. The next new channel gets the first of
-    /// them (`takeStd`). A closed one is in no list of `chan names`.
+    /// them (`newName`). A closed one is in no list of `chan names`.
     std_closed: u3 = 0,
+    /// True after `useStdio`: a closed standard channel leaves an empty slot.
+    std_on: bool = false,
     /// The counters of the names of a thread group. With them, each
     /// channel of the group has its own name, so a channel can move to
     /// another thread (`tchan.zig`).
     shared: ?*Counters = null,
+
+    /// The name of a new channel. As in Tcl_CreateChannel (tclIO.c), a new
+    /// channel takes the first empty slot of stdin, stdout, and stderr.
+    fn newName(s: *State, a: std.mem.Allocator, prefix: []const u8) std.mem.Allocator.Error![]const u8 {
+        for ([_][]const u8{ "stdin", "stdout", "stderr" }) |n| {
+            const b = stdBit(n);
+            if (s.table.get(n) == null and (s.std_on or s.std_closed & b != 0)) {
+                s.std_closed &= ~b;
+                return n;
+            }
+        }
+        return std.fmt.allocPrint(a, "{s}{d}", .{ prefix, s.number(eql(prefix, "sock")) });
+    }
 
     /// The number of the next name with `prefix`.
     fn number(s: *State, sock: bool) u32 {
@@ -958,12 +973,11 @@ fn cmdOpen(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
         if (m.write) return vfs.readOnly(it, "couldn't open", path);
         const data = try vfs.read(it, h, "couldn't open", path);
         const c = try a.create(Channel);
-        const name = try std.fmt.allocPrint(a, "file{d}", .{it.chans.number(false)});
+        const name = try it.chans.newName(a, "file");
         c.* = .{ .name = name, .fd = -1, .readable = true, .writable = false, .mem = true, .hit_eof = true };
         if (m.binary) setBinary(c);
         try c.rbuf.appendSlice(a, data);
         try it.chans.table.put(a, name, c);
-        try takeStd(it, c);
         return .{ .str = c.name };
     }
     var perm: u32 = 0o666;
@@ -987,7 +1001,7 @@ fn cmdOpen(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
         if (win_port == null and serial.isPort(fd)) serial.init(fd);
     }
     const c = try a.create(Channel);
-    const name = try std.fmt.allocPrint(a, "file{d}", .{it.chans.number(false)});
+    const name = try it.chans.newName(a, "file");
     // A file writes the line end of the platform, as in Tcl: crlf on
     // Windows.
     c.* = .{ .name = name, .fd = fd, .readable = m.read, .writable = m.write, .append = m.append, .output = platform_eol };
@@ -997,7 +1011,6 @@ fn cmdOpen(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
     if (!m.binary and !eql(it.sys_encoding, "utf-8")) try setEncoding(it, c, it.sys_encoding);
     if (m.binary) setBinary(c);
     try it.chans.table.put(a, name, c);
-    try takeStd(it, c);
     return .{ .str = c.name };
 }
 
@@ -1128,11 +1141,9 @@ pub fn closeAll(it: *Interp) void {
 pub fn adopt(it: *Interp, prefix: []const u8, fd: i32, readable: bool, writable: bool) Error!*Channel {
     const a = it.alloc();
     const c = try a.create(Channel);
-    const n = it.chans.number(eql(prefix, "sock"));
-    const name = try std.fmt.allocPrint(a, "{s}{d}", .{ prefix, n });
+    const name = try it.chans.newName(a, prefix);
     c.* = .{ .name = name, .fd = fd, .readable = readable, .writable = writable };
     try it.chans.table.put(a, name, c);
-    try takeStd(it, c);
     return c;
 }
 
@@ -1141,6 +1152,7 @@ pub fn adopt(it: *Interp, prefix: []const u8, fd: i32, readable: bool, writable:
 /// Without this call the three names are not channels, and `puts`
 /// writes to the callback of the embedder.
 pub fn useStdio(it: *Interp) Error!void {
+    it.chans.std_on = true;
     const a = it.alloc();
     const specs = [_]struct { []const u8, i32, bool }{ .{ "stdin", 0, true }, .{ "stdout", 1, false }, .{ "stderr", 2, false } };
     for (specs) |sp| {
