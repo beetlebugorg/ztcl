@@ -1084,11 +1084,6 @@ pub fn closeChan(it: *Interp, c: *Channel) Error!void {
     closeFds(it, c);
     event.unwatch(it, c.name);
     _ = it.chans.table.orderedRemove(c.name);
-    for ([_][]const u8{ "stdin", "stdout", "stderr" }) |n| {
-        if (it.chans.table.get(n)) |o| if (o == c) {
-            _ = it.chans.table.orderedRemove(n);
-        };
-    }
     var next_sib = c.sibling;
     while (next_sib) |sib| {
         sys.close(sib.fd);
@@ -2038,8 +2033,9 @@ fn cmdFcopy(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
     }
     if (from.ext != null or to.ext != null) return copyChars(it, from, to, limit);
     var total: usize = 0;
-    copyData(it, from, to, limit, &total) catch |e| {
-        if (to.refl != null and !std.mem.startsWith(u8, it.str(it.result) catch "", "error reading")) return copyFail(it, e, to, "writing");
+    var read_side = false;
+    copyData(it, from, to, limit, &total, &read_side) catch |e| {
+        if (to.refl != null and !read_side) return copyFail(it, e, to, "writing");
         return e;
     };
     // The copy ends with the output written, as in Tcl.
@@ -2052,7 +2048,14 @@ fn cmdFcopy(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
 
 /// Reads more bytes for a copy. A reflected channel that has no data yet
 /// is read again when the copy blocks, so a blocked read is not the end.
-fn fillCopy(it: *Interp, from: *Channel) Error!bool {
+fn fillCopy(it: *Interp, from: *Channel, read_side: *bool) Error!bool {
+    read_side.* = true;
+    const r = try fillCopyIn(it, from);
+    read_side.* = false;
+    return r;
+}
+
+fn fillCopyIn(it: *Interp, from: *Channel) Error!bool {
     while (true) {
         if (from.refl != null) {
             const got = fill(it, from) catch |e| return copyFail(it, e, from, "reading");
@@ -2067,16 +2070,16 @@ fn fillCopy(it: *Interp, from: *Channel) Error!bool {
 /// channel and EINVAL, as in Tcl: the message of the driver is lost.
 /// This follows TclCopyChannel and CopyData in generic/tclIO.c of Tcl 8.6.
 fn copyFail(it: *Interp, e: Error, c: *Channel, what: []const u8) Error {
-    if (e != error.TclError) return e;
+    if (e != error.TclError or it.uncatchable()) return e;
     const f: sys.Fail = .{ .name = "EINVAL", .text = "invalid argument" };
     return sysError(it, f, std.fmt.allocPrint(it.alloc(), "error {s} \"{s}\": ", .{ what, c.name }) catch return error.OutOfMemory);
 }
 
 /// Copies input to output until the end of the input, `limit` bytes,
 /// or no data without a block.
-fn copyData(it: *Interp, from: *Channel, to: *Channel, limit: ?usize, total: *usize) Error!void {
+fn copyData(it: *Interp, from: *Channel, to: *Channel, limit: ?usize, total: *usize, read_side: *bool) Error!void {
     while (limit == null or total.* < limit.?) {
-        if (from.rpos >= from.rbuf.items.len and !try fillCopy(it, from)) break;
+        if (from.rpos >= from.rbuf.items.len and !try fillCopy(it, from, read_side)) break;
         var chunk = from.rbuf.items[from.rpos..];
         if (limit) |n| chunk = chunk[0..@min(chunk.len, n - total.*)];
         if (from.enc) |e| {
@@ -2086,7 +2089,7 @@ fn copyData(it: *Interp, from: *Channel, to: *Channel, limit: ?usize, total: *us
             from.rpos += r.used;
             total.* += r.used;
             // The first bytes of a character wait for the rest.
-            if (r.used < chunk.len and !from.hit_eof and !try fillCopy(it, from)) break;
+            if (r.used < chunk.len and !from.hit_eof and !try fillCopy(it, from, read_side)) break;
             continue;
         }
         // Binary input to binary output: the bytes, with no conversion.
@@ -2112,7 +2115,7 @@ fn copyData(it: *Interp, from: *Channel, to: *Channel, limit: ?usize, total: *us
             }
             if (n == 0) {
                 // At the end of the input, the next pass writes the bytes.
-                if (!try fillCopy(it, from) and !from.hit_eof) break;
+                if (!try fillCopy(it, from, read_side) and !from.hit_eof) break;
                 continue;
             }
             try writeText(it, to, chunk[0..n]);
@@ -2153,7 +2156,8 @@ fn fcopyStep(it: *Interp, ctx: *anyopaque) Error!void {
     const was = from.blocking;
     if (was and !from.mem) sys.setBlocking(from.fd, false);
     from.blocking = false;
-    copyData(it, from, to, task.limit, &task.total) catch |e| {
+    var rs = false;
+    copyData(it, from, to, task.limit, &task.total, &rs) catch |e| {
         if (e != error.TclError or it.uncatchable()) return e;
         err = try it.str(it.result);
     };

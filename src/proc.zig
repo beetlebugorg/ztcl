@@ -433,12 +433,12 @@ fn stdinFd(it: *Interp) ?i32 {
 }
 
 /// Reads the words of `exec` into a plan. Each redirection opens here.
-fn parse(it: *Interp, words: []const []const u8, plan: *Plan) Error!void {
+fn parse(it: *Interp, words: []const []const u8, plan: *Plan, amp_literal: bool) Error!void {
     const a = it.alloc();
     var cur: One = .{};
     var i: usize = 0;
     var n = words.len;
-    if (n > 0 and eql(words[n - 1], "&")) {
+    if (!amp_literal and n > 0 and eql(words[n - 1], "&")) {
         plan.background = true;
         n -= 1;
     }
@@ -1453,7 +1453,7 @@ fn cmdExec(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
     for (argv[i..], words) |v, *w| w.* = try it.str(v);
     plan.isolated = where.isolated();
     try checkWhere(it, &where);
-    parse(it, words, &plan) catch |e| {
+    parse(it, words, &plan, false) catch |e| {
         closePlan(&plan);
         return e;
     };
@@ -1533,14 +1533,14 @@ pub fn openPipeline(it: *Interp, command: []const u8, readable: bool, writable: 
     for (list[first..], words) |v, *w| w.* = try it.str(v);
     var plan: Plan = .{ .isolated = where.isolated() };
     try checkWhere(it, &where);
-    parse(it, words, &plan) catch |e| {
+    parse(it, words, &plan, true) catch |e| {
         closePlan(&plan);
         return e;
     };
     errdefer closePlan(&plan);
-    // A trailing & of `open |cmd &` is accepted, as in Tcl: the channel
-    // still reads and writes the pipe (TclCreatePipeline, tclUnixPipe.c).
-    plan.background = false;
+    // `open |cmd &` has no background mode: the & is an argument of the
+    // command, and the pids stay for close, as in Tcl_OpenCommandChannel
+    // and TclCreatePipeline (generic/tclIOCmd.c, unix/tclUnixPipe.c).
     if (readable and plan.out != .none) return it.failCode("TCL OPERATION EXEC BADREDIRECT", "can't read output from command: standard output was redirected", .{});
     if (writable and plan.in != .none) return it.failCode("TCL OPERATION EXEC BADREDIRECT", "can't write input to command: standard input was redirected", .{});
     if (where.isolated()) return openRemote(it, &where, &plan, readable, writable);
