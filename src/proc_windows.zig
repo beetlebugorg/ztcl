@@ -210,6 +210,10 @@ pub const State = struct {
     /// The start of a program on a PTY in a new guest (`ztcl::pty spawn
     /// -isolation vm`), which `microvm.zig` sets with the `vm` capability.
     pty_fresh: ?@import("proc.zig").PtyFreshFn = null,
+    /// The processes of `exec ... &` and `open |` for `tcl::process`.
+    procs: std.ArrayList(@import("proc.zig").ProcRec) = .empty,
+    /// `tcl::process autopurge`: `exec` drops the ended processes.
+    autopurge: bool = true,
 };
 
 /// The job of a program outside the host: a PTY of a guest.
@@ -1120,6 +1124,7 @@ fn lines(a: std.mem.Allocator, text: []const u8) Error![]const u8 {
 fn cmdExec(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
     const a = it.alloc();
     sweep(it);
+    if (it.execs.autopurge) @import("proc.zig").purgeEnded(it, null);
     var plan: Plan = .{};
     var encoding: ?[]const u8 = null;
     var i: usize = 1;
@@ -1155,6 +1160,7 @@ fn cmdExec(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
     if (plan.background) {
         const st = try start(it, &plan, false, false);
         try it.execs.groups.append(a, .{ .tree = st.tree, .pids = st.pids, .start = st.start });
+        try recordProcs(it, st.pids, st.tree.procs);
         var out: std.ArrayList(Value) = .empty;
         for (st.pids) |p| try out.append(a, .{ .int = p });
         return value.wrapList(a, out.items);
@@ -1227,6 +1233,7 @@ pub fn openPipeline(it: *Interp, command: []const u8, readable: bool, writable: 
     c.kind = .pipe;
     if (readable and writable) c.wfd = st.in;
     c.pids = st.pids;
+    try recordProcs(it, st.pids, st.tree.procs);
     c.err_fd = st.err;
     c.started = st.start;
     c.tree = st.tree;
@@ -1291,8 +1298,77 @@ pub fn sweep(it: *Interp) void {
     }
 }
 
+/// Keeps the processes of `exec ... &` and `open |` for `tcl::process`,
+/// each with a copy of its handle: the tree closes its own handles when
+/// it ends.
+fn recordProcs(it: *Interp, pids: []const i32, handles: []const HANDLE) Error!void {
+    for (pids, 0..) |p, k| {
+        var dup: HANDLE = undefined;
+        const h: ?HANDLE = if (k < handles.len and DuplicateHandle(GetCurrentProcess(), handles[k], GetCurrentProcess(), &dup, 0, 0, DUPLICATE_SAME_ACCESS) != 0) dup else null;
+        it.execs.procs.append(it.alloc(), .{ .pid = p, .handle = h }) catch |e| {
+            if (h) |x| _ = CloseHandle(x);
+            return e;
+        };
+    }
+}
+
+/// The host side of `tcl::process` (`proc.zig`) on Windows: the status
+/// of a process is its exit code.
+pub const process_ops = struct {
+    const ProcRec = @import("proc.zig").ProcRec;
+    const Reaped = @import("proc.zig").Reaped;
+
+    pub fn now(r: *ProcRec) Reaped {
+        const h = r.handle orelse return .gone;
+        return if (waitProc(h, 0)) |code| .{ .done = code } else .running;
+    }
+
+    /// `status -wait`: checks the compute limit, a cancel, and the time
+    /// limit of the embedder at each turn, as the wait of `exec`. Null
+    /// when the time limit ends first.
+    pub fn wait(it: *Interp, r: *ProcRec) Error!?Reaped {
+        const h = r.handle orelse return .gone;
+        const limit = deadline(it, nowMs());
+        while (true) {
+            if (waitProc(h, 2)) |code| return .{ .done = code };
+            if (it.compute_limit == 0) try it.limitOut();
+            if (try it.takeCanceled(false) != 0) return error.TclError;
+            if (limit) |l| if (nowMs() >= l) return null;
+        }
+    }
+
+    /// The exit code once the process ended. A process with no handle
+    /// counts as ended, so `purge` drops it.
+    pub fn ended(r: *ProcRec) ?u32 {
+        const h = r.handle orelse return 0;
+        return waitProc(h, 0);
+    }
+
+    /// `0`, or `1 message errorCode`. An exit code with the high bit,
+    /// such as the code of `exit -1` or of an exception, is a kill by an
+    /// unknown signal, as in Tcl on Windows (process-7.3).
+    pub fn status(it: *Interp, pid: i32, code: u32) Error!Value {
+        const a = it.alloc();
+        if (code == 0) return .{ .int = 0 };
+        if (code & 0x80000000 != 0) {
+            const sig: Value = .{ .str = "unknown signal" };
+            const info = try value.newList(a, &.{ .{ .str = "CHILDKILLED" }, .{ .int = pid }, sig, sig });
+            return value.newList(a, &.{ .{ .int = 1 }, .{ .str = "child killed: unknown signal" }, info });
+        }
+        const info = try value.newList(a, &.{ .{ .str = "CHILDSTATUS" }, .{ .int = pid }, .{ .int = code } });
+        return value.newList(a, &.{ .{ .int = 1 }, .{ .str = "child process exited abnormally" }, info });
+    }
+
+    pub fn release(r: *ProcRec) void {
+        if (r.handle) |h| _ = CloseHandle(h);
+        r.handle = null;
+    }
+};
+
 /// Kills each tree when the interpreter ends.
 pub fn abandonAll(it: *Interp) void {
+    for (it.execs.procs.items) |*r| process_ops.release(r);
+    it.execs.procs = .empty;
     for (it.execs.groups.items) |*g| {
         treeKill(&g.tree, g.pids);
         for (g.tree.procs) |h| _ = waitProc(h, 0xffffffff);
@@ -1340,5 +1416,6 @@ fn cmdAutoExecok(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
 pub fn register(it: *Interp) std.mem.Allocator.Error!void {
     try it.register("exec", @import("tape.zig").command(cmdExec));
     try it.register("pid", @import("tape.zig").command(cmdPid));
+    if (it.tcl9()) try it.register("tcl::process", @import("proc.zig").cmdProcess);
     try it.register("auto_execok", @import("tape.zig").command(cmdAutoExecok));
 }
