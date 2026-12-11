@@ -1408,15 +1408,12 @@ fn cmdCatch(it: *Interp, argv: []const Value, cmd: ?*Cmd) Error!Value {
 
 /// `try body ?on code vars script ...? ?trap pattern vars script ...?
 /// ?finally script?`
-fn cmdTry(it: *Interp, argv: []const Value, cmd: ?*Cmd) Error!Value {
+/// The checks of the words of `try` before its body runs. It returns
+/// whether a handler catches an error, or null when the words are
+/// wrong and the error is set. It is not inline: a deep nest of `try`
+/// keeps only the small frame of `cmdTry` on the native stack.
+noinline fn tryCheck(it: *Interp, argv: []const Value, end: usize) Error!bool {
     const usage = "try body ?handler ...? ?finally script?";
-    if (argv.len < 2) return it.wrongArgs(usage);
-    var finally: ?usize = null;
-    var end = argv.len;
-    if (argv.len >= 4 and eql(try it.str(argv[argv.len - 2]), "finally")) {
-        finally = argv.len - 1;
-        end = argv.len - 2;
-    }
     if ((end - 2) % 4 != 0) {
         if (end == argv.len - 0 and (end - 2) % 4 == 1 and eql(try it.str(argv[end - 1]), "finally"))
             return it.fail("wrong # args to finally clause: must be \"... finally script\"", .{});
@@ -1445,12 +1442,28 @@ fn cmdTry(it: *Interp, argv: []const Value, cmd: ?*Cmd) Error!Value {
         if ((try it.list(argv[h + 2])).len > 2) return it.fail("wrong # args to {s} clause: must be \"... {s} {s} variableList script\"", .{ kind, kind, if (eql(kind, "on")) "code" else "pattern" });
     }
     if (end > 2 and eql(try it.str(argv[end - 1]), "-")) return it.fail("last non-finally clause must not have a body of \"-\"", .{});
+    return catches;
+}
 
+fn cmdTry(it: *Interp, argv: []const Value, cmd: ?*Cmd) Error!Value {
+    if (argv.len < 2) return it.wrongArgs("try body ?handler ...? ?finally script?");
+    var finally: ?usize = null;
+    var end = argv.len;
+    if (argv.len >= 4 and eql(try it.str(argv[argv.len - 2]), "finally")) {
+        finally = argv.len - 1;
+        end = argv.len - 2;
+    }
+    const catches = try tryCheck(it, argv, end);
     const counted = catches and enterCatch(it);
     // A body that is not a literal word adds the `try` command.
     const first = runCaughtBody(it, it.scriptOf(argv, 1, cmd), argv, if (literalWord(cmd, 1)) null else cmd);
     leaveCatch(it, counted);
-    var out = try first;
+    return tryFinish(it, argv, cmd, try first, end, finally);
+}
+
+/// The handlers and the finally script of `try`, after its body.
+noinline fn tryFinish(it: *Interp, argv: []const Value, cmd: ?*Cmd, first: Caught, end: usize, finally: ?usize) Error!Value {
+    var out = first;
     // An error of a literal body has its line in the script of `try`, as
     // in Tcl, unless a handler or the finally script replaces it.
     var body_line = false;
@@ -1458,7 +1471,7 @@ fn cmdTry(it: *Interp, argv: []const Value, cmd: ?*Cmd) Error!Value {
         out.error_line = cmd.?.words[1].line + out.error_line -| 1;
         body_line = true;
     }
-    h = 2;
+    var h: usize = 2;
     while (h < end) : (h += 4) {
         const kind = try it.str(argv[h]);
         var hit = false;

@@ -1,0 +1,1 @@
+- **Fixed:** Literal bodies of `if`, `while`, `try`, `catch`, and the like that nest past 5/4 of the recursion limit fail with "too many nested compilations (infinite loop?)", as in Tcl. A deep nest of `try` uses less native stack, so 1500 levels of it run.
