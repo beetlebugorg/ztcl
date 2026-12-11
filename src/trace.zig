@@ -62,6 +62,12 @@ pub const Traced = struct {
     /// as in Tcl, where each element has its own flag (tclTrace.c,
     /// TclCallVarTraces).
     busy: ?*const Active = null,
+    /// Goes up at each unset of the cell or of an element. A write checks
+    /// it after its traces (trace-16.14).
+    unsets: u32 = 0,
+    /// Goes up at each write through a link to an element. Such a write
+    /// brings back the variable that a trace unset.
+    revived: u32 = 0,
     /// The cell of `tcl_precision`. A write sets the print precision,
     /// and an unset keeps the value. It does not turn the inline forms
     /// off, because a store to a `.traced` cell uses the general path.
@@ -285,19 +291,37 @@ fn fullName(it: *Interp, name: []const u8, idx: ?[]const u8) Error![]const u8 {
 pub fn read(it: *Interp, cell: *Var, name: []const u8, idx: ?[]const u8) Error!Value {
     it.dropElem();
     const t = cell.v.traced;
+    const shown = it.trace_shown;
     // An element of a variable that is not an array has no trace to run.
-    if (idx != null and t.inner != .arr) return peek(it, cell, name, idx);
+    if (idx != null and t.inner != .arr) return peek(it, cell, name, idx, shown);
+    const unsets = t.unsets;
+    const revived = t.revived;
     if (try fire(it, t, name, idx, op_read)) |msg| {
         return traceFail(it, "read", "can't read", name, idx, msg);
     }
-    return peek(it, cell, name, idx);
+    // A trace that unset the element and made it again by its name leaves
+    // the reader with the old element, which is gone (trace-16.7). This
+    // follows TclPtrGetVarIdx (generic/tclVar.c), which checks the Var
+    // after the read traces.
+    const gone = idx != null and t.unsets != unsets and t.revived == revived;
+    const remade = gone and cell.v != .traced and blk: {
+        const now = (it.findVar(it.frame, name, false) catch null) orelse break :blk false;
+        break :blk now.v == .arr or now.v == .traced;
+    };
+    if (gone and ((cell.v == .traced and t.inner == .arr) or remade)) {
+        return it.readFail(.read, name, "can't read \"{s}({s})\": no such element in array", .{ name, idx.? });
+    }
+    return peek(it, cell, name, idx, shown);
 }
 
 /// The value after the traces, with no trace run.
-fn peek(it: *Interp, cell: *Var, name: []const u8, idx: ?[]const u8) Error!Value {
+fn peek(it: *Interp, cell: *Var, name: []const u8, idx: ?[]const u8, shown: ?[]const u8) Error!Value {
     it.dropElem();
     if (cell.v != .traced) {
         if (idx) |i| {
+            if (shown) |l| if (cell.v != .arr or interp.elemOrDefault(cell.v.arr, i) == null) {
+                return it.readFail(.lookup, l, "can't read \"{s}\": no such variable", .{l});
+            };
             if (cell.v == .arr) {
                 if (interp.elemOrDefault(cell.v.arr, i)) |v| return v;
                 return it.readFail(.read, name, "can't read \"{s}({s})\": no such element in array", .{ name, i });
@@ -314,6 +338,7 @@ fn peek(it: *Interp, cell: *Var, name: []const u8, idx: ?[]const u8) Error!Value
     if (idx) |i| switch (t.inner) {
         .arr => |m| {
             if (interp.elemOrDefault(m, i)) |v| return v;
+            if (shown) |l| return it.readFail(.lookup, l, "can't read \"{s}\": no such variable", .{l});
             return it.readFail(.read, name, "can't read \"{s}({s})\": no such element in array", .{ name, i });
         },
         .val => return it.readFail(.lookup_elem, name, "can't read \"{s}({s})\": variable isn't array", .{ name, i }),
@@ -364,20 +389,35 @@ pub fn write(it: *Interp, cell: *Var, name: []const u8, idx: ?[]const u8, v: Val
         t.inner = .{ .val = v };
         if (t.precision) try setPrecision(it, t, old, v);
     }
+    if (it.trace_shown != null) t.revived +%= 1;
+    const unsets = t.unsets;
+    const revived = t.revived;
     if (try fire(it, t, name, idx, op_write)) |msg| {
         return traceFail(it, "write", "can't set", name, idx, msg);
     }
+    const empty_now = cell.v == .undef or (cell.v == .traced and cell.v.traced.inner == .undef);
+    it.write_wiped = t.unsets != unsets and (if (idx != null) t.revived == revived else empty_now);
 }
 
 /// The value of a traced variable after a write, for the result of `set`.
 pub fn after(it: *Interp, cell: *Var, name: []const u8, idx: ?[]const u8) Error!Value {
-    return peek(it, cell, name, idx);
+    // A write trace that unsets the variable leaves no value: the
+    // command that wrote gives the empty string (trace-16.8), as in
+    // TclPtrSetVarIdx (generic/tclVar.c).
+    if (cell.v != .traced) return peek(it, cell, name, idx, null) catch |e| {
+        if (e == error.TclError and cell.v == .undef) return Value.empty;
+        return e;
+    };
+    const t = cell.v.traced;
+    if (innerValue(t, idx) == null and !(t.inner == .arr and idx == null)) return Value.empty;
+    return peek(it, cell, name, idx, null);
 }
 
 pub fn unset(it: *Interp, cell: *Var, name: []const u8, idx: ?[]const u8) Error!bool {
     it.dropElem();
     const t = cell.v.traced;
     if (t.precision) return true;
+    t.unsets +%= 1;
     if (idx) |i| {
         if (t.inner != .arr) return false;
         if (!t.inner.arr.orderedRemove(i)) {

@@ -222,8 +222,7 @@ fn lappendWith(it: *Interp, argv: []const Value, comptime quiet: bool) Error!Val
     };
     for (argv[2..]) |v| l = try l.append(it.alloc(), v);
     const out: Value = .{ .list = l };
-    try it.setVar(name, out);
-    return out;
+    return it.setVarResult(name, out);
 }
 
 pub fn clampRange(first: i64, last: i64, len: usize) ?[2]usize {
