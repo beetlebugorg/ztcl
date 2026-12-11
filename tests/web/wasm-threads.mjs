@@ -177,7 +177,7 @@ if (modes.includes("browser")) {
     for (const f of ["ztcl.mjs", "ztcl-threads.mjs", "ztcl-thread-worker.mjs"]) fs.copyFileSync(path.join(root, "web", f), path.join(site, f));
     for (const f of ["ztcl-threads.wasm", "ztcl-async.wasm"]) fs.copyFileSync(path.join(lib, f), path.join(site, f));
     fs.copyFileSync(path.join(webDir, "threads-run.mjs"), path.join(site, "threads-run.mjs"));
-    const asyncPlan = { file: "threads-async.tcl", allow: ["thread"], limits: { computeLimit: 1_000_000, memLimit: 32 << 20 }, script: fs.readFileSync(path.join(testDir, "lib.tcl"), "utf8") + "\n" + fs.readFileSync(path.join(webDir, "threads-async.tcl"), "utf8") };
+    const asyncPlan = { file: "threads-async.tcl", allow: ["thread", "package"], limits: { computeLimit: 1_000_000, memLimit: 32 << 20 }, script: fs.readFileSync(path.join(testDir, "lib.tcl"), "utf8") + "\n" + fs.readFileSync(path.join(webDir, "threads-async.tcl"), "utf8") };
     fs.writeFileSync(path.join(site, "plans.json"), JSON.stringify({ shared: plans(), async: [asyncPlan] }));
     fs.writeFileSync(
       path.join(site, "index.html"),

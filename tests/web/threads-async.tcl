@@ -6,6 +6,7 @@
 # SPDX-License-Identifier: BSD-2-Clause
 set main [thread::id]
 test id-1 {set main} tid0x1
+test package-1 {package present Thread} 2.8.11
 set t [thread::create {proc sq {x} {expr {$x * $x}}; thread::wait}]
 test create-1 {thread::exists $t} 1
 test names-1 {lsort [thread::names]} [lsort [list $main $t]]

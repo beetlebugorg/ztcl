@@ -158,6 +158,10 @@ pub const filecmd = @import("filecmd.zig");
 pub const sys = @import("sys.zig");
 pub const hostplatform = @import("hostplatform.zig");
 pub const thread = @import("thread.zig");
+/// The capability `thread` of a WebAssembly build with a memory in each
+/// worker. A program with its own module, as the web build of ztk,
+/// registers the commands and exports the calls of its host.
+pub const webasync = @import("webasync.zig");
 /// The limit flags of threads for each program (ztcl#1269).
 pub const limitflags = @import("limitflags.zig");
 pub const observe = @import("observe.zig");

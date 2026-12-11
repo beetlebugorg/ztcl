@@ -614,4 +614,6 @@ pub fn register(it: *Interp) Allocator.Error!void {
     };
     inline for (list) |e| try it.register(e[0], e[1]);
     for (waiting_cmds) |name| try it.register(name, waits);
+    // The package of the native builds (thread.zig).
+    if (it.findCommand("package") != null) _ = it.eval("package provide Thread 2.8.11") catch {};
 }
