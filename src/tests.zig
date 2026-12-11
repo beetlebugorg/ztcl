@@ -5818,3 +5818,16 @@ test "Tcl 9.1 level words, array for, return options, and try variable lists" {
         got,
     );
 }
+
+test "return -options with deep nesting is an error under Tcl 9.1" {
+    var it: tcl.Interp = undefined;
+    try it.init(std.testing.allocator);
+    defer it.deinit();
+    try it.setTclVersion(.v9_1);
+    const got = try it.str(try it.eval(
+        \\set o {-x 1}
+        \\for {set i 0} {$i < 200000} {incr i} {set o [list -options $o]}
+        \\catch {return -level 0 -options $o}
+    ));
+    try std.testing.expect(got.len > 0);
+}
