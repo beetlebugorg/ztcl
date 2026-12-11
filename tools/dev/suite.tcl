@@ -63,11 +63,6 @@ foreach f {pages page compat chart table} {
 
 # ---- One run ----------------------------------------------------------
 
-# The words that quote a word for sh.
-proc dev::suite::shq {w} {
-    return '[string map {' '\\''} $w]'
-}
-
 # The test files that a test file sources: macOSXLoad.test runs
 # load.test and unload.test again with the extension .bundle.
 variable dev::suite::companions {macOSXLoad.test {load.test unload.test}}
@@ -147,24 +142,16 @@ proc dev::suite::prepare {cfg file} {
         # key only.
         lappend options --allow registry --registry-allow HKEY_CURRENT_USER\\TclFoobar
     }
-    if {$::tcl_platform(platform) eq "windows"} {
-        # Windows runs no shell script as a program: `ztclsh` is a copy of
-        # the `ztcl` program, with its options in the file ROOT.args, one
-        # word on each line (suiteArgs of src/cli/main.zig).
-        file mkdir $root.tmp
-        file copy $runner [file join $root ztclsh]
-        dev::write $root.args [join [concat $options --tclsh] \n]\n
-    } else {
-        # The shell adds PWD, SHLVL, and _ to the environment: env removes
-        # them, so the program gets the environment of its caller
-        # (env.test). dash, the /bin/sh of Debian, drops a variable whose
-        # name is not a name of the shell, such as the § of env-4.3:
-        # bash keeps it.
-        set shell [expr {[file executable /bin/bash] ? "/bin/bash" : "/bin/sh"}]
-        set sh [file join $root ztclsh]
-        dev::write $sh "#!$shell\nexec /usr/bin/env -u PWD -u SHLVL -u _ [shq $runner] [join [lmap w $options {shq $w}]] --cwd \"\$PWD\" --tclsh \"\$@\"\n"
-        file attributes $sh -permissions 0755
-    }
+    # `ztclsh` is the `ztcl` program, with its options in the file
+    # ROOT.args, one word on each line (suiteArgs of src/cli/main.zig).
+    # Windows runs no shell script as a program, and a shell changes the
+    # environment of the tests: dash drops the variable `§` of env-4.3,
+    # and bash writes a warning for the locale `japanese` of
+    # unixInit-3.2. So it is a copy: a link gives the path of its target
+    # to the program.
+    if {$::tcl_platform(platform) eq "windows"} {file mkdir $root.tmp}
+    file copy $runner [file join $root ztclsh]
+    dev::write $root.args [join [concat $options --tclsh] \n]\n
     # The run has no data of the caller: its environment is this list,
     # the array `env` of the tests, and each program of `exec` gets that
     # array as it is (env.test). The local zone is the zone of the tests
