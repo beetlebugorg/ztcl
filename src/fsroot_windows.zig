@@ -9,7 +9,9 @@
 //!
 //! The text check runs before any system call. These names are errors: a
 //! name with a stream (`:`), a separator, a wildcard, or a control
-//! character, a name that ends with a dot or a space, a device name with
+//! character, a name that ends with a dot or a space (with the path
+//! rules of Windows, `fsroot.zig` first drops them, as Win32 does, unless
+//! the path starts with `//?/`), a device name with
 //! or without an extension, and an NTFS metafile name such as `$MFT`. A name with `~` and a digit can be an 8.3 short name, so it
 //! must be byte-equal to the long name on the disk.
 //!

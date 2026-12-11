@@ -1465,24 +1465,24 @@ test "the Windows jail gives an error for each escape" {
     try it.allow(@backingInt(tcl.interp.Capability.channels) | @backingInt(tcl.interp.Capability.file) | @backingInt(tcl.interp.Capability.interp));
     var scripts: std.ArrayList([]const u8) = .empty;
     try scripts.appendSlice(a, &.{
-        "open ../secret",                         "open /../secret",                     "open sub/../../secret",         "open out",
-        "open out/secret",                        "open sub/up/secret",                  "open out/secret w",             "open out/new w",
-        "open win/win.ini",                       "open win/system.ini",                 "source ../secret",              "source out/secret",
-        "source win/win.ini",                     "cd ..",                               "cd out",                        "cd win",
-        "file size ../secret",                    "file size out/secret",                "file size win/win.ini",         "file delete ../secret",
-        "file delete out/secret",                 "file delete -force out",              "file mkdir ../made",            "file mkdir out/made",
-        "file rename sub ../moved",               "file rename sub out/moved",           "file copy ../secret here",      "file copy out/secret here",
-        "file link -symbolic x C:/Windows",       "file readlink out",                   "glob -directory out *",         "open {plain.txt::$DATA} w",
-        "open {plain.txt:hid} w",                 "open {..\\..\\x}",                    "open {..\\secret}",             "open C:x",
-        "open {C:\\Windows\\win.ini}",            "open {\\\\?\\C:\\x}",                 "open {\\\\.\\C:}",              "open {\\\\localhost\\c$\\x}",
-        "open PROGRA~1",                          "open nul",                            "open NUL.txt",                  "open con w",
-        "open {COM1.log} w",                      "open {LPT9} w",                       "open {AUX .txt} w",             "open {trailing.} w",
-        "open {trailing } w",                     "open {a*b} w",                        "open {a?b} w",                  "open OUT/secret",
-        "open Sub/UP/secret",                     "open WIN/win.ini",                    "cd OUT",                        "glob -directory Win *",
-        "file delete -force OUT",                 "file copy -force sub out",            "file mkdir OUT/made",           "open {COM\u{b9}} w",
-        "open {conin$}",                          "open {CONOUT$.txt} w",                "open {out::$INDEX_ALLOCATION}", "file mtime out 1700000000",
-        "file mtime out/secret 1700000000",       "file atime ../secret 1700000000",     "file attributes out",           "file attributes out -hidden 1",
-        "file attributes out/secret -readonly 1", "file attributes ../secret -hidden 1", "file attributes win/win.ini",
+        "open ../secret",                   "open /../secret",               "open sub/../../secret",                  "open out",
+        "open out/secret",                  "open sub/up/secret",            "open out/secret w",                      "open out/new w",
+        "open win/win.ini",                 "open win/system.ini",           "source ../secret",                       "source out/secret",
+        "source win/win.ini",               "cd ..",                         "cd out",                                 "cd win",
+        "file size ../secret",              "file size out/secret",          "file size win/win.ini",                  "file delete ../secret",
+        "file delete out/secret",           "file delete -force out",        "file mkdir ../made",                     "file mkdir out/made",
+        "file rename sub ../moved",         "file rename sub out/moved",     "file copy ../secret here",               "file copy out/secret here",
+        "file link -symbolic x C:/Windows", "file readlink out",             "glob -directory out *",                  "open {plain.txt::$DATA} w",
+        "open {plain.txt:hid} w",           "open {..\\..\\x}",              "open {..\\secret}",                      "open C:x",
+        "open {C:\\Windows\\win.ini}",      "open {\\\\?\\C:\\x}",           "open {\\\\.\\C:}",                       "open {\\\\localhost\\c$\\x}",
+        "open PROGRA~1",                    "open nul",                      "open NUL.txt",                           "open con w",
+        "open {COM1.log} w",                "open {LPT9} w",                 "open {AUX .txt} w",                      "open {a*b} w",
+        "open {a?b} w",                     "open OUT/secret",               "open Sub/UP/secret",                     "open WIN/win.ini",
+        "cd OUT",                           "glob -directory Win *",         "file delete -force OUT",                 "file copy -force sub out",
+        "file mkdir OUT/made",              "open {COM\u{b9}} w",            "open {conin$}",                          "open {CONOUT$.txt} w",
+        "open {out::$INDEX_ALLOCATION}",    "file mtime out 1700000000",     "file mtime out/secret 1700000000",       "file atime ../secret 1700000000",
+        "file attributes out",              "file attributes out -hidden 1", "file attributes out/secret -readonly 1", "file attributes ../secret -hidden 1",
+        "file attributes win/win.ini",
     });
     for ([_][]const u8{ "$MFT", "$MFTMirr", "$LogFile", "$Volume", "$AttrDef", "$Bitmap", "$Boot", "$BadClus", "$Secure", "$UpCase", "$Extend" }) |meta| {
         const low = try std.ascii.allocLowerString(a, meta);
@@ -1507,14 +1507,26 @@ test "the Windows jail gives an error for each escape" {
     const d = it.fs.drive;
     var win_forms: std.ArrayList([]const u8) = .empty;
     for ([_][]const u8{
-        "open @o:/x",               "open @o:x",                "open {//?/@o:/x}",              "open {\\\\?\\@o:\\x}",
-        "file size @o:/Windows",    "glob -directory @o:/ *",   "file copy @o:/x here",          "file mkdir @o:/made",
-        "open //srv/share/x",       "open //localhost/c$/x",    "glob -directory //srv/share *", "open //./COM1 w",
-        "open //./@d:",             "open //?/UNC/srv/share/x", "open @d:/../secret",            "open @d:../secret",
-        "open {@d:\\..\\secret}",   "open //?/@d:/../secret",   "file copy @d:/../secret here",  "file delete @d:/../secret",
-        "glob -directory @d:/.. *", "file mkdir @d:/../made",   "open @d:/out/secret",           "open //?/@d:/win/win.ini",
-        "open @d:/COM1 w",          "open @d:/sub/NUL",         "file rename sub @d:/../moved",  "file link -symbolic x @d:/../secret",
+        "open @o:/x",                 "open @o:x",                  "open {//?/@o:/x}",              "open {\\\\?\\@o:\\x}",
+        "file size @o:/Windows",      "glob -directory @o:/ *",     "file copy @o:/x here",          "file mkdir @o:/made",
+        "open //srv/share/x",         "open //localhost/c$/x",      "glob -directory //srv/share *", "open //./COM1 w",
+        "open //./@d:",               "open //?/UNC/srv/share/x",   "open @d:/../secret",            "open @d:../secret",
+        "open {@d:\\..\\secret}",     "open //?/@d:/../secret",     "file copy @d:/../secret here",  "file delete @d:/../secret",
+        "glob -directory @d:/.. *",   "file mkdir @d:/../made",     "open @d:/out/secret",           "open //?/@d:/win/win.ini",
+        "open @d:/COM1 w",            "open @d:/sub/NUL",           "file rename sub @d:/../moved",  "file link -symbolic x @d:/../secret",
+        // `//?/` keeps a dot or a space at the end of a name, which the
+        // jail refuses.
+        "open {//?/@d:/trailing.} w", "open {//?/@d:/trailing } w",
     }) |form| try win_forms.append(a, try subst(a, form, other, d));
+    // With the path rules of POSIX a name that ends with a dot or a space
+    // is an error. The rules of Windows drop them, as Win32 does.
+    tcl.fsroot.setWindowsPaths(&it, false);
+    for ([_][]const u8{ "open {trailing.} w", "open {trailing } w", "file mkdir {dir. }" }) |script| {
+        if (it.eval(script)) |_| {
+            std.debug.print("escaped: {s}\n", .{script});
+            return error.TestUnexpectedResult;
+        } else |e| try std.testing.expectEqual(error.TclError, e);
+    }
     for ([_]bool{ false, true }) |rules| {
         tcl.fsroot.setWindowsPaths(&it, rules);
         const extra = if (rules) win_forms.items else &.{};
@@ -1567,6 +1579,7 @@ test "the Windows jail gives an error for each escape" {
     tcl.fsroot.setWindowsPaths(&it, true);
     for ([_][2][]const u8{
         .{ "set f [open @d:/sub/w.txt w]; puts $f ok; close $f; file size {sub\\w.txt}", "4" },
+        .{ "set f [open {sub. /w2. . } w]; close $f; set x [list [file exists sub/w2] [glob -directory sub -tails w2*]]; file delete {sub/w2 .}; lappend x [file exists sub/w2]", "1 w2 0" },
         .{ "list [file exists @d:/sub/w.txt] [file exists //?/@d:/sub/w.txt] [file exists @o:sub/w.txt] [file exists /sub/w.txt]", "1 1 1 1" },
         .{ "cd @d:/sub; set x [file exists @d:w.txt]; cd /; file delete @d:/sub/w.txt; set x", "1" },
         .{ "cd sub; set x [list [pwd] [file normalize ../sub] [file normalize {\\..\\x}]]; cd /; lappend x [pwd]", "@d:/sub @d:/sub @d:/x @d:/" },
