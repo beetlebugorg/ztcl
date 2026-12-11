@@ -1439,9 +1439,17 @@ test "the Windows jail gives an error for each escape" {
         .{ "set f [open @d:/sub/w.txt w]; puts $f ok; close $f; file size {sub\\w.txt}", "4" },
         .{ "list [file exists @d:/sub/w.txt] [file exists //?/@d:/sub/w.txt] [file exists @o:sub/w.txt] [file exists /sub/w.txt]", "1 1 1 1" },
         .{ "cd @d:/sub; set x [file exists @d:w.txt]; cd /; file delete @d:/sub/w.txt; set x", "1" },
+        .{ "cd sub; set x [list [pwd] [file normalize ../sub] [file normalize {\\..\\x}]]; cd /; lappend x [pwd]", "@d:/sub @d:/sub @d:/x @d:/" },
+        .{ "list [file pathtype @d:/a] [file pathtype /a] [file pathtype @o:a] [file pathtype a]", "absolute volumerelative volumerelative relative" },
+        .{ "join [list [file nativename @d:/a/b] [file separator] [file volumes]] ,", "@d:\\a\\b,\\,@d:/" },
+        .{ "list [file join @d:/ a b] [file split @d:/a/b] [file dirname @d:/a] [glob -directory @d:/ su*]", "@d:/a/b {@d:/ a b} @d:/ @d:/sub" },
     }) |case| {
         const script = try subst(a, case[0], std.ascii.toLower(d), d);
-        try std.testing.expectEqualStrings(case[1], try it.str(try it.eval(script)));
+        const got = it.eval(script) catch |e| {
+            std.debug.print("{s}: {s}\n", .{ script, try it.str(it.result) });
+            return e;
+        };
+        try std.testing.expectEqualStrings(try subst(a, case[1], std.ascii.toLower(d), d), try it.str(got));
     }
     tcl.fsroot.setWindowsPaths(&it, false);
     // As with `unlinkat`, a delete must match the kind of the object.

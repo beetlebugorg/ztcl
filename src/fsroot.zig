@@ -233,7 +233,8 @@ fn prefixOf(path: []const u8) ?[]const u8 {
 /// (`C:/ D:/`), or null elsewhere.
 pub fn hostVolumes(it: *Interp) Error!?[]const u8 {
     if (comptime !on_win) return null;
-    if (!it.fs.host) return null;
+    // With the path rules of Windows the root is one drive.
+    if (!it.fs.host) return if (it.fs.win_paths and it.fs.drive != 0) try std.fmt.allocPrint(it.alloc(), "{c}:/", .{it.fs.drive}) else null;
     return try win.volumes(it.alloc());
 }
 
@@ -250,8 +251,15 @@ pub fn hostFsName(it: *Interp, path: []const u8) Error!?[]const u8 {
 /// The drive or the share at the start of a path in host mode on
 /// Windows (`C:` of `C:/a`), or null. `glob` starts its walk there.
 pub fn hostPrefix(it: *const Interp, path: []const u8) ?[]const u8 {
-    if (!it.fs.host or !on_win) return null;
+    if (!winSyntax(it)) return null;
     return prefixOf(path);
+}
+
+/// True on Windows in host mode, and in a root with the path rules of
+/// Windows (`setWindowsPaths`): `\` is the native separator, and a path
+/// can start with a drive.
+pub fn winSyntax(it: *const Interp) bool {
+    return on_win and (it.fs.host or it.fs.win_paths);
 }
 
 /// The form of `file normalize` in host mode on Linux and macOS, as in
@@ -375,6 +383,9 @@ fn followName(a: std.mem.Allocator, cur: *std.ArrayList(u8), w: []const u8, link
 pub fn shown(it: *Interp, rel: []const u8) Error![]const u8 {
     if (it.fs.host) return rel;
     if (isNone(rel)) return "";
+    // With the path rules of Windows the root is the drive of the real
+    // root folder: `C:/rel`.
+    if (it.fs.win_paths and it.fs.drive != 0) return std.fmt.allocPrint(it.alloc(), "{c}:/{s}", .{ it.fs.drive, rel });
     return std.fmt.allocPrint(it.alloc(), "/{s}", .{rel});
 }
 

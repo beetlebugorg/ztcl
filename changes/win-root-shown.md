@@ -1,0 +1,2 @@
+- **Fixed:** `file pathtype c:a` on Windows is `volumerelative`, as in Tcl: a drive with no separator after it counts from the current folder of that drive. With the path rules of Windows in a root (`fsroot.setWindowsPaths`), `pwd`, `file normalize`, `file home`, `file volumes`, `file nativename`, `file separator`, and `file pathtype` show the root as the drive of the real root folder (`C:/`).
+<!-- area: Platforms -->
