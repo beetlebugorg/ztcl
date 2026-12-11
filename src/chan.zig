@@ -1287,6 +1287,11 @@ pub fn serve(cur: *Interp, it: *Interp, name: []const u8, can_read: bool, can_wr
     }
     if (can_write and c.connecting) {
         connected(c);
+        // A failed address started the connect to the next one: the
+        // handlers wait for the end of that one, as Tcl runs them only
+        // after the last address (socket.test 14.2, where localhost has
+        // ::1 and 127.0.0.1 on macOS).
+        if (c.connecting) return false;
         if (c.fail == null and !@import("sock.zig").checkPeer(it, c)) {
             // The policy does not allow the address of the connection.
             sys.shutdown(c.fd, 0);
