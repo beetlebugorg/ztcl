@@ -490,7 +490,8 @@ command info {
         example {info loaded} {}
         example {info loaded {}} {}
         error {info loaded nointerp} {could not find interpreter "nointerp"} {TCL LOOKUP INTERP}
-        error {info loaded {} pk} {wrong # args: should be "info loaded ?interp?"} {TCL WRONGARGS}
+        error {info loaded {} pk} {wrong # args: should be "info loaded ?interp?"} {TCL WRONGARGS} -tcl 8.6
+        example {info loaded {} pk} {} -note {In Tcl 9.1 the second word is the name of a package.} -tcl 9.1
         difference {`info loaded` gives an empty list and accepts no child interpreter.}
     }
 

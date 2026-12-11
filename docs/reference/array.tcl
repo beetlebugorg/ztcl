@@ -222,7 +222,8 @@ command array {
         example {array for {k v} f {set f($k) 9; lappend seen $v}; set seen} {1 2}
         error {array for {k v} nope {}} {"nope" isn't an array} {TCL LOOKUP ARRAY nope}
         error {array for k f {}} {must have two variable names} NONE
-        error {array for {k v} f} {wrong # args: should be "array for {key value} arrayName body"} {TCL WRONGARGS}
+        error {array for {k v} f} {wrong # args: should be "array for {key value} arrayName body"} {TCL WRONGARGS} -tcl 8.6
+        error {array for {k v} f} {wrong # args: should be "array for {key value} arrayName script"} {TCL WRONGARGS} -tcl 9.1
     }
 
     subcommand default {
