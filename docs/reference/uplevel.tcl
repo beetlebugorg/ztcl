@@ -58,5 +58,6 @@ command uplevel {
     error {uplevel 1 {set a}} {bad level "1"} {TCL LOOKUP LEVEL 1} -note {At the global scope there is no caller.}
     error {uplevel #5 {set a}} {bad level "#5"} {TCL LOOKUP LEVEL #5}
     error {uplevel x} {bad level "1"} {TCL LOOKUP LEVEL 1} -note {x is not a level, so the level is 1, which the global scope does not have.}
-    error {proc p {} {uplevel 0.5 {}}; p} {bad level "0.5"} {TCL LOOKUP LEVEL 0.5} -note {A word that starts with a digit is a level.}
+    error {proc p {} {uplevel 0.5 {}}; p} {bad level "0.5"} {TCL LOOKUP LEVEL 0.5} -note {A word that starts with a digit is a level.} -tcl 8.6
+    error {proc p {} {uplevel 0.5 {}}; p} {invalid command name "0.5"} {TCL LOOKUP COMMAND 0.5} -note {In Tcl 9.1 a word that is not a level is the first word of the script.} -tcl 9.1
 }
