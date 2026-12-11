@@ -36,7 +36,9 @@ pub const table = [_]Lib{
     // `load {} Dde` of `dde.zig`, on Windows with the capability `dde`.
     .{ .name = "dde", .version = "1.4.4", .script = @embedFile("lib/dde.tcl"), .mode = .tcl8 },
     .{ .name = "dde", .version = "1.5.0", .script = @embedFile("lib/dde.tcl"), .mode = .tcl9 },
-    .{ .name = "registry", .version = "1.3.5", .script = @embedFile("lib/registry.tcl") },
+    .{ .name = "registry", .version = "1.3.5", .script = @embedFile("lib/registry.tcl"), .mode = .tcl8 },
+    .{ .name = "registry", .version = "1.4", .script = @embedFile("lib/registry.tcl"), .mode = .tcl9 },
+    .{ .name = "tcl::registry", .version = "9.1.0", .script = @embedFile("lib/tclregistry.tcl"), .mode = .tcl9 },
     .{ .name = "ztcl::websocket", .version = "1.0", .script = @embedFile("lib/websocket.tcl") },
     .{ .name = "ztcl::cdp", .version = "1.0", .script = @embedFile("lib/cdp.tcl") },
     .{ .name = "ztcl::browser", .version = "1.0", .script = @embedFile("lib/browser.tcl") },
