@@ -20,7 +20,7 @@ command ztcl::meter {
     }
     returns {The result of the subcommand.}
     page modules/meter/
-    see {ztcl::gc {interp limits} {interp create}}
+    see {ztcl::gc {interp limit} {interp create}}
     example {ztcl::meter create demo -tenant acme} demo
     example {
         ztcl::meter create demo
@@ -199,7 +199,7 @@ command ztcl::meter {
         summary {Runs a script in the current interpreter and counts it in a meter.}
         description {Runs SCRIPT in the current interpreter, counts its use in NAME, and gives the result of SCRIPT. The budget of NAME caps the units of SCRIPT: at the end of the budget, SCRIPT gets the error `compute limit reached`, with `-errorcode NONE`, and the caller can catch it. An error of SCRIPT is the error of `run`.}
         returns {The result of SCRIPT.}
-        see {{ztcl::meter get} {interp limits}}
+        see {{ztcl::meter get} {interp limit}}
         argument NAME {
             type string
             summary {The name of a meter.}

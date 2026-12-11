@@ -17,7 +17,7 @@ command ztcl::gc {
     }
     returns {The result of the subcommand.}
     page modules/gc/
-    see {ztcl::meter {interp limits}}
+    see {ztcl::meter {interp limit}}
     example {
         ztcl::gc reset
         dict get [ztcl::gc stats] collections

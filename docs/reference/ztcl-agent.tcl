@@ -54,7 +54,7 @@ command ztcl::agent {
     }
     returns {The result of the subcommand.}
     page modules/agent/
-    see {ztcl::json thread::create ztcl::meter}
+    see {ztcl::json {thread create} ztcl::meter}
     example {
         replies [call result {{"answer":"hi"}}]
         dict get [ztcl::agent run -endpoint $url -isolation interp -prompt hi] result

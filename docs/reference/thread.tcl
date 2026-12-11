@@ -683,7 +683,7 @@ command thread {
         }
         returns {An empty string, or the name of the proc.}
         flags {--allow event}
-        see {{thread send} bgerror}
+        see {{thread send} {interp bgerror}}
         argument PROC {
             type {command name}
             optional
