@@ -4031,19 +4031,20 @@ test "lseq gives an error for a range or a count above the limit of a list" {
         "lseq 0 to 9223372036854775807 by 1",
         "lseq -9223372036854775808 9223372036854775807",
         "lseq 9223372036854775807 to -9223372036854775808 by -1",
-        "lseq 1 count 1e308",
-        "lseq 1 count inf",
         "lseq 0 count 16777217",
     }) |script| {
         const text = try std.fmt.allocPrint(std.testing.allocator, "catch {{{s}}} r; set r", .{script});
         defer std.testing.allocator.free(text);
         try std.testing.expectEqualStrings(too_long, try it.str(try it.eval(text)));
     }
+    // A count that is no integer is an error of Tcl 9.1 (lseq-bug-f4a4bd7f1070-1).
+    try std.testing.expectEqualStrings("expected integer but got \"1e308\"", try it.str(try it.eval("catch {lseq 1 count 1e308} r; set r")));
+    try std.testing.expectEqualStrings("expected integer but got \"inf\"", try it.str(try it.eval("catch {lseq 1 count inf} r; set r")));
     // The ends of the range of 64 bits with a short list.
     try std.testing.expectEqualStrings("9223372036854775805 9223372036854775806 9223372036854775807", try it.str(try it.eval("lseq 9223372036854775805 9223372036854775807")));
     try std.testing.expectEqualStrings("-9223372036854775807 -9223372036854775808", try it.str(try it.eval("lseq -9223372036854775807 to -9223372036854775808 by -1")));
-    // A count below 1 gives no element.
-    try std.testing.expectEqualStrings("{} {} {1.0 2.0}", try it.str(try it.eval("list [lseq 1 count -inf] [lseq 1 count 0.5] [lseq 1 count 2.9]")));
+    // A count below 1 gives no element, and a count of 2.0 is the integer 2.
+    try std.testing.expectEqualStrings("{} {} {1 2}", try it.str(try it.eval("list [lseq 1 count -1] [lseq 1 count 0] [lseq 1 count 2.0]")));
 }
 
 test "an index at the edge of 64 bits does not overflow in the list and string commands" {
@@ -5588,4 +5589,56 @@ test "a child of tclsh sources init.tcl of TCL_LIBRARY, and no other" {
         \\unset ::env(TCL_LIBRARY); cd $old; set r
     ));
     try std.testing.expectEqualStrings("0 1 0", try it.str(r));
+}
+
+test "Tcl 9.1 messages and forms of the expression and list commands" {
+    var it: tcl.Interp = undefined;
+    try it.init(std.testing.allocator);
+    defer it.deinit();
+    try it.setTclVersion(.v9_1);
+    const cases = [_][2][]const u8{
+        // The compiled order of the arguments of a mathop command.
+        .{ "catch {tcl::mathop::+ x 0} m; set m", "cannot use non-numeric string \"x\" as left operand of \"+\"" },
+        .{ "catch {tcl::mathop::+ 0 x} m; set m", "cannot use non-numeric string \"x\" as right operand of \"+\"" },
+        .{ "catch {tcl::mathop::+ x} m; set m", "cannot use non-numeric string \"x\" as left operand of \"+\"" },
+        .{ "catch {tcl::mathop::& 1 2 3.0} m; set m", "cannot use floating-point value \"3.0\" as left operand of \"&\"" },
+        .{ "catch {tcl::mathop::** 1 x 1} m; set m", "cannot use non-numeric string \"x\" as left operand of \"**\"" },
+        // A math function reads its argument as Tcl 8.6 does, with "a list".
+        .{ "catch {expr {isqrt({a b})}} m; set m", "expected number but got a list" },
+        .{ "catch {expr {sqrt(NaN)}} m; set m", "floating point value is Not a Number" },
+        .{ "catch {expr {min()}} m; set m", "not enough arguments for math function \"min\"" },
+        .{ "expr {max# comment\n(1,2)}", "2" },
+        .{ "catch {if {\"0 < 3\"} {}} m; set m", "expected boolean value but got a list" },
+        // Index words.
+        .{ "catch {string index abcd en} m; string match {bad index*} $m", "1" },
+        .{ "catch {string index abcd {end- 1}} m; string match {bad index*} $m", "1" },
+        .{ "string index abcd {end-1 }", "c" },
+        .{ "tcl_endOfWord {ab cd} {}", "2" },
+        .{ "set x \\{; catch {lindex {a b c} $x} m; set m", "bad index \"{\": must be integer?[+-]integer? or end?[+-]integer?" },
+        .{ "set l {x y}; catch {lpop l {1 0}} m; string match {bad index*} $m", "1" },
+        .{ "lsearch -subindices -index end {{1 a}} a", "0 1" },
+        .{ "catch {lsearch -index -2 a a} m; set m", "index \"-2\" out of range" },
+        // The switch variables: the index variable is set first.
+        .{ "set x -; set y -; catch {switch -regexp -indexvar x -matchvar y(y) abc {. {}}}; list $x $y", "{{0 0}} -" },
+        // The regexp text and the escape \\z.
+        .{ "catch {regexp (*) a} m; set m", "cannot compile regular expression pattern: invalid quantifier operand" },
+        .{ "regexp {a\\z} a", "1" },
+        // lseq.
+        .{ "catch {lseq 1 7 or 3} m; set m", "bad operation \"or\": must be .., to, count, or by" },
+        .{ "lseq 5 by 2", "0 2 4 6 8" },
+        .{ "list [lseq 0 count 3.0] [lseq 3.0]", "{0 1 2} {0 1 2}" },
+        .{ "catch {lseq 3.1} m; set m", "expected integer but got \"3.1\"" },
+        .{ "catch {lseq 0x7fffffffffffffff count 2} m; set m", "invalid arithmetic series parameter values" },
+        .{ "catch {lseq 0xfffffffffffffffe 0xffffffffffffffff} m; set m", "integer value too large to represent" },
+        .{ "lseq Inf count 3", "Inf Inf Inf" },
+        // lappend has no read trace in each form.
+        .{ "array set a {}; proc nonull {v k o} {error no}; trace add variable a read nonull; lappend a(k) v", "v" },
+        .{ "unset a; unset -nocomplain ::r; trace add variable a read foo; proc foo {args} {append ::r $args}; lappend a(b) x; set ::r", "a b read" },
+    };
+    for (cases) |c| {
+        std.testing.expectEqualStrings(c[1], try it.str(try it.eval(c[0]))) catch |e| {
+            std.debug.print("in: {s}\n", .{c[0]});
+            return e;
+        };
+    }
 }

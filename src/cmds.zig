@@ -733,8 +733,8 @@ fn cmdSwitch(it: *Interp, argv: []const Value, cmd: ?*Cmd) Error!Value {
         const pat = try it.str(arms[k]);
         var hit = k == arms.len - 2 and eql(pat, "default");
         if (hit) {
-            if (match_var) |mv| try it.setVar(try it.str(mv), Value.empty);
             if (index_var) |iv| try it.setVar(try it.str(iv), Value.empty);
+            if (match_var) |mv| try it.setVar(try it.str(mv), Value.empty);
         } else switch (match) {
             .exact => hit = if (nocase) std.ascii.eqlIgnoreCase(pat, subject) else eql(pat, subject),
             .glob => hit = try globSteps(it, pat, subject, nocase),
@@ -755,8 +755,9 @@ fn cmdSwitch(it: *Interp, argv: []const Value, cmd: ?*Cmd) Error!Value {
                         const span = [2]Value{ .{ .int = if (have) @intCast(lo.?) else -1 }, .{ .int = if (have) @as(i64, @intCast(hi.?)) - 1 else -1 } };
                         try spans.append(it.alloc(), try value.newList(it.alloc(), &span));
                     }
-                    if (match_var) |mv| try it.setVar(try it.str(mv), try value.wrapList(it.alloc(), texts.items));
+                    // The index variable is set first, as in Tcl (switch-13.5).
                     if (index_var) |iv| try it.setVar(try it.str(iv), try value.wrapList(it.alloc(), spans.items));
+                    if (match_var) |mv| try it.setVar(try it.str(mv), try value.wrapList(it.alloc(), texts.items));
                 }
             },
         }

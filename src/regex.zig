@@ -442,7 +442,7 @@ const Parser = struct {
 
     fn fail(p: *Parser, code: []const u8) Error {
         const a = p.it.alloc();
-        const text = faultText(code);
+        const text = if (p.it.tcl9() and std.mem.eql(u8, code, Fault.badrpt)) "invalid quantifier operand" else faultText(code);
         const head = if (p.it.tcl9()) "cannot" else "couldn't";
         p.it.result = .{ .str = try std.fmt.allocPrint(a, "{s} compile regular expression pattern: {s}", .{ head, text }) };
         p.it.error_code = try value.newList(a, &.{ .{ .str = "REGEXP" }, .{ .str = code }, .{ .str = text } });
@@ -923,6 +923,8 @@ const Parser = struct {
             return p.charNode(e);
         }
         if (e < 128 and std.ascii.isAlphanumeric(@intCast(e))) p.info |= Info.nonposix;
+        // Tcl 9.1 takes \z as \Z, the end of the text (regc_lex.c, lexescape).
+        if (e == 'z' and p.it.tcl9()) return p.assertNode(.text_end);
         switch (e) {
             'd', 'D', 's', 'S', 'w', 'W' => {
                 p.info |= Info.locale;

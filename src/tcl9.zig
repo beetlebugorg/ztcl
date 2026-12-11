@@ -25,6 +25,8 @@ const std = @import("std");
 const interp = @import("interp.zig");
 const value = @import("value.zig");
 const cmds = @import("cmds.zig");
+const bigint = @import("bigint.zig");
+const expr = @import("expr.zig");
 const Value = value.Value;
 const Interp = interp.Interp;
 const Cmd = interp.Cmd;
@@ -248,7 +250,25 @@ fn outOfRange(it: *Interp, v: Value) Error {
 const max_items = 1 << 24;
 
 fn number(it: *Interp, v: Value) Error!Value {
-    return v.asNumber() orelse it.failCode("TCL VALUE NUMBER", "expected number but got {s}", .{try it.gotText(v)});
+    const n = v.asNumber() orelse return it.failCode("TCL VALUE NUMBER", "expected number but got {s}", .{try it.gotText(v)});
+    // An integer beyond 64 bits is no value for a series (bignums are
+    // not supported).
+    if (v != .int) {
+        const s = try it.str(v);
+        if (value.parseIntStrict(s) == null and bigint.isIntegerText(s)) return it.failCode("ARITH IOVERFLOW {integer value too large to represent}", "integer value too large to represent", .{});
+    }
+    return n;
+}
+
+/// A count of `lseq`: an integer, or a double with an integer value.
+fn countNumber(it: *Interp, v: Value) Error!Value {
+    const n = try number(it, v);
+    if (n == .double) {
+        const d = n.double;
+        if (std.math.isNan(d) or std.math.isInf(d) or @trunc(d) != d or @abs(d) >= 9.2e18) return it.failCode("TCL VALUE NUMBER", "expected integer but got {s}", .{try it.gotText(v)});
+        return .{ .int = @intFromFloat(d) };
+    }
+    return n;
 }
 
 /// The count of digits after the decimal point of a double argument
@@ -299,6 +319,11 @@ fn cmdLseq(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
         op = .count;
         end_v = w[0];
         step_v = .{ .int = 1 };
+    } else if (w.len == 3 and eql(try it.str(w[1]), "by")) {
+        // `lseq n by step`: n elements from 0.
+        op = .count;
+        end_v = w[0];
+        step_v = w[2];
     } else {
         start_v = w[0];
         var i: usize = 1;
@@ -311,9 +336,12 @@ fn cmdLseq(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
         end_v = w[i];
         i += 1;
         if (i < w.len) {
-            if (eql(try it.str(w[i]), "by")) {
+            const kw2 = try it.str(w[i]);
+            if (eql(kw2, "by")) {
                 i += 1;
                 if (i >= w.len) return it.fail("missing \"by\" value.", .{});
+            } else if (i + 1 < w.len) {
+                return it.fail("bad operation \"{s}\": must be .., to, count, or by", .{kw2});
             }
             step_v = w[i];
             i += 1;
@@ -321,21 +349,26 @@ fn cmdLseq(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
         if (i != w.len) return it.wrongArgs(usage);
     }
     const start = try number(it, start_v);
-    const end = try number(it, end_v);
+    const end = if (op == .count) try countNumber(it, end_v) else try number(it, end_v);
     const step = if (step_v) |s| try number(it, s) else null;
     const all_int = start == .int and end == .int and (step == null or step.? == .int);
+    // Tcl 9.1 stops a series with a NaN, or with an infinite step that
+    // has no length (lseq-4.21.4, lseq-4.21.5).
+    if (op == .to and end == .double and std.math.isNan(end.double)) return it.failCode("ARITH DOMAIN", "cannot use non-numeric floating-point value \"NaN\" to estimate length of arith-series", .{});
+    if (start == .double and std.math.isNan(start.double)) return expr.domainError(it);
+    if (step) |sv| if (sv == .double) {
+        const d = sv.double;
+        if (std.math.isNan(d) or (op == .to and std.math.isInf(d))) return expr.domainError(it);
+        if (op == .count and start == .double and std.math.isInf(start.double) and std.math.isInf(d) and (start.double < 0) != (d < 0)) return expr.domainError(it);
+    };
     if (op == .count) {
         // A count that is no number of an i64 (a large double, or
         // infinity) is above the limit of a list, and `series` gives the
         // error. NaN and a count below 1 give no element.
-        const n: i64 = if (end == .int) end.int else blk: {
-            const d = @trunc(end.double);
-            if (std.math.isNan(d) or d < 1) break :blk 0;
-            if (d > max_items) break :blk max_items + 1;
-            break :blk @intFromFloat(d);
-        };
+        const n: i64 = if (end.int > max_items) max_items + 1 else end.int;
         const st = step orelse Value{ .int = 1 };
-        return series(it, start, st, if (n < 0) 0 else n, all_int, try precision(it, start_v, start, step_v, st, null, null));
+        const cnt_int = start == .int and (step == null or step.? == .int);
+        return series(it, start, st, if (n < 0) 0 else n, cnt_int, try precision(it, start_v, start, step_v, st, null, null));
     }
     if (all_int) {
         const s0 = start.int;
@@ -392,12 +425,16 @@ fn series(it: *Interp, start: Value, step: Value, len: i64, all_int: bool, p: u3
     try cmds.chargeEntries(it, n);
     const out = try it.alloc().alloc(Value, n);
     if (all_int) {
+        // The last element must fit in 64 bits.
+        const last = @as(i128, start.int) + (@as(i128, @intCast(n)) - 1) * @as(i128, step.int);
+        if (last > std.math.maxInt(i64) or last < std.math.minInt(i64)) return it.fail("invalid arithmetic series parameter values", .{});
         for (out, 0..) |*o, k| o.* = .{ .int = start.int +% @as(i64, @intCast(k)) *% step.int };
     } else {
         const scale = pow10[p];
         const d0 = asF64(start);
         const st = asF64(step);
-        for (out, 0..) |*o, k| o.* = .{ .double = round(d0 + @as(f64, @floatFromInt(k)) * st, scale) };
+        // The first element is the start itself, also for an infinite step.
+        for (out, 0..) |*o, k| o.* = .{ .double = if (k == 0) round(d0, scale) else round(d0 + @as(f64, @floatFromInt(k)) * st, scale) };
     }
     return value.wrapList(it.alloc(), out);
 }
@@ -428,10 +465,8 @@ fn cmdLpop(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
     var path: []const Value = argv[2..];
     const end = [1]Value{.{ .str = "end" }};
     if (path.len == 0) path = &end;
-    if (path.len == 1) {
-        const l = try it.list(path[0]);
-        if (l.len > 1) path = l;
-    }
+    // Tcl 9.1 reads each index word alone (TclLindexFlat), so `{1 0}` is
+    // one bad index.
     const r = try popPath(it, cur, path);
     try it.setVar(name, r[1]);
     return r[0];

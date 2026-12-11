@@ -240,7 +240,10 @@ fn wordCmd(comptime op: WordOp, comptime name: []const u8) interp.NativeFn {
 noinline fn wordRun(it: *Interp, argv: []const Value, op: WordOp, usage_text: []const u8) Error!Value {
     if (argv.len != 3) return it.failCode("TCL WRONGARGS", "wrong # args: should be \"{s}\"", .{usage_text});
     const t = try decode(it, try it.str(argv[1]));
-    const start = try cmds.index(it, argv[2], t.len);
+    // The Tcl procs of Tcl 9.1 compare `$start < 0`, which is true for
+    // the empty string: the start is then 0.
+    const arg = try it.str(argv[2]);
+    const start = if (arg.len == 0 and it.tcl9()) 0 else try cmds.index(it, argv[2], t.len);
     return .{ .int = wordOp(op, try classify(it, t), start) };
 }
 

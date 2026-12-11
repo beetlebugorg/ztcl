@@ -48,6 +48,8 @@ pub fn index(it: *Interp, v: Value, len: usize) Error!i64 {
     var rest: []const u8 = undefined;
     var word: usize = 0;
     while (word < s.len and word < 3 and s[word] == "end"[word]) word += 1;
+    // Tcl 9.1 takes no abbreviation of end (TclGetIntForIndex, tclUtil.c).
+    if (wide and word < 3) word = 0;
     if (word > 0 and (word == s.len or s[word] == '+' or s[word] == '-')) {
         base = @as(i128, @intCast(len)) - 1;
         rest = s[word..];
@@ -58,10 +60,14 @@ pub fn index(it: *Interp, v: Value, len: usize) Error!i64 {
         var i: usize = 1;
         while (i < t.len and t[i] != '+' and t[i] != '-') i += 1;
         if (t.len == 0) return it.failCode("TCL VALUE INDEX", bad, .{s});
+        // Tcl 9.1 allows no space before the sign of an offset.
+        if (wide and i < t.len and std.ascii.isWhitespace(t[i - 1])) return it.failCode("TCL VALUE INDEX", bad, .{s});
         base = indexInt(t[0..@min(i, t.len)], wide) orelse return badIndex(it, s, t[0..@min(i, t.len)]);
         rest = t[@min(i, t.len)..];
         if (rest.len == 0) return clampIndex(base);
     }
+    // ... or after it.
+    if (wide and rest.len > 1 and std.ascii.isWhitespace(rest[1])) return it.failCode("TCL VALUE INDEX", bad, .{s});
     const off = indexInt(rest[1..], wide) orelse return badIndex(it, s, rest[1..]);
     if (wide) return clampIndex(if (rest[0] == '+') base +| off else base -| off);
     const b: i64 = @intCast(base);
@@ -85,6 +91,8 @@ pub fn checkSelect(it: *Interp, ixs: []const Value) Error!void {
         const a = try index(it, ix, 0);
         const b = try index(it, ix, 1 << 20);
         if ((a == b and a < 0) or (a != b and a >= 0)) {
+            // Tcl 9.1 words it as out of range (TclLsearchObjCmd).
+            if (it.tcl9()) return it.fail("index \"{s}\" out of range", .{try it.str(ix)});
             return it.fail("index \"{s}\" cannot select an element from any list", .{try it.str(ix)});
         }
     }
@@ -160,11 +168,19 @@ fn badIndex(it: *Interp, s: []const u8, part: []const u8) Error {
     return it.failCode("TCL VALUE INDEX", "bad index \"{s}\": must be integer?[+-]integer? or end?[+-]integer?", .{s});
 }
 
+/// The indexes of one index word of `lindex` or `lset`: a list of
+/// indexes. Tcl 9.1 reads a word that is no list as one bad index
+/// (TclLindexList in tclListObj.c), so the error names the index.
+pub fn indexWords(it: *Interp, v: Value) Error![]const Value {
+    if (it.tcl9() and v == .str and value.listFault(v.str) != null) return try it.alloc().dupe(Value, &.{v});
+    return it.list(v);
+}
+
 pub fn cmdLindex(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
     if (argv.len < 2) return it.wrongArgs("lindex list ?index ...?");
     var cur = argv[1];
     var idxs = argv[2..];
-    if (idxs.len == 1 and idxs[0] != .int) idxs = try it.list(idxs[0]);
+    if (idxs.len == 1 and idxs[0] != .int) idxs = try indexWords(it, idxs[0]);
     for (idxs, 0..) |iv, k| {
         const items = try it.list(cur);
         const i = try index(it, iv, items.len);
@@ -188,20 +204,25 @@ pub fn cmdLappend(it: *Interp, argv: []const Value, site: ?*Cmd) Error!Value {
     // and the compiled form reads the variable with no read trace. The
     // inline form of ztcl goes to this command when the variable has a
     // trace.
-    if (site) |s| if (argv.len == 3 and s.words.len == 3 and s.words[1].kind == .lit and cmds.inProc(it)) return lappendWith(it, argv, true);
-    return lappendWith(it, argv, false);
+    // Tcl 9.1 ignores an error of a read trace on an element (append-9.0).
+    if (it.tcl9() and argv.len >= 2 and std.mem.indexOfScalar(u8, try it.str(argv[1]), '(') != null) return lappendWith(it, argv, false, true);
+    if (site) |s| if (argv.len == 3 and s.words.len == 3 and s.words[1].kind == .lit and cmds.inProc(it)) return lappendWith(it, argv, true, false);
+    return lappendWith(it, argv, false, false);
 }
 
 /// `lappend` with no read trace on the variable: the compiled form in a
 /// proc, as Tcl reads the variable there. The write traces run.
 pub fn lappendQuiet(it: *Interp, argv: []const Value) Error!Value {
-    return lappendWith(it, argv, true);
+    return lappendWith(it, argv, true, false);
 }
 
-fn lappendWith(it: *Interp, argv: []const Value, comptime quiet: bool) Error!Value {
+fn lappendWith(it: *Interp, argv: []const Value, comptime quiet: bool, ignore_trace_error: bool) Error!Value {
     if (argv.len < 2) return it.wrongArgs("lappend varName ?value ...?");
     const name = try it.str(argv[1]);
-    const old = if (quiet) try it.getVarQuiet(name) else try it.getVarOpt(name);
+    const old = if (quiet) try it.getVarQuiet(name) else it.getVarOpt(name) catch |e| {
+        if (!ignore_trace_error or e != error.TclError or it.uncatchable()) return e;
+        return finishIgnored(it, argv, name);
+    };
     if (argv.len == 2) {
         // With no values, as in Tcl: the value stays as it is, after a
         // check that it is a list. A missing variable is set to "".
@@ -223,6 +244,16 @@ fn lappendWith(it: *Interp, argv: []const Value, comptime quiet: bool) Error!Val
     for (argv[2..]) |v| l = try l.append(it.alloc(), v);
     const out: Value = .{ .list = l };
     return it.setVarResult(name, out);
+}
+
+/// `lappend` on an element whose read trace failed: the element counts as
+/// missing.
+fn finishIgnored(it: *Interp, argv: []const Value, name: []const u8) Error!Value {
+    if (argv.len == 2) {
+        try it.setVar(name, Value.empty);
+        return Value.empty;
+    }
+    return it.setVarResult(name, try value.newList(it.alloc(), argv[2..]));
 }
 
 pub fn clampRange(first: i64, last: i64, len: usize) ?[2]usize {
@@ -516,6 +547,16 @@ pub fn cmdLsearch(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
                 const full = try it.alloc().alloc(Value, path.?.len + 1);
                 full[0] = v;
                 @memcpy(full[1..], path.?);
+                // The path names the position that each index selects in
+                // its own list, so `end` is a number.
+                var cur = items[i];
+                for (path.?, 1..) |pw, k| {
+                    const sub = try it.list(cur);
+                    const at = try index(it, pw, sub.len);
+                    full[k] = .{ .int = at };
+                    if (at < 0 or at >= @as(i64, @intCast(sub.len))) break;
+                    cur = sub[@intCast(at)];
+                }
                 v = try value.wrapList(it.alloc(), full);
             }
         }
