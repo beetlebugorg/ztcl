@@ -49,6 +49,8 @@ pub fn register(it: *Interp) !void {
     try it.register("testfindexecutable", cmdFindExe);
     try it.register("testmutex", cmdMutex);
     try it.register("testgetintforindex", cmdIntForIndex);
+    try it.register("testevent", cmdEvent);
+    try it.register("testhashsystemhash", cmdHashSystem);
 }
 
 /// The text of `v` in C, with a NUL after it. The caller frees it.
@@ -1157,4 +1159,117 @@ fn cmdIntForIndex(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
     const rc = lt.obj.Tcl_GetIntForIndex(&sh.core, o, @intCast(end), &r);
     if (rc != 0) return finish(it, sh, rc);
     return .{ .int = @intCast(r) };
+}
+
+/// An event of `testevent`: the header of Tcl_Event, the interp, the
+/// script, and the tag.
+const TestEvent = extern struct {
+    header: lt.notify.Event,
+    ip: *@FieldType(lt.cext.Shadow, "core"),
+    script: *Obj,
+    tag: *Obj,
+};
+
+/// Runs the script of the event at the global level. A true result
+/// takes the event out; false leaves it in the queue. An error goes to
+/// the background error handler and takes the event out.
+fn testEventProc(ev: *lt.notify.Event, _: c_int) callconv(.c) c_int {
+    const e: *TestEvent = @ptrCast(ev);
+    const TCL_EVAL_GLOBAL = 0x20000;
+    const rc = lt.host.Tcl_EvalObjEx(e.ip, e.script, TCL_EVAL_GLOBAL);
+    var done: c_int = 1;
+    if (rc != 0) {
+        lt.host.Tcl_BackgroundError(e.ip);
+    } else if (lt.obj.Tcl_GetBooleanFromObj(null, lt.obj.Tcl_GetObjResult(e.ip), &done) != 0) {
+        done = 1;
+    }
+    if (done != 0) {
+        lt.obj.decr(e.script);
+        lt.obj.decr(e.tag);
+    }
+    return done;
+}
+
+/// The test of Tcl_DeleteEvents: an event of `testevent` with the tag.
+fn testEventDelete(ev: *lt.notify.Event, cd: ?*anyopaque) callconv(.c) c_int {
+    if (ev.proc != &testEventProc) return 0;
+    const e: *TestEvent = @ptrCast(ev);
+    const tag: *Obj = @ptrCast(@alignCast(cd.?));
+    if (!std.mem.eql(u8, lt.obj.text(e.tag), lt.obj.text(tag))) return 0;
+    lt.obj.decr(e.script);
+    lt.obj.decr(e.tag);
+    return 1;
+}
+
+/// `testevent queue tag head|tail|mark script` puts an event in the
+/// queue of the thread with Tcl_QueueEvent; `testevent delete tag` takes
+/// the events with the tag out with Tcl_DeleteEvents.
+fn cmdEvent(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
+    if (argv.len < 2) return it.wrongArgs("testevent subcommand ?arg ...?");
+    const op = try it.str(argv[1]);
+    const sh = try lt.cext.shadowOf(it);
+    if (std.mem.eql(u8, op, "queue")) {
+        if (argv.len != 5) return it.wrongArgs("testevent queue name position script");
+        const pos_text = try it.str(argv[3]);
+        const pos: c_int = if (std.mem.eql(u8, pos_text, "tail")) 0 else if (std.mem.eql(u8, pos_text, "head")) 1 else if (std.mem.eql(u8, pos_text, "mark")) 2 else return it.fail("bad position \"{s}\": must be head, mark, or tail", .{pos_text});
+        const e: *TestEvent = @ptrCast(@alignCast(lt.mem.slots.Tcl_Alloc(@sizeOf(TestEvent))));
+        e.* = .{ .header = .{ .proc = &testEventProc, .next = null }, .ip = &sh.core, .script = try lt.cext.toObj(it, argv[4]), .tag = try lt.cext.toObj(it, argv[2]) };
+        lt.obj.incr(e.script);
+        lt.obj.incr(e.tag);
+        lt.notify.slots.Tcl_QueueEvent(&e.header, pos);
+        return Value.empty;
+    }
+    if (std.mem.eql(u8, op, "delete")) {
+        if (argv.len != 3) return it.wrongArgs("testevent delete name");
+        const tag = try lt.cext.toObj(it, argv[2]);
+        lt.obj.incr(tag);
+        defer lt.obj.decr(tag);
+        lt.notify.slots.Tcl_DeleteEvents(&testEventDelete, tag);
+        return Value.empty;
+    }
+    return it.fail("bad subcommand \"{s}\": must be delete or queue", .{op});
+}
+
+const H = lt.hash;
+
+fn wordHash(_: *H.Table, key: ?*anyopaque) callconv(.c) H.HashType {
+    return @truncate(@intFromPtr(key));
+}
+
+fn wordCompare(key: ?*anyopaque, e: *H.Entry) callconv(.c) c_int {
+    return @intFromBool(key == e.key.one_word);
+}
+
+/// A key type of one-word keys with the flag TCL_HASH_KEY_SYSTEM_HASH:
+/// the table takes its memory from the system.
+const system_hash_type: H.KeyType = .{ .version = 1, .flags = 0x2, .hash_key = wordHash, .compare_keys = wordCompare, .alloc_entry = null, .free_entry = null };
+
+/// `testhashsystemhash count`: puts `count` keys in a table of a custom
+/// key type with TCL_HASH_KEY_SYSTEM_HASH, finds each one, makes each one
+/// again, and deletes each one. Gives OK, or the first difference.
+fn cmdHashSystem(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
+    if (argv.len != 2) return it.wrongArgs("testhashsystemhash count");
+    const n = try it.int(argv[1]);
+    if (n < 0) return it.fail("count must be >= 0", .{});
+    const count: usize = @intCast(n);
+    var t: H.Table = undefined;
+    H.Tcl_InitCustomHashTable(&t, -1, &system_hash_type);
+    defer H.Tcl_DeleteHashTable(&t);
+    for (0..count) |i| {
+        var new: c_int = 0;
+        const e = H.Tcl_CreateHashEntry(&t, @ptrFromInt(i), &new) orelse return it.fail("no entry for key {d}", .{i});
+        if (new == 0) return it.fail("key {d} is not new", .{i});
+        e.client_data = @ptrFromInt(i + 1);
+    }
+    if (t.num_entries != count) return it.fail("{d} entries, not {d}", .{ t.num_entries, count });
+    for (0..count) |i| {
+        const e = H.Tcl_FindHashEntry(&t, @ptrFromInt(i)) orelse return it.fail("key {d} not found", .{i});
+        if (@intFromPtr(e.client_data) != i + 1) return it.fail("wrong value of key {d}", .{i});
+        var new: c_int = 1;
+        if (H.Tcl_CreateHashEntry(&t, @ptrFromInt(i), &new) != e or new != 0) return it.fail("key {d} made again", .{i});
+    }
+    if (H.Tcl_FindHashEntry(&t, @ptrFromInt(count)) != null) return it.fail("key {d} found", .{count});
+    for (0..count) |i| H.Tcl_DeleteHashEntry(H.Tcl_FindHashEntry(&t, @ptrFromInt(i)) orelse return it.fail("key {d} lost", .{i}));
+    if (t.num_entries != 0) return it.fail("{d} entries after the deletes", .{t.num_entries});
+    return .{ .str = "OK" };
 }

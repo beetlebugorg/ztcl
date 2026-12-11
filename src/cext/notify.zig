@@ -147,6 +147,13 @@ fn put(q: *Queue, ev: *Event, position: c_int) void {
         },
     }
     q.added = true;
+    event.foreign = &foreignPass;
+}
+
+/// A pass of the event loop of ztcl, as in `vwait`, runs the first
+/// queued event of this thread whose proc gives 1, as Tcl does.
+fn foreignPass(_: *Interp) bool {
+    return runQueued(myQueue(), ANY);
 }
 
 /// Takes `ev` out of the list of `q`, with the lock held.
@@ -461,6 +468,22 @@ pub const slots = struct {
 
     pub fn Tcl_QueueEvent(ev: *Event, position: c_int) callconv(.c) void {
         put(myQueue(), ev, position);
+    }
+
+    /// Takes out each event of the queue of this thread for which `proc`
+    /// gives 1, and frees it with `Tcl_Free`. An event that runs is not
+    /// in the list while its proc is null, so it stays.
+    pub fn Tcl_DeleteEvents(proc: *const fn (*Event, ?*anyopaque) callconv(.c) c_int, cd: ?*anyopaque) callconv(.c) void {
+        const q = myQueue();
+        threads.Tcl_MutexLock(&q.lock);
+        defer threads.Tcl_MutexUnlock(&q.lock);
+        var e = q.head;
+        while (e) |ev| {
+            e = ev.next;
+            if (ev.proc == null or proc(ev, cd) == 0) continue;
+            unlink(q, ev);
+            @import("mem.zig").slots.Tcl_Free(@ptrCast(ev));
+        }
     }
 
     /// Queues `ev` for thread `id`. It does not wake the thread: the

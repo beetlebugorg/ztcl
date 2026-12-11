@@ -1,0 +1,3 @@
+- **Fixed:** An event that a C package puts in the queue with `Tcl_QueueEvent` now runs in the event loop of ztcl, as in `vwait` and `update`, and not only in `Tcl_DoOneEvent`.
+- **Added:** `Tcl_DeleteEvents` in libztcl. The suite runner built with `-Dcext=true -Dtcl-api=9.1` has a stand-in of `testevent`.
+- **Added:** The suite runner has a stand-in of `testhashsystemhash`, over the hash tables of libztcl with a custom key type.
