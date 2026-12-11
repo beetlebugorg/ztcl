@@ -51,6 +51,7 @@ pub fn register(it: *Interp) !void {
     try it.register("testgetintforindex", cmdIntForIndex);
     try it.register("testevent", cmdEvent);
     try it.register("testhashsystemhash", cmdHashSystem);
+    try it.register("testdcall", cmdDcall);
 }
 
 /// The text of `v` in C, with a NUL after it. The caller frees it.
@@ -1272,4 +1273,29 @@ fn cmdHashSystem(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
     for (0..count) |i| H.Tcl_DeleteHashEntry(H.Tcl_FindHashEntry(&t, @ptrFromInt(i)) orelse return it.fail("key {d} lost", .{i}));
     if (t.num_entries != 0) return it.fail("{d} entries after the deletes", .{t.num_entries});
     return .{ .str = "OK" };
+}
+
+/// The values that the deletion callbacks of `testdcall` gave.
+threadlocal var dcall_out: std.ArrayList(i64) = .empty;
+
+fn dcallProc(cd: ?*anyopaque, _: *lt.obj.Interp) callconv(.c) void {
+    dcall_out.append(lt.cext.gpa, @intCast(@intFromPtr(cd))) catch {};
+}
+
+/// `testdcall ?n ...?`: makes an interp with Tcl_CreateInterp, and for
+/// each n a deletion callback with Tcl_CallWhenDeleted; a negative n takes
+/// out the callback of -n with Tcl_DontCallWhenDeleted. Deletes the
+/// interp, and gives the n of each callback that ran.
+fn cmdDcall(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
+    const sh = lt.app.slots.Tcl_CreateInterp() orelse return it.fail("can't create an interp", .{});
+    const ip = &sh.core;
+    for (argv[1..]) |v| {
+        const n = try it.int(v);
+        if (n < 0) lt.interps.Tcl_DontCallWhenDeleted(ip, &dcallProc, @ptrFromInt(@as(usize, @intCast(-n)))) else lt.interps.Tcl_CallWhenDeleted(ip, &dcallProc, @ptrFromInt(@as(usize, @intCast(n))));
+    }
+    dcall_out.clearRetainingCapacity();
+    lt.app.slots.Tcl_DeleteInterp(sh);
+    const items = try it.alloc().alloc(Value, dcall_out.items.len);
+    for (dcall_out.items, items) |n, *x| x.* = .{ .int = n };
+    return tcl.value.newList(it.alloc(), items);
 }
