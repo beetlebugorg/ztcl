@@ -546,8 +546,9 @@ fn newStream(it: *Interp, args: []const Value) Error!Value {
         if (it.findCommand(name) == null) break;
     }
     const command = try a.create(interp.Command);
-    command.* = .{ .name = name, .impl = .{ .native = streamCmd }, .ctx = s };
-    try it.commands.put(a, name, command);
+    // The table keys have no leading "::".
+    command.* = .{ .name = name[2..], .impl = .{ .native = streamCmd }, .ctx = s };
+    try it.commands.put(a, name[2..], command);
     it.epoch += 1;
     return .{ .str = name };
 }
@@ -573,7 +574,7 @@ fn streamCmd(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
     }.f;
     if (is(sub, "close")) {
         if (args.len != 0) return it.wrongArgs("close");
-        _ = it.commands.fetchRemove(self_name);
+        _ = it.commands.fetchRemove(self.name);
         it.epoch += 1;
         s.input.clearAndFree(it.alloc());
         s.output.clearAndFree(it.alloc());
