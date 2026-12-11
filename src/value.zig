@@ -981,7 +981,29 @@ pub fn parseList(a: Allocator, s: []const u8) ListError![]const Value {
     return out.items;
 }
 
-pub const ListFault = struct { kind: enum { brace, quote, after_brace, after_quote }, rest: []const u8 };
+pub const ListFault = struct {
+    kind: enum { brace, quote, after_brace, after_quote },
+    rest: []const u8,
+
+    /// The message of Tcl for the fault, in `a`.
+    pub fn text(f: ListFault, a: Allocator) Allocator.Error![]const u8 {
+        return switch (f.kind) {
+            .brace => "unmatched open brace in list",
+            .quote => "unmatched open quote in list",
+            .after_brace => std.fmt.allocPrint(a, "list element in braces followed by \"{s}\" instead of space", .{f.rest}),
+            .after_quote => std.fmt.allocPrint(a, "list element in quotes followed by \"{s}\" instead of space", .{f.rest}),
+        };
+    }
+
+    /// The error code of Tcl for the fault.
+    pub fn code(f: ListFault) []const u8 {
+        return switch (f.kind) {
+            .brace => "TCL VALUE LIST BRACE",
+            .quote => "TCL VALUE LIST QUOTE",
+            .after_brace, .after_quote => "TCL VALUE LIST JUNK",
+        };
+    }
+};
 
 /// The first syntax fault of the text of a list, or null.
 pub fn listFault(s: []const u8) ?ListFault {

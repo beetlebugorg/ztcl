@@ -11,6 +11,7 @@ const std = @import("std");
 const bytescan = @import("bytescan");
 const interp = @import("interp.zig");
 const value = @import("value.zig");
+const scalar = @import("scalar.zig");
 const expr = @import("expr.zig");
 const bigint = @import("bigint.zig");
 const more = @import("more.zig");
@@ -960,22 +961,7 @@ fn listFaultStart(s: []const u8) usize {
 /// True when `s` is a boolean word of the class. Tcl accepts a unique
 /// prefix of the words, in any case.
 fn boolWordOf(s: []const u8, class: []const u8) bool {
-    const t = s;
-    var truth: ?bool = null;
-    if (eql(t, "0") or eql(t, "1")) {
-        truth = t[0] == '1';
-    } else {
-        const yes = [_][]const u8{ "true", "yes", "on" };
-        const no = [_][]const u8{ "false", "no", "off" };
-        const lower = t;
-        for (yes) |w| {
-            if (lower.len <= w.len and std.ascii.eqlIgnoreCase(lower, w[0..lower.len]) and !(eql(w, "on") and lower.len < 2)) truth = true;
-        }
-        for (no) |w| {
-            if (lower.len <= w.len and std.ascii.eqlIgnoreCase(lower, w[0..lower.len]) and !(eql(w, "off") and lower.len < 2)) truth = false;
-        }
-    }
-    const b = truth orelse return false;
+    const b = if (eql(s, "0") or eql(s, "1")) s[0] == '1' else scalar.boolWord(s) orelse return false;
     if (eql(class, "boolean")) return true;
     return b == eql(class, "true");
 }

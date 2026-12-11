@@ -40,6 +40,9 @@ pub inline fn vaList(ap: *VaArg) *va.VaList {
 pub const va = @import("va.zig");
 const value = @import("../value.zig");
 const bigint = @import("../bigint.zig");
+const scalar = @import("../scalar.zig");
+const wrap = @import("wrap.zig");
+const model = @import("model.zig");
 
 const gpa = std.heap.c_allocator;
 
@@ -503,21 +506,22 @@ pub fn charCount(s: []const u8) usize {
 /// Sets the result to "expected WHAT but got "TEXT"", the error code to
 /// TCL VALUE NUMBER, and gives ERROR.
 pub fn expected(interp: ?*Interp, what: []const u8, o: *Obj) c_int {
-    return expectedCode(interp, what, o, "NUMBER");
-}
-
-/// `expected` with the error code TCL VALUE KIND. Tcl 8.6 gives INTEGER
-/// for a double where it wants an integer, and NUMBER for text it cannot
-/// parse.
-fn expectedCode(interp: ?*Interp, what: []const u8, o: *Obj, kind: []const u8) c_int {
     if (interp) |ip| {
         var out: std.ArrayList(u8) = .empty;
         defer out.deinit(gpa);
         out.print(gpa, "expected {s} but got \"{s}\"", .{ what, text(o) }) catch panicText("out of memory");
         setResultText(ip, out.items);
-        setCodeWords(ip, &.{ "TCL", "VALUE", kind });
+        setCodeWords(ip, &.{ "TCL", "VALUE", "NUMBER" });
     }
     return ERROR;
+}
+
+/// Sets the error code to the list text `code`.
+pub fn setCodeText(ip: *Interp, code: []const u8) void {
+    const c = Tcl_NewStringObj(code.ptr, @intCast(code.len));
+    incr(c);
+    if (ip.err_code) |old| decr(old);
+    ip.err_code = c;
 }
 
 /// Sets the error code to the list of `words`, as Tcl_SetErrorCode does.
@@ -529,17 +533,6 @@ pub fn setCodeWords(ip: *Interp, words: []const []const u8) void {
     ip.err_code = l;
 }
 
-const too_large = "integer value too large to represent";
-
-/// The error of Tcl for an integer out of the range of the C type.
-fn overflow(interp: ?*Interp) c_int {
-    if (interp) |ip| {
-        setResultText(ip, too_large);
-        setCodeWords(ip, &.{ "ARITH", "IOVERFLOW", too_large });
-    }
-    return ERROR;
-}
-
 /// Gives the internal form a new type: frees the old one and keeps the
 /// text form.
 pub fn shimmer(o: *Obj, t: *const ObjType, rep: Rep) void {
@@ -549,141 +542,30 @@ pub fn shimmer(o: *Obj, t: *const ObjType, rep: Rep) void {
     o.rep = rep;
 }
 
-pub fn Tcl_GetWideIntFromObj(interp: ?*Interp, o: *Obj, out: *i64) callconv(.c) c_int {
-    if (isInt(o)) {
-        out.* = o.rep.wide;
-        return OK;
-    }
-    if (o.typePtr == &double_type) return expectedCode(interp, "integer", o, "INTEGER");
-    const w = value.parseInt(text(o)) orelse {
-        if (bigint.isIntegerText(text(o))) return overflow(interp);
-        return expected(interp, "integer", o);
-    };
-    shimmer(o, intType(w), .{ .wide = w });
-    out.* = w;
-    return OK;
+// The number, boolean, and index slots are made from the rules of the
+// core (`scalar.zig`) by the adapter of `wrap.zig`, with the entries of
+// `model.zig`. The functions `keep*` give an
+// object the internal form that Tcl gives it after it reads a number
+// from text.
+
+fn keepWide(o: *Obj, w: i64) void {
+    if (!isInt(o)) shimmer(o, intType(w), .{ .wide = w });
 }
 
-/// `Tcl_GetIntForIndex` of Tcl 9: the index of `o` in a sequence whose
-/// last index is `end_value`. An index after the last one gives the
-/// largest Tcl_Size (end+1 gives `end_value` + 1, as `linsert` needs),
-/// and an index before the first one gives -1. With `end_value` -1 (an
-/// empty sequence), -1 is the value of "end", so an index before the
-/// first one gives the smallest Tcl_Size there, and end+1 gives the
-/// largest. The rules come from the tests of indexObj.test and from calls
-/// of the function of Tcl 9.1 with many indexes and ends.
-pub fn Tcl_GetIntForIndex(interp: ?*Interp, o: *Obj, end_value: abi.Size, out: ?*abi.Size) callconv(.c) c_int {
-    const ix = parseIndex(text(o)) orelse {
-        if (interp) |ip| {
-            var msg: std.ArrayList(u8) = .empty;
-            defer msg.deinit(gpa);
-            msg.print(gpa, "bad index \"{s}\": must be integer?[+-]integer? or end?[+-]integer?", .{text(o)}) catch panicText("out of memory");
-            setResultText(ip, msg.items);
-            setCodeWords(ip, &.{ "TCL", "VALUE", "INDEX" });
-        }
-        return ERROR;
-    };
-    const v = decodeIndex(ix, end_value);
-    if (out) |p| p.* = std.math.cast(abi.Size, v) orelse if (v < 0) std.math.minInt(abi.Size) else std.math.maxInt(abi.Size);
-    return OK;
+fn keepInt(o: *Obj, _: i32) void {
+    if (!isInt(o)) keepWide(o, value.parseInt(text(o)) orelse return);
 }
 
-const Index = struct { from_end: bool, n: i128 };
-
-/// An index word of Tcl 9.1: an integer, two integers with + or -
-/// between them, "end", or "end" with + or - and an integer. An integer
-/// beyond 64 bits holds the bound of its sign.
-fn parseIndex(s: []const u8) ?Index {
-    if (std.mem.startsWith(u8, s, "end")) {
-        const rest = s[3..];
-        if (rest.len == 0) return .{ .from_end = true, .n = 0 };
-        const off = signedPart(rest) orelse return null;
-        return .{ .from_end = true, .n = off };
-    }
-    const t = value.trimSpace(s);
-    if (t.len == 0) return null;
-    var i: usize = 1;
-    while (i < t.len and t[i] != '+' and t[i] != '-') i += 1;
-    if (std.ascii.isWhitespace(t[i - 1])) return null;
-    const base = indexInt(t[0..i]) orelse return null;
-    if (i == t.len) return .{ .from_end = false, .n = base };
-    const off = signedPart(t[i..]) orelse return null;
-    return .{ .from_end = false, .n = base + off };
+fn keepDouble(o: *Obj, d: f64) void {
+    if (isInt(o) or o.typePtr == &double_type or value.parseInt(text(o)) != null) return;
+    shimmer(o, &double_type, .{ .double = d });
 }
 
-/// "+n" or "-n", with no space after the sign.
-fn signedPart(r: []const u8) ?i128 {
-    if (r.len < 2 or (r[0] != '+' and r[0] != '-') or std.ascii.isWhitespace(r[1])) return null;
-    const n = indexInt(r[1..]) orelse return null;
-    return if (r[0] == '-') -n else n;
-}
-
-fn indexInt(t: []const u8) ?i128 {
-    if (value.parseInt(t)) |n| return n;
-    if (!bigint.isIntegerText(t)) return null;
-    const neg = std.mem.trimStart(u8, t, " \t\n\r\x0b\x0c")[0] == '-';
-    return if (neg) std.math.minInt(i64) else std.math.maxInt(i64);
-}
-
-fn decodeIndex(ix: Index, end: i64) i64 {
-    const max: i64 = std.math.maxInt(i64);
-    const min: i64 = std.math.minInt(i64);
-    const before: i64 = if (end == -1) min else -1;
-    if (!ix.from_end) return if (ix.n < 0) before else @intCast(@min(ix.n, max));
-    if (ix.n > 1) return max;
-    if (ix.n == 1) return if (end == -1) max else if (end == max) -1 else end + 1;
-    if (end == max) return max;
-    const r = @as(i128, end) + ix.n;
-    if (r < min) return before;
-    if (r < 0 and end >= 0) return -1;
-    return @intCast(r);
-}
-
-test "Tcl_GetIntForIndex follows Tcl 9.1" {
-    if (abi.version == .@"8.6") return error.SkipZigTest;
-    const max: i64 = std.math.maxInt(i64);
-    const min: i64 = std.math.minInt(i64);
-    // Rows of calls of the function of Tcl 9.1: index, end, result.
-    const rows = [_]struct { []const u8, i64, i64 }{
-        .{ "0", 0, 0 },                       .{ "-2", 0, -1 },        .{ "-2", -1, min },
-        .{ "2147483648", 0, 2147483648 },     .{ "9223372036854775808", 5, max },
-        .{ "end-1", 2147483646, 2147483645 }, .{ "end", -2, -2 },      .{ "end-1", -1, -2 },
-        .{ "end+1", -1, max },                .{ "end+1", -2, -1 },    .{ "end+1", 0, 1 },
-        .{ "end+2", 0, max },                 .{ "end--1", 5, 6 },     .{ "end-2", 1, -1 },
-        .{ "end-9223372036854775807", -1, min }, .{ "end-9223372036854775808", -2, -1 },
-        .{ "2-3", -1, min },                  .{ "2-3", 0, -1 },       .{ "0x10", 0, 16 },
-        .{ " 3", 0, 3 },                      .{ "+3", 0, 3 },         .{ "end-1", max, max },
-    };
-    for (rows) |r| {
-        const o = Tcl_NewStringObj(r[0].ptr, @intCast(r[0].len));
-        incr(o);
-        defer decr(o);
-        var got: abi.Size = 12345;
-        try std.testing.expectEqual(OK, Tcl_GetIntForIndex(null, o, @intCast(r[1]), &got));
-        try std.testing.expectEqual(r[2], @as(i64, @intCast(got)));
-    }
-    for ([_][]const u8{ "1e3", " end", "endx", "e", "", "end+ 1", "1 +2" }) |b| {
-        const o = Tcl_NewStringObj(b.ptr, @intCast(b.len));
-        incr(o);
-        defer decr(o);
-        var got: abi.Size = 0;
-        try std.testing.expectEqual(ERROR, Tcl_GetIntForIndex(null, o, 0, &got));
-    }
-}
-
-/// Tcl 8.6 gives TCL VALUE INTEGER here for each value that is no
-/// integer, text or double, and ARITH IOVERFLOW out of the range.
-pub fn Tcl_GetIntFromObj(interp: ?*Interp, o: *Obj, out: *c_int) callconv(.c) c_int {
-    var w: i64 = 0;
-    if (Tcl_GetWideIntFromObj(null, o, &w) != OK) {
-        if (o.typePtr != &double_type and bigint.isIntegerText(text(o))) return overflow(interp);
-        return expectedCode(interp, "integer", o, "INTEGER");
-    }
-    // Tcl accepts a value up to the range of an unsigned int and wraps it.
-    if (w < -0xFFFFFFFF or w > 0xFFFFFFFF) return overflow(interp);
-    out.* = @bitCast(@as(u32, @truncate(@as(u64, @bitCast(w)))));
-    return OK;
-}
+pub const Tcl_GetWideIntFromObj = wrap.tclSlot(model.get_wide_int, .{ .keep = keepWide });
+pub const Tcl_GetIntFromObj = wrap.tclSlot(model.get_int, .{ .keep = keepInt });
+pub const Tcl_GetDoubleFromObj = wrap.tclSlot(model.get_double, .{ .keep = keepDouble });
+pub const Tcl_GetBooleanFromObj = wrap.tclSlot(model.get_boolean, .{});
+pub const Tcl_GetIntForIndex = wrap.tclSlot(model.get_int_for_index, .{});
 
 pub fn Tcl_GetLongFromObj(interp: ?*Interp, o: *Obj, out: *c_long) callconv(.c) c_int {
     if (@sizeOf(c_long) == 8) return Tcl_GetWideIntFromObj(interp, o, @ptrCast(out));
@@ -691,69 +573,6 @@ pub fn Tcl_GetLongFromObj(interp: ?*Interp, o: *Obj, out: *c_long) callconv(.c) 
     if (Tcl_GetIntFromObj(interp, o, &i) != OK) return ERROR;
     out.* = i;
     return OK;
-}
-
-pub fn Tcl_GetDoubleFromObj(interp: ?*Interp, o: *Obj, out: *f64) callconv(.c) c_int {
-    if (o.typePtr == &double_type) {
-        out.* = o.rep.double;
-        return OK;
-    }
-    if (isInt(o)) {
-        out.* = @floatFromInt(o.rep.wide);
-        return OK;
-    }
-    const s = text(o);
-    if (value.parseInt(s)) |w| {
-        out.* = @floatFromInt(w);
-        return OK;
-    }
-    const d = value.parseDouble(s) orelse return expected(interp, "floating-point number", o);
-    if (std.math.isNan(d)) return expected(interp, "floating-point number", o);
-    shimmer(o, &double_type, .{ .double = d });
-    out.* = d;
-    return OK;
-}
-
-/// The boolean words of Tcl. A unique prefix of a word is also a match.
-pub fn parseBool(s0: []const u8) ?bool {
-    const s = value.trimSpace(s0);
-    if (s.len == 0 or s.len > 5) return null;
-    var low: [5]u8 = undefined;
-    for (s, 0..) |c, i| low[i] = std.ascii.toLower(c);
-    const w = low[0..s.len];
-    const words = [_]struct { []const u8, bool }{
-        .{ "true", true },   .{ "yes", true }, .{ "on", true },
-        .{ "false", false }, .{ "no", false }, .{ "off", false },
-    };
-    // "o" is a prefix of "on" and "off".
-    if (std.mem.eql(u8, w, "o")) return null;
-    for (words) |e| if (std.mem.startsWith(u8, e[0], w)) return e[1];
-    return null;
-}
-
-pub fn Tcl_GetBooleanFromObj(interp: ?*Interp, o: *Obj, out: *c_int) callconv(.c) c_int {
-    if (isInt(o)) {
-        out.* = @intFromBool(o.rep.wide != 0);
-        return OK;
-    }
-    if (o.typePtr == &double_type) {
-        out.* = @intFromBool(o.rep.double != 0);
-        return OK;
-    }
-    const s = text(o);
-    if (value.parseInt(s)) |w| {
-        out.* = @intFromBool(w != 0);
-        return OK;
-    }
-    if (parseBool(s)) |b| {
-        out.* = @intFromBool(b);
-        return OK;
-    }
-    if (value.parseDouble(s)) |d| if (!std.math.isNan(d)) {
-        out.* = @intFromBool(d != 0);
-        return OK;
-    };
-    return expected(interp, "boolean value", o);
 }
 
 /// `TCL_NULL_OK` of tcl.h of Tcl 9: a null object or an empty string is
@@ -781,7 +600,9 @@ pub fn Tcl_GetBoolFromObj(interp: ?*Interp, o: ?*Obj, flags: c_int, out: ?[*]u8)
             if (out) |p| storeBool(flags, p, -1);
             return OK;
         }
-        if (Tcl_GetBooleanFromObj(null, v, &b) != OK) return expected(interp, what, v);
+        const t = scalar.truthOf(wrap.valueOf(v)) catch |e|
+            return if (e == error.NotBoolean) expected(interp, what, v) else wrap.fail(interp, scalar.message(e, text(v)));
+        b = @intFromBool(t);
     } else {
         if (null_ok) {
             if (out) |p| storeBool(flags, p, -1);
@@ -930,12 +751,7 @@ pub fn toList(interp: ?*Interp, o: *Obj) ?*ListRep {
 
 pub fn listFaultText(a: std.mem.Allocator, s: []const u8) []const u8 {
     const f = value.listFault(s) orelse return "bad list";
-    return switch (f.kind) {
-        .brace => "unmatched open brace in list",
-        .quote => "unmatched open quote in list",
-        .after_brace => std.fmt.allocPrint(a, "list element in braces followed by \"{s}\" instead of space", .{f.rest}) catch "bad list",
-        .after_quote => std.fmt.allocPrint(a, "list element in quotes followed by \"{s}\" instead of space", .{f.rest}) catch "bad list",
-    };
+    return f.text(a) catch "bad list";
 }
 
 pub fn Tcl_ListObjAppendElement(interp: ?*Interp, o: *Obj, e: *Obj) callconv(.c) c_int {
