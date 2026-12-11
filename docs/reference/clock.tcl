@@ -36,8 +36,10 @@ command clock {
     example {clock format [clock add 0 1 month -gmt 1] -format %Y-%m-%d -gmt 1} 1970-02-01
     example {string is entier [clock seconds]} 1
     example {clock form 0 -f %Y -g 1} 1970 -note {A unique prefix of a subcommand or of an option is the subcommand or the option.}
-    error {clock bogus} {unknown or ambiguous subcommand "bogus": must be add, clicks, format, microseconds, milliseconds, scan, or seconds} {TCL LOOKUP INDEX subcommand}
-    error {clock s} {unknown or ambiguous subcommand "s": must be add, clicks, format, microseconds, milliseconds, scan, or seconds} {TCL LOOKUP INDEX subcommand} -note {The prefix s matches two subcommands.}
+    error {clock bogus} {unknown or ambiguous subcommand "bogus": must be add, clicks, format, microseconds, milliseconds, scan, or seconds} {TCL LOOKUP INDEX subcommand} -tcl 8.6
+    error {clock bogus} {unknown or ambiguous subcommand "bogus": must be add, clicks, format, microseconds, milliseconds, monotonic, scan, or seconds} {TCL LOOKUP INDEX subcommand} -tcl 9.1
+    error {clock s} {unknown or ambiguous subcommand "s": must be add, clicks, format, microseconds, milliseconds, scan, or seconds} {TCL LOOKUP INDEX subcommand} -note {The prefix s matches two subcommands.} -tcl 8.6
+    error {clock s} {unknown or ambiguous subcommand "s": must be add, clicks, format, microseconds, milliseconds, monotonic, scan, or seconds} {TCL LOOKUP INDEX subcommand} -note {The prefix s matches two subcommands.} -tcl 9.1
     error {clock} {wrong # args: should be "clock subcommand ?arg ...?"} {TCL WRONGARGS}
 
     subcommand seconds {
@@ -60,6 +62,19 @@ command clock {
         example {string is entier [clock milliseconds]} 1
         example {expr {[clock milliseconds] / 1000 - [clock seconds] <= 1}} 1
         error {clock milliseconds x} {wrong # args: should be "clock milliseconds"} NONE
+    }
+
+    subcommand monotonic {
+        since 1.0.0-beta.18
+        synopsis {clock monotonic}
+        summary {Gives the count of microseconds of a clock that never goes back.}
+        description {Gives the time of the monotonic clock of the system in microseconds. The start of the count is not fixed, so only the difference of two values has a meaning. A change of the time of the system does not change it.}
+        returns {An integer.}
+        tcl 9.1
+        see {{clock microseconds} {clock clicks}}
+        example {string is entier [clock monotonic]} 1
+        example {set a [clock monotonic]; expr {[clock monotonic] >= $a}} 1
+        error {clock monotonic x} {wrong # args: should be "clock monotonic"} {TCL WRONGARGS}
     }
 
     subcommand microseconds {

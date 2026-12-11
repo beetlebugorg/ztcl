@@ -82,9 +82,10 @@ pub fn cmdZlib(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
     if (std.mem.eql(u8, sub, "decompress") or std.mem.eql(u8, sub, "inflate")) {
         if (args.len < 1 or args.len > 2) return if (sub[0] == 'd') it.wrongArgs("zlib decompress data ?bufferSize?") else it.wrongArgs("zlib inflate data ?bufferSize?");
         const size: ?usize = if (args.len == 2) try sizeOf(it, args[1]) else null;
-        const data = try bytesOf(it, args[0]);
-        if (sub[0] == 'i') return out(it, (try unpack(it, data, size, null)).bytes);
-        return out(it, try zlibDecode(it, data, size, null));
+        const data = try padded(it, try bytesOf(it, args[0]));
+        cut = false;
+        if (sub[0] == 'i') return out(it, (unpack(it, data, size, null) catch |e| return oneShotErr(it, e)).bytes);
+        return out(it, zlibDecode(it, data, size, null) catch |e| return oneShotErr(it, e));
     }
     if (std.mem.eql(u8, sub, "gunzip")) {
         if (args.len != 1 and args.len != 3) return it.wrongArgs("zlib gunzip data ?-headerVar varName?");
@@ -95,13 +96,46 @@ pub fn cmdZlib(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
             if (opt.len < 2 or !std.mem.startsWith(u8, "-headerVar", opt)) return it.failWords(&.{ "TCL", "LOOKUP", "INDEX", "option", opt }, "bad option \"{s}\": must be -headerVar", .{opt});
             head_var = try it.str(args[2]);
         }
-        const data = try bytesOf(it, args[0]);
-        const g = try gunzip(it, data, null);
+        const data = try padded(it, try bytesOf(it, args[0]));
+        cut = false;
+        const g = gunzip(it, data, null) catch |e| return oneShotErr(it, e);
         if (head_var) |v| try it.setVar(v, g.head);
         return out(it, g.bytes);
     }
     if (std.mem.eql(u8, sub, "stream")) return newStream(it, args);
     return pushCmd(it, args);
+}
+
+/// True when the last error of `zlib inflate`, `zlib decompress`, or
+/// `zlib gunzip` comes from input that ends too soon.
+threadlocal var cut: bool = false;
+
+/// Gives the error of input that ends too soon, with no stream to wait.
+fn cutFail(it: *Interp) Error {
+    cut = true;
+    return it.failCode(data_code, "unexpected end of data", .{});
+}
+
+/// Gives the input of a decode command with one zero byte at the end.
+/// Tcl: tclZlib.c, Tcl_ZlibInflate gives zlib one byte more than the
+/// data ("zlib can over-request input"). That byte is zero, so a cut
+/// trailer can still decode or fail its check.
+fn padded(it: *Interp, data: []const u8) Error![]const u8 {
+    const buf = try it.alloc().alloc(u8, data.len + 1);
+    @memcpy(buf[0..data.len], data);
+    buf[data.len] = 0;
+    return buf;
+}
+
+/// Gives the error of a decode command as Tcl does. Tcl: tclZlib.c,
+/// Tcl_ZlibInflate and ConvertError: input that ends too soon gives
+/// Z_STREAM_ERROR ("stream error"), and other bad data gives Z_DATA_ERROR
+/// ("data error"). The messages of zlib go only to a channel of
+/// `zlib push`.
+fn oneShotErr(it: *Interp, e: Error) Error {
+    if (e != error.TclError or it.error_code != .str or !std.mem.eql(u8, it.error_code.str, data_code)) return e;
+    if (cut) return it.failCode("TCL ZLIB STREAM", "stream error", .{});
+    return it.failCode(data_code, "data error", .{});
 }
 
 /// The data of the zlib form: a header of 2 bytes, the raw data, and the
@@ -114,6 +148,7 @@ fn zlibDecode(it: *Interp, data: []const u8, size: ?usize, more: ?*More) Error![
         more.?.set = true;
         return "";
     }
+    if (data.len < 2 and more == null) return cutFail(it);
     if (data.len < 2 or data[0] & 0x0f != 8 or data[0] >> 4 > 7 or (@as(u16, data[0]) << 8 | data[1]) % 31 != 0)
         return it.failCode(data_code, "incorrect header check", .{});
     if (data[1] & 0x20 != 0) return it.failCode(data_code, "need dictionary", .{});
@@ -124,7 +159,7 @@ fn zlibDecode(it: *Interp, data: []const u8, size: ?usize, more: ?*More) Error![
         more.?.set = true;
         return r.bytes;
     }
-    if (data.len - end < 4) return it.failCode(data_code, "unexpected end of data", .{});
+    if (data.len - end < 4) return cutFail(it);
     if (std.mem.readInt(u32, data[end..][0..4], .big) != adler32(1, r.bytes)) return it.failCode(data_code, "incorrect data check", .{});
     return r.bytes;
 }
@@ -375,6 +410,7 @@ fn unpack(it: *Interp, data: []const u8, size: ?usize, more: ?*More) Error!Unpac
                         m.part = try partialBytes(it, data);
                         return .{ .bytes = m.part, .used = 0 };
                     }
+                    cut = true;
                     return it.failCode(data_code, "invalid compressed data", .{});
                 },
                 error.BadData => return it.failCode(data_code, "{s}", .{if (it.tcl9()) inflate.msg else "invalid compressed data"}),
@@ -396,6 +432,7 @@ fn gunzip(it: *Interp, data: []const u8, more: ?*More) Error!Gunzipped {
         more.?.set = true;
         return none;
     }
+    if (more == null and (data.len < 2 or (data.len < 10 and data[0] == 0x1f and data[1] == 0x8b))) return cutFail(it);
     if (data.len < 10 or data[0] != 0x1f or data[1] != 0x8b or data[2] != 8) return it.failCode(data_code, bad, .{});
     const flags = data[3];
     var p: usize = 10;
@@ -405,7 +442,7 @@ fn gunzip(it: *Interp, data: []const u8, more: ?*More) Error!Gunzipped {
                 m.set = true;
                 return none;
             }
-            return it.failCode(data_code, bad, .{});
+            return cutFail(it);
         }
         p += 2 + std.mem.readInt(u16, data[p..][0..2], .little);
     }
@@ -418,7 +455,7 @@ fn gunzip(it: *Interp, data: []const u8, more: ?*More) Error!Gunzipped {
                     m.set = true;
                     return none;
                 }
-                return it.failCode(data_code, bad, .{});
+                return cutFail(it);
             };
             if (bit == 8) name = data[p..z] else comment = data[p..z];
             p = z + 1;
@@ -430,7 +467,7 @@ fn gunzip(it: *Interp, data: []const u8, more: ?*More) Error!Gunzipped {
             m.set = true;
             return none;
         }
-        return it.failCode(data_code, bad, .{});
+        return cutFail(it);
     }
     const r = try unpack(it, data[p..], null, more);
     if (more) |m| if (m.set) return .{ .bytes = m.part, .head = Value.empty };
@@ -439,9 +476,10 @@ fn gunzip(it: *Interp, data: []const u8, more: ?*More) Error!Gunzipped {
         more.?.set = true;
         return .{ .bytes = r.bytes, .head = Value.empty };
     }
-    if (data.len - end < 8) return it.failCode(data_code, "unexpected end of data", .{});
+    if (data.len - end < 4) return cutFail(it);
     const crc = std.mem.readInt(u32, data[end..][0..4], .little);
     if (crc != crc32(0, r.bytes)) return it.failCode(data_code, "incorrect data check", .{});
+    if (data.len - end < 8) return cutFail(it);
     if (std.mem.readInt(u32, data[end + 4 ..][0..4], .little) != @as(u32, @truncate(r.bytes.len))) return it.failCode(data_code, "incorrect length check", .{});
     const a = it.alloc();
     var items: std.ArrayList(Value) = .empty;
@@ -506,7 +544,7 @@ test "zlib: bad data and the header of gzip" {
         \\set out
     );
     defer std.testing.allocator.free(got);
-    try std.testing.expectEqualStrings("1 {incorrect header check} {TCL ZLIB DATA} 1 {unexpected end of data} 1 {invalid compressed data} hi a.txt note 7 2 1 {level must be 0 to 9}", got);
+    try std.testing.expectEqualStrings("1 {data error} {TCL ZLIB DATA} 1 {data error} 1 {data error} hi a.txt note 7 2 1 {level must be 0 to 9}", got);
 }
 
 // ---- zlib stream ----

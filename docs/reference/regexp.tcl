@@ -59,7 +59,7 @@ command regexp {
     error {regexp {(} x} {cannot compile regular expression pattern: parentheses () not balanced} {REGEXP REG_EPAREN {parentheses () not balanced}} -tcl 9.1
     error {regexp {(} x} {couldn't compile regular expression pattern: parentheses () not balanced} {REGEXP REG_EPAREN {parentheses () not balanced}} -tcl 8.6
     error {regexp {[} a} {cannot compile regular expression pattern: brackets [] not balanced} {REGEXP REG_EBRACK {brackets [] not balanced}} -tcl 9.1
-    error {regexp {*} a} {cannot compile regular expression pattern: invalid quantifier operand} {REGEXP REG_BADRPT {quantifier operand invalid}} -tcl 9.1
+    error {regexp {*} a} {cannot compile regular expression pattern: invalid quantifier operand} {REGEXP REG_BADRPT {invalid quantifier operand}} -tcl 9.1
     error {regexp {a{2,1}} a} {cannot compile regular expression pattern: invalid repetition count(s)} {REGEXP REG_BADBR {invalid repetition count(s)}} -tcl 9.1
     error {regexp -bogus a a} {bad option "-bogus": must be -all, -about, -indices, -inline, -expanded, -line, -linestop, -lineanchor, -nocase, -start, or --} {TCL LOOKUP INDEX switch}
     error {regexp a} {wrong # args: should be "regexp ?-option ...? exp string ?matchVar? ?subMatchVar ...?"} {TCL WRONGARGS}

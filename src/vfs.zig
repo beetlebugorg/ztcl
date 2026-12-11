@@ -339,7 +339,7 @@ fn cmdZipfs(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
     }
     if (it.tcl9()) {
         if (try zipfs9(it, argv, sub)) |v| return v;
-        return it.failCode("TCL LOOKUP SUBCOMMAND", "unknown or ambiguous subcommand \"{s}\": must be canonical, exists, find, info, list, lmkimg, lmkzip, mkimg, mkkey, mkzip, mount, mountdata, root, or unmount", .{sub});
+        return it.failWords(&.{ "TCL", "LOOKUP", "SUBCOMMAND", sub }, "unknown or ambiguous subcommand \"{s}\": must be canonical, exists, find, info, list, lmkimg, lmkzip, mkimg, mkkey, mkzip, mount, mountdata, root, or unmount", .{sub});
     }
     return it.fail("unknown or ambiguous subcommand \"{s}\": must be exists, info, list, mount, root, or unmount", .{sub});
 }
@@ -347,8 +347,8 @@ fn cmdZipfs(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
 /// The subcommands that only Tcl 9.1 has (zipfs.c, ZipFSCanonicalObjCmd,
 /// ZipFSFindObjCmd, ZipFSMkZipObjCmd, ZipFSMountBufferObjCmd, and
 /// ZipFSMkKeyObjCmd). Gives null for a word that is none of them. `mkimg`
-/// and `lmkimg` need a program image, `lmkzip` a list form, and `mkkey` the
-/// encryption of zip: they give an error.
+/// and `lmkimg` need a program image: they give an error after the
+/// checks of their arguments.
 fn zipfs9(it: *Interp, argv: []const Value, sub: []const u8) Error!?Value {
     const eql = std.mem.eql;
     const a = it.alloc();
@@ -360,9 +360,9 @@ fn zipfs9(it: *Interp, argv: []const Value, sub: []const u8) Error!?Value {
             const m = try it.str(argv[2]);
             base = if (isZipPath(m)) m else try std.mem.concat(a, u8, &.{ root, std.mem.trimStart(u8, m, "/") });
         }
-        if (isZipPath(file)) return .{ .str = file };
+        if (isZipPath(file)) return .{ .str = try canonical(a, file) };
         const sep = if (std.mem.endsWith(u8, base, "/")) "" else "/";
-        return .{ .str = try std.mem.concat(a, u8, &.{ base, sep, std.mem.trimStart(u8, file, "/") }) };
+        return .{ .str = try canonical(a, try std.mem.concat(a, u8, &.{ base, sep, std.mem.trimStart(u8, file, "/") })) };
     }
     if (eql(u8, sub, "find")) {
         if (argv.len != 3) return it.wrongArgs("zipfs find directoryName");
@@ -382,7 +382,7 @@ fn zipfs9(it: *Interp, argv: []const Value, sub: []const u8) Error!?Value {
         const data = if (argv[2] == .bytes) argv[2].bytes.data else try @import("more.zig").toBytes(it, try it.str(argv[2]));
         const word = try it.str(argv[3]);
         const point = (try pointOf(it, word)) orelse return it.fail("bad mount point \"{s}\"", .{word});
-        if (data.len < 22) return it.fail("illegal file size", .{});
+        if (data.len < 22) return it.failCode("TCL ZIPFS FILE_SIZE", "illegal file size", .{});
         mountBytes(it, point, "", try a.dupe(u8, data)) catch |e| return switch (e) {
             error.OutOfMemory => error.OutOfMemory,
             error.InUse => it.fail("{s} is already mounted at {s}{s}", .{ word, root, point }),
@@ -391,15 +391,48 @@ fn zipfs9(it: *Interp, argv: []const Value, sub: []const u8) Error!?Value {
         };
         return Value.empty;
     }
-    if (eql(u8, sub, "mkzip")) {
-        if (argv.len < 4 or argv.len > 6) return it.wrongArgs("zipfs mkzip outfile indir ?strip? ?password?");
-        if (argv.len == 6 and (try it.str(argv[5])).len > 0) return it.fail("zip passwords are not supported", .{});
-        if (!has(it, .file)) return it.fail("zipfs mkzip needs the file capability", .{});
+    if (eql(u8, sub, "mkzip") or eql(u8, sub, "lmkzip")) {
+        const listed = sub[0] == 'l';
+        if (listed) {
+            if (argv.len < 4 or argv.len > 5) return it.wrongArgs("zipfs lmkzip outfile inlist ?password?");
+        } else if (argv.len < 4 or argv.len > 6) return it.wrongArgs("zipfs mkzip outfile indir ?strip? ?password?");
+        const pw_at: usize = if (listed) 4 else 5;
+        if (argv.len > pw_at and (try it.str(argv[pw_at])).len > 0) return it.fail("zip passwords are not supported", .{});
+        if (!has(it, .file)) return it.fail("zipfs {s} needs the file capability", .{sub});
         const out_file = try it.str(argv[2]);
-        const in_dir = try it.str(argv[3]);
         var entries: std.ArrayList(zipwrite.Entry) = .empty;
-        try walk(it, in_dir, "", &entries);
-        if (entries.items.len == 0) return it.fail("empty archive", .{});
+        // `lmkzip`: INLIST has pairs of a file and its name in the archive
+        // (zipfs.c, ZipFSLMkZipObjCmd).
+        const pairs = if (listed) try it.list(argv[3]) else &[_]Value{};
+        if (listed and pairs.len % 2 != 0) return it.failCode("TCL ZIPFS LIST_LENGTH", "need even number of elements", .{});
+        var pi: usize = 0;
+        while (pi < pairs.len) : (pi += 2) {
+            const file = try it.str(pairs[pi]);
+            try entries.append(a, .{ .name = try it.str(pairs[pi + 1]), .data = try readHost(it, file) });
+        }
+        if (!listed) {
+            const in_dir = std.mem.trimEnd(u8, try it.str(argv[3]), "/");
+            try walk(it, in_dir, try std.mem.concat(a, u8, &.{ in_dir, "/" }), &entries);
+        }
+        // Tcl: zipfs.c, ComputeNameInArchive: the name is the path of the
+        // file, with STRIP removed from its start and no leading slash. A
+        // path that does not start with STRIP, or is no longer than it,
+        // is left out.
+        const strip = if (!listed and argv.len >= 5) try it.str(argv[4]) else "";
+        var kept: usize = 0;
+        for (entries.items) |e| {
+            var name = e.name;
+            if (strip.len > 0) {
+                if (name.len <= strip.len or !std.mem.startsWith(u8, name, strip)) continue;
+                name = name[strip.len..];
+            }
+            name = std.mem.trimStart(u8, name, "/");
+            if (name.len == 0) continue;
+            entries.items[kept] = .{ .name = name, .data = e.data };
+            kept += 1;
+        }
+        entries.shrinkRetainingCapacity(kept);
+        if (entries.items.len == 0) return it.failCode("TCL ZIPFS EMPTY", "empty archive", .{});
         const bytes = zipwrite.write(a, entries.items, true) catch |e| return switch (e) {
             error.OutOfMemory => error.OutOfMemory,
             error.TooLarge => it.fail("archive too large", .{}),
@@ -422,9 +455,56 @@ fn zipfs9(it: *Interp, argv: []const Value, sub: []const u8) Error!?Value {
         }
         return Value.empty;
     }
-    if (eql(u8, sub, "mkkey") or eql(u8, sub, "mkimg") or eql(u8, sub, "lmkimg") or eql(u8, sub, "lmkzip"))
-        return it.fail("zipfs {s} is not supported", .{sub});
+    if (eql(u8, sub, "mkkey")) {
+        // Tcl: zipfs.c, ZipFSMkKeyObjCmd: the bytes of the password in
+        // reverse order, each with its high nibble bit-reversed, then the
+        // length and the signature 0x5a5a4b50, little-endian.
+        if (argv.len != 3) return it.wrongArgs("zipfs mkkey password");
+        const pw = try it.str(argv[2]);
+        if (pw.len == 0) return Value.empty;
+        if (pw.len > 255 or std.mem.indexOfScalar(u8, pw, 0xff) != null) return it.failCode("TCL ZIPFS BAD_PASS", "illegal password", .{});
+        const rot = [16]u8{ 0x00, 0x80, 0x40, 0xC0, 0x20, 0xA0, 0x60, 0xE0, 0x10, 0x90, 0x50, 0xD0, 0x30, 0xB0, 0x70, 0xF0 };
+        const out = try a.alloc(u8, pw.len + 5);
+        for (0..pw.len) |i| {
+            const b = pw[pw.len - 1 - i];
+            out[i] = (b & 0x0f) | rot[(b >> 4) & 0x0f];
+        }
+        out[pw.len] = @intCast(pw.len);
+        std.mem.writeInt(u32, out[pw.len + 1 ..][0..4], 0x5a5a4b50, .little);
+        return try value.newBytes(a, out);
+    }
+    if (eql(u8, sub, "mkimg")) {
+        if (argv.len < 4 or argv.len > 7) return it.wrongArgs("zipfs mkimg outfile indir ?strip? ?password? ?infile?");
+        var found: std.ArrayList(zipwrite.Entry) = .empty;
+        if (has(it, .file)) try walk(it, try it.str(argv[3]), "", &found);
+        if (found.items.len == 0) return it.failCode("TCL ZIPFS EMPTY", "empty archive", .{});
+        return it.fail("zipfs mkimg is not supported", .{});
+    }
+    if (eql(u8, sub, "lmkimg")) {
+        if (argv.len < 4 or argv.len > 6) return it.wrongArgs("zipfs lmkimg outfile inlist ?password? ?infile?");
+        if ((try it.list(argv[3])).len % 2 != 0) return it.failCode("TCL ZIPFS LIST_LENGTH", "need even number of elements", .{});
+        return it.fail("zipfs lmkimg is not supported", .{});
+    }
     return null;
+}
+
+/// A zipfs path with no empty, `.`, or `..` part (zipfs.c,
+/// CanonicalPath). A `..` drops the part before it, and never goes
+/// above the root.
+fn canonical(a: std.mem.Allocator, path: []const u8) error{OutOfMemory}![]const u8 {
+    const rest = path[root.len..];
+    var segs: std.ArrayList([]const u8) = .empty;
+    var words = std.mem.splitScalar(u8, rest, '/');
+    while (words.next()) |w| {
+        if (w.len == 0 or std.mem.eql(u8, w, ".")) continue;
+        if (std.mem.eql(u8, w, "..")) {
+            _ = segs.pop();
+            continue;
+        }
+        try segs.append(a, w);
+    }
+    const body = try std.mem.join(a, "/", segs.items);
+    return std.mem.concat(a, u8, &.{ root, body });
 }
 
 fn isZipPath(p: []const u8) bool {

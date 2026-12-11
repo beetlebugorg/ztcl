@@ -58,8 +58,10 @@ command socket {
     error {socket 127.0.0.1 1} {couldn't open socket: connection refused} {POSIX ECONNREFUSED {connection refused}} -note {No server listens on port 1.}
     error {socket 127.0.0.1 abc} {expected integer but got "abc"} NONE
     error {socket 127.0.0.1 99999} {couldn't open socket: port number too high} NONE
-    error {socket -bogus 1 2} {bad option "-bogus": must be -async, -myaddr, -myport, or -server} {TCL LOOKUP INDEX option}
-    error {socket 127.0.0.1} {wrong # args: should be "socket ?-myaddr addr? ?-myport myport? ?-async? host port" or "socket -server command ?-myaddr addr? port"} {TCL WRONGARGS}
+    error {socket -bogus 1 2} {bad option "-bogus": must be -async, -myaddr, -myport, or -server} {TCL LOOKUP INDEX option} -tcl 8.6
+    error {socket -bogus 1 2} {bad option "-bogus": must be -async, -backlog, -myaddr, -myport, -reuseaddr, -reuseport, or -server} {TCL LOOKUP INDEX option} -tcl 9.1
+    error {socket 127.0.0.1} {wrong # args: should be "socket ?-myaddr addr? ?-myport myport? ?-async? host port" or "socket -server command ?-myaddr addr? port"} {TCL WRONGARGS} -tcl 8.6
+    error {socket 127.0.0.1} {wrong # args: should be "socket ?-async? ?-myaddr addr? ?-myport myport? host port" or "socket -server command ?-backlog count? ?-myaddr addr? ?-reuseaddr boolean? ?-reuseport boolean? port"} {TCL WRONGARGS} -tcl 9.1
 
     option -server {
         value COMMAND

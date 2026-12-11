@@ -18,6 +18,7 @@ command timer {
     }
     returns {The result of the subcommand.}
     see {after vwait clock}
+    example {timer in 1 ms {set ::t 1}; vwait t; set t} 1
     error {timer nope} {unknown or ambiguous subcommand "nope": must be at, cancel, idle, in, info, or sleep} {TCL LOOKUP SUBCOMMAND nope}
 
     subcommand in {
@@ -62,6 +63,8 @@ command timer {
             summary {The script to run.}
         }
         example {timer at [expr {[clock microseconds] + 10000}] us {set ::done 1}; vwait done; set done} 1
+        error {timer at x us {}} {expected integer but got "x"} {TCL VALUE NUMBER}
+        error {timer at} {wrong # args: should be "timer at time unit script"} {TCL WRONGARGS}
     }
     subcommand sleep {
         synopsis {timer sleep for TIME ?UNIT?}

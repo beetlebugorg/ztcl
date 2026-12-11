@@ -144,7 +144,7 @@ proc ::msgcat::mcpreferences {args} {
     variable Config
     variable CustomPrefs
     if {[llength $args] && $::tcl_version < 9} {
-        return -code error "wrong # args: should be \"[lindex [info level 0] 0]\""
+        return -code error -errorcode {TCL WRONGARGS} "wrong # args: should be \"[lindex [info level 0] 0]\""
     }
     if {[llength $args] && $args ne $Loclist} {
         set Loclist $args
@@ -343,9 +343,10 @@ proc ::msgcat::mcexists {args} {
     set exactloc 0
     if {[llength $args] == 0} {
         if {$::tcl_version < 9} {
-            return -code error "wrong # args: should be \"mcexists ?-exactnamespace? ?-exactlocale? src\""
+            return -code error "wrong # args: should be \"[lindex [info level 0] 0] ?-exactnamespace? ?-exactlocale? src\""
         }
-        return -code error "wrong # args: should be \"mcexists ?-exactnamespace? ?-exactlocale? ?-namespace ns? src\""
+        # Tcl 9.1 msgcat 1.7 names the command as the caller wrote it.
+        return -code error "wrong # args: should be \"[lindex [info level 0] 0] ?-exactnamespace? ?-exactlocale? ?-namespace ns? src\""
     }
     while {[llength $args] != 1} {
         set args [lassign $args o]
@@ -361,7 +362,10 @@ proc ::msgcat::mcexists {args} {
             }
             default {
                 if {[string match -* $o]} {return -code error "unknown option \"$o\""}
-                return -code error "wrong # args: should be \"mcexists ?-exactnamespace? ?-exactlocale? ?-namespace ns? src\""
+                if {$::tcl_version < 9} {
+                    return -code error "wrong # args: should be \"[lindex [info level 0] 0] ?-exactnamespace? ?-exactlocale? src\""
+                }
+                return -code error "wrong # args: should be \"[lindex [info level 0] 0] ?-exactnamespace? ?-exactlocale? ?-namespace ns? src\""
             }
         }
     }
@@ -420,7 +424,9 @@ proc ::msgcat::mcpackagelocale {args} {
         if {$::tcl_version < 9} {
             return -code error "wrong # args: should be \"mcpackagelocale subcommand ?locale?\""
         }
-        return -code error "wrong # args: should be \"mcpackagelocale subcommand ?arg ...?\""
+        # Tcl 9.1 msgcat 1.7: the proc has the argument subcommand, so
+        # Tcl gives the message and the code of a call with no argument.
+        return -code error -errorcode {TCL WRONGARGS} "wrong # args: should be \"[lindex [info level 0] 0] subcommand ?arg ...?\""
     }
     set ns [Caller]
     set sub [lindex $args 0]
@@ -430,7 +436,10 @@ proc ::msgcat::mcpackagelocale {args} {
     }
     if {$sub in {set present} || ($sub eq "preferences" && $::tcl_version >= 9)} {
         if {$sub eq "present" && [llength $args] != 2} {
-            return -code error "wrong # args: should be \"mcpackagelocale present locale\""
+            if {$::tcl_version < 9} {
+                return -code error "wrong # args: should be \"mcpackagelocale present locale\""
+            }
+            return -code error "wrong # args: should be \"[lrange [info level 0] 0 1] locale\""
         }
         if {$sub eq "set" && [llength $args] > 2} {
             return -code error "wrong # args: should be \"mcpackagelocale set ?locale?\""
@@ -597,24 +606,27 @@ proc ::msgcat::InitLocale {} {
 # of a locale; mcutil getsystemlocale gives the locale of the environment.
 if {$::tcl_version >= 9} {
 proc ::msgcat::mcutil {args} {
+    # Tcl 9.1 msgcat 1.7: mcutil is an ensemble, so its errors name the
+    # full command and have the codes of an ensemble.
     if {[llength $args] < 1} {
-        return -code error "wrong # args: should be \"mcutil subcommand ?arg ...?\""
+        return -code error -errorcode {TCL WRONGARGS} "wrong # args: should be \"msgcat::mcutil subcommand ?arg ...?\""
     }
-    switch -exact -- [lindex $args 0] {
+    set sub [lindex $args 0]
+    switch -exact -- $sub {
         getpreferences {
             if {[llength $args] != 2} {
-                return -code error "wrong # args: should be \"mcutil getpreferences locale\""
+                return -code error -errorcode {TCL WRONGARGS} "wrong # args: should be \"msgcat::mcutil getpreferences locale\""
             }
             return [::msgcat::Preferences [string tolower [lindex $args 1]]]
         }
         getsystemlocale {
             if {[llength $args] != 1} {
-                return -code error "wrong # args: should be \"mcutil getsystemlocale\""
+                return -code error -errorcode {TCL WRONGARGS} "wrong # args: should be \"msgcat::mcutil getsystemlocale\""
             }
             return [::msgcat::SystemLocale]
         }
         default {
-            return -code error "unknown subcommand \"[lindex $args 0]\": must be getpreferences, or getsystemlocale"
+            return -code error -errorcode [list TCL LOOKUP SUBCOMMAND $sub] "unknown subcommand \"$sub\": must be getpreferences, or getsystemlocale"
         }
     }
 }

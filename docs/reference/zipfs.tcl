@@ -17,7 +17,7 @@ command zipfs {
     }
     returns {The result of the subcommand.}
     see {file glob source open}
-    difference {ztcl has only the subcommands `exists`, `info`, `list`, `mount`, `root`, and `unmount`, and `zipfs list` has no `-regexp`. `ztcl build` makes a program file with a zip file in it.}
+    difference {In Tcl 8.6 mode ztcl has only the subcommands `exists`, `info`, `list`, `mount`, `root`, and `unmount`. `mkimg` and `lmkimg` give an error, and `zipfs list` has no `-regexp`. `ztcl build` makes a program file with a zip file in it.}
     example {
         set f [open t.zip wb]
         puts -nonewline $f [binary decode base64 UEsDBBQAAAAAAAAAIVx6em/tAwAAAAMAAAAFAAAAYS50eHRoaQpQSwECFAAUAAAAAAAAACFcenpv7QMAAAADAAAABQAAAAAAAAAAAAAAgAEAAAAAYS50eHRQSwUGAAAAAAEAAQAzAAAAJgAAAAAA]
@@ -28,7 +28,8 @@ command zipfs {
     } "hi\n"
     example {glob -directory //zipfs:/t *} //zipfs:/t/a.txt
     example {file size //zipfs:/t/a.txt} 3
-    error {zipfs bogus} {unknown or ambiguous subcommand "bogus": must be exists, info, list, mount, root, or unmount} NONE
+    error {zipfs bogus} {unknown or ambiguous subcommand "bogus": must be exists, info, list, mount, root, or unmount} NONE -tcl 8.6
+    error {zipfs bogus} {unknown or ambiguous subcommand "bogus": must be canonical, exists, find, info, list, lmkimg, lmkzip, mkimg, mkkey, mkzip, mount, mountdata, root, or unmount} {TCL LOOKUP SUBCOMMAND bogus} -tcl 9.1
     error {open //zipfs:/t/new.txt w} {couldn't open "//zipfs:/t/new.txt": read-only file system} {POSIX EROFS {read-only file system}}
     error {zipfs} {wrong # args: should be "zipfs subcommand ?arg ...?"} {TCL WRONGARGS}
 
@@ -171,5 +172,170 @@ command zipfs {
         see {{zipfs mount}}
         example {zipfs root} //zipfs:/
         error {zipfs root x} {wrong # args: should be "zipfs root"} {TCL WRONGARGS}
+    }
+
+    subcommand canonical {
+        since 1.0.0-beta.18
+        tcl 9.1
+        synopsis {zipfs canonical ?MOUNTPOINT? FILENAME}
+        summary {Gives the full zipfs path of a file name.}
+        description {Joins FILENAME to MOUNTPOINT, or to the root `//zipfs:/`, and removes each empty part, each `.`, and each `..` with the part before it. A FILENAME that starts with `//zipfs:` keeps its own root. No file needs to exist.}
+        returns {A path that starts with `//zipfs:/`.}
+        see {{zipfs root} {file normalize}}
+        argument MOUNTPOINT {
+            type path
+            optional
+            summary {The mount point to join to.}
+        }
+        argument FILENAME {
+            type path
+            summary {The file name.}
+        }
+        example {zipfs canonical a/b} //zipfs:/a/b
+        example {zipfs canonical /m x/../y} //zipfs:/m/y
+        example {zipfs canonical //zipfs:/a/./b//c} //zipfs:/a/b/c
+        error {zipfs canonical} {wrong # args: should be "zipfs canonical ?mountpoint? filename"} {TCL WRONGARGS}
+    }
+
+    subcommand find {
+        since 1.0.0-beta.18
+        tcl 9.1
+        synopsis {zipfs find DIRECTORYNAME}
+        summary {Lists the files of the mounts below a folder.}
+        description {Gives the full path of each file and folder of the mounts below DIRECTORYNAME. A folder with no mounted file gives an empty list.}
+        returns {A list of paths.}
+        see {{zipfs list} glob}
+        argument DIRECTORYNAME {
+            type path
+            summary {The folder under `//zipfs:/`.}
+        }
+        example {zipfs mountdata [binary decode base64 UEsDBBQAAAAAAAAAIVx6em/tAwAAAAMAAAAFAAAAYS50eHRoaQpQSwECFAAUAAAAAAAAACFcenpv7QMAAAADAAAABQAAAAAAAAAAAAAAgAEAAAAAYS50eHRQSwUGAAAAAAEAAQAzAAAAJgAAAAAA] /f; zipfs find //zipfs:/f} //zipfs:/f/a.txt
+        example {zipfs find //zipfs:/none} {}
+        error {zipfs find} {wrong # args: should be "zipfs find directoryName"} {TCL WRONGARGS}
+    }
+
+    subcommand mountdata {
+        since 1.0.0-beta.18
+        tcl 9.1
+        synopsis {zipfs mountdata DATA MOUNTPOINT}
+        summary {Mounts a zip archive from bytes in memory.}
+        description {Mounts the zip archive in the byte string DATA at MOUNTPOINT, as `zipfs mount` mounts a file. The mount keeps a copy of the bytes.}
+        returns {An empty string.}
+        see {{zipfs mount} {zipfs unmount}}
+        argument DATA {
+            type bytes
+            summary {The bytes of a zip archive.}
+        }
+        argument MOUNTPOINT {
+            type path
+            summary {The mount point.}
+        }
+        example {zipfs mountdata [binary decode base64 UEsDBBQAAAAAAAAAIVx6em/tAwAAAAMAAAAFAAAAYS50eHRoaQpQSwECFAAUAAAAAAAAACFcenpv7QMAAAADAAAABQAAAAAAAAAAAAAAgAEAAAAAYS50eHRQSwUGAAAAAAEAAQAzAAAAJgAAAAAA] /d; set f [open //zipfs:/d/a.txt]; set t [read $f]; close $f; set t} "hi\n"
+        error {zipfs mountdata abc /m} {illegal file size} {TCL ZIPFS FILE_SIZE}
+        error {zipfs mountdata} {wrong # args: should be "zipfs mountdata data mountpoint"} {TCL WRONGARGS}
+    }
+
+    subcommand mkzip {
+        since 1.0.0-beta.18
+        tcl 9.1
+        synopsis {zipfs mkzip OUTFILE INDIR ?STRIP? ?PASSWORD?}
+        summary {Writes a zip archive of the files of a folder.}
+        description {Writes the files below INDIR to the zip archive OUTFILE. The name of a file in the archive is its path, such as `INDIR/a.txt`, with STRIP removed from its start. A file whose path does not start with STRIP is left out.}
+        returns {An empty string.}
+        difference {ztcl makes no encrypted archive: a PASSWORD that is not empty gives an error.}
+        see {{zipfs mount} {zipfs mountdata}}
+        argument OUTFILE {
+            type path
+            summary {The zip file to write.}
+        }
+        argument INDIR {
+            type path
+            summary {The folder of the files.}
+        }
+        argument STRIP {
+            type text
+            optional
+            summary {A prefix to remove from each name.}
+        }
+        argument PASSWORD {
+            type text
+            optional
+            summary {The password of the archive.}
+        }
+        example {file mkdir in; set f [open in/b.txt w]; puts $f yo; close $f; zipfs mkzip out.zip in in; zipfs mount out.zip /o; zipfs list //zipfs:/o/*} //zipfs:/o/b.txt -note {With STRIP `in`, the name of in/b.txt is b.txt.}
+        example {zipfs mkzip out2.zip in; zipfs mount out2.zip /o2; zipfs exists //zipfs:/o2/in/b.txt} 1
+        error {zipfs mkzip} {wrong # args: should be "zipfs mkzip outfile indir ?strip? ?password?"} {TCL WRONGARGS}
+    }
+
+    subcommand mkkey {
+        since 1.0.0-beta.18
+        tcl 9.1
+        synopsis {zipfs mkkey PASSWORD}
+        summary {Gives the bytes of a password in the form of a zipfs image.}
+        description {Gives the bytes of PASSWORD in reverse order, each with the bits of its high nibble in reverse order, then a byte with the length and the bytes `PKZZ`. An empty PASSWORD gives an empty result.}
+        returns {A byte string.}
+        see {{zipfs mkzip}}
+        argument PASSWORD {
+            type text
+            summary {The password, up to 255 bytes.}
+        }
+        example {binary encode hex [zipfs mkkey abc]} 63626103504b5a5a
+        example {zipfs mkkey {}} {}
+        error {zipfs mkkey} {wrong # args: should be "zipfs mkkey password"} {TCL WRONGARGS}
+    }
+
+    subcommand mkimg {
+        since 1.0.0-beta.18
+        tcl 9.1
+        synopsis {zipfs mkimg OUTFILE INDIR ?STRIP? ?PASSWORD? ?INFILE?}
+        summary {Writes a program image with a zip archive of a folder.}
+        description {Tcl writes a copy of a program with the files below INDIR in a zip archive at its end.}
+        returns {An empty string.}
+        difference {ztcl has no program image here: the subcommand gives an error. `ztcl build` makes a program with its files.}
+        see {{zipfs mkzip}}
+        example {catch {zipfs mkimg a.exe b}} 1 -note {ztcl makes no program image, so the command gives an error.}
+        error {zipfs mkimg a b} {empty archive} {TCL ZIPFS EMPTY} -note {The folder b has no file.}
+        error {zipfs mkimg} {wrong # args: should be "zipfs mkimg outfile indir ?strip? ?password? ?infile?"} {TCL WRONGARGS}
+    }
+
+    subcommand lmkimg {
+        since 1.0.0-beta.18
+        tcl 9.1
+        synopsis {zipfs lmkimg OUTFILE INLIST ?PASSWORD? ?INFILE?}
+        summary {Writes a program image with a zip archive of a list of files.}
+        description {Tcl writes a copy of a program with the files of INLIST, a list of pairs of a file and its name in the archive, in a zip archive at its end.}
+        returns {An empty string.}
+        difference {ztcl has no program image here: the subcommand gives an error. `ztcl build` makes a program with its files.}
+        see {{zipfs mkimg}}
+        example {catch {zipfs lmkimg a.exe {}}} 1 -note {ztcl makes no program image, so the command gives an error.}
+        error {zipfs lmkimg a b} {need even number of elements} {TCL ZIPFS LIST_LENGTH}
+        error {zipfs lmkimg} {wrong # args: should be "zipfs lmkimg outfile inlist ?password? ?infile?"} {TCL WRONGARGS}
+    }
+
+    subcommand lmkzip {
+        since 1.0.0-beta.18
+        tcl 9.1
+        synopsis {zipfs lmkzip OUTFILE INLIST ?PASSWORD?}
+        summary {Writes a zip archive of a list of files.}
+        description {Writes the files of INLIST to the zip archive OUTFILE. INLIST has pairs of words: the path of a file, and its name in the archive.}
+        returns {An empty string.}
+        difference {ztcl makes no encrypted archive: a PASSWORD that is not empty gives an error.}
+        see {{zipfs mkzip}}
+        argument OUTFILE {
+            type path
+            summary {The zip file to write.}
+        }
+        argument INLIST {
+            type list
+            summary {Pairs of a file and its name in the archive.}
+        }
+        argument PASSWORD {
+            type text
+            optional
+            summary {The password of the archive.}
+        }
+        example {set f [open c.txt w]; puts $f hey; close $f; zipfs lmkzip l.zip {c.txt d/c.txt}; zipfs mount l.zip /l; zipfs exists //zipfs:/l/d/c.txt} 1
+        error {zipfs lmkzip a b} {need even number of elements} {TCL ZIPFS LIST_LENGTH}
+        error {zipfs lmkzip} {wrong # args: should be "zipfs lmkzip outfile inlist ?password?"} {TCL WRONGARGS}
     }
 }

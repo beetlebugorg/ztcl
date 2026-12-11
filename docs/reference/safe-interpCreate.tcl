@@ -44,7 +44,9 @@ command safe::interpCreate {
         example {set c [safe::interpCreate -accessPath {/a /b}]; interp eval $c {set auto_path}} {{$p(:0:)} {$p(:1:)}}
         example {set auto_path {/lib1}; safe::interpConfigure [safe::interpCreate] -accessPath} {-accessPath /lib1}
         error {safe::interpCreate -accessPath} {no value given for parameter "-accessPath" (use -help for full usage) :
-    -accessPath list () access path for the slave} NONE
+    -accessPath list () access path for the slave} NONE -tcl 8.6
+        error {safe::interpCreate -accessPath} {no value given for parameter "-accessPath" (use -help for full usage) :
+    -accessPath list () access path for the child} NONE -tcl 9.1
     }
     option -statics {
         value BOOL
@@ -89,6 +91,17 @@ command safe::interpCreate {
         example {proc gone {c} {set ::last $c}; set c [safe::interpCreate -deleteHook gone]; interp eval $c exit; expr {$::last eq $c}} 1
         noerrors {Each text is a valid script, and an error of the script comes when it runs.}
     }
+    option -autoPath {
+        value LIST
+        type {list of folders}
+        tcl 9.1
+        since 1.0.0-beta.18
+        summary {Gives the folders of the `auto_path` of the child.}
+        description {The child gets the token of each folder of LIST that is in its access path, in order. A folder that is not in the access path is left out, because the child cannot read it.}
+        example {set c [safe::interpCreate -accessPath {/a /b} -autoPath {/b}]; interp eval $c {set auto_path}} {{$p(:1:)}}
+        error {safe::interpCreate -autoPath} {no value given for parameter "-autoPath" (use -help for full usage) :
+    -autoPath list () ::auto_path for the child} NONE
+    }
     example {set c [safe::interpCreate -accessPath {/a /b}]; safe::interpFindInAccessPath $c /b} {$p(:1:)}
     example {interp eval $c {expr {6 * 7}}} 42
     example {interp issafe $c} 1
@@ -107,7 +120,19 @@ command safe::interpCreate {
     -statics      boolean  (true)  loading of statically linked pkgs
     -nestedLoadOk boolflag (false) allow nested loading
     -nested       boolean  (false) nested loading
-    -deleteHook   script   ()      delete hook} NONE -note {CHILD must come before the options.}
+    -deleteHook   script   ()      delete hook} NONE -tcl 8.6 -note {CHILD must come before the options.}
+    error {safe::interpCreate -nested 1 n1} {too many arguments (unexpected argument(s): n1), usage:
+    Var/FlagName  Type     Value   Help
+    ------------  ----     -----   ----
+    (-help                         gives this help)
+    ?child?       name     ()      name of the child (optional)
+    -accessPath   list     ()      access path for the child
+    -noStatics    boolflag (false) prevent loading of statically linked pkgs
+    -statics      boolean  (true)  loading of statically linked pkgs
+    -nestedLoadOk boolflag (false) allow nested loading
+    -nested       boolean  (false) nested loading
+    -deleteHook   script   ()      delete hook
+    -autoPath     list     ()      ::auto_path for the child} NONE -tcl 9.1 -note {CHILD must come before the options.}
     error {set e [safe::interpCreate]; interp eval $e {exit 3}} {wrong # args: should be "exit"} {TCL WRONGARGS} -note {exit in the child has no code argument. The message names the alias, as in Tcl.}
 
     subcommand interpInit {
@@ -232,7 +257,8 @@ command safe::interpCreate {
         }
         example {safe::setLogCmd} {}
         example {proc lg {m} {lappend ::logs $m}; safe::setLogCmd lg; safe::setLogCmd} lg
-        example {set c [safe::interpCreate]; catch {interp eval $c {source /zz/x.tcl}}; lindex $::logs end} {ERROR for slave interp0 : "/zz/x.tcl": not in access_path}
+        example {set c [safe::interpCreate]; catch {interp eval $c {source /zz/x.tcl}}; lindex $::logs end} {ERROR for slave interp0 : "/zz/x.tcl": not in access_path} -tcl 8.6
+        example {set c [safe::interpCreate]; catch {interp eval $c {source /zz/x.tcl}}; lindex $::logs end} {ERROR for child interp0 : "/zz/x.tcl": not in access_path} -tcl 9.1
         noerrors {Each list of words is a valid log command, and an error of the command comes when it runs.}
     }
 }

@@ -640,7 +640,7 @@ fn linkTrace(cd: ?*anyopaque, ip: *Interp, _: [*:0]const u8, _: ?[*:0]const u8, 
 }
 
 fn link(ip: *Interp, name: [*:0]const u8, addr: ?*anyopaque, kind: c_int, size: usize) c_int {
-    const t: LinkType = @enumFromInt(kind & 0x7F);
+    const t: LinkType = @fromBackingInt(@intCast(kind & 0x7F));
     if (elemSize(t) == 0) {
         obj.setResultText(ip, "bad linked variable type");
         return ERROR;

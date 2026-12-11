@@ -84,8 +84,10 @@ command after {
         example {after 100 set y 2; after cancel set y 2; after info} {} -note {The words join with spaces, as for after.}
         example {set id [after idle {set ::q 1}]; after cancel $id; update; info exists q} 0
         example {after cancel after#999} {} -note {An ID that no timer has is not an error.}
-        error {after cancel} {wrong # args: should be "after cancel id|command"} {TCL WRONGARGS}
-        error {after ca} {wrong # args: should be "after cancel id|command"} {TCL WRONGARGS} -note {A unique prefix of cancel is cancel.}
+        error {after cancel} {wrong # args: should be "after cancel id|command"} {TCL WRONGARGS} -tcl 8.6
+        error {after cancel} {wrong # args: should be "after cancel id|script ?script?"} {TCL WRONGARGS} -tcl 9.1
+        error {after ca} {wrong # args: should be "after cancel id|command"} {TCL WRONGARGS} -note {A unique prefix of cancel is cancel.} -tcl 8.6
+        error {after ca} {wrong # args: should be "after cancel id|script ?script?"} {TCL WRONGARGS} -note {A unique prefix of cancel is cancel.} -tcl 9.1
     }
 
     subcommand idle {

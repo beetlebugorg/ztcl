@@ -41,7 +41,8 @@ command tcl::OptProc {
         type script
         summary {The body of the proc.}
     }
-    example {package require opt} 0.4.9
+    example {package require opt} 0.4.9 -tcl 8.6
+    example {package require opt} 0.4.10 -tcl 9.1
     example {
         tcl::OptProc greet {{name -string "who"} {-loud}} {list $name $loud}
         list [greet Ann -l] [greet Ann]

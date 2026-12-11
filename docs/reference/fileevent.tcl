@@ -68,5 +68,6 @@ command fileevent {
     } {channel is not writable} NONE
     error {fileevent stdin bogus} {bad event name "bogus": must be readable or writable} {TCL LOOKUP INDEX {event name} bogus}
     error {fileevent nochan readable} {can not find channel named "nochan"} {TCL LOOKUP CHANNEL nochan}
-    error {fileevent stdin} {wrong # args: should be "fileevent channelId event ?script?"} {TCL WRONGARGS}
+    error {fileevent stdin} {wrong # args: should be "fileevent channelId event ?script?"} {TCL WRONGARGS} -tcl 8.6
+    error {fileevent stdin} {wrong # args: should be "fileevent channel event ?script?"} {TCL WRONGARGS} -tcl 9.1
 }

@@ -348,7 +348,7 @@ fn macOpen(it: *Interp, name: []const u8) Error!i32 {
 }
 
 fn macFail(it: *Interp, e: c_int) Error {
-    return fsroot.posixError(it, @enumFromInt(e), "");
+    return fsroot.posixError(it, @fromBackingInt(@intCast(e)), "");
 }
 
 fn macGet(it: *Interp, name: []const u8, k: usize, st: fsroot.Info) Error!Value {

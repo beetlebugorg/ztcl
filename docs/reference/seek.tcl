@@ -49,5 +49,6 @@ command seek {
     error {set f [open a.txt]; catch {seek $f 0 bogus} m o; close $f; return -options $o $m} {bad origin "bogus": must be start, current, or end} {TCL LOOKUP INDEX origin}
     error {set f [open a.txt]; catch {seek $f x} m o; close $f; return -options $o $m} {expected integer but got "x"} {TCL VALUE NUMBER}
     error {seek nochan 0} {can not find channel named "nochan"} {TCL LOOKUP CHANNEL nochan}
-    error {seek} {wrong # args: should be "seek channelId offset ?origin?"} {TCL WRONGARGS}
+    error {seek} {wrong # args: should be "seek channelId offset ?origin?"} {TCL WRONGARGS} -tcl 8.6
+    error seek {wrong # args: should be "seek channel offset ?origin?"} {TCL WRONGARGS} -tcl 9.1
 }

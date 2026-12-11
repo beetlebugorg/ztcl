@@ -34,6 +34,7 @@ command vwait {
         set n
     } 2 -note {Each timer before the set runs in the wait.}
     error {vwait nosuch} {can't wait for variable "nosuch": would wait forever} NONE -note {The loop has no timer and no handler.}
-    error {vwait} {wrong # args: should be "vwait name"} {TCL WRONGARGS}
+    error {vwait} {wrong # args: should be "vwait name"} {TCL WRONGARGS} -tcl 8.6
+    example {vwait} {} -tcl 9.1 -note {With no argument, Tcl 9.1 returns at once.}
     error {vwait a b} {wrong # args: should be "vwait name"} {TCL WRONGARGS}
 }

@@ -57,5 +57,6 @@ command gets {
         error [regsub {file\d+} $m fileN]
     } {channel "fileN" wasn't opened for reading} NONE -note {The example puts fileN in place of the name of the channel, since the name changes from run to run.}
     error {gets nochan} {can not find channel named "nochan"} {TCL LOOKUP CHANNEL nochan}
-    error {gets} {wrong # args: should be "gets channelId ?varName?"} {TCL WRONGARGS}
+    error {gets} {wrong # args: should be "gets channelId ?varName?"} {TCL WRONGARGS} -tcl 8.6
+    error gets {wrong # args: should be "gets channel ?varName?"} {TCL WRONGARGS} -tcl 9.1
 }

@@ -22,7 +22,6 @@ command tcl::mathfunc {
     names {tcl::mathfunc::trunc tcl::mathfunc::acosh tcl::mathfunc::asinh tcl::mathfunc::atanh tcl::mathfunc::cbrt tcl::mathfunc::copysign tcl::mathfunc::dim tcl::mathfunc::erf tcl::mathfunc::erfc tcl::mathfunc::exp2 tcl::mathfunc::expm1 tcl::mathfunc::fma tcl::mathfunc::gamma tcl::mathfunc::isfinite tcl::mathfunc::isinf tcl::mathfunc::isnan tcl::mathfunc::isnormal tcl::mathfunc::issubnormal tcl::mathfunc::isunordered tcl::mathfunc::ldexp tcl::mathfunc::lgamma tcl::mathfunc::log1p tcl::mathfunc::log2 tcl::mathfunc::logb tcl::mathfunc::nextafter tcl::mathfunc::remainder tcl::mathfunc::signbit}
     release {Tcl 9.1 adds the functions of C99 and the tests of the class of a float, such as `trunc`, `log2`, `cbrt`, and `isnan`.}
     release {In Tcl 8.6 `int` keeps the low 64 bits of the integer part, as `wide` does. In Tcl 9.1 `int` gives the whole integer part, as `entier` does.}
-    release {In Tcl 9.1 the message of an argument that is not a number names the value: `cannot use non-numeric string "x" as operand of "abs"`. In Tcl 8.6 a function reads its argument as a number, and the message is `expected number but got "x"`, or `expected floating-point number but got "x"` for a function of doubles.}
     difference {`rand()` has a fixed seed in a new interpreter, so a script with no capability gives the same output in each run. Tcl seeds it from the clock; ztcl with the capability `random` seeds it from the entropy of the system.}
     difference {The functions of Tcl 9.1 come from `std.math` of Zig. The last digit of a result can differ from tclsh 9.1.0.}
     example {expr {max(3, 9, 4)}} 9
@@ -52,8 +51,7 @@ command tcl::mathfunc {
         example {expr {abs(-3.5)}} 3.5
         example {expr {abs(-9223372036854775808)}} 9223372036854775808
         example {expr {abs(-0.0)}} 0.0
-        error {expr {abs("x")}} {cannot use non-numeric string "x" as operand of "abs"} {ARITH DOMAIN {non-numeric string}} -tcl 9.1
-        error {expr {abs("x")}} {expected number but got "x"} {TCL VALUE NUMBER} -tcl 8.6
+        error {expr {abs("x")}} {expected number but got "x"} {TCL VALUE NUMBER}
         error {expr {abs(1, 2)}} {too many arguments for math function "abs"} {TCL WRONGARGS}
         error {tcl::mathfunc::abs} {not enough arguments for math function "abs"} {TCL WRONGARGS}
     }
@@ -73,8 +71,7 @@ command tcl::mathfunc {
         example {expr {acos(-1)}} 3.141592653589793
         example {expr {acos(0.5)}} 1.0471975511965979
         error {expr {acos(2)}} {domain error: argument not in valid range} {ARITH DOMAIN {domain error: argument not in valid range}}
-        error {expr {acos("x")}} {cannot use non-numeric string "x" as operand of "acos"} {ARITH DOMAIN {non-numeric string}} -tcl 9.1
-        error {expr {acos("x")}} {expected floating-point number but got "x"} {TCL VALUE NUMBER} -tcl 8.6
+        error {expr {acos("x")}} {expected floating-point number but got "x"} {TCL VALUE NUMBER}
     }
 
     subcommand asin {
@@ -91,8 +88,7 @@ command tcl::mathfunc {
         example {expr {asin(1)}} 1.5707963267948966
         example {expr {asin(0.5)}} 0.5235987755982989
         error {expr {asin(2)}} {domain error: argument not in valid range} {ARITH DOMAIN {domain error: argument not in valid range}}
-        error {expr {asin("x")}} {cannot use non-numeric string "x" as operand of "asin"} {ARITH DOMAIN {non-numeric string}} -tcl 9.1
-        error {expr {asin("x")}} {expected floating-point number but got "x"} {TCL VALUE NUMBER} -tcl 8.6
+        error {expr {asin("x")}} {expected floating-point number but got "x"} {TCL VALUE NUMBER}
     }
 
     subcommand atan {
@@ -108,8 +104,7 @@ command tcl::mathfunc {
         }
         example {expr {atan(1)}} 0.7853981633974483
         example {expr {atan(-Inf)}} -1.5707963267948966
-        error {expr {atan("x")}} {cannot use non-numeric string "x" as operand of "atan"} {ARITH DOMAIN {non-numeric string}} -tcl 9.1
-        error {expr {atan("x")}} {expected floating-point number but got "x"} {TCL VALUE NUMBER} -tcl 8.6
+        error {expr {atan("x")}} {expected floating-point number but got "x"} {TCL VALUE NUMBER}
         error {expr {atan()}} {not enough arguments for math function "atan"} {TCL WRONGARGS}
     }
 
@@ -133,8 +128,7 @@ command tcl::mathfunc {
         example {expr {atan2(-1, 0)}} -1.5707963267948966
         example {expr {atan2(0, 0)}} 0.0
         error {expr {atan2(1)}} {not enough arguments for math function "atan2"} {TCL WRONGARGS}
-        error {expr {atan2(1, "x")}} {cannot use non-numeric string "x" as operand of "atan2"} {ARITH DOMAIN {non-numeric string}} -tcl 9.1
-        error {expr {atan2(1, "x")}} {expected floating-point number but got "x"} {TCL VALUE NUMBER} -tcl 8.6
+        error {expr {atan2(1, "x")}} {expected floating-point number but got "x"} {TCL VALUE NUMBER}
     }
 
     subcommand bool {
@@ -170,8 +164,7 @@ command tcl::mathfunc {
         example {expr {ceil(1.2)}} 2.0
         example {expr {ceil(-1.2)}} -1.0
         example {expr {ceil(3)}} 3.0
-        error {expr {ceil("x")}} {cannot use non-numeric string "x" as operand of "ceil"} {ARITH DOMAIN {non-numeric string}} -tcl 9.1
-        error {expr {ceil("x")}} {expected floating-point number but got "x"} {TCL VALUE NUMBER} -tcl 8.6
+        error {expr {ceil("x")}} {expected floating-point number but got "x"} {TCL VALUE NUMBER}
         error {expr {ceil()}} {not enough arguments for math function "ceil"} {TCL WRONGARGS}
     }
 
@@ -190,8 +183,7 @@ command tcl::mathfunc {
         example {expr {cos(3.141592653589793)}} -1.0
         example {expr {cos(1)}} 0.5403023058681398
         error {expr {cos(Inf)}} {domain error: argument not in valid range} {ARITH DOMAIN {domain error: argument not in valid range}}
-        error {expr {cos("x")}} {cannot use non-numeric string "x" as operand of "cos"} {ARITH DOMAIN {non-numeric string}} -tcl 9.1
-        error {expr {cos("x")}} {expected floating-point number but got "x"} {TCL VALUE NUMBER} -tcl 8.6
+        error {expr {cos("x")}} {expected floating-point number but got "x"} {TCL VALUE NUMBER}
     }
 
     subcommand cosh {
@@ -208,8 +200,7 @@ command tcl::mathfunc {
         example {expr {cosh(0)}} 1.0
         example {expr {cosh(1)}} 1.5430806348152437
         example {expr {cosh(-1000)}} Inf
-        error {expr {cosh("x")}} {cannot use non-numeric string "x" as operand of "cosh"} {ARITH DOMAIN {non-numeric string}} -tcl 9.1
-        error {expr {cosh("x")}} {expected floating-point number but got "x"} {TCL VALUE NUMBER} -tcl 8.6
+        error {expr {cosh("x")}} {expected floating-point number but got "x"} {TCL VALUE NUMBER}
         error {expr {cosh()}} {not enough arguments for math function "cosh"} {TCL WRONGARGS}
     }
 
@@ -228,8 +219,7 @@ command tcl::mathfunc {
         example {expr {double(1) / 3}} 0.3333333333333333
         example {expr {double("0x10")}} 16.0
         error {expr {double(2**1024)}} {floating-point value too large to represent} NONE
-        error {expr {double("x")}} {cannot use non-numeric string "x" as operand of "double"} {ARITH DOMAIN {non-numeric string}} -tcl 9.1
-        error {expr {double("x")}} {expected floating-point number but got "x"} {TCL VALUE NUMBER} -tcl 8.6
+        error {expr {double("x")}} {expected floating-point number but got "x"} {TCL VALUE NUMBER}
     }
 
     subcommand entier {
@@ -247,8 +237,7 @@ command tcl::mathfunc {
         example {expr {entier(-3.9)}} -3
         example {expr {entier(1e20)}} 100000000000000000000
         error {expr {entier(Inf)}} {integer value too large to represent} {ARITH IOVERFLOW {integer value too large to represent}}
-        error {expr {entier("x")}} {cannot use non-numeric string "x" as operand of "entier"} {ARITH DOMAIN {non-numeric string}} -tcl 9.1
-        error {expr {entier("x")}} {expected number but got "x"} {TCL VALUE NUMBER} -tcl 8.6
+        error {expr {entier("x")}} {expected number but got "x"} {TCL VALUE NUMBER}
     }
 
     subcommand exp {
@@ -266,8 +255,7 @@ command tcl::mathfunc {
         example {expr {exp(1)}} 2.718281828459045
         example {expr {exp(1000)}} Inf
         example {expr {exp(-1000)}} 0.0
-        error {expr {exp("x")}} {cannot use non-numeric string "x" as operand of "exp"} {ARITH DOMAIN {non-numeric string}} -tcl 9.1
-        error {expr {exp("x")}} {expected floating-point number but got "x"} {TCL VALUE NUMBER} -tcl 8.6
+        error {expr {exp("x")}} {expected floating-point number but got "x"} {TCL VALUE NUMBER}
         error {expr {exp()}} {not enough arguments for math function "exp"} {TCL WRONGARGS}
     }
 
@@ -285,8 +273,7 @@ command tcl::mathfunc {
         example {expr {floor(1.8)}} 1.0
         example {expr {floor(-1.2)}} -2.0
         example {expr {floor(7)}} 7.0
-        error {expr {floor("x")}} {cannot use non-numeric string "x" as operand of "floor"} {ARITH DOMAIN {non-numeric string}} -tcl 9.1
-        error {expr {floor("x")}} {expected floating-point number but got "x"} {TCL VALUE NUMBER} -tcl 8.6
+        error {expr {floor("x")}} {expected floating-point number but got "x"} {TCL VALUE NUMBER}
         error {expr {floor()}} {not enough arguments for math function "floor"} {TCL WRONGARGS}
     }
 
@@ -331,8 +318,7 @@ command tcl::mathfunc {
         example {expr {hypot(3, 4)}} 5.0
         example {expr {hypot(1e300, 1e300)}} 1.4142135623730952e+300
         error {expr {hypot(3)}} {not enough arguments for math function "hypot"} {TCL WRONGARGS}
-        error {expr {hypot("x", 1)}} {cannot use non-numeric string "x" as operand of "hypot"} {ARITH DOMAIN {non-numeric string}} -tcl 9.1
-        error {expr {hypot("x", 1)}} {expected floating-point number but got "x"} {TCL VALUE NUMBER} -tcl 8.6
+        error {expr {hypot("x", 1)}} {expected floating-point number but got "x"} {TCL VALUE NUMBER}
     }
 
     subcommand int {
@@ -355,8 +341,7 @@ command tcl::mathfunc {
         example {expr {int(1e20)}} 100000000000000000000 -tcl 9.1
         example {expr {int(1e20)}} 7766279631452241920 -tcl 8.6
         error {expr {int(Inf)}} {integer value too large to represent} {ARITH IOVERFLOW {integer value too large to represent}}
-        error {expr {int("x")}} {cannot use non-numeric string "x" as operand of "int"} {ARITH DOMAIN {non-numeric string}} -tcl 9.1
-        error {expr {int("x")}} {expected number but got "x"} {TCL VALUE NUMBER} -tcl 8.6
+        error {expr {int("x")}} {expected number but got "x"} {TCL VALUE NUMBER}
         release {Tcl 9.1 gives an integer of any size, and Tcl 8.6 keeps the low 64 bits.}
     }
 
@@ -376,8 +361,7 @@ command tcl::mathfunc {
         example {expr {isqrt(10**40)}} 100000000000000000000
         example {expr {isqrt(16.9)}} 4
         error {expr {isqrt(-1)}} {square root of negative argument} {ARITH DOMAIN {domain error: argument not in valid range}}
-        error {expr {isqrt("x")}} {cannot use non-numeric string "x" as operand of "isqrt"} {ARITH DOMAIN {non-numeric string}} -tcl 9.1
-        error {expr {isqrt("x")}} {expected number but got "x"} {TCL VALUE NUMBER} -tcl 8.6
+        error {expr {isqrt("x")}} {expected number but got "x"} {TCL VALUE NUMBER}
     }
 
     subcommand log {
@@ -395,8 +379,7 @@ command tcl::mathfunc {
         example {expr {log(10)}} 2.302585092994046
         example {expr {log(0)}} -Inf
         error {expr {log(-1)}} {domain error: argument not in valid range} {ARITH DOMAIN {domain error: argument not in valid range}}
-        error {expr {log("x")}} {cannot use non-numeric string "x" as operand of "log"} {ARITH DOMAIN {non-numeric string}} -tcl 9.1
-        error {expr {log("x")}} {expected floating-point number but got "x"} {TCL VALUE NUMBER} -tcl 8.6
+        error {expr {log("x")}} {expected floating-point number but got "x"} {TCL VALUE NUMBER}
     }
 
     subcommand log10 {
@@ -413,8 +396,7 @@ command tcl::mathfunc {
         example {expr {log10(1000)}} 3.0
         example {expr {log10(0.001)}} -3.0
         error {expr {log10(-1)}} {domain error: argument not in valid range} {ARITH DOMAIN {domain error: argument not in valid range}}
-        error {expr {log10("x")}} {cannot use non-numeric string "x" as operand of "log10"} {ARITH DOMAIN {non-numeric string}} -tcl 9.1
-        error {expr {log10("x")}} {expected floating-point number but got "x"} {TCL VALUE NUMBER} -tcl 8.6
+        error {expr {log10("x")}} {expected floating-point number but got "x"} {TCL VALUE NUMBER}
     }
 
     subcommand max {
@@ -433,8 +415,9 @@ command tcl::mathfunc {
         example {expr {max(1, 2.5)}} 2.5
         example {expr {max(1, 1.0)}} 1
         example {tcl::mathfunc::max {*}{4 8 2}} 8 -note {With {*}, the command form works on the elements of a list.}
-        error {expr {max()}} {not enough arguments to math function "max"} NONE
-        error {expr {max("a", 1)}} {cannot use non-numeric string "a" as operand of "max"} {ARITH DOMAIN {non-numeric string}} -tcl 9.1
+        error {expr {max()}} {not enough arguments to math function "max"} NONE -tcl 8.6
+        error {expr {max()}} {not enough arguments for math function "max"} {TCL WRONGARGS} -tcl 9.1
+        error {expr {max("a", 1)}} {expected number but got "a"} {TCL VALUE NUMBER} -tcl 9.1
         error {expr {max("a", 1)}} {expected floating-point number but got "a"} NONE -tcl 8.6
     }
 
@@ -452,8 +435,9 @@ command tcl::mathfunc {
         }
         example {expr {min(3, 9, 4)}} 3
         example {expr {min(1.0, 1)}} 1.0
-        error {expr {min()}} {not enough arguments to math function "min"} NONE
-        error {expr {min(NaN, 1)}} {cannot use non-numeric floating-point value "NaN" as operand of "min"} {ARITH DOMAIN {non-numeric floating-point value}} -tcl 9.1
+        error {expr {min()}} {not enough arguments to math function "min"} NONE -tcl 8.6
+        error {expr {min()}} {not enough arguments for math function "min"} {TCL WRONGARGS} -tcl 9.1
+        error {expr {min(NaN, 1)}} {floating point value is Not a Number} {TCL VALUE DOUBLE NAN} -tcl 9.1
         error {expr {min(NaN, 1)}} {floating point value is Not a Number} NONE -tcl 8.6
     }
 
@@ -514,8 +498,7 @@ command tcl::mathfunc {
         example {expr {round(1.4)}} 1
         example {expr {round(1e20)}} 100000000000000000000
         error {expr {round(Inf)}} {integer value too large to represent} {ARITH IOVERFLOW {integer value too large to represent}}
-        error {expr {round("x")}} {cannot use non-numeric string "x" as operand of "round"} {ARITH DOMAIN {non-numeric string}} -tcl 9.1
-        error {expr {round("x")}} {expected number but got "x"} {TCL VALUE NUMBER} -tcl 8.6
+        error {expr {round("x")}} {expected number but got "x"} {TCL VALUE NUMBER}
     }
 
     subcommand sin {
@@ -532,8 +515,7 @@ command tcl::mathfunc {
         example {expr {sin(0)}} 0.0
         example {expr {sin(3.141592653589793 / 2)}} 1.0
         error {expr {sin(Inf)}} {domain error: argument not in valid range} {ARITH DOMAIN {domain error: argument not in valid range}}
-        error {expr {sin("x")}} {cannot use non-numeric string "x" as operand of "sin"} {ARITH DOMAIN {non-numeric string}} -tcl 9.1
-        error {expr {sin("x")}} {expected floating-point number but got "x"} {TCL VALUE NUMBER} -tcl 8.6
+        error {expr {sin("x")}} {expected floating-point number but got "x"} {TCL VALUE NUMBER}
     }
 
     subcommand sinh {
@@ -550,8 +532,7 @@ command tcl::mathfunc {
         example {expr {sinh(0)}} 0.0
         example {expr {sinh(1)}} 1.1752011936438014
         example {expr {sinh(1000)}} Inf
-        error {expr {sinh("x")}} {cannot use non-numeric string "x" as operand of "sinh"} {ARITH DOMAIN {non-numeric string}} -tcl 9.1
-        error {expr {sinh("x")}} {expected floating-point number but got "x"} {TCL VALUE NUMBER} -tcl 8.6
+        error {expr {sinh("x")}} {expected floating-point number but got "x"} {TCL VALUE NUMBER}
         error {expr {sinh()}} {not enough arguments for math function "sinh"} {TCL WRONGARGS}
     }
 
@@ -570,8 +551,7 @@ command tcl::mathfunc {
         example {expr {sqrt(2)}} 1.4142135623730951
         example {expr {sqrt(10**400)}} 1e+200 -note {An integer too big for a double takes the integer square root, as in Tcl.}
         error {expr {sqrt(-1)}} {domain error: argument not in valid range} {ARITH DOMAIN {domain error: argument not in valid range}}
-        error {expr {sqrt(NaN)}} {cannot use non-numeric floating-point value "NaN" as operand of "sqrt"} {ARITH DOMAIN {non-numeric floating-point value}} -tcl 9.1
-        error {expr {sqrt(NaN)}} {floating point value is Not a Number} {TCL VALUE DOUBLE NAN} -tcl 8.6
+        error {expr {sqrt(NaN)}} {floating point value is Not a Number} {TCL VALUE DOUBLE NAN}
     }
 
     subcommand srand {
@@ -610,8 +590,7 @@ command tcl::mathfunc {
         example {expr {tan(0)}} 0.0
         example {expr {tan(1)}} 1.5574077246549023
         example {expr {tan(1.5707963267948966)}} 16331239353195370.0
-        error {expr {tan("x")}} {cannot use non-numeric string "x" as operand of "tan"} {ARITH DOMAIN {non-numeric string}} -tcl 9.1
-        error {expr {tan("x")}} {expected floating-point number but got "x"} {TCL VALUE NUMBER} -tcl 8.6
+        error {expr {tan("x")}} {expected floating-point number but got "x"} {TCL VALUE NUMBER}
         error {expr {tan()}} {not enough arguments for math function "tan"} {TCL WRONGARGS}
     }
 
@@ -628,8 +607,7 @@ command tcl::mathfunc {
         }
         example {expr {tanh(1)}} 0.7615941559557649
         example {expr {tanh(1000)}} 1.0
-        error {expr {tanh("x")}} {cannot use non-numeric string "x" as operand of "tanh"} {ARITH DOMAIN {non-numeric string}} -tcl 9.1
-        error {expr {tanh("x")}} {expected floating-point number but got "x"} {TCL VALUE NUMBER} -tcl 8.6
+        error {expr {tanh("x")}} {expected floating-point number but got "x"} {TCL VALUE NUMBER}
         error {expr {tanh()}} {not enough arguments for math function "tanh"} {TCL WRONGARGS}
     }
 
@@ -648,8 +626,7 @@ command tcl::mathfunc {
         example {expr {wide(-3.9)}} -3
         example {expr {wide(2**63)}} -9223372036854775808
         example {expr {wide(2**64 + 5)}} 5
-        error {expr {wide("x")}} {cannot use non-numeric string "x" as operand of "wide"} {ARITH DOMAIN {non-numeric string}} -tcl 9.1
-        error {expr {wide("x")}} {expected number but got "x"} {TCL VALUE NUMBER} -tcl 8.6
+        error {expr {wide("x")}} {expected number but got "x"} {TCL VALUE NUMBER}
         error {expr {wide()}} {not enough arguments for math function "wide"} {TCL WRONGARGS}
     }
 

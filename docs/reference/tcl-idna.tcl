@@ -25,6 +25,8 @@ command tcl::idna {
     see {http}
     difference {Tcl 8.6 has no package `tcl::idna`.}
     names {tcl::idna::encode tcl::idna::decode tcl::idna::puny tcl::idna::version}
+    example {tcl::idna encode café.example} xn--caf-dma.example
+    error {tcl::idna} {wrong # args: should be "tcl::idna subcommand ?arg ...?"} {TCL WRONGARGS}
     subcommand encode {
         synopsis {tcl::idna encode HOSTNAME}
         summary {Gives the ASCII form of a host name.}
@@ -79,5 +81,6 @@ command tcl::idna {
         returns {A version number.}
         tcl 9.1
         example {tcl::idna version} 1.0.1
+        error {tcl::idna version x} {wrong # args: should be "tcl::idna version"} {TCL WRONGARGS}
     }
 }

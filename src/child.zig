@@ -332,7 +332,7 @@ fn initScript(it: *Interp, child: *Interp) Error!void {
 /// The visible commands of a safe interpreter of Tcl 8.6 that a
 /// capability of ztcl gives (`interp create -safe; info commands`).
 pub const tcl_visible = std.StaticStringMap(void).initComptime(.{
-    .{"chan"},  .{"close"}, .{"eof"}, .{"fblocked"}, .{"fcopy"}, .{"flush"},  .{"gets"},  .{"read"},      .{"seek"},    .{"tell"},
+    .{"chan"},  .{"close"}, .{"eof"}, .{"fblocked"}, .{"fcopy"}, .{"flush"}, .{"gets"},   .{"read"},  .{"seek"},      .{"tell"},
     .{"clock"}, .{"time"},  .{"pid"}, .{"interp"},   .{"after"}, .{"timer"}, .{"update"}, .{"vwait"}, .{"fileevent"}, .{"package"},
 });
 

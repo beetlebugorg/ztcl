@@ -85,7 +85,7 @@ pub fn read(fd: c_int) union(enum) { ok: Attrs, err: c_int } {
 /// keeps no empty FinderInfo. Gives 0 or the errno.
 fn writeFinder(fd: c_int, f: *const [32]u8) c_int {
     if (std.mem.allEqual(u8, f, 0)) {
-        if (c.fremovexattr(fd, finder_info, 0) != 0 and errno() != @intFromEnum(std.c.E.NOATTR)) return errno();
+        if (c.fremovexattr(fd, finder_info, 0) != 0 and errno() != @backingInt(std.c.E.NOATTR)) return errno();
         return 0;
     }
     if (c.fsetxattr(fd, finder_info, f, f.len, 0, 0) != 0) return errno();
@@ -130,7 +130,7 @@ pub fn setReadonly(fd: c_int, on_: bool) c_int {
 
 /// Removes the resource fork of `fd`.
 pub fn clearRsrc(fd: c_int) c_int {
-    if (c.fremovexattr(fd, resource_fork, 0) != 0 and errno() != @intFromEnum(std.c.E.NOATTR)) return errno();
+    if (c.fremovexattr(fd, resource_fork, 0) != 0 and errno() != @backingInt(std.c.E.NOATTR)) return errno();
     return 0;
 }
 

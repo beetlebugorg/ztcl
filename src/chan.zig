@@ -2054,7 +2054,7 @@ fn cmdConfigure(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
                     return it.fail("bad value for -eofchar: must be non-NUL ASCII character", .{});
                 nine[0] = .{ .str = t[0..1] };
                 if (t.len > 1) nine[1] = .{ .str = "" };
-                break :blk nine[0 .. if (t.len > 1) 2 else 1];
+                break :blk nine[0..if (t.len > 1) 2 else 1];
             } else try it.list(v);
             if (l.len > 2) return it.fail("bad value for -eofchar: should be a list of zero, one, or two elements", .{});
             var ch = [2]u8{ 0, 0 };

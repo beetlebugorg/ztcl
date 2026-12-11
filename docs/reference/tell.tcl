@@ -40,5 +40,6 @@ command tell {
         set r
     } -1 -note {A socket has no places.}
     error {tell nochan} {can not find channel named "nochan"} {TCL LOOKUP CHANNEL nochan}
-    error {tell} {wrong # args: should be "tell channelId"} {TCL WRONGARGS}
+    error {tell} {wrong # args: should be "tell channelId"} {TCL WRONGARGS} -tcl 8.6
+    error tell {wrong # args: should be "tell channel"} {TCL WRONGARGS} -tcl 9.1
 }

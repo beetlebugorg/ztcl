@@ -19,7 +19,7 @@ command msgcat {
         The locale at the start is `c`. It does not come from the environment of the host, so a script sees the same locale on each host.
     }
     returns {The result of the command.}
-    names {msgcat::mc msgcat::mclocale msgcat::mcmset msgcat::mcset msgcat::mcexists msgcat::mcload msgcat::mcmax msgcat::mcpreferences msgcat::mcflset msgcat::mcflmset msgcat::mcunknown msgcat::mcloadedlocales msgcat::mcpackagelocale msgcat::mcpackageconfig msgcat::mcforgetpackage}
+    names {msgcat::mc msgcat::mclocale msgcat::mcmset msgcat::mcset msgcat::mcexists msgcat::mcload msgcat::mcmax msgcat::mcpreferences msgcat::mcflset msgcat::mcflmset msgcat::mcunknown msgcat::mcloadedlocales msgcat::mcpackagelocale msgcat::mcpackageconfig msgcat::mcforgetpackage msgcat::mcn msgcat::mcutil msgcat::mcpackagenamespaceget}
     see {{clock format} format namespace}
     difference {The locale at the start is `c`. Tcl reads it from the environment variables `LC_ALL`, `LC_MESSAGES`, and `LANG`, and on Windows from the registry.}
     example {msgcat::mclocale fr; msgcat::mcset fr Hello Bonjour; msgcat::mc Hello} Bonjour
@@ -88,7 +88,8 @@ command msgcat {
         example {msgcat::mcpreferences} {c {}}
         example {msgcat::mclocale fr_CA; msgcat::mcpreferences} {fr_ca fr {}}
         example {msgcat::mclocale en_US_posix; msgcat::mcpreferences} {en_us_posix en_us en {}}
-        error {msgcat::mcpreferences x} {wrong # args: should be "msgcat::mcpreferences"} {TCL WRONGARGS}
+        error {msgcat::mcpreferences x} {wrong # args: should be "msgcat::mcpreferences"} {TCL WRONGARGS} -tcl 8.6
+        example {msgcat::mcpreferences x} x -tcl 9.1 -note {In Tcl 9.1 the words set the list of preferences.}
     }
 
     subcommand mcset {
@@ -217,7 +218,8 @@ command msgcat {
         }
         example {msgcat::mclocale fr; msgcat::mcset fr Hello Bonjour; msgcat::mcexists Hello} 1
         example {msgcat::mcexists Zip} 0
-        error {msgcat::mcexists} {wrong # args: should be "mcexists ?-exactnamespace? ?-exactlocale? src"} NONE
+        error {msgcat::mcexists} {wrong # args: should be "msgcat::mcexists ?-exactnamespace? ?-exactlocale? src"} NONE -tcl 8.6
+        error msgcat::mcexists {wrong # args: should be "msgcat::mcexists ?-exactnamespace? ?-exactlocale? ?-namespace ns? src"} NONE -tcl 9.1
         option -exactnamespace {
             type flag
             summary {Looks only in the namespace of the caller, and not in its parents.}
@@ -230,7 +232,8 @@ command msgcat {
             summary {Looks only in the current locale, and not in its parents.}
             description {With the option, a translation of a parent locale, such as `fr` for `fr_ca`, does not count.}
             example {msgcat::mclocale fr_ca; msgcat::mcset fr X Y; list [msgcat::mcexists X] [msgcat::mcexists -exactlocale X]} {1 0}
-            error {msgcat::mcexists a b} {unknown option "a"} NONE -note {Each word before SRC must be an option.}
+            error {msgcat::mcexists a b} {wrong # args: should be "msgcat::mcexists ?-exactnamespace? ?-exactlocale? src"} NONE -note {Each word before SRC must be an option.} -tcl 8.6
+            error {msgcat::mcexists a b} {wrong # args: should be "msgcat::mcexists ?-exactnamespace? ?-exactlocale? ?-namespace ns? src"} NONE -note {Each word before SRC must be an option.} -tcl 9.1
         }
     }
 
@@ -342,8 +345,10 @@ command msgcat {
         example {namespace eval p1 { msgcat::mcpackagelocale present de }} 1
         example {namespace eval p1 { msgcat::mcpackagelocale unset; msgcat::mcpackagelocale isset }} 0
         error {msgcat::mcpackagelocale bogus} {unknown subcommand "bogus": must be clear, get, isset, loaded, present, set, or unset} NONE
-        error {msgcat::mcpackagelocale} {wrong # args: should be "mcpackagelocale subcommand ?locale?"} NONE
-        error {msgcat::mcpackagelocale present} {wrong # args: should be "mcpackagelocale present locale"} NONE
+        error {msgcat::mcpackagelocale} {wrong # args: should be "mcpackagelocale subcommand ?locale?"} NONE -tcl 8.6
+        error msgcat::mcpackagelocale {wrong # args: should be "msgcat::mcpackagelocale subcommand ?arg ...?"} {TCL WRONGARGS} -tcl 9.1
+        error {msgcat::mcpackagelocale present} {wrong # args: should be "mcpackagelocale present locale"} NONE -tcl 8.6
+        error {msgcat::mcpackagelocale present} {wrong # args: should be "msgcat::mcpackagelocale present locale"} NONE -tcl 9.1
     }
 
     subcommand mcpackageconfig {
@@ -402,5 +407,59 @@ command msgcat {
         example {namespace eval p3 { msgcat::mcset fr X Y; msgcat::mcforgetpackage; msgcat::mcexists -exactnamespace X }} 0
         example {msgcat::mcforgetpackage} {}
         error {msgcat::mcforgetpackage x} {wrong # args: should be "msgcat::mcforgetpackage"} {TCL WRONGARGS}
+    }
+
+    subcommand mcn {
+        since 1.0.0-beta.18
+        tcl 9.1
+        synopsis {msgcat::mcn NS SRC ?ARG ...?}
+        summary {Gives the translation of a text in the catalog of a namespace.}
+        description {Does what `mc` does, but looks up SRC in the catalog of the namespace NS and its parents, in place of the namespace of the caller.}
+        returns {The translation, or SRC when the catalog has none.}
+        see {{msgcat mc} {msgcat mcset}}
+        argument NS {
+            type {namespace name}
+            summary {The namespace of the catalog.}
+        }
+        argument SRC {
+            type string
+            summary {The text to translate.}
+        }
+        argument ARG {
+            type string
+            repeats
+            summary {The values for `format`.}
+        }
+        example {namespace eval q { msgcat::mcset fr K V }; msgcat::mclocale fr; msgcat::mcn ::q K} V
+        example {msgcat::mcn :: x} x
+        error {msgcat::mcn} {wrong # args: should be "msgcat::mcn ns src ?arg ...?"} {TCL WRONGARGS}
+    }
+
+    subcommand mcutil {
+        since 1.0.0-beta.18
+        tcl 9.1
+        synopsis {msgcat::mcutil getpreferences LOCALE}
+        synopsis {msgcat::mcutil getsystemlocale}
+        summary {Gives the preferences of a locale, or the locale of the system.}
+        description {`getpreferences` gives the list of locales that `mc` tries for LOCALE, as `mcpreferences` does for the current locale. `getsystemlocale` gives the locale of the environment: `LC_ALL`, `LC_MESSAGES`, or `LANG`, in that order.}
+        returns {A list of locales, or a locale.}
+        see {{msgcat mcpreferences} {msgcat mclocale}}
+        example {msgcat::mcutil getpreferences fr_CA} {fr_ca fr {}}
+        error {msgcat::mcutil} {wrong # args: should be "msgcat::mcutil subcommand ?arg ...?"} {TCL WRONGARGS}
+        error {msgcat::mcutil bogus} {unknown subcommand "bogus": must be getpreferences, or getsystemlocale} {TCL LOOKUP SUBCOMMAND bogus}
+        error {msgcat::mcutil getsystemlocale x} {wrong # args: should be "msgcat::mcutil getsystemlocale"} {TCL WRONGARGS}
+    }
+
+    subcommand mcpackagenamespaceget {
+        since 1.0.0-beta.18
+        tcl 9.1
+        synopsis {msgcat::mcpackagenamespaceget}
+        summary {Gives the namespace whose catalog the caller uses.}
+        description {Gives the namespace of the caller, as the commands of msgcat find it. A package can call it to know its own catalog.}
+        returns {A namespace name.}
+        see {{msgcat mcn} {msgcat mcpackagelocale}}
+        example {msgcat::mcpackagenamespaceget} ::
+        example {namespace eval a { msgcat::mcpackagenamespaceget }} ::a
+        error {msgcat::mcpackagenamespaceget x} {wrong # args: should be "msgcat::mcpackagenamespaceget"} {TCL WRONGARGS}
     }
 }

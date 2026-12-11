@@ -56,5 +56,6 @@ command close {
     error {set f [open a.txt]; close $f write} {Half-close of write-side not possible, side not opened or already closed} NONE
     error {close stdin bogus} {bad direction "bogus": must be read or write} {TCL LOOKUP INDEX direction}
     error {close nochan} {can not find channel named "nochan"} {TCL LOOKUP CHANNEL nochan}
-    error {close} {wrong # args: should be "close channelId ?direction?"} {TCL WRONGARGS}
+    error {close} {wrong # args: should be "close channelId ?direction?"} {TCL WRONGARGS} -tcl 8.6
+    error close {wrong # args: should be "close channel ?direction?"} {TCL WRONGARGS} -tcl 9.1
 }
