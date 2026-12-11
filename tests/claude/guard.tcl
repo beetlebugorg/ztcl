@@ -36,7 +36,10 @@ foreach {name cmd want} [list \
     "a force push" "git push --force origin fix-1 # $long" deny \
     "a force push with a lease" "git push --force-with-lease origin fix-1 # $long" allow \
     "a merge by squash" "gh pr merge 5 --squash # $long" deny \
-    "a merge by rebase" "gh pr merge 5 --rebase # $long" allow \
+    "a merge by rebase" "gh pr merge 5 --rebase # $long" deny \
+    "the merge command" "./dev merge 5 # $long" allow \
+    "a merge after cd" "cd x && gh pr merge 5 --rebase" deny \
+    "a search for the text" "grep -n 'gh pr merge' AGENTS.md" allow \
     "attribution in a commit" "git commit -m \"x\n\nCo-Authored-By: a\" # $long" deny \
     "an issue outside the org" "gh issue create -R other/repo -t x # $long" deny \
 ] {

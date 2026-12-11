@@ -60,6 +60,7 @@ A tool `tools/NAME.tcl` runs in ztcl: `zig-out/bin/ztcl --allow file,channels,ex
 | `node tests/web/wasm-point.mjs zig-out/lib/ztcl-simd.wasm` | Compares the point procs of the wasm library with the native `Program.run`. Build with `zig build wasm-simd point-rt` first. |
 | `node tests/web/point-wasm-bench.mjs --check` | Compares the speed of compiled point procs with the native `Program.run`. Build with `zig build point-rt` first. |
 | `tools/bench/jit-perf.tcl --check off` | Checks that the interpreter did not slow down. |
+| `./dev merge N` | The only merge path. Rebases PR N on origin/main in a temp worktree, runs `./dev check run -changed origin/main -merge`, pushes the branch with a lease, merges by rebase, and posts the checks with their times on the PR. A lock lets one merge run at a time on a machine. |
 | `./dev check run` | Runs each check of `tools/dev/check/table.tcl`: the gate before a merge. `-changed origin/main` runs only the checks of the areas that a branch changes. `./dev check list` gives the checks, and `./dev check why FILE` gives the areas of a file. |
 | `zig run tools/build/modmap.zig` | Prints the module map of `src/`: the imports, the importers, and the tests of each file, the cycles, and the layering breaks (`docs/dev/architecture.md`). |
 
@@ -78,7 +79,7 @@ A tool `tools/NAME.tcl` runs in ztcl: `zig-out/bin/ztcl --allow file,channels,ex
 
 ## Hooks and agents of Claude Code
 
-`.claude/settings.json` runs `tools/claude/guard` before each Bash call of Claude Code, and at the start of a session. The guard denies a call that breaks a rule: attribution text, a push to main, a force push without a lease, a merge that is not by rebase, and an issue outside beetlebugorg. An agent merges its own PR when its local tests pass.
+`.claude/settings.json` runs `tools/claude/guard` before each Bash call of Claude Code, and at the start of a session. The guard denies a call that breaks a rule: attribution text, a push to main, a force push without a lease, a `gh pr merge` (use `./dev merge N`), and an issue outside beetlebugorg. An agent merges its own PR with `./dev merge N`.
 
 Two agents of `.claude/agents/` save tokens. `scout` (Haiku) finds code and reads long output. `drafter` (Sonnet) writes the first code of a well-specified fix in a worktree. The session reviews, tests, and merges.
 
@@ -130,7 +131,7 @@ A new `ztcl::` command goes in with its page in `docs/modules/` and a row in `do
 - Add no attribution lines, co-author lines, or session links.
 - Merge by rebase only. Keep merge commits out of PR branches.
 - Write the changelog entry of a PR as a new file in `changes/` ([changes/README.md](changes/README.md)), not in `CHANGELOG.md`.
-- Each agent merges its own PR with `gh pr merge N --rebase` when its local tests pass. CI does not run on a PR or a push. The release agent starts a full run of main each hour. It fixes a small failure, and writes a ticket for each other failure. Do not rebase a PR only to bring it up to date; rebase only for a conflict.
+- Each agent merges its own PR only with `./dev merge N`. It rebases the PR on main, runs the checks of the areas of the PR, and merges by rebase when they pass ([docs/dev/dev-tool.md](docs/dev/dev-tool.md)). Do not run `gh pr merge`. CI does not run on a PR or a push. The release agent starts a full run of main each hour. It fixes a small failure, and writes a ticket for each other failure. Do not rebase a PR only to bring it up to date; rebase only for a conflict.
 
 
 Build jobs: `zig build` runs as many steps at once as the CPU has cores. With few agents on a host, use the default (no `-j`). Lower `-j` only when memory is short (each LLVM compile of the `ztcl` program uses 3 to 4 GB).
