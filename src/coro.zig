@@ -605,7 +605,8 @@ fn qualified(it: *Interp, v: Value) Error!Value {
 /// runs (`Interp.runTail`, after `TclNRTailcallEval`).
 fn cmdTailcall(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
     if (argv.len < 1) return it.wrongArgs("tailcall ?command? ?arg ...?");
-    if (it.frame == &it.global or it.frame.ns != null) {
+    if (it.frame == &it.global or it.frame.ns != null or it.frame.lv.proc == null) {
+        // Tcl: isProcCallFrame check of TclNRTailcallObjCmd.
         return it.failCode("TCL TAILCALL ILLEGAL", "tailcall can only be called from a proc, lambda or method", .{});
     }
     // No words clears a scheduled call; words replace it.
