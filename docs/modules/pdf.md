@@ -80,15 +80,15 @@ Each command links to its page in the command reference, with each option, the e
 | [`ztcl::pdf search DOC PATTERN ?-pages LIST? ?-nocase BOOLEAN? ?-regexp BOOLEAN? ?-limit COUNT?`](https://beetlebug.org/ztcl/reference/ztcl-pdf/search/) | Finds a text or a regular expression in the text of the pages of a file of `open`, and gives each match with its boxes. |
 | [`ztcl::pdf set DOC PATH VALUE ?-data BYTES?`](https://beetlebug.org/ztcl/reference/ztcl-pdf/set/) | Changes a value of a file of `open`: a key of a dictionary, an element of an array, or a whole object. |
 | [`ztcl::pdf new DOC VALUE ?-data BYTES?`](https://beetlebug.org/ztcl/reference/ztcl-pdf/new/) | Adds an object to a file of `open`, and gives its reference. |
+| [`ztcl::pdf annotations DOC PAGE`](https://beetlebug.org/ztcl/reference/ztcl-pdf/annotations/) | Gives the annotations of a page of a file of `open`. |
+| [`ztcl::pdf annotate DOC PAGE TYPE ?OPTION VALUE ...?`](https://beetlebug.org/ztcl/reference/ztcl-pdf/annotate/) | Adds an annotation to a page of a file of `open`, with its appearance. |
+| [`ztcl::pdf annotset DOC PAGE INDEX OPTION VALUE ?OPTION VALUE ...?`](https://beetlebug.org/ztcl/reference/ztcl-pdf/annotset/) | Changes an annotation of a page of a file of `open`, and draws its appearance again. |
+| [`ztcl::pdf annotdelete DOC PAGE INDEX`](https://beetlebug.org/ztcl/reference/ztcl-pdf/annotdelete/) | Removes an annotation from a page of a file of `open`. |
 | [`ztcl::pdf pageset DOC PAGE OPTION VALUE ?OPTION VALUE ...?`](https://beetlebug.org/ztcl/reference/ztcl-pdf/pageset/) | Sets the rotation or a box of a page of a file of `open`. |
 | [`ztcl::pdf insert DOC AT SOURCE ?PAGES?`](https://beetlebug.org/ztcl/reference/ztcl-pdf/insert/) | Copies pages of a document of `open` into a file of `open`, before a page: a merge of two files. |
 | [`ztcl::pdf remove DOC PAGES`](https://beetlebug.org/ztcl/reference/ztcl-pdf/remove/) | Removes pages from a file of `open`. |
 | [`ztcl::pdf move DOC FROM TO`](https://beetlebug.org/ztcl/reference/ztcl-pdf/move/) | Moves a page of a file of `open` to another place. |
 | [`ztcl::pdf metadata DOC ?XMP?`](https://beetlebug.org/ztcl/reference/ztcl-pdf/metadata/) | Gives or sets the XMP metadata of a file of `open`. |
-| [`ztcl::pdf annotations DOC PAGE`](https://beetlebug.org/ztcl/reference/ztcl-pdf/annotations/) | Gives the annotations of a page of a file of `open`. |
-| [`ztcl::pdf annotate DOC PAGE TYPE ?OPTION VALUE ...?`](https://beetlebug.org/ztcl/reference/ztcl-pdf/annotate/) | Adds an annotation to a page of a file of `open`, with its appearance. |
-| [`ztcl::pdf annotset DOC PAGE INDEX OPTION VALUE ?OPTION VALUE ...?`](https://beetlebug.org/ztcl/reference/ztcl-pdf/annotset/) | Changes an annotation of a page of a file of `open`, and draws its appearance again. |
-| [`ztcl::pdf annotdelete DOC PAGE INDEX`](https://beetlebug.org/ztcl/reference/ztcl-pdf/annotdelete/) | Removes an annotation from a page of a file of `open`. |
 | [`ztcl::pdf get DOC PATH ?-plain BOOLEAN? ?-resolve BOOLEAN?`](https://beetlebug.org/ztcl/reference/ztcl-pdf/get/) | Gives an object of a file of `open`, by its path from the trailer or from a reference. |
 | [`ztcl::pdf stream DOC PATH ?-raw BOOLEAN?`](https://beetlebug.org/ztcl/reference/ztcl-pdf/stream/) | Gives the decoded data of a stream of a file of `open`. |
 
