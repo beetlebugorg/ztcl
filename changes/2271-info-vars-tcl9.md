@@ -1,0 +1,1 @@
+- **`info vars` in `namespace eval` follows Tcl 9.1** (ztcl#2271): in Tcl 9.1 mode the list has only the variables of the namespace, as in tclsh 9.1. Tcl 8.6 mode keeps the global variables.
