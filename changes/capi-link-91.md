@@ -1,0 +1,2 @@
+- **Fixed:** A linked variable of libztcl keeps the text that a script writes, such as `0o0721`, until the C value changes, as in Tcl. It takes a number that a script is still typing, such as `+` or `5000e`. Its traces work through `upvar`. A link to an array variable fails with the error of Tcl.
+- **Added:** `Tcl_LinkArray` of Tcl 9, with the types TCL_LINK_CHARS and TCL_LINK_BINARY. The suite runner built with `-Dcext=true -Dtcl-api=9.1` has stand-ins of `testlink` and `testlinkarray`.

@@ -19,6 +19,7 @@
 
 const std = @import("std");
 const obj = @import("obj.zig");
+const abi = @import("abi.zig");
 const host = @import("host.zig");
 const regexp = @import("regexp.zig");
 
@@ -257,9 +258,7 @@ pub fn dropInterp(ip: *Interp) void {
         const l = links.items[i];
         if (l.ip != ip) continue;
         _ = links.orderedRemove(i);
-        l.last.deinit(gpa);
-        gpa.free(l.name);
-        gpa.destroy(l);
+        freeLink(l);
     }
 }
 
@@ -314,107 +313,297 @@ pub fn Tcl_VarTraceInfo(ip: *Interp, n: [*:0]const u8, flags: c_int, proc: Trace
 }
 
 // ---- Linked variables ----
+//
+// A link ties a variable of Tcl to C memory (`Tcl_LinkVar`), or to an
+// array of C values (`Tcl_LinkArray` of Tcl 9), with a trace for reads,
+// writes, and unsets:
+//
+// - A read sets the variable to the text of the C value, but only when
+//   the C memory changed since the last sync. So the variable keeps the
+//   text that a script wrote, such as `0o0721`, as in Tcl.
+// - A write parses the text into the C memory. A text that is not a
+//   value of the type gives an error, and the variable gets the text of
+//   the C value back. A number that a script is still typing, such as
+//   `+`, `0x`, or `5000e`, is a value: `+` is 1, the others are their
+//   number so far (link.test, link-2.6 to link-2.10).
+// - With more than one element, the text is a list of the size of the
+//   array. TCL_LINK_CHARS is a buffer of C text with its NUL, and
+//   TCL_LINK_BINARY a buffer of bytes of its exact size.
 
-const LinkType = enum(c_int) { int = 1, double = 2, boolean = 3, string = 4, wide = 5, char = 6, uchar = 7, short = 8, ushort = 9, uint = 10, long = 11, ulong = 12, float = 13, wide_uint = 14, _ };
+const LinkType = enum(c_int) { int = 1, double = 2, boolean = 3, string = 4, wide = 5, char = 6, uchar = 7, short = 8, ushort = 9, uint = 10, long = 11, ulong = 12, float = 13, wide_uint = 14, chars = 15, binary = 16, _ };
 const READ_ONLY: c_int = 0x80;
+const LINK_ALLOC: c_int = 0x100;
 
 const Link = struct {
     ip: *Interp,
     name: [:0]u8,
+    /// The name from the global namespace, for the traces, which can run
+    /// in a proc through `upvar`.
+    global: [:0]u8,
     addr: *anyopaque,
     type: LinkType,
     read_only: bool,
-    /// The text of the last value that the variable had.
-    last: std.ArrayList(u8) = .empty,
+    /// The count of elements; for chars and binary, the count of bytes.
+    size: usize = 1,
+    /// True when the link allocated `addr` (TCL_LINK_ALLOC).
+    owned: bool = false,
+    /// The C memory at the last sync, and for a string its text.
+    seen: std.ArrayList(u8) = .empty,
     busy: bool = false,
 };
 
 threadlocal var links: std.ArrayList(*Link) = .empty;
 
-fn at(comptime T: type, l: *Link) *align(1) T {
-    return @ptrCast(l.addr);
+/// The bytes of one element of the type.
+fn elemSize(t: LinkType) usize {
+    return switch (t) {
+        .int, .boolean, .uint => @sizeOf(c_int),
+        .double, .wide, .wide_uint => 8,
+        .string => @sizeOf(usize),
+        .char, .uchar, .chars, .binary => 1,
+        .short, .ushort => 2,
+        .long, .ulong => @sizeOf(c_long),
+        .float => 4,
+        _ => 0,
+    };
 }
 
-/// The text of the C value of `l`.
-fn linkText(l: *Link, out: *std.ArrayList(u8)) void {
+fn memOf(l: *Link) []u8 {
+    const p: [*]u8 = @ptrCast(l.addr);
+    return p[0 .. elemSize(l.type) * l.size];
+}
+
+/// The C memory of `l` in the form that `seen` keeps.
+fn snapshot(l: *Link, out: *std.ArrayList(u8)) void {
     out.clearRetainingCapacity();
+    out.appendSlice(gpa, memOf(l)) catch oom();
+    if (l.type == .string) {
+        const p: ?[*:0]const u8 = @as(*align(1) ?[*:0]const u8, @ptrCast(l.addr)).*;
+        out.appendSlice(gpa, if (p) |s| std.mem.span(s) else "\x00NULL") catch oom();
+    }
+}
+
+fn elemAt(comptime T: type, l: *Link, k: usize) *align(1) T {
+    const p: [*]u8 = @ptrCast(l.addr);
+    return @ptrCast(p + k * elemSize(l.type));
+}
+
+/// Appends the text of element `k` of the C value.
+fn elemText(l: *Link, k: usize, out: *std.ArrayList(u8)) void {
     switch (l.type) {
-        .int => out.print(gpa, "{d}", .{at(c_int, l).*}) catch oom(),
-        .boolean => out.print(gpa, "{d}", .{@intFromBool(at(c_int, l).* != 0)}) catch oom(),
-        .wide => out.print(gpa, "{d}", .{at(i64, l).*}) catch oom(),
-        .char => out.print(gpa, "{d}", .{at(i8, l).*}) catch oom(),
-        .uchar => out.print(gpa, "{d}", .{at(u8, l).*}) catch oom(),
-        .short => out.print(gpa, "{d}", .{at(i16, l).*}) catch oom(),
-        .ushort => out.print(gpa, "{d}", .{at(u16, l).*}) catch oom(),
-        .uint => out.print(gpa, "{d}", .{at(c_uint, l).*}) catch oom(),
-        .long => out.print(gpa, "{d}", .{at(c_long, l).*}) catch oom(),
-        .ulong => out.print(gpa, "{d}", .{at(c_ulong, l).*}) catch oom(),
-        .wide_uint => out.print(gpa, "{d}", .{at(u64, l).*}) catch oom(),
+        .int => out.print(gpa, "{d}", .{elemAt(c_int, l, k).*}) catch oom(),
+        .boolean => out.print(gpa, "{d}", .{@intFromBool(elemAt(c_int, l, k).* != 0)}) catch oom(),
+        .wide => out.print(gpa, "{d}", .{elemAt(i64, l, k).*}) catch oom(),
+        .char => out.print(gpa, "{d}", .{elemAt(i8, l, k).*}) catch oom(),
+        .uchar => out.print(gpa, "{d}", .{elemAt(u8, l, k).*}) catch oom(),
+        .short => out.print(gpa, "{d}", .{elemAt(i16, l, k).*}) catch oom(),
+        .ushort => out.print(gpa, "{d}", .{elemAt(u16, l, k).*}) catch oom(),
+        .uint => out.print(gpa, "{d}", .{elemAt(c_uint, l, k).*}) catch oom(),
+        .long => out.print(gpa, "{d}", .{elemAt(c_long, l, k).*}) catch oom(),
+        .ulong => out.print(gpa, "{d}", .{elemAt(c_ulong, l, k).*}) catch oom(),
+        .wide_uint => out.print(gpa, "{d}", .{elemAt(u64, l, k).*}) catch oom(),
         .double, .float => {
-            const d: f64 = if (l.type == .double) at(f64, l).* else at(f32, l).*;
+            const d: f64 = if (l.type == .double) elemAt(f64, l, k).* else elemAt(f32, l, k).*;
             var buf: [32]u8 = undefined;
             @import("strings.zig").Tcl_PrintDouble(null, d, &buf);
             out.appendSlice(gpa, std.mem.span(@as([*:0]const u8, @ptrCast(&buf)))) catch oom();
         },
         .string => {
-            const p = at(?[*:0]const u8, l).*;
+            const p = elemAt(?[*:0]const u8, l, k).*;
             out.appendSlice(gpa, if (p) |s| std.mem.span(s) else "NULL") catch oom();
         },
-        _ => {},
+        else => {},
     }
 }
 
-fn setLinkVar(l: *Link) void {
+/// The value of the C memory of `l`, as a new `Tcl_Obj`.
+fn linkObj(l: *Link) *Obj {
     var t: std.ArrayList(u8) = .empty;
     defer t.deinit(gpa);
-    linkText(l, &t);
+    switch (l.type) {
+        .chars => {
+            const m = memOf(l);
+            const n = std.mem.indexOfScalar(u8, m, 0) orelse m.len;
+            return obj.Tcl_NewStringObj(m.ptr, @intCast(n));
+        },
+        .binary => {
+            const m = memOf(l);
+            return obj.Tcl_NewByteArrayObj(m.ptr, @intCast(m.len));
+        },
+        else => {},
+    }
+    if (l.size == 1) {
+        elemText(l, 0, &t);
+        return obj.Tcl_NewStringObj(t.items.ptr, @intCast(t.items.len));
+    }
+    const list = obj.Tcl_NewListObj(0, null);
+    for (0..l.size) |k| {
+        t.clearRetainingCapacity();
+        elemText(l, k, &t);
+        _ = obj.Tcl_ListObjAppendElement(null, list, obj.Tcl_NewStringObj(t.items.ptr, @intCast(t.items.len)));
+    }
+    return list;
+}
+
+/// Sets the variable to the C value of `l`. Gives false, with the message
+/// in the result when `flags` has TCL_LEAVE_ERR_MSG, when the variable
+/// cannot be set.
+fn setLinkVar(l: *Link, flags: c_int) bool {
+    return setLinkVarAs(l, l.global, flags);
+}
+
+fn setLinkVarAs(l: *Link, name: []const u8, flags: c_int) bool {
     l.busy = true;
     defer l.busy = false;
-    _ = host.setVar(l.ip, l.name, null, obj.Tcl_NewStringObj(t.items.ptr, @intCast(t.items.len)), GLOBAL_ONLY);
-    l.last.clearRetainingCapacity();
-    l.last.appendSlice(gpa, t.items) catch oom();
+    snapshot(l, &l.seen);
+    return host.setVar(l.ip, name, null, linkObj(l), GLOBAL_ONLY | flags) != null;
 }
 
-fn intIn(comptime T: type, s: []const u8) ?T {
-    const w = @import("../value.zig").parseInt(s) orelse return null;
-    return std.math.cast(T, w);
+/// A number that a script is still typing: the empty text, a sign, or a
+/// prefix of a base. `+` is 1 and the others are 0, as in Tcl 9.
+fn partialInt(s: []const u8) ?i64 {
+    if (s.len == 0) return 0;
+    if (s.len == 1 and (s[0] == '+' or s[0] == '-')) return @intFromBool(s[0] == '+');
+    if (s.len == 2 and s[0] == '0' and std.mem.indexOfScalar(u8, "xXbBoOdD", s[1]) != null) return 0;
+    return null;
 }
 
-/// Stores the text `s` in the C memory of `l`, or gives the message.
-fn store(l: *Link, s: []const u8) ?[*:0]const u8 {
+/// A real that a script is still typing: the forms of `partialInt`, or a
+/// real with an exponent that has no digits yet, such as `5000e`.
+fn partialReal(s: []const u8) ?f64 {
+    if (partialInt(s)) |w| return @floatFromInt(w);
+    var end = s.len;
+    if (end > 0 and (s[end - 1] == '+' or s[end - 1] == '-')) end -= 1;
+    if (end == 0 or (s[end - 1] != 'e' and s[end - 1] != 'E')) return null;
+    return realIn(s[0 .. end - 1]);
+}
+
+fn realIn(s: []const u8) ?f64 {
     const o = obj.Tcl_NewStringObj(s.ptr, @intCast(s.len));
     obj.incr(o);
     defer obj.decr(o);
+    var d: f64 = 0;
+    return if (obj.Tcl_GetDoubleFromObj(null, o, &d) == OK) d else null;
+}
+
+fn intIn(comptime T: type, s: []const u8) ?T {
+    if (T == u64) if (wideUint(s)) |u| return u;
+    const w = @import("../value.zig").parseInt(s) orelse partialInt(s) orelse return null;
+    return std.math.cast(T, w);
+}
+
+/// An unsigned 64-bit number above the range of a wide int, in decimal
+/// or with a base prefix, with spaces around it.
+fn wideUint(text: []const u8) ?u64 {
+    var s = std.mem.trim(u8, text, " \t\n\r\x0b\x0c");
+    if (s.len > 0 and s[0] == '+') s = s[1..];
+    var base: u8 = 10;
+    if (s.len > 2 and s[0] == '0') {
+        switch (s[1]) {
+            'x', 'X' => base = 16,
+            'o', 'O' => base = 8,
+            'b', 'B' => base = 2,
+            'd', 'D' => base = 10,
+            else => {},
+        }
+        if (base != 10 or s[1] == 'd' or s[1] == 'D') s = s[2..];
+    }
+    if (s.len == 0 or s[0] == '_' or s[s.len - 1] == '_') return null;
+    return std.fmt.parseInt(u64, s, base) catch null;
+}
+
+/// The message of a text that is not a value of the type.
+fn badValue(t: LinkType) [*:0]const u8 {
+    return switch (t) {
+        .int => "variable must have integer value",
+        .wide => if (abi.version == .@"8.6") "variable must have integer value" else "variable must have wide integer value",
+        .char => "variable must have char value",
+        .uchar => "variable must have unsigned char value",
+        .short => "variable must have short value",
+        .ushort => "variable must have unsigned short value",
+        .uint => "variable must have unsigned int value",
+        .long => "variable must have long value",
+        .ulong => "variable must have unsigned long value",
+        .wide_uint => "variable must have unsigned wide int value",
+        .boolean => "variable must have boolean value",
+        .double => "variable must have real value",
+        .float => "variable must have float value",
+        else => "variable has a bad value",
+    };
+}
+
+/// Stores the text `s` in element `k` of the C memory of `l`.
+fn storeElem(l: *Link, k: usize, s: []const u8) bool {
     switch (l.type) {
-        .int => at(c_int, l).* = intIn(c_int, s) orelse return "variable must have integer value",
-        .wide => at(i64, l).* = intIn(i64, s) orelse return "variable must have integer value",
-        .char => at(i8, l).* = intIn(i8, s) orelse return "variable must have char value",
-        .uchar => at(u8, l).* = intIn(u8, s) orelse return "variable must have unsigned char value",
-        .short => at(i16, l).* = intIn(i16, s) orelse return "variable must have short value",
-        .ushort => at(u16, l).* = intIn(u16, s) orelse return "variable must have unsigned short value",
-        .uint => at(c_uint, l).* = intIn(c_uint, s) orelse return "variable must have unsigned int value",
-        .long => at(c_long, l).* = intIn(c_long, s) orelse return "variable must have long value",
-        .ulong => at(c_ulong, l).* = intIn(c_ulong, s) orelse return "variable must have unsigned long value",
-        .wide_uint => at(u64, l).* = intIn(u64, s) orelse return "variable must have unsigned wide int value",
+        .int => elemAt(c_int, l, k).* = intIn(c_int, s) orelse return false,
+        .wide => elemAt(i64, l, k).* = intIn(i64, s) orelse return false,
+        .char => elemAt(i8, l, k).* = intIn(i8, s) orelse return false,
+        .uchar => elemAt(u8, l, k).* = intIn(u8, s) orelse return false,
+        .short => elemAt(i16, l, k).* = intIn(i16, s) orelse return false,
+        .ushort => elemAt(u16, l, k).* = intIn(u16, s) orelse return false,
+        .uint => elemAt(c_uint, l, k).* = intIn(c_uint, s) orelse return false,
+        .long => elemAt(c_long, l, k).* = intIn(c_long, s) orelse return false,
+        .ulong => elemAt(c_ulong, l, k).* = intIn(c_ulong, s) orelse return false,
+        .wide_uint => elemAt(u64, l, k).* = intIn(u64, s) orelse return false,
         .boolean => {
+            const o = obj.Tcl_NewStringObj(s.ptr, @intCast(s.len));
+            obj.incr(o);
+            defer obj.decr(o);
             var b: c_int = 0;
-            if (obj.Tcl_GetBooleanFromObj(null, o, &b) != OK) return "variable must have boolean value";
-            at(c_int, l).* = b;
+            if (obj.Tcl_GetBooleanFromObj(null, o, &b) != OK) {
+                b = @intCast(partialInt(s) orelse return false);
+            }
+            elemAt(c_int, l, k).* = b;
         },
         .double, .float => {
-            var d: f64 = 0;
-            if (obj.Tcl_GetDoubleFromObj(null, o, &d) != OK) return if (l.type == .double) "variable must have real value" else "variable must have float value";
-            if (l.type == .double) at(f64, l).* = d else at(f32, l).* = @floatCast(d);
+            const d = realIn(s) orelse partialReal(s) orelse return false;
+            if (l.type == .double) elemAt(f64, l, k).* = d else elemAt(f32, l, k).* = @floatCast(d);
         },
         .string => {
-            const p = at(?[*:0]u8, l);
+            const p = elemAt(?[*:0]u8, l, k);
             if (p.*) |old| std.c.free(old);
             const n: [*]u8 = @ptrCast(std.c.malloc(s.len + 1) orelse oom());
             @memcpy(n[0..s.len], s);
             n[s.len] = 0;
             p.* = @ptrCast(n);
         },
-        _ => {},
+        else => {},
+    }
+    return true;
+}
+
+/// Stores the value `v` in the C memory of `l`, or gives the message.
+fn store(l: *Link, v: *Obj) ?[*:0]const u8 {
+    switch (l.type) {
+        .chars => {
+            const s = obj.text(v);
+            if (s.len >= l.size) return "wrong size of char* value";
+            const m = memOf(l);
+            @memcpy(m[0..s.len], s);
+            @memset(m[s.len..], 0);
+            return null;
+        },
+        .binary => {
+            var n: abi.Size = 0;
+            const p = obj.Tcl_GetBytesFromObj(null, v, &n) orelse return "wrong size of binary value";
+            if (@as(usize, @intCast(n)) != l.size) return "wrong size of binary value";
+            @memcpy(memOf(l), p[0..l.size]);
+            return null;
+        },
+        else => {},
+    }
+    if (l.size == 1) return if (storeElem(l, 0, obj.text(v))) null else badValue(l.type);
+    var n: abi.Size = 0;
+    var items: [*]*Obj = undefined;
+    if (obj.Tcl_ListObjGetElements(null, v, &n, &items) != OK or @as(usize, @intCast(n)) != l.size) return "wrong dimension";
+    // A bad element leaves the C memory as it was.
+    const save = gpa.dupe(u8, memOf(l)) catch oom();
+    defer gpa.free(save);
+    for (0..l.size) |k| {
+        if (!storeElem(l, k, obj.text(items[k]))) {
+            @memcpy(memOf(l), save);
+            return badValue(l.type);
+        }
     }
     return null;
 }
@@ -423,45 +612,79 @@ fn linkTrace(cd: ?*anyopaque, ip: *Interp, _: [*:0]const u8, _: ?[*:0]const u8, 
     const l: *Link = @ptrCast(@alignCast(cd.?));
     if (l.busy) return null;
     if (flags & TRACE_UNSETS != 0) {
-        setLinkVar(l);
-        _ = Tcl_TraceVar2(ip, l.name.ptr, null, GLOBAL_ONLY | TRACE_READS | TRACE_WRITES | TRACE_UNSETS, &linkTrace, l);
+        _ = setLinkVar(l, 0);
+        _ = Tcl_TraceVar2(ip, l.global.ptr, null, GLOBAL_ONLY | TRACE_READS | TRACE_WRITES | TRACE_UNSETS, &linkTrace, l);
         return null;
     }
+    var now: std.ArrayList(u8) = .empty;
+    defer now.deinit(gpa);
+    snapshot(l, &now);
+    const changed = !std.mem.eql(u8, now.items, l.seen.items);
     if (flags & TRACE_READS != 0) {
-        setLinkVar(l);
+        if (changed) _ = setLinkVar(l, 0);
         return null;
     }
     // A write.
-    const v = host.getVar(ip, l.name, null, GLOBAL_ONLY) orelse return null;
-    const s = gpa.dupe(u8, obj.text(v)) catch oom();
-    defer gpa.free(s);
     if (l.read_only) {
-        setLinkVar(l);
+        _ = setLinkVar(l, 0);
         return "linked variable is read-only";
     }
-    if (store(l, s)) |msg| {
-        // The variable gets the old value back.
-        l.busy = true;
-        defer l.busy = false;
-        _ = host.setVar(ip, l.name, null, obj.Tcl_NewStringObj(l.last.items.ptr, @intCast(l.last.items.len)), GLOBAL_ONLY);
+    const v = host.getVar(ip, l.global, null, GLOBAL_ONLY) orelse return null;
+    if (store(l, v)) |msg| {
+        // The variable gets the text of the C value back.
+        _ = setLinkVar(l, 0);
         return msg;
     }
-    l.last.clearRetainingCapacity();
-    l.last.appendSlice(gpa, s) catch oom();
+    snapshot(l, &l.seen);
     return null;
 }
 
-pub fn Tcl_LinkVar(ip: *Interp, name: [*:0]const u8, addr: *anyopaque, kind: c_int) callconv(.c) c_int {
+fn link(ip: *Interp, name: [*:0]const u8, addr: ?*anyopaque, kind: c_int, size: usize) c_int {
+    const t: LinkType = @enumFromInt(kind & 0x7F);
+    if (elemSize(t) == 0) {
+        obj.setResultText(ip, "bad linked variable type");
+        return ERROR;
+    }
+    const owned = addr == null;
+    const mem: *anyopaque = addr orelse blk: {
+        const p = std.c.calloc(size, elemSize(t)) orelse oom();
+        break :blk p;
+    };
     const l = gpa.create(Link) catch oom();
-    l.* = .{ .ip = ip, .name = gpa.dupeSentinel(u8, std.mem.span(name), 0) catch oom(), .addr = addr, .type = @fromBackingInt(@intCast(kind & ~READ_ONLY)), .read_only = kind & READ_ONLY != 0 };
-    setLinkVar(l);
-    if (Tcl_TraceVar2(ip, name, null, GLOBAL_ONLY | TRACE_READS | TRACE_WRITES | TRACE_UNSETS, &linkTrace, l) != OK) {
-        gpa.free(l.name);
-        gpa.destroy(l);
+    const n = std.mem.span(name);
+    const global = if (std.mem.startsWith(u8, n, "::")) gpa.dupeSentinel(u8, n, 0) catch oom() else std.fmt.allocPrintSentinel(gpa, "::{s}", .{n}, 0) catch oom();
+    l.* = .{ .ip = ip, .name = gpa.dupeSentinel(u8, n, 0) catch oom(), .global = global, .addr = mem, .type = t, .read_only = kind & READ_ONLY != 0, .size = size, .owned = owned };
+    if (!setLinkVarAs(l, l.name, host.TCL_LEAVE_ERR_MSG) or
+        Tcl_TraceVar2(ip, l.global.ptr, null, GLOBAL_ONLY | TRACE_READS | TRACE_WRITES | TRACE_UNSETS, &linkTrace, l) != OK)
+    {
+        freeLink(l);
         return ERROR;
     }
     links.append(gpa, l) catch oom();
     return OK;
+}
+
+fn freeLink(l: *Link) void {
+    if (l.owned) std.c.free(l.addr);
+    l.seen.deinit(gpa);
+    gpa.free(l.global);
+    gpa.free(l.name);
+    gpa.destroy(l);
+}
+
+pub fn Tcl_LinkVar(ip: *Interp, name: [*:0]const u8, addr: *anyopaque, kind: c_int) callconv(.c) c_int {
+    return link(ip, name, addr, kind & ~LINK_ALLOC, 1);
+}
+
+/// `Tcl_LinkArray` of Tcl 9: a link to `size` elements of the type at
+/// `addr`. With TCL_LINK_ALLOC, or a null address, the link allocates
+/// the memory and frees it at the unlink.
+pub fn Tcl_LinkArray(ip: *Interp, name: [*:0]const u8, addr: ?*anyopaque, kind: c_int, size: abi.Size) callconv(.c) c_int {
+    if (size < 1) {
+        obj.setResultText(ip, "wrong array size given");
+        return ERROR;
+    }
+    return link(ip, name, if (kind & LINK_ALLOC != 0) null else addr, kind & ~LINK_ALLOC, @intCast(size));
 }
 
 fn findLink(ip: *Interp, name: [*:0]const u8) ?usize {
@@ -474,13 +697,14 @@ fn findLink(ip: *Interp, name: [*:0]const u8) ?usize {
 pub fn Tcl_UnlinkVar(ip: *Interp, name: [*:0]const u8) callconv(.c) void {
     const i = findLink(ip, name) orelse return;
     const l = links.orderedRemove(i);
-    Tcl_UntraceVar2(ip, name, null, GLOBAL_ONLY | TRACE_READS | TRACE_WRITES | TRACE_UNSETS, &linkTrace, l);
-    l.last.deinit(gpa);
-    gpa.free(l.name);
-    gpa.destroy(l);
+    Tcl_UntraceVar2(ip, l.global.ptr, null, GLOBAL_ONLY | TRACE_READS | TRACE_WRITES | TRACE_UNSETS, &linkTrace, l);
+    freeLink(l);
 }
 
 pub fn Tcl_UpdateLinkedVar(ip: *Interp, name: [*:0]const u8) callconv(.c) void {
     const i = findLink(ip, name) orelse return;
-    setLinkVar(links.items[i]);
+    const l = links.items[i];
+    // The write traces of the variable run with the name of the link,
+    // and the link takes no part.
+    _ = setLinkVarAs(l, l.name, 0);
 }

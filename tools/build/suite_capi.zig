@@ -43,6 +43,8 @@ pub fn register(it: *Interp) !void {
     try it.register("testcmdtoken", cmdCmdToken);
     try it.register("testset2", cmdSet2);
     try it.register("testisempty", cmdIsEmpty);
+    try it.register("testlink", cmdLink);
+    try it.register("testlinkarray", cmdLinkArray);
 }
 
 /// The text of `v` in C, with a NUL after it. The caller frees it.
@@ -689,4 +691,213 @@ fn cmdIsEmpty(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
     const tname: []const u8 = if (o.typePtr) |t| std.mem.span(t.name) else "string";
     const items = [_]Value{ .{ .int = empty }, .{ .str = if (pure) "pure" else "string" }, .{ .str = try it.alloc().dupe(u8, tname) } };
     return tcl.value.newList(it.alloc(), &items);
+}
+
+/// The C variables of `testlink`, as the Tcl test binary has them.
+const LinkVars = struct {
+    int: c_int = 0,
+    real: f64 = 0,
+    bool: c_int = 0,
+    string: ?[*:0]u8 = null,
+    wide: i64 = 0,
+    char: i8 = 0,
+    uchar: u8 = 0,
+    short: i16 = 0,
+    ushort: u16 = 0,
+    uint: c_uint = 0,
+    long: c_long = 0,
+    ulong: c_ulong = 0,
+    float: f32 = 0,
+    uwide: u64 = 0,
+};
+threadlocal var link_vars: LinkVars = .{};
+threadlocal var linked = false;
+
+const link_names = [_][:0]const u8{ "int", "real", "bool", "string", "wide", "char", "uchar", "short", "ushort", "uint", "long", "ulong", "float", "uwide" };
+const link_types = [_]c_int{ 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14 };
+
+fn linkAddr(k: usize) *anyopaque {
+    const v = &link_vars;
+    return switch (k) {
+        0 => &v.int,
+        1 => &v.real,
+        2 => &v.bool,
+        3 => @ptrCast(&v.string),
+        4 => &v.wide,
+        5 => &v.char,
+        6 => &v.uchar,
+        7 => &v.short,
+        8 => &v.ushort,
+        9 => &v.uint,
+        10 => &v.long,
+        11 => &v.ulong,
+        12 => &v.float,
+        else => &v.uwide,
+    };
+}
+
+fn unlinkAll(ip: *lt.obj.Interp) void {
+    if (!linked) return;
+    for (link_names) |n| lt.vars.Tcl_UnlinkVar(ip, n.ptr);
+    linked = false;
+}
+
+/// Stores the word `w` in C variable `k`, as `testlink set` does: an
+/// empty word leaves the variable, and `-` makes the string NULL.
+fn setLinkC(it: *Interp, k: usize, w: Value) Error!bool {
+    const s = try it.str(w);
+    if (s.len == 0) return false;
+    const v = &link_vars;
+    switch (k) {
+        1 => v.real = std.fmt.parseFloat(f64, s) catch return it.fail("expected floating-point number but got \"{s}\"", .{s}),
+        12 => v.float = @floatCast(std.fmt.parseFloat(f64, s) catch return it.fail("expected floating-point number but got \"{s}\"", .{s})),
+        2 => v.bool = @intFromBool(try truthy(it, w)),
+        3 => {
+            if (v.string) |p| std.c.free(p);
+            v.string = null;
+            if (!std.mem.eql(u8, s, "-")) {
+                const p: [*]u8 = @ptrCast(std.c.malloc(s.len + 1) orelse return error.OutOfMemory);
+                @memcpy(p[0..s.len], s);
+                p[s.len] = 0;
+                v.string = @ptrCast(p);
+            }
+        },
+        else => {
+            const big = if (k == 13) std.fmt.parseInt(u64, s, 0) catch null else null;
+            const n = tcl.value.parseInt(s) orelse if (big) |b| @as(i64, @bitCast(b)) else return it.fail("expected integer but got \"{s}\"", .{s});
+            const u: u64 = @bitCast(n);
+            switch (k) {
+                0 => v.int = @truncate(n),
+                4 => v.wide = n,
+                5 => v.char = @truncate(n),
+                6 => v.uchar = @truncate(u),
+                7 => v.short = @truncate(n),
+                8 => v.ushort = @truncate(u),
+                9 => v.uint = @truncate(u),
+                10 => v.long = @truncate(n),
+                11 => v.ulong = @truncate(u),
+                else => v.uwide = u,
+            }
+        },
+    }
+    return true;
+}
+
+/// `testlink create W...`, `delete`, `get`, `set V...`, and `update
+/// V...`: the 14 C variables of the Tcl test binary, linked to the
+/// global variables of the same names by Tcl_LinkVar. A word of create
+/// is 1 for a writable variable. `update` sets each C variable and calls
+/// Tcl_UpdateLinkedVar.
+fn cmdLink(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
+    if (argv.len < 2) return it.wrongArgs("testlink option ?arg arg arg arg arg ...?");
+    const sh = try lt.cext.shadowOf(it);
+    const ip = &sh.core;
+    const op = try it.str(argv[1]);
+    if (std.mem.eql(u8, op, "create")) {
+        if (argv.len != 16) return it.wrongArgs("testlink create intRO realRO boolRO stringRO wideRO charRO ucharRO shortRO ushortRO uintRO longRO ulongRO floatRO uwideRO");
+        unlinkAll(ip);
+        linked = true;
+        for (link_names, 0..) |n, k| {
+            const ro: c_int = if (try truthy(it, argv[2 + k])) 0 else 0x80;
+            if (lt.vars.Tcl_LinkVar(ip, n.ptr, linkAddr(k), link_types[k] | ro) != 0) return finish(it, sh, 1);
+        }
+        return .{ .str = "" };
+    }
+    if (std.mem.eql(u8, op, "delete")) {
+        unlinkAll(ip);
+        return .{ .str = "" };
+    }
+    if (std.mem.eql(u8, op, "get")) {
+        const v = &link_vars;
+        var items: [14]Value = undefined;
+        const a = it.alloc();
+        items[0] = .{ .int = v.int };
+        items[1] = .{ .str = try printDouble(a, v.real) };
+        items[2] = .{ .int = v.bool };
+        items[3] = .{ .str = if (v.string) |p| try a.dupe(u8, std.mem.span(p)) else "-" };
+        items[4] = .{ .int = v.wide };
+        items[5] = .{ .int = v.char };
+        items[6] = .{ .int = v.uchar };
+        items[7] = .{ .int = v.short };
+        items[8] = .{ .int = v.ushort };
+        // The test binary prints the uint as an int.
+        items[9] = .{ .int = @as(c_int, @bitCast(v.uint)) };
+        items[10] = .{ .int = v.long };
+        items[11] = .{ .str = try std.fmt.allocPrint(a, "{d}", .{v.ulong}) };
+        items[12] = .{ .str = try printDouble(a, v.float) };
+        items[13] = .{ .str = try std.fmt.allocPrint(a, "{d}", .{v.uwide}) };
+        return tcl.value.newList(a, &items);
+    }
+    const update = std.mem.eql(u8, op, "update");
+    if (update or std.mem.eql(u8, op, "set")) {
+        if (argv.len != 16) return it.wrongArgs("testlink set|update intValue realValue boolValue stringValue wideValue charValue ucharValue shortValue ushortValue uintValue longValue ulongValue floatValue uwideValue");
+        for (0..14) |k| {
+            if (try setLinkC(it, k, argv[2 + k]) and update) lt.vars.Tcl_UpdateLinkedVar(ip, link_names[k].ptr);
+        }
+        return .{ .str = "" };
+    }
+    return it.fail("bad option \"{s}\": should be create, delete, get, set, or update", .{op});
+}
+
+fn printDouble(a: std.mem.Allocator, d: f64) Error![]const u8 {
+    var buf: [32]u8 = undefined;
+    lt.strings.Tcl_PrintDouble(null, d, &buf);
+    return a.dupe(u8, std.mem.span(@as([*:0]const u8, @ptrCast(&buf))));
+}
+
+const array_types = [_]struct { []const u8, c_int }{
+    .{ "char", 6 },   .{ "uchar", 7 },   .{ "short", 8 },    .{ "ushort", 9 },
+    .{ "int", 1 },    .{ "uint", 10 },   .{ "long", 11 },    .{ "ulong", 12 },
+    .{ "wide", 5 },   .{ "uwide", 14 },  .{ "float", 13 },   .{ "double", 2 },
+    .{ "string", 4 }, .{ "char*", 15 },  .{ "binary", 16 },
+};
+
+/// `testlinkarray create ?-readonly? type size name ?address?`,
+/// `remove name...`, and `update name...`: Tcl_LinkArray with the
+/// memory that the link allocates, Tcl_UnlinkVar, and
+/// Tcl_UpdateLinkedVar.
+fn cmdLinkArray(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
+    if (argv.len < 2) return it.wrongArgs("testlinkarray option args");
+    const sh = try lt.cext.shadowOf(it);
+    const ip = &sh.core;
+    const op = try it.str(argv[1]);
+    if (std.mem.eql(u8, op, "update") or std.mem.eql(u8, op, "remove")) {
+        for (argv[2..]) |w| {
+            const n = try cText(it, w);
+            defer lt.cext.gpa.free(n);
+            if (op[0] == 'u') lt.vars.Tcl_UpdateLinkedVar(ip, n.ptr) else lt.vars.Tcl_UnlinkVar(ip, n.ptr);
+        }
+        return .{ .str = "" };
+    }
+    if (!std.mem.eql(u8, op, "create")) return it.fail("bad option \"{s}\": must be update, remove, or create", .{op});
+    const usage = "testlinkarray create ?-readonly? type size name ?address?";
+    var k: usize = 2;
+    var flags: c_int = 0;
+    if (k < argv.len) {
+        const w = try it.str(argv[k]);
+        if (w.len > 1 and w[0] == '-' and std.mem.startsWith(u8, "-readonly", w)) {
+            flags |= 0x80;
+            k += 1;
+        }
+    }
+    if (argv.len - k != 3 and argv.len - k != 4) return it.wrongArgs(usage);
+    const tname = try it.str(argv[k]);
+    const t = for (array_types) |e| {
+        if (std.mem.eql(u8, e[0], tname)) break e[1];
+    } else return it.fail("bad type \"{s}\": must be char, uchar, short, ushort, int, uint, long, ulong, wide, uwide, float, double, string, char*, or binary", .{tname});
+    const size = try it.int(argv[k + 1]);
+    const name = try cText(it, argv[k + 2]);
+    defer lt.cext.gpa.free(name);
+    // The link allocates the memory (TCL_LINK_ALLOC).
+    const rc = lt.vars.Tcl_LinkArray(ip, name.ptr, null, t | flags | 0x100, @intCast(size));
+    return finish(it, sh, rc);
+}
+
+/// A boolean word of the test commands: a number, or yes, true, or on.
+fn truthy(it: *Interp, v: Value) Error!bool {
+    const s = try it.str(v);
+    if (tcl.value.parseInt(s)) |n| return n != 0;
+    for ([_][]const u8{ "yes", "true", "on" }) |w| if (std.ascii.eqlIgnoreCase(s, w)) return true;
+    for ([_][]const u8{ "no", "false", "off" }) |w| if (std.ascii.eqlIgnoreCase(s, w)) return false;
+    return it.fail("expected boolean value but got \"{s}\"", .{s});
 }
