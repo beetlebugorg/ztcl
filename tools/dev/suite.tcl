@@ -73,6 +73,10 @@ variable dev::suite::companions {macOSXLoad.test {load.test unload.test}}
 # macOS timeout comes from Homebrew, in /opt/homebrew/bin.
 proc dev::suite::timeLimit {} {
     variable timeLimit
+    # On Windows the full path names timeout.exe of the system, a
+    # program of another kind: the run finds timeout(1) of Git for
+    # Windows in its /usr/bin.
+    if {$::tcl_platform(platform) eq "windows"} {return [list timeout $timeLimit]}
     set t [auto_execok timeout]
     if {$t ne ""} {return [list {*}$t $timeLimit]}
     list perl -e {$s = shift; $p = fork(); if (!$p) { setpgrp(0, 0); exec { $ARGV[0] } @ARGV or exit 127 }
