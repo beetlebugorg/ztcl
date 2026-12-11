@@ -1,0 +1,1 @@
+- **The checks `suite-8.6` and `suite-9.1` on macOS (dev tool):** Tcl skips 13 tests of socket.test on macOS by design (the constraint `notOSX`), so socket.test failed its count, which comes from Linux. A check now lowers the count of a file by the tests that a constraint of its platform skips.
