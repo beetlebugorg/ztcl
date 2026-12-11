@@ -32,6 +32,19 @@
 //! Copyright (c) 2026 Jeremy Collins
 //! SPDX-License-Identifier: BSD-2-Clause
 const std = @import("std");
+
+/// Wasm and UEFI have no page allocator and no DNS-SD host: the queue gets an
+/// allocator that always fails, so no event enters it.
+const pa = if (@import("builtin").os.tag == .freestanding or @import("builtin").os.tag == .uefi) none else std.heap.page_allocator;
+const none: std.mem.Allocator = .{ .ptr = undefined, .vtable = &.{
+    .alloc = noAlloc,
+    .resize = std.mem.Allocator.noResize,
+    .remap = std.mem.Allocator.noRemap,
+    .free = std.mem.Allocator.noFree,
+} };
+fn noAlloc(_: *anyopaque, _: usize, _: std.mem.Alignment, _: usize) ?[*]u8 {
+    return null;
+}
 const interp = @import("interp.zig");
 const value = @import("value.zig");
 const thread = @import("thread.zig");
@@ -56,7 +69,7 @@ pub const Event = struct {
     txt: []const u8 = "",
 
     fn free(e: Event) void {
-        std.heap.page_allocator.free(e.block);
+        pa.free(e.block);
     }
 };
 
@@ -89,7 +102,7 @@ pub const Queue = struct {
     fn add(q: *Queue, handle: u32, kind: Kind, parts: *const [5][]const u8, port: u16) void {
         var n: usize = 0;
         for (parts) |p| n += p.len;
-        const block = std.heap.page_allocator.alloc(u8, n) catch return;
+        const block = pa.alloc(u8, n) catch return;
         var e: Event = .{ .handle = handle, .kind = kind, .block = block, .port = port };
         var at: usize = 0;
         const fields = [_]*[]const u8{ &e.name, &e.kind_name, &e.domain, &e.host, &e.txt };
@@ -101,7 +114,7 @@ pub const Queue = struct {
         q.lock.lock();
         defer q.lock.unlock();
         if (q.items.items.len >= max_queued) q.items.orderedRemove(0).free();
-        q.items.append(std.heap.page_allocator, e) catch e.free();
+        q.items.append(pa, e) catch e.free();
     }
 
     /// Takes the oldest answer, which the caller frees with `done`.
@@ -124,7 +137,7 @@ pub const Queue = struct {
 
     pub fn deinit(q: *Queue) void {
         for (q.items.items) |e| e.free();
-        q.items.deinit(std.heap.page_allocator);
+        q.items.deinit(pa);
         q.items = .empty;
     }
 };

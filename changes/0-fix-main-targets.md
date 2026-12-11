@@ -1,0 +1,1 @@
+- **Build fixes for wasm and wasi** (main) `zlib push` needs channels, and the build of the targets without channels no longer fails. The parent pointer of a level has the right alignment.

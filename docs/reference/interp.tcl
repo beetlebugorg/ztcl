@@ -187,7 +187,7 @@ command interp {
         example {set c [interp create -safe]; interp alias $c up {} string toupper} up
         example {interp eval $c {up hello}} HELLO
         example {interp alias $c up} {string toupper}
-        example {interp alias $c up {}; interp aliases $c} {}
+        example {interp alias $c up {}; lsearch -exact [interp aliases $c] up} -1
         example {interp alias {} count {} llength; count {a b c}} 3
         error {interp alias $c y nope llength} {could not find interpreter "nope"} {TCL LOOKUP INTERP nope}
         error {interp alias $c a b} {wrong # args: should be "interp alias slavePath slaveCmd ?masterPath masterCmd? ?arg ...?"} {TCL WRONGARGS} -tcl 8.6

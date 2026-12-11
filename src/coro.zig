@@ -42,7 +42,6 @@ pub const supported = on_arm or on_x86 or on_win;
 
 const stack_size: usize = if (builtin.mode == .debug) 16 << 20 else 1 << 20;
 
-
 const Saved = struct {
     frame: *interp.Frame,
     ns: []const u8,
