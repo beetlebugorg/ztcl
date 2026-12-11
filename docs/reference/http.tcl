@@ -36,6 +36,10 @@ command http {
             puts -nonewline $ch "HTTP/1.1 $status\r\nContent-Type: text/plain\r\n${echo}Content-Length: [string length $text]\r\nConnection: close\r\n\r\n$text"
             close $ch
         }
+        # The value of one header of a reply, for both versions of Tcl: Tcl 9.1 gives the names in lower case.
+        proc header {token name} {
+            dict get [dict map {k v} [http::meta $token] {set k [string tolower $k]; set v}] [string tolower $name]
+        }
         set srv [socket -server serve -myaddr 127.0.0.1 0]
         set url http://127.0.0.1:[lindex [fconfigure $srv -sockname] 2]
         # A server that never replies.
@@ -57,10 +61,11 @@ command http {
     }
     returns {The result of the command.}
     see {socket package ztcl::tls vwait}
-    names {http::config http::geturl http::formatQuery http::quoteString http::reset http::wait http::status http::size http::code http::ncode http::meta http::data http::error http::cleanup http::register http::registerError http::unregister}
+    names {http::config http::geturl http::formatQuery http::quoteString http::reset http::wait http::status http::size http::code http::ncode http::meta http::data http::error http::cleanup http::register http::registerError http::unregister http::metaValue http::responseHeaders http::responseHeaderValue http::requestHeaders http::requestHeaderValue http::responseLine http::responseCode}
     difference {The requests on one persistent socket go one after the other, so `-pipeline` does not change the order on the socket.}
     release {The user agent of `http::config` ends with `Tcl/9.1.0` in Tcl 9.1 and with `Tcl/8.6.16` in Tcl 8.6.}
-    example {package require http} 2.10.2
+    example {package require http} 2.10.2 -tcl 9.1
+    example {package require http} 2.9.8 -tcl 8.6
     example {
         set t [http::geturl $url/milk]
         set r [list [http::status $t] [http::ncode $t] [http::data $t]]
@@ -103,7 +108,8 @@ command http {
         error {http::geturl ftp://x/} {Unsupported URL type "ftp"} NONE
         error {http::geturl http://127.0.0.1:x/} {Invalid port number: x} NONE
         error {http::geturl http:///} {Missing host part: http:///} NONE
-        error {http::geturl $url -bogus 1} {Unknown option -bogus, can be: -binary, -blocksize, -channel, -command, -handler, -headers, -keepalive, -method, -myaddr, -progress, -protocol, -query, -queryblocksize, -querychannel, -queryprogress, -strict, -timeout, -type, -validate} NONE
+        error {http::geturl $url -bogus 1} {Unknown option -bogus, can be: -binary, -blocksize, -channel, -command, -guesstype, -handler, -headers, -keepalive, -method, -myaddr, -progress, -protocol, -query, -queryblocksize, -querychannel, -queryprogress, -strict, -timeout, -type, -validate} NONE -tcl 9.1
+        error {http::geturl $url -bogus 1} {Unknown option -bogus, can be: -binary, -blocksize, -channel, -command, -handler, -headers, -keepalive, -method, -myaddr, -progress, -protocol, -query, -queryblocksize, -querychannel, -queryprogress, -strict, -timeout, -type, -validate} NONE -tcl 8.6
         error {http::geturl $url -type} {Missing value for option -type} NONE
         error {http::geturl http://10.0.0.1/} {couldn't open socket: the network policy does not allow the host "10.0.0.1"} {ZTCL NET DENIED} -note {The default network policy allows only loopback addresses.}
         error {http::geturl} {wrong # args: should be "http::geturl url ?arg ...?"} {TCL WRONGARGS}
@@ -137,8 +143,8 @@ command http {
             default application/x-www-form-urlencoded
             summary {Gives the Content-Type of the body of a POST request.}
             description {The value of the header Content-Type of a request with a body.}
-            example {dict get [http::meta [http::geturl $url -query hi -type text/plain]] X-Echo-Content-Type} text/plain
-            example {dict get [http::meta [http::geturl $url -query a=1]] X-Echo-Content-Type} application/x-www-form-urlencoded
+            example {header [http::geturl $url -query hi -type text/plain] X-Echo-Content-Type} text/plain
+            example {header [http::geturl $url -query a=1] X-Echo-Content-Type} application/x-www-form-urlencoded
             error {http::geturl $url -type} {Missing value for option -type} NONE
         }
         option -method {
@@ -168,7 +174,7 @@ command http {
             type {list of names and values}
             summary {Adds headers to the request.}
             description {LIST has a name of a header and its value for each header, such as `{Authorization {Bearer abc}}`. The headers go after the headers of the package.}
-            example {dict get [http::meta [http::geturl $url -headers {X-Note hi}]] X-Echo-X-Note} hi
+            example {header [http::geturl $url -headers {X-Note hi}] X-Echo-X-Note} hi
             error {http::geturl $url -headers {a}} {Bad value for -headers (a), number of list elements must be even} NONE
         }
         option -command {
@@ -304,6 +310,14 @@ command http {
             } {3 6 8}
             error {http::geturl $url -queryprogress} {Missing value for option -queryprogress} NONE
         }
+        option -guesstype {
+            value BOOLEAN
+            type boolean
+            default 0
+            summary {Asks for a guess of the type of the body. The option is in Tcl 9.1 only.}
+            description {The option is accepted for code of Tcl 9.1. ztcl does not guess a type, so `-binary` and the header Content-Type decide how the body is read.}
+            example {http::data [http::geturl $url/a -guesstype 1]} {GET /a} -tcl 9.1
+        }
     }
 
     subcommand config {
@@ -316,11 +330,14 @@ command http {
         }
         returns {A list of options and values, the value of one option, or an empty string.}
         see {{http geturl}}
-        example {lsort [dict keys [http::config]]} {-accept -pipeline -postfresh -proxyfilter -proxyhost -proxyport -repost -urlencoding -useragent -zip}
+        example {lsort [dict keys [http::config]]} {-accept -cookiejar -pipeline -postfresh -proxyauth -proxyfilter -proxyhost -proxynot -proxyport -repost -threadlevel -urlencoding -useragent -zip} -tcl 9.1
+        example {lsort [dict keys [http::config]]} {-accept -pipeline -postfresh -proxyfilter -proxyhost -proxyport -repost -urlencoding -useragent -zip} -tcl 8.6
         example {http::config -accept} */*
         example {http::config -accept text/plain} {}
-        error {http::config -bogus 1} {Unknown option -bogus, must be: -accept, -pipeline, -postfresh, -proxyfilter, -proxyhost, -proxyport, -repost, -urlencoding, -useragent, -zip} NONE
-        error {http::config -useragent a b} {Unknown option b, must be: -accept, -pipeline, -postfresh, -proxyfilter, -proxyhost, -proxyport, -repost, -urlencoding, -useragent, -zip} NONE
+        error {http::config -bogus 1} {Unknown option -bogus, must be: -accept, -cookiejar, -pipeline, -postfresh, -proxyauth, -proxyfilter, -proxyhost, -proxynot, -proxyport, -repost, -threadlevel, -urlencoding, -useragent, -zip} NONE -tcl 9.1
+        error {http::config -bogus 1} {Unknown option -bogus, must be: -accept, -pipeline, -postfresh, -proxyfilter, -proxyhost, -proxyport, -repost, -urlencoding, -useragent, -zip} NONE -tcl 8.6
+        error {http::config -useragent a b} {Unknown option b, must be: -accept, -cookiejar, -pipeline, -postfresh, -proxyauth, -proxyfilter, -proxyhost, -proxynot, -proxyport, -repost, -threadlevel, -urlencoding, -useragent, -zip} NONE -tcl 9.1
+        error {http::config -useragent a b} {Unknown option b, must be: -accept, -pipeline, -postfresh, -proxyfilter, -proxyhost, -proxyport, -repost, -urlencoding, -useragent, -zip} NONE -tcl 8.6
         option -accept {
             value TYPES
             type {media types}
@@ -329,7 +346,7 @@ command http {
             description {The media types that the client accepts, as the value of the header Accept.}
             example {
                 http::config -accept text/plain
-                dict get [http::meta [http::geturl $url]] X-Echo-Accept
+                header [http::geturl $url] X-Echo-Accept
             } text/plain
             noerrors {Each text is a value of the header.}
         }
@@ -338,11 +355,11 @@ command http {
             type string
             summary {Gives the header User-Agent of each request.}
             description {The default names the system of `tcl_platform`, the version of the package, and the release of Tcl, such as `Mozilla/5.0 (X11; Linux x86_64) http/2.10.2 Tcl/9.1.0`.}
-            example {regexp {^Mozilla/5\.0 \(.*\) http/2\.9\.8 Tcl/9\.1\.0$} [http::config -useragent]} 1 -tcl 9.1
+            example {regexp {^Mozilla/5\.0 \(.*\) http/2\.10\.2 Tcl/9\.1\.0$} [http::config -useragent]} 1 -tcl 9.1
             example {regexp {^Mozilla/5\.0 \(.*\) http/2\.9\.8 Tcl/8\.6\.16$} [http::config -useragent]} 1 -tcl 8.6
             example {
                 http::config -useragent jot/1.0
-                dict get [http::meta [http::geturl $url]] X-Echo-User-Agent
+                header [http::geturl $url] X-Echo-User-Agent
             } jot/1.0
             noerrors {Each text is a value of the header.}
         }
@@ -399,7 +416,8 @@ command http {
             default 1
             summary {Asks for a compressed body when the zlib command exists.}
             description {With `-zip 1`, a request asks for gzip, deflate, and compress, and `http::data` gives the decoded body. With `-zip 0`, it asks for `identity`.}
-            example {dict get [http::meta [http::geturl $url]] X-Echo-Accept-Encoding} gzip,deflate,compress
+            example {header [http::geturl $url] X-Echo-Accept-Encoding} gzip,deflate -tcl 9.1
+            example {header [http::geturl $url] X-Echo-Accept-Encoding} gzip,deflate,compress -tcl 8.6
             error {http::config -zip x} {Option -zip must be a boolean, got "x"} NONE
         }
         option -pipeline {
@@ -437,6 +455,40 @@ command http {
                 http::config -repost
             } 1
             error {http::config -repost x} {Option -repost must be a boolean, got "x"} NONE
+        }
+        option -cookiejar {
+            value COMMAND
+            type {command prefix}
+            default {{}}
+            summary {Names a cookie jar. The option is in Tcl 9.1 only.}
+            description {The package keeps the value for code that reads it. ztcl has no cookie jar, so a request sends and stores no cookies.}
+            example {http::config -cookiejar} {} -tcl 9.1
+        }
+        option -proxyauth {
+            value TEXT
+            type string
+            default {{}}
+            summary {Gives the header Proxy-Authorization of a request that goes through a proxy. The option is in Tcl 9.1 only.}
+            description {When a request uses a proxy and TEXT is not empty, the request has the header `Proxy-Authorization: TEXT`. A request with no proxy does not send it.}
+            example {http::config -proxyauth {Basic abc}
+http::config -proxyauth} {Basic abc} -tcl 9.1
+        }
+        option -proxynot {
+            value LIST
+            type list
+            default {{}}
+            summary {Lists the host patterns that go with no proxy. The option is in Tcl 9.1 only.}
+            description {The default `-proxyfilter` gives no proxy for a host that matches a pattern of LIST, with `string match -nocase`.}
+            example {http::config -proxynot {*.example}
+http::config -proxynot} {*.example} -tcl 9.1
+        }
+        option -threadlevel {
+            value LEVEL
+            type integer
+            default 0
+            summary {Sets the use of threads. The option is in Tcl 9.1 only.}
+            description {The package keeps the value. ztcl does not use a thread for a request, so the value has no effect.}
+            example {http::config -threadlevel} 0 -tcl 9.1
         }
     }
 
@@ -554,10 +606,113 @@ command http {
             type token
             summary {A token of `http::geturl`.}
         }
-        example {dict get [http::meta [http::geturl $url]] Content-Type} text/plain
-        example {dict get [http::meta [http::geturl $url]] Content-Length} 5
+        example {dict get [http::meta [http::geturl $url]] content-type} text/plain -tcl 9.1
+        example {dict get [http::meta [http::geturl $url]] content-length} 5 -tcl 9.1
+        example {dict get [http::meta [http::geturl $url]] Content-Type} text/plain -tcl 8.6
+        example {dict get [http::meta [http::geturl $url]] Content-Length} 5 -tcl 8.6
         error {http::meta nosuch} {can't read "state(meta)": no such variable} {TCL LOOKUP VARNAME}
-        error {http::meta} {wrong # args: should be "http::meta token"} {TCL WRONGARGS}
+        error {http::meta} {wrong # args: should be "http::meta token ?arg ...?"} {TCL WRONGARGS} -tcl 9.1
+        error {http::meta} {wrong # args: should be "http::meta token"} {TCL WRONGARGS} -tcl 8.6
+    }
+
+    subcommand metaValue {
+        synopsis {http::metaValue TOKEN HEADER}
+        summary {Gives the value of one header of the reply.}
+        description {Gives the values of the header HEADER of the reply, in the order of the reply, joined with a comma and a space. The name has any case. A header that the reply does not have gives an empty string. The command is in Tcl 9.1 only.}
+        returns {A string.}
+        see {{http meta} {http geturl}}
+        tcl 9.1
+        argument TOKEN {
+            type token
+            summary {A token of `http::geturl`.}
+        }
+        example {http::metaValue [http::geturl $url] Content-Type} text/plain
+        error {http::metaValue} {wrong # args: should be "http::metaValue token header"} {TCL WRONGARGS}
+    }
+
+    subcommand responseHeaders {
+        synopsis {http::responseHeaders TOKEN ?HEADER?}
+        summary {Gives the headers of the reply.}
+        description {With no HEADER, gives each header of the reply as a list of names and values. With HEADER, gives only the pairs of that header. Names of headers are in lower case. The command is in Tcl 9.1 only.}
+        returns {A list of names and values.}
+        see {{http meta} {http geturl}}
+        tcl 9.1
+        argument TOKEN {
+            type token
+            summary {A token of `http::geturl`.}
+        }
+        example {dict get [http::responseHeaders [http::geturl $url]] content-type} text/plain
+        example {http::responseHeaders [http::geturl $url] CONTENT-TYPE} {content-type text/plain}
+    }
+
+    subcommand responseHeaderValue {
+        synopsis {http::responseHeaderValue TOKEN HEADER}
+        summary {Gives the value of one header of the reply.}
+        description {The same as `http::metaValue`.}
+        returns {A string.}
+        see {{http meta} {http geturl}}
+        tcl 9.1
+        argument TOKEN {
+            type token
+            summary {A token of `http::geturl`.}
+        }
+        example {http::responseHeaderValue [http::geturl $url] content-length} 5
+    }
+
+    subcommand requestHeaders {
+        synopsis {http::requestHeaders TOKEN ?HEADER?}
+        summary {Gives the headers that the request sent.}
+        description {With no HEADER, gives each header of the request as a list of names and values, with the names in lower case. With HEADER, gives only the pairs of that header. The command is in Tcl 9.1 only.}
+        returns {A list of names and values.}
+        see {{http meta} {http geturl}}
+        tcl 9.1
+        argument TOKEN {
+            type token
+            summary {A token of `http::geturl`.}
+        }
+        example {dict get [http::requestHeaders [http::geturl $url -headers {X-Note hi}]] x-note} hi
+    }
+
+    subcommand requestHeaderValue {
+        synopsis {http::requestHeaderValue TOKEN HEADER}
+        summary {Gives the value of one header of the request.}
+        description {Gives the values of the header HEADER that the request sent, joined with a comma and a space. The name has any case. The command is in Tcl 9.1 only.}
+        returns {A string.}
+        see {{http meta} {http geturl}}
+        tcl 9.1
+        argument TOKEN {
+            type token
+            summary {A token of `http::geturl`.}
+        }
+        example {http::requestHeaderValue [http::geturl $url -headers {X-Note hi}] X-NOTE} hi
+    }
+
+    subcommand responseLine {
+        synopsis {http::responseLine TOKEN}
+        summary {Gives the status line of the reply.}
+        description {The same as `http::code`: the line with the version, the code, and the text, such as `HTTP/1.1 200 OK`. The command is in Tcl 9.1 only.}
+        returns {A string.}
+        see {{http meta} {http geturl}}
+        tcl 9.1
+        argument TOKEN {
+            type token
+            summary {A token of `http::geturl`.}
+        }
+        example {http::responseLine [http::geturl $url]} {HTTP/1.1 200 OK}
+    }
+
+    subcommand responseCode {
+        synopsis {http::responseCode TOKEN}
+        summary {Gives the numeric code of the reply.}
+        description {The same as `http::ncode`. The command is in Tcl 9.1 only.}
+        returns {An integer.}
+        see {{http meta} {http geturl}}
+        tcl 9.1
+        argument TOKEN {
+            type token
+            summary {A token of `http::geturl`.}
+        }
+        example {http::responseCode [http::geturl $url]} 200
     }
 
     subcommand size {

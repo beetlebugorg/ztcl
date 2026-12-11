@@ -155,6 +155,22 @@ opt: -novariables | Leaves each variable as it is.
 opt: -backslashes | Does the backslash substitution, and with the other options of its group only the ones that they name.
 opt: -commands | Does the command substitution, and with the other options of its group only the ones that they name.
 opt: -variables | Does the variable substitution, and with the other options of its group only the ones that they name.
+== tcl::idna tcl::idna::encode tcl::idna::decode tcl::idna::puny tcl::idna::version
+syn: tcl::idna encode HOSTNAME
+syn: tcl::idna decode HOSTNAME
+syn: tcl::idna puny encode STRING ?CASE?
+syn: tcl::idna puny decode STRING ?CASE?
+syn: tcl::idna version
+does: Converts host names to and from the ASCII form of IDNA, with Punycode.
+ex: tcl::idna encode bücher.example => xn--bcher-kva.example
+ex: tcl::idna encode example.org => example.org
+ex: tcl::idna decode xn--bcher-kva.example => bücher.example
+ex: tcl::idna puny encode bücher => bcher-kva
+sub: tcl::idna encode HOSTNAME | Gives the ASCII form of a host name.
+sub: tcl::idna decode HOSTNAME | Gives the Unicode form of a host name.
+sub: tcl::idna puny encode STRING ?CASE? | Converts one string to and from Punycode.
+sub: tcl::idna puny decode STRING ?CASE? | Converts one string to and from Punycode.
+sub: tcl::idna version | Gives the version of the package.
 == tcl::pkgconfig
 syn: tcl::pkgconfig list
 syn: tcl::pkgconfig get KEY
@@ -1498,13 +1514,13 @@ syn: exit ?CODE?
 does: Ends the program with an exit code.
 ex: info commands exit => exit
 ex: list [catch {exit x} m] $m => 1 {expected integer but got "x"}
-== http http::config http::geturl http::formatQuery http::quoteString http::reset http::wait http::status http::size http::code http::ncode http::meta http::data http::error http::cleanup http::register http::registerError http::unregister
+== http http::config http::geturl http::formatQuery http::quoteString http::reset http::wait http::status http::size http::code http::ncode http::meta http::data http::error http::cleanup http::register http::registerError http::unregister http::metaValue http::responseHeaders http::responseHeaderValue http::requestHeaders http::requestHeaderValue http::responseLine http::responseCode
 syn: http::SUBCOMMAND ?ARG ...?
 does: Sends HTTP requests and reads the replies: the http package 2.10.2.
-ex: package require http => 2.9.8
 ex: http::formatQuery name "a b" x & => name=a%20b&x=%26
 ex: http::config -accept => */*
 ex: http::config -accept text/plain => 
+ex: http::formatQuery name "a b" x & => name=a%20b&x=%26
 sub: http::geturl URL ?OPTION VALUE ...? | Sends an HTTP request and gives a token for the reply.
 sub: http::config | Reads or sets the defaults of each request.
 sub: http::config OPTION | Reads or sets the defaults of each request.
@@ -1516,6 +1532,13 @@ sub: http::ncode TOKEN | Gives the numeric code of the reply, such as 200 or 404
 sub: http::code TOKEN | Gives the status line of the reply.
 sub: http::data TOKEN | Gives the body of the reply.
 sub: http::meta TOKEN | Gives the headers of the reply as a dictionary.
+sub: http::metaValue TOKEN HEADER | Gives the value of one header of the reply.
+sub: http::responseHeaders TOKEN ?HEADER? | Gives the headers of the reply.
+sub: http::responseHeaderValue TOKEN HEADER | Gives the value of one header of the reply.
+sub: http::requestHeaders TOKEN ?HEADER? | Gives the headers that the request sent.
+sub: http::requestHeaderValue TOKEN HEADER | Gives the value of one header of the request.
+sub: http::responseLine TOKEN | Gives the status line of the reply.
+sub: http::responseCode TOKEN | Gives the numeric code of the reply.
 sub: http::size TOKEN | Gives the count of bytes of the body that came.
 sub: http::error TOKEN | Gives the error of a failed request.
 sub: http::wait TOKEN | Waits for the end of a request and gives its status.
