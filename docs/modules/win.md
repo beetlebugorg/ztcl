@@ -200,7 +200,7 @@ ztcl::win::folder documents   ;# C:/Users/me/Documents
 ## dde
 
 ```tcl
-package require dde                 ;# 1.4.4
+package require dde                 ;# 1.5.0
 dde servername -handler OnDde myapp ;# myapp
 dde eval otherapp set x             ;# the value of x in otherapp
 ```
@@ -209,7 +209,7 @@ dde eval otherapp set x             ;# the value of x in otherapp
 ztcl --allow dde --dde-allow TclEval app.tcl
 ```
 
-The `dde` command of Tcl, version 1.4.4 (capability `dde`), on Windows: Dynamic Data Exchange with the other programs of the desktop. The capability is off by default: an embedder (`Capability.dde`) or `--allow dde` turns it on. The `tclsh` names of the `ztcl` program turn it on, with each service for the client, as tclsh has it. With it, `package require dde` and `load {} Dde` make the command, and `info loaded {} Dde` gives an empty file name, as for a static package of Tcl. The forms, the options, and the error texts are those of Tcl:
+The `dde` command of Tcl, version 1.5.0 of Tcl 9.1, or 1.4.4 with `--tcl 8.6` (capability `dde`), on Windows: Dynamic Data Exchange with the other programs of the desktop. The capability is off by default: an embedder (`Capability.dde`) or `--allow dde` turns it on. The `tclsh` names of the `ztcl` program turn it on, with each service for the client, as tclsh has it. With it, `package require dde` and `load {} Dde` make the command, and with Tcl 9.1 `info loaded {} Dde` gives an empty file name, as for a static package of Tcl. The forms, the options, and the error texts are those of Tcl:
 
 - `dde servername ?-force? ?-handler proc? ?--? ?topic?` makes the interp a server of the service `TclEval` with the name `topic`, or `topic #2` when another server has it, unless `-force`. With no topic it gives the name of the server, or an empty string.
 - `dde execute ?-async? ?-binary? service topic data`, `dde poke ?-binary? service topic item data`, `dde request ?-binary? service topic item`, and `dde eval ?-async? topic cmd ?arg ...?` call a server. An error of the script of the server is the error of `execute` and `eval`.

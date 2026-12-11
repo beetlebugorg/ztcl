@@ -2164,14 +2164,6 @@ pub const Interp = struct {
             _ = it.eval(@embedFile("library.tcl")) catch {};
         }
         if ((comptime features.on("interp")) and (new & @backingInt(Capability.interp) != 0)) try it.register("interp", @import("child.zig").cmdInterp);
-        // `package require dde` loads the static package `Dde` of
-        // `dde.zig` on Windows, once both capabilities are on.
-        if (comptime @import("dde.zig").supported) {
-            const pd = @backingInt(Capability.package) | @backingInt(Capability.dde);
-            if (new & pd != 0 and it.capabilities & pd == pd) {
-                _ = it.eval("package ifneeded dde " ++ @import("dde.zig").version ++ " {load {} Dde}") catch {};
-            }
-        }
         if ((comptime features.on("clock")) and (new & @backingInt(Capability.clock) != 0)) try @import("clock.zig").register(it);
         if ((comptime features.on("event")) and (new & @backingInt(Capability.event) != 0)) try @import("event.zig").register(it);
         if ((comptime features.on("launch")) and (new & @backingInt(Capability.launch) != 0)) try @import("launch.zig").register(it);
