@@ -1,0 +1,1 @@
+- **Channel names**: on Linux and macOS a file channel has the name `file` and its descriptor, as in Tcl, so a closed file gives its name to the next open of the same descriptor (`ioCmd.test` 12.4). A background `fcopy` ends at the close of one of its channels, and no longer goes on with a new channel of the same name.
