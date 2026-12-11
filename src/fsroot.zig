@@ -30,6 +30,16 @@
 //! delete, a rename, a new folder or link), and each path outside the
 //! list give EACCES.
 //!
+//! Writable folders (`setFolders`, `--write` of the `ztcl` program) go in
+//! the same list. A path below one has the rules of the jail: `openat2`
+//! with RESOLVE_BENEATH and no symlink, so a write stays below the
+//! folder. The longest folder of a path decides, so a writable folder
+//! can be inside a read-only folder. A read-only folder inside a
+//! writable folder is refused: a rename of its parent would move it. The
+//! writable folder itself has no parent, so a delete or a rename of it
+//! gives EACCES. The current folder starts as the current folder of the
+//! process when a folder of the list holds it, else `/`.
+//!
 //! Copyright (c) 2026 Jeremy Collins
 //! SPDX-License-Identifier: BSD-2-Clause
 
@@ -137,9 +147,9 @@ fn winInput(it: *Interp, path_in: []const u8) Error!?[]const u8 {
     return p;
 }
 
-/// A read-only folder: its host path with no leading `/`, and its
-/// descriptor.
-pub const Mount = struct { name: []const u8, fd: i32 };
+/// A folder of the list: its host path with no leading `/`, its
+/// descriptor, and true for a writable folder.
+pub const Mount = struct { name: []const u8, fd: i32, write: bool = false };
 
 /// Turns on host mode: the file commands use the real paths of the host
 /// and follow symlinks, as tclsh does. The current folder starts as the
@@ -398,11 +408,20 @@ pub fn shown(it: *Interp, rel: []const u8) Error![]const u8 {
 /// only, at their host paths. The folders replace a root and host mode.
 /// Each path must be absolute. Linux and macOS only.
 pub fn setReadOnly(it: *Interp, paths: []const []const u8) !void {
+    return setFolders(it, paths, &.{});
+}
+
+/// Gives `file` and the channels the host folders `ro` for reading only
+/// and the host folders `rw` for reading and writing, at their host
+/// paths. The folders replace a root, host mode, and an earlier list.
+/// Each path must be absolute. A folder of `ro` inside a folder of `rw`,
+/// or a folder in both lists, gives BadRoot. Linux and macOS only.
+pub fn setFolders(it: *Interp, ro: []const []const u8, rw: []const []const u8) !void {
     if (comptime on_win or on_wasi or !supported) return error.BadRoot;
     const a = it.alloc();
     var list: std.ArrayList(Mount) = .empty;
     errdefer for (list.items) |m| sys.close(m.fd);
-    for (paths) |raw| {
+    for ([_][]const []const u8{ ro, rw }, [_]bool{ false, true }) |paths, write| for (paths) |raw| {
         if (raw.len == 0 or raw[0] != '/') return error.BadRoot;
         const full = (try joinPosix(a, "/", raw)) orelse return error.BadRoot;
         const name = std.mem.trimStart(u8, full, "/");
@@ -414,8 +433,12 @@ pub fn setReadOnly(it: *Interp, paths: []const []const u8) !void {
         else
             linux.openat(linux.AT.FDCWD, z, .{ .DIRECTORY = true, .CLOEXEC = true, .PATH = true }, 0);
         if (linux.errno(rc) != .SUCCESS) return error.BadRoot;
-        try list.append(a, .{ .name = try a.dupe(u8, name), .fd = @intCast(rc) });
-    }
+        try list.append(a, .{ .name = try a.dupe(u8, name), .fd = @intCast(rc), .write = write });
+    };
+    for (list.items) |x| for (list.items) |w| {
+        if (x.write or !w.write) continue;
+        if (std.mem.eql(u8, x.name, w.name) or within(x.name, w.name)) return error.BadRoot;
+    };
     std.mem.sort(Mount, list.items, {}, longerFirst);
     if (it.fs.fd >= 0) sys.close(it.fs.fd);
     for (it.fs.ro) |m| sys.close(m.fd);
@@ -424,47 +447,57 @@ pub fn setReadOnly(it: *Interp, paths: []const []const u8) !void {
     it.fs.cwd = "";
     it.fs.path = "";
     it.fs.ro = list.items;
+    // The current folder of the process, when a folder of the list holds
+    // it. A script can then give a path from there, as in host mode.
+    const here = processCwd(a) catch return;
+    const rel = std.mem.trimStart(u8, here, "/");
+    if (mountOf(it, rel) != null) it.fs.cwd = rel;
+}
+
+/// True when the path `inner` is below the path `outer`.
+fn within(inner: []const u8, outer: []const u8) bool {
+    return inner.len > outer.len and inner[outer.len] == '/' and std.mem.startsWith(u8, inner, outer);
 }
 
 fn longerFirst(_: void, x: Mount, y: Mount) bool {
     return x.name.len > y.name.len;
 }
 
-/// The read-only folder of a normal path and the path below it, or null
-/// for a path outside each folder.
-fn mountOf(it: *const Interp, rel: []const u8) ?struct { fd: i32, rest: []const u8 } {
+/// The folder of the list of a normal path and the path below it, or
+/// null for a path outside each folder. The longest folder comes first.
+fn mountOf(it: *const Interp, rel: []const u8) ?struct { fd: i32, rest: []const u8, write: bool } {
     for (it.fs.ro) |m| {
-        if (std.mem.eql(u8, rel, m.name)) return .{ .fd = m.fd, .rest = "" };
-        if (rel.len > m.name.len and rel[m.name.len] == '/' and std.mem.startsWith(u8, rel, m.name))
-            return .{ .fd = m.fd, .rest = rel[m.name.len + 1 ..] };
+        if (std.mem.eql(u8, rel, m.name)) return .{ .fd = m.fd, .rest = "", .write = m.write };
+        if (within(rel, m.name)) return .{ .fd = m.fd, .rest = rel[m.name.len + 1 ..], .write = m.write };
     }
     return null;
 }
 
-/// Opens a path of a read-only folder: for reading only, beneath the
-/// folder, with the symlinks inside it.
+/// Opens a path of a folder of the list, beneath the folder. A read-only
+/// folder opens for reading only, with the symlinks inside it. A
+/// writable folder has the rules of the jail: no symlink.
 fn roOpen(it: *Interp, rel: []const u8, flags: sys.OpenFlags, mode: u32) Error!OpenResult {
-    if (flags.access != .read or flags.create or flags.truncate or flags.append or flags.exclusive) return .{ .err = .ACCES };
     const m = mountOf(it, rel) orelse return .{ .err = .ACCES };
+    if (!m.write and (flags.access != .read or flags.create or flags.truncate or flags.append or flags.exclusive)) return .{ .err = .ACCES };
     if (comptime on_mac or on_android) return switch (walk(m.fd, m.rest, flags, mode)) {
         .fd => |fd| .{ .fd = fd },
         .err => |e| .{ .err = e },
     };
     const z = try it.alloc().dupeSentinel(u8, if (m.rest.len == 0) "." else m.rest, 0);
-    var how: OpenHow = .{ .flags = @as(u32, @bitCast(hostFlags(flags))), .mode = 0, .resolve = ro_resolve };
+    var how: OpenHow = .{ .flags = @as(u32, @bitCast(hostFlags(flags))), .mode = if (m.write and flags.create) mode else 0, .resolve = if (m.write) resolve_flags else ro_resolve };
     const rc = linux.syscall4(.openat2, @as(usize, @bitCast(@as(isize, m.fd))), @intFromPtr(z.ptr), @intFromPtr(&how), @sizeOf(OpenHow));
     const e = linux.errno(rc);
     if (e != .SUCCESS) return .{ .err = e };
     return .{ .fd = @intCast(rc) };
 }
 
-/// The data of a path of a read-only folder. `follow` follows a symlink
-/// inside the folder: the open itself, beneath the folder. With no
-/// `follow` the parent opens beneath the folder, and the stat follows
-/// no link.
+/// The data of a path of a folder of the list. `follow` follows a
+/// symlink inside a read-only folder: the open itself, beneath the
+/// folder. With no `follow`, and in a writable folder, the parent opens
+/// beneath the folder, and the stat follows no link, as in the jail.
 fn roStat(it: *Interp, rel: []const u8, follow: bool) Error!StatResult {
     const m = mountOf(it, rel) orelse return .{ .err = .ACCES };
-    const whole = follow or m.rest.len == 0;
+    const whole = (follow and !m.write) or m.rest.len == 0;
     // The parent of `rel` is in the folder: `rest` is not empty.
     const c = if (whole) rel.len else std.mem.lastIndexOfScalar(u8, rel, '/').?;
     const base = if (whole) "" else rel[c + 1 ..];
@@ -790,8 +823,11 @@ pub fn parentOf(it: *Interp, rel: []const u8) Error!ParentResult {
         return .{ .ok = .{ .fd = linux.AT.FDCWD, .base = try it.alloc().dupeSentinel(u8, rel, 0) } };
     }
     // Each caller of a parent writes or makes a link: a read-only folder
-    // has none.
-    if (comptime ro_ok) if (it.fs.ro.len > 0) return .{ .err = .ACCES };
+    // has none, and a writable folder has none for the folder itself.
+    if (comptime ro_ok) if (it.fs.ro.len > 0) {
+        const m = mountOf(it, rel) orelse return .{ .err = .ACCES };
+        if (!m.write or m.rest.len == 0) return .{ .err = .ACCES };
+    };
     if (comptime on_win) if (!inMem(it)) return win.parentOf(it, rel);
     const cut = std.mem.lastIndexOfScalar(u8, rel, '/');
     const dir = if (cut) |c| rel[0..c] else "";
@@ -1041,7 +1077,7 @@ pub fn dupMounts(a: std.mem.Allocator, ro: []const Mount) std.mem.Allocator.Erro
     for (ro) |m| {
         const rc = linux.fcntl(m.fd, linux.F.DUPFD_CLOEXEC, 3);
         if (linux.errno(rc) != .SUCCESS) continue;
-        try out.append(a, .{ .name = try a.dupe(u8, m.name), .fd = @intCast(rc) });
+        try out.append(a, .{ .name = try a.dupe(u8, m.name), .fd = @intCast(rc), .write = m.write });
     }
     return out.items;
 }

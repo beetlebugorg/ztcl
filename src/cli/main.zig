@@ -202,6 +202,9 @@ var code_env: []const [:0]const u8 = &.{};
 var tclsh_name = false;
 /// `--root-paths posix`: a root on Windows has the paths of POSIX.
 var root_posix = false;
+/// The folders of `--read-only` and of `--write`, in the arena.
+var ro_dirs: std.ArrayList([]const u8) = .empty;
+var rw_dirs: std.ArrayList([]const u8) = .empty;
 /// The program name of a name of tclsh, as the system gave it.
 var tclsh_exe: []const u8 = "";
 
@@ -1814,13 +1817,15 @@ pub fn runHost(h: *const Host, setup: ?*const fn (*tcl.Interp) anyerror!void) !v
             if (!it.fs.host) tcl.fsroot.setWindowsPaths(&it, !root_posix);
             continue;
         }
-        if (std.mem.eql(u8, arg, "--read-only") and i + 1 < args.len) {
+        // `--read-only` and `--write` add to one list of host folders.
+        // Each flag sets the whole list again.
+        const ro_flag = std.mem.eql(u8, arg, "--read-only");
+        if ((ro_flag or std.mem.eql(u8, arg, "--write")) and i + 1 < args.len) {
             i += 1;
-            var dirs: std.ArrayList([]const u8) = .empty;
             var it_dirs = std.mem.tokenizeScalar(u8, args[i], ',');
-            while (it_dirs.next()) |d| try dirs.append(arena, d);
-            tcl.fsroot.setReadOnly(&it, dirs.items) catch {
-                try out.print("cannot open the read-only folders \"{s}\": each must be an absolute path of a folder, on Linux or macOS\n", .{args[i]});
+            while (it_dirs.next()) |d| try (if (ro_flag) &ro_dirs else &rw_dirs).append(arena, d);
+            tcl.fsroot.setFolders(&it, ro_dirs.items, rw_dirs.items) catch {
+                try out.print("cannot open the {s} folders \"{s}\": each must be an absolute path of a folder, on Linux or macOS, and no read-only folder can be in a writable folder\n", .{ if (ro_flag) "read-only" else "writable", args[i] });
                 out.flush() catch {};
                 host.exit(2);
             };
