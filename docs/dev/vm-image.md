@@ -110,7 +110,7 @@ which downloads it with `gh` and checks it with `zig build vm-image-verify -Dvm-
 
 ## The build
 
-`image.tcl` makes the read-only root disk of each architecture: a squashfs of BusyBox and the agent, padded to whole 4 KiB blocks, then the `dm-verity` hash tree after the data (`veritysetup format --no-superblock`, with a salt that comes from the name of the architecture). The command line of the manifest boots it with no initramfs:
+`image.tcl` makes the read-only root disk of each architecture: a squashfs of BusyBox with a link for each applet (`/bin/sh`, `/bin/ls`, ...), the time zone data in `/usr/share/zoneinfo`, and the agent, padded to whole 4 KiB blocks, then the `dm-verity` hash tree after the data (`veritysetup format --no-superblock`, with a salt that comes from the name of the architecture). The command line of the manifest boots it with no initramfs:
 
 ```
 init=/sbin/agent root=/dev/dm-0 rootfstype=squashfs ro dm-mod.waitfor=/dev/vda
@@ -121,13 +121,15 @@ The disk is the first virtio-blk disk of the guest (`/dev/vda`), read-only. A bl
 
 ### The tools disk
 
-A guest on a host that is not Linux cannot use the programs of the host, so the image has a second read-only disk, `tools`: the C library musl, bash, git, the root certificates, and their libraries, from the packages of Alpine Linux. A program of musl, such as the build `linux-arm64-musl` of Claude Code, runs on it in a `chroot`. `tools-disk.tcl` makes it for each architecture:
+A guest on a host that is not Linux cannot use the programs of the host, so the image has a second read-only disk, `tools`: the C library musl, bash, git, jq, the root certificates, and their libraries, from the packages of Alpine Linux. A program of musl, such as the build `linux-arm64-musl` of Claude Code, runs on it in a `chroot`. `tools-disk.tcl` makes it for each architecture:
 
 1. `tools.lock` pins each package: the architecture, the name, the version, the license, the origin and the commit of aports that built it, and the SHA-256 of the package file. `tools-lock.tcl` makes the lock. It checks the chain of Alpine first: the signature of `APKINDEX.tar.gz` with a key of `alpine-keys/` (each key file pinned by its SHA-256), the SHA-1 of the control part of each package against the index, and the SHA-256 of its data against `datahash`. The build checks only the SHA-256 of the lock.
 2. The disk has the files of the packages, the license files of each origin in `/usr/share/licenses/ORIGIN/`, and the list of the packages in `/usr/share/ztcl-tools/PACKAGES`. The packages of Alpine have no license files (its packages `NAME-doc` have none either), so `tools-sources.tcl --licenses` takes them from the upstream archive of each origin: each `COPYING`, `LICENSE`, `COPYRIGHT`, or `NOTICE` at most two folders deep, and for `ca-certificates`, which has none, the text of MPL-2.0 from mozilla.org, pinned by its SHA-256. An origin with no license file stops the build.
 3. The same steps as the root: a squashfs with gzip (the guest kernel has only `CONFIG_SQUASHFS_ZLIB`), whole blocks, and a `dm-verity` tree after the data. The disk is `/dev/vdb`, and the command line gets a second device: `dm-mod.waitfor=/dev/vda,/dev/vdb` and `dm-mod.create="root,,,ro,TABLE;tools,,,ro,TABLE"`. The guest mounts `/dev/dm-1`.
 
-BusyBox of the root comes from the package `busybox-static` of the same lock: a static program of musl. Before, `build.tcl` built BusyBox with the C library of the runner, so the root of `vm-image-v1` has a static glibc. The download from busybox.net also failed in CI.
+BusyBox of the root comes from the package `busybox-static` of the same lock: a static program of musl. The root is read-only, so the guest cannot make the links of the applets at boot: `image.tcl` runs `busybox --list-full` on the runner of the architecture and makes each link. The time zone data comes from the package `tzdata` of the lock (ztcl#2315).
+
+The agent mounts cgroup2 at `/sys/fs/cgroup` and securityfs at `/sys/kernel/security`. With the options of the guest kernel for cgroup v2, the namespaces, seccomp, and Landlock (`kernel.fragment`, ztcl#1315), `thread::create -isolation process` runs in the guest. Before, `build.tcl` built BusyBox with the C library of the runner, so the root of `vm-image-v1` has a static glibc. The download from busybox.net also failed in CI.
 
 `tools-sources.tcl OUT` collects the source of each package for the release page: the `APKBUILD` of each origin at its commit of aports, and each file of its block `sha512sums`, from the distfiles mirror of Alpine or from aports, checked by its SHA-512. [vm-image-sources.md](vm-image-sources.md) has the rule of the sources and the licenses of a release.
 
