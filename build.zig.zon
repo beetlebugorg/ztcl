@@ -27,5 +27,9 @@
         "README.md",
         // The page side of the command dom (DomHost), for ztk.wasm (ztk#1404).
         "web/ztcl.mjs",
+        // The threads of the web build of ztk (ztk#2262): the worker of
+        // each thread, and the tool that packs ztcl-async.wasm.
+        "web/ztcl-thread-worker.mjs",
+        "tools/wasm/wasm-pack.zig",
     },
 }
