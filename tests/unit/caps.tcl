@@ -149,7 +149,7 @@ lappend out [lsort [interp eval $s {array names tcl_platform}]]} {{y1 y2} bar ba
 
 test {Tcl 9.1 takes no return code below -2147483648, and a recursion limit past 32 bits (#244)} {proc r c {return -code $c x}
 interp create m
-list [catch {r -2147483648}] [catch {r -2147483649} m] $m [catch {interp recursionlimit m 99999999999} m] $m [catch {r 2147483648}] [catch {r 4294967295}] [catch {r 4294967296} m] $m} {-2147483648 1 {bad completion code "-2147483649": must be ok, error, return, break, continue, or an integer} 1 {the recursion limit of this interpreter is 600} -2147483648 -1 1 {bad completion code "4294967296": must be ok, error, return, break, continue, or an integer}} -tcl 9.1 -allow interp
+list [catch {r -2147483648}] [catch {r -2147483649} m] $m [catch {interp recursionlimit m 99999999999} m] $m [catch {r 2147483648}] [catch {r 4294967295}] [catch {r 4294967296} m] $m} {-2147483648 1 {bad completion code "-2147483649": must be ok, error, return, break, continue, or an integer} 0 99999999999 -2147483648 -1 1 {bad completion code "4294967296": must be ok, error, return, break, continue, or an integer}} -tcl 9.1 -allow interp
 
 test {the error code of a bad completion code, and the 32-bit recursion limit of Tcl 8.6 (#244)} {proc r c {return -code $c x}
 interp create m
@@ -177,3 +177,16 @@ test {the usage of encoding names a subcommand (#244)} {encoding} -error {wrong 
 test {the empty path is in no file system (#244)} {list [catch {file separator ""} m o] $m [dict get $o -errorcode] [catch {file system ""} m] $m} {1 {unrecognised path} {TCL LOOKUP FILESYSTEM {}} 1 {unrecognised path}} -allow file
 test {alias target reads the namespace of the target/1} {c eval {namespace eval z {back}}} ::z -allow interp -setup {interp create c; interp alias {} cc c namespace current; c alias back cc}
 test {alias target reads the namespace of the target/2} {c eval {namespace eval z {variable v 0; back2 7}}} 7 -allow interp -setup {interp create c; interp alias {} cs c set v; c alias back2 cs}
+
+test {the recursion limit counts the levels of Tcl, 1000 by default, and a child gets the limit of its parent} {set c [interp create]
+set r [list [interp recursionlimit $c]]
+interp eval $c {interp recursionlimit {} 10; proc p {} {incr ::i; p}}
+foreach body {{catch p} {catch p m} {eval {catch p}}} {
+    interp eval $c {set i 0}
+    interp eval $c $body
+    lappend r [interp eval $c {set i}]
+}
+lappend r [interp eval [list $c [interp eval $c {interp create}]] {interp recursionlimit {}}]
+lappend r [interp eval $c {catch {eval {eval {interp recursionlimit {} 2}}} m; set m}]
+interp delete $c
+set r} {1000 10 9 9 10 {falling back due to new recursion limit}} -allow interp

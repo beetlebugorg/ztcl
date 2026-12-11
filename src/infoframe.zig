@@ -189,6 +189,25 @@ fn ruleOf(o: *const Cmd) Rule {
     return .never;
 }
 
+/// True when the script `s` counts as a level of the recursion limit:
+/// Tcl invokes the command that runs it, and does not put the script
+/// inline in the code of the command. A file level runs each command,
+/// as `TclEvalEx` of Tcl.
+pub fn countsLevel(it: *Interp, s: *Script) bool {
+    switch (s.origin) {
+        .plain, .file => return true,
+        .expr, .part => return false,
+        .slot => {},
+    }
+    const o = s.owner orelse return true;
+    if (s.inline_rule == 0) s.inline_rule = @backingInt(ruleOf(o));
+    const r: Rule = @fromBackingInt(@intCast(s.inline_rule));
+    if (r == .never) return true;
+    if (it.levels) |lv| if (lv.kind == .script) if (lv.script) |up| if (up.origin == .file) return true;
+    if (r == .always) return false;
+    return it.frame == &it.global or it.frame.ns != null;
+}
+
 /// True when the rule `r` puts a body into the code of the level `top`.
 fn inlined(r: Rule, top: ?*const Entry) bool {
     return switch (r) {
