@@ -42,6 +42,7 @@ These files are the plans, the task lists, the reviews, and the test results of 
 | [linux-tasks/](linux-tasks/README.md) | The tasks of `ztcl::linux`: desktop portals and D-Bus calls (#110). |
 | [cext.md](cext.md), [cext-tasks/](cext-tasks/README.md) | The result of the spikes of Tcl packages with C modules, the choice of path, and the tasks (#1). |
 | [libztcl.md](libztcl.md) | libztcl, the drop-in library for libtcl8.6: the build, the exports, the tests, and the test subjects (#246). |
+| [api-layers.md](api-layers.md) | The audit of the API layers of ztcl and ztk, the target design of comptime wrappers over one core, and the plan of the move (#2294). |
 | [roadmap.md](roadmap.md) | The old roadmap. The issues and the milestones on GitHub replace it. |
 | [release.md](release.md), [npm.md](npm.md) | The release process and the npm package. |
 

@@ -1,0 +1,216 @@
+# API layers
+
+This page audits each API layer of ztcl and ztk, and gives the target design and the plan of the move. The audit measured `origin/main` of ztcl at `c712b2bc` and of ztk at `8fb2c37b` on 2026-12-11.
+
+The rule of the target: the core has one implementation of each rule of the language. Each API layer is a thin, typed wrapper over the functions of the core. Zig comptime makes the wrappers from the typed signature of each core function. No layer evaluates a script to do the work of a function, converts a value to text and back, or has a second parser or a second channel layer.
+
+## The layers
+
+| Layer | Files | Lines | Users |
+|---|---|---:|---|
+| The C API of Tcl 8.6, 9.0, and 9.1 (libztcl, C packages) | `src/cext/` | 23,015 | `load` of C packages, libztcl, libztk, `_tkinter` |
+| The C API of ztcl | `src/capi.zig`, `src/api/ztcl.zig`, `tools/bindgen/` | 492 + 153 + 185 | `include/ztcl.h`, the Go and Rust packages |
+| The C API of `ztcl::speech` | `src/speech/capi.zig` | 259 | `bindings/c/ztcl/speech.h`, Go, Rust |
+| The native API of ztk | ztk `src/abi.zig`, `src/abi_fast.zig`, `bindings/c/abi/` (written by `tools/api-gen/`) | 528 + 256 + 30,537 | `ztk.h`, the Go and Rust packages |
+| The C API of Tk 8.6 (libztk) | ztk `src/libztk.zig`, `src/libztk_tk.zig` | 598 + 62 | `_tkinter`, Pillow |
+
+## Audit
+
+### The kinds of code
+
+Each line of a layer is one of three kinds:
+
+- **ABI glue.** This code must stay. It has the C layouts (`Tcl_Obj`, `Tcl_HashTable`, `Tcl_Token`, `mp_int`), the reference counts, the calls of the procs of a `Tcl_ObjType` or a `Tcl_ChannelType`, the slot tables and their types, `callconv(.c)`, the `int` or `Tcl_Size` width of each level, and the bridge of the WebAssembly path.
+- **Duplicated rules.** This code is a second implementation of a rule that the core has: numbers, booleans, indexes, list text, parsing, channels, encodings, regular expressions.
+- **Round trips.** This code builds the words of a Tcl command, or the text of a script, and runs it, where a core function can do the work with a direct call.
+
+### Measures
+
+The rows of `src/cext/` count each file in the kind of most of its lines. A file of the second or third kind also has some glue.
+
+| Layer | Glue | Duplicated rules | Round trips |
+|---|---:|---:|---:|
+| `src/cext/` (23,015 lines) | 8,435 lines: `abi`, `slots*`, `table`, `stubs`, `wasm_stubs`, `va`, `mem`, `dl`, `threads`, `hash`, `cext`, `app`, `cmds`, `zside`, `native`, and others | 7,963 lines: `parse` (2,118), `chan` (1,971), `tommath` (949), `strings` (897), `encoding` (575), `notify` (528), `fs` (505), `lists` (420) | 4,369 lines: `interps` (1,170), `vars` (710), `namespaces` (454), `regexp` (260), `errors`, `host` |
+| `src/cext/obj.zig` (1,635 lines) | the objects, the result, the dynamic strings | the rules of numbers, booleans, and indexes | none |
+| The C API of ztcl | the model and the exports | none | none |
+| The native API of ztk | 791 option calls to the option engine | none | 593 calls that build Tcl words, and 49 callbacks that are named Tcl commands |
+| libztk | the Tk records, the photo calls | none | 3 evaluations of script text |
+
+In `src/cext/`, 105 places build the words of a command or a script and evaluate them: 41 in `interps.zig`, 40 in `namespaces.zig`, 11 in `host.zig`, 8 in `vars.zig`, and 5 in other files.
+
+The C API of ztcl has no duplicated rule. Each function of it is written two times: one time in the model (`src/api/ztcl.zig`) and one time as an export (`src/capi.zig`). A comptime check (`src/capi.zig:457`) compares the two. The C API of `ztcl::speech` has no model: its header and its Go and Rust packages are hand-written.
+
+The native API of ztk has 1,412 exported C functions in 92 files of `bindings/c/abi/`. api-gen writes these files as Zig text. Of the 1,412, 593 build a list of Tcl words and run it through `Ui.run`, `Ui.runText`, `Ui.runWidget`, or `Ui.runWidgetText` (ztk `src/abi.zig:218-260`). `src/abi_fast.zig` has a typed path for 10 of them.
+
+### The 10 worst cases
+
+1. `src/cext/chan.zig:271-280` (`run`): each operation on a channel of ztcl, such as `read`, `puts`, or `fconfigure`, puts the words in a `Tcl_DString` and evaluates the text through `host.host.eval`. The rest of the file (1,971 lines) is a second generic channel layer beside `src/chan.zig`: buffers, line ends, three encodings, transform stacks, and handlers.
+2. `src/cext/parse.zig` (2,118 lines): a port of `tclParse.c` and `tclCompExpr.c` beside the parser of the core (`src/parse.zig`) and the expression parser (`src/expr.zig`). `scanNumber` repeats `value.parseInt` and `value.parseDouble`, and `findElement` repeats `value.parseList`. Line 990 runs a command substitution as script text (`host.evalText`).
+3. `src/cext/namespaces.zig:86`, `:160`, `:183`, and 37 more places: each namespace slot builds the words of `::namespace` and evaluates them. A lookup runs `namespace exists` first.
+4. `src/cext/interps.zig:280` and `:612`: a command trace and an execution trace of C are each a hidden Tcl command, `::tcl::cext::ctraceN` or `::tcl::cext::etraceN`. Lines 458, 720, and 1051 evaluate `::info` and `::interp` for the data of a command token and of the interp tree.
+5. `src/cext/vars.zig:89` and `:103`: `Tcl_UnsetVar` and `Tcl_UpVar` evaluate `::unset` and `::upvar`. Line 225 makes each variable trace of C a hidden command `::tcl::cext::traceN`.
+6. `src/cext/regexp.zig:83`: each regular expression slot evaluates `::regexp` with the options of the flags. A compile checks the pattern with `regexp -about`.
+7. `src/cext/obj.zig:575-640`: `Tcl_GetIntForIndex` has its own index parser (`parseIndex`, `signedPart`, `decodeIndex`) beside `index` of `src/listcmd.zig:33`. `parseBool` (`obj.zig:718`) repeats `boolWord` of `src/expr.zig:519`. ztcl#2294 has more cases.
+8. `src/cext/host.zig:586-618` and `:972-1020`: `Tcl_EvalObjv`, `Tcl_VarEval`, and `Tcl_EvalFile` join their words into script text. `Tcl_EvalObjv` keeps the values only when the host has `eval_words`. The `Host` record (`host.zig:110`) is a set of 12 calls, and 4 of them (`eval`, `eval_words`, `var_get`, `var_set`) give text or values to a script engine.
+9. ztk `bindings/c/abi/style.zig:52-57` and 592 more calls: a call such as `ztk_style_remove` builds the words `ztk::style remove ID` and runs them. The Zig API does the same: `Widget.op` (ztk `src/api/Widget.zig:43`) and `Widget.pack` (`:132`) build words for the `pack` command, and `pack.command` (ztk `src/pack.zig:305`) parses them again. Each callback is a Tcl command `::ztk::abi::cbN` (ztk `src/abi.zig:323`).
+10. ztk `src/libztk.zig:488-500`: `Tk_CreateWindow` makes the list `frame PATH`, converts it to text, and evaluates the text with `it.eval`. Lines 194 and 300 evaluate script text for `flush` and for `ZTK_SCRIPT`. The group `last` (line 590) has `Tcl_CreateCommand`, and `src/cext/cmds.zig:177` of ztcl has the same slot, so the copy of libztk does not run.
+
+## The target design
+
+### One declaration of each function
+
+The core declares each function one time: a plain `pub fn` with a typed Zig signature and no surface types. A function of a rule gets no `*Interp` when it does not use the interp. It gives a Zig error, and an error set of the core has one `message` function that gives the text and the error code of each error.
+
+```zig
+// src/listcmd.zig
+pub const IndexError = error{BadIndex};
+
+/// The place of the index word `word` in a sequence whose last place is
+/// `end`, by the rules of `level`.
+pub fn indexOf(word: []const u8, end: i64, level: Level) IndexError!i64 { ... }
+
+pub fn indexMessage(err: IndexError, word: []const u8) Message {
+    return .{ .code = "TCL VALUE INDEX", .text = ... };
+}
+```
+
+An API model lists the functions that a surface exports. An entry has the core function, the doc text, and the name on each surface. The doc text is a string of the entry, as the models of today have it (`src/api/ztcl.zig`, ztk `src/api/calls.zig`), because `@typeInfo` gives no doc comments.
+
+```zig
+// a file of the model
+pub const get_int_for_index = api.Fn(listcmd.indexOf, .{
+    .doc = "The place of an index word in a sequence.",
+    .tcl_c = "Tcl_GetIntForIndex", // a slot of the Tcl C API
+    .errors = listcmd.indexMessage,
+});
+```
+
+### The adapters
+
+An adapter is a comptime function. It reads the signature of the core function with `@typeInfo(@TypeOf(f)).@"fn"`, and it gives a new function with the types of one surface. There is one adapter for each surface:
+
+- `tclSlot(entry)`: a slot of the Tcl C API at the level of `-Dtcl-api`, with `callconv(.c)`.
+- `tclCommand(entry)`: a Tcl command: the parse of the arguments, the usage message, and the result.
+- `cApi(entry)`: an export of the C API of ztcl, such as `ztcl_eval`.
+- `ztkCall(entry)`: an export of the native API of ztk, such as `ztk_pack`.
+
+The type of each parameter selects its conversion:
+
+| Core type | Tcl C slot | C API of ztcl | Tcl command | Native API of ztk |
+|---|---|---|---|---|
+| `[]const u8` | `Tcl_Obj *` text, `const char *`, or a pointer and a `Tcl_Size`, by the letter of the slot | a pointer and a length | the text of the word | `const char *` |
+| `Value` | `Tcl_Obj *` | a value handle | the word | none |
+| a length or an index (`usize`, `i64`) | `int` at 8.6, `Tcl_Size` at 9.x (`abi.Size`) | `int64_t` | an integer word (core rule) | `int64_t` |
+| `bool` | `int` | `int` | a boolean word (core rule) | `bool` |
+| an enum | `int` | `int` | a word of the table, with unique prefixes (core rule of `Tcl_GetIndexFromObj`) | a C enum |
+| a struct of `?T` fields | none | a pointer to a struct | `-name value` pairs | a pointer to a struct |
+| `*Interp` | `Tcl_Interp *` | the handle | the interp of the command | `ztk_ui *` |
+| `*Widget` | `Tk_Window` | none | the path word | `ztk_widget` handle |
+| `Callback(E)` | a proc and its `ClientData` | a function and a context | a script | a function and a context |
+| a result `T` | a pointer `*T` and an `int` code, by the slot | a pointer and a status | the result | a pointer and a status |
+
+Errors go the same way on each surface. The adapter catches the Zig error and calls the `message` function of the entry with the arguments of the call. A Tcl slot sets the interp result and the error code and gives `TCL_ERROR`. A Tcl command gives the error of the interp. The C API of ztcl and the native API of ztk give the code of the error and keep the text for `ztcl_result` or `ztk_last_error`. `error.OutOfMemory` gives the out of memory path of each surface.
+
+### The checks at compile time
+
+`src/cext/abi.zig` has the check of today: `mismatches` compares the integer types of each Zig function of a slot with the signature letters of `slots*.zig`, and `requireSizes` stops a build of 9.0 or 9.1 on a difference. The adapter makes the C type of each parameter from the same letters, so the check moves into the adapter. A core type that has no conversion to the letter of the slot gives a `@compileError` with the name of the slot and the number of the argument. The check of `src/capi.zig:457` moves into `cApi` in the same way.
+
+### Compute units and traces
+
+A wrapper charges the compute units of the surface of today. A Tcl command charges at the dispatch of the interpreter. A call of the native API of ztk charges one compute unit, as `callWidget` does (ztk `src/abi.zig:225-232`). The core function charges its own work. When the interp has an execution trace or a command trace, the wrapper of the native API makes the words of the call for the trace and calls the trace hooks, as `runWidgetText` does today (ztk `src/abi.zig:231-240`). With no trace, the wrapper makes no words.
+
+### The WebAssembly path
+
+In the WebAssembly path, a C package runs in its own module, and its `Tcl_Obj` records are in the memory of that module. The bridge stays, and it becomes typed. The adapter makes an enum of the functions of the model that a package can call in ztcl, and the bridge has one call, `host.call(op, args)`, with the arguments as `Arg` records. ztcl dispatches the call with an `inline for` over the same enum. The native path uses the same enum and calls the core function directly, with no `Arg`. This call replaces `eval`, `eval_words`, `var_get`, `var_set`, and `interp_op` of `Host` (`src/cext/host.zig:110`) for each operation except `Tcl_Eval` itself.
+
+### Headers and bindings
+
+Comptime does not write files. The C headers of Tcl stay the copies of `packaging/libztcl/include/`, and the adapter checks the slots against their letters. The headers and the Go and Rust packages of the C API of ztcl and of the native API of ztk come from bindgen (ztcl#1924). A build step imports the model, walks it with `@typeInfo`, and writes the model as JSON (`zig-out/api/ztcl.json` today). bindgen renders its templates from that JSON. So the model is the one source of the exports, the headers, and the bindings. ztk's api-gen keeps only the step that writes the model of ztk. The 30,537 lines of `bindings/c/abi/` go: the exports come from `ztkCall` in an `inline for` over the model, with `@export`.
+
+### The cost
+
+- **Compile time.** The adapter makes one small function for each export: about 650 slots at one level, about 1,400 exports of ztk, and about 20 exports of ztcl. A build has one level, so the slots of the other levels are not compiled. Step 1 measures `zig build` and `zig build test-cext` before and after the change. A step that adds more than 5% to the time of a build stops for a review.
+- **Binary size.** The count of exported functions stays the same. The conversions are small and the shared parts are one function each. Step 1 measures the size of libztcl. A step that adds more than 2% stops for a review.
+- **Debugging.** A generic function has a long name in a backtrace. Each wrapper is exported with its C name, so a backtrace and a debugger show `Tcl_GetIntForIndex`. A step `zig build api-dump` writes the table of each surface: the name, the C signature, and the core function, so a person can read and search the wrappers. A compile error names the slot and the argument.
+
+### Worked example 1: `Tcl_GetIntForIndex`
+
+Today `src/cext/obj.zig:575-640` has its own parser of index words (`parseIndex`), and `src/listcmd.zig:33` has the parser of `lindex`. The two can give different results for the same word.
+
+In the target:
+
+1. `src/listcmd.zig` has `indexOf(word, end, level)` and `indexMessage`. The `index` function of the Tcl commands calls `indexOf`, and `it.fail` gives the message of `indexMessage`.
+2. The model has the entry `get_int_for_index`, with `.tcl_c = "Tcl_GetIntForIndex"`.
+3. `table.zig` puts `tclSlot(get_int_for_index)` in the slot. The adapter reads the letters `ioozZ` of `slots_9_1.zig:658`: an `int` result, the interp, the object, a `Tcl_Size` end, and a pointer to a `Tcl_Size`. It converts the object to its text, the end to `i64`, and the result of `indexOf` to the `Tcl_Size` of the pointer, with the bounds of Tcl 9 for an index outside the range of `Tcl_Size`. On `error.BadIndex`, it sets the result and the error code `TCL VALUE INDEX` and gives `TCL_ERROR`.
+4. The level 8.6 has no such slot, so the adapter is not compiled at 8.6.
+
+The tests of today stay: the test of `obj.zig:642` (the cases of `indexObj.test` of Tcl 9.1), the cext suite runner, and the suite.
+
+### Worked example 2: `pack` in ztk with no Tcl words
+
+Today `ztk_pack` builds the words `pack configure PATH -side left ...`, and `pack.command` (ztk `src/pack.zig:305`) parses them again.
+
+In the target:
+
+1. ztk `src/pack.zig` has `configure(w: *Widget, opts: types.Pack) Error!void`. `types.Pack` is the struct of `?T` fields of the options of today.
+2. The Tcl command `pack configure` is `tclCommand` over that function: the adapter parses the path word to `*Widget` and the `-side left` pairs to the fields of `types.Pack`, with the core rules of words and booleans.
+3. The model entry has `.f = pack.configure` in place of `.head = &.{ "pack", "configure" }`. `ztkCall` makes `ztk_pack(ui, h, opts)`: the handle goes to `*Widget` through `Ui.widget`, and the C struct goes to `types.Pack`.
+4. The Go and Rust methods stay the same, because the model gives the same JSON.
+
+The tests of today stay: tests/libztk, the parity check (`tools/api-parity.tcl`), the Tk suite, and the api-gen outputs, which must show no change of the headers.
+
+## The core functions to make reusable first
+
+Each item is a function that the core has today only inside a command, or only with an interp for its errors:
+
+- The rules of words: `index` (`src/listcmd.zig:33`), the booleans (`src/expr.zig:519`), the numbers, and the list and dict text forms. They become functions with no interp and a `message` function.
+- The parser: `src/parse.zig` and `src/expr.zig` keep the byte range of each word, each part, and each node, so the cext layer can make the `Tcl_Token` array of Tcl from them.
+- The channels: `src/chan.zig` gets a driver interface, so a `Tcl_ChannelType` of a package is a driver of the core layer. The core layer gets typed read, write, and configure functions for a channel.
+- The namespaces and the interp tree: typed functions for the work of the `namespace` and `interp` commands: create, delete, find, export, import, ensembles, children, aliases, and hidden commands.
+- The variables: unset and upvar as functions, and variable traces with a native callback.
+- The traces: command traces and execution traces with a native callback (`trace.addExecHook` has a part of this).
+- A command value with a native target and no name in a namespace, for the callbacks of ztk and the traces of C.
+- The regular expressions: compile and match as functions of the engine.
+- The event loop: an event source interface in `src/event.zig` for `Tcl_CreateEventSource` and for the loop of ztk.
+- In ztk: typed functions for `pack`, `grid`, `place`, `wm`, `winfo`, `focus`, `clipboard`, `bind`, `event`, and `ztk::style`, which the Tcl commands then call.
+
+## The safety net
+
+Each step keeps all counts. These checks run before each merge:
+
+- `zig build test`, `zig build test-cext`, and `tests/cext`.
+- `tools/cext/check.tcl` and `tools/cext/wasm-check.tcl` against tclsh.
+- The cext suite runner on the Tcl 9.1 suite: no file loses a pass.
+- The Tcl suite: 20,905 for the 37 core files and 38,827 for all 152 files.
+- In ztk: tests/libztk, the Tk suite counts, `tools/api-parity.tcl`, and `zig build bindings` with no change of the headers and the Go and Rust files.
+- `zig build bindgen-check` in ztcl.
+
+## The plan
+
+Each step is one PR that keeps all counts. The steps are in the order of their value. Estimates are in hours.
+
+| Step | Repo | Issue | Estimate | Change |
+|---:|---|---|---:|---|
+| 1 | ztcl | ztcl#2294 | 6 | The adapter for the Tcl C slots of 8.6, 9.0, and 9.1. The rules of indexes, booleans, numbers, and list text in the core. The copies of `obj.zig` go. |
+| 2 | ztk | [ztk#2245](https://github.com/beetlebugorg/ztk/issues/2245) | 3 | libztk: `Tk_CreateWindow` through `widget.make`. `ZTK_SCRIPT` and `flush` with no script text. The group `last` goes. |
+| 3 | ztcl | ztcl#2296 | 6 | The typed bridge `host.call(op, args)` for the native and the WebAssembly paths. Variable get, set, unset, and upvar on it. |
+| 4 | ztcl | ztcl#2297 | 5 | The channels of ztcl in `chan.zig` through the core channel functions, with no script for each operation. |
+| 5 | ztk | [ztk#2246](https://github.com/beetlebugorg/ztk/issues/2246) | 8 | The adapter `ztkCall` and typed functions for `pack`, `grid`, and `place`. The Tcl commands and the native API call them. |
+| 6 | ztcl | ztcl#2298 | 6 | A command value with a native target. The variable, command, and execution traces of C on it, with no hidden `::tcl::cext::*` commands. |
+| 7 | ztk | [ztk#2247](https://github.com/beetlebugorg/ztk/issues/2247) | 6 | The callbacks of the native API on the command value of step 6, with no `::ztk::abi::cbN` commands. |
+| 8 | ztcl | ztcl#2299 | 5 | The namespace slots on typed core functions. |
+| 9 | ztcl | ztcl#2300 | 6 | The interp tree and the command tokens on the typed bridge. |
+| 10 | ztcl | ztcl#2301 | 6 | The adapter `tclCommand`: the parse of arguments from a typed function. `ztcl::speech` first. |
+| 11 | ztcl | ztcl#2302 | 8 | The model of the C API of ztcl and of `ztcl::speech` from typed functions with `cApi`, bindgen on it, and `zig build api-dump`. |
+| 12 | ztk | [ztk#2248](https://github.com/beetlebugorg/ztk/issues/2248) | 8 | The exports of the native API of ztk from the model with `ztkCall` and `@export`. `bindings/c/abi/` goes, and api-gen keeps only the model. |
+| 13 | ztcl | ztcl#2303 | 4 | The encoding slots of 8.6 on `enc.zig`, as `convert9.zig` does at 9.x. The encodings of a package go in `encoding names`. |
+| 14 | ztcl | ztcl#2304 | 4 | The regular expression slots on the functions of the engine. |
+| 15 | ztcl | ztcl#2305 | 10 | `Tcl_ParseCommand` and the parse slots of words from the core parser with byte ranges. |
+| 16 | ztcl | ztcl#2306 | 8 | `Tcl_ParseExpr` from the tree of `expr.zig`. `scanNumber` and `findElement` go. |
+| 17 | ztcl | ztcl#2307 | 12 | The channel types of a package as drivers of `src/chan.zig`. The second generic channel layer goes. |
+| 18 | ztcl | ztcl#2308 | 5 | An event source interface in `src/event.zig`. `notify.zig` on it. |
+| 19 | ztk | [ztk#2249](https://github.com/beetlebugorg/ztk/issues/2249) | 8 | Typed functions for `wm`, `winfo`, `focus`, and `clipboard`. |
+| 20 | ztk | [ztk#2250](https://github.com/beetlebugorg/ztk/issues/2250) | 10 | Typed functions for `bind`, `event`, `ztk::style`, and the other calls. `Ui.run`, `Ui.runText`, and `abi_fast.zig` go. |
+| 21 | ztk | [ztk#2251](https://github.com/beetlebugorg/ztk/issues/2251) | 4 | The loop of ztk as an event source of step 18. |
+
+The total is 138 hours.
