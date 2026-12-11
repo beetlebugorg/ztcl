@@ -494,10 +494,17 @@ pub fn ztcl_cext_dispatch(id: u32, argc: usize) callconv(.c) i32 {
     pushFrame();
     const code = if (c.nre) |nre| runNR(ip, nre(c.cd, ip, @intCast(argc), objv.ptr)) else c.proc.?(c.cd, ip, @intCast(argc), objv.ptr);
     popFrame();
-    if (code == 1 or code == 2) @import("errors.zig").giveError(ip, code);
+    // Tcl runs the marked async handlers after a command; the handlers
+    // can change the result and the code.
+    const code2 = if (async_invoke) |f| f(ip, code) else code;
+    if (code2 == 1 or code2 == 2) @import("errors.zig").giveError(ip, code2);
     reply = argOf(result(ip));
-    return code;
+    return code2;
 }
+
+/// `Tcl_AsyncInvoke` of `threads.zig`, set by the first
+/// `Tcl_AsyncCreate`, so a build with no async handler does not call it.
+pub var async_invoke: ?*const fn (?*anyopaque, c_int) callconv(.c) c_int = null;
 
 /// Sets the `tcl_precision` of the text of doubles. ztcl gives its value
 /// before a command of the package when it changes.
