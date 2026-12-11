@@ -5650,6 +5650,32 @@ test "a link to a variable of a deleted namespace or array fails a write, as in 
     try std.testing.expectEqualStrings("1 {can't set \"foo\": upvar refers to variable in deleted namespace} {1 {can't set \"y\": upvar refers to element in deleted array}} y 1", try it.str(got));
 }
 
+test "a map of info that keeps exists keeps the inline forms (ztcl#2316)" {
+    var it: tcl.Interp = undefined;
+    try it.init(std.testing.allocator);
+    defer it.deinit();
+    // ztk points `info loaded` at a proc of its own this way.
+    var got = try it.eval(
+        \\proc ::myLoaded args { return MINE }
+        \\set m [namespace ensemble configure ::info -map]
+        \\dict set m loaded ::myLoaded
+        \\namespace ensemble configure ::info -map $m
+        \\proc f {} { set n 0; for {set i 0} {$i < 3} {incr i} { incr n }; list $n [info exists n] [info exists zz] [info loaded] }
+        \\f
+    );
+    try std.testing.expectEqualStrings("3 1 0 MINE", try it.str(got));
+    try std.testing.expect(it.safe_epoch == it.epoch);
+    // A map that sends exists elsewhere runs the general command.
+    got = try it.eval(
+        \\proc ::myExists args { return HIT }
+        \\dict set m exists ::myExists
+        \\namespace ensemble configure ::info -map $m
+        \\f
+    );
+    try std.testing.expectEqualStrings("3 HIT HIT MINE", try it.str(got));
+    try std.testing.expect(it.safe_epoch != it.epoch);
+}
+
 test "a renamed ::tcl::info::exists runs for `info exists` in a proc, as in Tcl" {
     var it: tcl.Interp = undefined;
     try it.init(std.testing.allocator);

@@ -292,7 +292,15 @@ fn baseSafe(it: *Interp) bool {
     inline for (inline_names) |name| {
         const c = it.commands.get(name);
         const original = c != null and c.?.impl == .native and c.?.impl.native == comptime cmds.coreFn(name).?;
-        if (!original) return false;
+        if (!original) {
+            // The one inline form of `info` is `info exists`. A change of
+            // the map of the ensemble `info` that keeps its `exists`, such
+            // as the `loaded` of ztk, keeps each inline form. Else each
+            // loop of the program ran on the general path, and a precise
+            // build then reached no collection in a loop (ztcl#2316).
+            if (comptime !std.mem.eql(u8, name, "info")) return false;
+            if (c == null or !@import("ns.zig").keepsInfoExists(it, c.?)) return false;
+        }
     }
     return true;
 }

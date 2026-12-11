@@ -183,6 +183,18 @@ pub fn make(it: *Interp) Error!void {
     for (taken.items) |t| try replacedTarget(it, t);
 }
 
+/// True when `c` is the command that `make` made for the words `words`,
+/// and the base command of its first word is the native `base`.
+pub fn isOriginalSub(it: *const Interp, c: *const interp.Command, words: []const []const u8, base: interp.NativeFn) bool {
+    if (c.impl != .native or c.impl.native != &subCall) return false;
+    const t: *const Target = @ptrCast(@alignCast(c.ctx.?));
+    if (t.words.len != words.len) return false;
+    for (t.words, words) |x, y| if (!std.mem.eql(u8, x, y)) return false;
+    const i = baseIndex(words[0]) orelse return false;
+    const f = it.ens_base[i] orelse return false;
+    return f == base and !it.ens_hidden[i];
+}
+
 /// A command of a map: runs the native command of its base with its
 /// words and the arguments. The call site of the bytecode goes with
 /// other words, so the native command gets none.

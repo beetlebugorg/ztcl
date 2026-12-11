@@ -102,6 +102,26 @@ const Ensemble = struct {
     unknown: ?Value = null,
 };
 
+/// True when `c` is an ensemble whose `exists` runs the original
+/// `info exists`: no -parameters, no -subcommands, and a map with the
+/// word `exists` to `::tcl::info::exists`, the command of the map of
+/// `builtinens.zig`. The guard of the bytecode keeps the inline form of
+/// `info exists` for such an ensemble (`vm.baseSafe`).
+pub fn keepsInfoExists(it: *Interp, c: *const interp.Command) bool {
+    if (c.impl != .native or c.impl.native != &ensembleCall) return false;
+    const e: *const Ensemble = @ptrCast(@alignCast(c.ctx.?));
+    if (e.params.len != 0 or e.subs != null) return false;
+    var k: usize = 0;
+    const target = while (k + 1 < e.map.len) : (k += 2) {
+        const key = it.str(e.map[k]) catch return false;
+        if (eql(key, "exists")) break e.map[k + 1];
+    } else return false;
+    const words = it.list(target) catch return false;
+    if (words.len != 1 or !eql(it.str(words[0]) catch return false, "::tcl::info::exists")) return false;
+    const sub = it.commands.get("tcl::info::exists") orelse return false;
+    return builtinens.isOriginalSub(it, sub, &.{ "info", "exists" }, cmds.coreFn("info").?);
+}
+
 fn ensembleOf(it: *Interp, name: []const u8) ?*Ensemble {
     const c = it.findCommand(name) orelse return null;
     if (c.impl != .native or c.impl.native != &ensembleCall) return null;
