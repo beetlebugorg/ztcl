@@ -672,6 +672,11 @@ fn newSocket(v6: bool) SockResult {
 
 /// A listening socket on an address. Port 0 selects a free port. The
 /// caller checks the address against the network policy first.
+/// Options of `socket -server` of Tcl 9.1 for the next `listenAt` of this
+/// thread: `-reuseport` (TIP 456) and `-backlog`. `cmdSocket` sets them.
+pub threadlocal var listen_reuseport: bool = false;
+pub threadlocal var listen_backlog: u31 = 128;
+
 pub fn listenAt(addr: Addr, reuse: bool) SockResult {
     if (comptime is_free) return .{ .err = .{ .name = "ENOSYS", .text = "function not implemented" } };
     if (comptime is_win) return win.listenAt(addr, reuse);
@@ -684,9 +689,15 @@ pub fn listenAt(addr: Addr, reuse: bool) SockResult {
         const one: u32 = 1;
         _ = os.setsockopt(fd, os.SOL.SOCKET, os.SO.REUSEADDR, std.mem.asBytes(&one), 4);
     }
+    if (comptime @hasDecl(os.SO, "REUSEPORT")) {
+        if (listen_reuseport) {
+            const one: u32 = 1;
+            _ = os.setsockopt(fd, os.SOL.SOCKET, os.SO.REUSEPORT, std.mem.asBytes(&one), 4);
+        }
+    }
     const sa, const len = toSock(addr);
     var rc = os.bind(fd, &sa.any, len);
-    if (os.errno(rc) == .SUCCESS) rc = os.listen(fd, 128);
+    if (os.errno(rc) == .SUCCESS) rc = os.listen(fd, listen_backlog);
     if (os.errno(rc) != .SUCCESS) {
         close(fd);
         return .{ .err = failOf(os.errno(rc)) };

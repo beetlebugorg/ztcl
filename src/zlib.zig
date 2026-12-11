@@ -38,8 +38,13 @@ const usage = "zlib option data ?...?";
 const subs = [_][]const u8{ "adler32", "compress", "crc32", "decompress", "deflate", "gunzip", "gzip", "inflate", "push", "stream" };
 
 pub fn cmdZlib(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
-    if (argv.len < 2) return it.wrongArgs("zlib command arg ?...?");
-    const name = try it.str(argv[1]);
+    if (argv.len < 2) return if (it.tcl9()) it.wrongArgs("zlib subcommand ?arg ...?") else it.wrongArgs("zlib command arg ?...?");
+    var name = try it.str(argv[1]);
+    // Tcl 9.1 makes `zlib` an ensemble: a unique prefix of a name works.
+    if (it.tcl9()) {
+        const Sub = enum { adler32, compress, crc32, decompress, deflate, gunzip, gzip, inflate, push, stream };
+        name = @tagName(try @import("tcl9.zig").pick(it, Sub, name, .{ .code = "TCL LOOKUP SUBCOMMAND" }));
+    }
     const sub = for (subs) |s| {
         if (std.mem.eql(u8, s, name)) break s;
     } else return it.failCode("TCL LOOKUP INDEX command", "bad command \"{s}\": must be adler32, compress, crc32, decompress, deflate, gunzip, gzip, inflate, push, or stream", .{name});
@@ -372,7 +377,7 @@ fn unpack(it: *Interp, data: []const u8, size: ?usize, more: ?*More) Error!Unpac
                     }
                     return it.failCode(data_code, "invalid compressed data", .{});
                 },
-                error.BadData => return it.failCode(data_code, "invalid compressed data", .{}),
+                error.BadData => return it.failCode(data_code, "{s}", .{if (it.tcl9()) inflate.msg else "invalid compressed data"}),
             }
         };
         return .{ .bytes = buf[0..r[0]], .used = r[1] };
@@ -734,11 +739,15 @@ pub fn feed(it: *Interp, s: *Stream, flush: Flush, payload: []const u8) Error!vo
 /// Input that ends inside the data gives the part that decodes, with no
 /// error. Each other error goes up at once, a limit or memory error too.
 /// A data error says "data error", as in Tcl.
+/// True while a channel pumps: the error of the zlib stream goes up with
+/// the message of zlib (Tcl 9.1, ZlibTransformInput).
+threadlocal var chan_mode: bool = false;
+
 pub fn pump(it: *Interp, s: *Stream) Error!void {
     if (s.done or s.compressing() or s.input.items.len == s.seen) return;
     var more: More = .{};
     const r = decodeStream(it, s, &more) catch |e| {
-        if (e == error.TclError and it.error_code == .str and std.mem.eql(u8, it.error_code.str, data_code))
+        if (e == error.TclError and !chan_mode and it.error_code == .str and std.mem.eql(u8, it.error_code.str, data_code))
             it.result = .{ .str = "data error" };
         return e;
     };
@@ -787,6 +796,8 @@ pub const Push = struct {
                 try feed(it, s, .none, data.?);
             } else if (!s.done) {
                 try feed(it, s, .none, data.?);
+                chan_mode = true;
+                defer chan_mode = false;
                 try pump(it, s);
             }
             return take(it, s);
@@ -796,6 +807,8 @@ pub const Push = struct {
             return take(it, &z.wr);
         }
         if (is(u8, method, "drain")) {
+            chan_mode = true;
+            defer chan_mode = false;
             try pump(it, &z.rd);
             return take(it, &z.rd);
         }

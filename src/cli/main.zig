@@ -1994,6 +1994,8 @@ pub fn runHost(h: *const Host, setup: ?*const fn (*tcl.Interp) anyerror!void) !v
             defer it.leaveHost();
             const level = try it.enterFileLevel(script);
             defer it.leaveLevel(level);
+            // evalCmd is no evalTop: set the number form of the release here.
+            tcl.value.octal_zero = !it.tcl9();
             for (script.cmds) |*c| {
                 _ = it.evalCmd(c) catch |e| {
                     if (e == error.TclReturn) break;

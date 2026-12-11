@@ -89,6 +89,21 @@ fn collect(ctx: ?*anyopaque, bytes: []const u8) void {
     list.appendSlice(std.testing.allocator, bytes) catch {};
 }
 
+test "tcl::process of Tcl 9.1: list, status, purge, autopurge" {
+    if (!tcl.proc.supported or @import("builtin").os.tag == .windows) return error.SkipZigTest;
+    var it: tcl.Interp = undefined;
+    try it.init(std.testing.allocator);
+    defer it.deinit();
+    try it.allow(@backingInt(tcl.interp.Capability.exec) | @backingInt(tcl.interp.Capability.channels));
+    try it.setTclVersion(.v8_6);
+    try std.testing.expectEqualStrings("0", try it.str(try it.eval("llength [info commands tcl::process]")));
+    try it.setTclVersion(.v9_1);
+    try std.testing.expectEqualStrings("1 {}", try it.str(try it.eval("list [tcl::process autopurge] [tcl::process list]")));
+    try std.testing.expectEqualStrings("0 1 {}", try it.str(try it.eval("tcl::process autopurge 0; set pid [exec /bin/sh -c {exit 0} &]; set s [lindex [tcl::process status -wait $pid] 1]; set l [llength [tcl::process list]]; tcl::process purge; list $s $l [tcl::process list]")));
+    try std.testing.expectEqualStrings("1", try it.str(try it.eval("set pid [exec /bin/sh -c {exit 3} &]; string match {1 {child process exited abnormally} {CHILDSTATUS * 3}} [lindex [tcl::process status -wait $pid] 1]")));
+    try std.testing.expectEqualStrings("{wrong # args: should be \"tcl::process subcommand ?arg ...?\"}", try it.str(try it.eval("list [catch {tcl::process} m; set m]")));
+}
+
 test "exec -ignorestderr: the error output of the program goes where puts stderr writes" {
     if (!tcl.proc.supported or @import("builtin").os.tag == .windows) return error.SkipZigTest;
     var out: std.ArrayList(u8) = .empty;
@@ -1581,6 +1596,25 @@ test "the Windows jail gives an error for each escape" {
     _ = WinFs.DeleteFileW((try WinFs.w(a, long_name)).ptr);
     _ = WinFs.RemoveDirectoryW((try WinFs.w(a, try at(a, root, "sub"))).ptr);
     _ = WinFs.DeleteFileW((try WinFs.w(a, try at(a, base, "secret"))).ptr);
+}
+
+test "timer of Tcl 9.1: in, idle, cancel, info, sleep, and the errors" {
+    var it: tcl.Interp = undefined;
+    try it.init(std.testing.allocator);
+    defer it.deinit();
+    const cap = tcl.interp.Capability;
+    try it.allow(@backingInt(cap.event) | @backingInt(cap.interp));
+    testkit.clock = 0;
+    testkit.fakeEvents(&it);
+    try it.setTclVersion(.v8_6);
+    try std.testing.expectEqualStrings("1", try it.str(try it.eval("catch {timer in 1 ms x}")));
+    try it.setTclVersion(.v9_1);
+    try std.testing.expectEqualStrings("b a", try it.str(try it.eval("timer in 20 ms {set done 1}; timer in 2 ms {lappend l a}; timer in 1 ms {lappend l b}; vwait done; set l")));
+    try std.testing.expectEqualStrings("1 {event \"nope\" doesn't exist}", try it.str(try it.eval("list [catch {timer info nope} m] $m")));
+    try std.testing.expectEqualStrings("{x idle} 1 {}", try it.str(try it.eval("set id [timer idle x]; set i [timer info $id]; timer cancel $id; list $i [catch {timer cancel} m] [timer info]")));
+    try std.testing.expectEqualStrings("{wrong # args: should be \"timer cancel id|script\"} {bad unit \"bla\": must be us, microseconds, milliseconds, ms, s, or seconds} {unknown or ambiguous subcommand \"x\": must be at, cancel, idle, in, info, or sleep}", try it.str(try it.eval("list [catch {timer cancel} a; set a] [catch {timer in 0 bla x} b; set b] [catch {timer x} c; set c]")));
+    try std.testing.expectEqualStrings("monotonic", try it.str(try it.eval("lindex [timer info [timer in 1 s x]] 1")));
+    try std.testing.expectEqualStrings("0", try it.str(try it.eval("timer sleep for 3; update; timer sleep for 1 us; llength [list]")));
 }
 
 test "the event loop runs timers and idle scripts in order" {

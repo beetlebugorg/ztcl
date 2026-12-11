@@ -2427,7 +2427,23 @@ pub const Interp = struct {
     }
 
     pub fn wrongArgs(it: *Interp, comptime usage: []const u8) Error {
+        // Tcl 9.1 names the argument `channel`, Tcl 8.6 `channelId`.
+        if (comptime std.mem.indexOf(u8, usage, "channelId") != null) {
+            if (it.tcl9()) return it.failCode("TCL WRONGARGS", "wrong # args: should be \"" ++ comptime channelWord(usage) ++ "\"", .{});
+        }
         return it.failCode("TCL WRONGARGS", "wrong # args: should be \"" ++ usage ++ "\"", .{});
+    }
+
+    fn channelWord(comptime usage: []const u8) []const u8 {
+        comptime {
+            var out: []const u8 = "";
+            var rest: []const u8 = usage;
+            while (std.mem.indexOf(u8, rest, "channelId")) |k| {
+                out = out ++ rest[0..k] ++ "channel";
+                rest = rest[k + "channelId".len ..];
+            }
+            return out ++ rest;
+        }
     }
 
     /// The string form of `v`. A string needs no call: the readers of

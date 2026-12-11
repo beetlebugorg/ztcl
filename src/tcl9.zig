@@ -122,6 +122,32 @@ const commands = [_]Entry{
 /// the other release. A command that a script made with the same name
 /// stays.
 pub fn apply(it: *Interp) std.mem.Allocator.Error!void {
+    // `tcl::process` goes with `exec`.
+    if (comptime @import("builtin").os.tag != .windows) {
+        if (it.commands.get("exec") != null or it.commands.get("tcl::process") != null) {
+            const have = it.commands.get("tcl::process");
+            if (it.tcl9()) {
+                if (have == null) try it.register("tcl::process", @import("proc.zig").cmdProcess);
+            } else if (have) |h| {
+                if (h.impl == .native and h.impl.native == @import("proc.zig").cmdProcess) {
+                    _ = it.commands.remove("tcl::process");
+                    it.epoch += 1;
+                }
+            }
+        }
+    }
+    // `timer` goes with `after`: it needs the capability `event`.
+    if (it.commands.get("after") != null or it.commands.get("timer") != null) {
+        const have = it.commands.get("timer");
+        if (it.tcl9()) {
+            if (have == null) try it.register("timer", @import("event.zig").cmdTimer);
+        } else if (have) |h| {
+            if (h.impl == .native and h.impl.native == @import("event.zig").cmdTimer) {
+                _ = it.commands.remove("timer");
+                it.epoch += 1;
+            }
+        }
+    }
     for (commands) |c| {
         const have = it.commands.get(c.name);
         if (it.tcl9()) {
