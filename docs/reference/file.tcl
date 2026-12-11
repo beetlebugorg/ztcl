@@ -554,7 +554,9 @@ command file {
 
             On Linux and macOS:
 
-            `-permissions` is the mode in octal with a leading 0, such as `00644`; a folder keeps its type bit, as in Tcl: `040755`. A new value is an integer, nine characters such as `rw-r-----`, or changes such as `u+x,go-w`. An integer with a leading 0 is octal, as in Tcl 8.6, and another integer is the mode itself: `0o644`, `0x1a4`, and `420` are all 0644. `-owner` and `-group` are names from `/etc/passwd` and `/etc/group` of the host, in host mode and in the root folder, as in Tcl. A user or a group with no line there is its number. In the root folder a change of a symbolic link is an error. On Windows the options are the flags and the names of the paragraph above, so the examples of this page run on Linux and macOS.
+            `-permissions` is the mode in octal with a leading 0, such as `00644`; a folder keeps its type bit, as in Tcl: `040755`. A new value is an integer, nine characters such as `rw-r-----`, or changes such as `u+x,go-w`. An integer with a leading 0 is octal, as in Tcl 8.6, and another integer is the mode itself: `0o644`, `0x1a4`, and `420` are all 0644. `-owner` and `-group` are names from `/etc/passwd` and `/etc/group` of the host on Linux, and from Directory Services on macOS, in host mode and in the root folder, as in Tcl. A user or a group with no name is its number.
+
+            On macOS the options of tclsh there follow: `-readonly` (the flag UF_IMMUTABLE), `-creator` and `-type` (the codes of 4 bytes of the Finder: a shorter value ends with zero bytes, and a longer one is an error, `expected Macintosh OS type but got "TEXT": `), `-hidden` (the flag UF_HIDDEN and the invisible bit of the Finder), and `-rsrclength` (the size of the resource fork, which a change can only set to 0). A folder has `-readonly` and `-hidden` only, and the others are an error for it: `invalid attribute: is a directory`. `file copy` keeps the type, the creator, `-hidden`, and the resource fork, and the root folder opens the fork of a file as `NAME/..namedfork/rsrc`. A bad option is an error that lists the options of the host. In the root folder a change of a symbolic link is an error. On Windows the options are the flags and the names of the paragraph above, so the examples of this page run on Linux and macOS.
         }
         returns {The list of the attributes, the value of one, or an empty string.}
         see {{file stat}}
@@ -574,10 +576,6 @@ command file {
             list mode [file attributes n.txt -permissions]
         } {mode 00740}
         error {file attributes nope.txt} {could not read "nope.txt": no such file or directory} {POSIX ENOENT {no such file or directory}}
-        error {
-            set f [open n.txt w]; close $f
-            file attributes n.txt -bogus
-        } {bad option "-bogus": must be -group, -owner, or -permissions} {TCL LOOKUP INDEX option -bogus}
         error {
             set f [open n.txt w]; close $f
             file attributes n.txt -permissions zz
