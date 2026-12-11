@@ -409,6 +409,12 @@ fn find(it: *Interp, v: Value) Error!*Channel {
     return it.chans.table.get(name) orelse it.failCode(try std.fmt.allocPrint(it.alloc(), "TCL LOOKUP CHANNEL {s}", .{name}), "can not find channel named \"{s}\"", .{name});
 }
 
+/// ENOTCONN with the text of the release: Tcl 9.1 says "transport
+/// endpoint is not connected".
+fn notConn(it: *Interp) sys.Fail {
+    return .{ .name = "ENOTCONN", .text = if (it.tcl9()) "transport endpoint is not connected" else "socket is not connected" };
+}
+
 fn sysError(it: *Interp, f: sys.Fail, what: []const u8) Error {
     const code = try std.fmt.allocPrint(it.alloc(), "POSIX {s} {{{s}}}", .{ f.name, f.text });
     return it.failCode(code, "{s}{s}", .{ what, f.text });
@@ -496,7 +502,7 @@ fn flushOut(it: *Interp, c: *Channel) Error!void {
     }
     if (c.fail != null) {
         c.wbuf.clearRetainingCapacity();
-        return sysError(it, .{ .name = "ENOTCONN", .text = "socket is not connected" }, try std.fmt.allocPrint(it.alloc(), "error writing \"{s}\": ", .{c.name}));
+        return sysError(it, notConn(it), try std.fmt.allocPrint(it.alloc(), "error writing \"{s}\": ", .{c.name}));
     }
     if (c.filter) |f| {
         f.write(f, it, outFd(c), c.wbuf.items) catch |e| {
@@ -555,7 +561,7 @@ fn fillMore(it: *Interp, c: *Channel) Error!Fill {
     }
     settle(it, c);
     if (c.connecting) return .again;
-    if (c.fail != null) return sysError(it, .{ .name = "ENOTCONN", .text = "socket is not connected" }, try std.fmt.allocPrint(it.alloc(), "error reading \"{s}\": ", .{c.name}));
+    if (c.fail != null) return sysError(it, notConn(it), try std.fmt.allocPrint(it.alloc(), "error reading \"{s}\": ", .{c.name}));
     try c.rbuf.ensureUnusedCapacity(it.alloc(), 16384);
     const room = c.rbuf.unusedCapacitySlice();
     if (comptime pty_windows) if (c.pty) pty_mod.beforeRead(it, c);
@@ -915,13 +921,34 @@ fn parseMode(it: *Interp, text: []const u8) Error!struct { flags: sys.OpenFlags,
     var r = false;
     var w = false;
     var ap = false;
-    if (text.len > 0 and std.ascii.isUpper(text[0])) {
+    if ((text.len > 0 and std.ascii.isUpper(text[0])) or (text.len == 0 and it.tcl9())) {
+        // Tcl 9.1 refuses a mode that two words give or that repeats
+        // (tclIOCmd.c, ParseOpenModeList).
+        var seen: [8][]const u8 = undefined;
+        var seen_n: usize = 0;
         const words = it.list(.{ .str = text }) catch |e| {
             if (e == error.TclError) it.startContext("\n    while processing open access modes \"{s}\"", .{text});
             return e;
         };
         for (words) |v| {
             const m = try it.str(v);
+            if (it.tcl9()) {
+                const access = eql(m, "RDONLY") or eql(m, "WRONLY") or eql(m, "RDWR");
+                if (access and (r or w)) {
+                    const e = it.failCode("TCL OPENMODE INVALID", "invalid access mode \"{s}\": modes RDONLY, RDWR, and WRONLY cannot be combined", .{m});
+                    it.startContext("\n    while processing open access modes \"{s}\"", .{text});
+                    return e;
+                }
+                for (seen[0..seen_n]) |p| if (eql(p, m)) {
+                    const e = it.failCode("TCL OPENMODE INVALID", "access mode \"{s}\" repeated", .{m});
+                    it.startContext("\n    while processing open access modes \"{s}\"", .{text});
+                    return e;
+                };
+                if (seen_n < seen.len) {
+                    seen[seen_n] = m;
+                    seen_n += 1;
+                }
+            }
             if (eql(m, "RDONLY")) {
                 r = true;
             } else if (eql(m, "WRONLY")) {
@@ -942,10 +969,10 @@ fn parseMode(it: *Interp, text: []const u8) Error!struct { flags: sys.OpenFlags,
                 bin = true;
             } else if (!eql(m, "NOCTTY") and !eql(m, "NONBLOCK")) {
                 if (!it.tcl9()) return it.failCode("TCL LOOKUP INDEX flag", "invalid access mode \"{s}\": must be RDONLY, WRONLY, RDWR, APPEND, BINARY, CREAT, EXCL, NOCTTY, NONBLOCK, or TRUNC", .{m});
-                return it.failCode("TCL LOOKUP INDEX flag", "invalid access mode \"{s}\": must be APPEND, BINARY, CREAT, EXCL, NOCTTY, NONBLOCK, RDONLY, RDWR, TRUNC, or WRONLY", .{m});
+                return it.failCode("TCL OPENMODE INVALID", "invalid access mode \"{s}\": must be APPEND, BINARY, CREAT, EXCL, NOCTTY, NONBLOCK, RDONLY, RDWR, TRUNC, or WRONLY", .{m});
             }
         }
-        if (!r and !w) return it.fail("access mode must include either RDONLY, WRONLY, or RDWR", .{});
+        if (!r and !w) return if (it.tcl9()) it.fail("access mode must include either RDONLY, RDWR, or WRONLY", .{}) else it.fail("access mode must include either RDONLY, WRONLY, or RDWR", .{});
     } else {
         var body = text;
         if (std.mem.indexOfScalar(u8, body, 'b')) |k| {
@@ -1331,7 +1358,7 @@ pub fn serve(cur: *Interp, it: *Interp, name: []const u8, can_read: bool, can_wr
     if (can_write and c.wbuf.items.len > 0 and !c.blocking) {
         flushOut(it, c) catch {
             // A write after a failed connect: the error of the write.
-            if (c.fail != null) c.late = .{ .name = "ENOTCONN", .text = "socket is not connected" };
+            if (c.fail != null) c.late = notConn(it);
         };
         if (c.draining and c.wbuf.items.len == 0) {
             c.draining = false;
@@ -1861,7 +1888,7 @@ fn cmdConfigure(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
             if (eql(o, "-buffersize")) return .{ .int = ch.buffersize };
             if (eql(o, "-encoding")) {
                 if (ch.lazy_enc) return .{ .str = x.sys_encoding };
-                return .{ .str = if (ch.enc_name.len > 0) ch.enc_name else if (ch.binary) "binary" else "utf-8" };
+                return .{ .str = if (ch.enc_name.len > 0) ch.enc_name else if (ch.binary) (if (x.tcl9()) "iso8859-1" else "binary") else "utf-8" };
             }
             // A server socket reads and writes nothing: its -eofchar is a
             // list of one empty element, and its -translation auto.
@@ -1992,7 +2019,9 @@ fn cmdConfigure(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
         } else if (eql(o, "-encoding")) {
             c.blocked = false;
             c.lazy_enc = false;
-            try setEncoding(it, c, try it.str(v));
+            const en = try it.str(v);
+            if (it.tcl9() and eql(en, "binary")) return it.fail("unknown encoding \"binary\": No longer supported.\n\tplease use either \"-translation binary\" or \"-encoding iso8859-1\"", .{});
+            try setEncoding(it, c, en);
         } else if (eql(o, "-translation")) {
             const l = try it.list(v);
             if (l.len == 0 or l.len > 2) return it.fail("bad value for -translation: must be a one or two element list", .{});
@@ -2014,7 +2043,19 @@ fn cmdConfigure(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
             if (c.readable and c.input == .binary) c.input = .lf;
             if (c.writable and c.output == .binary) c.output = .lf;
         } else if (eql(o, "-eofchar")) {
-            const l = try it.list(v);
+            // Tcl 9.1 takes no list: the empty string, one ASCII
+            // character, or a character and `{}` (tclIO.c,
+            // Tcl_SetChannelOption).
+            var nine: [2]Value = undefined;
+            const l = if (it.tcl9()) blk: {
+                const t = try it.str(v);
+                if (t.len == 0) break :blk nine[0..0];
+                if (t[0] == 0 or t[0] >= 0x80 or !(t.len == 1 or std.mem.eql(u8, t[1..], " {}")))
+                    return it.fail("bad value for -eofchar: must be non-NUL ASCII character", .{});
+                nine[0] = .{ .str = t[0..1] };
+                if (t.len > 1) nine[1] = .{ .str = "" };
+                break :blk nine[0 .. if (t.len > 1) 2 else 1];
+            } else try it.list(v);
             if (l.len > 2) return it.fail("bad value for -eofchar: should be a list of zero, one, or two elements", .{});
             var ch = [2]u8{ 0, 0 };
             for (l, 0..) |e, k| {
