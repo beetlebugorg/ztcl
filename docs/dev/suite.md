@@ -1,6 +1,6 @@
 # Tcl 8.6.16 suite results
 
-`./dev suite pages` makes this page. Do not edit it by hand. Run on 2026-12-11 at commit `1e9c2a38`, with the suite runner `zig-out/bin/ztcl-suite` (ReleaseSafe) on all 152 test files. `docs/dev/suite-tests.tsv` has one line for each test.
+`./dev suite pages` makes this page. Do not edit it by hand. Run on 2026-12-11 at commit `e57ae77d`, with the suite runner `zig-out/bin/ztcl-suite` (ReleaseSafe) on all 152 test files. `docs/dev/suite-tests.tsv` has one line for each test.
 
 A test is applicable when it is outside the buckets `design`, `platform`, `internals`, and `tcl`. The goal of issue 244 is a pass for each applicable test.
 
@@ -21,6 +21,18 @@ Unreached is the test count of `tools/suite/suite-scope.tsv` minus the tests tha
 |---|---|
 | Interpreter | 12,712 |
 | JIT (`-j`) | 12,712 |
+
+The test commands of the C API run in the suite runner with the C API at 9.1: `zig build -Dcext=true -Dtcl-api=9.1 -Doptimize=ReleaseSafe --prefix zig-out/suite-9.1 suite-runner`. `./dev suite run` takes that runner for a tag of Tcl 9 when it exists. The stand-ins are in `tools/build/suite_capi.zig`.
+
+These commands of the Tcl test binary check the internal forms of values in Tcl, which ztcl does not have. They have no stand-in, by design, and their tests stay skipped. The counts are of the run of all 176 files at commit `1e9c2a38`.
+
+| Command | Skipped tests | What the tests check |
+|---|---|---|
+| `testobj` | 9,691 | The type, the reference count, and the shimmer of a Tcl_Obj: listTypes.test asserts the abstract list types of Tcl 9 (arithseries, repeatedList, reversedList, and a list with a span). ztcl has one form of a list. |
+| `testmsb` | 422 | TclMSB, the most significant bit of an integer, an internal function. |
+| `testhashsystemhash` | 299 | A hash table on the system allocator. |
+| `testlistrep` | 227 | The store, the span, and the slots of the list form of Tcl 9. |
+| `testlistapi` | 163 | The functions of the abstract list types of Tcl 9. |
 
 ## Buckets
 
@@ -74,14 +86,14 @@ The tests of the bucket `internals`, by the command of the Tcl test binary that 
 | `testsetplatform` | 282 | runner | The file name rules of Windows on Unix: 'file join', 'file split', and 'glob' of another platform. |
 | `testobj` | 243 | C package | Tcl_Obj types, reference counts, and shimmering through the C API. |
 | `testexprparser` | 217 | C package | The token tree of Tcl_ParseExpr. |
-| `testutfnext` | 152 | C package | Tcl_UtfNext on bytes that are not valid UTF-8. |
+| `testutfnext` | 152 | C package | Tcl_UtfNext on bytes that are not valid UTF-8. With '-Dcext=true -Dtcl-api=9.1', the runner has a stand-in over the C API of ztcl ('tools/build/suite_capi.zig') for the tests of Tcl 9.1. |
 | `testdoubledigits` | 126 | C package | The digit generation of TclDoubleDigits, an internal stub. |
 | `testparser` | 117 | C package | The token tree of Tcl_ParseCommand. |
-| `testutfprev` | 103 | C package | Tcl_UtfPrev on bytes that are not valid UTF-8. |
-| `testdstring` | 54 | C package | Tcl_DString of the C API. |
-| `testbytestring` | 45 | C package | Byte arrays with bytes that are not valid UTF-8. |
+| `testutfprev` | 103 | C package | Tcl_UtfPrev on bytes that are not valid UTF-8. With '-Dcext=true -Dtcl-api=9.1', the runner has a stand-in over the C API of ztcl ('tools/build/suite_capi.zig') for the tests of Tcl 9.1. |
+| `testdstring` | 54 | C package | Tcl_DString of the C API. With '-Dcext=true -Dtcl-api=9.1', the runner has a stand-in over the C API of ztcl ('tools/build/suite_capi.zig') for the tests of Tcl 9.1. |
+| `testbytestring` | 45 | C package | Byte arrays with bytes that are not valid UTF-8. With '-Dcext=true -Dtcl-api=9.1', the runner has a stand-in over the C API of ztcl ('tools/build/suite_capi.zig') for the tests of Tcl 9.1. |
 | `Tcltest` | 36 | C package | A test that needs any command of the Tcl test binary. |
-| `testindexobj` | 35 | C package | Tcl_GetIndexFromObj and its cache in the Tcl_Obj. |
+| `testindexobj` | 35 | C package | Tcl_GetIndexFromObj and its cache in the Tcl_Obj. With '-Dcext=true -Dtcl-api=9.1', the runner has a stand-in over the C API of ztcl ('tools/build/suite_capi.zig') for the tests of Tcl 9.1. |
 | `drainEventQueue` | 34 | C package | The event queue of the main thread, through 'testthread event' of the Tcl test binary. |
 | `testnrelevels` | 33 | design | The depth of the native C stack of Tcl's non-recursive engine (NRE). ztcl has no NRE. |
 | `testlink` | 29 | C package | Tcl_LinkVar of C variables. |
@@ -92,10 +104,11 @@ The tests of the bucket `internals`, by the command of the Tcl test binary that 
 | `pkgua.soRequired` | 20 | C package | The C test package pkgua for 'load' and 'unload'. |
 | `testfevent` | 18 | C package | Events that run in a second interpreter. |
 | `testregexp` | 16 | runner | 'testregexp' exists in tools/build/suite_cmds.zig. The flag REG_EXPECT, the place where a partial match ends, has no stand-in. |
+| `testencoding` | 13 | C package | Tcl_ExternalToUtf and Tcl_UtfToExternal with each flag, profile, and size of buffer. With '-Dcext=true -Dtcl-api=9.1', the runner has a stand-in over the C API of ztcl ('tools/build/suite_capi.zig'... |
 | other, clock.test | 4 | C package | Tests of the C API in a file of the bucket. |
 | other, result.test | 3 | C package | Tests of the C API in a file of the bucket. |
 | other, utf.test | 1 | C package | Tests of the C API in a file of the bucket. |
-| 57 other commands | 347 | C package | Other functions of the C API, one command for each. |
+| 56 other commands | 334 | C package | Other functions of the C API, one command for each. |
 
 ## JIT differences
 
@@ -939,7 +952,7 @@ Each failure has its own line. Skips are grouped by the constraint that stopped 
 
 | Test | Bucket | Result (start) |
 |---|---|---|
-| filename-11.13 | `bug`: file names and 'glob': the result differs | code 1/0,2: no files matched glob pattern "~" \| want: /tmp/ztcl-suite-454833/36 |
+| filename-11.13 | `bug`: file names and 'glob': the result differs | code 1/0,2: no files matched glob pattern "~" \| want: /tmp/ztcl-suite-616253/36 |
 | filename-11.17.2 | `design`: 'file link' is outside the root folder model of the file ... | code 1/0,2: could not create new link "link": links are not available in the root folde... |
 | filename-11.17.3 | `design`: 'file link' is outside the root folder model of the file ... | code 1/0,2: could not create new link "link": links are not available in the root folde... |
 | filename-11.17.4 | `design`: 'file link' is outside the root folder model of the file ... | code 1/0,2: could not create new link "link": links are not available in the root folde... |
