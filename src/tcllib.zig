@@ -19,11 +19,15 @@ pub const Lib = struct {
     name: []const u8,
     version: []const u8,
     script: []const u8,
+    /// Which mode of ztcl offers the version: Tcl 9.1 (the default), Tcl 8.6, or both.
+    mode: enum { any, tcl8, tcl9 } = .any,
 };
 
 pub const table = [_]Lib{
-    .{ .name = "http", .version = "2.9.8", .script = @embedFile("lib/http.tcl") },
+    .{ .name = "http", .version = "2.10.2", .script = @embedFile("lib/http.tcl"), .mode = .tcl9 },
+    .{ .name = "http", .version = "2.9.8", .script = @embedFile("lib/http8.tcl"), .mode = .tcl8 },
     .{ .name = "http", .version = "1.0", .script = @embedFile("lib/http1.tcl") },
+    .{ .name = "tcl::idna", .version = "1.0.1", .script = @embedFile("lib/idna.tcl"), .mode = .tcl9 },
     .{ .name = "opt", .version = "0.4.9", .script = @embedFile("lib/opt.tcl") },
     .{ .name = "safe", .version = "0.10", .script = @embedFile("lib/safe.tcl") },
     .{ .name = "platform", .version = "1.0.19", .script = @embedFile("lib/platform.tcl") },
