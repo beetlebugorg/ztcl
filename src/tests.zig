@@ -5458,3 +5458,17 @@ test "a link to a variable of a deleted namespace or array fails a write, as in 
     );
     try std.testing.expectEqualStrings("1 {can't set \"foo\": upvar refers to variable in deleted namespace} {1 {can't set \"y\": upvar refers to element in deleted array}} y 1", try it.str(got));
 }
+
+test "a renamed ::tcl::info::exists runs for `info exists` in a proc, as in Tcl" {
+    var it: tcl.Interp = undefined;
+    try it.init(std.testing.allocator);
+    defer it.deinit();
+    const got = try it.eval(
+        \\proc f {} { info exists x }
+        \\set a [f]
+        \\rename ::tcl::info::exists ::xe
+        \\proc ::tcl::info::exists args { return HIT }
+        \\list $a [f]
+    );
+    try std.testing.expectEqualStrings("0 HIT", try it.str(got));
+}
