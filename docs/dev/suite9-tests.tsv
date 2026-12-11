@@ -3081,7 +3081,7 @@ cmdAH.test	cmdAH-33.1	pass	pass
 cmdAH.test	cmdAH-33.2	pass	pass		
 cmdAH.test	cmdAH-33.3	pass	pass		
 cmdAH.test	cmdAH-33.4	pass	pass		
-cmdAH.test	cmdAH-33.5	fail	fail	bug	code 0/0,2: GORP:GORP:_CinwnV 1 directory {} {} \| want: GORP:/gorp_* 1 directory {} {}
+cmdAH.test	cmdAH-33.5	fail	fail	bug	code 0/0,2: GORP:GORP:_7UEKkd 1 directory {} {} \| want: GORP:/gorp_* 1 directory {} {}
 cmdAH.test	cmdAH-33.6	pass	pass		
 cmdAH.test	cmdAH-33.7	pass	pass		
 cmdAH.test	cmdAH-4.1.1	pass	pass		
@@ -16058,6 +16058,7 @@ cmdMZ.test	cmdMZ-6.1	pass	pass
 cmdMZ.test	cmdMZ-6.10	pass	pass		
 cmdMZ.test	cmdMZ-6.11	pass	pass		
 cmdMZ.test	cmdMZ-6.12	pass	pass		
+cmdMZ.test	cmdMZ-6.13	pass	pass		
 cmdMZ.test	cmdMZ-6.2.1	pass	pass		
 cmdMZ.test	cmdMZ-6.2.2	pass	pass		
 cmdMZ.test	cmdMZ-6.2.3	pass	pass		
@@ -16065,7 +16066,7 @@ cmdMZ.test	cmdMZ-6.3	pass	pass
 cmdMZ.test	cmdMZ-6.4	pass	pass		
 cmdMZ.test	cmdMZ-6.5a	pass	pass		
 cmdMZ.test	cmdMZ-6.5b	pass	pass		
-cmdMZ.test	cmdMZ-6.6	pass	pass		
+cmdMZ.test	cmdMZ-6.6	fail	fail	bug	code 0/0,2: {1 0 1 0 1 0 1 1 1} {204.732824 Âµs/# 131 # 4884.415 #/sec 26.820 net-ms} {9041.800000 Âµs/# 5 # 110.597 #/sec 45.209 net-ms} \| want: {1 1 1 1 1 1 1 1 1} *
 cmdMZ.test	cmdMZ-6.7	pass	pass		
 cmdMZ.test	cmdMZ-6.7.1	pass	pass		
 cmdMZ.test	cmdMZ-6.8	pass	pass		
@@ -16088,10 +16089,10 @@ cmdMZ.test	cmdMZ-return-2.15	pass	pass
 cmdMZ.test	cmdMZ-return-2.16	pass	pass		
 cmdMZ.test	cmdMZ-return-2.17	pass	pass		
 cmdMZ.test	cmdMZ-return-2.18	pass	pass		
-cmdMZ.test	cmdMZ-return-2.19	fail	fail	bug	code 3/4:  \| want: 
+cmdMZ.test	cmdMZ-return-2.19	pass	pass		
 cmdMZ.test	cmdMZ-return-2.2	pass	pass		
 cmdMZ.test	cmdMZ-return-2.20	pass	pass		
-cmdMZ.test	cmdMZ-return-2.21	fail	fail	bug	code 0/0,2: 0 {-bar 2 -code 0 -level 0} \| want: 0 {-foo 1 -bar 2 -code 0 -level 0}
+cmdMZ.test	cmdMZ-return-2.21	pass	pass		
 cmdMZ.test	cmdMZ-return-2.3	pass	pass		
 cmdMZ.test	cmdMZ-return-2.4	pass	pass		
 cmdMZ.test	cmdMZ-return-2.5	pass	pass		
@@ -16115,6 +16116,7 @@ cmdMZ.test	cmdMZ-return-3.6	pass	pass
 cmdMZ.test	cmdMZ-return-3.7	pass	pass		
 cmdMZ.test	cmdMZ-return-3.8	pass	pass		
 cmdMZ.test	cmdMZ-return-3.9	pass	pass		
+cmdMZ.test	cmdMZ-try-1.0	pass	pass		
 compExpr-old.test	compExpr-old-1.1	pass	pass		
 compExpr-old.test	compExpr-old-1.10	pass	pass		
 compExpr-old.test	compExpr-old-1.11	pass	pass		
@@ -17591,7 +17593,7 @@ error.test	error-18.6	pass	pass
 error.test	error-18.7	pass	pass		
 error.test	error-18.8	pass	pass		
 error.test	error-18.9	pass	pass		
-error.test	error-19.1	fail	fail	bug	code 1/0,2: wrong # args to on clause: must be "... on code variableList script" \| want: 1
+error.test	error-19.1	pass	pass		
 error.test	error-19.10	pass	pass		
 error.test	error-19.11	pass	pass		
 error.test	error-19.12	pass	pass		
@@ -20911,8 +20913,8 @@ fCmd.test	fCmd-3.9	pass	pass
 fCmd.test	fCmd-30.1	skip	skip	platform	win
 fCmd.test	fCmd-30.2	skip	skip	platform	win
 fCmd.test	fCmd-30.3	skip	skip	platform	win
-fCmd.test	fCmd-31.1	fail	fail	bug	code 0/0,2: / \| want: /tmp/ztcl-suite-1301239/39
-fCmd.test	fCmd-31.2	fail	fail	bug	code 0/0,2: / \| want: /tmp/ztcl-suite-1301239/39/xxx
+fCmd.test	fCmd-31.1	fail	fail	bug	code 0/0,2: / \| want: /tmp/ztcl-suite-1792440/39
+fCmd.test	fCmd-31.2	fail	fail	bug	code 0/0,2: / \| want: /tmp/ztcl-suite-1792440/39/xxx
 fCmd.test	fCmd-31.3	skip	skip	platform	win
 fCmd.test	fCmd-31.4	fail	fail	bug	code 0/1: / \| want: couldn't find HOME environment variable to expand path
 fCmd.test	fCmd-31.5	fail	fail	bug	code 0/0,2: / \| want: relative/path
@@ -20920,7 +20922,7 @@ fCmd.test	fCmd-31.6	fail	fail	bug	code 1/0,2: user "jcollins" doesn't exist \| w
 fCmd.test	fCmd-31.7	pass	pass		
 fCmd.test	fCmd-31.8	pass	pass		
 fCmd.test	fCmd-31.9	fail	fail	bug	code 1/0,2: user "jcollins" doesn't exist \| want: *jcollins*
-fCmd.test	fCmd-32.1	fail	fail	bug	code 0/0,2: / \| want: /tmp/ztcl-suite-1301239/39
+fCmd.test	fCmd-32.1	fail	fail	bug	code 0/0,2: / \| want: /tmp/ztcl-suite-1792440/39
 fCmd.test	fCmd-32.1.1	skip	skip	internals	testfstildeexpand
 fCmd.test	fCmd-32.10	pass	pass		
 fCmd.test	fCmd-32.10.1	skip	skip	internals	testfstildeexpand
@@ -20938,7 +20940,7 @@ fCmd.test	fCmd-32.16	skip	skip	platform	win
 fCmd.test	fCmd-32.16.1	skip	skip	platform	win
 fCmd.test	fCmd-32.17	fail	fail	bug	code 1/0,2: user "jcollins" doesn't exist \| want: *jcollins*
 fCmd.test	fCmd-32.17.1	skip	skip	internals	testfstildeexpand
-fCmd.test	fCmd-32.2	fail	fail	bug	code 0/0,2: / \| want: /tmp/ztcl-suite-1301239/39/xxx
+fCmd.test	fCmd-32.2	fail	fail	bug	code 0/0,2: / \| want: /tmp/ztcl-suite-1792440/39/xxx
 fCmd.test	fCmd-32.2.1	skip	skip	internals	testfstildeexpand
 fCmd.test	fCmd-32.3	fail	fail	bug	code 0/1: / \| want: couldn't find HOME environment variable to expand path
 fCmd.test	fCmd-32.3.1	skip	skip	internals	testfstildeexpand
@@ -20950,7 +20952,7 @@ fCmd.test	fCmd-32.6	pass	pass
 fCmd.test	fCmd-32.6.1	skip	skip	internals	testfstildeexpand
 fCmd.test	fCmd-32.7	pass	pass		
 fCmd.test	fCmd-32.7.1	skip	skip	internals	testfstildeexpand
-fCmd.test	fCmd-32.8	fail	fail	bug	code 0/0,2: /foo \| want: /tmp/ztcl-suite-1301239/39/foo
+fCmd.test	fCmd-32.8	fail	fail	bug	code 0/0,2: /foo \| want: /tmp/ztcl-suite-1792440/39/foo
 fCmd.test	fCmd-32.8.1	skip	skip	internals	testfstildeexpand
 fCmd.test	fCmd-32.9	fail	fail	bug	code 1/0,2: user "jcollins" doesn't exist \| want: *jcollins*/bar
 fCmd.test	fCmd-32.9.1	skip	skip	internals	testfstildeexpand
@@ -20999,7 +21001,7 @@ fCmd.test	fCmd-6.22	pass	pass
 fCmd.test	fCmd-6.23	skip	skip	platform	xdev
 fCmd.test	fCmd-6.24	fail	fail	message	code 1/1: error copying "//td1" to "td1": trying to copy a directory into itself \| want: error copying "//td1": permission denied
 fCmd.test	fCmd-6.25	fail	fail	message	code 1/1: can't create directory "td2": permission denied \| want: error copying "td2" to "//td1/td2": permission denied
-fCmd.test	fCmd-6.26	fail	fail	message	code 1/1: error copying "//td1" to "td1": trying to copy a directory into itself \| want: error copying "//td1" to "td1": "/tmp/ztcl-suite-1301239/39/td1/td2": permission denied
+fCmd.test	fCmd-6.26	fail	fail	message	code 1/1: error copying "//td1" to "td1": trying to copy a directory into itself \| want: error copying "//td1" to "td1": "/tmp/ztcl-suite-1792440/39/td1/td2": permission denied
 fCmd.test	fCmd-6.27	skip	skip	platform	xdev
 fCmd.test	fCmd-6.28	skip	skip	platform	xdev
 fCmd.test	fCmd-6.29	skip	skip	platform	xdev
@@ -21179,7 +21181,7 @@ fileName.test	filename-14.1	pass	pass
 fileName.test	filename-14.11	pass	pass		
 fileName.test	filename-14.13	pass	pass		
 fileName.test	filename-14.15	pass	pass		
-fileName.test	filename-14.17	fail	fail	bug	code 0/0,2: /ztclsh \| want: /tcl1302120/globTest/z1.c
+fileName.test	filename-14.17	fail	fail	bug	code 0/0,2: /ztclsh \| want: /tcl1793375/globTest/z1.c
 fileName.test	filename-14.18	pass	pass		
 fileName.test	filename-14.20	pass	pass		
 fileName.test	filename-14.21	pass	pass		
@@ -28998,7 +29000,7 @@ info.test	info-1.7	pass	pass
 info.test	info-10.1	pass	pass		
 info.test	info-10.2	pass	pass		
 info.test	info-10.3	pass	pass		
-info.test	info-11.1	fail	fail	message	code 1/1: wrong # args: should be "info loaded ?interp?" \| want: wrong # args: should be "info loaded ?interp? ?prefix?"
+info.test	info-11.1	pass	pass		
 info.test	info-11.2	pass	pass		
 info.test	info-12.1	pass	pass		
 info.test	info-12.2	pass	pass		
@@ -29219,10 +29221,10 @@ info.test	info-40.14	fail	fail	bug	code 0/0,2: native \| want: zlibStream
 info.test	info-40.15	pass	pass		
 info.test	info-40.16	pass	pass		
 info.test	info-40.17	pass	pass		
-info.test	info-40.18	fail	fail	bug	code 0/1: alias \| want: not allowed to invoke subcommand cmdtype of info
-info.test	info-40.19	fail	fail	bug	code 0/1: alias \| want: not allowed to invoke subcommand cmdtype of info
+info.test	info-40.18	pass	pass		
+info.test	info-40.19	pass	pass		
 info.test	info-40.2	pass	pass		
-info.test	info-40.20	fail	fail	bug	code 0/1: alias \| want: not allowed to invoke subcommand cmdtype of info
+info.test	info-40.20	pass	pass		
 info.test	info-40.3	pass	pass		
 info.test	info-40.4	pass	pass		
 info.test	info-40.5	fail	fail	bug	code 0/0,2: proc \| want: native
@@ -29597,7 +29599,7 @@ interp.test	interp-34.5	fail	fail	bug	code 0/0,2: 3 7 b \| want: 6 4 b
 interp.test	interp-34.6	fail	fail	bug	code 0/0,2: 3 7 b \| want: 6 4 b
 interp.test	interp-34.7	fail	fail	bug	code 1/0,2: attempt to call eval in deleted interpreter \| want: 4 0
 interp.test	interp-34.8	fail	fail	message	code 1/1: can't wait for variable "x": would wait forever \| want: limit exceeded
-interp.test	interp-34.9	fail	fail	bug	code 0/0,2: 0 {} 10005 \| want: 1 {time limit exceeded} OK
+interp.test	interp-34.9	fail	fail	bug	code 0/0,2: 0 {} 10008 \| want: 1 {time limit exceeded} OK
 interp.test	interp-35.1	pass	pass		
 interp.test	interp-35.10	pass	pass		
 interp.test	interp-35.11	pass	pass		
@@ -48122,12 +48124,12 @@ msgcat.test	msgcat-16.4	pass	pass
 msgcat.test	msgcat-16.5	pass	pass		
 msgcat.test	msgcat-17.1	pass	pass		
 msgcat.test	msgcat-17.2	pass	pass		
-msgcat.test	msgcat-18.1	pass	pass		
+msgcat.test	msgcat-18.1	fail	fail	feature	code 1/1: wrong # args: should be "msgcat::mcutil subcommand ?arg ...?" \| want: wrong # args: should be "mcutil subcommand ?arg ...?"
 msgcat.test	msgcat-18.2	pass	pass		
 msgcat.test	msgcat-18.3	pass	pass		
-msgcat.test	msgcat-18.4	pass	pass		
+msgcat.test	msgcat-18.4	fail	fail	feature	code 1/1: wrong # args: should be "msgcat::mcutil getpreferences locale" \| want: wrong # args: should be "mcutil getpreferences locale"
 msgcat.test	msgcat-18.5	pass	pass		
-msgcat.test	msgcat-18.6	pass	pass		
+msgcat.test	msgcat-18.6	fail	fail	feature	code 1/1: wrong # args: should be "msgcat::mcutil getsystemlocale" \| want: wrong # args: should be "mcutil getsystemlocale"
 msgcat.test	msgcat-18.7	pass	pass		
 msgcat.test	msgcat-2.1	pass	pass		
 msgcat.test	msgcat-2.2	pass	pass		
@@ -52006,9 +52008,9 @@ result.test	result-5.4	skip	skip	internals	testseterrorcode
 result.test	result-6.0	skip	skip	internals	testreturn
 result.test	result-6.1	skip	skip	internals	testreturn
 result.test	result-6.2	pass	pass		
-result.test	result-6.3	fail	fail	internals	code 0/0,2: eek \| want: bad -errorcode value: expected a list but got "{}a"
-result.test	result-6.4	fail	fail	internals	code 0/0,2: {list element in braces followed by "a" instead of space} {TCL VALUE LIST JUNK} {INNER {return -code error -errorstack {{}a} eek} UP 1} \| want: {bad -errorstack value: expected a list ...
-result.test	result-6.5	fail	fail	internals	code 0/0,2: eek NONE a \| want: {forbidden odd-sized list for -errorstack: "a"} {TCL RESULT ODDSIZEDLIST_ERRORSTACK} {INNER * UP 1}
+result.test	result-6.3	pass	pass		
+result.test	result-6.4	pass	pass		
+result.test	result-6.5	pass	pass		
 safe-stock.test	safe-stock-18.1	fail	fail	feature	setup: This test is meaningful only if the command ::safe::setSyncMode is defined
 safe-stock.test	safe-stock-18.2	fail	fail	feature	setup: This test is meaningful only if the command ::safe::setSyncMode is defined
 safe-stock.test	safe-stock-18.5	fail	fail	feature	setup: This test is meaningful only if the command ::safe::setSyncMode is defined
@@ -52020,7 +52022,7 @@ safe-stock.test	safe-stock-9.11	fail	fail	feature	code 1/0,2: can't read "pkgOpt
 safe-stock.test	safe-stock-9.13	fail	fail	feature	code 1/0,2: can't read "pkgOptDir": no such variable \| want: {$p(:1:)} {$p(:2:)} -- 1 {* not found in access path} -- 1 {* not found in access path} -- 1 1 -- {TCLLIB TCLLIB/OPTDIR TCLLIB/JARDIR*}...
 safe-stock.test	safe-stock-9.8	pass	pass		
 safe.test	safe-1.1	pass	pass		
-safe.test	safe-1.2	pass	pass		
+safe.test	safe-1.2	fail	fail	feature	code 1/1: Usage information:     Var/FlagName  Type     Value   Help     ------------  ----     -----   ----     (-help                         gives  \| want: Usage information:     Var/FlagName  ...
 safe.test	safe-1.2.1	fail	fail	feature	setup: This test is meaningful only if the command ::safe::setSyncMode is defined
 safe.test	safe-1.3	pass	pass		
 safe.test	safe-10.1	skip	skip	feature	tcl::test
@@ -52810,7 +52812,7 @@ split.test	split-1.9	pass	pass
 split.test	split-2.1	pass	pass		
 split.test	split-2.2	pass	pass		
 stack.test	stack-1.1	pass	pass		
-stack.test	stack-2.1	fail	fail	bug	code 0/0,2: invalid command name "notaknownproc" \| want: too many nested evaluations (infinite loop?)
+stack.test	stack-2.1	pass	pass		
 stack.test	stack-3.1	pass	pass		
 string.test	string-1.1.0	pass	pass		
 string.test	string-1.1.1	pass	pass		
@@ -55379,27 +55381,27 @@ uplevel.test	uplevel-4.13	pass	pass
 uplevel.test	uplevel-4.14	pass	pass		
 uplevel.test	uplevel-4.15	pass	pass		
 uplevel.test	uplevel-4.16	pass	pass		
-uplevel.test	uplevel-4.17	fail	fail	bug	code 0/1:  \| want: bad level "-0xffffffff"
-uplevel.test	uplevel-4.18	fail	fail	bug	code 0/1:  \| want: bad level "#-0xffffffff"
-uplevel.test	uplevel-4.19	fail	fail	bug	code 0/1:  \| want: bad level "-4294967295"
+uplevel.test	uplevel-4.17	pass	pass		
+uplevel.test	uplevel-4.18	pass	pass		
+uplevel.test	uplevel-4.19	pass	pass		
 uplevel.test	uplevel-4.2	pass	pass		
-uplevel.test	uplevel-4.20	fail	fail	bug	code 0/1:  \| want: bad level "#-4294967295"
-uplevel.test	uplevel-4.21	fail	fail	message	code 1/1: invalid command name "-1" \| want: bad level "-1"
+uplevel.test	uplevel-4.20	pass	pass		
+uplevel.test	uplevel-4.21	pass	pass		
 uplevel.test	uplevel-4.22	pass	pass		
-uplevel.test	uplevel-4.23	fail	fail	message	code 1/1: invalid command name "-1" \| want: bad level "-1"
+uplevel.test	uplevel-4.23	pass	pass		
 uplevel.test	uplevel-4.24	pass	pass		
 uplevel.test	uplevel-4.25	pass	pass		
 uplevel.test	uplevel-4.26	pass	pass		
 uplevel.test	uplevel-4.27	pass	pass		
 uplevel.test	uplevel-4.28	pass	pass		
-uplevel.test	uplevel-4.29	fail	fail	message	code 1/1: bad level "0.2" \| want: invalid command name "0.2"
+uplevel.test	uplevel-4.29	pass	pass		
 uplevel.test	uplevel-4.3	pass	pass		
 uplevel.test	uplevel-4.30	pass	pass		
-uplevel.test	uplevel-4.31	fail	fail	message	code 1/1: bad level "0.2" \| want: invalid command name "0.2"
+uplevel.test	uplevel-4.31	pass	pass		
 uplevel.test	uplevel-4.32	pass	pass		
 uplevel.test	uplevel-4.33	pass	pass		
 uplevel.test	uplevel-4.34	pass	pass		
-uplevel.test	uplevel-4.35	fail	fail	message	code 1/1: bad level "0.2" \| want: invalid command name "0.2"
+uplevel.test	uplevel-4.35	pass	pass		
 uplevel.test	uplevel-4.36	pass	pass		
 uplevel.test	uplevel-4.4	pass	pass		
 uplevel.test	uplevel-4.5	pass	pass		
@@ -55435,14 +55437,14 @@ upvar.test	upvar-4.2	pass	pass
 upvar.test	upvar-5.1	pass	pass		
 upvar.test	upvar-5.2	pass	pass		
 upvar.test	upvar-5.3	pass	pass		
-upvar.test	upvar-5.4	fail	fail	bug	code 0/0,2: {x1 {} read} x1 \| want: {x1 c read} x1
-upvar.test	upvar-5.5	fail	fail	bug	code 0/0,2: {x1 {} write} x1 \| want: {x1 c write} x1
-upvar.test	upvar-5.6	fail	fail	bug	code 0/0,2: {x1 {} unset} x1 \| want: {x1 c unset} x1
-upvar.test	upvar-5.7	fail	fail	bug	code 0/0,2: {x1 {} write} x1 {hi there} \| want: {x1 hi write} x1 {hi there}
+upvar.test	upvar-5.4	pass	pass		
+upvar.test	upvar-5.5	pass	pass		
+upvar.test	upvar-5.6	pass	pass		
+upvar.test	upvar-5.7	pass	pass		
 upvar.test	upvar-6.1	pass	pass		
 upvar.test	upvar-6.2	pass	pass		
 upvar.test	upvar-6.3	pass	pass		
-upvar.test	upvar-6.4	fail	fail	bug	code 2/0,2: 1 NONE abcde abcde \| want: 1 {TCL UPVAR SELF} abcde abcde
+upvar.test	upvar-6.4	pass	pass		
 upvar.test	upvar-7.1	pass	pass		
 upvar.test	upvar-7.2	pass	pass		
 upvar.test	upvar-7.3	pass	pass		
@@ -58807,13 +58809,13 @@ var.test	var-21.0	pass	pass
 var.test	var-22.0	skip	skip	design	memory
 var.test	var-22.1	skip	skip	design	memory
 var.test	var-22.2	skip	skip	design	memory
-var.test	var-23.1	fail	fail	message	code 1/1: wrong # args: should be "array for {key value} arrayName body" \| want: wrong # args: should be "array for {key value} arrayName script"
-var.test	var-23.10	fail	fail	bug	code 0/0,2:  \| want: array changed during iteration*
-var.test	var-23.11	fail	fail	bug	code 0/0,2: a 1 b 2 c 3 d 4 \| want: array changed during iteration*
-var.test	var-23.12	fail	fail	bug	code 0/0,2: a 1 b 2 c 3 \| want: a 1 b 2 c 9
-var.test	var-23.13	fail	fail	bug	code 0/0,2: 0 \| want: 3
+var.test	var-23.1	pass	pass		
+var.test	var-23.10	pass	pass		
+var.test	var-23.11	pass	pass		
+var.test	var-23.12	pass	pass		
+var.test	var-23.13	pass	pass		
 var.test	var-23.14	pass	pass		
-var.test	var-23.2	fail	fail	message	code 1/1: wrong # args: should be "array for {key value} arrayName body" \| want: wrong # args: should be "array for {key value} arrayName script"
+var.test	var-23.2	pass	pass		
 var.test	var-23.3	pass	pass		
 var.test	var-23.4	pass	pass		
 var.test	var-23.5	pass	pass		
@@ -59495,7 +59497,7 @@ zipfs.test	zipfs-4.5	fail	fail	bug	code 1/0,2: zipfs lmkimg is not supported \| 
 zipfs.test	zipfs-5.1	pass	pass		
 zipfs.test	zipfs-5.2	pass	pass		
 zipfs.test	zipfs-5.3	fail	fail	message	code 1/1: archive directory end signature not found \| want: archive directory truncated
-zipfs.test	zipfs-6.1	fail	fail	bug	code 1/0,2: zipfs mkkey is not supported \| want: 224 226 111 103 4 80 75 90 90
+zipfs.test	zipfs-6.1	pass	pass		
 zipfs.test	zipfs-canonical-absolute-absolute	pass	pass		
 zipfs.test	zipfs-canonical-absolute-relative	pass	pass		
 zipfs.test	zipfs-canonical-backslashes	skip	skip	platform	win

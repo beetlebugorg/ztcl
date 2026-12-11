@@ -11207,7 +11207,7 @@ cmdMZ.test	cmdMZ-6.3	pass	pass
 cmdMZ.test	cmdMZ-6.4	pass	pass		
 cmdMZ.test	cmdMZ-6.5a	pass	pass		
 cmdMZ.test	cmdMZ-6.5b	pass	pass		
-cmdMZ.test	cmdMZ-6.6	pass	pass		
+cmdMZ.test	cmdMZ-6.6	fail	fail	bug	code 0/0,2: {1 1 1 0 1 1 1 0 1} {28.115385 Âµs/# 52 # 35567.715 #/sec 1.462 net-ms} {1097.133333 Âµs/# 45 # 911.466 #/sec 49.371 net-ms} \| want: {1 1 1 1 1 1 1 1 1} *
 cmdMZ.test	cmdMZ-6.7	pass	pass		
 cmdMZ.test	cmdMZ-6.7.1	pass	pass		
 cmdMZ.test	cmdMZ-6.8	pass	pass		
@@ -27803,7 +27803,7 @@ fCmd.test	fCmd-6.22	pass	pass
 fCmd.test	fCmd-6.23	skip	skip	platform	xdev
 fCmd.test	fCmd-6.24	pass	pass		
 fCmd.test	fCmd-6.25	fail	fail	message	code 1/1: can't create directory "td2": permission denied \| want: error copying "td2" to "~/td1/td2": permission denied
-fCmd.test	fCmd-6.26	fail	fail	message	code 1/1: error copying "~/td1": permission denied \| want: error copying "~/td1" to "td1": "/tmp/ztcl-suite-1279430/35/td1/td2": permission denied
+fCmd.test	fCmd-6.26	fail	fail	message	code 1/1: error copying "~/td1": permission denied \| want: error copying "~/td1" to "td1": "/tmp/ztcl-suite-1778391/35/td1/td2": permission denied
 fCmd.test	fCmd-6.27	skip	skip	platform	xdev
 fCmd.test	fCmd-6.28	skip	skip	platform	xdev
 fCmd.test	fCmd-6.29	skip	skip	platform	xdev
@@ -27885,7 +27885,7 @@ fileName.test	filename-11.1	pass	pass
 fileName.test	filename-11.10	skip	skip	internals	testsetplatform
 fileName.test	filename-11.11	skip	skip	internals	testsetplatform
 fileName.test	filename-11.12	skip	skip	internals	testsetplatform
-fileName.test	filename-11.13	fail	fail	bug	code 1/0,2: no files matched glob pattern "~" \| want: /tmp/ztcl-suite-1279430/36
+fileName.test	filename-11.13	fail	fail	bug	code 1/0,2: no files matched glob pattern "~" \| want: /tmp/ztcl-suite-1778391/36
 fileName.test	filename-11.14	pass	pass		
 fileName.test	filename-11.15	pass	pass		
 fileName.test	filename-11.16	pass	pass		
@@ -31731,7 +31731,7 @@ interp.test	interp-34.5	fail	fail	bug	code 0/0,2: 3 7 b \| want: 6 4 b
 interp.test	interp-34.6	fail	fail	bug	code 0/0,2: 3 7 b \| want: 6 4 b
 interp.test	interp-34.7	fail	fail	bug	code 1/0,2: attempt to call eval in deleted interpreter \| want: 4 0
 interp.test	interp-34.8	fail	fail	message	code 1/1: can't wait for variable "x": would wait forever \| want: limit exceeded
-interp.test	interp-34.9	fail	fail	bug	code 0/0,2: 0 {} 10003 \| want: 1 {time limit exceeded} OK
+interp.test	interp-34.9	fail	fail	bug	code 0/0,2: 0 {} 10004 \| want: 1 {time limit exceeded} OK
 interp.test	interp-35.1	pass	pass		
 interp.test	interp-35.10	pass	pass		
 interp.test	interp-35.11	pass	pass		
@@ -40369,9 +40369,9 @@ result.test	result-5.4	skip	skip	internals	testseterrorcode
 result.test	result-6.0	skip	skip	internals	testreturn
 result.test	result-6.1	skip	skip	internals	testreturn
 result.test	result-6.2	pass	pass		
-result.test	result-6.3	fail	fail	internals	code 0/0,2: eek \| want: bad -errorcode value: expected a list but got "{}a"
-result.test	result-6.4	fail	fail	internals	code 0/0,2: {list element in braces followed by "a" instead of space} {TCL VALUE LIST JUNK} {INNER {return -code error -errorstack {{}a} eek} UP 1} \| want: {bad -errorstack value: expected a list ...
-result.test	result-6.5	fail	fail	internals	code 0/0,2: eek NONE a \| want: {forbidden odd-sized list for -errorstack: "a"} {TCL RESULT ODDSIZEDLIST_ERRORSTACK} {INNER * UP 1}
+result.test	result-6.3	pass	pass		
+result.test	result-6.4	pass	pass		
+result.test	result-6.5	pass	pass		
 safe-stock.test	safe-stock-7.1	fail	fail	feature	code 1/0,2: invalid command name "::tcl::tm::UnknownHandler" \| want: 2.*
 safe-stock.test	safe-stock-7.2	fail	fail	feature	code 0/0,2: {$p(:0:)} {$p(:1:)} -- 1 {invalid command name "::tcl::tm::UnknownHandler"} -- {TCLLIB TESTSDIRdummyTESTSDIRunixlikeTESTSDIRtestTESTSDIRpath \| want: {$p(:0:)} {$p(:*:)} -- 1 {can't fin...
 safe-stock.test	safe-stock-7.4	fail	fail	feature	code 0/0,2: {$p(:0:)} {$p(:1:)} -- 1 {invalid command name "::tcl::tm::UnknownHandler"} -- {TCLLIB TCLLIBTESTSDIRhttp1.0} -- {} \| want: {$p(:0:)} {$p(:*:)} -- 0 1.0 -- {TCLLIB *TCLLIB/http1.0} -- {}
@@ -41014,7 +41014,7 @@ socket.test	socket_inet6-11.9	pass	pass
 socket.test	socket_inet6-12.1	pass	pass		
 socket.test	socket_inet6-12.2	pass	pass		
 socket.test	socket_inet6-12.3	pass	pass		
-socket.test	socket_inet6-13.1	pass	pass		
+socket.test	socket_inet6-13.1	fail	pass	bug	code 1/0,2: thread "tid0x7" does not exist \| want: hello 1
 socket.test	socket_inet6-13.2.cl1	pass	pass		
 socket.test	socket_inet6-13.2.cl2	pass	pass		
 socket.test	socket_inet6-13.2.tr1	pass	pass		
@@ -41093,7 +41093,7 @@ split.test	split-1.9	pass	pass
 split.test	split-2.1	pass	pass		
 split.test	split-2.2	pass	pass		
 stack.test	stack-1.1	pass	pass		
-stack.test	stack-2.1	fail	fail	bug	code 0/0,2: invalid command name "notaknownproc" \| want: too many nested evaluations (infinite loop?)
+stack.test	stack-2.1	pass	pass		
 stack.test	stack-3.1	pass	pass		
 string.test	string-1.1.0	pass	pass		
 string.test	string-1.1.1	pass	pass		

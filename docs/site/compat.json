@@ -2,11 +2,11 @@
  "suite": "Tcl 8.6.16",
  "files": 152,
  "total": 47133,
- "applicable": 40494,
- "pass": 40225,
+ "applicable": 40497,
+ "pass": 40227,
  "run": {
   "date": "2026-12-11",
-  "commit": "84c3df86"
+  "commit": "b64f7268"
  },
  "page": "compatibility/",
  "results": [
@@ -14,13 +14,13 @@
    "key": "pass",
    "label": "Pass",
    "group": "pass",
-   "count": 40225
+   "count": 40227
   },
   {
    "key": "bug",
    "label": "Bug",
    "group": "open",
-   "count": 114
+   "count": 115
   },
   {
    "key": "feature",
@@ -38,7 +38,7 @@
    "key": "internals",
    "label": "Tcl internals",
    "group": "na",
-   "count": 3168
+   "count": 3165
   },
   {
    "key": "tcl",
@@ -99,11 +99,11 @@
   {
    "name": "Commands and variables",
    "files": 22,
-   "applicable": 1648,
-   "pass": 1617,
-   "open": 31,
+   "applicable": 1651,
+   "pass": 1619,
+   "open": 32,
    "counts": {
-    "bug": 31,
+    "bug": 32,
     "feature": 0,
     "message": 0
    }
@@ -136,10 +136,10 @@
    "name": "Parser and bytecode",
    "files": 10,
    "applicable": 681,
-   "pass": 671,
-   "open": 10,
+   "pass": 672,
+   "open": 9,
    "counts": {
-    "bug": 10,
+    "bug": 9,
     "feature": 0,
     "message": 0
    }
@@ -172,10 +172,10 @@
    "name": "Sockets and HTTP",
    "files": 5,
    "applicable": 320,
-   "pass": 318,
-   "open": 2,
+   "pass": 317,
+   "open": 3,
    "counts": {
-    "bug": 0,
+    "bug": 1,
     "feature": 1,
     "message": 1
    }
@@ -306,8 +306,8 @@
    "suite": "Tcl 9.1.0",
    "files": 176,
    "total": 68443,
-   "applicable": 39577,
-   "pass": 37516
+   "applicable": 39580,
+   "pass": 37545
   }
  ]
 }
