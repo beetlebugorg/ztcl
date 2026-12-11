@@ -70,9 +70,12 @@ proc dev::suite::shq {w} {
 
 # The program and the options that stop a run after timeLimit seconds:
 # timeout(1), or perl, which stops the process group with status 124.
+# timeout goes by its full path: the run has PATH=/usr/bin:/bin, and on
+# macOS timeout comes from Homebrew, in /opt/homebrew/bin.
 proc dev::suite::timeLimit {} {
     variable timeLimit
-    if {[auto_execok timeout] ne ""} {return [list timeout $timeLimit]}
+    set t [auto_execok timeout]
+    if {$t ne ""} {return [list {*}$t $timeLimit]}
     list perl -e {$s = shift; $p = fork(); if (!$p) { setpgrp(0, 0); exec { $ARGV[0] } @ARGV or exit 127 }
         $SIG{ALRM} = sub { kill "KILL", -$p; waitpid($p, 0); exit 124 }; alarm $s; waitpid($p, 0);
         exit($? >> 8)} $timeLimit
