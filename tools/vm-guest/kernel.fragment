@@ -67,3 +67,29 @@ CONFIG_CRYPTO_SHA256=y
 CONFIG_MISC_FILESYSTEMS=y
 CONFIG_SQUASHFS=y
 CONFIG_SQUASHFS_ZLIB=y
+# Process isolation in the guest (ztcl#1315): `thread::create -isolation
+# process` (src/isolate_linux.zig) needs cgroup v2 with the memory, pids,
+# and cpu controllers, the namespaces, a seccomp filter, and Landlock.
+# The agent mounts cgroup2 at /sys/fs/cgroup and securityfs at
+# /sys/kernel/security. The cgroup namespace comes with CGROUPS and
+# NAMESPACES. On x86-64 (Linux 6.12.10) these options add 144 KiB to
+# bzImage (2,769,920 to 2,917,376 bytes) and 37 KB to the loaded kernel.
+CONFIG_CGROUPS=y
+CONFIG_MEMCG=y
+CONFIG_CGROUP_PIDS=y
+CONFIG_CGROUP_SCHED=y
+CONFIG_FAIR_GROUP_SCHED=y
+CONFIG_CFS_BANDWIDTH=y
+CONFIG_NAMESPACES=y
+CONFIG_SYSVIPC=y
+CONFIG_UTS_NS=y
+CONFIG_IPC_NS=y
+CONFIG_USER_NS=y
+CONFIG_PID_NS=y
+CONFIG_NET_NS=y
+CONFIG_SECCOMP=y
+CONFIG_SECCOMP_FILTER=y
+CONFIG_SECURITY=y
+CONFIG_SECURITYFS=y
+CONFIG_SECURITY_LANDLOCK=y
+CONFIG_LSM="landlock"

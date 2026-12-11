@@ -7,7 +7,8 @@
 #
 #   ARCH=arm64 tclsh tools/vm-guest/image.tcl
 #
-#   out/root.img     a squashfs root (BusyBox and the agent) with its
+#   out/root.img     a squashfs root (BusyBox with the links of its
+#                    applets, the time zone data, and the agent) with its
 #                    dm-verity hash tree after the data
 #   out/ARCH.json    the entry of the architecture for manifest.tcl: the
 #                    kernel, the disk, its verity parameters, and the
@@ -39,6 +40,22 @@ vmg::must zig build-exe -target $zt-linux-musl -OReleaseSmall -fstrip $here/agen
 file delete -force $root/sbin/agent.o
 exec cp $out/busybox $root/bin/busybox
 file attributes $root/bin/busybox -permissions 0755
+# The links of the applets of BusyBox (/bin/sh, ls, cat, ...): the root is
+# read-only, so the guest cannot make them at boot. Each job runs on its
+# own architecture, so the static BusyBox runs here and lists them. A link
+# points at /bin/busybox of the guest, so `file lstat` checks it here.
+proc present {p} {expr {![catch {file lstat $p st}]}}
+foreach p [split [exec $out/busybox --list-full] \n] {
+    if {$p eq "" || [present $root/$p]} continue
+    file mkdir [file dirname $root/$p]
+    exec ln -s /bin/busybox $root/$p
+}
+if {![present $root/bin/sh]} {vmg::die "no /bin/sh link of BusyBox"}
+# The time zone data of tools-disk.tcl, for `clock format -timezone`.
+if {[file isdirectory $out/zoneinfo]} {
+    file mkdir $root/usr/share
+    exec cp -a $out/zoneinfo $root/usr/share/zoneinfo
+}
 file attributes $root/sbin/agent -permissions 0755
 file delete -force $out/root.img
 vmg::must mksquashfs $root $out/root.img -noappend -all-root -no-xattrs -comp gzip \

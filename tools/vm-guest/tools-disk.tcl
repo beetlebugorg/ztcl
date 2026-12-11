@@ -8,10 +8,11 @@
 #   ARCH=arm64 tclsh tools/vm-guest/tools-disk.tcl
 #
 #   out/tools.img      a squashfs of the packages (the musl C library, bash,
-#                      git, the root certificates, and their libraries)
+#                      git, jq, the root certificates, and their libraries)
 #                      with its dm-verity hash tree after the data
 #   out/tools.json     its entry for the disks of the manifest
 #   out/busybox        BusyBox of the package busybox-static (musl, static)
+#   out/zoneinfo/      the time zone data of the package tzdata
 #
 # The disk has the license files of the packages in /usr/share/licenses
 # (from the source of each origin: tools-sources.tcl --licenses, since the
@@ -50,9 +51,16 @@ foreach line $lock {
 }
 exec cp $work/bb/bin/busybox.static $out/busybox
 file attributes $out/busybox -permissions 0755
+# The time zone data of the root disk (image.tcl): `clock format
+# -timezone :America/New_York` in the guest reads it.
+if {![file isfile $work/bb/usr/share/zoneinfo/America/New_York]} {
+    vmg::die "the package tzdata has no zoneinfo"
+}
+file delete -force $out/zoneinfo
+exec cp -a $work/bb/usr/share/zoneinfo $out/zoneinfo
 set root $work/root
-if {![file executable $root/bin/bash] || ![file executable $root/usr/bin/git] || ![file exists $root/lib/ld-musl-$a.so.1]} {
-    vmg::die "the tools disk misses bash, git, or musl"
+if {![file executable $root/bin/bash] || ![file executable $root/usr/bin/git] || ![file executable $root/usr/bin/jq] || ![file exists $root/lib/ld-musl-$a.so.1]} {
+    vmg::die "the tools disk misses bash, git, jq, or musl"
 }
 # True when a path exists or is a link, as `[ -e ] || [ -L ]` tests.
 proc present {p} {
