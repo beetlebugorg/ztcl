@@ -9,15 +9,15 @@ testhashsystemhash	C package	Hash tables of the C API with a custom key type.
 testsetplatform	runner	The file name rules of Windows on Unix: `file join`, `file split`, and `glob` of another platform.
 testobj	C package	Tcl_Obj types, reference counts, and shimmering through the C API.
 testexprparser	C package	The token tree of Tcl_ParseExpr.
-testutfnext	C package	Tcl_UtfNext on bytes that are not valid UTF-8.
-testutfprev	C package	Tcl_UtfPrev on bytes that are not valid UTF-8.
+testutfnext	C package	Tcl_UtfNext on bytes that are not valid UTF-8. With `-Dcext=true -Dtcl-api=9.1`, the runner has a stand-in over the C API of ztcl (`tools/build/suite_capi.zig`) for the tests of Tcl 9.1.
+testutfprev	C package	Tcl_UtfPrev on bytes that are not valid UTF-8. With `-Dcext=true -Dtcl-api=9.1`, the runner has a stand-in over the C API of ztcl (`tools/build/suite_capi.zig`) for the tests of Tcl 9.1.
 testdoubledigits	C package	The digit generation of TclDoubleDigits, an internal stub.
 testparser	C package	The token tree of Tcl_ParseCommand.
 memory	runner	The `memory` command of a build with TCL_MEM_DEBUG. The leak tests compare `memory info` before and after a script.
-testdstring	C package	Tcl_DString of the C API.
-testbytestring	C package	Byte arrays with bytes that are not valid UTF-8.
+testdstring	C package	Tcl_DString of the C API. With `-Dcext=true -Dtcl-api=9.1`, the runner has a stand-in over the C API of ztcl (`tools/build/suite_capi.zig`) for the tests of Tcl 9.1.
+testbytestring	C package	Byte arrays with bytes that are not valid UTF-8. With `-Dcext=true -Dtcl-api=9.1`, the runner has a stand-in over the C API of ztcl (`tools/build/suite_capi.zig`) for the tests of Tcl 9.1.
 Tcltest	C package	A test that needs any command of the Tcl test binary.
-testindexobj	C package	Tcl_GetIndexFromObj and its cache in the Tcl_Obj.
+testindexobj	C package	Tcl_GetIndexFromObj and its cache in the Tcl_Obj. With `-Dcext=true -Dtcl-api=9.1`, the runner has a stand-in over the C API of ztcl (`tools/build/suite_capi.zig`) for the tests of Tcl 9.1.
 testnrelevels	design	The depth of the native C stack of Tcl's non-recursive engine (NRE). ztcl has no NRE.
 testlink	C package	Tcl_LinkVar of C variables.
 testevent	C package	Tcl_QueueEvent at the head, the tail, or a mark of the queue.
