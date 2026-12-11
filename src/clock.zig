@@ -1882,6 +1882,8 @@ fn cmdTimerate(it: *Interp, argv: []const Value, cmd: ?*Cmd) Error!Value {
     const script = try it.scriptOf(argv, i, cmd);
     const start = try nowMicros(it);
     var count: i64 = 0;
+    var last_t: i64 = start;
+    var prev_dur: i64 = 0;
     while (count < max_count) {
         count += 1;
         _ = it.evalScript(script) catch |e| switch (e) {
@@ -1892,7 +1894,17 @@ fn cmdTimerate(it: *Interp, argv: []const Value, cmd: ?*Cmd) Error!Value {
                 return e;
             },
         };
-        if ((try nowMicros(it)) - start >= limit_ms * 1000) break;
+        const now = try nowMicros(it);
+        if (now - start >= limit_ms * 1000) break;
+        // Tcl_TimeRateObjCmd (tclCmdMZ.c): stop when the estimate for
+        // the next iteration, with the growth of the last one, is
+        // longer than the time that is left.
+        const dur = now - last_t;
+        last_t = now;
+        const grow: f64 = if (prev_dur > 0) @max(1.0, @as(f64, @floatFromInt(dur)) / @as(f64, @floatFromInt(prev_dur))) else 1.0;
+        const est = @as(f64, @floatFromInt(dur)) * grow;
+        prev_dur = dur;
+        if (@as(f64, @floatFromInt(limit_ms * 1000 - (now - start))) < est * 0.975) break;
     }
     if (count == 0) return .{ .str = "0 \u{b5}s/# 0 # 0 #/sec 0 net-ms" };
     const total: f64 = @floatFromInt((try nowMicros(it)) - start);
