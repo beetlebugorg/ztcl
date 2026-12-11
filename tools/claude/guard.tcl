@@ -91,7 +91,11 @@ proc jsonValue {} {
             return $out
         }
         default {
-            regexp -start $::P {\A[-+0-9.eEa-z]+} [string range $::J $::P end] tok
+            # A number, true, false, or null. The range starts at P, so
+            # the match starts at 0 of it.
+            if {![regexp {\A[-+0-9.eEa-z]+} [string range $::J $::P end] tok]} {
+                error "guard: bad JSON at $::P"
+            }
             incr ::P [string length $tok]
             return $tok
         }
@@ -125,8 +129,11 @@ proc preBash {in} {
             [regexp {(?:-R|--repo)[= ]+([^/\s]+)/} $cmd - owner] && $owner ne "beetlebugorg"} {
         deny "no issue, PR, or comment in a repo outside beetlebugorg (owner rule: no upstream reports)."
     }
-    # No push to main or master; force push only with a lease.
-    if {[regexp {git\s+(\S+\s+)*push\y(.*)} $cmd - - args]} {
+    # No push to main or master; force push only with a lease. The words
+    # after the match come from `string range`: a capture of a long tail
+    # took minutes in a ztcl build.
+    if {[regexp -indices {git\s+(?:\S+\s+)*push\y} $cmd at]} {
+        set args [string range $cmd [expr {[lindex $at 1] + 1}] end]
         if {[regexp {(^|\s)(--force|-f)(\s|$)} $args]} {
             deny "force push only with --force-with-lease, and never to main."
         }
@@ -135,7 +142,8 @@ proc preBash {in} {
         }
     }
     # gh pr merge: by rebase. The agent merges when its local tests pass.
-    if {[regexp {gh\s+pr\s+merge\y(.*)} $cmd - args]} {
+    if {[regexp -indices {gh\s+pr\s+merge\y} $cmd at]} {
+        set args [string range $cmd [expr {[lindex $at 1] + 1}] end]
         if {![regexp {(^|\s)(--rebase|-r)(\s|$)} $args]} {
             deny "merge by rebase only: gh pr merge N --rebase."
         }
