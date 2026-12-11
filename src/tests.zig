@@ -1275,6 +1275,12 @@ const WinFs = struct {
     }
 };
 
+/// `form` with `@o` as the letter `o` and `@d` as the letter `d`.
+fn subst(a: std.mem.Allocator, form: []const u8, o: u8, d: u8) ![]const u8 {
+    const x = try std.mem.replaceOwned(u8, a, form, "@o", &.{o});
+    return std.mem.replaceOwned(u8, a, x, "@d", &.{d});
+}
+
 test "the Windows jail gives an error for each escape" {
     const builtin = @import("builtin");
     if (builtin.os.tag != .windows or !tcl.fsroot.supported) return error.SkipZigTest;
@@ -1353,12 +1359,38 @@ test "the Windows jail gives an error for each escape" {
         const leaf = text[(std.mem.lastIndexOfScalar(u8, text, '\\') orelse 0) + 1 ..];
         if (std.mem.indexOfScalar(u8, leaf, '~') != null) try scripts.append(a, try std.fmt.allocPrint(a, "open {s}", .{leaf}));
     }
-    for (scripts.items) |script| {
-        if (it.eval(script)) |_| {
-            std.debug.print("escaped: {s}\n", .{script});
-            return error.TestUnexpectedResult;
-        } else |e| try std.testing.expectEqual(error.TclError, e);
+    // The forms of the path rules of Windows (setWindowsPaths): another
+    // drive, a share, a device, and `..` above the drive of the root.
+    try std.testing.expect(it.fs.drive != 0);
+    const other: u8 = if (it.fs.drive == 'Q') 'R' else 'Q';
+    const d = it.fs.drive;
+    var win_forms: std.ArrayList([]const u8) = .empty;
+    for ([_][]const u8{
+        "open @o:/x",               "open @o:x",                "open {//?/@o:/x}",              "open {\\\\?\\@o:\\x}",
+        "file size @o:/Windows",    "glob -directory @o:/ *",   "file copy @o:/x here",          "file mkdir @o:/made",
+        "open //srv/share/x",       "open //localhost/c$/x",    "glob -directory //srv/share *", "open //./COM1 w",
+        "open //./@d:",             "open //?/UNC/srv/share/x", "open @d:/../secret",            "open @d:../secret",
+        "open {@d:\\..\\secret}",   "open //?/@d:/../secret",   "file copy @d:/../secret here",  "file delete @d:/../secret",
+        "glob -directory @d:/.. *", "file mkdir @d:/../made",   "open @d:/out/secret",           "open //?/@d:/win/win.ini",
+        "open @d:/COM1 w",          "open @d:/sub/NUL",         "file rename sub @d:/../moved",  "file link -symbolic x @d:/../secret",
+    }) |form| try win_forms.append(a, try subst(a, form, other, d));
+    for ([_]bool{ false, true }) |rules| {
+        tcl.fsroot.setWindowsPaths(&it, rules);
+        const extra = if (rules) win_forms.items else &.{};
+        for (scripts.items) |script| {
+            if (it.eval(script)) |_| {
+                std.debug.print("escaped (Windows rules {}): {s}\n", .{ rules, script });
+                return error.TestUnexpectedResult;
+            } else |e| try std.testing.expectEqual(error.TclError, e);
+        }
+        for (extra) |script| {
+            if (it.eval(script)) |_| {
+                std.debug.print("escaped (Windows rules {}): {s}\n", .{ rules, script });
+                return error.TestUnexpectedResult;
+            } else |e| try std.testing.expectEqual(error.TclError, e);
+        }
     }
+    tcl.fsroot.setWindowsPaths(&it, false);
     // The file outside still has its text, and no new name exists there.
     var buf: [16]u8 = undefined;
     try std.testing.expectEqualStrings("hidden", try WinFs.readAll(a, try at(a, base, "secret"), &buf));
@@ -1390,6 +1422,17 @@ test "the Windows jail gives an error for each escape" {
     }) |case| {
         try std.testing.expectEqualStrings(case[1], try it.str(try it.eval(case[0])));
     }
+    // With the rules of Windows the drive of the root names the root.
+    tcl.fsroot.setWindowsPaths(&it, true);
+    for ([_][2][]const u8{
+        .{ "set f [open @d:/sub/w.txt w]; puts $f ok; close $f; file size {sub\\w.txt}", "4" },
+        .{ "list [file exists @d:/sub/w.txt] [file exists //?/@d:/sub/w.txt] [file exists @o:sub/w.txt] [file exists /sub/w.txt]", "1 1 1 1" },
+        .{ "cd @d:/sub; set x [file exists @d:w.txt]; cd /; file delete @d:/sub/w.txt; set x", "1" },
+    }) |case| {
+        const script = try subst(a, case[0], std.ascii.toLower(d), d);
+        try std.testing.expectEqualStrings(case[1], try it.str(try it.eval(script)));
+    }
+    tcl.fsroot.setWindowsPaths(&it, false);
     // As with `unlinkat`, a delete must match the kind of the object.
     _ = try it.eval("file mkdir sub/kind; set f [open sub/plain w]; close $f");
     const folder = (try tcl.fsroot.parentOf(&it, "sub/kind")).ok;
