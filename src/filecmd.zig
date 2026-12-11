@@ -368,7 +368,10 @@ fn mkdirAll(it: *Interp, rel: []const u8, shown: []const u8) Error!void {
                 if (!fsroot.isDir(st.mode)) return failExists(it, "can't create directory \"{s}\": ", .{shown});
                 continue;
             },
-            .err => {},
+            // A folder above a folder of the list of `--read-only` and
+            // `--write` gives EACCES, as each path outside the list. The
+            // last name still needs its parent.
+            .err => |e| if (e == .ACCES and stop < rel.len) continue,
         }
         const p = switch (try fsroot.parentOf(it, part)) {
             .ok => |x| x,

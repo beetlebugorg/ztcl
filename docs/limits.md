@@ -67,7 +67,7 @@ The default interpreter has no command that reaches the host. `puts` writes to a
 | `package` | `package require` of Tcl packages | |
 | `interp` | `interp create` and child interpreters | A child never has more capabilities than its parent. |
 | `clock` | `clock`, `time`, `timerate` | The time and the zone data come from a callback. |
-| `channels`, `file` | `open`, `read`, `gets`, `file`, `glob`, and the other channel commands | The real paths of the host, as in tclsh, with symlinks followed. With `--root DIR`, one root folder that `..` and symlinks cannot leave. On Windows the root is the drive of the real root folder (`C:/`), with the path rules of Windows: as Win32, a name loses the dots and spaces at its end (`a. ` is `a`), and a path with `//?/` keeps them and gets an error. `--root-paths posix` gives it the paths of POSIX. With `--read-only A,B`, only the host folders A and B, for reading only (see below). An embedder gets the root folder unless it turns on host mode. |
+| `channels`, `file` | `open`, `read`, `gets`, `file`, `glob`, and the other channel commands | The real paths of the host, as in tclsh, with symlinks followed. With `--root DIR`, one root folder that `..` and symlinks cannot leave. On Windows the root is the drive of the real root folder (`C:/`), with the path rules of Windows: as Win32, a name loses the dots and spaces at its end (`a. ` is `a`), and a path with `//?/` keeps them and gets an error. `--root-paths posix` gives it the paths of POSIX. With `--read-only A,B`, only the host folders A and B, for reading only, and with `--write C`, also the host folder C for reading and writing (see below). An embedder gets the root folder unless it turns on host mode. |
 | `embedded` | `open` for reading, `source`, `glob`, the queries of `file`, and `zipfs`, on the zip mounts under `//zipfs:/` only | A path outside a mount is the error "permission denied". See [Build a program](build.md). |
 | `event` | `after`, `vwait`, `update`, `fileevent` | The clock comes from a callback. |
 | `socket` | `socket` | A network policy (`--net`): `loopback` (the default), an allowlist of hosts, ranges, and ports, or `any`. |
@@ -107,7 +107,18 @@ ztcl --allow file,channels --read-only /proc,/sys monitor.tcl
 - A child interp and a thread get the same folders. An isolated thread (`-isolate process`) gets none. `file readlink` gives an error.
 - Linux and macOS only. An embedder calls `fsroot.setReadOnly` with the list, in place of `setRoot` or `setHost`.
 
-`--read-only` and `--root` replace each other: the last one on the command line counts.
+`--write A,B` adds host folders for reading and writing to the same list. A check script can then read a tree and write only its output folder:
+
+```sh
+ztcl --allow file,channels --read-only "$PWD" --write "$PWD/.gate" --tclsh .gate/check.tcl
+```
+
+- A path below a writable folder has the rules of `--root`: `open` for a write, `file delete`, `file rename`, `file mkdir`, and `file copy` work. No symlink is followed, and `..` cannot leave the folder. On Linux the kernel checks each open (`openat2` with `RESOLVE_BENEATH` and `RESOLVE_NO_SYMLINKS`).
+- The longest folder of a path counts, so a writable folder can be inside a read-only folder. A read-only folder inside a writable folder, or one folder in both lists, is an error. The writable folder itself cannot be deleted or renamed.
+- The current folder starts as the current folder of the process when a folder of the list holds it, else `/`. A script then gives a path from there, as in tclsh.
+- An embedder calls `fsroot.setFolders` with the two lists.
+
+`--read-only` and `--write` add to one list. That list and `--root` replace each other: the last one on the command line counts.
 
 ### A script names its capabilities
 

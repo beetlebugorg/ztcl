@@ -94,3 +94,62 @@ test "fsroot read-only: a path that is not absolute, or /, is refused" {
     try testing.expectError(error.BadRoot, tcl.fsroot.setReadOnly(&it, &.{"/proc/.."}));
     try testing.expectError(error.BadRoot, tcl.fsroot.setReadOnly(&it, &.{"/no/such/folder"}));
 }
+
+test "fsroot writable folder: writes below it, reads beside it, no way out" {
+    if (builtin.os.tag != .linux) return error.SkipZigTest;
+    const linux = tcl.sys.os;
+    var tmp = testing.tmpDir(.{});
+    defer tmp.cleanup();
+    const base: i32 = tmp.dir.handle;
+    try testing.expectEqual(linux.E.SUCCESS, linux.errno(linux.mkdirat(base, "tree", 0o777)));
+    try testing.expectEqual(linux.E.SUCCESS, linux.errno(linux.mkdirat(base, "tree/out", 0o777)));
+    const f = linux.openat(base, "tree/a.txt", .{ .ACCMODE = .WRONLY, .CREAT = true }, 0o666);
+    try testing.expectEqual(linux.E.SUCCESS, linux.errno(f));
+    _ = linux.write(@intCast(f), "hi", 2);
+    _ = linux.close(@intCast(f));
+    // A symlink in the writable folder to a file of the read-only folder.
+    try testing.expectEqual(linux.E.SUCCESS, linux.errno(linux.symlinkat("../a.txt", base, "tree/out/up")));
+    var link: [64]u8 = undefined;
+    var buf: [4096]u8 = undefined;
+    const n = linux.readlink(try std.fmt.bufPrintSentinel(&link, "/proc/self/fd/{d}", .{base}, 0), &buf, buf.len);
+    try testing.expectEqual(linux.E.SUCCESS, linux.errno(n));
+    const dir = buf[0..n];
+    var tbuf: [4200]u8 = undefined;
+    const tree = try std.fmt.bufPrint(&tbuf, "{s}/tree", .{dir});
+    var obuf: [4200]u8 = undefined;
+    const out = try std.fmt.bufPrint(&obuf, "{s}/tree/out", .{dir});
+
+    var it: tcl.Interp = undefined;
+    try it.init(testing.allocator);
+    defer it.deinit();
+    try it.allow(@backingInt(Cap.file) | @backingInt(Cap.channels) | @backingInt(Cap.interp));
+    // A read-only folder in a writable folder, or one folder in both
+    // lists, is refused.
+    try testing.expectError(error.BadRoot, tcl.fsroot.setFolders(&it, &.{out}, &.{tree}));
+    try testing.expectError(error.BadRoot, tcl.fsroot.setFolders(&it, &.{tree}, &.{tree}));
+    try tcl.fsroot.setFolders(&it, &.{tree}, &.{out});
+    try it.setVar("t", .{ .str = tree });
+    try it.setVar("o", .{ .str = out });
+
+    try testing.expectEqualStrings("ok", try eval(&it, "set f [open $o/new.txt w]; puts -nonewline $f ok; close $f; set f [open $o/new.txt]; set x [read $f]; close $f; set x"));
+    try testing.expectEqualStrings("1", try eval(&it, "file mkdir $o/sub/deep; file isdirectory $o/sub/deep"));
+    try testing.expectEqualStrings("1", try eval(&it, "file rename $o/new.txt $o/sub/n.txt; file exists $o/sub/n.txt"));
+    try testing.expectEqualStrings("0", try eval(&it, "file delete -force $o/sub; file exists $o/sub"));
+    try testing.expectEqualStrings("hi", try eval(&it, "set f [open $t/a.txt]; set x [read $f]; close $f; set x"));
+    try testing.expectEqualStrings("link", try eval(&it, "file type $o/up"));
+
+    for ([_][]const u8{
+        "open $t/a.txt w",     "open $t/new w",           "file mkdir $t/made",      "file delete $o",
+        "file rename $o $t/x", "file rename $o/up $t/up", "file copy $t/a.txt $t/b", "open $o/up w",
+        "open $o/up",          "open $o/../a.txt w",      "open /etc/hostname",      "file delete $t/a.txt",
+    }) |s| {
+        const msg = try failure(&it, s);
+        if (std.mem.indexOf(u8, msg, "permission denied") == null and std.mem.indexOf(u8, msg, "too many") == null and std.mem.indexOf(u8, msg, "not available") == null) {
+            std.debug.print("{s}: {s}\n", .{ s, msg });
+            return error.TestUnexpectedResult;
+        }
+    }
+    try testing.expectEqualStrings("hi", try eval(&it, "set f [open $t/a.txt]; set x [read $f]; close $f; set x"));
+    // A child interp keeps the writable folder.
+    try testing.expectEqualStrings("1", try eval(&it, "interp create c; c eval [list set o $o]; c eval {close [open $o/c.txt w]; file exists $o/c.txt}"));
+}
