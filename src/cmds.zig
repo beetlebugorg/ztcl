@@ -1088,6 +1088,15 @@ fn cmdReturn(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
             estack = v;
         }
     }
+    // TclMergeReturnOptions (tclResult.c): -errorcode and -errorstack
+    // must be lists, and -errorstack has an even size.
+    if (ecode) |v| {
+        _ = it.list(v) catch return it.failCode("TCL RESULT ILLEGAL_ERRORCODE", "bad -errorcode value: expected a list but got \"{s}\"", .{try it.str(v)});
+    }
+    if (estack) |v| {
+        const l = it.list(v) catch return it.failCode("TCL RESULT NONLIST_ERRORSTACK", "bad -errorstack value: expected a list but got \"{s}\"", .{try it.str(v)});
+        if (l.len % 2 != 0) return it.failCode("TCL RESULT ODDSIZEDLIST_ERRORSTACK", "forbidden odd-sized list for -errorstack: \"{s}\"", .{try it.str(v)});
+    }
     if (code_v) |v| code = try codeOf(it, v);
     it.result = if (i < argv.len) argv[i] else Value.empty;
     if (code == .@"error") {
@@ -1440,7 +1449,7 @@ noinline fn tryCheck(it: *Interp, argv: []const Value, end: usize) Error!bool {
             catches = true;
             _ = it.list(argv[h + 1]) catch return it.fail("bad prefix '{s}': must be a list", .{try it.str(argv[h + 1])});
         } else return it.fail("bad handler \"{s}\": must be finally, on, or trap", .{kind});
-        if ((try it.list(argv[h + 2])).len > 2) return it.fail("wrong # args to {s} clause: must be \"... {s} {s} variableList script\"", .{ kind, kind, if (eql(kind, "on")) "code" else "pattern" });
+        if ((try it.list(argv[h + 2])).len > 2 and !it.tcl9()) return it.fail("wrong # args to {s} clause: must be \"... {s} {s} variableList script\"", .{ kind, kind, if (eql(kind, "on")) "code" else "pattern" });
     }
     if (end > 2 and eql(try it.str(argv[end - 1]), "-")) return it.fail("last non-finally clause must not have a body of \"-\"", .{});
     return catches;
@@ -1495,7 +1504,7 @@ noinline fn tryFinish(it: *Interp, argv: []const Value, cmd: ?*Cmd, first: Caugh
         const res = out.res;
         out = blk: {
             if (vars.len >= 1) it.setVar(try it.str(vars[0]), res) catch |e| break :blk try runCaught(it, e);
-            if (vars.len == 2) it.setVar(try it.str(vars[1]), opts) catch |e| break :blk try runCaught(it, e);
+            if (vars.len >= 2) it.setVar(try it.str(vars[1]), opts) catch |e| break :blk try runCaught(it, e);
             var next = try runCaught(it, it.scriptOf(argv, body, cmd));
             if (next.code == 1) {
                 next.during = opts;
@@ -1949,6 +1958,8 @@ fn infoCmdtype(it: *Interp, argv: []const Value, word: []const u8) Error!?Value 
     if (eql(word, "cmd")) return it.failCode("TCL LOOKUP INDEX subcommand", "unknown or ambiguous subcommand \"{s}\": must be " ++ info_subs9, .{word});
     if (word.len < 4 or !std.mem.startsWith(u8, "cmdtype", word)) return null;
     if (argv.len != 3) return it.wrongArgs("info cmdtype commandName");
+    // A safe interp hides `info cmdtype` (Tcl 9, tclBasic.c).
+    if (it.file_guard) return it.fail("not allowed to invoke subcommand cmdtype of info", .{});
     const name = try it.str(argv[2]);
     const key = it.commandKey(name) orelse return it.failCode("TCL LOOKUP COMMAND", "unknown command \"{s}\"", .{name});
     const c = it.commands.get(key).?;
@@ -2033,7 +2044,7 @@ fn cmdInfo(it: *Interp, argv: []const Value, cmd: ?*Cmd) Error!Value {
         return (try it.getVarOpt("::tcl_library")) orelse it.fail("no library has been specified for Tcl", .{});
     }
     if (which == .loaded) {
-        if (argv.len > 3) return it.wrongArgs("info loaded ?interp?");
+        if (argv.len > (if (it.tcl9()) @as(usize, 4) else 3)) return if (it.tcl9()) it.wrongArgs("info loaded ?interp? ?prefix?") else it.wrongArgs("info loaded ?interp?");
         if (argv.len == 3 and pattern.?.len > 0) return it.failCode("TCL LOOKUP INTERP", "could not find interpreter \"{s}\"", .{pattern.?});
         return Value.empty;
     }
@@ -2255,7 +2266,7 @@ pub fn cmdPuts(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
         if (eql(chan, "stderr")) std_name = "stderr";
         args = args[1..];
     }
-    if (args.len != 1) return it.wrongArgs("puts ?-nonewline? ?channelId? string");
+    if (args.len != 1) return if (it.tcl9()) it.wrongArgs("puts ?-nonewline? ?channel? string") else it.wrongArgs("puts ?-nonewline? ?channelId? string");
     if (comptime @import("sys.zig").channels) {
         // A `ztcl` program that acts as `tclsh` has real standard channels.
         if (it.chans.table.count() > 0) {
