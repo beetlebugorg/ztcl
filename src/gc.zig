@@ -293,6 +293,20 @@ fn sweepCaches(it: *Interp, h: *Heap) void {
 pub fn markRoots(ctx: *anyopaque, h: *Heap) bool {
     const it: *Interp = @ptrCast(@alignCast(ctx));
     if (!allowed(it)) return false;
+    if (!markLive(ctx, h)) return false;
+    var root = it;
+    while (root.parent) |p| root = p;
+    sweepCaches(root, h);
+    for (root.kids.items) |k| sweepCaches(k, h);
+    if (comptime @import("build_options").mod_tensor) @import("tensor/gpu.zig").sweep(root, h);
+    return true;
+}
+
+/// The mark of the roots of `markRoots`, with no sweep of a cache: the
+/// roots of `heap.markOnly`. A precise build reads no native frame, so
+/// a caller inside a native command keeps the values of that frame.
+pub fn markLive(ctx: *anyopaque, h: *Heap) bool {
+    const it: *Interp = @ptrCast(@alignCast(ctx));
     var root = it;
     while (root.parent) |p| root = p;
     dropAddressCaches(root);
@@ -306,9 +320,15 @@ pub fn markRoots(ctx: *anyopaque, h: *Heap) bool {
     }
     markCaches(root, h);
     // A work list that could not grow leaves some live text unmarked.
-    if (!h.mark_ok) return false;
-    sweepCaches(root, h);
-    for (root.kids.items) |k| sweepCaches(k, h);
-    if (comptime @import("build_options").mod_tensor) @import("tensor/gpu.zig").sweep(root, h);
-    return true;
+    return h.mark_ok;
+}
+
+/// Precise builds: true when the running native command was called from a
+/// clean frame of `vm.exec`, so each live value outside the frame of the
+/// command is in memory that the collector reads (`markLive`).
+pub fn inCleanCommand(it: *const Interp) bool {
+    if (!precise or !supported) return false;
+    var root = it;
+    while (root.parent) |p| root = p;
+    return root.gc_on and it.gc_scope != 0 and it.nest != 0 and isClean(it);
 }

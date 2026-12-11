@@ -25,6 +25,12 @@
 //!   since the last collection pass a quarter of the limit, an
 //!   allocation runs a collection first, because a tensor on the GPU has
 //!   a small host block and the host memory does not start one.
+//! - A precise build collects only at a clean safe point (`gc.zig`), not
+//!   inside a command. There the collection waits for the next safe
+//!   point, and an allocation above the limit marks with no sweep
+//!   (`heap.markOnly`) and frees the buffers of the tensors that no root
+//!   reaches. It keeps each tensor of the running command, which a local
+//!   of its native frame can hold (`guard`, `reclaimVisit`).
 //!
 //! A graph (`gpu graph`, CUDA only) is the work of the stream between a
 //! `begin` and an `end`, which the driver captures in place of running
@@ -58,6 +64,7 @@ const msl = @import("msl.zig");
 const interp = @import("../interp.zig");
 const value = @import("../value.zig");
 const heap_mod = @import("../heap.zig");
+const gc = @import("../gc.zig");
 const tv = value.tensor;
 const Interp = interp.Interp;
 const Error = interp.Error;
@@ -99,7 +106,8 @@ pub const Graph = struct {
     units: u64 = 0,
 };
 
-const Entry = struct { t: *Tensor, buf: *Buf };
+/// `seq` is the count of entries made before this one (`State.seq`).
+const Entry = struct { t: *Tensor, buf: *Buf, seq: u64 };
 
 pub const State = struct {
     dev: ?*drv.Device,
@@ -108,6 +116,11 @@ pub const State = struct {
     stream: drv.Stream = null,
     mods: [@typeInfo(ptx.Mod).@"enum".field_names.len]drv.Module = @splat(null),
     entries: std.ArrayList(Entry) = .empty,
+    /// The count of the entries made so far, and its value when the
+    /// running command of `ztcl::tensor` began (`guard`). `reclaimVisit`
+    /// keeps each entry that the running command made.
+    seq: u64 = 0,
+    cmd_seq: u64 = 0,
     free: std.ArrayList(*Buf) = .empty,
     /// The bytes of the live and the cached buffers.
     held: usize = 0,
@@ -242,7 +255,7 @@ fn allocBuf(it: *Interp, st: *State, n: usize) Error!*Buf {
     const limit = limitOf(it, st);
     if (st.since_gc > limit / 4) {
         st.since_gc = 0;
-        it.collect();
+        collectSoon(it);
     }
     if (st.capturing) |g| {
         for (g.free.items, 0..) |b, i| {
@@ -268,7 +281,7 @@ fn allocPlain(it: *Interp, st: *State, d: *drv.Device, size: usize, limit: usize
         dropCache(st);
         if (st.held +| size > limit) {
             st.since_gc = 0;
-            it.collect();
+            collectNow(it);
             if (takeCached(st, size)) |b| {
                 b.refs = 0;
                 return b;
@@ -287,7 +300,7 @@ fn allocPlain(it: *Interp, st: *State, d: *drv.Device, size: usize, limit: usize
         r = drv.memAlloc(d, &p, size);
         if (r == 2) {
             st.since_gc = 0;
-            it.collect();
+            collectNow(it);
             dropCache(st);
             r = drv.memAlloc(d, &p, size);
         }
@@ -350,7 +363,8 @@ fn graphFree(st: *State, g: *Graph) void {
 
 /// Puts `t` on `b` in the table.
 fn attach(st: *State, t: *Tensor, b: *Buf) Error!void {
-    st.entries.append(ca, .{ .t = t, .buf = b }) catch return error.OutOfMemory;
+    st.entries.append(ca, .{ .t = t, .buf = b, .seq = st.seq }) catch return error.OutOfMemory;
+    st.seq += 1;
     b.refs += 1;
     t.dev = b;
     t.host = false;
@@ -480,6 +494,68 @@ pub fn download(it: *Interp, t: *Tensor) Error!*Tensor {
     const o = tv.create(it.alloc(), t.dtype, t.dims()) catch return error.OutOfMemory;
     @memcpy(o.bytes(), t.data[0 .. t.count * t.dtype.size()]);
     return o;
+}
+
+/// A collection, or in a precise build inside a command, a collection at
+/// the next clean safe point.
+fn collectSoon(it: *Interp) void {
+    const n = it.heap.collections;
+    it.collect();
+    if (it.heap.collections != n or !gc.precise) return;
+    rootOf(it).counter.rearm(0);
+}
+
+/// A collection for an allocation that the limit or the device refused.
+/// A precise build collects only at a clean safe point of `vm.exec`, not
+/// inside a command (`gc.zig`). There a mark with no sweep finds the
+/// tensors that no script can reach, `reclaimVisit` frees their buffers,
+/// and the next clean safe point collects.
+fn collectNow(it: *Interp) void {
+    const n = it.heap.collections;
+    it.collect();
+    if (it.heap.collections != n or !gc.inCleanCommand(it)) return;
+    heap_mod.markOnly(it.heap, it, gc.markLive, reclaimVisit);
+    rootOf(it).counter.rearm(0);
+}
+
+/// The visit of `collectNow`: removes each entry whose tensor is not
+/// marked and that an earlier command made. A tensor of the running
+/// command can be in a local of its native frame, which a precise mark
+/// does not read. A tensor of an earlier command that no root reaches is
+/// in no frame: the command got each of its values from its words, from
+/// a variable, or from a value that one of them reaches. The block of the
+/// tensor stays until the next sweep, and nothing reads it.
+fn reclaimVisit(ctx: *anyopaque, h: *heap_mod.Heap) void {
+    const it: *Interp = @ptrCast(@alignCast(ctx));
+    const p = rootOf(it).gpu orelse return;
+    const st: *State = @ptrCast(@alignCast(p));
+    var i: usize = 0;
+    while (i < st.entries.items.len) {
+        const e = st.entries.items[i];
+        if (e.seq >= st.cmd_seq or heap_mod.isMarked(h, @intFromPtr(e.t))) {
+            i += 1;
+            continue;
+        }
+        _ = st.entries.swapRemove(i);
+        e.buf.refs -= 1;
+        if (e.buf.refs == 0) release(st, e.buf);
+    }
+}
+
+/// Wraps a command of `ztcl::tensor` in a precise build: records where
+/// its entries begin, for `reclaimVisit`.
+pub fn guard(comptime f: interp.NativeFn) interp.NativeFn {
+    if (comptime !enabled or !gc.precise) return f;
+    return &struct {
+        fn run(it: *Interp, argv: []const Value, c: ?*Cmd) Error!Value {
+            const p = rootOf(it).gpu orelse return f(it, argv, c);
+            const st: *State = @ptrCast(@alignCast(p));
+            const saved = st.cmd_seq;
+            st.cmd_seq = st.seq;
+            defer st.cmd_seq = saved;
+            return f(it, argv, c);
+        }
+    }.run;
 }
 
 /// The sweep of a collection: see the top of the file.
