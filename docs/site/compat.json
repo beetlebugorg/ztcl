@@ -3,10 +3,10 @@
  "files": 152,
  "total": 47133,
  "applicable": 40494,
- "pass": 40223,
+ "pass": 40225,
  "run": {
   "date": "2026-12-11",
-  "commit": "50096c1b"
+  "commit": "84c3df86"
  },
  "page": "compatibility/",
  "results": [
@@ -14,13 +14,13 @@
    "key": "pass",
    "label": "Pass",
    "group": "pass",
-   "count": 40223
+   "count": 40225
   },
   {
    "key": "bug",
    "label": "Bug",
    "group": "open",
-   "count": 116
+   "count": 114
   },
   {
    "key": "feature",
@@ -88,10 +88,10 @@
    "name": "Binary and compression",
    "files": 2,
    "applicable": 710,
-   "pass": 688,
-   "open": 22,
+   "pass": 689,
+   "open": 21,
    "counts": {
-    "bug": 22,
+    "bug": 21,
     "feature": 0,
     "message": 0
    }
@@ -208,10 +208,10 @@
    "name": "Channels",
    "files": 6,
    "applicable": 1188,
-   "pass": 1184,
-   "open": 4,
+   "pass": 1185,
+   "open": 3,
    "counts": {
-    "bug": 4,
+    "bug": 3,
     "feature": 0,
     "message": 0
    }
@@ -305,9 +305,9 @@
   {
    "suite": "Tcl 9.1.0",
    "files": 176,
-   "total": 61912,
-   "applicable": 37547,
-   "pass": 35354
+   "total": 68443,
+   "applicable": 39577,
+   "pass": 37516
   }
  ]
 }

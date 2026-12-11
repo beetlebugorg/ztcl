@@ -1,6 +1,6 @@
 # Tcl 8.6.16 suite results
 
-`./dev suite pages` makes this page. Do not edit it by hand. Run on 2026-12-11 at commit `50096c1b`, with the suite runner `zig-out/bin/ztcl-suite` (ReleaseSafe) on all 152 test files. `docs/dev/suite-tests.tsv` has one line for each test.
+`./dev suite pages` makes this page. Do not edit it by hand. Run on 2026-12-11 at commit `84c3df86`, with the suite runner `zig-out/bin/ztcl-suite` (ReleaseSafe) on all 152 test files. `docs/dev/suite-tests.tsv` has one line for each test.
 
 A test is applicable when it is outside the buckets `design`, `platform`, `internals`, and `tcl`. The goal of issue 244 is a pass for each applicable test.
 
@@ -8,8 +8,8 @@ A test is applicable when it is outside the buckets `design`, `platform`, `inter
 
 | Run | Total | Pass | Fail | Skip | Unreached |
 |---|---|---|---|---|---|
-| Interpreter | 47,133 | 40,223 | 546 | 6,246 | 118 |
-| JIT (`-j`) | 47,133 | 40,223 | 546 | 6,246 | 118 |
+| Interpreter | 47,133 | 40,225 | 544 | 6,246 | 118 |
+| JIT (`-j`) | 47,133 | 40,225 | 544 | 6,246 | 118 |
 
 Unreached is the test count of `tools/suite/suite-scope.tsv` minus the tests that ran: the file stopped before them.
 
@@ -19,8 +19,8 @@ Unreached is the test count of `tools/suite/suite-scope.tsv` minus the tests tha
 
 | Run | Total | Apply | Pass | Pass rate |
 |---|---|---|---|---|
-| Interpreter | 61,912 | 37,547 | 35,354 | 94.2 % |
-| JIT (`-j`) | 61,912 | 37,547 | 35,262 | 93.9 % |
+| Interpreter | 68,443 | 39,577 | 37,516 | 94.8 % |
+| JIT (`-j`) | 68,443 | 39,577 | 37,424 | 94.6 % |
 
 The pass count of the interpreter comes from the records of the tests, as on the page Compatibility. The pass count of the JIT comes from the summary line of each file. A file that stops before its summary line has no count there.
 
@@ -44,7 +44,7 @@ The tests of the interpreter run that do not pass, by bucket.
 
 | Bucket | Meaning | Tests |
 |---|---|---|
-| `bug` | A bug in ztcl | 116 |
+| `bug` | A bug in ztcl | 114 |
 | `feature` | A missing feature or option | 144 |
 | `message` | An error message or -errorcode differs | 11 |
 | `internals` | Needs Tcl internals (C test commands, memory debugging) | 3,168 |
@@ -61,14 +61,14 @@ The tests of the buckets `bug`, `feature`, `message`, and `untriaged`, by the re
 
 | Bucket | Reason | Tests |
 |---|---|---|
-| `bug` | the result differs from tclsh 8.6.16 | 58 |
+| `bug` | the result differs from tclsh 8.6.16 | 57 |
 | `bug` | 'info': the result differs | 16 |
 | `bug` | 'interp': the result differs | 13 |
 | `bug` | 'expr': the result differs | 6 |
 | `bug` | regular expressions: the match differs | 5 |
 | `bug` | 'trace': the result differs | 4 |
-| `bug` | channels: the result differs | 4 |
 | `bug` | the setup or the cleanup of the test fails | 4 |
+| `bug` | channels: the result differs | 3 |
 | `bug` | file names and 'glob': the result differs | 3 |
 | `bug` | 'binary': the result differs | 1 |
 | `bug` | namespaces: the result differs | 1 |
@@ -181,7 +181,7 @@ Each test has the same result in the two runs.
 | init.test | decide | 36 | 36 | 0 | 0 | 0 | 36 | 0 | 0 |
 | interp.test | decide | 352 | 321 | 18 | 13 | 0 | 321 | 18 | 13 |
 | io.test | decide | 830 | 442 | 1 | 387 | 0 | 442 | 1 | 387 |
-| ioCmd.test | decide | 348 | 244 | 2 | 102 | 0 | 244 | 2 | 102 |
+| ioCmd.test | decide | 348 | 245 | 1 | 102 | 0 | 245 | 1 | 102 |
 | ioTrans.test | decide | 106 | 68 | 1 | 37 | 0 | 68 | 1 | 37 |
 | iogt.test | decide | 17 | 0 | 0 | 17 | 0 | 0 | 0 | 17 |
 | join.test | in | 10 | 10 | 0 | 0 | 0 | 10 | 0 | 0 |
@@ -273,7 +273,7 @@ Each test has the same result in the two runs.
 | winPipe.test | na | 56 | 0 | 0 | 56 | 0 | 0 | 0 | 56 |
 | winTime.test | na | 3 | 0 | 0 | 3 | 0 | 0 | 0 | 3 |
 | word.test | in | 50 | 50 | 0 | 0 | 0 | 50 | 0 | 0 |
-| zlib.test | decide | 73 | 51 | 21 | 1 | 0 | 51 | 21 | 1 |
+| zlib.test | decide | 73 | 52 | 20 | 1 | 0 | 52 | 20 | 1 |
 
 ## Tests that do not pass
 
@@ -955,7 +955,7 @@ Each failure has its own line. Skips are grouped by the constraint that stopped 
 
 | Test | Bucket | Result (start) |
 |---|---|---|
-| filename-11.13 | `bug`: file names and 'glob': the result differs | code 1/0,2: no files matched glob pattern "~" \| want: /tmp/ztcl-suite-884038/36 |
+| filename-11.13 | `bug`: file names and 'glob': the result differs | code 1/0,2: no files matched glob pattern "~" \| want: /tmp/ztcl-suite-1279430/36 |
 | filename-11.17.2 | `design`: 'file link' is outside the root folder model of the file ... | code 1/0,2: could not create new link "link": links are not available in the root folde... |
 | filename-11.17.3 | `design`: 'file link' is outside the root folder model of the file ... | code 1/0,2: could not create new link "link": links are not available in the root folde... |
 | filename-11.17.4 | `design`: 'file link' is outside the root folder model of the file ... | code 1/0,2: could not create new link "link": links are not available in the root folde... |
@@ -1105,7 +1105,7 @@ Each failure has its own line. Skips are grouped by the constraint that stopped 
 | interp-34.6 | `bug`: 'interp': the result differs | code 0/0,2: 3 7 b \| want: 6 4 b |
 | interp-34.7 | `bug`: 'interp': the result differs | code 1/0,2: attempt to call eval in deleted interpreter \| want: 4 0 |
 | interp-34.8 | `message`: an error where tclsh also gives one, with another message | code 1/1: can't wait for variable "x": would wait forever \| want: limit exceeded |
-| interp-34.9 | `bug`: 'interp': the result differs | code 0/0,2: 0 {} 10005 \| want: 1 {time limit exceeded} OK |
+| interp-34.9 | `bug`: 'interp': the result differs | code 0/0,2: 0 {} 10003 \| want: 1 {time limit exceeded} OK |
 
 | Skipped by | Tests | Bucket |
 |---|---|---|
@@ -1136,7 +1136,6 @@ Each failure has its own line. Skips are grouped by the constraint that stopped 
 
 | Test | Bucket | Result (start) |
 |---|---|---|
-| iocmd-12.4 | `bug`: channels: the result differs | code 0/0,2: -1 \| want: 0 |
 | iocmd-21.22 | `bug`: channels: the result differs | code 0/1: a \| want: *invalid argument* |
 
 | Skipped by | Tests | Bucket |
@@ -1712,8 +1711,8 @@ Each failure has its own line. Skips are grouped by the constraint that stopped 
 
 | Test | Bucket | Result (start) |
 |---|---|---|
-| zlib-10.1 | `bug`: the result differs from tclsh 8.6.16 | code 0/0,2: error {data error} \| want: error {invalid block type} |
-| zlib-10.2 | `bug`: the result differs from tclsh 8.6.16 | code 0/0,2: error {data error} \| want: error {invalid block type} |
+| zlib-10.1 | `bug`: the result differs from tclsh 8.6.16 | code 0/0,2: error {invalid compressed data} \| want: error {invalid block type} |
+| zlib-10.2 | `bug`: the result differs from tclsh 8.6.16 | code 0/0,2: error {invalid compressed data} \| want: error {invalid block type} |
 | zlib-12.1 | `bug`: the result differs from tclsh 8.6.16 | code 0/0,2: 12025 18000 \| want: 12026 18000 |
 | zlib-12.2 | `bug`: the result differs from tclsh 8.6.16 | code 0/0,2: 55 \| want: 56 |
 | zlib-13.2 | `bug`: the result differs from tclsh 8.6.16 | code 0/0,2: 458752 0 \| want: 458752 458752 |
@@ -1730,9 +1729,8 @@ Each failure has its own line. Skips are grouped by the constraint that stopped 
 | zlib-8.7 | `bug`: the result differs from tclsh 8.6.16 | code 0/0,2: {-blocking 1 -buffering full -buffersize 4096 -encoding binary -eofchar {} ... |
 | zlib-8.8 | `bug`: the result differs from tclsh 8.6.16 | code 1/0,2: zlib dictionaries are not supported yet \| want: 358 {need dictionary} {TCL... |
 | zlib-8.9 | `bug`: the result differs from tclsh 8.6.16 | code 1/0,2: zlib dictionaries are not supported yet \| want: 3064818174 358 358 |
-| zlib-9.10 | `bug`: the result differs from tclsh 8.6.16 | code 0/0,2: error {data error} \| want: error {invalid stored block lengths} |
-| zlib-9.11 | `bug`: the result differs from tclsh 8.6.16 | code 0/0,2: error {data error} \| want: error {incorrect header check} |
-| zlib-9.9 | `bug`: the result differs from tclsh 8.6.16 | code 0/0,2: error {data error} \| want: error {invalid block type} |
+| zlib-9.10 | `bug`: the result differs from tclsh 8.6.16 | code 0/0,2: error {invalid compressed data} \| want: error {invalid stored block lengths} |
+| zlib-9.9 | `bug`: the result differs from tclsh 8.6.16 | code 0/0,2: error {invalid compressed data} \| want: error {invalid block type} |
 
 | Skipped by | Tests | Bucket |
 |---|---|---|

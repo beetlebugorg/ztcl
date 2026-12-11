@@ -27803,7 +27803,7 @@ fCmd.test	fCmd-6.22	pass	pass
 fCmd.test	fCmd-6.23	skip	skip	platform	xdev
 fCmd.test	fCmd-6.24	pass	pass		
 fCmd.test	fCmd-6.25	fail	fail	message	code 1/1: can't create directory "td2": permission denied \| want: error copying "td2" to "~/td1/td2": permission denied
-fCmd.test	fCmd-6.26	fail	fail	message	code 1/1: error copying "~/td1": permission denied \| want: error copying "~/td1" to "td1": "/tmp/ztcl-suite-884038/35/td1/td2": permission denied
+fCmd.test	fCmd-6.26	fail	fail	message	code 1/1: error copying "~/td1": permission denied \| want: error copying "~/td1" to "td1": "/tmp/ztcl-suite-1279430/35/td1/td2": permission denied
 fCmd.test	fCmd-6.27	skip	skip	platform	xdev
 fCmd.test	fCmd-6.28	skip	skip	platform	xdev
 fCmd.test	fCmd-6.29	skip	skip	platform	xdev
@@ -27885,7 +27885,7 @@ fileName.test	filename-11.1	pass	pass
 fileName.test	filename-11.10	skip	skip	internals	testsetplatform
 fileName.test	filename-11.11	skip	skip	internals	testsetplatform
 fileName.test	filename-11.12	skip	skip	internals	testsetplatform
-fileName.test	filename-11.13	fail	fail	bug	code 1/0,2: no files matched glob pattern "~" \| want: /tmp/ztcl-suite-884038/36
+fileName.test	filename-11.13	fail	fail	bug	code 1/0,2: no files matched glob pattern "~" \| want: /tmp/ztcl-suite-1279430/36
 fileName.test	filename-11.14	pass	pass		
 fileName.test	filename-11.15	pass	pass		
 fileName.test	filename-11.16	pass	pass		
@@ -31731,7 +31731,7 @@ interp.test	interp-34.5	fail	fail	bug	code 0/0,2: 3 7 b \| want: 6 4 b
 interp.test	interp-34.6	fail	fail	bug	code 0/0,2: 3 7 b \| want: 6 4 b
 interp.test	interp-34.7	fail	fail	bug	code 1/0,2: attempt to call eval in deleted interpreter \| want: 4 0
 interp.test	interp-34.8	fail	fail	message	code 1/1: can't wait for variable "x": would wait forever \| want: limit exceeded
-interp.test	interp-34.9	fail	fail	bug	code 0/0,2: 0 {} 10005 \| want: 1 {time limit exceeded} OK
+interp.test	interp-34.9	fail	fail	bug	code 0/0,2: 0 {} 10003 \| want: 1 {time limit exceeded} OK
 interp.test	interp-35.1	pass	pass		
 interp.test	interp-35.10	pass	pass		
 interp.test	interp-35.11	pass	pass		
@@ -32655,7 +32655,7 @@ ioCmd.test	iocmd-12.10	pass	pass
 ioCmd.test	iocmd-12.11	pass	pass		
 ioCmd.test	iocmd-12.2	pass	pass		
 ioCmd.test	iocmd-12.3	pass	pass		
-ioCmd.test	iocmd-12.4	fail	fail	bug	code 0/0,2: -1 \| want: 0
+ioCmd.test	iocmd-12.4	pass	pass		
 ioCmd.test	iocmd-12.5	pass	pass		
 ioCmd.test	iocmd-12.6	pass	pass		
 ioCmd.test	iocmd-12.7	pass	pass		
@@ -46946,8 +46946,8 @@ zlib.test	zlib-1.2	pass	pass
 zlib.test	zlib-1.3	pass	pass		
 zlib.test	zlib-1.4	pass	pass		
 zlib.test	zlib-10.0	pass	pass		
-zlib.test	zlib-10.1	fail	fail	bug	code 0/0,2: error {data error} \| want: error {invalid block type}
-zlib.test	zlib-10.2	fail	fail	bug	code 0/0,2: error {data error} \| want: error {invalid block type}
+zlib.test	zlib-10.1	fail	fail	bug	code 0/0,2: error {invalid compressed data} \| want: error {invalid block type}
+zlib.test	zlib-10.2	fail	fail	bug	code 0/0,2: error {invalid compressed data} \| want: error {invalid block type}
 zlib.test	zlib-11.1	pass	pass		
 zlib.test	zlib-11.2	pass	pass		
 zlib.test	zlib-11.3	pass	pass		
@@ -47004,8 +47004,8 @@ zlib.test	zlib-8.7	fail	fail	bug	code 0/0,2: {-blocking 1 -buffering full -buffe
 zlib.test	zlib-8.8	fail	fail	bug	code 1/0,2: zlib dictionaries are not supported yet \| want: 358 {need dictionary} {TCL ZLIB NEED_DICT 2381337010} 2381337010
 zlib.test	zlib-8.9	fail	fail	bug	code 1/0,2: zlib dictionaries are not supported yet \| want: 3064818174 358 358
 zlib.test	zlib-9.1	pass	pass		
-zlib.test	zlib-9.10	fail	fail	bug	code 0/0,2: error {data error} \| want: error {invalid stored block lengths}
-zlib.test	zlib-9.11	fail	fail	bug	code 0/0,2: error {data error} \| want: error {incorrect header check}
+zlib.test	zlib-9.10	fail	fail	bug	code 0/0,2: error {invalid compressed data} \| want: error {invalid stored block lengths}
+zlib.test	zlib-9.11	pass	pass		
 zlib.test	zlib-9.2	pass	pass		
 zlib.test	zlib-9.3	pass	pass		
 zlib.test	zlib-9.4	pass	pass		
@@ -47013,4 +47013,4 @@ zlib.test	zlib-9.5	pass	pass
 zlib.test	zlib-9.6	pass	pass		
 zlib.test	zlib-9.7	pass	pass		
 zlib.test	zlib-9.8	pass	pass		
-zlib.test	zlib-9.9	fail	fail	bug	code 0/0,2: error {data error} \| want: error {invalid block type}
+zlib.test	zlib-9.9	fail	fail	bug	code 0/0,2: error {invalid compressed data} \| want: error {invalid block type}
