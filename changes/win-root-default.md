@@ -1,0 +1,2 @@
+- **Changed:** on Windows a root folder follows the path rules of Windows by default, as in tclsh: `pwd` gives `C:/` at the root, `C:/a`, `c:a`, `\a`, and `//?/C:/a` name files of the root, and another drive, a share, or a device path is outside it. `--root-paths posix` of the `ztcl` program, or `fsroot.setWindowsPaths(it, false)` of an embedder, gives the paths of POSIX. A thread gets the rule of its creator.
+<!-- area: Platforms -->

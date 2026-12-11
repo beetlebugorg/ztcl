@@ -99,11 +99,12 @@ pub const State = struct {
     drive: u8 = 0,
 };
 
-/// On Windows, makes the paths of the root follow the rules of Windows,
-/// as in tclsh: `\` is a separator, the root is the drive of the real
-/// root folder (`C:/a` is `/a`), `c:a` counts from the current folder,
-/// and `//?/C:/a` is `C:/a`. Another drive, a UNC path, or a device path
-/// (`//./COM1`) is outside the root, as `..` above it is.
+/// On Windows, turns the path rules of Windows of the root on or off.
+/// `setRoot` turns them on. With them, as in tclsh: `\` is a separator,
+/// the root is the drive of the real root folder (`C:/a` is `/a`), `c:a`
+/// counts from the current folder, and `//?/C:/a` is `C:/a`. Another
+/// drive, a UNC path, or a device path (`//./COM1`) is outside the root,
+/// as `..` above it is. Off, the root has the paths of POSIX.
 pub fn setWindowsPaths(it: *Interp, on: bool) void {
     it.fs.win_paths = on and on_win;
 }
@@ -489,6 +490,9 @@ pub fn setRoot(it: *Interp, path: []const u8) !void {
     // A root ends host mode, and the current folder is the root.
     it.fs.host = false;
     it.fs.cwd = "";
+    // On Windows the paths of a root follow the rules of Windows, as in
+    // tclsh. An embedder can turn them off after this call.
+    it.fs.win_paths = on_win;
     for (it.fs.ro) |m| sys.close(m.fd);
     it.fs.ro = &.{};
     if (comptime on_win) return win.setRoot(it, path);

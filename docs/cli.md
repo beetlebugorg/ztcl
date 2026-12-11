@@ -31,6 +31,7 @@ A subcommand prints its own usage: ztcl SUBCOMMAND --help
 Capabilities and limits:
   --allow LIST          turn on capabilities, such as file,channels,clock (default: none)
   --root DIR            keep file and channels inside DIR (default: the paths of the host)
+  --root-paths RULES    the path rules of the root on Windows: windows or posix (default: windows)
   --read-only A,B       give file and channels the host folders A,B for reading only
   --net POLICY          the network policy of socket (default: loopback)
   --compute N           the compute limit, in compute units
