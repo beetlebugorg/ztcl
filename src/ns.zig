@@ -1112,4 +1112,3 @@ pub fn leftDying(it: *Interp, now: []const u8) void {
         if (!it.namespaces.contains(d)) dropVars(it, d);
     }
 }
-

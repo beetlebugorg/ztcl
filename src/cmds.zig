@@ -2280,12 +2280,12 @@ fn cmdNoise3(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
 /// the names of the build, with the value of each. Paths of an install
 /// are empty here: ztcl is one program with no install folder.
 const pkgconfig_keys = [_][2][]const u8{
-    .{ "64bit", "1" },           .{ "bindir,install", "" },    .{ "bindir,runtime", "" },
-    .{ "compile_debug", "0" },   .{ "compile_stats", "0" },    .{ "debug", "0" },
-    .{ "docdir,install", "" },   .{ "docdir,runtime", "" },    .{ "includedir,install", "" },
-    .{ "includedir,runtime", "" }, .{ "libdir,install", "" },  .{ "libdir,runtime", "" },
-    .{ "mem_debug", "0" },       .{ "optimized", "1" },        .{ "profiled", "0" },
-    .{ "scriptdir,install", "" }, .{ "scriptdir,runtime", "" }, .{ "threaded", "1" },
+    .{ "64bit", "1" },             .{ "bindir,install", "" },    .{ "bindir,runtime", "" },
+    .{ "compile_debug", "0" },     .{ "compile_stats", "0" },    .{ "debug", "0" },
+    .{ "docdir,install", "" },     .{ "docdir,runtime", "" },    .{ "includedir,install", "" },
+    .{ "includedir,runtime", "" }, .{ "libdir,install", "" },    .{ "libdir,runtime", "" },
+    .{ "mem_debug", "0" },         .{ "optimized", "1" },        .{ "profiled", "0" },
+    .{ "scriptdir,install", "" },  .{ "scriptdir,runtime", "" }, .{ "threaded", "1" },
 };
 
 /// `::tcl::pkgconfig list|get key`. Follows `Tcl_PkgConfigObjCmd` of

@@ -21,7 +21,7 @@ command interp {
     }
     returns {The result of the subcommand.}
     see {{interp create} {interp eval} {interp alias} safe::interpCreate thread}
-    difference {`interp share` and `interp transfer` are not in ztcl. The command limit of `interp limit` counts compute units in place of commands, so its counts differ from the counts of Tcl: see [Limits](limits/).}
+    difference {The command limit of `interp limit` counts compute units in place of commands, so its counts differ from the counts of Tcl: see [Limits](limits/).}
     example {set c [interp create]; interp eval $c {expr {6 * 7}}} 42
     example {interp alias $c double {} apply {{x} {expr {$x * 2}}}; interp eval $c {double 4}} 8
     example {interp eval $c {set secret 1}; info exists secret} 0 -note {The variables of a child are its own.}
@@ -31,6 +31,30 @@ command interp {
     error {interp c} {ambiguous option "c": must be alias, aliases, bgerror, cancel, children, create, debug, delete, eval, exists, expose, hide, hidden, issafe, invokehidden, limit, marktrusted, recursionlimit, share, slaves, target, or transfer} {TCL LOOKUP INDEX option c} -note {The prefix c is the start of more than one subcommand.}
     error {interp} {wrong # args: should be "interp cmd ?arg ...?"} {TCL WRONGARGS}
 
+    subcommand share {
+        synopsis {interp share SRCPATH CHANNEL DESTPATH}
+        summary {Gives a channel of one interpreter to a second interpreter too.}
+        description {
+            Makes CHANNEL of the interpreter SRCPATH a channel of the interpreter DESTPATH as well, with the same name. Both interpreters can use it, and the channel closes when the last of them closes it.
+        }
+        returns {An empty string.}
+        flags {--allow interp,file,channels}
+        see {{interp transfer} {interp create} close}
+        example {set c [interp create]; set f [open /dev/null w]; interp share {} $f $c; expr {$f in [interp eval $c chan names]}} 1
+        error {interp share} {wrong # args: should be "interp share srcPath channelId destPath"} {TCL WRONGARGS}
+    }
+    subcommand transfer {
+        synopsis {interp transfer SRCPATH CHANNEL DESTPATH}
+        summary {Moves a channel from one interpreter to a second interpreter.}
+        description {
+            Moves CHANNEL from the interpreter SRCPATH to the interpreter DESTPATH, with the same name. After the move, SRCPATH has no channel with that name.
+        }
+        returns {An empty string.}
+        flags {--allow interp,file,channels}
+        see {{interp share} {interp create} close}
+        example {set c [interp create]; set f [open /dev/null w]; interp transfer {} $f $c; list [expr {$f in [chan names]}] [expr {$f in [interp eval $c chan names]}]} {0 1}
+        error {interp transfer} {wrong # args: should be "interp transfer srcPath channelId destPath"} {TCL WRONGARGS}
+    }
     subcommand create {
         synopsis {interp create ?-safe? ?-meter NAME? ?--? ?PATH?}
         summary {Makes a new child interpreter and gives its path.}
