@@ -101,6 +101,44 @@ fn pickName(it: *Interp, names: []const [:0]const u8, absent: u64, text: []const
     return it.failWord(c, text, "{s}", .{msg.items});
 }
 
+/// The compiler field of `tcl::build-info`: "zig-" and the version of
+/// Zig in 4 digits, as Tcl gives "gcc-1303".
+const compiler = std.fmt.comptimePrint("zig-{d:0>2}{d:0>2}", .{ @import("builtin").zig_version.major, @import("builtin").zig_version.minor });
+
+/// The commit of `-Dcommit`, else the version of ztcl.
+const build_commit = blk: {
+    const bo = @import("build_options");
+    if (@hasDecl(bo, "commit") and bo.commit.len > 0) break :blk "git-" ++ bo.commit;
+    if (@hasDecl(bo, "version")) break :blk "ztcl-" ++ bo.version;
+    break :blk "ztcl";
+};
+
+/// The fields of `tcl::build-info` that are not 0. The values agree with
+/// `tcl::pkgconfig`: no debug build of Tcl, threads, and one program.
+const build_fields = [_][2][]const u8{
+    .{ "commit", build_commit },
+    .{ "compiler", compiler },
+    .{ "ilp32", if (@sizeOf(usize) == 4) "1" else "0" },
+    .{ "static", "1" },
+};
+
+/// `tcl::build-info ?field?` of Tcl 9 (buildinfo.n): with no field, the
+/// patch level, "+", the commit, and the tags of the build after dots;
+/// with a field, its value, and "0" for each other name.
+fn cmdBuildInfo(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
+    if (argv.len > 2) return it.wrongArgs("tcl::build-info ?option?");
+    const level = (try it.getVarOpt("::tcl_patchLevel")) orelse Value{ .str = "9.1.0" };
+    if (argv.len == 1) {
+        const tags = if (@sizeOf(usize) == 4) ".ilp32.static" else ".static";
+        return .{ .str = try std.fmt.allocPrint(it.alloc(), "{s}+{s}.{s}{s}", .{ try it.str(level), build_commit, compiler, tags }) };
+    }
+    const f = try it.str(argv[1]);
+    if (std.mem.eql(u8, f, "patchlevel")) return level;
+    if (std.mem.eql(u8, f, "version")) return (try it.getVarOpt("::tcl_version")) orelse Value{ .str = "9.1" };
+    for (build_fields) |e| if (std.mem.eql(u8, f, e[0])) return .{ .str = e[1] };
+    return .{ .str = "0" };
+}
+
 /// The commands of Tcl 9.1 that Tcl 8.6 does not have.
 const Entry = @import("math9.zig").Entry;
 const commands = [_]Entry{
@@ -113,6 +151,7 @@ const commands = [_]Entry{
     .{ .name = "readFile", .f = fileProc(read_file) },
     .{ .name = "writeFile", .f = fileProc(write_file) },
     .{ .name = "foreachLine", .f = fileProc(foreach_line) },
+    .{ .name = "tcl::build-info", .f = cmdBuildInfo },
 } ++ @import("math9.zig").commands ++ (if (@import("features.zig").on("coroutine")) [_]Entry{
     .{ .name = "coroinject", .f = @import("coro.zig").cmdCoroInject },
     .{ .name = "coroprobe", .f = @import("coro.zig").cmdCoroProbe },
