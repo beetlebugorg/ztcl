@@ -11,6 +11,7 @@ const std = @import("std");
 const bytescan = @import("bytescan");
 const interp = @import("interp.zig");
 const value = @import("value.zig");
+const scalar = @import("scalar.zig");
 const more = @import("more.zig");
 const ucd = @import("ucd.zig");
 const regex = @import("regex.zig");
@@ -32,47 +33,23 @@ pub fn cmdList(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
 /// outside the list.
 pub fn index(it: *Interp, v: Value, len: usize) Error!i64 {
     // Tcl 9 has indexes of 64 bits (TIP 616). Tcl 8.6 keeps the low 32
-    // bits of an integer of at most 32 bits with its sign (`narrow`).
+    // bits of an integer of at most 32 bits with its sign (`scalar.narrow32`).
     const wide = it.tcl9();
     if (v == .int) {
         if (wide) return v.int;
-        return narrow(v.int) orelse badIndex(it, try it.str(v), "");
+        if (scalar.narrow32(v.int)) |n| return n;
+        return badIndex(it, try it.str(v), "");
     }
     const s = try it.str(v);
-    const bad = "bad index \"{s}\": must be integer?[+-]integer? or end?[+-]integer?";
-    const t = value.trimSpace(s);
+    const w = switch (scalar.parseIndex(s, wide)) {
+        .word => |w| w,
+        .bad => |part| return badIndex(it, s, part),
+    };
     // The base and the offset are i128, so the sum of two integers of Tcl
     // 9 outside 64 bits, such as 0x10000000000000000-0xffffffffffffffff,
     // is exact before the clamp to 64 bits.
-    var base: i128 = undefined;
-    var rest: []const u8 = undefined;
-    var word: usize = 0;
-    while (word < s.len and word < 3 and s[word] == "end"[word]) word += 1;
-    // Tcl 9.1 takes no abbreviation of end (TclGetIntForIndex, tclUtil.c).
-    if (wide and word < 3) word = 0;
-    if (word > 0 and (word == s.len or s[word] == '+' or s[word] == '-')) {
-        base = @as(i128, @intCast(len)) - 1;
-        rest = s[word..];
-        if (rest.len == 0) return @intCast(base);
-        if (rest[0] != '+' and rest[0] != '-') return it.failCode("TCL VALUE INDEX", bad, .{s});
-    } else {
-        // The first sign after the first character starts the offset.
-        var i: usize = 1;
-        while (i < t.len and t[i] != '+' and t[i] != '-') i += 1;
-        if (t.len == 0) return it.failCode("TCL VALUE INDEX", bad, .{s});
-        // Tcl 9.1 allows no space before the sign of an offset.
-        if (wide and i < t.len and std.ascii.isWhitespace(t[i - 1])) return it.failCode("TCL VALUE INDEX", bad, .{s});
-        base = indexInt(t[0..@min(i, t.len)], wide) orelse return badIndex(it, s, t[0..@min(i, t.len)]);
-        rest = t[@min(i, t.len)..];
-        if (rest.len == 0) return clampIndex(base);
-    }
-    // ... or after it.
-    if (wide and rest.len > 1 and std.ascii.isWhitespace(rest[1])) return it.failCode("TCL VALUE INDEX", bad, .{s});
-    const off = indexInt(rest[1..], wide) orelse return badIndex(it, s, rest[1..]);
-    if (wide) return clampIndex(if (rest[0] == '+') base +| off else base -| off);
-    const b: i64 = @intCast(base);
-    const o: i64 = @intCast(off);
-    return if (rest[0] == '+') b +% o else b -% o;
+    const base: i128 = if (w.from_end) @as(i128, @intCast(len)) - 1 else 0;
+    return clampIndex(base +| w.n);
 }
 
 /// An index of Tcl 9 in 64 bits: a value outside is before the start or
@@ -98,73 +75,10 @@ pub fn checkSelect(it: *Interp, ixs: []const Value) Error!void {
     }
 }
 
-/// An integer of an index. Tcl 8.6 keeps the low 32 bits of an index
-/// (`narrow`). Tcl 9 (`wide`) has integers of each size: one outside 64
-/// bits is exact up to 127 bits, in decimal, hex, octal, or binary, and
-/// the bound of its sign beyond.
-fn indexInt(t: []const u8, wide: bool) ?i128 {
-    if (t.len == 0) return null;
-    // In Tcl 9 a plain integer is exact in 128 bits: 0xffffffffffffffff
-    // is 18446744073709551615, not -1 as a wide integer of Tcl 8.6.
-    if (wide) if (bigIndexInt(t)) |n| return n;
-    const n = value.parseInt(t) orelse return null;
-    if (wide) return n;
-    return narrow(n) orelse null;
-}
-
-/// A plain integer of Tcl 9 (an optional sign, an optional prefix 0x,
-/// 0o, 0b, or 0d, and digits) in 128 bits, with the bound of its sign
-/// beyond. Null for each other form, which `value.parseInt` reads.
-fn bigIndexInt(t: []const u8) ?i128 {
-    const neg = t[0] == '-';
-    var d = if (t[0] == '-' or t[0] == '+') t[1..] else t;
-    var radix: u8 = 10;
-    if (d.len > 2 and d[0] == '0') {
-        switch (d[1]) {
-            'x', 'X' => radix = 16,
-            'o', 'O' => radix = 8,
-            'b', 'B' => radix = 2,
-            'd', 'D' => radix = 10,
-            else => {},
-        }
-        if (radix != 10 or d[1] == 'd' or d[1] == 'D') d = d[2..];
-    }
-    if (d.len == 0) return null;
-    // A leading 0 with no prefix is an octal form in some places of Tcl:
-    // value.parseInt keeps its rule.
-    if (radix == 10 and d.len > 1 and d[0] == '0' and t.len == d.len + @intFromBool(t[0] == '-' or t[0] == '+')) return null;
-    for (d) |c| _ = std.fmt.charToDigit(c, radix) catch return null;
-    const m = std.fmt.parseUnsigned(u128, d, radix) catch |e| switch (e) {
-        error.Overflow => return if (neg) std.math.minInt(i128) else std.math.maxInt(i128),
-        error.InvalidCharacter => return null,
-    };
-    const big: i128 = if (m > std.math.maxInt(i128)) std.math.maxInt(i128) else @intCast(m);
-    return if (neg) -big else big;
-}
-
-/// An integer index of Tcl 8.6: a magnitude of at most 0xFFFFFFFF keeps
-/// its low 32 bits as a signed integer, as `TclGetIntFromObj` does, so
-/// 4294967295 is -1. A larger magnitude is no index (null).
-fn narrow(n: i64) ?i64 {
-    if (n > 0xFFFFFFFF or n < -0xFFFFFFFF) return null;
-    return @as(i32, @truncate(n));
-}
-
 fn badIndex(it: *Interp, s: []const u8, part: []const u8) Error {
     var t = part;
     if (t.len > 0 and (t[0] == '+' or t[0] == '-')) t = t[1..];
-    var octal = t.len > 1 and t[0] == '0';
-    if (octal) {
-        var d = t[1..];
-        if (d.len > 0 and (d[0] == 'o' or d[0] == 'O')) d = d[1..];
-        var high = false;
-        for (d) |c| {
-            if (c < '0' or c > '9') octal = false;
-            if (c >= '8') high = true;
-        }
-        octal = octal and high;
-    }
-    if (octal) return it.failCode("TCL VALUE INDEX", "bad index \"{s}\": must be integer?[+-]integer? or end?[+-]integer? (looks like invalid octal number)", .{s});
+    if (scalar.looksOctal(t)) return it.failCode("TCL VALUE INDEX", "bad index \"{s}\": must be integer?[+-]integer? or end?[+-]integer? (looks like invalid octal number)", .{s});
     return it.failCode("TCL VALUE INDEX", "bad index \"{s}\": must be integer?[+-]integer? or end?[+-]integer?", .{s});
 }
 

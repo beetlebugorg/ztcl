@@ -1,0 +1,2 @@
+- **The C API reads numbers, booleans, and indexes by the rules of the core** (#2294): `Tcl_GetIntFromObj`, `Tcl_GetWideIntFromObj`, `Tcl_GetDoubleFromObj`, `Tcl_GetBooleanFromObj`, and `Tcl_GetIntForIndex` come from the functions of `src/scalar.zig`, which the commands also use. `Tcl_GetBooleanFromObj` now refuses a word with spaces, such as " true", gives the error of Tcl for a NaN, and reads an integer beyond 64 bits as true, as Tcl does.
+<!-- area: Compatibility -->

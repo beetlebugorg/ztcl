@@ -89,6 +89,8 @@ src/parse.zig core
 src/caps.zig core
 src/infoframe.zig core
 src/value.zig core
+src/scalar.zig core
+src/model.zig core
 src/tensor/value.zig core
 src/expr.zig core
 src/expr_diag.zig core
