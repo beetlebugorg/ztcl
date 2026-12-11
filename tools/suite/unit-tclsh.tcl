@@ -60,7 +60,11 @@ proc test {name script args} {
             -setup { set setup $v }
             -interp { set same 1 }
             -tcl { if {$v ne [info tclversion]} { report skip $name ""; return } }
-            -needs { if {$v ne "coro"} { report skip $name ""; return } }
+            -needs {
+                if {!($v eq "coro" || ($v eq "posix" && $::tcl_platform(platform) ne "windows"))} {
+                    report skip $name ""; return
+                }
+            }
             -notclsh { report skip $name ""; return }
             -ztcl { set ztcl 1 }
             -errorcode { set code $v }

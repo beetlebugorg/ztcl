@@ -25,8 +25,9 @@
 //! - `-allow NAMES`: the capabilities of the interpreter, such as
 //!   `package,interp`.
 //! - `-errorcode CODE`: the expected error code of an error case.
-//! - `-needs coro`, `-needs module:NAME`: skips the case in a build with
-//!   no coroutines, or with no built-in module NAME.
+//! - `-needs coro`, `-needs module:NAME`, `-needs posix`: skips the case
+//!   in a build with no coroutines, with no built-in module NAME, or on
+//!   Windows.
 //! - `-ztcl REASON`: the case shows a behavior of ztcl only. The host runs
 //!   it as each other case. `tools/suite/unit-tclsh.tcl` expects tclsh to give
 //!   another result.
@@ -158,6 +159,8 @@ fn testCmd(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
     if (o.needs) |n| {
         const have = if (std.mem.eql(u8, n, "coro"))
             @import("coro.zig").supported
+        else if (std.mem.eql(u8, n, "posix"))
+            @import("builtin").os.tag != .windows
         else if (std.mem.startsWith(u8, n, "module:"))
             modules.find(n["module:".len..]) != null
         else
