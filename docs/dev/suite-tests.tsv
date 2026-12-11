@@ -27803,7 +27803,7 @@ fCmd.test	fCmd-6.22	pass	pass
 fCmd.test	fCmd-6.23	skip	skip	platform	xdev
 fCmd.test	fCmd-6.24	pass	pass		
 fCmd.test	fCmd-6.25	fail	fail	message	code 1/1: can't create directory "td2": permission denied \| want: error copying "td2" to "~/td1/td2": permission denied
-fCmd.test	fCmd-6.26	fail	fail	message	code 1/1: error copying "~/td1": permission denied \| want: error copying "~/td1" to "td1": "/tmp/ztcl-suite-454833/35/td1/td2": permission denied
+fCmd.test	fCmd-6.26	fail	fail	message	code 1/1: error copying "~/td1": permission denied \| want: error copying "~/td1" to "td1": "/tmp/ztcl-suite-616253/35/td1/td2": permission denied
 fCmd.test	fCmd-6.27	skip	skip	platform	xdev
 fCmd.test	fCmd-6.28	skip	skip	platform	xdev
 fCmd.test	fCmd-6.29	skip	skip	platform	xdev
@@ -27885,7 +27885,7 @@ fileName.test	filename-11.1	pass	pass
 fileName.test	filename-11.10	skip	skip	internals	testsetplatform
 fileName.test	filename-11.11	skip	skip	internals	testsetplatform
 fileName.test	filename-11.12	skip	skip	internals	testsetplatform
-fileName.test	filename-11.13	fail	fail	bug	code 1/0,2: no files matched glob pattern "~" \| want: /tmp/ztcl-suite-454833/36
+fileName.test	filename-11.13	fail	fail	bug	code 1/0,2: no files matched glob pattern "~" \| want: /tmp/ztcl-suite-616253/36
 fileName.test	filename-11.14	pass	pass		
 fileName.test	filename-11.15	pass	pass		
 fileName.test	filename-11.16	pass	pass		
