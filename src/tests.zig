@@ -2951,8 +2951,13 @@ test "file in host mode on Windows: the separator, the native names, the drives,
     try std.testing.expect(std.mem.indexOf(u8, vols, drive) != null);
     const sys = try it.str(try it.eval("file system [pwd]"));
     try std.testing.expect(std.mem.startsWith(u8, sys, "native ") and !std.mem.eql(u8, sys, "native root"));
-    // In the root folder the answers stay the ones of the root.
+    // In a root the drive is the drive of the real root folder, with the
+    // path rules of Windows, and `/` with the paths of POSIX.
     try tcl.fsroot.setRoot(&it, ".");
+    const want = try std.fmt.allocPrint(std.testing.allocator, "\\,{c}:/,a\\b,native root", .{it.fs.drive});
+    defer std.testing.allocator.free(want);
+    try std.testing.expectEqualStrings(want, try it.str(try it.eval("join [list [file separator] [file volumes] [file nativename a/b] [file system a]] ,")));
+    tcl.fsroot.setWindowsPaths(&it, false);
     try std.testing.expectEqualStrings("/ / a/b {native root}", try it.str(try it.eval("list [file separator] [file volumes] [file nativename a/b] [file system a]")));
 }
 
@@ -3042,6 +3047,9 @@ test "file separator, system, volumes, and tempfile check the count of their arg
     defer it.deinit();
     try it.allow(@backingInt(tcl.interp.Capability.channels) | @backingInt(tcl.interp.Capability.file));
     try tcl.fsroot.setRoot(&it, ".zig-cache");
+    // The paths of POSIX, on each host: the jail test of Windows has the
+    // forms of the path rules of Windows.
+    tcl.fsroot.setWindowsPaths(&it, false);
     const cases = [_][2][]const u8{
         .{ "file separator a b", "wrong # args: should be \"file separator ?name?\"" },
         .{ "file system a b c d", "wrong # args: should be \"file system name\"" },
@@ -3677,6 +3685,9 @@ test "file home, file tildeexpand, and file tempdir of Tcl 9.1 in the root folde
     try it.setTclVersion(.v9_1);
     try it.allow(@backingInt(tcl.interp.Capability.file));
     try tcl.fsroot.setRoot(&it, ".zig-cache");
+    // The paths of POSIX, on each host: the jail test of Windows has the
+    // forms of the path rules of Windows.
+    tcl.fsroot.setWindowsPaths(&it, false);
     try std.testing.expectEqualStrings("/ /a/b a/~", try it.str(try it.eval("list [file home] [file tildeexpand ~/a/b] [file tildeexpand a/~]")));
     try std.testing.expectError(error.TclError, it.eval("file home nosuchuserx"));
     try std.testing.expectEqualStrings("user \"nosuchuserx\" doesn't exist", try it.str(it.result));

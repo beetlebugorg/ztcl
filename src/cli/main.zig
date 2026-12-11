@@ -18,6 +18,8 @@
 //! `--allow a,b` turns on capabilities (`package`, `interp`, `clock`, `channels`, `file`, `event`, `socket`, `exec`, `random`, `env`, `sqlite`, `thread`, `vm`, and the others of `interp.Capability`). `--keychain-allow S,S` and `--defaults-allow D,D` list the keychain services and the defaults domains of `ztcl::mac`, and `--credential-allow S,S` the credential services of `ztcl::win::credential`. `--root DIR` is
 //! the one folder of `file` and channels. Only the
 //! suite passes it.
+//! On Windows a root has the path rules of Windows, and
+//! `--root-paths posix` gives it the paths of POSIX.
 //! `--exec-timeout MS`, `--exec-env NAME=value`, and `--exec-allow a,b`
 //! set the time limit, the environment, and the program list of `exec`.
 //! `--registry-allow KEY,KEY` lists the registry keys of `registry`.
@@ -198,6 +200,8 @@ var code_env: []const [:0]const u8 = &.{};
 
 /// True when the name of the program is a name of tclsh.
 var tclsh_name = false;
+/// `--root-paths posix`: a root on Windows has the paths of POSIX.
+var root_posix = false;
 /// The program name of a name of tclsh, as the system gave it.
 var tclsh_exe: []const u8 = "";
 
@@ -1775,6 +1779,21 @@ pub fn runHost(h: *const Host, setup: ?*const fn (*tcl.Interp) anyerror!void) !v
                 out.flush() catch {};
                 host.exit(2);
             };
+            if (root_posix) tcl.fsroot.setWindowsPaths(&it, false);
+            continue;
+        }
+        // On Windows a root has the path rules of Windows, and `posix`
+        // gives it the paths of POSIX, as on the other systems.
+        if (std.mem.eql(u8, arg, "--root-paths") and i + 1 < args.len) {
+            i += 1;
+            if (std.mem.eql(u8, args[i], "posix")) {
+                root_posix = true;
+            } else if (!std.mem.eql(u8, args[i], "windows")) {
+                try out.print("bad --root-paths \"{s}\": must be windows or posix\n", .{args[i]});
+                out.flush() catch {};
+                host.exit(2);
+            }
+            if (!it.fs.host) tcl.fsroot.setWindowsPaths(&it, !root_posix);
             continue;
         }
         if (std.mem.eql(u8, arg, "--read-only") and i + 1 < args.len) {
@@ -2185,6 +2204,7 @@ fn grantNow(it: *tcl.Interp, h: *const Host, need: u32, root: *?[]const u8, want
             _ = tcl.sys.write(2, "cannot open the root folder of the line #: root\n");
             host.exit(2);
         };
+        if (root_posix) tcl.fsroot.setWindowsPaths(it, false);
         root.* = r;
     }
 }

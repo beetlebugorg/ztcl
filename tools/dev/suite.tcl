@@ -111,6 +111,15 @@ proc dev::suite::prepare {cfg file} {
         file copy $enc [file join $root usr lib tcl8.6]
     }
     set options [runnerOptions $cfg $root]
+    # A file of Windows only runs with the platform constraints of
+    # Windows on a Windows host (tt_platform of tools/suite/tcltest.tcl),
+    # and with the path rules of Windows in its root. The other files
+    # keep the paths of POSIX there, as their records come from Linux.
+    set winFile [expr {$::tcl_platform(platform) eq "windows" &&
+        ([string match win*.test $file] || $file eq "registry.test")}]
+    if {$::tcl_platform(platform) eq "windows" && !$winFile} {
+        lappend options --root-paths posix
+    }
     if {$::tcl_platform(platform) eq "windows"} {
         # Windows runs no shell script as a program: `ztclsh` is a copy of
         # the `ztcl` program, with its options in the file ROOT.args, one
@@ -143,11 +152,8 @@ proc dev::suite::prepare {cfg file} {
         }
         lappend env TMP=$root.tmp TEMP=$root.tmp MSYS2_ARG_CONV_EXCL=/ztclsh\;/usr/lib/tcl8.6
     }
-    # A file of Windows only runs with the platform constraints of
-    # Windows on a Windows host (tt_platform of tools/suite/tcltest.tcl).
     set extra [dict get $cfg extra]
-    if {$::tcl_platform(platform) eq "windows" &&
-        ([string match win*.test $file] || $file eq "registry.test")} {
+    if {$winFile} {
         dev::write $root.platform.tcl "set tt_platform windows\n"
         lappend extra $root.platform.tcl
     }
