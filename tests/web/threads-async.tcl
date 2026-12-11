@@ -61,6 +61,9 @@ test broadcast-3 {set ::bgot} $b
 test broadcast-4 {set ::tgot} $t
 test tpool-3 {lsort -integer $::done} {3 6 9 12 15}
 test tpool-4 {tpool::names} $p
+test isolation-1 {thread::create -isolation process {}} {!thread::create -isolation process: the WebAssembly build has only the level interp}
+test isolation-2 {thread::create -isolation vm {}} {!thread::create -isolation vm: the WebAssembly build has only the level interp}
+test isolation-3 {string match tid0x* [thread::create -isolation interp {}]} 1
 test release-1 {thread::release $t; thread::release $b} 0
 test release-2 {tpool::release $p} 0
 # ---- wait: {[llength [thread::names]] == 1}
