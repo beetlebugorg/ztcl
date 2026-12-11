@@ -1036,6 +1036,12 @@ pub const Interp = struct {
     /// `depth + lev` where the count of this interp starts.
     lev: u32 = 0,
     lev_base: u32 = 0,
+    /// The bodies that Tcl compiles into the code of the level
+    /// `cn_lev` and that run now, one in the other. Tcl counts them as it
+    /// compiles them: past 5/4 of the recursion limit, with the level,
+    /// a body fails with "too many nested compilations".
+    cnest: u32 = 0,
+    cn_lev: u32 = 0,
     /// The nesting of scripts in scripts, and its limit.
     nest: u32 = 0,
     max_nest: u32 = 2000,
@@ -2953,10 +2959,18 @@ pub const Interp = struct {
         };
         try it.checkNative();
         const counted = infoframe.countsLevel(it, s);
-        if (counted) it.lev += 1;
-        defer if (counted) {
-            it.lev -= 1;
-        };
+        const cn = it.cnest;
+        const cl = it.cn_lev;
+        if (counted) {
+            it.lev += 1;
+        } else if (s.origin == .slot) {
+            try it.enterCompiled();
+        }
+        defer {
+            if (counted) it.lev -= 1;
+            it.cnest = cn;
+            it.cn_lev = cl;
+        }
         var lv: Level = undefined;
         infoframe.enter(it, &lv, s);
         defer it.levels = lv.next;
@@ -3718,6 +3732,25 @@ pub const Interp = struct {
     /// command that the compiler of Tcl does not put inline.
     pub fn level(it: *const Interp) u32 {
         return (it.depth + it.lev) -| it.lev_base;
+    }
+
+    /// Counts a body that Tcl compiles into the code of the level that
+    /// runs it: a literal body of `if`, `while`, `try`, `catch`, and the
+    /// like. Tcl fails when the level and the nest of the bodies pass
+    /// 5/4 of the recursion limit (compile-13.3 of compile.test).
+    inline fn enterCompiled(it: *Interp) Error!void {
+        const lv = it.level();
+        if (lv != it.cn_lev) {
+            it.cn_lev = lv;
+            it.cnest = 0;
+        }
+        it.cnest += 1;
+        if (@as(u64, lv) + it.cnest > (it.max_depth / 4) *| 5 +| 5) return it.compileFail();
+    }
+
+    noinline fn compileFail(it: *Interp) Error {
+        @branchHint(.cold);
+        return it.fail("too many nested compilations (infinite loop?)", .{});
     }
 
     /// The commands that the compiler of Tcl 8.6 puts into bytecode

@@ -212,3 +212,14 @@ lappend r [interp eval $s {expr {max(1,5,3)}}] [lsort [interp eval $s {info proc
 safe::interpDelete $s
 interp delete $c
 set r} {::tcl::mathfunc::max ::tcl::mathfunc::min clock 5 {::tcl::mathfunc::max ::tcl::mathfunc::min}} -allow interp,package,clock
+
+test {nested literal bodies stop at 5/4 of the recursion limit} {interp create c
+interp recursionlimit c 100
+set r {}
+foreach n {128 129} {
+    set code "[string repeat "if 1 \{" $n]lappend result 1[string repeat "\}" $n]"
+    c eval {set result {}}
+    lappend r [catch {c eval [list if 1 $code]} m] $m
+}
+interp delete c
+set r} {0 1 1 {too many nested compilations (infinite loop?)}} -allow interp
