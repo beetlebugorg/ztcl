@@ -1352,7 +1352,7 @@ does: In a method, calls the next method of the same name in the chain, such as 
 syn: oo::Slot create NAME
 does: The class of the slots of a definition, such as the superclasses of a class.
 ex: info object class oo::define::superclass => ::oo::Slot
-== oo::class oo::object
+== oo::class oo::object oo::abstract oo::singleton oo::Helpers::callback oo::Helpers::mymethod oo::Helpers::classvariable oo::Helpers::link
 syn: oo::class create NAME ?DEFINITION?
 syn: oo::class new ?DEFINITION?
 does: Makes a class of TclOO, the object system of Tcl.
@@ -1366,7 +1366,7 @@ sub: CLASS new ?ARG ...? | Makes a class, or an instance of a class, with a new 
 syn: oo::copy SOURCE ?TARGET?
 does: Makes a new object with the class, the methods, and the variables of an object.
 ex: string match ::oo::Obj* [oo::copy a] => 1
-== oo::define oo::define::constructor oo::define::deletemethod oo::define::destructor oo::define::export oo::define::filter oo::define::forward oo::define::method oo::define::mixin oo::define::renamemethod oo::define::self oo::define::superclass oo::define::unexport oo::define::variable
+== oo::define oo::define::classmethod oo::define::constructor oo::define::deletemethod oo::define::destructor oo::define::export oo::define::filter oo::define::forward oo::define::initialise oo::define::initialize oo::define::method oo::define::mixin oo::define::renamemethod oo::define::self oo::define::superclass oo::define::unexport oo::define::variable
 syn: oo::define CLASS DEFINITION
 syn: oo::define CLASS WORD ?ARG ...?
 does: Changes the definition of a class: its methods, variables, and parent classes.
@@ -1389,7 +1389,7 @@ sub: oo::define CLASS renamemethod OLD NEW | Gives a method of the class a new n
 sub: oo::define CLASS self DEFINITION | Changes the definition of the class object itself, as oo::objdefine does.
 sub: oo::define CLASS self WORD ?ARG ...? | Changes the definition of the class object itself, as oo::objdefine does.
 sub: oo::define CLASS self | Changes the definition of the class object itself, as oo::objdefine does.
-== oo::objdefine oo::objdefine::class oo::objdefine::deletemethod oo::objdefine::export oo::objdefine::filter oo::objdefine::forward oo::objdefine::method oo::objdefine::mixin oo::objdefine::renamemethod oo::objdefine::unexport oo::objdefine::variable
+== oo::objdefine oo::objdefine::class oo::objdefine::deletemethod oo::objdefine::export oo::objdefine::filter oo::objdefine::forward oo::objdefine::method oo::objdefine::mixin oo::objdefine::renamemethod oo::objdefine::self oo::objdefine::unexport oo::objdefine::variable
 syn: oo::objdefine OBJECT DEFINITION
 syn: oo::objdefine OBJECT WORD ?ARG ...?
 does: Changes the definition of one object: its own methods, variables, mixins, and class.

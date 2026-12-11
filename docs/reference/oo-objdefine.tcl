@@ -16,12 +16,14 @@ command oo::objdefine {
 
         `mixin` and `filter` replace their list, and `variable` adds to its list. The words `-append`, `-set`, and `-clear` before the values choose the change, as for `oo::define`.
 
+        In the 9.1 mode, `oo::objdefine OBJECT self` gives the name of OBJECT as a command. The 8.6 mode has no word `self` for `oo::objdefine`.
+
         The examples of each page run in order in one interpreter.
     }
     returns {The result of the last definition word: an empty string for most words.}
-    names {oo::objdefine::class oo::objdefine::deletemethod oo::objdefine::export oo::objdefine::filter oo::objdefine::forward oo::objdefine::method oo::objdefine::mixin oo::objdefine::renamemethod oo::objdefine::unexport oo::objdefine::variable}
+    names {oo::objdefine::class oo::objdefine::deletemethod oo::objdefine::export oo::objdefine::filter oo::objdefine::forward oo::objdefine::method oo::objdefine::mixin oo::objdefine::renamemethod oo::objdefine::self oo::objdefine::unexport oo::objdefine::variable}
     see {oo::define oo::class {oo::define self} my next}
-    difference {Tcl 9.1 has the definition word `private`, and the slot operations `-prepend` and `-remove`. ztcl has the words and the slot operations of Tcl 8.6 in each release.}
+    difference {Tcl 9.1 has the definition word `private`, and the slot operations `-prepend` and `-remove`. The 9.1 mode of ztcl, the default, has the slot operations `-prepend` and `-remove` and the word `self`. The 8.6 mode has the words and the slot operations of Tcl 8.6 only.}
     difference {The differences of the words of `oo::define` from Tcl 8.6 are also the ones of `oo::objdefine`: `export` and `unexport` accept no METHOD.}
     difference {The `-errorcode` of an unknown definition word is `TCL LOOKUP COMMAND`, with no name at its end.}
     example {

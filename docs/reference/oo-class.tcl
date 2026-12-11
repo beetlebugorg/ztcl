@@ -18,13 +18,15 @@ command oo::class {
 
         `oo::object` is the root class: each class has it as a superclass. `oo::object create NAME` makes a plain object with only the method `destroy`, for use with `oo::objdefine`. `oo::class` is the class of each class, so `oo::class create` is a call of its method `create`.
 
+        In the 9.1 mode, two more classes exist. A class made with `oo::abstract create NAME` has no exported method `create` and `new`, so only its subclasses have instances. A class made with `oo::singleton` has one instance: `new` gives the same object each time, and `destroy` and `clone` of the instance are errors. In a method, `callback METHOD ?ARG ...?` gives a command prefix that calls `my METHOD`, and `mymethod` is the same word. `classvariable NAME ...` links variables of the namespace of the class to the method. `link ?SPEC ...?` makes a command in the namespace of the method for each SPEC, `CMD` or `{CMD METHOD}`, that calls `my METHOD`.
+
         TclOO is in each build, with no capability and no `package require`. The examples of this page run in order in one interpreter.
     }
     returns {The full name of the new class, such as `::Note`.}
-    names oo::object
+    names {oo::object oo::abstract oo::singleton oo::Helpers::callback oo::Helpers::mymethod oo::Helpers::classvariable oo::Helpers::link}
     difference {Tcl 8.6 has no method `new` of `oo::class` itself, so `oo::class new` is an error there, and the error of an unknown method of `oo::class` lists only `create` and `destroy`.}
     see {oo::define oo::objdefine oo::copy my self next}
-    difference {Tcl 9.1 has more definition words and classes of TclOO, such as `private`, `classmethod`, `initialise`, `oo::abstract`, and `oo::singleton`. ztcl has the words of Tcl 8.6 in each release.}
+    difference {Tcl 9.1 has more definition words and classes of TclOO, such as `private`, `classmethod`, `initialise`, `oo::abstract`, and `oo::singleton`. The 9.1 mode of ztcl, the default, has them. The 8.6 mode has the words and classes of Tcl 8.6 only, with none of these.}
     example {
         oo::class create Note {
             variable text
