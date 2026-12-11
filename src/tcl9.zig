@@ -292,7 +292,7 @@ fn countNumber(it: *Interp, v: Value) Error!Value {
     const n = try number(it, v);
     if (n == .double) {
         const d = n.double;
-        if (std.math.isNan(d) or std.math.isInf(d) or @trunc(d) != d or @abs(d) >= 9.2e18) return it.failCode("TCL VALUE NUMBER", "expected integer but got {s}", .{try it.gotText(v)});
+        if (std.math.isNan(d) or std.math.isInf(d) or @trunc(d) != d or @abs(d) >= 9.2e18) return it.failCode("TCL VALUE INTEGER", "expected integer but got {s}", .{try it.gotText(v)});
         return .{ .int = @intFromFloat(d) };
     }
     return n;
@@ -332,48 +332,103 @@ fn round(d: f64, scale: f64) f64 {
     return @round(d * scale) / scale;
 }
 
+/// An operation of `lseq`.
+const LseqKw = enum { dots, to, count, by };
+
+/// The operation of `lseq` that a word names, or a unique prefix of it.
+fn lseqOp(t: []const u8) ?LseqKw {
+    const names = [_][]const u8{ "..", "to", "count", "by" };
+    var found: ?usize = null;
+    for (names, 0..) |n, i| {
+        if (eql(t, n)) return @fromBackingInt(@intCast(i));
+        if (t.len > 0 and std.mem.startsWith(u8, n, t)) {
+            if (found != null) return null;
+            found = i;
+        }
+    }
+    return if (found) |i| @fromBackingInt(@intCast(i)) else null;
+}
+
 /// lseq n | lseq start ?to|..? end ??by? step? | lseq start count n ??by? step?
 fn cmdLseq(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
     const usage = "lseq n ??op? n ??by? n??";
     const w = argv[1..];
+    // Tcl: tclCmdIL.c, Tcl_LseqObjCmd and SequenceIdentifyArgument. Each
+    // argument is a number (1) or an operation (2), and the digits make a
+    // key. A number is not allowed where only an operation and two more
+    // arguments can follow.
     if (w.len == 0 or w.len > 5) return it.wrongArgs(usage);
     const Op = enum { to, count };
+    var kws: [5]LseqKw = undefined;
+    var key: u32 = 0;
+    var allow_num = true;
+    var allow_kw = false;
+    var nums: i32 = 3;
+    for (w, 0..) |arg, i| {
+        key *= 10;
+        if (allow_num and arg.asNumber() != null) {
+            nums -= 1;
+            key += 1;
+            allow_kw = true;
+            allow_num = nums != 1 or w.len - 1 - i != 2;
+            continue;
+        }
+        const t = try it.str(arg);
+        const kw: ?LseqKw = if (allow_kw) lseqOp(t) else null;
+        if (kw) |k| {
+            if (i == w.len - 1) return it.fail("missing \"{s}\" value.", .{t});
+            kws[i] = k;
+            key += 2;
+            allow_num = true;
+            allow_kw = false;
+            continue;
+        }
+        if (!allow_num) return it.failWords(&.{ "TCL", "LOOKUP", "INDEX", "operation", t }, "bad operation \"{s}\": must be .., to, count, or by", .{t});
+        _ = try number(it, arg);
+    }
     var op: Op = .to;
     var start_v: Value = .{ .int = 0 };
     var end_v: Value = undefined;
     var step_v: ?Value = null;
-    if (w.len == 1) {
-        op = .count;
-        end_v = w[0];
-        step_v = .{ .int = 1 };
-    } else if (w.len == 3 and eql(try it.str(w[1]), "by")) {
-        // `lseq n by step`: n elements from 0.
-        op = .count;
-        end_v = w[0];
-        step_v = w[2];
-    } else {
-        start_v = w[0];
-        var i: usize = 1;
-        const kw = try it.str(w[1]);
-        if (eql(kw, "to") or eql(kw, "..") or eql(kw, "count")) {
-            op = if (eql(kw, "count")) .count else .to;
-            i += 1;
-            if (i >= w.len) return it.fail("missing \"{s}\" value.", .{kw});
-        }
-        end_v = w[i];
-        i += 1;
-        if (i < w.len) {
-            const kw2 = try it.str(w[i]);
-            if (eql(kw2, "by")) {
-                i += 1;
-                if (i >= w.len) return it.fail("missing \"by\" value.", .{});
-            } else if (i + 1 < w.len) {
-                return it.fail("bad operation \"{s}\": must be .., to, count, or by", .{kw2});
-            }
-            step_v = w[i];
-            i += 1;
-        }
-        if (i != w.len) return it.wrongArgs(usage);
+    switch (key) {
+        1 => {
+            op = .count;
+            end_v = w[0];
+            step_v = .{ .int = 1 };
+        },
+        11, 111 => {
+            start_v = w[0];
+            end_v = w[1];
+            if (key == 111) step_v = w[2];
+        },
+        121, 1211 => switch (kws[1]) {
+            .dots, .to, .count => {
+                start_v = w[0];
+                end_v = w[2];
+                if (kws[1] == .count) op = .count;
+                if (key == 1211) step_v = w[3] else if (op == .count) step_v = .{ .int = 1 };
+            },
+            .by => {
+                if (key == 1211) return it.wrongArgs(usage);
+                op = .count;
+                end_v = w[0];
+                step_v = w[2];
+            },
+        },
+        1121 => {
+            if (kws[2] != .by) return it.wrongArgs(usage);
+            start_v = w[0];
+            end_v = w[1];
+            step_v = w[3];
+        },
+        12121 => {
+            if (kws[3] != .by or kws[1] == .by) return it.wrongArgs(usage);
+            start_v = w[0];
+            end_v = w[2];
+            step_v = w[4];
+            if (kws[1] == .count) op = .count;
+        },
+        else => return it.wrongArgs(usage),
     }
     const start = try number(it, start_v);
     const end = if (op == .count) try countNumber(it, end_v) else try number(it, end_v);
@@ -426,9 +481,10 @@ fn cmdLseq(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
         const wide: f64 = @floatFromInt(std.math.maxInt(i64));
         const idist: i64 = if (@abs(dist) < wide) @intFromFloat(if (dist < 0) dist - 0.5 else dist + 0.5) else 0;
         const istep: i64 = if (@abs(sst) < wide) @intFromFloat(if (sst < 0) sst - 0.5 else sst + 0.5) else 0;
-        if ((st < 0 and d1 > d0) or (st > 0 and d1 < d0)) {
-            len = 0;
-        } else if (istep != 0 and @abs(dist) < wide) {
+        // Tcl: tclArithSeries.c, ArithSeriesLenDbl has no check of the
+        // direction: a distance of less than one step against the step
+        // still gives one element, as `lseq 1 to 0.5 by 1` does.
+        if (istep != 0 and @abs(dist) < wide) {
             len = @max(@divTrunc(idist, istep) + 1, 0);
         } else {
             const f = dist / sst + 1;
@@ -447,7 +503,7 @@ fn precision(it: *Interp, sv: Value, s: Value, stv: ?Value, st: Value, ev: ?Valu
 
 fn series(it: *Interp, start: Value, step: Value, len: i64, all_int: bool, p: u32) Error!Value {
     if (len <= 0) return Value.empty;
-    if (len > max_items) return it.fail("max length of a Tcl list exceeded", .{});
+    if (len > max_items) return it.failCode("TCL MEMORY", "max length of a Tcl list exceeded", .{});
     const n: usize = @intCast(len);
     try cmds.chargeEntries(it, n);
     const out = try it.alloc().alloc(Value, n);

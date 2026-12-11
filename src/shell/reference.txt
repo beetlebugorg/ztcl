@@ -162,10 +162,10 @@ syn: tcl::idna puny encode STRING ?CASE?
 syn: tcl::idna puny decode STRING ?CASE?
 syn: tcl::idna version
 does: Converts host names to and from the ASCII form of IDNA, with Punycode.
+ex: tcl::idna encode café.example => xn--caf-dma.example
 ex: tcl::idna encode bücher.example => xn--bcher-kva.example
 ex: tcl::idna encode example.org => example.org
 ex: tcl::idna decode xn--bcher-kva.example => bücher.example
-ex: tcl::idna puny encode bücher => bcher-kva
 sub: tcl::idna encode HOSTNAME | Gives the ASCII form of a host name.
 sub: tcl::idna decode HOSTNAME | Gives the Unicode form of a host name.
 sub: tcl::idna puny encode STRING ?CASE? | Converts one string to and from Punycode.
@@ -941,7 +941,7 @@ does: Opens a file or a command pipeline, and gives the name of its channel.
 ex: set f [open notes.txt w]; puts $f "buy milk"; close $f => 
 ex: set f [open notes.txt]; set t [gets $f]; close $f; set t => buy milk
 ex: set f [open log.txt {WRONLY CREAT}]; close $f; file exists log.txt => 1
-ex: set f [open notes.txt rb]; set c [fconfigure $f -encoding]; close $f; set c => binary
+ex: string match file* [set f [open notes.txt]] => 1
 == puts
 syn: puts ?-nonewline? ?CHAN? STRING
 does: Writes a string and a newline to a channel, by default the standard output.
@@ -1086,6 +1086,14 @@ sub: zipfs list ?-glob? ?PATTERN? | Gives the paths of the files in the mounts.
 sub: zipfs exists NAME | Tells whether a path is a file in a mount.
 sub: zipfs info NAME | Gives the zip file, the sizes, and the offset of a file in a mount.
 sub: zipfs root | Gives the root of the zip file systems.
+sub: zipfs canonical ?MOUNTPOINT? FILENAME | Gives the full zipfs path of a file name.
+sub: zipfs find DIRECTORYNAME | Lists the files of the mounts below a folder.
+sub: zipfs mountdata DATA MOUNTPOINT | Mounts a zip archive from bytes in memory.
+sub: zipfs mkzip OUTFILE INDIR ?STRIP? ?PASSWORD? | Writes a zip archive of the files of a folder.
+sub: zipfs mkkey PASSWORD | Gives the bytes of a password in the form of a zipfs image.
+sub: zipfs mkimg OUTFILE INDIR ?STRIP? ?PASSWORD? ?INFILE? | Writes a program image with a zip archive of a folder.
+sub: zipfs lmkimg OUTFILE INLIST ?PASSWORD? ?INFILE? | Writes a program image with a zip archive of a list of files.
+sub: zipfs lmkzip OUTFILE INLIST ?PASSWORD? | Writes a zip archive of a list of files.
 == after
 syn: after MS
 syn: after MS SCRIPT ?SCRIPT ...?
@@ -1111,6 +1119,7 @@ ex: clock format [clock add 0 1 month -gmt 1] -format %Y-%m-%d -gmt 1 => 1970-02
 ex: string is entier [clock seconds] => 1
 sub: clock seconds | Gives the count of seconds since the epoch.
 sub: clock milliseconds | Gives the count of milliseconds since the epoch.
+sub: clock monotonic | Gives the count of microseconds of a clock that never goes back.
 sub: clock microseconds | Gives the count of microseconds since the epoch.
 sub: clock clicks ?-milliseconds|-microseconds? | Gives a counter for the measure of a span of time.
 sub: clock format SECONDS ?-format FORMAT? ?-gmt BOOLEAN? ?-timezone ZONE? ?-locale LOCALE? | Gives a time as text.
@@ -1125,10 +1134,10 @@ ex: time {set a 1} -5 => 0 microseconds per iteration
 == timer
 syn: timer SUBCOMMAND ?ARG ...?
 does: Runs a script at a time, or waits, with a unit of time.
+ex: timer in 1 ms {set ::t 1}; vwait t; set t => 1
 ex: timer in 10 ms {set ::done 1}; vwait done; set done => 1
 ex: timer at [expr {[clock microseconds] + 10000}] us {set ::done 1}; vwait done; set done => 1
 ex: timer sleep for 1 ms => 
-ex: string match after#* [timer idle {set x 1}] => 1
 sub: timer in TIME UNIT SCRIPT | Runs a script after a time from now.
 sub: timer at TIME UNIT SCRIPT | Runs a script at a time of the wall clock.
 sub: timer sleep for TIME ?UNIT? | Waits for a time, or until a time of the wall clock.
@@ -1205,7 +1214,7 @@ ex: set auto_index(hello) {proc hello {} {return hi}}; auto_load hello => 1
 ex: hello => hi
 ex: auto_load nosuch => 0
 ex: set auto_index(late) {proc late {} {return loaded}}; late => loaded
-== auto_mkindex auto_mkindex_parser::command auto_mkindex_parser::fullname auto_mkindex_parser::slavehook
+== auto_mkindex auto_mkindex_parser::command auto_mkindex_parser::fullname auto_mkindex_parser::slavehook auto_mkindex_parser::childhook
 syn: auto_mkindex DIR ?PATTERN ...?
 syn: auto_mkindex_parser::command NAME ARGS BODY
 does: Writes the tclIndex file of a folder for auto_load.
@@ -1255,11 +1264,11 @@ sub: interp marktrusted PATH | Makes a safe interpreter trusted.
 sub: interp bgerror PATH ?PREFIX? | Reads or sets the handler of background errors of an interpreter.
 sub: interp debug PATH ?-frame ?BOOL?? | Reads or turns on the debug flag of frames of an interpreter.
 sub: interp recursionlimit PATH ?LIMIT? | Reads or sets the nesting limit of an interpreter.
+sub: interp set PATH VARNAME ?VALUE? | Reads or sets a variable of an interpreter.
 sub: interp target PATH ALIAS | Gives the interpreter of the target of an alias.
 == load
 syn: load ?-global? ?-lazy? ?--? FILE ?PACKAGE? ?INTERP?
 does: Loads a C package into an interpreter, in a build with the loader of C packages.
-ex: catch {load {} Unknown} msg; set msg => package "Unknown" isn't loaded statically
 == package
 syn: package SUBCOMMAND ?ARG ...?
 does: Loads packages by name and version, and compares version numbers.
@@ -1310,6 +1319,7 @@ opt: -noStatics | Sets -statics to 0.
 opt: -nested BOOL | Says if the child can load packages into its own children.
 opt: -nestedLoadOk | Sets -nested to 1.
 opt: -deleteHook SCRIPT | Gives a command that runs before the child is deleted.
+opt: -autoPath LIST | Gives the folders of the auto_path of the child.
 == tcl::tm::path tcl::tm::roots tcl::tm::UnknownHandler
 syn: tcl::tm::path SUBCOMMAND ?PATH ...?
 syn: tcl::tm::roots ROOTS
@@ -1561,7 +1571,7 @@ sub: http::cleanup TOKEN | Frees the state of a request.
 sub: http::register PROTOCOL PORT COMMAND | Adds a protocol of URLs with its default port and the command that opens its socket.
 sub: http::unregister PROTOCOL | Removes a protocol of URLs.
 sub: http::registerError SOCKET ?MESSAGE? | Keeps or gives an error message for a socket.
-== msgcat msgcat::mc msgcat::mclocale msgcat::mcmset msgcat::mcset msgcat::mcexists msgcat::mcload msgcat::mcmax msgcat::mcpreferences msgcat::mcflset msgcat::mcflmset msgcat::mcunknown msgcat::mcloadedlocales msgcat::mcpackagelocale msgcat::mcpackageconfig msgcat::mcforgetpackage
+== msgcat msgcat::mc msgcat::mclocale msgcat::mcmset msgcat::mcset msgcat::mcexists msgcat::mcload msgcat::mcmax msgcat::mcpreferences msgcat::mcflset msgcat::mcflmset msgcat::mcunknown msgcat::mcloadedlocales msgcat::mcpackagelocale msgcat::mcpackageconfig msgcat::mcforgetpackage msgcat::mcn msgcat::mcutil msgcat::mcpackagenamespaceget
 syn: msgcat::mc SRC ?ARG ...?
 syn: msgcat::COMMAND ?ARG ...?
 does: Message catalogs for text in more than one language, as the msgcat package 1.6.1 of Tcl.
@@ -1588,6 +1598,10 @@ sub: msgcat::mcpackagelocale present LOCALE | Gives the namespace of the caller 
 sub: msgcat::mcpackageconfig get|isset|unset OPTION | Reads or sets an option of the package of the namespace of the caller.
 sub: msgcat::mcpackageconfig set OPTION VALUE | Reads or sets an option of the package of the namespace of the caller.
 sub: msgcat::mcforgetpackage | Removes the translations and the options of the namespace of the caller.
+sub: msgcat::mcn NS SRC ?ARG ...? | Gives the translation of a text in the catalog of a namespace.
+sub: msgcat::mcutil getpreferences LOCALE | Gives the preferences of a locale, or the locale of the system.
+sub: msgcat::mcutil getsystemlocale | Gives the preferences of a locale, or the locale of the system.
+sub: msgcat::mcpackagenamespaceget | Gives the namespace whose catalog the caller uses.
 == pid
 syn: pid ?CHANNEL?
 does: Gives the process id of the program, or the ids of the processes of a pipeline.
@@ -1605,7 +1619,6 @@ sub: platform::patterns ID | Gives the identifiers that a package built for an i
 == tcl::OptProc tcl::OptKeyRegister tcl::OptKeyDelete tcl::OptKeyParse tcl::OptKeyError tcl::OptParse tcl::OptProcArgGiven tcl::OptCheckType tcl::Lempty tcl::Lget tcl::Lvarset tcl::Lvarset1 tcl::Lvarincr tcl::Lvarpop tcl::Lassign tcl::SetMax tcl::SetMin
 syn: tcl::OptProc NAME DESCRIPTION BODY
 does: Makes a proc whose arguments are checked against a description of flags and parameters.
-ex: package require opt => 0.4.9
 ex: tcl::OptKeyRegister {{x -int 0 "x"} {-y}} k1 => k1
 ex: tcl::OptKeyRegister {{-z}} => 0
 sub: tcl::OptKeyRegister DESCRIPTION ?KEY? | Keeps a description of arguments under a key, for tcl::OptKeyParse.
@@ -1617,10 +1630,10 @@ sub: tcl::OptProcArgGiven NAME | In a proc of tcl::OptProc, tells whether the ca
 == tcl::process
 syn: tcl::process SUBCOMMAND ?ARG ...?
 does: Lists and collects the status of the processes that exec starts in the background.
+ex: dict size [tcl::process status] => 0
 ex: tcl::process autopurge => 1
 ex: tcl::process list => 
 ex: tcl::process purge => 
-ex: tcl::process status => 
 sub: tcl::process autopurge ?FLAG? | Tells or sets whether exec purges the ended processes.
 sub: tcl::process list | Lists the pids of the processes in the table.
 sub: tcl::process purge ?PIDS? | Drops the ended processes from the table.

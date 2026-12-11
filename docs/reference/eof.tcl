@@ -38,5 +38,6 @@ command eof {
         set r
     } {1 0}
     error {eof nochan} {can not find channel named "nochan"} {TCL LOOKUP CHANNEL nochan}
-    error {eof} {wrong # args: should be "eof channelId"} {TCL WRONGARGS}
+    error {eof} {wrong # args: should be "eof channelId"} {TCL WRONGARGS} -tcl 8.6
+    error eof {wrong # args: should be "eof channel"} {TCL WRONGARGS} -tcl 9.1
 }

@@ -607,7 +607,7 @@ pub fn cmdLoad(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
     if (it.tcl9()) {
         if (file.len == 0 and name.len == 0) return it.failCode("TCL OPERATION LOAD NOLIBRARY", "must specify either file name or prefix", .{});
         if (file.len == 0) return it.failCode("TCL OPERATION LOAD NOTSTATIC", "no library with prefix \"{s}\" is loaded statically", .{name});
-        if (name.len == 0 and guessName(file).len == 0) return it.failCode("TCL OPERATION LOAD WHATPACKAGE", "cannot figure out prefix for {s}", .{file});
+        if (name.len == 0 and guessName(file).len == 0) return it.failCode("TCL OPERATION LOAD WHATLIBRARY", "cannot figure out prefix for {s}", .{file});
         return it.fail("couldn't load file \"{s}\": this ztcl has no loader of C packages", .{file});
     }
     if (file.len == 0 and name.len == 0) return it.failCode("TCL OPERATION LOAD NOLIBRARY", "must specify either file name or package name", .{});
@@ -633,7 +633,6 @@ fn guessName(file: []const u8) []const u8 {
 /// its words as Tcl does and reports that no such library was loaded,
 /// or nothing with `-nocomplain`.
 pub fn cmdUnload(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
-
     var complain = true;
     var i: usize = 1;
     while (i < argv.len) : (i += 1) {

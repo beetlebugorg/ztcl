@@ -53,15 +53,18 @@ command open {
     example {set f [open notes.txt a]; puts $f "buy bread"; close $f; set f [open notes.txt]; set t [read $f]; close $f; set t} "buy milk\nbuy bread\n"
     example {set f [open notes.txt r+]; seek $f 0 end; puts $f eggs; seek $f 0; set n [llength [split [read -nonewline $f] \n]]; close $f; set n} 3
     example {set f [open log.txt {WRONLY CREAT}]; close $f; file exists log.txt} 1
-    example {set f [open notes.txt rb]; set c [fconfigure $f -encoding]; close $f; set c} binary
+    example {set f [open notes.txt rb]; set c [fconfigure $f -encoding]; close $f; set c} binary -tcl 8.6
+    example {set f [open notes.txt rb]; set c [fconfigure $f -encoding]; close $f; set c} iso8859-1 -tcl 9.1
     example {string match file* [set f [open notes.txt]]} 1
     error {open nope.txt} {couldn't open "nope.txt": no such file or directory} {POSIX ENOENT {no such file or directory}}
-    error {open new.txt {WRONLY CREAT EXCL}; open new.txt {WRONLY CREAT EXCL}} {couldn't open "new.txt": file already exists} {POSIX EEXIST {file already exists}} -note {EXCL with CREAT asks for a new file.}
+    error {open new.txt {WRONLY CREAT EXCL}; open new.txt {WRONLY CREAT EXCL}} {couldn't open "new.txt": file already exists} {POSIX EEXIST {file already exists}} -note {EXCL with CREAT asks for a new file.} -tcl 8.6
+    error {open new.txt {WRONLY CREAT EXCL}; open new.txt {WRONLY CREAT EXCL}} {couldn't open "new.txt": file exists} {POSIX EEXIST {file exists}} -note {EXCL with CREAT asks for a new file.} -tcl 9.1
     error {open ../out.txt w} {couldn't open "../out.txt": permission denied} {POSIX EACCES {permission denied}} -note {The path leaves the root folder.}
     error {open notes.txt rw} {illegal access mode "rw"} NONE
-    error {open notes.txt {RDONLY BOGUS}} {invalid access mode "BOGUS": must be APPEND, BINARY, CREAT, EXCL, NOCTTY, NONBLOCK, RDONLY, RDWR, TRUNC, or WRONLY} {TCL LOOKUP INDEX flag} -tcl 9.1
+    error {open notes.txt {RDONLY BOGUS}} {invalid access mode "BOGUS": must be APPEND, BINARY, CREAT, EXCL, NOCTTY, NONBLOCK, RDONLY, RDWR, TRUNC, or WRONLY} {TCL OPENMODE INVALID} -tcl 9.1
     error {open notes.txt {RDONLY BOGUS}} {invalid access mode "BOGUS": must be RDONLY, WRONLY, RDWR, APPEND, BINARY, CREAT, EXCL, NOCTTY, NONBLOCK, or TRUNC} {TCL LOOKUP INDEX flag} -tcl 8.6
-    error {open notes.txt APPEND} {access mode must include either RDONLY, WRONLY, or RDWR} NONE
+    error {open notes.txt APPEND} {access mode must include either RDONLY, WRONLY, or RDWR} NONE -tcl 8.6
+    error {open notes.txt APPEND} {access mode must include either RDONLY, RDWR, or WRONLY} NONE -tcl 9.1
     error {open notes.txt w abc} {expected integer but got "abc"} {TCL VALUE NUMBER} -tcl 9.1
     error {open notes.txt w abc} {expected integer but got "abc"} {TCL VALUE INTEGER} -tcl 8.6
     error {open "|echo hi"} {couldn't open "|echo hi": command pipelines are not available} NONE -note {The `ztcl` program of this page has no capability exec.}

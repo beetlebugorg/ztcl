@@ -49,13 +49,16 @@ command fconfigure {
     example {set f [open a.txt]; set o [fconfigure $f]; close $f; set o} {-blocking 1 -buffering full -buffersize 4096 -encoding utf-8 -eofchar {} -profile strict -translation auto} -tcl 9.1
     example {set f [open a.txt]; set o [fconfigure $f]; close $f; set o} {-blocking 1 -buffering full -buffersize 4096 -encoding utf-8 -eofchar {} -translation auto} -tcl 8.6
     example {set f [open a.txt]; set o [fconfigure $f -encoding]; close $f; set o} utf-8
-    example {set f [open a.txt]; fconfigure $f -encoding binary -buffering none; set o [list [fconfigure $f -encoding] [fconfigure $f -buffering]]; close $f; set o} {binary none}
+    example {set f [open a.txt]; fconfigure $f -encoding binary -buffering none; set o [list [fconfigure $f -encoding] [fconfigure $f -buffering]]; close $f; set o} {binary none} -tcl 8.6
+    example {set f [open a.txt]; fconfigure $f -encoding iso8859-1 -buffering none; set o [list [fconfigure $f -encoding] [fconfigure $f -buffering]]; close $f; set o} {iso8859-1 none} -tcl 9.1
     error {set f [open a.txt]; catch {fconfigure $f -bogus} m; close $f; error $m} {bad option "-bogus": should be one of -blocking, -buffering, -buffersize, -encoding, -eofchar, -profile, -translation, or -stat} NONE -tcl 9.1
     error {set f [open a.txt]; catch {fconfigure $f -bogus} m; close $f; error $m} {bad option "-bogus": should be one of -blocking, -buffering, -buffersize, -encoding, -eofchar, or -translation} NONE -tcl 8.6
     error {set f [open a.txt]; catch {fconfigure $f -mode 9600,n,8,1} m; close $f; error $m} {bad option "-mode": should be one of -blocking, -buffering, -buffersize, -encoding, -eofchar, -profile, or -translation} NONE -tcl 9.1 -note {A file has no serial options.}
-    error {set f [open a.txt]; catch {fconfigure $f -blocking 0 -buffering} m o; close $f; return -options $o $m} {wrong # args: should be "fconfigure channelId ?-option value ...?"} {TCL WRONGARGS} -note {The last option has no value.}
+    error {set f [open a.txt]; catch {fconfigure $f -blocking 0 -buffering} m o; close $f; return -options $o $m} {wrong # args: should be "fconfigure channelId ?-option value ...?"} {TCL WRONGARGS} -note {The last option has no value.} -tcl 8.6
+    error {set f [open a.txt]; catch {fconfigure $f -blocking 0 -buffering} m o; close $f; return -options $o $m} {wrong # args: should be "fconfigure channel ?-option value ...?"} {TCL WRONGARGS} -note {The last option has no value.} -tcl 9.1
     error {fconfigure nochan} {can not find channel named "nochan"} {TCL LOOKUP CHANNEL nochan}
-    error {fconfigure} {wrong # args: should be "fconfigure channelId ?-option value ...?"} {TCL WRONGARGS}
+    error {fconfigure} {wrong # args: should be "fconfigure channelId ?-option value ...?"} {TCL WRONGARGS} -tcl 8.6
+    error fconfigure {wrong # args: should be "fconfigure channel ?-option value ...?"} {TCL WRONGARGS} -tcl 9.1
 
     option -blocking {
         value BOOLEAN
@@ -105,7 +108,8 @@ command fconfigure {
         description {A write encodes each character to bytes, and a read decodes the bytes to characters. The names are those of `encoding names`: `utf-8`, `ascii`, `iso8859-1`, `unicode`, and `identity`, and also `binary` and each encoding file of `encoding dirs`. With `binary`, each byte is one character from U+0000 to U+00FF. Setting `-translation binary` also sets `-encoding binary`.}
         example {set f [open e.txt w]; fconfigure $f -encoding iso8859-1; puts -nonewline $f "é"; close $f; file size e.txt} 1
         example {set f [open e.txt w]; fconfigure $f -encoding utf-8; puts -nonewline $f "é"; close $f; file size e.txt} 2
-        example {set f [open e.txt]; fconfigure $f -encoding binary; set r [scan [read $f 1] %c]; close $f; set r} 195 -note {The first byte of é in UTF-8.}
+        example {set f [open e.txt]; fconfigure $f -encoding binary; set r [scan [read $f 1] %c]; close $f; set r} 195 -tcl 8.6 -note {The first byte of é in UTF-8.}
+        example {set f [open e.txt]; fconfigure $f -encoding iso8859-1; set r [scan [read $f 1] %c]; close $f; set r} 195 -tcl 9.1 -note {The first byte of é in UTF-8. Tcl 9.1 has no encoding binary: iso8859-1 reads each byte as one character.}
         error {set f [open a.txt]; catch {fconfigure $f -encoding nope} m o; close $f; return -options $o $m} {unknown encoding "nope"} {TCL LOOKUP ENCODING nope}
     }
     option -translation {
@@ -125,7 +129,8 @@ command fconfigure {
         choice platform {The line end of the platform.}
         example {set f [open t.txt w]; fconfigure $f -translation crlf; puts $f x; close $f; file size t.txt} 3
         example {set f [open t.txt w]; fconfigure $f -translation lf; puts $f x; close $f; file size t.txt} 2
-        example {set f [open t.txt]; fconfigure $f -translation binary; set r [list [fconfigure $f -translation] [fconfigure $f -encoding]]; close $f; set r} {lf binary}
+        example {set f [open t.txt]; fconfigure $f -translation binary; set r [list [fconfigure $f -translation] [fconfigure $f -encoding]]; close $f; set r} {lf binary} -tcl 8.6
+        example {set f [open t.txt]; fconfigure $f -translation binary; set r [list [fconfigure $f -translation] [fconfigure $f -encoding]]; close $f; set r} {lf iso8859-1} -tcl 9.1
         error {set f [open a.txt]; catch {fconfigure $f -translation x} m; close $f; error $m} {bad value for -translation: must be one of auto, binary, cr, lf, crlf, or platform} NONE
     }
     option -eofchar {

@@ -14,6 +14,8 @@ command tcl::process {
     }
     returns {The result of the subcommand.}
     see {exec pid}
+    example {dict size [tcl::process status]} 0 -note {The table has no process yet.}
+    error {tcl::process} {wrong # args: should be "tcl::process subcommand ?arg ...?"} {TCL WRONGARGS}
     error {tcl::process nope} {unknown or ambiguous subcommand "nope": must be autopurge, list, purge, or status} {TCL LOOKUP SUBCOMMAND nope}
 
     subcommand autopurge {
@@ -29,6 +31,8 @@ command tcl::process {
             summary {The new state.}
         }
         example {tcl::process autopurge} 1
+        error {tcl::process autopurge a b} {wrong # args: should be "tcl::process autopurge ?flag?"} {TCL WRONGARGS}
+        error {tcl::process autopurge x} {expected boolean value but got "x"} {TCL VALUE NUMBER}
     }
     subcommand list {
         synopsis {tcl::process list}
@@ -38,6 +42,7 @@ command tcl::process {
         }
         returns {A list of pids.}
         example {tcl::process list} {}
+        error {tcl::process list x} {wrong # args: should be "tcl::process list"} {TCL WRONGARGS}
     }
     subcommand purge {
         synopsis {tcl::process purge ?PIDS?}
@@ -52,6 +57,8 @@ command tcl::process {
             summary {The pids to drop.}
         }
         example {tcl::process purge} {}
+        error {tcl::process purge a b} {wrong # args: should be "tcl::process purge ?pids?"} {TCL WRONGARGS}
+        error {tcl::process purge x} {expected integer but got "x"} {TCL VALUE NUMBER}
     }
     subcommand status {
         synopsis {tcl::process status ?-wait? ?--? ?PIDS?}
@@ -68,8 +75,12 @@ command tcl::process {
         option -wait {
             type flag
             summary {Waits until each process has ended.}
+            description {The command returns when each process of PIDS, or each process of the table, has ended. A prefix of `-wait` is the option too.}
             example {tcl::process status -wait} {}
+            error {tcl::process status -wait a b} {wrong # args: should be "::tcl::process::status ?switches? ?pids?"} {TCL WRONGARGS}
         }
         example {tcl::process status} {}
+        error {tcl::process status x} {expected integer but got "x"} {TCL VALUE NUMBER}
+        error {tcl::process status -bogus} {bad switches "-bogus": must be -wait or --} {TCL LOOKUP INDEX switches -bogus}
     }
 }

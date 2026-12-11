@@ -13,14 +13,16 @@ command zlib {
 
         The level is 0 to 9: 0 stores the data with no compression, 1 is the fastest, and 9 gives the smallest data. The default is 6. The compressed bytes can differ from those of Tcl, but each side reads the data of the other.
 
-        Bad compressed data gives an error with the error code `TCL ZLIB DATA`. `zlib` needs no capability. `zlib push` needs the channels capability.
+        Bad compressed data gives the error "data error" with the error code `TCL ZLIB DATA`, and compressed data that ends too soon gives "stream error" with `TCL ZLIB STREAM`. `zlib` needs no capability. `zlib push` needs the channels capability.
     }
     returns {The result of the subcommand.}
     see {binary {encoding convertto}}
     example {zlib decompress [zlib compress hello]} hello
     example {zlib crc32 hello} 907060870
-    error {zlib bogus x} {bad command "bogus": must be adler32, compress, crc32, decompress, deflate, gunzip, gzip, inflate, push, or stream} {TCL LOOKUP INDEX command}
-    error {zlib} {wrong # args: should be "zlib command arg ?...?"} {TCL WRONGARGS}
+    error {zlib bogus x} {bad command "bogus": must be adler32, compress, crc32, decompress, deflate, gunzip, gzip, inflate, push, or stream} {TCL LOOKUP INDEX command} -tcl 8.6
+    error {zlib bogus x} {unknown or ambiguous subcommand "bogus": must be adler32, compress, crc32, decompress, deflate, gunzip, gzip, inflate, push, or stream} {TCL LOOKUP SUBCOMMAND bogus} -tcl 9.1
+    error {zlib} {wrong # args: should be "zlib command arg ?...?"} {TCL WRONGARGS} -tcl 8.6
+    error zlib {wrong # args: should be "zlib subcommand ?arg ...?"} {TCL WRONGARGS} -tcl 9.1
 
     subcommand compress {
         synopsis {zlib compress DATA ?LEVEL?}
@@ -59,7 +61,7 @@ command zlib {
             summary {The first size of the output buffer: 16 to 65536.}
         }
         example {zlib decompress [zlib compress abcabc]} abcabc
-        error {zlib decompress abcdef} {incorrect header check} {TCL ZLIB DATA}
+        error {zlib decompress abcdef} {data error} {TCL ZLIB DATA}
     }
 
     subcommand deflate {
@@ -99,7 +101,7 @@ command zlib {
             summary {The first size of the output buffer: 16 to 65536.}
         }
         example {zlib inflate [zlib deflate hello]} hello
-        error {zlib inflate \xff\xff\xff} {invalid compressed data} {TCL ZLIB DATA}
+        error {zlib inflate \xff\xff\xff} {data error} {TCL ZLIB DATA}
     }
 
     subcommand gzip {
@@ -155,7 +157,7 @@ command zlib {
             error {zlib gunzip x -bogus h} {bad option "-bogus": must be -headerVar} {TCL LOOKUP INDEX option -bogus}
         }
         example {zlib gunzip [zlib gzip hi -header {filename a.txt}] -headerVar h; dict get $h filename} a.txt
-        error {zlib gunzip hello} {incorrect header check} {TCL ZLIB DATA}
+        error {zlib gunzip hello} {data error} {TCL ZLIB DATA}
     }
 
     subcommand crc32 {

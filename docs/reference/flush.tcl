@@ -38,5 +38,6 @@ command flush {
         error [regsub {file\d+} $m fileN]
     } {channel "fileN" wasn't opened for writing} NONE -note {The example puts fileN in place of the name of the channel, since the name changes from run to run.}
     error {flush nochan} {can not find channel named "nochan"} {TCL LOOKUP CHANNEL nochan}
-    error {flush} {wrong # args: should be "flush channelId"} {TCL WRONGARGS}
+    error {flush} {wrong # args: should be "flush channelId"} {TCL WRONGARGS} -tcl 8.6
+    error flush {wrong # args: should be "flush channel"} {TCL WRONGARGS} -tcl 9.1
 }

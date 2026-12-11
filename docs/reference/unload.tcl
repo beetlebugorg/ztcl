@@ -32,8 +32,10 @@ command unload {
         summary {The interpreter to unload the library from.}
     }
     example {unload -nocomplain {} Unknown} {}
-    error {unload {}} {must specify either file name or package name} {TCL OPERATION UNLOAD NOLIBRARY}
-    error {unload {} Unknown} {package "Unknown" is loaded statically and cannot be unloaded} {TCL OPERATION UNLOAD STATIC}
+    error {unload {}} {must specify either file name or package name} {TCL OPERATION UNLOAD NOLIBRARY} -tcl 8.6
+    error {unload {}} {must specify either file name or prefix} {TCL OPERATION UNLOAD NOLIBRARY} -tcl 9.1
+    error {unload {} Unknown} {package "Unknown" is loaded statically and cannot be unloaded} {TCL OPERATION UNLOAD STATIC} -tcl 8.6
+    error {unload {} Unknown} {library with prefix "Unknown" is loaded statically and cannot be unloaded} {TCL OPERATION UNLOAD STATIC} -tcl 9.1
     error {unload lib.so} {file "lib.so" has never been loaded} {TCL OPERATION UNLOAD NEVERLOADED}
     error {unload -bad lib.so} {bad option "-bad": must be -nocomplain, -keeplibrary, or --} {TCL LOOKUP INDEX option -bad}
 }

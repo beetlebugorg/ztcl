@@ -40,5 +40,6 @@ command pid {
     } 2 -note {Two programs, so two ids.}
     example {pid stdout} {}
     error {pid nosuch} {can not find channel named "nosuch"} {TCL LOOKUP CHANNEL nosuch}
-    error {pid a b} {wrong # args: should be "pid ?channelId?"} {TCL WRONGARGS}
+    error {pid a b} {wrong # args: should be "pid ?channelId?"} {TCL WRONGARGS} -tcl 8.6
+    error {pid a b} {wrong # args: should be "pid ?channel?"} {TCL WRONGARGS} -tcl 9.1
 }

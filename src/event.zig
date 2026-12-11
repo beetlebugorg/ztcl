@@ -717,7 +717,7 @@ fn parseTime(it: *Interp, argv: []const Value, at: usize, default: ?Unit) Error!
                 hits += 1;
             }
         }
-        if (hits != 1) return it.failCode("TCL LOOKUP INDEX unit", "{s} unit \"{s}\": must be us, microseconds, milliseconds, ms, s, or seconds", .{ if (hits == 0) "bad" else "ambiguous", w });
+        if (hits != 1) return it.failWords(&.{ "TCL", "LOOKUP", "INDEX", "unit", w }, "{s} unit \"{s}\": must be us, microseconds, milliseconds, ms, s, or seconds", .{ if (hits == 0) "bad" else "ambiguous", w });
         break :blk found;
     };
     const mul: i64 = switch (unit) {

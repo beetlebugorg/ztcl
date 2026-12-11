@@ -1837,9 +1837,9 @@ pub fn cmdProcess(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
                 }
                 if (std.mem.startsWith(u8, "-wait", o) and o.len > 1) {
                     wait = true;
-                } else return it.failWord("TCL LOOKUP INDEX option", o, "bad option \"{s}\": must be -wait or --", .{o});
+                } else return it.failWord("TCL LOOKUP INDEX switches", o, "bad switches \"{s}\": must be -wait or --", .{o});
             }
-            if (argv.len - i > 1) return it.wrongArgs("tcl::process status ?switches? ?pids?");
+            if (argv.len - i > 1) return it.wrongArgs("::tcl::process::status ?switches? ?pids?");
             var only: ?[]i32 = null;
             if (i < argv.len) {
                 only = try pidArgs(it, argv[i]);

@@ -34,7 +34,9 @@ namespace eval ::safe {
         writable}
 }
 
-eval [string map [list @W@ $::safe::W] {::tcl::OptKeyRegister {
+# Tcl 9 adds the option -autoPath (safe.tcl of Tcl 9.1, InterpCreate).
+set ::safe::AP [expr {$::tcl_version >= 9 ? {{-autoPath -list {} "::auto_path for the child"}} : ""}]
+eval [string map [list @AP@ $::safe::AP @W@ $::safe::W] {::tcl::OptKeyRegister {
     {?@W@? -name {} "name of the @W@ (optional)"}
     {-accessPath -list {} "access path for the @W@"}
     {-noStatics -boolflag "prevent loading of statically linked pkgs"}
@@ -42,9 +44,10 @@ eval [string map [list @W@ $::safe::W] {::tcl::OptKeyRegister {
     {-nestedLoadOk -boolflag "allow nested loading"}
     {-nested -boolean false "nested loading"}
     {-deleteHook -script {} "delete hook"}
+    @AP@
 } ::safe::interpCreate}]
 
-eval [string map [list @W@ $::safe::W] {::tcl::OptKeyRegister {
+eval [string map [list @AP@ $::safe::AP @W@ $::safe::W] {::tcl::OptKeyRegister {
     {@W@ -name {} "name of the @W@"}
     {-accessPath -list {} "access path for the @W@"}
     {-noStatics -boolflag "prevent loading of statically linked pkgs"}
@@ -52,6 +55,7 @@ eval [string map [list @W@ $::safe::W] {::tcl::OptKeyRegister {
     {-nestedLoadOk -boolflag "allow nested loading"}
     {-nested -boolean false "nested loading"}
     {-deleteHook -script {} "delete hook"}
+    @AP@
 } ::safe::interpIC}]
 
 # Checks the options of a parse of interpCreate or interpIC, and gives
@@ -59,7 +63,8 @@ eval [string map [list @W@ $::safe::W] {::tcl::OptKeyRegister {
 # that the words had.
 proc ::safe::Options {key} {
     upvar 1 accessPath accessPath noStatics noStatics statics statics \
-        nestedLoadOk nestedLoadOk nested nested deleteHook deleteHook
+        nestedLoadOk nestedLoadOk nested nested deleteHook deleteHook \
+        autoPath autoPath
     set given $::tcl::OptGiven($key)
     set out [dict create]
     if {"-accessPath" in $given} {dict set out accessPath $accessPath}
@@ -80,6 +85,7 @@ proc ::safe::Options {key} {
         dict set out nested $nested
     }
     if {"-deleteHook" in $given} {dict set out deleteHook $deleteHook}
+    if {"-autoPath" in $given} {dict set out autoPath $autoPath}
     return $out
 }
 
@@ -219,6 +225,17 @@ proc ::safe::Init {child opts {reconfigure 0}} {
             if {$d ni $uniq} {lappend uniq $d}
         }
         SetPath $child $uniq
+    }
+    # The ::auto_path of the child: each folder of -autoPath that is in
+    # the access path, as its token. The child reaches no other folder.
+    if {[dict exists $opts autoPath]} {
+        set tokens {}
+        foreach d [dict get $opts autoPath] {
+            if {[dict exists $state(access_path,remap) $d]} {
+                lappend tokens [dict get $state(access_path,remap) $d]
+            }
+        }
+        interp eval $child [list set auto_path $tokens]
     }
     if {!$reconfigure} {
         Log $child Created NOTICE

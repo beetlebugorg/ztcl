@@ -31,10 +31,15 @@ command load {
         default {the current interpreter}
         summary {The interpreter to load the package into.}
     }
-    example {catch {load {} Unknown} msg; set msg} {package "Unknown" isn't loaded statically} -note {No package is in the program, so a load by name fails.}
-    error {load} {wrong # args: should be "load ?-global? ?-lazy? ?--? fileName ?packageName? ?interp?"} {TCL WRONGARGS}
-    error {load -global {}} {must specify either file name or package name} {TCL OPERATION LOAD NOLIBRARY}
-    error {load {} Unknown} {package "Unknown" isn't loaded statically} {TCL OPERATION LOAD NOTSTATIC}
+    example {catch {load {} Unknown} msg; set msg} {package "Unknown" isn't loaded statically} -tcl 8.6 -note {No package is in the program, so a load by name fails.}
+    example {catch {load {} Unknown} msg; set msg} {no library with prefix "Unknown" is loaded statically} -tcl 9.1 -note {No package is in the program, so a load by name fails.}
+    error {load} {wrong # args: should be "load ?-global? ?-lazy? ?--? fileName ?packageName? ?interp?"} {TCL WRONGARGS} -tcl 8.6
+    error load {wrong # args: should be "load ?-global? ?-lazy? ?--? fileName ?prefix? ?interp?"} {TCL WRONGARGS} -tcl 9.1
+    error {load -global {}} {must specify either file name or package name} {TCL OPERATION LOAD NOLIBRARY} -tcl 8.6
+    error {load -global {}} {must specify either file name or prefix} {TCL OPERATION LOAD NOLIBRARY} -tcl 9.1
+    error {load {} Unknown} {package "Unknown" isn't loaded statically} {TCL OPERATION LOAD NOTSTATIC} -tcl 8.6
+    error {load {} Unknown} {no library with prefix "Unknown" is loaded statically} {TCL OPERATION LOAD NOTSTATIC} -tcl 9.1
     error {load -abc foo} {bad option "-abc": must be -global, -lazy, or --} {TCL LOOKUP INDEX option -abc}
-    error {load -global} {couldn't figure out package name for -global} {TCL OPERATION LOAD WHATPACKAGE}
+    error {load -global} {couldn't figure out package name for -global} {TCL OPERATION LOAD WHATPACKAGE} -tcl 8.6
+    error {load -global} {cannot figure out prefix for -global} {TCL OPERATION LOAD WHATLIBRARY} -tcl 9.1
 }
