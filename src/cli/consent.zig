@@ -74,11 +74,11 @@ pub const Outcome = enum {
 pub const Request = struct {
     shown: []const u8,
     key: [64]u8,
-    need: u32,
+    need: u64,
     want_root: ?[]const u8 = null,
     files: sa.Files,
     confine: []const u8,
-    project: ?struct { code: []const u8, keep: u32, changed: bool, net_key: ?[64]u8 = null } = null,
+    project: ?struct { code: []const u8, keep: u64, changed: bool, net_key: ?[64]u8 = null } = null,
 };
 
 /// The path of the store of the answers "always".
@@ -216,7 +216,7 @@ pub const Project = struct {
 /// The answer in advance of the command line: `--allow LIST` and
 /// `--net POLICY`.
 pub const Given = struct {
-    allow: u32 = 0,
+    allow: u64 = 0,
     net: ?[]const u8 = null,
 };
 
@@ -263,7 +263,7 @@ pub fn askProject(q: Asker, p: Project, given: Given) !Outcome {
     const store = readStore(q);
     const prev = sa.projectStored(store.text, &key, confine);
     const changed = if (prev) |pv| !std.mem.eql(u8, pv.code, &p.code) else false;
-    const keep: u32 = if (prev) |pv| (if (changed) 0 else sa.withIncluded(pv.have) & allow) else 0;
+    const keep: u64 = if (prev) |pv| (if (changed) 0 else sa.withIncluded(pv.have) & allow) else 0;
     // A capability that left `allow` leaves the stored answer, so it
     // gets the question again when it comes back.
     if (prev) |pv| if (!changed and pv.have != keep) if (store.path) |sp| {

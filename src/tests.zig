@@ -497,12 +497,29 @@ test "the optional commands are absent by default" {
     try std.testing.expectEqualStrings("1 {invalid command name \"pid\"}", try it.str(try it.eval("list [catch {pid} m] $m")));
 }
 
+test "each capability is off by default, and allow turns on its own bit" {
+    var it: tcl.Interp = undefined;
+    try it.init(std.testing.allocator);
+    defer it.deinit();
+    try std.testing.expectEqual(@as(u64, 0), it.capabilities);
+    try std.testing.expectEqual(@as(u64, 0), it.hidden_caps);
+    inline for (@typeInfo(tcl.interp.Capability).@"enum".field_values) |v| {
+        var one: tcl.Interp = undefined;
+        try one.init(std.testing.allocator);
+        defer one.deinit();
+        try one.allow(v);
+        // `exec` includes `env` (ztcl#1179).
+        const env: u64 = if (v == @backingInt(tcl.interp.Capability.exec)) @backingInt(tcl.interp.Capability.env) else 0;
+        try std.testing.expectEqual(v | env, one.capabilities);
+    }
+}
+
 test "ztcl::vt keeps a terminal state with no capability" {
     if (modules.find("ztcl::vt") == null) return error.SkipZigTest;
     var it: tcl.Interp = undefined;
     try it.init(std.testing.allocator);
     defer it.deinit();
-    try std.testing.expectEqual(@as(u32, 0), it.capabilities);
+    try std.testing.expectEqual(@as(u64, 0), it.capabilities);
     try std.testing.expectEqualStrings("vt0 {[2;7R} {hello {red 中}} {6 1} 2", try it.str(try it.eval(
         \\package require ztcl::vt
         \\set t [ztcl::vt new -size {10 3}]
@@ -840,7 +857,7 @@ test "env gives the array env and starts no program" {
     try it.allow(@backingInt(cap.env));
     try std.testing.expectEqualStrings("one", try it.str(try it.eval("set env(ZTCL_T1179)")));
     try std.testing.expectEqualStrings("", try it.str(try it.eval("info commands exec")));
-    try std.testing.expectEqual(@as(u32, 0), it.capabilities & @backingInt(cap.exec));
+    try std.testing.expectEqual(@as(u64, 0), it.capabilities & @backingInt(cap.exec));
     try std.testing.expectEqual(@as(usize, 0), it.exec_host.env.len);
 }
 

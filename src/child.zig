@@ -247,8 +247,8 @@ fn create(it: *Interp, name: []const u8, safe: bool, strict: bool, ver: interp.T
         // A child has no `thread` capability: a thread has one
         // interpreter that gets its messages. A child has no `vm`, so
         // the limits of `vm_host` count the guests of one interpreter.
-        const no_thread = ~@as(u32, @backingInt(interp.Capability.thread) | @backingInt(interp.Capability.vm));
-        try child.allow((if (child.fs_ok()) it.capabilities else it.capabilities & ~@as(u32, 8 | 16)) & no_thread);
+        const no_thread = ~@as(u64, @backingInt(interp.Capability.thread) | @backingInt(interp.Capability.vm));
+        try child.allow((if (child.fs_ok()) it.capabilities else it.capabilities & ~@as(u64, 8 | 16)) & no_thread);
         // `exit` and `load` of the parent, which no capability gives:
         // Tcl gives each child both. A parent with neither gives none.
         for ([_][]const u8{ "exit", "load" }) |n| {
@@ -270,7 +270,7 @@ fn create(it: *Interp, name: []const u8, safe: bool, strict: bool, ver: interp.T
         const reach = it.capabilities | it.hidden_caps;
         try child.allow(reach & event);
         const no = event | @backingInt(interp.Capability.thread) | @backingInt(interp.Capability.vm);
-        try giveCaps(it, child, reach & ~@as(u32, no));
+        try giveCaps(it, child, reach & ~@as(u64, no));
     }
     if (child.tclsh_init and !child.is_safe) try initScript(it, child);
     const c = try a.create(Child);
@@ -384,7 +384,7 @@ fn subCall(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
 ///
 /// A command that the child had stays as it was, and a global variable
 /// that a capability made goes (`env`, `auto_path`).
-fn giveCaps(parent: *Interp, child: *Interp, bits: u32) Error!void {
+fn giveCaps(parent: *Interp, child: *Interp, bits: u64) Error!void {
     const a = child.alloc();
     const strict = child.safe_strict;
     const file_bits = @backingInt(interp.Capability.file) | @backingInt(interp.Capability.channels);

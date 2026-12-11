@@ -20,7 +20,7 @@ fn run(it: *tcl.Interp, script: []const u8) ![]const u8 {
     }
 }
 
-fn checkOne(v: tcl.interp.TclVersion, caps: u32, script: []const u8, want: []const u8) !void {
+fn checkOne(v: tcl.interp.TclVersion, caps: u64, script: []const u8, want: []const u8) !void {
     var it: tcl.Interp = undefined;
     try it.init(std.testing.allocator);
     defer it.deinit();
@@ -33,7 +33,7 @@ fn checkOne(v: tcl.interp.TclVersion, caps: u32, script: []const u8, want: []con
     }
 }
 
-fn check(caps: u32, cases: []const Case) !void {
+fn check(caps: u64, cases: []const Case) !void {
     for (cases) |c| {
         try checkOne(.v8_6, caps, c[0], c[1]);
         try checkOne(.v9_1, caps, c[0], c[2]);

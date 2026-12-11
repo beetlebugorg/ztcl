@@ -344,7 +344,7 @@ pub const Command = struct {
     /// The capabilities that a hidden command of a safe child needs: the
     /// child has them only while `interp invokehidden` runs the command,
     /// and for good after `interp expose` (`child.zig`, `hideCaps`).
-    needs: u32 = 0,
+    needs: u64 = 0,
 };
 
 /// The command table: a hash map from the full name to the command. It
@@ -1164,7 +1164,7 @@ pub const Interp = struct {
     /// sets it to null (`dropElem`).
     owned_elem: ?OwnedElem = null,
     /// The bits of the capabilities that are on.
-    capabilities: u32 = 0,
+    capabilities: u64 = 0,
     /// The time and zone callbacks of the `clock` capability.
     clock_host: ?@import("clock.zig").Host = null,
     clock: @import("clock.zig").State = .{},
@@ -1324,7 +1324,7 @@ pub const Interp = struct {
     hidden: std.StringHashMapUnmanaged(*Command) = .empty,
     /// The capabilities of the hidden commands of a safe child: a subset
     /// of the capabilities of its parent (`child.zig`, `hideCaps`).
-    hidden_caps: u32 = 0,
+    hidden_caps: u64 = 0,
     /// The rule of the safe children of this interpreter. False: a safe
     /// child has the commands of the safe interpreter of Tcl, the visible
     /// and the hidden ones, as far as the capabilities of its parent
@@ -2047,7 +2047,7 @@ pub const Interp = struct {
     /// units of the interpreter, so the units of a script do not depend
     /// on its capabilities. The setup runs with no compute limit. After
     /// it, the count and the mark of the meter are the same as before.
-    pub fn allow(it: *Interp, bits: u32) Allocator.Error!void {
+    pub fn allow(it: *Interp, bits: u64) Allocator.Error!void {
         const left = it.compute_limit;
         const mark = it.meter_mark;
         it.compute_limit = std.math.maxInt(u64);
@@ -2110,7 +2110,7 @@ pub const Interp = struct {
         return saved;
     }
 
-    fn allowCommands(it: *Interp, req: u32) Allocator.Error!void {
+    fn allowCommands(it: *Interp, req: u64) Allocator.Error!void {
         // `exec` includes `env` (ztcl#1179): a program of `exec` reads the
         // environment already, so the array adds no power.
         const exec_bit = @backingInt(Capability.exec);
