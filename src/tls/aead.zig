@@ -188,7 +188,11 @@ extern "kernel32" fn IsProcessorFeaturePresent(feature: u32) callconv(.winapi) i
 
 fn detect() Impl {
     if (kx.enabled and builtin.cpu.arch == .x86_64) {
-        const extra = comptime extraX86(kx.features) orelse return .soft;
+        // A `return` cannot sit in a comptime expression, so the null
+        // test comes after it.
+        const found = comptime extraX86(kx.features);
+        if (comptime found == null) return .soft;
+        const extra = comptime found.?;
         if (comptime extra.len == 0) return .x86_avx2;
         if (hasX86(extra)) return .x86_avx2;
     }
