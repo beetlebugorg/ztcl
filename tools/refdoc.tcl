@@ -557,10 +557,10 @@ proc refdoc::run {runner flags release items {setup {}}} {
 }
 
 # True when RUNNER with FLAGS has the command NAME.
-proc refdoc::hasCommand {runner flags name} {
+proc refdoc::hasCommand {runner flags name {setup {}}} {
     variable root
     set path [file join $root zig-out refdoc-probe-[pid].tcl]
-    writefile $path "puts \[llength \[info commands [list $name]\]\]"
+    writefile $path "catch [list $setup]\nputs \[llength \[info commands [list $name]\]\]"
     set ok [expr {![catch {exec $runner {*}[dict get [settings] flags] {*}$flags $path} out] && [string trim $out] eq "1"}]
     file delete $path
     return $ok
@@ -575,7 +575,7 @@ proc refdoc::check {runner {only {}}} {
     foreach e $entries {
         # A command of an optional module, such as `module sqlite`, runs
         # only in a runner with that module.
-        if {[has $e module] && ![hasCommand $runner [get $e flags] [get $e name]]} {
+        if {[has $e module] && ![hasCommand $runner [get $e flags] [get $e name] [expr {[has $e setup] ? [get $e setup] : ""}]]} {
             puts "skip [get $e file]: no module [get $e module] in $runner"
             continue
         }

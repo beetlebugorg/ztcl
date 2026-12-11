@@ -28,6 +28,7 @@ pub const table = [_]Lib{
     .{ .name = "http", .version = "2.9.8", .script = @embedFile("lib/http8.tcl"), .mode = .tcl8 },
     .{ .name = "http", .version = "1.0", .script = @embedFile("lib/http1.tcl") },
     .{ .name = "tcl::idna", .version = "1.0.1", .script = @embedFile("lib/idna.tcl"), .mode = .tcl9 },
+    .{ .name = "cookiejar", .version = "0.2.0", .script = @embedFile("lib/cookiejar.tcl"), .mode = .tcl9 },
     .{ .name = "opt", .version = "0.4.9", .script = @embedFile("lib/opt.tcl"), .mode = .tcl8 },
     .{ .name = "opt", .version = "0.4.10", .script = @embedFile("lib/opt.tcl"), .mode = .tcl9 },
     .{ .name = "safe", .version = "0.10", .script = @embedFile("lib/safe.tcl") },

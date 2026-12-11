@@ -1545,6 +1545,17 @@ syn: exit ?CODE?
 does: Ends the program with an exit code.
 ex: info commands exit => exit
 ex: list [catch {exit x} m] $m => 1 {expected integer but got "x"}
+== http::cookiejar http::cookiejar
+syn: http::cookiejar configure ?OPTION? ?VALUE?
+syn: http::cookiejar new ?FILE?
+syn: http::cookiejar create NAME ?FILE?
+syn: JAR getCookies PROTOCOL HOST PATH
+syn: JAR storeCookie OPTIONS
+syn: JAR lookup ?HOST? ?KEY?
+syn: JAR forceLoadDomainData
+syn: JAR policyAllow OPERATION DOMAIN PATH
+does: Keeps the cookies of the package http in an SQLite database.
+ex: http::cookiejar configure -loglevel => info
 == http http::config http::geturl http::formatQuery http::quoteString http::reset http::wait http::status http::size http::code http::ncode http::meta http::data http::error http::cleanup http::register http::registerError http::unregister http::metaValue http::responseHeaders http::responseHeaderValue http::requestHeaders http::requestHeaderValue http::responseLine http::responseCode
 syn: http::SUBCOMMAND ?ARG ...?
 does: Sends HTTP requests and reads the replies: the http package 2.10.2.
