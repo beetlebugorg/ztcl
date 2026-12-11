@@ -310,6 +310,12 @@ pub fn hostPrefix(it: *const Interp, path: []const u8) ?[]const u8 {
 /// True on Windows in host mode, and in a root with the path rules of
 /// Windows (`setWindowsPaths`): `\` is the native separator, and a path
 /// can start with a drive.
+/// True when the files ignore case: a file system of Windows, with each
+/// path rule. A file system in memory tells case apart.
+pub fn caseless(it: *Interp) bool {
+    return on_win and !inMem(it);
+}
+
 pub fn winSyntax(it: *const Interp) bool {
     return on_win and (it.fs.host or it.fs.win_paths);
 }
@@ -432,6 +438,41 @@ fn followName(a: std.mem.Allocator, cur: *std.ArrayList(u8), w: []const u8, link
 
 /// The path of a normal path for a script: in host mode the path itself,
 /// and in the jail `/` and the path below the root.
+/// On Windows, `rel` (a path of `normal`) with the case of each name on
+/// the disk, as `file normalize` gives in tclsh (filesystem-11.2): the
+/// file system ignores case, so `A.TXT` names the file `a.txt`. The
+/// first name that does not exist and the names after it stay as they
+/// are. Elsewhere `rel` as it is.
+pub fn diskCase(it: *Interp, rel: []const u8) Error![]const u8 {
+    if (comptime !on_win or !supported) return rel;
+    if (inMem(it) or isNone(rel) or rel.len == 0) return rel;
+    const a = it.alloc();
+    // A path of the host starts with a drive: `C:/`. A share keeps its
+    // case.
+    var start: usize = 0;
+    if (it.fs.host) {
+        if (!(rel.len >= 3 and rel[1] == ':' and rel[2] == '/')) return rel;
+        start = 3;
+    }
+    var out: std.ArrayList(u8) = .empty;
+    try out.appendSlice(a, rel[0..start]);
+    var names = std.mem.splitScalar(u8, rel[start..], '/');
+    while (names.next()) |name| {
+        const dir = if (out.items.len == start) rel[0..start] else out.items[0 .. out.items.len - 1];
+        const got = if (name.len == 0) null else try win.diskName(it, dir, name);
+        // Only a change of ASCII case: the file system also matches a
+        // short name such as `PROGRA~1` to its long name.
+        const same = if (got) |g| g.len == name.len and std.ascii.eqlIgnoreCase(g, name) else false;
+        if (!same) {
+            try out.appendSlice(a, rel[out.items.len..]);
+            return out.items;
+        }
+        try out.appendSlice(a, got.?);
+        if (names.index != null) try out.append(a, '/');
+    }
+    return out.items;
+}
+
 pub fn shown(it: *Interp, rel: []const u8) Error![]const u8 {
     if (it.fs.host) return rel;
     if (isNone(rel)) return "";

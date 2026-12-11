@@ -3532,6 +3532,29 @@ test "a file writes the line end of the platform, and binary reads back as lf" {
     _ = try it.eval(try testkit.own(it.alloc(), "file delete -force .zig-cache/ztcl-crlf-test"));
 }
 
+test "on Windows glob ignores case and file normalize gives the case on the disk" {
+    if (@import("builtin").os.tag != .windows or !tcl.fsroot.supported) return error.SkipZigTest;
+    var it: tcl.Interp = undefined;
+    try it.init(std.testing.allocator);
+    defer it.deinit();
+    try it.allow(@backingInt(tcl.interp.Capability.channels) | @backingInt(tcl.interp.Capability.file));
+    try tcl.fsroot.setRoot(&it, ".");
+    // With each path rule: the file system ignores case under both.
+    for ([_]bool{ false, true }) |rules| {
+        tcl.fsroot.setWindowsPaths(&it, rules);
+        const r = try it.str(try it.eval(try testkit.own(it.alloc(),
+            \\file mkdir .zig-cache/ztcl-case/MixedCase.Dir
+            \\close [open .zig-cache/ztcl-case/MixedCase.Dir/Qxyz.Txt w]
+            \\set d [file normalize .zig-cache/ztcl-case]
+            \\set r [list [glob -tails -directory $d/mixedcase.dir QX*] [glob -tails -directory $d/MIXEDCASE.DIR qx*]]
+            \\foreach f {mixedcase.dir/QXYZ.TXT MIXEDCASE.DIR/qxyz.txt/x MixedCase.Dir/no/QXYZ.TXT} {lappend r [string range [file normalize $d/$f] [string length $d] end]}
+            \\file delete -force .zig-cache/ztcl-case
+            \\set r
+        )));
+        try std.testing.expectEqualStrings("Qxyz.Txt Qxyz.Txt /MixedCase.Dir/Qxyz.Txt /MixedCase.Dir/Qxyz.Txt/x /MixedCase.Dir/no/QXYZ.TXT", r);
+    }
+}
+
 test "dict incr in a loop body at the top level writes the dict in place (#622)" {
     var it: tcl.Interp = undefined;
     try it.init(std.testing.allocator);

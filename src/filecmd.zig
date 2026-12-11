@@ -1059,11 +1059,11 @@ pub fn cmdFile(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
                 raw[2] == '?' and std.mem.indexOfScalar(u8, seps, raw[3]) != null and raw[5] == ':' and !it.fs.host)
             {
                 const rel = try fsroot.needClamp(it, raw);
-                return .{ .str = try std.mem.concat(a, u8, &.{ "//?/", raw[4..6], "/", rel }) };
+                return .{ .str = try std.mem.concat(a, u8, &.{ "//?/", raw[4..6], "/", try fsroot.diskCase(it, rel) }) };
             }
         }
         const rel = try fsroot.needClamp(it, raw);
-        return .{ .str = try fsroot.physical(it, raw, try fsroot.shown(it, rel)) };
+        return .{ .str = try fsroot.physical(it, raw, try fsroot.shown(it, try fsroot.diskCase(it, rel))) };
     }
     if (eql(s, "link")) return fileattr.link(it, args);
     if (eql(s, "readlink")) return fileattr.readLink(it, try one(it, s, args));
@@ -1426,8 +1426,9 @@ fn globWalk(it: *Interp, base: []const u8, shown: []const u8, parts: []const []c
     for (names.items) |n| {
         if (n[0] == '.' and p[0] != '.' and !hidden) continue;
         // Names of Windows match with no regard to case, as in tclsh
-        // (winFile-2.1).
-        if (!cmds.globMatch(p, n, fsroot.winSyntax(it))) continue;
+        // (winFile-2.1), with each path rule: the file system of the host
+        // ignores case (filesystem-12.1).
+        if (!cmds.globMatch(p, n, fsroot.caseless(it))) continue;
         try globWalk(it, try join(a, base, n), try join(a, shown, n), parts[1..], hidden, out);
     }
 }
