@@ -36,6 +36,8 @@ fn setup(it: *Interp) anyerror!void {
     try it.register("testexprlongobj", exprCmd(.long));
     try it.register("testexprdoubleobj", exprCmd(.double));
     try it.register("memory", cmdMemory);
+    // A build with the C API has the test commands that call it.
+    if (@hasDecl(tcl.libtcl, "strings")) try @import("suite_capi.zig").register(it);
 }
 
 /// The most live bytes that `memory info` saw.

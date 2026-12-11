@@ -476,3 +476,40 @@ test "cext: a function with int in place of Tcl_Size gives its slot and argument
     try std.testing.expectEqual(@as(usize, 1), bad86.len);
     try std.testing.expectEqualStrings("Tcl_NewStringObj: argument 2", bad86[0]);
 }
+
+test "cext: Tcl_DStringAppendElement puts a space and quotes # as Tcl does" {
+    if (comptime !supported) return error.SkipZigTest;
+    const cases = [_]struct { before: []const u8, elem: [:0]const u8, want: []const u8 }{
+        .{ .before = "x \\{", .elem = "ab}", .want = "x \\{ ab\\}" },
+        .{ .before = "a{", .elem = "abc", .want = "a{ abc" },
+        .{ .before = " ", .elem = "#", .want = " {#}" },
+        .{ .before = "x ", .elem = "#", .want = "x #" },
+        .{ .before = "x { ", .elem = "#", .want = "x { {#}" },
+    };
+    for (cases) |c| {
+        var ds: obj.DString = undefined;
+        obj.Tcl_DStringInit(&ds);
+        defer obj.Tcl_DStringFree(&ds);
+        _ = obj.Tcl_DStringAppend(&ds, c.before.ptr, @intCast(c.before.len));
+        _ = obj.Tcl_DStringAppendElement(&ds, c.elem.ptr);
+        try std.testing.expectEqualStrings(c.want, ds.string[0..@intCast(ds.length)]);
+    }
+}
+
+test "cext: Tcl_WrongNumArgs and an empty key of Tcl_GetIndexFromObj" {
+    if (comptime !supported) return error.SkipZigTest;
+    var ip: obj.Interp = .{};
+    defer obj.Tcl_ResetResult(&ip);
+    const words = [_]*obj.Obj{ obj.Tcl_NewStringObj("mycmd", -1), obj.Tcl_NewStringObj("foo", -1) };
+    for (words) |w| obj.incr(w);
+    defer for (words) |w| obj.decr(w);
+    obj.Tcl_WrongNumArgs(&ip, 2, &words, "");
+    try std.testing.expectEqualStrings("wrong # args: should be \"mycmd foo\"", obj.text(obj.result(&ip)));
+    const table = [_:null]?[*:0]const u8{ "a", "b", "c" };
+    const key = obj.Tcl_NewStringObj("", 0);
+    obj.incr(key);
+    defer obj.decr(key);
+    var idx: c_int = 0;
+    try std.testing.expectEqual(TCL_ERROR, obj.Tcl_GetIndexFromObj(&ip, key, @ptrCast(&table), "token", 0, &idx));
+    try std.testing.expectEqualStrings("ambiguous token \"\": must be a, b, or c", obj.text(obj.result(&ip)));
+}

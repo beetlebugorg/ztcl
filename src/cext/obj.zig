@@ -1086,7 +1086,7 @@ pub fn Tcl_WrongNumArgs(ip: *Interp, objc: abi.Size, objv: ?[*]const *Obj, messa
         value.appendElement(gpa, &out, text(objv.?[n]), false) catch panicText("out of memory");
     }
     if (message) |m| {
-        if (objc > 0) out.append(gpa, ' ') catch panicText("out of memory");
+        if (objc > 0 and m[0] != 0) out.append(gpa, ' ') catch panicText("out of memory");
         out.appendSlice(gpa, std.mem.span(m)) catch panicText("out of memory");
     }
     out.append(gpa, '"') catch panicText("out of memory");
@@ -1136,10 +1136,11 @@ pub fn Tcl_DStringAppend(ds: *DString, bytes: [*]const u8, length: abi.Size) cal
 pub fn Tcl_DStringAppendElement(ds: *DString, s: ?[*:0]const u8) callconv(.c) [*]u8 {
     var out: std.ArrayList(u8) = .empty;
     defer out.deinit(gpa);
-    // A separator goes in after text that does not end a sublist.
-    const len: usize = @intCast(ds.length);
-    const first = len == 0 or ds.string[len - 1] == '{';
-    if (!first) out.append(gpa, ' ') catch panicText("out of memory");
+    const text_ = ds.string[0..@intCast(ds.length)];
+    if (needSpace(text_)) out.append(gpa, ' ') catch panicText("out of memory");
+    // An element with a leading `#` is quoted at the start of a list or
+    // a sublist, where it would read as a comment.
+    const first = listStart(text_);
     // A null element is an empty element, as in Tcl 8.6.
     value.appendElement(gpa, &out, if (s) |p| std.mem.span(p) else "", first) catch panicText("out of memory");
     dsAppend(ds, out.items);
@@ -1169,9 +1170,55 @@ pub fn Tcl_DStringGetResult(ip: *Interp, ds: *DString) callconv(.c) void {
     Tcl_ResetResult(ip);
 }
 
+/// Tcl 9: an object with the text of `ds`, which is then empty.
+pub fn Tcl_DStringToObj(ds: *DString) callconv(.c) *Obj {
+    const o = Tcl_NewStringObj(ds.string, ds.length);
+    Tcl_DStringFree(ds);
+    return o;
+}
+
 pub fn Tcl_DStringStartSublist(ds: *DString) callconv(.c) void {
-    const len: usize = @intCast(ds.length);
-    dsAppend(ds, if (len == 0 or ds.string[len - 1] == '{') "{" else " {");
+    dsAppend(ds, if (needSpace(ds.string[0..@intCast(ds.length)])) " {" else "{");
+}
+
+fn isListSpace(c: u8) bool {
+    return switch (c) {
+        ' ', '\t', '\n', '\r', 0x0B, 0x0C => true,
+        else => false,
+    };
+}
+
+/// True when the byte at `i` has an odd count of backslashes before it.
+fn escaped(s: []const u8, i: usize) bool {
+    var n: usize = 0;
+    while (n < i and s[i - 1 - n] == '\\') n += 1;
+    return n % 2 == 1;
+}
+
+/// True when the `{` at `i` opens a list: it is not escaped, and it is
+/// at the start or after a space or another opening brace.
+fn opensList(s: []const u8, i: usize) bool {
+    if (escaped(s, i)) return false;
+    return i == 0 or isListSpace(s[i - 1]) or (s[i - 1] == '{' and opensList(s, i - 1));
+}
+
+/// True when an element after the text `s` needs a space before it: the
+/// text is not empty and does not end with a space or an opening brace
+/// that is not escaped. The rules follow dstring-2.* of the tests of Tcl.
+fn needSpace(s: []const u8) bool {
+    if (s.len == 0) return false;
+    const i = s.len - 1;
+    if (isListSpace(s[i])) return escaped(s, i);
+    if (s[i] == '{') return !opensList(s, i);
+    return true;
+}
+
+/// True when an element after `s` starts a list or a sublist: past the
+/// spaces at its end, the text is empty or ends with an opening brace.
+fn listStart(s: []const u8) bool {
+    var n = s.len;
+    while (n > 0 and isListSpace(s[n - 1]) and !escaped(s, n - 1)) n -= 1;
+    return n == 0 or (s[n - 1] == '{' and opensList(s, n - 1));
 }
 
 pub fn Tcl_DStringEndSublist(ds: *DString) callconv(.c) void {
@@ -1203,6 +1250,11 @@ pub fn Tcl_GetIndexFromObjStruct(ip: ?*Interp, o: *Obj, tbl: *const anyopaque, o
         return OK;
     }
     const key = text(o);
+    // With TCL_NULL_OK of Tcl 9, an empty key is the index -1.
+    if (abi.version != .@"8.6" and flags & NULL_OK != 0 and key.len == 0) {
+        out.* = -1;
+        return OK;
+    }
     var found: ?usize = null;
     var matches: usize = 0;
     var i: usize = 0;
@@ -1218,6 +1270,9 @@ pub fn Tcl_GetIndexFromObjStruct(ip: ?*Interp, o: *Obj, tbl: *const anyopaque, o
             matches += 1;
         }
     }
+    // An empty key is a prefix of each name: with abbreviations and more
+    // than one name, the key is ambiguous (indexObj-2.7 and 6.6).
+    if (found == null and key.len == 0 and flags & TCL_EXACT == 0 and i > 1) matches = i;
     if (found != null and matches == 1) {
         shimmer(o, &index_type, .{ .two = .{ .p1 = @constCast(tbl), .p2 = @ptrFromInt(found.?) } });
         out.* = @intCast(found.?);

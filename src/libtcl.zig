@@ -23,6 +23,13 @@ pub const table = @import("cext/table.zig");
 pub const app = @import("cext/app.zig");
 pub const cext = @import("cext/cext.zig");
 pub const obj = @import("cext/obj.zig");
+/// The UTF-8 and encoding functions, for the test commands of the suite
+/// runner (`tools/build/suite_capi.zig`).
+pub const strings = @import("cext/strings.zig");
+pub const encoding = @import("cext/encoding.zig");
+pub const listcmd = @import("listcmd.zig");
+pub const parse = @import("cext/parse.zig");
+pub const abi = @import("cext/abi.zig");
 /// The notifier of the C API: `Tcl_DoOneEvent` and its event sources.
 pub const notify = @import("cext/notify.zig");
 
