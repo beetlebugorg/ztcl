@@ -1,0 +1,1 @@
+- **The check `device-examples` on macOS (dev tool):** Homebrew's Rust has no standard library of `wasm32-unknown-unknown`, so the check could not build the Rust examples. It uses the Rust of rustup now when the one on PATH has no such library, and fails with the commands to install it when neither has one.
