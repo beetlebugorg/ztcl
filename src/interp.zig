@@ -1241,6 +1241,8 @@ pub const Interp = struct {
     dns_cache: @import("dns.zig").Cache = .{},
     /// The value of `encoding system` and of `encoding dirs`.
     sys_encoding: []const u8 = "utf-8",
+    /// The encoding of `encoding user`: the system encoding until the first `encoding system` change.
+    user_encoding: ?[]const u8 = null,
     /// True in the `ztcl` program that acts as tclsh, and in each child
     /// of it: a new child reads `init.tcl` of TCL_LIBRARY, as in Tcl.
     tclsh_init: bool = false,
@@ -2504,10 +2506,10 @@ pub const Interp = struct {
     /// `int` there. The range stays the one of `int`.
     pub fn int86(it: *Interp, v: Value) Error!i64 {
         if (v.asInt()) |n| return n;
-        if (it.tcl != .v8_6) return it.failInt(v);
         const overflow = "integer value too large to represent";
         if (v != .double and @import("bigint.zig").isIntegerText(try it.str(v)))
             return it.failCode("ARITH IOVERFLOW {" ++ overflow ++ "}", overflow, .{});
+        if (it.tcl != .v8_6) return it.failInt(v);
         return it.failCode("TCL VALUE INTEGER", "expected integer but got {s}", .{try it.gotText(v)});
     }
 

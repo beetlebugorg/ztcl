@@ -582,6 +582,27 @@ pub fn bytesOf(it: *Interp, v: Value) Error![]const u8 {
     return toBytes(it, try it.str(v));
 }
 
+/// The bytes of a value for `binary scan`, `binary encode`, and `encoding
+/// convertfrom`. Tcl 9.1 refuses a character above U+00FF, as
+/// Tcl_GetBytesFromObj does; Tcl 8.6 keeps its low byte.
+pub fn bytesStrict(it: *Interp, v: Value) Error![]const u8 {
+    if (v == .bytes or !it.tcl9()) return bytesOf(it, v);
+    const s = try it.str(v);
+    if (!isAscii(s)) {
+        var i: usize = 0;
+        var at: usize = 0;
+        while (i < s.len) : (at += 1) {
+            const n = std.unicode.utf8ByteSequenceLength(s[i]) catch 1;
+            if (n > 1 and i + n <= s.len) {
+                const cp = std.unicode.wtf8Decode(s[i .. i + n]) catch 0;
+                if (cp > 0xFF) return it.fail("expected code point values below 0xff but value at byte offset {d} was 0x{x}", .{ at, cp });
+            }
+            i += n;
+        }
+    }
+    return toBytes(it, s);
+}
+
 /// A byte array value of `b`, a result of `binary`. `b` must not change
 /// after the call.
 pub fn bytesValue(it: *Interp, b: []const u8) Error!Value {
@@ -749,8 +770,10 @@ fn binaryFormat(it: *Interp, argv: []const Value) Error!Value {
             var bits: u64 = 0;
             if (spec.float) {
                 var d = try it.real(x);
-                // A double beyond the float range gives the largest finite float.
-                if (spec.size == 4 and !std.math.isNan(d) and @abs(d) > std.math.floatMax(f32))
+                // Tcl 8.6 gives the largest finite float for a double beyond
+                // the float range. Tcl 9.1 does it up to the middle between that float and
+                // Inf, and gives Inf above the middle.
+                if (spec.size == 4 and !std.math.isNan(d) and @abs(d) > std.math.floatMax(f32) and (!it.tcl9() or @abs(d) <= 0x1.ffffffp127))
                     d = std.math.copysign(@as(f64, std.math.floatMax(f32)), d);
                 bits = if (spec.size == 8) @bitCast(d) else @as(u32, @bitCast(@as(f32, @floatCast(d))));
             } else bits = @bitCast(try fieldInt(it, x));
@@ -797,7 +820,7 @@ fn fieldInt(it: *Interp, x: Value) Error!i64 {
 fn binaryScan(it: *Interp, argv: []const Value) Error!Value {
     if (argv.len < 4) return it.wrongArgs("binary scan value formatString ?varName ...?");
     const a = it.alloc();
-    const data = try bytesOf(it, argv[2]);
+    const data = try bytesStrict(it, argv[2]);
     const fmt = try it.str(argv[3]);
     var arg: usize = 4;
     var pos: usize = 0;
@@ -816,6 +839,7 @@ fn binaryScan(it: *Interp, argv: []const Value) Error!Value {
             at = if (f.star) data.len else @min(data.len, f.count orelse return it.fail("missing count for \"@\" field specifier", .{}));
             continue;
         }
+        if (numSpec(f.type) == null and std.mem.indexOfScalar(u8, "aAbBhHC", f.type) == null) return it.fail("bad field specifier \"{c}\"", .{f.type});
         if (arg >= argv.len) return it.fail("not enough arguments for all format specifiers", .{});
         const name = try it.str(argv[arg]);
         arg += 1;
@@ -936,7 +960,7 @@ fn uuCode(it: *Interp, argv: []const Value, encode: bool) Error!Value {
         } else return it.fail("bad option \"{s}\": must be -strict", .{o});
     }
     // The data is a string of bytes for the two directions, as in Tcl.
-    const data = try bytesOf(it, argv[argv.len - 1]);
+    const data = try bytesStrict(it, argv[argv.len - 1]);
     var out: std.ArrayList(u8) = .empty;
     if (encode) {
         const bytes = data;

@@ -1,0 +1,1 @@
+- **Encoding command of Tcl 9.1** (ztcl#2265): `encoding convertfrom` and `encoding convertto` check their options as Tcl 9.1 does, and the profiles `strict`, `replace`, and `tcl8` work for the table and escape encodings, for `ascii`, and for `utf-8`. `binary` is no encoding name for the `encoding` command. `encoding user` keeps its value when `encoding system` changes.

@@ -76,6 +76,24 @@ test "the encoding tables of the build work with no file (ztcl#1640)" {
     });
 }
 
+test "Tcl 9.1 encoding options, profiles, format, and binary (ztcl#2265)" {
+    const caps = @backingInt(cap.channels);
+    try check(caps, &.{
+        .{ "encoding convertto binary abc", "!unknown encoding \"binary\"", "!unknown encoding \"binary\"" },
+        .{ "encoding convertfrom -profile tcl8 \"\\x20\"", "!wrong # args: should be \"encoding convertfrom ?encoding? data\"", "!wrong # args: should be \"::tcl::encoding::convertfrom ?-profile profile? ?-failindex var? encoding data\" or \"::tcl::encoding::convertfrom data\"" },
+        .{ "encoding convertfrom iso8859-1 utf-8 abc", "!wrong # args: should be \"encoding convertfrom ?encoding? data\"", "!bad option \"iso8859-1\": must be -profile or -failindex" },
+        .{ "encoding convertfrom -p replace -f v utf-8 \"A\\xC0\\x80\\xC0\\xA2\"", "!wrong # args: should be \"encoding convertfrom ?encoding? data\"", "A\u{FFFD}\u{FFFD}\u{FFFD}" },
+        .{ "encoding convertto -profile strict utf-8 \\uD800", "!wrong # args: should be \"encoding convertto ?encoding? data\"", "!unexpected character at index 0: 'U+00D800'" },
+        .{ "encoding convertfrom -profile replace iso2022-jp x\\x1B\\x7Aaby", "!wrong # args: should be \"encoding convertfrom ?encoding? data\"", "x\u{FFFD}y" },
+        .{ "format {%#d %#05d %#x} 6 6 6", "6 00006 0x6", "0d6 0d006 0x6" },
+        .{ "format %llu 0xabcdef0123456789abcdef", "!unsigned bignum format is invalid", "207698809136909011942886895" },
+        .{ "format %p 0x80000000", "!bad field specifier \"p\"", "0x80000000" },
+        .{ "binary encode hex [binary format f 3.4028236e38]", "ffff7f7f", "0000807f" },
+        .{ "binary scan \\u0141 a* v", "1", "!expected code point values below 0xff but value at byte offset 0 was 0x141" },
+        .{ "binary scan abcdef u0a3", "!bad field specifier \"u\"", "!bad field specifier \"u\"" },
+    });
+}
+
 test "a \\u escape of each surrogate half is one character in 9.1" {
     var it: tcl.Interp = undefined;
     try it.init(std.testing.allocator);

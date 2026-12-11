@@ -148,11 +148,12 @@ pub fn render(src: anytype, a: std.mem.Allocator, f: []const u8, n: usize) ![]co
                 next += 1;
             }
             if (w < 0) sp.left = true;
-            sp.width = @intCast(@min(@abs(w), 1 << 20));
+            sp.width = @intCast(@min(@abs(w), 1 << 40));
             i += 1;
         } else while (i < f.len and std.ascii.isDigit(f[i])) : (i += 1) {
-            sp.width = @min(sp.width * 10 + (f[i] - '0'), 1 << 20);
+            sp.width = @min(sp.width * 10 + (f[i] - '0'), 1 << 40);
         }
+        if (sp.width > 1 << 28) return src.fail("max size for a Tcl value exceeded", .{});
         if (i < f.len and f[i] == '.') {
             i += 1;
             var p: usize = 0;
@@ -195,10 +196,16 @@ pub fn render(src: anytype, a: std.mem.Allocator, f: []const u8, n: usize) ![]co
             },
             else => break,
         };
-        const narrow = nine and !sp.long;
         if (i >= f.len) return src.fail("format string ended in middle of field specifier", .{});
-        const conv = f[i];
+        var conv = f[i];
         i += 1;
+        // Tcl 9 has %p: a pointer, as %#x with the size of a pointer.
+        if (conv == 'p' and nine) {
+            conv = 'x';
+            sp.alt = true;
+            sp.long = true;
+        }
+        const narrow = nine and !sp.long;
         if (std.mem.indexOfScalar(u8, "diuxXobcsfeEgG", conv) == null) {
             return src.fail("bad field specifier \"{c}\"", .{conv});
         }
@@ -241,19 +248,21 @@ pub fn render(src: anytype, a: std.mem.Allocator, f: []const u8, n: usize) ![]co
                 if (iv == .str and sp.full) {
                     const t = value.trimSpace(iv.str);
                     const neg = t[0] == '-';
-                    sign = if (neg) "-" else if (sp.plus) "+" else if (sp.space) " " else "";
+                    sign = if (neg) (if (nine and sp.alt) "-0d" else "-") else if (sp.plus) (if (nine and sp.alt) "+0d" else "+") else if (sp.space) (if (nine and sp.alt) " 0d" else " ") else if (nine and sp.alt) "0d" else "";
                     body = if (neg) t[1..] else t;
                     break :sw;
                 }
                 var v = try src.low64(iv);
                 if (short) v = @as(i16, @truncate(v)) else if (narrow) v = @as(i32, @truncate(v));
-                sign = if (v < 0) "-" else if (sp.plus) "+" else if (sp.space) " " else "";
+                // Tcl 9 gives the prefix 0d to a value that is not 0.
+                const dp = nine and sp.alt and v != 0;
+                sign = if (v < 0) (if (dp) "-0d" else "-") else if (sp.plus) (if (dp) "+0d" else "+") else if (sp.space) (if (dp) " 0d" else " ") else if (dp) "0d" else "";
                 body = std.fmt.bufPrint(&digit_buf, "{d}", .{@abs(v)}) catch unreachable;
             },
             'u', 'x', 'X', 'o', 'b' => {
                 const uv = try src.intArg(arg_at);
                 // Tcl 8.6 refuses %llu for each value.
-                if (sp.full and conv == 'u' and (!nine or uv == .str or uv.int < 0)) return src.fail("unsigned bignum format is invalid", .{});
+                if (sp.full and conv == 'u' and (!nine or (if (uv == .str) uv.str.len > 0 and value.trimSpace(uv.str)[0] == '-' else uv.int < 0))) return src.fail("unsigned bignum format is invalid", .{});
                 if (sp.full and (uv == .str or uv.int < 0)) {
                     const base: u8 = switch (conv) {
                         'u' => 10,
@@ -330,6 +339,8 @@ pub fn render(src: anytype, a: std.mem.Allocator, f: []const u8, n: usize) ![]co
             }
             sp.zero = false;
         }
+        // Tcl 9 lets the flag 0 win over `-` for an integer.
+        if (nine and sp.zero and sp.left and std.mem.indexOfScalar(u8, "diuxXob", conv) != null) sp.left = false;
         // The width counts characters.
         var len = sign.len;
         for (body) |ch| {
