@@ -65,6 +65,7 @@ pub const memfs = @import("memfs.zig");
 pub const fileattr = @import("fileattr.zig");
 pub const launch = @import("launch.zig");
 pub const winreg = @import("winreg.zig");
+pub const dde = @import("dde.zig");
 pub const mac = @import("mac.zig");
 pub const proc = if (@import("builtin").os.tag == .windows) @import("proc_windows.zig") else @import("proc.zig");
 pub const pty = if (@import("builtin").os.tag == .windows) @import("pty_windows.zig") else @import("pty.zig");

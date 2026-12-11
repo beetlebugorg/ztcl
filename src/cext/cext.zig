@@ -212,6 +212,7 @@ fn cmdLoad(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
         return it.fail("load: the interp argument is not supported yet", .{});
     }
     if (file.len == 0 and name.len == 0) return it.fail("must specify either file name or package name", .{});
+    if (try @import("../pkg.zig").loadStatic(it, file, name)) return Value.empty;
     const path: [:0]const u8 = if (file.len == 0) "" else try hostPath(it, file);
     const pkg = try findPkg(it, file, path, name, global);
     const sh = try shadowOf(it);

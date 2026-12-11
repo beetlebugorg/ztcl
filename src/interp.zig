@@ -1188,6 +1188,14 @@ pub const Interp = struct {
     credential_allow: []const []const u8 = &.{},
     /// The keychain services of `ztcl::mac::keychain`. Empty: none.
     keychain_allow: []const []const u8 = &.{},
+    /// The services of the client side of `dde` ("*" for each). Empty:
+    /// none.
+    dde_allow: []const []const u8 = &.{},
+    /// True: `dde servername` needs `-handler`, so no script of another
+    /// program runs as it is.
+    dde_strict: bool = false,
+    /// True once `load {} Dde` made the command `dde` here.
+    dde_loaded: bool = false,
     /// The defaults domains of `ztcl::mac::defaults`. Empty: none.
     defaults_allow: []const []const u8 = &.{},
     /// The DNS-SD service types of `ztcl::device services`, such as
@@ -1771,6 +1779,7 @@ pub const Interp = struct {
         if (comptime chan_supported) @import("chan.zig").closeAll(it);
         @import("watch.zig").closeAll(it);
         @import("device.zig").closeAll(it);
+        @import("dde.zig").drop(it);
         if (comptime @import("build_options").mod_vt) @import("vt.zig").closeAll(it);
         if (comptime features.on("tui")) @import("tui/cmd.zig").closeAll(it);
         if (comptime sqlite_on) @import("sqlite/cmd.zig").closeAll(it);
@@ -1817,6 +1826,8 @@ pub const Interp = struct {
         it.registry_allow = keep.registry_allow;
         it.credential_allow = keep.credential_allow;
         it.keychain_allow = keep.keychain_allow;
+        it.dde_allow = keep.dde_allow;
+        it.dde_strict = keep.dde_strict;
         it.defaults_allow = keep.defaults_allow;
         it.services_allow = keep.services_allow;
         it.notify_host = keep.notify_host;
@@ -2153,6 +2164,14 @@ pub const Interp = struct {
             _ = it.eval(@embedFile("library.tcl")) catch {};
         }
         if ((comptime features.on("interp")) and (new & @backingInt(Capability.interp) != 0)) try it.register("interp", @import("child.zig").cmdInterp);
+        // `package require dde` loads the static package `Dde` of
+        // `dde.zig` on Windows, once both capabilities are on.
+        if (comptime @import("dde.zig").supported) {
+            const pd = @backingInt(Capability.package) | @backingInt(Capability.dde);
+            if (new & pd != 0 and it.capabilities & pd == pd) {
+                _ = it.eval("package ifneeded dde " ++ @import("dde.zig").version ++ " {load {} Dde}") catch {};
+            }
+        }
         if ((comptime features.on("clock")) and (new & @backingInt(Capability.clock) != 0)) try @import("clock.zig").register(it);
         if ((comptime features.on("event")) and (new & @backingInt(Capability.event) != 0)) try @import("event.zig").register(it);
         if ((comptime features.on("launch")) and (new & @backingInt(Capability.launch) != 0)) try @import("launch.zig").register(it);
@@ -2246,6 +2265,7 @@ pub const Interp = struct {
         if (it.template) |t| t.deinit(it.heap.backing);
         @import("watch.zig").closeAll(it);
         @import("device.zig").closeAll(it);
+        @import("dde.zig").drop(it);
         if (comptime @import("build_options").mod_vt) @import("vt.zig").closeAll(it);
         if (comptime features.on("tui")) @import("tui/cmd.zig").closeAll(it);
         if (comptime sqlite_on) @import("sqlite/cmd.zig").closeAll(it);

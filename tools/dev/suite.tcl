@@ -124,9 +124,10 @@ proc dev::suite::prepare {cfg file} {
         file copy $enc [file join $root usr lib tcl8.6]
     }
     # The real tcltest package, for a file that tests it in a child
-    # interpreter (tcltest.test).
+    # interpreter (tcltest.test), or that runs a child process that
+    # loads it (winDde.test).
     set pkg [file join $tests .. library tcltest]
-    if {[file isdirectory $pkg] && [file tail $file] eq "tcltest.test"} {
+    if {[file isdirectory $pkg] && [file tail $file] in {tcltest.test winDde.test}} {
         file mkdir [file join $root usr lib tcl8.6]
         file copy $pkg [file join $root usr lib tcl8.6]
     }
@@ -145,6 +146,11 @@ proc dev::suite::prepare {cfg file} {
         # the user, and makes and deletes it, as in Tcl: the run has that
         # key only.
         lappend options --allow registry --registry-allow HKEY_CURRENT_USER\\TclFoobar
+    }
+    if {$winFile && $file eq "winDde.test"} {
+        # winDde.test makes DDE servers in this process and in child
+        # processes, and calls them through the service TclEval only.
+        lappend options --allow dde --dde-allow TclEval
     }
     # `ztclsh` is the `ztcl` program, with its options in the file
     # ROOT.args, one word on each line (suiteArgs of src/cli/main.zig).
