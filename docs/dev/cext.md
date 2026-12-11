@@ -154,12 +154,12 @@ The preprocessor stops at a file that needs a header of its configure step, so t
 | interps and commands | 64 | 63 | 51 | `Tcl_SetExitProc` |
 | hash tables | 13 | 13 | 13 | none |
 | variables | 21 | 21 | 21 | none |
-| events | 35 | 17 | 0 | 18 slots |
+| events | 35 | 18 | 0 | 17 slots |
 | namespaces | 25 | 25 | 25 | none |
 | threads | 15 | 14 | 0 | `Tcl_GetAllocMutex` |
 | filesystem | 63 | 22 | 1 | 41 slots |
 | zlib | 13 | 0 | 0 | 13 slots |
-| **public, all** | **630** | **544** (86%) | **468** (74%) | |
+| **public, all** | **630** | **545** (86%) | **468** (74%) | |
 | **internal** | **173** | **16** | **13** | |
 | **internal platform** | **23** | **0** | **0** | |
 | **platform** | **0** | **0** | **0** | |
