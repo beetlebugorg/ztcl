@@ -178,7 +178,7 @@ pub const Copier = struct {
                 const copy = try c.a.create(@import("trace.zig").Traced);
                 // The value moves with the heap. The script traces go
                 // away, as for each other variable.
-                copy.* = .{ .inner = t.inner, .precision = true, .prec = t.prec };
+                copy.* = .{ .inner = t.inner, .precision = true, .prec = t.prec, .from_parent = t.from_parent };
                 switch (copy.inner) {
                     .val => |*v| try c.val(v),
                     .undef => {},

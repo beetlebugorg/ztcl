@@ -196,3 +196,11 @@ The `.enc` files of `library/encoding` of Tcl 9.1.0 (tag `core-9-1-0`), https://
 **License:** Tcl/Tk License (BSD style). The terms are in [`licenses/tcl-license.txt`](../../licenses/tcl-license.txt), which each release archive has.
 
 **How ztcl uses it:** `nextRand` and `srandOf` of `src/expr.zig` follow the two functions, so `srand(N)` and `rand()` give the numbers of tclsh (#1673). A new interpreter has the seed 1, not a seed from the clock.
+
+### min and max of init.tcl
+
+The procs `::tcl::mathfunc::min` and `::tcl::mathfunc::max` of `library/init.tcl` of Tcl 8.6.16 (tag `core-8-6-16`), https://github.com/tcltk/tcl/blob/core-8-6-16/library/init.tcl (TIP 255).
+
+**License:** Tcl/Tk License (BSD style). The terms are in [`licenses/tcl-license.txt`](../../licenses/tcl-license.txt), which each release archive has.
+
+**How ztcl uses it:** `::safe::MathFuncs` of `src/lib/safe.tcl` defines the same two procs in a child of `safe::interpCreate`, as the Safe Base of Tcl does when the child runs init.tcl, so their aliases of a plain safe child go away (safe-3.2).
