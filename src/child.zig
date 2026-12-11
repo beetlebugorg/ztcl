@@ -216,6 +216,7 @@ fn create(it: *Interp, name: []const u8, safe: bool, strict: bool, ver: interp.T
     }
     // A child runs no interactive shell.
     try child.setVar("::tcl_interactive", .{ .int = 0 });
+    child.tclsh_init = it.tclsh_init;
     // TCL_INTERP_DEBUG_FRAME in the environment turns on `interp debug
     // -frame` in a new interpreter, as in Tcl.
     if (it.getVarQuiet("::env(TCL_INTERP_DEBUG_FRAME)") catch null) |_| child.debug_frame = true;
@@ -271,6 +272,7 @@ fn create(it: *Interp, name: []const u8, safe: bool, strict: bool, ver: interp.T
         const no = event | @backingInt(interp.Capability.thread) | @backingInt(interp.Capability.vm);
         try giveCaps(it, child, reach & ~@as(u32, no));
     }
+    if (child.tclsh_init and !child.is_safe) try initScript(it, child);
     const c = try a.create(Child);
     c.* = .{ .name = try a.dupe(u8, name), .it = child };
     try it.children.put(a, c.name, c);
@@ -293,6 +295,28 @@ fn create(it: *Interp, name: []const u8, safe: bool, strict: bool, ver: interp.T
     try it.commands.put(a, key, cmd);
     it.epoch += 1;
     return child;
+}
+
+/// In tclsh, a new child sources `init.tcl` of the folder of
+/// TCL_LIBRARY when the variable is set and the file is there, as Tcl
+/// finds its library (init.test 0.2). It needs `env` and `file`, and an
+/// error of the script is no error of `interp create`. With no
+/// TCL_LIBRARY, no `init.tcl` of the current folder is read.
+fn initScript(it: *Interp, child: *Interp) Error!void {
+    const need = @backingInt(interp.Capability.env) | @backingInt(interp.Capability.file);
+    if (child.capabilities & need != need) return;
+    const saved = it.result;
+    defer it.result = saved;
+    const lib = (it.getVarQuiet("::env(TCL_LIBRARY)") catch null) orelse return;
+    const dir = try it.str(lib);
+    if (dir.len == 0) return;
+    const path = try std.fmt.allocPrint(child.alloc(), "{s}/init.tcl", .{dir});
+    const words = [_]Value{ .{ .str = "file" }, .{ .str = "isfile" }, .{ .str = path } };
+    const is = child.callWords(&words) catch return;
+    if (!eql(try child.str(is), "1")) return;
+    const src = [_]Value{ .{ .str = "source" }, .{ .str = path } };
+    _ = child.callWords(&src) catch {};
+    child.result = Value.empty;
 }
 
 /// The visible commands of a safe interpreter of Tcl 8.6 that a

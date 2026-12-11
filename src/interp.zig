@@ -1235,6 +1235,9 @@ pub const Interp = struct {
     dns_cache: @import("dns.zig").Cache = .{},
     /// The value of `encoding system` and of `encoding dirs`.
     sys_encoding: []const u8 = "utf-8",
+    /// True in the `ztcl` program that acts as tclsh, and in each child
+    /// of it: a new child reads `init.tcl` of TCL_LIBRARY, as in Tcl.
+    tclsh_init: bool = false,
     enc_dirs: Value = Value.empty,
     /// True after a script sets `encoding dirs`. Before that, the folder
     /// is `$tcl_library/encoding`.

@@ -1,0 +1,1 @@
+- **tclsh mode**: as tclsh, a new child interp sources `init.tcl` of the folder of `TCL_LIBRARY` when the variable is set and the file is there, with `env` and `file`. The new flag `--tclsh-mode` gives the rules of tclsh mode to the scripts of `ztcl`; the runner of the Tcl test suite uses it.

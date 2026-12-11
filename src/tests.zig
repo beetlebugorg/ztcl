@@ -5514,3 +5514,24 @@ test "a renamed ::tcl::info::exists runs for `info exists` in a proc, as in Tcl"
     );
     try std.testing.expectEqualStrings("0 HIT", try it.str(got));
 }
+
+test "a child of tclsh sources init.tcl of TCL_LIBRARY, and no other" {
+    var it: tcl.Interp = undefined;
+    try it.init(std.testing.allocator);
+    defer it.deinit();
+    try it.allow(@backingInt(tcl.interp.Capability.channels) | @backingInt(tcl.interp.Capability.file) | @backingInt(tcl.interp.Capability.env) | @backingInt(tcl.interp.Capability.interp));
+    try tcl.fsroot.setHost(&it);
+    it.tclsh_init = true;
+    defer testkit.removeOwn("ztcl-init-test");
+    const r = try it.eval(try testkit.own(it.alloc(),
+        \\set d [file join [pwd] .zig-cache ztcl-init-test]; file delete -force $d; file mkdir $d
+        \\set f [open $d/init.tcl w]; puts $f {set ::TEST_INIT 1}; close $f
+        \\set old [pwd]; cd $d; unset -nocomplain ::env(TCL_LIBRARY)
+        \\interp create c1; set r [c1 eval {info exists ::TEST_INIT}]; interp delete c1
+        \\set ::env(TCL_LIBRARY) .
+        \\interp create c2; lappend r [c2 eval {info exists ::TEST_INIT}]; interp delete c2
+        \\interp create -safe c3; lappend r [c3 eval {info exists ::TEST_INIT}]; interp delete c3
+        \\unset ::env(TCL_LIBRARY); cd $old; set r
+    ));
+    try std.testing.expectEqualStrings("0 1 0", try it.str(r));
+}
