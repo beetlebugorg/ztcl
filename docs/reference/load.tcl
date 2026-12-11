@@ -31,6 +31,7 @@ command load {
         default {the current interpreter}
         summary {The interpreter to load the package into.}
     }
+    example {catch {load {} Unknown} msg; set msg} {package "Unknown" isn't loaded statically} -note {No package is in the program, so a load by name fails.}
     error {load} {wrong # args: should be "load ?-global? ?-lazy? ?--? fileName ?packageName? ?interp?"} {TCL WRONGARGS}
     error {load -global {}} {must specify either file name or package name} {TCL OPERATION LOAD NOLIBRARY}
     error {load {} Unknown} {package "Unknown" isn't loaded statically} {TCL OPERATION LOAD NOTSTATIC}
