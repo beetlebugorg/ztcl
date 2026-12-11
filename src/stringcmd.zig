@@ -756,7 +756,7 @@ const class_names = [_][]const u8{ "alnum", "alpha", "ascii", "control", "boolea
 const class_names9 = [_][]const u8{ "alnum", "alpha", "ascii", "control", "boolean", "dict", "digit", "double", "entier", "false", "graph", "integer", "list", "lower", "print", "punct", "space", "true", "upper", "wideinteger", "wordchar", "xdigit" };
 
 fn classOk(class: []const u8, c: u21) bool {
-    if (eql(class, "alnum")) return ucd.isAlpha(c) or ucd.isDigit(c);
+    if (eql(class, "alnum")) return ucd.isAlnum(c);
     if (eql(class, "alpha")) return ucd.isAlpha(c);
     if (eql(class, "ascii")) return c < 128;
     if (eql(class, "control")) return ucd.isControl(c);

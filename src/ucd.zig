@@ -66,6 +66,10 @@ pub fn isAlpha(c: u21) bool {
     };
 }
 
+pub fn isAlnum(c: u21) bool {
+    return isAlpha(c) or isDigit(c);
+}
+
 pub fn isWordChar(c: u21) bool {
     if (c < 128) return std.ascii.isAlphanumeric(@intCast(c)) or c == '_';
     return switch (classOf(c)) {
@@ -143,6 +147,20 @@ pub fn next(s: []const u8, i: usize) struct { cp: u21, len: usize } {
     if (i + n > s.len) return .{ .cp = c, .len = 1 };
     const cp = std.unicode.wtf8Decode(s[i .. i + n]) catch return .{ .cp = c, .len = 1 };
     return .{ .cp = cp, .len = n };
+}
+
+/// The UTF-8 bytes of `cp` in `buf`, and their count. A surrogate half
+/// has its three-byte form. A value above U+10FFFF is U+FFFD.
+pub fn encode(cp: u21, buf: *[4]u8) usize {
+    return std.unicode.wtf8Encode(if (cp > 0x10FFFF) 0xFFFD else cp, buf) catch unreachable;
+}
+
+/// As `encode`, in the modified UTF-8 of the text of Tcl: U+0000 is the
+/// two bytes C0 80, so the text has no zero byte.
+pub fn encodeTcl(cp: u21, buf: *[4]u8) usize {
+    if (cp != 0) return encode(cp, buf);
+    buf[0..2].* = .{ 0xC0, 0x80 };
+    return 2;
 }
 
 pub fn appendCp(a: std.mem.Allocator, out: *std.ArrayList(u8), cp: u21) std.mem.Allocator.Error!void {

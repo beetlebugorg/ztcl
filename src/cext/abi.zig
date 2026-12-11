@@ -53,6 +53,10 @@ pub const version: Version = switch (@import("api.zig").level) {
 /// `Tcl_Size`: a length or an index.
 pub const Size = version.SizeOf();
 
+/// `Tcl_UniChar`: 16 bits in Tcl 8.6, an `int` with the whole code point
+/// in Tcl 9.
+pub const UniChar = if (version == .@"8.6") u16 else c_int;
+
 /// The letter of a Zig type, as in the signatures of `stubs.tcl`.
 fn letter(comptime T: type, comptime S: type) u8 {
     if (T == void or T == noreturn) return 'v';
