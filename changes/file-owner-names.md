@@ -1,0 +1,1 @@
+- **`file attributes -owner` and `-group` in a root folder** give the names of the host, as in tclsh and in host mode, in place of numbers. A user or a group with no name stays a number.
