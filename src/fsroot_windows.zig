@@ -531,6 +531,52 @@ pub fn listDir(it: *Interp, rel: []const u8) Error!fsroot.ListResult {
     return .{ .ok = out.items };
 }
 
+/// The name `name` in the folder `dir` with its case on the disk, as
+/// the folder lists it, or null when the folder has no such name. The
+/// folder opens as for `listDir`, so a jail gives only its own names. A
+/// name with a wildcard of NtQueryDirectoryFile is null.
+pub fn diskName(it: *Interp, dir: []const u8, name: []const u8) Error!?[]const u8 {
+    if (std.mem.indexOfAny(u8, name, "*?<>\"") != null) return null;
+    var wbuf: [name_cap]u16 = undefined;
+    const wide = toWide(name, &wbuf) orelse return null;
+    // The filter stays on the file object after the first query, and
+    // `openRel` gives the root as a copy of the handle of the root, with
+    // the same file object: the root opens again here, a new file object.
+    if (dir.len == 0 and !it.fs.host) {
+        if (it.fs.fd < 0) return null;
+        var h: HANDLE = null;
+        if (openChild(rootHandle(it), &.{}, dir_access, 0, file_open, opt_directory, &h) < 0) return null;
+        defer _ = CloseHandle(h);
+        return nameIn(it, h, wide);
+    }
+    const fd = switch (try fsroot.openRel(it, dir, .{ .directory = true }, 0)) {
+        .fd => |x| x,
+        .err => return null,
+    };
+    defer sys.close(fd);
+    return nameIn(it, @ptrFromInt(@as(usize, @intCast(fd))), wide);
+}
+
+/// The entry of the folder `h` that matches `wide` with no regard to
+/// case, as the folder lists it.
+fn nameIn(it: *Interp, h: HANDLE, wide: []const u16) Error!?[]const u8 {
+    const bytes: u16 = @intCast(wide.len * 2);
+    const filter: UnicodeString = .{ .len = bytes, .max = bytes, .buf = wide.ptr };
+    var buf: [1024]u8 align(8) = undefined;
+    var io: IoStatus = undefined;
+    // One entry: the file system matches the filter with no regard to case.
+    if (NtQueryDirectoryFile(h, null, null, null, &io, &buf, buf.len, class_names, 1, &filter, 1) < 0) return null;
+    const len = std.mem.readInt(u32, buf[8..][0..4], .little);
+    const units: [*]align(1) const u16 = @ptrCast(&buf[12]);
+    var got: [name_cap]u16 = undefined;
+    const count = @min(len / 2, name_cap);
+    for (0..count) |i| got[i] = units[i];
+    return std.unicode.utf16LeToUtf8Alloc(it.alloc(), got[0..count]) catch |e| switch (e) {
+        error.OutOfMemory => error.OutOfMemory,
+        else => null,
+    };
+}
+
 /// How `openAt` opens a name.
 pub const OpenHow = enum { dir, read, create_new, any, read_write, write, open_new, create_rw };
 
