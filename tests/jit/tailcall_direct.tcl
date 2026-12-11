@@ -5,3 +5,9 @@ proc q {} {error boom}
 proc p {} {tailcall q}
 catch p m o
 puts [dict get $o -errorinfo]
+proc r {} {p}
+catch r m o
+puts [dict get $o -errorinfo]
+proc u {} {tailcall nosuch 1}
+catch u m o
+puts [dict get $o -errorinfo]

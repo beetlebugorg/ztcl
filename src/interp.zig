@@ -3948,7 +3948,13 @@ pub const Interp = struct {
             }
             // The error trace names the command of the tail call, as Tcl
             // evaluates it in the frame of the caller.
-            if (r) |_| return r else |e| return it.noteWords(words, e);
+            if (r) |_| return r else |e| {
+                const noted = it.noteWords(words, e);
+                // The call of the proc that scheduled the tail call logs its
+                // own line next (`invoked from within \"p\"`), as in Tcl.
+                it.endEvaluation();
+                return noted;
+            }
         }
     }
 

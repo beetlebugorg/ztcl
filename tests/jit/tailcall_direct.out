@@ -19,3 +19,21 @@ boom
     (procedure "q" line 1)
     invoked from within
 "q"
+    invoked from within
+"p"
+boom
+    while executing
+"error boom"
+    (procedure "q" line 1)
+    invoked from within
+"q"
+    invoked from within
+"p"
+    (procedure "r" line 1)
+    invoked from within
+"r"
+invalid command name "nosuch"
+    while executing
+"nosuch 1"
+    invoked from within
+"u"
