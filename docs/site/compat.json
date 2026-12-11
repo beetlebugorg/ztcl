@@ -2,34 +2,37 @@
  "suite": "Tcl 8.6.16",
  "files": 152,
  "total": 47133,
- "applicable": 40485,
- "pass": 39929,
- "run": {},
+ "applicable": 40494,
+ "pass": 40127,
+ "run": {
+  "date": "2026-12-11",
+  "commit": "cb85d56e"
+ },
  "page": "compatibility/",
  "results": [
   {
    "key": "pass",
    "label": "Pass",
    "group": "pass",
-   "count": 39929
+   "count": 40127
   },
   {
    "key": "bug",
    "label": "Bug",
    "group": "open",
-   "count": 262
+   "count": 189
   },
   {
    "key": "feature",
    "label": "Missing feature",
    "group": "open",
-   "count": 263
+   "count": 148
   },
   {
    "key": "message",
    "label": "Message differs",
    "group": "open",
-   "count": 31
+   "count": 30
   },
   {
    "key": "internals",
@@ -47,7 +50,7 @@
    "key": "platform",
    "label": "Other platform",
    "group": "na",
-   "count": 738
+   "count": 729
   },
   {
    "key": "design",
@@ -61,11 +64,11 @@
    "name": "Packages and loading",
    "files": 12,
    "applicable": 813,
-   "pass": 636,
-   "open": 177,
+   "pass": 686,
+   "open": 127,
    "counts": {
-    "bug": 4,
-    "feature": 165,
+    "bug": 2,
+    "feature": 117,
     "message": 8
    }
   },
@@ -73,11 +76,11 @@
    "name": "Interpreters and safety",
    "files": 4,
    "applicable": 438,
-   "pass": 366,
-   "open": 72,
+   "pass": 373,
+   "open": 65,
    "counts": {
-    "bug": 31,
-    "feature": 36,
+    "bug": 30,
+    "feature": 30,
     "message": 5
    }
   },
@@ -85,10 +88,10 @@
    "name": "Binary and compression",
    "files": 2,
    "applicable": 710,
-   "pass": 651,
-   "open": 59,
+   "pass": 652,
+   "open": 58,
    "counts": {
-    "bug": 52,
+    "bug": 51,
     "feature": 0,
     "message": 7
    }
@@ -97,11 +100,11 @@
    "name": "Commands and variables",
    "files": 22,
    "applicable": 1648,
-   "pass": 1581,
-   "open": 67,
+   "pass": 1610,
+   "open": 38,
    "counts": {
-    "bug": 58,
-    "feature": 9,
+    "bug": 38,
+    "feature": 0,
     "message": 0
    }
   },
@@ -109,72 +112,24 @@
    "name": "Files and paths",
    "files": 9,
    "applicable": 578,
-   "pass": 555,
-   "open": 23,
+   "pass": 565,
+   "open": 13,
    "counts": {
-    "bug": 19,
+    "bug": 9,
     "feature": 0,
     "message": 4
-   }
-  },
-  {
-   "name": "Processes and environment",
-   "files": 6,
-   "applicable": 155,
-   "pass": 149,
-   "open": 6,
-   "counts": {
-    "bug": 6,
-    "feature": 0,
-    "message": 0
-   }
-  },
-  {
-   "name": "Regular expressions",
-   "files": 3,
-   "applicable": 1435,
-   "pass": 1384,
-   "open": 51,
-   "counts": {
-    "bug": 8,
-    "feature": 43,
-    "message": 0
-   }
-  },
-  {
-   "name": "Sockets and HTTP",
-   "files": 5,
-   "applicable": 311,
-   "pass": 300,
-   "open": 11,
-   "counts": {
-    "bug": 4,
-    "feature": 6,
-    "message": 1
    }
   },
   {
    "name": "Parser and bytecode",
    "files": 10,
    "applicable": 681,
-   "pass": 661,
-   "open": 20,
+   "pass": 668,
+   "open": 13,
    "counts": {
-    "bug": 20,
+    "bug": 13,
     "feature": 0,
     "message": 0
-   }
-  },
-  {
-   "name": "Control flow and procs",
-   "files": 16,
-   "applicable": 705,
-   "pass": 687,
-   "open": 18,
-   "counts": {
-    "bug": 16,
-    "feature": 0,
-    "message": 2
    }
   },
   {
@@ -190,15 +145,27 @@
    }
   },
   {
-   "name": "Channels",
-   "files": 6,
-   "applicable": 1188,
-   "pass": 1172,
-   "open": 16,
+   "name": "Control flow and procs",
+   "files": 16,
+   "applicable": 705,
+   "pass": 693,
+   "open": 12,
    "counts": {
     "bug": 10,
-    "feature": 4,
+    "feature": 0,
     "message": 2
+   }
+  },
+  {
+   "name": "Processes and environment",
+   "files": 6,
+   "applicable": 155,
+   "pass": 153,
+   "open": 2,
+   "counts": {
+    "bug": 2,
+    "feature": 0,
+    "message": 0
    }
   },
   {
@@ -214,25 +181,61 @@
    }
   },
   {
-   "name": "Namespaces and objects",
-   "files": 5,
-   "applicable": 781,
-   "pass": 774,
-   "open": 7,
+   "name": "Channels",
+   "files": 6,
+   "applicable": 1188,
+   "pass": 1180,
+   "open": 8,
    "counts": {
     "bug": 6,
     "feature": 0,
+    "message": 2
+   }
+  },
+  {
+   "name": "Sockets and HTTP",
+   "files": 5,
+   "applicable": 320,
+   "pass": 318,
+   "open": 2,
+   "counts": {
+    "bug": 0,
+    "feature": 1,
     "message": 1
+   }
+  },
+  {
+   "name": "Regular expressions",
+   "files": 3,
+   "applicable": 1435,
+   "pass": 1429,
+   "open": 6,
+   "counts": {
+    "bug": 6,
+    "feature": 0,
+    "message": 0
    }
   },
   {
    "name": "Lists and dicts",
    "files": 12,
    "applicable": 2731,
-   "pass": 2719,
-   "open": 12,
+   "pass": 2723,
+   "open": 8,
    "counts": {
-    "bug": 12,
+    "bug": 8,
+    "feature": 0,
+    "message": 0
+   }
+  },
+  {
+   "name": "Namespaces and objects",
+   "files": 5,
+   "applicable": 781,
+   "pass": 780,
+   "open": 1,
+   "counts": {
+    "bug": 1,
     "feature": 0,
     "message": 0
    }
@@ -247,18 +250,6 @@
     "bug": 2,
     "feature": 0,
     "message": 0
-   }
-  },
-  {
-   "name": "Time and clock",
-   "files": 1,
-   "applicable": 8520,
-   "pass": 8516,
-   "open": 4,
-   "counts": {
-    "bug": 3,
-    "feature": 0,
-    "message": 1
    }
   },
   {
@@ -283,6 +274,18 @@
     "bug": 1,
     "feature": 0,
     "message": 0
+   }
+  },
+  {
+   "name": "Time and clock",
+   "files": 1,
+   "applicable": 8520,
+   "pass": 8519,
+   "open": 1,
+   "counts": {
+    "bug": 0,
+    "feature": 0,
+    "message": 1
    }
   },
   {
