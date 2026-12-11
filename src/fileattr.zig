@@ -287,7 +287,19 @@ fn readLinkWin(it: *Interp, name: []const u8, what: []const u8) Error!Value {
 
 // ---- Attributes ----
 
-const attr_names = [_][]const u8{ "-group", "-owner", "-permissions" };
+const macattr = @import("macattr.zig");
+
+/// The options of `file attributes`: three on each POSIX host, and the
+/// five of macOS after them, in the order of tclsh (macattr.zig).
+const attr_names = if (macattr.on)
+    [_][]const u8{ "-group", "-owner", "-permissions", "-readonly", "-creator", "-type", "-hidden", "-rsrclength" }
+else
+    [_][]const u8{ "-group", "-owner", "-permissions" };
+const attr_list = if (macattr.on) "-group, -owner, -permissions, -readonly, -creator, -type, -hidden, or -rsrclength" else "-group, -owner, or -permissions";
+/// The attributes of macOS that a folder has: -readonly and -hidden.
+fn forFolder(k: usize) bool {
+    return k < 4 or k == 6;
+}
 
 /// `file attributes NAME ?OPTION? ?OPTION VALUE ...?`.
 pub fn attributes(it: *Interp, args: []const Value) Error!Value {
@@ -298,22 +310,102 @@ pub fn attributes(it: *Interp, args: []const Value) Error!Value {
     const a = it.alloc();
     if (args.len == 1) {
         const st = try info(it, name);
-        var out: [6]Value = undefined;
-        for (attr_names, 0..) |n, k| {
-            out[2 * k] = .{ .str = n };
-            out[2 * k + 1] = try get(it, k, st);
+        var out: [2 * attr_names.len]Value = undefined;
+        var n: usize = 0;
+        for (attr_names, 0..) |an, k| {
+            if (fsroot.isDir(st.mode) and !forFolder(k)) continue;
+            out[n] = .{ .str = an };
+            out[n + 1] = try getAny(it, name, k, st);
+            n += 2;
         }
-        return value.newList(a, &out);
+        return value.newList(a, out[0..n]);
     }
-    if (args.len == 2) return get(it, try option(it, args[1]), try info(it, name));
+    if (args.len == 2) return getAny(it, name, try option(it, args[1]), try info(it, name));
     if (args.len % 2 == 0) return it.fail("wrong # args: must be \"file attributes name ?-option value ...?\"", .{});
     var k: usize = 1;
     while (k < args.len) : (k += 2) _ = try option(it, args[k]);
     k = 1;
     // A change reads the file only for a symbolic mode: the errors of a
     // missing file are those of the change, as in Tcl.
-    while (k < args.len) : (k += 2) try set(it, name, try option(it, args[k]), try it.str(args[k + 1]));
+    while (k < args.len) : (k += 2) {
+        const o = try option(it, args[k]);
+        if (o >= 3) try macSet(it, name, o, args[k + 1]) else try set(it, name, o, try it.str(args[k + 1]));
+    }
     return Value.empty;
+}
+
+fn getAny(it: *Interp, name: []const u8, k: usize, st: fsroot.Info) Error!Value {
+    return if (k >= 3) macGet(it, name, k, st) else get(it, k, st);
+}
+
+/// A descriptor of the file `name`, for the attributes of macOS.
+fn macOpen(it: *Interp, name: []const u8) Error!i32 {
+    const rel = try fsroot.need(it, name);
+    return switch (try fsroot.openRel(it, rel, .{}, 0)) {
+        .fd => |x| x,
+        .err => |e| fsroot.posixError(it, e, try std.fmt.allocPrint(it.alloc(), "could not read \"{s}\": ", .{name})),
+    };
+}
+
+fn macFail(it: *Interp, e: c_int) Error {
+    return fsroot.posixError(it, @enumFromInt(e), "");
+}
+
+fn macGet(it: *Interp, name: []const u8, k: usize, st: fsroot.Info) Error!Value {
+    if (comptime !macattr.on) unreachable;
+    if (fsroot.isDir(st.mode) and !forFolder(k)) return it.failCode("POSIX EISDIR {is a directory}", "invalid attribute: is a directory", .{});
+    const fd = try macOpen(it, name);
+    defer sys.close(fd);
+    const at = switch (macattr.read(fd)) {
+        .ok => |x| x,
+        .err => |e| return macFail(it, e),
+    };
+    const a = it.alloc();
+    return switch (k) {
+        3 => .{ .int = @intFromBool(at.readonly()) },
+        4, 5 => blk: {
+            // Each byte is one character, as Tcl shows a Mac type.
+            const b = if (k == 4) at.creatorOf() else at.typeOf();
+            var out: std.ArrayList(u8) = .empty;
+            for (b) |ch| {
+                var u: [4]u8 = undefined;
+                const n = std.unicode.utf8Encode(ch, &u) catch unreachable;
+                try out.appendSlice(a, u[0..n]);
+            }
+            break :blk .{ .str = out.items };
+        },
+        6 => .{ .int = @intFromBool(at.hidden()) },
+        else => .{ .int = @intCast(at.rsrc) },
+    };
+}
+
+fn macSet(it: *Interp, name: []const u8, k: usize, v: Value) Error!void {
+    if (comptime !macattr.on) unreachable;
+    const st = try info(it, name);
+    if (fsroot.isDir(st.mode) and !forFolder(k)) return it.failCode("POSIX EISDIR {is a directory}", "invalid attribute: is a directory", .{});
+    var buf: [4]u8 = undefined;
+    // The value is checked before the file opens.
+    var bytes: []const u8 = "";
+    var flag = false;
+    switch (k) {
+        3, 6 => flag = try @import("expr.zig").truthy(it, v),
+        4, 5 => {
+            const t = try it.str(v);
+            bytes = macattr.code(t, &buf) orelse return it.failCode("MAC_TYPE", "expected Macintosh OS type but got \"{s}\": ", .{t});
+        },
+        else => {
+            if (try it.int(v) != 0) return it.failCode("TCL OPERATION SETRSRCLENGTH NOT_SUPPORTED", "setting nonzero rsrclength not supported", .{});
+        },
+    }
+    const fd = try macOpen(it, name);
+    defer sys.close(fd);
+    const e = switch (k) {
+        3 => macattr.setReadonly(fd, flag),
+        4, 5 => macattr.setCode(fd, k == 4, bytes),
+        6 => macattr.setHidden(fd, flag),
+        else => macattr.clearRsrc(fd),
+    };
+    if (e != 0) return macFail(it, e);
 }
 
 /// The index of an option name or of a unique prefix of one.
@@ -325,7 +417,7 @@ fn option(it: *Interp, v: Value) Error!usize {
         if (o.len > 1 and std.mem.startsWith(u8, n, o)) hit = if (hit == null) k else attr_names.len;
     }
     if (hit) |k| if (k < attr_names.len) return k;
-    return it.failWords(&.{ "TCL", "LOOKUP", "INDEX", "option", o }, "bad option \"{s}\": must be -group, -owner, or -permissions", .{o});
+    return it.failWords(&.{ "TCL", "LOOKUP", "INDEX", "option", o }, "bad option \"{s}\": must be " ++ attr_list, .{o});
 }
 
 fn get(it: *Interp, k: usize, st: fsroot.Info) Error!Value {

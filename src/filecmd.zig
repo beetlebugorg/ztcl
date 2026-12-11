@@ -166,6 +166,22 @@ fn extOf(p: []const u8) []const u8 {
     return t[k..];
 }
 
+const macattr = @import("macattr.zig");
+
+/// The attributes of macOS of the file `p`, or null.
+fn macAttrs(it: *Interp, p: []const u8) Error!?macattr.Attrs {
+    const rel = (try fsroot.normal(it, p)) orelse return null;
+    const fd = switch (try fsroot.openRel(it, rel, .{}, 0)) {
+        .fd => |x| x,
+        .err => return null,
+    };
+    defer sys.close(fd);
+    return switch (macattr.read(fd)) {
+        .ok => |x| x,
+        .err => null,
+    };
+}
+
 fn statInfo(it: *Interp, p: []const u8) Error!?fsroot.Info {
     return statInfoOf(it, p, true);
 }
@@ -412,7 +428,12 @@ fn copyFile(it: *Interp, from: []const u8, to: []const u8, shown: []const u8) Er
             .n => |x| x,
             .err => |e| return fsroot.posixError(it, e, what),
         };
-        if (n == 0) return;
+        if (n == 0) {
+            // The type, the creator, the resource fork, and -hidden go
+            // with the copy on macOS, as in tclsh (macOSXFCmd.test 3.1).
+            if (comptime @import("macattr.zig").on) @import("macattr.zig").copy(src, dst);
+            return;
+        }
         var at: usize = 0;
         while (at < n) {
             switch (sys.writeFile(dst, buf[at..n])) {
@@ -1257,8 +1278,11 @@ const GlobTypes = struct {
     exec: bool = false,
     readonly: bool = false,
     hidden: bool = false,
-    /// A type or creator of the Mac: no file of ztcl has one.
+    /// A type or creator of the Mac. On macOS a file matches when its
+    /// FinderInfo has them (macattr.zig); on another host no file has one.
     mac: bool = false,
+    mac_type: ?[]const u8 = null,
+    mac_creator: ?[]const u8 = null,
 
     fn parse(it: *Interp, v: Value) Error!GlobTypes {
         const a = it.alloc();
@@ -1280,7 +1304,17 @@ const GlobTypes = struct {
             } else if (eql(w, "hidden")) {
                 t.hidden = true;
             } else if (w.len == 4 or (sub.len == 3 and eql(try it.str(sub[0]), "macintosh") and (eql(try it.str(sub[1]), "type") or eql(try it.str(sub[1]), "creator")))) {
-                if (t.mac) return it.failCode("TCL ARGUMENT BAD", "only one MacOS type or creator argument to \"-types\" allowed", .{});
+                if (comptime macattr.on) {
+                    // As tclsh on macOS: a bare word of 4 characters is a
+                    // type, and one type and one creator can go together.
+                    const creator = w.len != 4 and eql(try it.str(sub[1]), "creator");
+                    const text = if (w.len == 4) w else try it.str(sub[2]);
+                    var buf: [4]u8 = undefined;
+                    const code = macattr.code(text, &buf) orelse return it.failCode("MAC_TYPE", "expected Macintosh OS type but got \"{s}\": ", .{text});
+                    const slot = if (creator) &t.mac_creator else &t.mac_type;
+                    if (slot.* != null) return it.failCode("TCL ARGUMENT BAD", "only one MacOS type or creator argument to \"-types\" allowed", .{});
+                    slot.* = try a.dupe(u8, code);
+                } else if (t.mac) return it.failCode("TCL ARGUMENT BAD", "only one MacOS type or creator argument to \"-types\" allowed", .{});
                 t.mac = true;
             } else return it.failCode("TCL ARGUMENT BAD", "bad argument to \"-types\": {s}", .{w});
         }
@@ -1297,9 +1331,16 @@ const GlobTypes = struct {
     /// link that names no file. As `NativeMatchType` of `tclUnixFile.c`:
     /// the type `l` matches a symbolic link itself, and each other type
     /// matches the file that the link names.
-    fn ok(t: GlobTypes, mode_of: ?u32, link: bool, name: []const u8) bool {
-        if (t.mac) return false;
-        if (t.hidden and (name.len == 0 or name[0] != '.')) return false;
+    fn ok(t: GlobTypes, mode_of: ?u32, link: bool, name: []const u8, mac: ?macattr.Attrs) bool {
+        if (t.mac) {
+            // A folder has no type and no creator.
+            const at = mac orelse return false;
+            if (mode_of == null or fsroot.isDir(mode_of.?)) return false;
+            if (t.mac_type) |x| if (!eql(x, at.typeOf())) return false;
+            if (t.mac_creator) |x| if (!eql(x, at.creatorOf())) return false;
+        }
+        const flagged = if (mac) |at| at.hidden() else false;
+        if (t.hidden and (name.len == 0 or name[0] != '.') and !flagged) return false;
         const perms = t.read or t.write or t.exec or t.readonly;
         if (perms and mode_of == null) return false;
         const mode = mode_of orelse 0;
@@ -1520,7 +1561,8 @@ fn cmdGlob(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
         if (types.any()) {
             const st = try statInfo(it, r);
             const link = if (try statInfoOf(it, r, false)) |l| l.mode & 0o170000 == 0o120000 else false;
-            if (!types.ok(if (st) |x| x.mode else null, link, tailOf(r))) continue;
+            const mac = if (comptime macattr.on) (if (types.mac or types.hidden) try macAttrs(it, r) else null) else null;
+            if (!types.ok(if (st) |x| x.mode else null, link, tailOf(r), mac)) continue;
         }
         var shown = r;
         if (tails) {

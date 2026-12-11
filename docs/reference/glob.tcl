@@ -84,7 +84,7 @@ command glob {
         value TYPES
         type list
         summary {Matches only the files of some types.}
-        description {TYPES is a list of types and properties. The types are `b`, `c`, `d`, `f`, `l`, `p`, and `s` (block device, character device, folder, plain file, link, pipe, and socket), and a file of any of them matches. The properties are `r`, `w`, `x`, `readonly`, and `hidden`, and a file must have each of them. A word of four characters is a type of the Mac, which no file in ztcl has.}
+        description {TYPES is a list of types and properties. The types are `b`, `c`, `d`, `f`, `l`, `p`, and `s` (block device, character device, folder, plain file, link, pipe, and socket), and a file of any of them matches. The properties are `r`, `w`, `x`, `readonly`, and `hidden`, and a file must have each of them. A word of four characters, or `{macintosh type CODE}`, is a type of the Mac, and `{macintosh creator CODE}` is a creator: on macOS a file matches when its Finder codes are those, and one type and one creator can go together; a folder never matches. On another host no file has one. On macOS `hidden` also matches a file with the flag UF_HIDDEN.}
         example {lsort [glob -types d *]} src
         example {lsort [glob -types f *]} {a.tcl b.tcl c.txt}
         example {lsort [glob -types {d f} *]} {a.tcl b.tcl c.txt src}

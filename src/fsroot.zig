@@ -663,7 +663,9 @@ fn badName(w: []const u8) bool {
 /// Opens a normal path on macOS, one name at a time from the root. A name
 /// that `badName` refuses is an error here too, so this walk does not
 /// depend on `normal`.
-fn walk(root: i32, rel: []const u8, flags: sys.OpenFlags, mode: u32) union(enum) { fd: i32, err: sys.Errno } {
+const Walked = union(enum) { fd: i32, err: sys.Errno };
+
+fn walk(root: i32, rel: []const u8, flags: sys.OpenFlags, mode: u32) Walked {
     const last = lastFlags(flags);
     const open_mode: u16 = if (flags.create) @intCast(mode & 0o7777) else 0;
     if (rel.len == 0) {
@@ -688,6 +690,7 @@ fn walk(root: i32, rel: []const u8, flags: sys.OpenFlags, mode: u32) union(enum)
         @memcpy(name[0..w.len], w);
         name[w.len] = 0;
         const z: [:0]const u8 = name[0..w.len :0];
+        if (comptime on_mac) if (std.mem.eql(u8, parts.rest(), "..namedfork/rsrc")) return forkAt(cur, z, last, open_mode);
         if (parts.peek() == null) {
             const rc = linux.openat(cur, z, last, open_mode);
             const e = linux.errno(rc);
@@ -700,6 +703,42 @@ fn walk(root: i32, rel: []const u8, flags: sys.OpenFlags, mode: u32) union(enum)
         cur = @intCast(rc);
     }
     return .{ .err = .ACCES };
+}
+
+/// The resource fork of the file `z` of the folder `dir` on macOS:
+/// `NAME/..namedfork/rsrc`, as tclsh opens it (macOSXFCmd.test 3.1). The
+/// file opens first with no symbolic link followed, then its fork from
+/// the same folder: the fork counts only when it has the device and the
+/// inode of that file, so a link put in its place between the two opens
+/// never reaches a file outside the root.
+fn forkAt(dir: i32, z: [:0]const u8, last: linux.O, open_mode: u16) Walked {
+    const errOf = struct {
+        fn f(rc: usize) ?sys.Errno {
+            const e = linux.errno(rc);
+            return if (e == .SUCCESS) null else e;
+        }
+    }.f;
+    const rc1 = linux.openat(dir, z, .{ .NOFOLLOW = true, .CLOEXEC = true }, 0);
+    if (errOf(rc1)) |e| return .{ .err = e };
+    const file: i32 = @intCast(rc1);
+    defer _ = linux.close(file);
+    var buf: [1100]u8 = undefined;
+    const tail = "/..namedfork/rsrc";
+    if (z.len + tail.len >= buf.len) return .{ .err = .NAMETOOLONG };
+    @memcpy(buf[0..z.len], z);
+    @memcpy(buf[z.len..][0..tail.len], tail);
+    buf[z.len + tail.len] = 0;
+    const path: [:0]const u8 = buf[0 .. z.len + tail.len :0];
+    const rc2 = linux.openat(dir, path, last, open_mode);
+    if (errOf(rc2)) |e| return .{ .err = e };
+    const fork: i32 = @intCast(rc2);
+    var a: std.c.Stat = undefined;
+    var b: std.c.Stat = undefined;
+    if (std.c.fstat(file, &a) != 0 or std.c.fstat(fork, &b) != 0 or a.dev != b.dev or a.ino != b.ino) {
+        _ = linux.close(fork);
+        return .{ .err = .ACCES };
+    }
+    return .{ .fd = fork };
 }
 
 /// The open flags of the host, with close-on-exec.

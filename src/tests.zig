@@ -3888,6 +3888,24 @@ test "file type and file lstat of a symbolic link in host mode give the link, as
     try std.testing.expectEqualStrings("link file link file", try it.str(try it.eval("file lstat $d/lnk l; file stat $d/lnk s; list [file type $d/lnk] [file type $d/n.txt] $l(type) $s(type)")));
 }
 
+test "the file attributes of macOS in the root folder: codes, hidden, copy, glob, and the resource fork" {
+    if (@import("builtin").os.tag != .macos) return error.SkipZigTest;
+    var it: tcl.Interp = undefined;
+    try it.init(std.testing.allocator);
+    defer it.deinit();
+    try it.allow(@backingInt(tcl.interp.Capability.channels) | @backingInt(tcl.interp.Capability.file));
+    try tcl.fsroot.setHost(&it);
+    _ = try it.eval(try testkit.own(it.alloc(), "set d [file join [pwd] .zig-cache ztcl-macattr-test]; file delete -force $d; file mkdir $d"));
+    defer testkit.removeOwn("ztcl-macattr-test");
+    try tcl.fsroot.setRoot(&it, try it.alloc().dupe(u8, try it.str(try it.eval("set d"))));
+    // As tclsh 9.1.0 on macOS (macOSXFCmd.test).
+    try std.testing.expectEqualStrings("-readonly 0 -creator {} -type {} -hidden 0 -rsrclength 0", try it.str(try it.eval("close [open f w]; lrange [file attributes f] 6 end")));
+    try std.testing.expectEqualStrings("WXYZ AB 1", try it.str(try it.eval("file attributes f -creator WXYZ -type AB -hidden 1; list [file attributes f -creator] [file attributes f -type] [file attributes f -hidden]")));
+    try std.testing.expectEqualStrings("3 WXYZ 1 3", try it.str(try it.eval("set c [open f/..namedfork/rsrc w]; puts -nonewline $c abc; close $c; file copy f g; list [file attributes f -rsrclength] [file attributes g -creator] [file attributes g -hidden] [file attributes g -rsrclength]")));
+    try std.testing.expectEqualStrings("0 {f g} g h", try it.str(try it.eval("file attributes f -rsrclength 0; close [open h w]; file attributes h -hidden 1; list [file attributes f -rsrclength] [lsort [glob -types {{macintosh creator WXYZ}} *]] [glob -types {{macintosh type AB} hidden} g] [glob -types hidden h]")));
+    try std.testing.expectEqualStrings("{expected Macintosh OS type but got \"ABCDE\": } {invalid attribute: is a directory}", try it.str(try it.eval("catch {file attributes f -type ABCDE} m1; file mkdir dd; catch {file attributes dd -type} m2; list $m1 $m2")));
+}
+
 test "host mode follows a symbolic link to a folder in stat and mkdir, and the root folder does not" {
     if (!tcl.fileattr.supported) return error.SkipZigTest;
     var it: tcl.Interp = undefined;
@@ -3961,7 +3979,7 @@ test "file link, readlink, attributes, and a new mtime and atime in host mode an
     defer std.testing.allocator.free(top);
     try std.testing.expectEqualStrings("1700000000 1600000000 1700000000", try it.str(try it.eval("list [file mtime $d/n.txt 1700000000] [file atime $d/n.txt 1600000000] [file mtime $d/n.txt]")));
     try std.testing.expectEqualStrings("00600 00640 00744", try it.str(try it.eval("file attributes $d/n.txt -permissions 0600; set r [file attributes $d/n.txt -perm]; file attributes $d/n.txt -permissions rw-r-----; lappend r [file attributes $d/n.txt -permissions]; file attributes $d/n.txt -permissions u+wx,o+r; lappend r [file attributes $d/n.txt -permissions]")));
-    try std.testing.expectEqualStrings("-group -owner -permissions", try it.str(try it.eval("dict keys [file attributes $d/n.txt]")));
+    try std.testing.expectEqualStrings(if (@import("builtin").os.tag == .macos) "-group -owner -permissions -readonly -creator -type -hidden -rsrclength" else "-group -owner -permissions", try it.str(try it.eval("dict keys [file attributes $d/n.txt]")));
     try std.testing.expectEqualStrings("n.txt n.txt n.txt", try it.str(try it.eval("cd $d; list [file link -symbolic lnk n.txt] [file readlink lnk] [file link lnk]")));
     // The SELinux policy of Android refuses a hard link to the shell and to an app.
     if (comptime !@import("builtin").abi.isAndroid()) try std.testing.expectEqualStrings("n.txt 2", try it.str(try it.eval("list [file link -hard h n.txt] [file stat n.txt s; set s(nlink)]")));
@@ -3970,7 +3988,7 @@ test "file link, readlink, attributes, and a new mtime and atime in host mode an
         .{ "file link -symbolic l2 nope.txt", "could not create new link \"l2\": target \"nope.txt\" doesn't exist", "POSIX ENOENT {no such file or directory}" },
         .{ "file readlink n.txt", "could not read link \"n.txt\": invalid argument", "POSIX EINVAL {invalid argument}" },
         .{ "file link -bogus a b", "bad option \"-bogus\": must be -symbolic or -hard", "TCL LOOKUP INDEX option -bogus" },
-        .{ "file attributes n.txt -bogus", "bad option \"-bogus\": must be -group, -owner, or -permissions", "TCL LOOKUP INDEX option -bogus" },
+        .{ "file attributes n.txt -bogus", if (@import("builtin").os.tag == .macos) "bad option \"-bogus\": must be -group, -owner, -permissions, -readonly, -creator, -type, -hidden, or -rsrclength" else "bad option \"-bogus\": must be -group, -owner, or -permissions", "TCL LOOKUP INDEX option -bogus" },
         .{ "file attributes n.txt -permissions zz", "unknown permission string format \"zz\"", "TCL VALUE PERMISSION" },
         .{ "file attributes n.txt -owner nosuchuserx", "could not set owner for file \"n.txt\": user \"nosuchuserx\" does not exist", "TCL OPERATION SETOWN NO_USER" },
         .{ "file mtime nope.txt 5", "could not read \"nope.txt\": no such file or directory", "POSIX ENOENT {no such file or directory}" },
