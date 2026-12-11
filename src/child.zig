@@ -273,6 +273,16 @@ fn create(it: *Interp, name: []const u8, safe: bool, strict: bool, ver: interp.T
     const c = try a.create(Child);
     c.* = .{ .name = try a.dupe(u8, name), .it = child };
     try it.children.put(a, c.name, c);
+    // A safe child of Tcl runs `clock`, `min()`, and `max()` as aliases
+    // to the commands of its parent (safe-2.3).
+    if (child.is_safe) {
+        for ([_][]const u8{ "::tcl::mathfunc::max", "::tcl::mathfunc::min", "clock" }) |n| {
+            const key = if (std.mem.startsWith(u8, n, "::")) n[2..] else n;
+            if (!it.commands.contains(key)) continue;
+            _ = child.commands.fetchRemove(key);
+            _ = try makeAlias(it, child, n, it, &.{.{ .str = n }});
+        }
+    }
     const cmd = try a.create(interp.Command);
     // The command has the name in the current namespace, as in Tcl:
     // `interp create [namespace current]::i` makes `i` in that namespace.
