@@ -15,6 +15,7 @@ const std = @import("std");
 const libm = @import("libm/libm.zig");
 const interp = @import("interp.zig");
 const value = @import("value.zig");
+const scalar = @import("scalar.zig");
 const noise = @import("noise.zig");
 const bigint = @import("bigint.zig");
 const Value = value.Value;
@@ -514,18 +515,7 @@ const ExprParser = struct {
     }
 };
 
-/// A boolean word of Tcl: a unique prefix of true, yes, false, no, on,
-/// or off, in any case. "o" alone is ambiguous.
-fn boolWord(s: []const u8) ?bool {
-    if (s.len == 0) return null;
-    const yes = [_][]const u8{ "true", "yes" };
-    const no = [_][]const u8{ "false", "no" };
-    for (yes) |w| if (s.len <= w.len and std.ascii.eqlIgnoreCase(s, w[0..s.len])) return true;
-    for (no) |w| if (s.len <= w.len and std.ascii.eqlIgnoreCase(s, w[0..s.len])) return false;
-    if (std.ascii.eqlIgnoreCase(s, "on")) return true;
-    if (s.len >= 2 and s.len <= 3 and std.ascii.eqlIgnoreCase(s, "off"[0..s.len])) return false;
-    return null;
-}
+const boolWord = scalar.boolWord;
 
 /// Parses an expression. The tree lives in the arena of the interpreter.
 pub fn compile(it: *Interp, text: []const u8) Error!*Node {
@@ -568,20 +558,18 @@ fn notANumber(it: *Interp) Error {
 }
 
 pub fn truthy(it: *Interp, v: Value) Error!bool {
-    switch (v) {
-        .int => |i| return i != 0,
-        .double => |d| return if (std.math.isNan(d)) notANumber(it) else d != 0,
+    const sv: Value = switch (v) {
+        .int, .double, .str => v,
+        else => .{ .str = try it.str(v) },
+    };
+    return scalar.truthOf(sv) catch |e| switch (e) {
+        error.NotANumber => notANumber(it),
         else => {
-            const s = try it.str(v);
-            if (value.parseIntStrict(s)) |i| return i != 0;
-            if (bigint.isIntegerText(s)) return true;
-            if (value.parseDouble(s)) |d| return if (std.math.isNan(d)) notANumber(it) else d != 0;
-            if (boolWord(s)) |b| return b;
             // TclParseNumber of Tcl 8.6 names a bad octal number.
-            const octal = if (!it.tcl9() and badOctal(s)) " (looks like invalid octal number)" else "";
+            const octal = if (!it.tcl9() and scalar.looksOctal(sv.str)) " (looks like invalid octal number)" else "";
             return it.failCode("TCL VALUE NUMBER", "expected boolean value but got {s}{s}", .{ try it.gotText(v), octal });
         },
-    }
+    };
 }
 
 /// The number of a value: an `int`, a `double`, or big integer text.
@@ -755,21 +743,7 @@ fn isLongList(it: *Interp, v: Value, s: []const u8) Error!bool {
     return true;
 }
 
-/// True for text in the form of an octal integer with a digit 8 or 9.
-fn badOctal(text: []const u8) bool {
-    var s = value.trimSpace(text);
-    if (s.len > 0 and (s[0] == '+' or s[0] == '-')) s = s[1..];
-    if (s.len < 2 or s[0] != '0') return false;
-    s = s[1..];
-    if (s[0] == 'o' or s[0] == 'O') s = s[1..];
-    if (s.len == 0) return false;
-    var bad = false;
-    for (s) |c| {
-        if (c < '0' or c > '9') return false;
-        if (c >= '8') bad = true;
-    }
-    return bad;
-}
+const badOctal = scalar.looksOctal;
 
 /// A numeric operand of the operator `op`, or the error of `expr`.
 pub fn operand(it: *Interp, v: Value, op: []const u8) Error!Value {

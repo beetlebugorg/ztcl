@@ -1,0 +1,21 @@
+//! An entry of an API model: one core function, its doc text, and its
+//! name on each surface. The adapters of the surfaces (`cext/wrap.zig`
+//! for the slots of the Tcl C API) make the exports from the entry, at
+//! compile time. The doc text is a string of the entry, because
+//! `@typeInfo` gives no doc comments. See docs/dev/api-layers.md.
+//!
+//! Copyright (c) 2026 Jeremy Collins
+//! SPDX-License-Identifier: BSD-2-Clause
+
+/// The entry of the core function `f`. `o` has `doc`, the name of each
+/// surface (`tcl_c`: a slot of the Tcl C API), and `errors`: the message
+/// function `fn (E, []const u8) Message` of the error set of `f`, which
+/// gets the text of the first argument.
+pub fn Fn(comptime f: anytype, comptime o: anytype) type {
+    return struct {
+        pub const func = f;
+        pub const doc: []const u8 = o.doc;
+        pub const tcl_c: []const u8 = if (@hasField(@TypeOf(o), "tcl_c")) o.tcl_c else "";
+        pub const errors = o.errors;
+    };
+}

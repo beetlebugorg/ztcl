@@ -23,6 +23,7 @@
 const std = @import("std");
 const abi = @import("abi.zig");
 const obj = @import("obj.zig");
+const scalar = @import("../scalar.zig");
 const host = @import("host.zig");
 
 const Obj = obj.Obj;
@@ -1481,7 +1482,7 @@ fn parseExpr(ip: ?*Interp, start0: [*]const u8, n0: usize, nodes: *Nodes, p: *Pa
                         const word = start[0..scanned];
                         if (ws < n and start[ws] == '(') {
                             lexeme = FUNCTION;
-                        } else if (obj.parseBool(word) != null) {
+                        } else if (scalar.boolWord(word) != null) {
                             lexeme = BOOLEAN;
                         } else {
                             const w = cut(word);

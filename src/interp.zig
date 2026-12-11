@@ -2494,12 +2494,7 @@ pub const Interp = struct {
     /// The error of a value that is not a list.
     pub fn listError(it: *Interp, v: Value) Error {
         const f = value.listFault(try it.str(v)) orelse return it.fail("unmatched open brace or quote in list", .{});
-        return switch (f.kind) {
-            .brace => it.failCode("TCL VALUE LIST BRACE", "unmatched open brace in list", .{}),
-            .quote => it.failCode("TCL VALUE LIST QUOTE", "unmatched open quote in list", .{}),
-            .after_brace => it.failCode("TCL VALUE LIST JUNK", "list element in braces followed by \"{s}\" instead of space", .{f.rest}),
-            .after_quote => it.failCode("TCL VALUE LIST JUNK", "list element in quotes followed by \"{s}\" instead of space", .{f.rest}),
-        };
+        return it.failCode(f.code(), "{s}", .{try f.text(it.alloc())});
     }
 
     /// The items of the string `s` through the parse cache
