@@ -973,6 +973,34 @@ test "a child has the array env only when its parent has env" {
     try std.testing.expectEqualStrings("0", try it.str(try it.eval("interp create -safe s; s eval {array size env}")));
 }
 
+test "a child of a plain name has its command in the global namespace" {
+    var it: tcl.Interp = undefined;
+    try it.init(std.testing.allocator);
+    defer it.deinit();
+    try it.allow(@backingInt(tcl.interp.Capability.interp));
+    _ = try it.eval("namespace eval ::nsx {interp create c1; interp create d::c2; interp create [namespace current]::c3}");
+    try std.testing.expectEqualStrings("::c1 {} ::nsx::d::c2 ::nsx::c3", try it.str(try it.eval("list [info commands ::c1] [info commands ::nsx::c1] [info commands ::nsx::d::c2] [info commands ::nsx::c3]")));
+}
+
+fn loadOfEmbedder(_: *tcl.Interp, _: []const tcl.Value, _: ?*tcl.interp.Cmd) tcl.Error!tcl.Value {
+    return .{ .str = "embedder" };
+}
+
+test "a child gets the load of the embedder in place of the load of package" {
+    var it: tcl.Interp = undefined;
+    try it.init(std.testing.allocator);
+    defer it.deinit();
+    const cap = tcl.interp.Capability;
+    try it.allow(@backingInt(cap.interp) | @backingInt(cap.package));
+    // With no load of the embedder, a child has the load of package.
+    try std.testing.expectError(error.TclError, it.eval("interp create a; a eval {load {} Tk}"));
+    // An embedder such as ztk puts its own load for static packages in
+    // the place of that load, and a child gets it, as in Tcl.
+    try it.register("load", loadOfEmbedder);
+    try std.testing.expectEqualStrings("embedder", try it.str(try it.eval("interp create c; c eval {load {} Tk}")));
+    try std.testing.expectEqualStrings("embedder", try it.str(try it.eval("interp create -safe s; interp invokehidden s load {} Tk")));
+}
+
 test "the delete of a child removes a hidden alias into it" {
     var it: tcl.Interp = undefined;
     try it.init(std.testing.allocator);

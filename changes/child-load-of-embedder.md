@@ -1,0 +1,1 @@
+- **Fixed:** A child interpreter gets the `load` of its parent when the parent has a `load` of an embedder, such as the `load {} Tk` of ztk. Before, the `load` of the capability `package` took its place, and `load {} Tk` in a child failed with "isn't loaded statically".

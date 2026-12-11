@@ -51,6 +51,15 @@ const ns = @import("ns.zig");
 const limit = @import("interplimit.zig");
 const trace = @import("trace.zig");
 
+/// Whether the command `pc` of the parent goes in the place of the
+/// command `cc` of a child: the `load` of the capability package (no
+/// loader of C packages) gives way to another `load` of the parent, such
+/// as the `load` of an embedder that has its own static packages.
+fn replacesLoad(cc: *const interp.Command, pc: *const interp.Command) bool {
+    const own = @import("pkg.zig").cmdLoad;
+    return cc.impl == .native and cc.impl.native == own and !(pc.impl == .native and pc.impl.native == own);
+}
+
 /// A call from `from` into `to`. A call into an interpreter that is not
 /// below `from`, such as an alias into a parent, starts a new chain of
 /// limits, and its units do not count in `from`.
@@ -252,8 +261,8 @@ fn create(it: *Interp, name: []const u8, safe: bool, strict: bool, ver: interp.T
         // `exit` and `load` of the parent, which no capability gives:
         // Tcl gives each child both. A parent with neither gives none.
         for ([_][]const u8{ "exit", "load" }) |n| {
-            if (child.commands.contains(n)) continue;
             const pc = it.commands.get(n) orelse continue;
+            if (child.commands.get(n)) |cc| if (!replacesLoad(cc, pc)) continue;
             const ca = child.alloc();
             const c = try ca.create(interp.Command);
             c.* = .{ .name = n, .impl = pc.impl, .ctx = pc.ctx };
@@ -287,9 +296,10 @@ fn create(it: *Interp, name: []const u8, safe: bool, strict: bool, ver: interp.T
         }
     }
     const cmd = try a.create(interp.Command);
-    // The command has the name in the current namespace, as in Tcl:
-    // `interp create [namespace current]::i` makes `i` in that namespace.
-    const key = try it.qualify(name);
+    // As Tcl_CreateObjCommand of Tcl 8.6 (tclBasic.c): a name with `::`,
+    // such as `a::i` or `[namespace current]::i`, is relative to the
+    // current namespace, and a plain name goes in the global namespace.
+    const key = if (std.mem.indexOf(u8, name, "::") != null) try it.qualify(name) else name;
     cmd.* = .{ .name = key, .impl = .{ .native = childCmd }, .ctx = c, .on_delete = childCmdGone };
     if (std.mem.lastIndexOf(u8, key, "::")) |ix| _ = try it.internNs(key[0..ix]);
     try it.commands.put(a, key, cmd);
@@ -463,8 +473,9 @@ fn giveCaps(parent: *Interp, child: *Interp, bits: u64) Error!void {
         if (child.hidden.get("encoding")) |e| try addSub(child, e, "dirs", "tcl:encoding:");
         // `exit` and `load` of the parent, which no capability gives.
         for ([_][]const u8{ "exit", "load" }) |n| {
-            if (child.hidden.contains(n) or child.commands.contains(n)) continue;
+            if (child.commands.contains(n)) continue;
             const pc = parent.commands.get(n) orelse continue;
+            if (child.hidden.get(n)) |cc| if (!replacesLoad(cc, pc)) continue;
             const c = try a.create(interp.Command);
             c.* = .{ .name = n, .impl = pc.impl, .ctx = pc.ctx };
             try child.hidden.put(a, n, c);
