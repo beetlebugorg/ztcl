@@ -52,6 +52,13 @@ tclsh8.6 script.tcl arg1 arg2
 
 A name of tclsh gets the arguments of tclsh, `?-encoding NAME? ?FILE ARG ...?`: a script file and its arguments, the commands of stdin, or the shell on a terminal. A first word that starts with `-`, other than `-encoding` in full, is an argument, and the commands come from stdin. From stdin, when a command sets `tcl_interactive` to 1, the program prints the result of each command and then a prompt: the script of `tcl_prompt1`, or `% `. A line of an incomplete command runs the script of `tcl_prompt2`. At the top level, a command name that is a unique abbreviation of a command runs that command, and a program name runs the program, as in tclsh. It turns on the capabilities `file`, channels, `exec`, `socket` to each address, `clock`, `env`, `package`, `interp`, and the event loop, with the files of the host. The array `env` has the environment, and each program of `exec` gets the array as it is at the time of the `exec`, as in tclsh. `tcl_platform` has the values of the host, such as `Linux` for `os`; with the name `ztcl`, it has the same fixed values on each system.
 
+As tclsh, and with `--tclsh` or `--tclsh-mode`, the program also follows these rules of tclsh, which the name `ztcl` does not:
+
+- a pipeline of `exec ... &` keeps running after the program ends;
+- with `env` and `file`, a new child interp sources `init.tcl` of the folder of `TCL_LIBRARY`, when the variable is set and the file is there.
+
+`--tclsh-mode` gives these rules to the scripts of `ztcl` with its own options, as the runner of the Tcl test suite uses them.
+
 > [!WARNING]
 > A name of tclsh is no sandbox. A script has the full power of the user, as with the tclsh of Tcl. The name `ztcl` keeps each capability off until `--allow` turns it on.
 

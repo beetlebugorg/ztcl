@@ -180,7 +180,7 @@ proc dev::suite::prepare {cfg file} {
         dev::write $root.platform.tcl $platform
         lappend extra $root.platform.tcl
     }
-    set cmd [concat $env [timeLimit] [list $runner] $options --keep-going $extra \
+    set cmd [concat $env [timeLimit] [list $runner] $options --tclsh-mode --keep-going $extra \
         [list [dev::path tools suite tcltest.tcl] $file [dev::path tools suite tcltest-end.tcl]]]
     list $root $cmd
 }

@@ -662,13 +662,21 @@ fn tclshSetup(it: *tcl.Interp) !void {
     try tcl.hostplatform.set(it, user);
 }
 
-/// The part of `tclsh` that the Tcl tests use for a child process.
-fn runTclsh(it: *tcl.Interp, out: *Io.Writer, words: []const []const u8, root: ?[]const u8, cwd: ?[]const u8) !void {
-    exit_out = out;
-    // A pipeline of `&` outlives the program, as in tclsh (exec.test 11.5).
+/// The rules of tclsh that the `ztcl` program follows only as tclsh:
+/// with --tclsh, a name of tclsh, or --tclsh-mode.
+fn tclshMode(it: *tcl.Interp) void {
+    // A new child reads init.tcl of TCL_LIBRARY (init.test 0.2).
+    it.tclsh_init = true;
+    // A pipeline of `&` outlives the program (exec.test 11.5).
     if (comptime exec_ok) {
         if (@hasField(@TypeOf(it.exec_host), "keep_background")) it.exec_host.keep_background = true;
     }
+}
+
+/// The part of `tclsh` that the Tcl tests use for a child process.
+fn runTclsh(it: *tcl.Interp, out: *Io.Writer, words: []const []const u8, root: ?[]const u8, cwd: ?[]const u8) !void {
+    exit_out = out;
+    tclshMode(it);
     const channels = chan_ok and it.capabilities & @backingInt(tcl.interp.Capability.channels) != 0;
     if (comptime chan_ok) {
         tcl.sys.ignorePipeSignal();
@@ -1595,6 +1603,7 @@ pub fn runHost(h: *const Host, setup: ?*const fn (*tcl.Interp) anyerror!void) !v
     var root: ?[]const u8 = null;
     var timed = false;
     var keep_going = false;
+    var tclsh_mode = false;
     var verbose = false;
     var ran = false;
     var bench_done: std.StringHashMapUnmanaged(void) = .empty;
@@ -1613,6 +1622,10 @@ pub fn runHost(h: *const Host, setup: ?*const fn (*tcl.Interp) anyerror!void) !v
         }
         if (std.mem.eql(u8, arg, "--keep-going")) {
             keep_going = true;
+            continue;
+        }
+        if (std.mem.eql(u8, arg, "--tclsh-mode")) {
+            tclsh_mode = true;
             continue;
         }
         // The fixed host of the device APIs, for the docs and the tests.
@@ -1941,6 +1954,7 @@ pub fn runHost(h: *const Host, setup: ?*const fn (*tcl.Interp) anyerror!void) !v
         // (NAME.tcl), the words after it are its arguments (ztcl#1862);
         // else they are more scripts, and ::argv is empty.
         if (!ran) {
+            if (tclsh_mode) tclshMode(&it);
             const after = args[i + 1 ..];
             const more = for (after) |w| {
                 if (std.mem.startsWith(u8, w, "--") or std.mem.endsWith(u8, w, ".tcl")) break true;
