@@ -2068,8 +2068,14 @@ fn cmdInfo(it: *Interp, argv: []const Value, cmd: ?*Cmd) Error!Value {
     }
     if (which == .loaded) {
         if (argv.len > (if (it.tcl9()) @as(usize, 4) else 3)) return if (it.tcl9()) it.wrongArgs("info loaded ?interp? ?prefix?") else it.wrongArgs("info loaded ?interp?");
-        if (argv.len == 3 and pattern.?.len > 0) return it.failCode("TCL LOOKUP INTERP", "could not find interpreter \"{s}\"", .{pattern.?});
-        return Value.empty;
+        if (argv.len >= 3 and pattern.?.len > 0) return it.failCode("TCL LOOKUP INTERP", "could not find interpreter \"{s}\"", .{pattern.?});
+        // The static package `Dde` of `load {} Dde` (`dde.zig`) is the
+        // one package of `load`. With a prefix, the result is the file of
+        // the package: empty for a static one.
+        if (argv.len == 4) return Value.empty;
+        if (!it.dde_loaded) return Value.empty;
+        const pair = [_]Value{ Value.empty, .{ .str = "Dde" } };
+        return value.newList(a, &.{try value.newList(a, &pair)});
     }
     if (which == .functions) {
         if (argv.len > 3) return it.wrongArgs("info functions ?pattern?");

@@ -173,6 +173,12 @@ pub const Capability = enum(u64) {
     /// other sound input, within `Interp.device_host` (`audio/mic.zig`).
     /// The OS can ask the user for permission first.
     mic = 2147483648,
+    /// `dde` of Tcl on Windows (`dde.zig`): the package `dde` 1.4.4. A
+    /// client reaches the services of `Interp.dde_allow`. A server of
+    /// `dde servername` lets each program of the desktop of the user run
+    /// a script in the interpreter, unless a `-handler` proc decides what
+    /// runs (`Interp.dde_strict` makes the proc a need).
+    dde = 1 << 32,
 
     /// The bits of a list of names such as "package,interp".
     pub fn parse(text: []const u8) ?u64 {
@@ -206,6 +212,7 @@ test "each capability keeps its bit in the set of 64 bits" {
         try std.testing.expectEqual(w[1], Capability.parse(w[0]).?);
     }
     try std.testing.expectEqual(@as(u64, 1 | (1 << 31)), Capability.parse("package,mic").?);
+    try std.testing.expectEqual(@as(u64, 1 << 32), Capability.parse("dde").?);
 }
 
 pub const ReturnCode = enum(u32) { ok = 0, @"error" = 1, @"return" = 2, @"break" = 3, @"continue" = 4, _ };

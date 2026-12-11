@@ -237,6 +237,8 @@ fn create(it: *Interp, name: []const u8, safe: bool, strict: bool, ver: interp.T
     child.registry_allow = it.registry_allow;
     child.credential_allow = it.credential_allow;
     child.keychain_allow = it.keychain_allow;
+    child.dde_allow = it.dde_allow;
+    child.dde_strict = it.dde_strict;
     child.vm_host = it.vm_host;
     child.defaults_allow = it.defaults_allow;
     child.services_allow = it.services_allow;

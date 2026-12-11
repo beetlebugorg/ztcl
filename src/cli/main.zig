@@ -23,6 +23,9 @@
 //! `--exec-timeout MS`, `--exec-env NAME=value`, and `--exec-allow a,b`
 //! set the time limit, the environment, and the program list of `exec`.
 //! `--registry-allow KEY,KEY` lists the registry keys of `registry`.
+//! `--dde-allow SERVICE,SERVICE` lists the services of the client side of
+//! `dde` ("*" for each), and `--dde-strict` makes `dde servername` need
+//! `-handler`.
 //! `--exec-allow-root /a,/b` lists the files below the root that `exec`
 //! can run.
 //! A program of `exec` gets the environment of the `ztcl` program, or only the
@@ -236,7 +239,10 @@ fn soundOutput(it: *tcl.Interp, gpa: std.mem.Allocator) void {
     it.device_host = table;
 }
 
-const tclsh_allow = "file,channels,exec,clock,socket,env,package,interp,event,random";
+// `dde` as in the tclsh of Windows: `package require dde` works, and a
+// script that calls `dde servername` lets other desktop programs run
+// scripts in it.
+const tclsh_allow = "file,channels,exec,clock,socket,env,package,interp,event,random,dde";
 
 /// The Tcl level of a program name: 9.1 for `tclsh` and `tclsh9.1`, 8.6
 /// for `tclsh8.6`, and null for each other name. The name can have a
@@ -648,6 +654,8 @@ fn tclshSetup(it: *tcl.Interp) !void {
         if (@hasField(@TypeOf(it.exec_host), "relative")) it.exec_host.relative = true;
     }
     it.exe_name = tclsh_exe;
+    // The dde client of tclsh reaches each service.
+    it.dde_allow = &.{"*"};
     var user: []const u8 = "";
     for (code_env) |pair| {
         const eq = std.mem.indexOfScalar(u8, pair, '=') orelse continue;
@@ -1847,6 +1855,18 @@ pub fn runHost(h: *const Host, setup: ?*const fn (*tcl.Interp) anyerror!void) !v
                 host.exit(2);
             };
             try allowCaps(&it, h, bits, root);
+            continue;
+        }
+        if (std.mem.eql(u8, arg, "--dde-allow") and i + 1 < args.len) {
+            i += 1;
+            var list: std.ArrayList([]const u8) = .empty;
+            var iter = std.mem.tokenizeScalar(u8, args[i], ',');
+            while (iter.next()) |w| try list.append(arena, w);
+            it.dde_allow = list.items;
+            continue;
+        }
+        if (std.mem.eql(u8, arg, "--dde-strict")) {
+            it.dde_strict = true;
             continue;
         }
         if (std.mem.eql(u8, arg, "--registry-allow") and i + 1 < args.len) {

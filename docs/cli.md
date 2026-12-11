@@ -51,6 +51,8 @@ Capabilities and limits:
   --threads-mem BYTES   the memory limit of all threads
   --registry-allow K,K  the registry keys of ztcl::win::registry (Windows)
   --credential-allow S,S the services of ztcl::win::credential (Windows)
+  --dde-allow S,S       the services of the dde client, or * (Windows)
+  --dde-strict          dde servername needs -handler (Windows)
   --keychain-allow S,S  the services of ztcl::mac::keychain (macOS)
   --defaults-allow D,D  the domains of ztcl::mac::defaults (macOS)
   --services-allow T,T  the DNS-SD types of ztcl::device services, such as _http._tcp

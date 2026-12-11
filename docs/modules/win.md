@@ -1,6 +1,6 @@
 # Module `ztcl::win`
 
-`ztcl::win` has the commands of Windows that need no window. This version has `ztcl::win::registry`, the registry of Windows, `ztcl::win::credential`, the generic credentials of the Credential Manager, and `ztcl::win::folder`, the known folders. The commands exist only on Windows, and each needs a capability that the embedder grants.
+`ztcl::win` has the commands of Windows that need no window. This version has `ztcl::win::registry`, the registry of Windows, `ztcl::win::credential`, the generic credentials of the Credential Manager, `ztcl::win::folder`, the known folders, and `dde`, the DDE command of Tcl. The commands exist only on Windows, and each needs a capability that the embedder grants.
 
 ```tcl
 set k HKEY_CURRENT_USER/Software/MyApp
@@ -196,3 +196,32 @@ ztcl::win::folder documents   ;# C:/Users/me/Documents
 ```
 
 `ztcl::win::folder NAME` (capability `env`) gives the path of a known folder from `SHGetKnownFolderPath`, with `/` between the parts, so a folder that the user moved gives its new place. The names are `appdata` (the roaming one), `desktop`, `documents`, `downloads`, `localappdata`, `music`, `pictures`, `profile`, `programdata`, `programfiles`, and `videos`. The command reads the path and makes no change. A folder that this user lacks gives `ZTCL WIN FOLDER`. On another platform the command gives `ZTCL WIN UNAVAILABLE`.
+
+## dde
+
+```tcl
+package require dde                 ;# 1.4.4
+dde servername -handler OnDde myapp ;# myapp
+dde eval otherapp set x             ;# the value of x in otherapp
+```
+
+```sh
+ztcl --allow dde --dde-allow TclEval app.tcl
+```
+
+The `dde` command of Tcl, version 1.4.4 (capability `dde`), on Windows: Dynamic Data Exchange with the other programs of the desktop. The capability is off by default: an embedder (`Capability.dde`) or `--allow dde` turns it on. The `tclsh` names of the `ztcl` program turn it on, with each service for the client, as tclsh has it. With it, `package require dde` and `load {} Dde` make the command, and `info loaded {} Dde` gives an empty file name, as for a static package of Tcl. The forms, the options, and the error texts are those of Tcl:
+
+- `dde servername ?-force? ?-handler proc? ?--? ?topic?` makes the interp a server of the service `TclEval` with the name `topic`, or `topic #2` when another server has it, unless `-force`. With no topic it gives the name of the server, or an empty string.
+- `dde execute ?-async? ?-binary? service topic data`, `dde poke ?-binary? service topic item data`, `dde request ?-binary? service topic item`, and `dde eval ?-async? topic cmd ?arg ...?` call a server. An error of the script of the server is the error of `execute` and `eval`.
+- `dde services service topic` lists the servers of the desktop as pairs of service and topic. An empty word matches each.
+
+**The server lets other desktop programs run scripts in the interp.** Each program that runs as the same user can call `dde execute TclEval NAME SCRIPT` and run the script with each capability of the interp, read each global variable with `dde request`, and set one with `dde poke`. Use `-handler`: the proc gets each script as one word and decides what runs, and `request` and `poke` then reach no variable. A safe interp with no handler runs no script, as in Tcl.
+
+| Embedder | Runner | Effect |
+|---|---|---|
+| `Interp.dde_allow`: a list of services, or `*` | `--dde-allow S,S` | the services that `execute`, `poke`, `request`, and `eval` reach. An empty list reaches none, and another service gives `ZTCL DDE DENIED`. `eval` needs `TclEval` on the list. |
+| `Interp.dde_strict` | `--dde-strict` | `dde servername` needs `-handler`, or it gives `ZTCL DDE HANDLER`. |
+
+A child interp has the list and the strict flag of its parent, and the capability only when its parent has it. A safe child gets `load` and `dde` as hidden commands, as in Tcl: `child invokehidden load {} Dde`, then `child invokehidden dde servername -handler P NAME`.
+
+The server runs its calls from the event loop: while it exists, `vwait` and `update` read the messages of Windows every 10 ms. A server in a script that never enters the event loop answers no call, and the call of the client ends with `remote interpreter did not respond` after 30 seconds. The server ends with its interp. The command does not exist on Linux, macOS, or WebAssembly.

@@ -611,9 +611,23 @@ pub fn cmdLoad(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
         return it.fail("couldn't load file \"{s}\": this ztcl has no loader of C packages", .{file});
     }
     if (file.len == 0 and name.len == 0) return it.failCode("TCL OPERATION LOAD NOLIBRARY", "must specify either file name or package name", .{});
+    if (try loadStatic(it, file, name)) return Value.empty;
     if (file.len == 0) return it.failCode("TCL OPERATION LOAD NOTSTATIC", "package \"{s}\" isn't loaded statically", .{name});
     if (name.len == 0 and guessName(file).len == 0) return it.failCode("TCL OPERATION LOAD WHATPACKAGE", "couldn't figure out package name for {s}", .{file});
     return it.fail("couldn't load file \"{s}\": this ztcl has no loader of C packages", .{file});
+}
+
+/// `load {} Dde`: the static package `Dde` of `dde.zig`, on Windows with
+/// the capability `dde` (a hidden one in a safe child). True when the
+/// load made it.
+pub fn loadStatic(it: *Interp, file: []const u8, name: []const u8) Error!bool {
+    const dde = @import("dde.zig");
+    if (comptime !dde.supported) return false;
+    if (file.len != 0 or !std.ascii.eqlIgnoreCase(name, "dde")) return false;
+    const bit = @backingInt(interp.Capability.dde);
+    if ((it.capabilities | it.hidden_caps) & bit == 0) return false;
+    if (!it.dde_loaded) try dde.install(it);
+    return true;
 }
 
 /// The name of the package of a file, as Tcl guesses it: the tail of

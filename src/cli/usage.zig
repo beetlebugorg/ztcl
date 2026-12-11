@@ -52,6 +52,8 @@ pub const main =
 ++ "\n" ++ limitflags.usage ++
     \\  --registry-allow K,K  the registry keys of ztcl::win::registry (Windows)
     \\  --credential-allow S,S the services of ztcl::win::credential (Windows)
+    \\  --dde-allow S,S       the services of the dde client, or * (Windows)
+    \\  --dde-strict          dde servername needs -handler (Windows)
     \\  --keychain-allow S,S  the services of ztcl::mac::keychain (macOS)
     \\  --defaults-allow D,D  the domains of ztcl::mac::defaults (macOS)
     \\  --services-allow T,T  the DNS-SD types of ztcl::device services, such as _http._tcp
@@ -112,7 +114,7 @@ pub const value_flags = [_][]const u8{
     "--library",          "--repeat",          "--gc",             "--gc-stress",        "--jit-threshold",
     "--jit-tier2-count",  "--jit-dump",        "--jit-stress",     "--jit-stress-alloc", "--iso-handle",
     "--exe-name",         "--tensor-threads",  "--read-only",      "--gpu-memory",       "--root-paths",
-    "--services-allow",
+    "--services-allow",   "--dde-allow",
 } ++ limitflags.flags;
 
 /// True for `--help` and `-h`.
