@@ -671,11 +671,17 @@ fn tclshMode(it: *tcl.Interp) void {
     if (comptime exec_ok) {
         if (@hasField(@TypeOf(it.exec_host), "keep_background")) it.exec_host.keep_background = true;
     }
+    // The system encoding comes from the locale of the host, with `env`
+    // (unixInit.test 3.2). Each other mode keeps utf-8.
+    if (comptime builtin.os.tag != .windows) {
+        if (it.capabilities & @backingInt(tcl.interp.Capability.env) != 0) it.sys_encoding = tcl.enc.fromEnvironment(it, it.host_env);
+    }
 }
 
 /// The part of `tclsh` that the Tcl tests use for a child process.
 fn runTclsh(it: *tcl.Interp, out: *Io.Writer, words: []const []const u8, root: ?[]const u8, cwd: ?[]const u8) !void {
     exit_out = out;
+    // Before the standard channels take the system encoding.
     tclshMode(it);
     const channels = chan_ok and it.capabilities & @backingInt(tcl.interp.Capability.channels) != 0;
     if (comptime chan_ok) {
