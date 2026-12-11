@@ -12,6 +12,10 @@
 # ignores -limit and -allow: tclsh has no compute units, and its child
 # has all the commands.
 #
+# ztcl gives the patch level 8.6.16 in 8.6 mode. A tclsh 8.6 of another
+# patch level, such as 8.6.18 of Homebrew, gives its own: the expected
+# result of a case has that patch level in place of 8.6.16.
+#
 # The output has one line for each case that differs, and the counts.
 # It exits with 1 when a case without -ztcl differs, or when a case
 # with -ztcl gives the expected result.
@@ -50,6 +54,9 @@ proc test {name script args} {
         set args [lrange $args 1 end]
     }
     set want [lindex $args 0]
+    if {[info tclversion] eq "8.6"} {
+        set want [string map [list 8.6.16 [info patchlevel]] $want]
+    }
     set opts [lrange $args 1 end]
     set setup ""
     set same 0

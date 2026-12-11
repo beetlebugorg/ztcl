@@ -1,0 +1,1 @@
+- **The check `unit-tclsh` with a tclsh 8.6 of another patch level (dev tool):** the check failed 5 cases with Homebrew's tclsh 8.6.18 on macOS, where the cases expect the patch level 8.6.16 of ztcl. The tool compares those cases with the patch level of the tclsh that runs them now.
