@@ -1,0 +1,1 @@
+- **`./dev suite run` on macOS (dev tool):** each file of the suite gave no result, with status 127, when `timeout` came from Homebrew. The run starts `timeout` by its full path now, as the run has `PATH=/usr/bin:/bin`.
