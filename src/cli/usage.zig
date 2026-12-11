@@ -60,6 +60,7 @@ pub const main =
     \\  --tclsh               the next word is the script, and the words after it are its arguments
     \\  --cwd DIR             with --tclsh and --root: the current folder, a folder below the root
     \\  --library DIR         the value of tcl_library
+    \\  --tclsh-mode          follow the rules of tclsh that --tclsh gives, with the scripts of ztcl
     \\  --keep-going          run each command of the file: an error does not stop the file
     \\  --verbose             with --keep-going, print each error
     \\  --time                print the run time of each script: the best run of --repeat
