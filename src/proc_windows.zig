@@ -202,6 +202,10 @@ pub const Host = struct {
     /// The environment of each program: `NAME=value` strings. A program
     /// of Windows often needs `SystemRoot`.
     env: []const [:0]const u8 = &.{},
+    /// A pipeline of `&` keeps running when the interpreter ends, as in
+    /// tclsh (exec.test 11.5). The `ztcl` program turns it on when it acts
+    /// as tclsh; else `abandonAll` kills it.
+    keep_background: bool = false,
 };
 
 pub const State = struct {
@@ -219,7 +223,13 @@ pub const State = struct {
 /// The job of a program outside the host: a PTY of a guest.
 pub const Job = @import("proc.zig").Job;
 
-const Group = struct { tree: Tree, pids: []const i32, start: i64 };
+const Group = struct {
+    tree: Tree,
+    pids: []const i32,
+    start: i64,
+    /// A pipeline of `&`.
+    background: bool = false,
+};
 
 /// The process tree of one pipeline: its Job Object and the handle of
 /// each program, in the order of `pids`.
@@ -419,7 +429,10 @@ fn parse(it: *Interp, words: []const []const u8, plan: *Plan, strip_amp: bool) E
         const both = std.mem.indexOfScalar(u8, f, '&') != null;
         var t: Target = undefined;
         if (eql(f, "<<")) {
-            t = .{ .owned = try memFile(it, arg) };
+            // Tcl 9.1 writes the text in the system encoding (exec-2.6),
+            // as `proc.zig`.
+            const data = if (it.tcl9() and !eql(it.sys_encoding, "utf-8")) (try enc.encode(it, it.sys_encoding, arg, .replace)).text else arg;
+            t = .{ .owned = try memFile(it, data) };
         } else if (f[f.len - 1] == '@') {
             t = .{ .fd = try chanFd(it, arg, !is_in) };
         } else if (is_in) {
@@ -713,6 +726,14 @@ fn openNull(it: *Interp) Error!HANDLE {
     return h;
 }
 
+/// The file of the host under the `stdin` channel of the interpreter, or
+/// null when it has no such channel or the channel has no file.
+fn stdinFd(it: *Interp) ?i32 {
+    const c = chan.lookup(it, "stdin") orelse return null;
+    if (!c.readable or c.fd < 0) return null;
+    return c.fd;
+}
+
 /// A standard handle of the parent, or the NUL device.
 fn stdOr(which: DWORD, nul: HANDLE) HANDLE {
     const h = GetStdHandle(which) orelse return nul;
@@ -858,6 +879,17 @@ pub fn treeOpen() Tree {
     return .{ .job = job };
 }
 
+/// Lets the processes of a tree outlive its handles: the Job Object
+/// loses its kill at close, then the handles close.
+fn treeRelease(t: *Tree) void {
+    if (t.job) |j| {
+        var info: EXTENDED_LIMIT = .{};
+        // JobObjectExtendedLimitInformation, with no limit.
+        _ = SetInformationJobObject(j, 9, &info, @sizeOf(EXTENDED_LIMIT));
+    }
+    treeClose(t);
+}
+
 pub fn treeKill(t: *Tree, _: []const i32) void {
     t.killed = true;
     if (t.job) |j| _ = TerminateJobObject(j, kill_code);
@@ -930,6 +962,12 @@ fn start(it: *Interp, plan: *Plan, want_out: bool, want_in: bool) Error!Started 
             const p = try pipe(it);
             first_in = handleOf(p[0]);
             st.in = p[1];
+        } else if (stdinFd(it)) |fd| {
+            // With no input redirection the pipeline reads the standard
+            // input of the application, as in Tcl (exec.test 6.3). Only a
+            // `stdin` channel on a file of the host gives it; else the
+            // input is empty, so an embedder keeps its own input.
+            first_in = handleOf(fd);
         },
     }
     var in_child: ?i32 = if (plan.in == .none and want_in) sys.win.fdOfHandle(first_in) else null;
@@ -1159,7 +1197,7 @@ fn cmdExec(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
     errdefer closePlan(&plan);
     if (plan.background) {
         const st = try start(it, &plan, false, false);
-        try it.execs.groups.append(a, .{ .tree = st.tree, .pids = st.pids, .start = st.start });
+        try it.execs.groups.append(a, .{ .tree = st.tree, .pids = st.pids, .start = st.start, .background = true });
         try recordProcs(it, st.pids, st.tree.procs);
         var out: std.ArrayList(Value) = .empty;
         for (st.pids) |p| try out.append(a, .{ .int = p });
@@ -1201,7 +1239,10 @@ fn cmdExec(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
         return e;
     };
     try settle(it, st.tree, st.pids, st.start);
-    const decoded = if (encoding) |e| try enc.decodeBytes(it, e, text.items) else text.items;
+    // Tcl 9.1 decodes the output with the system encoding when no
+    // -encoding is given (exec-21.1), as `proc.zig`.
+    const out_enc = encoding orelse (if (it.tcl9()) it.sys_encoding else null);
+    const decoded = if (out_enc) |e| try enc.decodeBytes(it, e, text.items) else text.items;
     const clean = try lines(a, decoded);
     const res = if (plan.keep_newline) clean else stripNewline(clean);
     if (failed) {
@@ -1365,11 +1406,16 @@ pub const process_ops = struct {
     }
 };
 
-/// Kills each tree when the interpreter ends.
+/// Kills each tree when the interpreter ends, except a pipeline of `&`
+/// with `keep_background`, which keeps running.
 pub fn abandonAll(it: *Interp) void {
     for (it.execs.procs.items) |*r| process_ops.release(r);
     it.execs.procs = .empty;
     for (it.execs.groups.items) |*g| {
+        if (g.background and it.exec_host.keep_background) {
+            treeRelease(&g.tree);
+            continue;
+        }
         treeKill(&g.tree, g.pids);
         for (g.tree.procs) |h| _ = waitProc(h, 0xffffffff);
         treeClose(&g.tree);
