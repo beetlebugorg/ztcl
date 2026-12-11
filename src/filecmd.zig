@@ -13,6 +13,18 @@
 //! SPDX-License-Identifier: BSD-2-Clause
 
 const std = @import("std");
+
+/// The code of EEXIST. Tcl 9.1 words it "file exists", Tcl 8.6 "file
+/// already exists" (Tcl_ErrnoMsg in generic/tclPosixStr.c).
+fn eexistCode(it: *Interp) []const u8 {
+    return if (it.tcl9()) "POSIX EEXIST {file exists}" else "POSIX EEXIST {file already exists}";
+}
+
+/// An EEXIST error: `pre` (a format) and the text of EEXIST.
+fn failExists(it: *Interp, comptime pre: []const u8, args: anytype) Error {
+    if (it.tcl9()) return it.failCode("POSIX EEXIST {file exists}", pre ++ "file exists", args);
+    return it.failCode("POSIX EEXIST {file already exists}", pre ++ "file already exists", args);
+}
 const interp = @import("interp.zig");
 const value = @import("value.zig");
 const fsroot = @import("fsroot.zig");
@@ -292,11 +304,11 @@ fn deleteTree(it: *Interp, rel: []const u8, force: bool, shown: []const u8) Erro
         const e = fsroot.removeAt(p, true) orelse return;
         if (e != .NOTEMPTY and e != .EXIST) return fsroot.posixError(it, e, what);
     }
-    if (!force) return it.failCode("POSIX EEXIST {file already exists}", "error deleting \"{s}\": directory not empty", .{shown});
+    if (!force) return it.failCode(eexistCode(it), "error deleting \"{s}\": directory not empty", .{shown});
     try fileattr.openForDelete(it, rel, st.mode);
     const names = try listOrFail(it, rel, what);
     if (names.len > 0 and !force) {
-        return it.failCode("POSIX EEXIST {file already exists}", "error deleting \"{s}\": directory not empty", .{shown});
+        return it.failCode(eexistCode(it), "error deleting \"{s}\": directory not empty", .{shown});
     }
     var stack: std.ArrayList(Level) = .empty;
     try stack.append(a, .{ .rel = rel, .names = names });
@@ -337,7 +349,7 @@ fn mkdirAll(it: *Interp, rel: []const u8, shown: []const u8) Error!void {
         if (part.len == 0) continue;
         switch (try fsroot.stat(it, part)) {
             .ok => |st| {
-                if (!fsroot.isDir(st.mode)) return it.failCode("POSIX EEXIST {file already exists}", "can't create directory \"{s}\": file already exists", .{shown});
+                if (!fsroot.isDir(st.mode)) return failExists(it, "can't create directory \"{s}\": ", .{shown});
                 continue;
             },
             .err => {},
@@ -540,7 +552,7 @@ fn copyLinkOne(it: *Interp, from: []const u8, to: []const u8, shown: []const u8)
     const what = try std.fmt.allocPrint(it.alloc(), "error copying \"{s}\": ", .{shown});
     switch (try fsroot.lstat(it, to)) {
         .ok => |x| {
-            if (fsroot.isDir(x.mode)) return it.failCode("POSIX EEXIST {file already exists}", "error copying \"{s}\": file already exists", .{shown});
+            if (fsroot.isDir(x.mode)) return failExists(it, "error copying \"{s}\": ", .{shown});
             try removeName(it, to, false, fsroot.isLink(x.mode), shown);
         },
         .err => {},
@@ -607,7 +619,7 @@ fn renameOrCopy(it: *Interp, args: []const Value, is_rename: bool) Error!Value {
         // path in the target folder.
         const shown = if (!into_dir or tailOf(src).len == 0) target else if (std.mem.endsWith(u8, target, "/")) try std.fmt.allocPrint(a, "{s}{s}", .{ target, tailOf(src) }) else try std.fmt.allocPrint(a, "{s}/{s}", .{ target, tailOf(src) });
         if (exists and !force) {
-            return it.failCode("POSIX EEXIST {file already exists}", "error {s} \"{s}\" to \"{s}\": file already exists", .{ verb, src, shown });
+            return failExists(it, "error {s} \"{s}\" to \"{s}\": ", .{ verb, src, shown });
         }
         // The root moves nowhere, as tclsh words the rename of `/`.
         if (is_rename and hit == null and srel.len == 0) return it.failCode("POSIX EINVAL {invalid argument}", "error renaming \"{s}\" to \"{s}\": trying to rename a volume or move a directory into itself", .{ src, shown });
@@ -621,7 +633,7 @@ fn renameOrCopy(it: *Interp, args: []const Value, is_rename: bool) Error!Value {
             if (!sdir and fsroot.isDir(d.mode)) return it.fail("can't overwrite directory \"{s}\" with file \"{s}\"", .{ shown, src });
             // A copy puts no folder over a folder, also with -force and
             // an empty folder, as tclsh: only a rename does.
-            if (sdir and !is_rename) return it.failCode("POSIX EEXIST {file already exists}", "error {s} \"{s}\" to \"{s}\": file already exists", .{ verb, src, shown });
+            if (sdir and !is_rename) return failExists(it, "error {s} \"{s}\" to \"{s}\": ", .{ verb, src, shown });
         };
         // The empty target names no file.
         if (target.len == 0) return it.failCode("POSIX ENOENT {no such file or directory}", "error {s} \"{s}\" to \"\": no such file or directory", .{ verb, src });
@@ -841,7 +853,7 @@ fn tempDir(it: *Interp, template: []const u8) Error![]const u8 {
         const e = fsroot.mkdirAtMode(p, 0o700) orelse return fsroot.shown(it, rel);
         if (e != .EXIST) return fsroot.posixError(it, e, "can't create temporary directory: ");
     }
-    return it.failCode("POSIX EEXIST {file already exists}", "can't create temporary directory: file already exists", .{});
+    return failExists(it, "can't create temporary directory: ", .{});
 }
 
 /// Bytes of the random source of the system where one is at hand, and
@@ -909,7 +921,7 @@ pub fn cmdFile(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
     const args = argv[2..];
     const one = struct {
         fn f(x: *Interp, n: []const u8, ar: []const Value) Error![]const u8 {
-            if (ar.len != 1) return x.failCode("TCL WRONGARGS", "wrong # args: should be \"file {s} name\"", .{n});
+            if (ar.len != 1) return x.failCode("TCL WRONGARGS", "wrong # args: should be \"file {s} {s}\"", .{ n, if (eql(n, "tildeexpand")) "path" else "name" });
             return x.str(ar[0]);
         }
     }.f;
