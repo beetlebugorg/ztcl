@@ -25,6 +25,20 @@ An empty list reaches no key, also for reads, because a key can hold a secret. A
 
 The command does not exist without the capability, and it does not exist on Linux, macOS, or WebAssembly, even with the capability.
 
+## The `registry` package of Tcl
+
+With the capability, `package require registry` gives the `registry` command of Tcl (version 1.3.5): `registry ?-32bit|-64bit? option keyName ?arg ...?`, with the options `delete`, `get`, `keys`, `set`, `type`, and `values`, the keys of Tcl (`HKEY_CURRENT_USER\Software\MyApp`, with `\` between the parts), its types, and its error texts. It reaches the keys of the same allow list:
+
+- A key outside the list gives the error of a key that Windows refuses: `unable to open key: Access is denied.` So does a key of another computer (`\\host\HKEY_LOCAL_MACHINE\...`).
+- `registry keys KEY NAME` with a NAME of no pattern character needs only the key `KEY\NAME` on the list: it says if that key exists.
+- `registry broadcast` is an error: it sends a message to each window of the desktop.
+
+```tcl
+package require registry
+registry set {HKEY_CURRENT_USER\Software\MyApp} width 800 dword
+registry get {HKEY_CURRENT_USER\Software\MyApp} width     ;# 800
+```
+
 ## Keys and values
 
 A key is a root and a path, with `/` or `\` between the parts. In Tcl, `/` needs no escape.

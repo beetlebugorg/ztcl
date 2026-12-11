@@ -30,6 +30,10 @@
 //! the error `ZTCL REGISTRY NOENT`, and a key outside the list is
 //! `ZTCL REGISTRY DENIED`.
 //!
+//! `package require registry` gives the `registry` command of Tcl
+//! (package `registry` 1.3.5) on the same capability and list: see
+//! `cmdTcl`.
+//!
 //! The command exists only on Windows.
 //! Copyright (c) 2026 Jeremy Collins
 //! SPDX-License-Identifier: BSD-2-Clause
@@ -54,6 +58,7 @@ extern "advapi32" fn RegDeleteTreeW(key: HKEY, sub: ?[*:0]const u16) callconv(.w
 extern "advapi32" fn RegEnumKeyExW(key: HKEY, index: u32, name: [*]u16, len: *u32, reserved: ?*u32, class: ?[*]u16, class_len: ?*u32, time: ?*u64) callconv(.winapi) LSTATUS;
 extern "advapi32" fn RegEnumValueW(key: HKEY, index: u32, name: [*]u16, len: *u32, reserved: ?*u32, kind: ?*u32, data: ?[*]u8, data_len: ?*u32) callconv(.winapi) LSTATUS;
 extern "advapi32" fn RegCloseKey(key: HKEY) callconv(.winapi) LSTATUS;
+extern "kernel32" fn FormatMessageW(flags: u32, source: ?*const anyopaque, id: u32, lang: u32, buf: [*]u16, size: u32, args: ?*anyopaque) callconv(.winapi) u32;
 
 const KEY_READ = 0x20019;
 const KEY_WRITE = 0x20006;
@@ -105,7 +110,12 @@ pub fn allowed(a: std.mem.Allocator, list: []const []const u8, key: Key) !bool {
 }
 
 pub fn register(it: *Interp) std.mem.Allocator.Error!void {
-    if (comptime supported) try it.register("ztcl::win::registry", cmdRegistry);
+    if (comptime supported) {
+        try it.register("ztcl::win::registry", cmdRegistry);
+        // `package require registry` renames it to `::registry`
+        // (src/lib/registry.tcl).
+        try it.register("ztcl::win::tclregistry", cmdTcl);
+    }
 }
 
 const usage = "ztcl::win::registry delete|get|keys|set|type|values key ?arg ...?";
@@ -329,5 +339,294 @@ fn utf8(a: std.mem.Allocator, u: []const u16) Error![]const u8 {
             }
             return out.items;
         },
+    };
+}
+
+// The `registry` command of Tcl.
+//
+//     registry ?-32bit|-64bit? option keyName ?arg ...?
+//
+// The options, the forms of a key (`ROOT\path`, with `\` only), the
+// types, and the error texts are those of the package `registry` 1.3.5
+// of Tcl. A key outside `Interp.registry_allow` gives the error of a key
+// that Windows refuses, `unable to open key: Access is denied.`, and so
+// does a key of another computer (`\\host\ROOT\path`). `keys KEY NAME`,
+// with a NAME of no pattern character, needs only the key KEY\NAME on the
+// list: it says if that key exists. `broadcast` sends a message to each
+// window of the desktop, outside the keys of the list, so it is an error.
+
+const tcl_roots = [_]struct { name: []const u8, root: ?usize }{
+    .{ .name = "HKEY_LOCAL_MACHINE", .root = 2 },
+    .{ .name = "HKEY_USERS", .root = 3 },
+    .{ .name = "HKEY_CLASSES_ROOT", .root = 0 },
+    .{ .name = "HKEY_CURRENT_USER", .root = 1 },
+    .{ .name = "HKEY_CURRENT_CONFIG", .root = 4 },
+    .{ .name = "HKEY_PERFORMANCE_DATA", .root = null },
+    .{ .name = "HKEY_DYN_DATA", .root = null },
+};
+const tcl_root_list = "HKEY_LOCAL_MACHINE, HKEY_USERS, HKEY_CLASSES_ROOT, HKEY_CURRENT_USER, HKEY_CURRENT_CONFIG, HKEY_PERFORMANCE_DATA, or HKEY_DYN_DATA";
+const tcl_options = [_][]const u8{ "broadcast", "delete", "get", "keys", "set", "type", "values" };
+const tcl_usage = [_][]const u8{ "keyName ?-timeout milliseconds?", "keyName ?valueName?", "keyName valueName", "keyName ?pattern?", "keyName ?valueName data ?type??", "keyName valueName", "keyName ?pattern?" };
+const tcl_types = [_][]const u8{ "none", "sz", "expand_sz", "binary", "dword", "dword_big_endian", "link", "multi_sz", "resource_list", "full_resource_descriptor", "resource_requirements_list", "qword" };
+
+const KEY_WOW64_64KEY = 0x100;
+const KEY_WOW64_32KEY = 0x200;
+const ERROR_BADKEY = 1010;
+
+/// The index of `word` in `table`, or of the one name of `table` that
+/// starts with it, as `Tcl_GetIndexFromObj`.
+fn index(word: []const u8, table: []const []const u8) ?usize {
+    var hit: ?usize = null;
+    for (table, 0..) |n, i| {
+        if (std.mem.eql(u8, n, word)) return i;
+        if (word.len > 0 and std.mem.startsWith(u8, n, word)) {
+            if (hit != null) return null;
+            hit = i;
+        }
+    }
+    return hit;
+}
+
+/// A key of Tcl: the text of the script, the root, and the path after
+/// the root as the script wrote it.
+const TclKey = struct { text: []const u8, root: usize, path: []const u8 };
+
+fn tclKey(it: *Interp, text: []const u8) Error!TclKey {
+    var rest = text;
+    var remote = false;
+    if (std.mem.startsWith(u8, rest, "\\\\")) {
+        remote = true;
+        rest = rest[2..];
+        const cut = std.mem.indexOfScalar(u8, rest, '\\') orelse rest.len;
+        rest = if (cut < rest.len) rest[cut + 1 ..] else "";
+    } else if (std.mem.startsWith(u8, rest, "\\")) {
+        return it.failCode("REGISTRY BADKEY", "bad key \"{s}\": must start with a valid root", .{text});
+    }
+    const cut = std.mem.indexOfScalar(u8, rest, '\\') orelse rest.len;
+    const name = rest[0..cut];
+    var names: [tcl_roots.len][]const u8 = undefined;
+    for (tcl_roots, 0..) |r, i| names[i] = r.name;
+    const i = index(name, &names) orelse return it.failCode("REGISTRY BADROOT", "bad root name \"{s}\": must be " ++ tcl_root_list, .{name});
+    const root = tcl_roots[i].root;
+    if (remote or root == null) return denied(it);
+    return .{ .text = text, .root = root.?, .path = if (cut < rest.len) rest[cut + 1 ..] else "" };
+}
+
+fn denied(it: *Interp) Error {
+    return it.failCode("ZTCL REGISTRY DENIED", "unable to open key: Access is denied.", .{});
+}
+
+/// True when the list has `key`, with `sub` after its path when `sub`
+/// is not empty.
+fn tclAllowed(it: *Interp, key: TclKey, sub: []const u8) Error!bool {
+    const a = it.alloc();
+    var path: std.ArrayList(u8) = .empty;
+    try path.appendSlice(a, roots[key.root].long);
+    for ([_][]const u8{ key.path, sub }) |part| {
+        if (part.len == 0) continue;
+        try path.append(a, '\\');
+        try path.appendSlice(a, part);
+    }
+    const k = (try parseKey(a, path.items)) orelse return false;
+    return allowed(a, it.registry_allow, k);
+}
+
+/// The text of a code of Windows, as FormatMessage gives it.
+fn sysText(it: *Interp, st: LSTATUS) Error![]const u8 {
+    var buf: [512]u16 = undefined;
+    // FORMAT_MESSAGE_FROM_SYSTEM | FORMAT_MESSAGE_IGNORE_INSERTS
+    var n = FormatMessageW(0x1000 | 0x200, null, @bitCast(st), 0, &buf, buf.len, null);
+    while (n > 0 and (buf[n - 1] == '\r' or buf[n - 1] == '\n' or buf[n - 1] == ' ')) n -= 1;
+    if (n == 0) return std.fmt.allocPrint(it.alloc(), "error {d}", .{st});
+    return utf8(it.alloc(), buf[0..n]);
+}
+
+fn tclFail(it: *Interp, st: LSTATUS, comptime fmt: []const u8, args: anytype) Error {
+    const a = it.alloc();
+    const head = try std.fmt.allocPrint(a, fmt, args);
+    const msg = try sysText(it, st);
+    const code = try std.fmt.allocPrint(a, "WINDOWS {d} {{{s}}}", .{ st, msg });
+    return it.failCode(code, "{s}{s}", .{ head, msg });
+}
+
+fn tclOpen(it: *Interp, key: TclKey, sam: u32) Error!HKEY {
+    var h: HKEY = undefined;
+    const st = RegOpenKeyExW(rootKey(key.root), if (key.path.len == 0) null else try wide(it.alloc(), key.path), 0, sam, &h);
+    if (st != 0) return tclFail(it, st, "unable to open key: ", .{});
+    return h;
+}
+
+fn cmdTcl(it: *Interp, args: []const Value, _: ?*interp.Cmd) Error!Value {
+    const a = it.alloc();
+    const top = "wrong # args: should be \"registry ?-32bit|-64bit? option ?arg ...?\"";
+    var view: u32 = 0;
+    var mode: []const u8 = "";
+    var at: usize = 1;
+    if (args.len >= 2) {
+        const w = try it.str(args[1]);
+        if (w.len > 0 and w[0] == '-') {
+            if (std.mem.eql(u8, w, "-32bit")) view = KEY_WOW64_32KEY else if (std.mem.eql(u8, w, "-64bit")) view = KEY_WOW64_64KEY else return it.failCode("TCL LOOKUP INDEX mode", "bad mode \"{s}\": must be -32bit or -64bit", .{w});
+            mode = w;
+            at = 2;
+        }
+    }
+    if (args.len < at + 1) return it.failCode("TCL WRONGARGS", "{s}", .{top});
+    const word = try it.str(args[at]);
+    const op = index(word, &tcl_options) orelse return it.failCode("TCL LOOKUP INDEX option", "bad option \"{s}\": must be broadcast, delete, get, keys, set, type, or values", .{word});
+    const rest = args[at + 1 ..];
+    const n = rest.len;
+    const ok = switch (op) {
+        0 => n == 1 or n == 3,
+        1 => n == 1 or n == 2,
+        2, 5 => n == 2,
+        3, 6 => n == 1 or n == 2,
+        4 => n == 1 or n == 3 or n == 4,
+        else => unreachable,
+    };
+    if (!ok) {
+        const sep = if (mode.len > 0) " " else "";
+        return it.failCode("TCL WRONGARGS", "wrong # args: should be \"registry{s}{s} {s} {s}\"", .{ sep, mode, tcl_options[op], tcl_usage[op] });
+    }
+    if (op == 0) {
+        if (n == 3 and !std.mem.eql(u8, try it.str(rest[1]), "-timeout")) return it.failCode("TCL WRONGARGS", "wrong # args: should be \"registry broadcast keyName ?-timeout milliseconds?\"", .{});
+        return it.failCode("ZTCL REGISTRY DENIED", "unable to broadcast \"{s}\": permission denied", .{try it.str(rest[0])});
+    }
+    const key = try tclKey(it, try it.str(rest[0]));
+    const read = KEY_READ | view;
+    switch (op) {
+        1 => {
+            if (n == 1) {
+                if (key.path.len == 0) return it.failCode("REGISTRY BADKEY", "bad key: cannot delete root keys", .{});
+                if (!try tclAllowed(it, key, "")) return denied(it);
+                const cut = std.mem.lastIndexOfScalar(u8, key.path, '\\');
+                const parent: TclKey = .{ .text = key.text, .root = key.root, .path = if (cut) |c| key.path[0..c] else "" };
+                const tail = if (cut) |c| key.path[c + 1 ..] else key.path;
+                if (tail.len == 0) return tclFail(it, ERROR_BADKEY, "unable to delete key: ", .{});
+                var h: HKEY = undefined;
+                const st = RegOpenKeyExW(rootKey(parent.root), if (parent.path.len == 0) null else try wide(a, parent.path), 0, KEY_READ | KEY_WRITE | DELETE | view, &h);
+                if (st == ERROR_FILE_NOT_FOUND) return Value.empty;
+                if (st != 0) return tclFail(it, st, "unable to delete key: ", .{});
+                defer _ = RegCloseKey(h);
+                const st2 = RegDeleteTreeW(h, try wide(a, tail));
+                if (st2 != 0 and st2 != ERROR_FILE_NOT_FOUND) return tclFail(it, st2, "unable to delete key: ", .{});
+                return Value.empty;
+            }
+            if (!try tclAllowed(it, key, "")) return denied(it);
+            const h = try tclOpen(it, key, KEY_READ | KEY_WRITE | view);
+            defer _ = RegCloseKey(h);
+            const name = try it.str(rest[1]);
+            const st = RegDeleteValueW(h, try wide(a, name));
+            if (st != 0) return tclFail(it, st, "unable to delete value \"{s}\" from key \"{s}\": ", .{ name, key.text });
+            return Value.empty;
+        },
+        2, 5 => {
+            if (!try tclAllowed(it, key, "")) return denied(it);
+            const h = try tclOpen(it, key, read);
+            defer _ = RegCloseKey(h);
+            const name = try it.str(rest[1]);
+            const w = try wide(a, name);
+            var kind: u32 = 0;
+            var len: u32 = 0;
+            var st = RegQueryValueExW(h, w, null, &kind, null, &len);
+            var data: []u8 = &.{};
+            while (st == 0 or st == ERROR_MORE_DATA) {
+                data = try a.alloc(u8, len);
+                st = RegQueryValueExW(h, w, null, &kind, data.ptr, &len);
+                if (st == 0) break;
+            }
+            if (st != 0) {
+                if (op == 2) return tclFail(it, st, "unable to get value \"{s}\" from key \"{s}\": ", .{ name, key.text });
+                return tclFail(it, st, "unable to get type of value \"{s}\" from key \"{s}\": ", .{ name, key.text });
+            }
+            if (op == 5) return if (kind < tcl_types.len) .{ .str = tcl_types[kind] } else .{ .int = kind };
+            return tclDecode(it, kind, data[0..len]);
+        },
+        3, 6 => {
+            const pat: ?[]const u8 = if (n == 2) try it.str(rest[1]) else null;
+            // A name with no pattern character asks for one key.
+            const literal = if (pat) |p| op == 3 and std.mem.indexOfAny(u8, p, "*?[]\\") == null else false;
+            if (!try tclAllowed(it, key, "") and !(literal and try tclAllowed(it, key, pat.?))) return denied(it);
+            const h = try tclOpen(it, key, read);
+            defer _ = RegCloseKey(h);
+            var out: std.ArrayList(Value) = .empty;
+            var buf: [16384]u16 = undefined;
+            var i: u32 = 0;
+            while (true) : (i += 1) {
+                var len: u32 = buf.len;
+                const st = if (op == 3) RegEnumKeyExW(h, i, &buf, &len, null, null, null, null) else RegEnumValueW(h, i, &buf, &len, null, null, null, null);
+                if (st == ERROR_NO_MORE_ITEMS) break;
+                if (st != 0) return tclFail(it, st, "unable to enumerate {s} of key \"{s}\": ", .{ if (op == 3) "subkeys" else "values", key.text });
+                const name = try utf8(a, buf[0..len]);
+                if (pat) |p| if (!@import("cmds.zig").globMatch(p, name, false)) continue;
+                try out.append(a, .{ .str = name });
+            }
+            return value.newList(a, out.items);
+        },
+        4 => {
+            if (!try tclAllowed(it, key, "")) return denied(it);
+            var h: HKEY = undefined;
+            const st = RegCreateKeyExW(rootKey(key.root), try wide(a, key.path), 0, null, 0, KEY_READ | KEY_WRITE | view, null, &h, null);
+            if (st != 0) return tclFail(it, st, "unable to open key: ", .{});
+            defer _ = RegCloseKey(h);
+            if (n == 1) return Value.empty;
+            const name = try it.str(rest[1]);
+            var kind: u32 = 1;
+            if (n == 4) {
+                const t = try it.str(rest[3]);
+                kind = if (index(t, &tcl_types)) |k| @intCast(k) else blk: {
+                    const v = std.fmt.parseInt(u32, t, 0) catch return it.failCode("TCL LOOKUP INDEX type", "bad type \"{s}\": must be none, sz, expand_sz, binary, dword, dword_big_endian, link, multi_sz, resource_list, full_resource_descriptor, resource_requirements_list, or qword", .{t});
+                    break :blk v;
+                };
+            }
+            const data = try tclEncode(it, kind, rest[2]);
+            const st2 = RegSetValueExW(h, try wide(a, name), 0, kind, data.ptr, @intCast(data.len));
+            if (st2 != 0) return tclFail(it, st2, "unable to set value \"{s}\" in key \"{s}\": ", .{ name, key.text });
+            return Value.empty;
+        },
+        else => unreachable,
+    }
+}
+
+/// A value of Tcl from the data of a value: sz and expand_sz are strings,
+/// dword, dword_big_endian, and qword are integers, multi_sz is a list
+/// that ends at its first empty string, and each other type is a byte
+/// string.
+fn tclDecode(it: *Interp, kind: u32, data: []const u8) Error!Value {
+    const a = it.alloc();
+    switch (kind) {
+        1, 2 => {
+            const u = try units(a, data);
+            const end = std.mem.indexOfScalar(u16, u, 0) orelse u.len;
+            return .{ .str = try utf8(a, u[0..end]) };
+        },
+        5 => if (data.len >= 4) return .{ .int = std.mem.readInt(u32, data[0..4], .big) },
+        7 => {
+            const u = try units(a, data);
+            var out: std.ArrayList(Value) = .empty;
+            var parts = std.mem.splitScalar(u16, u, 0);
+            while (parts.next()) |p| {
+                if (p.len == 0) break;
+                try out.append(a, .{ .str = try utf8(a, p) });
+            }
+            return value.newList(a, out.items);
+        },
+        4, 11 => return decode(it, kind, data),
+        else => {},
+    }
+    return decode(it, @backingInt(Type.binary), data);
+}
+
+fn tclEncode(it: *Interp, kind: u32, v: Value) Error![]const u8 {
+    return switch (kind) {
+        1, 2 => encode(it, .sz, v),
+        7 => encode(it, .multi_sz, v),
+        11 => encode(it, .qword, v),
+        4, 5 => {
+            const x = try it.int(v);
+            const out = try it.alloc().alloc(u8, 4);
+            std.mem.writeInt(u32, out[0..4], @truncate(@as(u64, @bitCast(x))), if (kind == 4) .little else .big);
+            return out;
+        },
+        else => encode(it, .binary, v),
     };
 }
