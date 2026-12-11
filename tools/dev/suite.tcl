@@ -161,6 +161,11 @@ proc dev::suite::prepare {cfg file} {
     }
     set extra [dict get $cfg extra]
     if {$winFile} {
+        # $env(TEMP) is the host path $root.tmp. With the path rules of
+        # Windows a script reads it as a path of the root, below the
+        # drive: that folder exists in the root too, so the tests of
+        # winFCmd find TEMP there, and a program of exec has the real one.
+        file mkdir [file join $root {*}[lrange [file split [file normalize $root.tmp]] 1 end]]
         dev::write $root.platform.tcl "set tt_platform windows\n"
         lappend extra $root.platform.tcl
     }
