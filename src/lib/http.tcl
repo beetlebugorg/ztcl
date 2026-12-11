@@ -1,4 +1,4 @@
-# The http package 2.9.8: the client side of HTTP/1.1, as the manual
+# The http package 2.10.2: the client side of HTTP/1.1, as the manual
 # page http.n of Tcl 8.6 describes it. src/tcllib.zig has this file.
 #
 # A request is a token, the name of an array in ::http. geturl checks
@@ -27,11 +27,15 @@ namespace eval ::http {
     if {![info exists http]} {
         array set http {
             -accept */*
+            -cookiejar {}
             -pipeline 1
+            -proxyauth {}
+            -proxynot {}
             -postfresh 0
             -proxyfilter http::ProxyRequired
             -proxyhost {}
             -proxyport {}
+            -threadlevel 0
             -repost 0
             -urlencoding utf-8
             -zip 1
@@ -41,7 +45,7 @@ namespace eval ::http {
             unix,Darwin {set os "Macintosh; Intel Mac OS X 10_15"}
             default {set os "X11; $::tcl_platform(os) $::tcl_platform(machine)"}
         }
-        set http(-useragent) "Mozilla/5.0 ($os) http/2.9.8 Tcl/[info patchlevel]"
+        set http(-useragent) "Mozilla/5.0 ($os) http/2.10.2 Tcl/[info patchlevel]"
         unset os
     }
     # The protocols: the default port and the command that opens the
@@ -135,6 +139,9 @@ proc http::config {args} {
 proc http::ProxyRequired {host} {
     variable http
     if {$http(-proxyhost) ne "" && $http(-proxyport) ne ""} {
+        foreach pattern $http(-proxynot) {
+            if {[string match -nocase $pattern $host]} return
+        }
         return [list $http(-proxyhost) $http(-proxyport)]
     }
     return
@@ -184,19 +191,9 @@ proc http::mapReply {string} {
     variable http
     variable formMap
     set out ""
-    if {$http(-urlencoding) ne ""} {
-        set string [encoding convertto $http(-urlencoding) $string]
-        foreach c [split $string ""] {
-            if {[info exists formMap($c)]} {append out $formMap($c)} else {append out $c}
-        }
-        return $out
-    }
+    set string [encoding convertto $http(-urlencoding) $string]
     foreach c [split $string ""] {
-        if {[string match {[-a-zA-Z0-9._~]} $c]} {
-            append out $c
-        } else {
-            append out $formMap($c)
-        }
+        if {[info exists formMap($c)]} {append out $formMap($c)} else {append out $c}
     }
     return $out
 }
@@ -314,7 +311,7 @@ proc http::geturl {url args} {
     variable socketMap
     variable socketBusy
     variable socketQueue
-    set options {-binary -blocksize -channel -command -handler -headers
+    set options {-binary -blocksize -channel -command -guesstype -handler -headers
         -keepalive -method -myaddr -progress -protocol -query
         -queryblocksize -querychannel -queryprogress -strict -timeout
         -type -validate}
@@ -367,7 +364,7 @@ proc http::geturl {url args} {
     array set state $opts
     array set state {
         binary 0 body {} charset {} coding {} connection {}
-        currentsize 0 http {} meta {} queryoffset 0 querylength 0
+        currentsize 0 http {} meta {} requestHeaders {} queryoffset 0 querylength 0
         reusing 0 sock {} state connecting status {} totalsize 0
         transfer {} type text/html
     }
@@ -439,6 +436,10 @@ proc http::geturl {url args} {
             Connected $token
         }
     } elseif {[catch {OpenSocket $token} err opts]} {
+        if {[info exists state(-command)]} {
+            Finish $token $err
+            return $token
+        }
         catch {after cancel $state(after)}
         unset state
         return -options $opts $err
@@ -500,7 +501,7 @@ proc http::Connected {token} {
     set sock $state(sock)
     fileevent $sock writable {}
     if {[catch {fconfigure $sock -error} err] == 0 && $err ne ""} {
-        Finish $token "connect failed $err"
+        Finish $token "connect failed: $err"
         return
     }
     set state(state) header
@@ -509,9 +510,13 @@ proc http::Connected {token} {
     foreach {k v} $state(-headers) {lappend given [string tolower $k]}
     set req "$state(method) $state(srvurl) HTTP/$state(-protocol)\r\n"
     append req "Host: $state(hostport)\r\n"
+    if {$state(proxy) && $http(-proxyauth) ne ""} {
+        append req "Proxy-Authorization: $http(-proxyauth)\r\n"
+    }
     if {"user-agent" ni $given} {append req "User-Agent: $http(-useragent)\r\n"}
+    set connline ""
     if {"connection" ni $given} {
-        append req "Connection: [expr {$state(-keepalive) ? "keep-alive" : "close"}]\r\n"
+        set connline "Connection: [expr {$state(-keepalive) ? "keep-alive" : "close"}]\r\n"
     }
     foreach {k v} $state(-headers) {
         set v [string map {\n "" \r ""} $v]
@@ -521,11 +526,12 @@ proc http::Connected {token} {
     if {"accept" ni $given} {append req "Accept: $http(-accept)\r\n"}
     if {"accept-encoding" ni $given && ![info exists state(-handler)]} {
         if {$http(-zip) && [llength [info commands ::zlib]]} {
-            append req "Accept-Encoding: gzip,deflate,compress\r\n"
+            append req "Accept-Encoding: gzip,deflate\r\n"
         } else {
             append req "Accept-Encoding: identity\r\n"
         }
     }
+    append req $connline
     set post [expr {[info exists state(-querychannel)] || $state(querylength) > 0}]
     if {$post} {
         if {"content-type" ni $given} {append req "Content-Type: $state(-type)\r\n"}
@@ -543,6 +549,12 @@ proc http::Connected {token} {
         }
     }
     append req "\r\n"
+    set state(requestHeaders) {}
+    foreach line [lrange [split $req \n] 1 end] {
+        if {[regexp {^([^:]+):\s*(.*?)\r?$} $line -> k v]} {
+            lappend state(requestHeaders) [string tolower $k] $v
+        }
+    }
     if {[catch {
         puts -nonewline $sock [encoding convertto iso8859-1 $req]
         flush $sock
@@ -616,7 +628,7 @@ proc http::Event {token} {
             if {$line ne ""} {
                 if {[regexp {^([^:]+):[ \t]*(.*)$} $line -> k v]} {
                     set v [string trim $v]
-                    lappend state(meta) $k $v
+                    lappend state(meta) [string tolower $k] $v
                     switch -- [string tolower $k] {
                         content-type {
                             set state(type) $v
@@ -1034,11 +1046,60 @@ proc http::size {token} {
     return $state(currentsize)
 }
 
-proc http::meta {token} {
+proc http::metaValue {token header} {
     variable $token
     upvar 0 $token state
-    return $state(meta)
+    set header [string tolower $header]
+    set out {}
+    foreach {k v} $state(meta) {
+        if {$k eq $header} {lappend out $v}
+    }
+    return [join $out {, }]
 }
+
+# The response headers: all of them as a dict-like list, or the pairs of
+# one header name.
+proc http::meta {token args} {
+    variable $token
+    upvar 0 $token state
+    if {[llength $args] > 1} {
+        return -code error {usage: ::http::responseHeaders token ?headerName?}
+    }
+    if {[llength $args] == 0} {return $state(meta)}
+    set header [string tolower [lindex $args 0]]
+    set out {}
+    foreach {k v} $state(meta) {
+        if {$k eq $header} {lappend out $k $v}
+    }
+    return $out
+}
+
+proc http::requestHeaders {token args} {
+    variable $token
+    upvar 0 $token state
+    if {[llength $args] == 0} {return $state(requestHeaders)}
+    set header [string tolower [lindex $args 0]]
+    set out {}
+    foreach {k v} $state(requestHeaders) {
+        if {$k eq $header} {lappend out $k $v}
+    }
+    return $out
+}
+
+proc http::requestHeaderValue {token header} {
+    variable $token
+    upvar 0 $token state
+    set out {}
+    foreach {k v} $state(requestHeaders) {
+        if {$k eq [string tolower $header]} {lappend out $v}
+    }
+    return [join $out {, }]
+}
+
+proc http::responseHeaders {token args} {meta $token {*}$args}
+proc http::responseHeaderValue {token header} {metaValue $token $header}
+proc http::responseLine {token} {code $token}
+proc http::responseCode {token} {ncode $token}
 
 proc http::error {token} {
     variable $token
@@ -1055,4 +1116,4 @@ proc http::cleanup {token} {
     unset state
 }
 
-package provide http 2.9.8
+package provide http 2.10.2

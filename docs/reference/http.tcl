@@ -43,15 +43,15 @@ command http {
         set slow http://127.0.0.1:[lindex [fconfigure $mute -sockname] 2]
     }
     synopsis {http::SUBCOMMAND ?ARG ...?}
-    summary {Sends HTTP requests and reads the replies: the http package 2.9.8.}
+    summary {Sends HTTP requests and reads the replies: the http package 2.10.2.}
     description {
-        The http package 2.9.8 of the Tcl library, with `package require http`: a client of HTTP/1.1 on the sockets of ztcl. Each command is a command of the namespace `http`, such as `http::geturl`, and each has its own page.
+        The http package 2.10.2 of the Tcl library, with `package require http`: a client of HTTP/1.1 on the sockets of ztcl. Each command is a command of the namespace `http`, such as `http::geturl`, and each has its own page.
 
         `http::geturl` sends a request and gives a token: the name of an array in the namespace `http` with the status, the headers, and the body of the reply. `http::status`, `http::ncode`, `http::code`, `http::meta`, `http::data`, `http::size`, and `http::error` read a token, and `http::cleanup` frees it. With `-command`, the request runs in the event loop, and the command gets the token at the end. `http::config` sets the defaults of each request, such as the proxy and the user agent. `http::formatQuery` and `http::quoteString` encode a query. `http::register` adds a protocol, and `https` URLs use the TLS channels of [ztcl::tls](modules/tls/).
 
         The package needs the capability `package`. A request also needs `socket` and `channels`, and the network policy of the embedder must allow the address: the default policy allows only the loopback addresses. A request with no `-command` and `http::wait` need the event loop (`event`), and `-channel` with a file needs `file`.
 
-        `package require http 1.0` in a new interpreter gives the old package 1.0 in place of 2.9.8, with the commands `http_get`, `http_config`, `http_formatQuery`, `http_code`, `http_data`, `http_reset`, `http_size`, `http_status`, and `http_wait`.
+        `package require http 1.0` in a new interpreter gives the old package 1.0 in place of 2.10.2, with the commands `http_get`, `http_config`, `http_formatQuery`, `http_code`, `http_data`, `http_reset`, `http_size`, `http_status`, and `http_wait`.
 
         The setup of the examples starts a server on the loopback address at `$url`, and one at `$slow` that never replies. The reply of the first one is the method, the path, and the body of the request, with a header `X-Echo-NAME` for each header NAME of the request. A path that starts with `/missing` gives the code 404.
     }
@@ -60,7 +60,7 @@ command http {
     names {http::config http::geturl http::formatQuery http::quoteString http::reset http::wait http::status http::size http::code http::ncode http::meta http::data http::error http::cleanup http::register http::registerError http::unregister}
     difference {The requests on one persistent socket go one after the other, so `-pipeline` does not change the order on the socket.}
     release {The user agent of `http::config` ends with `Tcl/9.1.0` in Tcl 9.1 and with `Tcl/8.6.16` in Tcl 8.6.}
-    example {package require http} 2.9.8
+    example {package require http} 2.10.2
     example {
         set t [http::geturl $url/milk]
         set r [list [http::status $t] [http::ncode $t] [http::data $t]]
@@ -337,7 +337,7 @@ command http {
             value TEXT
             type string
             summary {Gives the header User-Agent of each request.}
-            description {The default names the system of `tcl_platform`, the version of the package, and the release of Tcl, such as `Mozilla/5.0 (X11; Linux x86_64) http/2.9.8 Tcl/9.1.0`.}
+            description {The default names the system of `tcl_platform`, the version of the package, and the release of Tcl, such as `Mozilla/5.0 (X11; Linux x86_64) http/2.10.2 Tcl/9.1.0`.}
             example {regexp {^Mozilla/5\.0 \(.*\) http/2\.9\.8 Tcl/9\.1\.0$} [http::config -useragent]} 1 -tcl 9.1
             example {regexp {^Mozilla/5\.0 \(.*\) http/2\.9\.8 Tcl/8\.6\.16$} [http::config -useragent]} 1 -tcl 8.6
             example {
