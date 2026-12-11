@@ -36,6 +36,14 @@ The Unicode Character Database 17.0.0. https://www.unicode.org/Public/17.0.0/ucd
 
 **How ztcl uses it:** `tools/gen/ucd-case.tcl` reads `UnicodeData.txt` (the general category and the simple uppercase, lowercase, and titlecase maps) and writes `src/ucd_case.zig`, the case maps and the classes upper, lower, and title of `src/ucd.zig`. It leaves out each map to a longer UTF-8 form, as Tcl does. A test of `src/ucd.zig` checks each code point from 0 to 0x1FFFF against the output of `tools/suite/case-check.tcl` in tclsh 9.0.4. The other classes of `src/ucd.zig` are a small hand-written model of the common blocks.
 
+### Errors of file commands in Tcl 9.1
+
+`Tcl_ErrnoMsg` of `generic/tclPosixStr.c` and `GetPermissionsAttribute` of `unix/tclUnixFCmd.c` in Tcl 9.1, https://github.com/tcltk/tcl (ztcl#2282).
+
+**License:** Tcl/Tk License (BSD style)
+
+**How ztcl uses it:** In Tcl 9.1 mode, `src/filecmd.zig`, `src/fsroot.zig`, and `src/fileattr.zig` word the error of EEXIST as `file exists`, and write `file attributes -permissions` as `0o472`. Tcl 8.6 mode keeps the old text. The rules follow Tcl; the code is new and has no C code of Tcl.
+
 ## Methods
 
 ### Gradient noise
