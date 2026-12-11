@@ -8,7 +8,7 @@ assocd.test	0	0
 async.test	0	0
 autoMkindex.test	10	10
 basic.test	112	112
-binary.test	636	636
+binary.test	637	637
 case.test	15	15
 chan.test	41	41
 chanio.test	389	389
@@ -42,7 +42,7 @@ fileSystemEncoding.test	0	0
 for-old.test	9	9
 for.test	64	64
 foreach.test	42	42
-format.test	255	255
+format.test	256	256
 get.test	6	6
 history.test	60	60
 http.test	73	73
@@ -73,7 +73,7 @@ load.test	8	8
 lrange.test	32	32
 lrepeat.test	12	12
 lreplace.test	1787	1787
-lsearch.test	116	116
+lsearch.test	118	118
 lset.test	87	87
 lsetComp.test	19	19
 macOSXFCmd.test	0	0
@@ -121,7 +121,7 @@ string.test	1248	1248
 stringComp.test	278	278
 stringObj.test	0	0
 subst.test	62	62
-switch.test	111	111
+switch.test	113	113
 tailcall.test	27	27
 tcltest.test	42	42
 thread.test	18	18
@@ -151,4 +151,4 @@ winPipe.test	0	0
 winTime.test	0	0
 word.test	50	50
 zlib.test	51	51
-total	40217	40217
+total	40223	40223

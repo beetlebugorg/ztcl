@@ -889,7 +889,7 @@ binary.test	binary-35.3	pass	pass
 binary.test	binary-35.4	pass	pass		
 binary.test	binary-35.5	pass	pass		
 binary.test	binary-35.6	pass	pass		
-binary.test	binary-36.1	fail	fail	message	code 1/1: not enough arguments for all format specifiers \| want: bad field specifier "u"
+binary.test	binary-36.1	pass	pass		
 binary.test	binary-37.1	pass	pass		
 binary.test	binary-37.10	pass	pass		
 binary.test	binary-37.11	pass	pass		
@@ -27803,7 +27803,7 @@ fCmd.test	fCmd-6.22	pass	pass
 fCmd.test	fCmd-6.23	skip	skip	platform	xdev
 fCmd.test	fCmd-6.24	pass	pass		
 fCmd.test	fCmd-6.25	fail	fail	message	code 1/1: can't create directory "td2": permission denied \| want: error copying "td2" to "~/td1/td2": permission denied
-fCmd.test	fCmd-6.26	fail	fail	message	code 1/1: error copying "~/td1": permission denied \| want: error copying "~/td1" to "td1": "/tmp/ztcl-suite-616253/35/td1/td2": permission denied
+fCmd.test	fCmd-6.26	fail	fail	message	code 1/1: error copying "~/td1": permission denied \| want: error copying "~/td1" to "td1": "/tmp/ztcl-suite-858521/35/td1/td2": permission denied
 fCmd.test	fCmd-6.27	skip	skip	platform	xdev
 fCmd.test	fCmd-6.28	skip	skip	platform	xdev
 fCmd.test	fCmd-6.29	skip	skip	platform	xdev
@@ -27885,7 +27885,7 @@ fileName.test	filename-11.1	pass	pass
 fileName.test	filename-11.10	skip	skip	internals	testsetplatform
 fileName.test	filename-11.11	skip	skip	internals	testsetplatform
 fileName.test	filename-11.12	skip	skip	internals	testsetplatform
-fileName.test	filename-11.13	fail	fail	bug	code 1/0,2: no files matched glob pattern "~" \| want: /tmp/ztcl-suite-616253/36
+fileName.test	filename-11.13	fail	fail	bug	code 1/0,2: no files matched glob pattern "~" \| want: /tmp/ztcl-suite-858521/36
 fileName.test	filename-11.14	pass	pass		
 fileName.test	filename-11.15	pass	pass		
 fileName.test	filename-11.16	pass	pass		
@@ -28596,7 +28596,7 @@ format.test	format-19.1	pass	pass
 format.test	format-19.2	pass	pass		
 format.test	format-19.3	pass	pass		
 format.test	format-19.4.1	skip	skip	platform	longIs32bit
-format.test	format-19.4.2	fail	fail	bug	code 0/1:                                                                                                                                              \| want: max size for a Tcl value exceeded
+format.test	format-19.4.2	pass	pass		
 format.test	format-2.1	pass	pass		
 format.test	format-2.10	pass	pass		
 format.test	format-2.11	pass	pass		
@@ -31731,7 +31731,7 @@ interp.test	interp-34.5	fail	fail	bug	code 0/0,2: 3 7 b \| want: 6 4 b
 interp.test	interp-34.6	fail	fail	bug	code 0/0,2: 3 7 b \| want: 6 4 b
 interp.test	interp-34.7	fail	fail	bug	code 1/0,2: attempt to call eval in deleted interpreter \| want: 4 0
 interp.test	interp-34.8	fail	fail	message	code 1/1: can't wait for variable "x": would wait forever \| want: limit exceeded
-interp.test	interp-34.9	fail	fail	bug	code 0/0,2: 0 {} 10001 \| want: 1 {time limit exceeded} OK
+interp.test	interp-34.9	fail	fail	bug	code 0/0,2: 0 {} 10006 \| want: 1 {time limit exceeded} OK
 interp.test	interp-35.1	pass	pass		
 interp.test	interp-35.10	pass	pass		
 interp.test	interp-35.11	pass	pass		
@@ -35373,8 +35373,8 @@ lsearch.test	lsearch-19.2	pass	pass
 lsearch.test	lsearch-19.3	pass	pass		
 lsearch.test	lsearch-19.4	pass	pass		
 lsearch.test	lsearch-19.5	pass	pass		
-lsearch.test	lsearch-19.7	fail	fail	bug	code 0/0,2: 0 end \| want: 0 1
-lsearch.test	lsearch-19.8	fail	fail	bug	code 0/0,2: {0 end} \| want: {0 1}
+lsearch.test	lsearch-19.7	pass	pass		
+lsearch.test	lsearch-19.8	pass	pass		
 lsearch.test	lsearch-2.1	pass	pass		
 lsearch.test	lsearch-2.10	pass	pass		
 lsearch.test	lsearch-2.11	pass	pass		
@@ -42826,8 +42826,8 @@ switch.test	switch-13.1	pass	pass
 switch.test	switch-13.2	pass	pass		
 switch.test	switch-13.3	pass	pass		
 switch.test	switch-13.4	pass	pass		
-switch.test	switch-13.5	fail	fail	bug	code 0/0,2: 1 - a {can't set "x(x)": variable isn't array} \| want: 1 - - {can't set "x(x)": variable isn't array}
-switch.test	switch-13.6	fail	fail	bug	code 0/0,2: 1 - - {can't set "y(y)": variable isn't array} \| want: 1 {{0 0}} - {can't set "y(y)": variable isn't array}
+switch.test	switch-13.5	pass	pass		
+switch.test	switch-13.6	pass	pass		
 switch.test	switch-14.1	pass	pass		
 switch.test	switch-14.10	pass	pass		
 switch.test	switch-14.11	pass	pass		

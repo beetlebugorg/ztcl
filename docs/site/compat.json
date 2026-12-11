@@ -3,10 +3,10 @@
  "files": 152,
  "total": 47133,
  "applicable": 40494,
- "pass": 40217,
+ "pass": 40223,
  "run": {
   "date": "2026-12-11",
-  "commit": "e57ae77d"
+  "commit": "91e06bf8"
  },
  "page": "compatibility/",
  "results": [
@@ -14,13 +14,13 @@
    "key": "pass",
    "label": "Pass",
    "group": "pass",
-   "count": 40217
+   "count": 40223
   },
   {
    "key": "bug",
    "label": "Bug",
    "group": "open",
-   "count": 121
+   "count": 116
   },
   {
    "key": "feature",
@@ -32,7 +32,7 @@
    "key": "message",
    "label": "Message differs",
    "group": "open",
-   "count": 12
+   "count": 11
   },
   {
    "key": "internals",
@@ -88,12 +88,12 @@
    "name": "Binary and compression",
    "files": 2,
    "applicable": 710,
-   "pass": 687,
-   "open": 23,
+   "pass": 688,
+   "open": 22,
    "counts": {
     "bug": 22,
     "feature": 0,
-    "message": 1
+    "message": 0
    }
   },
   {
@@ -169,18 +169,6 @@
    }
   },
   {
-   "name": "Control flow and procs",
-   "files": 16,
-   "applicable": 705,
-   "pass": 700,
-   "open": 5,
-   "counts": {
-    "bug": 3,
-    "feature": 0,
-    "message": 2
-   }
-  },
-  {
    "name": "Sockets and HTTP",
    "files": 5,
    "applicable": 320,
@@ -190,6 +178,18 @@
     "bug": 0,
     "feature": 1,
     "message": 1
+   }
+  },
+  {
+   "name": "Control flow and procs",
+   "files": 16,
+   "applicable": 705,
+   "pass": 702,
+   "open": 3,
+   "counts": {
+    "bug": 1,
+    "feature": 0,
+    "message": 2
    }
   },
   {
@@ -220,10 +220,10 @@
    "name": "Lists and dicts",
    "files": 12,
    "applicable": 2731,
-   "pass": 2723,
-   "open": 8,
+   "pass": 2725,
+   "open": 6,
    "counts": {
-    "bug": 8,
+    "bug": 6,
     "feature": 0,
     "message": 0
    }
@@ -244,10 +244,10 @@
    "name": "Strings",
    "files": 7,
    "applicable": 2134,
-   "pass": 2132,
-   "open": 2,
+   "pass": 2133,
+   "open": 1,
    "counts": {
-    "bug": 2,
+    "bug": 1,
     "feature": 0,
     "message": 0
    }

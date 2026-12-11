@@ -1,6 +1,6 @@
 # Tcl 8.6.16 suite results
 
-`./dev suite pages` makes this page. Do not edit it by hand. Run on 2026-12-11 at commit `e57ae77d`, with the suite runner `zig-out/bin/ztcl-suite` (ReleaseSafe) on all 152 test files. `docs/dev/suite-tests.tsv` has one line for each test.
+`./dev suite pages` makes this page. Do not edit it by hand. Run on 2026-12-11 at commit `91e06bf8`, with the suite runner `zig-out/bin/ztcl-suite` (ReleaseSafe) on all 152 test files. `docs/dev/suite-tests.tsv` has one line for each test.
 
 A test is applicable when it is outside the buckets `design`, `platform`, `internals`, and `tcl`. The goal of issue 244 is a pass for each applicable test.
 
@@ -8,8 +8,8 @@ A test is applicable when it is outside the buckets `design`, `platform`, `inter
 
 | Run | Total | Pass | Fail | Skip | Unreached |
 |---|---|---|---|---|---|
-| Interpreter | 47,133 | 40,217 | 552 | 6,246 | 118 |
-| JIT (`-j`) | 47,133 | 40,217 | 552 | 6,246 | 118 |
+| Interpreter | 47,133 | 40,223 | 546 | 6,246 | 118 |
+| JIT (`-j`) | 47,133 | 40,223 | 546 | 6,246 | 118 |
 
 Unreached is the test count of `tools/suite/suite-scope.tsv` minus the tests that ran: the file stopped before them.
 
@@ -40,9 +40,9 @@ The tests of the interpreter run that do not pass, by bucket.
 
 | Bucket | Meaning | Tests |
 |---|---|---|
-| `bug` | A bug in ztcl | 121 |
+| `bug` | A bug in ztcl | 116 |
 | `feature` | A missing feature or option | 144 |
-| `message` | An error message or -errorcode differs | 12 |
+| `message` | An error message or -errorcode differs | 11 |
 | `internals` | Needs Tcl internals (C test commands, memory debugging) | 3,168 |
 | `design` | Absent by design | 491 |
 | `platform` | Platform only | 729 |
@@ -57,7 +57,7 @@ The tests of the buckets `bug`, `feature`, `message`, and `untriaged`, by the re
 
 | Bucket | Reason | Tests |
 |---|---|---|
-| `bug` | the result differs from tclsh 8.6.16 | 63 |
+| `bug` | the result differs from tclsh 8.6.16 | 58 |
 | `bug` | 'info': the result differs | 16 |
 | `bug` | 'interp': the result differs | 13 |
 | `bug` | 'expr': the result differs | 6 |
@@ -73,7 +73,7 @@ The tests of the buckets `bug`, `feature`, `message`, and `untriaged`, by the re
 | `feature` | a library package of Tcl: safe, msgcat, http, the package index, tcl::tm, or opt | 14 |
 | `feature` | the 'safe' package | 12 |
 | `feature` | the 'http' package | 1 |
-| `message` | an error where tclsh also gives one, with another message | 12 |
+| `message` | an error where tclsh also gives one, with another message | 11 |
 
 ## Internals by test command
 
@@ -127,7 +127,7 @@ Each test has the same result in the two runs.
 | async.test | na | 12 | 0 | 0 | 12 | 0 | 0 | 0 | 12 |
 | autoMkindex.test | decide | 11 | 10 | 0 | 1 | 0 | 10 | 0 | 1 |
 | basic.test | in | 146 | 112 | 0 | 34 | 0 | 112 | 0 | 34 |
-| binary.test | in | 717 | 636 | 2 | 79 | 0 | 636 | 2 | 79 |
+| binary.test | in | 717 | 637 | 1 | 79 | 0 | 637 | 1 | 79 |
 | case.test | in | 15 | 15 | 0 | 0 | 0 | 15 | 0 | 0 |
 | chan.test | decide | 41 | 41 | 0 | 0 | 0 | 41 | 0 | 0 |
 | chanio.test | decide | 777 | 389 | 0 | 388 | 0 | 389 | 0 | 388 |
@@ -161,7 +161,7 @@ Each test has the same result in the two runs.
 | for-old.test | in | 9 | 9 | 0 | 0 | 0 | 9 | 0 | 0 |
 | for.test | in | 88 | 64 | 0 | 24 | 0 | 64 | 0 | 24 |
 | foreach.test | in | 43 | 42 | 1 | 0 | 0 | 42 | 1 | 0 |
-| format.test | in | 266 | 255 | 2 | 9 | 0 | 255 | 2 | 9 |
+| format.test | in | 266 | 256 | 1 | 9 | 0 | 256 | 1 | 9 |
 | get.test | in | 22 | 6 | 0 | 16 | 0 | 6 | 0 | 16 |
 | history.test | decide | 62 | 60 | 2 | 0 | 0 | 60 | 2 | 0 |
 | http.test | decide | 75 | 73 | 0 | 2 | 0 | 73 | 0 | 2 |
@@ -192,7 +192,7 @@ Each test has the same result in the two runs.
 | lrange.test | in | 34 | 32 | 0 | 2 | 0 | 32 | 0 | 2 |
 | lrepeat.test | in | 12 | 12 | 0 | 0 | 0 | 12 | 0 | 0 |
 | lreplace.test | in | 1,787 | 1,787 | 0 | 0 | 0 | 1,787 | 0 | 0 |
-| lsearch.test | in | 118 | 116 | 2 | 0 | 0 | 116 | 2 | 0 |
+| lsearch.test | in | 118 | 118 | 0 | 0 | 0 | 118 | 0 | 0 |
 | lset.test | in | 89 | 87 | 1 | 1 | 0 | 87 | 1 | 1 |
 | lsetComp.test | in | 19 | 19 | 0 | 0 | 0 | 19 | 0 | 0 |
 | macOSXFCmd.test | na | 14 | 0 | 0 | 14 | 0 | 0 | 0 | 14 |
@@ -240,7 +240,7 @@ Each test has the same result in the two runs.
 | stringComp.test | in | 279 | 278 | 0 | 1 | 0 | 278 | 0 | 1 |
 | stringObj.test | na | 75 | 0 | 0 | 75 | 0 | 0 | 0 | 75 |
 | subst.test | in | 63 | 62 | 0 | 1 | 0 | 62 | 0 | 1 |
-| switch.test | in | 113 | 111 | 2 | 0 | 0 | 111 | 2 | 0 |
+| switch.test | in | 113 | 113 | 0 | 0 | 0 | 113 | 0 | 0 |
 | tailcall.test | in | 37 | 27 | 2 | 8 | 0 | 27 | 2 | 8 |
 | tcltest.test | decide | 159 | 42 | 0 | 1 | 116 | 42 | 0 | 1 |
 | thread.test | decide | 52 | 18 | 0 | 34 | 0 | 18 | 0 | 34 |
@@ -616,7 +616,6 @@ Each failure has its own line. Skips are grouped by the constraint that stopped 
 
 | Test | Bucket | Result (start) |
 |---|---|---|
-| binary-36.1 | `message`: an error where tclsh also gives one, with another message | code 1/1: not enough arguments for all format specifiers \| want: bad field specifier "u" |
 | binary-64.2 | `bug`: 'binary': the result differs | code 0/0,2: NaN \| want: NaN(*123456789abc) |
 
 | Skipped by | Tests | Bucket |
@@ -952,7 +951,7 @@ Each failure has its own line. Skips are grouped by the constraint that stopped 
 
 | Test | Bucket | Result (start) |
 |---|---|---|
-| filename-11.13 | `bug`: file names and 'glob': the result differs | code 1/0,2: no files matched glob pattern "~" \| want: /tmp/ztcl-suite-616253/36 |
+| filename-11.13 | `bug`: file names and 'glob': the result differs | code 1/0,2: no files matched glob pattern "~" \| want: /tmp/ztcl-suite-858521/36 |
 | filename-11.17.2 | `design`: 'file link' is outside the root folder model of the file ... | code 1/0,2: could not create new link "link": links are not available in the root folde... |
 | filename-11.17.3 | `design`: 'file link' is outside the root folder model of the file ... | code 1/0,2: could not create new link "link": links are not available in the root folde... |
 | filename-11.17.4 | `design`: 'file link' is outside the root folder model of the file ... | code 1/0,2: could not create new link "link": links are not available in the root folde... |
@@ -1003,7 +1002,6 @@ Each failure has its own line. Skips are grouped by the constraint that stopped 
 
 | Test | Bucket | Result (start) |
 |---|---|---|
-| format-19.4.2 | `bug`: the result differs from tclsh 8.6.16 | code 0/1:                                                                              ... |
 | format-20.1 | `bug`: the result differs from tclsh 8.6.16 | code 1/0,2: invalid command name "tcl::unsupported::representation" \| want: value is a... |
 
 | Skipped by | Tests | Bucket |
@@ -1103,7 +1101,7 @@ Each failure has its own line. Skips are grouped by the constraint that stopped 
 | interp-34.6 | `bug`: 'interp': the result differs | code 0/0,2: 3 7 b \| want: 6 4 b |
 | interp-34.7 | `bug`: 'interp': the result differs | code 1/0,2: attempt to call eval in deleted interpreter \| want: 4 0 |
 | interp-34.8 | `message`: an error where tclsh also gives one, with another message | code 1/1: can't wait for variable "x": would wait forever \| want: limit exceeded |
-| interp-34.9 | `bug`: 'interp': the result differs | code 0/0,2: 0 {} 10001 \| want: 1 {time limit exceeded} OK |
+| interp-34.9 | `bug`: 'interp': the result differs | code 0/0,2: 0 {} 10006 \| want: 1 {time limit exceeded} OK |
 
 | Skipped by | Tests | Bucket |
 |---|---|---|
@@ -1191,13 +1189,6 @@ Each failure has its own line. Skips are grouped by the constraint that stopped 
 | Skipped by | Tests | Bucket |
 |---|---|---|
 | testpurebytesobj | 2 | `internals`: a C test command of the Tcl test binary, with no stand-in yet |
-
-### lsearch.test
-
-| Test | Bucket | Result (start) |
-|---|---|---|
-| lsearch-19.7 | `bug`: the result differs from tclsh 8.6.16 | code 0/0,2: 0 end \| want: 0 1 |
-| lsearch-19.8 | `bug`: the result differs from tclsh 8.6.16 | code 0/0,2: {0 end} \| want: {0 1} |
 
 ### lset.test
 
@@ -1526,13 +1517,6 @@ Each failure has its own line. Skips are grouped by the constraint that stopped 
 | Skipped by | Tests | Bucket |
 |---|---|---|
 | testbytestring | 1 | `internals`: a C test command of the Tcl test binary, with no stand-in yet |
-
-### switch.test
-
-| Test | Bucket | Result (start) |
-|---|---|---|
-| switch-13.5 | `bug`: the result differs from tclsh 8.6.16 | code 0/0,2: 1 - a {can't set "x(x)": variable isn't array} \| want: 1 - - {can't set "x... |
-| switch-13.6 | `bug`: the result differs from tclsh 8.6.16 | code 0/0,2: 1 - - {can't set "y(y)": variable isn't array} \| want: 1 {{0 0}} - {can't ... |
 
 ### tailcall.test
 
