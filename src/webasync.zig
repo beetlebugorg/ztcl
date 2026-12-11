@@ -320,12 +320,19 @@ fn cmdCreate(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
         if (eql(u8, o, "-joinable")) return isolation(it, "thread::create -joinable");
         if (eql(u8, o, "-preserved")) {
             preserved = true;
+        } else if (eql(u8, o, "-isolation")) {
+            // A worker is the level `interp`. A browser starts no process
+            // and no virtual machine.
+            if (i + 1 >= argv.len) return it.fail("value for \"-isolation\" missing", .{});
+            i += 1;
+            const level = try it.str(argv[i]);
+            if (!eql(u8, level, "interp")) return it.failCode("THREAD ISOLATION", "thread::create -isolation {s}: the WebAssembly build has only the level interp", .{level});
         } else if (eql(u8, o, "--")) {
             i += 1;
             break;
         } else break;
     }
-    if (argv.len - i > 1) return it.wrongArgs("thread::create ?-joinable? ?-preserved? ?script?");
+    if (argv.len - i > 1) return it.wrongArgs("thread::create ?-joinable? ?-preserved? ?-isolation interp? ?script?");
     if (!st.is_main) return isolation(it, "thread::create in a thread");
     const max = it.thread_limits.max_threads;
     if (st.alive.items.len >= max) return it.failWord("THREAD LIMIT", "interp", "too many threads at the level interp: the limit is {d} (flag --threads)", .{max});

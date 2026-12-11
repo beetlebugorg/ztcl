@@ -1,0 +1,1 @@
+- **`thread::create -isolation` in the `async` mode of the web:** `-isolation interp` starts a worker, and `-isolation process` or `vm` gives an error that names the level interp of the WebAssembly build. Before, each one gave the error `wrong # args`.
