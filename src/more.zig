@@ -8,6 +8,7 @@ const listsort = @import("listsort.zig");
 const interp = @import("interp.zig");
 const value = @import("value.zig");
 const cmds = @import("cmds.zig");
+const listcmd = @import("listcmd.zig");
 const bigint = @import("bigint.zig");
 const Value = value.Value;
 const Interp = interp.Interp;
@@ -127,7 +128,7 @@ pub fn cmdLset(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
     const dropped = it.takeDropped(argv);
     // One index word is a list of indexes.
     var idxs = argv[2 .. argv.len - 1];
-    if (idxs.len == 1) idxs = try it.list(idxs[0]);
+    if (idxs.len == 1) idxs = try listcmd.indexWords(it, idxs[0]);
     if (idxs.len >= 1 and dropped) {
         // An array element owns its list as a plain cell does.
         if (try it.elemPlace(name)) |p| {
