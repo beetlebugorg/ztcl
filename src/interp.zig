@@ -2026,6 +2026,7 @@ pub const Interp = struct {
             trace.installPrecision(it) catch return error.OutOfMemory;
         }
         try @import("tcl9.zig").apply(it);
+        try @import("clock.zig").msgcatSync(it);
         @import("pkg.zig").retagTcl(it) catch |e| switch (e) {
             error.OutOfMemory => return error.OutOfMemory,
             else => {},

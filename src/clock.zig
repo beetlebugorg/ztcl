@@ -556,11 +556,50 @@ fn findZone(it: *Interp, spec: []const u8) Error!?*const Zone {
 const msgcat_script = @embedFile("msgcat.tcl");
 /// The exported commands of msgcat.tcl.
 const msgcat_exports = [_][]const u8{ "mc", "mcexists", "mcflmset", "mcflset", "mcload", "mclocale", "mcloadedlocales", "mcmax", "mcmset", "mcpackageconfig", "mcpackagelocale", "mcpreferences", "mcset", "mcunknown", "mcforgetpackage", "mcn", "mcpackagenamespaceget", "mcutil" };
+/// How many names at the end of `msgcat_exports` are only in msgcat
+/// 1.7 (Tcl 9.x): mcn, mcpackagenamespaceget, and mcutil.
+const msgcat_new = 3;
+const msgcat_base = msgcat_exports.len - msgcat_new;
 const msgcat_exports_text = blk: {
     var t: []const u8 = "";
-    for (msgcat_exports) |n| t = t ++ " " ++ n;
+    for (msgcat_exports[0..msgcat_base]) |n| t = t ++ " " ++ n;
     break :blk t;
 };
+const msgcat_new_text = blk: {
+    var t: []const u8 = "";
+    for (msgcat_exports[msgcat_base..]) |n| t = t ++ " " ++ n;
+    break :blk t;
+};
+
+/// Makes the stubs and the export list of msgcat follow the release of
+/// `it`: the three commands of msgcat 1.7 exist only in Tcl 9.x, as in
+/// tclsh. It does nothing before the stubs exist or after msgcat.tcl ran.
+pub fn msgcatSync(it: *Interp) std.mem.Allocator.Error!void {
+    if (it.clock.msgcat) return;
+    if (it.commands.get("msgcat::mc") == null) return;
+    if (it.tcl9()) {
+        var added = false;
+        inline for (msgcat_exports[msgcat_base..]) |n| {
+            if (it.commands.get("msgcat::" ++ n) == null) {
+                try it.register("msgcat::" ++ n, msgcatStub(n));
+                added = true;
+            }
+        }
+        if (added) _ = it.eval("namespace eval ::msgcat {namespace export" ++ msgcat_new_text ++ "}") catch {};
+    } else {
+        var removed = false;
+        inline for (msgcat_exports[msgcat_base..]) |n| {
+            if (it.commands.get("msgcat::" ++ n)) |c| {
+                if (c.impl == .native and c.impl.native == msgcatStub(n)) {
+                    _ = it.commands.remove("msgcat::" ++ n);
+                    it.epoch += 1;
+                    removed = true;
+                }
+            }
+        }
+        if (removed) _ = it.eval("namespace eval ::msgcat {namespace export -clear" ++ msgcat_exports_text ++ "}") catch {};
+    }
+}
 
 /// The stub of the command `::msgcat::NAME` until msgcat.tcl runs: it
 /// runs the script, then the proc of the script with the same words.
@@ -1876,8 +1915,9 @@ pub fn register(it: *Interp) std.mem.Allocator.Error!void {
     // then each exported name is a native stub, so `namespace import
     // ::msgcat::*` works, and the procs replace the stubs in each import.
     _ = try it.internNs("msgcat");
-    inline for (msgcat_exports) |n| try it.register("msgcat::" ++ n, msgcatStub(n));
+    inline for (msgcat_exports[0..msgcat_base]) |n| try it.register("msgcat::" ++ n, msgcatStub(n));
     _ = it.eval("namespace eval ::msgcat {namespace export " ++ msgcat_exports_text ++ "}") catch {};
+    try msgcatSync(it);
     // `package require msgcat` works with each `package`: the full one of
     // the capability, and the small one of a build with modules, which
     // loads only built-in packages.
