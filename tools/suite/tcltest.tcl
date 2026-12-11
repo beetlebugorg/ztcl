@@ -396,8 +396,11 @@ foreach tt_k {output error} {
 }
 # The debug output of a test file goes nowhere.
 proc tcltest::DebugPuts {level string} {}
-# The variables of tcltest that test files read.
+# The variables of tcltest that test files read. testSingleFile is true
+# by default, as in tcltest: macOSXLoad.test turns it off while it
+# sources load.test and unload.test, then restores it.
 set tcltest::verbose {body error}
+set tcltest::testSingleFile true
 
 }
 # A file of Windows only (win*.test, registry.test) on a Windows host

@@ -68,6 +68,10 @@ proc dev::suite::shq {w} {
     return '[string map {' '\\''} $w]'
 }
 
+# The test files that a test file sources: macOSXLoad.test runs
+# load.test and unload.test again with the extension .bundle.
+variable dev::suite::companions {macOSXLoad.test {load.test unload.test}}
+
 # The program and the options that stop a run after timeLimit seconds:
 # timeout(1), or perl, which stops the process group with status 124.
 # timeout goes by its full path: the run has PATH=/usr/bin:/bin, and on
@@ -106,6 +110,13 @@ proc dev::suite::prepare {cfg file} {
     # The support scripts and the test file.
     foreach s [glob -nocomplain -directory $tests *.tcl httpd] {file copy $s $root}
     file copy [file join $tests $file] $root
+    # A file that sources other test files gets them too.
+    variable companions
+    if {[dict exists $companions $file]} {
+        foreach f [dict get $companions $file] {
+            if {[file exists [file join $tests $f]]} {file copy [file join $tests $f] $root}
+        }
+    }
     # The encoding files of Tcl, for a file that uses an encoding.
     set enc [file join $tests .. library encoding]
     if {[file isdirectory $enc] &&
