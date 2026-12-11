@@ -61,7 +61,8 @@ pub fn hidden(it: *Interp, name: []const u8) bool {
 
 /// An error for a name of no encoding: `unknown encoding "NAME"`.
 pub fn need(it: *Interp, name: []const u8) Error!void {
-    if (hidden(it, name) or (!known(name) and try lookup(it, name) == null)) return it.failCode(try std.fmt.allocPrint(it.alloc(), "TCL LOOKUP ENCODING {s}", .{name}), "unknown encoding \"{s}\"", .{name});
+    // `binary` names no encoding for the encoding command (it stays valid for channels).
+    if (eql(name, "binary") or hidden(it, name) or (!known(name) and try lookup(it, name) == null)) return it.failCode(try std.fmt.allocPrint(it.alloc(), "TCL LOOKUP ENCODING {s}", .{name}), "unknown encoding \"{s}\"", .{name});
 }
 
 /// Appends one character as UTF-8.
@@ -135,7 +136,17 @@ pub fn encode(it: *Interp, name: []const u8, text: []const u8, profile: Profile)
     const a = it.alloc();
     var out: std.ArrayList(u8) = .empty;
     // A string is UTF-8, so its bytes are the output.
-    if (eql(name, "utf-8") or eql(name, "identity")) return .{ .text = text };
+    if (eql(name, "utf-8") or eql(name, "identity")) {
+        // A lone surrogate half has no UTF-8 form: strict stops at it.
+        if (profile == .strict and eql(name, "utf-8") and it.tcl9() and value.highCount(text) > 0) {
+            var chars: Chars = .{ .text = text };
+            var at: usize = 0;
+            while (chars.next()) |cp| : (at += 1) {
+                if (cp >= 0xD800 and cp < 0xE000) return .{ .text = text[0..0], .fail = at };
+            }
+        }
+        return .{ .text = text };
+    }
     if (encuni.form(name)) |f| {
         const r = try encuni.encode(a, f, text, uniProfile(profile));
         return .{ .text = r.text, .fail = r.fail };
@@ -145,9 +156,9 @@ pub fn encode(it: *Interp, name: []const u8, text: []const u8, profile: Profile)
             try need(it, name);
             unreachable;
         };
-        var st: State = .{};
+        var st: State = .{ .profile = profile };
         try fromUtf(it, e, &st, text, true, &out);
-        return .{ .text = out.items };
+        return .{ .text = out.items, .fail = st.fail };
     }
     var chars: Chars = .{ .text = text };
     const limit: u21 = if (eql(name, "ascii")) 0x7f else 0xff;
@@ -221,7 +232,15 @@ pub fn decode(it: *Interp, name: []const u8, input: []const u8, profile: Profile
             }
             if (profile == .strict) return .{ .text = out.items, .fail = i };
             try put(a, &out, 0xFFFD);
-            i += 1;
+            // As in Tcl, C0 80 and an encoded surrogate half are one bad
+            // sequence. Each other bad byte is one.
+            var skip: usize = 1;
+            if (i + 2 <= r.len and r[i] == 0xC0 and r[i + 1] == 0x80) {
+                skip = 2;
+            } else if (i + 3 <= r.len and r[i] == 0xED and r[i + 1] >= 0xA0 and r[i + 1] <= 0xBF and r[i + 2] & 0xC0 == 0x80) {
+                skip = 3;
+            }
+            i += skip;
         }
         return .{ .text = out.items };
     }
@@ -234,9 +253,9 @@ pub fn decode(it: *Interp, name: []const u8, input: []const u8, profile: Profile
             try need(it, name);
             unreachable;
         };
-        var st: State = .{};
+        var st: State = .{ .profile = profile };
         _ = try toUtf(it, e, &st, raw.items, true, std.math.maxInt(usize), &out);
-        return .{ .text = out.items };
+        return .{ .text = out.items, .fail = st.fail };
     }
     const ascii = eql(name, "ascii");
     if (!ascii) return .{ .text = try value.bytesToUtf8(a, raw.items) };
@@ -245,7 +264,7 @@ pub fn decode(it: *Interp, name: []const u8, input: []const u8, profile: Profile
             if (profile == .strict) return .{ .text = out.items, .fail = i };
             // With `tcl8`, the byte stays as the character of the byte,
             // as in Tcl 8.6.
-            try put(a, &out, if (profile == .replace) 0xFFFD else b);
+            try put(a, &out, if (profile == .replace) 0xFFFD else if (it.tcl9()) encuni.tcl8Byte(b) else b);
         } else try put(a, &out, b);
     }
     return .{ .text = out.items };
@@ -304,13 +323,14 @@ pub fn cmdEncoding(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
         },
         .user => {
             if (args.len != 0) return it.wrongArgs("encoding user");
-            return .{ .str = it.sys_encoding };
+            return .{ .str = it.user_encoding orelse it.sys_encoding };
         },
         .system => {
             if (args.len > 1) return it.wrongArgs("encoding system ?encoding?");
             if (args.len == 1) {
                 const name = try it.str(args[0]);
                 try need(it, name);
+                if (it.user_encoding == null) it.user_encoding = it.sys_encoding;
                 it.sys_encoding = try a.dupe(u8, name);
                 return Value.empty;
             }
@@ -338,32 +358,42 @@ fn convert(it: *Interp, to: bool, args_in: []const Value) Error!Value {
     var profile = defaultProfile(it);
     var fail_var: ?[]const u8 = null;
     // The options of Tcl 9.1: -profile and -failindex, before the
-    // encoding and the data.
+    // encoding and the data. As EncodingConvertParseOptions in
+    // tclCmdAH.c: a word before the last two must be an option (a
+    // unique prefix is enough), and each option has a value.
     if (it.tcl9()) {
+        if (args.len == 0) {
+            if (to) return it.wrongArgs("encoding convertto ?-profile profile? ?-failindex var? encoding data\" or \"encoding convertto data");
+            return it.wrongArgs("encoding convertfrom ?-profile profile? ?-failindex var? encoding data\" or \"encoding convertfrom data");
+        }
         while (args.len > 2) {
             const o = try it.str(args[0]);
-            if (eql(o, "-profile")) {
+            const is_p = o.len > 0 and std.mem.startsWith(u8, "-profile", o);
+            const is_f = o.len > 0 and std.mem.startsWith(u8, "-failindex", o);
+            if (is_p == is_f) {
+                const what: []const u8 = if (is_p) "ambiguous" else "bad";
+                return it.failCode(try std.fmt.allocPrint(it.alloc(), "TCL LOOKUP INDEX option {s}", .{o}), "{s} option \"{s}\": must be -profile or -failindex", .{ what, o });
+            }
+            if (args.len == 3) {
+                if (to) return it.wrongArgs("::tcl::encoding::convertto ?-profile profile? ?-failindex var? encoding data\" or \"::tcl::encoding::convertto data");
+                return it.wrongArgs("::tcl::encoding::convertfrom ?-profile profile? ?-failindex var? encoding data\" or \"::tcl::encoding::convertfrom data");
+            }
+            if (is_p) {
                 profile = try parseProfile(it, args[1]);
-            } else if (eql(o, "-failindex")) {
+            } else {
                 fail_var = try it.str(args[1]);
-            } else if (o.len > 0 and o[0] == '-') {
-                return it.failCode(try std.fmt.allocPrint(it.alloc(), "TCL LOOKUP INDEX option {s}", .{o}), "bad option \"{s}\": must be -profile or -failindex", .{o});
-            } else break;
+            }
             args = args[2..];
         }
     }
     if (args.len < 1 or args.len > 2) {
-        if (it.tcl9()) {
-            if (to) return it.wrongArgs("encoding convertto ?-profile profile? ?-failindex var? encoding data\" or \"encoding convertto data");
-            return it.wrongArgs("encoding convertfrom ?-profile profile? ?-failindex var? encoding data\" or \"encoding convertfrom data");
-        }
         if (to) return it.wrongArgs("encoding convertto ?encoding? data");
         return it.wrongArgs("encoding convertfrom ?encoding? data");
     }
     const name = if (args.len == 2) try it.str(args[0]) else it.sys_encoding;
     try need(it, name);
     const more = @import("more.zig");
-    const data = if (to) try it.str(args[args.len - 1]) else try more.bytesOf(it, args[args.len - 1]);
+    const data = if (to) try it.str(args[args.len - 1]) else try more.bytesStrict(it, args[args.len - 1]);
     const r = if (to) try encode(it, name, data, profile) else try decode(it, name, data, profile);
     // For convertto, `fail` is the index of a character. As in Tcl, the
     // message has that index, and the error code and -failindex have the
@@ -439,7 +469,15 @@ pub const Encoding = union(enum) { table: *const Table, escape: *Escape, utf16 }
 
 /// The state of a conversion that continues: the current table of an
 /// escape-driven encoding, and true after the output of `init`.
-pub const State = struct { sub: usize = 0, started: bool = false };
+pub const State = struct {
+    sub: usize = 0,
+    started: bool = false,
+    /// What a bad byte or character does. `tcl8` is the old behavior.
+    profile: Profile = .tcl8,
+    /// With `strict`: the index of the byte (toUtf) or of the character
+    /// (fromUtf) that stopped the conversion.
+    fail: ?usize = null,
+};
 
 /// The encoding `name` of an `.enc` file. It is null when no folder has
 /// the file and the build has no table of that name, or when the file is
@@ -746,7 +784,12 @@ pub fn toUtf(it: *Interp, e: Encoding, st: *State, src: []const u8, end: bool, l
             if (t.lead[b]) {
                 if (i + 1 >= src.len) {
                     if (!end) break;
-                    ch = b;
+                    // A lead byte with nothing after it: TableToUtfProc.
+                    if (st.profile == .strict) {
+                        st.fail = i;
+                        break;
+                    }
+                    ch = if (st.profile == .replace) 0xFFFD else b;
                 } else {
                     ch = t.toChar(b, src[i + 1]);
                     two = true;
@@ -754,7 +797,11 @@ pub fn toUtf(it: *Interp, e: Encoding, st: *State, src: []const u8, end: bool, l
             } else ch = t.toChar(0, b);
             // A code with no character is the character of its byte.
             if (ch == 0 and b != 0) {
-                ch = b;
+                if (st.profile == .strict) {
+                    st.fail = if (two) i + 1 else i;
+                    break;
+                }
+                ch = if (st.profile == .replace) 0xFFFD else b;
                 two = false;
             }
             try put(a, out, ch);
@@ -798,6 +845,14 @@ pub fn toUtf(it: *Interp, e: Encoding, st: *State, src: []const u8, end: bool, l
                     // An unknown sequence is dropped. A sequence that
                     // can continue in the next bytes waits for them.
                     if (checked == x.subs.len + 2 or end) {
+                        if (st.profile == .strict) {
+                            st.fail = i;
+                            break;
+                        }
+                        if (st.profile == .replace or it.tcl9()) {
+                            try put(a, out, 0xFFFD);
+                            n += 1;
+                        }
                         i = @min(src.len, i + longest);
                         continue;
                     }
@@ -808,7 +863,18 @@ pub fn toUtf(it: *Interp, e: Encoding, st: *State, src: []const u8, end: bool, l
                 var hi: u8 = 0;
                 var lo = b;
                 if (t.lead[b]) {
-                    if (i + 1 >= src.len) break;
+                    if (i + 1 >= src.len) {
+                        if (end and it.tcl9()) {
+                            if (st.profile == .strict) {
+                                st.fail = i;
+                            } else {
+                                try put(a, out, 0xFFFD);
+                                n += 1;
+                                i += 1;
+                            }
+                        }
+                        break;
+                    }
                     hi = b;
                     lo = src[i + 1];
                     i += 1;
@@ -833,6 +899,7 @@ fn putWord(a: std.mem.Allocator, out: *std.ArrayList(u8), t: *const Table, word:
 pub fn fromUtf(it: *Interp, e: Encoding, st: *State, text: []const u8, end: bool, out: *std.ArrayList(u8)) Error!void {
     const a = it.alloc();
     var chars: Chars = .{ .text = text };
+    var nchar: usize = 0;
     switch (e) {
         .utf16 => while (chars.next()) |cp| {
             if (cp >= 0x10000) {
@@ -842,9 +909,15 @@ pub fn fromUtf(it: *Interp, e: Encoding, st: *State, text: []const u8, end: bool
                 try out.appendSlice(a, &.{ @truncate(hi), @truncate(hi >> 8), @truncate(lo), @truncate(lo >> 8) });
             } else try out.appendSlice(a, &.{ @truncate(cp), @truncate(cp >> 8) });
         },
-        .table => |t| while (chars.next()) |cp| {
+        .table => |t| while (chars.next()) |cp| : (nchar += 1) {
             var word = t.fromChar(cp);
-            if (word == 0 and cp != 0) word = t.fallback;
+            if (word == 0 and cp != 0) {
+                if (st.profile == .strict) {
+                    st.fail = nchar;
+                    break;
+                }
+                word = t.fallback;
+            }
             try putWord(a, out, t, word);
         },
         .escape => |x| {
@@ -854,7 +927,7 @@ pub fn fromUtf(it: *Interp, e: Encoding, st: *State, text: []const u8, end: bool
                 try out.appendSlice(a, x.init);
             }
             var t = try subTable(it, x, st.sub);
-            while (chars.next()) |cp| {
+            while (chars.next()) |cp| : (nchar += 1) {
                 var word = t.fromChar(cp);
                 if (word == 0 and cp != 0) {
                     const old = st.sub;
@@ -871,6 +944,10 @@ pub fn fromUtf(it: *Interp, e: Encoding, st: *State, text: []const u8, end: bool
                     if (hit) |k| {
                         st.sub = k;
                     } else {
+                        if (st.profile == .strict) {
+                            st.fail = nchar;
+                            break;
+                        }
                         t = try subTable(it, x, old);
                         word = t.fallback;
                     }
@@ -878,10 +955,10 @@ pub fn fromUtf(it: *Interp, e: Encoding, st: *State, text: []const u8, end: bool
                 }
                 try putWord(a, out, t, word);
             }
-            if (end) {
+            if (end and st.fail == null) {
                 if (st.sub != 0) try out.appendSlice(a, x.subs[0].seq);
                 try out.appendSlice(a, x.final);
-                st.* = .{};
+                st.* = .{ .profile = st.profile };
             }
         },
     }

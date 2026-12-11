@@ -1,0 +1,1 @@
+- **Format and binary of Tcl 9.1** (ztcl#2265): `format` has `%p`, the prefix `0d` for `%#d`, a positive bignum for `%llu`, and an error for a huge width. In an integer field, the flag `0` wins over `-`. `binary format` rounds a float to Inf as Tcl 9.1 does. `binary scan` and `binary encode` refuse a character above U+00FF.
