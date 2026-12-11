@@ -24,7 +24,7 @@
 const std = @import("std");
 const interp = @import("interp.zig");
 const value = @import("value.zig");
-const more = @import("more.zig");
+const moremod = @import("more.zig");
 const inflate = @import("inflate");
 const flate = std.compress.flate;
 
@@ -78,8 +78,8 @@ pub fn cmdZlib(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
         if (args.len < 1 or args.len > 2) return if (sub[0] == 'd') it.wrongArgs("zlib decompress data ?bufferSize?") else it.wrongArgs("zlib inflate data ?bufferSize?");
         const size: ?usize = if (args.len == 2) try sizeOf(it, args[1]) else null;
         const data = try bytesOf(it, args[0]);
-        if (sub[0] == 'i') return out(it, (try unpack(it, data, size)).bytes);
-        return out(it, try zlibDecode(it, data, size));
+        if (sub[0] == 'i') return out(it, (try unpack(it, data, size, null)).bytes);
+        return out(it, try zlibDecode(it, data, size, null));
     }
     if (std.mem.eql(u8, sub, "gunzip")) {
         if (args.len != 1 and args.len != 3) return it.wrongArgs("zlib gunzip data ?-headerVar varName?");
@@ -91,7 +91,7 @@ pub fn cmdZlib(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
             head_var = try it.str(args[2]);
         }
         const data = try bytesOf(it, args[0]);
-        const g = try gunzip(it, data);
+        const g = try gunzip(it, data, null);
         if (head_var) |v| try it.setVar(v, g.head);
         return out(it, g.bytes);
     }
@@ -101,12 +101,24 @@ pub fn cmdZlib(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
 
 /// The data of the zlib form: a header of 2 bytes, the raw data, and the
 /// Adler-32 of the output, big-endian.
-fn zlibDecode(it: *Interp, data: []const u8, size: ?usize) Error![]const u8 {
+/// `more`, when it is not null, is for a stream: input that ends inside the
+/// data sets it and gives an empty result, and the caller waits for more
+/// input. Each other error is real and goes up at once.
+fn zlibDecode(it: *Interp, data: []const u8, size: ?usize, more: ?*bool) Error![]const u8 {
+    if (more != null and data.len < 2 and (data.len == 0 or (data[0] & 0x0f == 8 and data[0] >> 4 <= 7))) {
+        more.?.* = true;
+        return "";
+    }
     if (data.len < 2 or data[0] & 0x0f != 8 or data[0] >> 4 > 7 or (@as(u16, data[0]) << 8 | data[1]) % 31 != 0)
         return it.failCode(data_code, "incorrect header check", .{});
     if (data[1] & 0x20 != 0) return it.failCode(data_code, "need dictionary", .{});
-    const r = try unpack(it, data[2..], size);
+    const r = try unpack(it, data[2..], size, more);
+    if (more) |m| if (m.*) return "";
     const end = 2 + r.used;
+    if (data.len - end < 4 and more != null) {
+        more.?.* = true;
+        return "";
+    }
     if (data.len - end < 4) return it.failCode(data_code, "unexpected end of data", .{});
     if (std.mem.readInt(u32, data[end..][0..4], .big) != adler32(1, r.bytes)) return it.failCode(data_code, "incorrect data check", .{});
     return r.bytes;
@@ -138,7 +150,7 @@ pub fn cmdPkgconfig(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
 /// byte for each character below 256.
 fn bytesOf(it: *Interp, v: Value) Error![]const u8 {
     if (v == .bytes) return v.bytes.data;
-    return more.toBytes(it, try it.str(v));
+    return moremod.toBytes(it, try it.str(v));
 }
 
 fn out(it: *Interp, data: []const u8) Error!Value {
@@ -315,7 +327,7 @@ const Unpacked = struct { bytes: []const u8, used: usize };
 
 /// Decodes the raw deflate data at the start of `data`. Gives the output
 /// and the count of input bytes that the data used.
-fn unpack(it: *Interp, data: []const u8, size: ?usize) Error!Unpacked {
+fn unpack(it: *Interp, data: []const u8, size: ?usize, more: ?*bool) Error!Unpacked {
     try charge(it, data.len);
     const a = it.alloc();
     var cap: usize = size orelse @max(data.len * 4, 1024);
@@ -329,6 +341,14 @@ fn unpack(it: *Interp, data: []const u8, size: ?usize) Error!Unpacked {
                     cap *= 2;
                     continue;
                 },
+                error.Truncated => {
+                    // Tcl: tclZlib.c, ConvertError: Z_BUF_ERROR, and `zlib::inflate` of cut data.
+                    if (more) |m| {
+                        m.* = true;
+                        return .{ .bytes = "", .used = 0 };
+                    }
+                    return it.failCode(data_code, "invalid compressed data", .{});
+                },
                 error.BadData => return it.failCode(data_code, "invalid compressed data", .{}),
             }
         };
@@ -338,29 +358,59 @@ fn unpack(it: *Interp, data: []const u8, size: ?usize) Error!Unpacked {
 
 const Gunzipped = struct { bytes: []const u8, head: Value };
 
-fn gunzip(it: *Interp, data: []const u8) Error!Gunzipped {
+fn gunzip(it: *Interp, data: []const u8, more: ?*bool) Error!Gunzipped {
     const bad = "incorrect header check";
+    const none: Gunzipped = .{ .bytes = "", .head = Value.empty };
+    // A stream waits for the rest of a header that is cut but good so far.
+    const magic = [_]u8{ 0x1f, 0x8b, 8 };
+    const good = data.len < 3 and std.mem.eql(u8, data, magic[0..data.len]);
+    if (more != null and (good or (data.len < 10 and data.len >= 3 and std.mem.eql(u8, data[0..3], &magic)))) {
+        more.?.* = true;
+        return none;
+    }
     if (data.len < 10 or data[0] != 0x1f or data[1] != 0x8b or data[2] != 8) return it.failCode(data_code, bad, .{});
     const flags = data[3];
     var p: usize = 10;
     if (flags & 4 != 0) {
-        if (data.len < p + 2) return it.failCode(data_code, bad, .{});
+        if (data.len < p + 2) {
+            if (more) |m| {
+                m.* = true;
+                return none;
+            }
+            return it.failCode(data_code, bad, .{});
+        }
         p += 2 + std.mem.readInt(u16, data[p..][0..2], .little);
     }
     var name: ?[]const u8 = null;
     var comment: ?[]const u8 = null;
     inline for (.{ 8, 16 }) |bit| {
         if (flags & bit != 0) {
-            if (p > data.len) return it.failCode(data_code, bad, .{});
-            const z = std.mem.indexOfScalarPos(u8, data, p, 0) orelse return it.failCode(data_code, bad, .{});
+            const z = (if (p > data.len) null else std.mem.indexOfScalarPos(u8, data, p, 0)) orelse {
+                if (more) |m| {
+                    m.* = true;
+                    return none;
+                }
+                return it.failCode(data_code, bad, .{});
+            };
             if (bit == 8) name = data[p..z] else comment = data[p..z];
             p = z + 1;
         }
     }
     if (flags & 2 != 0) p += 2;
-    if (p > data.len) return it.failCode(data_code, bad, .{});
-    const r = try unpack(it, data[p..], null);
+    if (p > data.len) {
+        if (more) |m| {
+            m.* = true;
+            return none;
+        }
+        return it.failCode(data_code, bad, .{});
+    }
+    const r = try unpack(it, data[p..], null, more);
+    if (more) |m| if (m.*) return none;
     const end = p + r.used;
+    if (data.len - end < 8 and more != null) {
+        more.?.* = true;
+        return none;
+    }
     if (data.len - end < 8) return it.failCode(data_code, "unexpected end of data", .{});
     const crc = std.mem.readInt(u32, data[end..][0..4], .little);
     if (crc != crc32(0, r.bytes)) return it.failCode(data_code, "incorrect data check", .{});
@@ -468,8 +518,6 @@ pub const Stream = struct {
     }
 };
 
-var stream_count: u32 = 0;
-
 fn newStream(it: *Interp, args: []const Value) Error!Value {
     if (args.len < 1) return it.wrongArgs("zlib stream mode ?options?");
     const m = try it.str(args[0]);
@@ -490,13 +538,13 @@ fn newStream(it: *Interp, args: []const Value) Error!Value {
             return it.failCode("TCL ZLIB UNSUPPORTED", "zlib dictionaries are not supported yet", .{});
         } else return it.failWords(&.{ "TCL", "LOOKUP", "INDEX", "option", opt }, "bad option \"{s}\": must be -dictionary, -header, or -level", .{opt});
     }
-    var n: u32 = stream_count;
+    // Tcl: tclZlib.c, Tcl_ZlibStreamInit: the name is ::tcl::zlib::streamcmd_N.
     var name: []const u8 = undefined;
-    while (true) : (n += 1) {
-        name = try std.fmt.allocPrint(a, "zstream{d}", .{n});
+    while (true) {
+        it.zlib_streams += 1;
+        name = try std.fmt.allocPrint(a, "::tcl::zlib::streamcmd_{d}", .{it.zlib_streams});
         if (it.findCommand(name) == null) break;
     }
-    stream_count = n + 1;
     const command = try a.create(interp.Command);
     command.* = .{ .name = name, .impl = .{ .native = streamCmd }, .ctx = s };
     try it.commands.put(a, name, command);
@@ -527,6 +575,9 @@ fn streamCmd(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
         if (args.len != 0) return it.wrongArgs("close");
         _ = it.commands.fetchRemove(self_name);
         it.epoch += 1;
+        s.input.clearAndFree(it.alloc());
+        s.output.clearAndFree(it.alloc());
+        s.opos = 0;
         return Value.empty;
     }
     if (is(sub, "checksum")) {
@@ -646,26 +697,28 @@ pub fn feed(it: *Interp, s: *Stream, flush: Flush, payload: []const u8) Error!vo
     // A decompress stream.
     if (s.done) return;
     try s.input.appendSlice(a, payload);
-    const r = decodeStream(it, s) catch |e| {
-        if (e != error.TclError or flush == .finalize) return e;
-        // Not whole yet: wait for more input.
-        it.in_error = false;
-        it.result = Value.empty;
-        return;
-    };
+    // Only input that ends inside the data waits. Each error, a limit or a
+    // memory error too, goes up at once, as in Tcl (tclZlib.c, Tcl_ZlibStreamPut).
+    var more = false;
+    const r = try decodeStream(it, s, &more);
+    if (more) {
+        if (flush != .finalize) return;
+        return it.failCode(data_code, "unexpected end of data", .{});
+    }
     try s.output.appendSlice(a, r);
     s.sum = if (s.mode == .gunzip) crc32(0, r) else if (s.mode == .decompress) adler32(1, r) else 1;
     s.done = true;
     return;
 }
 
-fn decodeStream(it: *Interp, s: *Stream) Error![]const u8 {
+fn decodeStream(it: *Interp, s: *Stream, more: *bool) Error![]const u8 {
     const data = s.input.items;
     return switch (s.mode) {
-        .inflate => (try unpack(it, data, null)).bytes,
-        .decompress => try zlibDecode(it, data, null),
+        .inflate => (try unpack(it, data, null, more)).bytes,
+        .decompress => try zlibDecode(it, data, null, more),
         else => blk: {
-            const g = try gunzip(it, data);
+            const g = try gunzip(it, data, more);
+            if (more.*) break :blk "";
             s.head_value = g.head;
             break :blk g.bytes;
         },
@@ -749,8 +802,44 @@ fn pushCmd(it: *Interp, args: []const Value) Error!Value {
         } else if (std.mem.eql(u8, opt, "-dictionary")) {
             z.dict = try a.dupe(u8, try bytesOf(it, args[i + 1]));
         } else if (std.mem.eql(u8, opt, "-limit")) {
+            // Tcl: tclZlib.c, ZlibTransformInput: `-limit` sizes the read buffer. The
+            // channel here reads whole chunks, so the value is checked and kept unused.
             _ = try it.int(args[i + 1]);
         } else return it.failWords(&.{ "TCL", "LOOKUP", "INDEX", "option", opt }, "bad option \"{s}\": must be -dictionary, -header, -level, or -limit", .{opt});
     }
     return @import("chanxform.zig").pushNative(it, args[1], z);
+}
+
+test "zlib: stream put of a decompress stream" {
+    const got = try evalOk(
+        \\set out {}
+        \\set s [zlib stream decompress]
+        \\lappend out [string match ::tcl::zlib::streamcmd_* $s]
+        \\set z [zlib compress hello]
+        \\$s put [string range $z 0 4]
+        \\$s put [string range $z 5 end]
+        \\lappend out [$s get] [$s eof]
+        \\$s close
+        \\# A bad header or a bad block gives an error at once.
+        \\set s [zlib stream decompress]
+        \\lappend out [catch {$s put "garbage data"}]
+        \\set s [zlib stream inflate]
+        \\lappend out [catch {$s put "\x07"}]
+        \\# Input that is cut waits; finalize then fails.
+        \\set s [zlib stream gunzip]
+        \\$s put [string range [zlib gzip hello] 0 12]
+        \\lappend out [catch {$s finalize}]
+        \\set out
+    );
+    defer std.testing.allocator.free(got);
+    try std.testing.expectEqualStrings("1 hello 1 1 1 1", got);
+}
+
+test "zlib: a compute limit error of a stream put goes up" {
+    var it: Interp = undefined;
+    try it.init(std.testing.allocator);
+    defer it.deinit();
+    _ = try it.eval("set big [zlib gzip [string repeat abcdefgh 200000]]; set s [zlib stream gunzip]");
+    it.compute_limit = 20;
+    try std.testing.expectError(error.TclError, it.eval("$s put $big"));
 }
