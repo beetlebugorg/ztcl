@@ -116,7 +116,27 @@ pub const State = struct {
 };
 
 /// A process of `tcl::process`: the wait status (`wait4`) once it ended.
-pub const ProcRec = struct { pid: i32, status: ?u32 = null };
+/// On Windows the status is the exit code, and `handle` is a copy of the
+/// handle of the process, so the code stays after its tree closes.
+pub const ProcRec = struct { pid: i32, status: ?u32 = null, handle: ?*anyopaque = null };
+
+/// The host side of `tcl::process`: `wait4` here, the process handles
+/// of `proc_windows.zig` on Windows.
+const process_ops = if (@import("builtin").os.tag == .windows) @import("proc_windows.zig").process_ops else struct {
+    fn now(r: *ProcRec) Reaped {
+        return reapNow(r.pid);
+    }
+    fn wait(it: *Interp, r: *ProcRec) Error!?Reaped {
+        return waitStatus(it, r.pid);
+    }
+    fn ended(r: *ProcRec) ?u32 {
+        return waitPid(r.pid, false);
+    }
+    fn status(it: *Interp, pid: i32, st: u32) Error!Value {
+        return statusValue(it, pid, st);
+    }
+    fn release(_: *ProcRec) void {}
+};
 
 fn recordStatus(it: *Interp, pid: i32, status: u32) void {
     for (it.execs.procs.items) |*r| {
@@ -1241,7 +1261,7 @@ pub fn waitPid(pid: i32, block: bool) ?u32 {
 /// The result of one `wait4` of `tcl::process status`. A pid that
 /// `wait4` refuses (a child that another reaper took) is `gone`: it has
 /// no status, and it does not count as an exit of 0.
-const Reaped = union(enum) { running, done: u32, gone };
+pub const Reaped = union(enum) { running, done: u32, gone };
 
 fn reapNow(pid: i32) Reaped {
     var status: i32 = 0;
@@ -1768,16 +1788,19 @@ pub fn abandonAll(it: *Interp) void {
 
 /// Drops the ended processes of `tcl::process`; `only` limits it to the
 /// pids of that list.
-fn purgeEnded(it: *Interp, only: ?[]const i32) void {
+pub fn purgeEnded(it: *Interp, only: ?[]const i32) void {
     const l = &it.execs.procs;
     var i: usize = 0;
     while (i < l.items.len) {
         const r = &l.items[i];
         if (r.status == null) {
-            if (waitPid(r.pid, false)) |st| r.status = st;
+            if (process_ops.ended(r)) |st| r.status = st;
         }
         const wanted = if (only) |o| std.mem.indexOfScalar(i32, o, r.pid) != null else true;
-        if (r.status != null and wanted) _ = l.orderedRemove(i) else i += 1;
+        if (r.status != null and wanted) {
+            process_ops.release(r);
+            _ = l.orderedRemove(i);
+        } else i += 1;
     }
 }
 
@@ -1848,7 +1871,7 @@ pub fn cmdProcess(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
             for (procs.items) |*r| {
                 if (only) |o| if (std.mem.indexOfScalar(i32, o, r.pid) == null) continue;
                 if (r.status == null) {
-                    const got: ?Reaped = if (wait) try waitStatus(it, r.pid) else reapNow(r.pid);
+                    const got: ?Reaped = if (wait) try process_ops.wait(it, r) else process_ops.now(r);
                     if (got) |g| switch (g) {
                         .done => |st| r.status = st,
                         .running => {},
@@ -1856,7 +1879,7 @@ pub fn cmdProcess(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
                     };
                 }
                 try out.append(a, .{ .int = r.pid });
-                try out.append(a, if (r.status) |st| try statusValue(it, r.pid, st) else Value.empty);
+                try out.append(a, if (r.status) |st| try process_ops.status(it, r.pid, st) else Value.empty);
             }
             return value.wrapList(a, out.items);
         },

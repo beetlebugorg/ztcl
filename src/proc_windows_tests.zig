@@ -228,3 +228,21 @@ test "exec on Windows: a pipeline opened with the flag b is binary, as in tclsh"
         \\list $c [string equal $d "first\r\n"]
     ));
 }
+
+test "tcl::process on Windows: list, status, purge, autopurge, and the exit codes" {
+    if (!on) return error.SkipZigTest;
+    var it: tcl.Interp = undefined;
+    try setup(&it, null);
+    defer it.deinit();
+    try it.setTclVersion(.v8_6);
+    try t.expectEqualStrings("0", try ev(&it, "llength [info commands tcl::process]"));
+    try it.setTclVersion(.v9_1);
+    try t.expectEqualStrings("1 {}", try ev(&it, "list [tcl::process autopurge] [tcl::process list]"));
+    try t.expectEqualStrings("0 1 {}", try ev(&it, "tcl::process autopurge 0; set pid [exec cmd.exe /c exit 0 &]; set s [lindex [tcl::process status -wait $pid] 1]; set l [llength [tcl::process list]]; tcl::process purge; list $s $l [tcl::process list]"));
+    try t.expectEqualStrings("1", try ev(&it, "set pid [exec cmd.exe /c exit 3 &]; string match {1 {child process exited abnormally} {CHILDSTATUS * 3}} [lindex [tcl::process status -wait $pid] 1]"));
+    // An exit code with the high bit is a kill, as in Tcl (process-7.3).
+    try t.expectEqualStrings("1", try ev(&it, "set pid [exec cmd.exe /c exit -1 &]; string match {1 {child killed: unknown signal} {CHILDKILLED * {unknown signal} {unknown signal}}} [lindex [tcl::process status -wait $pid] 1]"));
+    // The processes of a pipeline channel count too.
+    try t.expectEqualStrings("1 0", try ev(&it, "tcl::process purge; set f [open {|cmd.exe /c exit 0}]; set p [pid $f]; set r [list [llength [tcl::process list]] [lindex [tcl::process status -wait $p] 1]]; close $f; set r"));
+    try t.expectEqualStrings("{}", try ev(&it, "tcl::process purge; list [tcl::process list]"));
+}
