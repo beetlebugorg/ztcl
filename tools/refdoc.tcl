@@ -420,6 +420,29 @@ proc refdoc::lint {} {
         }
         lappend problems {*}[lint_node $e [get $e file]]
     }
+    # Each name of `see` needs a page: the site build fails on a link to a
+    # command with no page.
+    set pages {}
+    foreach e $entries {
+        dict set pages [get $e full] 1
+        foreach t [get $e subs] { dict set pages [get $t full] 1 }
+    }
+    # A command page of docs/commands/ in the list of the site counts too:
+    # its line is FILE PATH TITLE.
+    foreach line [split [exec cat docs/site/fm/pages.fm] \n] {
+        if {[regexp {^docs/commands/\S+ \S+ (\S+)$} [string trim $line] -> name]} { dict set pages $name 1 }
+    }
+    foreach e $entries {
+        foreach t [list $e {*}[get $e subs]] {
+            foreach o [list $t {*}[get $t options]] {
+                foreach s [get $o see] {
+                    if {![dict exists $pages $s]} {
+                        lappend problems "[get $e file]: [get $t full]: see \"$s\": a link to a command with no page"
+                    }
+                }
+            }
+        }
+    }
     if {[llength $problems]} {
         puts [join $problems "\n"]
         return 1

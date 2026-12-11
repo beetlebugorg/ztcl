@@ -31,7 +31,7 @@ command ztcl::wasm {
     returns {The result of the subcommand.}
     cost {One compute unit for each call and each loop pass of the wasm code.}
     page modules/wasm/
-    see {binary {interp limits}}
+    see {binary {interp limit}}
     example {
         list [ztcl::wasm call $w add 40 2] [ztcl::wasm exports $m]
     } {42 {add func {{i32 i32} i32}}}
