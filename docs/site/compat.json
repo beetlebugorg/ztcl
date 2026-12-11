@@ -3,10 +3,10 @@
  "files": 152,
  "total": 47133,
  "applicable": 40494,
- "pass": 40127,
+ "pass": 40217,
  "run": {
   "date": "2026-12-11",
-  "commit": "082fb630"
+  "commit": "0bf2cbf5"
  },
  "page": "compatibility/",
  "results": [
@@ -14,25 +14,25 @@
    "key": "pass",
    "label": "Pass",
    "group": "pass",
-   "count": 40127
+   "count": 40217
   },
   {
    "key": "bug",
    "label": "Bug",
    "group": "open",
-   "count": 189
+   "count": 121
   },
   {
    "key": "feature",
    "label": "Missing feature",
    "group": "open",
-   "count": 148
+   "count": 144
   },
   {
    "key": "message",
    "label": "Message differs",
    "group": "open",
-   "count": 30
+   "count": 12
   },
   {
    "key": "internals",
@@ -64,23 +64,23 @@
    "name": "Packages and loading",
    "files": 12,
    "applicable": 813,
-   "pass": 686,
-   "open": 127,
+   "pass": 695,
+   "open": 118,
    "counts": {
-    "bug": 2,
+    "bug": 1,
     "feature": 117,
-    "message": 8
+    "message": 0
    }
   },
   {
    "name": "Interpreters and safety",
    "files": 4,
    "applicable": 438,
-   "pass": 373,
-   "open": 65,
+   "pass": 394,
+   "open": 44,
    "counts": {
-    "bug": 30,
-    "feature": 30,
+    "bug": 13,
+    "feature": 26,
     "message": 5
    }
   },
@@ -88,46 +88,22 @@
    "name": "Binary and compression",
    "files": 2,
    "applicable": 710,
-   "pass": 652,
-   "open": 58,
+   "pass": 687,
+   "open": 23,
    "counts": {
-    "bug": 51,
+    "bug": 22,
     "feature": 0,
-    "message": 7
+    "message": 1
    }
   },
   {
    "name": "Commands and variables",
    "files": 22,
    "applicable": 1648,
-   "pass": 1610,
-   "open": 38,
+   "pass": 1617,
+   "open": 31,
    "counts": {
-    "bug": 38,
-    "feature": 0,
-    "message": 0
-   }
-  },
-  {
-   "name": "Files and paths",
-   "files": 9,
-   "applicable": 578,
-   "pass": 565,
-   "open": 13,
-   "counts": {
-    "bug": 9,
-    "feature": 0,
-    "message": 4
-   }
-  },
-  {
-   "name": "Parser and bytecode",
-   "files": 10,
-   "applicable": 681,
-   "pass": 668,
-   "open": 13,
-   "counts": {
-    "bug": 13,
+    "bug": 31,
     "feature": 0,
     "message": 0
    }
@@ -145,15 +121,27 @@
    }
   },
   {
-   "name": "Control flow and procs",
-   "files": 16,
-   "applicable": 705,
-   "pass": 693,
-   "open": 12,
+   "name": "Files and paths",
+   "files": 9,
+   "applicable": 578,
+   "pass": 569,
+   "open": 9,
+   "counts": {
+    "bug": 7,
+    "feature": 0,
+    "message": 2
+   }
+  },
+  {
+   "name": "Parser and bytecode",
+   "files": 10,
+   "applicable": 681,
+   "pass": 671,
+   "open": 10,
    "counts": {
     "bug": 10,
     "feature": 0,
-    "message": 2
+    "message": 0
    }
   },
   {
@@ -181,13 +169,13 @@
    }
   },
   {
-   "name": "Channels",
-   "files": 6,
-   "applicable": 1188,
-   "pass": 1180,
-   "open": 8,
+   "name": "Control flow and procs",
+   "files": 16,
+   "applicable": 705,
+   "pass": 700,
+   "open": 5,
    "counts": {
-    "bug": 6,
+    "bug": 3,
     "feature": 0,
     "message": 2
    }
@@ -212,6 +200,18 @@
    "open": 6,
    "counts": {
     "bug": 6,
+    "feature": 0,
+    "message": 0
+   }
+  },
+  {
+   "name": "Channels",
+   "files": 6,
+   "applicable": 1188,
+   "pass": 1184,
+   "open": 4,
+   "counts": {
+    "bug": 4,
     "feature": 0,
     "message": 0
    }
