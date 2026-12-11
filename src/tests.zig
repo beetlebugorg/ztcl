@@ -5795,3 +5795,26 @@ test "file errors and permissions follow Tcl 9.1" {
     try std.testing.expectEqualStrings("0o472", try it.str(try it.eval("file attributes t9e/a -permissions")));
     try std.testing.expectEqualStrings("wrong # args: should be \"file tildeexpand path\"", try it.str(try it.eval("catch {file tildeexpand} m; set m")));
 }
+
+test "Tcl 9.1 level words, array for, return options, and try variable lists" {
+    var it: tcl.Interp = undefined;
+    try it.init(std.testing.allocator);
+    defer it.deinit();
+    try it.setTclVersion(.v9_1);
+    const got = try it.str(try it.eval(
+        \\set r {}
+        \\lappend r [catch {apply {{} {uplevel -1 {}}}} m] $m
+        \\lappend r [catch {apply {{} {uplevel 0.2 {}}}} m] $m
+        \\array set a {a 1 b 2 c 3}
+        \\lappend r [catch {array for {k v} a {unset a(c)}} m] $m
+        \\catch {return -level 0 -options {-options {-foo 1} -options {-bar 2}}} -> o
+        \\lappend r $o
+        \\lappend r [catch {return -errorstack a x} m] $m
+        \\try {list} on ok {x y z} {lappend r ok3}
+        \\set r
+    ));
+    try std.testing.expectEqualStrings(
+        "1 {bad level \"-1\"} 1 {invalid command name \"0.2\"} 1 {array changed during iteration} {-foo 1 -bar 2 -code 0 -level 0} 1 {forbidden odd-sized list for -errorstack: \"a\"} ok3",
+        got,
+    );
+}
