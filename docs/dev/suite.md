@@ -1,6 +1,6 @@
 # Tcl 8.6.16 suite results
 
-`./dev suite pages` makes this page. Do not edit it by hand. Run on 2026-12-11 at commit `84c3df86`, with the suite runner `zig-out/bin/ztcl-suite` (ReleaseSafe) on all 152 test files. `docs/dev/suite-tests.tsv` has one line for each test.
+`./dev suite pages` makes this page. Do not edit it by hand. Run on 2026-12-11 at commit `b64f7268`, with the suite runner `zig-out/bin/ztcl-suite` (ReleaseSafe) on all 152 test files. `docs/dev/suite-tests.tsv` has one line for each test.
 
 A test is applicable when it is outside the buckets `design`, `platform`, `internals`, and `tcl`. The goal of issue 244 is a pass for each applicable test.
 
@@ -8,8 +8,8 @@ A test is applicable when it is outside the buckets `design`, `platform`, `inter
 
 | Run | Total | Pass | Fail | Skip | Unreached |
 |---|---|---|---|---|---|
-| Interpreter | 47,133 | 40,225 | 544 | 6,246 | 118 |
-| JIT (`-j`) | 47,133 | 40,225 | 544 | 6,246 | 118 |
+| Interpreter | 47,133 | 40,227 | 542 | 6,246 | 118 |
+| JIT (`-j`) | 47,133 | 40,228 | 541 | 6,246 | 118 |
 
 Unreached is the test count of `tools/suite/suite-scope.tsv` minus the tests that ran: the file stopped before them.
 
@@ -19,8 +19,8 @@ Unreached is the test count of `tools/suite/suite-scope.tsv` minus the tests tha
 
 | Run | Total | Apply | Pass | Pass rate |
 |---|---|---|---|---|
-| Interpreter | 68,443 | 39,577 | 37,516 | 94.8 % |
-| JIT (`-j`) | 68,443 | 39,577 | 37,424 | 94.6 % |
+| Interpreter | 68,443 | 39,580 | 37,545 | 94.9 % |
+| JIT (`-j`) | 68,443 | 39,580 | 37,545 | 94.9 % |
 
 The pass count of the interpreter comes from the records of the tests, as on the page Compatibility. The pass count of the JIT comes from the summary line of each file. A file that stops before its summary line has no count there.
 
@@ -44,16 +44,16 @@ The tests of the interpreter run that do not pass, by bucket.
 
 | Bucket | Meaning | Tests |
 |---|---|---|
-| `bug` | A bug in ztcl | 114 |
+| `bug` | A bug in ztcl | 115 |
 | `feature` | A missing feature or option | 144 |
 | `message` | An error message or -errorcode differs | 11 |
-| `internals` | Needs Tcl internals (C test commands, memory debugging) | 3,168 |
+| `internals` | Needs Tcl internals (C test commands, memory debugging) | 3,165 |
 | `design` | Absent by design | 491 |
 | `platform` | Platform only | 729 |
 | `tcl` | Skipped by tclsh too (knownBug, emptyTest, and others) | 2,251 |
 | `untriaged` | Not triaged yet | 0 |
 
-Applicable tests: 40,494. Pass rate of the applicable tests: 99.3 %.
+Applicable tests: 40,497. Pass rate of the applicable tests: 99.3 %.
 
 ## Reasons
 
@@ -61,7 +61,7 @@ The tests of the buckets `bug`, `feature`, `message`, and `untriaged`, by the re
 
 | Bucket | Reason | Tests |
 |---|---|---|
-| `bug` | the result differs from tclsh 8.6.16 | 57 |
+| `bug` | the result differs from tclsh 8.6.16 | 59 |
 | `bug` | 'info': the result differs | 16 |
 | `bug` | 'interp': the result differs | 13 |
 | `bug` | 'expr': the result differs | 6 |
@@ -72,7 +72,6 @@ The tests of the buckets `bug`, `feature`, `message`, and `untriaged`, by the re
 | `bug` | file names and 'glob': the result differs | 3 |
 | `bug` | 'binary': the result differs | 1 |
 | `bug` | namespaces: the result differs | 1 |
-| `bug` | the recursion limit and its message | 1 |
 | `feature` | the real 'tcltest' package; the suite runs a stand-in | 117 |
 | `feature` | a library package of Tcl: safe, msgcat, http, the package index, tcl::tm, or opt | 14 |
 | `feature` | the 'safe' package | 12 |
@@ -110,13 +109,16 @@ The tests of the bucket `internals`, by the command of the Tcl test binary that 
 | `testregexp` | 16 | runner | 'testregexp' exists in tools/build/suite_cmds.zig. The flag REG_EXPECT, the place where a partial match ends, has no stand-in. |
 | `testencoding` | 13 | C package | Tcl_ExternalToUtf and Tcl_UtfToExternal with each flag, profile, and size of buffer. With '-Dcext=true -Dtcl-api=9.1', the runner has a stand-in over the C API of ztcl ('tools/build/suite_capi.zig'... |
 | other, clock.test | 4 | C package | Tests of the C API in a file of the bucket. |
-| other, result.test | 3 | C package | Tests of the C API in a file of the bucket. |
 | other, utf.test | 1 | C package | Tests of the C API in a file of the bucket. |
 | 56 other commands | 334 | C package | Other functions of the C API, one command for each. |
 
 ## JIT differences
 
-Each test has the same result in the two runs.
+Tests with a different result in the JIT run. `socket.test`, `io.test`, and `chanio.test` have timing tests that can change between two runs of one mode. `tools/suite.sh` runs `socket.test`, and `chanio.test` after a failure of `chan-io-36.1`, one more time and keeps the run with more passes. The leak tests of `memory` read the live bytes of the heap, and these change between two runs.
+
+| File | Test | Interpreter | JIT |
+|---|---|---|---|
+| socket.test | socket_inet6-13.1 | fail | pass |
 
 ## Files
 
@@ -139,7 +141,7 @@ Each test has the same result in the two runs.
 | cmdAH.test | decide | 323 | 139 | 2 | 182 | 0 | 139 | 2 | 182 |
 | cmdIL.test | in | 146 | 137 | 3 | 6 | 0 | 137 | 3 | 6 |
 | cmdInfo.test | na | 12 | 0 | 0 | 12 | 0 | 0 | 0 | 12 |
-| cmdMZ.test | in | 92 | 91 | 0 | 1 | 0 | 91 | 0 | 1 |
+| cmdMZ.test | in | 92 | 90 | 1 | 1 | 0 | 90 | 1 | 1 |
 | compExpr-old.test | in | 190 | 183 | 0 | 7 | 0 | 183 | 0 | 7 |
 | compExpr.test | in | 80 | 76 | 0 | 4 | 0 | 76 | 0 | 4 |
 | compile.test | in | 171 | 98 | 62 | 11 | 0 | 98 | 62 | 11 |
@@ -229,17 +231,17 @@ Each test has the same result in the two runs.
 | registry.test | na | 125 | 0 | 0 | 125 | 0 | 0 | 0 | 125 |
 | rename.test | in | 19 | 10 | 1 | 8 | 0 | 10 | 1 | 8 |
 | resolver.test | na | 10 | 0 | 0 | 10 | 0 | 0 | 0 | 10 |
-| result.test | na | 26 | 1 | 3 | 22 | 0 | 1 | 3 | 22 |
+| result.test | na | 26 | 4 | 0 | 22 | 0 | 4 | 0 | 22 |
 | safe-stock.test | decide | 4 | 1 | 3 | 0 | 0 | 1 | 3 | 0 |
 | safe.test | decide | 102 | 71 | 23 | 8 | 0 | 71 | 23 | 8 |
 | scan.test | in | 181 | 180 | 0 | 1 | 0 | 180 | 0 | 1 |
 | security.test | decide | 1 | 1 | 0 | 0 | 0 | 1 | 0 | 0 |
 | set-old.test | in | 153 | 151 | 2 | 0 | 0 | 151 | 2 | 0 |
 | set.test | in | 64 | 63 | 0 | 1 | 0 | 63 | 0 | 1 |
-| socket.test | decide | 175 | 172 | 1 | 2 | 0 | 172 | 1 | 2 |
+| socket.test | decide | 175 | 171 | 2 | 2 | 0 | 172 | 1 | 2 |
 | source.test | decide | 23 | 23 | 0 | 0 | 0 | 23 | 0 | 0 |
 | split.test | in | 17 | 17 | 0 | 0 | 0 | 17 | 0 | 0 |
-| stack.test | decide | 3 | 2 | 1 | 0 | 0 | 2 | 1 | 0 |
+| stack.test | decide | 3 | 3 | 0 | 0 | 0 | 3 | 0 | 0 |
 | string.test | in | 1,266 | 1,248 | 0 | 18 | 0 | 1,248 | 0 | 18 |
 | stringComp.test | in | 279 | 278 | 0 | 1 | 0 | 278 | 0 | 1 |
 | stringObj.test | na | 75 | 0 | 0 | 75 | 0 | 0 | 0 | 75 |
@@ -698,6 +700,10 @@ Each failure has its own line. Skips are grouped by the constraint that stopped 
 
 ### cmdMZ.test
 
+| Test | Bucket | Result (start) |
+|---|---|---|
+| cmdMZ-6.6 | `bug`: the result differs from tclsh 8.6.16 | code 0/0,2: {1 1 1 0 1 1 1 0 1} {28.115385 Âµs/# 52 # 35567.715 #/sec 1.462 net-ms} {10... |
+
 | Skipped by | Tests | Bucket |
 |---|---|---|
 | Unix | 1 | `platform`: a constraint of another platform or word size |
@@ -955,7 +961,7 @@ Each failure has its own line. Skips are grouped by the constraint that stopped 
 
 | Test | Bucket | Result (start) |
 |---|---|---|
-| filename-11.13 | `bug`: file names and 'glob': the result differs | code 1/0,2: no files matched glob pattern "~" \| want: /tmp/ztcl-suite-1279430/36 |
+| filename-11.13 | `bug`: file names and 'glob': the result differs | code 1/0,2: no files matched glob pattern "~" \| want: /tmp/ztcl-suite-1778391/36 |
 | filename-11.17.2 | `design`: 'file link' is outside the root folder model of the file ... | code 1/0,2: could not create new link "link": links are not available in the root folde... |
 | filename-11.17.3 | `design`: 'file link' is outside the root folder model of the file ... | code 1/0,2: could not create new link "link": links are not available in the root folde... |
 | filename-11.17.4 | `design`: 'file link' is outside the root folder model of the file ... | code 1/0,2: could not create new link "link": links are not available in the root folde... |
@@ -1105,7 +1111,7 @@ Each failure has its own line. Skips are grouped by the constraint that stopped 
 | interp-34.6 | `bug`: 'interp': the result differs | code 0/0,2: 3 7 b \| want: 6 4 b |
 | interp-34.7 | `bug`: 'interp': the result differs | code 1/0,2: attempt to call eval in deleted interpreter \| want: 4 0 |
 | interp-34.8 | `message`: an error where tclsh also gives one, with another message | code 1/1: can't wait for variable "x": would wait forever \| want: limit exceeded |
-| interp-34.9 | `bug`: 'interp': the result differs | code 0/0,2: 0 {} 10003 \| want: 1 {time limit exceeded} OK |
+| interp-34.9 | `bug`: 'interp': the result differs | code 0/0,2: 0 {} 10004 \| want: 1 {time limit exceeded} OK |
 
 | Skipped by | Tests | Bucket |
 |---|---|---|
@@ -1404,12 +1410,6 @@ Each failure has its own line. Skips are grouped by the constraint that stopped 
 
 ### result.test
 
-| Test | Bucket | Result (start) |
-|---|---|---|
-| result-6.3 | `internals`: the C API of Tcl | code 0/0,2: eek \| want: bad -errorcode value: expected a list but got "{}a" |
-| result-6.4 | `internals`: the C API of Tcl | code 0/0,2: {list element in braces followed by "a" instead of space} {TCL VALUE LIST J... |
-| result-6.5 | `internals`: the C API of Tcl | code 0/0,2: eek NONE a \| want: {forbidden odd-sized list for -errorstack: "a"} {TCL RE... |
-
 | Skipped by | Tests | Bucket |
 |---|---|---|
 | testsaveresult | 11 | `internals`: a C test command of the Tcl test binary, with no stand-in yet |
@@ -1482,17 +1482,12 @@ Each failure has its own line. Skips are grouped by the constraint that stopped 
 | Test | Bucket | Result (start) |
 |---|---|---|
 | socket-14.5 | `message`: an error where tclsh also gives one, with another message | code 1/1: couldn't open socket: the network policy does not allow the address "192.0.2.... |
+| socket_inet6-13.1 | `bug`: the result differs from tclsh 8.6.16 | code 1/0,2: thread "tid0x7" does not exist \| want: hello 1 |
 
 | Skipped by | Tests | Bucket |
 |---|---|---|
 | nonPortable | 1 | `tcl`: tclsh skips it too |
 | win | 1 | `platform`: a constraint of another platform or word size |
-
-### stack.test
-
-| Test | Bucket | Result (start) |
-|---|---|---|
-| stack-2.1 | `bug`: the recursion limit and its message | code 0/0,2: invalid command name "notaknownproc" \| want: too many nested evaluations (... |
 
 ### string.test
 
