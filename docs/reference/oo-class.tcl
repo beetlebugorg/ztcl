@@ -26,7 +26,7 @@ command oo::class {
     names {oo::object oo::abstract oo::singleton oo::Helpers::callback oo::Helpers::mymethod oo::Helpers::classvariable oo::Helpers::link}
     difference {Tcl 8.6 has no method `new` of `oo::class` itself, so `oo::class new` is an error there, and the error of an unknown method of `oo::class` lists only `create` and `destroy`.}
     see {oo::define oo::objdefine oo::copy my self next}
-    difference {Tcl 9.1 has more definition words and classes of TclOO, such as `private`, `classmethod`, `initialise`, `oo::abstract`, and `oo::singleton`. The 9.1 mode of ztcl, the default, has them. The 8.6 mode has the words and classes of Tcl 8.6 only, with none of these.}
+    difference {Tcl 9.1 has more definition words and classes of TclOO, such as `private`, `classmethod`, `initialise`, `oo::abstract`, and `oo::singleton`. The 9.1 mode of ztcl, the default, has `classmethod`, `initialise`, `oo::abstract`, and `oo::singleton`. The 8.6 mode has the words and classes of Tcl 8.6 only, with none of these. Neither mode has `private`.}
     example {
         oo::class create Note {
             variable text
