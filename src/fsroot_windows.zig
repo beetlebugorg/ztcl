@@ -305,6 +305,13 @@ pub fn setRoot(it: *Interp, path: []const u8) !void {
     if (info.attributes & attr_directory == 0) return error.BadRoot;
     var buf: [final_cap]u16 = undefined;
     const final = finalPath(h, &buf) orelse return error.BadRoot;
+    // The drive letter of the root: the DOS form of its path,
+    // `\\?\C:\...`. A root on a share has none.
+    var dos: [final_cap]u16 = undefined;
+    const dn = GetFinalPathNameByHandleW(h, &dos, final_cap, 0);
+    it.fs.drive = 0;
+    if (dn > 6 and dn < final_cap and dos[5] == ':' and dos[4] < 128 and std.ascii.isAlphabetic(@intCast(dos[4])))
+        it.fs.drive = std.ascii.toUpper(@intCast(dos[4]));
     const fd = sys.win.fdOfHandle(h) orelse return error.BadRoot;
     it.fs.final = try a.dupe(u16, final);
     it.fs.path = try a.dupe(u8, std.mem.trimEnd(u8, path, "/\\"));
