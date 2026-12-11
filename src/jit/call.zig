@@ -100,6 +100,9 @@ pub fn direct(ctx: *EnterCtx, pc: u32, sp: u32) callconv(jit.cc) u32 {
     const v = stack[c.sp - 1];
     it.stackRelease(mark);
     it.nest -= 1;
+    // A scheduled tail call runs after the frame is gone, as on the
+    // slow path.
+    if (it.frame.tail != null) return finish(ctx, slot, argv, saved_ns, v);
     it.setNs(saved_ns);
     it.popFrame();
     slot.* = v;

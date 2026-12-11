@@ -600,6 +600,9 @@ fn qualified(it: *Interp, v: Value) Error!Value {
     return .{ .str = try std.fmt.allocPrint(it.alloc(), "::{s}", .{key}) };
 }
 
+/// Follows `TclNRTailcallObjCmd` of generic/tclBasic.c: the call keeps the
+/// words and the namespace of the proc. The name resolves when the call
+/// runs (`Interp.runTail`, after `TclNRTailcallEval`).
 fn cmdTailcall(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
     if (argv.len < 1) return it.wrongArgs("tailcall ?command? ?arg ...?");
     if (it.frame == &it.global or it.frame.ns != null) {
@@ -611,7 +614,7 @@ fn cmdTailcall(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
     if (argv.len > 1) {
         const words = try it.alloc().dupe(Value, argv[1..]);
         f.tail = words;
-        f.tail_name = try qualified(it, words[0]);
+        f.tail_name = words[0];
         f.tail_ns = try it.alloc().dupe(u8, f.space);
     }
     it.ret_code = .ok;
