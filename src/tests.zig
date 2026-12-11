@@ -5005,6 +5005,46 @@ test "channels: a bad code of a handler, EAGAIN, busy fcopy, and line ends of ge
     try std.testing.expectEqualStrings("1 {chan handler returned bad code: 3} {} 0 1 {wrong # args: should be \"fcopy input output ?-size size? ?-command callback?\"} 0 1 {chan handler \"nolist initialize\" returned non-list: unmatched open brace in list}", got);
 }
 
+test "chan copy: a limit error of a reflected driver keeps its message, and open |cmd & passes the &" {
+    var it: tcl.Interp = undefined;
+    try it.init(std.testing.allocator);
+    defer it.deinit();
+    try it.allow(@backingInt(tcl.interp.Capability.channels) | @backingInt(tcl.interp.Capability.event));
+    testkit.fakeEvents(&it);
+    _ = try it.eval(
+        \\proc spin {cmd c args} {
+        \\    switch $cmd { initialize {return {initialize finalize watch read}} finalize - watch {return} }
+        \\    for {set i 0} {$i < 100000000} {incr i} {}
+        \\    return x
+        \\}
+        \\proc sink {cmd c args} {
+        \\    switch $cmd { initialize {return {initialize finalize watch write}} finalize - watch {return} }
+        \\    return [string length [lindex $args 0]]
+        \\}
+        \\set a [chan create read spin]
+        \\set b [chan create write sink]
+    );
+    it.compute_limit = 100_000;
+    const r = it.eval("fcopy $a $b");
+    try std.testing.expectError(error.TclError, r);
+    try std.testing.expect(std.mem.indexOf(u8, try it.str(it.result), "invalid argument") == null);
+}
+
+test "open |cmd & reads the & as an argument, and close reaps the pid" {
+    if (@import("builtin").os.tag == .windows) return error.SkipZigTest;
+    var it: tcl.Interp = undefined;
+    try it.init(std.testing.allocator);
+    defer it.deinit();
+    try it.allow(@backingInt(tcl.interp.Capability.channels) | @backingInt(tcl.interp.Capability.exec));
+    const got = try it.str(try it.eval(
+        \\set f [open "|echo hi &" r]
+        \\set s [gets $f]
+        \\close $f
+        \\set s
+    ));
+    try std.testing.expectEqualStrings("hi &", got);
+}
+
 test "channels: stdout and stderr write the line end of the platform, crlf on Windows (#1625)" {
     var it: tcl.Interp = undefined;
     try it.init(std.testing.allocator);
