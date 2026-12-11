@@ -65,13 +65,34 @@ check wasi-component wasi -needs {wasm-tools wasmtime} {
 # fake devices.
 check device-examples wasi -needs cargo {
     set z [file normalize [runner]]
+    set rust [wasmRust]
     foreach {n cap} {battery device position location motion sensors sound audio} {
         set d examples/wasm/device-rust/$n
         step $n
-        sh cargo build --release --target wasm32-unknown-unknown --manifest-path $d/Cargo.toml
+        sh ${rust}cargo build --release --target wasm32-unknown-unknown --manifest-path $d/Cargo.toml
         set r [prog $z --allow package,file,channels,event,$cap --fake-device $d/host.tcl]
         want $n [dict get $r out] [string trimright [dev::read $d/expected.txt] \n]
     }
 }
 
+}
+
+# The prefix of a shell command that runs a Rust with the standard
+# library of wasm32-unknown-unknown: "" for the cargo on PATH, or PATH
+# with a folder of rustup first. Homebrew's Rust has no such library and
+# takes no target, so a Mac uses rustup there (keg-only, off PATH).
+proc dev::ck::wasmRust {} {
+    set dirs [list ""]
+    set r [auto_execok rustup]
+    if {$r ne ""} {lappend dirs [file dirname [lindex $r 0]]}
+    lappend dirs /opt/homebrew/opt/rustup/bin /usr/local/opt/rustup/bin
+    if {[info exists ::env(HOME)]} {lappend dirs [file join $::env(HOME) .cargo bin]}
+    foreach dir $dirs {
+        if {$dir ne "" && ![file executable [file join $dir rustc]]} continue
+        set pre [expr {$dir eq "" ? "" : "PATH=[shellQuote $dir]:\$PATH "}]
+        set out [sh -nofail "${pre}rustc --print target-libdir --target wasm32-unknown-unknown"]
+        set lib [lindex [split [string trim $out] \n] end]
+        if {[llength [glob -nocomplain -directory $lib libstd-*.rlib]]} {return $pre}
+    }
+    fail "no Rust has the standard library of wasm32-unknown-unknown: install rustup and run `rustup target add wasm32-unknown-unknown` (on macOS: brew install rustup; rustup toolchain install stable --target wasm32-unknown-unknown)"
 }
