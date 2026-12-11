@@ -199,7 +199,7 @@ test "sysinfo linux: the parser of /proc/PID/stat keeps a name with spaces and p
     try testing.expectEqual(@as(i64, 3), st.threads);
     try testing.expectEqual(@as(u64, 12_340_000_000), st.start_ns);
     try testing.expectEqual(@as(u64, 104857600), st.vsz);
-    try testing.expectEqual(@as(u64, 2560 * 4096), st.rss);
+    try testing.expectEqual(@as(u64, 2560) * std.heap.pageSize(), st.rss);
     try testing.expect(lx.parseStat("12 (cut") == null);
 }
 
