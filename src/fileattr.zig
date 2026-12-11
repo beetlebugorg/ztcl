@@ -13,8 +13,9 @@
 //! that the host made stays hidden.
 //!
 //! The names of `-owner` and `-group` come from `/etc/passwd` and
-//! `/etc/group` in host mode, since ztcl links no C library. A user or a
-//! group with no line there shows as its number.
+//! `/etc/group` of the host, since ztcl links no C library: in host mode
+//! and below a root folder, as Tcl gives them. A user or a group with no
+//! line there shows as its number.
 //!
 //! On Windows the calls are those of tclsh there, in host mode, with the
 //! functions of `fsroot_windows.zig`: a junction to a folder, a hard
@@ -461,13 +462,12 @@ pub fn permissions(s: []const u8, old: u32) ?u32 {
 fn nameOf(it: *Interp, db: []const u8, id: u32) Error![]const u8 {
     var buf: [16]u8 = undefined;
     const key = std.fmt.bufPrint(&buf, "{d}", .{id}) catch unreachable;
-    if (it.fs.host) if (try field(it, db, 2, key, 0)) |n| return n;
+    if (try field(it, db, 2, key, 0)) |n| return n;
     return it.alloc().dupe(u8, key);
 }
 
 /// The ID of `name` in `/etc/passwd` or `/etc/group`, or null.
 fn idOf(it: *Interp, db: []const u8, name: []const u8) Error!?u32 {
-    if (!it.fs.host) return null;
     const v = (try field(it, db, 0, name, 2)) orelse return null;
     return std.fmt.parseInt(u32, v, 10) catch null;
 }
@@ -475,8 +475,9 @@ fn idOf(it: *Interp, db: []const u8, name: []const u8) Error!?u32 {
 /// Field `want` of the first line of the file `db` whose field `at` is
 /// `key`, with `:` between the fields.
 fn field(it: *Interp, db: []const u8, at: usize, key: []const u8, want: usize) Error!?[]const u8 {
-    const rel = (try fsroot.normal(it, db)) orelse return null;
-    const fd = switch (try fsroot.openRel(it, rel, .{}, 0)) {
+    // The lists of the host, also below a root folder (unixFCmd.test
+    // 13.2 and 16.1).
+    const fd = switch (try fsroot.openHostFile(it, db)) {
         .fd => |x| x,
         .err => return null,
     };

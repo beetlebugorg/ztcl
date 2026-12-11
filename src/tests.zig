@@ -3822,8 +3822,11 @@ test "file link, readlink, attributes, and a new mtime and atime in host mode an
     // A symbolic link of the host in a root folder, to a file outside it.
     _ = try it.eval("close [open out.txt w]; file attributes out.txt -permissions 0644; file mkdir jail; file link -symbolic jail/esc [file join [pwd] out.txt]");
     // The root folder makes no links and shows the text of none.
-    _ = try it.eval("cd ../..");
+    _ = try it.eval("set ::own [list [file attributes n.txt -owner] [file attributes n.txt -group]]; cd ../..");
     try tcl.fsroot.setRoot(&it, try testkit.own(it.alloc(), ".zig-cache/ztcl-attr-test"));
+    // The names of the owner and the group come from the lists of the
+    // host below a root folder too, as Tcl gives them.
+    try std.testing.expectEqualStrings("1", try it.str(try it.eval("expr {[list [file attributes n.txt -owner] [file attributes n.txt -group]] eq $::own}")));
     try std.testing.expectError(error.TclError, it.eval("file link -symbolic l3 n.txt"));
     try std.testing.expectEqualStrings("could not create new link \"l3\": links are not available in the root folder", try it.str(it.result));
     try std.testing.expectError(error.TclError, it.eval("file readlink lnk"));
