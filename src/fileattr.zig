@@ -338,6 +338,14 @@ fn get(it: *Interp, k: usize, st: fsroot.Info) Error!Value {
             // of the mode masked with 0x7FFF, as GetPermissionsAttribute
             // of Tcl (unix/tclUnixFCmd.c): a folder keeps its type bit,
             // 040755.
+            if (it.tcl9()) {
+                // Tcl 9.1 writes the prefix 0o: 0o472, and 00000 for none.
+                const m = st.mode & 0o77777;
+                if (m == 0) break :blk .{ .str = "00000" };
+                const o9 = try std.fmt.allocPrint(a, "{o}", .{m});
+                if (o9.len >= 3) break :blk .{ .str = try std.mem.concat(a, u8, &.{ "0o", o9 }) };
+                break :blk .{ .str = try std.mem.concat(a, u8, &.{ "0o", "000"[0 .. 3 - o9.len], o9 }) };
+            }
             const o = try std.fmt.allocPrint(a, "0{o}", .{st.mode & 0o77777});
             if (o.len >= 5) break :blk .{ .str = o };
             break :blk .{ .str = try std.mem.concat(a, u8, &.{ "00000"[0 .. 5 - o.len], o }) };

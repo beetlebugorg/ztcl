@@ -5641,4 +5641,17 @@ test "Tcl 9.1 messages and forms of the expression and list commands" {
             return e;
         };
     }
+test "file errors and permissions follow Tcl 9.1" {
+    var it: tcl.Interp = undefined;
+    try it.init(std.testing.allocator);
+    defer it.deinit();
+    try it.allow(@backingInt(tcl.interp.Capability.channels) | @backingInt(tcl.interp.Capability.file));
+    try tcl.fsroot.setRoot(&it, ".zig-cache");
+    it.tcl = .v9_1;
+    _ = try it.eval("file delete -force t9e; file mkdir t9e; close [open t9e/a w]; close [open t9e/b w]; file attributes t9e/a -permissions 0472");
+    defer _ = it.eval("file delete -force t9e") catch {};
+    try std.testing.expectEqualStrings("error renaming \"t9e/a\" to \"t9e/b\": file exists", try it.str(try it.eval("catch {file rename t9e/a t9e/b} m; set m")));
+    try std.testing.expectEqualStrings("POSIX EEXIST {file exists}", try it.str(try it.eval("set ::errorCode")));
+    try std.testing.expectEqualStrings("0o472", try it.str(try it.eval("file attributes t9e/a -permissions")));
+    try std.testing.expectEqualStrings("wrong # args: should be \"file tildeexpand path\"", try it.str(try it.eval("catch {file tildeexpand} m; set m")));
 }
