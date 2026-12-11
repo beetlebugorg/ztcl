@@ -221,7 +221,7 @@ command http {
             value CHANNEL
             type {channel name}
             summary {Writes the body to a channel in place of the token.}
-            description {The body of the reply goes to CHANNEL, so `http::data` is empty and `http::size` is the count of bytes.}
+            description {The body of the reply goes to CHANNEL, so `http::data` is empty and `http::size` is the count of bytes. A binary body sets CHANNEL to `-translation binary`, so its bytes reach the file as they came, also on Windows, where a file writes crlf by default.}
             example {
                 set f [open body.txt w]
                 set t [http::geturl $url/milk -channel $f]
