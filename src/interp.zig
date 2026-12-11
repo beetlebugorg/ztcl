@@ -2118,10 +2118,12 @@ pub const Interp = struct {
 
     fn allowCommands(it: *Interp, req: u64) Allocator.Error!void {
         // `exec` includes `env` (ztcl#1179): a program of `exec` reads the
-        // environment already, so the array adds no power.
+        // environment already, so the array adds no power. A build with no
+        // `exec`, such as WASI, keeps `env` off.
         const exec_bit = @backingInt(Capability.exec);
         const env_bit = @backingInt(Capability.env);
-        const bits = if (req & exec_bit != 0) req | env_bit else req;
+        const has_exec = comptime exec_supported and features.on("exec");
+        const bits = if (has_exec and req & exec_bit != 0) req | env_bit else req;
         const new = bits & ~it.capabilities;
         it.capabilities |= bits;
         if (new & env_bit != 0) try it.fillEnvArray();

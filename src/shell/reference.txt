@@ -200,8 +200,8 @@ sub: zlib gzip DATA ?-level LEVEL? ?-header HEADER? | Compresses bytes into the 
 sub: zlib gunzip DATA ?-headerVar VARNAME? | Decompresses data of the gzip form.
 sub: zlib crc32 DATA ?STARTVALUE? | Gives the CRC-32 of bytes.
 sub: zlib adler32 DATA ?STARTVALUE? | Gives the Adler-32 of bytes.
-sub: zlib push MODE CHANNEL ?OPTION VALUE ...? | Not supported yet: a transform of a channel.
-sub: zlib stream MODE ?OPTION VALUE ...? | Not supported yet: a stream object for data in parts.
+sub: zlib push MODE CHANNEL ?OPTION VALUE ...? | Adds a compression or decompression transform to a channel.
+sub: zlib stream MODE ?OPTION VALUE ...? | Makes a stream object for data in parts.
 == foreach
 syn: foreach VARLIST LIST ?VARLIST LIST ...? BODY
 does: Runs a script for each element of one or more lists.
@@ -789,6 +789,7 @@ opt: -options DICT | Gives the options as one dictionary.
 syn: tailcall COMMAND ?ARG ...?
 does: Ends the current proc and runs a command in its place.
 ex: apply {{} {tailcall string toupper ab}} => AB
+ex: proc t0 {} {tailcall; return kept}; t0 => 
 == tcl::unsupported::corotype
 syn: tcl::unsupported::corotype CORONAME
 does: Tells how a coroutine waits: in yield, in yieldto, or active.

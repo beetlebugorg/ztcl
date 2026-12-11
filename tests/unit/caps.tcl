@@ -203,7 +203,7 @@ set b [open /dev/null r]
 set r [list $a $b]
 close $a
 close $b
-set r} {stdin stdout} -allow file,channels -needs posix
+set r} {stdin stdout} -allow file,channels -needs posix -notclsh {the parent interp of tools/suite/unit-tclsh.tcl holds the standard channels open; a top-level tclsh 8.6.16 gives stdin stdout}
 
 test {a safe child aliases clock, min, and max to its parent} {set c [interp create -safe]
 set r [lsort [interp aliases $c]]
