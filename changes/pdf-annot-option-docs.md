@@ -1,0 +1,1 @@
+- **Reference**: each option of `ztcl::pdf annotate` has a description.

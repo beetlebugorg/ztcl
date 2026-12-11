@@ -1586,6 +1586,9 @@ The river was high in May.}
             value BOX
             type list
             summary {The box of the annotation: x0 y0 x1 y1 in points.}
+            description {
+                The four numbers are the corners of the box, in the points of the page from its lower left corner. The box is the `/Rect` of the annotation: a viewer clicks and shows it there. A type with points can leave it out, and the box then goes around the points.
+            }
             example {set e [ztcl::pdf open $file]; ztcl::pdf annotate $e 1 circle -rect {10 10 60 40}; dict get [lindex [ztcl::pdf annotations $e 1] end] rect} {10.0 10.0 60.0 40.0}
             error {ztcl::pdf annotate $rd 1 circle -rect {0 0 1}} {a box is a list of four numbers: x0 y0 x1 y1} {ZTCL PDF BOX}
         }
@@ -1593,6 +1596,9 @@ The river was high in May.}
             value TEXT
             type string
             summary {The text of the annotation: the note of `text`, and the text that `freetext` shows.}
+            description {
+                The text goes in `/Contents`. A viewer shows it in the popup of a note and as the tool tip of other types. For `freetext` it is also the text that the appearance draws, in lines that fit the box.
+            }
             example {set e [ztcl::pdf open $file]; ztcl::pdf annotate $e 1 text -rect {200 150 220 170} -contents "See page 2."; dict get [lindex [ztcl::pdf annotations $e 1] end] contents} {See page 2.}
             noerrors {Any text is a valid value.}
         }
@@ -1600,6 +1606,9 @@ The river was high in May.}
             value TEXT
             type string
             summary {The name of the author.}
+            description {
+                The name goes in `/T`, which a viewer shows as the author in the list of comments.
+            }
             example {set e [ztcl::pdf open $file]; ztcl::pdf annotate $e 1 text -rect {200 150 220 170} -author Ana; dict get [lindex [ztcl::pdf annotations $e 1] end] author} Ana
             noerrors {Any text is a valid value; an empty one removes it.}
         }
@@ -1617,6 +1626,9 @@ The river was high in May.}
             value RGB
             type list
             summary {The fill color of a square, a circle, or a polygon, or empty for none.}
+            description {
+                The color is three numbers from 0 to 1, red, green, and blue, as for `-color`. The appearance fills a square, a circle, and a polygon with it.
+            }
             example {set e [ztcl::pdf open $file]; ztcl::pdf annotate $e 1 square -rect {50 50 150 100} -interior {1 1 0}; dict get [lindex [ztcl::pdf annotations $e 1] end] interior} {#ffff00}
             error {ztcl::pdf annotate $rd 1 square -rect {0 0 9 9} -interior {1 0}} {a color is a list of 3 numbers from 0 to 1, or empty for none} {ZTCL PDF VALUE}
         }
@@ -1625,6 +1637,9 @@ The river was high in May.}
             type number
             default 1
             summary {The width of the border or of the line; 0 for none.}
+            description {
+                The width is in points. It sets the border of a box or a shape, and the stroke of a line, a polygon, a polyline, and an ink path. A link with 0 has no border.
+            }
             example {set e [ztcl::pdf open $file]; ztcl::pdf annotate $e 1 line -line {10 10 100 60} -width 3; dict get [lindex [ztcl::pdf annotations $e 1] end] width} 3.0
             error {ztcl::pdf annotate $rd 1 line -line {10 10 100 60} -width -1} {the width is a number from 0 to 1000} {ZTCL PDF VALUE}
         }
@@ -1633,6 +1648,9 @@ The river was high in May.}
             type number
             default 1
             summary {The opacity of the appearance, from 0 to 1.}
+            description {
+                The value goes in `/CA`: 1, the default, draws the appearance at full strength, and 0.5 draws it half see-through.
+            }
             example {set e [ztcl::pdf open $file]; ztcl::pdf annotate $e 1 square -rect {50 50 150 100} -color {0 0 1} -opacity 0.5; dict get [lindex [ztcl::pdf annotations $e 1] end] opacity} 0.5
             error {ztcl::pdf annotate $rd 1 square -rect {0 0 9 9} -opacity 2} {the opacity is a number from 0 to 1} {ZTCL PDF VALUE}
         }
@@ -1650,6 +1668,9 @@ The river was high in May.}
             value POINTS
             type list
             summary {The two ends of a line: x1 y1 x2 y2.}
+            description {
+                The ends are in the points of the page. The box of the annotation goes around them when `-rect` is left out.
+            }
             example {set e [ztcl::pdf open $file]; ztcl::pdf annotate $e 1 line -line {10 10 100 60}; dict get [lindex [ztcl::pdf annotations $e 1] end] line} {10 10 100 60}
             error {ztcl::pdf annotate $rd 1 line -line {10 10}} {a line is 4 numbers: x1 y1 x2 y2} {ZTCL PDF VALUE}
         }
@@ -1657,6 +1678,9 @@ The river was high in May.}
             value POINTS
             type list
             summary {The points of a polygon or a polyline, as x y pairs.}
+            description {
+                The list has an even count of numbers, two for each point, in the points of the page. A polygon closes its path; a polyline leaves it open.
+            }
             example {set e [ztcl::pdf open $file]; ztcl::pdf annotate $e 1 polygon -vertices {10 10 60 10 35 50} -color {0 0 0}; dict get [lindex [ztcl::pdf annotations $e 1] end] vertices} {10 10 60 10 35 50}
             error {ztcl::pdf annotate $rd 1 polygon -vertices {10 10 60}} {the vertices are pairs of numbers, at least 2 points} {ZTCL PDF VALUE}
         }
@@ -1664,6 +1688,9 @@ The river was high in May.}
             value PATHS
             type list
             summary {The paths of an ink annotation: a list of lists of x y pairs.}
+            description {
+                Each list in the list is one stroke of the pen, as x y pairs in the points of the page. A viewer draws each stroke as its own path.
+            }
             example {set e [ztcl::pdf open $file]; ztcl::pdf annotate $e 1 ink -ink {{10 10 20 30 30 10} {40 10 50 30}}; llength [dict get [lindex [ztcl::pdf annotations $e 1] end] ink]} 2
             error {ztcl::pdf annotate $rd 1 ink -ink {{10}}} {a path of ink is pairs of numbers} {ZTCL PDF VALUE}
         }
@@ -1671,6 +1698,9 @@ The river was high in May.}
             value URI
             type string
             summary {The address that a link opens.}
+            description {
+                The link opens the address with a URI action. A link takes one of `-uri` and `-page`; with both, `-page` counts.
+            }
             example {set e [ztcl::pdf open $file]; ztcl::pdf annotate $e 2 link -rect {72 72 200 90} -uri https://example.org/; dict get [lindex [ztcl::pdf annotations $e 2] 0] uri} https://example.org/
             noerrors {Any text is a valid value.}
         }
@@ -1678,6 +1708,9 @@ The river was high in May.}
             value PAGE
             type integer
             summary {The page that a link goes to, from 1.}
+            description {
+                The link goes to that page of the same file and fits it to the window. With `-uri` too, `-page` counts. A page that the file does not have is an error.
+            }
             example {set e [ztcl::pdf open $file]; ztcl::pdf annotate $e 1 link -rect {72 72 200 90} -page 2; dict get [lindex [ztcl::pdf annotations $e 1] end] page} 2
             error {ztcl::pdf annotate $rd 1 link -rect {0 0 9 9} -page 7} {there is no page 7: the document has 2 pages} {ZTCL PDF INDEX}
         }
@@ -1685,6 +1718,9 @@ The river was high in May.}
             value NAME
             type word
             summary {The name of the icon of a note, such as `Note`, `Comment`, or `Help`, for a viewer that draws its own.}
+            description {
+                The name goes in `/Name`. The appearance of ztcl draws the same note for each name; a viewer that draws its own icon uses the name.
+            }
             example {set e [ztcl::pdf open $file]; ztcl::pdf annotate $e 1 text -rect {200 150 220 170} -icon Comment; dict get [lindex [ztcl::pdf annotations $e 1] end] icon} Comment
             error {ztcl::pdf annotate $rd 1 text -rect {0 0 9 9} -icon {}} {an icon is a name of 1 to 127 bytes} {ZTCL PDF VALUE}
         }
@@ -1693,6 +1729,9 @@ The river was high in May.}
             type boolean
             default false
             summary {Whether a viewer shows the text of a note open at first.}
+            description {
+                With a true value, a viewer opens the popup of the note when it shows the page. The default is closed.
+            }
             example {set e [ztcl::pdf open $file]; ztcl::pdf annotate $e 1 text -rect {200 150 220 170} -open 1; dict get [lindex [ztcl::pdf annotations $e 1] end] open} 1
             error {ztcl::pdf annotate $rd 1 text -rect {0 0 9 9} -open maybe} {expected boolean value but got "maybe"} {TCL VALUE NUMBER}
         }
@@ -1701,6 +1740,9 @@ The river was high in May.}
             type number
             default 12
             summary {The size of the text of a `freetext`.}
+            description {
+                The size is in points, 12 by default. The text is in Helvetica, and its lines fit the width of the box.
+            }
             example {set e [ztcl::pdf open $file]; ztcl::pdf annotate $e 1 freetext -rect {150 20 290 60} -contents "Draft" -size 18; dict get [lindex [ztcl::pdf annotations $e 1] end] size} 18.0
             error {ztcl::pdf annotate $rd 1 freetext -rect {0 0 9 9} -size 0} {the size is a number above 0, up to 1000} {ZTCL PDF VALUE}
         }
