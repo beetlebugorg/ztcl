@@ -141,11 +141,14 @@ proc dev::suite::prepare {cfg file} {
         file copy $runner [file join $root ztclsh]
         dev::write $root.args [join [concat $options --tclsh] \n]\n
     } else {
-        # The shell adds PWD and SHLVL to the environment: env removes
+        # The shell adds PWD, SHLVL, and _ to the environment: env removes
         # them, so the program gets the environment of its caller
-        # (env.test).
+        # (env.test). dash, the /bin/sh of Debian, drops a variable whose
+        # name is not a name of the shell, such as the § of env-4.3:
+        # bash keeps it.
+        set shell [expr {[file executable /bin/bash] ? "/bin/bash" : "/bin/sh"}]
         set sh [file join $root ztclsh]
-        dev::write $sh "#!/bin/sh\nexec /usr/bin/env -u PWD -u SHLVL [shq $runner] [join [lmap w $options {shq $w}]] --cwd \"\$PWD\" --tclsh \"\$@\"\n"
+        dev::write $sh "#!$shell\nexec /usr/bin/env -u PWD -u SHLVL -u _ [shq $runner] [join [lmap w $options {shq $w}]] --cwd \"\$PWD\" --tclsh \"\$@\"\n"
         file attributes $sh -permissions 0755
     }
     # The run has no data of the caller: its environment is this list,
