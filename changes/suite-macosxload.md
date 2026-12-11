@@ -1,0 +1,1 @@
+- **macOSXLoad.test in `./dev suite run` (dev tool):** the file gave no result on macOS: the stand-in of tcltest had no `testSingleFile`, and the root of the run had no load.test and unload.test, which the file sources. Both are there now.
