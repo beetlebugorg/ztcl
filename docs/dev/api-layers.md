@@ -115,6 +115,26 @@ Errors go the same way on each surface. The adapter catches the Zig error and ca
 
 `src/cext/abi.zig` has the check of today: `mismatches` compares the integer types of each Zig function of a slot with the signature letters of `slots*.zig`, and `requireSizes` stops a build of 9.0 or 9.1 on a difference. The adapter makes the C type of each parameter from the same letters, so the check moves into the adapter. A core type that has no conversion to the letter of the slot gives a `@compileError` with the name of the slot and the number of the argument. The check of `src/capi.zig:457` moves into `cApi` in the same way.
 
+### Reference counts
+
+A `Tcl_Obj` and a `Value` of the core have two kinds of memory. A `Tcl_Obj` has a reference count. A `Value` is in the heap of the collector (`src/gc.zig`). The bridge follows these rules:
+
+1. A `Tcl_Obj` stays a C record with its own `refCount`. The macros of `tcl.h`, such as `Tcl_IncrRefCount` and `Tcl_GetString`, read and write `refCount`, `bytes`, and `typePtr` directly, so the record keeps the layout of Tcl.
+2. From the core to C, a `Value` becomes a `Tcl_Obj` of a ztcl type: `typePtr` is the ztcl type, and the internal form holds the `Value`. The `updateStringProc` of the type makes the text from the `Value` only on demand. The `Value` is pinned (`gc.hold`) from the creation of the `Tcl_Obj` until `TclFreeObj` calls the `freeIntRepProc`, which releases the pin.
+3. From C to the core, a `Tcl_Obj` of the ztcl type gives its `Value` with no copy. An int, a double, or a list of the C side converts by the rule of the core. A `Tcl_Obj` of each other type gives its text.
+4. A change of an unshared `Tcl_Obj` from C, such as `Tcl_SetIntObj`, frees the internal form, and so releases the pin of a ztcl type.
+5. In the other direction, a `Value` of the core that holds a `Tcl_Obj` of a type of a package calls `Tcl_IncrRefCount`, and the finalizer of the collector calls `Tcl_DecrRefCount`. A cycle through the two sides is not collected, as in Tcl.
+6. The object of the interp result belongs to the interp, which holds one count of it.
+
+The code of today (`src/cext/cext.zig`, `toObj` and `fromObj`) differs from rules 2, 3, and 5:
+
+- Rule 2: `toObj` copies each `Value` into a new `Tcl_Obj` at each call into C: an int, a double, a list with a copy of each element, or text. There is no ztcl type and no pin.
+- Rule 3: `fromObj` copies an int, a double, the elements of a list, and the text into the memory of the interp at each return.
+- Rule 5: a `Tcl_Obj` of a type of a package becomes its text at the return to the core, so the core holds no `Tcl_Obj` and the type is lost.
+- Rules 1, 4, and 6 hold today. `Tcl_SetWideIntObj` and the other set functions free the internal form, and `Tcl_SetObjResult` and `result` (`src/cext/obj.zig`) keep one count for the interp.
+
+The adapter `tclSlot` of step 1 follows rule 3 for its arguments: `wrap.valueOf` gives the int or the double of the internal form, and the text for each other type, with no copy. The text is valid only during the call. A list rep gives its text, because the scalar functions of step 1 take no list.
+
 ### Compute units and traces
 
 A wrapper charges the compute units of the surface of today. A Tcl command charges at the dispatch of the interpreter. A call of the native API of ztk charges one compute unit, as `callWidget` does (ztk `src/abi.zig:225-232`). The core function charges its own work. When the interp has an execution trace or a command trace, the wrapper of the native API makes the words of the call for the trace and calls the trace hooks, as `runWidgetText` does today (ztk `src/abi.zig:231-240`). With no trace, the wrapper makes no words.
@@ -145,6 +165,30 @@ In the target:
 4. The level 8.6 has no such slot, so the adapter is not compiled at 8.6.
 
 The tests of today stay: the test of `obj.zig:642` (the cases of `indexObj.test` of Tcl 9.1), the cext suite runner, and the suite.
+
+### The result of step 1
+
+Step 1 (ztcl#2294) has the first form of the adapter. The names in the code:
+
+- `src/scalar.zig` (core): the rules of integers, doubles, booleans, and index words with no interp, and the message function `message`. `lindex` and the other list commands, `expr`, and `string is` use them.
+- `src/model.zig` (core): `Fn(f, .{ .doc, .tcl_c, .errors })`, the entry of a model.
+- `src/cext/model.zig`: the entries of the five slots of step 1.
+- `src/cext/wrap.zig`: `tclSlot(entry, .{ .keep })`, the adapter.
+
+`tclSlot` covers a core function with one or two arguments of the types `Value`, `isize`, `i64`, `i32`, `bool`, and `f64`, and a result of one of these types. The result goes to a pointer argument at the end. It checks the made function against the letters of its slot. `keep` gives the object the internal form that Tcl gives it after a read from text, because the core function sees only the `Value`.
+
+The adapter cannot yet do these:
+
+- An argument of text (`const char *`, or a pointer and a length), an enum, a struct, a callback, or `*Interp`.
+- A slot with a different form, such as `Tcl_GetBoolFromObj` with its flags and its variable of one, two, or four bytes, and `Tcl_GetLongFromObj`, whose `long` has the size of the platform. These stay written by hand and call the core functions.
+- The C types from the letters of the slot. The adapter makes the C types from the core types and checks them against the letters. `requireSizes` of `src/cext/abi.zig` still checks the slots that are written by hand.
+- A form of `Message` with an argument other than the text of the first object.
+
+The cost of step 1 at the level 9.1:
+
+- The size of `libtcl9.1.so` (ReleaseFast) went from 68,231,896 to 68,300,504 bytes: +0.10%.
+- The time of a Debug build with `-Dcext=true` and a new local cache has no clean measure yet. On the shared host, two pairs of builds gave 100 s before and 110 s after, then 159 s before and 293 s after. The load of other builds changes the time more than the change does. The adapter makes five small functions, so a measure on a quiet host is the next check.
+- Lines: the existing files lost 375 lines and got 61. The new files have 514 lines: `scalar.zig` 308 (with 52 lines of tests), `wrap.zig` 147, `model.zig` 21, `cext/model.zig` 38.
 
 ### Worked example 2: `pack` in ztk with no Tcl words
 
