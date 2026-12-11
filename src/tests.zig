@@ -1443,6 +1443,8 @@ test "the Windows jail gives an error for each escape" {
         .{ "list [file pathtype @d:/a] [file pathtype /a] [file pathtype @o:a] [file pathtype a]", "absolute volumerelative volumerelative relative" },
         .{ "join [list [file nativename @d:/a/b] [file separator] [file volumes]] ,", "@d:\\a\\b,\\,@d:/" },
         .{ "list [file join @d:/ a b] [file split @d:/a/b] [file dirname @d:/a] [glob -directory @d:/ su*]", "@d:/a/b {@d:/ a b} @d:/ @d:/sub" },
+        .{ "list [file pathtype com1] [file pathtype NUL:] [file pathtype null] [file normalize cOm1:] [file normalize ///sub]", "absolute absolute relative COM1 @d:/sub" },
+        .{ "list [file normalize //?/@o:/sub/../sub] [file attributes / -hidden] [file attributes @d:/ -system] [catch {file attributes / -hidden 1}]", "//?/@o:/sub 0 0 1" },
     }) |case| {
         const script = try subst(a, case[0], std.ascii.toLower(d), d);
         const got = it.eval(script) catch |e| {
