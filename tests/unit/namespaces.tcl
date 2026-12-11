@@ -78,7 +78,7 @@ test {info default and info args in a namespace/2} {namespace eval n {proc q {x 
 
 test {recursion through subst, an ensemble, and unknown stays bounded/1} {set s {[subst $s]}; catch {subst $s} m; set m} {too many nested evaluations (infinite loop?)}
 test {recursion through subst, an ensemble, and unknown stays bounded/2} {namespace ensemble create -command e1 -map {a {e1 a}}; catch {e1 a} m; set m} {too many nested evaluations (infinite loop?)}
-test {recursion through subst, an ensemble, and unknown stays bounded/3} {proc unknown args {nosuch2 x}; catch {nosuch1} m; set m} {invalid command name "nosuch2"} -ztcl {tclsh gives too many nested evaluations}
+test {recursion through subst, an ensemble, and unknown stays bounded/3} {proc unknown args {nosuch2 x}; catch {nosuch1} m; set m} {too many nested evaluations (infinite loop?)}
 
 test {an ensemble with no map finds an exact subcommand with one lookup/1} {namespace eval ::e {
     namespace export a* b
