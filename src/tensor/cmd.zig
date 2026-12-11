@@ -211,7 +211,7 @@ const modules_list = [_]mods.Module{
 pub const modules: []const mods.Module = &modules_list;
 
 fn install(it: *Interp) Error!void {
-    inline for (subs) |s| try it.register("ztcl::tensor::" ++ s.name, s.f);
+    inline for (subs) |s| try it.register("ztcl::tensor::" ++ s.name, gpu.guard(s.f));
 }
 
 // ---- Helpers ----

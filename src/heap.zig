@@ -1305,6 +1305,27 @@ fn collectOnce(h: *Heap) void {
     h.stats.sweep_ns += clock() -| t1;
 }
 
+/// Marks each block that `roots` reaches and calls `visit` while the
+/// mark bits are set, with no sweep: no block is freed, and the mark bits
+/// are clear at the end. A mark that stops early calls no `visit`. The
+/// GPU allocator of `ztcl::tensor` uses it inside a command, where a
+/// precise build cannot sweep (`tensor/gpu.zig`).
+pub fn markOnly(h: *Heap, ctx: *anyopaque, roots: *const fn (*anyopaque, *Heap) bool, visit: *const fn (*anyopaque, *Heap) void) void {
+    const ok_before = h.mark_ok;
+    defer h.mark_ok = ok_before;
+    h.mark_ok = true;
+    h.work.clearRetainingCapacity();
+    h.buildTable();
+    defer h.table_on = false;
+    defer {
+        h.work.clearRetainingCapacity();
+        for (h.spans.items) |s| @memset(s.mark, 0);
+    }
+    if (!roots(ctx, h)) return;
+    drain(h);
+    if (h.mark_ok) visit(ctx, h);
+}
+
 fn clock() u64 {
     return @import("meter.zig").monoNs();
 }
