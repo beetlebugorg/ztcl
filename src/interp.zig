@@ -1390,6 +1390,9 @@ pub const Interp = struct {
     /// The local name of an element link while its trace runs. A trace
     /// callback gets this name with an empty index, as in Tcl.
     trace_shown: ?[]const u8 = null,
+    /// A write trace unset the variable: the `set` that wrote gives the
+    /// empty string (`trace.after`).
+    write_wiped: bool = false,
     /// The active searches of `array startsearch`.
     searches: std.ArrayList(@import("extra.zig").Search) = .empty,
     /// The last compiled regular expressions.
@@ -4437,6 +4440,24 @@ pub const Interp = struct {
         return if (cell.v == .val) cell.v.val else null;
     }
 
+    /// Writes a variable and gives the result of the command that wrote:
+    /// `v`, or the empty string when a write trace unset the variable. Tcl
+    /// does the same in TclPtrSetVarIdx (generic/tclVar.c): it returns the
+    /// empty object when the Var is undefined after the write traces ran.
+    /// `set`, `append`, `lappend`, and `incr` all take this path.
+    pub fn setVarResult(it: *Interp, full: []const u8, v: Value) Error!Value {
+        it.write_wiped = false;
+        try it.setVar(full, v);
+        if (it.write_wiped) {
+            it.write_wiped = false;
+            return Value.empty;
+        }
+        // A write trace can change the value: Tcl gives the value of the
+        // variable after the traces (varPtr->value.objPtr).
+        if (it.var_traces != 0) return it.getVarPlain(full);
+        return v;
+    }
+
     /// Writes a variable by its full name ("a" or "a(i)").
     pub fn setVar(it: *Interp, full: []const u8, v: Value) Error!void {
         it.dropElem();
@@ -4547,9 +4568,9 @@ pub const Interp = struct {
         }
         if (e.array.v == .arr) {
             if (elemOrDefault(e.array.v.arr, e.index)) |v| return v;
-            return it.readFail(.read, e.name, "can't read \"{s}({s})\": no such element in array", .{ e.name, e.index });
         }
-        return it.readFail(.lookup_elem, e.name, "can't read \"{s}({s})\": no such variable", .{ e.name, e.index });
+        // The link is a variable of its own: Tcl names the local name.
+        return it.readFail(.lookup, local, "can't read \"{s}\": no such variable", .{local});
     }
 
     fn writeElemLink(it: *Interp, e: *ElemLink, v: Value, local: []const u8) Error!void {
