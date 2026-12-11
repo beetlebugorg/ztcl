@@ -66,6 +66,8 @@ const Class = struct {
     var_stamp: u32 = 1,
     ctor: ?*Method = null,
     dtor: ?*Method = null,
+    /// The class that holds the `classmethod` methods of this class.
+    delegate: ?*Object = null,
 };
 
 pub const Object = struct {
@@ -239,9 +241,10 @@ fn state(it: *Interp) Error!*State {
     inline for (.{ "constructor", "deletemethod", "destructor", "export", "forward", "method", "renamemethod", "self", "unexport" }) |n| {
         try it.register("oo::define::" ++ n, defineCmd);
     }
-    inline for (.{ "class", "deletemethod", "export", "forward", "method", "renamemethod", "unexport" }) |n| {
+    inline for (.{ "class", "deletemethod", "export", "forward", "method", "renamemethod", "self", "unexport" }) |n| {
         try it.register("oo::objdefine::" ++ n, defineCmd);
     }
+    if (it.tcl9()) try it.register("oo::define::classmethod", defineCmd);
     try it.register("oo::Link", cmdLink);
     try it.register("self", cmdSelf);
     try it.register("next", cmdNext);
@@ -255,7 +258,90 @@ fn state(it: *Interp) Error!*State {
     try it.register("oo::Helpers::next", cmdNext);
     try it.register("oo::Helpers::nextto", cmdNextto);
     try makeSlots(it, st);
+    if (it.tcl9()) try prelude(it);
     return st;
+}
+
+/// The helpers of TclOO in Tcl 9.1 that need no native support: `callback`,
+/// `mymethod`, `classvariable`, `link`, `initialise`, and the metaclasses
+/// `oo::singleton` and `oo::abstract` (TIP 478 and its follow-ups). The
+/// text is a script that the first use of TclOO runs once.
+const prelude_script =
+    \\namespace eval ::oo::Helpers {
+    \\    proc callback {method args} {
+    \\        list [uplevel 1 {namespace which my}] $method {*}$args
+    \\    }
+    \\    proc mymethod {method args} {
+    \\        list [uplevel 1 {namespace which my}] $method {*}$args
+    \\    }
+    \\    proc classvariable {args} {
+    \\        set ns [info object namespace [uplevel 1 {self class}]]
+    \\        set vs {}
+    \\        foreach v $args {lappend vs $v $v}
+    \\        uplevel 1 [list namespace upvar $ns {*}$vs]
+    \\    }
+    \\    proc LinkDrop {cmd old new op} {
+    \\        catch {rename $cmd {}}
+    \\    }
+    \\    proc link {args} {
+    \\        set my [uplevel 1 {namespace which my}]
+    \\        set ns [uplevel 1 {namespace current}]
+    \\        foreach link $args {
+    \\            if {[llength $link] == 2} {
+    \\                lassign $link cmd method
+    \\            } elseif {[llength $link] == 1} {
+    \\                set cmd [set method [lindex $link 0]]
+    \\            } else {
+    \\                return -code error -errorcode {TCL WRONGARGS} "bad link specification \"$link\""
+    \\            }
+    \\            if {![string match ::* $cmd]} {
+    \\                set cmd [string trimright $ns :]::$cmd
+    \\            }
+    \\            interp alias {} $cmd {} $my $method
+    \\            trace add command $my delete [list ::oo::Helpers::LinkDrop $cmd]
+    \\        }
+    \\        return
+    \\    }
+    \\}
+    \\proc ::oo::define::initialise {body} {
+    \\    set clsns [info object namespace [self]]
+    \\    tailcall apply [list {} $body $clsns]
+    \\}
+    \\proc ::oo::define::initialize {body} {
+    \\    set clsns [info object namespace [self]]
+    \\    tailcall apply [list {} $body $clsns]
+    \\}
+    \\::oo::class create ::oo::abstract {
+    \\    superclass ::oo::class
+    \\    unexport create new createWithNamespace
+    \\}
+    \\::oo::class create ::oo::singleton {
+    \\    superclass ::oo::class
+    \\    variable object
+    \\    unexport create createWithNamespace
+    \\    method new args {
+    \\        if {![info exists object] || ![info object isa object $object]} {
+    \\            set object [next {*}$args]
+    \\            ::oo::objdefine $object {
+    \\                method destroy {} {
+    \\                    error "may not destroy a singleton object"
+    \\                }
+    \\                method <cloned> {original} {
+    \\                    error "may not clone a singleton object"
+    \\                }
+    \\            }
+    \\        }
+    \\        return $object
+    \\    }
+    \\}
+    ;
+
+fn prelude(it: *Interp) Error!void {
+    const saved = it.result;
+    const code = it.error_code;
+    _ = try it.eval(prelude_script);
+    it.result = saved;
+    it.error_code = code;
 }
 
 // ---- Slots (TIP 380) ----
@@ -291,6 +377,46 @@ const slot_methods = [_]struct { name: []const u8, params: []const u8, body: []c
     , .exported = false },
 };
 
+/// The slot methods of Tcl 9.1: each element of a list goes through
+/// `Resolve` first, and `-prepend`, `-remove`, and `-appendifnew` exist
+/// (TIP 516 and TIP 567; TclOODefineSlots of tclOODefineCmds.c).
+const slot_methods_91 = [_]struct { name: []const u8, params: []const u8, body: []const u8, exported: ?bool }{
+    .{ .name = "Resolve", .params = "list", .body = "return $list", .exported = null },
+    .{ .name = "-set", .params = "args", .body =
+    \\set my [namespace which my]
+    \\set args [lmap a $args {uplevel 1 [list $my Resolve $a]}]
+    \\uplevel 1 [list $my Set $args]
+    , .exported = true },
+    .{ .name = "-append", .params = "args", .body =
+    \\set my [namespace which my]
+    \\set args [lmap a $args {uplevel 1 [list $my Resolve $a]}]
+    \\uplevel 1 [list $my Set [list {*}[uplevel 1 [list $my Get]] {*}$args]]
+    , .exported = true },
+    .{ .name = "-prepend", .params = "args", .body =
+    \\set my [namespace which my]
+    \\set args [lmap a $args {uplevel 1 [list $my Resolve $a]}]
+    \\uplevel 1 [list $my Set [list {*}$args {*}[uplevel 1 [list $my Get]]]]
+    , .exported = true },
+    .{ .name = "-appendifnew", .params = "args", .body =
+    \\set my [namespace which my]
+    \\set args [lmap a $args {uplevel 1 [list $my Resolve $a]}]
+    \\set current [uplevel 1 [list $my Get]]
+    \\foreach a $args {
+    \\    if {$a ni $current} {lappend current $a}
+    \\}
+    \\uplevel 1 [list $my Set $current]
+    , .exported = true },
+    .{ .name = "-remove", .params = "args", .body =
+    \\set my [namespace which my]
+    \\set args [lmap a $args {uplevel 1 [list $my Resolve $a]}]
+    \\set new {}
+    \\foreach e [uplevel 1 [list $my Get]] {
+    \\    if {$e ni $args} {lappend new $e}
+    \\}
+    \\uplevel 1 [list $my Set $new]
+    , .exported = true },
+};
+
 const SlotKind = enum { filter, mixin, superclass, variable };
 
 fn makeSlots(it: *Interp, st: *State) Error!void {
@@ -309,6 +435,11 @@ fn makeSlots(it: *Interp, st: *State) Error!void {
         m.* = .{ .name = d.name, .kind = .proc, .params = .{ .str = d.params }, .body = .{ .str = d.body }, .owner = slot, .exported = d.exported };
         try sm.put(a, d.name, m);
     }
+    if (it.tcl9()) for (slot_methods_91) |d| {
+        const m = try a.create(Method);
+        m.* = .{ .name = d.name, .kind = .proc, .params = .{ .str = d.params }, .body = .{ .str = d.body }, .owner = slot, .exported = d.exported };
+        try sm.put(a, d.name, m);
+    };
     try forwardTo(it, sm, slot, "--default-operation", "-append");
     // `destroy` of a slot is not public.
     const hide = try a.create(Method);
@@ -327,9 +458,24 @@ fn makeSlots(it: *Interp, st: *State) Error!void {
         try native(it, &o.methods, o, "Get", SlotAccess(d[1], d[2]).get, false);
         try native(it, &o.methods, o, "Set", SlotAccess(d[1], d[2]).set, false);
         // A mixin and a superclass replace their list by default.
-        if (d[1] == .mixin or d[1] == .superclass) try forwardTo(it, &o.methods, o, "--default-operation", "-set");
+        if (d[1] == .mixin or d[1] == .superclass) {
+            try forwardTo(it, &o.methods, o, "--default-operation", "-set");
+            if (it.tcl9()) try native(it, &o.methods, o, "Resolve", ResolveClass.resolve, false);
+        }
     }
 }
+
+/// `Resolve` of a class slot: a class name becomes the full name of the
+/// class, and any other word stays as it is.
+const ResolveClass = struct {
+    fn resolve(it: *Interp, _: *State, call: *Call, args: []const Value) Error!Value {
+        if (args.len != 1) return it.failCode("TCL WRONGARGS", "wrong # args: should be \"{s} list\"", .{try it.str(call.argv[0])});
+        const word = try it.str(args[0]);
+        const o = findObject(it, word) orelse return args[0];
+        if (o.cls == null) return args[0];
+        return fullV(it, o);
+    }
+};
 
 /// A method that forwards to `my OP`.
 fn forwardTo(it: *Interp, map: *Methods, owner: *Object, name: []const u8, op: []const u8) Error!void {
@@ -419,8 +565,8 @@ fn need(it: *Interp, v: Value) Error!*Object {
     return lookup(it, word) orelse it.failCode(try std.fmt.allocPrint(it.alloc(), "TCL LOOKUP OBJECT {s}", .{word}), "{s} does not refer to an object", .{word});
 }
 
-fn needClass(it: *Interp, v: Value) Error!*Object {
-    const word = try it.str(v);
+/// The object that a word names inside a definition or outside, or null.
+fn findObject(it: *Interp, word: []const u8) ?*Object {
     const st: *State = @ptrCast(@alignCast(it.oo.?));
     var found: ?*Object = null;
     if (st.defs.items.len > 0 and !std.mem.startsWith(u8, word, "::")) {
@@ -432,10 +578,16 @@ fn needClass(it: *Interp, v: Value) Error!*Object {
         while (i > 0 and found == null) {
             i -= 1;
             const from = st.defs.items[i].from;
-            found = lookup(it, try std.fmt.allocPrint(it.alloc(), "::{s}{s}{s}", .{ from, if (from.len > 0) "::" else "", word }));
+            found = lookup(it, std.fmt.allocPrint(it.alloc(), "::{s}{s}{s}", .{ from, if (from.len > 0) "::" else "", word }) catch return null);
         }
-        if (found == null) found = lookup(it, try std.fmt.allocPrint(it.alloc(), "::{s}", .{word}));
+        if (found == null) found = lookup(it, std.fmt.allocPrint(it.alloc(), "::{s}", .{word}) catch return null);
     } else found = lookup(it, word);
+    return found;
+}
+
+fn needClass(it: *Interp, v: Value) Error!*Object {
+    const word = try it.str(v);
+    const found = findObject(it, word);
     // As Tcl, a name with no object is the error of an object.
     const o = found orelse return it.failCode(try std.fmt.allocPrint(it.alloc(), "TCL LOOKUP OBJECT {s}", .{word}), "{s} does not refer to an object", .{word});
     if (o.cls == null) return it.failCode(try std.fmt.allocPrint(it.alloc(), "TCL LOOKUP CLASS {s}", .{word}), "\"{s}\" is not a class", .{word});
@@ -467,6 +619,13 @@ fn newObject(it: *Interp, st: *State, class: *Object, name_in: ?[]const u8, ns_i
     if (name_in != null and it.commands.contains(key)) return it.failCode("TCL OO OVERWRITE_OBJECT", "can't create object \"{s}\": command already exists with that name", .{name_in.?});
     const o = try a.create(Object);
     o.* = .{ .name = key, .ns = try it.internNs(space), .class = class, .id = id };
+    // In Tcl 9.1 the namespace of an object finds the helpers (`callback`,
+    // `link`, ...) through its namespace path.
+    if (it.tcl9()) {
+        const path = try a.alloc([]const u8, 1);
+        path[0] = try it.internNs("oo::Helpers");
+        try it.ns_paths.put(a, o.ns, path);
+    }
     st.epoch += 1;
     if (inherits(class, st.class_class)) {
         o.cls = try a.create(Class);
@@ -683,8 +842,18 @@ fn classLinks(a: std.mem.Allocator, c: *Object, name: []const u8, out: *std.Arra
     for (cls.supers.items) |s| try classLinks(a, s, name, out, filter, depth + 1, part);
 }
 
+/// The delegates of a class object and of its ancestors, as implicit
+/// mixins of the class object (TIP 478: classmethod).
+fn delegateLinks(a: std.mem.Allocator, c: *Object, name: []const u8, out: *std.ArrayList(Link), filter: bool, depth: u32) Error!void {
+    const cls = c.cls orelse return;
+    if (depth > 64) return;
+    if (cls.delegate) |d| try classLinks(a, d, name, out, filter, 0, 0);
+    for (cls.supers.items) |s| try delegateLinks(a, s, name, out, filter, depth + 1);
+}
+
 fn methodLinks(a: std.mem.Allocator, o: *Object, name: []const u8, out: *std.ArrayList(Link), filter: bool) Error!void {
     for (o.mixins.items) |m| try classLinks(a, m, name, out, filter, 0, 0);
+    if (o.cls != null) try delegateLinks(a, o, name, out, filter, 0);
     try classLinks(a, o.class, name, out, filter, 0, 1);
     if (o.methods.get(name)) |m| {
         if (m.kind != .none) try addLink(a, out, m, filter);
@@ -1526,7 +1695,39 @@ fn defineCmd(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
     if (std.mem.indexOf(u8, word, if (on_object) "oo::define::" else "oo::objdefine::") != null) return it.failCode("TCL OO MONKEY_BUSINESS", "attempt to misuse API", .{});
     // The object of the definition can end inside its script (TclOOGetDefineCmdContext).
     if (st.defs.items[st.defs.items.len - 1].obj.dead) return it.failCode("TCL OO MONKEY_BUSINESS", "this command cannot be called when the object has been deleted", .{});
+    if (eql(tail(word), "classmethod") and it.tcl9()) return classMethod(it, st, argv);
     return defineOne(it, st, tail(word), argv);
+}
+
+/// `classmethod name ?args body?` (TIP 478). The body becomes a method of
+/// the delegate of the class, which every class object that inherits from
+/// the class sees. The instances get a method of the same name that calls
+/// the method of their class. TclOO of Tcl 9.1 mixes a delegate class
+/// into the class objects; the chain here adds the delegates in place.
+fn classMethod(it: *Interp, st: *State, argv: []const Value) Error!Value {
+    const a = it.alloc();
+    const def = st.defs.items[st.defs.items.len - 1];
+    const o = def.obj;
+    if (def.on_object or o.cls == null) return it.failCode("TCL OO MONKEY_BUSINESS", "attempt to misuse API", .{});
+    if (argv.len != 2 and argv.len != 4) return it.failCode("TCL WRONGARGS", "wrong # args: should be \"{s} name ?args body?\"", .{try it.str(argv[0])});
+    const name = try it.str(argv[1]);
+    if (argv.len == 4) _ = try cmds.makeProc(it, argv[2], argv[3]);
+    const cls = o.cls.?;
+    if (cls.delegate == null) {
+        cls.delegate = try newObject(it, st, st.class_class, null, null);
+    }
+    const d = cls.delegate.?;
+    if (argv.len == 4) {
+        const m = try a.create(Method);
+        m.* = .{ .name = try a.dupe(u8, name), .kind = .proc, .params = argv[2], .body = argv[3], .owner = d };
+        try d.cls.?.methods.put(a, m.name, m);
+    }
+    var quoted: std.ArrayList(u8) = .empty;
+    try ns_mod.addWord(a, &quoted, name, true);
+    const f = try a.create(Method);
+    f.* = .{ .name = try a.dupe(u8, name), .kind = .proc, .params = .{ .str = "args" }, .body = .{ .str = try std.fmt.allocPrint(a, "tailcall [info object class [self]] {s} {{*}}$args", .{quoted.items}) }, .owner = o };
+    try o.cls.?.methods.put(a, f.name, f);
+    return Value.empty;
 }
 
 fn cmdUnknownDef(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
@@ -1568,7 +1769,7 @@ fn slotCall(it: *Interp, st: *State, on_object: bool, word: []const u8, args: []
 }
 
 const define_subs = [_][]const u8{ "constructor", "deletemethod", "destructor", "export", "filter", "forward", "method", "mixin", "renamemethod", "self", "superclass", "unexport", "variable" };
-const objdefine_subs = [_][]const u8{ "class", "deletemethod", "export", "filter", "forward", "method", "mixin", "renamemethod", "unexport", "variable" };
+const objdefine_subs = [_][]const u8{ "class", "deletemethod", "export", "filter", "forward", "method", "mixin", "renamemethod", "self", "unexport", "variable" };
 
 /// The slot operation of a word: -append, -clear, or -set.
 fn slotOp(word: []const u8) ?u8 {
@@ -1605,12 +1806,28 @@ fn defineOne(it: *Interp, st: *State, sub_in: []const u8, argv: []const Value) E
     if (!def.on_object and o.cls == null) return it.failCode("TCL OO MONKEY_BUSINESS", "attempt to misuse API", .{});
     const methods: *Methods = if (def.on_object) &o.methods else &o.cls.?.methods;
     if (eql(s, "method")) {
-        if (args.len != 3) return it.failCode("TCL WRONGARGS", "wrong # args: should be \"{s} name args body\"", .{try it.str(argv[0])});
+        const flags = it.tcl9();
+        if (args.len != 3 and !(flags and args.len == 4)) {
+            if (flags) return it.failCode("TCL WRONGARGS", "wrong # args: should be \"{s} name ?option? args body\"", .{try it.str(argv[0])});
+            return it.failCode("TCL WRONGARGS", "wrong # args: should be \"{s} name args body\"", .{try it.str(argv[0])});
+        }
         const name = try it.str(args[0]);
+        // TIP 500: an option after the name sets the export state.
+        var exported: ?bool = null;
+        if (args.len == 4) {
+            const f = try it.str(args[1]);
+            const opts = [_][]const u8{ "-export", "-private", "-unexport" };
+            var hit: ?usize = null;
+            for (opts, 0..) |op, i| {
+                if (f.len > 1 and std.mem.startsWith(u8, op, f)) hit = i;
+            }
+            const i = hit orelse return it.failCode("TCL LOOKUP INDEX export flag", "bad export flag \"{s}\": must be -export, -private, or -unexport", .{f});
+            exported = i == 0;
+        }
         // The parameter list is checked now.
-        _ = try cmds.makeProc(it, args[1], args[2]);
+        _ = try cmds.makeProc(it, args[args.len - 2], args[args.len - 1]);
         const m = try a.create(Method);
-        m.* = .{ .name = try a.dupe(u8, name), .kind = .proc, .params = args[1], .body = args[2], .owner = o };
+        m.* = .{ .name = try a.dupe(u8, name), .kind = .proc, .params = args[args.len - 2], .body = args[args.len - 1], .owner = o, .exported = exported };
         try methods.put(a, m.name, m);
         return Value.empty;
     }
@@ -1723,7 +1940,8 @@ fn defineOne(it: *Interp, st: *State, sub_in: []const u8, argv: []const Value) E
         for (rest) |v| {
             const c = try needClass(it, v);
             if (has(found.items, c)) {
-                if (is_mixin) continue;
+                if (is_mixin and !it.tcl9()) continue;
+                if (is_mixin) return it.failCode("TCL OO REPETITIOUS", "class should only be a direct mixin once", .{});
                 return it.failCode("TCL OO REPETITIOUS", "class should only be a direct superclass once", .{});
             }
             if (!is_mixin and inherits(c, o)) return it.failCode("TCL OO CIRCULARITY", "attempt to form circular dependency graph", .{});
@@ -1760,6 +1978,11 @@ fn defineOne(it: *Interp, st: *State, sub_in: []const u8, argv: []const Value) E
             try c.cls.?.subs.append(a, o);
         }
         return Value.empty;
+    }
+    if (eql(s, "self") and def.on_object) {
+        // TIP 470: `self` of oo::objdefine gives the name of the object.
+        if (args.len != 0) return it.failCode("TCL WRONGARGS", "wrong # args: should be \"self\"", .{});
+        return fullV(it, o);
     }
     if (eql(s, "self")) {
         // `self` with words defines on the class as an object.
@@ -2103,3 +2326,39 @@ pub fn register(it: *Interp) std.mem.Allocator.Error!void {
 }
 
 const slot_names = [_][]const u8{ "::oo::Slot", "::oo::define::filter", "::oo::define::mixin", "::oo::define::superclass", "::oo::define::variable", "::oo::objdefine::filter", "::oo::objdefine::mixin", "::oo::objdefine::variable" };
+
+test "oo 9.1: classmethod, slots, singleton, abstract, method flags" {
+    const tcl = @import("ztcl.zig");
+    var it: tcl.Interp = undefined;
+    try it.init(std.testing.allocator);
+    defer it.deinit();
+    try it.setTclVersion(.v9_1);
+    const ev = @import("testkit.zig").eval;
+    try std.testing.expectEqualStrings("::B x 1", try ev(&it,
+        \\oo::class create A {classmethod find args {return "[self] $args"}}
+        \\oo::class create B {superclass A}
+        \\B find x 1
+    ));
+    try std.testing.expectEqualStrings("::B y", try ev(&it, "[B new] find y"));
+    try std.testing.expectEqualStrings("p q r s", try ev(&it,
+        \\oo::class create M1 {}
+        \\oo::define M1 {variable p q}
+        \\oo::define M1 {variable -appendifnew q r; variable -append s}
+        \\info class variables M1
+    ));
+    try std.testing.expectEqualStrings("1 1 ::y", try ev(&it,
+        \\oo::abstract create X {method foo {} {}}
+        \\oo::class create Y {superclass X}
+        \\list [catch {X new}] [catch {X create x}] [Y create ::y]
+    ));
+    try std.testing.expectEqualStrings("1 1 {may not destroy a singleton object}", try ev(&it,
+        \\oo::singleton create S {}
+        \\set o [S new]
+        \\list [expr {$o eq [S new]}] [catch {$o destroy} m] $m
+    ));
+    try std.testing.expectEqualStrings("::o 1", try ev(&it,
+        \\oo::object create o
+        \\oo::objdefine o {method m -unexport {} {return ok}}
+        \\list [oo::objdefine o self] [catch {o m}]
+    ));
+}
