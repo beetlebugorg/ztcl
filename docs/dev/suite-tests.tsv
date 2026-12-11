@@ -1757,7 +1757,7 @@ chanio.test	chan-io-53.3	pass	pass
 chanio.test	chan-io-53.4	pass	pass		
 chanio.test	chan-io-53.5	pass	pass		
 chanio.test	chan-io-53.6	pass	pass		
-chanio.test	chan-io-53.7	fail	fail	bug	cleanup: can not find channel named "file693"
+chanio.test	chan-io-53.7	pass	pass		
 chanio.test	chan-io-53.8	pass	pass		
 chanio.test	chan-io-53.8a	pass	pass		
 chanio.test	chan-io-53.9	pass	pass		
@@ -11541,8 +11541,8 @@ compile.test	compile-12.2	skip	skip	design	memory
 compile.test	compile-12.3	pass	pass		
 compile.test	compile-12.4	pass	pass		
 compile.test	compile-13.1	pass	pass		
-compile.test	compile-13.2	fail	fail	bug	setup: the recursion limit of this interpreter is 600
-compile.test	compile-13.3	fail	fail	bug	code 0/0,2: 1 1 1 1 \| want: 
+compile.test	compile-13.2	pass	pass		
+compile.test	compile-13.3	pass	pass		
 compile.test	compile-14.1	pass	pass		
 compile.test	compile-14.2	pass	pass		
 compile.test	compile-15.1	pass	pass		
@@ -12884,7 +12884,7 @@ execute.test	execute-4.3	pass	pass
 execute.test	execute-5.1	pass	pass		
 execute.test	execute-6.1	pass	pass		
 execute.test	execute-6.10	pass	pass		
-execute.test	execute-6.11	fail	fail	bug	code 1/0,2: invalid command name "load" \| want: {This is a result: 1} {This is a result: 1}
+execute.test	execute-6.11	fail	fail	bug	code 1/0,2: package "Tcltest" isn't loaded statically \| want: {This is a result: 1} {This is a result: 1}
 execute.test	execute-6.12	pass	pass		
 execute.test	execute-6.13	pass	pass		
 execute.test	execute-6.14	pass	pass		
@@ -27803,7 +27803,7 @@ fCmd.test	fCmd-6.22	pass	pass
 fCmd.test	fCmd-6.23	skip	skip	platform	xdev
 fCmd.test	fCmd-6.24	pass	pass		
 fCmd.test	fCmd-6.25	fail	fail	message	code 1/1: can't create directory "td2": permission denied \| want: error copying "td2" to "~/td1/td2": permission denied
-fCmd.test	fCmd-6.26	fail	fail	message	code 1/1: error copying "~/td1": permission denied \| want: error copying "~/td1" to "td1": "/tmp/ztcl-suite-8755/35/td1/td2": permission denied
+fCmd.test	fCmd-6.26	fail	fail	message	code 1/1: error copying "~/td1": permission denied \| want: error copying "~/td1" to "td1": "/tmp/ztcl-suite-131472/35/td1/td2": permission denied
 fCmd.test	fCmd-6.27	skip	skip	platform	xdev
 fCmd.test	fCmd-6.28	skip	skip	platform	xdev
 fCmd.test	fCmd-6.29	skip	skip	platform	xdev
@@ -27885,7 +27885,7 @@ fileName.test	filename-11.1	pass	pass
 fileName.test	filename-11.10	skip	skip	internals	testsetplatform
 fileName.test	filename-11.11	skip	skip	internals	testsetplatform
 fileName.test	filename-11.12	skip	skip	internals	testsetplatform
-fileName.test	filename-11.13	fail	fail	bug	code 1/0,2: no files matched glob pattern "~" \| want: /tmp/ztcl-suite-8755/36
+fileName.test	filename-11.13	fail	fail	bug	code 1/0,2: no files matched glob pattern "~" \| want: /tmp/ztcl-suite-131472/36
 fileName.test	filename-11.14	pass	pass		
 fileName.test	filename-11.15	pass	pass		
 fileName.test	filename-11.16	pass	pass		
@@ -31415,7 +31415,7 @@ info.test	info-9.7	pass	pass
 info.test	info-9.8	pass	pass		
 info.test	info-9.9	pass	pass		
 init.test	init-0.1	pass	pass		
-init.test	init-0.2	fail	fail	bug	code 0/0,2: 1 0 0 \| want: 1 0 1
+init.test	init-0.2	pass	pass		
 init.test	init-1.1	pass	pass		
 init.test	init-1.2	pass	pass		
 init.test	init-1.3	pass	pass		
@@ -31600,10 +31600,10 @@ interp.test	interp-21.1	pass	pass
 interp.test	interp-21.2	pass	pass		
 interp.test	interp-21.3	pass	pass		
 interp.test	interp-21.4	pass	pass		
-interp.test	interp-21.5	fail	fail	bug	code 0/0,2: cd encoding exec fconfigure file glob open pwd socket source tcl:encoding:dirs tcl:file:atime tcl:file:attributes tcl:file:copy tcl:file:del \| want: cd encoding exec exit fconfigure fi...
+interp.test	interp-21.5	fail	fail	bug	code 0/0,2: cd encoding exec fconfigure file glob load open pwd socket source tcl:encoding:dirs tcl:file:atime tcl:file:attributes tcl:file:copy tcl:fil \| want: cd encoding exec exit fconfigure fi...
 interp.test	interp-21.6	pass	pass		
 interp.test	interp-21.7	pass	pass		
-interp.test	interp-21.8	fail	fail	bug	code 0/0,2: cd encoding exec fconfigure file glob open pwd socket source tcl:encoding:dirs tcl:file:atime tcl:file:attributes tcl:file:copy tcl:file:del \| want: cd encoding exec exit fconfigure fi...
+interp.test	interp-21.8	fail	fail	bug	code 0/0,2: cd encoding exec fconfigure file glob load open pwd socket source tcl:encoding:dirs tcl:file:atime tcl:file:attributes tcl:file:copy tcl:fil \| want: cd encoding exec exit fconfigure fi...
 interp.test	interp-21.9	pass	pass		
 interp.test	interp-22.1	pass	pass		
 interp.test	interp-22.2	pass	pass		
@@ -31615,7 +31615,7 @@ interp.test	interp-22.7	pass	pass
 interp.test	interp-22.8	pass	pass		
 interp.test	interp-22.9	pass	pass		
 interp.test	interp-23.1	pass	pass		
-interp.test	interp-23.2	fail	fail	bug	code 0/0,2: {cd encoding exec fconfigure file glob open pwd socket source tcl:encoding:dirs tcl:file:atime tcl:file:attributes tcl:file:copy tcl:file:de \| want: {cd encoding exec exit fconfigure f...
+interp.test	interp-23.2	fail	fail	bug	code 0/0,2: {cd encoding exec fconfigure file glob load open pwd socket source tcl:encoding:dirs tcl:file:atime tcl:file:attributes tcl:file:copy tcl:fi \| want: {cd encoding exec exit fconfigure f...
 interp.test	interp-24.1	pass	pass		
 interp.test	interp-24.10	pass	pass		
 interp.test	interp-24.11	pass	pass		
@@ -31659,9 +31659,9 @@ interp.test	interp-29.1.6	pass	pass
 interp.test	interp-29.1.7	pass	pass		
 interp.test	interp-29.1.8	pass	pass		
 interp.test	interp-29.1.9	pass	pass		
-interp.test	interp-29.2.1	fail	fail	bug	code 0/0,2: 600 \| want: 1000
-interp.test	interp-29.2.2	fail	fail	bug	code 0/0,2: 600 \| want: 1000
-interp.test	interp-29.2.3	fail	fail	bug	code 0/0,2: 600 \| want: 1000
+interp.test	interp-29.2.1	pass	pass		
+interp.test	interp-29.2.2	pass	pass		
+interp.test	interp-29.2.3	pass	pass		
 interp.test	interp-29.2.4	pass	pass		
 interp.test	interp-29.2.5	pass	pass		
 interp.test	interp-29.2.6	pass	pass		
@@ -31669,32 +31669,32 @@ interp.test	interp-29.2.7	pass	pass
 interp.test	interp-29.2.8	pass	pass		
 interp.test	interp-29.3.1	pass	pass		
 interp.test	interp-29.3.10a	pass	pass		
-interp.test	interp-29.3.10b	fail	fail	bug	code 0/0,2: 0 ok \| want: 1 {too many nested evaluations (infinite loop?)}
+interp.test	interp-29.3.10b	pass	pass		
 interp.test	interp-29.3.11a	pass	pass		
-interp.test	interp-29.3.11b	fail	fail	bug	code 0/0,2: 0 ok \| want: 1 {too many nested evaluations (infinite loop?)}
+interp.test	interp-29.3.11b	pass	pass		
 interp.test	interp-29.3.12a	pass	pass		
 interp.test	interp-29.3.12b	pass	pass		
 interp.test	interp-29.3.2	pass	pass		
 interp.test	interp-29.3.3	pass	pass		
-interp.test	interp-29.3.4	fail	fail	bug	code 0/0,2: 0 ok \| want: 1 {falling back due to new recursion limit}
-interp.test	interp-29.3.5	fail	fail	bug	code 0/0,2: 0 ok \| want: 1 {falling back due to new recursion limit}
+interp.test	interp-29.3.4	pass	pass		
+interp.test	interp-29.3.5	pass	pass		
 interp.test	interp-29.3.6	pass	pass		
 interp.test	interp-29.3.7a	pass	pass		
 interp.test	interp-29.3.7b	pass	pass		
-interp.test	interp-29.3.7c	fail	fail	bug	code 0/0,2: 0 ok \| want: 1 {too many nested evaluations (infinite loop?)}
+interp.test	interp-29.3.7c	pass	pass		
 interp.test	interp-29.3.8a	pass	pass		
-interp.test	interp-29.3.8b	fail	fail	bug	code 0/0,2: 0 ok \| want: 1 {too many nested evaluations (infinite loop?)}
+interp.test	interp-29.3.8b	pass	pass		
 interp.test	interp-29.3.9a	pass	pass		
 interp.test	interp-29.3.9b	pass	pass		
-interp.test	interp-29.4.1	fail	fail	bug	code 0/0,2: 599 \| want: 50
-interp.test	interp-29.4.2	fail	fail	bug	code 0/0,2: 599 \| want: 50
-interp.test	interp-29.5.1	fail	fail	bug	code 1/0,2: the recursion limit of this interpreter is 600 \| want: 1 20000
-interp.test	interp-29.5.2	fail	fail	bug	code 1/0,2: the recursion limit of this interpreter is 600 \| want: 1 20000
-interp.test	interp-29.5.3	fail	fail	bug	code 1/0,2: the recursion limit of this interpreter is 600 \| want: 1 20000
-interp.test	interp-29.5.4	fail	fail	bug	code 1/0,2: the recursion limit of this interpreter is 600 \| want: 1 20000
-interp.test	interp-29.6.1	fail	fail	bug	code 0/0,2: 600 \| want: 1000
+interp.test	interp-29.4.1	pass	pass		
+interp.test	interp-29.4.2	pass	pass		
+interp.test	interp-29.5.1	pass	pass		
+interp.test	interp-29.5.2	pass	pass		
+interp.test	interp-29.5.3	pass	pass		
+interp.test	interp-29.5.4	pass	pass		
+interp.test	interp-29.6.1	pass	pass		
 interp.test	interp-29.6.10	pass	pass		
-interp.test	interp-29.6.2	fail	fail	bug	code 0/0,2: 600 \| want: 1000
+interp.test	interp-29.6.2	pass	pass		
 interp.test	interp-29.6.3	pass	pass		
 interp.test	interp-29.6.4	pass	pass		
 interp.test	interp-29.6.5	pass	pass		
@@ -31731,7 +31731,7 @@ interp.test	interp-34.5	fail	fail	bug	code 0/0,2: 3 7 b \| want: 6 4 b
 interp.test	interp-34.6	fail	fail	bug	code 0/0,2: 3 7 b \| want: 6 4 b
 interp.test	interp-34.7	fail	fail	bug	code 1/0,2: attempt to call eval in deleted interpreter \| want: 4 0
 interp.test	interp-34.8	fail	fail	message	code 1/1: can't wait for variable "x": would wait forever \| want: limit exceeded
-interp.test	interp-34.9	fail	fail	bug	code 0/0,2: 0 {} 10005 \| want: 1 {time limit exceeded} OK
+interp.test	interp-34.9	fail	fail	bug	code 0/0,2: 0 {} 10001 \| want: 1 {time limit exceeded} OK
 interp.test	interp-35.1	pass	pass		
 interp.test	interp-35.10	pass	pass		
 interp.test	interp-35.11	pass	pass		
@@ -32217,8 +32217,8 @@ io.test	io-53.1	pass	pass
 io.test	io-53.10	pass	pass		
 io.test	io-53.11	pass	pass		
 io.test	io-53.12	pass	pass		
-io.test	io-53.13	fail	fail	message	code 1/1: FAIL \| want: error reading "*": *
-io.test	io-53.14	fail	fail	message	code 1/1: FAIL \| want: error writing "*": *
+io.test	io-53.13	pass	pass		
+io.test	io-53.14	pass	pass		
 io.test	io-53.15	pass	pass		
 io.test	io-53.16	pass	pass		
 io.test	io-53.17	pass	pass		
@@ -32228,7 +32228,7 @@ io.test	io-53.4	pass	pass
 io.test	io-53.4.1	pass	pass		
 io.test	io-53.5	pass	pass		
 io.test	io-53.6	pass	pass		
-io.test	io-53.7	fail	fail	bug	code 1/0,2: illegal use of & in a command pipeline \| want: 3450
+io.test	io-53.7	pass	pass		
 io.test	io-53.8	pass	pass		
 io.test	io-53.8a	pass	pass		
 io.test	io-53.8b	pass	pass		
@@ -33450,14 +33450,14 @@ lmap.test	lmap-7.9	pass	pass
 lmap.test	lmap-7.9a	pass	pass		
 lmap.test	lmap-8.1	pass	pass		
 lmap.test	lmap-8.2	pass	pass		
-load.test	load-1.1	fail	fail	message	code 1/1: invalid command name "load" \| want: wrong # args: should be "load ?-global? ?-lazy? ?--? fileName ?packageName? ?interp?"
-load.test	load-1.2	fail	fail	message	code 1/1: invalid command name "load" \| want: wrong # args: should be "load ?-global? ?-lazy? ?--? fileName ?packageName? ?interp?"
-load.test	load-1.3	fail	fail	message	code 1/1: invalid command name "load" \| want: could not find interpreter "foobar"
-load.test	load-1.4	fail	fail	message	code 1/1: invalid command name "load" \| want: must specify either file name or package name
-load.test	load-1.5	fail	fail	message	code 1/1: invalid command name "load" \| want: must specify either file name or package name
-load.test	load-1.6	fail	fail	message	code 1/1: invalid command name "load" \| want: package "Unknown" isn't loaded statically
-load.test	load-1.7	fail	fail	message	code 1/1: invalid command name "load" \| want: bad option "-abc": must be -global, -lazy, or --
-load.test	load-1.8	fail	fail	message	code 1/1: invalid command name "load" \| want: couldn't figure out package name for -global
+load.test	load-1.1	pass	pass		
+load.test	load-1.2	pass	pass		
+load.test	load-1.3	pass	pass		
+load.test	load-1.4	pass	pass		
+load.test	load-1.5	pass	pass		
+load.test	load-1.6	pass	pass		
+load.test	load-1.7	pass	pass		
+load.test	load-1.8	pass	pass		
 load.test	load-10.1	skip	skip	internals	pkga.soRequired
 load.test	load-11.1	skip	skip	internals	pkga.soRequired
 load.test	load-2.1	skip	skip	internals	pkga.soRequired
@@ -37934,8 +37934,8 @@ parse.test	parse-18.6	pass	pass
 parse.test	parse-18.7	pass	pass		
 parse.test	parse-18.8	pass	pass		
 parse.test	parse-18.9	pass	pass		
-parse.test	parse-19.1	fail	fail	bug	setup: invalid command name "load"
-parse.test	parse-19.2	fail	fail	bug	setup: invalid command name "load"
+parse.test	parse-19.1	fail	fail	bug	setup: package "Tcltest" isn't loaded statically
+parse.test	parse-19.2	fail	fail	bug	setup: package "Tcltest" isn't loaded statically
 parse.test	parse-19.3	skip	skip	tcl	emptyTest
 parse.test	parse-19.4	skip	skip	tcl	emptyTest
 parse.test	parse-2.1	skip	skip	internals	testparser
@@ -40393,9 +40393,9 @@ safe.test	safe-11.4	pass	pass
 safe.test	safe-11.5	pass	pass		
 safe.test	safe-11.6	pass	pass		
 safe.test	safe-11.7	pass	pass		
-safe.test	safe-11.7.1	fail	fail	feature	code 0/0: wrong # args: should be "encoding convertfrom ?encoding? data"     while executing "encoding convertfrom"     invoked from within "encoding  \| want: wrong # args: should be "encoding con...
+safe.test	safe-11.7.1	pass	pass		
 safe.test	safe-11.8	pass	pass		
-safe.test	safe-11.8.1	fail	fail	feature	code 0/0: wrong # args: should be "encoding convertto ?encoding? data"     while executing "encoding convertto"     invoked from within "encoding conv \| want: wrong # args: should be "encoding con...
+safe.test	safe-11.8.1	pass	pass		
 safe.test	safe-12.1	pass	pass		
 safe.test	safe-12.2	pass	pass		
 safe.test	safe-12.3	pass	pass		
@@ -40427,7 +40427,7 @@ safe.test	safe-16.7	pass	pass
 safe.test	safe-16.8	pass	pass		
 safe.test	safe-2.1	skip	skip	tcl	emptyTest
 safe.test	safe-2.2	pass	pass		
-safe.test	safe-2.3	fail	fail	feature	code 0/0,2:  \| want: ::tcl::mathfunc::max ::tcl::mathfunc::min clock
+safe.test	safe-2.3	pass	pass		
 safe.test	safe-3.1	pass	pass		
 safe.test	safe-3.2	pass	pass		
 safe.test	safe-3.3	fail	fail	feature	code 1/0,2: no such file or directory \| want: 
@@ -40442,7 +40442,7 @@ safe.test	safe-5.3	fail	fail	feature	code 0/0,2: 1 {can't find package SafeTestP
 safe.test	safe-5.4	fail	fail	feature	code 0/0,2: 1 {can't find package SafeTestPackage1} 1 {can't find package SafeTestPackage2} 1 {invalid command name "HeresPackage1"} 1 {invalid command  \| want: 0 1.2.3 0 2.3.4 0 OK1 0 OK2
 safe.test	safe-5.5	fail	fail	feature	code 1/0,2: invalid command name "test0::try0" \| want: 0 0.5 0 1.0 0 2.0 -- res0 res1 res2
 safe.test	safe-5.6	fail	fail	feature	code 1/0,2: invalid command name "test0::try0" \| want: 0 0.5 0 1.0 0 2.0 -- res0 res1 res2
-safe.test	safe-6.1	fail	fail	feature	code 0/0,2: tcl_interactive tcl_patchLevel tcl_platform tcl_precision tcl_version \| want: tcl_interactive tcl_patchLevel tcl_platform tcl_version
+safe.test	safe-6.1	pass	pass		
 safe.test	safe-6.2	pass	pass		
 safe.test	safe-6.3	pass	pass		
 safe.test	safe-7.1	fail	fail	feature	code 1/0,2: invalid command name "::tcl::tm::UnknownHandler" \| want: 1.2.3
@@ -41094,7 +41094,7 @@ split.test	split-2.1	pass	pass
 split.test	split-2.2	pass	pass		
 stack.test	stack-1.1	pass	pass		
 stack.test	stack-2.1	fail	fail	bug	code 0/0,2: invalid command name "notaknownproc" \| want: too many nested evaluations (infinite loop?)
-stack.test	stack-3.1	fail	fail	bug	code 1/0,2: 1 1 the recursion limit of this interpreter is 600 \| want: 1 1
+stack.test	stack-3.1	pass	pass		
 string.test	string-1.1.0	pass	pass		
 string.test	string-1.1.1	pass	pass		
 string.test	string-1.2.0	pass	pass		
@@ -42899,20 +42899,20 @@ tailcall.test	tailcall-0.5	skip	skip	internals	testnrelevels
 tailcall.test	tailcall-0.5.1	skip	skip	internals	testnrelevels
 tailcall.test	tailcall-0.6	skip	skip	internals	testnrelevels
 tailcall.test	tailcall-0.7	skip	skip	internals	testnrelevels
-tailcall.test	tailcall-1	fail	fail	bug	code 0/0,2: 1::b \| 0:: *::a *::b \| {{1 ::b::moo} {2 ::a::xset}} \| want: 1::b \| 0:: *::a *::b \| {{1 ::b::moo} {2 xset}}
+tailcall.test	tailcall-1	pass	pass		
 tailcall.test	tailcall-10a	pass	pass		
 tailcall.test	tailcall-10b	pass	pass		
 tailcall.test	tailcall-11a	pass	pass		
 tailcall.test	tailcall-11b	pass	pass		
-tailcall.test	tailcall-11c	fail	fail	bug	code 0/0,2: {0 2 3} {0 2 3} \| want: {0 3 2} {0 3 2}
+tailcall.test	tailcall-11c	pass	pass		
 tailcall.test	tailcall-12.1	pass	pass		
-tailcall.test	tailcall-12.2	fail	fail	bug	output: 1: fred alpha 1: inside foo's alpha, v resolves to global level 1: foo's alpha is calling ::fred bravo - v should resolve at global level 1: ::fred bravo 1: inside foo's bravo, v resolves t...
-tailcall.test	tailcall-12.3a0	fail	fail	bug	code 0/1: 2 \| want: invalid command name "foo"
-tailcall.test	tailcall-12.3a1	fail	fail	bug	code 1/0,2: wrong # args: should be "tailcall command ?arg ...?" \| want: 
+tailcall.test	tailcall-12.2	pass	pass		
+tailcall.test	tailcall-12.3a0	pass	pass		
+tailcall.test	tailcall-12.3a1	pass	pass		
 tailcall.test	tailcall-12.3a2	pass	pass		
 tailcall.test	tailcall-12.3a3	pass	pass		
-tailcall.test	tailcall-12.3b0	fail	fail	bug	code 0/1: 2 \| want: invalid command name "foo"
-tailcall.test	tailcall-12.3b1	fail	fail	bug	code 1/0,2: wrong # args: should be "tailcall command ?arg ...?" \| want: 
+tailcall.test	tailcall-12.3b0	pass	pass		
+tailcall.test	tailcall-12.3b1	pass	pass		
 tailcall.test	tailcall-12.3b2	pass	pass		
 tailcall.test	tailcall-12.3b3	pass	pass		
 tailcall.test	tailcall-13.1	pass	pass		
@@ -43202,27 +43202,27 @@ trace.test	trace-15.1	pass	pass
 trace.test	trace-15.2	pass	pass		
 trace.test	trace-15.3	pass	pass		
 trace.test	trace-16.1	pass	pass		
-trace.test	trace-16.10	fail	fail	bug	code 0/0,2: 0 {} 1 {can't read "x": no such variable} 1 {can't read "y(0)": no such variable} \| want: 0 {} 1 {can't read "x": no such variable} 0 {}
+trace.test	trace-16.10	pass	pass		
 trace.test	trace-16.11	pass	pass		
 trace.test	trace-16.12	pass	pass		
-trace.test	trace-16.13	fail	fail	bug	code 0/0,2: 0 {} 0 xyzzy 0 xyzzy 0 xyzzy \| want: 0 {} 1 {can't set "y": upvar refers to element in deleted array} 0 {} 1 {can't read "y(0)": no such variable}
-trace.test	trace-16.14	fail	fail	bug	code 0/0,2: 0 {} 0 xyzzy 0 xyzzy 0 xyzzy \| want: 0 {} 0 xyzzy 0 {} 0 xyzzy
+trace.test	trace-16.13	fail	fail	bug	code 0/0,2: 0 {} 0 xyzzy 0 {} 0 xyzzy \| want: 0 {} 1 {can't set "y": upvar refers to element in deleted array} 0 {} 1 {can't read "y(0)": no such variable}
+trace.test	trace-16.14	pass	pass		
 trace.test	trace-16.15	pass	pass		
-trace.test	trace-16.16	fail	fail	bug	code 0/0,2: 1 {can't unset "x": no such variable} 1 {can't read "y(0)": no such element in array} 0 {} 1 {can't read "y(0)": no such element in array} \| want: 1 {can't unset "x": no such variable}...
+trace.test	trace-16.16	pass	pass		
 trace.test	trace-16.17	pass	pass		
 trace.test	trace-16.18	pass	pass		
 trace.test	trace-16.19	pass	pass		
-trace.test	trace-16.2	fail	fail	bug	code 0/0,2: 0 {} 1 {can't read "y(0)": no such element in array} 1 {can't read "y(0)": no such element in array} \| want: 0 {} 1 {can't read "x": no such variable} 1 {can't read "y(0)": no such ele...
+trace.test	trace-16.2	pass	pass		
 trace.test	trace-16.20	pass	pass		
 trace.test	trace-16.21	pass	pass		
 trace.test	trace-16.22	pass	pass		
 trace.test	trace-16.3	pass	pass		
 trace.test	trace-16.4	pass	pass		
 trace.test	trace-16.5	pass	pass		
-trace.test	trace-16.6	fail	fail	bug	code 0/0,2: 0 {} 0 xyzzy 0 xyzzy 0 xyzzy \| want: 0 {} 1 {can't set "y": upvar refers to element in deleted array} 1 {can't read "y(0)": no such variable} 1 {can't read "y(0)": no such varia
-trace.test	trace-16.7	fail	fail	bug	code 0/0,2: 0 {} 0 xyzzy 0 xyzzy 0 xyzzy \| want: 0 {} 0 xyzzy 1 {can't read "y(0)": no such element in array} 0 xyzzy
-trace.test	trace-16.8	fail	fail	bug	code 0/0,2: unset 0 {} 1 {can't read "x": no such variable} 1 {can't read "y": no such variable} \| want: unset 0 {} 1 {can't read "x": no such variable} 0 {}
-trace.test	trace-16.9	fail	fail	bug	code 0/0,2: 0 {} 1 {can't read "y(0)": no such element in array} 1 {can't read "y(0)": no such element in array} \| want: 0 {} 1 {can't read "x": no such variable} 0 {}
+trace.test	trace-16.6	fail	fail	bug	code 0/0,2: 0 {} 0 xyzzy 1 {can't read "y(0)": no such element in array} 0 xyzzy \| want: 0 {} 1 {can't set "y": upvar refers to element in deleted array} 1 {can't read "y(0)": no such variable} 1 ...
+trace.test	trace-16.7	pass	pass		
+trace.test	trace-16.8	pass	pass		
+trace.test	trace-16.9	pass	pass		
 trace.test	trace-17.1	pass	pass		
 trace.test	trace-17.2	pass	pass		
 trace.test	trace-17.3	pass	pass		
@@ -43407,13 +43407,13 @@ unixFCmd.test	unixFCmd-11.1	skip	skip	tcl	emptyTest
 unixFCmd.test	unixFCmd-12.1	pass	pass		
 unixFCmd.test	unixFCmd-12.2	pass	pass		
 unixFCmd.test	unixFCmd-13.1	pass	pass		
-unixFCmd.test	unixFCmd-13.2	fail	fail	bug	code 0/0,2: 1000 \| want: jcollins
+unixFCmd.test	unixFCmd-13.2	pass	pass		
 unixFCmd.test	unixFCmd-14.1	pass	pass		
 unixFCmd.test	unixFCmd-14.2	pass	pass		
 unixFCmd.test	unixFCmd-15.1	pass	pass		
-unixFCmd.test	unixFCmd-15.2	fail	fail	message	code 1/1: could not set group for file "foo.test": group "jcollins" does not exist \| want: could not set group for file "foo.test": no such file or directory
-unixFCmd.test	unixFCmd-16.1	fail	fail	bug	code 1/0,2: could not set owner for file "foo.test": user "jcollins" does not exist \| want: {} jcollins
-unixFCmd.test	unixFCmd-16.2	fail	fail	message	code 1/1: could not set owner for file "foo.test": user "jcollins" does not exist \| want: could not set owner for file "foo.test": no such file or directory
+unixFCmd.test	unixFCmd-15.2	pass	pass		
+unixFCmd.test	unixFCmd-16.1	pass	pass		
+unixFCmd.test	unixFCmd-16.2	pass	pass		
 unixFCmd.test	unixFCmd-16.3	pass	pass		
 unixFCmd.test	unixFCmd-17.1	pass	pass		
 unixFCmd.test	unixFCmd-17.11	pass	pass		
@@ -46945,18 +46945,18 @@ zlib.test	zlib-1.1	pass	pass
 zlib.test	zlib-1.2	pass	pass		
 zlib.test	zlib-1.3	pass	pass		
 zlib.test	zlib-1.4	pass	pass		
-zlib.test	zlib-10.0	fail	fail	message	code 1/1: zlib push is not supported yet: use zlib compress, deflate, or gzip on the whole data \| want: bad event name "xyzzy": must be readable or writable
-zlib.test	zlib-10.1	fail	fail	bug	code 1/0,2: zlib push is not supported yet: use zlib compress, deflate, or gzip on the whole data \| want: error {invalid block type}
-zlib.test	zlib-10.2	fail	fail	bug	code 1/0,2: zlib push is not supported yet: use zlib compress, deflate, or gzip on the whole data \| want: error {invalid block type}
-zlib.test	zlib-11.1	fail	fail	bug	code 1/0,2: zlib push is not supported yet: use zlib compress, deflate, or gzip on the whole data \| want: 1000 0
-zlib.test	zlib-11.2	fail	fail	bug	code 1/0,2: zlib push is not supported yet: use zlib compress, deflate, or gzip on the whole data \| want: 1000 /foo/bar 0
-zlib.test	zlib-11.3	fail	fail	message	code 1/1: zlib push is not supported yet: use zlib compress, deflate, or gzip on the whole data \| want: can't set "noSuchNs::foo": parent namespace doesn't exist
-zlib.test	zlib-12.1	fail	fail	bug	setup: zlib stream is not supported yet: use zlib compress, deflate, or gzip on the whole data
-zlib.test	zlib-12.2	fail	fail	bug	code 1/0,2: zlib push is not supported yet: use zlib compress, deflate, or gzip on the whole data \| want: 56
-zlib.test	zlib-13.1	fail	fail	bug	setup: zlib push is not supported yet: use zlib compress, deflate, or gzip on the whole data
-zlib.test	zlib-13.2	fail	fail	bug	code 1/0,2: zlib push is not supported yet: use zlib compress, deflate, or gzip on the whole data \| want: 458752 458752
+zlib.test	zlib-10.0	pass	pass		
+zlib.test	zlib-10.1	fail	fail	bug	code 0/0,2: error {data error} \| want: error {invalid block type}
+zlib.test	zlib-10.2	fail	fail	bug	code 0/0,2: error {data error} \| want: error {invalid block type}
+zlib.test	zlib-11.1	pass	pass		
+zlib.test	zlib-11.2	pass	pass		
+zlib.test	zlib-11.3	pass	pass		
+zlib.test	zlib-12.1	fail	fail	bug	code 0/0,2: 12025 18000 \| want: 12026 18000
+zlib.test	zlib-12.2	fail	fail	bug	code 0/0,2: 55 \| want: 56
+zlib.test	zlib-13.1	pass	pass		
+zlib.test	zlib-13.2	fail	fail	bug	code 0/0,2: 458752 0 \| want: 458752 458752
 zlib.test	zlib-14.1	skip	skip	tcl	knownBug
-zlib.test	zlib-15.1	fail	fail	bug	setup: zlib stream is not supported yet: use zlib compress, deflate, or gzip on the whole data
+zlib.test	zlib-15.1	pass	pass		
 zlib.test	zlib-2.1	pass	pass		
 zlib.test	zlib-3.1	pass	pass		
 zlib.test	zlib-4.1	pass	pass		
@@ -46968,49 +46968,49 @@ zlib.test	zlib-6.1	pass	pass
 zlib.test	zlib-6.2	pass	pass		
 zlib.test	zlib-6.3	pass	pass		
 zlib.test	zlib-6.4	pass	pass		
-zlib.test	zlib-7.0	fail	fail	bug	setup: zlib stream is not supported yet: use zlib compress, deflate, or gzip on the whole data
-zlib.test	zlib-7.1	fail	fail	bug	code 1/0,2: zlib stream is not supported yet: use zlib compress, deflate, or gzip on the whole data \| want: {} 136f033f abcdeEDCBA
-zlib.test	zlib-7.10	fail	fail	bug	setup: zlib stream is not supported yet: use zlib compress, deflate, or gzip on the whole data
-zlib.test	zlib-7.11	fail	fail	bug	setup: zlib stream is not supported yet: use zlib compress, deflate, or gzip on the whole data
-zlib.test	zlib-7.12	fail	fail	bug	setup: zlib stream is not supported yet: use zlib compress, deflate, or gzip on the whole data
-zlib.test	zlib-7.2	fail	fail	bug	code 1/0,2: zlib stream is not supported yet: use zlib compress, deflate, or gzip on the whole data \| want: {} 136f033f abcdeEDCBA
-zlib.test	zlib-7.3	fail	fail	bug	code 1/0,2: zlib stream is not supported yet: use zlib compress, deflate, or gzip on the whole data \| want: {} 1 abcdeEDCBA
-zlib.test	zlib-7.4	fail	fail	bug	code 1/0,2: zlib stream is not supported yet: use zlib compress, deflate, or gzip on the whole data \| want: {} 1 abcdeEDCBA
-zlib.test	zlib-7.5	fail	fail	bug	code 1/0,2: zlib stream is not supported yet: use zlib compress, deflate, or gzip on the whole data \| want: {} 69f34b6a abcdeEDCBA..
-zlib.test	zlib-7.6	fail	fail	bug	code 1/0,2: zlib stream is not supported yet: use zlib compress, deflate, or gzip on the whole data \| want: {} 69f34b6a abcdeEDCBA..
-zlib.test	zlib-7.7	fail	fail	bug	code 1/0,2: zlib stream is not supported yet: use zlib compress, deflate, or gzip on the whole data \| want: 
-zlib.test	zlib-7.8	fail	fail	bug	code 1/0,2: zlib stream is not supported yet: use zlib compress, deflate, or gzip on the whole data \| want: 120185 18003000
-zlib.test	zlib-7.9	fail	fail	bug	setup: zlib stream is not supported yet: use zlib compress, deflate, or gzip on the whole data
-zlib.test	zlib-8.1	fail	fail	bug	cleanup: can't read "f": no such variable
-zlib.test	zlib-8.10	fail	fail	bug	code 1/0,2: zlib push is not supported yet: use zlib compress, deflate, or gzip on the whole data \| want: 254 212 {data error} {TCL ZLIB DATA}
-zlib.test	zlib-8.11	fail	fail	bug	setup: zlib stream is not supported yet: use zlib compress, deflate, or gzip on the whole data
-zlib.test	zlib-8.12	fail	fail	bug	setup: zlib stream is not supported yet: use zlib compress, deflate, or gzip on the whole data
-zlib.test	zlib-8.13	fail	fail	bug	setup: zlib stream is not supported yet: use zlib compress, deflate, or gzip on the whole data
-zlib.test	zlib-8.14	fail	fail	bug	setup: zlib stream is not supported yet: use zlib compress, deflate, or gzip on the whole data
-zlib.test	zlib-8.15	fail	fail	bug	setup: zlib stream is not supported yet: use zlib compress, deflate, or gzip on the whole data
-zlib.test	zlib-8.16	fail	fail	bug	code 1/0,2: zlib push is not supported yet: use zlib compress, deflate, or gzip on the whole data \| want: 1
-zlib.test	zlib-8.17	fail	fail	bug	code 1/0,2: zlib push is not supported yet: use zlib compress, deflate, or gzip on the whole data \| want: {} {}
-zlib.test	zlib-8.18	fail	fail	bug	code 1/0,2: zlib push is not supported yet: use zlib compress, deflate, or gzip on the whole data \| want: {one two} {one two}
-zlib.test	zlib-8.19	fail	fail	message	code 1/1: zlib push is not supported yet: use zlib compress, deflate, or gzip on the whole data \| want: Comment too large for zip
-zlib.test	zlib-8.2	fail	fail	bug	cleanup: can't read "f": no such variable
-zlib.test	zlib-8.20	fail	fail	message	code 1/1: zlib push is not supported yet: use zlib compress, deflate, or gzip on the whole data \| want: Filename too large for zip
-zlib.test	zlib-8.21	fail	fail	message	code 1/1: zlib push is not supported yet: use zlib compress, deflate, or gzip on the whole data \| want: Comment contains characters > 0xFF
-zlib.test	zlib-8.22	fail	fail	message	code 1/1: zlib push is not supported yet: use zlib compress, deflate, or gzip on the whole data \| want: Filename contains characters > 0xFF
-zlib.test	zlib-8.3	fail	fail	bug	code 1/0,2: zlib push is not supported yet: use zlib compress, deflate, or gzip on the whole data \| want: 81920-->81920
-zlib.test	zlib-8.4	fail	fail	bug	code 1/0,2: zlib push is not supported yet: use zlib compress, deflate, or gzip on the whole data \| want: 
-zlib.test	zlib-8.5	fail	fail	bug	code 1/0,2: zlib push is not supported yet: use zlib compress, deflate, or gzip on the whole data \| want: qwertyuiop MIDDLE asdfghjkl {}
-zlib.test	zlib-8.6	fail	fail	bug	code 1/0,2: zlib push is not supported yet: use zlib compress, deflate, or gzip on the whole data \| want: {-blocking 1 -buffering full -buffersize 4096 -encoding binary -eofchar {} -translation lf...
-zlib.test	zlib-8.7	fail	fail	bug	code 1/0,2: zlib push is not supported yet: use zlib compress, deflate, or gzip on the whole data \| want: {-blocking 1 -buffering full -buffersize 4096 -encoding binary -eofchar {} -translation lf...
-zlib.test	zlib-8.8	fail	fail	bug	code 1/0,2: zlib push is not supported yet: use zlib compress, deflate, or gzip on the whole data \| want: 358 {need dictionary} {TCL ZLIB NEED_DICT 2381337010} 2381337010
-zlib.test	zlib-8.9	fail	fail	bug	setup: zlib stream is not supported yet: use zlib compress, deflate, or gzip on the whole data
-zlib.test	zlib-9.1	fail	fail	bug	code 1/0,2: zlib push is not supported yet: use zlib compress, deflate, or gzip on the whole data \| want: copied 81920 size 81920
-zlib.test	zlib-9.10	fail	fail	bug	code 1/0,2: zlib push is not supported yet: use zlib compress, deflate, or gzip on the whole data \| want: error {invalid stored block lengths}
-zlib.test	zlib-9.11	fail	fail	bug	code 1/0,2: zlib push is not supported yet: use zlib compress, deflate, or gzip on the whole data \| want: error {incorrect header check}
-zlib.test	zlib-9.2	fail	fail	bug	code 1/0,2: zlib push is not supported yet: use zlib compress, deflate, or gzip on the whole data \| want: read 81920 size 81920
+zlib.test	zlib-7.0	pass	pass		
+zlib.test	zlib-7.1	pass	pass		
+zlib.test	zlib-7.10	pass	pass		
+zlib.test	zlib-7.11	pass	pass		
+zlib.test	zlib-7.12	pass	pass		
+zlib.test	zlib-7.2	pass	pass		
+zlib.test	zlib-7.3	pass	pass		
+zlib.test	zlib-7.4	pass	pass		
+zlib.test	zlib-7.5	pass	pass		
+zlib.test	zlib-7.6	pass	pass		
+zlib.test	zlib-7.7	pass	pass		
+zlib.test	zlib-7.8	fail	fail	bug	code 0/0,2: 120183 18003000 \| want: 120185 18003000
+zlib.test	zlib-7.9	pass	pass		
+zlib.test	zlib-8.1	pass	pass		
+zlib.test	zlib-8.10	fail	fail	bug	code 1/0,2: zlib dictionaries are not supported yet \| want: 254 212 {data error} {TCL ZLIB DATA}
+zlib.test	zlib-8.11	fail	fail	bug	code 1/0,2: zlib dictionaries are not supported yet \| want: 358 358
+zlib.test	zlib-8.12	fail	fail	bug	code 1/0,2: zlib dictionaries are not supported yet \| want: 358 358 3064818174
+zlib.test	zlib-8.13	fail	fail	bug	code 1/0,2: zlib dictionaries are not supported yet \| want: 358 358 3064818174
+zlib.test	zlib-8.14	fail	fail	bug	code 1/0,2: zlib dictionaries are not supported yet \| want: 358 358
+zlib.test	zlib-8.15	fail	fail	bug	code 1/0,2: zlib dictionaries are not supported yet \| want: 358 358
+zlib.test	zlib-8.16	fail	fail	bug	code 0/0,2: 0 \| want: 1
+zlib.test	zlib-8.17	pass	pass		
+zlib.test	zlib-8.18	pass	pass		
+zlib.test	zlib-8.19	pass	pass		
+zlib.test	zlib-8.2	pass	pass		
+zlib.test	zlib-8.20	pass	pass		
+zlib.test	zlib-8.21	pass	pass		
+zlib.test	zlib-8.22	pass	pass		
+zlib.test	zlib-8.3	fail	fail	bug	code 0/0,2: zlib push does not read a channel with -blocking 0 yet-->0 \| want: 81920-->81920
+zlib.test	zlib-8.4	pass	pass		
+zlib.test	zlib-8.5	pass	pass		
+zlib.test	zlib-8.6	fail	fail	bug	code 0/0,2: {-blocking 1 -buffering full -buffersize 4096 -encoding binary -eofchar {} -translation lf} {-blocking 1 -buffering full -buffersize 4096 -e \| want: {-blocking 1 -buffering full -buffe...
+zlib.test	zlib-8.7	fail	fail	bug	code 0/0,2: {-blocking 1 -buffering full -buffersize 4096 -encoding binary -eofchar {} -translation lf} {-blocking 1 -buffering full -buffersize 4096 -e \| want: {-blocking 1 -buffering full -buffe...
+zlib.test	zlib-8.8	fail	fail	bug	code 1/0,2: zlib dictionaries are not supported yet \| want: 358 {need dictionary} {TCL ZLIB NEED_DICT 2381337010} 2381337010
+zlib.test	zlib-8.9	fail	fail	bug	code 1/0,2: zlib dictionaries are not supported yet \| want: 3064818174 358 358
+zlib.test	zlib-9.1	pass	pass		
+zlib.test	zlib-9.10	fail	fail	bug	code 0/0,2: error {data error} \| want: error {invalid stored block lengths}
+zlib.test	zlib-9.11	fail	fail	bug	code 0/0,2: error {data error} \| want: error {incorrect header check}
+zlib.test	zlib-9.2	pass	pass		
 zlib.test	zlib-9.3	pass	pass		
-zlib.test	zlib-9.4	fail	fail	bug	code 1/0,2: zlib push is not supported yet: use zlib compress, deflate, or gzip on the whole data \| want: read 81920 size 81920
-zlib.test	zlib-9.5	fail	fail	bug	code 1/0,2: zlib push is not supported yet: use zlib compress, deflate, or gzip on the whole data \| want: {eof 81920} size 81920
-zlib.test	zlib-9.6	fail	fail	bug	code 1/0,2: zlib push is not supported yet: use zlib compress, deflate, or gzip on the whole data \| want: eof 500
-zlib.test	zlib-9.7	fail	fail	bug	code 1/0,2: zlib push is not supported yet: use zlib compress, deflate, or gzip on the whole data \| want: eof 500
-zlib.test	zlib-9.8	fail	fail	bug	code 1/0,2: zlib push is not supported yet: use zlib compress, deflate, or gzip on the whole data \| want: eof 500
-zlib.test	zlib-9.9	fail	fail	bug	code 1/0,2: zlib push is not supported yet: use zlib compress, deflate, or gzip on the whole data \| want: error {invalid block type}
+zlib.test	zlib-9.4	pass	pass		
+zlib.test	zlib-9.5	pass	pass		
+zlib.test	zlib-9.6	pass	pass		
+zlib.test	zlib-9.7	pass	pass		
+zlib.test	zlib-9.8	pass	pass		
+zlib.test	zlib-9.9	fail	fail	bug	code 0/0,2: error {data error} \| want: error {invalid block type}
