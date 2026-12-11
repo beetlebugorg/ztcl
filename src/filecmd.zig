@@ -1345,7 +1345,9 @@ fn globWalk(it: *Interp, base: []const u8, shown: []const u8, parts: []const []c
     try names.appendSlice(a, listed);
     for (names.items) |n| {
         if (n[0] == '.' and p[0] != '.' and !hidden) continue;
-        if (!cmds.globMatch(p, n, false)) continue;
+        // Names of Windows match with no regard to case, as in tclsh
+        // (winFile-2.1).
+        if (!cmds.globMatch(p, n, fsroot.winSyntax(it))) continue;
         try globWalk(it, try join(a, base, n), try join(a, shown, n), parts[1..], hidden, out);
     }
 }
