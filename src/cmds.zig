@@ -1020,6 +1020,22 @@ fn codeOf(it: *Interp, v: Value) Error!interp.ReturnCode {
     return it.failCode("TCL RESULT ILLEGAL_CODE", "bad completion code \"{s}\": must be ok, error, return, break, continue, or an integer", .{s});
 }
 
+fn expandOptions(it: *Interp, pairs: *std.ArrayList(Value), opts: Value, short: bool) Error!void {
+    try it.checkNative();
+    const l = it.list(opts) catch |e| if (e == error.TclError) null else return e;
+    if (l == null or l.?.len % 2 != 0) {
+        const text = try it.str(opts);
+        if (short) return it.failCode("TCL RESULT ILLEGAL_OPTIONS", "expected dict but got \"{s}\"", .{text});
+        return it.failCode("TCL RESULT ILLEGAL_OPTIONS", "bad -options value: expected dictionary but got \"{s}\"", .{text});
+    }
+    var q: usize = 0;
+    while (q < l.?.len) : (q += 2) {
+        if (eql(try it.str(l.?[q]), "-options")) {
+            try expandOptions(it, pairs, l.?[q + 1], false);
+        } else try pairs.appendSlice(it.alloc(), l.?[q .. q + 2]);
+    }
+}
+
 fn cmdReturn(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
     var code: interp.ReturnCode = .ok;
     var level: u32 = 1;
@@ -1037,6 +1053,12 @@ fn cmdReturn(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
             // The pairs of the dict go in first, then the pairs of an
             // -options key inside it, as in Tcl.
             var opts = argv[i + 1];
+            if (it.tcl9()) {
+                // ExpandedOptions (tclResult.c, Tcl 9.1): a nested
+                // -options expands in its place, at any depth.
+                try expandOptions(it, &pairs, opts, argv.len == 4);
+                continue;
+            }
             while (true) {
                 const l = it.list(opts) catch |e| if (e == error.TclError) null else return e;
                 if (l == null or l.?.len % 2 != 0) {
@@ -1905,7 +1927,8 @@ fn infoVars(it: *Interp, pattern: ?[]const u8) Error!Value {
         try nsVarNames(it, space, pat, false, &out);
         if (it.tcl9()) return value.wrapList(it.alloc(), out.items);
         var globals: std.ArrayList(Value) = .empty;
-        try nsVarNames(it, "", pat, false, &globals);
+        // Tcl 9 (TIP 278): no global variable resolves in a namespace.
+        if (!it.tcl9()) try nsVarNames(it, "", pat, false, &globals);
         for (globals.items) |g| {
             for (out.items) |o| {
                 if (eql(o.str, g.str)) break;

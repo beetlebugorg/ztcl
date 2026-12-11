@@ -615,7 +615,7 @@ pub fn dispatchUnknown(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
     const target = it.findCommand(first) orelse return lookupError(it, name);
     if (target.impl == .native and target.impl.native == &cmdUnknown) return lookupError(it, name);
     try it.checkNative();
-    if (it.unknown_depth >= 64) return lookupError(it, name);
+    if (it.unknown_depth >= 64) return it.fail("too many nested evaluations (infinite loop?)", .{});
     it.unknown_depth += 1;
     defer it.unknown_depth -= 1;
     const words = try a.alloc(Value, handler.len + argv.len);
