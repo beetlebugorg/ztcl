@@ -1873,7 +1873,9 @@ fn nsVarNames(it: *Interp, space: []const u8, pattern: []const u8, full: bool, o
 
 /// `info vars`: a pattern with "::" lists the variables of that
 /// namespace by their full names. In a frame of `namespace eval`, the
-/// list has the variables of the namespace and the global variables.
+/// list has the variables of the namespace, and in Tcl 8.6 also the
+/// global variables. Tcl 9 lists only the variables of the namespace
+/// (InfoVarsCmd of generic/tclVar.c at core-9-1-0).
 fn infoVars(it: *Interp, pattern: ?[]const u8) Error!Value {
     var out: std.ArrayList(Value) = .empty;
     if (pattern) |p| if (std.mem.indexOf(u8, p, "::") != null) {
@@ -1891,6 +1893,7 @@ fn infoVars(it: *Interp, pattern: ?[]const u8) Error!Value {
     if (it.frame.ns) |space| {
         const pat = pattern orelse "*";
         try nsVarNames(it, space, pat, false, &out);
+        if (it.tcl9()) return value.wrapList(it.alloc(), out.items);
         var globals: std.ArrayList(Value) = .empty;
         try nsVarNames(it, "", pat, false, &globals);
         for (globals.items) |g| {

@@ -162,3 +162,12 @@ test "a write trace that unsets the variable empties the result of each writer" 
     };
     for (rows) |r| try std.testing.expectEqualStrings(r[1], try run(&it, r[0]));
 }
+
+test "info vars in namespace eval lists only the namespace in 9.1 (testutils.tcl of Tk 9.1)" {
+    // tclsh 8.6.16 adds the global variables; tclsh 9.1.0 does not.
+    try check(0, &.{
+        .{ "set g 1; namespace eval v { variable x 1; variable y }; namespace eval v { lsort [info vars {[gxy]}] }", "g x y", "x y" },
+        .{ "set g 1; namespace eval v { variable x 1 }; namespace eval v { info vars g* }", "g", "" },
+        .{ "set g 1; namespace eval v { variable x 1 }; namespace eval v { info vars ::g* }", "::g", "::g" },
+    });
+}
