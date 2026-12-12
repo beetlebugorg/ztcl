@@ -158,7 +158,9 @@ pub fn currentPrecision(it: *Interp) u8 {
     return it.precision;
 }
 
-const ExecTrace = struct { ops: u8, cmd: Value };
+/// A command or an execution trace. `target` is a command value
+/// (`interp.callTarget`) of a C package, which runs in place of `cmd`.
+const ExecTrace = struct { ops: u8, cmd: Value, target: ?*interp.Command = null };
 pub const CmdTraces = struct {
     /// Rename (1) and delete (2) traces, newest first.
     cmds: std.ArrayList(ExecTrace) = .empty,
@@ -1114,7 +1116,8 @@ pub fn commandEvent(it: *Interp, c: *interp.Command, old: []const u8, new: []con
     const snapshot = try a.dupe(ExecTrace, t.cmds.items);
     for (snapshot) |tr| {
         if (tr.ops & bit == 0) continue;
-        _ = try runHook(it, tr.cmd, &.{ old_full, new_full, if (bit == 1) "rename" else "delete" });
+        const words = [_][]const u8{ old_full, new_full, if (bit == 1) "rename" else "delete" };
+        _ = if (tr.target) |x| try runTarget(it, x, &words) else try runHook(it, tr.cmd, &words);
     }
 }
 
@@ -1193,6 +1196,7 @@ pub fn cmdTrace(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
         const t = c.traces orelse return Value.empty;
         var out: std.ArrayList(Value) = .empty;
         for (if (k == .command) t.cmds.items else t.execs.items) |tr| {
+            if (tr.target != null) continue;
             try out.append(a, try value.newList(a, &.{ try cmdOpsList(it, tr.ops, k == .execution), tr.cmd }));
         }
         return value.wrapList(a, out.items);
@@ -1235,7 +1239,7 @@ pub fn cmdTrace(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
     } else {
         const text = try it.str(argv[5]);
         for (list.items, 0..) |tr, i| {
-            if (tr.ops == ops and eql(try it.str(tr.cmd), text)) {
+            if (tr.ops == ops and tr.target == null and eql(try it.str(tr.cmd), text)) {
                 if (k == .execution and ops & 12 != 0) try stopSteps(it, t, text);
                 _ = list.orderedRemove(i);
                 break;
@@ -1263,6 +1267,9 @@ pub fn cmdTrace(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
 pub const ExecHook = struct {
     /// The command that runs as `cmd level text name words`.
     cmd: []const u8,
+    /// A command value (`interp.callTarget`) of a C package, which runs
+    /// in place of the command `cmd`.
+    target: ?*interp.Command = null,
     /// The hook runs only for a command at this level or lower.
     level: u32,
     strict: bool,
@@ -1308,10 +1315,59 @@ pub fn addExecHook(it: *Interp, cmd: []const u8, level: u32, strict: bool) Error
     it.epoch += 1;
 }
 
+/// Adds an execution hook whose target is the command value `c`
+/// (`interp.callTarget`): the hook of `Tcl_CreateObjTrace` of a C
+/// package, with no command name.
+pub fn addExecTarget(it: *Interp, c: *interp.Command, level: u32, strict: bool) Error!void {
+    const h = try it.alloc().create(ExecHook);
+    h.* = .{ .cmd = "", .target = c, .level = level, .strict = strict };
+    try it.exec_hooks.append(it.alloc(), h);
+    if (strict) it.exec_strict += 1;
+    it.epoch += 1;
+}
+
+/// Removes the hook of `addExecTarget` whose command value `match`
+/// accepts. Returns false when there is none.
+pub fn removeExecTarget(it: *Interp, ctx: anytype, comptime match: fn (@TypeOf(ctx), *interp.Command) bool) bool {
+    for (it.exec_hooks.items, 0..) |h, i| {
+        const c = h.target orelse continue;
+        if (!match(ctx, c)) continue;
+        h.dead = true;
+        if (h.strict) it.exec_strict -= 1;
+        _ = it.exec_hooks.orderedRemove(i);
+        it.epoch += 1;
+        return true;
+    }
+    return false;
+}
+
+/// Adds a rename or delete trace (`ops`: 1 rename, 2 delete) whose
+/// target is the command value `target` to the command `name`: a trace
+/// of `Tcl_TraceCommand` of a C package. `trace info` does not list it.
+pub fn addCommandTarget(it: *Interp, name: []const u8, ops: u8, target: *interp.Command) Error!void {
+    const c = try needCommand(it, name);
+    const t = try traceData(it, c);
+    try cmds.chargeEntries(it, t.cmds.items.len);
+    try t.cmds.insert(it.alloc(), 0, .{ .ops = ops, .cmd = Value.empty, .target = target });
+}
+
+/// Removes the trace of `addCommandTarget` with the operations `ops` and
+/// the command value that `match` accepts.
+pub fn removeCommandTarget(it: *Interp, name: []const u8, ops: u8, ctx: anytype, comptime match: fn (@TypeOf(ctx), *interp.Command) bool) Error!void {
+    const c = it.findCommand(name) orelse return;
+    const t = c.traces orelse return;
+    for (t.cmds.items, 0..) |tr, i| {
+        const x = tr.target orelse continue;
+        if (tr.ops != ops or !match(ctx, x)) continue;
+        _ = t.cmds.orderedRemove(i);
+        return;
+    }
+}
+
 /// Removes the hook that runs `cmd`. Returns false when no hook runs it.
 pub fn removeExecHook(it: *Interp, cmd: []const u8) bool {
     for (it.exec_hooks.items, 0..) |h, i| {
-        if (!eql(h.cmd, cmd)) continue;
+        if (h.target != null or !eql(h.cmd, cmd)) continue;
         h.dead = true;
         if (h.strict) it.exec_strict -= 1;
         _ = it.exec_hooks.orderedRemove(i);
@@ -1428,7 +1484,7 @@ fn runExecHooks(it: *Interp, command: *interp.Command, argv: []const Value, c: ?
             if (try runQuiet(it, st.cmd, &.{ try stepText(it, argv), "enterstep" })) |msg| return it.fail("{s}", .{msg});
             continue;
         }
-        const hook = it.findCommand(h.cmd) orelse continue;
+        const hook = h.target orelse it.findCommand(h.cmd) orelse continue;
         if (words == null) {
             const text: Value = if (c != null and c.?.text.len > 0) .{ .str = c.?.text } else try value.newList(a, argv);
             words = .{
@@ -1444,7 +1500,7 @@ fn runExecHooks(it: *Interp, command: *interp.Command, argv: []const Value, c: ?
         defer h.busy = false;
         // A proc of the hook gets the traced command as the command of its
         // call, for `info frame`.
-        _ = try switch (hook.impl) {
+        _ = try if (h.target != null) interp.callTarget(it, hook, &words.?) else switch (hook.impl) {
             .proc => |p| it.callProcFast(p, &words.?, c),
             .native => it.call(hook, &words.?, null),
         };

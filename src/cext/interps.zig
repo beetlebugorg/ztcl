@@ -82,12 +82,6 @@ fn evalWords(ip: *Interp, list: *std.ArrayList(*Obj), keep_err: bool) ?*Obj {
     return r;
 }
 
-fn hiddenNamespace(ip: *Interp) void {
-    var ns: std.ArrayList(*Obj) = .empty;
-    for ([_][]const u8{ "::namespace", "eval", "::tcl::cext", "" }) |w| word(&ns, w);
-    if (evalWords(ip, &ns, false)) |o| obj.decr(o);
-}
-
 // ---- Command tokens ----
 
 /// The tokens of the commands of ztcl that `Tcl_FindCommand` gave.
@@ -207,17 +201,16 @@ const Trace = struct {
     flags: c_int,
     proc: CommandTraceProc,
     cd: ?*anyopaque,
-    cmd: [:0]u8,
+    /// The C command of the target (`host.anonCommand`).
+    id: u32,
     live: bool = true,
     busy: bool = false,
 };
 
 threadlocal var ctraces: std.ArrayList(*Trace) = .empty;
-threadlocal var next_trace: u32 = 0;
 
 fn freeTrace(t: *Trace) void {
     gpa.free(t.name);
-    gpa.free(t.cmd);
     gpa.destroy(t);
 }
 
@@ -228,7 +221,7 @@ fn sweep() void {
         i -= 1;
         const t = ctraces.items[i];
         if (t.live or t.busy) continue;
-        _ = host.Tcl_DeleteCommand(t.ip, t.cmd[2..].ptr);
+        host.forget(host.commands.items[t.id]);
         _ = ctraces.orderedRemove(i);
         freeTrace(t);
     }
@@ -262,8 +255,16 @@ fn commandTraceCmd(cd: ?*anyopaque, ip: *Interp, objc: c_int, objv: [*]const *Ob
     return OK;
 }
 
-fn commandTraceWords(list: *std.ArrayList(*Obj), t: *Trace, sub: []const u8) void {
-    for ([_][]const u8{ "::trace", sub, "command", t.name, traceOps(t.flags), t.cmd }) |w| word(list, w);
+/// The typed call `cmd_trace` of `sub` ("add" or "remove") for `t`.
+fn commandTraceCall(t: *Trace, sub: []const u8) c_int {
+    var bits: u8 = 0;
+    if (t.flags & TRACE_RENAME != 0) bits |= 1;
+    if (t.flags & TRACE_DELETE != 0) bits |= 2;
+    var ops_buf: [4]u8 = undefined;
+    var id_buf: [12]u8 = undefined;
+    const ops = std.fmt.bufPrint(&ops_buf, "{d}", .{bits}) catch unreachable;
+    const id = std.fmt.bufPrint(&id_buf, "{d}", .{t.id}) catch unreachable;
+    return host.callText(t.ip, .cmd_trace, &.{ sub, t.name, ops, id });
 }
 
 pub fn Tcl_TraceCommand(ip: *Interp, name: [*:0]const u8, flags: c_int, proc: CommandTraceProc, cd: ?*anyopaque) callconv(.c) c_int {
@@ -277,16 +278,11 @@ pub fn Tcl_TraceCommand(ip: *Interp, name: [*:0]const u8, flags: c_int, proc: Co
         .flags = flags,
         .proc = proc,
         .cd = cd,
-        .cmd = std.fmt.allocPrintSentinel(gpa, "::tcl::cext::ctrace{d}", .{next_trace}, 0) catch oom(),
+        .id = host.anonCommand(ip, &commandTraceCmd, null),
     };
-    next_trace += 1;
-    hiddenNamespace(ip);
-    // The table of commands has the name with no `::` in front.
-    _ = host.createCommand(ip, t.cmd[2..].ptr, &commandTraceCmd, null, t, null);
-    var list: std.ArrayList(*Obj) = .empty;
-    commandTraceWords(&list, t, "add");
-    const r = evalWords(ip, &list, true) orelse {
-        _ = host.Tcl_DeleteCommand(ip, t.cmd[2..].ptr);
+    host.commands.items[t.id].cd = t;
+    if (commandTraceCall(t, "add") != OK) {
+        host.forget(host.commands.items[t.id]);
         // The message of `trace` names the full name. Tcl names the name
         // as the package gave it.
         const msg = std.fmt.allocPrint(gpa, "unknown command \"{s}\"", .{std.mem.span(name)}) catch oom();
@@ -294,8 +290,7 @@ pub fn Tcl_TraceCommand(ip: *Interp, name: [*:0]const u8, flags: c_int, proc: Co
         obj.setResultText(ip, msg);
         freeTrace(t);
         return ERROR;
-    };
-    obj.decr(r);
+    }
     ctraces.append(gpa, t) catch oom();
     return OK;
 }
@@ -310,9 +305,7 @@ pub fn Tcl_UntraceCommand(ip: *Interp, name: [*:0]const u8, flags: c_int, proc: 
     const mask = TRACE_RENAME | TRACE_DELETE;
     for (ctraces.items) |t| {
         if (!sameTrace(t, ip, name, &buf) or t.proc != proc or t.cd != cd or t.flags & mask != flags & mask) continue;
-        var list: std.ArrayList(*Obj) = .empty;
-        commandTraceWords(&list, t, "remove");
-        if (evalWords(ip, &list, false)) |o| obj.decr(o);
+        _ = commandTraceCall(t, "remove");
         t.live = false;
         break;
     }
@@ -550,7 +543,8 @@ const ExecTrace = struct {
     str_proc: ?CmdTraceProc,
     cd: ?*anyopaque,
     delete: ?host.DeleteProc,
-    cmd: [:0]u8,
+    /// The C command of the target (`host.anonCommand`).
+    id: u32,
     live: bool = true,
     busy: bool = false,
 };
@@ -564,9 +558,8 @@ fn sweepExec() void {
         i -= 1;
         const t = etraces.items[i];
         if (t.live or t.busy) continue;
-        _ = host.Tcl_DeleteCommand(t.ip, t.cmd[2..].ptr);
+        host.forget(host.commands.items[t.id]);
         _ = etraces.orderedRemove(i);
-        gpa.free(t.cmd);
         gpa.destroy(t);
     }
 }
@@ -609,31 +602,28 @@ fn newExecTrace(ip: *Interp, level: abi.Size, strict: bool, t: ExecTrace) ?*Exec
     sweepExec();
     const rec = gpa.create(ExecTrace) catch oom();
     rec.* = t;
-    rec.cmd = std.fmt.allocPrintSentinel(gpa, "::tcl::cext::etrace{d}", .{next_trace}, 0) catch oom();
-    next_trace += 1;
-    // The operation makes the namespace of the hidden command first.
+    rec.id = host.anonCommand(ip, &execTraceCmd, rec);
     var list: std.ArrayList(*Obj) = .empty;
     word(&list, "add");
-    word(&list, rec.cmd);
+    push(&list, obj.Tcl_NewWideIntObj(rec.id));
     push(&list, obj.Tcl_NewWideIntObj(level));
     push(&list, obj.Tcl_NewWideIntObj(@intFromBool(strict)));
-    if (op(ip, .exec_hook, &list) != OK) {
-        gpa.free(rec.cmd);
+    if (op(ip, .exec_target, &list) != OK) {
+        host.forget(host.commands.items[rec.id]);
         gpa.destroy(rec);
         return null;
     }
-    _ = host.createCommand(ip, rec.cmd[2..].ptr, &execTraceCmd, null, rec, null);
     etraces.append(gpa, rec) catch oom();
     return rec;
 }
 
 pub fn Tcl_CreateObjTrace(ip: *Interp, level: abi.Size, flags: c_int, proc: CmdObjTraceProc, cd: ?*anyopaque, delete: ?host.DeleteProc) callconv(.c) ?*anyopaque {
     const strict = flags & ALLOW_INLINE_COMPILATION == 0;
-    return newExecTrace(ip, level, strict, .{ .ip = ip, .obj_proc = proc, .str_proc = null, .cd = cd, .delete = delete, .cmd = undefined });
+    return newExecTrace(ip, level, strict, .{ .ip = ip, .obj_proc = proc, .str_proc = null, .cd = cd, .delete = delete, .id = undefined });
 }
 
 pub fn Tcl_CreateTrace(ip: *Interp, level: abi.Size, proc: CmdTraceProc, cd: ?*anyopaque) callconv(.c) ?*anyopaque {
-    return newExecTrace(ip, level, true, .{ .ip = ip, .obj_proc = null, .str_proc = proc, .cd = cd, .delete = null, .cmd = undefined });
+    return newExecTrace(ip, level, true, .{ .ip = ip, .obj_proc = null, .str_proc = proc, .cd = cd, .delete = null, .id = undefined });
 }
 
 pub fn Tcl_DeleteTrace(ip: *Interp, token: ?*anyopaque) callconv(.c) void {
@@ -641,8 +631,8 @@ pub fn Tcl_DeleteTrace(ip: *Interp, token: ?*anyopaque) callconv(.c) void {
         if (@as(?*anyopaque, t) != token or !t.live or t.ip != ip) continue;
         var list: std.ArrayList(*Obj) = .empty;
         word(&list, "remove");
-        word(&list, t.cmd);
-        _ = op(ip, .exec_hook, &list);
+        push(&list, obj.Tcl_NewWideIntObj(t.id));
+        _ = op(ip, .exec_target, &list);
         t.live = false;
         if (t.delete) |d| d(t.cd);
         break;
@@ -662,7 +652,7 @@ fn dropExecTraces(ip: *Interp) void {
         }
         _ = etraces.orderedRemove(i);
         if (t.live) if (t.delete) |d| d(t.cd);
-        gpa.free(t.cmd);
+        host.forget(host.commands.items[t.id]);
         gpa.destroy(t);
     }
 }

@@ -24,6 +24,8 @@ puts traces
 proc ::t1 {} {}
 cxinterp trace t1 a
 cxinterp trace t1 b
+# A trace of C is not in trace info, and adds no command, as in Tcl.
+puts [list [trace info command t1] [llength [info commands ::tcl::cext::*]]]
 puts [cxinterp traceinfo t1]
 rename t1 t2
 puts [cxinterp log]

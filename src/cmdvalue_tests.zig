@@ -55,3 +55,39 @@ test "a command value is the target of a variable trace" {
     _ = try it.eval("set x 3");
     try testing.expectEqual(@as(usize, 0), seen_len);
 }
+
+var calls: u32 = 0;
+
+fn count(_: *tcl.Interp, _: []const tcl.Value, _: ?*interp.Cmd) interp.Error!tcl.Value {
+    calls += 1;
+    return tcl.Value.empty;
+}
+
+fn isCount(_: u32, c: *interp.Command) bool {
+    return c.impl.native == &count;
+}
+
+test "a command value is the target of a command trace and an execution hook" {
+    var it: tcl.Interp = undefined;
+    try it.init(testing.allocator);
+    defer it.deinit();
+    const c = try it.alloc().create(interp.Command);
+    c.* = .{ .name = "", .impl = .{ .native = count } };
+    _ = try it.eval("proc p {} {return 1}");
+    calls = 0;
+    try trace.addCommandTarget(&it, "p", 1, c);
+    try testing.expectEqualStrings("", try it.str(try it.eval("trace info command p")));
+    _ = try it.eval("rename p q");
+    try testing.expectEqual(@as(u32, 1), calls);
+    try trace.removeCommandTarget(&it, "q", 1, @as(u32, 0), isCount);
+    _ = try it.eval("rename q p");
+    try testing.expectEqual(@as(u32, 1), calls);
+    calls = 0;
+    try trace.addExecTarget(&it, c, 100, true);
+    _ = try it.eval("p; p");
+    try testing.expect(calls >= 2);
+    try testing.expect(trace.removeExecTarget(&it, @as(u32, 0), isCount));
+    calls = 0;
+    _ = try it.eval("p");
+    try testing.expectEqual(@as(u32, 0), calls);
+}

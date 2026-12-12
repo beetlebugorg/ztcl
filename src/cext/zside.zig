@@ -498,6 +498,29 @@ pub const ops = struct {
         } else _ = try trace.removeTarget(it, name, bits, id, H.isTarget);
         return Value.empty;
     }
+    /// {add name ops id} or {remove name ops id}.
+    pub fn cmd_trace(it: *Interp, args: [4]Value, comptime H: type) Error!Value {
+        const trace = @import("../trace.zig");
+        const name = try it.str(args[1]);
+        const bits: u8 = @intCast(try it.int(args[2]) & 3);
+        const id: u32 = @intCast(try it.int(args[3]));
+        if (std.mem.eql(u8, try it.str(args[0]), "add")) {
+            try trace.addCommandTarget(it, name, bits, try H.target(it, id));
+        } else try trace.removeCommandTarget(it, name, bits, id, H.isTarget);
+        return Value.empty;
+    }
+    /// {add id level strict} or {remove id}.
+    pub fn exec_target(it: *Interp, args: []const Value, comptime H: type) Error!Value {
+        const trace = @import("../trace.zig");
+        if (args.len < 2) return it.fail("the operation exec_target needs 2 arguments", .{});
+        const id: u32 = @intCast(try it.int(args[1]));
+        if (std.mem.eql(u8, try it.str(args[0]), "add")) {
+            if (args.len < 4) return it.fail("the operation exec_target needs 4 arguments", .{});
+            const level = try it.int(args[2]);
+            try trace.addExecTarget(it, try H.target(it, id), if (level <= 0) 0 else @intCast(@min(level, std.math.maxInt(u32))), try it.int(args[3]) != 0);
+        } else _ = trace.removeExecTarget(it, id, H.isTarget);
+        return Value.empty;
+    }
     /// {add name level strict} or {remove name}.
     pub fn exec_hook(it: *Interp, args: []const Value, comptime _: type) Error!Value {
         const trace = @import("../trace.zig");
