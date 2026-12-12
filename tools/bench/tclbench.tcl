@@ -57,7 +57,14 @@ set tclbench_commit dda1bacf8bd70ece37371d0309bf125501fd565c
 
 # The lines that the recorder goes after in libbench.tcl.
 set anchor "\tset code \[catch {uplevel \\#0 \$opts(-body)} res\]\n"
+# The line that goes before the first run: the same seed of rand() in
+# each interpreter, so that a benchmark with rand() gives the same result
+# (the generator of ztcl is the one of Tcl, ztcl#1630).
+set seed "\tcatch {expr {srand(1)}}\n"
+# The recorder puts PID in place of the process ID in the result: a path
+# of a temporary folder has the ID in its name.
 set recorder {	if {[info exists ::env(TCLBENCH_RESULTS)]} {
+	    set res [string map [list [pid] PID] $res]
 	    set rf [open $::env(TCLBENCH_RESULTS) a]
 	    fconfigure $rf -encoding utf-8
 	    puts $rf [list $opts(-desc) $code [string length $res] \
@@ -210,10 +217,10 @@ proc run {argv} {
         puts stderr "run: libbench.tcl has not one place for the recorder"
         exit 1
     }
-    set at [expr {$at + [string length $::anchor]}]
+    set end [expr {$at + [string length $::anchor]}]
     set lib $work/libbench-results.tcl
     set f [open $lib w]
-    puts -nonewline $f [string range $text 0 $at-1]$::recorder[string range $text $at end]
+    puts -nonewline $f [string range $text 0 $at-1]$::seed$::anchor$::recorder[string range $text $end end]
     close $f
     set files [lsort [glob -directory $src/tcl *.bench]]
 
