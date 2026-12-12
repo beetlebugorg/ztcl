@@ -37,11 +37,11 @@ The issue column links the issue of the missing part. One issue can cover more t
 | [732](https://core.tcl-lang.org/tips/doc/trunk/tip/732.md) | Changes to the Tcl script library search path | 9.1 | Final | n/a: no script library |  |
 | [730](https://core.tcl-lang.org/tips/doc/trunk/tip/730.md) | Switching by Integers | 9.1 | Final | 9.1 | #348 |
 | [729](https://core.tcl-lang.org/tips/doc/trunk/tip/729.md) | Add a tk attribtable command to the core | 9.1 | Final | n/a: Tk |  |
-| [728](https://core.tcl-lang.org/tips/doc/trunk/tip/728.md) | Reliable Read and Write of Child Interpreter Variables | 9.1 | Final | neither | #351 |
+| [728](https://core.tcl-lang.org/tips/doc/trunk/tip/728.md) | Reliable Read and Write of Child Interpreter Variables | 9.1 | Final | 9.1 | #351 |
 | [727](https://core.tcl-lang.org/tips/doc/trunk/tip/727.md) | Add a ttk::toggleswitch widget to the core | 9.1 | Final | n/a: Tk |  |
 | [726](https://core.tcl-lang.org/tips/doc/trunk/tip/726.md) | Commands for Unicode normalization | 9.1 | Final | neither | #344 |
 | [725](https://core.tcl-lang.org/tips/doc/trunk/tip/725.md) | Add new command ::tk::mac::GetInfoAsJSON | 9.1 | Final | n/a: Tk |  |
-| [723](https://core.tcl-lang.org/tips/doc/trunk/tip/723.md) | timer ensemble for wall clock and monotonic clock events | 9.1 | Final | neither | #343 |
+| [723](https://core.tcl-lang.org/tips/doc/trunk/tip/723.md) | timer ensemble for wall clock and monotonic clock events | 9.1 | Final | 9.1 | #343 |
 | [720](https://core.tcl-lang.org/tips/doc/trunk/tip/720.md) | Updated Tcl Bytecode Opcodes | 9.1 | Final | n/a: no Tcl bytecode |  |
 | [719](https://core.tcl-lang.org/tips/doc/trunk/tip/719.md) | Add new states to make images of ttk::treeview and ttk::notebook customable | 9.1 | Final | n/a: Tk |  |
 | [717](https://core.tcl-lang.org/tips/doc/trunk/tip/717.md) | New function: Tcl_AttemptCreateHashEntry() | 9.1 | Final | n/a: C API |  |
@@ -58,8 +58,8 @@ The issue column links the issue of the missing part. One issue can cover more t
 | [696](https://core.tcl-lang.org/tips/doc/trunk/tip/696.md) | Reserve range of return codes for Tcl's own use | 9.0 | Final | n/a: a reservation |  |
 | [693](https://core.tcl-lang.org/tips/doc/trunk/tip/693.md) | Restart the changes files | 8.7 | Final | n/a: build or process |  |
 | [692](https://core.tcl-lang.org/tips/doc/trunk/tip/692.md) | Revise Tcl_GetAliasObj, remove Tcl_GetAlias() | 9.0 | Final | n/a: C API |  |
-| [690](https://core.tcl-lang.org/tips/doc/trunk/tip/690.md) | Make "clock scan -valid 1" the default | 9.0 | Final | neither | #343 |
-| [688](https://core.tcl-lang.org/tips/doc/trunk/tip/688.md) | clock command revision and speedup | 8.7 | Final | partial: no weekdays unit | #343 |
+| [690](https://core.tcl-lang.org/tips/doc/trunk/tip/690.md) | Make "clock scan -valid 1" the default | 9.0 | Final | 9.1 | #343 |
+| [688](https://core.tcl-lang.org/tips/doc/trunk/tip/688.md) | clock command revision and speedup | 8.7 | Final | 9.1 | #343 |
 | [687](https://core.tcl-lang.org/tips/doc/trunk/tip/687.md) | locale support for word handling in text and entry | 9.1 | Final | n/a: Tk |  |
 | [686](https://core.tcl-lang.org/tips/doc/trunk/tip/686.md) | Make NextWord/SelectNextWord behavior platform-independant | 8.7 | Final | n/a: Tk |  |
 | [684](https://core.tcl-lang.org/tips/doc/trunk/tip/684.md) | Add Support for Touchpad Scrolling to Tk | 8.7 | Final | n/a: Tk |  |
@@ -125,7 +125,7 @@ The issue column links the issue of the missing part. One issue can cover more t
 | [604](https://core.tcl-lang.org/tips/doc/trunk/tip/604.md) | Printing Support for Text and Canvas Widgets | 8.7 | Final | n/a: Tk |  |
 | [603](https://core.tcl-lang.org/tips/doc/trunk/tip/603.md) | Get 'stat' Information of Open Files | 8.7 | Final | 9.1 | #352 |
 | [602](https://core.tcl-lang.org/tips/doc/trunk/tip/602.md) | Remove tilde expansion in file paths. | 9.0 | Final | 9.1 | #352 |
-| [599](https://core.tcl-lang.org/tips/doc/trunk/tip/599.md) | Extended build information | 8.7 | Final | neither | #351 |
+| [599](https://core.tcl-lang.org/tips/doc/trunk/tip/599.md) | Extended build information | 8.7 | Final | 9.1 | #351 |
 | [598](https://core.tcl-lang.org/tips/doc/trunk/tip/598.md) | export TclWinConvertError | 8.7 | Final | n/a: C API |  |
 | [597](https://core.tcl-lang.org/tips/doc/trunk/tip/597.md) | "string is unicode" and better utf-8/utf-16/cesu-8 encodings | 8.7 | Final | partial: no utf-16, ucs-2, cesu-8 | #353 |
 | [596](https://core.tcl-lang.org/tips/doc/trunk/tip/596.md) | Stubs support for Embedding Tcl in other applications | 9.0 | Final | n/a: C API |  |
@@ -216,18 +216,18 @@ The issue column links the issue of the missing part. One issue can cover more t
 | [463](https://core.tcl-lang.org/tips/doc/trunk/tip/463.md) | Command-Driven Substitutions for regsub | 8.7 | Final | 9.1 |  |
 | [462](https://core.tcl-lang.org/tips/doc/trunk/tip/462.md) | Add New [::tcl::process] Ensemble for Subprocess Management | 8.7 | Final | neither | #345 |
 | [461](https://core.tcl-lang.org/tips/doc/trunk/tip/461.md) | Separate Numeric and String Comparison Operators | 8.7 | Final | 9.1 | #341 |
-| [459](https://core.tcl-lang.org/tips/doc/trunk/tip/459.md) | Tcl Package Introspection Improvements | 8.7 | Final | neither | #351 |
+| [459](https://core.tcl-lang.org/tips/doc/trunk/tip/459.md) | Tcl Package Introspection Improvements | 8.7 | Final | 9.1 | #351 |
 | [458](https://core.tcl-lang.org/tips/doc/trunk/tip/458.md) | Add Support for epoll() and kqueue() in the Notifier | 8.7 | Final | n/a: internal |  |
 | [456](https://core.tcl-lang.org/tips/doc/trunk/tip/456.md) | Extend the C API to Support Passing Options to TCP Server Creation | 8.7 | Final | n/a: C API |  |
-| [455](https://core.tcl-lang.org/tips/doc/trunk/tip/455.md) | Extensions to [vwait]: Variable Sets and Scripted Access to Tcl_DoOneEvent | 8.7 | Final | neither | #355 |
+| [455](https://core.tcl-lang.org/tips/doc/trunk/tip/455.md) | Extensions to [vwait]: Variable Sets and Scripted Access to Tcl_DoOneEvent | 8.7 | Final | 9.1 | #355 |
 | [449](https://core.tcl-lang.org/tips/doc/trunk/tip/449.md) | [text] undo/redo to Return Range of Characters | 8.7 | Final | n/a: Tk |  |
 | [447](https://core.tcl-lang.org/tips/doc/trunk/tip/447.md) | Execution Time Verbosity Levels in tcltest::configure | 8.7 | Final | n/a: no tcltest package |  |
 | [445](https://core.tcl-lang.org/tips/doc/trunk/tip/445.md) | Tcl_ObjType Utility Routines | 8.7 | Final | n/a: C API |  |
-| [444](https://core.tcl-lang.org/tips/doc/trunk/tip/444.md) | Add "weekdays" unit in clock add | 8.7 | Final | neither | #343 |
+| [444](https://core.tcl-lang.org/tips/doc/trunk/tip/444.md) | Add "weekdays" unit in clock add | 8.7 | Final | 9.1 | #343 |
 | [442](https://core.tcl-lang.org/tips/doc/trunk/tip/442.md) | Display text in progressbars | 8.7 | Final | n/a: Tk |  |
 | [431](https://core.tcl-lang.org/tips/doc/trunk/tip/431.md) | Add 'tempdir' Subcommand to 'file' | 8.7 | Final | 9.1 | #352 |
 | [430](https://core.tcl-lang.org/tips/doc/trunk/tip/430.md) | Add basic ZIP archive support to Tcl | 8.7 | Final | partial: 9.1 adds subcommands | #350 |
-| [426](https://core.tcl-lang.org/tips/doc/trunk/tip/426.md) | Determining the "Type" of Commands | 8.7 | Final | neither | #351 |
+| [426](https://core.tcl-lang.org/tips/doc/trunk/tip/426.md) | Determining the "Type" of Commands | 8.7 | Final | 9.1 | #351 |
 | [425](https://core.tcl-lang.org/tips/doc/trunk/tip/425.md) | Correct use of UTF-8 in Panic Callback (Windows only) | 8.7 | Final | n/a: C API |  |
 | [422](https://core.tcl-lang.org/tips/doc/trunk/tip/422.md) | Don't Use stdarg.h/va_list in Public API | 9.0 | Final | n/a: C API |  |
 | [421](https://core.tcl-lang.org/tips/doc/trunk/tip/421.md) | A Command for Iterating Over Arrays | 8.7 | Final | 9.1 |  |
@@ -236,7 +236,7 @@ The issue column links the issue of the missing part. One issue can cover more t
 | [406](https://core.tcl-lang.org/tips/doc/trunk/tip/406.md) | "C" is for Cookie | 8.7 | Final | n/a: no http package |  |
 | [402](https://core.tcl-lang.org/tips/doc/trunk/tip/402.md) | General Platform UNC Support | 8.7 | Final | n/a: Windows paths (not checked) |  |
 | [389](https://core.tcl-lang.org/tips/doc/trunk/tip/389.md) | Full support for Unicode 10.0 and later (part 1) | 8.7 | Final | 8.6 and 9.1 |  |
-| [383](https://core.tcl-lang.org/tips/doc/trunk/tip/383.md) | Injecting Code into Suspended Coroutines | 8.7 | Final | neither | #355 |
+| [383](https://core.tcl-lang.org/tips/doc/trunk/tip/383.md) | Injecting Code into Suspended Coroutines | 8.7 | Final | 9.1 | #355 |
 | [367](https://core.tcl-lang.org/tips/doc/trunk/tip/367.md) | A Command to Remove Elements from a List | 8.7 | Final | 9.1 |  |
 | [351](https://core.tcl-lang.org/tips/doc/trunk/tip/351.md) | Add Striding Support to lsearch | 8.7 | Final | 9.1 | #347 |
 | [345](https://core.tcl-lang.org/tips/doc/trunk/tip/345.md) | Kill the 'identity' Encoding | 8.7 | Final | partial: identity is still listed | #353 |

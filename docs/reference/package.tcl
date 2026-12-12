@@ -199,6 +199,28 @@ command package {
         error {package ifneeded foo} {wrong # args: should be "package ifneeded package version ?script?"} {TCL WRONGARGS}
     }
 
+    subcommand files {
+        synopsis {package files NAME}
+        summary {Gives the files that the last load of a package read.}
+        description {
+            Gives the files of the last load of the package NAME by `package require`: the file of the script that called `package ifneeded` for the version, if a file did, then each file that the `ifneeded` script read with `source`, by the name that `source` got. A file of another package that the load requires goes to that package. A file that `source` cannot read is not in the list. `package forget` clears the list. A name that is not a package gives an empty list, as does the package `Tcl`.
+
+            It needs the capability `package`.
+        }
+        returns {A list of file names.}
+        capability package
+        flags {--allow package}
+        tcl 9.1
+        see {{package require} {package ifneeded} source}
+        argument NAME {
+            type {package name}
+            summary {The package.}
+        }
+        example {package ifneeded foo 1.0 {package provide foo 1.0}; package require foo; expr {[package files foo] eq [list [info script]]}} 1 -note {The list has the file of the script that called `package ifneeded`, and the `ifneeded` script read no file.}
+        example {package files nosuch} {}
+        error {package files} {wrong # args: should be "package files package"} {TCL WRONGARGS}
+    }
+
     subcommand forget {
         synopsis {package forget ?NAME ...?}
         summary {Forgets the loaded version and the ifneeded scripts of packages.}
@@ -338,6 +360,7 @@ command package {
         example {package unknown {apply {{n args} {package ifneeded $n 3.0 [list package provide $n 3.0]}}}; package require zz} 3.0
         example {package unknown {}; package unknown} {}
         error {package unknown a b} {wrong # args: should be "package unknown ?command?"} {TCL WRONGARGS}
-        error {package bogus} {bad option "bogus": must be forget, ifneeded, names, prefer, present, provide, require, unknown, vcompare, versions, or vsatisfies} {TCL LOOKUP INDEX option} -note {With the capability, the command has eleven subcommands.}
+        error {package bogus} {bad option "bogus": must be forget, ifneeded, names, prefer, present, provide, require, unknown, vcompare, versions, or vsatisfies} {TCL LOOKUP INDEX option} -note {With the capability, the command has eleven subcommands.} -tcl 8.6
+        error {package bogus} {bad option "bogus": must be files, forget, ifneeded, names, prefer, present, provide, require, unknown, vcompare, versions, or vsatisfies} {TCL LOOKUP INDEX option} -note {Tcl 9.1 adds `files`.} -tcl 9.1
     }
 }

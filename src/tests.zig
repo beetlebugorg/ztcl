@@ -5959,3 +5959,75 @@ test "a read of UTF-8 under a profile in 9.1: bytes that the end of the file cut
     };
     for (cases) |c| try std.testing.expectEqualStrings(c[1], try it.str(try it.eval(c[0])));
 }
+
+
+test "package files gives the files of the last load of a package in 9.1 (TIP 459)" {
+    if (!tcl.fsroot.supported) return error.SkipZigTest;
+    var it: tcl.Interp = undefined;
+    try it.init(std.testing.allocator);
+    defer it.deinit();
+    const cap = tcl.interp.Capability;
+    try it.allow(@backingInt(cap.channels) | @backingInt(cap.file) | @backingInt(cap.package));
+    try tcl.fsroot.setRoot(&it, ".zig-cache");
+    try it.setTclVersion(.v9_1);
+    const cases = [_][2][]const u8{
+        .{ "writeFile pf-b.tcl {package provide pfb 1.0}; writeFile pf-a.tcl {package ifneeded pfb 1.0 {source pf-b.tcl}}", "" },
+        .{ "source pf-a.tcl; package require pfb; package files pfb", "pf-a.tcl pf-b.tcl" },
+        .{ "package forget pfb; package files pfb", "" },
+        .{ "package files nosuch", "" },
+        .{ "catch {package files} m; set m", "wrong # args: should be \"package files package\"" },
+        .{ "file delete pf-a.tcl pf-b.tcl", "" },
+    };
+    for (cases) |c| try std.testing.expectEqualStrings(c[1], try it.str(try it.eval(c[0])));
+    try it.setTclVersion(.v8_6);
+    try std.testing.expectError(error.TclError, it.eval("package files pfb"));
+}
+
+test "clock add takes weekdays and unit prefixes in 9.1, and the exact unit in 8.6" {
+    var it: tcl.Interp = undefined;
+    try it.init(std.testing.allocator);
+    defer it.deinit();
+    try it.allow(@backingInt(tcl.interp.Capability.clock));
+    try it.setTclVersion(.v9_1);
+    const cases = [_][2][]const u8{
+        // 1385164800 is Saturday 2013-11-23 00:00 UTC.
+        .{ "clock add 1385164800 1 weekday -gmt 1", "1385337600" },
+        .{ "clock add 1385164800 -1 weekdays -gmt 1", "1384992000" },
+        .{ "clock add 1385164800 0 weekdays -gmt 1", "1385164800" },
+        .{ "clock add 1385164800 5 weekdays -gmt 1", "1385683200" },
+        .{ "clock add 0 1 h 1 week -gmt 1", "608400" },
+        .{ "catch {clock add 0 1 w -gmt 1} m; list $m $::errorCode", "{ambiguous unit \"w\": must be years, months, week, weeks, days, weekdays, hours, minutes, or seconds} {TCL LOOKUP INDEX unit w}" },
+    };
+    for (cases) |c| try std.testing.expectEqualStrings(c[1], try it.str(try it.eval(c[0])));
+    try it.setTclVersion(.v8_6);
+    try std.testing.expectEqualStrings("{unknown unit \"Days\", must be  years, months, weeks, days, hours, minutes or seconds} {CLOCK badUnit Days}", try it.str(try it.eval("catch {clock add 0 1 Days -gmt 1} m; list $m $::errorCode")));
+}
+
+test "vwait of 9.1 takes the options of TIP 455" {
+    var it: tcl.Interp = undefined;
+    try it.init(std.testing.allocator);
+    defer it.deinit();
+    try it.allow(@backingInt(tcl.interp.Capability.event));
+    testkit.clock = 0;
+    testkit.fakeEvents(&it);
+    try it.setTclVersion(.v9_1);
+    const cases = [_][2][]const u8{
+        .{ "after 5 {set ::a 1}; vwait -timeout 100 ::a", "95" },
+        .{ "vwait -timeout 10 ::never", "-1" },
+        .{ "after 5 {set ::b 1}; after 7 {set ::c 1}; vwait -extended -all -timeout 100 ::c ::b", "variable ::b variable ::c timeleft 93" },
+        .{ "after 5 {set ::d 1}; vwait -extended -variable ::d", "variable ::d" },
+        .{ "after idle {set ::e 1}; vwait -noidleevents -timeout 3 ::e", "-1" },
+        .{ "update; set ::e", "1" },
+        .{ "vwait -extended -timeout 0", "" },
+        .{ "catch {vwait -all -timeout 5} m; list $m $::errorCode", "{} NONE" },
+        .{ "catch {vwait -timeout -1 ::x} m; list $m $::errorCode", "{timeout must be positive} {TCL EVENT NEGTIME}" },
+        .{ "catch {vwait -notimerevents -timeout 5 ::x} m; set ::errorCode", "TCL EVENT NO_TIME" },
+        .{ "catch {vwait -nofileevents -notimerevents -noidleevents -nowindowevents ::x} m; set ::errorCode", "TCL EVENT NO_SOURCES" },
+        .{ "catch {vwait -no ::x} m; set ::errorCode", "TCL LOOKUP INDEX option -no" },
+        // An option with no value after it is a name.
+        .{ "after 1 {set ::-timeout 1}; vwait -timeout", "" },
+    };
+    for (cases) |c| try std.testing.expectEqualStrings(c[1], try it.str(try it.eval(c[0])));
+    try it.setTclVersion(.v8_6);
+    try std.testing.expectError(error.TclError, it.eval("vwait -timeout 1 ::x"));
+}

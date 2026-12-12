@@ -28,6 +28,12 @@ pub const Pkg = struct {
     needed: std.ArrayList([2]Value) = .empty,
     /// The version whose `ifneeded` script runs now, if one does.
     loading: ?[]const u8 = null,
+    /// The file of the last `ifneeded` script, from `info script`.
+    from: ?[]const u8 = null,
+    /// The files of the last load, for `package files` of Tcl 9: the
+    /// file of the `ifneeded` script, then each file that the load
+    /// sourced, by the name that `source` got.
+    files: std.ArrayList(Value) = .empty,
 };
 
 pub const State = struct {
@@ -40,7 +46,18 @@ pub const State = struct {
     installed: u64 = 0,
     /// One bit for each name of `modules.find` that `package forget` hid.
     forgotten: u64 = 0,
+    /// The packages whose `ifneeded` scripts run now, the innermost last.
+    loads: std.ArrayList(*Pkg) = .empty,
 };
+
+/// Adds a file that `source` reads to the files of the package that
+/// loads now, if one does.
+pub fn noteSource(it: *Interp, path: []const u8) Error!void {
+    const loads = it.pkg.loads.items;
+    if (loads.len == 0) return;
+    const p = loads[loads.len - 1];
+    try p.files.append(it.alloc(), .{ .str = try it.alloc().dupe(u8, path) });
+}
 
 /// The built-in module of a name, unless `package forget` hid the name.
 fn builtin(it: *Interp, name: []const u8) ?modules.Found {
@@ -204,10 +221,14 @@ fn require(it: *Interp, name: []const u8, reqs: []const Value, exact: bool) Erro
             it.setNs("");
             const saved_loading = p.loading;
             p.loading = try it.str(b[0]);
+            p.files = .empty;
+            if (p.from) |f| try p.files.append(a, .{ .str = f });
+            try it.pkg.loads.append(a, p);
             defer {
                 it.frame = saved_frame;
                 it.setNs(saved_ns);
                 p.loading = saved_loading;
+                _ = it.pkg.loads.pop();
             }
             const had = p.version != null;
             _ = it.evalScript(script) catch |e| switch (e) {
@@ -366,7 +387,8 @@ pub fn cmdPackage(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
     try provideTcl(it);
     const a = it.alloc();
     const word = try it.str(argv[1]);
-    const names = [_][]const u8{ "forget", "ifneeded", "names", "prefer", "present", "provide", "require", "unknown", "vcompare", "versions", "vsatisfies" };
+    // `files` is a subcommand of Tcl 9 (TIP 459).
+    const names: []const []const u8 = if (it.tcl9()) &.{ "files", "forget", "ifneeded", "names", "prefer", "present", "provide", "require", "unknown", "vcompare", "versions", "vsatisfies" } else &.{ "forget", "ifneeded", "names", "prefer", "present", "provide", "require", "unknown", "vcompare", "versions", "vsatisfies" };
     var sub: []const u8 = word;
     var hits: usize = 0;
     for (names) |n| {
@@ -380,9 +402,14 @@ pub fn cmdPackage(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
             hits += 1;
         }
     }
-    if (hits != 1) return it.failCode("TCL LOOKUP INDEX option", "bad option \"{s}\": must be forget, ifneeded, names, prefer, present, provide, require, unknown, vcompare, versions, or vsatisfies", .{word});
+    if (hits != 1) return it.failCode("TCL LOOKUP INDEX option", "bad option \"{s}\": must be {s}forget, ifneeded, names, prefer, present, provide, require, unknown, vcompare, versions, or vsatisfies", .{ word, if (it.tcl9()) "files, " else "" });
     const args = argv[2..];
     const st = &it.pkg;
+    if (eql(sub, "files")) {
+        if (args.len != 1) return it.wrongArgs("package files package");
+        const p = st.table.get(try it.str(args[0])) orelse return Value.empty;
+        return value.newList(a, p.files.items);
+    }
     if (eql(sub, "forget")) {
         for (args) |v| {
             const name = try it.str(v);
@@ -404,6 +431,7 @@ pub fn cmdPackage(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
             return Value.empty;
         }
         const p = try entry(it, name);
+        if (it.script_name.len > 0) p.from = try a.dupe(u8, it.script_name);
         for (p.needed.items) |*pair| {
             if (compare(try version(it, pair[0]), ver) == 0) {
                 pair[1] = args[2];
