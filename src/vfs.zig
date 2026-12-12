@@ -31,6 +31,8 @@ const interp = @import("interp.zig");
 const zipread = @import("zipread.zig");
 const zipwrite = @import("zipwrite.zig");
 const cmds = @import("cmds.zig");
+const regex = @import("regex.zig");
+const features = @import("features.zig");
 const value = @import("value.zig");
 const Interp = interp.Interp;
 const Value = value.Value;
@@ -322,16 +324,29 @@ fn cmdZipfs(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
     }
     if (eql(u8, sub, "list")) {
         if (argv.len > 4) return it.wrongArgs("zipfs list ?(-glob|-regexp)? ?pattern?");
+        // zipfs.c, ZipFSListObjCmd: an option with no pattern after it is
+        // the pattern, and a unique prefix of an option is the option.
         var pat: ?[]const u8 = null;
+        var re: ?*regex.Regex = null;
         if (argv.len == 4) {
-            if (!eql(u8, try it.str(argv[2]), "-glob")) return it.fail("bad option \"{s}\": must be -glob", .{try it.str(argv[2])});
+            const o = try it.str(argv[2]);
+            const g = o.len > 0 and std.mem.startsWith(u8, "-glob", o);
+            const r = o.len > 0 and std.mem.startsWith(u8, "-regexp", o);
+            if (g == r) return it.failWords(&.{ "TCL", "LOOKUP", "INDEX", "option", o }, "{s} option \"{s}\": must be -glob or -regexp", .{ if (g) "ambiguous" else "bad", o });
             pat = try it.str(argv[3]);
+            if (r) {
+                if (comptime !features.on("regexp")) return features.fail(it, "regexp", "zipfs list -regexp");
+                re = try regex.compile(it, pat.?, .{});
+            }
         } else if (argv.len == 3) pat = try it.str(argv[2]);
         var out: std.ArrayList(Value) = .empty;
         for (it.vfs.mounts.items) |m| {
             for (m.z.entries) |e| {
                 const full = try std.mem.concat(a, u8, &.{ root, m.point, if (m.point.len > 0) "/" else "", e.name });
-                if (pat) |p| if (!cmds.globMatch(p, full, false)) continue;
+                if (re) |x| {
+                    var mt = try regex.Matcher.init(it, x, full);
+                    if (!try mt.search(0)) continue;
+                } else if (pat) |p| if (!cmds.globMatch(p, full, false)) continue;
                 try out.append(a, .{ .str = full });
             }
         }

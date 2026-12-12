@@ -86,6 +86,11 @@ test "vfs: the zipfs command" {
     try expectEv(&it, "lindex [zipfs info //zipfs:/app/data/big.txt] 1", "10390");
     try expectEv(&it, "zipfs list *.tcl", "//zipfs:/app/lib/util.tcl");
     try expectEv(&it, "llength [zipfs list]", "4");
+    try expectEv(&it, "zipfs list -regexp {util\\.tcl$}", "//zipfs:/app/lib/util.tcl");
+    try expectEv(&it, "zipfs list -re {util\\.tcl$}", "//zipfs:/app/lib/util.tcl");
+    try expectEv(&it, "zipfs list -glob *.tcl", "//zipfs:/app/lib/util.tcl");
+    try std.testing.expectEqualStrings("bad option \"-x\": must be -glob or -regexp", try evErr(&it, "zipfs list -x y"));
+    try std.testing.expectEqualStrings("ambiguous option \"-\": must be -glob or -regexp", try evErr(&it, "zipfs list - y"));
     try std.testing.expect(std.mem.indexOf(u8, try evErr(&it, "zipfs mount a.zip x"), "file capability") != null);
     try std.testing.expect(std.mem.indexOf(u8, try evErr(&it, "zipfs unmount app"), "mount of the program") != null);
 }

@@ -641,9 +641,11 @@ fn fill(it: *Interp, c: *Channel) Error!bool {
 }
 
 /// The text of input bytes after the translation and the encoding.
-fn decode(it: *Interp, c: *Channel, raw: []const u8) Error![]const u8 {
+/// `last` is true when no byte of the input follows `raw`: a character
+/// that `raw` cuts is then invalid.
+fn decode(it: *Interp, c: *Channel, raw: []const u8, last: bool) Error![]const u8 {
     if (c.enc) |e| return (try decodeTable(it, c, e, raw, true, std.math.maxInt(usize))).text;
-    return translate(it, c, raw, c.binary);
+    return translate(it, c, raw, c.binary, last);
 }
 
 /// The text of input bytes in a table encoding, at most `limit`
@@ -651,7 +653,7 @@ fn decode(it: *Interp, c: *Channel, raw: []const u8) Error![]const u8 {
 fn decodeTable(it: *Interp, c: *Channel, e: enc.Encoding, raw: []const u8, end: bool, limit: usize) Error!struct { text: []const u8, used: usize } {
     var out: std.ArrayList(u8) = .empty;
     const got = try enc.toUtf(it, e, &c.in_state, raw, end, limit, &out);
-    return .{ .text = try translate(it, c, out.items, false), .used = got.used };
+    return .{ .text = try translate(it, c, out.items, false, false), .used = got.used };
 }
 
 /// Reserves room in the read buffer for the rest of a regular file, so
@@ -686,7 +688,7 @@ fn latin1ToUtf8(a: std.mem.Allocator, raw: []const u8) Error![]const u8 {
 
 /// The text of input bytes after the translation of line ends. With
 /// `binary`, each byte is one character.
-fn translate(it: *Interp, c: *const Channel, raw: []const u8, binary: bool) Error![]const u8 {
+fn translate(it: *Interp, c: *const Channel, raw: []const u8, binary: bool, last: bool) Error![]const u8 {
     const a = it.alloc();
     if (binary and c.input == .lf) return latin1ToUtf8(a, raw);
     var out: std.ArrayList(u8) = .empty;
@@ -722,16 +724,20 @@ fn translate(it: *Interp, c: *const Channel, raw: []const u8, binary: bool) Erro
     }
     if (!binary and c.enc == null) {
         const p = c.profile orelse enc.defaultProfile(it);
-        if (p != .tcl8) return checkUtf8(it, c, out.items, p);
+        return checkUtf8(it, c, out.items, p, last);
     }
     return out.items;
 }
 
-/// The text of UTF-8 input under the profile `strict` or `replace`. A
-/// byte that starts no valid sequence is an error with `strict` and
-/// U+FFFD with `replace`. A sequence that the end of the input cuts
-/// stays as it is.
-fn checkUtf8(it: *Interp, c: *const Channel, text: []u8, p: enc.Profile) Error![]const u8 {
+/// The text of UTF-8 input under a profile. A valid sequence stays. A
+/// surrogate half in its three-byte form and the two bytes C0 80 are one
+/// character each, and each other byte that starts no valid sequence is
+/// one character. With `strict` such a character is an error, with
+/// `replace` it is U+FFFD, and with `tcl8` it is the surrogate, U+0000,
+/// or the character of the byte (`encuni.tcl8Byte`). A sequence that the end
+/// of the input cuts stays as it is, unless the input is `last`: no byte
+/// follows it.
+fn checkUtf8(it: *Interp, c: *const Channel, text: []u8, p: enc.Profile, last: bool) Error![]const u8 {
     var i: usize = 0;
     var out: ?std.ArrayList(u8) = null;
     var copied: usize = 0;
@@ -741,18 +747,39 @@ fn checkUtf8(it: *Interp, c: *const Channel, text: []u8, p: enc.Profile) Error![
             continue;
         }
         const n = std.unicode.utf8ByteSequenceLength(text[i]) catch 0;
-        if (n > 0 and i + n > text.len) {
+        if (n > 0 and i + n > text.len and !last) {
             // A cut sequence at the end: the start of a valid one.
             const tail = text[i..];
             var ok = true;
             for (tail[1..]) |b| ok = ok and b & 0xC0 == 0x80;
             if (ok) break;
         }
+        // The bytes of one bad character, and its text with `tcl8`.
+        var bad: usize = 1;
+        var buf: [4]u8 = undefined;
+        var as_tcl8: []const u8 = undefined;
         if (n > 0 and i + n <= text.len) {
-            if (std.unicode.utf8Decode(text[i .. i + n])) |_| {
+            const seq = text[i .. i + n];
+            if (std.unicode.utf8Decode(seq)) |_| {
                 i += n;
                 continue;
             } else |_| {}
+            if (n == 3 and !std.meta.isError(std.unicode.wtf8Decode(seq))) {
+                // A surrogate half.
+                if (p == .tcl8) {
+                    i += n;
+                    continue;
+                }
+                bad = 3;
+            } else if (n == 2 and seq[0] == 0xC0 and seq[1] == 0x80) {
+                bad = 2;
+                buf[0] = 0;
+                as_tcl8 = buf[0..1];
+            }
+        }
+        if (bad == 1) {
+            const n8 = std.unicode.utf8Encode(@import("encuni.zig").tcl8Byte(text[i]), &buf) catch unreachable;
+            as_tcl8 = buf[0..n8];
         }
         if (p == .strict) {
             const msg = "invalid or incomplete multibyte or wide character";
@@ -761,8 +788,8 @@ fn checkUtf8(it: *Interp, c: *const Channel, text: []u8, p: enc.Profile) Error![
         const a = it.alloc();
         if (out == null) out = .empty;
         try out.?.appendSlice(a, text[copied..i]);
-        try out.?.appendSlice(a, "\u{FFFD}");
-        i += 1;
+        try out.?.appendSlice(a, if (p == .tcl8) as_tcl8 else "\u{FFFD}");
+        i += bad;
         copied = i;
     }
     if (out) |*o| {
@@ -1542,7 +1569,7 @@ fn cmdGets(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
     var line: []const u8 = undefined;
     var got_any = true;
     if (end) |e| {
-        line = try decode(it, c, c.rbuf.items[c.rpos..e]);
+        line = try decode(it, c, c.rbuf.items[c.rpos..e], true);
         var next = e + unit;
         if (c.rbuf.items[e] == '\r' and next < c.rbuf.items.len and c.rbuf.items[next] == '\n' and c.input != .cr) next += unit;
         c.rpos = next;
@@ -1552,7 +1579,7 @@ fn cmdGets(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
         line = "";
     } else {
         got_any = c.rpos < c.rbuf.items.len;
-        line = try decode(it, c, c.rbuf.items[c.rpos..]);
+        line = try decode(it, c, c.rbuf.items[c.rpos..], true);
         c.rpos = c.rbuf.items.len;
         c.at_eof = true;
     }
@@ -1603,10 +1630,16 @@ fn charSpan(c: *const Channel, raw: []const u8, n: usize, at_eof: bool) CharSpan
         const len = std.unicode.utf8ByteSequenceLength(b) catch 1;
         if (i + len > raw.len) {
             if (!at_eof) return .{ .end = i, .chars = k, .more = true };
-            i = raw.len;
+            // A sequence that the end of the file cuts: each of its
+            // bytes is one character, as each invalid byte is.
+            i += 1;
             continue;
         }
-        i += len;
+        // A surrogate half in its three-byte form and C0 80 are one
+        // character each. Each byte of another invalid sequence is one.
+        const seq = raw[i .. i + len];
+        const one = len > 1 and (!std.meta.isError(std.unicode.wtf8Decode(seq)) or (len == 2 and seq[0] == 0xC0 and seq[1] == 0x80));
+        i += if (one) len else 1;
     }
     return .{ .end = i, .chars = k, .more = false };
 }
@@ -1662,7 +1695,7 @@ fn cmdRead(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
             if (r.more) c.blocked = true;
         } else c.at_eof = c.hit_eof;
     } else c.at_eof = c.hit_eof;
-    if (!c.binary and !c.hit_eof) {
+    if (!c.binary and !c.hit_eof and c.rpos + raw.len == c.rbuf.items.len) {
         // The first bytes of a character with no end yet stay in the
         // buffer until more data arrives.
         const cut = partialTail(raw);
@@ -1673,7 +1706,10 @@ fn cmdRead(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
     }
     if (c.binary and c.input == .lf) return readData(it, c, raw, nonl);
     c.rpos += raw.len;
-    var text = try translate(it, c, raw, c.binary);
+    // The slice ends at a character, or at the end of the input: a
+    // partial character at its end waits in the buffer above, so a cut
+    // sequence in it is invalid.
+    var text = try translate(it, c, raw, c.binary, true);
     if (nonl and text.len > 0 and text[text.len - 1] == '\n') text = text[0 .. text.len - 1];
     return .{ .str = text };
 }
@@ -2219,7 +2255,7 @@ fn copyData(it: *Interp, from: *Channel, to: *Channel, limit: ?usize, total: *us
             from.rpos += n;
             total.* += n;
             continue;
-        } else try writeText(it, to, try decode(it, from, chunk));
+        } else try writeText(it, to, try decode(it, from, chunk, false));
         from.rpos += chunk.len;
         total.* += chunk.len;
     }

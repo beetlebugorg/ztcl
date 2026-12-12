@@ -5877,3 +5877,39 @@ test "the system encoding of a locale, as tclsh gives it" {
     };
     for (cases) |c| try std.testing.expectEqualStrings(c.want, tcl.enc.fromEnvironment(&it, c.env));
 }
+
+test "a read of UTF-8 under a profile in 9.1: bytes that the end of the file cuts, surrogates, and C0 80 (#978)" {
+    if (!tcl.fsroot.supported) return error.SkipZigTest;
+    var it: tcl.Interp = undefined;
+    try it.init(std.testing.allocator);
+    defer it.deinit();
+    const cap = tcl.interp.Capability;
+    try it.allow(@backingInt(cap.channels) | @backingInt(cap.file));
+    try tcl.fsroot.setRoot(&it, ".zig-cache");
+    try it.setTclVersion(.v9_1);
+    _ = try it.eval(
+        \\proc cps s {join [lmap c [split $s ""] {format %X [scan $c %c]}]}
+        \\proc rd {bytes profile args} {
+        \\    set o [open p978.bin wb]; puts -nonewline $o $bytes; close $o
+        \\    set f [open p978.bin]
+        \\    fconfigure $f -encoding utf-8 -profile $profile
+        \\    set r [catch {read $f {*}$args} m]
+        \\    close $f
+        \\    file delete p978.bin
+        \\    if {$r} { return ERR }
+        \\    cps $m
+        \\}
+    );
+    const cases = [_][2][]const u8{
+        .{ "rd ab\\xe9 strict", "ERR" },
+        .{ "rd ab\\xe9 replace", "61 62 FFFD" },
+        .{ "rd ab\\xe2\\x82 replace", "61 62 FFFD FFFD" },
+        .{ "rd ab\\xe2\\x82\\nc replace 3", "61 62 FFFD" },
+        .{ "rd ab\\xe2\\x82\\nc strict 3", "ERR" },
+        // A surrogate half and C0 80 are one character each.
+        .{ "rd \\xed\\xa0\\x80a replace 2", "FFFD 61" },
+        .{ "rd \\xc0\\x80a replace 2", "FFFD 61" },
+        .{ "rd \\xed\\xa0\\x80\\xc0\\x80\\x82 tcl8", "D800 0 201A" },
+    };
+    for (cases) |c| try std.testing.expectEqualStrings(c[1], try it.str(try it.eval(c[0])));
+}
