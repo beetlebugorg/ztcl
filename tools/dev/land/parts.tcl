@@ -7,8 +7,14 @@
 
 # Links the Zig cache of the merges into a worktree: a link where the
 # host allows one, else the variable of Zig and a folder of its own for
-# the tools that write there.
+# the tools that write there. With ZIG_LOCAL_CACHE_DIR set, no link.
 proc dev::land::linkCache {wt cache} {
+    # A host that gives Zig its own cache folder (ZIG_LOCAL_CACHE_DIR)
+    # needs no link: the tools that write to .zig-cache get a real folder.
+    if {[info exists ::env(ZIG_LOCAL_CACHE_DIR)] && $::env(ZIG_LOCAL_CACHE_DIR) ne ""} {
+        file mkdir [file join $wt .zig-cache]
+        return
+    }
     if {[catch {file link -symbolic [file join $wt .zig-cache] $cache}]} {
         set ::env(ZIG_LOCAL_CACHE_DIR) $cache
         file mkdir [file join $wt .zig-cache]
