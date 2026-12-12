@@ -375,3 +375,71 @@ test "ztcl::open on a fake OpenURI portal: a URL, and a file as a descriptor" {
     }
     try t.expectEqualStrings("ZTCL OPEN FAILED", try ev(&it, "set ::errorCode"));
 }
+
+/// The manager of systemd on a private bus: ListUnits gives two units.
+const FakeSystemd = struct {
+    address: []const u8,
+    ready: std.atomic.Value(bool) = .init(false),
+    failed: bool = false,
+
+    fn run(f: *FakeSystemd) void {
+        f.serve() catch {
+            f.failed = true;
+            f.ready.store(true, .release);
+        };
+    }
+
+    fn serve(f: *FakeSystemd) !void {
+        var it: tcl.Interp = undefined;
+        try it.init(std.heap.page_allocator);
+        defer it.deinit();
+        var c = try bus.connect(&it, f.address, bus.deadlineIn(10_000));
+        defer c.close(it.alloc());
+        const owner = try bus.call(&it, &c, .{ .dest = "org.freedesktop.DBus", .path = "/org/freedesktop/DBus", .interface = "org.freedesktop.DBus", .member = "RequestName", .signature = "su" }, &.{ .{ .str = "org.freedesktop.systemd1" }, .{ .int = 4 } });
+        if (owner.kind == .err) return error.NoName;
+        f.ready.store(true, .release);
+        while (true) {
+            const m = try bus.read(&c, it.alloc());
+            if (m.kind != .call or !std.mem.eql(u8, m.member, "ListUnits")) continue;
+            const o: bus.Out = .{ .kind = .reply, .dest = m.sender, .reply_serial = m.serial, .signature = "a(ssssssouso)" };
+            _ = try bus.send(&it, &c, o, &.{.{ .str = "{web.service {The web} loaded active running {} /org/freedesktop/systemd1/unit/web 0 {} /} {db.service {The db} loaded failed failed {} /org/freedesktop/systemd1/unit/db 0 {} /}" }});
+            return;
+        }
+    }
+};
+
+test "ztcl::sysinfo: the states of the systemd units from ListUnits" {
+    if (!on) return error.SkipZigTest;
+    const daemon = "/usr/bin/dbus-daemon";
+    std.Io.Dir.cwd().access(t.io, daemon, .{}) catch return error.SkipZigTest;
+    const si = @import("sysinfo.zig");
+    const sl = @import("sysinfo_linux.zig");
+    var it: tcl.Interp = undefined;
+    try it.init(t.allocator);
+    defer it.deinit();
+    try it.allow(@backingInt(cap.exec) | @backingInt(cap.channels));
+    const a = it.alloc();
+    var x: si.Ctx = .{ .it = &it, .a = a, .opts = .{}, .out = .init(a), .missing = .init(a) };
+    // No bus: the reason goes to missing.
+    try t.expect(try sl.unitStates(&x, "unix:path=/nonexistent/ztcl-bus") == null);
+    const out = try ev(&it, "exec " ++ daemon ++ " --session --print-address --fork --print-pid");
+    var lines = std.mem.tokenizeScalar(u8, out, '\n');
+    const address = lines.next() orelse return error.SkipZigTest;
+    const pid = try std.fmt.parseInt(i32, std.mem.trim(u8, lines.next() orelse return error.SkipZigTest, " "), 10);
+    defer _ = std.os.linux.kill(pid, std.os.linux.SIG.TERM);
+    // A bus with no systemd.
+    try t.expect(try sl.unitStates(&x, address) == null);
+    try t.expectEqualStrings("units.state {no D-Bus system bus: the state of a unit comes from systemd over D-Bus} units.state {no systemd on the D-Bus system bus}", try it.str(try x.missing.done()));
+    var f: FakeSystemd = .{ .address = address };
+    const th = try std.Thread.spawn(.{}, FakeSystemd.run, .{&f});
+    while (!f.ready.load(.acquire)) std.Thread.yield() catch {};
+    const r = sl.unitStates(&x, address);
+    th.join();
+    try t.expect(!f.failed);
+    const st = (try r).?;
+    try t.expectEqual(@as(usize, 2), st.count());
+    const db = st.get("db.service").?.state;
+    try t.expectEqualStrings("loaded failed failed", try std.mem.join(a, " ", &db));
+    const web = st.get("web.service").?.state;
+    try t.expectEqualStrings("loaded active running", try std.mem.join(a, " ", &web));
+}

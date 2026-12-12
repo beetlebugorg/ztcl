@@ -1,0 +1,1 @@
+- **`ztcl::sysinfo sample` gives the state of each systemd unit on Linux** (#1417): `os_extra linux units` has `load`, `active`, and `sub` for each unit, from `ListUnits` of systemd on the D-Bus system bus, also for a failed unit with no process. The call only reads.

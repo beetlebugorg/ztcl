@@ -405,6 +405,15 @@ pub fn waitSignal(it: *Interp, c: *Conn, path: []const u8, interface: []const u8
     }
 }
 
+/// True for an error reply that says the destination is not on the bus:
+/// no owner of the name, or a start of its service that failed.
+pub fn noService(m: *const Message) bool {
+    const e = m.error_name;
+    return std.mem.eql(u8, e, "org.freedesktop.DBus.Error.ServiceUnknown") or
+        std.mem.eql(u8, e, "org.freedesktop.DBus.Error.NameHasNoOwner") or
+        std.mem.startsWith(u8, e, "org.freedesktop.DBus.Error.Spawn.");
+}
+
 /// The first string of the body of `m`, or null.
 pub fn firstString(m: *const Message) ?[]const u8 {
     if (m.signature.len == 0 or (m.signature[0] != 's' and m.signature[0] != 'o')) return null;

@@ -240,7 +240,8 @@ pub const lin = if (on_linux) struct {
         if (fds.len > 0 and !c.unix_fds) return .none;
         const reply = try bus.call(it, &c, .{ .dest = dest, .path = path, .interface = iface, .member = member, .signature = sig, .fds = fds }, args);
         if (reply.kind != .err) return .done;
-        for ([_][]const u8{ "ServiceUnknown", "UnknownMethod", "UnknownInterface", "UnknownObject", "NameHasNoOwner" }) |n| {
+        if (bus.noService(&reply)) return .none;
+        for ([_][]const u8{ "UnknownMethod", "UnknownInterface", "UnknownObject" }) |n| {
             if (std.mem.endsWith(u8, reply.error_name, n)) return .none;
         }
         return .failed;

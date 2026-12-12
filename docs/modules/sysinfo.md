@@ -52,7 +52,7 @@ The sample is a dict. A counter stays raw and grows from the boot, so a rate nee
 - `gpus NAME engines` is a dict of the busy percent of each engine. `gpus NAME procs`, with `-gpu 1`, maps each PID to `{busy_ns NS}`, and on Linux to `{busy_ns NS mem BYTES}`.
 - `power battery state` is `charging`, `discharging`, `full`, or `not charging`.
 - `os_extra macos thermal` is the thermal pressure: `nominal`, `fair`, `serious`, or `critical`.
-- `os_extra linux` has `psi`, the pressure of `/proc/pressure` as `{cpu {some10 F some60 F ...} memory {...} io {...}}`, and with a cgroup v2 tree `cgroups` and `units`. `cgroups` maps the path of each cgroup that has a process, and of each parent, to `cpu_ns`, `mem`, `io_r`, `io_w`, `procs`, and `unit` or `container` where the path names one. `units` maps each systemd unit of `/system.slice` and of a user manager to `cpu_ns`, `mem`, and `procs`.
+- `os_extra linux` has `psi`, the pressure of `/proc/pressure` as `{cpu {some10 F some60 F ...} memory {...} io {...}}`, and with a cgroup v2 tree `cgroups` and `units`. `cgroups` maps the path of each cgroup that has a process, and of each parent, to `cpu_ns`, `mem`, `io_r`, `io_w`, `procs`, and `unit` or `container` where the path names one. `units` maps each systemd unit of `/system.slice` and of a user manager to `cpu_ns`, `mem`, and `procs`. Each unit of the system manager also has its states from `ListUnits` of systemd on the D-Bus system bus: `load` (such as `loaded` or `not-found`), `active` (such as `active`, `inactive`, `activating`, or `failed`), and `sub` (such as `running` or `exited`). A unit with no process, such as a failed one, has only the three states. The call only reads, and waits at most 2 seconds.
 - A key of `missing` is a part, such as `fs`, or a key of a part, such as `cpu.freq`.
 
 ### The process table
@@ -104,7 +104,7 @@ On Linux these parts can be in `missing`:
 | Key | Reason |
 |---|---|
 | `gpus.nvidia` | The numbers of an NVIDIA card need NVML (ztcl#1416). The card is in `gpus` with its name and `reason`. |
-| `units.state` | The state of a systemd unit needs D-Bus (ztcl#1417). |
+| `units.state` | With no D-Bus system bus or no systemd on it, as in a container: the units have no states. |
 | `power.energy` | Since Linux 5.10 only root reads `energy_uj` of RAPL, unless a udev rule gives a group read access. |
 | `cpu.freq`, `sensors`, `gpus`, `power.battery` | On a machine with no cpufreq, hwmon chip, card, or battery, as a virtual machine. |
 | `os_extra.psi`, `os_extra.cgroups` | On a kernel with no PSI, or with no cgroup v2 tree. |
