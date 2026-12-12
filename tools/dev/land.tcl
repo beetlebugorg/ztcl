@@ -55,7 +55,9 @@
 
 dev::command land "Land a branch on main: rebase, check, and push. The only way to main."
 
-namespace eval dev::land {}
+namespace eval dev::land {
+    variable quiet 0
+}
 
 # The common git folder of the tree, as an absolute path.
 proc dev::land::gitdir {} {
@@ -191,6 +193,7 @@ proc dev::land::names {items} {
 #   HH:MM START repo run-id path branches issues
 #   HH:MM END repo run-id LANDED sha|FAILED check minutes
 proc dev::land::event {text} {
+    if {$::dev::land::quiet} return
     set f [expr {[info exists ::env(DEV_LAND_EVENTS)] ? $::env(DEV_LAND_EVENTS) : "/data/fx/lander-events.log"}]
     if {![file isdirectory [file dirname $f]]} return
     if {[catch {
@@ -264,6 +267,16 @@ proc dev::land::attemptRuns {items o mode dir wt cache dev out} {
             set lines [list "ok    build            the compile check of the fast path"]
         } else {
             set lines [list "FAIL  build            zig build failed"]
+        }
+        # A failed check with a fixer (format, generated files) gets a
+        # commit of the fix, and runs again.
+        if {$code != 0 && $mode eq "full"} {
+            set fixed [autoFix $wt $base [dict keys [dict filter [states $lines] value fail]]]
+            if {[llength $fixed]} {
+                lassign [stream $wt "${wrap}$dev check run $fixed"] - again
+                lappend lines {*}$again
+                if {![llength [dict keys [dict filter [states $lines] value fail]]]} {set code 0}
+            }
         }
         set onMain {}
         if {$code != 0 && $mode eq "full"} {
@@ -358,7 +371,7 @@ proc dev::land::refused {item res why} {
     append text ". The branch stays. Fix it and push it again."
     if {[llength [dict get $res lines]]} {append text "\n\n[table [dict get $res lines] [dict get $res onMain]]"}
     tell $dir [issuesOf $item $base] $text 0
-    dev::write [file join $dir failed] "$commit\n" a
+    if {!$::dev::land::quiet} {dev::write [file join $dir failed] "$commit\n" a}
     puts "land: [dict get $item ref] failed: $why[expr {[llength $failed] ? " ([join $failed {, }])" : ""}]"
 }
 
@@ -527,7 +540,7 @@ dev::sub land "" {
     the wasm build for a change of src/. It comments on the issues of the
     commits. It is the only way to main (AGENTS.md).
 } {
-    ref...   ""    "local branches or commits, or pushed branches land/NAME"
+    ref...   ""    "local branches or commits, or pushed branches land/NAME (with -dry and no ref: the current branch)"
     -watch   flag  "land the pushed branches land/NAME, oldest first, and look again each -every seconds"
     -every   60    "the seconds between two looks of -watch"
     -dry     flag  "check only: push and comment nothing"
@@ -540,8 +553,14 @@ dev::sub land "" {
 } {
     if {[auto_execok gh] eq ""} {dev::fail "no gh on the PATH"}
     set o [dict create dry $dry full $full slow $slow wrap $wrap tries $tries keep $keep]
+    # A dry run comments on no issue, records no failure, and writes no
+    # line of the record of the lander builds.
+    set ::dev::land::quiet $dry
     if {$main ne ""} {dev::land::checkMain $main $o; return}
     if {!$watch} {
+        # ./dev land -dry with no ref checks the current branch, as the
+        # lander would: the author runs it before a push of land/NAME.
+        if {![llength $ref] && $dry} {set ref [list [dev::git rev-parse HEAD]]}
         if {![llength $ref]} {dev::fail "give a branch or a commit: ./dev land REF"}
         dev::land::many $ref $o
         return

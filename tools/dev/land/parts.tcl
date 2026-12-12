@@ -254,6 +254,7 @@ proc dev::land::milestone {} {
 # Posts `text` on each issue of `issues`, and closes the issues that a
 # commit closes when `close` is 1.
 proc dev::land::tell {dir issues text close} {
+    if {$::dev::land::quiet} return
     set f [file join $dir comment.md]
     dev::write $f $text
     dict for {n closes} $issues {
@@ -261,4 +262,45 @@ proc dev::land::tell {dir issues text close} {
         if {$close && $closes} {catch {exec gh issue close $n}}
     }
     file delete $f
+}
+
+# The checks that a land fixes itself: a failure of format or of a
+# generated file is no reason to stop a land. Each fixer is a commit
+# message and a shell command in the worktree; $Z is the ztcl program of
+# the worktree, and $FILES the files that the land changes.
+variable dev::land::fixers {
+    fmt           {"Format with zig fmt"
+                   {printf '%s\n' $FILES | grep -E '[.](zig|zon)$' | while read -r f; do [ -f "$f" ] && zig fmt "$f"; done; true}}
+    copyright     {"Add the copyright line to the new files"
+                   {$Z --allow file,channels,exec --tclsh tools/dev/land/copyright-fix.tcl $FILES}}
+    cli-doc       {"Write docs/cli.md again"
+                   {$Z --allow file,channels,exec --tclsh tools/docs/cli-doc.tcl $Z > docs/cli.md}}
+    shell-table   {"Write the reference table of the shell again"
+                   {$Z --allow file,channels,exec --tclsh tools/docs/reference.tcl shell-table > src/shell/reference.txt}}
+    module-tables {"Write the tables of the modules again"
+                   {$Z --allow interp,file,channels,exec --tclsh tools/refdoc.tcl tables}}
+    wit-doc       {"Write the page of the WIT interface again"
+                   {$Z --allow file,channels --tclsh tools/docs/wit-doc.tcl}}
+}
+
+# Fixes the failed checks of `failed` that have a fixer, with one commit
+# for each. Gives the names of the fixed checks.
+proc dev::land::autoFix {wt base failed} {
+    variable fixers
+    set files [split [exec git -C $wt diff --name-only $base HEAD] \n]
+    set done {}
+    foreach n $failed {
+        if {![dict exists $fixers $n]} continue
+        lassign [dict get $fixers $n] message command
+        set env [list Z=[file join $wt zig-out bin ztcl] FILES=[join $files " "]]
+        if {[catch {exec env {*}$env sh -c "cd '$wt' && $command" 2>@1} out]} {
+            puts "land: the fixer of $n failed: [lindex [split $out \n] end]"
+            continue
+        }
+        if {[exec git -C $wt status --porcelain --untracked-files=no] eq ""} continue
+        exec git -C $wt -c user.name=Jeremy\ Collins -c user.email=jeremy.collins@beetlebug.org commit -qam $message
+        puts "land: fixed $n: $message"
+        lappend done $n
+    }
+    return $done
 }

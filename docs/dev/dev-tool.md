@@ -142,7 +142,11 @@ Cases, Metrics (the graphs), and Shots.
 `./dev land REF` is the only way to main (AGENTS.md). There are no pull
 requests. The guard of Claude Code denies `gh pr create`, `gh pr merge`,
 and a push to main. REF is a local branch, a commit, or a pushed branch
-`land/NAME`. The command:
+`land/NAME`. Run `./dev land -dry` on the branch before a push: it runs the
+checks of the lander on the current branch, and pushes and comments
+nothing. A check of format or of a generated file (fmt, copyright,
+cli-doc, shell-table, module-tables, wit-doc) that fails gets a commit
+of its fix, and runs again. The command:
 
 1. Takes the lock of the repo, the file `GITDIR/dev-land/lock`. A second
    land on the same machine waits. A lock of a process that is gone is
