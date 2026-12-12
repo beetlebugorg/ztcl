@@ -180,6 +180,11 @@ pub const Capability = enum(u64) {
     /// a `-handler` proc decides what runs (`Interp.dde_strict` makes the
     /// proc a need).
     dde = 1 << 32,
+    /// `ztcl::linux::*` (`linux.zig`): calls on the D-Bus buses of the
+    /// desktop of the user, on Linux. A call reaches each service of the
+    /// session bus, such as the portals, and the system bus with
+    /// `-system`.
+    linux = 1 << 33,
 
     /// The bits of a list of names such as "package,interp".
     pub fn parse(text: []const u8) ?u64 {
@@ -214,6 +219,7 @@ test "each capability keeps its bit in the set of 64 bits" {
     }
     try std.testing.expectEqual(@as(u64, 1 | (1 << 31)), Capability.parse("package,mic").?);
     try std.testing.expectEqual(@as(u64, 1 << 32), Capability.parse("dde").?);
+    try std.testing.expectEqual(@as(u64, 1 << 33), Capability.parse("linux").?);
 }
 
 pub const ReturnCode = enum(u32) { ok = 0, @"error" = 1, @"return" = 2, @"break" = 3, @"continue" = 4, _ };

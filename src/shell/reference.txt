@@ -1973,6 +1973,10 @@ sub: ztcl::json bool B | Writes a JSON true or false.
 sub: ztcl::json null | Writes a JSON null.
 sub: ztcl::json raw JSON | Checks a JSON text and gives it as it is.
 sub: ztcl::json pretty ?-indent N? TEXT | Lays out a JSON text with one member on each line.
+== ztcl::linux::dbus
+syn: ztcl::linux::dbus SUBCOMMAND ?ARG ...?
+does: Calls the services of the D-Bus buses of a Linux desktop.
+sub: ztcl::linux::dbus call ?-system? ?-timeout MS? DEST PATH INTERFACE METHOD ?-signature SIG? ?ARG ...? | Calls one method and gives the values of its reply.
 == ztcl::location
 syn: ztcl::location SUBCOMMAND ?ARG ...?
 does: Gives the position of a phone.
