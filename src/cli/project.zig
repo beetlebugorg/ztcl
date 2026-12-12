@@ -39,8 +39,9 @@ pub const Target = struct {
     orientations: []const []const u8 = &.{},
     usage: []const Pair = &.{},
     schemes: []const []const u8 = &.{},
-    /// Each document type is a dict of `name`, `ext`, and `mime`.
-    documents: []const []const Pair = &.{},
+    /// The document types of the platform, in place of the list of the
+    /// project (`Project.documents`). Null: the list of the project.
+    documents: ?[]const []const Pair = null,
     permissions: []const Pair = &.{},
     version_code: ?u32 = null,
     display_name: ?[]const u8 = null,
@@ -71,6 +72,10 @@ pub const Project = struct {
     read_only: []const []const u8 = &.{},
     tests: []const u8 = "tests",
     icon: ?[]const u8 = null,
+    /// The document types of an app (ztk#2346): each one is a dict, such as
+    /// of `name`, `ext`, `mime`, `uti`, `icon`, and `role`. A target can
+    /// give its own list.
+    documents: []const []const Pair = &.{},
     targets: []const Target = &.{},
     /// An import path and its version.
     requires: []const Pair = &.{},
@@ -79,6 +84,13 @@ pub const Project = struct {
     license: []const []const u8 = &.{},
     made_by: []const []const u8 = &.{},
 };
+
+/// The document types of a platform: the list of its target, else the
+/// list of the project.
+pub fn documentsOf(p: Project, platform: Platform) []const []const Pair {
+    for (p.targets) |t| if (t.platform == platform) return t.documents orelse p.documents;
+    return p.documents;
+}
 
 /// The project, or the first error: its line (1 is the first) and its text.
 pub const Result = union(enum) {
@@ -97,14 +109,14 @@ pub fn isThreadLimit(key: []const u8) bool {
     return false;
 }
 
-const Key = enum { format, kind, name, path, provides, id, version, tcl, main, files, data, allow, net, limits, tests, icon, targets, requires, replace, license, @"made-by", read_only };
+const Key = enum { format, kind, name, path, provides, id, version, tcl, main, files, data, allow, net, limits, tests, icon, documents, targets, requires, replace, license, @"made-by", read_only };
 
 fn kindsOf(k: Key) []const Kind {
     return switch (k) {
         .format, .kind, .tcl, .files, .data, .allow, .tests, .requires, .replace, .@"made-by" => &.{ .app, .tool, .library },
         .name, .path, .version, .main, .net, .limits, .targets, .read_only => if (k == .path) &.{ .app, .tool, .library } else &.{ .app, .tool },
         .provides, .license => &.{.library},
-        .id, .icon => &.{.app},
+        .id, .icon, .documents => &.{.app},
     };
 }
 
@@ -113,10 +125,10 @@ const TargetKey = enum { files, allow, desktop, devices, orientations, usage, sc
 
 fn platformsOf(k: TargetKey) []const Platform {
     return switch (k) {
-        .files, .allow => &.{ .macos, .windows, .linux, .web, .ios, .android },
+        .files, .allow, .documents => &.{ .macos, .windows, .linux, .web, .ios, .android },
         .desktop => &.{.linux},
         .devices, .usage => &.{.ios},
-        .orientations, .schemes, .documents, .@"display-name", .background => &.{ .ios, .android },
+        .orientations, .schemes, .@"display-name", .background => &.{ .ios, .android },
         .permissions, .@"version-code" => &.{.android},
         .@"menu-bar-only" => &.{.macos},
         .console => &.{.windows},
@@ -156,6 +168,14 @@ const Reader = struct {
         return out;
     }
 
+    /// A list of dicts, such as the document types of `documents`.
+    fn dicts(r: *Reader, key: []const u8, text: []const u8) Fail![]const []const Pair {
+        const items = try r.list(key, text);
+        const out = try r.a.alloc([]const Pair, items.len);
+        for (items, out) |d, *o| o.* = try r.dict(key, d);
+        return out;
+    }
+
     fn flag(r: *Reader, key: []const u8, text: []const u8) Fail!bool {
         if (std.mem.eql(u8, text, "1")) return true;
         if (std.mem.eql(u8, text, "0")) return false;
@@ -179,12 +199,7 @@ const Reader = struct {
                 .orientations => t.orientations = try r.list(p.key, p.value),
                 .usage => t.usage = try r.dict(p.key, p.value),
                 .schemes => t.schemes = try r.list(p.key, p.value),
-                .documents => {
-                    const docs = try r.list(p.key, p.value);
-                    const out = try r.a.alloc([]const Pair, docs.len);
-                    for (docs, out) |d, *o| o.* = try r.dict(p.key, d);
-                    t.documents = out;
-                },
+                .documents => t.documents = try r.dicts(p.key, p.value),
                 .permissions => t.permissions = try r.dict(p.key, p.value),
                 .@"version-code" => t.version_code = std.fmt.parseInt(u32, p.value, 10) catch
                     return r.fail("the value of version-code is not a count: \"{s}\"", .{p.value}),
@@ -368,6 +383,7 @@ fn readInner(r: *Reader, text: []const u8) Fail!Project {
             },
             .tests => p.tests = v,
             .icon => p.icon = v,
+            .documents => p.documents = try r.dicts(key, v),
             .targets => {
                 const pairs = try r.dict(key, v);
                 const out = try r.a.alloc(Target, pairs.len);
@@ -546,4 +562,31 @@ test "project: the background of a target is audio, on iOS and Android" {
     try testing.expectEqualStrings("bad background \"fetch\" of the target ios: must be audio", bad.err.message);
     const mac = try read(a, "format 1\nkind app\nname a\nmain m.tcl\ntargets {macos {background audio}}");
     try testing.expectEqualStrings("the key background is not for the target macos", mac.err.message);
+}
+
+test "documents of the project and of a target" {
+    var arena = std.heap.ArenaAllocator.init(testing.allocator);
+    defer arena.deinit();
+    const a = arena.allocator();
+    const p = switch (try read(a,
+        \\format 1
+        \\kind app
+        \\name a
+        \\main m.tcl
+        \\documents {{name Drawing ext drw mime application/x-drw uti org.example.drw icon drw.png role editor}}
+        \\targets {macos {} web {documents {}} linux {documents {{name Text ext txt}}}}
+    )) {
+        .ok => |p| p,
+        .err => |e| return std.debug.panic("{s}", .{e.message}),
+    };
+    try testing.expectEqual(@as(usize, 1), p.documents.len);
+    try testing.expectEqual(@as(usize, 6), p.documents[0].len);
+    try testing.expectEqualStrings("role", p.documents[0][5].key);
+    try testing.expectEqualStrings("editor", p.documents[0][5].value);
+    // macos and windows have no list of their own; web has an empty one.
+    try testing.expectEqualStrings("drw", documentsOf(p, .macos)[0][1].value);
+    try testing.expectEqualStrings("drw", documentsOf(p, .windows)[0][1].value);
+    try testing.expectEqual(@as(usize, 0), documentsOf(p, .web).len);
+    try testing.expectEqualStrings("Text", documentsOf(p, .linux)[0][0].value);
+    try expectErr("format 1\nkind tool\nname a\nmain m.tcl\ndocuments {}", 5, "the key documents is not for a project of the kind tool");
 }
