@@ -1089,7 +1089,7 @@ sub: zipfs mount | Mounts a zip file at a folder under //zipfs:/, or gives the m
 sub: zipfs mount MOUNTPOINT | Mounts a zip file at a folder under //zipfs:/, or gives the mounts.
 sub: zipfs mount ZIPFILE MOUNTPOINT | Mounts a zip file at a folder under //zipfs:/, or gives the mounts.
 sub: zipfs unmount MOUNTPOINT | Removes the mount of a zip file.
-sub: zipfs list ?-glob? ?PATTERN? | Gives the paths of the files in the mounts.
+sub: zipfs list ?-glob|-regexp? ?PATTERN? | Gives the paths of the files in the mounts.
 sub: zipfs exists NAME | Tells whether a path is a file in a mount.
 sub: zipfs info NAME | Gives the zip file, the sizes, and the offset of a file in a mount.
 sub: zipfs root | Gives the root of the zip file systems.

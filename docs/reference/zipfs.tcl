@@ -94,17 +94,15 @@ command zipfs {
     }
 
     subcommand list {
-        synopsis {zipfs list ?-glob? ?PATTERN?}
+        synopsis {zipfs list ?-glob|-regexp? ?PATTERN?}
         summary {Gives the paths of the files in the mounts.}
         description {
-            Gives a list of the full path of each file in each mount, such as `//zipfs:/t/a.txt`. With PATTERN, it gives only the paths that match the glob pattern, with the rules of `string match`. `-glob` before the pattern says the same.
-
-            The message of a wrong count of arguments names `-regexp`, and `-regexp` with a pattern is an error.
+            Gives a list of the full path of each file in each mount, such as `//zipfs:/t/a.txt`. With PATTERN, it gives only the paths that match the glob pattern, with the rules of `string match`. `-glob` before the pattern says the same. With `-regexp`, PATTERN is a regular expression, as in `regexp`, that matches a part of the path. An option with no PATTERN after it is the pattern, and a unique prefix of an option is the option.
         }
         returns {A list of paths.}
         see {{zipfs exists} glob}
         argument PATTERN {
-            type {glob pattern}
+            type {glob pattern or regular expression}
             optional
             summary {The pattern that each path must match.}
         }
@@ -117,7 +115,10 @@ command zipfs {
         } //zipfs:/t/a.txt
         example {zipfs list *.txt} //zipfs:/t/a.txt
         example {zipfs list -glob *.tcl} {}
-        error {zipfs list -regexp {a\.}} {bad option "-regexp": must be -glob} NONE
+        example {zipfs list -regexp {a\.t}} //zipfs:/t/a.txt
+        error {zipfs list -x a} {bad option "-x": must be -glob or -regexp} {TCL LOOKUP INDEX option -x}
+        error {zipfs list -regexp (} {cannot compile regular expression pattern: parentheses () not balanced} {REGEXP REG_EPAREN {parentheses () not balanced}} -tcl 9.1
+        error {zipfs list -regexp (} {couldn't compile regular expression pattern: parentheses () not balanced} {REGEXP REG_EPAREN {parentheses () not balanced}} -tcl 8.6 -note {The message of `regexp` in Tcl 8.6.}
         error {zipfs list -glob a b} {wrong # args: should be "zipfs list ?(-glob|-regexp)? ?pattern?"} {TCL WRONGARGS}
     }
 
