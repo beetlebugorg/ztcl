@@ -52,7 +52,7 @@ proc dev::land::onMain {dir base names cache wrap dev} {
     set todo [lmap n $names {if {[dict exists $known $n]} continue; set n}]
     if {[llength $todo]} {
         puts "merge: run [join $todo {, }] on main [string range $base 0 9]"
-        set wt [file join [workRoot] ztcl-land-main]
+        set wt [file join [workRoot] ztcl-land-main-[pid]]
         try {
             dropTree $wt
             dev::git worktree add -q --detach $wt $base
