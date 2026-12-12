@@ -1002,7 +1002,12 @@ fn vwait9(it: *Interp, argv: []const Value) Error!Value {
         if (timeout != null and ms == 0) return Value.empty;
         if (all and ms > 0) return it.failCode("NONE", "", .{});
     }
-    if (it.event_host) |h| if (h.sleep == null) return it.fail("can't wait: the host runs the events", .{});
+    if (it.event_host) |h| if (h.sleep == null) {
+        // The error names the variable, as the vwait of 8.6 does.
+        if (conds.items.len == 1 and conds.items[0].kind == .variable)
+            return it.fail("can't wait for variable \"{s}\": the host runs the events", .{conds.items[0].name});
+        return it.fail("can't wait: the host runs the events", .{});
+    };
     const s = try state(it);
 
     // One flag for each condition, and whether its event is in the result.
