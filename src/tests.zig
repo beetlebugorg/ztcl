@@ -5983,7 +5983,6 @@ test "a read of UTF-8 under a profile in 9.1: bytes that the end of the file cut
     for (cases) |c| try std.testing.expectEqualStrings(c[1], try it.str(try it.eval(c[0])));
 }
 
-
 test "package files gives the files of the last load of a package in 9.1 (TIP 459)" {
     if (!tcl.fsroot.supported) return error.SkipZigTest;
     var it: tcl.Interp = undefined;
