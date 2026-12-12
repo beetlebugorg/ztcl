@@ -57,6 +57,16 @@ pub fn own(a: std.mem.Allocator, text: []const u8) std.mem.Allocator.Error![]con
     return out.toOwnedSlice(a);
 }
 
+/// `own` with no `.zig-cache/` before each name, for an interpreter whose
+/// root folder is `.zig-cache`. The root opens the folder through a link,
+/// so the jail stays inside the cache when `.zig-cache` links to a shared
+/// cache, as in the worktrees of `./dev start` (#2375).
+pub fn ownIn(a: std.mem.Allocator, text: []const u8) std.mem.Allocator.Error![]const u8 {
+    const t = try own(a, text);
+    defer a.free(t);
+    return std.mem.replaceOwned(u8, a, t, ".zig-cache/", "");
+}
+
 /// Deletes the folder `.zig-cache/NAME-PID` of `own`, with its content.
 pub fn removeOwn(comptime name: []const u8) void {
     var h: Interp = undefined;
@@ -74,6 +84,15 @@ test "own adds the pid to each folder of .zig-cache" {
     const a = arena.allocator();
     const want = try std.fmt.allocPrint(a, "file delete .zig-cache/ztcl-x-{d}/a.txt; file join .zig-cache ztcl-y_2-{d}; .zig-cache/tmp/k", .{ pid(), pid() });
     try std.testing.expectEqualStrings(want, try own(a, "file delete .zig-cache/ztcl-x/a.txt; file join .zig-cache ztcl-y_2; .zig-cache/tmp/k"));
+}
+
+test "ownIn drops the folder .zig-cache" {
+    const a = std.testing.allocator;
+    const got = try ownIn(a, "file delete .zig-cache/ztcl-x/a.txt");
+    defer a.free(got);
+    const want = try std.fmt.allocPrint(a, "file delete ztcl-x-{d}/a.txt", .{pid()});
+    defer a.free(want);
+    try std.testing.expectEqualStrings(want, got);
 }
 
 /// The time of the fake clock, in microseconds.
