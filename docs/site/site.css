@@ -223,22 +223,9 @@ img, svg { max-width: 100%; }
 .legend i.t1 { background: color-mix(in srgb, var(--accent) 70%, var(--bg)); }
 .legend i.t0 { background: color-mix(in srgb, var(--accent) 42%, var(--bg)); }
 
-/* The benchmark charts of bench/compare/chart.tcl, in tabs by task family. */
-.benchtabs { display: flex; flex-wrap: wrap; gap: 8px; margin: 0 0 16px; }
-.benchtabs[hidden] { display: none; }
-.benchtabs button { font: 600 14px var(--sans); padding: 6px 12px; border: 1px solid var(--line-strong); border-radius: 999px; background: var(--surface); color: var(--text-2); cursor: pointer; }
-.benchtabs button[aria-selected="true"] { background: var(--accent-soft); color: var(--accent-strong); border-color: var(--accent); }
-.benchfig { margin: 0 0 16px; }
 .prose .chart-img { display: block; width: 100%; max-width: 600px; height: auto; margin: 0 0 20px; }
 /* The pictures of a terminal (ztcl top): their own size, scaled on a narrow screen. */
 .prose .term-img { display: block; width: 100%; max-width: 740px; height: auto; margin: 0 0 20px; }
-.benchfig[hidden] { display: none; }
-/* The tabs of the charts (index.html): the charts share one grid cell,
-   and a chart that is off keeps its place with no paint. */
-.benchstack.tabbed { display: grid; }
-.benchstack.tabbed > .benchfig { grid-area: 1 / 1; }
-.benchstack.tabbed > .benchfig.off { visibility: hidden; }
-.benchfig img { display: block; width: 100%; max-width: 600px; height: auto; border: 1px solid var(--line); border-radius: 12px; }
 
 .ktable { overflow-x: auto; }
 .ktable table { border-collapse: collapse; width: 100%; font-size: 14px; }
@@ -734,8 +721,7 @@ table.spec { border-collapse: collapse; width: 100%; }
 .zhelper-bar .zhelper-title { font-family: var(--head); }
 .zcourse-open { border-radius: 0; font: 600 15px/1 var(--head); text-transform: uppercase; letter-spacing: .06em; }
 .zshell-docked { border-radius: 0; }
-.benchtabs button, .benchfig img, .zcourse, .zdefine pre, .zdefine { border-radius: 0; }
-.benchtabs button { font-family: var(--head); font-size: 15px; }
+.zcourse, .zdefine pre, .zdefine { border-radius: 0; }
 .hero .ai-note { margin: 18px 0 0; padding: 2px 0 2px 12px; border-left: 3px solid var(--line-strong); font-size: 14px; line-height: 1.5; color: var(--text-2); max-width: 40em; }
 .manifest p { max-width: 66ch; }
 .zhelper-open { padding: 4px 12px; font-size: 13px; }
@@ -752,8 +738,6 @@ table.spec { border-collapse: collapse; width: 100%; }
 .feat-pic img { display: block; width: 100%; height: auto; }
 .feat-pic img.tall { width: auto; max-height: 460px; }
 .feat-pic figcaption { margin-top: 8px; font-size: 14px; color: var(--text-3); }
-.feature .benchtabs { margin-top: 28px; }
-.feature .benchfig img { max-width: 760px; border: 0; }
 @media (max-width: 860px) { .feature .feat-row { grid-template-columns: minmax(0, 1fr); } }
 .feature .chart, .chart { border: 0; padding: 0; background: none; }
 

@@ -13,7 +13,7 @@ puts [dict get $d name]            ;# ztcl
 puts [ztcl::json get $text tags 1]   ;# zig, with no full parse
 ```
 
-`ztcl::json parse` is faster than `JSON.parse` of Node.js and each Python parser on two of the three standard test files, and `ztcl::json get` is faster on all three. [Performance](../performance.md#json) has the numbers.
+`ztcl::json parse` is faster than `JSON.parse` of Node.js and each Python parser on two of the three standard test files, and `ztcl::json get` is faster on all three.
 
 The module needs no capability. `package require json` and `package require json::write` give the tcllib names over the same code.
 
