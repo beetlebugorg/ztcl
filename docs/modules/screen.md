@@ -29,7 +29,7 @@ The command is not a package: it exists when the embedder turns on the capabilit
 | Web | `getDisplayMedia`, one frame, with `-command`, in `ztcl-host.wasm` with `allow: ["screen"]` | The picker of the browser | Done |
 | macOS | ScreenCaptureKit (macOS 14 and later), with `CGDisplayCreateImage` and `CGWindowListCreateImage` as the fallback | Screen Recording in System Settings | Done, with no `-interactive` |
 | Android | MediaProjection | The dialog of MediaProjection | Planned |
-| iOS | Only the screen of the app itself: iOS has no capture of the system | None | Planned |
+| iOS | Only the screen of the app itself, in ztk, with `-command`: iOS has no capture of the system | None | Done, in the iOS host of ztk |
 
 A platform with no backend gives the error `ZTCL SCREEN UNSUPPORTED`.
 
