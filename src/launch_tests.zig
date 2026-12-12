@@ -97,9 +97,12 @@ test "ztcl::open gives a URL or the host path of a file to the opener" {
         \\file mkdir $d/sub/Tool.app
         \\foreach n {a.txt b.EXE c.ps1 d.command e.desktop run} { set f [open $d/sub/$n w]; close $f }
     ));
-    // In host mode the opener gets the normal host path.
+    // In host mode the opener gets the normal host path. `.zig-cache` can
+    // be a link to a shared cache, as in the worktrees of the lander, and
+    // the host path is the real one: only the end from the folder of the
+    // test is sure.
     _ = try it.eval("ztcl::open $d/sub/../sub/a.txt");
-    try std.testing.expect(std.mem.endsWith(u8, launched, try testkit.own(it.alloc(), "/.zig-cache/ztcl-open-test/sub/a.txt")));
+    try std.testing.expect(std.mem.endsWith(u8, launched, try testkit.ownIn(it.alloc(), "/.zig-cache/ztcl-open-test/sub/a.txt")));
     const os = @import("builtin").os.tag;
     if (os != .windows and os != .macos and os != .linux) {
         // Only Windows, macOS, and Linux have the host path of a file in
@@ -110,10 +113,10 @@ test "ztcl::open gives a URL or the host path of a file to the opener" {
     try tcl.fsroot.setRoot(&it, try testkit.own(it.alloc(), ".zig-cache/ztcl-open-test"));
     launched = "";
     _ = try it.eval("ztcl::open sub/../sub/a.txt");
-    try std.testing.expect(std.mem.endsWith(u8, launched, try testkit.own(it.alloc(), "/.zig-cache/ztcl-open-test/sub/a.txt")));
+    try std.testing.expect(std.mem.endsWith(u8, launched, try testkit.ownIn(it.alloc(), "/.zig-cache/ztcl-open-test/sub/a.txt")));
     try std.testing.expect(launched[0] == '/' or launched[1] == ':');
     _ = try it.eval("ztcl::open sub");
-    try std.testing.expect(std.mem.endsWith(u8, launched, try testkit.own(it.alloc(), "/.zig-cache/ztcl-open-test/sub")));
+    try std.testing.expect(std.mem.endsWith(u8, launched, try testkit.ownIn(it.alloc(), "/.zig-cache/ztcl-open-test/sub")));
     if (@import("builtin").os.tag == .windows) {
         try std.testing.expectEqualStrings("{ZTCL OPEN BLOCKED} {ZTCL OPEN BLOCKED} {POSIX ENOENT {no such file or directory}}", try it.str(try it.eval(
             \\set r {}
