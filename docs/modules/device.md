@@ -96,7 +96,7 @@ The embedder lists the types that a script may browse: `--services-allow T,T` of
 |---|---|
 | macOS, the `ztcl` program and ztk | `dns_sd` of the system |
 | iOS (ztk) | `dns_sd` of the system. The Info.plist needs `NSLocalNetworkUsageDescription` and each type in `NSBonjourServices`. |
-| Linux | none yet. The plan: Avahi over D-Bus (`org.freedesktop.Avahi.ServiceBrowser`). |
+| Linux, the `ztcl` program | The Avahi daemon over D-Bus on the system bus: `ServiceBrowserPrepare` and `Start` for a browse, `ResolveService` for a resolve. With no Avahi daemon, the browse or the resolve ends with `{error {the Avahi daemon is not running}}`. |
 | Windows | none yet. The plan: `DnsServiceBrowse` and `DnsServiceResolve` of `dnsapi.dll` (Windows 10 and later). |
 | Android (ztk) | none yet. The plan: `NsdManager.discoverServices` and `resolveService`, through JNI. |
 | The web | none: a browser has no DNS-SD. |
@@ -116,4 +116,4 @@ The command is not a package: it exists when the embedder turns on the capabilit
 
 ## The host
 
-An embedder gives `Interp.device_host`, a table of functions: `battery`, `network`, `vibrate`, `haptic`, `watch`, `stop`, and `services_browse`, `services_resolve`, and `services_stop` for DNS-SD. `services_browse` and `services_resolve` get a `services.Queue` and a handle; the host calls `found`, `lost`, `resolved`, or `failed` of the queue from any thread. `dnssd_darwin.fill` puts the DNS-SD of macOS and iOS in a table. `Interp.services_allow` is the list of the types that a script may use. Each one can be null, and gives false or null when the device cannot do it now. `watch` gets a `Sink` and a handle; the host calls `Sink.post` with each reading, from any thread.
+An embedder gives `Interp.device_host`, a table of functions: `battery`, `network`, `vibrate`, `haptic`, `watch`, `stop`, and `services_browse`, `services_resolve`, and `services_stop` for DNS-SD. `services_browse` and `services_resolve` get a `services.Queue` and a handle; the host calls `found`, `lost`, `resolved`, or `failed` of the queue from any thread. `dnssd_darwin.fill` puts the DNS-SD of macOS and iOS in a table, and `dnssd_avahi.fill` the one of Linux. `Interp.services_allow` is the list of the types that a script may use. Each one can be null, and gives false or null when the device cannot do it now. `watch` gets a `Sink` and a handle; the host calls `Sink.post` with each reading, from any thread.

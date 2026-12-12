@@ -124,6 +124,7 @@ pub const aaudio = @import("audio/aaudio.zig");
 pub const device_fake = @import("device_fake.zig");
 pub const services = @import("services.zig");
 pub const dnssd_darwin = @import("dnssd_darwin.zig");
+pub const dnssd_avahi = @import("dnssd_avahi.zig");
 pub const buildnative = @import("cli/buildnative.zig");
 pub const release = @import("cli/release.zig");
 pub const runtimes = @import("cli/runtimes.zig");
@@ -333,6 +334,7 @@ test {
     _ = @import("audio/coreaudio.zig");
     _ = @import("services.zig");
     _ = @import("dnssd_darwin.zig");
+    _ = @import("dnssd_avahi.zig");
     _ = @import("audio/coreaudio_in.zig");
     _ = @import("audio/coreaudio_session.zig");
     _ = @import("audio/aaudio.zig");
