@@ -740,20 +740,29 @@ fn moduleName(a: Allocator, e: Ext, i: usize) ![]const u8 {
     return std.fmt.allocPrint(a, "ext/{d}-{s}.wasm", .{ i, base });
 }
 
+/// The folders of WASI of a module: the current folder as `/`. Rust
+/// and Go resolve a relative path against `/`. In host mode it is the
+/// folder of the program; with a root folder it is the root, the
+/// current folder when the loader runs, and the root bounds each path.
+const wasi_dirs = "{/ .}";
+
 /// The start of the loader: `ztcl_ext_load` loads a module in the
 /// namespace of its caller with the folder of `file`, or with no folder
-/// when the program has no capability `file`.
-const loader_head =
-    \\# Made by ztcl build: the extensions of the project (ztcl#2379).
-    \\package require ztcl::wasm
-    \\proc ::ztcl_ext_load {m} {
-    \\    if {[catch {uplevel 1 [list ztcl::wasm package $m Ztcl -wasi {dirs {/ .}}]} r o]} {
-    \\        if {![string match {ZTCL WASM CAPABILITY *} [dict get $o -errorcode]]} {return -options $o $r}
-    \\        uplevel 1 [list ztcl::wasm package $m Ztcl]
-    \\    }
-    \\}
-    \\
-;
+/// when the program has no capability `file`. A module is next to the
+/// loader: in the zip of the payload, or in a folder of a bundle, such
+/// as the one of an app of ztk.
+const loader_head = "# Made by ztcl build: the extensions of the project (ztcl#2379).\n" ++
+    "package require ztcl::wasm\n" ++
+    "proc ::ztcl_ext_load {m} {\n" ++
+    "    set d //zipfs:/app/ext\n" ++
+    "    set s [info script]\n" ++
+    "    if {[string last / $s] > 0} {set d [string range $s 0 [string last / $s]-1]}\n" ++
+    "    set m $d/$m\n" ++
+    "    if {[catch {uplevel 1 [list ztcl::wasm package $m Ztcl -wasi {dirs " ++ wasi_dirs ++ "}]} r o]} {\n" ++
+    "        if {![string match {ZTCL WASM CAPABILITY *} [dict get $o -errorcode]]} {return -options $o $r}\n" ++
+    "        uplevel 1 [list ztcl::wasm package $m Ztcl]\n" ++
+    "    }\n" ++
+    "}\n";
 
 /// The script that loads each module at start, and gives a command
 /// the name of `names`. With the capability `file`, a module has the
@@ -764,7 +773,7 @@ pub fn loader(a: Allocator, exts: []const Ext, names: []const []const u8) ![]con
     var s: std.ArrayList(u8) = .empty;
     try s.appendSlice(a, loader_head);
     for (exts, names) |e, n| {
-        try s.print(a, "namespace eval {s} {{\n    ::ztcl_ext_load //zipfs:/app/{s}\n", .{ e.ns, n });
+        try s.print(a, "namespace eval {s} {{\n    ::ztcl_ext_load {s}\n", .{ e.ns, std.fs.path.basename(n) });
         var k: usize = 0;
         while (k + 1 < e.names.len) : (k += 2) try s.print(a, "    rename {s} {s}\n", .{ e.names[k], e.names[k + 1] });
         try s.appendSlice(a, "}\n");
@@ -1008,7 +1017,7 @@ test "extensions: the plan, the loader, and the report" {
     try testing.expectEqualStrings("::", given[1].ns);
     try testing.expectEqualStrings(
         \\namespace eval ::go {
-        \\    ::ztcl_ext_load //zipfs:/app/ext/0-gopkg.wasm
+        \\    ::ztcl_ext_load 0-gopkg.wasm
         \\    rename Greet greet
         \\}
         \\rename ::ztcl_ext_load {}
@@ -1070,7 +1079,7 @@ test "extensions: the loader gives a module the folder of file" {
         \\        return -code error -errorcode {ZTCL WASM CAPABILITY file} "the WASI option dirs needs the capability file"
         \\    }
         \\    if {$m eq "bad"} {error "the module does not load"}
-        \\    lappend ::log [uplevel 1 namespace current] $args
+        \\    lappend ::log $m [uplevel 1 namespace current] $args
         \\}
     );
     var arena: std.heap.ArenaAllocator = .init(testing.allocator);
@@ -1078,15 +1087,47 @@ test "extensions: the loader gives a module the folder of file" {
     const script = try loader(arena.allocator(), &.{ .{ .path = "a" }, .{ .path = "b", .ns = "::go" } }, &.{ "ext/0-a.wasm", "ext/1-b.wasm" });
     const body = script[std.mem.indexOf(u8, script, "proc ").?..];
     _ = try it.eval(body);
-    try testing.expectEqualStrings("::rust {-wasi {dirs {/ .}}} ::go {-wasi {dirs {/ .}}}", try it.str(try it.eval("set ::log")));
+    // With no script, as in this eval, the modules are in the zip.
+    try testing.expectEqualStrings("//zipfs:/app/ext/0-a.wasm ::rust {-wasi {dirs {/ .}}} //zipfs:/app/ext/1-b.wasm ::go {-wasi {dirs {/ .}}}", try it.str(try it.eval("set ::log")));
     try testing.expectEqualStrings("", try it.str(try it.eval("info commands ::ztcl_ext_load")));
     _ = try it.eval("set ::log {}; set ::file_cap 0");
     _ = try it.eval(body);
-    try testing.expectEqualStrings("::rust {} ::go {}", try it.str(try it.eval("set ::log")));
+    try testing.expectEqualStrings("//zipfs:/app/ext/0-a.wasm ::rust {} //zipfs:/app/ext/1-b.wasm ::go {}", try it.str(try it.eval("set ::log")));
+    // In a folder, the modules are next to the loader.
+    _ = try it.eval("set ::log {}; set ::file_cap 1");
+    _ = try it.eval(try std.fmt.allocPrint(arena.allocator(), "info script /app/ext/load.tcl\n{s}", .{body}));
+    try testing.expectEqualStrings("/app/ext/0-a.wasm ::rust {-wasi {dirs {/ .}}} /app/ext/1-b.wasm ::go {-wasi {dirs {/ .}}}", try it.str(try it.eval("set ::log")));
     // Another error of the load stays an error.
+    _ = try it.eval("info script {}");
     _ = try it.eval(loader_head[std.mem.indexOf(u8, loader_head, "proc ").?..]);
+    _ = try it.eval("proc ::ztcl::wasm {sub m args} {error \"the module does not load\"}");
     try testing.expectError(error.TclError, it.eval("::ztcl_ext_load bad"));
     try testing.expectEqualStrings("the module does not load", try it.str(it.result));
+}
+
+// A module that opens f.txt in the folder of fd 3 and writes "hi" in
+// it: `w` gives the errno of path_open or of fd_write (made with
+// wasi_snapshot_preview1 path_open and fd_write, no source text).
+const write_mod = "0061736d01000000011a0360097f7f7f7f7f7e7e7f7f017f60047f7f7f7f017f6000017f02460216776173695f736e617073686f745f707265766965773109706174685f6f70656e000016776173695f736e617073686f745f70726576696577310866645f77726974650001030201020503010001070e02066d656d6f72790200017700020a34013201017f4103410041104105410942c0004200410041e40010002200044020000f0b41e40028020041c000410141e80010010b0b20030041100b05662e7478740041200b0268690041c0000b082000000002000000";
+
+test "extensions: a module writes in the root folder, not in the folder of the process" {
+    const io = testing.io;
+    var tmp = testing.tmpDir(.{});
+    defer tmp.cleanup();
+    const root = try tmp.dir.realPathFileAlloc(io, ".", testing.allocator);
+    defer testing.allocator.free(root);
+    var it: Interp = undefined;
+    try it.init(testing.allocator);
+    defer it.deinit();
+    it.capabilities |= @backingInt(@import("../interp.zig").Capability.file);
+    try @import("../fsroot.zig").setRoot(&it, root);
+    const got = try it.eval("package require ztcl::wasm\nset c [ztcl::wasm new [binary decode hex " ++ write_mod ++ "]]\n" ++
+        "list [ztcl::wasm call [ztcl::wasm instantiate $c -wasi {dirs " ++ wasi_dirs ++ "}] w] [ztcl::wasm call [ztcl::wasm instantiate $c -wasi {}] w]");
+    // 8 is EBADF: with no folder, fd 3 is not open.
+    try testing.expectEqualStrings("0 8", try it.str(got));
+    var buf: [8]u8 = undefined;
+    try testing.expectEqualStrings("hi", try tmp.dir.readFile(io, "f.txt", &buf));
+    try testing.expectError(error.FileNotFound, Io.Dir.cwd().access(io, "f.txt", .{}));
 }
 
 test "extensions: the findings of a Go package" {
