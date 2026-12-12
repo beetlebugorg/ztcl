@@ -47,7 +47,10 @@ pub const usage =
     \\Targets: x86_64-linux aarch64-linux x86_64-macos aarch64-macos
     \\         x86_64-windows aarch64-windows, and the SDKs of `ztcl sdk`:
     \\         sdk-x86_64-linux sdk-aarch64-linux sdk-x86_64-macos
-    \\         sdk-aarch64-macos sdk-x86_64-windows
+    \\         sdk-aarch64-macos sdk-x86_64-windows, and the runtimes of the
+    \\         commands in Rust of the mode native (libztcl-runtime.a):
+    \\         native-x86_64-linux native-aarch64-linux native-x86_64-macos
+    \\         native-aarch64-macos
     \\
     \\Environment:
     \\  ZTCL_RUNTIME_DOWNLOAD=1  download a missing runtime in `ztcl build` with no

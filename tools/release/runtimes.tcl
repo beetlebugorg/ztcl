@@ -19,6 +19,10 @@
 #       rust/ (the crate of bindings/rust/speech), LICENSE, and
 #       licenses/. On Linux the library is for glibc: a TARGET of musl
 #       builds for gnu.
+#   tclsh tools/release/runtimes.tcl native OUT TARGET
+#       builds libztcl-runtime.a of `zig build runtime-lib` for the zig
+#       target TARGET into OUT/native-NAME/: the runtime of the commands
+#       in Rust of the mode native of `ztcl build` (ztcl#2379).
 #   tclsh tools/release/runtimes.tcl runtime OUT TARGET PROGRAM
 #       copies the ztcl program PROGRAM of the zig target TARGET into
 #       OUT/NAME/ztcl (ztcl.exe on Windows).
@@ -37,7 +41,7 @@ set root [file dirname [file dirname [file dirname [file normalize [info script]
 cd $root
 
 proc usage {} {
-    puts stderr "usage: runtimes.tcl sdk OUT TARGET | speech OUT TARGET | runtime OUT TARGET PROGRAM | pack VERSION RUNTIMES DIST"
+    puts stderr "usage: runtimes.tcl sdk OUT TARGET | speech OUT TARGET | native OUT TARGET | runtime OUT TARGET PROGRAM | pack VERSION RUNTIMES DIST"
     exit 2
 }
 
@@ -138,6 +142,16 @@ Cflags: -I\${includedir}
 Libs: -L\${libdir} -lztcl-speech
 "
     }
+    native {
+        if {[llength $argv] != 2} usage
+        lassign $argv out target
+        set dir [file join $out native-[name $target]]
+        file delete -force $dir $out/.native
+        file mkdir $dir
+        run zig build runtime-lib -Dapp-target=$target --prefix $out/.native
+        file copy $out/.native/lib/libztcl-runtime.a $dir/
+        file delete -force $out/.native
+    }
     runtime {
         if {[llength $argv] != 3} usage
         lassign $argv out target program
@@ -168,7 +182,7 @@ Libs: -L\${libdir} -lztcl-speech
                 file rename -force $rt/.sdk.zip $d/sdk.zip
             }
             set f ""
-            foreach n {sdk.zip ztcl.exe ztcl} {
+            foreach n {sdk.zip ztcl.exe ztcl libztcl-runtime.a} {
                 if {[file isfile $d/$n]} { set f $n; break }
             }
             if {$f eq ""} {

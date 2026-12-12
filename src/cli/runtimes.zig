@@ -30,6 +30,13 @@ const targets = [_]release.Target{
     .{ .name = "speech-x86_64-macos", .file = "ztcl-speech.pc", .kind = "Speech SDK macOS" },
     .{ .name = "speech-aarch64-macos", .file = "ztcl-speech.pc", .kind = "Speech SDK macOS" },
     .{ .name = "speech-x86_64-windows", .file = "ztcl-speech.pc", .kind = "Speech SDK Windows" },
+    // The runtime of the mode native of `ztcl build` (ztcl#2379):
+    // libztcl-runtime.a of `zig build runtime-lib`, which cargo links
+    // with the crates of a project.
+    .{ .name = "native-x86_64-linux", .file = "libztcl-runtime.a", .kind = "Native runtime Linux" },
+    .{ .name = "native-aarch64-linux", .file = "libztcl-runtime.a", .kind = "Native runtime Linux" },
+    .{ .name = "native-x86_64-macos", .file = "libztcl-runtime.a", .kind = "Native runtime macOS" },
+    .{ .name = "native-aarch64-macos", .file = "libztcl-runtime.a", .kind = "Native runtime macOS" },
 };
 
 comptime {

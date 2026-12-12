@@ -943,15 +943,18 @@ pub fn buildWith(io: Io, a: Allocator, dir: Io.Dir, exts: []const Ext, env: *con
 /// The Rust target of a target of `ztcl build`: musl on Linux, for a
 /// static program, as the runtimes of ztcl.
 pub fn rustTriple(target: []const u8) ?[]const u8 {
-    const map = [_][2][]const u8{
-        .{ "x86_64-linux", "x86_64-unknown-linux-musl" },
-        .{ "aarch64-linux", "aarch64-unknown-linux-musl" },
-        .{ "x86_64-macos", "x86_64-apple-darwin" },
-        .{ "aarch64-macos", "aarch64-apple-darwin" },
-    };
-    for (map) |m| if (eql(m[0], target)) return m[1];
+    for (native_targets) |m| if (eql(m[0], target)) return m[1];
     return null;
 }
+
+/// The targets of the mode native, with their Rust target. Each one has
+/// the runtime `native-TARGET` in the releases (src/cli/runtimes.zig).
+pub const native_targets = [_][2][]const u8{
+    .{ "x86_64-linux", "x86_64-unknown-linux-musl" },
+    .{ "aarch64-linux", "aarch64-unknown-linux-musl" },
+    .{ "x86_64-macos", "x86_64-apple-darwin" },
+    .{ "aarch64-macos", "aarch64-apple-darwin" },
+};
 
 /// The checks of an entry of the mode native before its sources.
 fn nativeAllowed(a: Allocator, e: Ext, opts: Opts, diags: *std.ArrayList(Diag)) !bool {
@@ -982,7 +985,8 @@ fn nativeAllowed(a: Allocator, e: Ext, opts: Opts, diags: *std.ArrayList(Diag)) 
             .code = "no-runtime-lib",
             .file = e.path,
             .message = try std.fmt.allocPrint(a, "no libztcl-runtime.a of the target {s}", .{opts.target}),
-            .hint = "set ZTCL_RUNTIME_LIB to the file, or make it in a checkout of ztcl with `zig build runtime-lib -Dapp-target=TARGET`",
+            .hint = "download it with ztcl build --yes, or set ZTCL_RUNTIME_LIB to the file",
+            .fix = try std.fmt.allocPrint(a, "ztcl runtime install native-{s}", .{opts.target}),
         });
         return false;
     }
@@ -1307,6 +1311,11 @@ test "the program of the mode native" {
     try testing.expect(packageName("[lib]\nname = \"x\"\n") == null);
     try testing.expectEqualStrings("x86_64-unknown-linux-musl", rustTriple("x86_64-linux").?);
     try testing.expect(rustTriple("wasm32-wasi") == null);
+    // Each target of the mode native has its runtime in the releases.
+    for (native_targets) |t| {
+        const r = @import("runtimes.zig").R.find(try std.fmt.allocPrint(a, "native-{s}", .{t[0]})).?;
+        try testing.expectEqualStrings("libztcl-runtime.a", r.file);
+    }
     const exts = [_]Ext{
         .{ .path = "web" },
         .{ .path = "fast", .mode = "native", .names = &.{ "greet", "hi" } },

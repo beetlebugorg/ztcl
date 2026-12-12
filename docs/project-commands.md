@@ -170,7 +170,7 @@ A native crate is a library of the type rlib, the default type of a crate with `
 | `x86_64-macos` | `x86_64-apple-darwin` |
 | `aarch64-macos` | `aarch64-apple-darwin` |
 
-The build takes `libztcl-runtime.a` from `ZTCL_RUNTIME_LIB`, or from `../lib/ztcl/runtime/TARGET/` next to the `ztcl` program. In a checkout of ztcl, `zig build runtime-lib -Dapp-target=TARGET` makes it in `zig-out/lib`. A panic in a command of the mode native is an error of Tcl: `the command panicked: MESSAGE`. `ztcl run` does not link a program: build it with `ztcl build`, then run `build/NAME`. Go has only the mode wasm in this version.
+The build takes `libztcl-runtime.a` from `ZTCL_RUNTIME_LIB`, then from `../lib/ztcl/runtime/TARGET/` next to the `ztcl` program, then from the runtime `native-TARGET` of the cache of `ztcl runtime`. A missing one comes from the release of this version of ztcl, as the runtimes of `ztcl build --target` do: the build asks first, or downloads it with no question with `--yes` or `ZTCL_RUNTIME_DOWNLOAD=1`, and checks the signature of the release and the SHA-256 of the file. `ztcl runtime install native-x86_64-linux` gets it in advance. In a checkout of ztcl, `zig build runtime-lib -Dapp-target=TARGET` makes it in `zig-out/lib`. A panic in a command of the mode native is an error of Tcl: `the command panicked: MESSAGE`. `ztcl run` does not link a program: build it with `ztcl build`, then run `build/NAME`. Go has only the mode wasm in this version.
 
 ## The cache
 
@@ -253,7 +253,7 @@ The mode `native` has no runtime for the target of the build. It builds for Linu
 
 ### no-runtime-lib
 
-The build found no `libztcl-runtime.a` for the target. Set `ZTCL_RUNTIME_LIB` to the file.
+The build found no `libztcl-runtime.a` for the target, and did not download it. Run `ztcl runtime install native-TARGET`, give `ztcl build --yes`, or set `ZTCL_RUNTIME_LIB` to the file.
 
 ### no-rlib
 

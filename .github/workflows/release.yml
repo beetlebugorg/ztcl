@@ -140,6 +140,8 @@ jobs:
           tclsh tools/release/runtimes.tcl sdk rt "$T"
           # The speech SDK of `ztcl sdk install speech` (ztcl#2107).
           tclsh tools/release/runtimes.tcl speech rt "$T"
+          # The runtime of the mode native of `ztcl build` (ztcl#2379).
+          case "$T" in *windows*) ;; *) tclsh tools/release/runtimes.tcl native rt "$T" ;; esac
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: rt-${{ matrix.target }}

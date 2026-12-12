@@ -190,7 +190,7 @@ pub fn run(io: Io, a: std.mem.Allocator, env: anytype, args: []const [:0]const u
             const exts = try tcl.extensions.plan(io, a, cwd0, proj);
             if (exts.len > 0) {
                 const ext_target = nat.target orelse bn.hostTarget();
-                const opts: tcl.extensions.Opts = .{ .target = ext_target, .runtime_lib = try runtimeLib(io, a, env, ext_target) };
+                const opts: tcl.extensions.Opts = .{ .target = ext_target, .runtime_lib = try runtimeLib(io, a, env, ext_target, nat.yes) };
                 const built = try tcl.extensions.buildWith(io, a, cwd0, exts, env, opts, if (json) &discard_w.writer else out);
                 try tcl.extensions.report(a, built.diags, json, out);
                 if (built.failed) return 1;
@@ -380,13 +380,25 @@ fn runtimePath(io: Io, a: std.mem.Allocator, env: anytype, nat: Native, target: 
 
 /// The file `libztcl-runtime.a` of `target`, for the extensions of the
 /// mode native (ztcl#2379): ZTCL_RUNTIME_LIB, then
-/// `../lib/ztcl/runtime/TARGET/` next to the program. Null if none.
-fn runtimeLib(io: Io, a: std.mem.Allocator, env: anytype, target: []const u8) !?[]const u8 {
+/// `../lib/ztcl/runtime/TARGET/` next to the program, then the runtime
+/// `native-TARGET` of the cache of the user (`ztcl runtime`), with a
+/// download from the release, its signature and SHA-256 checked, when
+/// the user consents. Null if none.
+fn runtimeLib(io: Io, a: std.mem.Allocator, env: anytype, target: []const u8, yes: bool) !?[]const u8 {
     if (env.get("ZTCL_RUNTIME_LIB")) |p| return p;
-    const exe_dir = std.process.executableDirPathAlloc(io, a) catch return null;
-    const shipped = try std.fs.path.join(a, &.{ exe_dir, "..", "lib", "ztcl", "runtime", target, "libztcl-runtime.a" });
-    Io.Dir.cwd().access(io, shipped, .{}) catch return null;
-    return shipped;
+    if (std.process.executableDirPathAlloc(io, a)) |exe_dir| {
+        const shipped = try std.fs.path.join(a, &.{ exe_dir, "..", "lib", "ztcl", "runtime", target, "libztcl-runtime.a" });
+        if (Io.Dir.cwd().access(io, shipped, .{})) |_| return shipped else |_| {}
+    } else |_| {}
+    const R = tcl.runtimes.R;
+    const name = try std.fmt.allocPrint(a, "native-{s}", .{target});
+    const t = R.find(name) orelse return null;
+    const cached = try R.cachedPath(a, env, t);
+    if (R.exists(io, cached)) return cached;
+    var err_buf: [512]u8 = undefined;
+    var err_w: Io.File.Writer = .initStreaming(tcl.sys.stdFile(.stderr()), io, &err_buf);
+    defer err_w.interface.flush() catch {};
+    return R.obtain(io, a, env, name, R.consentOf(env, yes), &err_w.interface);
 }
 
 /// The binaries of `--check` and `--profile`.
