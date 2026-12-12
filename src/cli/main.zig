@@ -142,6 +142,24 @@ var flush_each = false;
 /// checks the list in CI).
 extern "kernel32" fn SetDefaultDllDirectories(flags: u32) callconv(.winapi) i32;
 
+/// Adds the library folder of `--library` and its parent to `auto_path`,
+/// after the names that are there and once each, as init.tcl of Tcl does.
+fn addLibraryPath(it: *tcl.Interp, lib: []const u8) !void {
+    const a = it.alloc();
+    var items: std.ArrayList(tcl.Value) = .empty;
+    if (it.getVarPlain("::auto_path")) |v| {
+        try items.appendSlice(a, try it.list(v));
+    } else |_| {}
+    const parent = std.fs.path.dirname(lib);
+    for ([_]?[]const u8{ lib, parent }) |want| {
+        const w = want orelse continue;
+        for (items.items) |x| {
+            if (std.mem.eql(u8, try it.str(x), w)) break;
+        } else try items.append(a, .{ .str = w });
+    }
+    try it.setVar("::auto_path", try tcl.value.newList(a, items.items));
+}
+
 pub fn main(init: std.process.Init) !void {
     if (comptime builtin.os.tag == .windows) _ = SetDefaultDllDirectories(0x800);
     if (comptime tcl.app_only) return appMain(init);
@@ -1782,9 +1800,10 @@ pub fn runHost(h: *const Host, setup: ?*const fn (*tcl.Interp) anyerror!void) !v
         if (std.mem.eql(u8, arg, "--library") and i + 1 < args.len) {
             i += 1;
             try it.setVar("::tcl_library", .{ .str = args[i] });
-            // As init.tcl of Tcl, the library folder is in auto_path, so
-            // `package require` finds a package in a folder of it.
-            try it.setVar("::auto_path", try tcl.value.newList(it.alloc(), &.{.{ .str = args[i] }}));
+            // As init.tcl of Tcl, the library folder and its parent are
+            // in auto_path, after its earlier value, so `package require`
+            // finds a package in a folder of them.
+            try addLibraryPath(&it, args[i]);
             continue;
         }
         if (std.mem.eql(u8, arg, "--cwd") and i + 1 < args.len) {

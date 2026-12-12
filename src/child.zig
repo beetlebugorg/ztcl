@@ -207,6 +207,8 @@ fn create(it: *Interp, name: []const u8, safe: bool, strict: bool, ver: interp.T
         return error.OutOfMemory;
     };
     child.parent = it;
+    // An error of the setup below frees the child.
+    errdefer release(child);
     child.is_safe = safe or it.is_safe;
     child.safe_strict = strict or it.safe_strict;
     // A safe interp has no standard channel: `interp share` gives one.
@@ -226,10 +228,14 @@ fn create(it: *Interp, name: []const u8, safe: bool, strict: bool, ver: interp.T
         // A child has the `tcl_platform` of its parent, as in Tcl, also
         // the values of the host in a tclsh.
         const saved = it.result;
+        // The end of the compute limit or of the memory is an error of
+        // the parent; each other error leaves the copy out.
         if (it.eval("array get ::tcl_platform")) |plat| {
             const words = [_]Value{ .{ .str = "array" }, .{ .str = "set" }, .{ .str = "::tcl_platform" }, try carry(it, child, plat) };
-            _ = child.callWords(&words) catch {};
-        } else |_| {}
+            _ = child.callWords(&words) catch |e| {
+                if (e == error.OutOfMemory) return it.limitError(e);
+            };
+        } else |e| if (e == error.OutOfMemory or it.uncatchable()) return it.limitError(e);
         it.result = saved;
     } else {
         // A safe child knows less of the host, as in Tcl.

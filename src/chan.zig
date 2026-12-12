@@ -2439,14 +2439,15 @@ fn sourceText(it: *Interp, argv: []const Value, path: []const u8, text: []const 
         const saved_result = it.result;
         // The loop of the `ztcl` program as tclsh sources the script at
         // level 0: a break, a continue, or a return code there is an
-        // error with a trace, as in Tcl_EvalFile (generic/tclBasic.c).
+        // error with a trace, as in Tcl_EvalFile (generic/tclBasic.c). A
+        // `source` of the same file in a proc passes the code on.
         if (e == error.TclBreak or e == error.TclContinue or e == error.TclCustom or (e == error.TclReturn and it.ret_level <= 1 and it.ret_code != .ok and it.ret_code != .@"error")) {
             if (it.getVarPlain("::tcl::tclshSource")) |v| {
-                if (eql(try it.str(v), path)) e = it.unexpectedCode(e);
+                if (it.frame.level == 0 and eql(try it.str(v), path)) e = it.unexpectedCode(e);
             } else |_| it.result = saved_result;
         } else if (e == error.TclReturn and it.ret_level > 1) {
             if (it.getVarPlain("::tcl::tclshSource")) |v| {
-                if (eql(try it.str(v), path)) e = it.unexpectedCode(e);
+                if (it.frame.level == 0 and eql(try it.str(v), path)) e = it.unexpectedCode(e);
             } else |_| it.result = saved_result;
         }
         // A return in the file ends it, and its -code and -level apply
