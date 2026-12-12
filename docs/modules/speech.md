@@ -154,7 +154,16 @@ The event loop wakes at most once each 20 ms while a stream is open. The latency
 
 ## The API in each language
 
-The same native core (`src/speech/speech.zig`) has the same calls in each language: load a folder, transcribe a WAV file or samples, get the segments or the timed words, and close. The Tcl commands are a thin layer on it. The C ABI is in the library `libztcl-speech` (`zig build libspeech`, in `zig-out/lib`), and the Go and Rust packages wrap the C ABI.
+The same native core (`src/speech/speech.zig`) has the same calls in each language: load a folder, transcribe a WAV file or samples, get the segments or the timed words, and close. The Tcl commands are a thin layer on it. The C ABI is in the library `libztcl-speech`, and the Go and Rust packages wrap the C ABI.
+
+The speech SDK of a release has the library, the C header, the Go package, the Rust crate, and a pkg-config file ([SDKs](../sdks.md)). Install it and set the paths of the build tools:
+
+```sh
+ztcl sdk install speech
+eval "$(ztcl sdk env speech)"
+```
+
+From the source, `zig build libspeech` builds the library into `zig-out/lib`.
 
 Tcl:
 
@@ -214,7 +223,7 @@ text, err := m.TranscribeWAV(wav, &speech.Options{Language: "en", Threads: 8})
 words, err := m.Words(samples, 16000, &speech.Options{Language: "en"})
 ```
 
-Rust (`bindings/rust/speech`, crate `ztcl-speech`; set `ZTCL_LIB_DIR` to the folder of the library):
+Rust (`bindings/rust/speech`, crate `ztcl-speech`; `ztcl sdk env speech` sets `ZTCL_LIB_DIR` to the folder of the library):
 
 ```rust
 let m = ztcl_speech::Model::load_dir("cohere-transcribe-2.0-nano")?;

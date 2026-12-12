@@ -13,7 +13,7 @@ ztcl comes in several forms: a program, SDKs for other languages, runtimes, and 
 | Embed ztcl in a Zig program | the Zig package | `zig fetch --save git+https://github.com/beetlebugorg/ztcl` ([Embed in Zig](embedding.md)) |
 | Embed ztcl in a C, Go, or Rust program | the embed SDK and a binding | `ztcl sdk install`, then `eval "$(ztcl sdk env)"` ([The embed SDK](#the-embed-sdk)) |
 | Run a C program or a Tcl extension written for Tcl 8.6 | the libztcl SDK | the release archive `libztcl-VERSION-TARGET.tar.gz` ([libztcl](libztcl.md)) |
-| Use speech to text from C, Go, or Rust | the speech SDK | `zig build libspeech` for now (see [Gaps](#gaps)) ([`ztcl::speech`](modules/speech.md)) |
+| Use speech to text from C, Go, or Rust | the speech SDK | `ztcl sdk install speech`, then `eval "$(ztcl sdk env speech)"` ([The speech SDK](#the-speech-sdk)) |
 | Write a window app | ztk, not ztcl | [ztk: programs, SDKs, and runtimes](https://beetlebug.org/ztk/sdks/) |
 
 ## The words
@@ -89,7 +89,17 @@ The release has `libztcl-VERSION-TARGET.tar.gz` for Linux (x86-64, glibc) and ma
 
 ## The speech SDK
 
-`libztcl-speech` is the C ABI of [`ztcl::speech`](modules/speech.md), with its Go and Rust bindings in `bindings/go/speech` and `bindings/rust/speech`.
+`libztcl-speech` is the C ABI of [`ztcl::speech`](modules/speech.md) in a shared library, with its Go and Rust bindings in `bindings/go/speech` and `bindings/rust/speech`. The release has it for Linux (x86-64 and arm64, glibc), macOS (arm64 and x86-64), and x86-64 Windows.
+
+1. Get the SDK: `ztcl sdk install speech`. It downloads one archive for your platform, checks it, and keeps it in the cache of your user.
+2. Give the SDK to your tools in each new shell: `eval "$(ztcl sdk env speech)"`, or `ztcl sdk env speech -shell pwsh | Invoke-Expression` in PowerShell. It sets the same variables as the embed SDK, for the folder of the speech SDK.
+3. Build with `cc`, `go build`, or `cargo build` as usual.
+
+- C: `cc app.c $(pkg-config --cflags --libs ztcl-speech)`, with `#include <ztcl/speech.h>`.
+- Go: the package `speech` in `go/speech` of the SDK.
+- Rust: the crate in `rust/` of the SDK. Its `build.rs` finds the library through `ZTCL_LIB_DIR`.
+
+The SDK has `lib/` (`bin/` for the DLL on Windows), `include/ztcl/speech.h`, `ztcl-speech.pc`, `go/`, `rust/`, and the license files. `ztcl sdk path speech` gives its folder.
 
 ## Gaps
 
@@ -97,5 +107,4 @@ You can get these only with a build from source today:
 
 | SDK | Build command |
 |---|---|
-| The speech SDK | `zig build libspeech` |
 | libztcl for Windows and for arm64 Linux | none yet (ztcl#1626 for Windows) |
