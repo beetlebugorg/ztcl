@@ -39,7 +39,7 @@ The issue column links the issue of the missing part. One issue can cover more t
 | [729](https://core.tcl-lang.org/tips/doc/trunk/tip/729.md) | Add a tk attribtable command to the core | 9.1 | Final | n/a: Tk |  |
 | [728](https://core.tcl-lang.org/tips/doc/trunk/tip/728.md) | Reliable Read and Write of Child Interpreter Variables | 9.1 | Final | 9.1 | #351 |
 | [727](https://core.tcl-lang.org/tips/doc/trunk/tip/727.md) | Add a ttk::toggleswitch widget to the core | 9.1 | Final | n/a: Tk |  |
-| [726](https://core.tcl-lang.org/tips/doc/trunk/tip/726.md) | Commands for Unicode normalization | 9.1 | Final | neither | #344 |
+| [726](https://core.tcl-lang.org/tips/doc/trunk/tip/726.md) | Commands for Unicode normalization | 9.1 | Final | 9.1 | #344 |
 | [725](https://core.tcl-lang.org/tips/doc/trunk/tip/725.md) | Add new command ::tk::mac::GetInfoAsJSON | 9.1 | Final | n/a: Tk |  |
 | [723](https://core.tcl-lang.org/tips/doc/trunk/tip/723.md) | timer ensemble for wall clock and monotonic clock events | 9.1 | Final | 9.1 | #343 |
 | [720](https://core.tcl-lang.org/tips/doc/trunk/tip/720.md) | Updated Tcl Bytecode Opcodes | 9.1 | Final | n/a: no Tcl bytecode |  |

@@ -148,7 +148,7 @@ thread.test	0	0
 timer.test	135	135
 tm.test	19	19
 trace.test	269	269
-unicodeNormalize.test	0	0
+unicodeNormalize.test	14	0
 unicodeProperties.test	0	0
 unixFCmd.test	29	29
 unixFile.test	7	7
@@ -175,4 +175,4 @@ winTime.test	0	0
 word.test	55	55
 zipfs.test	47	47
 zlib.test	56	56
-total	37517	37512
+total	37531	37512
