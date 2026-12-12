@@ -279,7 +279,8 @@ proc dev::land::attemptRuns {items o mode dir wt cache dev out} {
             }
         }
         set onMain {}
-        if {$code != 0 && $mode eq "full"} {
+        # A failed build fails the land: main has no say on it.
+        if {$code != 0 && $mode eq "full" && [dict get [dict merge {build ok} [states $lines]] build] ne "fail"} {
             set failed [dict keys [dict filter [states $lines] value fail]]
             set real [lmap n $failed {if {![dict exists $::dev::check::checks $n]} continue; set n}]
             set st [onMain $dir $base $real $cache $wrap $dev]
