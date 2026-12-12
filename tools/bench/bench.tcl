@@ -120,7 +120,16 @@ puts $head
 puts $rule
 set bad 0
 foreach path $scripts {
-    lassign [best [list $ztcl {*}$zargs $path] $runs] z zout
+    # The capabilities that the script asks for in its lines
+    # "#: allow NAME ...", for ztcl; tclsh reads them as comments.
+    set allow {}
+    set f [open $path]
+    foreach line [split [read $f] \n] {
+        if {[regexp {^#: allow (.*)$} $line -> names]} { lappend allow {*}$names }
+    }
+    close $f
+    set cap [expr {[llength $allow] ? [list --allow [join $allow ,]] : {}}]
+    lassign [best [list $ztcl {*}$zargs {*}$cap $path] $runs] z zout
     set cells {}
     set same 0
     foreach t $ts {

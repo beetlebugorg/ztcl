@@ -2739,6 +2739,31 @@ pub const Interp = struct {
     }
 
     pub fn evalTop(it: *Interp, s: *Script) Error!Value {
+        return it.evalTopBody(.{ .script = s });
+    }
+
+    /// `evalTop` of the words of a pure list: one command with no text
+    /// and no parse, as Tcl_EvalObjEx runs a canonical list. `interp
+    /// eval` of a list into a child uses it (ztcl#2114).
+    pub fn evalTopWords(it: *Interp, items: []const Value) Error!Value {
+        return it.evalTopBody(.{ .words = items });
+    }
+
+    /// What a top-level eval runs: a compiled script, or the words of
+    /// one command.
+    const TopBody = union(enum) {
+        script: *Script,
+        words: []const Value,
+
+        fn run(b: TopBody, it: *Interp) Error!Value {
+            return switch (b) {
+                .script => |s| it.evalScript(s),
+                .words => |w| it.evalWordsAt(w, null),
+            };
+        }
+    };
+
+    fn evalTopBody(it: *Interp, body: TopBody) Error!Value {
         value.precision = trace.currentPrecision(it);
         // A child of the other release can run inside this call, so the
         // number form of the caller comes back at the end.
@@ -2748,7 +2773,10 @@ pub const Interp = struct {
         // Inside any other entry of the tree, the frames above this one
         // can hold values. This call then adds no scan range.
         const outer = it.heap.scopes == 0;
-        if (outer) try it.startTop(s);
+        if (outer) try it.startTop(switch (body) {
+            .script => |s| @intFromPtr(s),
+            .words => |w| @intFromPtr(w.ptr),
+        });
         it.heap.scopes += 1;
         defer it.heap.scopes -= 1;
         if (outer) {
@@ -2759,8 +2787,11 @@ pub const Interp = struct {
                 // the safe points of `vm.exec`. The program of the
                 // debugger stays on the tree path, which calls the line
                 // hook for each command (`probe.fireTop`).
-                const debugged = @import("probe.zig").enabled and if (it.probes) |st| st.top == s else false;
-                if (!debugged) s.runs = @max(s.runs, 1);
+                if (body == .script) {
+                    const s = body.script;
+                    const debugged = @import("probe.zig").enabled and if (it.probes) |st| st.top == s else false;
+                    if (!debugged) s.runs = @max(s.runs, 1);
+                }
                 it.gc_token = true;
             }
         }
@@ -2778,7 +2809,7 @@ pub const Interp = struct {
         defer if (own) {
             it.cmd_saved = it.cmd_base -| (it.compute_limit + it.lim_hold);
         };
-        var r = it.evalTopInner(s);
+        var r = it.evalTopInner(body);
         // A refused request becomes the error of the memory limit, also
         // when a command did not pass the allocation error on.
         if (it.counter.refused) {
@@ -2797,13 +2828,13 @@ pub const Interp = struct {
     /// stays above the limit, the eval runs with the hard cap only, so
     /// the script can free the data. The script `s` is a pin during the
     /// collection, because no other root holds it.
-    fn startTop(it: *Interp, s: *Script) Allocator.Error!void {
+    fn startTop(it: *Interp, keep: usize) Allocator.Error!void {
         var root = it;
         while (root.parent) |p| root = p;
         const c = &root.counter;
         c.setOverStart(false);
         if (c.used <= root.mem_limit) return;
-        try it.pins.append(it.heap.backing, @intFromPtr(s));
+        try it.pins.append(it.heap.backing, keep);
         it.collect();
         it.pins.items.len -= 1;
         c.setOverStart(c.used > root.mem_limit);
@@ -2819,9 +2850,9 @@ pub const Interp = struct {
     /// The top-level eval of `interp eval`, which passes codes on as with
     /// `Tcl_AllowExceptions` in Tcl. It has its own frame, so the frame
     /// of `evalTopInner` stays as it was.
-    noinline fn evalAllowing(it: *Interp, s: *Script) Error!Value {
+    noinline fn evalAllowing(it: *Interp, body: TopBody) Error!Value {
         it.allow_exceptions = false;
-        return it.evalScript(s) catch |e| switch (e) {
+        return body.run(it) catch |e| switch (e) {
             // A return at the top level gives its code, as with
             // `Tcl_AllowExceptions` in Tcl. The top level takes one
             // level off, and a return with levels left stays a
@@ -2847,10 +2878,10 @@ pub const Interp = struct {
         };
     }
 
-    fn evalTopInner(it: *Interp, s: *Script) Error!Value {
-        if (it.allow_exceptions) return it.evalAllowing(s);
+    fn evalTopInner(it: *Interp, body: TopBody) Error!Value {
+        if (it.allow_exceptions) return it.evalAllowing(body);
         it.exc_cmd = null;
-        return it.evalScript(s) catch |e| switch (e) {
+        return body.run(it) catch |e| switch (e) {
             error.TclReturn => {
                 // Levels left at the top make the code return, as in
                 // TclUpdateReturnInfo (generic/tclBasic.c).
