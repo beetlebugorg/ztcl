@@ -1,0 +1,1 @@
+**`ztcl::typeset` fills four gaps for a book of the website** (#1597 to #1600): a list keeps its third level, a heading never ends a page, inline HTML such as `<kbd>`, `<sup>`, and `<br>` is set, and a link to another chapter or to a heading of it goes to its place with its page.
