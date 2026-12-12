@@ -28,6 +28,6 @@ command break {
     example {lmap x {1 2 3 4} {if {$x == 3} break; set x}} {1 2}
     example {catch break} 3
     error {break 1} {wrong # args: should be "break"} {TCL WRONGARGS}
-    error {proc p {} {break}; p} {invoked "break" outside of a loop} NONE
-    error {apply {{} break}} {invoked "break" outside of a loop} NONE
+    error {proc p {} {break}; p} {invoked "break" outside of a loop} {TCL RESULT UNEXPECTED}
+    error {apply {{} break}} {invoked "break" outside of a loop} {TCL RESULT UNEXPECTED}
 }

@@ -28,5 +28,5 @@ command continue {
     example {lmap x {1 2 3 4} {if {$x % 2} continue; set x}} {2 4}
     example {catch continue} 4
     error {continue 1} {wrong # args: should be "continue"} {TCL WRONGARGS}
-    error {proc q {} {continue}; q} {invoked "continue" outside of a loop} NONE
+    error {proc q {} {continue}; q} {invoked "continue" outside of a loop} {TCL RESULT UNEXPECTED}
 }
