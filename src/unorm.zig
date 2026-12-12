@@ -224,7 +224,7 @@ test "the normal forms of a few strings, as in UAX #15" {
         // A horn (class 216) between blocks no mark of a lower class.
         .{ .in = &.{ 0x1E0A, 0x031B, 0x0323 }, .form = .nfc, .want = &.{ 0x1E0C, 0x031B, 0x0307 } },
         // Hangul.
-        .{ .in = &.{ 0xAC01 }, .form = .nfd, .want = &.{ 0x1100, 0x1161, 0x11A8 } },
+        .{ .in = &.{0xAC01}, .form = .nfd, .want = &.{ 0x1100, 0x1161, 0x11A8 } },
         .{ .in = &.{ 0x1100, 0x1161, 0x11A8 }, .form = .nfc, .want = &.{0xAC01} },
         // Compatibility: the ligature fi and a circled 1.
         .{ .in = &.{ 0xFB01, 0x2460 }, .form = .nfkc, .want = &.{ 'f', 'i', '1' } },
