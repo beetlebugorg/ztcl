@@ -1014,6 +1014,22 @@ pub fn build(b: *std.Build) void {
         ztinit_step.dependOn(&b.addInstallArtifact(init_exe, .{}).step);
     }
 
+    // The guest agent of ztcl::vm (tools/vm-guest/agent.zig,
+    // docs/dev/vm-agent.md): a static program with no libc for x86-64 and
+    // arm64 Linux. A project that boots its own root disk with
+    // `init=/sbin/ztcl-agent` builds it from the package of ztcl with
+    // `dep.artifact("ztcl-agent-x86_64")` (ztcl#2341).
+    const agent_step = b.step("vm-agent", "Build the guest agent of ztcl::vm for x86-64 and arm64 Linux");
+    for ([_]std.Target.Cpu.Arch{ .x86_64, .aarch64 }) |arch| {
+        const agent_exe = b.addExecutable(.{ .name = b.fmt("ztcl-agent-{s}", .{@tagName(arch)}), .root_module = b.createModule(.{
+            .root_source_file = b.path("tools/vm-guest/agent.zig"),
+            .target = b.resolveTargetQuery(.{ .cpu_arch = arch, .os_tag = .linux, .abi = .musl }),
+            .optimize = .ReleaseSmall,
+            .strip = true,
+        }) });
+        agent_step.dependOn(&b.addInstallArtifact(agent_exe, .{}).step);
+    }
+
     // The differential fuzzer of the JIT. It uses the mode of -Doptimize.
     const fuzz_exe = b.addExecutable(.{ .name = "jit-fuzz", .root_module = b.createModule(.{
         .root_source_file = b.path("tools/fuzz/jit-fuzz.zig"),

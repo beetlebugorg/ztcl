@@ -2,6 +2,17 @@
 
 The agent is the first process of the guest of `ztcl::vm` (ztcl#203): `/sbin/agent` in the initramfs, with `rdinit=/sbin/agent` on the command line of the kernel. It runs a program in the guest and mounts a share for the host. Each host (Virtualization.framework on macOS, KVM on Linux, HCS on Windows) drives the same agent over the same protocol, so this page is the contract between them. The source is `tools/vm-guest/agent.zig`.
 
+## The build
+
+`zig build vm-agent` builds the agent for x86-64 and arm64 Linux: `zig-out/bin/ztcl-agent-x86_64` and `zig-out/bin/ztcl-agent-aarch64`, static, with no libc, about 26 KB each. The Zig package of ztcl has `tools/vm-guest/agent.zig`, so a project that boots its own root disk, with `init=/sbin/ztcl-agent` on the command line of the kernel, builds the agent from its dependency on ztcl:
+
+```zig
+const ztcl = b.dependency("ztcl", .{});
+const agent = ztcl.artifact("ztcl-agent-x86_64");
+```
+
+The guest images of ztcl build the agent with `zig build-exe` in `tools/vm-guest/image.tcl` and `pack.tcl`.
+
 ## The start
 
 As process 1, the agent mounts `proc` at `/proc`, `sysfs` at `/sys`, `devtmpfs` at `/dev`, `devpts` at `/dev/pts` (for the PTY form of `EXEC`), and `tmpfs` at `/tmp`. The share with the tag `share0` goes to `/mnt/share` when the guest has it: virtio-fs, or else 9p. Then the agent listens on two vsock ports, with the CID of any host:
