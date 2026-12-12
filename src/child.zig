@@ -1268,38 +1268,7 @@ pub fn cmdInterp(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
             if (path != null) return it.wrongArgs("interp create ?-safe? ?--? ?path?");
             path = args[k];
         }
-        const i: usize = 0;
-        var one: [1]Value = undefined;
-        if (path) |p| one[0] = p;
-        const path_args: []const Value = if (path != null) one[0..1] else one[0..0];
-        var parent = it;
-        var name: []const u8 = undefined;
-        if (i < path_args.len) {
-            const parts = try it.list(path_args[i]);
-            if (parts.len == 0) return it.fail("cannot create an interpreter with an empty path", .{});
-            for (parts[0 .. parts.len - 1]) |w| {
-                const c = parent.children.get(try it.str(w)) orelse return it.fail("could not find interpreter \"{s}\"", .{try it.str(path_args[i])});
-                parent = c.it;
-            }
-            name = try it.str(parts[parts.len - 1]);
-            if (parent.children.contains(name)) return it.fail("interpreter named \"{s}\" already exists, cannot create", .{name});
-        } else {
-            var n: u32 = 0;
-            while (true) : (n += 1) {
-                name = try std.fmt.allocPrint(a, "interp{d}", .{n});
-                // The name is free when no command of the current
-                // namespace or of the global one has it, as in Tcl.
-                if (!parent.children.contains(name) and parent.findCommand(name) == null) break;
-            }
-        }
-        const child = try create(parent, name, safe, strict, ver);
-        if (meter_name) |mn| {
-            const mt = @import("meter.zig");
-            const m = try (try mt.registry(it)).obtain(mn);
-            defer m.release();
-            mt.attach(child, m, 0);
-        }
-        return if (i < path_args.len) path_args[i] else .{ .str = name };
+        return createPath(it, path, safe, strict, ver, meter_name);
     }
     if (eql(sub, "delete")) {
         for (args) |v| {
@@ -1404,4 +1373,43 @@ fn passChanCmd(it: *Interp, src: *Interp, dst: *Interp, name: []const u8, move: 
         return Value.empty;
     }
     return it.failCode("TCL LOOKUP CHANNEL", "can not find channel named \"{s}\"", .{name});
+}
+
+/// `interp create` after its options: makes the child at the path of
+/// list `path` from `it`, or a new name `interpN` with no path, and
+/// gives the path. The C slot `Tcl_CreateSlave` calls it too.
+pub fn createPath(it: *Interp, path: ?Value, safe: bool, strict: bool, ver: interp.TclVersion, meter_name: ?[]const u8) Error!Value {
+    const a = it.alloc();
+    const i: usize = 0;
+    var one: [1]Value = undefined;
+    if (path) |p| one[0] = p;
+    const path_args: []const Value = if (path != null) one[0..1] else one[0..0];
+    var parent = it;
+    var name: []const u8 = undefined;
+    if (i < path_args.len) {
+        const parts = try it.list(path_args[i]);
+        if (parts.len == 0) return it.fail("cannot create an interpreter with an empty path", .{});
+        for (parts[0 .. parts.len - 1]) |w| {
+            const c = parent.children.get(try it.str(w)) orelse return it.fail("could not find interpreter \"{s}\"", .{try it.str(path_args[i])});
+            parent = c.it;
+        }
+        name = try it.str(parts[parts.len - 1]);
+        if (parent.children.contains(name)) return it.fail("interpreter named \"{s}\" already exists, cannot create", .{name});
+    } else {
+        var n: u32 = 0;
+        while (true) : (n += 1) {
+            name = try std.fmt.allocPrint(a, "interp{d}", .{n});
+            // The name is free when no command of the current
+            // namespace or of the global one has it, as in Tcl.
+            if (!parent.children.contains(name) and parent.findCommand(name) == null) break;
+        }
+    }
+    const child = try create(parent, name, safe, strict, ver);
+    if (meter_name) |mn| {
+        const mt = @import("meter.zig");
+        const m = try (try mt.registry(it)).obtain(mn);
+        defer m.release();
+        mt.attach(child, m, 0);
+    }
+    return if (i < path_args.len) path_args[i] else .{ .str = name };
 }

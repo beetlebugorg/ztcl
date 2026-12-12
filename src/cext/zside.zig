@@ -531,6 +531,18 @@ pub const ops = struct {
         for (out, 0..) |*o, j| o.* = try regex.capValue(it, &m, j, true);
         return value.newList(it.alloc(), out);
     }
+    pub fn math_funcs(it: *Interp, args: []const Value, comptime _: type) Error!Value {
+        return @import("../cmds.zig").mathFuncs(it, if (args.len > 0) try it.str(args[0]) else null);
+    }
+    pub fn cmd_count(it: *Interp, _: [0]Value, comptime _: type) Error!Value {
+        return .{ .int = @import("../cmds.zig").cmdCount(it) };
+    }
+    pub fn child_create(it: *Interp, args: [2]Value, comptime _: type) Error!Value {
+        // A child needs the capability `interp`, as the command does.
+        if (it.capabilities & @backingInt(interp_mod.Capability.interp) == 0)
+            return it.failWords(&.{ "TCL", "LOOKUP", "COMMAND", "::interp" }, "invalid command name \"::interp\"", .{});
+        return @import("../child.zig").createPath(it, args[0], try it.int(args[1]) != 0, false, it.tcl, null);
+    }
     pub fn var_upvar(it: *Interp, args: [3]Value, comptime _: type) Error!Value {
         const cmds = @import("../cmds.zig");
         try cmds.upvar(it, try cmds.levelFrame(it, try it.str(args[0])), try it.str(args[1]), try it.str(args[2]));

@@ -17,7 +17,7 @@
 //!
 //! The interp tree goes through the typed call `host.call` (`zside.call`): an
 //! interp of ztcl has a handle, and `host.interpFor` gives the interp of
-//! the package for a handle. `Tcl_CreateSlave` runs `interp create`, so
+//! the package for a handle. `Tcl_CreateSlave` is the typed call `child_create`, so
 //! it needs the capability `interp`.
 //!
 //! A limit is state of this file. `Tcl_LimitCheck` and `Tcl_LimitReady`
@@ -455,13 +455,13 @@ pub fn Tcl_GetMathFuncInfo(ip: *Interp, name: [*:0]const u8, n: ?*c_int, types: 
 
 pub fn Tcl_ListMathFuncs(ip: *Interp, pattern: ?[*:0]const u8) callconv(.c) ?*Obj {
     var list: std.ArrayList(*Obj) = .empty;
-    word(&list, "::info");
-    word(&list, "functions");
     if (pattern) |p| word(&list, std.mem.span(p));
-    const r = evalWords(ip, &list, true) orelse return null;
+    if (op(ip, .math_funcs, &list) != OK) {
+        host.takeReply(ip);
+        return null;
+    }
     // The caller gets the object with no reference.
-    r.refCount -= 1;
-    return r;
+    return host.objOf(host.reply);
 }
 
 // ---- Process and misc ----
@@ -711,13 +711,13 @@ pub fn Tcl_GetMaster(ip: *Interp) callconv(.c) ?*Interp {
 
 pub fn Tcl_CreateSlave(ip: *Interp, name: [*:0]const u8, safe: c_int) callconv(.c) ?*Interp {
     var list: std.ArrayList(*Obj) = .empty;
-    word(&list, "::interp");
-    word(&list, "create");
-    if (safe != 0) word(&list, "-safe");
-    word(&list, "--");
     word(&list, std.mem.span(name));
-    const r = evalWords(ip, &list, true) orelse return null;
-    obj.decr(r);
+    push(&list, obj.Tcl_NewWideIntObj(@intFromBool(safe != 0)));
+    if (op(ip, .child_create, &list) != OK) {
+        host.takeReply(ip);
+        @import("errors.zig").takeError(ip);
+        return null;
+    }
     return Tcl_GetSlave(ip, name);
 }
 
@@ -1041,14 +1041,8 @@ pub fn Tcl_LimitReady(ip: *Interp) callconv(.c) c_int {
 
 /// The command count of `info cmdcount`.
 fn commandCount(ip: *Interp) i64 {
-    var list: std.ArrayList(*Obj) = .empty;
-    word(&list, "::info");
-    word(&list, "cmdcount");
-    const r = evalWords(ip, &list, false) orelse return 0;
-    defer obj.decr(r);
-    var n: i64 = 0;
-    _ = obj.Tcl_GetWideIntFromObj(null, r, &n);
-    return n;
+    if (opNone(ip, .cmd_count) != OK) return 0;
+    return if (host.reply.kind == 1) @bitCast(host.reply.bits) else 0;
 }
 
 fn now() Time {
