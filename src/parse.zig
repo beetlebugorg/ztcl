@@ -423,9 +423,23 @@ pub const Parser = struct {
 
     /// Reads a braced word. `pos` is at the open brace.
     pub fn parseBraced(p: *Parser) PError![]const u8 {
+        return p.bracedOut(void, {});
+    }
+
+    /// `parseBraced` in the token mode of `parsePartsTokens`: the text
+    /// between the braces (`braceText`), with a backslash token for each
+    /// backslash-newline and the spaces and tabs after it.
+    pub fn parseBracedTokens(p: *Parser, out: anytype) PError![]const u8 {
+        return p.bracedOut(@TypeOf(out), out);
+    }
+
+    fn bracedOut(p: *Parser, comptime O: type, out: O) PError![]const u8 {
+        const tokens = O != void;
         const start = p.pos + 1;
         var depth: usize = 1;
         var has_cont = false;
+        // The start of the text after the last backslash-newline.
+        var seg = start;
         p.pos += 1;
         while (true) : (p.pos += 1) {
             // The bytes with a rule of their own; the others are text.
@@ -436,6 +450,12 @@ pub const Parser = struct {
                 if (p.pos + 1 < p.src.len and p.src[p.pos + 1] == '\n') {
                     has_cont = true;
                     p.line += 1;
+                    if (tokens) {
+                        if (p.pos > seg) out.braceText(seg, p.pos);
+                        seg = p.pos + 2;
+                        while (seg < p.src.len and (p.src[seg] == ' ' or p.src[seg] == '\t')) seg += 1;
+                        out.backslash(p.pos, seg);
+                    }
                 }
                 p.pos += 1;
             } else if (c == '\n') {
@@ -453,26 +473,27 @@ pub const Parser = struct {
             return p.fail("missing close-brace");
         }
         const text = p.src[start..p.pos];
+        if (tokens and p.pos > seg) out.braceText(seg, p.pos);
         p.pos += 1;
         if (!has_cont) return text;
         p.cont_source = text;
         // A backslash-newline in braces becomes one space.
-        var out: std.ArrayList(u8) = .empty;
+        var joined: std.ArrayList(u8) = .empty;
         var i: usize = 0;
         while (i < text.len) {
             if (text[i] == '\\' and i + 1 < text.len and text[i + 1] == '\n') {
                 i += 2;
                 while (i < text.len and (text[i] == ' ' or text[i] == '\t')) i += 1;
-                try out.append(p.a, ' ');
+                try joined.append(p.a, ' ');
             } else if (text[i] == '\\' and i + 1 < text.len) {
-                try out.appendSlice(p.a, text[i .. i + 2]);
+                try joined.appendSlice(p.a, text[i .. i + 2]);
                 i += 2;
             } else {
-                try out.append(p.a, text[i]);
+                try joined.append(p.a, text[i]);
                 i += 1;
             }
         }
-        return out.items;
+        return joined.items;
     }
 
     pub const Mode = enum { bare, bare_bracket, quote, index, all };
