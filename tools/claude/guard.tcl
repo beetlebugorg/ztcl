@@ -129,7 +129,8 @@ proc preBash {in} {
             [regexp {(?:-R|--repo)[= ]+([^/\s]+)/} $cmd - owner] && $owner ne "beetlebugorg"} {
         deny "no issue, PR, or comment in a repo outside beetlebugorg (owner rule: no upstream reports)."
     }
-    # No push to main or master; force push only with a lease. The words
+    # No push to main or master by hand: only the lander pushes main, from
+    # its own process, after its checks. Force push only with a lease. The words
     # after the match come from `string range`: a capture of a long tail
     # took minutes in a ztcl build.
     if {[regexp -indices {git\s+(?:\S+\s+)*push\y} $cmd at]} {
@@ -138,7 +139,7 @@ proc preBash {in} {
             deny "force push only with --force-with-lease, and never to main."
         }
         if {[regexp {(^|\s|:|\+)(main|master)(\s|$)} $args] && ![regexp {\s--tags?\y|refs/tags/} $args]} {
-            deny "no push to main. Push a branch, open a PR, and merge it by rebase after the gate."
+            deny "no push to main by hand. Push land/NAME, or run the lander (./dev land REF): it tests and fast-forwards main."
         }
     }
     # gh pr merge: by rebase. The agent merges when its local tests pass.
@@ -152,10 +153,11 @@ proc preBash {in} {
 
 proc start {in} {
     puts {Work rules (tools/claude/guard.tcl enforces some of them):
-- Pipeline: one worktree for each fix. Start its build and test in the background, then begin the next fix at once. When a fix passes: rebase, ./dev check run -changed origin/main, PR, merge --rebase, remove the worktree.
+- Start each issue with ./dev start N: continue parked work (park/N-*), never redo it.
+- No PRs. One worktree for each fix; build and test in the background, then begin the next fix. When a fix passes, push land/NAME with Closes #N; the lander tests it and fast-forwards main. Park unfinished work as park/N-NAME with a note on the issue.
 - Delegate the search and the summary of long output to the agent "scout" (Haiku). Delegate the first code of a well-specified fix to "drafter" (Sonnet). Review the result yourself.
 - Each new source file starts with "Copyright (c) 2026 Jeremy Collins" and the SPDX line.
-- No attribution lines. Merge your own PR by rebase when the local tests pass; do not start or wait for CI.}
+- No attribution lines. Do not start or wait for CI.}
 }
 
 set in [jsonParse [read stdin]]
