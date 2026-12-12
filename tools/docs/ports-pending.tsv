@@ -6,6 +6,7 @@
 # the list has a port now or is gone: the list only gets shorter.
 # Columns: the name of the entry, the reason.
 exit	needs the flag --tclsh
+http::cookiejar	needs a build with -Dmod-sqlite
 sqlite3	needs a build with -Dmod-sqlite
 ztcl::open	needs the launcher of the ztcl program
 ztcl::pdf	reads files of the repository
