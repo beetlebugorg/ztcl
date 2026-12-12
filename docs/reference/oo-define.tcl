@@ -23,9 +23,9 @@ command oo::define {
         The examples of each page run in order in one interpreter.
     }
     returns {The result of the last definition word: an empty string for most words.}
-    names {oo::define::classmethod oo::define::constructor oo::define::definitionnamespace oo::define::deletemethod oo::define::destructor oo::define::export oo::define::filter oo::define::forward oo::define::initialise oo::define::initialize oo::define::method oo::define::mixin oo::define::renamemethod oo::define::self oo::define::superclass oo::define::unexport oo::define::variable}
+    names {oo::define::classmethod oo::define::constructor oo::define::definitionnamespace oo::define::deletemethod oo::define::destructor oo::define::export oo::define::filter oo::define::forward oo::define::initialise oo::define::initialize oo::define::method oo::define::mixin oo::define::private oo::define::renamemethod oo::define::self oo::define::superclass oo::define::unexport oo::define::variable}
     see {oo::class oo::objdefine my next self}
-    difference {Tcl 9.1 has the definition word `private`, which neither mode of ztcl has. The 8.6 mode has only the words and the slot operations of Tcl 8.6.}
+    difference {The 8.6 mode has only the words and the slot operations of Tcl 8.6, with no `private`.}
     example {
         oo::class create A
         oo::define A method hi {} {return hi}
@@ -652,6 +652,46 @@ command oo::define {
         error {[Pt new] count} {unknown method "count": must be destroy} {TCL LOOKUP METHOD count} -note {An instance does not have a method of the class object.}
         error {oo::define Pt self method} {wrong # args: should be "method name args body"} {TCL WRONGARGS} -tcl 8.6
         error {oo::define Pt self method} {wrong # args: should be "method name ?option? args body"} {TCL WRONGARGS} -tcl 9.1
+    }
+    subcommand private {
+        synopsis {oo::define CLASS private DEFINITION}
+        synopsis {oo::define CLASS private WORD ?ARG ...?}
+        synopsis {oo::define CLASS private}
+        summary {Makes private methods and variables of the class.}
+        since 1.0.0-beta.19
+        tcl 9.1
+        description {
+            Runs DEFINITION, or the definition word WORD with its ARG words, in a private context (TIP 500). There `method`, `forward`, and `variable` make private definitions. `method NAME -private ARGS BODY` makes one private method too.
+
+            Only the methods of CLASS see a private method of CLASS: `my NAME`, `[self] NAME`, and a call on another instance of CLASS find it before the other methods of the name, and `next` in it goes on to them. Each other caller, a subclass too, sees no such method. `self call` gives the word `private` for it. `export` and `unexport` make a private method public or unexported.
+
+            A private variable NAME of CLASS is the variable `ID : NAME` of the namespace of the object, where ID is `info object creationid CLASS`. The methods of CLASS see it as NAME, also with `my variable` and `my varname`, so a subclass can have its own variable of the same name. `info class variables CLASS -private` gives the private variables, and `info class methods CLASS -scope private` gives the private methods.
+
+            With no argument, it gives 1 in a private context, else 0.
+        }
+        returns {The result of DEFINITION or WORD.}
+        see {{oo::define method} {oo::define variable} {info class}}
+        argument DEFINITION {
+            type script
+            optional
+            summary {A script of the words of `oo::define`.}
+        }
+        example {
+            oo::class create Acct {
+                variable total
+                constructor {} {set total 0}
+                private method Add {n} {incr total $n}
+                method deposit {n} {my Add $n}
+            }
+            set ac [Acct new]
+            $ac deposit 5
+        } 5
+        example {info class methods Acct -scope private} Add
+        error {$ac Add 1} {unknown method "Add": must be deposit or destroy} {TCL LOOKUP METHOD Add}
+        example {
+            oo::define Acct private variable secret
+            info class variables Acct -private
+        } secret
     }
     subcommand definitionnamespace {
         synopsis {oo::define CLASS definitionnamespace ?KIND? NAMESPACE}

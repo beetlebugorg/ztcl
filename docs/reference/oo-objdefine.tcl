@@ -21,9 +21,9 @@ command oo::objdefine {
         The examples of each page run in order in one interpreter.
     }
     returns {The result of the last definition word: an empty string for most words.}
-    names {oo::objdefine::class oo::objdefine::deletemethod oo::objdefine::export oo::objdefine::filter oo::objdefine::forward oo::objdefine::method oo::objdefine::mixin oo::objdefine::renamemethod oo::objdefine::self oo::objdefine::unexport oo::objdefine::variable}
+    names {oo::objdefine::class oo::objdefine::deletemethod oo::objdefine::export oo::objdefine::filter oo::objdefine::forward oo::objdefine::method oo::objdefine::mixin oo::objdefine::private oo::objdefine::renamemethod oo::objdefine::self oo::objdefine::unexport oo::objdefine::variable}
     see {oo::define oo::class {oo::define self} my next}
-    difference {Tcl 9.1 has the definition word `private`, and the slot operations `-prepend` and `-remove`. The 9.1 mode of ztcl, the default, has the slot operations `-prepend` and `-remove` and the word `self`. The 8.6 mode has the words and the slot operations of Tcl 8.6 only.}
+    difference {Tcl 9.1 has the definition words `private` and `self`, and the slot operations `-prepend` and `-remove`. The 9.1 mode of ztcl, the default, has them too, and `private` works as `oo::define CLASS private` on the object itself. The 8.6 mode has the words and the slot operations of Tcl 8.6 only.}
     difference {The differences of the words of `oo::define` from Tcl 8.6 are also the ones of `oo::objdefine`: `export` and `unexport` accept no METHOD.}
     example {
         oo::class create Pet {method speak {} {return "..."}}

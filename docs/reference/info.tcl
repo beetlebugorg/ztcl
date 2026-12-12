@@ -569,7 +569,7 @@ command info {
         synopsis {info class SUBCOMMAND CLASS ?ARG ...?}
         summary {Gives facts about a TclOO class.}
         description {
-            Gives a fact about the class CLASS. The subcommands are `call`, `constructor`, `definition`, `destructor`, `filters`, `forward`, `instances`, `methods`, `methodtype`, `mixins`, `subclasses`, `superclasses`, and `variables`, as `info class` of Tcl 8.6. Tcl 9.1 adds `definitionnamespace CLASS ?KIND?`, which gives the definition namespace of `oo::define CLASS definitionnamespace` (TIP 524), or an empty string. For example, `methods` gives the public methods that the class defines, `-private` adds the private ones, and `-all` adds the methods that the class gets from its superclasses.
+            Gives a fact about the class CLASS. The subcommands are `call`, `constructor`, `definition`, `destructor`, `filters`, `forward`, `instances`, `methods`, `methodtype`, `mixins`, `subclasses`, `superclasses`, and `variables`, as `info class` of Tcl 8.6. Tcl 9.1 adds `definitionnamespace CLASS ?KIND?`, which gives the definition namespace of `oo::define CLASS definitionnamespace` (TIP 524), or an empty string, and `properties CLASS ?-all? ?-readable|-writable?`, which gives the sorted names of the readable properties of the class, or of its writable ones (TIP 558, `oo::configurable`). `-all` adds the properties of the superclasses and the mixins. Tcl 9.1 also adds `methods CLASS -scope SCOPE`, the methods of the class itself that are `public`, `unexported`, or `private` (TIP 500), and `variables CLASS -private`, the private variables of the class. For example, `methods` gives the public methods that the class defines, `-private` adds the private ones, and `-all` adds the methods that the class gets from its superclasses.
 
             A CLASS that is an object but not a class is an error, and so is a name with no object.
         }
@@ -591,17 +591,21 @@ command info {
         error {info class} {wrong # args: should be "info class subcommand ?arg ...?"} {TCL WRONGARGS}
         example {info class definitionnamespace oo::class} ::oo::define -tcl 9.1
         error {info class bogus C} {unknown or ambiguous subcommand "bogus": must be call, constructor, definition, destructor, filters, forward, instances, methods, methodtype, mixins, subclasses, superclasses, or variables} {TCL LOOKUP SUBCOMMAND bogus} -tcl 8.6
-        error {info class bogus C} {unknown or ambiguous subcommand "bogus": must be call, constructor, definition, definitionnamespace, destructor, filters, forward, instances, methods, methodtype, mixins, subclasses, superclasses, or variables} {TCL LOOKUP SUBCOMMAND bogus} -tcl 9.1
+        error {info class bogus C} {unknown or ambiguous subcommand "bogus": must be call, constructor, definition, definitionnamespace, destructor, filters, forward, instances, methods, methodtype, mixins, properties, subclasses, superclasses, or variables} {TCL LOOKUP SUBCOMMAND bogus} -tcl 9.1
         error {info class methods nope} {nope does not refer to an object} {TCL LOOKUP OBJECT nope}
         error {oo::object create p1; info class methods p1} {"p1" is not a class} {TCL LOOKUP CLASS p1}
-        difference {Tcl 9.1 has `info class properties`, which ztcl does not have.}
+        example {
+            oo::configurable create Pp {property b a}
+            info class properties Pp
+        } {-a -b} -tcl 9.1
+        error {info class properties Pp -foo} {bad option "-foo": must be -all, -readable, or -writable} {TCL LOOKUP INDEX option -foo} -tcl 9.1
     }
 
     subcommand object {
         synopsis {info object SUBCOMMAND OBJECT ?ARG ...?}
         summary {Gives facts about a TclOO object.}
         description {
-            Gives a fact about the object OBJECT. The subcommands are `call`, `class`, `definition`, `filters`, `forward`, `isa`, `methods`, `methodtype`, `mixins`, `namespace`, `variables`, and `vars`, as `info object` of Tcl 8.6. For example, `class` gives the class of the object, `vars` gives the variables of its namespace, and `isa` tests a fact such as `isa object` or `isa typeof`.
+            Gives a fact about the object OBJECT. The subcommands are `call`, `class`, `definition`, `filters`, `forward`, `isa`, `methods`, `methodtype`, `mixins`, `namespace`, `variables`, and `vars`, as `info object` of Tcl 8.6. Tcl 9.1 adds `creationid OBJECT`, a number that no other object of the interpreter has, and `properties OBJECT ?-all? ?-readable|-writable?`, as `info class properties`. `methods OBJECT -scope SCOPE` and `variables OBJECT -private` work as for a class. For example, `class` gives the class of the object, `vars` gives the variables of its namespace, and `isa` tests a fact such as `isa object` or `isa typeof`.
 
             `info object isa object NAME` and `info object isa typeof NAME CLASS` give 0 for a NAME with no object, and `class`, `methods`, and `vars` give an error for it.
         }
@@ -618,7 +622,9 @@ command info {
         } {::Pt x 1}
         example {info object isa object nope} 0
         error {info object} {wrong # args: should be "info object subcommand ?arg ...?"} {TCL WRONGARGS}
-        error {info object bogus o} {unknown or ambiguous subcommand "bogus": must be call, class, definition, filters, forward, isa, methods, methodtype, mixins, namespace, variables, or vars} {TCL LOOKUP SUBCOMMAND bogus}
+        error {info object bogus o} {unknown or ambiguous subcommand "bogus": must be call, class, definition, filters, forward, isa, methods, methodtype, mixins, namespace, variables, or vars} {TCL LOOKUP SUBCOMMAND bogus} -tcl 8.6
+        error {info object bogus o} {unknown or ambiguous subcommand "bogus": must be call, class, creationid, definition, filters, forward, isa, methods, methodtype, mixins, namespace, properties, variables, or vars} {TCL LOOKUP SUBCOMMAND bogus} -tcl 9.1
+        example {string is entier [info object creationid p1]} 1 -tcl 9.1
         error {info object class nope} {nope does not refer to an object} {TCL LOOKUP OBJECT nope}
     }
 }

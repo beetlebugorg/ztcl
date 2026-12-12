@@ -154,7 +154,7 @@ The issue column links the issue of the missing part. One issue can cover more t
 | [563](https://core.tcl-lang.org/tips/doc/trunk/tip/563.md) | Scrollwheel on Horizontal Scrollbar Scrolls Without Shift too | 8.7 | Final | n/a: Tk |  |
 | [562](https://core.tcl-lang.org/tips/doc/trunk/tip/562.md) | Deprecate channel types 1-4 | 8.7 | Final | n/a: C API |  |
 | [559](https://core.tcl-lang.org/tips/doc/trunk/tip/559.md) | Eliminate public routine Tcl_FreeResult | 9.0 | Final | n/a: C API |  |
-| [558](https://core.tcl-lang.org/tips/doc/trunk/tip/558.md) | Basic Configure Support for TclOO | 8.7 | Final | neither | #356 |
+| [558](https://core.tcl-lang.org/tips/doc/trunk/tip/558.md) | Basic Configure Support for TclOO | 8.7 | Final | 9.1 | #356 |
 | [557](https://core.tcl-lang.org/tips/doc/trunk/tip/557.md) | C++ support for Tcl | 8.7 | Final | n/a: C API |  |
 | [552](https://core.tcl-lang.org/tips/doc/trunk/tip/552.md) | Extended treeview functionality. | 8.7 | Final | n/a: Tk |  |
 | [551](https://core.tcl-lang.org/tips/doc/trunk/tip/551.md) | Permit underscore in numerical literals in source code | 8.7 | Final | 9.1 | #341 |
@@ -189,7 +189,7 @@ The issue column links the issue of the missing part. One issue can cover more t
 | [503](https://core.tcl-lang.org/tips/doc/trunk/tip/503.md) | End Tcl 8.3 Source Compatibility Support | 8.7 | Final | n/a: C API |  |
 | [502](https://core.tcl-lang.org/tips/doc/trunk/tip/502.md) | Index Value Reform | 8.7 | Final | 8.6 and 9.1 |  |
 | [501](https://core.tcl-lang.org/tips/doc/trunk/tip/501.md) | string is dict | 8.7 | Final | 9.1 |  |
-| [500](https://core.tcl-lang.org/tips/doc/trunk/tip/500.md) | Private Methods and Variables in TclOO | 8.7 | Final | neither | #356 |
+| [500](https://core.tcl-lang.org/tips/doc/trunk/tip/500.md) | Private Methods and Variables in TclOO | 8.7 | Final | 9.1 | #356 |
 | [499](https://core.tcl-lang.org/tips/doc/trunk/tip/499.md) | Custom locale search list for msgcat | 8.7 | Final | neither | #357 |
 | [497](https://core.tcl-lang.org/tips/doc/trunk/tip/497.md) | Full support for Unicode planes 1-16. | 9.0 | Final | 8.6 and 9.1 |  |
 | [496](https://core.tcl-lang.org/tips/doc/trunk/tip/496.md) | Display hints in ::entry ::spinbox ::ttk::entry ::ttk::spinbox and ::ttk::combobox | 8.7 | Final | n/a: Tk |  |
