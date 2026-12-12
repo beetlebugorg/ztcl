@@ -1472,13 +1472,16 @@ const all_modules = [_]Mod{
 /// links it statically. `src/vt.zig` is the only user.
 /// The module of `src/cext/wasm_stubs.zig`, with its root in
 /// `src/cext_stubs.zig`. It uses only the value helpers of
-/// `src/value.zig` and the C library of the target.
+/// `src/value.zig`, the scanner of `src/scan.zig`, and the C library of
+/// the target.
 fn addCextStubs(b: *std.Build, target: std.Build.ResolvedTarget, optimize: std.builtin.OptimizeMode) *std.Build.Module {
     const m = b.createModule(.{
         .root_source_file = b.path("src/cext_stubs.zig"),
         .target = target,
         .optimize = optimize,
         .link_libc = true,
+        // The scanner of `src/scan.zig` (`cext/parse.zig`) finds bytes with it.
+        .imports = &.{.{ .name = "bytescan", .module = bytescanModule(b, target, optimize) }},
     });
     // The C packages in WebAssembly have the ABI of Tcl 8.6.
     const opts = b.addOptions();
