@@ -32,6 +32,7 @@ Issue #110 has the goal: `ztcl::linux::*`, calls to the desktop portals and a sm
 
 - Task 01: `src/dbus.zig` with `marshal`, `unmarshal`, and `typeEnd`, and unit tests of the wire format.
 - Tasks 02 and 03: `src/dbus_linux.zig` (the connection, `EXTERNAL`, `Hello`, one call and its reply), `src/linux.zig` (`ztcl::linux::dbus call`), the capability `linux`, and `src/linux_tests.zig`. A call has its own connection. `Interp.dbus_session` gives the address of the session bus to an embedder and to the tests.
+- Task 04: `ztcl::linux::settings read` and `ztcl::linux::screenshot`. `dbus_linux.send` sends each kind of message, and `waitSignal` waits for the `Response` signal of the request object, whose path the command makes from the unique name and a token, with `AddMatch` before the call. The test runs a fake portal in a thread on the private bus.
 
 ## Rules for each task
 

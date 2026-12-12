@@ -1,0 +1,1 @@
+- **`ztcl::linux::settings read` and `ztcl::linux::screenshot`** (#110): the Settings portal and the Screenshot portal of the desktop over D-Bus, behind the capability `linux`. A screenshot waits for the `Response` signal of its request object.

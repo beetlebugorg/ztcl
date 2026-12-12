@@ -48,6 +48,7 @@ pub const Message = struct {
     interface: []const u8 = "",
     member: []const u8 = "",
     error_name: []const u8 = "",
+    sender: []const u8 = "",
     signature: []const u8 = "",
     data: []const u8,
     body: usize,
@@ -59,6 +60,8 @@ pub const Conn = struct {
     deadline: i64,
     /// The bytes read past the end of the last message.
     buf: std.ArrayList(u8) = .empty,
+    /// The unique name of the connection, from `Hello`.
+    name: []const u8 = "",
 
     pub fn close(c: *Conn, a: std.mem.Allocator) void {
         _ = linux.close(c.fd);
@@ -218,6 +221,7 @@ pub fn connect(it: *Interp, address: []const u8, deadline: i64) Error!Conn {
         .member = "Hello",
     }, &.{});
     if (hello.kind == .err) return replyError(it, &hello);
+    c.name = firstString(&hello) orelse "";
     return c;
 }
 
@@ -256,6 +260,19 @@ pub const Call = struct {
     signature: []const u8 = "",
 };
 
+/// A message to send: a method call, a reply, an error reply, or a
+/// signal. A field with an empty value is left out.
+pub const Out = struct {
+    kind: Kind = .call,
+    dest: []const u8 = "",
+    path: []const u8 = "",
+    interface: []const u8 = "",
+    member: []const u8 = "",
+    error_name: []const u8 = "",
+    reply_serial: u32 = 0,
+    signature: []const u8 = "",
+};
+
 fn field(w: *dbus.Writer, code: u8, sig: u8, s: []const u8) !void {
     try w.pad(8);
     try w.buf.append(w.a, code);
@@ -263,9 +280,9 @@ fn field(w: *dbus.Writer, code: u8, sig: u8, s: []const u8) !void {
     if (sig == 'g') try w.string(s, true) else try w.string(s, false);
 }
 
-/// Sends a method call with the values `args` of `m.signature` and
-/// gives its reply or its error reply.
-pub fn call(it: *Interp, c: *Conn, m: Call, args: []const Value) Error!Message {
+/// Sends a message with the values `args` of `m.signature`, and gives
+/// its serial number.
+pub fn send(it: *Interp, c: *Conn, m: Out, args: []const Value) Error!u32 {
     const a = it.alloc();
     var body: dbus.Writer = .{ .a = a };
     var sig = m.signature;
@@ -281,25 +298,58 @@ pub fn call(it: *Interp, c: *Conn, m: Call, args: []const Value) Error!Message {
     c.serial +%= 1;
     if (c.serial == 0) c.serial = 1;
     var w: dbus.Writer = .{ .a = a };
-    try w.buf.appendSlice(a, &.{ 'l', @backingInt(Kind.call), 0, 1 });
+    // A reply or a signal asks for no reply (flag 1).
+    const flags: u8 = if (m.kind == .call) 0 else 1;
+    try w.buf.appendSlice(a, &.{ 'l', @backingInt(m.kind), flags, 1 });
     try w.int(u32, @intCast(body.buf.items.len));
     try w.int(u32, c.serial);
     const at = w.buf.items.len;
     try w.int(u32, 0);
     const start = w.buf.items.len;
-    try field(&w, 1, 'o', m.path);
+    if (m.path.len > 0) try field(&w, 1, 'o', m.path);
     if (m.interface.len > 0) try field(&w, 2, 's', m.interface);
-    try field(&w, 3, 's', m.member);
+    if (m.member.len > 0) try field(&w, 3, 's', m.member);
+    if (m.error_name.len > 0) try field(&w, 4, 's', m.error_name);
+    if (m.reply_serial != 0) {
+        try w.pad(8);
+        try w.buf.append(a, 5);
+        try w.string("u", true);
+        try w.int(u32, m.reply_serial);
+    }
     if (m.dest.len > 0) try field(&w, 6, 's', m.dest);
     if (m.signature.len > 0) try field(&w, 8, 'g', m.signature);
     std.mem.writeInt(u32, w.buf.items[at..][0..4], @intCast(w.buf.items.len - start), .little);
     try w.pad(8);
     try w.buf.appendSlice(a, body.buf.items);
-    writeAll(c, w.buf.items) catch |e| return ioError(it, e, "the D-Bus call");
+    writeAll(c, w.buf.items) catch |e| return ioError(it, e, "the D-Bus message");
+    return c.serial;
+}
+
+/// Sends a method call with the values `args` of `m.signature` and
+/// gives its reply or its error reply.
+pub fn call(it: *Interp, c: *Conn, m: Call, args: []const Value) Error!Message {
+    const serial = try send(it, c, .{ .dest = m.dest, .path = m.path, .interface = m.interface, .member = m.member, .signature = m.signature }, args);
     while (true) {
-        const msg = read(c, a) catch |e| return ioError(it, e, "the D-Bus call");
-        if ((msg.kind == .reply or msg.kind == .err) and msg.reply_serial == c.serial) return msg;
+        const msg = read(c, it.alloc()) catch |e| return ioError(it, e, "the D-Bus call");
+        if ((msg.kind == .reply or msg.kind == .err) and msg.reply_serial == serial) return msg;
     }
+}
+
+/// Waits for the signal `interface.member` of the object `path`, up to
+/// the deadline of the connection. Other messages are dropped.
+pub fn waitSignal(it: *Interp, c: *Conn, path: []const u8, interface: []const u8, member: []const u8) Error!Message {
+    while (true) {
+        const msg = read(c, it.alloc()) catch |e| return ioError(it, e, "the wait for a D-Bus signal");
+        if (msg.kind == .signal and std.mem.eql(u8, msg.path, path) and
+            std.mem.eql(u8, msg.interface, interface) and std.mem.eql(u8, msg.member, member)) return msg;
+    }
+}
+
+/// The first string of the body of `m`, or null.
+pub fn firstString(m: *const Message) ?[]const u8 {
+    if (m.signature.len == 0 or (m.signature[0] != 's' and m.signature[0] != 'o')) return null;
+    var r: dbus.Reader = .{ .data = m.data, .pos = m.body };
+    return r.string(false) catch null;
 }
 
 /// Reads the next message of the connection.
@@ -341,6 +391,7 @@ pub fn read(c: *Conn, a: std.mem.Allocator) !Message {
                     2 => m.interface = s,
                     3 => m.member = s,
                     4 => m.error_name = s,
+                    7 => m.sender = s,
                     else => {},
                 }
             },
