@@ -136,6 +136,8 @@ proc dev::land::prune {cache limit} {
 proc dev::land::issues {wt base head} {
     set out [dict create]
     set text [exec git -C $wt log --format=%B $base..$head]
+    # "TIP #351" names a Tcl Improvement Proposal, not an issue.
+    regsub -all -nocase {\mTIPs?\s*#\d+} $text "" text
     foreach {- n} [regexp -all -inline {(?:^|[^\w/&])#(\d+)\M} $text] {
         if {![dict exists $out $n]} {dict set out $n 0}
     }
