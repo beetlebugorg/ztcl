@@ -199,6 +199,13 @@ fn cmdScreenshot(it: *Interp, args: []const Value, _: ?*interp.Cmd) Error!Value 
             i += 2;
         } else return it.fail("bad option \"{s}\": must be -interactive, -parent, or -timeout", .{o});
     }
+    return .{ .str = try portalScreenshot(it, interactive, parent, timeout) };
+}
+
+/// The path of a screenshot of the Screenshot portal. A cancel is the
+/// error `DBUS CANCELED`, another failure of the portal `DBUS FAILED`,
+/// and a bus with no portal `DBUS NOSERVICE` (`ztcl::screen`).
+pub fn portalScreenshot(it: *Interp, interactive: bool, parent: []const u8, timeout: u32) Error![]const u8 {
     if (comptime !supported) return unavailable(it);
     const a = it.alloc();
     var c = try connect(it, false, timeout);
@@ -215,7 +222,10 @@ fn cmdScreenshot(it: *Interp, args: []const Value, _: ?*interp.Cmd) Error!Value 
         .member = "Screenshot",
         .signature = "sa{sv}",
     }, &.{ .{ .str = parent }, opts });
-    if (reply.kind == .err) return bus.replyError(it, &reply);
+    if (reply.kind == .err) {
+        if (bus.noService(&reply)) return it.failCode("DBUS NOSERVICE", "the desktop has no Screenshot portal", .{});
+        return bus.replyError(it, &reply);
+    }
     // An old portal makes its own path for the request.
     const got = bus.firstString(&reply) orelse handle;
     if (!std.mem.eql(u8, got, handle)) try addMatch(it, &c, got);
@@ -230,7 +240,7 @@ fn cmdScreenshot(it: *Interp, args: []const Value, _: ?*interp.Cmd) Error!Value 
     while (k + 1 < results.len) : (k += 2) {
         if (!std.mem.eql(u8, try it.str(results[k]), "uri")) continue;
         const uri = try it.str(try unwrapVariant(it, results[k + 1]));
-        return .{ .str = try uriPath(a, uri) };
+        return uriPath(a, uri);
     }
     return it.failCode("DBUS MESSAGE", "the Response of the portal has no uri", .{});
 }

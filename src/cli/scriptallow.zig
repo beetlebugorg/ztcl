@@ -167,6 +167,7 @@ fn about(c: Capability) []const u8 {
         .defaults => "the defaults domains of --defaults-allow",
         .notify => "notifications of the system",
         .linux => "D-Bus calls to the services of the desktop and the system (Linux)",
+        .screen => "Pictures of the screen, its displays, and its windows",
         .vm => "Linux guests on the hypervisor",
         .cext => "load C packages, with the full power of your user account",
         .credential => "the credential services of --credential-allow",

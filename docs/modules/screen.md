@@ -1,0 +1,55 @@
+# Module `ztcl::screen`
+
+`ztcl::screen capture` takes a picture of the screen, of one display, or of one window, and gives the path of a PNG file, or its bytes with `-data`. `ztcl::screen displays` lists the displays.
+
+```tcl
+# The whole desktop, as a PNG file of the temp folder.
+set png [ztcl::screen capture]
+
+# The user picks the area; the script gets the bytes.
+set bytes [ztcl::screen capture -interactive -data]
+
+# The top left part of the first display.
+set id [dict get [lindex [ztcl::screen displays] 0] id]
+ztcl::screen capture -display $id -region {0 0 800 600} -file shot.png
+```
+
+The command is not a package: it exists when the embedder turns on the capability `screen` (`--allow screen` of the `ztcl` program, or `allow screen` of a project), and it is absent otherwise. A child interp has it only when its parent has it. The capability is the first gate. The consent of the system is the second: the dialog of the portal, the Screen Recording permission of macOS, or the picker of the browser.
+
+`-file PATH` goes through `file` and its root folder, so it needs the capability `file` too. With no `-file` and no `-data`, the picture of the portal is the file that the portal wrote, and another picture goes to a new file of the temp folder of the host.
+
+## Platforms
+
+| Platform | Backend | Consent | State |
+|---|---|---|---|
+| Linux, Wayland | The Screenshot portal (`org.freedesktop.portal.Screenshot`) | The dialog of the portal | Done |
+| Linux, X11 | GetImage of the X11 protocol on the socket of `$DISPLAY`, and the monitors of RandR 1.5, with no library | None | Done |
+| Windows | Windows.Graphics.Capture, with DXGI Desktop Duplication and `BitBlt` as fallbacks | None for the desktop; the picker of Windows with `-interactive` | Planned |
+| Web | `getDisplayMedia`, one frame | The picker of the browser | Planned |
+| macOS | ScreenCaptureKit, with `CGWindowListCreateImage` as the fallback | Screen Recording in System Settings | Planned |
+| Android | MediaProjection | The dialog of MediaProjection | Planned |
+| iOS | Only the screen of the app itself: iOS has no capture of the system | None | Planned |
+
+A platform with no backend gives the error `ZTCL SCREEN UNSUPPORTED`.
+
+On Linux, `capture` uses the portal on Wayland (`$WAYLAND_DISPLAY`), with `-interactive`, and when `$DISPLAY` is not set. Otherwise it speaks X11. A desktop with no portal falls back to X11. The portal takes the whole desktop, so `-display` and `-window` need X11; on Wayland, a window of Xwayland is the only kind of window that X11 sees. `displays` reads RandR of `$DISPLAY`, which Xwayland also gives.
+
+## Errors
+
+| Code | When |
+|---|---|
+| `ZTCL SCREEN DENIED` | The system or the user refuses. |
+| `ZTCL SCREEN CANCELED` | The user closes the picker of `-interactive`. |
+| `ZTCL SCREEN UNSUPPORTED` | The platform cannot do it: no display, no portal and no X11, or an option that the backend does not have. |
+| `ZTCL SCREEN TIMEOUT` | No answer within `-timeout`: 5,000 ms by default, 60,000 ms with `-interactive`. |
+| `ZTCL SCREEN NOWINDOW` | The window of `-window` is not there or not shown. |
+| `ZTCL SCREEN NODISPLAY` | `displays` does not give the id of `-display`. |
+
+`ztcl::linux::screenshot` stays, with its options and its codes `DBUS *`, under the capability `linux`.
+
+## Commands
+
+Each command links to its page in the command reference, with each option, the errors, and the examples.
+
+[//]: # (commands ztcl::screen)
+[//]: # (end commands)

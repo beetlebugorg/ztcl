@@ -11,7 +11,7 @@ command ztcl::linux::screenshot {
     description {
         Asks the portal `org.freedesktop.portal.Screenshot` of the session bus for a screenshot, on Linux. The desktop can ask the user first. The portal answers with a request object, and the command waits for the `Response` signal of that object, which has the URI of the image. The result is the path of the file of that URI.
 
-        When the user cancels, the error has the code `DBUS CANCELED`. Another failure of the portal has the code `DBUS FAILED`. On another platform the command gives the error `ztcl::linux is only on Linux` with the code `ZTCL LINUX UNAVAILABLE`.
+        When the user cancels, the error has the code `DBUS CANCELED`. Another failure of the portal has the code `DBUS FAILED`. A desktop with no Screenshot portal gives the code `DBUS NOSERVICE`. `ztcl::screen capture` is the command of each platform. On another platform the command gives the error `ztcl::linux is only on Linux` with the code `ZTCL LINUX UNAVAILABLE`.
 
         The examples of this page run with `--allow linux` and are errors of the arguments, which come before the connection, so they need no bus.
     }

@@ -225,6 +225,9 @@ test {
     _ = @import("child_tests.zig");
     _ = @import("chancompat_tests.zig");
     _ = @import("linux_tests.zig");
+    _ = @import("screen/tests.zig");
+    _ = @import("screen/png.zig");
+    _ = @import("screen/x11.zig");
     _ = @import("tls_package_tests.zig");
     _ = @import("websocket_package_tests.zig");
     _ = @import("fsroot_ro_tests.zig");
