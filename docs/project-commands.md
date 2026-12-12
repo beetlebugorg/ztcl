@@ -235,4 +235,4 @@ The module does not load in the wasm engine of ztcl.
 
 ## For a bundler
 
-The module `ztcl` of the package of ztcl has the build, so a program such as `ztk bundle` needs no `ztcl` program: `extensions.plan` gives the extensions of a project, and `extensions.build` gives the entries of the payload and the findings. The entries are the modules, `ext/NAME.wasm`, and the script `ext/load.tcl`, which loads them below `//zipfs:/app` and runs before `main`. `extensions.report` writes the findings as text or as JSON.
+The module `ztcl` of the package of ztcl has the build, so a program such as `ztk bundle` needs no `ztcl` program: `extensions.plan` gives the extensions of a project, and `extensions.build` gives the entries of the payload and the findings. The entries are the modules, `ext/NAME.wasm`, and the script `ext/load.tcl`, which runs before `main` and loads the modules from its own folder: `//zipfs:/app/ext` in the zip of a program, or the folder of a bundle with the files on disk. From a folder on disk, `ztcl::wasm package` needs the capability `file`. `extensions.report` writes the findings as text or as JSON.
