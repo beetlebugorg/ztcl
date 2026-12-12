@@ -455,6 +455,11 @@ const TokenOut = struct {
         }
     }
 
+    /// Text between braces: one token, also with a NUL byte.
+    pub fn braceText(o: *TokenOut, a: usize, b: usize) void {
+        _ = o.add(TOKEN_TEXT, a, b);
+    }
+
     pub fn backslash(o: *TokenOut, a: usize, b: usize) void {
         if (a + 1 < o.len and o.base[a + 1] == '\n' and a + 2 == o.len) o.p.incomplete = 1;
         _ = o.add(if (b - a == 1) TOKEN_TEXT else TOKEN_BS, a, b);
@@ -739,58 +744,21 @@ pub fn Tcl_ParseVar(ip: *Interp, start: [*:0]const u8, term: ?*[*]const u8) call
 
 pub fn Tcl_ParseBraces(ip: ?*Interp, start0: ?[*]const u8, len: abi.Size, p: *Parse, append: c_int, term: ?*[*]const u8) callconv(.c) c_int {
     const start: [*]const u8 = start0 orelse "";
-    var n: usize = if (len < 0) (if (start0) |s| std.mem.len(@as([*:0]const u8, @ptrCast(s))) else 0) else @intCast(len);
+    const n: usize = if (len < 0) (if (start0) |s| std.mem.len(@as([*:0]const u8, @ptrCast(s))) else 0) else @intCast(len);
     if (append == 0) initParse(ip, start, n, p);
     if (n == 0 or start0 == null) return ERROR;
-    var src = start;
     const si = p.numTokens;
-    grow(p, 1);
-    var ti = si;
-    tok(p, ti).* = .{ .type = TOKEN_TEXT, .start = src + 1, .size = 0, .numComponents = 0 };
-    var level: usize = 1;
-    while (true) {
-        while (true) {
-            src += 1;
-            n -= 1;
-            if (n == 0 or ctype(src[0]) != TYPE_NORMAL) break;
-        }
-        if (n == 0) break;
-        switch (src[0]) {
-            '{' => level += 1,
-            '}' => {
-                level -= 1;
-                if (level == 0) {
-                    if (src != tok(p, ti).start or p.numTokens == si) {
-                        tok(p, ti).size = cint(diff(src, tok(p, ti).start));
-                        p.numTokens += 1;
-                    }
-                    if (term) |t| t.* = src + 1;
-                    return OK;
-                }
-            },
-            '\\' => {
-                var length: usize = 0;
-                _ = parseBackslash(src, n, &length, null);
-                if (length > 1 and src[1] == '\n') {
-                    if (n == 2) p.incomplete = 1;
-                    tok(p, ti).size = cint(diff(src, tok(p, ti).start));
-                    if (tok(p, ti).size != 0) p.numTokens += 1;
-                    grow(p, 2);
-                    ti = p.numTokens;
-                    tok(p, ti).* = .{ .type = TOKEN_BS, .start = src, .size = cint(length), .numComponents = 0 };
-                    p.numTokens += 1;
-                    src += length - 1;
-                    n -= length - 1;
-                    ti += 1;
-                    tok(p, ti).* = .{ .type = TOKEN_TEXT, .start = src + 1, .size = 0, .numComponents = 0 };
-                } else {
-                    src += length - 1;
-                    n -= length - 1;
-                }
-            },
-            else => {},
-        }
-    }
+    var arena = std.heap.ArenaAllocator.init(std.heap.c_allocator);
+    defer arena.deinit();
+    var cp = coreParser(arena.allocator(), start, n);
+    var out: TokenOut = .{ .p = p, .base = start, .len = n };
+    if (cp.parseBracedTokens(&out)) |_| {
+        // Empty braces are one empty text token.
+        if (p.numTokens == si) _ = out.add(TOKEN_TEXT, 1, 1);
+        if (term) |t| t.* = start + cp.pos;
+        return OK;
+    } else |e| if (e == error.OutOfMemory) obj.panicText("out of memory");
+    const src = start + n;
     p.errorType = PARSE_MISSING_BRACE;
     p.term = start;
     p.incomplete = 1;
