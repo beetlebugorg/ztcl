@@ -27,13 +27,15 @@ The command is not a package: it exists when the embedder turns on the capabilit
 | Windows | GDI: `BitBlt` of the desktop or of a display, and `PrintWindow` of a window, with the monitors of `EnumDisplayMonitors` | None | Done, with no `-interactive` |
 | Windows, `-interactive` | Windows.Graphics.Capture and its picker | The picker of Windows | Planned |
 | Web | `getDisplayMedia`, one frame, with `-command`, in `ztcl-host.wasm` with `allow: ["screen"]` | The picker of the browser | Done |
-| macOS | ScreenCaptureKit, with `CGWindowListCreateImage` as the fallback | Screen Recording in System Settings | Planned |
+| macOS | ScreenCaptureKit (macOS 14 and later), with `CGDisplayCreateImage` and `CGWindowListCreateImage` as the fallback | Screen Recording in System Settings | Done, with no `-interactive` |
 | Android | MediaProjection | The dialog of MediaProjection | Planned |
 | iOS | Only the screen of the app itself: iOS has no capture of the system | None | Planned |
 
 A platform with no backend gives the error `ZTCL SCREEN UNSUPPORTED`.
 
 On Windows, `-window` takes the HWND of a window as a count, `-display` the name of a display such as `\\.\DISPLAY1`, and each size is in pixels of the device: the thread is DPI aware during the call. `displays` gives the `scale` of each display from its DPI.
+
+On macOS, `-display` takes the id of `displays`, a CGDirectDisplayID such as `1`, and `-window` takes a CGWindowID, the `kCGWindowNumber` of `CGWindowListCopyWindowInfo`. Each size is in pixels: a display of scale 2 gives a picture twice its size in points. The whole desktop puts the picture of each display at its place. The program needs the Screen Recording permission of macOS (System Settings > Privacy & Security > Screen & System Audio Recording). With no permission, `capture` gives `ZTCL SCREEN DENIED` and opens no dialog: the user turns on the permission for the program, often the terminal, and starts it again.
 
 On Linux, `capture` uses the portal on Wayland (`$WAYLAND_DISPLAY`), with `-interactive`, and when `$DISPLAY` is not set. Otherwise it speaks X11. A desktop with no portal falls back to X11. The portal takes the whole desktop, so `-display` and `-window` need X11; on Wayland, a window of Xwayland is the only kind of window that X11 sees. `displays` reads RandR of `$DISPLAY`, which Xwayland also gives.
 
