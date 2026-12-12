@@ -1,0 +1,1 @@
+- **`ztcl::device services` on Linux** (#2224): `browse` and `resolve` use the Avahi daemon over D-Bus on the system bus. A host with no Avahi daemon gives the script `{error {the Avahi daemon is not running}}`.

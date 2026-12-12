@@ -112,7 +112,7 @@ command ztcl::device {
 
             TYPE is an underscore, a name of 1 to 15 letters, digits, and hyphens, then `._tcp` or `._udp`. DOMAIN is `local.` by default, and ends with a dot. The embedder lists the types that a script may use (`--services-allow T,T` of the `ztcl` program), and the list is empty by default. So with the capability `device` alone, each type gives the error `ZTCL DEVICE DENIED`.
 
-            On macOS and iOS the services come from `dns_sd` of the system. An iOS app also needs `NSLocalNetworkUsageDescription` and each type in `NSBonjourServices` of its Info.plist; the first browse asks the user for the local network. Linux, Windows, Android, and the web have no DNS-SD yet: the error is `ZTCL DEVICE UNAVAILABLE`.
+            On macOS and iOS the services come from `dns_sd` of the system. An iOS app also needs `NSLocalNetworkUsageDescription` and each type in `NSBonjourServices` of its Info.plist; the first browse asks the user for the local network. On Linux they come from the Avahi daemon over D-Bus; with no daemon the script gets `{error {the Avahi daemon is not running}}`. Windows, Android, and the web have no DNS-SD yet: the error is `ZTCL DEVICE UNAVAILABLE`.
         }
         returns {A handle, such as `device1`.}
         see {{ztcl::device cancel} socket}

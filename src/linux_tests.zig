@@ -443,3 +443,128 @@ test "ztcl::sysinfo: the states of the systemd units from ListUnits" {
     const web = st.get("web.service").?.state;
     try t.expectEqualStrings("loaded active running", try std.mem.join(a, " ", &web));
 }
+
+/// The Avahi daemon on a private bus: a browser that sends two ItemNew
+/// and one ItemRemove after Start, and a ResolveService.
+const FakeAvahi = struct {
+    address: []const u8,
+    ready: std.atomic.Value(bool) = .init(false),
+    quit: std.atomic.Value(bool) = .init(false),
+    failed: bool = false,
+
+    fn run(f: *FakeAvahi) void {
+        f.serve() catch {
+            f.failed = true;
+            f.ready.store(true, .release);
+        };
+    }
+
+    fn serve(f: *FakeAvahi) !void {
+        var it: tcl.Interp = undefined;
+        try it.init(std.heap.page_allocator);
+        defer it.deinit();
+        var c = try bus.connect(&it, f.address, bus.deadlineIn(10_000));
+        defer c.close(it.alloc());
+        const owner = try bus.call(&it, &c, .{ .dest = "org.freedesktop.DBus", .path = "/org/freedesktop/DBus", .interface = "org.freedesktop.DBus", .member = "RequestName", .signature = "su" }, &.{ .{ .str = "org.freedesktop.Avahi" }, .{ .int = 4 } });
+        if (owner.kind == .err) return error.NoName;
+        f.ready.store(true, .release);
+        const path = "/Client1/ServiceBrowser1";
+        while (!f.quit.load(.acquire)) {
+            c.deadline = bus.deadlineIn(100);
+            const m = bus.read(&c, it.alloc()) catch |e| switch (e) {
+                error.Timeout => continue,
+                else => return e,
+            };
+            if (m.kind != .call) continue;
+            var o: bus.Out = .{ .kind = .reply, .dest = m.sender, .reply_serial = m.serial };
+            if (std.mem.eql(u8, m.member, "ServiceBrowserPrepare")) {
+                o.signature = "o";
+                _ = try bus.send(&it, &c, o, &.{.{ .str = path }});
+            } else if (std.mem.eql(u8, m.member, "Start")) {
+                _ = try bus.send(&it, &c, o, &.{});
+                const sig: bus.Out = .{ .kind = .signal, .dest = m.sender, .path = path, .interface = "org.freedesktop.Avahi.ServiceBrowser", .signature = "iisssu" };
+                var add = sig;
+                add.member = "ItemNew";
+                var rm = sig;
+                rm.member = "ItemRemove";
+                _ = try bus.send(&it, &c, add, try it.list(.{ .str = "2 0 web _http._tcp local 0" }));
+                _ = try bus.send(&it, &c, add, try it.list(.{ .str = "2 0 {Box two} _http._tcp local 0" }));
+                _ = try bus.send(&it, &c, rm, try it.list(.{ .str = "2 0 web _http._tcp local 0" }));
+            } else if (std.mem.eql(u8, m.member, "ResolveService")) {
+                o.signature = "iissssisqaayu";
+                _ = try bus.send(&it, &c, o, try it.list(.{ .str = "2 0 web _http._tcp local host.local 0 192.0.2.5 8080 {{112 61 49} {120}} 0" }));
+            }
+        }
+    }
+};
+
+/// Takes `n` answers of the queue, at most 5 seconds, as one line each.
+fn takeAnswers(q: *@import("services.zig").Queue, n: usize, got: *std.ArrayList(u8)) !void {
+    var k: usize = 0;
+    var tries: usize = 0;
+    while (k < n) : (tries += 1) {
+        if (tries > 500) return error.Timeout;
+        const e = q.take() orelse {
+            std.Io.sleep(t.io, .fromMilliseconds(10), .awake) catch {};
+            continue;
+        };
+        defer q.done(e);
+        try got.print(t.allocator, "{d} {s} {s} {s} {s} {s} {d} {d};", .{ e.handle, @tagName(e.kind), e.name, e.kind_name, e.domain, e.host, e.port, e.txt.len });
+        k += 1;
+    }
+}
+
+test "ztcl::device services on a fake Avahi daemon" {
+    if (!on) return error.SkipZigTest;
+    const daemon = "/usr/bin/dbus-daemon";
+    std.Io.Dir.cwd().access(t.io, daemon, .{}) catch return error.SkipZigTest;
+    const avahi = @import("dnssd_avahi.zig");
+    var it: tcl.Interp = undefined;
+    try it.init(t.allocator);
+    defer it.deinit();
+    try it.allow(@backingInt(cap.exec) | @backingInt(cap.channels));
+    const out = try ev(&it, "exec " ++ daemon ++ " --session --print-address --fork --print-pid");
+    var lines = std.mem.tokenizeScalar(u8, out, '\n');
+    const address = lines.next() orelse return error.SkipZigTest;
+    const pid = try std.fmt.parseInt(i32, std.mem.trim(u8, lines.next() orelse return error.SkipZigTest, " "), 10);
+    defer _ = std.os.linux.kill(pid, std.os.linux.SIG.TERM);
+    const keep = avahi.address;
+    defer avahi.address = keep;
+    avahi.address = address;
+    var q: @import("services.zig").Queue = .{};
+    defer q.deinit();
+    var got: std.ArrayList(u8) = .empty;
+    defer got.deinit(t.allocator);
+    // No daemon: the resolve ends with the reason.
+    try t.expect(avahi.resolveFn(null, &q, 1, "web", "_http._tcp", "local"));
+    try takeAnswers(&q, 1, &got);
+    avahi.stopFn(null, 1);
+    try t.expectEqualStrings("1 failed the Avahi daemon is not running    0 0;", got.items);
+    got.clearRetainingCapacity();
+    var f: FakeAvahi = .{ .address = address };
+    const th = try std.Thread.spawn(.{}, FakeAvahi.run, .{&f});
+    defer th.join();
+    defer f.quit.store(true, .release);
+    while (!f.ready.load(.acquire)) std.Thread.yield() catch {};
+    try t.expect(!f.failed);
+    try t.expect(avahi.browseFn(null, &q, 2, "_http._tcp", "local"));
+    try takeAnswers(&q, 3, &got);
+    avahi.stopFn(null, 2);
+    try t.expectEqualStrings("2 found web _http._tcp local  0 0;2 found Box two _http._tcp local  0 0;2 lost web _http._tcp local  0 0;", got.items);
+    got.clearRetainingCapacity();
+    try t.expect(avahi.resolveFn(null, &q, 3, "web", "_http._tcp", "local"));
+    try takeAnswers(&q, 1, &got);
+    avahi.stopFn(null, 3);
+    // The TXT record: 3 "p=1" 1 "x".
+    try t.expectEqualStrings("3 resolved web   host.local 8080 6;", got.items);
+    // A stop of a handle that is not there is no error.
+    avahi.stopFn(null, 99);
+}
+
+test "dnssd_avahi: the TXT record of the aay of Avahi" {
+    var it: tcl.Interp = undefined;
+    try it.init(t.allocator);
+    defer it.deinit();
+    const w = try @import("dnssd_avahi.zig").wire(&it, .{ .str = "{112 61 49} {} {120}" });
+    try t.expectEqualSlices(u8, "\x03p=1\x00\x01x", w);
+}

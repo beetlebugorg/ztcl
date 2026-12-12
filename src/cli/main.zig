@@ -254,9 +254,11 @@ fn soundOutput(it: *tcl.Interp, gpa: std.mem.Allocator) void {
     } else if (comptime tcl.alsa.loadable) {
         alsa_out = .{ .gpa = gpa };
         alsa_out.fill(&table);
-    } else if (comptime !tcl.dnssd_darwin.supported) return;
-    // DNS-SD of ztcl::device services, on macOS (#2183).
+    } else if (comptime !tcl.dnssd_darwin.supported and !tcl.dnssd_avahi.supported) return;
+    // DNS-SD of ztcl::device services: on macOS (#2183), and Avahi on
+    // Linux (#2224).
     tcl.dnssd_darwin.fill(&table);
+    tcl.dnssd_avahi.fill(&table);
     it.device_host = table;
 }
 
