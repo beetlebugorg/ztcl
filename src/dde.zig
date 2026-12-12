@@ -96,28 +96,63 @@ const Msg = extern struct {
     private: u32,
 };
 
+/// The functions of DDEML and of the messages, from user32.dll. The DLL
+/// loads at the first `start` from the folder of the system: user32.dll
+/// is no import of the program (ci/windows-imports.txt), so a program
+/// with no DDE makes no connection to the window system.
 const W = struct {
-    extern "user32" fn DdeInitializeW(inst: *u32, cb: Callback, cmd: u32, res: u32) callconv(.winapi) u32;
-    extern "user32" fn DdeUninitialize(inst: u32) callconv(.winapi) i32;
-    extern "user32" fn DdeCreateStringHandleW(inst: u32, s: [*:0]const u16, cp: i32) callconv(.winapi) HSZ;
-    extern "user32" fn DdeFreeStringHandle(inst: u32, h: HSZ) callconv(.winapi) i32;
-    extern "user32" fn DdeQueryStringW(inst: u32, h: HSZ, s: ?[*]u16, max: u32, cp: i32) callconv(.winapi) u32;
-    extern "user32" fn DdeNameService(inst: u32, h1: HSZ, h2: HSZ, cmd: u32) callconv(.winapi) HDDEDATA;
-    extern "user32" fn DdeConnect(inst: u32, svc: HSZ, topic: HSZ, cc: ?*ConvContext) callconv(.winapi) HCONV;
-    extern "user32" fn DdeDisconnect(c: HCONV) callconv(.winapi) i32;
-    extern "user32" fn DdeConnectList(inst: u32, svc: HSZ, topic: HSZ, list: HCONVLIST, cc: ?*ConvContext) callconv(.winapi) HCONVLIST;
-    extern "user32" fn DdeQueryNextServer(list: HCONVLIST, prev: HCONV) callconv(.winapi) HCONV;
-    extern "user32" fn DdeDisconnectList(list: HCONVLIST) callconv(.winapi) i32;
-    extern "user32" fn DdeQueryConvInfo(c: HCONV, id: u32, info: *ConvInfo) callconv(.winapi) u32;
-    extern "user32" fn DdeClientTransaction(data: ?[*]const u8, len: u32, c: HCONV, item: HSZ, fmt: u32, kind: u32, timeout: u32, result: ?*u32) callconv(.winapi) HDDEDATA;
-    extern "user32" fn DdeCreateDataHandle(inst: u32, src: ?[*]const u8, len: u32, off: u32, item: HSZ, fmt: u32, cmd: u32) callconv(.winapi) HDDEDATA;
-    extern "user32" fn DdeGetData(h: HDDEDATA, dst: ?[*]u8, max: u32, off: u32) callconv(.winapi) u32;
-    extern "user32" fn DdeFreeDataHandle(h: HDDEDATA) callconv(.winapi) i32;
-    extern "user32" fn DdeGetLastError(inst: u32) callconv(.winapi) u32;
-    extern "user32" fn PeekMessageW(m: *Msg, hwnd: ?*anyopaque, lo: u32, hi: u32, remove: u32) callconv(.winapi) i32;
-    extern "user32" fn TranslateMessage(m: *const Msg) callconv(.winapi) i32;
-    extern "user32" fn DispatchMessageW(m: *const Msg) callconv(.winapi) isize;
+    var DdeInitializeW: *const fn (inst: *u32, cb: Callback, cmd: u32, res: u32) callconv(.winapi) u32 = undefined;
+    var DdeUninitialize: *const fn (inst: u32) callconv(.winapi) i32 = undefined;
+    var DdeCreateStringHandleW: *const fn (inst: u32, s: [*:0]const u16, cp: i32) callconv(.winapi) HSZ = undefined;
+    var DdeFreeStringHandle: *const fn (inst: u32, h: HSZ) callconv(.winapi) i32 = undefined;
+    var DdeQueryStringW: *const fn (inst: u32, h: HSZ, s: ?[*]u16, max: u32, cp: i32) callconv(.winapi) u32 = undefined;
+    var DdeNameService: *const fn (inst: u32, h1: HSZ, h2: HSZ, cmd: u32) callconv(.winapi) HDDEDATA = undefined;
+    var DdeConnect: *const fn (inst: u32, svc: HSZ, topic: HSZ, cc: ?*ConvContext) callconv(.winapi) HCONV = undefined;
+    var DdeDisconnect: *const fn (c: HCONV) callconv(.winapi) i32 = undefined;
+    var DdeConnectList: *const fn (inst: u32, svc: HSZ, topic: HSZ, list: HCONVLIST, cc: ?*ConvContext) callconv(.winapi) HCONVLIST = undefined;
+    var DdeQueryNextServer: *const fn (list: HCONVLIST, prev: HCONV) callconv(.winapi) HCONV = undefined;
+    var DdeDisconnectList: *const fn (list: HCONVLIST) callconv(.winapi) i32 = undefined;
+    var DdeQueryConvInfo: *const fn (c: HCONV, id: u32, info: *ConvInfo) callconv(.winapi) u32 = undefined;
+    var DdeClientTransaction: *const fn (data: ?[*]const u8, len: u32, c: HCONV, item: HSZ, fmt: u32, kind: u32, timeout: u32, result: ?*u32) callconv(.winapi) HDDEDATA = undefined;
+    var DdeCreateDataHandle: *const fn (inst: u32, src: ?[*]const u8, len: u32, off: u32, item: HSZ, fmt: u32, cmd: u32) callconv(.winapi) HDDEDATA = undefined;
+    var DdeGetData: *const fn (h: HDDEDATA, dst: ?[*]u8, max: u32, off: u32) callconv(.winapi) u32 = undefined;
+    var DdeFreeDataHandle: *const fn (h: HDDEDATA) callconv(.winapi) i32 = undefined;
+    var DdeGetLastError: *const fn (inst: u32) callconv(.winapi) u32 = undefined;
+    var PeekMessageW: *const fn (m: *Msg, hwnd: ?*anyopaque, lo: u32, hi: u32, remove: u32) callconv(.winapi) i32 = undefined;
+    var TranslateMessage: *const fn (m: *const Msg) callconv(.winapi) i32 = undefined;
+    var DispatchMessageW: *const fn (m: *const Msg) callconv(.winapi) isize = undefined;
     extern "kernel32" fn GetCurrentThreadId() callconv(.winapi) u32;
+    extern "kernel32" fn LoadLibraryExW(name: [*:0]const u16, file: ?*anyopaque, flags: u32) callconv(.winapi) ?*anyopaque;
+    extern "kernel32" fn GetProcAddress(lib: *anyopaque, name: [*:0]const u8) callconv(.winapi) ?*const anyopaque;
+
+    const names = [_][:0]const u8{ "DdeInitializeW", "DdeUninitialize", "DdeCreateStringHandleW", "DdeFreeStringHandle", "DdeQueryStringW", "DdeNameService", "DdeConnect", "DdeDisconnect", "DdeConnectList", "DdeQueryNextServer", "DdeDisconnectList", "DdeQueryConvInfo", "DdeClientTransaction", "DdeCreateDataHandle", "DdeGetData", "DdeFreeDataHandle", "DdeGetLastError", "PeekMessageW", "TranslateMessage", "DispatchMessageW" };
+
+    /// 0 before the load, 1 while one thread loads, 2 loaded, 3 failed.
+    var state = std.atomic.Value(u8).init(0);
+
+    /// Loads user32.dll and its functions, once. False when one is
+    /// missing.
+    fn load() bool {
+        while (true) {
+            switch (state.load(.acquire)) {
+                2 => return true,
+                3 => return false,
+                1 => std.atomic.spinLoopHint(),
+                else => if (state.cmpxchgWeak(0, 1, .acquire, .monotonic) == null) {
+                    const ok = loadAll();
+                    state.store(if (ok) 2 else 3, .release);
+                    return ok;
+                },
+            }
+        }
+    }
+
+    fn loadAll() bool {
+        // LOAD_LIBRARY_SEARCH_SYSTEM32
+        const lib = LoadLibraryExW(std.unicode.utf8ToUtf16LeStringLiteral("user32.dll"), null, 0x800) orelse return false;
+        inline for (names) |n| @field(W, n) = @ptrCast(@alignCast(GetProcAddress(lib, n) orelse return false));
+        return true;
+    }
 };
 
 const cp_unicode: i32 = 1200;
@@ -220,6 +255,7 @@ fn eqlName(a: []const u8, b: []const u8) bool {
 /// Starts DDE on this thread.
 fn start(it: *Interp) Error!void {
     if (inst != 0) return;
+    if (!W.load()) return it.failCode("TCL DDE INIT", "unable to initialize DDE", .{});
     var id: u32 = 0;
     if (W.DdeInitializeW(&id, callback, init_flags, 0) != 0) return it.failCode("TCL DDE INIT", "unable to initialize DDE", .{});
     inst = id;
