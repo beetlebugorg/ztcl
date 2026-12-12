@@ -94,6 +94,9 @@ proc dev::check::records {name log r} {
     if {![file exists $log]} {return $r}
     set f [open $log r]
     fconfigure $f -translation binary -encoding utf-8
+    # A check can print bytes that are not UTF-8, and a read can start in
+    # the middle of a character: a strict read of Tcl 9 fails on them.
+    catch {fconfigure $f -profile replace}
     seek $f [dict get $r offset]
     set text [dict get $r part][read $f]
     dict set r offset [tell $f]
