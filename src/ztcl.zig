@@ -239,6 +239,8 @@ test {
     _ = @import("tests.zig");
     _ = @import("testhost.zig");
     _ = @import("caps.zig");
+    _ = @import("tclcommand.zig");
+    _ = @import("scalar.zig");
     if ((@hasDecl(@import("build_options"), "cext") and @import("build_options").cext)) {
         _ = @import("cext/cext.zig");
         _ = @import("cext/api.zig");

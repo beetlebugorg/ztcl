@@ -218,6 +218,20 @@ The cost, at the level 9.1, measured on the shared host with a new local cache f
 - The size of `libtcl9.1.so` (ReleaseFast) went from 68,425,736 to 68,418,728 bytes: -0.01%.
 - A Debug build with `-Dcext=true` took 66 s before (load 12.3) and 96 s after (load 13.5). The ReleaseFast build of `libztcl` took 819 s before (load 13.2) and 1,150 s after (load 18.2). The load of the other builds on the host changes the time more than the change does, so these times give no clean measure.
 
+### The result of step 10
+
+`src/tclcommand.zig` has the first form of `tclCommand(entry)` (ztcl#2301). It reads the parameters of the core function and parses the words of the command with the core rules:
+
+- `*Interp` first gives the interp. `Value` is the word, and `[]const u8` is its text.
+- An integer type takes an integer word. A value outside the type gives the error "integer value too large to represent".
+- `f64` takes a floating-point word, and `bool` takes a boolean word, as `Tcl_GetBooleanFromObj` reads it.
+- An enum takes a name of the enum or a unique prefix of one, with the message of `Tcl_GetIndexFromObj`. The rule of the prefix is `scalar.pick`, and the list of the message is `scalar.appendNames`.
+- A struct as the last parameter takes `-name value` pairs, one for each `?T` field.
+
+The `args` of the model entry name the words of the usage message, and `tcl` gives the words of the command. The result converts back: void, `Value`, text, a slice of text as a list, an integer, `f64`, `bool`, and an enum as its name. An error goes through the `errors` function of the entry, or else it must be an error of the interp.
+
+`ztcl::speech families` and `ztcl::speech::_digest` are the first commands from typed functions. The other commands of `ztcl::speech` are commands of a handle, and they need a parameter of a handle type. The adapter cannot yet do these: a callback, a handle of a command such as a model, and a variable count of words.
+
 ### Worked example 2: `pack` in ztk with no Tcl words
 
 Today `ztk_pack` builds the words `pack configure PATH -side left ...`, and `pack.command` (ztk `src/pack.zig:305`) parses them again.
