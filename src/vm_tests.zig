@@ -273,3 +273,87 @@ test "vm: the image releases, the highest version first" {
     try std.testing.expectEqual(@as(usize, 0), (try @import("microvm.zig").imageTags(arena.allocator(), "[]")).len);
     try std.testing.expectError(error.NotList, @import("microvm.zig").imageTags(arena.allocator(), "{}"));
 }
+
+/// A mirror of the vendor for `ztcl::vm program fetch`: the signed
+/// manifest of 2.1.333 of the fixtures at each version, and 4 bytes for
+/// the program. Mode 1 changes one byte of the manifest.
+const ProgramMirror = struct {
+    mode: u8 = 0,
+    urls: u8 = 0,
+    fn fetch(ctx: ?*anyopaque, url: []const u8, fd: i32, max: u64) tcl.microvm.FetchError!void {
+        const m: *ProgramMirror = @ptrCast(@alignCast(ctx.?));
+        m.urls += 1;
+        if (!std.mem.startsWith(u8, url, "https://downloads.claude.ai/claude-code-releases/")) return error.Status;
+        var manifest: [@embedFile("vm/testdata/claude-code-2.1.333.json").len]u8 = @embedFile("vm/testdata/claude-code-2.1.333.json").*;
+        if (m.mode == 1) manifest[20] ^= 1;
+        const data: []const u8 = if (std.mem.endsWith(u8, url, "/manifest.json"))
+            &manifest
+        else if (std.mem.endsWith(u8, url, "/manifest.json.sig"))
+            @embedFile("vm/testdata/claude-code-2.1.333.json.sig")
+        else if (std.mem.endsWith(u8, url, "-musl/claude"))
+            "test"
+        else
+            return error.Status;
+        if (data.len > max) return error.TooLarge;
+        switch (@import("sys.zig").write(fd, data)) {
+            .n => |n| if (n != data.len) return error.Io,
+            else => return error.Io,
+        }
+    }
+};
+
+test "ztcl::vm program: the checks of fetch and path, with no network" {
+    if (comptime !@import("vmstore.zig").supported) return error.SkipZigTest;
+    const a = std.testing.allocator;
+    var tmp = std.testing.tmpDir(.{});
+    defer tmp.cleanup();
+    const store = try std.fmt.allocPrint(a, ".zig-cache/tmp/{s}/store", .{tmp.sub_path});
+    defer a.free(store);
+    var it: tcl.Interp = undefined;
+    try it.init(a);
+    defer it.deinit();
+    try it.allow(@backingInt(tcl.interp.Capability.vm));
+    it.vm_host.image_store = store;
+    var mirror: ProgramMirror = .{};
+    it.vm_host.fetch = ProgramMirror.fetch;
+    it.vm_host.fetch_ctx = &mirror;
+    const code = struct {
+        fn f(x: *tcl.Interp, s: []const u8) ![]const u8 {
+            const script = try std.fmt.allocPrint(std.testing.allocator, "catch {{{s}}}; join [lrange $::errorCode 0 3] {{ }}", .{s});
+            defer std.testing.allocator.free(script);
+            return x.str(try x.eval(script));
+        }
+    }.f;
+    // A fetch needs socket; path does not.
+    try std.testing.expectEqualStrings("ZTCL VM NONET", try code(&it, "ztcl::vm program fetch claude-code"));
+    try std.testing.expectEqualStrings("ZTCL VM PROGRAM MISSING", try code(&it, "ztcl::vm program path claude-code"));
+    try std.testing.expectEqual(@as(u8, 0), mirror.urls);
+    try it.allow(@backingInt(tcl.interp.Capability.vm) | @backingInt(tcl.interp.Capability.socket));
+    // The arguments.
+    try std.testing.expectEqualStrings("ZTCL VM PROGRAM NAME", try code(&it, "ztcl::vm program fetch other"));
+    try std.testing.expectEqualStrings("ZTCL VM PROGRAM VERSION", try code(&it, "ztcl::vm program fetch claude-code -version ../1"));
+    try std.testing.expectEqualStrings("ZTCL VM PROGRAM ARCH", try code(&it, "ztcl::vm program fetch claude-code -arch riscv64"));
+    try std.testing.expectEqualStrings("TCL LOOKUP INDEX OPTION", try code(&it, "ztcl::vm program fetch claude-code -size 1"));
+    try std.testing.expectEqualStrings("TCL LOOKUP SUBCOMMAND", try code(&it, "ztcl::vm program get claude-code"));
+    try std.testing.expectEqualStrings("TCL WRONGARGS", try code(&it, "ztcl::vm program fetch"));
+    try std.testing.expectEqual(@as(u8, 0), mirror.urls);
+    // The manifest is signed, and has the build; the 4 bytes of the
+    // program are not the bytes of its entry.
+    try std.testing.expectEqualStrings("ZTCL VM PROGRAM HASH", try code(&it, "ztcl::vm program fetch claude-code -arch x86_64"));
+    try std.testing.expectEqual(@as(u8, 3), mirror.urls);
+    try std.testing.expectEqualStrings("ZTCL VM PROGRAM HASH", try code(&it, "ztcl::vm program fetch claude-code -arch arm64"));
+    // The signed manifest of 2.1.333 at the path of another version is
+    // a rollback.
+    try std.testing.expectEqualStrings("ZTCL VM PROGRAM VERSION", try code(&it, "ztcl::vm program fetch claude-code -version 2.1.334"));
+    // A changed manifest fails its signature, and no program comes.
+    mirror.mode = 1;
+    mirror.urls = 0;
+    try std.testing.expectEqualStrings("ZTCL VM PROGRAM SIGNATURE", try code(&it, "ztcl::vm program fetch claude-code"));
+    try std.testing.expectEqual(@as(u8, 2), mirror.urls);
+    // No failed fetch left a program, or a folder in tmp/ of the store.
+    try std.testing.expectEqualStrings("ZTCL VM PROGRAM MISSING", try code(&it, "ztcl::vm program path claude-code -arch x86_64"));
+    var tmpdir = try tmp.dir.openDir(std.testing.io, "store/tmp", .{ .iterate = true });
+    defer tmpdir.close(std.testing.io);
+    var walk = tmpdir.iterate();
+    try std.testing.expect(try walk.next(std.testing.io) == null);
+}
