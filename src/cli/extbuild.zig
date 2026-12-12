@@ -438,6 +438,38 @@ fn findFn(a: Allocator, srcs: []const Source, name: []const u8) !?struct { file:
     return null;
 }
 
+/// The folders of the rustup of Homebrew. Homebrew installs rustup
+/// keg-only, so these folders are not on PATH, and the cargo of the
+/// formula `rust` comes first. That cargo has no targets of rustup.
+const rustup_kegs = [_][]const u8{ "/opt/homebrew/opt/rustup/bin", "/usr/local/opt/rustup/bin" };
+
+/// The finding of a Rust with no standard library of `triple`. On macOS
+/// with a keg of rustup, the fix puts the folder of the keg first on PATH.
+fn noTargetDiag(io: Io, a: Allocator, file: []const u8, triple: []const u8) !Diag {
+    var keg: ?[]const u8 = null;
+    if (comptime builtin.os.tag == .macos) for (rustup_kegs) |k| {
+        const cargo_path = try std.fs.path.join(a, &.{ k, "cargo" });
+        if (Io.Dir.cwd().access(io, cargo_path, .{})) |_| {
+            keg = k;
+            break;
+        } else |_| {}
+    };
+    return noTargetFor(a, file, triple, keg);
+}
+
+fn noTargetFor(a: Allocator, file: []const u8, triple: []const u8, keg: ?[]const u8) !Diag {
+    const message = try std.fmt.allocPrint(a, "Rust has no standard library of {s}", .{triple});
+    const add = try std.fmt.allocPrint(a, "rustup target add {s}", .{triple});
+    if (keg) |k| return .{
+        .code = "no-target",
+        .file = file,
+        .message = message,
+        .hint = "the cargo of rustup is not first on PATH: put its folder first, then add the target",
+        .fix = try std.fmt.allocPrint(a, "export PATH=\"{s}:$PATH\"\n{s}", .{ k, add }),
+    };
+    return .{ .code = "no-target", .file = file, .message = message, .hint = "add the target to Rust", .fix = add };
+}
+
 /// The `signature` finding of a failed cargo, or null.
 fn signatureDiag(a: Allocator, e: Ext, stderr: []const u8) !?Diag {
     if (std.mem.indexOf(u8, stderr, "commands!") == null and std.mem.indexOf(u8, stderr, "ztcl::register") == null) return null;
@@ -536,7 +568,7 @@ fn cargo(io: Io, a: Allocator, dir: Io.Dir, e: Ext, env: *const std.process.Envi
         if (try signatureDiag(a, e, r.stderr)) |d| {
             try diags.append(a, d);
         } else if (std.mem.indexOf(u8, r.stderr, "wasm32-wasip1") != null and std.mem.indexOf(u8, r.stderr, "may not be installed") != null) {
-            try diags.append(a, .{ .code = "no-target", .file = manifest, .message = "Rust has no standard library of wasm32-wasip1", .hint = "add the target to Rust", .fix = "rustup target add wasm32-wasip1" });
+            try diags.append(a, try noTargetDiag(io, a, manifest, "wasm32-wasip1"));
         } else {
             const t = if (r.stderr.len > 4000) r.stderr[r.stderr.len - 4000 ..] else r.stderr;
             try diags.append(a, .{ .code = "compile", .file = manifest, .message = try std.fmt.allocPrint(a, "cargo failed:\n{s}", .{t}) });
@@ -1123,7 +1155,7 @@ fn link(io: Io, a: Allocator, dir: Io.Dir, natives: []const Ext, opts: Opts, env
             return null;
         };
         if (std.mem.indexOf(u8, r.stderr, triple) != null and std.mem.indexOf(u8, r.stderr, "may not be installed") != null) {
-            try diags.append(a, .{ .code = "no-target", .file = natives[0].path, .message = try std.fmt.allocPrint(a, "Rust has no standard library of {s}", .{triple}), .hint = "add the target to Rust", .fix = try std.fmt.allocPrint(a, "rustup target add {s}", .{triple}) });
+            try diags.append(a, try noTargetDiag(io, a, natives[0].path, triple));
         } else {
             const t = if (r.stderr.len > 4000) r.stderr[r.stderr.len - 4000 ..] else r.stderr;
             try diags.append(a, .{ .code = "compile", .file = natives[0].path, .message = try std.fmt.allocPrint(a, "cargo failed:\n{s}", .{t}) });
@@ -1495,4 +1527,15 @@ test "a child of the current folder inherits it" {
     var tmp = testing.tmpDir(.{});
     defer tmp.cleanup();
     try testing.expect(childCwd(tmp.dir) == .dir);
+}
+
+test "the no-target fix puts the keg of rustup first on PATH" {
+    var arena = std.heap.ArenaAllocator.init(testing.allocator);
+    defer arena.deinit();
+    const a = arena.allocator();
+    const plain = try noTargetFor(a, "rust/Cargo.toml", "wasm32-wasip1", null);
+    try testing.expectEqualStrings("rustup target add wasm32-wasip1", plain.fix);
+    const keg = try noTargetFor(a, "rust/Cargo.toml", "wasm32-wasip1", "/opt/homebrew/opt/rustup/bin");
+    try testing.expectEqualStrings("export PATH=\"/opt/homebrew/opt/rustup/bin:$PATH\"\nrustup target add wasm32-wasip1", keg.fix);
+    try testing.expectEqualStrings("no-target", keg.code);
 }
