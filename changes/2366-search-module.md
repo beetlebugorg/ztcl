@@ -1,0 +1,1 @@
+- **`ztcl::search`, a full-text index in one byte string** (#2366): `index` builds a segment from a list of titles and texts, `query` gives the documents of the words of a text, ranked by BM25, and `info` gives the counts. The same documents give the same bytes on each host, and each read of a segment is checked.

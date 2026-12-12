@@ -1457,6 +1457,8 @@ const all_modules = [_]Mod{
     // Speech to text (docs/modules/speech.md): native code only.
     .{ .name = "speech", .std = true, .needs = &.{"tensor"} },
     .{ .name = "template", .std = true },
+    // Full-text search in one byte string (ztcl#2366).
+    .{ .name = "search", .std = true },
     // SQLite (ztcl#1218): the amalgamation, compiled with no C library.
     // Off by default, and never in the WebAssembly builds.
     .{ .name = "sqlite", .std = false },

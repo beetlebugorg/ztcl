@@ -11,6 +11,7 @@ The `ztcl::` modules are built into ztcl. A module loads with `package require`,
 | [`ztcl::text`](text.md) | Cuts text into grapheme clusters, words, and sentences (Unicode 18), and gives its display width. | none | each target, and WebAssembly |
 | [`sqlite3`](sqlite.md) | Opens SQLite databases and runs SQL, with the Tcl binding of SQLite. | `sqlite` (a file also needs `file`) | each native target, in a build with `-Dmod-sqlite=true` |
 | [`ztcl::markdown`](markdown.md) | Reads Markdown (CommonMark 0.31.2 and GFM) and gives its HTML, its events with their ranges in the source, or its tree. | none | each target, and WebAssembly |
+| [`ztcl::search`](search.md) | Builds a full-text index of documents as one byte string, and finds the documents of a query, ranked by BM25. | none | each target, and WebAssembly |
 | [`ztcl::html`](html.md) | Parses HTML as a browser does (the HTML Living Standard) and gives its tree, its HTML, its text, its elements of some names, or its parse errors. | none | each target, and WebAssembly |
 | [`ztcl::tensor`](tensor.md) | Typed tensors of f32, f64, or i32 with broadcast arithmetic, matmul, reductions, and softmax, bit-exact in each build. | none (`read` needs `channels`) | each target, WebAssembly too |
 | [`ztcl::speech`](speech.md) | Loads a speech-to-text model (Cohere Transcribe 2 or Whisper) and gives the text of a WAV file or of samples, with native code on the CPU. | none (`load` and a file need `file`; `fetch` needs `socket`) | each native target |

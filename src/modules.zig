@@ -49,6 +49,7 @@ pub const table: []const Module = blk: {
     if (options.mod_probe) list = list ++ @import("probe.zig").modules;
     if (options.mod_disasm) list = list ++ @import("disasm.zig").modules;
     if (options.mod_text) list = list ++ @import("text/cmd.zig").modules;
+    if (options.mod_search) list = list ++ @import("search/cmd.zig").modules;
     // The crypto commands are for native builds: a page has the Web
     // Crypto API, so they stay out of the wasm builds and their size.
     if (options.mod_crypto and !@import("builtin").cpu.arch.isWasm()) list = list ++ @import("crypto/cmd.zig").modules;
