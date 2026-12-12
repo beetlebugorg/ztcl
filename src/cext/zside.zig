@@ -416,6 +416,94 @@ fn spaceArg(it: *Interp, args: []const Value) Error![]const u8 {
     return try spaceOf(it, args[0]) orelse it.ns;
 }
 
+/// Calls the native command `name` of the interp with the words `args`,
+/// with no script. The interp has the command only with its capability.
+fn callNative(it: *Interp, comptime name: []const u8, args: []const Value) Error!Value {
+    try needCommand(it, name, true);
+    const c = it.findCommand(name).?;
+    if (c.impl != .native) return it.fail("\"{s}\" is not a command of ztcl", .{name});
+    const argv = try it.alloc().alloc(Value, args.len + 1);
+    argv[0] = .{ .str = name };
+    @memcpy(argv[1..], args);
+    return c.impl.native(it, argv, null);
+}
+
+/// The typed channel functions of the core, or `NoChan` in a build with
+/// no channels, such as the WebAssembly library.
+fn chanMod() type {
+    return if (@import("../sys.zig").channels) @import("../chan.zig") else NoChan;
+}
+
+/// The channel functions of a build with no channels: each one calls
+/// the native command of the interp with the words of the command, as
+/// `puts` to stdout of the embedder.
+const NoChan = struct {
+    fn str(s: []const u8) Value {
+        return .{ .str = s };
+    }
+    fn slotRead(it: *Interp, name: []const u8, n: ?i64) Error!Value {
+        if (n) |k| return callNative(it, "read", &.{ str(name), .{ .int = k } });
+        return callNative(it, "read", &.{str(name)});
+    }
+    fn slotWrite(it: *Interp, name: []const u8, text: []const u8) Error!void {
+        _ = try callNative(it, "puts", &.{ str("-nonewline"), str(name), str(text) });
+    }
+    fn slotClose(it: *Interp, name: []const u8) Error!void {
+        _ = try callNative(it, "close", &.{str(name)});
+    }
+    fn slotGets(it: *Interp, name: []const u8) Error!Value {
+        const line = try callNative(it, "gets", &.{str(name)});
+        const eof = try it.int(try callNative(it, "eof", &.{str(name)}));
+        const t = try it.str(line);
+        return value.newList(it.alloc(), &.{ .{ .int = if (t.len == 0 and eof != 0) -1 else @intCast(@import("../cmds.zig").charCount(t)) }, line });
+    }
+    fn slotFlush(it: *Interp, name: []const u8) Error!void {
+        _ = try callNative(it, "flush", &.{str(name)});
+    }
+    fn slotSeek(it: *Interp, name: []const u8, offset: i64, whence: []const u8) Error!void {
+        _ = try callNative(it, "seek", &.{ str(name), .{ .int = offset }, str(whence) });
+    }
+    fn slotTell(it: *Interp, name: []const u8) Error!Value {
+        return callNative(it, "tell", &.{str(name)});
+    }
+    fn slotEof(it: *Interp, name: []const u8) Error!Value {
+        return callNative(it, "eof", &.{str(name)});
+    }
+    fn slotBlocked(it: *Interp, name: []const u8) Error!Value {
+        return callNative(it, "fblocked", &.{str(name)});
+    }
+    fn slotPending(it: *Interp, dir: []const u8, name: []const u8) Error!Value {
+        return callNative(it, "chan", &.{ str("pending"), str(dir), str(name) });
+    }
+    fn slotConfigure(it: *Interp, name: []const u8, words: []const Value) Error!Value {
+        const argv = try it.alloc().alloc(Value, words.len + 1);
+        argv[0] = str(name);
+        @memcpy(argv[1..], words);
+        return callNative(it, "fconfigure", argv);
+    }
+    fn slotState(it: *Interp, name: []const u8) Error!Value {
+        _ = slotConfigure(it, name, &.{str("-blocking")}) catch |e| {
+            if (e == error.OutOfMemory or it.uncatchable()) return e;
+            return value.newList(it.alloc(), &.{ .{ .int = 1 }, .{ .int = -1 }, .{ .int = -1 } });
+        };
+        return value.newList(it.alloc(), &.{ .{ .int = 0 }, try slotPending(it, "input", name), try slotPending(it, "output", name) });
+    }
+    fn channelNames(it: *Interp, pat: ?[]const u8) Error!Value {
+        return callNative(it, "chan", &.{ str("names"), str(pat orelse "*") });
+    }
+    fn slotPipe(it: *Interp) Error!Value {
+        return callNative(it, "chan", &.{str("pipe")});
+    }
+};
+
+/// Fails as an eval of the command `name` would when the interp has no
+/// such command, such as an interp with no channels. `ok` is false for
+/// a call with too few arguments.
+fn needCommand(it: *Interp, comptime name: []const u8, ok: bool) Error!void {
+    if (!ok) return it.fail("the operation needs a channel name", .{});
+    if (it.findCommand(name) == null) return it.failWords(&.{ "TCL", "LOOKUP", "COMMAND", name }, "invalid command name \"{s}\"", .{name});
+}
+
 /// The options of the `TCL_REG_*` bits of `flags`. The bits of the
 /// syntax are a prefix of the pattern.
 fn reOptions(it: *Interp, flags: Value) Error!@import("../regex.zig").Options {
@@ -631,6 +719,74 @@ pub const ops = struct {
     pub fn ens_set(it: *Interp, args: [3]Value, comptime _: type) Error!Value {
         try @import("../ns.zig").ensembleSet(it, try it.str(args[0]), try it.str(args[1]), args[2]);
         return Value.empty;
+    }
+    pub fn chan_read(it: *Interp, args: []const Value, comptime _: type) Error!Value {
+        try needCommand(it, "read", args.len >= 1);
+        return chanMod().slotRead(it, try it.str(args[0]), if (args.len > 1) try it.int(args[1]) else null);
+    }
+    pub fn chan_write(it: *Interp, args: [2]Value, comptime _: type) Error!Value {
+        try needCommand(it, "puts", true);
+        try chanMod().slotWrite(it, try it.str(args[0]), try it.str(args[1]));
+        return Value.empty;
+    }
+    pub fn chan_close(it: *Interp, args: [1]Value, comptime _: type) Error!Value {
+        try needCommand(it, "close", true);
+        try chanMod().slotClose(it, try it.str(args[0]));
+        return Value.empty;
+    }
+    pub fn chan_gets(it: *Interp, args: [1]Value, comptime _: type) Error!Value {
+        try needCommand(it, "gets", true);
+        return chanMod().slotGets(it, try it.str(args[0]));
+    }
+    pub fn chan_flush(it: *Interp, args: [1]Value, comptime _: type) Error!Value {
+        // A library with no `flush` writes each `puts` at once.
+        if (it.findCommand("flush") == null) return Value.empty;
+        try chanMod().slotFlush(it, try it.str(args[0]));
+        return Value.empty;
+    }
+    pub fn chan_seek(it: *Interp, args: [3]Value, comptime _: type) Error!Value {
+        try needCommand(it, "seek", true);
+        try chanMod().slotSeek(it, try it.str(args[0]), try it.int(args[1]), try it.str(args[2]));
+        return Value.empty;
+    }
+    pub fn chan_tell(it: *Interp, args: [1]Value, comptime _: type) Error!Value {
+        try needCommand(it, "tell", true);
+        return chanMod().slotTell(it, try it.str(args[0]));
+    }
+    pub fn chan_eof(it: *Interp, args: [1]Value, comptime _: type) Error!Value {
+        try needCommand(it, "eof", true);
+        return chanMod().slotEof(it, try it.str(args[0]));
+    }
+    pub fn chan_blocked(it: *Interp, args: [1]Value, comptime _: type) Error!Value {
+        try needCommand(it, "fblocked", true);
+        return chanMod().slotBlocked(it, try it.str(args[0]));
+    }
+    pub fn chan_pending(it: *Interp, args: [2]Value, comptime _: type) Error!Value {
+        try needCommand(it, "chan", true);
+        return chanMod().slotPending(it, try it.str(args[0]), try it.str(args[1]));
+    }
+    pub fn chan_configure(it: *Interp, args: []const Value, comptime _: type) Error!Value {
+        try needCommand(it, "fconfigure", args.len >= 1);
+        return chanMod().slotConfigure(it, try it.str(args[0]), args[1..]);
+    }
+    pub fn chan_state(it: *Interp, args: [1]Value, comptime _: type) Error!Value {
+        try needCommand(it, "fconfigure", true);
+        try needCommand(it, "chan", true);
+        return chanMod().slotState(it, try it.str(args[0]));
+    }
+    pub fn chan_names(it: *Interp, args: []const Value, comptime _: type) Error!Value {
+        try needCommand(it, "chan", true);
+        return chanMod().channelNames(it, if (args.len > 0) try it.str(args[0]) else null);
+    }
+    pub fn chan_pipe(it: *Interp, _: [0]Value, comptime _: type) Error!Value {
+        try needCommand(it, "chan", true);
+        return chanMod().slotPipe(it);
+    }
+    pub fn chan_open(it: *Interp, args: []const Value, comptime _: type) Error!Value {
+        return callNative(it, "open", args);
+    }
+    pub fn chan_socket(it: *Interp, args: []const Value, comptime _: type) Error!Value {
+        return callNative(it, "socket", args);
     }
     pub fn var_upvar(it: *Interp, args: [3]Value, comptime _: type) Error!Value {
         const cmds = @import("../cmds.zig");

@@ -177,6 +177,39 @@ pub const Op = enum(u32) {
     ens_get = 35,
     /// {name option value}: sets an option of the ensemble `name`.
     ens_set = 36,
+    /// {name ?n?}: `read` of the channel `name` of ztcl
+    /// (`chan.slotRead`), all the data with no `n`.
+    chan_read = 37,
+    /// {name text}: `puts -nonewline`.
+    chan_write = 38,
+    /// {name}
+    chan_close = 39,
+    /// {name}: the list {count line} of `gets`.
+    chan_gets = 40,
+    /// {name}: `flush`, or nothing when the interp has no `flush`.
+    chan_flush = 41,
+    /// {name offset whence}
+    chan_seek = 42,
+    /// {name}
+    chan_tell = 43,
+    /// {name}
+    chan_eof = 44,
+    /// {name}: `fblocked`.
+    chan_blocked = 45,
+    /// {input|output name}: `chan pending`.
+    chan_pending = 46,
+    /// {name ?option? ?value ...?}: `fconfigure`.
+    chan_configure = 47,
+    /// {name}: the list {failed input output} (`chan.slotState`).
+    chan_state = 48,
+    /// {?pattern?}: `chan names`.
+    chan_names = 49,
+    /// `chan pipe`.
+    chan_pipe = 50,
+    /// {path mode ?perms?}: `open`, which gives the name of a channel.
+    chan_open = 51,
+    /// {word ...}: `socket` with these words.
+    chan_socket = 52,
     _,
 };
 
@@ -670,9 +703,19 @@ pub fn call(ip: *Interp, o: Op, words: []const *Obj) c_int {
 
 /// `call` with text arguments.
 pub fn callText(ip: *Interp, o: Op, words: []const []const u8) c_int {
-    var objs: [6]*Obj = undefined;
+    return callHandle(ip.handle, o, words);
+}
+
+/// `callText` for the interp of ztcl `handle`.
+pub fn callHandle(handle: u32, o: Op, words: []const []const u8) c_int {
+    var objs: [10]*Obj = undefined;
     for (words, objs[0..words.len]) |w, *x| x.* = Tcl_NewStringObj(w.ptr, @intCast(w.len));
-    return call(ip, o, objs[0..words.len]);
+    const l = obj.Tcl_NewListObj(@intCast(words.len), &objs);
+    incr(l);
+    defer decr(l);
+    const a = argOf(l);
+    const args: [*]const Arg = @ptrFromInt(@as(usize, @intCast(a.bits)));
+    return host.call(handle, @backingInt(o), args, a.len);
 }
 
 pub fn Tcl_EvalObjEx(ip: *Interp, o: *Obj, flags: c_int) callconv(.c) c_int {
