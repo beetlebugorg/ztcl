@@ -119,6 +119,28 @@ Each command can use 10,000,000 compute units.
           <tr><td class="val"><b>6 of 11</b><span class="meter"><i style="width:55%"></i></span></td><td class="what">Real tasks faster than Python 3.14<small>JSON 2.0 times, the HTTP server 4.0 times</small></td></tr>
           <tr><td class="val"><b>88.9 ms</b></td><td class="what">Recursive fib(30) with the JIT<small>160 ms with no JIT. <a href="jit/">The JIT</a></small></td></tr>
         </tbody></table></section>
+      <section class="spec-group"><h3>Size and start</h3>
+        <table class="spec"><tbody>
+          <tr><td class="val"><b>0.63 ms</b><span class="meter"><i style="width:29%"></i></span></td><td class="what">Start of a script with one <code>puts</code><small>tclsh 8.6.16: 2.17 ms</small></td></tr>
+          <tr><td class="val"><b>5.2 MB</b></td><td class="what">The runner, stripped, with all modules<small>2.1 MB with gzip. It links no library</small></td></tr>
+          <tr><td class="val"><b>508 KB</b></td><td class="what"><code>ztcl.wasm</code> with gzip<small>1.49 MB with no compression</small></td></tr>
+          <tr><td class="val"><b>1.24 MB</b></td><td class="what">Hello world from <code>ztcl build --strip</code><small>One static binary. <a href="build/">Build a program</a></small></td></tr>
+        </tbody></table></section>
+      <div class="spec-stack">
+      <section class="spec-group"><h3>Compatibility</h3>
+        <table class="spec"><tbody>
+<!-- compat-chart:start -->
+<tr><td class="val"><b>99.3 %</b><span class="meter"><i style="width:99.3%"></i></span></td><td class="what">Pass rate of the 40,497 tests of the Tcl 8.6.16 suite that apply<small>40,230 of all 47,133 tests pass. 6,636 tests do not apply.</small></td></tr>
+<tr><td class="val"><b>94.8 %</b><span class="meter"><i style="width:94.8%"></i></span></td><td class="what">Pass rate of the 39,586 tests of the Tcl 9.1.0 suite that apply<small>37,514 of all 68,443 tests pass. 28,857 tests do not apply.</small></td></tr>
+<!-- compat-chart:end -->
+        </tbody></table></section>
+      <section class="spec-group"><h3>Sandbox</h3>
+        <table class="spec"><tbody>
+          <tr><td class="val"><b>0</b></td><td class="what">Host access of a new interpreter<small>No file, socket, process, clock, or environment. <a href="security/">Security model</a></small></td></tr>
+          <tr><td class="val"><b>4</b></td><td class="what">Limits on each script<small>Compute, memory, nesting, and native stack. <a href="limits/">Limits</a></small></td></tr>
+          <tr><td class="val"><b>9.6 ms</b></td><td class="what">Start of a thread in its own microVM<small>On KVM. A snapshot restores in 0.42 ms. <a href="isolation/">Isolated threads</a></small></td></tr>
+        </tbody></table></section>
+      </div>
       <section class="spec-group"><h3>The Tcl test suite</h3>
         <table class="spec"><tbody>
 <!-- compat-bars:start -->
@@ -133,29 +155,6 @@ Each command can use 10,000,000 compute units.
 <p class="cchart-more"><a href="compatibility/">Where the bugs are</a>: each area and each file</p>
 </div></td></tr>
 <!-- compat-bars:end -->
-        </tbody></table></section>
-      <section class="spec-group"><h3>Sandbox</h3>
-        <table class="spec"><tbody>
-          <tr><td class="val"><b>0</b></td><td class="what">Host access of a new interpreter<small>No file, socket, process, clock, or environment. <a href="security/">Security model</a></small></td></tr>
-          <tr><td class="val"><b>4</b></td><td class="what">Limits on each script<small>Compute, memory, nesting, and native stack. <a href="limits/">Limits</a></small></td></tr>
-          <tr><td class="val"><b>9.6 ms</b></td><td class="what">Start of a thread in its own microVM<small>On KVM. A snapshot restores in 0.42 ms. <a href="isolation/">Isolated threads</a></small></td></tr>
-        </tbody></table></section>
-      <section class="spec-group"><h3>Size and start</h3>
-        <table class="spec"><tbody>
-          <tr><td class="val"><b>0.63 ms</b><span class="meter"><i style="width:29%"></i></span></td><td class="what">Start of a script with one <code>puts</code><small>tclsh 8.6.16: 2.17 ms</small></td></tr>
-          <tr><td class="val"><b>5.2 MB</b></td><td class="what">The runner, stripped, with all modules<small>2.1 MB with gzip. It links no library</small></td></tr>
-          <tr><td class="val"><b>508 KB</b></td><td class="what"><code>ztcl.wasm</code> with gzip<small>1.49 MB with no compression</small></td></tr>
-          <tr><td class="val"><b>1.24 MB</b></td><td class="what">Hello world from <code>ztcl build --strip</code><small>One static binary. <a href="build/">Build a program</a></small></td></tr>
-        </tbody></table></section>
-      <section class="spec-group"><h3>Platforms and compatibility</h3>
-        <table class="spec"><tbody>
-          <tr><td class="val"><b>6</b></td><td class="what">Native targets<small>Linux, macOS, and Windows, on x86-64 and arm64. <a href="targets/">Targets</a></small></td></tr>
-          <tr><td class="val"><b>wasm</b></td><td class="what">The browser and Node.js<small><code>npm install @beetlebug/ztcl</code></small></td></tr>
-<!-- compat-chart:start -->
-<tr><td class="val"><b>99.3 %</b><span class="meter"><i style="width:99.3%"></i></span></td><td class="what">Pass rate of the 40,497 tests of the Tcl 8.6.16 suite that apply<small>40,230 of all 47,133 tests pass. 6,636 tests do not apply.</small></td></tr>
-<tr><td class="val"><b>94.8 %</b><span class="meter"><i style="width:94.8%"></i></span></td><td class="what">Pass rate of the 39,586 tests of the Tcl 9.1.0 suite that apply<small>37,514 of all 68,443 tests pass. 28,857 tests do not apply.</small></td></tr>
-<!-- compat-chart:end -->
-          <tr><td class="val"><b>9.1</b></td><td class="what">The release of Tcl by default<small>Tcl 8.6 with <code>--tcl 8.6</code>. <a href="tcl91/">Tcl 9.1 and 8.6</a></small></td></tr>
         </tbody></table></section>
     </div>
     <p class="spec-note">Intel Core i7-6700K, Linux, 2026-11-29, the median of 15 runs. Each number is in the page that its row links.</p>
