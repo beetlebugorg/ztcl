@@ -156,7 +156,7 @@ pub const lin = if (on_linux) struct {
         defer c.close(a);
         const caps = try bus.call(it, &c, .{ .dest = dest, .path = path, .interface = dest, .member = "GetCapabilities" }, &.{});
         if (caps.kind == .err) {
-            if (std.mem.eql(u8, caps.error_name, "org.freedesktop.DBus.Error.ServiceUnknown")) return noService(it, "no service on the session bus");
+            if (bus.noService(&caps)) return noService(it, "no service on the session bus");
             return bus.replyError(it, &caps);
         }
         var markup = false;

@@ -27,8 +27,13 @@
 //!
 //! A file that the kernel refuses gives no value: a process of another
 //! user still has its `stat`, so the table has each process. NVML for
-//! NVIDIA cards (ztcl#1416) and the state of the systemd units over
-//! D-Bus (ztcl#1417) are not here, and `missing` says so.
+//! NVIDIA cards (ztcl#1416) is not here, and `missing` says so.
+//!
+//! The state of each systemd unit comes from `ListUnits` of
+//! `org.freedesktop.systemd1.Manager` on the system bus (ztcl#1417),
+//! with the D-Bus client of `dbus_linux.zig`. The call only reads, and
+//! waits at most `units_timeout` ms. A host with no system bus or no
+//! systemd has no state, and `missing` gives the reason.
 //!
 //! Copyright (c) 2026 Jeremy Collins
 //! SPDX-License-Identifier: BSD-2-Clause
@@ -1121,8 +1126,8 @@ fn extraPart(x: *Ctx, p: Procs) Error!void {
         try x.miss("os_extra.cgroups", "no cgroup v2 tree in /sys/fs/cgroup");
         try x.miss("os_extra.units", "the units come from the cgroup v2 tree, and it is not there");
     } else {
-        try cgroupsPart(x, root, p, &l);
-        try x.miss("units.state", "the state of a unit needs D-Bus: ztcl#1417");
+        const states = try unitStates(x, bus.system_address);
+        try cgroupsPart(x, root, p, &l, states);
     }
     var d: Dict = .init(a);
     try d.sub("linux", &l);
@@ -1131,7 +1136,7 @@ fn extraPart(x: *Ctx, p: Procs) Error!void {
 
 /// Each cgroup that has a process, and each parent of one: its CPU time,
 /// memory, disk I/O, and count of processes, and the systemd units.
-fn cgroupsPart(x: *Ctx, root: []const u8, p: Procs, l: *Dict) Error!void {
+fn cgroupsPart(x: *Ctx, root: []const u8, p: Procs, l: *Dict, states: ?UnitStates) Error!void {
     const a = x.a;
     var count: std.StringArrayHashMapUnmanaged(i64) = .empty;
     for (p.cgroups.items) |path| {
@@ -1191,11 +1196,100 @@ fn cgroupsPart(x: *Ctx, root: []const u8, p: Procs, l: *Dict) Error!void {
             if (cpu_ns) |v| try ud.int("cpu_ns", v);
             if (mem) |v| try ud.int("mem", v);
             try ud.int("procs", n);
+            if (states) |st| if (st.getPtr(u)) |se| {
+                try putState(&ud, se.state);
+                se.seen = true;
+            };
             try units.sub(u, &ud);
         }
         if (containerOf(path)) |id| try e.text("container", id);
         try cgroups.sub(path, &e);
     }
     try l.sub("cgroups", &cgroups);
+    // The units with no process, such as a failed or an inactive one,
+    // in the order of their names.
+    if (states) |st| {
+        const S2 = struct {
+            pub fn lessThan(ctx: @This(), i: usize, j: usize) bool {
+                return std.mem.lessThan(u8, ctx.keys[i], ctx.keys[j]);
+            }
+            keys: []const []const u8,
+        };
+        var rest = try st.clone(a);
+        rest.sort(S2{ .keys = rest.keys() });
+        for (rest.keys(), rest.values()) |name, e| {
+            if (e.seen) continue;
+            var ud: Dict = .init(a);
+            try putState(&ud, e.state);
+            try units.sub(name, &ud);
+        }
+    }
     try l.sub("units", &units);
+}
+
+const bus = @import("dbus_linux.zig");
+
+/// The time limit of `ListUnits`, in ms.
+pub const units_timeout = 2000;
+
+/// The states of a unit: the load state, the active state, and the sub
+/// state of systemd.
+pub const UnitState = [3][]const u8;
+const UnitEntry = struct { state: UnitState, seen: bool = false };
+pub const UnitStates = std.StringArrayHashMapUnmanaged(UnitEntry);
+
+fn putState(d: *Dict, st: UnitState) !void {
+    try d.text("load", st[0]);
+    try d.text("active", st[1]);
+    try d.text("sub", st[2]);
+}
+
+/// The states of the units of the systemd of the bus at `address`, or
+/// null with the reason in `missing`.
+pub fn unitStates(x: *Ctx, address: []const u8) Error!?UnitStates {
+    const it = x.it;
+    const a = x.a;
+    // The error of the bus goes to `missing`, and the result of the
+    // interpreter stays as it was.
+    const keep = it.result;
+    defer it.result = keep;
+    var c = bus.connect(it, address, bus.deadlineIn(units_timeout)) catch |e| switch (e) {
+        error.TclError => {
+            try x.miss("units.state", "no D-Bus system bus: the state of a unit comes from systemd over D-Bus");
+            return null;
+        },
+        else => return e,
+    };
+    defer c.close(a);
+    const reply = bus.call(it, &c, .{
+        .dest = "org.freedesktop.systemd1",
+        .path = "/org/freedesktop/systemd1",
+        .interface = "org.freedesktop.systemd1.Manager",
+        .member = "ListUnits",
+    }, &.{}) catch |e| switch (e) {
+        error.TclError => {
+            try x.miss("units.state", try a.dupe(u8, it.str(it.result) catch "ListUnits of systemd failed"));
+            return null;
+        },
+        else => return e,
+    };
+    if (reply.kind == .err) {
+        try x.miss("units.state", if (bus.noService(&reply)) "no systemd on the D-Bus system bus" else try std.fmt.allocPrint(a, "ListUnits of systemd failed: {s}", .{reply.error_name}));
+        return null;
+    }
+    if (!std.mem.startsWith(u8, reply.signature, "a(sssss")) {
+        try x.miss("units.state", "ListUnits of systemd gave another signature");
+        return null;
+    }
+    var out: UnitStates = .empty;
+    const body = try it.list(try bus.bodyList(it, &reply));
+    const rows = try it.list(body[0]);
+    try x.charge(rows.len);
+    for (rows) |row| {
+        // (name, description, load, active, sub, ...)
+        const f = try it.list(row);
+        if (f.len < 5) continue;
+        try out.put(a, try it.str(f[0]), .{ .state = .{ try it.str(f[2]), try it.str(f[3]), try it.str(f[4]) } });
+    }
+    return out;
 }
