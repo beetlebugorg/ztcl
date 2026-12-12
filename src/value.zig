@@ -1089,7 +1089,13 @@ pub fn backslashHalves(a: Allocator, s: []const u8, i: usize, out: *std.ArrayLis
             }
             try appendCodepoint(a, out, v);
         },
-        else => try out.append(a, c),
+        else => {
+            // The sequence is the whole character after the backslash, as
+            // in TclParseBackslash: the token of the C API covers it.
+            const n = std.unicode.utf8ByteSequenceLength(c) catch 1;
+            while (j < s.len and j < i + 1 + n and s[j] & 0xc0 == 0x80) j += 1;
+            try out.appendSlice(a, s[i + 1 .. j]);
+        },
     }
     return j;
 }
