@@ -10,6 +10,15 @@
 #       `zig build embed`), include/ztcl.h, ztcl.pc, rust/ (the crate of
 #       bindings/rust/ztcl), go/ (the package of bindings/go/ztcl),
 #       LICENSE, and licenses/.
+#   tclsh tools/release/runtimes.tcl speech OUT TARGET
+#       builds the speech SDK of the zig target TARGET into
+#       OUT/speech-NAME/ (ztcl#2107): lib/ (and bin/ on Windows) with
+#       libztcl-speech of `zig build libspeech`, include/ztcl/speech.h,
+#       ztcl-speech.pc, go/ (go.mod and the package speech of
+#       bindings/go), c/ztcl/speech.h for the cgo flags of that package,
+#       rust/ (the crate of bindings/rust/speech), LICENSE, and
+#       licenses/. On Linux the library is for glibc: a TARGET of musl
+#       builds for gnu.
 #   tclsh tools/release/runtimes.tcl runtime OUT TARGET PROGRAM
 #       copies the ztcl program PROGRAM of the zig target TARGET into
 #       OUT/NAME/ztcl (ztcl.exe on Windows).
@@ -28,7 +37,7 @@ set root [file dirname [file dirname [file dirname [file normalize [info script]
 cd $root
 
 proc usage {} {
-    puts stderr "usage: runtimes.tcl sdk OUT TARGET | runtime OUT TARGET PROGRAM | pack VERSION RUNTIMES DIST"
+    puts stderr "usage: runtimes.tcl sdk OUT TARGET | speech OUT TARGET | runtime OUT TARGET PROGRAM | pack VERSION RUNTIMES DIST"
     exit 2
 }
 
@@ -93,6 +102,42 @@ Cflags: -I\${includedir}
 Libs: $libs
 "
     }
+    speech {
+        if {[llength $argv] != 2} usage
+        lassign $argv out target
+        # A shared library for the programs of the system: glibc on Linux.
+        set target [string map {-musl -gnu} $target]
+        set dir [file join $out speech-[name $target]]
+        file delete -force $dir $out/.speech
+        run zig build libspeech -Dtarget=$target -Doptimize=ReleaseFast --prefix $out/.speech
+        foreach sub {lib bin} {
+            if {![file isdirectory $out/.speech/$sub]} continue
+            file mkdir $dir/$sub
+            foreach f [glob -nocomplain -directory $out/.speech/$sub *] { file copy $f $dir/$sub/ }
+        }
+        file delete -force $out/.speech
+        file mkdir $dir/include/ztcl $dir/c/ztcl $dir/go
+        file copy bindings/c/ztcl/speech.h $dir/include/ztcl/
+        file copy bindings/c/ztcl/speech.h $dir/c/ztcl/
+        file copy bindings/go/go.mod $dir/go/
+        file copy bindings/go/speech $dir/go/speech
+        file copy bindings/rust/speech $dir/rust
+        file copy LICENSE $dir/
+        file copy licenses $dir/licenses
+        set f [open build.zig.zon]
+        regexp {\.version = "([^"]+)"} [read $f] -> version
+        close $f
+        writeFile $dir/ztcl-speech.pc "prefix=\${pcfiledir}
+libdir=\${prefix}/lib
+includedir=\${prefix}/include
+
+Name: ztcl-speech
+Description: The C ABI of ztcl::speech (ztcl/speech.h), in a shared library
+Version: $version
+Cflags: -I\${includedir}
+Libs: -L\${libdir} -lztcl-speech
+"
+    }
     runtime {
         if {[llength $argv] != 3} usage
         lassign $argv out target program
@@ -113,7 +158,7 @@ Libs: $libs
         set entries {}
         foreach d $dirs {
             set t [file tail $d]
-            if {[file isfile $d/ztcl.pc]} {
+            if {[file isfile $d/ztcl.pc] || [file isfile $d/ztcl-speech.pc]} {
                 # An SDK is one zip of its folder (src/cli/release.zig).
                 file delete -force $rt/.sdk.zip $d/sdk.zip
                 set old [pwd]

@@ -23,6 +23,13 @@ const targets = [_]release.Target{
     .{ .name = "sdk-x86_64-macos", .file = "ztcl.pc", .kind = "SDK macOS" },
     .{ .name = "sdk-aarch64-macos", .file = "ztcl.pc", .kind = "SDK macOS" },
     .{ .name = "sdk-x86_64-windows", .file = "ztcl.pc", .kind = "SDK Windows" },
+    // The speech SDKs of `ztcl sdk install speech` (ztcl#2107):
+    // libztcl-speech and its bindings, from `runtimes.tcl speech`.
+    .{ .name = "speech-x86_64-linux", .file = "ztcl-speech.pc", .kind = "Speech SDK Linux" },
+    .{ .name = "speech-aarch64-linux", .file = "ztcl-speech.pc", .kind = "Speech SDK Linux" },
+    .{ .name = "speech-x86_64-macos", .file = "ztcl-speech.pc", .kind = "Speech SDK macOS" },
+    .{ .name = "speech-aarch64-macos", .file = "ztcl-speech.pc", .kind = "Speech SDK macOS" },
+    .{ .name = "speech-x86_64-windows", .file = "ztcl-speech.pc", .kind = "Speech SDK Windows" },
 };
 
 comptime {

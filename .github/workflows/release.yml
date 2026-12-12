@@ -8,7 +8,7 @@ name: release
 #   ztcl-VERSION-x86_64-windows.zip
 #   ztcl-VERSION-wasm.tar.gz
 #   libztcl-VERSION-{x86_64-linux-gnu,x86_64-macos,aarch64-macos}.tar.gz
-#   ztcl-runtime-VERSION-TARGET.gz (each runtime and SDK of src/cli/runtimes.zig)
+#   ztcl-runtime-VERSION-TARGET.gz (each runtime, SDK, and speech SDK of src/cli/runtimes.zig)
 #   ztcl-runtimes-VERSION.json
 #   ztcl-runtimes-VERSION.json.sig
 #   SHA256SUMS
@@ -126,8 +126,8 @@ jobs:
           name: dist-${{ matrix.target }}
           path: dist/*
           if-no-files-found: error
-      # The runtime of `ztcl build --target` and the SDK of `ztcl sdk` of
-      # this target (tools/release/runtimes.tcl, ztcl#2066). The job
+      # The runtime of `ztcl build --target`, and the SDK and the speech
+      # SDK of `ztcl sdk` of this target (tools/release/runtimes.tcl, ztcl#2066). The job
       # publish packs and signs them.
       - name: Runtime and SDK
         env:
@@ -138,6 +138,8 @@ jobs:
           exe=ztcl; case "$T" in *windows*) exe=ztcl.exe ;; esac
           tclsh tools/release/runtimes.tcl runtime rt "$T" "out/$T/bin/$exe"
           tclsh tools/release/runtimes.tcl sdk rt "$T"
+          # The speech SDK of `ztcl sdk install speech` (ztcl#2107).
+          tclsh tools/release/runtimes.tcl speech rt "$T"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: rt-${{ matrix.target }}
