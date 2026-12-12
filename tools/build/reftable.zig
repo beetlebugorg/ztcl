@@ -30,8 +30,8 @@ const Allocator = std.mem.Allocator;
 
 /// The areas of the table, in order (`AREAS` of tools/docs/reference.tcl).
 const AREAS = [_][]const u8{
-    "strings", "lists",         "dicts",   "math",    "variables", "control", "procs",  "errors", "io",
-    "files",   "time",          "introspection", "interps", "objects", "threads", "system", "ztcl",
+    "strings", "lists", "dicts",         "math",    "variables", "control", "procs",  "errors", "io",
+    "files",   "time",  "introspection", "interps", "objects",   "threads", "system", "ztcl",
 };
 
 const Example = struct { code: []const u8, result: []const u8, output: bool, tcl: bool };
@@ -58,16 +58,16 @@ const Kind = enum { block, prose, text, repeat, list, flag, special };
 
 /// The words of an entry file and what each one does (KEYS of refdoc.tcl).
 const keys = std.StaticStringMap(Kind).initComptime(.{
-    .{ "command", .block },     .{ "subcommand", .block },   .{ "option", .block },     .{ "argument", .block },
-    .{ "summary", .prose },     .{ "description", .prose },  .{ "returns", .prose },    .{ "noerrors", .prose },
-    .{ "since", .text },        .{ "tcl", .text },           .{ "ztcl", .text },        .{ "capability", .text },
-    .{ "module", .text },       .{ "cost", .text },          .{ "page", .text },        .{ "area", .text },
-    .{ "kind", .text },         .{ "setup", .text },         .{ "type", .text },        .{ "default", .text },
-    .{ "value", .text },        .{ "dbname", .text },        .{ "dbclass", .text },     .{ "synopsis", .repeat },
-    .{ "release", .repeat },    .{ "difference", .repeat },  .{ "see", .list },         .{ "names", .list },
-    .{ "flags", .list },        .{ "values", .list },        .{ "optional", .flag },    .{ "repeats", .flag },
-    .{ "example", .special },   .{ "error", .special },      .{ "choice", .special },   .{ "look", .special },
-    .{ "binding", .special },   .{ "event", .special },      .{ "state", .special },
+    .{ "command", .block },   .{ "subcommand", .block },  .{ "option", .block },   .{ "argument", .block },
+    .{ "summary", .prose },   .{ "description", .prose }, .{ "returns", .prose },  .{ "noerrors", .prose },
+    .{ "since", .text },      .{ "tcl", .text },          .{ "ztcl", .text },      .{ "capability", .text },
+    .{ "module", .text },     .{ "cost", .text },         .{ "page", .text },      .{ "area", .text },
+    .{ "kind", .text },       .{ "setup", .text },        .{ "type", .text },      .{ "default", .text },
+    .{ "value", .text },      .{ "dbname", .text },       .{ "dbclass", .text },   .{ "synopsis", .repeat },
+    .{ "release", .repeat },  .{ "difference", .repeat }, .{ "see", .list },       .{ "names", .list },
+    .{ "flags", .list },      .{ "values", .list },       .{ "optional", .flag },  .{ "repeats", .flag },
+    .{ "example", .special }, .{ "error", .special },     .{ "choice", .special }, .{ "look", .special },
+    .{ "binding", .special }, .{ "event", .special },     .{ "state", .special },
 });
 
 const Error = error{ Parse, OutOfMemory };
