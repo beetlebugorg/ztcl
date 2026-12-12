@@ -27,7 +27,50 @@ const value = @import("../value.zig");
 const obj = @import("obj.zig");
 const scalar = @import("../scalar.zig");
 const host = @import("host.zig");
-const core = @import("../parse.zig");
+const scan = @import("../scan.zig");
+
+/// The builder of the scanner for the token mode: empty types. The
+/// tokens come from the calls of `TokenOut`, so the scan makes no
+/// compiled form of a script, and this file does not import the
+/// interpreter (the stubs library of `cext_stubs.zig` has this file).
+const TokenBuild = struct {
+    pub const Part = union(enum) { lit: []const u8, variable: VarRef, script: *Script };
+    pub const VarRef = struct { name: []const u8, index: ?[]const Part = null };
+    pub const Word = struct { expand: bool, lit: bool };
+    pub const Cmd = struct {};
+    pub const Script = struct {};
+
+    pub fn litWord(expand: bool, _: []const u8) Word {
+        return .{ .expand = expand, .lit = true };
+    }
+    pub fn emptyWord(expand: bool) Word {
+        return .{ .expand = expand, .lit = true };
+    }
+    pub fn partWord(expand: bool, _: Part) Word {
+        return .{ .expand = expand, .lit = false };
+    }
+    pub fn multiWord(expand: bool, _: []const Part) Word {
+        return .{ .expand = expand, .lit = false };
+    }
+    pub fn setLine(_: *Word, _: u32) void {}
+    pub fn isLit(w: Word) bool {
+        return w.lit;
+    }
+    pub fn expandOf(w: Word) bool {
+        return w.expand;
+    }
+    pub fn cmd(_: std.mem.Allocator, _: []Word, _: u32, _: bool, _: []const u8, _: []const scan.ContWord) !Cmd {
+        return .{};
+    }
+    pub fn script(a: std.mem.Allocator, _: []Cmd, _: []const u8) !*Script {
+        return a.create(Script);
+    }
+};
+
+const core = struct {
+    const Parser = scan.Parser(TokenBuild);
+    const Parts = Parser.Parts;
+};
 
 const Obj = obj.Obj;
 const Interp = obj.Interp;
