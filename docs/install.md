@@ -38,7 +38,7 @@ tar xzf ztcl-1.0.0-beta.14-x86_64-linux-musl.tar.gz
 
 ## Run as tclsh
 
-The program acts as tclsh when its name is `tclsh`, `tclsh9.1`, or `tclsh8.6`. Make a link with that name:
+The program acts as tclsh when its name is `tclsh`, `tclsh9.1`, or `tclsh8.6`, or a name that Tcl gives tclsh on Windows: `tclsh91`, `tclsh86t`, or `tclsh86`, with `.exe`. Make a link with that name:
 
 ```sh
 ln -s "$(command -v ztcl)" ~/bin/tclsh8.6
@@ -47,8 +47,8 @@ tclsh8.6 script.tcl arg1 arg2
 
 | Name | Tcl level |
 |---|---|
-| `tclsh`, `tclsh9.1` | 9.1 |
-| `tclsh8.6` | 8.6.16 |
+| `tclsh`, `tclsh9.1`, `tclsh91` | 9.1 |
+| `tclsh8.6`, `tclsh86t`, `tclsh86` | 8.6.16 |
 
 A name of tclsh gets the arguments of tclsh, `?-encoding NAME? ?FILE ARG ...?`: a script file and its arguments, the commands of stdin, or the shell on a terminal. A first word that starts with `-`, other than `-encoding` in full, is an argument, and the commands come from stdin. From stdin, when a command sets `tcl_interactive` to 1, the program prints the result of each command and then a prompt: the script of `tcl_prompt1`, or `% `. A line of an incomplete command runs the script of `tcl_prompt2`. At the top level, a command name that is a unique abbreviation of a command runs that command, and a program name runs the program, as in tclsh. It turns on the capabilities `file`, channels, `exec`, `socket` to each address, `clock`, `env`, `package`, `interp`, the event loop, and on Windows `dde` with each service ([dde](modules/win.md#dde): a server of `dde servername` lets other desktop programs run scripts in the interp), with the files of the host. The array `env` has the environment, and each program of `exec` gets the array as it is at the time of the `exec`, as in tclsh. `tcl_platform` has the values of the host, such as `Linux` for `os`; with the name `ztcl`, it has the same fixed values on each system.
 

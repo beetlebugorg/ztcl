@@ -30,6 +30,12 @@ The manual pages `trace.n`, `namespace.n`, `mathop.n`, `mathfunc.n`, `prefix.n`,
 
 **How ztcl uses it:** `src/trace.zig`, `src/ns.zig`, `src/mathns.zig`, `src/extra.zig`, and `src/more.zig` follow the behavior in these pages, the results of `tclsh` 8.6.16, and the expected results of the test files. They have no C code of Tcl.
 
+### The benchmarks of Tcl
+
+tclbench, Jeffrey Hobbs and the Tcl Core Team. https://github.com/tcltk/tclbench, commit `dda1bacf8bd70ece37371d0309bf125501fd565c`. `libbench.tcl` has "Copyright (c) 2000-2001 Jeffrey Hobbs". The repository has no license file.
+
+**How ztcl uses it:** `tools/bench/tclbench.tcl` clones tclbench at that commit into a work folder, writes a copy of `libbench.tcl` there with a recorder of the result of each benchmark, and runs the `.bench` files in ztcl and in tclsh. [Performance](../performance.md) has the results. The ztcl repository has no file and no code of tclbench.
+
 ### Unicode character classes
 
 The Unicode Character Database 17.0.0. https://www.unicode.org/Public/17.0.0/ucd/

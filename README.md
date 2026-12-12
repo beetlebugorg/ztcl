@@ -1,6 +1,6 @@
 # ztcl
 
-**Modern Tcl for the AI era.** [Nearly twice as fast as tclsh](https://beetlebug.org/ztcl/performance/). Safe by default, and each script ships as one file. ztcl is in beta: the [releases](https://github.com/beetlebugorg/ztcl/releases) page has the newest version.
+**Modern Tcl for the AI era.** [1.3 to 1.6 times as fast as tclsh 9.1 on tclbench](https://beetlebug.org/ztcl/performance/). Safe by default, and each script ships as one file. ztcl is in beta: the [releases](https://github.com/beetlebugorg/ztcl/releases) page has the newest version.
 
 **Docs:** https://beetlebug.org/ztcl/ · **Playground:** https://beetlebug.org/ztcl/playground/
 
@@ -26,7 +26,7 @@ It's a fresh Tcl interpreter written in Zig, with a JIT for the hot paths. Nothi
 ## The details
 
 - **Designed with AI in mind.** `ztcl::agent` runs an LLM agent loop in an isolated thread with tools that are Tcl commands. A thread can run in its own microVM. `ztcl debug` serves MCP tools to an agent.
-- **Measured on real tasks.** On 9 real-world tasks, ztcl is faster than `tclsh` 8.6.16 on each task, and 1.8 times as fast at the median. It is faster than Python 3.14 on 6 of 11 tasks, and slower on base64, CSV, a regex over a web log, and word frequency. On TLS, the two spreads overlap. Go is faster on 7 of 11, and Zig on all 11. [bench/compare](bench/compare/README.md) has the programs, and [Performance](https://beetlebug.org/ztcl/performance/) has the charts. A 50 times speedup over `tclsh` holds only for a narrow micro benchmark: an integer loop in one proc.
+- **Measured with the benchmarks of Tcl.** On tclbench, the benchmark suite of the Tcl core, ztcl gives the result of `tclsh` 9.1.0 in 474 of 516 benchmarks on a Raspberry Pi 5. Over those 474, it is 1.33 times as fast as `tclsh` 9.1.0 and 1.26 times as fast as `tclsh` 8.6.16, at the geometric mean. It is slower on lists, regular expressions, and appends to a string of 1 MB. On an Apple M1, it gives the same result in 479 benchmarks, and over those it is 1.56 times as fast as `tclsh` 9.1.0 and 1.49 times as fast as `tclsh` 8.6.16. [Performance](https://beetlebug.org/ztcl/performance/) has each benchmark and each machine.
 - **A microVM for each thread.** `thread::create -isolation vm` runs a Tcl thread in its own Linux guest with no QEMU, on KVM, on Virtualization.framework, or on the Windows Hypervisor Platform. On KVM a guest thread starts in 9.6 ms. `-isolation process` runs a thread in the sandbox of the system. Put code that you do not trust in a VM.
 - **WebAssembly in two directions.** `ztcl compile --wasm` makes a module with a WebAssembly function for each proc of a script. `ztcl::wasm` is a wasm engine with its own JIT: it passes the full core spec suite and runs WASI programs of C, Rust, Zig, and TinyGo. A module can drive a native [ztk](https://github.com/beetlebugorg/ztk) window: the [demos](https://github.com/beetlebugorg/ztk-wasm-demos) have a spreadsheet and a vector app in Rust, Go, and JavaScript.
 - **A JIT.** Bytecode compiles to machine code for x86-64 and arm64 on Linux, macOS, and Windows.
