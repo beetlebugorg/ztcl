@@ -188,6 +188,10 @@ fn finishPng(it: *Interp, bytes: []const u8, out: job.Output) Error!Value {
         const part = (try png.crop(a, img, r[0], r[1], r[2], r[3])) orelse
             return it.fail("the region {d} {d} {d} {d} is outside the picture of {d} by {d}", .{ r[0], r[1], r[2], r[3], img.width, img.height });
         data = try png.encode(a, part.width, part.height, part.rgba);
+    } else {
+        // The bytes of the job go away with the job, before the script
+        // reads its result: the value keeps a copy.
+        data = try a.dupe(u8, data);
     }
     if (out.file) |path| {
         try writeRooted(it, path, data);

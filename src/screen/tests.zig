@@ -298,6 +298,9 @@ test "ztcl::screen capture -command with a host that answers, refuses, or is lat
     const img = try png.decode(it.alloc(), raw);
     try t.expectEqual(@as(u32, 1), img.width);
     try t.expectEqualSlices(u8, &.{ 4, 5, 6, 255 }, img.rgba[0..4]);
+    // With no -region, the result is the PNG of the host, still whole
+    // after the job goes away.
+    try t.expectEqualStrings("2 2", try ev(&it, "ztcl::screen capture -data -command {set ::got}; update; binary scan [dict get $::got result] @16IuIu w h; list $w $h"));
     it.device_host = .{ .screenshot = FakeShot.refuse };
     try t.expectEqualStrings("{the user said no} {ZTCL SCREEN DENIED}", try ev(&it, "ztcl::screen capture -command {set ::got}; update; list [dict get $::got error] [dict get $::got code]"));
     it.device_host = .{ .screenshot = FakeShot.decline };
