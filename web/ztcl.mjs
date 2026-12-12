@@ -466,6 +466,33 @@ registerProcessor("ztcl-mic", ZtclMic);
 // of mono samples at `rate` Hz. `media` has navigator, AudioContext,
 // AudioWorkletNode, Blob, and URL (globalThis, or fakes in a test).
 // Gives a function that stops the input.
+// One frame of the screen that the user picks in getDisplayMedia, as the
+// bytes of a PNG. `env` gives navigator and document.
+async function grabScreen(env) {
+  const md = env.navigator?.mediaDevices;
+  if (!md?.getDisplayMedia) {
+    const e = new Error("this browser has no getDisplayMedia");
+    e.name = "NotSupportedError";
+    throw e;
+  }
+  const stream = await md.getDisplayMedia({ video: true, audio: false });
+  try {
+    const video = env.document.createElement("video");
+    video.muted = true;
+    video.srcObject = stream;
+    await video.play();
+    if (video.requestVideoFrameCallback) await new Promise((ok) => video.requestVideoFrameCallback(() => ok()));
+    const canvas = env.document.createElement("canvas");
+    canvas.width = video.videoWidth;
+    canvas.height = video.videoHeight;
+    canvas.getContext("2d").drawImage(video, 0, 0);
+    const blob = await new Promise((ok, no) => canvas.toBlob((b) => (b ? ok(b) : no(new Error("the canvas gave no PNG"))), "image/png"));
+    return new Uint8Array(await blob.arrayBuffer());
+  } finally {
+    for (const t of stream.getTracks()) t.stop();
+  }
+}
+
 async function startMic(rate, media, onBlock) {
   const devices = media.navigator?.mediaDevices;
   if (!devices?.getUserMedia || !media.AudioContext) throw new Error("this page has no microphone");
@@ -545,7 +572,7 @@ export class Interp {
     return self;
   }
 
-  constructor(instance, { computeLimit = null, memLimit = null, onOutput = null, allow = [], point = false, domRoot = null, now = null, zone = null, localZone = null, packages = null, tcl = null, files = null, onEvents = null, domComputeLimit = 1000000, webComputeLimit = 1000000, webRoot = globalThis, web = null, media = null } = {}) {
+  constructor(instance, { computeLimit = null, memLimit = null, onOutput = null, allow = [], point = false, domRoot = null, now = null, zone = null, localZone = null, packages = null, tcl = null, files = null, onEvents = null, domComputeLimit = 1000000, webComputeLimit = 1000000, webRoot = globalThis, web = null, media = null, screen = null } = {}) {
     this.x = instance.exports;
     this.h = this.x.ztcl_new();
     if (!this.h) throw new Error("ztcl_new: out of memory");
@@ -594,6 +621,20 @@ export class Interp {
       if (!this.x.ztcl_mic_allow) throw new Error("mic: this module has no sound input (use ztcl-host.wasm)");
       if (this.x.ztcl_mic_allow(this.h) !== 0) throw new Error("ztcl_mic_allow: out of memory");
       allow = allow.filter((c) => c !== "mic");
+      if (!allow.includes("event")) allow = [...allow, "event"];
+    }
+    // `screen` (`ztcl::screen capture -command`) in ztcl-host.wasm. The
+    // picture comes from `screen()`, a function that gives the bytes of a
+    // PNG: by default one frame of getDisplayMedia, where the user picks
+    // the screen. The result goes to the script in the run of the
+    // events, so `screen` turns on `event` too.
+    this._screen = screen ?? (() => grabScreen(this._media ?? globalThis));
+    this._screenOn = false;
+    if (allow.includes("screen")) {
+      if (!this.x.ztcl_screen_allow) throw new Error("screen: this module has no screenshot (use ztcl-host.wasm)");
+      if (this.x.ztcl_screen_allow(this.h) !== 0) throw new Error("ztcl_screen_allow: out of memory");
+      this._screenOn = true;
+      allow = allow.filter((c) => c !== "screen");
       if (!allow.includes("event")) allow = [...allow, "event"];
     }
     if (allow.includes("event")) {
@@ -694,6 +735,7 @@ export class Interp {
       x.ztcl_free(ptr, bytes.length || 1);
       return rc;
     });
+    if (this._screenOn) this._screenPump();
     if (this._events) this._schedule();
     return r;
   }
@@ -751,6 +793,7 @@ export class Interp {
       x.ztcl_error_get(this.h, 1);
       r.info = this._text(x.ztcl_result_ptr(this.h), x.ztcl_result_len(this.h));
     }
+    if (this._screenOn) this._screenPump();
     if (this._events) this._schedule();
     return r;
   }
@@ -813,6 +856,30 @@ export class Interp {
       x.ztcl_free(vp, v.length);
       return rc;
     }, this.webComputeLimit);
+  }
+
+  // Starts each screenshot that waits for the page, and ends it with the
+  // PNG of `screen()` or with its failure: NotAllowedError is a denial,
+  // AbortError a cancel. The script runs in the next run of the events.
+  _screenPump() {
+    const x = this.x;
+    for (let job = x.ztcl_screen_next(this.h); job; job = x.ztcl_screen_next(this.h)) {
+      const end = (code, bytes) => {
+        if (!this.h) return;
+        const p = x.ztcl_alloc(bytes.length || 1);
+        if (!p) throw new Error("ztcl_alloc: out of memory");
+        new Uint8Array(x.memory.buffer, p, bytes.length).set(bytes);
+        x.ztcl_screen_done(this.h, job, p, bytes.length, code);
+        x.ztcl_free(p, bytes.length || 1);
+        this._kick();
+      };
+      Promise.resolve()
+        .then(() => this._screen())
+        .then(
+          (png) => end(0, png instanceof Uint8Array ? png : new Uint8Array(png)),
+          (e) => end(e?.name === "NotAllowedError" ? 1 : e?.name === "AbortError" ? 2 : 3, encoder.encode(String(e?.message ?? e))),
+        );
+    }
   }
 
   // Runs the queue of DOM events from a timer of setTimeout.

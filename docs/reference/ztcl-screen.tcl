@@ -28,7 +28,7 @@ command ztcl::screen {
     error {ztcl::screen} {wrong # args: should be "ztcl::screen subcommand ?arg ...?"} {TCL WRONGARGS}
 
     subcommand capture {
-        synopsis {ztcl::screen capture ?-interactive? ?-display ID? ?-window ID? ?-region {x y w h}? ?-timeout MS? ?-file PATH | -data?}
+        synopsis {ztcl::screen capture ?-interactive? ?-display ID? ?-window ID? ?-region {x y w h}? ?-timeout MS? ?-file PATH | -data? ?-command SCRIPT?}
         summary {Takes one picture and gives the path of its PNG file, or its bytes.}
         description {With no option the picture has the whole desktop: each display, as the system gives it. The PNG has 8 bits for each of red, green, blue, and alpha. With no `-file` and no `-data`, the picture of the portal is the file that the portal wrote, and another picture goes to a new file of the temp folder of the host (`$TMPDIR`, else `/tmp`), which the script deletes when it is done.}
         returns {The path of a PNG file, or with `-data` a byte array.}
@@ -36,7 +36,7 @@ command ztcl::screen {
             catch {ztcl::screen capture -data -file a.png} msg
             set msg
         } {-data and -file cannot go together}
-        error {ztcl::screen capture -bogus} {bad option "-bogus": must be -data, -display, -file, -interactive, -region, -timeout, or -window} {TCL LOOKUP INDEX option}
+        error {ztcl::screen capture -bogus} {bad option "-bogus": must be -command, -data, -display, -file, -interactive, -region, -timeout, or -window} {TCL LOOKUP INDEX option}
         error {ztcl::screen capture -display 0 -window 5} {-display and -window cannot go together} NONE
         option -interactive {
             type flag
@@ -56,7 +56,7 @@ command ztcl::screen {
             example {
                 catch {ztcl::screen capture -display} msg
                 set msg
-            } {wrong # args: should be "ztcl::screen capture ?-interactive? ?-display ID? ?-window ID? ?-region {x y w h}? ?-timeout MS? ?-file PATH | -data?"}
+            } {wrong # args: should be "ztcl::screen capture ?-interactive? ?-display ID? ?-window ID? ?-region {x y w h}? ?-timeout MS? ?-file PATH | -data? ?-command SCRIPT?"}
             noerrors {Each string is an id; an unknown one fails when the command reads the displays.}
         }
         option -window {
@@ -103,6 +103,17 @@ command ztcl::screen {
                 set msg
             } {-file needs the capability file}
             error {ztcl::screen capture -file a.png} {-file needs the capability file} {ZTCL SCREEN CAPABILITY file}
+        }
+        option -command {
+            value SCRIPT
+            type script
+            summary {Gives at once, and runs SCRIPT later with the result.}
+            description {The event loop runs SCRIPT with one more word: the dict `result VALUE`, where VALUE is what `capture` gives with no `-command`, or the dict `error MESSAGE code CODE`. It needs the event loop: the capability `event`. On the web, and on iOS and Android, a picture waits for the user, so `capture` needs `-command` there; on the web the result is the bytes of the PNG when there is no `-file`. On Linux and Windows the picture comes first, then the script runs in the event loop. `-timeout` is the deadline of the result.}
+            example {
+                catch {ztcl::screen capture -command} msg
+                set msg
+            } {wrong # args: should be "ztcl::screen capture ?-interactive? ?-display ID? ?-window ID? ?-region {x y w h}? ?-timeout MS? ?-file PATH | -data? ?-command SCRIPT?"}
+            noerrors {Each string is a script; an error of the script goes to `bgerror`.}
         }
         option -data {
             type flag

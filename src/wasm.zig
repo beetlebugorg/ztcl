@@ -45,7 +45,13 @@ pub const Handle = struct {
     /// `ztcl_mic_rate` and pushes samples with `ztcl_mic_push`.
     mic_ring: ?*@import("device.zig").MicRing = null,
     mic_rate: u32 = 0,
+    /// The screenshots of `ztcl::screen capture -command` that wait for
+    /// the page: it takes each one with `ztcl_screen_next` and ends it
+    /// with `ztcl_screen_done`.
+    screen_jobs: std.ArrayList(*screen_job.Job) = .empty,
 };
+
+const screen_job = @import("screen/async.zig");
 
 const wasmbundle = @import("wasmbundle.zig");
 const wasmfiles = @import("wasmfiles.zig");
@@ -173,6 +179,47 @@ fn ztcl_mic_allow(h: *Handle) callconv(.c) i32 {
     return 0;
 }
 
+fn screenStart(ctx: ?*anyopaque, j: *screen_job.Job, _: screen_job.Request) bool {
+    const h: *Handle = @ptrCast(@alignCast(ctx.?));
+    h.screen_jobs.append(gpa, j) catch return false;
+    return true;
+}
+
+/// Turns on `screen` (`ztcl::screen capture -command`) and `event` in
+/// `ztcl-host.wasm`. The page takes the picture with getDisplayMedia.
+/// Gives 0, or 1 when the memory is full.
+fn ztcl_screen_allow(h: *Handle) callconv(.c) i32 {
+    var dh = h.it.device_host orelse @import("device.zig").Host{};
+    dh.ctx = h;
+    dh.screenshot = screenStart;
+    h.it.device_host = dh;
+    h.it.allow(@backingInt(Capability.screen) | @backingInt(Capability.event)) catch return 1;
+    return 0;
+}
+
+/// The next screenshot that waits for the page, as a number for
+/// `ztcl_screen_done`, or 0 when none waits.
+fn ztcl_screen_next(h: *Handle) callconv(.c) usize {
+    if (h.screen_jobs.items.len == 0) return 0;
+    return @intFromPtr(h.screen_jobs.orderedRemove(0));
+}
+
+/// Ends the screenshot `job` of `ztcl_screen_next`: code 0 with the bytes
+/// of a PNG at `ptr`, or a failure with its text there: 1 denied, 2
+/// canceled, 3 unsupported, 4 timeout. Each job ends once.
+fn ztcl_screen_done(h: *Handle, job: usize, ptr: [*]const u8, len: usize, code: i32) callconv(.c) void {
+    _ = h;
+    const j: *screen_job.Job = @ptrFromInt(job);
+    const bytes = ptr[0..len];
+    switch (code) {
+        0 => j.done(bytes),
+        1 => j.failed(.denied, bytes),
+        2 => j.failed(.canceled, bytes),
+        4 => j.failed(.timeout, bytes),
+        else => j.failed(.unsupported, bytes),
+    }
+}
+
 /// The rate of the open sound input in Hz, or 0 for no input.
 fn ztcl_mic_rate(h: *Handle) callconv(.c) u32 {
     return h.mic_rate;
@@ -261,6 +308,9 @@ export fn ztcl_delete(h: *Handle) void {
     gpa.free(h.host_files);
     h.out.deinit(gpa);
     h.taken.deinit(gpa);
+    // The screenshots that the page did not take end with the handle.
+    for (h.screen_jobs.items) |j| j.failed(.canceled, "");
+    h.screen_jobs.deinit(gpa);
     h.it.deinit();
     gpa.destroy(h);
 }
@@ -497,6 +547,9 @@ comptime {
         @export(&ztcl_mic_allow, .{ .name = "ztcl_mic_allow" });
         @export(&ztcl_mic_rate, .{ .name = "ztcl_mic_rate" });
         @export(&ztcl_mic_push, .{ .name = "ztcl_mic_push" });
+        @export(&ztcl_screen_allow, .{ .name = "ztcl_screen_allow" });
+        @export(&ztcl_screen_next, .{ .name = "ztcl_screen_next" });
+        @export(&ztcl_screen_done, .{ .name = "ztcl_screen_done" });
     }
 }
 

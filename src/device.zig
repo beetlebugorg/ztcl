@@ -306,6 +306,10 @@ pub const Host = struct {
     /// Appends the names of the sound inputs to `out`, one on each line.
     /// False when the host cannot list them.
     mic_inputs: ?*const fn (ctx: ?*anyopaque, gpa: std.mem.Allocator, out: *std.ArrayList(u8)) bool = null,
+    /// Starts a screenshot of `ztcl::screen capture -command` (ztcl#2378):
+    /// the host ends `job` once, from any thread, with `done` and the
+    /// bytes of a PNG or with `failed`. False: the host did not take it.
+    screenshot: ?*const fn (ctx: ?*anyopaque, job: *@import("screen/async.zig").Job, req: @import("screen/async.zig").Request) bool = null,
 };
 
 /// The samples of a sound input, from the thread of the host to the

@@ -35,8 +35,8 @@ test "ztcl::screen checks its arguments before it reaches the system" {
     const cases = [_][2][]const u8{
         .{ "ztcl::screen", "wrong # args: should be \"ztcl::screen subcommand ?arg ...?\"|TCL WRONGARGS" },
         .{ "ztcl::screen x", "unknown or ambiguous subcommand \"x\": must be capture, or displays|TCL LOOKUP SUBCOMMAND x" },
-        .{ "ztcl::screen capture -bogus", "bad option \"-bogus\": must be -data, -display, -file, -interactive, -region, -timeout, or -window|TCL LOOKUP INDEX option" },
-        .{ "ztcl::screen capture -region", "wrong # args: should be \"ztcl::screen capture ?-interactive? ?-display ID? ?-window ID? ?-region {x y w h}? ?-timeout MS? ?-file PATH | -data?\"|TCL WRONGARGS" },
+        .{ "ztcl::screen capture -bogus", "bad option \"-bogus\": must be -command, -data, -display, -file, -interactive, -region, -timeout, or -window|TCL LOOKUP INDEX option" },
+        .{ "ztcl::screen capture -region", "wrong # args: should be \"ztcl::screen capture ?-interactive? ?-display ID? ?-window ID? ?-region {x y w h}? ?-timeout MS? ?-file PATH | -data? ?-command SCRIPT?\"|TCL WRONGARGS" },
         .{ "ztcl::screen capture -region {1 2 3}", "bad region \"1 2 3\": must be a list of x y width height|NONE" },
         .{ "ztcl::screen capture -region {0 0 0 5}", "bad region \"0 0 0 5\": the width and the height must be more than 0|NONE" },
         .{ "ztcl::screen capture -window w1", "bad window id \"w1\": must be a count, such as 0x1e00007|ZTCL SCREEN NOWINDOW" },
@@ -235,4 +235,95 @@ test "ztcl::screen on a real Xvfb server: capture, -region, -data, and displays"
     ));
     try t.expectEqualStrings("ZTCL SCREEN NODISPLAY", try ev(&it, "catch {ztcl::screen capture -display nope} m o; dict get $o -errorcode"));
     try t.expectEqualStrings("ZTCL SCREEN NOWINDOW", try ev(&it, "catch {ztcl::screen capture -window 0x7fffff} m o; dict get $o -errorcode"));
+}
+
+const job = @import("async.zig");
+const testkit = @import("../testkit.zig");
+
+/// The fake hosts of a screenshot: one that answers at once with a PNG of
+/// 2 by 2, one that refuses, and one that keeps the job until the test
+/// ends it.
+const FakeShot = struct {
+    var kept: ?*job.Job = null;
+    var last: job.Request = undefined;
+
+    fn answer(_: ?*anyopaque, j: *job.Job, req: job.Request) bool {
+        last = req;
+        const px = [_]u8{ 1, 2, 3, 255, 4, 5, 6, 255, 7, 8, 9, 255, 10, 11, 12, 255 };
+        const file = png.encode(t.allocator, 2, 2, &px) catch return false;
+        defer t.allocator.free(file);
+        j.done(file);
+        return true;
+    }
+
+    fn refuse(_: ?*anyopaque, j: *job.Job, _: job.Request) bool {
+        j.failed(.denied, "the user said no");
+        return true;
+    }
+
+    fn keep(_: ?*anyopaque, j: *job.Job, _: job.Request) bool {
+        kept = j;
+        return true;
+    }
+
+    fn decline(_: ?*anyopaque, _: *job.Job, _: job.Request) bool {
+        return false;
+    }
+};
+
+test "ztcl::screen capture -command with a host that answers, refuses, or is late" {
+    var it: tcl.Interp = undefined;
+    try it.init(t.allocator);
+    defer it.deinit();
+    try it.allow(@backingInt(cap.screen) | @backingInt(cap.event));
+    testkit.clock = 0;
+    testkit.fakeEvents(&it);
+    it.device_host = .{ .screenshot = FakeShot.answer };
+    // The host takes its time, so the command needs -command.
+    try t.expectEqualStrings("ZTCL SCREEN UNSUPPORTED", try ev(&it, "catch {ztcl::screen capture} m o; dict get $o -errorcode"));
+    try t.expectEqualStrings("", try ev(&it, "ztcl::screen capture -interactive -display d1 -region {1 0 5 5} -data -command {set ::got}"));
+    try t.expect(FakeShot.last.interactive);
+    try t.expectEqualStrings("d1", FakeShot.last.display);
+    try t.expectEqual(@as(u32, 60000), FakeShot.last.timeout_ms);
+    try t.expectEqualStrings("1", try ev(&it,
+        \\update
+        \\expr {[string range [dict get $::got result] 1 3] eq "PNG"}
+    ));
+    // -region cut the picture to 1 by 2.
+    const hex = try ev(&it, "binary encode hex [dict get $::got result]");
+    const raw = try it.alloc().alloc(u8, hex.len / 2);
+    _ = try std.fmt.hexToBytes(raw, hex);
+    const img = try png.decode(it.alloc(), raw);
+    try t.expectEqual(@as(u32, 1), img.width);
+    try t.expectEqualSlices(u8, &.{ 4, 5, 6, 255 }, img.rgba[0..4]);
+    it.device_host = .{ .screenshot = FakeShot.refuse };
+    try t.expectEqualStrings("{the user said no} {ZTCL SCREEN DENIED}", try ev(&it, "ztcl::screen capture -command {set ::got}; update; list [dict get $::got error] [dict get $::got code]"));
+    it.device_host = .{ .screenshot = FakeShot.decline };
+    try t.expectEqualStrings("ZTCL SCREEN UNSUPPORTED", try ev(&it, "ztcl::screen capture -command {set ::got}; update; dict get $::got code"));
+    // A host that is late: the deadline comes first, and its answer after
+    // that changes nothing.
+    it.device_host = .{ .screenshot = FakeShot.keep };
+    try t.expectEqualStrings("{} {ZTCL SCREEN TIMEOUT}", try ev(&it,
+        \\set ::got {}
+        \\ztcl::screen capture -timeout 100 -command {set ::got}
+        \\update
+        \\set before $::got
+        \\after 200 {set ::tick 1}
+        \\vwait ::tick
+        \\update
+        \\list $before [dict get $::got code]
+    ));
+    FakeShot.kept.?.done("late");
+    FakeShot.kept = null;
+}
+
+test "ztcl::screen capture -command on a host with no picture gives the error to the script" {
+    if (!on) return error.SkipZigTest;
+    var it: tcl.Interp = undefined;
+    try it.init(t.allocator);
+    defer it.deinit();
+    try it.allow(@backingInt(cap.screen) | @backingInt(cap.event));
+    testkit.fakeEvents(&it);
+    it.dbus_session = "unix:path=/nonexistent/ztcl-bus";
+    try t.expectEqualStrings("ZTCL SCREEN UNSUPPORTED", try ev(&it, "ztcl::screen capture -command {set ::got}; update; dict get $::got code"));
 }
