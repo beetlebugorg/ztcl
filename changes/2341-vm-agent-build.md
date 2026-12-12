@@ -1,0 +1,1 @@
+- **`zig build vm-agent` builds the guest agent of `ztcl::vm`** (#2341): static programs for x86-64 and arm64 Linux, and the artifacts `ztcl-agent-x86_64` and `ztcl-agent-aarch64` of the Zig package, which now has `tools/vm-guest/agent.zig`. A project that boots its own root disk builds the agent from its dependency on ztcl.

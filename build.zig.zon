@@ -31,5 +31,7 @@
         // each thread, and the tool that packs ztcl-async.wasm.
         "web/ztcl-thread-worker.mjs",
         "tools/wasm/wasm-pack.zig",
+        // The guest agent of ztcl::vm, for the step vm-agent (ztcl#2341).
+        "tools/vm-guest/agent.zig",
     },
 }
