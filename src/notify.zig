@@ -10,8 +10,14 @@
 //! With no host, macOS runs `osascript` with `display notification`. The
 //! texts go to the script as its arguments (`on run argv`), so no text
 //! of the caller is AppleScript code. Windows shows a toast of the
-//! notification center (`notify_windows.zig`). Linux has no backend yet:
-//! with no host, the command gives the error `ZTCL NOTIFY UNAVAILABLE`.
+//! notification center (`notify_windows.zig`). Linux calls `Notify` of
+//! `org.freedesktop.Notifications` on the session bus (the Desktop
+//! Notifications Specification 1.2), with the D-Bus client of
+//! `dbus_linux.zig`. That service has no subtitle: the subtitle is the
+//! first line of the body. A server with the capability `body-markup`
+//! reads the body as markup, so `&`, `<`, and `>` go to it as entities.
+//! With no session bus or no service, the command gives the error
+//! `ZTCL NOTIFY UNAVAILABLE`.
 //!
 //! Copyright (c) 2026 Jeremy Collins
 //! SPDX-License-Identifier: BSD-2-Clause
@@ -24,6 +30,7 @@ const Value = value.Value;
 const Error = interp.Error;
 const on_mac = builtin.os.tag == .macos;
 const on_win = builtin.os.tag == .windows;
+const on_linux = builtin.os.tag == .linux;
 /// The toasts of Windows.
 pub const win = if (on_win) @import("notify_windows.zig") else struct {};
 
@@ -81,6 +88,10 @@ fn cmdNotify(it: *Interp, args: []const Value, _: ?*interp.Cmd) Error!Value {
         if (!win.show(it.alloc(), &note)) return failed(it);
         return .{ .str = "" };
     }
+    if (comptime on_linux) {
+        try lin.show(it, &note);
+        return .{ .str = "" };
+    }
     if (comptime !on_mac) return unavailable(it);
     if (!(try mac.show(it.alloc(), &note))) return failed(it);
     return .{ .str = "" };
@@ -98,6 +109,71 @@ fn unavailable(it: *Interp) Error {
     };
     return it.failCode("ZTCL NOTIFY UNAVAILABLE", "ztcl::notify is not available on {s} yet", .{name});
 }
+
+/// The body of a notification of freedesktop: the subtitle, a newline,
+/// and the body, with the entities of markup when `markup` is true.
+pub fn freedesktopBody(a: std.mem.Allocator, note: *const Note, markup: bool) ![]u8 {
+    var out: std.ArrayList(u8) = .empty;
+    errdefer out.deinit(a);
+    const parts = [_][]const u8{ note.subtitle, note.body };
+    for (parts, 0..) |part, k| {
+        if (part.len == 0) continue;
+        if (k == 1 and out.items.len > 0) try out.append(a, '\n');
+        for (part) |ch| {
+            const ent: ?[]const u8 = if (!markup) null else switch (ch) {
+                '&' => "&amp;",
+                '<' => "&lt;",
+                '>' => "&gt;",
+                else => null,
+            };
+            if (ent) |e| try out.appendSlice(a, e) else try out.append(a, ch);
+        }
+    }
+    return out.toOwnedSlice(a);
+}
+
+/// The notifications of freedesktop on the session bus.
+pub const lin = if (on_linux) struct {
+    const bus = @import("dbus_linux.zig");
+    const dest = "org.freedesktop.Notifications";
+    const path = "/org/freedesktop/Notifications";
+    /// The time limit of the two calls, in ms.
+    const timeout = 5000;
+
+    fn noService(it: *Interp, why: []const u8) Error {
+        return it.failCode("ZTCL NOTIFY UNAVAILABLE", "no notification service of freedesktop: {s}", .{why});
+    }
+
+    pub fn show(it: *Interp, note: *const Note) Error!void {
+        const a = it.alloc();
+        const address = it.dbus_session orelse
+            (bus.sessionAddress(a, it.host_env) catch return error.OutOfMemory) orelse
+            return noService(it, "no D-Bus session bus");
+        var c = bus.connect(it, address, bus.deadlineIn(timeout)) catch |e| switch (e) {
+            error.TclError => return noService(it, it.str(it.result) catch "no D-Bus session bus"),
+            else => return e,
+        };
+        defer c.close(a);
+        const caps = try bus.call(it, &c, .{ .dest = dest, .path = path, .interface = dest, .member = "GetCapabilities" }, &.{});
+        if (caps.kind == .err) {
+            if (std.mem.eql(u8, caps.error_name, "org.freedesktop.DBus.Error.ServiceUnknown")) return noService(it, "no service on the session bus");
+            return bus.replyError(it, &caps);
+        }
+        var markup = false;
+        const list = try it.list(try bus.bodyList(it, &caps));
+        if (list.len > 0) for (try it.list(list[0])) |cap| {
+            if (std.mem.eql(u8, try it.str(cap), "body-markup")) markup = true;
+        };
+        const body = try freedesktopBody(a, note, markup);
+        // Notify(app_name, replaces_id, app_icon, summary, body, actions,
+        // hints, expire_timeout): -1 is the time of the server.
+        const reply = try bus.call(it, &c, .{ .dest = dest, .path = path, .interface = dest, .member = "Notify", .signature = "susssasa{sv}i" }, &.{
+            .{ .str = "ztcl" }, .{ .int = 0 },  .{ .str = "" }, .{ .str = note.title }, .{ .str = body },
+            .{ .str = "" },     .{ .str = "" }, .{ .int = -1 },
+        });
+        if (reply.kind == .err) return failed(it);
+    }
+} else struct {};
 
 /// The script of `osascript`. Its arguments are the title, the body, and
 /// the subtitle, in that order.

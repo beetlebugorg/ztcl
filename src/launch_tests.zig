@@ -407,3 +407,19 @@ test "ztcl::notify: the texts are arguments of the script of osascript" {
     try std.testing.expectEqualStrings("c", std.mem.span(argv[9].?));
     try std.testing.expect(argv[10] == null);
 }
+
+test "ztcl::notify: the body of freedesktop has the subtitle first" {
+    const a = std.testing.allocator;
+    const cases = [_]struct { tcl.notify.Note, bool, []const u8 }{
+        .{ .{ .title = "t" }, false, "" },
+        .{ .{ .title = "t", .body = "b" }, false, "b" },
+        .{ .{ .title = "t", .subtitle = "s" }, false, "s" },
+        .{ .{ .title = "t", .subtitle = "s", .body = "b" }, false, "s\nb" },
+        .{ .{ .title = "t", .body = "<a & b>" }, true, "&lt;a &amp; b&gt;" },
+    };
+    for (cases) |c| {
+        const got = try tcl.notify.freedesktopBody(a, &c[0], c[1]);
+        defer a.free(got);
+        try std.testing.expectEqualStrings(c[2], got);
+    }
+}
