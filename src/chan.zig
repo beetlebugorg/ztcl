@@ -111,7 +111,9 @@ pub const Channel = struct {
     /// The scripts of `fileevent`.
     on_read: ?[]const u8 = null,
     on_write: ?[]const u8 = null,
-    kind: enum { file, socket, server, pipe } = .file,
+    kind: enum { file, socket, server, pipe, udp } = .file,
+    /// The state of a UDP channel (`udp.State`), for the kind `.udp`.
+    udp: ?*anyopaque = null,
     /// A file of `vfs.zig`: the read buffer has all of the data, and
     /// `fd` is -1.
     mem: bool = false,
@@ -467,7 +469,7 @@ fn meterIo(it: *Interp, c: *Channel, read: bool, n: usize) void {
     if (n == 0) return;
     const m = @import("meter.zig");
     const kind: m.IoKind = switch (c.kind) {
-        .socket, .server => .socket,
+        .socket, .server, .udp => .socket,
         .pipe => .pipe,
         .file => .file,
     };
@@ -485,7 +487,8 @@ fn eolByte(c: *const Channel) u8 {
 fn flushFull(it: *Interp, c: *Channel) Error!void {
     const bs: usize = @intCast(@max(c.buffersize, 1));
     const len = c.wbuf.items.len;
-    if (len < bs) return;
+    // A UDP channel sends its buffer as one datagram at the flush.
+    if (len < bs or c.kind == .udp) return;
     const n = len - len % bs;
     const keep = try it.alloc().dupe(u8, c.wbuf.items[n..]);
     c.wbuf.items.len = n;
@@ -504,6 +507,10 @@ fn flushOut(it: *Interp, c: *Channel) Error!void {
     if (c.fail != null) {
         c.wbuf.clearRetainingCapacity();
         return sysError(it, notConn(it), try std.fmt.allocPrint(it.alloc(), "error writing \"{s}\": ", .{c.name}));
+    }
+    if (c.kind == .udp) {
+        defer c.wbuf.clearRetainingCapacity();
+        return @import("udp.zig").send(it, c, c.wbuf.items);
     }
     if (c.filter) |f| {
         f.write(f, it, outFd(c), c.wbuf.items) catch |e| {
@@ -563,10 +570,11 @@ fn fillMore(it: *Interp, c: *Channel) Error!Fill {
     settle(it, c);
     if (c.connecting) return .again;
     if (c.fail != null) return sysError(it, notConn(it), try std.fmt.allocPrint(it.alloc(), "error reading \"{s}\": ", .{c.name}));
-    try c.rbuf.ensureUnusedCapacity(it.alloc(), 16384);
+    // A UDP read takes one datagram, so the room holds the largest.
+    try c.rbuf.ensureUnusedCapacity(it.alloc(), if (c.kind == .udp) @import("udp.zig").max_recv else 16384);
     const room = c.rbuf.unusedCapacitySlice();
     if (comptime pty_windows) if (c.pty) pty_mod.beforeRead(it, c);
-    const got: sys.IoResult = if (c.filter) |f| .{ .n = try f.read(f, it, c.fd, room) } else try @import("tape.zig").read(it, c.fd, room);
+    const got: sys.IoResult = if (c.kind == .udp) try @import("udp.zig").read(it, c, room) else if (c.filter) |f| .{ .n = try f.read(f, it, c.fd, room) } else try @import("tape.zig").read(it, c.fd, room);
     switch (got) {
         .n => |n| {
             meterIo(it, c, true, n);
@@ -1989,6 +1997,7 @@ fn cmdConfigure(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
             if (xform_mod.zlibGet(c, "-header")) |hv| try out.appendSlice(a, &.{ .{ .str = "-header" }, hv });
         };
         if (c.kind == .socket or c.kind == .server) try @import("sock.zig").options(it, c, &out);
+        if (c.kind == .udp) try @import("udp.zig").options(it, c, &out);
         if (c.kind == .file and !c.mem) try serial.options(it, c.fd, &out);
         if (c.refl) |r| if (r.has(.cgetall)) {
             // The options of the handler come after -translation.
@@ -1999,7 +2008,7 @@ fn cmdConfigure(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
         };
         // The list is in the order of Tcl: -translation is last, and
         // before the options of a socket.
-        if (c.kind == .socket or c.kind == .server) return value.wrapList(a, out.items);
+        if (c.kind == .socket or c.kind == .server or c.kind == .udp) return value.wrapList(a, out.items);
         const n = out.items.len;
         const t = 2 * (base.len - 1);
         if (n > t + 2) {
@@ -2038,11 +2047,14 @@ fn cmdConfigure(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
             .err => |e| fsroot.posixError(it, e, "couldn't read file channel status: "),
         };
     }
+    // The options of UDP have the names of tcludp, with no abbreviation.
+    if (opts.len == 1 and c.kind == .udp) if (try @import("udp.zig").option(it, c, try it.str(opts[0]))) |v| return v;
     if (opts.len == 1) {
         const o = try full(it, opts[0], if (is_sock and it.tcl9()) &names else names[0..11]);
         if (try get(it, c, o)) |v| return v;
         if (c.refl) |r| if (r.has(.cget)) return r.call(.cget, &.{.{ .str = o }});
         if (has_stat) return it.fail("bad option \"{s}\": should be one of -blocking, -buffering, -buffersize, -encoding, -eofchar, -profile, -translation, or -stat", .{o});
+        if (c.kind == .udp) return @import("udp.zig").badOption(it, o);
         if (is_sock and !it.tcl9()) return it.fail("bad option \"{s}\": should be one of -blocking, -buffering, -buffersize, -encoding, -eofchar, -translation, -connecting, -peername, or -sockname", .{o});
         if (is_sock and it.tcl9()) return it.fail("bad option \"{s}\": should be one of -blocking, -buffering, -buffersize, -encoding, -eofchar, -profile, -translation, -connecting, -keepalive, -nodelay, -peername, or -sockname", .{o});
         return it.fail("bad option \"{s}\": should be one of {s}", .{ o, known });
@@ -2050,6 +2062,7 @@ fn cmdConfigure(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
     if (opts.len % 2 != 0) return it.wrongArgs("fconfigure channelId ?-option value ...?");
     var i: usize = 0;
     while (i < opts.len) : (i += 2) {
+        if (c.kind == .udp and try @import("udp.zig").set(it, c, try it.str(opts[i]), opts[i + 1])) continue;
         const o = try full(it, opts[i], if (it.tcl9() and is_sock) &.{ "-blocking", "-buffering", "-buffersize", "-encoding", "-eofchar", "-translation", "-profile", "-keepalive", "-nodelay" } else if (it.tcl9()) &.{ "-blocking", "-buffering", "-buffersize", "-encoding", "-eofchar", "-translation", "-profile" } else names[0..6]);
         const v = opts[i + 1];
         if (eql(o, "-blocking")) {
@@ -2145,6 +2158,7 @@ fn cmdConfigure(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
         } else if (is_sock and it.tcl9()) {
             return it.fail("bad option \"{s}\": should be one of -blocking, -buffering, -buffersize, -encoding, -eofchar, -profile, -translation, -keepalive, or -nodelay", .{o});
         } else {
+            if (c.kind == .udp) return @import("udp.zig").badOption(it, o);
             return it.fail("bad option \"{s}\": should be one of {s}", .{ o, known });
         }
     }

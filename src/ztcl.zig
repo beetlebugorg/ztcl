@@ -226,6 +226,7 @@ test {
     _ = @import("chancompat_tests.zig");
     _ = @import("linux_tests.zig");
     _ = @import("screen/tests.zig");
+    _ = @import("udp_tests.zig");
     _ = @import("screen/png.zig");
     _ = @import("screen/x11.zig");
     _ = @import("screen/win.zig");

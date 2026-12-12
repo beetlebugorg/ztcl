@@ -75,6 +75,9 @@ pub const table: []const Module = blk: {
     if (options.mod_tensor) list = list ++ @import("tensor/cmd.zig").modules;
     // Speech to text reads tensors for `-samples`, so it needs tensor.
     if (options.mod_speech and options.mod_tensor and !@import("builtin").cpu.arch.isWasm()) list = list ++ @import("speech/cmd.zig").modules;
+    // The commands of tcludp are Tcl code on `ztcl::socket udp`, which
+    // has the sockets of `sys.zig`.
+    if (options.mod_udp and @import("sys.zig").supported and !@import("builtin").cpu.arch.isWasm()) list = list ++ @import("udp.zig").modules;
     break :blk list;
 };
 

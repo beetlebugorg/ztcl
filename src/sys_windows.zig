@@ -757,6 +757,108 @@ pub fn udpBind(addr: Addr) sys.SockResult {
     return .{ .fd = fd };
 }
 
+/// `sys.udpOpen` on Winsock. SO_REUSEADDR of Winsock lets sockets share
+/// a port, as SO_REUSEPORT does on the other systems.
+pub fn udpOpen(addr: Addr, reuse: bool) sys.SockResult {
+    const fd = switch (newUdp(addr.v6)) {
+        .fd => |x| x,
+        .err => |e| return .{ .err = e },
+    };
+    if (reuse) {
+        const one: u32 = 1;
+        _ = setsockopt(socketOf(fd), sol_socket, 0x0004, std.mem.asBytes(&one), 4);
+    }
+    const sa, const len = toSock(addr);
+    if (bind(socketOf(fd), &sa, len) != 0) {
+        const e = wsaError();
+        close(fd);
+        return .{ .err = failCode(e) };
+    }
+    return .{ .fd = fd };
+}
+
+/// `sys.udpSetPeer` on Winsock: a connect to the any address removes
+/// the peer.
+pub fn udpSetPeer(fd: Fd, addr: ?Addr) ?Fail {
+    const sa, const len = toSock(addr orelse Addr{ .v6 = (sys.sockName(fd) orelse Addr{}).v6 });
+    if (connect(socketOf(fd), &sa, len) != 0) return failCode(wsaError());
+    return null;
+}
+
+/// `sys.recvDgram` on Winsock. A reset of an earlier send (an ICMP
+/// port unreachable, WSAECONNRESET) is no datagram, and a datagram cut
+/// to the buffer (WSAEMSGSIZE) is one.
+pub fn recvDgram(fd: Fd, buf: []u8) sys.Dgram {
+    while (true) {
+        var sa: Sock = undefined;
+        var len: i32 = @sizeOf(Sock);
+        const n = recvfrom(socketOf(fd), buf.ptr, clampLen(buf.len), 0, &sa, &len);
+        if (n != socket_error) return .{ .got = .{ .n = @intCast(n), .from = nameOf(&sa) } };
+        const e = wsaError();
+        if (e == wsaewouldblock) return .again;
+        if (e == 10054) continue;
+        if (e == 10040) return .{ .got = .{ .n = buf.len, .from = nameOf(&sa) } };
+        return .{ .err = failCode(e) };
+    }
+}
+
+/// `sys.sendDgram` on Winsock.
+pub fn sendDgram(fd: Fd, buf: []const u8, addr: ?Addr) ?Fail {
+    const rc = if (addr) |a| blk: {
+        const sa, const len = toSock(a);
+        break :blk sendto(socketOf(fd), buf.ptr, clampLen(buf.len), 0, &sa, len);
+    } else send(socketOf(fd), buf.ptr, clampLen(buf.len), 0);
+    if (rc == socket_error) return failCode(wsaError());
+    return null;
+}
+
+/// `sys.udpGet` on Winsock.
+pub fn udpGet(fd: Fd, v6: bool, opt: sys.UdpOpt) ?u32 {
+    const level, const name = sys.udpOptKey(opt, v6);
+    var v: u32 = 0;
+    var len: i32 = 4;
+    if (getsockopt(socketOf(fd), level, name, std.mem.asBytes(&v), &len) != 0) return null;
+    if (len == 1) return v & 0xff;
+    return v;
+}
+
+/// `sys.udpSet` on Winsock.
+pub fn udpSet(fd: Fd, v6: bool, opt: sys.UdpOpt, v: u32) ?Fail {
+    const level, const name = sys.udpOptKey(opt, v6);
+    if (setsockopt(socketOf(fd), level, name, std.mem.asBytes(&v), 4) != 0) return failCode(wsaError());
+    return null;
+}
+
+/// `sys.mcastMember` on Winsock: the same ip_mreq and ipv6_mreq.
+pub fn mcastMember(fd: Fd, join: bool, group: Addr, iface: ?Addr, index: u32) ?Fail {
+    var buf: [20]u8 = @splat(0);
+    var len: i32 = 8;
+    var level: i32 = 0;
+    var name: i32 = if (join) sys.ipn.ip_add else sys.ipn.ip_drop;
+    if (group.v6) {
+        @memcpy(buf[0..16], &group.bytes);
+        std.mem.writeInt(u32, buf[16..20], index, .little);
+        len = 20;
+        level = ipproto_ipv6;
+        name = if (join) sys.ipn.v6_add else sys.ipn.v6_drop;
+    } else {
+        @memcpy(buf[0..4], group.bytes[0..4]);
+        if (iface) |i| @memcpy(buf[4..8], i.bytes[0..4]);
+    }
+    if (setsockopt(socketOf(fd), level, name, &buf, len) != 0) return failCode(wsaError());
+    return null;
+}
+
+/// `sys.mcastIf` on Winsock.
+pub fn mcastIf(fd: Fd, v6: bool, iface: Addr, index: u32) ?Fail {
+    const rc = if (v6)
+        setsockopt(socketOf(fd), ipproto_ipv6, sys.ipn.v6_mcast_if, std.mem.asBytes(&index), 4)
+    else
+        setsockopt(socketOf(fd), 0, sys.ipn.ip_mcast_if, iface.bytes[0..4], 4);
+    if (rc != 0) return failCode(wsaError());
+    return null;
+}
+
 pub fn recvFrom(fd: Fd, buf: []u8) ?struct { usize, Addr } {
     var sa: Sock = undefined;
     var len: i32 = @sizeOf(Sock);
