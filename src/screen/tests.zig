@@ -201,30 +201,20 @@ test "ztcl::screen on a real Xvfb server: capture, -region, -data, and displays"
     const xvfb = "/usr/bin/Xvfb";
     std.Io.Dir.cwd().access(t.io, xvfb, .{}) catch return error.SkipZigTest;
     const L = std.os.linux;
-    // A free display number.
-    var n: u32 = 70 + @as(u32, @intCast(@mod(L.getpid(), 200)));
-    var path_buf: [64]u8 = undefined;
-    while (n < 400) : (n += 1) {
-        const p = std.fmt.bufPrint(&path_buf, "/tmp/.X11-unix/X{d}", .{n}) catch unreachable;
-        std.Io.Dir.cwd().access(t.io, p, .{}) catch break;
-    }
     var it: tcl.Interp = undefined;
     try it.init(t.allocator);
     defer it.deinit();
     try it.allow(@backingInt(cap.screen) | @backingInt(cap.exec) | @backingInt(cap.file) | @backingInt(cap.channels));
-    const pid_text = try ev(&it, try std.fmt.allocPrint(it.alloc(), "exec " ++ xvfb ++ " :{d} -screen 0 40x30x24 -nolisten tcp -br 2>/dev/null &", .{n}));
-    const pid = std.fmt.parseInt(i32, pid_text, 10) catch return error.SkipZigTest;
-    defer _ = L.kill(pid, L.SIG.TERM);
-    const sock = std.fmt.bufPrint(&path_buf, "/tmp/.X11-unix/X{d}", .{n}) catch unreachable;
-    var tries: usize = 0;
-    while (tries < 100) : (tries += 1) {
-        std.Io.Dir.cwd().access(t.io, sock, .{}) catch {
-            var ts: L.timespec = .{ .sec = 0, .nsec = 50_000_000 };
-            _ = L.nanosleep(&ts, null);
-            continue;
-        };
-        break;
-    } else return error.SkipZigTest;
+    // Xvfb picks a free display and writes its number: two runs at once
+    // get two displays.
+    const started = ev(&it, "set ::x [open \"|" ++ xvfb ++ " -displayfd 1 -screen 0 40x30x24 -nolisten tcp -noreset -br 2>/dev/null\" r]; gets $::x n; list $n [pid $::x]") catch return error.SkipZigTest;
+    var words = std.mem.tokenizeScalar(u8, started, ' ');
+    const n = std.fmt.parseInt(u32, words.next() orelse return error.SkipZigTest, 10) catch return error.SkipZigTest;
+    const pid = std.fmt.parseInt(i32, words.next() orelse return error.SkipZigTest, 10) catch return error.SkipZigTest;
+    defer {
+        _ = L.kill(pid, L.SIG.TERM);
+        _ = ev(&it, "catch {close $::x}") catch {};
+    }
     const env = [_][:0]const u8{try std.fmt.allocPrintSentinel(it.alloc(), "DISPLAY=:{d}", .{n}, 0)};
     it.host_env = &env;
     // A picture of the whole screen: a PNG file of the temp folder.
