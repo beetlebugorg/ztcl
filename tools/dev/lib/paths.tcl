@@ -19,6 +19,7 @@ namespace eval dev::paths {
     # The named modules of build.zig: @import("NAME") -> the file.
     variable named {
         ztcl        src/ztcl.zig
+        capi        src/capi.zig
         runner      src/cli/main.zig
         h2          src/h2/conn.zig
         tls_h2      src/tls/h2.zig
