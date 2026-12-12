@@ -80,6 +80,11 @@ pub fn cmdC(it: *Interp, argv: []const Value, call: ?*interp_mod.Cmd) Error!Valu
 
 fn runC(it: *Interp, argv: []const Value, self: *interp_mod.Command) Error!Value {
     const id: u32 = @intCast(@intFromPtr(self.ctx.?) - 1);
+    // A native package shares the memory of ztcl, also when a package of
+    // the wasm engine runs this command (`zside.copy_only`).
+    const saved_copy = zside.copy_only;
+    zside.copy_only = false;
+    defer zside.copy_only = saved_copy;
     const sh = try cext.shadowOf(it);
     const args = host.ztcl_cext_args(argv.len);
     for (argv, args[0..argv.len]) |v, *a| a.* = try zside.argOf(it, v);

@@ -24,13 +24,19 @@ const native = blk: {
 };
 const vobj = if (native) @import("vobj.zig") else struct {};
 
+/// True while a package in its own linear memory calls (`wasmrt/cext.zig`):
+/// its `Arg`s are copies, as on the WebAssembly path, also in a build
+/// with the native path. An object of the native path is an address of
+/// the host, which the package cannot read (#2377).
+pub threadlocal var copy_only: bool = false;
+
 pub const TCL_EVAL_GLOBAL: c_int = 0x20000;
 
 /// The `Arg` of `v`. A list keeps its elements: `len` is the count and
 /// `bits` the address of an array of `Arg`s. Text goes out in the
 /// modified UTF-8 of Tcl, where U+0000 is the two bytes C0 80.
 pub fn argOf(it: *Interp, v: Value) Error!Arg {
-    if (native) switch (v) {
+    if (native and !copy_only) switch (v) {
         // A list, a byte array, or a tensor crosses as an object that
         // holds it, and text that holds an object of a package as that
         // object (`vobj.zig`).
@@ -56,7 +62,7 @@ pub fn argOf(it: *Interp, v: Value) Error!Arg {
 
 /// The value of an `Arg`. Text is copied into the interp.
 pub fn valueOf(it: *Interp, a: Arg) Error!Value {
-    if (native and a.kind == 4) {
+    if (native and !copy_only and a.kind == 4) {
         const o: *vobj.Obj = @ptrFromInt(@as(usize, @intCast(a.bits)));
         return vobj.valueOf(it, o) orelse vobj.hold(it, o, vobj.text(o));
     }

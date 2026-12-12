@@ -1,0 +1,1 @@
+- **A package of `ztcl::wasm package` runs in a `ztcl` program built with `-Dcext=true`** (#2377): a list, a byte array, or a text with an object crossed as an address of the host, and the package trapped with an access out of bounds. It now gets a copy, as in a build with no `cext`.

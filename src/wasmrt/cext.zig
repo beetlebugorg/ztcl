@@ -307,6 +307,9 @@ fn hostCall(ctx: ?*anyopaque, _: *exec.Store, a: []const u64, results: []u64) ex
     const saved = cur;
     cur = p;
     defer cur = saved;
+    const saved_copy = zside.copy_only;
+    zside.copy_only = true;
+    defer zside.copy_only = saved_copy;
     var out: Arg = .{ .kind = 0, .len = 0, .bits = 0 };
     const rc: i32 = switch (h.which) {
         .cmd_create => blk: {
@@ -380,6 +383,9 @@ fn pkgCommand(it: *Interp, argv: []const Value, call: ?*interp.Cmd) Error!Value 
     const self = site orelse it.findCommand(try it.str(argv[0])) orelse return it.fail("invalid command name", .{});
     const t: *const Target = @ptrCast(@alignCast(self.ctx.?));
     const p = t.pkg;
+    const saved_copy = zside.copy_only;
+    zside.copy_only = true;
+    defer zside.copy_only = saved_copy;
     const args = try it.alloc().alloc(Arg, argv.len);
     for (argv, args) |v, *x| x.* = try zside.argOf(it, v);
     const r = run(p, t.id, args) catch |e| return @import("cmd.zig").engineErrorOf(it, e);
@@ -422,6 +428,9 @@ pub fn init(p: *Pkg, name: []const u8) exec.Error!?InitResult {
     const code: i32 = @bitCast(@as(u32, @truncate(try p.call(fe.func, &.{ip}))));
     const r = try p.call(re.func, &.{ip});
     const a = try fromPkg(p, r & 0xffff_ffff, 0);
+    const saved_copy = zside.copy_only;
+    zside.copy_only = true;
+    defer zside.copy_only = saved_copy;
     const v = zside.valueOf(p.it, a) catch return error.OutOfMemory;
     return .{ .code = code, .text = p.it.str(v) catch return error.OutOfMemory };
 }

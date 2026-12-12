@@ -487,6 +487,20 @@ fn capital(prefix: []const u8) Error![]const u8 {
     return out;
 }
 
+test "cext: a package of the wasm engine gets a list as a copy, not as an object of the host (#2377)" {
+    if (comptime !supported) return error.SkipZigTest;
+    var it: Interp = undefined;
+    try it.init(std.testing.allocator);
+    defer it.deinit();
+    const l = try value.newList(it.alloc(), &.{ .{ .int = 1 }, .{ .str = "x" } });
+    try std.testing.expectEqual(@as(u32, 4), (try zside.argOf(&it, l)).kind);
+    zside.copy_only = true;
+    defer zside.copy_only = false;
+    const a = try zside.argOf(&it, l);
+    try std.testing.expectEqual(@as(u32, 3), a.kind);
+    try std.testing.expectEqualStrings("1 x", try it.str(try zside.valueOf(&it, a)));
+}
+
 test "cext: prefixOf follows the rule of Tcl 8.6" {
     try std.testing.expectEqualStrings("sqlite", prefixOf("/a/libsqlite3.54.1.so"));
     try std.testing.expectEqualStrings("tdom", prefixOf("tdom0.9.so"));
