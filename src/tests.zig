@@ -4540,6 +4540,14 @@ test "info frame: levels, places, and coroutines" {
         .{ "info frame x", "!expected integer but got \"x\"" },
         .{ "info frame 1 2", "!wrong # args: should be \"info frame ?number?\"" },
         .{ "oo::class create c {method m {} {info frame 0}}; [c new] m", "type proc line 1 cmd {info frame 0} method m class ::c level 0" },
+        // A command substitution of `subst` is a level of type eval, but
+        // Tcl compiles the subst of a literal word in a proc into its
+        // level (#982).
+        .{ "subst {[info frame 0]}", "type eval line 1 cmd {info frame 0} level 0" },
+        .{ "proc f {} {\n\n subst {[info frame 0]}}; f", "type proc line 3 cmd {info frame 0} proc ::f level 0" },
+        .{ "proc f {} {set x {[info frame 0]}; subst $x}; f", "type eval line 1 cmd {info frame 0} proc ::f level 0" },
+        // A word of `{*}` is no literal word that gives a place.
+        .{ "eval {*}{info frame 0}", "type eval line 1 cmd {info frame 0} level 0" },
     });
     if (!@import("coro.zig").supported) return;
     try check(&.{
@@ -4548,6 +4556,25 @@ test "info frame: levels, places, and coroutines" {
         .{ "proc a {} {while 1 {yield [info frame]}}; proc b {} foo; coroutine foo a; set l1 [foo]; set l2 [b]; expr {$l2 - $l1}", "1" },
         .{ "dict get [coroutine X coroutine Y info frame 0] cmd", "coroutine X coroutine Y info frame 0" },
     });
+}
+
+test "info: cmdcount under a compute limit, and errorstack and loaded of a child (#982)" {
+    try check(&.{
+        .{ "set a [info cmdcount]; expr {$a >= 0 && $a < 100}", "1" },
+        .{ "set a [info cmdcount]; set x 1; expr {[info cmdcount] > $a}", "1" },
+        .{ "info errorstack nope", "!could not find interpreter \"nope\"" },
+        .{ "info loaded nope", "!could not find interpreter \"nope\"" },
+    });
+    var it: tcl.Interp = undefined;
+    try it.init(std.testing.allocator);
+    defer it.deinit();
+    try it.allow(@backingInt(tcl.interp.Capability.interp));
+    const cases = [_][2][]const u8{
+        .{ "interp create s; catch {s eval {error boom}}; info errorstack s", "INNER {error boom}" },
+        .{ "info loaded s", "" },
+        .{ "interp create {s t}; catch {s eval {t eval {set nope}}}; info errorstack {s t}", "INNER {set nope}" },
+    };
+    for (cases) |c| try expectCase(&it, c[0], c[1]);
 }
 
 test "info frame: the lines of the backslash-newlines of a braced word" {

@@ -364,8 +364,6 @@ command info {
         error {info frame 1 2} {wrong # args: should be "info frame ?number?"} {TCL WRONGARGS}
         difference {A backslash-newline in a braced word makes the lines after it in that word one line lower than in Tcl. This is true of a proc body and of a script of `if` or another command.}
         difference {A script that runs a second time is bytecode, and then the commands of it that ztcl compiles into its code add no level, also where Tcl adds one, such as `foreach` outside a proc.}
-        difference {In some cases of `{*}`, the type and the line differ from Tcl. For example, `eval {*}{info frame 0}` in a file gives the type `source` with the line of the file, where Tcl gives the type `eval` with line 1.}
-        difference {`subst` of a braced word in a file gives the type `source` with the line of the file, where Tcl gives the type `eval` with line 1.}
         difference {The body of a method of TclOO has the type `proc` with lines from 1 in the body, where Tcl gives the type `source` with the lines of the file.}
         difference {`interp debug` and its option `-frame` are not in ztcl.}
     }
@@ -432,7 +430,7 @@ command info {
     subcommand cmdcount {
         synopsis {info cmdcount}
         summary {Gives the count of compute units that the interpreter used.}
-        description {With no compute limit, gives the count of [compute units](limits/#the-compute-limit) that the interpreter used since it started. The count goes up as a script runs, so the difference of two calls is the work between them.}
+        description {Gives the count of [compute units](limits/#the-compute-limit) that the interpreter used since it started, also under a compute limit. The count goes up as a script runs, so the difference of two calls is the work between them.}
         returns {An integer.}
         see {ztcl::meter}
         example {string is integer [info cmdcount]} 1
@@ -478,21 +476,21 @@ command info {
     subcommand loaded {
         synopsis {info loaded ?INTERP?}
         summary {Gives an empty list: ztcl loads no binary package.}
-        description {Gives an empty list. The only INTERP is an empty string, the current interpreter, and each other name is an error.}
+        description {Gives an empty list. INTERP names the current interpreter, with an empty string, or one of its children, and the name of no interpreter is an error.}
         returns {An empty list.}
         see {package}
         argument INTERP {
             type {interpreter path}
             optional
             default {the current interpreter}
-            summary {The interpreter: only an empty string.}
+            summary {The path of the interpreter: an empty string or a child.}
         }
         example {info loaded} {}
         example {info loaded {}} {}
-        error {info loaded nointerp} {could not find interpreter "nointerp"} {TCL LOOKUP INTERP}
+        error {info loaded nointerp} {could not find interpreter "nointerp"} {TCL LOOKUP INTERP nointerp}
         error {info loaded {} pk} {wrong # args: should be "info loaded ?interp?"} {TCL WRONGARGS} -tcl 8.6
         example {info loaded {} pk} {} -note {In Tcl 9.1 the second word is the name of a package.} -tcl 9.1
-        difference {`info loaded` gives an empty list and accepts no child interpreter.}
+        difference {`info loaded` gives an empty list.}
     }
 
     subcommand nameofexecutable {
@@ -533,7 +531,7 @@ command info {
         description {
             Gives the stack of the last error, as the option `-errorstack` of `catch` has it: a list of pairs. The first pair is INNER and the text of the failed command. Then each proc that the error left adds CALL and the words of its call, from the innermost. A `catch` that runs in the script of `uplevel` adds UP and the count of the levels of the `uplevel`.
 
-            The only INTERP is an empty string, the current interpreter, and each other name is an error.
+            INTERP names the current interpreter, with an empty string, or one of its children, and the name of no interpreter is an error.
         }
         returns {A list of pairs.}
         see {catch {info frame} return}
@@ -541,7 +539,7 @@ command info {
             type {interpreter path}
             optional
             default {the current interpreter}
-            summary {The interpreter: only an empty string.}
+            summary {The path of the interpreter: an empty string or a child.}
         }
         example {
             proc e1 {} {error boom}
@@ -550,11 +548,10 @@ command info {
             info errorstack
         } {INNER {error boom} CALL e1 CALL {e2 7}}
         example {catch {set nope}; info errorstack} {INNER {set nope}}
-        error {info errorstack nope} {could not find interpreter "nope"} {TCL LOOKUP INTERP}
+        error {info errorstack nope} {could not find interpreter "nope"} {TCL LOOKUP INTERP nope}
         error {info errorstack a b} {wrong # args: should be "info errorstack ?interp?"} {TCL WRONGARGS}
         difference {The first word pair is INNER and the text of the failed command, where Tcl has the words of its bytecode instruction.}
         difference {An error that leaves the script of `uplevel` adds no UP pair. Tcl adds UP for it.}
-        difference {`info errorstack` accepts no child interpreter.}
     }
 
     subcommand coroutine {

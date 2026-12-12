@@ -2667,6 +2667,14 @@ pub const Interp = struct {
             it.rootCounter().setOverStart(false);
         };
         if (outer) it.rootCounter().clearRefused();
+        // `info cmdcount` of an interpreter that no parent entered counts
+        // from the limit that the embedder set before this call, as
+        // `child.enter` does for a child.
+        const own = outer and it.active == 0;
+        if (own) it.cmd_base = it.cmd_saved +| (it.compute_limit + it.lim_hold);
+        defer if (own) {
+            it.cmd_saved = it.cmd_base -| (it.compute_limit + it.lim_hold);
+        };
         var r = it.evalTopInner(s);
         // A refused request becomes the error of the memory limit, also
         // when a command did not pass the allocation error on.
