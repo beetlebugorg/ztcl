@@ -32,6 +32,8 @@ const speech = @import("speech.zig");
 const stream_mod = @import("stream.zig");
 const device = @import("../device.zig");
 const fold = @import("fold.zig");
+const model = @import("../model.zig");
+const tclCommand = @import("../tclcommand.zig").tclCommand;
 const Interp = interp.Interp;
 const Error = interp.Error;
 const Cmd = interp.Cmd;
@@ -53,8 +55,8 @@ const Handle = struct {
 
 const subs = [_]struct { name: []const u8, f: interp.NativeFn }{
     .{ .name = "_load", .f = cmdLoad },
-    .{ .name = "families", .f = cmdFamilies },
-    .{ .name = "_digest", .f = cmdDigest },
+    .{ .name = "families", .f = tclCommand(model.Fn(families, .{ .doc = "The names of the model families that load reads.", .tcl = "ztcl::speech families" })) },
+    .{ .name = "_digest", .f = tclCommand(model.Fn(digest, .{ .doc = "The SHA-256 of a file in hex.", .tcl = "ztcl::speech::_digest", .args = &.{"path"} })) },
 };
 
 const modules_list = [_]mods.Module{.{
@@ -78,19 +80,15 @@ fn eql(a: []const u8, b: []const u8) bool {
     return std.mem.eql(u8, a, b);
 }
 
-fn cmdFamilies(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
-    if (argv.len != 1) return it.wrongArgs("ztcl::speech families");
-    var items: [speech.families.len]Value = undefined;
-    for (&items, speech.families) |*o, n| o.* = .{ .str = n };
-    return value.newList(it.alloc(), &items);
+/// `families`: the names of the model families.
+fn families() []const []const u8 {
+    return &speech.families;
 }
 
 /// `_digest PATH`: the SHA-256 of the file PATH in hex, read in blocks
 /// of 64 KB, for `fetch` and `import` of speech.tcl.
-fn cmdDigest(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
-    if (argv.len != 2) return it.wrongArgs("ztcl::speech::_digest path");
+fn digest(it: *Interp, path: []const u8) Error![]const u8 {
     try needFile(it, "digest");
-    const path = try it.str(argv[1]);
     const fd = try open(it, path);
     defer sys.close(fd);
     var h = std.crypto.hash.sha2.Sha256.init(.{});
@@ -108,7 +106,7 @@ fn cmdDigest(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
     var d: [32]u8 = undefined;
     h.final(&d);
     const hex = std.fmt.bytesToHex(d, .lower);
-    return .{ .str = try it.alloc().dupe(u8, &hex) };
+    return it.alloc().dupe(u8, &hex);
 }
 
 fn needFile(it: *Interp, what: []const u8) Error!void {

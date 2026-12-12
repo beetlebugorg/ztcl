@@ -161,6 +161,64 @@ pub fn truthOf(v: Value) Fault!bool {
     };
 }
 
+// ---- Names of a table ----
+
+/// The result of `pick`: the place of the name, or no name, or more than
+/// one name for a prefix.
+pub const Pick = union(enum) { found: usize, bad, ambiguous };
+
+/// The place of `key` in `names` by the rule of `Tcl_GetIndexFromObj`:
+/// an equal name, or else a prefix of exactly one name. An empty key is
+/// a prefix of each name, so it is ambiguous when there are two names or
+/// more. With `exact`, only an equal name counts.
+pub fn pick(names: []const []const u8, key: []const u8, exact: bool) Pick {
+    var found: ?usize = null;
+    var matches: usize = 0;
+    for (names, 0..) |n, i| {
+        if (std.mem.eql(u8, n, key)) return .{ .found = i };
+        if (!exact and key.len > 0 and std.mem.startsWith(u8, n, key)) {
+            found = i;
+            matches += 1;
+        }
+    }
+    if (!exact and key.len == 0 and names.len > 1) return .ambiguous;
+    if (matches == 1) return .{ .found = found.? };
+    return if (matches > 1) .ambiguous else .bad;
+}
+
+/// Appends the names of a table as `Tcl_GetIndexFromObj` lists them
+/// after "must be ": "a", "a or b", or "a, b, or c". Empty names are
+/// left out, as in Tcl.
+pub fn appendNames(a: std.mem.Allocator, w: *std.ArrayList(u8), names: []const []const u8, prefix: []const u8) error{OutOfMemory}!void {
+    var count: usize = 0;
+    for (names) |n| count += @intFromBool(n.len > 0);
+    var k: usize = 0;
+    for (names) |n| {
+        if (n.len == 0) continue;
+        if (k > 0) try w.appendSlice(a, if (k + 1 == count) (if (count > 2) ", or " else " or ") else ", ");
+        try w.appendSlice(a, prefix);
+        try w.appendSlice(a, n);
+        k += 1;
+    }
+}
+
+test "pick follows Tcl_GetIndexFromObj" {
+    const names = [_][]const u8{ "add", "append", "remove" };
+    try std.testing.expectEqual(Pick{ .found = 2 }, pick(&names, "r", false));
+    try std.testing.expectEqual(Pick{ .found = 0 }, pick(&names, "add", false));
+    try std.testing.expectEqual(Pick.ambiguous, pick(&names, "a", false));
+    try std.testing.expectEqual(Pick.ambiguous, pick(&names, "", false));
+    try std.testing.expectEqual(Pick.bad, pick(&names, "r", true));
+    try std.testing.expectEqual(Pick.bad, pick(&names, "x", false));
+    var w: std.ArrayList(u8) = .empty;
+    defer w.deinit(std.testing.allocator);
+    try appendNames(std.testing.allocator, &w, &names, "-");
+    try std.testing.expectEqualStrings("-add, -append, or -remove", w.items);
+    w.clearRetainingCapacity();
+    try appendNames(std.testing.allocator, &w, names[0..2], "");
+    try std.testing.expectEqualStrings("add or append", w.items);
+}
+
 // ---- Indexes ----
 
 /// An index word: an offset from the start, or from the last element.

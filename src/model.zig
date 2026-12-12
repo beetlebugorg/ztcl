@@ -8,7 +8,9 @@
 //! SPDX-License-Identifier: BSD-2-Clause
 
 /// The entry of the core function `f`. `o` has `doc`, the name of each
-/// surface (`tcl_c`: a slot of the Tcl C API), and, when `f` can fail,
+/// surface (`tcl_c`: a slot of the Tcl C API; `tcl`: the words of a Tcl
+/// command for its usage message, with `args`, the names of the
+/// arguments), and, when `f` can fail,
 /// `errors`: the message function `fn (E, []const u8) Message` of the
 /// error set of `f`, which gets the text of the first argument.
 pub fn Fn(comptime f: anytype, comptime o: anytype) type {
@@ -16,6 +18,8 @@ pub fn Fn(comptime f: anytype, comptime o: anytype) type {
         pub const func = f;
         pub const doc: []const u8 = o.doc;
         pub const tcl_c: []const u8 = if (@hasField(@TypeOf(o), "tcl_c")) o.tcl_c else "";
+        pub const tcl: []const u8 = if (@hasField(@TypeOf(o), "tcl")) o.tcl else "";
+        pub const args: []const []const u8 = if (@hasField(@TypeOf(o), "args")) o.args else &.{};
         pub const errors = if (@hasField(@TypeOf(o), "errors")) o.errors else {};
     };
 }
