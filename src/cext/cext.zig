@@ -362,6 +362,42 @@ test "cext: the typed call runs the variable operations on the core" {
     try std.testing.expectEqual(1, zside.call(&it, 999, &.{}, &out, H));
 }
 
+test "cext: the typed call runs the regexp engine" {
+    if (comptime !supported) return error.SkipZigTest;
+    var it: Interp = undefined;
+    try it.init(std.testing.allocator);
+    defer it.deinit();
+    const H = struct {
+        pub fn handleOf(_: *Interp) Error!u32 {
+            return 0;
+        }
+        pub fn interpOf(_: u32) ?*Interp {
+            return null;
+        }
+    };
+    const txt = struct {
+        fn f(s: []const u8) host.Arg {
+            return .{ .kind = 0, .len = @intCast(s.len), .bits = @intFromPtr(s.ptr) };
+        }
+    }.f;
+    const int = struct {
+        fn f(n: u64) host.Arg {
+            return .{ .kind = 1, .len = 0, .bits = n };
+        }
+    }.f;
+    const Op = zside.Op;
+    var out: host.Arg = undefined;
+    try std.testing.expectEqual(0, zside.call(&it, @backingInt(Op.re_about), &.{ txt("(a)(b)?"), int(0) }, &out, H));
+    try std.testing.expectEqualStrings("2", try it.str(try zside.valueOf(&it, out)));
+    try std.testing.expectEqual(1, zside.call(&it, @backingInt(Op.re_about), &.{ txt("(a"), int(0) }, &out, H));
+    // NOCASE, from character 2: the indices count from the start of the text.
+    try std.testing.expectEqual(0, zside.call(&it, @backingInt(Op.re_exec), &.{ txt("b(c)"), int(0o10), txt("\u{e9}bxBC"), int(2) }, &out, H));
+    const v = try zside.valueOf(&it, out);
+    try std.testing.expectEqualStrings("{3 4} {4 4}", try it.str(v));
+    try std.testing.expectEqual(0, zside.call(&it, @backingInt(Op.re_exec), &.{ txt("z"), int(0), txt("abc"), int(0) }, &out, H));
+    try std.testing.expectEqualStrings("", try it.str(try zside.valueOf(&it, out)));
+}
+
 test "cext: a list crosses with no copy, and a package object comes back" {
     if (comptime !supported) return error.SkipZigTest;
     var it: Interp = undefined;

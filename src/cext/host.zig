@@ -124,6 +124,13 @@ pub const Op = enum(u32) {
     /// {level other local}: links `local` to `other` of frame `level`,
     /// as `upvar` does.
     var_upvar = 16,
+    /// {pattern flags}: the count of the subexpressions of `pattern`,
+    /// with the `TCL_REG_*` bits of `flags`.
+    re_about = 17,
+    /// {pattern flags text start}: the index pairs of the first match
+    /// from character `start`, as `regexp -inline -indices -start`
+    /// gives them, or an empty list.
+    re_exec = 18,
     _,
 };
 

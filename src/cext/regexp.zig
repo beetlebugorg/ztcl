@@ -2,18 +2,18 @@
 //! native path (`stubs.zig`) and the WebAssembly path (`wasm_stubs.zig`)
 //! use this one file.
 //!
-//! The `regexp` command of ztcl compiles and runs each expression: the
-//! slots evaluate `::regexp` with the options of the flags, and the
-//! interp result is the same after the call. A `Tcl_RegExp` is the
-//! address of a `Re`: the pattern, the flags, and the indices of the
-//! last match. Tcl_RegExpCompile checks the pattern with `-about`,
+//! The engine of ztcl (`regex.zig`) compiles and runs each expression
+//! through the typed calls `re_about` and `re_exec` of `host.call`, and
+//! the interp result is the same after a call that works. A `Tcl_RegExp`
+//! is the address of a `Re`: the pattern, the flags, and the indices of
+//! the last match. Tcl_RegExpCompile checks the pattern with `re_about`,
 //! which also gives the count of subexpressions. An `Re` is kept in a
 //! list of the thread for its pattern and flags, so the same pattern
 //! gives the same handle, and a handle stays valid until the thread
 //! ends.
 //!
 //! An exec of the text at `text` with the start of the string at
-//! `start` gives `regexp -start` the characters between the two, so
+//! `start` gives `re_exec` the characters between the two, so
 //! `^` does not match at `text` when `text` is after `start`.
 //!
 //! Copyright (c) 2026 Jeremy Collins
@@ -71,22 +71,6 @@ fn word(s: []const u8) *Obj {
     return obj.Tcl_NewStringObj(s.ptr, @intCast(s.len));
 }
 
-/// The words of a `regexp` command for `re`, up to the `--`.
-fn optionWords(list: *std.ArrayList(*Obj), flags: c_int) void {
-    const add = struct {
-        fn f(l: *std.ArrayList(*Obj), s: []const u8) void {
-            const o = word(s);
-            obj.incr(o);
-            l.append(gpa, o) catch panicText("out of memory");
-        }
-    }.f;
-    add(list, "::regexp");
-    if (flags & NOCASE != 0) add(list, "-nocase");
-    if (flags & EXPANDED != 0) add(list, "-expanded");
-    if (flags & NLSTOP != 0) add(list, "-linestop");
-    if (flags & NLANCH != 0) add(list, "-lineanchor");
-}
-
 /// The pattern with the prefix of the syntax of `flags`.
 fn fullPattern(a: std.mem.Allocator, pat: []const u8, flags: c_int) []const u8 {
     const prefix: []const u8 = if (flags & QUOTE != 0) "***=" else switch (flags & ADVANCED) {
@@ -117,9 +101,18 @@ pub fn run(ip: *Interp, list: *std.ArrayList(*Obj), out: *?*Obj) c_int {
     return OK;
 }
 
-fn push(list: *std.ArrayList(*Obj), o: *Obj) void {
-    obj.incr(o);
-    list.append(gpa, o) catch panicText("out of memory");
+/// Runs operation `o` of the engine of ztcl with the typed call. Gives
+/// the result with a reference, or null after an error, with the message
+/// in the interp result.
+fn call(ip: *Interp, o: host.Op, words: []const *Obj) ?*Obj {
+    if (host.call(ip, o, words) != OK) {
+        host.takeReply(ip);
+        @import("errors.zig").takeError(ip);
+        return null;
+    }
+    const r = host.objOf(host.reply);
+    obj.incr(r);
+    return r;
 }
 
 fn compile(ip: *Interp, pat: []const u8, flags: c_int) ?*Re {
@@ -128,19 +121,10 @@ fn compile(ip: *Interp, pat: []const u8, flags: c_int) ?*Re {
     }
     var arena = std.heap.ArenaAllocator.init(gpa);
     defer arena.deinit();
-    var list: std.ArrayList(*Obj) = .empty;
-    optionWords(&list, flags);
-    push(&list, word("-about"));
-    push(&list, word("--"));
-    push(&list, word(fullPattern(arena.allocator(), pat, flags)));
-    var r: ?*Obj = null;
-    if (run(ip, &list, &r) != OK) return null;
-    defer obj.decr(r.?);
+    const r = call(ip, .re_about, &.{ word(fullPattern(arena.allocator(), pat, flags)), obj.Tcl_NewWideIntObj(flags) }) orelse return null;
+    defer obj.decr(r);
     var n: c_int = 0;
-    var first: ?*Obj = null;
-    if (obj.Tcl_ListObjIndex(null, r.?, 0, &first) == OK) if (first) |f| {
-        _ = obj.Tcl_GetIntFromObj(null, f, &n);
-    };
+    _ = obj.Tcl_GetIntFromObj(null, r, &n);
     const re = gpa.create(Re) catch panicText("out of memory");
     re.* = .{ .pattern = gpa.dupe(u8, pat) catch panicText("out of memory"), .flags = flags, .ip = ip, .nsubs = n };
     cache.append(gpa, re) catch panicText("out of memory");
@@ -154,24 +138,17 @@ fn exec(ip0: ?*Interp, re: *Re, text: []const u8, start: usize) c_int {
     const ip = ip0 orelse re.ip;
     var arena = std.heap.ArenaAllocator.init(gpa);
     defer arena.deinit();
-    var list: std.ArrayList(*Obj) = .empty;
-    optionWords(&list, re.flags);
-    push(&list, word("-inline"));
-    push(&list, word("-indices"));
-    if (start > 0) {
-        push(&list, word("-start"));
-        push(&list, obj.Tcl_NewWideIntObj(@intCast(start)));
-    }
-    push(&list, word("--"));
-    push(&list, word(fullPattern(arena.allocator(), re.pattern, re.flags)));
-    push(&list, word(text));
-    var r: ?*Obj = null;
-    if (run(ip, &list, &r) != OK) return -1;
-    defer obj.decr(r.?);
+    const r = call(ip, .re_exec, &.{
+        word(fullPattern(arena.allocator(), re.pattern, re.flags)),
+        obj.Tcl_NewWideIntObj(re.flags),
+        word(text),
+        obj.Tcl_NewWideIntObj(@intCast(start)),
+    }) orelse return -1;
+    defer obj.decr(r);
     re.matches.clearRetainingCapacity();
     var objc: abi.Size = 0;
     var objv: [*]*Obj = undefined;
-    if (obj.Tcl_ListObjGetElements(null, r.?, &objc, &objv) != OK) return -1;
+    if (obj.Tcl_ListObjGetElements(null, r, &objc, &objv) != OK) return -1;
     if (objc == 0) return 0;
     for (objv[0..@intCast(objc)]) |pair| {
         var a: ?*Obj = null;
