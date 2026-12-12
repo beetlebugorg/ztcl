@@ -498,9 +498,22 @@ fn wasiOptions(it: *Interp, v: Value) Error!wasi.Options {
             o.dirs = out;
         } else if (eql(k, "stdin")) {
             o.stdin = try more.bytesOf(it, x);
-        } else return it.failCode("TCL LOOKUP INDEX option", "bad WASI option \"{s}\": must be args, dirs, env, or stdin", .{k});
+        } else if (eql(k, "clock")) {
+            // `steady`: with no capability clock, a clock that starts at 0
+            // and steps 1 µs at each read (ztcl#2379).
+            const c = try it.str(x);
+            if (eql(c, "steady")) o.steady = true else if (eql(c, "host")) o.steady = false else return it.failCode("TCL LOOKUP INDEX value", "bad clock \"{s}\": must be host or steady", .{c});
+        } else return it.failCode("TCL LOOKUP INDEX option", "bad WASI option \"{s}\": must be args, clock, dirs, env, or stdin", .{k});
     }
     return o;
+}
+
+/// Whether the dict of `-wasi` gives the key `clock`.
+fn hasClockKey(it: *Interp, v: Value) Error!bool {
+    const pairs = try dict.flatPairs(it, v);
+    var i: usize = 0;
+    while (i < pairs.len) : (i += 2) if (eql(try it.str(pairs[i]), "clock")) return true;
+    return false;
 }
 
 fn parseInstOpts(it: *Interp, argv: []const Value, o: *InstOpts) Error!void {
@@ -982,7 +995,7 @@ fn cmdPackage(it: *Interp, argv: []const Value) Error!Value {
         prefix = try it.str(argv[i]);
         i += 1;
     }
-    var o: InstOpts = .{ .wasi = .{} };
+    var o: InstOpts = .{ .wasi = .{ .steady = true } };
     while (i < argv.len) : (i += 2) {
         const k = try it.str(argv[i]);
         if (!eql(k, "-wasi")) return it.failCode("TCL LOOKUP INDEX option", "bad option \"{s}\": must be -wasi", .{k});
@@ -990,6 +1003,7 @@ fn cmdPackage(it: *Interp, argv: []const Value) Error!Value {
         o.wasi = try wasiOptions(it, argv[i + 1]);
     }
     const name = try initName(it, file, prefix);
+    o.wasi.?.steady = true;
     _ = try addModule(it, try readFile(it, file));
     const mr = st.modules.items[st.modules.items.len - 1].?;
     const p = try gpa.create(cext.Pkg);

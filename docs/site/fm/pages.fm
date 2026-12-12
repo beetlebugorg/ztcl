@@ -11,7 +11,7 @@ docs/quickstart.md quickstart/ "Quick start"
 docs/cli.md cli/ "The ztcl program"
 group "Build a program"
 docs/projects.md projects/ "Projects and libraries"
-docs/project-commands.md project-commands/ "Commands in Rust"
+docs/project-commands.md project-commands/ "Commands in Rust and Go"
 docs/build.md build/ "Build a program"
 docs/targets.md targets/ Targets
 docs/strip.md strip/ "Strip a program"

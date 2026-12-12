@@ -122,7 +122,7 @@ pub fn payloadOf(a: Allocator, proj: project.Project, main_data: []const u8, fil
 
 /// Reads the project of the folder `dir` and gives what a run needs, or
 /// prints the error to `err` and gives null.
-pub fn prepare(io: Io, a: Allocator, dir: Io.Dir, err: *Io.Writer) !?Prepared {
+pub fn prepare(io: Io, a: Allocator, dir: Io.Dir, env: *const std.process.Environ.Map, err: *Io.Writer) !?Prepared {
     const read = try readProjectText(io, a, dir, "ztcl run", err) orelse return null;
     const proj = read.project;
     const main_data = if (proj.main) |m| dir.readFileAlloc(io, m, a, .limited(max_file)) catch |e| {
@@ -137,7 +137,7 @@ pub fn prepare(io: Io, a: Allocator, dir: Io.Dir, err: *Io.Writer) !?Prepared {
     // the cache of `build/ext`.
     const exts = try extensions.plan(io, a, dir, proj);
     if (exts.len > 0) {
-        const built = try extensions.build(io, a, dir, exts, err);
+        const built = try extensions.build(io, a, dir, exts, env, err);
         try extensions.report(a, built.diags, false, err);
         if (built.failed) return null;
         for (built.entries) |e| try files.append(a, .{ .name = e.name, .data = e.data });

@@ -1196,7 +1196,7 @@ pub fn runWith(init: std.process.Init, setup: ?*const fn (*tcl.Interp) anyerror!
             }
             first += 2;
         }
-        const p = try tcl.runcmd.prepare(io, arena, Io.Dir.cwd(), &err_w.interface) orelse {
+        const p = try tcl.runcmd.prepare(io, arena, Io.Dir.cwd(), init.environ_map, &err_w.interface) orelse {
             err_w.interface.flush() catch {};
             std.process.exit(1);
         };

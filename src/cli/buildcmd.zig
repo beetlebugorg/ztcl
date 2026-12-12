@@ -189,7 +189,7 @@ pub fn run(io: Io, a: std.mem.Allocator, env: anytype, args: []const [:0]const u
             // their modules and the script that loads them come first.
             const exts = try tcl.extensions.plan(io, a, cwd0, proj);
             if (exts.len > 0) {
-                const built = try tcl.extensions.build(io, a, cwd0, exts, if (json) &discard_w.writer else out);
+                const built = try tcl.extensions.build(io, a, cwd0, exts, env, if (json) &discard_w.writer else out);
                 try tcl.extensions.report(a, built.diags, json, out);
                 if (built.failed) return 1;
                 ext_entries = built.entries;

@@ -143,14 +143,14 @@ command ztcl::wasm {
             value DICT
             type dict
             summary {Gives the module the imports of WASI preview 1.}
-            description {The keys are `args`, `env`, `dirs`, and `stdin`, as the options of `run` of the same names. A call of `_start` that calls `proc_exit` is an error with the code `ZTCL WASM EXIT CODE`.}
+            description {The keys are `args`, `env`, `dirs`, and `stdin`, as the options of `run` of the same names, and `clock`. With no capability `clock`, `clock_time_get` gives ENOTCAPABLE; `clock steady` gives a clock that starts at 0 and steps 1 µs at each read, so a run stays deterministic. `clock host`, the default, is the clock of ztcl. A call of `_start` that calls `proc_exit` is an error with the code `ZTCL WASM EXIT CODE`.}
             example {
                 # (import "wasi_snapshot_preview1" "proc_exit") and a "_start" that exits with 3
                 set em [ztcl::wasm new [binary decode hex 0061736d0100000001080260017f0060000002240116776173695f736e617073686f745f70726576696577310970726f635f657869740000030201010503010001071302066d656d6f72790200065f737461727400010a08010600410310000b]]
                 set ew [ztcl::wasm instantiate $em -wasi {}]
                 list [catch {ztcl::wasm call $ew _start} msg o] $msg [dict get $o -errorcode]
             } {1 {wasm exit 3} {ZTCL WASM EXIT 3}}
-            error {ztcl::wasm instantiate $m -wasi {bogus 1}} {bad WASI option "bogus": must be args, dirs, env, or stdin} {TCL LOOKUP INDEX option}
+            error {ztcl::wasm instantiate $m -wasi {bogus 1}} {bad WASI option "bogus": must be args, clock, dirs, env, or stdin} {TCL LOOKUP INDEX option}
         }
         option -command {
             value NAME
@@ -292,7 +292,7 @@ command ztcl::wasm {
             value DICT
             type dict
             summary {Gives the package the folders and the other values of WASI.}
-            description {The keys of the `-wasi` option of `instantiate`. With no `-wasi`, the package gets the imports of WASI with no folder. The options are checked before the file is read. A `-wasi` with no value is a wrong count of arguments.}
+            description {The keys of the `-wasi` option of `instantiate`. With no `-wasi`, the package gets the imports of WASI with no folder. A package has `clock steady` unless the dict gives `clock`, so the runtime of Go can start with no capability `clock`. The options are checked before the file is read. A `-wasi` with no value is a wrong count of arguments.}
             example {
                 set f [open add.wasm wb]
                 puts -nonewline $f [binary decode hex 0061736d0100000001070160027f7f017f030201000707010361646400000a09010700200020016a0b]
@@ -300,7 +300,7 @@ command ztcl::wasm {
                 catch {ztcl::wasm package add.wasm Add -wasi {dirs {. .}}} msg
                 set msg
             } {the module "add.wasm" has no export "ztcl_cext_reply" of a C package}
-            error {ztcl::wasm package x.wasm Add -wasi {bogus 1}} {bad WASI option "bogus": must be args, dirs, env, or stdin} {TCL LOOKUP INDEX option}
+            error {ztcl::wasm package x.wasm Add -wasi {bogus 1}} {bad WASI option "bogus": must be args, clock, dirs, env, or stdin} {TCL LOOKUP INDEX option}
             error {ztcl::wasm package x.wasm Add -wasi} {wrong # args: should be "ztcl::wasm package fileName ?prefix? ?-wasi dict?"} {TCL WRONGARGS}
             error {ztcl::wasm package x.wasm Add -bogus 1} {bad option "-bogus": must be -wasi} {TCL LOOKUP INDEX option}
         }
