@@ -882,6 +882,31 @@ pub fn systemLookup(a: std.mem.Allocator, host: []const u8, timeout_ms: u32, out
     return .found;
 }
 
+/// SO_KEEPALIVE of Winsock; IPPROTO_TCP and TCP_NODELAY are 6 and 1.
+const so_keepalive: i32 = 0x0008;
+
+/// `sys.sockFlag` on Winsock.
+pub fn sockFlag(fd: Fd, f: sys.SockFlag) ?bool {
+    var v: u32 = 0;
+    var len: i32 = 4;
+    const rc = switch (f) {
+        .nodelay => getsockopt(socketOf(fd), 6, 1, std.mem.asBytes(&v), &len),
+        .keepalive => getsockopt(socketOf(fd), sol_socket, so_keepalive, std.mem.asBytes(&v), &len),
+    };
+    if (rc != 0) return null;
+    // Winsock writes one byte for a BOOLEAN option of TCP.
+    return v & 0xff != 0;
+}
+
+/// `sys.setSockFlag` on Winsock.
+pub fn setSockFlag(fd: Fd, f: sys.SockFlag, on: bool) bool {
+    const v: u32 = @intFromBool(on);
+    return switch (f) {
+        .nodelay => setsockopt(socketOf(fd), 6, 1, std.mem.asBytes(&v), 4),
+        .keepalive => setsockopt(socketOf(fd), sol_socket, so_keepalive, std.mem.asBytes(&v), 4),
+    } == 0;
+}
+
 pub fn connectError(fd: Fd) ?Fail {
     const s = socketOf(fd);
     const code = socketError(s);

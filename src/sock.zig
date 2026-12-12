@@ -261,11 +261,16 @@ pub fn option(it: *Interp, c: *chan.Channel, o: []const u8) Error!?Value {
     // (socket.test 14.16 and 14.17).
     if (c.connecting and (eql(o, "-sockname") or eql(o, "-peername"))) return Value.empty;
     if (eql(o, "-sockname")) return try sockNames(it, c);
-    if (c.kind == .server) return null;
+    if (it.tcl9()) if (flagOf(o)) |f| return .{ .int = @intFromBool(sys.sockFlag(c.fd, f) orelse false) };
     if (eql(o, "-peername")) {
-        const n = sys.peerName(c.fd) orelse return it.fail("can't get peername: socket is not connected", .{});
+        // A server has no peer: Tcl gives the error of getpeername.
+        const n = (if (c.kind == .server) null else sys.peerName(c.fd)) orelse {
+            const f = chan.notConn(it);
+            return it.failCode(try std.fmt.allocPrint(it.alloc(), "POSIX {s} {{{s}}}", .{ f.name, f.text }), "can't get peername: {s}", .{f.text});
+        };
         return try nameList(it, n);
     }
+    if (c.kind == .server) return null;
     if (eql(o, "-error")) {
         if (c.connecting) chan.progress(it, c);
         if (c.fail == null and !c.connecting) c.fail = sys.connectError(c.fd);
@@ -275,6 +280,20 @@ pub fn option(it: *Interp, c: *chan.Channel, o: []const u8) Error!?Value {
     }
     if (eql(o, "-connecting")) return .{ .int = @intFromBool(c.connecting) };
     return null;
+}
+
+/// The flag of `-nodelay` or `-keepalive` (Tcl 9, TIP 344), or null.
+pub fn flagOf(o: []const u8) ?sys.SockFlag {
+    if (eql(o, "-nodelay")) return .nodelay;
+    if (eql(o, "-keepalive")) return .keepalive;
+    return null;
+}
+
+/// Sets `-nodelay` or `-keepalive` of a socket, as Tcl 9 does: a value
+/// is a boolean, and a refusal of the system is an error of POSIX.
+pub fn setFlag(it: *Interp, c: *chan.Channel, f: sys.SockFlag, v: Value) Error!void {
+    const on = try @import("expr.zig").truthy(it, v);
+    if (!sys.setSockFlag(c.fd, f, on)) return it.fail("couldn't set socket option: {s}", .{"invalid argument"});
 }
 
 /// Adds the socket options to the list of `fconfigure`.
@@ -290,6 +309,10 @@ pub fn options(it: *Interp, c: *chan.Channel, out: *std.ArrayList(Value)) Error!
         try out.append(a, .{ .str = "-sockname" });
         try out.append(a, try sockNames(it, c));
     }
+    if (it.tcl9()) for ([_][]const u8{ "-keepalive", "-nodelay" }) |o| {
+        try out.append(a, .{ .str = o });
+        try out.append(a, .{ .int = @intFromBool(sys.sockFlag(c.fd, flagOf(o).?) orelse false) });
+    };
 }
 
 /// The address, the name, and the port of a socket. A server gives them

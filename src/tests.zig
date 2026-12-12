@@ -6085,3 +6085,33 @@ test "vwait of 9.1 takes the options of TIP 455" {
     try it.setTclVersion(.v8_6);
     try std.testing.expectError(error.TclError, it.eval("vwait -timeout 1 ::x"));
 }
+
+test "fconfigure -nodelay and -keepalive of a socket in Tcl 9 (TIP 344), and the order of the options" {
+    var it: tcl.Interp = undefined;
+    try it.init(std.testing.allocator);
+    defer it.deinit();
+    try it.setTclVersion(.v9_1);
+    try it.allow(@backingInt(tcl.interp.Capability.socket) | @backingInt(tcl.interp.Capability.channels));
+    _ = try it.eval(
+        \\set srv [socket -server {apply {{c a p} {close $c}}} -myaddr 127.0.0.1 0]
+        \\set c [socket 127.0.0.1 [lindex [fconfigure $srv -sockname] 2]]
+    );
+    try std.testing.expectEqualStrings("-blocking -buffering -buffersize -encoding -eofchar -profile -translation -peername -sockname -keepalive -nodelay", try evalStr(&it, "dict keys [fconfigure $c]"));
+    try std.testing.expectEqualStrings("-blocking -buffering -buffersize -encoding -eofchar -profile -translation -sockname -keepalive -nodelay", try evalStr(&it, "dict keys [fconfigure $srv]"));
+    try std.testing.expectEqualStrings("0 0 1 1 1", try evalStr(&it, "list [fconfigure $c -nodelay] [fconfigure $c -keepalive] [fconfigure $c -nodelay 1; fconfigure $c -nodelay] [fconfigure $c -keep yes; fconfigure $c -keepalive] [fconfigure $c -nod]"));
+    try std.testing.expectEqualStrings("{expected boolean value but got \"x\"} {bad option \"-bogus\": should be one of -blocking, -buffering, -buffersize, -encoding, -eofchar, -profile, -translation, -keepalive, or -nodelay} {bad option \"-bogus\": should be one of -blocking, -buffering, -buffersize, -encoding, -eofchar, -profile, -translation, -connecting, -keepalive, -nodelay, -peername, or -sockname}", try evalStr(&it,
+        \\lmap s {{fconfigure $c -nodelay x} {fconfigure $c -bogus 1} {fconfigure $srv -bogus}} { catch $s m; set m }
+    ));
+    _ = try it.eval("close $c; close $srv");
+    // Tcl 8.6 has neither, and -translation comes before -peername.
+    try it.setTclVersion(.v8_6);
+    _ = try it.eval(
+        \\set srv [socket -server {apply {{c a p} {close $c}}} -myaddr 127.0.0.1 0]
+        \\set c [socket 127.0.0.1 [lindex [fconfigure $srv -sockname] 2]]
+    );
+    try std.testing.expectEqualStrings("-blocking -buffering -buffersize -encoding -eofchar -translation -peername -sockname", try evalStr(&it, "dict keys [fconfigure $c]"));
+    try std.testing.expectEqualStrings("bad option \"-nodelay\": should be one of -blocking, -buffering, -buffersize, -encoding, -eofchar, -translation, -connecting, -peername, or -sockname", try evalStr(&it, "catch {fconfigure $srv -nodelay} m; set m"));
+    // A server has no peer: the error of the system, with its code.
+    try std.testing.expectEqualStrings("{can't get peername: socket is not connected} {POSIX ENOTCONN {socket is not connected}}", try evalStr(&it, "catch {fconfigure $srv -peername} m o; list $m [dict get $o -errorcode]"));
+    _ = try it.eval("close $c; close $srv");
+}

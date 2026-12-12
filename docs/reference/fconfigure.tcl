@@ -13,7 +13,7 @@ command fconfigure {
     description {
         With no OPTION, `fconfigure` gives a dict of each option of CHAN and its value. With one OPTION, it gives the value of that option. With pairs of options and values, it sets each one in order and gives an empty string. `chan configure` is the same command.
 
-        Each channel has `-blocking`, `-buffering`, `-buffersize`, `-encoding`, `-eofchar`, and `-translation`, and in Tcl 9.1 also `-profile`. A socket also has `-sockname` and `-peername` (only `-sockname` for a server). A serial port has these options too:
+        Each channel has `-blocking`, `-buffering`, `-buffersize`, `-encoding`, `-eofchar`, and `-translation`, and in Tcl 9.1 also `-profile`. A socket also has `-sockname` and `-peername` (only `-sockname` for a server), and in Tcl 9.1 also `-keepalive` and `-nodelay`. A serial port has these options too:
 
         - `-mode BAUD,PARITY,DATA,STOP`: the baud, the parity (`n`, `o`, `e`, `m`, or `s`), the data bits (5 to 8), and the stop bits (1 or 2), such as `115200,n,8,1`. Linux accepts any baud. macOS has no `m` or `s`.
         - `-handshake TYPE`: the flow control: `none`, `rtscts`, `xonxoff`, or `dtrdsr` (Windows only). A read gives no value.
@@ -30,7 +30,7 @@ command fconfigure {
     }
     returns {A dict of each option and its value, the value of one option, or an empty string when the call sets options.}
     see {open socket encoding {chan configure}}
-    release {Tcl 9.1 has the option `-profile`, and its error messages name it in the list of the options.}
+    release {Tcl 9.1 has the option `-profile`, and its error messages name it in the list of the options. A socket of Tcl 9.1 has `-keepalive` and `-nodelay`.}
     argument CHAN {
         type channel
         summary {The channel.}
@@ -202,9 +202,61 @@ command fconfigure {
         } {127.0.0.1 1}
         error {
             set srv [socket -server {apply {{c a p} {close $c}}} -myaddr 127.0.0.1 0]
-            catch {fconfigure $srv -peername} m
+            catch {fconfigure $srv -peername} m o
+            close $srv
+            return -options $o $m
+        } {can't get peername: socket is not connected} {POSIX ENOTCONN {socket is not connected}} -tcl 8.6 -note {A server has no peer.}
+        error {
+            set srv [socket -server {apply {{c a p} {close $c}}} -myaddr 127.0.0.1 0]
+            catch {fconfigure $srv -peername} m o
+            close $srv
+            return -options $o $m
+        } {can't get peername: transport endpoint is not connected} {POSIX ENOTCONN {transport endpoint is not connected}} -tcl 9.1 -note {A server has no peer.}
+    }
+    option -keepalive {
+        value BOOLEAN
+        type boolean
+        default 0
+        tcl 9.1
+        summary {Sends keepalive probes on an idle TCP connection: the option SO_KEEPALIVE of the socket.}
+        description {With 1, the system sends a probe when the connection has been idle for some time, and closes the connection when the peer does not answer. The value is any boolean. A query reads the option from the socket. A server has the option too. The option is in Tcl 9.1 only (TIP 344).}
+        example {
+            set srv [socket -server {apply {{c a p} {close $c}}} -myaddr 127.0.0.1 0]
+            set s [socket 127.0.0.1 [lindex [fconfigure $srv -sockname] 2]]
+            set a [fconfigure $s -keepalive]
+            fconfigure $s -keepalive yes
+            set b [fconfigure $s -keepalive]
+            close $s; close $srv
+            list $a $b
+        } {0 1}
+        error {
+            set srv [socket -server {apply {{c a p} {close $c}}} -myaddr 127.0.0.1 0]
+            catch {fconfigure $srv -keepalive maybe} m
             close $srv
             error $m
-        } {bad option "-peername": should be one of -blocking, -buffering, -buffersize, -encoding, -eofchar, -profile, or -translation} NONE -tcl 9.1 -note {A server has no peer.}
+        } {expected boolean value but got "maybe"} NONE
+    }
+    option -nodelay {
+        value BOOLEAN
+        type boolean
+        default 0
+        tcl 9.1
+        summary {Sends each small write at once: the option TCP_NODELAY of the socket.}
+        description {With 1, the system turns off the algorithm of Nagle, which holds a small write back until the peer acknowledges the data before it. Use it for a protocol of short requests and answers. The value is any boolean. A query reads the option from the socket. The option is in Tcl 9.1 only (TIP 344).}
+        example {
+            set srv [socket -server {apply {{c a p} {close $c}}} -myaddr 127.0.0.1 0]
+            set s [socket 127.0.0.1 [lindex [fconfigure $srv -sockname] 2]]
+            fconfigure $s -nodelay 1
+            set r [fconfigure $s -nodelay]
+            close $s; close $srv
+            set r
+        } 1
+        error {
+            set srv [socket -server {apply {{c a p} {close $c}}} -myaddr 127.0.0.1 0]
+            set s [socket 127.0.0.1 [lindex [fconfigure $srv -sockname] 2]]
+            catch {fconfigure $s -bogus 1} m
+            close $s; close $srv
+            error $m
+        } {bad option "-bogus": should be one of -blocking, -buffering, -buffersize, -encoding, -eofchar, -profile, -translation, -keepalive, or -nodelay} NONE -note {The list of a set names the options that a socket can set.}
     }
 }
