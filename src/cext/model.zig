@@ -40,7 +40,7 @@ pub const get_int_for_index = model.Fn(scalar.indexOf, .{
     .errors = scalar.message,
 });
 
-pub const num_utf_chars = model.Fn(obj.charCountSize, .{ .doc = "The count of characters of modified UTF-8 text.", .tcl_c = "Tcl_NumUtfChars" });
+pub const num_utf_chars = model.Fn(obj.charCountSize, .{ .doc = "The count of characters of modified UTF-8 text.", .tcl_c = "Tcl_NumUtfChars", .tcl_c_len = true });
 
 fn match(s: []const u8, pattern: []const u8) bool {
     return stringcmd.globMatch(pattern, s, false);

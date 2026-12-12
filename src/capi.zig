@@ -535,8 +535,9 @@ pub fn dump(w: *std.Io.Writer) !void {
             if (i != 0) try w.writeAll(", ");
             try w.writeAll(cName(p.?));
         }
-        try w.print(")\tcapi.core.{s}: {s}\n", .{ f.name, @typeName(@TypeOf(@field(core, f.name))) });
+        try w.print(")\tcapi.core.{s}: {s}\n", .{ f.name, comptime ztcl.api_dump.signature(@TypeOf(@field(core, f.name))) });
     }
+    try ztcl.api_dump.write(w);
 }
 
 const version_z: [:0]const u8 = (ztcl.version ++ "\x00")[0..ztcl.version.len :0];
@@ -694,11 +695,11 @@ test "capi: the exports of cApi give the codes of the model" {
 }
 
 test "capi: dump gives one line for each export" {
-    var buf: [16384]u8 = undefined;
-    var w: std.Io.Writer = .fixed(&buf);
-    try dump(&w);
-    const text = w.buffered();
+    var out: std.Io.Writer.Allocating = .init(std.testing.allocator);
+    defer out.deinit();
+    try dump(&out.writer);
+    const text = out.written();
     try std.testing.expect(std.mem.indexOf(u8, text, "capi\tztcl_eval\tint ztcl_eval(ztcl *, const char *, size_t)\tcapi.core.eval") != null);
     try std.testing.expect(std.mem.indexOf(u8, text, "ztcl *ztcl_new(void)") != null);
-    try std.testing.expectEqual(model.fns.len + 1, std.mem.count(u8, text, "\n"));
+    try std.testing.expectEqual(model.fns.len, std.mem.count(u8, text, "\ncapi\t"));
 }

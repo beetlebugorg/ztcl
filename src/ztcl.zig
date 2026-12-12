@@ -27,6 +27,8 @@ pub const app_only = @hasDecl(@import("build_options"), "app_only") and @import(
 pub const procio = @import("procio.zig");
 /// The model of the C API (`include/ztcl.h`), for `src/capi.zig` and bindgen.
 pub const api = @import("api/ztcl.zig");
+/// The rows of `zig build api-dump` for the slots and the commands.
+pub const api_dump = @import("api/dump.zig");
 /// True when the build has the JIT compiler.
 pub const has_jit: bool = @import("build_options").jit;
 // SQLite (src/sqlite) has no command yet. Its C functions and its OS
@@ -242,6 +244,7 @@ test {
     _ = @import("testhost.zig");
     _ = @import("caps.zig");
     _ = @import("tclcommand.zig");
+    _ = @import("api/dump.zig");
     _ = @import("scalar.zig");
     if ((@hasDecl(@import("build_options"), "cext") and @import("build_options").cext)) {
         _ = @import("cext/cext.zig");
