@@ -399,9 +399,9 @@ fn bytesOf(it: *Interp, v: Value) Error![]u8 {
 }
 
 const enc_flags = [_]struct { []const u8, c_int }{
-    .{ "start", 0x01 },         .{ "end", 0x02 },          .{ "stoponerror", 0x04 },
-    .{ "noterminate", 0x08 },   .{ "charlimit", 0x10 },    .{ "tcl8", 0x01000000 },
-    .{ "strict", 0x02000000 },  .{ "replace", 0x03000000 },
+    .{ "start", 0x01 },        .{ "end", 0x02 },           .{ "stoponerror", 0x04 },
+    .{ "noterminate", 0x08 },  .{ "charlimit", 0x10 },     .{ "tcl8", 0x01000000 },
+    .{ "strict", 0x02000000 }, .{ "replace", 0x03000000 },
 };
 
 /// `testencoding CMD ENC SRC FLAGS STATE DSTLEN ?options?`: one call of
@@ -857,10 +857,10 @@ fn printDouble(a: std.mem.Allocator, d: f64) Error![]const u8 {
 }
 
 const array_types = [_]struct { []const u8, c_int }{
-    .{ "char", 6 },   .{ "uchar", 7 },   .{ "short", 8 },    .{ "ushort", 9 },
-    .{ "int", 1 },    .{ "uint", 10 },   .{ "long", 11 },    .{ "ulong", 12 },
-    .{ "wide", 5 },   .{ "uwide", 14 },  .{ "float", 13 },   .{ "double", 2 },
-    .{ "string", 4 }, .{ "char*", 15 },  .{ "binary", 16 },
+    .{ "char", 6 },   .{ "uchar", 7 },  .{ "short", 8 },   .{ "ushort", 9 },
+    .{ "int", 1 },    .{ "uint", 10 },  .{ "long", 11 },   .{ "ulong", 12 },
+    .{ "wide", 5 },   .{ "uwide", 14 }, .{ "float", 13 },  .{ "double", 2 },
+    .{ "string", 4 }, .{ "char*", 15 }, .{ "binary", 16 },
 };
 
 /// `testlinkarray create ?-readonly? type size name ?address?`,
