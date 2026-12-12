@@ -6,6 +6,9 @@
 //!   STORE/releases/NAME/COUNTER/      manifest.json, manifest.json.sig
 //!   STORE/releases/NAME/current       the counter of the release in use
 //!   STORE/releases/NAME/highest       the highest counter that passed
+//!   STORE/programs/NAME/VERSION/      a program of a vendor for a guest
+//!                                     (src/vm/program.zig), with the
+//!                                     signed manifest that checked it
 //!   STORE/tmp/                        files on their way in
 //!
 //! A file comes in under tmp/, is checked against the SHA-256 of the
@@ -78,6 +81,10 @@ const fs = if (on_win) struct {
     }
     fn rename(fd: i32, from: [:0]const u8, td: i32, to: [:0]const u8) bool {
         return fw.renameAt(.{ .fd = fd, .base = from }, .{ .fd = td, .base = to }) == null;
+    }
+    /// Windows has no mode bits for the share of a guest.
+    fn fchmod(_: i32, _: u32) bool {
+        return true;
     }
     fn unlink(dir: i32, name: [:0]const u8, is_dir: bool) void {
         _ = fw.removeAt(.{ .fd = dir, .base = name }, is_dir);
@@ -155,6 +162,10 @@ const fs = if (on_win) struct {
     }
     fn rename(fd: i32, from: [:0]const u8, td: i32, to: [:0]const u8) bool {
         return ok(os.renameat(fd, from, td, to));
+    }
+    /// The mode of an open file: a program of a vendor gets 0o500.
+    fn fchmod(fd: i32, mode: u32) bool {
+        return ok(os.fchmod(fd, @intCast(mode)));
     }
     fn unlink(dir: i32, name: [:0]const u8, is_dir: bool) void {
         _ = os.unlinkat(dir, name, if (is_dir) os.AT.REMOVEDIR else 0);
@@ -410,7 +421,7 @@ pub const Store = struct {
         const fd = fs.openRoot(a, root) orelse return error.NoStore;
         const s: Store = .{ .root = root, .fd = fd };
         errdefer s.close();
-        for ([_][]const u8{ "objects", "releases", "tmp" }) |sub| try mkdirs(a, s.fd, sub);
+        for ([_][]const u8{ "objects", "releases", "programs", "tmp" }) |sub| try mkdirs(a, s.fd, sub);
         return s;
     }
 
@@ -633,6 +644,51 @@ pub const Store = struct {
     }
 
     /// A new folder of tmp/ for a download. `Temp.remove` takes it away.
+    /// The host path of the folder of a program of a vendor.
+    pub fn programDir(s: Store, a: Allocator, name: []const u8, version: []const u8) Error![]u8 {
+        if (badName(name) or badName(version)) return error.BadManifest;
+        return join(a, &.{ s.root, "programs", name, version });
+    }
+
+    /// The program is in the store: its folder moved there only after
+    /// the check of its hash.
+    pub fn hasProgram(s: Store, a: Allocator, name: []const u8, version: []const u8, file: []const u8) bool {
+        if (badName(name) or badName(version) or badName(file)) return false;
+        const rel = join(a, &.{ "programs", name, version, file }) catch return false;
+        defer a.free(rel);
+        return exists(a, s.fd, rel);
+    }
+
+    /// Checks the file `file` of the folder `t` against `sha256` and
+    /// `size`, makes it read-only and executable for its owner, and moves
+    /// the folder to programs/NAME/VERSION with one rename. No code runs
+    /// the file before the rename.
+    pub fn addProgram(s: Store, a: Allocator, t: Temp, name: []const u8, version: []const u8, file: []const u8, sha256: [32]u8, size: u64) Error!void {
+        if (badName(name) or badName(version) or badName(file)) return error.BadManifest;
+        const fz = try z(a, file);
+        defer a.free(fz);
+        const fd = try fs.openRead(t.fd, fz);
+        defer fs.close(fd);
+        var h = std.crypto.hash.sha2.Sha256.init(.{});
+        var buf: [65536]u8 = undefined;
+        var total: u64 = 0;
+        while (true) {
+            const n = fs.read(fd, &buf) orelse return error.Io;
+            if (n == 0) break;
+            total += n;
+            if (total > size) return error.Hash;
+            h.update(buf[0..n]);
+        }
+        if (total != size or !std.crypto.timing_safe.eql([32]u8, h.finalResult(), sha256)) return error.Hash;
+        if (!fs.fchmod(fd, 0o500)) return error.Io;
+        const dir = try join(a, &.{ "programs", name });
+        defer a.free(dir);
+        try mkdirs(a, s.fd, dir);
+        const to = try join(a, &.{ dir, version });
+        defer a.free(to);
+        try rename(a, s.fd, t.rel, to);
+    }
+
     pub fn tempDir(s: Store, a: Allocator) Error!Temp {
         const rel = try s.tmpName(a);
         errdefer a.free(rel);

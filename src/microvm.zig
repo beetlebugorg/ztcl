@@ -261,6 +261,10 @@ fn cmdVm(it: *Interp, args: []const Value, _: ?*interp.Cmd) Error!Value {
         if (comptime !vmstore.supported) return unavailable(it);
         return imageCmd(it, args[2..]);
     }
+    if (std.mem.eql(u8, try it.str(args[1]), "program")) {
+        if (comptime !vmstore.supported) return unavailable(it);
+        return programCmd(it, args[2..]);
+    }
     if (comptime on_kvm) return lin.run(it, args);
     if (comptime on_whp) return win.run(it, args);
     if (comptime !on_mac) return unavailable(it);
@@ -302,6 +306,23 @@ fn store(it: *Interp) Error!vmstore.Store {
     s.keys = it.vm_host.image_keys;
     return s;
 }
+
+/// `ztcl::vm program fetch|path` (src/vm/program.zig).
+fn programCmd(it: *Interp, args: []const Value) Error!Value {
+    const use = "ztcl::vm program fetch|path name ?-version v? ?-arch a?";
+    if (args.len < 2) return it.wrongArgs(use);
+    const sub = try it.str(args[0]);
+    const s = try store(it);
+    defer s.close();
+    if (std.mem.eql(u8, sub, "path")) return vmprogram.path(it, s, args[1..]);
+    if (!std.mem.eql(u8, sub, "fetch"))
+        return it.failCode("TCL LOOKUP SUBCOMMAND", "unknown or ambiguous subcommand \"{s}\": must be fetch or path", .{sub});
+    if (it.capabilities & @backingInt(interp.Capability.socket) == 0)
+        return it.failCode("ZTCL VM NONET", "ztcl::vm program fetch needs the socket capability", .{});
+    const hook = it.vm_host.fetch orelse return it.failCode("ZTCL VM UNAVAILABLE", "this program gives ztcl::vm no download", .{});
+    return vmprogram.fetch(it, s, hook, it.vm_host.fetch_ctx, args[1..]);
+}
+const vmprogram = @import("vm/program.zig");
 
 fn storeFail(it: *Interp, e: vmstore.Error) Error {
     return switch (e) {

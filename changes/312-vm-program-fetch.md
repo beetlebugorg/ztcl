@@ -1,0 +1,1 @@
+- **`ztcl::vm program fetch` and `path`** (#312): download the build of musl of a vendor program, such as Claude Code, into the store of images for a guest. The signed manifest of the vendor is checked with its OpenPGP key, built into ztcl, and the file must have the SHA-256 and the size of its entry before it moves into the store.
