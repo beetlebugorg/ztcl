@@ -701,9 +701,29 @@ pub const Ctx = struct {
         return tmp.toOwnedSlice(c.a);
     }
 
+    /// A heading stays with the block after it: no page break goes
+    /// between them, or after the first line of that block (#1600). The
+    /// items of the block start at `from`.
+    /// Keeps the items from `from` on the page of the heading before
+    /// them until `keep.*` lines are on it, across blocks: a heading
+    /// before a list of one-line items keeps two items.
+    fn keepWithHeading(c: *Ctx, from: usize, keep: *u32) void {
+        for (c.items.items[from..]) |*item| {
+            if (keep.* == 0) return;
+            item.no_break_before = true;
+            keep.* -|= @max(item.k, 1);
+        }
+    }
+
     fn addBlocks(c: *Ctx, blocks: []const md.Block, chapter: u32, x: f32, width: f32) !void {
         var after_break = true;
+        // The lines that still go with the last heading on its page.
+        var keep: u32 = 0;
         for (blocks, 0..) |*b, bi| {
+            const before = c.items.items.len;
+            defer if (b.kind == .heading) {
+                keep = 2;
+            } else c.keepWithHeading(before, &keep);
             switch (b.kind) {
                 .heading => {
                     if (b.level == 1) {
