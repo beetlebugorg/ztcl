@@ -131,6 +131,12 @@ pub const Op = enum(u32) {
     /// from character `start`, as `regexp -inline -indices -start`
     /// gives them, or an empty list.
     re_exec = 18,
+    /// {?pattern?}: the names of the math functions, as `info functions`.
+    math_funcs = 19,
+    /// The count of `info cmdcount`.
+    cmd_count = 20,
+    /// {path safe}: makes a child interp, as `interp create`.
+    child_create = 21,
     _,
 };
 

@@ -362,7 +362,7 @@ test "cext: the typed call runs the variable operations on the core" {
     try std.testing.expectEqual(1, zside.call(&it, 999, &.{}, &out, H));
 }
 
-test "cext: the typed call runs the regexp engine" {
+test "cext: the typed call runs the regexp engine and the interp tree" {
     if (comptime !supported) return error.SkipZigTest;
     var it: Interp = undefined;
     try it.init(std.testing.allocator);
@@ -396,6 +396,13 @@ test "cext: the typed call runs the regexp engine" {
     try std.testing.expectEqualStrings("{3 4} {4 4}", try it.str(v));
     try std.testing.expectEqual(0, zside.call(&it, @backingInt(Op.re_exec), &.{ txt("z"), int(0), txt("abc"), int(0) }, &out, H));
     try std.testing.expectEqualStrings("", try it.str(try zside.valueOf(&it, out)));
+    try std.testing.expectEqual(0, zside.call(&it, @backingInt(Op.math_funcs), &.{txt("s?n")}, &out, H));
+    try std.testing.expectEqualStrings("sin", try it.str(try zside.valueOf(&it, out)));
+    try std.testing.expectEqual(0, zside.call(&it, @backingInt(Op.cmd_count), &.{}, &out, H));
+    try std.testing.expectEqual(@as(u32, 1), out.kind);
+    // With no capability interp, no child.
+    try std.testing.expectEqual(1, zside.call(&it, @backingInt(Op.child_create), &.{ txt("c"), int(0) }, &out, H));
+    try std.testing.expectEqualStrings("invalid command name \"::interp\"", try it.str(try zside.valueOf(&it, out)));
 }
 
 test "cext: a list crosses with no copy, and a package object comes back" {

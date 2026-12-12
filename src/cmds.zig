@@ -2082,7 +2082,7 @@ fn cmdInfo(it: *Interp, argv: []const Value, cmd: ?*Cmd) Error!Value {
         .cmdcount, .nameofexecutable, .patchlevel, .sharedlibextension, .tclversion, .library => if (argv.len != 2) return it.failCode("TCL WRONGARGS", "wrong # args: should be \"info {s}\"", .{sub}),
         else => {},
     };
-    if (which == .cmdcount) return .{ .int = @bitCast(it.cmd_base -| (it.compute_limit + it.lim_hold)) };
+    if (which == .cmdcount) return .{ .int = cmdCount(it) };
     if (which == .coroutine) {
         if (argv.len != 2) return it.wrongArgs("info coroutine");
         return coro.current(it);
@@ -2118,21 +2118,7 @@ fn cmdInfo(it: *Interp, argv: []const Value, cmd: ?*Cmd) Error!Value {
     }
     if (which == .functions) {
         if (argv.len > 3) return it.wrongArgs("info functions ?pattern?");
-        var out: std.ArrayList(Value) = .empty;
-        try chargeEntries(it, it.commands.count());
-        var iter = it.commands.keyIterator();
-        while (iter.next()) |k| {
-            if (!std.mem.startsWith(u8, k.*, "tcl::mathfunc::")) continue;
-            const name = k.*["tcl::mathfunc::".len..];
-            if (pattern) |p| if (!try globSteps(it, p, name, false)) continue;
-            try out.append(a, .{ .str = name });
-        }
-        std.mem.sort(Value, out.items, {}, struct {
-            fn less(_: void, x: Value, y: Value) bool {
-                return std.mem.order(u8, x.str, y.str) == .lt;
-            }
-        }.less);
-        return value.wrapList(a, out.items);
+        return mathFuncs(it, pattern);
     }
     if (which == .exists) {
         if (argv.len != 3) return it.wrongArgs("info exists varName");
@@ -2411,4 +2397,30 @@ fn cmdPkgconfig(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
     const key = try it.str(argv[2]);
     for (pkgconfig_keys) |kv| if (std.mem.eql(u8, kv[0], key)) return .{ .str = kv[1] };
     return it.failWords(&.{ "TCL", "LOOKUP", "CONFIG", key }, "key not known", .{});
+}
+
+/// The count of `info cmdcount`.
+pub fn cmdCount(it: *Interp) i64 {
+    return @bitCast(it.cmd_base -| (it.compute_limit + it.lim_hold));
+}
+
+/// The names of the math functions, as `info functions ?pattern?` gives
+/// them. The C slot `Tcl_ListMathFuncs` calls it too.
+pub fn mathFuncs(it: *Interp, pattern: ?[]const u8) Error!Value {
+    const a = it.alloc();
+    var out: std.ArrayList(Value) = .empty;
+    try chargeEntries(it, it.commands.count());
+    var iter = it.commands.keyIterator();
+    while (iter.next()) |k| {
+        if (!std.mem.startsWith(u8, k.*, "tcl::mathfunc::")) continue;
+        const name = k.*["tcl::mathfunc::".len..];
+        if (pattern) |p| if (!try globSteps(it, p, name, false)) continue;
+        try out.append(a, .{ .str = name });
+    }
+    std.mem.sort(Value, out.items, {}, struct {
+        fn less(_: void, x: Value, y: Value) bool {
+            return std.mem.order(u8, x.str, y.str) == .lt;
+        }
+    }.less);
+    return value.wrapList(a, out.items);
 }
