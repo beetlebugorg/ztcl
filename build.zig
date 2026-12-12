@@ -1481,6 +1481,7 @@ fn addCextStubs(b: *std.Build, target: std.Build.ResolvedTarget, optimize: std.b
     // The C packages in WebAssembly have the ABI of Tcl 8.6.
     const opts = b.addOptions();
     opts.addOption([]const u8, "tcl_api", "8.6");
+    opts.addOption(bool, "cext_stubs", true);
     m.addOptions("build_options", opts);
     return m;
 }

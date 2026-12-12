@@ -1,0 +1,2 @@
+- **The encoding slots of the C API of Tcl 8.6 use the encodings of ztcl** (#2303): a C package at 8.6 now converts with the same code as the levels of Tcl 9, with the rules of Tcl 8.6.16. In the native path it gets the tables of the `.enc` files, such as `cp1252` and `shiftjis`. A character above U+FFFF becomes its two surrogate halves, as in Tcl 8.6, and a bad byte of UTF-8 is the character of the byte. `encoding names` lists the encodings that a package makes with `Tcl_CreateEncoding`.
+<!-- area: Compatibility -->
