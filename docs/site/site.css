@@ -580,6 +580,7 @@ ul.feat li b a { color: var(--text); }
 /* The specifications: groups of measures side by side. The value is
    first and large, with a bar when it is a part of a whole. */
 .specs { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px 56px; }
+.spec-stack { display: grid; gap: 8px; align-content: start; }
 .specs h3 { margin: 18px 0 0; padding-bottom: 6px; border-bottom: 1px solid var(--line-strong); font: 600 18px/1.2 var(--head); font-variant-caps: all-small-caps; letter-spacing: .06em; color: var(--text-2); }
 table.spec { border-collapse: collapse; width: 100%; }
 .spec td { padding: 10px 0; border-bottom: 1px solid var(--line); vertical-align: top; }
