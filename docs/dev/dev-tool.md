@@ -153,6 +153,10 @@ Claude Code denies `gh pr merge`. The command:
    always and `wasm-build` for a change of `src/`. It leaves the slow
    checks of the list `later` of `tools/dev/check.tcl` to the hourly run
    of main. `-slow` runs them too.
+   A check that fails runs on main too, at the same commit. When each
+   failed check fails on main too, the merge goes on, and the comment
+   names those checks. `GITDIR/dev-merge/main-SHA.tsv` keeps the states
+   of main, so a check runs at most once for each commit of main.
 4. Fetches main again. When main moved during the checks, it rebases and
    runs the checks again, at most 3 times (`-tries`).
 5. Pushes the rebased branch with `--force-with-lease`, and runs
@@ -179,6 +183,7 @@ tools/
                      (the graph of imports and the globs).
     check.tcl        ./dev check: run, list, why.
     merge.tcl        ./dev merge N: the only merge path of a PR.
+    merge/main.tcl   Its run of the failed checks on main, and its comment.
     check/areas.tcl  The areas and their paths.
     check/plan.tcl   ./dev check plan and prove: the jobs and builds of CI.
     check/api.tcl    The procs of a check body (the contract above).

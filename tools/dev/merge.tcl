@@ -24,6 +24,10 @@
 #    build for a change of src/ (tools/dev/check.tcl). The Zig cache is
 #    GITDIR/dev-merge/cache, so the next merge builds only what changed.
 #    A cache of more than 16 GB starts again.
+#    A check that fails is run on main too, at the same commit. When each
+#    failed check fails on main too, the checks do not stop the merge,
+#    and the comment names them. GITDIR/dev-merge/main-SHA.tsv keeps the
+#    states of main, so a check runs at most once for each commit.
 # 4. Fetch main again. When main moved during the checks, for example by
 #    a merge from another machine, go back to step 2 (at most -tries
 #    times).
@@ -126,25 +130,7 @@ proc dev::merge::prepare {wt ref} {
     return $base
 }
 
-# The text of the comment: a row for each check of the run.
-proc dev::merge::comment {pr result base tries secs lines} {
-    set rows {}
-    set notes {}
-    foreach line $lines {
-        if {[regexp {^(ok|FAIL|fail|skip|timeout)\s+(\S+)\s+(.*)$} $line - state name rest]} {
-            set time [expr {[regexp {^(\d+) s} $rest - s] ? "$s s" : ""}]
-            set why [string trim [regsub {^\d+ s\s*} $rest ""]]
-            lappend rows "| $name | [string tolower $state] | $time | [string map {| /} $why] |"
-        } elseif {[regexp {^(later:|check:|merge:)} $line]} {
-            lappend notes $line
-        }
-    }
-    set text "`./dev merge $pr`: **$result**, on main [string range $base 0 9], in [expr {$secs / 60}] min [expr {$secs % 60}] s"
-    if {$tries > 1} {append text " ($tries runs: main moved)"}
-    append text "\n\n| Check | State | Time | Note |\n|---|---|---|---|\n[join $rows \n]\n"
-    if {[llength $notes]} {append text "\n[join $notes \n]\n"}
-    return $text
-}
+source [file join [file dirname [info script]] merge main.tcl]
 
 dev::sub merge "" {
     Check a pull request on the newest main and merge it by rebase: the
@@ -193,13 +179,7 @@ dev::sub merge "" {
                 dev::fail "the head of PR $pr moved while it started: run again"
             }
             set base [dev::merge::prepare $wt $ref]
-            # The Zig cache of the worktree is the cache of the merges: a
-            # link where the host allows one, else the variable of Zig
-            # and a folder of its own for the tools that write there.
-            if {[catch {file link -symbolic [file join $wt .zig-cache] $cache}]} {
-                set ::env(ZIG_LOCAL_CACHE_DIR) $cache
-                file mkdir [file join $wt .zig-cache]
-            }
+            dev::merge::linkCache $wt $cache
             puts "merge: PR $pr ($head) on main [string range $base 0 9], run $try"
             lassign [dev::merge::stream $wt "${wrap}zig build"] code lines
             if {$code == 0} {
@@ -209,6 +189,15 @@ dev::sub merge "" {
                 lassign [dev::merge::stream $wt "${wrap}$dev check run $opts"] code lines
             } else {
                 set lines [list "FAIL  build            zig build failed"]
+            }
+            # A check that fails on main too does not stop the merge.
+            set onMain {}
+            if {$code != 0} {
+                set failed [dict keys [dict filter [dev::merge::states $lines] value fail]]
+                set real [lmap n $failed {if {![dict exists $::dev::check::checks $n]} continue; set n}]
+                set main [dev::merge::onMain $dir $base $real $cache $wrap $dev]
+                set onMain [dict keys [dict filter $main value fail]]
+                if {[llength $onMain] == [llength $failed]} {set code 0}
             }
             dev::git fetch -q origin +refs/heads/main:refs/remotes/origin/main
             if {$code != 0 || [dev::git rev-parse origin/main] eq $base} break
@@ -230,7 +219,7 @@ dev::sub merge "" {
             set result merged
             set ok 1
         }
-        set text [dev::merge::comment $pr $result $base [expr {min($try, $tries)}] [expr {[clock seconds] - $start}] $lines]
+        set text [dev::merge::comment $pr $result $base [expr {min($try, $tries)}] [expr {[clock seconds] - $start}] $lines $onMain]
         if {$dry} {
             puts \n$text
         } else {
@@ -247,11 +236,7 @@ dev::sub merge "" {
             dev::fail "PR $pr: $result (logs: $logs)"
         }
     } finally {
-        if {!$keep && [file exists $wt]} {
-            catch {dev::git worktree remove --force $wt}
-            file delete -force $wt
-            catch {dev::git worktree prune}
-        }
+        if {!$keep} {dev::merge::dropTree $wt}
         catch {dev::git update-ref -d refs/dev-merge/$pr}
         file delete -force $lock
     }
