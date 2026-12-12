@@ -218,6 +218,7 @@ test {
     _ = limitflags;
     _ = dns;
     _ = @import("dns_tests.zig");
+    _ = @import("clock_tests.zig");
     _ = @import("chancompat_tests.zig");
     _ = @import("linux_tests.zig");
     _ = @import("tls_package_tests.zig");

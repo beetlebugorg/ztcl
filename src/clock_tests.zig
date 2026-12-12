@@ -1,0 +1,46 @@
+//! Tests of `tcl::unsupported::clock::configure` and
+//! `::tcl::clock::DataDir` of Tcl 9.1 (clock.zig, ztcl#2370).
+//!
+//! Copyright (c) 2026 Jeremy Collins
+//! SPDX-License-Identifier: BSD-2-Clause
+
+const std = @import("std");
+const tcl = @import("ztcl.zig");
+const t = std.testing;
+const ev = @import("testkit.zig").eval;
+
+test "clock configure exists in Tcl 9.1 only and sets the rules of a scan" {
+    var it: tcl.Interp = undefined;
+    try it.init(t.allocator);
+    defer it.deinit();
+    try it.allow(@backingInt(tcl.interp.Capability.clock));
+    try t.expectEqualStrings("0 0", try ev(&it, "list [llength [info commands tcl::unsupported::clock::*]] [info exists ::tcl::clock::DataDir]"));
+    try it.setTclVersion(.v9_1);
+    try t.expectEqualStrings("1 1", try ev(&it, "list [llength [info commands tcl::unsupported::clock::*]] [info exists ::tcl::clock::DataDir]"));
+    // The defaults, and a prefix of an option.
+    try t.expectEqualStrings("1 -2147483648 2147483647 2000 38 {}", try ev(&it,
+        \\set c tcl::unsupported::clock::configure
+        \\list [$c -valid] [$c -min-year] [$c -max-year] [$c -year-century] [$c -century-switch] [$c]
+    ));
+    // A year outside the range, and the century of a year of two digits.
+    try t.expectEqualStrings("1 {unable to convert input string: invalid year} 1949 1951", try ev(&it,
+        \\$c -max-year 2100
+        \\set r [list [catch {clock scan 2200-01-01 -format %Y-%m-%d -base 0 -gmt 1} m] $m]
+        \\$c -max-year 2147483647 -century-switch 50 -year-century 1900
+        \\lappend r [clock format [clock scan 49-01-01 -format %y-%m-%d -base 0 -gmt 1] -format %Y -gmt 1]
+        \\$c -century-switch 38 -year-century 2000
+        \\lappend r [clock format [clock scan 51-01-01 -format %y-%m-%d -base 0 -gmt 1] -format %Y -gmt 1]
+    ));
+    // -validate 0 is the default of clock scan: a day 31 of February
+    // moves on.
+    try t.expectEqualStrings("0 1", try ev(&it,
+        \\set r [$c -validate 0]
+        \\lappend r [expr {![catch {clock scan 2001-02-31 -format %Y-%m-%d -base 0 -gmt 1}]}]
+    ));
+    try t.expectEqualStrings("{bad option \"-x\": must be -default-locale, -clear, -current-locale, -year-century, -century-switch, -min-year, -max-year, -max-jdn, -validate, -setup-tz, or -system-tz} {CLOCK badOption -x}", try ev(&it,
+        \\catch {$c -x} m o
+        \\list $m [dict get $o -errorcode]
+    ));
+    try it.setTclVersion(.v8_6);
+    try t.expectEqualStrings("0", try ev(&it, "llength [info commands tcl::unsupported::clock::*]"));
+}

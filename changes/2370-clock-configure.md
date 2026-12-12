@@ -1,0 +1,1 @@
+- **`tcl::unsupported::clock::configure` and `::tcl::clock::DataDir` of Tcl 9.1** (#2370): the settings of `clock scan` (the default of `-validate`, the range of a valid year, and the century of a year of two digits), so clock.test of Tcl 9.1 runs.
