@@ -11,7 +11,7 @@ The repository has the WIT files of WASI 0.3.2, and a generator writes the Zig `
 - `wit/deps/`: the WIT packages `wasi:cli`, `wasi:clocks`, `wasi:random`, `wasi:filesystem`, and `wasi:sockets` at 0.3.2. WASI 0.3 has no `wasi:io` package. The license of the WIT files goes in `licenses/`.
 - `wit/ztcl.wit`: the world `ztcl:cli/command` that the `ztcl` program uses.
 - `tools/wasm/witgen/`: a Zig program. It reads a list of the needed functions and writes `src/wasi/p3.zig`: one `extern "wasi:.../...@0.3.2"` declaration for each function, with the lowered parameters of the canonical ABI, the record layouts, and the handle types of each stream and future.
-- `build.zig`: the step `witgen`, and a test that the checked-in `src/wasi/p3.zig` equals the output of the generator.
+- `build.zig`: the step `witgen`. The build now makes the bindings in the cache as the module `wasi_p3`, and they are not in git (ztcl#2365).
 
 ## Rules
 
@@ -21,7 +21,7 @@ The repository has the WIT files of WASI 0.3.2, and a generator writes the Zig `
 ## Acceptance
 
 ```sh
-CAP zig build witgen && git diff --exit-code src/wasi/p3.zig
+CAP zig build witgen
 CAP zig build test
 wasm-tools component wit wit/       # parses
 ```

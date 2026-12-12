@@ -29,13 +29,6 @@ ztcl::wasm::host delete $w
 Each command links to its page in the command reference, with each option, the errors, and the examples.
 
 [//]: # (commands ztcl::wasm::host)
-
-| Command | Description |
-|---|---|
-| [`ztcl::wasm::host instantiate MODULE ?-grant DICT? ?OPTION VALUE ...?`](https://beetlebug.org/ztcl/reference/ztcl-wasm-host/instantiate/) | Instantiates a module with the import families of a grant, and gives an instance handle. |
-| [`ztcl::wasm::host delete ?INSTANCE ...?`](https://beetlebug.org/ztcl/reference/ztcl-wasm-host/delete/) | Frees what each family made for the instances, and deletes them. |
-| [`ztcl::wasm::host families`](https://beetlebug.org/ztcl/reference/ztcl-wasm-host/families/) | Gives the names of the import families of the build. |
-
 [//]: # (end commands)
 
 ## The rules of each family

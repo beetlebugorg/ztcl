@@ -4,15 +4,14 @@
 # Writes the reference of the import families of the device APIs from
 # their WIT files:
 #
-#   zig-out/bin/ztcl --allow file,channels --tclsh tools/docs/wit-doc.tcl ?--check?
+#   zig-out/bin/ztcl --allow file,channels --tclsh tools/docs/wit-doc.tcl
 #
 # docs/modules/wasm-device.md is docs/modules/wasm-device-intro.md, then
 # a section for each interface of wit/device/: info, location, motion,
 # and audio. Each section has a table of the imports (the core name, the
 # core type, and the comment of the function in the WIT file) and a
-# table of the enums with the number of each value. --check writes
-# nothing, and exits with 1 when the page differs from what the files
-# give, as the CI does.
+# table of the enums with the number of each value. The page is not in
+# git: tools/docs/site.tcl writes it for the docs site (ztcl#2365).
 #
 # The parser reads the subset of WIT that the files use: package,
 # interface, type, enum (on one line or with one value on each line),
@@ -20,7 +19,6 @@
 # enum is its text.
 
 set root [file dirname [file dirname [file dirname [file normalize [info script]]]]]
-set check [expr {[lindex $argv 0] eq "--check"}]
 
 # The core type of a WIT type, given the aliases of the interface.
 proc core {type aliases} {
@@ -156,18 +154,6 @@ foreach name {info location motion audio} {
 }
 set page [string trimright $page]\n
 set out [file join $root docs modules wasm-device.md]
-if {$check} {
-    set f [open $out r]
-    fconfigure $f -encoding utf-8
-    set old [read $f]
-    close $f
-    if {$old ne $page} {
-        puts stderr "docs/modules/wasm-device.md differs from the WIT files: run tools/docs/wit-doc.tcl"
-        exit 1
-    }
-    puts "docs/modules/wasm-device.md is current"
-    exit 0
-}
 set f [open $out w]
 fconfigure $f -encoding utf-8 -translation lf
 puts -nonewline $f $page

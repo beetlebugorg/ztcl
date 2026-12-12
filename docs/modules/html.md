@@ -41,16 +41,6 @@ ztcl::html dump HTML ?-fragment CONTEXT? ?-scripting BOOLEAN?
 Each command links to its page in the command reference, with each option, the errors, and the examples.
 
 [//]: # (commands ztcl::html)
-
-| Command | Description |
-|---|---|
-| [`ztcl::html tree HTML ?-fragment CONTEXT? ?-scripting BOOLEAN?`](https://beetlebug.org/ztcl/reference/ztcl-html/tree/) | Gives the tree of an HTML text as nested lists. |
-| [`ztcl::html html HTML ?-fragment CONTEXT? ?-scripting BOOLEAN? ?-skip NAMES?`](https://beetlebug.org/ztcl/reference/ztcl-html/html/) | Gives the HTML of the tree of an HTML text. |
-| [`ztcl::html text HTML ?-fragment CONTEXT? ?-scripting BOOLEAN? ?-skip NAMES? ?-blocks SEP?`](https://beetlebug.org/ztcl/reference/ztcl-html/text/) | Gives the text of an HTML text. |
-| [`ztcl::html find HTML NAMES ?-fragment CONTEXT? ?-scripting BOOLEAN? ?-as tree\|html\|text? ?-skip NAMES? ?-blocks SEP?`](https://beetlebug.org/ztcl/reference/ztcl-html/find/) | Gives the elements of some names of an HTML text. |
-| [`ztcl::html errors HTML ?-fragment CONTEXT? ?-scripting BOOLEAN?`](https://beetlebug.org/ztcl/reference/ztcl-html/errors/) | Gives the parse errors of an HTML text. |
-| [`ztcl::html dump HTML ?-fragment CONTEXT? ?-scripting BOOLEAN?`](https://beetlebug.org/ztcl/reference/ztcl-html/dump/) | Gives the tree of an HTML text in the form of the tree-construction tests. |
-
 [//]: # (end commands)
 
 ## No handles

@@ -60,7 +60,7 @@ An example is plain Tcl in braces with no escapes: the code of `example {string 
 
 `--tclsh` must be the last flag: the words after it are the script and its arguments. ztk runs the same script with `zig-out/bin/ztk --headless --allow interp,exec tools/refdoc.tcl ...`.
 
-`tools/docs/reference.tcl` and the plugin of the site run or read `refdoc.tcl legacy` and give each Tcl entry to the index, `api.json`, the table of the shell (`src/shell/reference.txt`), and `tools/docs/ref-coverage.tcl` in the shape of a text entry. A Tcl entry replaces the text entry of its command.
+`tools/docs/reference.tcl` and the plugin of the site run or read `refdoc.tcl legacy` and give each Tcl entry to the index, `api.json`, and `tools/docs/ref-coverage.tcl` in the shape of a text entry. A Tcl entry replaces the text entry of its command. The build reads the Tcl entries with `tools/build/reftable.zig` for the table of the shell, with the same rules as `refdoc.tcl legacy`.
 
 ## Settings
 

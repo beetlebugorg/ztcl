@@ -21,16 +21,6 @@ The module is in the program, and it needs no capability: `package require ztcl:
 Each command links to its page in the command reference, with each option, the errors, and the examples.
 
 [//]: # (commands ztcl::template)
-
-| Command | Description |
-|---|---|
-| [`ztcl::template render TEXT DATA`](https://beetlebug.org/ztcl/reference/ztcl-template/render/) | Gives the text of a template with the values of a dict. |
-| [`ztcl::template eval TEXT ?DATA?`](https://beetlebug.org/ztcl/reference/ztcl-template/eval/) | Gives the text of a template with the variables of the caller. |
-| [`ztcl::template compile TEXT`](https://beetlebug.org/ztcl/reference/ztcl-template/compile/) | Gives a command that renders a template. |
-| [`ztcl::template build ?-namespace NS? ?-standalone? ?-o FILE? NAME TEXT ?NAME TEXT ...?` or `ztcl::template build ?-namespace NS? ?-standalone? ?-o FILE? FOLDER`](https://beetlebug.org/ztcl/reference/ztcl-template/build/) | Compiles templates ahead of time to a Tcl file of procs. |
-| [`ztcl::template partial NAME TEXT`](https://beetlebug.org/ztcl/reference/ztcl-template/partial/) | Makes a template available as a partial. |
-| [`ztcl::template helper NAME ?COMMAND?`](https://beetlebug.org/ztcl/reference/ztcl-template/helper/) | Adds, gives, or removes a helper. |
-
 [//]: # (end commands)
 
 ## Tags

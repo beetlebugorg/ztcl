@@ -9,7 +9,7 @@ ztcl top PID
 
 ![The panel of ztcl top: four interpreters with their state, compute units each second, trend, memory, and proc](images/observe/overview-light.svg)
 
-On a terminal, `ztcl top` opens a panel that updates 10 times a second. Each picture on this page comes from the panel itself: `ztcl top --shots DIR` draws each screen of a fixed program, and a check of the CI compares them with the pictures here.
+On a terminal, `ztcl top` opens a panel that updates 10 times a second. Each picture on this page comes from the panel itself: `ztcl top --shots DIR` draws each screen of a fixed program, and the docs build draws the pictures here with it.
 
 ## Start the service
 

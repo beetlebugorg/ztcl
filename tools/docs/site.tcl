@@ -7,13 +7,17 @@
 #
 # 1. gets Flight Manual at the commit of `pin` below into
 #    zig-out/flight-manual, or uses the checkout of -fm DIR;
-# 2. writes the JSON files of the command reference (zig-out/fm/) with
-#    tools/refdoc.tcl, and the examples of the reference in C, Zig, Go,
-#    and Rust (zig-out/fm/ports/) with tools/docs/ports.tcl, for the
-#    plugin of the site;
-# 3. builds the site into OUT with the `ztcl` program of zig-out/bin, or
+# 2. writes the JSON files of the command reference and its tables
+#    (zig-out/fm/) with tools/refdoc.tcl, and the examples of the
+#    reference in C, Zig, Go, and Rust (zig-out/fm/ports/) with
+#    tools/docs/ports.tcl, for the plugin of the site;
+# 3. writes the pages that tools make, which are not in git
+#    (ztcl#2365): docs/cli.md from the help texts of the `ztcl` program,
+#    docs/modules/wasm-device.md from the WIT files, and the screens of
+#    `ztcl top` in docs/images/observe/;
+# 4. builds the site into OUT with the `ztcl` program of zig-out/bin, or
 #    the program of -runner FILE;
-# 4. sets the pages of the menu as one book, OUT/ztcl.pdf, with
+# 5. sets the pages of the menu as one book, OUT/ztcl.pdf, with
 #    tools/docs/site-pdf.tcl.
 #
 #   zig-out/bin/ztcl --allow file,channels,exec --tclsh tools/docs/site.tcl ?-fm DIR? ?-runner FILE? OUT
@@ -51,6 +55,8 @@ if {$out eq ""} {
     puts stderr "usage: site.tcl ?-fm DIR? ?-runner FILE? OUT"
     exit 2
 }
+# The tools read their files from the root of the tree.
+cd $root
 
 # The `ztcl` program of zig-out/bin. On Windows only ztcl.exe runs.
 foreach name {ztcl.exe ztcl} {
@@ -103,6 +109,19 @@ foreach kind {pages legacy} {
     run $runner --allow interp,file,channels,exec --tclsh [file join $root tools refdoc.tcl] \
         $kind [file join $root zig-out fm $kind.json]
 }
+# The tables of the module pages and of docs/extensions.md.
+run $runner --allow interp,file,channels,exec --tclsh [file join $root tools refdoc.tcl] \
+    tables [file join $root zig-out fm tables.json]
+
+# The pages that tools make: they are not in git.
+set f [open [file join $root docs cli.md] w]
+fconfigure $f -encoding utf-8 -translation lf
+puts $f [run $runner --allow file,channels,exec --tclsh [file join $root tools docs cli-doc.tcl] $runner]
+close $f
+run $runner --allow file,channels --tclsh [file join $root tools docs wit-doc.tcl]
+file delete -force [file join $root docs images observe]
+run $runner top --shots [file join $root docs images observe]
+
 # The time of each entry of changes/, for the Changelog page.
 run $runner --allow file,channels,exec,clock --tclsh [file join $root tools docs change-times.tcl] \
     $root [file join $root zig-out fm changes.tsv]

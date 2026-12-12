@@ -28,20 +28,6 @@ whole paragraph.
 Each command links to its page in the command reference, with each option, the errors, and the examples.
 
 [//]: # (commands ztcl::typeset)
-
-| Command | Description |
-|---|---|
-| [`ztcl::typeset break TEXT -width W ?OPTION VALUE ...?`](https://beetlebug.org/ztcl/reference/ztcl-typeset/break/) | Breaks a paragraph into lines and gives each line with the x position of each word. |
-| [`ztcl::typeset justify TEXT -width COLUMNS ?OPTION VALUE ...?`](https://beetlebug.org/ztcl/reference/ztcl-typeset/justify/) | Gives a text as justified lines of characters, for a terminal. |
-| [`ztcl::typeset svg TEXT -width W -font FONT ?OPTION VALUE ...?`](https://beetlebug.org/ztcl/reference/ztcl-typeset/svg/) | Gives an SVG image of a paragraph in a font. |
-| [`ztcl::typeset hyphenate WORD ?-lang LANG?`](https://beetlebug.org/ztcl/reference/ztcl-typeset/hyphenate/) | Gives a word with a hyphen at each place where it can break. |
-| [`ztcl::typeset pages COUNTS -lines N ?-columns C? ?-gap G?`](https://beetlebug.org/ztcl/reference/ztcl-typeset/pages/) | Places paragraphs in columns and pages with no widow and no orphan line. |
-| [`ztcl::typeset font load BYTES`](https://beetlebug.org/ztcl/reference/ztcl-typeset/font-load/) | Loads a TrueType font from the bytes of its file and gives its handle. |
-| [`ztcl::typeset font metrics FONT SIZE`](https://beetlebug.org/ztcl/reference/ztcl-typeset/font-metrics/) | Gives a dict of the metrics of a font at a size. |
-| [`ztcl::typeset font measure FONT SIZE STRING`](https://beetlebug.org/ztcl/reference/ztcl-typeset/font-measure/) | Gives the width of a string in a font, in points. |
-| [`ztcl::typeset markdown DOC TEXT -fonts FONTS ?-style STYLE? ?-run PREFIX?`](https://beetlebug.org/ztcl/reference/ztcl-typeset/markdown/) | Lays out Markdown text into new pages of a PDF document and gives a dict of counts. |
-| [`ztcl::typeset book DOC CHAPTERS -fonts FONTS ?-style STYLE? ?-run PREFIX? ?-front FRONT?`](https://beetlebug.org/ztcl/reference/ztcl-typeset/book/) | Lays out a list of Markdown chapters into new pages of a PDF document. |
-
 [//]: # (end commands)
 
 ## Errors

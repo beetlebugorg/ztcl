@@ -45,16 +45,6 @@ With `-api messages`, the requests have `messages` with `tool_use` and `tool_res
 ## Commands
 
 [//]: # (commands ztcl::agent)
-
-| Command | Description |
-|---|---|
-| [`ztcl::agent run ?-option value ...?`](https://beetlebug.org/ztcl/reference/ztcl-agent/run/) | Runs the loop of the model and gives a dict of the result, the log, and the counts. |
-| [`ztcl::agent doc NAME TEXT ?ARG TYPE ...?`](https://beetlebug.org/ztcl/reference/ztcl-agent/doc/) | Sets the text of a tool and the types of its arguments. |
-| [`ztcl::agent describe NAME`](https://beetlebug.org/ztcl/reference/ztcl-agent/describe/) | Gives the spec of a command as a tool. |
-| [`ztcl::agent check SCHEMA VALUE`](https://beetlebug.org/ztcl/reference/ztcl-agent/check/) | Gives a value when it matches a result schema. |
-| [`ztcl::agent schema SCHEMA`](https://beetlebug.org/ztcl/reference/ztcl-agent/schema/) | Gives the JSON schema of a result schema. |
-| [`ztcl::agent post URL HEADERS BODY`](https://beetlebug.org/ztcl/reference/ztcl-agent/post/) | Sends one HTTP/1.1 POST of a JSON body. |
-
 [//]: # (end commands)
 
 ## Errors

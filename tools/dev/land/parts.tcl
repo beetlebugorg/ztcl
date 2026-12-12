@@ -270,23 +270,16 @@ proc dev::land::tell {dir issues text close} {
     file delete $f
 }
 
-# The checks that a land fixes itself: a failure of format or of a
-# generated file is no reason to stop a land. Each fixer is a commit
-# message and a shell command in the worktree; $Z is the ztcl program of
-# the worktree, and $FILES the files that the land changes.
+# The checks that a land fixes itself: a failure of format is no reason
+# to stop a land. Generated files are not in git (ztcl#2365), so no
+# fixer writes one. Each fixer is a commit message and a shell command
+# in the worktree; $Z is the ztcl program of the worktree, and $FILES
+# the files that the land changes.
 variable dev::land::fixers {
     fmt           {"Format with zig fmt"
                    {printf '%s\n' $FILES | grep -E '[.](zig|zon)$' | while read -r f; do [ -f "$f" ] && zig fmt "$f"; done; true}}
     copyright     {"Add the copyright line to the new files"
                    {$Z --allow file,channels,exec --tclsh tools/dev/land/copyright-fix.tcl $FILES}}
-    cli-doc       {"Write docs/cli.md again"
-                   {$Z --allow file,channels,exec --tclsh tools/docs/cli-doc.tcl $Z > docs/cli.md}}
-    shell-table   {"Write the reference table of the shell again"
-                   {$Z --allow file,channels,exec --tclsh tools/docs/reference.tcl shell-table > src/shell/reference.txt}}
-    module-tables {"Write the tables of the modules again"
-                   {$Z --allow interp,file,channels,exec --tclsh tools/refdoc.tcl tables}}
-    wit-doc       {"Write the page of the WIT interface again"
-                   {$Z --allow file,channels --tclsh tools/docs/wit-doc.tcl}}
 }
 
 # Fixes the failed checks of `failed` that have a fixer, with one commit

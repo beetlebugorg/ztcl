@@ -24,3 +24,14 @@ gate-logs/
 /.dev/
 .fm-cache/
 .zig-global-cache/
+
+# The files that the build, the docs build, or the release makes. They
+# are not in git (ztcl#2365): the build embeds the command table of the
+# shell and the WASI 0.3 bindings from the cache.
+/include/ztcl.h
+/bindings/go/ztcl/ztcl.go
+/bindings/rust/ztcl/src/lib.rs
+/web/webidl-table.mjs
+/docs/cli.md
+/docs/modules/wasm-device.md
+/docs/images/observe/

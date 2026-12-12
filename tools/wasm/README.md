@@ -53,17 +53,17 @@ A pass after the link of a WebAssembly module. It writes each LEB128 number of t
 
 ## witgen/
 
-The generator of the WIT bindings. `witgen WIT NEEDED OUT` reads the `.wit` files of `wit/` and writes the bindings of the functions of `witgen/needed.txt` to `src/wasi/p3.zig`. `--check` compares the output with the file.
+The generator of the WIT bindings. `witgen WIT NEEDED OUT` reads the `.wit` files of `wit/` and writes the bindings of the functions of `witgen/needed.txt` to OUT. The build makes the bindings in the cache as the module `wasi_p3`; they are not in git (ztcl#2365). `zig build witgen` installs a copy as `zig-out/share/ztcl/p3.zig`.
 
 ```sh
 zig build witgen
 ```
 
-Not run here: the check `wasi-bindings` of `./dev check` runs it and checks that `src/wasi/p3.zig` does not change.
+Not run here: the check `wasi-bindings` of `./dev check` builds the bindings component.
 
 ## webidl/
 
-The generator of the Web IDL table. It reads the `.webidl` files of `webidl/idl/` and writes `web/webidl-table.mjs`. The group of a file is its name without `.webidl`.
+The generator of the Web IDL table. It reads the `.webidl` files of `webidl/idl/` and writes `web/webidl-table.mjs`, which is not in git (ztcl#2365). `zig build wasm-host` runs it too. The group of a file is its name without `.webidl`.
 
 ```sh
 zig build webidl

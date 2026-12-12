@@ -1,6 +1,6 @@
 //! The WASI 0.3.2 form of the platform interface of `sys.zig`, on the
-//! generated imports of `src/wasi/p3.zig` and the async layer of
-//! `src/wasi/async.zig` (docs/dev/wasi-tasks/06-native.md).
+//! imports of the module `wasi_p3`, which the build makes with witgen,
+//! and the async layer of `src/wasi/async.zig` (docs/dev/wasi-tasks/06-native.md).
 //!
 //! Standard input, output, and error are `stream<u8>` values of
 //! `wasi:cli`. The first write to descriptor 1 or 2 makes a stream, gives
@@ -35,7 +35,7 @@
 
 const std = @import("std");
 const sys = @import("sys.zig");
-const p3 = @import("wasi/p3.zig");
+const p3 = @import("wasi_p3");
 const abi = @import("wasi/async.zig");
 
 pub const E = std.os.wasi.errno_t;

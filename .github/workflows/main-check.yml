@@ -46,8 +46,10 @@ jobs:
           step fmt zig fmt --check build.zig src
           step ref-coverage $z --allow file,channels,exec --tclsh tools/docs/ref-coverage.tcl $z
           step refdoc-lint $z --allow interp,file,channels,exec --tclsh tools/refdoc.tcl lint
-          step shell-table sh -c "$z --allow file,channels,exec --tclsh tools/docs/reference.tcl shell-table | diff - src/shell/reference.txt"
-          step cli-doc sh -c "$z --allow file,channels,exec --tclsh tools/docs/cli-doc.tcl $z | diff - docs/cli.md"
+          # The generated files are not in git (ztcl#2365): a step runs
+          # each tool, and compares nothing with the tree.
+          step shell-table zig build reftable
+          step cli-doc sh -c "$z --allow file,channels,exec --tclsh tools/docs/cli-doc.tcl $z > /dev/null"
           step doc-coverage $z --allow file,channels --tclsh tools/docs/doc-coverage.tcl
           echo "fails=$fails" >> "$GITHUB_OUTPUT"
           [ -z "$fails" ]

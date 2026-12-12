@@ -75,15 +75,6 @@ The `ztcl` program has no location; `--fake-device` gives it the fake host of th
 Each command links to its page in the command reference, with each option, the errors, and the examples.
 
 [//]: # (commands ztcl::location)
-
-| Command | Description |
-|---|---|
-| [`ztcl::location status`](https://beetlebug.org/ztcl/reference/ztcl-location/status/) | Gives the permission and whether the location service is on. |
-| [`ztcl::location request -command SCRIPT`](https://beetlebug.org/ztcl/reference/ztcl-location/request/) | Asks the user for the permission. |
-| [`ztcl::location get ?-accuracy best\|balanced\|low? ?-timeout MS? -command SCRIPT`](https://beetlebug.org/ztcl/reference/ztcl-location/get/) | Gives one position. |
-| [`ztcl::location watch ?-accuracy best\|balanced\|low? ?-distance M? ?-interval MS? -command SCRIPT`](https://beetlebug.org/ztcl/reference/ztcl-location/watch/) | Runs a script at each move. |
-| [`ztcl::location cancel HANDLE`](https://beetlebug.org/ztcl/reference/ztcl-location/cancel/) | Stops a handle. |
-
 [//]: # (end commands)
 
 ## The capability

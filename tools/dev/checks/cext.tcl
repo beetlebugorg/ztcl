@@ -9,12 +9,12 @@
 namespace eval dev::check {
 
 # The C packages of tests/cext/ build against the stubs and load in a
-# runner with -Dcext, and the coverage of the C API is in the table.
+# runner with -Dcext. The coverage of the C API is a metric.
 check cext cext -needs tclsh8.6 {
     set d [file join [env DEV_RUN] cext]
     zig build install test-cext-native -Dcext=true -p $d
     sh -cases TCLSH=tclsh8.6 [shellQuote [runner]] --allow file,channels,exec,env --tclsh tools/cext/check.tcl $d/bin/ztcl
-    set out [ztcl tools/cext/coverage.tcl --check]
+    set out [ztcl tools/cext/coverage.tcl]
     if {[regexp {native (\d+) of (\d+), WebAssembly (\d+)} $out - n all w]} {
         metric native $n "" -better high
         metric wasm $w "" -better high
@@ -36,17 +36,18 @@ check libztcl cext -needs tclsh8.6 {
     }
 }
 
-# include/ztcl.h and the Go and Rust bindings match the model of the C
-# API (src/api/ztcl.zig): bindgen renders them again and compares.
+# bindgen writes include/ztcl.h and the Go and Rust bindings from the
+# model of the C API (src/api/ztcl.zig) with no error. The files are not
+# in git (ztcl#2365).
 check bindgen cext {
-    zig build bindgen-check
+    zig build bindgen
 }
 
 # The tests of the C API and of its Go and Rust bindings, on the library
 # of `zig build embed`: tests/capi/api.c, bindings/go/ztcl/ztcl_test.go,
 # and bindings/rust/ztcl/tests/.
 check bindings cext -needs {cc go cargo} {
-    zig build embed
+    zig build embed bindgen
     set inc [shellQuote [file normalize zig-out/include]]
     set lib [shellQuote [file normalize zig-out/lib]]
     set bin [shellQuote [file join [tmp capi] api]]

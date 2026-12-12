@@ -6,16 +6,12 @@ The browser tests need Chromium and a built site. The site builds with Flight Ma
 
 ## reference.tcl
 
-The table of the command reference (`docs/reference/*.txt`). Other tools load it with `source`. As a program it writes the command table of the shell, `src/shell/reference.txt`.
+The table of the command reference (`docs/reference/*.txt`). Other tools load it with `source`. The command table of the shell comes from the build: `tools/build/reftable.zig` writes it from `docs/reference/*.tcl` into the cache (ztcl#2365). `zig build reftable` installs a copy as `zig-out/share/ztcl/reference.txt`.
 
-```sh
-zig-out/bin/ztcl --allow file,channels,exec --tclsh tools/docs/reference.tcl shell-table > src/shell/reference.txt
-```
-
-The start of the output:
+The start of the table:
 
 ```text
-# Made by `tools/docs/reference.tcl shell-table` from docs/reference/*.txt. Do not edit.
+# Made by the build (tools/build/reftable.zig) from docs/reference/*.tcl. Do not edit.
 == append
 syn: append VARNAME ?VALUE ...?
 does: Adds text to the end of the string in a variable.
@@ -103,10 +99,10 @@ This page has each form of the command line of `ztcl`: the subcommands, and each
 
 ## wit-doc.tcl
 
-Writes `docs/modules/wasm-device.md` from the WIT files of `wit/device/`. `--check` writes no file. It exits with 1 when the page is not current.
+Writes `docs/modules/wasm-device.md` from the WIT files of `wit/device/`. The page is not in git: `site.tcl` runs the tool (ztcl#2365).
 
 ```sh
-zig-out/bin/ztcl --allow file,channels --tclsh tools/docs/wit-doc.tcl ?--check?
+zig-out/bin/ztcl --allow file,channels --tclsh tools/docs/wit-doc.tcl
 ```
 
 ```text

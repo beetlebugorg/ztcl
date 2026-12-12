@@ -66,8 +66,11 @@ switch -- $cmd {
         file mkdir $dir/lib $dir/include
         run zig build embed -Dtarget=$target -Doptimize=ReleaseFast --prefix $out/.embed
         foreach f [glob -directory $out/.embed/lib *] { file copy $f $dir/lib/ }
+        file copy $out/.embed/include/ztcl.h $dir/include/
         file delete -force $out/.embed
-        file copy include/ztcl.h $dir/include/
+        # The Go and Rust files of the bindings are not in git: bindgen
+        # writes them into the tree (ztcl#2365).
+        run zig build bindgen
         file copy bindings/rust/ztcl $dir/rust
         file copy bindings/go/ztcl $dir/go
         file copy LICENSE $dir/

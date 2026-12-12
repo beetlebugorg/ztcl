@@ -52,13 +52,6 @@ Scripts written for the C extension tcltls run with `package require tls`: `tls:
 Each command links to its page in the command reference, with each option, the errors, and the examples.
 
 [//]: # (commands ztcl::tls)
-
-| Command | Description |
-|---|---|
-| [`ztcl::tls socket ?-servername NAME? ?-alpn PROTOCOLS? ?-cadata PEM? ?-verify BOOLEAN? HOST PORT`](https://beetlebug.org/ztcl/reference/ztcl-tls/socket/) | Opens the connection and gives the name of the channel. |
-| [`ztcl::tls import CHANNEL ?-servername NAME? ?-alpn PROTOCOLS? ?-cadata PEM? ?-verify BOOLEAN?`](https://beetlebug.org/ztcl/reference/ztcl-tls/import/) | Starts TLS on a socket that is open already, as STARTTLS does. |
-| [`ztcl::tls status CHANNEL`](https://beetlebug.org/ztcl/reference/ztcl-tls/status/) | Gives the protocol, the suite, and the certificate of the server of a TLS channel. |
-
 [//]: # (end commands)
 
 ## The checks

@@ -35,11 +35,6 @@ ztcl::file sync -dir PATH
 Each command links to its page in the command reference, with each option, the errors, and the examples.
 
 [//]: # (commands ztcl::file)
-
-| Command | Description |
-|---|---|
-| [`ztcl::file sync CHANNEL` or `ztcl::file sync -dir PATH`](https://beetlebug.org/ztcl/reference/ztcl-file/sync/) | Flushes a channel and syncs its file, or syncs a folder. |
-
 [//]: # (end commands)
 
 ## Errors

@@ -138,29 +138,4 @@ The preprocessor stops at a file that needs a header of its configure step, so t
 
 ### Coverage of the complete table
 
-`tools/cext/coverage.tcl` writes this table from the group files of `src/cext/stubs.zig` (native) and `src/cext/wasm_stubs.zig` (WebAssembly). A slot is done in a path when a group of the path has its function. The internal and platform tables follow the public table.
-
-<!-- coverage -->
-| Area | Slots | Native | WebAssembly | Missing in native |
-|---|---:|---:|---:|---|
-| memory | 16 | 16 | 16 | none |
-| packages | 18 | 14 | 7 | `Tcl_RegisterConfig`, `Tcl_PkgRequireProc`, `Tcl_LoadFile`, `Tcl_FindSymbol` |
-| objects | 58 | 56 | 51 | `Tcl_AppendStringsToObj`, `Tcl_DbNewBignumObj` |
-| scripts and results | 58 | 56 | 56 | `Tcl_AppendResult`, `Tcl_VarEval` |
-| channels | 92 | 92 | 92 | none |
-| strings and encodings | 86 | 84 | 84 | `Tcl_ObjPrintf`, `Tcl_AppendPrintfToObj` |
-| lists and dicts | 28 | 28 | 28 | none |
-| errors | 25 | 23 | 23 | `Tcl_Panic`, `Tcl_SetErrorCode` |
-| interps and commands | 64 | 63 | 51 | `Tcl_SetExitProc` |
-| hash tables | 13 | 13 | 13 | none |
-| variables | 21 | 21 | 21 | none |
-| events | 35 | 21 | 0 | 14 slots |
-| namespaces | 25 | 25 | 25 | none |
-| threads | 15 | 14 | 0 | `Tcl_GetAllocMutex` |
-| filesystem | 63 | 22 | 1 | 41 slots |
-| zlib | 13 | 0 | 0 | 13 slots |
-| **public, all** | **630** | **548** (86%) | **468** (74%) | |
-| **internal** | **173** | **16** | **13** | |
-| **internal platform** | **23** | **0** | **0** | |
-| **platform** | **0** | **0** | **0** | |
-<!-- /coverage -->
+`zig-out/bin/ztcl --allow file,channels --tclsh tools/cext/coverage.tcl` prints the table from the group files of `src/cext/stubs.zig` (native) and `src/cext/wasm_stubs.zig` (WebAssembly). The table is not in git: run the tool for the current counts. A slot is done in a path when a group of the path has its function. The internal and platform tables follow the public table.

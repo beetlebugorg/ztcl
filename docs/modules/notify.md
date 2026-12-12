@@ -13,11 +13,6 @@ The command is not a package: it exists when the embedder turns on the capabilit
 Each command links to its page in the command reference, with each option, the errors, and the examples.
 
 [//]: # (commands ztcl::notify)
-
-| Command | Description |
-|---|---|
-| [`ztcl::notify TITLE ?-subtitle TEXT? ?-body TEXT?`](https://beetlebug.org/ztcl/reference/ztcl-notify/) | Shows a notification of the system. |
-
 [//]: # (end commands)
 
 ## Try it
