@@ -137,6 +137,53 @@ URL where the pictures are.
 The detail pane of the panel shows the same records in four tabs: Log,
 Cases, Metrics (the graphs), and Shots.
 
+## The land
+
+`./dev land REF` is the only way to main (AGENTS.md). There are no pull
+requests. The guard of Claude Code denies `gh pr create`, `gh pr merge`,
+and a push to main. REF is a local branch, a commit, or a pushed branch
+`land/NAME`. The command:
+
+1. Takes the lock of the repo, the file `GITDIR/dev-land/lock`. A second
+   land on the same machine waits. A lock of a process that is gone is
+   stale.
+2. Fetches main, and rebases the commits on origin/main in the temp
+   worktree `ztcl-land` of `$DEV_WORKTREES`, else of `/data/fx` when the
+   host has it, else beside the main checkout. A conflict or a merge
+   commit stops it.
+3. Builds the `ztcl` program and runs
+   `./dev check run -changed origin/main -land`. `-land` adds `unit`
+   always and `wasm-build` for a change of `src/`. It leaves the slow
+   checks of the list `later` of `tools/dev/check.tcl` to the hourly run
+   of main. `-slow` runs them too.
+4. Runs each failed check on main too, at the same commit. When each
+   failed check fails on main too, the land goes on, and the comment
+   names those checks. `GITDIR/dev-land/main-SHA.tsv` keeps the states
+   of main, so a check runs at most once for each commit of main.
+5. Fetches main again. When main moved during the checks, it rebases and
+   runs the checks again, at most 3 times (`-tries`). Then it pushes to
+   main with a fast-forward.
+6. Comments on each issue that the commits name (`#N`): "Landed in SHA,
+   ships in MILESTONE", with the checks and their times. It closes the
+   issues of `Closes #N`, and deletes the branch `land/NAME`.
+
+A failed land comments on each issue with the failed checks and keeps
+the branch. `./dev land -watch` runs on one host of each repo. Each
+minute it fetches the branches `land/*` of origin and lands them, oldest
+first, so a cloud session or another host lands with a push of
+`land/NAME`. It does not land a failed commit again until a new push.
+
+The `.zig-cache` of each worktree of the lander is a link to the shared
+cache of the repo, `~/Projects/.cache/ztcl-zig` (`$ZTCL_ZIG_CACHE`). Each
+worktree of an agent uses it too, with `--cache-dir`. Agents never delete
+it. The lander prunes the oldest outputs when it has more than 30 GB.
+`-wrap CMD` runs the build and the checks under CMD, such as a slot for
+builds. `-dry` checks and pushes nothing.
+
+The workflow `main-check.yml` runs after each push to main: one build,
+`zig fmt --check`, and the checks of the reference and of the pages. When
+it fails, it comments on the issues of the commit.
+
 ## The layout
 
 ```
@@ -147,6 +194,9 @@ tools/
     lib/             The shared procs: base.tcl (files, git, run), paths.tcl
                      (the graph of imports and the globs).
     check.tcl        ./dev check: run, list, why.
+    land.tcl         ./dev land REF: the only way to main.
+    land/parts.tcl   Its cache, its run of the failed checks on main, and its issues.
+    start.tcl        ./dev start N: the parked work and the worktree of an issue.
     check/areas.tcl  The areas and their paths.
     check/plan.tcl   ./dev check plan and prove: the jobs and builds of CI.
     check/api.tcl    The procs of a check body (the contract above).

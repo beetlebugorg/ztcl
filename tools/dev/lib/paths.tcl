@@ -31,7 +31,19 @@ namespace eval dev::paths {
         b64_simd    src/crypto/b64_simd.zig
         bootconf    src/image/bootconf.zig
         cmdline     src/image/cmdline.zig
+        pdf         src/pdf/pdf.zig
+        inflate     src/inflate.zig
+        html        src/html/html.zig
+        bytescan    src/bytescan.zig
+        crypto_x86_avx2 src/crypto/x86_avx2.zig
+        crypto_arm_aes  src/crypto/arm_aes.zig
     }
+    # The names of @import with no path that are not files of the tree:
+    # Zig itself, the options of the build, and the packages of
+    # build.zig.zon. The check area-map fails on each other name with no
+    # entry in `named`, because a file that only such a name reaches
+    # selects too few areas.
+    variable external {std builtin root build_options ghostty-vt vz}
     # The caches: file -> its imports; root -> {file -> its importer}.
     variable importsOf [dict create]
     variable reachOf [dict create]
@@ -69,6 +81,25 @@ proc dev::paths::imports {file} {
         }
     }
     dict set importsOf $file $out
+    return $out
+}
+
+# The names of @import with no path in the Zig files of src/ and tools/
+# that `named` and `external` do not know, as a dict: name -> a file
+# that uses it.
+proc dev::paths::unknownNames {} {
+    variable named
+    variable external
+    set out [dict create]
+    foreach file [split [dev::git ls-files -- src tools] \n] {
+        if {![string match *.zig $file] || [catch {dev::read [dev::path $file]} text]} continue
+        # The comments name imports as examples.
+        regsub -all -line {^\s*//.*$} $text "" text
+        foreach {- name} [regexp -all -inline {@import\("([A-Za-z0-9_-]+)"\)} $text] {
+            if {[dict exists $named $name] || $name in $external} continue
+            if {![dict exists $out $name]} {dict set out $name $file}
+        }
+    }
     return $out
 }
 

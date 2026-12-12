@@ -1,0 +1,477 @@
+# Copyright (c) 2026 Jeremy Collins
+# SPDX-License-Identifier: BSD-2-Clause
+#
+# ./dev land REF: the only way to main (AGENTS.md). It checks a branch on
+# the newest main, and pushes it to main only when each check passes.
+# There are no pull requests.
+#
+#   ./dev land fix-zlib        land a local branch or commit
+#   ./dev land land/fix-zlib   land a pushed branch land/NAME
+#   ./dev land -watch          land each pushed branch land/NAME, in order
+#   ./dev land fix-zlib -dry   check only: no push, no comment
+#
+# A branch land/NAME has a fast path. The session that pushes it runs the
+# unit tests and the suites first. When its base is main, or when no file
+# that it changes changed on main since its base, it lands after a
+# compile check only (zig build).
+#
+# The steps for the other refs:
+#
+# 1. Take the lock of the repo: the file GITDIR/dev-land/lock, where
+#    GITDIR is the common git folder of each worktree. A second land on
+#    the same machine waits. A lock of a process that is gone is stale.
+# 2. Fetch main, and rebase the refs on origin/main, one after the other,
+#    as one stack, in the temp worktree ztcl-land of $DEV_WORKTREES, else
+#    of /data/fx when the host has it, else beside the main checkout. A
+#    ref with a conflict or a merge commit leaves the stack.
+# 3. Build the `ztcl` program, then run
+#    `./dev check run -changed origin/main -land`: the checks of the
+#    areas of the changed files, `unit` always, and `wasm-build` for a
+#    change of src/ (tools/dev/check.tcl). The .zig-cache of the worktree
+#    is a link to the shared cache of the repo, ~/Projects/.cache/ztcl-zig
+#    ($ZTCL_ZIG_CACHE). The lander prunes it when it has more than 30 GB.
+# 4. A check that fails runs on main too, at the same commit. When each
+#    failed check fails on main too, the land goes on, and the comment
+#    names those checks. GITDIR/dev-land/main-SHA.tsv keeps the states of
+#    main, so a check runs at most once for each commit of main.
+# 5. When the stack fails, split it in two halves and land each half (a
+#    bisection). Only the refs with a failure stay.
+# 6. Fetch main again. When main moved during the checks, go back to
+#    step 2 (at most -tries times). Then push the stack to main with a
+#    fast-forward. A push that main refuses is a move of main too.
+# 7. For each #N in the messages of the commits, comment on issue N:
+#    "Landed in SHA, ships in MILESTONE", with the checks and their times.
+#    "Closes #N" (or Fixes, Resolves) closes the issue. Delete the branch
+#    land/NAME.
+#
+# A failed land comments on each issue with the failed checks, keeps the
+# branch, and records the commit in GITDIR/dev-land/failed, so -watch
+# does not land the same commit again. A new push to the branch is a new
+# commit, and -watch lands it.
+#
+# -watch also checks main in the background after the lands (-main): a
+# red main writes GITDIR/dev-land/red, and -watch lands nothing until a
+# fix lands by hand with ./dev land REF and main passes again.
+
+dev::command land "Land a branch on main: rebase, check, and push. The only way to main."
+
+namespace eval dev::land {}
+
+# The common git folder of the tree, as an absolute path.
+proc dev::land::gitdir {} {
+    file normalize [dev::path [dev::git rev-parse --git-common-dir]]
+}
+
+# 1 when the process `pid` of this host runs.
+proc dev::land::alive {pid} {
+    if {![string is integer -strict $pid]} {return 0}
+    if {$::tcl_platform(platform) eq "windows"} {
+        return [expr {![catch {exec tasklist /FI "PID eq $pid" /NH} out] && [string match "*$pid*" $out]}]
+    }
+    expr {![catch {exec kill -0 $pid}]}
+}
+
+# Takes the lock of the repo, and waits while another land holds it.
+# The lock is a file that only one process can make (EXCL).
+proc dev::land::lock {dir what} {
+    file mkdir $dir
+    set lock [file join $dir lock]
+    set said 0
+    while {[catch {open $lock {WRONLY CREAT EXCL}} ch]} {
+        set who ""
+        catch {set who [string trim [dev::read $lock]]}
+        lassign $who pid host
+        if {$host eq [info hostname] && ![alive $pid]} {
+            puts "land: the lock of process $pid is stale: take it"
+            file delete -force $lock
+            continue
+        }
+        if {!$said} {puts "land: wait for the land that holds the lock: $who"; set said 1}
+        after 15000
+    }
+    puts $ch "[pid] [info hostname] $what [clock format [clock seconds] -format %H:%M:%S]"
+    close $ch
+    return $lock
+}
+
+# Runs a command in the folder `dir`, prints each line of its output,
+# and gives {exit-code lines}.
+proc dev::land::stream {dir command} {
+    set here [pwd]
+    cd $dir
+    set ch [open "|$command 2>@1" r]
+    cd $here
+    set lines {}
+    while {[gets $ch line] >= 0} {
+        puts $line
+        flush stdout
+        lappend lines $line
+    }
+    set code 0
+    if {[catch {close $ch} msg opts]} {
+        set ec [dict get $opts -errorcode]
+        set code [expr {[lindex $ec 0] eq "CHILDSTATUS" ? [lindex $ec 2] : 1}]
+    }
+    list $code $lines
+}
+
+# Gives the item of a ref: a dict with the ref, the branch land/NAME (or
+# no branch), and the commit.
+proc dev::land::resolve {ref} {
+    set branch ""
+    if {[string match land/* $ref]} {
+        set branch $ref
+        if {[catch {dev::git fetch -q origin +refs/heads/$ref:refs/remotes/origin/$ref} err]} {
+            error "no branch $ref on origin: $err"
+        }
+        set commit [dev::git rev-parse refs/remotes/origin/$ref]
+    } elseif {[catch {dev::git rev-parse --verify -q $ref^{commit}} commit]} {
+        error "no branch or commit $ref"
+    }
+    dict create ref $ref branch $branch commit $commit
+}
+
+# 1 when a branch land/NAME can land after a compile check only. The
+# session that pushes land/NAME runs the unit tests and the suites
+# first. So the branch needs no tests when its base is main, or when no
+# file that it changes changed on main since its base.
+proc dev::land::fast {item main} {
+    if {[dict get $item branch] eq ""} {return 0}
+    set commit [dict get $item commit]
+    set base [dev::git merge-base $commit $main]
+    if {$base eq $main} {return 1}
+    set mine [split [dev::git diff --name-only $base $commit] \n]
+    foreach f [split [dev::git diff --name-only $base $main] \n] {
+        if {$f ne "" && $f in $mine} {return 0}
+    }
+    return 1
+}
+
+# Makes the worktree `wt` at origin/main, and rebases the commits of each
+# item on it, one after the other: a stack. Gives the commit of main. A
+# conflict or a merge commit gives the error code {LAND index message}.
+proc dev::land::prepare {wt items} {
+    dev::git fetch -q origin +refs/heads/main:refs/remotes/origin/main
+    set main [dev::git rev-parse origin/main]
+    dropTree $wt
+    dev::git worktree add -q --detach $wt $main
+    set i 0
+    foreach item $items {
+        set commit [dict get $item commit]
+        set base [dev::git merge-base $commit $main]
+        if {[dev::git rev-list --merges $base..$commit] ne ""} {
+            return -code error -errorcode [list LAND $i "the branch has a merge commit: AGENTS.md wants a rebase"] merge
+        }
+        if {[dev::git rev-list $main..$commit] eq ""} {
+            return -code error -errorcode [list LAND $i "the branch has no commit that main does not have"] empty
+        }
+        if {[catch {exec -ignorestderr git -C $wt rebase -q --onto HEAD $base $commit} msg]} {
+            catch {exec git -C $wt rebase --abort}
+            return -code error -errorcode [list LAND $i "the branch does not rebase on main: rebase it by hand ($msg)"] conflict
+        }
+        incr i
+    }
+    return $main
+}
+
+source [file join [file dirname [info script]] land parts.tcl]
+
+# The names of the items, for a line of output.
+proc dev::land::names {items} {
+    join [lmap item $items {format "%s (%s)" [dict get $item ref] [string range [dict get $item commit] 0 9]}] {, }
+}
+
+# Rebases the stack `items` on main, checks it, and pushes it to main.
+# Mode "build" builds only; mode "full" runs the checks of a land. Gives
+# a dict: result (landed, failed, moved, dry, or conflict), base, sha,
+# lines, onMain, and for a conflict the index and the message.
+proc dev::land::attempt {items o mode} {
+    dict with o {}
+    set dir [file join [gitdir] dev-land]
+    set wt [file join [workRoot] ztcl-land]
+    set cache [cacheDir]
+    set wrap [expr {$wrap eq "" ? "" : "$wrap "}]
+    set dev [expr {$::tcl_platform(platform) eq "windows" ? "cmd /c dev.cmd" : "./dev"}]
+    set out [dict create result moved lines {} onMain {}]
+    for {set try 1} {$try <= $tries} {incr try} {
+        if {[catch {prepare $wt $items} base opts]} {
+            set ec [dict get $opts -errorcode]
+            if {[lindex $ec 0] ne "LAND"} {return -options $opts $base}
+            return [dict create result conflict index [lindex $ec 1] message [lindex $ec 2] base "" sha "" lines {} onMain {}]
+        }
+        linkCache $wt $cache
+        dict set out base $base
+        puts "land: [names $items] on main [string range $base 0 9], run $try ($mode)"
+        lassign [stream $wt "${wrap}zig build"] code lines
+        if {$code == 0 && $mode eq "full"} {
+            set opts [list -changed origin/main -land]
+            if {$slow} {lappend opts -slow}
+            lassign [stream $wt "${wrap}$dev check run $opts"] code lines
+        } elseif {$code == 0} {
+            set lines [list "ok    build            the compile check of the fast path"]
+        } else {
+            set lines [list "FAIL  build            zig build failed"]
+        }
+        set onMain {}
+        if {$code != 0 && $mode eq "full"} {
+            set failed [dict keys [dict filter [states $lines] value fail]]
+            set real [lmap n $failed {if {![dict exists $::dev::check::checks $n]} continue; set n}]
+            set onMain [dict keys [dict filter [onMain $dir $base $real $cache $wrap $dev] value fail]]
+            # A run that failed with no failed check (a bad option, a
+            # crash) fails the land.
+            if {[llength $failed] && [llength $onMain] == [llength $failed]} {set code 0}
+        }
+        dict set out lines $lines
+        dict set out onMain $onMain
+        dict set out sha [exec git -C $wt rev-parse HEAD]
+        if {$code != 0} {dict set out result failed; break}
+        if {$dry} {dict set out result dry; break}
+        # A fast-forward of main: a push that main refuses means that main
+        # moved, so the stack rebases and the checks run again.
+        dev::git fetch -q origin +refs/heads/main:refs/remotes/origin/main
+        if {[dev::git rev-parse origin/main] eq $base
+                && ![catch {exec git -C $wt push -q origin HEAD:refs/heads/main 2>@1}]} {
+            dict set out result landed
+            break
+        }
+        dict set out result moved
+        puts "land: main moved during the checks: rebase and check again"
+    }
+    if {[dict get $out result] eq "failed"} {
+        set logs [file join $dir logs]
+        file delete -force $logs
+        catch {file copy [file join $wt .dev runs] $logs}
+    }
+    if {!$keep} {dropTree $wt}
+    return $out
+}
+
+# The issues of the commits of an item, from the original commits.
+proc dev::land::issuesOf {item main} {
+    set commit [dict get $item commit]
+    issues [gitdir] [dev::git merge-base $commit $main] $commit
+}
+
+# Comments on the issues of each item of a stack that landed, and
+# deletes its branch land/NAME.
+proc dev::land::landed {items res mode secs} {
+    set dir [file join [gitdir] dev-land]
+    set sha [string range [dict get $res sha] 0 9]
+    set m [milestone]
+    set what [expr {$mode eq "build" ? "the compile check of the fast path" : "the checks of `./dev land`"}]
+    foreach item $items {
+        set text "Landed in $sha[expr {$m eq "" ? "" : ", ships in $m"}]."
+        if {[llength $items] > 1} {append text " It landed in a stack of [llength $items] branches: [names $items]."}
+        append text "\n\n<details><summary>$what ([expr {$secs / 60}] min)</summary>\n\n[table [dict get $res lines] [dict get $res onMain]]\n</details>\n"
+        tell $dir [issuesOf $item [dict get $res base]] $text 1
+        if {[dict get $item branch] ne ""} {catch {dev::git push -q origin --delete [dict get $item branch]}}
+        puts "land: [dict get $item ref] landed in $sha ($mode, [expr {$secs / 60}] min)"
+    }
+}
+
+# Comments on the issues of an item that did not land, keeps its branch,
+# and records its commit, so that -watch does not land it again.
+proc dev::land::refused {item res why} {
+    set dir [file join [gitdir] dev-land]
+    set commit [dict get $item commit]
+    set base [dev::git rev-parse origin/main]
+    set failed [lmap {n s} [states [dict get $res lines]] {if {$s ne "fail" || $n in [dict get $res onMain]} continue; set n}]
+    set text "The land of `[dict get $item ref]` ([string range $commit 0 9]) failed on main [string range $base 0 9]: $why"
+    if {[llength $failed]} {append text " ([join $failed {, }])"}
+    append text ". The branch stays. Fix it and push it again."
+    if {[llength [dict get $res lines]]} {append text "\n\n[table [dict get $res lines] [dict get $res onMain]]"}
+    tell $dir [issuesOf $item $base] $text 0
+    dev::write [file join $dir failed] "$commit\n" a
+    puts "land: [dict get $item ref] failed: $why[expr {[llength $failed] ? " ([join $failed {, }])" : ""}]"
+}
+
+# Lands a stack with the checks. When the stack fails, it splits the
+# stack in two halves and lands each half (a bisection), so that only the
+# branches with a failure stay.
+proc dev::land::stack {items o} {
+    if {![llength $items]} return
+    set start [clock seconds]
+    set res [attempt $items $o full]
+    set secs [expr {[clock seconds] - $start}]
+    switch [dict get $res result] {
+        landed {landed $items $res full $secs}
+        dry {puts "land: [names $items] passed (-dry: no push)"}
+        conflict {
+            set i [dict get $res index]
+            refused [lindex $items $i] $res [dict get $res message]
+            stack [lreplace $items $i $i] $o
+        }
+        failed {
+            if {[llength $items] == 1} {
+                if {[dict get $o dry]} {puts "land: [names $items] failed (-dry)"; return}
+                refused [lindex $items 0] $res "the checks failed (logs: [file join [gitdir] dev-land logs])"
+                return
+            }
+            set half [expr {[llength $items] / 2}]
+            puts "land: the stack failed: bisect it"
+            stack [lrange $items 0 $half-1] $o
+            stack [lrange $items $half end] $o
+        }
+        moved {
+            foreach item $items {refused $item $res "main moved in each of [dict get $o tries] runs"}
+        }
+    }
+}
+
+# Lands the refs: each branch of the fast path alone after a compile
+# check, then the other refs as one stack with the checks.
+proc dev::land::many {refs o} {
+    set dir [file join [gitdir] dev-land]
+    set lock [lock $dir [join $refs]]
+    try {
+        set cache [cacheDir]
+        file mkdir $cache
+        prune $cache 30
+        set items {}
+        foreach ref $refs {
+            if {[catch {resolve $ref} item]} {puts "land: $ref: $item"; continue}
+            lappend items $item
+        }
+        dev::git fetch -q origin +refs/heads/main:refs/remotes/origin/main
+        set main [dev::git rev-parse origin/main]
+        set full {}
+        foreach item $items {
+            if {[dict get $o full] || ![fast $item $main]} {lappend full $item; continue}
+            set start [clock seconds]
+            set res [attempt [list $item] $o build]
+            set secs [expr {[clock seconds] - $start}]
+            switch [dict get $res result] {
+                landed {landed [list $item] $res build $secs}
+                dry {puts "land: [names [list $item]] passed the fast path (-dry: no push)"}
+                conflict {refused $item $res [dict get $res message]}
+                failed {refused $item $res "the compile check failed"}
+                moved {lappend full $item}
+            }
+            dev::git fetch -q origin +refs/heads/main:refs/remotes/origin/main
+            set main [dev::git rev-parse origin/main]
+        }
+        stack $full $o
+    } finally {
+        file delete -force $lock
+    }
+}
+
+# The check of main after the lands, in the background: a process of
+# `./dev land -main FROM` builds main and runs the land checks of the
+# changes since FROM, the last commit of main that passed. A red main
+# writes GITDIR/dev-land/red, and -watch lands nothing while it is there.
+# `./dev land REF` still lands a fix by hand. The next check that passes
+# deletes the file.
+proc dev::land::mainCheck {o} {
+    set dir [file join [gitdir] dev-land]
+    file mkdir $dir
+    set pidf [file join $dir main-check.pid]
+    if {[file exists $pidf] && [alive [string trim [dev::read $pidf]]]} return
+    set greenf [file join $dir green]
+    set main [dev::git rev-parse origin/main]
+    if {![file exists $greenf]} {dev::write $greenf $main; return}
+    set green [string trim [dev::read $greenf]]
+    if {$green eq $main} return
+    set cmd [list [info nameofexecutable] [file join [dev::path [dev::git rev-parse --show-toplevel]] tools dev.tcl] land -main $green]
+    if {[dict get $o wrap] ne ""} {lappend cmd -wrap [dict get $o wrap]}
+    set pid [exec {*}$cmd >> [file join $dir main-check.log] 2>@1 &]
+    dev::write $pidf $pid
+    puts "land: check main [string range $main 0 9] (since [string range $green 0 9]) in the background: process $pid"
+}
+
+# The body of -main: checks origin/main against FROM.
+proc dev::land::checkMain {from o} {
+    set dir [file join [gitdir] dev-land]
+    set wt [file join [workRoot] ztcl-land-check]
+    set wrap [expr {[dict get $o wrap] eq "" ? "" : "[dict get $o wrap] "}]
+    set dev [expr {$::tcl_platform(platform) eq "windows" ? "cmd /c dev.cmd" : "./dev"}]
+    dev::git fetch -q origin +refs/heads/main:refs/remotes/origin/main
+    set main [dev::git rev-parse origin/main]
+    puts "land: check main [string range $main 0 9] since [string range $from 0 9] at [clock format [clock seconds] -format %H:%M]"
+    try {
+        dropTree $wt
+        dev::git worktree add -q --detach $wt $main
+        linkCache $wt [cacheDir]
+        lassign [stream $wt "${wrap}zig build"] code lines
+        if {$code == 0} {lassign [stream $wt "${wrap}$dev check run -changed $from -land"] code lines}
+        set onMain {}
+        if {$code != 0} {
+            set failed [dict keys [dict filter [states $lines] value fail]]
+            set real [lmap n $failed {if {![dict exists $::dev::check::checks $n]} continue; set n}]
+            # A check that failed at FROM too is not a new break.
+            set onMain [dict keys [dict filter [onMain $dir $from $real [cacheDir] $wrap $dev] value fail]]
+            if {[llength $failed] && [llength $onMain] == [llength $failed]} {set code 0}
+        }
+    } finally {
+        dropTree $wt
+    }
+    set red [file join $dir red]
+    if {$code == 0} {
+        dev::write [file join $dir green] $main
+        file delete $red
+        puts "land: main [string range $main 0 9] is green"
+        return
+    }
+    set failed [lmap {n s} [states $lines] {if {$s ne "fail" || $n in $onMain} continue; set n}]
+    set text "Main is red at [string range $main 0 9] after the lands since [string range $from 0 9] ([join $failed {, }]). The lander stops until a fix lands with `./dev land REF`.\n\n[table $lines $onMain]"
+    if {![file exists $red]} {tell $dir [issues [gitdir] $from $main] $text 0}
+    dev::write $red "$main [join $failed]\n"
+    puts "land: main [string range $main 0 9] is red: [join $failed {, }]"
+}
+
+dev::sub land "" {
+    Land a branch on main: rebase it on origin/main, check it, and push it
+    to main. A pushed branch land/NAME whose files main did not change
+    since its base lands after a compile check only. Other refs land as
+    one stack with the checks of their changed areas, the unit tests, and
+    the wasm build for a change of src/. It comments on the issues of the
+    commits. It is the only way to main (AGENTS.md).
+} {
+    ref...   ""    "local branches or commits, or pushed branches land/NAME"
+    -watch   flag  "land the pushed branches land/NAME, oldest first, and look again each -every seconds"
+    -every   60    "the seconds between two looks of -watch"
+    -dry     flag  "check only: push and comment nothing"
+    -full    flag  "run the checks for each ref: no fast path"
+    -slow    flag  "also run the slow checks that the hourly run of main runs"
+    -wrap    ""    "a command before each heavy step, such as a build slot"
+    -tries   3     "the most runs of the checks when main moves"
+    -keep    flag  "keep the worktree at the end"
+    -main    ""    "check origin/main against this commit, the last one that passed (the background check of -watch)"
+} {
+    if {[auto_execok gh] eq ""} {dev::fail "no gh on the PATH"}
+    set o [dict create dry $dry full $full slow $slow wrap $wrap tries $tries keep $keep]
+    if {$main ne ""} {dev::land::checkMain $main $o; return}
+    if {!$watch} {
+        if {![llength $ref]} {dev::fail "give a branch or a commit: ./dev land REF"}
+        dev::land::many $ref $o
+        return
+    }
+    set dir [file join [dev::land::gitdir] dev-land]
+    set failedFile [file join $dir failed]
+    set redFile [file join $dir red]
+    puts "land: watch origin for branches land/NAME, each $every s"
+    set said ""
+    while 1 {
+        if {[catch {dev::git fetch -q --prune origin +refs/heads/land/*:refs/remotes/origin/land/* +refs/heads/main:refs/remotes/origin/main} err]} {
+            puts "land: fetch failed: $err"
+        }
+        if {!$dry} {dev::land::mainCheck $o}
+        if {[file exists $redFile]} {
+            set red [string trim [dev::read $redFile]]
+            if {$red ne $said} {puts "land: main is red ($red): no land until a fix lands with ./dev land REF"; set said $red}
+            after [expr {$every * 1000}]
+            continue
+        }
+        set failed [expr {[file exists $failedFile] ? [split [dev::read $failedFile] \n] : {}}]
+        set refs [dev::git for-each-ref --sort=committerdate {--format=%(refname:lstrip=3) %(objectname)} refs/remotes/origin/land]
+        set todo {}
+        foreach {name sha} [split $refs " \n"] {
+            if {$name eq "" || $sha in $failed} continue
+            lappend todo $name
+        }
+        if {[llength $todo] && [catch {dev::land::many $todo $o} err]} {
+            puts "land: [join $todo {, }]: $err"
+        }
+        after [expr {$every * 1000}]
+    }
+}

@@ -2,8 +2,8 @@
 
 ztcl is an experimental, sandboxed Tcl interpreter in Zig. It is built for zslice and has no dependency on it. It uses the Zig standard library and libghostty-vt, which the build compiles from source for `ztcl::vt`.
 
-Read [WRITING.md](WRITING.md) before you write code comments, commits, or PRs. Read [docs/dev/design.md](docs/dev/design.md) before you change the interpreter.
-Read [PROCESS.md](PROCESS.md) for the work model: one coordinator, one worker for each platform, and the loop of test and merge.
+Read [WRITING.md](WRITING.md) before you write code comments, commits, or issues. Read [docs/dev/design.md](docs/dev/design.md) before you change the interpreter.
+Read [PROCESS.md](PROCESS.md) for the work model: one coordinator, one worker for each platform, and the loop of test and land.
 Read [docs/dev/architecture.md](docs/dev/architecture.md) before you add or move a file in `src/`. It has the areas, the rules of the layers, and the folder of each kind of feature.
 
 An agent that reports a bug or asks for a feature in a GitHub Discussion follows [DISCUSSIONS.md](DISCUSSIONS.md). A discussion is a request: no work starts from it without the approval of the owner.
@@ -60,7 +60,9 @@ A tool `tools/NAME.tcl` runs in ztcl: `zig-out/bin/ztcl --allow file,channels,ex
 | `node tests/web/wasm-point.mjs zig-out/lib/ztcl-simd.wasm` | Compares the point procs of the wasm library with the native `Program.run`. Build with `zig build wasm-simd point-rt` first. |
 | `node tests/web/point-wasm-bench.mjs --check` | Compares the speed of compiled point procs with the native `Program.run`. Build with `zig build point-rt` first. |
 | `tools/bench/jit-perf.tcl --check off` | Checks that the interpreter did not slow down. |
-| `./dev check run` | Runs each check of `tools/dev/check/table.tcl`: the gate before a merge. `-changed origin/main` runs only the checks of the areas that a branch changes. `./dev check list` gives the checks, and `./dev check why FILE` gives the areas of a file. |
+| `./dev start N` | Starts the work on issue N: prints the branches `park/N-*` of origin, each branch `land/*`, `wip/*`, or `wrapup/*` with a commit that names `#N`, and the last 3 comments of the issue. Makes the worktree from the newest branch `park/N-*`, rebased on origin/main, else from origin/main, on the shared Zig cache. |
+| `./dev land REF` | The only way to main. Rebases a local branch, a commit, or a pushed branch `land/NAME` on origin/main, runs `./dev check run -changed origin/main -land`, and pushes to main with a fast-forward. It comments on each issue of the commits. `-watch` lands each pushed branch `land/NAME` of origin. |
+| `./dev check run` | Runs each check of `tools/dev/check/table.tcl`: the gate before a land. `-changed origin/main` runs only the checks of the areas that a branch changes. `./dev check list` gives the checks, and `./dev check why FILE` gives the areas of a file. |
 | `zig run tools/build/modmap.zig` | Prints the module map of `src/`: the imports, the importers, and the tests of each file, the cycles, and the layering breaks (`docs/dev/architecture.md`). |
 
 ## Rules
@@ -78,9 +80,9 @@ A tool `tools/NAME.tcl` runs in ztcl: `zig-out/bin/ztcl --allow file,channels,ex
 
 ## Hooks and agents of Claude Code
 
-`.claude/settings.json` runs `tools/claude/guard` before each Bash call of Claude Code, and at the start of a session. The guard denies a call that breaks a rule: attribution text, a push to main, a force push without a lease, a merge that is not by rebase, and an issue outside beetlebugorg. An agent merges its own PR when its local tests pass.
+`.claude/settings.json` runs `tools/claude/guard` before each Bash call of Claude Code, and at the start of a session. The guard denies a call that breaks a rule: attribution text, a push to main, a force push without a lease, a pull request (`gh pr create`, `gh pr merge`), and an issue outside beetlebugorg. An agent lands its own work with `./dev land`.
 
-Two agents of `.claude/agents/` save tokens. `scout` (Haiku) finds code and reads long output. `drafter` (Sonnet) writes the first code of a well-specified fix in a worktree. The session reviews, tests, and merges.
+Two agents of `.claude/agents/` save tokens. `scout` (Haiku) finds code and reads long output. `drafter` (Sonnet) writes the first code of a well-specified fix in a worktree. The session reviews, tests, and lands.
 
 ## Token use
 
@@ -91,7 +93,7 @@ Thoughts and messages between agents:
 - Write in short form: symbols, issue numbers, paths, and key words. Write no full sentences, no greeting, and no summary of what the reader knows.
 - State a decision one time. Do not list the options that you do not use.
 - A message to an agent has the goal, the scope, the rules that differ from this file, and the form of the report. Point to a file or an issue. Do not copy its text.
-- An agent reports one line for each item: the issue, the PR, the state. It reports at the end, or when it cannot continue.
+- An agent reports one line for each item: the issue, the commit, the state. It reports at the end, or when it cannot continue.
 
 Tool calls:
 
@@ -122,15 +124,19 @@ Work:
 
 ## Modules
 
-A new `ztcl::` command goes in with its page in `docs/modules/` and a row in `docs/modules/README.md`, in the same PR. Each new command, and each new subcommand of an ensemble, goes in with its entry in `docs/reference/`.
+A new `ztcl::` command goes in with its page in `docs/modules/` and a row in `docs/modules/README.md`, in the same commit. Each new command, and each new subcommand of an ensemble, goes in with its entry in `docs/reference/`.
 
-## Commits and merges
+## Commits and lands
 
 - Follow the commit rules in WRITING.md.
 - Add no attribution lines, co-author lines, or session links.
-- Merge by rebase only. Keep merge commits out of PR branches.
-- Write the changelog entry of a PR as a new file in `changes/` ([changes/README.md](changes/README.md)), not in `CHANGELOG.md`.
-- Each agent merges its own PR with `gh pr merge N --rebase` when its local tests pass. CI does not run on a PR or a push. The release agent starts a full run of main each hour. It fixes a small failure, and writes a ticket for each other failure. Do not rebase a PR only to bring it up to date; rebase only for a conflict.
+- Start each issue with `./dev start N`. Continue parked work, never redo it. Park unfinished work as `park/<N>-<name>` with a note on the issue.
+- Open no pull request. Work on a branch in a worktree, with no merge commit.
+- Name the issue in each commit: `#N` for a part of the work, `Closes #N` for the last part.
+- Write the changelog entry of a change as a new file in `changes/` ([changes/README.md](changes/README.md)), not in `CHANGELOG.md`.
+- Land with `./dev land BRANCH` on a host with a build, or push the branch as `land/NAME`: the lander of the host (`./dev land -watch`) lands it. The lander rebases the branch on main, runs the checks of its areas, and pushes to main only when they pass ([docs/dev/dev-tool.md](docs/dev/dev-tool.md)). It comments on each issue with the commit and the milestone, and closes the issues of `Closes #N`. A failed land comments on the issue with the failed checks and keeps the branch.
+- Use the shared Zig cache of the repo in each worktree: `~/Projects/.cache/ztcl-zig` (`zig build --cache-dir ~/Projects/.cache/ztcl-zig`). Do not delete it. The lander prunes it at 30 GB.
+- CI does not run on a push. The release agent starts a full run of main each hour. It fixes a small failure, and writes a ticket for each other failure.
 
 
 Build jobs: `zig build` runs as many steps at once as the CPU has cores. With few agents on a host, use the default (no `-j`). Lower `-j` only when memory is short (each LLVM compile of the `ztcl` program uses 3 to 4 GB).

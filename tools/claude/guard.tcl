@@ -18,8 +18,9 @@
 #     Co-Authored-By, no Claude-Session, no "Generated with".
 #   - No push to main or master, and no force push without
 #     --force-with-lease.
-#   - `gh pr merge` only by rebase. The agent merges when its local
-#     tests pass, with no wait for CI.
+#   - No pull requests: no `gh pr create` and no `gh pr merge`. The only
+#     way to main is `./dev land REF`, or a push of a branch land/NAME
+#     that the lander of the host lands.
 #   - No issue or PR in a repo outside beetlebugorg.
 #
 # start prints the short form of the work rules, which Claude Code adds
@@ -142,12 +143,10 @@ proc preBash {in} {
             deny "no push to main by hand. Push land/NAME, or run the lander (./dev land REF): it tests and fast-forwards main."
         }
     }
-    # gh pr merge: by rebase. The agent merges when its local tests pass.
-    if {[regexp -indices {gh\s+pr\s+merge\y} $cmd at]} {
-        set args [string range $cmd [expr {[lindex $at 1] + 1}] end]
-        if {![regexp {(^|\s)(--rebase|-r)(\s|$)} $args]} {
-            deny "merge by rebase only: gh pr merge N --rebase."
-        }
+    # No pull requests: ./dev land REF checks a branch on main and pushes
+    # it, and a branch land/NAME goes to the lander of the host.
+    if {[regexp {(^|[;&|(]|\n)\s*gh\s+pr\s+(merge|create)\y} $cmd]} {
+        deny "no pull requests (AGENTS.md): run ./dev land BRANCH, or push the branch as land/NAME for the lander."
     }
 }
 
