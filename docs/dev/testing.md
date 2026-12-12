@@ -18,6 +18,8 @@ A file with std code only and long tests, such as `src/vm/pgp.zig`, is the root 
 
 `zig build test-bin` installs the binary of the unit tests as `zig-out/bin/ztcl-unit`. With no argument it runs each test. `--shard=K/N` runs shard K of N.
 
+A test with files uses a folder `.zig-cache/ztcl-NAME`. `testkit.own` adds the pid of the test program to the name. In a worktree of `./dev start`, `.zig-cache` is a link to the shared cache. So a test with a root folder uses `.zig-cache` as its root and `testkit.ownIn` for its paths: a root of `.` does not reach through the link. A test in host mode compares the paths of `file normalize`, which resolves the link.
+
 ### Tests in Tcl
 
 A test that runs a script and compares its result or its error is a case in a file of `tests/unit/`. The test host `ztcl-tcl-tests` (`src/testhost.zig`) runs these files on a thread for each core, and `zig build test` runs it. The host reads the files at run time, so a change of a case needs no build: `zig build test-bin` installs the host, and `zig-out/bin/ztcl-tcl-tests tests/unit/lists.tcl` runs one file. `tools/suite/unit-tclsh.tcl` runs the same cases in tclsh 8.6. [Tests in Tcl](tests-in-tcl.md) has the format of a case, the tests that moved from Zig, and the plan for the Zig tests that stay.

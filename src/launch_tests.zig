@@ -38,7 +38,7 @@ test "fsroot: host mode uses the real paths of the host, and a root ends it" {
     try it.allow(@backingInt(tcl.interp.Capability.channels) | @backingInt(tcl.interp.Capability.file));
     try tcl.fsroot.setHost(&it);
     const v = try it.eval(try testkit.own(it.alloc(),
-        \\set d [file join [pwd] .zig-cache ztcl-host-test]
+        \\set d [file normalize [file join [pwd] .zig-cache ztcl-host-test]]
         \\file delete -force $d
         \\file mkdir $d/sub
         \\set f [open $d/sub/a.txt w]; puts -nonewline $f hello; close $f

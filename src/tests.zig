@@ -3028,18 +3028,18 @@ test "a long source collects, also with the precise roots" {
     try it.init(std.testing.allocator);
     defer it.deinit();
     try it.allow(@backingInt(tcl.interp.Capability.channels) | @backingInt(tcl.interp.Capability.file));
-    try tcl.fsroot.setRoot(&it, ".");
-    _ = try it.eval(try testkit.own(it.alloc(),
+    try tcl.fsroot.setRoot(&it, ".zig-cache");
+    _ = try it.eval(try testkit.ownIn(it.alloc(),
         \\file mkdir .zig-cache/ztcl-source-gc
         \\set f [open .zig-cache/ztcl-source-gc/churn.tcl w]
         \\puts $f {for {set i 0} {$i < 2000} {incr i} { set s [string repeat x 100000] }; set done 1}
         \\close $f
     ));
     it.mem_limit = it.memUsed() + (16 << 20);
-    _ = try it.eval(try testkit.own(it.alloc(), "source .zig-cache/ztcl-source-gc/churn.tcl"));
+    _ = try it.eval(try testkit.ownIn(it.alloc(), "source .zig-cache/ztcl-source-gc/churn.tcl"));
     try std.testing.expectEqual(@as(?i64, 1), (try it.eval("set done")).asInt());
     it.mem_limit = std.math.maxInt(usize);
-    _ = try it.eval(try testkit.own(it.alloc(), "file delete -force .zig-cache/ztcl-source-gc"));
+    _ = try it.eval(try testkit.ownIn(it.alloc(), "file delete -force .zig-cache/ztcl-source-gc"));
 }
 
 test "format: the fast %f gives the digits of the exact path" {
@@ -3520,9 +3520,9 @@ test "a file writes the line end of the platform, and binary reads back as lf" {
     try it.init(std.testing.allocator);
     defer it.deinit();
     try it.allow(@backingInt(tcl.interp.Capability.channels) | @backingInt(tcl.interp.Capability.file));
-    try tcl.fsroot.setRoot(&it, ".");
-    _ = try it.eval(try testkit.own(it.alloc(), "file mkdir .zig-cache/ztcl-crlf-test"));
-    const r = try it.str(try it.eval(try testkit.own(it.alloc(),
+    try tcl.fsroot.setRoot(&it, ".zig-cache");
+    _ = try it.eval(try testkit.ownIn(it.alloc(), "file mkdir .zig-cache/ztcl-crlf-test"));
+    const r = try it.str(try it.eval(try testkit.ownIn(it.alloc(),
         \\set d .zig-cache/ztcl-crlf-test
         \\set f [open $d/a.txt w]; puts $f hello; close $f
         \\set r [list [file size $d/a.txt]]
@@ -3534,7 +3534,7 @@ test "a file writes the line end of the platform, and binary reads back as lf" {
     // Tcl on Windows writes crlf by default, and lf elsewhere.
     const want = if (@import("builtin").os.tag == .windows) "7 hello lf 2 {auto crlf}" else "6 hello lf 2 {auto lf}";
     try std.testing.expectEqualStrings(want, r);
-    _ = try it.eval(try testkit.own(it.alloc(), "file delete -force .zig-cache/ztcl-crlf-test"));
+    _ = try it.eval(try testkit.ownIn(it.alloc(), "file delete -force .zig-cache/ztcl-crlf-test"));
 }
 
 test "on Windows glob ignores case and file normalize gives the case on the disk" {
@@ -3993,7 +3993,7 @@ test "file normalize in host mode resolves each link but the last name, as tclsh
     defer it.deinit();
     try it.allow(@backingInt(tcl.interp.Capability.channels) | @backingInt(tcl.interp.Capability.file));
     try tcl.fsroot.setHost(&it);
-    _ = try it.eval(try testkit.own(it.alloc(), "set d [file join [pwd] .zig-cache ztcl-normalize-test]; file delete -force $d; file mkdir $d/real/sub $d/real/d2"));
+    _ = try it.eval(try testkit.own(it.alloc(), "set d [file normalize [file join [pwd] .zig-cache ztcl-normalize-test]]; file delete -force $d; file mkdir $d/real/sub $d/real/d2"));
     defer testkit.removeOwn("ztcl-normalize-test");
     const d = try it.str(try it.eval("set d"));
     const linux = tcl.sys.os;

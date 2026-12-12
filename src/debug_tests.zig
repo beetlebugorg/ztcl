@@ -205,8 +205,8 @@ fn runFiles(t: *tcl.tape.Tape, pre: []const u8, script: []const u8, buf: *std.Ar
     defer it.deinit();
     try it.allow(@backingInt(tcl.interp.Capability.file) | @backingInt(tcl.interp.Capability.channels) | @backingInt(tcl.interp.Capability.exec));
     it.exec_host = .{ .allow = &.{"echo"}, .timeout_ms = 5000, .env = &.{"PATH=/usr/bin:/bin"} };
-    try tcl.fsroot.setRoot(&it, ".");
-    _ = it.eval(try testkit.own(it.alloc(), pre)) catch |e| {
+    try tcl.fsroot.setRoot(&it, ".zig-cache");
+    _ = it.eval(try testkit.ownIn(it.alloc(), pre)) catch |e| {
         std.debug.print("setup: {s}\n", .{try it.str(it.result)});
         return e;
     };
