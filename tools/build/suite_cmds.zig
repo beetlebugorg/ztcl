@@ -21,6 +21,16 @@ const Cmd = tcl.interp.Cmd;
 const Error = tcl.Error;
 
 pub fn main(init: std.process.Init) !void {
+    // As `tcltest`, the program is the test program of Tcl for main.test:
+    // Tcl_Main of the C API with the init function of the test commands.
+    if (comptime @hasDecl(tcl.libtcl, "strings")) {
+        const args = try init.minimal.args.toSlice(init.arena.allocator());
+        if (args.len > 0 and std.mem.eql(u8, std.fs.path.basename(args[0]), "tcltest")) {
+            const argv = try init.arena.allocator().alloc([*:0]const u8, args.len);
+            for (argv, args) |*d, w| d.* = (try init.arena.allocator().dupeSentinel(u8, w, 0)).ptr;
+            tcl.libtcl.app.extra.Tcl_Main(@intCast(argv.len), argv.ptr, &@import("suite_capi.zig").appInit);
+        }
+    }
     return runner.runWith(init, setup);
 }
 

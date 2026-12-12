@@ -42,6 +42,7 @@ pub const zside = @import("cext/zside.zig");
 pub const mem = @import("cext/mem.zig");
 pub const threads = @import("cext/threads.zig");
 pub const pkgs = @import("cext/pkgs.zig");
+pub const chan = @import("cext/chan.zig");
 
 fn missingFn(comptime k: table.Kind, comptime i: usize) *const fn () callconv(.c) noreturn {
     const S = struct {

@@ -64,8 +64,11 @@ set tt_cons(exec) [llength [info commands exec]]
 # The `tclsh` of the tests is the `ztcl` program, through the script
 # `ztclsh` of tools/dev/suite.tcl. `stdio` is true when a pipeline to it
 # opens. `unixExecs` is true when the host has the programs that
-# tcltest looks for.
-proc tcltest::interpreter {args} { return /ztclsh }
+# tcltest looks for. A file can name another program in tt_interpreter.
+proc tcltest::interpreter {args} {
+    if {[info exists ::tt_interpreter]} {return $::tt_interpreter}
+    return /ztclsh
+}
 set tt_cons(stdio) 0
 set tt_cons(unixExecs) 0
 if {$tt_cons(exec) && [llength [info commands file]] && [file exists /ztclsh]} {
