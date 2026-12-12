@@ -18,7 +18,7 @@ ztcl --allow launch,file report.tcl
 ztcl::open URL-OR-PATH
 ```
 
-Opens the target and gives an empty string. The command returns once the system accepts the target: on Windows when the shell started its action, on macOS when `/usr/bin/open` ended. It does not wait for the app.
+Opens the target and gives an empty string. The command returns once the system accepts the target: on Windows when the shell started its action, on macOS when `/usr/bin/open` ended, on Linux when the portal answered or `xdg-open` ended. It does not wait for the app.
 
 A word whose first part is a scheme (a letter, then letters, digits, `+`, `-`, or `.`, then `:`, with two characters or more before the colon) is a URL. Another word is a path, so `C:/a.txt` is a path.
 
@@ -71,14 +71,16 @@ helper::watch build target
 |---|---|---|
 | Windows | `ShellExecuteExW` with the verb `open`, with no dialog of the shell | the types that Windows runs as code (below), and a named stream (`a.txt:s`) |
 | macOS | `/usr/bin/open`, the program of LaunchServices, and its exit status | the types that macOS runs as code (below), with app bundles such as `.app`, and each regular file with an execute bit; a folder opens in Finder |
-| Linux | none yet | the command gives `ZTCL OPEN UNAVAILABLE` unless `launch_host` is set |
+| Linux | the OpenURI portal of the desktop on the D-Bus session bus: `OpenURI` with a URL, and `OpenFile` with a descriptor of the file; with no session bus or no portal, `/usr/bin/xdg-open` and its exit status | the types that a desktop runs as code (below), with `.desktop` files, and each regular file with an execute bit; with no portal and no `xdg-open`, the command gives `ZTCL OPEN UNAVAILABLE` |
 | WebAssembly | none | the same error |
 
-For a file, the command opens it and asks the system for the path of that open file (`GetFinalPathNameByHandleW` on Windows, `F_GETPATH` on macOS), and gives the app that path. So the app gets the file that the checks saw, also when a link pointed elsewhere.
+For a file, the command opens it and asks the system for the path of that open file (`GetFinalPathNameByHandleW` on Windows, `F_GETPATH` on macOS, `/proc/self/fd` on Linux), and gives the app that path. On Linux the portal gets the open descriptor itself, passed over the bus, and `xdg-open` gets the path. So the app gets the file that the checks saw, also when a link pointed elsewhere.
 
 The refused types of Windows: `exe`, `com`, `bat`, `cmd`, `scr`, `pif`, `lnk`, `url`, `msi`, `msp`, `mst`, `msc`, `cpl`, `hta`, `js`, `jse`, `vbs`, `vbe`, `vb`, `wsf`, `wsh`, `ws`, `wsc`, `sct`, `ps1`, `psm1`, `psd1`, `ps1xml`, `psc1`, `reg`, `inf`, `jar`, `appref-ms`, `application`, `gadget`, `scf`, `settingcontent-ms`, `chm`, `appx`, `appxbundle`, `msix`, `msixbundle`, `library-ms`, `search-ms`, `searchconnector-ms`, `diagcab`, `xll`, `xbap`, `website`, `shb`, `shs`, `job`, `mof`, `dll`, `ocx`, `sys`, `drv`, `cab`, `py`, `pyw`, `pl`, `rb`, `theme`, `themepack`, `deskthemepack`, `iso`, `img`, `vhd`, and `vhdx`.
 
 The refused types of macOS: `app`, `command`, `tool`, `terminal`, `workflow`, `action`, `pkg`, `mpkg`, `scpt`, `scptd`, `applescript`, `jar`, `webloc`, `inetloc`, `fileloc`, `prefpane`, `kext`, `plugin`, `bundle`, `framework`, `sh`, `zsh`, `bash`, `csh`, `py`, `pl`, `rb`, `osax`, `saver`, `mobileconfig`, `dylib`, and `xpc`.
+
+The refused types of Linux: `desktop`, `sh`, `bash`, `zsh`, `csh`, `ksh`, `fish`, `run`, `bin`, `appimage`, `py`, `pyw`, `pl`, `rb`, `jar`, `flatpakref`, `flatpakrepo`, `snap`, `deb`, `rpm`, `exe`, `msi`, `bat`, `cmd`, `com`, and `lnk`.
 
 ## Examples
 
@@ -128,7 +130,7 @@ puts $msg    ;# ztcl::open does not open the file "C:/Windows/notepad.exe": the 
 | `couldn't open "P": no such file or directory` | `POSIX ENOENT {no such file or directory}` |
 | `couldn't access "P": permission denied` (a path out of the root folder) | `POSIX EACCES {permission denied}` |
 | `could not open "T" in its default app` | `ZTCL OPEN FAILED` |
-| `ztcl::open is not available on Linux yet` (and other systems) | `ZTCL OPEN UNAVAILABLE` |
+| `ztcl::open has no OpenURI portal and no /usr/bin/xdg-open` on Linux, and `ztcl::open is not available on this platform yet` on other systems | `ZTCL OPEN UNAVAILABLE` |
 | `wrong # args: should be "ztcl::open url-or-path"` | `TCL WRONGARGS` |
 
 ## Cost

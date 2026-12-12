@@ -27,6 +27,7 @@
 
 const std = @import("std");
 const linux = std.os.linux;
+const builtin = @import("builtin");
 const dbus = @import("dbus.zig");
 const interp = @import("interp.zig");
 const value = @import("value.zig");
@@ -62,6 +63,8 @@ pub const Conn = struct {
     buf: std.ArrayList(u8) = .empty,
     /// The unique name of the connection, from `Hello`.
     name: []const u8 = "",
+    /// The bus passes file descriptors: it gave `AGREE_UNIX_FD`.
+    unix_fds: bool = false,
 
     pub fn close(c: *Conn, a: std.mem.Allocator) void {
         _ = linux.close(c.fd);
@@ -106,6 +109,47 @@ fn writeAll(c: *Conn, bytes: []const u8) !void {
         }
     }
 }
+
+/// Sends `bytes` with the descriptors `fds` in one control message of
+/// SCM_RIGHTS on the first part, as section "Message Protocol" of the
+/// D-Bus specification passes the values of the type `h`.
+fn writeFds(c: *Conn, bytes: []const u8, fds: []const i32) !void {
+    if (fds.len == 0) return writeAll(c, bytes);
+    if (fds.len > max_fds) return error.Io;
+    const iovec = extern struct { base: [*]const u8, len: usize };
+    const msghdr = extern struct {
+        name: ?*anyopaque = null,
+        namelen: u32 = 0,
+        iov: *const iovec,
+        iovlen: usize = 1,
+        control: [*]const u8,
+        controllen: usize,
+        flags: i32 = 0,
+    };
+    // The header of a control message is its length, its level, and its
+    // type: 16 bytes on a 64-bit Linux, 12 on a 32-bit one.
+    const head = @sizeOf(usize) + 8;
+    var ctl: [head + 4 * max_fds + 8]u8 align(8) = @splat(0);
+    const len = head + 4 * fds.len;
+    std.mem.writeInt(usize, ctl[0..@sizeOf(usize)], len, builtin.cpu.arch.endian());
+    std.mem.writeInt(i32, ctl[@sizeOf(usize)..][0..4], 1, builtin.cpu.arch.endian()); // SOL_SOCKET
+    std.mem.writeInt(i32, ctl[@sizeOf(usize) + 4 ..][0..4], 1, builtin.cpu.arch.endian()); // SCM_RIGHTS
+    for (fds, 0..) |fd, k| std.mem.writeInt(i32, ctl[head + 4 * k ..][0..4], fd, builtin.cpu.arch.endian());
+    while (true) {
+        try wait(c, linux.POLL.OUT);
+        const v: iovec = .{ .base = bytes.ptr, .len = bytes.len };
+        const m: msghdr = .{ .iov = &v, .control = &ctl, .controllen = std.mem.alignForward(usize, len, @sizeOf(usize)) };
+        const r = linux.syscall3(.sendmsg, @bitCast(@as(isize, c.fd)), @intFromPtr(&m), linux.MSG.NOSIGNAL | linux.MSG.DONTWAIT);
+        switch (linux.errno(r)) {
+            .SUCCESS => return writeAll(c, bytes[r..]),
+            .INTR, .AGAIN => {},
+            else => return error.Io,
+        }
+    }
+}
+
+/// The most descriptors of one message.
+pub const max_fds = 4;
 
 /// Reads more bytes into `c.buf`. The end of the stream is an error.
 fn fill(c: *Conn, a: std.mem.Allocator) !void {
@@ -237,6 +281,9 @@ fn auth(c: *Conn, a: std.mem.Allocator) !void {
     var reply: [256]u8 = undefined;
     const ok = try readLine(c, a, &reply);
     if (!std.mem.startsWith(u8, ok, "OK ")) return error.BadAuth;
+    // A bus that does not pass descriptors answers ERROR.
+    try writeAll(c, "NEGOTIATE_UNIX_FD\r\n");
+    c.unix_fds = std.mem.eql(u8, try readLine(c, a, &reply), "AGREE_UNIX_FD");
     try writeAll(c, "BEGIN\r\n");
 }
 
@@ -258,6 +305,8 @@ pub const Call = struct {
     interface: []const u8,
     member: []const u8,
     signature: []const u8 = "",
+    /// The descriptors of the values of the type `h`, as in `Out`.
+    fds: []const i32 = &.{},
 };
 
 /// A message to send: a method call, a reply, an error reply, or a
@@ -271,6 +320,9 @@ pub const Out = struct {
     error_name: []const u8 = "",
     reply_serial: u32 = 0,
     signature: []const u8 = "",
+    /// The descriptors of the values of the type `h`: the value `k` of
+    /// the body is the index of `fds[k]`.
+    fds: []const i32 = &.{},
 };
 
 fn field(w: *dbus.Writer, code: u8, sig: u8, s: []const u8) !void {
@@ -318,17 +370,25 @@ pub fn send(it: *Interp, c: *Conn, m: Out, args: []const Value) Error!u32 {
     }
     if (m.dest.len > 0) try field(&w, 6, 's', m.dest);
     if (m.signature.len > 0) try field(&w, 8, 'g', m.signature);
+    if (m.fds.len > 0) {
+        if (!c.unix_fds) return it.failCode("DBUS NOFDS", "the D-Bus bus does not pass file descriptors", .{});
+        if (m.fds.len > max_fds) return it.fail("a D-Bus message has at most {d} file descriptors", .{max_fds});
+        try w.pad(8);
+        try w.buf.append(a, 9);
+        try w.string("u", true);
+        try w.int(u32, @intCast(m.fds.len));
+    }
     std.mem.writeInt(u32, w.buf.items[at..][0..4], @intCast(w.buf.items.len - start), .little);
     try w.pad(8);
     try w.buf.appendSlice(a, body.buf.items);
-    writeAll(c, w.buf.items) catch |e| return ioError(it, e, "the D-Bus message");
+    writeFds(c, w.buf.items, m.fds) catch |e| return ioError(it, e, "the D-Bus message");
     return c.serial;
 }
 
 /// Sends a method call with the values `args` of `m.signature` and
 /// gives its reply or its error reply.
 pub fn call(it: *Interp, c: *Conn, m: Call, args: []const Value) Error!Message {
-    const serial = try send(it, c, .{ .dest = m.dest, .path = m.path, .interface = m.interface, .member = m.member, .signature = m.signature }, args);
+    const serial = try send(it, c, .{ .dest = m.dest, .path = m.path, .interface = m.interface, .member = m.member, .signature = m.signature, .fds = m.fds }, args);
     while (true) {
         const msg = read(c, it.alloc()) catch |e| return ioError(it, e, "the D-Bus call");
         if ((msg.kind == .reply or msg.kind == .err) and msg.reply_serial == serial) return msg;
