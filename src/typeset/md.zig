@@ -263,7 +263,12 @@ fn parseLines(a: std.mem.Allocator, lines: []const []const u8, first_line: usize
                     break;
                 }
                 if (std.mem.startsWith(u8, x, "  ")) {
-                    try inner.append(a, std.mem.trimStart(u8, x, " "));
+                    // Only the indent of the content of the item goes: a
+                    // deeper line keeps the rest, so a list in a list in
+                    // the item is one level deeper again.
+                    var k: usize = 0;
+                    while (k < m.len and k < x.len and x[k] == ' ') k += 1;
+                    try inner.append(a, x[k..]);
                     continue;
                 }
                 if (startsBlock(x)) break;
@@ -552,4 +557,29 @@ test "md: a table with alignment, an escaped bar, and short rows" {
     const p = try parse(a, "a | b\nc | d");
     try std.testing.expectEqual(@as(usize, 1), p.len);
     try std.testing.expectEqual(Kind.para, p[0].kind);
+}
+
+test "md: a list in a list in a list keeps each level (#1597)" {
+    var arena = std.heap.ArenaAllocator.init(std.testing.allocator);
+    defer arena.deinit();
+    const a = arena.allocator();
+    const src =
+        \\- top
+        \\  - nested one
+        \\  - nested two
+        \\    1. deeper
+        \\    2. deeper too
+        \\- back
+    ;
+    const b = try parse(a, src);
+    try std.testing.expectEqual(@as(usize, 2), b.len);
+    // top: its paragraph, then the two nested items.
+    const top = b[0].children;
+    try std.testing.expectEqual(@as(usize, 3), top.len);
+    try std.testing.expectEqual(Kind.item, top[2].kind);
+    // nested two: its paragraph, then the two ordered items.
+    const two = top[2].children;
+    try std.testing.expectEqual(@as(usize, 3), two.len);
+    try std.testing.expectEqual(@as(u32, 1), two[1].ordinal);
+    try std.testing.expectEqual(@as(u32, 2), two[2].ordinal);
 }
