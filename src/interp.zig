@@ -215,6 +215,98 @@ pub const ElemPlace = struct {
 
 pub const VarEntry = struct { name: []const u8, cell: *Var };
 
+/// The values of `Interp.hold`: each value one time in `list`, with its
+/// count of holds in `counts`, and its place in `list` in the table `at`.
+/// A hold and a release take constant time. The collector marks the
+/// words of `list`.
+pub const Holds = struct {
+    list: std.ArrayList(Value) = .empty,
+    counts: std.ArrayList(u32) = .empty,
+    at: std.AutoHashMapUnmanaged(Key, u32) = .empty,
+
+    /// The identity of a value: its kind and the bits of its payload. Two
+    /// values with the same key are the same value of `std.meta.eql`,
+    /// except a double, which compares its bits.
+    const Key = struct { tag: u8, a: u64, b: u64 };
+
+    fn keyOf(v: Value) Key {
+        return switch (v) {
+            .int => |i| .{ .tag = 0, .a = @bitCast(i), .b = 0 },
+            .double => |d| .{ .tag = 1, .a = @bitCast(d), .b = 0 },
+            .str => |t| .{ .tag = 2, .a = @intFromPtr(t.ptr), .b = t.len },
+            .list => |l| .{ .tag = 3, .a = @intFromPtr(l.obj), .b = l.len },
+            .tensor => |t| .{ .tag = 4, .a = @intFromPtr(t), .b = 0 },
+            .bytes => |b| .{ .tag = 5, .a = @intFromPtr(b), .b = 0 },
+        };
+    }
+
+    pub fn hold(h: *Holds, a: Allocator, v: Value) Allocator.Error!void {
+        const g = try h.at.getOrPut(a, keyOf(v));
+        if (g.found_existing) {
+            h.counts.items[g.value_ptr.*] += 1;
+            return;
+        }
+        errdefer _ = h.at.remove(keyOf(v));
+        try h.list.ensureUnusedCapacity(a, 1);
+        try h.counts.ensureUnusedCapacity(a, 1);
+        g.value_ptr.* = @intCast(h.list.items.len);
+        h.list.appendAssumeCapacity(v);
+        h.counts.appendAssumeCapacity(1);
+    }
+
+    pub fn release(h: *Holds, v: Value) void {
+        const k = keyOf(v);
+        const i = h.at.get(k) orelse return;
+        h.counts.items[i] -= 1;
+        if (h.counts.items[i] > 0) return;
+        _ = h.at.remove(k);
+        const last = h.list.items.len - 1;
+        if (i != last) {
+            h.list.items[i] = h.list.items[last];
+            h.counts.items[i] = h.counts.items[last];
+            h.at.putAssumeCapacity(keyOf(h.list.items[i]), i);
+        }
+        h.list.items.len = last;
+        h.counts.items.len = last;
+    }
+
+    pub fn clear(h: *Holds) void {
+        h.list.clearRetainingCapacity();
+        h.counts.clearRetainingCapacity();
+        h.at.clearRetainingCapacity();
+    }
+
+    pub fn deinit(h: *Holds, a: Allocator) void {
+        h.list.deinit(a);
+        h.counts.deinit(a);
+        h.at.deinit(a);
+    }
+};
+
+test "Holds counts each hold of a value" {
+    const a = std.testing.allocator;
+    var h: Holds = .{};
+    defer h.deinit(a);
+    const s1: Value = .{ .str = "one" };
+    const s2: Value = .{ .str = "two" };
+    try h.hold(a, s1);
+    try h.hold(a, s2);
+    try h.hold(a, s1);
+    try std.testing.expectEqual(2, h.list.items.len);
+    h.release(s1);
+    try std.testing.expectEqual(2, h.list.items.len);
+    h.release(s1);
+    try std.testing.expectEqual(1, h.list.items.len);
+    try std.testing.expect(std.meta.eql(h.list.items[0], s2));
+    // The moved value keeps its place in the table.
+    h.release(s2);
+    try std.testing.expectEqual(0, h.list.items.len);
+    h.release(s2);
+    for (0..1000) |i| try h.hold(a, .{ .int = @intCast(i) });
+    for (0..1000) |i| h.release(.{ .int = @intCast(i) });
+    try std.testing.expectEqual(0, h.list.items.len);
+}
+
 pub const Frame = struct {
     vars: std.ArrayList(VarEntry) = .empty,
     /// A hash index of `vars` for a frame with many variables: the
@@ -1303,8 +1395,8 @@ pub const Interp = struct {
     /// Ranges of embedder memory that can hold values. Each range is a
     /// root of the collector.
     gc_roots: std.ArrayList([]const u8) = .empty,
-    /// The values that `hold` keeps. The list lives outside the heap.
-    held: std.ArrayList(Value) = .empty,
+    /// The values that `hold` keeps. The table lives outside the heap.
+    held: Holds = .{},
     /// True while `collect` runs, so a collection can run outside a script.
     gc_manual: bool = false,
     /// Above zero, `native_base` is valid and a collection can scan the
@@ -1715,19 +1807,12 @@ pub const Interp = struct {
     /// value from `eval` is valid until the next call into the
     /// interpreter. `hold` keeps it longer.
     pub fn hold(it: *Interp, v: Value) Allocator.Error!void {
-        try it.held.append(it.heap.backing, v);
+        try it.held.hold(it.heap.backing, v);
     }
 
     /// Ends one `hold` of `v`.
     pub fn release(it: *Interp, v: Value) void {
-        var i = it.held.items.len;
-        while (i > 0) {
-            i -= 1;
-            if (std.meta.eql(it.held.items[i], v)) {
-                _ = it.held.swapRemove(i);
-                return;
-            }
-        }
+        it.held.release(v);
     }
 
     /// Adds a range of embedder memory that can hold values. Each
@@ -1811,7 +1896,7 @@ pub const Interp = struct {
         // No code of the old heap stays, so the machine code goes too.
         jit_mod.flush(it);
         it.* = .{ .counter = counter, .own_heap = own, .heap = heap, .kids = keep.kids, .gc_on = keep.gc_on, .gc_roots = keep.gc_roots, .held = keep.held, .pins = keep.pins, .jit = keep.jit };
-        it.held.clearRetainingCapacity();
+        it.held.clear();
         it.pins.clearRetainingCapacity();
         it.counter.refused = false;
         it.counter.over_start = false;

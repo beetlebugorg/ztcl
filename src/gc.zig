@@ -181,7 +181,7 @@ fn markInterp(it: *const Interp, h: *Heap) bool {
     markInterpWords(it, h);
     if (it.points) |p| heap_mod.markRange(h, @intFromPtr(p), @sizeOf(@TypeOf(p.*)));
     for (it.gc_roots.items) |r| heap_mod.markRange(h, @intFromPtr(r.ptr), r.len);
-    heap_mod.markRange(h, @intFromPtr(it.held.items.ptr), it.held.items.len * @sizeOf(interp.Value));
+    heap_mod.markRange(h, @intFromPtr(it.held.list.items.ptr), it.held.list.items.len * @sizeOf(interp.Value));
     for (it.pins.items) |w| heap_mod.markWord(h, w);
     // The levels of `info frame` name their scripts and procs. A script
     // level is a local of a native frame, which a precise build does not
