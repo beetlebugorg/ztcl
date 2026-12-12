@@ -83,9 +83,9 @@ ztcl has no frozen, read-only form of a value that two threads share, so a large
 | `thread::wait` | Runs the event loop of the thread until a release ends it. In the main thread it returns when no other thread has work, as `vwait` decides below, so a script that ends with an idle thread ends. |
 | `thread::preserve ?id?`, `thread::release ?-wait? ?id?` | Change the reference count. At zero or below, `thread::wait` returns and the thread ends. `-wait` waits for the end. |
 | `thread::join ID` | Waits for the end of a joinable thread and gives its exit status. |
-| `thread::id`, `thread::names`, `thread::exists id` | The own id, the ids of the running threads, and a test for one id. |
+| `thread::id`, `thread::names`, `thread::exists id` | The own id, the ids of the running threads, and a test for one id. The workers of a pool of `tpool` are not in `thread::names`. |
 | `thread::exit ?STATUS?` | Ends the thread. `catch` cannot catch it. The main thread gives an error. |
-| `thread::cancel ?-unwind? ID ?RESULT?` | Stops the script of a thread at its next safe point. A cancel of a thread that runs no script has no effect, as in the Thread package. `-unwind` gives an error that `catch` cannot catch. The main thread cannot be the target. |
+| `thread::cancel ?-unwind? ID ?RESULT?` | Stops the script of a thread at its next safe point. A cancel of a thread that runs no script has no effect, as in the Thread package, but `-unwind` ends a thread that runs no script. `-unwind` gives an error that `catch` cannot catch. The main thread cannot be the target. |
 | `thread::unwind` | The same as `thread::release` for the own thread. |
 | `thread::errorproc ?PROC?` | Sets the procedure that gets the errors of all threads: `proc id errorInfo`. It runs in the thread that set it. |
 | `thread::configure ID ?OPTION? ?VALUE?` | `-eventmark N` makes `thread::send -async` wait while the queue of the target has N messages. `-unwindonerror bool` ends the thread after a send with an error. |
@@ -113,7 +113,7 @@ ztcl has no frozen, read-only form of a value that two threads share, so a large
 
 ## The mutexes and the conditions
 
-`thread::mutex`, `thread::rwmutex`, and `thread::cond` give handles of the group (`mid0`, `rwmid0`, `cid0`). A handle is a name in a table of the group, so a bad name is an error and never a bad pointer.
+`thread::mutex`, `thread::rwmutex`, and `thread::cond` give handles of the group (`mid0`, `wid0`, `cid0`). The three kinds count with one counter, so the second handle of a group is `mid1` or `wid1` whatever its kind. A handle is a name in a table of the group, so a bad name is an error and never a bad pointer.
 
 - An exclusive mutex gives an error when its thread locks it again. `-recursive` allows that.
 - A lock and a condition wait in slices of 50 ms. After each slice, the thread checks its stop flag. So a cancel, a teardown, or the end of the group stops a thread that waits.

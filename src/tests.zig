@@ -834,6 +834,8 @@ test "interp cancel and the uncatchable unwind" {
     try std.testing.expectEqualStrings("0 {eval canceled}", try it.str(try it.eval("interp create c; list [catch {c eval {catch {interp cancel; while 1 {}} m; set m}} r] $r")));
     try std.testing.expectEqualStrings("1 {eval unwound} ok", try it.str(try it.eval("list [catch {c eval {interp cancel -unwind; catch {while 1 {}}; set y not}} r] $r [c eval {set z ok}]")));
     try std.testing.expectEqualStrings("1 {could not find interpreter \"nosuch\"}", try it.str(try it.eval("list [catch {interp cancel nosuch} r] $r")));
+    // A cancel of an idle child stops its next eval only (#980).
+    try std.testing.expectEqualStrings("1 {eval canceled} 2", try it.str(try it.eval("interp create idle; interp cancel idle; list [catch {idle eval {set k 1}} r] $r [idle eval {set k 2}]")));
     // An embedder call from another thread, as `cancelEval` allows. A
     // cancel that comes before the script starts stops it at its first
     // check point, so the test does not catch the error in the script.
@@ -4578,6 +4580,33 @@ test "info frame: levels, places, and coroutines" {
         // resumer (Tcl coroutine-3.2).
         .{ "proc a {} {while 1 {yield [info frame]}}; proc b {} foo; coroutine foo a; set l1 [foo]; set l2 [b]; expr {$l2 - $l1}", "1" },
         .{ "dict get [coroutine X coroutine Y info frame 0] cmd", "coroutine X coroutine Y info frame 0" },
+    });
+}
+
+test "oo::define definitionnamespace of Tcl 9.1 (TIP 524)" {
+    var it: tcl.Interp = undefined;
+    try it.init(std.testing.allocator);
+    defer it.deinit();
+    try it.setTclVersion(.v9_1);
+    const cases = [_][2][]const u8{
+        .{ "namespace eval ::w {proc hello {} {return hi}}; oo::class create Meta {superclass oo::class}; oo::define Meta definitionnamespace ::w; Meta create K; oo::define K hello", "hi" },
+        .{ "list [info class definitionnamespace Meta] [info class definitionnamespace Meta -instance] [info class definitionnamespace oo::class]", "::w {} ::oo::define" },
+        // The words of ::oo::define are not there.
+        .{ "catch {oo::define K method m {} {}} m; set m", "invalid command name \"method\"" },
+        .{ "oo::class create P; oo::define P definitionnamespace -i ::w; oo::class create Q {superclass P}; oo::objdefine [Q new] hello", "hi" },
+        .{ "oo::define P definitionnamespace -instance {}; info class definitionnamespace P -instance", "" },
+        .{ "catch {oo::define P definitionnamespace -x ::w} m o; list $m [dict get $o -errorcode]", "{bad kind \"-x\": must be -class or -instance} {TCL LOOKUP INDEX kind -x}" },
+        .{ "catch {oo::define oo::object definitionnamespace ::w} m; set m", "may not modify the definition namespace of the root classes" },
+        .{ "catch {oo::define P definitionnamespace ::nowhere} m; set m", "namespace \"::nowhere\" not found" },
+    };
+    for (cases) |c| try expectCase(&it, c[0], c[1]);
+}
+
+test "oo::define: the errors of export and of an unknown word (#980)" {
+    try check(&.{
+        .{ "oo::class create F; catch {oo::define F export} m o; list $m [dict get $o -errorcode]", "{wrong # args: should be \"export name ?name ...?\"} {TCL WRONGARGS}" },
+        .{ "oo::class create F; catch {oo::objdefine F unexport} m o; list $m [dict get $o -errorcode]", "{wrong # args: should be \"unexport name ?name ...?\"} {TCL WRONGARGS}" },
+        .{ "oo::class create F; catch {oo::define F nosuch} m o; list $m [dict get $o -errorcode]", "{invalid command name \"nosuch\"} {TCL LOOKUP COMMAND nosuch}" },
     });
 }
 

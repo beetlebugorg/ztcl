@@ -72,6 +72,14 @@ fn squeeze(a: std.mem.Allocator, name: []const u8) Allocator.Error![]const u8 {
     return out.items;
 }
 
+/// The key of the namespace that `text` names, from the current
+/// namespace, or the error of a name of no namespace.
+pub fn existing(it: *Interp, text: []const u8) Error![]const u8 {
+    const space = try resolve(it, text);
+    if (space.len > 0 and !it.namespaces.contains(space)) return notFound(it, text);
+    return it.internNs(space);
+}
+
 /// The error for a namespace name that names no namespace. A relative
 /// name gives the current namespace too.
 fn notFound(it: *Interp, text: []const u8) Error {

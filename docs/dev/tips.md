@@ -148,7 +148,7 @@ The issue column links the issue of the missing part. One issue can cover more t
 | [574](https://core.tcl-lang.org/tips/doc/trunk/tip/574.md) | Add a 'tag delete' command to the ttk::treeview widget | 8.7 | Final | n/a: Tk |  |
 | [569](https://core.tcl-lang.org/tips/doc/trunk/tip/569.md) | Eliminate Comments That Serve Lint | 8.7 | Final | n/a: build or process |  |
 | [568](https://core.tcl-lang.org/tips/doc/trunk/tip/568.md) | Revise ByteArray Routines To Support Proper Value Extraction | 9.0 | Final | n/a: C API |  |
-| [567](https://core.tcl-lang.org/tips/doc/trunk/tip/567.md) | Add Operation to Support Set-like Slots | 8.7 | Final | neither | #356 |
+| [567](https://core.tcl-lang.org/tips/doc/trunk/tip/567.md) | Add Operation to Support Set-like Slots | 8.7 | Final | 9.1 | #356 |
 | [565](https://core.tcl-lang.org/tips/doc/trunk/tip/565.md) | Gracefully ignore non-existent tags in canvas raise/lower | 8.7 | Final | n/a: Tk |  |
 | [564](https://core.tcl-lang.org/tips/doc/trunk/tip/564.md) | Specify ttk font sizes in points on X11 | 8.7 | Final | n/a: Tk |  |
 | [563](https://core.tcl-lang.org/tips/doc/trunk/tip/563.md) | Scrollwheel on Horizontal Scrollbar Scrolls Without Shift too | 8.7 | Final | n/a: Tk |  |
@@ -169,14 +169,14 @@ The issue column links the issue of the missing part. One issue can cover more t
 | [529](https://core.tcl-lang.org/tips/doc/trunk/tip/529.md) | Add metadata dictionary property to tk photo image | 8.7 | Final | n/a: Tk |  |
 | [528](https://core.tcl-lang.org/tips/doc/trunk/tip/528.md) | Deprecate Tk_Offset() | 8.7 | Final | n/a: Tk |  |
 | [527](https://core.tcl-lang.org/tips/doc/trunk/tip/527.md) | New measurement facilities in TCL: New command timerate | 8.7 | Final | 8.6 and 9.1 |  |
-| [524](https://core.tcl-lang.org/tips/doc/trunk/tip/524.md) | Custom Definition Dialects for TclOO | 8.7 | Final | neither | #356 |
+| [524](https://core.tcl-lang.org/tips/doc/trunk/tip/524.md) | Custom Definition Dialects for TclOO | 8.7 | Final | 9.1 | #356 |
 | [523](https://core.tcl-lang.org/tips/doc/trunk/tip/523.md) | New lpop command | 8.7 | Final | 9.1 |  |
 | [522](https://core.tcl-lang.org/tips/doc/trunk/tip/522.md) | Test error codes with Tcltest | 8.7 | Final | n/a: no tcltest package |  |
 | [521](https://core.tcl-lang.org/tips/doc/trunk/tip/521.md) | Floating Point Classification Functions | 8.7 | Final | 9.1 | #340 |
-| [519](https://core.tcl-lang.org/tips/doc/trunk/tip/519.md) | Inline export/unexport option to TclOO method definition | 8.7 | Final | neither | #356 |
+| [519](https://core.tcl-lang.org/tips/doc/trunk/tip/519.md) | Inline export/unexport option to TclOO method definition | 8.7 | Final | 9.1 | #356 |
 | [518](https://core.tcl-lang.org/tips/doc/trunk/tip/518.md) | Virtual Event when Last Child is not Managed any more | 8.7 | Final | n/a: Tk |  |
 | [517](https://core.tcl-lang.org/tips/doc/trunk/tip/517.md) | Add -activerelief Configuration Option to the menu widget | 8.7 | Final | n/a: Tk |  |
-| [516](https://core.tcl-lang.org/tips/doc/trunk/tip/516.md) | More OO Slot Operations | 8.7 | Final | neither | #356 |
+| [516](https://core.tcl-lang.org/tips/doc/trunk/tip/516.md) | More OO Slot Operations | 8.7 | Final | 9.1 | #356 |
 | [515](https://core.tcl-lang.org/tips/doc/trunk/tip/515.md) | Level Value Reform | 8.7 | Final | not checked |  |
 | [514](https://core.tcl-lang.org/tips/doc/trunk/tip/514.md) | Platform differences in handling int/wide | 8.7 | Final | 9.1 |  |
 | [512](https://core.tcl-lang.org/tips/doc/trunk/tip/512.md) | No stub for Tcl_SetExitProc() | 8.7 | Final | n/a: C API |  |
@@ -206,7 +206,7 @@ The issue column links the issue of the missing part. One issue can cover more t
 | [483](https://core.tcl-lang.org/tips/doc/trunk/tip/483.md) | Improved TIP #59 implementation for Tk | 8.7 | Final | n/a: Tk |  |
 | [482](https://core.tcl-lang.org/tips/doc/trunk/tip/482.md) | Record Tk demo directory information | 8.7 | Final | n/a: Tk |  |
 | [481](https://core.tcl-lang.org/tips/doc/trunk/tip/481.md) | Tcl_GetStringFromObj() with ptrdiff_t length parameter | 8.7 | Final | n/a: C API |  |
-| [478](https://core.tcl-lang.org/tips/doc/trunk/tip/478.md) | Add Expected Class Level Behaviors to oo::class | 8.7 | Final | neither | #356 |
+| [478](https://core.tcl-lang.org/tips/doc/trunk/tip/478.md) | Add Expected Class Level Behaviors to oo::class | 8.7 | Final | 9.1 | #356 |
 | [476](https://core.tcl-lang.org/tips/doc/trunk/tip/476.md) | Scan/Printf format consistency | 8.7 | Final | 8.6 and 9.1 |  |
 | [474](https://core.tcl-lang.org/tips/doc/trunk/tip/474.md) | Treat the mouse wheel events in a uniform way | 8.7 | Final | n/a: Tk |  |
 | [472](https://core.tcl-lang.org/tips/doc/trunk/tip/472.md) | Add Support for 0d Radix Prefix to Integer Literals | 8.7 | Final | 9.1 | #341 |
