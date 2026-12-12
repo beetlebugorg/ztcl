@@ -1,0 +1,1 @@
+- **A backslash and a newline inside a list element keep the element whole** (#2306): `llength "a\\\n   b"` is now 1, as in Tcl, and not 2. The list split of the core is now one scanner, `nextElement` of `src/value.zig`, and the `{*}` words of `Tcl_ParseCommand` of the C API use it in place of their own copy of `TclFindElement`.

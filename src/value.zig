@@ -910,73 +910,122 @@ pub fn appendCodepoint(a: Allocator, out: *std.ArrayList(u8), cp: u32) Allocator
     try out.appendSlice(a, b[0..n]);
 }
 
+/// The place of one element in the text of a list.
+pub const Element = struct {
+    /// The bytes of the element, without its braces or quotes.
+    start: usize,
+    end: usize,
+    /// The place after the element and its closing brace or quote.
+    next: usize,
+    kind: enum { bare, braced, quoted },
+    /// The element has backslash sequences to substitute: a bare or a
+    /// quoted element with a backslash.
+    escaped: bool,
+};
+
+/// The end of the backslash sequence at `s[i]` for the split of a list.
+/// A backslash and a newline take the spaces and tabs after them, as in
+/// TclParseBackslash of generic/tclParse.c of Tcl (core-8-6-16). Each
+/// other sequence ends after the character after the backslash, at the
+/// latest, so no space, brace, or quote is inside it.
+fn skipBackslash(s: []const u8, i: usize) usize {
+    var j = i + 2;
+    if (i + 1 < s.len and s[i + 1] == '\n') {
+        while (j < s.len and (s[j] == ' ' or s[j] == '\t')) j += 1;
+    }
+    return @min(j, s.len);
+}
+
+/// The next element of the text `s` of a list at or after `i`, or null
+/// at the end. The first fault of the text goes in `fault` when it is
+/// not null. The rules follow TclFindElement of generic/tclUtil.c of Tcl
+/// (core-8-6-16).
+pub fn nextElement(s: []const u8, from: usize, fault: ?*ListFault) error{BadList}!?Element {
+    var i = from;
+    while (i < s.len and isSpace(s[i])) i += 1;
+    if (i >= s.len) return null;
+    const bad = struct {
+        fn at(f: ?*ListFault, v: ListFault) error{BadList} {
+            if (f) |p| p.* = v;
+            return error.BadList;
+        }
+    };
+    switch (s[i]) {
+        '{' => {
+            var depth: usize = 1;
+            const start = i + 1;
+            i += 1;
+            while (i < s.len) {
+                switch (s[i]) {
+                    '\\' => {
+                        i = skipBackslash(s, i);
+                        continue;
+                    },
+                    '{' => depth += 1,
+                    '}' => {
+                        depth -= 1;
+                        if (depth == 0) break;
+                    },
+                    else => {},
+                }
+                i += 1;
+            }
+            if (i >= s.len) return bad.at(fault, .{ .kind = .brace, .rest = "" });
+            const end = i;
+            i += 1;
+            if (i < s.len and !isSpace(s[i])) return bad.at(fault, .{ .kind = .after_brace, .rest = junk(s[i..]) });
+            return .{ .start = start, .end = end, .next = i, .kind = .braced, .escaped = false };
+        },
+        '"' => {
+            const start = i + 1;
+            var escaped = false;
+            i += 1;
+            while (i < s.len and s[i] != '"') {
+                if (s[i] == '\\') {
+                    escaped = true;
+                    i = skipBackslash(s, i);
+                } else i += 1;
+            }
+            if (i >= s.len) return bad.at(fault, .{ .kind = .quote, .rest = "" });
+            const end = i;
+            i += 1;
+            if (i < s.len and !isSpace(s[i])) return bad.at(fault, .{ .kind = .after_quote, .rest = junk(s[i..]) });
+            return .{ .start = start, .end = end, .next = i, .kind = .quoted, .escaped = escaped };
+        },
+        else => {
+            const start = i;
+            var escaped = false;
+            while (i < s.len and !isSpace(s[i])) {
+                if (s[i] == '\\') {
+                    escaped = true;
+                    i = skipBackslash(s, i);
+                } else i += 1;
+            }
+            return .{ .start = start, .end = i, .next = i, .kind = .bare, .escaped = escaped };
+        },
+    }
+}
+
 /// Splits a string into list elements by the rules of Tcl lists.
 pub fn parseList(a: Allocator, s: []const u8) ListError![]const Value {
     var out: std.ArrayList(Value) = .empty;
     var i: usize = 0;
-    while (true) {
-        while (i < s.len and isSpace(s[i])) i += 1;
-        if (i >= s.len) break;
-        if (s[i] == '{') {
-            var depth: usize = 1;
-            const start = i + 1;
-            i += 1;
-            while (i < s.len) : (i += 1) {
-                const c = s[i];
-                if (c == '\\') {
-                    i += 1;
-                } else if (c == '{') {
-                    depth += 1;
-                } else if (c == '}') {
-                    depth -= 1;
-                    if (depth == 0) break;
-                }
-            }
-            if (i >= s.len) return error.BadList;
-            try out.append(a, .{ .str = s[start..i] });
-            i += 1;
-            if (i < s.len and !isSpace(s[i])) return error.BadList;
-        } else if (s[i] == '"') {
-            var buf: std.ArrayList(u8) = .empty;
-            i += 1;
-            while (i < s.len and s[i] != '"') {
-                if (s[i] == '\\') {
-                    i = try backslash(a, s, i, &buf);
-                } else {
-                    try buf.append(a, s[i]);
-                    i += 1;
-                }
-            }
-            if (i >= s.len) return error.BadList;
-            i += 1;
-            if (i < s.len and !isSpace(s[i])) return error.BadList;
-            try out.append(a, .{ .str = buf.items });
-        } else {
-            const start = i;
-            var has_bs = false;
-            while (i < s.len and !isSpace(s[i])) : (i += 1) {
-                if (s[i] == '\\') {
-                    has_bs = true;
-                    i += 1;
-                }
-            }
-            if (i > s.len) i = s.len;
-            if (!has_bs) {
-                try out.append(a, .{ .str = s[start..i] });
+    while (try nextElement(s, i, null)) |e| : (i = e.next) {
+        if (!e.escaped) {
+            try out.append(a, .{ .str = s[e.start..e.end] });
+            continue;
+        }
+        var buf: std.ArrayList(u8) = .empty;
+        var k = e.start;
+        while (k < e.end) {
+            if (s[k] == '\\') {
+                k = try backslash(a, s[0..e.end], k, &buf);
             } else {
-                var buf: std.ArrayList(u8) = .empty;
-                var k = start;
-                while (k < i) {
-                    if (s[k] == '\\') {
-                        k = try backslash(a, s, k, &buf);
-                    } else {
-                        try buf.append(a, s[k]);
-                        k += 1;
-                    }
-                }
-                try out.append(a, .{ .str = buf.items });
+                try buf.append(a, s[k]);
+                k += 1;
             }
         }
+        try out.append(a, .{ .str = buf.items });
     }
     return out.items;
 }
@@ -1007,39 +1056,11 @@ pub const ListFault = struct {
 
 /// The first syntax fault of the text of a list, or null.
 pub fn listFault(s: []const u8) ?ListFault {
+    var fault: ListFault = undefined;
     var i: usize = 0;
     while (true) {
-        while (i < s.len and isSpace(s[i])) i += 1;
-        if (i >= s.len) return null;
-        if (s[i] == '{') {
-            var depth: usize = 1;
-            i += 1;
-            while (i < s.len) : (i += 1) {
-                if (s[i] == '\\') {
-                    i += 1;
-                } else if (s[i] == '{') {
-                    depth += 1;
-                } else if (s[i] == '}') {
-                    depth -= 1;
-                    if (depth == 0) break;
-                }
-            }
-            if (i >= s.len) return .{ .kind = .brace, .rest = "" };
-            i += 1;
-            if (i < s.len and !isSpace(s[i])) return .{ .kind = .after_brace, .rest = junk(s[i..]) };
-        } else if (s[i] == '"') {
-            i += 1;
-            while (i < s.len and s[i] != '"') : (i += 1) {
-                if (s[i] == '\\') i += 1;
-            }
-            if (i >= s.len) return .{ .kind = .quote, .rest = "" };
-            i += 1;
-            if (i < s.len and !isSpace(s[i])) return .{ .kind = .after_quote, .rest = junk(s[i..]) };
-        } else {
-            while (i < s.len and !isSpace(s[i])) : (i += 1) {
-                if (s[i] == '\\') i += 1;
-            }
-        }
+        const e = (nextElement(s, i, &fault) catch return fault) orelse return null;
+        i = e.next;
     }
 }
 
@@ -1216,6 +1237,31 @@ test "a list round-trips through its string form" {
     for (items, back) |x, y| try std.testing.expectEqualStrings(try x.toStr(a), try y.toStr(a));
     try std.testing.expectError(error.BadList, parseList(a, "{a b"));
     try std.testing.expectError(error.BadList, parseList(a, "{a}b"));
+}
+
+test "nextElement gives the place of each element, as TclFindElement" {
+    var arena = std.heap.ArenaAllocator.init(std.testing.allocator);
+    defer arena.deinit();
+    const a = arena.allocator();
+    const s = " {x y} \"q\\n\" z ";
+    var e = (try nextElement(s, 0, null)).?;
+    try std.testing.expectEqualStrings("x y", s[e.start..e.end]);
+    try std.testing.expect(e.kind == .braced and !e.escaped);
+    e = (try nextElement(s, e.next, null)).?;
+    try std.testing.expectEqualStrings("q\\n", s[e.start..e.end]);
+    try std.testing.expect(e.kind == .quoted and e.escaped);
+    e = (try nextElement(s, e.next, null)).?;
+    try std.testing.expectEqualStrings("z", s[e.start..e.end]);
+    try std.testing.expect((try nextElement(s, e.next, null)) == null);
+    // A backslash and a newline take the spaces after them, so the
+    // element goes on.
+    const l = try parseList(a, "a\\\n   b");
+    try std.testing.expectEqual(@as(usize, 1), l.len);
+    try std.testing.expectEqualStrings("a b", l[0].str);
+    var f: ListFault = undefined;
+    try std.testing.expectError(error.BadList, nextElement("{a}b", 0, &f));
+    try std.testing.expect(f.kind == .after_brace);
+    try std.testing.expect(listFault("\"a").?.kind == .quote);
 }
 
 test "the text of bytes and the compares of bytes with text" {
