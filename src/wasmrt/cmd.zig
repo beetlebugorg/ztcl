@@ -216,6 +216,10 @@ fn hasCap(it: *const Interp, c: interp.Capability) bool {
 }
 
 fn readFile(it: *Interp, path: []const u8) Error![]const u8 {
+    // A file of a zip mount, such as a package that `ztcl build` put in
+    // the program (ztcl#2379), needs no capability: the mount is read
+    // only, and a script made it or the program has it.
+    if (try @import("../vfs.zig").find(it, path)) |h| if (h.m != null) return @import("../vfs.zig").read(it, h, "couldn't read file", path);
     if (!hasCap(it, .file)) return it.failCode("ZTCL WASM CAPABILITY file", "ztcl::wasm load needs the capability file", .{});
     const a = it.alloc();
     const rel = (try fsroot.normal(it, path)) orelse return it.failCode("POSIX EACCES {permission denied}", "couldn't read file \"{s}\": permission denied", .{path});

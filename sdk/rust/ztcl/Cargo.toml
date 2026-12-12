@@ -1,0 +1,10 @@
+[package]
+name = "ztcl-ext"
+version = "0.1.0"
+edition = "2021"
+license = "BSD-2-Clause"
+description = "Commands of ztcl in Rust: the SDK of the extensions of `ztcl build` (ztcl#2379)."
+
+[lib]
+name = "ztcl"
+path = "src/lib.rs"

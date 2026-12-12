@@ -48,6 +48,11 @@ pub const Pkg = struct {
     f_args: u32 = 0,
     f_dispatch: u32 = 0,
     f_precision: ?u32 = null,
+    /// A module of the SDKs of Rust and Go (`ztcl_sdk_text`, ztcl#2379)
+    /// takes each argument and each reply as text: an int, a double, or
+    /// a list crosses as its string, so the module never formats a
+    /// number in its own way.
+    text_only: bool = false,
     hosts: [@typeInfo(Which).@"enum".field_names.len]Host = undefined,
     targets: std.ArrayList(*Target) = .empty,
     /// The child interps that the package has handles of. The handle of
@@ -203,6 +208,9 @@ pub fn bind(p: *Pkg) ?[]const u8 {
     if (p.inst.exportOf("ztcl_cext_precision")) |e| if (e == .func) {
         p.f_precision = e.func;
     };
+    if (p.inst.exportOf("ztcl_sdk_text")) |e| if (e == .func) {
+        p.text_only = true;
+    };
     p.reply = @truncate(p.call(addrs[0], &.{}) catch return "ztcl_cext_reply");
     return null;
 }
@@ -286,8 +294,18 @@ fn writeArg(m: []u8, at: usize, a: Arg, off_in: usize) usize {
     return off;
 }
 
+/// `a` as text for a package of `text_only`, else `a`.
+fn textArg(p: *Pkg, a: Arg) exec.Error!Arg {
+    if (!p.text_only or a.kind == 0) return a;
+    const it = p.it;
+    const v = zside.valueOf(it, a) catch return error.OutOfMemory;
+    const s = it.str(v) catch return error.OutOfMemory;
+    return zside.argOf(it, .{ .str = s }) catch return error.OutOfMemory;
+}
+
 /// Writes `a` into the reply record of the package.
-fn toReply(p: *Pkg, a: Arg) exec.Error!void {
+fn toReply(p: *Pkg, a_in: Arg) exec.Error!void {
+    const a = try textArg(p, a_in);
     const n = extra(a);
     const base = if (n > 0) try p.xbuf(n) else 0;
     const m = p.mem();
@@ -387,7 +405,7 @@ fn pkgCommand(it: *Interp, argv: []const Value, call: ?*interp.Cmd) Error!Value 
     zside.copy_only = true;
     defer zside.copy_only = saved_copy;
     const args = try it.alloc().alloc(Arg, argv.len);
-    for (argv, args) |v, *x| x.* = try zside.argOf(it, v);
+    for (argv, args) |v, *x| x.* = if (p.text_only) try zside.argOf(it, .{ .str = try it.str(v) }) else try zside.argOf(it, v);
     const r = run(p, t.id, args) catch |e| return @import("cmd.zig").engineErrorOf(it, e);
     return zside.resultOf(it, r.code, try zside.valueOf(it, r.reply));
 }

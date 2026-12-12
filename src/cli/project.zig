@@ -76,6 +76,11 @@ pub const Project = struct {
     /// of `name`, `ext`, `mime`, `uti`, `icon`, and `role`. A target can
     /// give its own list.
     documents: []const []const Pair = &.{},
+    /// The Go and Rust sources of commands (ztcl#2379): each one a dict
+    /// of `path`, and perhaps `lang`, `mode`, `namespace`, `names`, and
+    /// `helper`. Null: each folder of the project with a `Cargo.toml`
+    /// (`extbuild.zig`).
+    extensions: ?[]const []const Pair = null,
     targets: []const Target = &.{},
     /// An import path and its version.
     requires: []const Pair = &.{},
@@ -109,11 +114,11 @@ pub fn isThreadLimit(key: []const u8) bool {
     return false;
 }
 
-const Key = enum { format, kind, name, path, provides, id, version, tcl, main, files, data, allow, net, limits, tests, icon, documents, targets, requires, replace, license, @"made-by", read_only };
+const Key = enum { format, kind, name, path, provides, id, version, tcl, main, files, data, allow, net, limits, tests, icon, documents, targets, requires, replace, license, @"made-by", read_only, extensions };
 
 fn kindsOf(k: Key) []const Kind {
     return switch (k) {
-        .format, .kind, .tcl, .files, .data, .allow, .tests, .requires, .replace, .@"made-by" => &.{ .app, .tool, .library },
+        .format, .kind, .tcl, .files, .data, .allow, .tests, .requires, .replace, .@"made-by", .extensions => &.{ .app, .tool, .library },
         .name, .path, .version, .main, .net, .limits, .targets, .read_only => if (k == .path) &.{ .app, .tool, .library } else &.{ .app, .tool },
         .provides, .license => &.{.library},
         .id, .icon, .documents => &.{.app},
@@ -384,6 +389,28 @@ fn readInner(r: *Reader, text: []const u8) Fail!Project {
             .tests => p.tests = v,
             .icon => p.icon = v,
             .documents => p.documents = try r.dicts(key, v),
+            .extensions => {
+                const list = try r.dicts(key, v);
+                for (list) |d| {
+                    var has_path = false;
+                    for (d) |q| {
+                        const eq = std.mem.eql;
+                        if (eq(u8, q.key, "path")) {
+                            has_path = true;
+                        } else if (eq(u8, q.key, "helper")) {
+                            _ = try r.flag("helper", q.value);
+                        } else if (eq(u8, q.key, "lang")) {
+                            if (!eq(u8, q.value, "rust") and !eq(u8, q.value, "go")) return r.fail("bad lang \"{s}\" of extensions: must be go or rust", .{q.value});
+                        } else if (eq(u8, q.key, "mode")) {
+                            if (!eq(u8, q.value, "wasm") and !eq(u8, q.value, "native")) return r.fail("bad mode \"{s}\" of extensions: must be native or wasm", .{q.value});
+                        } else if (!eq(u8, q.key, "namespace") and !eq(u8, q.key, "names")) {
+                            return r.fail("unknown key \"{s}\" of extensions: must be helper, lang, mode, names, namespace, or path", .{q.key});
+                        }
+                    }
+                    if (!has_path) return r.fail("an entry of extensions has no path", .{});
+                }
+                p.extensions = list;
+            },
             .targets => {
                 const pairs = try r.dict(key, v);
                 const out = try r.a.alloc(Target, pairs.len);
@@ -562,6 +589,21 @@ test "project: the background of a target is audio, on iOS and Android" {
     try testing.expectEqualStrings("bad background \"fetch\" of the target ios: must be audio", bad.err.message);
     const mac = try read(a, "format 1\nkind app\nname a\nmain m.tcl\ntargets {macos {background audio}}");
     try testing.expectEqualStrings("the key background is not for the target macos", mac.err.message);
+}
+
+test "extensions of a project" {
+    var arena = std.heap.ArenaAllocator.init(testing.allocator);
+    defer arena.deinit();
+    const a = arena.allocator();
+    const p = switch (try read(a, "format 1\nkind app\nname a\nmain m.tcl\nextensions {{path rust/hello namespace ::hi} {path util helper 1}}")) {
+        .ok => |p| p,
+        .err => |e| return std.debug.panic("{s}", .{e.message}),
+    };
+    try testing.expectEqual(@as(usize, 2), p.extensions.?.len);
+    try testing.expectEqualStrings("::hi", p.extensions.?[0][1].value);
+    try expectErr("format 1\nkind app\nname a\nmain m.tcl\nextensions {{namespace x}}", 5, "an entry of extensions has no path");
+    try expectErr("format 1\nkind app\nname a\nmain m.tcl\nextensions {{path x lang c}}", 5, "bad lang \"c\" of extensions: must be go or rust");
+    try expectErr("format 1\nkind app\nname a\nmain m.tcl\nextensions {{path x ns c}}", 5, "unknown key \"ns\" of extensions: must be helper, lang, mode, names, namespace, or path");
 }
 
 test "documents of the project and of a target" {

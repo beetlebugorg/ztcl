@@ -80,6 +80,10 @@ limits {thread-mem 1073741824 threads 8}
 
 The keys are `threads`, `threads-process`, `thread-compute`, `thread-mem`, `threads-compute`, and `threads-mem`, with the meaning of the `ztcl` flags of the same names ([Threads](threads.md)). A limit flag of the command line of `ztcl build` wins over the project. The keys `compute` and `mem` of `limits` are still errors of `ztcl build`.
 
+## Commands in Rust
+
+A folder of the project with a `Cargo.toml` is a crate of commands. `ztcl run` and `ztcl build` compile it to WebAssembly and load it before `main`, so its commands are in the namespace `::rust` ([Commands in Rust](project-commands.md)).
+
 ## A library
 
 ```text
@@ -160,6 +164,7 @@ requires {}
 | `requires` | The dependencies: an import path and its version. |
 | `icon` | The icon of an app: a PNG file. |
 | `documents` | The document types of an app: a list of dicts, each with keys such as `name`, `ext`, `mime`, `uti`, `icon`, and `role`. The keys are free: the build of each platform reads the ones it needs. |
+| `extensions` | The crates of commands in Rust: a list of dicts with the key `path` ([Commands in Rust](project-commands.md#the-key-extensions)). |
 | `targets` | The settings of each platform of an app: a dict of a platform (`macos`, `windows`, `linux`, `web`, `ios`, or `android`) and its keys. The key `documents` of a target takes the place of the list of the project on that platform, and `documents {}` gives that platform no document types. |
 
 A key that ztcl does not know, a key given two times, and a key of another kind of project are errors with their line.
