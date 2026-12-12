@@ -9,7 +9,10 @@
 //! the path of a PNG file, or with `-data` the bytes of the PNG. On Linux
 //! the backend is the Screenshot portal on Wayland and with
 //! `-interactive`, and the X11 client (`x11.zig`) on X11. A desktop with
-//! no portal falls back to X11 when `$DISPLAY` is set. The picture of the
+//! no portal falls back to X11 when `$DISPLAY` is set. On Windows it is
+//! GDI (`win.zig`), and on macOS ScreenCaptureKit or CoreGraphics
+//! (`mac.zig`), where a display id is the CGDirectDisplayID and a window
+//! id the CGWindowID. The picture of the
 //! portal is the file that the portal wrote; the other pictures go to a
 //! new file in the temp folder of the host, or to `-file PATH`, which goes
 //! through `file` and its root folder and so needs the capability `file`.
@@ -35,12 +38,14 @@ const png = @import("png.zig");
 const x11 = @import("x11.zig");
 const win = @import("win.zig");
 const job = @import("async.zig");
+const mac = @import("mac.zig");
 const Interp = interp.Interp;
 const Value = value.Value;
 const Error = interp.Error;
 
 const on_linux = builtin.os.tag == .linux;
 const on_windows = builtin.os.tag == .windows;
+const on_macos = builtin.os.tag == .macos;
 const lin = @import("../linux.zig");
 
 pub const default_timeout = 5000;
@@ -149,7 +154,7 @@ fn capture(it: *Interp, args: []const Value) Error!Value {
         return Value.empty;
     };
     if (o.command) |script| {
-        // Linux and Windows: the picture now, the script later.
+        // Linux, Windows, and macOS: the picture now, the script later.
         var now = o;
         now.data = true;
         now.file = null;
@@ -194,6 +199,7 @@ fn finishPng(it: *Interp, bytes: []const u8, out: job.Output) Error!Value {
 
 fn captureNow(it: *Interp, o: Options, timeout: u32) Error!Value {
     if (comptime on_windows) return finish(it, o, try winCapture(it, o));
+    if (comptime on_macos) return finish(it, o, try macCapture(it, o, timeout));
     if (comptime !on_linux) return unsupported(it, "ztcl::screen capture has no backend on this platform yet");
     const a = it.alloc();
     const wayland = env(it, "WAYLAND_DISPLAY") != null;
@@ -337,6 +343,12 @@ fn displays(it: *Interp, args: []const Value) Error!Value {
         for (list) |m| try out.append(it.alloc(), try displayDict(it, m.name, m.x, m.y, m.width, m.height, m.scale, m.primary));
         return value.newList(it.alloc(), out.items);
     }
+    if (comptime on_macos) {
+        const list = mac.backend.displays(it.alloc()) catch |e| return macError(it, e, timeout);
+        var out: std.ArrayList(Value) = .empty;
+        for (list) |m| try out.append(it.alloc(), try displayDict(it, try std.fmt.allocPrint(it.alloc(), "{d}", .{m.id}), m.x, m.y, m.width, m.height, m.scale, m.primary));
+        return value.newList(it.alloc(), out.items);
+    }
     if (comptime !on_linux) return unsupported(it, "ztcl::screen displays has no backend on this platform yet");
     const display = env(it, "DISPLAY") orelse return unsupported(it, "ztcl::screen displays needs an X11 display (on Wayland, Xwayland)");
     const a = it.alloc();
@@ -368,6 +380,28 @@ fn winError(it: *Interp, e: win.Error) Error {
         error.NoWindow => fail(it, "NOWINDOW", "no shown window with that id", .{}),
         error.Failed => fail(it, "DENIED", "Windows refused the picture of the screen", .{}),
     };
+}
+
+fn macError(it: *Interp, e: mac.Error, timeout: u32) Error {
+    return switch (e) {
+        error.OutOfMemory => error.OutOfMemory,
+        error.Denied => fail(it, "DENIED", "no Screen Recording permission: turn it on for this program in System Settings > Privacy & Security > Screen & System Audio Recording", .{}),
+        error.NoWindow => fail(it, "NOWINDOW", "no shown window with that id", .{}),
+        error.NoDisplay => fail(it, "NODISPLAY", "no such display: ztcl::screen displays gives the ids", .{}),
+        error.Timeout => fail(it, "TIMEOUT", "no picture within {d} ms", .{timeout}),
+        error.Unsupported => unsupported(it, "macOS gave no picture: no display, or a picture too large"),
+        error.Failed => fail(it, "UNSUPPORTED", "macOS did not give the picture", .{}),
+    };
+}
+
+/// A picture on macOS: ScreenCaptureKit, else CoreGraphics (`mac.zig`).
+fn macCapture(it: *Interp, o: Options, timeout: u32) Error!png.Image {
+    if (comptime !on_macos) unreachable;
+    if (o.interactive) return unsupported(it, "-interactive needs the picker of ScreenCaptureKit, which ztcl::screen does not have yet");
+    var display: ?u32 = null;
+    if (o.display) |id| display = std.fmt.parseInt(u32, id, 10) catch
+        return fail(it, "NODISPLAY", "no display \"{s}\": ztcl::screen displays gives the ids", .{id});
+    return mac.capture(it.alloc(), display, o.window, timeout) catch |e| macError(it, e, timeout);
 }
 
 /// A picture on Windows: GDI (`win.zig`).

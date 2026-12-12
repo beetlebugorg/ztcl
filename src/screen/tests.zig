@@ -1,6 +1,7 @@
 //! Tests of `ztcl::screen` (ztcl#2378): the capability, the options and
 //! their errors, the X11 client against a fake server on a socket pair,
-//! and a real picture of an Xvfb server when the host has one.
+//! the macOS backend with a fake table of functions, and a real picture
+//! of an Xvfb server when the host has one.
 //!
 //! Copyright (c) 2026 Jeremy Collins
 //! SPDX-License-Identifier: BSD-2-Clause
@@ -10,6 +11,7 @@ const builtin = @import("builtin");
 const tcl = @import("../ztcl.zig");
 const png = @import("png.zig");
 const x11 = @import("x11.zig");
+const mac = @import("mac.zig");
 const cap = tcl.interp.Capability;
 const t = std.testing;
 const ev = @import("../testkit.zig").eval;
@@ -326,4 +328,68 @@ test "ztcl::screen capture -command on a host with no picture gives the error to
     testkit.fakeEvents(&it);
     it.dbus_session = "unix:path=/nonexistent/ztcl-bus";
     try t.expectEqualStrings("ZTCL SCREEN UNSUPPORTED", try ev(&it, "ztcl::screen capture -command {set ::got}; update; dict get $::got code"));
+}
+
+/// A fake backend of macOS: two displays side by side, the left one of 2
+/// by 1 pixels and the right one, at scale 2, of 2 by 2 pixels; one
+/// window, 7, of 1 by 1 pixel.
+const fake_mac = struct {
+    var granted = true;
+    fn grant() bool {
+        return granted;
+    }
+    fn displays(a: std.mem.Allocator) mac.Error![]mac.Display {
+        const l = try a.alloc(mac.Display, 2);
+        l[0] = .{ .id = 1, .x = 0, .y = 0, .width = 2, .height = 1, .scale = 1, .primary = true };
+        l[1] = .{ .id = 5, .x = 2, .y = 0, .width = 2, .height = 2, .scale = 2, .primary = false };
+        return l;
+    }
+    fn display(a: std.mem.Allocator, id: u32, _: u32) mac.Error!png.Image {
+        const n: u32 = if (id == 1) 2 else 4;
+        const px = try a.alloc(u8, n * 4);
+        @memset(px, @intCast(id));
+        return .{ .width = 2, .height = n / 2, .rgba = px };
+    }
+    fn window(a: std.mem.Allocator, id: u32, _: u32) mac.Error!png.Image {
+        if (id != 7) return error.NoWindow;
+        const px = try a.alloc(u8, 4);
+        @memset(px, 7);
+        return .{ .width = 1, .height = 1, .rgba = px };
+    }
+};
+
+test "ztcl::screen on macOS with a fake backend: displays, the desktop, a display, a window, and DENIED" {
+    if (builtin.os.tag != .macos) return error.SkipZigTest;
+    const saved = mac.backend;
+    defer mac.backend = saved;
+    mac.backend = .{ .granted = fake_mac.grant, .displays = fake_mac.displays, .display = fake_mac.display, .window = fake_mac.window };
+    var it: tcl.Interp = undefined;
+    try it.init(t.allocator);
+    defer it.deinit();
+    try it.allow(@backingInt(cap.screen));
+    try t.expectEqualStrings("{id 1 x 0 y 0 width 2 height 1 scale 1 primary 1} {id 5 x 2 y 0 width 2 height 2 scale 2.0 primary 0}", try ev(&it, "ztcl::screen displays"));
+    // The desktop is 4 by 2: display 1 at the left, display 5 at the right.
+    try ev2(&it, "ztcl::screen capture -data", 4, 2, &.{ 1, 1, 5, 5, 0, 0, 5, 5 });
+    try ev2(&it, "ztcl::screen capture -data -display 5", 2, 2, &.{ 5, 5, 5, 5 });
+    try ev2(&it, "ztcl::screen capture -data -display 5 -region {1 1 5 5}", 1, 1, &.{5});
+    try ev2(&it, "ztcl::screen capture -data -window 7", 1, 1, &.{7});
+    try t.expectEqualStrings("ZTCL SCREEN NODISPLAY", try ev(&it, "catch {ztcl::screen capture -display 9} m o; dict get $o -errorcode"));
+    try t.expectEqualStrings("ZTCL SCREEN NODISPLAY", try ev(&it, "catch {ztcl::screen capture -display main} m o; dict get $o -errorcode"));
+    try t.expectEqualStrings("ZTCL SCREEN NOWINDOW", try ev(&it, "catch {ztcl::screen capture -window 8} m o; dict get $o -errorcode"));
+    try t.expectEqualStrings("ZTCL SCREEN UNSUPPORTED", try ev(&it, "catch {ztcl::screen capture -interactive} m o; dict get $o -errorcode"));
+    fake_mac.granted = false;
+    defer fake_mac.granted = true;
+    try t.expectEqualStrings("ZTCL SCREEN DENIED", try ev(&it, "catch {ztcl::screen capture -data} m o; dict get $o -errorcode"));
+}
+
+/// Runs `script`, which gives the bytes of a PNG, and checks its size and
+/// the first byte (red) of each pixel.
+fn ev2(it: *tcl.Interp, script: []const u8, w: u32, h: u32, reds: []const u8) !void {
+    const hex = try ev(it, try std.fmt.allocPrint(it.alloc(), "binary encode hex [{s}]", .{script}));
+    const raw = try it.alloc().alloc(u8, hex.len / 2);
+    _ = try std.fmt.hexToBytes(raw, hex);
+    const img = try png.decode(it.alloc(), raw);
+    try t.expectEqual(w, img.width);
+    try t.expectEqual(h, img.height);
+    for (reds, 0..) |r, i| try t.expectEqual(r, img.rgba[i * 4]);
 }
