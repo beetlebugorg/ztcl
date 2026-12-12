@@ -185,6 +185,10 @@ pub const Capability = enum(u64) {
     /// session bus, such as the portals, and the system bus with
     /// `-system`.
     linux = 1 << 33,
+    /// `ztcl::screen` (`screen/cmd.zig`): pictures of the screen of the
+    /// user, of a display, and of a window. The consent of the system is
+    /// the second gate (ztcl#2378).
+    screen = 1 << 34,
 
     /// The bits of a list of names such as "package,interp".
     pub fn parse(text: []const u8) ?u64 {
@@ -220,6 +224,7 @@ test "each capability keeps its bit in the set of 64 bits" {
     try std.testing.expectEqual(@as(u64, 1 | (1 << 31)), Capability.parse("package,mic").?);
     try std.testing.expectEqual(@as(u64, 1 << 32), Capability.parse("dde").?);
     try std.testing.expectEqual(@as(u64, 1 << 33), Capability.parse("linux").?);
+    try std.testing.expectEqual(@as(u64, 1 << 34), Capability.parse("screen").?);
 }
 
 pub const ReturnCode = enum(u32) { ok = 0, @"error" = 1, @"return" = 2, @"break" = 3, @"continue" = 4, _ };

@@ -1,0 +1,372 @@
+//! `ztcl::screen` (capability `screen`, ztcl#2378): screenshots on each
+//! platform.
+//!
+//!   ztcl::screen capture ?-interactive? ?-display ID? ?-window ID?
+//!       ?-region {x y w h}? ?-timeout MS? ?-file PATH | -data?
+//!   ztcl::screen displays ?-timeout MS?
+//!
+//! `capture` takes one picture with the backend of the platform and gives
+//! the path of a PNG file, or with `-data` the bytes of the PNG. On Linux
+//! the backend is the Screenshot portal on Wayland and with
+//! `-interactive`, and the X11 client (`x11.zig`) on X11. A desktop with
+//! no portal falls back to X11 when `$DISPLAY` is set. The picture of the
+//! portal is the file that the portal wrote; the other pictures go to a
+//! new file in the temp folder of the host, or to `-file PATH`, which goes
+//! through `file` and its root folder and so needs the capability `file`.
+//! `-region` crops the picture (`png.zig`).
+//!
+//! Each failure has a code of the list `ZTCL SCREEN *`: DENIED when the
+//! system or the user refuses, CANCELED when the user closes the picker,
+//! UNSUPPORTED when the platform cannot do it, TIMEOUT after `-timeout`,
+//! NOWINDOW for a window that is not there or not shown, and NODISPLAY for
+//! an id that `displays` does not give. The platforms with no backend yet
+//! give UNSUPPORTED.
+//!
+//! Copyright (c) 2026 Jeremy Collins
+//! SPDX-License-Identifier: BSD-2-Clause
+
+const std = @import("std");
+const builtin = @import("builtin");
+const interp = @import("../interp.zig");
+const value = @import("../value.zig");
+const fsroot = @import("../fsroot.zig");
+const sys = @import("../sys.zig");
+const png = @import("png.zig");
+const x11 = @import("x11.zig");
+const Interp = interp.Interp;
+const Value = value.Value;
+const Error = interp.Error;
+
+const on_linux = builtin.os.tag == .linux;
+const lin = @import("../linux.zig");
+
+pub const default_timeout = 5000;
+pub const interactive_timeout = 60000;
+
+const capture_usage = "ztcl::screen capture ?-interactive? ?-display ID? ?-window ID? ?-region {{x y w h}}? ?-timeout MS? ?-file PATH | -data?";
+const displays_usage = "ztcl::screen displays ?-timeout MS?";
+
+/// The count of the files that `capture` made, for their names.
+var file_count = std.atomic.Value(u32).init(0);
+
+pub fn register(it: *Interp) std.mem.Allocator.Error!void {
+    try it.register("ztcl::screen", cmdScreen);
+}
+
+fn cmdScreen(it: *Interp, args: []const Value, _: ?*interp.Cmd) Error!Value {
+    if (args.len < 2) return it.wrongArgs("ztcl::screen subcommand ?arg ...?");
+    const sub = try it.str(args[1]);
+    if (sub.len > 0 and std.mem.startsWith(u8, "capture", sub)) return capture(it, args[2..]);
+    if (sub.len > 0 and std.mem.startsWith(u8, "displays", sub)) return displays(it, args[2..]);
+    return it.failCode(try std.fmt.allocPrint(it.alloc(), "TCL LOOKUP SUBCOMMAND {s}", .{sub}), "unknown or ambiguous subcommand \"{s}\": must be capture, or displays", .{sub});
+}
+
+pub const Options = struct {
+    interactive: bool = false,
+    display: ?[]const u8 = null,
+    window: ?u32 = null,
+    region: ?[4]i64 = null,
+    timeout: ?u32 = null,
+    file: ?[]const u8 = null,
+    data: bool = false,
+};
+
+fn timeoutOf(it: *Interp, v: Value) Error!u32 {
+    const n = try it.int(v);
+    if (n < 0 or n > std.math.maxInt(u32)) return it.fail("bad timeout \"{d}\": must be from 0 to 4294967295 ms", .{n});
+    return @intCast(n);
+}
+
+pub fn parse(it: *Interp, args: []const Value) Error!Options {
+    var o: Options = .{};
+    var i: usize = 0;
+    while (i < args.len) : (i += 1) {
+        const w = try it.str(args[i]);
+        if (std.mem.eql(u8, w, "-interactive")) {
+            o.interactive = true;
+            continue;
+        }
+        if (std.mem.eql(u8, w, "-data")) {
+            o.data = true;
+            continue;
+        }
+        const takes = std.mem.eql(u8, w, "-display") or std.mem.eql(u8, w, "-window") or std.mem.eql(u8, w, "-region") or
+            std.mem.eql(u8, w, "-timeout") or std.mem.eql(u8, w, "-file");
+        if (!takes) return it.failCode("TCL LOOKUP INDEX option", "bad option \"{s}\": must be -data, -display, -file, -interactive, -region, -timeout, or -window", .{w});
+        if (i + 1 >= args.len) return it.wrongArgs(capture_usage);
+        i += 1;
+        const v = args[i];
+        if (std.mem.eql(u8, w, "-display")) {
+            o.display = try it.str(v);
+        } else if (std.mem.eql(u8, w, "-window")) {
+            const text = try it.str(v);
+            const n = std.fmt.parseInt(u32, text, 0) catch
+                return it.failCode("ZTCL SCREEN NOWINDOW", "bad window id \"{s}\": must be a count, such as 0x1e00007", .{text});
+            o.window = n;
+        } else if (std.mem.eql(u8, w, "-region")) {
+            const parts = try it.list(v);
+            if (parts.len != 4) return it.fail("bad region \"{s}\": must be a list of x y width height", .{try it.str(v)});
+            var r: [4]i64 = undefined;
+            for (parts, &r) |p, *d| d.* = try it.int(p);
+            if (r[2] <= 0 or r[3] <= 0) return it.fail("bad region \"{s}\": the width and the height must be more than 0", .{try it.str(v)});
+            o.region = r;
+        } else if (std.mem.eql(u8, w, "-timeout")) {
+            o.timeout = try timeoutOf(it, v);
+        } else {
+            o.file = try it.str(v);
+        }
+    }
+    if (o.data and o.file != null) return it.fail("-data and -file cannot go together", .{});
+    if (o.display != null and o.window != null) return it.fail("-display and -window cannot go together", .{});
+    if (o.file != null and it.capabilities & @backingInt(interp.Capability.file) == 0)
+        return it.failCode("ZTCL SCREEN CAPABILITY file", "-file needs the capability file", .{});
+    return o;
+}
+
+fn fail(it: *Interp, comptime code: []const u8, comptime fmt: []const u8, args: anytype) Error {
+    return it.failCode("ZTCL SCREEN " ++ code, fmt, args);
+}
+
+fn unsupported(it: *Interp, comptime what: []const u8) Error {
+    return fail(it, "UNSUPPORTED", what, .{});
+}
+
+fn capture(it: *Interp, args: []const Value) Error!Value {
+    const o = try parse(it, args);
+    const timeout: u32 = o.timeout orelse if (o.interactive) interactive_timeout else default_timeout;
+    if (comptime !on_linux) return unsupported(it, "ztcl::screen capture has no backend on this platform yet");
+    const a = it.alloc();
+    const wayland = env(it, "WAYLAND_DISPLAY") != null;
+    const display = env(it, "DISPLAY");
+    // The portal: on Wayland, for a picker, and when there is no X11.
+    if (o.interactive or wayland or display == null) {
+        if (o.display != null or o.window != null) return unsupported(it, "the Screenshot portal takes the whole screen or the area that the user picks: -display and -window need X11");
+        const path = portal(it, o.interactive, timeout) catch |e| {
+            if (e == error.TclError and display != null and !o.interactive and codeIs(it, "ZTCL SCREEN UNSUPPORTED")) {
+                return finish(it, o, try x11Capture(it, o, display.?, timeout));
+            }
+            return e;
+        };
+        if (o.region == null and o.file == null and !o.data) return .{ .str = path };
+        const bytes = try readHost(it, path);
+        const img = png.decode(a, bytes) catch return fail(it, "UNSUPPORTED", "cannot read the PNG of the portal at \"{s}\"", .{path});
+        return finish(it, o, img);
+    }
+    return finish(it, o, try x11Capture(it, o, display.?, timeout));
+}
+
+/// Crops the picture to `-region`, and gives the PNG as `-data`, as
+/// `-file`, or as a new file of the temp folder.
+fn finish(it: *Interp, o: Options, img0: png.Image) Error!Value {
+    const a = it.alloc();
+    var img = img0;
+    if (o.region) |r| img = (try png.crop(a, img, r[0], r[1], r[2], r[3])) orelse
+        return it.fail("the region {d} {d} {d} {d} is outside the picture of {d} by {d}", .{ r[0], r[1], r[2], r[3], img.width, img.height });
+    const bytes = try png.encode(a, img.width, img.height, img.rgba);
+    if (o.data) return value.newBytes(a, bytes);
+    if (o.file) |path| {
+        try writeRooted(it, path, bytes);
+        return .{ .str = path };
+    }
+    return .{ .str = try writeTemp(it, bytes) };
+}
+
+fn codeIs(it: *Interp, code: []const u8) bool {
+    const c = it.str(it.error_code) catch return false;
+    return std.mem.startsWith(u8, c, code);
+}
+
+/// The value of `name` in the environment of the host, or null.
+fn env(it: *Interp, name: []const u8) ?[]const u8 {
+    for (it.host_env) |e| {
+        if (e.len > name.len and e[name.len] == '=' and std.mem.startsWith(u8, e, name)) {
+            const v = e[name.len + 1 ..];
+            return if (v.len == 0) null else v;
+        }
+    }
+    return null;
+}
+
+/// A screenshot of the portal, with the errors of `ztcl::screen`.
+fn portal(it: *Interp, interactive: bool, timeout: u32) Error![]const u8 {
+    return lin.portalScreenshot(it, interactive, "", timeout) catch |e| {
+        if (e != error.TclError) return e;
+        if (codeIs(it, "DBUS CANCELED")) return fail(it, "CANCELED", "the screenshot was canceled", .{});
+        if (codeIs(it, "DBUS FAILED")) return fail(it, "DENIED", "the desktop refused the screenshot", .{});
+        if (codeIs(it, "DBUS TIMEOUT")) return fail(it, "TIMEOUT", "the screenshot took longer than {d} ms", .{timeout});
+        if (codeIs(it, "DBUS NOSERVICE") or codeIs(it, "DBUS NOBUS"))
+            return unsupported(it, "no Screenshot portal: the desktop has no xdg-desktop-portal, and no X11 display is set");
+        if (codeIs(it, "org.freedesktop.portal.Error.NotAllowed") or codeIs(it, "DBUS org.freedesktop.portal.Error.NotAllowed"))
+            return fail(it, "DENIED", "the desktop does not allow screenshots", .{});
+        return e;
+    };
+}
+
+fn x11Error(it: *Interp, e: x11.Error, timeout: u32) Error {
+    return switch (e) {
+        error.OutOfMemory => error.OutOfMemory,
+        error.Timeout => fail(it, "TIMEOUT", "the X server took longer than {d} ms", .{timeout}),
+        error.NoDisplay => unsupported(it, "cannot reach the X11 display"),
+        error.Refused => fail(it, "DENIED", "the X server refused the connection", .{}),
+        error.Unsupported => unsupported(it, "the X server gives pixels in a form that ztcl::screen does not read"),
+        error.BadWindow, error.BadMatch => fail(it, "NOWINDOW", "no shown window with that id", .{}),
+        error.Io => fail(it, "UNSUPPORTED", "the connection to the X server failed: errno {d}", .{x11.last_errno}),
+        error.XError => fail(it, "UNSUPPORTED", "the X server gave the error {d}", .{x11.last_x_error}),
+        else => fail(it, "UNSUPPORTED", "the X server failed: {s}", .{@errorName(e)}),
+    };
+}
+
+/// Opens the display `display` of X11 and reads the setup.
+fn x11Open(it: *Interp, display: []const u8, timeout: u32) Error!x11.Conn {
+    if (comptime !on_linux) unreachable;
+    const a = it.alloc();
+    const d = x11.parseDisplay(display) orelse return unsupported(it, "the X11 display is on another host: ztcl::screen reaches only a local display");
+    const fd = x11.open(d.number) catch |e| return x11Error(it, e, timeout);
+    var c: x11.Conn = .{ .fd = fd, .deadline = x11.deadlineIn(timeout) };
+    errdefer c.close(a);
+    var cookie: ?[]const u8 = null;
+    const auth_path = env(it, "XAUTHORITY") orelse if (env(it, "HOME")) |h| try std.fmt.allocPrint(a, "{s}/.Xauthority", .{h}) else null;
+    if (auth_path) |p| if (readHostOpt(a, p)) |data| {
+        var uts: std.os.linux.utsname = undefined;
+        _ = std.os.linux.uname(&uts);
+        const host = std.mem.sliceTo(&uts.nodename, 0);
+        cookie = x11.findCookie(data, host, d.number);
+    };
+    x11.setup(&c, a, cookie, d.screen) catch |e| return x11Error(it, e, timeout);
+    return c;
+}
+
+fn x11Capture(it: *Interp, o: Options, display: []const u8, timeout: u32) Error!png.Image {
+    if (comptime !on_linux) unreachable;
+    const a = it.alloc();
+    var c = try x11Open(it, display, timeout);
+    defer c.close(a);
+    if (o.window) |w| {
+        const g = x11.geometry(&c, a, w) catch |e| return x11Error(it, e, timeout);
+        return x11.getImage(&c, a, w, 0, 0, g.width, g.height) catch |e| x11Error(it, e, timeout);
+    }
+    var x: i32 = 0;
+    var y: i32 = 0;
+    var w: u32 = c.width;
+    var h: u32 = c.height;
+    if (o.display) |id| {
+        const list = x11.monitors(&c, a) catch |e| return x11Error(it, e, timeout);
+        const m = for (list) |m| {
+            if (std.mem.eql(u8, m.name, id)) break m;
+        } else return fail(it, "NODISPLAY", "no display \"{s}\": ztcl::screen displays gives the ids", .{id});
+        x = m.x;
+        y = m.y;
+        w = m.width;
+        h = m.height;
+    }
+    if (w == 0 or h == 0) return unsupported(it, "the display has no size");
+    return x11.getImage(&c, a, c.root, @intCast(x), @intCast(y), @intCast(w), @intCast(h)) catch |e| x11Error(it, e, timeout);
+}
+
+fn displays(it: *Interp, args: []const Value) Error!Value {
+    var timeout: u32 = default_timeout;
+    if (args.len > 0) {
+        const w = try it.str(args[0]);
+        if (!std.mem.eql(u8, w, "-timeout")) return it.failCode("TCL LOOKUP INDEX option", "bad option \"{s}\": must be -timeout", .{w});
+        if (args.len != 2) return it.wrongArgs(displays_usage);
+        timeout = try timeoutOf(it, args[1]);
+    }
+    if (comptime !on_linux) return unsupported(it, "ztcl::screen displays has no backend on this platform yet");
+    const display = env(it, "DISPLAY") orelse return unsupported(it, "ztcl::screen displays needs an X11 display (on Wayland, Xwayland)");
+    const a = it.alloc();
+    var c = try x11Open(it, display, timeout);
+    defer c.close(a);
+    const list = x11.monitors(&c, a) catch |e| return x11Error(it, e, timeout);
+    var out: std.ArrayList(Value) = .empty;
+    for (list) |m| {
+        const d = [_]Value{
+            .{ .str = "id" },      .{ .str = m.name },
+            .{ .str = "x" },       .{ .int = m.x },
+            .{ .str = "y" },       .{ .int = m.y },
+            .{ .str = "width" },   .{ .int = m.width },
+            .{ .str = "height" },  .{ .int = m.height },
+            .{ .str = "scale" },   .{ .int = 1 },
+            .{ .str = "primary" }, .{ .int = @intFromBool(m.primary) },
+        };
+        try out.append(a, try value.newList(a, &d));
+    }
+    return value.newList(a, out.items);
+}
+
+/// The whole host file `path`, which a system wrote outside the root
+/// folder, or null.
+fn readHostOpt(a: std.mem.Allocator, path: []const u8) ?[]const u8 {
+    if (comptime !on_linux) return null;
+    const L = std.os.linux;
+    const z = a.dupeSentinel(u8, path, 0) catch return null;
+    const r = L.open(z, .{ .ACCMODE = .RDONLY, .CLOEXEC = true }, 0);
+    if (L.errno(r) != .SUCCESS) return null;
+    const fd: i32 = @intCast(r);
+    defer _ = L.close(fd);
+    var data: std.ArrayList(u8) = .empty;
+    while (true) {
+        if (data.items.len > x11.max_reply) return null;
+        data.ensureUnusedCapacity(a, 65536) catch return null;
+        const room = data.unusedCapacitySlice();
+        const n = L.read(fd, room.ptr, room.len);
+        if (L.errno(n) == .INTR) continue;
+        if (L.errno(n) != .SUCCESS) return null;
+        if (n == 0) break;
+        data.items.len += n;
+    }
+    return data.items;
+}
+
+fn readHost(it: *Interp, path: []const u8) Error![]const u8 {
+    return readHostOpt(it.alloc(), path) orelse fail(it, "UNSUPPORTED", "cannot read the picture \"{s}\"", .{path});
+}
+
+/// Writes `bytes` to a new file of the temp folder of the host and gives
+/// its path.
+fn writeTemp(it: *Interp, bytes: []const u8) Error![]const u8 {
+    if (comptime !on_linux) unreachable;
+    const L = std.os.linux;
+    const a = it.alloc();
+    const dir = env(it, "TMPDIR") orelse "/tmp";
+    var tries: usize = 0;
+    while (tries < 100) : (tries += 1) {
+        const path = try std.fmt.allocPrint(a, "{s}/ztcl-screen-{d}-{d}.png", .{ std.mem.trimEnd(u8, dir, "/"), L.getpid(), file_count.fetchAdd(1, .monotonic) });
+        const z = try a.dupeSentinel(u8, path, 0);
+        const r = L.open(z, .{ .ACCMODE = .WRONLY, .CREAT = true, .EXCL = true, .CLOEXEC = true }, 0o600);
+        switch (L.errno(r)) {
+            .SUCCESS => {},
+            .EXIST => continue,
+            else => return fail(it, "UNSUPPORTED", "cannot write a file in the temp folder \"{s}\"", .{dir}),
+        }
+        const fd: i32 = @intCast(r);
+        defer _ = L.close(fd);
+        var at: usize = 0;
+        while (at < bytes.len) {
+            const n = L.write(fd, bytes[at..].ptr, bytes.len - at);
+            if (L.errno(n) == .INTR) continue;
+            if (L.errno(n) != .SUCCESS) return fail(it, "UNSUPPORTED", "cannot write the file \"{s}\"", .{path});
+            at += n;
+        }
+        return path;
+    }
+    return fail(it, "UNSUPPORTED", "cannot make a new file in the temp folder \"{s}\"", .{dir});
+}
+
+/// Writes `bytes` to `path` through `file` and its root folder.
+fn writeRooted(it: *Interp, path: []const u8, bytes: []const u8) Error!void {
+    const a = it.alloc();
+    const what = try std.fmt.allocPrint(a, "couldn't write file \"{s}\": ", .{path});
+    const rel = (try fsroot.normal(it, path)) orelse return it.failCode("POSIX EACCES {permission denied}", "{s}permission denied", .{what});
+    const fd = switch (try fsroot.openRel(it, rel, .{ .access = .write, .create = true, .truncate = true }, 0o666)) {
+        .fd => |x| x,
+        .err => |e| return fsroot.posixError(it, e, what),
+    };
+    defer sys.close(fd);
+    var at: usize = 0;
+    while (at < bytes.len) {
+        switch (sys.writeFile(fd, bytes[at..])) {
+            .n => |w| at += w,
+            .err => |e| return fsroot.posixError(it, e, what),
+        }
+    }
+}

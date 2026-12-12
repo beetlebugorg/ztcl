@@ -1,0 +1,2 @@
+- **ztcl::screen:** the capability `screen` gives `ztcl::screen capture`, which takes a picture of the screen, of one display, or of one window as a PNG file or bytes, and `ztcl::screen displays`. On Linux the picture comes from the Screenshot portal, or from an X11 server through a client of the protocol with no library. `ztcl::linux::screenshot` gives the code `DBUS NOSERVICE` on a desktop with no portal.
+<!-- area: Platforms -->
