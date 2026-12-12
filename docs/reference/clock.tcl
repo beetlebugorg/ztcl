@@ -332,9 +332,9 @@ command clock {
         synopsis {clock add SECONDS ?COUNT UNIT ...? ?-gmt BOOLEAN? ?-timezone ZONE? ?-locale LOCALE?}
         summary {Adds a count of days, months, or other units to a time.}
         description {
-            Gives SECONDS with each COUNT of its UNIT added, in order, in the zone of `-gmt` or `-timezone`, or in the local zone. A COUNT is an integer, negative to go back. A UNIT is `seconds`, `minutes`, `hours`, `days`, `weeks`, `months`, or `years`, with or without the last `s`, in any case, or a unique prefix.
+            Gives SECONDS with each COUNT of its UNIT added, in order, in the zone of `-gmt` or `-timezone`, or in the local zone. A COUNT is an integer, negative to go back. A UNIT is `seconds`, `minutes`, `hours`, `days`, `weeks`, `months`, or `years`. In Tcl 8.6 it is the word with or without the last `s`. In Tcl 9.1 it is a unique prefix of one of these words, or of `weekdays`, and `week` is `weeks`.
 
-            Seconds, minutes, and hours add a fixed count of seconds. Days, weeks, months, and years change the date and keep the local time, so over a change to daylight time a day is 23 or 25 hours. A month or a year that ends on a day that the new month does not have gives the last day of that month: one month after January 31 is February 29 of a leap year.
+            Seconds, minutes, and hours add a fixed count of seconds. Days, weeks, weekdays, months, and years change the date and keep the local time. A weekday is a day from Monday to Friday: each step skips Saturday and Sunday, a count from a Saturday or a Sunday starts at the Friday before it, and 0 weekdays keeps the day. Over a change to daylight time a day is 23 or 25 hours. A month or a year that ends on a day that the new month does not have gives the last day of that month: one month after January 31 is February 29 of a leap year.
 
             With no COUNT and UNIT, the result is SECONDS.
         }
@@ -354,7 +354,7 @@ command clock {
             type word
             optional
             repeats
-            values {seconds minutes hours days weeks months years}
+            values {seconds minutes hours days weeks weekdays months years}
             summary {The unit of the COUNT before it.}
         }
         example {clock add 0 1 day -gmt 1} 86400
@@ -363,7 +363,11 @@ command clock {
         example {clock format [clock add 0 1 year 1 month 1 day -gmt 1] -format %Y-%m-%d -gmt 1} 1971-02-02
         example {clock format [clock add [clock scan 2024-01-31 -format %Y-%m-%d -gmt 1] 1 month -gmt 1] -format %Y-%m-%d -gmt 1} 2024-02-29
         example {clock add 0} 0
-        error {clock add 0 1 fortnight -gmt 1} {unknown unit "fortnight": must be seconds, minutes, hours, days, weeks, months, or years} {CLOCK badUnit}
+        example {clock format [clock add [clock scan 2013-11-23 -format %Y-%m-%d -gmt 1] 1 weekday -gmt 1] -format {%a %Y-%m-%d} -gmt 1} {Mon 2013-11-25} -note {Saturday plus one weekday.} -tcl 9.1
+        example {clock add 0 1 h -gmt 1} 3600 -tcl 9.1
+        error {clock add 0 1 fortnight -gmt 1} {unknown unit "fortnight", must be  years, months, weeks, days, hours, minutes or seconds} {CLOCK badUnit fortnight} -tcl 8.6
+        error {clock add 0 1 fortnight -gmt 1} {bad unit "fortnight": must be years, months, week, weeks, days, weekdays, hours, minutes, or seconds} {TCL LOOKUP INDEX unit fortnight} -tcl 9.1
+        error {clock add 0 1 m -gmt 1} {ambiguous unit "m": must be years, months, week, weeks, days, weekdays, hours, minutes, or seconds} {TCL LOOKUP INDEX unit m} -tcl 9.1
         error {clock add 0 x day -gmt 1} {expected integer but got "x"} {CLOCK badInt}
         error {clock add 0 1 -gmt 1} {wrong # args: should be "clock add clockval ?number units?... ?-gmt boolean? ?-locale LOCALE? ?-timezone ZONE?"} {CLOCK wrongNumArgs}
         error {clock add x 1 day} {expected integer but got "x"} {TCL VALUE INTEGER}

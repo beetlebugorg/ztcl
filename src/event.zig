@@ -76,11 +76,16 @@ const Timer = struct {
 
 /// Runs `step` with `ctx` after `ms` milliseconds.
 pub fn later(it: *Interp, ms: i64, step: *const fn (it: *Interp, ctx: *anyopaque) Error!void, ctx: *anyopaque) Error!void {
+    _ = try laterTimer(it, ms, step, ctx);
+}
+
+fn laterTimer(it: *Interp, ms: i64, step: *const fn (it: *Interp, ctx: *anyopaque) Error!void, ctx: *anyopaque) Error!*Timer {
     const s = try state(it);
     const t = try s.a.create(Timer);
     t.* = .{ .id = s.next_id, .it = it, .script = "", .at = try now(it) + ms * 1000, .step = step, .ctx = ctx };
     s.next_id += 1;
     try s.timers.append(s.a, t);
+    return t;
 }
 
 /// A channel with a handler: the interpreter and the channel name.
@@ -111,7 +116,18 @@ pub const State = struct {
     /// The interpreter of a thread whose message queue is a source of
     /// the loop (capability `thread`).
     thread_it: ?*Interp = null,
+    /// The kinds of events that a `vwait` of Tcl 9.1 holds back.
+    mask: Mask = .{},
+    /// The channels of `vwait -readable` and `-writable`.
+    probes: std.ArrayList(Probe) = .empty,
 };
+
+/// The kinds of events that the loop holds back: true holds them.
+pub const Mask = struct { files: bool = false, timers: bool = false, idle: bool = false };
+
+/// A channel that a `vwait` waits on: `hit` turns true when it can
+/// read, or write.
+const Probe = struct { it: *Interp, name: []const u8, write: bool, hit: *bool };
 
 /// True when channels have handlers of `fileevent`, or a watch of
 /// `ztcl::device` is active. An embedder with a loop of its own calls
@@ -398,16 +414,22 @@ pub fn doOne(it: *Interp, wait: bool, idle_only: bool) Error!bool {
         }
         if (!idle_only) {
             var t_now = try now(it);
-            var timeout: i64 = if (wait and s.idles.items.len == 0 and !ran) -1 else 0;
+            var timeout: i64 = if (wait and (s.idles.items.len == 0 or s.mask.idle) and !ran) -1 else 0;
             for (s.timers.items) |t| {
+                if (s.mask.timers and t.step == null) continue;
                 const left = @max(t.at - t_now, 0);
                 if (timeout < 0 or left < timeout) timeout = left;
             }
             var wants: std.ArrayList(sys.Want) = .empty;
             var owners: std.ArrayList(Watch) = .empty;
+            // The entries of `wants` from `probe_at` on are the probes of
+            // `vwait`, with no owner.
+            var probe_at: usize = 0;
+            var probed: std.ArrayList(Probe) = .empty;
             if (comptime chan_ok) {
                 const chan = @import("chan.zig");
                 for (s.watches.items) |w| {
+                    if (s.mask.files) break;
                     const want = chan.wanted(w.it, w.name) orelse continue;
                     if (want.ready) timeout = 0;
                     if (want.wfd != want.fd and want.write) {
@@ -422,10 +444,29 @@ pub fn doOne(it: *Interp, wait: bool, idle_only: bool) Error!bool {
                     try wants.append(a, .{ .fd = want.fd, .read = want.read, .write = want.write, .can_read = want.ready });
                     try owners.append(a, w);
                 }
+                probe_at = wants.items.len;
+                for (s.probes.items) |p| {
+                    if (p.hit.*) continue;
+                    const fds = chan.probeFds(p.it, p.name) orelse {
+                        p.hit.* = true;
+                        ran = true;
+                        timeout = 0;
+                        continue;
+                    };
+                    if (p.write) {
+                        try wants.append(a, .{ .fd = fds.wfd, .write = true });
+                    } else {
+                        if (fds.ready) timeout = 0;
+                        try wants.append(a, .{ .fd = fds.fd, .read = true, .can_read = fds.ready });
+                    }
+                    try owners.append(a, .{ .it = p.it, .name = p.name });
+                    try probed.append(a, p);
+                }
             }
             // The channels of the embedder that have a handler to run.
             var soft_ready: std.ArrayList(Watch) = .empty;
             for (s.watches.items) |w| {
+                if (s.mask.files) break;
                 const sc = w.it.soft_chans orelse continue;
                 if (sc.ready(w.it, w.name)) try soft_ready.append(a, w);
             }
@@ -446,6 +487,7 @@ pub fn doOne(it: *Interp, wait: bool, idle_only: bool) Error!bool {
             var ext_ready: std.ArrayList(Watch) = .empty;
             if (comptime chan_ok) {
                 for (s.watches.items) |w| {
+                    if (s.mask.files) break;
                     if (@import("chan.zig").extReady(w.it, w.name)) try ext_ready.append(a, w);
                 }
             }
@@ -486,6 +528,7 @@ pub fn doOne(it: *Interp, wait: bool, idle_only: bool) Error!bool {
             // The timers that are due, oldest due time first.
             var due: std.ArrayList(*Timer) = .empty;
             for (s.timers.items) |t| {
+                if (s.mask.timers and t.step == null) continue;
                 if (t.at <= t_now) try due.append(s.a, t);
             }
             std.mem.sort(*Timer, due.items, {}, struct {
@@ -497,8 +540,14 @@ pub fn doOne(it: *Interp, wait: bool, idle_only: bool) Error!bool {
             // event for each ready channel, in this order.
             if (due.items.len > 0) try s.queue.append(s.a, .{ .timers = try due.toOwnedSlice(s.a) });
             if (comptime chan_ok) {
-                for (wants.items, owners.items) |w, o| {
+                for (wants.items, owners.items, 0..) |w, o, k| {
                     if (!w.can_read and !w.can_write) continue;
+                    if (k >= probe_at) {
+                        // A probe of `vwait`: it has no handler to run.
+                        probed.items[k - probe_at].hit.* = true;
+                        ran = true;
+                        continue;
+                    }
                     try s.queue.append(s.a, .{ .chan = .{ .w = try ownWatch(s, o), .read = w.can_read, .write = w.can_write } });
                 }
             }
@@ -508,7 +557,7 @@ pub fn doOne(it: *Interp, wait: bool, idle_only: bool) Error!bool {
             for (ext_ready.items) |o| try s.queue.append(s.a, .{ .ext = try ownWatch(s, o) });
             if (try serveQueued(it, s)) ran = true;
         }
-        if (!ran and s.idles.items.len > 0) {
+        if (!ran and !s.mask.idle and s.idles.items.len > 0) {
             const snapshot = try a.dupe(*Timer, s.idles.items);
             for (snapshot) |t| {
                 const k = has(s.idles.items, t) orelse continue;
@@ -536,8 +585,19 @@ fn liveWatch(s: *State, o: Watch) bool {
 
 /// Runs queued events until one of them runs a handler. True when one ran.
 fn serveQueued(it: *Interp, s: *State) Error!bool {
-    while (s.queue.items.len > 0) {
-        const q = s.queue.orderedRemove(0);
+    var at: usize = 0;
+    while (at < s.queue.items.len) {
+        // A kind of event that a `vwait` holds back stays in the queue.
+        const held = switch (s.queue.items[at]) {
+            .timers => s.mask.timers,
+            .chan, .soft, .ext => s.mask.files,
+            .device, .dde => false,
+        };
+        if (held) {
+            at += 1;
+            continue;
+        }
+        const q = s.queue.orderedRemove(at);
         defer switch (q) {
             .timers => |l| s.a.free(l),
             .chan => |c| s.a.free(c.w.name),
@@ -817,9 +877,7 @@ pub fn cmdTimer(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
 }
 
 fn cmdVwait(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
-    // Tcl 9.1 takes no name or more than one: `vwait ?options? ?name ...?`.
-    // With no name there is nothing to wait for.
-    if (it.tcl9() and argv.len == 1) return Value.empty;
+    if (it.tcl9()) return vwait9(it, argv);
     if (argv.len != 2) return it.wrongArgs("vwait name");
     const name = try it.str(argv[1]);
     if (it.event_host) |h| if (h.sleep == null) return it.fail("can't wait for variable \"{s}\": the host runs the events", .{name});
@@ -846,6 +904,193 @@ fn cmdVwait(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
         if (!try doOne(it, true, false)) return it.fail("can't wait for variable \"{s}\": would wait forever", .{name});
     }
     return Value.empty;
+}
+
+/// The options of `vwait` in Tcl 9.1, in the order of its error message.
+const vwait_options = [_][]const u8{ "-all", "-extended", "-nofileevents", "-noidleevents", "-notimerevents", "-nowindowevents", "-readable", "-timeout", "-variable", "-writable", "--" };
+const VwaitOption = enum { all, extended, nofileevents, noidleevents, notimerevents, nowindowevents, readable, timeout, variable, writable, end };
+
+fn vwaitOption(it: *Interp, word: []const u8) Error!VwaitOption {
+    var found: usize = 0;
+    var hits: usize = 0;
+    for (vwait_options, 0..) |o, i| {
+        if (eql(o, word)) return @enumFromInt(i);
+        if (std.mem.startsWith(u8, o, word)) {
+            found = i;
+            hits += 1;
+        }
+    }
+    if (hits == 1) return @enumFromInt(found);
+    const a = it.alloc();
+    var list: std.ArrayList(u8) = .empty;
+    for (vwait_options, 0..) |o, i| {
+        if (i > 0) try list.appendSlice(a, if (i + 1 == vwait_options.len) ", or " else ", ");
+        try list.appendSlice(a, o);
+    }
+    return it.failWord("TCL LOOKUP INDEX option", word, "{s} option \"{s}\": must be {s}", .{ if (hits == 0) "bad" else "ambiguous", word, list.items });
+}
+
+/// The step of the timer of `vwait -timeout`.
+fn vwaitTimeUp(_: *Interp, ctx: *anyopaque) Error!void {
+    const flag: *bool = @ptrCast(ctx);
+    flag.* = true;
+}
+
+/// `vwait` of Tcl 9.1 (TIP 455): `vwait ?options? ?name ...?`. It waits
+/// for a write or an unset of each variable, for each channel of
+/// `-readable` and `-writable` to be ready, and for the time of
+/// `-timeout` in milliseconds, which 0 turns off. It ends at the first
+/// event, or with `-all` when each has come, or at the time. An option
+/// that needs a value is a name when it is the last word. The result is
+/// the milliseconds left of `-timeout`, -1 when the time ran out, or an
+/// empty string with no time. `-extended` gives a list of the events in
+/// the order that they came, such as `variable ::a readable sock4`, and
+/// `timeleft N` at the end with a time. The options `-no...events` hold
+/// back a kind of event while the command waits.
+fn vwait9(it: *Interp, argv: []const Value) Error!Value {
+    if (argv.len == 1) return Value.empty;
+    const a = it.alloc();
+    const Kind = enum { variable, readable, writable };
+    const Cond = struct { kind: Kind, name: []const u8 };
+    var conds: std.ArrayList(Cond) = .empty;
+    var all = false;
+    var extended = false;
+    var no_window = false;
+    var timeout: ?i32 = null;
+    var mask: Mask = .{};
+    var i: usize = 1;
+    while (i < argv.len) {
+        const w = try it.str(argv[i]);
+        if (w.len == 0 or w[0] != '-') break;
+        const o = try vwaitOption(it, w);
+        if (o == .end) {
+            i += 1;
+            break;
+        }
+        const takes = switch (o) {
+            .readable, .timeout, .variable, .writable => true,
+            else => false,
+        };
+        if (takes and i + 1 >= argv.len) break;
+        switch (o) {
+            .all => all = true,
+            .extended => extended = true,
+            .nofileevents => mask.files = true,
+            .noidleevents => mask.idle = true,
+            .notimerevents => mask.timers = true,
+            .nowindowevents => no_window = true,
+            .timeout => {
+                const n = try it.cInt(argv[i + 1]);
+                if (n < 0) return it.failCode("TCL EVENT NEGTIME", "timeout must be positive", .{});
+                timeout = n;
+            },
+            .variable => try conds.append(a, .{ .kind = .variable, .name = try it.str(argv[i + 1]) }),
+            .readable, .writable => {
+                if (comptime !chan_ok) return it.fail("can't wait for a channel: no channels in this build", .{});
+                _ = try @import("chan.zig").find(it, argv[i + 1]);
+                try conds.append(a, .{ .kind = if (o == .readable) .readable else .writable, .name = try it.str(argv[i + 1]) });
+            },
+            .end => unreachable,
+        }
+        i += if (takes) 2 else 1;
+    }
+    for (argv[i..]) |v| try conds.append(a, .{ .kind = .variable, .name = try it.str(v) });
+    if (mask.files and mask.timers and mask.idle and no_window) return it.failCode("TCL EVENT NO_SOURCES", "can't wait: would block forever", .{});
+    const ms: i32 = timeout orelse 0;
+    if (mask.timers and ms > 0) return it.failCode("TCL EVENT NO_TIME", "timer events disabled with timeout specified", .{});
+    if (conds.items.len == 0) {
+        if (timeout != null and ms == 0) return Value.empty;
+        if (all and ms > 0) return it.failCode("NONE", "", .{});
+    }
+    if (it.event_host) |h| if (h.sleep == null) return it.fail("can't wait: the host runs the events", .{});
+    const s = try state(it);
+
+    // One flag for each condition, and whether its event is in the result.
+    const hit = try a.alloc(bool, conds.items.len);
+    const seen = try a.alloc(bool, conds.items.len);
+    @memset(hit, false);
+    @memset(seen, false);
+    var events: std.ArrayList(Value) = .empty;
+
+    var traced: usize = 0;
+    defer {
+        const f = it.frame;
+        const n = it.ns;
+        it.frame = &it.global;
+        it.setNs("");
+        for (conds.items[0..traced], 0..) |c, k| if (c.kind == .variable) trace.removeFlag(it, c.name, &hit[k]);
+        it.frame = f;
+        it.setNs(n);
+    }
+    {
+        const frame = it.frame;
+        const ns = it.ns;
+        it.frame = &it.global;
+        it.setNs("");
+        defer {
+            it.frame = frame;
+            it.setNs(ns);
+        }
+        for (conds.items, 0..) |c, k| {
+            if (c.kind == .variable) try trace.addFlag(it, c.name, &hit[k]);
+            traced = k + 1;
+        }
+    }
+    const probes_before = s.probes.items.len;
+    defer s.probes.shrinkRetainingCapacity(probes_before);
+    for (conds.items, 0..) |c, k| {
+        if (c.kind == .variable) continue;
+        try s.probes.append(s.a, .{ .it = it, .name = c.name, .write = c.kind == .writable, .hit = &hit[k] });
+    }
+    const saved_mask = s.mask;
+    s.mask = mask;
+    defer s.mask = saved_mask;
+
+    var time_up = false;
+    var deadline: i64 = 0;
+    var timer: ?*Timer = null;
+    if (ms > 0) {
+        deadline = try now(it) + @as(i64, ms) * 1000;
+        timer = try laterTimer(it, ms, vwaitTimeUp, @ptrCast(&time_up));
+    }
+    defer if (timer) |t| if (has(s.timers.items, t)) |k| {
+        _ = s.timers.orderedRemove(k);
+    };
+
+    while (true) {
+        // The variables in order, then the channels from the last one
+        // back, as Tcl serves the newest file handler first. With no
+        // `-all`, the first event ends the wait.
+        var count: usize = 0;
+        for (0..2) |pass| {
+            for (0..conds.items.len) |j| {
+                const k = if (pass == 0) j else conds.items.len - 1 - j;
+                const c = conds.items[k];
+                if ((c.kind == .variable) != (pass == 0) or !hit[k]) continue;
+                if (!all and count > 0) break;
+                count += 1;
+                if (seen[k]) continue;
+                seen[k] = true;
+                try events.append(a, .{ .str = @tagName(c.kind) });
+                try events.append(a, .{ .str = c.name });
+            }
+        }
+        if (conds.items.len > 0 and (if (all) count == conds.items.len else count > 0)) break;
+        if (time_up) break;
+        if (it.compute_limit == 0) try it.limitOut();
+        if (!try doOne(it, true, false)) {
+            if (conds.items.len == 0) return it.fail("can't wait: would wait forever", .{});
+            return it.fail("can't wait for variable \"{s}\": would wait forever", .{conds.items[0].name});
+        }
+    }
+    var left: i64 = -1;
+    if (ms > 0 and !time_up) left = @max(@divFloor(deadline - try now(it), 1000), 0);
+    if (!extended) return if (ms > 0) .{ .int = left } else Value.empty;
+    if (ms > 0) {
+        try events.append(a, .{ .str = "timeleft" });
+        try events.append(a, .{ .int = left });
+    }
+    return value.newList(a, events.items);
 }
 
 fn cmdUpdate(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {

@@ -1,0 +1,1 @@
+**The options of `vwait` in Tcl 9.1** (#355): in Tcl 9.1, `vwait` takes the options of TIP 455: `-all`, `-extended`, `-timeout`, `-readable`, `-writable`, `-variable`, the four `-no...events` options, and any count of variable names.

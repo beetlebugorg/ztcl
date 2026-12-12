@@ -1710,6 +1710,55 @@ fn freeScan(it: *Interp, text: []const u8, base: i64, o: Opts, given: *const Zon
     return .{ .int = secs };
 }
 
+const Unit = enum { years, months, week, weeks, days, weekdays, hours, minutes, seconds };
+
+/// The unit of a step of `clock add`. Tcl 8.6 takes the exact word, in
+/// the singular or the plural, and has no `weekdays`. Tcl 9 takes a
+/// unique prefix of a word of its table, and an exact word wins: `week`
+/// is a unit and `w` is ambiguous.
+fn unitOf(it: *Interp, word: []const u8) Error!Unit {
+    const table = [_][]const u8{ "years", "months", "week", "weeks", "days", "weekdays", "hours", "minutes", "seconds" };
+    if (!it.tcl9()) {
+        for (table, 0..) |full, i| {
+            if (i == 2 or i == 5) continue;
+            if (eql(word, full) or eql(word, full[0 .. full.len - 1])) return @enumFromInt(i);
+        }
+        return it.failCode(try codeWord(it, "CLOCK badUnit", word), "unknown unit \"{s}\", must be  years, months, weeks, days, hours, minutes or seconds", .{word});
+    }
+    var hit: ?usize = null;
+    var hits: usize = 0;
+    for (table, 0..) |full, i| {
+        if (eql(word, full)) return if (i == 2) .weeks else @enumFromInt(i);
+        if (std.mem.startsWith(u8, full, word)) {
+            hit = i;
+            hits += 1;
+        }
+    }
+    if (hits == 1) return if (hit.? == 2) .weeks else @enumFromInt(hit.?);
+    const what = if (hits == 0) "bad" else "ambiguous";
+    return it.failCode(try codeWord(it, "TCL LOOKUP INDEX unit", word), "{s} unit \"{s}\": must be years, months, week, weeks, days, weekdays, hours, minutes, or seconds", .{ what, word });
+}
+
+/// The days of `n` weekdays from a day of the week `dow` (0 is Sunday):
+/// each step skips Saturday and Sunday. A count from a weekend starts
+/// at the Friday before it, so a Saturday plus one weekday is the
+/// Monday, and minus one is the Thursday. Zero keeps the day.
+fn weekdays(dow: i64, n: i64) i64 {
+    if (n == 0) return 0;
+    var days: i64 = 0;
+    var d = dow;
+    if (d == 0 or d == 6) {
+        days -= if (d == 6) 1 else 2;
+        d = 5;
+    }
+    const weeks = @divTrunc(n, 5);
+    const rest = n - weeks * 5;
+    days += weeks * 7 + rest;
+    if (d + rest > 5) days += 2;
+    if (d + rest < 1) days -= 2;
+    return days;
+}
+
 // ---- add ----
 
 fn subAdd(it: *Interp, args: []const Value) Error!Value {
@@ -1730,36 +1779,34 @@ fn subAdd(it: *Interp, args: []const Value) Error!Value {
     const change = changeDate(it, o.locale);
     for (steps.items) |st| {
         const n = st[0].asInt() orelse return it.failCode("CLOCK badInt", "expected integer but got {s}", .{try it.gotText(st[0])});
-        const unit = try it.str(st[1]);
-        const u = try std.ascii.allocLowerString(it.alloc(), unit);
-        const has = struct {
-            fn f(word: []const u8, full: []const u8) bool {
-                return word.len > 0 and (std.mem.startsWith(u8, full, word) or eql(word, full[0 .. full.len - 1]));
-            }
-        }.f;
-        if (has(u, "seconds")) {
-            t += n;
-        } else if (has(u, "minutes")) {
-            t += n * 60;
-        } else if (has(u, "hours")) {
-            t += n * 3600;
-        } else if (has(u, "days") or has(u, "weeks")) {
-            const days = if (has(u, "weeks")) n * 7 else n;
-            const here = at(z, t);
-            t = localToUtc(z, t + here.offset + days * 86400);
-        } else if (has(u, "months") or has(u, "years")) {
-            const here = at(z, t);
-            const local = t + here.offset;
-            const d = fromJd(@divFloor(local, 86400) + epoch_jd, change);
-            const months = if (has(u, "years")) n * 12 else n;
-            const mz = d.month - 1 + months;
-            const y = d.year + @divFloor(mz, 12);
-            const m = @mod(mz, 12) + 1;
-            const greg = toJd(y, m, 1, change) >= change;
-            const lens = [_]i64{ 31, if (isLeap(y, greg)) 29 else 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31 };
-            const day = @min(d.day, lens[@intCast(m - 1)]);
-            t = localToUtc(z, (toJd(y, m, day, change) - epoch_jd) * 86400 + @mod(local, 86400));
-        } else return it.failCode("CLOCK badUnit", "unknown unit \"{s}\": must be seconds, minutes, hours, days, weeks, months, or years", .{unit});
+        switch (try unitOf(it, try it.str(st[1]))) {
+            .seconds => t += n,
+            .minutes => t += n * 60,
+            .hours => t += n * 3600,
+            .days, .week, .weeks, .weekdays => |u| {
+                const here = at(z, t);
+                const local = t + here.offset;
+                const days = switch (u) {
+                    .week, .weeks => n * 7,
+                    .weekdays => weekdays(@mod(@divFloor(local, 86400) + 4, 7), n),
+                    else => n,
+                };
+                t = localToUtc(z, local + days * 86400);
+            },
+            .months, .years => |u| {
+                const here = at(z, t);
+                const local = t + here.offset;
+                const d = fromJd(@divFloor(local, 86400) + epoch_jd, change);
+                const months = if (u == .years) n * 12 else n;
+                const mz = d.month - 1 + months;
+                const y = d.year + @divFloor(mz, 12);
+                const m = @mod(mz, 12) + 1;
+                const greg = toJd(y, m, 1, change) >= change;
+                const lens = [_]i64{ 31, if (isLeap(y, greg)) 29 else 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31 };
+                const day = @min(d.day, lens[@intCast(m - 1)]);
+                t = localToUtc(z, (toJd(y, m, day, change) - epoch_jd) * 86400 + @mod(local, 86400));
+            },
+        }
     }
     return .{ .int = t };
 }

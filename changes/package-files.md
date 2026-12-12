@@ -1,0 +1,1 @@
+**`package files` of Tcl 9** (#351): in Tcl 9.1, `package files NAME` gives the file of the `package ifneeded` script of the last load of a package and the files that the load read with `source`, as in TIP 459.

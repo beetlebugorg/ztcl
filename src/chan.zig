@@ -404,7 +404,7 @@ pub fn passChan(it: *Interp, src: *Interp, dst: *Interp, name: []const u8, move:
     } else c.refs += 1;
 }
 
-fn find(it: *Interp, v: Value) Error!*Channel {
+pub fn find(it: *Interp, v: Value) Error!*Channel {
     const name = try it.str(v);
     return it.chans.table.get(name) orelse it.failCode(try std.fmt.allocPrint(it.alloc(), "TCL LOOKUP CHANNEL {s}", .{name}), "can not find channel named \"{s}\"", .{name});
 }
@@ -1335,6 +1335,17 @@ pub fn wanted(it: *Interp, name: []const u8) ?struct { fd: i32, wfd: i32, read: 
     const held = if (c.filter) |f| if (f.buffered) |b| b(f) else false else false;
     const has_data = (c.rpos < c.rbuf.items.len and !c.blocked) or held;
     return .{ .fd = c.fd, .wfd = outFd(c), .read = r and !c.hit_eof, .write = w, .ready = r and (has_data or c.hit_eof) };
+}
+
+/// The descriptors of a channel for `vwait -readable` or `-writable`,
+/// and whether it can read now from its buffer. Null for a channel with
+/// no descriptor, which `vwait` takes as ready.
+pub fn probeFds(it: *Interp, name: []const u8) ?struct { fd: i32, wfd: i32, ready: bool } {
+    const c = it.chans.table.get(name) orelse return null;
+    if (c.ext != null or c.refl != null) return null;
+    const held = if (c.filter) |f| if (f.buffered) |b| b(f) else false else false;
+    const has_data = (c.rpos < c.rbuf.items.len and !c.blocked) or held;
+    return .{ .fd = c.fd, .wfd = outFd(c), .ready = has_data or c.hit_eof };
 }
 
 /// Runs the handlers of a channel that is ready. `cur` runs the loop.
@@ -2408,6 +2419,7 @@ fn sourceText(it: *Interp, argv: []const Value, path: []const u8, text: []const 
     const saved = it.script_name;
     it.script_name = try a.dupe(u8, path);
     defer it.script_name = saved;
+    try @import("pkg.zig").noteSource(it, path);
     const script = try it.compile(body);
     Interp.markFile(script);
     const keep = [_]usize{ @intFromPtr(script), @intFromPtr(text.ptr), @intFromPtr(saved.ptr) };

@@ -1,0 +1,1 @@
+**`clock add` units of Tcl 9 and 8.6** (#343): in Tcl 9.1, `clock add` takes the unit `weekdays`, which skips Saturday and Sunday, and a unique prefix of a unit, with the errors `bad unit` and `ambiguous unit` of Tcl 9.1. In Tcl 8.6 it takes the exact unit, in the singular or the plural, with the error of Tcl 8.6.

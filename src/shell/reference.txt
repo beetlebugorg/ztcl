@@ -1170,11 +1170,22 @@ ex: after 5000 {set ::v 1}; update; info exists v => 0
 ex: after idle {set ::z 3}; update idletasks; set z => 3
 ex: after 0 {set ::w 1}; update idletasks; info exists w => 0
 == vwait
-syn: vwait VARNAME
+syn: vwait ?OPTION ...? ?VARNAME ...?
 does: Runs the event loop until a variable is set.
 ex: after 5 {set ::e 1}; vwait e => 
 ex: after 10 {set ::done 1}; vwait done; set done => 1
 ex: after 5 {set ::a(k) 1}; vwait a(k); set a(k) => 1
+opt: -all | Waits for each variable and channel, not for the first.
+opt: -extended | Gives the list of the events in place of the time left.
+opt: -nofileevents | Holds back the handlers of channels while it waits.
+opt: -noidleevents | Holds back the idle scripts while it waits.
+opt: -notimerevents | Holds back the timers of after while it waits.
+opt: -nowindowevents | Holds back the events of windows, of which ztcl has none.
+opt: -readable CHANNEL | Waits until CHANNEL can read.
+opt: -timeout MS | Ends the wait after MS milliseconds, or with no limit for 0.
+opt: -variable NAME | Waits for a variable, as a VARNAME does, also one whose name starts with a hyphen.
+opt: -writable CHANNEL | Waits until CHANNEL can write.
+opt: -- | Ends the options: the next words are names.
 == info
 syn: info SUBCOMMAND ?ARG ...?
 does: The commands that give facts about the interpreter: its commands, procs, variables, and the levels of the running code.
@@ -1291,6 +1302,7 @@ sub: package present -exact NAME VERSION | Requires one exact version.
 sub: package names | Gives the names of the packages that are loaded or that have an ifneeded script.
 sub: package versions NAME | Gives the versions of a package that have an ifneeded script.
 sub: package ifneeded NAME VERSION ?SCRIPT? | Sets or gives the script that loads a version of a package.
+sub: package files NAME | Gives the files that the last load of a package read.
 sub: package forget ?NAME ...? | Forgets the loaded version and the ifneeded scripts of packages.
 sub: package vcompare VERSION1 VERSION2 | Compares two version numbers.
 sub: package vsatisfies VERSION REQUIREMENT ?REQUIREMENT ...? | Tests whether a version fits one of the requirements.
