@@ -2,7 +2,7 @@
 
 `ztcl build` writes one native binary from a Tcl program. The binary has the scripts and the files of the program in it, and it runs with no ztcl install and no script files on disk. One host builds the binary of each target, with no Zig toolchain.
 
-The binary has the interpreter, and the JIT where the target has one. It does not yet have machine code compiled at build time. [The plan](dev/static-build.md) has that phase.
+The binary has the interpreter, and the JIT where the target has one. With `--aot`, it also has the machine code of its procs, compiled at build time ([Compiled code](#compiled-code)).
 
 ## A first program
 
