@@ -109,7 +109,8 @@ command oo::class {
         } {} -note {An error of the definition removes the new class.}
         error {Pt create p 5} {can't create object "p": command already exists with that name} {TCL OO OVERWRITE_OBJECT}
         error {Pt create r} {wrong # args: should be "Pt create r v"} {TCL WRONGARGS}
-        error {oo::class create Bad2 {method}} {wrong # args: should be "method name args body"} {TCL WRONGARGS}
+        error {oo::class create Bad2 {method}} {wrong # args: should be "method name args body"} {TCL WRONGARGS} -tcl 8.6
+        error {oo::class create Bad2 {method}} {wrong # args: should be "method name ?option? args body"} {TCL WRONGARGS} -tcl 9.1
     }
 
     subcommand new {
@@ -149,6 +150,6 @@ command oo::class {
             [$cls new] hi
         } hi
         error {Pt new} {wrong # args: should be "Pt new v"} {TCL WRONGARGS}
-        error {oo::class new {bogus}} {invalid command name "bogus"} {TCL LOOKUP COMMAND}
+        error {oo::class new {bogus}} {invalid command name "bogus"} {TCL LOOKUP COMMAND bogus}
     }
 }

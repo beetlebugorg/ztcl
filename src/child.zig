@@ -72,9 +72,19 @@ pub fn enterOpen(from: *Interp, to: *Interp) Saved {
     return enterWith(from, to, true);
 }
 
+/// The memory limit of `to`. A pending cancel holds `mem_limit` at 0
+/// and keeps the limit in `cancel_mem` (`Interp.cancelEval`), so the
+/// limit that `leave` gives back is the real one, also when the cancel
+/// of an idle interpreter is taken during the call.
+fn realMemLimit(to: *Interp) usize {
+    while (!to.cancel_lock.tryLock()) {}
+    defer to.cancel_lock.unlock();
+    return if (to.cancel_flags.load(.acquire) != 0) to.cancel_mem else to.mem_limit;
+}
+
 fn enterWith(from: *Interp, to: *Interp, open: bool) Saved {
     const real = from.compute_limit + from.lim_hold;
-    const s: Saved = .{ .depth = to.depth, .nest = to.nest, .lev = to.lev, .lev_base = to.lev_base, .base = to.native_base, .native = to.max_native, .limit = to.mem_limit, .scope = to.gc_scope, .prev = to.lim_prev, .open = open, .mark = real };
+    const s: Saved = .{ .depth = to.depth, .nest = to.nest, .lev = to.lev, .lev_base = to.lev_base, .base = to.native_base, .native = to.max_native, .limit = realMemLimit(to), .scope = to.gc_scope, .prev = to.lim_prev, .open = open, .mark = real };
     to.lim_prev = if (open) null else from;
     if (to.active == 0) {
         to.cmd_base = to.cmd_saved +| real;

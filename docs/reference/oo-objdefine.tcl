@@ -25,7 +25,6 @@ command oo::objdefine {
     see {oo::define oo::class {oo::define self} my next}
     difference {Tcl 9.1 has the definition word `private`, and the slot operations `-prepend` and `-remove`. The 9.1 mode of ztcl, the default, has the slot operations `-prepend` and `-remove` and the word `self`. The 8.6 mode has the words and the slot operations of Tcl 8.6 only.}
     difference {The differences of the words of `oo::define` from Tcl 8.6 are also the ones of `oo::objdefine`: `export` and `unexport` accept no METHOD.}
-    difference {The `-errorcode` of an unknown definition word is `TCL LOOKUP COMMAND`, with no name at its end.}
     example {
         oo::class create Pet {method speak {} {return "..."}}
         Pet create rex
@@ -47,7 +46,7 @@ command oo::objdefine {
     } hi
     error {oo::objdefine nope method x {} {}} {nope does not refer to an object} {TCL LOOKUP OBJECT nope}
     error {oo::objdefine rex} {wrong # args: should be "oo::objdefine objectName arg ?arg ...?"} {TCL WRONGARGS}
-    error {oo::objdefine rex bogus} {invalid command name "bogus"} {TCL LOOKUP COMMAND}
+    error {oo::objdefine rex bogus} {invalid command name "bogus"} {TCL LOOKUP COMMAND bogus}
 
     subcommand method {
         synopsis {oo::objdefine OBJECT method NAME ARGS BODY}
@@ -83,7 +82,8 @@ command oo::objdefine {
             Pet count
         } 1 -note {A method of a class object is a method of the class, and its instances do not have it.}
         error {[Pet new] count} {unknown method "count": must be destroy or speak} {TCL LOOKUP METHOD count}
-        error {oo::objdefine rex method} {wrong # args: should be "method name args body"} {TCL WRONGARGS}
+        error {oo::objdefine rex method} {wrong # args: should be "method name args body"} {TCL WRONGARGS} -tcl 8.6
+        error {oo::objdefine rex method} {wrong # args: should be "method name ?option? args body"} {TCL WRONGARGS} -tcl 9.1
     }
 
     subcommand forward {

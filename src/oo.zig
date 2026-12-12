@@ -68,6 +68,11 @@ const Class = struct {
     dtor: ?*Method = null,
     /// The class that holds the `classmethod` methods of this class.
     delegate: ?*Object = null,
+    /// The definition namespaces of TIP 524, as keys with no leading
+    /// `::`, or null: of `oo::define` on an instance that is a class, and
+    /// of `oo::objdefine` on an instance.
+    def_class: ?[]const u8 = null,
+    def_inst: ?[]const u8 = null,
 };
 
 pub const Object = struct {
@@ -214,6 +219,11 @@ fn state(it: *Interp) Error!*State {
     try cls.cls.?.instances.append(a, cls);
     st.object_class = obj;
     st.class_class = cls;
+    // The definition namespaces of the root classes (TIP 524).
+    if (it.tcl9()) {
+        cls.cls.?.def_class = "oo::define";
+        obj.cls.?.def_inst = "oo::objdefine";
+    }
     try st.all.append(a, obj);
     try st.all.append(a, cls);
     for ([_]*Object{ obj, cls }) |o| {
@@ -247,6 +257,7 @@ fn state(it: *Interp) Error!*State {
     // TIP 470: Tcl 8.6.16 has no `oo::objdefine self`.
     if (it.tcl9()) try it.register("oo::objdefine::self", defineCmd);
     if (it.tcl9()) try it.register("oo::define::classmethod", defineCmd);
+    if (it.tcl9()) try it.register("oo::define::definitionnamespace", defineCmd);
     try it.register("oo::Link", cmdLink);
     try it.register("self", cmdSelf);
     try it.register("next", cmdNext);
@@ -1638,12 +1649,60 @@ fn shortName(it: *Interp, o: *const Object) Error![]const u8 {
     return std.fmt.allocPrint(it.alloc(), "{s}...", .{name[0..30]});
 }
 
+/// The definition namespace of TIP 524 that a class or one of its
+/// mixins or superclasses sets, in the order of a method chain.
+fn defNsOf(c: *Object, inst: bool, depth: u32) ?[]const u8 {
+    const cls = c.cls orelse return null;
+    if (depth > 64) return null;
+    for (cls.mixins.items) |m| if (defNsOf(m, inst, depth + 1)) |n| return n;
+    if (if (inst) cls.def_inst else cls.def_class) |n| return n;
+    for (cls.supers.items) |x| if (defNsOf(x, inst, depth + 1)) |n| return n;
+    return null;
+}
+
+/// The namespace where `oo::define` (`on_object` false) or
+/// `oo::objdefine` runs the definitions of `o`: the definition
+/// namespace of the class of `o` in Tcl 9.1 (TIP 524). A namespace that
+/// is gone, and `oo::objdefine` of a class, give the default, as in
+/// tclsh 9.1.
+fn defineSpace(it: *Interp, o: *Object, on_object: bool) []const u8 {
+    const default: []const u8 = if (on_object) "::oo::objdefine" else "::oo::define";
+    if (!it.tcl9() or (on_object and o.cls != null)) return default;
+    const found = for (o.mixins.items) |m| {
+        if (defNsOf(m, on_object, 0)) |n| break n;
+    } else defNsOf(o.class, on_object, 0) orelse return default;
+    if (!it.namespaces.contains(found)) return default;
+    return std.fmt.allocPrint(it.alloc(), "::{s}", .{found}) catch default;
+}
+
+/// `definitionnamespace ?kind? namespace` of `oo::define` (TIP 524).
+/// An empty name removes the namespace of the kind.
+fn defineNamespace(it: *Interp, st: *State, argv: []const Value) Error!Value {
+    const o = st.defs.items[st.defs.items.len - 1].obj;
+    if (argv.len < 2 or argv.len > 3) return it.failCode("TCL WRONGARGS", "wrong # args: should be \"{s} ?kind? namespace\"", .{try it.str(argv[0])});
+    const inst = if (argv.len == 3) try defKind(it, argv[1]) else false;
+    if (o == st.object_class or o == st.class_class) return it.failCode("TCL OO MONKEY_BUSINESS", "may not modify the definition namespace of the root classes", .{});
+    const text = try it.str(argv[argv.len - 1]);
+    const space: ?[]const u8 = if (text.len == 0) null else try ns_mod.existing(it, text);
+    const cls = o.cls.?;
+    if (inst) cls.def_inst = space else cls.def_class = space;
+    return Value.empty;
+}
+
+/// The kind of a definition namespace: a prefix of -class or -instance.
+fn defKind(it: *Interp, v: Value) Error!bool {
+    const w = try it.str(v);
+    if (w.len > 0 and std.mem.startsWith(u8, "-class", w)) return false;
+    if (w.len > 0 and std.mem.startsWith(u8, "-instance", w)) return true;
+    return it.failWord("TCL LOOKUP INDEX kind", w, "bad kind \"{s}\": must be -class or -instance", .{w});
+}
+
 fn defineScript(it: *Interp, st: *State, o: *Object, on_object: bool, script: Value) Error!Value {
     const a = it.alloc();
     const from = if (std.mem.startsWith(u8, it.ns, "oo::define") or std.mem.startsWith(u8, it.ns, "oo::objdefine") or std.mem.startsWith(u8, it.ns, "oo::Obj")) ns_mod.qualifiers(o.name) else it.ns;
     try st.defs.append(a, .{ .obj = o, .on_object = on_object, .from = from });
     defer _ = st.defs.pop();
-    const space: []const u8 = if (on_object) "::oo::objdefine" else "::oo::define";
+    const space = defineSpace(it, o, on_object);
     const words = try a.dupe(Value, &.{ .{ .str = "namespace" }, .{ .str = "eval" }, .{ .str = space }, script });
     return it.callWords(words) catch |e| {
         if (e == error.TclError and it.in_error) retitle(it, "in definition script for {s} \"{s}\"", .{ if (on_object) "object" else "class", try shortName(it, o) });
@@ -1667,14 +1726,24 @@ fn cmdDefine(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
     defer _ = st.defs.pop();
     // A word that is no definition command runs as a command of the
     // definition namespace.
+    // A definition namespace of TIP 524 has its own commands.
+    const space = defineSpace(it, o, on_object);
+    const custom = !eql(space, if (on_object) "::oo::objdefine" else "::oo::define");
     var known = false;
-    for (subsFor(it, on_object)) |n| {
+    if (!custom) for (subsFor(it, on_object)) |n| {
         const w = try it.str(argv[2]);
         if (w.len > 0 and std.mem.startsWith(u8, n, w)) known = true;
+    };
+    // The usage text of `definitionnamespace` starts with the words of
+    // this call, as for a word of the table.
+    if (!custom and !on_object and it.tcl9() and eql(try it.str(argv[2]), "definitionnamespace")) {
+        const words = try it.alloc().dupe(Value, argv[2..]);
+        words[0] = .{ .str = try std.fmt.allocPrint(it.alloc(), "{s} {s} {s}", .{ try it.str(argv[0]), try it.str(argv[1]), try it.str(argv[2]) }) };
+        return defineNamespace(it, st, words);
     }
     if (!known) {
         const a = it.alloc();
-        const run_words = try a.dupe(Value, &.{ .{ .str = "namespace" }, .{ .str = "eval" }, .{ .str = if (on_object) "::oo::objdefine" else "::oo::define" }, try value.newList(a, argv[2..]) });
+        const run_words = try a.dupe(Value, &.{ .{ .str = "namespace" }, .{ .str = "eval" }, .{ .str = space }, try value.newList(a, argv[2..]) });
         // As in Tcl, the trace starts at this call: the command runs
         // as a word of oo::define, with no script of its own.
         return it.callWords(run_words) catch |e| {
@@ -1701,6 +1770,7 @@ fn defineCmd(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
     // The object of the definition can end inside its script (TclOOGetDefineCmdContext).
     if (st.defs.items[st.defs.items.len - 1].obj.dead) return it.failCode("TCL OO MONKEY_BUSINESS", "this command cannot be called when the object has been deleted", .{});
     if (eql(tail(word), "classmethod") and it.tcl9()) return classMethod(it, st, argv);
+    if (eql(tail(word), "definitionnamespace") and it.tcl9()) return defineNamespace(it, st, argv);
     return defineOne(it, st, tail(word), argv);
 }
 
@@ -1739,7 +1809,7 @@ fn cmdUnknownDef(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
     const st = try state(it);
     if (argv.len < 2) return it.wrongArgs("oo::UnknownDefinition what ?arg ...?");
     const word = try it.str(argv[1]);
-    if (st.defs.items.len == 0) return it.failCode("TCL LOOKUP COMMAND", "invalid command name \"{s}\"", .{word});
+    if (st.defs.items.len == 0) return it.failWord("TCL LOOKUP COMMAND", word, "invalid command name \"{s}\"", .{word});
     if (try slotCall(it, st, st.defs.items[st.defs.items.len - 1].on_object, word, argv[2..])) |v| return v;
     return defineOne(it, st, word, argv[1..]);
 }
@@ -1811,7 +1881,7 @@ fn defineOne(it: *Interp, st: *State, sub_in: []const u8, argv: []const Value) E
                 hits += 1;
             }
         }
-        if (hits != 1) return it.failCode("TCL LOOKUP COMMAND", "invalid command name \"{s}\"", .{sub_in});
+        if (hits != 1) return it.failWord("TCL LOOKUP COMMAND", sub_in, "invalid command name \"{s}\"", .{sub_in});
     }
     const s = sub.?;
     const args = argv[1..];
@@ -1869,6 +1939,7 @@ fn defineOne(it: *Interp, st: *State, sub_in: []const u8, argv: []const Value) E
         return Value.empty;
     }
     if (eql(s, "export") or eql(s, "unexport")) {
+        if (args.len < 1) return it.failCode("TCL WRONGARGS", "wrong # args: should be \"{s} name ?name ...?\"", .{try it.str(argv[0])});
         for (args) |v| {
             const name = try it.str(v);
             if (methods.get(name)) |m| {
@@ -2141,9 +2212,7 @@ fn pick(it: *Interp, word: []const u8, table: []const []const u8) Error![]const 
         if (i == table.len - 1) try out.appendSlice(a, "or ");
         try out.appendSlice(a, s);
     }
-    it.result = .{ .str = out.items };
-    it.error_code = .{ .str = "TCL LOOKUP SUBCOMMAND" };
-    return error.TclError;
+    return it.failWord("TCL LOOKUP SUBCOMMAND", word, "{s}", .{out.items});
 }
 
 fn methodInfo(it: *Interp, map: *Methods, what: []const u8, name: []const u8, usage_text: []const u8, args: []const Value) Error!Value {
@@ -2265,18 +2334,26 @@ pub fn infoClass(it: *Interp, argv: []const Value) Error!Value {
     _ = try state(it);
     const a = it.alloc();
     if (argv.len < 3) return it.wrongArgs("info class subcommand ?arg ...?");
-    const subs = [_][]const u8{ "call", "constructor", "definition", "destructor", "filters", "forward", "instances", "methods", "methodtype", "mixins", "subclasses", "superclasses", "variables" };
+    const subs86 = [_][]const u8{ "call", "constructor", "definition", "destructor", "filters", "forward", "instances", "methods", "methodtype", "mixins", "subclasses", "superclasses", "variables" };
+    const subs91 = [_][]const u8{ "call", "constructor", "definition", "definitionnamespace", "destructor", "filters", "forward", "instances", "methods", "methodtype", "mixins", "subclasses", "superclasses", "variables" };
+    const subs: []const []const u8 = if (it.tcl9()) &subs91 else &subs86;
     // The words after the class name of each subcommand, for its usage.
-    const tails = [_][]const u8{ " methodName", "", " methodName", "", "", " methodName", " ?pattern?", " ?-option value ...?", " methodName", "", " ?pattern?", "", "" };
-    const s = try pick(it, try it.str(argv[2]), &subs);
+    const tails = [_][]const u8{ " methodName", "", " methodName", " ?kind?", "", "", " methodName", " ?pattern?", " ?-option value ...?", " methodName", "", " ?pattern?", "", "" };
+    const s = try pick(it, try it.str(argv[2]), subs);
     const args = argv[3..];
     const two = eql(s, "call") or eql(s, "definition") or eql(s, "methodtype") or eql(s, "forward");
-    if (args.len == 0 or (two and args.len != 2)) {
-        for (subs, tails) |n, t| if (eql(n, s)) return it.failCode("TCL WRONGARGS", "wrong # args: should be \"info class {s} className{s}\"", .{ s, t });
+    const upto2 = eql(s, "definitionnamespace");
+    if (args.len == 0 or (two and args.len != 2) or (upto2 and args.len > 2)) {
+        for (subs91, tails) |n, t| if (eql(n, s)) return it.failCode("TCL WRONGARGS", "wrong # args: should be \"info class {s} className{s}\"", .{ s, t });
     }
     const o = lookup(it, try it.str(args[0])) orelse return it.failCode(try std.fmt.allocPrint(a, "TCL LOOKUP OBJECT {s}", .{try it.str(args[0])}), "{s} does not refer to an object", .{try it.str(args[0])});
     const cls = o.cls orelse return it.failCode(try std.fmt.allocPrint(a, "TCL LOOKUP CLASS {s}", .{try it.str(args[0])}), "\"{s}\" is not a class", .{try it.str(args[0])});
     if (eql(s, "superclasses")) return objNames(it, cls.supers.items);
+    if (eql(s, "definitionnamespace")) {
+        const inst = if (args.len == 2) try defKind(it, args[1]) else false;
+        const space = (if (inst) cls.def_inst else cls.def_class) orelse return Value.empty;
+        return .{ .str = try std.fmt.allocPrint(a, "::{s}", .{space}) };
+    }
     if (eql(s, "mixins")) return objNames(it, cls.mixins.items);
     if (eql(s, "filters")) return strings(it, cls.filters.items);
     if (eql(s, "variables")) return strings(it, cls.vars.items);

@@ -44,5 +44,6 @@ command oo::Slot {
         info class variables W
     } {p q}
     example {info object class oo::define::superclass} ::oo::Slot
-    error {oo::class create D; oo::define D superclass -bogus} {unknown method "-bogus": must be -append, -clear or -set} {TCL LOOKUP METHOD -bogus}
+    error {oo::class create D; oo::define D superclass -bogus} {unknown method "-bogus": must be -append, -clear or -set} {TCL LOOKUP METHOD -bogus} -tcl 8.6
+    error {oo::class create D; oo::define D superclass -bogus} {unknown method "-bogus": must be -append, -appendifnew, -clear, -prepend, -remove or -set} {TCL LOOKUP METHOD -bogus} -tcl 9.1
 }

@@ -18,13 +18,14 @@ command oo::define {
 
         In the 9.1 mode, `classmethod NAME ?ARGS BODY?` adds a method NAME to the class object itself, so `CLASS NAME` calls it. With no ARGS and BODY it only exports an existing method of the class object. `initialise SCRIPT` runs SCRIPT once, with the class as `self`, in the namespace of the class object. `initialize` is the same word with the other spelling. A slot also takes `-prepend`, `-remove`, and `-appendifnew` before its values. `method` takes `-export`, `-private`, or `-unexport` before its name.
 
+        In the 9.1 mode, `definitionnamespace ?KIND? NAMESPACE` (TIP 524) names the namespace whose commands are the definition words of the instances of CLASS: `oo::define` of an instance that is a class runs its words there with KIND `-class`, the default, and `oo::objdefine` of an instance runs them there with KIND `-instance`. The namespace of a mixin or a superclass counts as in a method chain, and the commands of `::oo::define` are not words there. An empty NAMESPACE removes the namespace of the kind, and the namespaces of `oo::class` and `oo::object` cannot change. `oo::objdefine` of an object that is a class always uses `::oo::objdefine`, as tclsh 9.1 does.
+
         The examples of each page run in order in one interpreter.
     }
     returns {The result of the last definition word: an empty string for most words.}
-    names {oo::define::classmethod oo::define::constructor oo::define::deletemethod oo::define::destructor oo::define::export oo::define::filter oo::define::forward oo::define::initialise oo::define::initialize oo::define::method oo::define::mixin oo::define::renamemethod oo::define::self oo::define::superclass oo::define::unexport oo::define::variable}
+    names {oo::define::classmethod oo::define::constructor oo::define::definitionnamespace oo::define::deletemethod oo::define::destructor oo::define::export oo::define::filter oo::define::forward oo::define::initialise oo::define::initialize oo::define::method oo::define::mixin oo::define::renamemethod oo::define::self oo::define::superclass oo::define::unexport oo::define::variable}
     see {oo::class oo::objdefine my next self}
-    difference {Tcl 9.1 has the definition words `private`, `classmethod`, `initialise`, and `definitionnamespace`, and the slot operations `-prepend` and `-remove`. The 9.1 mode of ztcl, the default, has `classmethod`, `initialise`, `-prepend`, and `-remove`. Neither mode has `private` or `definitionnamespace`. The 8.6 mode has only the words and the slot operations of Tcl 8.6.}
-    difference {The `-errorcode` of an unknown definition word is `TCL LOOKUP COMMAND`, with no name at its end.}
+    difference {Tcl 9.1 has the definition word `private`, which neither mode of ztcl has. The 8.6 mode has only the words and the slot operations of Tcl 8.6.}
     example {
         oo::class create A
         oo::define A method hi {} {return hi}
@@ -44,7 +45,7 @@ command oo::define {
     } hello -note {The object that exists gets the new method.}
     error {oo::define nosuch method x {} {}} {nosuch does not refer to an object} {TCL LOOKUP OBJECT nosuch}
     error {oo::define A} {wrong # args: should be "oo::define className arg ?arg ...?"} {TCL WRONGARGS}
-    error {oo::define A bogus} {invalid command name "bogus"} {TCL LOOKUP COMMAND}
+    error {oo::define A bogus} {invalid command name "bogus"} {TCL LOOKUP COMMAND bogus}
     error {
         oo::object create plain
         oo::define plain method x {} {}
@@ -169,8 +170,10 @@ command oo::define {
         } 12 -note {A method with a capital letter is private: only my calls it.}
         error {c Twice 3} {unknown method "Twice": must be add, destroy, quad or sum} {TCL LOOKUP METHOD Twice}
         error {c add 1} {wrong # args: should be "c add a b"} {TCL WRONGARGS}
-        error {oo::define Calc method} {wrong # args: should be "method name args body"} {TCL WRONGARGS}
-        error {oo::define Calc method m x} {wrong # args: should be "oo::define Calc method name args body"} {TCL WRONGARGS}
+        error {oo::define Calc method} {wrong # args: should be "method name args body"} {TCL WRONGARGS} -tcl 8.6
+        error {oo::define Calc method} {wrong # args: should be "method name ?option? args body"} {TCL WRONGARGS} -tcl 9.1
+        error {oo::define Calc method m x} {wrong # args: should be "oo::define Calc method name args body"} {TCL WRONGARGS} -tcl 8.6
+        error {oo::define Calc method m x} {wrong # args: should be "oo::define Calc method name ?option? args body"} {TCL WRONGARGS} -tcl 9.1
     }
 
     subcommand forward {
@@ -647,6 +650,44 @@ command oo::define {
         } 0
         example {oo::define Pt self} ::Pt
         error {[Pt new] count} {unknown method "count": must be destroy} {TCL LOOKUP METHOD count} -note {An instance does not have a method of the class object.}
-        error {oo::define Pt self method} {wrong # args: should be "method name args body"} {TCL WRONGARGS}
+        error {oo::define Pt self method} {wrong # args: should be "method name args body"} {TCL WRONGARGS} -tcl 8.6
+        error {oo::define Pt self method} {wrong # args: should be "method name ?option? args body"} {TCL WRONGARGS} -tcl 9.1
     }
+    subcommand definitionnamespace {
+        synopsis {oo::define CLASS definitionnamespace ?KIND? NAMESPACE}
+        summary {Sets the namespace of the definition words of the instances of the class.}
+        since 1.0.0-beta.19
+        tcl 9.1
+        description {
+            Sets the definition namespace of KIND of CLASS (TIP 524). KIND is `-class`, the default, for `oo::define` of an instance that is a class, or `-instance` for `oo::objdefine` of an instance. A unique prefix of KIND is enough. The words of the definition then run in NAMESPACE, and the words of `::oo::define` are not there. NAMESPACE must exist, and an empty NAMESPACE removes the namespace of the kind. `info class definitionnamespace CLASS ?KIND?` gives it.
+        }
+        returns {An empty string.}
+        argument KIND {
+            type {`-class` or `-instance`}
+            optional
+            default {`-class`}
+            summary {The command that uses the namespace.}
+        }
+        argument NAMESPACE {
+            type {namespace name}
+            summary {The namespace of the words, or an empty string.}
+        }
+        example {
+            namespace eval ::words {proc hello {} {return hi}}
+            oo::class create Meta {superclass oo::class}
+            oo::define Meta definitionnamespace ::words
+            Meta create Made
+            oo::define Made hello
+        } hi
+        example {info class definitionnamespace Meta} ::words
+        example {
+            oo::class create Base
+            oo::define Base definitionnamespace -instance ::words
+            oo::objdefine [Base new] hello
+        } hi
+        error {oo::define Base definitionnamespace -x ::words} {bad kind "-x": must be -class or -instance} {TCL LOOKUP INDEX kind -x}
+        error {oo::define Base definitionnamespace ::nowhere} {namespace "::nowhere" not found} {TCL LOOKUP NAMESPACE ::nowhere}
+        error {oo::define oo::object definitionnamespace ::words} {may not modify the definition namespace of the root classes} {TCL OO MONKEY_BUSINESS}
+    }
+
 }
