@@ -228,6 +228,7 @@ test {
     _ = @import("screen/tests.zig");
     _ = @import("screen/png.zig");
     _ = @import("screen/x11.zig");
+    _ = @import("screen/win.zig");
     _ = @import("tls_package_tests.zig");
     _ = @import("websocket_package_tests.zig");
     _ = @import("fsroot_ro_tests.zig");

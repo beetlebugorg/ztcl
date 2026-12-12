@@ -24,13 +24,16 @@ The command is not a package: it exists when the embedder turns on the capabilit
 |---|---|---|---|
 | Linux, Wayland | The Screenshot portal (`org.freedesktop.portal.Screenshot`) | The dialog of the portal | Done |
 | Linux, X11 | GetImage of the X11 protocol on the socket of `$DISPLAY`, and the monitors of RandR 1.5, with no library | None | Done |
-| Windows | Windows.Graphics.Capture, with DXGI Desktop Duplication and `BitBlt` as fallbacks | None for the desktop; the picker of Windows with `-interactive` | Planned |
+| Windows | GDI: `BitBlt` of the desktop or of a display, and `PrintWindow` of a window, with the monitors of `EnumDisplayMonitors` | None | Done, with no `-interactive` |
+| Windows, `-interactive` | Windows.Graphics.Capture and its picker | The picker of Windows | Planned |
 | Web | `getDisplayMedia`, one frame | The picker of the browser | Planned |
 | macOS | ScreenCaptureKit, with `CGWindowListCreateImage` as the fallback | Screen Recording in System Settings | Planned |
 | Android | MediaProjection | The dialog of MediaProjection | Planned |
 | iOS | Only the screen of the app itself: iOS has no capture of the system | None | Planned |
 
 A platform with no backend gives the error `ZTCL SCREEN UNSUPPORTED`.
+
+On Windows, `-window` takes the HWND of a window as a count, `-display` the name of a display such as `\\.\DISPLAY1`, and each size is in pixels of the device: the thread is DPI aware during the call. `displays` gives the `scale` of each display from its DPI.
 
 On Linux, `capture` uses the portal on Wayland (`$WAYLAND_DISPLAY`), with `-interactive`, and when `$DISPLAY` is not set. Otherwise it speaks X11. A desktop with no portal falls back to X11. The portal takes the whole desktop, so `-display` and `-window` need X11; on Wayland, a window of Xwayland is the only kind of window that X11 sees. `displays` reads RandR of `$DISPLAY`, which Xwayland also gives.
 

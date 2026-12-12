@@ -11,7 +11,7 @@ command ztcl::screen {
     description {
         `capture` takes one picture and gives the path of a PNG file, or the bytes of the PNG with `-data`. `displays` gives the displays of the desktop. The command exists only with the capability `screen` (`--allow screen`). The system can ask the user first: the capability is the first gate, and the consent of the system is the second.
 
-        On Linux, the picture comes from the Screenshot portal on Wayland and with `-interactive`, and from the X11 server of `$DISPLAY` otherwise. A desktop with no portal falls back to X11. The other platforms give `ZTCL SCREEN UNSUPPORTED` until their backends land (ztcl#2378); the page of the module has the table of the platforms.
+        On Linux, the picture comes from the Screenshot portal on Wayland and with `-interactive`, and from the X11 server of `$DISPLAY` otherwise. A desktop with no portal falls back to X11. On Windows, it comes from GDI, with no `-interactive`. The other platforms give `ZTCL SCREEN UNSUPPORTED` until their backends land (ztcl#2378); the page of the module has the table of the platforms.
 
         Each failure has a code of the list `ZTCL SCREEN`: `DENIED` when the system or the user refuses, `CANCELED` when the user closes the picker, `UNSUPPORTED` when the platform cannot do it, `TIMEOUT` after `-timeout`, `NOWINDOW` for a window that is not there or not shown, and `NODISPLAY` for an id that `displays` does not give.
 

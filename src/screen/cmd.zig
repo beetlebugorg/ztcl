@@ -33,11 +33,13 @@ const fsroot = @import("../fsroot.zig");
 const sys = @import("../sys.zig");
 const png = @import("png.zig");
 const x11 = @import("x11.zig");
+const win = @import("win.zig");
 const Interp = interp.Interp;
 const Value = value.Value;
 const Error = interp.Error;
 
 const on_linux = builtin.os.tag == .linux;
+const on_windows = builtin.os.tag == .windows;
 const lin = @import("../linux.zig");
 
 pub const default_timeout = 5000;
@@ -134,6 +136,7 @@ fn unsupported(it: *Interp, comptime what: []const u8) Error {
 fn capture(it: *Interp, args: []const Value) Error!Value {
     const o = try parse(it, args);
     const timeout: u32 = o.timeout orelse if (o.interactive) interactive_timeout else default_timeout;
+    if (comptime on_windows) return finish(it, o, try winCapture(it, o));
     if (comptime !on_linux) return unsupported(it, "ztcl::screen capture has no backend on this platform yet");
     const a = it.alloc();
     const wayland = env(it, "WAYLAND_DISPLAY") != null;
@@ -226,7 +229,7 @@ fn x11Open(it: *Interp, display: []const u8, timeout: u32) Error!x11.Conn {
     errdefer c.close(a);
     var cookie: ?[]const u8 = null;
     const auth_path = env(it, "XAUTHORITY") orelse if (env(it, "HOME")) |h| try std.fmt.allocPrint(a, "{s}/.Xauthority", .{h}) else null;
-    if (auth_path) |p| if (readHostOpt(a, p)) |data| {
+    if (auth_path) |p| if (try readHostOpt(it, p)) |data| {
         var uts: std.os.linux.utsname = undefined;
         _ = std.os.linux.uname(&uts);
         const host = std.mem.sliceTo(&uts.nodename, 0);
@@ -271,6 +274,12 @@ fn displays(it: *Interp, args: []const Value) Error!Value {
         if (args.len != 2) return it.wrongArgs(displays_usage);
         timeout = try timeoutOf(it, args[1]);
     }
+    if (comptime on_windows) {
+        const list = win.monitors(it.alloc()) catch |e| return winError(it, e);
+        var out: std.ArrayList(Value) = .empty;
+        for (list) |m| try out.append(it.alloc(), try displayDict(it, m.name, m.x, m.y, m.width, m.height, m.scale, m.primary));
+        return value.newList(it.alloc(), out.items);
+    }
     if (comptime !on_linux) return unsupported(it, "ztcl::screen displays has no backend on this platform yet");
     const display = env(it, "DISPLAY") orelse return unsupported(it, "ztcl::screen displays needs an X11 display (on Wayland, Xwayland)");
     const a = it.alloc();
@@ -278,39 +287,66 @@ fn displays(it: *Interp, args: []const Value) Error!Value {
     defer c.close(a);
     const list = x11.monitors(&c, a) catch |e| return x11Error(it, e, timeout);
     var out: std.ArrayList(Value) = .empty;
-    for (list) |m| {
-        const d = [_]Value{
-            .{ .str = "id" },      .{ .str = m.name },
-            .{ .str = "x" },       .{ .int = m.x },
-            .{ .str = "y" },       .{ .int = m.y },
-            .{ .str = "width" },   .{ .int = m.width },
-            .{ .str = "height" },  .{ .int = m.height },
-            .{ .str = "scale" },   .{ .int = 1 },
-            .{ .str = "primary" }, .{ .int = @intFromBool(m.primary) },
-        };
-        try out.append(a, try value.newList(a, &d));
-    }
+    for (list) |m| try out.append(a, try displayDict(it, m.name, m.x, m.y, m.width, m.height, 1, m.primary));
     return value.newList(a, out.items);
+}
+
+/// The dict of one display of `displays`.
+fn displayDict(it: *Interp, name: []const u8, x: i32, y: i32, w: u32, h: u32, scale: f64, primary: bool) Error!Value {
+    const d = [_]Value{
+        .{ .str = "id" },      .{ .str = name },
+        .{ .str = "x" },       .{ .int = x },
+        .{ .str = "y" },       .{ .int = y },
+        .{ .str = "width" },   .{ .int = w },
+        .{ .str = "height" },  .{ .int = h },
+        .{ .str = "scale" },   if (scale == 1) Value{ .int = 1 } else Value{ .double = scale },
+        .{ .str = "primary" }, .{ .int = @intFromBool(primary) },
+    };
+    return value.newList(it.alloc(), &d);
+}
+
+fn winError(it: *Interp, e: win.Error) Error {
+    return switch (e) {
+        error.OutOfMemory => error.OutOfMemory,
+        error.NoWindow => fail(it, "NOWINDOW", "no shown window with that id", .{}),
+        error.Failed => fail(it, "DENIED", "Windows refused the picture of the screen", .{}),
+    };
+}
+
+/// A picture on Windows: GDI (`win.zig`).
+fn winCapture(it: *Interp, o: Options) Error!png.Image {
+    if (comptime !on_windows) unreachable;
+    if (o.interactive) return unsupported(it, "-interactive needs Windows.Graphics.Capture, which ztcl::screen does not have yet");
+    const a = it.alloc();
+    if (o.window) |w| return win.capture(a, w, 0, 0, 0, 0) catch |e| winError(it, e);
+    var r = win.desktop();
+    if (o.display) |id| {
+        const list = win.monitors(a) catch |e| return winError(it, e);
+        const m = for (list) |m| {
+            if (std.mem.eql(u8, m.name, id)) break m;
+        } else return fail(it, "NODISPLAY", "no display \"{s}\": ztcl::screen displays gives the ids", .{id});
+        r = .{ .left = m.x, .top = m.y, .right = m.x + @as(i32, @intCast(m.width)), .bottom = m.y + @as(i32, @intCast(m.height)) };
+    }
+    return win.capture(a, null, r.left, r.top, @intCast(@max(r.right - r.left, 0)), @intCast(@max(r.bottom - r.top, 0))) catch |e| winError(it, e);
 }
 
 /// The whole host file `path`, which a system wrote outside the root
 /// folder, or null.
-fn readHostOpt(a: std.mem.Allocator, path: []const u8) ?[]const u8 {
-    if (comptime !on_linux) return null;
-    const L = std.os.linux;
-    const z = a.dupeSentinel(u8, path, 0) catch return null;
-    const r = L.open(z, .{ .ACCMODE = .RDONLY, .CLOEXEC = true }, 0);
-    if (L.errno(r) != .SUCCESS) return null;
-    const fd: i32 = @intCast(r);
-    defer _ = L.close(fd);
+fn readHostOpt(it: *Interp, path: []const u8) Error!?[]const u8 {
+    const a = it.alloc();
+    const fd = switch (try fsroot.openHostPath(it, path, .{}, 0)) {
+        .fd => |x| x,
+        .err => return null,
+    };
+    defer sys.close(fd);
     var data: std.ArrayList(u8) = .empty;
     while (true) {
         if (data.items.len > x11.max_reply) return null;
-        data.ensureUnusedCapacity(a, 65536) catch return null;
-        const room = data.unusedCapacitySlice();
-        const n = L.read(fd, room.ptr, room.len);
-        if (L.errno(n) == .INTR) continue;
-        if (L.errno(n) != .SUCCESS) return null;
+        try data.ensureUnusedCapacity(a, 65536);
+        const n = switch (sys.readFile(fd, data.unusedCapacitySlice())) {
+            .n => |x| x,
+            .err => return null,
+        };
         if (n == 0) break;
         data.items.len += n;
     }
@@ -318,34 +354,33 @@ fn readHostOpt(a: std.mem.Allocator, path: []const u8) ?[]const u8 {
 }
 
 fn readHost(it: *Interp, path: []const u8) Error![]const u8 {
-    return readHostOpt(it.alloc(), path) orelse fail(it, "UNSUPPORTED", "cannot read the picture \"{s}\"", .{path});
+    return (try readHostOpt(it, path)) orelse fail(it, "UNSUPPORTED", "cannot read the picture \"{s}\"", .{path});
 }
 
 /// Writes `bytes` to a new file of the temp folder of the host and gives
 /// its path.
 fn writeTemp(it: *Interp, bytes: []const u8) Error![]const u8 {
-    if (comptime !on_linux) unreachable;
-    const L = std.os.linux;
     const a = it.alloc();
-    const dir = env(it, "TMPDIR") orelse "/tmp";
+    const is_win = builtin.os.tag == .windows;
+    const dir = env(it, "TMPDIR") orelse env(it, "TEMP") orelse env(it, "TMP") orelse if (is_win) "C:\\Windows\\Temp" else "/tmp";
+    const sep = if (is_win) "\\" else "/";
+    // The name has a mark of this interpreter and a count; a name that
+    // is there already gets the next count.
+    const mark: u32 = @truncate(std.hash.Wyhash.hash(0, std.mem.asBytes(&@intFromPtr(it))));
     var tries: usize = 0;
     while (tries < 100) : (tries += 1) {
-        const path = try std.fmt.allocPrint(a, "{s}/ztcl-screen-{d}-{d}.png", .{ std.mem.trimEnd(u8, dir, "/"), L.getpid(), file_count.fetchAdd(1, .monotonic) });
-        const z = try a.dupeSentinel(u8, path, 0);
-        const r = L.open(z, .{ .ACCMODE = .WRONLY, .CREAT = true, .EXCL = true, .CLOEXEC = true }, 0o600);
-        switch (L.errno(r)) {
-            .SUCCESS => {},
-            .EXIST => continue,
-            else => return fail(it, "UNSUPPORTED", "cannot write a file in the temp folder \"{s}\"", .{dir}),
-        }
-        const fd: i32 = @intCast(r);
-        defer _ = L.close(fd);
+        const path = try std.fmt.allocPrint(a, "{s}{s}ztcl-screen-{x:0>8}-{d}.png", .{ std.mem.trimEnd(u8, dir, "/\\"), sep, mark, file_count.fetchAdd(1, .monotonic) });
+        const fd = switch (try fsroot.openHostPath(it, path, .{ .access = .write, .create = true, .exclusive = true }, 0o600)) {
+            .fd => |x| x,
+            .err => |e| if (e == .EXIST) continue else return fail(it, "UNSUPPORTED", "cannot write a file in the temp folder \"{s}\"", .{dir}),
+        };
+        defer sys.close(fd);
         var at: usize = 0;
         while (at < bytes.len) {
-            const n = L.write(fd, bytes[at..].ptr, bytes.len - at);
-            if (L.errno(n) == .INTR) continue;
-            if (L.errno(n) != .SUCCESS) return fail(it, "UNSUPPORTED", "cannot write the file \"{s}\"", .{path});
-            at += n;
+            switch (sys.writeFile(fd, bytes[at..])) {
+                .n => |w| at += w,
+                .err => return fail(it, "UNSUPPORTED", "cannot write the file \"{s}\"", .{path}),
+            }
         }
         return path;
     }
