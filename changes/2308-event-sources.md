@@ -1,0 +1,1 @@
+- **`Tcl_CreateEventSource`, `Tcl_DeleteEventSource`, and `Tcl_SetMaxBlockTime`** work for C packages: the timers, file handlers, and event sources of a thread move to `src/event.zig`, where the notifier of libztcl and the loop of ztk share them (#2308).
