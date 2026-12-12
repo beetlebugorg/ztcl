@@ -452,6 +452,12 @@ proc dev::land::checkMain {from o} {
         dropTree $wt
     }
     set red [file join $dir red]
+    if {$code != 0 && ![llength [dict keys [dict filter [states $lines] value fail]]]} {
+        # No check failed: the run itself failed, such as a main with no
+        # option -land yet. Main is not red, and not green either.
+        puts "land: the check of main [string range $main 0 9] did not run: [lindex $lines end]"
+        return
+    }
     if {$code == 0} {
         dev::write [file join $dir green] $main
         file delete $red
