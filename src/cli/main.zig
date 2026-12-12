@@ -283,6 +283,16 @@ test tclshLevel {
     try std.testing.expect(tclshLevel("ztcl") == null);
     try std.testing.expect(tclshLevel("tclsh8.5") == null);
 }
+test addLibraryPath {
+    var it: tcl.Interp = undefined;
+    try it.init(std.testing.allocator);
+    defer it.deinit();
+    try it.setVar("::auto_path", .{ .str = "/old /lib/tcl" });
+    try addLibraryPath(&it, "/lib/tcl/tcl9.1");
+    try addLibraryPath(&it, "/lib/tcl/tcl9.1");
+    try std.testing.expectEqualStrings("/old /lib/tcl /lib/tcl/tcl9.1", try it.str(try it.getVarPlain("::auto_path")));
+}
+
 var host_io: Io = undefined;
 const chan_ok = tcl.sys.supported;
 const exec_ok = tcl.proc.supported;
