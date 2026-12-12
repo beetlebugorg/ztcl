@@ -777,109 +777,7 @@ pub fn cmdNamespace(it: *Interp, argv: []const Value, cmd: ?*Cmd) Error!Value {
         }
         return value.wrapList(a, out.items);
     }
-    if (eql(sub, "delete")) {
-        // Each name is checked before any namespace goes, as in Tcl.
-        for (args) |v| {
-            const text = try it.str(v);
-            const space = try resolve(it, text);
-            if (space.len > 0 and !it.namespaces.contains(space)) return it.failCode(try std.fmt.allocPrint(a, "TCL LOOKUP NAMESPACE {s}", .{text}), "unknown namespace \"{s}\" in namespace delete command", .{text});
-        }
-        for (args) |v| {
-            const space = try resolve(it, try it.str(v));
-            // An earlier name deleted this one as a child.
-            if (space.len > 0 and !it.namespaces.contains(space)) continue;
-            // The global namespace loses each command, child, and
-            // variable, as TclTeardownNamespace of Tcl; it stays itself.
-            const prefix = if (space.len == 0) "" else try std.fmt.allocPrint(a, "{s}::", .{space});
-            // Each part below is a scan of a whole table.
-            try cmds.chargeEntries(it, it.namespaces.count() +| it.commands.count() +| it.global.vars.items.len);
-            // The objects of the namespace end first.
-            if (comptime @import("features.zig").on("oo")) try @import("oo.zig").namespaceGone(it, space, prefix);
-            // The namespace, its children, its commands, and its variables.
-            var drop: std.ArrayList(usize) = .empty;
-            for (it.namespaces.keys(), 0..) |k, i| {
-                if (k.len > 0 and (eql(k, space) or std.mem.startsWith(u8, k, prefix))) try drop.append(a, i);
-            }
-            it.ns_deletes += 1;
-            for (drop.items) |i| try it.ns_gone.put(a, try a.dupe(u8, it.namespaces.keys()[i]), it.ns_deletes);
-            // The exports, the path, and the unknown handler of each
-            // namespace go with it.
-            for (drop.items) |i| {
-                const k = it.namespaces.keys()[i];
-                _ = it.exports.remove(k);
-                _ = it.ns_paths.remove(k);
-                _ = it.ns_unknown.remove(k);
-            }
-            try it.namespaces.orderedRemoveAtMany(a, drop.items);
-            // A path of another namespace drops a namespace that is gone,
-            // as TclTeardownNamespace of Tcl.
-            var paths = it.ns_paths.valueIterator();
-            while (paths.next()) |path| {
-                var keep: std.ArrayList([]const u8) = .empty;
-                for (path.*) |p| if (p.len == 0 or it.namespaces.contains(p)) try keep.append(a, p);
-                if (keep.items.len != path.len) path.* = keep.items;
-            }
-            // The unset traces of the variables of the namespace run after
-            // the namespace is gone from the table and before the variables
-            // and the commands go, as in tclsh 8.6, which runs them with
-            // the full name of the variable. An error of a trace is
-            // dropped. A trace can add variables, so the names come first.
-            {
-                var traced: std.ArrayList([]const u8) = .empty;
-                for (it.global.vars.items) |e| {
-                    if (!std.mem.startsWith(u8, e.name, prefix)) continue;
-                    if (space.len == 0 and (eql(e.name, "errorInfo") or eql(e.name, "errorCode"))) continue;
-                    if (e.cell.v == .traced) try traced.append(a, e.name);
-                }
-                for (traced.items) |name| {
-                    const at = it.global.find(a, name) orelse continue;
-                    const cell = it.global.vars.items[at].cell;
-                    if (cell.v != .traced) continue;
-                    const full = try std.fmt.allocPrint(a, "::{s}", .{name});
-                    _ = trace.unset(it, cell, full, null) catch |e| if (e == error.OutOfMemory or it.uncatchable()) return e;
-                }
-            }
-            var gone: std.ArrayList([]const u8) = .empty;
-            var iter = it.commands.iterator();
-            while (iter.next()) |e| {
-                const k = e.key_ptr.*;
-                const c = e.value_ptr.*;
-                // An ensemble of the namespace goes with it, wherever its
-                // command is, as in Tcl.
-                const ens = c.impl == .native and c.impl.native == &ensembleCall and blk: {
-                    const en: *Ensemble = @ptrCast(@alignCast(c.ctx.?));
-                    break :blk eql(en.ns, space) or std.mem.startsWith(u8, en.ns, prefix);
-                };
-                if (ens or std.mem.startsWith(u8, k, prefix)) try gone.append(a, k);
-            }
-            for (gone.items) |k| {
-                // As in Tcl, the delete traces run while the command is still
-                // there (Tcl_DeleteCommandFromToken), so a trace can call it.
-                const live = it.commands.get(k) orelse continue;
-                trace.commandEvent(it, live, k, "", 2) catch |e| if (e == error.OutOfMemory or it.uncatchable()) return e;
-                const c = it.commands.fetchRemove(k) orelse continue;
-                try builtinens.replaced(it, c.value);
-                // As in Tcl, the delete proc runs.
-                if (c.value.on_delete) |f| f(it, c.value);
-                // The imports of the key in other namespaces go too.
-                try dropImportsOf(it, k);
-            }
-            // The entries of the variables go from the global frame, so
-            // the table does not grow with each namespace that a script
-            // makes and deletes (#1840). A link to a cell keeps the cell,
-            // which stays unset, as a variable of a deleted namespace in
-            // Tcl. A new variable of the same name gets a new cell.
-            // A namespace that runs now, as the namespace of `namespace
-            // eval`, keeps its variables until the script leaves it, as
-            // the activation count of Tcl (`setNs`).
-            if (space.len > 0 and (eql(it.ns, space) or std.mem.startsWith(u8, it.ns, prefix)))
-                try it.ns_dying.append(it.alloc(), try it.alloc().dupe(u8, space))
-            else
-                dropVars(it, space);
-            it.epoch += 1;
-        }
-        return Value.empty;
-    }
+    if (eql(sub, "delete")) return deleteSpaces(it, args);
     if (eql(sub, "which")) {
         var kind_var = false;
         var i: usize = 0;
@@ -914,137 +812,9 @@ pub fn cmdNamespace(it: *Interp, argv: []const Value, cmd: ?*Cmd) Error!Value {
         const key = it.commandKey(text) orelse return it.failCode(try it.str(try value.newList(a, &.{ .{ .str = "TCL" }, .{ .str = "LOOKUP" }, .{ .str = "COMMAND" }, args[0] })), "invalid command name \"{s}\"", .{text});
         return display(it, it.commands.get(key).?.name);
     }
-    if (eql(sub, "import")) {
-        if (args.len == 0) {
-            var out: std.ArrayList(Value) = .empty;
-            try cmds.chargeEntries(it, it.commands.count());
-            var iter = it.commands.iterator();
-            while (iter.next()) |e| {
-                if (!eql(qualifiers(e.key_ptr.*), it.ns) or eql(e.key_ptr.*, e.value_ptr.*.name)) continue;
-                try out.append(a, .{ .str = tail(e.key_ptr.*) });
-            }
-            return value.wrapList(a, out.items);
-        }
-        var force = false;
-        for (args, 0..) |v, n| {
-            const text = try it.str(v);
-            if (n == 0 and eql(text, "-force")) {
-                force = true;
-                continue;
-            }
-            if (text.len == 0) return it.fail("empty import pattern", .{});
-            const tail_pat = tail(text);
-            if (tail_pat.len == 0) return it.fail("empty import pattern", .{});
-            // The commands of the pattern can come from auto_index, as in
-            // Tcl, which runs `auto_import` first.
-            if (it.findCommand("::auto_import") != null) {
-                const words = [_]Value{ .{ .str = "::auto_import" }, v };
-                _ = try it.callWords(&words);
-            }
-            // `::name` imports from the global namespace.
-            const from = if (std.mem.startsWith(u8, text, "::") and qualifiers(text).len == 0) "" else try resolve(it, qualifiers(text));
-            if (std.mem.indexOf(u8, text, "::") == null or (from.len > 0 and !it.namespaces.contains(from))) {
-                return it.failCode("TCL LOOKUP NAMESPACE", "unknown namespace in import pattern \"{s}\"", .{text});
-            }
-            if (eql(from, it.ns)) return it.fail("import pattern \"{s}\" tries to import from namespace \"{s}\" into itself", .{ text, tail(from) });
-            const prefix = if (from.len == 0) "" else try std.fmt.allocPrint(a, "{s}::", .{from});
-            var found: std.ArrayList([]const u8) = .empty;
-            try cmds.chargeEntries(it, it.commands.count());
-            var iter = it.commands.keyIterator();
-            while (iter.next()) |k| {
-                if (!std.mem.startsWith(u8, k.*, prefix)) continue;
-                const rest = k.*[prefix.len..];
-                if (std.mem.indexOf(u8, rest, "::") != null) continue;
-                if (!try exported(it, from, rest)) continue;
-                if (try cmds.globSteps(it, tail_pat, rest, false)) try found.append(a, k.*);
-            }
-            for (found.items) |k| {
-                const target = it.commands.get(k).?;
-                const name = try it.qualify(k[prefix.len..]);
-                if (eql(name, k)) continue;
-                if (it.commands.get(name)) |old| {
-                    if (old == target) {
-                        // A loop exists when a link of the chain is the command
-                        // at the destination (tclNamesp.c, DoImport).
-                        var cur = k;
-                        var hops: usize = 0;
-                        while (it.import_from.get(cur)) |src| : (hops += 1) {
-                            if (hops > it.commands.count()) break;
-                            try cmds.chargeEntries(it, 1);
-                            if (eql(src, name)) {
-                                return it.fail("import pattern \"{s}\" would create a loop containing command \"::{s}\"", .{ text, name });
-                            }
-                            cur = src;
-                        }
-                        continue;
-                    }
-                    if (eql(old.name, target.name)) continue;
-                    if (eql(old.name, name) and eql(qualifiers(target.name), it.ns)) {
-                        return it.fail("import pattern \"{s}\" would create a loop containing command \"::{s}\"", .{ text, name });
-                    }
-                    if (!force) return it.fail("can't import command \"{s}\": already exists", .{k[prefix.len..]});
-                }
-                if (eql(qualifiers(target.name), it.ns)) {
-                    return it.fail("import pattern \"{s}\" would create a loop containing command \"::{s}\"", .{ text, name });
-                }
-                target.imported = true;
-                try builtinens.defining(it, name);
-                try it.commands.put(a, name, target);
-                try it.import_from.put(a, name, k);
-            }
-            it.epoch += 1;
-        }
-        return Value.empty;
-    }
-    if (eql(sub, "forget")) {
-        for (args) |v| {
-            const text = try it.str(v);
-            const has_ns = std.mem.indexOf(u8, text, "::") != null;
-            const from = if (has_ns) try resolve(it, qualifiers(text)) else "";
-            if (has_ns and from.len > 0 and !it.namespaces.contains(from)) {
-                return it.failCode("TCL LOOKUP NAMESPACE", "unknown namespace in namespace forget pattern \"{s}\"", .{text});
-            }
-            const pat = tail(text);
-            var gone: std.ArrayList([]const u8) = .empty;
-            try cmds.chargeEntries(it, it.commands.count());
-            var iter = it.commands.iterator();
-            while (iter.next()) |e| {
-                const key = e.key_ptr.*;
-                if (!eql(qualifiers(key), it.ns) or eql(key, e.value_ptr.*.name)) continue;
-                // The namespace of the import or of the origin: an import
-                // of an import goes with a pattern of the middle namespace.
-                if (has_ns and !eql(qualifiers(e.value_ptr.*.name), from)) {
-                    const src = it.import_from.get(key) orelse continue;
-                    if (!eql(qualifiers(src), from)) continue;
-                }
-                // Tcl_ForgetImport (tclNamesp.c): match the name of the origin
-                // when it is in the pattern namespace, else the first link.
-                const org = e.value_ptr.*.name;
-                const mname = if (has_ns and !eql(qualifiers(org), from))
-                    tail(it.import_from.get(key) orelse key)
-                else if (has_ns) tail(org) else tail(key);
-                if (try cmds.globSteps(it, pat, mname, false)) try gone.append(a, key);
-            }
-            for (gone.items) |k| {
-                _ = it.commands.remove(k);
-                try dropImportsOf(it, k);
-            }
-            it.epoch += 1;
-        }
-        return Value.empty;
-    }
-    if (eql(sub, "unknown")) {
-        if (args.len > 1) return it.wrongArgs("namespace unknown ?script?");
-        if (args.len == 0) {
-            if (it.ns_unknown.get(it.ns)) |h| return h;
-            if (it.ns.len == 0) return .{ .str = "::unknown" };
-            return Value.empty;
-        }
-        if ((try it.list(args[0])).len == 0) {
-            _ = it.ns_unknown.remove(it.ns);
-        } else try it.ns_unknown.put(a, it.ns, args[0]);
-        return args[0];
-    }
+    if (eql(sub, "import")) return importHere(it, args);
+    if (eql(sub, "forget")) return forgetHere(it, args);
+    if (eql(sub, "unknown")) return unknownHere(it, args);
     if (eql(sub, "upvar")) {
         if (args.len < 1 or args.len % 2 != 1) return it.wrongArgs("namespace upvar ns ?otherVar myVar ...?");
         const space = try resolve(it, try it.str(args[0]));
@@ -1058,34 +828,365 @@ pub fn cmdNamespace(it: *Interp, argv: []const Value, cmd: ?*Cmd) Error!Value {
         }
         return Value.empty;
     }
-    if (eql(sub, "export")) {
-        const gop = try it.exports.getOrPut(a, it.ns);
-        if (!gop.found_existing) gop.value_ptr.* = .empty;
-        if (args.len == 0) {
-            var out: std.ArrayList(Value) = .empty;
-            for (gop.value_ptr.items) |p| try out.append(a, .{ .str = p });
-            return value.wrapList(a, out.items);
-        }
-        for (args, 0..) |v, n| {
-            const pat = try it.str(v);
-            if (n == 0 and eql(pat, "-clear")) {
-                gop.value_ptr.* = .empty;
-                continue;
-            }
-            if (std.mem.indexOf(u8, pat, "::") != null) {
-                return it.fail("invalid export pattern \"{s}\": pattern can't specify a namespace", .{pat});
-            }
-            var seen = false;
-            for (gop.value_ptr.items) |old| {
-                if (eql(old, pat)) seen = true;
-            }
-            if (!seen) try gop.value_ptr.append(a, pat);
-        }
-        return Value.empty;
-    }
+    if (eql(sub, "export")) return exportHere(it, args);
     if (eql(sub, "ensemble")) return ensemble(it, args);
     if (eql(sub, "path")) return nsPath(it, args);
     return it.failCode("TCL LOOKUP INDEX subcommand", "unknown or ambiguous subcommand \"{s}\": must be children, code, current, delete, ensemble, eval, exists, export, forget, import, inscope, origin, parent, path, qualifiers, tail, unknown, upvar, or which", .{word});
+}
+
+/// `namespace delete ?name ...?`.
+pub fn deleteSpaces(it: *Interp, args: []const Value) Error!Value {
+    const a = it.alloc();
+    // Each name is checked before any namespace goes, as in Tcl.
+    for (args) |v| {
+        const text = try it.str(v);
+        const space = try resolve(it, text);
+        if (space.len > 0 and !it.namespaces.contains(space)) return it.failCode(try std.fmt.allocPrint(a, "TCL LOOKUP NAMESPACE {s}", .{text}), "unknown namespace \"{s}\" in namespace delete command", .{text});
+    }
+    for (args) |v| {
+        const space = try resolve(it, try it.str(v));
+        // An earlier name deleted this one as a child.
+        if (space.len > 0 and !it.namespaces.contains(space)) continue;
+        // The global namespace loses each command, child, and
+        // variable, as TclTeardownNamespace of Tcl; it stays itself.
+        const prefix = if (space.len == 0) "" else try std.fmt.allocPrint(a, "{s}::", .{space});
+        // Each part below is a scan of a whole table.
+        try cmds.chargeEntries(it, it.namespaces.count() +| it.commands.count() +| it.global.vars.items.len);
+        // The objects of the namespace end first.
+        if (comptime @import("features.zig").on("oo")) try @import("oo.zig").namespaceGone(it, space, prefix);
+        // The namespace, its children, its commands, and its variables.
+        var drop: std.ArrayList(usize) = .empty;
+        for (it.namespaces.keys(), 0..) |k, i| {
+            if (k.len > 0 and (eql(k, space) or std.mem.startsWith(u8, k, prefix))) try drop.append(a, i);
+        }
+        it.ns_deletes += 1;
+        for (drop.items) |i| try it.ns_gone.put(a, try a.dupe(u8, it.namespaces.keys()[i]), it.ns_deletes);
+        // The exports, the path, and the unknown handler of each
+        // namespace go with it.
+        for (drop.items) |i| {
+            const k = it.namespaces.keys()[i];
+            _ = it.exports.remove(k);
+            _ = it.ns_paths.remove(k);
+            _ = it.ns_unknown.remove(k);
+        }
+        try it.namespaces.orderedRemoveAtMany(a, drop.items);
+        // A path of another namespace drops a namespace that is gone,
+        // as TclTeardownNamespace of Tcl.
+        var paths = it.ns_paths.valueIterator();
+        while (paths.next()) |path| {
+            var keep: std.ArrayList([]const u8) = .empty;
+            for (path.*) |p| if (p.len == 0 or it.namespaces.contains(p)) try keep.append(a, p);
+            if (keep.items.len != path.len) path.* = keep.items;
+        }
+        // The unset traces of the variables of the namespace run after
+        // the namespace is gone from the table and before the variables
+        // and the commands go, as in tclsh 8.6, which runs them with
+        // the full name of the variable. An error of a trace is
+        // dropped. A trace can add variables, so the names come first.
+        {
+            var traced: std.ArrayList([]const u8) = .empty;
+            for (it.global.vars.items) |e| {
+                if (!std.mem.startsWith(u8, e.name, prefix)) continue;
+                if (space.len == 0 and (eql(e.name, "errorInfo") or eql(e.name, "errorCode"))) continue;
+                if (e.cell.v == .traced) try traced.append(a, e.name);
+            }
+            for (traced.items) |name| {
+                const at = it.global.find(a, name) orelse continue;
+                const cell = it.global.vars.items[at].cell;
+                if (cell.v != .traced) continue;
+                const full = try std.fmt.allocPrint(a, "::{s}", .{name});
+                _ = trace.unset(it, cell, full, null) catch |e| if (e == error.OutOfMemory or it.uncatchable()) return e;
+            }
+        }
+        var gone: std.ArrayList([]const u8) = .empty;
+        var iter = it.commands.iterator();
+        while (iter.next()) |e| {
+            const k = e.key_ptr.*;
+            const c = e.value_ptr.*;
+            // An ensemble of the namespace goes with it, wherever its
+            // command is, as in Tcl.
+            const ens = c.impl == .native and c.impl.native == &ensembleCall and blk: {
+                const en: *Ensemble = @ptrCast(@alignCast(c.ctx.?));
+                break :blk eql(en.ns, space) or std.mem.startsWith(u8, en.ns, prefix);
+            };
+            if (ens or std.mem.startsWith(u8, k, prefix)) try gone.append(a, k);
+        }
+        for (gone.items) |k| {
+            // As in Tcl, the delete traces run while the command is still
+            // there (Tcl_DeleteCommandFromToken), so a trace can call it.
+            const live = it.commands.get(k) orelse continue;
+            trace.commandEvent(it, live, k, "", 2) catch |e| if (e == error.OutOfMemory or it.uncatchable()) return e;
+            const c = it.commands.fetchRemove(k) orelse continue;
+            try builtinens.replaced(it, c.value);
+            // As in Tcl, the delete proc runs.
+            if (c.value.on_delete) |f| f(it, c.value);
+            // The imports of the key in other namespaces go too.
+            try dropImportsOf(it, k);
+        }
+        // The entries of the variables go from the global frame, so
+        // the table does not grow with each namespace that a script
+        // makes and deletes (#1840). A link to a cell keeps the cell,
+        // which stays unset, as a variable of a deleted namespace in
+        // Tcl. A new variable of the same name gets a new cell.
+        // A namespace that runs now, as the namespace of `namespace
+        // eval`, keeps its variables until the script leaves it, as
+        // the activation count of Tcl (`setNs`).
+        if (space.len > 0 and (eql(it.ns, space) or std.mem.startsWith(u8, it.ns, prefix)))
+            try it.ns_dying.append(it.alloc(), try it.alloc().dupe(u8, space))
+        else
+            dropVars(it, space);
+        it.epoch += 1;
+    }
+    return Value.empty;
+}
+
+/// `namespace import ?-force? ?pattern ...?` in the current namespace.
+fn importHere(it: *Interp, args: []const Value) Error!Value {
+    const a = it.alloc();
+    if (args.len == 0) {
+        var out: std.ArrayList(Value) = .empty;
+        try cmds.chargeEntries(it, it.commands.count());
+        var iter = it.commands.iterator();
+        while (iter.next()) |e| {
+            if (!eql(qualifiers(e.key_ptr.*), it.ns) or eql(e.key_ptr.*, e.value_ptr.*.name)) continue;
+            try out.append(a, .{ .str = tail(e.key_ptr.*) });
+        }
+        return value.wrapList(a, out.items);
+    }
+    var force = false;
+    for (args, 0..) |v, n| {
+        const text = try it.str(v);
+        if (n == 0 and eql(text, "-force")) {
+            force = true;
+            continue;
+        }
+        if (text.len == 0) return it.fail("empty import pattern", .{});
+        const tail_pat = tail(text);
+        if (tail_pat.len == 0) return it.fail("empty import pattern", .{});
+        // The commands of the pattern can come from auto_index, as in
+        // Tcl, which runs `auto_import` first.
+        if (it.findCommand("::auto_import") != null) {
+            const words = [_]Value{ .{ .str = "::auto_import" }, v };
+            _ = try it.callWords(&words);
+        }
+        // `::name` imports from the global namespace.
+        const from = if (std.mem.startsWith(u8, text, "::") and qualifiers(text).len == 0) "" else try resolve(it, qualifiers(text));
+        if (std.mem.indexOf(u8, text, "::") == null or (from.len > 0 and !it.namespaces.contains(from))) {
+            return it.failCode("TCL LOOKUP NAMESPACE", "unknown namespace in import pattern \"{s}\"", .{text});
+        }
+        if (eql(from, it.ns)) return it.fail("import pattern \"{s}\" tries to import from namespace \"{s}\" into itself", .{ text, tail(from) });
+        const prefix = if (from.len == 0) "" else try std.fmt.allocPrint(a, "{s}::", .{from});
+        var found: std.ArrayList([]const u8) = .empty;
+        try cmds.chargeEntries(it, it.commands.count());
+        var iter = it.commands.keyIterator();
+        while (iter.next()) |k| {
+            if (!std.mem.startsWith(u8, k.*, prefix)) continue;
+            const rest = k.*[prefix.len..];
+            if (std.mem.indexOf(u8, rest, "::") != null) continue;
+            if (!try exported(it, from, rest)) continue;
+            if (try cmds.globSteps(it, tail_pat, rest, false)) try found.append(a, k.*);
+        }
+        for (found.items) |k| {
+            const target = it.commands.get(k).?;
+            const name = try it.qualify(k[prefix.len..]);
+            if (eql(name, k)) continue;
+            if (it.commands.get(name)) |old| {
+                if (old == target) {
+                    // A loop exists when a link of the chain is the command
+                    // at the destination (tclNamesp.c, DoImport).
+                    var cur = k;
+                    var hops: usize = 0;
+                    while (it.import_from.get(cur)) |src| : (hops += 1) {
+                        if (hops > it.commands.count()) break;
+                        try cmds.chargeEntries(it, 1);
+                        if (eql(src, name)) {
+                            return it.fail("import pattern \"{s}\" would create a loop containing command \"::{s}\"", .{ text, name });
+                        }
+                        cur = src;
+                    }
+                    continue;
+                }
+                if (eql(old.name, target.name)) continue;
+                if (eql(old.name, name) and eql(qualifiers(target.name), it.ns)) {
+                    return it.fail("import pattern \"{s}\" would create a loop containing command \"::{s}\"", .{ text, name });
+                }
+                if (!force) return it.fail("can't import command \"{s}\": already exists", .{k[prefix.len..]});
+            }
+            if (eql(qualifiers(target.name), it.ns)) {
+                return it.fail("import pattern \"{s}\" would create a loop containing command \"::{s}\"", .{ text, name });
+            }
+            target.imported = true;
+            try builtinens.defining(it, name);
+            try it.commands.put(a, name, target);
+            try it.import_from.put(a, name, k);
+        }
+        it.epoch += 1;
+    }
+    return Value.empty;
+}
+
+/// `namespace forget ?pattern ...?` in the current namespace.
+fn forgetHere(it: *Interp, args: []const Value) Error!Value {
+    const a = it.alloc();
+    for (args) |v| {
+        const text = try it.str(v);
+        const has_ns = std.mem.indexOf(u8, text, "::") != null;
+        const from = if (has_ns) try resolve(it, qualifiers(text)) else "";
+        if (has_ns and from.len > 0 and !it.namespaces.contains(from)) {
+            return it.failCode("TCL LOOKUP NAMESPACE", "unknown namespace in namespace forget pattern \"{s}\"", .{text});
+        }
+        const pat = tail(text);
+        var gone: std.ArrayList([]const u8) = .empty;
+        try cmds.chargeEntries(it, it.commands.count());
+        var iter = it.commands.iterator();
+        while (iter.next()) |e| {
+            const key = e.key_ptr.*;
+            if (!eql(qualifiers(key), it.ns) or eql(key, e.value_ptr.*.name)) continue;
+            // The namespace of the import or of the origin: an import
+            // of an import goes with a pattern of the middle namespace.
+            if (has_ns and !eql(qualifiers(e.value_ptr.*.name), from)) {
+                const src = it.import_from.get(key) orelse continue;
+                if (!eql(qualifiers(src), from)) continue;
+            }
+            // Tcl_ForgetImport (tclNamesp.c): match the name of the origin
+            // when it is in the pattern namespace, else the first link.
+            const org = e.value_ptr.*.name;
+            const mname = if (has_ns and !eql(qualifiers(org), from))
+                tail(it.import_from.get(key) orelse key)
+            else if (has_ns) tail(org) else tail(key);
+            if (try cmds.globSteps(it, pat, mname, false)) try gone.append(a, key);
+        }
+        for (gone.items) |k| {
+            _ = it.commands.remove(k);
+            try dropImportsOf(it, k);
+        }
+        it.epoch += 1;
+    }
+    return Value.empty;
+}
+
+/// `namespace unknown ?script?` of the current namespace.
+fn unknownHere(it: *Interp, args: []const Value) Error!Value {
+    const a = it.alloc();
+    if (args.len > 1) return it.wrongArgs("namespace unknown ?script?");
+    if (args.len == 0) {
+        if (it.ns_unknown.get(it.ns)) |h| return h;
+        if (it.ns.len == 0) return .{ .str = "::unknown" };
+        return Value.empty;
+    }
+    if ((try it.list(args[0])).len == 0) {
+        _ = it.ns_unknown.remove(it.ns);
+    } else try it.ns_unknown.put(a, it.ns, args[0]);
+    return args[0];
+}
+
+/// `namespace export ?-clear? ?pattern ...?` of the current namespace.
+fn exportHere(it: *Interp, args: []const Value) Error!Value {
+    const a = it.alloc();
+    const gop = try it.exports.getOrPut(a, it.ns);
+    if (!gop.found_existing) gop.value_ptr.* = .empty;
+    if (args.len == 0) {
+        var out: std.ArrayList(Value) = .empty;
+        for (gop.value_ptr.items) |p| try out.append(a, .{ .str = p });
+        return value.wrapList(a, out.items);
+    }
+    for (args, 0..) |v, n| {
+        const pat = try it.str(v);
+        if (n == 0 and eql(pat, "-clear")) {
+            gop.value_ptr.* = .empty;
+            continue;
+        }
+        if (std.mem.indexOf(u8, pat, "::") != null) {
+            return it.fail("invalid export pattern \"{s}\": pattern can't specify a namespace", .{pat});
+        }
+        var seen = false;
+        for (gop.value_ptr.items) |old| {
+            if (eql(old, pat)) seen = true;
+        }
+        if (!seen) try gop.value_ptr.append(a, pat);
+    }
+    return Value.empty;
+}
+
+// ---- Typed functions for the slots of the Tcl C API ----
+//
+// The slots of `cext/namespaces.zig` call these through the typed call
+// `host.call` (`cext/zside.zig`), with no script. A namespace is its
+// key: the full name with no leading "::", and "" for the global one.
+
+/// Runs `f` with the namespace `space` as the current namespace. It
+/// pushes no frame, as the slot of Tcl that it serves has none.
+fn inSpace(it: *Interp, space: []const u8, comptime f: fn (*Interp, []const Value) Error!Value, args: []const Value) Error!Value {
+    const saved = it.ns;
+    it.setNs(try it.internNs(space));
+    defer it.setNs(saved);
+    return f(it, args);
+}
+
+/// The key of the namespace `name`, read from the namespace `ctx`, or
+/// null when it does not exist. It makes no namespace.
+pub fn findSpace(it: *Interp, name: []const u8, ctx: []const u8) Error!?[]const u8 {
+    const saved = it.ns;
+    if (ctx.len > 0 and !it.namespaces.contains(ctx)) return null;
+    it.setNs(try it.internNs(ctx));
+    defer it.setNs(saved);
+    const space = try resolve(it, name);
+    if (space.len > 0 and !it.namespaces.contains(space)) return null;
+    return try it.internNs(space);
+}
+
+/// Makes the namespace `name`, read from the current namespace, and its
+/// parents. Gives its key.
+pub fn createSpace(it: *Interp, name: []const u8) Error![]const u8 {
+    if (name.len == 0 and it.ns.len > 0) return it.failCode("TCL OPERATION NAMESPACE CREATEGLOBAL", "can't create namespace \"\": only global namespace can have empty name", .{});
+    return it.internNs(try resolve(it, name));
+}
+
+/// The full name of a namespace key, with its leading "::".
+pub fn fullName(it: *Interp, space: []const u8) Error!Value {
+    return display(it, space);
+}
+
+pub fn exportIn(it: *Interp, space: []const u8, args: []const Value) Error!Value {
+    return inSpace(it, space, exportHere, args);
+}
+
+pub fn importIn(it: *Interp, space: []const u8, args: []const Value) Error!Value {
+    return inSpace(it, space, importHere, args);
+}
+
+pub fn forgetIn(it: *Interp, space: []const u8, args: []const Value) Error!Value {
+    return inSpace(it, space, forgetHere, args);
+}
+
+pub fn unknownIn(it: *Interp, space: []const u8, args: []const Value) Error!Value {
+    return inSpace(it, space, unknownHere, args);
+}
+
+/// True when the command `name` is an ensemble.
+pub fn ensembleExists(it: *Interp, name: []const u8) Error!bool {
+    return (try ensembleFor(it, name, false)) != null;
+}
+
+/// Makes the ensemble command `name` of the namespace `space`, as
+/// `namespace ensemble create -command name -prefixes prefixes` in that
+/// namespace. Gives the full name of the command.
+pub fn ensembleCreate(it: *Interp, space: []const u8, name: []const u8, prefixes: bool) Error!Value {
+    const words = [_]Value{ .{ .str = "create" }, .{ .str = "-command" }, .{ .str = name }, .{ .str = "-prefixes" }, .{ .int = @intFromBool(prefixes) } };
+    return inSpace(it, space, ensemble, &words);
+}
+
+/// The value of the option `opt` of the ensemble `name`.
+pub fn ensembleGet(it: *Interp, name: []const u8, opt: []const u8) Error!Value {
+    const e = (try ensembleFor(it, name, false)) orelse return it.fail("command is not an ensemble", .{});
+    return ensembleRead(it, e, opt);
+}
+
+/// Sets the option `opt` of the ensemble `name` to `v`.
+pub fn ensembleSet(it: *Interp, name: []const u8, opt: []const u8, v: Value) Error!void {
+    const e = (try ensembleFor(it, name, true)) orelse return it.fail("command is not an ensemble", .{});
+    try ensembleOption(it, e, opt, v, false);
+    it.epoch += 1;
 }
 
 /// Takes the variables of the namespace `space` and of its children out
@@ -1139,4 +1240,32 @@ pub fn leftDying(it: *Interp, now: []const u8) void {
         // its variables.
         if (!it.namespaces.contains(d)) dropVars(it, d);
     }
+}
+
+test "the typed namespace functions of the C API work with no script" {
+    var it: Interp = undefined;
+    try it.init(std.testing.allocator);
+    defer it.deinit();
+    const a = it.alloc();
+    try std.testing.expectEqual(@as(?[]const u8, null), try findSpace(&it, "n1", ""));
+    try std.testing.expectEqualStrings("n1::n2", try createSpace(&it, "::n1::n2"));
+    try std.testing.expectEqualStrings("n1", (try findSpace(&it, "n1", "")).?);
+    try std.testing.expectEqualStrings("n1::n2", (try findSpace(&it, "n2", "n1")).?);
+    try std.testing.expectEqual(@as(?[]const u8, null), try findSpace(&it, "n2", ""));
+    _ = try it.eval("proc ::n1::p {} {return p}");
+    _ = try exportIn(&it, "n1", &.{.{ .str = "p" }});
+    try std.testing.expectEqualStrings("p", try it.str(try exportIn(&it, "n1", &.{})));
+    _ = try createSpace(&it, "::n3");
+    _ = try importIn(&it, "n3", &.{.{ .str = "::n1::p" }});
+    try std.testing.expectEqualStrings("p", try it.str(try it.eval("::n3::p")));
+    _ = try forgetIn(&it, "n3", &.{.{ .str = "::n1::p" }});
+    try std.testing.expectEqualStrings("0", try it.str(try it.eval("llength [info commands ::n3::p]")));
+    try std.testing.expectEqualStrings("::n1::e", try it.str(try ensembleCreate(&it, "n1", "e", true)));
+    try std.testing.expect(try ensembleExists(&it, "::n1::e"));
+    try std.testing.expect(!try ensembleExists(&it, "::n1::p"));
+    try ensembleSet(&it, "::n1::e", "-map", try value.newList(a, &.{ .{ .str = "go" }, .{ .str = "::n1::p" } }));
+    try std.testing.expectEqualStrings("go ::n1::p", try it.str(try ensembleGet(&it, "::n1::e", "-map")));
+    try std.testing.expectEqualStrings("p", try it.str(try it.eval("::n1::e go")));
+    _ = try deleteSpaces(&it, &.{.{ .str = "::n1" }});
+    try std.testing.expectEqual(@as(?[]const u8, null), try findSpace(&it, "::n1::n2", ""));
 }

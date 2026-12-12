@@ -149,6 +149,34 @@ pub const Op = enum(u32) {
     /// {add id level strict} or {remove id}: an execution hook whose
     /// target is the C command `id` (`trace.addExecTarget`).
     exec_target = 24,
+    /// {name ctx}: the full name of the namespace `name`, read from the
+    /// namespace `ctx` (a full name, or empty for the current one), or
+    /// empty when it does not exist (`ns.findSpace`).
+    ns_find = 25,
+    /// The full name of the current namespace.
+    ns_current = 26,
+    /// {name}: makes the namespace `name` and gives its full name.
+    ns_create = 27,
+    /// {name}: deletes the namespace of the full name `name`.
+    ns_delete = 28,
+    /// {space ?-clear? ?pattern ...?}: `namespace export` in the
+    /// namespace of the full name `space`.
+    ns_export = 29,
+    /// {space ?-force? ?pattern ...?}: `namespace import` in `space`.
+    ns_import = 30,
+    /// {space ?pattern ...?}: `namespace forget` in `space`.
+    ns_forget = 31,
+    /// {space ?handler?}: `namespace unknown` of `space`.
+    ns_unknown = 32,
+    /// {name}: 1 when the command `name` is an ensemble, else 0.
+    ens_exists = 33,
+    /// {space name prefixes}: makes the ensemble command `name` of
+    /// `space`, and gives its full name.
+    ens_create = 34,
+    /// {name option}: the value of an option of the ensemble `name`.
+    ens_get = 35,
+    /// {name option value}: sets an option of the ensemble `name`.
+    ens_set = 36,
     _,
 };
 
@@ -642,7 +670,7 @@ pub fn call(ip: *Interp, o: Op, words: []const *Obj) c_int {
 
 /// `call` with text arguments.
 pub fn callText(ip: *Interp, o: Op, words: []const []const u8) c_int {
-    var objs: [4]*Obj = undefined;
+    var objs: [6]*Obj = undefined;
     for (words, objs[0..words.len]) |w, *x| x.* = Tcl_NewStringObj(w.ptr, @intCast(w.len));
     return call(ip, o, objs[0..words.len]);
 }
