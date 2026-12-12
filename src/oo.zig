@@ -518,7 +518,7 @@ const prelude_script =
     \\    }
     \\    definitionnamespace -class ::oo::configuresupport::configurableclass
     \\}
-    ;
+;
 
 /// The classes that the prelude makes. Until the first use of TclOO each
 /// name is a stub of `rootCmd`, which the prelude removes.
