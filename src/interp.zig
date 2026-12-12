@@ -1269,6 +1269,10 @@ pub const Interp = struct {
     /// it to each program when `exec_host.env` has no environment of its
     /// own (ztcl#1179). Empty: the embedder gives no environment.
     host_env: []const [:0]const u8 = &.{},
+    /// The address of the session bus of `ztcl::linux::dbus`, from the
+    /// embedder. Null: `DBUS_SESSION_BUS_ADDRESS` of `host_env`, else
+    /// `$XDG_RUNTIME_DIR/bus`.
+    dbus_session: ?[]const u8 = null,
     /// True when the environment of `exec` came from `host_env`: the
     /// programs get the array `env` (`programEnv`) while
     /// `exec_host.env` is still `host_env`.
@@ -2172,6 +2176,7 @@ pub const Interp = struct {
         if ((comptime features.on("folder")) and (new & @backingInt(Capability.env) != 0)) try @import("winfolder.zig").register(it);
         if ((comptime features.on("keychain")) and (new & @backingInt(Capability.keychain) != 0)) try @import("mac.zig").registerKeychain(it);
         if ((comptime features.on("defaults")) and (new & @backingInt(Capability.defaults) != 0)) try @import("mac.zig").registerDefaults(it);
+        if ((comptime features.on("linux")) and (new & @backingInt(Capability.linux) != 0)) try @import("linux.zig").register(it);
         if ((comptime features.on("notify")) and (new & @backingInt(Capability.notify) != 0)) try @import("notify.zig").register(it);
         if ((comptime features.on("device")) and (new & @backingInt(Capability.device) != 0)) try @import("device.zig").register(it);
         if ((comptime features.on("tui")) and (new & @backingInt(Capability.tui) != 0)) try @import("tui/cmd.zig").register(it);

@@ -71,18 +71,18 @@ pub const Writer = struct {
     buf: std.ArrayList(u8) = .empty,
     a: std.mem.Allocator,
 
-    fn pad(w: *Writer, n: usize) !void {
+    pub fn pad(w: *Writer, n: usize) !void {
         while (w.buf.items.len % n != 0) try w.buf.append(w.a, 0);
     }
 
-    fn int(w: *Writer, comptime T: type, x: T) !void {
+    pub fn int(w: *Writer, comptime T: type, x: T) !void {
         try w.pad(@sizeOf(T));
         var b: [@sizeOf(T)]u8 = undefined;
         std.mem.writeInt(T, &b, x, .little);
         try w.buf.appendSlice(w.a, &b);
     }
 
-    fn string(w: *Writer, s: []const u8, short: bool) !void {
+    pub fn string(w: *Writer, s: []const u8, short: bool) !void {
         if (short) try w.buf.append(w.a, @intCast(s.len)) else try w.int(u32, @intCast(s.len));
         try w.buf.appendSlice(w.a, s);
         try w.buf.append(w.a, 0);
@@ -186,24 +186,24 @@ pub const Reader = struct {
     data: []const u8,
     pos: usize = 0,
 
-    fn pad(r: *Reader, n: usize) !void {
+    pub fn pad(r: *Reader, n: usize) !void {
         const to = std.mem.alignForward(usize, r.pos, n);
         if (to > r.data.len) return error.Truncated;
         r.pos = to;
     }
 
-    fn bytes(r: *Reader, n: usize) ![]const u8 {
+    pub fn bytes(r: *Reader, n: usize) ![]const u8 {
         if (n > r.data.len - r.pos) return error.Truncated;
         defer r.pos += n;
         return r.data[r.pos..][0..n];
     }
 
-    fn int(r: *Reader, comptime T: type) !T {
+    pub fn int(r: *Reader, comptime T: type) !T {
         try r.pad(@sizeOf(T));
         return std.mem.readInt(T, (try r.bytes(@sizeOf(T)))[0..@sizeOf(T)], .little);
     }
 
-    fn string(r: *Reader, short: bool) ![]const u8 {
+    pub fn string(r: *Reader, short: bool) ![]const u8 {
         const n: usize = if (short) (try r.bytes(1))[0] else try r.int(u32);
         const s = try r.bytes(n);
         if ((try r.bytes(1))[0] != 0) return error.BadString;
@@ -279,6 +279,44 @@ fn readOne(it: *Interp, r: *Reader, sig: []const u8, depth: usize) anyerror!Valu
         },
         else => unreachable,
     };
+}
+
+/// Moves `r` past one value of the complete type at the start of `sig`,
+/// with no Tcl value: the header fields of a type that the reader does
+/// not use.
+pub fn skip(r: *Reader, sig: []const u8) !void {
+    return skipDepth(r, sig, 0);
+}
+
+fn skipDepth(r: *Reader, sig: []const u8, depth: usize) !void {
+    if (depth > 2 * max_depth) return error.TooDeep;
+    const end = typeEnd(sig) orelse return error.BadSignature;
+    const t = sig[0..end];
+    switch (t[0]) {
+        'y' => _ = try r.bytes(1),
+        'n', 'q' => _ = try r.int(u16),
+        'b', 'i', 'u', 'h' => _ = try r.int(u32),
+        'x', 't', 'd' => _ = try r.int(u64),
+        's', 'o' => _ = try r.string(false),
+        'g' => _ = try r.string(true),
+        'v' => {
+            const inner = try r.string(true);
+            if ((typeEnd(inner) orelse 0) != inner.len) return error.BadSignature;
+            try skipDepth(r, inner, depth + 1);
+        },
+        '(', '{' => {
+            try r.pad(8);
+            var i: usize = 1;
+            while (t[i] != ')' and t[i] != '}') : (i += typeEnd(t[i..]).?) try skipDepth(r, t[i..], depth + 1);
+        },
+        'a' => {
+            const len = try r.int(u32);
+            try r.pad(alignOf(t[1]));
+            if (len > r.data.len - r.pos) return error.Truncated;
+            r.pos += len;
+        },
+        else => unreachable,
+    }
 }
 
 const testing = std.testing;
