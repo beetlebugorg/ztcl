@@ -15,6 +15,7 @@ The segmenters and the width of `src/text/` are new code, written from the Unico
 https://www.unicode.org/Public/18.0.0/ucd/. **License:** the Unicode License V3, [licenses/unicode-license.txt](../../licenses/unicode-license.txt).
 
 - `tools/gen/text-gen.tcl` reads `auxiliary/GraphemeBreakProperty.txt`, `auxiliary/WordBreakProperty.txt`, `auxiliary/SentenceBreakProperty.txt`, `DerivedCoreProperties.txt` (Indic_Conjunct_Break and Default_Ignorable_Code_Point), `emoji/emoji-data.txt`, `EastAsianWidth.txt`, and `extracted/DerivedGeneralCategory.txt`, and writes `src/text/tables.zig`.
+- `tools/gen/ucd-norm.tcl` reads `UnicodeData.txt` (the combining classes and the decompositions) and `CompositionExclusions.txt`, and writes `src/ucd_norm.zig`, the data of the normal forms of the command `unicode`. The suite file `unicodeNormalize.test` of Tcl 9.1 checks it against `NormalizationTest.txt`.
 - `src/testdata/unicode/` has copies of `auxiliary/GraphemeBreakTest.txt`, `auxiliary/WordBreakTest.txt`, and `auxiliary/SentenceBreakTest.txt`. `zig build test` runs each line of the three files.
 
 ## ICU

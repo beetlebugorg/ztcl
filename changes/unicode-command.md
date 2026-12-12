@@ -1,0 +1,1 @@
+**The command `unicode` of Tcl 9.1** (#344): in Tcl 9.1, `unicode tonfc`, `tonfd`, `tonfkc`, and `tonfkd` give the normal forms of Unicode of a string, from the Unicode Character Database 18.0.0, as in TIP 726.

@@ -204,6 +204,17 @@ ex: tcl_endOfWord "buy milk" 0 => 3
 ex: tcl_endOfWord "buy milk." 3 => 8
 ex: tcl_endOfWord "buy milk" 3 => -1
 ex: tcl_endOfWord "buy milk" 8 => -1
+== unicode
+syn: unicode SUBCOMMAND ?-profile PROFILE? STRING
+does: Gives a normal form of Unicode of a string.
+ex: expr {[unicode tonfc e\u0301] eq "\u00E9"} => 1
+ex: cps [unicode tonfc e\u0301] => U+00E9
+ex: cps [unicode tonfc \u1100\u1161\u11A8] => U+AC01
+ex: cps [unicode tonfc \uFB01] => U+FB01
+sub: unicode tonfc ?-profile PROFILE? STRING | Gives the form NFC of a string: the canonical composition.
+sub: unicode tonfd ?-profile PROFILE? STRING | Gives the form NFD of a string: the canonical decomposition.
+sub: unicode tonfkc ?-profile PROFILE? STRING | Gives the form NFKC of a string: the compatibility composition.
+sub: unicode tonfkd ?-profile PROFILE? STRING | Gives the form NFKD of a string: the compatibility decomposition.
 == zlib::pkgconfig
 syn: zlib::pkgconfig list
 does: Gives the build keys of the zlib code.

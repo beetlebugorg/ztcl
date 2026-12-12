@@ -23,6 +23,17 @@ zig fmt src/ucd_case.zig
 
 Not run here: it needs `UnicodeData.txt`. `tools/suite/case-check.tcl` checks the result against tclsh.
 
+## ucd-norm.tcl
+
+Writes `src/ucd_norm.zig`, the data of the normal forms of the command `unicode` (`src/unorm.zig`), from `UnicodeData.txt` and `CompositionExclusions.txt` of the Unicode Character Database. The package uucode of `build.zig.zon` has both files in its folder `ucd/`.
+
+```sh
+zig-out/bin/ztcl --allow file,channels tools/gen/ucd-norm.tcl UnicodeData.txt CompositionExclusions.txt 18.0.0 src/ucd_norm.zig
+zig fmt src/ucd_norm.zig
+```
+
+The suite file `unicodeNormalize.test` of Tcl 9.1 checks the result against `NormalizationTest.txt`.
+
 ## text-gen.tcl
 
 Writes `src/text/tables.zig`, the break and width tables of `ztcl::text`, from the files of the Unicode Character Database.

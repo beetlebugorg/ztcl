@@ -266,6 +266,7 @@ test {
     _ = @import("fileattr.zig");
     _ = @import("tcl9.zig");
     _ = @import("ucd.zig");
+    _ = @import("unorm.zig");
     _ = @import("markdown/markdown.zig");
     if (@import("build_options").mod_markdown) _ = @import("markdown/cmd_tests.zig");
     if (@import("build_options").mod_html) _ = @import("html/cmd_tests.zig");

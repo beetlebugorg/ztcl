@@ -143,6 +143,7 @@ fn cmdBuildInfo(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
 const Entry = @import("math9.zig").Entry;
 const commands = [_]Entry{
     .{ .name = "lseq", .f = cmdLseq },
+    .{ .name = "unicode", .f = @import("unorm.zig").cmdUnicode },
     .{ .name = "lpop", .f = cmdLpop },
     .{ .name = "lremove", .f = cmdLremove },
     .{ .name = "ledit", .f = cmdLedit },
