@@ -262,3 +262,12 @@ pub const Parser = scan.Parser(Build);
 
 /// Collects the parts of a word. Literal bytes join into one part.
 pub const Parts = scan.PartsOf(Part);
+
+test "a backslash-newline after {*} makes the word *, as in Tcl" {
+    var it: interp.Interp = undefined;
+    try it.init(std.testing.allocator);
+    defer it.deinit();
+    try std.testing.expectEqualStrings("* a", try it.str(try it.eval("list {*}\\\n a")));
+    try std.testing.expectEqualStrings("*", try it.str(try it.eval("list {*}\\\n")));
+    try std.testing.expectEqualStrings("a b", try it.str(try it.eval("list {*}{a b}")));
+}

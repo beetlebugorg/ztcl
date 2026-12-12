@@ -188,19 +188,32 @@ pub fn Parser(comptime B: type) type {
         }
 
         fn parseWord(p: *Self, bracket: bool) PError!Word {
+            return p.wordOut(bracket, void, {});
+        }
+
+        /// Reads one word. In the token mode (`O` is not `void`), `out`
+        /// gets the tokens of its parts, and `partEnd` after the parts,
+        /// so that a word with no part gets an empty text token.
+        fn wordOut(p: *Self, bracket: bool, comptime O: type, out: O) PError!Word {
+            const tokens = O != void;
             var expand = false;
-            // Rule 5: {*} in front of a word expands it as a list.
+            // Rule 5: {*} in front of a word expands it as a list. A blank
+            // or a backslash-newline after it makes the word `*`.
             if (std.mem.startsWith(u8, p.src[p.pos..], "{*}") and p.pos + 3 < p.src.len) {
                 const c = p.src[p.pos + 3];
-                if (!isWordSpace(c) and c != '\n' and c != ';') {
+                const cont = c == '\\' and p.pos + 4 < p.src.len and p.src[p.pos + 4] == '\n';
+                if (!isWordSpace(c) and c != '\n' and c != ';' and !cont) {
                     expand = true;
                     p.pos += 3;
                 }
             }
+            if (tokens) out.partBegin();
             const c = p.src[p.pos];
             if (c == '{') {
                 // Rule 6: braces quote with no substitution.
-                const text = try p.parseBraced();
+                const open = p.pos;
+                const text = try p.bracedOut(O, out);
+                if (tokens) out.partEnd(open + 1);
                 if (!p.wordEnd(bracket)) {
                     p.term = p.pos;
                     return p.fail("extra characters after close-brace");
@@ -214,7 +227,8 @@ pub fn Parser(comptime B: type) type {
                 // Rule 4: double quotes group, with substitution.
                 const quote = p.pos;
                 p.pos += 1;
-                try p.parseParts(&parts, .quote);
+                try p.partsOut(&parts, .quote, O, out);
+                if (tokens) out.partEnd(p.pos);
                 if (p.pos >= p.src.len) {
                     p.term = quote;
                     return p.fail("missing \"");
@@ -227,7 +241,8 @@ pub fn Parser(comptime B: type) type {
                     return p.fail("extra characters after close-quote");
                 }
             } else {
-                try p.parseParts(&parts, if (bracket) .bare_bracket else .bare);
+                try p.partsOut(&parts, if (bracket) .bare_bracket else .bare, O, out);
+                if (tokens) out.partEnd(p.pos);
             }
             const list = try parts.finish();
             if (list.len == 0) return B.emptyWord(expand);
@@ -243,6 +258,62 @@ pub fn Parser(comptime B: type) type {
                 return B.partWord(expand, list[0]);
             }
             return B.multiWord(expand, list);
+        }
+
+        /// One command in the token mode of `Tcl_ParseCommand` (tclParse.c):
+        /// the blank lines and comments before it, then its words up to a
+        /// newline, a semicolon, a close bracket when `bracket` is true, or
+        /// the end of the text. `out` gets `comment` (the range of the
+        /// comments), `commandStart`, `wordStart` and `wordEnd` for each
+        /// word, and the calls of `parsePartsTokens`. Returns the byte of
+        /// the terminator, or the end of the text. `pos` is after the
+        /// terminator.
+        pub fn parseCommandTokens(p: *Self, bracket: bool, out: anytype) PError!usize {
+            // The comments: blank lines and lines that start with `#`. A
+            // semicolon is not blank here: it ends an empty command.
+            var comment_start: ?usize = null;
+            var comment_end: usize = 0;
+            while (true) {
+                while (true) {
+                    p.skipSpace();
+                    if (p.pos >= p.src.len or p.src[p.pos] != '\n') break;
+                    p.pos += 1;
+                    p.line += 1;
+                }
+                if (p.pos >= p.src.len or p.src[p.pos] != '#') break;
+                if (comment_start == null) comment_start = p.pos;
+                // A comment ends after its newline. A backslash takes the
+                // byte after it, so a backslash-newline continues it.
+                while (p.pos < p.src.len) {
+                    const c = p.src[p.pos];
+                    if (c == '\\' and p.pos + 1 < p.src.len) {
+                        if (p.src[p.pos + 1] == '\n') p.line += 1;
+                        p.pos += 2;
+                    } else {
+                        p.pos += 1;
+                        if (c == '\n') {
+                            p.line += 1;
+                            break;
+                        }
+                    }
+                }
+                comment_end = p.pos;
+            }
+            if (comment_start) |a| out.comment(a, comment_end);
+            out.commandStart(p.pos);
+            while (true) {
+                p.skipSpace();
+                if (p.pos >= p.src.len) return p.pos;
+                const c = p.src[p.pos];
+                if (c == '\n' or c == ';' or (bracket and c == ']')) {
+                    p.pos += 1;
+                    if (c == '\n') p.line += 1;
+                    return p.pos - 1;
+                }
+                const wi = out.wordStart(p.pos);
+                const w = try p.wordOut(bracket, @TypeOf(out), out);
+                out.wordEnd(wi, p.pos, B.expandOf(w));
+            }
         }
 
         /// Reads a braced word. `pos` is at the open brace.

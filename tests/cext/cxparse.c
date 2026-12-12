@@ -1,5 +1,5 @@
 /* The test package of the parse slots and Tcl_ParseArgsObjv.
- *   cxparse command|expr|braces|quoted|varname TEXT
+ *   cxparse command|nested|expr|braces|quoted|varname TEXT
  * gives the fields of the Tcl_Parse and one line for each token: the
  * type, the numComponents, and the text.
  *   cxparse words SCRIPT    gives the words of each command after
@@ -34,12 +34,12 @@ static int ParseCmd(Tcl_Interp *interp, const char *mode, const char *s, int len
     const char *term = NULL;
     char buf[200];
     int code;
-    if (!strcmp(mode, "command")) {
+    if (!strcmp(mode, "command") || !strcmp(mode, "nested")) {
         const char *at = s;
         int left = len;
         /* Each command of the script, in order. */
         do {
-            code = Tcl_ParseCommand(interp, at, left, 0, &p);
+            code = Tcl_ParseCommand(interp, at, left, mode[0] == 'n', &p);
             if (code == TCL_OK) {
                 snprintf(buf, sizeof buf, "command at %d size %d comment %d size %d\n",
                         (int)(p.commandStart - s), p.commandSize,

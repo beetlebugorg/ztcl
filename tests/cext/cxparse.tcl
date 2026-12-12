@@ -20,9 +20,18 @@ foreach s {
     "a \$\{x"
     "# only a comment\n\n"
     "\{#\n\{ x\n"
+    "list {*}\\\n a {*}\\\n"
+    "a;;b\n;\n  # c \\\n d\n# e\\\\\n"
+    "  \\\n  \\\n"
+    "a \\\\\\\n"
+    {a [b {c}d] e}
+    "a \[b \{c # d"
+    "a b\] c\]\]"
 } {
     puts [list command $s]
     puts [cxparse command $s]
+    puts [list nested $s]
+    puts [cxparse nested $s]
 }
 foreach e {
     {1 + 2 * 3}
@@ -87,7 +96,7 @@ for {set k 0} {$k < 400} {incr k} {
     set s ""
     set len [expr {1 + [next 7]}]
     for {set j 0} {$j < $len} {incr j} {append s [lindex $atoms [next [llength $atoms]]]}
-    foreach mode {command varname quoted braces} {
+    foreach mode {command nested varname quoted braces} {
         if {$mode eq "varname" && [string index $s 0] ne "\$"} continue
         if {$mode eq "quoted" && [string index $s 0] ne "\""} continue
         if {$mode eq "braces" && [string index $s 0] ne "\{"} continue

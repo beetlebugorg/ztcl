@@ -417,41 +417,6 @@ pub fn parseBackslash(src: [*]const u8, n: usize, read: ?*usize, dst: ?*[4]u8) u
     return putUtf(result, d);
 }
 
-fn parseComment(src: [*]const u8, n0: usize, p: *Parse) usize {
-    var q = src;
-    var n = n0;
-    var t: u8 = 0;
-    while (n != 0) {
-        while (true) {
-            const s = parseWhiteSpace(q, n, &p.incomplete, &t);
-            q += s;
-            n -= s;
-            if (n != 0 and q[0] == '\n') {
-                q += 1;
-                n -= 1;
-                continue;
-            }
-            break;
-        }
-        if (n == 0 or q[0] != '#') break;
-        if (p.commentStart == null) p.commentStart = q;
-        while (n != 0) {
-            if (q[0] == '\\') {
-                var s = parseWhiteSpace(q, n, &p.incomplete, &t);
-                if (s == 0) _ = parseBackslash(q, n, &s, null);
-                q += s;
-                n -= s;
-            } else {
-                q += 1;
-                n -= 1;
-                if ((q - 1)[0] == '\n') break;
-            }
-        }
-        p.commentSize = cint(diff(q, p.commentStart.?));
-    }
-    return diff(q, src);
-}
-
 // ---- Words ----
 
 /// The token mode of the core parser (`core.Parser.parsePartsTokens`):
@@ -465,6 +430,10 @@ const TokenOut = struct {
     len: usize,
     /// The text token that the next text range joins, or null.
     open: ?abi.Size = null,
+    /// The `nested` argument of `Tcl_ParseCommand`.
+    nested: c_int = 0,
+    /// The token count at the start of the parts of a word.
+    mark: abi.Size = 0,
 
     fn add(o: *TokenOut, typ: c_int, a: usize, b: usize) abi.Size {
         grow(o.p, 1);
@@ -534,6 +503,48 @@ const TokenOut = struct {
         o.open = null;
     }
 
+    /// The comments before a command: `a` to `b`.
+    pub fn comment(o: *TokenOut, a: usize, b: usize) void {
+        o.p.commentStart = o.base + a;
+        o.p.commentSize = cint(b - a);
+    }
+
+    /// The start of a command, after its comments. A nested parse with
+    /// no command needs more text.
+    pub fn commandStart(o: *TokenOut, at: usize) void {
+        o.p.commandStart = o.base + at;
+        if (at == o.len and o.nested != 0) o.p.incomplete = o.nested;
+    }
+
+    pub fn wordStart(o: *TokenOut, at: usize) abi.Size {
+        o.p.numWords += 1;
+        return o.add(TOKEN_WORD, at, at);
+    }
+
+    /// The end of the word at token `wi`: a word of one text token is a
+    /// simple word, and the word of `{*}` expands.
+    pub fn wordEnd(o: *TokenOut, wi: abi.Size, end: usize, expand: bool) void {
+        const w = tok(o.p, wi);
+        w.size = cint(diff(o.base + end, w.start));
+        w.numComponents = o.p.numTokens - (wi + 1);
+        o.open = null;
+        if (expand) {
+            expandWord(o.p, wi);
+        } else if (w.numComponents == 1 and tok(o.p, wi + 1).type == TOKEN_TEXT) {
+            w.type = TOKEN_SIMPLE_WORD;
+        }
+    }
+
+    /// The parts of a word start: a word with no part token at its end
+    /// gets an empty text token at `at`.
+    pub fn partBegin(o: *TokenOut) void {
+        o.mark = o.p.numTokens;
+    }
+
+    pub fn partEnd(o: *TokenOut, at: usize) void {
+        if (o.p.numTokens == o.mark) _ = o.add(TOKEN_TEXT, at, at);
+    }
+
     pub fn varEnd(o: *TokenOut, vi: abi.Size, end: usize) void {
         const v = tok(o.p, vi);
         v.size = cint(diff(o.base + end, v.start));
@@ -561,11 +572,31 @@ fn coreParser(a: std.mem.Allocator, src: [*]const u8, n: usize) core.Parser {
     return .{ .a = a, .src = src[0..n] };
 }
 
+/// The message of an open brace at `open` with no close brace before
+/// `end`. A `#` after a blank on a line after an open brace hints at a
+/// brace in a comment (`Tcl_ParseBraces` of tclParse.c).
+fn braceMessage(open: [*]const u8, end: [*]const u8) []const u8 {
+    var in_brace = false;
+    var q = end;
+    while (true) {
+        q -= 1;
+        if (@intFromPtr(q) <= @intFromPtr(open)) break;
+        switch (q[0]) {
+            '{' => in_brace = true,
+            '\n' => in_brace = false,
+            '#' => if (in_brace and isSpace((q - 1)[0])) return "missing close-brace: possible unbalanced brace in comment",
+            else => {},
+        }
+    }
+    return "missing close-brace";
+}
+
 /// Sets the error of a failed parse of the core parser `cp` in `p`.
 fn coreError(p: *Parse, cp: *const core.Parser, e: core.Parser.PError) void {
     if (e == error.OutOfMemory) obj.panicText("out of memory");
     const kind, const incomplete = errorOf(cp.message);
-    setMsg(p.interp, cp.message);
+    const brace = std.mem.eql(u8, cp.message, "missing close-brace");
+    setMsg(p.interp, if (brace) braceMessage(cp.src.ptr + cp.term, cp.src.ptr + cp.src.len) else cp.message);
     p.errorType = kind;
     p.term = cp.src.ptr + cp.term;
     if (incomplete) p.incomplete = 1;
@@ -597,7 +628,7 @@ fn parseTokens(src0: [*]const u8, n0: usize, mode: core.Parser.Mode, p: *Parse) 
 
 pub fn Tcl_ParseCommand(ip: ?*Interp, start0: ?[*]const u8, len: abi.Size, nested: c_int, p: *Parse) callconv(.c) c_int {
     const start: [*]const u8 = start0 orelse "";
-    var n: usize = if (len < 0) (if (start0) |s| std.mem.len(@as([*:0]const u8, @ptrCast(s))) else 0) else @intCast(len);
+    const n: usize = if (len < 0) (if (start0) |s| std.mem.len(@as([*:0]const u8, @ptrCast(s))) else 0) else @intCast(len);
     initParse(ip, start, n, p);
     if (start0 == null and n != 0) {
         setMsg(ip, "can't parse a NULL pointer");
@@ -607,94 +638,24 @@ pub fn Tcl_ParseCommand(ip: ?*Interp, start0: ?[*]const u8, len: abi.Size, neste
     p.commentSize = 0;
     p.commandStart = null;
     p.commandSize = 0;
-    const terminators: u8 = if (nested != 0) TYPE_COMMAND_END | TYPE_CLOSE_BRACK else TYPE_COMMAND_END;
-    var scanned = parseComment(start, n, p);
-    var src = start + scanned;
-    n -= scanned;
-    if (n == 0 and nested != 0) p.incomplete = nested;
-    p.commandStart = src;
-    var t: u8 = 0;
-    words: while (true) {
-        var expand = false;
-        grow(p, 1);
-        const wi = p.numTokens;
-        tok(p, wi).type = TOKEN_WORD;
-        scanned = parseWhiteSpace(src, n, &p.incomplete, &t);
-        src += scanned;
-        n -= scanned;
-        if (n == 0) {
-            p.term = src;
-            break;
-        }
-        if (t & terminators != 0) {
-            p.term = src;
-            src += 1;
-            break;
-        }
-        tok(p, wi).start = src;
-        p.numTokens += 1;
-        p.numWords += 1;
-        while (true) {
-            if (src[0] == '"') {
-                var term: [*]const u8 = undefined;
-                if (Tcl_ParseQuotedString(ip, src, cint(n), p, 1, &term) != OK) return parseError(p);
-                src = term;
-                n = diff(p.end, src);
-            } else if (src[0] == '{') {
-                const ei = wi + 1;
-                var term: [*]const u8 = undefined;
-                if (Tcl_ParseBraces(ip, src, cint(n), p, 1, &term) != OK) return parseError(p);
-                src = term;
-                n = diff(p.end, src);
-                const e = tok(p, ei);
-                if (!expand and p.numTokens - ei == 1 and e.size == 1 and e.start[0] == '*' and n > 0 and
-                    parseWhiteSpace(term, n, &p.incomplete, &t) == 0 and t != TYPE_COMMAND_END)
-                {
-                    expand = true;
-                    p.numTokens -= 1;
-                    continue;
-                }
-            } else {
-                if (parseTokens(src, n, if (nested != 0) .bare_bracket else .bare, p) != OK) return parseError(p);
-                src = p.term;
-                n = diff(p.end, src);
-            }
-            break;
-        }
-        const w = tok(p, wi);
-        w.size = cint(diff(src, w.start));
-        w.numComponents = p.numTokens - (wi + 1);
-        if (expand) {
-            expandWord(p, wi);
-        } else if (w.numComponents == 1 and tok(p, wi + 1).type == TOKEN_TEXT) {
-            w.type = TOKEN_SIMPLE_WORD;
-        }
-        scanned = parseWhiteSpace(src, n, &p.incomplete, &t);
-        if (scanned != 0) {
-            src += scanned;
-            n -= scanned;
-            continue :words;
-        }
-        if (n == 0) {
-            p.term = src;
-            break;
-        }
-        if (t & terminators != 0) {
-            p.term = src;
-            src += 1;
-            break;
-        }
-        if ((src - 1)[0] == '"') {
-            setMsg(ip, "extra characters after close-quote");
-            p.errorType = PARSE_QUOTE_EXTRA;
-        } else {
-            setMsg(ip, "extra characters after close-brace");
-            p.errorType = PARSE_BRACE_EXTRA;
-        }
-        p.term = src;
+    var arena = std.heap.ArenaAllocator.init(std.heap.c_allocator);
+    defer arena.deinit();
+    var cp = coreParser(arena.allocator(), start, n);
+    var out: TokenOut = .{ .p = p, .base = start, .len = n, .nested = nested };
+    const term = cp.parseCommandTokens(nested != 0, &out) catch |e| {
+        coreError(p, &cp, e);
         return parseError(p);
+    };
+    p.term = start + term;
+    // A backslash-newline at the end is white space: more text can follow.
+    // A run of backslashes pairs from its start, so an odd run before the
+    // newline ends with a backslash-newline.
+    if (term == n and n >= 2 and start[n - 1] == '\n') {
+        var k: usize = 0;
+        while (k < n - 1 and start[n - 2 - k] == '\\') k += 1;
+        if (k % 2 == 1) p.incomplete = 1;
     }
-    p.commandSize = cint(diff(src, p.commandStart.?));
+    p.commandSize = cint(cp.pos - diff(p.commandStart.?, start));
     return OK;
 }
 
@@ -801,29 +762,10 @@ pub fn Tcl_ParseBraces(ip: ?*Interp, start0: ?[*]const u8, len: abi.Size, p: *Pa
         if (term) |t| t.* = start + cp.pos;
         return OK;
     } else |e| if (e == error.OutOfMemory) obj.panicText("out of memory");
-    const src = start + n;
     p.errorType = PARSE_MISSING_BRACE;
     p.term = start;
     p.incomplete = 1;
-    if (p.interp) |i| {
-        var msg: []const u8 = "missing close-brace";
-        var open = false;
-        var q = src;
-        while (true) {
-            q -= 1;
-            if (@intFromPtr(q) <= @intFromPtr(start)) break;
-            switch (q[0]) {
-                '{' => open = true,
-                '\n' => open = false,
-                '#' => if (open and isSpace((q - 1)[0])) {
-                    msg = "missing close-brace: possible unbalanced brace in comment";
-                    break;
-                },
-                else => {},
-            }
-        }
-        obj.setResultText(i, msg);
-    }
+    if (p.interp) |i| obj.setResultText(i, braceMessage(start, start + n));
     Tcl_FreeParse(p);
     return ERROR;
 }
@@ -869,6 +811,10 @@ fn substTokens(ip: *Interp, toks: [*]Token, count0: abi.Size) c_int {
             TOKEN_TEXT => bytes = k.start[0..@intCast(k.size)],
             TOKEN_BS => bytes = chars[0..parseBackslash(k.start, @intCast(k.size), null, &chars)],
             TOKEN_COMMAND => {
+                // The script between the brackets runs in its compiled
+                // form: the text cache of the interp gives the script that
+                // the scanner made from the same text, so a token array
+                // that runs again does not parse it again.
                 code = host.evalText(ip, k.start[1..@intCast(k.size - 1)], 0);
                 append_obj = obj.Tcl_GetObjResult(ip);
             },
