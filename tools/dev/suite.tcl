@@ -96,7 +96,7 @@ proc dev::suite::runnerOptions {cfg root} {
         append allow , $::env(COMSPEC)
     }
     concat [dict get $cfg opts] $limits [list --allow $caps --root $root \
-        --exec-timeout 120000 --exec-allow $allow --exec-allow-root /ztclsh \
+        --exec-timeout 120000 --exec-allow $allow --exec-allow-root /ztclsh,/tcltest \
         --exe-name /ztclsh --library /usr/lib/tcl8.6]
 }
 
@@ -162,6 +162,13 @@ proc dev::suite::prepare {cfg file} {
     if {$::tcl_platform(platform) eq "windows"} {file mkdir $root.tmp}
     file copy $runner [file join $root ztclsh]
     dev::write $root.args [join [concat $options --tclsh] \n]\n
+    # main.test tests Tcl_Main of the C API, with the test program of
+    # Tcl: the suite runner of a build with the C API, by the name
+    # `tcltest` (suite_cmds.zig).
+    if {[file tail $file] eq "main.test" && "9.1" in [dict get $cfg opts]} {
+        file copy $runner [file join $root tcltest]
+        dev::write $root.main.tcl "set tt_interpreter /tcltest\n"
+    }
     # The run has no data of the caller: its environment is this list,
     # the array `env` of the tests, and each program of `exec` gets that
     # array as it is (env.test). The local zone is the zone of the tests
@@ -169,6 +176,10 @@ proc dev::suite::prepare {cfg file} {
     # system, and MSYS2_ARG_CONV_EXCL keeps Git Bash from changing the
     # paths of the root.
     set env [list env -i PATH=/usr/bin:/bin HOME=$root LANG=C TZ=:America/Detroit]
+    # main.test gives tclsh the arguments À and € in the system encoding,
+    # so it needs a locale of UTF-8: with LANG=C the encoding is
+    # iso8859-1, and Tcl 9.1 fails at €.
+    if {[file tail $file] eq "main.test"} {lset env 4 LANG=C.UTF-8}
     # The name of the user, for tcl_platform(user) (safe-16.2).
     foreach name {USER LOGNAME USERNAME} {
         if {[info exists ::env($name)]} {lappend env $name=$::env($name)}
@@ -183,6 +194,7 @@ proc dev::suite::prepare {cfg file} {
     # The helpers of the Tcl 9 tests (::tcltests::localIPv4Address).
     # Only a run of Tcl 9.1: the files of Tcl 8.6 have no such helpers, and the constraints of this file skip tests there.
     if {"9.1" in [dict get $cfg opts] && [file exists [file join $root tcltests.tcl]]} {lappend extra [file join $root tcltests.tcl]}
+    if {[file exists $root.main.tcl]} {lappend extra $root.main.tcl}
     if {$winFile} {
         # $env(TEMP) is the host path $root.tmp. With the path rules of
         # Windows a script reads it as a path of the root, below the

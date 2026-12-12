@@ -1376,6 +1376,14 @@ pub fn Tcl_CommandComplete(s: [*:0]const u8) callconv(.c) c_int {
 }
 
 pub fn complete(s: []const u8) bool {
+    // A backslash and a newline at the end continue the command, as in
+    // `info complete` (cmds.zig).
+    if (s.len >= 2 and s[s.len - 1] == '\n') {
+        var k = s.len - 1;
+        var slashes: usize = 0;
+        while (k > 0 and s[k - 1] == '\\') : (k -= 1) slashes += 1;
+        if (slashes % 2 == 1) return false;
+    }
     var i: usize = 0;
     return scanScript(s, &i, false) and i >= s.len;
 }
@@ -1476,6 +1484,12 @@ test "Tcl_CommandComplete follows info complete" {
     try std.testing.expect(complete("set a \\{"));
     try std.testing.expect(complete("# {\n"));
     try std.testing.expect(!complete("puts \"[x\""));
+    // A backslash and a newline at the end: the next line goes on.
+    try std.testing.expect(!complete("puts \\\n"));
+    try std.testing.expect(!complete("# c \\\n"));
+    try std.testing.expect(complete("puts \\\\\n"));
+    try std.testing.expect(complete("puts \\"));
+    try std.testing.expect(complete("set a \\\n  "));
 }
 
 comptime {
