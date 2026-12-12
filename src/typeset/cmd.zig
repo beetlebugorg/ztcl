@@ -1866,3 +1866,19 @@ test "ztcl::typeset: book sets inline HTML (#1598)" {
         \\list [dict get $r messages]
     ));
 }
+
+test "ztcl::typeset: book links to chapters and headings with their pages (#1599)" {
+    var it: Interp = undefined;
+    try testInterp(&it);
+    defer it.deinit();
+    // A link to another chapter and to a heading of it goes to its place
+    // in the book; a link to a file that is not in the book is a message.
+    try t.expectEqualStrings("1 {{unknown link target \"gone.md\"}}", try outcome(&it,
+        \\set x [ztcl::pdf create -compress 0]; set fx [ztcl::pdf font $x $bytes]
+        \\set one "# One\n\nSee \[two\](two.md), \[its part\](two.md#the-part), and \[gone\](gone.md)."
+        \\set two "# Two\n\n## The part\n\nText."
+        \\set r [ztcl::typeset book $x [list [list docs/one.md 1 $one] [list docs/two.md 2 $two]] -fonts [list serif $fx]]
+        \\set b [ztcl::pdf bytes $x]; ztcl::pdf delete $x
+        \\list [expr {[regexp -all {/Subtype /Link[^>]*/Dest} $b] >= 2}] [dict get $r messages]
+    ));
+}
