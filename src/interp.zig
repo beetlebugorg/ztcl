@@ -2782,6 +2782,22 @@ pub const Interp = struct {
         };
     }
 
+    /// The error of a break, a continue, or another code that the
+    /// target of an alias leaves at level 0, with the error code of
+    /// `ProcessUnexpectedResult` (generic/tclBasic.c, core-8-6-16) as
+    /// tclsh shows it: TCL UNEXPECTED_RESULT_CODE and the code.
+    pub fn unexpectedResult(it: *Interp, e: Error) Error {
+        const code: i64 = switch (e) {
+            error.TclBreak => 3,
+            error.TclContinue => 4,
+            error.TclCustom => it.customCode(),
+            else => @backingInt(it.ret_code),
+        };
+        const ec = try std.fmt.allocPrint(it.alloc(), "TCL UNEXPECTED_RESULT_CODE {d}", .{code});
+        if (code == 3 or code == 4) return it.failCode(ec, "invoked \"{s}\" outside of a loop", .{if (code == 3) "break" else "continue"});
+        return it.failCode(ec, "command returned bad code: {d}", .{code});
+    }
+
     fn unexpected(it: *Interp, comptime fmt: []const u8, args: anytype) Error {
         const err = it.fail(fmt, args);
         if (it.exc_cmd) |c| {
@@ -4130,7 +4146,10 @@ pub const Interp = struct {
             error.TclBreak, error.TclContinue => {
                 // Tcl logs the proc line for this error, as for any other error.
                 it.proc_line = 1;
-                const err = if (e == error.TclBreak) it.fail("invoked \"break\" outside of a loop", .{}) else it.fail("invoked \"continue\" outside of a loop", .{});
+                // The message and the error code are those of
+                // ProcessProcResultCode and MakeProcError
+                // (generic/tclProc.c, core-8-6-16).
+                const err = it.failCode("TCL RESULT UNEXPECTED", "invoked \"{s}\" outside of a loop", .{if (e == error.TclBreak) "break" else "continue"});
                 it.startContext("", .{});
                 return it.procEnd(err, argv, lambda);
             },

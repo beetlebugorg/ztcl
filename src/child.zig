@@ -735,7 +735,17 @@ fn aliasRun(it: *Interp, argv: []const Value, al: *const Alias) Error!Value {
     const r = callTarget(t, words) catch |e| blk: {
         // The target is at level 0 when no eval runs in it: a return
         // there ends as in `evalTopInner`, as in Tcl_EvalObjv (generic/tclBasic.c).
-        if (e == error.TclReturn and s.nest == 0 and s.depth == 0 and t.ret_level <= 1 and t.ret_code == .ok) break :blk t.result;
+        if (s.nest == 0 and s.depth == 0) switch (e) {
+            error.TclReturn => if (t.ret_level <= 1) switch (t.ret_code) {
+                .ok => break :blk t.result,
+                .@"error", .@"return" => {},
+                else => break :blk t.unexpectedResult(e),
+            },
+            // A break, a continue, or another code is an error at level
+            // 0, as in TEOV_Exception (generic/tclBasic.c, core-8-6-16).
+            error.TclBreak, error.TclContinue, error.TclCustom => break :blk t.unexpectedResult(e),
+            else => {},
+        };
         break :blk e;
     };
     const out = if (r) |v| carry(t, it, v) else |e| blk: {
@@ -1260,7 +1270,9 @@ pub fn cmdInterp(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
             var n: u32 = 0;
             while (true) : (n += 1) {
                 name = try std.fmt.allocPrint(a, "interp{d}", .{n});
-                if (!parent.children.contains(name) and !parent.commands.contains(name)) break;
+                // The name is free when no command of the current
+                // namespace or of the global one has it, as in Tcl.
+                if (!parent.children.contains(name) and parent.findCommand(name) == null) break;
             }
         }
         const child = try create(parent, name, safe, strict, ver);

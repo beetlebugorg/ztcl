@@ -4577,6 +4577,25 @@ test "info: cmdcount under a compute limit, and errorstack and loaded of a child
     for (cases) |c| try expectCase(&it, c[0], c[1]);
 }
 
+test "break outside of a loop in a proc, and the codes of an alias at level 0 (#2222)" {
+    try check(&.{
+        .{ "proc pb {} break; catch pb m o; list $m [dict get $o -errorcode]", "{invoked \"break\" outside of a loop} {TCL RESULT UNEXPECTED}" },
+        .{ "proc pc {} continue; catch pc m o; list $m [dict get $o -errorcode]", "{invoked \"continue\" outside of a loop} {TCL RESULT UNEXPECTED}" },
+    });
+    var it: tcl.Interp = undefined;
+    try it.init(std.testing.allocator);
+    defer it.deinit();
+    try it.allow(@backingInt(tcl.interp.Capability.interp));
+    const cases = [_][2][]const u8{
+        .{ "interp create s; s eval {proc b {} {return -code break}; proc c {} {return -code 7 z}}; interp alias {} b s b; interp alias {} c s c; list [catch b m o] $m [dict get $o -errorcode]", "1 {invoked \"break\" outside of a loop} {TCL UNEXPECTED_RESULT_CODE 3}" },
+        .{ "list [catch c m o] $m [dict get $o -errorcode]", "1 {command returned bad code: 7} {TCL UNEXPECTED_RESULT_CODE 7}" },
+        .{ "proc lp {} {foreach x {1 2} {b; return no}; return done}; list [catch lp m] $m", "1 {invoked \"break\" outside of a loop}" },
+        // The automatic name skips a command of the current namespace.
+        .{ "namespace eval ns {proc interp0 {} {}; interp create}", "interp1" },
+    };
+    for (cases) |c| try expectCase(&it, c[0], c[1]);
+}
+
 test "info frame: the lines of the backslash-newlines of a braced word" {
     var it: tcl.Interp = undefined;
     try it.init(std.testing.allocator);
