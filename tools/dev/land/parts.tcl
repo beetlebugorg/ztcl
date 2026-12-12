@@ -51,20 +51,27 @@ proc dev::land::onMain {dir base names cache wrap dev} {
     }
     set todo [lmap n $names {if {[dict exists $known $n]} continue; set n}]
     if {[llength $todo]} {
-        puts "merge: run [join $todo {, }] on main [string range $base 0 9]"
+        puts "land: run [join $todo {, }] on main [string range $base 0 9]"
         set wt [file join [workRoot] ztcl-land-main-[pid]]
         try {
             dropTree $wt
             dev::git worktree add -q --detach $wt $base
             linkCache $wt $cache
+            # A failed build of main runs one more time: a build can die
+            # of the memory cap of a slot.
             lassign [stream $wt "${wrap}zig build"] code lines
-            # With no build of main, only the build fails there: the
-            # other checks have no state, and they stop the merge.
-            set got [dict create build fail]
+            if {$code != 0} {
+                puts "land: the build of main failed: build it again"
+                lassign [stream $wt "${wrap}zig build"] code lines
+            }
+            # With no build of main, a check has the state "unknown", and
+            # the file does not keep it.
+            set got [dict create]
             if {$code == 0} {set got [states [lindex [stream $wt "${wrap}$dev check run $todo"] 1]]}
             foreach n $todo {
-                dict set known $n [expr {[dict exists $got $n] ? [dict get $got $n] : "none"}]
-                dev::write $f "$n [dict get $known $n]\n" a
+                set st [expr {[dict exists $got $n] ? [dict get $got $n] : "unknown"}]
+                dict set known $n $st
+                if {$st ne "unknown"} {dev::write $f "$n $st\n" a}
             }
         } finally {
             dropTree $wt

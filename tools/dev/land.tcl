@@ -265,7 +265,18 @@ proc dev::land::attemptRuns {items o mode dir wt cache dev out} {
         if {$code != 0 && $mode eq "full"} {
             set failed [dict keys [dict filter [states $lines] value fail]]
             set real [lmap n $failed {if {![dict exists $::dev::check::checks $n]} continue; set n}]
-            set onMain [dict keys [dict filter [onMain $dir $base $real $cache $wrap $dev] value fail]]
+            set st [onMain $dir $base $real $cache $wrap $dev]
+            set onMain [dict keys [dict filter $st value fail]]
+            # A check with no result on main does not stop the land when
+            # the branch changes no tool that the check names. The check
+            # of main after the land finds a real break.
+            set changed [split [exec git -C $wt diff --name-only $base HEAD] \n]
+            foreach n [dict keys [dict filter $st value unknown]] {
+                set tools [regexp -all -inline {tools/[\w./-]+} [dict get $::dev::check::checks $n command]]
+                if {[llength [lmap t $tools {if {$t ni $changed} continue; set t}]]} continue
+                lappend onMain $n
+                puts "land: $n has no result on main: it does not stop the land"
+            }
             # A run that failed with no failed check (a bad option, a
             # crash) fails the land.
             if {[llength $failed] && [llength $onMain] == [llength $failed]} {set code 0}
