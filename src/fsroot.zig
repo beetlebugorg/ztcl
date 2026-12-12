@@ -917,6 +917,13 @@ fn hostOpen(it: *Interp, path: []const u8, flags: sys.OpenFlags, mode: u32) Erro
     return .{ .fd = @intCast(rc) };
 }
 
+/// Opens the path `path` of the host, outside the root folder: only for
+/// the files that a capability itself reads and writes there, such as a
+/// picture of `ztcl::screen` in the temp folder (ztcl#2378).
+pub fn openHostPath(it: *Interp, path: []const u8, flags: sys.OpenFlags, mode: u32) Error!OpenResult {
+    return hostOpen(it, path, flags, mode);
+}
+
 /// Opens the file `path` of the host for reading, outside the root
 /// folder too: only for the user and group lists of `file attributes`
 /// (/etc/passwd and /etc/group), whose names Tcl gives in each mode.
