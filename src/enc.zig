@@ -44,6 +44,11 @@ fn eql(a: []const u8, b: []const u8) bool {
     return std.mem.eql(u8, a, b);
 }
 
+/// The names of the encodings that C packages made with
+/// `Tcl_CreateEncoding` (`src/cext/encoding.zig`). `encoding names` lists
+/// them. The loader of C packages sets it.
+pub var package_names: ?*const fn (a: std.mem.Allocator) std.mem.Allocator.Error![]const []const u8 = null;
+
 pub fn known(name: []const u8) bool {
     for (names) |n| if (eql(n, name)) return true;
     return false;
@@ -410,6 +415,10 @@ pub fn cmdEncoding(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
                 if ((try seen.getOrPut(a, n)).found_existing) continue;
                 try out.append(a, .{ .str = n });
             }
+            if (package_names) |f| for (try f(a)) |n| {
+                if ((try seen.getOrPut(a, n)).found_existing) continue;
+                try out.append(a, .{ .str = n });
+            };
             var loaded = it.enc_tables.keyIterator();
             while (loaded.next()) |n| {
                 if ((try seen.getOrPut(a, n.*)).found_existing) continue;

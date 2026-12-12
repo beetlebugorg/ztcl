@@ -4,20 +4,16 @@
 //!
 //! The built-in encodings are the ones with no table: `utf-8`,
 //! `iso8859-1`, `ascii`, `identity`, and `unicode` (UTF-16 in the byte
-//! order of the host). A package can
-//! add an encoding with Tcl_CreateEncoding: its two procs convert the
-//! text, and a later encoding of the same name hides the earlier one.
-//! The encodings of a package are in the list of this file, so the
-//! `encoding` command of ztcl does not see them. A `Tcl_Encoding` is the
-//! address of an `Enc`.
+//! order of the host). The other encodings are the ones of ztcl
+//! (`enc.zig`): the tables of the `.enc` files at each level, and the
+//! forms of Unicode at the levels of Tcl 9. A package can add an
+//! encoding with Tcl_CreateEncoding: its two procs convert the text, and
+//! a later encoding of the same name hides the earlier one. `encoding
+//! names` of ztcl lists the encodings of packages. A `Tcl_Encoding` is
+//! the address of an `Enc`.
 //!
-//! A conversion reads one character of the source at a time and stops
-//! when the next character does not fit in the destination
-//! (TCL_CONVERT_NOSPACE), or when the source ends in the middle of a
-//! character and TCL_ENCODING_END is not set (TCL_CONVERT_MULTIBYTE).
-//! Without TCL_ENCODING_STOPONERROR, a byte that does not start a
-//! character of UTF-8 is the character of the same value, and a
-//! character that an external encoding does not have is `?`.
+//! The conversions of each level are the ones of `convert9.zig`, over
+//! the encodings of `enc.zig`, with the rules of the level.
 //!
 //! Copyright (c) 2026 Jeremy Collins
 //! SPDX-License-Identifier: BSD-2-Clause
@@ -27,7 +23,8 @@ const abi = @import("abi.zig");
 const builtin = @import("builtin");
 const obj = @import("obj.zig");
 const convert9 = @import("convert9.zig");
-const ucd = @import("../ucd.zig");
+const enc = @import("../enc.zig");
+const api = @import("api.zig");
 
 const Obj = obj.Obj;
 const Interp = obj.Interp;
@@ -42,15 +39,9 @@ pub const slots = @This();
 
 const START: c_int = 0x01;
 const END: c_int = 0x02;
-const STOPONERROR: c_int = 0x04;
 const NO_TERMINATE: c_int = 0x08;
 const CHAR_LIMIT: c_int = 0x10;
-const MULTIBYTE: c_int = -1;
-const SYNTAX: c_int = -2;
-const UNKNOWN: c_int = -3;
 const NOSPACE: c_int = -4;
-/// `TCL_UTF_MAX` of `tcl.h`.
-const utf_max = 3;
 
 pub const ConvertProc = *const fn (?*anyopaque, [*]const u8, c_int, c_int, ?*?*anyopaque, [*]u8, c_int, ?*c_int, ?*c_int, ?*c_int) callconv(.c) c_int;
 pub const FreeProc = *const fn (?*anyopaque) callconv(.c) void;
@@ -107,15 +98,16 @@ fn find(name: []const u8) ?*Enc {
         }
     }
     for (builtins) |e| if (std.mem.eql(u8, e.name, name)) return e;
-    // Tcl 9 has the forms of Unicode and the tables of the .enc files.
-    if (wide) {
+    // The tables of the .enc files, and at Tcl 9 the forms of Unicode.
+    // Tcl 8.6 has no `binary` and no form of Unicode but `unicode`.
+    {
         const k = convert9.kindOf(name) orelse return null;
+        if (!wide and k != .table) return null;
         const e = gpa.create(Enc) catch panicText("out of memory");
         e.* = .{ .name = gpa.dupeSentinel(u8, name, 0) catch panicText("out of memory"), .kind = .ztcl, .k9 = k };
         made.append(gpa, e) catch panicText("out of memory");
         return e;
     }
-    return null;
 }
 
 /// The C API of Tcl 9 converts with the rules of `convert9.zig`.
@@ -217,7 +209,19 @@ pub fn Tcl_CreateEncoding(t: *const EncodingType) callconv(.c) ?*anyopaque {
     // The reference is the one of the caller. The encoding leaves the
     // list when its last reference goes.
     made.append(gpa, e) catch panicText("out of memory");
+    if (!api.stubs_module) enc.package_names = &packageNames;
     return e;
+}
+
+/// The names of the encodings of packages, for `encoding names`.
+fn packageNames(a: std.mem.Allocator) std.mem.Allocator.Error![]const []const u8 {
+    lockAll();
+    defer lock.unlock();
+    var out: std.ArrayList([]const u8) = .empty;
+    for (made.items) |e| {
+        if (e.kind == .package) try out.append(a, try a.dupe(u8, e.name));
+    }
+    return out.items;
 }
 
 pub fn Tcl_GetEncodingNameFromEnvironment(ds: *DString) callconv(.c) [*:0]const u8 {
@@ -259,185 +263,16 @@ pub fn Tcl_SetEncodingSearchPath(path: *Obj) callconv(.c) c_int {
 
 // ---- Conversions ----
 
-const Got = struct { rc: c_int = OK, read: usize = 0, wrote: usize = 0, chars: usize = 0 };
-
-/// The byte count of the UTF-8 sequence of lead byte `c`, or 0 for a
-/// byte that does not start one.
-fn seqLen(c: u8) usize {
-    return if (c < 0x80) 1 else if (c >= 0xC0 and c < 0xE0) 2 else if (c >= 0xE0 and c < 0xF0) 3 else if (c >= 0xF0 and c < 0xF5) 4 else 0;
-}
-
-/// The length of the whole sequence at the start of `s`, 0 when it is
-/// not one, or null when `s` ends inside it.
-fn whole(s: []const u8) ?usize {
-    const n = seqLen(s[0]);
-    if (n <= 1) return n;
-    for (1..n) |k| {
-        if (k >= s.len) return null;
-        if (s[k] & 0xC0 != 0x80) return 0;
-    }
-    return n;
-}
-
-fn decodeCp(s: []const u8, n: usize) u21 {
-    if (n == 1) return s[0];
-    var cp: u21 = s[0] & (@as(u8, 0x7F) >> @intCast(n));
-    for (s[1..n]) |b| cp = (cp << 6) | (b & 0x3F);
-    return cp;
-}
-
-/// External bytes `src` to UTF-8 in `dst`.
-fn toUtf(e: *Enc, src: []const u8, flags: c_int, dst: []u8, max_chars: usize) Got {
-    var g: Got = .{};
-    const end = flags & END != 0;
-    while (g.read < src.len and g.chars < max_chars) {
-        var buf: [4]u8 = undefined;
-        var out: []const u8 = undefined;
-        var used: usize = 1;
-        const rest = src[g.read..];
-        switch (e.kind) {
-            .identity => out = rest[0..1],
-            .latin1 => out = buf[0..ucd.encodeTcl(rest[0], &buf)],
-            .ascii => {
-                if (rest[0] >= 0x80 and flags & STOPONERROR != 0) {
-                    g.rc = SYNTAX;
-                    break;
-                }
-                out = buf[0..ucd.encodeTcl(if (rest[0] < 0x80) rest[0] else '?', &buf)];
-            },
-            .utf8 => {
-                const n0 = whole(rest);
-                if (n0 == null and !end) {
-                    g.rc = MULTIBYTE;
-                    break;
-                }
-                const n = n0 orelse 0;
-                if (n == 0) {
-                    if (flags & STOPONERROR != 0) {
-                        g.rc = SYNTAX;
-                        break;
-                    }
-                    out = buf[0..ucd.encodeTcl(rest[0], &buf)];
-                } else if (n == 1 and rest[0] == 0) {
-                    out = buf[0..ucd.encodeTcl(0, &buf)];
-                } else {
-                    out = rest[0..n];
-                    used = n;
-                }
-            },
-            .unicode => {
-                if (rest.len < 2) {
-                    if (!end) g.rc = MULTIBYTE;
-                    if (!end) break;
-                    g.read += 1;
-                    break;
-                }
-                var cp: u21 = std.mem.readInt(u16, rest[0..2], builtin.cpu.arch.endian());
-                used = 2;
-                if (cp >= 0xD800 and cp < 0xDC00 and rest.len >= 4) {
-                    const lo = std.mem.readInt(u16, rest[2..4], builtin.cpu.arch.endian());
-                    if (lo >= 0xDC00 and lo < 0xE000) {
-                        cp = 0x10000 + ((cp - 0xD800) << 10) + (lo - 0xDC00);
-                        used = 4;
-                    }
-                }
-                out = buf[0..ucd.encodeTcl(cp, &buf)];
-            },
-            .package, .ztcl => unreachable,
-        }
-        // As in Tcl, a character goes in only while the free space is
-        // at least TCL_UTF_MAX bytes.
-        if (g.wrote + utf_max > dst.len) {
-            g.rc = NOSPACE;
-            break;
-        }
-        @memcpy(dst[g.wrote..][0..out.len], out);
-        g.wrote += out.len;
-        g.read += used;
-        g.chars += 1;
-    }
-    return g;
-}
-
-/// UTF-8 text `src` to external bytes in `dst`.
-fn fromUtf(e: *Enc, src: []const u8, flags: c_int, dst: []u8) Got {
-    var g: Got = .{};
-    const end = flags & END != 0;
-    while (g.read < src.len) {
-        const rest = src[g.read..];
-        var used: usize = 1;
-        var cp: u21 = rest[0];
-        if (e.kind != .identity) {
-            const n0 = whole(rest);
-            if (n0 == null and !end) {
-                g.rc = MULTIBYTE;
-                break;
-            }
-            const n = n0 orelse 1;
-            if (n > 1) {
-                cp = decodeCp(rest, n);
-                used = n;
-            }
-        }
-        var buf: [4]u8 = undefined;
-        var out: []const u8 = undefined;
-        switch (e.kind) {
-            .identity => out = rest[0..1],
-            .utf8 => out = if (cp == 0) buf[0..1] else rest[0..used],
-            .latin1, .ascii => {
-                const top: u21 = if (e.kind == .latin1) 0xFF else 0x7F;
-                if (cp > top) {
-                    if (flags & STOPONERROR != 0) {
-                        g.rc = UNKNOWN;
-                        break;
-                    }
-                    cp = '?';
-                }
-                buf[0] = @intCast(cp);
-                out = buf[0..1];
-            },
-            .unicode => {
-                const en = builtin.cpu.arch.endian();
-                if (cp > 0xFFFF) {
-                    const v = cp - 0x10000;
-                    std.mem.writeInt(u16, buf[0..2], @intCast(0xD800 + (v >> 10)), en);
-                    std.mem.writeInt(u16, buf[2..4], @intCast(0xDC00 + (v & 0x3FF)), en);
-                    out = buf[0..4];
-                } else {
-                    std.mem.writeInt(u16, buf[0..2], @intCast(cp), en);
-                    out = buf[0..2];
-                }
-            },
-            .package, .ztcl => unreachable,
-        }
-        if (cp == 0 and e.kind == .utf8) buf[0] = 0;
-        // UTF-8 needs TCL_UTF_MAX bytes of free space for a character,
-        // and the other encodings need the bytes of the character.
-        const need = if (e.kind == .utf8) @max(out.len, utf_max) else out.len;
-        if (g.wrote + need > dst.len) {
-            g.rc = NOSPACE;
-            break;
-        }
-        @memcpy(dst[g.wrote..][0..out.len], out);
-        g.wrote += out.len;
-        g.read += used;
-        g.chars += 1;
-    }
-    return g;
-}
-
 /// The bytes of the terminator of text in the encoding `h`.
 pub fn nullLength(h: ?*anyopaque) usize {
     const e = encOf(h);
-    return if (wide and e.kind != .package) convert9.nullSize(kind9(e)) else nullSize(e);
+    return nullSize(e);
 }
 
 fn nullSize(e: *Enc) usize {
     return switch (e.kind) {
-        .unicode => 2,
         .package => @intCast(@max(e.type.null_size, 1)),
-        .ztcl => convert9.nullSize(e.k9),
-        else => 1,
+        else => convert9.nullSize(kind9(e)),
     };
 }
 
@@ -473,13 +308,10 @@ fn convert(ip: ?*Interp, h: ?*anyopaque, to: bool, src0: ?[*]const u8, len: abi.
         if (chars) |x| x.* = c;
         return rc;
     }
-    const g: Got = if (wide) blk: {
-        var st: usize = if (state) |p| @intFromPtr(p.*) else 0;
-        const k = kind9(e);
-        const r = if (to) convert9.toUtf(k, src[0..n], flags, &st, dst[0..space], max_chars) else convert9.fromUtf(k, src[0..n], flags, &st, dst[0..space]);
-        if (state) |p| p.* = @ptrFromInt(st);
-        break :blk .{ .rc = r.rc, .read = r.read, .wrote = r.wrote, .chars = r.chars };
-    } else if (to) toUtf(e, src[0..n], flags, dst[0..space], max_chars) else fromUtf(e, src[0..n], flags, dst[0..space]);
+    var st: usize = if (state) |p| @intFromPtr(p.*) else 0;
+    const k = kind9(e);
+    const g = if (to) convert9.toUtf(k, src[0..n], flags, &st, dst[0..space], max_chars) else convert9.fromUtf(k, src[0..n], flags, &st, dst[0..space]);
+    if (state) |p| p.* = @ptrFromInt(st);
     if (term > 0 and room >= term) @memset(dst[g.wrote..][0..term], 0);
     if (read) |x| x.* = @intCast(g.read);
     if (wrote) |x| x.* = @intCast(g.wrote);
@@ -553,7 +385,9 @@ test "Tcl_WinUtfToTChar and Tcl_WinTCharToUtf go between UTF-8 and UTF-16" {
     try std.testing.expectEqualSlices(u8, std.mem.sliceAsBytes(&want), w[0..10]);
     var back: DString = undefined;
     const u = Tcl_WinTCharToUtf(w, -1, &back);
-    try std.testing.expectEqualStrings("h\xc3\xa9\xf0\x9f\x98\x80", std.mem.span(u));
+    // At Tcl 8.6, a character above U+FFFF comes back as the forms of
+    // its two surrogate halves.
+    try std.testing.expectEqualStrings("h\xc3\xa9\xed\xa0\xbd\xed\xb8\x80", std.mem.span(u));
     const part = Tcl_WinTCharToUtf(w, 4, &back);
     try std.testing.expectEqualStrings("h\xc3\xa9", std.mem.span(part));
     obj.Tcl_DStringFree(&ds);

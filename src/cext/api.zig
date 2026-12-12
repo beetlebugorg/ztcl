@@ -20,6 +20,10 @@ else
     .v8_6;
 
 /// The level of the text of `-Dtcl-api`: "8.6", "9.0", or "9.1".
+/// The stubs table of a C package in WebAssembly (`wasm_stubs.zig`),
+/// which has no interp of ztcl.
+pub const stubs_module = @hasDecl(opts, "cext_stubs") and opts.cext_stubs;
+
 pub fn parse(text: []const u8) ?Level {
     const r = TclVersion.parse(text) orelse return null;
     return switch (r) {

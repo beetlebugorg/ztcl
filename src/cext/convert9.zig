@@ -30,10 +30,28 @@
 //! profiles follow `encoding convertfrom` and `convertto` of ztcl
 //! (`enc.zig`).
 //!
+//! The C API of Tcl 8.6 uses the same conversions with the rules of Tcl
+//! 8.6.16, where `TCL_UTF_MAX` is 3 and a `Tcl_UniChar` has 16 bits:
+//!
+//! - The profile is `tcl8`, or `strict` with TCL_ENCODING_STOPONERROR.
+//!   The character of a bad byte is the byte itself, not the cp1252 one.
+//! - A character above U+FFFF is two characters of text: the forms of
+//!   its two surrogate halves, each with `TCL_UTF_MAX` bytes of free
+//!   space. External UTF-8 C0 80 and a surrogate half are characters.
+//! - `unicode` gives one character for each unit of 16 bits.
+//! - A character that is not complete stops with TCL_CONVERT_MULTIBYTE
+//!   under TCL_ENCODING_STOPONERROR, also with TCL_ENCODING_END.
+//! - Text to UTF-8 writes a character only when the free space is more
+//!   than `TCL_UTF_MAX` bytes.
+//!
+//! The WebAssembly path of C packages has no tables: the tables need an
+//! interp of ztcl, and a package there has its own memory.
+//!
 //! Copyright (c) 2026 Jeremy Collins
 //! SPDX-License-Identifier: BSD-2-Clause
 
 const std = @import("std");
+const abi = @import("abi.zig");
 const enc = @import("../enc.zig");
 const encuni = @import("../encuni.zig");
 const ucd = @import("../ucd.zig");
@@ -56,8 +74,13 @@ pub const SYNTAX: c_int = -2;
 pub const UNKNOWN: c_int = -3;
 pub const NOSPACE: c_int = -4;
 
-/// `TCL_UTF_MAX` of Tcl 9.
-const utf_max = 4;
+/// The rules of the C API of Tcl 8.6.
+const tcl86 = abi.version == .@"8.6";
+/// `TCL_UTF_MAX` of the C API level.
+const utf_max: usize = if (tcl86) 3 else 4;
+/// The tables of the `.enc` files, which the WebAssembly path does not
+/// have.
+const tables_on = !@import("api.zig").stubs_module;
 
 /// An encoding of ztcl for the C API.
 pub const Kind = union(enum) {
@@ -72,6 +95,7 @@ pub const Kind = union(enum) {
 const Profile = enum { strict, replace, tcl8 };
 
 fn profileOf(flags: c_int) Profile {
+    if (tcl86) return if (flags & STOPONERROR != 0) .strict else .tcl8;
     return switch (flags & PROFILE_MASK) {
         PROFILE_TCL8 => .tcl8,
         PROFILE_REPLACE => .replace,
@@ -108,6 +132,7 @@ pub fn kindOf(name: []const u8) ?Kind {
     if (eql(u8, name, "iso8859-1")) return .latin1;
     if (eql(u8, name, "ascii")) return .ascii;
     if (encuni.form(name)) |f| return .{ .form = f };
+    if (!tables_on) return null;
     lockTables();
     defer tables_lock.unlock();
     const it = tableInterp() orelse return null;
@@ -169,6 +194,14 @@ fn unitAt(s: []const u8, le: bool, size: usize) u32 {
 fn stepIn(k: Kind, st: *enc.State, s: []const u8) Step {
     switch (k) {
         .utf8 => {
+            if (tcl86) {
+                if (s[0] == 0xC0 and s.len >= 2 and s[1] == 0x80) return .{ .char = .{ .cp = 0, .len = 2 } };
+                return switch (utf8At(s, true)) {
+                    .char => |c| .{ .char = .{ .cp = c.cp, .len = c.len } },
+                    .more => .more,
+                    .none => .{ .bad = .{ .len = 1, .tcl8 = s[0] } },
+                };
+            }
             // An external NUL is a character.
             return switch (utf8At(s, false)) {
                 .char => |c| .{ .char = .{ .cp = c.cp, .len = c.len } },
@@ -182,6 +215,7 @@ fn stepIn(k: Kind, st: *enc.State, s: []const u8) Step {
             .utf16, .ucs2 => {
                 if (s.len < 2) return .more;
                 const u: u21 = @intCast(unitAt(s, f.le, 2));
+                if (tcl86) return .{ .char = .{ .cp = u, .len = 2 } };
                 if (u >= 0xD800 and u < 0xDC00) {
                     if (s.len < 4) return .more;
                     const lo: u21 = @intCast(unitAt(s[2..], f.le, 2));
@@ -267,6 +301,7 @@ fn stepIn(k: Kind, st: *enc.State, s: []const u8) Step {
 }
 
 fn subTable(x: *enc.Escape, n: usize) ?*const enc.Table {
+    if (!tables_on) return null;
     lockTables();
     defer tables_lock.unlock();
     const it = tableInterp() orelse return null;
@@ -284,7 +319,7 @@ pub fn toUtf(k: Kind, src: []const u8, flags: c_int, state: ?*usize, dst: []u8, 
     while (g.read < src.len) {
         if (g.chars >= max_chars) break;
         const rest = src[g.read..];
-        var buf: [4]u8 = undefined;
+        var buf: [8]u8 = undefined;
         var out: []const u8 = undefined;
         var used: usize = 0;
         switch (stepIn(k, &st, rest)) {
@@ -293,7 +328,8 @@ pub fn toUtf(k: Kind, src: []const u8, flags: c_int, state: ?*usize, dst: []u8, 
                 continue;
             },
             .char => |c| {
-                out = buf[0..ucd.encodeTcl(c.cp, &buf)];
+                // `identity` of Tcl 8.6 copies the bytes.
+                out = if (tcl86 and k == .identity) rest[0..1] else if (tcl86 and c.cp > 0xFFFF) halves(c.cp, &buf) else buf[0..ucd.encodeTcl(c.cp, buf[0..4])];
                 used = c.len;
             },
             .pending => |cp| {
@@ -304,11 +340,11 @@ pub fn toUtf(k: Kind, src: []const u8, flags: c_int, state: ?*usize, dst: []u8, 
                     g.rc = SYNTAX;
                     break;
                 }
-                out = buf[0..ucd.encodeTcl(if (profile == .tcl8) cp else 0xFFFD, &buf)];
+                out = buf[0..ucd.encodeTcl(if (profile == .tcl8) cp else 0xFFFD, buf[0..4])];
                 used = 3;
             },
             .more => {
-                if (flags & END == 0) {
+                if (flags & END == 0 or (tcl86 and profile == .strict)) {
                     g.rc = MULTIBYTE;
                     break;
                 }
@@ -316,7 +352,7 @@ pub fn toUtf(k: Kind, src: []const u8, flags: c_int, state: ?*usize, dst: []u8, 
                     g.rc = SYNTAX;
                     break;
                 }
-                out = buf[0..ucd.encodeTcl(if (profile == .tcl8) tcl8Of(k, rest[0]) else 0xFFFD, &buf)];
+                out = buf[0..ucd.encodeTcl(if (profile == .tcl8) tcl8Of(k, rest[0]) else 0xFFFD, buf[0..4])];
                 used = moreLen(k, rest);
             },
             .bad => |b| {
@@ -324,26 +360,38 @@ pub fn toUtf(k: Kind, src: []const u8, flags: c_int, state: ?*usize, dst: []u8, 
                     g.rc = SYNTAX;
                     break;
                 }
-                out = buf[0..ucd.encodeTcl(if (profile == .tcl8) (b.tcl8 orelse 0xFFFD) else 0xFFFD, &buf)];
+                out = buf[0..ucd.encodeTcl(if (profile == .tcl8) (b.tcl8 orelse 0xFFFD) else 0xFFFD, buf[0..4])];
                 used = b.len;
             },
         }
-        if (dst.len - g.wrote < utf_max) {
+        // Each character of the text needs TCL_UTF_MAX bytes of free
+        // space. The two halves of Tcl 8.6 are two characters.
+        const count: usize = if (tcl86 and out.len == 6) 2 else 1;
+        if (dst.len - g.wrote < utf_max * count) {
             g.rc = NOSPACE;
             break;
         }
         @memcpy(dst[g.wrote..][0..out.len], out);
         g.wrote += out.len;
         g.read += used;
-        g.chars += 1;
+        g.chars += count;
     }
     return g;
+}
+
+/// The text of Tcl 8.6 for a character above U+FFFF: the forms of its
+/// two surrogate halves.
+fn halves(cp: u21, buf: *[8]u8) []const u8 {
+    const v = cp - 0x10000;
+    _ = ucd.encodeTcl(@intCast(0xD800 + (v >> 10)), buf[0..4]);
+    _ = ucd.encodeTcl(@intCast(0xDC00 + (v & 0x3FF)), buf[3..7]);
+    return buf[0..6];
 }
 
 /// The character of the profile `tcl8` for a cut form at the end.
 fn tcl8Of(k: Kind, b: u8) u21 {
     return switch (k) {
-        .utf8 => encuni.tcl8Byte(b),
+        .utf8 => if (tcl86) b else encuni.tcl8Byte(b),
         .form => |f| if (f.unit == .cesu8) encuni.tcl8Byte(b) else 0xFFFD,
         .table => |e| if (e == .escape) 0xFFFD else b,
         else => b,
@@ -410,14 +458,18 @@ pub fn fromUtf(k: Kind, src: []const u8, flags: c_int, state: ?*usize, dst: []u8
             g.rc = UNKNOWN;
             break;
         };
-        if (dst.len - g.wrote < out.len) {
+        // At Tcl 8.6, a character of UTF-8 goes in only while the free
+        // space is more than TCL_UTF_MAX bytes.
+        const need = if (tcl86 and k == .utf8) utf_max + 1 else out.len;
+        if (dst.len - g.wrote < need) {
             g.rc = NOSPACE;
             break;
         }
         @memcpy(dst[g.wrote..][0..out.len], out);
         g.wrote += out.len;
         g.read += used;
-        g.chars += 1;
+        // A character above U+FFFF is two units of `unicode` at Tcl 8.6.
+        g.chars += if (tcl86 and k == .form and cp > 0xFFFF) 2 else 1;
     }
     // The end of an escape-driven encoding goes back to its first table.
     if (g.rc == OK and flags & END != 0 and k == .table and k.table == .escape) {

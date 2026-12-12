@@ -106,6 +106,7 @@ int Cxenc_Init(Tcl_Interp *interp) {
     const char *s;
     int rc;
     static const Tcl_EncodingType rot = { "cxrot", RotTo, RotFrom, RotFree, NULL, 1 };
+    static const Tcl_EncodingType keep = { "cxkeep", RotTo, RotFrom, NULL, NULL, 1 };
     if (Tcl_InitStubs(interp, "8.6", 0) == NULL) return TCL_ERROR;
     out = Tcl_NewListObj(0, NULL);
     Tcl_IncrRefCount(out);
@@ -159,6 +160,32 @@ int Cxenc_Init(Tcl_Interp *interp) {
     Conv(interp, "to unicode", 1, "unicode", "a\0\x2d\x4e", 4, 3, 64);
     Conv(interp, "to unicode odd", 1, "unicode", "a\0b", 3, TCL_ENCODING_START, 64);
     Conv(interp, "to no terminate", 1, "utf-8", "ab", 2, 3 | TCL_ENCODING_NO_TERMINATE, 2);
+    Conv(interp, "to utf-8 cp1252", 1, "utf-8", "a\x80\x9f", 3, 3, 64);
+    Conv(interp, "to utf-8 overlong", 1, "utf-8", "a\xe0\x80\x80z", 5, 3, 64);
+    Conv(interp, "to utf-8 c0 80", 1, "utf-8", "a\xc0\x80z", 4, 3, 64);
+    Conv(interp, "to utf-8 surrogate", 1, "utf-8", "a\xed\xa0\x80z", 5, 3, 64);
+    Conv(interp, "to utf-8 four", 1, "utf-8", "a\xf0\x9f\x98\x80z", 6, 3, 64);
+    Conv(interp, "to utf-8 above", 1, "utf-8", "a\xf4\x90\x80\x80z", 6, 3, 64);
+    Conv(interp, "to utf-8 f5", 1, "utf-8", "a\xf5z", 3, 3, 64);
+    Conv(interp, "to utf-8 overlong stop", 1, "utf-8", "a\xe0\x80\x80z", 5, 3 | TCL_ENCODING_STOPONERROR, 64);
+    Conv(interp, "to utf-8 nospace 3", 1, "utf-8", "ab\xc3\xa9", 4, 3, 5);
+    Conv(interp, "to utf-8 partial stop", 1, "utf-8", "a\xc3", 2, 3 | TCL_ENCODING_STOPONERROR, 64);
+    Conv(interp, "to ascii high", 1, "ascii", "a\xe9\x80", 3, 3, 64);
+    Conv(interp, "to ascii stop", 1, "ascii", "a\xe9", 2, 3 | TCL_ENCODING_STOPONERROR, 64);
+    Conv(interp, "to latin1 c1", 1, "iso8859-1", "a\x80", 2, 3, 64);
+    Conv(interp, "to identity high", 1, "identity", "a\x80\xc3", 3, 3, 64);
+    Conv(interp, "to unicode lone", 1, "unicode", "\x00\xd8\x41\x00", 4, 3, 64);
+    Conv(interp, "to unicode lone stop", 1, "unicode", "\x00\xdc\x41\x00", 4, 3 | TCL_ENCODING_STOPONERROR, 64);
+    Conv(interp, "to unicode pair", 1, "unicode", "\x3d\xd8\x00\xde", 4, 3, 64);
+    Conv(interp, "to unicode pair nospace 5", 1, "unicode", "\x3d\xd8\x00\xde", 4, 3, 5);
+    Conv(interp, "to unicode pair nospace 7", 1, "unicode", "\x3d\xd8\x00\xde", 4, 3, 7);
+    Conv(interp, "to unicode pair nospace 8", 1, "unicode", "\x3d\xd8\x00\xde", 4, 3, 8);
+    Conv(interp, "to utf-8 four nospace 7", 1, "utf-8", "\xf0\x9f\x98\x80", 4, 3, 7);
+    Conv(interp, "to unicode lone low", 1, "unicode", "\x00\xdc", 2, 3, 64);
+    Conv(interp, "to unicode high then a", 1, "unicode", "\x3d\xd8\x41\x00", 4, 3 | TCL_ENCODING_STOPONERROR, 64);
+    Conv(interp, "to utf-8 bad stop nul", 1, "utf-8", "\xc0\x80\xff", 3, 3 | TCL_ENCODING_STOPONERROR, 64);
+    Conv(interp, "to unicode odd end", 1, "unicode", "a\0b", 3, 3, 64);
+    Conv(interp, "to unicode high end", 1, "unicode", "\x3d\xd8", 2, TCL_ENCODING_START, 64);
 
     /* Conversions from UTF-8. */
     Conv(interp, "from utf-8", 0, "utf-8", "a\xc0\x80\xc3\xa9", 5, 3, 64);
@@ -168,6 +195,21 @@ int Cxenc_Init(Tcl_Interp *interp) {
     Conv(interp, "from unicode", 0, "unicode", "a\xe4\xb8\xad", -1, 3, 64);
     Conv(interp, "from nospace", 0, "iso8859-1", "abcdef", -1, 3, 4);
     Conv(interp, "from partial", 0, "iso8859-1", "a\xc3", 2, TCL_ENCODING_START, 64);
+    Conv(interp, "from utf-8 four", 0, "utf-8", "a\xf0\x9f\x98\x80", -1, 3, 64);
+    Conv(interp, "from utf-8 bad", 0, "utf-8", "a\xff\x80z", -1, 3, 64);
+    Conv(interp, "from utf-8 overlong", 0, "utf-8", "a\xe0\x80\x80z", -1, 3, 64);
+    Conv(interp, "from utf-8 nospace", 0, "utf-8", "abc", -1, 3, 4);
+    Conv(interp, "from utf-8 nospace 5", 0, "utf-8", "abc", -1, 3, 5);
+    Conv(interp, "from utf-8 nospace 6", 0, "utf-8", "abc", -1, 3, 6);
+    Conv(interp, "from utf-8 nospace 7", 0, "utf-8", "a\xc3\xa9", -1, 3, 7);
+    Conv(interp, "from utf-8 four nospace", 0, "utf-8", "\xf0\x9f\x98\x80", -1, 3, 6);
+    Conv(interp, "from utf-8 partial end", 0, "utf-8", "a\xe4\xb8", 3, 3, 64);
+    Conv(interp, "from ascii stop", 0, "ascii", "a\xc3\xa9z", -1, 3 | TCL_ENCODING_STOPONERROR, 64);
+    Conv(interp, "from latin1 bad", 0, "iso8859-1", "a\xff\x80z", -1, 3, 64);
+    Conv(interp, "from unicode four", 0, "unicode", "a\xf0\x9f\x98\x80", -1, 3, 64);
+    Conv(interp, "from unicode surrogate", 0, "unicode", "a\xed\xa0\x80", -1, 3, 64);
+    Conv(interp, "from identity", 0, "identity", "a\xc3\xa9\xff", -1, 3, 64);
+    Conv(interp, "from unicode nospace", 0, "unicode", "abc", -1, 3, 5);
 
     /* The DString forms. */
     e = Tcl_GetEncoding(interp, "iso8859-1");
@@ -211,6 +253,20 @@ int Cxenc_Init(Tcl_Interp *interp) {
     }
     Tcl_FreeEncoding(e);
     Put("created freed", Tcl_NewIntObj(freed));
+    /* This encoding stays, so `encoding names` lists it. */
+    Tcl_CreateEncoding(&keep);
+    Tcl_GetEncodingNames(interp);
+    {
+        int n, i, hits = 0;
+        Tcl_Obj **v;
+        Tcl_ListObjGetElements(NULL, Tcl_GetObjResult(interp), &n, &v);
+        for (i = 0; i < n; i++) {
+            if (!strcmp(Tcl_GetString(v[i]), "cxkeep")) hits++;
+            if (!strcmp(Tcl_GetString(v[i]), "cxrot")) hits += 10;
+        }
+        Put("names kept", Tcl_NewIntObj(hits));
+    }
+    Tcl_ResetResult(interp);
 
     /* The default folder and the search path. */
     Tcl_SetDefaultEncodingDir("/enc/dir");

@@ -608,6 +608,7 @@ test "cext: Tcl_WrongNumArgs and an empty key of Tcl_GetIndexFromObj" {
 }
 
 test "cext: the conversions of Tcl 9 stop, replace, and wait as Tcl does" {
+    if (@import("abi.zig").version == .@"8.6") return error.SkipZigTest;
     const c9 = @import("convert9.zig");
     var dst: [16]u8 = undefined;
     var st: usize = 0;
@@ -637,4 +638,46 @@ test "cext: the conversions of Tcl 9 stop, replace, and wait as Tcl does" {
     // A character that ASCII does not have is unknown when strict.
     g = c9.fromUtf(.ascii, "\xC3\xA9", c9.START | c9.END, &st, &dst);
     try std.testing.expectEqual(c9.UNKNOWN, g.rc);
+}
+
+test "cext: the conversions of Tcl 8.6 follow its rules over the encodings of ztcl" {
+    if (@import("abi.zig").version != .@"8.6") return error.SkipZigTest;
+    const c9 = @import("convert9.zig");
+    var dst: [16]u8 = undefined;
+    var st: usize = 0;
+    // A bad byte is the character of the byte, and STOPONERROR stops.
+    var g = c9.toUtf(.utf8, "A\x80", c9.START | c9.END, &st, &dst, 99);
+    try std.testing.expectEqualStrings("A\xC2\x80", dst[0..g.wrote]);
+    g = c9.toUtf(.utf8, "A\x80", c9.START | c9.END | c9.STOPONERROR, &st, &dst, 99);
+    try std.testing.expectEqual(c9.SYNTAX, g.rc);
+    // A character above U+FFFF is two characters: its surrogate halves.
+    g = c9.toUtf(.utf8, "\xF0\x9F\x98\x80", c9.START | c9.END, &st, &dst, 99);
+    try std.testing.expectEqualStrings("\xED\xA0\xBD\xED\xB8\x80", dst[0..g.wrote]);
+    try std.testing.expectEqual(@as(usize, 2), g.chars);
+    // A table of an .enc file converts both ways.
+    const cp1252 = c9.kindOf("cp1252").?;
+    g = c9.toUtf(cp1252, "A\x80", c9.START | c9.END, &st, &dst, 99);
+    try std.testing.expectEqualStrings("A\xE2\x82\xAC", dst[0..g.wrote]);
+    g = c9.fromUtf(cp1252, "A\xE2\x82\xAC\xE4\xB8\xAD", c9.START | c9.END, &st, &dst);
+    try std.testing.expectEqualStrings("A\x80?", dst[0..g.wrote]);
+    g = c9.fromUtf(cp1252, "A\xE4\xB8\xAD", c9.START | c9.END | c9.STOPONERROR, &st, &dst);
+    try std.testing.expectEqual(c9.UNKNOWN, g.rc);
+    // Text to UTF-8 needs more than TCL_UTF_MAX bytes of free space.
+    g = c9.fromUtf(.utf8, "abc", c9.START | c9.END, &st, dst[0..4]);
+    try std.testing.expectEqual(c9.NOSPACE, g.rc);
+    try std.testing.expectEqual(@as(usize, 1), g.wrote);
+}
+
+test "cext: encoding names of ztcl gets the encodings of Tcl_CreateEncoding" {
+    const encoding = @import("encoding.zig");
+    const enc = @import("../enc.zig");
+    const t: encoding.EncodingType = .{ .name = "cxtestenc", .to_utf = null, .from_utf = null, .free = null, .client_data = null, .null_size = 1 };
+    const h = encoding.Tcl_CreateEncoding(&t);
+    defer encoding.Tcl_FreeEncoding(h);
+    var arena = std.heap.ArenaAllocator.init(std.testing.allocator);
+    defer arena.deinit();
+    const names = try enc.package_names.?(arena.allocator());
+    for (names) |n| {
+        if (std.mem.eql(u8, n, "cxtestenc")) break;
+    } else return error.TestUnexpectedResult;
 }
