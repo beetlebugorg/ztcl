@@ -5,13 +5,14 @@
 //!
 //! A `Tcl_Namespace` is a record of this file with the layout of tcl.h
 //! (`name`, `fullName`, `clientData`, `deleteProc`, `parentPtr`), one for
-//! each full name of an interp. Each slot evaluates `namespace` of ztcl
-//! in the namespace of the record. A lookup runs `namespace exists`
-//! first, so it makes no namespace. The delete proc of a namespace runs
+//! each full name of an interp. Each slot calls a typed function of
+//! `ns.zig` through the typed call `host.call` (`zside.zig`), with no
+//! script. A lookup makes no namespace. The delete proc of a namespace runs
 //! at `Tcl_DeleteNamespace` and when the interp goes. A delete by a
 //! script of ztcl does not run it, because ztcl tells a package of no
 //! delete of a namespace. An ensemble is a command token of
-//! `interps.zig`, and its slots use `namespace ensemble configure`.
+//! `interps.zig`, and its slots read and set its options with the typed
+//! calls `ens_get` and `ens_set`.
 //!
 //! Copyright (c) 2026 Jeremy Collins
 //! SPDX-License-Identifier: BSD-2-Clause
@@ -20,7 +21,6 @@ const std = @import("std");
 const abi = @import("abi.zig");
 const obj = @import("obj.zig");
 const host = @import("host.zig");
-const regexp = @import("regexp.zig");
 const interps = @import("interps.zig");
 
 const Obj = obj.Obj;
@@ -61,45 +61,39 @@ fn text(s: []const u8) *Obj {
     return obj.Tcl_NewStringObj(s.ptr, @intCast(s.len));
 }
 
-fn push(list: *std.ArrayList(*Obj), o: *Obj) void {
-    obj.incr(o);
-    list.append(gpa, o) catch oom();
+/// The full name of `ns`, or "" for the current namespace.
+fn spaceName(ns: ?*Namespace) []const u8 {
+    return if (ns) |n| std.mem.span(n.full_name) else "";
 }
 
-fn word(list: *std.ArrayList(*Obj), s: []const u8) void {
-    push(list, text(s));
-}
-
-fn freeWords(list: *std.ArrayList(*Obj)) void {
-    for (list.items) |o| obj.decr(o);
-    list.deinit(gpa);
-}
-
-/// Evaluates the words of `list` in namespace `ns`, or in the current
-/// namespace for null, and frees them. Gives the result with a
-/// reference, or null after an error, with the message in the result of
-/// `ip` when `keep_err`.
-fn run(ip: *Interp, ns: ?*Namespace, list: *std.ArrayList(*Obj), keep_err: bool) ?*Obj {
-    var words = list.*;
-    var outer: std.ArrayList(*Obj) = .empty;
-    if (ns) |n| {
-        word(&outer, "::namespace");
-        word(&outer, "eval");
-        word(&outer, std.mem.span(n.full_name));
-        push(&outer, obj.Tcl_NewListObj(@intCast(words.items.len), words.items.ptr));
-        freeWords(&words);
-        words = outer;
-    }
-    const saved = obj.result(ip);
-    obj.incr(saved);
-    defer obj.decr(saved);
-    var r: ?*Obj = null;
-    if (regexp.run(ip, &words, &r) != OK) {
-        if (!keep_err) obj.Tcl_SetObjResult(ip, saved);
+/// Runs the operation `o` of `ns.zig` with the words `words` through
+/// the typed call. Gives the result with a reference, or null after an
+/// error, with the message in the result of `ip` when `keep_err`.
+fn op(ip: *Interp, o: host.Op, words: []const *Obj, keep_err: bool) ?*Obj {
+    if (host.call(ip, o, words) != OK) {
+        if (keep_err) {
+            host.takeReply(ip);
+            @import("errors.zig").takeError(ip);
+        }
         return null;
     }
-    list.* = .empty;
+    const r = host.objOf(host.reply);
+    obj.incr(r);
     return r;
+}
+
+/// `op` with text words.
+fn opText(ip: *Interp, o: host.Op, words: []const []const u8, keep_err: bool) ?*Obj {
+    var objs: [4]*Obj = undefined;
+    for (words, objs[0..words.len]) |w, *x| x.* = text(w);
+    return op(ip, o, objs[0..words.len], keep_err);
+}
+
+/// `op` for an operation with no value: gives OK or ERROR.
+fn opDone(ip: *Interp, o: host.Op, words: []const []const u8) c_int {
+    const r = opText(ip, o, words, true) orelse return ERROR;
+    obj.decr(r);
+    return OK;
 }
 
 fn fail(ip: *Interp, comptime fmt: []const u8, args: anytype) void {
@@ -131,17 +125,7 @@ fn record(ip: *Interp, full: []const u8) *Namespace {
 /// The full name of namespace `name` from namespace `ctx`, or null when
 /// it does not exist.
 fn lookup(ip: *Interp, name: []const u8, ctx: ?*Namespace, global: bool) ?*Namespace {
-    // apply {{n} {...} CTX} NAME: the body runs in the namespace CTX.
-    var lam: std.ArrayList(*Obj) = .empty;
-    defer freeWords(&lam);
-    word(&lam, "n");
-    word(&lam, "if {[::namespace exists $n]} {::namespace eval $n {::namespace current}}");
-    if (global) word(&lam, "::") else if (ctx) |c| word(&lam, std.mem.span(c.full_name));
-    var list: std.ArrayList(*Obj) = .empty;
-    word(&list, "::apply");
-    push(&list, obj.Tcl_NewListObj(@intCast(lam.items.len), lam.items.ptr));
-    word(&list, name);
-    const r = run(ip, null, &list, false) orelse return null;
+    const r = opText(ip, .ns_find, &.{ name, if (global) "::" else spaceName(ctx) }, false) orelse return null;
     defer obj.decr(r);
     const full = obj.text(r);
     if (full.len == 0) return null;
@@ -156,10 +140,7 @@ pub fn Tcl_FindNamespace(ip: *Interp, name: [*:0]const u8, ctx: ?*Namespace, fla
 }
 
 pub fn Tcl_GetCurrentNamespace(ip: *Interp) callconv(.c) *Namespace {
-    var list: std.ArrayList(*Obj) = .empty;
-    word(&list, "::namespace");
-    word(&list, "current");
-    const r = run(ip, null, &list, false) orelse return record(ip, "::");
+    const r = opText(ip, .ns_current, &.{}, false) orelse return record(ip, "::");
     defer obj.decr(r);
     return record(ip, obj.text(r));
 }
@@ -179,12 +160,7 @@ pub fn Tcl_CreateNamespace(ip: *Interp, name: [*:0]const u8, cd: ?*anyopaque, de
             return null;
         }
     }
-    var list: std.ArrayList(*Obj) = .empty;
-    word(&list, "::namespace");
-    word(&list, "eval");
-    word(&list, n);
-    word(&list, "::namespace current");
-    const r = run(ip, null, &list, true) orelse return null;
+    const r = opText(ip, .ns_create, &.{n}, true) orelse return null;
     defer obj.decr(r);
     const ns = record(ip, obj.text(r));
     ns.client_data = cd;
@@ -201,11 +177,7 @@ fn forget(ns: *Namespace) void {
 
 pub fn Tcl_DeleteNamespace(ns: *Namespace) callconv(.c) void {
     if (!ns.live) return;
-    var list: std.ArrayList(*Obj) = .empty;
-    word(&list, "::namespace");
-    word(&list, "delete");
-    word(&list, std.mem.span(ns.full_name));
-    if (run(ns.ip, null, &list, false)) |o| obj.decr(o);
+    if (opText(ns.ip, .ns_delete, &.{std.mem.span(ns.full_name)}, false)) |o| obj.decr(o);
     // The children go with it.
     const full = std.mem.span(ns.full_name);
     for (records.items) |c| {
@@ -215,21 +187,13 @@ pub fn Tcl_DeleteNamespace(ns: *Namespace) callconv(.c) void {
 }
 
 pub fn Tcl_Export(ip: *Interp, ns: ?*Namespace, pattern: [*:0]const u8, reset: c_int) callconv(.c) c_int {
-    var list: std.ArrayList(*Obj) = .empty;
-    word(&list, "::namespace");
-    word(&list, "export");
-    if (reset != 0) word(&list, "-clear");
-    word(&list, std.mem.span(pattern));
-    const r = run(ip, ns, &list, true) orelse return ERROR;
-    obj.decr(r);
-    return OK;
+    const p = std.mem.span(pattern);
+    if (reset != 0) return opDone(ip, .ns_export, &.{ spaceName(ns), "-clear", p });
+    return opDone(ip, .ns_export, &.{ spaceName(ns), p });
 }
 
 pub fn Tcl_AppendExportList(ip: *Interp, ns: ?*Namespace, out: *Obj) callconv(.c) c_int {
-    var list: std.ArrayList(*Obj) = .empty;
-    word(&list, "::namespace");
-    word(&list, "export");
-    const r = run(ip, ns, &list, true) orelse return ERROR;
+    const r = opText(ip, .ns_export, &.{spaceName(ns)}, true) orelse return ERROR;
     defer obj.decr(r);
     var n: abi.Size = 0;
     var items: [*]*Obj = undefined;
@@ -241,31 +205,17 @@ pub fn Tcl_AppendExportList(ip: *Interp, ns: ?*Namespace, out: *Obj) callconv(.c
 }
 
 pub fn Tcl_Import(ip: *Interp, ns: ?*Namespace, pattern: [*:0]const u8, force: c_int) callconv(.c) c_int {
-    var list: std.ArrayList(*Obj) = .empty;
-    word(&list, "::namespace");
-    word(&list, "import");
-    if (force != 0) word(&list, "-force");
-    word(&list, std.mem.span(pattern));
-    const r = run(ip, ns, &list, true) orelse return ERROR;
-    obj.decr(r);
-    return OK;
+    const p = std.mem.span(pattern);
+    if (force != 0) return opDone(ip, .ns_import, &.{ spaceName(ns), "-force", p });
+    return opDone(ip, .ns_import, &.{ spaceName(ns), p });
 }
 
 pub fn Tcl_ForgetImport(ip: *Interp, ns: ?*Namespace, pattern: [*:0]const u8) callconv(.c) c_int {
-    var list: std.ArrayList(*Obj) = .empty;
-    word(&list, "::namespace");
-    word(&list, "forget");
-    word(&list, std.mem.span(pattern));
-    const r = run(ip, ns, &list, true) orelse return ERROR;
-    obj.decr(r);
-    return OK;
+    return opDone(ip, .ns_forget, &.{ spaceName(ns), std.mem.span(pattern) });
 }
 
 pub fn Tcl_GetNamespaceUnknownHandler(ip: *Interp, ns: ?*Namespace) callconv(.c) ?*Obj {
-    var list: std.ArrayList(*Obj) = .empty;
-    word(&list, "::namespace");
-    word(&list, "unknown");
-    const r = run(ip, ns, &list, false) orelse return null;
+    const r = opText(ip, .ns_unknown, &.{spaceName(ns)}, false) orelse return null;
     // No handler gives null, as in Tcl.
     if (obj.text(r).len == 0) {
         obj.decr(r);
@@ -277,11 +227,7 @@ pub fn Tcl_GetNamespaceUnknownHandler(ip: *Interp, ns: ?*Namespace) callconv(.c)
 }
 
 pub fn Tcl_SetNamespaceUnknownHandler(ip: *Interp, ns: ?*Namespace, handler: ?*Obj) callconv(.c) c_int {
-    var list: std.ArrayList(*Obj) = .empty;
-    word(&list, "::namespace");
-    word(&list, "unknown");
-    if (handler) |h| push(&list, h) else word(&list, "");
-    const r = run(ip, ns, &list, true) orelse return ERROR;
+    const r = op(ip, .ns_unknown, &.{ text(spaceName(ns)), handler orelse text("") }, true) orelse return ERROR;
     obj.decr(r);
     return OK;
 }
@@ -318,9 +264,7 @@ fn fullName(c: *Command, buf: *std.ArrayList(u8)) []const u8 {
 fn isEnsemble(c: *Command) bool {
     var buf: std.ArrayList(u8) = .empty;
     defer buf.deinit(gpa);
-    var list: std.ArrayList(*Obj) = .empty;
-    for ([_][]const u8{ "::namespace", "ensemble", "exists", fullName(c, &buf) }) |w| word(&list, w);
-    const r = run(c.interp, null, &list, false) orelse return false;
+    const r = opText(c.interp, .ens_exists, &.{fullName(c, &buf)}, false) orelse return false;
     defer obj.decr(r);
     return std.mem.eql(u8, obj.text(r), "1");
 }
@@ -330,9 +274,7 @@ pub fn Tcl_IsEnsemble(c: *Command) callconv(.c) c_int {
 }
 
 pub fn Tcl_CreateEnsemble(ip: *Interp, name: [*:0]const u8, ns: ?*Namespace, flags: c_int) callconv(.c) ?*Command {
-    var list: std.ArrayList(*Obj) = .empty;
-    for ([_][]const u8{ "::namespace", "ensemble", "create", "-command", std.mem.span(name), "-prefixes", if (flags & ENSEMBLE_PREFIX != 0) "1" else "0" }) |w| word(&list, w);
-    const r = run(ip, ns orelse Tcl_GetCurrentNamespace(ip), &list, true) orelse return null;
+    const r = opText(ip, .ens_create, &.{ spaceName(ns), std.mem.span(name), if (flags & ENSEMBLE_PREFIX != 0) "1" else "0" }, true) orelse return null;
     defer obj.decr(r);
     const full = gpa.dupeSentinel(u8, obj.text(r), 0) catch oom();
     defer gpa.free(full);
@@ -358,9 +300,7 @@ fn getOpt(ip: *Interp, c: *Command, opt: []const u8, out: ?*?*Obj) c_int {
     }
     var buf: std.ArrayList(u8) = .empty;
     defer buf.deinit(gpa);
-    var list: std.ArrayList(*Obj) = .empty;
-    for ([_][]const u8{ "::namespace", "ensemble", "configure", fullName(c, &buf), opt }) |w| word(&list, w);
-    const r = run(ip, null, &list, true) orelse return ERROR;
+    const r = opText(ip, .ens_get, &.{ fullName(c, &buf), opt }, true) orelse return ERROR;
     if (out) |p| {
         if (obj.text(r).len == 0) {
             obj.decr(r);
@@ -380,10 +320,7 @@ fn setOpt(ip: *Interp, c: *Command, opt: []const u8, v: ?*Obj) c_int {
     }
     var buf: std.ArrayList(u8) = .empty;
     defer buf.deinit(gpa);
-    var list: std.ArrayList(*Obj) = .empty;
-    for ([_][]const u8{ "::namespace", "ensemble", "configure", fullName(c, &buf), opt }) |w| word(&list, w);
-    if (v) |o| push(&list, o) else word(&list, "");
-    const r = run(ip, null, &list, true) orelse return ERROR;
+    const r = op(ip, .ens_set, &.{ text(fullName(c, &buf)), text(opt), v orelse text("") }, true) orelse return ERROR;
     obj.decr(r);
     return OK;
 }

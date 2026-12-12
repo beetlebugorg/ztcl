@@ -402,6 +402,20 @@ fn callRun(it: *Interp, op: u32, args: []const Arg, comptime H: type) Error!Valu
     return it.fail("unknown host operation {d}", .{op});
 }
 
+/// The namespace key of the full name `v` ("::a::b" is "a::b", "::" is
+/// ""), or null for an empty word: the current namespace.
+fn spaceOf(it: *Interp, v: Value) Error!?[]const u8 {
+    const t = try it.str(v);
+    if (t.len == 0) return null;
+    return std.mem.trimStart(u8, t, ":");
+}
+
+/// The namespace of the first argument of a namespace operation.
+fn spaceArg(it: *Interp, args: []const Value) Error![]const u8 {
+    if (args.len == 0) return it.fail("the operation needs a namespace", .{});
+    return try spaceOf(it, args[0]) orelse it.ns;
+}
+
 /// The options of the `TCL_REG_*` bits of `flags`. The bits of the
 /// syntax are a prefix of the pattern.
 fn reOptions(it: *Interp, flags: Value) Error!@import("../regex.zig").Options {
@@ -577,6 +591,46 @@ pub const ops = struct {
         if (it.capabilities & @backingInt(interp_mod.Capability.interp) == 0)
             return it.failWords(&.{ "TCL", "LOOKUP", "COMMAND", "::interp" }, "invalid command name \"::interp\"", .{});
         return @import("../child.zig").createPath(it, args[0], try it.int(args[1]) != 0, false, it.tcl, null);
+    }
+    pub fn ns_find(it: *Interp, args: [2]Value, comptime _: type) Error!Value {
+        const ns = @import("../ns.zig");
+        const space = (try ns.findSpace(it, try it.str(args[0]), try spaceOf(it, args[1]) orelse it.ns)) orelse return Value.empty;
+        return ns.fullName(it, space);
+    }
+    pub fn ns_current(it: *Interp, _: [0]Value, comptime _: type) Error!Value {
+        return @import("../ns.zig").fullName(it, it.ns);
+    }
+    pub fn ns_create(it: *Interp, args: [1]Value, comptime _: type) Error!Value {
+        const ns = @import("../ns.zig");
+        return ns.fullName(it, try ns.createSpace(it, try it.str(args[0])));
+    }
+    pub fn ns_delete(it: *Interp, args: [1]Value, comptime _: type) Error!Value {
+        return @import("../ns.zig").deleteSpaces(it, &args);
+    }
+    pub fn ns_export(it: *Interp, args: []const Value, comptime _: type) Error!Value {
+        return @import("../ns.zig").exportIn(it, try spaceArg(it, args), args[1..]);
+    }
+    pub fn ns_import(it: *Interp, args: []const Value, comptime _: type) Error!Value {
+        return @import("../ns.zig").importIn(it, try spaceArg(it, args), args[1..]);
+    }
+    pub fn ns_forget(it: *Interp, args: []const Value, comptime _: type) Error!Value {
+        return @import("../ns.zig").forgetIn(it, try spaceArg(it, args), args[1..]);
+    }
+    pub fn ns_unknown(it: *Interp, args: []const Value, comptime _: type) Error!Value {
+        return @import("../ns.zig").unknownIn(it, try spaceArg(it, args), args[1..]);
+    }
+    pub fn ens_exists(it: *Interp, args: [1]Value, comptime _: type) Error!Value {
+        return .{ .int = @intFromBool(try @import("../ns.zig").ensembleExists(it, try it.str(args[0]))) };
+    }
+    pub fn ens_create(it: *Interp, args: [3]Value, comptime _: type) Error!Value {
+        return @import("../ns.zig").ensembleCreate(it, try spaceOf(it, args[0]) orelse it.ns, try it.str(args[1]), try it.int(args[2]) != 0);
+    }
+    pub fn ens_get(it: *Interp, args: [2]Value, comptime _: type) Error!Value {
+        return @import("../ns.zig").ensembleGet(it, try it.str(args[0]), try it.str(args[1]));
+    }
+    pub fn ens_set(it: *Interp, args: [3]Value, comptime _: type) Error!Value {
+        try @import("../ns.zig").ensembleSet(it, try it.str(args[0]), try it.str(args[1]), args[2]);
+        return Value.empty;
     }
     pub fn var_upvar(it: *Interp, args: [3]Value, comptime _: type) Error!Value {
         const cmds = @import("../cmds.zig");

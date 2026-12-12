@@ -253,6 +253,16 @@ The second part of step 11 (ztcl#2302) gives `ztcl::speech` a model and the adap
 - The header `bindings/c/ztcl/speech.h`, the Go package, and the Rust crate have no change. The ABI has no change.
 - The dump has the rows `speech`, `tclslot` (each slot of `src/cext/model.zig` at the level of `-Dtcl-api`), and `tclcommand` (each entry of `entries` of `src/speech/cmd.zig`, with its usage). The core function shows as a Zig signature, with `!` for an error set.
 - An entry of the model can have `tcl_c_len`: each text argument of the slot is a pointer and a `Tcl_Size`. `tclSlot` takes it as the default of `len`.
+
+### The result of step 8
+
+Step 8 (ztcl#2299) puts the namespace slots of `src/cext/namespaces.zig` on the typed call `host.call`, with no script:
+
+- `src/ns.zig` has typed functions for the slots: `findSpace`, `createSpace`, `deleteSpaces`, `exportIn`, `importIn`, `forgetIn`, `unknownIn`, `ensembleExists`, `ensembleCreate`, `ensembleGet`, and `ensembleSet`. The subcommands `delete`, `export`, `import`, `forget`, and `unknown` of `namespace` call the same bodies, so the command and the slots have one implementation.
+- A function of a namespace makes that namespace the current one for the call. It pushes no frame, as the slot of Tcl has none.
+- The new operations of `host.call` are `ns_find` (25) to `ens_set` (36) of `host.Op`. The native path and the WebAssembly path both use them.
+- `namespaces.zig` builds no words of `::namespace` and evaluates no script. Before, it had 40 such places.
+
 ### The result of step 6, part 1
 
 The first part of step 6 (ztcl#2298) adds the command value, and puts the variable traces of C on it:
