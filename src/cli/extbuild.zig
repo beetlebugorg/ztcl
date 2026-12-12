@@ -1,26 +1,31 @@
-//! The commands in Rust of a project: the extensions of `ztcl build`
-//! (ztcl#2379, docs/project-commands.md).
+//! The commands in Rust and Go of a project: the extensions of
+//! `ztcl run` and `ztcl build` (ztcl#2379, docs/project-commands.md).
 //!
 //! `plan` lists the extensions: the entries of the key `extensions` of
 //! the project file, or else each folder of the project (the project
-//! folder and the folders right under it) with a `Cargo.toml`. `build`
-//! checks each crate, compiles it to `wasm32-wasip1` with cargo, and
-//! loads the module in a probe interpreter, as the program will. The
-//! module goes into the program as `ext/NAME.wasm`, and a first script,
-//! `ext/load.tcl`, loads each one at start with `ztcl::wasm package` in
-//! its namespace (`::rust` by default).
+//! folder and the folders right under it) with a `Cargo.toml` or a
+//! `go.mod`. `build` checks the sources of each one, compiles a crate
+//! to `wasm32-wasip1` with cargo or a Go package to `wasip1` with
+//! `go build -buildmode=c-shared`, and loads the module in a probe
+//! interpreter, as the program will. The module goes into the program
+//! as `ext/N-NAME.wasm`, and a first script, `ext/load.tcl`, loads each
+//! one at start with `ztcl::wasm package` in its namespace (`::rust` or
+//! `::go` by default). A module whose sources did not change comes from
+//! `build/ext/cache`, with no cargo or go and no probe.
 //!
-//! A crate that cannot give a command is an error with a diagnostic: a
+//! Sources that cannot give a command are an error with a finding: a
 //! code, the file and the line, what the build found, and the smallest
 //! fix to copy, with the Tcl line that calls the command and the anchor
-//! of the docs. The diagnostics are for a person and for an AI agent
-//! alike: `ztcl build -json` writes each one as a line of JSON. The cases:
-//! `bin-crate` (a crate with no `cdylib`), `no-sdk` (no dependency on the
-//! SDK), `no-commands` (no `ztcl::commands!` or `ztcl::register` in the
-//! sources), `not-listed` (a `fn` of the signature of a command that
-//! no `commands!` names: a warning), `signature` (a function of
-//! `commands!` with another signature: the compile error of cargo), and
-//! `clash` (a command that has the name of a command of Tcl). An entry
+//! of the docs. The findings are for a person and for an AI agent
+//! alike: `ztcl build -json` writes each one as a line of JSON. The
+//! checks read the sources as text, before the compiler runs, so they
+//! name the cause where the compiler would give a long error: Rust has
+//! `bin-crate`, `no-sdk`, `no-commands`, `two-lists`, `signature`, and
+//! `not-listed` (a warning); Go has `no-module`, `no-sdk`, `not-main`,
+//! `no-import` (such as a program with code in `func main`),
+//! `no-commands`, `no-main`, and `not-listed`, and its `signature`
+//! comes from the error of go. The probe gives `clash` (a command with
+//! the name of a command of the namespace) and `no-commands`. An entry
 //! with `helper 1` gets no check of its commands.
 //!
 //! Copyright (c) 2026 Jeremy Collins
@@ -110,6 +115,7 @@ pub fn plan(io: Io, a: Allocator, dir: Io.Dir, proj: project.Project) ![]Ext {
         return out.items;
     }
     if (isFile(io, dir, "Cargo.toml")) try out.append(a, .{ .path = "." });
+    if (isFile(io, dir, "go.mod")) try out.append(a, .{ .path = ".", .lang = "go", .ns = "::go" });
     var top = dir.openDir(io, ".", .{ .iterate = true }) catch return out.items;
     defer top.close(io);
     var names: std.ArrayList([]const u8) = .empty;
@@ -118,14 +124,15 @@ pub fn plan(io: Io, a: Allocator, dir: Io.Dir, proj: project.Project) ![]Ext {
         if (e.kind != .directory or e.name.len == 0 or e.name[0] == '.') continue;
         if (eql(e.name, "build") or eql(e.name, "target")) continue;
         const toml = try std.fs.path.join(a, &.{ e.name, "Cargo.toml" });
-        if (isFile(io, dir, toml)) try names.append(a, try a.dupe(u8, e.name));
+        const mod = try std.fs.path.join(a, &.{ e.name, "go.mod" });
+        if (isFile(io, dir, toml) or isFile(io, dir, mod)) try names.append(a, try a.dupe(u8, e.name));
     }
     std.mem.sort([]const u8, names.items, {}, struct {
         fn lt(_: void, x: []const u8, y: []const u8) bool {
             return std.mem.lessThan(u8, x, y);
         }
     }.lt);
-    for (names.items) |n| try out.append(a, .{ .path = n });
+    for (names.items) |n| try out.append(a, if (isGo(io, a, dir, n)) .{ .path = n, .lang = "go", .ns = "::go" } else .{ .path = n });
     return out.items;
 }
 
@@ -157,14 +164,28 @@ const Source = struct { path: []const u8, text: []const u8 };
 
 /// The `.rs` files below `src` of a crate.
 fn sources(io: Io, a: Allocator, top: Io.Dir, crate: []const u8) ![]Source {
+    return sourcesOf(io, a, top, try std.fs.path.join(a, &.{ crate, "src" }), ".rs", true);
+}
+
+/// The `.go` files of a Go package, with no tests.
+fn goSources(io: Io, a: Allocator, top: Io.Dir, pkg: []const u8) ![]Source {
+    const all = try sourcesOf(io, a, top, pkg, ".go", false);
     var out: std.ArrayList(Source) = .empty;
-    const src = try std.fs.path.join(a, &.{ crate, "src" });
+    for (all) |x| if (!std.mem.endsWith(u8, x.path, "_test.go")) try out.append(a, x);
+    return out.items;
+}
+
+/// The files with the end `ext` below the folder `src`, in all its
+/// folders when `deep`.
+fn sourcesOf(io: Io, a: Allocator, top: Io.Dir, src: []const u8, ext: []const u8, deep: bool) ![]Source {
+    var out: std.ArrayList(Source) = .empty;
     var dir = top.openDir(io, src, .{ .iterate = true }) catch return out.items;
     defer dir.close(io);
     var w = try dir.walk(a);
     defer w.deinit();
     while (try w.next(io)) |e| {
-        if (e.kind != .file or !std.mem.endsWith(u8, e.path, ".rs")) continue;
+        if (e.kind != .file or !std.mem.endsWith(u8, e.path, ext)) continue;
+        if (!deep and std.mem.indexOfAny(u8, e.path, "/\\") != null) continue;
         const p = try std.fs.path.join(a, &.{ src, e.path });
         const text = top.readFileAlloc(io, p, a, .limited(4 << 20)) catch continue;
         try out.append(a, .{ .path = p, .text = text });
@@ -423,7 +444,8 @@ fn artifact(a: Allocator, json_lines: []const u8) !?[]const u8 {
 /// lock file, and its sources.
 fn cacheKey(io: Io, a: Allocator, dir: Io.Dir, e: Ext, srcs: []const Source) ![]const u8 {
     var h = std.crypto.hash.sha2.Sha256.init(.{});
-    for ([_][]const u8{ "Cargo.toml", "Cargo.lock" }) |n| {
+    const manifests: [2][]const u8 = if (eql(e.lang, "go")) .{ "go.mod", "go.sum" } else .{ "Cargo.toml", "Cargo.lock" };
+    for (manifests) |n| {
         const p = try std.fs.path.join(a, &.{ e.path, n });
         const t = dir.readFileAlloc(io, p, a, .limited(4 << 20)) catch "";
         h.update(n);
@@ -442,7 +464,7 @@ fn cacheKey(io: Io, a: Allocator, dir: Io.Dir, e: Ext, srcs: []const Source) ![]
 
 /// Runs cargo for one crate in `dir`. Gives the bytes of the module, or
 /// null after a finding.
-fn cargo(io: Io, a: Allocator, dir: Io.Dir, e: Ext, diags: *std.ArrayList(Diag), out: *Io.Writer) !?[]const u8 {
+fn cargo(io: Io, a: Allocator, dir: Io.Dir, e: Ext, env: *const std.process.Environ.Map, diags: *std.ArrayList(Diag), out: *Io.Writer) !?[]const u8 {
     const manifest = try std.fs.path.join(a, &.{ e.path, "Cargo.toml" });
     if (comptime builtin.cpu.arch.isWasm()) {
         try diags.append(a, .{ .code = "no-cargo", .file = manifest, .message = "a build in WebAssembly cannot run cargo" });
@@ -453,6 +475,7 @@ fn cargo(io: Io, a: Allocator, dir: Io.Dir, e: Ext, diags: *std.ArrayList(Diag),
     const r = std.process.run(a, io, .{
         .argv = &.{ "cargo", "build", "--release", "--target", "wasm32-wasip1", "--manifest-path", manifest, "--target-dir", "build/ext", "--message-format=json-render-diagnostics" },
         .cwd = .{ .dir = dir },
+        .environ_map = env,
         .stdout_limit = .limited(64 << 20),
         .stderr_limit = .limited(16 << 20),
     }) catch |err| {
@@ -481,6 +504,232 @@ fn cargo(io: Io, a: Allocator, dir: Io.Dir, e: Ext, diags: *std.ArrayList(Diag),
     };
     return dir.readFileAlloc(io, path, a, .limited(64 << 20)) catch |err| {
         try diags.append(a, .{ .code = "compile", .file = path, .message = try std.fmt.allocPrint(a, "cannot read the module: {s}", .{@errorName(err)}) });
+        return null;
+    };
+}
+
+/// The import path of the SDK of Go.
+pub const go_sdk = "github.com/beetlebugorg/ztcl/sdk/go";
+const go_init_fix = "func init() {\n\tztcl.Command(\"greet\", func(args []string) (string, error) {\n\t\treturn \"hello \" + strings.Join(args, \" \"), nil\n\t})\n}";
+
+/// A `func NAME(args []string) (string, error)` of a Go source.
+fn goCommandFns(a: Allocator, s: Source) ![]PubFn {
+    var out: std.ArrayList(PubFn) = .empty;
+    var at: usize = 0;
+    while (std.mem.indexOfPos(u8, s.text, at, "func ")) |k| : (at = k + 5) {
+        if (k > 0 and s.text[k - 1] != '\n') continue;
+        var e = k + 5;
+        while (e < s.text.len and (std.ascii.isAlphanumeric(s.text[e]) or s.text[e] == '_')) e += 1;
+        const name = s.text[k + 5 .. e];
+        if (name.len == 0 or e >= s.text.len or s.text[e] != '(') continue;
+        const close = std.mem.indexOfScalarPos(u8, s.text, e, ')') orelse continue;
+        const params = std.mem.trim(u8, s.text[e + 1 .. close], " \t");
+        if (!std.mem.endsWith(u8, params, "[]string") or std.mem.indexOfScalar(u8, params, ',') != null) continue;
+        const rest = s.text[close + 1 .. @min(s.text.len, close + 30)];
+        if (!std.mem.startsWith(u8, std.mem.trimStart(u8, rest, " \t"), "(string, error)")) continue;
+        try out.append(a, .{ .name = name, .line = lineOf(s.text, k), .file = s.path });
+    }
+    return out.items;
+}
+
+/// The name in Tcl of the Go function `name`: an exported `Greet` is
+/// `greet`.
+fn tclName(a: Allocator, name: []const u8) ![]const u8 {
+    const t = try a.dupe(u8, name);
+    if (t.len > 0) t[0] = std.ascii.toLower(t[0]);
+    return t;
+}
+
+/// The line of `func main(` in the sources, and whether its body is
+/// empty.
+fn goMain(srcs: []const Source) ?struct { file: []const u8, line: u32, empty: bool } {
+    for (srcs) |s| {
+        var at: usize = 0;
+        while (std.mem.indexOfPos(u8, s.text, at, "func main()")) |k| : (at = k + 11) {
+            if (k > 0 and s.text[k - 1] != '\n') continue;
+            const open = std.mem.indexOfScalarPos(u8, s.text, k, '{') orelse return null;
+            var j = open + 1;
+            while (j < s.text.len and std.ascii.isWhitespace(s.text[j])) j += 1;
+            return .{ .file = s.path, .line = lineOf(s.text, k), .empty = j < s.text.len and s.text[j] == '}' };
+        }
+    }
+    return null;
+}
+
+/// The checks of a Go package before go runs.
+fn goCheck(io: Io, a: Allocator, dir: Io.Dir, e: Ext, srcs: []const Source, diags: *std.ArrayList(Diag)) !bool {
+    const mod_path = try std.fs.path.join(a, &.{ e.path, "go.mod" });
+    const ns_call = if (eql(e.ns, "::")) "" else std.mem.trimStart(u8, e.ns, ":");
+    const sep = if (ns_call.len > 0) "::" else "";
+    const mod = dir.readFileAlloc(io, mod_path, a, .limited(1 << 20)) catch {
+        try diags.append(a, .{ .code = "no-module", .file = mod_path, .message = "the extension has no go.mod", .hint = "an extension in Go is a module: run these commands in its folder", .fix = "go mod init example.com/NAME\ngo get " ++ go_sdk ++ "@main" });
+        return false;
+    };
+    var ok = true;
+    if (std.mem.indexOf(u8, mod, go_sdk) == null) {
+        try diags.append(a, .{
+            .code = "no-sdk",
+            .file = mod_path,
+            .message = "go.mod has no requirement of the SDK of ztcl (" ++ go_sdk ++ ")",
+            .hint = "run the command in the folder of the package",
+            .fix = "go get " ++ go_sdk ++ "@main",
+        });
+        ok = false;
+    }
+    if (srcs.len == 0) {
+        try diags.append(a, .{ .code = "no-commands", .file = e.path, .message = "the package has no .go file", .fix = "package main\n\nimport \"" ++ go_sdk ++ "\"\n\n" ++ go_init_fix ++ "\n\nfunc main() {}" });
+        return false;
+    }
+    for (srcs) |src| {
+        const k = std.mem.indexOf(u8, src.text, "\npackage ") orelse if (std.mem.startsWith(u8, src.text, "package ")) @as(usize, 0) else continue;
+        const start = if (src.text[k] == '\n') k + 1 else k;
+        const end = std.mem.indexOfAnyPos(u8, src.text, start, " \t\r\n") orelse src.text.len;
+        const line_end = std.mem.indexOfScalarPos(u8, src.text, start, '\n') orelse src.text.len;
+        const name = std.mem.trim(u8, src.text[start + 8 .. line_end], " \t\r");
+        _ = end;
+        if (eql(name, "main")) continue;
+        try diags.append(a, .{
+            .code = "not-main",
+            .file = src.path,
+            .line = lineOf(src.text, start),
+            .message = try std.fmt.allocPrint(a, "the package is {s}: a module of commands is the package main", .{name}),
+            .hint = "go build makes a module of the package main only; keep the other code in a package that main imports",
+            .fix = "package main",
+        });
+        return false;
+    }
+    const imports = for (srcs) |src| {
+        if (std.mem.indexOf(u8, src.text, "\"" ++ go_sdk ++ "\"") != null) break true;
+    } else false;
+    const fns = blk: {
+        var l: std.ArrayList(PubFn) = .empty;
+        for (srcs) |src| try l.appendSlice(a, try goCommandFns(a, src));
+        break :blk l.items;
+    };
+    var calls: usize = 0;
+    for (srcs) |src| calls += std.mem.count(u8, src.text, "ztcl.Command(");
+    const example = if (fns.len > 0) try tclName(a, fns[0].name) else "greet";
+    const call = try std.fmt.allocPrint(a, "{s}{s}{s} World", .{ ns_call, sep, example });
+    const fix_init = if (fns.len > 0) b: {
+        var t: std.ArrayList(u8) = .empty;
+        try t.appendSlice(a, "func init() {\n");
+        for (fns) |f| try t.print(a, "\tztcl.Command(\"{s}\", {s})\n", .{ try tclName(a, f.name), f.name });
+        try t.appendSlice(a, "}");
+        break :b t.items;
+    } else go_init_fix;
+    if (!e.helper and (!imports or calls == 0)) {
+        const main = goMain(srcs);
+        const found = if (main) |m| (if (m.empty)
+            try std.fmt.allocPrint(a, "func main() at line {d}", .{m.line})
+        else
+            try std.fmt.allocPrint(a, "a program: func main() at line {d} runs code, and a module runs no main", .{m.line})) else "no func main";
+        try diags.append(a, .{
+            .code = if (!imports) "no-import" else "no-commands",
+            .file = if (main) |m| m.file else srcs[0].path,
+            .line = if (main) |m| m.line else 0,
+            .message = if (!imports)
+                try std.fmt.allocPrint(a, "the package does not import the SDK of ztcl, so it registers no command; found {s}", .{found})
+            else
+                try std.fmt.allocPrint(a, "the package registers no command: no ztcl.Command call; found {s}", .{found}),
+            .hint = "import the SDK and call ztcl.Command for each command in a func init; func main stays empty",
+            .fix = try std.fmt.allocPrint(a, "import \"{s}\"\n\n{s}\n\nfunc main() {{}}", .{ go_sdk, fix_init }),
+            .call = call,
+        });
+        return false;
+    }
+    if (goMain(srcs) == null) {
+        try diags.append(a, .{ .code = "no-main", .file = srcs[0].path, .message = "the package main has no func main, which go build needs", .fix = "func main() {}" });
+        ok = false;
+    }
+    if (e.helper) return ok;
+    for (fns) |f| {
+        var used = false;
+        for (srcs) |src| {
+            var at: usize = 0;
+            while (std.mem.indexOfPos(u8, src.text, at, "ztcl.Command(")) |k| : (at = k + 13) {
+                const end = std.mem.indexOfScalarPos(u8, src.text, k, '\n') orelse src.text.len;
+                if (std.mem.indexOf(u8, src.text[k..end], f.name) != null) used = true;
+            }
+        }
+        if (used) continue;
+        try diags.append(a, .{
+            .code = "not-listed",
+            .level = "warning",
+            .file = f.file,
+            .line = f.line,
+            .message = try std.fmt.allocPrint(a, "func {s} has the signature of a command, and no ztcl.Command registers it", .{f.name}),
+            .hint = "register it in func init, or give the entry helper 1 in the project file if it only helps",
+            .fix = try std.fmt.allocPrint(a, "ztcl.Command(\"{s}\", {s})", .{ try tclName(a, f.name), f.name }),
+        });
+    }
+    return ok;
+}
+
+/// The `signature` finding of a failed go build, or null: go says
+/// "./main.go:12:25: cannot use NAME (...) as ztcl.Func value".
+fn goSignatureDiag(a: Allocator, e: Ext, stderr: []const u8) !?Diag {
+    const k = std.mem.indexOf(u8, stderr, "ztcl.Func") orelse return null;
+    const line_start = if (std.mem.lastIndexOfScalar(u8, stderr[0..k], '\n')) |n| n + 1 else 0;
+    const line_end = std.mem.indexOfScalarPos(u8, stderr, k, '\n') orelse stderr.len;
+    const text = stderr[line_start..line_end];
+    var parts = std.mem.splitScalar(u8, text, ':');
+    const f = std.mem.trimStart(u8, parts.next() orelse "", "./");
+    const line = std.fmt.parseInt(u32, parts.next() orelse "0", 10) catch 0;
+    _ = parts.next();
+    const msg = std.mem.trim(u8, parts.rest(), " ");
+    return .{
+        .code = "signature",
+        .file = try std.fs.path.join(a, &.{ e.path, f }),
+        .line = line,
+        .message = try std.fmt.allocPrint(a, "a command has the signature func(args []string) (string, error): go says: {s}", .{msg}),
+        .hint = "a command gets the words after its name in args, and gives its result or an error",
+        .fix = "func NAME(args []string) (string, error) {\n\treturn strings.Join(args, \" \"), nil\n}",
+    };
+}
+
+/// Runs go for one package in `dir`. Gives the bytes of the module, or
+/// null after a finding.
+fn goBuild(io: Io, a: Allocator, dir: Io.Dir, e: Ext, env: *const std.process.Environ.Map, diags: *std.ArrayList(Diag), out: *Io.Writer) !?[]const u8 {
+    const mod_path = try std.fs.path.join(a, &.{ e.path, "go.mod" });
+    if (comptime builtin.cpu.arch.isWasm()) {
+        try diags.append(a, .{ .code = "no-go", .file = mod_path, .message = "a build in WebAssembly cannot run go" });
+        return null;
+    }
+    try out.print("ztcl: go build of {s} for wasip1\n", .{e.path});
+    try out.flush();
+    dir.createDirPath(io, "build/ext/go") catch {};
+    const abs = try dir.realPathFileAlloc(io, "build/ext/go", a);
+    const wasm = try std.fmt.allocPrint(a, "{s}/{s}.wasm", .{ abs, std.fs.path.basename(if (eql(e.path, ".")) "main" else e.path) });
+    var map = try env.clone(a);
+    try map.put("GOOS", "wasip1");
+    try map.put("GOARCH", "wasm");
+    const pkg_abs = try dir.realPathFileAlloc(io, e.path, a);
+    const r = std.process.run(a, io, .{
+        .argv = &.{ "go", "build", "-buildmode=c-shared", "-trimpath", "-o", wasm, "." },
+        .cwd = .{ .path = pkg_abs },
+        .environ_map = &map,
+        .stdout_limit = .limited(16 << 20),
+        .stderr_limit = .limited(16 << 20),
+    }) catch |err| {
+        try diags.append(a, .{
+            .code = "no-go",
+            .file = mod_path,
+            .message = try std.fmt.allocPrint(a, "cannot run go: {s}", .{@errorName(err)}),
+            .hint = "install Go 1.24 or later (https://go.dev/dl)",
+        });
+        return null;
+    };
+    if (!r.term.success()) {
+        if (try goSignatureDiag(a, e, r.stderr)) |d| {
+            try diags.append(a, d);
+        } else {
+            const t = if (r.stderr.len > 4000) r.stderr[r.stderr.len - 4000 ..] else r.stderr;
+            try diags.append(a, .{ .code = "compile", .file = mod_path, .message = try std.fmt.allocPrint(a, "go build failed:\n{s}", .{t}) });
+        }
+        return null;
+    }
+    return dir.readFileAlloc(io, wasm, a, .limited(64 << 20)) catch |err| {
+        try diags.append(a, .{ .code = "compile", .file = wasm, .message = try std.fmt.allocPrint(a, "cannot read the module: {s}", .{@errorName(err)}) });
         return null;
     };
 }
@@ -545,8 +794,8 @@ fn probe(a: Allocator, e: Ext, bytes: []const u8, diags: *std.ArrayList(Diag)) !
             .code = "no-commands",
             .file = e.path,
             .message = "the module registers no command when it loads",
-            .hint = "name each command in ztcl::commands! at the end of src/lib.rs",
-            .fix = "ztcl::commands!(greet);",
+            .hint = if (eql(e.lang, "go")) "call ztcl.Command for each command in a func init" else "name each command in ztcl::commands! at the end of src/lib.rs",
+            .fix = if (eql(e.lang, "go")) go_init_fix else "ztcl::commands!(greet);",
         });
         return false;
     }
@@ -555,31 +804,35 @@ fn probe(a: Allocator, e: Ext, bytes: []const u8, diags: *std.ArrayList(Diag)) !
 
 /// Checks and builds each extension of the project in `dir`. A module
 /// whose sources did not change since the last build comes from the
-/// cache in `build/ext/cache`, with no run of cargo.
-pub fn build(io: Io, a: Allocator, dir: Io.Dir, exts: []const Ext, out: *Io.Writer) !Built {
+/// cache in `build/ext/cache`, with no run of cargo or go. `env` is the
+/// environment of cargo and go.
+pub fn build(io: Io, a: Allocator, dir: Io.Dir, exts: []const Ext, env: *const std.process.Environ.Map, out: *Io.Writer) !Built {
     var diags: std.ArrayList(Diag) = .empty;
     var entries: std.ArrayList(wb.Entry) = .empty;
     var names: std.ArrayList([]const u8) = .empty;
     var failed = false;
     for (exts, 0..) |e, i| {
-        if (eql(e.lang, "go") or eql(e.mode, "native")) {
+        if (eql(e.mode, "native")) {
             try diags.append(a, .{
                 .code = "not-yet",
                 .file = e.path,
-                .message = try std.fmt.allocPrint(a, "this version of ztcl builds only extensions in Rust of mode wasm, not {s} of mode {s}", .{ e.lang, e.mode }),
-                .hint = "Go and the mode native come in a later version (ztcl#2379)",
+                .message = "this version of ztcl builds only extensions of the mode wasm",
+                .hint = "the mode native comes in a later version (ztcl#2379)",
             });
             failed = true;
             continue;
         }
-        const srcs = try sources(io, a, dir, e.path);
-        if (!try check(io, a, dir, e, srcs, &diags)) {
+        const go = eql(e.lang, "go");
+        const srcs = if (go) try goSources(io, a, dir, e.path) else try sources(io, a, dir, e.path);
+        if (!(if (go) try goCheck(io, a, dir, e, srcs, &diags) else try check(io, a, dir, e, srcs, &diags))) {
             failed = true;
             continue;
         }
         var key = try cacheKey(io, a, dir, e, srcs);
+        var cached = true;
         const bytes = dir.readFileAlloc(io, key, a, .limited(64 << 20)) catch blk: {
-            const b = (try cargo(io, a, dir, e, &diags, out)) orelse {
+            cached = false;
+            const b = (if (go) try goBuild(io, a, dir, e, env, &diags, out) else try cargo(io, a, dir, e, env, &diags, out)) orelse {
                 failed = true;
                 continue;
             };
@@ -587,7 +840,8 @@ pub fn build(io: Io, a: Allocator, dir: Io.Dir, exts: []const Ext, out: *Io.Writ
             key = try cacheKey(io, a, dir, e, srcs);
             break :blk b;
         };
-        if (!try probe(a, e, bytes, &diags)) {
+        // A module of the cache passed the probe when it was built.
+        if (!cached and !try probe(a, e, bytes, &diags)) {
             failed = true;
             continue;
         }
@@ -629,7 +883,7 @@ pub fn report(a: Allocator, diags: []const Diag, json: bool, out: *Io.Writer) !v
         if (d.fix.len > 0) {
             try out.writeAll("  fix:\n");
             var lines = std.mem.splitScalar(u8, d.fix, '\n');
-            while (lines.next()) |l| try out.print("    {s}\n", .{l});
+            while (lines.next()) |l| if (l.len == 0) try out.writeAll("\n") else try out.print("    {s}\n", .{l});
         }
         if (d.call.len > 0) try out.print("  then in Tcl: {s}\n", .{d.call});
         try out.print("  docs: {s}  example: examples/extensions/\n", .{try d.docs(a)});
@@ -720,9 +974,11 @@ test "extensions: the plan, the loader, and the report" {
     try tmp.dir.createDirPath(io, "gopkg");
     try tmp.dir.writeFile(io, .{ .sub_path = "gopkg/go.mod", .data = "" });
     const scanned = try plan(io, a, tmp.dir, .{ .kind = .app });
-    try testing.expectEqual(@as(usize, 2), scanned.len);
+    try testing.expectEqual(@as(usize, 3), scanned.len);
     try testing.expectEqualStrings("alpha", scanned[0].path);
-    try testing.expectEqualStrings("zed", scanned[1].path);
+    try testing.expectEqualStrings("gopkg", scanned[1].path);
+    try testing.expectEqualStrings("::go", scanned[1].ns);
+    try testing.expectEqualStrings("zed", scanned[2].path);
     const pairs = [_][]const project.Pair{
         &.{ .{ .key = "path", .value = "gopkg" }, .{ .key = "names", .value = "Greet greet" } },
         &.{ .{ .key = "path", .value = "alpha" }, .{ .key = "namespace", .value = "{}" } },
@@ -740,11 +996,14 @@ test "extensions: the plan, the loader, and the report" {
         \\}
         \\
     , try loader(a, given[0..1], &.{"ext/0-gopkg.wasm"}));
-    // Go is for a later version.
     var w: Io.Writer.Allocating = .init(a);
-    const b = try build(io, a, tmp.dir, given[0..1], &w.writer);
+    var env: std.process.Environ.Map = .init(a);
+    const b = try build(io, a, tmp.dir, given[0..1], &env, &w.writer);
     try testing.expect(b.failed);
-    try testing.expectEqualStrings("not-yet", b.diags[0].code);
+    try testing.expectEqualStrings("no-sdk", b.diags[0].code);
+    // The mode native is for a later version.
+    const n = try build(io, a, tmp.dir, &.{.{ .path = "alpha", .mode = "native" }}, &env, &w.writer);
+    try testing.expectEqualStrings("not-yet", n.diags[0].code);
     try report(a, &.{.{ .code = "no-sdk", .file = "./r/Cargo.toml", .line = 3, .message = "m", .fix = "f\ng" }}, true, &w.writer);
     try report(a, &.{.{ .code = "no-sdk", .file = "r/Cargo.toml", .message = "m", .hint = "h", .fix = "f\ng", .call = "c" }}, false, &w.writer);
     try testing.expectEqualStrings(
@@ -758,4 +1017,69 @@ test "extensions: the plan, the loader, and the report" {
         \\  docs: https://beetlebug.org/ztcl/project-commands/#no-sdk  example: examples/extensions/
         \\
     , w.written());
+}
+
+/// The findings of `goCheck` for a package in `go/` of a temp folder.
+fn goCheckOf(a: Allocator, files: []const [2][]const u8) ![]const Diag {
+    const io = testing.io;
+    var tmp = testing.tmpDir(.{});
+    defer tmp.cleanup();
+    for (files) |f| {
+        if (std.fs.path.dirname(f[0])) |d| try tmp.dir.createDirPath(io, d);
+        try tmp.dir.writeFile(io, .{ .sub_path = f[0], .data = f[1] });
+    }
+    const e: Ext = .{ .path = "go", .lang = "go", .ns = "::go" };
+    var diags: std.ArrayList(Diag) = .empty;
+    _ = try goCheck(io, a, tmp.dir, e, try goSources(io, a, tmp.dir, e.path), &diags);
+    return diags.items;
+}
+
+const good_mod = "module x\n\ngo 1.24\n\nrequire " ++ go_sdk ++ " v0.0.0\n";
+
+test "extensions: the findings of a Go package" {
+    var arena = std.heap.ArenaAllocator.init(testing.allocator);
+    defer arena.deinit();
+    const a = arena.allocator();
+    const good = "package main\n\nimport \"" ++ go_sdk ++ "\"\n\nfunc Greet(args []string) (string, error) { return \"\", nil }\n\nfunc init() {\n\tztcl.Command(\"greet\", Greet)\n}\n\nfunc main() {}\n";
+    try testing.expectEqual(@as(usize, 0), (try goCheckOf(a, &.{ .{ "go/go.mod", good_mod }, .{ "go/main.go", good }, .{ "go/main_test.go", "package hello\n" } })).len);
+    // No go.mod.
+    var d = try goCheckOf(a, &.{.{ "go/main.go", good }});
+    try testing.expectEqualStrings("no-module", d[0].code);
+    // No SDK in go.mod.
+    d = try goCheckOf(a, &.{ .{ "go/go.mod", "module x\n" }, .{ "go/main.go", good } });
+    try testing.expectEqualStrings("no-sdk", d[0].code);
+    try testing.expectEqualStrings("go.mod has no requirement of the SDK of ztcl (github.com/beetlebugorg/ztcl/sdk/go)", d[0].message);
+    try testing.expectEqualStrings("go get github.com/beetlebugorg/ztcl/sdk/go@main", d[0].fix);
+    // A program: a plain func main, and no import of the SDK.
+    d = try goCheckOf(a, &.{ .{ "go/go.mod", good_mod }, .{ "go/main.go", "package main\n\nimport \"fmt\"\n\nfunc Greet(args []string) (string, error) { return \"\", nil }\n\nfunc main() {\n\tfmt.Println(\"hi\")\n}\n" } });
+    try testing.expectEqual(@as(usize, 1), d.len);
+    try testing.expectEqualStrings("no-import", d[0].code);
+    try testing.expectEqualStrings("go/main.go", d[0].file);
+    try testing.expectEqual(@as(u32, 7), d[0].line);
+    try testing.expectEqualStrings("the package does not import the SDK of ztcl, so it registers no command; found a program: func main() at line 7 runs code, and a module runs no main", d[0].message);
+    try testing.expectEqualStrings("import \"" ++ go_sdk ++ "\"\n\nfunc init() {\n\tztcl.Command(\"greet\", Greet)\n}\n\nfunc main() {}", d[0].fix);
+    try testing.expectEqualStrings("go::greet World", d[0].call);
+    // An import, and no ztcl.Command.
+    d = try goCheckOf(a, &.{ .{ "go/go.mod", good_mod }, .{ "go/main.go", "package main\n\nimport \"" ++ go_sdk ++ "\"\n\nvar _ = ztcl.Eval\n\nfunc main() {}\n" } });
+    try testing.expectEqualStrings("no-commands", d[0].code);
+    try testing.expectEqualStrings("the package registers no command: no ztcl.Command call; found func main() at line 7", d[0].message);
+    // Not the package main.
+    d = try goCheckOf(a, &.{ .{ "go/go.mod", good_mod }, .{ "go/main.go", "// A.\npackage hello\n" } });
+    try testing.expectEqualStrings("not-main", d[0].code);
+    try testing.expectEqual(@as(u32, 2), d[0].line);
+    try testing.expectEqualStrings("the package is hello: a module of commands is the package main", d[0].message);
+    // No func main.
+    d = try goCheckOf(a, &.{ .{ "go/go.mod", good_mod }, .{ "go/main.go", "package main\n\nimport \"" ++ go_sdk ++ "\"\n\nfunc init() { ztcl.Command(\"a\", nil) }\n" } });
+    try testing.expectEqualStrings("no-main", d[0].code);
+    // A function of a command that no ztcl.Command registers.
+    d = try goCheckOf(a, &.{ .{ "go/go.mod", good_mod }, .{ "go/main.go", good ++ "\nfunc Shout(args []string) (string, error) { return \"\", nil }\n" } });
+    try testing.expectEqual(@as(usize, 1), d.len);
+    try testing.expectEqualStrings("not-listed", d[0].code);
+    try testing.expectEqualStrings("func Shout has the signature of a command, and no ztcl.Command registers it", d[0].message);
+    try testing.expectEqualStrings("ztcl.Command(\"shout\", Shout)", d[0].fix);
+    // The error of go for a command of another signature.
+    const sig = (try goSignatureDiag(a, .{ .path = "go" }, "# x\n./main.go:12:25: cannot use f (variable of type func(a []string) string) as ztcl.Func value in argument to ztcl.Command\n")).?;
+    try testing.expectEqualStrings("go/main.go", sig.file);
+    try testing.expectEqual(@as(u32, 12), sig.line);
+    try testing.expectEqualStrings("a command has the signature func(args []string) (string, error): go says: cannot use f (variable of type func(a []string) string) as ztcl.Func value in argument to ztcl.Command", sig.message);
 }

@@ -1,6 +1,6 @@
-# A program with commands in Rust: `ztcl run` or `ztcl build` here.
+# A program with commands in Rust and Go: `ztcl run` or `ztcl build` here.
 format 1
 kind   app
 name   polyglot
 main   main.tcl
-extensions {{path rust}}
+extensions {{path rust} {path go}}

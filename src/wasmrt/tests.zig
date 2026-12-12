@@ -120,6 +120,10 @@ test "ztcl::wasm: capabilities" {
     const wasi_setup = "set c [ztcl::wasm new [binary decode hex " ++ wasi_mod ++ "]]\n";
     // ENOTCAPABLE (76) with no clock capability.
     try expect(wasi_setup ++ "ztcl::wasm call [ztcl::wasm instantiate $c -wasi {}] now", "76");
+    // The steady clock: 1 µs at each read, in ns at address 0.
+    try expect(wasi_setup ++ "set i [ztcl::wasm instantiate $c -wasi {clock steady}]\nztcl::wasm call $i now\nlist [ztcl::wasm call $i now] [binary scan [ztcl::wasm memory $i read 0 8] w t] $t", "0 1 2000");
+    try expect(wasi_setup ++ "ztcl::wasm instantiate $c -wasi {clock tick}", "!bad clock \"tick\": must be host or steady");
+    try expect(wasi_setup ++ "ztcl::wasm call [ztcl::wasm instantiate $c -wasi {clock host}] now", "76");
     try expect(wasi_setup ++ "ztcl::wasm run $c", "3");
     try expect(wasi_setup ++ "ztcl::wasm instantiate $c", "!missing import \"wasi_snapshot_preview1\" \"clock_time_get\"");
 }

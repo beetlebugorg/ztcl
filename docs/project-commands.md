@@ -1,8 +1,8 @@
-# Commands in Rust
+# Commands in Rust and Go
 
-A project can have commands of Tcl that are written in Rust. Put a crate in a folder of the project. `ztcl run` and `ztcl build` compile it to WebAssembly with cargo, put the module in the program, and load it before `main`. A command of the crate is a command of Tcl in the namespace `::rust`.
+A project can have commands of Tcl that are written in Rust or Go. Put a crate or a Go module in a folder of the project. `ztcl run` and `ztcl build` compile it to WebAssembly with cargo or go, put the module in the program, and load it before `main`. A command of a crate is a command of Tcl in the namespace `::rust`, and a command of Go is in `::go`.
 
-The module runs in the wasm engine of ztcl, as a C package of [`ztcl::wasm package`](modules/wasm.md) does. One module works on each target, so `ztcl build --target T` needs no Rust toolchain for T. Commands in Go come in a later version (ztcl#2379).
+The module runs in the wasm engine of ztcl, as a C package of [`ztcl::wasm package`](modules/wasm.md) does. One module works on each target, so `ztcl build --target T` needs no toolchain for T.
 
 ## A first command
 
@@ -83,9 +83,47 @@ fn twice(args: &[&str]) -> Result<String, String> {
 
 `ztcl::register(name, f)` makes a command from a closure, for a name that the crate knows only when it runs.
 
+## A command in Go
+
+You need Go 1.24 or later. A Go extension is a module with the package `main` that imports the SDK, `github.com/beetlebugorg/ztcl/sdk/go`:
+
+```sh
+cd go
+go mod init example.com/polyglot
+go get github.com/beetlebugorg/ztcl/sdk/go@main
+```
+
+A command is a `ztcl.Func`, a `func(args []string) (string, error)`. `ztcl.Command` registers it in a `func init`. `func main` stays empty: go needs it, and the module never runs it.
+
+```go
+package main
+
+import (
+	"strings"
+
+	"github.com/beetlebugorg/ztcl/sdk/go"
+)
+
+func Greet(args []string) (string, error) {
+	return "hello " + strings.Join(args, " "), nil
+}
+
+func init() {
+	ztcl.Command("greet", Greet)
+}
+
+func main() {}
+```
+
+```tcl
+puts [go::greet World]
+```
+
+`ztcl.Eval` runs a script in the interpreter and gives its result, or the error. A panic in a command is an error of Tcl. The build runs `go build -buildmode=c-shared` with `GOOS=wasip1` and `GOARCH=wasm`.
+
 ## The key extensions
 
-With no key `extensions`, each folder of the project with a `Cargo.toml` (the folder of the project and the folders right under it, not `build`, `target`, or a hidden folder) is an extension with the default values. The key gives the list:
+With no key `extensions`, each folder of the project with a `Cargo.toml` or a `go.mod` (the folder of the project and the folders right under it, not `build`, `target`, or a hidden folder) is an extension with the default values. The key gives the list:
 
 ```tcl
 extensions {
@@ -99,18 +137,18 @@ extensions {
 |---|---|
 | `path` | The folder of the crate. |
 | `lang` | `rust` or `go`. The default comes from the folder: a `go.mod` gives `go`. |
-| `mode` | `wasm`, the default. `native` comes later. |
+| `mode` | `wasm`, the default. `native` comes in a later version. |
 | `namespace` | The namespace of the commands: `::rust` by default, `::go` for Go. `{}` puts them in the global namespace. |
 | `names` | Pairs of the name in the crate and the name in Tcl. |
 | `helper` | `1` for a crate that may register no command. |
 
 ## What a module can do
 
-A module runs in the sandbox of the program. Its `println!` goes to the standard output, and `eprintln!` to the standard error. It has no files, sockets, or clock of the host. The limits of the interpreter apply to the scripts that it runs with `ztcl::eval`.
+A module runs in the sandbox of the program. Its standard output and error go to the ones of the program. It has no files or sockets of the host. With no capability `clock`, its clock is steady: it starts at 0 and steps 1 µs at each read, so a run stays deterministic. The limits of the interpreter apply to the scripts that it runs with `ztcl::eval`.
 
 ## The cache
 
-`ztcl run` and `ztcl build` keep each module in `build/ext/cache`, under the SHA-256 of `Cargo.toml`, `Cargo.lock`, and the sources of `src`. A run with no change of the crate runs no cargo. cargo writes its build into `build/ext`.
+`ztcl run` and `ztcl build` keep each module in `build/ext/cache`, under the SHA-256 of `Cargo.toml`, `Cargo.lock`, and the sources of `src`, or of `go.mod`, `go.sum`, and the `.go` files. A run with no change runs no cargo and no go. A change in a dependency outside the folder, such as a `path` of `Cargo.toml` or a `replace` of `go.mod`, is not in the key: remove `build/ext/cache` to build again.
 
 ## The findings
 
@@ -125,21 +163,39 @@ ztcl build: error[no-commands] rust/src/lib.rs:1: the crate registers no command
   docs: https://beetlebug.org/ztcl/project-commands/#no-commands  example: examples/extensions/
 ```
 
+Rust and Go share the codes where the case is the same.
+
 ### bin-crate
 
 The crate is a program, with `fn main` in `src/main.rs`, or has no `crate-type = ["cdylib"]`. Add the section `[lib]` to `Cargo.toml` and put the commands in `src/lib.rs`.
 
 ### no-sdk
 
-`Cargo.toml` names no SDK. Add the line of `ztcl-ext` to `[dependencies]`.
+`Cargo.toml` names no SDK, or `go.mod` has no requirement of it. Add the line of `ztcl-ext` to `[dependencies]`, or run `go get github.com/beetlebugorg/ztcl/sdk/go@main`.
+
+### no-module
+
+The Go extension has no `go.mod`.
+
+### no-import
+
+A Go package does not import the SDK, such as a program with code in `func main`. The fix registers its functions of the signature of a command in a `func init`.
+
+### not-main
+
+A Go package of commands is the package `main`.
+
+### no-main
+
+The package `main` has no `func main`, which go needs. Add an empty one.
 
 ### no-commands
 
-The crate has no `ztcl::commands!` and no `ztcl::register`, or its module registers no command when it loads. The fix names the functions of the crate that have the signature of a command. A crate that only helps another one gets `helper 1` in the key `extensions`.
+The crate has no `ztcl::commands!` and no `ztcl::register`, the Go package has no `ztcl.Command`, or the module registers no command when it loads. The fix names the functions of the crate that have the signature of a command. A crate that only helps another one gets `helper 1` in the key `extensions`.
 
 ### not-listed
 
-A warning: a function has the signature of a command, and `ztcl::commands!` does not name it.
+A warning: a function has the signature of a command, and `ztcl::commands!` or `ztcl.Command` does not name it.
 
 ### two-lists
 
@@ -147,7 +203,7 @@ The crate calls `ztcl::commands!` more than one time. Each call defines the same
 
 ### signature
 
-A function of `ztcl::commands!` has another signature than `fn(args: &[&str]) -> R`. The finding names the function and its parameters.
+A function of `ztcl::commands!` has another signature than `fn(args: &[&str]) -> R`, or a function of `ztcl.Command` is no `func(args []string) (string, error)`. The finding names the function, or gives the error of go.
 
 ### clash
 
@@ -155,11 +211,15 @@ A command has the name of a command that the namespace has already, such as `lis
 
 ### not-yet
 
-The entry asks for Go or for the mode `native`, which this version does not build.
+The entry asks for the mode `native`, which this version does not build.
 
 ### no-cargo
 
 The build cannot run `cargo`. Install Rust from rustup.rs.
+
+### no-go
+
+The build cannot run `go`. Install Go 1.24 or later.
 
 ### no-target
 
@@ -167,7 +227,7 @@ Rust has no standard library for `wasm32-wasip1`. Run `rustup target add wasm32-
 
 ### compile
 
-cargo stopped with an error. The finding has the end of its output.
+cargo or go stopped with an error. The finding has the end of its output.
 
 ### load
 

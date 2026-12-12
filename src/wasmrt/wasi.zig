@@ -12,7 +12,10 @@
 //!   `..` above the preopen gives ENOTCAPABLE. Each open goes through
 //!   `fsroot.zig`. With no `file` capability, a module gets no preopen.
 //! - Clocks: `clock_time_get` reads the clock of ztcl (and its recorded
-//!   tape) with the `clock` capability. Without it, it gives ENOTCAPABLE.
+//!   tape) with the `clock` capability. Without it, it gives ENOTCAPABLE;
+//!   a package of `ztcl::wasm package` reads a steady clock instead,
+//!   which starts at 0 and steps 1 µs at each read, so a run stays
+//!   deterministic and the runtime of Go can start (ztcl#2379).
 //! - Random bytes: `random_get` needs the `random` capability.
 //! - The arguments and the environment come only from the script.
 //! - Standard output and error go through `puts`, so they reach the
@@ -86,6 +89,8 @@ pub const Options = struct {
     /// Pairs of a guest name and a path of ztcl.
     dirs: []const [2][]const u8 = &.{},
     stdin: []const u8 = "",
+    /// The steady clock with no `clock` capability, for a package.
+    steady: bool = false,
 };
 
 pub const Wasi = struct {
@@ -98,6 +103,8 @@ pub const Wasi = struct {
     stdin_pos: usize = 0,
     mem: ?*exec.Memory = null,
     exit_code: u32 = 0,
+    /// The time of the steady clock in ns, or null for none.
+    steady: ?u64 = null,
     /// The error of a Tcl command inside a call, such as `puts`. It
     /// points to the field of the state of `cmd.zig`.
     pending: *?interp.Error,
@@ -165,7 +172,7 @@ pub const Wasi = struct {
 /// the instantiation.
 pub fn create(it: *Interp, gpa: std.mem.Allocator, o: Options, pending: *?interp.Error) !*Wasi {
     const w = try gpa.create(Wasi);
-    w.* = .{ .it = it, .gpa = gpa, .pending = pending };
+    w.* = .{ .it = it, .gpa = gpa, .pending = pending, .steady = if (o.steady) 0 else null };
     errdefer w.deinit();
     w.args = try gpa.alloc([]u8, o.args.len);
     for (w.args) |*x| x.* = &.{};
@@ -341,13 +348,18 @@ fn environSizes(w: *Wasi, a: []const u64) exec.Error!u32 {
 // ---- Clock and random ----
 
 fn clockRes(w: *Wasi, a: []const u64) exec.Error!u32 {
-    if (!w.hasCap(.clock)) return E.notcapable;
+    if (!w.hasCap(.clock) and w.steady == null) return E.notcapable;
     if (a[0] > 3) return E.inval;
     return if (w.put(u64, a[1], 1000)) E.success else E.fault;
 }
 
 fn clockTime(w: *Wasi, a: []const u64) exec.Error!u32 {
-    if (!w.hasCap(.clock)) return E.notcapable;
+    if (!w.hasCap(.clock)) {
+        const t = if (w.steady) |*n| n else return E.notcapable;
+        if (a[0] > 3) return E.inval;
+        t.* += 1000;
+        return if (w.put(u64, a[2], t.*)) E.success else E.fault;
+    }
     if (a[0] > 3) return E.inval;
     const it = w.it;
     const h = it.clock_host orelse return E.notcapable;
