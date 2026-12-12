@@ -402,6 +402,13 @@ fn callRun(it: *Interp, op: u32, args: []const Arg, comptime H: type) Error!Valu
     return it.fail("unknown host operation {d}", .{op});
 }
 
+/// The options of the `TCL_REG_*` bits of `flags`. The bits of the
+/// syntax are a prefix of the pattern.
+fn reOptions(it: *Interp, flags: Value) Error!@import("../regex.zig").Options {
+    const f = try it.int(flags);
+    return .{ .nocase = f & 0o10 != 0, .expanded = f & 0o40 != 0, .linestop = f & 0o100 != 0, .lineanchor = f & 0o200 != 0 };
+}
+
 fn handleValue(comptime H: type, x: ?*Interp) Error!Value {
     const p = x orelse return .{ .int = 0 };
     return .{ .int = try H.handleOf(p) };
@@ -504,6 +511,25 @@ pub const ops = struct {
     pub fn var_unset(it: *Interp, args: [2]Value, comptime _: type) Error!Value {
         try @import("../cmds.zig").unsetVar(it, try it.str(args[0]), try it.int(args[1]) != 0);
         return Value.empty;
+    }
+    pub fn re_about(it: *Interp, args: [2]Value, comptime _: type) Error!Value {
+        const regex = @import("../regex.zig");
+        const re = try regex.compile(it, try it.str(args[0]), try reOptions(it, args[1]));
+        return (try it.list(try regex.aboutValue(it, re)))[0];
+    }
+    pub fn re_exec(it: *Interp, args: [4]Value, comptime _: type) Error!Value {
+        const regex = @import("../regex.zig");
+        const re = try regex.compile(it, try it.str(args[0]), try reOptions(it, args[1]));
+        const s = try it.str(args[2]);
+        var m = try regex.Matcher.init(it, re, s);
+        // The byte offset of character `start`.
+        var at: usize = 0;
+        var k = try it.int(args[3]);
+        while (k > 0 and at < s.len) : (k -= 1) at += @import("../ucd.zig").next(s, at).len;
+        if (!try m.search(at)) return value.newList(it.alloc(), &.{});
+        const out = try it.alloc().alloc(Value, re.ncap);
+        for (out, 0..) |*o, j| o.* = try regex.capValue(it, &m, j, true);
+        return value.newList(it.alloc(), out);
     }
     pub fn var_upvar(it: *Interp, args: [3]Value, comptime _: type) Error!Value {
         const cmds = @import("../cmds.zig");
