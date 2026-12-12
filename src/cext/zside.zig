@@ -342,21 +342,6 @@ pub fn evalWords(it: *Interp, text: []const u8, words: *const Arg, flags: c_int,
     } else |e| return codeOf(it, e, out);
 }
 
-/// Reads a variable of the current frame.
-pub fn varGet(it: *Interp, name: []const u8, out: *Arg) i32 {
-    if (it.getVar(name)) |v| {
-        put(it, v, out);
-        return 0;
-    } else |e| return codeOf(it, e, out);
-}
-
-/// Sets a variable of the current frame to the value of `a`.
-pub fn varSet(it: *Interp, name: []const u8, a: *const Arg, out: *Arg) i32 {
-    const v = valueOf(it, a.*) catch |e| return codeOf(it, e, out);
-    it.setVar(name, v) catch |e| return codeOf(it, e, out);
-    return 0;
-}
-
 /// Deletes command `name`.
 pub fn delete(it: *Interp, name: []const u8, out: *Arg) i32 {
     var buf: std.ArrayList(u8) = .empty;
@@ -383,20 +368,38 @@ pub fn provide(it: *Interp, name: []const u8, version: []const u8, out: *Arg) i3
     return 0;
 }
 
-pub const InterpOp = @import("host.zig").InterpOp;
+pub const Op = @import("host.zig").Op;
 
 /// The commands that `Tcl_MakeSafe` hides, as the safe interps of Tcl 8.6
 /// do.
 const unsafe_commands = [_][]const u8{ "cd", "exec", "exit", "fconfigure", "file", "glob", "load", "open", "pwd", "socket", "source", "unload" };
 
-/// Runs operation `op` of the interp tree for a C package. `H` maps an
-/// interp to its handle (`handleOf`) and a handle to its interp
-/// (`interpOf`). Gives the code of Tcl, and the value or the message in
-/// `out`.
-pub fn interpOp(it: *Interp, op: u32, a: *const Arg, out: *Arg, comptime H: type) i32 {
-    const r = interpRun(it, op, a, H) catch |e| return codeOf(it, e, out);
+/// Runs operation `op` (`Op`) of the typed call `host.call` for a C
+/// package with the arguments `args`. `H` maps an interp to its handle
+/// (`handleOf`) and a handle to its interp (`interpOf`). Gives the code
+/// of Tcl, and the value or the message in `out`.
+pub fn call(it: *Interp, op: u32, args: []const Arg, out: *Arg, comptime H: type) i32 {
+    const r = callRun(it, op, args, H) catch |e| return codeOf(it, e, out);
     put(it, r, out);
     return 0;
+}
+
+fn callRun(it: *Interp, op: u32, args: []const Arg, comptime H: type) Error!Value {
+    const vals = try it.alloc().alloc(Value, args.len);
+    for (args, vals) |a, *v| v.* = try valueOf(it, a);
+    const info = @typeInfo(Op).@"enum";
+    inline for (info.field_names, info.field_values) |name, val| {
+        if (op == val) {
+            const F = @field(ops, name);
+            const P = @typeInfo(@TypeOf(F)).@"fn".param_types[1].?;
+            // A fixed array takes that count of arguments, and a slice
+            // takes them all.
+            const need = if (@typeInfo(P) == .array) @typeInfo(P).array.len else 0;
+            if (vals.len < need) return it.fail("the operation {s} needs {d} arguments", .{ name, need });
+            return F(it, if (@typeInfo(P) == .array) vals[0..need].* else vals, H);
+        }
+    }
+    return it.fail("unknown host operation {d}", .{op});
 }
 
 fn handleValue(comptime H: type, x: ?*Interp) Error!Value {
@@ -404,97 +407,107 @@ fn handleValue(comptime H: type, x: ?*Interp) Error!Value {
     return .{ .int = try H.handleOf(p) };
 }
 
-fn interpRun(it: *Interp, op: u32, a: *const Arg, comptime H: type) Error!Value {
-    const child = @import("../child.zig");
-    const v = try valueOf(it, a.*);
-    const args = if (v == .list) v.list.items() else &[_]Value{v};
-    const need = struct {
-        fn f(i: *Interp, xs: []const Value, n: usize) Error!void {
-            if (xs.len < n) return i.fail("the operation needs {d} arguments", .{n});
+/// The operations of `call`, one for each name of `Op`. Each one takes
+/// the interp, a fixed array of the arguments that it needs, and `H`.
+pub const ops = struct {
+    pub fn child(it: *Interp, args: [1]Value, comptime H: type) Error!Value {
+        var cur = it;
+        for (try it.list(args[0])) |w| {
+            const c = cur.children.get(try it.str(w)) orelse return .{ .int = 0 };
+            cur = c.it;
         }
-    }.f;
-    switch (@as(InterpOp, @fromBackingInt(@intCast(op)))) {
-        .child => {
-            try need(it, args, 1);
-            var cur = it;
-            for (try it.list(args[0])) |w| {
-                const c = cur.children.get(try it.str(w)) orelse return .{ .int = 0 };
-                cur = c.it;
-            }
-            return handleValue(H, cur);
-        },
-        .parent => return handleValue(H, it.parent),
-        .path => {
-            try need(it, args, 1);
-            const target = H.interpOf(@intCast(try it.int(args[0]))) orelse return it.fail("", .{});
-            // The names from `it` down to `target`, last first.
-            var names: std.ArrayList(Value) = .empty;
-            var cur = target;
-            while (cur != it) {
-                const p = cur.parent orelse return it.fail("", .{});
-                var iter = p.children.iterator();
-                const name = while (iter.next()) |e| {
-                    if (e.value_ptr.*.it == cur) break e.key_ptr.*;
-                } else return it.fail("", .{});
-                try names.append(it.alloc(), .{ .str = name });
-                cur = p;
-            }
-            std.mem.reverse(Value, names.items);
-            return value.newList(it.alloc(), names.items);
-        },
-        .is_safe => return .{ .int = @intFromBool(it.is_safe) },
-        .make_safe => {
-            it.is_safe = true;
-            for (unsafe_commands) |n| {
-                if (it.commands.get(n) != null) _ = try child.hideCmd(it, it, n, n);
-            }
-            return Value.empty;
-        },
-        .alias => {
-            try need(it, args, 3);
-            const target = H.interpOf(@intCast(try it.int(args[1]))) orelse return it.fail("target interpreter not found", .{});
-            return child.makeAlias(it, it, try it.str(args[0]), target, args[2..]);
-        },
-        .get_alias => {
-            try need(it, args, 1);
-            const name = try it.str(args[0]);
-            const al = try child.aliasOf(it, name) orelse return it.fail("alias \"{s}\" not found", .{name});
-            const items = try it.alloc().alloc(Value, al.words.len + 1);
-            items[0] = try handleValue(H, al.target);
-            @memcpy(items[1..], al.words);
-            return value.newList(it.alloc(), items);
-        },
-        .hide => {
-            try need(it, args, 2);
-            return child.hideCmd(it, it, try it.str(args[0]), try it.str(args[1]));
-        },
-        .expose => {
-            try need(it, args, 2);
-            return child.exposeCmd(it, it, try it.str(args[0]), try it.str(args[1]));
-        },
-        .recursion => {
-            try need(it, args, 1);
-            const old = it.max_depth;
-            const n = try it.int(args[0]);
-            // Tcl_SetRecursionLimit: any limit above 0, as in Tcl.
-            if (n > 0) it.max_depth = @intCast(n);
-            return .{ .int = @intCast(old) };
-        },
-        .active => return .{ .int = @intFromBool(it.active > 0 or it.depth > 0) },
-        .exec_hook => {
-            const trace = @import("../trace.zig");
-            try need(it, args, 2);
-            const name = try it.str(args[1]);
-            if (std.mem.eql(u8, try it.str(args[0]), "remove")) return .{ .int = @intFromBool(trace.removeExecHook(it, name)) };
-            try need(it, args, 4);
-            const level = try it.int(args[2]);
-            // The namespace of the hidden command, with no trace.
-            it.exec_quiet += 1;
-            defer it.exec_quiet -= 1;
-            _ = try it.eval("namespace eval ::tcl::cext {}");
-            try trace.addExecHook(it, name, @intCast(std.math.clamp(level, 0, std.math.maxInt(u32))), try it.int(args[3]) != 0);
-            return Value.empty;
-        },
-        _ => return it.fail("unknown interp operation {d}", .{op}),
+        return handleValue(H, cur);
     }
-}
+    pub fn parent(it: *Interp, _: [0]Value, comptime H: type) Error!Value {
+        return handleValue(H, it.parent);
+    }
+    pub fn path(it: *Interp, args: [1]Value, comptime H: type) Error!Value {
+        const target = H.interpOf(@intCast(try it.int(args[0]))) orelse return it.fail("", .{});
+        // The names from `it` down to `target`, last first.
+        var names: std.ArrayList(Value) = .empty;
+        var cur = target;
+        while (cur != it) {
+            const p = cur.parent orelse return it.fail("", .{});
+            var iter = p.children.iterator();
+            const name = while (iter.next()) |e| {
+                if (e.value_ptr.*.it == cur) break e.key_ptr.*;
+            } else return it.fail("", .{});
+            try names.append(it.alloc(), .{ .str = name });
+            cur = p;
+        }
+        std.mem.reverse(Value, names.items);
+        return value.newList(it.alloc(), names.items);
+    }
+    pub fn is_safe(it: *Interp, _: [0]Value, comptime _: type) Error!Value {
+        return .{ .int = @intFromBool(it.is_safe) };
+    }
+    pub fn make_safe(it: *Interp, _: [0]Value, comptime _: type) Error!Value {
+        const child_mod = @import("../child.zig");
+        it.is_safe = true;
+        for (unsafe_commands) |n| {
+            if (it.commands.get(n) != null) _ = try child_mod.hideCmd(it, it, n, n);
+        }
+        return Value.empty;
+    }
+    /// {name targetHandle word ...}
+    pub fn alias(it: *Interp, args: []const Value, comptime H: type) Error!Value {
+        if (args.len < 3) return it.fail("the operation alias needs 3 arguments", .{});
+        const target = H.interpOf(@intCast(try it.int(args[1]))) orelse return it.fail("target interpreter not found", .{});
+        return @import("../child.zig").makeAlias(it, it, try it.str(args[0]), target, args[2..]);
+    }
+    pub fn get_alias(it: *Interp, args: [1]Value, comptime H: type) Error!Value {
+        const name = try it.str(args[0]);
+        const al = try @import("../child.zig").aliasOf(it, name) orelse return it.fail("alias \"{s}\" not found", .{name});
+        const items = try it.alloc().alloc(Value, al.words.len + 1);
+        items[0] = try handleValue(H, al.target);
+        @memcpy(items[1..], al.words);
+        return value.newList(it.alloc(), items);
+    }
+    pub fn hide(it: *Interp, args: [2]Value, comptime _: type) Error!Value {
+        return @import("../child.zig").hideCmd(it, it, try it.str(args[0]), try it.str(args[1]));
+    }
+    pub fn expose(it: *Interp, args: [2]Value, comptime _: type) Error!Value {
+        return @import("../child.zig").exposeCmd(it, it, try it.str(args[0]), try it.str(args[1]));
+    }
+    pub fn recursion(it: *Interp, args: [1]Value, comptime _: type) Error!Value {
+        const old = it.max_depth;
+        const n = try it.int(args[0]);
+        // Tcl_SetRecursionLimit: any limit above 0, as in Tcl.
+        if (n > 0) it.max_depth = @intCast(n);
+        return .{ .int = @intCast(old) };
+    }
+    pub fn active(it: *Interp, _: [0]Value, comptime _: type) Error!Value {
+        return .{ .int = @intFromBool(it.active > 0 or it.depth > 0) };
+    }
+    /// {add name level strict} or {remove name}.
+    pub fn exec_hook(it: *Interp, args: []const Value, comptime _: type) Error!Value {
+        const trace = @import("../trace.zig");
+        if (args.len < 2) return it.fail("the operation exec_hook needs 2 arguments", .{});
+        const name = try it.str(args[1]);
+        if (std.mem.eql(u8, try it.str(args[0]), "remove")) return .{ .int = @intFromBool(trace.removeExecHook(it, name)) };
+        if (args.len < 4) return it.fail("the operation exec_hook needs 4 arguments", .{});
+        const level = try it.int(args[2]);
+        // The namespace of the hidden command, with no trace.
+        it.exec_quiet += 1;
+        defer it.exec_quiet -= 1;
+        _ = try it.eval("namespace eval ::tcl::cext {}");
+        try trace.addExecHook(it, name, @intCast(std.math.clamp(level, 0, std.math.maxInt(u32))), try it.int(args[3]) != 0);
+        return Value.empty;
+    }
+    pub fn var_get(it: *Interp, args: [1]Value, comptime _: type) Error!Value {
+        return it.getVar(try it.str(args[0]));
+    }
+    pub fn var_set(it: *Interp, args: [2]Value, comptime _: type) Error!Value {
+        try it.setVar(try it.str(args[0]), args[1]);
+        return Value.empty;
+    }
+    pub fn var_unset(it: *Interp, args: [2]Value, comptime _: type) Error!Value {
+        try @import("../cmds.zig").unsetVar(it, try it.str(args[0]), try it.int(args[1]) != 0);
+        return Value.empty;
+    }
+    pub fn var_upvar(it: *Interp, args: [3]Value, comptime _: type) Error!Value {
+        const cmds = @import("../cmds.zig");
+        try cmds.upvar(it, try cmds.levelFrame(it, try it.str(args[0])), try it.str(args[1]), try it.str(args[2]));
+        return Value.empty;
+    }
+};

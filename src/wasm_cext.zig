@@ -73,15 +73,6 @@ fn ztcl_cext_eval(h: u32, ptr: [*]const u8, len: usize, flags: c_int) callconv(.
     return zside.eval(itOf(h) orelse return 1, ptr[0..len], flags, &reply);
 }
 
-fn ztcl_cext_var_get(h: u32, ptr: [*]const u8, len: usize, _: c_int) callconv(.c) i32 {
-    return zside.varGet(itOf(h) orelse return 1, ptr[0..len], &reply);
-}
-
-/// Text of `a` is in the exchange buffer.
-fn ztcl_cext_var_set(h: u32, ptr: [*]const u8, len: usize, a: *const Arg, _: c_int) callconv(.c) i32 {
-    return zside.varSet(itOf(h) orelse return 1, ptr[0..len], a, &reply);
-}
-
 /// The error state of ztcl after an error goes to the reply.
 fn ztcl_cext_err_get(h: u32) callconv(.c) i32 {
     return zside.errGet(itOf(h) orelse return 1, &reply);
@@ -102,7 +93,7 @@ fn ztcl_cext_provide(h: u32, ptr: [*]const u8, len: usize, vptr: [*]const u8, vl
     return zside.provide(itOf(h) orelse return 1, ptr[0..len], vptr[0..vlen], &reply);
 }
 
-/// The children of `interpOp`. A handle of a child is the address of its
+/// The children of the interp operations of `zside.call`. A handle of a child is the address of its
 /// interp, and a handle of a top interp is the address of its `Handle`.
 const Kid = struct { it: *ztcl.Interp, parent: u32, name: []const u8 };
 var kids: std.ArrayList(Kid) = .empty;
@@ -155,21 +146,20 @@ fn itOf(h: u32) ?*ztcl.Interp {
     return Handles.interpOf(h);
 }
 
-/// Runs an operation of the interp tree with the list `a`.
-fn ztcl_cext_interp_op(h: u32, op: u32, a: *const Arg) callconv(.c) i32 {
+/// Runs operation `op` (`zside.Op`) with the `n` arguments at `args`.
+/// Their text is in the exchange buffer.
+fn ztcl_cext_call(h: u32, op: u32, args: [*]const Arg, n: u32) callconv(.c) i32 {
     const it = itOf(h) orelse return 1;
-    return zside.interpOp(it, op, a, &reply, Handles);
+    return zside.call(it, op, args[0..n], &reply, Handles);
 }
 
 comptime {
-    @export(&ztcl_cext_interp_op, .{ .name = "ztcl_cext_interp_op" });
+    @export(&ztcl_cext_call, .{ .name = "ztcl_cext_call" });
     @export(&ztcl_cext_provide, .{ .name = "ztcl_cext_provide" });
     @export(&ztcl_cext_reply, .{ .name = "ztcl_cext_reply" });
     @export(&ztcl_cext_buf, .{ .name = "ztcl_cext_buf" });
     @export(&ztcl_cext_command, .{ .name = "ztcl_cext_command" });
     @export(&ztcl_cext_eval, .{ .name = "ztcl_cext_eval" });
-    @export(&ztcl_cext_var_get, .{ .name = "ztcl_cext_var_get" });
-    @export(&ztcl_cext_var_set, .{ .name = "ztcl_cext_var_set" });
     @export(&ztcl_cext_delete, .{ .name = "ztcl_cext_delete" });
     @export(&ztcl_cext_err_get, .{ .name = "ztcl_cext_err_get" });
     @export(&ztcl_cext_err_set, .{ .name = "ztcl_cext_err_set" });

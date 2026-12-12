@@ -34,14 +34,12 @@ pub fn register(sh: *cext.Shadow) Error!u32 {
         .cmd_delete = &cmdDelete,
         .eval = &eval,
         .eval_words = &evalWords,
-        .var_get = &varGet,
-        .var_set = &varSet,
         .pkg_provide = &pkgProvide,
         .cancel = &cancel,
         .canceled = &canceled,
         .err_get = &errGet,
         .err_set = &errSet,
-        .interp_op = &interpOp,
+        .call = &hostCall,
         .interp_ptr = &interpPtr,
     };
     setChannelHooks();
@@ -132,10 +130,6 @@ fn evalWords(handle: u32, script: [*]const u8, len: usize, words: *const Arg, fl
     return zside.evalWords(interpOf(handle), script[0..len], words, flags, &host.reply);
 }
 
-fn varGet(handle: u32, name: [*]const u8, len: usize, _: c_int) callconv(.c) i32 {
-    return zside.varGet(interpOf(handle), name[0..len], &host.reply);
-}
-
 fn errGet(handle: u32) callconv(.c) i32 {
     return zside.errGet(interpOf(handle), &host.reply);
 }
@@ -144,7 +138,7 @@ fn errSet(handle: u32, a: *const Arg) callconv(.c) i32 {
     return zside.errSet(interpOf(handle), a);
 }
 
-/// The handles of the interps of ztcl for `zside.interpOp`.
+/// The handles of the interps of ztcl for `zside.call`.
 const Handles = struct {
     pub fn handleOf(it: *Interp) Error!u32 {
         return (try cext.shadowOf(it)).core.handle;
@@ -157,8 +151,8 @@ const Handles = struct {
     }
 };
 
-fn interpOp(handle: u32, op: u32, a: *const Arg) callconv(.c) i32 {
-    return zside.interpOp(interpOf(handle), op, a, &host.reply, Handles);
+fn hostCall(handle: u32, op: u32, args: [*]const Arg, n: u32) callconv(.c) i32 {
+    return zside.call(interpOf(handle), op, args[0..n], &host.reply, Handles);
 }
 
 /// The interp of a C package for `handle`: the start of its shadow.
@@ -167,10 +161,6 @@ fn interpPtr(handle: u32) callconv(.c) ?*obj.Interp {
     defer lock.unlock();
     if (handle == 0 or handle > shadows.items.len) return null;
     return if (shadows.items[handle - 1]) |sh| &sh.core else null;
-}
-
-fn varSet(handle: u32, name: [*]const u8, len: usize, v: *const Arg, _: c_int) callconv(.c) i32 {
-    return zside.varSet(interpOf(handle), name[0..len], v, &host.reply);
 }
 
 fn pkgProvide(handle: u32, name: [*]const u8, len: usize, version: [*]const u8, vlen: usize) callconv(.c) i32 {

@@ -48,7 +48,7 @@ pub const Pkg = struct {
     f_args: u32 = 0,
     f_dispatch: u32 = 0,
     f_precision: ?u32 = null,
-    hosts: [9]Host = undefined,
+    hosts: [@typeInfo(Which).@"enum".field_names.len]Host = undefined,
     targets: std.ArrayList(*Target) = .empty,
     /// The child interps that the package has handles of. The handle of
     /// the interp of the package is 1, and the handle of kid `i` is i + 2.
@@ -93,7 +93,7 @@ const Kid = struct { it: *Interp, parent: u32, name: []const u8 };
 /// The package of the running import, for `Handles`.
 threadlocal var cur: ?*Pkg = null;
 
-/// The handles of interps for `zside.interpOp`.
+/// The handles of interps for `zside.call`.
 const Handles = struct {
     pub fn handleOf(it: *Interp) Error!u32 {
         const p = cur.?;
@@ -129,7 +129,7 @@ fn itOf(p: *Pkg, handle: u64) ?*Interp {
     return if (c.it == k.it) k.it else null;
 }
 
-const Which = enum { cmd_create, cmd_delete, eval, var_get, var_set, pkg_provide, err_get, err_set, interp_op };
+const Which = enum { cmd_create, cmd_delete, eval, pkg_provide, err_get, err_set, call };
 
 const Host = struct { pkg: *Pkg, which: Which };
 
@@ -145,19 +145,18 @@ const sigs = struct {
 
 fn typeOf(w: Which) mod.FuncType {
     const params: []const mod.ValType = switch (w) {
-        .cmd_create, .eval, .var_get => &sigs.p4,
+        .cmd_create, .eval, .call => &sigs.p4,
         .cmd_delete => &sigs.p3,
-        .var_set, .pkg_provide => &sigs.p5,
+        .pkg_provide => &sigs.p5,
         .err_get => &sigs.p1,
         .err_set => &sigs.p2,
-        .interp_op => &sigs.p3,
     };
     return .{ .params = params, .results = &sigs.r1 };
 }
 
 /// Gives the host function of the import `ztcl.name`, or null.
 pub fn link(p: *Pkg, name: []const u8) !?u32 {
-    const names = [_][]const u8{ "cmd_create", "cmd_delete", "eval", "var_get", "var_set", "pkg_provide", "err_get", "err_set", "interp_op" };
+    const names = [_][]const u8{ "cmd_create", "cmd_delete", "eval", "pkg_provide", "err_get", "err_set", "call" };
     for (names, 0..) |n, i| {
         if (std.mem.eql(u8, n, name)) {
             const w: Which = @fromBackingInt(@intCast(i));
@@ -311,18 +310,6 @@ fn hostCall(ctx: ?*anyopaque, _: *exec.Store, a: []const u64, results: []u64) ex
             try toReply(p, out);
             break :blk rc;
         },
-        .var_get => blk: {
-            const rc = zside.varGet(it, try text(p, a[1], a[2]), &out);
-            try toReply(p, out);
-            break :blk rc;
-        },
-        .var_set => blk: {
-            const name = try it.alloc().dupe(u8, try text(p, a[1], a[2]));
-            const v = try fromPkg(p, a[3] & 0xffff_ffff, 0);
-            const rc = zside.varSet(it, name, &v, &out);
-            if (rc != 0) try toReply(p, out);
-            break :blk rc;
-        },
         .pkg_provide => blk: {
             const name = try it.alloc().dupe(u8, try text(p, a[1], a[2]));
             const ver = try it.alloc().dupe(u8, try text(p, a[3], a[4]));
@@ -339,9 +326,13 @@ fn hostCall(ctx: ?*anyopaque, _: *exec.Store, a: []const u64, results: []u64) ex
             const v = try fromPkg(p, a[1] & 0xffff_ffff, 0);
             break :blk zside.errSet(it, &v);
         },
-        .interp_op => blk: {
-            const v = try fromPkg(p, a[2] & 0xffff_ffff, 0);
-            const rc = zside.interpOp(it, @truncate(a[1]), &v, &out, Handles);
+        .call => blk: {
+            const n: usize = @intCast(a[3] & 0xffff_ffff);
+            if (n > 64) return error.OutOfBoundsMemory;
+            const args = try it.alloc().alloc(Arg, n);
+            const base = a[2] & 0xffff_ffff;
+            for (args, 0..) |*x, i| x.* = try fromPkg(p, base + 16 * i, 0);
+            const rc = zside.call(it, @truncate(a[1]), args, &out, Handles);
             try toReply(p, out);
             break :blk rc;
         },

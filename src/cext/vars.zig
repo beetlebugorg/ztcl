@@ -3,8 +3,8 @@
 //! (`stubs.zig`) and the WebAssembly path (`wasm_stubs.zig`) use this
 //! one file.
 //!
-//! Unset and upvar evaluate `::unset` and `::upvar` in the frame of the
-//! command of the package. A trace of C is a hidden command of the
+//! Unset and upvar are the typed calls `var_unset` and `var_upvar` of
+//! `host.call` in the frame of the command of the package. A trace of C is a hidden command of the
 //! package and a `trace add variable` of ztcl with that command. The
 //! command calls the trace proc with the names and the flag of the
 //! operation, and a message from the proc is the error of the access.
@@ -85,11 +85,19 @@ fn spanOr(p: ?[*:0]const u8) ?[]const u8 {
 pub fn Tcl_UnsetVar2(ip: *Interp, n1: [*:0]const u8, n2: ?[*:0]const u8, flags: c_int) callconv(.c) c_int {
     var buf: std.ArrayList(u8) = .empty;
     defer buf.deinit(gpa);
-    var list: std.ArrayList(*Obj) = .empty;
-    word(&list, "::unset");
-    word(&list, "--");
-    word(&list, fullName(&buf, std.mem.span(n1), spanOr(n2), flags));
-    return if (evalFlags(ip, &list, flags) == OK) OK else ERROR;
+    const n = fullName(&buf, std.mem.span(n1), spanOr(n2), flags);
+    return finish(ip, host.callText(ip, .var_unset, &.{ n, "1" }), flags);
+}
+
+/// The code of a typed call. After an error, the message goes to the
+/// result only with TCL_LEAVE_ERR_MSG, as in Tcl.
+fn finish(ip: *Interp, code: c_int, flags: c_int) c_int {
+    if (code == OK) return OK;
+    if (flags & LEAVE_ERR_MSG != 0) {
+        host.takeReply(ip);
+        @import("errors.zig").takeError(ip);
+    }
+    return ERROR;
 }
 
 pub fn Tcl_UnsetVar(ip: *Interp, n: [*:0]const u8, flags: c_int) callconv(.c) c_int {
@@ -99,12 +107,9 @@ pub fn Tcl_UnsetVar(ip: *Interp, n: [*:0]const u8, flags: c_int) callconv(.c) c_
 pub fn Tcl_UpVar2(ip: *Interp, frame: [*:0]const u8, n1: [*:0]const u8, n2: ?[*:0]const u8, local: [*:0]const u8, flags: c_int) callconv(.c) c_int {
     var buf: std.ArrayList(u8) = .empty;
     defer buf.deinit(gpa);
-    var list: std.ArrayList(*Obj) = .empty;
-    word(&list, "::upvar");
-    word(&list, std.mem.span(frame));
-    word(&list, fullName(&buf, std.mem.span(n1), spanOr(n2), flags));
-    word(&list, std.mem.span(local));
-    return if (evalFlags(ip, &list, LEAVE_ERR_MSG) == OK) OK else ERROR;
+    const n = fullName(&buf, std.mem.span(n1), spanOr(n2), flags);
+    // Tcl_UpVar2 leaves each error in the result.
+    return finish(ip, host.callText(ip, .var_upvar, &.{ std.mem.span(frame), n, std.mem.span(local) }), LEAVE_ERR_MSG);
 }
 
 pub fn Tcl_UpVar(ip: *Interp, frame: [*:0]const u8, n: [*:0]const u8, local: [*:0]const u8, flags: c_int) callconv(.c) c_int {

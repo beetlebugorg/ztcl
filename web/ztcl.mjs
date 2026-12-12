@@ -1251,20 +1251,6 @@ export class Interp {
         this._cextReply(zs, pkg.side);
         return rc;
       },
-      var_get: (h, ptr, len, flags) => {
-        const rc = z.ztcl_cext_var_get(h, this._toZtcl(pkg.side, ptr, len), len, flags);
-        this._cextReply(zs, pkg.side);
-        return rc;
-      },
-      var_set: (h, ptr, len, arg, flags) => {
-        const ps = pkg.side;
-        const a = arg >>> 2;
-        const zb = this._toZtcl(ps, ptr, len, this._argSize(ps, a, 1));
-        this._argCopy(ps, a, 1, zs, zs.reply, zb + len);
-        const rc = z.ztcl_cext_var_set(h, zb, len, zs.reply << 2, flags);
-        if (rc !== 0) this._cextReply(zs, ps);
-        return rc;
-      },
       // The error state of ztcl after an error, into the reply.
       err_get: (h) => {
         if (!z.ztcl_cext_err_get || z.ztcl_cext_err_get(h) !== 0) return 1;
@@ -1279,14 +1265,15 @@ export class Interp {
         this._argCopy(ps, a, 1, zs, zs.reply, zb);
         return z.ztcl_cext_err_set(h, zs.reply << 2);
       },
-      // An operation of the interp tree (zside.InterpOp) with a list Arg.
-      interp_op: (h, op, arg) => {
-        if (!z.ztcl_cext_interp_op) return 1;
+      // The typed call: operation `op` (zside.Op) with `n` Args at `arg`.
+      // The Args go to the exchange buffer of ztcl, and their text after them.
+      call: (h, op, arg, n) => {
+        if (!z.ztcl_cext_call) return 1;
         const ps = pkg.side, a = arg >>> 2;
-        const zb = zs.xbuf(this._argSize(ps, a, 1));
-        this._argCopy(ps, a, 1, zs, zs.reply, zb);
-        const rc = z.ztcl_cext_interp_op(h, op, zs.reply << 2);
-        this._cextReply(zs, pkg.side);
+        const zb = (zs.xbuf(n * 16 + 8 + this._argSize(ps, a, n)) + 7) & ~7;
+        this._argCopy(ps, a, n, zs, zb >>> 2, zb + n * 16);
+        const rc = z.ztcl_cext_call(h, op, zb, n);
+        this._cextReply(zs, ps);
         return rc;
       },
       pkg_provide: (h, ptr, len, vptr, vlen) => {

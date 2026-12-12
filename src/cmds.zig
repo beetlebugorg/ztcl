@@ -136,15 +136,19 @@ fn cmdUnset(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
         i += 1;
     }
     if (i < argv.len and eql(try it.str(argv[i]), "--")) i += 1;
-    while (i < argv.len) : (i += 1) {
-        const s = try it.str(argv[i]);
-        if (try trace.isConstant(it, s)) {
-            if (complain) return it.failCode("TCL UNSET CONST", "can't unset \"{s}\": variable is a constant", .{s});
-        } else if (!try it.unsetVar(s) and complain) {
-            return unsetFail(it, s);
-        }
-    }
+    while (i < argv.len) : (i += 1) try unsetVar(it, try it.str(argv[i]), complain);
     return Value.empty;
+}
+
+/// Unsets variable `name` of the current frame, as `unset` does. With
+/// `complain`, a variable that does not exist or a constant is an error.
+/// The C slot `Tcl_UnsetVar2` calls it too.
+pub fn unsetVar(it: *Interp, name: []const u8, complain: bool) Error!void {
+    if (try trace.isConstant(it, name)) {
+        if (complain) return it.failCode("TCL UNSET CONST", "can't unset \"{s}\": variable is a constant", .{name});
+    } else if (!try it.unsetVar(name) and complain) {
+        return unsetFail(it, name);
+    }
 }
 
 /// The text of an `-errorcode` list of the words `words`.
@@ -300,23 +304,31 @@ fn cmdUpvar(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
     } else if (it.frame == &it.global) {
         return it.failCode("TCL LOOKUP LEVEL 1", "bad level \"1\"", .{});
     }
-    while (i + 1 < argv.len) : (i += 2) {
-        const other = try it.str(argv[i]);
-        const base, const elem = Interp.splitName(other);
-        // A variable of a namespace lives longer than the frame of a
-        // procedure, so it cannot link to a local, as in Tcl.
-        if (it.frame.ns != null and frame != &it.global and frame.ns == null and std.mem.indexOf(u8, base, "::") == null)
-            return it.failCode("TCL UPVAR INVERTED", "bad variable name \"{s}\": can't create namespace variable that refers to procedure variable", .{try it.str(argv[i + 1])});
-        if (elem) |at| {
-            const array = (try it.findVar(frame, base, true)).?;
-            if (array.v == .val) return it.fail("can't upvar from variable to itself", .{});
-            try it.linkVar(try it.str(argv[i + 1]), try it.elemCell(array, base, at));
-            continue;
-        }
-        const target = try it.linkTarget(frame, other);
-        try it.linkVar(try it.str(argv[i + 1]), target);
-    }
+    while (i + 1 < argv.len) : (i += 2) try upvar(it, frame, try it.str(argv[i]), try it.str(argv[i + 1]));
     return Value.empty;
+}
+
+/// Links variable `local` of the current frame to variable `other` of
+/// `frame`, as `upvar` does. The C slot `Tcl_UpVar2` calls it too.
+pub fn upvar(it: *Interp, frame: *interp.Frame, other: []const u8, local: []const u8) Error!void {
+    const base, const elem = Interp.splitName(other);
+    // A variable of a namespace lives longer than the frame of a
+    // procedure, so it cannot link to a local, as in Tcl.
+    if (it.frame.ns != null and frame != &it.global and frame.ns == null and std.mem.indexOf(u8, base, "::") == null)
+        return it.failCode("TCL UPVAR INVERTED", "bad variable name \"{s}\": can't create namespace variable that refers to procedure variable", .{local});
+    if (elem) |at| {
+        const array = (try it.findVar(frame, base, true)).?;
+        if (array.v == .val) return it.fail("can't upvar from variable to itself", .{});
+        return it.linkVar(local, try it.elemCell(array, base, at));
+    }
+    try it.linkVar(local, try it.linkTarget(frame, other));
+}
+
+/// The frame of level word `word`, such as `1` or `#0`, or the error of
+/// `upvar` for a bad level.
+pub fn levelFrame(it: *Interp, word: []const u8) Error!*interp.Frame {
+    return try it.frameAt(word) orelse
+        it.failCode(try codeText(it, &.{ "TCL", "LOOKUP", "LEVEL", word }), "bad level \"{s}\"", .{word});
 }
 
 /// `uplevel` for a native caller.

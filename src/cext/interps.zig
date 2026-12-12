@@ -15,7 +15,7 @@
 //! bytecode off, so it also sees `set` and `incr`. A math function is the command `tcl::mathfunc::NAME`
 //! that converts its arguments to `Tcl_Value`s.
 //!
-//! The interp tree goes through `host.interp_op` (`zside.interpOp`): an
+//! The interp tree goes through the typed call `host.call` (`zside.call`): an
 //! interp of ztcl has a handle, and `host.interpFor` gives the interp of
 //! the package for a handle. `Tcl_CreateSlave` runs `interp create`, so
 //! it needs the capability `interp`.
@@ -39,7 +39,7 @@ const regexp = @import("regexp.zig");
 const Obj = obj.Obj;
 const Interp = obj.Interp;
 const Command = host.Command;
-const InterpOp = host.InterpOp;
+const InterpOp = host.Op;
 const OK = obj.OK;
 const ERROR = obj.ERROR;
 const gpa = std.heap.c_allocator;
@@ -672,17 +672,11 @@ fn dropExecTraces(ip: *Interp) void {
 /// Runs operation `op` on `ip` with the words of `list`, and frees them.
 /// Gives the code, with the value or the message in `host.reply`.
 fn op(ip: *Interp, o: InterpOp, list: *std.ArrayList(*Obj)) c_int {
-    const l = obj.Tcl_NewListObj(@intCast(list.items.len), list.items.ptr);
-    obj.incr(l);
-    for (list.items) |e| obj.decr(e);
-    list.deinit(gpa);
-    defer obj.decr(l);
-    const f = host.host.interp_op orelse {
-        host.reply = .{ .kind = 0, .len = 27, .bits = @intFromPtr("this path has no interp op".ptr) };
-        return ERROR;
-    };
-    const a = host.argOf(l);
-    return f(ip.handle, @backingInt(o), &a);
+    defer {
+        for (list.items) |e| obj.decr(e);
+        list.deinit(gpa);
+    }
+    return host.call(ip, o, list.items);
 }
 
 fn opNone(ip: *Interp, o: InterpOp) c_int {

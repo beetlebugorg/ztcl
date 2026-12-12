@@ -1,0 +1,2 @@
+- **C packages call variables and the interp tree through one typed call** (ztcl#2296). `Tcl_UnsetVar2` and `Tcl_UpVar2` call the core functions of `unset` and `upvar`, and no longer evaluate a script. The bridge of a C package has one call, `host.call`, for the variables and the interp tree. A package for WebAssembly imports `call` of the module `ztcl` in place of `var_get`, `var_set`, and `interp_op`, so rebuild it with the new `libztclstubs.a`.
+<!-- area: Compatibility -->

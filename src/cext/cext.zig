@@ -325,6 +325,43 @@ test "cext: the bridge keeps the kind of a value" {
     try std.testing.expectEqualStrings("a\x00b", items[2].str);
 }
 
+test "cext: the typed call runs the variable operations on the core" {
+    if (comptime !supported) return error.SkipZigTest;
+    var it: Interp = undefined;
+    try it.init(std.testing.allocator);
+    defer it.deinit();
+    const H = struct {
+        pub fn handleOf(_: *Interp) Error!u32 {
+            return 0;
+        }
+        pub fn interpOf(_: u32) ?*Interp {
+            return null;
+        }
+    };
+    const txt = struct {
+        fn f(s: []const u8) host.Arg {
+            return .{ .kind = 0, .len = @intCast(s.len), .bits = @intFromPtr(s.ptr) };
+        }
+    }.f;
+    const Op = zside.Op;
+    var out: host.Arg = undefined;
+    const int7: host.Arg = .{ .kind = 1, .len = 0, .bits = 7 };
+    try std.testing.expectEqual(0, zside.call(&it, @backingInt(Op.var_set), &.{ txt("v"), int7 }, &out, H));
+    try std.testing.expectEqual(0, zside.call(&it, @backingInt(Op.var_get), &.{txt("v")}, &out, H));
+    try std.testing.expectEqual(@as(u32, 1), out.kind);
+    try std.testing.expectEqual(@as(u64, 7), out.bits);
+    // upvar at level #0 from the global frame links a second name.
+    try std.testing.expectEqual(0, zside.call(&it, @backingInt(Op.var_upvar), &.{ txt("#0"), txt("v"), txt("w") }, &out, H));
+    try std.testing.expectEqualStrings("7", try it.str(try it.eval("set w")));
+    try std.testing.expectEqual(0, zside.call(&it, @backingInt(Op.var_unset), &.{ txt("v"), txt("1") }, &out, H));
+    try std.testing.expectEqual(1, zside.call(&it, @backingInt(Op.var_unset), &.{ txt("v"), txt("1") }, &out, H));
+    try std.testing.expectEqual(0, zside.call(&it, @backingInt(Op.var_unset), &.{ txt("v"), txt("0") }, &out, H));
+    try std.testing.expectEqual(1, zside.call(&it, @backingInt(Op.var_upvar), &.{ txt("9"), txt("v"), txt("w") }, &out, H));
+    // Too few arguments and an unknown operation give an error.
+    try std.testing.expectEqual(1, zside.call(&it, @backingInt(Op.var_set), &.{txt("v")}, &out, H));
+    try std.testing.expectEqual(1, zside.call(&it, 999, &.{}, &out, H));
+}
+
 test "cext: a list crosses with no copy, and a package object comes back" {
     if (comptime !supported) return error.SkipZigTest;
     var it: Interp = undefined;
