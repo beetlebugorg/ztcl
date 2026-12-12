@@ -2608,7 +2608,7 @@ test "compact ends each hold" {
     try it.hold(v);
     var roots = [_]tcl.Value{v};
     try it.compact(&roots, .{});
-    try std.testing.expectEqual(@as(usize, 0), it.held.items.len);
+    try std.testing.expectEqual(@as(usize, 0), it.held.list.items.len);
     try std.testing.expectEqual(@as(usize, 40), (try it.str(roots[0])).len);
 }
 
@@ -2838,7 +2838,7 @@ noinline fn holdNew(it: *tcl.Interp, script: []const u8) !usize {
 
 /// The held value with the string at the address `addr` (low bit set).
 noinline fn heldAt(it: *tcl.Interp, addr: usize) ?tcl.Value {
-    for (it.held.items) |h| if (h == .str and @intFromPtr(h.str.ptr) == addr & ~@as(usize, 1)) return h;
+    for (it.held.list.items) |h| if (h == .str and @intFromPtr(h.str.ptr) == addr & ~@as(usize, 1)) return h;
     return null;
 }
 
@@ -2881,7 +2881,7 @@ fn expectFreed(it: *tcl.Interp, addr: usize) !void {
             if (off >= at and off < at + @sizeOf(@FieldType(tcl.Interp, name))) std.debug.print("root: Interp.{s} + {d} = 0x{x}\n", .{ name, off - at, v });
         }
     }
-    for (it.held.items) |h| if (h == .str and @intFromPtr(h.str.ptr) == addr) std.debug.print("root: held\n", .{});
+    for (it.held.list.items) |h| if (h == .str and @intFromPtr(h.str.ptr) == addr) std.debug.print("root: held\n", .{});
     return error.TestBlockNotFreed;
 }
 

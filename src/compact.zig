@@ -447,7 +447,7 @@ pub fn run(it: *Interp, roots: []Value, opts: Options) Error!void {
     it.coro_stacks = .empty;
     // The address of each held value changes, and the embedder has only
     // the old one. A value that must stay goes in `roots`.
-    it.held.clearRetainingCapacity();
+    it.held.clear();
     // Pending tail call words point into the old heap.
     it.tail_words = null;
     it.pending_during = null;
