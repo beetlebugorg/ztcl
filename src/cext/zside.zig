@@ -486,6 +486,18 @@ pub const ops = struct {
     pub fn active(it: *Interp, _: [0]Value, comptime _: type) Error!Value {
         return .{ .int = @intFromBool(it.active > 0 or it.depth > 0) };
     }
+    /// {add name ops id} or {remove name ops id}: `H.target` makes the
+    /// command value of the C command `id`, and `H.isTarget` finds it.
+    pub fn var_trace(it: *Interp, args: [4]Value, comptime H: type) Error!Value {
+        const trace = @import("../trace.zig");
+        const name = try it.str(args[1]);
+        const bits: u8 = @intCast(try it.int(args[2]) & 15);
+        const id: u32 = @intCast(try it.int(args[3]));
+        if (std.mem.eql(u8, try it.str(args[0]), "add")) {
+            try trace.addTarget(it, name, bits, try H.target(it, id));
+        } else _ = try trace.removeTarget(it, name, bits, id, H.isTarget);
+        return Value.empty;
+    }
     /// {add name level strict} or {remove name}.
     pub fn exec_hook(it: *Interp, args: []const Value, comptime _: type) Error!Value {
         const trace = @import("../trace.zig");

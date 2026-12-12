@@ -1272,7 +1272,7 @@ export class Interp {
         const ps = pkg.side, a = arg >>> 2;
         const zb = (zs.xbuf(n * 16 + 8 + this._argSize(ps, a, n)) + 7) & ~7;
         this._argCopy(ps, a, n, zs, zb >>> 2, zb + n * 16);
-        const rc = z.ztcl_cext_call(h, op, zb, n);
+        const rc = z.ztcl_cext_call(h, op, zb, n, pkg.index);
         this._cextReply(zs, ps);
         return rc;
       },

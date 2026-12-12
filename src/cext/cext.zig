@@ -337,6 +337,12 @@ test "cext: the typed call runs the variable operations on the core" {
         pub fn interpOf(_: u32) ?*Interp {
             return null;
         }
+        pub fn target(ip: *Interp, _: u32) Error!*interp_mod.Command {
+            return ip.fail("no C commands in this test", .{});
+        }
+        pub fn isTarget(_: u32, _: *interp_mod.Command) bool {
+            return false;
+        }
     };
     const txt = struct {
         fn f(s: []const u8) host.Arg {
@@ -373,6 +379,12 @@ test "cext: the typed call runs the regexp engine and the interp tree" {
         }
         pub fn interpOf(_: u32) ?*Interp {
             return null;
+        }
+        pub fn target(ip: *Interp, _: u32) Error!*interp_mod.Command {
+            return ip.fail("no C commands in this test", .{});
+        }
+        pub fn isTarget(_: u32, _: *interp_mod.Command) bool {
+            return false;
         }
     };
     const txt = struct {

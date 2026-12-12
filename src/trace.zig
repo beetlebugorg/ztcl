@@ -46,6 +46,11 @@ pub const VarTrace = struct {
     /// script. `trace info` does not list it, and it uses no compute
     /// units.
     probe: ?*anyopaque = null,
+    /// A command value (`interp.callTarget`): the trace calls it with
+    /// the words of the operation, with no script. A trace of a C
+    /// package has one. `trace info` does not list it, as Tcl does not
+    /// list a trace of C.
+    target: ?*interp.Command = null,
 };
 
 const Active = struct { idx: ?[]const u8, next: ?*const Active };
@@ -232,6 +237,62 @@ fn runHook(it: *Interp, cmd: Value, words: []const []const u8) Error!?[]const u8
     return null;
 }
 
+/// Runs the command value `c` with the words `words`, as `runHook` runs
+/// a script: it keeps the result of the interpreter, and gives the
+/// error message, or null.
+fn runTarget(it: *Interp, c: *interp.Command, words: []const []const u8) Error!?[]const u8 {
+    const a = it.alloc();
+    const argv = try a.alloc(Value, words.len + 1);
+    argv[0] = .{ .str = c.name };
+    for (words, argv[1..]) |w, *v| v.* = .{ .str = w };
+    const saved = it.result;
+    const saved_code = it.error_code;
+    _ = interp.callTarget(it, c, argv) catch |e| switch (e) {
+        error.OutOfMemory => return e,
+        error.TclError => {
+            const msg = try it.str(it.result);
+            if (it.uncatchable()) return e;
+            it.result = saved;
+            it.error_code = saved_code;
+            return msg;
+        },
+        else => {},
+    };
+    it.result = saved;
+    it.error_code = saved_code;
+    return null;
+}
+
+/// Adds a trace with the command value `c` (`interp.callTarget`) to the
+/// variable `name`, for the operations `ops`. A C package makes such a
+/// trace with `Tcl_TraceVar2`.
+pub fn addTarget(it: *Interp, name: []const u8, ops: u8, c: *interp.Command) Error!void {
+    try varAdd(it, name, ops, Value.empty, null);
+    const target = (try targetOf(it, name, false)).?;
+    target.cell.v.traced.list.items[0].target = c;
+}
+
+/// Removes the trace of `addTarget` with the operations `ops` and the
+/// command value that `match` accepts. Gives the command value, or
+/// null when the variable has no such trace.
+pub fn removeTarget(it: *Interp, name: []const u8, ops: u8, ctx: anytype, comptime match: fn (@TypeOf(ctx), *interp.Command) bool) Error!?*interp.Command {
+    const target = try targetOf(it, name, false) orelse return null;
+    const cell = target.cell;
+    if (cell.v != .traced) return null;
+    const t = cell.v.traced;
+    for (t.list.items, 0..) |tr, k| {
+        const c = tr.target orelse continue;
+        if (tr.ops != ops or (tr.elem == null) != (target.idx == null)) continue;
+        if (target.idx) |i| if (!eql(tr.elem.?, i)) continue;
+        if (!match(ctx, c)) continue;
+        _ = t.list.orderedRemove(k);
+        t.changes +%= 1;
+        settle(it, cell);
+        return c;
+    }
+    return null;
+}
+
 /// Runs the traces of an operation, newest first: the traces of the
 /// whole array, then those of the element, as in Tcl. An error of an
 /// unset trace does not stop the others.
@@ -278,7 +339,9 @@ fn fire(it: *Interp, t: *Traced, name: []const u8, idx: ?[]const u8, op: u8) Err
             continue;
         }
         const word = if (tr.old != null) oldLetter(op) else opName(op);
-        if (try runHook(it, tr.cmd, &.{ shown orelse name, if (shown != null and !it.tcl9()) "" else idx orelse "", word })) |msg| {
+        const words = [_][]const u8{ shown orelse name, if (shown != null and !it.tcl9()) "" else idx orelse "", word };
+        const out = if (tr.target) |c| try runTarget(it, c, &words) else try runHook(it, tr.cmd, &words);
+        if (out) |msg| {
             if (op != op_unset) return msg;
         }
     };
@@ -301,7 +364,7 @@ fn innerValue(t: *const Traced, idx: ?[]const u8) ?Value {
 
 fn still(t: *const Traced, tr: VarTrace) bool {
     for (t.list.items) |x| {
-        if (x.ops == tr.ops and std.meta.eql(x.cmd, tr.cmd) and (x.old == null) == (tr.old == null)) return true;
+        if (x.ops == tr.ops and std.meta.eql(x.cmd, tr.cmd) and x.target == tr.target and (x.old == null) == (tr.old == null)) return true;
     }
     return false;
 }
@@ -725,7 +788,7 @@ fn varInfo(it: *Interp, name: []const u8, old_form: bool) Error!Value {
         if (idx) |i| {
             if (tr.elem == null or !eql(tr.elem.?, i)) continue;
         } else if (tr.elem != null) continue;
-        if (tr.flag != null or tr.probe != null) continue;
+        if (tr.flag != null or tr.probe != null or tr.target != null) continue;
         // As in Tcl 8.6, `trace vinfo` shows each trace, also one from
         // `trace add`, with the letters of its operations.
         const ops: Value = if (old_form) .{ .str = try oldLetters(it, tr.ops) } else try opsList(it, tr.ops);
@@ -745,7 +808,7 @@ fn varRemove(it: *Interp, name: []const u8, ops: u8, cmd: Value) Error!void {
     for (t.list.items, 0..) |tr, k| {
         // A trace matches by its operations and command, whichever form
         // made it, as in Tcl.
-        if (tr.ops != ops) continue;
+        if (tr.ops != ops or tr.target != null) continue;
         if ((tr.elem == null) != (idx == null)) continue;
         if (idx) |i| if (!eql(tr.elem.?, i)) continue;
         if (!eql(try it.str(tr.cmd), text)) continue;

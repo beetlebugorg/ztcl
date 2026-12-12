@@ -143,6 +143,15 @@ const Handles = struct {
     pub fn handleOf(it: *Interp) Error!u32 {
         return (try cext.shadowOf(it)).core.handle;
     }
+    /// The command value of the C command `id`: no name in a namespace.
+    pub fn target(it: *Interp, id: u32) Error!*interp_mod.Command {
+        const c = try it.alloc().create(interp_mod.Command);
+        c.* = .{ .name = "", .impl = .{ .native = cmdC }, .ctx = @ptrFromInt(@as(usize, id) + 1) };
+        return c;
+    }
+    pub fn isTarget(id: u32, c: *interp_mod.Command) bool {
+        return c.impl == .native and c.impl.native == &cmdC and @intFromPtr(c.ctx) == @as(usize, id) + 1;
+    }
     pub fn interpOf(handle: u32) ?*Interp {
         grab();
         defer lock.unlock();

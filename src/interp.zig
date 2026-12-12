@@ -439,6 +439,19 @@ pub const Command = struct {
     needs: u64 = 0,
 };
 
+/// Runs a command value: a command with a native target and no name in
+/// a namespace, such as the target of a trace of a C package
+/// (`trace.addTarget`). The call needs no lookup: the call site that
+/// the target gets has the command resolved for the current epoch.
+/// `argv[0]` is the name word of the call.
+pub fn callTarget(it: *Interp, c: *Command, argv: []const Value) Error!Value {
+    var site: Cmd = .{ .words = &.{}, .cache = &.{}, .line = 0, .has_expand = false, .resolved = c, .epoch = it.epoch, .ns = it.ns.ptr };
+    return switch (c.impl) {
+        .native => |f| f(it, argv, &site),
+        .proc => it.fail("a command value needs a native target", .{}),
+    };
+}
+
 /// The command table: a hash map from the full name to the command. It
 /// also counts the keys in a namespace whose last part is an inlined
 /// name of the bytecode. With the count, the guard of the bytecode
