@@ -57,6 +57,15 @@ pub const State = struct {
     zones: std.StringHashMapUnmanaged(*Zone) = .empty,
     /// True once msgcat.tcl ran (`loadMsgcat`).
     msgcat: bool = false,
+    /// The settings of `::tcl::unsupported::clock::configure` of Tcl 9.1:
+    /// the default of `-validate`, the range of a valid year, and the
+    /// century of a year of two digits below `century_switch`.
+    validate: bool = true,
+    min_year: i64 = std.math.minInt(i32),
+    max_year: i64 = std.math.maxInt(i32),
+    year_century: i64 = 2000,
+    century_switch: i64 = 38,
+    setup_tz: []const u8 = "",
 };
 
 fn eql(a: []const u8, b: []const u8) bool {
@@ -575,6 +584,7 @@ const msgcat_new_text = blk: {
 /// `it`: the three commands of msgcat 1.7 exist only in Tcl 9.x, as in
 /// tclsh. It does nothing before the stubs exist or after msgcat.tcl ran.
 pub fn msgcatSync(it: *Interp) std.mem.Allocator.Error!void {
+    try configureSync(it);
     if (it.clock.msgcat) return;
     if (it.commands.get("msgcat::mc") == null) return;
     if (it.tcl9()) {
@@ -956,7 +966,9 @@ fn seconds(it: *Interp, v: Value) Error!i64 {
 }
 
 fn parseOpts(it: *Interp, args: []const Value, usage: []const u8, allow_format: bool, allow_base: bool) Error!Opts {
-    var o: Opts = .{};
+    var o: Opts = .{ .validate = it.clock.validate };
+    year_century = it.clock.year_century;
+    century_switch = it.clock.century_switch;
     var gmt = false;
     var zone_given = false;
     if (args.len % 2 != 0) return it.failCode("CLOCK wrongNumArgs", "wrong # args: should be \"{s}\"", .{usage});
@@ -1472,6 +1484,16 @@ fn baseFields(it: *Interp, base: i64, z: *const Zone, locale: []const u8) Date {
     return ctxAt(it, base, z, locale).d;
 }
 
+/// The century of a year of two digits, from the settings of
+/// `configure` of the interpreter of the running `clock` command: each
+/// call sets them in `parseOpts`.
+threadlocal var year_century: i64 = 2000;
+threadlocal var century_switch: i64 = 38;
+
+fn twoDigitYear(v: i64) i64 {
+    return if (v >= century_switch) year_century - 100 + v else year_century + v;
+}
+
 fn resolveYear(f: *const Fields, base_year: i64) i64 {
     var y: i64 = base_year;
     if (f.year) |v| {
@@ -1479,7 +1501,7 @@ fn resolveYear(f: *const Fields, base_year: i64) i64 {
     } else if (f.yy) |v| {
         if (f.century) |c| {
             y = c * 100 + v;
-        } else y = if (v >= 38) 1900 + v else 2000 + v;
+        } else y = twoDigitYear(v);
     } else if (f.century) |c| {
         y = c * 100 + @mod(base_year, 100);
     }
@@ -1538,7 +1560,7 @@ fn subScan(it: *Interp, args: []const Value) Error!Value {
             if (f.iso_year) |v| {
                 iy = v;
             } else if (f.iso_yy) |v| {
-                iy = if (f.century) |c| c * 100 + v else (if (v >= 38) 1900 + v else 2000 + v);
+                iy = if (f.century) |c| c * 100 + v else twoDigitYear(v);
             }
             const week = f.iso_week orelse b.iso_week;
             const dow = f.dow orelse (if (f.iso_week != null) @as(i64, 1) else b.wday);
@@ -1588,6 +1610,16 @@ fn invalid(it: *Interp, what: []const u8, code: []const u8) Error {
 /// The checks of `-validate` on the fields of a scan, before the fields
 /// make a time: each field in its range.
 fn validFields(it: *Interp, f: *const Fields, base_year: i64, change: i64) Error!void {
+    // The range of a year of the text, from `configure -min-year` and
+    // `-max-year`.
+    if (f.year != null or f.yy != null or f.century != null) {
+        const y = resolveYear(f, base_year);
+        if (y < it.clock.min_year or y > it.clock.max_year) return invalid(it, "invalid year", "year");
+    }
+    if (f.iso_year != null or f.iso_yy != null) {
+        const y = f.iso_year orelse (if (f.century) |c| c * 100 + f.iso_yy.? else twoDigitYear(f.iso_yy.?));
+        if (y < it.clock.min_year or y > it.clock.max_year) return invalid(it, "invalid iso year", "iso year");
+    }
     if (f.month) |m| if (m < 1 or m > 12) return invalid(it, "invalid month", "month");
     if (f.day) |d| {
         const y = resolveYear(f, base_year);
@@ -1960,6 +1992,87 @@ fn cmdTimerate(it: *Interp, argv: []const Value, cmd: ?*Cmd) Error!Value {
     const each = net / n;
     const rate: f64 = if (net > 0) n * 1e6 / net else 1e6;
     return .{ .str = try std.fmt.allocPrint(a, "{d:.6} \u{b5}s/# {d} # {d:.3} #/sec {d:.3} net-ms", .{ each, count, rate, net / 1000 }) };
+}
+
+/// `::tcl::unsupported::clock::configure` and `::tcl::clock::DataDir`
+/// exist in Tcl 9.1 only, as in tclsh 9.1.
+fn configureSync(it: *Interp) std.mem.Allocator.Error!void {
+    const name = "tcl::unsupported::clock::configure";
+    // The setup of the interp costs a script no compute units.
+    const left = it.compute_limit;
+    defer it.compute_limit = left;
+    if (it.tcl9()) {
+        if (it.commands.get(name) != null) return;
+        try it.register(name, cmdConfigure);
+        // The zone files are built in, so this folder holds none: the
+        // tests of the constraint tcltzdata skip.
+        _ = it.eval("namespace eval ::tcl::clock {variable DataDir [expr {[catch {info library} l] ? {} : $l}]/tzdata}") catch {};
+    } else if (it.commands.get(name) != null) {
+        _ = it.eval("rename ::tcl::unsupported::clock::configure {}; unset -nocomplain ::tcl::clock::DataDir") catch {};
+    }
+}
+
+const configure_opts = [_][]const u8{ "-default-locale", "-clear", "-current-locale", "-year-century", "-century-switch", "-min-year", "-max-year", "-max-jdn", "-validate", "-setup-tz", "-system-tz" };
+
+/// `::tcl::unsupported::clock::configure ?-option ?value?? ...` of Tcl
+/// 9.1: each option with a value sets it, and the result is the value of
+/// the last option. `-clear` takes no value and empties the caches.
+fn cmdConfigure(it: *Interp, args: []const Value, _: ?*interp.Cmd) Error!Value {
+    const a = it.alloc();
+    var result: Value = .{ .str = "" };
+    var i: usize = 1;
+    while (i < args.len) {
+        const w = try it.str(args[i]);
+        var k: ?usize = null;
+        for (configure_opts, 0..) |o, n| {
+            if (eql(o, w)) {
+                k = n;
+                break;
+            }
+            if (w.len > 1 and std.mem.startsWith(u8, o, w)) {
+                if (k != null) {
+                    k = null;
+                    break;
+                }
+                k = n;
+            }
+        }
+        const opt = k orelse return it.failCode(try std.fmt.allocPrint(a, "CLOCK badOption {s}", .{w}), "bad option \"{s}\": must be -default-locale, -clear, -current-locale, -year-century, -century-switch, -min-year, -max-year, -max-jdn, -validate, -setup-tz, or -system-tz", .{w});
+        i += 1;
+        if (opt == 1) {
+            result = .{ .str = "" };
+            continue;
+        }
+        const set = i < args.len;
+        const v = if (set) args[i] else Value{ .str = "" };
+        if (set) i += 1;
+        const c = &it.clock;
+        switch (opt) {
+            0 => result = .{ .str = "C" },
+            2 => result = if (set) v else .{ .str = "" },
+            3, 4, 5, 6 => {
+                const p: *i64 = switch (opt) {
+                    3 => &c.year_century,
+                    4 => &c.century_switch,
+                    5 => &c.min_year,
+                    else => &c.max_year,
+                };
+                if (set) p.* = try it.int(v);
+                result = .{ .int = p.* };
+            },
+            7 => result = .{ .double = 5373484.499999994 },
+            8 => {
+                if (set) c.validate = try @import("expr.zig").truthy(it, v);
+                result = .{ .int = @intFromBool(c.validate) };
+            },
+            9 => {
+                if (set) c.setup_tz = try a.dupe(u8, try it.str(v));
+                result = .{ .str = if (set) c.setup_tz else "" };
+            },
+            else => result = .{ .str = "" },
+        }
+    }
+    return result;
 }
 
 pub fn register(it: *Interp) std.mem.Allocator.Error!void {

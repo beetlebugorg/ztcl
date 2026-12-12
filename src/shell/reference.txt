@@ -1143,6 +1143,11 @@ sub: clock clicks ?-milliseconds|-microseconds? | Gives a counter for the measur
 sub: clock format SECONDS ?-format FORMAT? ?-gmt BOOLEAN? ?-timezone ZONE? ?-locale LOCALE? | Gives a time as text.
 sub: clock scan TEXT ?-format FORMAT? ?-gmt BOOLEAN? ?-timezone ZONE? ?-locale LOCALE? ?-base SECONDS? ?-validate BOOLEAN? | Reads a time from text and gives its count of seconds.
 sub: clock add SECONDS ?COUNT UNIT ...? ?-gmt BOOLEAN? ?-timezone ZONE? ?-locale LOCALE? | Adds a count of days, months, or other units to a time.
+== tcl::unsupported::clock::configure
+syn: tcl::unsupported::clock::configure ?OPTION ?VALUE?? ...
+does: Gives and sets the settings of clock scan.
+ex: tcl::unsupported::clock::configure -century-switch => 38
+ex: tcl::unsupported::clock::configure -valid => 1
 == time
 syn: time SCRIPT ?COUNT?
 does: Runs a script a count of times and gives the mean time of one run.
