@@ -2048,15 +2048,7 @@ fn cmdConfigure(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
             // A layer that can give EAGAIN works in both modes; a
             // transform above TLS still blocks.
             if (!b and isTls(c) and (c.xform != null or c.filter.?.buffered == null)) return it.fail("-blocking 0 is not supported on a TLS channel", .{});
-            if (c.xform == null) if (c.filter) |f| {
-                f.blocking = b;
-            };
-            c.blocking = b;
-            if (!c.connecting) {
-                sys.setBlocking(c.fd, c.blocking);
-                if (c.kind == .file and !c.mem) serial.setBlocking(c.fd, c.blocking);
-                if (c.wfd >= 0) sys.setBlocking(c.wfd, c.blocking);
-            }
+            applyBlocking(c, b);
         } else if (eql(o, "-buffering")) {
             const b = try it.str(v);
             if (!eql(b, "full") and !eql(b, "line") and !eql(b, "none")) return it.fail("bad value for -buffering: must be one of full, line, or none", .{});
@@ -2141,6 +2133,20 @@ fn cmdConfigure(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
     return Value.empty;
 }
 
+/// Sets the blocking mode of a channel that has no reflected driver: of
+/// its layer and of its descriptors.
+fn applyBlocking(c: *Channel, b: bool) void {
+    if (c.xform == null) if (c.filter) |f| {
+        f.blocking = b;
+    };
+    c.blocking = b;
+    if (!c.connecting) {
+        sys.setBlocking(c.fd, c.blocking);
+        if (c.kind == .file and !c.mem) serial.setBlocking(c.fd, c.blocking);
+        if (c.wfd >= 0) sys.setBlocking(c.wfd, c.blocking);
+    }
+}
+
 fn cmdFcopy(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
     if (argv.len < 3 or argv.len > 7 or argv.len % 2 == 0) return it.wrongArgs("fcopy input output ?-size size? ?-command callback?");
     const from = try find(it, argv[1]);
@@ -2176,6 +2182,11 @@ fn cmdFcopy(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
         return Value.empty;
     }
     if (from.ext != null or to.ext != null) return copyChars(it, from, to, limit);
+    // A copy with no -command blocks until it ends (fcopy.n): a
+    // nonblocking input blocks for the copy, so a short read is no end.
+    const unblock = !from.blocking and from.refl == null;
+    if (unblock) applyBlocking(from, true);
+    defer if (unblock) applyBlocking(from, false);
     var total: usize = 0;
     var read_side = false;
     copyData(it, from, to, limit, &total, &read_side) catch |e| {

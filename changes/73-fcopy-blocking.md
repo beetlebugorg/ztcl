@@ -1,0 +1,1 @@
+**`fcopy` with no `-command` blocks until the copy ends** (part of #73): on an input that is nonblocking, a short read no longer ends the copy early, as the manual page of `fcopy` says. A child process that copied a nonblocking stdin could exit before its input came (io-53.12).
