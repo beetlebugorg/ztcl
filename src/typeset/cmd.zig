@@ -1832,3 +1832,25 @@ fn encryptOptions(it: *Interp, opts: []const Value) Error!?pdf.Encrypt {
     }
     return .{ .revision = revision, .user = user, .owner = owner_pw, .permissions = perms.items, .seed = seed[0..96].* };
 }
+
+test "ztcl::typeset: book keeps a heading with the lines after it (#1600)" {
+    var it: Interp = undefined;
+    try testInterp(&it);
+    defer it.deinit();
+    // A heading at the foot of a page goes to the next page with the two
+    // lines of the list after it.
+    try t.expectEqualStrings("0", try outcome(&it,
+        \\set src "# H\n\n[string repeat {Line of text. } 300]\n\n## Last\n\n- one\n- two\n"
+        \\set bad 0
+        \\for {set n 12} {$n < 40} {incr n} {
+        \\    set x [ztcl::pdf create -compress 0]; set fx [ztcl::pdf font $x $bytes]
+        \\    ztcl::typeset book $x [list [list h 1 $src]] -fonts [list serif $fx] -style [list lines $n]
+        \\    set b [ztcl::pdf bytes $x]; ztcl::pdf delete $x
+        \\    set head [lindex [regexp -all -inline {/Dest \[(\d+) 0 R /XYZ 0 } $b] end]
+        \\    set last 0
+        \\    foreach {- p} [regexp -all -inline {(\d+) 0 obj\s*<< /Type /Page } $b] { set last [expr {max($last, $p)}] }
+        \\    if {$head != $last} { incr bad }
+        \\}
+        \\set bad
+    ));
+}
