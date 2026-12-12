@@ -28,6 +28,7 @@ proc verdict {cmd} {
 
 set long [string repeat "x" 4000]
 set fails 0
+set count 0
 foreach {name cmd want} [list \
     "a short command" "ls" allow \
     "a long command" "echo $long" allow \
@@ -36,10 +37,16 @@ foreach {name cmd want} [list \
     "a force push" "git push --force origin fix-1 # $long" deny \
     "a force push with a lease" "git push --force-with-lease origin fix-1 # $long" allow \
     "a merge by squash" "gh pr merge 5 --squash # $long" deny \
-    "a merge by rebase" "gh pr merge 5 --rebase # $long" allow \
+    "a merge by rebase" "gh pr merge 5 --rebase # $long" deny \
+    "the land command" "./dev land fix-1 # $long" allow \
+    "a pull request" "gh pr create -t x -b y" deny \
+    "a push of a land branch" "git push origin fix-1:land/fix-1 # $long" allow \
+    "a merge after cd" "cd x && gh pr merge 5 --rebase" deny \
+    "a search for the text" "grep -n 'gh pr merge' AGENTS.md" allow \
     "attribution in a commit" "git commit -m \"x\n\nCo-Authored-By: a\" # $long" deny \
     "an issue outside the org" "gh issue create -R other/repo -t x # $long" deny \
 ] {
+    incr count
     if {[catch {verdict $cmd} got]} {set got "error: $got"}
     if {$got eq $want} {
         puts "ok   $name"
@@ -48,5 +55,5 @@ foreach {name cmd want} [list \
         incr fails
     }
 }
-puts "guard: [expr {10 - $fails}] ok, $fails failed"
+puts "guard: [expr {$count - $fails}] ok, $fails failed"
 exit [expr {$fails > 0}]

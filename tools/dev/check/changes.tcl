@@ -13,10 +13,11 @@ proc dev::check::areasOf {file} {
     variable areas
     variable deep
     variable quiet
+    variable loud
     set why ""
     if {[set g [dev::paths::matchGlob $deep $file]] ne ""} {
         set why "deep ($g)"
-    } elseif {[dev::paths::matchGlob $quiet $file] ne ""} {
+    } elseif {[dev::paths::matchGlob $quiet $file] ne "" && [dev::paths::matchGlob $loud $file] eq ""} {
         return {}
     }
     set out [dict create]
