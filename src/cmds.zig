@@ -1604,7 +1604,7 @@ fn evalRun(it: *Interp, argv: []const Value, cmd: ?*Cmd) Error!Value {
     return it.evalBody(s, argv, &.{});
 }
 
-fn cmdSubst(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
+fn cmdSubst(it: *Interp, argv: []const Value, site: ?*Cmd) Error!Value {
     // Tcl 9.1 has the options that turn one substitution on (TIP 712).
     const nine = it.tcl9();
     if (argv.len < 2) {
@@ -1662,6 +1662,10 @@ fn cmdSubst(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
                 try out.appendSlice(a, try it.str(v));
             },
             .script => |sc| {
+                // Each command substitution is a level of `info frame`.
+                var lv: interp.Level = undefined;
+                substLevel(it, site, argv.len, s, sc, &lv);
+                defer it.levels = lv.next;
                 var res: Value = Value.empty;
                 var skip = false;
                 for (sc.cmds) |*one| {
@@ -1710,7 +1714,11 @@ fn cmdSubst(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
         } else if (c == '[' and do_cmd) {
             var q: interp.Parser = .{ .a = a, .src = s, .pos = i + 1, .join_halves = it.tcl == .v8_6 };
             var bad = false;
-            const cmd_list: []interp.Cmd = if (q.parseScript(true)) |sc| sc.cmds else |e| blk: {
+            var whole: ?*interp.Script = null;
+            const cmd_list: []interp.Cmd = if (q.parseScript(true)) |sc| blk: {
+                whole = sc;
+                break :blk sc.cmds;
+            } else |e| blk: {
                 if (e == error.OutOfMemory) return error.OutOfMemory;
                 bad = true;
                 // A command that the end of the text cut off does not run.
@@ -1720,6 +1728,11 @@ fn cmdSubst(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
                     if (@intFromPtr(last.ptr) + last.len >= @intFromPtr(s.ptr) + s.len) done = done[0 .. done.len - 1];
                 }
                 break :blk done;
+            };
+            var lv: interp.Level = undefined;
+            if (whole) |sc| substLevel(it, site, argv.len, s, sc, &lv);
+            defer if (whole != null) {
+                it.levels = lv.next;
             };
             var res: Value = Value.empty;
             var skip = false;
@@ -1746,6 +1759,16 @@ fn cmdSubst(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
         }
     }
     return .{ .str = out.items };
+}
+
+/// Makes the script `sc` of a command substitution of the text `s` of
+/// `subst` the level `lv` of `info frame`. Tcl compiles the subst of a
+/// literal word into the code of the level that runs it
+/// (`infoframe.ruleOf`).
+fn substLevel(it: *Interp, site: ?*Cmd, argc: usize, s: []const u8, sc: *interp.Script, lv: *interp.Level) void {
+    it.next_site = site;
+    it.next_within = if (site) |c| (if (c.words.len == argc and c.words[c.words.len - 1].kind == .lit) s else "") else "";
+    @import("infoframe.zig").enter(it, lv, sc);
 }
 
 /// The parts of the text `s` of `subst` with the options `flags` (bit 0
@@ -2059,7 +2082,11 @@ fn cmdInfo(it: *Interp, argv: []const Value, cmd: ?*Cmd) Error!Value {
     }
     if (which == .errorstack) {
         if (argv.len > 3) return it.wrongArgs("info errorstack ?interp?");
-        if (argv.len == 3 and pattern.?.len > 0) return it.failCode("TCL LOOKUP INTERP", "could not find interpreter \"{s}\"", .{pattern.?});
+        if (argv.len == 3) {
+            const t = try @import("child.zig").resolve(it, argv[2]);
+            // The value of a child is a copy in the arena of this one.
+            if (t != it) return .{ .str = try a.dupe(u8, try t.str(t.last_stack)) };
+        }
         return it.last_stack;
     }
     if (which == .frame) return infoframe.infoFrame(it, argv, cmd);
@@ -2068,12 +2095,12 @@ fn cmdInfo(it: *Interp, argv: []const Value, cmd: ?*Cmd) Error!Value {
     }
     if (which == .loaded) {
         if (argv.len > (if (it.tcl9()) @as(usize, 4) else 3)) return if (it.tcl9()) it.wrongArgs("info loaded ?interp? ?prefix?") else it.wrongArgs("info loaded ?interp?");
-        if (argv.len >= 3 and pattern.?.len > 0) return it.failCode("TCL LOOKUP INTERP", "could not find interpreter \"{s}\"", .{pattern.?});
+        const t = if (argv.len >= 3) try @import("child.zig").resolve(it, argv[2]) else it;
         // The static package `Dde` of `load {} Dde` (`dde.zig`) is the
         // one package of `load`. With a prefix, the result is the file of
         // the package: empty for a static one.
         if (argv.len == 4) return Value.empty;
-        if (!it.dde_loaded) return Value.empty;
+        if (!t.dde_loaded) return Value.empty;
         const pair = [_]Value{ Value.empty, .{ .str = "Dde" } };
         return value.newList(a, &.{try value.newList(a, &pair)});
     }

@@ -160,6 +160,10 @@ fn litStr(w: *const interp.Word) ?[]const u8 {
     return w.kind.lit.str;
 }
 
+fn isSubst(c: *const Cmd) bool {
+    return std.mem.eql(u8, cmdName(c) orelse return false, "subst");
+}
+
 fn cmdName(c: *const Cmd) ?[]const u8 {
     if (c.words.len == 0) return null;
     const name = litStr(&c.words[0]) orelse return null;
@@ -174,6 +178,7 @@ fn ruleOf(o: *const Cmd) Rule {
     const name = cmdName(o) orelse return .never;
     const eql = std.mem.eql;
     if (eql(u8, name, "if") or eql(u8, name, "while") or eql(u8, name, "for") or eql(u8, name, "switch") or eql(u8, name, "try")) return .always;
+    if (eql(u8, name, "subst")) return .always;
     if (eql(u8, name, "catch")) return if (o.words.len < 3) .always else .in_proc;
     if (eql(u8, name, "foreach") or eql(u8, name, "lmap")) return .in_proc;
     if (eql(u8, name, "dict") and o.words.len > 1) {
@@ -263,6 +268,10 @@ const Entry = struct {
     /// first level of a resumer.
     resumed_by: ?*const Cmd = null,
     loc: ?Loc = null,
+    /// The literal word of `subst` that Tcl compiles into this level,
+    /// when the command of the level is in it: the copy that `subst`
+    /// parsed is not in the root script.
+    via: []const u8 = "",
 };
 
 /// The levels from the newest, through the resumers of the coroutines,
@@ -306,10 +315,16 @@ fn classify(es: []Entry, c: ?*const Cmd) void {
         if (e.mode != .skip) eff = i;
     }
     var pending = c;
+    var via: []const u8 = "";
     for (es) |*e| {
         if (e.resumed_by) |s| pending = s;
-        if (e.mode == .skip) continue;
+        if (e.mode == .skip) {
+            if (pending == c and e.lv.kind == .script and e.lv.script.?.origin == .plain) via = e.lv.within;
+            continue;
+        }
         e.cmd = pending;
+        e.via = via;
+        via = "";
         pending = siteOf(e.lv);
     }
 }
@@ -351,6 +366,16 @@ fn lineOf(s: *const Script, x: *const Cmd) ?i64 {
     const at = @intFromPtr(x.text.ptr);
     if (x.text.len == 0 or at < lo or at + x.text.len > lo + s.text.len) return null;
     return 1 + @as(i64, @intCast(std.mem.count(u8, s.text[0 .. at - lo], "\n")));
+}
+
+/// The line of the command `x` of a script that `subst` parsed from a
+/// copy of `via`, a part of the text of `s`: the line of `via` in `s`,
+/// and the line of `x` in the copy.
+fn viaLine(s: *const Script, via: []const u8, x: *const Cmd) i64 {
+    const lo = @intFromPtr(s.text.ptr);
+    const at = @intFromPtr(via.ptr);
+    if (via.len == 0 or at < lo or at + via.len > lo + s.text.len) return x.line;
+    return @as(i64, @intCast(std.mem.count(u8, s.text[0 .. at - lo], "\n"))) + x.line;
 }
 
 /// The line of the command `x` in the tree of the script `s`, or null.
@@ -496,6 +521,9 @@ fn locateNew(es: []Entry, i: usize) Loc {
         }
     };
     // A part of a literal word of the command of the level.
+    // A command substitution of `subst` that Tcl does not compile into
+    // its level is a script of `Tcl_EvalEx`, with no place.
+    if (s.origin == .plain) if (lv.site) |o| if (isSubst(o)) return .{ .kind = .eval };
     const within = withinOf(lv);
     if (within.len != 0) if (siteOf(lv)) |o| {
         const at = @intFromPtr(within.ptr);
@@ -514,6 +542,8 @@ fn locateNew(es: []Entry, i: usize) Loc {
         const root = e.lv.script orelse continue;
         if (!inCmds(root, x)) continue;
         for (x.words[1..], 1..) |*w, k| {
+            // A word of `{*}` is no literal of the command in Tcl.
+            if (w.expand) continue;
             const text = litStr(w) orelse continue;
             if (!std.mem.eql(u8, text, s.text)) continue;
             const l = locate(es, j);
@@ -571,7 +601,7 @@ fn describe(it: *Interp, es: []Entry, i: usize) Error!Value {
     if (lv.kind == .words) {
         try out.appendSlice(a, &.{ .{ .str = "type" }, .{ .str = "eval" }, .{ .str = "line" }, .{ .int = 1 }, .{ .str = "cmd" }, try value.newList(a, lv.words) });
     } else if (cmd) |x| {
-        const at = if (rootOf(lv)) |root| lineOf(root, x) orelse x.line else x.line;
+        const at = if (rootOf(lv)) |root| lineOf(root, x) orelse viaLine(root, es[i].via, x) else x.line;
         line = l.base - 1 + at;
         // The script of a braced word with a backslash-newline: its value
         // has one line less for each of them before the command.
