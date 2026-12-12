@@ -919,6 +919,38 @@ pub fn build(b: *std.Build) void {
         }) });
         if (r.os.tag == .macos) aexe.headerpad_size = 0x1000;
         app_step.dependOn(&b.addInstallArtifact(aexe, .{}).step);
+
+        // `zig build runtime-lib`: lib/libztcl-runtime.a, the runtime as a
+        // static library that exports `main`, for the native extensions
+        // of a project (ztcl#2379, src/native_ext.zig). `ztcl build`
+        // links it with the archives of the extensions and a table of
+        // them (`ztcl_native_langs`). Position-independent, for the PIE
+        // of a linker such as the one of cargo.
+        const lopts = b.addOptions();
+        lopts.addOption(bool, "gc_precise", false);
+        lopts.addOption(bool, "aot", false);
+        lopts.addOption(bool, "jit", !features_table.listHas(drop, "jit") and ((r.cpu.arch == .x86_64 and (r.os.tag == .linux or r.os.tag == .windows)) or (r.cpu.arch == .aarch64 and (r.os.tag == .linux or r.os.tag == .macos))));
+        lopts.addOption(bool, "jit_bug", false);
+        lopts.addOption(bool, "aot_region", false);
+        addModuleOptions(b, lopts, on);
+        lopts.addOption(usize, "size_plant", 0);
+        lopts.addOption(bool, "tsan_plant", false);
+        lopts.addOption([]const u8, "drop", drop);
+        lopts.addOption(bool, "app_only", true);
+        lopts.addOption(bool, "native_ext", true);
+        const llib = b.createModule(.{ .root_source_file = b.path("src/ztcl.zig"), .target = at, .optimize = .small, .link_libc = true, .pic = true });
+        llib.addOptions("build_options", lopts);
+        addVt(b, llib, at, .small);
+        const rlib = b.addLibrary(.{ .name = "ztcl-runtime", .linkage = .static, .root_module = b.createModule(.{
+            .root_source_file = b.path("src/cli/main.zig"),
+            .target = at,
+            .optimize = .small,
+            .link_libc = true,
+            .pic = true,
+            .imports = &.{.{ .name = "ztcl", .module = llib }},
+        }) });
+        rlib.bundle_compiler_rt = true;
+        b.step("runtime-lib", "Build lib/libztcl-runtime.a, the runtime of the native extensions, with -Dapp-target").dependOn(&b.addInstallArtifact(rlib, .{}).step);
     }
 
     const run = b.addRunArtifact(exe);

@@ -1,0 +1,2 @@
+- **Commands in Rust linked into the program** (#2379): with `mode native` in the key `extensions`, `ztcl build` links a crate into the program in place of a module of wasm, for Linux and macOS. The project must have `native` in `allow`, as the code of the crate runs with no sandbox. Cargo links the crate with `libztcl-runtime.a`, the runtime as a library (`zig build runtime-lib`), and a panic in a command is an error of Tcl. Go has only the mode wasm.
+<!-- area: Tools -->

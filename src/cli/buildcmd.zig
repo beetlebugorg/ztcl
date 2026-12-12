@@ -189,10 +189,14 @@ pub fn run(io: Io, a: std.mem.Allocator, env: anytype, args: []const [:0]const u
             // their modules and the script that loads them come first.
             const exts = try tcl.extensions.plan(io, a, cwd0, proj);
             if (exts.len > 0) {
-                const built = try tcl.extensions.build(io, a, cwd0, exts, env, if (json) &discard_w.writer else out);
+                const ext_target = nat.target orelse bn.hostTarget();
+                const opts: tcl.extensions.Opts = .{ .target = ext_target, .runtime_lib = try runtimeLib(io, a, env, ext_target) };
+                const built = try tcl.extensions.buildWith(io, a, cwd0, exts, env, opts, if (json) &discard_w.writer else out);
                 try tcl.extensions.report(a, built.diags, json, out);
                 if (built.failed) return 1;
                 ext_entries = built.entries;
+                // The mode native: the program that cargo linked is the runtime.
+                if (built.runtime) |r| nat.runtime = r;
             }
             try scripts.append(a, main);
             for ([_][]const []const u8{ proj.files, proj.data }) |list| for (list) |path| try embeds.append(a, path);
@@ -371,6 +375,17 @@ fn runtimePath(io: Io, a: std.mem.Allocator, env: anytype, nat: Native, target: 
         defer err_w.interface.flush() catch {};
         if (R.obtain(io, a, env, target, R.consentOf(env, nat.yes), &err_w.interface)) |p| return p;
     }
+    return shipped;
+}
+
+/// The file `libztcl-runtime.a` of `target`, for the extensions of the
+/// mode native (ztcl#2379): ZTCL_RUNTIME_LIB, then
+/// `../lib/ztcl/runtime/TARGET/` next to the program. Null if none.
+fn runtimeLib(io: Io, a: std.mem.Allocator, env: anytype, target: []const u8) !?[]const u8 {
+    if (env.get("ZTCL_RUNTIME_LIB")) |p| return p;
+    const exe_dir = std.process.executableDirPathAlloc(io, a) catch return null;
+    const shipped = try std.fs.path.join(a, &.{ exe_dir, "..", "lib", "ztcl", "runtime", target, "libztcl-runtime.a" });
+    Io.Dir.cwd().access(io, shipped, .{}) catch return null;
     return shipped;
 }
 
