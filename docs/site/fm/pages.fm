@@ -64,6 +64,7 @@ group Modules/Data
 docs/modules/json.md modules/json/ ztcl::json
 docs/modules/tensor.md modules/tensor/ ztcl::tensor
 docs/modules/train.md modules/train/ ztcl::train
+docs/modules/search.md modules/search/ ztcl::search
 docs/modules/crypto.md modules/crypto/ ztcl::crypto
 docs/modules/sqlite.md modules/sqlite/ sqlite3
 group "Modules/Text and PDF"
