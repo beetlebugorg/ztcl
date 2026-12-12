@@ -1145,7 +1145,7 @@ proc z::kitheader {root current} {
     set t [string trim [fm::read docs/site/kit/bb-header.html]]
     # The kit has a short menu with {{SELF}}, the link of the site, and
     # menu.js puts the whole menu in it. An older kit has the whole menu.
-    set self {<a href="https://beetlebug.org/ztcl/" aria-current="page"><span class="bb-glyph">tcl</span><span class="bb-name">ztcl</span><small>Tcl in Zig</small></a>}
+    set self {<a href="https://beetlebug.org/ztcl/" aria-current="page"><span class="bb-glyph" aria-hidden="true">tcl</span><span class="bb-name">ztcl</span><small>Tcl in Zig</small></a>}
     if {[string first "{{SELF}}" $t] < 0} {
         set i [string first $here $t]
         set t [string replace $t $i [expr {$i + [string length $here] - 1}] "$here aria-current=\"page\""]

@@ -186,6 +186,13 @@ check docs-live site -uses site -needs chrome {
     sh -cases DEV_SHOTS=$shots [shellQuote [runner]] --allow file,channels,socket,package,clock,event,exec --tclsh tools/docs/docs-live.tcl [shellQuote [file join [env DEV_RUN] site]] [shellQuote [chrome]]
 }
 
+# The accessibility of each page (docs/dev/accessibility.md): the
+# contrast, the names, the tab order, the focus rings, the headings, the
+# landmarks, the reflow, and the motion.
+check site-a11y site -uses site -needs chrome {
+    sh -cases [shellQuote [runner]] --allow file,channels,socket,package,clock,event,exec --tclsh tools/site-a11y.tcl [shellQuote [file join [env DEV_RUN] site]] [shellQuote [chrome]]
+}
+
 # The menu Language on the reference, a page of prose, a page of
 # embedding, and the pane of the search, at two widths.
 check site-lang site -uses site -needs chrome {

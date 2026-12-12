@@ -132,7 +132,7 @@ code, pre, kbd { font-family: var(--mono); }
 img, svg { max-width: 100%; }
 .wrap { max-width: var(--wrap); margin: 0 auto; padding: 0 var(--gutter); }
 .skip { position: absolute; left: -999px; top: 8px; background: var(--surface); padding: 8px 12px; z-index: 20; }
-.skip:focus { left: 8px; }
+.skip:focus { left: 8px; outline: 2px solid var(--accent); outline-offset: 2px; }
 
 /* Buttons. */
 .btn { display: inline-flex; align-items: center; gap: 8px; padding: 11px 20px; border-radius: 10px; font-weight: 600; font-size: 15px; text-decoration: none; border: 1px solid transparent; transition: background .15s, border-color .15s; }
@@ -397,7 +397,7 @@ figure.chart { margin: 0; }
 .zshell-screen { position: relative; padding: 0; cursor: text; }
 .zshell-screen canvas { display: block; }
 .zshell-input { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; resize: none; border: 0; padding: 0; color: transparent; background: transparent; caret-color: transparent; }
-.zshell-screen:focus-within { box-shadow: inset 0 0 0 2px var(--accent); }
+.zshell-screen:focus-within { outline: 2px solid var(--accent); outline-offset: -2px; }
 .zshell-foot { display: flex; flex-wrap: wrap; gap: 6px 16px; align-items: center; padding: 8px 14px; border-top: 1px solid var(--line); background: var(--bg-soft); font-size: 13px; color: var(--text-3); }
 .zshell-foot kbd { font: 12px var(--mono); border: 1px solid var(--line-strong); border-bottom-width: 2px; border-radius: 4px; padding: 0 4px; color: var(--text-2); background: var(--surface); }
 .zshell-meter { flex-basis: 100%; justify-content: flex-end; display: inline-flex; gap: 8px; align-items: center; font: 12px var(--mono); white-space: nowrap; min-width: 0; }
@@ -502,7 +502,7 @@ body.course { --dock-w: 520px; --dock-h: 560px; --sheet: 42vh; --tab: 144px; }
 .ref-list { list-style: none; padding: 0; margin: 0 0 16px; }
 .ref-list li { padding: 6px 0; border-bottom: 1px solid var(--line); }
 .ref-list li a { margin-right: 8px; }
-.ref-cap { font: 600 11px var(--sans); letter-spacing: .05em; text-transform: uppercase; color: var(--warn); border: 1px solid currentColor; border-radius: 4px; padding: 0 5px; margin-right: 6px; }
+.ref-cap { font: 600 14px var(--sans); letter-spacing: .05em; font-variant-caps: all-small-caps; color: var(--warn); border: 1px solid currentColor; border-radius: 4px; padding: 0 5px; margin-right: 6px; }
 .prose a.ref-link { text-decoration: none; }
 .prose a.ref-link code { box-shadow: inset 0 -1px 0 color-mix(in srgb, var(--accent) 55%, transparent); }
 /* The stage of a live example of `dom` (docs/site/live.js): the root
@@ -519,7 +519,7 @@ body.course { --dock-w: 520px; --dock-h: 560px; --sheet: 42vh; --tab: 144px; }
    tables. */
 body { font: var(--fs-body)/var(--lh-body) var(--sans); }
 h1, h2, h3, h4 { font-family: var(--head); }
-.btn { border-radius: 0; font: 600 14px/1 var(--head); text-transform: uppercase; letter-spacing: .06em; padding: 11px 16px; }
+.btn { border-radius: 0; font: 600 17px/1 var(--head); font-variant-caps: all-small-caps; letter-spacing: .06em; padding: 11px 16px; }
 .btn.ghost { border-color: var(--text); background: transparent; }
 .btn.ghost:hover { background: var(--bg-soft); border-color: var(--text); }
 .hero h1 { font: 700 clamp(32px, 3.6vw, 44px)/1.1 var(--head); letter-spacing: -.022em; }
@@ -621,7 +621,7 @@ table.spec { border-collapse: collapse; width: 100%; }
 .shot .frame { border-bottom-color: var(--line); }
 .shot img, .shot .live-canvas { border-radius: 2px; box-shadow: none; }
 .hl-phone { box-shadow: none; }
-.desk-run, .toy-go { border-radius: 0; font: 600 15px/1 var(--head); text-transform: uppercase; letter-spacing: .06em; box-shadow: none; }
+.desk-run, .toy-go { border-radius: 0; font: 600 18px/1 var(--head); font-variant-caps: all-small-caps; letter-spacing: .06em; box-shadow: none; }
 .toy-pick button, .toy-pick button img, .toy-controls button, .toy-card img { border-radius: 0; }
 
 /* The docs pages. */
@@ -632,7 +632,7 @@ table.spec { border-collapse: collapse; width: 100%; }
 .sidebar a.item { border-radius: 0; padding: 3px 10px; color: var(--text-3); }
 .sidebar a.item:hover { background: var(--bg-soft); }
 .sidebar a.item[aria-current] { color: var(--accent); font-weight: 600; background: none; box-shadow: inset 3px 0 var(--accent); }
-.toc-button { border-radius: 0; font-family: var(--head); text-transform: uppercase; letter-spacing: .06em; }
+.toc-button { border-radius: 0; font-family: var(--head); font-variant-caps: all-small-caps; letter-spacing: .06em; }
 .prose { counter-reset: h2; }
 .prose > p, .prose > ul, .prose > ol, .prose > blockquote { max-width: var(--measure); }
 .prose h1 { font: 700 var(--fs-h1)/var(--lh-head) var(--head); letter-spacing: -.02em; }
@@ -672,7 +672,7 @@ table.spec { border-collapse: collapse; width: 100%; }
 .ld-grip { border-bottom-right-radius: 3px; }
 .live-demo .ld-inspect, .live-demo .ld-console { border-radius: 0; }
 .stage .st-steps li, .stage .st-code, .stage .st-part, .stage .st-mark, .stage .st-mark span { border-radius: 0; }
-.tabs > label { font-family: var(--head); font-size: 15px; text-transform: uppercase; letter-spacing: .05em; }
+.tabs > label { font-family: var(--head); font-size: 15px; font-variant-caps: all-small-caps; letter-spacing: .05em; }
 
 .foot { font: 13px/1.5 var(--mono); border-top: 1px solid var(--text); }
 
@@ -719,7 +719,7 @@ table.spec { border-collapse: collapse; width: 100%; }
 .zshell .bar span { margin-left: 0; }
 .zhelper-bar .zhelper-tag { border: 0; border-radius: 0; padding: 0; font: 600 14px/1.2 var(--head); text-transform: none; font-variant-caps: all-small-caps; letter-spacing: .07em; }
 .zhelper-bar .zhelper-title { font-family: var(--head); }
-.zcourse-open { border-radius: 0; font: 600 15px/1 var(--head); text-transform: uppercase; letter-spacing: .06em; }
+.zcourse-open { border-radius: 0; font: 600 18px/1 var(--head); font-variant-caps: all-small-caps; letter-spacing: .06em; }
 .zshell-docked { border-radius: 0; }
 .zcourse, .zdefine pre, .zdefine { border-radius: 0; }
 .hero .ai-note { margin: 18px 0 0; padding: 2px 0 2px 12px; border-left: 3px solid var(--line-strong); font-size: 14px; line-height: 1.5; color: var(--text-2); max-width: 40em; }
@@ -795,6 +795,7 @@ a.path:hover .path-link { text-decoration: underline; }
    name that is still too long wraps, so no name is cut off. */
 .side-grip { position: absolute; top: 0; right: 0; width: 6px; height: 100%; cursor: col-resize; touch-action: none; outline: none; }
 .side-grip:hover, .side-grip:focus-visible, .side-grip.drag { box-shadow: inset -2px 0 var(--accent); }
+.side-grip:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
 .sidebar nav li > a { overflow-wrap: anywhere; }
 @media (max-width: 960px) { .side-grip { display: none; } }
 
@@ -843,8 +844,22 @@ details.cl-group > :not(summary) { margin-left: 12px; margin-right: 12px; }
    chooses the tab of a hidden radio button. */
 html.one-lang .tabs > label, html.one-lang .tabs > input { display: none; }
 html.one-lang .tabs > .tab { border-top: 0; padding-top: 0; }
+main pre[role=region]:focus-visible, main div.table[role=region]:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 .lang-switch { flex: none; display: inline-flex; align-items: center; margin-left: 8px; }
 .lang-switch select { box-sizing: border-box; height: 32px; padding: 5px 26px 5px 10px; border: 1px solid var(--line-strong); border-radius: 0; background: var(--surface) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='10' height='6'%3E%3Cpath d='M1 1l4 4 4-4' fill='none' stroke='%23888' stroke-width='1.5'/%3E%3C/svg%3E") no-repeat right 9px center; color: var(--text); font: 500 13px/1.2 var(--head); appearance: none; cursor: pointer; }
 .lang-switch select:hover { background-color: var(--bg-soft); }
 .lang-switch select:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
 .lang-note { margin: 0 0 8px; padding: 6px 10px; border-left: 3px solid var(--accent); background: var(--bg-soft); color: var(--text-2); font-size: 14px; }
+
+/* A reader who asks for more contrast (prefers-contrast: more): the faint
+   text gets the color of the second text, the lines get the strong line,
+   and each link in the text has an underline. The :not(#_) wins over the
+   selectors of the themes of ember.css, which loads after this file. */
+@media (prefers-contrast: more) {
+  html:not(#_) { --text-3: var(--text-2); --line: var(--line-strong); }
+  main a:not(.btn) { text-decoration-line: underline; }
+}
+
+/* A long URL as the text of a link breaks, so a page needs no
+   horizontal scroll at 320 CSS pixels. */
+main p a, main li a { overflow-wrap: anywhere; }

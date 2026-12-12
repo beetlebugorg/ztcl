@@ -9,7 +9,7 @@
 .ref-crumbs a { color: var(--text-2); }
 .prose h1 code, .prose h3 code { font-size: inherit; background: none; padding: 0; border-radius: 0; }
 .prose h1 code { font-weight: 650; letter-spacing: -.02em; }
-.ref-tag { display: inline-block; font: 600 11px/1.6 var(--sans); letter-spacing: .05em; text-transform: uppercase; color: var(--accent-strong); border: 1px solid currentColor; border-radius: 4px; padding: 0 6px; margin-left: 10px; vertical-align: middle; white-space: nowrap; }
+.ref-tag { display: inline-block; font: 600 14px/1.6 var(--sans); letter-spacing: .05em; font-variant-caps: all-small-caps; color: var(--accent-strong); border: 1px solid currentColor; border-radius: 4px; padding: 0 6px; margin-left: 10px; vertical-align: middle; white-space: nowrap; }
 .ref-tag.ref-cap { color: var(--warn); }
 .ref-tag.ref-zt { color: var(--ok, var(--accent-strong)); }
 .prose .ref-lead { font-size: 18px; line-height: 1.55; color: var(--text-2); }
