@@ -9,6 +9,13 @@
 //!   frames. The power goes through the Slaney mel bank, then
 //!   log10(max(x, 1e-10)), a floor of the largest value - 8, and
 //!   (x + 4) / 4.
+//! - Length: a pass encodes only the frames of the audio, rounded up to
+//!   a multiple of 64 frames, with 2 s of silence after the audio
+//!   (`framesFor`), as the `audio_ctx` of other
+//!   runtimes. The frames after the audio are silence, so the features
+//!   of the frames that stay change only at the edge of the audio. The
+//!   encoder and the cross-attention use the first positions only, so
+//!   5 s of speech costs about 1/6 of 30 s.
 //! - Encoder: Conv1d (kernel 3, padding 1) and GELU, Conv1d (kernel 3,
 //!   stride 2) and GELU, the learned positions, then pre-LayerNorm blocks
 //!   of self-attention and an MLP with GELU, and a last LayerNorm.
@@ -31,6 +38,15 @@ pub const Error = error{ BadWeights, BadConfig } || std.mem.Allocator.Error;
 
 pub const chunk_samples = 30 * 16000;
 const frames = 3000;
+
+/// The count of frames that a pass encodes for `samples` samples: the
+/// frames of the audio and 2 s of silence after them, rounded up to a
+/// multiple of 64, at most 3,000. With no silence after the audio, the
+/// decoder of whisper-base repeats the text of a short clip.
+pub fn framesFor(samples: usize) usize {
+    const need = samples / 160 + 1 + 200;
+    return @min(frames, (need + 63) / 64 * 64);
+}
 
 pub const Config = struct {
     d: usize,
@@ -134,16 +150,16 @@ pub const Model = struct {
         m.arena.deinit();
     }
 
-    pub fn encoderWork(m: *const Model) usize {
+    pub fn encoderWork(m: *const Model, fr: usize) usize {
         const c = m.cfg;
-        const s = frames / 2;
-        return frames * 201 * 400 + frames * c.d * c.mels * 3 + s * c.d * c.d * 3 +
+        const s = fr / 2;
+        return fr * 201 * 400 + fr * c.d * c.mels * 3 + s * c.d * c.d * 3 +
             s * c.enc_layers * (4 * c.d * c.d + 2 * c.d * c.enc_ffn + 2 * s * c.d);
     }
 
-    pub fn stepWork(m: *const Model, pos: usize) usize {
+    pub fn stepWork(m: *const Model, fr: usize, pos: usize) usize {
         const c = m.cfg;
-        return c.dec_layers * (8 * c.d * c.d + 2 * c.d * c.dec_ffn + 2 * (frames / 2 + pos) * c.d) + c.vocab * c.d;
+        return c.dec_layers * (8 * c.d * c.d + 2 * c.d * c.dec_ffn + 2 * (fr / 2 + pos) * c.d) + c.vocab * c.d;
     }
 };
 
@@ -271,16 +287,18 @@ pub fn load(gpa: std.mem.Allocator, cfg: Config, f: *const st.File) Error!Model 
     return m;
 }
 
-/// The features of at most 30 s of samples: 3,000 x mels.
-pub fn features(m: *const Model, gpa: std.mem.Allocator, x: []const f32) ![]f32 {
+/// The features of at most 30 s of samples: the first `fr` of the 3,000
+/// frames x mels (`framesFor`).
+pub fn features(m: *const Model, gpa: std.mem.Allocator, x: []const f32, fr: usize) ![]f32 {
+    std.debug.assert(fr <= frames and fr % 2 == 0);
     const M = m.cfg.mels;
     const n = chunk_samples;
-    const out = try gpa.alloc(f32, frames * M);
+    const out = try gpa.alloc(f32, fr * M);
     errdefer gpa.free(out);
     var frame: [400]f32 = undefined;
     var pow: [201]f64 = undefined;
     var top: f32 = -std.math.inf(f32);
-    for (0..frames) |t| {
+    for (0..fr) |t| {
         for (&frame, 0..) |*s, i| {
             // Reflect padding of 200 at each end of the padded 30 s.
             var p = @as(isize, @intCast(t * 160 + i)) - 200;
@@ -336,25 +354,26 @@ fn layernorm(out: []f32, x: []const f32, width: usize, n: Norm) void {
     }
 }
 
-/// The encoder output: 1,500 x d.
+/// The encoder output: fr / 2 x d, for the `fr` frames of `fe`.
 pub fn encode(m: *const Model, gpa: std.mem.Allocator, ctx: k.Ctx, fe: []const f32) ![]f32 {
     const c = m.cfg;
     const d = c.d;
     const M = c.mels;
-    const S = frames / 2;
-    // Conv1: frames x M to frames x d, as 3 linears over shifted rows.
-    const h1 = try gpa.alloc(f32, frames * d);
+    const nf = fe.len / M;
+    const S = nf / 2;
+    // Conv1: nf x M to nf x d, as 3 linears over shifted rows.
+    const h1 = try gpa.alloc(f32, nf * d);
     defer gpa.free(h1);
-    const tmp = try gpa.alloc(f32, frames * @max(d, c.enc_ffn));
+    const tmp = try gpa.alloc(f32, nf * @max(d, c.enc_ffn));
     defer gpa.free(tmp);
-    for (0..frames) |t| @memcpy(h1[t * d ..][0..d], m.conv1_b);
+    for (0..nf) |t| @memcpy(h1[t * d ..][0..d], m.conv1_b);
     for (0..3) |j| {
         const w: Mat = .{ .dtype = .f32, .data = std.mem.sliceAsBytes(m.conv1[j * d * M ..][0 .. d * M]), .rows = d, .cols = M };
-        k.linear(ctx, tmp, fe, frames, w, null);
+        k.linear(ctx, tmp, fe, nf, w, null);
         // Output row t takes input row t + j - 1.
-        for (0..frames) |t| {
+        for (0..nf) |t| {
             const s = @as(isize, @intCast(t + j)) - 1;
-            if (s < 0 or s >= frames) continue;
+            if (s < 0 or s >= nf) continue;
             const row = tmp[@as(usize, @intCast(s)) * d ..][0..d];
             for (h1[t * d ..][0..d], row) |*y, v| y.* += v;
         }
@@ -366,10 +385,10 @@ pub fn encode(m: *const Model, gpa: std.mem.Allocator, ctx: k.Ctx, fe: []const f
     for (0..S) |t| @memcpy(x[t * d ..][0..d], m.conv2_b);
     for (0..3) |j| {
         const w: Mat = .{ .dtype = .f32, .data = std.mem.sliceAsBytes(m.conv2[j * d * d ..][0 .. d * d]), .rows = d, .cols = d };
-        k.linear(ctx, tmp, h1, frames, w, null);
+        k.linear(ctx, tmp, h1, nf, w, null);
         for (0..S) |t| {
             const s = @as(isize, @intCast(2 * t + j)) - 1;
-            if (s < 0 or s >= frames) continue;
+            if (s < 0 or s >= nf) continue;
             const row = tmp[@as(usize, @intCast(s)) * d ..][0..d];
             for (x[t * d ..][0..d], row) |*y, v| y.* += v;
         }
@@ -420,6 +439,8 @@ pub const Decoder = struct {
     ctx: k.Ctx,
     max: usize,
     pos: usize = 0,
+    /// The count of encoder positions.
+    src: usize,
     ck: [][]f32,
     cv: [][]f32,
     sk: [][]f32,
@@ -436,8 +457,9 @@ pub const Decoder = struct {
     pub fn init(m: *const Model, gpa: std.mem.Allocator, ctx: k.Ctx, mem: []const f32, max: usize) !Decoder {
         const c = m.cfg;
         const d = c.d;
-        const S = frames / 2;
+        const S = mem.len / d;
         var s: Decoder = undefined;
+        s.src = S;
         s.m = m;
         s.gpa = gpa;
         s.ctx = ctx;
@@ -503,7 +525,7 @@ pub const Decoder = struct {
             for (s.x, s.t1) |*a, b| a.* += b;
             layernorm(s.n, s.x, d, L.ln2);
             k.linear(s.ctx, s.q, s.n, 1, L.cross.q, L.cross.q_b);
-            const a2: k.Attn = .{ .q = s.q, .k = s.ck[i], .v = s.cv[i], .out = s.o, .tq = 1, .tk = frames / 2, .heads = c.dec_heads, .kv_heads = c.dec_heads, .dim = hd, .scratch = s.scratch };
+            const a2: k.Attn = .{ .q = s.q, .k = s.ck[i], .v = s.cv[i], .out = s.o, .tq = 1, .tk = s.src, .heads = c.dec_heads, .kv_heads = c.dec_heads, .dim = hd, .scratch = s.scratch };
             a2.run(s.ctx);
             k.linear(s.ctx, s.t1, s.o, 1, L.cross.o, L.cross.o_b);
             for (s.x, s.t1) |*a, b| a.* += b;
@@ -529,6 +551,13 @@ pub const Decoder = struct {
         return b;
     }
 };
+
+test "whisper: the frames of a pass" {
+    try std.testing.expectEqual(@as(usize, 256), framesFor(1600));
+    try std.testing.expectEqual(@as(usize, 704), framesFor(5 * 16000));
+    try std.testing.expectEqual(@as(usize, 3000), framesFor(chunk_samples));
+    try std.testing.expectEqual(@as(usize, 3000), framesFor(29 * 16000 + 15000));
+}
 
 test "whisper: erf and gelu" {
     try std.testing.expectApproxEqAbs(@as(f32, 0.8427008), erf(1), 1e-6);
