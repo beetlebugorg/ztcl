@@ -35,3 +35,6 @@ gate-logs/
 /docs/cli.md
 /docs/modules/wasm-device.md
 /docs/images/observe/
+
+# The link of ./dev start to the shared Zig cache (#2375).
+.zig-cache
