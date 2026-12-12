@@ -181,6 +181,20 @@ proc dev::land::names {items} {
     join [lmap item $items {format "%s (%s)" [dict get $item ref] [string range [dict get $item commit] 0 9]}] {, }
 }
 
+# Appends one line to the record of the lander builds,
+# /data/fx/lander-events.log ($DEV_LAND_EVENTS), when its folder exists:
+#   HH:MM START repo run-id path branches issues
+#   HH:MM END repo run-id LANDED sha|FAILED check minutes
+proc dev::land::event {text} {
+    set f [expr {[info exists ::env(DEV_LAND_EVENTS)] ? $::env(DEV_LAND_EVENTS) : "/data/fx/lander-events.log"}]
+    if {![file isdirectory [file dirname $f]]} return
+    if {[catch {
+        set ch [open $f a]
+        puts $ch "[clock format [clock seconds] -format %H:%M] $text"
+        close $ch
+    } err]} {puts "land: no event line: $err"}
+}
+
 # Rebases the stack `items` on main, checks it, and pushes it to main.
 # Mode "build" builds only; mode "full" runs the checks of a land. Gives
 # a dict: result (landed, failed, moved, dry, or conflict), base, sha,
@@ -193,6 +207,38 @@ proc dev::land::attempt {items o mode} {
     set wrap [expr {$wrap eq "" ? "" : "$wrap "}]
     set dev [expr {$::tcl_platform(platform) eq "windows" ? "cmd /c dev.cmd" : "./dev"}]
     set out [dict create result moved lines {} onMain {}]
+    set id [clock format [clock seconds] -format %H%M%S]-[pid]
+    set path [expr {$mode eq "build" ? "fast" : [llength $items] > 1 ? "stack" : "full"}]
+    set nums {}
+    dev::git fetch -q origin +refs/heads/main:refs/remotes/origin/main
+    foreach item $items {
+        catch {lappend nums {*}[lmap n [dict keys [issuesOf $item [dev::git rev-parse origin/main]]] {set n "#$n"}]}
+    }
+    event "START ztcl $id $path [join [lmap item $items {dict get $item ref}] ,] [expr {[llength $nums] ? [join [lsort -unique $nums] ,] : "-"}]"
+    set t0 [clock seconds]
+    try {
+        set out [attemptRuns $items $o $mode $dir $wt $cache $dev $out]
+    } on error {msg opts} {
+        event "END ztcl $id FAILED error [expr {([clock seconds] - $t0) / 60}]"
+        return -options $opts $msg
+    }
+    set mins [expr {([clock seconds] - $t0) / 60}]
+    switch [dict get $out result] {
+        landed {event "END ztcl $id LANDED [string range [dict get $out sha] 0 9] $mins"}
+        dry {event "END ztcl $id DRY passed $mins"}
+        conflict {event "END ztcl $id FAILED rebase $mins"}
+        moved {event "END ztcl $id FAILED main-moved $mins"}
+        default {
+            set bad [lmap {n st} [states [dict get $out lines]] {if {$st ne "fail" || $n in [dict get $out onMain]} continue; set n}]
+            event "END ztcl $id FAILED [expr {[llength $bad] ? [join $bad ,] : "checks"}] $mins"
+        }
+    }
+    return $out
+}
+
+proc dev::land::attemptRuns {items o mode dir wt cache dev out} {
+    dict with o {}
+    set wrap [expr {$wrap eq "" ? "" : "$wrap "}]
     for {set try 1} {$try <= $tries} {incr try} {
         if {[catch {prepare $wt $items} base opts]} {
             set ec [dict get $opts -errorcode]
