@@ -22,15 +22,19 @@ if {[llength $argv]} {
     set ztcl $root/zig-out/bin/ztcl
 }
 set out [cext::tmpdir]
-set fail 0
-foreach n [cext::names $argv] {
-    cext::native $n $out -Wall
-    cext::script $n $out
-    cext::runTo $out/$n.want $cext::tclsh $out/$n.tcl
-    # The tclsh of the comparison is Tcl 8.6, and the `ztcl` program follows 9.1
-    # by default.
-    cext::runTo $out/$n.got $ztcl --tcl 8.6 --allow cext,package,channels,interp,event $out/$n.tcl
-    if {[cext::compare $n $out 0]} {set fail 1}
+# The folder goes also when a step fails with an error (#2377).
+try {
+    set fail 0
+    foreach n [cext::names $argv] {
+        cext::native $n $out -Wall
+        cext::script $n $out
+        cext::runTo $out/$n.want $cext::tclsh $out/$n.tcl
+        # The tclsh of the comparison is Tcl 8.6, and the `ztcl` program follows 9.1
+        # by default.
+        cext::runTo $out/$n.got $ztcl --tcl 8.6 --allow cext,package,channels,interp,event $out/$n.tcl
+        if {[cext::compare $n $out 0]} {set fail 1}
+    }
+} finally {
+    file delete -force $out
 }
-file delete -force $out
 exit $fail
