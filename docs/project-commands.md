@@ -144,7 +144,7 @@ extensions {
 
 ## What a module can do
 
-A module runs in the sandbox of the program. Its standard output and error go to the ones of the program. It has no files or sockets of the host. With no capability `clock`, its clock is steady: it starts at 0 and steps 1 µs at each read, so a run stays deterministic. The limits of the interpreter apply to the scripts that it runs with `ztcl::eval`.
+A module runs in the sandbox of the program. Its standard output and error go to the ones of the program. It has no sockets of the host. With the capability `file`, it has the current folder of the program as its folder `/`: a relative path of `std::fs` or `os.ReadFile`, such as `data/in.txt`, is a path in that folder, and the root folder of the program (`--root`) bounds it as it bounds `open`. With no capability `file`, it has no folder, and a call of `std::fs` or `os` fails. With no capability `clock`, its clock is steady: it starts at 0 and steps 1 µs at each read, so a run stays deterministic. The limits of the interpreter apply to the scripts that it runs with `ztcl::eval`.
 
 ## The cache
 
