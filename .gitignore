@@ -38,3 +38,8 @@ gate-logs/
 
 # The link of ./dev start to the shared Zig cache (#2375).
 .zig-cache
+
+# The builds and the cache of the extensions of a project (ztcl#2379).
+examples/extensions/build/
+examples/extensions/rust/Cargo.lock
+sdk/rust/ztcl/target/

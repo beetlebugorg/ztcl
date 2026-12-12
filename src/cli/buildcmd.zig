@@ -54,7 +54,8 @@ const runcmd = tcl.runcmd;
 pub const usage =
     \\usage: ztcl build ?--target T? ?--runtime FILE? ?--allow LIST? ?--root PATH? ?--read-only A,B? ?--no-jit? ?--aot? ?--threads N ...?
     \\                  [--tcl 8.6] [--compress] [--yes] [--embed PATH]... -o OUT script.tcl...
-    \\       ztcl build [--target T] [--aot]         in the folder of a project: build/NAME from ztcl.project
+    \\       ztcl build [--target T] [--aot] [-json] in the folder of a project: build/NAME from ztcl.project
+    \\                  with its commands in Rust (-json: the findings as lines of JSON)
     \\       ztcl build --strip [--keep LIST] [--drop-module LIST] [--trust-scan] [--check] [--profile]
     \\                  [--test FILE]... [--strip-manifest FILE] [--src DIR] [other options] -o OUT script.tcl...
     \\       ztcl build --wasm [--base ztcl.wasm] [--tcl 8.6] [--embed PATH]... -o OUT.wasm script.tcl...
@@ -70,6 +71,10 @@ pub fn run(io: Io, a: std.mem.Allocator, env: anytype, args: []const [:0]const u
     var component = false;
     var base: ?[]const u8 = null;
     var output: ?[]const u8 = null;
+    var json = false;
+    var ext_entries: []const wb.Entry = &.{};
+    var discard_buf: [256]u8 = undefined;
+    var discard_w: Io.Writer.Discarding = .init(&discard_buf);
     var embeds: std.ArrayList([]const u8) = .empty;
     var scripts: std.ArrayList([]const u8) = .empty;
     var nat: Native = .{};
@@ -129,6 +134,8 @@ pub fn run(io: Io, a: std.mem.Allocator, env: anytype, args: []const [:0]const u
                 try out.writeAll("ztcl build: --tcl needs 8.6, 9.0, or 9.1\n");
                 return 2;
             };
+        } else if (std.mem.eql(u8, arg, "-json") or std.mem.eql(u8, arg, "--json")) {
+            json = true;
         } else if (std.mem.eql(u8, arg, "--compress")) {
             nat.compress = true;
         } else if (std.mem.eql(u8, arg, "--yes")) {
@@ -178,6 +185,15 @@ pub fn run(io: Io, a: std.mem.Allocator, env: anytype, args: []const [:0]const u
                 };
                 nat.limits = if (nat.limits.len == 0) from_project.items else try std.fmt.allocPrint(a, "{s} {s}", .{ from_project.items, nat.limits });
             }
+            // The commands in Rust and Go of the project (ztcl#2379):
+            // their modules and the script that loads them come first.
+            const exts = try tcl.extensions.plan(io, a, cwd0, proj);
+            if (exts.len > 0) {
+                const built = try tcl.extensions.build(io, a, cwd0, exts, if (json) &discard_w.writer else out);
+                try tcl.extensions.report(a, built.diags, json, out);
+                if (built.failed) return 1;
+                ext_entries = built.entries;
+            }
             try scripts.append(a, main);
             for ([_][]const []const u8{ proj.files, proj.data }) |list| for (list) |path| try embeds.append(a, path);
             if (nat.allow.len == 0) nat.allow = try project.joinCapabilities(a, proj.allow);
@@ -223,6 +239,7 @@ pub fn run(io: Io, a: std.mem.Allocator, env: anytype, args: []const [:0]const u
     };
 
     var entries: std.ArrayList(wb.Entry) = .empty;
+    try entries.appendSlice(a, ext_entries);
     for (scripts.items) |path| {
         const data = cwd.readFileAlloc(io, path, a, .limited(64 << 20)) catch |e| {
             try out.print("ztcl build: {s}: {s}\n", .{ path, @errorName(e) });

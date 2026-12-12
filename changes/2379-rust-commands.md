@@ -1,0 +1,2 @@
+- **Commands in Rust in a project** (#2379): `ztcl run` and `ztcl build` compile each crate of a project to WebAssembly with cargo, put the module in the program, and load its commands into `::rust` before `main`. The SDK is the crate `ztcl-ext` of `sdk/rust/ztcl`, the key `extensions` of `ztcl.project` sets the namespace and the names, and a crate that cannot give a command stops the build with a finding and its fix; `ztcl build -json` writes the findings as JSON.
+<!-- area: Tools -->

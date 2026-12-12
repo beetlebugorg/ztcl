@@ -136,6 +136,7 @@ pub const bugcmd = @import("cli/bugcmd.zig");
 pub const project = @import("cli/project.zig");
 pub const initcmd = @import("cli/initcmd.zig");
 pub const runcmd = @import("cli/runcmd.zig");
+pub const extensions = @import("cli/extbuild.zig");
 pub const testcmd = @import("cli/testcmd.zig");
 pub const benchcmd = @import("cli/benchcmd.zig");
 pub const topcmd = @import("cli/topcmd.zig");
@@ -356,6 +357,7 @@ test {
     _ = project;
     _ = initcmd;
     _ = runcmd;
+    _ = extensions;
     _ = testcmd;
     _ = topcmd;
     _ = topui;

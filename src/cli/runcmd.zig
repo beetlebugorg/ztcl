@@ -40,6 +40,7 @@ const std = @import("std");
 const Io = std.Io;
 const Allocator = std.mem.Allocator;
 const project = @import("project.zig");
+const extensions = @import("extbuild.zig");
 const bn = @import("buildnative.zig");
 const zipwrite = @import("../zipwrite.zig");
 const sock = @import("../sock.zig");
@@ -106,7 +107,11 @@ pub fn payloadOf(a: Allocator, proj: project.Project, main_data: []const u8, fil
         if (!seen) try entries.append(a, f);
     }
     const allow = try project.joinCapabilities(a, proj.allow);
-    const manifest: bn.Manifest = .{ .scripts = &.{main}, .allow = allow, .read_only = try std.mem.join(a, ",", proj.read_only), .tcl = proj.tcl orelse TclVersion.host_default, .net = if (std.mem.eql(u8, net, "loopback")) "" else net };
+    // The loader of the extensions of the project runs before main.
+    const has_ext = for (entries.items) |e| {
+        if (std.mem.eql(u8, e.name, extensions.loader_name)) break true;
+    } else false;
+    const manifest: bn.Manifest = .{ .scripts = if (has_ext) &.{ extensions.loader_name, main } else &.{main}, .allow = allow, .read_only = try std.mem.join(a, ",", proj.read_only), .tcl = proj.tcl orelse TclVersion.host_default, .net = if (std.mem.eql(u8, net, "loopback")) "" else net };
     try entries.append(a, .{ .name = bn.manifest_name, .data = try manifest.write(a) });
     const payload = zipwrite.write(a, entries.items, false) catch |e| switch (e) {
         error.TooLarge => return .{ .err = "the files of the project are too large for a payload" },
@@ -128,6 +133,15 @@ pub fn prepare(io: Io, a: Allocator, dir: Io.Dir, err: *Io.Writer) !?Prepared {
     for ([_][]const []const u8{ proj.files, proj.data }) |list| for (list) |path| {
         if (!try addPath(io, a, dir, path, &files, err)) return null;
     };
+    // The commands in Rust of the project (ztcl#2379), built or from
+    // the cache of `build/ext`.
+    const exts = try extensions.plan(io, a, dir, proj);
+    if (exts.len > 0) {
+        const built = try extensions.build(io, a, dir, exts, err);
+        try extensions.report(a, built.diags, false, err);
+        if (built.failed) return null;
+        for (built.entries) |e| try files.append(a, .{ .name = e.name, .data = e.data });
+    }
     return switch (try payloadOf(a, proj, main_data, files.items)) {
         .ok => |p| .{
             .payload = p,
