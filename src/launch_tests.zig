@@ -95,13 +95,15 @@ test "ztcl::open gives a URL or the host path of a file to the opener" {
         \\file delete -force $d
         \\file mkdir $d/sub
         \\file mkdir $d/sub/Tool.app
-        \\foreach n {a.txt b.EXE c.ps1 d.command} { set f [open $d/sub/$n w]; close $f }
+        \\foreach n {a.txt b.EXE c.ps1 d.command e.desktop run} { set f [open $d/sub/$n w]; close $f }
     ));
     // In host mode the opener gets the normal host path.
     _ = try it.eval("ztcl::open $d/sub/../sub/a.txt");
     try std.testing.expect(std.mem.endsWith(u8, launched, try testkit.own(it.alloc(), "/.zig-cache/ztcl-open-test/sub/a.txt")));
-    if (@import("builtin").os.tag != .windows and @import("builtin").os.tag != .macos) {
-        // Only Windows and macOS have the host path of a file in the jail.
+    const os = @import("builtin").os.tag;
+    if (os != .windows and os != .macos and os != .linux) {
+        // Only Windows, macOS, and Linux have the host path of a file in
+        // the jail.
         _ = try it.eval("file delete -force $d");
         return;
     }
@@ -123,6 +125,14 @@ test "ztcl::open gives a URL or the host path of a file to the opener" {
         try std.testing.expectEqualStrings("{ZTCL OPEN BLOCKED} {ZTCL OPEN BLOCKED} {POSIX ENOENT {no such file or directory}}", try it.str(try it.eval(
             \\set r {}
             \\foreach p {sub/d.command /sub/Tool.app sub/none.txt} { catch {ztcl::open $p}; lappend r $::errorCode }
+            \\set r
+        )));
+    }
+    if (@import("builtin").os.tag == .linux) {
+        _ = try it.eval("file attributes sub/run -permissions 0755");
+        try std.testing.expectEqualStrings("{ZTCL OPEN BLOCKED} {ZTCL OPEN BLOCKED} {POSIX ENOENT {no such file or directory}}", try it.str(try it.eval(
+            \\set r {}
+            \\foreach p {sub/e.desktop /sub/run sub/none.txt} { catch {ztcl::open $p}; lappend r $::errorCode }
             \\set r
         )));
     }

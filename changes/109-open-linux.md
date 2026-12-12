@@ -1,0 +1,1 @@
+- **`ztcl::open` on Linux** (#109): a URL goes to the OpenURI portal of the desktop, and a file goes to it as an open descriptor, so the app gets the file that the checks saw. With no portal, `/usr/bin/xdg-open` opens the target. A `.desktop` file, a shell script, and a file with an execute bit are refused.

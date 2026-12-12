@@ -284,3 +284,94 @@ test "ztcl::notify on a fake notification server of freedesktop" {
         try t.expectEqualStrings(if (markup) "a &amp; b\n&lt;pass&gt;" else "a & b\n<pass>", f.body[0..f.body_len]);
     }
 }
+
+/// The OpenURI portal on a private bus: it keeps the method, the
+/// signature, and the second value of each call, and answers with a
+/// request object, or with an error when `fail` is set.
+const FakeOpenPortal = struct {
+    address: []const u8,
+    calls: u32,
+    fail: bool = false,
+    ready: std.atomic.Value(bool) = .init(false),
+    failed: bool = false,
+    log: [256]u8 = undefined,
+    log_len: usize = 0,
+
+    fn run(f: *FakeOpenPortal) void {
+        f.serve() catch {
+            f.failed = true;
+            f.ready.store(true, .release);
+        };
+    }
+
+    fn serve(f: *FakeOpenPortal) !void {
+        var it: tcl.Interp = undefined;
+        try it.init(std.heap.page_allocator);
+        defer it.deinit();
+        var c = try bus.connect(&it, f.address, bus.deadlineIn(10_000));
+        defer c.close(it.alloc());
+        const owner = try bus.call(&it, &c, .{ .dest = "org.freedesktop.DBus", .path = "/org/freedesktop/DBus", .interface = "org.freedesktop.DBus", .member = "RequestName", .signature = "su" }, &.{ .{ .str = "org.freedesktop.portal.Desktop" }, .{ .int = 4 } });
+        if (owner.kind == .err) return error.NoName;
+        f.ready.store(true, .release);
+        var served: u32 = 0;
+        while (served < f.calls) {
+            const m = try bus.read(&c, it.alloc());
+            if (m.kind != .call) continue;
+            served += 1;
+            const body = try it.list(try bus.bodyList(&it, &m));
+            const line = try std.fmt.allocPrint(it.alloc(), "{s} {s} {s};", .{ m.member, m.signature, try it.str(body[1]) });
+            @memcpy(f.log[f.log_len..][0..line.len], line);
+            f.log_len += line.len;
+            var o: bus.Out = .{ .kind = .reply, .dest = m.sender, .reply_serial = m.serial };
+            if (f.fail) {
+                o.kind = .err;
+                o.error_name = "org.freedesktop.portal.Error.NotAllowed";
+                o.signature = "s";
+                _ = try bus.send(&it, &c, o, &.{.{ .str = "not allowed" }});
+            } else {
+                o.signature = "o";
+                _ = try bus.send(&it, &c, o, &.{.{ .str = "/org/freedesktop/portal/desktop/request/1_1/t" }});
+            }
+        }
+    }
+};
+
+test "ztcl::open on a fake OpenURI portal: a URL, and a file as a descriptor" {
+    if (!on) return error.SkipZigTest;
+    const daemon = "/usr/bin/dbus-daemon";
+    std.Io.Dir.cwd().access(t.io, daemon, .{}) catch return error.SkipZigTest;
+    var it: tcl.Interp = undefined;
+    try it.init(t.allocator);
+    defer it.deinit();
+    try it.allow(@backingInt(cap.launch) | @backingInt(cap.exec) | @backingInt(cap.channels) | @backingInt(cap.file));
+    try tcl.fsroot.setHost(&it);
+    const out = try ev(&it, "exec " ++ daemon ++ " --session --print-address --fork --print-pid");
+    var lines = std.mem.tokenizeScalar(u8, out, '\n');
+    const address = lines.next() orelse return error.SkipZigTest;
+    const pid = try std.fmt.parseInt(i32, std.mem.trim(u8, lines.next() orelse return error.SkipZigTest, " "), 10);
+    defer _ = std.os.linux.kill(pid, std.os.linux.SIG.TERM);
+    it.dbus_session = try it.alloc().dupe(u8, address);
+    _ = try ev(&it,
+        \\set d [file join [pwd] .zig-cache ztcl-open-portal]
+        \\file delete -force $d
+        \\file mkdir $d
+        \\close [open $d/a.txt w]
+    );
+    defer _ = ev(&it, "file delete -force $d") catch {};
+    // No portal and no xdg-open: the bus has no owner of the name.
+    if (std.Io.Dir.cwd().access(t.io, "/usr/bin/xdg-open", .{})) |_| {} else |_| {
+        try t.expectEqualStrings("ZTCL OPEN UNAVAILABLE", try ev(&it, "catch {ztcl::open https://example.com/}; set ::errorCode"));
+    }
+    for ([_]bool{ false, true }) |fail| {
+        var f: FakeOpenPortal = .{ .address = address, .calls = 2, .fail = fail };
+        const th = try std.Thread.spawn(.{}, FakeOpenPortal.run, .{&f});
+        while (!f.ready.load(.acquire)) std.Thread.yield() catch {};
+        const r = ev(&it, "list [catch {ztcl::open https://example.com/a?b=1}] [catch {ztcl::open $d/a.txt}]");
+        th.join();
+        try t.expect(!f.failed);
+        try t.expectEqualStrings(if (fail) "1 1" else "0 0", try r);
+        // The file goes as the descriptor of index 0, not as a path.
+        try t.expectEqualStrings("OpenURI ssa{sv} https://example.com/a?b=1;OpenFile sha{sv} 0;", f.log[0..f.log_len]);
+    }
+    try t.expectEqualStrings("ZTCL OPEN FAILED", try ev(&it, "set ::errorCode"));
+}

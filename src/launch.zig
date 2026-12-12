@@ -23,9 +23,18 @@
 //! a file in the jail comes from `F_GETPATH` on a descriptor of the file,
 //! so the app gets the file that the check saw. An app bundle, a file
 //! that macOS runs as code (`.command`, `.pkg`, and the others of
-//! `blocked_mac`), and a file with an execute bit are errors. Linux has
-//! no backend yet: with no `launch_host`, the command gives the error
-//! `ZTCL OPEN UNAVAILABLE`.
+//! `blocked_mac`), and a file with an execute bit are errors.
+//!
+//! Linux asks the OpenURI portal of the desktop on the session bus
+//! (`org.freedesktop.portal.OpenURI`): `OpenURI` with a URL, and
+//! `OpenFile` with a descriptor of the file, passed with SCM_RIGHTS, so
+//! the app gets the file that the check saw. With no session bus or no
+//! portal, it runs `/usr/bin/xdg-open` with the URL, or with the full
+//! path of the descriptor from `/proc/self/fd`, and waits for its exit
+//! status. A file with an execute bit, and a file that a desktop runs as
+//! code (`.desktop`, `.sh`, `.AppImage`, and the others of
+//! `blocked_linux`), are errors. With neither, the command gives the
+//! error `ZTCL OPEN UNAVAILABLE`.
 //!
 //! Copyright (c) 2026 Jeremy Collins
 //! SPDX-License-Identifier: BSD-2-Clause
@@ -40,6 +49,7 @@ const Value = value.Value;
 const Error = interp.Error;
 const on_win = builtin.os.tag == .windows;
 const on_mac = builtin.os.tag == .macos;
+const on_linux = builtin.os.tag == .linux;
 
 /// The callback of an embedder. It opens the target (a URL, or the full
 /// host path of a file) and gives false on a failure.
@@ -76,12 +86,29 @@ const blocked_mac = [_][]const u8{
     "py",   "pl",      "rb",          "osax",      "saver",    "mobileconfig", "dylib",   "xpc",
 };
 
-fn blockedMac(full: []const u8) bool {
+/// The extensions of the files that a Linux desktop runs as code, or
+/// that point at another program.
+const blocked_linux = [_][]const u8{
+    "desktop", "sh",  "bash", "zsh", "csh", "ksh",        "fish",        "run",  "bin", "appimage",
+    "py",      "pyw", "pl",   "rb",  "jar", "flatpakref", "flatpakrepo", "snap", "deb", "rpm",
+    "exe",     "msi", "bat",  "cmd", "com", "lnk",
+};
+
+fn blockedIn(comptime list: []const []const u8, full: []const u8) bool {
     const trimmed = std.mem.trimEnd(u8, full, "/");
     const base = trimmed[(std.mem.lastIndexOfScalar(u8, trimmed, '/') orelse return false) + 1 ..];
     const dot = std.mem.lastIndexOfScalar(u8, base, '.') orelse return false;
-    for (blocked_mac) |b| if (std.ascii.eqlIgnoreCase(base[dot + 1 ..], b)) return true;
+    for (list) |b| if (std.ascii.eqlIgnoreCase(base[dot + 1 ..], b)) return true;
     return false;
+}
+
+fn blockedMac(full: []const u8) bool {
+    return blockedIn(&blocked_mac, full);
+}
+
+/// True when a Linux desktop runs the file of the path `full` as code.
+pub fn blockedLinux(full: []const u8) bool {
+    return blockedIn(&blocked_linux, full);
 }
 
 pub fn register(it: *Interp) std.mem.Allocator.Error!void {
@@ -91,9 +118,20 @@ pub fn register(it: *Interp) std.mem.Allocator.Error!void {
 fn cmdOpen(it: *Interp, args: []const Value, _: ?*interp.Cmd) Error!Value {
     if (args.len != 2) return it.wrongArgs("ztcl::open url-or-path");
     const t = try it.str(args[1]);
-    const target = if (schemeOf(t)) |s| blk: {
-        if (!known(s)) return it.failCode("ZTCL OPEN SCHEME", "ztcl::open does not open URLs with the scheme \"{s}\"", .{s});
-        for (t) |c| if (c < 0x20 or c == 0x7f) return it.failCode("ZTCL OPEN URL", "a URL with a control character", .{});
+    if (comptime on_linux) if (it.launch_host == null) {
+        // The portal gets a descriptor of the file, not its path.
+        const ok = if (schemeOf(t) != null) blk: {
+            try checkUrl(it, t);
+            break :blk try lin.openUrl(it, t);
+        } else blk: {
+            try needFile(it);
+            break :blk try lin.openFile(it, try fsroot.need(it, t), t);
+        };
+        if (!ok) return failed(it, t);
+        return .{ .str = "" };
+    };
+    const target = if (schemeOf(t) != null) blk: {
+        try checkUrl(it, t);
         break :blk t;
     } else try filePath(it, t);
     if (it.launch_host) |h| {
@@ -151,12 +189,22 @@ fn blockedExt(base: []const u8) bool {
     return false;
 }
 
-/// The full host path of a file for the app.
-fn filePath(it: *Interp, path: []const u8) Error![]const u8 {
+fn checkUrl(it: *Interp, t: []const u8) Error!void {
+    const s = schemeOf(t).?;
+    if (!known(s)) return it.failCode("ZTCL OPEN SCHEME", "ztcl::open does not open URLs with the scheme \"{s}\"", .{s});
+    for (t) |c| if (c < 0x20 or c == 0x7f) return it.failCode("ZTCL OPEN URL", "a URL with a control character", .{});
+}
+
+fn needFile(it: *Interp) Error!void {
     if (it.capabilities & @backingInt(interp.Capability.file) == 0 or !it.fs_ok())
         return it.failCode("ZTCL OPEN NOFILE", "ztcl::open of a file needs the file capability", .{});
+}
+
+/// The full host path of a file for the app.
+fn filePath(it: *Interp, path: []const u8) Error![]const u8 {
+    try needFile(it);
     const rel = try fsroot.need(it, path);
-    const full = if (comptime on_win) try win.finalPath(it, rel, path) else if (comptime on_mac) try mac.finalPath(it, rel, path) else if (it.fs.host) rel else return unavailable(it);
+    const full = if (comptime on_win) try win.finalPath(it, rel, path) else if (comptime on_mac) try mac.finalPath(it, rel, path) else if (comptime on_linux) try lin.finalPath(it, rel, path) else if (it.fs.host) rel else return unavailable(it);
     if (comptime on_win) {
         // A named stream: a colon after the drive.
         const start: usize = if (full.len >= 2 and full[1] == ':') 2 else 0;
@@ -165,6 +213,133 @@ fn filePath(it: *Interp, path: []const u8) Error![]const u8 {
     }
     return full;
 }
+
+pub const lin = if (on_linux) struct {
+    const linux = std.os.linux;
+    const bus = @import("dbus_linux.zig");
+    const dest = "org.freedesktop.portal.Desktop";
+    const path = "/org/freedesktop/portal/desktop";
+    const iface = "org.freedesktop.portal.OpenURI";
+    /// The time limit of the connection and of the call, in ms.
+    const timeout = 5000;
+    pub const xdg_open = "/usr/bin/xdg-open";
+
+    const Portal = enum { done, none, failed };
+
+    /// Calls a method of the OpenURI portal. `none`: no session bus, or
+    /// no portal on it.
+    fn portal(it: *Interp, member: []const u8, sig: []const u8, args: []const Value, fds: []const i32) Error!Portal {
+        const a = it.alloc();
+        const address = it.dbus_session orelse
+            (bus.sessionAddress(a, it.host_env) catch return error.OutOfMemory) orelse return .none;
+        var c = bus.connect(it, address, bus.deadlineIn(timeout)) catch |e| switch (e) {
+            error.TclError => return .none,
+            else => return e,
+        };
+        defer c.close(a);
+        if (fds.len > 0 and !c.unix_fds) return .none;
+        const reply = try bus.call(it, &c, .{ .dest = dest, .path = path, .interface = iface, .member = member, .signature = sig, .fds = fds }, args);
+        if (reply.kind != .err) return .done;
+        for ([_][]const u8{ "ServiceUnknown", "UnknownMethod", "UnknownInterface", "UnknownObject", "NameHasNoOwner" }) |n| {
+            if (std.mem.endsWith(u8, reply.error_name, n)) return .none;
+        }
+        return .failed;
+    }
+
+    /// Opens a URL. False: the portal or xdg-open failed.
+    pub fn openUrl(it: *Interp, url: []const u8) Error!bool {
+        return switch (try portal(it, "OpenURI", "ssa{sv}", &.{ .{ .str = "" }, .{ .str = url }, .{ .str = "" } }, &.{})) {
+            .done => true,
+            .failed => false,
+            .none => try xdgOpen(it, url),
+        };
+    }
+
+    /// Opens the descriptor of a file of the jail, or gives the error of
+    /// a file that the desktop runs.
+    fn openChecked(it: *Interp, rel: []const u8, shown: []const u8) Error!i32 {
+        var r = try fsroot.openRel(it, rel, .{}, 0);
+        if (r == .err and r.err == .ISDIR) r = try fsroot.openRel(it, rel, .{ .directory = true }, 0);
+        const fd = switch (r) {
+            .fd => |fd| fd,
+            .err => |e| return fsroot.posixError(it, e, try std.fmt.allocPrint(it.alloc(), "couldn't open \"{s}\": ", .{shown})),
+        };
+        errdefer sys.close(fd);
+        var st: linux.Statx = undefined;
+        if (linux.errno(linux.statx(fd, "", linux.AT.EMPTY_PATH, .{ .MODE = true }, &st)) != .SUCCESS)
+            return it.failCode("ZTCL OPEN PATH", "ztcl::open has no host path for \"{s}\"", .{shown});
+        const full = try procPath(it, fd, shown);
+        if (blockedLinux(full) or (st.mode & linux.S.IFMT == linux.S.IFREG and st.mode & 0o111 != 0))
+            return it.failCode("ZTCL OPEN BLOCKED", "ztcl::open does not open the file \"{s}\": the system runs it as a program", .{shown});
+        return fd;
+    }
+
+    /// The full host path of the descriptor `fd`.
+    fn procPath(it: *Interp, fd: i32, shown: []const u8) Error![]const u8 {
+        var name: [32]u8 = undefined;
+        const link = std.fmt.bufPrintSentinel(&name, "/proc/self/fd/{d}", .{fd}, 0) catch unreachable;
+        var buf: [4096]u8 = undefined;
+        const n = linux.readlink(link, &buf, buf.len);
+        if (linux.errno(n) != .SUCCESS or n == 0 or n >= buf.len or buf[0] != '/')
+            return it.failCode("ZTCL OPEN PATH", "ztcl::open has no host path for \"{s}\"", .{shown});
+        return try it.alloc().dupe(u8, buf[0..n]);
+    }
+
+    /// The full host path of a file for `launch_host`.
+    pub fn finalPath(it: *Interp, rel: []const u8, shown: []const u8) Error![]const u8 {
+        const fd = try openChecked(it, rel, shown);
+        defer sys.close(fd);
+        return procPath(it, fd, shown);
+    }
+
+    /// Opens a file of the jail. False: the portal or xdg-open failed.
+    pub fn openFile(it: *Interp, rel: []const u8, shown: []const u8) Error!bool {
+        const fd = try openChecked(it, rel, shown);
+        defer sys.close(fd);
+        const fds = [_]i32{fd};
+        return switch (try portal(it, "OpenFile", "sha{sv}", &.{ .{ .str = "" }, .{ .int = 0 }, .{ .str = "" } }, &fds)) {
+            .done => true,
+            .failed => false,
+            .none => try xdgOpen(it, try procPath(it, fd, shown)),
+        };
+    }
+
+    /// Runs `xdg-open target` with the environment of the host, its
+    /// output to /dev/null, and gives true for an exit status of 0.
+    fn xdgOpen(it: *Interp, target: []const u8) Error!bool {
+        const a = it.alloc();
+        if (linux.errno(linux.access(xdg_open, linux.X_OK)) != .SUCCESS)
+            return it.failCode("ZTCL OPEN UNAVAILABLE", "ztcl::open has no OpenURI portal and no " ++ xdg_open, .{});
+        const arg = try a.dupeSentinel(u8, target, 0);
+        const argv = [_:null]?[*:0]const u8{ xdg_open, arg.ptr };
+        const envp = try a.allocSentinel(?[*:0]const u8, it.host_env.len, null);
+        for (it.host_env, 0..) |e, k| envp[k] = e.ptr;
+        const nul = linux.open("/dev/null", .{ .ACCMODE = .RDWR, .CLOEXEC = true }, 0);
+        if (linux.errno(nul) != .SUCCESS) return false;
+        defer _ = linux.close(@intCast(nul));
+        const rc = linux.fork();
+        if (linux.errno(rc) != .SUCCESS) return false;
+        if (rc == 0) {
+            // The child. It uses only system calls from here.
+            const n: i32 = @intCast(nul);
+            _ = linux.dup2(n, 0);
+            _ = linux.dup2(n, 1);
+            _ = linux.dup2(n, 2);
+            _ = linux.execve(xdg_open, &argv, envp.ptr);
+            linux.exit(127);
+        }
+        var status: i32 = 0;
+        while (true) {
+            const w = linux.waitpid(@intCast(rc), &status, 0);
+            switch (linux.errno(w)) {
+                .SUCCESS => break,
+                .INTR => {},
+                else => return false,
+            }
+        }
+        return linux.W.IFEXITED(@bitCast(status)) and linux.W.EXITSTATUS(@bitCast(status)) == 0;
+    }
+} else struct {};
 
 pub const mac = if (on_mac) struct {
     const c = std.c;
