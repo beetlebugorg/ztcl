@@ -90,13 +90,26 @@ apply {{file enc} {
         set now $cmd
         set cmd {}
         set code [catch {uplevel #0 $now} msg opts]
-        if {$code == 3 || $code == 4} {
+        # A return at level 0 ends with its -code, and a return of more
+        # levels is code 2, as in Tcl_RecordAndEvalObj.
+        if {$code == 2} {
+            set code [expr {[dict get $opts -level] > 1 ? 2 : [dict get $opts -code]}]
+        }
+        if {$code >= 2} {
             # Level 0 makes an error of it, as Tcl_EvalObjEx does.
-            set msg "invoked \"[lindex {{} {} {} break continue} $code]\" outside of a loop"
+            if {$code == 3 || $code == 4} {
+                set msg "invoked \"[lindex {{} {} {} break continue} $code]\" outside of a loop"
+            } else {
+                set msg "command returned bad code: $code"
+            }
             set ::errorInfo "$msg\n    while executing\n\"[string trimright $now \n]\""
             apply $put stderr $msg\n
         } elseif {$code == 1} {
-            set ::errorInfo [apply $trim [dict get $opts -errorinfo] $uplevelTail]
+            if {[dict exists $opts -errorinfo]} {
+                set ::errorInfo [apply $trim [dict get $opts -errorinfo] $uplevelTail]
+            } else {
+                set ::errorInfo $msg
+            }
             apply $put stderr $msg\n
         } elseif {$code == 0 && $msg ne "" && [apply $interactive]} {
             apply $put stdout $msg\n

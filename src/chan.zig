@@ -2423,7 +2423,7 @@ fn sourceText(it: *Interp, argv: []const Value, path: []const u8, text: []const 
             } else |_| it.result = saved_result;
         } else if (e == error.TclReturn and it.ret_level > 1) {
             if (it.getVarPlain("::tcl::tclshSource")) |v| {
-                if (eql(try it.str(v), path) and it.ret_level == 2) e = it.unexpectedCode(e);
+                if (eql(try it.str(v), path)) e = it.unexpectedCode(e);
             } else |_| it.result = saved_result;
         }
         // A return in the file ends it, and its -code and -level apply

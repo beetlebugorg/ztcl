@@ -119,6 +119,8 @@ pub const Script = struct {
     owner: ?*Cmd = null,
     /// The command whose `{*}` word has this script as a part: `scriptOf`
     /// sets it, as a command with two such scripts runs them in turn.
+    /// It stays on the cached script, so it is valid only on the path of
+    /// `scriptOf`.
     part_of: ?*Cmd = null,
     /// The text of the parse.
     text: []const u8 = "",
