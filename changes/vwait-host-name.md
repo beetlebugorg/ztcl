@@ -1,0 +1,1 @@
+- **`vwait` in Tcl 9.1 on a host that runs the events** names the variable in its error again, as in 8.6: `can't wait for variable "y": the host runs the events` (#2358).
