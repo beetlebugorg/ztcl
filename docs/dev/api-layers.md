@@ -351,3 +351,5 @@ Each step is one PR that keeps all counts. The steps are in the order of their v
 | 21 | ztk | [ztk#2251](https://github.com/beetlebugorg/ztk/issues/2251) | 4 | The loop of ztk as an event source of step 18. |
 
 The total is 138 hours.
+
+State of step 15 (ztcl#2305): the scanner of the parser is `src/scan.zig`, generic over its output, with no import of the interpreter. `src/parse.zig` gives it the builder of the compiled form. `src/cext/parse.zig` gives it a builder of empty types and a comptime token mode, which makes the tokens of `Tcl_ParseVarName`, `Tcl_ParseQuotedString`, `Tcl_ParseBraces`, and the bare words. The loop of `Tcl_ParseCommand` and the run of a command token of `Tcl_EvalTokensStandard` stay in `cext/parse.zig`.
