@@ -462,6 +462,13 @@ fn signatureDiag(a: Allocator, e: Ext, stderr: []const u8) !?Diag {
     };
 }
 
+/// The folder of a child process. macOS starts a child with posix_spawn,
+/// which gives EBADF for the handle of the current folder (AT_FDCWD), so
+/// the child inherits the current folder in place of that handle.
+fn childCwd(dir: Io.Dir) std.process.Child.Cwd {
+    return if (dir.handle == Io.Dir.cwd().handle) .inherit else .{ .dir = dir };
+}
+
 /// The path of the `.wasm` of the `cdylib` in the JSON lines of cargo.
 fn artifact(a: Allocator, json_lines: []const u8) !?[]const u8 {
     var lines = std.mem.splitScalar(u8, json_lines, '\n');
@@ -512,7 +519,7 @@ fn cargo(io: Io, a: Allocator, dir: Io.Dir, e: Ext, env: *const std.process.Envi
     try out.flush();
     const r = std.process.run(a, io, .{
         .argv = &.{ "cargo", "build", "--release", "--target", "wasm32-wasip1", "--manifest-path", manifest, "--target-dir", "build/ext", "--message-format=json-render-diagnostics" },
-        .cwd = .{ .dir = dir },
+        .cwd = childCwd(dir),
         .environ_map = env,
         .stdout_limit = .limited(64 << 20),
         .stderr_limit = .limited(16 << 20),
@@ -1097,7 +1104,7 @@ fn link(io: Io, a: Allocator, dir: Io.Dir, natives: []const Ext, opts: Opts, env
     try out.flush();
     const r = std.process.run(a, io, .{
         .argv = &.{ "cargo", "build", "--release", "--target", triple, "--manifest-path", native_dir ++ "/Cargo.toml", "--target-dir", native_dir ++ "/target", "--message-format=json-render-diagnostics" },
-        .cwd = .{ .dir = dir },
+        .cwd = childCwd(dir),
         .environ_map = env,
         .stdout_limit = .limited(64 << 20),
         .stderr_limit = .limited(16 << 20),
@@ -1481,4 +1488,11 @@ test "extensions: the findings of a Go package" {
     try testing.expectEqualStrings("go/main.go", sig.file);
     try testing.expectEqual(@as(u32, 12), sig.line);
     try testing.expectEqualStrings("a command has the signature func(args []string) (string, error): go says: cannot use f (variable of type func(a []string) string) as ztcl.Func value in argument to ztcl.Command", sig.message);
+}
+
+test "a child of the current folder inherits it" {
+    try testing.expect(childCwd(Io.Dir.cwd()) == .inherit);
+    var tmp = testing.tmpDir(.{});
+    defer tmp.cleanup();
+    try testing.expect(childCwd(tmp.dir) == .dir);
 }
