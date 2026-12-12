@@ -240,7 +240,7 @@ The issue column links the issue of the missing part. One issue can cover more t
 | [367](https://core.tcl-lang.org/tips/doc/trunk/tip/367.md) | A Command to Remove Elements from a List | 8.7 | Final | 9.1 |  |
 | [351](https://core.tcl-lang.org/tips/doc/trunk/tip/351.md) | Add Striding Support to lsearch | 8.7 | Final | 9.1 | #347 |
 | [345](https://core.tcl-lang.org/tips/doc/trunk/tip/345.md) | Kill the 'identity' Encoding | 8.7 | Final | partial: identity is still listed | #353 |
-| [344](https://core.tcl-lang.org/tips/doc/trunk/tip/344.md) | Bring TCP_NODELAY and SO_KEEPALIVE to socket options | 8.7 | Final | neither | #354 |
+| [344](https://core.tcl-lang.org/tips/doc/trunk/tip/344.md) | Bring TCP_NODELAY and SO_KEEPALIVE to socket options | 8.7 | Final | 9.1 | #354 |
 | [342](https://core.tcl-lang.org/tips/doc/trunk/tip/342.md) | Dict Get With Default | 8.7 | Final | 9.1 |  |
 | [325](https://core.tcl-lang.org/tips/doc/trunk/tip/325.md) | System Tray and System Notification Access | 8.7 | Final | n/a: Tk |  |
 | [312](https://core.tcl-lang.org/tips/doc/trunk/tip/312.md) | Add More Link Types | 8.7 | Final | n/a: C API |  |

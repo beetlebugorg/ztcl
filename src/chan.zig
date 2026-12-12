@@ -14,6 +14,7 @@
 //! SPDX-License-Identifier: BSD-2-Clause
 
 const std = @import("std");
+const sock_mod = @import("sock.zig");
 const enc = @import("enc.zig");
 /// The process code of the target: `proc_windows.zig` on Windows.
 const proc_mod = if (@import("builtin").os.tag == .windows) @import("proc_windows.zig") else @import("proc.zig");
@@ -411,7 +412,7 @@ pub fn find(it: *Interp, v: Value) Error!*Channel {
 
 /// ENOTCONN with the text of the release: Tcl 9.1 says "transport
 /// endpoint is not connected".
-fn notConn(it: *Interp) sys.Fail {
+pub fn notConn(it: *Interp) sys.Fail {
     return .{ .name = "ENOTCONN", .text = if (it.tcl9()) "transport endpoint is not connected" else "socket is not connected" };
 }
 
@@ -1996,7 +1997,9 @@ fn cmdConfigure(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
             try out.appendSlice(a, extra);
             return value.wrapList(a, out.items);
         };
-        // The list is in the order of Tcl: -translation is last.
+        // The list is in the order of Tcl: -translation is last, and
+        // before the options of a socket.
+        if (c.kind == .socket or c.kind == .server) return value.wrapList(a, out.items);
         const n = out.items.len;
         const t = 2 * (base.len - 1);
         if (n > t + 2) {
@@ -2007,7 +2010,8 @@ fn cmdConfigure(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
         }
         return value.wrapList(a, out.items);
     }
-    const names = [_][]const u8{ "-blocking", "-buffering", "-buffersize", "-encoding", "-eofchar", "-translation", "-peername", "-sockname", "-error", "-connecting", "-profile" };
+    const names = [_][]const u8{ "-blocking", "-buffering", "-buffersize", "-encoding", "-eofchar", "-translation", "-peername", "-sockname", "-error", "-connecting", "-profile", "-keepalive", "-nodelay" };
+    const is_sock = c.kind == .socket or c.kind == .server;
     const full = struct {
         fn f(x: *Interp, v: Value, table: []const []const u8) Error![]const u8 {
             const o = try x.str(v);
@@ -2035,17 +2039,18 @@ fn cmdConfigure(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
         };
     }
     if (opts.len == 1) {
-        const o = try full(it, opts[0], &names);
+        const o = try full(it, opts[0], if (is_sock and it.tcl9()) &names else names[0..11]);
         if (try get(it, c, o)) |v| return v;
         if (c.refl) |r| if (r.has(.cget)) return r.call(.cget, &.{.{ .str = o }});
         if (has_stat) return it.fail("bad option \"{s}\": should be one of -blocking, -buffering, -buffersize, -encoding, -eofchar, -profile, -translation, or -stat", .{o});
-        if (c.kind == .socket and !it.tcl9()) return it.fail("bad option \"{s}\": should be one of -blocking, -buffering, -buffersize, -encoding, -eofchar, -translation, -connecting, -peername, or -sockname", .{o});
+        if (is_sock and !it.tcl9()) return it.fail("bad option \"{s}\": should be one of -blocking, -buffering, -buffersize, -encoding, -eofchar, -translation, -connecting, -peername, or -sockname", .{o});
+        if (is_sock and it.tcl9()) return it.fail("bad option \"{s}\": should be one of -blocking, -buffering, -buffersize, -encoding, -eofchar, -profile, -translation, -connecting, -keepalive, -nodelay, -peername, or -sockname", .{o});
         return it.fail("bad option \"{s}\": should be one of {s}", .{ o, known });
     }
     if (opts.len % 2 != 0) return it.wrongArgs("fconfigure channelId ?-option value ...?");
     var i: usize = 0;
     while (i < opts.len) : (i += 2) {
-        const o = try full(it, opts[i], if (it.tcl9()) &.{ "-blocking", "-buffering", "-buffersize", "-encoding", "-eofchar", "-translation", "-profile" } else names[0..6]);
+        const o = try full(it, opts[i], if (it.tcl9() and is_sock) &.{ "-blocking", "-buffering", "-buffersize", "-encoding", "-eofchar", "-translation", "-profile", "-keepalive", "-nodelay" } else if (it.tcl9()) &.{ "-blocking", "-buffering", "-buffersize", "-encoding", "-eofchar", "-translation", "-profile" } else names[0..6]);
         const v = opts[i + 1];
         if (eql(o, "-blocking")) {
             const b = try @import("expr.zig").truthy(it, v);
@@ -2135,6 +2140,10 @@ fn cmdConfigure(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
             // An option of a serial port.
         } else if (c.refl != null and c.refl.?.has(.configure)) {
             _ = try c.refl.?.call(.configure, &.{ .{ .str = o }, v });
+        } else if (is_sock and it.tcl9() and sock_mod.flagOf(o) != null) {
+            try sock_mod.setFlag(it, c, sock_mod.flagOf(o).?, v);
+        } else if (is_sock and it.tcl9()) {
+            return it.fail("bad option \"{s}\": should be one of -blocking, -buffering, -buffersize, -encoding, -eofchar, -profile, -translation, -keepalive, or -nodelay", .{o});
         } else {
             return it.fail("bad option \"{s}\": should be one of {s}", .{ o, known });
         }

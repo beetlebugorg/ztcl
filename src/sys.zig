@@ -935,6 +935,40 @@ pub fn connectError(fd: Fd) ?Fail {
     return failOf(@fromBackingInt(@intCast(code)));
 }
 
+/// A flag of a TCP socket: TCP_NODELAY or SO_KEEPALIVE (`fconfigure
+/// -nodelay` and `-keepalive` of Tcl 9, TIP 344).
+pub const SockFlag = enum { nodelay, keepalive };
+
+/// IPPROTO_TCP and TCP_NODELAY are 6 and 1 on Linux, macOS, and Windows.
+const ipproto_tcp = 6;
+const tcp_nodelay = 1;
+
+/// The state of a flag of a socket, or null when the system has none.
+pub fn sockFlag(fd: Fd, f: SockFlag) ?bool {
+    if (comptime is_free or is_wasi) return null;
+    if (comptime is_win) return win.sockFlag(fd, f);
+    var v: u32 = 0;
+    var len: os.socklen_t = 4;
+    const rc = switch (f) {
+        .nodelay => os.getsockopt(fd, ipproto_tcp, tcp_nodelay, std.mem.asBytes(&v), &len),
+        .keepalive => os.getsockopt(fd, os.SOL.SOCKET, os.SO.KEEPALIVE, std.mem.asBytes(&v), &len),
+    };
+    if (os.errno(rc) != .SUCCESS) return null;
+    return v != 0;
+}
+
+/// Sets a flag of a socket. False when the system refuses it.
+pub fn setSockFlag(fd: Fd, f: SockFlag, on: bool) bool {
+    if (comptime is_free or is_wasi) return false;
+    if (comptime is_win) return win.setSockFlag(fd, f, on);
+    const v: u32 = @intFromBool(on);
+    const rc = switch (f) {
+        .nodelay => os.setsockopt(fd, ipproto_tcp, tcp_nodelay, std.mem.asBytes(&v), 4),
+        .keepalive => os.setsockopt(fd, os.SOL.SOCKET, os.SO.KEEPALIVE, std.mem.asBytes(&v), 4),
+    };
+    return os.errno(rc) == .SUCCESS;
+}
+
 pub const Accepted = struct { fd: Fd, peer: Addr };
 
 /// The next connection of a listening socket, or null when none waits.
