@@ -59,6 +59,8 @@ test "a child made as the compute limit runs out frees its memory (#2222)" {
     var n: u64 = 1;
     while (n < 4000) : (n *= 2) {
         it.compute_limit = n;
-        _ = ev(&it, "interp create") catch {};
+        // An error is expected here: eval with no print, so that the run
+        // of the tests writes nothing to stderr.
+        _ = it.eval("interp create") catch {};
     }
 }
