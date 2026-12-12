@@ -74,6 +74,31 @@ foreach {mode s} {
     puts [list $mode $s]
     puts [cxparse $mode $s]
 }
+# Random texts of parse parts, from a generator with integer steps only,
+# so tclsh and ztcl parse the same texts.
+set atoms [list a b {$} {$a} {$a(} ( ) {[} {]} "\{" "\}" {"} "\\" "\\\n" " " ";" "\n" "#" "\${a}" "\\x41" "\\u00e9" :: "\{*\}" "\t" "\\\"" "\\\{" "\\\]" "\x00"]
+set seed 12345
+proc next {n} {
+    global seed
+    set seed [expr {($seed * 1103515245 + 12345) % 2147483648}]
+    expr {($seed >> 8) % $n}
+}
+for {set k 0} {$k < 400} {incr k} {
+    set s ""
+    set len [expr {1 + [next 7]}]
+    for {set j 0} {$j < $len} {incr j} {append s [lindex $atoms [next [llength $atoms]]]}
+    foreach mode {command varname quoted braces} {
+        if {$mode eq "varname" && [string index $s 0] ne "\$"} continue
+        if {$mode eq "quoted" && [string index $s 0] ne "\""} continue
+        if {$mode eq "braces" && [string index $s 0] ne "\{"} continue
+        puts [list $mode $s]
+        puts [cxparse $mode $s]
+    }
+    foreach mode {varname quoted braces} lead [list \$ \" \{] {
+        puts [list $mode $lead$s]
+        puts [cxparse $mode $lead$s]
+    }
+}
 set a 5
 array set arr {x 1 i,7 2}
 set i i

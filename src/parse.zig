@@ -214,7 +214,7 @@ pub const Parser = struct {
 
     pub const max_depth = 200;
 
-    const PError = error{ OutOfMemory, TclError };
+    pub const PError = error{ OutOfMemory, TclError };
 
     fn fail(p: *Parser, msg: []const u8) PError {
         p.message = msg;
@@ -494,12 +494,28 @@ pub const Parser = struct {
     /// Reads text with substitutions (rules 7, 8, and 9) until the end
     /// for the mode. `all` reads to the end of the text (`subst`).
     pub fn parseParts(p: *Parser, parts: *Parts, mode: Mode) PError!void {
+        return p.partsOut(parts, mode, void, {});
+    }
+
+    /// `parseParts` that also gives each part to `out` as a byte range
+    /// of the source: the token mode of the C API (`cext/parse.zig`),
+    /// which makes the `Tcl_Token` array of Tcl from it. `out` has the
+    /// functions `text`, `backslash`, `command`, `varStart`, `varName`,
+    /// `indexEnd`, `varEnd`, and `varNone`. With `void`, the calls are not in the
+    /// code, so the interpreter pays nothing for the mode.
+    pub fn parsePartsTokens(p: *Parser, parts: *Parts, mode: Mode, out: anytype) PError!void {
+        return p.partsOut(parts, mode, @TypeOf(out), out);
+    }
+
+    fn partsOut(p: *Parser, parts: *Parts, mode: Mode, comptime O: type, out: O) PError!void {
+        const tokens = O != void;
         while (p.pos < p.src.len) {
             // A run of plain text goes in with one copy.
             const run_end = switch (mode) {
                 inline else => |m| bytescan.find(comptime partStop(m), p.src, p.pos),
             };
             if (run_end > p.pos) {
+                if (tokens) out.text(p.pos, run_end);
                 try parts.buf.appendSlice(p.a, p.src[p.pos..run_end]);
                 p.pos = run_end;
                 continue;
@@ -515,20 +531,25 @@ pub const Parser = struct {
             if (c == '\\') {
                 if (mode != .quote and mode != .all and mode != .index and p.atBsNewline()) return;
                 if (p.pos + 1 < p.src.len and p.src[p.pos + 1] == '\n') p.line += 1;
+                const from = p.pos;
                 p.pos = try value.backslashHalves(p.a, p.src, p.pos, &parts.buf, p.join_halves);
+                if (tokens) out.backslash(from, p.pos);
             } else if (c == '$') {
-                if (try p.parseVar()) |v| {
+                if (try p.varOut(O, out)) |v| {
                     try parts.add(.{ .variable = v });
                 } else {
                     try parts.buf.append(p.a, '$');
                     p.pos += 1;
                 }
             } else if (c == '[') {
+                const open = p.pos;
                 p.pos += 1;
                 const s = try p.parseScript(true);
+                if (tokens) out.command(open, p.pos);
                 try parts.add(.{ .script = s });
             } else {
                 if (c == '\n') p.line += 1;
+                if (tokens) out.text(p.pos, p.pos + 1);
                 try parts.buf.append(p.a, c);
                 p.pos += 1;
             }
@@ -538,6 +559,18 @@ pub const Parser = struct {
     /// Reads a variable substitution. `pos` is at the `$`. Returns null
     /// when no name follows, so the `$` is a plain character.
     pub fn parseVar(p: *Parser) PError!?VarRef {
+        return p.varOut(void, {});
+    }
+
+    /// `parseVar` in the token mode of `parsePartsTokens`.
+    pub fn parseVarTokens(p: *Parser, out: anytype) PError!?VarRef {
+        return p.varOut(@TypeOf(out), out);
+    }
+
+    fn varOut(p: *Parser, comptime O: type, out: O) PError!?VarRef {
+        const tokens = O != void;
+        // The variable token comes first, also when the parse fails.
+        const t = if (tokens) out.varStart(p.pos) else {};
         var i = p.pos + 1;
         if (i < p.src.len and p.src[i] == '{') {
             const end = std.mem.indexOfScalarPos(u8, p.src, i, '}') orelse {
@@ -545,6 +578,10 @@ pub const Parser = struct {
                 return p.fail("missing close-brace for variable name");
             };
             const name = p.src[i + 1 .. end];
+            if (tokens) {
+                out.varName(i + 1, end);
+                out.varEnd(t, end + 1);
+            }
             p.pos = end + 1;
             p.line += @intCast(std.mem.count(u8, name, "\n"));
             // ${a(i)} names an element with a literal index.
@@ -570,18 +607,28 @@ pub const Parser = struct {
             if (p.index_depth >= max_depth) return p.fail("too many nested array indexes");
             p.index_depth += 1;
             defer p.index_depth -= 1;
+            if (tokens) out.varName(start, i);
             p.pos = i + 1;
             var parts: Parts = .{ .a = p.a };
-            try p.parseParts(&parts, .index);
+            try p.partsOut(&parts, .index, O, out);
+            if (tokens) out.indexEnd(t, p.pos);
             if (p.pos >= p.src.len) {
                 p.term = i;
                 return p.fail("missing )");
             }
             p.pos += 1;
+            if (tokens) out.varEnd(t, p.pos);
             return .{ .name = p.src[start..i], .index = try parts.finish() };
         }
-        if (i == start) return null;
+        if (i == start) {
+            if (tokens) out.varNone(t);
+            return null;
+        }
         p.pos = i;
+        if (tokens) {
+            out.varName(start, i);
+            out.varEnd(t, i);
+        }
         return .{ .name = p.src[start..i] };
     }
 };
