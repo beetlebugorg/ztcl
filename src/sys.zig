@@ -969,6 +969,208 @@ pub fn setSockFlag(fd: Fd, f: SockFlag, on: bool) bool {
     return os.errno(rc) == .SUCCESS;
 }
 
+/// A UDP socket bound to `addr`, for `ztcl::socket udp`. With `reuse`,
+/// more sockets can bind the same port (SO_REUSEADDR, and SO_REUSEPORT
+/// on macOS, where a multicast port needs it).
+pub fn udpOpen(addr: Addr, reuse: bool) SockResult {
+    if (comptime is_free or is_wasi) return .{ .err = .{ .name = "ENOSYS", .text = "function not implemented" } };
+    if (comptime is_win) return win.udpOpen(addr, reuse);
+    const fd = switch (newUdp(addr.v6)) {
+        .fd => |x| x,
+        .err => |e| return .{ .err = e },
+    };
+    if (reuse) {
+        const one: u32 = 1;
+        _ = os.setsockopt(fd, os.SOL.SOCKET, os.SO.REUSEADDR, std.mem.asBytes(&one), 4);
+        if (comptime builtin.os.tag.isDarwin()) _ = os.setsockopt(fd, os.SOL.SOCKET, os.SO.REUSEPORT, std.mem.asBytes(&one), 4);
+    }
+    const sa, const len = toSock(addr);
+    const rc = os.bind(fd, &sa.any, len);
+    if (os.errno(rc) != .SUCCESS) {
+        close(fd);
+        return .{ .err = failOf(os.errno(rc)) };
+    }
+    return .{ .fd = fd };
+}
+
+/// Connects a UDP socket to `addr`, or with null removes the address.
+pub fn udpSetPeer(fd: Fd, addr: ?Addr) ?Fail {
+    if (comptime is_free or is_wasi) return .{ .name = "ENOSYS", .text = "function not implemented" };
+    if (comptime is_win) return win.udpSetPeer(fd, addr);
+    var sa: Sock = undefined;
+    var len: os.socklen_t = @sizeOf(os.sockaddr);
+    if (addr) |a| {
+        sa, len = toSock(a);
+    } else {
+        sa = std.mem.zeroes(Sock);
+        sa.any.family = os.AF.UNSPEC;
+    }
+    const rc = os.connect(fd, &sa.any, len);
+    return switch (os.errno(rc)) {
+        .SUCCESS => null,
+        // The removal of an address gives EAFNOSUPPORT on some systems,
+        // and the socket has no address after it all the same.
+        .AFNOSUPPORT => if (addr == null) null else failOf(.AFNOSUPPORT),
+        else => |e| failOf(e),
+    };
+}
+
+/// The result of a read of one datagram.
+pub const Dgram = union(enum) {
+    got: struct { n: usize, from: Addr },
+    again,
+    err: Fail,
+};
+
+/// Reads one datagram and its sender. A datagram larger than `buf` is
+/// cut to its size.
+pub fn recvDgram(fd: Fd, buf: []u8) Dgram {
+    if (comptime is_free or is_wasi) return .{ .err = .{ .name = "ENOSYS", .text = "function not implemented" } };
+    if (comptime is_win) return win.recvDgram(fd, buf);
+    while (true) {
+        var sa: Sock = undefined;
+        var len: os.socklen_t = @sizeOf(Sock);
+        const rc = os.recvfrom(fd, buf.ptr, buf.len, 0, &sa.any, &len);
+        switch (os.errno(rc)) {
+            .SUCCESS => return .{ .got = .{ .n = @intCast(rc), .from = nameOf(&sa) } },
+            .INTR => continue,
+            .AGAIN => return .again,
+            else => |e| return .{ .err = failOf(e) },
+        }
+    }
+}
+
+/// Sends one datagram, to `addr` or with null to the connected address.
+pub fn sendDgram(fd: Fd, buf: []const u8, addr: ?Addr) ?Fail {
+    if (comptime is_free or is_wasi) return .{ .name = "ENOSYS", .text = "function not implemented" };
+    if (comptime is_win) return win.sendDgram(fd, buf, addr);
+    while (true) {
+        const rc = if (addr) |a| blk: {
+            const sa, const len = toSock(a);
+            break :blk os.sendto(fd, buf.ptr, buf.len, 0, &sa.any, len);
+        } else os.sendto(fd, buf.ptr, buf.len, 0, null, 0);
+        switch (os.errno(rc)) {
+            .SUCCESS => return null,
+            .INTR => continue,
+            else => |e| return failOf(e),
+        }
+    }
+}
+
+/// An option of a UDP socket with an integer value.
+pub const UdpOpt = enum { broadcast, ttl, mcast_ttl, mcast_loop };
+
+/// The numbers of the options of IP, IPv6, and SOL_SOCKET on each system.
+/// Linux has its own numbers; macOS and Windows share the BSD numbers.
+pub const ipn = if (builtin.os.tag == .linux) struct {
+    pub const so_broadcast = 6;
+    pub const ip_ttl = 2;
+    pub const ip_mcast_if = 32;
+    pub const ip_mcast_ttl = 33;
+    pub const ip_mcast_loop = 34;
+    pub const ip_add = 35;
+    pub const ip_drop = 36;
+    pub const v6_hops = 16;
+    pub const v6_mcast_if = 17;
+    pub const v6_mcast_hops = 18;
+    pub const v6_mcast_loop = 19;
+    pub const v6_add = 20;
+    pub const v6_drop = 21;
+} else struct {
+    pub const so_broadcast = 0x20;
+    pub const ip_ttl = 4;
+    pub const ip_mcast_if = 9;
+    pub const ip_mcast_ttl = 10;
+    pub const ip_mcast_loop = 11;
+    pub const ip_add = 12;
+    pub const ip_drop = 13;
+    pub const v6_hops = 4;
+    pub const v6_mcast_if = 9;
+    pub const v6_mcast_hops = 10;
+    pub const v6_mcast_loop = 11;
+    pub const v6_add = 12;
+    pub const v6_drop = 13;
+};
+
+/// The level and the name of an option for a socket of IPv4 or IPv6.
+pub fn udpOptKey(opt: UdpOpt, v6: bool) struct { i32, i32 } {
+    const sol_socket: i32 = if (is_win) 0xffff else if (builtin.os.tag == .linux) 1 else 0xffff;
+    const lip: i32 = if (v6) 41 else 0;
+    return switch (opt) {
+        .broadcast => .{ sol_socket, ipn.so_broadcast },
+        .ttl => .{ lip, if (v6) ipn.v6_hops else ipn.ip_ttl },
+        .mcast_ttl => .{ lip, if (v6) ipn.v6_mcast_hops else ipn.ip_mcast_ttl },
+        .mcast_loop => .{ lip, if (v6) ipn.v6_mcast_loop else ipn.ip_mcast_loop },
+    };
+}
+
+/// The value of an option, or null when the system refuses it.
+pub fn udpGet(fd: Fd, v6: bool, opt: UdpOpt) ?u32 {
+    if (comptime is_free or is_wasi) return null;
+    if (comptime is_win) return win.udpGet(fd, v6, opt);
+    const level, const name = udpOptKey(opt, v6);
+    var buf: [4]u8 = @splat(0);
+    var len: os.socklen_t = 4;
+    const rc = os.getsockopt(fd, level, @as(u32, @intCast(name)), &buf, &len);
+    if (os.errno(rc) != .SUCCESS) return null;
+    // macOS gives the multicast TTL and loop of IPv4 as one byte.
+    if (len == 1) return buf[0];
+    return std.mem.readInt(u32, &buf, builtin.cpu.arch.endian());
+}
+
+/// Sets an option. Gives the error of the system.
+pub fn udpSet(fd: Fd, v6: bool, opt: UdpOpt, v: u32) ?Fail {
+    if (comptime is_free or is_wasi) return .{ .name = "ENOSYS", .text = "function not implemented" };
+    if (comptime is_win) return win.udpSet(fd, v6, opt, v);
+    const level, const name = udpOptKey(opt, v6);
+    // macOS takes the multicast TTL and loop of IPv4 as one byte.
+    const one_byte = builtin.os.tag.isDarwin() and !v6 and (opt == .mcast_ttl or opt == .mcast_loop);
+    const b: u8 = @truncate(v);
+    const rc = if (one_byte) os.setsockopt(fd, level, @as(u32, @intCast(name)), std.mem.asBytes(&b), 1) else os.setsockopt(fd, level, @as(u32, @intCast(name)), std.mem.asBytes(&v), 4);
+    if (os.errno(rc) != .SUCCESS) return failOf(os.errno(rc));
+    return null;
+}
+
+/// Joins (or leaves) the multicast `group` on the interface of the
+/// IPv4 address `iface` (any with null), or of the interface index
+/// `index` for IPv6.
+pub fn mcastMember(fd: Fd, join: bool, group: Addr, iface: ?Addr, index: u32) ?Fail {
+    if (comptime is_free or is_wasi) return .{ .name = "ENOSYS", .text = "function not implemented" };
+    if (comptime is_win) return win.mcastMember(fd, join, group, iface, index);
+    var buf: [20]u8 = @splat(0);
+    var len: os.socklen_t = 0;
+    var level: i32 = 0;
+    var name: i32 = 0;
+    if (group.v6) {
+        @memcpy(buf[0..16], &group.bytes);
+        std.mem.writeInt(u32, buf[16..20], index, builtin.cpu.arch.endian());
+        len = 20;
+        level = 41;
+        name = if (join) ipn.v6_add else ipn.v6_drop;
+    } else {
+        @memcpy(buf[0..4], group.bytes[0..4]);
+        if (iface) |i| @memcpy(buf[4..8], i.bytes[0..4]);
+        len = 8;
+        name = if (join) ipn.ip_add else ipn.ip_drop;
+    }
+    const rc = os.setsockopt(fd, level, @as(u32, @intCast(name)), &buf, len);
+    if (os.errno(rc) != .SUCCESS) return failOf(os.errno(rc));
+    return null;
+}
+
+/// Sets the interface of the multicast sends: an IPv4 address, or an
+/// interface index for IPv6.
+pub fn mcastIf(fd: Fd, v6: bool, iface: Addr, index: u32) ?Fail {
+    if (comptime is_free or is_wasi) return .{ .name = "ENOSYS", .text = "function not implemented" };
+    if (comptime is_win) return win.mcastIf(fd, v6, iface, index);
+    const rc = if (v6)
+        os.setsockopt(fd, 41, ipn.v6_mcast_if, std.mem.asBytes(&index), 4)
+    else
+        os.setsockopt(fd, 0, ipn.ip_mcast_if, iface.bytes[0..4], 4);
+    if (os.errno(rc) != .SUCCESS) return failOf(os.errno(rc));
+    return null;
+}
+
 pub const Accepted = struct { fd: Fd, peer: Addr };
 
 /// The next connection of a listening socket, or null when none waits.

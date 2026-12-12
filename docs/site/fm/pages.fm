@@ -93,6 +93,7 @@ docs/modules/win.md modules/win/ ztcl::win
 docs/modules/mac.md modules/mac/ ztcl::mac
 docs/modules/linux.md modules/linux/ ztcl::linux
 docs/modules/screen.md modules/screen/ ztcl::screen
+docs/modules/socket.md modules/socket/ ztcl::socket
 group Modules/Devices
 docs/modules/device.md modules/device/ ztcl::device
 docs/modules/location.md modules/location/ ztcl::location

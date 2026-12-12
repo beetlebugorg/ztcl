@@ -245,7 +245,7 @@ pub fn addrText(it: *Interp, n: sys.Addr) Error![]const u8 {
     return out.items;
 }
 
-fn sysError(it: *Interp, f: sys.Fail, what: []const u8) Error {
+pub fn sysError(it: *Interp, f: sys.Fail, what: []const u8) Error {
     const code = try std.fmt.allocPrint(it.alloc(), "POSIX {s} {{{s}}}", .{ f.name, f.text });
     return it.failCode(code, "{s}{s}", .{ what, f.text });
 }
@@ -331,7 +331,7 @@ fn sockNames(it: *Interp, c: *chan.Channel) Error!Value {
     return value.newList(a, out.items);
 }
 
-fn portOf(it: *Interp, v: Value) Error!u16 {
+pub fn portOf(it: *Interp, v: Value) Error!u16 {
     const n = v.asInt() orelse return it.fail("expected integer but got {s}", .{try it.gotText(v)});
     if (n < 0 or n > 65535) return it.fail("couldn't open socket: port number too high", .{});
     return @intCast(n);
@@ -340,7 +340,7 @@ fn portOf(it: *Interp, v: Value) Error!u16 {
 const usage9 = "socket ?-async? ?-myaddr addr? ?-myport myport? host port\" or \"socket -server command ?-backlog count? ?-myaddr addr? ?-reuseaddr boolean? ?-reuseport boolean? port";
 const usage = "socket ?-myaddr addr? ?-myport myport? ?-async? host port\" or \"socket -server command ?-myaddr addr? port";
 
-fn denied(it: *Interp, what: []const u8, word: []const u8) Error {
+pub fn denied(it: *Interp, what: []const u8, word: []const u8) Error {
     return it.failCode("ZTCL NET DENIED", "couldn't open socket: the network policy does not allow the {s} \"{s}\"", .{ what, word });
 }
 
@@ -353,7 +353,7 @@ fn ask(it: *Interp, host: []const u8, p: u16) bool {
 }
 
 /// The addresses of a host word that the policy allows.
-fn allowed(it: *Interp, host: []const u8, p: u16, what: []const u8) Error![]sys.Addr {
+pub fn allowed(it: *Interp, host: []const u8, p: u16, what: []const u8) Error![]sys.Addr {
     const a = it.alloc();
     var found: std.ArrayList(sys.Addr) = .empty;
     try sys.resolve(a, host, &found);

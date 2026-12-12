@@ -2322,7 +2322,10 @@ pub const Interp = struct {
         }
         // WASI preview 1 has no sockets.
         if (comptime chan_supported and @import("builtin").os.tag != .wasi and !on_free and features.on("socket")) {
-            if (new & @backingInt(Capability.socket) != 0) try it.register("socket", @import("sock.zig").cmdSocket);
+            if (new & @backingInt(Capability.socket) != 0) {
+                try it.register("socket", @import("sock.zig").cmdSocket);
+                try it.register("ztcl::socket", @import("udp.zig").cmdSocket);
+            }
         }
         if (comptime thread_mod.supported and features.on("thread")) {
             // The thread commands depend on the other bits, so each new

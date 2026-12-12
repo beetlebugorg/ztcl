@@ -53,7 +53,7 @@ pub const table = [_]Feature{
     .{ .name = "event", .kind = .capability, .capability = "event", .commands = &.{ "after", "timer", "vwait", "update", "fileevent", "tcl::Bgerror" } },
     .{ .name = "launch", .kind = .capability, .capability = "launch", .commands = &.{"ztcl::open"} },
     .{ .name = "exec", .kind = .capability, .capability = "exec", .commands = &.{ "exec", "pid", "tcl::process", "ztcl::pty" } },
-    .{ .name = "socket", .kind = .capability, .capability = "socket", .commands = &.{"socket"} },
+    .{ .name = "socket", .kind = .capability, .capability = "socket", .commands = &.{ "socket", "ztcl::socket" } },
     .{ .name = "thread", .kind = .capability, .capability = "thread", .commands = &.{ "thread::", "tsv::", "tpool::" } },
     .{ .name = "vm", .kind = .capability, .capability = "vm", .commands = &.{"ztcl::vm"} },
     .{ .name = "meter", .kind = .capability, .capability = "meter", .commands = &.{ "ztcl::meter", "ztcl::gc" } },
