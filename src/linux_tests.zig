@@ -20,10 +20,10 @@ test "ztcl::linux is absent by default and comes with the capability linux" {
     defer it.deinit();
     try t.expectEqualStrings("", try ev(&it, "info commands ztcl::linux::*"));
     try it.allow(@backingInt(cap.linux));
-    try t.expectEqualStrings("::ztcl::linux::dbus", try ev(&it, "info commands ztcl::linux::*"));
+    try t.expectEqualStrings("::ztcl::linux::dbus ::ztcl::linux::screenshot ::ztcl::linux::settings", try ev(&it, "lsort [info commands ztcl::linux::*]"));
     // A child gets it only from a parent that has it.
     try it.allow(@backingInt(cap.interp));
-    try t.expectEqualStrings("{} ::ztcl::linux::dbus", try ev(&it, "list [interp eval [interp create -safe] {info commands ztcl::linux::*}] [interp eval [interp create] {info commands ztcl::linux::*}]"));
+    try t.expectEqualStrings("{} 3", try ev(&it, "list [interp eval [interp create -safe] {info commands ztcl::linux::*}] [llength [interp eval [interp create] {info commands ztcl::linux::*}]]"));
 }
 
 test "dbus: a message of the bus is checked before it is read" {
@@ -89,4 +89,113 @@ test "ztcl::linux::dbus call on a private bus" {
     try t.expectEqualStrings("1 {wrong # args: should be \"ztcl::linux::dbus call ?-system? ?-timeout MS? dest path interface method ?-signature SIG? ?arg ...?\"}", try ev(&it,
         \\list [catch {ztcl::linux::dbus call a b c} m] $m
     ));
+}
+
+test "linux: the path of a portal request and of a file URI" {
+    const linux = @import("linux.zig");
+    const a = t.allocator;
+    const p = try linux.requestPath(a, ":1.42", "ztcl0");
+    defer a.free(p);
+    try t.expectEqualStrings("/org/freedesktop/portal/desktop/request/1_42/ztcl0", p);
+    var arena: std.heap.ArenaAllocator = .init(a);
+    defer arena.deinit();
+    try t.expectEqualStrings("/tmp/a b%.png", try linux.uriPath(arena.allocator(), "file:///tmp/a%20b%.png"));
+}
+
+/// A fake portal on a private bus: it answers `Settings.ReadOne` (or
+/// only `Read` with `old`) and `Screenshot`, whose `Response` gives
+/// `code` and a file URI.
+const FakePortal = struct {
+    address: []const u8,
+    old: bool = false,
+    code: u32 = 0,
+    ready: std.atomic.Value(bool) = .init(false),
+    failed: bool = false,
+
+    fn run(f: *FakePortal) void {
+        f.serve() catch {
+            f.failed = true;
+            f.ready.store(true, .release);
+        };
+    }
+
+    fn serve(f: *FakePortal) !void {
+        var it: tcl.Interp = undefined;
+        try it.init(std.heap.page_allocator);
+        defer it.deinit();
+        var c = try bus.connect(&it, f.address, bus.deadlineIn(10_000));
+        defer c.close(it.alloc());
+        const owner = try bus.call(&it, &c, .{ .dest = "org.freedesktop.DBus", .path = "/org/freedesktop/DBus", .interface = "org.freedesktop.DBus", .member = "RequestName", .signature = "su" }, &.{ .{ .str = "org.freedesktop.portal.Desktop" }, .{ .int = 4 } });
+        if (owner.kind == .err) return error.NoName;
+        f.ready.store(true, .release);
+        var served: u32 = 0;
+        while (served < 2) {
+            const m = try bus.read(&c, it.alloc());
+            if (m.kind != .call) continue;
+            served += 1;
+            const back: bus.Out = .{ .kind = .reply, .dest = m.sender, .reply_serial = m.serial };
+            if (std.mem.eql(u8, m.member, "ReadOne") and !f.old) {
+                var o = back;
+                o.signature = "v";
+                _ = try bus.send(&it, &c, o, &.{.{ .str = "u 1" }});
+            } else if (std.mem.eql(u8, m.member, "Read")) {
+                var o = back;
+                o.signature = "v";
+                _ = try bus.send(&it, &c, o, &.{.{ .str = "v {u 2}" }});
+            } else if (std.mem.eql(u8, m.member, "Screenshot")) {
+                // The token is the second value of the options.
+                const body = try it.list(try bus.bodyList(&it, &m));
+                const opts = try it.list(body[1]);
+                var token: []const u8 = "";
+                var k: usize = 0;
+                while (k + 1 < opts.len) : (k += 2) {
+                    if (std.mem.eql(u8, try it.str(opts[k]), "handle_token")) token = try it.str((try it.list(opts[k + 1]))[1]);
+                }
+                const path = try @import("linux.zig").requestPath(it.alloc(), m.sender, token);
+                var o = back;
+                o.signature = "o";
+                _ = try bus.send(&it, &c, o, &.{.{ .str = path }});
+                const results = try std.fmt.allocPrint(it.alloc(), "{d} {{uri {{s file:///tmp/shot%201.png}}}}", .{f.code});
+                _ = try bus.send(&it, &c, .{ .kind = .signal, .dest = m.sender, .path = path, .interface = "org.freedesktop.portal.Request", .member = "Response", .signature = "ua{sv}" }, try it.list(.{ .str = results }));
+            } else {
+                var o = back;
+                o.kind = .err;
+                o.error_name = "org.freedesktop.DBus.Error.UnknownMethod";
+                o.signature = "s";
+                _ = try bus.send(&it, &c, o, &.{.{ .str = "no such method" }});
+                served -= 1;
+            }
+        }
+    }
+};
+
+test "ztcl::linux::settings and screenshot on a fake portal" {
+    if (!on) return error.SkipZigTest;
+    const daemon = "/usr/bin/dbus-daemon";
+    std.Io.Dir.cwd().access(t.io, daemon, .{}) catch return error.SkipZigTest;
+    var it: tcl.Interp = undefined;
+    try it.init(t.allocator);
+    defer it.deinit();
+    try it.allow(@backingInt(cap.linux) | @backingInt(cap.exec) | @backingInt(cap.channels));
+    const out = try ev(&it, "exec " ++ daemon ++ " --session --print-address --fork --print-pid");
+    var lines = std.mem.tokenizeScalar(u8, out, '\n');
+    const address = lines.next() orelse return error.SkipZigTest;
+    const pid = try std.fmt.parseInt(i32, std.mem.trim(u8, lines.next() orelse return error.SkipZigTest, " "), 10);
+    defer _ = std.os.linux.kill(pid, std.os.linux.SIG.TERM);
+    it.dbus_session = try it.alloc().dupe(u8, address);
+    for ([_]bool{ false, true }) |old| {
+        var f: FakePortal = .{ .address = address, .old = old, .code = if (old) 1 else 0 };
+        const th = try std.Thread.spawn(.{}, FakePortal.run, .{&f});
+        defer th.join();
+        while (!f.ready.load(.acquire)) std.Thread.yield() catch {};
+        try t.expect(!f.failed);
+        // ReadOne gives a variant; Read of an old portal a variant in a
+        // variant. The result is the value.
+        try t.expectEqualStrings(if (old) "2" else "1", try ev(&it, "ztcl::linux::settings read -timeout 3000 org.freedesktop.appearance color-scheme"));
+        if (old) {
+            try t.expectEqualStrings("1 {DBUS CANCELED}", try ev(&it, "list [catch {ztcl::linux::screenshot -timeout 3000} m o] [dict get $o -errorcode]"));
+        } else {
+            try t.expectEqualStrings("/tmp/shot 1.png", try ev(&it, "ztcl::linux::screenshot -interactive -timeout 3000"));
+        }
+    }
 }
