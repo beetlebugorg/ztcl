@@ -52,7 +52,7 @@ namespace eval dev::check {
         AGENTS.md CLAUDE.md PROCESS.md WRITING.md DISCUSSIONS.md
         .github/ISSUE_TEMPLATE/** .github/DISCUSSION_TEMPLATE/**
         docs/dev/** specs/** ci/runner/** bench/** tools/bench/bench*
-        tools/vm-guest/** tools/vm-image-verify/** tools/dev/merge.tcl
+        tools/vm-guest/** tools/vm-image-verify/** tools/dev/merge.tcl tools/dev/merge/**
     }
     # The files of the quiet paths that a check reads: they follow rule 3.
     # The slow checks that ./dev merge leaves to the hourly run of main
