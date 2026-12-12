@@ -49,6 +49,8 @@ const Method = struct {
     native: ?Native = null,
     /// The export flag, or null for the rule of the name.
     exported: ?bool = null,
+    /// A private method of TIP 500: only the methods of its owner see it.
+    private: bool = false,
     /// The class or the object that defines the method.
     owner: *Object,
 };
@@ -63,6 +65,10 @@ const Class = struct {
     mixins: std.ArrayList(*Object) = .empty,
     filters: std.ArrayList([]const u8) = .empty,
     vars: std.ArrayList([]const u8) = .empty,
+    /// The private variables of TIP 500. A method of the class sees the
+    /// variable NAME of the object as `ID : NAME`, with the creation id
+    /// of the class.
+    pvars: std.ArrayList([]const u8) = .empty,
     var_stamp: u32 = 1,
     ctor: ?*Method = null,
     dtor: ?*Method = null,
@@ -73,6 +79,10 @@ const Class = struct {
     /// of `oo::objdefine` on an instance.
     def_class: ?[]const u8 = null,
     def_inst: ?[]const u8 = null,
+    /// The readable and the writable properties of TIP 558, with the
+    /// leading `-`: the lists of the slots of `oo::configuresupport`.
+    props_r: std.ArrayList([]const u8) = .empty,
+    props_w: std.ArrayList([]const u8) = .empty,
 };
 
 pub const Object = struct {
@@ -85,6 +95,12 @@ pub const Object = struct {
     mixins: std.ArrayList(*Object) = .empty,
     filters: std.ArrayList([]const u8) = .empty,
     vars: std.ArrayList([]const u8) = .empty,
+    /// The private variables of the object itself (TIP 500).
+    pvars: std.ArrayList([]const u8) = .empty,
+    /// The readable and the writable properties of the object itself
+    /// (TIP 558).
+    props_r: std.ArrayList([]const u8) = .empty,
+    props_w: std.ArrayList([]const u8) = .empty,
     var_stamp: u32 = 1,
     dead: bool = false,
     in_dtor: bool = false,
@@ -150,11 +166,16 @@ pub const State = struct {
     object_class: *Object = undefined,
     class_class: *Object = undefined,
     all: std.ArrayList(*Object) = .empty,
+    /// A private method exists: a call looks for the private methods of
+    /// its caller (TIP 500).
+    has_private: bool = false,
 };
 
 const Def = struct {
     obj: *Object,
     on_object: bool,
+    /// The words run in the private context of TIP 500.
+    private: bool = false,
     /// The namespace of the caller. A class name resolves there.
     from: []const u8 = "",
 };
@@ -258,6 +279,9 @@ fn state(it: *Interp) Error!*State {
     if (it.tcl9()) try it.register("oo::objdefine::self", defineCmd);
     if (it.tcl9()) try it.register("oo::define::classmethod", defineCmd);
     if (it.tcl9()) try it.register("oo::define::definitionnamespace", defineCmd);
+    if (it.tcl9()) try it.register("oo::define::private", defineCmd);
+    if (it.tcl9()) try it.register("oo::objdefine::private", defineCmd);
+    try it.register("oo::LinkPrivate", cmdLinkPrivate);
     try it.register("oo::Link", cmdLink);
     try it.register("self", cmdSelf);
     try it.register("next", cmdNext);
@@ -282,6 +306,12 @@ fn state(it: *Interp) Error!*State {
 /// `library/tclOOScript.tcl` of Tcl 9.1.0 (tag `core-9-1-0`), which
 /// `generic/tclOOScript.h` embeds, and the error texts of its singleton and
 /// abstract metaclasses. Credit: docs/references/tcl.md.
+///
+/// `oo::configurable` and `oo::configuresupport` (TIP 558) follow the
+/// manual page doc/configurable.n of Tcl 9.1.0 and the behavior of
+/// tclsh 9.1: a mixin class with `configure`, and the word `property`
+/// in two definition namespaces (TIP 524). The property lists are the
+/// four native slots of `makeSlots`.
 const prelude_script =
     \\namespace eval ::oo::Helpers {
     \\    proc callback {method args} {
@@ -350,9 +380,157 @@ const prelude_script =
     \\        return $object
     \\    }
     \\}
+    \\namespace eval ::oo::define {}
+    \\namespace eval ::oo::objdefine {}
+    \\namespace eval ::oo::configuresupport {
+    \\    namespace eval configurableclass {
+    \\        namespace path ::oo::define
+    \\        namespace export property
+    \\    }
+    \\    namespace eval configurableobject {
+    \\        namespace path ::oo::objdefine
+    \\        namespace export property
+    \\    }
+    \\    # The words of `property`: each name and its options, then the
+    \\    # methods and the slots of each property.
+    \\    proc PropertyDef {definer readslot writeslot args} {
+    \\        if {[llength $args] == 0} return
+    \\        set i 0
+    \\        set n [llength $args]
+    \\        while {$i < $n} {
+    \\            set prop [lindex $args $i]
+    \\            incr i
+    \\            if {[string match -* $prop]} {
+    \\                return -code error -errorcode {TCL OO PROPERTY_FORMAT} "bad property name \"$prop\": must not begin with -"
+    \\            }
+    \\            if {$prop ne [list $prop] || $prop eq ""} {
+    \\                return -code error -errorcode {TCL OO PROPERTY_FORMAT} "bad property name \"$prop\": must be a simple word"
+    \\            }
+    \\            if {[string first :: $prop] >= 0} {
+    \\                return -code error -errorcode {TCL OO PROPERTY_FORMAT} "bad property name \"$prop\": must not contain namespace separators"
+    \\            }
+    \\            set kind readwrite
+    \\            set get {}
+    \\            set set {}
+    \\            set hasget 0
+    \\            set hasset 0
+    \\            while {$i < $n && [string match -* [lindex $args $i]]} {
+    \\                set opt [tcl::prefix match -message option -error [list -level 0 -errorcode [list TCL LOOKUP INDEX option [lindex $args $i]]] {-get -kind -set} [lindex $args $i]]
+    \\                if {$i + 1 >= $n} {
+    \\                    return -code error -errorcode {TCL WRONGARGS} "missing [string map {-get body -set body -kind kind} $opt] to go with $opt option"
+    \\                }
+    \\                set val [lindex $args [expr {$i + 1}]]
+    \\                incr i 2
+    \\                switch -- $opt {
+    \\                    -get {set get $val; set hasget 1}
+    \\                    -set {set set $val; set hasset 1}
+    \\                    -kind {
+    \\                        set kind [tcl::prefix match -message kind -error [list -level 0 -errorcode [list TCL LOOKUP INDEX kind $val]] {readable readwrite writable} $val]
+    \\                    }
+    \\                }
+    \\            }
+    \\            if {!$hasget} {
+    \\                set get [string map [list @ [list $prop]] {
+    \\                    my variable @
+    \\                    if {![info exists @]} {
+    \\                        return -code error -errorcode {TCL READ VARNAME} "can't read \"@\": no such variable"
+    \\                    }
+    \\                    ::set @
+    \\                }]
+    \\            }
+    \\            if {!$hasset} {
+    \\                set set [string map [list @ [list $prop]] {my variable @; ::set @ $value; return}]
+    \\            }
+    \\            set r [expr {$kind ne "writable"}]
+    \\            set w [expr {$kind ne "readable"}]
+    \\            if {$r || $hasget} {
+    \\                uplevel 1 [list $definer <ReadProp-$prop> -unexport {} $get]
+    \\            }
+    \\            if {$w || $hasset} {
+    \\                uplevel 1 [list $definer <WriteProp-$prop> -unexport value $set]
+    \\            }
+    \\            uplevel 1 [list $readslot -remove -$prop]
+    \\            uplevel 1 [list $writeslot -remove -$prop]
+    \\            if {$r} {uplevel 1 [list $readslot -append -$prop]}
+    \\            if {$w} {uplevel 1 [list $writeslot -append -$prop]}
+    \\        }
+    \\        return
+    \\    }
+    \\    proc configurableclass::property args {
+    \\        tailcall ::oo::configuresupport::PropertyDef ::oo::define::method \
+    \\            ::oo::configuresupport::readableproperties \
+    \\            ::oo::configuresupport::writableproperties {*}$args
+    \\    }
+    \\    proc configurableclass::properties args {
+    \\        tailcall property {*}$args
+    \\    }
+    \\    proc configurableobject::property args {
+    \\        tailcall ::oo::configuresupport::PropertyDef ::oo::objdefine::method \
+    \\            ::oo::configuresupport::objreadableproperties \
+    \\            ::oo::configuresupport::objwritableproperties {*}$args
+    \\    }
+    \\    proc configurableobject::properties args {
+    \\        tailcall property {*}$args
+    \\    }
+    \\    ::oo::class create configurable {
+    \\        private method Match {props others word what} {
+    \\            if {![catch {tcl::prefix match -message property $props $word} p o]} {
+    \\                return $p
+    \\            }
+    \\            if {![catch {tcl::prefix match $others $word} q]} {
+    \\                return -code error -errorcode [list TCL LOOKUP INDEX property $word] "property \"$q\" is $what only"
+    \\            }
+    \\            return -options $o $p
+    \\        }
+    \\        method configure args {
+    \\            set self [self]
+    \\            set rd [info object properties $self -all -readable]
+    \\            if {[llength $args] == 0} {
+    \\                set out {}
+    \\                foreach p $rd {
+    \\                    dict set out $p [my <ReadProp$p>]
+    \\                }
+    \\                return $out
+    \\            }
+    \\            if {[llength $args] == 1} {
+    \\                set p [my Match $rd [info object properties $self -all -writable] [lindex $args 0] write]
+    \\                return [my <ReadProp$p>]
+    \\            }
+    \\            if {[llength $args] % 2} {
+    \\                return -code error -errorcode {TCL WRONGARGS} "wrong # args: should be \"$self configure ?-option value ...?\""
+    \\            }
+    \\            set wr [info object properties $self -all -writable]
+    \\            foreach {k v} $args {
+    \\                set p [my Match $wr $rd $k read]
+    \\                my <WriteProp$p> $v
+    \\            }
+    \\            return
+    \\        }
+    \\        definitionnamespace -class ::oo::configuresupport::configurableclass
+    \\        definitionnamespace -instance ::oo::configuresupport::configurableobject
+    \\    }
+    \\}
+    \\::oo::class create ::oo::configurable {
+    \\    superclass ::oo::class
+    \\    constructor {{definitionScript ""}} {
+    \\        ::oo::define [self] {mixin -append ::oo::configuresupport::configurable}
+    \\        next $definitionScript
+    \\    }
+    \\    definitionnamespace -class ::oo::configuresupport::configurableclass
+    \\}
     ;
 
+/// The classes that the prelude makes. Until the first use of TclOO each
+/// name is a stub of `rootCmd`, which the prelude removes.
+const prelude_classes = [_][]const u8{ "oo::abstract", "oo::singleton", "oo::configurable" };
+
 fn prelude(it: *Interp) Error!void {
+    for (prelude_classes) |n| {
+        if (it.commands.get(n)) |c| if (c.impl == .native and c.impl.native == rootCmd) {
+            _ = it.commands.remove(n);
+            it.epoch += 1;
+        };
+    }
     const saved = it.result;
     const code = it.error_code;
     _ = try it.eval(prelude_script);
@@ -433,7 +611,7 @@ const slot_methods_91 = [_]struct { name: []const u8, params: []const u8, body: 
     , .exported = true },
 };
 
-const SlotKind = enum { filter, mixin, superclass, variable };
+const SlotKind = enum { filter, mixin, superclass, variable, readable, writable };
 
 fn makeSlots(it: *Interp, st: *State) Error!void {
     const a = it.alloc();
@@ -477,6 +655,20 @@ fn makeSlots(it: *Interp, st: *State) Error!void {
         if (d[1] == .mixin or d[1] == .superclass) {
             try forwardTo(it, &o.methods, o, "--default-operation", "-set");
             if (it.tcl9()) try native(it, &o.methods, o, "Resolve", ResolveClass.resolve, false);
+        }
+    }
+    // The slots of the properties of Tcl 9.1 (TIP 558).
+    if (it.tcl9()) {
+        _ = try it.internNs("oo::configuresupport");
+        inline for (.{
+            .{ "::oo::configuresupport::readableproperties", SlotKind.readable, false },
+            .{ "::oo::configuresupport::writableproperties", SlotKind.writable, false },
+            .{ "::oo::configuresupport::objreadableproperties", SlotKind.readable, true },
+            .{ "::oo::configuresupport::objwritableproperties", SlotKind.writable, true },
+        }) |d| {
+            const o = try newObject(it, st, slot, d[0], null);
+            try native(it, &o.methods, o, "Get", SlotAccess(d[1], d[2]).get, false);
+            try native(it, &o.methods, o, "Set", SlotAccess(d[1], d[2]).set, false);
         }
     }
 }
@@ -531,9 +723,10 @@ fn SlotAccess(comptime kind: SlotKind, comptime on_object: bool) type {
             var out: std.ArrayList(Value) = .empty;
             switch (kind) {
                 .filter => for ((if (on_object) o.filters else o.cls.?.filters).items) |f| try out.append(a, .{ .str = f }),
-                .variable => for ((if (on_object) o.vars else o.cls.?.vars).items) |v| try out.append(a, .{ .str = v }),
+                .variable => for ((if (st.defs.items[st.defs.items.len - 1].private) (if (on_object) o.pvars else o.cls.?.pvars) else (if (on_object) o.vars else o.cls.?.vars)).items) |v| try out.append(a, .{ .str = v }),
                 .mixin => for ((if (on_object) o.mixins else o.cls.?.mixins).items) |m| try out.append(a, try fullV(it, m)),
                 .superclass => for (o.cls.?.supers.items) |c| try out.append(a, try fullV(it, c)),
+                .readable, .writable => for (propList(o, kind == .writable, on_object).items) |n| try out.append(a, .{ .str = n }),
             }
             return value.newList(a, out.items);
         }
@@ -543,16 +736,95 @@ fn SlotAccess(comptime kind: SlotKind, comptime on_object: bool) type {
             const o = try target(it, st);
             const a = it.alloc();
             const items = try it.list(args[0]);
+            // A property slot keeps each name once (TIP 558).
+            if (kind == .readable or kind == .writable) {
+                const list = propList(o, kind == .writable, on_object);
+                list.clearRetainingCapacity();
+                for (items) |v| {
+                    const n = try it.str(v);
+                    for (list.items) |x| {
+                        if (eql(x, n)) break;
+                    } else try list.append(a, try a.dupe(u8, n));
+                }
+                return Value.empty;
+            }
             const words = try a.alloc(Value, items.len + 2);
             words[0] = .{ .str = @tagName(kind) };
             words[1] = .{ .str = "-set" };
             @memcpy(words[2..], items);
-            const from = st.defs.items[st.defs.items.len - 1].from;
-            try st.defs.append(a, .{ .obj = o, .on_object = on_object, .from = from });
+            const top = st.defs.items[st.defs.items.len - 1];
+            try st.defs.append(a, .{ .obj = o, .on_object = on_object, .from = top.from, .private = top.private });
             defer _ = st.defs.pop();
             return defineOne(it, st, @tagName(kind), words);
         }
     };
+}
+
+/// The list of the readable or the writable properties of `o` itself,
+/// or of the class `o`.
+fn propList(o: *Object, writable: bool, on_object: bool) *std.ArrayList([]const u8) {
+    if (on_object) return if (writable) &o.props_w else &o.props_r;
+    return if (writable) &o.cls.?.props_w else &o.cls.?.props_r;
+}
+
+/// Adds the properties of the class `c`, its mixins, and its
+/// superclasses to `out`, once each.
+fn classProps(a: std.mem.Allocator, c: *Object, writable: bool, out: *std.ArrayList([]const u8), depth: u32) Error!void {
+    const cls = c.cls orelse return;
+    if (depth > 64) return;
+    for (cls.mixins.items) |m| try classProps(a, m, writable, out, depth + 1);
+    try addProps(a, (if (writable) cls.props_w else cls.props_r).items, out);
+    for (cls.supers.items) |x| try classProps(a, x, writable, out, depth + 1);
+}
+
+fn addProps(a: std.mem.Allocator, items: []const []const u8, out: *std.ArrayList([]const u8)) Error!void {
+    for (items) |n| {
+        for (out.items) |x| {
+            if (eql(x, n)) break;
+        } else try out.append(a, n);
+    }
+}
+
+fn lessStr(_: void, x: []const u8, y: []const u8) bool {
+    return std.mem.order(u8, x, y) == .lt;
+}
+
+/// `info class properties` and `info object properties` (TIP 558): the
+/// sorted readable properties, or with `-writable` the writable ones.
+/// `-all` adds those of the classes and the mixins.
+fn infoProps(it: *Interp, o: *Object, on_object: bool, opts: []const Value) Error!Value {
+    const a = it.alloc();
+    var all = false;
+    var writable = false;
+    for (opts) |v| {
+        const w = try it.str(v);
+        const names = [_][]const u8{ "-all", "-readable", "-writable" };
+        var hit: ?usize = null;
+        for (names, 0..) |n, k| {
+            if (w.len > 0 and std.mem.startsWith(u8, n, w)) hit = if (hit == null) k else 99;
+        }
+        const k = hit orelse 99;
+        if (k == 99) return it.failWord("TCL LOOKUP INDEX option", w, "{s} option \"{s}\": must be -all, -readable, or -writable", .{ if (hit == null) "bad" else "ambiguous", w });
+        switch (k) {
+            0 => all = true,
+            1 => writable = false,
+            else => writable = true,
+        }
+    }
+    var out: std.ArrayList([]const u8) = .empty;
+    if (on_object) {
+        try addProps(a, (if (writable) o.props_w else o.props_r).items, &out);
+        if (all) {
+            for (o.mixins.items) |m| try classProps(a, m, writable, &out, 0);
+            try classProps(a, o.class, writable, &out, 0);
+        }
+    } else if (all) {
+        try classProps(a, o, writable, &out, 0);
+    } else {
+        try addProps(a, (if (writable) o.cls.?.props_w else o.cls.?.props_r).items, &out);
+    }
+    std.mem.sort([]const u8, out.items, {}, lessStr);
+    return strings(it, out.items);
 }
 
 fn command(it: *Interp, key: []const u8, f: interp.NativeFn, o: *Object) Error!void {
@@ -853,7 +1125,7 @@ fn classLinks(a: std.mem.Allocator, c: *Object, name: []const u8, out: *std.Arra
     if (depth > 64) return;
     if (part != 2) for (cls.mixins.items) |m| try classLinks(a, m, name, out, filter, depth + 1, 0);
     if (part != 1) if (cls.methods.get(name)) |m| {
-        if (m.kind != .none) try addLink(a, out, m, filter);
+        if (m.kind != .none and !m.private) try addLink(a, out, m, filter);
     };
     for (cls.supers.items) |s| try classLinks(a, s, name, out, filter, depth + 1, part);
 }
@@ -872,7 +1144,7 @@ fn methodLinks(a: std.mem.Allocator, o: *Object, name: []const u8, out: *std.Arr
     if (o.cls != null) try delegateLinks(a, o, name, out, filter, 0);
     try classLinks(a, o.class, name, out, filter, 0, 1);
     if (o.methods.get(name)) |m| {
-        if (m.kind != .none) try addLink(a, out, m, filter);
+        if (m.kind != .none and !m.private) try addLink(a, out, m, filter);
     }
     try classLinks(a, o.class, name, out, filter, 0, 2);
 }
@@ -928,22 +1200,22 @@ fn exportedClass(c: *Object, name: []const u8, depth: u32) ?bool {
     const cls = c.cls orelse return null;
     if (depth > 64) return null;
     for (cls.mixins.items) |m| if (exportedClass(m, name, depth + 1)) |b| return b;
-    if (cls.methods.get(name)) |m| {
+    if (cls.methods.get(name)) |m| if (!m.private) {
         if (m.exported) |b| return b;
         // A method has its own flag, as in Tcl: a name with a lower-case
         // first letter is public, also over a private method of a
         // superclass, such as `unknown` of oo::object.
         if (m.kind != .none) return byName(name);
-    }
+    };
     for (cls.supers.items) |s| if (exportedClass(s, name, depth + 1)) |b| return b;
     return null;
 }
 
 fn isPublic(o: *Object, name: []const u8) bool {
-    if (o.methods.get(name)) |m| {
+    if (o.methods.get(name)) |m| if (!m.private) {
         if (m.exported) |b| return b;
         if (m.kind != .none) return byName(name);
-    }
+    };
     for (o.mixins.items) |m| if (exportedClass(m, name, 0)) |b| return b;
     if (exportedClass(o.class, name, 0)) |b| return b;
     return byName(name);
@@ -960,7 +1232,7 @@ fn classNames(a: std.mem.Allocator, c: *Object, out: *std.StringArrayHashMapUnma
     if (depth > 64) return;
     for (cls.mixins.items) |m| try classNames(a, m, out, depth + 1);
     for (cls.methods.keys(), cls.methods.values()) |k, m| {
-        if (m.kind != .none) try out.put(a, k, {});
+        if (m.kind != .none and !m.private) try out.put(a, k, {});
     }
     for (cls.supers.items) |s| try classNames(a, s, out, depth + 1);
 }
@@ -971,7 +1243,7 @@ fn methodNames(it: *Interp, o: *Object, all: bool, private: bool) Error![]const 
     const a = it.alloc();
     var set: std.StringArrayHashMapUnmanaged(void) = .empty;
     for (o.methods.keys(), o.methods.values()) |k, m| {
-        if (m.kind != .none) try set.put(a, k, {});
+        if (m.kind != .none and !m.private) try set.put(a, k, {});
     }
     if (all) {
         for (o.mixins.items) |m| try classNames(a, m, &set, 0);
@@ -991,37 +1263,82 @@ fn methodNames(it: *Interp, o: *Object, all: bool, private: bool) Error![]const 
 
 // ---- Calls ----
 
-fn definerVars(m: *const Method) struct { []const []const u8, u32 } {
+fn definerVars(m: *const Method) struct { []const []const u8, u32, []const []const u8 } {
     const o = m.owner;
     // A method of a class uses the variables of the class. A method of
     // one object uses the variables of the object.
-    if (o.cls) |c| {
-        if (c.methods.get(m.name) == m or c.ctor == m or c.dtor == m) return .{ c.vars.items, c.var_stamp };
+    if (ofClass(m)) {
+        const c = o.cls.?;
+        return .{ c.vars.items, c.var_stamp, c.pvars.items };
     }
-    return .{ o.vars.items, o.var_stamp };
+    return .{ o.vars.items, o.var_stamp, o.pvars.items };
+}
+
+/// The method is a method, a constructor, or a destructor of its owner
+/// as a class, not of its owner as an object.
+fn ofClass(m: *const Method) bool {
+    const c = m.owner.cls orelse return false;
+    return c.methods.get(m.name) == m or c.ctor == m or c.dtor == m;
+}
+
+/// The name of the variable NAME of an object for the private variables
+/// of `owner`, a class or an object: `ID : NAME` (TIP 500).
+fn privateName(a: std.mem.Allocator, owner: *const Object, name: []const u8) Error![]const u8 {
+    return std.fmt.allocPrint(a, "{d} : {s}", .{ owner.id, name });
+}
+
+/// The private variables that the method that runs sees, and their
+/// owner: the variables of its class, or of its object.
+fn callerPrivate(it: *Interp, st: *State, o: *const Object) ?struct { *const Object, []const []const u8 } {
+    const c = current(it, st) orelse return null;
+    if (c.obj != o) return null;
+    const m = c.chain[c.at].m;
+    if (ofClass(m)) return .{ m.owner, m.owner.cls.?.pvars.items };
+    if (m.owner == o) return .{ m.owner, o.pvars.items };
+    return null;
+}
+
+/// The variable of the object that `my variable` and `my varname` reach
+/// for NAME: a private variable of the caller, or NAME.
+fn myVarName(it: *Interp, st: *State, o: *const Object, name: []const u8) Error![]const u8 {
+    if (callerPrivate(it, st, o)) |cp| {
+        const owner, const list = cp;
+        for (list) |v| if (eql(v, name)) return privateName(it.alloc(), owner, name);
+    }
+    return name;
 }
 
 fn procOf(it: *Interp, st: *State, m: *Method) Error!*interp.Proc {
     // Each change of a variable list or a method table changes the
     // epoch, so the proc of the same epoch is still valid.
     if (m.proc) |p| if (m.proc_epoch == st.epoch) return p;
-    const vars, const stamp = definerVars(m);
+    const vars, const stamp, const pvars = definerVars(m);
     if (m.proc) |p| if (m.stamp == stamp) {
         m.proc_epoch = st.epoch;
         return p;
     };
     const a = it.alloc();
     var body = m.body;
-    if (vars.len > 0) {
+    if (vars.len > 0 or pvars.len > 0) {
         // The declared variables link at the start of the body, on the
         // first line, so the line numbers of the body stay.
         var text: std.ArrayList(u8) = .empty;
-        try text.appendSlice(a, "::oo::Link");
-        for (vars) |v| {
-            try text.append(a, ' ');
-            try value.appendElement(a, &text, v, true);
+        if (vars.len > 0) {
+            try text.appendSlice(a, "::oo::Link");
+            for (vars) |v| {
+                try text.append(a, ' ');
+                try value.appendElement(a, &text, v, true);
+            }
+            try text.append(a, ';');
         }
-        try text.append(a, ';');
+        if (pvars.len > 0) {
+            try text.print(a, "::oo::LinkPrivate {d}", .{m.owner.id});
+            for (pvars) |v| {
+                try text.append(a, ' ');
+                try value.appendElement(a, &text, v, true);
+            }
+            try text.append(a, ';');
+        }
         try text.appendSlice(a, try it.str(m.body));
         body = .{ .str = text.items };
     }
@@ -1199,6 +1516,17 @@ fn rewriteTrace(it: *Interp, call: *const Call, m: *const Method) Error!void {
 fn invoke(it: *Interp, st: *State, o: *Object, argv: []const Value, skip: usize, public_only: bool) Error!Value {
     const a = it.alloc();
     const name = try it.str(argv[skip - 1]);
+    if (st.has_private) if (privateOf(it, st, o, name)) |pm| {
+        // A private method precedes the mixins, after the filters, and
+        // `next` goes on to the chain of the name (TIP 500).
+        var chain: std.ArrayList(Link) = .empty;
+        try chainOf(a, o, name, &chain);
+        var at: usize = 0;
+        while (at < chain.items.len and chain.items[at].filter) at += 1;
+        try chain.insert(a, at, .{ .m = pm });
+        var call: Call = .{ .obj = o, .chain = chain.items, .at = 0, .argv = argv, .skip = skip, .name = name };
+        return run(it, st, &call);
+    };
     // The chain depends on `filtering`, so a call from a filter does
     // not use the cache.
     if (!o.filtering) {
@@ -1232,6 +1560,36 @@ fn invoke(it: *Interp, st: *State, o: *Object, argv: []const Value, skip: usize,
     }
     var call: Call = .{ .obj = o, .chain = chain.items, .at = 0, .argv = argv, .skip = skip, .name = name };
     return run(it, st, &call);
+}
+
+/// The private method NAME that the method that runs can call on `o`: a
+/// private method of its class when `o` is an instance of that class, or
+/// a private method of its object when `o` is that object (TIP 500).
+fn privateOf(it: *Interp, st: *State, o: *Object, name: []const u8) ?*Method {
+    const c = current(it, st) orelse return null;
+    const m = c.chain[c.at].m;
+    if (ofClass(m)) {
+        if (!isA(o, m.owner)) return null;
+        const pm = m.owner.cls.?.methods.get(name) orelse return null;
+        return if (pm.private and pm.kind != .none) pm else null;
+    }
+    if (m.owner != o) return null;
+    const pm = o.methods.get(name) orelse return null;
+    return if (pm.private and pm.kind != .none) pm else null;
+}
+
+/// Adds the names of the private methods that the method that runs can
+/// call on `o`.
+fn privateNames(it: *Interp, st: *State, o: *Object, out: *std.ArrayList([]const u8)) Error!void {
+    const c = current(it, st) orelse return;
+    const m = c.chain[c.at].m;
+    const map = if (ofClass(m)) (if (isA(o, m.owner)) &m.owner.cls.?.methods else return) else if (m.owner == o) &o.methods else return;
+    for (map.keys(), map.values()) |k, pm| {
+        if (!pm.private or pm.kind == .none) continue;
+        for (out.items) |x| {
+            if (eql(x, k)) break;
+        } else try out.append(it.alloc(), k);
+    }
 }
 
 pub fn objCmd(it: *Interp, argv: []const Value, site: ?*Cmd) Error!Value {
@@ -1387,7 +1745,7 @@ fn callList(it: *Interp, o: *Object, chain: []const Link, name: []const u8, unkn
     for (chain) |l| {
         const m = l.m;
         const of_class = if (m.owner.cls) |cl| cl.methods.get(m.name) == m or cl.ctor == m or cl.dtor == m else false;
-        const kind: []const u8 = if (l.filter) "filter" else if (unknown) "unknown" else "method";
+        const kind: []const u8 = if (l.filter) "filter" else if (unknown) "unknown" else if (m.private) "private" else "method";
         _ = name;
         const where: Value = if (of_class) try fullV(it, m.owner) else .{ .str = "object" };
         const impl: []const u8 = switch (m.kind) {
@@ -1419,6 +1777,29 @@ fn cmdLink(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
     for (argv[1..]) |v| {
         const name = try it.str(v);
         const entry = try linkCell(it, owner, name);
+        it.linkVar(name, entry.settle()) catch |e| {
+            if (e == error.OutOfMemory) return e;
+        };
+    }
+    return Value.empty;
+}
+
+/// `::oo::LinkPrivate ID name ...`: links the private variables of a
+/// method to the variables `ID : name` of the object (TIP 500).
+fn cmdLinkPrivate(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
+    var owner: ?*Object = null;
+    if (it.oo != null) {
+        const stack = calls(it);
+        if (stack.len > 0) {
+            const o = stack[stack.len - 1].obj;
+            if (o.ns.ptr == it.ns.ptr and o.ns.len == it.ns.len) owner = o;
+        }
+    }
+    if (argv.len < 2) return Value.empty;
+    const id = try it.str(argv[1]);
+    for (argv[2..]) |v| {
+        const name = try it.str(v);
+        const entry = try linkCell(it, owner, try std.fmt.allocPrint(it.alloc(), "{s} : {s}", .{ id, name }));
         it.linkVar(name, entry.settle()) catch |e| {
             if (e == error.OutOfMemory) return e;
         };
@@ -1472,13 +1853,20 @@ fn mEval(it: *Interp, _: *State, call: *Call, args: []const Value) Error!Value {
     };
 }
 
-fn mUnknown(it: *Interp, _: *State, call: *Call, args: []const Value) Error!Value {
+fn mUnknown(it: *Interp, st: *State, call: *Call, args: []const Value) Error!Value {
     const a = it.alloc();
     const o = call.obj;
     if (args.len == 0) return it.failCode("TCL WRONGARGS", "wrong # args: should be \"{s} method ?arg ...?\"", .{try it.str(call.argv[0])});
     const name = try it.str(args[0]);
     const public = !eql(tail(try it.str(call.argv[0])), "my");
-    const names = try methodNames(it, o, true, !public);
+    var names = try methodNames(it, o, true, !public);
+    if (st.has_private) {
+        var more: std.ArrayList([]const u8) = .empty;
+        try more.appendSlice(a, names);
+        try privateNames(it, st, o, &more);
+        std.mem.sort([]const u8, more.items, {}, lessStr);
+        names = more.items;
+    }
     const code = try std.fmt.allocPrint(a, "TCL LOOKUP METHOD {s}", .{name});
     if (names.len == 0) return it.failCode(code, "object \"{s}\" has no visible methods", .{try full(it, o)});
     var out: std.ArrayList(u8) = .empty;
@@ -1497,22 +1885,22 @@ fn tail(name: []const u8) []const u8 {
     return ns_mod.tail(name);
 }
 
-fn mVariable(it: *Interp, _: *State, call: *Call, args: []const Value) Error!Value {
+fn mVariable(it: *Interp, st: *State, call: *Call, args: []const Value) Error!Value {
     const a = it.alloc();
     for (args) |v| {
         const name = try it.str(v);
         if (std.mem.indexOf(u8, name, "::") != null) return it.failCode("TCL LOOKUP UNKNOWN_VAR", "variable name \"{s}\" illegal: must not contain namespace separator", .{name});
         // The local name is an element: the error of TclPtrMakeUpvar.
         if (name.len > 0 and name[name.len - 1] == ')' and std.mem.indexOfScalar(u8, name, '(') != null) return it.failCode("TCL UPVAR LOCAL_ELEMENT", "can't define \"{s}\": name refers to an element in an array", .{name});
-        const target = try it.globalVar(try std.fmt.allocPrint(a, "{s}::{s}", .{ call.obj.ns, name }));
+        const target = try it.globalVar(try std.fmt.allocPrint(a, "{s}::{s}", .{ call.obj.ns, try myVarName(it, st, call.obj, name) }));
         try it.linkVar(name, target);
     }
     return Value.empty;
 }
 
-fn mVarname(it: *Interp, _: *State, call: *Call, args: []const Value) Error!Value {
+fn mVarname(it: *Interp, st: *State, call: *Call, args: []const Value) Error!Value {
     if (args.len != 1) return it.failCode("TCL WRONGARGS", "wrong # args: should be \"{s} varname varName\"", .{try it.str(call.argv[0])});
-    const name = try std.fmt.allocPrint(it.alloc(), "{s}::{s}", .{ call.obj.ns, try it.str(args[0]) });
+    const name = try std.fmt.allocPrint(it.alloc(), "{s}::{s}", .{ call.obj.ns, try myVarName(it, st, call.obj, try it.str(args[0])) });
     // The variable exists from here on, with no value, as in Tcl:
     // `namespace which -variable` finds it.
     const cell = try it.globalVar(name);
@@ -1771,7 +2159,26 @@ fn defineCmd(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
     if (st.defs.items[st.defs.items.len - 1].obj.dead) return it.failCode("TCL OO MONKEY_BUSINESS", "this command cannot be called when the object has been deleted", .{});
     if (eql(tail(word), "classmethod") and it.tcl9()) return classMethod(it, st, argv);
     if (eql(tail(word), "definitionnamespace") and it.tcl9()) return defineNamespace(it, st, argv);
+    if (eql(tail(word), "private") and it.tcl9()) return definePrivate(it, st, argv);
     return defineOne(it, st, tail(word), argv);
+}
+
+/// `private ?SCRIPT?` or `private WORD ?ARG ...?` (TIP 500): runs the
+/// script, or the definition word, in a private context, where `method`,
+/// `forward`, and `variable` make private definitions. With no words it
+/// gives 1 in a private context, else 0.
+fn definePrivate(it: *Interp, st: *State, argv: []const Value) Error!Value {
+    const a = it.alloc();
+    const def = st.defs.items[st.defs.items.len - 1];
+    if (argv.len == 1) return .{ .int = @intFromBool(def.private) };
+    var inner = def;
+    inner.private = true;
+    try st.defs.append(a, inner);
+    defer _ = st.defs.pop();
+    const space = defineSpace(it, def.obj, def.on_object);
+    const body: Value = if (argv.len == 2) argv[1] else try value.newList(a, argv[1..]);
+    const words = try a.dupe(Value, &.{ .{ .str = "namespace" }, .{ .str = "eval" }, .{ .str = space }, body });
+    return it.callWords(words);
 }
 
 /// `classmethod name ?args body?` (TIP 478). The body becomes a method of
@@ -1844,12 +2251,13 @@ fn slotCall(it: *Interp, st: *State, on_object: bool, word: []const u8, args: []
 }
 
 const define_subs = [_][]const u8{ "constructor", "deletemethod", "destructor", "export", "filter", "forward", "method", "mixin", "renamemethod", "self", "superclass", "unexport", "variable" };
+const define_subs_91 = [_][]const u8{ "constructor", "deletemethod", "destructor", "export", "filter", "forward", "method", "mixin", "private", "renamemethod", "self", "superclass", "unexport", "variable" };
 const objdefine_subs = [_][]const u8{ "class", "deletemethod", "export", "filter", "forward", "method", "mixin", "renamemethod", "unexport", "variable" };
-const objdefine_subs_91 = [_][]const u8{ "class", "deletemethod", "export", "filter", "forward", "method", "mixin", "renamemethod", "self", "unexport", "variable" };
+const objdefine_subs_91 = [_][]const u8{ "class", "deletemethod", "export", "filter", "forward", "method", "mixin", "private", "renamemethod", "self", "unexport", "variable" };
 
 /// The subcommands of `oo::define` or `oo::objdefine` for the mode.
 fn subsFor(it: *Interp, on_object: bool) []const []const u8 {
-    if (!on_object) return &define_subs;
+    if (!on_object) return if (it.tcl9()) &define_subs_91 else &define_subs;
     return if (it.tcl9()) &objdefine_subs_91 else &objdefine_subs;
 }
 
@@ -1887,6 +2295,7 @@ fn defineOne(it: *Interp, st: *State, sub_in: []const u8, argv: []const Value) E
     const args = argv[1..];
     if (!def.on_object and o.cls == null) return it.failCode("TCL OO MONKEY_BUSINESS", "attempt to misuse API", .{});
     const methods: *Methods = if (def.on_object) &o.methods else &o.cls.?.methods;
+    if (eql(s, "private")) return definePrivate(it, st, argv);
     if (eql(s, "method")) {
         const flags = it.tcl9();
         if (args.len != 3 and !(flags and args.len == 4)) {
@@ -1896,6 +2305,7 @@ fn defineOne(it: *Interp, st: *State, sub_in: []const u8, argv: []const Value) E
         const name = try it.str(args[0]);
         // TIP 500: an option after the name sets the export state.
         var exported: ?bool = null;
+        var private = def.private and args.len == 3;
         if (args.len == 4) {
             const f = try it.str(args[1]);
             const opts = [_][]const u8{ "-export", "-private", "-unexport" };
@@ -1904,12 +2314,13 @@ fn defineOne(it: *Interp, st: *State, sub_in: []const u8, argv: []const Value) E
                 if (f.len > 1 and std.mem.startsWith(u8, op, f)) hit = i;
             }
             const i = hit orelse return it.failCode("TCL LOOKUP INDEX export flag", "bad export flag \"{s}\": must be -export, -private, or -unexport", .{f});
-            exported = i == 0;
+            if (i == 1) private = true else exported = i == 0;
         }
         // The parameter list is checked now.
         _ = try cmds.makeProc(it, args[args.len - 2], args[args.len - 1]);
         const m = try a.create(Method);
-        m.* = .{ .name = try a.dupe(u8, name), .kind = .proc, .params = args[args.len - 2], .body = args[args.len - 1], .owner = o, .exported = exported };
+        m.* = .{ .name = try a.dupe(u8, name), .kind = .proc, .params = args[args.len - 2], .body = args[args.len - 1], .owner = o, .exported = exported, .private = private };
+        if (private) st.has_private = true;
         try methods.put(a, m.name, m);
         return Value.empty;
     }
@@ -1917,7 +2328,8 @@ fn defineOne(it: *Interp, st: *State, sub_in: []const u8, argv: []const Value) E
         if (args.len < 2) return it.failCode("TCL WRONGARGS", "wrong # args: should be \"{s} name cmdName ?arg ...?\"", .{try it.str(argv[0])});
         const name = try it.str(args[0]);
         const m = try a.create(Method);
-        m.* = .{ .name = try a.dupe(u8, name), .kind = .forward, .forward = try a.dupe(Value, args[1..]), .owner = o };
+        m.* = .{ .name = try a.dupe(u8, name), .kind = .forward, .forward = try a.dupe(Value, args[1..]), .owner = o, .private = def.private };
+        if (def.private) st.has_private = true;
         try methods.put(a, m.name, m);
         return Value.empty;
     }
@@ -1944,6 +2356,7 @@ fn defineOne(it: *Interp, st: *State, sub_in: []const u8, argv: []const Value) E
             const name = try it.str(v);
             if (methods.get(name)) |m| {
                 m.exported = eql(s, "export");
+                m.private = false;
             } else {
                 const m = try a.create(Method);
                 m.* = .{ .name = try a.dupe(u8, name), .owner = o, .exported = eql(s, "export") };
@@ -1978,7 +2391,9 @@ fn defineOne(it: *Interp, st: *State, sub_in: []const u8, argv: []const Value) E
     }
     if (eql(s, "variable") or eql(s, "filter")) {
         const is_var = eql(s, "variable");
-        const list: *std.ArrayList([]const u8) = if (is_var)
+        const list: *std.ArrayList([]const u8) = if (is_var and def.private)
+            (if (def.on_object) &o.pvars else &o.cls.?.pvars)
+        else if (is_var)
             (if (def.on_object) &o.vars else &o.cls.?.vars)
         else
             (if (def.on_object) &o.filters else &o.cls.?.filters);
@@ -2070,7 +2485,7 @@ fn defineOne(it: *Interp, st: *State, sub_in: []const u8, argv: []const Value) E
     if (eql(s, "self")) {
         // `self` with words defines on the class as an object.
         if (args.len == 0) return fullV(it, o);
-        try st.defs.append(a, .{ .obj = o, .on_object = true });
+        try st.defs.append(a, .{ .obj = o, .on_object = true, .private = def.private });
         defer _ = st.defs.pop();
         if (args.len == 1) {
             const words = try a.dupe(Value, &.{ .{ .str = "namespace" }, .{ .str = "eval" }, .{ .str = "::oo::objdefine" }, args[0] });
@@ -2233,23 +2648,104 @@ fn methodInfo(it: *Interp, map: *Methods, what: []const u8, name: []const u8, us
     return value.newList(a, m.?.forward);
 }
 
+/// The option of `info class variables` and `info object variables`:
+/// `-private` gives the private variables of TIP 500.
+const VarsOption = struct {
+    private: bool,
+    fn pick(self: VarsOption, plain: []const []const u8, private: []const []const u8) []const []const u8 {
+        return if (self.private) private else plain;
+    }
+};
+
+fn varsOption(it: *Interp, args: []const Value, use: []const u8) Error!VarsOption {
+    if (args.len < 2) return .{ .private = false };
+    // Tcl 8.6 has no option.
+    if (!it.tcl9()) return it.failCode("TCL WRONGARGS", "wrong # args: should be \"{s}\"", .{use[0..std.mem.indexOf(u8, use, " ?").?]});
+    if (args.len > 2) return it.failCode("TCL WRONGARGS", "wrong # args: should be \"{s}\"", .{use});
+    const w = try it.str(args[1]);
+    if (!eql(w, "-private")) return it.failCode("TCL OO BAD_ARG", "option \"{s}\" is not exactly \"-private\"", .{w});
+    return .{ .private = true };
+}
+
+/// `-scope SCOPE` of `info class methods` (TIP 500): the methods of the
+/// class or the object itself that are public, unexported, or private.
+fn scopeList(it: *Interp, map: *Methods, scope: []const u8) Error!Value {
+    const a = it.alloc();
+    const names = [_][]const u8{ "private", "public", "unexported" };
+    var hit: ?usize = null;
+    for (names, 0..) |n, i| {
+        if (scope.len > 0 and std.mem.startsWith(u8, n, scope)) hit = i;
+    }
+    const k = hit orelse return it.failWord("TCL LOOKUP INDEX scope", scope, "bad scope \"{s}\": must be private, public, or unexported", .{scope});
+    var out: std.ArrayList([]const u8) = .empty;
+    for (map.keys(), map.values()) |name, m| {
+        if (m.kind == .none) continue;
+        const want = if (m.private) k == 0 else if (m.exported orelse byName(name)) k == 1 else k == 2;
+        if (want) try out.append(a, name);
+    }
+    return strings(it, out.items);
+}
+
 fn methodList(it: *Interp, o: *Object, map: *Methods, class_side: bool, opts: []const Value) Error!Value {
     const a = it.alloc();
     var all = false;
     var private = false;
-    for (opts) |v| {
-        const w = try it.str(v);
-        if (eql(w, "-all")) {
-            all = true;
-        } else if (eql(w, "-private")) {
-            private = true;
-        } else return it.failCode("TCL LOOKUP INDEX option", "bad option \"{s}\": must be -all or -private", .{w});
+    var local = false;
+    var scope: ?[]const u8 = null;
+    var i: usize = 0;
+    while (i < opts.len) : (i += 1) {
+        const w = try it.str(opts[i]);
+        if (!it.tcl9()) {
+            if (eql(w, "-all")) {
+                all = true;
+            } else if (eql(w, "-private")) {
+                private = true;
+            } else return it.failCode("TCL LOOKUP INDEX option", "bad option \"{s}\": must be -all or -private", .{w});
+            continue;
+        }
+        const names = [_][]const u8{ "-all", "-localprivate", "-private", "-scope" };
+        var hit: ?usize = null;
+        var count: usize = 0;
+        for (names, 0..) |n, j| {
+            if (eql(n, w)) {
+                hit = j;
+                count = 1;
+                break;
+            }
+            if (w.len > 0 and std.mem.startsWith(u8, n, w)) {
+                hit = j;
+                count += 1;
+            }
+        }
+        if (count != 1) return it.failWord("TCL LOOKUP INDEX option", w, "{s} option \"{s}\": must be -all, -localprivate, -private, or -scope", .{ if (count == 0) "bad" else "ambiguous", w });
+        switch (hit.?) {
+            0 => all = true,
+            1 => local = true,
+            2 => private = true,
+            else => {
+                i += 1;
+                if (i >= opts.len) return it.failCode("TCL ARGUMENT MISSING", "missing option for -scope", .{});
+                scope = try it.str(opts[i]);
+            },
+        }
     }
+    if (scope) |sc| return scopeList(it, map, sc);
+    // `-localprivate` with no `-all` gives the private methods that the
+    // caller sees, and a script outside each method sees none.
+    if (local and !all) return Value.empty;
+    if (local) private = true;
     var set: std.StringArrayHashMapUnmanaged(void) = .empty;
     if (class_side) {
         if (all) try classNames(a, o, &set, 0) else for (map.keys(), map.values()) |k, m| {
-            if (m.kind != .none) try set.put(a, k, {});
+            if (m.kind != .none and !m.private) try set.put(a, k, {});
         }
+        // With -all the names are sorted, as in Tcl.
+        if (all) set.sort(struct {
+            keys: []const []const u8,
+            pub fn lessThan(c: @This(), x: usize, y: usize) bool {
+                return lessStr({}, c.keys[x], c.keys[y]);
+            }
+        }{ .keys = set.keys() });
         var out: std.ArrayList(Value) = .empty;
         for (set.keys()) |k| {
             const public = exportedClass(o, k, 0) orelse (k.len > 0 and std.ascii.isLower(k[0]));
@@ -2264,10 +2760,16 @@ pub fn infoObject(it: *Interp, argv: []const Value) Error!Value {
     const st = try state(it);
     const a = it.alloc();
     if (argv.len < 3) return it.wrongArgs("info object subcommand ?arg ...?");
-    const subs = [_][]const u8{ "call", "class", "definition", "filters", "forward", "isa", "methods", "methodtype", "mixins", "namespace", "variables", "vars" };
-    const s = try pick(it, try it.str(argv[2]), &subs);
+    const subs86 = [_][]const u8{ "call", "class", "definition", "filters", "forward", "isa", "methods", "methodtype", "mixins", "namespace", "variables", "vars" };
+    const subs91 = [_][]const u8{ "call", "class", "creationid", "definition", "filters", "forward", "isa", "methods", "methodtype", "mixins", "namespace", "properties", "variables", "vars" };
+    const s = try pick(it, try it.str(argv[2]), if (it.tcl9()) &subs91 else &subs86);
     const args = argv[3..];
-    if (args.len == 0) return it.failCode("TCL WRONGARGS", "wrong # args: should be \"info object {s} objName{s}\"", .{ s, if (eql(s, "call")) " methodName" else " ?arg ...?" });
+    if (args.len == 0) return it.failCode("TCL WRONGARGS", "wrong # args: should be \"info object {s} objName{s}\"", .{ s, if (eql(s, "call")) " methodName" else if (eql(s, "properties")) " ?options...?" else if (eql(s, "creationid")) "" else " ?arg ...?" });
+    if (eql(s, "properties")) return infoProps(it, try need(it, args[0]), true, args[1..]);
+    if (eql(s, "creationid")) {
+        if (args.len != 1) return it.wrongArgs("info object creationid objName");
+        return .{ .int = @intCast((try need(it, args[0])).id) };
+    }
     if (eql(s, "isa")) {
         if (args.len < 2) return it.wrongArgs("info object isa category objName ?arg ...?");
         const cats = [_][]const u8{ "class", "metaclass", "mixin", "object", "typeof" };
@@ -2301,7 +2803,7 @@ pub fn infoObject(it: *Interp, argv: []const Value) Error!Value {
     if (eql(s, "namespace")) return .{ .str = try std.fmt.allocPrint(a, "::{s}", .{o.ns}) };
     if (eql(s, "mixins")) return objNames(it, o.mixins.items);
     if (eql(s, "filters")) return strings(it, o.filters.items);
-    if (eql(s, "variables")) return strings(it, o.vars.items);
+    if (eql(s, "variables")) return strings(it, (try varsOption(it, args, "info object variables objName ?-private?")).pick(o.vars.items, o.pvars.items));
     if (eql(s, "methods")) return methodList(it, o, &o.methods, false, args[1..]);
     if (eql(s, "vars")) {
         const pat: []const u8 = if (args.len > 1) try it.str(args[1]) else "*";
@@ -2335,10 +2837,10 @@ pub fn infoClass(it: *Interp, argv: []const Value) Error!Value {
     const a = it.alloc();
     if (argv.len < 3) return it.wrongArgs("info class subcommand ?arg ...?");
     const subs86 = [_][]const u8{ "call", "constructor", "definition", "destructor", "filters", "forward", "instances", "methods", "methodtype", "mixins", "subclasses", "superclasses", "variables" };
-    const subs91 = [_][]const u8{ "call", "constructor", "definition", "definitionnamespace", "destructor", "filters", "forward", "instances", "methods", "methodtype", "mixins", "subclasses", "superclasses", "variables" };
+    const subs91 = [_][]const u8{ "call", "constructor", "definition", "definitionnamespace", "destructor", "filters", "forward", "instances", "methods", "methodtype", "mixins", "properties", "subclasses", "superclasses", "variables" };
     const subs: []const []const u8 = if (it.tcl9()) &subs91 else &subs86;
     // The words after the class name of each subcommand, for its usage.
-    const tails = [_][]const u8{ " methodName", "", " methodName", " ?kind?", "", "", " methodName", " ?pattern?", " ?-option value ...?", " methodName", "", " ?pattern?", "", "" };
+    const tails = [_][]const u8{ " methodName", "", " methodName", " ?kind?", "", "", " methodName", " ?pattern?", " ?-option value ...?", " methodName", "", " ?options...?", " ?pattern?", "", "" };
     const s = try pick(it, try it.str(argv[2]), subs);
     const args = argv[3..];
     const two = eql(s, "call") or eql(s, "definition") or eql(s, "methodtype") or eql(s, "forward");
@@ -2349,6 +2851,7 @@ pub fn infoClass(it: *Interp, argv: []const Value) Error!Value {
     const o = lookup(it, try it.str(args[0])) orelse return it.failCode(try std.fmt.allocPrint(a, "TCL LOOKUP OBJECT {s}", .{try it.str(args[0])}), "{s} does not refer to an object", .{try it.str(args[0])});
     const cls = o.cls orelse return it.failCode(try std.fmt.allocPrint(a, "TCL LOOKUP CLASS {s}", .{try it.str(args[0])}), "\"{s}\" is not a class", .{try it.str(args[0])});
     if (eql(s, "superclasses")) return objNames(it, cls.supers.items);
+    if (eql(s, "properties")) return infoProps(it, o, false, args[1..]);
     if (eql(s, "definitionnamespace")) {
         const inst = if (args.len == 2) try defKind(it, args[1]) else false;
         const space = (if (inst) cls.def_inst else cls.def_class) orelse return Value.empty;
@@ -2356,7 +2859,7 @@ pub fn infoClass(it: *Interp, argv: []const Value) Error!Value {
     }
     if (eql(s, "mixins")) return objNames(it, cls.mixins.items);
     if (eql(s, "filters")) return strings(it, cls.filters.items);
-    if (eql(s, "variables")) return strings(it, cls.vars.items);
+    if (eql(s, "variables")) return strings(it, (try varsOption(it, args, "info class variables className ?-private?")).pick(cls.vars.items, cls.pvars.items));
     if (eql(s, "subclasses") or eql(s, "instances")) {
         const list = if (eql(s, "instances")) cls.instances.items else cls.subs.items;
         var out: std.ArrayList(Value) = .empty;
@@ -2412,6 +2915,22 @@ pub fn register(it: *Interp) std.mem.Allocator.Error!void {
     try it.register("oo::objdefine", cmdDefine);
     try it.register("oo::copy", cmdCopy);
     for (slot_names) |n| try it.register(n[2..], rootCmd);
+    try applyVersion(it);
+}
+
+/// Adds the stubs of the classes of the prelude for Tcl 9.1, or removes
+/// them for Tcl 8.6, while no object exists. `setTclVersion` calls it.
+pub fn applyVersion(it: *Interp) std.mem.Allocator.Error!void {
+    if (it.oo != null or it.commands.get("oo::class") == null) return;
+    for (prelude_classes) |n| {
+        const have = it.commands.get(n);
+        if (it.tcl9()) {
+            if (have == null) try it.register(n, rootCmd);
+        } else if (have) |h| if (h.impl == .native and h.impl.native == rootCmd) {
+            _ = it.commands.remove(n);
+            it.epoch += 1;
+        };
+    }
 }
 
 const slot_names = [_][]const u8{ "::oo::Slot", "::oo::define::filter", "::oo::define::mixin", "::oo::define::superclass", "::oo::define::variable", "::oo::objdefine::filter", "::oo::objdefine::mixin", "::oo::objdefine::variable" };
@@ -2450,4 +2969,81 @@ test "oo 9.1: classmethod, slots, singleton, abstract, method flags" {
         \\oo::objdefine o {method m -unexport {} {return ok}}
         \\list [oo::objdefine o self] [catch {o m}]
     ));
+}
+
+test "oo 9.1: oo::configurable, properties, and the classes of the prelude as the first use (TIP 558)" {
+    const tcl = @import("ztcl.zig");
+    const ev = @import("testkit.zig").eval;
+    {
+        var it: tcl.Interp = undefined;
+        try it.init(std.testing.allocator);
+        defer it.deinit();
+        try it.setTclVersion(.v9_1);
+        try std.testing.expectEqualStrings("::S", try ev(&it, "oo::singleton create S"));
+    }
+    var it: tcl.Interp = undefined;
+    try it.init(std.testing.allocator);
+    defer it.deinit();
+    try it.setTclVersion(.v9_1);
+    try std.testing.expectEqualStrings("-area 0 -x 3 -y 4", try ev(&it,
+        \\oo::configurable create Point {
+        \\    property x y
+        \\    property area -kind readable -get {return 0}
+        \\}
+        \\set p [Point new]
+        \\$p configure -x 3 -y 4
+        \\$p configure
+    ));
+    try std.testing.expectEqualStrings("3 {-area -x -y} {-x -y}", try ev(&it, "list [$p configure -x] [info class properties Point] [info class properties Point -writable]"));
+    try std.testing.expectEqualStrings("1 {property \"-area\" is read only} {TCL LOOKUP INDEX property -area}", try ev(&it, "list [catch {$p configure -area 1} m o] $m [dict get $o -errorcode]"));
+    try std.testing.expectEqualStrings("-q 5", try ev(&it, "oo::objdefine $p property q; $p configure -q 5; list [info object properties $p] [$p configure -q]"));
+    try std.testing.expectEqualStrings("1 {bad property name \"a::b\": must not contain namespace separators}", try ev(&it, "list [catch {oo::define Point property a::b} m] $m"));
+    var it8: tcl.Interp = undefined;
+    try it8.init(std.testing.allocator);
+    defer it8.deinit();
+    try it8.setTclVersion(.v8_6);
+    try std.testing.expectEqualStrings("", try ev(&it8, "oo::class create K; info commands oo::configurable"));
+}
+
+test "oo 9.1: private methods and variables (TIP 500)" {
+    const tcl = @import("ztcl.zig");
+    const ev = @import("testkit.zig").eval;
+    var it: tcl.Interp = undefined;
+    try it.init(std.testing.allocator);
+    defer it.deinit();
+    try it.setTclVersion(.v9_1);
+    try std.testing.expectEqualStrings("7 1 {unknown method \"step\": must be act, destroy or x}", try ev(&it,
+        \\oo::class create A {
+        \\    variable x
+        \\    constructor {} {set x 1}
+        \\    method act {} {my step; my step; my step; return}
+        \\    private {method step {} {incr x 2}}
+        \\    method x {} {return $x}
+        \\}
+        \\A create obj
+        \\obj act
+        \\list [obj x] [catch {obj step} msg] $msg
+    ));
+    try std.testing.expectEqualStrings("0 1", try ev(&it,
+        \\oo::class create C {
+        \\    variable x
+        \\    constructor {v} {set x $v}
+        \\    private method x {} {return $x}
+        \\    method equal {other} {expr {$x == [$other x]}}
+        \\}
+        \\list [[C new 1] equal [C new 2]] [[C new 3] equal [C new 3]]
+    ));
+    try std.testing.expectEqualStrings("{} {} foo foo {} {}", try ev(&it,
+        \\oo::class create D {private method foo {} {}}
+        \\set r [lmap s {public unexported private} {info class methods D -scope $s}]
+        \\oo::define D export foo
+        \\lappend r {*}[lmap s {public unexported private} {info class methods D -scope $s}]
+    ));
+    try std.testing.expectEqualStrings("1 2 {{A : x} x}", try ev(&it,
+        \\oo::class create P1 {private variable x; constructor {} {set x 1}; method get1 {} {return $x}}
+        \\oo::class create P2 {superclass P1; variable x; constructor {} {set x 2; next}; method get2 {} {return $x}}
+        \\set o [P2 new]
+        \\list [$o get1] [$o get2] [lsort [string map [list [info object creationid P1] A] [info object vars $o]]]
+    ));
+    try std.testing.expectEqualStrings("x", try ev(&it, "info class variables P1 -private"));
 }
