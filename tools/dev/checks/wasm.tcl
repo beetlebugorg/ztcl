@@ -37,6 +37,8 @@ foreach {name limit about command} {
         {zig-out/bin/ztcl --allow file,channels,exec,socket,package,clock,event --tclsh tests/web/wasm-shell.tcl zig-out/lib/ztcl-shell.wasm}
     wasm-typeset 3600 "The typesetter in wasm makes the PDFs of the native runner."
         {zig-out/bin/ztcl --allow file,channels,exec,socket,package,clock,event --tclsh tests/web/wasm-typeset.tcl zig-out/lib/ztcl.wasm zig-out/lib/ztcl-shell.wasm}
+    wasm-screen 600 "ztcl::screen capture -command in the host library, with a fake getDisplayMedia."
+        {node tests/web/wasm-screen.mjs zig-out/lib/ztcl-host.wasm}
     web-api 3600 "The commands web:: of the host library with a fake navigator.serial."
         {node tests/web/web-api.mjs zig-out/lib/ztcl.wasm zig-out/lib/ztcl-host.wasm}
     web-groups 3600 "The Tcl wrappers of the groups of web:: and the demo scripts, with fake device APIs."

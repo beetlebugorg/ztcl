@@ -34,6 +34,7 @@ const sys = @import("../sys.zig");
 const png = @import("png.zig");
 const x11 = @import("x11.zig");
 const win = @import("win.zig");
+const job = @import("async.zig");
 const Interp = interp.Interp;
 const Value = value.Value;
 const Error = interp.Error;
@@ -45,7 +46,7 @@ const lin = @import("../linux.zig");
 pub const default_timeout = 5000;
 pub const interactive_timeout = 60000;
 
-const capture_usage = "ztcl::screen capture ?-interactive? ?-display ID? ?-window ID? ?-region {{x y w h}}? ?-timeout MS? ?-file PATH | -data?";
+const capture_usage = "ztcl::screen capture ?-interactive? ?-display ID? ?-window ID? ?-region {{x y w h}}? ?-timeout MS? ?-file PATH | -data? ?-command SCRIPT?";
 const displays_usage = "ztcl::screen displays ?-timeout MS?";
 
 /// The count of the files that `capture` made, for their names.
@@ -71,6 +72,7 @@ pub const Options = struct {
     timeout: ?u32 = null,
     file: ?[]const u8 = null,
     data: bool = false,
+    command: ?[]const u8 = null,
 };
 
 fn timeoutOf(it: *Interp, v: Value) Error!u32 {
@@ -93,8 +95,8 @@ pub fn parse(it: *Interp, args: []const Value) Error!Options {
             continue;
         }
         const takes = std.mem.eql(u8, w, "-display") or std.mem.eql(u8, w, "-window") or std.mem.eql(u8, w, "-region") or
-            std.mem.eql(u8, w, "-timeout") or std.mem.eql(u8, w, "-file");
-        if (!takes) return it.failCode("TCL LOOKUP INDEX option", "bad option \"{s}\": must be -data, -display, -file, -interactive, -region, -timeout, or -window", .{w});
+            std.mem.eql(u8, w, "-timeout") or std.mem.eql(u8, w, "-file") or std.mem.eql(u8, w, "-command");
+        if (!takes) return it.failCode("TCL LOOKUP INDEX option", "bad option \"{s}\": must be -command, -data, -display, -file, -interactive, -region, -timeout, or -window", .{w});
         if (i + 1 >= args.len) return it.wrongArgs(capture_usage);
         i += 1;
         const v = args[i];
@@ -114,6 +116,8 @@ pub fn parse(it: *Interp, args: []const Value) Error!Options {
             o.region = r;
         } else if (std.mem.eql(u8, w, "-timeout")) {
             o.timeout = try timeoutOf(it, v);
+        } else if (std.mem.eql(u8, w, "-command")) {
+            o.command = try it.str(v);
         } else {
             o.file = try it.str(v);
         }
@@ -136,6 +140,59 @@ fn unsupported(it: *Interp, comptime what: []const u8) Error {
 fn capture(it: *Interp, args: []const Value) Error!Value {
     const o = try parse(it, args);
     const timeout: u32 = o.timeout orelse if (o.interactive) interactive_timeout else default_timeout;
+    const out: job.Output = .{ .region = o.region, .data = o.data, .file = o.file };
+    // A host with a screenshot of its own: the web, iOS, and Android.
+    if (it.device_host) |h| if (h.screenshot != null) {
+        const script = o.command orelse return unsupported(it, "a screenshot on this platform waits for the user: it needs -command");
+        var req: HostStart = .{ .host = h, .req = .{ .interactive = o.interactive, .display = o.display orelse "", .window = if (o.window) |w| w else null, .timeout_ms = timeout } };
+        try job.begin(it, script, timeout, out, finishPng, hostStart, &req);
+        return Value.empty;
+    };
+    if (o.command) |script| {
+        // Linux and Windows: the picture now, the script later.
+        var now = o;
+        now.data = true;
+        now.file = null;
+        now.command = null;
+        const v = captureNow(it, now, timeout) catch |e| {
+            if (e != error.TclError) return e;
+            try job.failNow(it, script, try it.str(it.error_code), try it.str(it.result));
+            return Value.empty;
+        };
+        try job.ready(it, script, v.bytes.data, .{ .data = o.data, .file = o.file }, finishPng);
+        return Value.empty;
+    }
+    return captureNow(it, o, timeout);
+}
+
+const HostStart = struct { host: @import("../device.zig").Host, req: job.Request };
+
+fn hostStart(j: *job.Job, ctx: ?*anyopaque) bool {
+    const s: *HostStart = @ptrCast(@alignCast(ctx.?));
+    return s.host.screenshot.?(s.host.ctx, j, s.req);
+}
+
+/// The result of the PNG of a job: cropped to `-region`, as bytes, as
+/// `-file`, or as a file of the temp folder. The wasm build has no temp
+/// folder: its result is the bytes.
+fn finishPng(it: *Interp, bytes: []const u8, out: job.Output) Error!Value {
+    const a = it.alloc();
+    var data = bytes;
+    if (out.region) |r| {
+        const img = png.decode(a, data) catch return fail(it, "UNSUPPORTED", "cannot read the PNG of the host", .{});
+        const part = (try png.crop(a, img, r[0], r[1], r[2], r[3])) orelse
+            return it.fail("the region {d} {d} {d} {d} is outside the picture of {d} by {d}", .{ r[0], r[1], r[2], r[3], img.width, img.height });
+        data = try png.encode(a, part.width, part.height, part.rgba);
+    }
+    if (out.file) |path| {
+        try writeRooted(it, path, data);
+        return .{ .str = try a.dupe(u8, path) };
+    }
+    if (out.data or builtin.cpu.arch.isWasm()) return value.newBytes(a, data);
+    return .{ .str = try writeTemp(it, data) };
+}
+
+fn captureNow(it: *Interp, o: Options, timeout: u32) Error!Value {
     if (comptime on_windows) return finish(it, o, try winCapture(it, o));
     if (comptime !on_linux) return unsupported(it, "ztcl::screen capture has no backend on this platform yet");
     const a = it.alloc();

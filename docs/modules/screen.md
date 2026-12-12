@@ -26,7 +26,7 @@ The command is not a package: it exists when the embedder turns on the capabilit
 | Linux, X11 | GetImage of the X11 protocol on the socket of `$DISPLAY`, and the monitors of RandR 1.5, with no library | None | Done |
 | Windows | GDI: `BitBlt` of the desktop or of a display, and `PrintWindow` of a window, with the monitors of `EnumDisplayMonitors` | None | Done, with no `-interactive` |
 | Windows, `-interactive` | Windows.Graphics.Capture and its picker | The picker of Windows | Planned |
-| Web | `getDisplayMedia`, one frame | The picker of the browser | Planned |
+| Web | `getDisplayMedia`, one frame, with `-command`, in `ztcl-host.wasm` with `allow: ["screen"]` | The picker of the browser | Done |
 | macOS | ScreenCaptureKit, with `CGWindowListCreateImage` as the fallback | Screen Recording in System Settings | Planned |
 | Android | MediaProjection | The dialog of MediaProjection | Planned |
 | iOS | Only the screen of the app itself: iOS has no capture of the system | None | Planned |
@@ -36,6 +36,21 @@ A platform with no backend gives the error `ZTCL SCREEN UNSUPPORTED`.
 On Windows, `-window` takes the HWND of a window as a count, `-display` the name of a display such as `\\.\DISPLAY1`, and each size is in pixels of the device: the thread is DPI aware during the call. `displays` gives the `scale` of each display from its DPI.
 
 On Linux, `capture` uses the portal on Wayland (`$WAYLAND_DISPLAY`), with `-interactive`, and when `$DISPLAY` is not set. Otherwise it speaks X11. A desktop with no portal falls back to X11. The portal takes the whole desktop, so `-display` and `-window` need X11; on Wayland, a window of Xwayland is the only kind of window that X11 sees. `displays` reads RandR of `$DISPLAY`, which Xwayland also gives.
+
+## A result later
+
+On the web, iOS, and Android a picture waits for the user, so `capture` needs `-command SCRIPT` there. The command gives at once, and the event loop runs SCRIPT with one more word: `result VALUE`, or `error MESSAGE code CODE`.
+
+```tcl
+ztcl::screen capture -data -command {apply {{r} {
+    if {[dict exists $r error]} {puts "no picture: [dict get $r error]"; return}
+    set f [open shot.png wb]
+    puts -nonewline $f [dict get $r result]
+    close $f
+}}}
+```
+
+`-command` works on Linux and Windows too: the picture comes first, and the script runs in the event loop. It needs the capability `event`. A host of its own gives the picture through the entry `screenshot` of `Interp.device_host` (`src/device.zig`): it ends the job once, from any thread, with `done` and the bytes of a PNG, or with `failed` and a code. ztk fills it on iOS and Android; `ztcl-host.wasm` fills it for the page, which runs `getDisplayMedia` and draws one frame on a canvas. A page gives its own picture with the option `screen` of `Interp.create`, a function that gives the bytes of a PNG. On the web there is no temp folder: with no `-file` the result is the bytes.
 
 ## Errors
 
