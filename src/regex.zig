@@ -9,7 +9,12 @@
 //! is non-greedy). Its time is the program size times the text length.
 //! A second pass then splits the known span over the tree to find the
 //! capture groups. Each part of a concatenation takes the longest (or
-//! shortest) length that leaves a match for the rest. A pattern with a
+//! shortest) length that leaves a match for the rest. When the part can
+//! end at many positions, a simulation of its own program from the start
+//! of the span gives the ends where it matches, and a simulation of the
+//! program of the rest, reversed, from the end of the span gives the
+//! starts where the rest matches. The split is the last (or the first)
+//! position in both, so it takes two passes over the span. A pattern with a
 //! back reference has no simulation and searches with the second pass
 //! alone. The compute limit bounds each pass.
 //!
@@ -273,7 +278,80 @@ pub const Regex = struct {
     /// ticks, so a search counts the same ticks with a new DFA and with
     /// a kept one.
     states: ?*Dfa = null,
+    /// The programs of the parts of a concatenation, for its split
+    /// (`Matcher.splitEnd`): null for a part with a lookahead or a back
+    /// reference.
+    parts: std.AutoHashMapUnmanaged(PartKey, ?[]const Inst) = .empty,
 };
+
+/// A list of nodes of a concatenation, and the direction of its program.
+const PartKey = struct { items: usize, len: usize, rev: bool };
+
+/// The program of a list of nodes, ended by `match`: forward, or with
+/// each concatenation in reverse order for a run from the end of a span
+/// toward its start. Null when a node has a lookahead or a back
+/// reference.
+fn partProg(a: std.mem.Allocator, items: []const *Node, rev: bool) std.mem.Allocator.Error!?[]const Inst {
+    var list: std.ArrayList(Inst) = .empty;
+    var k: usize = 0;
+    while (k < items.len) : (k += 1) {
+        const x = if (rev) items[items.len - 1 - k] else items[k];
+        if (!try emitPart(a, &list, x, rev)) return null;
+    }
+    try list.append(a, .match);
+    return list.items;
+}
+
+fn emitPart(a: std.mem.Allocator, list: *std.ArrayList(Inst), n: *const Node, rev: bool) std.mem.Allocator.Error!bool {
+    if (list.items.len >= max_prog) return false;
+    switch (n.kind) {
+        .look, .backref => return false,
+        .empty => {},
+        .char => |c| try list.append(a, .{ .char = c }),
+        .set => |x| try list.append(a, .{ .set = x }),
+        .assert => |x| try list.append(a, .{ .assert = x }),
+        .group => |g| return emitPart(a, list, g.sub, rev),
+        .cat => |items| {
+            var k: usize = 0;
+            while (k < items.len) : (k += 1) {
+                if (!try emitPart(a, list, if (rev) items[items.len - 1 - k] else items[k], rev)) return false;
+            }
+        },
+        .alt => |alts| {
+            var jumps: std.ArrayList(u32) = .empty;
+            for (alts, 0..) |x, i| {
+                if (i + 1 < alts.len) {
+                    const sp: u32 = @intCast(list.items.len);
+                    try list.append(a, .{ .split = .{ .first = 0, .second = 0 } });
+                    if (!try emitPart(a, list, x, rev)) return false;
+                    try jumps.append(a, @intCast(list.items.len));
+                    try list.append(a, .{ .jmp = 0 });
+                    list.items[sp].split = .{ .first = sp + 1, .second = @intCast(list.items.len) };
+                } else if (!try emitPart(a, list, x, rev)) return false;
+            }
+            for (jumps.items) |j| list.items[j].jmp = @intCast(list.items.len);
+        },
+        .repeat => |r| {
+            for (0..r.min) |_| if (!try emitPart(a, list, r.sub, rev)) return false;
+            if (r.max == inf) {
+                const sp: u32 = @intCast(list.items.len);
+                try list.append(a, .{ .split = .{ .first = 0, .second = 0 } });
+                if (!try emitPart(a, list, r.sub, rev)) return false;
+                try list.append(a, .{ .jmp = sp });
+                list.items[sp].split = .{ .first = sp + 1, .second = @intCast(list.items.len) };
+            } else {
+                var splits: std.ArrayList(u32) = .empty;
+                for (r.min..r.max) |_| {
+                    try splits.append(a, @intCast(list.items.len));
+                    try list.append(a, .{ .split = .{ .first = 0, .second = 0 } });
+                    if (!try emitPart(a, list, r.sub, rev)) return false;
+                }
+                for (splits.items) |sp| list.items[sp].split = .{ .first = sp + 1, .second = @intCast(list.items.len) };
+            }
+        },
+    }
+    return true;
+}
 
 /// True when no instruction of the program depends on the position,
 /// other than the asserts of the start and the end of the text. After
@@ -1482,6 +1560,14 @@ pub const Matcher = struct {
     mark: []u32,
     gen: u32 = 0,
     work: std.ArrayList(u32) = .empty,
+    /// The scratch of `reach`: two thread lists, the marks of a step,
+    /// and the positions of the two parts of a split.
+    p_cur: std.ArrayList(u32) = .empty,
+    p_nxt: std.ArrayList(u32) = .empty,
+    p_mark: std.ArrayList(u32) = .empty,
+    p_gen: u32 = 0,
+    p_ends: std.ArrayList(bool) = .empty,
+    p_starts: std.ArrayList(bool) = .empty,
     steps: u32 = 0,
     run_node: u32 = inf,
     run_lo: usize = 0,
@@ -2069,6 +2155,20 @@ pub const Matcher = struct {
         if (h.max_len != inf) last = @min(last, lo + h.max_len);
         if (first > last) return false;
         const lazy = h.pref == .lazy;
+        // With many ends to try, the ends where the first part can stop
+        // and the starts where the rest can start give the split at
+        // once: the last (or the first) position in both. Each is one
+        // pass over the span, so the time does not grow with each end
+        // that fails (#2343).
+        if (last - first >= split_min) {
+            if (try m.splitEnd(items, lo, hi, first, last, lazy)) |found| {
+                const e = found orelse return false;
+                if (try m.dissect(h, lo, e)) {
+                    if (try m.catFrom(items[1..], e, hi)) return true;
+                }
+                m.clearCaps(h);
+            }
+        }
         var e: usize = if (lazy) first else last;
         while (true) {
             if (try m.dissect(h, lo, e)) {
@@ -2083,6 +2183,129 @@ pub const Matcher = struct {
                 e -= 1;
             }
         }
+    }
+
+    /// The least count of ends of a part where `catFrom` finds the
+    /// split with `splitEnd`.
+    const split_min = 8;
+
+    /// The split of a concatenation: the last end in `first..last` (the
+    /// first, when `lazy`) where `items[0]` matches from `lo` and the
+    /// other items match up to `hi`, or null when no end fits. The
+    /// outer null is for a part with no program: then `catFrom` tries
+    /// each end.
+    fn splitEnd(m: *Matcher, items: []const *Node, lo: usize, hi: usize, first: usize, last: usize, lazy: bool) Error!??usize {
+        const head = (try m.partOf(items[0..1], false)) orelse return null;
+        const rest = (try m.partOf(items[1..], true)) orelse return null;
+        const a = m.it.alloc();
+        const w = hi - lo + 1;
+        try m.p_ends.resize(a, w);
+        try m.p_starts.resize(a, w);
+        try m.reach(head, lo, hi, false, m.p_ends.items);
+        try m.reach(rest, lo, hi, true, m.p_starts.items);
+        var e: usize = if (lazy) first else last;
+        while (true) {
+            if (m.p_ends.items[e - lo] and m.p_starts.items[e - lo]) return @as(?usize, e);
+            if (lazy) {
+                if (e == last) break;
+                e += 1;
+            } else {
+                if (e == first) break;
+                e -= 1;
+            }
+        }
+        return @as(?usize, null);
+    }
+
+    /// The program of a part, made on its first use.
+    fn partOf(m: *Matcher, items: []const *Node, rev: bool) Error!?[]const Inst {
+        const a = m.it.alloc();
+        const key: PartKey = .{ .items = @intFromPtr(items.ptr), .len = items.len, .rev = rev };
+        const g = try m.re.parts.getOrPut(a, key);
+        if (!g.found_existing) g.value_ptr.* = try partProg(a, items, rev);
+        return g.value_ptr.*;
+    }
+
+    /// Sets `out[e - lo]` for each position `e` of `lo..hi` where the
+    /// program matches the text from `lo` to `e`, or with a reversed
+    /// program, from `e` to `hi`. A Thompson simulation: its time is the
+    /// program size times the span.
+    fn reach(m: *Matcher, prog: []const Inst, lo: usize, hi: usize, rev: bool, out: []bool) Error!void {
+        @memset(out, false);
+        const a = m.it.alloc();
+        if (m.p_mark.items.len < prog.len) {
+            const old = m.p_mark.items.len;
+            try m.p_mark.resize(a, prog.len);
+            @memset(m.p_mark.items[old..], 0);
+        }
+        try m.p_cur.resize(a, prog.len);
+        try m.p_nxt.resize(a, prog.len);
+        var cur = m.p_cur.items;
+        var nxt = m.p_nxt.items;
+        var pos = if (rev) hi else lo;
+        m.partGen();
+        var ncur: usize = 0;
+        if (try m.closure(prog, 0, pos, cur, &ncur)) out[pos - lo] = true;
+        while (ncur > 0) {
+            if (if (rev) pos == lo else pos == hi) break;
+            const c = m.ch(if (rev) pos - 1 else pos);
+            const np = if (rev) pos - 1 else pos + 1;
+            m.partGen();
+            var nn: usize = 0;
+            var hit = false;
+            for (cur[0..ncur]) |pc| {
+                try m.tick();
+                const ok = switch (prog[pc]) {
+                    .char => |x| x == c,
+                    .set => |x| x.has(c),
+                    else => false,
+                };
+                if (ok and try m.closure(prog, pc + 1, np, nxt, &nn)) hit = true;
+            }
+            if (hit) out[np - lo] = true;
+            const tmp = cur;
+            cur = nxt;
+            nxt = tmp;
+            ncur = nn;
+            pos = np;
+        }
+    }
+
+    fn partGen(m: *Matcher) void {
+        m.p_gen +%= 1;
+        if (m.p_gen == 0) {
+            @memset(m.p_mark.items, 0);
+            m.p_gen = 1;
+        }
+    }
+
+    /// Adds the state `pc0` and the states it reaches with no input at
+    /// `pos` to `list`. Gives true when `match` is reached.
+    fn closure(m: *Matcher, prog: []const Inst, pc0: u32, pos: usize, list: []u32, count: *usize) Error!bool {
+        var matched = false;
+        const a = m.it.alloc();
+        m.work.clearRetainingCapacity();
+        try m.work.append(a, pc0);
+        while (m.work.pop()) |pc| {
+            if (m.p_mark.items[pc] == m.p_gen) continue;
+            m.p_mark.items[pc] = m.p_gen;
+            try m.tick();
+            switch (prog[pc]) {
+                .jmp => |t| try m.work.append(a, t),
+                .split => |sp| {
+                    try m.work.append(a, sp.second);
+                    try m.work.append(a, sp.first);
+                },
+                .assert => |x| if (m.assertOk(x, pos)) try m.work.append(a, pc + 1),
+                .look => unreachable,
+                .match => matched = true,
+                else => {
+                    list[count.*] = pc;
+                    count.* += 1;
+                },
+            }
+        }
+        return matched;
     }
 
     fn repeat(m: *Matcher, n: *const Node, sub: *const Node, min: u32, max: u32, greedy: bool, lo: usize, hi: usize) Error!bool {
@@ -2522,4 +2745,21 @@ test "regexp: an anchored pattern tries only the start position (ztcl#1912)" {
         \\list [regexp -indices -start 2 {\A[ ]+} $s m] $m [regexp -start 1 {\A[ ]+} $s] [regexp {^a|^b} b] [regexp -inline -all {\A.} abc] [regsub -all {^.} abc X]
     );
     try std.testing.expectEqualStrings("1 {2 3} 0 1 {a b c} Xbc", try it.str(v));
+}
+
+test "regexp: the captures after a starred group take linear time (ztcl#2343)" {
+    // The split of a concatenation does not try each end of the starred
+    // group, so 4 times the text costs about 4 times the units.
+    const small = try unitsOf("regexp {git\\s+(\\S+\\s+)*push\\y(.*)} \"git push -u origin fix-1 # [string repeat x 1000]\" - a b");
+    const large = try unitsOf("regexp {git\\s+(\\S+\\s+)*push\\y(.*)} \"git push -u origin fix-1 # [string repeat x 4000]\" - a b");
+    try std.testing.expect(large <= 5 * small);
+    // The results are those of tclsh 8.6.
+    var it: Interp = undefined;
+    try it.init(std.testing.allocator);
+    defer it.deinit();
+    const v = try it.eval(
+        \\set cmd "git push -u origin fix-1 # [string repeat x 4000]"
+        \\list [regexp -indices {git\s+(\S+\s+)*push\y(.*)} $cmd m a b] $m $a [lindex $b 0] [regexp -inline -indices {git\s+(\S+\s+)*push\y(.*)} "git x  -u  origin push fix"] [regexp -inline {(a+?)(a*)(b+|ab)} xaaabx]
+    );
+    try std.testing.expectEqualStrings("1 {0 4026} {-1 -1} 8 {{0 25} {11 17} {22 25}} {aaab a aa b}", try it.str(v));
 }
