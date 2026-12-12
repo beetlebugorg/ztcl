@@ -526,6 +526,33 @@ class Example {
 }
 
 const examples = [...document.querySelectorAll("figure.live-demo")].map((f) => new Example(f));
+// A page with more than one example: the editor and the buttons of each
+// one say which example they belong to, such as "Run, example 2: Tables",
+// so a screen reader tells them apart. The name comes from the nearest
+// heading before the example.
+if (examples.length > 1) {
+  const headingBefore = (el) => {
+    for (let e = el; e && e !== document.body; e = e.parentElement) {
+      for (let s = e.previousElementSibling; s; s = s.previousElementSibling) {
+        const h = /^H[1-6]$/.test(s.tagName) ? s : [...(s.querySelectorAll?.("h1, h2, h3, h4, h5, h6") ?? [])].pop();
+        if (h) {
+          const c = h.cloneNode(true);
+          for (const a of c.querySelectorAll("a[href^='#']")) if (a.textContent.trim().length <= 1) a.remove();
+          return c.textContent.replace(/\s+/g, " ").trim();
+        }
+      }
+    }
+    return "";
+  };
+  examples.forEach((x, i) => {
+    const h = headingBefore(x.fig);
+    const which = `example ${i + 1}${h ? `: ${h}` : ""}`;
+    x.ta.setAttribute("aria-label", `The Tcl code of ${which}. Tab puts in four spaces; press Escape and then Tab to leave.`);
+    for (const b of x.fig.querySelectorAll(".ld-bar button")) {
+      if (!b.getAttribute("aria-label")) b.setAttribute("aria-label", `${b.textContent.trim()}, ${which}`);
+    }
+  });
+}
 if (params.has("snippettest")) {
   // The test hook: each example runs, and the first one gets an edit.
   window.ztclLiveDocs = (async () => {
