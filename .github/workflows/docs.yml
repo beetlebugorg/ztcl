@@ -30,7 +30,7 @@ permissions:
 # A run in progress ends and deploys, and the newest waiting run takes
 # the place of the older ones, so the site of the newest push deploys.
 concurrency:
-  group: pages
+  group: pages-${{ github.ref }}
   cancel-in-progress: false
 
 jobs:
@@ -127,6 +127,8 @@ jobs:
 
   deploy:
     needs: build
+    # A run on a branch (workflow_dispatch) checks the site and deploys nothing.
+    if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     environment:
       name: github-pages
