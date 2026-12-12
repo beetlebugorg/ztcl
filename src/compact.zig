@@ -402,6 +402,13 @@ pub fn run(it: *Interp, roots: []Value, opts: Options) Error!void {
         const n = try a.create(@import("trace.zig").ExecHook);
         n.* = h.*;
         try c.text(&n.cmd);
+        // A command value of a C package moves with the heap. Its data is
+        // the id of the C command, outside the heap.
+        if (h.target) |t| {
+            const x = try a.create(@import("interp.zig").Command);
+            x.* = t.*;
+            n.target = x;
+        }
         hooks.appendAssumeCapacity(n);
     }
 

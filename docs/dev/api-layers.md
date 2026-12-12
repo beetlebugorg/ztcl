@@ -251,7 +251,7 @@ The first part of step 6 (ztcl#2298) adds the command value, and puts the variab
 - A variable trace can have a command value as its target (`trace.addTarget`, `trace.removeTarget`). The trace calls the target with the words of the operation, and no script runs. `trace info` does not list such a trace, as Tcl does not list a trace of C.
 - `Tcl_TraceVar2` makes a C command with no name in ztcl (`host.anonCommand`), and the typed call `var_trace` of the bridge adds the trace. `H.target` and `H.isTarget` of the native and the WebAssembly paths make and find the command value of a C command. The hidden commands `::tcl::cext::traceN` are gone.
 
-Left for part 2: the command traces and the execution traces of C (`::tcl::cext::ctraceN` and `etraceN` of `interps.zig`).
+Part 2 puts the command traces and the execution traces of C on the command value: the typed calls `cmd_trace` (`trace.addCommandTarget`) and `exec_target` (`trace.addExecTarget`). A hook with a target calls it with no lookup by name, and a compact copies the command value of each hook. The hidden commands `::tcl::cext::ctraceN` and `etraceN` are gone.
 
 ### Worked example 2: `pack` in ztk with no Tcl words
 

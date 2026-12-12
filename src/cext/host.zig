@@ -142,6 +142,13 @@ pub const Op = enum(u32) {
     /// the C command `id` of the package (`anonCommand`), with no name
     /// in a namespace (`trace.addTarget`).
     var_trace = 22,
+    /// {add name ops id} or {remove name ops id}: a rename (1) or delete
+    /// (2) trace of the command `name` whose target is the C command
+    /// `id` (`trace.addCommandTarget`).
+    cmd_trace = 23,
+    /// {add id level strict} or {remove id}: an execution hook whose
+    /// target is the C command `id` (`trace.addExecTarget`).
+    exec_target = 24,
     _,
 };
 
