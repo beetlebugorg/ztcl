@@ -63,6 +63,9 @@ jobs:
           (cd "$d" && npm pack -q "@beetlebug/ztcl@$ZTCL_VERSION")
           tar -xzf "$d"/beetlebug-ztcl-*.tgz -C "$d"
           cp "$d"/package/*.wasm zig-out/lib/
+          # The table of the Web IDL files is not in git (ztcl#2365):
+          # the package has the one of the release.
+          cp "$d"/package/webidl-table.mjs web/
       # The JSON files of the command reference, for the plugin of the site.
       - run: |
           mkdir -p zig-out/fm .zig-cache
