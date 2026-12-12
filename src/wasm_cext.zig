@@ -51,8 +51,16 @@ fn ztcl_cext_buf(len: usize) callconv(.c) ?[*]u8 {
 
 const Target = struct { pkg: u32, id: u32 };
 
-fn cextCmd(it: *ztcl.Interp, argv: []const Value, _: ?*ztcl.interp.Cmd) ztcl.interp.Error!Value {
-    const self = it.findCommand(try it.str(argv[0])) orelse return it.fail("invalid command name", .{});
+fn cextCmd(it: *ztcl.Interp, argv: []const Value, call: ?*ztcl.interp.Cmd) ztcl.interp.Error!Value {
+    // A command value (`interp.callTarget`) has no name: its call site
+    // has it resolved.
+    const site: ?*ztcl.interp.Command = blk: {
+        const c = call orelse break :blk null;
+        const r = c.resolved orelse break :blk null;
+        if (c.epoch != it.epoch or c.ns != it.ns.ptr or r.impl != .native or r.impl.native != &cextCmd) break :blk null;
+        break :blk r;
+    };
+    const self = site orelse it.findCommand(try it.str(argv[0])) orelse return it.fail("invalid command name", .{});
     const t: *const Target = @ptrCast(@alignCast(self.ctx.?));
     const args = try it.alloc().alloc(Arg, argv.len);
     for (argv, args) |v, *a| a.* = try zside.argOf(it, v);
@@ -99,6 +107,21 @@ const Kid = struct { it: *ztcl.Interp, parent: u32, name: []const u8 };
 var kids: std.ArrayList(Kid) = .empty;
 
 const Handles = struct {
+    /// The command value of the C command `id` of the package of the
+    /// running call: no name in a namespace.
+    pub fn target(it: *ztcl.Interp, id: u32) ztcl.interp.Error!*ztcl.interp.Command {
+        const t = try it.alloc().create(Target);
+        t.* = .{ .pkg = cur_pkg, .id = id };
+        const c = try it.alloc().create(ztcl.interp.Command);
+        c.* = .{ .name = "", .impl = .{ .native = cextCmd }, .ctx = t };
+        return c;
+    }
+    pub fn isTarget(id: u32, c: *ztcl.interp.Command) bool {
+        if (c.impl != .native or c.impl.native != &cextCmd) return false;
+        const t: *const Target = @ptrCast(@alignCast(c.ctx.?));
+        return t.pkg == cur_pkg and t.id == id;
+    }
+
     pub fn handleOf(it: *ztcl.Interp) ztcl.interp.Error!u32 {
         const p = it.parent orelse return @intCast(@intFromPtr(@as(*Handle, @fieldParentPtr("it", it))));
         for (kids.items) |k| {
@@ -148,10 +171,16 @@ fn itOf(h: u32) ?*ztcl.Interp {
 
 /// Runs operation `op` (`zside.Op`) with the `n` arguments at `args`.
 /// Their text is in the exchange buffer.
-fn ztcl_cext_call(h: u32, op: u32, args: [*]const Arg, n: u32) callconv(.c) i32 {
+fn ztcl_cext_call(h: u32, op: u32, args: [*]const Arg, n: u32, pkg: u32) callconv(.c) i32 {
     const it = itOf(h) orelse return 1;
+    const saved = cur_pkg;
+    cur_pkg = pkg;
+    defer cur_pkg = saved;
     return zside.call(it, op, args[0..n], &reply, Handles);
 }
+
+/// The package of the running typed call, for `Handles.target`.
+var cur_pkg: u32 = 0;
 
 comptime {
     @export(&ztcl_cext_call, .{ .name = "ztcl_cext_call" });

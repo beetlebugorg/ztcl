@@ -3011,6 +3011,7 @@ comptime {
     _ = @import("vm_tests.zig");
     _ = @import("isolate_tests.zig");
     _ = @import("gc_tests.zig");
+    _ = @import("cmdvalue_tests.zig");
     _ = @import("testkit.zig");
     _ = @import("observe_tests.zig");
     if (@import("builtin").os.tag == .windows) _ = @import("localsock_windows.zig");

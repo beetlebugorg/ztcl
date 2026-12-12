@@ -243,6 +243,15 @@ The first part of step 11 (ztcl#2302) makes the exports of the C API of ztcl wit
 - `zig build api-dump` writes `zig-out/api/ztcl-capi.tsv`: the surface, the name, the C signature, and the core function of each export. `zig build test-capi` runs the tests of `src/capi.zig`.
 
 Left for part 2: a model of `ztcl::speech` (`src/speech/capi.zig`), with its structs and out pointers, and the rows of the slots of `tclSlot` and the commands of `tclCommand` in the dump.
+### The result of step 6, part 1
+
+The first part of step 6 (ztcl#2298) adds the command value, and puts the variable traces of C on it:
+
+- A command value is an `interp.Command` with a native target and no name in a namespace. `interp.callTarget` runs it with no lookup: the call site that the target gets has the command resolved for the current epoch, so `cmdC` and `pkgCommand` find their C command with no name.
+- A variable trace can have a command value as its target (`trace.addTarget`, `trace.removeTarget`). The trace calls the target with the words of the operation, and no script runs. `trace info` does not list such a trace, as Tcl does not list a trace of C.
+- `Tcl_TraceVar2` makes a C command with no name in ztcl (`host.anonCommand`), and the typed call `var_trace` of the bridge adds the trace. `H.target` and `H.isTarget` of the native and the WebAssembly paths make and find the command value of a C command. The hidden commands `::tcl::cext::traceN` are gone.
+
+Left for part 2: the command traces and the execution traces of C (`::tcl::cext::ctraceN` and `etraceN` of `interps.zig`).
 
 ### Worked example 2: `pack` in ztk with no Tcl words
 

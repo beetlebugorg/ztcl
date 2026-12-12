@@ -4,10 +4,13 @@
 //! one file.
 //!
 //! Unset and upvar are the typed calls `var_unset` and `var_upvar` of
-//! `host.call` in the frame of the command of the package. A trace of C is a hidden command of the
-//! package and a `trace add variable` of ztcl with that command. The
-//! command calls the trace proc with the names and the flag of the
-//! operation, and a message from the proc is the error of the access.
+//! `host.call` in the frame of the command of the package. A trace of C
+//! is a C command of the package with no name in ztcl
+//! (`host.anonCommand`), and the typed call `var_trace` gives ztcl a
+//! trace whose target is that command (`trace.addTarget`): no script
+//! runs, and `trace info` does not list it, as in Tcl. The command
+//! calls the trace proc with the names and the flag of the operation,
+//! and a message from the proc is the error of the access.
 //! An unset removes the trace, as in Tcl, and the proc gets
 //! TCL_TRACE_DESTROYED. A linked variable is a global variable with a
 //! trace of this file: a read sets the variable to the value of the C
@@ -129,14 +132,14 @@ const Trace = struct {
     flags: c_int,
     proc: TraceProc,
     cd: ?*anyopaque,
-    cmd: [:0]u8,
+    /// The C command of the target (`host.anonCommand`).
+    id: u32,
     live: bool = true,
     /// The trace proc runs.
     busy: bool = false,
 };
 
 threadlocal var traces: std.ArrayList(*Trace) = .empty;
-threadlocal var next_id: u32 = 0;
 
 fn opsText(flags: c_int) []const u8 {
     const all = [_]struct { f: c_int, t: []const u8 }{
@@ -162,19 +165,18 @@ fn freeTrace(t: *Trace) void {
     gpa.free(t.n1);
     if (t.n2) |n| gpa.free(n);
     gpa.free(t.name);
-    gpa.free(t.cmd);
     gpa.destroy(t);
 }
 
 /// Frees the records of the traces that an unset or an untrace ended,
-/// with their hidden commands.
+/// with their C commands.
 fn sweep() void {
     var i = traces.items.len;
     while (i > 0) {
         i -= 1;
         const t = traces.items[i];
         if (t.live or t.busy) continue;
-        _ = host.Tcl_DeleteCommand(t.ip, t.cmd[2..].ptr);
+        host.forget(host.commands.items[t.id]);
         _ = traces.orderedRemove(i);
         freeTrace(t);
     }
@@ -201,15 +203,18 @@ fn traceCmd(cd: ?*anyopaque, ip: *Interp, objc: c_int, objv: [*]const *Obj) call
     return ERROR;
 }
 
-fn traceWords(list: *std.ArrayList(*Obj), t: *Trace, sub: []const u8) void {
-    word(list, "::trace");
-    word(list, sub);
-    word(list, "variable");
-    word(list, t.name);
-    const ops = opsText(t.flags);
-    defer gpa.free(ops);
-    word(list, ops);
-    word(list, t.cmd);
+/// The typed call `var_trace` of `sub` ("add" or "remove") for `t`.
+fn traceCall(t: *Trace, sub: []const u8) c_int {
+    var bits: u8 = 0;
+    if (t.flags & TRACE_READS != 0) bits |= 1;
+    if (t.flags & TRACE_WRITES != 0) bits |= 2;
+    if (t.flags & TRACE_UNSETS != 0) bits |= 4;
+    if (t.flags & TRACE_ARRAY != 0) bits |= 8;
+    var ops_buf: [4]u8 = undefined;
+    var id_buf: [12]u8 = undefined;
+    const ops = std.fmt.bufPrint(&ops_buf, "{d}", .{bits}) catch unreachable;
+    const id = std.fmt.bufPrint(&id_buf, "{d}", .{t.id}) catch unreachable;
+    return host.callText(t.ip, .var_trace, &.{ sub, t.name, ops, id });
 }
 
 pub fn Tcl_TraceVar2(ip: *Interp, n1: [*:0]const u8, n2: ?[*:0]const u8, flags: c_int, proc: TraceProc, cd: ?*anyopaque) callconv(.c) c_int {
@@ -217,8 +222,6 @@ pub fn Tcl_TraceVar2(ip: *Interp, n1: [*:0]const u8, n2: ?[*:0]const u8, flags: 
     var buf: std.ArrayList(u8) = .empty;
     defer buf.deinit(gpa);
     const t = gpa.create(Trace) catch oom();
-    const id = next_id;
-    next_id += 1;
     t.* = .{
         .ip = ip,
         .n1 = gpa.dupeSentinel(u8, std.mem.span(n1), 0) catch oom(),
@@ -227,18 +230,11 @@ pub fn Tcl_TraceVar2(ip: *Interp, n1: [*:0]const u8, n2: ?[*:0]const u8, flags: 
         .flags = flags,
         .proc = proc,
         .cd = cd,
-        .cmd = std.fmt.allocPrintSentinel(gpa, "::tcl::cext::trace{d}", .{id}, 0) catch oom(),
+        .id = host.anonCommand(ip, &traceCmd, null),
     };
-    // The namespace of the hidden commands.
-    var ns: std.ArrayList(*Obj) = .empty;
-    for ([_][]const u8{ "::namespace", "eval", "::tcl::cext", "" }) |w| word(&ns, w);
-    _ = evalFlags(ip, &ns, 0);
-    // The table of commands has the name with no `::` in front.
-    _ = host.createCommand(ip, t.cmd[2..].ptr, &traceCmd, null, t, null);
-    var list: std.ArrayList(*Obj) = .empty;
-    traceWords(&list, t, "add");
-    if (evalFlags(ip, &list, LEAVE_ERR_MSG) != OK) {
-        _ = host.Tcl_DeleteCommand(ip, t.cmd[2..].ptr);
+    host.commands.items[t.id].cd = t;
+    if (finish(ip, traceCall(t, "add"), LEAVE_ERR_MSG) != OK) {
+        host.forget(host.commands.items[t.id]);
         freeTrace(t);
         return ERROR;
     }
@@ -284,11 +280,7 @@ pub fn Tcl_UntraceVar2(ip: *Interp, n1: [*:0]const u8, n2: ?[*:0]const u8, flags
     // not live.
     for (traces.items) |t| {
         if (!same(t, ip, n1, n2) or t.proc != proc or t.cd != cd or t.flags & trace_mask != flags & trace_mask) continue;
-        if (t.live) {
-            var list: std.ArrayList(*Obj) = .empty;
-            traceWords(&list, t, "remove");
-            _ = evalFlags(ip, &list, 0);
-        }
+        if (t.live) _ = traceCall(t, "remove");
         t.live = false;
     }
     // A record of a running trace proc goes later.

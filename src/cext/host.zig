@@ -137,6 +137,11 @@ pub const Op = enum(u32) {
     cmd_count = 20,
     /// {path safe}: makes a child interp, as `interp create`.
     child_create = 21,
+    /// {add name ops id} or {remove name ops id}: a trace of the
+    /// variable `name` for the `trace.op_*` bits `ops`, whose target is
+    /// the C command `id` of the package (`anonCommand`), with no name
+    /// in a namespace (`trace.addTarget`).
+    var_trace = 22,
     _,
 };
 
@@ -359,6 +364,16 @@ pub fn createCommand(ip: *Interp, name: [*:0]const u8, proc: ?ObjCmdProc, nre: ?
     commands.append(gpa, c) catch panicText("out of memory");
     if (host.cmd_create(ip.handle, id, n.ptr, n.len) != 0) panicText("Tcl_CreateObjCommand: ztcl gave an error");
     return c;
+}
+
+/// A C command with no name in ztcl: the target of a trace, which ztcl
+/// calls by its id (`Op.var_trace`). Gives the id.
+pub fn anonCommand(ip: *Interp, proc: ObjCmdProc, cd: ?*anyopaque) u32 {
+    const c = gpa.create(Command) catch panicText("out of memory");
+    c.* = .{ .proc = proc, .nre = null, .cd = cd, .delete = null, .delete_data = cd, .interp = ip, .name = gpa.dupeSentinel(u8, "", 0) catch panicText("out of memory") };
+    const id: u32 = @intCast(commands.items.len);
+    commands.append(gpa, c) catch panicText("out of memory");
+    return id;
 }
 
 pub fn Tcl_CreateObjCommand(ip: *Interp, name: [*:0]const u8, proc: ObjCmdProc, cd: ?*anyopaque, delete: ?DeleteProc) callconv(.c) *Command {

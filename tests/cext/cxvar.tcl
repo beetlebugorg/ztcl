@@ -41,6 +41,11 @@ try {set t 3}
 puts $t
 puts [cxvar log]
 puts [cxvar info t]
+# A trace of C is not in trace info, and adds no command, as in Tcl.
+trace add variable t write {list}
+puts [trace info variable t]
+trace remove variable t write {list}
+puts [llength [info commands ::tcl::cext::*]]
 cxvar untrace t w
 puts [cxvar log]
 puts [cxvar info t]

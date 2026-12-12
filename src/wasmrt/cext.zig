@@ -114,6 +114,26 @@ const Handles = struct {
         return @intCast(p.kids.items.len + 1);
     }
 
+    /// The command value of the C command `id` of the running package:
+    /// no name in a namespace.
+    pub fn target(it: *Interp, id: u32) Error!*interp.Command {
+        const p = cur.?;
+        const t = try it.heap.backing.create(Target);
+        t.* = .{ .pkg = p, .id = id };
+        p.targets.append(it.heap.backing, t) catch {
+            it.heap.backing.destroy(t);
+            return error.OutOfMemory;
+        };
+        const c = try it.alloc().create(interp.Command);
+        c.* = .{ .name = "", .impl = .{ .native = pkgCommand }, .ctx = t };
+        return c;
+    }
+    pub fn isTarget(id: u32, c: *interp.Command) bool {
+        if (c.impl != .native or c.impl.native != &pkgCommand) return false;
+        const t: *const Target = @ptrCast(@alignCast(c.ctx.?));
+        return t.pkg == cur.? and t.id == id;
+    }
+
     pub fn interpOf(handle: u32) ?*Interp {
         return itOf(cur.?, handle);
     }
@@ -348,8 +368,16 @@ fn pend(p: *Pkg, e: Error) exec.Error {
 
 /// A command of a package: copies the arguments into the package and
 /// calls `ztcl_cext_dispatch`.
-fn pkgCommand(it: *Interp, argv: []const Value, _: ?*interp.Cmd) Error!Value {
-    const self = it.findCommand(try it.str(argv[0])) orelse return it.fail("invalid command name", .{});
+fn pkgCommand(it: *Interp, argv: []const Value, call: ?*interp.Cmd) Error!Value {
+    // A command value (`interp.callTarget`) has no name: its call site
+    // has it resolved.
+    const site: ?*interp.Command = blk: {
+        const c = call orelse break :blk null;
+        const r = c.resolved orelse break :blk null;
+        if (c.epoch != it.epoch or c.ns != it.ns.ptr or r.impl != .native or r.impl.native != &pkgCommand) break :blk null;
+        break :blk r;
+    };
+    const self = site orelse it.findCommand(try it.str(argv[0])) orelse return it.fail("invalid command name", .{});
     const t: *const Target = @ptrCast(@alignCast(self.ctx.?));
     const p = t.pkg;
     const args = try it.alloc().alloc(Arg, argv.len);
