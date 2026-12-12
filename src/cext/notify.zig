@@ -198,85 +198,12 @@ fn runQueued(q: *Queue, flags: c_int) bool {
     return false;
 }
 
-const TimerProc = *const fn (?*anyopaque) callconv(.c) void;
-const Timer = struct { at: i64, serial: u64, proc: TimerProc, cd: ?*anyopaque };
-threadlocal var timers: std.ArrayList(*Timer) = .empty;
-threadlocal var timer_serial: u64 = 0;
-
-/// Step 2: the timers that are due and that existed at the start.
-fn runTimers() bool {
-    const now = nowUs();
-    const last = timer_serial;
-    var ran = false;
-    while (true) {
-        // The due timer that was made first. A callback can delete any
-        // timer, so the list is read again after each one.
-        var pick: ?usize = null;
-        for (timers.items, 0..) |t, i| {
-            if (t.at > now or t.serial > last) continue;
-            if (pick == null or t.serial < timers.items[pick.?].serial) pick = i;
-        }
-        const i = pick orelse return ran;
-        const t = timers.orderedRemove(i);
-        const proc = t.proc;
-        const cd = t.cd;
-        gpa.destroy(t);
-        proc(cd);
-        ran = true;
-    }
-}
-
-fn nextTimer() ?i64 {
-    var next: ?i64 = null;
-    for (timers.items) |t| {
-        if (next == null or t.at < next.?) next = t.at;
-    }
-    return next;
-}
-
-const FileProc = *const fn (?*anyopaque, c_int) callconv(.c) void;
-const File = struct { fd: c_int, mask: c_int, proc: FileProc, cd: ?*anyopaque };
-threadlocal var files: std.ArrayList(File) = .empty;
-
-const READABLE: c_int = 1 << 1;
-const WRITABLE: c_int = 1 << 2;
-const EXCEPTION: c_int = 1 << 3;
-
-/// Step 3: the handlers of the descriptors that are ready.
-fn runFiles() bool {
-    if (comptime windows) return false;
-    if (files.items.len == 0) return false;
-    var fds: std.ArrayList(std.c.pollfd) = .empty;
-    defer fds.deinit(gpa);
-    const P = std.c.POLL;
-    for (files.items) |f| {
-        var ev: i16 = 0;
-        if (f.mask & READABLE != 0) ev |= P.IN;
-        if (f.mask & WRITABLE != 0) ev |= P.OUT;
-        if (f.mask & EXCEPTION != 0) ev |= P.PRI;
-        fds.append(gpa, .{ .fd = f.fd, .events = ev, .revents = 0 }) catch return false;
-    }
-    if (std.c.poll(fds.items.ptr, @intCast(fds.items.len), 0) <= 0) return false;
-    var ran = false;
-    for (fds.items) |p| {
-        if (p.revents == 0) continue;
-        var ready: c_int = 0;
-        if (p.revents & (P.IN | P.HUP | P.ERR) != 0) ready |= READABLE;
-        if (p.revents & P.OUT != 0) ready |= WRITABLE;
-        if (p.revents & P.PRI != 0) ready |= EXCEPTION;
-        // A callback can delete or change any handler.
-        for (files.items) |f| {
-            if (f.fd != p.fd) continue;
-            const got = ready & f.mask;
-            if (got != 0) {
-                f.proc(f.cd, got);
-                ran = true;
-            }
-            break;
-        }
-    }
-    return ran;
-}
+// Steps 2, 3, and 5 use the lists of the thread in `event.zig`: the
+// timer handlers, the file handlers, and the event sources.
+const runTimers = event.runTimers;
+const nextTimer = event.nextTimer;
+const runFiles = event.runFiles;
+const runSources = event.runSources;
 
 threadlocal var interps: std.ArrayList(*Interp) = .empty;
 
@@ -309,51 +236,49 @@ fn runInterps(flags: c_int) bool {
     return false;
 }
 
-/// An event source of an embedder on this thread: a library with a loop
-/// of its own, such as libztk with the windows of its Apps (ztk#1680).
-pub const Source = struct {
-    ctx: ?*anyopaque,
-    /// One pass with the flags of `Tcl_DoOneEvent`. Gives true when a
-    /// callback ran.
-    run: *const fn (ctx: ?*anyopaque, flags: c_int) bool,
-    /// The microseconds until the next event of the source, or null.
-    next: ?*const fn (ctx: ?*anyopaque) ?i64 = null,
-    /// Waits at most `us` microseconds for an event of the source, such
-    /// as a message of a window. Null for a source with no wait.
-    wait: ?*const fn (ctx: ?*anyopaque, us: i64) void = null,
-};
-
-threadlocal var sources: std.ArrayList(Source) = .empty;
+/// An event source of an embedder on this thread (`event.Source`): a
+/// library with a loop of its own, such as libztk with the windows of
+/// its Apps (ztk#1680).
+pub const Source = event.Source;
 
 /// Adds an event source of this thread. Its `run` gets each
 /// `Tcl_DoOneEvent` of the thread after the interps.
 pub fn addSource(s: Source) void {
-    sources.append(gpa, s) catch panicText("out of memory");
+    event.addSource(s) catch panicText("out of memory");
 }
 
 /// Removes the source of `ctx` from this thread.
 pub fn removeSource(ctx: ?*anyopaque) void {
-    for (sources.items, 0..) |s, i| {
-        if (s.ctx == ctx) {
-            _ = sources.orderedRemove(i);
-            return;
-        }
-    }
+    event.removeSource(ctx);
 }
 
-/// Step 5: one pass of each source. A callback can remove a source, so
-/// the pass reads a copy of the list and skips a source that is gone.
-fn runSources(flags: c_int) bool {
-    if (sources.items.len == 0) return false;
-    const all = gpa.dupe(Source, sources.items) catch return false;
-    defer gpa.free(all);
-    for (all) |s| {
-        const live = for (sources.items) |x| {
-            if (x.ctx == s.ctx) break true;
-        } else false;
-        if (live and s.run(s.ctx, flags)) return true;
-    }
-    return false;
+/// A source of `Tcl_CreateEventSource`: before each wait its `setup`
+/// can shorten the wait with `Tcl_SetMaxBlockTime`, and its `check`
+/// queues the events that are ready with `Tcl_QueueEvent`. A pass of
+/// the source calls both, then runs the first queued event, as one
+/// `Tcl_DoOneEvent` of Tcl does.
+const SetupProc = *const fn (?*anyopaque, c_int) callconv(.c) void;
+const CSource = struct { setup: ?SetupProc, check: ?SetupProc, cd: ?*anyopaque };
+
+/// The shortest wait that a `setup` asked for in this pass, in
+/// microseconds.
+threadlocal var max_block: ?i64 = null;
+
+/// The sources of `Tcl_CreateEventSource` of this thread.
+threadlocal var c_sources: std.ArrayList(*CSource) = .empty;
+
+fn cRun(ctx: ?*anyopaque, flags: c_int) bool {
+    const c: *CSource = @ptrCast(@alignCast(ctx.?));
+    if (c.setup) |f| f(c.cd, flags);
+    if (c.check) |f| f(c.cd, flags);
+    return runQueued(myQueue(), flags);
+}
+
+fn cNext(ctx: ?*anyopaque) ?i64 {
+    const c: *CSource = @ptrCast(@alignCast(ctx.?));
+    max_block = null;
+    if (c.setup) |f| f(c.cd, ANY);
+    return max_block;
 }
 
 /// Waits until `us` microseconds pass, an alert, or an event of this
@@ -399,15 +324,10 @@ fn doOne(flags_in: c_int) c_int {
             const due = (event.nextDue(it) catch null) orelse continue;
             next = if (next) |n| @min(n, due) else due;
         }
-        var us: ?i64 = if (next) |n| @max(n - now, 0) else null;
-        var source_wait: ?Source = null;
-        for (sources.items) |s| {
-            if (s.next) |f| if (f(s.ctx)) |n| {
-                us = @min(us orelse n, @max(n, 0));
-            };
-            if (s.wait != null and source_wait == null) source_wait = s;
-        }
-        if (files.items.len > 0 or interps.items.len > 0 or source_wait != null) us = @min(us orelse poll_us, poll_us);
+        const sw = event.sourceWait(if (next) |n| @max(n - now, 0) else null);
+        var us = sw.us;
+        const source_wait = sw.waiter;
+        if (event.hasFiles() or interps.items.len > 0 or source_wait != null) us = @min(us orelse poll_us, poll_us);
         if (source_wait) |s| {
             if (!pending(q)) s.wait.?(s.ctx, us.?);
         } else wait(q, us);
@@ -435,10 +355,10 @@ pub fn finalizeThread() void {
     threads.Tcl_MutexFinalize(&q.lock);
     threads.Tcl_ConditionFinalize(&q.cond);
     gpa.destroy(q);
-    for (timers.items) |t| gpa.destroy(t);
-    timers.deinit(gpa);
-    files.deinit(gpa);
-    sources.deinit(gpa);
+    event.freeSources();
+    for (c_sources.items) |c| gpa.destroy(c);
+    c_sources.deinit(gpa);
+    c_sources = .empty;
 }
 
 pub const slots = struct {
@@ -446,24 +366,40 @@ pub const slots = struct {
         return doOne(flags);
     }
 
-    pub fn Tcl_CreateTimerHandler(ms: c_int, proc: TimerProc, cd: ?*anyopaque) callconv(.c) ?*anyopaque {
-        const t = gpa.create(Timer) catch panicText("out of memory");
-        timer_serial += 1;
-        t.* = .{ .at = nowUs() + @as(i64, @max(ms, 0)) * 1000, .serial = timer_serial, .proc = proc, .cd = cd };
-        timers.append(gpa, t) catch panicText("out of memory");
-        return t;
+    pub fn Tcl_CreateTimerHandler(ms: c_int, proc: event.TimerProc, cd: ?*anyopaque) callconv(.c) ?*anyopaque {
+        return event.createTimer(ms, proc, cd) catch panicText("out of memory");
     }
 
     /// A token that is not a timer of the thread, such as one that ran,
     /// is ignored.
     pub fn Tcl_DeleteTimerHandler(token: ?*anyopaque) callconv(.c) void {
-        for (timers.items, 0..) |t, i| {
-            if (@as(*anyopaque, t) == token) {
-                _ = timers.orderedRemove(i);
-                gpa.destroy(t);
+        event.cancelTimer(token);
+    }
+
+    pub fn Tcl_CreateEventSource(setup: ?SetupProc, check: ?SetupProc, cd: ?*anyopaque) callconv(.c) void {
+        const c = gpa.create(CSource) catch panicText("out of memory");
+        c.* = .{ .setup = setup, .check = check, .cd = cd };
+        c_sources.append(gpa, c) catch panicText("out of memory");
+        addSource(.{ .ctx = c, .run = &cRun, .next = &cNext });
+    }
+
+    /// Deletes the first source with the same three values, as in Tcl.
+    pub fn Tcl_DeleteEventSource(setup: ?SetupProc, check: ?SetupProc, cd: ?*anyopaque) callconv(.c) void {
+        for (c_sources.items, 0..) |c, i| {
+            if (c.setup == setup and c.check == check and c.cd == cd) {
+                _ = c_sources.orderedRemove(i);
+                removeSource(c);
+                gpa.destroy(c);
                 return;
             }
         }
+    }
+
+    /// Shortens the next wait of `Tcl_DoOneEvent` to `t`, from a `setup`
+    /// of an event source.
+    pub fn Tcl_SetMaxBlockTime(t: *const threads.Time) callconv(.c) void {
+        const us: i64 = @as(i64, @intCast(t.sec)) * 1_000_000 + @as(i64, @intCast(t.usec));
+        max_block = if (max_block) |m| @min(m, us) else us;
     }
 
     pub fn Tcl_QueueEvent(ev: *Event, position: c_int) callconv(.c) void {
@@ -505,23 +441,12 @@ pub const slots = struct {
 pub const file_slots = if (windows) struct {} else struct {
     /// A second handler of the same descriptor replaces the
     /// first.
-    pub fn Tcl_CreateFileHandler(fd: c_int, mask: c_int, proc: FileProc, cd: ?*anyopaque) callconv(.c) void {
-        for (files.items) |*f| {
-            if (f.fd == fd) {
-                f.* = .{ .fd = fd, .mask = mask, .proc = proc, .cd = cd };
-                return;
-            }
-        }
-        files.append(gpa, .{ .fd = fd, .mask = mask, .proc = proc, .cd = cd }) catch panicText("out of memory");
+    pub fn Tcl_CreateFileHandler(fd: c_int, mask: c_int, proc: event.FileProc, cd: ?*anyopaque) callconv(.c) void {
+        event.addFile(fd, mask, proc, cd) catch panicText("out of memory");
     }
 
     pub fn Tcl_DeleteFileHandler(fd: c_int) callconv(.c) void {
-        for (files.items, 0..) |f, i| {
-            if (f.fd == fd) {
-                _ = files.orderedRemove(i);
-                return;
-            }
-        }
+        event.deleteFile(fd);
     }
 };
 
@@ -547,5 +472,40 @@ test "cext: notify: a source runs in Tcl_DoOneEvent until it is removed" {
     removeSource(&tag);
     try std.testing.expectEqual(@as(c_int, 0), doOne(DONT_WAIT));
     try std.testing.expectEqual(@as(u32, 3), S.runs);
+    finalizeThread();
+}
+
+test "cext: notify: Tcl_CreateEventSource queues and runs an event, and its setup sets the wait" {
+    if (comptime !@hasDecl(@import("build_options"), "cext")) return error.SkipZigTest;
+    const S = struct {
+        var setups: u32 = 0;
+        var ran: u32 = 0;
+        var queued = false;
+        fn proc(_: *Event, _: c_int) callconv(.c) c_int {
+            ran += 1;
+            return 1;
+        }
+        fn setup(_: ?*anyopaque, _: c_int) callconv(.c) void {
+            setups += 1;
+            const t: threads.Time = .{ .sec = 0, .usec = 250 };
+            slots.Tcl_SetMaxBlockTime(&t);
+        }
+        fn check(_: ?*anyopaque, _: c_int) callconv(.c) void {
+            if (queued) return;
+            queued = true;
+            const ev: *Event = @ptrCast(@alignCast(@import("mem.zig").slots.Tcl_Alloc(@intCast(@sizeOf(Event)))));
+            ev.* = .{ .proc = &proc, .next = null };
+            slots.Tcl_QueueEvent(ev, QUEUE_TAIL);
+        }
+    };
+    slots.Tcl_CreateEventSource(&S.setup, &S.check, null);
+    try std.testing.expectEqual(@as(c_int, 1), doOne(DONT_WAIT));
+    try std.testing.expectEqual(@as(u32, 1), S.ran);
+    const w = event.sourceWait(null);
+    try std.testing.expectEqual(@as(?i64, 250), w.us);
+    slots.Tcl_DeleteEventSource(&S.setup, &S.check, null);
+    const before = S.setups;
+    try std.testing.expectEqual(@as(c_int, 0), doOne(DONT_WAIT));
+    try std.testing.expectEqual(before, S.setups);
     finalizeThread();
 }

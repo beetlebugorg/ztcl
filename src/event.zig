@@ -1114,3 +1114,279 @@ pub fn register(it: *Interp) std.mem.Allocator.Error!void {
     try it.register("tcl::Bgerror", cmdBgerror);
     if (comptime chan_ok) try it.register("fileevent", @import("chan.zig").cmdFileevent);
 }
+
+// ---- The event sources of a thread ----
+//
+// The loop of the C API (`Tcl_DoOneEvent` of `cext/notify.zig`) and the
+// loop of an embedder, such as libztk, share these lists of the thread:
+// the timer handlers of `Tcl_CreateTimerHandler`, the file handlers of
+// `Tcl_CreateFileHandler`, and the sources of `Tcl_CreateEventSource`
+// and of an embedder (`Source`). Each list belongs to one thread, as in
+// Tcl. The core loop of an interpreter (`doOne`) does not read them.
+
+/// The flags of `Tcl_DoOneEvent` that a source gets.
+pub const WINDOW_EVENTS: c_int = 1 << 2;
+pub const FILE_EVENTS: c_int = 1 << 3;
+pub const TIMER_EVENTS: c_int = 1 << 4;
+pub const IDLE_EVENTS: c_int = 1 << 5;
+
+/// The masks of a file handler.
+pub const READABLE: c_int = 1 << 1;
+pub const WRITABLE: c_int = 1 << 2;
+pub const EXCEPTION: c_int = 1 << 3;
+
+/// The allocator of the lists: they live as long as their thread.
+const src_gpa = std.heap.page_allocator;
+
+fn srcIo() std.Io {
+    return std.Io.Threaded.global_single_threaded.io();
+}
+
+/// Microseconds on the monotonic clock of the sources.
+pub fn sourceNowUs() i64 {
+    return @intCast(@divFloor(std.Io.Clock.awake.now(srcIo()).toNanoseconds(), 1000));
+}
+
+pub const TimerProc = *const fn (?*anyopaque) callconv(.c) void;
+const SrcTimer = struct { at: i64, serial: u64, proc: TimerProc, cd: ?*anyopaque };
+threadlocal var src_timers: std.ArrayList(SrcTimer) = .empty;
+threadlocal var src_timer_serial: u64 = 0;
+
+/// Adds a timer handler that runs `proc(cd)` once, `ms` from now. The
+/// token is its serial number, so a token of a timer that ran or that
+/// another thread made names no timer.
+pub fn createTimer(ms: c_int, proc: TimerProc, cd: ?*anyopaque) std.mem.Allocator.Error!?*anyopaque {
+    src_timer_serial += 1;
+    try src_timers.append(src_gpa, .{ .at = sourceNowUs() + @as(i64, @max(ms, 0)) * 1000, .serial = src_timer_serial, .proc = proc, .cd = cd });
+    return @ptrFromInt(src_timer_serial);
+}
+
+/// Deletes the timer of `token`. A token that names no timer of the
+/// thread is ignored.
+pub fn cancelTimer(token: ?*anyopaque) void {
+    const serial: u64 = @intFromPtr(token);
+    for (src_timers.items, 0..) |t, i| {
+        if (t.serial == serial) {
+            _ = src_timers.orderedRemove(i);
+            return;
+        }
+    }
+}
+
+/// Runs the timer handlers that are due and that existed at the start,
+/// in the order of their creation. Gives true when one ran.
+pub fn runTimers() bool {
+    const due = sourceNowUs();
+    const last = src_timer_serial;
+    var ran = false;
+    while (true) {
+        // The due timer that was made first. A callback can delete any
+        // timer, so the list is read again after each one.
+        var pick: ?usize = null;
+        for (src_timers.items, 0..) |t, i| {
+            if (t.at > due or t.serial > last) continue;
+            if (pick == null or t.serial < src_timers.items[pick.?].serial) pick = i;
+        }
+        const i = pick orelse return ran;
+        const t = src_timers.orderedRemove(i);
+        t.proc(t.cd);
+        ran = true;
+    }
+}
+
+/// The time of the next timer handler, in microseconds of
+/// `sourceNowUs`, or null.
+pub fn nextTimer() ?i64 {
+    var next: ?i64 = null;
+    for (src_timers.items) |t| {
+        if (next == null or t.at < next.?) next = t.at;
+    }
+    return next;
+}
+
+pub const FileProc = *const fn (?*anyopaque, c_int) callconv(.c) void;
+const SrcFile = struct { fd: c_int, mask: c_int, proc: FileProc, cd: ?*anyopaque };
+threadlocal var src_files: std.ArrayList(SrcFile) = .empty;
+
+/// Adds the file handler of descriptor `fd`. A second handler of the
+/// same descriptor replaces the first.
+pub fn addFile(fd: c_int, mask: c_int, proc: FileProc, cd: ?*anyopaque) std.mem.Allocator.Error!void {
+    for (src_files.items) |*f| {
+        if (f.fd == fd) {
+            f.* = .{ .fd = fd, .mask = mask, .proc = proc, .cd = cd };
+            return;
+        }
+    }
+    try src_files.append(src_gpa, .{ .fd = fd, .mask = mask, .proc = proc, .cd = cd });
+}
+
+pub fn deleteFile(fd: c_int) void {
+    for (src_files.items, 0..) |f, i| {
+        if (f.fd == fd) {
+            _ = src_files.orderedRemove(i);
+            return;
+        }
+    }
+}
+
+/// True when the thread has a file handler.
+pub fn hasFiles() bool {
+    return src_files.items.len > 0;
+}
+
+/// Runs the handlers of the descriptors that `poll` gives as ready, with
+/// no wait. Gives true when one ran. Not on Windows, where Tcl has no
+/// file handlers.
+pub fn runFiles() bool {
+    if (comptime @import("builtin").os.tag == .windows) return false;
+    if (src_files.items.len == 0) return false;
+    var fds: std.ArrayList(std.c.pollfd) = .empty;
+    defer fds.deinit(src_gpa);
+    const P = std.c.POLL;
+    for (src_files.items) |f| {
+        var ev: i16 = 0;
+        if (f.mask & READABLE != 0) ev |= P.IN;
+        if (f.mask & WRITABLE != 0) ev |= P.OUT;
+        if (f.mask & EXCEPTION != 0) ev |= P.PRI;
+        fds.append(src_gpa, .{ .fd = f.fd, .events = ev, .revents = 0 }) catch return false;
+    }
+    if (std.c.poll(fds.items.ptr, @intCast(fds.items.len), 0) <= 0) return false;
+    var ran = false;
+    for (fds.items) |p| {
+        if (p.revents == 0) continue;
+        var ready: c_int = 0;
+        if (p.revents & (P.IN | P.HUP | P.ERR) != 0) ready |= READABLE;
+        if (p.revents & P.OUT != 0) ready |= WRITABLE;
+        if (p.revents & P.PRI != 0) ready |= EXCEPTION;
+        // A callback can delete or change any handler.
+        for (src_files.items) |f| {
+            if (f.fd != p.fd) continue;
+            const got = ready & f.mask;
+            if (got != 0) {
+                f.proc(f.cd, got);
+                ran = true;
+            }
+            break;
+        }
+    }
+    return ran;
+}
+
+/// An event source of a thread: a library with a loop of its own, such
+/// as libztk with the windows of its Apps (ztk#1680), or a source of
+/// `Tcl_CreateEventSource`.
+pub const Source = struct {
+    ctx: ?*anyopaque,
+    /// One pass with the flags of `Tcl_DoOneEvent`. Gives true when a
+    /// callback ran.
+    run: *const fn (ctx: ?*anyopaque, flags: c_int) bool,
+    /// The microseconds until the next event of the source, or null.
+    next: ?*const fn (ctx: ?*anyopaque) ?i64 = null,
+    /// Waits at most `us` microseconds for an event of the source, such
+    /// as a message of a window. Null for a source with no wait.
+    wait: ?*const fn (ctx: ?*anyopaque, us: i64) void = null,
+};
+
+threadlocal var src_list: std.ArrayList(Source) = .empty;
+
+/// Adds an event source of this thread.
+pub fn addSource(s: Source) std.mem.Allocator.Error!void {
+    try src_list.append(src_gpa, s);
+}
+
+/// Removes the source of `ctx` from this thread.
+pub fn removeSource(ctx: ?*anyopaque) void {
+    for (src_list.items, 0..) |s, i| {
+        if (s.ctx == ctx) {
+            _ = src_list.orderedRemove(i);
+            return;
+        }
+    }
+}
+
+/// One pass of each source of the thread, in the order of their
+/// addition. A callback can remove a source, so the pass reads a copy
+/// of the list and skips a source that is gone. Gives true at the first
+/// source whose callback ran.
+pub fn runSources(flags: c_int) bool {
+    if (src_list.items.len == 0) return false;
+    const all = src_gpa.dupe(Source, src_list.items) catch return false;
+    defer src_gpa.free(all);
+    for (all) |s| {
+        const live = for (src_list.items) |x| {
+            if (x.ctx == s.ctx) break true;
+        } else false;
+        if (live and s.run(s.ctx, flags)) return true;
+    }
+    return false;
+}
+
+/// The wait of the sources: the microseconds until the first `next` of
+/// a source, `us` when it is sooner, and the first source with a
+/// `wait`.
+pub fn sourceWait(us: ?i64) struct { us: ?i64, waiter: ?Source } {
+    var out = us;
+    var waiter: ?Source = null;
+    for (src_list.items) |s| {
+        if (s.next) |f| if (f(s.ctx)) |n| {
+            out = @min(out orelse n, @max(n, 0));
+        };
+        if (s.wait != null and waiter == null) waiter = s;
+    }
+    return .{ .us = out, .waiter = waiter };
+}
+
+/// Frees the timers, the file handlers, and the sources of this thread,
+/// at its end.
+pub fn freeSources() void {
+    src_timers.deinit(src_gpa);
+    src_files.deinit(src_gpa);
+    src_list.deinit(src_gpa);
+    src_timers = .empty;
+    src_files = .empty;
+    src_list = .empty;
+}
+
+test "event: the timers of a thread run once, in order, and a canceled one never runs" {
+    const S = struct {
+        var order: [4]u8 = undefined;
+        var n: usize = 0;
+        fn proc(cd: ?*anyopaque) callconv(.c) void {
+            order[n] = @intCast(@intFromPtr(cd));
+            n += 1;
+        }
+    };
+    _ = try createTimer(0, &S.proc, @ptrFromInt(1));
+    const b = try createTimer(0, &S.proc, @ptrFromInt(2));
+    _ = try createTimer(0, &S.proc, @ptrFromInt(3));
+    _ = try createTimer(60_000, &S.proc, @ptrFromInt(4));
+    cancelTimer(b);
+    try std.testing.expect(runTimers());
+    try std.testing.expectEqualSlices(u8, &.{ 1, 3 }, S.order[0..S.n]);
+    try std.testing.expect(!runTimers());
+    try std.testing.expect(nextTimer() != null);
+    freeSources();
+    try std.testing.expect(nextTimer() == null);
+}
+
+test "event: a source of a thread runs and gives its wait" {
+    const S = struct {
+        var runs: u32 = 0;
+        fn run(_: ?*anyopaque, _: c_int) bool {
+            runs += 1;
+            return true;
+        }
+        fn next(_: ?*anyopaque) ?i64 {
+            return 500;
+        }
+    };
+    var tag: u8 = 0;
+    try addSource(.{ .ctx = &tag, .run = &S.run, .next = &S.next });
+    try std.testing.expect(runSources(0));
+    try std.testing.expectEqual(@as(?i64, 500), sourceWait(2000).us);
+    try std.testing.expectEqual(@as(?i64, 100), sourceWait(100).us);
+    removeSource(&tag);
+    try std.testing.expect(!runSources(0));
+    try std.testing.expectEqual(@as(u32, 1), S.runs);
+    freeSources();
+}
