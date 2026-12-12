@@ -52,6 +52,10 @@ pub fn register(it: *Interp) !void {
     try it.register("testevent", cmdEvent);
     try it.register("testhashsystemhash", cmdHashSystem);
     try it.register("testdcall", cmdDcall);
+    try it.register("testsetmainloop", cmdSetMainLoop);
+    try it.register("testexitmainloop", cmdExitMainLoop);
+    try it.register("testinterpdelete", cmdInterpDelete);
+    try it.register("testexithandler", cmdExitHandler);
 }
 
 /// The text of `v` in C, with a NUL after it. The caller frees it.
@@ -1298,4 +1302,121 @@ fn cmdDcall(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
     const items = try it.alloc().alloc(Value, dcall_out.items.len);
     for (dcall_out.items, items) |n, *x| x.* = .{ .int = n };
     return tcl.value.newList(it.alloc(), items);
+}
+
+/// Set by `testexitmainloop`: the main loop of `testsetmainloop` ends.
+var exit_main_loop = false;
+
+/// The main loop of `testsetmainloop`: events until `testexitmainloop`.
+fn mainLoop() callconv(.c) void {
+    while (!exit_main_loop) _ = lt.notify.slots.Tcl_DoOneEvent(0);
+    exit_main_loop = false;
+    stdoutText("Exit MainLoop\n");
+}
+
+/// Writes text to the channel `stdout` and flushes it, or to the
+/// descriptor 1 when the process has no such channel.
+fn stdoutText(text: []const u8) void {
+    if (lt.chan.Tcl_GetStdChannel(1 << 2)) |c| {
+        _ = lt.chan.Tcl_WriteChars(c, text.ptr, @intCast(text.len));
+        _ = lt.chan.Tcl_Flush(c);
+    } else _ = tcl.sys.write(1, text);
+}
+
+/// `testsetmainloop`: sets the main loop of Tcl_MainEx with
+/// Tcl_SetMainLoop.
+fn cmdSetMainLoop(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
+    if (argv.len != 1) return it.wrongArgs("testsetmainloop");
+    lt.app.slots.Tcl_SetMainLoop(&mainLoop);
+    return Value.empty;
+}
+
+/// `testexitmainloop`: ends the main loop of `testsetmainloop` after the
+/// event that runs.
+fn cmdExitMainLoop(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
+    if (argv.len != 1) return it.wrongArgs("testexitmainloop");
+    exit_main_loop = true;
+    return Value.empty;
+}
+
+/// `testinterpdelete path`: deletes the interp of the path, or this one
+/// for an empty path, with Tcl_DeleteInterp.
+fn cmdInterpDelete(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
+    if (argv.len != 2) return it.wrongArgs("testinterpdelete path");
+    const path = try it.str(argv[1]);
+    if (path.len != 0) {
+        _ = try it.eval(try std.fmt.allocPrint(it.alloc(), "interp delete {s}", .{try it.str(try tcl.value.newList(it.alloc(), &.{argv[1]}))}));
+        return Value.empty;
+    }
+    lt.app.slots.Tcl_DeleteInterp(try lt.cext.shadowOf(it));
+    return Value.empty;
+}
+
+/// The exit handler of `testexithandler`: shows "even N" or "odd N".
+fn exitHandler(cd: ?*anyopaque) callconv(.c) void {
+    const n: i64 = @intCast(@intFromPtr(cd));
+    var buf: [48]u8 = undefined;
+    stdoutText(std.fmt.bufPrint(&buf, "{s} {d}\n", .{ if (@mod(n, 2) == 0) "even" else "odd", n }) catch return);
+}
+
+/// `testexithandler create|delete value`: adds or takes out an exit
+/// handler with Tcl_CreateExitHandler or Tcl_DeleteExitHandler.
+fn cmdExitHandler(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
+    if (argv.len != 3) return it.wrongArgs("testexithandler create|delete value");
+    const op = try it.str(argv[1]);
+    const n = try it.int(argv[2]);
+    if (n < 0) return it.fail("expected non-negative integer but got \"{s}\"", .{try it.str(argv[2])});
+    const cd: ?*anyopaque = @ptrFromInt(@as(usize, @intCast(n)));
+    if (std.mem.eql(u8, op, "create")) {
+        lt.app.slots.Tcl_CreateExitHandler(&exitHandler, cd);
+    } else if (std.mem.eql(u8, op, "delete")) {
+        lt.app.slots.Tcl_DeleteExitHandler(&exitHandler, cd);
+    } else return it.fail("bad option \"{s}\": must be create or delete", .{op});
+    return Value.empty;
+}
+
+/// The init function of the `tcltest` program of the suite (`main` of
+/// suite_cmds.zig): the root folder of the run, the test commands, the
+/// package tcl::test, and the options of main.test. Each option
+/// `-appinitproc*` of `argv` makes the init function fail, after:
+/// `-appinitprocdeleteinterp` deletes the interp, `-appinitprocclosestderr`
+/// closes stderr, and `-appinitprocsetrcfile FILE` sets tcl_rcFileName.
+pub fn appInit(sh: *lt.cext.Shadow) callconv(.c) c_int {
+    const it = sh.it;
+    initRun(it) catch return 1;
+    const words = it.list(it.getVarPlain("::argv") catch return 1) catch return 1;
+    var i: usize = 0;
+    while (i < words.len) : (i += 1) {
+        const w = it.str(words[i]) catch return 1;
+        if (std.mem.eql(u8, w, "-appinitprocerror")) return 1;
+        if (std.mem.eql(u8, w, "-appinitprocdeleteinterp")) {
+            it.result = .{ .str = "interpreter deleted during post-initialization callback" };
+            lt.app.slots.Tcl_DeleteInterp(sh);
+            return 1;
+        }
+        if (std.mem.eql(u8, w, "-appinitprocclosestderr")) {
+            _ = it.eval("close stderr") catch {};
+            return 1;
+        }
+        if (std.mem.eql(u8, w, "-appinitprocsetrcfile") and i + 1 < words.len) {
+            it.setVar("::tcl_rcFileName", words[i + 1]) catch return 1;
+            return 1;
+        }
+    }
+    return 0;
+}
+
+/// The root folder and the name of the program, from the file of the
+/// options of the `ztclsh` beside the program (tools/dev/suite.tcl), and
+/// the commands of the suite runner.
+fn initRun(it: *Interp) !void {
+    const exe = try std.process.executablePathAlloc(std.Io.Threaded.global_single_threaded.io(), it.alloc());
+    const dir = std.fs.path.dirname(exe) orelse ".";
+    try tcl.fsroot.setRoot(it, dir);
+    it.exe_name = "/tcltest";
+    try register(it);
+    _ = try it.eval(
+        \\package provide tcl::test [info patchlevel]
+        \\set tcl_rcFileName [file join $env(HOME) .tclshrc]
+    );
 }
