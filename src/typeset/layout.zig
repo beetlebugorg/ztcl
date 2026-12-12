@@ -282,6 +282,16 @@ pub const Ctx = struct {
     units: std.ArrayList(Unit) = .empty,
     items: std.ArrayList(VItem) = .empty,
     targets: std.StringHashMapUnmanaged(Target) = .empty,
+    /// The heading of each file link: `name` (the chapter) or `name#slug`
+    /// (a heading of the chapter), with the id of the heading.
+    files: std.StringHashMapUnmanaged([]const u8) = .empty,
+    /// The name of the chapter that addBlocks lays out.
+    cur_name: []const u8 = "",
+    /// The folio of each heading id, from the first pass, for the pages
+    /// of the links. Null in the first pass.
+    folios_in: ?*const std.StringHashMapUnmanaged(u32) = null,
+    /// The folio of each heading id that this pass renders.
+    folios_out: std.StringHashMapUnmanaged(u32) = .empty,
     index: std.ArrayList(IndexMark) = .empty,
     chapter_titles: std.ArrayList([]const u8) = .empty,
     /// The page that the render is on, for the index marks.
@@ -369,7 +379,18 @@ pub const Ctx = struct {
             try items.append(c.a, .{ .kind = .box, .width = o.indent });
             try infos.append(c.a, .{});
         }
-        for (spans) |sp| {
+        // The link that the spans are in: at its end comes its note, the
+        // page of a link in the book or the URL of a link outside it.
+        var open_link: []const u8 = "";
+        var open_note: []const u8 = "";
+        for (spans) |sp0| {
+            var sp = sp0;
+            if (sp.kind == .text and sp.link.len > 0) sp.link = try c.bookLink(sp0.link);
+            if (!std.mem.eql(u8, sp0.link, open_link)) {
+                try c.addNote(&items, &infos, open_note, o);
+                open_link = sp0.link;
+                open_note = if (sp.kind == .text and sp0.link.len > 0) try c.linkNote(sp0.link, sp.link, spans) else "";
+            }
             if (sp.kind == .index) {
                 // The entry goes with the box before it, or the next box.
                 var at = infos.items.len;
@@ -448,6 +469,7 @@ pub const Ctx = struct {
                 i = j;
             }
         }
+        try c.addNote(&items, &infos, open_note, o);
         // The end: no break before the fill glue, then a forced break.
         try items.append(c.a, .{ .kind = .penalty, .penalty = knuth.inf_penalty });
         try infos.append(c.a, .{});
@@ -456,6 +478,92 @@ pub const Ctx = struct {
         try items.append(c.a, .{ .kind = .penalty, .penalty = -knuth.inf_penalty });
         try infos.append(c.a, .{});
         return .{ .items = try items.toOwnedSlice(c.a), .infos = try infos.toOwnedSlice(c.a), .hyphen_font = if (o.sans) c.f.sans else c.f.serif, .size = o.size };
+    }
+
+    /// The link of a span for the PDF: `#id` for a link to a file of the
+    /// book or to a heading of it, the URL for a link outside, or "" for a
+    /// link to nothing that the book has (with a message).
+    fn bookLink(c: *Ctx, url: []const u8) ![]const u8 {
+        if (isOutside(url)) return url;
+        if (c.resolve(url)) |id| return try std.fmt.allocPrint(c.a, "#{s}", .{id});
+        c.msg("unknown link target \"{s}\"", .{url});
+        return "";
+    }
+
+    fn isOutside(url: []const u8) bool {
+        return std.mem.indexOf(u8, url, "://") != null or std.mem.startsWith(u8, url, "mailto:");
+    }
+
+    /// The id of the heading of the book that `url` names: `#id` or
+    /// `#slug` of the chapter, or the path of a chapter, relative to the
+    /// chapter, with an optional `#slug`.
+    fn resolve(c: *Ctx, url: []const u8) ?[]const u8 {
+        if (url.len == 0) return null;
+        if (url[0] == '#') {
+            if (c.targets.contains(url[1..])) return url[1..];
+            const key = std.fmt.allocPrint(c.a, "{s}{s}", .{ c.cur_name, url }) catch return null;
+            return c.files.get(key);
+        }
+        const hash = std.mem.indexOfScalar(u8, url, '#');
+        const path = url[0 .. hash orelse url.len];
+        const frag = if (hash) |h| url[h..] else "";
+        const dir = if (std.mem.lastIndexOfScalar(u8, c.cur_name, '/')) |k| c.cur_name[0..k] else "";
+        const norm = normPath(c.a, dir, path) catch return null;
+        const ext = std.mem.indexOfScalar(u8, std.fs.path.basename(norm), '.') != null;
+        const forms = [_][]const u8{ "", ".md", "/index.md", "/README.md" };
+        for (forms, 0..) |f, k| {
+            if (k > 0 and ext) break;
+            const key = std.fmt.allocPrint(c.a, "{s}{s}{s}", .{ std.mem.trimEnd(u8, norm, "/"), f, frag }) catch return null;
+            if (c.files.get(key)) |id| return id;
+            if (k == 0 and frag.len > 0) {
+                // The fragment can be the id of the heading, as in `#id`.
+                if (c.targets.contains(frag[1..])) return frag[1..];
+            }
+        }
+        return null;
+    }
+
+    /// The note after a link: " (page N)" for a link in the book that has
+    /// text, or the URL of a link outside it whose text is not the URL.
+    fn linkNote(c: *Ctx, url: []const u8, link: []const u8, spans: []const md.Span) ![]const u8 {
+        if (link.len > 1 and link[0] == '#') {
+            const id = link[1..];
+            const folio: ?u32 = if (c.folios_in) |m| m.get(id) else 0;
+            if (folio) |f| return try std.fmt.allocPrint(c.a, "(page {d})", .{if (f == 0) 100 else f});
+            return "";
+        }
+        if (!isOutside(url)) return "";
+        var text: std.ArrayList(u8) = .empty;
+        for (spans) |x| if (std.mem.eql(u8, x.link, url)) try text.appendSlice(c.a, x.text);
+        const shown = if (std.mem.startsWith(u8, url, "mailto:")) url[7..] else url;
+        const bare = if (std.mem.indexOf(u8, shown, "://")) |k| shown[k + 3 ..] else shown;
+        const t = std.mem.trim(u8, text.items, " ");
+        if (std.mem.eql(u8, t, shown) or std.mem.eql(u8, t, bare) or std.mem.eql(u8, std.mem.trimEnd(u8, t, "/"), std.mem.trimEnd(u8, bare, "/"))) return "";
+        return try std.fmt.allocPrint(c.a, "({s})", .{shown});
+    }
+
+    /// Adds the note of a link: a space, then the words of the note, with
+    /// no break inside "(page N)".
+    fn addNote(c: *Ctx, items: *std.ArrayList(knuth.Item), infos: *std.ArrayList(BoxInfo), note: []const u8, o: ParaOpts) !void {
+        if (note.len == 0) return;
+        const sw = c.widthOf(try c.shape(c.f.serif, o.size, " ", false));
+        const page = std.mem.startsWith(u8, note, "(page ");
+        try items.append(c.a, .{ .kind = .glue, .width = sw, .stretch = sw * 0.5, .shrink = sw * 0.33 });
+        try infos.append(c.a, .{});
+        const font = if (page) c.fontFor(.{}, o.sans) else c.f.mono;
+        const size = if (page) o.size else o.size * c.st.mono_scale * 0.92;
+        var words = std.mem.splitScalar(u8, note, ' ');
+        var first = true;
+        while (words.next()) |w| {
+            if (!first) {
+                try items.append(c.a, .{ .kind = .penalty, .penalty = knuth.inf_penalty });
+                try infos.append(c.a, .{});
+                try items.append(c.a, .{ .kind = .glue, .width = sw, .stretch = sw * 0.5, .shrink = sw * 0.33 });
+                try infos.append(c.a, .{});
+            }
+            first = false;
+            try c.addWord(items, infos, w, font, size, o.color, "", !page);
+        }
     }
 
     fn addBox(c: *Ctx, items: *std.ArrayList(knuth.Item), infos: *std.ArrayList(BoxInfo), text: []const u8, font: u32, size: f32, color: Rgb, link: []const u8, ligatures: bool) !void {
@@ -1848,6 +1956,7 @@ pub const Ctx = struct {
                 const rule_y = y + c.st.h1_size * 1.15 - c.st.h1_size * 0.55;
                 try c.doc.line(page, x0, rule_y, x0 + c.measure(), rule_y, 0.6, c.st.rule);
                 try c.doc.addDest(b.id, page, x0, c.gridY(0) + 20);
+                try c.folios_out.put(c.a, b.id, c.cur_folio);
                 try c.doc.addOutline(u.title, 1 + c.outline_shift, page, c.gridY(0) + 20);
                 u.page = page;
                 u.folio = c.cur_folio;
@@ -1895,7 +2004,10 @@ pub const Ctx = struct {
                     try c.renderHeadingLine(l, x0, y, c.f.sans_bold);
                     y -= size * 1.2;
                 }
-                if (b.id.len > 0) try c.doc.addDest(b.id, page, x0 - 30, ytop + size + 4);
+                if (b.id.len > 0) {
+                    try c.doc.addDest(b.id, page, x0 - 30, ytop + size + 4);
+                    try c.folios_out.put(c.a, b.id, c.cur_folio);
+                }
                 try c.doc.addOutline(u.title, b.level + c.outline_shift, page, ytop + size + 4);
                 u.page = page;
                 u.folio = c.cur_folio;
@@ -2456,6 +2568,38 @@ fn checkBlocks(c: *Ctx, runner: Runner, ch: Chapter, blocks: []const md.Block) !
     }
 }
 
+/// The anchor of a heading as GitHub makes it: the text in lower case,
+/// each space a `-`, and no punctuation but `-` and `_`.
+fn slugOf(a: Allocator, title: []const u8) ![]const u8 {
+    var out: std.ArrayList(u8) = .empty;
+    for (title) |ch| {
+        if (std.ascii.isAlphanumeric(ch) or ch == '-' or ch == '_' or ch >= 0x80) {
+            try out.append(a, std.ascii.toLower(ch));
+        } else if (ch == ' ') try out.append(a, '-');
+    }
+    return out.toOwnedSlice(a);
+}
+
+/// `path` relative to the folder `dir`, with each `.` and `..` resolved.
+fn normPath(a: Allocator, dir: []const u8, path: []const u8) ![]const u8 {
+    var parts: std.ArrayList([]const u8) = .empty;
+    if (path.len == 0 or path[0] != '/') {
+        var it = std.mem.tokenizeScalar(u8, dir, '/');
+        while (it.next()) |x| try parts.append(a, x);
+    }
+    var it = std.mem.tokenizeScalar(u8, path, '/');
+    while (it.next()) |x| {
+        if (std.mem.eql(u8, x, ".")) continue;
+        if (std.mem.eql(u8, x, "..")) {
+            if (parts.items.len > 0) _ = parts.pop();
+            continue;
+        }
+        try parts.append(a, x);
+    }
+    const j = try std.mem.join(a, "/", parts.items);
+    return if (path.len > 0 and path[path.len - 1] == '/') try std.fmt.allocPrint(a, "{s}/", .{j}) else j;
+}
+
 /// Numbers the headings and records the targets of the cross references.
 fn collect(c: *Ctx, ch: Chapter, blocks: []md.Block, sec: *u32, fig: *u32) !void {
     for (blocks) |*b| {
@@ -2473,8 +2617,13 @@ fn collect(c: *Ctx, ch: Chapter, blocks: []md.Block, sec: *u32, fig: *u32) !void
                         text = try std.fmt.allocPrint(c.a, "Section {s}", .{b.number});
                     }
                 } else text = try std.fmt.allocPrint(c.a, "\u{201c}{s}\u{201d}", .{title});
+                const given = b.id.len > 0;
                 if (b.id.len == 0) b.id = try std.fmt.allocPrint(c.a, "h-{d}-{d}", .{ ch.number, b.line });
                 try c.targets.put(c.a, b.id, .{ .text = text, .dest = b.id });
+                if (b.level == 1 and !c.files.contains(ch.name)) try c.files.put(c.a, ch.name, b.id);
+                const slug_key = try std.fmt.allocPrint(c.a, "{s}#{s}", .{ ch.name, try slugOf(c.a, title) });
+                if (!c.files.contains(slug_key)) try c.files.put(c.a, slug_key, b.id);
+                if (given) try c.files.put(c.a, try std.fmt.allocPrint(c.a, "{s}#{s}", .{ ch.name, b.id }), b.id);
             },
             .figure => {
                 fig.* += 1;
@@ -2490,7 +2639,48 @@ fn collect(c: *Ctx, ch: Chapter, blocks: []md.Block, sec: *u32, fig: *u32) !void
 /// unknown references, wide code) go in `msgs`; the caller decides if
 /// they are errors. `arena` holds the work data.
 pub fn typeset(gpa: Allocator, arena: Allocator, doc: *pdf.Doc, fonts: Fonts, style: Style, hy: *const hyph.Hyphenator, chapters: []const Chapter, runner: ?Runner, msgs: *std.ArrayList(u8), max_steps: usize) !Stats {
-    var c: Ctx = .{ .gpa = gpa, .a = arena, .doc = doc, .f = fonts, .st = style, .hy = hy, .msgs = msgs, .max_steps = max_steps };
+    if (!hasBookLinks(chapters)) return typesetPass(gpa, arena, doc, fonts, style, hy, chapters, runner, msgs, max_steps, null, null);
+    // A link to a heading of the book shows its page, so a first pass on
+    // a scratch document finds the folio of each heading. The text "(page
+    // 100)" holds the place of each page in it.
+    var scratch = pdf.Doc.init(gpa);
+    defer scratch.deinit();
+    scratch.compress = false;
+    for (doc.fonts.items) |f| _ = try scratch.addFont(f.data);
+    var first_arena = std.heap.ArenaAllocator.init(gpa);
+    defer first_arena.deinit();
+    var first_msgs: std.ArrayList(u8) = .empty;
+    defer first_msgs.deinit(gpa);
+    var folios: std.StringHashMapUnmanaged(u32) = .empty;
+    _ = try typesetPass(gpa, first_arena.allocator(), &scratch, fonts, style, hy, chapters, null, &first_msgs, max_steps, null, &folios);
+    var kept: std.StringHashMapUnmanaged(u32) = .empty;
+    var it = folios.iterator();
+    while (it.next()) |e| try kept.put(arena, try arena.dupe(u8, e.key_ptr.*), e.value_ptr.*);
+    return typesetPass(gpa, arena, doc, fonts, style, hy, chapters, runner, msgs, max_steps, &kept, null);
+}
+
+/// True if a chapter has a link that is not outside the book: a link to
+/// a heading or to a file, which then shows its page.
+fn hasBookLinks(chapters: []const Chapter) bool {
+    for (chapters) |ch| {
+        if (ch.part) continue;
+        var at: usize = 0;
+        while (std.mem.indexOfPos(u8, ch.source, at, "](")) |k| {
+            at = k + 2;
+            if (k > 0 and ch.source[k - 1] == '[') continue;
+            const end = std.mem.indexOfScalarPos(u8, ch.source, at, ')') orelse continue;
+            const url = ch.source[at..end];
+            if (url.len > 0 and !Ctx.isOutside(url) and std.mem.indexOfAny(u8, url, " \n") == null) return true;
+        }
+    }
+    return false;
+}
+
+fn typesetPass(gpa: Allocator, arena: Allocator, doc: *pdf.Doc, fonts: Fonts, style: Style, hy: *const hyph.Hyphenator, chapters: []const Chapter, runner: ?Runner, msgs: *std.ArrayList(u8), max_steps: usize, folios_in: ?*const std.StringHashMapUnmanaged(u32), folios_out: ?*std.StringHashMapUnmanaged(u32)) !Stats {
+    var c: Ctx = .{ .gpa = gpa, .a = arena, .doc = doc, .f = fonts, .st = style, .hy = hy, .msgs = msgs, .max_steps = max_steps, .folios_in = folios_in };
+    defer if (folios_out) |fo| {
+        fo.* = c.folios_out;
+    };
     defer {
         c.paras.deinit(gpa);
         c.lines.deinit(gpa);
@@ -2520,6 +2710,7 @@ pub fn typeset(gpa: Allocator, arena: Allocator, doc: *pdf.Doc, fonts: Fonts, st
         }
         const start_units = c.units.items.len;
         c.cur_images = ch.images;
+        c.cur_name = ch.name;
         c.cur_figure = 0;
         c.cur_table = 0;
         try c.addBlocks(parsed[i], ch.number, 0, m);
