@@ -1,0 +1,2 @@
+<!-- area: Compatibility -->
+- **`Tcl_Main` of libztcl runs the main loop of `Tcl_SetMainLoop`** (#2368): after the startup script or the standard input, as in Tcl. A line that ends in a backslash continues the command, `-encoding` reads the startup script in that encoding, a startup script can set `tcl_interactive` to any value, a closed standard input ends the loop with no prompt, and an error of a prompt script adds its line to `errorInfo`. The `main.test` file of the Tcl 9.1 suite goes from 2 passes to 31.

@@ -252,6 +252,15 @@ pub const slots = struct {
     /// the interp first.
     pub fn Tcl_DeleteInterp(sh: *Shadow) callconv(.c) void {
         const it = sh.it;
+        if (it.doomed) return;
+        // An interp that runs a script, or the interp of `Tcl_MainEx`,
+        // stays until the process ends: each later script in it fails,
+        // as in Tcl.
+        if (it.nest != 0 or it == main_interp) {
+            it.doomed = true;
+            it.cancelEval(true, "attempt to call eval in deleted interpreter") catch {};
+            return;
+        }
         grab();
         for (live.items, 0..) |x, i| {
             if (x == it) {
@@ -264,9 +273,16 @@ pub const slots = struct {
     }
 
     /// An interp is deleted at once, so a pointer that C code still has
-    /// is never in the middle of a delete.
-    pub fn Tcl_InterpDeleted(_: *Shadow) callconv(.c) c_int {
-        return 0;
+    /// is never in the middle of a delete, unless the interp runs a
+    /// script or is the interp of `Tcl_MainEx`.
+    pub fn Tcl_InterpDeleted(sh: *Shadow) callconv(.c) c_int {
+        return @intFromBool(sh.it.doomed);
+    }
+
+    /// The main loop that `Tcl_MainEx` runs after the startup script, or
+    /// in place of reading the standard input, as Tk does.
+    pub fn Tcl_SetMainLoop(proc: ?MainLoopProc) callconv(.c) void {
+        main_loop = proc;
     }
 
     pub fn Tcl_Exit(status: c_int) callconv(.c) noreturn {
@@ -379,6 +395,10 @@ fn writeErr(text: []const u8) void {
 fn main(sh: *Shadow, args: []const [*:0]const u8, app_init: ?AppInitFn) !void {
     const it = sh.it;
     const a = it.alloc();
+    main_interp = it;
+    repl = .{ .sh = sh };
+    // The slots of the standard channels use this interp.
+    chan.last = &sh.core;
     var rest: []const [*:0]const u8 = if (args.len > 0) args[1..] else args;
     var argv0: []const u8 = if (args.len > 0) std.mem.span(args[0]) else "tclsh";
     // `-encoding name fileName` or `fileName` gives the startup script.
@@ -399,69 +419,282 @@ fn main(sh: *Shadow, args: []const [*:0]const u8, app_init: ?AppInitFn) !void {
     try it.setVar("::argv", try value.wrapList(a, list.items));
     try it.setVar("::argc", .{ .int = @intCast(list.items.len) });
     try it.setVar("::argv0", .{ .str = argv0 });
-    const tty = script == null and isTty(0);
-    try it.setVar("::tcl_interactive", .{ .int = @intFromBool(tty) });
+    // `tcl_interactive` is a link to a boolean, so a script that sets it
+    // turns the prompts on or off.
+    interactive = @intFromBool(script == null and isTty(0));
+    // With a startup script, `tcl_interactive` is a plain variable that
+    // the script can set to any value, as in Tcl 9.1 (main.test
+    // Tcl_Main-3.9).
+    if (script == null) {
+        _ = @import("vars.zig").Tcl_LinkVar(&sh.core, "tcl_interactive", &interactive, link_boolean);
+    } else try it.setVar("::tcl_interactive", .{ .int = 0 });
 
     if (app_init) |f| {
         if (f(sh) != cext.TCL_OK) {
-            const msg = std.mem.span(obj.Tcl_GetStringResult(&sh.core));
-            writeErr("application-specific initialization failed: ");
-            writeErr(msg);
-            writeErr("\n");
+            errOut(sh, "application-specific initialization failed: ");
+            errOut(sh, std.mem.span(obj.Tcl_GetStringResult(&sh.core)));
+            errOut(sh, "\n");
         }
     }
 
-    if (script) |s| {
-        const cmd = try std.fmt.allocPrint(a, "source {s}", .{try it.str(try value.newList(a, &.{.{ .str = s }}))});
-        _ = it.eval(cmd) catch |e| {
-            if (e == error.TclError) {
-                const info = it.getVarPlain("::errorInfo") catch it.result;
-                var t = it.str(info) catch "error";
-                // Tcl_Main runs the file with no `source` command, so its
-                // trace ends at the line of the file.
-                const tail = try std.fmt.allocPrint(a, "\n    invoked from within\n\"{s}\"", .{cmd});
-                if (std.mem.endsWith(u8, t, tail)) t = t[0 .. t.len - tail.len];
-                writeErr(t);
-                writeErr("\n");
-                slots.Tcl_Exit(1);
-            }
-            return e;
-        };
-        return;
+    var code: c_int = 0;
+    if (deleted(sh)) {
+        // The init function deleted the interp: nothing more runs.
+    } else if (script) |s| {
+        code = runScript(sh, s) catch 1;
+    } else {
+        sourceRcFile(sh);
+        runStdin(sh);
     }
-    // The commands of the standard input, one complete command at a time.
-    // In a terminal, the rc file runs first, each result shows, and the
-    // prompt is "% ".
-    _ = it.eval(
+    // A main loop runs after a startup script with no error, or after the
+    // standard input. Then `exit` runs, so a script can change it.
+    if (code == 0 and !deleted(sh)) {
+        if (main_loop) |f| {
+            f();
+            main_loop = null;
+        }
+    }
+    if (!deleted(sh)) {
+        const cmd = try std.fmt.allocPrint(a, "exit {d}", .{code});
+        const o = obj.Tcl_NewStringObj(cmd.ptr, @intCast(cmd.len));
+        obj.incr(o);
+        _ = host.Tcl_EvalObjEx(&sh.core, o, host.TCL_EVAL_GLOBAL);
+        obj.decr(o);
+    }
+    slots.Tcl_Exit(code);
+}
+
+/// The function of `Tcl_SetMainLoop`.
+const MainLoopProc = *const fn () callconv(.c) void;
+var main_loop: ?MainLoopProc = null;
+
+/// The interp of `Tcl_MainEx`.
+var main_interp: ?*Interp = null;
+
+/// The value of `tcl_interactive`, which Tcl links to a C int.
+var interactive: c_int = 0;
+const link_boolean: c_int = 3;
+
+const chan = @import("chan.zig");
+const host = @import("host.zig");
+const TCL_READABLE: c_int = 1 << 1;
+const TCL_STDIN: c_int = 1 << 1;
+const TCL_STDOUT: c_int = 1 << 2;
+const TCL_STDERR: c_int = 1 << 3;
+const TCL_GLOBAL_ONLY: c_int = 1;
+
+/// The state of the commands of the standard input: the text of a
+/// command that is not complete yet, which the loop of `Tcl_MainEx` and
+/// the channel handler of a main loop share.
+const Repl = struct {
+    sh: *Shadow = undefined,
+    cmd: std.ArrayList(u8) = .empty,
+    partial: bool = false,
+};
+var repl: Repl = .{};
+
+fn deleted(sh: *Shadow) bool {
+    return sh.it.doomed;
+}
+
+/// Writes text to the channel `stderr` of the interp, or to descriptor 2
+/// when the interp is deleted. A closed `stderr` gets nothing.
+fn errOut(sh: *Shadow, text: []const u8) void {
+    if (deleted(sh)) return writeErr(text);
+    const c = chan.Tcl_GetStdChannel(TCL_STDERR) orelse return;
+    _ = chan.Tcl_WriteChars(c, text.ptr, @intCast(text.len));
+    _ = chan.Tcl_Flush(c);
+}
+
+/// Writes text to the channel `stdout`, if it is open.
+fn stdOut(text: []const u8) void {
+    const c = chan.Tcl_GetStdChannel(TCL_STDOUT) orelse return;
+    _ = chan.Tcl_WriteChars(c, text.ptr, @intCast(text.len));
+}
+
+fn flushOut() void {
+    if (chan.Tcl_GetStdChannel(TCL_STDOUT)) |c| _ = chan.Tcl_Flush(c);
+}
+
+/// Runs the startup script. Gives the exit code: 1 after an error.
+fn runScript(sh: *Shadow, s: []const u8) !c_int {
+    const it = sh.it;
+    const a = it.alloc();
+    // `-encoding NAME` of the command line reads the file in NAME.
+    const enc: []const u8 = if (startup_encoding) |e| try std.fmt.allocPrint(a, "-encoding {s} ", .{try it.str(try value.newList(a, &.{.{ .str = std.mem.span(e) }}))}) else "";
+    const cmd = try std.fmt.allocPrint(a, "source {s}{s}", .{ enc, try it.str(try value.newList(a, &.{.{ .str = s }})) });
+    _ = it.eval(cmd) catch |e| {
+        if (e != error.TclError) return e;
+        const info = if (deleted(sh)) it.result else it.getVarPlain("::errorInfo") catch it.result;
+        var t = it.str(info) catch "error";
+        // Tcl_Main runs the file with no `source` command, so its trace
+        // ends at the line of the file.
+        const tail = try std.fmt.allocPrint(a, "\n    invoked from within\n\"{s}\"", .{cmd});
+        if (std.mem.endsWith(u8, t, tail)) t = t[0 .. t.len - tail.len];
+        errOut(sh, t);
+        errOut(sh, "\n");
+        return 1;
+    };
+    return 0;
+}
+
+/// Sources the file of `tcl_rcFileName`, when the variable exists and
+/// the file can be read. An error goes to `stderr`.
+fn sourceRcFile(sh: *Shadow) void {
+    if (host.Tcl_GetVar2Ex(&sh.core, "tcl_rcFileName", null, TCL_GLOBAL_ONLY) == null) return;
+    const rc = sh.it.eval(
         \\apply {{} {
-        \\    if {$::tcl_interactive && [info exists ::tcl_rcFileName]} {
-        \\        catch {
-        \\            set f [file normalize $::tcl_rcFileName]
-        \\            if {[file readable $f]} {uplevel #0 [list source $f]}
-        \\        }
-        \\    }
-        \\    set cmd {}
-        \\    if {$::tcl_interactive} {puts -nonewline "% "; flush stdout}
-        \\    while {[gets stdin line] >= 0} {
-        \\        append cmd $line \n
-        \\        if {![info complete $cmd]} continue
-        \\        set now $cmd
-        \\        set cmd {}
-        \\        if {[catch {uplevel #0 $now} msg]} {
-        \\            puts stderr $msg
-        \\        } elseif {$::tcl_interactive && $msg ne {}} {
-        \\            puts $msg
-        \\        }
-        \\        if {$::tcl_interactive} {puts -nonewline "% "; flush stdout}
-        \\    }
-        \\    if {$cmd ne {}} {catch {uplevel #0 $cmd}}
+        \\    set f [file normalize $::tcl_rcFileName]
+        \\    if {[file readable $f]} {uplevel #0 [list source $f]}
         \\}}
-    ) catch |e| {
-        if (e == error.TclError) {
-            writeErr(it.str(it.result) catch "error");
-            writeErr("\n");
+    );
+    if (deleted(sh)) return;
+    _ = rc catch {
+        errOut(sh, sh.it.str(sh.it.result) catch "error");
+        errOut(sh, "\n");
+    };
+}
+
+/// Shows the prompt of `tcl_prompt1`, or of `tcl_prompt2` for the rest
+/// of a command. With no such variable the first prompt is "% " and the
+/// second is empty. A prompt script that fails shows its error on
+/// `stderr`, and then "% ".
+/// Adds the line of the prompt script to `errorInfo`, as Tcl does.
+fn addPromptInfo(sh: *Shadow) void {
+    const it = sh.it;
+    const a = it.alloc();
+    const info = it.getVarPlain("::errorInfo") catch return;
+    const t = it.str(info) catch return;
+    const all = std.fmt.allocPrint(a, "{s}\n    (script that generates prompt)", .{t}) catch return;
+    it.setVar("::errorInfo", .{ .str = all }) catch {};
+}
+
+fn prompt(sh: *Shadow, partial: bool) void {
+    const name: [*:0]const u8 = if (partial) "tcl_prompt2" else "tcl_prompt1";
+    if (host.Tcl_GetVar2Ex(&sh.core, name, null, TCL_GLOBAL_ONLY)) |p| {
+        obj.incr(p);
+        defer obj.decr(p);
+        const rc = host.Tcl_EvalObjEx(&sh.core, p, host.TCL_EVAL_GLOBAL);
+        if (deleted(sh)) return;
+        if (rc != cext.TCL_OK) {
+            addPromptInfo(sh);
+            errOut(sh, std.mem.span(obj.Tcl_GetStringResult(&sh.core)));
+            errOut(sh, "\n");
+            stdOut("% ");
+        }
+    } else if (!partial) stdOut("% ");
+    flushOut();
+}
+
+/// Reads one line of the standard input into the command. Gives the
+/// count of the bytes, or -1 at the end or when no line is ready.
+fn readLine(c: *chan.Channel) abi.Size {
+    const line = obj.Tcl_NewObj();
+    obj.incr(line);
+    defer obj.decr(line);
+    const n = chan.Tcl_GetsObj(c, line);
+    if (n >= 0) {
+        repl.cmd.appendSlice(gpa, obj.text(line)) catch {};
+        repl.cmd.append(gpa, '\n') catch {};
+    }
+    return n;
+}
+
+fn complete() bool {
+    repl.cmd.append(gpa, 0) catch return true;
+    defer _ = repl.cmd.pop();
+    return host.Tcl_CommandComplete(@ptrCast(repl.cmd.items.ptr)) != 0;
+}
+
+/// Runs the command, records it in the history, and shows the result
+/// in an interactive run, or the error on `stderr`.
+fn evalCommand(sh: *Shadow) void {
+    const o = obj.Tcl_NewStringObj(repl.cmd.items.ptr, @intCast(repl.cmd.items.len));
+    obj.incr(o);
+    defer obj.decr(o);
+    repl.cmd.clearRetainingCapacity();
+    const rc = host.Tcl_RecordAndEvalObj(&sh.core, o, host.TCL_EVAL_GLOBAL);
+    if (deleted(sh)) return;
+    const res = std.mem.span(obj.Tcl_GetStringResult(&sh.core));
+    if (rc != cext.TCL_OK) {
+        errOut(sh, res);
+        errOut(sh, "\n");
+    } else if (interactive != 0 and res.len > 0) {
+        stdOut(res);
+        stdOut("\n");
+        flushOut();
+    }
+}
+
+/// The standard input after a command, or null when the command closed
+/// it: then no prompt comes, and the loop ends, as in Tcl.
+fn stdin(sh: *Shadow) ?*chan.Channel {
+    if (sh.it.chans.table.get("stdin") == null) return null;
+    return chan.Tcl_GetStdChannel(TCL_STDIN);
+}
+
+/// The commands of the standard input, one complete command at a time.
+/// When a command sets a main loop, the main loop runs, and a channel
+/// handler reads the commands; the loop goes on at its end.
+fn runStdin(sh: *Shadow) void {
+    var in = chan.Tcl_GetStdChannel(TCL_STDIN);
+    if (in != null and interactive != 0) prompt(sh, false);
+    while (!deleted(sh)) {
+        if (main_loop) |f| {
+            if (in) |c| chan.Tcl_CreateChannelHandler(c, TCL_READABLE, stdinProc, c);
+            f();
+            main_loop = null;
+            if (deleted(sh)) return;
+            in = chan.Tcl_GetStdChannel(TCL_STDIN);
+            if (in) |c| chan.Tcl_DeleteChannelHandler(c, stdinProc, c);
+            continue;
+        }
+        const c = in orelse return;
+        if (readLine(c) < 0) {
+            // A channel with no blocking has no line yet: read again.
+            if (chan.Tcl_InputBlocked(c) != 0) continue;
             return;
         }
-        return e;
-    };
+        if (!complete()) {
+            repl.partial = true;
+            if (interactive != 0) prompt(sh, true);
+            continue;
+        }
+        repl.partial = false;
+        evalCommand(sh);
+        if (deleted(sh)) return;
+        in = stdin(sh);
+        if (in != null and interactive != 0) prompt(sh, false);
+    }
+}
+
+/// The channel handler of the standard input while a main loop runs.
+/// At the end of the input an interactive run exits, and another run
+/// stops reading.
+fn stdinProc(cd: ?*anyopaque, _: c_int) callconv(.c) void {
+    const sh = repl.sh;
+    const c: *chan.Channel = @ptrCast(@alignCast(cd.?));
+    if (deleted(sh) or readLine(c) < 0) {
+        if (!deleted(sh) and chan.Tcl_InputBlocked(c) != 0) return;
+        if (interactive != 0) slots.Tcl_Exit(0);
+        chan.Tcl_DeleteChannelHandler(c, stdinProc, cd);
+        return;
+    }
+    if (!complete()) {
+        repl.partial = true;
+        if (interactive != 0) prompt(sh, true);
+        return;
+    }
+    repl.partial = false;
+    // No handler while the command runs, so a `vwait` in it does not
+    // read the next command.
+    chan.Tcl_DeleteChannelHandler(c, stdinProc, cd);
+    evalCommand(sh);
+    if (deleted(sh)) {
+        chan.Tcl_CreateChannelHandler(c, TCL_READABLE, stdinProc, c);
+        return;
+    }
+    const in = stdin(sh) orelse return;
+    chan.Tcl_CreateChannelHandler(in, TCL_READABLE, stdinProc, in);
+    if (interactive != 0) prompt(sh, false);
 }
