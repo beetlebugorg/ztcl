@@ -41,7 +41,7 @@ pub const VarTrace = struct {
     old: ?[]const u8 = null,
     /// A trace of `vwait`: a write or an unset sets the flag and runs
     /// no script. `trace info` does not list it.
-    flag: ?*bool = null,
+    flag: ?*Flag = null,
     /// A probe (`probe.Probe`): an operation runs the probe and no
     /// script. `trace info` does not list it, and it uses no compute
     /// units.
@@ -337,7 +337,7 @@ fn fire(it: *Interp, t: *Traced, name: []const u8, idx: ?[]const u8, op: u8) Err
             if (!still(t, tr)) continue;
         }
         if (tr.flag) |f| {
-            f.* = true;
+            f.set();
             continue;
         }
         const word = if (tr.old != null) oldLetter(op) else opName(op);
@@ -903,7 +903,26 @@ fn varAdd(it: *Interp, name: []const u8, ops: u8, cmd: Value, old: ?[]const u8) 
 }
 
 /// Adds the trace of `vwait` to a variable of the current frame.
-pub fn addFlag(it: *Interp, name: []const u8, flag: *bool) Error!void {
+/// The flag of a trace of `vwait`. With `counter`, its first set takes the
+/// next number of the counter, so `vwait -extended` gives the events in
+/// the order that they came, as the sequence of VwaitVarProc of
+/// generic/tclEvent.c (Tcl 9.1) does.
+pub const Flag = struct {
+    on: bool = false,
+    counter: ?*u32 = null,
+    seq: u32 = 0,
+
+    pub fn set(f: *Flag) void {
+        if (f.on) return;
+        f.on = true;
+        if (f.counter) |c| {
+            f.seq = c.*;
+            c.* += 1;
+        }
+    }
+};
+
+pub fn addFlag(it: *Interp, name: []const u8, flag: *Flag) Error!void {
     const base, const idx = Interp.splitName(name);
     if (idx != null) {
         if (try it.findVar(it.frame, base, false)) |cell| {
@@ -922,7 +941,7 @@ pub fn addFlag(it: *Interp, name: []const u8, flag: *bool) Error!void {
     t.changes +%= 1;
 }
 
-pub fn removeFlag(it: *Interp, name: []const u8, flag: *bool) void {
+pub fn removeFlag(it: *Interp, name: []const u8, flag: *Flag) void {
     const target = (targetOf(it, name, false) catch return) orelse return;
     const cell = target.cell;
     if (cell.v != .traced) return;

@@ -881,7 +881,7 @@ fn cmdVwait(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
     if (argv.len != 2) return it.wrongArgs("vwait name");
     const name = try it.str(argv[1]);
     if (it.event_host) |h| if (h.sleep == null) return it.fail("can't wait for variable \"{s}\": the host runs the events", .{name});
-    var done = false;
+    var done: trace.Flag = .{};
     const frame = it.frame;
     const ns = it.ns;
     it.frame = &it.global;
@@ -899,7 +899,7 @@ fn cmdVwait(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
         it.frame = f;
         it.setNs(n);
     }
-    while (!done) {
+    while (!done.on) {
         if (it.compute_limit == 0) try it.limitOut();
         if (!try doOne(it, true, false)) return it.fail("can't wait for variable \"{s}\": would wait forever", .{name});
     }
@@ -1011,10 +1011,15 @@ fn vwait9(it: *Interp, argv: []const Value) Error!Value {
     const s = try state(it);
 
     // One flag for each condition, and whether its event is in the result.
-    const hit = try a.alloc(bool, conds.items.len);
+    // The variables take the next number of `counter` at their first
+    // event, for the order of `-extended`.
+    var counter: u32 = 0;
+    const hit = try a.alloc(trace.Flag, conds.items.len);
     const seen = try a.alloc(bool, conds.items.len);
-    @memset(hit, false);
+    @memset(hit, .{ .counter = &counter });
     @memset(seen, false);
+    // The variables in the order of their events.
+    const order = try a.alloc(usize, conds.items.len);
     var events: std.ArrayList(Value) = .empty;
 
     var traced: usize = 0;
@@ -1045,7 +1050,7 @@ fn vwait9(it: *Interp, argv: []const Value) Error!Value {
     defer s.probes.shrinkRetainingCapacity(probes_before);
     for (conds.items, 0..) |c, k| {
         if (c.kind == .variable) continue;
-        try s.probes.append(s.a, .{ .it = it, .name = c.name, .write = c.kind == .writable, .hit = &hit[k] });
+        try s.probes.append(s.a, .{ .it = it, .name = c.name, .write = c.kind == .writable, .hit = &hit[k].on });
     }
     const saved_mask = s.mask;
     s.mask = mask;
@@ -1063,16 +1068,29 @@ fn vwait9(it: *Interp, argv: []const Value) Error!Value {
     };
 
     while (true) {
-        // The variables in order, then the channels from the last one
-        // back, as Tcl serves the newest file handler first. With no
-        // `-all`, the first event ends the wait.
+        // The variables in the order of their events, then the channels
+        // from the last one back, as Tcl serves the newest file handler
+        // first. With no `-all`, the first pass with an event ends the
+        // wait.
+        var nvars: usize = 0;
+        for (conds.items, 0..) |c, k| if (c.kind == .variable and hit[k].on) {
+            order[nvars] = k;
+            nvars += 1;
+        };
+        std.mem.sort(usize, order[0..nvars], hit, struct {
+            fn lt(h: []trace.Flag, x: usize, y: usize) bool {
+                return h[x].seq < h[y].seq;
+            }
+        }.lt);
         var count: usize = 0;
         for (0..2) |pass| {
-            for (0..conds.items.len) |j| {
-                const k = if (pass == 0) j else conds.items.len - 1 - j;
+            const n = if (pass == 0) nvars else conds.items.len;
+            for (0..n) |j| {
+                const k = if (pass == 0) order[j] else conds.items.len - 1 - j;
                 const c = conds.items[k];
-                if ((c.kind == .variable) != (pass == 0) or !hit[k]) continue;
-                if (!all and count > 0) break;
+                if ((c.kind == .variable) != (pass == 0) or !hit[k].on) continue;
+                // Tcl lists each variable of the pass that ends the wait.
+                if (!all and count > 0 and pass == 1) break;
                 count += 1;
                 if (seen[k]) continue;
                 seen[k] = true;
