@@ -1,0 +1,1 @@
+- **A `.local` name connects at once on macOS** (#1903): the lookup asks for IPv4 alone next to the lookup of both families, and takes the first answer with an address. Before, the system waited 5 seconds for an IPv6 answer, and `socket NAME.local PORT` timed out.

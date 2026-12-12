@@ -47,6 +47,8 @@ const Job = struct {
     pipe: [2]c.fd_t,
     rc: c_int = 0,
     result: ?*c.addrinfo = null,
+    /// `AF.UNSPEC`, or `AF.INET` for IPv4 alone.
+    family: u32 = c.AF.UNSPEC,
     owners: std.atomic.Value(u8) = .init(2),
 
     fn release(j: *Job) void {
@@ -60,7 +62,7 @@ const Job = struct {
     fn run(j: *Job) void {
         const hints: c.addrinfo = .{
             .flags = .{},
-            .family = c.AF.UNSPEC,
+            .family = @intCast(j.family),
             .socktype = c.SOCK.STREAM,
             .protocol = 0,
             .addrlen = 0,
@@ -79,47 +81,44 @@ const Job = struct {
     }
 };
 
-/// The addresses of `host` from the resolver of the system, added to
-/// `out` with no duplicate and with port 0.
-pub fn systemLookup(a: std.mem.Allocator, host: []const u8, timeout_ms: u32, out: *std.ArrayList(Addr)) std.mem.Allocator.Error!SystemLookup {
-    if (host.len == 0 or host.len > 253 or std.mem.indexOfScalar(u8, host, 0) != null) return .no_name;
+/// True for a name of mDNS: it ends in `.local`, with or without the
+/// last dot.
+pub fn isLocal(host: []const u8) bool {
+    const h = if (std.mem.endsWith(u8, host, ".")) host[0 .. host.len - 1] else host;
+    return h.len > 6 and std.ascii.endsWithIgnoreCase(h, ".local");
+}
+
+/// Starts a job for `host` with the address family `family`, or null
+/// with the reason.
+fn startJob(host: []const u8, family: u32) union(enum) { job: *Job, fail: SystemLookup, oom } {
     if (running.fetchAdd(1, .acq_rel) >= max_jobs) {
         _ = running.fetchSub(1, .release);
-        return .timeout;
+        return .{ .fail = .timeout };
     }
     const j = std.heap.c_allocator.create(Job) catch {
         _ = running.fetchSub(1, .release);
-        return error.OutOfMemory;
+        return .oom;
     };
-    j.* = .{ .name = @splat(0), .pipe = undefined };
+    j.* = .{ .name = @splat(0), .pipe = undefined, .family = family };
     @memcpy(j.name[0..host.len], host);
     if (c.pipe(&j.pipe) != 0) {
         std.heap.c_allocator.destroy(j);
         _ = running.fetchSub(1, .release);
-        return .no_server;
+        return .{ .fail = .no_server };
     }
     const th = std.Thread.spawn(.{ .stack_size = 256 << 10 }, Job.run, .{j}) catch {
         _ = c.close(j.pipe[0]);
         _ = c.close(j.pipe[1]);
         std.heap.c_allocator.destroy(j);
         _ = running.fetchSub(1, .release);
-        return .no_server;
+        return .{ .fail = .no_server };
     };
     th.detach();
-    defer j.release();
+    return .{ .job = j };
+}
 
-    var pfd = [1]c.pollfd{.{ .fd = j.pipe[0], .events = c.POLL.IN, .revents = 0 }};
-    var left: i64 = timeout_ms;
-    var start = now();
-    while (true) {
-        const n = c.poll(&pfd, 1, @intCast(@min(left, std.math.maxInt(c_int))));
-        if (n > 0) break;
-        if (n < 0 and std.posix.errno(n) != .INTR) return .no_server;
-        const t2 = now();
-        left -= t2 - start;
-        start = t2;
-        if (n == 0 or left <= 0) return .timeout;
-    }
+/// The answer of a job whose byte came, added to `out`.
+fn answer(a: std.mem.Allocator, j: *Job, out: *std.ArrayList(Addr)) std.mem.Allocator.Error!SystemLookup {
     // The byte came after the thread wrote rc and result.
     var byte: [1]u8 = undefined;
     _ = c.read(j.pipe[0], &byte, 1);
@@ -136,6 +135,61 @@ pub fn systemLookup(a: std.mem.Allocator, host: []const u8, timeout_ms: u32, out
         } else try out.append(a, addr);
     }
     return if (out.items.len > 0) .found else .no_name;
+}
+
+/// The addresses of `host` from the resolver of the system, added to
+/// `out` with no duplicate and with port 0.
+///
+/// For a name of mDNS (`.local`) a second job asks for IPv4 alone
+/// (ztcl#1903). The system answers the A record of a host of the local
+/// network at once, and waits 5 seconds for an AAAA record that a host
+/// with no IPv6 never sends, so the lookup of both families ends at the
+/// timeout. The first answer with an address wins: the IPv4 one, or the
+/// one of both families. The network policy checks each address after
+/// the call, as for each other name.
+pub fn systemLookup(a: std.mem.Allocator, host: []const u8, timeout_ms: u32, out: *std.ArrayList(Addr)) std.mem.Allocator.Error!SystemLookup {
+    if (host.len == 0 or host.len > 253 or std.mem.indexOfScalar(u8, host, 0) != null) return .no_name;
+    var jobs: [2]*Job = undefined;
+    var n: usize = 0;
+    defer for (jobs[0..n]) |j| j.release();
+    const families = [_]u32{ c.AF.UNSPEC, c.AF.INET };
+    for (families[0..if (isLocal(host)) 2 else 1]) |f| {
+        switch (startJob(host, f)) {
+            .job => |j| {
+                jobs[n] = j;
+                n += 1;
+            },
+            .oom => return error.OutOfMemory,
+            .fail => |r| if (n == 0) return r,
+        }
+    }
+    var pfd: [2]c.pollfd = undefined;
+    for (jobs[0..n], 0..) |j, k| pfd[k] = .{ .fd = j.pipe[0], .events = c.POLL.IN, .revents = 0 };
+    var open: usize = n;
+    // The best answer of a job that ended with no address.
+    var last: SystemLookup = .timeout;
+    var left: i64 = timeout_ms;
+    var start = now();
+    while (open > 0) {
+        const got = c.poll(&pfd, @intCast(n), @intCast(@min(@max(left, 0), std.math.maxInt(c_int))));
+        if (got < 0 and std.posix.errno(got) != .INTR) return .no_server;
+        if (got > 0) for (jobs[0..n], 0..) |j, k| {
+            if (pfd[k].fd < 0 or pfd[k].revents == 0) continue;
+            pfd[k].fd = -1;
+            open -= 1;
+            const r = try answer(a, j, out);
+            if (r == .found) return .found;
+            // A lookup of both families that ended with no address is the
+            // answer for the name; one of IPv4 alone is not.
+            if (k == 0) return r;
+            last = r;
+        };
+        const t2 = now();
+        left -= t2 - start;
+        start = t2;
+        if (left <= 0) return .timeout;
+    }
+    return last;
 }
 
 /// The address of a `sockaddr` of IPv4 or IPv6, with port 0, or null.
@@ -178,6 +232,25 @@ test "sys_darwin_dns: localhost and a literal through the resolver of the system
     try t.expectEqual(SystemLookup.found, try systemLookup(t.allocator, "192.0.2.7", 5000, &out));
     try t.expectEqual(@as(usize, 1), out.items.len);
     try t.expectEqualSlices(u8, &.{ 192, 0, 2, 7 }, out.items[0].bytes[0..4]);
+}
+
+test "sys_darwin_dns: the names of mDNS" {
+    for ([_][]const u8{ "box.local", "Box.LOCAL", "a.b.local." }) |h| try t.expect(isLocal(h));
+    for ([_][]const u8{ "local", ".local", "box.localhost", "box.local.example", "" }) |h| try t.expect(!isLocal(h));
+}
+
+test "sys_darwin_dns: a .local name runs two jobs that both end" {
+    if (comptime !builtin.os.tag.isDarwin()) return error.SkipZigTest;
+    var out: std.ArrayList(Addr) = .empty;
+    defer out.deinit(t.allocator);
+    // No host has this name: the answer is no address, at most at the
+    // timeout, and both helpers end.
+    const r = try systemLookup(t.allocator, "ztcl-no-such-host-1903.local", 300, &out);
+    try t.expect(r != .found);
+    var waited: u32 = 0;
+    const step: c.timespec = .{ .sec = 0, .nsec = 10_000_000 };
+    while (running.load(.acquire) != 0 and waited < 10_000) : (waited += 10) _ = c.nanosleep(&step, null);
+    try t.expectEqual(@as(u32, 0), running.load(.acquire));
 }
 
 test "sys_darwin_dns: a bad name gives no_name with no thread" {
