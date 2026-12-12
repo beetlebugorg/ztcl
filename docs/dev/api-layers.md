@@ -263,6 +263,16 @@ Step 8 (ztcl#2299) puts the namespace slots of `src/cext/namespaces.zig` on the 
 - The new operations of `host.call` are `ns_find` (25) to `ens_set` (36) of `host.Op`. The native path and the WebAssembly path both use them.
 - `namespaces.zig` builds no words of `::namespace` and evaluates no script. Before, it had 40 such places.
 
+### The result of step 4
+
+Step 4 (ztcl#2297) puts the channels of ztcl that a C package uses on the typed call `host.call`, with no script:
+
+- `src/chan.zig` has typed functions for the slots: `slotRead`, `slotWrite`, `slotClose`, `slotGets`, `slotFlush`, `slotSeek`, `slotTell`, `slotEof`, `slotBlocked`, `slotPending`, `slotConfigure`, `slotState`, and `slotPipe`. Each one runs the code of its command. `gets` and the typed `slotGets` share `readLine`.
+- The new operations of `host.call` are `chan_read` (37) to `chan_socket` (52) of `host.Op`. `chan_open` and `chan_socket` call the native command `open` or `socket` of the interp with the words, as the eval did.
+- An operation fails with "invalid command name" when the interp has no such command, as the eval did in an interp with no channels.
+- A build with no channel layer, such as the WebAssembly library, calls the native command of the interp with the words in place of the typed functions, so `puts` to the stdout of the embedder still works.
+- `src/cext/chan.zig` evaluates no script text for a channel of ztcl. Before, it had 22 such places.
+
 ### The result of step 6, part 1
 
 The first part of step 6 (ztcl#2298) adds the command value, and puts the variable traces of C on it:

@@ -1541,6 +1541,19 @@ fn cmdGets(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
     if (argv.len != 2 and argv.len != 3) return it.wrongArgs("gets channelId ?varName?");
     const c = try find(it, argv[1]);
     if (c.ext != null) return extCall(it, c, "gets", argv[2..]);
+    const g = try readLine(it, c);
+    if (argv.len == 3) {
+        try it.setVar(try it.str(argv[2]), .{ .str = g.line });
+        return .{ .int = if (g.got_any) @intCast(cmds.charCount(g.line)) else -1 };
+    }
+    return .{ .str = g.line };
+}
+
+const Line = struct { line: []const u8, got_any: bool };
+
+/// Reads one line of `c` for `gets`. `got_any` is false at the end of
+/// the data, or for a partial line of a channel that does not block.
+fn readLine(it: *Interp, c: *Channel) Error!Line {
     if (!c.readable) return it.fail("channel \"{s}\" wasn't opened for reading", .{c.name});
     try flushOut(it, c);
     c.blocked = false;
@@ -1594,11 +1607,7 @@ fn cmdGets(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
         c.rpos = c.rbuf.items.len;
         c.at_eof = true;
     }
-    if (argv.len == 3) {
-        try it.setVar(try it.str(argv[2]), .{ .str = line });
-        return .{ .int = if (got_any) @intCast(cmds.charCount(line)) else -1 };
-    }
-    return .{ .str = line };
+    return .{ .line = line, .got_any = got_any };
 }
 
 /// The count of bytes at the end that start a UTF-8 character and do
@@ -2665,4 +2674,114 @@ test "latin1ToUtf8 gives the UTF-8 of each byte at each length and offset" {
         }
         try std.testing.expectEqualSlices(u8, want.items, got);
     }
+}
+
+// ---- Typed functions for the channel slots of the Tcl C API ----
+//
+// `cext/chan.zig` calls these through the typed call `host.call`
+// (`cext/zside.zig`) for a channel of ztcl that a C package uses, with
+// no script. Each one runs the code of its command.
+
+fn slotWord(s: []const u8) Value {
+    return .{ .str = s };
+}
+
+/// `read name ?n?`: all the data with no `n`.
+pub fn slotRead(it: *Interp, name: []const u8, n: ?i64) Error!Value {
+    if (n) |k| return cmdRead(it, &.{ slotWord("read"), slotWord(name), .{ .int = k } }, null);
+    return cmdRead(it, &.{ slotWord("read"), slotWord(name) }, null);
+}
+
+/// `puts -nonewline name text`.
+pub fn slotWrite(it: *Interp, name: []const u8, text: []const u8) Error!void {
+    _ = try cmds.cmdPuts(it, &.{ slotWord("puts"), slotWord("-nonewline"), slotWord(name), slotWord(text) }, null);
+}
+
+pub fn slotClose(it: *Interp, name: []const u8) Error!void {
+    _ = try cmdClose(it, &.{ slotWord("close"), slotWord(name) }, null);
+}
+
+/// The list {count line} of `gets`: count -1 at the end of the data.
+pub fn slotGets(it: *Interp, name: []const u8) Error!Value {
+    const c = try find(it, slotWord(name));
+    const g: Line = if (c.ext != null) blk: {
+        // A channel of an extension gives its line only.
+        const line = try it.str(try extCall(it, c, "gets", &.{}));
+        break :blk .{ .line = line, .got_any = line.len > 0 or !c.at_eof };
+    } else try readLine(it, c);
+    const count: i64 = if (g.got_any) @intCast(cmds.charCount(g.line)) else -1;
+    return value.newList(it.alloc(), &.{ .{ .int = count }, slotWord(g.line) });
+}
+
+pub fn slotFlush(it: *Interp, name: []const u8) Error!void {
+    _ = try cmdFlush(it, &.{ slotWord("flush"), slotWord(name) }, null);
+}
+
+/// `seek name offset whence`, with whence start, current, or end.
+pub fn slotSeek(it: *Interp, name: []const u8, offset: i64, whence: []const u8) Error!void {
+    _ = try cmdSeek(it, &.{ slotWord("seek"), slotWord(name), .{ .int = offset }, slotWord(whence) }, null);
+}
+
+pub fn slotTell(it: *Interp, name: []const u8) Error!Value {
+    return cmdTell(it, &.{ slotWord("tell"), slotWord(name) }, null);
+}
+
+pub fn slotEof(it: *Interp, name: []const u8) Error!Value {
+    return cmdEof(it, &.{ slotWord("eof"), slotWord(name) }, null);
+}
+
+pub fn slotBlocked(it: *Interp, name: []const u8) Error!Value {
+    return cmdFblocked(it, &.{ slotWord("fblocked"), slotWord(name) }, null);
+}
+
+/// `chan pending dir name`.
+pub fn slotPending(it: *Interp, dir: []const u8, name: []const u8) Error!Value {
+    return cmdChan(it, &.{ slotWord("chan"), slotWord("pending"), slotWord(dir), slotWord(name) }, null);
+}
+
+/// `fconfigure name ?option? ?value?`.
+pub fn slotConfigure(it: *Interp, name: []const u8, words: []const Value) Error!Value {
+    const argv = try it.alloc().alloc(Value, words.len + 2);
+    argv[0] = slotWord("fconfigure");
+    argv[1] = slotWord(name);
+    @memcpy(argv[2..], words);
+    return cmdConfigure(it, argv, null);
+}
+
+/// The list {failed input output} of the channel `name`: 1 when
+/// `fconfigure -blocking` fails, and the counts of `chan pending`.
+pub fn slotState(it: *Interp, name: []const u8) Error!Value {
+    const failed = if (slotConfigure(it, name, &.{slotWord("-blocking")})) |_| false else |e| blk: {
+        if (e == error.OutOfMemory or it.uncatchable()) return e;
+        break :blk true;
+    };
+    if (failed) return value.newList(it.alloc(), &.{ .{ .int = 1 }, .{ .int = -1 }, .{ .int = -1 } });
+    return value.newList(it.alloc(), &.{ .{ .int = 0 }, try slotPending(it, "input", name), try slotPending(it, "output", name) });
+}
+
+/// `chan pipe`: the list of the names of the read and the write end.
+pub fn slotPipe(it: *Interp) Error!Value {
+    return cmdChan(it, &.{ slotWord("chan"), slotWord("pipe") }, null);
+}
+
+test "the typed channel functions of the C API work with no script" {
+    if (sys.pipe() == null) return error.SkipZigTest;
+    var it: Interp = undefined;
+    try it.init(std.testing.allocator);
+    defer it.deinit();
+    try it.allow(@backingInt(interp.Capability.channels));
+    const ends = try it.list(try slotPipe(&it));
+    const r = try it.str(ends[0]);
+    const wr = try it.str(ends[1]);
+    try slotWrite(&it, wr, "ab\ncd");
+    try slotFlush(&it, wr);
+    try slotClose(&it, wr);
+    try std.testing.expectEqualStrings("2 ab", try it.str(try slotGets(&it, r)));
+    try std.testing.expectEqualStrings("1", try it.str(try slotConfigure(&it, r, &.{slotWord("-blocking")})));
+    try std.testing.expectEqualStrings("0 2 -1", try it.str(try slotState(&it, r)));
+    try std.testing.expectEqualStrings("cd", try it.str(try slotRead(&it, r, null)));
+    try std.testing.expectEqualStrings("1", try it.str(try slotEof(&it, r)));
+    try std.testing.expectEqualStrings("-1 {}", try it.str(try slotGets(&it, r)));
+    try slotClose(&it, r);
+    try std.testing.expectError(error.TclError, slotTell(&it, r));
 }

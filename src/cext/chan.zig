@@ -266,18 +266,11 @@ fn linkOf(c: *Channel) ?*Link {
     return if (c.type == &ztcl_type) @ptrCast(@alignCast(c.data)) else null;
 }
 
-/// Runs a script of the words `words` in the interp of ztcl `handle`.
-/// Gives the code, with the result in `host.reply`.
-fn run(handle: u32, words: []const []const u8) c_int {
-    var ds: DString = undefined;
-    obj.Tcl_DStringInit(&ds);
-    defer obj.Tcl_DStringFree(&ds);
-    for (words) |w| {
-        const z = gpa.dupeSentinel(u8, w, 0) catch oom();
-        defer gpa.free(z);
-        _ = obj.Tcl_DStringAppendElement(&ds, z);
-    }
-    return host.host.eval(handle, ds.string, @intCast(ds.length), 0);
+/// Runs the channel operation `o` of ztcl (`chan.zig`) in the interp of
+/// ztcl `handle` with the typed call, with no script. Gives the code,
+/// with the result in `host.reply`.
+fn run(handle: u32, o: host.Op, words: []const []const u8) c_int {
+    return host.callHandle(handle, o, words);
 }
 
 /// The text of the reply of the last call to ztcl, in C memory.
@@ -320,7 +313,7 @@ fn ztclInput(d: ?*anyopaque, buf: [*]u8, n: c_int, err: *c_int) callconv(.c) c_i
     const l: *Link = @ptrCast(@alignCast(d));
     var nb: [24]u8 = undefined;
     const ns = std.fmt.bufPrint(&nb, "{d}", .{n}) catch unreachable;
-    if (run(l.handle, &.{ "read", l.name, ns }) != OK) {
+    if (run(l.handle, .chan_read, &.{ l.name, ns }) != OK) {
         err.* = EIO;
         return -1;
     }
@@ -329,7 +322,7 @@ fn ztclInput(d: ?*anyopaque, buf: [*]u8, n: c_int, err: *c_int) callconv(.c) c_i
     const b = bytesOfText(t);
     defer gpa.free(b);
     @memcpy(buf[0..b.len], b);
-    if (b.len == 0 and run(l.handle, &.{ "fblocked", l.name }) == OK and replyInt() == 1) {
+    if (b.len == 0 and run(l.handle, .chan_blocked, &.{l.name}) == OK and replyInt() == 1) {
         err.* = EAGAIN;
         return -1;
     }
@@ -340,7 +333,7 @@ fn ztclOutput(d: ?*anyopaque, buf: [*]const u8, n: c_int, err: *c_int) callconv(
     const l: *Link = @ptrCast(@alignCast(d));
     var t = textOfBytes(buf[0..@intCast(n)]);
     defer t.deinit(gpa);
-    if (run(l.handle, &.{ "puts", "-nonewline", l.name, t.items }) != OK) {
+    if (run(l.handle, .chan_write, &.{ l.name, t.items }) != OK) {
         err.* = EIO;
         return -1;
     }
@@ -349,7 +342,7 @@ fn ztclOutput(d: ?*anyopaque, buf: [*]const u8, n: c_int, err: *c_int) callconv(
 
 fn ztclClose(d: ?*anyopaque, _: ?*Interp) callconv(.c) c_int {
     const l: *Link = @ptrCast(@alignCast(d));
-    const rc = run(l.handle, &.{ "close", l.name });
+    const rc = run(l.handle, .chan_close, &.{l.name});
     gpa.free(l.name);
     gpa.destroy(l);
     return rc;
@@ -738,7 +731,7 @@ fn writeBytes(st: *State, bytes: []const u8) c_int {
 fn writeText(st: *State, t: []const u8) c_int {
     if (!canWrite(st)) return -1;
     if (direct(st)) |l| {
-        if (run(l.handle, &.{ "puts", "-nonewline", l.name, t }) != OK) {
+        if (run(l.handle, .chan_write, &.{ l.name, t }) != OK) {
             setErrno(EIO);
             return -1;
         }
@@ -1006,7 +999,7 @@ pub fn Tcl_ReadChars(c: *Channel, o: *Obj, n: abi.Size, append: c_int) callconv(
     if (direct(st)) |l| {
         var nb: [24]u8 = undefined;
         const ns = std.fmt.bufPrint(&nb, "{d}", .{n}) catch unreachable;
-        const rc = if (n < 0) run(l.handle, &.{ "read", l.name }) else run(l.handle, &.{ "read", l.name, ns });
+        const rc = if (n < 0) run(l.handle, .chan_read, &.{l.name}) else run(l.handle, .chan_read, &.{ l.name, ns });
         if (rc != OK) {
             setErrno(EIO);
             return -1;
@@ -1031,7 +1024,7 @@ fn gets(c: *Channel, out: *std.ArrayList(u8)) c_int {
     const st = c.state;
     if (!canRead(st)) return -1;
     if (direct(st)) |l| {
-        if (run(l.handle, &.{ "::apply", "c {list [gets $c l] $l}", l.name }) != OK) {
+        if (run(l.handle, .chan_gets, &.{l.name}) != OK) {
             setErrno(EIO);
             return -1;
         }
@@ -1093,7 +1086,7 @@ pub fn Tcl_Flush(c: *Channel) callconv(.c) c_int {
     if (direct(st)) |l| {
         if (st.mask & TCL_WRITABLE == 0) return OK;
         // A library with no `flush` writes each `puts` at once.
-        _ = run(l.handle, &.{ "::apply", "c {if {[info commands flush] ne {}} {flush $c}}", l.name });
+        _ = run(l.handle, .chan_flush, &.{l.name});
         return OK;
     }
     if (!canWrite(st)) return ERROR;
@@ -1138,7 +1131,7 @@ pub fn Tcl_Seek(c: *Channel, off: i64, whence: c_int) callconv(.c) i64 {
             2 => "end",
             else => "start",
         };
-        if (run(l.handle, &.{ "seek", l.name, ns, w }) != OK) {
+        if (run(l.handle, .chan_seek, &.{ l.name, ns, w }) != OK) {
             setErrno(EINVAL);
             return -1;
         }
@@ -1164,7 +1157,7 @@ pub fn Tcl_Seek(c: *Channel, off: i64, whence: c_int) callconv(.c) i64 {
 pub fn Tcl_Tell(c: *Channel) callconv(.c) i64 {
     const st = c.state;
     if (direct(st)) |l| {
-        if (run(l.handle, &.{ "tell", l.name }) != OK) return -1;
+        if (run(l.handle, .chan_tell, &.{l.name}) != OK) return -1;
         return replyInt();
     }
     if (!canSeek(st.top.type)) return -1;
@@ -1197,18 +1190,18 @@ pub fn Tcl_TruncateChannel(c: *Channel, len: i64) callconv(.c) c_int {
 
 pub fn Tcl_Eof(c: *Channel) callconv(.c) c_int {
     const st = c.state;
-    if (direct(st)) |l| return if (run(l.handle, &.{ "eof", l.name }) == OK) @intCast(replyInt()) else 0;
+    if (direct(st)) |l| return if (run(l.handle, .chan_eof, &.{l.name}) == OK) @intCast(replyInt()) else 0;
     return @intFromBool(st.eof);
 }
 
 pub fn Tcl_InputBlocked(c: *Channel) callconv(.c) c_int {
     const st = c.state;
-    if (direct(st)) |l| return if (run(l.handle, &.{ "fblocked", l.name }) == OK) @intCast(replyInt()) else 0;
+    if (direct(st)) |l| return if (run(l.handle, .chan_blocked, &.{l.name}) == OK) @intCast(replyInt()) else 0;
     return @intFromBool(st.blocked);
 }
 
 fn pending(l: *Link, dir: []const u8) c_int {
-    if (run(l.handle, &.{ "chan", "pending", dir, l.name }) != OK) return 0;
+    if (run(l.handle, .chan_pending, &.{ dir, l.name }) != OK) return 0;
     return @intCast(@max(replyInt(), 0));
 }
 
@@ -1309,7 +1302,7 @@ fn genericOption(st: *State, name: []const u8, ds: *DString, element: bool) bool
 pub fn Tcl_GetChannelOption(ip: ?*Interp, c: *Channel, name: ?[*:0]const u8, ds: *DString) callconv(.c) c_int {
     const st = c.state;
     if (direct(st)) |l| {
-        const rc = if (name) |n| run(l.handle, &.{ "fconfigure", l.name, std.mem.span(n) }) else run(l.handle, &.{ "fconfigure", l.name });
+        const rc = if (name) |n| run(l.handle, .chan_configure, &.{ l.name, std.mem.span(n) }) else run(l.handle, .chan_configure, &.{l.name});
         if (rc != OK) {
             if (ip) |i| host.takeReply(i);
             return ERROR;
@@ -1404,7 +1397,7 @@ pub fn Tcl_SetChannelOption(ip: ?*Interp, c: *Channel, name: [*:0]const u8, v: [
     const st = c.state;
     const n = std.mem.span(name);
     if (direct(st)) |l| {
-        if (run(l.handle, &.{ "fconfigure", l.name, n, std.mem.span(v) }) != OK) {
+        if (run(l.handle, .chan_configure, &.{ l.name, n, std.mem.span(v) }) != OK) {
             if (ip) |i| host.takeReply(i);
             return ERROR;
         }
@@ -1475,7 +1468,7 @@ pub fn Tcl_StackChannel(ip: ?*Interp, t: *const ChannelType, data: ?*anyopaque, 
             l.name = gpa.dupeSentinel(u8, hidden, 0) catch oom();
             st.in_ztcl = true;
         };
-        _ = run(l.handle, &.{ "fconfigure", l.name, "-translation", "binary", "-blocking", "1" });
+        _ = run(l.handle, .chan_configure, &.{ l.name, "-translation", "binary", "-blocking", "1" });
     } else if (flushOut(st) != OK) return null;
     const c = gpa.create(Channel) catch oom();
     c.* = .{ .type = t, .data = data, .mask = mask, .state = st, .down = below };
@@ -1656,7 +1649,7 @@ pub fn Tcl_SetStdChannel(c: ?*Channel, kind: c_int) callconv(.c) void {
 /// of that name.
 fn ztclMode(handle: u32, name: []const u8) ?c_int {
     for (std_names, 0..) |n, i| if (std.mem.eql(u8, n, name)) return if (i == 0) TCL_READABLE else TCL_WRITABLE;
-    if (run(handle, &.{ "::apply", "c {list [catch {fconfigure $c -blocking}] [chan pending input $c] [chan pending output $c]}", name }) != OK) return null;
+    if (run(handle, .chan_state, &.{name}) != OK) return null;
     const t = replyText();
     defer gpa.free(t);
     if (t.len == 0 or t[0] != '0') return null;
@@ -1703,7 +1696,7 @@ pub fn Tcl_GetChannelNamesEx(ip: *Interp, pattern: ?[*:0]const u8) callconv(.c) 
     const l = obj.Tcl_NewListObj(0, null);
     const pat = if (pattern) |p| std.mem.span(p) else "*";
     // The channels of ztcl first, then the others of the package.
-    if (run(ip.handle, &.{ "chan", "names", pat }) == OK) {
+    if (run(ip.handle, .chan_names, &.{pat}) == OK) {
         const r = host.objOf(host.reply);
         obj.incr(r);
         defer obj.decr(r);
@@ -1731,9 +1724,10 @@ pub fn Tcl_SpliceChannel(c: *Channel) callconv(.c) void {
 
 // ---- Channels of ztcl from C ----
 
-/// The channel of ztcl that the script `words` gives the name of.
-fn opened(ip: *Interp, words: []const []const u8) ?*Channel {
-    if (run(ip.handle, words) != OK) {
+/// The channel of ztcl that the operation `o` with `words` gives the
+/// name of.
+fn opened(ip: *Interp, o: host.Op, words: []const []const u8) ?*Channel {
+    if (run(ip.handle, o, words) != OK) {
         host.takeReply(ip);
         return null;
     }
@@ -1747,7 +1741,7 @@ pub fn Tcl_OpenFileChannel(ip: ?*Interp, path: [*:0]const u8, mode: [*:0]const u
     const i = ip orelse anyInterp() orelse return null;
     var pb: [24]u8 = undefined;
     const p = std.fmt.bufPrint(&pb, "0{o}", .{perms}) catch unreachable;
-    return opened(i, &.{ "open", std.mem.span(path), std.mem.span(mode), p });
+    return opened(i, .chan_open, &.{ std.mem.span(path), std.mem.span(mode), p });
 }
 
 pub fn Tcl_FSOpenFileChannel(ip: ?*Interp, path: *Obj, mode: [*:0]const u8, perms: c_int) callconv(.c) ?*Channel {
@@ -1759,12 +1753,11 @@ pub fn Tcl_OpenTcpClient(ip: *Interp, port: c_int, h: [*:0]const u8, my_addr: ?[
     var mb: [16]u8 = undefined;
     var words: std.ArrayList([]const u8) = .empty;
     defer words.deinit(gpa);
-    words.append(gpa, "socket") catch oom();
     if (my_addr) |a| words.appendSlice(gpa, &.{ "-myaddr", std.mem.span(a) }) catch oom();
     if (my_port != 0) words.appendSlice(gpa, &.{ "-myport", std.fmt.bufPrint(&mb, "{d}", .{my_port}) catch unreachable }) catch oom();
     if (async_ != 0) words.append(gpa, "-async") catch oom();
     words.appendSlice(gpa, &.{ std.mem.span(h), std.fmt.bufPrint(&pb, "{d}", .{port}) catch unreachable }) catch oom();
-    return opened(ip, words.items);
+    return opened(ip, .chan_socket, words.items);
 }
 
 pub fn Tcl_OpenCommandChannel(ip: *Interp, argc: abi.Size, argv: [*]const [*:0]const u8, flags: c_int) callconv(.c) ?*Channel {
@@ -1776,11 +1769,11 @@ pub fn Tcl_OpenCommandChannel(ip: *Interp, argc: abi.Size, argv: [*]const [*:0]c
     defer line.deinit(gpa);
     line.print(gpa, "|{s}", .{cmd.string[0..@intCast(cmd.length)]}) catch oom();
     const mode: []const u8 = if (flags & TCL_READABLE != 0 and flags & TCL_WRITABLE != 0) "r+" else if (flags & TCL_WRITABLE != 0) "w" else "r";
-    return opened(ip, &.{ "open", line.items, mode });
+    return opened(ip, .chan_open, &.{ line.items, mode });
 }
 
 pub fn Tcl_CreatePipe(ip: *Interp, rd: *?*Channel, wr: *?*Channel, _: c_int) callconv(.c) c_int {
-    if (run(ip.handle, &.{ "chan", "pipe" }) != OK) {
+    if (run(ip.handle, .chan_pipe, &.{}) != OK) {
         host.takeReply(ip);
         return ERROR;
     }
@@ -1833,8 +1826,8 @@ pub fn Tcl_OpenTcpServer(ip: *Interp, port: c_int, h: ?[*:0]const u8, proc: Acce
     _ = host.createCommand(ip, cmd.ptr, &acceptCmd, null, sv, null);
     var pb: [16]u8 = undefined;
     const ps = std.fmt.bufPrint(&pb, "{d}", .{port}) catch unreachable;
-    if (h) |a| return opened(ip, &.{ "socket", "-server", cmd, "-myaddr", std.mem.span(a), ps });
-    return opened(ip, &.{ "socket", "-server", cmd, ps });
+    if (h) |a| return opened(ip, .chan_socket, &.{ "-server", cmd, "-myaddr", std.mem.span(a), ps });
+    return opened(ip, .chan_socket, &.{ "-server", cmd, ps });
 }
 
 /// The file of `chan` for C stdio. A channel of ztcl has no `FILE`, so
