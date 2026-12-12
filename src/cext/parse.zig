@@ -22,6 +22,7 @@
 
 const std = @import("std");
 const abi = @import("abi.zig");
+const value = @import("../value.zig");
 const obj = @import("obj.zig");
 const scalar = @import("../scalar.zig");
 const host = @import("host.zig");
@@ -529,82 +530,6 @@ fn textOne(p: *Parse, ti: abi.Size) void {
     p.numTokens += 1;
 }
 
-/// `FindElement` of tclUtil.c with no interp: the next element of the
-/// list text `s`. Null for a list with a syntax error.
-fn findElement(s: []const u8, elem: *usize, next: *usize, size: *usize, literal: *bool) bool {
-    var p: usize = 0;
-    var open: usize = 0;
-    var quotes = false;
-    var lit = true;
-    while (p < s.len and isSpace(s[p])) p += 1;
-    if (p == s.len) {
-        elem.* = s.len;
-        next.* = s.len;
-        size.* = 0;
-        literal.* = true;
-        return true;
-    }
-    if (s[p] == '{') {
-        open = 1;
-        p += 1;
-    } else if (s[p] == '"') {
-        quotes = true;
-        p += 1;
-    }
-    const start = p;
-    var sz: usize = 0;
-    var done = false;
-    while (p < s.len) {
-        switch (s[p]) {
-            '{' => if (open != 0) {
-                open += 1;
-            },
-            '}' => if (open > 1) {
-                open -= 1;
-            } else if (open == 1) {
-                sz = p - start;
-                p += 1;
-                if (p >= s.len or isSpace(s[p])) {
-                    done = true;
-                    break;
-                }
-                return false;
-            },
-            '\\' => {
-                if (open == 0) lit = false;
-                var k: usize = 0;
-                _ = parseBackslash(s.ptr + p, s.len - p, &k, null);
-                p += k - 1;
-            },
-            '"' => if (quotes) {
-                sz = p - start;
-                p += 1;
-                if (p >= s.len or isSpace(s[p])) {
-                    done = true;
-                    break;
-                }
-                return false;
-            },
-            else => if (isSpace(s[p]) and open == 0 and !quotes) {
-                sz = p - start;
-                done = true;
-                break;
-            },
-        }
-        p += 1;
-    }
-    if (!done) {
-        if (open != 0 or quotes) return false;
-        sz = p - start;
-    }
-    while (p < s.len and isSpace(s[p])) p += 1;
-    elem.* = start;
-    next.* = p;
-    size.* = sz;
-    literal.* = lit;
-    return true;
-}
-
 pub fn Tcl_ParseCommand(ip: ?*Interp, start0: ?[*]const u8, len: abi.Size, nested: c_int, p: *Parse) callconv(.c) c_int {
     const start: [*]const u8 = start0 orelse "";
     var n: usize = if (len < 0) (if (start0) |s| std.mem.len(@as([*:0]const u8, @ptrCast(s))) else 0) else @intCast(len);
@@ -731,17 +656,18 @@ fn expandWord(p: *Parse, wi: abi.Size) void {
     const list = list_start[0..diff(last.start + @as(usize, @intCast(last.size)), list_start)];
     var count: abi.Size = 0;
     var at: usize = 0;
-    var elem: usize = 0;
-    var next: usize = 0;
-    var size: usize = 0;
-    var literal = true;
-    while (at < list.len) {
-        if (!findElement(list[at..], &elem, &next, &size, &literal) or !literal) {
+    // A bad list, or an element with a backslash, stays one word.
+    while (true) {
+        const e = (value.nextElement(list, at, null) catch {
+            tok(p, wi).type = TOKEN_EXPAND_WORD;
+            return;
+        }) orelse break;
+        if (e.escaped) {
             tok(p, wi).type = TOKEN_EXPAND_WORD;
             return;
         }
-        if (at + elem < list.len) count += 1;
-        at += next;
+        count += 1;
+        at = e.next;
     }
     if (count == 0) {
         p.numWords -= 1;
@@ -754,14 +680,11 @@ fn expandWord(p: *Parse, wi: abi.Size) void {
     p.numTokens = wi + 2 * count;
     var ti = wi;
     at = 0;
-    while (at < list.len) {
-        _ = findElement(list[at..], &elem, &next, &size, &literal);
-        const es = at + elem;
-        at += next;
-        const quoted = es > 0 and (list[es - 1] == '{' or list[es - 1] == '"');
-        const q: usize = @intFromBool(quoted);
-        tok(p, ti).* = .{ .type = TOKEN_SIMPLE_WORD, .start = list.ptr + es - q, .size = cint(size + 2 * q), .numComponents = 1 };
-        tok(p, ti + 1).* = .{ .type = TOKEN_TEXT, .start = list.ptr + es, .size = cint(size), .numComponents = 0 };
+    while (value.nextElement(list, at, null) catch null) |e| : (at = e.next) {
+        const size = e.end - e.start;
+        const q: usize = @intFromBool(e.kind != .bare);
+        tok(p, ti).* = .{ .type = TOKEN_SIMPLE_WORD, .start = list.ptr + e.start - q, .size = cint(size + 2 * q), .numComponents = 1 };
+        tok(p, ti + 1).* = .{ .type = TOKEN_TEXT, .start = list.ptr + e.start, .size = cint(size), .numComponents = 0 };
         ti += 2;
     }
 }
