@@ -448,26 +448,38 @@ const Fake = struct {
         replyText(p[0..n]);
         return 0;
     }
-    fn varGet(_: u32, p: [*]const u8, n: usize, _: c_int) callconv(.c) i32 {
-        const v = vars.get(p[0..n]) orelse {
-            replyText("no such variable");
-            return 1;
-        };
-        replyText(v);
-        return 0;
-    }
-    fn varSet(_: u32, p: [*]const u8, n: usize, a: *const Arg, _: c_int) callconv(.c) i32 {
-        const o = objOf(a.*);
-        incr(o);
-        defer decr(o);
-        const k = gpa.dupe(u8, p[0..n]) catch unreachable;
-        vars.put(gpa, k, gpa.dupe(u8, text(o)) catch unreachable) catch unreachable;
+    /// The typed call: only the variable operations.
+    fn hostCall(_: u32, op: u32, args: [*]const Arg, n: u32) callconv(.c) i32 {
+        const name = objOf(args[0]);
+        incr(name);
+        defer decr(name);
+        switch (@as(bridge.Op, @fromBackingInt(op))) {
+            .var_get => {
+                const v = vars.get(text(name)) orelse {
+                    replyText("no such variable");
+                    return 1;
+                };
+                replyText(v);
+            },
+            .var_set => {
+                std.debug.assert(n == 2);
+                const o = objOf(args[1]);
+                incr(o);
+                defer decr(o);
+                const k = gpa.dupe(u8, text(name)) catch unreachable;
+                vars.put(gpa, k, gpa.dupe(u8, text(o)) catch unreachable) catch unreachable;
+            },
+            else => {
+                replyText("no such operation");
+                return 1;
+            },
+        }
         return 0;
     }
     fn provide(_: u32, _: [*]const u8, _: usize, _: [*]const u8, _: usize) callconv(.c) i32 {
         return 0;
     }
-    const h: Host = .{ .cmd_create = cmdCreate, .cmd_delete = cmdDelete, .eval = eval, .var_get = varGet, .var_set = varSet, .pkg_provide = provide };
+    const h: Host = .{ .cmd_create = cmdCreate, .cmd_delete = cmdDelete, .eval = eval, .call = hostCall, .pkg_provide = provide };
 };
 
 /// A command that counts to the int of its argument through

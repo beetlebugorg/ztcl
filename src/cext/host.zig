@@ -88,8 +88,10 @@ pub const Arg = extern struct {
     bits: u64,
 };
 
-/// The operations of `interpOp` of `zside.zig` (`Host.interp_op`).
-pub const InterpOp = enum(u32) {
+/// The operations of the typed call `Host.call` (`zside.call`). Each
+/// one is a function of `zside.ops` with the same name, and its
+/// arguments are an array of `Arg`s.
+pub const Op = enum(u32) {
     /// {path}: the handle of the child at `path`, or 0.
     child = 1,
     /// The handle of the parent, or 0.
@@ -113,6 +115,15 @@ pub const InterpOp = enum(u32) {
     /// {add name level strict} or {remove name}: an execution hook of
     /// the interp that runs command `name` (`trace.addExecHook`).
     exec_hook = 12,
+    /// {name}: the value of a variable of the current frame.
+    var_get = 13,
+    /// {name value}
+    var_set = 14,
+    /// {name complain}: unsets a variable, as `unset` does.
+    var_unset = 15,
+    /// {level other local}: links `local` to `other` of frame `level`,
+    /// as `upvar` does.
+    var_upvar = 16,
     _,
 };
 
@@ -127,10 +138,6 @@ pub const Host = struct {
     /// text keeps its value (ztcl#1974). Null when the path has none:
     /// the text runs.
     eval_words: ?*const fn (handle: u32, script: [*]const u8, len: usize, words: *const Arg, flags: c_int) callconv(.c) i32 = null,
-    /// Reads a variable. Gives 0 with the value in the reply, or 1 with
-    /// the error in the reply.
-    var_get: *const fn (handle: u32, name: [*]const u8, len: usize, flags: c_int) callconv(.c) i32,
-    var_set: *const fn (handle: u32, name: [*]const u8, len: usize, v: *const Arg, flags: c_int) callconv(.c) i32,
     pkg_provide: *const fn (handle: u32, name: [*]const u8, len: usize, version: [*]const u8, vlen: usize) callconv(.c) i32,
     /// Cancels the script of the interp, from any thread. Text of length
     /// 0 gives the default message. Null when the path has no cancel.
@@ -146,9 +153,9 @@ pub const Host = struct {
     /// a return: the list {errorCode errorInfo hasInfo errorLine
     /// returnCode returnLevel}. An empty errorCode keeps the code of ztcl.
     err_set: ?*const fn (handle: u32, a: *const Arg) callconv(.c) i32 = null,
-    /// Runs an operation of the interp tree (`zside.InterpOp`) with the
-    /// list `a`. Gives the code of Tcl, and the value in the reply.
-    interp_op: ?*const fn (handle: u32, op: u32, a: *const Arg) callconv(.c) i32 = null,
+    /// Runs operation `op` (`Op`) with the `n` arguments at `args`. Gives
+    /// the code of Tcl, and the value or the message in the reply.
+    call: *const fn (handle: u32, op: u32, args: [*]const Arg, n: u32) callconv(.c) i32,
     /// The interp of the package for `handle` in the native path, where
     /// it is part of the shadow of ztcl. Null in the WebAssembly path.
     interp_ptr: ?*const fn (handle: u32) callconv(.c) ?*Interp = null,
@@ -158,12 +165,10 @@ const wasm_host = struct {
     extern "ztcl" fn cmd_create(handle: u32, id: u32, name: [*]const u8, len: usize) i32;
     extern "ztcl" fn cmd_delete(handle: u32, name: [*]const u8, len: usize) i32;
     extern "ztcl" fn eval(handle: u32, script: [*]const u8, len: usize, flags: c_int) i32;
-    extern "ztcl" fn var_get(handle: u32, name: [*]const u8, len: usize, flags: c_int) i32;
-    extern "ztcl" fn var_set(handle: u32, name: [*]const u8, len: usize, v: *const Arg, flags: c_int) i32;
     extern "ztcl" fn pkg_provide(handle: u32, name: [*]const u8, len: usize, version: [*]const u8, vlen: usize) i32;
     extern "ztcl" fn err_get(handle: u32) i32;
     extern "ztcl" fn err_set(handle: u32, a: *const Arg) i32;
-    extern "ztcl" fn interp_op(handle: u32, op: u32, a: *const Arg) i32;
+    extern "ztcl" fn call(handle: u32, op: u32, args: [*]const Arg, n: u32) i32;
 };
 
 pub fn noHost() noreturn {
@@ -174,12 +179,10 @@ pub var host: Host = if (builtin.target.cpu.arch == .wasm32) .{
     .cmd_create = &wasm_host.cmd_create,
     .cmd_delete = &wasm_host.cmd_delete,
     .eval = &wasm_host.eval,
-    .var_get = &wasm_host.var_get,
-    .var_set = &wasm_host.var_set,
     .pkg_provide = &wasm_host.pkg_provide,
     .err_get = &wasm_host.err_get,
     .err_set = &wasm_host.err_set,
-    .interp_op = &wasm_host.interp_op,
+    .call = &wasm_host.call,
 } else .{
     .cmd_create = struct {
         fn f(_: u32, _: u32, _: [*]const u8, _: usize) callconv(.c) i32 {
@@ -196,13 +199,8 @@ pub var host: Host = if (builtin.target.cpu.arch == .wasm32) .{
             noHost();
         }
     }.f,
-    .var_get = struct {
-        fn f(_: u32, _: [*]const u8, _: usize, _: c_int) callconv(.c) i32 {
-            noHost();
-        }
-    }.f,
-    .var_set = struct {
-        fn f(_: u32, _: [*]const u8, _: usize, _: *const Arg, _: c_int) callconv(.c) i32 {
+    .call = struct {
+        fn f(_: u32, _: u32, _: [*]const Arg, _: u32) callconv(.c) i32 {
             noHost();
         }
     }.f,
@@ -595,6 +593,25 @@ pub fn takeReply(ip: *Interp) void {
     Tcl_SetObjResult(ip, objOf(reply));
 }
 
+/// Runs operation `o` of ztcl with the arguments `words` through
+/// `host.call`. Gives the code, with the value or the message in `reply`.
+pub fn call(ip: *Interp, o: Op, words: []const *Obj) c_int {
+    const l = obj.Tcl_NewListObj(@intCast(words.len), words.ptr);
+    incr(l);
+    defer decr(l);
+    // A new list of C crosses as kind 3: its elements are the arguments.
+    const a = argOf(l);
+    const args: [*]const Arg = @ptrFromInt(@as(usize, @intCast(a.bits)));
+    return host.call(ip.handle, @backingInt(o), args, a.len);
+}
+
+/// `call` with text arguments.
+pub fn callText(ip: *Interp, o: Op, words: []const []const u8) c_int {
+    var objs: [4]*Obj = undefined;
+    for (words, objs[0..words.len]) |w, *x| x.* = Tcl_NewStringObj(w.ptr, @intCast(w.len));
+    return call(ip, o, objs[0..words.len]);
+}
+
 pub fn Tcl_EvalObjEx(ip: *Interp, o: *Obj, flags: c_int) callconv(.c) c_int {
     incr(o);
     defer decr(o);
@@ -670,7 +687,7 @@ pub fn getVar(ip: *Interp, n1: []const u8, n2: ?[]const u8, flags: c_int) ?*Obj 
     defer buf.deinit(gpa);
     const n = varName(&buf, n1, n2);
     if (elementWithIndex(ip, n, n1, n2, "read", flags)) return null;
-    if (host.var_get(ip.handle, n.ptr, n.len, flags) != 0) {
+    if (callText(ip, .var_get, &.{n}) != 0) {
         if (flags & TCL_LEAVE_ERR_MSG != 0) {
             takeReply(ip);
             @import("errors.zig").takeError(ip);
@@ -703,8 +720,7 @@ pub fn setVar(ip: *Interp, n1: []const u8, n2: ?[]const u8, v: *Obj, flags: c_in
     defer buf.deinit(gpa);
     const n = varName(&buf, n1, n2);
     if (elementWithIndex(ip, n, n1, n2, "set", flags)) return null;
-    const a = argOf(v);
-    if (host.var_set(ip.handle, n.ptr, n.len, &a, flags) != 0) {
+    if (call(ip, .var_set, &.{ Tcl_NewStringObj(n.ptr, @intCast(n.len)), v }) != 0) {
         if (flags & TCL_LEAVE_ERR_MSG != 0) {
             takeReply(ip);
             @import("errors.zig").takeError(ip);
@@ -1214,7 +1230,7 @@ const InterpState = struct {
 };
 
 fn readGlobal(ip: *Interp, name: []const u8) ?*Obj {
-    if (host.var_get(ip.handle, name.ptr, name.len, 0) != 0) return null;
+    if (callText(ip, .var_get, &.{name}) != 0) return null;
     const o = objOf(reply);
     incr(o);
     return o;
@@ -1239,8 +1255,7 @@ pub fn Tcl_RestoreInterpState(ip: *Interp, st: *InterpState) callconv(.c) c_int 
     const code = st.code;
     inline for (.{ .{ "::errorInfo", "info" }, .{ "::errorCode", "code_var" } }) |p| {
         if (@field(st, p[1])) |o| {
-            const a = argOf(o);
-            _ = host.var_set(ip.handle, p[0].ptr, p[0].len, &a, 0);
+            _ = call(ip, .var_set, &.{ Tcl_NewStringObj(p[0].ptr, @intCast(p[0].len)), o });
         }
     }
     Tcl_SetObjResult(ip, st.result);

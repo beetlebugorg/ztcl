@@ -68,7 +68,7 @@ WASI 0.2 and 0.3 (the component model) come after the JIT tier. The canonical AB
 
 ## The module ABI for C packages (04e)
 
-`docs/dev/cext-tasks/04e-wasm-engine.md` has the plan: a C package built for `wasm32-wasi` with `libztclstubs.a` imports the 6 functions of the module `ztcl` (`cmd_create`, `cmd_delete`, `eval`, `var_get`, `var_set`, `pkg_provide`) and exports `ztcl_cext_dispatch`. In native ztcl, these imports are host functions of `cmd.zig`, and `load FILE.wasm` instantiates the package with them and with WASI.
+`docs/dev/cext-tasks/04e-wasm-engine.md` has the plan: a C package built for `wasm32-wasi` with `libztclstubs.a` imports the functions of the module `ztcl` (`cmd_create`, `cmd_delete`, `eval`, `pkg_provide`, `err_get`, `err_set`, and `call`, the typed call of `zside.Op` for variables and the interp tree) and exports `ztcl_cext_dispatch`. In native ztcl, these imports are host functions of `cmd.zig`, and `load FILE.wasm` instantiates the package with them and with WASI.
 
 ## State
 
