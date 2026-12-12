@@ -1,0 +1,1 @@
+- **One number scan for string is, expr, and the C API** (#2306): `string is integer` and `string is double` with `-failindex` give the index of Tcl 8.6, such as 8 for `infinityinf` and 1 for `08)nano`. The errors of `expr` for a bad number and `Tcl_ParseExpr` use the same scan of `TclParseNumber`.

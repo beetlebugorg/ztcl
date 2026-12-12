@@ -628,6 +628,199 @@ fn parseIntRaw(text: []const u8, wrap: bool) ?i64 {
     return @bitCast(acc);
 }
 
+/// The result of `scanNumber`.
+pub const Num = struct { ok: bool, end: usize, double: bool };
+
+/// The forms that `scanNumber` reads, as the flags of `TclParseNumber`.
+pub const ScanOptions = struct {
+    /// Skip white space and one sign at the start, and the white space
+    /// after the number (no `TCL_PARSE_NO_WHITESPACE`).
+    prefix: bool = false,
+    /// Integers only (`TCL_PARSE_INTEGER_ONLY`): the scan stops at a
+    /// point, an exponent, and a word such as Inf.
+    int_only: bool = false,
+};
+
+/// The number scan of `TclParseNumber` (generic/tclStrToD.c of Tcl
+/// 8.6.16) for the forms of Tcl 8.6. `end` is the end of the longest
+/// number at the start of `s`, or the stop of the scan when no number is
+/// there. The parse of `Tcl_ParseExpr`, the diagnostics of `expr`, and
+/// the index of `string is -failindex` use it.
+pub fn scanNumber(s: []const u8, o: ScanOptions) Num {
+    const State = enum { initial, zero, zero_x, hex, zero_b, binary, zero_o, octal, bad_octal, decimal, leading_point, fraction, exp_start, exp_sign, exponent, i, in, inf, infi, infin, infini, infinit, infinity, n, na, nan, nan_paren, nan_hex, nan_finish };
+    var state: State = .initial;
+    var accept: State = .initial;
+    var accept_at: usize = 0;
+    var explicit_octal = false;
+    var nan_digits: usize = 0;
+    var p: usize = 0;
+    if (o.prefix) {
+        while (p < s.len and isSpace(s[p])) p += 1;
+        if (p < s.len and (s[p] == '+' or s[p] == '-')) p += 1;
+    }
+    scan: while (true) : (p += 1) {
+        const c: u8 = if (p < s.len) s[p] else 0;
+        state: switch (state) {
+            .initial => switch (c) {
+                '0' => state = .zero,
+                '1'...'9' => state = .decimal,
+                '.' => if (o.int_only) break :scan else {
+                    state = .leading_point;
+                },
+                'I', 'i' => if (o.int_only) break :scan else {
+                    state = .i;
+                },
+                'N', 'n' => if (o.int_only) break :scan else {
+                    state = .n;
+                },
+                else => break :scan,
+            },
+            .zero => {
+                accept = .zero;
+                accept_at = p;
+                switch (c) {
+                    'x', 'X' => state = .zero_x,
+                    'b', 'B' => state = .zero_b,
+                    'o', 'O' => {
+                        explicit_octal = true;
+                        state = .zero_o;
+                    },
+                    else => continue :state .octal,
+                }
+            },
+            .octal, .zero_o => {
+                if (state == .octal) {
+                    accept = .octal;
+                    accept_at = p;
+                }
+                switch (c) {
+                    '0'...'7' => state = .octal,
+                    else => continue :state .bad_octal,
+                }
+            },
+            .bad_octal => {
+                if (explicit_octal or o.int_only) break :scan;
+                switch (c) {
+                    '0'...'9' => state = .bad_octal,
+                    '.' => state = .fraction,
+                    'E', 'e' => state = .exp_start,
+                    else => break :scan,
+                }
+            },
+            .hex, .zero_x => {
+                if (state == .hex) {
+                    accept = .hex;
+                    accept_at = p;
+                }
+                if (std.ascii.isHex(c)) state = .hex else break :scan;
+            },
+            .binary, .zero_b => {
+                if (state == .binary) {
+                    accept = .binary;
+                    accept_at = p;
+                }
+                if (c == '0' or c == '1') state = .binary else break :scan;
+            },
+            .decimal => {
+                accept = .decimal;
+                accept_at = p;
+                switch (c) {
+                    '0'...'9' => {},
+                    '.' => if (o.int_only) break :scan else {
+                        state = .fraction;
+                    },
+                    'E', 'e' => if (o.int_only) break :scan else {
+                        state = .exp_start;
+                    },
+                    else => break :scan,
+                }
+            },
+            .fraction => {
+                accept = .fraction;
+                accept_at = p;
+                switch (c) {
+                    'E', 'e' => state = .exp_start,
+                    '0'...'9' => {},
+                    else => break :scan,
+                }
+            },
+            .leading_point => if (std.ascii.isDigit(c)) {
+                state = .fraction;
+            } else break :scan,
+            .exp_start => switch (c) {
+                '+', '-' => state = .exp_sign,
+                else => continue :state .exp_sign,
+            },
+            .exp_sign => if (std.ascii.isDigit(c)) {
+                state = .exponent;
+            } else break :scan,
+            .exponent => {
+                accept = .exponent;
+                accept_at = p;
+                if (!std.ascii.isDigit(c)) break :scan;
+            },
+            .i => if (c == 'n' or c == 'N') {
+                state = .in;
+            } else break :scan,
+            .in => if (c == 'f' or c == 'F') {
+                state = .inf;
+            } else break :scan,
+            .inf => {
+                accept = .inf;
+                accept_at = p;
+                if (c == 'i' or c == 'I') state = .infi else break :scan;
+            },
+            .infi => if (c == 'n' or c == 'N') {
+                state = .infin;
+            } else break :scan,
+            .infin => if (c == 'i' or c == 'I') {
+                state = .infini;
+            } else break :scan,
+            .infini => if (c == 't' or c == 'T') {
+                state = .infinit;
+            } else break :scan,
+            .infinit => if (c == 'y' or c == 'Y') {
+                state = .infinity;
+            } else break :scan,
+            .n => if (c == 'a' or c == 'A') {
+                state = .na;
+            } else break :scan,
+            .na => if (c == 'n' or c == 'N') {
+                state = .nan;
+            } else break :scan,
+            .nan => {
+                accept = .nan;
+                accept_at = p;
+                if (c == '(') state = .nan_paren else break :scan;
+            },
+            .nan_hex, .nan_paren => {
+                if (state == .nan_hex and c == ')') {
+                    state = .nan_finish;
+                } else if (isSpace(c)) {} else if (nan_digits < 13 and std.ascii.isHex(c)) {
+                    nan_digits += 1;
+                    state = .nan_hex;
+                } else break :scan;
+            },
+            .nan_finish, .infinity => {
+                accept = state;
+                accept_at = p;
+                break :scan;
+            },
+        }
+        if (p >= s.len) break;
+    }
+    if (accept == .initial) return .{ .ok = false, .end = p, .double = false };
+    const double = switch (accept) {
+        .fraction, .exponent, .inf, .infinity, .nan, .nan_finish => true,
+        else => false,
+    };
+    var end = accept_at;
+    if (o.prefix) {
+        while (end < s.len and isSpace(s[end])) end += 1;
+    }
+    return .{ .ok = true, .end = end, .double = double };
+}
+
 pub fn parseDouble(text: []const u8) ?f64 {
     if (parseDoubleRaw(text)) |d| return d;
     const t = tcl9Form(text) orelse return null;
