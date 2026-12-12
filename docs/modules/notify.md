@@ -68,7 +68,7 @@ The notifier is the first of these that exists:
 |---|---|
 | macOS | `/usr/bin/osascript` with `display notification`. The notification shows under the name of Script Editor. A program in an app bundle uses `notify_host` to show it under the name of the app. |
 | Windows | A toast of the notification center, through `Windows.UI.Notifications` of WinRT: a `ToastGeneric` toast with the title, the subtitle, and the body as its texts. The toast shows under the name `ztcl`. An unpackaged program needs an app user model ID for a toast, so the first notification writes the key `HKCU\Software\Classes\AppUserModelId\ztcl.ztcl` with its `DisplayName`, and a program in a package or a ztk app can give `notify_host`. |
-| Linux | None in this version. With no host, the command gives `ZTCL NOTIFY UNAVAILABLE`. |
+| Linux | `Notify` of `org.freedesktop.Notifications` on the D-Bus session bus (the Desktop Notifications Specification), under the name `ztcl`, with the time of the server. The service has no subtitle, so the subtitle is the first line of the body. A server with the capability `body-markup` reads the body as markup, so `&`, `<`, and `>` go to it as `&amp;`, `&lt;`, and `&gt;`. The bus is `DBUS_SESSION_BUS_ADDRESS`, else `$XDG_RUNTIME_DIR/bus`, and each call waits at most 5 seconds. With no bus or no service, the command gives `ZTCL NOTIFY UNAVAILABLE`. |
 | WASI, the web | The command needs a host. |
 
 On macOS the texts go to a fixed script as its arguments:
@@ -91,8 +91,8 @@ So no text of the caller is AppleScript code. The standard input, output, and er
 | `ZTCL NOTIFY TEXT` | `the body of a notification has a NUL byte` (and for the title and the subtitle) |
 | `ZTCL NOTIFY TEXT` | `the title of a notification is not UTF-8` (and for the subtitle and the body) |
 | `ZTCL NOTIFY LENGTH` | `the title of a notification has more than 256 bytes`, and `... more than 4096 bytes` for the body |
-| `ZTCL NOTIFY FAILED` | `the system did not show the notification`: the host gave false, `osascript` ended with a status other than 0, or a call of WinRT for the toast failed |
-| `ZTCL NOTIFY UNAVAILABLE` | `ztcl::notify is not available on Linux yet` (or Windows): no host, and no system notifier |
+| `ZTCL NOTIFY FAILED` | `the system did not show the notification`: the host gave false, `osascript` ended with a status other than 0, a call of WinRT for the toast failed, or the service of freedesktop gave an error |
+| `ZTCL NOTIFY UNAVAILABLE` | `no notification service of freedesktop: no service on the session bus` (or `no D-Bus session bus`) on Linux, and `ztcl::notify is not available on this platform yet` elsewhere: no host, and no system notifier |
 
 ```tcl
 if {[catch {ztcl::notify Done -body "Saved."} msg]} {

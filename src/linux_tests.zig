@@ -199,3 +199,88 @@ test "ztcl::linux::settings and screenshot on a fake portal" {
         }
     }
 }
+
+/// A notification server of freedesktop on a private bus: it answers
+/// GetCapabilities, with `body-markup` when `markup` is set, and keeps
+/// the summary and the body of one Notify.
+const FakeNotifier = struct {
+    address: []const u8,
+    markup: bool,
+    ready: std.atomic.Value(bool) = .init(false),
+    failed: bool = false,
+    summary: [64]u8 = undefined,
+    summary_len: usize = 0,
+    body: [64]u8 = undefined,
+    body_len: usize = 0,
+
+    fn run(f: *FakeNotifier) void {
+        f.serve() catch {
+            f.failed = true;
+            f.ready.store(true, .release);
+        };
+    }
+
+    fn serve(f: *FakeNotifier) !void {
+        var it: tcl.Interp = undefined;
+        try it.init(std.heap.page_allocator);
+        defer it.deinit();
+        var c = try bus.connect(&it, f.address, bus.deadlineIn(10_000));
+        defer c.close(it.alloc());
+        const owner = try bus.call(&it, &c, .{ .dest = "org.freedesktop.DBus", .path = "/org/freedesktop/DBus", .interface = "org.freedesktop.DBus", .member = "RequestName", .signature = "su" }, &.{ .{ .str = "org.freedesktop.Notifications" }, .{ .int = 4 } });
+        if (owner.kind == .err) return error.NoName;
+        f.ready.store(true, .release);
+        while (true) {
+            const m = try bus.read(&c, it.alloc());
+            if (m.kind != .call) continue;
+            var o: bus.Out = .{ .kind = .reply, .dest = m.sender, .reply_serial = m.serial };
+            if (std.mem.eql(u8, m.member, "GetCapabilities")) {
+                o.signature = "as";
+                _ = try bus.send(&it, &c, o, &.{.{ .str = if (f.markup) "actions body body-markup" else "body" }});
+            } else if (std.mem.eql(u8, m.member, "Notify")) {
+                const body = try it.list(try bus.bodyList(&it, &m));
+                const s = try it.str(body[3]);
+                const b = try it.str(body[4]);
+                @memcpy(f.summary[0..s.len], s);
+                f.summary_len = s.len;
+                @memcpy(f.body[0..b.len], b);
+                f.body_len = b.len;
+                o.signature = "u";
+                _ = try bus.send(&it, &c, o, &.{.{ .int = 7 }});
+                return;
+            }
+        }
+    }
+};
+
+test "ztcl::notify on a fake notification server of freedesktop" {
+    if (!on) return error.SkipZigTest;
+    const daemon = "/usr/bin/dbus-daemon";
+    std.Io.Dir.cwd().access(t.io, daemon, .{}) catch return error.SkipZigTest;
+    var it: tcl.Interp = undefined;
+    try it.init(t.allocator);
+    defer it.deinit();
+    try it.allow(@backingInt(cap.notify) | @backingInt(cap.exec) | @backingInt(cap.channels));
+    // No bus.
+    it.dbus_session = "unix:path=/nonexistent/ztcl-bus";
+    try t.expectEqualStrings("ZTCL NOTIFY UNAVAILABLE", try ev(&it, "catch {ztcl::notify a}; set ::errorCode"));
+    const out = try ev(&it, "exec " ++ daemon ++ " --session --print-address --fork --print-pid");
+    var lines = std.mem.tokenizeScalar(u8, out, '\n');
+    const address = lines.next() orelse return error.SkipZigTest;
+    const pid = try std.fmt.parseInt(i32, std.mem.trim(u8, lines.next() orelse return error.SkipZigTest, " "), 10);
+    defer _ = std.os.linux.kill(pid, std.os.linux.SIG.TERM);
+    it.dbus_session = try it.alloc().dupe(u8, address);
+    // A bus with no notification service.
+    try t.expectEqualStrings("ZTCL NOTIFY UNAVAILABLE", try ev(&it, "catch {ztcl::notify a}; set ::errorCode"));
+    for ([_]bool{ false, true }) |markup| {
+        var f: FakeNotifier = .{ .address = address, .markup = markup };
+        const th = try std.Thread.spawn(.{}, FakeNotifier.run, .{&f});
+        while (!f.ready.load(.acquire)) std.Thread.yield() catch {};
+        try t.expect(!f.failed);
+        const r = ev(&it, "ztcl::notify Build -subtitle {a & b} -body {<pass>}");
+        th.join();
+        try t.expectEqualStrings("", try r);
+        try t.expect(!f.failed);
+        try t.expectEqualStrings("Build", f.summary[0..f.summary_len]);
+        try t.expectEqualStrings(if (markup) "a &amp; b\n&lt;pass&gt;" else "a & b\n<pass>", f.body[0..f.body_len]);
+    }
+}

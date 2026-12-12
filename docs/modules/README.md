@@ -34,7 +34,7 @@ The `ztcl::` modules are built into ztcl. A module loads with `package require`,
 | [`ztcl::file`](file.md) | Flushes a file channel and syncs its file to the disk, or syncs a folder. | `file` | Linux, macOS, x86-64 Windows; WASI preview 1 |
 | [`ztcl::open`](open.md) | Opens a URL or a file in the default app of the system. | `launch` | macOS, Windows; Linux with a host callback |
 | [`ztcl::linux`](linux.md) | Calls the services of the D-Bus buses of a Linux desktop, and its Settings and Screenshot portals. | `linux` | Linux |
-| [`ztcl::notify`](notify.md) | Shows a notification of the system. | `notify` | macOS; the others with a host callback |
+| [`ztcl::notify`](notify.md) | Shows a notification of the system. | `notify` | macOS, Windows, Linux; the others with a host callback |
 | [`ztcl::location`](location.md) | Gives the position of a phone. | `location` | with a host callback: ztk on iOS and macOS |
 | [`ztcl::motion`](motion.md) | Gives the readings of the accelerometer, the gyroscope, the rotation, and the heading of a phone. | `sensors` | with a host callback: ztk on iOS and Android |
 | [`ztcl::audio`](audio.md) | Plays sounds on a phone, and sets its audio session. | `audio`; `channels` for a file | with a host callback: ztk on Android and iOS |

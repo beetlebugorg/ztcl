@@ -1,0 +1,1 @@
+- **`ztcl::notify` on Linux** (#108): a notification goes to `org.freedesktop.Notifications` on the D-Bus session bus, with the subtitle as the first line of the body. A desktop with no notification service gives `ZTCL NOTIFY UNAVAILABLE`.
