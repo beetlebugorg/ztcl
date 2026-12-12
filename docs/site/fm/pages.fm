@@ -4,6 +4,7 @@
 # Learn course before docs/language.md and after docs/i18n.md.
 group Start
 README.md overview/ Overview
+docs/ztcl-and-tcl.md ztcl-and-tcl/ "What ztcl adds to Tcl"
 docs/install.md install/ Install
 docs/sdks.md sdks/ "Programs and SDKs"
 docs/quickstart.md quickstart/ "Quick start"
