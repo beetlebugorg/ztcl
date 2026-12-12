@@ -232,6 +232,18 @@ The `args` of the model entry name the words of the usage message, and `tcl` giv
 
 `ztcl::speech families` and `ztcl::speech::_digest` are the first commands from typed functions. The other commands of `ztcl::speech` are commands of a handle, and they need a parameter of a handle type. The adapter cannot yet do these: a callback, a handle of a command such as a model, and a variable count of words.
 
+### The result of step 11, part 1
+
+The first part of step 11 (ztcl#2302) makes the exports of the C API of ztcl with the adapter `cApi` (`src/capi.zig`):
+
+- `core` has one typed Zig function for each entry of the model `src/api/ztcl.zig`, with the name of the entry. A function takes `*Handle`, `[]const u8`, `Output`, `Command`, `u64`, or `usize`, and gives `void`, a value, a `[:0]const u8` text, or an error union.
+- `cApi(entry)` makes the C function: a text is a pointer and a length, an `Output` or a `Command` is a function and its context, a `bool` is an `int`, and a text result gives its length through a pointer for the kind `text`. An error gives the code of the fail "out of memory" for `error.OutOfMemory`, else the code of the first other fail of the entry. `new` gives null on an error.
+- The check of the old `checkExport` is now in the adapter: it compares the C types that it makes with the types of the model.
+- `src/capi.zig` has no hand-written export. The header, the Go package, and the Rust crate have no change.
+- `zig build api-dump` writes `zig-out/api/ztcl-capi.tsv`: the surface, the name, the C signature, and the core function of each export. `zig build test-capi` runs the tests of `src/capi.zig`.
+
+Left for part 2: a model of `ztcl::speech` (`src/speech/capi.zig`), with its structs and out pointers, and the rows of the slots of `tclSlot` and the commands of `tclCommand` in the dump.
+
 ### Worked example 2: `pack` in ztk with no Tcl words
 
 Today `ztk_pack` builds the words `pack configure PATH -side left ...`, and `pack.command` (ztk `src/pack.zig:305`) parses them again.

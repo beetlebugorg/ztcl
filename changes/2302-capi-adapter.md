@@ -1,0 +1,2 @@
+- **C API of ztcl from typed functions** (#2302): the adapter `cApi` makes each export of `include/ztcl.h` from a typed Zig function and the entry of the model, and checks the two against each other. `zig build api-dump` writes `zig-out/api/ztcl-capi.tsv`, with the C signature and the core function of each export. `zig build test-capi` runs the tests of the C API. The header and the exports stay the same.
+<!-- area: Tools -->

@@ -79,74 +79,170 @@ fn setResult(h: *Handle, text: []const u8) void {
     h.result.appendAssumeCapacity(0);
 }
 
-/// Makes an interpreter that follows Tcl 9.1, with no capability, no
-/// compute limit, and a memory limit of 2 GiB. Gives null when the
-/// memory is full.
-export fn ztcl_new() ?*Handle {
-    const h = gpa.create(Handle) catch return null;
-    h.* = .{ .it = undefined };
-    h.it.init(gpa) catch {
+/// The result of an error of the interp: its message, or the name of a
+/// Zig error.
+fn setError(h: *Handle, e: anyerror) void {
+    setResult(h, if (e == error.TclError) h.it.str(h.it.result) catch "out of memory" else @errorName(e));
+}
+
+/// A function and its context for the text of `puts`.
+pub const Output = struct { f: ?OutputFn, ctx: ?*anyopaque };
+
+/// A function and its context for a command of `ztcl_register`.
+pub const Command = struct { f: ?CommandFn, ctx: ?*anyopaque };
+
+/// The typed functions of the C API, one for each entry of the model,
+/// with the name of the entry. `cApi` makes the export `ztcl_NAME` of
+/// each one. An error gives the code of a fail of the entry: see
+/// `status`.
+pub const core = struct {
+    pub fn new() error{OutOfMemory}!*Handle {
+        const h = try gpa.create(Handle);
+        h.* = .{ .it = undefined };
+        h.it.init(gpa) catch {
+            gpa.destroy(h);
+            return error.OutOfMemory;
+        };
+        h.it.output = .{ .ctx = h, .write = write, .err = writeErr, .err_ctx = h };
+        h.it.mem_limit = 2 << 30;
+        return h;
+    }
+
+    pub fn delete(h: *Handle) void {
+        h.result.deinit(gpa);
+        h.info.deinit(gpa);
+        h.it.deinit();
+        freeEnv(h.env);
         gpa.destroy(h);
-        return null;
-    };
-    h.it.output = .{ .ctx = h, .write = write, .err = writeErr, .err_ctx = h };
-    h.it.mem_limit = 2 << 30;
-    return h;
-}
+    }
 
-export fn ztcl_delete(h: *Handle) void {
-    h.result.deinit(gpa);
-    h.info.deinit(gpa);
-    h.it.deinit();
-    freeEnv(h.env);
-    gpa.destroy(h);
-}
+    pub fn set_output(h: *Handle, w: Output) void {
+        h.out_fn = w.f;
+        h.out_ctx = w.ctx;
+    }
 
-/// Sets the function that gets the output of `puts`. With no function,
-/// the output is lost.
-export fn ztcl_set_output(h: *Handle, f: ?OutputFn, ctx: ?*anyopaque) void {
-    h.out_fn = f;
-    h.out_ctx = ctx;
-}
+    pub fn set_error_output(h: *Handle, w: Output) void {
+        h.err_fn = w.f;
+        h.err_ctx = w.ctx;
+    }
 
-/// Sets the function that gets the output of `puts stderr`. With no
-/// function, that output goes to the function of `ztcl_set_output`.
-export fn ztcl_set_error_output(h: *Handle, f: ?OutputFn, ctx: ?*anyopaque) void {
-    h.err_fn = f;
-    h.err_ctx = ctx;
-}
+    /// Call it before the first script.
+    pub fn set_tcl_version(h: *Handle, v: []const u8) error{ NoLevel, OutOfMemory }!void {
+        try h.it.setTclVersion(ztcl.interp.TclVersion.parse(v) orelse return error.NoLevel);
+    }
 
-/// Sets the Tcl release of the commands: "8.6", "9.0", or "9.1". Gives 0, 1 for
-/// other text, or 2 when the memory is full. Call it before the first
-/// script.
-export fn ztcl_set_tcl_version(h: *Handle, ptr: [*]const u8, len: usize) c_int {
-    const v = ztcl.interp.TclVersion.parse(ptr[0..len]) orelse return 1;
-    h.it.setTclVersion(v) catch return 2;
-    return 0;
-}
+    pub fn set_compute_limit(h: *Handle, units: u64) void {
+        h.it.compute_limit = units;
+    }
 
-export fn ztcl_set_compute_limit(h: *Handle, units: u64) void {
-    h.it.compute_limit = units;
-}
+    pub fn compute_left(h: *Handle) u64 {
+        return h.it.compute_limit;
+    }
 
-export fn ztcl_compute_left(h: *Handle) u64 {
-    return h.it.compute_limit;
-}
+    pub fn set_mem_limit(h: *Handle, bytes: usize) void {
+        h.it.mem_limit = bytes;
+    }
 
-export fn ztcl_set_mem_limit(h: *Handle, bytes: usize) void {
-    h.it.mem_limit = bytes;
-}
+    /// No path of a script reaches outside the root folder.
+    pub fn set_root(h: *Handle, dir: []const u8) error{ CannotOpen, OutOfMemory }!void {
+        ztcl.fsroot.setRoot(&h.it, dir) catch |e| return if (e == error.OutOfMemory) error.OutOfMemory else error.CannotOpen;
+        try h.it.allow(@backingInt(ztcl.interp.Capability.file) | @backingInt(ztcl.interp.Capability.channels));
+    }
 
-/// Turns on the file commands and the file channels in the folder
-/// `dir`, which becomes the root folder: no path of a script reaches
-/// outside it. Gives 0, 1 when the folder cannot be opened or the build
-/// has no file layer, or 2 when the memory is full.
-export fn ztcl_set_root(h: *Handle, dir: [*]const u8, len: usize) c_int {
-    ztcl.fsroot.setRoot(&h.it, dir[0..len]) catch |e| return if (e == error.OutOfMemory) 2 else 1;
-    const bits = @backingInt(ztcl.interp.Capability.file) | @backingInt(ztcl.interp.Capability.channels);
-    h.it.allow(bits) catch return 2;
-    return 0;
-}
+    pub fn allow(h: *Handle, names: []const u8) error{ UnknownName, OutOfMemory }!void {
+        const bits = ztcl.interp.Capability.parse(names) orelse return error.UnknownName;
+        const timed = @backingInt(ztcl.interp.Capability.clock) | @backingInt(ztcl.interp.Capability.event);
+        const env_bits = @backingInt(ztcl.interp.Capability.exec) | @backingInt(ztcl.interp.Capability.env);
+        if (bits & env_bits != 0 and h.env.len == 0) {
+            h.env = try copyEnv();
+            h.it.host_env = h.env;
+        }
+        if (bits & timed != 0) {
+            if (h.it.clock_host == null) h.it.clock_host = .{ .now = realNow };
+            if (h.it.event_host == null) h.it.event_host = .{ .now = awakeNow, .sleep = sleepMicros };
+        }
+        try h.it.allow(bits);
+        if (bits & @backingInt(ztcl.interp.Capability.channels) != 0 and h.it.chans.table.get("stdin") == null) {
+            ztcl.chan.useStdio(&h.it) catch return error.OutOfMemory;
+        }
+        // The files of the host, as the `ztcl` program gives them with no
+        // --root. A root of ztcl_set_root stays.
+        const fs_bits = @backingInt(ztcl.interp.Capability.file) | @backingInt(ztcl.interp.Capability.channels);
+        if (bits & fs_bits != 0 and h.it.fs.path.len == 0 and !h.it.fs.host and h.it.fs.ro.len == 0) {
+            ztcl.fsroot.setHost(&h.it) catch |e| return if (e == error.OutOfMemory) error.OutOfMemory else error.UnknownName;
+        }
+    }
+
+    pub fn eval(h: *Handle, script: []const u8) error{TclError}!void {
+        if (h.it.eval(script)) |v| {
+            setResult(h, h.it.str(v) catch "out of memory");
+        } else |e| {
+            setError(h, e);
+            return error.TclError;
+        }
+    }
+
+    /// The text stays valid until the next call with the handle.
+    pub fn result(h: *Handle) [:0]const u8 {
+        if (h.result.items.len == 0) return "";
+        return h.result.items[0 .. h.result.items.len - 1 :0];
+    }
+
+    /// The text stays valid until the next call of this function.
+    pub fn error_info(h: *Handle) [:0]const u8 {
+        const v = h.it.getVarQuiet("::errorInfo") catch null;
+        const text = if (v) |x| h.it.str(x) catch "" else "";
+        h.info.clearRetainingCapacity();
+        h.info.ensureTotalCapacity(gpa, text.len + 1) catch return "";
+        h.info.appendSliceAssumeCapacity(text);
+        h.info.appendAssumeCapacity(0);
+        return h.info.items[0..text.len :0];
+    }
+
+    pub fn set_var(h: *Handle, name: []const u8, value: []const u8) error{ TclError, OutOfMemory }!void {
+        const v = try h.it.alloc().dupe(u8, value);
+        h.it.setVar(name, .{ .str = v }) catch |e| {
+            if (e == error.OutOfMemory) return error.OutOfMemory;
+            setError(h, e);
+            return error.TclError;
+        };
+        setResult(h, value);
+    }
+
+    pub fn get_var(h: *Handle, name: []const u8) error{TclError}!void {
+        if (h.it.getVar(name)) |v| {
+            setResult(h, h.it.str(v) catch "out of memory");
+        } else |e| {
+            setError(h, e);
+            return error.TclError;
+        }
+    }
+
+    pub fn register(h: *Handle, name: []const u8, cmd: Command) error{OutOfMemory}!void {
+        const hc = try gpa.create(HostCmd);
+        errdefer gpa.destroy(hc);
+        hc.* = .{ .h = h, .f = cmd.f orelse return error.OutOfMemory, .ctx = cmd.ctx };
+        const a = h.it.alloc();
+        const owned = try a.dupe(u8, std.mem.trimStart(u8, name, ":"));
+        const c = try a.create(ztcl.interp.Command);
+        c.* = .{ .name = owned, .impl = .{ .native = hostCall }, .ctx = hc, .on_delete = hostGone };
+        if (h.it.commands.fetchRemove(owned)) |old| if (old.value.on_delete) |od| od(&h.it, old.value);
+        try h.it.commands.put(a, owned, c);
+        h.it.epoch += 1;
+    }
+
+    pub fn set_result(h: *Handle, text: []const u8) void {
+        setResult(h, text);
+    }
+
+    pub fn has_jit() bool {
+        return ztcl.has_jit;
+    }
+
+    pub fn version() [:0]const u8 {
+        return version_z;
+    }
+};
 
 /// The `Io` of the clock and the event loop of `ztcl_allow`.
 fn hostIo() std.Io {
@@ -165,10 +261,6 @@ fn sleepMicros(_: ?*anyopaque, micros: i64) void {
     std.Io.sleep(hostIo(), .fromNanoseconds(micros * 1000), .awake) catch {};
 }
 
-/// Turns on the capabilities of a list of names with commas, such as
-/// `event,package`, as `--allow` of the `ztcl` program does. `clock` and
-/// `event` get the clock of the host, in UTC: the handle has no zone
-/// data. Gives 0, 1 for an unknown name, or 2 when the memory is full.
 /// A copy of the environment of the process, as the `ztcl` program gives
 /// it to `exec` and to the array `env`.
 fn copyEnv() ![][:0]u8 {
@@ -197,122 +289,6 @@ fn freeEnv(env: [][:0]u8) void {
     if (env.len != 0) gpa.free(env);
 }
 
-export fn ztcl_allow(h: *Handle, ptr: [*]const u8, len: usize) c_int {
-    const bits = ztcl.interp.Capability.parse(ptr[0..len]) orelse return 1;
-    const timed = @backingInt(ztcl.interp.Capability.clock) | @backingInt(ztcl.interp.Capability.event);
-    const env_bits = @backingInt(ztcl.interp.Capability.exec) | @backingInt(ztcl.interp.Capability.env);
-    if (bits & env_bits != 0 and h.env.len == 0) {
-        h.env = copyEnv() catch return 2;
-        h.it.host_env = h.env;
-    }
-    if (bits & timed != 0) {
-        if (h.it.clock_host == null) h.it.clock_host = .{ .now = realNow };
-        if (h.it.event_host == null) h.it.event_host = .{ .now = awakeNow, .sleep = sleepMicros };
-    }
-    h.it.allow(bits) catch return 2;
-    if (bits & @backingInt(ztcl.interp.Capability.channels) != 0 and h.it.chans.table.get("stdin") == null) {
-        ztcl.chan.useStdio(&h.it) catch return 2;
-    }
-    // The files of the host, as the `ztcl` program gives them with no
-    // --root. A root of ztcl_set_root stays.
-    const fs_bits = @backingInt(ztcl.interp.Capability.file) | @backingInt(ztcl.interp.Capability.channels);
-    if (bits & fs_bits != 0 and h.it.fs.path.len == 0 and !h.it.fs.host and h.it.fs.ro.len == 0) {
-        ztcl.fsroot.setHost(&h.it) catch |e| return if (e == error.OutOfMemory) 2 else 1;
-    }
-    return 0;
-}
-
-/// Runs a script. Gives 0, or 1 with the error message in the result.
-export fn ztcl_eval(h: *Handle, ptr: [*]const u8, len: usize) c_int {
-    if (h.it.eval(ptr[0..len])) |v| {
-        setResult(h, h.it.str(v) catch "out of memory");
-        return 0;
-    } else |e| {
-        setResult(h, if (e == error.TclError) h.it.str(h.it.result) catch "out of memory" else @errorName(e));
-        return 1;
-    }
-}
-
-/// The result of the last `ztcl_eval`, with a zero byte after it. It
-/// stays valid until the next call with the handle. `len` gets the
-/// length when it is not null.
-export fn ztcl_result(h: *Handle, len: ?*usize) [*:0]const u8 {
-    if (h.result.items.len == 0) {
-        if (len) |l| l.* = 0;
-        return "";
-    }
-    if (len) |l| l.* = h.result.items.len - 1;
-    return @ptrCast(h.result.items.ptr);
-}
-
-/// The value of `errorInfo`, the trace of the last error, with a zero
-/// byte after it. It stays valid until the next call of this function.
-export fn ztcl_error_info(h: *Handle, len: ?*usize) [*:0]const u8 {
-    const v = h.it.getVarQuiet("::errorInfo") catch null;
-    const text = if (v) |x| h.it.str(x) catch "" else "";
-    h.info.clearRetainingCapacity();
-    h.info.ensureTotalCapacity(gpa, text.len + 1) catch {
-        if (len) |l| l.* = 0;
-        return "";
-    };
-    h.info.appendSliceAssumeCapacity(text);
-    h.info.appendAssumeCapacity(0);
-    if (len) |l| l.* = text.len;
-    return @ptrCast(h.info.items.ptr);
-}
-
-/// Sets a variable. Gives 0, 1 with the error message in the result, or
-/// 2 when the memory is full.
-export fn ztcl_set_var(h: *Handle, name: [*]const u8, name_len: usize, value: [*]const u8, value_len: usize) c_int {
-    const v = h.it.alloc().dupe(u8, value[0..value_len]) catch return 2;
-    h.it.setVar(name[0..name_len], .{ .str = v }) catch |e| {
-        if (e == error.OutOfMemory) return 2;
-        setResult(h, if (e == error.TclError) h.it.str(h.it.result) catch "out of memory" else @errorName(e));
-        return 1;
-    };
-    setResult(h, value[0..value_len]);
-    return 0;
-}
-
-/// Reads a variable. Gives 0 with its value in the result, or 1 with the
-/// error message in the result.
-export fn ztcl_get_var(h: *Handle, name: [*]const u8, name_len: usize) c_int {
-    if (h.it.getVar(name[0..name_len])) |v| {
-        setResult(h, h.it.str(v) catch "out of memory");
-        return 0;
-    } else |e| {
-        setResult(h, if (e == error.TclError) h.it.str(h.it.result) catch "out of memory" else @errorName(e));
-        return 1;
-    }
-}
-
-/// Makes a command that calls `f`. Gives 0, or 2 when the memory is full.
-export fn ztcl_register(h: *Handle, name: [*]const u8, name_len: usize, f: ?CommandFn, ctx: ?*anyopaque) c_int {
-    const hc = gpa.create(HostCmd) catch return 2;
-    hc.* = .{ .h = h, .f = f orelse {
-        gpa.destroy(hc);
-        return 2;
-    }, .ctx = ctx };
-    const a = h.it.alloc();
-    const full = std.mem.trimStart(u8, name[0..name_len], ":");
-    const owned = a.dupe(u8, full) catch {
-        gpa.destroy(hc);
-        return 2;
-    };
-    const c = a.create(ztcl.interp.Command) catch {
-        gpa.destroy(hc);
-        return 2;
-    };
-    c.* = .{ .name = owned, .impl = .{ .native = hostCall }, .ctx = hc, .on_delete = hostGone };
-    if (h.it.commands.fetchRemove(owned)) |old| if (old.value.on_delete) |od| od(&h.it, old.value);
-    h.it.commands.put(a, owned, c) catch {
-        gpa.destroy(hc);
-        return 2;
-    };
-    h.it.epoch += 1;
-    return 0;
-}
-
 fn hostGone(_: *ztcl.Interp, c: *ztcl.interp.Command) void {
     const hc: *HostCmd = @ptrCast(@alignCast(c.ctx.?));
     gpa.destroy(hc);
@@ -339,22 +315,259 @@ fn hostCall(it: *ztcl.Interp, argv: []const ztcl.Value, _: ?*ztcl.interp.Cmd) zt
     return .{ .str = owned };
 }
 
-/// Sets the result of a command of `ztcl_register`, in its callback.
-export fn ztcl_set_result(h: *Handle, text: [*]const u8, text_len: usize) void {
-    setResult(h, text[0..text_len]);
+/// The model of this API (`src/api/ztcl.zig`), from which bindgen writes
+/// `include/ztcl.h` and the bindings.
+const model = ztcl.api;
+
+comptime {
+    for (model.fns) |f| @export(&Export(f).call, .{ .name = model.name ++ "_" ++ f.name });
 }
 
-/// 1 when the build has the JIT, else 0. An iOS build gives 0.
-export fn ztcl_has_jit() c_int {
-    return @intFromBool(ztcl.has_jit);
+/// The C types of a parameter of a core function. A text is a pointer
+/// and a length.
+fn cTypes(comptime T: type) []const type {
+    return switch (T) {
+        *Handle => &.{*Handle},
+        []const u8 => &.{ [*]const u8, usize },
+        Output => &.{ ?OutputFn, ?*anyopaque },
+        Command => &.{ ?CommandFn, ?*anyopaque },
+        u64, usize => &.{T},
+        else => @compileError("cApi: no C form of " ++ @typeName(T)),
+    };
 }
 
-/// The version of ztcl, as text with a zero byte after it.
-export fn ztcl_version() [*:0]const u8 {
-    return version_z;
+fn Payload(comptime R: type) type {
+    return switch (@typeInfo(R)) {
+        .error_union => |e| e.payload,
+        else => R,
+    };
+}
+
+/// The C result of a core function with the result `R`: a status for an
+/// error union with no value, a handle or null for `new`, an `int` for a
+/// `bool`, and a C string for a text.
+fn CResult(comptime R: type) type {
+    const P = Payload(R);
+    if (P == *Handle) return ?*Handle;
+    if (@typeInfo(R) == .error_union) {
+        if (P != void) @compileError("cApi: an error union with a value");
+        return c_int;
+    }
+    return switch (R) {
+        void, u64, usize => R,
+        bool => c_int,
+        [:0]const u8 => [*:0]const u8,
+        else => @compileError("cApi: no C form of the result " ++ @typeName(R)),
+    };
+}
+
+/// The C parameters of the export of `f`. A function of the kind `text`
+/// gets a pointer for the length after the handle.
+fn cParams(comptime f: model.Fn, comptime F: type) []const type {
+    var out: []const type = &.{};
+    for (@typeInfo(F).@"fn".param_types, 0..) |p, i| {
+        out = out ++ cTypes(p.?);
+        if (i == 0 and f.kind == .text) out = out ++ .{?*usize};
+    }
+    return out;
+}
+
+/// The code of the error `e` of the entry `f`: the fail "out of memory"
+/// for `error.OutOfMemory`, else the first other fail.
+fn status(comptime f: model.Fn, e: anyerror) c_int {
+    inline for (f.fails) |x| {
+        if ((e == error.OutOfMemory) == std.mem.eql(u8, x.text, model.oom.text)) return x.code;
+    }
+    return 1;
+}
+
+/// The export of the entry `f` of the model: the C function over the core
+/// function of the same name, with the C types of `cTypes` and `CResult`.
+/// The adapter checks the C types against the types of the model, so a
+/// model and a library that drift apart fail the build.
+pub fn cApi(comptime f: model.Fn) @TypeOf(Export(f).call) {
+    return Export(f).call;
+}
+
+fn Export(comptime f: model.Fn) type {
+    const impl = @field(core, f.name);
+    const F = @TypeOf(impl);
+    const P = cParams(f, F);
+    const R = CResult(@typeInfo(F).@"fn".return_type.?);
+    checkModel(f, P, R);
+    return switch (P.len) {
+        0 => struct {
+            fn call() callconv(.c) R {
+                return run(f, .{});
+            }
+        },
+        1 => struct {
+            fn call(a: P[0]) callconv(.c) R {
+                return run(f, .{a});
+            }
+        },
+        2 => struct {
+            fn call(a: P[0], b: P[1]) callconv(.c) R {
+                return run(f, .{ a, b });
+            }
+        },
+        3 => struct {
+            fn call(a: P[0], b: P[1], c: P[2]) callconv(.c) R {
+                return run(f, .{ a, b, c });
+            }
+        },
+        4 => struct {
+            fn call(a: P[0], b: P[1], c: P[2], d: P[3]) callconv(.c) R {
+                return run(f, .{ a, b, c, d });
+            }
+        },
+        5 => struct {
+            fn call(a: P[0], b: P[1], c: P[2], d: P[3], e: P[4]) callconv(.c) R {
+                return run(f, .{ a, b, c, d, e });
+            }
+        },
+        else => @compileError("cApi: too many parameters for " ++ f.name),
+    };
+}
+
+/// Converts the C arguments `c` to the arguments of the core function,
+/// calls it, and converts its result.
+fn run(comptime f: model.Fn, c: anytype) CResult(@typeInfo(@TypeOf(@field(core, f.name))).@"fn".return_type.?) {
+    const impl = @field(core, f.name);
+    const info = @typeInfo(@TypeOf(impl)).@"fn";
+    const Args = std.meta.ArgsTuple(@TypeOf(impl));
+    var args: Args = undefined;
+    comptime var k = 0;
+    var len_out: ?*usize = null;
+    inline for (info.param_types, 0..) |p, i| {
+        const T = p.?;
+        args[i] = switch (T) {
+            []const u8 => c[k][0..c[k + 1]],
+            Output => .{ .f = c[k], .ctx = c[k + 1] },
+            Command => .{ .f = c[k], .ctx = c[k + 1] },
+            else => c[k],
+        };
+        k += comptime cTypes(T).len;
+        if (i == 0 and f.kind == .text) {
+            len_out = c[k];
+            k += 1;
+        }
+    }
+    const R = info.return_type.?;
+    const out = @call(.auto, impl, args);
+    if (@typeInfo(R) == .error_union) {
+        if (Payload(R) == *Handle) return out catch null;
+        out catch |e| return status(f, e);
+        return 0;
+    }
+    return switch (R) {
+        bool => @intFromBool(out),
+        [:0]const u8 => blk: {
+            if (len_out) |l| l.* = out.len;
+            break :blk out.ptr;
+        },
+        else => out,
+    };
+}
+
+/// Checks the C types of an export against the types of its entry in
+/// the model.
+fn checkModel(comptime f: model.Fn, comptime got: []const type, comptime got_ret: type) void {
+    const name = model.name ++ "_" ++ f.name;
+    var want: []const type = &.{};
+    switch (f.kind) {
+        .new, .static => {},
+        .delete, .method, .eval => want = want ++ .{*Handle},
+        .text => want = want ++ .{ *Handle, ?*usize },
+    }
+    for (f.params) |p| want = want ++ switch (p.type) {
+        .text => .{ [*]const u8, usize },
+        .output => .{ ?OutputFn, ?*anyopaque },
+        .command => .{ ?CommandFn, ?*anyopaque },
+        .u64 => .{u64},
+        .usize => .{usize},
+        else => @compileError(name ++ ": no C form of the parameter " ++ p.name),
+    };
+    const ret = switch (f.ret) {
+        .void => void,
+        .handle => ?*Handle,
+        .status, .bool => c_int,
+        .u64 => u64,
+        .usize => usize,
+        .cstr => [*:0]const u8,
+        else => @compileError(name ++ ": no C form of the result"),
+    };
+    if (got.len != want.len) @compileError(name ++ ": the core function and the model have another count of parameters");
+    for (got, want) |p, t| if (p != t) @compileError(name ++ ": a parameter of the core function is not " ++ @typeName(t));
+    if (got_ret != ret) @compileError(name ++ ": the result of the core function is not " ++ @typeName(ret));
+    for (f.fails) |x| if (x.code == 0) @compileError(name ++ ": a fail with the code 0");
+}
+
+/// The C name of a type of an export, for `dump`.
+fn cName(comptime T: type) []const u8 {
+    return switch (T) {
+        *Handle, ?*Handle => "ztcl *",
+        [*]const u8, [*:0]const u8 => "const char *",
+        usize => "size_t",
+        ?*usize => "size_t *",
+        u64 => "uint64_t",
+        c_int => "int",
+        void => "void",
+        ?OutputFn => "ztcl_output_fn",
+        ?CommandFn => "ztcl_command_fn",
+        ?*anyopaque => "void *",
+        else => @compileError("cApi: no C name of " ++ @typeName(T)),
+    };
+}
+
+/// Writes the table of the exports for `zig build api-dump`: one line
+/// for each export, with its name, its C signature, and its core
+/// function, separated by tabs.
+pub fn dump(w: *std.Io.Writer) !void {
+    try w.writeAll("# surface\tname\tC signature\tcore function\n");
+    inline for (model.fns) |f| {
+        const E = Export(f);
+        const info = @typeInfo(@TypeOf(E.call)).@"fn";
+        const name = model.name ++ "_" ++ f.name;
+        try w.print("capi\t{s}\t{s}{s}{s}(", .{ name, cName(info.return_type.?), if (cName(info.return_type.?)[cName(info.return_type.?).len - 1] == '*') "" else " ", name });
+        if (info.param_types.len == 0) try w.writeAll("void");
+        inline for (info.param_types, 0..) |p, i| {
+            if (i != 0) try w.writeAll(", ");
+            try w.writeAll(cName(p.?));
+        }
+        try w.print(")\tcapi.core.{s}: {s}\n", .{ f.name, @typeName(@TypeOf(@field(core, f.name))) });
+    }
 }
 
 const version_z: [:0]const u8 = (ztcl.version ++ "\x00")[0..ztcl.version.len :0];
+
+/// The entry of the model with the name `name`.
+fn entry(comptime name: []const u8) model.Fn {
+    for (model.fns) |f| if (std.mem.eql(u8, f.name, name)) return f;
+    @compileError("no entry " ++ name);
+}
+
+/// The export of the entry `name`, for the tests.
+fn exp(comptime name: []const u8) @TypeOf(Export(entry(name)).call) {
+    return Export(entry(name)).call;
+}
+
+const ztcl_new = exp("new");
+const ztcl_delete = exp("delete");
+const ztcl_eval = exp("eval");
+const ztcl_result = exp("result");
+const ztcl_allow = exp("allow");
+const ztcl_set_output = exp("set_output");
+const ztcl_set_error_output = exp("set_error_output");
+const ztcl_set_root = exp("set_root");
+const ztcl_set_tcl_version = exp("set_tcl_version");
+const ztcl_set_compute_limit = exp("set_compute_limit");
+const ztcl_set_var = exp("set_var");
+const ztcl_get_var = exp("get_var");
+const ztcl_register = exp("register");
+const ztcl_set_result = exp("set_result");
+const ztcl_error_info = exp("error_info");
+const ztcl_version = exp("version");
 
 fn evalText(h: *Handle, s: []const u8) c_int {
     return ztcl_eval(h, s.ptr, s.len);
@@ -451,42 +664,41 @@ test "capi: the compute limit stops a loop" {
     try std.testing.expectEqual(@as(c_int, 1), evalText(h, "while 1 {}"));
 }
 
-/// The model of this API (`src/api/ztcl.zig`), from which bindgen writes
-/// `include/ztcl.h` and the bindings. Each function of the model is an
-/// export here with the C types of the model, or the build fails.
-const model = ztcl.api;
-
-comptime {
-    for (model.fns) |f| checkExport(f);
+fn echoCmd(_: ?*anyopaque, h: *Handle, argc: usize, argv: [*]const [*:0]const u8, lens: [*]const usize) callconv(.c) c_int {
+    if (argc < 2) {
+        ztcl_set_result(h, "no word", 7);
+        return 1;
+    }
+    ztcl_set_result(h, argv[1], lens[1]);
+    return 0;
 }
 
-fn checkExport(comptime f: model.Fn) void {
-    const name = model.name ++ "_" ++ f.name;
-    const info = @typeInfo(@TypeOf(@field(@This(), name))).@"fn";
-    var want: []const type = &.{};
-    switch (f.kind) {
-        .new, .static => {},
-        .delete, .method, .eval => want = want ++ .{*Handle},
-        .text => want = want ++ .{ *Handle, ?*usize },
-    }
-    for (f.params) |p| want = want ++ switch (p.type) {
-        .text => .{ [*]const u8, usize },
-        .output => .{ ?OutputFn, ?*anyopaque },
-        .command => .{ ?CommandFn, ?*anyopaque },
-        .u64 => .{u64},
-        .usize => .{usize},
-        else => @compileError(name ++ ": no C form of the parameter " ++ p.name),
-    };
-    const ret = switch (f.ret) {
-        .void => void,
-        .handle => ?*Handle,
-        .status, .bool => c_int,
-        .u64 => u64,
-        .usize => usize,
-        .cstr => [*:0]const u8,
-        else => @compileError(name ++ ": no C form of the result"),
-    };
-    if (info.param_types.len != want.len) @compileError(name ++ ": the export and the model have another count of parameters");
-    for (info.param_types, want) |p, t| if (p.? != t) @compileError(name ++ ": a parameter of the export is not " ++ @typeName(t));
-    if (info.return_type.? != ret) @compileError(name ++ ": the result of the export is not " ++ @typeName(ret));
+test "capi: the exports of cApi give the codes of the model" {
+    const h = ztcl_new().?;
+    defer ztcl_delete(h);
+    try std.testing.expectEqual(@as(c_int, 0), ztcl_set_var(h, "a(k)", 4, "v1", 2));
+    try std.testing.expectEqual(@as(c_int, 0), ztcl_get_var(h, "a(k)", 4));
+    var n: usize = 9;
+    try std.testing.expectEqualStrings("v1", std.mem.span(ztcl_result(h, &n)));
+    try std.testing.expectEqual(@as(usize, 2), n);
+    try std.testing.expectEqual(@as(c_int, 1), ztcl_get_var(h, "nosuch", 6));
+    try std.testing.expectEqual(@as(c_int, 1), ztcl_set_var(h, "a", 1, "x", 1));
+    try std.testing.expectEqual(@as(c_int, 2), ztcl_register(h, "f", 1, null, null));
+    try std.testing.expectEqual(@as(c_int, 0), ztcl_register(h, "::echo", 6, echoCmd, null));
+    try std.testing.expectEqual(@as(c_int, 0), evalText(h, "echo hello"));
+    try std.testing.expectEqualStrings("hello", std.mem.span(ztcl_result(h, null)));
+    try std.testing.expectEqual(@as(c_int, 1), evalText(h, "echo"));
+    try std.testing.expectEqualStrings("no word", std.mem.span(ztcl_result(h, null)));
+    try std.testing.expect(std.mem.indexOf(u8, std.mem.span(ztcl_error_info(h, &n)), "no word") != null);
+    try std.testing.expectEqualStrings(ztcl.version, std.mem.span(ztcl_version()));
+}
+
+test "capi: dump gives one line for each export" {
+    var buf: [16384]u8 = undefined;
+    var w: std.Io.Writer = .fixed(&buf);
+    try dump(&w);
+    const text = w.buffered();
+    try std.testing.expect(std.mem.indexOf(u8, text, "capi\tztcl_eval\tint ztcl_eval(ztcl *, const char *, size_t)\tcapi.core.eval") != null);
+    try std.testing.expect(std.mem.indexOf(u8, text, "ztcl *ztcl_new(void)") != null);
+    try std.testing.expectEqual(model.fns.len + 1, std.mem.count(u8, text, "\n"));
 }

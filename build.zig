@@ -867,7 +867,25 @@ pub fn build(b: *std.Build) void {
         check_bg.addArg("-check");
         b.step("bindgen-check", "Check that include/ztcl.h and bindings/ match src/api/ztcl.zig").dependOn(&check_bg.step);
     }
-    test_step.dependOn(&b.addRunArtifact(b.addTest(.{ .root_module = capi_mod })).step);
+    // `zig build api-dump`: the table of the exports of the C API of
+    // ztcl, with the C signature and the core function of each one
+    // (tools/api-dump.zig), in zig-out/api/ztcl-capi.tsv.
+    {
+        const dump = b.addExecutable(.{ .name = "api-dump", .root_module = b.createModule(.{
+            .root_source_file = b.path("tools/api-dump.zig"),
+            .target = target,
+            .optimize = optimize,
+            .link_libc = true,
+            .imports = &.{.{ .name = "capi", .module = capi_mod }},
+        }) });
+        const run_dump = b.addRunArtifact(dump);
+        const out = run_dump.addOutputFileArg("ztcl-capi.tsv");
+        const step = b.step("api-dump", "Write zig-out/api/ztcl-capi.tsv: each export of the C API with its C signature and core function");
+        step.dependOn(&b.addInstallFileWithDir(out, .prefix, "api/ztcl-capi.tsv").step);
+    }
+    const capi_run = b.addRunArtifact(b.addTest(.{ .root_module = capi_mod }));
+    test_step.dependOn(&capi_run.step);
+    b.step("test-capi", "Run the tests of the C API of ztcl (src/capi.zig)").dependOn(&capi_run.step);
     // The shards of the unit tests go after the other tests of the step,
     // so that the build runner starts the compile of the other tests
     // before the runs of the shards fill the cores.
