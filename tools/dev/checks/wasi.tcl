@@ -28,12 +28,9 @@ check wit wasi -needs wasm-tools {
     }
 }
 
-# witgen makes src/wasi/p3.zig again with no change, and the bindings
-# component is valid.
+# The bindings component of the WASI 0.3 bindings, which the build makes
+# with witgen (ztcl#2365), is valid.
 check wasi-bindings wasi -needs wasm-tools {
-    zig build witgen
-    sh git diff --exit-code src/wasi/p3.zig
-    case "src/wasi/p3.zig has no change" ok
     zig build wasi-bindings
     sh wasm-tools validate --features component-model,cm-async zig-out/bin/wasi-bindings.component.wasm
     case "the bindings component is valid" ok

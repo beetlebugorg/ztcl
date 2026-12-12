@@ -71,13 +71,6 @@ The `ztcl` program has no sensor; `--fake-device` gives it the fake host of the 
 Each command links to its page in the command reference, with each option, the errors, and the examples.
 
 [//]: # (commands ztcl::motion)
-
-| Command | Description |
-|---|---|
-| [`ztcl::motion has accelerometer\|gyroscope\|rotation\|heading`](https://beetlebug.org/ztcl/reference/ztcl-motion/has/) | Tells whether the device has a sensor. |
-| [`ztcl::motion watch accelerometer\|gyroscope\|rotation\|heading ?-interval MS? -command SCRIPT`](https://beetlebug.org/ztcl/reference/ztcl-motion/watch/) | Runs a script at each reading of a sensor. |
-| [`ztcl::motion cancel HANDLE`](https://beetlebug.org/ztcl/reference/ztcl-motion/cancel/) | Stops a watch. |
-
 [//]: # (end commands)
 
 ## The capability

@@ -29,19 +29,14 @@ check doc-coverage docs {
     ztcl tools/docs/doc-coverage.tcl [runner]
 }
 
-# The table of the shell (src/shell/reference.txt) is the table that the
-# reference makes.
-check shell-table docs {
-    same src/shell/reference.txt [dict get [prog [runner] --allow file,channels,exec --tclsh tools/docs/reference.tcl shell-table] out]\n
-}
-
 # The lint of the command reference.
 check refdoc-lint docs {
     sh [shellQuote [runner]] --allow interp,file,channels,exec --tclsh tools/refdoc.tcl lint
 }
 
-# The command table of each page of a module is the one that the
-# reference makes (docs/dev/pages.md).
+# Each table line of a page of a module names an entry of the reference
+# (docs/dev/pages.md). The docs build writes the tables: they are not in
+# git (ztcl#2365).
 check module-tables docs {
     sh [shellQuote [runner]] --allow interp,file,channels,exec --tclsh tools/refdoc.tcl tables -check
 }
@@ -89,7 +84,7 @@ check sdks-doc docs {
 # language with its compiler on the PATH prints the results of the
 # reference (ztcl#2047, ztcl#2049).
 check ports docs {
-    zig build install embed wasm
+    zig build install embed wasm bindgen
     set z [shellQuote [runner]]
     set d [tmp ports]
     sh $z --allow interp,file,channels,exec --tclsh tools/docs/ports.tcl $d
@@ -105,24 +100,13 @@ check refdoc-selftest docs {
     sh -cases [shellQuote [runner]] --allow interp,file,channels,exec --tclsh tools/refdoc.tcl selftest
 }
 
-# docs/cli.md is the page that the help texts of the `ztcl` program make.
-check cli-doc docs {
-    same docs/cli.md [dict get [prog [runner] --allow file,channels,exec --tclsh tools/docs/cli-doc.tcl [runner]] out]\n
-}
-
-# The pages of the WIT interfaces are the pages that the WIT files make.
-check wit-doc docs {
-    sh [shellQuote [runner]] --allow file,channels --tclsh tools/docs/wit-doc.tcl --check
-}
-
-# The screens of `ztcl top` in docs/images/observe are the screens that
-# the `ztcl` program draws now.
+# `ztcl top` draws the screens of docs/images/observe with no error. The
+# docs build writes them: they are not in git (ztcl#2365).
 check top-shots docs {
     set d [tmp shots]
     sh [shellQuote [runner]] top --shots $d
     foreach f [lsort [glob -nocomplain $d/*.svg]] {shot $f [file rootname [file tail $f]]}
     metric screens [llength [glob -nocomplain $d/*.svg]]
-    sh diff -r $d docs/images/observe
 }
 
 # The examples of the typesetter make good PDFs, and the text of the

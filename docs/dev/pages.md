@@ -34,9 +34,8 @@ together, and a complete example. It has these parts, in this order:
 5. The sections that explain the ideas of the module: the handles, the
    units, the event loop, the limits. A section explains an idea, not
    one command.
-6. `## Commands`: the table of the commands. `tools/refdoc.tcl tables`
-   writes it between two lines of the page that Markdown shows as
-   nothing:
+6. `## Commands`: the table of the commands. The docs build writes it
+   between two lines of the page that Markdown shows as nothing:
 
    ```markdown
    [//]: # (commands ztcl::NAME)
@@ -47,11 +46,13 @@ together, and a complete example. It has these parts, in this order:
    line as a directive of the next code block.
 
    Each row has the synopsis, as a link to the page of the subcommand
-   in the reference, and its summary. Do not edit the table: change the
-   reference, and run `tools/refdoc.tcl tables`. The check
-   `module-tables` fails when a table differs from the reference, and
+   in the reference, and its summary. The table is not in git
+   (ztcl#2365): `tools/docs/site.tcl` writes the tables with
+   `tools/refdoc.tcl tables FILE`, and the plugin of the site puts each
+   one between its lines. Change the reference, not the page. The check
+   `module-tables` fails when a line names no entry of the reference, and
    when the page of a module with an entry in the reference has no
-   table. The page `NAME-PART.md` is the page of `ztcl::NAME::PART`.
+   lines of a table. The page `NAME-PART.md` is the page of `ztcl::NAME::PART`.
 7. `## Errors`: the error codes of the module and their meaning.
 8. `## See also`: the guides and the other modules.
 

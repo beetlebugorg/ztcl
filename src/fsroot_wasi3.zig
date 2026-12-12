@@ -27,7 +27,7 @@ const Error = interp.Error;
 const sys = @import("sys.zig");
 const fsroot = @import("fsroot.zig");
 const host = @import("sys_wasi3.zig");
-const p3 = @import("wasi/p3.zig");
+const p3 = @import("wasi_p3");
 const abi = @import("wasi/async.zig");
 
 const T = p3.filesystem_types;

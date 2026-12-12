@@ -227,6 +227,9 @@ pub fn build(b: *std.Build) void {
     const gpu_on = b.option(bool, "gpu", "Build the GPU backend of ztcl::tensor (links libc)") orelse false;
     const libc: ?bool = if (tsan or cext or gpu_on) true else null;
 
+    const gen = generatedFiles(b);
+    gen_files = gen;
+
     // The module that other packages import.
     const ztcl = b.addModule("ztcl", .{
         .root_source_file = b.path("src/ztcl.zig"),
@@ -625,30 +628,16 @@ pub fn build(b: *std.Build) void {
     b.step("wasi-spike", "Build zig-out/bin/wasi-spike.component.wasm, the check of WASI 0.3 (needs wasm-tools)")
         .dependOn(&b.addInstallBinFile(component, "wasi-spike.component.wasm").step);
 
-    // The bindings generator of WASI 0.3 (docs/dev/wasi-tasks/05-wit-bindings.md).
-    // `zig build witgen` writes src/wasi/p3.zig, and `zig build test` checks
-    // that the file is the output of the generator.
-    const witgen_exe = b.addExecutable(.{ .name = "witgen", .root_module = b.createModule(.{
-        .root_source_file = b.path("tools/wasm/witgen/main.zig"),
-        .target = b.graph.host,
-        .optimize = .Debug,
-    }) });
-    const witgen_run = b.addRunArtifact(witgen_exe);
-    witgen_run.setCwd(b.path("."));
-    witgen_run.addArgs(&.{ "wit", "tools/wasm/witgen/needed.txt", "src/wasi/p3.zig" });
-    b.step("witgen", "Write src/wasi/p3.zig from wit/ and tools/wasm/witgen/needed.txt").dependOn(&witgen_run.step);
-    const witgen_check = b.addRunArtifact(witgen_exe);
-    witgen_check.setCwd(b.path("."));
-    witgen_check.addArgs(&.{ "--check", "wit", "tools/wasm/witgen/needed.txt", "src/wasi/p3.zig" });
-    witgen_check.has_side_effects = true;
-    test_step.dependOn(&witgen_check.step);
+    // The bindings of WASI 0.3 (docs/dev/wasi-tasks/05-wit-bindings.md)
+    // and the command table of the shell come from the build (generated
+    // below, ztcl#2365). The tests of the generators run here.
     test_step.dependOn(&b.addRunArtifact(b.addTest(.{ .root_module = b.createModule(.{
         .root_source_file = b.path("tools/wasm/witgen/witgen.zig"),
         .target = b.graph.host,
     }) })).step);
-    // The generator of the table of the Web IDL (#251 task 04). `zig build
-    // webidl` writes web/webidl-table.mjs, and `zig build test` checks that
-    // the file is the output of the generator.
+    // The table of the Web IDL (#251 task 04): `zig build webidl` writes
+    // web/webidl-table.mjs, which is not in git (ztcl#2365). The pages of
+    // web/ import it, so `zig build wasm-host` writes it too.
     const webidl_exe = b.addExecutable(.{ .name = "webidl", .root_module = b.createModule(.{
         .root_source_file = b.path("tools/wasm/webidl/main.zig"),
         .target = b.graph.host,
@@ -657,12 +646,8 @@ pub fn build(b: *std.Build) void {
     const webidl_run = b.addRunArtifact(webidl_exe);
     webidl_run.setCwd(b.path("."));
     webidl_run.addArgs(&.{ "tools/wasm/webidl/idl", "web/webidl-table.mjs" });
+    webidl_run.has_side_effects = true;
     b.step("webidl", "Write web/webidl-table.mjs from tools/wasm/webidl/idl/").dependOn(&webidl_run.step);
-    const webidl_check = b.addRunArtifact(webidl_exe);
-    webidl_check.setCwd(b.path("."));
-    webidl_check.addArgs(&.{ "--check", "tools/wasm/webidl/idl", "web/webidl-table.mjs" });
-    webidl_check.has_side_effects = true;
-    test_step.dependOn(&webidl_check.step);
     test_step.dependOn(&b.addRunArtifact(b.addTest(.{ .root_module = b.createModule(.{
         .root_source_file = b.path("tools/wasm/webidl/webidl.zig"),
         .target = b.graph.host,
@@ -672,13 +657,13 @@ pub fn build(b: *std.Build) void {
         .target = b.graph.host,
     }) })).step);
     // The check of the bindings: a component that imports each function
-    // of src/wasi/p3.zig (needs wasm-tools).
+    // of the WASI 0.3 bindings (needs wasm-tools).
     const bind_mod = b.createModule(.{
         .root_source_file = b.path("tools/wasm/witgen/check.zig"),
         .target = b.resolveTargetQuery(.{ .cpu_arch = .wasm32, .os_tag = .freestanding }),
         .optimize = .ReleaseSmall,
     });
-    bind_mod.addImport("p3", b.createModule(.{ .root_source_file = b.path("src/wasi/p3.zig") }));
+    bind_mod.addImport("p3", gen.p3);
     const bind_core = b.addExecutable(.{ .name = "wasi-bindings", .root_module = bind_mod });
     bind_core.entry = .disabled;
     bind_core.root_module.export_symbol_names = &.{ "wasi:cli/run@0.3.2#run", "cabi_realloc" };
@@ -691,7 +676,7 @@ pub fn build(b: *std.Build) void {
     bind_new.addFileArg(bind_embedded);
     bind_new.addArg("-o");
     const bind_component = bind_new.addOutputFileArg("wasi-bindings.component.wasm");
-    b.step("wasi-bindings", "Build zig-out/bin/wasi-bindings.component.wasm, the check of src/wasi/p3.zig (needs wasm-tools)")
+    b.step("wasi-bindings", "Build zig-out/bin/wasi-bindings.component.wasm, the check of the WASI 0.3 bindings (needs wasm-tools)")
         .dependOn(&b.addInstallBinFile(bind_component, "wasi-bindings.component.wasm").step);
 
     // The `ztcl` command component of WASI 0.3.2 (docs/dev/wasi-tasks/06-native.md):
@@ -827,14 +812,25 @@ pub fn build(b: *std.Build) void {
     // lib/ios/TARGET/. An iOS build has no JIT.
     const embed_step = b.step("embed", "Build zig-out/lib/libztcl-embed.a, the C API of include/ztcl.h");
     embed_step.dependOn(&b.addInstallArtifact(addEmbed(b, target, runner_optimize, on, ztcl_version), .{}).step);
-    embed_step.dependOn(&b.addInstallHeaderFile(b.path("include/ztcl.h"), "ztcl.h").step);
+    // The header comes from the model of the C API, in the build: a
+    // bindgen of the host writes it, so a build for another target has it.
+    const bindgen = bindgenExe(b, gc_options, libc);
+    const header_run = b.addRunArtifact(bindgen);
+    header_run.setCwd(b.path("."));
+    header_run.addArg("-out");
+    const header_dir = header_run.addOutputDirectoryArg("bindgen");
+    header_run.addArg("-json");
+    _ = header_run.addOutputFileArg("ztcl.json");
+    header_run.has_side_effects = true;
+    const header = header_dir.path(b, "include/ztcl.h");
+    embed_step.dependOn(&b.addInstallHeaderFile(header, "ztcl.h").step);
     const ios_step = b.step("ios", "Build libztcl-embed.a for iOS devices and simulators into lib/ios/TARGET");
     for (ios_targets) |name| {
         const it = b.resolveTargetQuery(std.Target.Query.parse(.{ .arch_os_abi = name }) catch unreachable);
         const lib = addEmbed(b, it, optimize, on, ztcl_version);
         ios_step.dependOn(&b.addInstallArtifact(lib, .{ .dest_dir = .{ .override = .{ .custom = b.fmt("lib/ios/{s}", .{name}) } } }).step);
     }
-    ios_step.dependOn(&b.addInstallHeaderFile(b.path("include/ztcl.h"), "ztcl.h").step);
+    ios_step.dependOn(&b.addInstallHeaderFile(header, "ztcl.h").step);
     // `zig build ports -Dports-main=FILE`: the Zig program of the ports of
     // the command reference (tools/docs/ports.tcl), with the module ztcl
     // of this checkout, as zig-out/bin/ztcl-ports.
@@ -850,22 +846,14 @@ pub fn build(b: *std.Build) void {
     }
     const capi_mod = b.createModule(.{ .root_source_file = b.path("src/capi.zig"), .target = target, .optimize = optimize, .link_libc = true, .imports = &.{.{ .name = "ztcl", .module = ztcl }} });
     // `zig build bindgen`: include/ztcl.h and the Go and Rust bindings
-    // from the model src/api/ztcl.zig (tools/bindgen/main.zig, #1924).
-    // `zig build bindgen-check` compares them with the tree.
+    // from the model src/api/ztcl.zig (tools/bindgen/main.zig, #1924),
+    // written into the tree. The files are not in git (ztcl#2365): the
+    // tag of a release has the Go and Rust files (tools/release/tag.tcl).
     {
-        const bg = b.addExecutable(.{ .name = "bindgen", .root_module = b.createModule(.{
-            .root_source_file = b.path("tools/bindgen/main.zig"),
-            .target = target,
-            .optimize = optimize,
-            .imports = &.{.{ .name = "ztcl", .module = ztcl }},
-        }) });
-        const run_bg = b.addRunArtifact(bg);
+        const run_bg = b.addRunArtifact(bindgen);
         run_bg.setCwd(b.path("."));
+        run_bg.has_side_effects = true;
         b.step("bindgen", "Write include/ztcl.h and bindings/ from src/api/ztcl.zig").dependOn(&run_bg.step);
-        const check_bg = b.addRunArtifact(bg);
-        check_bg.setCwd(b.path("."));
-        check_bg.addArg("-check");
-        b.step("bindgen-check", "Check that include/ztcl.h and bindings/ match src/api/ztcl.zig").dependOn(&check_bg.step);
     }
     // `zig build api-dump`: the table of the exports of the C API of
     // ztcl, with the C signature and the core function of each one
@@ -1169,7 +1157,9 @@ pub fn build(b: *std.Build) void {
     // ztcl-host.wasm, for the size table of tools/bench/wasm-size.tcl. The code
     // and the data stay the same.
     if (b.option(bool, "wasm-names", "Keep the names in ztcl-host.wasm, for tools/bench/wasm-size.tcl") orelse false) wasm_host.root_module.strip = false;
-    b.step("wasm-host", "Build the WebAssembly library with the imports of the host").dependOn(installWasm(b, wasm_host));
+    const wasm_host_step = b.step("wasm-host", "Build the WebAssembly library with the imports of the host");
+    wasm_host_step.dependOn(installWasm(b, wasm_host));
+    wasm_host_step.dependOn(&webidl_run.step);
 
     // The runtime of `ztcl compile --wasm`: zig-out/lib/ztcl-aot.wasm.
     // It is the library with the helpers of the JIT as exports.
@@ -1862,6 +1852,72 @@ fn isSrcModule(b: *std.Build, m: *std.Build.Module) bool {
 /// or shared module cannot miss one. Then adds `check-targets`: a copy of
 /// each compile step with no output file, so the step checks each
 /// artifact of each target with no link.
+/// The program bindgen (tools/bindgen/main.zig) for the host, in Debug,
+/// on a module of the interpreter of its own: the header of the C API
+/// comes from it in a build for each target.
+fn bindgenExe(b: *std.Build, options: *std.Build.Step.Options, libc: ?bool) *std.Build.Step.Compile {
+    const host = b.graph.host;
+    const m = b.createModule(.{ .root_source_file = b.path("src/ztcl.zig"), .target = host, .optimize = .Debug, .link_libc = libc });
+    m.addOptions("build_options", options);
+    addVt(b, m, host, .Debug);
+    return b.addExecutable(.{ .name = "bindgen", .root_module = b.createModule(.{
+        .root_source_file = b.path("tools/bindgen/main.zig"),
+        .target = host,
+        .optimize = .Debug,
+        .imports = &.{.{ .name = "ztcl", .module = m }},
+    }) });
+}
+
+/// The files that the build makes, which are not in git (ztcl#2365).
+const Generated = struct {
+    /// The command table of the shell from docs/reference/*.tcl, for
+    /// `@embedFile("reference.txt")` of src/shell/reftable.zig.
+    reftable: std.Build.LazyPath,
+    /// The WASI 0.3 bindings from wit/ and tools/wasm/witgen/needed.txt,
+    /// the module `wasi_p3`.
+    p3: *std.Build.Module,
+};
+
+var gen_files: ?Generated = null;
+
+/// The steps of the generated files. Each generator reads a folder, and
+/// the cache does not see a new file in a folder, so each one runs in
+/// each build: each takes a few milliseconds, and a compile that embeds
+/// the output runs again only when the output changes.
+fn generatedFiles(b: *std.Build) Generated {
+    const ref_exe = b.addExecutable(.{ .name = "reftable", .root_module = b.createModule(.{
+        .root_source_file = b.path("tools/build/reftable.zig"),
+        .target = b.graph.host,
+        .optimize = .Debug,
+    }) });
+    const ref_run = b.addRunArtifact(ref_exe);
+    const table = ref_run.addOutputFileArg("reference.txt");
+    ref_run.addDirectoryArg(b.path("docs/reference"));
+    ref_run.has_side_effects = true;
+    b.step("reftable", "Write zig-out/share/ztcl/reference.txt, the command table of the shell")
+        .dependOn(&b.addInstallFileWithDir(table, .{ .custom = "share/ztcl" }, "reference.txt").step);
+
+    const witgen_exe = b.addExecutable(.{ .name = "witgen", .root_module = b.createModule(.{
+        .root_source_file = b.path("tools/wasm/witgen/main.zig"),
+        .target = b.graph.host,
+        .optimize = .Debug,
+    }) });
+    const witgen_run = b.addRunArtifact(witgen_exe);
+    witgen_run.addDirectoryArg(b.path("wit"));
+    witgen_run.addFileArg(b.path("tools/wasm/witgen/needed.txt"));
+    const p3 = witgen_run.addOutputFileArg("p3.zig");
+    witgen_run.has_side_effects = true;
+    b.step("witgen", "Write zig-out/share/ztcl/p3.zig, the WASI 0.3 bindings")
+        .dependOn(&b.addInstallFileWithDir(p3, .{ .custom = "share/ztcl" }, "p3.zig").step);
+    return .{ .reftable = table, .p3 = b.createModule(.{ .root_source_file = p3 }) };
+}
+
+/// Gives a module of src/ the generated files.
+fn addGenerated(m: *std.Build.Module, g: Generated) void {
+    m.addAnonymousImport("reference.txt", .{ .root_source_file = g.reftable });
+    m.addImport("wasi_p3", g.p3);
+}
+
 fn addShared(b: *std.Build) void {
     const a = b.allocator;
     var seen: std.AutoHashMapUnmanaged(*std.Build.Step, void) = .empty;
@@ -1879,7 +1935,10 @@ fn addShared(b: *std.Build) void {
     while (mods.pop()) |m| {
         if ((done.getOrPut(a, m) catch @panic("OOM")).found_existing) continue;
         mods.appendSlice(a, m.import_table.values()) catch @panic("OOM");
-        if (isSrcModule(b, m)) addCrypto(b, m);
+        if (isSrcModule(b, m)) {
+            addCrypto(b, m);
+            if (gen_files) |g| addGenerated(m, g);
+        }
     }
     const check = b.step("check-targets", "Compile each artifact of each target with no output file");
     for (compiles.items) |c| {

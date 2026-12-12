@@ -25,7 +25,6 @@ namespace eval dev::paths {
         tls_h2      src/tls/h2.zig
         aio         src/aio/aio.zig
         async       src/wasi/async.zig
-        p3          src/wasi/p3.zig
         macho       src/cli/macho.zig
         json_index  src/json/index.zig
         json_x86    src/crypto/x86_json.zig
@@ -41,10 +40,12 @@ namespace eval dev::paths {
     }
     # The names of @import with no path that are not files of the tree:
     # Zig itself, the options of the build, and the packages of
-    # build.zig.zon. The check area-map fails on each other name with no
+    # build.zig.zon, and the files that the build makes in its cache
+    # (wasi_p3 and p3, the WASI 0.3 bindings of witgen, ztcl#2365). The
+    # check area-map fails on each other name with no
     # entry in `named`, because a file that only such a name reaches
     # selects too few areas.
-    variable external {std builtin root build_options ghostty-vt vz}
+    variable external {std builtin root build_options ghostty-vt vz wasi_p3 p3}
     # The caches: file -> its imports; root -> {file -> its importer}.
     variable importsOf [dict create]
     variable reachOf [dict create]

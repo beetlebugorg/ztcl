@@ -15,7 +15,7 @@
 # goes to LOGS/NAME.log, and the run prints one line for each check:
 #
 #   ok    unit             212 s
-#   FAIL  shell-table      0 s   src/shell/reference.txt differs
+#   FAIL  refdoc-lint      2 s   docs/reference/append.tcl: no summary
 #   skip  web-demos        no Chrome: give -chrome PATH or set CHROME
 #
 # The last line is `check: N ok, N failed, N skipped`, and the exit

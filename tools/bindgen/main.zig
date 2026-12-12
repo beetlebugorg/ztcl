@@ -10,9 +10,12 @@
 //! name a function in each language and write a doc text as comment
 //! lines.
 //!
-//! `zig build bindgen` writes the files; `zig build bindgen-check`
-//! compares them with the files of the tree and fails on a difference.
-//! Both also write `zig-out/api/ztcl.json`, the model for other tools.
+//! The files are not in git (ztcl#2365). `zig build embed` runs it with
+//! `-out DIR` and installs the header as `zig-out/include/ztcl.h`.
+//! `zig build bindgen` writes the files into the tree, for the tests of
+//! the bindings and for the tag of a release (`tools/release/tag.tcl`),
+//! which has the Go and Rust files so that `go get` finds them. Each run
+//! also writes `zig-out/api/ztcl.json`, the model for other tools.
 //!
 //! Copyright (c) 2026 Jeremy Collins
 //! SPDX-License-Identifier: BSD-2-Clause
@@ -124,17 +127,18 @@ pub fn main(init: std.process.Init) !void {
     const io = init.io;
     const cwd = std.Io.Dir.cwd();
     const args = try init.minimal.args.toSlice(a);
-    var check = false;
+    var out_dir: []const u8 = ".";
     var json_path: []const u8 = "zig-out/api/ztcl.json";
     var i: usize = 1;
     while (i < args.len) : (i += 1) {
-        if (std.mem.eql(u8, args[i], "-check")) {
-            check = true;
+        if (std.mem.eql(u8, args[i], "-out") and i + 1 < args.len) {
+            i += 1;
+            out_dir = args[i];
         } else if (std.mem.eql(u8, args[i], "-json") and i + 1 < args.len) {
             i += 1;
             json_path = args[i];
         } else {
-            std.debug.print("usage: bindgen ?-check? ?-json FILE?\n", .{});
+            std.debug.print("usage: bindgen ?-out DIR? ?-json FILE?\n", .{});
             std.process.exit(2);
         }
     }
@@ -156,23 +160,15 @@ pub fn main(init: std.process.Init) !void {
         _ = try evalOrDie(&it, "ztcl::template partial $tname $tpl");
     }
 
-    var stale: usize = 0;
     for (outputs) |o| {
-        const tpl, const out = o;
+        const tpl, const rel = o;
         try it.setVar("tpl", .{ .str = try cwd.readFileAlloc(io, tpl, a, .limited(1 << 20)) });
         const text = try evalOrDie(&it, "ztcl::template render $tpl $model");
-        if (check) {
-            const old = cwd.readFileAlloc(io, out, a, .limited(4 << 20)) catch "";
-            if (!std.mem.eql(u8, old, text)) {
-                std.debug.print("{s} differs from {s}: run zig build bindgen\n", .{ out, tpl });
-                stale += 1;
-            }
-        } else {
-            try cwd.writeFile(io, .{ .sub_path = out, .data = text });
-            std.debug.print("wrote {s}\n", .{out});
-        }
+        const out = try std.fs.path.join(a, &.{ out_dir, rel });
+        if (std.fs.path.dirname(out)) |d| try cwd.createDirPath(io, d);
+        try cwd.writeFile(io, .{ .sub_path = out, .data = text });
+        if (std.mem.eql(u8, out_dir, ".")) std.debug.print("wrote {s}\n", .{out});
     }
-    if (stale > 0) std.process.exit(1);
 }
 
 fn evalOrDie(it: *ztcl.Interp, script: []const u8) ![]const u8 {

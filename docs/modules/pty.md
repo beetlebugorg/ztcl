@@ -24,17 +24,6 @@ The program runs outside the root folder and outside each limit of the interpret
 Each command links to its page in the command reference, with each option, the errors, and the examples.
 
 [//]: # (commands ztcl::pty)
-
-| Command | Description |
-|---|---|
-| [`ztcl::pty spawn ?-isolation none\|vm? ?-size {COLS ROWS}? ?-cwd DIR? ?-env {NAME VALUE ...}? ?VM OPTION ...? ?--? PROGRAM ?ARG ...?`](https://beetlebug.org/ztcl/reference/ztcl-pty/spawn/) | Starts a program on a new pseudo terminal and gives a channel. |
-| [`ztcl::pty resize CHANNEL COLS ROWS`](https://beetlebug.org/ztcl/reference/ztcl-pty/resize/) | Sets the size of the terminal. |
-| [`ztcl::pty size CHANNEL`](https://beetlebug.org/ztcl/reference/ztcl-pty/size/) | Gives the size of the terminal. |
-| [`ztcl::pty status CHANNEL`](https://beetlebug.org/ztcl/reference/ztcl-pty/status/) | Gives whether the program runs, or how it ended. |
-| [`ztcl::pty pid CHANNEL`](https://beetlebug.org/ztcl/reference/ztcl-pty/pid/) | Gives the process id of the program. |
-| [`ztcl::pty tty raw\|restore\|size`](https://beetlebug.org/ztcl/reference/ztcl-pty/tty/) | Sets raw mode on the terminal of the program of the interpreter, or gives its size. |
-| [`ztcl::pty kill CHANNEL ?SIGNAL?`](https://beetlebug.org/ztcl/reference/ztcl-pty/kill/) | Sends a signal to the program. |
-
 [//]: # (end commands)
 
 ## A program in a guest

@@ -1408,20 +1408,25 @@ proc refdoc::selftest {} {
     return [expr {$fails ? 1 : 0}]
 }
 
-# The command tables of the pages of the modules (docs/modules/*.md). A
-# page marks the place of its table with two lines that Markdown shows as
-# nothing (link reference definitions; an HTML comment is a directive of
-# Flight Manual before a code block):
+# The command tables of the pages of the modules (docs/modules/*.md) and
+# the table of docs/extensions.md. A page marks the place of a table with
+# two lines that Markdown shows as nothing (link reference definitions;
+# an HTML comment is a directive of Flight Manual before a code block):
 #
 #   [//]: # (commands ztcl::pdf)
 #   [//]: # (end commands)
 #
-# and `tables` writes between them a table with a row for each
-# subcommand of the entry: its synopsis, as a link to its page of the
-# reference, and its summary. So the table of a page and the reference
-# never differ. With -check, `tables` writes nothing and fails when a
-# table is not the one that it would write, or when the page of a module
-# with an entry in the reference has no table.
+# The tables are not in git (ztcl#2365). `tables FILE` writes them as a
+# JSON object: the key `commands NAME` has the table of the entry NAME,
+# with a row for each subcommand (its synopsis, as a link to its page of
+# the reference, and its summary), and the key `extensions` has the
+# table of docs/extensions.md. tools/docs/site.tcl writes the file, and
+# the plugin of the site puts each table between its lines. So the table
+# of a page and the reference never differ. `tables -check` writes
+# nothing: it fails when a page names an entry that the reference does
+# not have, when a line has no end line, or when the page of a module
+# with an entry in the reference has no lines of a table.
+
 # The rows of the table of docs/extensions.md: each item with a `ztcl`
 # word, as a link to its page, with its first release and its summary.
 proc refdoc::extension_rows {} {
@@ -1448,87 +1453,65 @@ proc refdoc::extension_rows {} {
     return $rows
 }
 
-# docs/extensions.md has the lines (extensions) and (end extensions) in
-# the form of the command tables of the module pages. The table between
-# them lists each extension of ztcl inside a standard command.
-proc refdoc::extensions {check} {
-    set path docs/extensions.md
-    set text [readfile $path]
-    set open "\[//\]: # (extensions)"
-    set close "\[//\]: # (end extensions)"
-    set start [string first $open $text]
-    set end [string first $close $text]
-    if {$start < 0 || $end < 0} { puts "$path: no lines (extensions) and (end extensions)"; return 1 }
-    set start [expr {$start + [string length $open] + 1}]
-    set out "[string range $text 0 [expr {$start - 1}]]\n[extension_rows]\n[string range $text $end end]"
-    if {$out eq $text} { return 0 }
-    if {$check} { puts "$path: the table is not the one of the reference: run tools/refdoc.tcl tables"; return 1 }
-    writefile $path $out
-    puts "wrote $path"
-    return 0
+# The table of the entry `e` with the name `n`.
+proc refdoc::table_rows {e n} {
+    set site [dict get [settings] site][dict get [settings] prefix]
+    set rows "| Command | Description |\n|---|---|\n"
+    # A command with no subcommand has one row: the command.
+    set items [get $e subs]
+    if {![llength $items]} { set items [list $e] }
+    foreach t $items {
+        set syn [lmap l [get $t synopsis] { string cat "`" [string map {| \\|} $l] "`" }]
+        set sum [join [regexp -all -inline {\S+} [get $t summary]] " "]
+        set url $site[slug $n]/
+        if {$t ne $e} { append url [slug [get $t name]]/ }
+        append rows "| \[[join $syn " or "]\]($url) | [string map {| \\|} $sum] |\n"
+    }
+    return $rows
 }
 
-proc refdoc::tables {check} {
-    set site [dict get [settings] site][dict get [settings] prefix]
+proc refdoc::tables {out} {
     set byName [dict create]
     foreach e [loadall] { dict set byName [get $e name] $e }
     set fails 0
-    foreach path [lsort [glob -nocomplain docs/modules/*.md]] {
+    foreach path [lsort [glob -nocomplain docs/modules/*.md docs/extensions.md]] {
         set text [readfile $path]
         # A page of a module with an entry in the reference has its table:
         # docs/modules/wasm-host.md is the page of ztcl::wasm::host.
         set own ztcl::[string map {- ::} [file rootname [file tail $path]]]
-        if {[dict exists $byName $own] && ![regexp {\[//\]: # \(commands } $text]} {
+        if {[string match docs/modules/* $path] && [dict exists $byName $own] && ![regexp {\[//\]: # \(commands } $text]} {
             puts "$path: no command table of $own: add the lines (commands $own) and (end commands)"
             incr fails
         }
-        set out ""
-        set at 0
         foreach {all name} [regexp -all -inline -indices {\[//\]: # \(commands (\S+)\)} $text] {
             set n [string range $text {*}$name]
-            set start [expr {[lindex $all 1] + 1}]
-            set end [string first "\[//\]: # (end commands)" $text $start]
-            if {$end < 0} { puts "$path: (commands $n) has no (end commands)"; incr fails; continue }
-            if {![dict exists $byName $n]} { puts "$path: no entry $n in the reference"; incr fails; continue }
-            set e [dict get $byName $n]
-            set rows "| Command | Description |\n|---|---|\n"
-            # A command with no subcommand has one row: the command.
-            set items [get $e subs]
-            if {![llength $items]} { set items [list $e] }
-            foreach t $items {
-                set syn [lmap l [get $t synopsis] { string cat "`" [string map {| \\|} $l] "`" }]
-                set sum [join [regexp -all -inline {\S+} [get $t summary]] " "]
-                set url $site[slug $n]/
-                if {$t ne $e} { append url [slug [get $t name]]/ }
-                append rows "| \[[join $syn " or "]\]($url) | [string map {| \\|} $sum] |\n"
-            }
-            append out [string range $text $at [expr {$start - 1}]] "\n\n$rows\n"
-            set at $end
-        }
-        append out [string range $text $at end]
-        if {$out eq $text} continue
-        if {$check} {
-            puts "$path: the command table is not the one of the reference: run tools/refdoc.tcl tables"
-            incr fails
-        } else {
-            writefile $path $out
-            puts "wrote $path"
+            if {[string first "\[//\]: # (end commands)" $text [lindex $all 1]] < 0} { puts "$path: (commands $n) has no (end commands)"; incr fails }
+            if {![dict exists $byName $n]} { puts "$path: no entry $n in the reference"; incr fails }
         }
     }
-    return [expr {$fails ? 1 : 0}]
+    set text [readfile docs/extensions.md]
+    if {[string first "\[//\]: # (extensions)" $text] < 0 || [string first "\[//\]: # (end extensions)" $text] < 0} {
+        puts "docs/extensions.md: no lines (extensions) and (end extensions)"
+        incr fails
+    }
+    if {$fails || $out eq ""} { return [expr {$fails ? 1 : 0}] }
+    set items {}
+    dict for {n e} $byName { lappend items [jstr "commands $n"]:[jstr [table_rows $e $n]] }
+    lappend items [jstr extensions]:[jstr [extension_rows]]
+    writefile $out "{[join $items ",\n"]}\n"
+    return 0
 }
 
 # ---------------------------------------------------------------------------
 
 proc refdoc::main {argv} {
-    set usage "usage: refdoc.tcl lint | tables ?-check? | check RUNNER ?NAME ...? | pages FILE | looks FILE | widgets FILE | legacy FILE | convert RUNNER NAME ?-remove? | selftest"
+    set usage "usage: refdoc.tcl lint | tables -check|FILE | check RUNNER ?NAME ...? | pages FILE | looks FILE | widgets FILE | legacy FILE | convert RUNNER NAME ?-remove? | selftest"
     set args [lrange $argv 1 end]
     switch -- [lindex $argv 0] {
         lint { return [lint] }
         tables {
-            set c [expr {"-check" in $args}]
-            set r [tables $c]
-            return [expr {[extensions $c] || $r}]
+            if {[llength $args] != 1} { puts $usage; return 2 }
+            return [tables [expr {[lindex $args 0] eq "-check" ? "" : [lindex $args 0]}]]
         }
         check {
             if {![llength $args]} { puts $usage; return 2 }

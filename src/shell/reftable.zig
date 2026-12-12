@@ -1,13 +1,12 @@
-//! The command table of the reference (docs/reference/*.txt) for the
+//! The command table of the reference (docs/reference/*.tcl) for the
 //! shell: the synopsis, the subcommands, and the options of each
 //! command, with the first sentence of each description.
 //!
-//! `tools/docs/reference.tcl shell-table` writes `reference.txt` (run it with
-//! `ztcl --allow file,channels,exec --tclsh tools/docs/reference.tcl shell-table`),
-//! and CI checks that the file is current. An entry starts with a line
-//! `== NAME ALIAS...`. The lines after it are `syn: TEXT`, `does:
-//! SENTENCE`, `ex: CODE => RESULT`, `sub: SYNTAX | TEXT`, and `opt:
-//! OPTION ARGS | TEXT`.
+//! The build makes `reference.txt` with `tools/build/reftable.zig` from
+//! the files of `docs/reference/`, and the file is not in git. An entry
+//! starts with a line `== NAME ALIAS...`. The lines after it are `syn:
+//! TEXT`, `does: SENTENCE`, `ex: CODE => RESULT`, `sub: SYNTAX | TEXT`,
+//! and `opt: OPTION ARGS | TEXT`.
 //!
 //! `ztcl doc` prints an entry with `page`, and lists the entries with
 //! `allNames`.

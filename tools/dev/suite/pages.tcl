@@ -212,7 +212,7 @@ proc dev::pages::get {d key default} {
 # Writes docs/dev/suite-tests.tsv, docs/dev/suite-counts.tsv, and
 # docs/dev/suite.md from the logs in the folder d. With rel 9, it writes
 # docs/dev/suite9-tests.tsv and docs/dev/suite-counts-9.tsv, and no page.
-proc dev::pages::suiteMd {d {rel 8}} {
+proc dev::pages::suiteMd {d {rel 8} {lower 0}} {
     variable buckets
     set meta [dict create]
     foreach line [lines [file join $d meta]] {
@@ -301,11 +301,36 @@ proc dev::pages::suiteMd {d {rel 8}} {
         append text [join [lrange $r 0 4] \t] \t [cell [lindex $r 5] 200] \n
     }
     dev::write [dev::path docs dev [dict get $fs tests]] $text
-    # The counts that the scheduled CI run compares.
+    # The counts that the checks of the suite compare: the floors. A floor
+    # only goes up (ztcl#2365). A count under its floor keeps the floor,
+    # so the check fails until a change fixes the drop. With -lower, a
+    # count can go down, for a test that left the suite.
+    set path [dev::path docs dev [dict get $fs counts]]
+    set old {}
+    if {!$lower && [file exists $path]} {
+        foreach line [split [dev::read $path] \n] {
+            if {$line eq "" || [string index $line 0] eq "#"} continue
+            lassign [split $line \t] f p jp
+            dict set old $f [list $p $jp]
+        }
+    }
     set text "# file\tpass\tjit pass\n"
-    foreach r $rowsOut {append text [lindex $r 0] \t [lindex $r 3] \t [lindex $r 7] \n}
-    append text total \t [dict get $tot pass] \t [dict get $jtot pass] \n
-    dev::write [dev::path docs dev [dict get $fs counts]] $text
+    set sum 0
+    set jsum 0
+    foreach r $rowsOut {
+        set p [lindex $r 3]
+        set jp [lindex $r 7]
+        if {[dict exists $old [lindex $r 0]]} {
+            lassign [dict get $old [lindex $r 0]] op ojp
+            if {[string is integer -strict $op] && $op > $p} {set p $op}
+            if {[string is integer -strict $ojp] && [string is integer -strict $jp] && $ojp > $jp} {set jp $ojp}
+        }
+        incr sum $p
+        if {[string is integer -strict $jp]} {incr jsum $jp}
+        append text [lindex $r 0] \t $p \t $jp \n
+    }
+    append text total \t $sum \t $jsum \n
+    dev::write $path $text
 }
 
 dev::sub suite pages {
@@ -314,7 +339,9 @@ dev::sub suite pages {
     docs/dev/suite-counts.tsv, docs/dev/suite9-tests.tsv,
     docs/dev/suite-counts-9.tsv, docs/compatibility.md,
     docs/site/compat.json, the chart of docs/site/index.html, and the pass
-    rates in README.md, docs/faq.md, and docs/language.md. With -run, run
+    rates in README.md, docs/faq.md, and docs/language.md. The counts are
+    floors: a floor only goes up. Only the nightly job runs this command
+    and commits the files; a change does not edit them. With -run, run
     both suites first, with and without the JIT. Build the two suite
     runners first: zig build -Doptimize=ReleaseSafe suite-runner, and zig
     build -Dcext=true -Dtcl-api=9.1 -Doptimize=ReleaseSafe --prefix
@@ -324,6 +351,7 @@ dev::sub suite pages {
     -run      flag          "run all files of both suites with the suite runners, without and with the JIT, into the folder"
     -j        1             "with -run, the count of files that run at one time; 0 is one for each core"
     -optimize ReleaseSafe   "the optimize mode of the build, for the page"
+    -lower    flag          "let a floor of docs/dev/suite-counts*.tsv go down, for a test that left the suite"
 } {
     if {$run} {
         if {$dir eq ""} {
@@ -351,8 +379,8 @@ dev::sub suite pages {
         dev::fail "suite pages: no meta in $dir"
     }
     # The run of Tcl 9.1.0 goes first: the page of 8.6.16 reads its counts.
-    if {[file exists [file join $dir files9.tsv]]} {dev::pages::suiteMd $dir 9}
-    dev::pages::suiteMd $dir 8
+    if {[file exists [file join $dir files9.tsv]]} {dev::pages::suiteMd $dir 9 $lower}
+    dev::pages::suiteMd $dir 8 $lower
     set data [dev::pages::compatMd]
     dev::pages::chart $data [dev::path docs site index.html]
     dev::pages::rates $data

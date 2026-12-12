@@ -32,7 +32,7 @@ namespace eval dev::check {
                tools/fetch/fetch-wycheproof.tcl tools/fetch/fetch-x509-limbo.tcl tools/test/sqlite-fresh.tcl}
     area docs -ci {docs doc_examples} \
         -roots [list $runner src/wasm.zig src/wasm_shell.zig] \
-        -globs {docs/** *.md changes/** examples/** src/shell/reference.txt
+        -globs {docs/** *.md changes/** examples/** tools/build/reftable.zig
                 tools/*.py tools/*.tcl tools/bench/*.tcl tools/docs/* tools/fetch/*.tcl tools/fuzz/*.tcl
                 tools/gen/*.tcl tools/jit/*.tcl tools/suite/*.tcl tools/test/*.tcl tools/tsan/*.tcl
                 tools/wasm/*.tcl tools/doc-* tools/site-*
@@ -96,7 +96,7 @@ namespace eval dev::check {
                 src/wasm_aot/** tools/wasm/wasm-* tools/bench/wasm-* bench/*.tcl
                 tools/fuzz/wasm-* tools/fuzz/point-* tools/jit/point-* tools/docs/web-*}
     area wasi -ci wasi \
-        -roots [list $runner src/cli/wasi_run.zig src/wasi/p3.zig] \
+        -roots [list $runner src/cli/wasi_run.zig src/sys_wasi3.zig] \
         -globs {src/wasi/** wit/** tests/wasi* tools/wasm/wasi* tools/wasm/witgen/** examples/wasm/**
                 tests/device-examples.sh}
     # The C packages, libztcl, and the wasm engine: only their own files.

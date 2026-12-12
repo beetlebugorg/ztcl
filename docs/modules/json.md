@@ -137,23 +137,6 @@ helper::watch build src show
 Each command links to its page in the command reference, with each option, the errors, and the examples.
 
 [//]: # (commands ztcl::json)
-
-| Command | Description |
-|---|---|
-| [`ztcl::json parse ?-null VALUE? ?-typed? ?--? TEXT`](https://beetlebug.org/ztcl/reference/ztcl-json/parse/) | Gives the Tcl value of a JSON text. |
-| [`ztcl::json valid TEXT`](https://beetlebug.org/ztcl/reference/ztcl-json/valid/) | Tests whether a text is valid JSON. |
-| [`ztcl::json get ?-null VALUE? ?--? TEXT ?STEP ...?`](https://beetlebug.org/ztcl/reference/ztcl-json/get/) | Gives the value at a path of a JSON text, with no full parse. |
-| [`ztcl::json exists TEXT ?STEP ...?`](https://beetlebug.org/ztcl/reference/ztcl-json/exists/) | Tests whether a path of a JSON text has a value. |
-| [`ztcl::json encode -schema SCHEMA VALUE` or `ztcl::json encode -typed TREE` or `ztcl::json encode -auto VALUE`](https://beetlebug.org/ztcl/reference/ztcl-json/encode/) | Writes a Tcl value as JSON text, with a schema or a typed tree. |
-| [`ztcl::json object ?KEY JSON ...?`](https://beetlebug.org/ztcl/reference/ztcl-json/object/) | Writes a JSON object from keys and JSON values. |
-| [`ztcl::json array ?JSON ...?`](https://beetlebug.org/ztcl/reference/ztcl-json/array/) | Writes a JSON array from JSON values. |
-| [`ztcl::json string S`](https://beetlebug.org/ztcl/reference/ztcl-json/string/) | Writes a JSON string. |
-| [`ztcl::json number N`](https://beetlebug.org/ztcl/reference/ztcl-json/number/) | Writes a JSON number. |
-| [`ztcl::json bool B`](https://beetlebug.org/ztcl/reference/ztcl-json/bool/) | Writes a JSON true or false. |
-| [`ztcl::json null`](https://beetlebug.org/ztcl/reference/ztcl-json/null/) | Writes a JSON null. |
-| [`ztcl::json raw JSON`](https://beetlebug.org/ztcl/reference/ztcl-json/raw/) | Checks a JSON text and gives it as it is. |
-| [`ztcl::json pretty ?-indent N? TEXT`](https://beetlebug.org/ztcl/reference/ztcl-json/pretty/) | Lays out a JSON text with one member on each line. |
-
 [//]: # (end commands)
 
 ## Errors

@@ -11,7 +11,7 @@ The user chose both paths on 2026-11-26 (issue #1). This file has the steps of t
 
 ## Steps
 
-One step is one PR. Each group PR adds C test packages in `tests/cext/` and runs them with `tools/cext/check.tcl`, which compares the output of tclsh and ztcl. Each PR updates the coverage table with `tools/cext/coverage.tcl`.
+One step is one PR. Each group PR adds C test packages in `tests/cext/` and runs them with `tools/cext/check.tcl`, which compares the output of tclsh and ztcl. `tools/cext/coverage.tcl` prints the coverage table.
 
 | Step | Result |
 |---|---|

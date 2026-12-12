@@ -6,6 +6,7 @@ These files are the plans, the task lists, the reviews, and the test results of 
 |---|---|
 | [design.md](design.md) | The design of the interpreter: values, bytecode, the evaluator, and the capabilities. Read it before you change the interpreter. |
 | [architecture.md](architecture.md) | The module map of `src/` by area, the target layout by folder, the rules of the layers, file sizes, names, and the folder of a new feature (#537). |
+| [generated.md](generated.md) | The files that the build, the docs build, or the release makes, which are not in git, and the files that stay in git with the reason for each (#2365). |
 | [testing.md](testing.md) | The test commands, the Tcl suite, the size report, and the benchmark commands. |
 | [fast-path-proofs.md](fast-path-proofs.md) | Methods that prove a compiled or fast form cannot differ from its plain form, and their order of work (#1233). |
 | [compatibility.md](compatibility.md) | The result of each test file of Tcl 8.6.16. `./dev suite table` writes it. |

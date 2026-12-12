@@ -49,16 +49,6 @@ proc parse {n} {
 Each command links to its page in the command reference, with each option, the errors, and the examples.
 
 [//]: # (commands ztcl::probe)
-
-| Command | Description |
-|---|---|
-| [`ztcl::probe add -proc NAME ?-line N? ?OPTION VALUE ...?` or `ztcl::probe add -command NAME ?-leave? ?OPTION VALUE ...?` or `ztcl::probe add -var NAME ?-ops LIST? ?OPTION VALUE ...?` or `ztcl::probe add -error ?OPTION VALUE ...?`](https://beetlebug.org/ztcl/reference/ztcl-probe/add/) | Adds a probe and gives its id. |
-| [`ztcl::probe records ?-probe ID? ?-since SEQ? ?-where EXPR? ?-first N? ?-last N? ?-json?`](https://beetlebug.org/ztcl/reference/ztcl-probe/records/) | Gives the records that match, the oldest first. |
-| [`ztcl::probe list`](https://beetlebug.org/ztcl/reference/ztcl-probe/list/) | Gives a dict for each probe. |
-| [`ztcl::probe remove ID\|all`](https://beetlebug.org/ztcl/reference/ztcl-probe/remove/) | Removes a probe, or each probe. |
-| [`ztcl::probe clear`](https://beetlebug.org/ztcl/reference/ztcl-probe/clear/) | Removes each record. |
-| [`ztcl::probe configure ?-size N? ?-budget N? ?-maxlen N?`](https://beetlebug.org/ztcl/reference/ztcl-probe/configure/) | Gives or sets the size of the ring, the budget of a hit, and the length of a value. |
-
 [//]: # (end commands)
 
 ## Costs and limits

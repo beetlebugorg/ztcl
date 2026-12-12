@@ -145,23 +145,4 @@ An embedder gives the functions `session`, `play`, `volume`, and `stop` of `Inte
 ## Commands
 
 [//]: # (commands ztcl::audio)
-
-| Command | Description |
-|---|---|
-| [`ztcl::audio session ?KIND?`](https://beetlebug.org/ztcl/reference/ztcl-audio/session/) | Gives or sets the audio session. |
-| [`ztcl::audio play FILE ?OPTION VALUE ...?` or `ztcl::audio play -data BYTES ?OPTION VALUE ...?` or `ztcl::audio play SOUND ?-in MS\|-at FRAME? ?-gain G? ?-pan P? ?-choke GROUP? ?-command SCRIPT?`](https://beetlebug.org/ztcl/reference/ztcl-audio/play/) | Plays a sound. |
-| [`ztcl::audio pattern TRACKS ?OPTION VALUE ...?`](https://beetlebug.org/ztcl/reference/ztcl-audio/pattern/) | Starts a pattern of steps in the sequencer of the audio engine. |
-| [`ztcl::audio tempo PATTERN BPM ?-bar N\|-at FRAME?`](https://beetlebug.org/ztcl/reference/ztcl-audio/tempo/) | Changes the tempo of a pattern at once, at a bar, or at a frame. |
-| [`ztcl::audio listen ?-rate HZ? ?-device NAME? ?-block MS? -command SCRIPT`](https://beetlebug.org/ztcl/reference/ztcl-audio/listen/) | Opens a sound input, such as a microphone, and gives its samples to a script. |
-| [`ztcl::audio inputs`](https://beetlebug.org/ztcl/reference/ztcl-audio/inputs/) | Gives the names of the sound inputs. |
-| [`ztcl::audio stop HANDLE` or `ztcl::audio stop MIC` or `ztcl::audio stop VOICE ?-in MS\|-at FRAME?` or `ztcl::audio stop PATTERN ?-in MS\|-at FRAME?`](https://beetlebug.org/ztcl/reference/ztcl-audio/stop/) | Stops a sound or a pattern. |
-| [`ztcl::audio volume HANDLE ?VALUE?`](https://beetlebug.org/ztcl/reference/ztcl-audio/volume/) | Gives or sets the volume of a sound. |
-| [`ztcl::audio configure ?OPTION? ?VALUE OPTION VALUE ...?` or `ztcl::audio configure ID ?OPTION? ?VALUE OPTION VALUE ...?`](https://beetlebug.org/ztcl/reference/ztcl-audio/configure/) | Gives or sets the options of the audio engine or of an id. |
-| [`ztcl::audio cget OPTION` or `ztcl::audio cget ID OPTION`](https://beetlebug.org/ztcl/reference/ztcl-audio/cget/) | Gives an option of the audio engine or of an id. |
-| [`ztcl::audio load FILE ?-gain G?` or `ztcl::audio load -data BYTES ?-gain G?` or `ztcl::audio load -wave sine\|square\|saw\|noise ?OPTION VALUE ...?` or `ztcl::audio load -layers {TOP {FILE ...} ...} ?-gain G?`](https://beetlebug.org/ztcl/reference/ztcl-audio/load/) | Makes a sound of the audio engine. |
-| [`ztcl::audio unload SOUND`](https://beetlebug.org/ztcl/reference/ztcl-audio/unload/) | Frees a sound of the audio engine. |
-| [`ztcl::audio position ?-heard? ?PATTERN?`](https://beetlebug.org/ztcl/reference/ztcl-audio/position/) | Gives the clock of the audio engine, or the position of a pattern. |
-| [`ztcl::audio render MS ?-format s16\|f32?`](https://beetlebug.org/ztcl/reference/ztcl-audio/render/) | Renders the sound of the device offline. |
-| [`ztcl::audio info ?ID?`](https://beetlebug.org/ztcl/reference/ztcl-audio/info/) | Gives the ids of the audio engine, or the facts of one. |
-
 [//]: # (end commands)

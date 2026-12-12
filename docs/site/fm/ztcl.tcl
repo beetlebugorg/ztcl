@@ -313,8 +313,27 @@ proc z::reflink {target at ref2 legacy known} {
 # Finds each comment line before a code block, removes it, and marks the
 # block with "fm:N" in its info string. The state of the page keeps the
 # kind of each mark.
+# The tables of the reference between their marker lines (refdoc.tcl
+# `tables`): the command tables of docs/modules/ and the table of
+# docs/extensions.md. tools/docs/site.tcl writes zig-out/fm/tables.json.
+proc z::tables {text} {
+    variable tables
+    if {![info exists tables]} { set tables [json zig-out/fm/tables.json] }
+    set out ""
+    set at 0
+    foreach {all key} [regexp -all -inline -indices {\[//\]: # \((commands \S+|extensions)\)\n} $text] {
+        set k [string range $text {*}$key]
+        set end [string first [expr {$k eq "extensions" ? "\[//\]: # (end extensions)" : "\[//\]: # (end commands)"}] $text [lindex $all 1]]
+        if {$end < 0 || ![dict exists $tables $k]} { error "no table for ($k)" }
+        append out [string range $text $at [lindex $all 1]] "\n" [dict get $tables $k] "\n"
+        set at $end
+    }
+    append out [string range $text $at end]
+}
+
 proc z::source {page text} {
     variable pg
+    if {[string first "\[//\]: # (" $text] >= 0} { set text [tables $text] }
     set p [dict get $page page]
     set src [dict get $page src]
     set st [dict create marks {} files {} checkpoint "" shell 0 helpers 0 live 0 needsShell 0 scripts {}]

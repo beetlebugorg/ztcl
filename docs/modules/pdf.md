@@ -45,53 +45,6 @@ The guide [PDF documents](../pdf.md) has five complete programs: an invoice, a r
 Each command links to its page in the command reference, with each option, the errors, and the examples.
 
 [//]: # (commands ztcl::pdf)
-
-| Command | Description |
-|---|---|
-| [`ztcl::pdf create ?-compress BOOLEAN?`](https://beetlebug.org/ztcl/reference/ztcl-pdf/create/) | Makes a new empty document and gives its handle. |
-| [`ztcl::pdf font DOC BYTES ?-axes LIST?`](https://beetlebug.org/ztcl/reference/ztcl-pdf/font/) | Adds a TrueType font to a document and gives its number. |
-| [`ztcl::pdf page DOC ?WIDTH HEIGHT?`](https://beetlebug.org/ztcl/reference/ztcl-pdf/page/) | Adds a page to a document and gives its number. |
-| [`ztcl::pdf text DOC PAGE FONT SIZE X Y STRING ?-color RGB? ?-ligatures BOOLEAN?`](https://beetlebug.org/ztcl/reference/ztcl-pdf/text/) | Shows a line of text on a page and gives its width. |
-| [`ztcl::pdf measure DOC FONT SIZE STRING`](https://beetlebug.org/ztcl/reference/ztcl-pdf/measure/) | Gives the width of a string in a font of a document. |
-| [`ztcl::pdf rect DOC PAGE X Y WIDTH HEIGHT ?-fill RGB?`](https://beetlebug.org/ztcl/reference/ztcl-pdf/rect/) | Fills a rectangle on a page. |
-| [`ztcl::pdf line DOC PAGE X0 Y0 X1 Y1 ?-width W? ?-color RGB?`](https://beetlebug.org/ztcl/reference/ztcl-pdf/line/) | Strokes a straight line on a page. |
-| [`ztcl::pdf path DOC PAGE DATA ?-fill RGB? ?-stroke RGB? ?-width W? ?-cap CAP? ?-join JOIN? ?-miter LIMIT? ?-dash LIST? ?-dashoffset N? ?-rule RULE? ?-opacity A? ?-fillopacity A? ?-strokeopacity A? ?-blend MODE? ?-paint SHADING?`](https://beetlebug.org/ztcl/reference/ztcl-pdf/path/) | Fills or strokes a path of SVG path data on a page. |
-| [`ztcl::pdf save DOC PAGE`](https://beetlebug.org/ztcl/reference/ztcl-pdf/save/) | Saves the graphics state of a page. |
-| [`ztcl::pdf restore DOC PAGE`](https://beetlebug.org/ztcl/reference/ztcl-pdf/restore/) | Gives back the graphics state of the last save of a page. |
-| [`ztcl::pdf transform DOC PAGE MATRIX`](https://beetlebug.org/ztcl/reference/ztcl-pdf/transform/) | Moves, scales, turns, or skews the drawing that comes next on a page. |
-| [`ztcl::pdf clip DOC PAGE DATA ?-rule RULE?`](https://beetlebug.org/ztcl/reference/ztcl-pdf/clip/) | Cuts the drawing that comes next on a page to the inside of a path. |
-| [`ztcl::pdf image DOC BYTES`](https://beetlebug.org/ztcl/reference/ztcl-pdf/image/) | Adds a PNG or JPEG image to a document and gives its number and size. |
-| [`ztcl::pdf shading DOC ?-type TYPE? -coords LIST -stops LIST ?-extend LIST?`](https://beetlebug.org/ztcl/reference/ztcl-pdf/shading/) | Makes a linear or a radial gradient for `path -paint`. |
-| [`ztcl::pdf group DOC PAGE begin ?-opacity A? ?-blend MODE?` or `ztcl::pdf group DOC PAGE end`](https://beetlebug.org/ztcl/reference/ztcl-pdf/group/) | Draws a part of a page as one picture with an opacity and a blend mode. |
-| [`ztcl::pdf mask DOC PAGE begin ?-type TYPE?` or `ztcl::pdf mask DOC PAGE end`](https://beetlebug.org/ztcl/reference/ztcl-pdf/mask/) | Makes a soft mask from a drawing, for the drawing that comes after it. |
-| [`ztcl::pdf place DOC PAGE IMAGE X Y WIDTH HEIGHT`](https://beetlebug.org/ztcl/reference/ztcl-pdf/place/) | Shows an image of a document in a rectangle of a page. |
-| [`ztcl::pdf link DOC PAGE X0 Y0 X1 Y1 -uri URL` or `ztcl::pdf link DOC PAGE X0 Y0 X1 Y1 -dest NAME`](https://beetlebug.org/ztcl/reference/ztcl-pdf/link/) | Makes a rectangle of a page a link to a URL or to a named place of the document. |
-| [`ztcl::pdf dest DOC NAME PAGE X Y`](https://beetlebug.org/ztcl/reference/ztcl-pdf/dest/) | Names a place of a document, for a link with -dest. |
-| [`ztcl::pdf outline DOC TITLE LEVEL PAGE Y`](https://beetlebug.org/ztcl/reference/ztcl-pdf/outline/) | Adds an entry to the outline of a document: the bookmarks of a reader. |
-| [`ztcl::pdf info DOC ?KEY? ?VALUE?`](https://beetlebug.org/ztcl/reference/ztcl-pdf/info/) | Sets the title, the author, the subject, or the keywords of a document, or gives the document information of a file of `open`. |
-| [`ztcl::pdf bytes DOC ?-encrypt METHOD? ?-password TEXT? ?-ownerpassword TEXT? ?-permissions LIST? ?-incremental BOOLEAN? ?-objectstreams BOOLEAN? ?-compress BOOLEAN?`](https://beetlebug.org/ztcl/reference/ztcl-pdf/bytes/) | Gives the bytes of the PDF file of a document, with the changes of a file of `open`, or encrypted with a password when an option asks for it. |
-| [`ztcl::pdf pages DOC`](https://beetlebug.org/ztcl/reference/ztcl-pdf/pages/) | Gives the count of pages of a document. |
-| [`ztcl::pdf delete DOC`](https://beetlebug.org/ztcl/reference/ztcl-pdf/delete/) | Frees a document and its handle. |
-| [`ztcl::pdf open BYTES ?-password TEXT?`](https://beetlebug.org/ztcl/reference/ztcl-pdf/open/) | Reads a PDF file and gives the handle of its document. |
-| [`ztcl::pdf status DOC`](https://beetlebug.org/ztcl/reference/ztcl-pdf/status/) | Gives the facts of a file of `open`: its version, its count of pages and of objects, and how it was read. |
-| [`ztcl::pdf pageinfo DOC PAGE`](https://beetlebug.org/ztcl/reference/ztcl-pdf/pageinfo/) | Gives the size, the rotation, the boxes, and the label of a page of a file of `open`. |
-| [`ztcl::pdf display DOC PAGE ?-annotations BOOLEAN?`](https://beetlebug.org/ztcl/reference/ztcl-pdf/display/) | Gives the display list of a page: each fill, stroke, image, and glyph that a viewer draws, in order. |
-| [`ztcl::pdf extract DOC PAGE ?-format FORMAT? ?-box BOX? ?-annotations BOOLEAN?`](https://beetlebug.org/ztcl/reference/ztcl-pdf/extract/) | Gives the text of a page of a file of `open`, as one string or as its lines, words, or characters with their boxes. |
-| [`ztcl::pdf search DOC PATTERN ?-pages LIST? ?-nocase BOOLEAN? ?-regexp BOOLEAN? ?-limit COUNT?`](https://beetlebug.org/ztcl/reference/ztcl-pdf/search/) | Finds a text or a regular expression in the text of the pages of a file of `open`, and gives each match with its boxes. |
-| [`ztcl::pdf set DOC PATH VALUE ?-data BYTES?`](https://beetlebug.org/ztcl/reference/ztcl-pdf/set/) | Changes a value of a file of `open`: a key of a dictionary, an element of an array, or a whole object. |
-| [`ztcl::pdf new DOC VALUE ?-data BYTES?`](https://beetlebug.org/ztcl/reference/ztcl-pdf/new/) | Adds an object to a file of `open`, and gives its reference. |
-| [`ztcl::pdf annotations DOC PAGE`](https://beetlebug.org/ztcl/reference/ztcl-pdf/annotations/) | Gives the annotations of a page of a file of `open`. |
-| [`ztcl::pdf annotate DOC PAGE TYPE ?OPTION VALUE ...?`](https://beetlebug.org/ztcl/reference/ztcl-pdf/annotate/) | Adds an annotation to a page of a file of `open`, with its appearance. |
-| [`ztcl::pdf annotset DOC PAGE INDEX OPTION VALUE ?OPTION VALUE ...?`](https://beetlebug.org/ztcl/reference/ztcl-pdf/annotset/) | Changes an annotation of a page of a file of `open`, and draws its appearance again. |
-| [`ztcl::pdf annotdelete DOC PAGE INDEX`](https://beetlebug.org/ztcl/reference/ztcl-pdf/annotdelete/) | Removes an annotation from a page of a file of `open`. |
-| [`ztcl::pdf pageset DOC PAGE OPTION VALUE ?OPTION VALUE ...?`](https://beetlebug.org/ztcl/reference/ztcl-pdf/pageset/) | Sets the rotation or a box of a page of a file of `open`. |
-| [`ztcl::pdf insert DOC AT SOURCE ?PAGES?`](https://beetlebug.org/ztcl/reference/ztcl-pdf/insert/) | Copies pages of a document of `open` into a file of `open`, before a page: a merge of two files. |
-| [`ztcl::pdf remove DOC PAGES`](https://beetlebug.org/ztcl/reference/ztcl-pdf/remove/) | Removes pages from a file of `open`. |
-| [`ztcl::pdf move DOC FROM TO`](https://beetlebug.org/ztcl/reference/ztcl-pdf/move/) | Moves a page of a file of `open` to another place. |
-| [`ztcl::pdf metadata DOC ?XMP?`](https://beetlebug.org/ztcl/reference/ztcl-pdf/metadata/) | Gives or sets the XMP metadata of a file of `open`. |
-| [`ztcl::pdf get DOC PATH ?-plain BOOLEAN? ?-resolve BOOLEAN?`](https://beetlebug.org/ztcl/reference/ztcl-pdf/get/) | Gives an object of a file of `open`, by its path from the trailer or from a reference. |
-| [`ztcl::pdf stream DOC PATH ?-raw BOOLEAN?`](https://beetlebug.org/ztcl/reference/ztcl-pdf/stream/) | Gives the decoded data of a stream of a file of `open`. |
-
 [//]: # (end commands)
 
 ## Paths, transforms, and clips

@@ -17,19 +17,6 @@ The command is not a package: it exists when the embedder turns on the capabilit
 Each command links to its page in the command reference, with each option, the errors, and the examples.
 
 [//]: # (commands ztcl::meter)
-
-| Command | Description |
-|---|---|
-| [`ztcl::meter create NAME ?-budget UNITS? ?-tenant TEXT?`](https://beetlebug.org/ztcl/reference/ztcl-meter/create/) | Makes a meter, or sets the options of a meter, and gives its name. |
-| [`ztcl::meter get NAME`](https://beetlebug.org/ztcl/reference/ztcl-meter/get/) | Gives the dict of the counts of a meter. |
-| [`ztcl::meter list`](https://beetlebug.org/ztcl/reference/ztcl-meter/list/) | Gives the names of the meters. |
-| [`ztcl::meter reset NAME`](https://beetlebug.org/ztcl/reference/ztcl-meter/reset/) | Sets each count of a meter to zero. |
-| [`ztcl::meter delete NAME`](https://beetlebug.org/ztcl/reference/ztcl-meter/delete/) | Removes a meter. |
-| [`ztcl::meter run NAME SCRIPT`](https://beetlebug.org/ztcl/reference/ztcl-meter/run/) | Runs a script in the current interpreter and counts it in a meter. |
-| [`ztcl::meter record NAME ?-tenant TEXT? ?-script TEXT? ?-sign? ?-key SEED?`](https://beetlebug.org/ztcl/reference/ztcl-meter/record/) | Gives the usage record of a meter: one line of JSON in a hash chain. |
-| [`ztcl::meter verify RECORD PUBLICKEY`](https://beetlebug.org/ztcl/reference/ztcl-meter/verify/) | Checks the signature of a record. |
-| [`ztcl::meter pubkey SEED`](https://beetlebug.org/ztcl/reference/ztcl-meter/pubkey/) | Gives the hex public key of a seed. |
-
 [//]: # (end commands)
 
 ## The counts

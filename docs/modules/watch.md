@@ -36,14 +36,6 @@ ztcl::watch remove W
 Each command links to its page in the command reference, with each option, the errors, and the examples.
 
 [//]: # (commands ztcl::watch)
-
-| Command | Description |
-|---|---|
-| [`ztcl::watch add ?-recursive? PATH`](https://beetlebug.org/ztcl/reference/ztcl-watch/add/) | Starts a watch of a folder and gives its handle. |
-| [`ztcl::watch changes ?-wait MS? WATCHER`](https://beetlebug.org/ztcl/reference/ztcl-watch/changes/) | Gives the events that wait, as a list of pairs of a kind and a path. |
-| [`ztcl::watch fd WATCHER`](https://beetlebug.org/ztcl/reference/ztcl-watch/fd/) | Gives the descriptor that an embedder can wait on. |
-| [`ztcl::watch remove WATCHER`](https://beetlebug.org/ztcl/reference/ztcl-watch/remove/) | Stops a watch. |
-
 [//]: # (end commands)
 
 ## Try the commands

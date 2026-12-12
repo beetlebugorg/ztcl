@@ -32,23 +32,6 @@ add func {{i32 i32} i32}
 Each command links to its page in the command reference, with each option, the errors, and the examples.
 
 [//]: # (commands ztcl::wasm)
-
-| Command | Description |
-|---|---|
-| [`ztcl::wasm load FILENAME`](https://beetlebug.org/ztcl/reference/ztcl-wasm/load/) | Reads, decodes, and validates a module file, and gives a module handle. |
-| [`ztcl::wasm new BYTES`](https://beetlebug.org/ztcl/reference/ztcl-wasm/new/) | Decodes and validates the bytes of a module, and gives a module handle. |
-| [`ztcl::wasm instantiate MODULE ?-imports DICT? ?-link DICT? ?-wasi DICT? ?-command NAME? ?-limit UNITS?`](https://beetlebug.org/ztcl/reference/ztcl-wasm/instantiate/) | Links the imports of a module, runs its start function, and gives an instance handle. |
-| [`ztcl::wasm call INSTANCE FUNCTION ?-limit UNITS? ?-raw? ?--? ?ARG ...?`](https://beetlebug.org/ztcl/reference/ztcl-wasm/call/) | Calls an exported function and gives its result. |
-| [`ztcl::wasm package FILENAME ?PREFIX? ?-wasi DICT?`](https://beetlebug.org/ztcl/reference/ztcl-wasm/package/) | Loads a Tcl C package built for wasm32-wasi and runs its init function. |
-| [`ztcl::wasm run MODULE\|FILENAME ?-args LIST? ?-env DICT? ?-dirs DICT? ?-stdin TEXT? ?-imports DICT? ?-limit UNITS?`](https://beetlebug.org/ztcl/reference/ztcl-wasm/run/) | Runs a WASI command and gives its exit code. |
-| [`ztcl::wasm memory INSTANCE size` or `ztcl::wasm memory INSTANCE grow PAGES` or `ztcl::wasm memory INSTANCE read ADDRESS LENGTH` or `ztcl::wasm memory INSTANCE write ADDRESS BYTES ?-text?` or `ztcl::wasm memory INSTANCE string ADDRESS ?LENGTH?`](https://beetlebug.org/ztcl/reference/ztcl-wasm/memory/) | Reads, writes, and grows the linear memory of an instance. |
-| [`ztcl::wasm global INSTANCE NAME ?VALUE?`](https://beetlebug.org/ztcl/reference/ztcl-wasm/global/) | Reads or sets an exported global. |
-| [`ztcl::wasm exports MODULE\|INSTANCE`](https://beetlebug.org/ztcl/reference/ztcl-wasm/exports/) | Gives the name, the kind, and the type of each export. |
-| [`ztcl::wasm imports MODULE`](https://beetlebug.org/ztcl/reference/ztcl-wasm/imports/) | Gives the module, the name, the kind, and the type of each import. |
-| [`ztcl::wasm info MODULE`](https://beetlebug.org/ztcl/reference/ztcl-wasm/info/) | Gives a dict of the counts and the features of a module. |
-| [`ztcl::wasm delete ?HANDLE ...?`](https://beetlebug.org/ztcl/reference/ztcl-wasm/delete/) | Deletes modules and instances. |
-| [`ztcl::wasm jit ?BOOLEAN?`](https://beetlebug.org/ztcl/reference/ztcl-wasm/jit/) | Reads or sets the use of the JIT tier. |
-
 [//]: # (end commands)
 
 ## Values

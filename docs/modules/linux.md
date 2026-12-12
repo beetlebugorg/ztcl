@@ -18,9 +18,4 @@ The values of the reply come back as a list. An integer and a double are numbers
 Each command links to its page in the command reference, with each option, the errors, and the examples.
 
 [//]: # (commands ztcl::linux::dbus)
-
-| Command | Description |
-|---|---|
-| [`ztcl::linux::dbus call ?-system? ?-timeout MS? DEST PATH INTERFACE METHOD ?-signature SIG? ?ARG ...?`](https://beetlebug.org/ztcl/reference/ztcl-linux-dbus/call/) | Calls one method and gives the values of its reply. |
-
 [//]: # (end commands)

@@ -33,5 +33,12 @@
         "tools/wasm/wasm-pack.zig",
         // The guest agent of ztcl::vm, for the step vm-agent (ztcl#2341).
         "tools/vm-guest/agent.zig",
+        // The inputs and the programs of the files that the build makes
+        // (ztcl#2365): the command table of the shell and the WASI 0.3
+        // bindings.
+        "docs/reference",
+        "tools/build/reftable.zig",
+        "wit",
+        "tools/wasm/witgen",
     },
 }

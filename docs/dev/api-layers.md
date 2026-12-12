@@ -320,7 +320,7 @@ Each step keeps all counts. These checks run before each merge:
 - The cext suite runner on the Tcl 9.1 suite: no file loses a pass.
 - The Tcl suite: 20,905 for the 37 core files and 38,827 for all 152 files.
 - In ztk: tests/libztk, the Tk suite counts, `tools/api-parity.tcl`, and `zig build bindings` with no change of the headers and the Go and Rust files.
-- `zig build bindgen-check` in ztcl.
+- `zig build bindgen` in ztcl.
 
 ## The plan
 

@@ -1,15 +1,15 @@
 # Copyright (c) 2026 Jeremy Collins
 # SPDX-License-Identifier: BSD-2-Clause
 #
-# Writes the coverage table of the stubs tables into docs/dev/cext.md,
-# between the lines <!-- coverage --> and <!-- /coverage -->. A slot is
+# Prints the coverage table of the stubs tables in Markdown, then a line
+# with the counts of the public table. The table is not in git
+# (ztcl#2365): run the tool for the current table. A slot is
 # done in a path when a group file of the path has a pub fn of its name,
 # or a pub const of its name from the adapter `wrap.tclSlot`:
 # the groups of src/cext/stubs.zig (native) and of
 # src/cext/wasm_stubs.zig (WebAssembly).
 #
-#   zig-out/bin/ztcl --allow file,channels --tclsh tools/cext/coverage.tcl          (write the table)
-#   zig-out/bin/ztcl --allow file,channels --tclsh tools/cext/coverage.tcl --check  (fail when the page is old)
+#   zig-out/bin/ztcl --allow file,channels --tclsh tools/cext/coverage.tcl
 
 set root [file dirname [file dirname [file dirname [file normalize [info script]]]]]
 set src [file join $root src cext]
@@ -94,23 +94,5 @@ foreach {name label} {internal internal int_plat {internal platform} plat platfo
     lappend rows "| **$label** | **$n** | **$d** | **$w** | |"
 }
 set table [join $rows \n]
-set page [file join $root docs dev cext.md]
-set text [slurp $page]
-set open "<!-- coverage -->\n"
-set close "<!-- /coverage -->"
-set i [string first $open $text]
-set j [string first $close $text $i]
-if {$i < 0 || $j < 0} {error "no coverage markers in docs/dev/cext.md"}
-set new [string range $text 0 [expr {$i + [string length $open] - 1}]]$table\n[string range $text $j end]
-if {$argv eq "--check"} {
-    if {$new ne $text} {
-        puts stderr "docs/dev/cext.md: the coverage table is old. Run zig-out/bin/ztcl --allow file,channels --tclsh tools/cext/coverage.tcl"
-        exit 1
-    }
-} else {
-    set f [open $page wb]
-    fconfigure $f -encoding utf-8
-    puts -nonewline $f $new
-    close $f
-}
+puts $table
 puts "public: native $t1 of $t0, WebAssembly $t2 of $t0"

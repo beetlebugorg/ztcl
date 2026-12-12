@@ -12,7 +12,7 @@
 
 1. Run `zig-out/bin/ztcl --allow file,channels --tclsh tools/docs/changelog.tcl --release VERSION` to copy the entries of `changes/` into `CHANGELOG.md` and move their files into `changes/VERSION/`, then name the section and give it a summary. Update the version in `build.zig.zon`. Update the two version lines of `docs/site/index.html` (the facts line and "Beta:") to the same version. Set `ZTCL_VERSION` of `.github/workflows/docs.yml` to the new release.
 2. Run the tests, the suite, and the wasm build.
-3. Push a tag. `.github/workflows/release.yml` runs.
+3. Run `tclsh tools/release/tag.tcl VERSION` in a clean checkout of main. It pushes the tag, and `.github/workflows/release.yml` runs. The commit of the tag is on top of main and adds the Go and Rust files of the bindings and `include/ztcl.h`, which are not in git on main: a program that gets the Go module or the Rust crate from the repository reads the tree of the tag.
 
 The workflow builds `ztcl` for Linux (x86_64, aarch64), macOS (x86_64, aarch64), and Windows (x86_64), and the WebAssembly library. It publishes the archives and `SHA256SUMS`, then writes `Formula/ztcl.rb` in `beetlebugorg/homebrew-tap`.
 
