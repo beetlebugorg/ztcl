@@ -10,13 +10,16 @@ package require ztcl::browser
 namespace import ztcl::browser
 lassign $argv dir chrome
 
-# The pages. /slow answers after 500 ms.
+# The pages. /slow answers after 500 ms, and /slower after 3000 ms:
+# the time checks use /slower, so that the load of the host does not
+# change their result.
 set pages(/) {<!doctype html><title>Home</title>
 <button onclick="document.getElementById('status').textContent='Saved';console.log('saved')">Save</button>
 <p id=status>Not saved</p>
 <input id=user placeholder="User">}
 set pages(/next) {<!doctype html><title>Next page</title><p>Second</p>}
 set pages(/slow) {<!doctype html><title>Slow</title><p>Slow</p>}
+set pages(/slower) {<!doctype html><title>Slower</title><p>Slower</p>}
 
 proc serve {chan addr port} {
     fconfigure $chan -translation crlf -blocking 0
@@ -32,7 +35,7 @@ proc request {chan} {
     fileevent $chan readable {}
     set path [expr {[info exists ::path($chan)] ? $::path($chan) : "/"}]
     unset -nocomplain ::path($chan)
-    after [expr {$path eq "/slow" ? 500 : 0}] [list answer $chan $path]
+    after [expr {$path eq "/slow" ? 500 : $path eq "/slower" ? 3000 : 0}] [list answer $chan $path]
 }
 proc answer {chan path} {
     if {[info exists ::pages($path)]} {
@@ -96,11 +99,11 @@ try {
     browser test "no page" {click Save}
     check no-page [string match {click: no page*} [dict get [last] message]] [last]
 
-    # The time limit of a test: /slow answers after 500 ms.
-    browser test "slow" -timeout 200 {page $base/slow {expect title Slow}}
-    check timeout [string match {over the time limit of 200 ms*} [dict get [last] message]] [last]
+    # The time limit of a test: /slower answers after 3000 ms.
+    browser test "slow" -timeout 1000 {page $base/slower {expect title Slower}}
+    check timeout [string match {over the time limit of 1000 ms*} [dict get [last] message]] [last]
     # The time limit also cuts the wait for the answer of the server.
-    check timeout-navigate [expr {[dict get [last] ms] < 450}] [last]
+    check timeout-navigate [expr {[dict get [last] ms] < 2500}] [last]
 
     # page outside a test sets a variable of its caller.
     set title ""
@@ -111,14 +114,15 @@ try {
     set n [llength $::ztcl::browser::results]
     set t0 [clock milliseconds]
     set r [browser parallel {
-        test "a slow" {page $base/slow {expect title Slow}}
+        test "a slow" {page $base/slower {expect title Slower}}
         test "b home" {page $base/ {expect title Home}}
-        test "c fail" {page $base/slow {expect title Nope -timeout 100}}
+        test "c fail" {page $base/slower {expect title Nope -timeout 100}}
     }]
     set ms [expr {[clock milliseconds] - $t0}]
     set names [lmap rec [lrange $::ztcl::browser::results $n end] {dict get $rec name}]
     check parallel [expr {$r eq {1 1 0} && $names eq {{a slow} {b home} {c fail}}}] "$r $names"
-    check parallel-time [expr {$ms < 1400}] $ms
+    # One after the other the two slow tests take at least 6000 ms.
+    check parallel-time [expr {$ms < 5000}] $ms
     # The old form of parallel still gives the results of its scripts.
     check parallel-old [expr {[browser parallel {expr 1} {expr 2}] eq {1 2}}]
 
