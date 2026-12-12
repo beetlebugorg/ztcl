@@ -1854,3 +1854,15 @@ test "ztcl::typeset: book keeps a heading with the lines after it (#1600)" {
         \\set bad
     ));
 }
+
+test "ztcl::typeset: book sets inline HTML (#1598)" {
+    var it: Interp = undefined;
+    try testInterp(&it);
+    defer it.deinit();
+    // Inline HTML: a key, a superscript, and a break set with no message;
+    // another tag is a message, and its text stays.
+    try t.expectEqualStrings("{{the HTML tag <span> is not in the book: its text stays}}", try outcome(&it,
+        \\set r [ztcl::typeset book $d [list [list k 1 "# K\n\nPress <kbd>Ctrl</kbd>, x<sup>2</sup><br>and <span>this</span>."]] -fonts [list serif $f]]
+        \\list [dict get $r messages]
+    ));
+}

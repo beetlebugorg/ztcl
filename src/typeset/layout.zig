@@ -175,6 +175,10 @@ const BoxInfo = struct {
     color: Rgb = .{ 0, 0, 0 },
     link: []const u8 = "",
     index: []const []const u8 = &.{},
+    /// A key of the keyboard (`<kbd>`): a light fill and a thin frame.
+    kbd: bool = false,
+    /// The shift of the baseline of `<sup>` (up) and `<sub>` (down).
+    rise: f32 = 0,
 };
 
 const Para = struct {
@@ -328,7 +332,7 @@ pub const Ctx = struct {
     }
 
     fn fontFor(c: *const Ctx, s: md.Style, sans: bool) u32 {
-        if (s.code) return if (s.strong) c.f.mono_bold else c.f.mono;
+        if (s.code or s.kbd) return if (s.strong) c.f.mono_bold else c.f.mono;
         if (sans) return if (s.strong) c.f.sans_bold else c.f.sans;
         if (s.strong and s.em) return c.f.bold_italic;
         if (s.strong) return c.f.bold;
@@ -381,6 +385,21 @@ pub const Ctx = struct {
                 } else try pending_index.append(c.a, sp.text);
                 continue;
             }
+            if (sp.kind == .tag) {
+                c.msg("the HTML tag <{s}> is not in the book: its text stays", .{sp.text});
+                continue;
+            }
+            if (sp.kind == .brk) {
+                // A line break: the line ends here, ragged.
+                try items.append(c.a, .{ .kind = .penalty, .penalty = knuth.inf_penalty });
+                try infos.append(c.a, .{});
+                try items.append(c.a, .{ .kind = .glue, .stretch = 100000 });
+                try infos.append(c.a, .{});
+                try items.append(c.a, .{ .kind = .penalty, .penalty = -knuth.inf_penalty });
+                try infos.append(c.a, .{});
+                space_before = false;
+                continue;
+            }
             var text = sp.text;
             if (sp.kind == .xref) {
                 const t = c.targets.get(sp.link[1..]) orelse blk: {
@@ -390,7 +409,9 @@ pub const Ctx = struct {
                 text = t.text;
             }
             const font = c.fontFor(sp.style, o.sans);
-            const size = if (sp.style.code) o.size * c.st.mono_scale else o.size;
+            const base = if (sp.style.code or sp.style.kbd) o.size * c.st.mono_scale else o.size;
+            const size = if (sp.style.sup or sp.style.sub) base * 0.7 else base;
+            const rise: f32 = if (sp.style.sup) o.size * 0.33 else if (sp.style.sub) -o.size * 0.15 else 0;
             const color: Rgb = if (sp.link.len > 0) c.st.link else o.color;
             var i: usize = 0;
             while (i < text.len) {
@@ -413,7 +434,14 @@ pub const Ctx = struct {
                 }
                 space_before = false;
                 last_number = text[i..j].len > 0 and std.ascii.isDigit(text[j - 1]);
-                try c.addWord(&items, &infos, text[i..j], font, size, color, sp.link, sp.style.code or isUrl(text[i..j]));
+                const from = infos.items.len;
+                try c.addWord(&items, &infos, text[i..j], font, size, color, sp.link, sp.style.code or sp.style.kbd or isUrl(text[i..j]));
+                for (infos.items[from..], items.items[from..]) |*inf, *item| if (inf.glyphs.len > 0) {
+                    inf.kbd = sp.style.kbd;
+                    inf.rise = rise;
+                    // The frame of a key is part of its width.
+                    if (inf.kbd) item.width += 2 * kbdPad(inf.size);
+                };
                 if (pending_index.items.len > 0) {
                     infos.items[infos.items.len - 1].index = try pending_index.toOwnedSlice(c.a);
                 }
@@ -1731,8 +1759,26 @@ pub const Ctx = struct {
             switch (it.kind) {
                 .box => {
                     const inf = p.infos[k];
+                    var gx = x;
+                    if (inf.kbd) {
+                        // The key: a light fill and a thin frame around
+                        // its letters, inside the width of its box.
+                        const pad = kbdPad(inf.size);
+                        const inset = pad * 0.35;
+                        const bot = y - inf.size * 0.28;
+                        const h = inf.size * 1.12;
+                        const x0k = x + inset;
+                        const x1k = x + it.width - inset;
+                        try c.doc.rect(c.cur_page, x0k, bot, x1k - x0k, h, c.st.code_bg);
+                        const lw: f32 = 0.4;
+                        try c.doc.line(c.cur_page, x0k, bot, x1k, bot, lw, c.st.rule);
+                        try c.doc.line(c.cur_page, x0k, bot + h, x1k, bot + h, lw, c.st.rule);
+                        try c.doc.line(c.cur_page, x0k, bot, x0k, bot + h, lw, c.st.rule);
+                        try c.doc.line(c.cur_page, x1k, bot, x1k, bot + h, lw, c.st.rule);
+                        gx += pad;
+                    }
                     if (inf.glyphs.len > 0) {
-                        try c.doc.glyphRun(c.cur_page, inf.font, inf.size, x, y, inf.glyphs, inf.text, inf.color);
+                        try c.doc.glyphRun(c.cur_page, inf.font, inf.size, gx, y + inf.rise, inf.glyphs, inf.text, inf.color);
                         for (inf.index) |term| try c.index.append(c.a, .{ .term = term, .page = c.cur_folio });
                     }
                     if (inf.link.len > 0) {
@@ -1756,6 +1802,11 @@ pub const Ctx = struct {
             x += brk.width;
         }
         try c.flushLink(&link_from, link_url, x, y);
+    }
+
+    /// The space on each side of the letters of a key (`<kbd>`).
+    fn kbdPad(size: f32) f32 {
+        return size * 0.3;
     }
 
     fn charWidth(c: *Ctx, inf: BoxInfo, cp: u21) f32 {
