@@ -1721,20 +1721,20 @@ fn unitOf(it: *Interp, word: []const u8) Error!Unit {
     if (!it.tcl9()) {
         for (table, 0..) |full, i| {
             if (i == 2 or i == 5) continue;
-            if (eql(word, full) or eql(word, full[0 .. full.len - 1])) return @enumFromInt(i);
+            if (eql(word, full) or eql(word, full[0 .. full.len - 1])) return @fromBackingInt(@intCast(i));
         }
         return it.failCode(try codeWord(it, "CLOCK badUnit", word), "unknown unit \"{s}\", must be  years, months, weeks, days, hours, minutes or seconds", .{word});
     }
     var hit: ?usize = null;
     var hits: usize = 0;
     for (table, 0..) |full, i| {
-        if (eql(word, full)) return if (i == 2) .weeks else @enumFromInt(i);
+        if (eql(word, full)) return if (i == 2) .weeks else @fromBackingInt(@intCast(i));
         if (std.mem.startsWith(u8, full, word)) {
             hit = i;
             hits += 1;
         }
     }
-    if (hits == 1) return if (hit.? == 2) .weeks else @enumFromInt(hit.?);
+    if (hits == 1) return if (hit.? == 2) .weeks else @fromBackingInt(@intCast(hit.?));
     const what = if (hits == 0) "bad" else "ambiguous";
     return it.failCode(try codeWord(it, "TCL LOOKUP INDEX unit", word), "{s} unit \"{s}\": must be years, months, week, weeks, days, weekdays, hours, minutes, or seconds", .{ what, word });
 }

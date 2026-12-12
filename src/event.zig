@@ -914,13 +914,13 @@ fn vwaitOption(it: *Interp, word: []const u8) Error!VwaitOption {
     var found: usize = 0;
     var hits: usize = 0;
     for (vwait_options, 0..) |o, i| {
-        if (eql(o, word)) return @enumFromInt(i);
+        if (eql(o, word)) return @fromBackingInt(@intCast(i));
         if (std.mem.startsWith(u8, o, word)) {
             found = i;
             hits += 1;
         }
     }
-    if (hits == 1) return @enumFromInt(found);
+    if (hits == 1) return @fromBackingInt(@intCast(found));
     const a = it.alloc();
     var list: std.ArrayList(u8) = .empty;
     for (vwait_options, 0..) |o, i| {
