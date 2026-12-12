@@ -44,3 +44,27 @@ test "clock configure exists in Tcl 9.1 only and sets the rules of a scan" {
     try it.setTclVersion(.v8_6);
     try t.expectEqualStrings("0", try ev(&it, "llength [info commands tcl::unsupported::clock::*]"));
 }
+
+/// A clock that moves 10 µs at each read, so each run of `timerate`
+/// takes 10 µs.
+const Tick = struct {
+    var us: i64 = 0;
+    fn now(_: ?*anyopaque) i64 {
+        us += 10;
+        return us;
+    }
+};
+
+test "timerate -calibrate keeps the overhead for the next timerate" {
+    var it: tcl.Interp = undefined;
+    try it.init(t.allocator);
+    defer it.deinit();
+    try it.allow(@backingInt(tcl.interp.Capability.clock));
+    it.clock_host = .{ .now = Tick.now };
+    // Each run reads the clock once: 10 µs, and the last read 10 more.
+    try t.expectEqualStrings("12.5 µs/#-overhead 12.500000 µs/# 4 # 80000 #/sec", try ev(&it, "timerate -calibrate {} 1000 4"));
+    try t.expectEqualStrings("0.000000 µs/# 4 # 1000000.000 #/sec 0.000 net-ms", try ev(&it, "timerate {} 1000 4"));
+    try t.expectEqualStrings("12.500000 µs/# 4 # 80000.000 #/sec 0.050 net-ms", try ev(&it, "timerate -overhead 0 {} 1000 4"));
+    // One slow run does not end the measure before MAXCOUNT.
+    try t.expectEqualStrings("6", try ev(&it, "set n 0; lindex [timerate -overhead 0 {if {[incr n] == 2} {clock microseconds; clock microseconds; clock microseconds}} 1000 6] 2"));
+}

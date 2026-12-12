@@ -57,6 +57,9 @@ pub const State = struct {
     zones: std.StringHashMapUnmanaged(*Zone) = .empty,
     /// True once msgcat.tcl ran (`loadMsgcat`).
     msgcat: bool = false,
+    /// The time of one run, in µs, that `timerate -calibrate` measured.
+    /// A later `timerate` with no `-overhead` takes it from each run.
+    timerate_overhead: f64 = 0,
     /// The settings of `::tcl::unsupported::clock::configure` of Tcl 9.1:
     /// the default of `-validate`, the range of a valid year, and the
     /// century of a year of two digits below `century_switch`.
@@ -1939,10 +1942,15 @@ fn cmdTimerate(it: *Interp, argv: []const Value, cmd: ?*Cmd) Error!Value {
     const usage = "timerate ?-direct? ?-calibrate? ?-overhead double? command ?time ?max-count??";
     const a = it.alloc();
     var i: usize = 1;
-    var overhead: f64 = 0;
+    var overhead: ?f64 = null;
+    var calibrate = false;
     while (i < argv.len) : (i += 1) {
         const o = try it.str(argv[i]);
-        if (eql(o, "-direct") or eql(o, "-calibrate")) continue;
+        if (eql(o, "-direct")) continue;
+        if (eql(o, "-calibrate")) {
+            calibrate = true;
+            continue;
+        }
         if (eql(o, "-overhead")) {
             i += 1;
             if (i >= argv.len) return it.wrongArgs(usage);
@@ -1959,10 +1967,10 @@ fn cmdTimerate(it: *Interp, argv: []const Value, cmd: ?*Cmd) Error!Value {
     if (rest.len >= 2) limit_ms = try it.int(rest[1]);
     if (rest.len == 3) max_count = try it.int(rest[2]);
     const script = try it.scriptOf(argv, i, cmd);
+    const st = &it.clock;
     const start = try nowMicros(it);
+    const limit_us = limit_ms * 1000;
     var count: i64 = 0;
-    var last_t: i64 = start;
-    var prev_dur: i64 = 0;
     while (count < max_count) {
         count += 1;
         _ = it.evalScript(script) catch |e| switch (e) {
@@ -1973,22 +1981,28 @@ fn cmdTimerate(it: *Interp, argv: []const Value, cmd: ?*Cmd) Error!Value {
                 return e;
             },
         };
-        const now = try nowMicros(it);
-        if (now - start >= limit_ms * 1000) break;
-        // Tcl_TimeRateObjCmd (tclCmdMZ.c): stop when the estimate for
-        // the next iteration, with the growth of the last one, is
-        // longer than the time that is left.
-        const dur = now - last_t;
-        last_t = now;
-        const grow: f64 = if (prev_dur > 0) @max(1.0, @as(f64, @floatFromInt(dur)) / @as(f64, @floatFromInt(prev_dur))) else 1.0;
-        const est = @as(f64, @floatFromInt(dur)) * grow;
-        prev_dur = dur;
-        if (@as(f64, @floatFromInt(limit_ms * 1000 - (now - start))) < est * 0.975) break;
+        const spent = (try nowMicros(it)) - start;
+        if (spent >= limit_us) break;
+        // Stop when the time that is left is shorter than the mean time
+        // of a run. The mean of all runs, and not the time of the last
+        // one, keeps one slow run, such as a run that the system paused,
+        // from ending the measure early.
+        const mean = @as(f64, @floatFromInt(spent)) / @as(f64, @floatFromInt(count));
+        if (@as(f64, @floatFromInt(limit_us - spent)) < mean * 0.975) break;
     }
     if (count == 0) return .{ .str = "0 \u{b5}s/# 0 # 0 #/sec 0 net-ms" };
     const total: f64 = @floatFromInt((try nowMicros(it)) - start);
     const n: f64 = @floatFromInt(count);
-    const net = @max(total - overhead * n, 0);
+    if (calibrate) {
+        // -calibrate measures the overhead of one run of SCRIPT, usually
+        // an empty script, and keeps it for the next calls.
+        const each = total / n;
+        st.timerate_overhead = each;
+        const rate: f64 = if (total > 0) n * 1e6 / total else 1e6;
+        return .{ .str = try std.fmt.allocPrint(a, "{d} \u{b5}s/#-overhead {d:.6} \u{b5}s/# {d} # {d:.0} #/sec", .{ each, each, count, rate }) };
+    }
+    const ovh = overhead orelse st.timerate_overhead;
+    const net = @max(total - ovh * n, 0);
     const each = net / n;
     const rate: f64 = if (net > 0) n * 1e6 / net else 1e6;
     return .{ .str = try std.fmt.allocPrint(a, "{d:.6} \u{b5}s/# {d} # {d:.3} #/sec {d:.3} net-ms", .{ each, count, rate, net / 1000 }) };

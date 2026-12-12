@@ -1,0 +1,1 @@
+- **`timerate -calibrate`** measures the overhead of a run as Tcl does, and the next `timerate` with no `-overhead` takes it from each run; `timerate` no longer stops before MAXCOUNT after one slow run (#2358).
