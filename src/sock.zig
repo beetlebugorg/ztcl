@@ -451,6 +451,7 @@ fn source(it: *Interp, host: []const u8, p: u16) ?dnsjob.Source {
         @memcpy(conf.servers.items[0..n], list[0..n]);
         conf.servers.len = n;
     } else dns.systemConfig(&conf);
+    if (root.mdns_target) |m| conf.mdns = m;
     const pl = dns.plan(&conf, host, filter);
     if (pl.n == 0) return null;
     return .{ .client = .{ .conf = conf, .plan = pl } };

@@ -22,6 +22,8 @@ const records = [_]Rec{
     .{ .name = "a.example.test", .kind = dns.type_aaaa, .a6 = .{ 0x20, 0x01, 0x0d, 0xb8 } ++ @as([11]u8, @splat(0)) ++ [_]u8{0x10} },
     .{ .name = "c.example.test", .kind = dns.type_cname, .cname = "a.example.test" },
     .{ .name = "here.example.test", .kind = dns.type_a, .a4 = .{ 127, 0, 0, 1 } },
+    .{ .name = "printer.local", .kind = dns.type_a, .a4 = .{ 127, 0, 0, 1 } },
+    .{ .name = "scanner.local", .kind = dns.type_a, .a4 = .{ 192, 0, 2, 60 } },
     .{ .name = "meta.example.test", .kind = dns.type_a, .a4 = .{ 169, 254, 169, 254 } },
     .{ .name = "mix.example.test", .kind = dns.type_a, .a4 = .{ 10, 1, 2, 3 } },
     .{ .name = "mix.example.test", .kind = dns.type_a, .a4 = .{ 192, 168, 0, 9 } },
@@ -479,6 +481,53 @@ test "dns: an address rule lets a name of a host rule reach this machine" {
     );
     try t.expectEqualStrings("127.0.0.1", got);
     try t.expect(s.queries.load(.monotonic) >= 1);
+}
+
+test "dns: a name below local goes to mDNS with no search name, and the policy holds" {
+    if (!on) return error.SkipZigTest;
+    var s: Server = undefined;
+    s = .{ .fd = undefined, .addr = undefined };
+    try s.start();
+    defer s.end();
+    const a = t.allocator;
+    // The test server stands in for the group of RFC 6762.
+    var conf: dns.Config = .{};
+    conf.mdns = s.addr;
+    dns.parseResolvConf("search example.test\n", &conf);
+    try t.expect(dns.isLocal("printer.local") and dns.isLocal("PRINTER.LOCAL.") and dns.isLocal("local"));
+    try t.expect(!dns.isLocal("notlocal") and !dns.isLocal("local.example.test"));
+    const p = dns.plan(&conf, "scanner.local", null);
+    try t.expectEqual(@as(usize, 1), p.n);
+    var out: std.ArrayList(sys.Addr) = .empty;
+    defer out.deinit(a);
+    const r = try dns.run(a, &conf, &p, 3000, &out);
+    try t.expectEqual(dns.Lookup.found, r.result);
+    try t.expectEqualSlices(u8, &.{ 192, 0, 2, 60 }, out.items[0].bytes[0..4]);
+    // A name with no responder is a missing name after the wait.
+    out.clearRetainingCapacity();
+    const gone = dns.plan(&conf, "gone.local", null);
+    try t.expectEqual(dns.Lookup.no_name, (try dns.run(a, &conf, &gone, 3000, &out)).result);
+
+    // Through socket: the policy loopback sends no query, a host rule
+    // alone cannot reach this machine, and an address rule can.
+    const before = s.queries.load(.monotonic);
+    var it: tcl.Interp = undefined;
+    try testInterp(&it, &s, "loopback");
+    it.mdns_target = s.addr;
+    try t.expectEqualStrings("ZTCL NET DENIED", try ev(&it, "catch {socket printer.local 80} m o; dict get $o -errorcode"));
+    try t.expectEqual(before, s.queries.load(.monotonic));
+    it.net = (try tcl.sock.parsePolicy(it.alloc(), "allow=printer.local")).?;
+    try t.expectEqualStrings("couldn't open socket: the network policy does not allow the host \"printer.local\"", try ev(&it, "catch {socket printer.local 80} m; set m"));
+    it.net = (try tcl.sock.parsePolicy(it.alloc(), "allow=printer.local,127.0.0.1")).?;
+    const got = try ev(&it,
+        \\set srv [socket -server {apply {{c a p} {close $c}}} -myaddr 127.0.0.1 0]
+        \\set c [socket printer.local [lindex [fconfigure $srv -sockname] 2]]
+        \\set peer [lindex [fconfigure $c -peername] 0]
+        \\close $c; close $srv
+        \\set peer
+    );
+    try t.expectEqualStrings("127.0.0.1", got);
+    it.deinit();
 }
 
 fn evNow(_: ?*anyopaque) i64 {

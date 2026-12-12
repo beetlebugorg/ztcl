@@ -41,6 +41,10 @@
 //! variables LOCALDOMAIN and RES_OPTIONS, and the domain of the host
 //! name when resolv.conf has no search list.
 //!
+//! A name below `local` goes to mDNS (RFC 6762) and not to the servers:
+//! `mdnsQuery` sends a one-shot query to the group 224.0.0.251:5353 and
+//! takes each answer of the link to the port of the query.
+//!
 //! `socket -async` runs a lookup on a helper thread (`dnsjob.zig`).
 //! `Cache` keeps the answers of a root interpreter for their TTL.
 //!
@@ -119,6 +123,9 @@ pub const Config = struct {
     /// `options edns0`: each query over UDP has an OPT record
     /// (RFC 6891) with a size of `max_udp` bytes.
     edns: bool = false,
+    /// The address of the queries of a name below `local` (mDNS): the
+    /// group of RFC 6762, or a test server of the embedder.
+    mdns: sys.Addr = mdns_group,
 
     /// Search name `i`.
     pub fn searchName(c: *const Config, i: usize) []const u8 {
@@ -273,7 +280,10 @@ pub fn parseAnswerTtl(a: std.mem.Allocator, msg: []const u8, id: u16, name: []co
     if (p + 4 > msg.len) return .bad;
     if (!sameName(owner.slice(), name)) return .bad;
     if (std.mem.readInt(u16, msg[p..][0..2], .big) != qtype) return .bad;
-    if (std.mem.readInt(u16, msg[p + 2 ..][0..2], .big) != class_in) return .bad;
+    // mDNS sets the top bit of a class: the unicast-response bit of a
+    // question and the cache-flush bit of a record (RFC 6762 sections
+    // 5.4 and 10.2). Unicast DNS has no class with that bit.
+    if (std.mem.readInt(u16, msg[p + 2 ..][0..2], .big) & 0x7fff != class_in) return .bad;
     p += 4;
     const rcode = flags & 0xf;
     if (rcode == 3) return .no_name;
@@ -296,7 +306,7 @@ pub fn parseAnswerTtl(a: std.mem.Allocator, msg: []const u8, id: u16, name: []co
         p = readName(msg, p, &owner) orelse return .bad;
         if (p + 10 > msg.len) return .bad;
         const kind = std.mem.readInt(u16, msg[p..][0..2], .big);
-        const class = std.mem.readInt(u16, msg[p + 2 ..][0..2], .big);
+        const class = std.mem.readInt(u16, msg[p + 2 ..][0..2], .big) & 0x7fff;
         const rec_ttl = std.mem.readInt(u32, msg[p + 4 ..][0..4], .big);
         const len = std.mem.readInt(u16, msg[p + 8 ..][0..2], .big);
         p += 10;
@@ -411,6 +421,12 @@ fn parseOption(w: []const u8, out: *Config) void {
 /// with a search name is left out.
 pub fn candidates(c: *const Config, name: []const u8, out: *[max_search + 1]NameBuf) usize {
     var n: usize = 0;
+    // A name of the link gets no search name (RFC 6762 section 3).
+    if (isLocal(name)) {
+        out[0] = .{};
+        put(&out[0], std.mem.trimEnd(u8, name, "."));
+        return 1;
+    }
     if (name.len > 0 and name[name.len - 1] == '.') {
         out[0] = .{};
         put(&out[0], name[0 .. name.len - 1]);
@@ -753,15 +769,15 @@ pub fn plan(c: *const Config, name: []const u8, filter: ?Filter) Plan {
 /// The queries of a plan: the stops of `search`.
 pub fn run(a: std.mem.Allocator, c: *const Config, p: *const Plan, timeout_ms: u32, out: *std.ArrayList(sys.Addr)) Error!Searched {
     const servers = c.servers.slice();
-    if (servers.len == 0) return .{ .result = .no_server };
-    const start: usize = if (c.rotate) rotation.fetchAdd(1, .monotonic) % servers.len else 0;
+    const start: usize = if (c.rotate and servers.len > 0) rotation.fetchAdd(1, .monotonic) % servers.len else 0;
     const end = nowMs() + timeout_ms;
     var no_data = false;
     var no_name = false;
     for (p.names[0..p.n]) |cand| {
         const before = out.items.len;
         var ttl: u32 = std.math.maxInt(u32);
-        switch (try lookupAt(a, servers, c.*, start, cand.slice(), end, out, &ttl)) {
+        const r = if (isLocal(cand.slice())) try mdnsQuery(a, c.mdns, cand.slice(), end, out, &ttl) else try lookupAt(a, servers, c.*, start, cand.slice(), end, out, &ttl);
+        switch (r) {
             .found => {
                 if (out.items.len > before) return .{ .result = .found, .name = cand, .ttl = ttl };
                 no_data = true;
@@ -772,6 +788,113 @@ pub fn run(a: std.mem.Allocator, c: *const Config, p: *const Plan, timeout_ms: u
         }
     }
     return .{ .result = if (no_data) .found else if (no_name) .no_name else .no_server };
+}
+
+/// The group and the port of mDNS (RFC 6762 section 3).
+pub const mdns_group: sys.Addr = .{ .bytes = .{ 224, 0, 0, 251 } ++ @as([12]u8, @splat(0)), .port = 5353 };
+
+/// The wait of an mDNS query for its first answer, and the time from
+/// the first answer to the end of the query.
+const mdns_wait_ms = 2000;
+const mdns_more_ms = 250;
+
+/// True for a name of the link: `local` or a name below it, with or
+/// without a dot at the end (RFC 6762 section 3).
+pub fn isLocal(name: []const u8) bool {
+    const n = std.mem.trimEnd(u8, name, ".");
+    if (std.ascii.eqlIgnoreCase(n, "local")) return true;
+    return n.len > 6 and std.ascii.eqlIgnoreCase(n[n.len - 6 ..], ".local");
+}
+
+/// A one-shot mDNS query of `name` (RFC 6762 section 5.1): an A and an
+/// AAAA query from a port other than 5353 to `group`, so that each
+/// responder answers to the port of the query with the id and the
+/// question (section 6.7), and `parseAnswerTtl` has its checks. The
+/// answers come from any address of the link: mDNS has no server to
+/// trust, so the policy check of each address after the lookup is the
+/// guard. The query goes again after 1 s. With no answer in 2 s the
+/// name has no responder: `.no_name`. After the first answer the query
+/// waits 250 ms for the answer of the other type.
+fn mdnsQuery(a: std.mem.Allocator, group: sys.Addr, name: []const u8, end_in: i64, out: *std.ArrayList(sys.Addr), ttl: *u32) Error!Lookup {
+    if (comptime !supported) return .no_server;
+    const fd = switch (sys.udpOpen(.{ .v6 = group.v6 }, false)) {
+        .fd => |x| x,
+        .err => return .no_server,
+    };
+    defer sys.close(fd);
+    sys.setBlocking(fd, false);
+    // The hop limit of RFC 6762 section 11; a set that fails (a test
+    // server that is not a group) changes nothing.
+    _ = sys.udpSet(fd, group.v6, .mcast_ttl, 255);
+    var ids: [2]u16 = undefined;
+    @import("isoproto.zig").entropy(std.mem.asBytes(&ids));
+    if (ids[1] == ids[0]) ids[1] +%= 1;
+    const kinds = [2]u16{ type_a, type_aaaa };
+    var qs: [2][300]u8 = undefined;
+    var qlen: [2]usize = undefined;
+    for (ids, kinds, 0..) |id, k, j| {
+        const q = try buildQuery(&qs[j], id, name, k);
+        // A multicast query has no recursion desired (section 18.6).
+        q[2] &= 0xfe;
+        qlen[j] = q.len;
+    }
+    const start = nowMs();
+    const end = @min(end_in, start + mdns_wait_ms);
+    var sent: u8 = 0;
+    var got: [2]std.ArrayList(sys.Addr) = .{ .empty, .empty };
+    defer for (&got) |*g| g.deinit(a);
+    var done = [2]bool{ false, false };
+    var first: ?i64 = null;
+    var buf: [9000]u8 = undefined;
+    var early: u32 = 0;
+    while (!(done[0] and done[1])) {
+        const now = nowMs();
+        if (sent == 0 or (sent == 1 and first == null and now - start >= 1000)) {
+            for (0..2) |j| if (sys.sendDgram(fd, qs[j][0..qlen[j]], group)) |_| return .no_server;
+            sent += 1;
+        }
+        var stop = end;
+        if (first) |f| stop = @min(stop, f + mdns_more_ms);
+        if (sent == 1 and first == null) stop = @min(stop, start + 1000);
+        const left = stop - now;
+        if (left <= 0) {
+            if (sent == 1 and first == null and now < end) continue;
+            break;
+        }
+        var wants = [_]sys.Want{.{ .fd = fd, .read = true }};
+        sys.poll(a, &wants, @intCast(left));
+        if (!wants[0].can_read) {
+            if (nowMs() < stop) {
+                early += 1;
+                if (early >= 3) return .no_server;
+            }
+            continue;
+        }
+        const n = switch (sys.recvDgram(fd, &buf)) {
+            .got => |g| g.n,
+            .again => continue,
+            .err => return .no_server,
+        };
+        for (ids, kinds, 0..) |id, k, j| {
+            if (done[j]) continue;
+            const before = got[j].items.len;
+            switch (try parseAnswerTtl(a, buf[0..n], id, name, k, &got[j], ttl)) {
+                // A responder answers only with records: a reply with
+                // none, or with an error, is not an answer.
+                .addrs => if (got[j].items.len > before) {
+                    done[j] = true;
+                    first = first orelse nowMs();
+                },
+                else => {},
+            }
+        }
+    }
+    if (got[0].items.len == 0 and got[1].items.len == 0) return .no_name;
+    for (got) |g| for (g.items) |addr| {
+        if (out.items.len >= max_addrs) break;
+        try out.append(a, addr);
+    };
+    return .found;
 }
 
 /// One try at one server: an A and an AAAA query on one socket.

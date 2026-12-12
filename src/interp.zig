@@ -1347,6 +1347,9 @@ pub const Interp = struct {
     /// their ports. Null: the servers of the system. The embedder sets
     /// it on the root interpreter; a script cannot change it.
     dns_servers: ?[]const @import("sys.zig").Addr = null,
+    /// The address of the mDNS queries of the names below `local`.
+    /// Null: the group of RFC 6762. The tests give a server on loopback.
+    mdns_target: ?@import("sys.zig").Addr = null,
     /// The longest time of one DNS lookup, in milliseconds.
     dns_timeout_ms: u32 = 5000,
     /// The answers of the DNS client, on the root interpreter
