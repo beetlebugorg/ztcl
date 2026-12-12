@@ -63,6 +63,8 @@ A row above the chart gives the pass rate of the tests that apply. Another site,
 
 `tools/dev/suite/chart.tcl` replaces the lines between `<!-- compat-chart:start -->` and `<!-- compat-chart:end -->`. Put the markers in the `<tbody>` of a `table.spec`. The script writes a row of the pass rate for the suite and for each suite of `also`, then the row of the chart:
 
+A page can also have the markers `<!-- compat-bars:start -->` and `<!-- compat-bars:end -->` in another `table.spec`. Then the rows of the pass rates go between the markers `compat-chart`, and the row of the chart goes between the markers `compat-bars`. The home page uses this: the pass rates are under the platforms, and the chart has its own group.
+
 ```html
 <tr><td class="val"><b>95.9 %</b><span class="meter"><i style="width:95.9%"></i></span></td>
     <td class="what">Pass rate of the 40,458 tests that apply<small>...</small></td></tr>
