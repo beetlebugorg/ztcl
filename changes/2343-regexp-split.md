@@ -1,0 +1,1 @@
+- **Fast captures after a starred group** (#2343): `regexp` finds the capture groups after a starred group, as in `git\s+(\S+\s+)*push\y(.*)`, in time linear in the text. Such a call on a text of 4000 characters took minutes.
