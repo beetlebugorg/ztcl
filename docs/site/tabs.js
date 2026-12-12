@@ -11,7 +11,14 @@
 // is in one language. A group with no tab of that language shows its
 // first tab. The menu keeps the language in localStorage for the next
 // page.
-// The same code runs on the site of ztk, with the key "ztk-docs-lang".
+// The radios, their labels, and the blocks of the other languages get
+// `hidden`, so they are not in the accessibility tree (ztk#2333). Each
+// group is a `role="group"` with a name from the heading of its example,
+// such as "Examples: string, in Go": never only the name of a language.
+// A block of code that scrolls gets `tabindex="0"`, `role="region"`, and
+// a name, so a keyboard reader can scroll it. A block that fits stays out
+// of the tab order.
+// The site of ztk has the same rules in its tabs.js.
 //
 // The menu is on each page with code, with the same languages in the same
 // order, so a reader finds it in one place. When a group has no tab of the
@@ -53,13 +60,92 @@ function words(names) {
   return `${names.slice(0, -1).join(", ")}, and ${names[names.length - 1]}`;
 }
 
+// The text of the heading of the example of a group or a block: the
+// nearest heading before it in the page, as a reader sees it.
+function headingOf(g) {
+  // The text of a heading without its anchor link ("#").
+  const words = (h) => {
+    const c = h.cloneNode(true);
+    for (const a of c.querySelectorAll("a[href^='#']")) if (a.textContent.trim().length <= 1) a.remove();
+    return c.textContent.replace(/\s+/g, " ").trim();
+  };
+  for (let e = g; e && e !== document.body; e = e.parentElement) {
+    for (let s = e.previousElementSibling; s; s = s.previousElementSibling) {
+      if (/^H[1-6]$/.test(s.tagName)) return words(s);
+      const h = s.querySelectorAll?.("h1, h2, h3, h4, h5, h6");
+      if (h?.length) return words(h[h.length - 1]);
+    }
+  }
+  return document.title.split(" · ")[0];
+}
+
+// The name of each group without its language: "Examples: string", or
+// "Examples 2: string" when two groups have the same heading.
+function langNames() {
+  const page = document.querySelector("h1")?.textContent.replace(/\s+/g, " ").trim();
+  const base = groups.map((g) => {
+    const h = headingOf(g);
+    return h === "Examples" && page ? `Examples: ${page}` : `Examples: ${h}`;
+  });
+  const count = {};
+  for (const b of base) count[b] = (count[b] ?? 0) + 1;
+  const at = {};
+  return base.map((b) => {
+    at[b] = (at[b] ?? 0) + 1;
+    return count[b] > 1 ? b.replace(":", ` ${at[b]}:`) : b;
+  });
+}
+
+// A block of code or a table that scrolls is in the tab order with a
+// name, so a keyboard reader can scroll it; a block that fits is not.
+// The browser can make a scroller focusable on its own, so a block that
+// fits gets tabindex -1.
+function scrollers() {
+  // Two blocks under one heading get "Code: NAME" and "Code 2: NAME".
+  const seen = {};
+  for (const pre of document.querySelectorAll("main pre, main div.table")) {
+    if (pre.closest("[hidden]") || pre.offsetParent === null) continue;
+    const scrolls = pre.scrollWidth > pre.clientWidth + 1 || pre.scrollHeight > pre.clientHeight + 1;
+    if (scrolls) {
+      pre.tabIndex = 0;
+      pre.setAttribute("role", "region");
+      const g = pre.closest(".tabs[aria-label]");
+      let name = g?.getAttribute("aria-label");
+      if (!name) {
+        const h = headingOf(pre);
+        const kind = pre.tagName === "PRE" ? "Code" : "Table";
+        seen[kind + h] = (seen[kind + h] ?? 0) + 1;
+        name = seen[kind + h] > 1 ? `${kind} ${seen[kind + h]}: ${h}` : `${kind}: ${h}`;
+      }
+      pre.setAttribute("aria-label", name);
+    } else {
+      pre.tabIndex = -1;
+      if (pre.getAttribute("role") === "region") {
+        pre.removeAttribute("role");
+        pre.removeAttribute("aria-label");
+      }
+    }
+  }
+}
+
+let names = [];
 function choose(name) {
-  for (const g of groups) {
+  groups.forEach((g, n) => {
     const tabs = tabsOf(g);
     const tab = tabs.find((i) => i.dataset.tab === name);
-    (tab ?? tabs[0]).checked = true;
-    note(g, tab ? "" : `No ${name} version of this example yet: it is in ${tabs[0].dataset.tab}.`);
-  }
+    const on = tab ?? tabs[0];
+    on.checked = true;
+    for (const i of tabs) {
+      i.hidden = true;
+      const label = i.nextElementSibling;
+      if (label?.tagName === "LABEL") label.hidden = true;
+      const panel = label?.nextElementSibling;
+      if (panel?.classList.contains("tab")) panel.hidden = i !== on;
+    }
+    g.setAttribute("role", "group");
+    g.setAttribute("aria-label", `${names[n]}, in ${on.dataset.tab}`);
+    note(g, tab ? "" : `No ${name} version of this example yet: it is in ${on.dataset.tab}.`);
+  });
   document.documentElement.dataset.lang = document.body.dataset.lang = name;
   // A page with code and no tab group, such as Embedding with blocks of
   // C, Zig, Go, and Rust: a note when it has no block of the language.
@@ -68,6 +154,7 @@ function choose(name) {
     const have = pageLangs();
     note(main, !have.length || have.includes(name) ? "" : `This page has no ${name} code. Its code is in ${words(have)}.`);
   }
+  scrollers();
 }
 
 // The search panel reads the language from <body data-lang>, also on a
@@ -111,5 +198,16 @@ if (hasCode) {
     if (s && langs.includes(s) && s !== menu.value) { menu.value = s; choose(s); }
   });
   document.documentElement.classList.add("one-lang");
+  names = langNames();
   choose(start);
+  // A block can start or stop to scroll when the window changes its width.
+  let wait = 0;
+  window.addEventListener("resize", () => { clearTimeout(wait); wait = setTimeout(scrollers, 200); });
+} else {
+  scrollers();
 }
+// A block in a <details> gets its place in the tab order when it opens.
+document.addEventListener("toggle", (e) => { if (e.target.open) scrollers(); }, true);
+// A web font changes the width of the code, so the check runs again when
+// the fonts are in.
+document.fonts?.ready.then(scrollers);
