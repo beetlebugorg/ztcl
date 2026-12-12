@@ -55,14 +55,16 @@ namespace eval dev::check {
         tools/vm-guest/** tools/vm-image-verify/** tools/dev/land.tcl tools/dev/land/** tools/dev/start.tcl
     }
     # The files of the quiet paths that a check reads: they follow rule 3.
-    # The slow checks that ./dev land leaves to the hourly run of main
+    # The slow checks that ./dev land leaves to the nightly gate of main
     # (check run -land): the other builds of the unit tests, the
-    # fuzzers, the ports, and the builds for the other targets. Each one
-    # takes more than 4 minutes, and a change seldom breaks it alone.
+    # fuzzers, the ports, the builds for the other targets, and the Tcl
+    # suites with their ReleaseSafe runner. Each one takes more than 4
+    # minutes, and a change seldom breaks it alone.
     # `./dev land -slow` runs them too.
     variable later {
         unit-gc unit-nojit sqlite-fresh proc-fuzz virtio-fuzz dns-fuzz tls-wycheproof tls-x509
         ports aot-build jit-perf build-native strip wasm-point wasm-aot check-targets windows
+        suite-runner suite-runner-9.1 suite-8.6 suite-8.6-jit suite-9.1 suite-9.1-jit suite-nojit
     }
     variable loud {
         docs/dev/suite-counts.tsv docs/dev/suite-counts-9.tsv bench/*.tcl bench/size/**
