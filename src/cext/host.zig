@@ -23,6 +23,13 @@ const obj = @import("obj.zig");
 
 const gpa = std.heap.c_allocator;
 
+/// The two sides share memory: an object crosses as kind 4.
+const native = blk: {
+    const o = @import("build_options");
+    break :blk @hasDecl(o, "cext") and o.cext and !@import("builtin").cpu.arch.isWasm();
+};
+const vobj = if (native) @import("vobj.zig") else struct {};
+
 /// The slots of this file for the table builder of `table.zig`.
 pub const slots = @This();
 
@@ -71,7 +78,10 @@ pub fn Tcl_TranslateFileName(_: ?*Interp, name: [*:0]const u8, ds: *DString) cal
 /// address in the memory of the side that sends it. For a list, `len` is
 /// the count of elements and `bits` the address of an array of `Arg`s
 /// in that memory. Text is in the modified UTF-8 of Tcl, where U+0000 is
-/// the two bytes C0 80.
+/// the two bytes C0 80. Kind 4 is only in the native path, where the two
+/// sides share memory: `bits` is the address of a `Tcl_Obj` of the type
+/// "ztcl" or of a type of a package (`vobj.zig`), which crosses with no
+/// copy.
 pub const Arg = extern struct {
     kind: u32,
     len: u32,
@@ -228,6 +238,7 @@ pub fn ztcl_cext_reply() callconv(.c) *Arg {
 /// The object of a reply or an argument from ztcl.
 pub fn objOf(a: Arg) *Obj {
     return switch (a.kind) {
+        4 => @ptrFromInt(@as(usize, @intCast(a.bits))),
         1 => Tcl_NewWideIntObj(@bitCast(a.bits)),
         2 => Tcl_NewDoubleObj(@bitCast(a.bits)),
         3 => blk: {
@@ -264,7 +275,7 @@ threadlocal var list_area: std.ArrayList(Arg) = .empty;
 /// package until the next call, and the elements of a list stay until
 /// the next `argOf`.
 pub fn argOf(o: *Obj) Arg {
-    if (o.typePtr != &obj.list_type) return leafOf(o);
+    if (o.typePtr != &obj.list_type or crosses(o)) return leafOf(o);
     // The area does not move while it fills, so the size comes first.
     list_area.clearRetainingCapacity();
     list_area.ensureTotalCapacity(gpa, @max(elementCount(o), 1)) catch panicText("out of memory");
@@ -272,6 +283,7 @@ pub fn argOf(o: *Obj) Arg {
 }
 
 fn leafOf(o: *Obj) Arg {
+    if (crosses(o)) return .{ .kind = 4, .len = 0, .bits = @intFromPtr(o) };
     if (obj.isInt(o)) return .{ .kind = 1, .len = 0, .bits = @bitCast(o.rep.wide) };
     if (o.typePtr == &obj.double_type) return .{ .kind = 2, .len = 0, .bits = @bitCast(o.rep.double) };
     const s = text(o);
@@ -281,8 +293,18 @@ fn leafOf(o: *Obj) Arg {
 /// The count of the elements of list `o` and of its inner lists.
 fn elementCount(o: *Obj) usize {
     var n: usize = 0;
-    for (obj.listRep(o).items.items) |e| n += 1 + if (e.typePtr == &obj.list_type) elementCount(e) else 0;
+    for (obj.listRep(o).items.items) |e| n += 1 + if (isList(e)) elementCount(e) else 0;
     return n;
+}
+
+/// True for an object that crosses as itself (`vobj.crosses`).
+fn crosses(o: *const Obj) bool {
+    return if (native) vobj.crosses(o) else false;
+}
+
+/// True for a list object whose elements cross one by one.
+fn isList(o: *const Obj) bool {
+    return o.typePtr == &obj.list_type and !crosses(o);
 }
 
 fn listOf(o: *Obj) Arg {
@@ -290,7 +312,7 @@ fn listOf(o: *Obj) Arg {
     const start = list_area.items.len;
     list_area.items.len += items.len;
     const out = list_area.items[start..][0..items.len];
-    for (items, out) |e, *a| a.* = if (e.typePtr == &obj.list_type) listOf(e) else leafOf(e);
+    for (items, out) |e, *a| a.* = if (isList(e)) listOf(e) else leafOf(e);
     return .{ .kind = 3, .len = @intCast(items.len), .bits = @intFromPtr(out.ptr) };
 }
 
@@ -942,7 +964,7 @@ fn wordsText(out: *std.ArrayList(u8), objv: []const *Obj) void {
 /// True when a word of `objv` is an int, a double, or a list, whose
 /// value the text of the word loses.
 fn hasKinds(objv: []const *Obj) bool {
-    for (objv) |o| if (obj.isInt(o) or o.typePtr == &obj.double_type or o.typePtr == &obj.list_type) return true;
+    for (objv) |o| if (obj.isInt(o) or o.typePtr == &obj.double_type or o.typePtr == &obj.list_type or leafOf(o).kind == 4) return true;
     return false;
 }
 
@@ -950,14 +972,14 @@ fn hasKinds(objv: []const *Obj) bool {
 /// list, in the area of `argOf`.
 fn wordsArg(objv: []const *Obj) Arg {
     var n: usize = objv.len;
-    for (objv) |o| if (o.typePtr == &obj.list_type) {
+    for (objv) |o| if (isList(o)) {
         n += elementCount(o);
     };
     list_area.clearRetainingCapacity();
     list_area.ensureTotalCapacity(gpa, @max(n, 1)) catch panicText("out of memory");
     list_area.items.len = objv.len;
     const out = list_area.items[0..objv.len];
-    for (objv, out) |o, *a| a.* = if (o.typePtr == &obj.list_type) listOf(o) else leafOf(o);
+    for (objv, out) |o, *a| a.* = if (isList(o)) listOf(o) else leafOf(o);
     return .{ .kind = 3, .len = @intCast(objv.len), .bits = @intFromPtr(out.ptr) };
 }
 

@@ -76,7 +76,7 @@ fn span(o: *Obj) [:0]const u8 {
 
 /// The type of a path object: p1 is the normalized path, p2 the text
 /// of `Tcl_FSGetTranslatedStringPath`, each an object or null.
-const path_type: obj.ObjType = .{ .name = "path", .free = &freePath, .dup = &dupPath, .update = null, .set_from_any = null };
+pub const path_type: obj.ObjType = .{ .name = "path", .free = &freePath, .dup = &dupPath, .update = null, .set_from_any = null };
 
 fn freePath(o: *Obj) callconv(.c) void {
     if (o.rep.two.p1) |p| if (p != @as(*anyopaque, o)) obj.decr(@ptrCast(@alignCast(p)));

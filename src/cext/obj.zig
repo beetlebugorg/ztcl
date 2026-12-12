@@ -292,12 +292,24 @@ pub const ListRep = struct {
     items: std.ArrayList(*Obj) = .empty,
 };
 
+/// A list of ztcl in the native path keeps its value in `rep.two.p2`
+/// (`vobj.zig`) until C reads its elements: `listRep` makes them then.
+pub const ListHooks = struct {
+    fill: *const fn (*Obj, *ListRep) void,
+    text: *const fn (*Obj) callconv(.c) void,
+    drop: *const fn (*anyopaque) void,
+};
+pub var list_hooks: ?*const ListHooks = null;
+
 pub fn listRep(o: *Obj) *ListRep {
-    return @ptrCast(@alignCast(o.rep.two.p1));
+    const l: *ListRep = @ptrCast(@alignCast(o.rep.two.p1));
+    if (o.rep.two.p2 != null) list_hooks.?.fill(o, l);
+    return l;
 }
 
 pub fn freeList(o: *Obj) callconv(.c) void {
-    const l = listRep(o);
+    const l: *ListRep = @ptrCast(@alignCast(o.rep.two.p1));
+    if (o.rep.two.p2) |b| list_hooks.?.drop(b);
     for (l.items.items) |e| decr(e);
     l.items.deinit(gpa);
     gpa.destroy(l);
@@ -313,6 +325,7 @@ pub fn dupList(src: *Obj, dst: *Obj) callconv(.c) void {
 }
 
 pub fn updateList(o: *Obj) callconv(.c) void {
+    if (o.rep.two.p2 != null) return list_hooks.?.text(o);
     var out: std.ArrayList(u8) = .empty;
     defer out.deinit(gpa);
     for (listRep(o).items.items, 0..) |e, n| {

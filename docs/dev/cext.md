@@ -145,7 +145,7 @@ The preprocessor stops at a file that needs a header of its configure step, so t
 |---|---:|---:|---:|---|
 | memory | 16 | 16 | 16 | none |
 | packages | 18 | 14 | 7 | `Tcl_RegisterConfig`, `Tcl_PkgRequireProc`, `Tcl_LoadFile`, `Tcl_FindSymbol` |
-| objects | 58 | 52 | 47 | `Tcl_AppendStringsToObj`, `Tcl_GetBooleanFromObj`, `Tcl_GetDoubleFromObj`, `Tcl_GetIntFromObj`, `Tcl_GetWideIntFromObj`, `Tcl_DbNewBignumObj` |
+| objects | 58 | 56 | 51 | `Tcl_AppendStringsToObj`, `Tcl_DbNewBignumObj` |
 | scripts and results | 58 | 56 | 56 | `Tcl_AppendResult`, `Tcl_VarEval` |
 | channels | 92 | 92 | 92 | none |
 | strings and encodings | 86 | 84 | 84 | `Tcl_ObjPrintf`, `Tcl_AppendPrintfToObj` |
@@ -159,7 +159,7 @@ The preprocessor stops at a file that needs a header of its configure step, so t
 | threads | 15 | 14 | 0 | `Tcl_GetAllocMutex` |
 | filesystem | 63 | 22 | 1 | 41 slots |
 | zlib | 13 | 0 | 0 | 13 slots |
-| **public, all** | **630** | **541** (85%) | **464** (73%) | |
+| **public, all** | **630** | **545** (86%) | **468** (74%) | |
 | **internal** | **173** | **16** | **13** | |
 | **internal platform** | **23** | **0** | **0** | |
 | **platform** | **0** | **0** | **0** | |

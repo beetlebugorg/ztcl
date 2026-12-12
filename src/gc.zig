@@ -288,6 +288,11 @@ fn sweepCaches(it: *Interp, h: *Heap) void {
     }
 }
 
+/// A function that runs after the mark of each collection, before the
+/// sweep, with the heap: the bridge of C packages (`cext/vobj.zig`) sets
+/// it to find the objects of C whose text in the heap is dead.
+pub var weak_hook: ?*const fn (*Heap) void = null;
+
 /// Marks the roots of the running interpreter in `ctx` and of its tree.
 /// Returns false when the sweep must not run.
 pub fn markRoots(ctx: *anyopaque, h: *Heap) bool {
@@ -298,6 +303,7 @@ pub fn markRoots(ctx: *anyopaque, h: *Heap) bool {
     while (root.parent) |p| root = p;
     sweepCaches(root, h);
     for (root.kids.items) |k| sweepCaches(k, h);
+    if (weak_hook) |f| f(h);
     if (comptime @import("build_options").mod_tensor) @import("tensor/gpu.zig").sweep(root, h);
     return true;
 }

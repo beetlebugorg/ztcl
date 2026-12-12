@@ -25,6 +25,9 @@ const stubs = @import("stubs.zig");
 const obj = @import("obj.zig");
 const dl = @import("dl.zig");
 const native = @import("native.zig");
+const host = @import("host.zig");
+const zside = @import("zside.zig");
+const vobj = @import("vobj.zig");
 const Interp = interp_mod.Interp;
 const value = @import("../value.zig");
 const Value = value.Value;
@@ -94,6 +97,7 @@ pub fn drop(it: *Interp) void {
     @import("hash.zig").dropAssoc(&sh.core);
     @import("host.zig").dropPkgs(&sh.core);
     @import("chan.zig").forgetInterp(&sh.core);
+    vobj.forget(it);
     native.unregister(sh.core.handle);
     freeKeys(&sh.state.loaded);
     gpa.destroy(sh.state);
@@ -286,64 +290,21 @@ pub fn takeResult(sh: *Shadow) Error!Value {
 
 // ---- The bridge of values ----
 //
-// A value of ztcl becomes a new `Tcl_Obj` at each call into C, and a
-// `Tcl_Obj` becomes a value at each return. The kind stays: an int, a
-// double, or a list with its elements. Text is in the modified UTF-8 of
-// Tcl in C memory, where U+0000 is the two bytes C0 80. A `Tcl_Obj` of
-// another type, such as a type of a package, becomes its text.
+// A value crosses as an `Arg` of `host.zig`. An int and a double cross
+// as their numbers, and text as its bytes, in the modified UTF-8 of Tcl
+// in C memory, where U+0000 is the two bytes C0 80. A list, a byte
+// array, and a tensor cross with no copy, as an object of the type
+// "ztcl" that pins the value (`vobj.zig`). An object of a type of a
+// package becomes text that holds the object.
 
 /// A new `Tcl_Obj` with no reference for `v`.
 pub fn toObj(it: *Interp, v: Value) Error!*obj.Obj {
-    return switch (v) {
-        .int => |i| obj.Tcl_NewWideIntObj(i),
-        .double => |d| obj.Tcl_NewDoubleObj(d),
-        .list => |l| blk: {
-            const o = obj.Tcl_NewListObj(0, null);
-            for (l.items()) |e| _ = obj.Tcl_ListObjAppendElement(null, o, try toObj(it, e));
-            break :blk o;
-        },
-        .tensor, .bytes => toObj(it, .{ .str = try it.str(v) }),
-        .str => |s| blk: {
-            // An integer outside 64 bits is text in ztcl, and a bignum
-            // in C (ztcl#1974).
-            if (obj.isBignumText(s)) {
-                const o = obj.Tcl_NewObj();
-                obj.setBignumText(o, s);
-                break :blk o;
-            }
-            if (std.mem.indexOfScalar(u8, s, 0) == null) break :blk obj.Tcl_NewStringObj(s.ptr, @intCast(s.len));
-            var out: std.ArrayList(u8) = .empty;
-            defer out.deinit(gpa);
-            for (s) |c| {
-                if (c == 0) try out.appendSlice(gpa, &.{ 0xC0, 0x80 }) else try out.append(gpa, c);
-            }
-            break :blk obj.Tcl_NewStringObj(out.items.ptr, @intCast(out.items.len));
-        },
-    };
+    return host.objOf(try zside.argOf(it, v));
 }
 
-/// The value of `o`, in the memory of the interpreter.
+/// The value of `o` for `it`.
 pub fn fromObj(it: *Interp, o: *obj.Obj) Error!Value {
-    if (obj.isInt(o)) return .{ .int = o.rep.wide };
-    if (o.typePtr == &obj.double_type) return .{ .double = o.rep.double };
-    if (o.typePtr == &obj.list_type) {
-        const items = obj.listRep(o).items.items;
-        const vals = try it.alloc().alloc(Value, items.len);
-        for (items, vals) |e, *v| v.* = try fromObj(it, e);
-        return value.newList(it.alloc(), vals);
-    }
-    const s = obj.text(o);
-    const out = try it.alloc().alloc(u8, s.len);
-    var n: usize = 0;
-    var i: usize = 0;
-    while (i < s.len) : (i += 1) {
-        if (s[i] == 0xC0 and i + 1 < s.len and s[i + 1] == 0x80) {
-            out[n] = 0;
-            i += 1;
-        } else out[n] = s[i];
-        n += 1;
-    }
-    return .{ .str = out[0..n] };
+    return zside.valueOf(it, host.argOf(o));
 }
 
 test "cext: the bridge keeps the kind of a value" {
@@ -362,6 +323,45 @@ test "cext: the bridge keeps the kind of a value" {
     try std.testing.expectEqual(@as(i64, 7), items[0].int);
     try std.testing.expectEqual(@as(f64, 0.5), items[1].double);
     try std.testing.expectEqualStrings("a\x00b", items[2].str);
+}
+
+test "cext: a list crosses with no copy, and a package object comes back" {
+    if (comptime !supported) return error.SkipZigTest;
+    var it: Interp = undefined;
+    try it.init(std.testing.allocator);
+    defer it.deinit();
+    // A list of ztcl goes to C as an object of the type "ztcl", and comes
+    // back as the same list. C gets the elements on demand.
+    const l = try value.newList(it.alloc(), &.{ .{ .int = 1 }, .{ .str = "x" } });
+    const o = try toObj(&it, l);
+    obj.incr(o);
+    try std.testing.expect(o.typePtr == &obj.list_type and o.bytes == null);
+    try std.testing.expect((try fromObj(&it, o)).list.items().ptr == l.list.items().ptr);
+    try std.testing.expectEqualStrings("1 x", obj.text(o));
+    const rep = obj.listRep(o);
+    try std.testing.expectEqual(@as(usize, 2), rep.items.items.len);
+    try std.testing.expect(obj.isInt(rep.items.items[0]));
+    obj.decr(o);
+    // An object of a type of a package: ztcl keeps it while its text is
+    // live, and gives it back to C with its type.
+    const T = struct {
+        var freed = false;
+        fn free(_: *obj.Obj) callconv(.c) void {
+            freed = true;
+        }
+        const t: obj.ObjType = .{ .name = "pkg", .free = &free, .dup = null, .update = null, .set_from_any = null };
+    };
+    const p = obj.Tcl_NewStringObj("pkg", 3);
+    p.typePtr = &T.t;
+    obj.incr(p);
+    const v = try fromObj(&it, p);
+    try std.testing.expectEqual(@as(@import("abi.zig").Size, 2), p.refCount);
+    try std.testing.expect(try toObj(&it, v) == p);
+    obj.decr(p);
+    it.collect();
+    // The next crossing lets the object go.
+    _ = try toObj(&it, .{ .str = "y" });
+    try std.testing.expect(T.freed);
 }
 
 /// The host path of the file of a script. The root folder mode has no
