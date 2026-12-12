@@ -39,6 +39,7 @@ command ztcl::browser {
                         *scrollIntoView* {value $tok $id {{"x":40,"y":20,"text":"Save"}} $session}
                         *scrollX* {value $tok $id {{"x":10,"y":10,"w":60,"h":20}} $session}
                         {*!== null} {value $tok $id [expr {[string match {*"Save"*} $expr] ? "true" : "false"}] $session}
+                        {*e.value||'') : null*} {value $tok $id {"Saved"} $session}
                         {*return e ?*} {value $tok $id [expr {[string match {*"Save"*} $expr] ? {"Save"} : "null"}] $session}
                         *innerText* {value $tok $id {"Saved"} $session}
                         document.title {value $tok $id {"Home"} $session}
@@ -289,15 +290,6 @@ command ztcl::browser {
             type URL
             summary {The address.}
         }
-        option -in {
-            type string
-            value TARGET
-            summary {Matches the text of one element, for the kind text.}
-            description {TARGET is a CSS selector or visible text, as for `click`. The check passes when an element is visible for the target and its text, or the value of a field, matches the pattern. The option comes before `-timeout`.}
-            example {ztcl::browser expect $p text Sav* -in #status} Saved
-            error {ztcl::browser expect $p title Home -in #status} {-in works only with the kind text} {ZTCL BROWSER OPTION}
-            error {ztcl::browser expect $p text Saved -in} {missing value for option "-in"} {ZTCL BROWSER OPTION}
-        }
         option -timeout {
             type integer
             value MS
@@ -438,6 +430,15 @@ command ztcl::browser {
             description {The flag comes before `-timeout`.}
             example {ztcl::browser expect $p url {^http://[a-z.]+/$} -regexp} http://example.test/
             error {ztcl::browser expect $p title x -regexp -bogus 1} {bad option "-bogus" for expect title: must be -timeout} {ZTCL BROWSER OPTION}
+        }
+        option -in {
+            type string
+            value TARGET
+            summary {Matches the text of one element, for the kind text.}
+            description {TARGET is a CSS selector or visible text, as for `click`. The check passes when an element is visible for the target and its text, or the value of a field, matches the pattern. The option comes before `-timeout`.}
+            example {ztcl::browser expect $p text Sav* -in #status} Saved
+            error {ztcl::browser expect $p title Home -in #status} {-in works only with the kind text} {ZTCL BROWSER OPTION}
+            error {ztcl::browser expect $p text Saved -in} {missing value for option "-in"} {ZTCL BROWSER OPTION}
         }
         option -timeout {
             type integer
