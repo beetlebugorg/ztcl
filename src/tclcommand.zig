@@ -241,6 +241,18 @@ fn pickMode(m: Mode) Mode {
     return m;
 }
 
+/// Writes one line for each entry of `entries`, for `zig build
+/// api-dump`: the surface, the words of the command, its usage, and the
+/// core function, separated by tabs. `prefix` names the container of
+/// the entries.
+pub fn dump(w: anytype, comptime entries: type, comptime prefix: []const u8) !void {
+    inline for (comptime std.meta.declarations(entries)) |dn| {
+        const e = @field(entries, dn);
+        if (@TypeOf(e) != type or !@hasDecl(e, "tcl") or e.tcl.len == 0) continue;
+        try w.print("tclcommand\t{s}\t{s}\t{s}.{s}: {s}\n", .{ e.tcl, comptime usage(e), prefix, dn, comptime @import("model.zig").signature(@TypeOf(e.func)) });
+    }
+}
+
 test "tclCommand parses the words by the types of the function" {
     const model = @import("model.zig");
     var it: Interp = undefined;

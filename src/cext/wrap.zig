@@ -106,11 +106,12 @@ fn Result(comptime F: type) type {
 }
 
 /// The options of a slot: `keep` gets the first object and the result
-/// of a call that worked. `len` gives each text argument a length.
+/// of a call that worked. `len` gives each text argument a length; the
+/// default is `tcl_c_len` of the entry.
 pub fn Options(comptime entry: type) type {
     return struct {
         keep: ?fn (*Obj, Result(@TypeOf(entry.func))) void = null,
-        len: bool = false,
+        len: bool = entry.tcl_c_len,
     };
 }
 
@@ -217,6 +218,53 @@ fn check(comptime name: []const u8, comptime F: type) void {
         if (abi.firstMismatch(F, s.sig, abi.Size)) |at| @compileError(name ++ ": " ++ at ++ " does not match the slot");
         return;
     }
+}
+
+/// The C name of a type of a slot, for `dump`.
+fn cName(comptime T: type) []const u8 {
+    if (T == abi.Size and T != c_int) return "Tcl_Size";
+    if (T == abi.UniChar and T != c_int) return "Tcl_UniChar";
+    return switch (T) {
+        *Obj => "Tcl_Obj *",
+        ?*Interp => "Tcl_Interp *",
+        [*:0]const u8, [*]const u8 => "const char *",
+        c_int => "int",
+        i64 => "Tcl_WideInt",
+        f64 => "double",
+        else => switch (@typeInfo(T)) {
+            .optional => |o| cName(@typeInfo(o.child).pointer.child) ++ " *",
+            else => @compileError("tclSlot: no C name of " ++ @typeName(T)),
+        },
+    };
+}
+
+/// Writes one line for each entry of `entries` that has a slot at the
+/// level of the build, for `zig build api-dump`: the surface, the name
+/// of the slot, its C signature, and the core function, separated by
+/// tabs. `prefix` names the container of the entries.
+pub fn dump(w: anytype, comptime entries: type, comptime prefix: []const u8) !void {
+    inline for (comptime std.meta.declarations(entries)) |dn| {
+        const e = @field(entries, dn);
+        if (@TypeOf(e) != type or !@hasDecl(e, "tcl_c") or e.tcl_c.len == 0) continue;
+        if (comptime !inTable(e.tcl_c)) continue;
+        const info = @typeInfo(@TypeOf(Slot(e, .{}).f)).@"fn";
+        const r = comptime cName(info.return_type.?);
+        try w.print("tclslot\t{s}\t{s}{s}{s}(", .{ e.tcl_c, r, if (r[r.len - 1] == '*') "" else " ", e.tcl_c });
+        inline for (info.param_types, 0..) |p, i| {
+            if (i != 0) try w.writeAll(", ");
+            try w.writeAll(comptime cName(p.?));
+        }
+        try w.print(")\t{s}.{s}: {s}\n", .{ prefix, dn, comptime @import("../model.zig").signature(@TypeOf(e.func)) });
+    }
+}
+
+fn inTable(comptime name: []const u8) bool {
+    @setEvalBranchQuota(100_000);
+    for (abi.version.slots().public) |slot| {
+        const s = slot orelse continue;
+        if (std.mem.eql(u8, s.name, name)) return true;
+    }
+    return false;
 }
 
 test "tclSlot makes the forms of text, enum, and character arguments" {

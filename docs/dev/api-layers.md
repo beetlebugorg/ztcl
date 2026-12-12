@@ -242,7 +242,17 @@ The first part of step 11 (ztcl#2302) makes the exports of the C API of ztcl wit
 - `src/capi.zig` has no hand-written export. The header, the Go package, and the Rust crate have no change.
 - `zig build api-dump` writes `zig-out/api/ztcl-capi.tsv`: the surface, the name, the C signature, and the core function of each export. `zig build test-capi` runs the tests of `src/capi.zig`.
 
-Left for part 2: a model of `ztcl::speech` (`src/speech/capi.zig`), with its structs and out pointers, and the rows of the slots of `tclSlot` and the commands of `tclCommand` in the dump.
+### The result of step 11, part 2
+
+The second part of step 11 (ztcl#2302) gives `ztcl::speech` a model and the adapter `cApi`, and puts the other surfaces in the dump:
+
+- `src/api/speech.zig` is the model of the C API of `ztcl::speech`: the status codes with their texts, the four structs with their fields, and one entry for each function, with its parameters, its out parameters, and its result. bindgen (ztcl#1924) reads it.
+- `src/speech/capi.zig` has one typed function in `core` for each entry, and `cApi` makes each export `ztcl_speech_NAME`. A handle is `*Model` or `*Stream`, bytes are `[]const u8`, samples are `[]const f32`, and a list of the library to free is `[]u8` or `[]Segment`. A result `*Model`, `*Stream`, `[]u8`, `[]Segment`, or `?StreamResult` goes to the out parameters at the end. A null handle, a null out pointer, or a null list with a count gives `bad_argument`, or the zero of a result with no status. A Zig error gives its status code.
+- The status texts come from the model, and a comptime check compares the codes of the enum `Status` with the model.
+- A behavior change: `ztcl_speech_transcribe`, `ztcl_speech_segments`, and `ztcl_speech_words` give `bad_argument` for null samples with a count above 0. Before, they read no samples.
+- The header `bindings/c/ztcl/speech.h`, the Go package, and the Rust crate have no change. The ABI has no change.
+- The dump has the rows `speech`, `tclslot` (each slot of `src/cext/model.zig` at the level of `-Dtcl-api`), and `tclcommand` (each entry of `entries` of `src/speech/cmd.zig`, with its usage). The core function shows as a Zig signature, with `!` for an error set.
+- An entry of the model can have `tcl_c_len`: each text argument of the slot is a pointer and a `Tcl_Size`. `tclSlot` takes it as the default of `len`.
 ### The result of step 6, part 1
 
 The first part of step 6 (ztcl#2298) adds the command value, and puts the variable traces of C on it:

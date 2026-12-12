@@ -1,7 +1,9 @@
 //! api-dump: writes the table of the exports of the C API of ztcl
 //! (`src/capi.zig`) to the file of its argument. Each line has the
 //! surface, the name of the export, its C signature, and the core
-//! function that the adapter `cApi` calls, separated by tabs. A person
+//! function that the adapter `cApi` calls, separated by tabs. The table
+//! also has the exports of `ztcl::speech` (`src/speech/capi.zig`), the
+//! slots of `tclSlot`, and the commands of `tclCommand`. A person
 //! can read and search the wrappers of comptime in this table.
 //!
 //! Copyright (c) 2026 Jeremy Collins

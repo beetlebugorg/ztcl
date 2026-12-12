@@ -114,7 +114,7 @@ fn uniSpan(u: [*]const UniChar, length: abi.Size) []const UniChar {
     return u[0..n];
 }
 
-pub const Tcl_NumUtfChars = wrap.tclSlot(model.num_utf_chars, .{ .len = true });
+pub const Tcl_NumUtfChars = wrap.tclSlot(model.num_utf_chars, .{});
 
 pub fn Tcl_UtfToUniChar(src: [*]const u8, ch: *UniChar) callconv(.c) abi.Size {
     const d = decodeAt(src);

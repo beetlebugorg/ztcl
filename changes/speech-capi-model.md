@@ -1,0 +1,2 @@
+- **C API of ztcl::speech:** `ztcl_speech_transcribe`, `ztcl_speech_segments`, and `ztcl_speech_words` give `ZTCL_SPEECH_BAD_ARGUMENT` for null samples with a count above 0. A model (`src/api/speech.zig`) now makes each export, and `zig build api-dump` lists the exports of `ztcl::speech`, the typed slots of the Tcl C API, and the typed Tcl commands. The header and the ABI have no change.
+<!-- area: Embedding -->

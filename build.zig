@@ -869,7 +869,9 @@ pub fn build(b: *std.Build) void {
     }
     // `zig build api-dump`: the table of the exports of the C API of
     // ztcl, with the C signature and the core function of each one
-    // (tools/api-dump.zig), in zig-out/api/ztcl-capi.tsv.
+    // (tools/api-dump.zig), in zig-out/api/ztcl-capi.tsv. It also has the
+    // exports of ztcl::speech, the slots of tclSlot at the level of
+    // -Dtcl-api, and the commands of tclCommand.
     {
         const dump = b.addExecutable(.{ .name = "api-dump", .root_module = b.createModule(.{
             .root_source_file = b.path("tools/api-dump.zig"),

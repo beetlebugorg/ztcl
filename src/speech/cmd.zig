@@ -53,10 +53,16 @@ const Handle = struct {
     refs: u32 = 1,
 };
 
+/// The entries of the commands that the adapter `tclCommand` makes.
+pub const entries = struct {
+    pub const families = model.Fn(familyNames, .{ .doc = "The names of the model families that load reads.", .tcl = "ztcl::speech families" });
+    pub const digest = model.Fn(fileDigest, .{ .doc = "The SHA-256 of a file in hex.", .tcl = "ztcl::speech::_digest", .args = &.{"path"} });
+};
+
 const subs = [_]struct { name: []const u8, f: interp.NativeFn }{
     .{ .name = "_load", .f = cmdLoad },
-    .{ .name = "families", .f = tclCommand(model.Fn(families, .{ .doc = "The names of the model families that load reads.", .tcl = "ztcl::speech families" })) },
-    .{ .name = "_digest", .f = tclCommand(model.Fn(digest, .{ .doc = "The SHA-256 of a file in hex.", .tcl = "ztcl::speech::_digest", .args = &.{"path"} })) },
+    .{ .name = "families", .f = tclCommand(entries.families) },
+    .{ .name = "_digest", .f = tclCommand(entries.digest) },
 };
 
 const modules_list = [_]mods.Module{.{
@@ -81,13 +87,13 @@ fn eql(a: []const u8, b: []const u8) bool {
 }
 
 /// `families`: the names of the model families.
-fn families() []const []const u8 {
+fn familyNames() []const []const u8 {
     return &speech.families;
 }
 
 /// `_digest PATH`: the SHA-256 of the file PATH in hex, read in blocks
 /// of 64 KB, for `fetch` and `import` of speech.tcl.
-fn digest(it: *Interp, path: []const u8) Error![]const u8 {
+fn fileDigest(it: *Interp, path: []const u8) Error![]const u8 {
     try needFile(it, "digest");
     const fd = try open(it, path);
     defer sys.close(fd);
