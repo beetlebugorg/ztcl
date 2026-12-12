@@ -670,6 +670,21 @@ pub fn destroyAll(it: *Interp) void {
 
 fn evalIn(it: *Interp, target: *Interp, words: []const Value) Error!Value {
     const a = target.alloc();
+    // A pure list is one command: its items go to the child as words,
+    // with no text and no parse, as `eval` runs it in one interpreter
+    // (ztcl#2114).
+    if (target != it and words.len == 1 and words[0] == .list and words[0].list.obj.str_for != words[0].list.len and words[0].list.len > 0) {
+        const items = words[0].list.items();
+        const copy = try a.alloc(Value, items.len);
+        for (items, copy) |v, *o| o.* = try carry(it, target, v);
+        const s = enter(it, target);
+        target.allow_exceptions = true;
+        const r = target.evalTopWords(copy);
+        target.allow_exceptions = false;
+        const out = if (r) |v| carry(target, it, v) else |e| passErrorAfter(it, target, e);
+        leave(it, target, s);
+        return out;
+    }
     var text: std.ArrayList(u8) = .empty;
     for (words, 0..) |v, i| {
         if (i > 0) try text.append(a, ' ');

@@ -1,0 +1,1 @@
+- **`interp eval` of a pure list into a child runs its items as words** (#2114): with no string form of the list and no parse, as `eval` runs a list in one interpreter, so a long word costs as much as an alias call. `bench/interpeval.tcl` measures it, and `tools/bench/bench.tcl` gives ztcl the capabilities of the lines `#: allow` of a script.
