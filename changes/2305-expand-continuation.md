@@ -1,0 +1,1 @@
+- **A backslash-newline after `{*}` makes the word `*` (#2305):** `list {*}\` with a newline and `a` gives `* a`, as in Tcl, and not `a`. `Tcl_ParseCommand` of the C API makes its tokens from the same scanner as the interpreter, and gives the same comments, words, and tokens as Tcl 8.6.
