@@ -14,6 +14,8 @@
 # bar has an aria-label with each count, and the legend shows the same
 # counts as text. docs/dev/compat-chart.md has the shape of the data. Each
 # suite of the key `also` of the data gets one more row with its pass rate.
+# A page with the markers `<!-- compat-bars:start -->` and
+# `<!-- compat-bars:end -->` gets the chart there, apart from the rates.
 #
 # dev::pages::rates writes the pass rates of the suites into the sentence
 # of README.md, docs/faq.md, and docs/language.md that gives them, and
@@ -38,9 +40,6 @@ proc dev::pages::chartRows {d} {
     set res [dict get $d results]
     set say [join [lmap r $res {string cat [dict get $r label] ": " [commas [dict get $r count]]}] "; "]
     set out {}
-    foreach s [concat [list $d] [get $d also {}]] {
-        lappend out [rateRow $s]
-    }
     lappend out \
         {<tr><td colspan="2" class="cchart-cell"><div class="cchart">} \
         "<p class=\"cchart-cap\">All [commas $total] tests of the [esc [dict get $d suite]] suite</p>"
@@ -71,6 +70,11 @@ proc dev::pages::chartRows {d} {
     lappend out "<p class=\"cchart-more\"><a href=\"[esc [dict get $d page]]\">Where the bugs are</a>: each area and each file</p>"
     lappend out "</div></td></tr>"
     join $out \n
+}
+
+# The rows of the pass rates of the data dict d, one for each suite.
+proc dev::pages::rateRows {d} {
+    join [lmap s [concat [list $d] [get $d also {}]] {rateRow $s}] \n
 }
 
 # The row of the pass rate of a suite: a dict with suite, total,
@@ -118,14 +122,28 @@ proc dev::pages::rates {d} {
     }
 }
 
-# Writes the chart of the data d into the page.
+# Writes the chart of the data d into the page. The rates and the chart go
+# between the markers compat-chart, or the chart goes between the markers
+# compat-bars when the page has them.
 proc dev::pages::chart {d page} {
-    set start "<!-- compat-chart:start -->"
-    set end "<!-- compat-chart:end -->"
     set text [dev::read $page]
+    if {[string first "<!-- compat-bars:start -->" $text] >= 0} {
+        set text [between $page $text compat-chart [rateRows $d]]
+        set text [between $page $text compat-bars [chartRows $d]]
+    } else {
+        set text [between $page $text compat-chart [rateRows $d]\n[chartRows $d]]
+    }
+    dev::write $page $text
+}
+
+# The text with the lines between the markers NAME:start and NAME:end
+# replaced by rows.
+proc dev::pages::between {page text name rows} {
+    set start "<!-- $name:start -->"
+    set end "<!-- $name:end -->"
     set a [string first $start $text]
     set b [string first $end $text]
     if {$a < 0 || $b < $a} {dev::fail "$page: no $start ... $end"}
     incr a [string length $start]
-    dev::write $page [string range $text 0 $a-1]\n[chartRows $d]\n[string range $text $b end]
+    return [string range $text 0 $a-1]\n$rows\n[string range $text $b end]
 }
