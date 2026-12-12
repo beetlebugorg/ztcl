@@ -126,14 +126,21 @@ A `Tcl_Obj` and a `Value` of the core have two kinds of memory. A `Tcl_Obj` has 
 5. In the other direction, a `Value` of the core that holds a `Tcl_Obj` of a type of a package calls `Tcl_IncrRefCount`, and the finalizer of the collector calls `Tcl_DecrRefCount`. A cycle through the two sides is not collected, as in Tcl.
 6. The object of the interp result belongs to the interp, which holds one count of it.
 
-The code of today (`src/cext/cext.zig`, `toObj` and `fromObj`) differs from rules 2, 3, and 5:
+Step 2 (ztcl#2294) makes the native path follow rules 2, 3, and 5 (`src/cext/vobj.zig`). The two sides share memory there, so an object crosses as itself: an `Arg` of kind 4 has the address of the `Tcl_Obj`.
 
-- Rule 2: `toObj` copies each `Value` into a new `Tcl_Obj` at each call into C: an int, a double, a list with a copy of each element, or text. There is no ztcl type and no pin.
-- Rule 3: `fromObj` copies an int, a double, the elements of a list, and the text into the memory of the interp at each return.
-- Rule 5: a `Tcl_Obj` of a type of a package becomes its text at the return to the core, so the core holds no `Tcl_Obj` and the type is lost.
-- Rules 1, 4, and 6 hold today. `Tcl_SetWideIntObj` and the other set functions free the internal form, and `Tcl_SetObjResult` and `result` (`src/cext/obj.zig`) keep one count for the interp.
+- Rule 2: a list goes to C as a list object, and a byte array or a tensor as an object of the type "ztcl". A box holds the value and its interp, and `Interp.hold` pins the value until `TclFreeObj` frees the internal form. The text is made only when C asks for it. A list object keeps its box in `rep.two.p2` until C reads its elements (`obj.listRep`). It then makes the element objects, one level at a time, and lets the value go. A package that checks the name "list" of the type, as `_tkinter` does, sees a list, as in Tcl.
+- Rule 3: an object that still holds its value gives that value back to ztcl with no copy, also after a trip through a variable or the interp result. An int, a double, and text cross as before: text needs its own bytes in C, with U+0000 as C0 80.
+- Rule 5: an object of a type of a package becomes text in the heap, and a table maps the address of the text to the object, with one reference. The same text gives C the same object with its type. A hook of the collector (`gc.weak_hook`) finds each text that a collection frees, and the reference goes at the next crossing, outside the collection.
+- When an interp goes, each list object of it makes its elements, and each other object keeps its text and loses its value. The root interp of a heap also lets the objects of packages go.
+- Rules 1, 4, and 6 hold as before. `toObj` and `fromObj` of `cext.zig` are now the two ends of the bridge, with no deep copy.
 
-The adapter `tclSlot` of step 1 follows rule 3 for its arguments: `wrap.valueOf` gives the int or the double of the internal form, and the text for each other type, with no copy. The text is valid only during the call. A list rep gives its text, because the scalar functions of step 1 take no list.
+The WebAssembly path keeps the copy: a package there has its own memory.
+
+The cost, measured as for part 1 (a new local cache for each build, one build at a time, the load average beside each time):
+
+- The size of `libtcl9.1.so` (ReleaseFast) went from 68,418,728 to 68,489,968 bytes: +0.10%.
+- A Debug build with `-Dcext=true` took 64 s (load 8.9), and the ReleaseFast build of `libztcl` took 563 s (load 7.7). Part 1 gave 96 s and 1,150 s at a higher load, so the times show the load more than the change.
+- The suite: 40,230 for the 152 files of 8.6, and 37,514 for the 9.1 suite with the cext runner. No file is below `suite-counts*.tsv`.
 
 ### Compute units and traces
 

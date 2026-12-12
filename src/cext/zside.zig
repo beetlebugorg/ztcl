@@ -17,12 +17,27 @@ const Value = value.Value;
 const Error = interp_mod.Error;
 pub const Arg = @import("host.zig").Arg;
 
+/// The native path: ztcl and the packages share memory (`vobj.zig`).
+const native = blk: {
+    const o = @import("build_options");
+    break :blk @hasDecl(o, "cext") and o.cext and !@import("builtin").cpu.arch.isWasm();
+};
+const vobj = if (native) @import("vobj.zig") else struct {};
+
 pub const TCL_EVAL_GLOBAL: c_int = 0x20000;
 
 /// The `Arg` of `v`. A list keeps its elements: `len` is the count and
 /// `bits` the address of an array of `Arg`s. Text goes out in the
 /// modified UTF-8 of Tcl, where U+0000 is the two bytes C0 80.
 pub fn argOf(it: *Interp, v: Value) Error!Arg {
+    if (native) switch (v) {
+        // A list, a byte array, or a tensor crosses as an object that
+        // holds it, and text that holds an object of a package as that
+        // object (`vobj.zig`).
+        .list, .bytes, .tensor => return .{ .kind = 4, .len = 0, .bits = @intFromPtr(vobj.objOf(it, v)) },
+        .str => |s| if (vobj.heldOf(it, s)) |o| return .{ .kind = 4, .len = 0, .bits = @intFromPtr(o) },
+        else => {},
+    };
     return switch (v) {
         .int => |i| .{ .kind = 1, .len = 0, .bits = @bitCast(i) },
         .double => |d| .{ .kind = 2, .len = 0, .bits = @bitCast(d) },
@@ -41,6 +56,10 @@ pub fn argOf(it: *Interp, v: Value) Error!Arg {
 
 /// The value of an `Arg`. Text is copied into the interp.
 pub fn valueOf(it: *Interp, a: Arg) Error!Value {
+    if (native and a.kind == 4) {
+        const o: *vobj.Obj = @ptrFromInt(@as(usize, @intCast(a.bits)));
+        return vobj.valueOf(it, o) orelse vobj.hold(it, o, vobj.text(o));
+    }
     return switch (a.kind) {
         1 => .{ .int = @bitCast(a.bits) },
         2 => .{ .double = @bitCast(a.bits) },
