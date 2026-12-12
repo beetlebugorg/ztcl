@@ -15,7 +15,7 @@ This page lists each target of ztcl. For each target it gives what `ztcl build` 
 | `x86_64-windows` | 2,691,584 bytes | tier 1 and tier 2 | yes | yes | yes |
 | `aarch64-windows` | 2,144,256 bytes | no | no | yes | yes |
 
-- **JIT**: tier 1 compiles the bytecode of a proc, and tier 2 compiles a hot loop. [The JIT](jit.md) has the details. The JIT is on by default. On a target with no JIT, `--no-jit` has no effect, and `enableJit` returns false. A binary of `ztcl build` has no machine code compiled at build time yet. See "Code compiled ahead of time" below.
+- **JIT**: tier 1 compiles the bytecode of a proc, and tier 2 compiles a hot loop. [The JIT](jit.md) has the details. The JIT is on by default. On a target with no JIT, `--no-jit` has no effect, and `enableJit` returns false. `ztcl build --aot` compiles the procs at build time on some targets: see "Code compiled ahead of time" below.
 - **`coroutine`**: on a target with no coroutines, `coroutine` gives the error `coroutine is not available on this target`.
 - **`exec` and `ztcl::pty`**: [Run programs](processes.md) and [`ztcl::pty`](modules/pty.md) list the differences of Linux, macOS, and Windows.
 - **`ztcl::watch`**: Linux has inotify, macOS has an FSEvents stream, and Windows has `ReadDirectoryChangesW`. [`ztcl::watch`](modules/watch.md#platforms) has the details.
@@ -34,8 +34,8 @@ A binary for macOS has an ad hoc code signature from `ztcl build`. A binary for 
 | Target | State | Limits |
 |---|---|---|
 | `wasm32` | `ztcl compile --wasm` compiles the procs of a script into a module. [WebAssembly](webassembly.md#compile-procs-to-webassembly) tells how. | A proc that a script makes from a computed string runs in the interpreter. Coroutines are not in the WebAssembly build. |
-| `x86_64-linux` | Planned: tier 1 code in the binary of `ztcl build --aot` (issue [#40](https://github.com/beetlebugorg/ztcl/issues/40)) | |
-| `aarch64-linux`, `aarch64-macos`, `x86_64-windows` | Planned after `x86_64-linux` | |
+| `x86_64-linux`, `aarch64-linux`, `aarch64-macos` | `ztcl build --aot` puts the tier 1 code of the procs in the code region of the runtime, so the program needs no executable memory at run time. [Compiled code](build.md#compiled-code) tells how. | The runtime is a build of `zig build -Daot-region` for the system and the CPU of the host that runs `ztcl build`. A proc that a script makes from a computed string runs in the interpreter. |
+| `x86_64-windows` | Planned | |
 | `avr` (ATmega2560), then Cortex-M and 32-bit RISC-V | Planned: `ztcl aot` for firmware (issue [#9](https://github.com/beetlebugorg/ztcl/issues/9)) | The ATmega2560 has 8 KB of RAM and no FPU, so the plan has small ints and soft floats. A board has no `exec`, files, or sockets unless the firmware gives them. |
 
 The output, the errors, and the count of compute units of compiled code are the same as in the interpreter.
