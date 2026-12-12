@@ -6070,6 +6070,13 @@ test "vwait of 9.1 takes the options of TIP 455" {
         .{ "vwait -timeout 10 ::never", "-1" },
         .{ "after 5 {set ::b 1}; after 7 {set ::c 1}; vwait -extended -all -timeout 100 ::c ::b", "variable ::b variable ::c timeleft 93" },
         .{ "after 5 {set ::d 1}; vwait -extended -variable ::d", "variable ::d" },
+        // Two variables set in one pass of the loop come in the order of
+        // their sets, not in the order of the arguments (ztcl#2380).
+        .{ "after 0 {set ::p 1}; after 0 {set ::q 1}; vwait -extended -all ::q ::p", "variable ::p variable ::q" },
+        .{ "after 0 {set ::q 2; set ::p 2}; vwait -extended -all ::p ::q", "variable ::q variable ::p" },
+        // With no -all, each variable of the pass that ends the wait, as
+        // in Tcl 9.1.
+        .{ "after 0 {set ::q 3; set ::p 3}; vwait -extended ::p ::q", "variable ::q variable ::p" },
         .{ "after idle {set ::e 1}; vwait -noidleevents -timeout 3 ::e", "-1" },
         .{ "update; set ::e", "1" },
         .{ "vwait -extended -timeout 0", "" },
