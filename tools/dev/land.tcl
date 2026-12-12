@@ -251,7 +251,9 @@ proc dev::land::attemptRuns {items o mode dir wt cache dev out} {
         linkCache $wt $cache
         dict set out base $base
         puts "land: [names $items] on main [string range $base 0 9], run $try ($mode)"
+        set t0 [clock seconds]
         lassign [stream $wt "${wrap}zig build"] code lines
+        buildTime $wt [expr {[clock seconds] - $t0}]
         if {$code == 0 && $mode eq "full"} {
             set opts [list -changed origin/main -land]
             if {$slow} {lappend opts -slow}
@@ -304,6 +306,18 @@ proc dev::land::attemptRuns {items o mode dir wt cache dev out} {
     }
     if {!$keep} {dropTree $wt}
     return $out
+}
+
+# A build of more than 5 min is a miss of the cache: the lander says
+# which cache the build used, and its size.
+proc dev::land::buildTime {wt secs} {
+    if {$secs <= 300} return
+    set cache [file join $wt .zig-cache]
+    set to [expr {[file type $cache] eq "link" ? [file readlink $cache] : $cache}]
+    set size ?
+    catch {set size [lindex [exec du -sm $cache/] 0]}
+    set env [expr {[info exists ::env(ZIG_LOCAL_CACHE_DIR)] ? $::env(ZIG_LOCAL_CACHE_DIR) : "(not set here; the slot sets it)"}]
+    puts "land: the build took $secs s: a miss of the cache? .zig-cache -> $to ($size MB), ZIG_LOCAL_CACHE_DIR $env"
 }
 
 # The issues of the commits of an item, from the original commits.
@@ -439,6 +453,23 @@ proc dev::land::mainCheck {o} {
     puts "land: check main [string range $main 0 9] (since [string range $green 0 9]) in the background: process $pid"
 }
 
+# Stops the check of main in the background, and each process under it.
+# The next check starts again from the last green commit.
+proc dev::land::stopMainCheck {} {
+    set pidf [file join [gitdir] dev-land main-check.pid]
+    if {![file exists $pidf]} return
+    set pid [string trim [dev::read $pidf]]
+    if {[alive $pid]} {
+        set all [list $pid]
+        for {set i 0} {$i < [llength $all]} {incr i} {
+            catch {lappend all {*}[exec pgrep -P [lindex $all $i]]}
+        }
+        foreach p $all {catch {exec kill -TERM $p}}
+        puts "land: a land waits: stop the check of main (process $pid)"
+    }
+    file delete $pidf
+}
+
 # The body of -main: checks origin/main against FROM.
 proc dev::land::checkMain {from o} {
     set dir [file join [gitdir] dev-land]
@@ -521,19 +552,23 @@ dev::sub land "" {
         if {[catch {dev::git fetch -q --prune origin +refs/heads/land/*:refs/remotes/origin/land/* +refs/heads/main:refs/remotes/origin/main} err]} {
             puts "land: fetch failed: $err"
         }
-        if {!$dry} {dev::land::mainCheck $o}
-        if {[file exists $redFile]} {
-            set red [string trim [dev::read $redFile]]
-            if {$red ne $said} {puts "land: main is red ($red): no land until a fix lands with ./dev land REF"; set said $red}
-            after [expr {$every * 1000}]
-            continue
-        }
         set failed [expr {[file exists $failedFile] ? [split [dev::read $failedFile] \n] : {}}]
         set refs [dev::git for-each-ref --sort=committerdate {--format=%(refname:lstrip=3) %(objectname)} refs/remotes/origin/land]
         set todo {}
         foreach {name sha} [split $refs " \n"] {
             if {$name eq "" || $sha in $failed} continue
             lappend todo $name
+        }
+        # The check of main runs only when no land waits: a land stops it,
+        # so that it never holds a build slot that a land needs.
+        if {!$dry} {
+            if {[llength $todo]} {dev::land::stopMainCheck} else {dev::land::mainCheck $o}
+        }
+        if {[file exists $redFile]} {
+            set red [string trim [dev::read $redFile]]
+            if {$red ne $said} {puts "land: main is red ($red): no land until a fix lands with ./dev land REF"; set said $red}
+            after [expr {$every * 1000}]
+            continue
         }
         if {[llength $todo] && [catch {dev::land::many $todo $o} err]} {
             puts "land: [join $todo {, }]: $err"
