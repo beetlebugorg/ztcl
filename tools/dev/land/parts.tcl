@@ -129,6 +129,9 @@ proc dev::land::cacheDir {} {
 
 # Prunes the cache when it has more than `limit` GB: it deletes the
 # oldest outputs (the folders of o/) until the cache has 2/3 of the limit.
+# Then it empties h/. A manifest of h/ can name an output of o/ that is
+# gone, and Zig fails on that hit (#2376). With no manifest, a step
+# builds again.
 proc dev::land::prune {cache limit} {
     if {[catch {exec du -sm $cache/} du] || [lindex $du 0] <= $limit * 1024} return
     set total [lindex $du 0]
@@ -142,6 +145,18 @@ proc dev::land::prune {cache limit} {
         if {![catch {exec du -sm $d} m]} {incr total -[lindex $m 0]}
         file delete -force $d
     }
+    emptyManifests $cache
+}
+
+# Empties the folder h/ of a Zig cache. A build that runs now still
+# finds the folder.
+proc dev::land::emptyManifests {cache} {
+    set h [file join $cache h]
+    if {![file isdirectory $h]} return
+    set old $h.old-[pid]
+    file rename $h $old
+    file mkdir $h
+    file delete -force $old
 }
 
 # The issues that the commits base..head name: a dict, number -> 1 when
