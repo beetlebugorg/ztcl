@@ -38,17 +38,7 @@ Each command links to its page in the command reference, with each option, the e
 [//]: # (end commands)
 
 [//]: # (commands ztcl::linux::settings)
-
-| Command | Description |
-|---|---|
-| [`ztcl::linux::settings read ?-timeout MS? NAMESPACE KEY`](https://beetlebug.org/ztcl/reference/ztcl-linux-settings/read/) | Gives the value of one setting of the desktop. |
-
 [//]: # (end commands)
 
 [//]: # (commands ztcl::linux::screenshot)
-
-| Command | Description |
-|---|---|
-| [`ztcl::linux::screenshot ?-interactive? ?-parent HANDLE? ?-timeout MS?`](https://beetlebug.org/ztcl/reference/ztcl-linux-screenshot/) | Takes a screenshot through the Screenshot portal and gives the path of the image. |
-
 [//]: # (end commands)
