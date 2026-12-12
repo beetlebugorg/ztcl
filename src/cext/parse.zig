@@ -4,12 +4,13 @@
 //!
 //! This file is a port to Zig of parts of Tcl 8.6.16: the parser of
 //! `generic/tclParse.c`, the expression parser and `ConvertTreeToTokens`
-//! of `generic/tclCompExpr.c`, the number scan of `TclParseNumber` in
-//! `generic/tclStrToD.c`, `FindElement` of `generic/tclUtil.c`, and
+//! of `generic/tclCompExpr.c`, and
 //! `Tcl_ParseArgsObjv` of `generic/tclIndexObj.c`. Tcl has a BSD-style
 //! license: `licenses/tcl-license.txt`. A C package reads the token tree
 //! directly, so the tree is the tree of Tcl 8.6: the same tokens, the
 //! same sizes, and the same `numComponents`.
+//!
+//! The number scan of `TclParseNumber` is `value.scanNumber`.
 //!
 //! `Tcl_EvalTokensStandard` gets a variable and runs a command through
 //! the variable and script functions of `host.zig`.
@@ -1085,168 +1086,6 @@ fn lexemeOf(c: u8) u8 {
     };
 }
 
-const Num = struct { ok: bool, end: usize, double: bool };
-
-/// The number scan of `TclParseNumber` with `TCL_PARSE_NO_WHITESPACE`
-/// and no sign. `end` is the end of the longest number at the start of
-/// `s`, or the stop of the scan when no number is there.
-fn scanNumber(s: []const u8) Num {
-    const State = enum { initial, zero, zero_x, hex, zero_b, binary, zero_o, octal, bad_octal, decimal, leading_point, fraction, exp_start, exp_sign, exponent, i, in, inf, infi, infin, infini, infinit, infinity, n, na, nan, nan_paren, nan_hex, nan_finish };
-    var state: State = .initial;
-    var accept: State = .initial;
-    var accept_at: usize = 0;
-    var explicit_octal = false;
-    var nan_digits: usize = 0;
-    var p: usize = 0;
-    scan: while (true) : (p += 1) {
-        const c: u8 = if (p < s.len) s[p] else 0;
-        state: switch (state) {
-            .initial => switch (c) {
-                '0' => state = .zero,
-                '1'...'9' => state = .decimal,
-                '.' => state = .leading_point,
-                'I', 'i' => state = .i,
-                'N', 'n' => state = .n,
-                else => break :scan,
-            },
-            .zero => {
-                accept = .zero;
-                accept_at = p;
-                switch (c) {
-                    'x', 'X' => state = .zero_x,
-                    'b', 'B' => state = .zero_b,
-                    'o', 'O' => {
-                        explicit_octal = true;
-                        state = .zero_o;
-                    },
-                    else => continue :state .octal,
-                }
-            },
-            .octal, .zero_o => {
-                if (state == .octal) {
-                    accept = .octal;
-                    accept_at = p;
-                }
-                switch (c) {
-                    '0'...'7' => state = .octal,
-                    else => continue :state .bad_octal,
-                }
-            },
-            .bad_octal => {
-                if (explicit_octal) break :scan;
-                switch (c) {
-                    '0'...'9' => state = .bad_octal,
-                    '.' => state = .fraction,
-                    'E', 'e' => state = .exp_start,
-                    else => break :scan,
-                }
-            },
-            .hex, .zero_x => {
-                if (state == .hex) {
-                    accept = .hex;
-                    accept_at = p;
-                }
-                if (std.ascii.isHex(c)) state = .hex else break :scan;
-            },
-            .binary, .zero_b => {
-                if (state == .binary) {
-                    accept = .binary;
-                    accept_at = p;
-                }
-                if (c == '0' or c == '1') state = .binary else break :scan;
-            },
-            .decimal => {
-                accept = .decimal;
-                accept_at = p;
-                switch (c) {
-                    '0'...'9' => {},
-                    '.' => state = .fraction,
-                    'E', 'e' => state = .exp_start,
-                    else => break :scan,
-                }
-            },
-            .fraction => {
-                accept = .fraction;
-                accept_at = p;
-                switch (c) {
-                    'E', 'e' => state = .exp_start,
-                    '0'...'9' => {},
-                    else => break :scan,
-                }
-            },
-            .leading_point => if (std.ascii.isDigit(c)) {
-                state = .fraction;
-            } else break :scan,
-            .exp_start => switch (c) {
-                '+', '-' => state = .exp_sign,
-                else => continue :state .exp_sign,
-            },
-            .exp_sign => if (std.ascii.isDigit(c)) {
-                state = .exponent;
-            } else break :scan,
-            .exponent => {
-                accept = .exponent;
-                accept_at = p;
-                if (!std.ascii.isDigit(c)) break :scan;
-            },
-            .i => if (c == 'n' or c == 'N') {
-                state = .in;
-            } else break :scan,
-            .in => if (c == 'f' or c == 'F') {
-                state = .inf;
-            } else break :scan,
-            .inf => {
-                accept = .inf;
-                accept_at = p;
-                if (c == 'i' or c == 'I') state = .infi else break :scan;
-            },
-            .infi => if (c == 'n' or c == 'N') {
-                state = .infin;
-            } else break :scan,
-            .infin => if (c == 'i' or c == 'I') {
-                state = .infini;
-            } else break :scan,
-            .infini => if (c == 't' or c == 'T') {
-                state = .infinit;
-            } else break :scan,
-            .infinit => if (c == 'y' or c == 'Y') {
-                state = .infinity;
-            } else break :scan,
-            .n => if (c == 'a' or c == 'A') {
-                state = .na;
-            } else break :scan,
-            .na => if (c == 'n' or c == 'N') {
-                state = .nan;
-            } else break :scan,
-            .nan => {
-                accept = .nan;
-                accept_at = p;
-                if (c == '(') state = .nan_paren else break :scan;
-            },
-            .nan_hex, .nan_paren => {
-                if (state == .nan_hex and c == ')') {
-                    state = .nan_finish;
-                } else if (isSpace(c)) {} else if (nan_digits < 13 and std.ascii.isHex(c)) {
-                    nan_digits += 1;
-                    state = .nan_hex;
-                } else break :scan;
-            },
-            .nan_finish, .infinity => {
-                accept = state;
-                accept_at = p;
-                break :scan;
-            },
-        }
-        if (p >= s.len) break;
-    }
-    if (accept == .initial) return .{ .ok = false, .end = p, .double = false };
-    const double = switch (accept) {
-        .fraction, .exponent, .inf, .infinity, .nan, .nan_finish => true,
-        else => false,
-    };
-    return .{ .ok = true, .end = accept_at, .double = double };
-}
-
 /// `ParseLexeme`: the lexeme at the start of `s` and its byte count.
 fn parseLexeme(s: []const u8, lexeme: *u8) usize {
     if (s.len == 0) {
@@ -1285,7 +1124,7 @@ fn parseLexeme(s: []const u8, lexeme: *u8) usize {
         },
         else => {},
     }
-    const num = scanNumber(s);
+    const num = value.scanNumber(s, .{});
     if (num.ok) {
         var is_number = num.end < s.len and !isBareword(s[num.end]);
         if (!is_number and num.double) {
@@ -1413,7 +1252,7 @@ fn parseExpr(ip: ?*Interp, start0: [*]const u8, n0: usize, nodes: *Nodes, p: *Pa
                             ecode = .{ "BAREWORD", null };
                             post.print("should be \"${s}{s}\" or \"{{{s}{s}}}\" or \"{s}{s}(...)\" or ...", .{ w[0], w[1], w[0], w[1], w[0], w[1] });
                             if (start[0] == '0') {
-                                const num = scanNumber(word);
+                                const num = value.scanNumber(word, .{});
                                 const stop: u8 = if (num.end < n) start[num.end] else 0;
                                 if (std.ascii.isDigit(stop) or num.end == 1) {
                                     const c1: u8 = if (n > 1) start[1] else 0;

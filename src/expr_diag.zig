@@ -25,6 +25,7 @@
 
 const std = @import("std");
 const interp = @import("interp.zig");
+const value = @import("value.zig");
 const Interp = interp.Interp;
 
 /// Tcl shows at most this many bytes of each part of the expression.
@@ -123,58 +124,11 @@ fn bare(c: u8) bool {
     return std.ascii.isAlphanumeric(c) or c == '_';
 }
 
-/// The length of the number at the start of `s`, or 0. It accepts the
-/// forms of Tcl 8.6: decimal and octal integers, 0x, 0o, 0b, decimal
-/// fractions with an exponent, Inf, Infinity, and NaN.
+/// The length of the number at the start of `s`, or 0: the scan of
+/// `TclParseNumber` for the forms of Tcl 8.6 (`value.scanNumber`).
 fn numberLen(s: []const u8) usize {
-    const lower = struct {
-        fn starts(t: []const u8, w: []const u8) bool {
-            return t.len >= w.len and std.ascii.eqlIgnoreCase(t[0..w.len], w);
-        }
-    };
-    if (lower.starts(s, "infinity")) return 8;
-    if (lower.starts(s, "inf")) return 3;
-    if (lower.starts(s, "nan")) return 3;
-    if (s.len == 0) return 0;
-    if (s[0] == '0' and s.len > 1) {
-        const radix: ?u8 = switch (s[1]) {
-            'x', 'X' => 16,
-            'o', 'O' => 8,
-            'b', 'B' => 2,
-            else => null,
-        };
-        if (radix) |r| {
-            var i: usize = 2;
-            while (i < s.len and (std.fmt.charToDigit(s[i], r) catch null) != null) i += 1;
-            return if (i > 2) i else 1;
-        }
-    }
-    var i: usize = 0;
-    while (i < s.len and std.ascii.isDigit(s[i])) i += 1;
-    var digits = i;
-    if (i < s.len and s[i] == '.') {
-        var j = i + 1;
-        while (j < s.len and std.ascii.isDigit(s[j])) j += 1;
-        digits += j - i - 1;
-        if (digits == 0) return 0;
-        i = j;
-    }
-    if (digits == 0) return 0;
-    if (i < s.len and (s[i] == 'e' or s[i] == 'E')) {
-        var j = i + 1;
-        if (j < s.len and (s[j] == '+' or s[j] == '-')) j += 1;
-        if (j < s.len and std.ascii.isDigit(s[j])) {
-            while (j < s.len and std.ascii.isDigit(s[j])) j += 1;
-            i = j;
-        }
-    }
-    // An integer with a leading 0 is octal in Tcl 8.6.
-    if (s[0] == '0' and i > 1 and std.mem.indexOfAny(u8, s[0..i], ".eE") == null) {
-        var k: usize = 1;
-        while (k < i and s[k] < '8') k += 1;
-        return k;
-    }
-    return i;
+    const n = value.scanNumber(s, .{});
+    return if (n.ok) n.end else 0;
 }
 
 fn utf8Len(c: u8) usize {
@@ -213,7 +167,7 @@ fn lexeme(s: []const u8) struct { Lex, usize } {
         'i' => if (two and s[1] == 'n' and after_word) return .{ .in_list, 2 },
         // The string order operators of Tcl 9.1. `value.octal_zero` is
         // false while an interpreter that follows 9.1 runs.
-        'l', 'g' => if (two and after_word and !@import("value.zig").octal_zero) {
+        'l', 'g' => if (two and after_word and !value.octal_zero) {
             if (s[1] == 't') return .{ if (s[0] == 'l') .less else .greater, 2 };
             if (s[1] == 'e') return .{ if (s[0] == 'l') .leq else .geq, 2 };
         },

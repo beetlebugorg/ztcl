@@ -771,44 +771,13 @@ fn classOk(class: []const u8, c: u21) bool {
     return c < 128 and std.ascii.isHex(@intCast(c));
 }
 
-/// The length of the longest start of `s` that is a number of the
-/// kind. The kind is "int" or "double".
+/// The index of `string is -failindex` for a text that is not a number
+/// of the class: the end of the longest number at its start, as
+/// `TclParseNumber` in `StringIsCmd` of Tcl 8.6 (generic/tclCmdMZ.c),
+/// or 0 when no number is there.
 fn numberPrefix(s: []const u8, double: bool) usize {
-    var i: usize = 0;
-    while (i < s.len and std.ascii.isWhitespace(s[i])) i += 1;
-    if (i < s.len and (s[i] == '+' or s[i] == '-')) i += 1;
-    const start = i;
-    if (i + 1 < s.len and s[i] == '0' and (s[i + 1] | 32 == 'x' or s[i + 1] | 32 == 'b' or s[i + 1] | 32 == 'o')) {
-        const kind = s[i + 1] | 32;
-        var j = i + 2;
-        while (j < s.len) : (j += 1) {
-            const c = s[j];
-            const ok = switch (kind) {
-                'x' => std.ascii.isHex(c),
-                'b' => c == '0' or c == '1',
-                else => c >= '0' and c <= '7',
-            };
-            if (!ok) break;
-        }
-        if (j > i + 2) return j;
-        return i + 1;
-    }
-    while (i < s.len and std.ascii.isDigit(s[i])) i += 1;
-    if (!double) return if (i > start) i else 0;
-    if (i < s.len and s[i] == '.') {
-        i += 1;
-        while (i < s.len and std.ascii.isDigit(s[i])) i += 1;
-    }
-    if (i == start or (i == start + 1 and s[start] == '.')) return 0;
-    if (i < s.len and (s[i] == 'e' or s[i] == 'E')) {
-        var j = i + 1;
-        if (j < s.len and (s[j] == '+' or s[j] == '-')) j += 1;
-        if (j < s.len and std.ascii.isDigit(s[j])) {
-            while (j < s.len and std.ascii.isDigit(s[j])) j += 1;
-            i = j;
-        }
-    }
-    return i;
+    const n = value.scanNumber(s, .{ .prefix = true, .int_only = !double });
+    return if (n.ok) n.end else 0;
 }
 
 fn stringIs(it: *Interp, args: []const Value) Error!Value {
