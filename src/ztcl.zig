@@ -137,6 +137,7 @@ pub const project = @import("cli/project.zig");
 pub const initcmd = @import("cli/initcmd.zig");
 pub const runcmd = @import("cli/runcmd.zig");
 pub const extensions = @import("cli/extbuild.zig");
+pub const native_ext = @import("native_ext.zig");
 pub const testcmd = @import("cli/testcmd.zig");
 pub const benchcmd = @import("cli/benchcmd.zig");
 pub const topcmd = @import("cli/topcmd.zig");
@@ -351,6 +352,7 @@ test {
     _ = @import("audio/mic.zig");
     _ = device_fake;
     _ = buildnative;
+    _ = native_ext;
     _ = release;
     _ = runtimecmd;
     _ = sdkcmd;

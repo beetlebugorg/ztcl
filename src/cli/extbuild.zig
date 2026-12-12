@@ -54,7 +54,7 @@ pub const Ext = struct {
     path: []const u8,
     /// `rust` or `go`.
     lang: []const u8 = "rust",
-    /// `wasm`, or `native` (not yet).
+    /// `wasm`, or `native`: Rust linked into the program.
     mode: []const u8 = "wasm",
     /// The namespace of its commands: `::` for the global one.
     ns: []const u8 = "::rust",
@@ -62,6 +62,18 @@ pub const Ext = struct {
     names: []const []const u8 = &.{},
     /// No check of its commands.
     helper: bool = false,
+    /// The project has `native` in `allow`.
+    native_ok: bool = false,
+};
+
+/// The options of `buildWith`.
+pub const Opts = struct {
+    /// The target of the program, such as `x86_64-linux`.
+    target: []const u8 = @tagName(builtin.cpu.arch) ++ "-" ++ @tagName(builtin.os.tag),
+    /// The file `libztcl-runtime.a` of the target, for the mode native.
+    runtime_lib: ?[]const u8 = null,
+    /// A build of `ztcl run`, which does not link a program.
+    run: bool = false,
 };
 
 /// One finding of the build.
@@ -89,6 +101,12 @@ fn eql(a: []const u8, b: []const u8) bool {
 
 /// The extensions of the project in the current folder.
 pub fn plan(io: Io, a: Allocator, dir: Io.Dir, proj: project.Project) ![]Ext {
+    const exts = try planOf(io, a, dir, proj);
+    for (exts) |*e| e.native_ok = has(proj.allow, "native");
+    return exts;
+}
+
+fn planOf(io: Io, a: Allocator, dir: Io.Dir, proj: project.Project) ![]Ext {
     var out: std.ArrayList(Ext) = .empty;
     if (proj.extensions) |list| {
         for (list) |d| {
@@ -154,6 +172,9 @@ fn isFile(io: Io, dir: Io.Dir, path: []const u8) bool {
 
 /// What `build` gives: the entries for the program and the findings.
 pub const Built = struct {
+    /// The program that `ztcl build` links for the mode native, with
+    /// the runtime and the crates: the runtime of the program.
+    runtime: ?[]const u8 = null,
     entries: []const wb.Entry = &.{},
     diags: []const Diag = &.{},
     failed: bool = false,
@@ -270,7 +291,24 @@ fn check(io: Io, a: Allocator, dir: Io.Dir, e: Ext, srcs: []const Source, diags:
     const ns_call = if (eql(e.ns, "::")) "" else std.mem.trimStart(u8, e.ns, ":");
     const call = try std.fmt.allocPrint(a, "{s}{s}{s} World", .{ ns_call, if (ns_call.len > 0) "::" else "", example });
     var ok = true;
-    if (std.mem.indexOf(u8, toml, "cdylib") == null) {
+    if (eql(e.mode, "native")) {
+        // The crate is a dependency of the program: a library, of the
+        // type rlib (`lib`, the default of a crate with src/lib.rs).
+        const lib_rs = try std.fs.path.join(a, &.{ e.path, "src", "lib.rs" });
+        const typed = std.mem.indexOf(u8, toml, "crate-type") != null;
+        const rlib = std.mem.indexOf(u8, toml, "\"rlib\"") != null or std.mem.indexOf(u8, toml, "\"lib\"") != null;
+        if (if (typed) !rlib else !isFile(io, dir, lib_rs)) {
+            try diags.append(a, .{
+                .code = "no-rlib",
+                .file = toml_path,
+                .message = "the mode native links the crate into the program: it needs a library of the type rlib",
+                .hint = "add rlib to the types of the crate, and keep the commands in src/lib.rs",
+                .fix = "[lib]\ncrate-type = [\"cdylib\", \"rlib\"]",
+                .call = call,
+            });
+            ok = false;
+        }
+    } else if (std.mem.indexOf(u8, toml, "cdylib") == null) {
         const main_rs = try std.fs.path.join(a, &.{ e.path, "src", "main.rs" });
         const is_bin = isFile(io, dir, main_rs);
         try diags.append(a, .{
@@ -771,14 +809,20 @@ const loader_head = "# Made by ztcl build: the extensions of the project (ztcl#2
 /// `file` it has no folder.
 pub fn loader(a: Allocator, exts: []const Ext, names: []const []const u8) ![]const u8 {
     var s: std.ArrayList(u8) = .empty;
-    try s.appendSlice(a, loader_head);
+    var wasm = false;
+    for (exts) |e| wasm = wasm or !eql(e.mode, "native");
+    try s.appendSlice(a, if (wasm) loader_head else loader_head[0 .. std.mem.indexOfScalar(u8, loader_head, '\n').? + 1]);
+    var k: u32 = 0;
     for (exts, names) |e, n| {
-        try s.print(a, "namespace eval {s} {{\n    ::ztcl_ext_load {s}\n", .{ e.ns, std.fs.path.basename(n) });
-        var k: usize = 0;
-        while (k + 1 < e.names.len) : (k += 2) try s.print(a, "    rename {s} {s}\n", .{ e.names[k], e.names[k + 1] });
+        if (eql(e.mode, "native")) {
+            try s.print(a, "namespace eval {s} {{\n    ::ztcl::native::init rust {d}\n", .{ e.ns, k });
+            k += 1;
+        } else try s.print(a, "namespace eval {s} {{\n    ::ztcl_ext_load {s}\n", .{ e.ns, std.fs.path.basename(n) });
+        var j: usize = 0;
+        while (j + 1 < e.names.len) : (j += 2) try s.print(a, "    rename {s} {s}\n", .{ e.names[j], e.names[j + 1] });
         try s.appendSlice(a, "}\n");
     }
-    try s.appendSlice(a, "rename ::ztcl_ext_load {}\n");
+    if (wasm) try s.appendSlice(a, "rename ::ztcl_ext_load {}\n");
     return s.items;
 }
 
@@ -835,25 +879,31 @@ fn probe(a: Allocator, e: Ext, bytes: []const u8, diags: *std.ArrayList(Diag)) !
 /// cache in `build/ext/cache`, with no run of cargo or go. `env` is the
 /// environment of cargo and go.
 pub fn build(io: Io, a: Allocator, dir: Io.Dir, exts: []const Ext, env: *const std.process.Environ.Map, out: *Io.Writer) !Built {
+    return buildWith(io, a, dir, exts, env, .{}, out);
+}
+
+/// `build` with the target and the runtime library of the mode native.
+pub fn buildWith(io: Io, a: Allocator, dir: Io.Dir, exts: []const Ext, env: *const std.process.Environ.Map, opts: Opts, out: *Io.Writer) !Built {
     var diags: std.ArrayList(Diag) = .empty;
     var entries: std.ArrayList(wb.Entry) = .empty;
     var names: std.ArrayList([]const u8) = .empty;
+    var natives: std.ArrayList(Ext) = .empty;
     var failed = false;
     for (exts, 0..) |e, i| {
-        if (eql(e.mode, "native")) {
-            try diags.append(a, .{
-                .code = "not-yet",
-                .file = e.path,
-                .message = "this version of ztcl builds only extensions of the mode wasm",
-                .hint = "the mode native comes in a later version (ztcl#2379)",
-            });
+        const go = eql(e.lang, "go");
+        const native = eql(e.mode, "native");
+        if (native and !try nativeAllowed(a, e, opts, &diags)) {
             failed = true;
             continue;
         }
-        const go = eql(e.lang, "go");
         const srcs = if (go) try goSources(io, a, dir, e.path) else try sources(io, a, dir, e.path);
         if (!(if (go) try goCheck(io, a, dir, e, srcs, &diags) else try check(io, a, dir, e, srcs, &diags))) {
             failed = true;
+            continue;
+        }
+        if (native) {
+            try natives.append(a, e);
+            try names.append(a, "");
             continue;
         }
         var key = try cacheKey(io, a, dir, e, srcs);
@@ -879,10 +929,201 @@ pub fn build(io: Io, a: Allocator, dir: Io.Dir, exts: []const Ext, env: *const s
         try names.append(a, name);
         try entries.append(a, .{ .kind = .file, .name = name, .data = bytes });
     }
+    var runtime: ?[]const u8 = null;
+    if (!failed and natives.items.len > 0) {
+        runtime = try link(io, a, dir, natives.items, opts, env, &diags, out);
+        if (runtime == null) failed = true;
+    }
     if (!failed and names.items.len > 0) {
         try entries.insert(a, 0, .{ .kind = .script, .name = loader_name, .data = try loader(a, exts, names.items) });
     }
-    return .{ .entries = entries.items, .diags = diags.items, .failed = failed };
+    return .{ .entries = entries.items, .diags = diags.items, .failed = failed, .runtime = runtime };
+}
+
+/// The Rust target of a target of `ztcl build`: musl on Linux, for a
+/// static program, as the runtimes of ztcl.
+pub fn rustTriple(target: []const u8) ?[]const u8 {
+    const map = [_][2][]const u8{
+        .{ "x86_64-linux", "x86_64-unknown-linux-musl" },
+        .{ "aarch64-linux", "aarch64-unknown-linux-musl" },
+        .{ "x86_64-macos", "x86_64-apple-darwin" },
+        .{ "aarch64-macos", "aarch64-apple-darwin" },
+    };
+    for (map) |m| if (eql(m[0], target)) return m[1];
+    return null;
+}
+
+/// The checks of an entry of the mode native before its sources.
+fn nativeAllowed(a: Allocator, e: Ext, opts: Opts, diags: *std.ArrayList(Diag)) !bool {
+    if (eql(e.lang, "go")) {
+        try diags.append(a, .{ .code = "not-yet", .file = e.path, .message = "this version of ztcl builds Go only in the mode wasm", .hint = "the mode native of Go comes in a later version (ztcl#2379)", .fix = try std.fmt.allocPrint(a, "extensions {{{{path {s} mode wasm}}}}", .{e.path}) });
+        return false;
+    }
+    if (!e.native_ok) {
+        try diags.append(a, .{
+            .code = "native-not-allowed",
+            .file = "ztcl.project",
+            .message = "an extension of the mode native runs as code of the program, with no sandbox: the project must allow it",
+            .hint = "add native to allow in ztcl.project, or use the mode wasm",
+            .fix = "allow {native}",
+        });
+        return false;
+    }
+    if (opts.run) {
+        try diags.append(a, .{ .code = "native-run", .file = e.path, .message = "ztcl run does not link a program for the mode native", .hint = "build the program with ztcl build, then run build/NAME" });
+        return false;
+    }
+    if (rustTriple(opts.target) == null) {
+        try diags.append(a, .{ .code = "native-target", .file = e.path, .message = try std.fmt.allocPrint(a, "the mode native has no runtime for the target {s}", .{opts.target}), .hint = "build for x86_64-linux, aarch64-linux, x86_64-macos, or aarch64-macos, or use the mode wasm" });
+        return false;
+    }
+    if (opts.runtime_lib == null) {
+        try diags.append(a, .{
+            .code = "no-runtime-lib",
+            .file = e.path,
+            .message = try std.fmt.allocPrint(a, "no libztcl-runtime.a of the target {s}", .{opts.target}),
+            .hint = "set ZTCL_RUNTIME_LIB to the file, or make it in a checkout of ztcl with `zig build runtime-lib -Dapp-target=TARGET`",
+        });
+        return false;
+    }
+    return true;
+}
+
+/// The name of the package of a crate: `name` of its `[package]`.
+fn packageName(toml: []const u8) ?[]const u8 {
+    const at = std.mem.indexOf(u8, toml, "[package]") orelse return null;
+    var lines = std.mem.splitScalar(u8, toml[at + "[package]".len ..], '\n');
+    while (lines.next()) |l0| {
+        const l = std.mem.trim(u8, l0, " \t\r");
+        if (l.len > 0 and l[0] == '[') return null;
+        if (!std.mem.startsWith(u8, l, "name")) continue;
+        const rest = std.mem.trimStart(u8, l["name".len..], " \t");
+        if (rest.len == 0 or rest[0] != '=') continue;
+        const v = std.mem.trim(u8, rest[1..], " \t\"'");
+        return if (v.len > 0) v else null;
+    }
+    return null;
+}
+
+/// The folder of the crate that links the program of the mode native.
+pub const native_dir = "build/ext/native";
+
+/// The crate of the program of the mode native: a bin crate with no
+/// `main` of its own, as `main` is the one of `libztcl-runtime.a`. It
+/// depends on each crate of `natives`, as `ext0`, `ext1`, ..., and has
+/// the table `ztcl_native_langs` of `src/native_ext.zig`. Gives the
+/// text of `Cargo.toml`, `build.rs`, and `src/main.rs`.
+pub fn wrapper(a: Allocator, natives: []const Ext, packages: []const []const u8, lib_dir: []const u8) ![3][]const u8 {
+    var toml: std.ArrayList(u8) = .empty;
+    try toml.appendSlice(a, "# Made by ztcl build: the program of the mode native (ztcl#2379).\n[package]\nname = \"ztcl-native\"\nversion = \"0.0.0\"\nedition = \"2021\"\npublish = false\n\n[workspace]\n\n[dependencies]\n");
+    for (natives, packages, 0..) |e, p, k| {
+        const rel = if (eql(e.path, ".")) "../../.." else try std.fmt.allocPrint(a, "../../../{s}", .{e.path});
+        try toml.print(a, "ext{d} = {{ package = \"{s}\", path = \"{s}\" }}\n", .{ k, p, rel });
+    }
+    try toml.appendSlice(a, "\n[profile.release]\nopt-level = \"s\"\n");
+    var lib_esc: std.ArrayList(u8) = .empty;
+    for (lib_dir) |c| {
+        if (c == '\\' or c == '"') try lib_esc.append(a, '\\');
+        try lib_esc.append(a, c);
+    }
+    const build_rs = try std.fmt.allocPrint(a, "// Made by ztcl build (ztcl#2379).\nfn main() {{\n    println!(\"cargo:rustc-link-search=native={s}\");\n    println!(\"cargo:rustc-link-lib=static=ztcl-runtime\");\n}}\n", .{lib_esc.items});
+    var main: std.ArrayList(u8) = .empty;
+    try main.appendSlice(a,
+        \\// Made by ztcl build: the table of the extensions of the mode native
+        \\// (ztcl#2379, src/native_ext.zig). `main` is in libztcl-runtime.a.
+        \\#![no_main]
+        \\use std::ffi::c_void;
+        \\
+        \\#[repr(C)]
+        \\pub struct Lang {
+        \\    name: *const u8,
+        \\    init: extern "C" fn(*mut c_void, u32) -> i32,
+        \\    dispatch: unsafe extern "C" fn(*mut c_void, u32, u32, *const c_void, *mut c_void) -> i32,
+        \\}
+        \\unsafe impl Sync for Lang {}
+        \\
+        \\extern "C" {
+        \\    fn ztcl_native_rust_dispatch(ip: *mut c_void, id: u32, argc: u32, argv: *const c_void, out: *mut c_void) -> i32;
+        \\}
+        \\
+        \\extern "C" fn init(ip: *mut c_void, index: u32) -> i32 {
+        \\    match index {
+        \\
+    );
+    for (0..natives.len) |k| try main.print(a, "        {d} => ext{d}::__ztcl_native_init(ip),\n", .{ k, k });
+    try main.appendSlice(a,
+        \\        _ => 1,
+        \\    }
+        \\}
+        \\
+        \\#[no_mangle]
+        \\pub static ztcl_native_langs: [Lang; 1] = [Lang { name: b"rust\0".as_ptr(), init, dispatch: ztcl_native_rust_dispatch }];
+        \\#[no_mangle]
+        \\pub static ztcl_native_nlangs: u32 = 1;
+        \\
+    );
+    return .{ toml.items, build_rs, main.items };
+}
+
+/// Links the program of the mode native with cargo: the runtime, and
+/// the crates of `natives`. Gives the path of the program, or null
+/// after a finding.
+fn link(io: Io, a: Allocator, dir: Io.Dir, natives: []const Ext, opts: Opts, env: *const std.process.Environ.Map, diags: *std.ArrayList(Diag), out: *Io.Writer) !?[]const u8 {
+    const triple = rustTriple(opts.target).?;
+    var packages: std.ArrayList([]const u8) = .empty;
+    for (natives) |e| {
+        const toml_path = try std.fs.path.join(a, &.{ e.path, "Cargo.toml" });
+        const toml = dir.readFileAlloc(io, toml_path, a, .limited(1 << 20)) catch "";
+        try packages.append(a, packageName(toml) orelse {
+            try diags.append(a, .{ .code = "no-crate", .file = toml_path, .message = "Cargo.toml has no name in [package]", .fix = "[package]\nname = \"hello\"" });
+            return null;
+        });
+    }
+    if (comptime builtin.cpu.arch.isWasm()) {
+        try diags.append(a, .{ .code = "no-cargo", .file = natives[0].path, .message = "a build in WebAssembly cannot run cargo" });
+        return null;
+    }
+    const lib = opts.runtime_lib.?;
+    const lib_abs = Io.Dir.cwd().realPathFileAlloc(io, lib, a) catch {
+        try diags.append(a, .{ .code = "no-runtime-lib", .file = lib, .message = "the file libztcl-runtime.a is not there", .hint = "set ZTCL_RUNTIME_LIB to the file of the target" });
+        return null;
+    };
+    const files = try wrapper(a, natives, packages.items, std.fs.path.dirname(lib_abs) orelse ".");
+    try dir.createDirPath(io, native_dir ++ "/src");
+    try dir.writeFile(io, .{ .sub_path = native_dir ++ "/Cargo.toml", .data = files[0] });
+    try dir.writeFile(io, .{ .sub_path = native_dir ++ "/build.rs", .data = files[1] });
+    try dir.writeFile(io, .{ .sub_path = native_dir ++ "/src/main.rs", .data = files[2] });
+    try out.print("ztcl: cargo build of the program of the mode native for {s}\n", .{triple});
+    try out.flush();
+    const r = std.process.run(a, io, .{
+        .argv = &.{ "cargo", "build", "--release", "--target", triple, "--manifest-path", native_dir ++ "/Cargo.toml", "--target-dir", native_dir ++ "/target", "--message-format=json-render-diagnostics" },
+        .cwd = .{ .dir = dir },
+        .environ_map = env,
+        .stdout_limit = .limited(64 << 20),
+        .stderr_limit = .limited(16 << 20),
+    }) catch |err| {
+        try diags.append(a, .{
+            .code = "no-cargo",
+            .file = natives[0].path,
+            .message = try std.fmt.allocPrint(a, "cannot run cargo: {s}", .{@errorName(err)}),
+            .hint = try std.fmt.allocPrint(a, "install Rust (https://rustup.rs), then run: rustup target add {s}", .{triple}),
+        });
+        return null;
+    };
+    if (!r.term.success()) {
+        for (natives) |e| if (try signatureDiag(a, e, r.stderr)) |d| {
+            try diags.append(a, d);
+            return null;
+        };
+        if (std.mem.indexOf(u8, r.stderr, triple) != null and std.mem.indexOf(u8, r.stderr, "may not be installed") != null) {
+            try diags.append(a, .{ .code = "no-target", .file = natives[0].path, .message = try std.fmt.allocPrint(a, "Rust has no standard library of {s}", .{triple}), .hint = "add the target to Rust", .fix = try std.fmt.allocPrint(a, "rustup target add {s}", .{triple}) });
+        } else {
+            const t = if (r.stderr.len > 4000) r.stderr[r.stderr.len - 4000 ..] else r.stderr;
+            try diags.append(a, .{ .code = "compile", .file = natives[0].path, .message = try std.fmt.allocPrint(a, "cargo failed:\n{s}", .{t}) });
+        }
+        return null;
+    }
+    return try std.fmt.allocPrint(a, native_dir ++ "/target/{s}/release/ztcl-native", .{triple});
 }
 
 /// Writes the findings: as text, or with `json` one line of JSON each.
@@ -1028,9 +1269,21 @@ test "extensions: the plan, the loader, and the report" {
     const b = try build(io, a, tmp.dir, given[0..1], &env, &w.writer);
     try testing.expect(b.failed);
     try testing.expectEqualStrings("no-sdk", b.diags[0].code);
-    // The mode native is for a later version.
-    const n = try build(io, a, tmp.dir, &.{.{ .path = "alpha", .mode = "native" }}, &env, &w.writer);
-    try testing.expectEqualStrings("not-yet", n.diags[0].code);
+    // The mode native: the findings before cargo, in their order.
+    const nat: Ext = .{ .path = "alpha", .mode = "native" };
+    const cases = [_]struct { e: Ext, opts: Opts, code: []const u8 }{
+        .{ .e = nat, .opts = .{}, .code = "native-not-allowed" },
+        .{ .e = .{ .path = "g", .lang = "go", .mode = "native", .native_ok = true }, .opts = .{}, .code = "not-yet" },
+        .{ .e = .{ .path = "alpha", .mode = "native", .native_ok = true }, .opts = .{ .run = true }, .code = "native-run" },
+        .{ .e = .{ .path = "alpha", .mode = "native", .native_ok = true }, .opts = .{ .target = "x86_64-windows" }, .code = "native-target" },
+        .{ .e = .{ .path = "alpha", .mode = "native", .native_ok = true }, .opts = .{ .target = "x86_64-linux" }, .code = "no-runtime-lib" },
+    };
+    for (cases) |c| {
+        const n = try buildWith(io, a, tmp.dir, &.{c.e}, &env, c.opts, &w.writer);
+        try testing.expect(n.failed);
+        try testing.expectEqualStrings(c.code, n.diags[0].code);
+    }
+    w.clearRetainingCapacity();
     try report(a, &.{.{ .code = "no-sdk", .file = "./r/Cargo.toml", .line = 3, .message = "m", .fix = "f\ng" }}, true, &w.writer);
     try report(a, &.{.{ .code = "no-sdk", .file = "r/Cargo.toml", .message = "m", .hint = "h", .fix = "f\ng", .call = "c" }}, false, &w.writer);
     try testing.expectEqualStrings(
@@ -1044,6 +1297,58 @@ test "extensions: the plan, the loader, and the report" {
         \\  docs: https://beetlebug.org/ztcl/project-commands/#no-sdk  example: examples/extensions/
         \\
     , w.written());
+}
+
+test "the program of the mode native" {
+    var arena: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer arena.deinit();
+    const a = arena.allocator();
+    try testing.expectEqualStrings("hello-x", packageName("[package]\nversion = \"1\"\nname = \"hello-x\"\n").?);
+    try testing.expect(packageName("[lib]\nname = \"x\"\n") == null);
+    try testing.expectEqualStrings("x86_64-unknown-linux-musl", rustTriple("x86_64-linux").?);
+    try testing.expect(rustTriple("wasm32-wasi") == null);
+    const exts = [_]Ext{
+        .{ .path = "web" },
+        .{ .path = "fast", .mode = "native", .names = &.{ "greet", "hi" } },
+        .{ .path = ".", .mode = "native", .ns = "::" },
+    };
+    try testing.expectEqualStrings(
+        \\namespace eval ::rust {
+        \\    ::ztcl_ext_load 0-web.wasm
+        \\}
+        \\namespace eval ::rust {
+        \\    ::ztcl::native::init rust 0
+        \\    rename greet hi
+        \\}
+        \\namespace eval :: {
+        \\    ::ztcl::native::init rust 1
+        \\}
+        \\rename ::ztcl_ext_load {}
+        \\
+    , (try loader(a, &exts, &.{ "ext/0-web.wasm", "", "" }))[loader_head.len..]);
+    // With no module of wasm, the loader has no helper.
+    try testing.expectEqualStrings(
+        \\# Made by ztcl build: the extensions of the project (ztcl#2379).
+        \\namespace eval :: {
+        \\    ::ztcl::native::init rust 0
+        \\}
+        \\
+    , try loader(a, exts[2..], &.{""}));
+    const f = try wrapper(a, exts[1..], &.{ "fast", "top" }, "/opt/ztcl \"lib\"");
+    try testing.expect(std.mem.indexOf(u8, f[0], "ext0 = { package = \"fast\", path = \"../../../fast\" }\next1 = { package = \"top\", path = \"../../..\" }\n") != null);
+    try testing.expect(std.mem.indexOf(u8, f[0], "\n[workspace]\n") != null);
+    try testing.expect(std.mem.indexOf(u8, f[1], "native=/opt/ztcl \\\"lib\\\"\"") != null);
+    try testing.expect(std.mem.indexOf(u8, f[2], "        0 => ext0::__ztcl_native_init(ip),\n        1 => ext1::__ztcl_native_init(ip),\n        _ => 1,") != null);
+    // A crate of the mode native is a library of the type rlib.
+    const nat: Ext = .{ .path = "rust", .mode = "native", .native_ok = true };
+    const lib_rs: [2][]const u8 = .{ "rust/src/lib.rs", "pub fn greet(args: &[&str]) -> String { String::new() }\nztcl::commands!(greet);\n" };
+    var d = try checkOf(a, nat, &.{ .{ "rust/Cargo.toml", good_toml }, lib_rs });
+    try testing.expectEqualStrings("no-rlib", d[0].code);
+    try testing.expectEqualStrings("[lib]\ncrate-type = [\"cdylib\", \"rlib\"]", d[0].fix);
+    d = try checkOf(a, nat, &.{ .{ "rust/Cargo.toml", "[package]\nname = \"h\"\n[dependencies]\n" ++ dep_line ++ "\n" }, lib_rs });
+    try testing.expectEqual(@as(usize, 0), d.len);
+    d = try checkOf(a, nat, &.{ .{ "rust/Cargo.toml", "[package]\nname = \"h\"\n[lib]\ncrate-type = [\"cdylib\", \"rlib\"]\n[dependencies]\n" ++ dep_line ++ "\n" }, lib_rs });
+    try testing.expectEqual(@as(usize, 0), d.len);
 }
 
 /// The findings of `goCheck` for a package in `go/` of a temp folder.

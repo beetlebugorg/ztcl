@@ -225,7 +225,7 @@ const Reader = struct {
     /// grant of ztk (`host_grants`).
     fn capabilities(r: *Reader, text: []const u8) Fail![]const []const u8 {
         const names = try r.list("allow", text);
-        for (names) |n| if (std.meta.stringToEnum(interp.Capability, n) == null and !isHostGrant(n))
+        for (names) |n| if (std.meta.stringToEnum(interp.Capability, n) == null and !isHostGrant(n) and !isBuildGrant(n))
             return r.fail("unknown capability \"{s}\" in allow", .{n});
         return names;
     }
@@ -237,15 +237,25 @@ const Reader = struct {
 /// nothing in `ztcl run` and `ztcl build`.
 pub const host_grants = [_][]const u8{ "webview", "chromium", "hotkey" };
 
-/// The names of `allow` with no grant of ztk, joined by commas, as
+/// The names of `allow` with no grant of ztk or of the build, joined by commas, as
 /// `--allow` takes them.
 pub fn joinCapabilities(a: Allocator, names: []const []const u8) Allocator.Error![]const u8 {
     var out: std.ArrayListUnmanaged(u8) = .empty;
-    for (names) |n| if (!isHostGrant(n)) {
+    for (names) |n| if (!isHostGrant(n) and !isBuildGrant(n)) {
         if (out.items.len > 0) try out.append(a, ',');
         try out.appendSlice(a, n);
     };
     return out.toOwnedSlice(a);
+}
+
+/// The grants of `ztcl build`: `native` lets it link the extensions of
+/// the mode native into the program (ztcl#2379). They are not
+/// capabilities of the program.
+pub const build_grants = [_][]const u8{"native"};
+
+pub fn isBuildGrant(name: []const u8) bool {
+    for (build_grants) |g| if (std.mem.eql(u8, g, name)) return true;
+    return false;
 }
 
 pub fn isHostGrant(name: []const u8) bool {
@@ -531,6 +541,13 @@ test "project: the errors of the reader, with their lines" {
     try expectErr("format 1\nkind tool\nname a\nmain m.tcl\nallow {file disk}", 5, "unknown capability \"disk\" in allow");
     // The grants of ztk are names of `allow` too.
     try std.testing.expect(isHostGrant("webview") and isHostGrant("chromium") and isHostGrant("hotkey") and !isHostGrant("disk"));
+    // `native` is a grant of the build, not a capability of the program.
+    {
+        var ar = std.heap.ArenaAllocator.init(testing.allocator);
+        defer ar.deinit();
+        const p = (try read(ar.allocator(), "format 1\nkind app\nname a\nmain m.tcl\nallow {file native}")).ok;
+        try std.testing.expectEqualStrings("file", try joinCapabilities(ar.allocator(), p.allow));
+    }
     try expectErr("format 1\nkind tool\nname a\nmain m.tcl\nrequires {x}", 5, "the value of requires is not a dict: it has an odd count of elements");
     // The limits of the threads (ztcl#1915).
     var tl_arena = std.heap.ArenaAllocator.init(testing.allocator);

@@ -137,7 +137,7 @@ pub fn prepare(io: Io, a: Allocator, dir: Io.Dir, env: *const std.process.Enviro
     // the cache of `build/ext`.
     const exts = try extensions.plan(io, a, dir, proj);
     if (exts.len > 0) {
-        const built = try extensions.build(io, a, dir, exts, env, err);
+        const built = try extensions.buildWith(io, a, dir, exts, env, .{ .run = true }, err);
         try extensions.report(a, built.diags, false, err);
         if (built.failed) return null;
         for (built.entries) |e| try files.append(a, .{ .name = e.name, .data = e.data });

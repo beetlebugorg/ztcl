@@ -932,6 +932,8 @@ pub fn runPayload(h: *const Host, program: []const u8, payload: []const u8) !voi
     }
     try it.setTclVersion(m.tcl);
     try it.allow(bits);
+    // The commands in Rust or Go that `ztcl build` linked in (ztcl#2379).
+    if (comptime tcl.native_ext.on) try tcl.native_ext.register(&it);
     // The network policy of the key `net` of a project (`ztcl run`).
     if (m.net.len > 0) it.net = (try tcl.sock.parsePolicy(arena, m.net)) orelse {
         try out.print("{s}: a bad net line in the manifest: \"{s}\"\n", .{ exe, m.net });
