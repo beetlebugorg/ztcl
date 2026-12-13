@@ -1,0 +1,1 @@
+- **`clock` of Tcl 9.1 takes `now` and gives the messages of Tcl 9.1** (#2383): `clock format now` and `clock add now ...` use the current time. A bad clock value gives `bad seconds "foo": must be now or integer`, an option given twice gives `doubly present`, a bad option has the option in its error code, and a time zone name that is a path out of the zone folder is `not valid`.
