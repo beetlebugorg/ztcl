@@ -72,6 +72,10 @@ const Timer = struct {
     /// background `fcopy`. `after info` does not list it.
     step: ?*const fn (it: *Interp, ctx: *anyopaque) Error!void = null,
     ctx: *anyopaque = undefined,
+    /// The script as a value, when it holds a command value
+    /// (`Interp.holdsCommandValue`): its text alone does not run it. The
+    /// interpreter holds it until the timer runs or goes.
+    held: ?Value = null,
 };
 
 /// Runs `step` with `ctx` after `ms` milliseconds.
@@ -220,6 +224,10 @@ pub fn unwatch(it: *Interp, name: []const u8) void {
 /// that runs the loop. Gives null when the script deleted `x`: the
 /// memory of `x` is free then, and the result is gone with it.
 pub fn runGlobal(cur: *Interp, x: *Interp, text: []const u8) Error!?cmds.Caught {
+    return runGlobalOf(cur, x, text, null);
+}
+
+fn runGlobalOf(cur: *Interp, x: *Interp, text: []const u8, held: ?Value) Error!?cmds.Caught {
     const frame = x.frame;
     const ns = x.ns;
     x.frame = &x.global;
@@ -229,10 +237,10 @@ pub fn runGlobal(cur: *Interp, x: *Interp, text: []const u8) Error!?cmds.Caught 
             x.frame = frame;
             x.setNs(ns);
         }
-        return try cmds.runCaught(x, x.scriptOfText(text));
+        return try cmds.runCaught(x, if (held) |v| x.heldScript(v) else x.scriptOfText(text));
     }
     const s = child.enter(cur, x);
-    const r = cmds.runCaught(x, x.scriptOfText(text));
+    const r = cmds.runCaught(x, if (held) |v| x.heldScript(v) else x.scriptOfText(text));
     x.frame = frame;
     x.setNs(ns);
     // `leave` frees a deleted interpreter when its last call ends.
@@ -265,7 +273,19 @@ pub fn background(x: *Interp, c: cmds.Caught) Error!void {
 }
 
 pub fn runEvent(cur: *Interp, x: *Interp, text: []const u8) Error!void {
-    var c = (try runGlobal(cur, x, text)) orelse return;
+    return runEventOf(cur, x, text, null);
+}
+
+/// Runs the script of a timer, and ends the hold of its value.
+fn runTimer(cur: *Interp, t: *Timer) Error!void {
+    const v = t.held orelse return runEvent(cur, t.it, t.script);
+    t.held = null;
+    defer t.it.release(v);
+    return runEventOf(cur, t.it, t.script, v);
+}
+
+fn runEventOf(cur: *Interp, x: *Interp, text: []const u8, held: ?Value) Error!void {
+    var c = (try runGlobalOf(cur, x, text, held)) orelse return;
     if (c.code == 1) c.error_info = .{ .str = try std.fmt.allocPrint(x.alloc(), "{s}\n    (\"after\" script)", .{try x.str(c.error_info)}) };
     if (c.code != 0) try background(x, c);
 }
@@ -563,7 +583,7 @@ pub fn doOne(it: *Interp, wait: bool, idle_only: bool) Error!bool {
                 const k = has(s.idles.items, t) orelse continue;
                 _ = s.idles.orderedRemove(k);
                 ran = true;
-                if (t.bg) |b| try report(it, s, t.it, b) else try runEvent(it, t.it, t.script);
+                if (t.bg) |b| try report(it, s, t.it, b) else try runTimer(it, t);
             }
         }
         if (ran or !wait or idle_only) return ran;
@@ -610,7 +630,7 @@ fn serveQueued(it: *Interp, s: *State) Error!bool {
                 const k = has(s.timers.items, t) orelse continue;
                 _ = s.timers.orderedRemove(k);
                 ran = true;
-                if (t.step) |f| try f(t.it, t.ctx) else try runEvent(it, t.it, t.script);
+                if (t.step) |f| try f(t.it, t.ctx) else try runTimer(it, t);
             },
             .chan => |c| if (comptime chan_ok) {
                 // An earlier handler can close the channel.
@@ -660,6 +680,8 @@ fn findById(s: *State, it: *Interp, text: []const u8) ?*Timer {
 }
 
 fn remove(s: *State, t: *Timer) void {
+    if (t.held) |v| t.it.release(v);
+    t.held = null;
     inline for (.{ &s.timers, &s.idles }) |l| {
         if (has(l.items, t)) |k| _ = l.orderedRemove(k);
     }
@@ -699,6 +721,10 @@ fn cmdAfter(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
         }
         const t = try s.a.create(Timer);
         t.* = .{ .id = s.next_id, .it = it, .script = try a.dupe(u8, try joined(it, argv[2..])), .at = try now(it) + @as(i64, @min(ms, 1 << 40)) * 1000 };
+        if (argv.len == 3 and it.holdsCommandValue(argv[2])) {
+            try it.hold(argv[2]);
+            t.held = argv[2];
+        }
         s.next_id += 1;
         try s.timers.append(s.a, t);
         return .{ .str = try idText(a, t.id) };
@@ -716,6 +742,10 @@ fn cmdAfter(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
         if (argv.len < 3) return it.wrongArgs("after idle script ?script ...?");
         const t = try s.a.create(Timer);
         t.* = .{ .id = s.next_id, .it = it, .script = try a.dupe(u8, try joined(it, argv[2..])), .idle = true };
+        if (argv.len == 3 and it.holdsCommandValue(argv[2])) {
+            try it.hold(argv[2]);
+            t.held = argv[2];
+        }
         s.next_id += 1;
         try s.idles.append(s.a, t);
         return .{ .str = try idText(a, t.id) };
