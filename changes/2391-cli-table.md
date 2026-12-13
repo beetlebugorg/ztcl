@@ -1,0 +1,2 @@
+- **`ztcl help [COMMAND]`, and `--` after the flags of `ztcl run`** (#2391): `ztcl help` prints the usage, and `ztcl help COMMAND` the usage of the command; a file named help in the folder still runs as a script. A `--` after the flags of `ztcl run` ends them and is no word of argv. `ztcl doc --help` exits with 0. A new check, cli-table, runs each subcommand with `--help`, each capability with `--` and words after a script in a folder with a space, and names of `doc` and `help`.
+<!-- area: Tools -->

@@ -17,7 +17,7 @@ check help core -limit 600 {
         env {usage: ztcl env ?-json | NAME ...?}
         bug {usage: ztcl bug ?--print?}
         init {usage: ztcl init ?--library? ?--tcl 8.6|9.0|9.1? ?--force? NAME|PATH}
-        run {usage: ztcl run ?--allow LIST? ?--net POLICY? ?ARG ...?}
+        run {usage: ztcl run ?--allow LIST? ?--net POLICY? ?--? ?ARG ...?}
         test {usage: ztcl test ?FILE ...?}
         build {usage: ztcl build ?--target T? ?--runtime FILE? ?--allow LIST? ?--root PATH? ?--read-only A,B? ?--no-jit? ?--aot? ?--threads N ...?}
         compile {usage: ztcl compile --wasm ?--no-inline? ?--runtime FILE? ?--record FILE ...? -o OUT ?SCRIPT ...?}
@@ -204,6 +204,67 @@ exit "$code"
     set r [prog $bin --dry $d]
     match "a bad boot.conf stops with its line" \
         "[dict get $r code] [dict get $r out] [dict get $r err]" "2 */app/boot.conf:1: boot is gui or text*"
+}
+
+
+# A table of the `ztcl` program (ztcl#2391): each subcommand of the
+# usage with --help and with its common words, each capability of
+# --allow on a script with -- and words after it, names of doc and help,
+# and a path with a space. Each row has the words, the exit code, and a
+# pattern of the first line of the output or the error. A subcommand of
+# the usage with no row fails the check.
+check cli-table core {
+    set z [file normalize [runner]]
+    set d [tmp cli-table]
+    file mkdir "$d/a b"
+    dev::write "$d/a b/s.tcl" {puts [list $argv]}
+    prog -dir $d $z init p
+    set p $d/p
+    set rows {}
+    foreach sub {bench bug build code compile debug doc env init lsp run runtime sdk test top version} {
+        lappend rows [list $d [list $sub --help] 0 "*ztcl $sub*"]
+        lappend rows [list $d [list help $sub] 0 "*ztcl $sub*"]
+    }
+    lappend rows [list $d {help} 0 {usage: ztcl *}]
+    lappend rows [list $d {help nosuch} 2 {ztcl help: no command nosuch:*}]
+    lappend rows [list $d {doc set} 0 {set VARNAME*}]
+    lappend rows [list $d {doc ztcl::json} 0 {ztcl::json *}]
+    lappend rows [list $d {doc nosuch} * {ztcl doc: no entry for nosuch.*}]
+    lappend rows [list $d {version} 0 {ztcl *}]
+    lappend rows [list $d {env} 0 *]
+    lappend rows [list $p {run} 0 {hello, world}]
+    lappend rows [list $p {run --allow clock} 0 {hello, world}]
+    lappend rows [list $p {run -- a b} 0 {hello, a}]
+    lappend rows [list $p {run --allow clock -- a b} 0 {hello, a}]
+    lappend rows [list $p {test} 0 {*Passed*1*Failed*0}]
+    # ztcl test runs its files with no capability, so --allow is an error.
+    lappend rows [list $p {test --allow clock} 1 {*--allow*}]
+    lappend rows [list $p {build} 0 *]
+    # The capabilities of src/caps.zig, each with a script in a folder
+    # with a space, -- and words after it.
+    set text [dev::read src/caps.zig]
+    regexp {pub const Capability = enum[^\n]*\n(.*?)\n\};} $text - body
+    set caps [regexp -all -inline -line {^    ([a-z_]+) = } $body]
+    foreach {- c} $caps {
+        lappend rows [list $d [list --allow $c "a b/s.tcl" x -- {y z}] 0 [list [list x -- {y z}]]]
+        lappend rows [list $d [list --allow $c --tclsh "a b/s.tcl" x -- {y z}] 0 [list [list x -- {y z}]]]
+    }
+    set covered {}
+    foreach row $rows {
+        lassign $row dir words code pattern
+        lappend covered [lindex $words 0] [lindex $words 1]
+        set r [prog -dir $dir $z {*}$words]
+        set text [string trim "[dict get $r out]\n[dict get $r err]"]
+        set first [lindex [split $text \n] 0]
+        set ok [expr {($code eq "*" || [dict get $r code] == $code) && [string match $pattern $first]}]
+        want "ztcl $words" [expr {$ok ? "ok" : "code [dict get $r code]: $first"}] ok
+    }
+    # Each subcommand of the usage has rows.
+    foreach line [split [dict get [prog $z --help] out] \n] {
+        if {[regexp {^(?:usage:|      ) ztcl ([a-z][a-z-]*)} $line - sub] && $sub ni {help}} {
+            want "a row of ztcl $sub" [expr {$sub in $covered ? "ok" : "no row"}] ok
+        }
+    }
 }
 
 }

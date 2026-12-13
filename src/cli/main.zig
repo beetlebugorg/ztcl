@@ -1093,6 +1093,34 @@ pub fn runWith(init: std.process.Init, setup: ?*const fn (*tcl.Interp) anyerror!
     }
     // A binary of `ztcl build` runs its payload and reads no option.
     if (builtin.os.tag != .wasi and setup == null) if (tcl.buildnative.payloadRange()) |r| return runApp(init, args, r.off, r.len);
+    // `ztcl help` prints the usage, and `ztcl help COMMAND` the usage of
+    // the command, as `COMMAND --help` does (ztcl#2391). A file named
+    // help in this folder is the script, as before.
+    if (setup == null and (args.len == 2 or args.len == 3) and std.mem.eql(u8, args[1], "help") and
+        if (Io.Dir.cwd().access(io, "help", .{})) |_| false else |_| true)
+    {
+        const known = "bench, bug, build, code, compile, debug, doc, env, init, lsp, run, runtime, sdk, test, top, or version";
+        if (args.len == 3) {
+            var found = false;
+            var it = std.mem.splitSequence(u8, known, ", ");
+            while (it.next()) |k| {
+                const name = if (std.mem.startsWith(u8, k, "or ")) k[3..] else k;
+                if (std.mem.eql(u8, name, args[2])) found = true;
+            }
+            if (!found) {
+                var eb: [512]u8 = undefined;
+                var ew: Io.File.Writer = .initStreaming(tcl.sys.stdFile(.stderr()), io, &eb);
+                ew.interface.print("ztcl help: no command {s}: {s}\n", .{ args[2], known }) catch {};
+                ew.interface.flush() catch {};
+                std.process.exit(2);
+            }
+        }
+        const w = try arena.alloc([:0]const u8, 3);
+        w[0] = args[0];
+        w[1] = if (args.len == 3) args[2] else "--help";
+        w[2] = "--help";
+        args = if (args.len == 3) w else w[0..2];
+    }
     // `ztcl version` and `ztcl --version` give one line: the version of
     // build.zig.zon, the default Tcl release, the target, the build mode,
     // and the commit of `-Dcommit`.
@@ -1203,6 +1231,9 @@ pub fn runWith(init: std.process.Init, setup: ?*const fn (*tcl.Interp) anyerror!
             }
             first += 2;
         }
+        // A -- after the flags of run ends them, and is no word of argv,
+        // as in ztk run (ztcl#2391).
+        if (first < args.len and std.mem.eql(u8, args[first], "--")) first += 1;
         const p = try tcl.runcmd.prepare(io, arena, Io.Dir.cwd(), init.environ_map, &err_w.interface) orelse {
             err_w.interface.flush() catch {};
             std.process.exit(1);
@@ -1323,7 +1354,8 @@ pub fn runWith(init: std.process.Init, setup: ?*const fn (*tcl.Interp) anyerror!
         if (args.len != 3 or (args[2].len > 0 and args[2][0] == '-' and !std.mem.eql(u8, args[2], "-all"))) {
             try out.print("usage: ztcl doc NAME | -all\n", .{});
             out.flush() catch {};
-            std.process.exit(64);
+            // --help and -h are a request for the usage (ztcl#2391).
+            std.process.exit(if (args.len == 3 and tcl.usage.isHelp(args[2])) 0 else 64);
         }
         if (std.mem.eql(u8, args[2], "-all")) {
             for (try tcl.reftable.allNames(arena)) |n| try out.print("{s}\n", .{n});

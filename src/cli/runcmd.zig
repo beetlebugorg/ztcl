@@ -46,7 +46,7 @@ const zipwrite = @import("../zipwrite.zig");
 const sock = @import("../sock.zig");
 const TclVersion = @import("../interp.zig").TclVersion;
 
-pub const usage = "usage: ztcl run ?--allow LIST? ?--net POLICY? ?ARG ...?\n";
+pub const usage = "usage: ztcl run ?--allow LIST? ?--net POLICY? ?--? ?ARG ...?\n";
 
 /// The name of the project file in the folder of a project.
 pub const file_name = "ztcl.project";
