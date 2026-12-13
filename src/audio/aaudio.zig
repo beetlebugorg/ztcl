@@ -101,6 +101,8 @@ const Api = struct {
     Stream_setBufferSizeInFrames: *const fn (s: *AStream, n: i32) callconv(.c) i32,
     Stream_getBufferSizeInFrames: *const fn (s: *AStream) callconv(.c) i32,
     Stream_getTimestamp: *const fn (s: *AStream, clock: i32, frame: *i64, ns: *i64) callconv(.c) Result,
+    /// The underruns of an output stream since it opened.
+    Stream_getXRunCount: *const fn (s: *AStream) callconv(.c) i32,
 };
 
 var api: ?Api = null;
@@ -316,6 +318,7 @@ pub const HostOutput = struct {
         host.ctx = o;
         host.audio_open = hostOpen;
         host.audio_close = hostClose;
+        host.audio_late = hostLate;
         host.audio_pause = hostPause;
         host.audio_resume = hostResume;
         host.mic_open = micOpen;
@@ -341,6 +344,13 @@ pub const HostOutput = struct {
         const o = of(ctx);
         if (o.dev) |d| close(d);
         o.dev = null;
+    }
+
+    /// The underruns of the output: AAudio counts them (ztcl#1140).
+    fn hostLate(ctx: ?*anyopaque) u32 {
+        const d = of(ctx).dev orelse return 0;
+        const s = d.handle orelse return 0;
+        return @intCast(@max(api.?.Stream_getXRunCount(s), 0));
     }
 
     fn hostPause(ctx: ?*anyopaque) void {
