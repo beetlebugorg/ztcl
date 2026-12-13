@@ -49,8 +49,8 @@ namespace eval dev::check {
     }
     variable quiet {
         LICENSE licenses/** .gitignore .gitattributes .mcp.json
-        AGENTS.md CLAUDE.md PROCESS.md WRITING.md DISCUSSIONS.md
-        .github/ISSUE_TEMPLATE/** .github/DISCUSSION_TEMPLATE/**
+        AGENTS.md CLAUDE.md PROCESS.md WRITING.md ISSUES.md
+        .github/ISSUE_TEMPLATE/**
         docs/dev/** specs/** ci/runner/** bench/** tools/bench/bench*
         tools/vm-guest/** tools/vm-image-verify/** tools/dev/land.tcl tools/dev/land/** tools/dev/start.tcl
     }

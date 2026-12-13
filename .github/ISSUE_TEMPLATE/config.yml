@@ -1,11 +1,8 @@
-# An issue follows the form of a bug or of an idea (DISCUSSIONS.md). A
+# An issue follows the form of a bug, an idea, or a question (ISSUES.md). A
 # blank issue is for maintainers only. Work starts only with the approval
 # of the owner.
 blank_issues_enabled: false
 contact_links:
-  - name: Ask a question
-    url: https://github.com/beetlebugorg/ztcl/discussions
-    about: Ask in a Discussion. Say what you read first.
   - name: Report a security problem
     url: https://github.com/beetlebugorg/ztcl/security/advisories/new
     about: Report a security problem in private.

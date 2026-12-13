@@ -200,7 +200,7 @@ Some commands test each key or character against a set. A table makes each test 
 
 ## Report a vulnerability
 
-Send a private report through the GitHub **Security** tab of [beetlebugorg/ztcl](https://github.com/beetlebugorg/ztcl/security/advisories/new). Do not file a public issue or start a public Discussion.
+Send a private report through the GitHub **Security** tab of [beetlebugorg/ztcl](https://github.com/beetlebugorg/ztcl/security/advisories/new). Do not file a public issue.
 
 You can also write to [opensource@beetlebug.org](mailto:opensource@beetlebug.org). Put "security" in the subject.
 

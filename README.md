@@ -88,11 +88,11 @@ ztcl is experimental, and its APIs can change in any release. It passes 40,230 o
 
 ## Contributing
 
-A contribution starts in a [Discussion](https://github.com/beetlebugorg/ztcl/discussions): a bug with the smallest script that shows it, or an idea with the use that you have for it. A maintainer makes an issue from the Discussion, and an AI agent of the project does the work of the issue. Do not open an issue or a pull request yourself. [CONTRIBUTING.md](https://beetlebug.org/ztcl/contributing/) has the steps, and [DISCUSSIONS.md](https://github.com/beetlebugorg/ztcl/blob/main/DISCUSSIONS.md) has what a discussion of a bug, an idea, or a question must give.
+A contribution starts with an [issue](https://github.com/beetlebugorg/ztcl/issues/new/choose) of a form: a bug with the smallest script that shows it, or an idea with the use that you have for it. An AI agent of the project does the work of an issue that the owner approves. Do not open a pull request yourself. [CONTRIBUTING.md](https://beetlebug.org/ztcl/contributing/) has the steps, and [ISSUES.md](https://github.com/beetlebugorg/ztcl/blob/main/ISSUES.md) has what an issue of a bug, an idea, or a question must give.
 
 ## Contact
 
-Write to [opensource@beetlebug.org](mailto:opensource@beetlebug.org) about ztcl. Start a [Discussion](https://github.com/beetlebugorg/ztcl/discussions) for a bug or a request, and report a security problem as [SECURITY.md](https://beetlebug.org/ztcl/security/) says.
+Write to [opensource@beetlebug.org](mailto:opensource@beetlebug.org) about ztcl. Open an [issue](https://github.com/beetlebugorg/ztcl/issues/new/choose) for a bug, a request, or a question, and report a security problem as [SECURITY.md](https://beetlebug.org/ztcl/security/) says.
 
 ## License
 
