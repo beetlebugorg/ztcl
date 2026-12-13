@@ -216,3 +216,20 @@ test "vfs: open with the flag b reads each byte of a file of a zip mount" {
         }
     }
 }
+
+test "vfs: a script unmounts its mountdata, and a UNC path is no mount point" {
+    var it: tcl.Interp = undefined;
+    try embedded(&it);
+    defer it.deinit();
+    try it.setTclVersion(.v9_1);
+    const a = std.testing.allocator;
+    const b64 = try a.alloc(u8, std.base64.standard.Encoder.calcSize(stored_zip.len));
+    defer a.free(b64);
+    _ = std.base64.standard.Encoder.encode(b64, stored_zip);
+    const set = try std.fmt.allocPrint(a, "set d [binary decode base64 {s}]; zipfs mountdata $d m; llength [zipfs mount]", .{b64});
+    defer a.free(set);
+    try expectEv(&it, set, "4");
+    try expectEv(&it, "zipfs unmount m; zipfs mount", "//zipfs:/app {}");
+    try std.testing.expectEqualStrings("Invalid mount path \"//unc/share/foo\"", try evErr(&it, "zipfs mountdata $d //unc/share/foo"));
+    try expectEv(&it, "zipfs mount", "//zipfs:/app {}");
+}

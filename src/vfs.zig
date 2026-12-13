@@ -48,6 +48,8 @@ pub const Mount = struct {
     /// the embedder.
     file: []const u8,
     z: zipread.Archive,
+    /// A mount of `zipfs mountdata`: the script can unmount it.
+    data: bool = false,
 };
 
 pub const State = struct {
@@ -286,6 +288,8 @@ fn cmdZipfs(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
         if (!has(it, .file)) return it.fail("zipfs mount of a file needs the file capability", .{});
         const file = try it.str(argv[2]);
         const word = try it.str(argv[3]);
+        // A UNC path is no mount point, as in tclZipfs.c.
+        if (std.mem.startsWith(u8, word, "//") and !isOurs(word)) return it.fail("Invalid mount path \"{s}\"", .{word});
         const point = (try pointOf(it, word)) orelse return it.fail("bad mount point \"{s}\"", .{word});
         const bytes = try readHost(it, file);
         mountBytes(it, point, file, bytes) catch |e| return switch (e) {
@@ -302,7 +306,7 @@ fn cmdZipfs(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
         for (it.vfs.mounts.items, 0..) |m, i| {
             if (!eql(u8, m.point, p)) continue;
             // An embedder mount stays: its memory belongs to the embedder.
-            if (m.file.len == 0) return it.fail("\"{s}\" is a mount of the program", .{word});
+            if (m.file.len == 0 and !m.data) return it.fail("\"{s}\" is a mount of the program", .{word});
             _ = it.vfs.mounts.orderedRemove(i);
             return Value.empty;
         }
@@ -396,6 +400,8 @@ fn zipfs9(it: *Interp, argv: []const Value, sub: []const u8) Error!?Value {
         if (argv.len != 4) return it.wrongArgs("zipfs mountdata data mountpoint");
         const data = if (argv[2] == .bytes) argv[2].bytes.data else try @import("more.zig").toBytes(it, try it.str(argv[2]));
         const word = try it.str(argv[3]);
+        // A UNC path is no mount point, as in tclZipfs.c.
+        if (std.mem.startsWith(u8, word, "//") and !isOurs(word)) return it.fail("Invalid mount path \"{s}\"", .{word});
         const point = (try pointOf(it, word)) orelse return it.fail("bad mount point \"{s}\"", .{word});
         if (data.len < 22) return it.failCode("TCL ZIPFS FILE_SIZE", "illegal file size", .{});
         mountBytes(it, point, "", try a.dupe(u8, data)) catch |e| return switch (e) {
@@ -404,6 +410,7 @@ fn zipfs9(it: *Interp, argv: []const Value, sub: []const u8) Error!?Value {
             error.NotZip => it.fail("archive directory end signature not found", .{}),
             else => it.fail("archive directory truncated", .{}),
         };
+        it.vfs.mounts.items[it.vfs.mounts.items.len - 1].data = true;
         return Value.empty;
     }
     if (eql(u8, sub, "mkzip") or eql(u8, sub, "lmkzip")) {
