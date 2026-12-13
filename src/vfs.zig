@@ -120,6 +120,37 @@ pub fn openWrite(it: *Interp, h: Hit, path: []const u8, flags: sys.OpenFlags) Er
     };
 }
 
+/// `file attributes` of a path of the table, as tclZipfs.c gives them.
+/// Each attribute is read-only.
+pub fn attributes(it: *Interp, h: Hit, opts: []const Value) Error!Value {
+    const a = it.alloc();
+    const names = [_][]const u8{ "-archive", "-compsize", "-crc", "-mount", "-offset", "-permissions", "-uncompsize" };
+    if (kind(it, h) == .none) return it.failCode("POSIX ENOENT {no such file or directory}", "file not found: no such file or directory", .{});
+    var vals: [names.len]Value = .{ .{ .str = "" }, .{ .int = 0 }, .{ .int = 0 }, .{ .str = "" }, .{ .int = 0 }, .{ .str = "0o555" }, .{ .int = 0 } };
+    if (h.m) |m| {
+        vals[0] = .{ .str = fileOf(m.*) };
+        vals[3] = .{ .str = try std.mem.concat(a, u8, &.{ root, m.point }) };
+        if (h.rel.len > 0) if (m.z.find(h.rel)) |e| {
+            vals[1] = .{ .int = @intCast(e.csize) };
+            vals[2] = .{ .int = e.crc };
+            vals[4] = .{ .int = @intCast(e.data) };
+            vals[6] = .{ .int = @intCast(if (m.written.get(h.rel)) |d| d.len else e.size) };
+        };
+    }
+    if (opts.len > 1) return it.failCode("TCL ZIPFS UNSUPPORTED", "unsupported operation", .{});
+    if (opts.len == 1) {
+        const o = try it.str(opts[0]);
+        for (names, 0..) |n, i| if (std.mem.eql(u8, n, o)) return vals[i];
+        return it.failWords(&.{ "TCL", "LOOKUP", "INDEX", "option", o }, "bad option \"{s}\": must be -archive, -compsize, -crc, -mount, -offset, -permissions, or -uncompsize", .{o});
+    }
+    var out: [names.len * 2]Value = undefined;
+    for (names, 0..) |n, i| {
+        out[2 * i] = .{ .str = n };
+        out[2 * i + 1] = vals[i];
+    }
+    return value.wrapList(a, try a.dupe(Value, &out));
+}
+
 fn notCreated(it: *Interp, path: []const u8) Error {
     return it.failCode("POSIX ENOTSUP {operation not supported}", "file \"{s}\" not created: operation not supported", .{path});
 }
@@ -247,6 +278,8 @@ pub fn readOnly(it: *Interp, what: []const u8, path: []const u8) Error {
 }
 
 fn noFile(it: *Interp, what: []const u8, path: []const u8) Error {
+    // tclZipfs.c names the file of an open that finds none.
+    if (std.mem.eql(u8, what, "couldn't open")) return it.failCode("POSIX ENOENT {no such file or directory}", "file \"{s}\" not found: no such file or directory", .{path});
     return it.failCode("POSIX ENOENT {no such file or directory}", "{s} \"{s}\": no such file or directory", .{ what, path });
 }
 
@@ -262,6 +295,8 @@ pub fn read(it: *Interp, h: Hit, what: []const u8, path: []const u8) Error![]con
         // The messages of tclZipfs.c.
         error.NoPassword => return it.failCode("TCL ZIPFS PASSWORD", "decryption failed - no password provided", .{}),
         error.BadPassword => return it.failCode("TCL ZIPFS PASSWORD", "invalid password", .{}),
+        error.BadCrc => return it.failCode("TCL ZIPFS CRC", "invalid CRC", .{}),
+        error.BadInflate => return it.failCode("TCL ZIPFS DECOMPRESS", "decompression error", .{}),
         else => return it.failCode("POSIX EIO {input/output error}", "{s} \"{s}\": bad data in the zip archive", .{ what, path }),
     };
     try it.checkMem();

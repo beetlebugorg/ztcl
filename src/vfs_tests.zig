@@ -272,3 +272,19 @@ test "vfs: a script writes a file of a zip mount in memory" {
     // A channel left open ends with the interpreter.
     _ = try ev(&it, "open //zipfs:/w/d/a.txt w");
 }
+
+test "vfs: file attributes and file system of a path of zipfs" {
+    var it: tcl.Interp = undefined;
+    try embedded(&it);
+    defer it.deinit();
+    try it.setTclVersion(.v9_1);
+    const zip = try tcl.zipwrite.write(std.testing.allocator, &.{.{ .name = "a.txt", .data = "hello" }}, false);
+    defer std.testing.allocator.free(zip);
+    try tcl.vfs.mountBytes(&it, "m", "", zip);
+    try expectEv(&it, "dict get [file attributes //zipfs:/m/a.txt] -uncompsize", "5");
+    try expectEv(&it, "list [file attributes //zipfs:/m/a.txt -crc] [file attributes //zipfs:/m -mount] [file attributes //zipfs:/ -archive]", "907060870 //zipfs:/m {}");
+    try std.testing.expectEqualStrings("unsupported operation", try evErr(&it, "file attributes //zipfs:/m/a.txt -crc 1"));
+    try std.testing.expectEqualStrings("file not found: no such file or directory", try evErr(&it, "file attributes //zipfs:/m/none"));
+    try expectEv(&it, "file system //zipfs:/m/none", "zipfs zip");
+    try std.testing.expectEqualStrings("file \"//zipfs:/m/none\" not found: no such file or directory", try evErr(&it, "open //zipfs:/m/none"));
+}
