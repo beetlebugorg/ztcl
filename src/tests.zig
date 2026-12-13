@@ -6122,3 +6122,32 @@ test "fconfigure -nodelay and -keepalive of a socket in Tcl 9 (TIP 344), and the
     try std.testing.expectEqualStrings("{can't get peername: socket is not connected} {POSIX ENOTCONN {socket is not connected}}", try evalStr(&it, "catch {fconfigure $srv -peername} m o; list $m [dict get $o -errorcode]"));
     _ = try it.eval("close $c; close $srv");
 }
+
+test "dict takes a unique prefix of a subcommand" {
+    var it: tcl.Interp = undefined;
+    try it.init(std.testing.allocator);
+    defer it.deinit();
+    try it.setTclVersion(.v9_1);
+    try std.testing.expectEqualStrings("1 x 3 {a 1 b 2}", try it.str(try it.eval(
+        \\list [dict getd {a 1} a x] [dict getd {a 1} b x] [dict si {a 1 b 2 c 3}] [dict rep {a 1} b 2]
+    )));
+    try std.testing.expectError(error.TclError, it.eval("dict ge {a 1} a"));
+}
+
+test "the -eofchar of Tcl 9 is the end character of the input only" {
+    var it: tcl.Interp = undefined;
+    try it.init(std.testing.allocator);
+    defer it.deinit();
+    try it.setTclVersion(.v9_1);
+    try it.allow(@backingInt(tcl.interp.Capability.channels));
+    try std.testing.expectEqualStrings("{} O D", try it.str(try it.eval(
+        \\lassign [chan pipe] r w
+        \\set l [list [fconfigure $w -eofchar]]
+        \\fconfigure $r -eofchar {O {}}
+        \\lappend l [fconfigure $r -eofchar]
+        \\fconfigure $r -eofchar D
+        \\lappend l [fconfigure $r -eofchar]
+        \\close $r; close $w
+        \\set l
+    )));
+}

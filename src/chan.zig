@@ -1980,11 +1980,13 @@ fn cmdConfigure(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
             // A server socket reads and writes nothing: its -eofchar is a
             // list of one empty element, and its -translation auto.
             if (!ch.readable and !ch.writable) {
-                if (eql(o, "-eofchar")) return try value.newList(x.alloc(), &.{Value.empty});
+                if (eql(o, "-eofchar")) return if (x.tcl9()) Value.empty else try value.newList(x.alloc(), &.{Value.empty});
                 if (eql(o, "-translation")) return .{ .str = "auto" };
             }
             if (eql(o, "-eofchar")) {
                 const in: Value = .{ .str = if (ch.eof_in == 0) "" else try x.alloc().dupe(u8, &.{ch.eof_in}) };
+                // Tcl 9 has an end character of the input only (TIP 646).
+                if (x.tcl9()) return if (ch.readable) in else Value.empty;
                 const out: Value = .{ .str = if (ch.eof_out == 0) "" else try x.alloc().dupe(u8, &.{ch.eof_out}) };
                 if (ch.readable and ch.writable) return try value.newList(x.alloc(), &.{ in, out });
                 return if (ch.readable) in else out;
