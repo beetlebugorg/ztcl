@@ -256,6 +256,12 @@ pub fn mountBytes(it: *Interp, point: []const u8, file: []const u8, bytes: []con
     try it.vfs.mounts.append(it.alloc(), .{ .point = try it.alloc().dupe(u8, point), .file = try it.alloc().dupe(u8, file), .z = z });
 }
 
+/// The archive that `zipfs mount` names for a mount: "Memory Buffer"
+/// for `zipfs mountdata`, as tclZipfs.c names it.
+fn fileOf(m: Mount) []const u8 {
+    return if (m.data) "Memory Buffer" else m.file;
+}
+
 fn has(it: *Interp, cap: interp.Capability) bool {
     return it.capabilities & @backingInt(cap) != 0;
 }
@@ -270,19 +276,23 @@ fn cmdZipfs(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
         return .{ .str = root };
     }
     if (eql(u8, sub, "mount")) {
-        if (argv.len > 4) return it.wrongArgs("zipfs mount ?zipfile? ?mountpoint?");
+        // The password of an encrypted archive is the 5th word (Tcl 9.1).
+        if (argv.len > 5 or (argv.len == 5 and !it.tcl9())) {
+            if (it.tcl9()) return it.wrongArgs("zipfs mount ?zipfile? ?mountpoint? ?password?");
+            return it.wrongArgs("zipfs mount ?zipfile? ?mountpoint?");
+        }
         if (argv.len == 2) {
             var out: std.ArrayList(Value) = .empty;
             for (it.vfs.mounts.items) |m| {
                 try out.append(a, .{ .str = try std.mem.concat(a, u8, &.{ root, m.point }) });
-                try out.append(a, .{ .str = m.file });
+                try out.append(a, .{ .str = fileOf(m) });
             }
             return value.wrapList(a, out.items);
         }
         if (argv.len == 3) {
             // The zip file of a mount point.
             const p = (try pointOf(it, try it.str(argv[2]))) orelse return Value.empty;
-            for (it.vfs.mounts.items) |m| if (eql(u8, m.point, p)) return .{ .str = m.file };
+            for (it.vfs.mounts.items) |m| if (eql(u8, m.point, p)) return .{ .str = fileOf(m) };
             return Value.empty;
         }
         if (!has(it, .file)) return it.fail("zipfs mount of a file needs the file capability", .{});
@@ -297,7 +307,7 @@ fn cmdZipfs(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
             error.InUse => it.fail("{s} is already mounted at {s}{s}", .{ word, root, point }),
             else => it.fail("archive \"{s}\" is not a valid zip archive: {s}", .{ file, @errorName(e) }),
         };
-        return Value.empty;
+        return .{ .str = try std.mem.concat(a, u8, &.{ root, point }) };
     }
     if (eql(u8, sub, "unmount")) {
         if (argv.len != 3) return it.wrongArgs("zipfs unmount mountpoint");
@@ -323,7 +333,7 @@ fn cmdZipfs(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
         const h = (try find(it, path)) orelse return it.fail("path \"{s}\" not found in any zipfs volume", .{path});
         const m = h.m orelse return it.fail("path \"{s}\" not found in any zipfs volume", .{path});
         const e = m.z.find(h.rel) orelse return it.fail("path \"{s}\" not found in any zipfs volume", .{path});
-        var out = [_]Value{ .{ .str = m.file }, .{ .int = @intCast(e.size) }, .{ .int = @intCast(e.csize) }, .{ .int = @intCast(e.data) } };
+        var out = [_]Value{ .{ .str = fileOf(m.*) }, .{ .int = @intCast(e.size) }, .{ .int = @intCast(e.csize) }, .{ .int = @intCast(e.data) } };
         return value.wrapList(a, try a.dupe(Value, &out));
     }
     if (eql(u8, sub, "list")) {
@@ -411,7 +421,7 @@ fn zipfs9(it: *Interp, argv: []const Value, sub: []const u8) Error!?Value {
             else => it.fail("archive directory truncated", .{}),
         };
         it.vfs.mounts.items[it.vfs.mounts.items.len - 1].data = true;
-        return Value.empty;
+        return .{ .str = try std.mem.concat(a, u8, &.{ root, point }) };
     }
     if (eql(u8, sub, "mkzip") or eql(u8, sub, "lmkzip")) {
         const listed = sub[0] == 'l';
