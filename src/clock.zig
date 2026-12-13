@@ -1011,7 +1011,11 @@ fn seconds(it: *Interp, v: Value) Error!i64 {
     // An integer out of 64 bits, such as 0x8000000000000000, is too
     // large, as Tcl_GetWideIntFromObj gives it.
     if (value.parseIntStrict(t)) |n| return n;
-    if (@import("bigint.zig").isIntegerText(t)) return it.failCode("ARITH IOVERFLOW {integer value too large to represent}", "integer value too large to represent", .{});
+    if (@import("bigint.zig").isIntegerText(t)) {
+        // Tcl 9.1 names the word in the code of the error.
+        if (it.tcl9()) return it.failCode(try codeWord(it, "CLOCK badOption", t), "integer value too large to represent", .{});
+        return it.failCode("ARITH IOVERFLOW {integer value too large to represent}", "integer value too large to represent", .{});
+    }
     // Tcl 9.1 (clock.n): `now` is the current time, and another word is
     // an error of the option.
     if (it.tcl9()) {
@@ -1133,6 +1137,9 @@ fn subFormat(it: *Interp, args: []const Value) Error!Value {
     const usage = if (it.tcl9()) "clock format clockval|now ?-format string? ?-gmt boolean? ?-locale LOCALE? ?-timezone ZONE?" else "clock format clockval ?-format string? ?-gmt boolean? ?-locale LOCALE? ?-timezone ZONE?";
     if (args.len < 1) return it.failCode("CLOCK wrongNumArgs", "wrong # args: should be \"{s}\"", .{usage});
     const secs = try seconds(it, args[0]);
+    // The range of a time of `clock format` in Tcl 9.1 (ClockFormat of
+    // tclClock.c).
+    if (it.tcl9() and (secs > 0x00F0000000000000 or secs < -0x00F0000000000000)) return it.failCode(try codeWord(it, "CLOCK badOption", try it.str(args[0])), "integer value too large to represent", .{});
     const o = try parseOpts(it, args[1..], usage, true, false);
     const z = try zoneOf(it, o.zone);
     const c = ctxAt(it, secs, z, o.locale);
@@ -1557,7 +1564,7 @@ const Scan = struct {
                         if (big > 1 << 64) break;
                     }
                     if (neg) big = -big;
-                    if (big > std.math.maxInt(i64) or big < std.math.minInt(i64)) return p.it.failCode("CLOCK integervalueTooLarge", "integer value too large to represent", .{});
+                    if (big > std.math.maxInt(i64) or big < std.math.minInt(i64)) return p.it.failCode(if (p.it.tcl9()) "CLOCK dateTooLarge" else "CLOCK integervalueTooLarge", "integer value too large to represent", .{});
                     f.secs = @intCast(big);
                 },
                 'S' => f.second = n orelse (p.num(2) orelse return false),
@@ -1812,6 +1819,9 @@ fn subScan(it: *Interp, args: []const Value) Error!Value {
         }
         tod = h * 3600 + (f.minute orelse 0) * 60 + (f.second orelse 0);
     } else tod = @mod(base + at(z, base).offset, 86400);
+    // The largest Julian day of `clock configure -max-jdn`
+    // (ClockScanCommit of tclClock.c, Tcl 9.1).
+    if (f.jd != null and @as(f64, @floatFromInt(jd)) + @as(f64, @floatFromInt(tod - 43200)) / 86400.0 > 5373484.499999994) return it.failCode("CLOCK dateTooLarge", "requested date too large to represent", .{});
     const local = (jd - epoch_jd) * 86400 + tod;
     if (f.offset) |off| return .{ .int = local - off };
     const utc = localToUtc(z, local);
@@ -1880,13 +1890,10 @@ fn freeScan(it: *Interp, text: []const u8, base: i64, o: Opts, given: *const Zon
     const r = switch (try @import("clockfree.zig").scan(a, text, .{ b.d.year, b.d.month, b.d.day })) {
         .ok => |r| r,
         .fail => |e| {
-            // Tcl 8.6 names the columns of a syntax error; the text of
-            // Tcl 9.1 here has no columns.
-            var m = e.message;
-            if (it.tcl9()) if (std.mem.indexOf(u8, m, " (characters ")) |k| {
-                m = m[0..k];
-            };
-            return it.failCode(if (it.tcl9()) "CLOCK badInputString" else "NONE", "unable to convert date-time string \"{s}\": {s}", .{ text, m });
+            // The code of Tcl 9.1 (TclClockFreeScan of tclDate.c).
+            const m = e.message;
+            const code: []const u8 = if (!it.tcl9()) "NONE" else if (std.mem.startsWith(u8, m, "more than one")) "TCL VALUE DATE MULTIPLE" else "TCL VALUE DATE PARSE";
+            return it.failCode(code, "unable to convert date-time string \"{s}\": {s}", .{ text, m });
         },
     };
     var spec = o.zone;

@@ -135,3 +135,16 @@ test "clock: a POSIX zone with day-of-year rules" {
     try t.expectEqualStrings("2030-07-08 16:30:00 +0430 IRDT", try ev(&it, "clock format 1909742400 -timezone IRST-3:30IRDT,J79/24,J263/24 -format {%Y-%m-%d %T %z %Z}"));
     try t.expectEqualStrings("-0400", try ev(&it, "clock format 1909742400 -timezone EST5EDT,59,299 -format %z"));
 }
+
+test "clock of Tcl 9.1: the range errors and the code of a free-form error" {
+    var it: tcl.Interp = undefined;
+    try it.init(t.allocator);
+    defer it.deinit();
+    try it.allow(@backingInt(tcl.interp.Capability.clock));
+    try it.setTclVersion(.v9_1);
+    try t.expectEqualStrings("{integer value too large to represent} {CLOCK badOption 0x00F0000000000001}", try ev(&it, "catch {clock format 0x00F0000000000001 -gmt 1} m o; list $m [dict get $o -errorcode]"));
+    try t.expectEqualStrings("{CLOCK badOption 0x8000000000000000}", try ev(&it, "catch {clock format 0x8000000000000000 -gmt 1} m o; list [dict get $o -errorcode]"));
+    try t.expectEqualStrings("{CLOCK dateTooLarge}", try ev(&it, "catch {clock scan 99999999999999999999 -format %s -gmt 1 -base 0} m o; list [dict get $o -errorcode]"));
+    try t.expectEqualStrings("{requested date too large to represent} {CLOCK dateTooLarge}", try ev(&it, "catch {clock scan 5373485 -format %J -gmt 1 -base 0} m o; list $m [dict get $o -errorcode]"));
+    try t.expectEqualStrings("{TCL VALUE DATE PARSE}", try ev(&it, "catch {clock scan {bogus words} -gmt 1 -base 0} m o; list [dict get $o -errorcode]"));
+}

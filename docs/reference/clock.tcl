@@ -193,6 +193,7 @@ command clock {
             example {clock format 0 -format {%H:%M %Z} -timezone EST5EDT,M3.2.0,M11.1.0} {19:00 EST}
             example {clock format 15552000 -format {%H:%M %Z %z} -timezone EST5EDT,M3.2.0,M11.1.0} {20:00 EDT -0400} -note {15552000 is a time of June 1970, in daylight time.}
             example {clock format 15552000 -format {%H:%M %Z} -timezone EST5EDT,J60,J300} {20:00 EDT}
+            error {clock format 0x00F0000000000001 -gmt 1} {integer value too large to represent} {CLOCK badOption 0x00F0000000000001} -tcl 9.1
             error {clock format 0 -timezone bogus} {time zone "bogus" not found} {CLOCK badTimeZone bogus}
             error {clock format 0 -gmt 1 -timezone :UTC} {cannot use -gmt and -timezone in same call} {CLOCK gmtWithTimezone}
         }
@@ -245,7 +246,7 @@ command clock {
         example {clock scan "Sat, 01 Jan 2000 00:00:00" -gmt 1} 946684800
         example {clock scan "1970-02-30" -format %Y-%m-%d -gmt 1} 5184000 -tcl 8.6 -note {Day 30 of February rolls over to March 2.}
         error {clock scan "1970-02-30" -format %Y-%m-%d -gmt 1} {unable to convert input string: invalid day} {CLOCK invInpStr day} -tcl 9.1
-        error {clock scan "bogus words" -gmt 1} {unable to convert date-time string "bogus words": syntax error} {CLOCK badInputString} -tcl 9.1
+        error {clock scan "bogus words" -gmt 1} {unable to convert date-time string "bogus words": syntax error (characters 0-4)} {TCL VALUE DATE PARSE} -tcl 9.1
         error {clock scan "bogus words" -gmt 1} {unable to convert date-time string "bogus words": syntax error (characters 0-4)} NONE -tcl 8.6 -note {The numbers are the columns of the first word that the grammar does not accept.}
         error {clock scan abc -format %Y -gmt 1} {input string does not match supplied format} {CLOCK badInputString}
         error {clock scan x -format %Q -gmt 1} {input string does not match supplied format} {CLOCK badInputString} -note {%Q reads a stardate.}
