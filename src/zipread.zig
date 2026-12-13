@@ -22,7 +22,7 @@
 const std = @import("std");
 const Allocator = std.mem.Allocator;
 
-pub const Error = error{ NotZip, BadArchive, Encrypted, BadMethod, BadName, Duplicate, BadData } || Allocator.Error;
+pub const Error = error{ NotZip, BadArchive, Encrypted, BadMethod, BadName, Duplicate, BadData, NoPassword, BadPassword } || Allocator.Error;
 
 pub const Method = enum(u16) { stored = 0, deflate = 8, _ };
 
@@ -40,12 +40,68 @@ pub const Entry = struct {
     data: u64,
     /// The offset of the local header in the archive.
     header: u64,
+    /// The data has the traditional encryption of PKWARE: 12 bytes of
+    /// header, then the data, each byte through the keys.
+    encrypted: bool = false,
+    /// The last byte of the encryption header: the high byte of the CRC,
+    /// or of the DOS time when the sizes follow the data (flag 8).
+    check: u8 = 0,
 };
+
+/// The keys of the traditional encryption of PKWARE (APPNOTE.TXT 6.1).
+const Keys = struct {
+    k: [3]u32 = .{ 0x12345678, 0x23456789, 0x34567890 },
+
+    const table = blk: {
+        @setEvalBranchQuota(10000);
+        var t: [256]u32 = undefined;
+        for (0..256) |i| {
+            var c: u32 = @intCast(i);
+            for (0..8) |_| c = if (c & 1 != 0) 0xedb88320 ^ (c >> 1) else c >> 1;
+            t[i] = c;
+        }
+        break :blk t;
+    };
+
+    fn crc(c: u32, b: u8) u32 {
+        return table[(c ^ b) & 0xff] ^ (c >> 8);
+    }
+
+    fn update(ks: *Keys, b: u8) void {
+        ks.k[0] = crc(ks.k[0], b);
+        ks.k[1] = (ks.k[1] +% (ks.k[0] & 0xff)) *% 134775813 +% 1;
+        ks.k[2] = crc(ks.k[2], @intCast(ks.k[1] >> 24));
+    }
+
+    fn decrypt(ks: *Keys, c: u8) u8 {
+        const t: u32 = (ks.k[2] | 2) & 0xffff;
+        const d = c ^ @as(u8, @truncate((t *% (t ^ 1)) >> 8));
+        ks.update(d);
+        return d;
+    }
+};
+
+/// The data of an encrypted entry with `password`, in a new buffer of
+/// `a`, with no encryption header.
+fn decrypt(a: Allocator, raw: []const u8, e: *const Entry, password: ?[]const u8) Error![]u8 {
+    const pw = password orelse return error.NoPassword;
+    if (raw.len < 12) return error.BadData;
+    var ks: Keys = .{};
+    for (pw) |b| ks.update(b);
+    var last: u8 = 0;
+    for (raw[0..12]) |c| last = ks.decrypt(c);
+    if (last != e.check) return error.BadPassword;
+    const out = try a.alloc(u8, raw.len - 12);
+    for (raw[12..], out) |c, *d| d.* = ks.decrypt(c);
+    return out;
+}
 
 pub const Archive = struct {
     bytes: []const u8,
     /// Sorted by name.
     entries: []Entry,
+    /// The password of the encrypted entries, or null.
+    password: ?[]const u8 = null,
 
     pub fn deinit(z: *Archive, a: Allocator) void {
         a.free(z.entries);
@@ -95,10 +151,16 @@ pub const Archive = struct {
     /// The data of a file entry. A stored entry is a slice of the
     /// archive. A deflate entry goes in a new buffer from `a`.
     pub fn extract(z: *const Archive, a: Allocator, e: *const Entry) Error![]const u8 {
-        const raw = z.bytes[@intCast(e.data)..@intCast(e.data + e.csize)];
+        var raw = z.bytes[@intCast(e.data)..@intCast(e.data + e.csize)];
+        var plain: ?[]u8 = null;
+        if (e.encrypted) {
+            plain = try decrypt(a, raw, e, z.password);
+            raw = plain.?;
+        }
+        errdefer if (plain) |b| a.free(b);
         switch (e.method) {
             .stored => {
-                if (e.size != e.csize) return error.BadData;
+                if (e.size != raw.len) return error.BadData;
                 if (std.hash.Crc32.hash(raw) != e.crc) return error.BadData;
                 return raw;
             },
@@ -109,6 +171,7 @@ pub const Archive = struct {
                 const got = @import("inflate").inflate(out, raw) catch return error.BadData;
                 if (got != n) return error.BadData;
                 if (std.hash.Crc32.hash(out) != e.crc) return error.BadData;
+                if (plain) |b| a.free(b);
                 return out;
             },
             _ => return error.BadMethod,
@@ -167,7 +230,8 @@ pub const Archive = struct {
             if (next > cd_end) return error.BadArchive;
             var name = bytes[h + 46 .. h + 46 + nlen];
             const extra = bytes[h + 46 + nlen .. h + 46 + nlen + xlen];
-            if (flags & 1 != 0) return error.Encrypted;
+            // Strong encryption (flag 0x40) is not the traditional kind.
+            if (flags & 0x40 != 0) return error.Encrypted;
             if (method != .stored and method != .deflate) return error.BadMethod;
             var mtime = dosTime(date, time);
             // The extra fields: zip64 sizes (0x0001) and the Unix time (0x5455).
@@ -209,8 +273,10 @@ pub const Archive = struct {
             if (rd32(bytes, l) != 0x04034b50) return error.BadArchive;
             const data = lh + 30 + rd16(bytes, l + 26) + rd16(bytes, l + 28);
             if (data > bytes.len or bytes.len - data < csize) return error.BadArchive;
-            if (method == .stored and csize != size) return error.BadData;
-            list.appendAssumeCapacity(.{ .name = name, .dir = dir, .method = method, .size = size, .csize = csize, .crc = crc, .mtime = mtime, .data = data, .header = lh });
+            const enc = flags & 1 != 0 and !dir;
+            if (method == .stored and csize != (if (enc) size + 12 else size)) return error.BadData;
+            const check: u8 = if (flags & 8 != 0) @intCast(time >> 8) else @intCast(crc >> 24);
+            list.appendAssumeCapacity(.{ .name = name, .dir = dir, .method = method, .size = size, .csize = csize, .crc = crc, .mtime = mtime, .data = data, .header = lh, .encrypted = enc, .check = check });
             p = next;
         }
         const entries = try list.toOwnedSlice(a);
@@ -383,10 +449,10 @@ test "zipread: bad names, encryption, and a size past the memory" {
         defer z.deinit(a);
         break :blk std.mem.indexOf(u8, zip, "PK\x01\x02").?;
     };
-    // Encryption.
-    buf[cd + 8] |= 1;
+    // Strong encryption.
+    buf[cd + 8] |= 0x40;
     try std.testing.expectError(error.Encrypted, Archive.parse(a, buf));
-    buf[cd + 8] &= 0xfe;
+    buf[cd + 8] &= 0xbf;
     // A size of 4 GiB for the first deflate entry: the allocation
     // fails at the limit of the allocator.
     var z = try Archive.parse(a, buf);
@@ -398,4 +464,77 @@ test "zipread: bad names, encryption, and a size past the memory" {
     bomb.size = 0xfffffff0;
     var lim = std.heap.FixedBufferAllocator.init(&.{});
     try std.testing.expectError(error.OutOfMemory, z.extract(lim.allocator(), &bomb));
+}
+
+/// A zip of one stored entry with the traditional encryption.
+fn encryptedZip(a: Allocator, name: []const u8, data: []const u8, password: []const u8) ![]u8 {
+    const crc = std.hash.Crc32.hash(data);
+    var ks: Keys = .{};
+    for (password) |b| ks.update(b);
+    var body: std.ArrayList(u8) = .empty;
+    defer body.deinit(a);
+    var head: [12]u8 = .{ 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, @intCast(crc >> 24) };
+    for (&head) |*p| {
+        const t: u32 = (ks.k[2] | 2) & 0xffff;
+        const c = p.* ^ @as(u8, @truncate((t *% (t ^ 1)) >> 8));
+        ks.update(p.*);
+        p.* = c;
+    }
+    try body.appendSlice(a, &head);
+    for (data) |p| {
+        const t: u32 = (ks.k[2] | 2) & 0xffff;
+        try body.append(a, p ^ @as(u8, @truncate((t *% (t ^ 1)) >> 8)));
+        ks.update(p);
+    }
+    var out: std.ArrayList(u8) = .empty;
+    errdefer out.deinit(a);
+    const w = struct {
+        fn u16le(l: *std.ArrayList(u8), al: Allocator, v: u16) !void {
+            try l.appendSlice(al, &std.mem.toBytes(std.mem.nativeToLittle(u16, v)));
+        }
+        fn u32le(l: *std.ArrayList(u8), al: Allocator, v: u32) !void {
+            try l.appendSlice(al, &std.mem.toBytes(std.mem.nativeToLittle(u32, v)));
+        }
+    };
+    const n: u32 = @intCast(data.len);
+    const cs: u32 = n + 12;
+    try w.u32le(&out, a, 0x04034b50);
+    for ([_]u16{ 20, 1, 0, 0, 0 }) |v| try w.u16le(&out, a, v);
+    for ([_]u32{ crc, cs, n }) |v| try w.u32le(&out, a, v);
+    try w.u16le(&out, a, @intCast(name.len));
+    try w.u16le(&out, a, 0);
+    try out.appendSlice(a, name);
+    try out.appendSlice(a, body.items);
+    const cd: u32 = @intCast(out.items.len);
+    try w.u32le(&out, a, 0x02014b50);
+    for ([_]u16{ 20, 20, 1, 0, 0, 0 }) |v| try w.u16le(&out, a, v);
+    for ([_]u32{ crc, cs, n }) |v| try w.u32le(&out, a, v);
+    for ([_]u16{ @intCast(name.len), 0, 0, 0, 0 }) |v| try w.u16le(&out, a, v);
+    try w.u32le(&out, a, 0);
+    try w.u32le(&out, a, 0);
+    try out.appendSlice(a, name);
+    const cd_size: u32 = @as(u32, @intCast(out.items.len)) - cd;
+    try w.u32le(&out, a, 0x06054b50);
+    for ([_]u16{ 0, 0, 1, 1 }) |v| try w.u16le(&out, a, v);
+    try w.u32le(&out, a, cd_size);
+    try w.u32le(&out, a, cd);
+    try w.u16le(&out, a, 0);
+    return out.toOwnedSlice(a);
+}
+
+test "zipread: the traditional encryption needs the password" {
+    const a = std.testing.allocator;
+    const zip = try encryptedZip(a, "secret.txt", "the plain text", "pw");
+    defer a.free(zip);
+    var z = try Archive.parse(a, zip);
+    defer z.deinit(a);
+    const e = z.find("secret.txt").?;
+    try std.testing.expect(e.encrypted);
+    try std.testing.expectError(error.NoPassword, z.extract(a, e));
+    z.password = "bad";
+    try std.testing.expectError(error.BadPassword, z.extract(a, e));
+    z.password = "pw";
+    const got = try z.extract(a, e);
+    defer a.free(got);
+    try std.testing.expectEqualStrings("the plain text", got);
 }

@@ -1,0 +1,1 @@
+- **`zipfs mount` reads an archive with the traditional encryption of PKWARE** (#2383): the password is the last word of `zipfs mount`. A read of an encrypted file with no password or a bad password fails with the messages of Tcl 9.1.
