@@ -155,3 +155,28 @@ test "the collector keeps a command value while the string lives" {
     it.collect();
     try testing.expectEqualStrings("2", try it.str(try it.eval("eval [list $cb kept]")));
 }
+
+fn runExpandForms(jit: bool) !void {
+    var it: tcl.Interp = undefined;
+    try it.init(testing.allocator);
+    defer it.deinit();
+    if (jit and !it.enableJit(.{ .threshold = 0 })) return error.SkipZigTest;
+    got_len = 0;
+    _ = try it.eval("proc puts args {error shadow}");
+    try it.setVar("cv", try it.commandValue("puts boom", hello, null));
+    // A compiled expansion of the value, at the top and in a proc.
+    try testing.expectEqualStrings("3", try it.str(try it.eval("{*}$cv moveto 0.5")));
+    try testing.expectEqualStrings("3", try it.str(try it.eval("proc p {} {{*}$::cv scroll 2}; p; p")));
+    // eval with more words keeps the command and splits each other word.
+    try testing.expectEqualStrings("4", try it.str(try it.eval("eval $cv x {y z}")));
+    try testing.expectEqualStrings("4", try it.str(try it.eval("proc q {} {eval $::cv a {b c}}; q; q")));
+    try testing.expectEqualStrings("moveto;0.5;scroll;2;scroll;2;x;y;z;a;b;c;a;b;c;", got[0..got_len]);
+}
+
+test "a command value stays through {*} and eval with more words" {
+    try runExpandForms(false);
+}
+
+test "a command value stays through {*} and eval with more words, with the JIT" {
+    try runExpandForms(true);
+}
