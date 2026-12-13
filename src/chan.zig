@@ -2292,7 +2292,14 @@ fn copyFail(it: *Interp, e: Error, c: *Channel, what: []const u8) Error {
 /// or no data without a block.
 fn copyData(it: *Interp, from: *Channel, to: *Channel, limit: ?usize, total: *usize, read_side: *bool) Error!void {
     while (limit == null or total.* < limit.?) {
-        if (from.rpos >= from.rbuf.items.len and !try fillCopy(it, from, read_side)) break;
+        if (from.rpos >= from.rbuf.items.len) {
+            // The output of a copy is unbuffered, as in Tcl
+            // (TclCopyChannel, tclIO.c): the bytes go out before the
+            // next read, which can wait for the other side to answer
+            // them (io-53.12.1).
+            try flushOut(it, to);
+            if (!try fillCopy(it, from, read_side)) break;
+        }
         var chunk = from.rbuf.items[from.rpos..];
         if (limit) |n| chunk = chunk[0..@min(chunk.len, n - total.*)];
         if (from.enc) |e| {
