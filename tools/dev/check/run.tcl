@@ -166,11 +166,10 @@ proc dev::check::signature {reason failed} {
     format %08x $h
 }
 
-# The folders of the user in the temp folder, except the ones that stay
+# The folders of the user in the folder `root`, except the ones that stay
 # by design: the sockets of `ztcl observe`, and the folders of Chromium
 # and of the compile cache of Node, which no setting moves.
-proc dev::check::tmpDirs {} {
-    set root [dev::tmpRoot]
+proc dev::check::tmpDirs {root} {
     set out [dict create]
     foreach d [glob -nocomplain -types d -directory $root *] {
         set t [file tail $d]
@@ -212,8 +211,13 @@ proc dev::check::runOne {name ctx results} {
     }
     set logs [dict get $ctx logs]
     set log [file join $logs $name.log]
-    set env [lmap {k v} [list DEV_RUN $logs DEV_CHECK $name DEV_CAP [dict get $ctx cap] \
-        DEV_CHROME [dict get $ctx chrome]] {shellWord $k=$v}]
+    set vars [list DEV_RUN $logs DEV_CHECK $name DEV_CAP [dict get $ctx cap] DEV_CHROME [dict get $ctx chrome]]
+    # The temp folder of the check (`check.tcl`).
+    if {[dict exists $ctx tmp]} {
+        lappend vars TMPDIR [dict get $ctx tmp]
+        if {$::tcl_platform(platform) eq "windows"} {lappend vars TEMP [dict get $ctx tmp] TMP [dict get $ctx tmp]}
+    }
+    set env [lmap {k v} $vars {shellWord $k=$v}]
     dev::events::emit start $name $log
     set start [clock seconds]
     set r [timed $name $log [dict get $c limit] [join $env]]

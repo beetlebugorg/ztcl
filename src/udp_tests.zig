@@ -58,7 +58,10 @@ test "a UDP channel sends and receives datagrams on loopback" {
     try t.expectEqualStrings("1", try ev(&it, "expr {[fconfigure $s -peer] eq [list 127.0.0.1 [fconfigure $t -myport]]}"));
     // One flush is one datagram.
     _ = try ev(&it, "fconfigure $s -remote [list 127.0.0.1 [fconfigure $t -myport]]; puts -nonewline $s abc; puts -nonewline $s def; flush $s");
-    try t.expectEqualStrings("abcdef", try ev(&it, "fconfigure $t -blocking 0; read $t"));
+    // A blocking read waits for the datagram: on a busy host it can come
+    // after the flush returns (ztcl#2389).
+    try t.expectEqualStrings("abcdef", try ev(&it, "read $t 6"));
+    try t.expectEqualStrings("0", try ev(&it, "fconfigure $t -blocking 0; string length [read $t]"));
     try t.expectEqualStrings("-blocking -buffering -buffersize -encoding -eofchar -translation -broadcast -dropped -family -mcastgroups -mcastloop -myport -peer -remote -ttl", try ev(&it, "dict keys [fconfigure $s]"));
     try t.expectEqualStrings("inet 0 {}", try ev(&it, "list [fconfigure $s -family] [fconfigure $s -dropped] [fconfigure $s -mcastgroups]"));
     _ = try ev(&it, "fconfigure $s -ttl 7 -broadcast 1");

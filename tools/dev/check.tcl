@@ -202,25 +202,35 @@ dev::sub check run {
     set results [dict create]
     foreach n $skip {dict set results $n skip}
     set left 0
-    # A temporary folder that a check leaves. Other processes of the host
-    # make and remove such folders too, so a folder counts only when it
-    # still exists at the end of the run.
-    set newTmp [dict create]
+    # A temporary folder that a check leaves. Each check gets a temp
+    # folder of its own as TMPDIR, so a folder that a daemon of the host
+    # makes in the temp folder of the user counts for no check, as on
+    # macOS (ztcl#2389). A folder counts when it still exists at the end
+    # of the run, so a process of the check may remove it later.
+    set ownTmp [dict create]
+    set i 0
     foreach n $run {
         if {$n in $skip} continue
-        set before [dev::check::tmpDirs]
-        set state [dev::check::runOne $n $ctx $results]
+        set dir [file join [dev::tmpRoot] zc[pid]-[incr i]]
+        file delete -force $dir
+        file mkdir $dir
+        dict set ownTmp $dir $n
+        set state [dev::check::runOne $n [dict replace $ctx tmp $dir] $results]
         dict set results $n $state
-        foreach d [dict keys [dev::check::tmpDirs]] {
-            if {[dict exists $before $d]} continue
-            dict set newTmp $d $n
-        }
         if {$state eq "fail" && $stop} break
     }
-    dict for {d n} $newTmp {
-        if {![file exists $d]} continue
-        dev::events::emit note $n [format "FAIL  %-16s %s left %s" tmp $n $d]
-        incr left
+    dict for {dir n} $ownTmp {
+        # A failed check can keep its folder for the debug, and its
+        # failure counts already.
+        if {[dict exists $results $n] && [dict get $results $n] eq "fail"} {
+            file delete -force $dir
+            continue
+        }
+        foreach d [lsort [dict keys [dev::check::tmpDirs $dir]]] {
+            dev::events::emit note $n [format "FAIL  %-16s %s left %s" tmp $n [file tail $d]]
+            incr left
+        }
+        file delete -force $dir
     }
     set ok [llength [dict keys [dict filter $results value ok]]]
     set fail [expr {[llength [dict keys [dict filter $results value fail]]] + $left}]
