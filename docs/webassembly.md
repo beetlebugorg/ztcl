@@ -181,7 +181,7 @@ ztcl build --wasm --base zig-out/lib/ztcl.wasm --embed data -o app.wasm lib.tcl 
 app.wasm: 1014418 bytes (ztcl.wasm: 1014098 bytes, bundle: 311 bytes)
 ```
 
-- The scripts run in order in one interpreter, as `ztcl lib.tcl app.tcl` runs them. An error stops the scripts.
+- The scripts run in order in one interpreter, as `ztcl --scripts lib.tcl app.tcl` runs them. An error stops the scripts.
 - `--embed PATH` adds a file, or each file below a folder. Give a relative path with no `..`. Use `--embed` more than one time for more paths.
 - `--base FILE` is the module to copy. With no `--base`, the command uses the environment variable `ZTCL_WASM`, then `../lib/ztcl.wasm` from the folder of the `ztcl` program. Use the `ztcl.wasm` of the same version as the `ztcl` program, or the `ztcl.wasm` of the npm package. The module of `zig build wasm-threads` is not a base.
 - The bundle has the source text of the scripts. The interpreter compiles them when the bundle runs.

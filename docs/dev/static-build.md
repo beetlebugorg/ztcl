@@ -28,7 +28,7 @@ ztcl build --wasm -o app.wasm main.tcl          # the form of today
 | `--compress` | Stores each file with deflate. The default is stored entries, which the runtime reads with no copy. |
 | `--wasm` | The form of today (`src/cli/buildcmd.zig`), with no change. |
 
-The scripts run in order, as `ztcl a.tcl b.tcl` does. Each script is also a file under the mount, so `source [file join [file dirname [info script]] util.tcl]` works. The words after the program name go to `$argv`. The binary reads no option of the `ztcl` program, so a program has all of its words.
+The scripts run in order, as `ztcl --scripts a.tcl b.tcl` does. Each script is also a file under the mount, so `source [file join [file dirname [info script]] util.tcl]` works. The words after the program name go to `$argv`. The binary reads no option of the `ztcl` program, so a program has all of its words.
 
 ## The binary layout
 
