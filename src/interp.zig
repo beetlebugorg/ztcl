@@ -1475,6 +1475,9 @@ pub const Interp = struct {
     file_guard: bool = false,
     /// The handler of `namespace unknown` for each namespace.
     ns_unknown: std.StringHashMapUnmanaged(Value) = .empty,
+    /// Set for one lookup: the call of the target of an alias, which
+    /// takes the unknown handler of the global namespace (TCL_EVAL_INVOKE).
+    unknown_global: bool = false,
     /// The key that each import key came from (`namespace import`): an
     /// import of `::b::f` into `c` gives "c::f" -> "b::f", also when
     /// `b::f` is an import itself. A `namespace forget` with qualifiers
