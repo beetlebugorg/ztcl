@@ -1,0 +1,1 @@
+- **A trace runs a command value as its command** (#2400): `trace add variable`, `command`, and `execution` call a command value, or a list that starts with one, with the trace words as more words. The text of the value is not parsed.

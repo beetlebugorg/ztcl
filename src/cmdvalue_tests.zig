@@ -183,3 +183,16 @@ test "a command value stays through {*} and eval with more words" {
 test "a command value stays through {*} and eval with more words, with the JIT" {
     try runExpandForms(true);
 }
+
+test "trace add runs a command value with the trace words" {
+    var it: tcl.Interp = undefined;
+    try it.init(testing.allocator);
+    defer it.deinit();
+    got_len = 0;
+    _ = try it.eval("proc puts args {error shadow}");
+    try it.setVar("cb", try it.commandValue("puts boom", hello, null));
+    _ = try it.eval("set x 1; trace add variable x write $cb; set x 2");
+    _ = try it.eval("proc p {} {}; trace add command p rename [list $cb c]; rename p q");
+    _ = try it.eval("trace add execution q enter $cb; q");
+    try testing.expectEqualStrings("x;;write;c;::p;::q;rename;q;enter;", got[0..got_len]);
+}
