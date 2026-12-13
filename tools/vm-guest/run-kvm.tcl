@@ -31,6 +31,8 @@ vmg::write kernel.name $kernel
 vmg::must $ztcl --root . --allow vm,file,channels,clock,event,socket,thread $here/test-kvm.tcl
 # exec -vm and open "|-vm ..." (ztcl#577).
 vmg::must $ztcl --root . --allow vm,file,channels,clock,event,exec $here/test-kvm-exec.tcl
+# The kernel features of process isolation (ztcl#1315).
+vmg::must $ztcl --root . --allow vm,file,channels,clock,event,exec $here/test-kvm-isolation.tcl
 # ztcl::pty spawn -isolation vm: a program on a PTY of the guest.
 vmg::must $ztcl --root . --allow vm,file,channels,clock,event,exec $here/test-kvm-pty.tcl
 # thread::create -isolation vm (ztcl#613): the guest of the `ztcl` program, from
