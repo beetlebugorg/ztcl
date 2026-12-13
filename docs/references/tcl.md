@@ -169,7 +169,15 @@ The headers `generic/tcl.h`, `generic/tclDecls.h`, `generic/tclPlatDecls.h`, `ge
 
 **License:** Tcl/Tk License (BSD style). The terms are in [`licenses/tcl-license.txt`](../../licenses/tcl-license.txt), and the SDK installs them in `share/doc/libztcl/tcl-license.txt`.
 
-**How ztcl uses it:** `packaging/libztcl/include/` has the five files with no change, at the request of the maintainer, so that C programs and extensions compile against libztcl (issue #246, [docs/libztcl.md](../libztcl.md)). `zig build libztcl` installs them in `include/tcl8.6`. They are the one copy of Tcl files in the repository. No ztcl code includes them. The stub library `src/tclstub.zig` is new code: it follows the manual page `Tcl_InitStubs.3` and the layouts of these headers, and it has no code of `generic/tclStubLib.c`. `lib/tclConfig.sh` and the `.pc` files of the SDK have the variable names of the files that Tcl installs, with new values.
+**How ztcl uses it:** `packaging/libztcl/include/` has the five files with no change, at the request of the maintainer, so that C programs and extensions compile against libztcl (issue #246, [docs/libztcl.md](../libztcl.md)). `zig build libztcl` installs them in `include/tcl8.6`. They and the headers of 9.1 below are the copies of Tcl files in the repository. No ztcl code includes them. The stub library `src/tclstub.zig` is new code: it follows the manual page `Tcl_InitStubs.3` and the layouts of these headers, and it has no code of `generic/tclStubLib.c`. `lib/tclConfig.sh` and the `.pc` files of the SDK have the variable names of the files that Tcl installs, with new values.
+
+### The headers of Tcl 9.1 in the SDK of libztcl
+
+The same five headers of the Tcl source, tag `core-9-1-0`.
+
+**License:** Tcl/Tk License (BSD style), as above.
+
+**How ztcl uses it:** `packaging/libztcl/include9.1/` has the five files with no change, for the kit of 9.1, the default of `zig build libztcl` (issue #2401). The build installs them in `include/tcl9.1` and `include`. No ztcl code includes them. For 9.1, `src/tclstub.zig` follows the checks of `Tcl_InitStubs` that the manual page of Tcl 9.1 gives: the magic value of the interp and the name `tcl`.
 
 ### The syntax errors of expressions
 

@@ -1,6 +1,6 @@
 # libztcl
 
-libztcl is a shared library with the C API of Tcl 8.6. A program that links libtcl8.6 loads libztcl in its place and runs its Tcl on ztcl, with no change to the program (issue #246).
+libztcl is a shared library with the C API of Tcl 9.1 by default, or of Tcl 8.6 with `-Dtcl-api=8.6` (ztcl#2401). A program that links libtcl8.6 loads libztcl in its place and runs its Tcl on ztcl, with no change to the program (issue #246).
 
 ## Build and use
 
@@ -10,7 +10,7 @@ zig build libztcl
 
 The step writes `zig-out/lib/libtcl8.6.so` on Linux (the SONAME is `libtcl8.6.so`), `zig-out/lib/libtcl8.6.dylib` on macOS (the install name is `@rpath/libtcl8.6.dylib`), and `zig-out/bin/tcl86t.dll` with `zig-out/lib/tcl86t.lib` on Windows, the names of a Tcl 8.6 with threads there.
 
-`-Dtcl-api=9.0` or `-Dtcl-api=9.1` builds the C API level of that Tcl in place of 8.6 (ztcl#1359, `src/cext/api.zig`): `libtcl9.0.so`, `libtcl9.0.dylib`, or `tcl90.dll` (and `9.1`, `tcl91.dll`). The SONAME is the file name. On macOS the install name is `@rpath/FILE`, and the compatibility version and the current version are 8.6.0 and 8.6.16, 9.0.0 and 9.0.4, or 9.1.0 and 9.1.0: the linker of Zig writes no compatibility version, so `tools/macho-sign` writes both into `LC_ID_DYLIB` and signs the library again. An interp of `Tcl_CreateInterp` follows the release of the level (`info patchlevel` gives `8.6.16`, `9.0.4`, or `9.1.0`). Another value stops the build with `-Dtcl-api must be 8.6, 9.0, or 9.1`. The slot tables and the kit of 9.0 and 9.1 are ztcl#1904: a 9 build has the C ABI checks of `src/cext/abi.zig` and installs no kit yet.
+`-Dtcl-api=9.0` or `-Dtcl-api=9.1` builds the C API level of that Tcl in place of 8.6 (ztcl#1359, `src/cext/api.zig`): `libtcl9.0.so`, `libtcl9.0.dylib`, or `tcl90.dll` (and `9.1`, `tcl91.dll`). The SONAME is the file name. On macOS the install name is `@rpath/FILE`, and the compatibility version and the current version are 8.6.0 and 8.6.16, 9.0.0 and 9.0.4, or 9.1.0 and 9.1.0: the linker of Zig writes no compatibility version, so `tools/macho-sign` writes both into `LC_ID_DYLIB` and signs the library again. An interp of `Tcl_CreateInterp` follows the release of the level (`info patchlevel` gives `8.6.16`, `9.0.4`, or `9.1.0`). Another value stops the build with `-Dtcl-api must be 8.6, 9.0, or 9.1`. A 9.1 build installs a kit: the headers of Tcl 9.1 (`packaging/libztcl/include9.1`), `libtclstub.a`, and a `tclConfig.sh`. Its `Tcl_InitStubs` follows the checks of Tcl 9: the magic value and the name `tcl`. A 9.0 build installs no kit (ztcl#1904).
 
 
 ### API levels

@@ -92,7 +92,7 @@ The root jail lets the file and channel suites run, so do the jail before `exec`
 
 ```sh
 zig build test
-zig build && zig build suite-runner
+zig build && zig build -Dtcl-api=8.6 suite-runner
 tools/suite.sh -r zig-out/bin/ztcl-suite coroutine.test event.test timer.test socket.test exec.test fCmd.test
 ```
 

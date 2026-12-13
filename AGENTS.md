@@ -26,7 +26,7 @@ A tool `tools/NAME.tcl` runs in ztcl: `zig-out/bin/ztcl --allow file,channels,ex
 |---|---|
 | `zig build` | Builds the `ztcl` program in Debug: fast to compile, with every safety check. Use this for work and tests. |
 | `zig build -Doptimize=ReleaseFast` | Builds the release `ztcl` program. Use it only for releases, benchmarks, and size numbers. |
-| `zig build -Doptimize=ReleaseSafe suite-runner` | Builds the suite runner for the Tcl suites: optimized, with safety checks. |
+| `zig build -Doptimize=ReleaseSafe -Dtcl-api=8.6 suite-runner` | Builds the suite runner for the Tcl suites: optimized, with safety checks. |
 | `zig build test` | Runs the unit tests. |
 | `zig build run -- script.tcl` | Runs a script. |
 | `zig build bench` | Runs the point proc benchmark. |

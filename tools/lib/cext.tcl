@@ -237,11 +237,12 @@ proc cext::stripCR {args} {
     foreach f $args {cext::write $f [string map [list \r\n \n] [run::read $f]]}
 }
 
-# Checks that a program loads the libtcl8.6.so of a folder.
-proc cext::checkLdd {prog lib} {
+# Checks that a program loads the libtcl of a folder: libtcl8.6.so, or
+# another name such as libtcl9.1.so.
+proc cext::checkLdd {prog lib {name libtcl8.6.so}} {
     if {[catch {exec sh -c {command -v ldd}}]} return
-    if {[string first $lib/libtcl8.6.so [exec ldd $prog]] < 0} {
-        puts "[file tail $prog] does not load $lib/libtcl8.6.so"
+    if {[string first $lib/$name [exec ldd $prog]] < 0} {
+        puts "[file tail $prog] does not load $lib/$name"
         exit 1
     }
 }

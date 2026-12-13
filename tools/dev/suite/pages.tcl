@@ -343,7 +343,7 @@ dev::sub suite pages {
     floors: a floor only goes up. Only the nightly job runs this command
     and commits the files; a change does not edit them. With -run, run
     both suites first, with and without the JIT. Build the two suite
-    runners first: zig build -Doptimize=ReleaseSafe suite-runner, and zig
+    runners first: zig build -Doptimize=ReleaseSafe -Dtcl-api=8.6 suite-runner, and zig
     build -Dcext=true -Dtcl-api=9.1 -Doptimize=ReleaseSafe --prefix
     zig-out/suite-9.1 suite-runner.
 } {

@@ -1088,11 +1088,14 @@ jobs:
       - name: Build libztcl and compare embedders with libtcl8.6
         run: |
           ulimit -v 6000000
-          zig build libztcl
+          zig build libztcl -Dtcl-api=8.6
           TCLSH=tclsh8.6 zig-out/bin/ztcl --allow file,channels,exec,env --tclsh tools/libztcl/check.tcl
           TCLSH=tclsh8.6 zig-out/bin/ztcl --allow file,channels,exec,env --tclsh tools/libztcl/tclsh.tcl
-          zig build libztcl --prefix "$RUNNER_TEMP/kit"
-          TCLSH=tclsh8.6 zig-out/bin/ztcl --allow file,channels,exec,env --tclsh tools/libztcl/kit.tcl "$RUNNER_TEMP/kit" zig-out/bin/ztcl
+          zig build libztcl -Dtcl-api=8.6 --prefix "$RUNNER_TEMP/kit"
+          zig build install -Dcext=true -Dtcl-api=8.6 -p "$RUNNER_TEMP/z86"
+          TCLSH=tclsh8.6 zig-out/bin/ztcl --allow file,channels,exec,env --tclsh tools/libztcl/kit.tcl "$RUNNER_TEMP/kit" "$RUNNER_TEMP/z86/bin/ztcl"
+          zig build libztcl --prefix "$RUNNER_TEMP/kit9"
+          zig-out/bin/ztcl --allow file,channels,exec,env --tclsh tools/libztcl/kit.tcl "$RUNNER_TEMP/kit9" zig-out/bin/ztcl
       # The import table of _tkinter at each level (ztcl#1365): at 8.6
       # also on the Tcl 8.6.16 of the step above.
       - name: Check the import table of _tkinter
@@ -1263,7 +1266,7 @@ jobs:
           echo "NDK: $ANDROID_NDK_HOME"
           for a in aarch64 x86_64; do
             zig build install libztcl test-bin -Dtarget=$a-linux-android --prefix "out/$a" --summary line
-            zig build suite-runner -Doptimize=ReleaseSafe -Dtarget=$a-linux-android --prefix "out/$a" --summary line
+            zig build suite-runner -Dtcl-api=8.6 -Doptimize=ReleaseSafe -Dtarget=$a-linux-android --prefix "out/$a" --summary line
           done
       - name: Check the binaries
         shell: bash
@@ -1324,7 +1327,7 @@ jobs:
       - name: Suite with and without the JIT
         run: |
           zig build -Doptimize=ReleaseSafe
-          zig build -Doptimize=ReleaseSafe suite-runner
+          zig build -Doptimize=ReleaseSafe -Dtcl-api=8.6 suite-runner
           zig build -Doptimize=ReleaseSafe jit-probe
           # The file system of macOS ignores case, so the names of the
           # counts files differ in more than case.
@@ -1395,7 +1398,7 @@ jobs:
           # space limit: it needs more than 6 GB for this runner on
           # arm64. The limit applies to the tests.
           zig build -Doptimize=ReleaseSafe
-          zig build -Doptimize=ReleaseSafe suite-runner
+          zig build -Doptimize=ReleaseSafe -Dtcl-api=8.6 suite-runner
           ulimit -v 6000000
           zig-out/bin/ztcl --allow file,channels,exec,env --tclsh tools/jit/jit-diff.tcl
           zig-out/bin/ztcl --allow file,channels,exec,env --tclsh tools/jit/jit-diff.tcl -t
@@ -1800,7 +1803,7 @@ jobs:
           configs: ${{ needs.plan.outputs.cfg_suite_full }}
       - name: Run the suite
         run: |
-          zig build -Doptimize=ReleaseSafe suite-runner
+          zig build -Doptimize=ReleaseSafe -Dtcl-api=8.6 suite-runner
           r=$PWD/zig-out/bin/ztcl-suite
           command -v tclsh > /dev/null || sudo apt-get install -y -qq tcl > /dev/null
           tclsh tools/fetch/fetch-tcl.tcl core-8-6-16 > /dev/null
@@ -1847,7 +1850,7 @@ jobs:
           zig build
           # The table docs/dev/suite-counts-9.tsv is from the suite
           # runner, with the test commands, as the job suite-full.
-          zig build -Doptimize=ReleaseSafe suite-runner
+          zig build -Doptimize=ReleaseSafe -Dtcl-api=8.6 suite-runner
           r=$PWD/zig-out/bin/ztcl-suite
           zig-out/bin/ztcl --allow file,channels,exec --tclsh tools/fetch/fetch-tcl.tcl core-9-1-0 > /dev/null
           ./dev suite run -runner "$r" -tag core-9-1-0 -out files-9.tsv | tail -1 &

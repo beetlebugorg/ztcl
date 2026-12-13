@@ -3,7 +3,7 @@
 The Tcl test suites, the tcllib tests, the thread tests, and the comparisons with tclsh. `./dev suite` runs the Tcl suite with these files ([docs/dev/dev-tool.md](../../docs/dev/dev-tool.md)). Use the suite runner for the counts of AGENTS.md: with the default runner, about 1,100 tests skip.
 
 ```sh
-zig build -Doptimize=ReleaseSafe suite-runner
+zig build -Doptimize=ReleaseSafe -Dtcl-api=8.6 suite-runner
 ./dev suite run                    # the 37 core files of core-8-6-16
 ./dev suite run -all -j 0          # all 152 files
 ```

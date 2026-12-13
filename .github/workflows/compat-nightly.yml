@@ -60,7 +60,7 @@ jobs:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
       - run: git config --global --add safe.directory "$GITHUB_WORKSPACE"
       - name: Build the suite runner
-        run: zig build -Doptimize=ReleaseSafe suite-runner
+        run: zig build -Doptimize=ReleaseSafe -Dtcl-api=8.6 suite-runner
       # The newest tag core-X-Y-Z of each line, with no beta or rc.
       - name: Find the tags
         run: |

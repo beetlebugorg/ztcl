@@ -362,7 +362,7 @@ dev::sub suite run {
         if {![file exists $runner]} {set runner [dev::path zig-out bin ztcl$x]}
     }
     set runner [file normalize $runner]
-    if {![file exists $runner]} {dev::fail "no runner $runner: zig build -Doptimize=ReleaseSafe suite-runner"}
+    if {![file exists $runner]} {dev::fail "no runner $runner: zig build -Doptimize=ReleaseSafe -Dtcl-api=8.6 suite-runner"}
     set opts {}
     if {$jit} {lappend opts --jit-threshold 0 --no-jit-tier2}
     if {$jit2} {lappend opts --jit-threshold 0 --jit-tier2-count 2}
