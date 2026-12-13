@@ -1018,11 +1018,30 @@ fn dictListError(it: *Interp, e: Error) Error {
     return e;
 }
 
+const sub_names = [_][]const u8{ "append", "create", "exists", "filter", "for", "get", "getdef", "getwithdefault", "incr", "info", "keys", "lappend", "map", "merge", "remove", "replace", "set", "size", "unset", "update", "values", "with" };
+
+/// The full name of a subcommand from a unique prefix, as the ensemble
+/// `dict` of Tcl takes it (-prefixes 1). An exact name, an ambiguous
+/// prefix, or an unknown name comes back as it is.
+fn fullSubName(it: *Interp, name: []const u8) []const u8 {
+    if (name.len == 0) return name;
+    var found: ?[]const u8 = null;
+    for (sub_names) |n| {
+        if (!it.tcl9() and (eql(n, "getdef") or eql(n, "getwithdefault"))) continue;
+        if (eql(n, name)) return name;
+        if (std.mem.startsWith(u8, n, name)) {
+            if (found != null) return name;
+            found = n;
+        }
+    }
+    return found orelse name;
+}
+
 pub fn cmdDict(it: *Interp, argv: []const Value, cmd: ?*interp.Cmd) Error!Value {
     if (argv.len < 2) return it.wrongArgs("dict subcommand ?arg ...?");
     const a = it.alloc();
     const Sub = enum { create, get, exists, set, unset, keys, values, size, @"for", merge, incr, lappend, append };
-    const name = try it.str(argv[1]);
+    const name = fullSubName(it, try it.str(argv[1]));
     // The common subcommands skip the search of the other names.
     const common = std.meta.stringToEnum(Sub, name);
     if (common == null) {
