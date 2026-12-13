@@ -194,3 +194,14 @@ test "clock of Tcl 9.1: %Es, an optional %z at the end, and %j with %G" {
     try t.expectEqualStrings("1246386600", try ev(&it, "clock scan 2009-06-30T18:30:00 -format %Y-%m-%dT%H:%M:%S%z -gmt 1 -base 0"));
     try t.expectEqualStrings("31-12-2016", try ev(&it, "clock format [clock scan 366-2016 -format %j-%G -gmt 1 -base 0] -format %d-%m-%Y -gmt 1"));
 }
+
+test "clock scan of Tcl 9.1: an ambiguous year, an option list, and %Ej against %s" {
+    var it: tcl.Interp = undefined;
+    try it.init(t.allocator);
+    defer it.deinit();
+    try it.allow(@backingInt(tcl.interp.Capability.clock));
+    try it.setTclVersion(.v9_1);
+    try t.expectEqualStrings("unable to convert input string: ambiguous year", try ev(&it, "catch {clock scan {19700106 00W014} -format {%Y%m%d %gW%V%u} -gmt 1 -base 0} m; set m"));
+    try t.expectEqualStrings("bad option \"-bad\": must be -base, -format, -gmt, -locale, -timezone or -validate", try ev(&it, "catch {clock scan 0 -bad 1} m; set m"));
+    try t.expectEqualStrings("43200 129600", try ev(&it, "list [clock scan {86400 2440588} -format {%s %Ej} -gmt 1 -base 0] [clock scan {0 2440589} -format {%s %Ej} -gmt 1 -base 0]"));
+}

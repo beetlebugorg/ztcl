@@ -253,8 +253,9 @@ command clock {
         error {clock scan "bogus words" -gmt 1} {unable to convert date-time string "bogus words": syntax error (characters 0-4)} NONE -tcl 8.6 -note {The numbers are the columns of the first word that the grammar does not accept.}
         error {clock scan abc -format %Y -gmt 1} {input string does not match supplied format} {CLOCK badInputString}
         error {clock scan x -format %Q -gmt 1} {input string does not match supplied format} {CLOCK badInputString} -note {%Q reads a stardate.}
-        error {clock scan} {wrong # args: should be "clock scan string ?-base seconds? ?-format string? ?-gmt boolean? ?-locale LOCALE? ?-timezone ZONE?"} {CLOCK wrongNumArgs}
-        error {clock scan 1970-01-02 -bogus 1} {bad option "-bogus": must be -base, -format, -gmt, -locale, -timezone, or -validate} {CLOCK badOption -bogus} -tcl 9.1
+        error {clock scan} {wrong # args: should be "clock scan string ?-base seconds? ?-format string? ?-gmt boolean? ?-locale LOCALE? ?-timezone ZONE?"} {CLOCK wrongNumArgs} -tcl 8.6
+        error {clock scan} {wrong # args: should be "clock scan string ?-base seconds? ?-format string? ?-gmt boolean? ?-locale LOCALE? ?-timezone ZONE? ?-validate boolean?"} {CLOCK wrongNumArgs} -tcl 9.1
+        error {clock scan 1970-01-02 -bogus 1} {bad option "-bogus": must be -base, -format, -gmt, -locale, -timezone or -validate} {CLOCK badOption -bogus} -tcl 9.1
         error {clock scan 1970-01-02 -bogus 1} {bad option "-bogus", must be -base, -format, -gmt, -locale or -timezone} {CLOCK badOption -bogus} -tcl 8.6
         option -format {
             value FORMAT
