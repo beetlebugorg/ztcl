@@ -61,24 +61,63 @@ const BITMAPINFOHEADER = extern struct {
 };
 
 const w32 = if (supported) struct {
-    extern "user32" fn GetDC(hwnd: ?HWND) callconv(.winapi) ?HDC;
-    extern "user32" fn ReleaseDC(hwnd: ?HWND, hdc: HDC) callconv(.winapi) i32;
-    extern "user32" fn GetSystemMetrics(index: i32) callconv(.winapi) i32;
-    extern "user32" fn EnumDisplayMonitors(hdc: ?HDC, clip: ?*const RECT, proc: *const fn (HMONITOR, ?HDC, ?*RECT, isize) callconv(.winapi) i32, data: isize) callconv(.winapi) i32;
-    extern "user32" fn GetMonitorInfoW(m: HMONITOR, info: *MONITORINFOEXW) callconv(.winapi) i32;
-    extern "user32" fn IsWindow(hwnd: HWND) callconv(.winapi) i32;
-    extern "user32" fn IsWindowVisible(hwnd: HWND) callconv(.winapi) i32;
-    extern "user32" fn GetWindowRect(hwnd: HWND, r: *RECT) callconv(.winapi) i32;
-    extern "user32" fn PrintWindow(hwnd: HWND, hdc: HDC, flags: u32) callconv(.winapi) i32;
-    extern "user32" fn SetThreadDpiAwarenessContext(ctx: isize) callconv(.winapi) isize;
-    extern "gdi32" fn CreateCompatibleDC(hdc: ?HDC) callconv(.winapi) ?HDC;
-    extern "gdi32" fn CreateCompatibleBitmap(hdc: HDC, w: i32, h: i32) callconv(.winapi) ?HBITMAP;
-    extern "gdi32" fn SelectObject(hdc: HDC, obj: HGDIOBJ) callconv(.winapi) ?HGDIOBJ;
-    extern "gdi32" fn BitBlt(dst: HDC, x: i32, y: i32, w: i32, h: i32, src: HDC, sx: i32, sy: i32, rop: u32) callconv(.winapi) i32;
-    extern "gdi32" fn GetDIBits(hdc: HDC, bmp: HBITMAP, start: u32, lines: u32, bits: ?*anyopaque, info: *BITMAPINFOHEADER, usage: u32) callconv(.winapi) i32;
-    extern "gdi32" fn DeleteObject(obj: HGDIOBJ) callconv(.winapi) i32;
-    extern "gdi32" fn DeleteDC(hdc: HDC) callconv(.winapi) i32;
-    extern "shcore" fn GetDpiForMonitor(m: HMONITOR, kind: u32, x: *u32, y: *u32) callconv(.winapi) i32;
+    var GetDC: *const fn (hwnd: ?HWND) callconv(.winapi) ?HDC = undefined;
+    var ReleaseDC: *const fn (hwnd: ?HWND, hdc: HDC) callconv(.winapi) i32 = undefined;
+    var GetSystemMetrics: *const fn (index: i32) callconv(.winapi) i32 = undefined;
+    var EnumDisplayMonitors: *const fn (hdc: ?HDC, clip: ?*const RECT, proc: *const fn (HMONITOR, ?HDC, ?*RECT, isize) callconv(.winapi) i32, data: isize) callconv(.winapi) i32 = undefined;
+    var GetMonitorInfoW: *const fn (m: HMONITOR, info: *MONITORINFOEXW) callconv(.winapi) i32 = undefined;
+    var IsWindow: *const fn (hwnd: HWND) callconv(.winapi) i32 = undefined;
+    var IsWindowVisible: *const fn (hwnd: HWND) callconv(.winapi) i32 = undefined;
+    var GetWindowRect: *const fn (hwnd: HWND, r: *RECT) callconv(.winapi) i32 = undefined;
+    var PrintWindow: *const fn (hwnd: HWND, hdc: HDC, flags: u32) callconv(.winapi) i32 = undefined;
+    var SetThreadDpiAwarenessContext: *const fn (ctx: isize) callconv(.winapi) isize = undefined;
+    var CreateCompatibleDC: *const fn (hdc: ?HDC) callconv(.winapi) ?HDC = undefined;
+    var CreateCompatibleBitmap: *const fn (hdc: HDC, w: i32, h: i32) callconv(.winapi) ?HBITMAP = undefined;
+    var SelectObject: *const fn (hdc: HDC, obj: HGDIOBJ) callconv(.winapi) ?HGDIOBJ = undefined;
+    var BitBlt: *const fn (dst: HDC, x: i32, y: i32, w: i32, h: i32, src: HDC, sx: i32, sy: i32, rop: u32) callconv(.winapi) i32 = undefined;
+    var GetDIBits: *const fn (hdc: HDC, bmp: HBITMAP, start: u32, lines: u32, bits: ?*anyopaque, info: *BITMAPINFOHEADER, usage: u32) callconv(.winapi) i32 = undefined;
+    var DeleteObject: *const fn (obj: HGDIOBJ) callconv(.winapi) i32 = undefined;
+    var DeleteDC: *const fn (hdc: HDC) callconv(.winapi) i32 = undefined;
+    var GetDpiForMonitor: *const fn (m: HMONITOR, kind: u32, x: *u32, y: *u32) callconv(.winapi) i32 = undefined;
+
+    extern "kernel32" fn LoadLibraryExW(name: [*:0]const u16, file: ?*anyopaque, flags: u32) callconv(.winapi) ?*anyopaque;
+    extern "kernel32" fn GetProcAddress(lib: *anyopaque, name: [*:0]const u8) callconv(.winapi) ?*const anyopaque;
+
+    /// Each DLL with the names of its functions.
+    const libs = .{
+        .{ "user32.dll", .{ "GetDC", "ReleaseDC", "GetSystemMetrics", "EnumDisplayMonitors", "GetMonitorInfoW", "IsWindow", "IsWindowVisible", "GetWindowRect", "PrintWindow", "SetThreadDpiAwarenessContext" } },
+        .{ "gdi32.dll", .{ "CreateCompatibleDC", "CreateCompatibleBitmap", "SelectObject", "BitBlt", "GetDIBits", "DeleteObject", "DeleteDC" } },
+        .{ "shcore.dll", .{"GetDpiForMonitor"} },
+    };
+
+    /// 0 before the load, 1 while one thread loads, 2 loaded, 3 failed.
+    var state = std.atomic.Value(u8).init(0);
+
+    /// Loads the DLLs and their functions, once. False when one is
+    /// missing.
+    fn load() bool {
+        while (true) {
+            switch (state.load(.acquire)) {
+                2 => return true,
+                3 => return false,
+                1 => std.atomic.spinLoopHint(),
+                else => if (state.cmpxchgWeak(0, 1, .acquire, .monotonic) == null) {
+                    const ok = loadAll();
+                    state.store(if (ok) 2 else 3, .release);
+                    return ok;
+                },
+            }
+        }
+    }
+
+    fn loadAll() bool {
+        inline for (libs) |l| {
+            // LOAD_LIBRARY_SEARCH_SYSTEM32
+            const lib = LoadLibraryExW(std.unicode.utf8ToUtf16LeStringLiteral(l[0]), null, 0x800) orelse return false;
+            inline for (l[1]) |n| @field(@This(), n) = @ptrCast(@alignCast(GetProcAddress(lib, n) orelse return false));
+        }
+        return true;
+    }
 } else struct {};
 
 const SM_XVIRTUALSCREEN = 76;
@@ -90,7 +129,15 @@ const PW_RENDERFULLCONTENT: u32 = 2;
 /// DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2.
 const per_monitor_v2: isize = -4;
 
-/// The rectangle of the whole desktop: each display.
+/// Loads user32.dll, gdi32.dll, and shcore.dll at the first use, from the
+/// folder of the system. A DLL in the import table of the program loads at
+/// its start (ci/windows-imports.txt), and a program with no
+/// `ztcl::screen` needs none of these three.
+pub fn load() Error!void {
+    if (!w32.load()) return error.Failed;
+}
+
+/// The rectangle of the whole desktop. Call `load` first.
 pub fn desktop() RECT {
     const x = w32.GetSystemMetrics(SM_XVIRTUALSCREEN);
     const y = w32.GetSystemMetrics(SM_YVIRTUALSCREEN);

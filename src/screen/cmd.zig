@@ -342,6 +342,7 @@ fn displays(it: *Interp, args: []const Value) Error!Value {
         timeout = try timeoutOf(it, args[1]);
     }
     if (comptime on_windows) {
+        win.load() catch |e| return winError(it, e);
         const list = win.monitors(it.alloc()) catch |e| return winError(it, e);
         var out: std.ArrayList(Value) = .empty;
         for (list) |m| try out.append(it.alloc(), try displayDict(it, m.name, m.x, m.y, m.width, m.height, m.scale, m.primary));
@@ -412,6 +413,7 @@ fn macCapture(it: *Interp, o: Options, timeout: u32) Error!png.Image {
 fn winCapture(it: *Interp, o: Options) Error!png.Image {
     if (comptime !on_windows) unreachable;
     if (o.interactive) return unsupported(it, "-interactive needs Windows.Graphics.Capture, which ztcl::screen does not have yet");
+    win.load() catch |e| return winError(it, e);
     const a = it.alloc();
     if (o.window) |w| return win.capture(a, w, 0, 0, 0, 0) catch |e| winError(it, e);
     var r = win.desktop();
