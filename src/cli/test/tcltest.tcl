@@ -173,3 +173,7 @@ proc ::tcltest::test {name desc args} {
 proc ::tcltest::cleanupTests {args} { return }
 
 namespace import ::tcltest::*
+
+# A test file of Tcl starts with package require tcltest (#2388). The
+# version is the one of the tcltest of tclsh.
+package provide tcltest [expr {[string index [info tclversion] 0] >= 9 ? "2.6.0" : "2.5.9"}]

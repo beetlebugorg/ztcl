@@ -199,3 +199,12 @@ test "test: the file has no capability of the host" {
     );
     try std.testing.expectEqual(Counts{ .total = 4, .passed = 4 }, c);
 }
+
+test "test: a file of Tcl requires the package tcltest (#2388)" {
+    const c = try counts(
+        \\package require tcltest
+        \\namespace import ::tcltest::*
+        \\test pkg-1 {} -body { package present tcltest } -match glob -result 2.*
+    );
+    try std.testing.expectEqual(Counts{ .total = 1, .passed = 1 }, c);
+}
