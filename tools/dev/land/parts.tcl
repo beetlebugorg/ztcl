@@ -52,8 +52,8 @@ proc dev::land::states {lines} {
 # main. The run is in the worktree GITDIR/dev-merge/wt-main.
 proc dev::land::onMain {dir base names cache wrap dev} {
     set f [file join $dir main-$base.tsv]
-    foreach old [glob -nocomplain -directory $dir main-*.tsv] {
-        if {$old ne $f} {file delete $old}
+    foreach old [glob -nocomplain -directory $dir main-*.tsv main-*.fail] {
+        if {![string match main-$base.* [file tail $old]]} {file delete $old}
     }
     set known [dict create]
     if {[file exists $f]} {
@@ -83,6 +83,9 @@ proc dev::land::onMain {dir base names cache wrap dev} {
             foreach n $todo {
                 set st [expr {[dict exists $got $n] ? [dict get $got $n] : "unknown"}]
                 dict set known $n $st
+                if {$st eq "fail"} {
+                    dev::write [file join $dir main-$base.$n.fail] [join [failLines $wt $n] \n]\n
+                }
                 if {$st ne "unknown"} {dev::write $f "$n $st\n" a}
             }
         } finally {
@@ -90,6 +93,37 @@ proc dev::land::onMain {dir base names cache wrap dev} {
         }
     }
     dict filter $known script {n -} {expr {$n in $names}}
+}
+
+# The failure lines of the check `name` in its newest log of the
+# worktree `wt`: each line that starts with FAIL, and each case of the
+# check that failed. The path of the worktree reads WT, so a line of the
+# branch equals the line of main (ztcl#2402).
+proc dev::land::failLines {wt name} {
+    set log ""
+    foreach run [lsort -decreasing [glob -nocomplain -types d -directory [file join $wt .dev runs] *]] {
+        if {[file exists [file join $run $name.log]]} {set log [file join $run $name.log]; break}
+    }
+    if {$log eq ""} {return {}}
+    set out {}
+    foreach line [split [dev::read $log] \n] {
+        set fail [string match FAIL* $line]
+        if {!$fail && [string match "##dev case *" $line]} {
+            catch {set fail [expr {[lindex $line 3] eq "fail"}]}
+        }
+        if {$fail} {lappend out [string map [list $wt WT] $line]}
+    }
+    lsort -unique $out
+}
+
+# The failure lines of the check `name` that main has not, at the commit
+# `base`: an empty list when main has each one, or when onMain kept no
+# lines for the check.
+proc dev::land::newFails {dir base wt name} {
+    set f [file join $dir main-$base.$name.fail]
+    if {![file exists $f]} {return {}}
+    set main [split [string trimright [dev::read $f] \n] \n]
+    lmap l [failLines $wt $name] {if {$l in $main} continue; set l}
 }
 
 # The table of the checks of a run, with each check, its state, and its

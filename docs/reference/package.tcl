@@ -17,7 +17,7 @@ command package {
     }
     returns {The result of the subcommand.}
     see {tclPkgUnknown tcl::tm::path pkg_mkIndex source}
-    release {In Tcl 9.1 the error of an `ifneeded` script that fails starts with `attempt to provide package NAME VERSION failed:`, and in Tcl 8.6 it is the message of the script.}
+    release {The error of an `ifneeded` script that fails is the message of the script, in Tcl 8.6 and 9.1. A script that provides no version gives `attempt to provide package NAME VERSION failed: package NAME VERSION not provided` in Tcl 8.6, and `attempt to provide package NAME VERSION failed: no version of package NAME provided` in Tcl 9.1.}
     example {package require ztcl::json} 1.0
     example {package provide jot 0.1.0; package present jot} 0.1.0
     example {package require Tcl 8.6-} 9.1.0 -tcl 9.1
@@ -191,10 +191,10 @@ command package {
         example {package ifneeded foo 1.0} {package provide foo 1.0}
         example {package require foo} 1.0
         example {package ifneeded foo 2.0} {}
-        error {package ifneeded bar 1.0 {set ::x 1}; package require bar} {attempt to provide package bar 1.0 failed: package bar 1.0 not provided} {TCL PACKAGE UNPROVIDED} -note {The script does not call package provide.}
+        error {package ifneeded bar 1.0 {set ::x 1}; package require bar} {attempt to provide package bar 1.0 failed: package bar 1.0 not provided} {TCL PACKAGE UNPROVIDED} -tcl 8.6 -note {The script does not call package provide.}
+        error {package ifneeded bar 1.0 {set ::x 1}; package require bar} {attempt to provide package bar 1.0 failed: no version of package bar provided} {TCL PACKAGE UNPROVIDED} -tcl 9.1
         error {package ifneeded u 1.0 {package provide u 1.1}; package require u} {attempt to provide package u 1.0 failed: package u 1.1 provided instead} {TCL PACKAGE WRONGVERSION}
-        error {package ifneeded baz 1.0 {error boom}; package require baz} {attempt to provide package baz 1.0 failed: boom} NONE -tcl 9.1
-        error {package ifneeded baz 1.0 {error boom}; package require baz} boom NONE -tcl 8.6
+        error {package ifneeded baz 1.0 {error boom}; package require baz} boom NONE
         error {package ifneeded foo x {}} {expected version number but got "x"} {TCL VALUE VERSION}
         error {package ifneeded foo} {wrong # args: should be "package ifneeded package version ?script?"} {TCL WRONGARGS}
     }

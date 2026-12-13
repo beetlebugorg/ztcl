@@ -289,6 +289,14 @@ proc dev::land::attemptRuns {items o mode dir wt cache dev out} {
             set real [lmap n $failed {if {![dict exists $::dev::check::checks $n]} continue; set n}]
             set st [onMain $dir $base $real $cache $wrap $dev]
             set onMain [dict keys [dict filter $st value fail]]
+            # A check that fails on main too stops the land when the
+            # branch adds a failure to it (ztcl#2402).
+            foreach n $onMain {
+                set new [newFails $dir $base $wt $n]
+                if {![llength $new]} continue
+                set onMain [lsearch -all -inline -exact -not $onMain $n]
+                puts "land: $n fails on main too, and the branch adds [llength $new] failures: [lindex $new 0]"
+            }
             # A check with no result on main does not stop the land when
             # the branch changes no tool that the check names. The check
             # of main after the land finds a real break.
