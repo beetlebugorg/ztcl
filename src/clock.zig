@@ -1448,6 +1448,26 @@ const Scan = struct {
         return best;
     }
 
+    /// Tcl 9.1: the letters here as the start of one item only of a list
+    /// (ObjListSearch of tclClockFmt.c), such as `Ja` for January.
+    fn uniquePrefix(p: *Scan, list: Value) Error!?i64 {
+        var e = p.i;
+        while (e < p.s.len and std.ascii.isAlphabetic(p.s[e])) e += 1;
+        if (e == p.i) return null;
+        const t = p.s[p.i..e];
+        const l = try p.it.list(list);
+        var found: ?i64 = null;
+        for (l, 0..) |v, k| {
+            const item = try p.it.str(v);
+            if (item.len >= t.len and std.ascii.eqlIgnoreCase(item[0..t.len], t)) {
+                if (found != null) return null;
+                found = @intCast(k);
+            }
+        }
+        if (found != null) p.i = e;
+        return found;
+    }
+
     fn numeral(p: *Scan) Error!?i64 {
         return p.word(msg(p.it, p.locale, "LOCALE_NUMERALS"));
     }
@@ -1506,8 +1526,9 @@ const Scan = struct {
                     }
                 }
                 const fs: i64 = @intFromFloat(@round(frac * 86400));
-                var total = whole *| 86400 +| fs;
-                if (neg) total = -total;
+                // The fraction adds to the day even with a sign: -1.5 is
+                // the day -1 at noon, as in Tcl 9.1.
+                var total = (if (neg) -whole else whole) *| 86400 +| fs;
                 if (c == 'j') total +|= 43200;
                 f.jd = @divFloor(total, 86400);
                 f.jd_tod = @mod(total, 86400);
@@ -1536,6 +1557,7 @@ const Scan = struct {
                 'b', 'B', 'h' => {
                     var w = try p.word(msg(p.it, L, "MONTHS_FULL"));
                     if (w == null) w = try p.word(msg(p.it, L, "MONTHS_ABBREV"));
+                    if (w == null and p.it.tcl9()) w = try p.uniquePrefix(msg(p.it, L, "MONTHS_FULL"));
                     f.month = (w orelse return false) + 1;
                     f.pos_md = seq;
                 },
@@ -1563,7 +1585,14 @@ const Scan = struct {
                     f.pos_yd = seq;
                 },
                 'J' => {
+                    // Tcl 9.1: a Julian day has a sign.
+                    var neg = false;
+                    if (p.it.tcl9() and p.i < p.s.len and (p.s[p.i] == '-' or p.s[p.i] == '+')) {
+                        neg = p.s[p.i] == '-';
+                        p.i += 1;
+                    }
                     f.jd = p.num(18) orelse return false;
+                    if (neg) f.jd = -f.jd.?;
                     f.pos_jd = seq;
                 },
                 'm', 'N' => {

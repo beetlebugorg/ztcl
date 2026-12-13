@@ -205,3 +205,14 @@ test "clock scan of Tcl 9.1: an ambiguous year, an option list, and %Ej against 
     try t.expectEqualStrings("bad option \"-bad\": must be -base, -format, -gmt, -locale, -timezone or -validate", try ev(&it, "catch {clock scan 0 -bad 1} m; set m"));
     try t.expectEqualStrings("43200 129600", try ev(&it, "list [clock scan {86400 2440588} -format {%s %Ej} -gmt 1 -base 0] [clock scan {0 2440589} -format {%s %Ej} -gmt 1 -base 0]"));
 }
+
+test "clock scan of Tcl 9.1: a unique start of a month name and a signed Julian day" {
+    var it: tcl.Interp = undefined;
+    try it.init(t.allocator);
+    defer it.deinit();
+    try it.allow(@backingInt(tcl.interp.Capability.clock));
+    try it.setTclVersion(.v9_1);
+    try t.expectEqualStrings("979257600", try ev(&it, "clock scan {12 Ja 2001} -format {%d %b %Y} -gmt 1 -base 0"));
+    try t.expectEqualStrings("1", try ev(&it, "catch {clock scan {12 Ju 2001} -format {%d %b %Y} -gmt 1 -base 0}"));
+    try t.expectEqualStrings("-210866889600 -210866846400", try ev(&it, "list [clock scan -1 -format %J -gmt 1 -base 0] [clock scan -1.5 -format %EJ -gmt 1 -base 0]"));
+}
