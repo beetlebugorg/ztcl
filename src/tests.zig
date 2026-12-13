@@ -4572,6 +4572,7 @@ test "info frame: levels, places, and coroutines" {
     try check(&.{
         .{ "info frame", "1" },
         .{ "proc f {} {info frame}; f", "2" },
+        .{ "proc f {} {\n  set a(3) ok\n  subst {$a([dict get [info frame 0] line])}\n}; f", "ok" },
         .{ "eval {info frame}", "2" },
         .{ "proc f {} {if 1 {info frame}}; f", "2" },
         .{ "proc f {} {set b {info frame 0}; proc g {} $b; g}; f", "type proc line 1 cmd {info frame 0} proc ::g level 0" },

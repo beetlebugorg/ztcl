@@ -1693,7 +1693,9 @@ fn cmdSubst(it: *Interp, argv: []const Value, site: ?*Cmd) Error!Value {
         for (parts) |*part| switch (part.*) {
             .lit => |b| try out.appendSlice(a, b),
             .variable => |*ref| {
-                const v = it.readRef(ref) catch |e| switch (substCode(it, e)) {
+                var one: [1]interp.Part = undefined;
+                const flat = try substIndex(it, site, argv.len, s, ref, &one);
+                const v = it.readRef(&flat) catch |e| switch (substCode(it, e)) {
                     .stop => return .{ .str = out.items },
                     .skip => continue,
                     .use => it.result,
@@ -1740,7 +1742,9 @@ fn cmdSubst(it: *Interp, argv: []const Value, site: ?*Cmd) Error!Value {
             };
             if (r) |ref| {
                 i = q.pos;
-                const v = it.readRef(&ref) catch |e| switch (substCode(it, e)) {
+                var one: [1]interp.Part = undefined;
+                const flat = try substIndex(it, site, argv.len, s, &ref, &one);
+                const v = it.readRef(&flat) catch |e| switch (substCode(it, e)) {
                     .stop => return .{ .str = out.items },
                     .skip => continue,
                     .use => it.result,
@@ -1805,6 +1809,35 @@ fn cmdSubst(it: *Interp, argv: []const Value, site: ?*Cmd) Error!Value {
 /// `subst` the level `lv` of `info frame`. Tcl compiles the subst of a
 /// literal word into the code of the level that runs it
 /// (`infoframe.ruleOf`).
+/// The reference `ref` of `subst` with its index as one literal when
+/// the index has a command. Each command of the index is a level of
+/// `info frame` at its line in the text, as a command of the text is
+/// (info-30.46).
+fn substIndex(it: *Interp, site: ?*Cmd, argc: usize, s: []const u8, ref: *const interp.VarRef, one: *[1]interp.Part) Error!interp.VarRef {
+    const ix = ref.index orelse return ref.*;
+    for (ix) |ip| {
+        if (ip == .script) break;
+    } else return ref.*;
+    const a = it.alloc();
+    var idx: std.ArrayList(u8) = .empty;
+    for (ix) |*q| switch (q.*) {
+        .lit => |b| try idx.appendSlice(a, b),
+        .variable => |*r2| try idx.appendSlice(a, try it.str(try it.readRef(r2))),
+        .script => |sc| {
+            var lv: interp.Level = undefined;
+            substLevel(it, site, argc, s, sc, &lv);
+            defer it.levels = lv.next;
+            var res: Value = Value.empty;
+            for (sc.cmds) |*c1| res = try it.evalCmd(c1);
+            try idx.appendSlice(a, try it.str(res));
+        },
+    };
+    one[0] = .{ .lit = idx.items };
+    var flat = ref.*;
+    flat.index = one;
+    return flat;
+}
+
 fn substLevel(it: *Interp, site: ?*Cmd, argc: usize, s: []const u8, sc: *interp.Script, lv: *interp.Level) void {
     it.next_site = site;
     it.next_within = if (site) |c| (if (c.words.len == argc and c.words[c.words.len - 1].kind == .lit) s else "") else "";
