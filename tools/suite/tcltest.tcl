@@ -137,7 +137,12 @@ proc tt_skip {why {name {}}} { tt_note skip $why $name }
 
 # The match modes. `customMatch` adds a mode.
 array set tt_match {exact {string equal} glob {string match} regexp {regexp --}}
+# The checks and the messages follow customMatch and test of
+# library/tcltest/tcltest.tcl.
 proc tcltest::customMatch {mode script} {
+    if {![info complete $script]} {
+        return -code error "invalid customMatch script; can't evaluate after completion"
+    }
     set ::tt_match($mode) $script
 }
 proc tt_same {mode want got} {
@@ -148,6 +153,9 @@ proc tt_same {mode want got} {
 # Takes the place of `puts` while a test checks its output.
 rename puts tt_puts
 set tt_capture 0
+set tt_stack {}
+set tt_out {}
+set tt_err {}
 proc puts {args} {
     global tt_capture tt_out tt_err
     if {!$tt_capture} { return [tt_puts {*}$args] }
@@ -240,7 +248,10 @@ proc tcltest::test {name desc args} {
     }
     set why [tt_blocked $constraints]
     if {$why ne ""} { tt_skip $why $name; return }
-    if {![info exists tt_match($match)]} { tt_skip "match:$match" $name; return }
+    if {![info exists tt_match($match)]} {
+        set sorted [lsort [array names tt_match]]
+        return -code error "bad -match value \"$match\": must be [join [lrange $sorted 0 end-1] {, }], or [lindex $sorted end]"
+    }
     if {$tt_verbose > 1} { puts "RUN $name" }
     set t [list setup $setup cleanup $cleanup result $result codes $codes ecode $ecode match $match]
     if {[info exists want_out]} { lappend t want_out $want_out }
@@ -274,7 +285,10 @@ proc tcltest::RunTest {name script t} {
 # Runs the setup of a test in the frame of the test. Gives 0 when the
 # setup fails.
 proc tt_setup {name t} {
-    global tt_verbose tt_capture tt_out tt_err
+    global tt_verbose tt_capture tt_out tt_err tt_stack
+    # A test in the body of a test keeps the capture of the outer test.
+    foreach v {tt_capture tt_out tt_err} { if {![info exists $v]} { set $v {} } }
+    lappend tt_stack [list $tt_capture $tt_out $tt_err]
     set tt_out {}
     set tt_err {}
     set tt_capture [expr {[dict exists $t want_out] || [dict exists $t want_err]}]
@@ -284,6 +298,7 @@ proc tt_setup {name t} {
         tt_note fail {} $name "setup: $setup_msg"
         if {$tt_verbose} { puts "FAIL $name: setup: $setup_msg" }
         catch {uplevel 2 [dict get $t cleanup]}
+        tt_pop $name "Test setup failed:\n$setup_msg"
         return 0
     }
     return 1
@@ -309,13 +324,21 @@ proc tt_finish {name t code actual opts} {
         }
         if {$c == $code} { set code_ok 1 }
     }
-    if {[catch {tt_same $match $result $actual} same]} { set same 0 }
+    # A match command that gives no boolean fails the test, as in tcltest.
+    set match_err ""
+    if {[catch {tt_same $match $result $actual} same]} {
+        set match_err $same
+        set same 0
+    } elseif {![string is boolean -strict $same]} {
+        set match_err "expected boolean value but got \"$same\""
+        set same 0
+    }
     set out_ok 1
-    if {[info exists want_out] && [catch {tt_same $match $want_out $tt_out} out_ok]} {
+    if {[info exists want_out] && ([catch {tt_same $match $want_out $tt_out} out_ok] || ![string is boolean -strict $out_ok])} {
         set out_ok 0
     }
     set err_ok 1
-    if {[info exists want_err] && [catch {tt_same $match $want_err $tt_err} err_ok]} {
+    if {[info exists want_err] && ([catch {tt_same $match $want_err $tt_err} err_ok] || ![string is boolean -strict $err_ok])} {
         set err_ok 0
     }
     if {$code_ok && $ecode_ok && $same && $out_ok && $err_ok && $clean_code != 1} {
@@ -340,6 +363,29 @@ proc tt_finish {name t code actual opts} {
             if {!$out_ok} { puts "  output: $tt_out" }
             if {!$err_ok} { puts "  errorOutput: $tt_err" }
         }
+        if {$clean_code == 1} {
+            set report "Test cleanup failed:\n$clean_msg"
+        } elseif {$match_err ne ""} {
+            set report "---- Error testing result: $match_err"
+        } else {
+            set report "---- Result was:\n$actual\n---- Result should have been ($match matching):\n$result"
+        }
+        tt_pop $name $report
+        return
+    }
+    tt_pop $name {}
+}
+
+# Gives back the capture of the outer test. A failed test in the body of
+# another test writes the report of tcltest (library/tcltest/tcltest.tcl,
+# test) to the output of the outer test.
+proc tt_pop {name report} {
+    global tt_capture tt_out tt_err tt_stack
+    if {![info exists tt_stack] || ![llength $tt_stack]} return
+    lassign [lindex $tt_stack end] tt_capture tt_out tt_err
+    set tt_stack [lrange $tt_stack 0 end-1]
+    if {$report ne "" && [llength $tt_stack]} {
+        puts "\n==== $name FAILED\n$report\n==== $name FAILED\n"
     }
 }
 
