@@ -3020,7 +3020,7 @@ pub const Interp = struct {
 
     /// The command of a command value, or null for another value.
     pub fn commandOfValue(it: *Interp, v: Value) ?*Command {
-        if (v != .str) return null;
+        if (v != .str or it.cmd_values.count() == 0) return null;
         return it.cmd_values.get(.{ .ptr = @intFromPtr(v.str.ptr), .len = v.str.len });
     }
 
@@ -3391,6 +3391,13 @@ pub const Interp = struct {
     }
 
     noinline fn expandItems(it: *Interp, w: *const Word, v: Value) Error![]const Value {
+        // A command value is one word: its text is no list of words
+        // (ztcl#2398).
+        if (v == .str and it.commandOfValue(v) != null) {
+            const one = try it.alloc().alloc(Value, 1);
+            one[0] = v;
+            return one;
+        }
         return if (w.kind == .lit and v == .str) it.parseList(v) else it.list(v);
     }
 

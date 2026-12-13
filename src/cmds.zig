@@ -1622,6 +1622,15 @@ fn evalRun(it: *Interp, argv: []const Value, cmd: ?*Cmd) Error!Value {
     // A list value has its words already, as in Tcl: no text, no parse.
     if (argv.len == 2 and isPureList(argv[1]) and it.nest != 0) return it.evalWordsAt(argv[1].list.items(), cmd);
     if (argv.len == 2) return it.evalBody(try it.scriptOf(argv, 1, cmd), argv, &.{});
+    // A first word with a command value keeps it: the words are its
+    // words and the items of each other word, with no text to parse
+    // (ztcl#2398).
+    if (it.holdsCommandValue(argv[1])) {
+        var words: std.ArrayList(Value) = .empty;
+        if (argv[1] == .list) try words.appendSlice(it.alloc(), argv[1].list.items()) else try words.append(it.alloc(), argv[1]);
+        for (argv[2..]) |v| try words.appendSlice(it.alloc(), try it.list(v));
+        return it.evalWordsAt(words.items, cmd);
+    }
     if (it.nest != 0) if (try joinWords(it, argv[1..])) |words| return it.evalWordsAt(words, cmd);
     const s = try it.scriptOfValue(.{ .str = try concat(it, argv[1..]) }, null);
     it.next_site = cmd;
