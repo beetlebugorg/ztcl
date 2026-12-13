@@ -91,3 +91,67 @@ test "a command value is the target of a command trace and an execution hook" {
     _ = try it.eval("p");
     try testing.expectEqual(@as(u32, 0), calls);
 }
+
+var got: [256]u8 = undefined;
+var got_len: usize = 0;
+
+/// Keeps its words, and returns the count of words.
+fn hello(it: *tcl.Interp, argv: []const tcl.Value, call: ?*interp.Cmd) interp.Error!tcl.Value {
+    _ = call;
+    for (argv[1..]) |w| {
+        const s = try it.str(w);
+        @memcpy(got[got_len..][0..s.len], s);
+        got_len += s.len;
+        got[got_len] = ';';
+        got_len += 1;
+    }
+    return .{ .int = @intCast(argv.len) };
+}
+
+fn runValueForms(jit: bool) !void {
+    var it: tcl.Interp = undefined;
+    try it.init(testing.allocator);
+    defer it.deinit();
+    if (jit and !it.enableJit(.{ .threshold = 0 })) return error.SkipZigTest;
+    try it.allow(@backingInt(interp.Capability.event));
+    got_len = 0;
+    // The text is a script that would fail, and a proc of the same name
+    // as its first word: neither runs.
+    _ = try it.eval("proc puts args {error shadow}");
+    const v = try it.commandValue("puts boom", hello, null);
+    try it.setVar("cb", v);
+    try testing.expect(it.commandOfValue(v) != null);
+    try testing.expectEqualStrings("puts boom", try it.str(try it.eval("set cb")));
+    try testing.expectEqualStrings("1", try it.str(try it.eval("eval $cb")));
+    try testing.expectEqualStrings("3", try it.str(try it.eval("eval [list $cb a {b c}]")));
+    try testing.expectEqualStrings("2", try it.str(try it.eval("proc p {} {uplevel 1 [list $::cb up]}; p")));
+    try testing.expectEqualStrings("2", try it.str(try it.eval("{*}[list $cb x]")));
+    try testing.expectEqualStrings("1", try it.str(try it.eval("set n 0; for {set i 0} {$i < 50} {incr i} {incr n [eval $cb]}; expr {$n / 50}")));
+    const tk = @import("testkit.zig");
+    it.event_host = .{ .now = tk.now, .sleep = tk.sleep };
+    _ = try it.eval("set done 0; after 0 [list $cb later]; after 1 {set done 1}; vwait done");
+    try testing.expectEqualStrings("a;b c;up;x;later;", got[0..got_len]);
+    // A copy of the text at another address is a plain script.
+    try testing.expectError(error.TclError, it.eval("eval [string cat $cb]"));
+    try testing.expectEqualStrings("0", try it.str(try it.eval("llength [lsearch -all [info commands] {puts boom}]")));
+    // The string form joins other strings.
+    try testing.expectEqualStrings("<puts boom>", try it.str(try it.eval("string cat < $cb >")));
+}
+
+test "a command value runs with eval, uplevel, after, and a list" {
+    try runValueForms(false);
+}
+
+test "a command value runs the same with the JIT" {
+    try runValueForms(true);
+}
+
+test "the collector keeps a command value while the string lives" {
+    var it: tcl.Interp = undefined;
+    try it.init(testing.allocator);
+    defer it.deinit();
+    got_len = 0;
+    try it.setVar("cb", try it.commandValue("cb", hello, null));
+    it.collect();
+    try testing.expectEqualStrings("2", try it.str(try it.eval("eval [list $cb kept]")));
+}

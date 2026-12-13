@@ -1173,6 +1173,10 @@ pub const Interp = struct {
     /// length. The collector keeps an entry while its key is live, as for
     /// `script_cache`.
     lambda_cache: std.AutoHashMapUnmanaged(SliceKey, *Proc) = .empty,
+    /// The command values (`commandValue`): a string of the heap, by its
+    /// address and length, and its command. The collector keeps an entry
+    /// and its command while the string is live, as for `script_cache`.
+    cmd_values: std.AutoHashMapUnmanaged(SliceKey, *Command) = .empty,
     /// The scripts of texts that come again at a new address, such as
     /// event scripts and the joined words of `eval`. The key is the text.
     /// The entries are in the interpreter, so a collection marks each
@@ -1859,6 +1863,8 @@ pub const Interp = struct {
         it.script_cache.deinit(it.heap.backing);
         it.expr_cache.deinit(it.heap.backing);
         it.lambda_cache.deinit(it.heap.backing);
+        it.cmd_values.deinit(it.heap.backing);
+        it.cmd_values = .empty;
         it.script_cache = .empty;
         it.expr_cache = .empty;
         it.lambda_cache = .empty;
@@ -2991,6 +2997,65 @@ pub const Interp = struct {
         };
     }
 
+    /// A command value: a string whose text is `text` and that names the
+    /// native command `c` with no name in a namespace (ztcl#2395). A
+    /// script of the string, or a list whose first item is the string,
+    /// runs `c` with no lookup: `findCommand` gives `c` for this string
+    /// alone, by its address and length. Another string with the same
+    /// text is a plain script. `info commands` does not list `c`, and
+    /// the collector keeps `c` while the string lives. `argv[0]` of a
+    /// call is the string.
+    pub fn commandValue(it: *Interp, text: []const u8, f: NativeFn, ctx: ?*anyopaque) Error!Value {
+        // A block of its own, so that no other string has its address.
+        const own = try it.alloc().alloc(u8, @max(text.len, 1));
+        @memcpy(own[0..text.len], text);
+        const s = own[0..text.len];
+        const c = try it.alloc().create(Command);
+        c.* = .{ .name = s, .impl = .{ .native = f }, .ctx = ctx };
+        try it.cmd_values.put(it.heap.backing, .{ .ptr = @intFromPtr(s.ptr), .len = s.len }, c);
+        return .{ .str = s };
+    }
+
+    /// The command of a command value, or null for another value.
+    pub fn commandOfValue(it: *Interp, v: Value) ?*Command {
+        if (v != .str) return null;
+        return it.cmd_values.get(.{ .ptr = @intFromPtr(v.str.ptr), .len = v.str.len });
+    }
+
+    /// The script of a command value: one command with the expanded
+    /// word `{*}[list TEXT]`, so the name word is the string itself and
+    /// not a parse of its text.
+    fn commandScript(it: *Interp, text: []const u8) Error!*Script {
+        return it.listScript(try value.newList(it.alloc(), &.{.{ .str = text }}));
+    }
+
+    /// A script of one command with the expanded word `{*}$list`: the
+    /// words of the command are the items of `list`, with no parse of
+    /// their text. A command value in the first item keeps its command.
+    pub fn listScript(it: *Interp, words: Value) Error!*Script {
+        const sc = try it.compile("{*}x");
+        const w: *Word = @constCast(&sc.cmds[0].words[0]);
+        w.kind = .{ .lit = words };
+        return sc;
+    }
+
+    /// True when `v` is a command value or a list whose first item is
+    /// one: its text alone does not give its command.
+    pub fn holdsCommandValue(it: *Interp, v: Value) bool {
+        if (it.cmd_values.count() == 0) return false;
+        if (v == .list) {
+            const items = v.list.items();
+            return items.len != 0 and it.commandOfValue(items[0]) != null;
+        }
+        return it.commandOfValue(v) != null;
+    }
+
+    /// The script of a value that `holdsCommandValue`.
+    pub fn heldScript(it: *Interp, v: Value) Error!*Script {
+        if (v == .list) return it.listScript(v);
+        return it.scriptOfValue(v, null);
+    }
+
     /// The compiled script of argument `i` of a command. A literal word
     /// keeps its script in the cache slot of the command.
     /// The call site and the index of the word `argv[k]` of a command of
@@ -3068,6 +3133,11 @@ pub const Interp = struct {
         const key: SliceKey = .{ .ptr = @intFromPtr(text.ptr), .len = text.len };
         if (slot == null and v == .str) {
             if (it.script_cache.get(key)) |sc| return sc;
+            if (it.cmd_values.count() != 0 and it.cmd_values.contains(key)) {
+                const sc = try it.commandScript(v.str);
+                try it.script_cache.put(it.heap.backing, key, sc);
+                return sc;
+            }
         }
         const sc = if (slot == null) try it.scriptOfText(text) else try it.compile(text);
         if (slot) |s| {
@@ -3503,6 +3573,9 @@ pub const Interp = struct {
 
     /// The command of a name. A leading "::" is allowed.
     pub fn findCommand(it: *Interp, name: []const u8) ?*Command {
+        if (it.cmd_values.count() != 0) {
+            if (it.cmd_values.get(.{ .ptr = @intFromPtr(name.ptr), .len = name.len })) |c| return c;
+        }
         const key = it.commandKey(name) orelse return null;
         return it.commands.get(key);
     }

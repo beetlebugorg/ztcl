@@ -251,7 +251,7 @@ fn markCaches(root: *Interp, h: *Heap) void {
 
 fn markCache(it: *Interp, h: *Heap) bool {
     var changed = false;
-    inline for (.{ &it.script_cache, &it.expr_cache, &it.lambda_cache }) |map| {
+    inline for (.{ &it.script_cache, &it.expr_cache, &it.lambda_cache, &it.cmd_values }) |map| {
         var e = map.iterator();
         while (e.next()) |x| {
             const key = x.key_ptr.*;
@@ -270,7 +270,7 @@ fn sweepCaches(it: *Interp, h: *Heap) void {
     for (&it.tails) |*t| {
         if (t.end != 0 and !heap_mod.isMarked(h, t.end - 1)) t.* = .{};
     }
-    inline for (.{ &it.script_cache, &it.expr_cache, &it.lambda_cache }) |map| {
+    inline for (.{ &it.script_cache, &it.expr_cache, &it.lambda_cache, &it.cmd_values }) |map| {
         var removed = false;
         var e = map.iterator();
         while (e.next()) |x| {
