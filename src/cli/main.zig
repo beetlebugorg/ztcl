@@ -891,6 +891,14 @@ fn envPairs(a: std.mem.Allocator, map: *std.process.Environ.Map) ![]const [:0]co
 /// Runs the zip payload of an app: the native binary of `ztcl build`, or
 /// the component of `ztcl build --component`. `program` names the program
 /// in the messages.
+/// The native stack of the scripts on the main thread. On Windows that
+/// thread has the 16 MiB stack of the PE header, and a frame there is
+/// larger than on Linux: the scripts get half the stack, as a thread does
+/// (thread.nativeFor).
+fn mainStack(it: *tcl.Interp) void {
+    if (comptime builtin.os.tag == .windows) it.max_native = 8 << 20;
+}
+
 pub fn runPayload(h: *const Host, program: []const u8, payload: []const u8) !void {
     host = h;
     const arena = h.arena;
@@ -901,6 +909,7 @@ pub fn runPayload(h: *const Host, program: []const u8, payload: []const u8) !voi
     const bn = tcl.buildnative;
     var it: tcl.Interp = undefined;
     try it.init(h.gpa);
+    mainStack(&it);
     it.host_env = h.env_pairs;
     soundOutput(&it, h.gpa);
     it.output = outputOf(h, out);
@@ -1644,6 +1653,7 @@ pub fn runHost(h: *const Host, setup: ?*const fn (*tcl.Interp) anyerror!void) !v
 
     var it: tcl.Interp = undefined;
     try it.init(h.gpa);
+    mainStack(&it);
     it.host_env = h.env_pairs;
     soundOutput(&it, h.gpa);
     defer it.deinit();
