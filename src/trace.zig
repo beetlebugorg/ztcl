@@ -1047,7 +1047,22 @@ fn execCallNamed(it: *Interp, lname: []const u8, argv: []const Value, c: ?*Cmd) 
         it.next_site = c;
         if (try runQuiet(it, tr.cmd, &.{ text, "enter" })) |msg| {
             t.busy = false;
-            return it.fail("{s}", .{msg});
+            // The error trace is the one of the trace script and the line
+            // `(enter trace on "foo")`, as in Tcl (tclTrace.c:
+            // TraceExecutionProc).
+            const info = it.trace_info;
+            it.trace_info = null;
+            const err = it.fail("{s}", .{msg});
+            if (info) |tx| if (tx.len > 0 and !it.in_error) {
+                it.error_info = .empty;
+                try it.error_info.appendSlice(a, tx);
+                try it.error_info.print(a, "\n    (enter trace on \"{s}\")", .{text});
+                it.in_error = true;
+                it.endEvaluation();
+                // The traced command adds no line of its own.
+                it.skip_info = true;
+            };
+            return err;
         }
     }
     t.busy = false;
