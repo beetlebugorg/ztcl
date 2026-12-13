@@ -327,6 +327,7 @@ command clock {
             error {clock scan 13/13/2017 -gmt 1} {unable to convert input string: invalid month} {CLOCK invInpStr month}
             error {clock scan "13:00 am" -base 0 -gmt 1} {unable to convert input string: invalid time (hour)} {CLOCK invInpStr hour}
             error {clock scan 2017-366 -format %Y-%j -gmt 1} {unable to convert input string: invalid day of year} {CLOCK invInpStr {day of year}}
+            error {clock scan 1970-01-01-002 -format %Y-%m-%d-%j -gmt 1 -base 0} {unable to convert input string: ambiguous day} {CLOCK invInpStr day}
             error {clock scan "2026-03-08 02:30" -format {%Y-%m-%d %H:%M} -timezone EST5EDT,M3.2.0,M11.1.0} {unable to convert input string: invalid time (does not exist in this time-zone)} {CLOCK invInpStr out-of-time}
             error {clock scan 1970-01-02 -format %Y-%m-%d -gmt 1 -validate maybe} {expected boolean value but got "maybe"} {TCL VALUE NUMBER}
         }
