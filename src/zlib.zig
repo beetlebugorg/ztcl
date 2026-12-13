@@ -626,7 +626,7 @@ pub const Flush = enum { none, sync, finalize };
 
 const stream_subs = [_][]const u8{ "add", "checksum", "close", "eof", "finalize", "flush", "fullflush", "get", "header", "put", "reset" };
 
-fn streamCmd(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
+pub fn streamCmd(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
     const self_name = try it.str(argv[0]);
     const self = it.findCommand(self_name) orelse return it.fail("invalid command name \"{s}\"", .{self_name});
     const s: *Stream = @ptrCast(@alignCast(self.ctx.?));
