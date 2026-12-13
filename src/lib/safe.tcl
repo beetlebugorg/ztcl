@@ -10,6 +10,12 @@
 # against the access path before it reads a file. The state of a child
 # is the array ::safe::S<child>.
 #
+# Tcl 9 adds the sync mode of auto_path, off by default:
+# ::safe::setSyncMode, the option -autoPath, and ::safe::DetokPath. The
+# module paths of the parent join the access path of the child. These
+# follow library/safe.tcl of Tcl 9.1.0 (BSD license), InterpSetConfig
+# and interpConfigure.
+#
 # A safe child of ztcl has a hidden source only when its parent has
 # the capability channels, so the source alias reads the file here and
 # evaluates the text in the child. The child
@@ -34,29 +40,62 @@ namespace eval ::safe {
         writable}
 }
 
-# Tcl 9 adds the option -autoPath (safe.tcl of Tcl 9.1, InterpCreate).
-set ::safe::AP [expr {$::tcl_version >= 9 ? {{-autoPath -list {} "::auto_path for the child"}} : ""}]
-eval [string map [list @AP@ $::safe::AP @W@ $::safe::W] {::tcl::OptKeyRegister {
-    {?@W@? -name {} "name of the @W@ (optional)"}
-    {-accessPath -list {} "access path for the @W@"}
-    {-noStatics -boolflag "prevent loading of statically linked pkgs"}
-    {-statics -boolean true "loading of statically linked pkgs"}
-    {-nestedLoadOk -boolflag "allow nested loading"}
-    {-nested -boolean false "nested loading"}
-    {-deleteHook -script {} "delete hook"}
-    @AP@
-} ::safe::interpCreate}]
+# Tcl 9 adds the option -autoPath when the sync mode is off (safe.tcl
+# of Tcl 9.1, Setup). Tcl 8.6 has the sync mode on and no setSyncMode.
+namespace eval ::safe {variable AutoPathSync [expr {$::tcl_version >= 9 ? 0 : 1}]}
 
-eval [string map [list @AP@ $::safe::AP @W@ $::safe::W] {::tcl::OptKeyRegister {
-    {@W@ -name {} "name of the @W@"}
-    {-accessPath -list {} "access path for the @W@"}
-    {-noStatics -boolflag "prevent loading of statically linked pkgs"}
-    {-statics -boolean true "loading of statically linked pkgs"}
-    {-nestedLoadOk -boolflag "allow nested loading"}
-    {-nested -boolean false "nested loading"}
-    {-deleteHook -script {} "delete hook"}
-    @AP@
-} ::safe::interpIC}]
+proc ::safe::Setup {} {
+    variable AutoPathSync
+    set ap [expr {$AutoPathSync ? "" : {{-autoPath -list {} "::auto_path for the child"}}}]
+    eval [string map [list @AP@ $ap @W@ $::safe::W] {::tcl::OptKeyRegister {
+        {?@W@? -name {} "name of the @W@ (optional)"}
+        {-accessPath -list {} "access path for the @W@"}
+        {-noStatics -boolflag "prevent loading of statically linked pkgs"}
+        {-statics -boolean true "loading of statically linked pkgs"}
+        {-nestedLoadOk -boolflag "allow nested loading"}
+        {-nested -boolean false "nested loading"}
+        {-deleteHook -script {} "delete hook"}
+        @AP@
+    } ::safe::interpCreate}]
+    eval [string map [list @AP@ $ap @W@ $::safe::W] {::tcl::OptKeyRegister {
+        {@W@ -name {} "name of the @W@"}
+        {-accessPath -list {} "access path for the @W@"}
+        {-noStatics -boolflag "prevent loading of statically linked pkgs"}
+        {-statics -boolean true "loading of statically linked pkgs"}
+        {-nestedLoadOk -boolflag "allow nested loading"}
+        {-nested -boolean false "nested loading"}
+        {-deleteHook -script {} "delete hook"}
+        @AP@
+    } ::safe::interpIC}]
+}
+::safe::Setup
+
+if {$::tcl_version >= 9} {
+    # Turns the sync mode of auto_path on or off, or gives it.
+    proc ::safe::setSyncMode {args} {
+        variable AutoPathSync
+        if {[llength $args] == 0} {return $AutoPathSync}
+        if {[llength $args] > 1} {
+            return -code error {wrong # args: should be "safe::setSyncMode ?newValue?"}
+        }
+        set new [lindex $args 0]
+        if {![string is boolean -strict $new]} {
+            return -code error "new value must be a valid boolean"
+        }
+        set new [expr {!!$new}]
+        if {$new != $AutoPathSync} {
+            if {[info vars ::safe::S*] ne {}} {
+                return -code error "cannot set new value while Safe Base child interpreters exist"
+            }
+            set AutoPathSync $new
+            ::tcl::OptKeyDelete ::safe::interpCreate
+            ::tcl::OptKeyDelete ::safe::interpIC
+            Setup
+        }
+        return $AutoPathSync
+    }
+    namespace eval ::safe {namespace export setSyncMode}
+}
 
 # Checks the options of a parse of interpCreate or interpIC, and gives
 # the dict accessPath statics nested deleteHook, with only the options
@@ -132,10 +171,16 @@ proc ::safe::interpConfigure {args} {
         set all [list -accessPath $state(access_path) \
             -statics $state(staticsok) -nested $state(nestedok) \
             -deleteHook $state(cleanupHook)]
+        if {[info exists state(auto_path)]} {lappend all -autoPath $state(auto_path)}
         if {[llength $args] == 1} {return $all}
         set want [lindex $args 1]
         set hits {}
-        foreach n {-accessPath -statics -noStatics -nested -nestedLoadOk -deleteHook} {
+        set opts {-accessPath -statics -noStatics -nested -nestedLoadOk -deleteHook}
+        if {[info exists state(auto_path)]} {
+            lappend opts -autoPath
+            lappend names -autoPath
+        }
+        foreach n $opts {
             if {[string equal -nocase $n $want]} {set hits [list $n]; break}
             if {[string equal -nocase -length [string length $want] $n $want]} {lappend hits $n}
         }
@@ -186,18 +231,20 @@ proc ::safe::setLogCmd {args} {
 
 # The access path when the options give none: tcl_library first, the
 # folders of auto_path, and the folders one level below them.
-proc ::safe::DefaultPath {} {
+proc ::safe::DefaultPath {{rawVar ""}} {
+    if {$rawVar ne ""} {upvar 1 $rawVar raw}
     set path {}
     if {[info exists ::tcl_library] && $::tcl_library ne ""} {lappend path $::tcl_library}
     if {[info exists ::auto_path]} {
         foreach d $::auto_path {
             if {$d ni $path} {lappend path $d}
         }
-        foreach d $::auto_path {
-            if {[catch {glob -nocomplain -types d -directory $d *} subs]} continue
-            foreach s [lsort $subs] {
-                if {$s ni $path} {lappend path $s}
-            }
+    }
+    set raw $path
+    foreach d $raw {
+        if {[catch {glob -nocomplain -types d -directory $d *} subs]} continue
+        foreach s [lsort $subs] {
+            if {$s ni $path} {lappend path $s}
         }
     }
     return $path
@@ -216,27 +263,29 @@ proc ::safe::Init {child opts {reconfigure 0}} {
     if {[dict exists $opts statics]} {set state(staticsok) [dict get $opts statics]}
     if {[dict exists $opts nested]} {set state(nestedok) [dict get $opts nested]}
     if {[dict exists $opts deleteHook]} {set state(cleanupHook) [dict get $opts deleteHook]}
+    variable AutoPathSync
     if {[dict exists $opts accessPath] || !$reconfigure} {
         set path {}
         if {[dict exists $opts accessPath]} {set path [dict get $opts accessPath]}
-        if {[llength $path] == 0} {set path [DefaultPath]}
+        if {[llength $path] == 0} {
+            # With no access path, the auto_path of the child is the one
+            # of the parent (safe.tcl of Tcl 9.1, InterpSetConfig).
+            set path [DefaultPath raw]
+            if {!$reconfigure || ![dict exists $opts autoPath]} {set state(auto_path) $raw}
+        } elseif {!$reconfigure} {
+            set state(auto_path) {}
+        }
+        if {[dict exists $opts autoPath]} {set state(auto_path) [dict get $opts autoPath]}
         set uniq {}
         foreach d $path {
             if {$d ni $uniq} {lappend uniq $d}
         }
         SetPath $child $uniq
+    } elseif {[dict exists $opts autoPath]} {
+        set state(auto_path) [dict get $opts autoPath]
+        SetPath $child $state(access_path,base)
     }
-    # The ::auto_path of the child: each folder of -autoPath that is in
-    # the access path, as its token. The child reaches no other folder.
-    if {[dict exists $opts autoPath]} {
-        set tokens {}
-        foreach d [dict get $opts autoPath] {
-            if {[dict exists $state(access_path,remap) $d]} {
-                lappend tokens [dict get $state(access_path,remap) $d]
-            }
-        }
-        interp eval $child [list set auto_path $tokens]
-    }
+    if {$AutoPathSync} {unset -nocomplain state(auto_path)}
     if {!$reconfigure} {
         Log $child Created NOTICE
         foreach {name target} {
@@ -262,6 +311,18 @@ proc ::safe::Init {child opts {reconfigure 0}} {
             interp expose $child file
         }
         interp eval $child [ChildFile]
+        # Tcl sources init.tcl in the child here: its library procs
+        # (auto_load, unknown, the pkgIndex.tcl search, and tcl::tm) run
+        # through the aliases of the child.
+        # The procs read files through this interpreter: it needs file.
+        if {[llength [info commands ::tcl::LibraryScript]] &&
+                [llength [info commands ::file]] &&
+                [interp eval $child {info commands ::package}] ne ""} {
+            set ap [interp eval $child {set ::auto_path}]
+            interp eval $child [::tcl::LibraryScript]
+            interp eval $child [list set ::auto_path $ap]
+            SetTmPath $child
+        }
         # The child of the Safe Base runs init.tcl of Tcl, whose procs
         # min and max of TIP 255 take the place of the aliases that a
         # safe child gets (library/init.tcl of Tcl 8.6.16).
@@ -271,9 +332,22 @@ proc ::safe::Init {child opts {reconfigure 0}} {
             }
         }
         interp eval $child [MathFuncs]
-    } else {
-        # A new path gives the child a new index of its commands.
-        catch {interp eval $child {catch auto_reset}}
+    } elseif {[dict exists $opts accessPath]} {
+        # A new path gives the child a new index of its commands, a new
+        # module path, and no package that it did not provide.
+        if {[catch {interp eval $child {auto_reset}} msg]} {
+            Log $child "auto_reset failed: $msg"
+        } else {
+            Log $child "successful auto_reset" NOTICE
+        }
+        SetTmPath $child
+        catch {
+            foreach pkg [interp eval $child {package names}] {
+                if {[interp eval $child [list package provide $pkg]] eq ""} {
+                    interp eval $child [list package forget $pkg]
+                }
+            }
+        }
     }
     Log $child "Setting accessPath=($state(access_path)) staticsok=$state(staticsok)\
         nestedok=$state(nestedok) deletehook=($state(cleanupHook))" NOTICE
@@ -281,8 +355,9 @@ proc ::safe::Init {child opts {reconfigure 0}} {
 
 # The path, its tokens, and the variables of the child that name them.
 proc ::safe::SetPath {child path} {
+    variable AutoPathSync
     upvar #0 [State $child] state
-    set state(access_path) $path
+    set state(access_path,base) $path
     set map [dict create]
     set remap [dict create]
     set tokens {}
@@ -294,14 +369,72 @@ proc ::safe::SetPath {child path} {
         lappend tokens $t
         incr i
     }
+    # The module paths of the parent and the folders below them join
+    # the access path. The child gets the tokens of the first level as
+    # its module path (InterpSetConfig of safe.tcl of Tcl 9.1).
+    set tm {}
+    set more {}
+    if {[llength [info commands ::tcl::tm::path]]} {set more [::tcl::tm::path list]}
+    set first 1
+    while {[llength $more]} {
+        set add $more
+        set more {}
+        foreach d $add {
+            if {[dict exists $remap $d]} {
+                if {$first} {lappend tm [dict get $remap $d]}
+                continue
+            }
+            set t "\$p(:$i:)"
+            lappend path $d
+            dict set map $t $d
+            dict set remap $d $t
+            lappend tokens $t
+            if {$first} {lappend tm $t}
+            incr i
+            catch {lappend more {*}[glob -nocomplain -directory $d -types d *]}
+        }
+        set first 0
+    }
+    set state(access_path) $path
     set state(access_path,map) $map
     set state(access_path,remap) $remap
     set state(access_path,slave) $tokens
-    interp eval $child [list set auto_path $tokens]
+    set state(tm_path_child) $tm
+    if {$AutoPathSync || ![info exists state(auto_path)]} {
+        interp eval $child [list set auto_path $tokens]
+        Log $child "auto_path in $child has been set to $tokens" NOTICE
+    } else {
+        set ap {}
+        foreach d $state(auto_path) {
+            if {[dict exists $remap $d]} {lappend ap [dict get $remap $d]}
+        }
+        interp eval $child [list set auto_path $ap]
+    }
     if {[llength $tokens]} {
         interp eval $child [list set tcl_library [lindex $tokens 0]]
     }
-    Log $child "auto_path in $child has been set to $tokens" NOTICE
+}
+
+# Gives the child the module path of its state, as a new one.
+proc ::safe::SetTmPath {child} {
+    upvar #0 [State $child] state
+    if {[interp eval $child {info commands ::tcl::tm::path}] eq ""} return
+    interp eval $child {::tcl::tm::path remove {*}[::tcl::tm::path list]}
+    if {[llength $state(tm_path_child)]} {
+        interp eval $child [list ::tcl::tm::path add {*}[lreverse $state(tm_path_child)]]
+    }
+}
+
+# The directories of a list of tokens; another word stays as it is.
+proc ::safe::DetokPath {child tokenPath} {
+    upvar #0 [State $child] state
+    lmap token $tokenPath {
+        if {[dict exists $state(access_path,map) $token]} {
+            dict get $state(access_path,map) $token
+        } else {
+            set token
+        }
+    }
 }
 
 proc ::safe::interpAddToAccessPath {child path} {
@@ -310,7 +443,7 @@ proc ::safe::interpAddToAccessPath {child path} {
     if {[dict exists $state(access_path,remap) $path]} {
         return [dict get $state(access_path,remap) $path]
     }
-    SetPath $child [concat $state(access_path) [list $path]]
+    SetPath $child [concat $state(access_path,base) [list $path]]
     return [dict get $state(access_path,remap) $path]
 }
 

@@ -6347,3 +6347,22 @@ test "an error of interp eval in Tcl 9 names the line of the script" {
         \\string range [dict get $o -errorinfo] 0 [string first ")" [dict get $o -errorinfo]]
     )));
 }
+
+test "safe: sync mode, -autoPath, and the library procs of a safe child" {
+    var it: tcl.Interp = undefined;
+    try it.init(std.testing.allocator);
+    defer it.deinit();
+    const C = tcl.interp.Capability;
+    try it.allow(@backingInt(C.package) | @backingInt(C.interp) | @backingInt(C.file));
+    try it.setTclVersion(.v9_1);
+    _ = try it.eval("package require safe");
+    try std.testing.expectEqualStrings("0", try it.str(try it.eval("safe::setSyncMode")));
+    _ = try it.eval("set c [safe::interpCreate -accessPath {/a /b} -autoPath {/b /x}]");
+    // The child gets the tokens of the folders of -autoPath in its path.
+    try std.testing.expectEqualStrings("{{$p(:1:)}} {/b /x} {/a /b}", try it.str(try it.eval("list [$c eval set auto_path] [lindex [safe::interpConfigure $c -autoPath] 1] [safe::DetokPath $c {{$p(:0:)} {$p(:1:)}}]")));
+    // auto_load and the package search run in the child.
+    try std.testing.expectEqualStrings("auto_load ::tclPkgUnknown", try it.str(try it.eval("$c eval {list [info commands auto_load] [lindex [package unknown] end]}")));
+    try std.testing.expectEqualStrings("cannot set new value while Safe Base child interpreters exist", try it.str(try it.eval("catch {safe::setSyncMode 1} m; set m")));
+    _ = try it.eval("safe::interpDelete $c; safe::setSyncMode 1; set c [safe::interpCreate -accessPath {/a /b}]");
+    try std.testing.expectEqualStrings("{$p(:0:)} {$p(:1:)} 8", try it.str(try it.eval("list {*}[$c eval set auto_path] [llength [safe::interpConfigure $c]]")));
+}

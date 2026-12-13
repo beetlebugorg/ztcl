@@ -453,7 +453,9 @@ fn giveCaps(parent: *Interp, child: *Interp, bits: u64) Error!void {
         var now = child.commands.iterator();
         while (now.next()) |e| {
             if (before.get(e.key_ptr.*)) |was| {
-                if (was != e.value_ptr.*) e.value_ptr.* = was;
+                // The full `package` takes the place of the small one,
+                // as a safe child of Tcl has it.
+                if (was != e.value_ptr.* and !@import("pkg.zig").isSmall(was)) e.value_ptr.* = was;
             } else if (first.contains(e.value_ptr.*)) {
                 // A new name of a command that the child had.
                 try drop.append(a, e.key_ptr.*);
