@@ -1419,6 +1419,23 @@ pub const Shell = struct {
             try out.print(a, "error: {s}", .{msg});
             try s.color(&out, .plain);
             try out.appendSlice(a, "\r\n");
+            // A command or a library package of a capability that is off
+            // gets the line that names the flag, as in the report of the
+            // `ztcl` program (cli/caphint.zig). The message stays the one
+            // of Tcl.
+            if (!web and e == error.TclError) {
+                var arena = std.heap.ArenaAllocator.init(a);
+                defer arena.deinit();
+                const ha = arena.allocator();
+                const h1 = tcl.caphint.hint(ha, a, msg) catch null;
+                const h2 = tcl.caphint.packageHint(ha, msg, it.capabilities) catch null;
+                for ([_]?[]u8{ h1, h2 }) |h| if (h) |line| {
+                    try s.color(&out, .hint);
+                    try out.appendSlice(a, line);
+                    try s.color(&out, .plain);
+                    try out.appendSlice(a, "\r\n");
+                };
+            }
             const info = it.getVarPlain("::errorInfo") catch null;
             if (s.last_trace) |old| a.free(old);
             s.last_trace = if (info) |iv| try a.dupe(u8, it.str(iv) catch "") else null;
@@ -1742,6 +1759,28 @@ pub const Shell = struct {
 
 /// The shell that runs now, for the command `shell`.
 var active: ?*Shell = null;
+
+fn keep(ctx: *anyopaque, bytes: []const u8) void {
+    const list: *std.ArrayList(u8) = @ptrCast(@alignCast(ctx));
+    list.appendSlice(std.testing.allocator, bytes) catch {};
+}
+
+test "shell: the error of a package of a capability that is off names the flag" {
+    const a = std.testing.allocator;
+    var it: tcl.Interp = undefined;
+    try it.init(a);
+    defer it.deinit();
+    var s = Shell.init(a, &it, .{ .io = std.testing.io });
+    defer s.deinit();
+    var seen: std.ArrayList(u8) = .empty;
+    defer seen.deinit(a);
+    s.term.out = .{ .ctx = &seen, .write = keep };
+    s.term.cols = 120;
+    s.term.rows = 24;
+    _ = try s.feed("package require http\r", true);
+    try std.testing.expect(std.mem.indexOf(u8, seen.items, "can't find package http") != null);
+    try std.testing.expect(std.mem.indexOf(u8, seen.items, "turn on the capability with --allow package") != null);
+}
 
 test "shell: the menu of a subcommand opens at its word, and Tab, Shift-Tab, Enter, and a letter work in it" {
     const a = std.testing.allocator;
