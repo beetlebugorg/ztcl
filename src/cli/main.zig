@@ -904,6 +904,11 @@ pub fn runPayload(h: *const Host, program: []const u8, payload: []const u8) !voi
     it.host_env = h.env_pairs;
     soundOutput(&it, h.gpa);
     it.output = outputOf(h, out);
+    // `info nameofexecutable` gives the path of the program that runs
+    // the payload, as in tclsh (#2386).
+    if (h.io) |io| if (std.process.executablePathAlloc(io, it.alloc())) |p| {
+        it.exe_name = p;
+    } else |_| {};
     it.mem_limit = tcl.envcmd.default_mem;
     tcl.vfs.mountBytes(&it, "app", "", payload) catch |e| {
         try out.print("{s}: the payload is not a valid zip archive: {s}\n", .{ exe, @errorName(e) });
