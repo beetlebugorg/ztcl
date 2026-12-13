@@ -519,7 +519,13 @@ proc refdoc::run {runner flags release items {setup {}}} {
     file mkdir $dir
     set path [file join $dir examples.tcl]
     writefile $path $script
-    set args [concat [dict get [settings] flags] [dict get $release flags] $flags [list $path]]
+    set args [concat [dict get [settings] flags] [dict get $release flags] $flags]
+    # The examples show the paths of a root with the POSIX rules, such as
+    # /docs, so a root on Windows uses those rules too.
+    if {$::tcl_platform(platform) eq "windows" && "--root" in $args && "--root-paths" ni $args} {
+        lappend args --root-paths posix
+    }
+    lappend args $path
     set here [pwd]
     cd $dir
     # The data folders of the user are in the folder of the run, so an

@@ -12,7 +12,7 @@ namespace eval dev::check {
 # commands of the suite.
 check suite-runner suite {
     zig build -Doptimize=ReleaseSafe suite-runner
-    metric size [expr {[file size zig-out/bin/ztcl-suite] / 1024}] KiB
+    metric size [expr {[file size [exe zig-out/bin/ztcl-suite]] / 1024}] KiB
 }
 
 # The suite runner with the C API of Tcl 9.1: the runner of the Tcl 9.1
@@ -33,12 +33,12 @@ check suite-8.6-jit suite -uses suite-runner -limit 7200 {
 
 # Tcl 9.1.0, the core files, with the interpreter.
 check suite-9.1 suite -uses suite-runner-9.1 -limit 7200 {
-    suite {-tag core-9-1-0} docs/dev/suite-counts-9.tsv 0 zig-out/suite-9.1/bin/ztcl-suite
+    suite {-tag core-9-1-0} docs/dev/suite-counts-9.tsv 0 [exe zig-out/suite-9.1/bin/ztcl-suite]
 }
 
 # Tcl 9.1.0, the core files, with the JIT.
 check suite-9.1-jit suite -uses suite-runner-9.1 -limit 7200 {
-    suite {-tag core-9-1-0 -jit} docs/dev/suite-counts-9.tsv 1 zig-out/suite-9.1/bin/ztcl-suite
+    suite {-tag core-9-1-0 -jit} docs/dev/suite-counts-9.tsv 1 [exe zig-out/suite-9.1/bin/ztcl-suite]
 }
 
 # The 37 core files of 8.6 in a `ztcl` program with no JIT: at least 19,241 pass.
@@ -62,10 +62,11 @@ namespace eval dev::ck {
 # Runs the suite with the suite runner and these options of ./dev suite
 # run. Records a case for each file against the column of the counts, and
 # the metrics of the totals. Gives the total pass count. RUNNER is the
-# suite runner to use.
-proc dev::ck::suite {opts counts column {runner zig-out/bin/ztcl-suite}} {
+# suite runner to use (default: the runner of zig-out/bin).
+proc dev::ck::suite {opts counts column {runner ""}} {
     variable loose
     variable platformSkips
+    if {$runner eq ""} {set runner [exe zig-out/bin/ztcl-suite]}
     set table [dev::path zig-out suite-check-[pid].tsv]
     set out [sh [shellQuote [dev::path dev]] suite run -j 0 -runner [shellQuote [file normalize $runner]] -out [shellQuote $table] {*}$opts]
     # The tests of each file that a constraint of this platform skips.
@@ -87,7 +88,8 @@ proc dev::ck::suite {opts counts column {runner zig-out/bin/ztcl-suite}} {
         }
     }
     set total {0 0 0}
-    foreach line [split $out \n] {
+    # sh reads bytes, and the runner on Windows ends each line with \r\n.
+    foreach line [split [string map {\r\n \n} $out] \n] {
         if {![regexp {^(\S+)\s+pass (\d+) fail (\d+) skip (\d+)$} $line - f p x s]} {
             if {[regexp {^(\S+\.test)\s+no result (.*)$} $line - f why]} {case $f fail $why}
             continue

@@ -161,7 +161,7 @@ proc dev::check::signature {reason failed} {
 # by design: the sockets of `ztcl observe`, and the folders of Chromium
 # and of the compile cache of Node, which no setting moves.
 proc dev::check::tmpDirs {} {
-    set root [expr {[info exists ::env(TMPDIR)] && $::env(TMPDIR) ne "" ? $::env(TMPDIR) : "/tmp"}]
+    set root [dev::tmpRoot]
     set out [dict create]
     foreach d [glob -nocomplain -types d -directory $root *] {
         set t [file tail $d]

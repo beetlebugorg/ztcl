@@ -78,8 +78,9 @@ proc sort_all {} {
 }
 
 # The script moves files below /, so it runs only in a root folder. In
-# host mode (no --root), [pwd] is a folder of the host and not /.
-if {[pwd] ne "/"} {
+# host mode (no --root), [pwd] is a folder of the host. The top of a root
+# is / with the POSIX path rules and C:/ with the rules of Windows.
+if {[llength [file split [pwd]]] != 1} {
     error "sort-inbox: run it with --root INBOX"
 }
 

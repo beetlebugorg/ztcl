@@ -48,6 +48,12 @@ file mkdir $tmp/plugin
 file copy $ex/untrusted-code $tmp/plugin/box
 put $tmp/plugin/secret.txt "a secret\n"
 exec ln -s ../secret.txt $tmp/plugin/box/escape.txt
+# On Windows a symbolic link needs a privilege, and the ln of Git makes a
+# copy without it. A copy is a file inside the folder, so it goes.
+if {[file type $tmp/plugin/box/escape.txt] ne "link"} {
+    file delete $tmp/plugin/box/escape.txt
+    puts "ok: untrusted-code: no symbolic link on this host"
+}
 set levels interp
 put $tmp/probe.tcl "thread::create -isolation process\n"
 if {[lindex [run::go $ztcl --allow thread $tmp/probe.tcl] 0] == 0} {

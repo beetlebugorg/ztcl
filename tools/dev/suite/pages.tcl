@@ -355,7 +355,7 @@ dev::sub suite pages {
 } {
     if {$run} {
         if {$dir eq ""} {
-            set tmp [expr {[info exists ::env(TMPDIR)] ? $::env(TMPDIR) : "/tmp"}]
+            set tmp [dev::tmpRoot]
             set dir [string trim [exec mktemp -d $tmp/ztcl-suite-run.XXXXXX]]
         }
         file mkdir $dir
