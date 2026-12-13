@@ -148,3 +148,13 @@ test "clock of Tcl 9.1: the range errors and the code of a free-form error" {
     try t.expectEqualStrings("{requested date too large to represent} {CLOCK dateTooLarge}", try ev(&it, "catch {clock scan 5373485 -format %J -gmt 1 -base 0} m o; list $m [dict get $o -errorcode]"));
     try t.expectEqualStrings("{TCL VALUE DATE PARSE}", try ev(&it, "catch {clock scan {bogus words} -gmt 1 -base 0} m o; list [dict get $o -errorcode]"));
 }
+
+test "clock scan of Tcl 9.1: %EJ and %Ej with a fraction of the day" {
+    var it: tcl.Interp = undefined;
+    try it.init(t.allocator);
+    defer it.deinit();
+    try it.allow(@backingInt(tcl.interp.Capability.clock));
+    try it.setTclVersion(.v9_1);
+    try t.expectEqualStrings("0 43200 43200 86400", try ev(&it, "list [clock scan 2440588 -format %EJ -gmt 1 -base 0] [clock scan 2440588 -format %Ej -gmt 1 -base 0] [clock scan 2440588.5 -format %EJ -gmt 1 -base 0] [clock scan 2440588.5 -format %Ej -gmt 1 -base 0]"));
+    try t.expectEqualStrings("0", try ev(&it, "clock scan {2440588.0 20000101 010203} -format {%EJ %Y%m%d %H%M%S} -gmt 1 -base 0"));
+}

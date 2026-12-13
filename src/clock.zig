@@ -1158,6 +1158,8 @@ const Fields = struct {
     day: ?i64 = null,
     yday: ?i64 = null,
     jd: ?i64 = null,
+    /// The time of day of `%EJ` or `%Ej` of Tcl 9.1, from the fraction.
+    jd_tod: ?i64 = null,
     iso_year: ?i64 = null,
     iso_yy: ?i64 = null,
     iso_week: ?i64 = null,
@@ -1481,6 +1483,33 @@ const Scan = struct {
             const prev = p.f;
             defer markFields(&p.f, &prev, seq);
             const f = &p.f;
+            // %EJ and %Ej of Tcl 9.1: a Julian day with a fraction, from
+            // midnight or from noon (ScnETokenMap of tclClockFmt.c).
+            if (mod == 'E' and (c == 'J' or c == 'j') and p.it.tcl9()) {
+                var neg = false;
+                if (p.i < p.s.len and (p.s[p.i] == '-' or p.s[p.i] == '+')) {
+                    neg = p.s[p.i] == '-';
+                    p.i += 1;
+                }
+                const whole = p.num(18) orelse return false;
+                var frac: f64 = 0;
+                if (p.i < p.s.len and p.s[p.i] == '.') {
+                    p.i += 1;
+                    var scale: f64 = 0.1;
+                    while (p.i < p.s.len and std.ascii.isDigit(p.s[p.i])) : (p.i += 1) {
+                        frac += @as(f64, @floatFromInt(p.s[p.i] - '0')) * scale;
+                        scale /= 10;
+                    }
+                }
+                const fs: i64 = @intFromFloat(@round(frac * 86400));
+                var total = whole *| 86400 +| fs;
+                if (neg) total = -total;
+                if (c == 'j') total +|= 43200;
+                f.jd = @divFloor(total, 86400);
+                f.jd_tod = @mod(total, 86400);
+                f.pos_jd = seq;
+                continue;
+            }
             var n: ?i64 = null;
             if (mod == 'O') {
                 n = try p.numeral();
@@ -1819,6 +1848,7 @@ fn subScan(it: *Interp, args: []const Value) Error!Value {
         }
         tod = h * 3600 + (f.minute orelse 0) * 60 + (f.second orelse 0);
     } else tod = @mod(base + at(z, base).offset, 86400);
+    if (f.jd_tod) |v| tod = v;
     // The largest Julian day of `clock configure -max-jdn`
     // (ClockScanCommit of tclClock.c, Tcl 9.1).
     if (f.jd != null and @as(f64, @floatFromInt(jd)) + @as(f64, @floatFromInt(tod - 43200)) / 86400.0 > 5373484.499999994) return it.failCode("CLOCK dateTooLarge", "requested date too large to represent", .{});
