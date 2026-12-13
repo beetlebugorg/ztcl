@@ -720,7 +720,7 @@ pub fn pipe(it: *Interp) Error![2]i32 {
     return .{ rf, wf };
 }
 
-fn openNull(it: *Interp) Error!HANDLE {
+pub fn openNull(it: *Interp) Error!HANDLE {
     const h = CreateFileW(std.unicode.utf8ToUtf16LeStringLiteral("NUL"), generic_read | generic_write, share_all, null, open_existing, 0, null);
     if (h == invalid) return posix(it, lastErrno(), "couldn't open NUL: ");
     return h;

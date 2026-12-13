@@ -1047,6 +1047,23 @@ fn parseMode(it: *Interp, text: []const u8) Error!struct { flags: sys.OpenFlags,
     return .{ .flags = f, .read = r, .write = w, .append = ap, .binary = bin };
 }
 
+/// True for the name of the null device of Windows: NUL in any case, with
+/// or without the prefix \\.\ or //./.
+fn isNullName(path: []const u8) bool {
+    var name = path;
+    if (std.mem.startsWith(u8, name, "\\\\.\\") or std.mem.startsWith(u8, name, "//./")) name = name[4..];
+    return std.ascii.eqlIgnoreCase(name, "nul");
+}
+
+test "the null device of Windows" {
+    try std.testing.expect(isNullName("NUL"));
+    try std.testing.expect(isNullName("nul"));
+    try std.testing.expect(isNullName("//./NUL"));
+    try std.testing.expect(isNullName("\\\\.\\nul"));
+    try std.testing.expect(!isNullName("nul.txt"));
+    try std.testing.expect(!isNullName("dir/NUL"));
+}
+
 fn cmdOpen(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
     if (argv.len < 2 or argv.len > 4) return it.wrongArgs("open fileName ?access? ?permissions?");
     const a = it.alloc();
@@ -1078,7 +1095,12 @@ fn cmdOpen(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
     // needs host mode.
     const win_port = if (comptime builtin.os.tag == .windows) serial.winPortPath(path) else null;
     if (win_port != null and !it.fs.host) return it.failCode("POSIX EACCES {permission denied}", "couldn't open \"{s}\": permission denied", .{path});
-    const fd = if (win_port) |p| try serial.openWin(it, p, m.read, m.write) else blk: {
+    // NUL is the null device of Windows, as /dev/null is on POSIX. A
+    // root has no devices, so it needs host mode too.
+    const win_null = comptime builtin.os.tag == .windows;
+    const fd = if (win_port) |p| try serial.openWin(it, p, m.read, m.write) else if (win_null and it.fs.host and isNullName(path)) blk: {
+        break :blk sys.win.fdOfHandle(try proc_mod.openNull(it)) orelse return it.fail("couldn't open \"{s}\": bad handle", .{path});
+    } else blk: {
         try fsroot.noUser(it, path);
         // No name holds a NUL, as tclsh words it.
         if (std.mem.indexOfScalar(u8, path, 0) != null) return it.fail("couldn't open \"{s}\": filename is invalid on this platform", .{path});
