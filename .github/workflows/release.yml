@@ -30,7 +30,7 @@ on:
   workflow_dispatch:
     inputs:
       tag:
-        description: "The tag to release (it must exist)"
+        description: "The tag to release (it must exist), or a branch with dry_run"
         required: true
       dry_run:
         description: "Build and check each file, with no publish"
@@ -56,7 +56,9 @@ jobs:
     name: Check the tag
     runs-on: ubuntu-latest
     steps:
-      - run: echo "$TAG" | grep -qE '^v[0-9]+\.[0-9]+\.[0-9]+(-(alpha|beta|rc)(\.[0-9]+)?)?$'
+      # A dry run can take a branch (main), so a release is checked
+      # before its tag.
+      - run: test "$DRY_RUN" = true || echo "$TAG" | grep -qE '^v[0-9]+\.[0-9]+\.[0-9]+(-(alpha|beta|rc)(\.[0-9]+)?)?$'
 
   test:
     name: Test
