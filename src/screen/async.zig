@@ -32,9 +32,11 @@ const Error = interp.Error;
 const builtin = @import("builtin");
 
 /// Each thread can free a job. In wasm the page ends each job on the
-/// thread of the interpreter.
+/// thread of the interpreter. smp_allocator needs threads, and the
+/// unikernel has one thread and no screen: its jobs get an allocator
+/// that always fails.
 const gpa = if (!builtin.cpu.arch.isWasm())
-    std.heap.smp_allocator
+    (if (builtin.single_threaded) std.mem.Allocator.failing else std.heap.smp_allocator)
 else if (builtin.single_threaded)
     std.heap.wasm_allocator
 else
