@@ -42,7 +42,7 @@ if {[catch {exec sh -c {command -v cc}}]} {
 # Without it, tclConfig.sh names the prefix /usr/local.
 set cfg $prefix/lib/tclConfig.sh
 set ::env(TCL_BIN_DIR) $prefix/lib
-set v [cext::config $cfg {TCL_CC TCL_SHLIB_CFLAGS TCL_INCLUDE_SPEC TCL_SHLIB_SUFFIX TCL_STUB_LIB_SPEC}]
+set v [cext::config $cfg {TCL_CC TCL_SHLIB_CFLAGS TCL_INCLUDE_SPEC TCL_SHLIB_SUFFIX TCL_STUB_LIB_SPEC TCL_LIB_FILE TCL_VERSION}]
 set cc [expr {[info exists ::env(CC)] && $::env(CC) ne "" ? $::env(CC) : [dict get $v TCL_CC]}]
 set ccWords [run::words $cc]
 set cflags {-O1 -Wall}
@@ -102,11 +102,11 @@ if {$flags ne [pkgflags ztcl]} {puts "tcl.pc and ztcl.pc differ"; exit 1}
 # rpath.
 if {$win} {
     cext::must {*}$ccWords {*}$cflags $src/kitembed.c -o $out/kitembed.exe {*}$flags
-    file copy -force $prefix/bin/tcl86t.dll $out/
+    file copy -force $prefix/bin/[file rootname [dict get $v TCL_LIB_FILE]].dll $out/
     set embed $out/kitembed.exe
 } else {
     cext::must {*}$ccWords {*}$cflags $src/kitembed.c -o $out/kitembed {*}$flags -Wl,-rpath,$prefix/lib
-    cext::checkLdd $out/kitembed $prefix/lib
+    cext::checkLdd $out/kitembed $prefix/lib [dict get $v TCL_LIB_FILE]
     set embed $out/kitembed
 }
 
@@ -132,7 +132,14 @@ if {$ztcl ne ""} {
     cext::runTo $out/ztcl.got $ztcl --allow cext,package,channels,file $out/run.tcl
     check ztcl
 }
+# The tclsh of the host loads the extension only at its own version.
+set hostv ""
 if {![catch {exec sh -c {command -v "$1"} sh $tclsh}]} {
+    catch {set hostv [exec sh -c {echo 'puts $tcl_version' | "$1"} sh $tclsh]}
+}
+if {$hostv ne "" && $hostv ne [dict get $v TCL_VERSION]} {
+    puts "tcl: skipped, $tclsh is Tcl $hostv"
+} elseif {$hostv ne ""} {
     runScript
     cext::runTo $out/tcl.got $tclsh $out/run.tcl
     check tcl

@@ -22,15 +22,21 @@ check cext cext -needs tclsh8.6 {
     }
 }
 
-# The kit of libztcl: a C program and tclsh 8.6 link with it and run.
+# The kits of libztcl, 9.1 and 8.6: a C program and an extension link
+# with each and run, and tclsh 8.6 with the kit of 8.6.
 check libztcl cext -needs tclsh8.6 {
     set run [env DEV_RUN]
-    zig build install -Dcext=true -p $run/kit-ztcl
-    zig build libztcl
+    # The kit of 8.6, with a ztcl of 8.6 and the tclsh of the host.
+    zig build install -Dcext=true -Dtcl-api=8.6 -p $run/kit-ztcl
+    zig build libztcl -Dtcl-api=8.6
     sh -cases TCLSH=tclsh8.6 [shellQuote [runner]] --allow file,channels,exec,env --tclsh tools/libztcl/check.tcl
     sh -cases TCLSH=tclsh8.6 [shellQuote [runner]] --allow file,channels,exec,env --tclsh tools/libztcl/tclsh.tcl
-    zig build libztcl --prefix $run/kit
+    zig build libztcl -Dtcl-api=8.6 --prefix $run/kit
     sh -cases TCLSH=tclsh8.6 [shellQuote [runner]] --allow file,channels,exec,env --tclsh tools/libztcl/kit.tcl $run/kit $run/kit-ztcl/bin/ztcl
+    # The kit of 9.1, the default, with a ztcl of 9.1.
+    zig build install -Dcext=true -p $run/kit-ztcl9
+    zig build libztcl --prefix $run/kit9
+    sh -cases TCLSH=tclsh8.6 [shellQuote [runner]] --allow file,channels,exec,env --tclsh tools/libztcl/kit.tcl $run/kit9 $run/kit-ztcl9/bin/ztcl
     foreach f [glob -nocomplain $run/kit/lib/*] {
         if {[file isfile $f]} {metric size-[file tail $f] [expr {[file size $f] / 1024}] KiB}
     }

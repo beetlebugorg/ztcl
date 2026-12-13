@@ -52,7 +52,7 @@ check aot-build jit -needs aot-region {
 check jit-diff jit -limit 7200 {
     set z [runner safe]
     # The stack test needs the suite runner next to the runner.
-    zig build -Doptimize=ReleaseSafe suite-runner -p [file dirname [file dirname $z]]
+    zig build -Doptimize=ReleaseSafe -Dtcl-api=8.6 suite-runner -p [file dirname [file dirname $z]]
     step "compare the modes"
     set out [sh -cases [shellQuote [runner]] --allow file,channels,exec,env --tclsh tools/jit/jit-diff.tcl -r [shellQuote $z]]
     if {[regexp {(\d+) scripts} $out - n]} {metric scripts $n "" -better high}

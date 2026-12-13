@@ -334,7 +334,7 @@ The [issues with the label `area: Compatibility`](https://github.com/beetlebugor
 The repository has no copy of the tests. `./dev suite run` fetches the Tcl source at the tag `core-8-6-16`. Build the suite runner, then run all files:
 
 ```sh
-zig build -Doptimize=ReleaseSafe suite-runner
+zig build -Doptimize=ReleaseSafe -Dtcl-api=8.6 suite-runner
 ./dev suite run -all -j 0
 ```
 

@@ -127,7 +127,7 @@ pub fn build(b: *std.Build) void {
     // release, in place of 8.6: its file name, the C ABI of its slots and
     // of `load`, and the release of `Tcl_CreateInterp` (src/cext/api.zig,
     // ztcl#1359, ztcl#1904).
-    const tcl_api = b.option([]const u8, "tcl-api", "The Tcl C API level of libztcl and of load: 8.6 (the default), 9.0, or 9.1") orelse "8.6";
+    const tcl_api = b.option([]const u8, "tcl-api", "The Tcl C API level of libztcl and of load: 9.1 (the default), 9.0, or 8.6") orelse "9.1";
     const api_level = apiLevel(tcl_api) orelse {
         std.debug.print("-Dtcl-api must be 8.6, 9.0, or 9.1\n", .{});
         std.process.exit(1);
@@ -574,9 +574,9 @@ pub fn build(b: *std.Build) void {
         tm.root_module.linkLibrary(libztcl);
         lib_step.dependOn(&b.addInstallArtifact(tm, .{}).step);
     }
-    // The kit has the headers and the files of Tcl 8.6. The kits of 9.0
-    // and 9.1 come with their slot tables (ztcl#1904).
-    if (api_level.compat[0] == '8') addKit(b, lib_step, target);
+    // The kit has the headers and the files of Tcl 8.6 or 9.1. The kit
+    // of 9.0 comes with its slot table (ztcl#1904).
+    if (!std.mem.eql(u8, tcl_api, "9.0")) addKit(b, lib_step, target, tcl_api, api_level);
     // The interactive shell of the `ztcl` program.
     const shell_tests = b.addTest(.{ .root_module = b.createModule(.{
         .root_source_file = b.path("src/shell_tests.zig"),
@@ -1525,12 +1525,6 @@ fn addCextStubs(b: *std.Build, target: std.Build.ResolvedTarget, optimize: std.b
     return m;
 }
 
-/// The development kit of libztcl (docs/libztcl.md): the headers of Tcl
-/// 8.6.16 in include and include/tcl8.6, the stub library
-/// lib/libtclstub8.6.a, lib/tclConfig.sh for TEA, and
-/// lib/pkgconfig/tcl.pc and ztcl.pc. tclConfig.sh finds the prefix from
-/// TCL_BIN_DIR, else uses `-Dkit-prefix`. The .pc files find the prefix
-/// from their own folder.
 /// Links an Android binary with LLVM and LLD, with its segments aligned
 /// to 16 KiB. Android 15 and later can run with pages of 16 KiB, and a
 /// segment with a smaller alignment does not load there. The ELF linker
@@ -1587,14 +1581,21 @@ fn androidLibc(b: *std.Build, c: *std.Build.Step.Compile) void {
     c.setLibCFile(b.addWriteFiles().add("android-libc.txt", text));
 }
 
-fn addKit(b: *std.Build, step: *std.Build.Step, target: std.Build.ResolvedTarget) void {
+/// The development kit of libztcl (docs/libztcl.md): the headers of Tcl
+/// 9.1.0 (or 8.6.16) in include and include/tcl9.1 (or include/tcl8.6),
+/// the stub library lib/libtclstub.a (or lib/libtclstub8.6.a),
+/// lib/tclConfig.sh for TEA, and lib/pkgconfig/tcl.pc and ztcl.pc.
+/// tclConfig.sh finds the prefix from TCL_BIN_DIR, else uses
+/// `-Dkit-prefix`. The .pc files find the prefix from their own folder.
+fn addKit(b: *std.Build, step: *std.Build.Step, target: std.Build.ResolvedTarget, api: []const u8, level: ApiLevel) void {
     const os = target.result.os.tag;
-    // The names of Tcl on Windows: tcl86t.lib, the import library of
-    // tcl86t.dll, and tclstub86.lib.
+    const nine = api[0] == '9';
+    // The names of Tcl on Windows: tcl86t.lib or tcl91.lib, the import
+    // library of the DLL, and tclstub86.lib or tclstub.lib (Tcl 9).
     const win = os == .windows;
-    const stub_name = if (win) "tclstub86" else "tclstub8.6";
-    const stub_file = if (win) "tclstub86.lib" else "libtclstub8.6.a";
-    const lib_name = if (win) "tcl86t" else "tcl8.6";
+    const stub_name = if (nine) "tclstub" else if (win) "tclstub86" else "tclstub8.6";
+    const stub_file = if (win) b.fmt("{s}.lib", .{stub_name}) else b.fmt("lib{s}.a", .{stub_name});
+    const lib_name = if (win) level.dll else b.fmt("tcl{s}", .{api});
     const stub = b.addLibrary(.{ .name = stub_name, .linkage = .static, .root_module = b.createModule(.{
         .root_source_file = b.path("src/tclstub.zig"),
         .target = target,
@@ -1603,12 +1604,13 @@ fn addKit(b: *std.Build, step: *std.Build.Step, target: std.Build.ResolvedTarget
         .strip = true,
     }) });
     step.dependOn(&b.addInstallArtifact(stub, .{}).step);
-    // Debian and Homebrew put the headers in include/tcl8.6, and Arch and
+    // Debian and Homebrew put the headers in include/tclX.Y, and Arch and
     // the build of Tcl in include. A configure script of TEA looks in
     // both, so the kit has both.
-    for ([_][]const u8{ "tcl8.6", "" }) |sub| {
+    const inc_sub = b.fmt("tcl{s}", .{api});
+    for ([_][]const u8{ inc_sub, "" }) |sub| {
         step.dependOn(&b.addInstallDirectory(.{
-            .source_dir = b.path("packaging/libztcl/include"),
+            .source_dir = b.path(if (nine) "packaging/libztcl/include9.1" else "packaging/libztcl/include"),
             .install_dir = .header,
             .install_subdir = sub,
         }).step);
@@ -1619,7 +1621,7 @@ fn addKit(b: *std.Build, step: *std.Build.Step, target: std.Build.ResolvedTarget
     const mac = os == .macos;
     const so = if (mac) ".dylib" else if (win) ".dll" else ".so";
     const cfg = b.fmt(
-        \\# tclConfig.sh of libztcl: ztcl {[ztcl]s} with the C API of Tcl 8.6.
+        \\# tclConfig.sh of libztcl: ztcl {[ztcl]s} with the C API of Tcl {[api]s}.
         \\# The build of ztcl writes this file (build.zig, addKit). TEA sets
         \\# TCL_BIN_DIR to the folder of the file before it sources it, so the
         \\# prefix is the parent of that folder. Else it is {[p]s}.
@@ -1628,10 +1630,10 @@ fn addKit(b: *std.Build, step: *std.Build.Step, target: std.Build.ResolvedTarget
         \\else
         \\    ztcl_prefix='{[p]s}'
         \\fi
-        \\TCL_VERSION='8.6'
-        \\TCL_MAJOR_VERSION='8'
-        \\TCL_MINOR_VERSION='6'
-        \\TCL_PATCH_LEVEL='.16'
+        \\TCL_VERSION='{[api]s}'
+        \\TCL_MAJOR_VERSION='{[major]s}'
+        \\TCL_MINOR_VERSION='{[minor]s}'
+        \\TCL_PATCH_LEVEL='{[patch]s}'
         \\TCL_CC='cc'
         \\TCL_DEFS='-DTCL_THREADS=1'
         \\TCL_DBGX=
@@ -1660,11 +1662,11 @@ fn addKit(b: *std.Build, step: *std.Build.Step, target: std.Build.ResolvedTarget
         \\TCL_LIB_FLAG='-l{[lib]s}'
         \\TCL_BUILD_LIB_SPEC="-L${{ztcl_prefix}}/lib -l{[lib]s}"
         \\TCL_LIB_SPEC="-L${{ztcl_prefix}}/lib -l{[lib]s}"
-        \\TCL_INCLUDE_SPEC="-I${{ztcl_prefix}}/include/tcl8.6"
+        \\TCL_INCLUDE_SPEC="-I${{ztcl_prefix}}/include/tcl{[api]s}"
         \\TCL_LIB_VERSIONS_OK='ok'
         \\TCL_SHARED_LIB_SUFFIX='{[shared_suffix]s}'
         \\TCL_UNSHARED_LIB_SUFFIX='${{VERSION}}.a'
-        \\TCL_SRC_DIR="${{ztcl_prefix}}/include/tcl8.6"
+        \\TCL_SRC_DIR="${{ztcl_prefix}}/include/tcl{[api]s}"
         \\TCL_PACKAGE_PATH="${{ztcl_prefix}}/lib"
         \\TCL_SUPPORTS_STUBS=1
         \\TCL_STUB_LIB_FILE='{[stub_file]s}'
@@ -1678,12 +1680,16 @@ fn addKit(b: *std.Build, step: *std.Build.Step, target: std.Build.ResolvedTarget
         \\
     , .{
         .ztcl = ztcl_version,
+        .api = api,
+        .major = api[0..1],
+        .minor = api[2..3],
+        .patch = level.current[3..],
         .so = so,
         .p = prefix,
         .libs = if (mac or win) "" else "-lpthread -lm",
         .shlib_ld = if (mac) "${CC} -dynamiclib ${CFLAGS} ${LDFLAGS} -Wl,-single_module" else "${CC} ${CFLAGS} ${LDFLAGS} -shared",
         .lib = lib_name,
-        .lib_file = if (win) "tcl86t.lib" else b.fmt("libtcl8.6{s}", .{so}),
+        .lib_file = if (win) b.fmt("{s}.lib", .{level.dll}) else b.fmt("libtcl{s}{s}", .{ api, so }),
         .stub = stub_name,
         .stub_file = stub_file,
         .pic = if (win) "" else "-fPIC",
@@ -1692,12 +1698,12 @@ fn addKit(b: *std.Build, step: *std.Build.Step, target: std.Build.ResolvedTarget
     });
     const wf = b.addWriteFiles();
     step.dependOn(&b.addInstallFileWithDir(wf.add("tclConfig.sh", cfg), .lib, "tclConfig.sh").step);
-    for ([_][2][]const u8{ .{ "tcl", "Tool Command Language, as ztcl" }, .{ "ztcl", "ztcl with the C API of Tcl 8.6" } }) |pc| {
+    for ([_][2][]const u8{ .{ "tcl", "Tool Command Language, as ztcl" }, .{ "ztcl", b.fmt("ztcl with the C API of Tcl {s}", .{api}) } }) |pc| {
         const text = b.fmt(
             \\prefix=${{pcfiledir}}/../..
             \\exec_prefix=${{prefix}}
             \\libdir=${{prefix}}/lib
-            \\includedir=${{prefix}}/include/tcl8.6
+            \\includedir=${{prefix}}/include/tcl{[api]s}
             \\libfile={[libfile]s}
             \\
             \\Name: {[name]s}
@@ -1707,7 +1713,7 @@ fn addKit(b: *std.Build, step: *std.Build.Step, target: std.Build.ResolvedTarget
             \\Libs: -L${{libdir}} -l{[lib]s} -l{[stub]s}
             \\Cflags: -I${{includedir}}
             \\
-        , .{ .libfile = if (win) "tcl86t.dll" else b.fmt("libtcl8.6{s}", .{so}), .lib = lib_name, .stub = stub_name, .name = pc[0], .desc = pc[1], .v = if (std.mem.eql(u8, pc[0], "tcl")) "8.6.16" else ztcl_version });
+        , .{ .api = api, .libfile = if (win) b.fmt("{s}.dll", .{level.dll}) else b.fmt("libtcl{s}{s}", .{ api, so }), .lib = lib_name, .stub = stub_name, .name = pc[0], .desc = pc[1], .v = if (std.mem.eql(u8, pc[0], "tcl")) level.current else ztcl_version });
         step.dependOn(&b.addInstallFileWithDir(wf.add(b.fmt("{s}.pc", .{pc[0]}), text), .lib, b.fmt("pkgconfig/{s}.pc", .{pc[0]})).step);
     }
 }

@@ -1,4 +1,4 @@
-//! libtclstub8.6.a: the stub library that an extension built with
+//! libtclstub.a (Tcl 9) and libtclstub8.6.a: the stub library that an extension built with
 //! `-DUSE_TCL_STUBS` links. It has `Tcl_InitStubs`, which reads the stubs
 //! table of the interp and sets `tclStubsPtr` and the pointers of the
 //! other tables, so each call of a Tcl function in the extension goes
@@ -20,6 +20,8 @@
 const std = @import("std");
 
 const magic: c_int = @bitCast(@as(u32, 0xFCA3BACF));
+/// TCL_STUB_MAGIC of Tcl 9: 0xFCA3BACB plus the size of a pointer.
+const magic9: c_int = @bitCast(@as(u32, 0xFCA3BACB) +% @sizeOf(usize));
 const TCL_STATIC: usize = 0;
 
 const Hooks = extern struct {
@@ -62,25 +64,50 @@ fn samePrefix(actual: []const u8, want: []const u8) bool {
     return actual.len == want.len or actual[want.len] == '.';
 }
 
-fn initStubs(ip: *Interp, version: ?[*:0]const u8, exact: c_int) callconv(.c) ?[*:0]const u8 {
+/// `Tcl_InitStubs` of Tcl 9 (tclStubLib.c): the header of Tcl 9 passes
+/// the major and minor version of the header in bits 8 to 23 of `exact`
+/// and its magic number. A header of Tcl 8.6 passes only `exact`, so an
+/// extension of 8.6 gets the magic number and the package name of 8.6.
+fn initStubs(ip: *Interp, version: ?[*:0]const u8, exact_in: c_int, magic_in: c_int) callconv(.c) ?[*:0]const u8 {
+    var exact = exact_in;
+    var want_magic = magic_in;
+    var name: [*:0]const u8 = "tcl";
+    if (exact & 0xFF00 < 0x900) {
+        want_magic = magic;
+        name = "Tcl";
+    }
     const t = ip.stub_table orelse return incompatible(ip);
-    if (t.magic != magic) return incompatible(ip);
+    if (t.magic != want_magic) {
+        exact &= 0xFFFF00;
+        if (exact == 0) exact = 0x060800;
+        if (t.magic == magic9 and (exact | 0x010000) == 0x070800) {
+            return message(ip, "this extension is compiled for Tcl 8.6");
+        } else if (t.magic == magic and exact & 0x0FF00 >= 0x0900) {
+            return message(ip, if (exact & 0xFF0000 == 0) "this extension is compiled for Tcl 9.0" else "this extension is compiled for Tcl 9.1");
+        }
+        return incompatible(ip);
+    }
     var data: ?*anyopaque = null;
-    var actual = t.pkg_require_ex(ip, "Tcl", version, 0, &data) orelse return null;
-    if (exact != 0) if (version) |v| {
+    var actual = t.pkg_require_ex(ip, name, version, 0, &data) orelse {
+        tclStubsPtr = t;
+        return null;
+    };
+    if (exact & 1 != 0) if (version) |v| {
         const want = std.mem.span(v);
         // A version of two parts with exact asks for that minor
         // version at any patch level.
         if (std.mem.count(u8, want, ".") == 1) {
             if (!samePrefix(std.mem.span(actual), want)) {
-                _ = t.pkg_require_ex(ip, "Tcl", version, 1, null);
+                _ = t.pkg_require_ex(ip, name, version, 1, null);
                 return null;
             }
         } else {
-            actual = t.pkg_require_ex(ip, "Tcl", version, 1, null) orelse return null;
+            actual = t.pkg_require_ex(ip, name, version, 1, null) orelse return null;
         }
     };
-    const table: *const Table = if (data) |d| @ptrCast(@alignCast(d)) else t;
+    // Tcl 8 gives its table as the client data of the package; Tcl 9
+    // has it in the interp.
+    const table: *const Table = if (exact & 0xFF00 < 0x900) (if (data) |d| @ptrCast(@alignCast(d)) else t) else t;
     tclStubsPtr = table;
     if (table.hooks) |h| {
         tclPlatStubsPtr = h.plat;
@@ -92,6 +119,13 @@ fn initStubs(ip: *Interp, version: ?[*:0]const u8, exact: c_int) callconv(.c) ?[
         tclIntPlatStubsPtr = null;
     }
     return actual;
+}
+
+/// A message in the result of the interp, which the caller reads.
+fn message(ip: *Interp, text: [*:0]const u8) ?[*:0]const u8 {
+    ip.result = text;
+    ip.free_proc = TCL_STATIC;
+    return null;
 }
 
 fn incompatible(ip: *Interp) ?[*:0]const u8 {

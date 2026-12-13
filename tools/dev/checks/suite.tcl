@@ -11,7 +11,7 @@ namespace eval dev::check {
 # The suite runner: an optimized runner with the safety checks and the
 # commands of the suite.
 check suite-runner suite {
-    zig build -Doptimize=ReleaseSafe suite-runner
+    zig build -Doptimize=ReleaseSafe -Dtcl-api=8.6 suite-runner
     metric size [expr {[file size [exe zig-out/bin/ztcl-suite]] / 1024}] KiB
 }
 

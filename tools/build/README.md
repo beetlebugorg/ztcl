@@ -25,7 +25,7 @@ The program of the Tcl unit tests. It calls the test host of `src/testhost.zig`,
 The suite runner: the ztcl runner with stand-ins for some `test*` commands of the Tcl test binary. Only `zig build suite-runner` builds it. The library, the default runner, and the wasm build do not have these commands.
 
 ```sh
-zig build -Doptimize=ReleaseSafe suite-runner
+zig build -Doptimize=ReleaseSafe -Dtcl-api=8.6 suite-runner
 ./dev suite run -runner zig-out/bin/ztcl-suite
 ```
 

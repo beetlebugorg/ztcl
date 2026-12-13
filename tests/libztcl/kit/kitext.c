@@ -63,7 +63,7 @@ WideCmd(ClientData cd, Tcl_Interp *interp, int objc, Tcl_Obj *const objv[])
 DLLEXPORT int
 Kitext_Init(Tcl_Interp *interp)
 {
-    const char *v = Tcl_InitStubs(interp, "8.6", 0);
+    const char *v = Tcl_InitStubs(interp, "8.6-", 0);
 
     if (v == NULL) {
         return TCL_ERROR;
