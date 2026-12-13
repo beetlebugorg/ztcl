@@ -975,6 +975,9 @@ pub const Info = struct {
     gid: u32,
     /// The device of the file. With `ino`, it names one file.
     dev: u64 = 0,
+    /// The block size and the count of blocks, which `file stat` gives
+    /// when they are known: 0 for an entry of zipfs, as in Tcl 9.
+    blocks: ?[2]u64 = null,
 
     /// True when both name the same file.
     pub fn same(x: Info, y: Info) bool {

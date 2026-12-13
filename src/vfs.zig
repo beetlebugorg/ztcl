@@ -219,7 +219,8 @@ pub fn find(it: *Interp, given: []const u8) Error!?Hit {
         if (under(joined, m.point) and (best == null or m.point.len > best.?.point.len)) best = m;
     }
     if (best) |m| {
-        const rel = if (joined.len == m.point.len) "" else joined[m.point.len + 1 ..];
+        // A mount on the root has the point "": no slash follows it.
+        const rel = if (m.point.len == 0) joined else if (joined.len == m.point.len) "" else joined[m.point.len + 1 ..];
         return .{ .m = m, .rel = rel, .full = full };
     }
     return .{ .m = null, .rel = joined, .full = full };
@@ -263,8 +264,12 @@ pub fn stat(it: *Interp, h: Hit) ?@import("fsroot.zig").Info {
     var mtime: i64 = 0;
     if (h.m) |m| if (m.z.find(h.rel)) |e| {
         mtime = e.mtime;
+        if (it.tcl != .v8_6 and comptime features.on("clock")) mtime = @import("clock.zig").localSeconds(it, e.dos) orelse e.dos;
         if (!e.dir) size = if (m.written.get(h.rel)) |d| d.len else e.size;
     };
+    // Tcl 9 gives each entry the mode 0555, and 0 for the inode, the
+    // links, and the device (ZipEntryStat of tclZipfs.c).
+    if (it.tcl != .v8_6) return .{ .mode = if (k == .dir) 0o040555 else 0o100555, .size = size, .mtime = mtime, .atime = mtime, .ctime = mtime, .ino = 0, .nlink = 0, .uid = 0, .gid = 0, .dev = 0, .blocks = .{ 0, 0 } };
     const mode: u32 = if (k == .dir) 0o040555 else 0o100444;
     // The inode is a hash of the path, so `file copy` sees two names as
     // two files.
@@ -391,6 +396,20 @@ pub fn mountBytes(it: *Interp, point: []const u8, file: []const u8, bytes: []con
     try it.vfs.mounts.append(it.alloc(), .{ .point = try it.alloc().dupe(u8, point), .file = try it.alloc().dupe(u8, file), .z = z });
 }
 
+/// The error of Tcl for an archive that ZipFSFindTOC of tclZipfs.c
+/// does not read, with the error code TCL ZIPFS and the kind.
+fn tocCheck(it: *Interp, bytes: []const u8) Error!void {
+    const e = zipread.tocError(bytes) orelse return;
+    return it.failCode(try std.fmt.allocPrint(it.alloc(), "TCL ZIPFS {s}", .{e[1]}), "{s}", .{e[0]});
+}
+
+/// The error of a mount on a mount point that has one, as tclZipfs.c
+/// words it: the archive of that mount, and the point.
+fn busy(it: *Interp, point: []const u8) Error {
+    for (it.vfs.mounts.items) |m| if (std.mem.eql(u8, m.point, point)) return it.fail("{s} is already mounted on {s}{s}", .{ fileOf(m), root, point });
+    return it.fail("{s}{s} is already mounted", .{ root, point });
+}
+
 /// The archive that `zipfs mount` names for a mount: "Memory Buffer"
 /// for `zipfs mountdata`, as tclZipfs.c names it.
 fn fileOf(m: Mount) []const u8 {
@@ -407,7 +426,7 @@ fn cmdZipfs(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
     const a = it.alloc();
     const eql = std.mem.eql;
     if (eql(u8, sub, "root")) {
-        if (argv.len != 2) return it.wrongArgs("zipfs root");
+        if (argv.len != 2) return it.failCode("TCL WRONGARGS", "wrong # args: should be \"zipfs root \"", .{});
         return .{ .str = root };
     }
     if (eql(u8, sub, "mount")) {
@@ -438,9 +457,10 @@ fn cmdZipfs(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
         const point = (try pointOf(it, word)) orelse return it.fail("bad mount point \"{s}\"", .{word});
         const bytes = try readHost(it, file);
         const password: ?[]const u8 = if (argv.len == 5) try a.dupe(u8, try it.str(argv[4])) else null;
+        try tocCheck(it, bytes);
         mountBytes(it, point, file, bytes) catch |e| return switch (e) {
             error.OutOfMemory => error.OutOfMemory,
-            error.InUse => it.fail("{s} is already mounted at {s}{s}", .{ word, root, point }),
+            error.InUse => busy(it, point),
             else => it.fail("archive \"{s}\" is not a valid zip archive: {s}", .{ file, @errorName(e) }),
         };
         it.vfs.mounts.items[it.vfs.mounts.items.len - 1].z.password = password;
@@ -551,9 +571,10 @@ fn zipfs9(it: *Interp, argv: []const Value, sub: []const u8) Error!?Value {
         if (std.mem.startsWith(u8, word, "//") and !isOurs(word)) return it.fail("Invalid mount path \"{s}\"", .{word});
         const point = (try pointOf(it, word)) orelse return it.fail("bad mount point \"{s}\"", .{word});
         if (data.len < 22) return it.failCode("TCL ZIPFS FILE_SIZE", "illegal file size", .{});
+        try tocCheck(it, data);
         mountBytes(it, point, "", try a.dupe(u8, data)) catch |e| return switch (e) {
             error.OutOfMemory => error.OutOfMemory,
-            error.InUse => it.fail("{s} is already mounted at {s}{s}", .{ word, root, point }),
+            error.InUse => busy(it, point),
             error.NotZip => it.fail("archive directory end signature not found", .{}),
             else => it.fail("archive directory truncated", .{}),
         };

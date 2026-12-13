@@ -288,3 +288,22 @@ test "vfs: file attributes and file system of a path of zipfs" {
     try expectEv(&it, "file system //zipfs:/m/none", "zipfs zip");
     try std.testing.expectEqualStrings("file \"//zipfs:/m/none\" not found: no such file or directory", try evErr(&it, "open //zipfs:/m/none"));
 }
+
+test "vfs: Tcl 9 stat, access, and errors of writes, and a mount on the root" {
+    var it: tcl.Interp = undefined;
+    try it.init(std.testing.allocator);
+    defer it.deinit();
+    try it.allow(@backingInt(cap.embedded));
+    try it.setTclVersion(.v9_1);
+    try tcl.vfs.mountBytes(&it, "", "", deflate_zip);
+    try expectEv(&it, "file exists //zipfs:/lib/util.tcl", "1");
+    try expectEv(&it, "dict get [file stat //zipfs:/lib/util.tcl] mode", "33133");
+    try expectEv(&it, "dict get [file stat //zipfs:/lib] blksize", "0");
+    try expectEv(&it, "list [file executable //zipfs:/lib/util.tcl] [file writable //zipfs:/lib/util.tcl] [file writable //zipfs:/lib]", "0 1 0");
+    try expectEv(&it, "list [file dirname //zipfs:/lib] [file dirname //zipfs:/]", "//zipfs:/ //zipfs:/");
+    try std.testing.expectEqualStrings("can't create directory \"//zipfs:/new\": operation not supported", try evErr(&it, "file mkdir //zipfs:/new"));
+    try std.testing.expectEqualStrings("error deleting \"//zipfs:/lib/util.tcl\": operation not supported", try evErr(&it, "file delete //zipfs:/lib/util.tcl"));
+    try expectEv(&it, "file delete //zipfs:/nope; file mkdir //zipfs:/lib", "");
+    // The errors of ZipFSFindTOC of tclZipfs.c.
+    try std.testing.expectEqualStrings("archive directory end signature not found", try evErr(&it, "zipfs mountdata [string repeat x 40] //zipfs:/x"));
+}
