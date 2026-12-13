@@ -30,9 +30,8 @@ command tcl::Bgerror {
         summary {The options dict of the error, as for `catch`: `-code` and `-level` at least.}
     }
     example {
-        proc bgerror {msg} { puts "background: $msg" }
+        proc bgerror {msg} { puts "background: $msg"; set ::done 1 }
         after 0 {error boom}
-        after 5 {set ::done 1}
         vwait done
     } {} -output "background: boom\n"
     example {
