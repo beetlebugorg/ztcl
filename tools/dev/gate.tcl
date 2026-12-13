@@ -1,0 +1,159 @@
+# Copyright (c) 2026 Jeremy Collins
+# SPDX-License-Identifier: BSD-2-Clause
+#
+# ./dev gate: the gate of main (ztcl#2408). The fast lander lands with no
+# compile; the gate compiles and tests main at its newest commit.
+#
+#   ./dev gate once REPO   one run on origin/main of a repository
+#   ./dev gate watch       a run on each repository every hour, and every
+#                          10 min while a main is red
+#
+# A run makes the worktree WORK/gate-REPO at origin/main and runs the steps
+# of the repository (the table below) with the cache WORK/cache-REPO. A
+# missing file of the cache is no fault of main: the run tries once more
+# with a fresh cache. A failed run of GitHub on the same commit makes the
+# gate red too. Red: WORK/freeze-REPO gets the failures, the lander lands
+# only land/fix-* branches, and the events log gets RED. Green: the freeze
+# goes, and the events log gets GREEN.
+#
+# The settings of the lander (lander/settings.tcl) apply, and one more key:
+# `wrap`, a command prefix for the steps, such as a slot of the host that
+# limits the builds at once (default: none).
+
+namespace eval dev::gate {
+    # repo -> the steps, each a shell command in the worktree.
+    variable steps [dict create]
+}
+
+proc dev::gate::steps {repo list} {
+    variable steps
+    dict set steps $repo $list
+}
+
+dev::gate::steps ztcl {
+    {zig fmt --check build.zig src}
+    {zig build}
+    {zig build test}
+}
+# ztk: the C ABI and the Go and Rust bindings build too (a change of the API
+# once broke them with a green gate, 2026-12-12).
+dev::gate::steps ztk {
+    {zig build}
+    {zig build test}
+    {zig build wasm}
+    {zig build libztk bindings}
+    {cd bindings/go && PKG_CONFIG_PATH=$PWD/../../zig-out/lib/pkgconfig go vet ./...}
+    {cd bindings/rust && ZTK_LIB_DIR=$PWD/../../zig-out/lib cargo build -q --tests}
+}
+
+# The steps of a repository: the key `steps` of the settings (repo ->
+# steps) first, else the table. "" when it has none.
+proc dev::gate::stepsOf {repo} {
+    variable steps
+    set own {}
+    catch {set own [dev::lander::setting steps]}
+    if {[dict exists $own $repo]} { return [dict get $own $repo] }
+    if {[dict exists $steps $repo]} { return [dict get $steps $repo] }
+    return ""
+}
+
+# The shell command of the steps of a repository, with the cache CACHE.
+proc dev::gate::command {repo cache} {
+    set parts [list "export ZIG_LOCAL_CACHE_DIR=$cache"]
+    foreach s [stepsOf $repo] { lappend parts "($s)" }
+    join $parts " && "
+}
+
+# Runs the steps; gives {exit-code log-text}.
+proc dev::gate::runSteps {repo wt cache log} {
+    set wrap {}
+    catch {set wrap [dev::lander::setting wrap]}
+    set rc [catch {exec {*}$wrap sh -c "cd [list $wt] && [command $repo $cache]" > $log 2>@1}]
+    return $rc
+}
+
+# The names of the failed runs of GitHub on the commit SHA of main.
+proc dev::gate::githubFails {repo sha} {
+    if {[catch {dev::lander::slug $repo} slug]} { return "" }
+    if {[catch {exec gh run list -R $slug -b main -L 20 --json headSha,name,conclusion \
+            -q ".\[\]|select(.headSha==\"$sha\" and .conclusion==\"failure\")|.name" 2>@1} out]} { return "" }
+    join [lsort -unique [split [string trim $out] \n]] ,
+}
+
+# One run. Gives 1 when main is green.
+proc dev::gate::once {repo} {
+    set src [dev::lander::checkout $repo]
+    set wt [dev::lander::workFile gate-$repo]
+    set log [dev::lander::workFile gate-$repo.log]
+    set freeze [dev::lander::workFile freeze-$repo]
+    if {[stepsOf $repo] eq ""} { dev::fail "gate: no steps for $repo" }
+    set lock [dev::land::lock [dev::lander::workFile gatelock-$repo] "gate $repo"]
+    try {
+        exec git -C $src fetch -q origin 2>@1
+        catch {exec git -C $src worktree remove --force $wt 2>@1}
+        exec git -C $src worktree add -q --detach $wt origin/main 2>@1
+        set full [exec git -C $wt rev-parse HEAD]
+        set sha [string range $full 0 9]
+        dev::lander::event GATE $repo "$sha start"
+        set t0 [clock seconds]
+        set rc [runSteps $repo $wt [dev::lander::workFile cache-$repo] $log]
+        if {$rc && [string first FileNotFound [dev::read $log]] >= 0} {
+            set fresh [dev::lander::workFile cache-$repo-fresh]
+            set rc [runSteps $repo $wt $fresh $log]
+            file delete -force $fresh
+        }
+        set bad [githubFails $repo $full]
+        if {$bad ne ""} {
+            set rc 1
+            dev::write $log "GitHub runs failed on $sha: $bad\n" a
+        }
+        set m [expr {([clock seconds] - $t0) / 60}]
+        if {!$rc} {
+            file delete -force $freeze
+            dev::lander::event GREEN $repo "$sha $m"
+            return 1
+        }
+        set lines [lsearch -all -inline -regexp [split [dev::read $log] \n] {error:|failed|FAIL}]
+        dev::write $freeze "main $sha of $repo is red ([clock format [clock seconds] -format %H:%M])\n[join [lrange $lines 0 29] \n]\n"
+        dev::lander::event RED $repo "$sha $m [string range [lindex $lines 0] 0 149]"
+        return 0
+    } finally {
+        catch {exec git -C $src worktree remove --force $wt 2>@1}
+        file delete -force $lock
+    }
+}
+
+dev::command gate {
+    Compile and test main; a red main stops the lands but land/fix-*.
+}
+
+dev::sub gate once {
+    One run of the gate on origin/main of a repository.
+} {
+    repo "" "the repository, a name of the settings of the lander"
+} {
+    if {![dev::gate::once $repo]} { dev::fail "gate: main of $repo is red" }
+}
+
+dev::sub gate watch {
+    A run on each repository of the settings with gate steps every hour,
+    and every 10 min while a main is red.
+} {
+    -every 3600 "the seconds between two rounds while each main is green"
+    -redwait 600 "the seconds between two rounds while a main is red"
+    -once flag "one round, then stop"
+} {
+    while 1 {
+        set red 0
+        dict for {repo dir} [dev::lander::setting repos] {
+            if {[dev::gate::stepsOf $repo] eq ""} continue
+            if {[catch {dev::gate::once $repo} green]} {
+                dev::lander::event ERROR $repo "gate: [lindex [split $green \n] 0]"
+                set green 1
+            }
+            if {!$green} { set red 1 }
+        }
+        if {$once} break
+        after [expr {($red ? $redwait : $every) * 1000}]
+    }
+}

@@ -235,6 +235,25 @@ The settings of the host are not in git. The file `$DEV_LANDER`, else `~/.config
 
 The file `tools/dev/lander/settings.tcl` names the default of each key. `tests/dev/lander.tcl` (the check `lander`) runs the passes on a test repository with a bare origin.
 
+## The gate of main
+
+`./dev gate` compiles and tests main, since the fast lander lands with no compile (ztcl#2408).
+
+```sh
+./dev gate once ztcl     # one run on origin/main
+./dev gate watch         # each hour, and each 10 min while a main is red
+```
+
+A run does these steps:
+
+1. It makes the worktree `WORK/gate-REPO` at origin/main.
+2. It runs the steps of the repository with the cache `WORK/cache-REPO`. For a missing file of the cache, it runs them once more with a fresh cache.
+3. It reads the runs of GitHub on the same commit. A failed run makes the gate red.
+4. Red: it writes the failures to `WORK/freeze-REPO` and logs RED. While the freeze file exists, the lander lands only `land/fix-*` branches.
+5. Green: it removes the freeze file and logs GREEN.
+
+The steps of ztcl are `zig fmt --check`, `zig build`, and `zig build test`. The steps of ztk add the wasm build, libztk, and the Go and Rust bindings. The key `steps` of the settings of the lander gives the steps of a repository in place of the table. The key `wrap` gives a command prefix for the steps, such as a slot of the host that limits the builds at once. `tests/dev/gate.tcl` (the check `gate`) runs the gate on a test repository.
+
 ## The layout
 
 ```
