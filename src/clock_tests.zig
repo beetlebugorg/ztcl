@@ -92,3 +92,14 @@ test "clock of Tcl 9.1: %EJ, %Ej, and a stardate scan that rounds the day" {
     try t.expectEqualStrings("1482857280", try ev(&it, "clock scan {Stardate 70986.7} -format %Q -gmt 1 -base 0"));
     try t.expectEqualStrings("1482861600", try ev(&it, "clock scan {Stardate 70986.75} -format %Q -gmt 1 -base 0"));
 }
+
+test "clock scan of Tcl 9.1: a day of the year against a month and a day" {
+    var it: tcl.Interp = undefined;
+    try it.init(t.allocator);
+    defer it.deinit();
+    try it.allow(@backingInt(tcl.interp.Capability.clock));
+    try it.setTclVersion(.v9_1);
+    try t.expectEqualStrings("{unable to convert input string: ambiguous day} {CLOCK invInpStr day}", try ev(&it, "catch {clock scan 19700101002 -format %Y%m%d%j -gmt 1 -base 0} m o; list $m [dict get $o -errorcode]"));
+    try t.expectEqualStrings("86400", try ev(&it, "clock scan 19700102002 -format %Y%m%d%j -gmt 1 -base 0"));
+    try t.expectEqualStrings("86400", try ev(&it, "clock scan 19700101002 -format %Y%m%d%j -gmt 1 -base 0 -validate 0"));
+}

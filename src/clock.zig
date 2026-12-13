@@ -1739,6 +1739,11 @@ fn validFields(it: *Interp, f: *const Fields, base_year: i64, change: i64) Error
     if (f.yday) |d| {
         const y = resolveYear(f, base_year);
         if (d < 1 or d > toJd(y + 1, 1, 1, change) - toJd(y, 1, 1, change)) return invalid(it, "invalid day of year", "day of year");
+        // A month and a day with a day of the year must name the same day
+        // (ClockValidDate of tclClock.c, Tcl 9.1).
+        if (f.month) |m| if (f.day) |dd| {
+            if (toJd(y, m, dd, change) != toJd(y, 1, 1, change) + d - 1) return invalid(it, "ambiguous day", "day");
+        };
     }
 }
 
