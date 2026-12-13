@@ -9,6 +9,7 @@ This page is for a person or an AI agent who starts a GitHub Discussion of ztcl 
 - Search the Discussions and the issues first. If your topic is there, add to it, or link it from yours.
 - Give each discussion one topic. Two bugs are two discussions.
 - Pick the category: **Bug**, **Idea**, or **Question**. The form of each category asks for the facts below.
+- You can also open an issue with the form **Bug** or **Idea**. It asks for the same facts, and the same steps follow: the issue gets the label **needs-triage**, and work starts only with the approval of the owner.
 - Do not report a security problem in a discussion. Report it in private, as [SECURITY.md](SECURITY.md) says.
 
 ## How to write

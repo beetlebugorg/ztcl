@@ -1,0 +1,78 @@
+# The fields of a bug of DISCUSSIONS.md. The coordinator runs the script
+# and must see the fault. Work starts only with the approval of the owner.
+name: Bug
+description: A fault that a script shows, with the facts to see it again.
+labels: [bug, needs-triage]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Give one bug. Search the issues first. Paste text as text. Leave out private data: names, user names, host names, home folder paths, tokens, and keys. Report a security problem in private ([SECURITY.md](https://github.com/beetlebugorg/ztcl/blob/main/SECURITY.md)). The format is in [DISCUSSIONS.md](https://github.com/beetlebugorg/ztcl/blob/main/DISCUSSIONS.md).
+  - type: input
+    id: version
+    attributes:
+      label: Version
+      description: The line of `ztcl version`.
+    validations:
+      required: true
+  - type: input
+    id: system
+    attributes:
+      label: System
+      description: The OS, its version, and the CPU, such as `Windows 11, x86_64` or `macOS 15, arm64`.
+    validations:
+      required: true
+  - type: input
+    id: install
+    attributes:
+      label: Install
+      description: A release download, Homebrew, a package, or a build of a commit (give the commit).
+    validations:
+      required: true
+  - type: textarea
+    id: script
+    attributes:
+      label: Script
+      description: The smallest script that shows the fault. It runs as it is, with no file of yours.
+      render: tcl
+    validations:
+      required: true
+  - type: input
+    id: command
+    attributes:
+      label: Command
+      description: The exact command line, with its flags, such as `ztcl --allow file bug.tcl`.
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: Expected
+      description: The result that you expect, as text.
+    validations:
+      required: true
+  - type: textarea
+    id: got
+    attributes:
+      label: Got
+      description: The result that you got, as text - the output, the error message, and `errorInfo`.
+      render: text
+    validations:
+      required: true
+  - type: input
+    id: how-often
+    attributes:
+      label: How often
+      description: Each time, or how many runs of how many.
+    validations:
+      required: true
+  - type: textarea
+    id: reference
+    attributes:
+      label: tclsh
+      description: For a claim that ztcl differs from Tcl - the result of the same script in tclsh, and its `info patchlevel`.
+  - type: input
+    id: capabilities
+    attributes:
+      label: Capabilities
+      description: The flags of `--allow`, or the capabilities that an embedder turns on.
