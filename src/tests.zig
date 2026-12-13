@@ -3113,6 +3113,17 @@ test "exec -vm needs the vm capability, and open |-vm too" {
     try std.testing.expectEqualStrings("bad option \"-bogus\": must be -ignorestderr, -keepnewline, or --", try it.str(it.result));
 }
 
+test "on Windows in host mode, open and the redirections of exec give NUL the null device" {
+    if (@import("builtin").os.tag != .windows) return error.SkipZigTest;
+    var it: tcl.Interp = undefined;
+    try it.init(std.testing.allocator);
+    defer it.deinit();
+    try it.allow(@backingInt(tcl.interp.Capability.channels) | @backingInt(tcl.interp.Capability.exec));
+    try tcl.fsroot.setHost(&it);
+    try std.testing.expectEqualStrings("{} 1", try it.str(try it.eval("set f [open NUL w]; puts $f x; close $f; set f [open nul r]; set r [list [read $f] [eof $f]]; close $f; set r")));
+    try std.testing.expectEqualStrings("", try it.str(try it.eval("exec cmd /c echo x >NUL 2>NUL")));
+}
+
 test "file in host mode on Windows: the separator, the native names, the drives, and the file system of the host" {
     if (@import("builtin").os.tag != .windows) return error.SkipZigTest;
     var it: tcl.Interp = undefined;
