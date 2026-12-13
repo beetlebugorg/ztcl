@@ -898,9 +898,10 @@ fn writeRaw(it: *Interp, c: *Channel, data: []const u8, newline: bool) Error!voi
 fn writeBytes(it: *Interp, c: *Channel, text: []const u8) Error!void {
     const a = it.alloc();
     var i: usize = 0;
-    // Tcl 9 writes a character above U+00FF to a binary channel as an
+    // Tcl 9 writes a character above U+00FF to a channel with
+    // -translation binary as an
     // error of the profile strict (tclIO.c: WriteChars, TIP 656).
-    const strict9 = c.binary and it.tcl9() and (c.profile orelse enc.defaultProfile(it)) == .strict;
+    const strict9 = c.binary and c.enc_name.len == 0 and it.tcl9() and (c.profile orelse enc.defaultProfile(it)) == .strict;
     while (i < text.len) : (i += 1) {
         var ch = text[i];
         if (strict9 and ch >= 0xC4) {
