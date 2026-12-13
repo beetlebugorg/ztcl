@@ -46,6 +46,7 @@ fn setup(it: *Interp) anyerror!void {
     try it.register("testexprlongobj", exprCmd(.long));
     try it.register("testexprdoubleobj", exprCmd(.double));
     try it.register("memory", cmdMemory);
+    try it.register("testguard", cmdTestGuard);
     // A build with the C API has the test commands that call it.
     if (@hasDecl(tcl.libtcl, "strings")) try @import("suite_capi.zig").register(it);
 }
@@ -60,6 +61,32 @@ var max_live: usize = 0;
 /// of mallocs, frees, and packets are 0. The other options check their
 /// words and change nothing: the heap has no guard zones, tags, or
 /// trace of each allocation.
+/// The compute units left at the first `testguard`.
+var budget: ?u64 = null;
+
+/// `testguard cmd ?arg ...?`: runs the command of a test with the compute units
+/// that the file had at its first test. When the script reaches the
+/// compute limit, the units come back and the error is one that
+/// `catch` takes, so the test fails alone and the next tests run
+/// (tools/suite/tcltest.tcl).
+fn cmdTestGuard(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
+    if (argv.len < 2) return it.wrongArgs("testguard cmd ?arg ...?");
+    const b = budget orelse blk: {
+        budget = it.compute_limit;
+        break :blk it.compute_limit;
+    };
+    it.compute_limit = b;
+    it.meter_mark = b;
+    return it.callWords(try it.alloc().dupe(Value, argv[1..])) catch |e| {
+        if (e != error.TclError or it.compute_limit != 0) return e;
+        it.compute_limit = b;
+        it.meter_mark = b;
+        it.in_error = false;
+        it.error_info = .empty;
+        return it.failCode("ZTCL SUITE COMPUTE", "compute limit reached", .{});
+    };
+}
+
 fn cmdMemory(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
     if (argv.len < 2) return it.wrongArgs("memory option [args..]");
     const opt = try it.str(argv[1]);

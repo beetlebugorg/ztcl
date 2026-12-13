@@ -253,7 +253,13 @@ proc tcltest::test {name desc args} {
 
 proc tcltest::RunTest {name script t} {
     if {![tt_setup $name $t]} return
-    set code [catch {uplevel 1 $script} actualAnswer opts]
+    # testguard of the suite runner gives each test the same compute
+    # units: a test that reaches the limit fails alone.
+    if {[llength [info commands ::testguard]]} {
+        set code [catch {::testguard uplevel 1 $script} actualAnswer opts]
+    } else {
+        set code [catch {uplevel 1 $script} actualAnswer opts]
+    }
     tt_finish $name $t $code $actualAnswer $opts
     return
 }
@@ -424,7 +430,13 @@ eval $tt_script
 # gives its lines in tcltest.tcl, as in tcltest.
 proc tcltest::RunTest {name script t} {
     if {![tt_setup $name $t]} return
-    set code [catch {uplevel 1 $script} actualAnswer opts]
+    # testguard of the suite runner gives each test the same compute
+    # units: a test that reaches the limit fails alone.
+    if {[llength [info commands ::testguard]]} {
+        set code [catch {::testguard uplevel 1 $script} actualAnswer opts]
+    } else {
+        set code [catch {uplevel 1 $script} actualAnswer opts]
+    }
     tt_finish $name $t $code $actualAnswer $opts
     return
 }
