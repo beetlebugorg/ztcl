@@ -1,0 +1,217 @@
+# Copyright (c) 2026 Jeremy Collins
+# SPDX-License-Identifier: BSD-2-Clause
+#
+# One pass of the fast lander on a repository (ztcl#2408):
+#
+# 1. Take the lock of the repository, fetch, and make the worktree
+#    WORK/lander-REPO at origin/main.
+# 2. Take each branch land/* of origin in the order of its last commit
+#    (only land/fix-* while WORK/freeze-REPO exists: main is red).
+# 3. Rebase it on the stack. The known conflicts resolve: a file of suite
+#    counts takes the copy of main, and a list of test imports
+#    (src/ztcl.zig, src/tests.zig) keeps both sides when each side only
+#    adds lines. Any other conflict skips the branch.
+# 4. Run the basic checks (checks.tcl) and, for a change of the Docs
+#    build, the proof: a green Docs run on check/NAME.
+# 5. Push the stack to main, log LANDED, comment on each issue that a
+#    commit names, and delete the branches.
+#
+# A skip goes to the events log once for each branch and tip.
+
+namespace eval dev::lander {}
+
+# The files of a conflict that resolve, and how.
+proc dev::lander::resolvable {f} {
+    if {[regexp {^docs/dev/(suite-counts|tksuite).*\.tsv$} $f]} { return ours }
+    if {$f in {src/ztcl.zig src/tests.zig}} { return union }
+    return ""
+}
+
+# Keeps both sides of each conflict block of a file, in the diff3 form
+# (git checkout --conflict=diff3): ours, then theirs. Gives 0 and changes
+# nothing when the base part of a block has a line: then a side changed or
+# removed a line of the base, and the conflict is no pair of additions.
+proc dev::lander::union {path} {
+    set out {}
+    set state text
+    foreach l [split [dev::read $path] \n] {
+        switch -glob -- $state,$l {
+            text,<<<<<<<* { set state ours }
+            ours,|||||||* { set state base }
+            base,======= { set state theirs }
+            ours,======= { return 0 }
+            theirs,>>>>>>>* { set state text }
+            base,* { return 0 }
+            default { lappend out $l }
+        }
+    }
+    dev::write $path [join $out \n]
+    return 1
+}
+
+# Rebases the branch `b` on `onto` in the worktree, with the known
+# resolutions. Gives 1 when the rebase ends.
+proc dev::lander::rebase {c b onto} {
+    git $c checkout -q -B q $b
+    if {![catch {gitOrFail $c rebase -q $onto}]} { return 1 }
+    for {set i 0} {$i < 8} {incr i} {
+        set u [lsearch -all -inline -not [split [git $c diff --name-only --diff-filter=U] \n] ""]
+        if {![llength $u]} { break }
+        foreach f $u {
+            switch -- [resolvable $f] {
+                ours { gitOrFail $c checkout -q --ours -- $f }
+                union {
+                    gitOrFail $c checkout --conflict=diff3 -- $f
+                    if {![union [file join [dict get $c dir] $f]]} { return 0 }
+                }
+                default { return 0 }
+            }
+            gitOrFail $c add $f
+        }
+        if {![catch {exec env GIT_EDITOR=true git -C [dict get $c dir] rebase --continue 2>@1}]} { return 1 }
+    }
+    return 0
+}
+
+# The proof of a branch that changes the Docs build: a green run of the
+# workflow Docs on check/NAME, the branch rebased on main. Gives "" when
+# the proof is there, else the reason to wait.
+proc dev::lander::proof {c name} {
+    if {[dict get $c repo] eq "flight-manual"} { return "" }
+    set re {^(\.github/|build\.zig|docs/|book/|README\.md|CHANGELOG\.md|web/|tools/docs/|examples/|src/themes/ember\.css|tests/site-|tools/(site|cli-doc|api-gen|samples|refdoc|pictures|game-shots|ref-looks|guide/))}
+    if {![llength [lsearch -all -inline -regexp [files $c] $re]]} { return "" }
+    if {[string first "if: github.ref == 'refs/heads/main'" [git $c show q:.github/workflows/docs.yml]] < 0} {
+        return "docs.yml of the branch deploys from a branch"
+    }
+    set slug [slug [dict get $c repo]]
+    set tip [git $c rev-parse --short origin/$name]
+    file mkdir [workFile proof]
+    set st [workFile proof [string map {/ _} $name]@$tip]
+    if {![file exists $st]} {
+        if {[dict get $c dry]} { return "docs run needed (dry: not started)" }
+        git $c push -q origin :refs/heads/check/$name
+        if {[catch {gitOrFail $c push -q origin q:refs/heads/check/$name}]} { return "push of check/$name failed" }
+        if {[catch {exec gh workflow run docs.yml -R $slug --ref check/$name 2>@1}]} { return "docs run did not start" }
+        dev::write $st [git $c rev-parse q]\n
+        return "docs run started"
+    }
+    set sha [string trim [dev::read $st]]
+    if {[catch {exec gh run list -R $slug -w Docs -b check/$name -L 5 --json headSha,status,conclusion \
+            -q ".\[\]|select(.headSha==\"$sha\")|\"\\(.status) \\(.conclusion)\"" 2>@1} r]} { return "docs run pending" }
+    set r [lindex [split $r \n] 0]
+    switch -glob -- $r {
+        "completed success" { return "" }
+        completed* { return "docs run failed on check/$name" }
+        default { return "docs run pending" }
+    }
+}
+
+# The issues that the commit messages of a range name.
+proc dev::lander::issuesOf {c from} {
+    set ns {}
+    foreach {- n} [regexp -all -nocase -inline {(?:closes|fixes|refs|part of) #([0-9]+)} [git $c log --format=%B $from..HEAD]] {
+        lappend ns $n
+    }
+    lsort -integer -unique $ns
+}
+
+# One pass. With dry, the pass lands nothing: it prints what it would do.
+# Gives the list of the landed branches.
+proc dev::lander::pass {repo {dry 0}} {
+    set src [checkout $repo]
+    set wt [workFile lander-$repo]
+    set lock [dev::land::lock [workFile lock-$repo] "lander $repo"]
+    try {
+        exec git -C $src fetch -q --prune origin 2>@1
+        catch {exec git -C $src worktree remove --force $wt 2>@1}
+        exec git -C $src worktree add -q --detach $wt origin/main 2>@1
+        set c [dict create repo $repo dir $wt base "" tip q dry $dry]
+        set base [git $c rev-parse HEAD]
+        set pat refs/remotes/origin/land/*
+        if {[file exists [workFile freeze-$repo]]} { set pat refs/remotes/origin/land/fix-* }
+        set ignore [setting ignore]
+        set landed {}; set skipped {}
+        foreach b [split [git $c for-each-ref --sort=committerdate --format=%(refname:short) $pat] \n] {
+            if {$b eq ""} continue
+            set name [string range $b [string length origin/] end]
+            if {[list $repo $name] in $ignore} continue
+            set before [git $c rev-parse HEAD]
+            dict set c base $before
+            # A branch with no commit, or whose commits are each on main
+            # (git cherry marks each one "-"), has nothing to land: delete
+            # it. An error of git cherry skips the branch.
+            if {[catch {gitOrFail $c cherry $before $b} cherry]} {
+                lappend skipped [list $name "git cherry failed"]
+                continue
+            }
+            if {![regexp -line {^[+]} $cherry]} {
+                if {$dry} {
+                    puts "dry: delete $name (each commit is on main)"
+                } else {
+                    git $c push -q origin :refs/heads/$name
+                    event GONE $repo "$name (each commit is on main)"
+                }
+                continue
+            }
+            set why conflict
+            set ok [rebase $c $b $before]
+            if {$ok} { set why [basic $c] }
+            if {$ok && $why eq ""} { set why [proof $c $name] }
+            if {$ok && $why eq ""} {
+                git $c checkout -q --detach q
+                lappend landed $name
+            } else {
+                git $c rebase --abort
+                git $c checkout -q --detach $before
+                lappend skipped [list $name $why]
+            }
+        }
+        if {$dry} {
+            foreach s $skipped { puts "dry: skip [lindex $s 0] ([lindex $s 1])" }
+        } else {
+            logSkips $c $repo $skipped
+        }
+        if {![llength $landed]} { return {} }
+        set issues [issuesOf $c $base]
+        if {$dry} {
+            puts "dry: would land [join $landed { }] on $repo; issues [join $issues { }]"
+            return $landed
+        }
+        git $c fetch -q origin main
+        if {[git $c rev-parse origin/main] ne $base && [catch {gitOrFail $c rebase -q origin/main}]} {
+            event SKIP $repo "main moved and the stack does not rebase"
+            return {}
+        }
+        gitOrFail $c push -q origin HEAD:refs/heads/main
+        set sha [git $c rev-parse --short=10 HEAD]
+        event LANDED $repo "$sha [join $landed { }] [join $issues { }]"
+        if {[llength $issues] && ![catch {slug $repo} slug]} {
+            foreach n $issues {
+                catch {exec gh issue comment $n -R $slug -b "Landed on main in $sha; ships in [setting next]." 2>@1}
+            }
+        }
+        foreach name $landed {
+            git $c push -q origin :refs/heads/$name
+            if {![catch {exec git -C $wt ls-remote -q --exit-code origin refs/heads/check/$name}]} {
+                git $c push -q origin :refs/heads/check/$name
+            }
+        }
+        return $landed
+    } finally {
+        catch {exec git -C $src worktree remove --force $wt 2>@1}
+        file delete -force $lock
+    }
+}
+
+# Logs each skip once for each branch and tip, not at each pass.
+proc dev::lander::logSkips {c repo skipped} {
+    set seen [workFile skipped-$repo]
+    set known [expr {[file exists $seen] ? [split [dev::read $seen] \n] : {}}]
+    foreach s $skipped {
+        lassign $s name why
+        set key "$name@[git $c rev-parse --short origin/$name] $why"
+        if {$key in $known} continue
+        dev::write $seen $key\n a
+        event SKIP $repo "$name ($why)"
+    }
+}

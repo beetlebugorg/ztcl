@@ -36,6 +36,12 @@ check guard core {
     sh [shellQuote $exe] --allow file,channels,exec --tclsh tests/claude/guard.tcl [shellQuote $exe]
 }
 
+# The fast lander (./dev lander, ztcl#2408) on a test repo with a bare
+# origin: the lands, the skips, the union of the test imports, the freeze.
+check lander core {
+    sh [shellQuote [runner]] --allow file,channels,exec,env --tclsh tests/dev/lander.tcl
+}
+
 # The unit tests of the `ztcl` program.
 check unit core {
     zigTests [zig build test --summary all]

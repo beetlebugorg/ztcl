@@ -28,6 +28,7 @@ usage: ./dev COMMAND SUBCOMMAND ?OPTIONS?
 | `checks/AREA.tcl` | The checks of each area. Each check calls the tools of `tools/` with their flags. |
 | `suite.tcl`, `suite/` | `./dev suite`: the runs of the Tcl suite and the pages of the results. |
 | `ci.tcl` | `./dev ci`: the steps of CI around `./dev check`. |
+| `lander.tcl`, `lander/` | `./dev lander`: the fast lander of the `land/*` branches, its checks, and the settings of the host. |
 | `gui.tcl`, `panel/` | `./dev gui`: the panel of the checks in a ztk window. |
 | `report.tcl`, `shot.tcl` | `./dev report` and the pictures of the browser tests. |
 | `lib/` | The shared code of the dev tool: paths, events, and the base commands. |

@@ -1,0 +1,83 @@
+# Copyright (c) 2026 Jeremy Collins
+# SPDX-License-Identifier: BSD-2-Clause
+#
+# The settings of the lander on one host (ztcl#2408). They are not in git:
+# the file $DEV_LANDER, else ~/.config/ztcl-dev/lander.tcl, holds a dict:
+#
+#   work    the folder of the worktrees, the locks, the freeze files, and
+#           the skip records (default .dev/lander of this tree)
+#   events  the events log: one line "HH:MM KIND REPO ..." for each start,
+#           land, skip, and gate (default WORK/lander-events.log)
+#   next    the name of the next release, for the comment on an issue
+#           (default "the next release")
+#   repos   name -> checkout: the repositories that the lander serves
+#           (default: this tree as "ztcl")
+#   ignore  a list of {REPO BRANCH}: branches that never land
+#
+# A missing key takes its default. dev::lander::setting NAME gives a value.
+
+namespace eval dev::lander {
+    variable settings {}
+}
+
+proc dev::lander::settingsFile {} {
+    global env
+    if {[info exists env(DEV_LANDER)] && $env(DEV_LANDER) ne ""} { return $env(DEV_LANDER) }
+    if {[info exists env(HOME)]} { return [file join $env(HOME) .config ztcl-dev lander.tcl] }
+    return ""
+}
+
+proc dev::lander::loadSettings {} {
+    variable settings
+    set work [file join [dev::path] .dev lander]
+    set s [dict create work $work events "" next "the next release" \
+        repos [dict create ztcl [dev::path]] ignore {}]
+    set f [settingsFile]
+    if {$f ne "" && [file exists $f]} {
+        set got [string trim [dev::read $f]]
+        if {[catch {dict size $got}]} { dev::fail "lander: $f is not a dict" }
+        set s [dict merge $s $got]
+    }
+    if {[dict get $s events] eq ""} {
+        dict set s events [file join [dict get $s work] lander-events.log]
+    }
+    set settings $s
+    file mkdir [dict get $s work]
+    return $s
+}
+
+proc dev::lander::setting {name} {
+    variable settings
+    if {$settings eq ""} { loadSettings }
+    dict get $settings $name
+}
+
+# The checkout of a repository that the lander serves.
+proc dev::lander::checkout {repo} {
+    set repos [setting repos]
+    if {![dict exists $repos $repo]} {
+        dev::fail "lander: no repository $repo in the settings ([join [dict keys $repos] {, }])"
+    }
+    file normalize [dict get $repos $repo]
+}
+
+# The OWNER/NAME of a checkout on GitHub, from the URL of origin.
+proc dev::lander::slug {repo} {
+    set url [exec git -C [checkout $repo] remote get-url origin]
+    if {![regexp {github\.com[:/]([^/]+/[^/.]+?)(\.git)?/?$} $url -> s]} {
+        dev::fail "lander: origin of $repo is not on GitHub: $url"
+    }
+    return $s
+}
+
+# Adds a line to the events log: "HH:MM KIND REPO TEXT".
+proc dev::lander::event {kind repo text} {
+    set line [string trimright "[clock format [clock seconds] -format %H:%M] $kind $repo $text"]
+    dev::write [setting events] $line\n a
+    puts $line
+}
+
+# A file of the work folder.
+proc dev::lander::workFile {args} {
+    file join [setting work] {*}$args
+}
