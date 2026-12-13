@@ -141,8 +141,8 @@ fn planOf(io: Io, a: Allocator, dir: Io.Dir, proj: project.Project) ![]Ext {
     while (try walk.next(io)) |e| {
         if (e.kind != .directory or e.name.len == 0 or e.name[0] == '.') continue;
         if (eql(e.name, "build") or eql(e.name, "target")) continue;
-        const toml = try std.fs.path.join(a, &.{ e.name, "Cargo.toml" });
-        const mod = try std.fs.path.join(a, &.{ e.name, "go.mod" });
+        const toml = try slashJoin(a, &.{ e.name, "Cargo.toml" });
+        const mod = try slashJoin(a, &.{ e.name, "go.mod" });
         if (isFile(io, dir, toml) or isFile(io, dir, mod)) try names.append(a, try a.dupe(u8, e.name));
     }
     std.mem.sort([]const u8, names.items, {}, struct {
@@ -161,7 +161,7 @@ fn langGiven(d: []const project.Pair) bool {
 
 fn isGo(io: Io, a: Allocator, dir: Io.Dir, path: []const u8) bool {
     if (std.mem.endsWith(u8, path, ".go")) return true;
-    const mod = std.fs.path.join(a, &.{ path, "go.mod" }) catch return false;
+    const mod = slashJoin(a, &.{ path, "go.mod" }) catch return false;
     return isFile(io, dir, mod);
 }
 
@@ -185,7 +185,7 @@ const Source = struct { path: []const u8, text: []const u8 };
 
 /// The `.rs` files below `src` of a crate.
 fn sources(io: Io, a: Allocator, top: Io.Dir, crate: []const u8) ![]Source {
-    return sourcesOf(io, a, top, try std.fs.path.join(a, &.{ crate, "src" }), ".rs", true);
+    return sourcesOf(io, a, top, try slashJoin(a, &.{ crate, "src" }), ".rs", true);
 }
 
 /// The `.go` files of a Go package, with no tests.
@@ -207,7 +207,7 @@ fn sourcesOf(io: Io, a: Allocator, top: Io.Dir, src: []const u8, ext: []const u8
     while (try w.next(io)) |e| {
         if (e.kind != .file or !std.mem.endsWith(u8, e.path, ext)) continue;
         if (!deep and std.mem.indexOfAny(u8, e.path, "/\\") != null) continue;
-        const p = try std.fs.path.join(a, &.{ src, e.path });
+        const p = try slashJoin(a, &.{ src, e.path });
         const text = top.readFileAlloc(io, p, a, .limited(4 << 20)) catch continue;
         try out.append(a, .{ .path = p, .text = text });
     }
@@ -216,6 +216,21 @@ fn sourcesOf(io: Io, a: Allocator, top: Io.Dir, src: []const u8, ext: []const u8
             return std.mem.lessThan(u8, x.path, y.path);
         }
     }.lt);
+    return out.items;
+}
+
+/// The path of a file of the project from its parts, with / on each
+/// host, so a finding gives the same path on Windows. The walker of
+/// Windows gives \ in a path, so it becomes / too.
+fn slashJoin(a: Allocator, parts: []const []const u8) ![]u8 {
+    var out: std.ArrayList(u8) = .empty;
+    for (parts) |part| {
+        if (part.len == 0) continue;
+        const ends = out.items.len > 0 and (out.items[out.items.len - 1] == '/' or out.items[out.items.len - 1] == '\\');
+        if (out.items.len > 0 and !ends) try out.append(a, '/');
+        try out.appendSlice(a, part);
+    }
+    std.mem.replaceScalar(u8, out.items, '\\', '/');
     return out.items;
 }
 
@@ -277,7 +292,7 @@ fn has(list: []const []const u8, name: []const u8) bool {
 
 /// The checks of a crate before cargo runs.
 fn check(io: Io, a: Allocator, dir: Io.Dir, e: Ext, srcs: []const Source, diags: *std.ArrayList(Diag)) !bool {
-    const toml_path = try std.fs.path.join(a, &.{ e.path, "Cargo.toml" });
+    const toml_path = try slashJoin(a, &.{ e.path, "Cargo.toml" });
     const toml = dir.readFileAlloc(io, toml_path, a, .limited(1 << 20)) catch {
         try diags.append(a, .{ .code = "no-crate", .file = toml_path, .message = "the extension has no Cargo.toml", .hint = "an extension in Rust is a library crate: run `cargo init --lib` in its folder" });
         return false;
@@ -294,7 +309,7 @@ fn check(io: Io, a: Allocator, dir: Io.Dir, e: Ext, srcs: []const Source, diags:
     if (eql(e.mode, "native")) {
         // The crate is a dependency of the program: a library, of the
         // type rlib (`lib`, the default of a crate with src/lib.rs).
-        const lib_rs = try std.fs.path.join(a, &.{ e.path, "src", "lib.rs" });
+        const lib_rs = try slashJoin(a, &.{ e.path, "src", "lib.rs" });
         const typed = std.mem.indexOf(u8, toml, "crate-type") != null;
         const rlib = std.mem.indexOf(u8, toml, "\"rlib\"") != null or std.mem.indexOf(u8, toml, "\"lib\"") != null;
         if (if (typed) !rlib else !isFile(io, dir, lib_rs)) {
@@ -309,7 +324,7 @@ fn check(io: Io, a: Allocator, dir: Io.Dir, e: Ext, srcs: []const Source, diags:
             ok = false;
         }
     } else if (std.mem.indexOf(u8, toml, "cdylib") == null) {
-        const main_rs = try std.fs.path.join(a, &.{ e.path, "src", "main.rs" });
+        const main_rs = try slashJoin(a, &.{ e.path, "src", "main.rs" });
         const is_bin = isFile(io, dir, main_rs);
         try diags.append(a, .{
             .code = "bin-crate",
@@ -339,7 +354,7 @@ fn check(io: Io, a: Allocator, dir: Io.Dir, e: Ext, srcs: []const Source, diags:
         if (std.mem.indexOf(u8, s.text, "ztcl::register(") != null) registers = true;
     }
     if (!registers) {
-        const lib_rs = try std.fs.path.join(a, &.{ e.path, "src", "lib.rs" });
+        const lib_rs = try slashJoin(a, &.{ e.path, "src", "lib.rs" });
         const found = if (fns.len > 0)
             try std.fmt.allocPrint(a, "fn {s}(args: &[&str]) at line {d}, and no ztcl::commands! call", .{ fns[0].name, fns[0].line })
         else
@@ -474,14 +489,14 @@ fn noTargetFor(a: Allocator, file: []const u8, triple: []const u8, keg: ?[]const
 fn signatureDiag(a: Allocator, e: Ext, stderr: []const u8) !?Diag {
     if (std.mem.indexOf(u8, stderr, "commands!") == null and std.mem.indexOf(u8, stderr, "ztcl::register") == null) return null;
     if (std.mem.indexOf(u8, stderr, "Reply") == null and std.mem.indexOf(u8, stderr, "expected") == null) return null;
-    var file: []const u8 = try std.fs.path.join(a, &.{ e.path, "src", "lib.rs" });
+    var file: []const u8 = try slashJoin(a, &.{ e.path, "src", "lib.rs" });
     var line: u32 = 0;
     // The first location of the error: "--> src/lib.rs:12:5".
     if (std.mem.indexOf(u8, stderr, "--> ")) |k| {
         const end = std.mem.indexOfScalarPos(u8, stderr, k, '\n') orelse stderr.len;
         var parts = std.mem.splitScalar(u8, stderr[k + 4 .. end], ':');
         const f = parts.next() orelse "";
-        if (f.len > 0) file = if (std.fs.path.isAbsolute(f) or eql(e.path, ".")) try a.dupe(u8, f) else try std.fs.path.join(a, &.{ e.path, f });
+        if (f.len > 0) file = if (std.fs.path.isAbsolute(f) or eql(e.path, ".")) try a.dupe(u8, f) else try slashJoin(a, &.{ e.path, f });
         line = std.fmt.parseInt(u32, parts.next() orelse "0", 10) catch 0;
     }
     return .{
@@ -523,7 +538,7 @@ fn cacheKey(io: Io, a: Allocator, dir: Io.Dir, e: Ext, srcs: []const Source) ![]
     var h = std.crypto.hash.sha2.Sha256.init(.{});
     const manifests: [2][]const u8 = if (eql(e.lang, "go")) .{ "go.mod", "go.sum" } else .{ "Cargo.toml", "Cargo.lock" };
     for (manifests) |n| {
-        const p = try std.fs.path.join(a, &.{ e.path, n });
+        const p = try slashJoin(a, &.{ e.path, n });
         const t = dir.readFileAlloc(io, p, a, .limited(4 << 20)) catch "";
         h.update(n);
         h.update(&std.mem.toBytes(@as(u64, t.len)));
@@ -542,7 +557,7 @@ fn cacheKey(io: Io, a: Allocator, dir: Io.Dir, e: Ext, srcs: []const Source) ![]
 /// Runs cargo for one crate in `dir`. Gives the bytes of the module, or
 /// null after a finding.
 fn cargo(io: Io, a: Allocator, dir: Io.Dir, e: Ext, env: *const std.process.Environ.Map, diags: *std.ArrayList(Diag), out: *Io.Writer) !?[]const u8 {
-    const manifest = try std.fs.path.join(a, &.{ e.path, "Cargo.toml" });
+    const manifest = try slashJoin(a, &.{ e.path, "Cargo.toml" });
     if (comptime builtin.cpu.arch.isWasm()) {
         try diags.append(a, .{ .code = "no-cargo", .file = manifest, .message = "a build in WebAssembly cannot run cargo" });
         return null;
@@ -635,7 +650,7 @@ fn goMain(srcs: []const Source) ?struct { file: []const u8, line: u32, empty: bo
 
 /// The checks of a Go package before go runs.
 fn goCheck(io: Io, a: Allocator, dir: Io.Dir, e: Ext, srcs: []const Source, diags: *std.ArrayList(Diag)) !bool {
-    const mod_path = try std.fs.path.join(a, &.{ e.path, "go.mod" });
+    const mod_path = try slashJoin(a, &.{ e.path, "go.mod" });
     const ns_call = if (eql(e.ns, "::")) "" else std.mem.trimStart(u8, e.ns, ":");
     const sep = if (ns_call.len > 0) "::" else "";
     const mod = dir.readFileAlloc(io, mod_path, a, .limited(1 << 20)) catch {
@@ -756,7 +771,7 @@ fn goSignatureDiag(a: Allocator, e: Ext, stderr: []const u8) !?Diag {
     const msg = std.mem.trim(u8, parts.rest(), " ");
     return .{
         .code = "signature",
-        .file = try std.fs.path.join(a, &.{ e.path, f }),
+        .file = try slashJoin(a, &.{ e.path, f }),
         .line = line,
         .message = try std.fmt.allocPrint(a, "a command has the signature func(args []string) (string, error): go says: {s}", .{msg}),
         .hint = "a command gets the words after its name in args, and gives its result or an error",
@@ -767,7 +782,7 @@ fn goSignatureDiag(a: Allocator, e: Ext, stderr: []const u8) !?Diag {
 /// Runs go for one package in `dir`. Gives the bytes of the module, or
 /// null after a finding.
 fn goBuild(io: Io, a: Allocator, dir: Io.Dir, e: Ext, env: *const std.process.Environ.Map, diags: *std.ArrayList(Diag), out: *Io.Writer) !?[]const u8 {
-    const mod_path = try std.fs.path.join(a, &.{ e.path, "go.mod" });
+    const mod_path = try slashJoin(a, &.{ e.path, "go.mod" });
     if (comptime builtin.cpu.arch.isWasm()) {
         try diags.append(a, .{ .code = "no-go", .file = mod_path, .message = "a build in WebAssembly cannot run go" });
         return null;
@@ -1111,7 +1126,7 @@ fn link(io: Io, a: Allocator, dir: Io.Dir, natives: []const Ext, opts: Opts, env
     const triple = rustTriple(opts.target).?;
     var packages: std.ArrayList([]const u8) = .empty;
     for (natives) |e| {
-        const toml_path = try std.fs.path.join(a, &.{ e.path, "Cargo.toml" });
+        const toml_path = try slashJoin(a, &.{ e.path, "Cargo.toml" });
         const toml = dir.readFileAlloc(io, toml_path, a, .limited(1 << 20)) catch "";
         try packages.append(a, packageName(toml) orelse {
             try diags.append(a, .{ .code = "no-crate", .file = toml_path, .message = "Cargo.toml has no name in [package]", .fix = "[package]\nname = \"hello\"" });

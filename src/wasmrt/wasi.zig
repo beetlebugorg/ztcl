@@ -723,8 +723,12 @@ fn resolve(w: *Wasi, dirfd: u64, ptr: u64, len: u64) exec.Error!PathResult {
     if (p.len > 0 and p[0] == '/') return .{ .err = E.notcapable };
     const it = w.it;
     const base = f.rel;
+    // The top of the root has the path "". A join with no check gives
+    // //p, a UNC path in a root with the path rules of Windows.
     const text = if (it.fs.host)
         try std.fmt.allocPrint(it.alloc(), "{s}/{s}", .{ base, p })
+    else if (base.len == 0)
+        try std.fmt.allocPrint(it.alloc(), "/{s}", .{p})
     else
         try std.fmt.allocPrint(it.alloc(), "/{s}/{s}", .{ base, p });
     const norm = (fsroot.normal(it, text) catch |e| {
