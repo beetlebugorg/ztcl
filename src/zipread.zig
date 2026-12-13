@@ -36,6 +36,9 @@ pub const Entry = struct {
     crc: u32,
     /// Seconds since 1970 (UTC).
     mtime: i64,
+    /// The DOS date and time of the header, read as UTC: Tcl reads it
+    /// as local time and has no use for the extra field of Unix time.
+    dos: i64 = 0,
     /// The offset of the data in the archive.
     data: u64,
     /// The offset of the local header in the archive.
@@ -276,7 +279,7 @@ pub const Archive = struct {
             const enc = flags & 1 != 0 and !dir;
             if (method == .stored and csize != (if (enc) size + 12 else size)) return error.BadData;
             const check: u8 = if (flags & 8 != 0) @intCast(time >> 8) else @intCast(crc >> 24);
-            list.appendAssumeCapacity(.{ .name = name, .dir = dir, .method = method, .size = size, .csize = csize, .crc = crc, .mtime = mtime, .data = data, .header = lh, .encrypted = enc, .check = check });
+            list.appendAssumeCapacity(.{ .name = name, .dir = dir, .method = method, .size = size, .csize = csize, .crc = crc, .mtime = mtime, .dos = dosTime(date, time), .data = data, .header = lh, .encrypted = enc, .check = check });
             p = next;
         }
         const entries = try list.toOwnedSlice(a);
@@ -323,6 +326,38 @@ fn findEnd(bytes: []const u8) ?usize {
         if (rd32(bytes, i) == 0x06054b50 and i + 22 + rd16(bytes, i + 20) == bytes.len) return i;
         if (i == lowest) return null;
     }
+}
+
+/// The error of ZipFSFindTOC of tclZipfs.c for an archive that Tcl does
+/// not read, as its message and the last word of its error code, or
+/// null. An archive of zip64 is not checked: Tcl does not read one, and
+/// `parse` does.
+pub fn tocError(bytes: []const u8) ?struct { []const u8, []const u8 } {
+    const not_found = .{ "archive directory end signature not found", "END_SIG" };
+    if (bytes.len < 22) return not_found;
+    var e: usize = bytes.len - 22;
+    while (rd32(bytes, e) != 0x06054b50) {
+        if (e == 0) return not_found;
+        e -= 1;
+    }
+    const count = rd16(bytes, e + 10);
+    const cd_size: u64 = rd32(bytes, e + 12);
+    const cd_off: u64 = rd32(bytes, e + 16);
+    if (count == 0xffff or cd_off == 0xffffffff or cd_size == 0xffffffff) return null;
+    if (count == 0) return .{ "empty archive", "EMPTY" };
+    if (!(cd_off <= e and cd_size <= e - cd_off)) return .{ "archive directory truncated", "NO_DIR" };
+    const base: u64 = if (e - cd_size > cd_off) e - cd_size - cd_off else 0;
+    const start: usize = @intCast(e - cd_size);
+    var p: usize = start;
+    for (0..count) |_| {
+        if (p - start + 46 > cd_size) return .{ "truncated directory", "TRUNC_DIR" };
+        if (rd32(bytes, p) != 0x02014b50) return .{ "wrong header signature", "HDR_SIG" };
+        const local = base + rd32(bytes, p + 42);
+        if (start < 30 or local > start - 30 or rd32(bytes, @intCast(local)) != 0x04034b50) return .{ "Failed to find local header", "LCL_HDR" };
+        p += 46 + @as(usize, rd16(bytes, p + 28)) + rd16(bytes, p + 30) + rd16(bytes, p + 32);
+    }
+    if (p - start < cd_size) return .{ "short file count", "FILE_COUNT" };
+    return null;
 }
 
 /// A DOS date and time as seconds since 1970, read as UTC.

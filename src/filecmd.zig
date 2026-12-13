@@ -717,6 +717,10 @@ pub fn statList(it: *Interp, st: fsroot.Info) Error!Value {
     try put(a, &out, "atime", .{ .int = st.atime });
     try put(a, &out, "mtime", .{ .int = st.mtime });
     try put(a, &out, "ctime", .{ .int = st.ctime });
+    if (st.blocks) |b| {
+        try put(a, &out, "blksize", .{ .int = @intCast(b[0]) });
+        try put(a, &out, "blocks", .{ .int = @intCast(b[1]) });
+    }
     try put(a, &out, "mode", .{ .int = st.mode });
     try put(a, &out, "type", .{ .str = typeName(st.mode) });
     return value.wrapList(a, out.items);
@@ -963,7 +967,13 @@ pub fn cmdFile(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
         return .{ .str = try joinPath(it, args) };
     }
     if (eql(s, "split")) return value.wrapList(a, try splitPath(it, try one(it, s, args)));
-    if (eql(s, "dirname")) return .{ .str = try dirnameText(a, try loneHome(it, try one(it, s, args))) };
+    if (eql(s, "dirname")) {
+        const p = try one(it, s, args);
+        // The volume //zipfs:/ is its own parent, and the parent of each
+        // name right below it (ZipFSFilesystem of tclZipfs.c).
+        if (std.mem.startsWith(u8, p, "//zipfs:/") and std.mem.indexOfScalar(u8, std.mem.trimEnd(u8, p["//zipfs:/".len..], "/"), '/') == null) return .{ .str = "//zipfs:/" };
+        return .{ .str = try dirnameText(a, try loneHome(it, p)) };
+    }
     if (eql(s, "tail")) {
         const p = try loneHome(it, try one(it, s, args));
         const t = tailOf(p);
@@ -1075,6 +1085,10 @@ pub fn cmdFile(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
     if (eql(s, "exists") or eql(s, "isfile") or eql(s, "isdirectory") or eql(s, "readable") or eql(s, "writable") or eql(s, "executable") or eql(s, "owned")) {
         const path = try one(it, s, args);
         const st = (try statInfo(it, path)) orelse return .{ .int = 0 };
+        // A zipfs path is never executable (ZipEntryAccess of tclZipfs.c).
+        if (eql(s, "executable") and (try vfs.find(it, path)) != null) return .{ .int = 0 };
+        // An entry of zipfs is writable in Tcl 9, a directory is not.
+        if (eql(s, "writable") and it.tcl != .v8_6) if (try vfs.find(it, path)) |h| return .{ .int = @intFromBool(vfs.kind(it, h) == .file) };
         // The root of a sandbox stands for the root of a file system,
         // which the user of the script does not own.
         if (eql(s, "owned") and !it.fs.host and ((try fsroot.normal(it, path)) orelse @as([]const u8, "x")).len == 0) return .{ .int = 0 };
@@ -1163,9 +1177,80 @@ pub fn cmdFile(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
     return it.fail("file {s} is not available", .{s});
 }
 
+/// The errors of Tcl 9 for a write to a path of zipfs, which ZipFS of
+/// tclZipfs.c gives as ENOTSUP, or null for the other cases.
+fn onMount9(it: *Interp, s: []const u8, args: []const Value) Error!?Value {
+    const no = "POSIX ENOTSUP {operation not supported}";
+    var words = args;
+    var force = false;
+    while (words.len > 0) {
+        const w = try it.str(words[0]);
+        if (eql(w, "-force")) force = true else if (!eql(w, "--")) break;
+        words = words[1..];
+        if (eql(w, "--")) break;
+    }
+    if (eql(s, "mkdir")) {
+        for (words) |v| {
+            const p = try it.str(v);
+            const h = (try vfs.find(it, p)) orelse continue;
+            if (vfs.kind(it, h) == .dir) continue;
+            return it.failCode(no, "can't create directory \"{s}\": operation not supported", .{p});
+        }
+        return if (words.len > 0 and (try vfs.find(it, try it.str(words[words.len - 1]))) != null) Value.empty else null;
+    }
+    if (eql(s, "delete")) {
+        var ours = false;
+        for (words) |v| {
+            const p = try it.str(v);
+            const h = (try vfs.find(it, p)) orelse continue;
+            ours = true;
+            switch (vfs.kind(it, h)) {
+                .none => {},
+                .dir => return it.failCode(no, "error deleting unknown file: operation not supported", .{}),
+                else => return it.failCode(no, "error deleting \"{s}\": operation not supported", .{p}),
+            }
+        }
+        return if (ours) Value.empty else null;
+    }
+    if (eql(s, "copy") and words.len >= 2) {
+        const dst = try it.str(words[words.len - 1]);
+        const h = (try vfs.find(it, dst)) orelse return null;
+        for (words[0 .. words.len - 1]) |v| {
+            const src = try it.str(v);
+            var target = dst;
+            var th = h;
+            if (vfs.kind(it, h) == .dir) {
+                target = try std.mem.concat(it.alloc(), u8, &.{ dst, "/", std.fs.path.basename(src) });
+                th = (try vfs.find(it, target)).?;
+            }
+            const st = try statInfo(it, src);
+            if (st != null and fsroot.isDir(st.?.mode)) return it.failCode(no, "can't create directory \"{s}\": operation not supported", .{target});
+            if (vfs.kind(it, th) != .none) {
+                if (!force) return it.failCode("POSIX EEXIST {file exists}", "error copying \"{s}\" to \"{s}\": file exists", .{ src, target });
+                return null;
+            }
+            return it.failCode(no, "error copying \"{s}\" to \"{s}\": operation not supported", .{ src, target });
+        }
+    }
+    if (eql(s, "link") and words.len >= 1) {
+        const p = try it.str(words[0]);
+        if ((try vfs.find(it, p)) == null) return null;
+        if (words.len == 1) return it.failCode(no, "could not read link \"{s}\": operation not supported", .{p});
+        return it.failCode(no, "could not create new link \"{s}\" pointing to \"{s}\": operation not supported", .{ p, try it.str(words[words.len - 1]) });
+    }
+    if ((eql(s, "atime") or eql(s, "mtime")) and args.len == 2) {
+        const p = try it.str(args[0]);
+        const h = (try vfs.find(it, p)) orelse return null;
+        if (vfs.kind(it, h) == .none) return null;
+        return it.failCode(no, "could not set {s} time for file \"{s}\": operation not supported", .{ if (s[0] == 'a') "access" else "modification", p });
+    }
+    return null;
+}
+
 /// The subcommands of `file` on a path of `vfs.zig`. Gives null for
 /// the paths of the jail or the host. The mounts are read-only.
 fn onMount(it: *Interp, s: []const u8, args: []const Value) Error!?Value {
+    if (it.tcl != .v8_6) if (try onMount9(it, s, args)) |v| return v;
     const writes = [_][]const u8{ "mkdir", "delete", "rename", "copy", "tempfile", "link" };
     for (writes) |w| if (eql(s, w)) {
         // A copy reads its sources, so only its target must be off the

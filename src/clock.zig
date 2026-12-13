@@ -264,6 +264,13 @@ fn localToUtc(z: *const Zone, local: i64) i64 {
     return a;
 }
 
+/// The UTC time of `local`, a time of the local zone as `clock scan`
+/// reads one, as mktime gives it to tclZipfs.c. Null with no zone.
+pub fn localSeconds(it: *Interp, local: i64) ?i64 {
+    const z = localZone(it) catch return null;
+    return localToUtc(z, local);
+}
+
 fn parseOffset(s: []const u8, i: *usize) ?i64 {
     var sign: i64 = 1;
     if (i.* < s.len and (s[i.*] == '+' or s[i.*] == '-')) {
