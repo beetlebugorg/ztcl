@@ -1907,6 +1907,7 @@ pub const Interp = struct {
         if (comptime cext_mod.supported) cext_mod.drop(it);
         if (cext_mod.drop_hook) |f| f(it);
         // The arena frees the memory of the mounts.
+        @import("vfs.zig").drop(it);
         it.vfs = .{};
         const fs_keep = it.fs;
         defer it.fs = fs_keep;
@@ -2399,6 +2400,7 @@ pub const Interp = struct {
         @import("child.zig").destroyAll(it);
         @import("interplimit.zig").free(it);
         if (comptime chan_supported) @import("chan.zig").closeAll(it);
+        @import("vfs.zig").drop(it);
         it.dns_cache.deinit(it.heap.backing);
         if (it.template) |t| t.deinit(it.heap.backing);
         @import("watch.zig").closeAll(it);

@@ -1100,8 +1100,8 @@ fn cmdOpen(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
         if (m.binary) if (it.chans.table.get(try it.str(v))) |c| setBinary(c);
         return v;
     }
-    if (try vfs.gate(it, path, .channels, "couldn't open")) |h| {
-        if (m.write) return vfs.readOnly(it, "couldn't open", path);
+    const zip = try vfs.gate(it, path, .channels, "couldn't open");
+    if (zip) |h| if (!m.write) {
         const data = try vfs.read(it, h, "couldn't open", path);
         const c = try a.create(Channel);
         const name = try it.chans.newName(a, "file");
@@ -1110,7 +1110,7 @@ fn cmdOpen(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
         try c.rbuf.appendSlice(a, data);
         try it.chans.table.put(a, name, c);
         return .{ .str = c.name };
-    }
+    };
     var perm: u32 = 0o666;
     if (argv.len == 4) perm = @intCast((try it.int86(argv[3])) & 0o777);
     // A Windows serial port, `COM3`, is a device of the system, so it
@@ -1120,7 +1120,7 @@ fn cmdOpen(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
     // NUL is the null device of Windows, as /dev/null is on POSIX. A
     // root has no devices, so it needs host mode too.
     const win_null = comptime builtin.os.tag == .windows;
-    const fd = if (win_port) |p| try serial.openWin(it, p, m.read, m.write) else if (win_null and it.fs.host and isNullName(path)) blk: {
+    const fd = if (zip) |h| try vfs.openWrite(it, h, path, m.flags) else if (win_port) |p| try serial.openWin(it, p, m.read, m.write) else if (win_null and it.fs.host and isNullName(path)) blk: {
         break :blk sys.win.fdOfHandle(try proc_mod.openNull(it)) orelse return it.fail("couldn't open \"{s}\": bad handle", .{path});
     } else blk: {
         try fsroot.noUser(it, path);

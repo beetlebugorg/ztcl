@@ -1,0 +1,1 @@
+- **A script writes a file of a zipfs mount in memory** (#2383): `open` of a file of a mount with `w`, `a`, `r+`, `w+`, or `a+` gives a channel, and its close keeps the new data for the reads of the mount until the unmount. The archive does not change. A new file gives "operation not supported", as in Tcl 9.1.

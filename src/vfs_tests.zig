@@ -106,7 +106,7 @@ test "vfs: embedded gives no host access and the mounts are read-only" {
     _ = try evErr(&it, "glob /etc/*");
     _ = try evErr(&it, "file mkdir /x");
     _ = try evErr(&it, "file delete /etc/x");
-    try std.testing.expectEqualStrings("couldn't open \"//zipfs:/app/new\": read-only file system", try evErr(&it, "open //zipfs:/app/new w"));
+    try std.testing.expectEqualStrings("file \"//zipfs:/app/new\" not created: operation not supported", try evErr(&it, "open //zipfs:/app/new w"));
     try std.testing.expectEqualStrings("can't delete \"//zipfs:/app/empty.txt\": read-only file system", try evErr(&it, "file delete //zipfs:/app/empty.txt"));
     _ = try evErr(&it, "file mkdir //zipfs:/app/d");
     _ = try evErr(&it, "open //zipfs:/app/lib");
@@ -209,11 +209,12 @@ test "vfs: open with the flag b reads each byte of a file of a zip mount" {
         }
         // The text form changes the line ends, as before.
         try expectEv(&it, "set f [open //zipfs:/app/d/bytes.bin]; set got [read $f]; close $f; expr {[string length $got] != 260}", "1");
-        // A zip mount is read-only for each mode that writes.
+        // Each mode that writes opens the file in memory, as in Tcl 9.1.
+        // The first, wb, truncates it.
         for ([_][]const u8{ "wb", "ab", "r+b" }) |mode| {
-            const script = try std.fmt.allocPrint(std.testing.allocator, "catch {{open //zipfs:/app/d/bytes.bin {s}}} m; set m", .{mode});
+            const script = try std.fmt.allocPrint(std.testing.allocator, "set f [open //zipfs:/app/d/bytes.bin {s}]; close $f; file size //zipfs:/app/d/bytes.bin", .{mode});
             defer std.testing.allocator.free(script);
-            try std.testing.expect(std.mem.indexOf(u8, try ev(&it, script), "read-only") != null);
+            try std.testing.expectEqualStrings("0", try ev(&it, script));
         }
     }
 }
@@ -254,4 +255,20 @@ test "vfs: zipfs list names the mount point, find walks the folders above it, an
     try expectEv(&it, "cd d; pwd", "//zipfs:/x/y/d");
     try std.testing.expectEqualStrings("couldn't change working directory to \"nope\": no such file or directory", try evErr(&it, "cd nope"));
     try expectEv(&it, "cd //zipfs:/; pwd", "//zipfs:/");
+}
+
+test "vfs: a script writes a file of a zip mount in memory" {
+    var it: tcl.Interp = undefined;
+    try embedded(&it);
+    defer it.deinit();
+    try it.setTclVersion(.v9_1);
+    const zip = try tcl.zipwrite.write(std.testing.allocator, &.{.{ .name = "d/a.txt", .data = "0123456789" }}, true);
+    defer std.testing.allocator.free(zip);
+    try tcl.vfs.mountBytes(&it, "w", "", zip);
+    try expectEv(&it, "set f [open //zipfs:/w/d/a.txt r+]; seek $f 3; puts -nonewline $f xyz; close $f; set f [open //zipfs:/w/d/a.txt]; set s [read $f]; close $f; list $s [file size //zipfs:/w/d/a.txt]", "012xyz6789 10");
+    try expectEv(&it, "set f [open //zipfs:/w/d/a.txt a]; puts -nonewline $f AB; close $f; set f [open //zipfs:/w/d/a.txt]; set s [read $f]; close $f; set s", "012xyz6789AB");
+    try expectEv(&it, "set f [open //zipfs:/w/d/a.txt w]; puts -nonewline $f new; close $f; set f [open //zipfs:/w/d/a.txt]; set s [read $f]; close $f; set s", "new");
+    try std.testing.expectEqualStrings("file \"//zipfs:/w/d/b.txt\" not created: operation not supported", try evErr(&it, "open //zipfs:/w/d/b.txt w"));
+    // A channel left open ends with the interpreter.
+    _ = try ev(&it, "open //zipfs:/w/d/a.txt w");
 }
