@@ -291,9 +291,11 @@ jobs:
         run: |
           set -eu
           # 5 runners, 3 SDKs of libztcl, and the wasm library; with the
-          # key, 5 runtimes, 5 SDKs, the manifest, and its signature.
+          # key, 5 runtimes, 5 SDKs, 5 speech SDKs (ztcl#2107), the
+          # manifest, and its signature.
           n=$(ls dist | wc -l)
-          test "$n" -eq 9 || test "$n" -eq 21
+          ls dist
+          test "$n" -eq 9 || test "$n" -eq 26
           (cd dist && sha256sum -- * > SHA256SUMS && cat SHA256SUMS) | tee -a "$GITHUB_STEP_SUMMARY"
       # A run by hand from a branch never publishes, so a test of this
       # file on a branch cannot change a release.
