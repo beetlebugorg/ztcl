@@ -292,6 +292,12 @@ proc tt_setup {name t} {
     set tt_out {}
     set tt_err {}
     set tt_capture [expr {[dict exists $t want_out] || [dict exists $t want_err]}]
+    # A test with no -output in a test that checks its output writes to
+    # the output of the outer test, as with the real outputChannel.
+    if {!$tt_capture && [lindex $tt_stack end 0] == 1} {
+        set tt_capture 1
+        lset tt_stack end end+1 inherit
+    }
     set setup_code [catch {uplevel 2 [dict get $t setup]} setup_msg]
     if {$setup_code == 1} {
         set tt_capture 0
@@ -370,6 +376,11 @@ proc tt_finish {name t code actual opts} {
         } else {
             set report "---- Result was:\n$actual\n---- Result should have been ($match matching):\n$result"
         }
+        if {!$code_ok} {
+            set msg [lindex {{Test completed normally} {Test generated error} {Test generated return exception} {Test generated break exception} {Test generated continue exception}} $code]
+            if {$msg eq ""} { set msg "Test generated exception" }
+            append report "\n---- $msg; Return code was: $code\n---- Return code should have been one of: $codes"
+        }
         tt_pop $name $report
         return
     }
@@ -382,8 +393,14 @@ proc tt_finish {name t code actual opts} {
 proc tt_pop {name report} {
     global tt_capture tt_out tt_err tt_stack
     if {![info exists tt_stack] || ![llength $tt_stack]} return
-    lassign [lindex $tt_stack end] tt_capture tt_out tt_err
+    set inner_out $tt_out
+    set inner_err $tt_err
+    lassign [lindex $tt_stack end] tt_capture tt_out tt_err inherit
     set tt_stack [lrange $tt_stack 0 end-1]
+    if {$inherit eq "inherit"} {
+        append tt_out $inner_out
+        append tt_err $inner_err
+    }
     if {$report ne "" && [llength $tt_stack]} {
         puts "\n==== $name FAILED\n$report\n==== $name FAILED\n"
     }
