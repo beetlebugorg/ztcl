@@ -178,6 +178,10 @@ const Def = struct {
     private: bool = false,
     /// The namespace of the caller. A class name resolves there.
     from: []const u8 = "",
+    /// The level of the frame of the definition script, which runs in
+    /// `namespace eval`: one more than the frame of the caller. `self`
+    /// with no words works only there (TIP 470), or null for any frame.
+    level: ?u32 = null,
 };
 
 fn eql(a: []const u8, b: []const u8) bool {
@@ -251,6 +255,7 @@ fn state(it: *Interp) Error!*State {
         _ = try it.internNs(o.ns);
         try command(it, o.name, objCmd, o);
         try command(it, try std.fmt.allocPrint(a, "{s}::my", .{o.ns}), myCmd, o);
+        if (it.tcl9()) try command(it, try std.fmt.allocPrint(a, "{s}::myclass", .{o.ns}), myClassCmd, o);
     }
     const om = &obj.cls.?.methods;
     try native(it, om, obj, "destroy", mDestroy, true);
@@ -323,7 +328,15 @@ const prelude_script =
     \\    proc classvariable {args} {
     \\        set ns [info object namespace [uplevel 1 {self class}]]
     \\        set vs {}
-    \\        foreach v $args {lappend vs $v $v}
+    \\        foreach v $args {
+    \\            if {[string match *(*) $v]} {
+    \\                return -code error -errorcode {TCL UPVAR LOCAL_ELEMENT} "bad variable name \"$v\": can't create a scalar variable that looks like an array element"
+    \\            }
+    \\            if {[string match *::* $v]} {
+    \\                return -code error -errorcode {TCL UPVAR LOCAL_ELEMENT} "bad variable name \"$v\": can't create a local variable with a namespace separator in it"
+    \\            }
+    \\            lappend vs $v $v
+    \\        }
     \\        uplevel 1 [list namespace upvar $ns {*}$vs]
     \\    }
     \\    proc LinkDrop {cmd old new op} {
@@ -350,16 +363,24 @@ const prelude_script =
     \\    }
     \\}
     \\proc ::oo::define::initialise {body} {
-    \\    set clsns [info object namespace [self]]
+    \\    set clsns [info object namespace [uplevel 1 self]]
     \\    tailcall apply [list {} $body $clsns]
     \\}
     \\proc ::oo::define::initialize {body} {
-    \\    set clsns [info object namespace [self]]
+    \\    set clsns [info object namespace [uplevel 1 self]]
     \\    tailcall apply [list {} $body $clsns]
     \\}
     \\::oo::class create ::oo::abstract {
     \\    superclass ::oo::class
     \\    unexport create new createWithNamespace
+    \\}
+    \\::oo::class create ::oo::SingletonInstance {
+    \\    method destroy {} {
+    \\        return -code error -errorcode {TCL OO SINGLETON} "may not destroy a singleton object"
+    \\    }
+    \\    method <cloned> {original} {
+    \\        return -code error -errorcode {TCL OO SINGLETON} "may not clone a singleton object"
+    \\    }
     \\}
     \\::oo::class create ::oo::singleton {
     \\    superclass ::oo::class
@@ -368,14 +389,7 @@ const prelude_script =
     \\    method new args {
     \\        if {![info exists object] || ![info object isa object $object]} {
     \\            set object [next {*}$args]
-    \\            ::oo::objdefine $object {
-    \\                method destroy {} {
-    \\                    error "may not destroy a singleton object"
-    \\                }
-    \\                method <cloned> {original} {
-    \\                    error "may not clone a singleton object"
-    \\                }
-    \\            }
+    \\            ::oo::objdefine $object mixin ::oo::SingletonInstance {*}[info object mixins $object]
     \\        }
     \\        return $object
     \\    }
@@ -409,6 +423,9 @@ const prelude_script =
     \\            if {[string first :: $prop] >= 0} {
     \\                return -code error -errorcode {TCL OO PROPERTY_FORMAT} "bad property name \"$prop\": must not contain namespace separators"
     \\            }
+    \\            if {[string first ( $prop] >= 0 || [string first ) $prop] >= 0} {
+    \\                return -code error -errorcode {TCL OO PROPERTY_FORMAT} "bad property name \"$prop\": must not contain parentheses"
+    \\            }
     \\            set kind readwrite
     \\            set get {}
     \\            set set {}
@@ -417,7 +434,7 @@ const prelude_script =
     \\            while {$i < $n && [string match -* [lindex $args $i]]} {
     \\                set opt [tcl::prefix match -message option -error [list -level 0 -errorcode [list TCL LOOKUP INDEX option [lindex $args $i]]] {-get -kind -set} [lindex $args $i]]
     \\                if {$i + 1 >= $n} {
-    \\                    return -code error -errorcode {TCL WRONGARGS} "missing [string map {-get body -set body -kind kind} $opt] to go with $opt option"
+    \\                    return -code error -errorcode {TCL WRONGARGS} "missing [string map {-get body -set body -kind {kind value}} $opt] to go with $opt option"
     \\                }
     \\                set val [lindex $args [expr {$i + 1}]]
     \\                incr i 2
@@ -457,20 +474,41 @@ const prelude_script =
     \\        return
     \\    }
     \\    proc configurableclass::property args {
-    \\        tailcall ::oo::configuresupport::PropertyDef ::oo::define::method \
+    \\        if {[catch {uplevel 1 [list ::oo::configuresupport::PropertyDef ::oo::define::method \
     \\            ::oo::configuresupport::readableproperties \
-    \\            ::oo::configuresupport::writableproperties {*}$args
+    \\            ::oo::configuresupport::writableproperties {*}$args]} msg opts]} {
+    \\            return -code error -errorcode [dict get $opts -errorcode] $msg
+    \\        }
     \\    }
     \\    proc configurableclass::properties args {
     \\        tailcall property {*}$args
     \\    }
     \\    proc configurableobject::property args {
-    \\        tailcall ::oo::configuresupport::PropertyDef ::oo::objdefine::method \
+    \\        if {[catch {uplevel 1 [list ::oo::configuresupport::PropertyDef ::oo::objdefine::method \
     \\            ::oo::configuresupport::objreadableproperties \
-    \\            ::oo::configuresupport::objwritableproperties {*}$args
+    \\            ::oo::configuresupport::objwritableproperties {*}$args]} msg opts]} {
+    \\            return -code error -errorcode [dict get $opts -errorcode] $msg
+    \\        }
     \\    }
     \\    proc configurableobject::properties args {
     \\        tailcall property {*}$args
+    \\    }
+    \\    # The result of a getter or a setter of property P, as configure
+    \\    # of Tcl 9.1 gives it: a break or a continue is an error, and a
+    \\    # return with -level 2 or more leaves configure too.
+    \\    proc Result {what p code v o} {
+    \\        switch -- $code {
+    \\            0 {return $v}
+    \\            3 {return -code error -errorcode {TCL OO PROPERTY_BREAK} "property $what for $p did a break"}
+    \\            4 {return -code error -errorcode {TCL OO PROPERTY_CONTINUE} "property $what for $p did a continue"}
+    \\            2 {
+    \\                # The getter or the setter of Tcl 9.1 runs in C, so its
+    \\                # levels skip configure: here they skip this proc and
+    \\                # configure too.
+    \\                dict incr o -level 2
+    \\            }
+    \\        }
+    \\        return -options $o $v
     \\    }
     \\    ::oo::class create configurable {
     \\        private method Match {props others word what} {
@@ -480,7 +518,7 @@ const prelude_script =
     \\            if {![catch {tcl::prefix match $others $word} q]} {
     \\                return -code error -errorcode [list TCL LOOKUP INDEX property $word] "property \"$q\" is $what only"
     \\            }
-    \\            return -options $o $p
+    \\            return -code error -errorcode [dict get $o -errorcode] $p
     \\        }
     \\        method configure args {
     \\            set self [self]
@@ -488,21 +526,28 @@ const prelude_script =
     \\            if {[llength $args] == 0} {
     \\                set out {}
     \\                foreach p $rd {
-    \\                    dict set out $p [my <ReadProp$p>]
+    \\                    set code [catch {my <ReadProp$p>} v o]
+    \\                    dict set out $p [::oo::configuresupport::Result getter $p $code $v $o]
     \\                }
     \\                return $out
     \\            }
     \\            if {[llength $args] == 1} {
-    \\                set p [my Match $rd [info object properties $self -all -writable] [lindex $args 0] write]
-    \\                return [my <ReadProp$p>]
+    \\                if {[catch {my Match $rd [info object properties $self -all -writable] [lindex $args 0] write} p o]} {
+    \\                    return -code error -errorcode [dict get $o -errorcode] $p
+    \\                }
+    \\                set code [catch {my <ReadProp$p>} v o]
+    \\                return [::oo::configuresupport::Result getter $p $code $v $o]
     \\            }
     \\            if {[llength $args] % 2} {
     \\                return -code error -errorcode {TCL WRONGARGS} "wrong # args: should be \"$self configure ?-option value ...?\""
     \\            }
     \\            set wr [info object properties $self -all -writable]
     \\            foreach {k v} $args {
-    \\                set p [my Match $wr $rd $k read]
-    \\                my <WriteProp$p> $v
+    \\                if {[catch {my Match $wr $rd $k read} p o]} {
+    \\                    return -code error -errorcode [dict get $o -errorcode] $p
+    \\                }
+    \\                set code [catch {my <WriteProp$p> $v} r o]
+    \\                ::oo::configuresupport::Result setter $p $code $r $o
     \\            }
     \\            return
     \\        }
@@ -522,7 +567,7 @@ const prelude_script =
 
 /// The classes that the prelude makes. Until the first use of TclOO each
 /// name is a stub of `rootCmd`, which the prelude removes.
-const prelude_classes = [_][]const u8{ "oo::abstract", "oo::singleton", "oo::configurable" };
+const prelude_classes = [_][]const u8{ "oo::abstract", "oo::singleton", "oo::SingletonInstance", "oo::configurable" };
 
 fn prelude(it: *Interp) Error!void {
     for (prelude_classes) |n| {
@@ -925,6 +970,7 @@ fn newObject(it: *Interp, st: *State, class: *Object, name_in: ?[]const u8, ns_i
     try st.all.append(a, o);
     try command(it, key, objCmd, o);
     try command(it, try std.fmt.allocPrint(a, "{s}::my", .{o.ns}), myCmd, o);
+    if (it.tcl9()) try command(it, try std.fmt.allocPrint(a, "{s}::myclass", .{o.ns}), myClassCmd, o);
     return o;
 }
 
@@ -1621,6 +1667,18 @@ pub fn myCmd(it: *Interp, argv: []const Value, site: ?*Cmd) Error!Value {
     return invoke(it, st, o, argv, 2, false);
 }
 
+/// `myclass` of an object (TIP 478, Tcl 9.1): a call on the class of
+/// the object, as it is at the call, with the private methods in reach,
+/// as MyClassNRObjCmd of tclOO.c does.
+pub fn myClassCmd(it: *Interp, argv: []const Value, site: ?*Cmd) Error!Value {
+    const st = try state(it);
+    const self = it.siteCommand(site, argv) orelse it.findCommand(try it.str(argv[0])) orelse return it.fail("invalid command name \"{s}\"", .{try it.str(argv[0])});
+    const o: *Object = @ptrCast(@alignCast(self.ctx.?));
+    if (o.dead) return it.fail("invalid command name \"{s}\"", .{try it.str(argv[0])});
+    if (argv.len < 2) return it.failCode("TCL WRONGARGS", "wrong # args: should be \"{s} methodName ?arg ...?\"", .{try it.str(argv[0])});
+    return invoke(it, st, o.class, argv, 2, false);
+}
+
 /// The record of the method that runs in the current frame.
 fn current(it: *Interp, st: *State) ?*Call {
     _ = st;
@@ -2071,6 +2129,11 @@ fn defineNamespace(it: *Interp, st: *State, argv: []const Value) Error!Value {
     const inst = if (argv.len == 3) try defKind(it, argv[1]) else false;
     if (o == st.object_class or o == st.class_class) return it.failCode("TCL OO MONKEY_BUSINESS", "may not modify the definition namespace of the root classes", .{});
     const text = try it.str(argv[argv.len - 1]);
+    // A relative name is in the namespace of the caller of the definition,
+    // as in tclsh 9.1, and not in the namespace of the definition commands.
+    const saved = it.ns;
+    it.ns = st.defs.items[st.defs.items.len - 1].from;
+    defer it.ns = saved;
     const space: ?[]const u8 = if (text.len == 0) null else try ns_mod.existing(it, text);
     const cls = o.cls.?;
     if (inst) cls.def_inst = space else cls.def_class = space;
@@ -2088,7 +2151,7 @@ fn defKind(it: *Interp, v: Value) Error!bool {
 fn defineScript(it: *Interp, st: *State, o: *Object, on_object: bool, script: Value) Error!Value {
     const a = it.alloc();
     const from = if (std.mem.startsWith(u8, it.ns, "oo::define") or std.mem.startsWith(u8, it.ns, "oo::objdefine") or std.mem.startsWith(u8, it.ns, "oo::Obj")) ns_mod.qualifiers(o.name) else it.ns;
-    try st.defs.append(a, .{ .obj = o, .on_object = on_object, .from = from });
+    try st.defs.append(a, .{ .obj = o, .on_object = on_object, .from = from, .level = it.frame.level + 1 });
     defer _ = st.defs.pop();
     const space = defineSpace(it, o, on_object);
     const words = try a.dupe(Value, &.{ .{ .str = "namespace" }, .{ .str = "eval" }, .{ .str = space }, script });
@@ -2477,6 +2540,9 @@ fn defineOne(it: *Interp, st: *State, sub_in: []const u8, argv: []const Value) E
         }
         return Value.empty;
     }
+    if (eql(s, "self") and args.len == 0 and it.tcl9()) if (def.level) |lv| if (lv != it.frame.level) {
+        return it.failCode("TCL OO MONKEY_BUSINESS", "this command may only be called from within the context of an ::oo::define or ::oo::objdefine command", .{});
+    };
     if (eql(s, "self") and def.on_object and it.tcl9()) {
         // TIP 470: `self` of oo::objdefine gives the name of the object.
         if (args.len != 0) return it.failCode("TCL WRONGARGS", "wrong # args: should be \"self\"", .{});
