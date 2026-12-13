@@ -227,8 +227,8 @@ proc refdoc::decl {key args} {
         }
         special {
             switch -- $key {
-                example { set pos {code result}; set opts {-output -tcl -note} }
-                error { set pos {code message errorcode}; set opts {-tcl -note} }
+                example { set pos {code result}; set opts {-output -tcl -note -platform} }
+                error { set pos {code message errorcode}; set opts {-tcl -note -platform} }
                 choice { set pos {name summary}; set opts {-tcl} }
                 look { set pos {values}; set opts {-with -note} }
                 binding - event - state { set pos {name summary}; set opts {} }
@@ -593,6 +593,9 @@ proc refdoc::check {runner {only {}}} {
                 set run {}
                 foreach item $items {
                     set x [lindex $item 2]
+                    # -platform unix marks an item of a command that only
+                    # a POSIX host has, such as the mode bits of a file.
+                    if {[dict exists $x platform] && [dict get $x platform] ne $::tcl_platform(platform)} continue
                     if {$rel eq "" || ![dict exists $x tcl] || [dict get $x tcl] eq $rel} { lappend run $item }
                 }
                 if {![llength $run]} continue

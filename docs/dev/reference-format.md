@@ -114,8 +114,8 @@ A word with a block runs that block with the node of the block as the place of t
 | `release TEXT` | command, subcommand | How Tcl 8.6 and Tcl 9.1 differ for it in ztcl, once for each difference. |
 | `difference TEXT` | command, subcommand | How ztcl differs from Tcl, once for each difference. |
 | `noerrors TEXT` | command, subcommand, option | Why it has no error, for one that accepts each call, such as `string cat`. It stands in for `error`. |
-| `example CODE RESULT ?-output TEXT? ?-tcl RELEASE? ?-note TEXT?` | command, subcommand, option | An example: the code, the result of its last command, what it prints, the one release where it runs, and a note. |
-| `error CODE MESSAGE ERRORCODE ?-tcl RELEASE? ?-note TEXT?` | command, subcommand, option | An error: the code, the message, and the `-errorcode` of `catch`. |
+| `example CODE RESULT ?-output TEXT? ?-tcl RELEASE? ?-note TEXT? ?-platform NAME?` | command, subcommand, option | An example: the code, the result of its last command, what it prints, the one release where it runs, a note, and the one platform where it runs. |
+| `error CODE MESSAGE ERRORCODE ?-tcl RELEASE? ?-note TEXT? ?-platform NAME?` | command, subcommand, option | An error: the code, the message, the `-errorcode` of `catch`, and the one platform where it runs. |
 | `look VALUES ?-with OPTIONS? ?-note TEXT?` | command, option | A row of pictures of a widget: in an option, the widget with each of VALUES for the option; in a command, the widget in each state of VALUES, where an empty item has no state flag. OPTIONS are the other options of each picture. |
 | `binding SEQUENCE SUMMARY` | command | A binding of the class tag of a widget, such as `<ButtonRelease-1>`. |
 | `event NAME SUMMARY` | command | A virtual event of a widget, such as `<<Invoke>>`. |
@@ -131,7 +131,7 @@ Write the text from the behavior of ztcl and from the examples that you ran, wit
 
 ## The checks of the examples
 
-`refdoc.tcl check` runs the examples of the command in one process, and the examples of each subcommand with the examples of its options in another, in the order of the file. The errors of a group run after its examples. Each group runs once for each `release`. An example with no `-tcl` must give the same result in each release. An entry, a subcommand, or an example with `tcl` runs only in that release, so an entry shows a difference between the releases with one example for each release.
+`refdoc.tcl check` runs the examples of the command in one process, and the examples of each subcommand with the examples of its options in another, in the order of the file. The errors of a group run after its examples. Each group runs once for each `release`. An example with no `-tcl` must give the same result in each release. An entry, a subcommand, or an example with `tcl` runs only in that release, so an entry shows a difference between the releases with one example for each release. An example or an error with `-platform unix` runs only on a host where `tcl_platform(platform)` is `unix`. It is for a command that only a POSIX host has, such as the mode bits of a file or the signals of a process.
 
 For each example the check compares the result and the text that the code printed. For each error it compares the message and the `-errorcode` of `catch`. A `ztcl` program with capabilities gets the `flags` of the entry.
 

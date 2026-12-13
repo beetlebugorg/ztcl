@@ -34,7 +34,7 @@ const AREAS = [_][]const u8{
     "files",   "time",  "introspection", "interps", "objects",   "threads", "system", "ztcl",
 };
 
-const Example = struct { code: []const u8, result: []const u8, output: bool, tcl: bool };
+const Example = struct { code: []const u8, result: []const u8, output: bool, tcl: bool, platform: bool };
 
 const Node = struct {
     name: []const u8,
@@ -228,13 +228,15 @@ const Parser = struct {
                 const pos: usize = if (std.mem.eql(u8, key, "error")) 3 else npos;
                 if (args.len < pos or (args.len - pos) % 2 != 0) return p.fail("wrong # args of {s}", .{key});
                 if (!std.mem.eql(u8, key, "example")) return;
-                var ex: Example = .{ .code = try dedent(p.a, args[0]), .result = args[1], .output = false, .tcl = false };
+                var ex: Example = .{ .code = try dedent(p.a, args[0]), .result = args[1], .output = false, .tcl = false, .platform = false };
                 var k = pos;
                 while (k < args.len) : (k += 2) {
                     if (std.mem.eql(u8, args[k], "-output")) {
                         ex.output = true;
                     } else if (std.mem.eql(u8, args[k], "-tcl")) {
                         ex.tcl = true;
+                    } else if (std.mem.eql(u8, args[k], "-platform")) {
+                        ex.platform = true;
                     } else if (!std.mem.eql(u8, args[k], "-note")) {
                         return p.fail("bad option \"{s}\" of example", .{args[k]});
                     }
@@ -495,7 +497,7 @@ fn entryLines(a: Allocator, e: *const Node, out: *std.ArrayList(u8)) Error!void 
     outer: for (nodes.items) |t| {
         for (t.examples.items) |x| {
             if (shown == 4) break :outer;
-            if (x.output or x.tcl or std.mem.indexOfScalar(u8, x.code, '\n') != null) continue;
+            if (x.output or x.tcl or x.platform or std.mem.indexOfScalar(u8, x.code, '\n') != null) continue;
             const ex = try std.mem.concat(a, u8, &.{ x.code, " => ", x.result });
             const chars = std.unicode.utf8CountCodepoints(ex) catch ex.len;
             if (std.mem.indexOfScalar(u8, ex, '\n') != null or chars > 100) continue;
