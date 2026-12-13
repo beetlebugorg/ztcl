@@ -1668,12 +1668,19 @@ pub fn runHost(h: *const Host, setup: ?*const fn (*tcl.Interp) anyerror!void) !v
     var i: usize = 1;
     // The words after a script that has arguments are not scripts.
     var stop = false;
+    // `--scripts` before the scripts: each word after it is a script,
+    // run in order, and ::argv is empty (ztcl#2385).
+    var many = false;
     while (i < args.len and !stop) : (i += 1) {
         const arg: []const u8 = args[i];
         // After `--tclsh`, the script and its arguments end the options.
         if (tclsh and !std.mem.eql(u8, arg, "--cwd")) return runTclsh(&it, out, args[i..], root, cwd);
         if (std.mem.eql(u8, arg, "--time")) {
             timed = true;
+            continue;
+        }
+        if (std.mem.eql(u8, arg, "--scripts")) {
+            many = true;
             continue;
         }
         if (std.mem.eql(u8, arg, "--keep-going")) {
@@ -2021,23 +2028,17 @@ pub fn runHost(h: *const Host, setup: ?*const fn (*tcl.Interp) anyerror!void) !v
             host.exit(2);
         }
         // The first script gets ::argv, ::argc, and ::argv0, as in
-        // tclsh. When no word after it is a flag of ztcl or a script
-        // (NAME.tcl), the words after it are its arguments (ztcl#1862);
-        // else they are more scripts, and ::argv is empty.
+        // tclsh (scriptArgv).
         if (!ran) {
             if (tclsh_mode) tclshMode(&it);
-            const after = args[i + 1 ..];
-            const more = for (after) |w| {
-                if (std.mem.startsWith(u8, w, "--") or std.mem.endsWith(u8, w, ".tcl")) break true;
-            } else false;
-            const words = if (more) after[0..0] else after;
+            const words = tcl.usage.scriptArgv(args[i + 1 ..], many);
             var list: std.ArrayList(tcl.Value) = .empty;
             for (words) |w| try list.append(arena, .{ .str = w });
             try it.setVar("argv", try tcl.value.wrapList(it.alloc(), list.items));
             try it.setVar("argc", .{ .int = @intCast(list.items.len) });
             try it.setVar("argv0", .{ .str = arg });
             try it.setVar("tcl_interactive", .{ .int = 0 });
-            stop = !more;
+            stop = !many;
         }
         ran = true;
         const text = h.read(arg, arena) catch |e| {

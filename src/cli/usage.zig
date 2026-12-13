@@ -14,8 +14,8 @@ const std = @import("std");
 const limitflags = @import("../limitflags.zig");
 
 pub const main =
-    \\usage: ztcl ?flags? script.tcl ?arg ...?             the words after the script are its argv
-    \\       ztcl ?flags? a.tcl ?flags? b.tcl ...          more scripts in one interpreter
+    \\usage: ztcl ?flags? script.tcl ?arg ...?             each word after the script goes to its argv
+    \\       ztcl ?flags? --scripts a.tcl ?flags? b.tcl ... more scripts in one interpreter, with an empty argv
     \\       ztcl --tclsh [flags] script.tcl [arguments]   the words after the script are its arguments
     \\       ztcl version                                  the version (also --version)
     \\       ztcl init [--library] NAME|PATH               write a new project
@@ -65,6 +65,7 @@ pub const main =
     \\  --cwd DIR             with --tclsh and --root: the current folder, a folder below the root
     \\  --library DIR         the value of tcl_library
     \\  --tclsh-mode          follow the rules of tclsh that --tclsh gives, with the scripts of ztcl
+    \\  --scripts             each word after it is a script or a flag: run more scripts in one interpreter
     \\  --keep-going          run each command of the file: an error does not stop the file
     \\  --verbose             with --keep-going, print each error
     \\  --time                print the run time of each script: the best run of --repeat
@@ -140,4 +141,18 @@ test "each flag with a value has a line in the usage, and the help words" {
     }
     try std.testing.expect(isHelp("--help") and isHelp("-h") and !isHelp("--helpx") and !isHelp("help"));
     try std.testing.expect(takesValue("--mem") and !takesValue("--no-jit") and !takesValue("--nosuch"));
+}
+
+/// The ::argv of the first script, from the words after it: each word,
+/// as in tclsh, a -- too (ztcl#1862, ztcl#2385). With --scripts before
+/// the scripts, the words are more scripts and ::argv is empty.
+pub fn scriptArgv(after: []const []const u8, many: bool) []const []const u8 {
+    return if (many) after[0..0] else after;
+}
+
+test "scriptArgv gives each word after the script, as tclsh" {
+    const w = [_][]const u8{ "x", "--out", "y", "--", "b.tcl", "--allow", "clock" };
+    try std.testing.expectEqual(@as(usize, 7), scriptArgv(&w, false).len);
+    try std.testing.expectEqualStrings("--", scriptArgv(&w, false)[3]);
+    try std.testing.expectEqual(@as(usize, 0), scriptArgv(&w, true).len);
 }

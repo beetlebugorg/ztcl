@@ -1,0 +1,2 @@
+- **Each word after the script of `ztcl` goes to ::argv, as in tclsh** (#2385): `ztcl script.tcl x --out y` gives the script the argv `x --out y`, and `ztcl a.tcl b.tcl` gives a.tcl the argv `b.tcl`, and a -- stays in argv. Before, a word with -- or a NAME.tcl after the script made ztcl read the words as its own flags and scripts, with an empty argv. The flags of ztcl come before the script. To run more scripts in one interpreter, put `--scripts` before them: `ztcl --scripts a.tcl b.tcl`.
+<!-- area: Tools -->

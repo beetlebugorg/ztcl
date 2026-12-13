@@ -35,7 +35,7 @@ hello, world
 Good morning, world
 ```
 
-The scripts on the command line run in order, as `ztcl a.tcl b.tcl` runs them. Each file of `--embed`, and each script, is a read-only file under `//zipfs:/app/`, with its path as given. A folder adds each file below it. So `info script` in `main.tcl` is `//zipfs:/app/main.tcl`, and `source` of a path next to it reads the embedded file. The words after the program name are `$argv`, and the binary reads no option of its own.
+The scripts on the command line run in order, as `ztcl --scripts a.tcl b.tcl` runs them. Each file of `--embed`, and each script, is a read-only file under `//zipfs:/app/`, with its path as given. A folder adds each file below it. So `info script` in `main.tcl` is `//zipfs:/app/main.tcl`, and `source` of a path next to it reads the embedded file. The words after the program name are `$argv`, and the binary reads no option of its own.
 
 ## Other targets
 

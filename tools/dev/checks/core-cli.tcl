@@ -86,8 +86,8 @@ puts [list [info tclversion] $argv [string trim [exec cat out.txt]] [info exists
 }
 
 # The arguments of a script of the `ztcl` program, as in tclsh
-# (ztcl#1862): the words after the script are its ::argv, unless one is a
-# flag of ztcl or another script.
+# (ztcl#1862, ztcl#2385): the flags of ztcl come before the script, and
+# each word after it goes to ::argv. --scripts runs more scripts.
 check script-argv core {
     set z [file normalize [runner]]
     set d [tmp argv]
@@ -97,8 +97,11 @@ check script-argv core {
     want "the words after the script" [dict get [prog {*}$in $z a.tcl x {y z}] out] "{x {y z}} 2 a.tcl 0"
     want "a script with no words" [dict get [prog {*}$in $z a.tcl] out] "{} 0 a.tcl 0"
     want "a dash word is an argument" [dict get [prog {*}$in $z a.tcl file.txt -v] out] "{file.txt -v} 2 a.tcl 0"
-    want "two scripts" [dict get [prog {*}$in $z a.tcl b.tcl] out] "{} 0 a.tcl 0\nb"
-    want "a flag after the script" [dict get [prog {*}$in $z a.tcl --allow clock] out] "{} 0 a.tcl 0"
+    want "a word with -- is an argument" [dict get [prog {*}$in $z a.tcl x --out y] out] "{x --out y} 3 a.tcl 0"
+    want "a script file is an argument" [dict get [prog {*}$in $z a.tcl b.tcl] out] "b.tcl 1 a.tcl 0"
+    want "a flag of ztcl is an argument" [dict get [prog {*}$in $z a.tcl --allow clock] out] "{--allow clock} 2 a.tcl 0"
+    want "a -- after the script, as in tclsh" [dict get [prog {*}$in $z a.tcl -- a] out] "{-- a} 2 a.tcl 0"
+    want "two scripts with --scripts" [dict get [prog {*}$in $z --scripts a.tcl b.tcl] out] "{} 0 a.tcl 0\nb"
 }
 
 # stdout and stderr of the `ztcl` program stay apart, with each capability.
