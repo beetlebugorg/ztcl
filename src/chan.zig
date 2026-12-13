@@ -874,7 +874,17 @@ fn writeText(it: *Interp, c: *Channel, text: []const u8) Error!void {
             },
             else => try lines.append(a, ch),
         };
+        // Tcl 9 encodes with the profile of the channel (TIP 656).
+        if (it.tcl9()) {
+            c.out_state.profile = c.profile orelse enc.defaultProfile(it);
+            c.out_state.fail = null;
+        }
         try enc.fromUtf(it, e, &c.out_state, lines.items, false, &c.wbuf);
+        if (c.out_state.fail != null) {
+            c.out_state.fail = null;
+            const msg = "invalid or incomplete multibyte or wide character";
+            return it.failCode("POSIX EILSEQ {" ++ msg ++ "}", "error writing \"{s}\": " ++ msg, .{c.name});
+        }
     } else try writeBytes(it, c, text);
     const line = eql(c.buffering, "line") and std.mem.indexOfScalar(u8, text, '\n') != null;
     if (eql(c.buffering, "none")) return flushOut(it, c);
