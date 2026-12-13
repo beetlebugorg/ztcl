@@ -572,29 +572,29 @@ command file {
             set f [open n.txt w]; close $f
             file attributes n.txt -permissions 0640
             list mode [file attributes n.txt -perm]
-        } {mode 00640} -tcl 8.6
+        } {mode 00640} -tcl 8.6 -platform unix
         example {
             set f [open n.txt w]; close $f
             file attributes n.txt -permissions 0640
             list mode [file attributes n.txt -perm]
-        } {mode 0o640} -tcl 9.1
+        } {mode 0o640} -tcl 9.1 -platform unix
         example {
             set f [open n.txt w]; close $f
             file attributes n.txt -permissions rw-------
             file attributes n.txt -permissions u+x,g+r
             list mode [file attributes n.txt -permissions]
-        } {mode 00740} -tcl 8.6
+        } {mode 00740} -tcl 8.6 -platform unix
         example {
             set f [open n.txt w]; close $f
             file attributes n.txt -permissions rw-------
             file attributes n.txt -permissions u+x,g+r
             list mode [file attributes n.txt -permissions]
-        } {mode 0o740} -tcl 9.1
+        } {mode 0o740} -tcl 9.1 -platform unix
         error {file attributes nope.txt} {could not read "nope.txt": no such file or directory} {POSIX ENOENT {no such file or directory}}
         error {
             set f [open n.txt w]; close $f
             file attributes n.txt -permissions zz
-        } {unknown permission string format "zz"} {TCL VALUE PERMISSION}
+        } {unknown permission string format "zz"} {TCL VALUE PERMISSION} -platform unix
     }
 
     subcommand copy {

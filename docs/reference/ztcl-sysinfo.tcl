@@ -108,7 +108,7 @@ command ztcl::sysinfo {
         example {
             catch {ztcl::sysinfo signal 2147483647 CONT} msg opts
             lrange [dict get $opts -errorcode] 0 1
-        } {POSIX ESRCH} -note {No process has the largest process id, so kill(2) finds none. A process that exists and that the user owns gets the signal, and the result is an empty string.}
+        } {POSIX ESRCH} -note {No process has the largest process id, so kill(2) finds none. A process that exists and that the user owns gets the signal, and the result is an empty string.} -platform unix
         error {ztcl::sysinfo signal 0 TERM} {bad process id "0": must be a process id greater than 0} {ZTCL SYSINFO PID}
         error {ztcl::sysinfo signal 1 FOO} {bad signal "FOO": must be HUP, INT, QUIT, KILL, USR1, USR2, ALRM, TERM, CONT, STOP, TSTP, or WINCH} {ZTCL SYSINFO SIGNAL}
         error {ztcl::sysinfo signal 1} {wrong # args: should be "ztcl::sysinfo::signal pid name"} {TCL WRONGARGS}

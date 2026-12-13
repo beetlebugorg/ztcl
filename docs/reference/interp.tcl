@@ -42,7 +42,7 @@ command interp {
         returns {An empty string.}
         flags {--allow interp,file,channels}
         see {{interp transfer} {interp create} close}
-        example {set c [interp create]; set f [open /dev/null w]; interp share {} $f $c; expr {$f in [interp eval $c chan names]}} 1
+        example {set c [interp create]; set f [open s.txt w]; interp share {} $f $c; expr {$f in [interp eval $c chan names]}} 1
         error {interp share} {wrong # args: should be "interp share srcPath channelId destPath"} {TCL WRONGARGS} -tcl 8.6
         error {interp share} {wrong # args: should be "interp share srcPath channel destPath"} {TCL WRONGARGS} -tcl 9.1
     }
@@ -55,7 +55,7 @@ command interp {
         returns {An empty string.}
         flags {--allow interp,file,channels}
         see {{interp share} {interp create} close}
-        example {set c [interp create]; set f [open /dev/null w]; interp transfer {} $f $c; list [expr {$f in [chan names]}] [expr {$f in [interp eval $c chan names]}]} {0 1}
+        example {set c [interp create]; set f [open t.txt w]; interp transfer {} $f $c; list [expr {$f in [chan names]}] [expr {$f in [interp eval $c chan names]}]} {0 1}
         error {interp transfer} {wrong # args: should be "interp transfer srcPath channelId destPath"} {TCL WRONGARGS} -tcl 8.6
         error {interp transfer} {wrong # args: should be "interp transfer srcPath channel destPath"} {TCL WRONGARGS} -tcl 9.1
     }
