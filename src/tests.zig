@@ -6235,3 +6235,20 @@ test "Tcl 9 reads a byte with no character in a table encoding as a strict error
         \\list $c [dict get $o -data]
     )));
 }
+
+test "Tcl 9 writes a character with no byte in a table encoding as a strict error" {
+    var it: tcl.Interp = undefined;
+    try it.init(std.testing.allocator);
+    defer it.deinit();
+    try it.setTclVersion(.v9_1);
+    try it.allow(@backingInt(tcl.interp.Capability.channels));
+    try std.testing.expectEqualStrings("1 0", try it.str(try it.eval(
+        \\lassign [chan pipe] r w
+        \\fconfigure $w -encoding ascii -profile strict
+        \\set a [catch {puts -nonewline $w \xc1}]
+        \\fconfigure $w -profile tcl8
+        \\set l [list $a [catch {puts -nonewline $w \xc1}]]
+        \\close $w; close $r
+        \\set l
+    )));
+}
