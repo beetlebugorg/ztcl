@@ -1,0 +1,1 @@
+- **`clock` reads and writes Julian dates and stardates as Tcl 9.1 does** (#2383): `%EJ` and `%Ej` give the Julian day with its fraction, and `%J` gives 7 digits. A scan of `%Q` rounds the day of the year to the nearest day and reads each digit of the fraction of the day.

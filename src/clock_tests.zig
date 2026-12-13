@@ -81,3 +81,14 @@ test "clock of Tcl 9.1: now, bad seconds, an option twice, and an unsafe zone" {
     // A POSIX rule with colons stays a zone.
     try t.expectEqualStrings("2004-04-05 01:59:59 -0400", try ev(&it, "clock format 1081144799 -format {%Y-%m-%d %H:%M:%S %z} -timezone EST05:00EDT04:00,M4.1.0/02:00,M10.5.0/02:00"));
 }
+
+test "clock of Tcl 9.1: %EJ, %Ej, and a stardate scan that rounds the day" {
+    var it: tcl.Interp = undefined;
+    try it.init(t.allocator);
+    defer it.deinit();
+    try it.allow(@backingInt(tcl.interp.Capability.clock));
+    try it.setTclVersion(.v9_1);
+    try t.expectEqualStrings("2440588.5 2440588", try ev(&it, "clock format 43200 -format {%EJ %J} -gmt 1"));
+    try t.expectEqualStrings("1482857280", try ev(&it, "clock scan {Stardate 70986.7} -format %Q -gmt 1 -base 0"));
+    try t.expectEqualStrings("1482861600", try ev(&it, "clock scan {Stardate 70986.75} -format %Q -gmt 1 -base 0"));
+}
