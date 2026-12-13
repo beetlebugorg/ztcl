@@ -162,11 +162,15 @@ proc ::ztcl::tensor::tape::m_grad {T i} {
 # params DICT: a param node for each value of a dict. grads DICT: the
 # gradient of each node of a dict of nodes.
 proc ::ztcl::tensor::tape::m_params {T d} {
-    dict map {k x} $d { m_param $T $x }
+    set out {}
+    foreach {k x} $d { dict set out $k [m_param $T $x] }
+    return $out
 }
 
 proc ::ztcl::tensor::tape::m_grads {T d} {
-    dict map {k i} $d { m_grad $T $i }
+    set out {}
+    foreach {k i} $d { dict set out $k [m_grad $T $i] }
+    return $out
 }
 
 proc ::ztcl::tensor::tape::m_size {T} {
