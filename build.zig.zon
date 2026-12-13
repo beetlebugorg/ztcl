@@ -40,5 +40,8 @@
         "tools/build/reftable.zig",
         "wit",
         "tools/wasm/witgen",
+        // The Tcl headers of each level, so ztk installs the tcl.h of its
+        // level from the dependency (ztk#2368).
+        "packaging/libztcl",
     },
 }
