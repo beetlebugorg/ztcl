@@ -211,6 +211,10 @@ pub const Project = struct {
     allow: []const u8,
     net: ?[]const u8,
     code: [64]u8,
+    /// The folder of the project file, absolute or from this folder;
+    /// null for this folder. The question names its project file, and
+    /// the answer is stored for it (ztcl#2393).
+    folder: ?[]const u8 = null,
 };
 
 /// The answer in advance of the command line: `--allow LIST` and
@@ -221,7 +225,7 @@ pub const Given = struct {
 };
 
 /// The question of `ztcl run` and `ztk run`: the capabilities of the
-/// project file of this folder that `--allow` and the stored answer have
+/// project file of its folder (`p.folder`, or this folder) that `--allow` and the stored answer have
 /// not given, with the same store and the same question as the
 /// capability lines of a script, and its network policy when it is not
 /// `loopback` and `--net` and the store have not given it. "Always" is
@@ -248,12 +252,12 @@ pub fn askProject(q: Asker, p: Project, given: Given) !Outcome {
     // runs only with what the command line gives.
     if (comptime !sys.supported) {
         if (need == 0 and policy == null) return .run;
-        const shown = try std.fmt.allocPrint(a, "{s}: ztcl.project", .{q.cmd});
+        const shown = if (p.folder) |f| try std.fs.path.join(a, &.{ f, "ztcl.project" }) else try std.fmt.allocPrint(a, "{s}: ztcl.project", .{q.cmd});
         return noTerminal(q, .{ .shown = shown, .key = undefined, .need = need, .files = .{ .net = policy }, .confine = "host" });
     }
     // The key needs the real path: with another path, an answer of one
     // folder counts for each folder with the same project file.
-    const folder = Io.Dir.cwd().realPathFileAlloc(q.io, ".", a) catch {
+    const folder = Io.Dir.cwd().realPathFileAlloc(q.io, p.folder orelse ".", a) catch {
         if (need == 0 and policy == null) return .run;
         return stop(q, try std.fmt.allocPrint(a, "{s}: the real path of this folder cannot be read\n", .{q.cmd}));
     };
@@ -305,4 +309,23 @@ pub fn flushInput() void {
         },
         else => {},
     }
+}
+
+test "askProject names the project file of its folder (ztcl#2393)" {
+    const a = std.testing.allocator;
+    var arena: std.heap.ArenaAllocator = .init(a);
+    defer arena.deinit();
+    const io = std.testing.io;
+    var tmp = std.testing.tmpDir(.{});
+    defer tmp.cleanup();
+    try tmp.dir.createDirPath(io, "proj");
+    const base = try tmp.dir.realPathFileAlloc(io, ".", arena.allocator());
+    const folder = try std.fs.path.join(arena.allocator(), &.{ base, "proj" });
+    var in: Io.Reader = .fixed("");
+    var out: Io.Writer.Allocating = .init(arena.allocator());
+    const q: Asker = .{ .io = io, .a = arena.allocator(), .in = &in, .out = &out.writer, .home = base };
+    const got = try askProject(q, .{ .allow = "file", .net = null, .code = @splat('0'), .folder = folder }, .{});
+    try std.testing.expect(got != .run);
+    const want = try std.fs.path.join(arena.allocator(), &.{ folder, "ztcl.project" });
+    try std.testing.expect(std.mem.indexOf(u8, out.written(), want) != null);
 }
