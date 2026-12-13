@@ -46,7 +46,8 @@ pub const Outcome = union(enum) { ok: Result, fail: Failure };
 const T = enum { num, isobase, id, meridian, month, day, zone, dayzone, dst, sec_unit, day_unit, month_unit, next, ago, epoch, stardate, char, end };
 
 /// A token, with the first and the last column that an error names.
-const Tok = struct { t: T, v: i64 = 0, digits: usize = 0, c: u8 = 0, first: usize = 0, last: usize = 0 };
+/// `at` is the column of the first character of the token itself.
+const Tok = struct { t: T, v: i64 = 0, digits: usize = 0, c: u8 = 0, first: usize = 0, last: usize = 0, at: usize = 0 };
 
 const Word = struct { name: []const u8, t: T, v: i64 };
 
@@ -180,7 +181,7 @@ fn lookup(word: []const u8) Tok {
 }
 
 /// TclDatelex: the tokens of the text, with `.end` last.
-fn lex(a: std.mem.Allocator, s: []const u8) ![]Tok {
+fn lex(a: std.mem.Allocator, s: []const u8, tcl9: bool) ![]Tok {
     var out: std.ArrayList(Tok) = .empty;
     var i: usize = 0;
     // The first column of a token is where the lexer starts to look for
@@ -194,6 +195,18 @@ fn lex(a: std.mem.Allocator, s: []const u8) ![]Tok {
         if (i >= s.len) break;
         const c = s[i];
         if (std.ascii.isDigit(c)) {
+            const from = i;
+            var e = i;
+            while (e < s.len and std.ascii.isDigit(s[e])) e += 1;
+            // Tcl 9.1 reads 12 or 14 digits as YYYYMMDD and then the time
+            // (tISOBASL of tclGetDate.y).
+            if (tcl9 and (e - from == 12 or e - from == 14)) {
+                var d: i64 = 0;
+                while (i < from + 8) : (i += 1) d = d * 10 + (s[i] - '0');
+                try out.append(a, .{ .t = .isobase, .v = d, .digits = 8, .first = start, .last = i - 1, .at = from });
+                start = i;
+            }
+            const at = i;
             var v: i64 = 0;
             var n: usize = 0;
             while (i < s.len and std.ascii.isDigit(s[i])) : (i += 1) {
@@ -201,7 +214,7 @@ fn lex(a: std.mem.Allocator, s: []const u8) ![]Tok {
                 n += 1;
             }
             digits = n;
-            try out.append(a, .{ .t = if (n >= 6) .isobase else .num, .v = v, .digits = n, .first = start, .last = i - 1 });
+            try out.append(a, .{ .t = if (n >= 6) .isobase else .num, .v = v, .digits = n, .first = start, .last = i - 1, .at = at });
             start = i;
             continue;
         }
@@ -215,6 +228,7 @@ fn lex(a: std.mem.Allocator, s: []const u8) ![]Tok {
                 }
             }
             var t = lookup(buf[0..n]);
+            t.at = i - n;
             t.first = start;
             t.last = i - 1;
             t.digits = digits;
@@ -223,7 +237,7 @@ fn lex(a: std.mem.Allocator, s: []const u8) ![]Tok {
             continue;
         }
         if (c != '(') {
-            try out.append(a, .{ .t = .char, .c = c, .first = start, .last = i });
+            try out.append(a, .{ .t = .char, .c = c, .first = start, .last = i, .at = i });
             i += 1;
             start = i;
             continue;
@@ -464,6 +478,15 @@ const Parser = struct {
                     if (n1.v != hour(7) + hour(100)) return error.Abort;
                     p.have_time += 1;
                     p.have_date += 1;
+                } else if (p.tcl9 and t.digits == 8 and n1.t == .num and n1.digits == 4 and n1.at == t.last + 1) {
+                    // YYYYMMDDhhmm of Tcl 9.1.
+                    p.isoBase(t.v);
+                    p.hour = @divTrunc(n1.v, 100);
+                    p.minutes = @rem(n1.v, 100);
+                    p.seconds = 0;
+                    p.i += 2;
+                    p.have_time += 1;
+                    p.have_date += 1;
                 } else if (n1.t == .isobase) {
                     p.isoBase(t.v);
                     p.hour = @divTrunc(n1.v, 10000);
@@ -500,7 +523,7 @@ const Parser = struct {
                 // GMT+1000 or GMT-1 (tZONEwO4 and tZONEwO2 of tclGetDate.y).
                 const c1 = p.at(1);
                 const n1 = p.at(2);
-                if (p.tcl9 and c1.t == .char and (c1.c == '+' or c1.c == '-') and c1.first == t.last + 1 and n1.t == .num and n1.first == c1.first + 1 and (n1.digits <= 2 or n1.digits == 4)) {
+                if (p.tcl9 and c1.t == .char and (c1.c == '+' or c1.c == '-') and c1.at == t.last + 1 and n1.t == .num and n1.at == c1.at + 1 and (n1.digits <= 2 or n1.digits == 4)) {
                     const sign: i64 = if (c1.c == '-') -1 else 1;
                     const mins = if (n1.digits == 4) @rem(n1.v, 100) +% @divTrunc(n1.v, 100) *% 60 else n1.v *% 60;
                     p.timezone = t.v -% sign *% mins;
@@ -614,7 +637,7 @@ fn multiple(what: []const u8) Outcome {
 /// no year, such as `Jan 5`, takes the year of `base` (year, month,
 /// day).
 pub fn scan(a: std.mem.Allocator, text: []const u8, base: [3]i64, tcl9: bool) !Outcome {
-    const toks = try lex(a, text);
+    const toks = try lex(a, text, tcl9);
     var p: Parser = .{ .toks = toks, .tcl9 = tcl9, .year = base[0], .month = base[1], .day = base[2] };
     while (p.at(0).t != .end) {
         p.item() catch |e| {

@@ -1847,7 +1847,9 @@ fn subScan(it: *Interp, args: []const Value) Error!Value {
             h = @mod(h, 12) + (if (pm) @as(i64, 12) else 0);
         }
         tod = h * 3600 + (f.minute orelse 0) * 60 + (f.second orelse 0);
-    } else tod = @mod(base + at(z, base).offset, 86400);
+    } else if (!it.tcl9()) {
+        tod = @mod(base + at(z, base).offset, 86400);
+    } // Tcl 9.1 starts the day of the base with no field of a time.
     if (f.jd_tod) |v| tod = v;
     // The largest Julian day of `clock configure -max-jdn`
     // (ClockScanCommit of tclClock.c, Tcl 9.1).
@@ -1934,7 +1936,9 @@ fn freeScan(it: *Interp, text: []const u8, base: i64, o: Opts, given: *const Zon
     var sod: i64 = @mod(base + b.here.offset, 86400);
     if (r.date) |dt| {
         y = dt[0];
-        if (y < 100) y += if (y >= 39) @as(i64, 1900) else 2000;
+        // Tcl 9.1 takes the century of a year of two digits from `clock
+        // configure`, as a scan with a format does.
+        if (y < 100) y = if (it.tcl9()) (if (y >= it.clock.century_switch) it.clock.year_century - 100 + y else it.clock.year_century + y) else y + (if (y >= 39) @as(i64, 1900) else 2000);
         m = dt[1];
         d = dt[2];
         if (r.time == null) sod = 0;
