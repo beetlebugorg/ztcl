@@ -6151,3 +6151,21 @@ test "the -eofchar of Tcl 9 is the end character of the input only" {
         \\set l
     )));
 }
+
+test "a strict read error of Tcl 9 gives the text before the error as -data" {
+    var it: tcl.Interp = undefined;
+    try it.init(std.testing.allocator);
+    defer it.deinit();
+    try it.setTclVersion(.v9_1);
+    try it.allow(@backingInt(tcl.interp.Capability.channels));
+    try std.testing.expectEqualStrings("1 A 0", try it.str(try it.eval(
+        \\lassign [chan pipe] r w
+        \\fconfigure $w -translation binary
+        \\puts -nonewline $w A\x81; close $w
+        \\fconfigure $r -encoding utf-8 -translation lf -profile strict
+        \\set l [list [catch {read $r} m d] [dict get $d -data]]
+        \\close $r
+        \\catch {error x} m d
+        \\lappend l [dict exists $d -data]
+    )));
+}
