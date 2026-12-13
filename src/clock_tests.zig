@@ -125,3 +125,13 @@ test "clock scan of Tcl 9.1: a Julian day wins over the other fields in any orde
     try t.expectEqualStrings("0 0", try ev(&it, "list [clock scan {1970W014 0201} -format {%GW%V%u %m%d} -gmt 1 -base 0] [clock scan {0201 1970W014} -format {%m%d %GW%V%u} -gmt 1 -base 0]"));
     try t.expectEqualStrings("unable to convert input string: invalid day of week", try ev(&it, "catch {clock scan {0 1} -format {%s %u} -gmt 1 -base 0} m; set m"));
 }
+
+test "clock: a POSIX zone with day-of-year rules" {
+    var it: tcl.Interp = undefined;
+    try it.init(t.allocator);
+    defer it.deinit();
+    try it.allow(@backingInt(tcl.interp.Capability.clock));
+    try t.expectEqualStrings("{2030-01-07 19:00:00 -0500 EST} {2030-07-08 08:00:00 -0400 EDT}", try ev(&it, "list [clock format 1894060800 -timezone EST5EDT,J60,J300 -format {%Y-%m-%d %T %z %Z}] [clock format 1909742400 -timezone EST5EDT,J60,J300 -format {%Y-%m-%d %T %z %Z}]"));
+    try t.expectEqualStrings("2030-07-08 16:30:00 +0430 IRDT", try ev(&it, "clock format 1909742400 -timezone IRST-3:30IRDT,J79/24,J263/24 -format {%Y-%m-%d %T %z %Z}"));
+    try t.expectEqualStrings("-0400", try ev(&it, "clock format 1909742400 -timezone EST5EDT,59,299 -format %z"));
+}

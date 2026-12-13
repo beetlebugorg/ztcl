@@ -190,7 +190,9 @@ fn fromJdPlain(jd: i64, change: i64) i64 {
 
 // ---- Zones ----
 
-const Rule = struct { month: i64, week: i64, dow: i64, time: i64 };
+/// A POSIX rule: `Mm.w.d`, `Jn` (1 to 365, with no February 29), or
+/// `n` (0 to 365). For `J` and `n`, `month` holds the day.
+const Rule = struct { month: i64, week: i64, dow: i64, time: i64, kind: u8 = 'M' };
 
 pub const Zone = struct {
     name: []const u8 = "UTC",
@@ -212,6 +214,12 @@ const Dst = struct { name: []const u8, offset: i64, start: Rule, end: Rule };
 const Here = struct { offset: i64, name: []const u8, dst: bool, numeric: bool = false };
 
 fn ruleTime(r: Rule, year: i64, offset: i64) i64 {
+    if (r.kind != 'M') {
+        const jan1 = gregorianToJd(year, 1, 1);
+        const leap = isLeap(year, true);
+        const day = if (r.kind == 'J') jan1 + r.month - 1 + @intFromBool(leap and r.month >= 60) else jan1 + r.month;
+        return (day - epoch_jd) * 86400 + r.time - offset;
+    }
     // The day `dow` of week `week` of the month; week 5 is the last.
     const first = gregorianToJd(year, r.month, 1);
     const first_dow = @mod(first + 1, 7);
@@ -297,6 +305,20 @@ fn parseOffset(s: []const u8, i: *usize) ?i64 {
 }
 
 fn parseRule(s: []const u8, i: *usize) ?Rule {
+    if (i.* < s.len and (s[i.*] == 'J' or std.ascii.isDigit(s[i.*]))) {
+        const kind: u8 = if (s[i.*] == 'J') 'J' else 'n';
+        if (kind == 'J') i.* += 1;
+        var v: i64 = 0;
+        const from = i.*;
+        while (i.* < s.len and std.ascii.isDigit(s[i.*])) : (i.* += 1) v = v * 10 + (s[i.*] - '0');
+        if (i.* == from or (kind == 'J' and (v < 1 or v > 365)) or (kind == 'n' and v > 365)) return null;
+        var time: i64 = 7200;
+        if (i.* < s.len and s[i.*] == '/') {
+            i.* += 1;
+            time = parseOffset(s, i) orelse return null;
+        }
+        return .{ .month = v, .week = 0, .dow = 0, .time = time, .kind = kind };
+    }
     if (i.* >= s.len or s[i.*] != 'M') return null;
     i.* += 1;
     var nums: [3]i64 = undefined;
