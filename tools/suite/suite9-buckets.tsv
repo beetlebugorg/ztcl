@@ -2,3 +2,8 @@
 # it differs from the rules of suite-buckets.tsv. `./dev suite pages` reads
 # the rules of this file first, then the rules of suite-buckets.tsv. The
 # columns and the buckets are the same as in suite-buckets.tsv.
+skip	*	^(perf|bug_fa00fbbbab|bug_4ae42446ab|panicInEnterCmdStartData|notenoughmemoryexception|bugTakesTooLong|memoryAllocationPanic|bugOutOfMemoryPanic|TIP746|has32BitLengths|bug_3057639|TODO|notWine|hasMemUsage|enableUnixInit32|hasLinkInRoot|haveBash|specialfiles)$	tcl	the test file sets the constraint false or leaves it unset, so tclsh 9.1 skips it too
+skip	*	^(tcl::test|lstring|lgen|tcl9pkga\.soRequired|tcl9pkgua\.soRequired|teststaticlibrary_8\.x|haveTestApp|testobj|ucdproperties|testsocket_testflags|[A-Za-z]*Shimmer)$	internals	a C test command, test package, or data file of the Tcl test binary
+skip	*	^(haveWScript|haveWinget)$	platform	a Windows program
+skip	*	^(icu|haveUnicodeIsCmds|haveUnicodeToCmds)$	feature	the ICU bridge and the `unicode` command of Tcl 9.1
+skip	zipfs.test/*	^(zipfslib|zipfsenc|zipfsencbuf)$	design	ztcl keeps its script library in the binary, not in a zipfs archive
