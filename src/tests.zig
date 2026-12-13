@@ -3554,17 +3554,24 @@ test "on Windows glob ignores case and file normalize gives the case on the disk
     try it.init(std.testing.allocator);
     defer it.deinit();
     try it.allow(@backingInt(tcl.interp.Capability.channels) | @backingInt(tcl.interp.Capability.file));
-    try tcl.fsroot.setRoot(&it, ".");
+    // The root is a folder of this run alone. unit, unit-gc, and
+    // unit-nojit of ./dev check run at once, and the lander links
+    // .zig-cache to a cache outside the worktree, so a path under a root
+    // at "." can lead out of the root.
+    var tmp = std.testing.tmpDir(.{});
+    defer tmp.cleanup();
+    try tcl.fsroot.setRoot(&it, try std.fmt.allocPrint(it.alloc(), ".zig-cache/tmp/{s}", .{tmp.sub_path}));
     // With each path rule: the file system ignores case under both.
     for ([_]bool{ false, true }) |rules| {
         tcl.fsroot.setWindowsPaths(&it, rules);
+        try it.setVar("base", .{ .str = "ztcl-case" });
         const r = try it.str(try it.eval(try testkit.own(it.alloc(),
-            \\file mkdir .zig-cache/ztcl-case/MixedCase.Dir
-            \\close [open .zig-cache/ztcl-case/MixedCase.Dir/Qxyz.Txt w]
-            \\set d [file normalize .zig-cache/ztcl-case]
+            \\file mkdir $base/MixedCase.Dir
+            \\close [open $base/MixedCase.Dir/Qxyz.Txt w]
+            \\set d [file normalize $base]
             \\set r [list [glob -tails -directory $d/mixedcase.dir QX*] [glob -tails -directory $d/MIXEDCASE.DIR qx*]]
             \\foreach f {mixedcase.dir/QXYZ.TXT MIXEDCASE.DIR/qxyz.txt/x MixedCase.Dir/no/QXYZ.TXT} {lappend r [string range [file normalize $d/$f] [string length $d] end]}
-            \\file delete -force .zig-cache/ztcl-case
+            \\file delete -force $base
             \\set r
         )));
         try std.testing.expectEqualStrings("Qxyz.Txt Qxyz.Txt /MixedCase.Dir/Qxyz.Txt /MixedCase.Dir/Qxyz.Txt/x /MixedCase.Dir/no/QXYZ.TXT", r);
@@ -4773,14 +4780,20 @@ test "file link on Windows makes a junction, a hard link, and a symbolic link, a
     defer it.deinit();
     try it.allow(@backingInt(tcl.interp.Capability.channels) | @backingInt(tcl.interp.Capability.file));
     try tcl.fsroot.setHost(&it);
-    _ = try it.eval(try testkit.own(it.alloc(), "set d [file join [pwd] .zig-cache ztcl-link-test]; file delete -force $d; file mkdir $d/dir; set f [open $d/dir/in.txt w]; puts -nonewline $f in; close $f; set f [open $d/n.txt w]; puts -nonewline $f x; close $f; set top [pwd]; cd $d"));
-    defer testkit.removeOwn("ztcl-link-test");
+    // A folder of this run alone: unit, unit-gc, and unit-nojit of
+    // ./dev check run at once in the same folder.
+    var tmp = std.testing.tmpDir(.{});
+    defer tmp.cleanup();
+    try it.setVar("sub", .{ .str = &tmp.sub_path });
+    _ = try it.eval(try testkit.own(it.alloc(), "set d [file join [pwd] .zig-cache tmp $sub ztcl-link-test]; file delete -force $d; file mkdir $d/dir; set f [open $d/dir/in.txt w]; puts -nonewline $f in; close $f; set f [open $d/n.txt w]; puts -nonewline $f x; close $f; set top [pwd]; cd $d"));
     defer _ = it.eval("cd $top") catch {};
     // A folder gets a junction with the absolute path of the folder, also
-    // with -symbolic; a file gets a hard link.
+    // with -symbolic; a file gets a hard link. The junction has the real
+    // path: in the lander .zig-cache is a link, so only the end of the
+    // path is the same as $d/dir.
     try std.testing.expectEqualStrings("dir link 1 1 dir 1 n.txt 2 file x", try it.str(try it.eval(
         \\list [file link j dir] [file type j] [file isdirectory j] \
-        \\    [expr {[file readlink j] eq [file nativename $d/dir]}] \
+        \\    [expr {[lrange [file split [file readlink j]] end-2 end] eq [list $sub ztcl-link-test dir]}] \
         \\    [file link -symbolic j2 dir] [file exists j2/in.txt] \
         \\    [file link h n.txt] [file stat n.txt s; set s(nlink)] [file type h] \
         \\    [set f [open h]; set x [read $f]; close $f; set x]
