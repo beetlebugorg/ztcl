@@ -882,6 +882,10 @@ fn formatInto(it: *Interp, out: *std.ArrayList(u8), f: []const u8, c: *const Ctx
                 'x' => try formatInto(it, out, try it.str(msg(it, L, "LOCALE_DATE_FORMAT")), c, depth + 1),
                 'X' => try formatInto(it, out, try it.str(msg(it, L, "LOCALE_TIME_FORMAT")), c, depth + 1),
                 'E' => try out.appendSlice(a, try it.str(msg(it, L, if (d.year <= 0) "BCE" else "CE"))),
+                // Tcl 9.1: the Julian date with the part of the day, from
+                // midnight (calendar) or from noon (astronomical).
+                'J' => try julianDate(a, out, d.jd * 86400 + @mod(c.local, 86400)),
+                'j' => try julianDate(a, out, d.jd * 86400 + @mod(c.local, 86400) - 43200),
                 'C' => {
                     if (try eraOf(it, L, c.local)) |e| {
                         try out.appendSlice(a, e.name);
@@ -921,7 +925,14 @@ fn formatInto(it: *Interp, out: *std.ArrayList(u8), f: []const u8, c: *const Ctx
             'H' => try pad(a, out, hour, 2, '0'),
             'I' => try pad(a, out, h12, 2, '0'),
             'j' => try pad(a, out, d.yday, 3, '0'),
-            'J' => try pad(a, out, d.jd, 1, '0'),
+            // Tcl 9.1 gives seven places, with the sign in them.
+            'J' => if (it.tcl9()) {
+                if (d.jd < 0) {
+                    try out.append(a, '-');
+                    try pad(a, out, -d.jd, 6, '0');
+                } else try pad(a, out, d.jd, 7, '0');
+            } else try pad(a, out, d.jd, 1, '0'),
+            'Q' => try starDate(a, out, d, c.local),
             'k' => try pad(a, out, hour, 2, ' '),
             'l' => try pad(a, out, h12, 2, ' '),
             'm' => try pad(a, out, d.month, 2, '0'),
@@ -1045,6 +1056,41 @@ fn codeWord(it: *Interp, code: []const u8, word: []const u8) Error![]const u8 {
     const plain = word.len > 0 and std.mem.indexOfAny(u8, word, " \t\n{}[]$\"\\;") == null;
     if (plain) return std.fmt.allocPrint(it.alloc(), "{s} {s}", .{ code, word });
     return std.fmt.allocPrint(it.alloc(), "{s} {{{s}}}", .{ code, word });
+}
+
+/// A Julian date of `secs` seconds from the start of day 0, with up to
+/// eight places of the day and at least one: `2440588.0`.
+fn julianDate(a: std.mem.Allocator, out: *std.ArrayList(u8), secs: i64) !void {
+    if (secs < 0) try out.append(a, '-');
+    const m: u64 = @abs(secs);
+    const day = m / 86400;
+    // The part of the day in units of 1e-8, rounded.
+    const part = ((m % 86400) * 100_000_000 * 2 + 86400) / (2 * 86400);
+    try out.print(a, "{d}.", .{day});
+    var buf: [8]u8 = undefined;
+    _ = std.fmt.bufPrint(&buf, "{d:0>8}", .{part}) catch unreachable;
+    var n: usize = 8;
+    while (n > 1 and buf[n - 1] == '0') n -= 1;
+    try out.appendSlice(a, buf[0..n]);
+}
+
+/// `%Q`: the stardate of FormatStarDate of clock.tcl: the years from
+/// 1946, the thousandths of the year, and the tenths of the day.
+fn starDate(a: std.mem.Allocator, out: *std.ArrayList(u8), d: Date, local: i64) !void {
+    const days: i64 = if (isLeap(d.year, true)) 366 else 365;
+    const frac = @divTrunc(1000 * (d.yday - 1), days);
+    try out.print(a, "Stardate {d:0>2}{d:0>3}.{d}", .{ @as(u64, @intCast(@max(d.year - 1946, 0))), @as(u64, @intCast(frac)), @as(u64, @intCast(@divFloor(@mod(local, 86400), 8640))) });
+}
+
+/// The seconds of a stardate, as ParseStarDate of clock.tcl gives them.
+fn starSeconds(year: i64, frac_year: i64, frac_day: i64, day_div: i64) i64 {
+    const y = year + 1946;
+    const days: i64 = if (isLeap(y, true)) 366 else 365;
+    // The day of the year rounds to the nearest day, from 0.
+    const f = frac_year * days;
+    const doy = @divTrunc(f, 1000) + @intFromBool(@mod(f, 1000) >= 500);
+    const jd = toJd(y, 1, 1, 2299161) + doy;
+    return 86400 * jd - 210866803200 + @divTrunc(86400 * frac_day, day_div);
 }
 
 fn ctxAt(it: *Interp, secs: i64, z: *const Zone, locale: []const u8) Ctx {
@@ -1411,6 +1457,28 @@ const Scan = struct {
                     f.secs = @intCast(big);
                 },
                 'S' => f.second = n orelse (p.num(2) orelse return false),
+                'Q' => {
+                    // ParseStarDate: "Stardate", then the years and three
+                    // digits of the year, a dot, and the fraction of the day.
+                    const star = "Stardate";
+                    if (p.i + star.len > p.s.len or !std.ascii.eqlIgnoreCase(p.s[p.i .. p.i + star.len], star)) return false;
+                    p.i += star.len;
+                    while (p.i < p.s.len and std.ascii.isWhitespace(p.s[p.i])) p.i += 1;
+                    const st = p.i;
+                    while (p.i < p.s.len and std.ascii.isDigit(p.s[p.i])) p.i += 1;
+                    if (p.i - st < 4 or p.i + 2 > p.s.len or p.s[p.i] != '.' or !std.ascii.isDigit(p.s[p.i + 1])) return false;
+                    const digits = p.s[st..p.i];
+                    const yr = std.fmt.parseInt(i64, digits[0 .. digits.len - 3], 10) catch return false;
+                    const fy = std.fmt.parseInt(i64, digits[digits.len - 3 ..], 10) catch return false;
+                    p.i += 1;
+                    var fd: i64 = 0;
+                    var div: i64 = 1;
+                    while (p.i < p.s.len and std.ascii.isDigit(p.s[p.i]) and div < 1_000_000_000) : (p.i += 1) {
+                        fd = fd * 10 + (p.s[p.i] - '0');
+                        div *= 10;
+                    }
+                    f.secs = starSeconds(yr, fy, fd, div);
+                },
                 'u', 'w' => {
                     const v = n orelse (p.num(1) orelse return false);
                     if (v > 7) return p.it.failCode("CLOCK badDayOfWeek", "day of week is greater than 7", .{});
