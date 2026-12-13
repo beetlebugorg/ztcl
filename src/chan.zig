@@ -901,7 +901,9 @@ fn writeBytes(it: *Interp, c: *Channel, text: []const u8) Error!void {
     // Tcl 9 writes a character above U+00FF to a channel with
     // -translation binary as an
     // error of the profile strict (tclIO.c: WriteChars, TIP 656).
-    const strict9 = c.binary and c.enc_name.len == 0 and it.tcl9() and (c.profile orelse enc.defaultProfile(it)) == .strict;
+    // A file in iso8859-1 by the system encoding keeps the question mark
+    // unless the script set -profile strict.
+    const strict9 = c.binary and (c.enc_name.len == 0 or c.profile != null) and it.tcl9() and (c.profile orelse enc.defaultProfile(it)) == .strict;
     while (i < text.len) : (i += 1) {
         var ch = text[i];
         if (strict9 and ch >= 0xC4) {

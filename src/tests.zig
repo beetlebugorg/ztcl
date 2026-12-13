@@ -6201,3 +6201,20 @@ test "Tcl 9 refuses a character above U+00FF on a binary channel" {
         \\set l
     )));
 }
+
+test "Tcl 9 refuses a wide character in iso8859-1 with -profile strict" {
+    var it: tcl.Interp = undefined;
+    try it.init(std.testing.allocator);
+    defer it.deinit();
+    try it.setTclVersion(.v9_1);
+    try it.allow(@backingInt(tcl.interp.Capability.channels));
+    try std.testing.expectEqualStrings("1 0", try it.str(try it.eval(
+        \\lassign [chan pipe] r w
+        \\fconfigure $w -encoding iso8859-1
+        \\set a [catch {puts -nonewline $w \u2022}]
+        \\fconfigure $w -profile strict
+        \\set l [list [catch {puts -nonewline $w \u2022}] $a]
+        \\close $w; close $r
+        \\set l
+    )));
+}
