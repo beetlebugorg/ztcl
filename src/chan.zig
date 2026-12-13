@@ -898,8 +898,21 @@ fn writeRaw(it: *Interp, c: *Channel, data: []const u8, newline: bool) Error!voi
 fn writeBytes(it: *Interp, c: *Channel, text: []const u8) Error!void {
     const a = it.alloc();
     var i: usize = 0;
+    // Tcl 9 writes a character above U+00FF to a binary channel as an
+    // error of the profile strict (tclIO.c: WriteChars, TIP 656).
+    const strict9 = c.binary and it.tcl9() and (c.profile orelse enc.defaultProfile(it)) == .strict;
     while (i < text.len) : (i += 1) {
         var ch = text[i];
+        if (strict9 and ch >= 0xC4) {
+            const n = std.unicode.utf8ByteSequenceLength(ch) catch 1;
+            if (n >= 2 and i + n <= text.len) {
+                const cp = std.unicode.utf8Decode(text[i .. i + n]) catch 0;
+                if (cp > 0xff) {
+                    const msg = "invalid or incomplete multibyte or wide character";
+                    return it.failCode("POSIX EILSEQ {" ++ msg ++ "}", "error writing \"{s}\": " ++ msg, .{c.name});
+                }
+            }
+        }
         if (c.binary and ch >= 0xC0) {
             // The low byte of the character, as in Tcl.
             const n = std.unicode.utf8ByteSequenceLength(ch) catch 1;
@@ -2314,7 +2327,8 @@ fn copyData(it: *Interp, from: *Channel, to: *Channel, limit: ?usize, total: *us
         if (from.enc) |e| {
             const r = try decodeTable(it, from, e, chunk, from.hit_eof, std.math.maxInt(usize));
             // A binary output takes the UTF-8 bytes of the text as they are.
-            if (try rawOut(it, to)) try writeRaw(it, to, r.text, false) else try writeText(it, to, r.text);
+            // Tcl 9 checks the text against the profile of a binary output.
+            if (!it.tcl9() and try rawOut(it, to)) try writeRaw(it, to, r.text, false) else try writeText(it, to, r.text);
             from.rpos += r.used;
             total.* += r.used;
             // The first bytes of a character wait for the rest.

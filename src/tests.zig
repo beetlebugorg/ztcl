@@ -6186,3 +6186,18 @@ test "Tcl 9 writes no end character at the close of a channel" {
         \\set n
     )));
 }
+
+test "Tcl 9 refuses a character above U+00FF on a binary channel" {
+    var it: tcl.Interp = undefined;
+    try it.init(std.testing.allocator);
+    defer it.deinit();
+    try it.setTclVersion(.v9_1);
+    try it.allow(@backingInt(tcl.interp.Capability.channels));
+    try std.testing.expectEqualStrings("1 0", try it.str(try it.eval(
+        \\lassign [chan pipe] r w
+        \\fconfigure $w -translation binary
+        \\set l [list [catch {puts -nonewline $w \u0410}] [catch {puts -nonewline $w \xe9}]]
+        \\close $w; close $r
+        \\set l
+    )));
+}
