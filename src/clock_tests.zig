@@ -68,3 +68,16 @@ test "timerate -calibrate keeps the overhead for the next timerate" {
     // One slow run does not end the measure before MAXCOUNT.
     try t.expectEqualStrings("6", try ev(&it, "set n 0; lindex [timerate -overhead 0 {if {[incr n] == 2} {clock microseconds; clock microseconds; clock microseconds}} 1000 6] 2"));
 }
+
+test "clock of Tcl 9.1: now, bad seconds, an option twice, and an unsafe zone" {
+    var it: tcl.Interp = undefined;
+    try it.init(t.allocator);
+    defer it.deinit();
+    try it.allow(@backingInt(tcl.interp.Capability.clock));
+    try it.setTclVersion(.v9_1);
+    try t.expectEqualStrings("{bad seconds \"foo\": must be now or integer} {CLOCK badOption foo}", try ev(&it, "catch {clock format foo} m o; list $m [dict get $o -errorcode]"));
+    try t.expectEqualStrings("{bad option \"-gmt\": doubly present} {CLOCK badOption -gmt}", try ev(&it, "catch {clock format 0 -gmt 1 -gmt 0} m o; list $m [dict get $o -errorcode]"));
+    try t.expectEqualStrings("{time zone \":../X\" not valid} {CLOCK badTimeZone :../X}", try ev(&it, "catch {clock format 0 -timezone ../X} m o; list $m [dict get $o -errorcode]"));
+    // A POSIX rule with colons stays a zone.
+    try t.expectEqualStrings("2004-04-05 01:59:59 -0400", try ev(&it, "clock format 1081144799 -format {%Y-%m-%d %H:%M:%S %z} -timezone EST05:00EDT04:00,M4.1.0/02:00,M10.5.0/02:00"));
+}

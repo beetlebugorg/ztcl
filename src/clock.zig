@@ -465,6 +465,13 @@ const system_key = "\x00system";
 fn zoneOf(it: *Interp, spec: []const u8) Error!*const Zone {
     if (spec.len == 0) return localZone(it);
     if (eql(spec, ":localtime")) return numericZone(it, try cZone(it));
+    // Tcl 9.1 (clock.tcl, LoadZoneinfoFile): a name that is a path out of
+    // the zone folder is not valid: `..`, a root, a drive, or a volume.
+    if (it.tcl9()) {
+        const name = if (spec[0] == ':') spec[1..] else spec;
+        const unsafe = std.mem.indexOf(u8, name, "..") != null or (name.len > 0 and (name[0] == '/' or name[0] == '\\')) or std.mem.startsWith(u8, name, "zipfs:") or (name.len > 1 and name[1] == ':' and std.ascii.isAlphabetic(name[0]));
+        if (unsafe) return it.failCode(try std.fmt.allocPrint(it.alloc(), "CLOCK badTimeZone :{s}", .{name}), "time zone \":{s}\" not valid", .{name});
+    }
     return try findZone(it, spec) orelse it.failCode(try std.fmt.allocPrint(it.alloc(), "CLOCK badTimeZone {s}", .{spec}), "time zone \"{s}\" not found", .{spec});
 }
 
@@ -965,6 +972,13 @@ fn seconds(it: *Interp, v: Value) Error!i64 {
     // large, as Tcl_GetWideIntFromObj gives it.
     if (value.parseIntStrict(t)) |n| return n;
     if (@import("bigint.zig").isIntegerText(t)) return it.failCode("ARITH IOVERFLOW {integer value too large to represent}", "integer value too large to represent", .{});
+    // Tcl 9.1 (clock.n): `now` is the current time, and another word is
+    // an error of the option.
+    if (it.tcl9()) {
+        if (eql(t, "now")) return @divFloor(try nowMicros(it), 1_000_000);
+        if (v.asInt()) |n| return n;
+        return it.failCode(try codeWord(it, "CLOCK badOption", t), "bad seconds \"{s}\": must be now or integer", .{t});
+    }
     return v.asInt() orelse it.failCode("TCL VALUE INTEGER", "expected integer but got {s}", .{try it.gotText(v)});
 }
 
@@ -976,9 +990,19 @@ fn parseOpts(it: *Interp, args: []const Value, usage: []const u8, allow_format: 
     var zone_given = false;
     if (args.len % 2 != 0) return it.failCode("CLOCK wrongNumArgs", "wrong # args: should be \"{s}\"", .{usage});
     var i: usize = 0;
+    // Tcl 9.1 refuses an option given twice.
+    var seen: [7]bool = @splat(false);
     while (i < args.len) : (i += 2) {
         const w = try it.str(args[i]);
         const v = args[i + 1];
+        if (it.tcl9() and w.len > 1) {
+            const names = [_][]const u8{ "-format", "-gmt", "-locale", "-timezone", "-base", "-validate", "" };
+            for (names[0..6], 0..) |n, k| if (std.mem.startsWith(u8, n, w)) {
+                if (seen[k]) return it.failCode(try codeWord(it, "CLOCK badOption", w), "bad option \"{s}\": doubly present", .{w});
+                seen[k] = true;
+                break;
+            };
+        }
         if (allow_format and w.len > 1 and std.mem.startsWith(u8, "-format", w)) {
             o.format = try it.str(v);
         } else if (w.len > 1 and std.mem.startsWith(u8, "-gmt", w)) {
@@ -1001,7 +1025,7 @@ fn parseOpts(it: *Interp, args: []const Value, usage: []const u8, allow_format: 
         } else {
             if (it.tcl9()) {
                 const list: []const u8 = if (allow_base) "-base, -format, -gmt, -locale, -timezone, or -validate" else if (allow_format) "-format, -gmt, -locale, or -timezone" else "-gmt, -locale, or -timezone";
-                return it.failCode("CLOCK badOption", "bad option \"{s}\": must be {s}", .{ w, list });
+                return it.failCode(try codeWord(it, "CLOCK badOption", w), "bad option \"{s}\": must be {s}", .{ w, list });
             }
             const code = try codeWord(it, "CLOCK badOption", w);
             // The words of clock.tcl of Tcl 8.6, which differ by
@@ -1031,7 +1055,7 @@ fn ctxAt(it: *Interp, secs: i64, z: *const Zone, locale: []const u8) Ctx {
 }
 
 fn subFormat(it: *Interp, args: []const Value) Error!Value {
-    const usage = "clock format clockval ?-format string? ?-gmt boolean? ?-locale LOCALE? ?-timezone ZONE?";
+    const usage = if (it.tcl9()) "clock format clockval|now ?-format string? ?-gmt boolean? ?-locale LOCALE? ?-timezone ZONE?" else "clock format clockval ?-format string? ?-gmt boolean? ?-locale LOCALE? ?-timezone ZONE?";
     if (args.len < 1) return it.failCode("CLOCK wrongNumArgs", "wrong # args: should be \"{s}\"", .{usage});
     const secs = try seconds(it, args[0]);
     const o = try parseOpts(it, args[1..], usage, true, false);
