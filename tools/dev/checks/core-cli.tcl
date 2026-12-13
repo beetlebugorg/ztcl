@@ -144,6 +144,10 @@ check project core {
     set exe [expr {[file exists $p/build/hello.exe] ? "build/hello.exe" : "build/hello"}]
     want "the program of ztcl build" [dict get [prog -dir $p ./$exe] out] "hello, world"
     metric program-size [expr {[file size $p/$exe] / 1024}] KiB
+    # info nameofexecutable gives the path of the built program (#2386).
+    dev::write $p/main.tcl {puts [file tail [info nameofexecutable]]}
+    prog -dir $p $z build
+    want "info nameofexecutable in the program of ztcl build" [dict get [prog -dir $p ./$exe] out] [file tail $exe]
     prog -dir $d $z init --library lib1
     want "ztcl build of a library" [dict get [prog -dir $d/lib1 $z build] code] 2
     file mkdir $d/empty
