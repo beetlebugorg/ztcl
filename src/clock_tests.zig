@@ -169,3 +169,16 @@ test "clock scan of Tcl 9.1: a zone with an offset right after it" {
     try it.setTclVersion(.v8_6);
     try t.expectEqualStrings("1", try ev(&it, "catch {clock scan GMT+1000 -base 100000000 -gmt 1}"));
 }
+
+test "clock scan of Tcl 9.1: the free form of 12 and 14 digits, the century, and an empty format" {
+    var it: tcl.Interp = undefined;
+    try it.init(t.allocator);
+    defer it.deinit();
+    try it.allow(@backingInt(tcl.interp.Capability.clock));
+    try it.setTclVersion(.v9_1);
+    try t.expectEqualStrings("1992-10-23 23:59:59", try ev(&it, "clock format [clock scan 19921023235959 -gmt 1 -base 0] -format {%Y-%m-%d %T} -gmt 1"));
+    try t.expectEqualStrings("1992-10-23 23:59:00", try ev(&it, "clock format [clock scan 199210232359 -gmt 1 -base 0] -format {%Y-%m-%d %T} -gmt 1"));
+    try t.expectEqualStrings("1938", try ev(&it, "clock format [clock scan 1/1/38 -gmt 1 -base 0] -format %Y -gmt 1"));
+    try t.expectEqualStrings("1234483200", try ev(&it, "clock scan {} -format {} -gmt 1 -base 1234567890"));
+    try t.expectEqualStrings("1", try ev(&it, "catch {clock scan {GMT +1000} -gmt 1 -base 0}"));
+}

@@ -247,6 +247,7 @@ command clock {
         example {clock scan "1970-02-30" -format %Y-%m-%d -gmt 1} 5184000 -tcl 8.6 -note {Day 30 of February rolls over to March 2.}
         error {clock scan "1970-02-30" -format %Y-%m-%d -gmt 1} {unable to convert input string: invalid day} {CLOCK invInpStr day} -tcl 9.1
         example {clock scan GMT+1000 -base 100000000 -gmt 1} 99964000 -tcl 9.1 -note {A zone with an offset right after it.}
+        example {clock scan 199210232359 -gmt 1 -base 0} 719884740 -tcl 9.1 -note {12 digits are YYYYMMDDhhmm.}
         error {clock scan "bogus words" -gmt 1} {unable to convert date-time string "bogus words": syntax error (characters 0-4)} {TCL VALUE DATE PARSE} -tcl 9.1
         error {clock scan "bogus words" -gmt 1} {unable to convert date-time string "bogus words": syntax error (characters 0-4)} NONE -tcl 8.6 -note {The numbers are the columns of the first word that the grammar does not accept.}
         error {clock scan abc -format %Y -gmt 1} {input string does not match supplied format} {CLOCK badInputString}
