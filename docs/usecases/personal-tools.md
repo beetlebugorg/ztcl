@@ -40,7 +40,7 @@ The script checks that `[pwd]` is `/` before it moves a file. So with no `--root
 The CSV report parses quotes, commas and newlines in fields, and doubled quotes. It keeps each sum in cents as an integer, so the sums are exact. `ztcl::json` writes the report:
 
 ```sh
-ztcl --root ~/finance --allow file,channels csvlib.tcl csv-report.tcl
+ztcl --root ~/finance --allow file,channels --scripts csvlib.tcl csv-report.tcl
 ```
 
 ```text
@@ -64,7 +64,7 @@ The scripts of one command line share one interpreter, so `csvlib.tcl` loads fir
 cd examples/usecases/personal-tools
 ztcl --root ~/Downloads --allow file sort-inbox.tcl          # sort one time
 ztcl --root ~/Downloads --allow file,event sort-inbox.tcl    # sort, then watch
-ztcl --root sample --allow file,channels csvlib.tcl csv-report.tcl
+ztcl --root sample --allow file,channels --scripts csvlib.tcl csv-report.tcl
 ztk csv-window.tcl
 ```
 

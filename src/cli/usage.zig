@@ -14,7 +14,7 @@ const std = @import("std");
 const limitflags = @import("../limitflags.zig");
 
 pub const main =
-    \\usage: ztcl ?flags? script.tcl ?arg ...?             each word after the script goes to its argv
+    \\usage: ztcl ?flags? script.tcl ?arg ...?             the words after the script are its argv
     \\       ztcl ?flags? --scripts a.tcl ?flags? b.tcl ... more scripts in one interpreter, with an empty argv
     \\       ztcl --tclsh [flags] script.tcl [arguments]   the words after the script are its arguments
     \\       ztcl version                                  the version (also --version)

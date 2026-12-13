@@ -3,7 +3,7 @@
 #! csv-report: sums a CSV of money by category and by month. It prints a
 #! table, and it writes the report as JSON.
 #!
-#!   ztcl --root DIR --allow file,channels csvlib.tcl csv-report.tcl
+#!   ztcl --root DIR --allow file,channels --scripts csvlib.tcl csv-report.tcl
 #!       each DIR/*.csv: prints the table, and writes DIR/NAME.report.json
 #!   ztcl --root DIR --allow file,channels --tclsh csv-report.tcl FILE.csv ?-json OUT.json?
 #!       one file; with --tclsh the scripts must be below DIR
