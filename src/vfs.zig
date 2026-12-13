@@ -54,6 +54,10 @@ pub const Mount = struct {
 
 pub const State = struct {
     mounts: std.ArrayList(Mount) = .empty,
+    /// The current folder after `cd` to a path of the table, as
+    /// `//zipfs:/a/b`, or null when it is a folder of the jail or the
+    /// host. A relative path is then a path of the table.
+    cwd: ?[]const u8 = null,
 };
 
 pub const Kind = enum { none, file, dir };
@@ -73,6 +77,26 @@ pub fn isOurs(path: []const u8) bool {
     return std.mem.startsWith(u8, path, "//zipfs:");
 }
 
+/// True when `path` does not depend on the current folder.
+fn absolute(path: []const u8) bool {
+    if (path.len == 0) return false;
+    if (path[0] == '/' or path[0] == '~' or path[0] == '\\') return true;
+    return path.len >= 2 and path[1] == ':' and std.ascii.isAlphabetic(path[0]);
+}
+
+/// `path` in the current folder: a relative path after `cd` to a path
+/// of the table is that folder and the path. Other paths stay.
+pub fn resolve(it: *Interp, path: []const u8) Error![]const u8 {
+    const c = it.vfs.cwd orelse return path;
+    if (absolute(path)) return path;
+    return std.mem.concat(it.alloc(), u8, &.{ c, "/", path });
+}
+
+/// True when `path` in the current folder is a path of the table.
+pub fn isOursHere(it: *Interp, path: []const u8) bool {
+    return isOurs(path) or (it.vfs.cwd != null and !absolute(path));
+}
+
 /// The parts of a path below the root, with `.` and `..` resolved.
 fn parts(it: *Interp, path: []const u8) Error![]const []const u8 {
     var out: std.ArrayList([]const u8) = .empty;
@@ -89,7 +113,8 @@ fn parts(it: *Interp, path: []const u8) Error![]const []const u8 {
 }
 
 /// The hit of `path`, or null for a path outside the table.
-pub fn find(it: *Interp, path: []const u8) Error!?Hit {
+pub fn find(it: *Interp, given: []const u8) Error!?Hit {
+    const path = try resolve(it, given);
     if (!isOurs(path)) return null;
     const ps = try parts(it, path);
     const joined = try std.mem.join(it.alloc(), "/", ps);
@@ -211,7 +236,10 @@ fn addUnique(a: std.mem.Allocator, out: *std.ArrayList([]const u8), name: []cons
 
 /// `glob` on a pattern of the table. Each part of the pattern matches
 /// one part of a path, with the rules of `string match`.
-pub fn glob(it: *Interp, pattern: []const u8, results: *std.ArrayList([]const u8)) Error!void {
+pub fn glob(it: *Interp, given: []const u8, results: *std.ArrayList([]const u8)) Error!void {
+    const pattern = try resolve(it, given);
+    // A relative pattern gives the names relative to the current folder.
+    const strip: usize = if (pattern.ptr != given.ptr) (try find(it, it.vfs.cwd.?)).?.full.len else 0;
     const ps = try parts(it, pattern);
     var level: std.ArrayList([]const u8) = .empty;
     try level.append(it.alloc(), "");
@@ -231,7 +259,11 @@ pub fn glob(it: *Interp, pattern: []const u8, results: *std.ArrayList([]const u8
         level = next;
     }
     std.mem.sort([]const u8, level.items, {}, lessThan);
-    for (level.items) |p| try results.append(it.alloc(), try std.mem.concat(it.alloc(), u8, &.{ root, p }));
+    for (level.items) |p| {
+        const full = try std.mem.concat(it.alloc(), u8, &.{ root, p });
+        const skip = if (strip == 0) 0 else if (std.mem.endsWith(u8, it.vfs.cwd.?, "/") or strip == root.len) strip else strip + 1;
+        try results.append(it.alloc(), full[@min(skip, full.len)..]);
+    }
 }
 
 fn lessThan(_: void, x: []const u8, y: []const u8) bool {
@@ -355,8 +387,10 @@ fn cmdZipfs(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
         } else if (argv.len == 3) pat = try it.str(argv[2]);
         var out: std.ArrayList(Value) = .empty;
         for (it.vfs.mounts.items) |m| {
-            for (m.z.entries) |e| {
-                const full = try std.mem.concat(a, u8, &.{ root, m.point, if (m.point.len > 0) "/" else "", e.name });
+            // tclZipfs.c lists the mount point as an entry of its archive.
+            for (0..m.z.entries.len + 1) |i| {
+                const name = if (i == 0) "" else m.z.entries[i - 1].name;
+                const full = if (i == 0) try std.mem.concat(a, u8, &.{ root, m.point }) else try std.mem.concat(a, u8, &.{ root, m.point, if (m.point.len > 0) "/" else "", name });
                 if (re) |x| {
                     var mt = try regex.Matcher.init(it, x, full);
                     if (!try mt.search(0)) continue;
@@ -395,16 +429,14 @@ fn zipfs9(it: *Interp, argv: []const Value, sub: []const u8) Error!?Value {
     }
     if (eql(u8, sub, "find")) {
         if (argv.len != 3) return it.wrongArgs("zipfs find directoryName");
-        const dir = try it.str(argv[2]);
-        var out: std.ArrayList(Value) = .empty;
-        for (it.vfs.mounts.items) |m| {
-            for (m.z.entries) |e| {
-                const full = try std.mem.concat(a, u8, &.{ root, m.point, if (m.point.len > 0) "/" else "", e.name });
-                if (std.mem.startsWith(u8, full, dir) and (full.len == dir.len or full[dir.len] == '/' or std.mem.endsWith(u8, dir, "/")))
-                    try out.append(a, .{ .str = full });
-            }
-        }
-        return try value.wrapList(a, out.items);
+        // tclZipfs.c, zipfs.tcl: a walk of `glob` from the folder, with
+        // the hidden names, on a path of the table or of the host. A
+        // mount point and each folder above it are folders of the walk.
+        const walk_find = "{dir} {set r {}; foreach f [glob -nocomplain -directory $dir * .*] {" ++
+            "if {[file tail $f] in {. ..}} continue; lappend r $f; " ++
+            "if {[file isdirectory $f]} {lappend r {*}[apply [lindex [info level 0] 1] $f]}}; return $r}";
+        const words = [_]Value{ .{ .str = "::apply" }, .{ .str = walk_find }, argv[2] };
+        return try it.evalWords(&words);
     }
     if (eql(u8, sub, "mountdata")) {
         if (argv.len != 4) return it.wrongArgs("zipfs mountdata data mountpoint");
