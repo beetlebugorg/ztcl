@@ -11,6 +11,15 @@
 proc dev::check::missing {need ctx} {
     switch -- $need {
         linux {if {$::tcl_platform(os) ne "Linux"} {return "needs Linux"}}
+        aot-region {
+            # The targets of has_form in src/jit/aotregion.zig.
+            set os $::tcl_platform(os)
+            set cpu $::tcl_platform(machine)
+            set arm [expr {$cpu in {arm64 aarch64}}]
+            if {!(($os eq "Darwin" && $arm) || ($os eq "Linux" && ($arm || $cpu in {x86_64 amd64})))} {
+                return "no AOT code region for $os on $cpu: src/jit/aotregion.zig"
+            }
+        }
         chrome {if {[dict get $ctx chrome] eq ""} {return "no Chrome: give -chrome PATH or set CHROME"}}
         perf {
             # jit-perf counts the user instructions with perf of Linux.

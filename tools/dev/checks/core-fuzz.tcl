@@ -47,7 +47,7 @@ check tls-x509 tls {
 
 # The TLS client talks to OpenSSL.
 check tls-interop tls -needs openssl {
-    sh -cases [shellQuote [runner]] --allow file,channels,exec,env --tclsh tools/test/tls-interop.tcl --quick client
+    sh -cases [shellQuote [runner]] --allow file,channels,exec,env,event --tclsh tools/test/tls-interop.tcl --quick client
 }
 
 # The writers of a boot image: the partition table, the FAT partition,

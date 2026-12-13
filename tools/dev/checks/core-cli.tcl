@@ -270,7 +270,8 @@ check cli-table core {
 # A script gives the same output and exit code under ztcl run and as a
 # program of ztcl build (ztcl#2392): argv0, argv with -- and a word with
 # a space, argc, info script, a proc of a file of the project, info
-# nameofexecutable (not empty), and the exit code.
+# nameofexecutable (not empty), and the exit code. argv0 has no
+# extension: on Windows the program is q.exe.
 check build-same core {
     set z [file normalize [runner]]
     set d [tmp build-same]
@@ -278,7 +279,7 @@ check build-same core {
     set p $d/q
     dev::write $p/main.tcl {
 source [file join [file dirname [info script]] lib q.tcl]
-puts "argv0 [file tail $argv0]"
+puts "argv0 [file rootname [file tail $argv0]]"
 puts "argv [list $argv] argc $argc"
 puts "script [file tail [info script]]"
 puts "exe [expr {[info nameofexecutable] ne {}}]"
