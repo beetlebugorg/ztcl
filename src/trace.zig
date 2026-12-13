@@ -200,10 +200,20 @@ fn oldLetter(op: u8) []const u8 {
 fn runHook(it: *Interp, cmd: Value, words: []const []const u8) Error!?[]const u8 {
     const a = it.alloc();
     var text: std.ArrayList(u8) = .empty;
-    try text.appendSlice(a, try it.str(cmd));
-    for (words) |w| {
-        try text.append(a, ' ');
-        try value.appendElement(a, &text, w, true);
+    var held: ?Value = null;
+    if (it.holdsCommandValue(cmd)) {
+        // A command value runs with the trace words as more words of a
+        // list, so its text is never parsed (#2400).
+        var items: std.ArrayList(Value) = .empty;
+        if (cmd == .list) try items.appendSlice(a, cmd.list.items()) else try items.append(a, cmd);
+        for (words) |w| try items.append(a, .{ .str = w });
+        held = try value.newList(a, items.items);
+    } else {
+        try text.appendSlice(a, try it.str(cmd));
+        for (words) |w| {
+            try text.append(a, ' ');
+            try value.appendElement(a, &text, w, true);
+        }
     }
     const saved = it.result;
     const saved_code = it.error_code;
@@ -221,7 +231,7 @@ fn runHook(it: *Interp, cmd: Value, words: []const []const u8) Error!?[]const u8
         it.logged_len = saved_logged;
         it.log_cmd = saved_cmd;
     }
-    const script = try it.compile(text.items);
+    const script = if (held) |h| try it.listScript(h) else try it.compile(text.items);
     _ = it.evalScript(script) catch |e| switch (e) {
         error.OutOfMemory => return e,
         error.TclError => {
