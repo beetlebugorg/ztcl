@@ -116,6 +116,10 @@ proc dev::suite::prepare {cfg file} {
             if {[file exists [file join $tests $f]]} {file copy [file join $tests $f] $root}
         }
     }
+    # The zip files of zipfs.test, in the folder zipfiles next to it.
+    if {$file eq "zipfs.test" && [file isdirectory [file join $tests zipfiles]]} {
+        file copy [file join $tests zipfiles] $root
+    }
     # The encoding files of Tcl, for a file that uses an encoding.
     set enc [file join $tests .. library encoding]
     if {[file isdirectory $enc] &&
