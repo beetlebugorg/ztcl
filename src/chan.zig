@@ -792,7 +792,13 @@ fn checkUtf8(it: *Interp, c: *const Channel, text: []u8, p: enc.Profile, last: b
         }
         if (p == .strict) {
             const msg = "invalid or incomplete multibyte or wide character";
-            return it.failCode("POSIX EILSEQ {" ++ msg ++ "}", "error reading \"{s}\": " ++ msg, .{c.name});
+            const before: []const u8 = if (out) |o| try std.mem.concat(it.alloc(), u8, &.{ o.items, text[copied..i] }) else text[0..i];
+            const e = it.failCode("POSIX EILSEQ {" ++ msg ++ "}", "error reading \"{s}\": " ++ msg, .{c.name});
+            if (it.tcl9() and it.result == .str) {
+                it.err_data = .{ .str = before };
+                it.err_data_msg = it.result.str.ptr;
+            }
+            return e;
         }
         const a = it.alloc();
         if (out == null) out = .empty;

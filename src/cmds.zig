@@ -1223,6 +1223,8 @@ pub const Caught = struct {
     error_line: u32 = 0,
     /// The options of the exception that this one replaced in `try`.
     during: ?Value = null,
+    /// The text that a read decoded before its encoding error (-data).
+    data: ?Value = null,
 
     /// The options dict: the third argument of `catch`.
     pub fn options(c: Caught, it: *Interp) Error!Value {
@@ -1236,7 +1238,7 @@ pub const Caught = struct {
             try o.appendSlice(a, &.{ .{ .str = "-code" }, .{ .int = 0 }, .{ .str = "-level" }, .{ .int = 0 } });
             return value.newList(a, o.items);
         }
-        var o: [14]Value = undefined;
+        var o: [16]Value = undefined;
         o[0] = .{ .str = "-code" };
         o[1] = .{ .int = if (c.code == 2) @as(i32, @bitCast(@backingInt(c.ret_code))) else c.code };
         o[2] = .{ .str = "-level" };
@@ -1250,12 +1252,18 @@ pub const Caught = struct {
         o[9] = c.error_info;
         o[10] = .{ .str = "-errorline" };
         o[11] = .{ .int = c.error_line };
+        var n: usize = 12;
         if (c.during) |d| {
             o[12] = .{ .str = "-during" };
             o[13] = d;
-            return value.newList(it.alloc(), &o);
+            n = 14;
         }
-        return value.newList(it.alloc(), o[0..12]);
+        if (c.data) |d| {
+            o[n] = .{ .str = "-data" };
+            o[n + 1] = d;
+            n += 2;
+        }
+        return value.newList(it.alloc(), o[0..n]);
     }
 
     /// The options dict of a caught `return` with options: its options
@@ -1388,6 +1396,10 @@ fn runCaughtBody(it: *Interp, script: Error!*interp.Script, argv: []const Value,
         // A script cannot catch the end of its compute limit or of its memory.
         if (it.uncatchable() or coro.unwinding(it)) return error.TclError;
         c.error_line = it.proc_line;
+        if (it.err_data) |d| if (it.result == .str and it.result.str.ptr == it.err_data_msg) {
+            c.data = d;
+        };
+        it.err_data = null;
         // A catch in the frame of an `uplevel` ends the stack with the
         // count of levels up, as in Tcl.
         if (it.up_from) |from| if (it.in_error and !it.stack_given and from.level > it.frame.level) {

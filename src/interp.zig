@@ -1022,6 +1022,12 @@ pub const Interp = struct {
     /// more, as pairs in their order: `catch` puts them in its options
     /// dict before `-code` and `-level`.
     ret_opts: []const Value = &.{},
+    /// The text that a read decoded before an encoding error of the
+    /// profile strict: the option -data of the error in Tcl 9 (TIP 653).
+    /// It goes with the message `err_data_msg`, so a later error has no
+    /// such option.
+    err_data: ?Value = null,
+    err_data_msg: [*]const u8 = "",
     /// The other options of a `return` that ended with the code ok:
     /// `-level 0`, or the end of a proc. A `catch` that ends with ok
     /// shows them, as in Tcl.
