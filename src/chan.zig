@@ -2177,7 +2177,8 @@ fn cmdConfigure(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
                 }
             }
             c.eof_in = ch[0];
-            c.eof_out = ch[1];
+            // Tcl 9 writes no end character at the close (TIP 646).
+            c.eof_out = if (it.tcl9()) 0 else ch[1];
             cutAtEof(c, c.rpos);
         } else if (try xform_mod.zlibSet(it, c, o, v)) {
             // An option of `zlib push`.
