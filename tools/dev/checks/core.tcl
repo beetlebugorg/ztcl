@@ -48,6 +48,11 @@ check gate core {
     sh [shellQuote [runner]] --allow file,channels,exec,env --tclsh tests/dev/gate.tcl
 }
 
+# The queues of the workers (./dev queue, ztcl#2408), with a fake gh.
+check queue core {
+    sh [shellQuote [runner]] --allow file,channels,exec,env --tclsh tests/dev/queue.tcl
+}
+
 # The unit tests of the `ztcl` program.
 check unit core {
     zigTests [zig build test --summary all]

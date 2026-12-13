@@ -30,6 +30,7 @@ usage: ./dev COMMAND SUBCOMMAND ?OPTIONS?
 | `ci.tcl` | `./dev ci`: the steps of CI around `./dev check`. |
 | `lander.tcl`, `lander/` | `./dev lander`: the fast lander of the `land/*` branches, its checks, and the settings of the host. |
 | `gate.tcl` | `./dev gate`: the gate of main, its steps, and the freeze of the lander. |
+| `queue.tcl` | `./dev queue`: the queue of each worker, as data in the work folder of the lander. |
 | `gui.tcl`, `panel/` | `./dev gui`: the panel of the checks in a ztk window. |
 | `report.tcl`, `shot.tcl` | `./dev report` and the pictures of the browser tests. |
 | `lib/` | The shared code of the dev tool: paths, events, and the base commands. |
