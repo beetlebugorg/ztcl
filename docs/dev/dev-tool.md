@@ -297,7 +297,7 @@ An item is an issue, such as `ztk#2374`, with optional words after it. The file 
 | RED, ERROR | `wake` |
 | GREEN, GATE, GONE, QUEUE | none |
 
-`tick` keeps its place in the events log in `WORK/coord-offset`, and reads only whole lines. A worker with fewer than two items gives one `wake` until it has two items again.
+`tick` keeps its place in the events log in `WORK/coord-offset`, and reads only whole lines. A worker with fewer than two items gives one `wake` until it has two items again. The workers of the key `platform` of the settings get no such `wake`: they take only work that needs their platform.
 
 `tools` gives a dict: the name of each tool, its description, its arguments with a pattern for each value, and the argv that it runs with no shell. `tests/dev/coord.tcl` (the check `coord`) runs `tick` on an events log with each kind of line.
 

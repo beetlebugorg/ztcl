@@ -84,6 +84,12 @@ set got [tick]
 check "short: wake once" $got [list [list wake "w2 has fewer than two items: give it work."]]
 check "short: no second wake" [tick] {}
 
+# A worker of the key platform gets no wake for a short queue.
+dev queue worker w3
+dev queue add w3 t#9
+wfile $tmp/settings.tcl "work [list $tmp/work]\nplatform w3\n"
+check "short: no wake for a platform worker" [tick] {}
+
 # A line with no end waits for its end.
 wfile $log "10:06 RED t def456 1 err" a
 check "a line with no end: nothing" [tick] {}
