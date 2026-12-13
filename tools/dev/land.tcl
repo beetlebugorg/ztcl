@@ -57,6 +57,10 @@ dev::command land "Land a branch on main: rebase, check, and push. The only way 
 
 namespace eval dev::land {
     variable quiet 0
+    # The dev tool on Windows, as a command line for open |. cmd finds
+    # dev.cmd by the path .\dev.cmd: with NoDefaultCurrentDirectoryInExePath
+    # set, cmd does not look in the current folder for a bare name.
+    variable devCmd {cmd /c .\\dev.cmd}
 }
 
 # The common git folder of the tree, as an absolute path.
@@ -213,7 +217,7 @@ proc dev::land::attempt {items o mode} {
     set wt [file join [workRoot] ztcl-land]
     set cache [cacheDir]
     set wrap [expr {$wrap eq "" ? "" : "$wrap "}]
-    set dev [expr {$::tcl_platform(platform) eq "windows" ? "cmd /c dev.cmd" : "./dev"}]
+    set dev [expr {$::tcl_platform(platform) eq "windows" ? $::dev::land::devCmd : "./dev"}]
     set out [dict create result moved lines {} onMain {}]
     set id [clock format [clock seconds] -format %H%M%S]-[pid]
     set path [expr {$mode eq "build" ? "fast" : [llength $items] > 1 ? "stack" : "full"}]
@@ -492,7 +496,7 @@ proc dev::land::checkMain {from o} {
     set dir [file join [gitdir] dev-land]
     set wt [file join [workRoot] ztcl-land-check]
     set wrap [expr {[dict get $o wrap] eq "" ? "" : "[dict get $o wrap] "}]
-    set dev [expr {$::tcl_platform(platform) eq "windows" ? "cmd /c dev.cmd" : "./dev"}]
+    set dev [expr {$::tcl_platform(platform) eq "windows" ? $::dev::land::devCmd : "./dev"}]
     dev::git fetch -q origin +refs/heads/main:refs/remotes/origin/main
     set main [dev::git rev-parse origin/main]
     puts "land: check main [string range $main 0 9] since [string range $from 0 9] at [clock format [clock seconds] -format %H:%M]"
