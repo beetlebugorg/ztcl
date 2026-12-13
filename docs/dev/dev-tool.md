@@ -248,7 +248,7 @@ A run does these steps:
 
 1. It makes the worktree `WORK/gate-REPO` at origin/main.
 2. It runs the steps of the repository with the cache `WORK/cache-REPO`. For a missing file of the cache, it runs them once more with a fresh cache.
-3. It reads the runs of GitHub on the same commit. A failed run makes the gate red.
+3. It reads the runs of GitHub on the same commit. A failed run of `Main check` or `Docs` makes the gate red. The key `workflows` of the settings names other workflows for a repository. A workflow that a person starts by hand to test something does not count.
 4. Red: it writes the failures to `WORK/freeze-REPO` and logs RED. While the freeze file exists, the lander lands only `land/fix-*` branches.
 5. Green: it removes the freeze file and logs GREEN.
 
