@@ -49,6 +49,11 @@ set chapters {}
 set n 0
 foreach file [split [string trim [slurp $list]] \n] {
     set text [slurp [file join $root $file]]
+    # A Run link of a lesson (`[CODE](run: "RESULT")`) runs in the shell
+    # of the site. The book has no shell: it keeps the text of the link.
+    regsub -all {\[(`[^`]*`)\]\(run:(?: "(?:[^"\\]|\\.)*")?\)} $text {\1} text
+    # A folded part of a page (<details>) is open in the book.
+    regsub -all {</?(?:details|summary)>} $text {} text
     set images {}
     foreach {- path} [regexp -all -inline -line {^!\[[^\]]*\]\(([^)\s]+)\)} $text] {
         set image [file join $root [file dirname $file] $path]
