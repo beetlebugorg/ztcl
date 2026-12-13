@@ -893,6 +893,13 @@ fn lookup(it: *Interp, word: []const u8) ?*Object {
     return if (o.dead) null else o;
 }
 
+/// True when WORD names the command of an object, also one in its
+/// destroy.
+fn hasObjCmd(it: *Interp, word: []const u8) bool {
+    const c = it.findCommand(word) orelse return false;
+    return c.impl == .native and c.impl.native == objCmd;
+}
+
 fn need(it: *Interp, v: Value) Error!*Object {
     const word = try it.str(v);
     return lookup(it, word) orelse it.failCode(try std.fmt.allocPrint(it.alloc(), "TCL LOOKUP OBJECT {s}", .{word}), "{s} does not refer to an object", .{word});
@@ -1963,7 +1970,33 @@ fn mVarname(it: *Interp, st: *State, call: *Call, args: []const Value) Error!Val
     // `namespace which -variable` finds it.
     const cell = try it.globalVar(name);
     if (cell.v == .undef and std.mem.indexOfScalar(u8, name, '(') == null) try it.declared.put(it.alloc(), name, {});
+    // In Tcl 9 a link of `namespace upvar` or `upvar` gives the name of
+    // its target (oo-19.5, bug 2da1cb0c80); Tcl 8.6 gives the name in the
+    // object (oo-19.5.1).
+    if (it.tcl9()) if (it.global.find(it.alloc(), name)) |i| if (linkName(it, it.global.vars.items[i].cell)) |target| return .{ .str = target };
     return .{ .str = try std.fmt.allocPrint(it.alloc(), "::{s}", .{name}) };
+}
+
+/// The full name of the variable at the end of the link CELL, or null
+/// when CELL is no link or its target is not a variable of a namespace.
+fn linkName(it: *Interp, cell: *interp.Var) ?[]const u8 {
+    var c = cell;
+    var hops: usize = 0;
+    while (c.v == .link and hops < 1000) : (hops += 1) c = c.v.link;
+    if (c == cell and c.v != .elem) return null;
+    if (c.v == .elem) {
+        const e = c.v.elem;
+        const arr = globalName(it, e.array) orelse e.name;
+        return std.fmt.allocPrint(it.alloc(), "{s}{s}({s})", .{ if (std.mem.startsWith(u8, arr, "::")) "" else "::", arr, e.index }) catch null;
+    }
+    const n = globalName(it, c) orelse return null;
+    return std.fmt.allocPrint(it.alloc(), "::{s}", .{n}) catch null;
+}
+
+/// The name of the global or namespace variable whose cell is C.
+fn globalName(it: *Interp, c: *interp.Var) ?[]const u8 {
+    for (it.global.vars.items) |e| if (e.cell == c) return e.name;
+    return null;
 }
 
 /// `<cloned> source`: copies the variables and the procs of the
@@ -2869,7 +2902,10 @@ pub fn infoObject(it: *Interp, argv: []const Value) Error!Value {
         const o = lookup(it, try it.str(args[1]));
         if (eql(cat, "object")) {
             if (args.len != 2) return it.wrongArgs("info object isa object objName");
-            return .{ .int = @intFromBool(o != null) };
+            // An object in its destroy is still an object while its
+            // command is there: the unset traces of its namespace see it,
+            // as in Tcl (oo-11.8).
+            return .{ .int = @intFromBool(o != null or hasObjCmd(it, try it.str(args[1]))) };
         }
         if (eql(cat, "class") or eql(cat, "metaclass")) {
             if (args.len != 2) return it.failCode("TCL WRONGARGS", "wrong # args: should be \"info object isa {s} objName\"", .{cat});

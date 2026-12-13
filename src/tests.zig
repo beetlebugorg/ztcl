@@ -4631,6 +4631,12 @@ test "oo::define: the errors of export and of an unknown word (#980)" {
     });
 }
 
+test "oo: an object in its destroy is still an object (#2383)" {
+    try check(&.{
+        .{ "set r {}; oo::class create C { variable x; constructor {} { trace add variable x unset [list apply {{s args} { lappend ::r [info object isa object $s] }} [self]] } }; [C new] destroy; set r", "1" },
+    });
+}
+
 test "info: cmdcount under a compute limit, and errorstack and loaded of a child (#982)" {
     try check(&.{
         .{ "set a [info cmdcount]; expr {$a >= 0 && $a < 100}", "1" },
