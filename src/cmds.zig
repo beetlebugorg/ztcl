@@ -363,9 +363,21 @@ fn cmdUplevel(it: *Interp, argv: []const Value, cmd: ?*Cmd) Error!Value {
     return evalContext(it, upRun(it, argv, cmd, i, &keep), "uplevel");
 }
 
+/// The words of `eval` or `uplevel` with more than one word when the
+/// first holds a command value: its words, then the items of each other
+/// word, with no text to parse (ztcl#2398). Null for other words.
+fn commandWords(it: *Interp, args: []const Value) Error!?[]const Value {
+    if (!it.holdsCommandValue(args[0])) return null;
+    var words: std.ArrayList(Value) = .empty;
+    if (args[0] == .list) try words.appendSlice(it.alloc(), args[0].list.items()) else try words.append(it.alloc(), args[0]);
+    for (args[1..]) |v| try words.appendSlice(it.alloc(), try it.list(v));
+    return words.items;
+}
+
 fn upRun(it: *Interp, argv: []const Value, cmd: ?*Cmd, i: usize, keep: []const usize) Error!Value {
     if (i == argv.len - 1 and isPureList(argv[i]) and it.nest != 0) return it.evalWordsAt(argv[i].list.items(), cmd);
     if (i == argv.len - 1) return it.evalBody(try it.scriptOf(argv, i, cmd), argv, keep);
+    if (try commandWords(it, argv[i..])) |words| return it.evalWordsAt(words, cmd);
     if (it.nest != 0) if (try joinWords(it, argv[i..])) |words| return it.evalWordsAt(words, cmd);
     const s = try it.scriptOfValue(.{ .str = try concat(it, argv[i..]) }, null);
     it.next_site = cmd;
@@ -1625,12 +1637,7 @@ fn evalRun(it: *Interp, argv: []const Value, cmd: ?*Cmd) Error!Value {
     // A first word with a command value keeps it: the words are its
     // words and the items of each other word, with no text to parse
     // (ztcl#2398).
-    if (it.holdsCommandValue(argv[1])) {
-        var words: std.ArrayList(Value) = .empty;
-        if (argv[1] == .list) try words.appendSlice(it.alloc(), argv[1].list.items()) else try words.append(it.alloc(), argv[1]);
-        for (argv[2..]) |v| try words.appendSlice(it.alloc(), try it.list(v));
-        return it.evalWordsAt(words.items, cmd);
-    }
+    if (try commandWords(it, argv[1..])) |words| return it.evalWordsAt(words, cmd);
     if (it.nest != 0) if (try joinWords(it, argv[1..])) |words| return it.evalWordsAt(words, cmd);
     const s = try it.scriptOfValue(.{ .str = try concat(it, argv[1..]) }, null);
     it.next_site = cmd;
