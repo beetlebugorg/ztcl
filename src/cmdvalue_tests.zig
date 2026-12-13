@@ -170,7 +170,10 @@ fn runExpandForms(jit: bool) !void {
     // eval with more words keeps the command and splits each other word.
     try testing.expectEqualStrings("4", try it.str(try it.eval("eval $cv x {y z}")));
     try testing.expectEqualStrings("4", try it.str(try it.eval("proc q {} {eval $::cv a {b c}}; q; q")));
-    try testing.expectEqualStrings("moveto;0.5;scroll;2;scroll;2;x;y;z;a;b;c;a;b;c;", got[0..got_len]);
+    // uplevel with more words, as a tearoff of Tk calls it.
+    try testing.expectEqualStrings("4", try it.str(try it.eval("proc u {} {uplevel #0 $::cv up {1 2}}; u")));
+    try testing.expectEqualStrings("2", try it.str(try it.eval("proc w {} {uplevel 1 [list $::cv] v}; w; w")));
+    try testing.expectEqualStrings("moveto;0.5;scroll;2;scroll;2;x;y;z;a;b;c;a;b;c;up;1;2;v;v;", got[0..got_len]);
 }
 
 test "a command value stays through {*} and eval with more words" {
