@@ -187,7 +187,7 @@ proc dev::lander::pass {repo {dry 0}} {
         event LANDED $repo "$sha [join $landed { }] [join $issues { }]"
         if {[llength $issues] && ![catch {slug $repo} slug]} {
             foreach n $issues {
-                catch {exec gh issue comment $n -R $slug -b "Landed on main in $sha; ships in [setting next]." 2>@1}
+                catch {exec gh issue comment $n -R $slug -b "Landed on main in $sha; ships in [nextOf $repo]." 2>@1}
             }
         }
         foreach name $landed {
