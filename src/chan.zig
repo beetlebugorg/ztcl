@@ -1099,7 +1099,7 @@ fn parseMode(it: *Interp, text: []const u8) Error!struct { flags: sys.OpenFlags,
 
 /// True for the name of the null device of Windows: NUL in any case, with
 /// or without the prefix \\.\ or //./.
-fn isNullName(path: []const u8) bool {
+pub fn isNullName(path: []const u8) bool {
     var name = path;
     if (std.mem.startsWith(u8, name, "\\\\.\\") or std.mem.startsWith(u8, name, "//./")) name = name[4..];
     return std.ascii.eqlIgnoreCase(name, "nul");

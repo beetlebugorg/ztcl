@@ -1,0 +1,2 @@
+- **`exec` redirections to `NUL` and the depth of nested calls on Windows (#2357):** in host mode, `exec ... >NUL` and `2>NUL` write to the null device of Windows. Before, each gave "couldn't write file "NUL": permission denied", so `ztcl::browser` could not start a browser. A script run by `ztcl` on Windows reaches the recursion limit of 1000 in the interpreter and in the JIT. Before, the interpreter stopped at 991 nested calls.
+<!-- area: Platforms -->

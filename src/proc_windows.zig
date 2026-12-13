@@ -366,6 +366,10 @@ pub const noTilde = common.noTilde;
 fn openFile(it: *Interp, path: []const u8, flags: sys.OpenFlags, what: []const u8) Error!i32 {
     const a = it.alloc();
     try noTilde(it, path);
+    // NUL is the null device, as in `open` (chan.isNullName).
+    if (it.fs.host and chan.isNullName(path)) {
+        return sys.win.fdOfHandle(try openNull(it)) orelse it.fail("couldn't {s} file \"{s}\": bad handle", .{ what, path });
+    }
     const rel: []const u8 = if (it.fs_ok())
         (try fsroot.normal(it, path)) orelse return it.failCode("POSIX EACCES {permission denied}", "couldn't {s} file \"{s}\": permission denied", .{ what, path })
     else
