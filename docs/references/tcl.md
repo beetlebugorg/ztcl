@@ -252,6 +252,14 @@ The functions `Tcl_TimeRateObjCmd` of `generic/tclCmdMZ.c`, `ExpandedOptions` an
 
 **How ztcl uses it:** With `--tcl 9.1`, `timerate`, `return -options`, `array for`, and the level words of `uplevel` and `upvar` follow the same rules. The code is written in the structure of ztcl, and each place has a comment that names the function.
 
+### The scan of clock in Tcl 9.1
+
+The functions `ClockValidDate` of `generic/tclClock.c` and `DetermineGreedySearchLen` and `FindTokenBegin` of `generic/tclClockFmt.c`, at the tag `core-9-1-0`.
+
+**License:** Tcl/Tk License (BSD style). The terms are in [`licenses/tcl-license.txt`](../../licenses/tcl-license.txt), which each release archive has.
+
+**How ztcl uses it:** With `--tcl 9.1`, `clock scan -format` fails on an ambiguous day, and a numeric field leaves digits for the fields after it, by the same rules. The code of `src/clock.zig` is written in the structure of ztcl.
+
 ### The helper script of TclOO
 
 `library/tclOOScript.tcl` of Tcl 9.1.0 (tag `core-9-1-0`), https://github.com/tcltk/tcl/blob/core-9-1-0/library/tclOOScript.tcl, embedded as `generic/tclOOScript.h`: the helpers `callback`, `mymethod`, `classvariable`, `link`, and `initialise`, and the metaclasses `oo::singleton` and `oo::abstract` (TIP 478).

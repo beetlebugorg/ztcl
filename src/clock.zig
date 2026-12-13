@@ -1315,13 +1315,82 @@ const Scan = struct {
     locale: []const u8,
     f: Fields = .{},
     seq: usize = 0,
+    /// The run of numeric fields after the current one, for the
+    /// look-ahead of ClockScan in tclClockFmt.c of Tcl 9.1: a field
+    /// takes fewer digits when the run and the token after it need them.
+    ahead: ?Ahead = null,
+    /// The rest of the format after the current field.
+    rest: []const u8 = "",
+
+    const Ahead = struct { n: usize, min: usize, max: usize, next: ?u8, other: bool, own: usize = 1 };
+
+    fn sizes(c: u8) ?[2]usize {
+        return switch (c) {
+            'Y', 'G' => .{ 4, 4 },
+            'g' => .{ 2, 2 },
+            'j' => .{ 1, 3 },
+            'C', 'd', 'e', 'H', 'I', 'k', 'l', 'm', 'M', 'S', 'u', 'U', 'V', 'w', 'W', 'y' => .{ 1, 2 },
+            else => null,
+        };
+    }
+
+    fn lookAhead(fmt: []const u8) Ahead {
+        var r: Ahead = .{ .n = 0, .min = 0, .max = 0, .next = null, .other = false };
+        var k: usize = 0;
+        while (k + 1 < fmt.len and fmt[k] == '%') : (k += 2) {
+            const z = sizes(fmt[k + 1]) orelse break;
+            r.n += 1;
+            r.min += z[0];
+            r.max += z[1];
+        }
+        if (k < fmt.len) {
+            if (std.ascii.isWhitespace(fmt[k])) r.next = ' ' else if (fmt[k] == '%') r.other = true else r.next = fmt[k];
+        }
+        return r;
+    }
+
+    /// The spaces of the text past the ones that the format asks for.
+    fn spaceCount(p: *Scan) usize {
+        var end = p.s.len;
+        while (end > p.i and std.ascii.isWhitespace(p.s[end - 1])) end -= 1;
+        var n: usize = 0;
+        for (p.s[p.i..end]) |c| n += @intFromBool(std.ascii.isWhitespace(c));
+        var m: usize = 0;
+        for (p.rest) |c| m += @intFromBool(std.ascii.isWhitespace(c));
+        return n -| m;
+    }
 
     fn ws(p: *Scan) void {
         while (p.i < p.s.len and std.ascii.isWhitespace(p.s[p.i])) p.i += 1;
     }
 
-    fn num(p: *Scan, maxw: usize) ?i64 {
+    fn num(p: *Scan, maxw_in: usize) ?i64 {
         const start = p.i;
+        var maxw = maxw_in;
+        if (p.ahead) |la| if (la.n > 0) {
+            var e = start;
+            while (e < p.s.len and e - start < maxw and std.ascii.isDigit(p.s[e])) e += 1;
+            var max = e - start;
+            const date_end = p.s.len;
+            var q = start + max;
+            var end = @min(q + la.max + p.spaceCount() + 1, date_end);
+            q += la.min;
+            if ((la.next != null or la.other) and q < end) {
+                while (max > la.own) {
+                    if (la.other) break;
+                    var f = q;
+                    while (f < end and p.s[f] != la.next.? and !std.ascii.isWhitespace(p.s[f])) f += 1;
+                    if (f < end) break;
+                    max -= 1;
+                    q -= 1;
+                    end -= 1;
+                }
+            } else if (q > end) {
+                max -|= q - end;
+                if (max < la.own) max = la.own;
+            }
+            maxw = max;
+        };
         var n: i64 = 0;
         while (p.i < p.s.len and p.i - start < maxw and std.ascii.isDigit(p.s[p.i])) : (p.i += 1) n = n *| 10 +| (p.s[p.i] - '0');
         return if (p.i == start) null else n;
@@ -1373,6 +1442,12 @@ const Scan = struct {
             }
             p.seq += 1;
             const seq = p.seq;
+            p.ahead = if (p.it.tcl9() and mod == 0 and sizes(c) != null) blk: {
+                var la = lookAhead(fmt[k + 1 ..]);
+                la.own = sizes(c).?[0];
+                break :blk la;
+            } else null;
+            p.rest = fmt[k + 1 ..];
             if (c != 'n' and c != 't' and c != '%') p.ws();
             const prev = p.f;
             defer markFields(&p.f, &prev, seq);
