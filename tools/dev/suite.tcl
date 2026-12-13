@@ -373,7 +373,7 @@ dev::sub suite run {
     if {$j == 0 && [catch {exec nproc} j] && [catch {exec sysctl -n hw.ncpu} j]} {set j 4}
 
     # The temp folder, and the scripts that the runs load first.
-    set tmp [file join [expr {[info exists ::env(TMPDIR)] ? $::env(TMPDIR) : "/tmp"}] ztcl-suite-[pid]]
+    set tmp [file join [dev::tmpRoot] ztcl-suite-[pid]]
     file mkdir $tmp
     set extra {}
     if {$records ne ""} {

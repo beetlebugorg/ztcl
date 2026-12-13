@@ -165,6 +165,11 @@ proc docex::repr {text} {
 # Runs the `ztcl` program with the flags and the script in the folder `cwd`.
 # Gives a dict of `code`, `stdout`, and `stderr`.
 proc docex::run {runner flags script cwd} {
+    # The pages show the paths of a root with the POSIX rules, such as
+    # /docs, so a root on Windows uses those rules too.
+    if {$::tcl_platform(platform) eq "windows" && "--root" in $flags && "--root-paths" ni $flags} {
+        lappend flags --root-paths posix
+    }
     set errfile [temp .err]
     set here [pwd]
     cd $cwd

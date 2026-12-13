@@ -51,10 +51,21 @@ proc run::inherit {args} {
     return 0
 }
 
-# Makes a new folder under TMPDIR (else /tmp) and gives its path.
+# The temp folder: TMPDIR, else TEMP on Windows, else /tmp. On Windows,
+# /tmp is a path on the current drive, and exec runs no program by such
+# a path.
+proc run::tmpbase {} {
+    foreach name {TMPDIR TEMP} {
+        if {$name eq "TEMP" && $::tcl_platform(platform) ne "windows"} break
+        if {[info exists ::env($name)] && $::env($name) ne ""} {return [file normalize $::env($name)]}
+    }
+    return /tmp
+}
+
+# Makes a new folder under run::tmpbase and gives its path.
 proc run::tmpdir {prefix} {
     variable count
-    set base [expr {[info exists ::env(TMPDIR)] ? $::env(TMPDIR) : "/tmp"}]
+    set base [run::tmpbase]
     set dir [file join $base $prefix.[pid].[incr count]]
     file mkdir $dir
     return $dir
@@ -84,7 +95,8 @@ proc run::words {s} {
 # output has no trailing newline. Options before the program: -in TEXT
 # (standard input), -err merge|drop|only (the default is merge: the
 # standard error goes into the output; only gives the standard error and
-# drops the standard output), -timeout SECONDS (runs `timeout`).
+# drops the standard output), -timeout SECONDS (runs `timeout`). The
+# dropped output goes to a temp file, because Windows has no /dev/null.
 proc run::go {args} {
     set in {}
     set err merge
@@ -103,10 +115,13 @@ proc run::go {args} {
     set tmp ""
     switch -- $err {
         merge {lappend cmd 2>@1}
-        drop {lappend cmd 2>/dev/null}
+        drop {
+            set tmp [run::tmpdir runerr]
+            lappend cmd 2> $tmp/err
+        }
         only {
             set tmp [run::tmpdir runerr]
-            lappend cmd >/dev/null 2> $tmp/err
+            lappend cmd > $tmp/out 2> $tmp/err
         }
     }
     set rc 0
@@ -114,10 +129,8 @@ proc run::go {args} {
         set rc [run::status $opts]
         regsub {\n?(child process exited abnormally|child killed: [^\n]*)$} $out "" out
     }
-    if {$err eq "only"} {
-        set out [run::read $tmp/err]
-        file delete -force $tmp
-    }
+    if {$err eq "only"} {set out [run::read $tmp/err]}
+    if {$tmp ne ""} {file delete -force $tmp}
     return [list $rc [string trimright $out \n]]
 }
 

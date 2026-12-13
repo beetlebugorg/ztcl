@@ -62,6 +62,11 @@ proc run {lang code} {
     switch -- $lang {
         sh {
             set bin [file dirname $ztcl]
+            # The sh of Git for Windows splits PATH at each colon, so
+            # C:/dir goes in as /c/dir.
+            if {$::tcl_platform(platform) eq "windows" && [regexp {^([A-Za-z]):(/.*)$} $bin - drive rest]} {
+                set bin /[string tolower $drive]$rest
+            }
             set script "PATH='$bin':\"\$PATH\"; cd '$dir' || exit 1\n{ $code\n} 2>&1\nexit 0"
             return [exec sh -c $script]
         }

@@ -113,11 +113,17 @@ proc dev::ck::shellQuote {word} {
     return '[string map {' '\\''} $word]'
 }
 
+# Gives the path of a program that zig build writes: PATH with .exe on
+# Windows.
+proc dev::ck::exe {path} {
+    expr {$::tcl_platform(platform) eq "windows" ? "$path.exe" : $path}
+}
+
 # Builds the `ztcl` program in a mode, one time in each run, and gives its path.
 # debug is the `ztcl` program of zig-out; safe and fast go to .dev/out/MODE, so a
 # release build replaces no file that another check reads.
 proc dev::ck::runner {{mode debug}} {
-    set exe [expr {$::tcl_platform(platform) eq "windows" ? "ztcl.exe" : "ztcl"}]
+    set exe [exe ztcl]
     set stamp [file join [env DEV_RUN] .built-$mode]
     switch -- $mode {
         debug {set prefix [dev::path zig-out]; set opt {}}

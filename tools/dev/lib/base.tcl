@@ -9,6 +9,7 @@
 #   dev::run ?OPTIONS? CMD...
 #                           runs a program with a log and a memory cap
 #   dev::git ARG...         the output of git, in the root of the tree
+#   dev::tmpRoot            the temp folder
 #
 # dev::run is the only way that a command starts a program. It prints one
 # line for the step, keeps the full output in .dev/logs/NAME.log, and
@@ -45,6 +46,17 @@ proc dev::write {path text {mode w}} {
     fconfigure $fh -encoding utf-8 -translation lf
     puts -nonewline $fh $text
     close $fh
+}
+
+# The temp folder: TMPDIR, else TEMP on Windows, else /tmp. On Windows,
+# /tmp is a path on the current drive, and exec runs no program by such
+# a path.
+proc dev::tmpRoot {} {
+    foreach name {TMPDIR TEMP} {
+        if {$name eq "TEMP" && $::tcl_platform(platform) ne "windows"} break
+        if {[info exists ::env($name)] && $::env($name) ne ""} {return [file normalize $::env($name)]}
+    }
+    return /tmp
 }
 
 # The output of git, run in the root of the tree.
