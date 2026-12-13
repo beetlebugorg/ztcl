@@ -84,14 +84,14 @@ jobs:
       # The initramfs with the agent and BusyBox, for each architecture.
       - run: TARGET=$(uname -m)-linux-musl tclsh tools/vm-guest/pack.tcl
       # The kernel of the image: Linux 7.3.6 of beetlebugorg/ztcl-guest-kernel,
-      # its run 46040938500 of main (c303719, with the generation ID device), in the place of the kernel of build.tcl.
+      # its run 49159444446 of main (2648832, with cgroup v2 and Landlock, ztcl#1315), in the place of the kernel of build.tcl.
       # The artifact is checked by its SHA-256 and by its SHA256SUMS, and
-      # expires on 2027-02-25; a release keeps its own copy of the kernel.
+      # expires on 2027-03-13; a release keeps its own copy of the kernel.
       - name: Take the kernel of ztcl-guest-kernel
         env:
           GH_TOKEN: ${{ github.token }}
-          ARTIFACT: ${{ matrix.name == 'vm-guest' && '15220376578' || '15220665875' }}
-          ZIP_SHA: ${{ matrix.name == 'vm-guest' && 'f4a03a312e313efbf6609d5147c982878e351f77e24754069130abe8e27fb984' || '11c18c8c7025c5ecfcfc2d2261a37e186bda43c4445622b3858143881bab4285' }}
+          ARTIFACT: ${{ matrix.name == 'vm-guest' && '16694983497' || '16695635970' }}
+          ZIP_SHA: ${{ matrix.name == 'vm-guest' && '317b280466e161b1afaece1a277b68114ddd7442acf323fa4ca8a1a106eab778' || '1e4fb4a9dc065214e5b52a67bccfca3ec51f9ee6194be636c7305aa21bf3bd9e' }}
         run: |
           set -eu
           d="$RUNNER_TEMP/rk"
@@ -134,19 +134,19 @@ jobs:
           KERNEL=vmlinux tclsh tools/vm-guest/run-kvm.tcl tools/vm-guest/out
       # The boot test with the kernel of beetlebugorg/ztcl-guest-kernel:
       # the artifact guest-kernel-x86_64 of its workflow Build, run
-      # 46040938500 (c303719: virtio-net, the boot page reports, and the generation ID device), checked
+      # 49159444446 (2648832: cgroup v2 and Landlock, ztcl#1315), checked
       # by the SHA-256 of the artifact and by its SHA256SUMS. The artifact
-      # expires on 2027-02-25.
+      # expires on 2027-03-13.
       - if: matrix.name == 'vm-guest-x86_64'
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           mkdir -p "$RUNNER_TEMP/gk"
-          if ! gh api repos/beetlebugorg/ztcl-guest-kernel/actions/artifacts/15220665875/zip > "$RUNNER_TEMP/gk/k.zip"; then
+          if ! gh api repos/beetlebugorg/ztcl-guest-kernel/actions/artifacts/16695635970/zip > "$RUNNER_TEMP/gk/k.zip"; then
             echo "::warning::no download of the guest kernel artifact; the test with it is skipped"
             exit 0
           fi
-          echo "11c18c8c7025c5ecfcfc2d2261a37e186bda43c4445622b3858143881bab4285  $RUNNER_TEMP/gk/k.zip" | sha256sum -c
+          echo "1e4fb4a9dc065214e5b52a67bccfca3ec51f9ee6194be636c7305aa21bf3bd9e  $RUNNER_TEMP/gk/k.zip" | sha256sum -c
           (cd "$RUNNER_TEMP/gk" && unzip -q k.zip && sha256sum -c SHA256SUMS)
           cp "$RUNNER_TEMP/gk/bzImage" tools/vm-guest/out/gk-bzImage
           cp "$RUNNER_TEMP/gk/vmlinux" tools/vm-guest/out/gk-vmlinux
