@@ -140,6 +140,11 @@ check project core {
     set p $d/hello
     want "ztcl run" [dict get [prog -dir $p sh -c "'$z' run 2>&1"] out] "hello, world"
     want "ztcl test" [dict get [prog -dir $p $z test] code] 0
+    # A test file of Tcl starts with package require tcltest (#2388).
+    dev::write $p/tests/pkg.test "package require tcltest\nnamespace import ::tcltest::*\ntest pkg-1 {} -body {package present tcltest} -match glob -result 2.*\ncleanupTests\n"
+    set r [prog -dir $p $z test]
+    want "package require tcltest in ztcl test" [list [dict get $r code] [string match "*pkg.test:*Passed\t1*Failed\t0*" [dict get $r out]]] {0 1}
+    file delete $p/tests/pkg.test
     want "ztcl build" [dict get [prog -dir $p $z build] code] 0
     set exe [expr {[file exists $p/build/hello.exe] ? "build/hello.exe" : "build/hello"}]
     want "the program of ztcl build" [dict get [prog -dir $p ./$exe] out] "hello, world"
