@@ -2026,6 +2026,12 @@ fn freeScan(it: *Interp, text: []const u8, base: i64, o: Opts, given: *const Zon
         sod = t;
     } else if (r.weekday != null or r.ord_month != null or (r.rel != null and (r.rel.?[0] != 0 or r.rel.?[1] != 0))) sod = 0;
     var secs = localToUtc(z, (jd - epoch_jd) * 86400 + sod);
+    // -validate of Tcl 9.1: a local time that a change to daylight time
+    // skips.
+    if (check and r.time != null) {
+        const local = (jd - epoch_jd) * 86400 + sod;
+        if (secs + at(z, secs).offset != local) return invalid(it, "invalid time (does not exist in this time-zone)", "out-of-time");
+    }
     const tz_args = [_]Value{ .{ .str = "-timezone" }, .{ .str = spec }, .{ .str = "-locale" }, .{ .str = o.locale } };
     if (r.rel) |rel| {
         const args = [_]Value{ .{ .int = secs }, .{ .int = rel[0] }, .{ .str = "months" }, .{ .int = rel[1] }, .{ .str = "days" }, .{ .int = rel[2] }, .{ .str = "seconds" } } ++ tz_args;

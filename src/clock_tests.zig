@@ -216,3 +216,13 @@ test "clock scan of Tcl 9.1: a unique start of a month name and a signed Julian 
     try t.expectEqualStrings("1", try ev(&it, "catch {clock scan {12 Ju 2001} -format {%d %b %Y} -gmt 1 -base 0}"));
     try t.expectEqualStrings("-210866889600 -210866846400", try ev(&it, "list [clock scan -1 -format %J -gmt 1 -base 0] [clock scan -1.5 -format %EJ -gmt 1 -base 0]"));
 }
+
+test "clock scan of Tcl 9.1: the free form checks a time that daylight time skips" {
+    var it: tcl.Interp = undefined;
+    try it.init(t.allocator);
+    defer it.deinit();
+    try it.allow(@backingInt(tcl.interp.Capability.clock));
+    try it.setTclVersion(.v9_1);
+    try t.expectEqualStrings("unable to convert input string: invalid time (does not exist in this time-zone)", try ev(&it, "catch {clock scan {2026-03-08 02:30:00} -timezone EST5EDT,M3.2.0,M11.1.0 -base 0} m; set m"));
+    try t.expectEqualStrings("0", try ev(&it, "catch {clock scan {2026-03-08 02:30:00} -timezone EST5EDT,M3.2.0,M11.1.0 -base 0 -validate 0}"));
+}
