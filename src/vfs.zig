@@ -10,7 +10,10 @@
 //! or of a host, so a mount hides no real file. The lookup is before
 //! the jail and the host, so it is the same in both modes of `file`.
 //!
-//! The mounts are read-only. A path is normalized as text, and a `..`
+//! A script writes a file of a mount in memory, as in tclZipfs.c: the
+//! descriptor is a file of a private file system of `memfs.zig`, and its
+//! close puts the data in `Mount.written`. No file of the host changes,
+//! and a new file, a folder, or a delete is an error. A path is normalized as text, and a `..`
 //! above `//zipfs:/` stays at `//zipfs:/`, as in a real root folder.
 //! `read` decompresses an entry whole into memory of the interpreter,
 //! so the memory limit applies to the output before the decode runs,
@@ -31,6 +34,8 @@ const interp = @import("interp.zig");
 const zipread = @import("zipread.zig");
 const zipwrite = @import("zipwrite.zig");
 const cmds = @import("cmds.zig");
+const memfs = @import("memfs.zig");
+const sys = @import("sys.zig");
 const regex = @import("regex.zig");
 const features = @import("features.zig");
 const value = @import("value.zig");
@@ -50,6 +55,9 @@ pub const Mount = struct {
     z: zipread.Archive,
     /// A mount of `zipfs mountdata`: the script can unmount it.
     data: bool = false,
+    /// The data of each file that a script wrote, by name. It hides the
+    /// data of the archive until the unmount, and no file changes.
+    written: std.StringHashMapUnmanaged([]const u8) = .empty,
 };
 
 pub const State = struct {
@@ -58,7 +66,63 @@ pub const State = struct {
     /// `//zipfs:/a/b`, or null when it is a folder of the jail or the
     /// host. A relative path is then a path of the table.
     cwd: ?[]const u8 = null,
+    /// The files that a script opened to write, in memory: the path is
+    /// the mount point and the name. `wfs_fd` keeps the file system.
+    wfs: ?*memfs.Fs = null,
+    wfs_fd: i32 = -1,
 };
+
+/// Ends the file system of the written files.
+pub fn drop(it: *Interp) void {
+    if (it.vfs.wfs_fd >= 0) memfs.close(it.vfs.wfs_fd);
+    it.vfs.wfs_fd = -1;
+    it.vfs.wfs = null;
+}
+
+/// The hook of a close of a written file: its data goes to the mount.
+fn changed(ctx: ?*anyopaque, path: []const u8) void {
+    const it: *Interp = @ptrCast(@alignCast(ctx.?));
+    const fs = it.vfs.wfs orelse return;
+    const e = memfs.get(fs, path) orelse return;
+    if (e.dir) return;
+    var best: ?*Mount = null;
+    for (it.vfs.mounts.items) |*m| {
+        if (under(path, m.point) and path.len > m.point.len and (best == null or m.point.len > best.?.point.len)) best = m;
+    }
+    const m = best orelse return;
+    const rel = if (m.point.len == 0) path else path[m.point.len + 1 ..];
+    const a = it.alloc();
+    const name = a.dupe(u8, rel) catch return;
+    const data = a.dupe(u8, e.data) catch return;
+    m.written.put(a, name, data) catch return;
+}
+
+/// The descriptor of a file of a mount, opened to write with `flags`.
+/// tclZipfs.c writes only a file of the archive, in memory: a new file
+/// and a folder are errors.
+pub fn openWrite(it: *Interp, h: Hit, path: []const u8, flags: sys.OpenFlags) Error!i32 {
+    const k = kind(it, h);
+    if (k == .dir) return isDirError(it, "couldn't open", path);
+    const m = h.m orelse return notCreated(it, path);
+    if (k == .none) return notCreated(it, path);
+    // A file with a password needs it, as for a read.
+    const data = try read(it, h, "couldn't open", path);
+    if (it.vfs.wfs == null) {
+        const p = memfs.private(it.counter.allocator(), .{ .ctx = it, .changed = changed }) catch return error.OutOfMemory;
+        it.vfs.wfs = p.fs;
+        it.vfs.wfs_fd = p.fd;
+    }
+    const key = if (m.point.len == 0) h.rel else try std.mem.concat(it.alloc(), u8, &.{ m.point, "/", h.rel });
+    memfs.load(it.vfs.wfs.?, key, data, 0) catch return error.OutOfMemory;
+    return switch (memfs.openIn(it.vfs.wfs.?, key, flags)) {
+        .fd => |x| x,
+        .err => |e| @import("fsroot.zig").posixError(it, e, try std.fmt.allocPrint(it.alloc(), "couldn't open \"{s}\": ", .{path})),
+    };
+}
+
+fn notCreated(it: *Interp, path: []const u8) Error {
+    return it.failCode("POSIX ENOTSUP {operation not supported}", "file \"{s}\" not created: operation not supported", .{path});
+}
 
 pub const Kind = enum { none, file, dir };
 
@@ -168,7 +232,7 @@ pub fn stat(it: *Interp, h: Hit) ?@import("fsroot.zig").Info {
     var mtime: i64 = 0;
     if (h.m) |m| if (m.z.find(h.rel)) |e| {
         mtime = e.mtime;
-        if (!e.dir) size = e.size;
+        if (!e.dir) size = if (m.written.get(h.rel)) |d| d.len else e.size;
     };
     const mode: u32 = if (k == .dir) 0o040555 else 0o100444;
     // The inode is a hash of the path, so `file copy` sees two names as
@@ -189,6 +253,7 @@ fn noFile(it: *Interp, what: []const u8, path: []const u8) Error {
 /// The bytes of the file of a hit. `what` starts the error message.
 pub fn read(it: *Interp, h: Hit, what: []const u8, path: []const u8) Error![]const u8 {
     const m = h.m orelse return if (kind(it, h) == .dir) isDirError(it, what, path) else noFile(it, what, path);
+    if (m.written.get(h.rel)) |d| return d;
     const e = m.z.find(h.rel) orelse return if (m.z.isDir(h.rel)) isDirError(it, what, path) else noFile(it, what, path);
     if (e.dir) return isDirError(it, what, path);
     try cmds.chargeWork(it, std.math.cast(usize, e.size) orelse std.math.maxInt(usize));
@@ -608,7 +673,6 @@ fn walk(it: *Interp, dir: []const u8, prefix: []const u8, out: *std.ArrayList(zi
 /// The bytes of a file of the jail or the host, for `zipfs mount`.
 fn readHost(it: *Interp, path: []const u8) Error![]const u8 {
     const fsroot = @import("fsroot.zig");
-    const sys = @import("sys.zig");
     const what = try std.fmt.allocPrint(it.alloc(), "couldn't open \"{s}\": ", .{path});
     const rel = (try fsroot.normal(it, path)) orelse return it.failCode("POSIX EACCES {permission denied}", "{s}permission denied", .{what});
     const fd = switch (try fsroot.openRel(it, rel, .{}, 0)) {

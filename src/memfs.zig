@@ -491,12 +491,39 @@ fn rootOf(it: *Interp) Error!*Handle {
 }
 
 pub fn openRel(it: *Interp, rel: []const u8, flags: sys.OpenFlags) Error!fsroot.OpenResult {
+    acquire();
+    const root = rootOf(it) catch |e| {
+        lock.unlock();
+        return e;
+    };
+    lock.unlock();
+    return openIn(root.fs, rel, flags);
+}
+
+/// A file system in memory that is no root folder: `zipfs` keeps the
+/// files that a script opens to write in one (`vfs.zig`). The descriptor
+/// keeps it alive until `close`.
+pub fn private(gpa: Allocator, hooks: Hooks) !struct { fs: *Fs, fd: i32 } {
+    const fs = try gpa.create(Fs);
+    errdefer gpa.destroy(fs);
+    fs.* = .{ .gpa = gpa, .root = undefined, .hooks = hooks };
+    fs.root = try newNode(fs, null, "", true);
+    acquire();
+    const fd = take(.{ .fs = fs, .node = fs.root });
+    lock.unlock();
+    return .{ .fs = fs, .fd = fd orelse {
+        freeTree(fs, fs.root);
+        gpa.destroy(fs);
+        return error.OutOfMemory;
+    } };
+}
+
+/// `openRel` in the file system `fs`.
+pub fn openIn(fs: *Fs, rel: []const u8, flags: sys.OpenFlags) fsroot.OpenResult {
     var ch: Changes = .{};
     defer ch.report();
     acquire();
     defer lock.unlock();
-    const root = try rootOf(it);
-    const fs = root.fs;
     const cut = std.mem.lastIndexOfScalar(u8, rel, '/');
     const dir_rel = if (cut) |c| rel[0..c] else "";
     const base = if (cut) |c| rel[c + 1 ..] else rel;
