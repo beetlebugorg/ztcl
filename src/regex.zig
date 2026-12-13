@@ -1550,8 +1550,9 @@ pub const Matcher = struct {
     s: []const u8,
     /// The characters of a text that is not ASCII. Null for ASCII.
     text: ?[]const u21,
-    /// The byte offset of each character of `text`.
-    offs: []const usize = &.{},
+    /// The byte offset of each character of `text`, and the length of
+    /// the text at the end.
+    offs: []const u32 = &.{},
     n: usize,
     caps: []?usize,
     spans: []?usize,
@@ -1594,22 +1595,28 @@ pub const Matcher = struct {
         const a = it.alloc();
         const ascii = isAscii(s);
         var text: ?[]const u21 = null;
-        var offs: []usize = &.{};
+        var offs: []u32 = &.{};
         var n = s.len;
         if (!ascii) {
-            var t: std.ArrayList(u21) = .empty;
-            var o: std.ArrayList(usize) = .empty;
+            // One pass counts the characters, so each array has its exact
+            // size: 8 bytes for each character, with no copies of a
+            // growing list (ztcl#2404).
+            if (s.len > std.math.maxInt(u32)) return it.fail("the text of a regular expression is too long", .{});
+            var count: usize = 0;
             var i: usize = 0;
-            while (i < s.len) {
+            while (i < s.len) : (count += 1) i += ucd.next(s, i).len;
+            const t = try a.alloc(u21, count);
+            offs = try a.alloc(u32, count + 1);
+            i = 0;
+            for (t, 0..) |*c, k| {
                 const d = ucd.next(s, i);
-                try t.append(a, d.cp);
-                try o.append(a, i);
+                c.* = d.cp;
+                offs[k] = @intCast(i);
                 i += d.len;
             }
-            try o.append(a, s.len);
-            text = t.items;
-            offs = o.items;
-            n = t.items.len;
+            offs[count] = @intCast(s.len);
+            text = t;
+            n = count;
         }
         const size = re.prog.len + 1;
         const mark = try a.alloc(u32, size);
