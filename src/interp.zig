@@ -2155,6 +2155,15 @@ pub const Interp = struct {
     /// knows each too, so `package versions` lists it. A change of the
     /// version of Tcl provides them again.
     fn provideOO(it: *Interp) void {
+        // As the setup of a capability, this uses no compute units.
+        const left = it.compute_limit;
+        const mark = it.meter_mark;
+        it.compute_limit = std.math.maxInt(u64);
+        it.meter_mark = it.compute_limit;
+        defer {
+            it.compute_limit = left;
+            it.meter_mark = mark;
+        }
         _ = it.eval(if (it.tcl9())
             "package forget TclOO tcl::oo; package provide TclOO 1.3.1; package ifneeded TclOO 1.3.1 {# Already present, OK?}; package provide tcl::oo 1.3.1; package ifneeded tcl::oo 1.3.1 {# Already present, OK?}; namespace eval ::oo {variable patchlevel 1.3.1 version 1.3}"
         else
