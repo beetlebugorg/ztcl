@@ -1,0 +1,1 @@
+- **`file attributes` and `file system` know the paths of zipfs** (#2383): `file attributes` of a path of `//zipfs:/` gives `-archive`, `-compsize`, `-crc`, `-mount`, `-offset`, `-permissions`, and `-uncompsize`, and a set is "unsupported operation". `file system` gives `zipfs zip`. A bad CRC, bad deflate data, and an `open` of no file give the messages of Tcl 9.1.

@@ -22,7 +22,7 @@
 const std = @import("std");
 const Allocator = std.mem.Allocator;
 
-pub const Error = error{ NotZip, BadArchive, Encrypted, BadMethod, BadName, Duplicate, BadData, NoPassword, BadPassword } || Allocator.Error;
+pub const Error = error{ NotZip, BadArchive, Encrypted, BadMethod, BadName, Duplicate, BadData, NoPassword, BadPassword, BadCrc, BadInflate } || Allocator.Error;
 
 pub const Method = enum(u16) { stored = 0, deflate = 8, _ };
 
@@ -161,16 +161,16 @@ pub const Archive = struct {
         switch (e.method) {
             .stored => {
                 if (e.size != raw.len) return error.BadData;
-                if (std.hash.Crc32.hash(raw) != e.crc) return error.BadData;
+                if (std.hash.Crc32.hash(raw) != e.crc) return error.BadCrc;
                 return raw;
             },
             .deflate => {
                 const n = std.math.cast(usize, e.size) orelse return error.OutOfMemory;
                 const out = try a.alloc(u8, n);
                 errdefer a.free(out);
-                const got = @import("inflate").inflate(out, raw) catch return error.BadData;
-                if (got != n) return error.BadData;
-                if (std.hash.Crc32.hash(out) != e.crc) return error.BadData;
+                const got = @import("inflate").inflate(out, raw) catch return error.BadInflate;
+                if (got != n) return error.BadInflate;
+                if (std.hash.Crc32.hash(out) != e.crc) return error.BadCrc;
                 if (plain) |b| a.free(b);
                 return out;
             },

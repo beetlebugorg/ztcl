@@ -1020,6 +1020,7 @@ pub fn cmdFile(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
         return .{ .str = native };
     }
     if (eql(s, "system")) {
+        if (args.len == 1 and vfs.isOursHere(it, try it.str(args[0]))) return value.newList(a, &.{ .{ .str = "zipfs" }, .{ .str = "zip" } });
         const name = if (args.len > 0) (try fsroot.hostFsName(it, try it.str(args[0]))) else null;
         return value.newList(a, &.{ .{ .str = "native" }, .{ .str = name orelse "root" } });
     }
@@ -1067,7 +1068,10 @@ pub fn cmdFile(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
     }
     if (eql(s, "link")) return fileattr.link(it, args);
     if (eql(s, "readlink")) return fileattr.readLink(it, try one(it, s, args));
-    if (eql(s, "attributes")) return fileattr.attributes(it, args);
+    if (eql(s, "attributes")) {
+        if (args.len >= 1) if (try vfs.find(it, try it.str(args[0]))) |h| return vfs.attributes(it, h, args[1..]);
+        return fileattr.attributes(it, args);
+    }
     if (eql(s, "exists") or eql(s, "isfile") or eql(s, "isdirectory") or eql(s, "readable") or eql(s, "writable") or eql(s, "executable") or eql(s, "owned")) {
         const path = try one(it, s, args);
         const st = (try statInfo(it, path)) orelse return .{ .int = 0 };
