@@ -21,10 +21,16 @@ proc dev::land::linkCache {wt cache} {
     }
 }
 
+# Removes the worktree `wt`. On Windows, `file delete` drops a dot at
+# the end of a name, as Tcl does, so a file such as `._.` of zig-pkg
+# stays. rd with a \\?\ path then removes the rest.
 proc dev::land::dropTree {wt} {
     if {![file exists $wt]} return
     catch {dev::git worktree remove --force $wt}
-    file delete -force $wt
+    catch {file delete -force $wt}
+    if {[file exists $wt] && $::tcl_platform(platform) eq "windows"} {
+        exec cmd /c rd /s /q "\\\\?\\[file nativename [file normalize $wt]]"
+    }
     catch {dev::git worktree prune}
 }
 
