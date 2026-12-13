@@ -254,11 +254,11 @@ The functions `Tcl_TimeRateObjCmd` of `generic/tclCmdMZ.c`, `ExpandedOptions` an
 
 ### The scan of clock in Tcl 9.1
 
-The functions `ClockValidDate` of `generic/tclClock.c` and `DetermineGreedySearchLen` and `FindTokenBegin` of `generic/tclClockFmt.c`, at the tag `core-9-1-0`.
+The functions `ClockValidDate` and `ClockAssembleJulianDay` of `generic/tclClock.c` and `ClockScan`, `DetermineGreedySearchLen`, and `FindTokenBegin` of `generic/tclClockFmt.c`, at the tag `core-9-1-0`.
 
 **License:** Tcl/Tk License (BSD style). The terms are in [`licenses/tcl-license.txt`](../../licenses/tcl-license.txt), which each release archive has.
 
-**How ztcl uses it:** With `--tcl 9.1`, `clock scan -format` fails on an ambiguous day, and a numeric field leaves digits for the fields after it, by the same rules. The code of `src/clock.zig` is written in the structure of ztcl.
+**How ztcl uses it:** With `--tcl 9.1`, `clock scan -format` fails on an ambiguous day, the groups of fields take the same precedence, and a numeric field leaves digits for the fields after it, by the same rules. The code of `src/clock.zig` is written in the structure of ztcl.
 
 ### The helper script of TclOO
 

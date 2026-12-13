@@ -1703,9 +1703,16 @@ fn subScan(it: *Interp, args: []const Value) Error!Value {
         if (!ok or p.i != text.len) return it.failCode("CLOCK badInputString", "input string does not match supplied format", .{});
         f = p.f;
     }
-    if (f.secs) |s| return .{ .int = s };
-    const b = baseFields(it, base, z, o.locale);
     const check = it.tcl9() and o.validate;
+    if (f.secs) |s| {
+        // Tcl 9.1 checks a day of the week against the day of the seconds.
+        if (check) if (f.dow) |w| {
+            const jd = @divFloor(s + at(z, s).offset, 86400) + epoch_jd;
+            if (@mod(jd + 1, 7) != @mod(w, 7)) return invalid(it, "invalid day of week", "day of week");
+        };
+        return .{ .int = s };
+    }
+    const b = baseFields(it, base, z, o.locale);
     if (check) try validFields(it, &f, b.year, change);
     // The groups of fields of clock.tcl of Tcl 8.6. Tcl 9.1 keeps the
     // rule below: the rightmost group of fields.
@@ -1725,33 +1732,50 @@ fn subScan(it: *Interp, args: []const Value) Error!Value {
     }
     const has_date = f.jd != null or f.year != null or f.yy != null or f.century != null or f.month != null or f.day != null or f.yday != null or f.iso_year != null or f.iso_yy != null or f.iso_week != null or f.dow != null;
     var jd = b.jd;
+    var by_week = false;
     if (has_date) {
-        // The rightmost group of fields selects the calendar.
-        const best = @max(f.pos_jd, @max(f.pos_md, @max(f.pos_yd, f.pos_wk)));
-        if (f.jd != null and f.pos_jd == best) {
-            jd = f.jd.?;
-        } else if ((f.yday != null) and f.pos_yd == best) {
-            jd = ydayToJd(resolveYear(&f, b.year), f.yday.?, change);
-        } else if ((f.iso_week != null or f.iso_year != null or f.iso_yy != null or f.dow != null) and f.pos_wk == best and f.pos_wk != 0) {
+        // The precedence of the groups of fields in Tcl 9.1, from the
+        // end of ClockScan of tclClockFmt.c and ClockAssembleJulianDay of
+        // tclClock.c: a Julian day, then a month and a day over a day of
+        // the year, a day of the year over a weekday with no ISO year.
+        const has_year = f.year != null or f.yy != null;
+        const iso_year = f.iso_year != null or f.iso_yy != null;
+        var day = f.day != null;
+        var week = f.iso_week != null;
+        if (f.month == null and f.yday != null) day = false;
+        if (f.yday != null or day) {
+            if (!iso_year) week = false;
+        } else if (f.month == null and f.dow != null) week = true;
+        if (week and has_year and (f.yday != null or (day and f.month != null))) {
+            const iso_century = f.iso_year != null or f.century != null;
+            if (!iso_century and (f.year != null or f.century != null)) week = false else if (!iso_year) week = false;
+        }
+        by_week = week and f.jd == null;
+        if (f.jd) |v| {
+            jd = v;
+        } else if (week) {
             var iy = b.iso_year;
             if (f.iso_year) |v| {
                 iy = v;
             } else if (f.iso_yy) |v| {
                 iy = if (f.century) |c| c * 100 + v else twoDigitYear(v);
-            }
-            const week = f.iso_week orelse b.iso_week;
+            } else if (has_year) iy = resolveYear(&f, b.year);
+            const wk = f.iso_week orelse b.iso_week;
             const dow = f.dow orelse (if (f.iso_week != null) @as(i64, 1) else b.wday);
             const iso_dow = if (dow == 0) 7 else dow;
             // January 4 is always in week 1.
             const jan4 = toJd(iy, 1, 4, change);
             const jan4_dow = @mod(jan4 + 1, 7);
             const monday = jan4 - (if (jan4_dow == 0) @as(i64, 6) else jan4_dow - 1);
-            jd = monday + (week - 1) * 7 + iso_dow - 1;
+            jd = monday + (wk - 1) * 7 + iso_dow - 1;
+        } else if (f.yday != null and !(day and f.month != null)) {
+            const y = if (!has_year and iso_year) (f.iso_year orelse (if (f.century) |c| c * 100 + f.iso_yy.? else twoDigitYear(f.iso_yy.?))) else resolveYear(&f, b.year);
+            jd = ydayToJd(y, f.yday.?, change);
         } else {
-            const has_year = f.year != null or f.yy != null or f.century != null;
+            const any_year = has_year or f.century != null;
             const y = resolveYear(&f, b.year);
-            const m = f.month orelse (if (has_year) @as(i64, 1) else b.month);
-            const d = f.day orelse (if (has_year or f.month != null) @as(i64, 1) else b.day);
+            const m = f.month orelse (if (any_year) @as(i64, 1) else b.month);
+            const d = f.day orelse (if (any_year or f.month != null) @as(i64, 1) else b.day);
             jd = toJd(y, m, d, change);
         }
     }
@@ -1771,7 +1795,7 @@ fn subScan(it: *Interp, args: []const Value) Error!Value {
     const utc = localToUtc(z, local);
     // A local time that a change to daylight time skips.
     if (check and utc + at(z, utc).offset != local) return invalid(it, "invalid time (does not exist in this time-zone)", "out-of-time");
-    if (check and has_date and f.dow != null and f.pos_wk != @max(f.pos_jd, @max(f.pos_md, @max(f.pos_yd, f.pos_wk)))) {
+    if (check and has_date and f.dow != null and !by_week) {
         if (@mod(jd + 1, 7) != @mod(f.dow.?, 7)) return invalid(it, "invalid day of week", "day of week");
     }
     return .{ .int = utc };
