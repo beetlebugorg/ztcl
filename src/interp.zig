@@ -2149,7 +2149,7 @@ pub const Interp = struct {
         }
         try @import("tcl9.zig").apply(it);
         try @import("clock.zig").msgcatSync(it);
-        if (it.findCommand("package") != null) it.provideOO();
+        if (it.capabilities & @backingInt(Capability.package) != 0) it.provideOO(true);
         @import("pkg.zig").retagTcl(it) catch |e| switch (e) {
             error.OutOfMemory => return error.OutOfMemory,
             else => {},
@@ -2160,7 +2160,7 @@ pub const Interp = struct {
     /// and the version variables of ::oo. As tclOO.c, `package ifneeded`
     /// knows each too, so `package versions` lists it. A change of the
     /// version of Tcl provides them again.
-    fn provideOO(it: *Interp) void {
+    fn provideOO(it: *Interp, again: bool) void {
         // As the setup of a capability, this uses no compute units.
         const left = it.compute_limit;
         const mark = it.meter_mark;
@@ -2170,10 +2170,16 @@ pub const Interp = struct {
             it.compute_limit = left;
             it.meter_mark = mark;
         }
+        // A change of version forgets the packages of the old one, with
+        // no script: the package command of a safe interpreter has no
+        // forget, and an error sets errorInfo.
+        if (again) for ([_][]const u8{ "TclOO", "tcl::oo" }) |n| {
+            _ = it.pkg.table.orderedRemove(n);
+        };
         _ = it.eval(if (it.tcl9())
-            "package forget TclOO tcl::oo; package provide TclOO 1.3.1; package ifneeded TclOO 1.3.1 {# Already present, OK?}; package provide tcl::oo 1.3.1; package ifneeded tcl::oo 1.3.1 {# Already present, OK?}; namespace eval ::oo {variable patchlevel 1.3.1 version 1.3}"
+            "package provide TclOO 1.3.1; package ifneeded TclOO 1.3.1 {# Already present, OK?}; package provide tcl::oo 1.3.1; package ifneeded tcl::oo 1.3.1 {# Already present, OK?}; namespace eval ::oo {variable patchlevel 1.3.1 version 1.3}"
         else
-            "package forget TclOO tcl::oo; package provide TclOO 1.1.0; package ifneeded TclOO 1.1.0 {# Already present, OK?}; namespace eval ::oo {variable patchlevel 1.1.0 version 1.1.0}") catch {};
+            "package provide TclOO 1.1.0; package ifneeded TclOO 1.1.0 {# Already present, OK?}; namespace eval ::oo {variable patchlevel 1.1.0 version 1.1.0}") catch {};
     }
 
     /// True when the interpreter follows Tcl 9.0 or 9.1.
@@ -2288,7 +2294,7 @@ pub const Interp = struct {
             // its errors. The capability `cext` puts the loader in its
             // place.
             try it.register("load", @import("pkg.zig").cmdLoad);
-            it.provideOO();
+            it.provideOO(false);
             // auto_path, the pkgIndex.tcl search, auto_load, and history.
             _ = it.eval(@embedFile("library.tcl")) catch {};
         }
