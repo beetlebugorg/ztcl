@@ -186,7 +186,7 @@ fn require(it: *Interp, name: []const u8, reqs: []const Value, exact: bool) Erro
     while (true) {
         const p = try entry(it, name);
         // A script that provides the package requires it again.
-        if (p.version == null and !it.tcl9()) if (p.loading) |ver| {
+        if (p.version == null) if (p.loading) |ver| {
             var want: std.ArrayList(u8) = .empty;
             if (exact) {
                 try want.print(a, " exactly {s}", .{try it.str(reqs[0])});
@@ -232,28 +232,21 @@ fn require(it: *Interp, name: []const u8, reqs: []const Value, exact: bool) Erro
             }
             const had = p.version != null;
             _ = it.evalScript(script) catch |e| switch (e) {
-                // In Tcl 8.6, `return` in the script is a bad code.
-                error.TclReturn => if (it.tcl9()) {
+                // `return` in the script is a bad code, and the error of
+                // the script stays as it is, with the script in the trace
+                // (tclPkg.c: SelectPackageFinal, 8.6 and 9.1).
+                error.TclReturn => {
                     it.ret_code = .ok;
                     it.ret_level = 1;
                     it.ret_opts = &.{};
-                } else {
-                    it.ret_code = .ok;
-                    it.ret_level = 1;
-                    it.ret_opts = &.{};
+                    if (!had) p.version = null;
                     return it.failCode("TCL PACKAGE BADRESULT", "attempt to provide package {s} {s} failed: bad return code: 2", .{ name, try it.str(b[0]) });
                 },
                 error.TclError => {
-                    // In Tcl 8.6 the error of the script stays as it is,
-                    // and the trace names the script.
-                    if (!it.tcl9()) {
-                        // A version that the script provided before its
-                        // error is not provided.
-                        if (!had) p.version = null;
-                        if (it.in_error) it.error_info.print(a, "\n    (\"package ifneeded {s} {s}\" script)", .{ name, try it.str(b[0]) }) catch {};
-                        return e;
-                    }
-                    it.result = .{ .str = try std.fmt.allocPrint(a, "attempt to provide package {s} {s} failed: {s}", .{ name, try it.str(b[0]), try it.str(it.result) }) };
+                    // A version that the script provided before its
+                    // error is not provided.
+                    if (!had) p.version = null;
+                    if (it.in_error) it.error_info.print(a, "\n    (\"package ifneeded {s} {s}\" script)", .{ name, try it.str(b[0]) }) catch {};
                     return e;
                 },
                 error.TclBreak, error.TclContinue, error.TclCustom => return it.failCode("TCL PACKAGE BADRESULT", "attempt to provide package {s} {s} failed: bad return code: {d}", .{ name, try it.str(b[0]), @as(u32, switch (e) {
@@ -264,7 +257,10 @@ fn require(it: *Interp, name: []const u8, reqs: []const Value, exact: bool) Erro
                 else => return e,
             };
             const now = (try entry(it, name)).version orelse
-                return it.failCode("TCL PACKAGE UNPROVIDED", "attempt to provide package {s} {s} failed: package {s} {s} not provided", .{ name, try it.str(b[0]), name, try it.str(b[0]) });
+                if (it.tcl9())
+                    return it.failCode("TCL PACKAGE UNPROVIDED", "attempt to provide package {s} {s} failed: no version of package {s} provided", .{ name, try it.str(b[0]), name })
+                else
+                    return it.failCode("TCL PACKAGE UNPROVIDED", "attempt to provide package {s} {s} failed: package {s} {s} not provided", .{ name, try it.str(b[0]), name, try it.str(b[0]) });
             if (compare(try version(it, .{ .str = now }), best_v) != 0) {
                 return it.failCode("TCL PACKAGE WRONGVERSION", "attempt to provide package {s} {s} failed: package {s} {s} provided instead", .{ name, try it.str(b[0]), name, now });
             }
