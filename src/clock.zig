@@ -1070,7 +1070,7 @@ fn parseOpts(it: *Interp, args: []const Value, usage: []const u8, allow_format: 
             o.validate = try @import("expr.zig").truthy(it, v);
         } else {
             if (it.tcl9()) {
-                const list: []const u8 = if (allow_base) "-base, -format, -gmt, -locale, -timezone, or -validate" else if (allow_format) "-format, -gmt, -locale, or -timezone" else "-gmt, -locale, or -timezone";
+                const list: []const u8 = if (allow_base) "-base, -format, -gmt, -locale, -timezone or -validate" else if (allow_format) "-format, -gmt, -locale, or -timezone" else "-gmt, -locale, or -timezone";
                 return it.failCode(try codeWord(it, "CLOCK badOption", w), "bad option \"{s}\": must be {s}", .{ w, list });
             }
             const code = try codeWord(it, "CLOCK badOption", w);
@@ -1512,6 +1512,8 @@ const Scan = struct {
                 f.jd = @divFloor(total, 86400);
                 f.jd_tod = @mod(total, 86400);
                 f.pos_jd = seq;
+                // %EJ, %Ej, and %s: the last one wins (clock-7.18).
+                f.secs = null;
                 continue;
             }
             var n: ?i64 = null;
@@ -1599,6 +1601,10 @@ const Scan = struct {
                     if (neg) big = -big;
                     if (big > std.math.maxInt(i64) or big < std.math.minInt(i64)) return p.it.failCode(if (p.it.tcl9()) "CLOCK dateTooLarge" else "CLOCK integervalueTooLarge", "integer value too large to represent", .{});
                     if (mod == 'E' and p.it.tcl9()) f.local_secs = @intCast(big) else f.secs = @intCast(big);
+                    if (p.it.tcl9() and f.jd_tod != null) {
+                        f.jd = null;
+                        f.jd_tod = null;
+                    }
                 },
                 'S' => f.second = n orelse (p.num(2) orelse return false),
                 'Q' => {
@@ -1752,7 +1758,7 @@ fn resolveYear(f: *const Fields, base_year: i64) i64 {
 }
 
 fn subScan(it: *Interp, args: []const Value) Error!Value {
-    const usage = "clock scan string ?-base seconds? ?-format string? ?-gmt boolean? ?-locale LOCALE? ?-timezone ZONE?";
+    const usage = if (it.tcl9()) "clock scan string ?-base seconds? ?-format string? ?-gmt boolean? ?-locale LOCALE? ?-timezone ZONE? ?-validate boolean?" else "clock scan string ?-base seconds? ?-format string? ?-gmt boolean? ?-locale LOCALE? ?-timezone ZONE?";
     if (args.len < 1) return it.failCode("CLOCK wrongNumArgs", "wrong # args: should be \"{s}\"", .{usage});
     const text = try it.str(args[0]);
     const o = try parseOpts(it, args[1..], usage, true, true);
@@ -1885,13 +1891,17 @@ fn invalid(it: *Interp, what: []const u8, code: []const u8) Error {
 fn validFields(it: *Interp, f: *const Fields, base_year: i64, change: i64) Error!void {
     // The range of a year of the text, from `configure -min-year` and
     // `-max-year`.
-    if (f.year != null or f.yy != null or f.century != null) {
+    // CLF_YEAR of Tcl 9.1 comes from %y and %Y only; %C alone sets the
+    // century (ClockValidDate of tclClock.c checks the ISO year first).
+    const iso: ?i64 = if (f.iso_year != null or f.iso_yy != null) (f.iso_year orelse (if (f.century) |c| c * 100 + f.iso_yy.? else twoDigitYear(f.iso_yy.?))) else null;
+    if (iso) |y| if (y < it.clock.min_year or y > it.clock.max_year) return invalid(it, "invalid iso year", "iso year");
+    if (f.year != null or f.yy != null) {
         const y = resolveYear(f, base_year);
         if (y < it.clock.min_year or y > it.clock.max_year) return invalid(it, "invalid year", "year");
-    }
-    if (f.iso_year != null or f.iso_yy != null) {
-        const y = f.iso_year orelse (if (f.century) |c| c * 100 + f.iso_yy.? else twoDigitYear(f.iso_yy.?));
-        if (y < it.clock.min_year or y > it.clock.max_year) return invalid(it, "invalid iso year", "iso year");
+        if (iso) |iy| if (iy != y) return invalid(it, "ambiguous year", "year");
+    } else if (iso == null and f.century != null) {
+        const y = resolveYear(f, base_year);
+        if (y < it.clock.min_year or y > it.clock.max_year) return invalid(it, "invalid year", "year");
     }
     if (f.month) |m| if (m < 1 or m > 12) return invalid(it, "invalid month", "month");
     if (f.day) |d| {
