@@ -108,18 +108,18 @@ check "sort-inbox: an unknown kind stays" [file isfile $tmp/inbox/weird.xyz]
 check "sort-inbox: with no --allow the tool has no file command" \
     [has [inDir $tmp/inbox {out $ztcl --root . $ex/personal-tools/sort-inbox.tcl}] {invalid command name}]
 file copy $ex/personal-tools/sample/bank.csv $tmp/data/
-set o [out $ztcl --root $tmp/data --allow file,channels $ex/personal-tools/csvlib.tcl $ex/personal-tools/csv-report.tcl]
+set o [out $ztcl --root $tmp/data --allow file,channels --scripts $ex/personal-tools/csvlib.tcl $ex/personal-tools/csv-report.tcl]
 check "csv-report: the totals" [has $o {15 rows, 1 skipped, total 6484.56}]
 check "csv-report: the JSON" [has [bytes $tmp/data/bank.report.json] {"2026-09": 2156.61}]
 
 # ---- train: the DSL with no capability ----
 set d $ex/train
 set libs [list $d/lib/tensor.tcl $d/lib/graph.tcl $d/lib/train.tcl $d/spirals.tcl]
-set o [out $ztcl --compute 200000000 --mem 268435456 {*}$libs]
+set o [out $ztcl --compute 200000000 --mem 268435456 --scripts {*}$libs]
 check "spirals: the accuracy" [has $o {accuracy on new points: 0.9980}]
 check "spirals: no file command" [has $o {open a file: 1 \(invalid command name "open"\)}]
 check "spirals: the compute limit stops the run" \
-    [has [out $ztcl --compute 1000000 {*}$libs] {compute limit reached}]
+    [has [out $ztcl --compute 1000000 --scripts {*}$libs] {compute limit reached}]
 check "xor: the trained net" [has [out $ztcl --allow file,channels $d/xor.tcl] {xor of \(0 0\) \(0 1\) \(1 0\) \(1 1\): 0 1 1 0}]
 
 # ---- llm: a tiny random model gives the same text in each run ----
