@@ -42,6 +42,9 @@ pub const supported = on_arm or on_x86 or on_win;
 
 const stack_size: usize = if (builtin.mode == .debug) 16 << 20 else 1 << 20;
 
+/// The count of stacks that the pool keeps for new coroutines.
+const pool_stacks = 4;
+
 const Saved = struct {
     frame: *interp.Frame,
     ns: []const u8,
@@ -62,6 +65,10 @@ const Saved = struct {
 
 pub const Coro = struct {
     name: []const u8,
+    /// The command of the coroutine. A `rename` changes its name, so
+    /// `info coroutine` and the end of the coroutine read the name here
+    /// (ztcl#2405).
+    cmd: ?*interp.Command = null,
     stack: []u8,
     sp: usize = 0,
     caller_sp: usize = 0,
@@ -327,16 +334,41 @@ fn enter(it: *Interp, c: *Coro) void {
 fn finish(it: *Interp, c: *Coro) ?*interp.Command {
     var gone: ?*interp.Command = null;
     if (!c.deleted) {
-        if (it.commands.get(c.name)) |cmd| {
+        const now = nameOf(c);
+        if (it.commands.get(now)) |cmd| {
             if (cmd.ctx == @as(?*anyopaque, c)) {
-                _ = it.commands.remove(c.name);
+                _ = it.commands.remove(now);
                 gone = cmd;
             }
         }
         it.epoch += 1;
     }
     it.coro_count -= 1;
-    it.coro_stacks.append(it.alloc(), c.stack) catch {};
+    // The pool keeps a few stacks for the next coroutines. The mark scans
+    // each block that it reaches, and the old words of a stack look like
+    // pointers, so a stack goes into the pool cleared. A stack past the
+    // pool is no root: the next collection frees it (ztcl#2403).
+    if (it.coro_stacks.items.len < pool_stacks) {
+        @memset(c.stack, 0);
+        it.coro_stacks.append(it.alloc(), c.stack) catch {};
+    }
+    c.stack = &.{};
+    // Something can still reach the ended coroutine: its command until
+    // the next collection, or a value that names it. The mark reads each
+    // word of it, so it keeps no frame, no word stack, and no address in
+    // its old stack (ztcl#2403). `transfer` and `failure` stay for the
+    // resumer.
+    c.sp = 0;
+    c.caller_sp = 0;
+    c.saved = .{ .frame = &it.global, .ns = "", .native_base = 0, .max_native = 0 };
+    c.words = &.{};
+    c.yield_words = null;
+    c.injected = .empty;
+    c.plain_injected = .empty;
+    c.probe = null;
+    c.probe_out = Value.empty;
+    c.prev = null;
+    c.site = null;
     return gone;
 }
 
@@ -347,7 +379,7 @@ fn outcome(it: *Interp, c: *Coro) Error!Value {
         // traces of the command run, as in Tcl (bug 0b809cd3fc).
         if (finish(it, c)) |cmd| if (cmd.traces != null) {
             const saved = .{ it.result, it.in_error, it.error_info };
-            try @import("trace.zig").commandEvent(it, cmd, c.name, "", 2);
+            try @import("trace.zig").commandEvent(it, cmd, cmd.name, "", 2);
             it.result, it.in_error, it.error_info = saved;
         };
         const out = c.transfer;
@@ -473,6 +505,7 @@ fn cmdCoroutine(it: *Interp, argv: []const Value, cmd: ?*Cmd) Error!Value {
     const command = try a.create(interp.Command);
     command.* = .{ .name = name, .impl = .{ .native = resumeCmd }, .ctx = c };
     try it.commands.put(a, name, command);
+    c.cmd = command;
     it.epoch += 1;
     it.coro_count += 1;
     enter(it, c);
@@ -629,7 +662,12 @@ pub fn current(it: *Interp) Error!Value {
     const c = it.coro orelse return Value.empty;
     // A coroutine whose command is gone has no name.
     if (c.deleted) return Value.empty;
-    return .{ .str = try std.fmt.allocPrint(it.alloc(), "::{s}", .{c.name}) };
+    return .{ .str = try std.fmt.allocPrint(it.alloc(), "::{s}", .{nameOf(c)}) };
+}
+
+/// The current name of the command of a coroutine that is not deleted.
+fn nameOf(c: *const Coro) []const u8 {
+    return if (c.cmd) |cmd| cmd.name else c.name;
 }
 
 pub fn register(it: *Interp) std.mem.Allocator.Error!void {

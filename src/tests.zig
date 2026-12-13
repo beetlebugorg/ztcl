@@ -4631,6 +4631,30 @@ test "oo::define: the errors of export and of an unknown word (#980)" {
     });
 }
 
+test "coroutine: info coroutine gives the name after a rename (#2405)" {
+    try check(&.{
+        .{ "proc w {} { set a [info coroutine]; rename [info coroutine] ::fresh; lappend a [info coroutine]; yield; rename ::fresh ::third; lappend a [info coroutine]; yield $a }; coroutine ::first w; set r [::fresh]; ::third; list $r [info commands ::third]", "{::first ::fresh ::third} {}" },
+    });
+}
+
+test "coroutine: an ended coroutine gives back its stack (#2403)" {
+    if (!tcl.coro.supported) return error.SkipZigTest;
+    var it: tcl.Interp = undefined;
+    try it.init(std.testing.allocator);
+    defer it.deinit();
+    _ = try it.eval("for {set i 0} {$i < 20} {incr i} { coroutine c$i apply {{} { yield 1; return 2 }}; c$i }");
+    // At most 4 stacks wait in the pool for the next coroutine.
+    try std.testing.expect(it.coro_stacks.items.len <= 4);
+    _ = try it.eval("info commands c*");
+    try std.testing.expectEqualStrings("", it.result.str);
+}
+
+test "regexp: a text with a wide character keeps the offsets of its characters (#2404)" {
+    try check(&.{
+        .{ "set t \"\\u00e9[string repeat abcdefghij 5000]x\"; list [regexp -indices {x$} $t m] $m [string length $t]", "1 {50001 50001} 50002" },
+    });
+}
+
 test "oo: an object in its destroy is still an object (#2383)" {
     try check(&.{
         .{ "set r {}; oo::class create C { variable x; constructor {} { trace add variable x unset [list apply {{s args} { lappend ::r [info object isa object $s] }} [self]] } }; [C new] destroy; set r", "1" },
