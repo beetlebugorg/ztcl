@@ -88,6 +88,9 @@ pub const State = struct {
     stream: device.AudioStream = undefined,
     info: device.AudioInfo = .{ .rate = 0, .buffer = 0, .latency_ms = 0 },
     live: bool = false,
+    /// The lost buffers of the output (`Host.audio_late`) that an `xrun`
+    /// event already gave.
+    late: u32 = 0,
     /// The lead of the last event `route` of the host, in ms; null
     /// until one comes. It wins over the latency of `info`.
     route_lead: ?u32 = null,
@@ -149,7 +152,7 @@ fn event(it: *Interp, p: *anyopaque, ev: device.AudioEvent) Error![]const u8 {
             if (r.lead_ms > 0) s.route_lead = r.lead_ms;
             if (r.reason == .old) pauseDevice(it, s);
         },
-        .remote => {},
+        .remote, .xrun => {},
     }
     return s.command;
 }
@@ -158,7 +161,23 @@ fn event(it: *Interp, p: *anyopaque, ev: device.AudioEvent) Error![]const u8 {
 /// events of the engine. True when it queued a script.
 fn poll(it: *Interp, p: *anyopaque) Error!bool {
     const s: *State = @ptrCast(@alignCast(p));
+    postLate(it, s);
     return drain(it, s);
+}
+
+/// Posts the buffers that the output lost since the last poll as an
+/// event `{xrun COUNT}` of the engine (ztcl#1140). The event loop runs
+/// the `-command` of the engine with it, as for the events of the host.
+fn postLate(it: *Interp, s: *State) void {
+    if (!s.live) return;
+    const h = it.device_host orelse return;
+    const f = h.audio_late orelse return;
+    const n = f(h.ctx);
+    if (n == s.late) return;
+    const lost = n -% s.late;
+    s.late = n;
+    const d = it.device orelse return;
+    d.sink.post(device.engine_handle, .{ .audio = .{ .xrun = lost } });
 }
 
 /// The longest `render`: 10 minutes.
@@ -437,6 +456,7 @@ fn configureEngine(it: *Interp, s: *State, args: []const Value) Error!Value {
                 return it.failCode("ZTCL AUDIO UNAVAILABLE", "the system has no sound output", .{});
             };
             s.live = true;
+            s.late = 0;
             d.audio_live = true;
             d.audio_poll = poll;
             d.audio_event = event;
@@ -1854,6 +1874,8 @@ const FakeOutput = struct {
     paused: bool = false,
     /// False: the system does not let the output start again.
     may_resume: bool = true,
+    /// The buffers that the output lost (`Host.audio_late`).
+    late: u32 = 0,
     title: [32]u8 = undefined,
     title_len: usize = 0,
     duration: f64 = 0,
@@ -1904,7 +1926,12 @@ const FakeOutput = struct {
     }
 
     fn table(f: *FakeOutput) device.Host {
-        return .{ .ctx = f, .audio_open = FakeOutput.open, .audio_close = FakeOutput.close, .audio_pause = FakeOutput.pause, .audio_resume = FakeOutput.@"resume", .audio_nowplaying = FakeOutput.nowplaying, .audio_category = FakeOutput.category };
+        return .{ .ctx = f, .audio_open = FakeOutput.open, .audio_close = FakeOutput.close, .audio_pause = FakeOutput.pause, .audio_resume = FakeOutput.@"resume", .audio_nowplaying = FakeOutput.nowplaying, .audio_category = FakeOutput.category, .audio_late = FakeOutput.lateOf };
+    }
+
+    fn lateOf(ctx: ?*anyopaque) u32 {
+        const f: *FakeOutput = @ptrCast(@alignCast(ctx.?));
+        return f.late;
     }
 
     /// A decoder of the host that knows one format: the bytes `FAKE`,
@@ -2068,6 +2095,21 @@ test "audio engine: a host with no output, and no sound device without the capab
     j.device_host = .{ .ctx = &g, .audio_open = FakeOutput.open, .audio_close = FakeOutput.close };
     try std.testing.expect(j.findCommand("ztcl::audio") == null);
     try std.testing.expectEqual(@as(u32, 0), g.opens);
+}
+
+test "audio engine: the lost buffers of the output give {xrun COUNT} to -command (ztcl#1140)" {
+    var it: Interp = undefined;
+    try testInterp(&it);
+    defer it.deinit();
+    var f: FakeOutput = .{};
+    it.device_host = f.table();
+    try expectEval(&it, "ztcl::audio configure -device default -command {lappend ::ev}; update; info exists ::ev", "0");
+    // Each event gives the buffers that the output lost since the last one.
+    f.late = 3;
+    try expectEval(&it, "update; set ::ev", "{xrun 3}");
+    try expectEval(&it, "update; set ::ev", "{xrun 3}");
+    f.late = 5;
+    try expectEval(&it, "update; set ::ev", "{xrun 3} {xrun 2}");
 }
 
 test "audio engine: an interruption pauses the output, and -interruption resume starts it again" {
