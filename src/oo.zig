@@ -2194,7 +2194,12 @@ fn cmdDefine(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
     }
     if (!known) {
         const a = it.alloc();
-        const run_words = try a.dupe(Value, &.{ .{ .str = "namespace" }, .{ .str = "eval" }, .{ .str = space }, try value.newList(a, argv[2..]) });
+        const cmd_words = try a.dupe(Value, argv[2..]);
+        // In a definition namespace of TIP 524, a unique prefix of a
+        // command of the namespace names it, as FindCommand of
+        // tclOODefineCmds.c finds it.
+        if (custom) cmd_words[0] = .{ .str = try prefixIn(it, space, try it.str(argv[2])) };
+        const run_words = try a.dupe(Value, &.{ .{ .str = "namespace" }, .{ .str = "eval" }, .{ .str = space }, try value.newList(a, cmd_words) });
         // As in Tcl, the trace starts at this call: the command runs
         // as a word of oo::define, with no script of its own.
         return it.callWords(run_words) catch |e| {
@@ -2210,6 +2215,27 @@ fn cmdDefine(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
     const words = try it.alloc().dupe(Value, argv[2..]);
     words[0] = .{ .str = try std.fmt.allocPrint(it.alloc(), "{s} {s} {s}", .{ try it.str(argv[0]), try it.str(argv[1]), try it.str(argv[2]) }) };
     return defineOne(it, st, try it.str(argv[2]), words);
+}
+
+/// The command of the namespace `space` that `word` names: the word
+/// when it is a command there, or when no command or more than one
+/// starts with it; else the one command that starts with it.
+fn prefixIn(it: *Interp, space: []const u8, word: []const u8) Error![]const u8 {
+    const a = it.alloc();
+    if (word.len == 0 or std.mem.indexOfAny(u8, word, "*?[]\\:") != null) return word;
+    const q = try std.fmt.allocPrint(a, "info commands {s}::{s}*", .{ space, word });
+    const saved = it.result;
+    defer it.result = saved;
+    const got = it.eval(q) catch return word;
+    const list = it.list(got) catch return word;
+    var hit: ?[]const u8 = null;
+    for (list) |v| {
+        const t = tail(try it.str(v));
+        if (eql(t, word)) return word;
+        if (hit != null) return word;
+        hit = t;
+    }
+    return hit orelse word;
 }
 
 fn defineCmd(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
