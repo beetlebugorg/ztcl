@@ -12,9 +12,10 @@
 # of the repository (the table below) with the cache WORK/cache-REPO. A
 # missing file of the cache is no fault of main: the run tries once more
 # with a fresh cache. A failed run of GitHub on the same commit makes the
-# gate red too. Red: WORK/freeze-REPO gets the failures, the lander lands
-# only land/fix-* branches, and the events log gets RED. Green: the freeze
-# goes, and the events log gets GREEN.
+# gate red too, for the workflows of dev::gate::workflows only. Red:
+# WORK/freeze-REPO gets the failures, the lander lands only land/fix-*
+# branches, and the events log gets RED. Green: the freeze goes, and the
+# events log gets GREEN.
 #
 # The settings of the lander (lander/settings.tcl) apply, and one more key:
 # `wrap`, a command prefix for the steps, such as a slot of the host that
@@ -75,9 +76,24 @@ proc dev::gate::runSteps {repo wt cache log} {
 # The names of the failed runs of GitHub on the commit SHA of main.
 proc dev::gate::githubFails {repo sha} {
     if {[catch {dev::lander::slug $repo} slug]} { return "" }
-    if {[catch {exec gh run list -R $slug -b main -L 20 --json headSha,name,conclusion \
-            -q ".\[\]|select(.headSha==\"$sha\" and .conclusion==\"failure\")|.name" 2>@1} out]} { return "" }
-    join [lsort -unique [split [string trim $out] \n]] ,
+    if {[catch {exec gh run list -R $slug -b main -L 20 --json headSha,name,conclusion  -q ".\[\]|select(.headSha==\"$sha\" and .conclusion==\"failure\")|.name" 2>@1} out]} { return "" }
+    set counted [workflows $repo]
+    set bad {}
+    foreach name [split [string trim $out] \n] {
+        if {$name ne "" && $name in $counted} { lappend bad $name }
+    }
+    join [lsort -unique $bad] ,
+}
+
+# The workflows of GitHub whose failure on main makes the gate red: the
+# key `workflows` of the settings (repo -> names), else Main check and
+# Docs. A workflow that a person starts by hand to test something, such
+# as a run on desktop stacks, does not count.
+proc dev::gate::workflows {repo} {
+    set own {}
+    catch {set own [dev::lander::setting workflows]}
+    if {[dict exists $own $repo]} { return [dict get $own $repo] }
+    return {{Main check} Docs}
 }
 
 # One run. Gives 1 when main is green.
