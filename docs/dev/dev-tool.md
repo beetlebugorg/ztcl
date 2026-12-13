@@ -188,6 +188,53 @@ The workflow `main-check.yml` runs after each push to main: one build,
 `zig fmt --check`, and the checks of the reference and of the pages. When
 it fails, it comments on the issues of the commit.
 
+## The fast lander
+
+`./dev lander` lands the `land/*` branches with no compile (ztcl#2408). A branch lands when it passes the basic checks. The hourly gate compiles and tests main. While main is red, only `land/fix-*` branches land.
+
+```sh
+./dev lander once ztcl -dry                    # what a pass would do
+./dev lander once ztcl                         # one pass
+./dev lander check ztcl origin/main HEAD       # the basic checks of a range
+./dev lander watch                             # a pass every 60 s
+```
+
+A pass does these steps:
+
+1. It fetches, and makes the worktree `WORK/lander-REPO` at origin/main.
+2. It takes each `land/*` branch in the order of its last commit.
+3. It deletes a branch with no commit beyond main, and logs GONE.
+4. It rebases the branch on the stack. A file of suite counts takes the copy of main. When both sides only add lines to `src/ztcl.zig` or `src/tests.zig`, the merge keeps both sides. Any other conflict skips the branch.
+5. It runs the basic checks of `tools/dev/lander/checks.tcl`, and the Docs proof for a change of the Docs build.
+6. It pushes the stack to main. Then it logs LANDED, comments on each issue that a commit names, and deletes the branches.
+
+A skip goes to the events log once for each branch and tip.
+
+The basic checks are a table. Each row has a name, the repositories of the row, and a body that gives the reason of a skip:
+
+| Check | A branch fails when it |
+|---|---|
+| `symlink` | adds a symbolic link |
+| `cache` | adds `.zig-cache`, `zig-cache`, or `zig-out` |
+| `localpath` | adds a path `/home/NAME` or `/Users/NAME` (ztk) |
+| `reference` | adds a command with no entry in `docs/reference/` (ztcl); a line `No-ref: REASON` skips it |
+| `sitemenu` | adds a page of `docs/modules/` or `docs/commands/` that is not in `docs/site/fm/pages.fm` |
+| `zigfmt` | changes `src/` with Zig files that fail `zig fmt --check` |
+| `test` | changes `src/` with no test; a line `No-test: REASON` skips it |
+| `docs` | changes `src/` with no change of `docs/`, `changes/`, or `book/` |
+
+A change of white space only, a branch of `zig fmt` commits only, and a change of tests only need no test and no docs.
+
+The settings of the host are not in git. The file `$DEV_LANDER`, else `~/.config/ztcl-dev/lander.tcl`, holds a dict with these keys:
+
+- `work`: the folder of the worktrees, the locks, and the freeze files.
+- `events`: the events log.
+- `next`: the name of the next release.
+- `repos`: each repository name and its checkout.
+- `ignore`: the branches that never land.
+
+The file `tools/dev/lander/settings.tcl` names the default of each key. `tests/dev/lander.tcl` (the check `lander`) runs the passes on a test repository with a bare origin.
+
 ## The layout
 
 ```

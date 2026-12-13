@@ -1,0 +1,152 @@
+# Copyright (c) 2026 Jeremy Collins
+# SPDX-License-Identifier: BSD-2-Clause
+#
+# Tests of the fast lander, ./dev lander (tools/dev/lander.tcl, ztcl#2408).
+# Each case pushes branches land/* to a bare origin in a temp folder, runs
+# a pass, and checks main, the branches that stay, and the events log:
+#
+# - a change of src/ with a test and a changes/ entry lands, and its
+#   branch goes away;
+# - a change of src/ with no test, and a branch that adds a symbolic
+#   link, stay with one SKIP line each, also after a second pass;
+# - a branch whose commits are on main goes away with a GONE line;
+# - two branches that each add a line to src/tests.zig at the same place
+#   both land (the union of the conflict);
+# - with a freeze file, only land/fix-* lands;
+# - ./dev lander check gives exit code 1 and the reason.
+#
+# Use: ztcl --allow file,channels,exec,env --tclsh tests/dev/lander.tcl
+# It needs git and zig on the PATH.
+
+set top [file dirname [file dirname [file dirname [file normalize [info script]]]]]
+set tmp [file join [expr {[info exists env(TMPDIR)] ? $env(TMPDIR) : "/tmp"}] lander-test-[pid]]
+file delete -force $tmp
+file mkdir $tmp
+set fails 0
+
+proc check {name got want} {
+    if {$got ne $want} {
+        puts "FAIL $name: got {$got}, want {$want}"
+        incr ::fails
+    } else {
+        puts "ok   $name"
+    }
+}
+
+proc wfile {path text} {
+    file mkdir [file dirname $path]
+    set f [open $path w]
+    puts -nonewline $f $text
+    close $f
+}
+
+proc g {dir args} { exec git -C $dir {*}$args 2>@1 }
+
+# The work tree of the test: a clone of the bare origin.
+set origin [file join $tmp origin.git]
+set wc [file join $tmp wc]
+exec git init -q --bare -b main $origin
+exec git clone -q $origin $wc 2>@1
+g $wc config user.name Test
+g $wc config user.email test@example.org
+wfile $wc/src/a.zig "pub fn a() u8 {\n    return 1;\n}\n"
+wfile $wc/src/tests.zig "test \"a\" {}\n"
+wfile $wc/README.md "test repo\n"
+g $wc add -A
+g $wc commit -q -m "Start"
+g $wc push -q origin main
+
+# A branch land/NAME from main with the files `files` (path text ...).
+proc branch {name msg files {link ""}} {
+    global wc
+    g $wc checkout -q -B work origin/main
+    foreach {p t} $files { wfile $wc/$p $t }
+    if {$link ne ""} { file link -symbolic $wc/$link README.md }
+    g $wc add -A
+    g $wc commit -q -m $msg
+    g $wc push -q -f origin work:refs/heads/$name
+}
+
+set settings [file join $tmp settings.tcl]
+wfile $settings "work [list $tmp/work]\nrepos [list [list t $wc]]\nnext beta\n"
+set env(DEV_LANDER) $settings
+
+proc dev {args} {
+    global top
+    set rc [catch {exec sh $top/dev {*}$args 2>@1} out]
+    return [list $rc $out]
+}
+proc events {kind} {
+    global tmp
+    set f [file join $tmp work lander-events.log]
+    if {![file exists $f]} { return {} }
+    set fh [open $f]; set lines [split [string trim [read $fh]] \n]; close $fh
+    lsearch -all -inline -glob $lines "* $kind *"
+}
+proc heads {} {
+    global wc
+    lsort [lmap l [split [g $wc ls-remote --heads origin land/*] \n] {lindex [split [lindex $l 1] /] end}]
+}
+proc onMain {path} {
+    global wc
+    g $wc fetch -q origin
+    expr {![catch {g $wc cat-file -e origin/main:$path}]}
+}
+
+# 1. Good, no test, link, and a second import of src/tests.zig.
+branch land/good "Add b" [list src/b.zig "pub fn b() u8 {\n    return 2;\n}\n\ntest \"b\" {}\n" changes/b.md "Add b.\n"]
+branch land/notest "Add c" [list src/c.zig "pub fn c() u8 {\n    return 3;\n}\n" changes/c.md "Add c.\n"]
+branch land/link "Add a link" {} link
+branch land/imp1 "Import one" [list src/tests.zig "test \"a\" {}\ntest \"one\" {}\n" src/one.zig "test \"one\" {}\n" changes/one.md "One.\n"]
+branch land/imp2 "Import two" [list src/tests.zig "test \"a\" {}\ntest \"two\" {}\n" src/two.zig "test \"two\" {}\n" changes/two.md "Two.\n"]
+
+lassign [dev lander check t origin/main origin/land/notest] rc out
+check "check: exit code of a range with no test" $rc 1
+check "check: the reason" [string match "*no test*" $out] 1
+
+lassign [dev lander once t] rc out
+check "pass 1: exit code" $rc 0
+check "pass 1: good is on main" [onMain src/b.zig] 1
+check "pass 1: both imports are on main" [list [onMain src/one.zig] [onMain src/two.zig]] {1 1}
+check "pass 1: the union of src/tests.zig" [g $wc show origin/main:src/tests.zig] "test \"a\" {}\ntest \"one\" {}\ntest \"two\" {}"
+check "pass 1: the branches that stay" [heads] {link notest}
+check "pass 1: one LANDED line" [llength [events LANDED]] 1
+check "pass 1: two SKIP lines" [llength [events SKIP]] 2
+
+lassign [dev lander once t] rc out
+check "pass 2: no new SKIP line" [llength [events SKIP]] 2
+
+# 2. A branch with each commit on main already goes away.
+g $wc fetch -q origin
+g $wc checkout -q -B old origin/main~1
+g $wc cherry-pick origin/main >/dev/null
+g $wc push -q -f origin old:refs/heads/land/old
+lassign [dev lander once t] rc out
+check "gone: the branch goes away" [heads] {link notest}
+check "gone: one GONE line" [llength [events GONE]] 1
+
+# 2b. A conflict of src/tests.zig where a side removes a line is no
+# union: the second branch stays.
+branch hold/imp4 "Import four" [list src/tests.zig "test \"a\" {}\ntest \"one\" {}\ntest \"two\" {}\ntest \"four\" {}\n" src/four.zig "test \"four\" {}\n" changes/four.md "Four.\n"]
+branch land/rename "Rename two" [list src/tests.zig "test \"a\" {}\ntest \"one\" {}\ntest \"2\" {}\n" changes/r.md "R.\n"]
+dev lander once t
+g $wc fetch -q origin
+g $wc push -q origin origin/hold/imp4:refs/heads/land/imp4
+g $wc push -q origin :refs/heads/hold/imp4
+lassign [dev lander once t] rc out
+check "removal: the first branch lands" [g $wc show origin/main:src/tests.zig] "test \"a\" {}\ntest \"one\" {}\ntest \"2\" {}"
+check "removal: the second branch stays" [heads] {imp4 link notest}
+g $wc push -q origin :refs/heads/land/imp4
+
+# 3. With a freeze file, only land/fix-* lands.
+wfile [file join $tmp work freeze-t] "main is red\n"
+branch land/later "Add d" [list changes/d.md "Add d.\n"]
+branch land/fix-red "Fix the red main" [list changes/e.md "Fix.\n"]
+lassign [dev lander once t] rc out
+check "freeze: the fix lands" [onMain changes/e.md] 1
+check "freeze: the other branch waits" [onMain changes/d.md] 0
+check "freeze: the branches that stay" [heads] {later link notest}
+
+if {!$fails && ![info exists env(KEEP)]} { file delete -force $tmp }
+puts [expr {$fails ? "lander: $fails failed" : "lander: all passed"}]
+exit [expr {$fails > 0}]

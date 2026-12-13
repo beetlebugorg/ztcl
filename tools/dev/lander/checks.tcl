@@ -1,0 +1,196 @@
+# Copyright (c) 2026 Jeremy Collins
+# SPDX-License-Identifier: BSD-2-Clause
+#
+# The basic checks of a branch, with no compile (ztcl#2408). The lander
+# runs them on the range BASE..TIP after the rebase of the branch on main;
+# the hourly gate compiles and tests main.
+#
+# Each check is a row of a table: its name, the repositories that it
+# applies to (* for each), and a body that gets the dict `c` (repo, dir,
+# base, tip) and gives "" when the range passes, else the reason of the
+# skip. The checks run in the order of the table, and the first reason
+# stops the run. `./dev lander check` runs them alone.
+
+namespace eval dev::lander {
+    # name -> {repos body}, in order.
+    variable rules {}
+}
+
+proc dev::lander::rule {name repos body} {
+    variable rules
+    dict set rules $name [list $repos $body]
+}
+
+# The output of git in the folder of the check, or "" on an error.
+proc dev::lander::git {c args} {
+    if {[catch {exec git -C [dict get $c dir] {*}$args 2>@1} out]} { return "" }
+    return $out
+}
+
+# The output of git, and an error when git fails.
+proc dev::lander::gitOrFail {c args} {
+    exec git -C [dict get $c dir] {*}$args 2>@1
+}
+
+proc dev::lander::range {c} { return "[dict get $c base]..[dict get $c tip]" }
+
+# The files that the range changes, with a filter of git diff (AM, A).
+proc dev::lander::files {c {filter ""}} {
+    set f [expr {$filter eq "" ? {} : [list --diff-filter=$filter]}]
+    split [git $c diff --name-only {*}$f [dict get $c base] [dict get $c tip]] \n
+}
+
+# The text of each commit message of the range.
+proc dev::lander::messages {c} {
+    git $c log --format=%B [range $c]
+}
+
+# True when a commit of the range has the line "KEY: REASON".
+proc dev::lander::hasLine {c key} {
+    regexp -line "^$key: \\S" [messages $c]
+}
+
+# The added lines of the diff of the range, with no "+" mark.
+proc dev::lander::added {c args} {
+    set out {}
+    foreach l [split [git $c diff [dict get $c base] [dict get $c tip] -- {*}$args] \n] {
+        if {[string match +* $l] && ![string match +++* $l]} { lappend out [string range $l 1 end] }
+    }
+    return $out
+}
+
+# True when a change of src/*.zig needs a test and docs: not white space
+# only, not zig fmt commits only, and not tests only.
+proc dev::lander::needsTestAndDocs {c} {
+    set src [lsearch -all -inline -regexp [files $c] {^src/.*\.zig$}]
+    if {![llength $src]} { return 0 }
+    if {[git $c diff -w --ignore-blank-lines [dict get $c base] [dict get $c tip] -- src] eq ""} { return 0 }
+    set subjects [split [git $c log --format=%s [range $c]] \n]
+    if {[llength [lsearch -all -inline -not -regexp $subjects {^Format .*zig fmt}]] == 0} { return 0 }
+    set notest [lsearch -all -inline -not -regexp [lsearch -all -inline -regexp [files $c] {^src/}] {_tests?\.zig$|^src/tests/}]
+    return [expr {[llength $notest] > 0}]
+}
+
+dev::lander::rule symlink * {
+    # No symbolic link goes into git (#2375 put the link .zig-cache on main).
+    foreach l [split [git $c diff --raw --diff-filter=AM [dict get $c base] [dict get $c tip]] \n] {
+        if {[regexp {^:[0-7]+ 120000 } $l]} { return "adds a symbolic link" }
+    }
+    return ""
+}
+
+dev::lander::rule cache * {
+    foreach f [files $c AM] {
+        if {[regexp {(^|/)(\.zig-cache|zig-cache|zig-out|\.zig-global-cache)(/|$)} $f]} { return "adds a cache or zig-out" }
+    }
+    return ""
+}
+
+dev::lander::rule localpath ztk {
+    # The repo check of the CI of ztk fails on a local path in a tracked file.
+    foreach l [added $c] {
+        if {[regexp {/(home|Users)/[A-Za-z0-9_.-]+} $l]} { return "adds a local path (/home/NAME or /Users/NAME)" }
+    }
+    return ""
+}
+
+dev::lander::rule reference ztcl {
+    # Each command that the range adds has an entry in docs/reference/: the
+    # new register("NAME") of src/ (not in a test block, a test file, or a
+    # Windows file that the Linux run of ref-coverage does not see) and the
+    # new procs of src/library.tcl. The skip list of
+    # tools/docs/ref-coverage.tcl applies, a name that ends in :: is a
+    # prefix made at run time, and a line "No-ref: REASON" skips the check.
+    if {[hasLine $c No-ref]} { return "" }
+    set skip ""
+    regexp -line {^\s*variable SKIP \{(.*)\}$} [git $c show [dict get $c tip]:tools/docs/ref-coverage.tcl] -> skip
+    set names {}
+    set diff [git $c diff -U0 [dict get $c base] [dict get $c tip] -- {src/*.zig} {src/**/*.zig} \
+        {:!src/tests/**} {:!src/*tests.zig} {:!src/**/*_test.zig} {:!src/*_test.zig} {:!src/win*.zig} {:!src/dde.zig}]
+    set intest 0
+    foreach l [split $diff \n] {
+        if {[string match @@* $l]} { set intest [string match {*@@ test "*} $l]; continue }
+        if {[string match {+test "*} $l]} { set intest 1 }
+        if {[string match +* $l] && ![string match ++* $l] && !$intest} {
+            foreach {- n} [regexp -all -inline {register\("([^"]+)"} $l] { lappend names $n }
+        }
+        if {[string match "+\}*" $l]} { set intest 0 }
+    }
+    foreach l [added $c src/library.tcl] {
+        if {[regexp {^proc (\S+)} $l -> n]} { lappend names $n }
+    }
+    set missing {}
+    foreach n [lsort -unique [lmap n $names {string trimleft $n :}]] {
+        if {[string match *:: $n]} continue
+        if {$skip ne "" && [regexp -- $skip $n]} continue
+        set re [format {^\s*(command\s+(::)?\Q%1$s\E(\s|$)|names\s.*(^|[\s{])(::)?\Q%1$s\E([\s}]|$))} $n]
+        # git grep -q: exit code 0 when a line matches.
+        if {[catch {exec git -C [dict get $c dir] grep -qP $re [dict get $c tip] -- docs/reference}]} {
+            lappend missing $n
+        }
+    }
+    if {[llength $missing]} { return "no entry in docs/reference/ for [join $missing { }]" }
+    return ""
+}
+
+dev::lander::rule sitemenu * {
+    # A new page of a module (ztcl) or of a command (ztk) is in the site
+    # menu, or the site build fails on the link to it.
+    set menu [git $c show [dict get $c tip]:docs/site/fm/pages.fm]
+    foreach f [files $c A] {
+        if {![regexp {^docs/(modules|commands)/[^/]+\.md$} $f] || [string match */README.md $f]} continue
+        if {![regexp -line "^[string map {. \\.} $f] " $menu]} { return "$f is not in docs/site/fm/pages.fm" }
+    }
+    return ""
+}
+
+dev::lander::rule zigfmt * {
+    # The Zig files of a change of src/ that needs a test pass zig fmt.
+    if {![needsTestAndDocs $c]} { return "" }
+    set zf [lsearch -all -inline -glob [files $c AM] *.zig]
+    if {![llength $zf]} { return "" }
+    set tmp [file join [setting work] fmt-[pid]]
+    file delete -force $tmp
+    foreach f $zf {
+        file mkdir [file join $tmp [file dirname $f]]
+        dev::write [file join $tmp $f] [gitOrFail $c show [dict get $c tip]:$f]\n
+    }
+    set bad [catch {exec zig fmt --check {*}[lmap f $zf {file join $tmp $f}] 2>@1}]
+    file delete -force $tmp
+    return [expr {$bad ? "zig fmt" : ""}]
+}
+
+dev::lander::rule test * {
+    # A change of src/ comes with a test: a test file, a new test block,
+    # or a line "No-test: REASON".
+    if {![needsTestAndDocs $c]} { return "" }
+    if {[hasLine $c No-test]} { return "" }
+    foreach f [files $c] {
+        if {[regexp {(^|/)tests/|(^|/|_)tests?\.zig$|\.test$} $f]} { return "" }
+    }
+    foreach l [added $c {src/*.zig} {src/**/*.zig}] {
+        if {[regexp {^\s*test "} $l]} { return "" }
+    }
+    return "no test"
+}
+
+dev::lander::rule docs * {
+    # A change of src/ comes with docs: docs/, changes/, or book/.
+    if {![needsTestAndDocs $c]} { return "" }
+    foreach f [files $c] {
+        if {[regexp {^(docs|changes|book)/} $f]} { return "" }
+    }
+    return "no docs or changes/ entry"
+}
+
+# Runs the checks of the table on a range. Gives "" or the first reason.
+proc dev::lander::basic {c} {
+    variable rules
+    dict for {name row} $rules {
+        lassign $row repos body
+        if {$repos ne "*" && [dict get $c repo] ni $repos} continue
+        set why [apply [list c $body ::dev::lander] $c]
+        if {$why ne ""} { return $why }
+    }
+    return ""
+}
