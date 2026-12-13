@@ -18,8 +18,9 @@ pub const main =
     \\       ztcl ?flags? --scripts a.tcl ?flags? b.tcl ... more scripts in one interpreter, with an empty argv
     \\       ztcl --tclsh [flags] script.tcl [arguments]   the words after the script are its arguments
     \\       ztcl version                                  the version (also --version)
+    \\       ztcl help [COMMAND]                           the usage, or the usage of a command
     \\       ztcl init [--library] NAME|PATH               write a new project
-    \\       ztcl run [options] [ARG...]                   run the project of this folder
+    \\       ztcl run [options] [--] [ARG...]              run the project of this folder
     \\       ztcl test [FILE...]                           run the tests of the project of this folder
     \\       ztcl env [-json | NAME ...]                   the settings of the host and of the build
     \\       ztcl code [SCRIPT | COMMAND ARG ...]          the tools of ztcl::code with short output
