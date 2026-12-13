@@ -124,6 +124,13 @@ fn cmdAudio(it: *Interp, argv: []const Value, _: ?*interp.Cmd) Error!Value {
                 script = try it.str(argv[i + 1]);
             } else return it.fail("bad option \"{s}\": must be -command, -loop, or -volume", .{opt});
         }
+        // A host with no player of its own plays the file on the engine
+        // (ztcl#1140), as CoreAudio does on macOS.
+        const engine_cmd = @import("audio/cmd.zig");
+        if ((host == null or host.?.play == null) and engine_cmd.canPlayFile(it)) {
+            const src: [2]Value = if (data) |d| .{ .{ .str = "-data" }, d } else .{ argv[2], Value.empty };
+            return engine_cmd.playFile(it, if (data != null) src[0..2] else src[0..1], sound.volume, sound.plays, .{ .str = script }, readFile);
+        }
         const f = (host orelse return unavailable(it, "audio")).play orelse return unavailable(it, "audio");
         sound.bytes = if (data) |d| try @import("more.zig").bytesOf(it, d) else try readFile(it, argv[2]);
         if (sound.bytes.len == 0) return it.failCode("ZTCL AUDIO VALUE", "a sound has no bytes", .{});

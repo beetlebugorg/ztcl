@@ -100,7 +100,7 @@ pub const max_waiting = 8;
 pub const When = union(enum) { now, bar: i64, frame: u64, next_bar };
 
 pub const Cmd = union(enum) {
-    play: struct { id: u32, sound: *Sound, at: u64, gain: f32, pan: f32, choke: u16 },
+    play: struct { id: u32, sound: *Sound, at: u64, gain: f32, pan: f32, choke: u16, loops: u32 = 1 },
     stop: struct { id: u32, at: u64 },
     set: struct { id: u32, gain: f32, pan: f32 },
     /// Stop each voice of the sound now, and give it back on `freed`.
@@ -308,6 +308,9 @@ const Voice = struct {
     gain: f32,
     pan: f32,
     choke: u16,
+    /// The plays of the sound that are left, this one included, or 0 to
+    /// play it again until a stop (`play FILE -loop`).
+    loops: u32 = 1,
     /// The frame of the engine where the fade of a stop starts, or null.
     stop_at: ?u64 = null,
     /// The frames of the fade that are left, once it started.
@@ -373,7 +376,7 @@ pub const Engine = struct {
 
     /// `vel` is the velocity of the hit, 0 to 1: the gain of the step or of
     /// `play`, before the gain of the track. It picks the layer.
-    fn startVoice(e: *Engine, id: u32, snd: *Sound, at: u64, vel: f32, gain: f32, pan: f32, choke: u16) void {
+    fn startVoice(e: *Engine, id: u32, snd: *Sound, at: u64, vel: f32, gain: f32, pan: f32, choke: u16) *Voice {
         if (choke != 0) for (&e.voices) |*slot| {
             if (slot.*) |*v| if (v.choke == choke and v.stop_at == null) {
                 v.stop_at = @max(at, e.frame);
@@ -381,6 +384,7 @@ pub const Engine = struct {
         };
         const slot = e.freeSlot();
         slot.* = .{ .id = id, .sound = snd, .pcm = snd.pick(vel), .at = at, .gain = gain, .pan = pan, .choke = choke };
+        return &slot.*.?;
     }
 
     /// The pattern of a command, when it still plays.
@@ -445,7 +449,7 @@ pub const Engine = struct {
                 if (first and q.tracks.tracks.len > 0) if (q.tracks.tracks[0].sound) |snd| {
                     const t = q.tracks.tracks[0];
                     accent = q.step == 0;
-                    e.startVoice(quiet, snd, gf, if (accent) 1 else o.accent, (if (accent) 1 else o.accent) * t.gain, t.pan, t.choke);
+                    _ = e.startVoice(quiet, snd, gf, if (accent) 1 else o.accent, (if (accent) 1 else o.accent) * t.gain, t.pan, t.choke);
                 };
             } else if (!muted) {
                 const swing: u64 = if (q.step % 2 == 1) o.swingTicks() else 0;
@@ -461,7 +465,7 @@ pub const Engine = struct {
                     const snd = t.sound orelse continue;
                     if (g <= 0) continue;
                     const at = q.map.frameAt(q.tick + swing + st.offset);
-                    e.startVoice(quiet, snd, at, g, g * t.gain, t.pan, t.choke);
+                    _ = e.startVoice(quiet, snd, at, g, g * t.gain, t.pan, t.choke);
                 }
             }
             const pos: Position = .{ .bar = @intCast(q.bar), .beat = @intCast(q.step / o.sub + 1), .step = @intCast(q.step + 1), .muted = muted };
@@ -485,7 +489,9 @@ pub const Engine = struct {
 
     fn apply(e: *Engine, c: Cmd) void {
         switch (c) {
-            .play => |p| e.startVoice(p.id, p.sound, p.at, p.gain, p.gain, p.pan, p.choke),
+            .play => |p| {
+                e.startVoice(p.id, p.sound, p.at, p.gain, p.gain, p.pan, p.choke).loops = p.loops;
+            },
             .stop => |s| for (&e.voices) |*slot| {
                 if (slot.*) |*v| if (v.id == s.id and v.stop_at == null) {
                     v.stop_at = @max(s.at, e.frame);
@@ -593,7 +599,12 @@ pub const Engine = struct {
         const gr = g * (if (v.pan < 0) 1 + v.pan else 1);
         const pcm = v.pcm;
         while (k < n) : (k += 1) {
-            if (v.pos >= total) return .{ .id = v.id, .frame = e.frame + k, .stopped = false };
+            if (v.pos >= total) {
+                // A loop plays the sound again from its first frame.
+                if (v.loops == 1 or total == 0) return .{ .id = v.id, .frame = e.frame + k, .stopped = false };
+                if (v.loops > 1) v.loops -= 1;
+                v.pos = 0;
+            }
             var f: f32 = 1;
             if (v.stop_at) |s| if (e.frame + k >= s) {
                 if (v.fading == 0) return .{ .id = v.id, .frame = e.frame + k, .stopped = true };
@@ -605,7 +616,7 @@ pub const Engine = struct {
             out[@intCast(k * 2 + 1)] += pcm[i + 1] * gr * f;
             v.pos += 1;
         }
-        if (v.pos >= total) return .{ .id = v.id, .frame = end, .stopped = false };
+        if (v.pos >= total and (v.loops == 1 or total == 0)) return .{ .id = v.id, .frame = end, .stopped = false };
         return null;
     }
 };

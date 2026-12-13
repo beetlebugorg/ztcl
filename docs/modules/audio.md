@@ -39,7 +39,7 @@ So the end does not arrive while the event loop does not run: a script needs `vw
 | Case | What the script gets |
 |---|---|
 | The capability `audio` is off | The command does not exist: `invalid command name "ztcl::audio"`, with the errorCode `TCL LOOKUP COMMAND ztcl::audio`. |
-| The host has no audio (the `ztcl` program on a desktop, iOS and macOS in this version) | `play` gives the error `audio is not available on this platform`, and `session KIND` `the audio session is not available on this platform`, with the errorCode `ZTCL AUDIO UNAVAILABLE`. |
+| The host has no audio (the web, or a host with no sound output) | `play` gives the error `audio is not available on this platform`, and `session KIND` `the audio session is not available on this platform`, with the errorCode `ZTCL AUDIO UNAVAILABLE`. |
 | The bytes are no sound that the player reads | `play` gives the error `the sound did not play` with the errorCode `ZTCL AUDIO FAILED`, or the sound ends with `status error`. |
 | `play FILE` with no capability `channels` | The error `a sound file needs the capability channels: use -data`, with the errorCode `ZTCL AUDIO FILE`. |
 | The permission of the user | Sounds need none. |
@@ -53,11 +53,11 @@ So the end does not arrive while the event loop does not run: a script needs `vw
 | Platform | The player |
 |---|---|
 | Android (ztk) | `MediaPlayer`: WAV, MP3, AAC, Ogg, and the other formats of Android |
-| iOS and macOS (ztk) | none in this version: `ZTCL AUDIO UNAVAILABLE` |
-| The `ztcl` program, Linux, Windows | none |
+| iOS and macOS (ztk), and the `ztcl` program on macOS | the audio engine on CoreAudio: WAV, and MP3, AAC, CAF, and AIFF with the decoder of the system |
+| Linux and Windows (ztk and the `ztcl` program) | the audio engine on ALSA or WASAPI: WAV |
 | The web | none |
 
-The `ztcl` program has no player; `--fake-device` gives it the fake host of the examples (`src/device_fake.zig`). `docs/dev/audio-engine.md` of the repository is the design of an audio engine with exact timing, for each platform.
+A host with no player of its own plays a file on the audio engine: `play` starts the device `default` when no device is set, and gives the id of a voice, such as `voice2`. `--fake-device` gives the `ztcl` program the fake host of the examples (`src/device_fake.zig`). `docs/dev/audio-engine.md` of the repository is the design of an audio engine with exact timing, for each platform.
 
 ## Files and the capability
 

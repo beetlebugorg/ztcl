@@ -1,0 +1,2 @@
+- **`ztcl::audio play FILE` on the audio engine:** a host with no player of its own, such as the `ztcl` program on macOS, Linux, and Windows, plays a file on the engine. `play` starts the device `default` when no device is set, and gives the id of a voice, such as `voice2`, for `stop` and `volume`. `-volume` is the gain of the voice, and `-loop` plays the sound again. The end of the voice unloads the sound (#1140).
+<!-- area: Modules -->
