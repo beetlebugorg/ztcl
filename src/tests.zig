@@ -6263,3 +6263,15 @@ test "Tcl 9 writes a character with no byte in a table encoding as a strict erro
         \\set l
     )));
 }
+
+test "the error trace of an enter trace names the trace script" {
+    var it: tcl.Interp = undefined;
+    try it.init(std.testing.allocator);
+    defer it.deinit();
+    try std.testing.expectEqualStrings("bar\n    while executing\n\"error bar\"\n    (enter trace on \"foo 1\")|INNER {error bar}", try it.str(try it.eval(
+        \\proc foo args {}
+        \\trace add execution foo enter {error bar;#}
+        \\catch {foo 1} m d
+        \\return "[dict get $d -errorinfo]|[dict get $d -errorstack]"
+    )));
+}
