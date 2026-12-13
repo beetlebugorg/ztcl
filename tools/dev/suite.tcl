@@ -197,7 +197,13 @@ proc dev::suite::prepare {cfg file} {
     set extra [dict get $cfg extra]
     # The helpers of the Tcl 9 tests (::tcltests::localIPv4Address).
     # Only a run of Tcl 9.1: the files of Tcl 8.6 have no such helpers, and the constraints of this file skip tests there.
-    if {"9.1" in [dict get $cfg opts] && [file exists [file join $root tcltests.tcl]]} {lappend extra [file join $root tcltests.tcl]}
+    # The file calls testConstraint, so it goes after tcltest.tcl.
+    set helpers {}
+    if {"9.1" in [dict get $cfg opts] && [file exists [file join $root tcltests.tcl]]} {
+        # tcltest.test tests the package tcltest itself, and runs 108 tests
+        # only with the helpers before tcltest.tcl, as before (42 after).
+        if {$file eq "tcltest.test"} {lappend extra [file join $root tcltests.tcl]} else {set helpers [list [file join $root tcltests.tcl]]}
+    }
     if {[file exists $root.main.tcl]} {lappend extra $root.main.tcl}
     if {$winFile} {
         # $env(TEMP) is the host path $root.tmp. With the path rules of
@@ -215,7 +221,7 @@ proc dev::suite::prepare {cfg file} {
         lappend extra $root.platform.tcl
     }
     set cmd [concat $env [timeLimit] [list $runner] $options --tclsh-mode --keep-going --scripts $extra \
-        [list [dev::path tools suite tcltest.tcl] $file [dev::path tools suite tcltest-end.tcl]]]
+        [list [dev::path tools suite tcltest.tcl]] $helpers [list $file [dev::path tools suite tcltest-end.tcl]]]
     list $root $cmd
 }
 
