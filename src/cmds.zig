@@ -2067,6 +2067,8 @@ fn infoCmdtype(it: *Interp, argv: []const Value, word: []const u8) Error!?Value 
         "object"
     else if ((comptime features.on("oo")) and f == &@import("oo.zig").myCmd)
         "privateObject"
+    else if ((comptime features.on("zlib")) and f == &@import("zlib.zig").streamCmd)
+        "zlibStream"
     else
         "native";
     return .{ .str = kind };

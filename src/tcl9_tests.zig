@@ -189,3 +189,12 @@ test "info vars in namespace eval lists only the namespace in 9.1 (testutils.tcl
         .{ "set g 1; namespace eval v { variable x 1 }; namespace eval v { info vars ::g* }", "::g", "::g" },
     });
 }
+
+test "info cmdtype gives zlibStream for a zlib stream (ztcl#2383)" {
+    if (comptime !@import("features.zig").on("zlib")) return error.SkipZigTest;
+    var it: tcl.Interp = undefined;
+    try it.init(std.testing.allocator);
+    defer it.deinit();
+    try it.setTclVersion(.v9_1);
+    try std.testing.expectEqualStrings("zlibStream", try run(&it, "set s [zlib stream gzip]; set t [info cmdtype $s]; $s close; set t"));
+}
