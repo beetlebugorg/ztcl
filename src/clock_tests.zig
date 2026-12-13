@@ -101,7 +101,7 @@ test "clock scan of Tcl 9.1: a day of the year against a month and a day" {
     try it.setTclVersion(.v9_1);
     try t.expectEqualStrings("{unable to convert input string: ambiguous day} {CLOCK invInpStr day}", try ev(&it, "catch {clock scan 19700101002 -format %Y%m%d%j -gmt 1 -base 0} m o; list $m [dict get $o -errorcode]"));
     try t.expectEqualStrings("86400", try ev(&it, "clock scan 19700102002 -format %Y%m%d%j -gmt 1 -base 0"));
-    try t.expectEqualStrings("86400", try ev(&it, "clock scan 19700101002 -format %Y%m%d%j -gmt 1 -base 0 -validate 0"));
+    try t.expectEqualStrings("0", try ev(&it, "clock scan 19700101002 -format %Y%m%d%j -gmt 1 -base 0 -validate 0"));
 }
 
 test "clock scan of Tcl 9.1: a numeric field leaves digits for the next fields" {
@@ -113,4 +113,15 @@ test "clock scan of Tcl 9.1: a numeric field leaves digits for the next fields" 
     try t.expectEqualStrings("2001-01-01", try ev(&it, "clock format [clock scan 111 -format %d%m%y -gmt 1 -base 0] -format %Y-%m-%d -gmt 1"));
     try t.expectEqualStrings("2001-01-11", try ev(&it, "clock format [clock scan {111 1} -format %d%m%y -gmt 1 -base 0] -format %Y-%m-%d -gmt 1"));
     try t.expectEqualStrings("2011-01-02 13:12:00", try ev(&it, "clock format [clock scan {1112 13120} -format {%y%m%d %H%M%S} -gmt 1 -base 0] -format {%Y-%m-%d %T} -gmt 1"));
+}
+
+test "clock scan of Tcl 9.1: a Julian day wins over the other fields in any order" {
+    var it: tcl.Interp = undefined;
+    try it.init(t.allocator);
+    defer it.deinit();
+    try it.allow(@backingInt(tcl.interp.Capability.clock));
+    try it.setTclVersion(.v9_1);
+    try t.expectEqualStrings("0 0", try ev(&it, "list [clock scan {2440588 000101} -format {%J %y%m%d} -gmt 1 -base 0] [clock scan {000101 2440588} -format {%y%m%d %J} -gmt 1 -base 0]"));
+    try t.expectEqualStrings("0 0", try ev(&it, "list [clock scan {1970W014 0201} -format {%GW%V%u %m%d} -gmt 1 -base 0] [clock scan {0201 1970W014} -format {%m%d %GW%V%u} -gmt 1 -base 0]"));
+    try t.expectEqualStrings("unable to convert input string: invalid day of week", try ev(&it, "catch {clock scan {0 1} -format {%s %u} -gmt 1 -base 0} m; set m"));
 }

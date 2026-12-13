@@ -325,6 +325,7 @@ command clock {
             example {clock scan 24:00:00 -format %H:%M:%S -base 0 -gmt 1} 86400
             example {clock scan 13/13/2017 -gmt 1 -validate 0} 1515801600
             example {clock scan 111 -format %d%m%y -gmt 1 -base 0} 978307200
+            example {clock scan {000101 2440588} -format {%y%m%d %J} -gmt 1 -base 0} 0
             error {clock scan 13/13/2017 -gmt 1} {unable to convert input string: invalid month} {CLOCK invInpStr month}
             error {clock scan "13:00 am" -base 0 -gmt 1} {unable to convert input string: invalid time (hour)} {CLOCK invInpStr hour}
             error {clock scan 2017-366 -format %Y-%j -gmt 1} {unable to convert input string: invalid day of year} {CLOCK invInpStr {day of year}}
