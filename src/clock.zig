@@ -2018,9 +2018,11 @@ fn configureSync(it: *Interp) std.mem.Allocator.Error!void {
     if (it.tcl9()) {
         if (it.commands.get(name) != null) return;
         try it.register(name, cmdConfigure);
+        // The folder comes from ::tcl_library, with no catch: an error
+        // here sets ::errorInfo of a new interp (init-0.1).
         // The zone files are built in, so this folder holds none: the
         // tests of the constraint tcltzdata skip.
-        _ = it.eval("namespace eval ::tcl::clock {variable DataDir [expr {[catch {info library} l] ? {} : $l}]/tzdata}") catch {};
+        _ = it.eval("namespace eval ::tcl::clock {variable DataDir [expr {[info exists ::tcl_library] ? $::tcl_library : {}}]/tzdata}") catch {};
     } else if (it.commands.get(name) != null) {
         _ = it.eval("rename ::tcl::unsupported::clock::configure {}; unset -nocomplain ::tcl::clock::DataDir") catch {};
     }
