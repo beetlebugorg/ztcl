@@ -1,0 +1,2 @@
+- **`clock` of Tcl 9.1 range errors:** `clock format` of a time past 0x00F0000000000000 seconds, and a value out of 64 bits, fail with the code `CLOCK badOption` and the word. A scan of `%s` out of 64 bits and of a Julian day past `-max-jdn` fail with `CLOCK dateTooLarge`. An error of the free form keeps its columns and has the code `TCL VALUE DATE PARSE` or `TCL VALUE DATE MULTIPLE` (#2383).
+<!-- area: Compatibility -->
