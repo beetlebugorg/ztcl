@@ -563,7 +563,7 @@ pub fn isSmall(c: *const interp.Command) bool {
 /// `::tcl::LibraryScript`: the text of src/library.tcl, which the Safe
 /// Base runs in a safe child as Tcl sources init.tcl there.
 pub fn cmdLibraryScript(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
-    if (argv.len != 1) return it.wrongArgs("::tcl::LibraryScript");
+    if (argv.len != 1) return it.wrongArgs("tcl::LibraryScript");
     return .{ .str = @embedFile("library.tcl") };
 }
 

@@ -105,7 +105,8 @@ command safe::interpCreate {
     example {set c [safe::interpCreate -accessPath {/a /b}]; safe::interpFindInAccessPath $c /b} {$p(:1:)}
     example {interp eval $c {expr {6 * 7}}} 42
     example {interp issafe $c} 1
-    example {file mkdir lib; set f [open lib/hi.tcl w]; puts $f {set greeting hello}; close $f; set s [safe::interpCreate -accessPath [list [file join [pwd] lib]]]; interp eval $s {source [file join [lindex $auto_path 0] hi.tcl]}} hello
+    example {file mkdir lib; set f [open lib/hi.tcl w]; puts $f {set greeting hello}; close $f; set s [safe::interpCreate -accessPath [list [file join [pwd] lib]]]; interp eval $s {source [file join [lindex $auto_path 0] hi.tcl]}} hello -tcl 8.6
+    example {file mkdir lib; set f [open lib/hi.tcl w]; puts $f {set greeting hello}; close $f; set l [file join [pwd] lib]; set s [safe::interpCreate -accessPath [list $l] -autoPath [list $l]]; interp eval $s {source [file join [lindex $auto_path 0] hi.tcl]}} hello -tcl 9.1
     example {catch {interp eval $s {source /etc/passwd}} m; set m} {permission denied}
     example {interp eval $s {glob -directory [lindex $auto_path 0] *.tcl}} {{$p(:0:)/hi.tcl}} -note {glob gives the paths with the token.}
     example {interp eval $s exit; interp exists $s} 0
