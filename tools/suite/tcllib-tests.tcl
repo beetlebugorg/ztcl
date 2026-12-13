@@ -58,7 +58,7 @@ foreach name $argv {
     puts $f "cd /modules/$mod"
     close $f
     lassign [run::capture timeout 600 $tcl --tcl 8.6 --compute 2000000000 --mem 2147483648 --allow channels,file,clock \
-        --root $root $root/cd.tcl [file join $here suite tcltest.tcl] [file join $here suite tcllib-shim.tcl] \
+        --root $root --scripts $root/cd.tcl [file join $here suite tcltest.tcl] [file join $here suite tcllib-shim.tcl] \
         $root/modules/$mod/$name.test [file join $here suite tcltest-end.tcl]] - out
     file delete -force $root
     set line ""
