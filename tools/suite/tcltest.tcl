@@ -248,18 +248,25 @@ proc tcltest::test {name desc args} {
     # The test runs in the frame of the caller. Four lists and `RunTest`
     # give the body the levels of `info frame` of tcltest. `tailcall`
     # ends this frame first, so the body has one proc frame above it.
-    tailcall uplevel 0 [list uplevel 0 [list uplevel 0 [list uplevel 0 [list ::tcltest::RunTest $name $body $t]]]]
+    # testguard of the suite runner gives each test the same compute
+    # units: a test that reaches the limit fails alone. It calls
+    # `RunTest` and adds no level, so `info frame` of the body is the
+    # same.
+    set run [list ::tcltest::RunTest $name $body $t]
+    if {[llength [info commands ::testguard]]} {
+        set run [list ::testguard -onlimit [list ::tt_limit $name $t] {*}$run]
+    }
+    tailcall uplevel 0 [list uplevel 0 [list uplevel 0 [list uplevel 0 $run]]]
+}
+
+# The end of a test that reached the compute limit.
+proc tt_limit {name t msg} {
+    tt_finish $name $t 1 $msg [list -code 1 -level 0 -errorcode {ZTCL SUITE COMPUTE} -errorinfo $msg]
 }
 
 proc tcltest::RunTest {name script t} {
     if {![tt_setup $name $t]} return
-    # testguard of the suite runner gives each test the same compute
-    # units: a test that reaches the limit fails alone.
-    if {[llength [info commands ::testguard]]} {
-        set code [catch {::testguard uplevel 1 $script} actualAnswer opts]
-    } else {
-        set code [catch {uplevel 1 $script} actualAnswer opts]
-    }
+    set code [catch {uplevel 1 $script} actualAnswer opts]
     tt_finish $name $t $code $actualAnswer $opts
     return
 }
@@ -430,13 +437,7 @@ eval $tt_script
 # gives its lines in tcltest.tcl, as in tcltest.
 proc tcltest::RunTest {name script t} {
     if {![tt_setup $name $t]} return
-    # testguard of the suite runner gives each test the same compute
-    # units: a test that reaches the limit fails alone.
-    if {[llength [info commands ::testguard]]} {
-        set code [catch {::testguard uplevel 1 $script} actualAnswer opts]
-    } else {
-        set code [catch {uplevel 1 $script} actualAnswer opts]
-    }
+    set code [catch {uplevel 1 $script} actualAnswer opts]
     tt_finish $name $t $code $actualAnswer $opts
     return
 }

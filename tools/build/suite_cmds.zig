@@ -69,8 +69,16 @@ var budget: ?u64 = null;
 /// compute limit, the units come back and the error is one that
 /// `catch` takes, so the test fails alone and the next tests run
 /// (tools/suite/tcltest.tcl).
-fn cmdTestGuard(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
-    if (argv.len < 2) return it.wrongArgs("testguard cmd ?arg ...?");
+fn cmdTestGuard(it: *Interp, argv0: []const Value, _: ?*Cmd) Error!Value {
+    // `testguard ?-onlimit handler? cmd ?arg ...?`: with a handler, a
+    // run that reaches the limit calls the handler with the message.
+    var argv = argv0;
+    var handler: ?Value = null;
+    if (argv.len >= 3 and std.mem.eql(u8, try it.str(argv[1]), "-onlimit")) {
+        handler = argv[2];
+        argv = argv[2..];
+    }
+    if (argv.len < 2) return it.wrongArgs("testguard ?-onlimit handler? cmd ?arg ...?");
     const b = budget orelse blk: {
         budget = it.compute_limit;
         break :blk it.compute_limit;
@@ -83,7 +91,15 @@ fn cmdTestGuard(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
         it.meter_mark = b;
         it.in_error = false;
         it.error_info = .empty;
-        return it.failCode("ZTCL SUITE COMPUTE", "compute limit reached", .{});
+        const msg = "compute limit reached";
+        if (handler) |h| {
+            const words = try it.list(h);
+            const call = try it.alloc().alloc(Value, words.len + 1);
+            @memcpy(call[0..words.len], words);
+            call[words.len] = .{ .str = msg };
+            return it.callWords(call);
+        }
+        return it.failCode("ZTCL SUITE COMPUTE", msg, .{});
     };
 }
 
