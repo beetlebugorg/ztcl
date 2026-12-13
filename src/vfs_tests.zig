@@ -172,7 +172,7 @@ test "vfs: zipfs mount of a file in the jail" {
     defer it.deinit();
     try tcl.fsroot.setRoot(&it, root);
     try it.allow(@backingInt(cap.channels) | @backingInt(cap.file));
-    try expectEv(&it, "zipfs mount /a.zip data", "");
+    try expectEv(&it, "zipfs mount /a.zip data", "//zipfs:/data");
     try expectEv(&it, "zipfs mount data", "/a.zip");
     try expectEv(&it, "source //zipfs:/data/lib/util.tcl; hello", "hello from zip");
     try expectEv(&it, "file exists /a.zip", "1");
@@ -226,9 +226,11 @@ test "vfs: a script unmounts its mountdata, and a UNC path is no mount point" {
     const b64 = try a.alloc(u8, std.base64.standard.Encoder.calcSize(stored_zip.len));
     defer a.free(b64);
     _ = std.base64.standard.Encoder.encode(b64, stored_zip);
-    const set = try std.fmt.allocPrint(a, "set d [binary decode base64 {s}]; zipfs mountdata $d m; llength [zipfs mount]", .{b64});
+    const set = try std.fmt.allocPrint(a, "set d [binary decode base64 {s}]; zipfs mountdata $d m", .{b64});
     defer a.free(set);
-    try expectEv(&it, set, "4");
+    try expectEv(&it, set, "//zipfs:/m");
+    try expectEv(&it, "llength [zipfs mount]", "4");
+    try expectEv(&it, "zipfs mount m", "Memory Buffer");
     try expectEv(&it, "zipfs unmount m; zipfs mount", "//zipfs:/app {}");
     try std.testing.expectEqualStrings("Invalid mount path \"//unc/share/foo\"", try evErr(&it, "zipfs mountdata $d //unc/share/foo"));
     try expectEv(&it, "zipfs mount", "//zipfs:/app {}");
