@@ -34,6 +34,8 @@ pub const Entry = struct {
     size: u64,
     csize: u64,
     crc: u32,
+    /// The local header has another CRC than the central folder.
+    crc_mismatch: bool = false,
     /// Seconds since 1970 (UTC).
     mtime: i64,
     /// The DOS date and time of the header, read as UTC: Tcl reads it
@@ -154,6 +156,7 @@ pub const Archive = struct {
     /// The data of a file entry. A stored entry is a slice of the
     /// archive. A deflate entry goes in a new buffer from `a`.
     pub fn extract(z: *const Archive, a: Allocator, e: *const Entry) Error![]const u8 {
+        if (e.crc_mismatch) return error.BadCrc;
         var raw = z.bytes[@intCast(e.data)..@intCast(e.data + e.csize)];
         var plain: ?[]u8 = null;
         if (e.encrypted) {
@@ -279,7 +282,7 @@ pub const Archive = struct {
             const enc = flags & 1 != 0 and !dir;
             if (method == .stored and csize != (if (enc) size + 12 else size)) return error.BadData;
             const check: u8 = if (flags & 8 != 0) @intCast(time >> 8) else @intCast(crc >> 24);
-            list.appendAssumeCapacity(.{ .name = name, .dir = dir, .method = method, .size = size, .csize = csize, .crc = crc, .mtime = mtime, .dos = dosTime(date, time), .data = data, .header = lh, .encrypted = enc, .check = check });
+            list.appendAssumeCapacity(.{ .name = name, .dir = dir, .method = method, .size = size, .csize = csize, .crc = crc, .mtime = mtime, .dos = dosTime(date, time), .data = data, .header = lh, .encrypted = enc, .check = check, .crc_mismatch = rd16(bytes, l + 6) & 8 == 0 and rd32(bytes, l + 14) != crc });
             p = next;
         }
         const entries = try list.toOwnedSlice(a);
@@ -434,6 +437,20 @@ test "zipread: an archive after other bytes" {
     defer z.deinit(a);
     const text = try z.extract(a, z.find("lib/util.tcl").?);
     a.free(text);
+}
+
+test "zipread: a local header with another CRC" {
+    const a = std.testing.allocator;
+    const buf = try a.dupe(u8, fixtures[1]);
+    defer a.free(buf);
+    var z0 = try Archive.parse(a, buf);
+    const l: usize = @intCast(z0.find("lib/util.tcl").?.header);
+    z0.deinit(a);
+    if (rd16(buf, l + 6) & 8 != 0) return error.SkipZigTest;
+    buf[l + 14] ^= 1;
+    var z = try Archive.parse(a, buf);
+    defer z.deinit(a);
+    try std.testing.expectError(error.BadCrc, z.extract(a, z.find("lib/util.tcl").?));
 }
 
 test "zipread: malformed archives are errors" {
