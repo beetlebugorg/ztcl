@@ -2143,10 +2143,22 @@ pub const Interp = struct {
         }
         try @import("tcl9.zig").apply(it);
         try @import("clock.zig").msgcatSync(it);
+        if (it.findCommand("package") != null) it.provideOO();
         @import("pkg.zig").retagTcl(it) catch |e| switch (e) {
             error.OutOfMemory => return error.OutOfMemory,
             else => {},
         };
+    }
+
+    /// TclOO 1.1.0 of Tcl 8.6.16, or TclOO and tcl::oo 1.3.1 of Tcl 9.1,
+    /// and the version variables of ::oo. As tclOO.c, `package ifneeded`
+    /// knows each too, so `package versions` lists it. A change of the
+    /// version of Tcl provides them again.
+    fn provideOO(it: *Interp) void {
+        _ = it.eval(if (it.tcl9())
+            "package forget TclOO tcl::oo; package provide TclOO 1.3.1; package ifneeded TclOO 1.3.1 {# Already present, OK?}; package provide tcl::oo 1.3.1; package ifneeded tcl::oo 1.3.1 {# Already present, OK?}; namespace eval ::oo {variable patchlevel 1.3.1 version 1.3}"
+        else
+            "package forget TclOO tcl::oo; package provide TclOO 1.1.0; package ifneeded TclOO 1.1.0 {# Already present, OK?}; namespace eval ::oo {variable patchlevel 1.1.0 version 1.1.0}") catch {};
     }
 
     /// True when the interpreter follows Tcl 9.0 or 9.1.
@@ -2261,10 +2273,7 @@ pub const Interp = struct {
             // its errors. The capability `cext` puts the loader in its
             // place.
             try it.register("load", @import("pkg.zig").cmdLoad);
-            // TclOO 1.1.0 of Tcl 8.6.16, and its version variables.
-            // As tclOO.c, `package ifneeded` knows it too, so `package
-            // versions TclOO` lists it.
-            _ = it.eval("package provide TclOO 1.1.0; package ifneeded TclOO 1.1.0 {# Already present, OK?}; namespace eval ::oo {variable patchlevel 1.1.0 version 1.1.0}") catch {};
+            it.provideOO();
             // auto_path, the pkgIndex.tcl search, auto_load, and history.
             _ = it.eval(@embedFile("library.tcl")) catch {};
         }
