@@ -120,13 +120,15 @@ dev::sub queue add {
 
 dev::sub queue first {
     Put items before the now item of a worker: the first becomes the now item.
+    An item that is in the queue already moves; it does not get a copy.
 } {
     name "" "the worker"
     items... "" "the items"
 } {
     set q [dev::queue::load]
     set rec [dev::queue::worker $q $name]
-    dict set rec items [concat $items [dict get $rec items]]
+    set rest [lmap i [dict get $rec items] {expr {$i in $items ? [continue] : $i}}]
+    dict set rec items [concat $items $rest]
     dev::queue::change $q $name $rec "first [join $items {, }]"
     puts [dev::queue::line $name [dict get [dev::queue::load] $name]]
 }

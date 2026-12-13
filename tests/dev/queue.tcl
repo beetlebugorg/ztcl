@@ -50,6 +50,10 @@ dev queue add w1 t#2 t#3
 check "add" [items w1] {t#2 t#3}
 dev queue first w1 t#1
 check "first" [items w1] {t#1 t#2 t#3}
+dev queue first w1 t#3
+check "first: an item of the queue moves" [items w1] {t#3 t#1 t#2}
+dev queue first w1 t#1 t#2
+check "first: two items move" [items w1] {t#1 t#2 t#3}
 dev queue note w1 builds it
 lassign [dev queue] rc out
 check "the line of a worker" [regexp {^w1 +now t#1 +next t#2 +\+1  \| builds it$} $out] 1
