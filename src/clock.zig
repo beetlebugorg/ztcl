@@ -911,6 +911,8 @@ fn formatInto(it: *Interp, out: *std.ArrayList(u8), f: []const u8, c: *const Ctx
                 'x' => try formatInto(it, out, try it.str(msg(it, L, "LOCALE_DATE_FORMAT")), c, depth + 1),
                 'X' => try formatInto(it, out, try it.str(msg(it, L, "LOCALE_TIME_FORMAT")), c, depth + 1),
                 'E' => try out.appendSlice(a, try it.str(msg(it, L, if (d.year <= 0) "BCE" else "CE"))),
+                // Tcl 9.1: the seconds of the local time.
+                's' => if (it.tcl9()) try pad(a, out, c.local, 1, '0') else try out.appendSlice(a, "%Es"),
                 // Tcl 9.1: the Julian date with the part of the day, from
                 // midnight (calendar) or from noon (astronomical).
                 'J' => try julianDate(a, out, d.jd * 86400 + @mod(c.local, 86400)),
@@ -1160,6 +1162,8 @@ const Fields = struct {
     jd: ?i64 = null,
     /// The time of day of `%EJ` or `%Ej` of Tcl 9.1, from the fraction.
     jd_tod: ?i64 = null,
+    /// `%Es` of Tcl 9.1: the seconds of the local time of the zone.
+    local_secs: ?i64 = null,
     iso_year: ?i64 = null,
     iso_yy: ?i64 = null,
     iso_week: ?i64 = null,
@@ -1594,7 +1598,7 @@ const Scan = struct {
                     }
                     if (neg) big = -big;
                     if (big > std.math.maxInt(i64) or big < std.math.minInt(i64)) return p.it.failCode(if (p.it.tcl9()) "CLOCK dateTooLarge" else "CLOCK integervalueTooLarge", "integer value too large to represent", .{});
-                    f.secs = @intCast(big);
+                    if (mod == 'E' and p.it.tcl9()) f.local_secs = @intCast(big) else f.secs = @intCast(big);
                 },
                 'S' => f.second = n orelse (p.num(2) orelse return false),
                 'Q' => {
@@ -1649,6 +1653,9 @@ const Scan = struct {
                 'R' => if (!try p.apply("%H:%M", depth + 1)) return false,
                 'T' => if (!try p.apply("%H:%M:%S", depth + 1)) return false,
                 'z', 'Z' => {
+                    // Tcl 9.1: a zone at the end of the text is optional
+                    // (CLF_OPTIONAL of ScnSTokenMap).
+                    if (p.it.tcl9() and p.i >= p.s.len) continue;
                     const st = p.i;
                     if (p.i < p.s.len and (p.s[p.i] == '+' or p.s[p.i] == '-')) {
                         var j = p.i;
@@ -1762,6 +1769,7 @@ fn subScan(it: *Interp, args: []const Value) Error!Value {
         f = p.f;
     }
     const check = it.tcl9() and o.validate;
+    if (f.local_secs) |ls| return .{ .int = if (f.offset) |off| ls - off else localToUtc(z, ls) };
     if (f.secs) |s| {
         // Tcl 9.1 checks a day of the week against the day of the seconds.
         if (check) if (f.dow) |w| {
@@ -1900,7 +1908,7 @@ fn validFields(it: *Interp, f: *const Fields, base_year: i64, change: i64) Error
     if (f.second) |sec| if (sec > 59) return invalid(it, "invalid time", "seconds");
     if (f.hour) |h| if (h == 24 and ((f.minute orelse 0) != 0 or (f.second orelse 0) != 0)) return invalid(it, "invalid time", "time");
     if (f.yday) |d| {
-        const y = resolveYear(f, base_year);
+        const y = if (f.year == null and f.yy == null and (f.iso_year != null or f.iso_yy != null)) (f.iso_year orelse (if (f.century) |c| c * 100 + f.iso_yy.? else twoDigitYear(f.iso_yy.?))) else resolveYear(f, base_year);
         if (d < 1 or d > toJd(y + 1, 1, 1, change) - toJd(y, 1, 1, change)) return invalid(it, "invalid day of year", "day of year");
         // A month and a day with a day of the year must name the same day
         // (ClockValidDate of tclClock.c, Tcl 9.1).

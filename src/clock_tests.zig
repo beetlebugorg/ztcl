@@ -182,3 +182,15 @@ test "clock scan of Tcl 9.1: the free form of 12 and 14 digits, the century, and
     try t.expectEqualStrings("1234483200", try ev(&it, "clock scan {} -format {} -gmt 1 -base 1234567890"));
     try t.expectEqualStrings("1", try ev(&it, "catch {clock scan {GMT +1000} -gmt 1 -base 0}"));
 }
+
+test "clock of Tcl 9.1: %Es, an optional %z at the end, and %j with %G" {
+    var it: tcl.Interp = undefined;
+    try it.init(t.allocator);
+    defer it.deinit();
+    try it.allow(@backingInt(tcl.interp.Capability.clock));
+    try it.setTclVersion(.v9_1);
+    try t.expectEqualStrings("3600", try ev(&it, "clock format 0 -format %Es -timezone CET-1"));
+    try t.expectEqualStrings("-3600", try ev(&it, "clock scan 0 -format %Es -timezone CET-1 -base 0"));
+    try t.expectEqualStrings("1246386600", try ev(&it, "clock scan 2009-06-30T18:30:00 -format %Y-%m-%dT%H:%M:%S%z -gmt 1 -base 0"));
+    try t.expectEqualStrings("31-12-2016", try ev(&it, "clock format [clock scan 366-2016 -format %j-%G -gmt 1 -base 0] -format %d-%m-%Y -gmt 1"));
+}
