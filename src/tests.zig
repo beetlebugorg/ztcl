@@ -6169,3 +6169,20 @@ test "a strict read error of Tcl 9 gives the text before the error as -data" {
         \\lappend l [dict exists $d -data]
     )));
 }
+
+test "Tcl 9 writes no end character at the close of a channel" {
+    var it: tcl.Interp = undefined;
+    try it.init(std.testing.allocator);
+    defer it.deinit();
+    try it.setTclVersion(.v9_1);
+    try it.allow(@backingInt(tcl.interp.Capability.channels));
+    try std.testing.expectEqualStrings("4", try it.str(try it.eval(
+        \\lassign [chan pipe] r w
+        \\fconfigure $w -translation lf -eofchar \x1A
+        \\puts $w abc
+        \\close $w
+        \\set n [string length [read $r]]
+        \\close $r
+        \\set n
+    )));
+}
