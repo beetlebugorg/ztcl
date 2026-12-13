@@ -42,6 +42,12 @@ check lander core {
     sh [shellQuote [runner]] --allow file,channels,exec,env --tclsh tests/dev/lander.tcl
 }
 
+# The gate of main (./dev gate, ztcl#2408) on a test repo: red, the
+# freeze of the lander, and green.
+check gate core {
+    sh [shellQuote [runner]] --allow file,channels,exec,env --tclsh tests/dev/gate.tcl
+}
+
 # The unit tests of the `ztcl` program.
 check unit core {
     zigTests [zig build test --summary all]
