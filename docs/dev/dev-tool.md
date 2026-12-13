@@ -262,7 +262,7 @@ The steps of ztcl are `zig fmt --check`, `zig build`, and `zig build test`. The 
 ./dev queue                          # one line for each worker
 ./dev queue worker cloud-worker1 -session ID
 ./dev queue add cloud-worker1 ztk#2245 ztk#2251
-./dev queue first cloud-worker1 ztk#2374   # the new now item
+./dev queue first cloud-worker1 ztk#2374   # the new now item; an item of the queue moves
 ./dev queue note cloud-worker1 land/2374-hide pushed
 ./dev queue done cloud-worker1       # the next item becomes the now item
 ./dev queue short                    # the workers with fewer than 2 items
