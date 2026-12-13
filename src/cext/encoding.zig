@@ -224,16 +224,51 @@ fn packageNames(a: std.mem.Allocator) std.mem.Allocator.Error![]const []const u8
     return out.items;
 }
 
+/// The system encoding of the environment of the process, as
+/// `enc.fromEnvironment` gives it from LC_ALL, LC_CTYPE, and LANG.
 pub fn Tcl_GetEncodingNameFromEnvironment(ds: *DString) callconv(.c) [*:0]const u8 {
     obj.Tcl_DStringInit(ds);
-    obj.dsAppend(ds, "utf-8");
+    obj.dsAppend(ds, envName(processEnv()));
     return @ptrCast(ds.string);
 }
 
-/// `Tcl_GetEncodingNameForUser` of Tcl 9: the encoding of the user, as
-/// `encoding user` gives it.
+/// The encoding name of the locale variables of `env`. Windows gives
+/// utf-8, as Tcl 9 on Windows 10 and later does.
+fn envName(env: []const [:0]const u8) []const u8 {
+    if (builtin.os.tag == .windows) return "utf-8";
+    return enc.envEncoding(env);
+}
+
+/// The locale variables of the environment of the process.
+fn processEnv() []const [:0]const u8 {
+    const S = struct {
+        threadlocal var buf: [3][:0]const u8 = undefined;
+    };
+    if (comptime !builtin.link_libc or builtin.os.tag == .windows) return &.{};
+    var n: usize = 0;
+    var p = std.c.environ;
+    while (p[0]) |e| : (p += 1) {
+        const pair = std.mem.span(e);
+        for ([_][]const u8{ "LC_ALL=", "LC_CTYPE=", "LANG=" }) |k| {
+            if (std.mem.startsWith(u8, pair, k) and n < S.buf.len) {
+                S.buf[n] = pair;
+                n += 1;
+            }
+        }
+    }
+    return S.buf[0..n];
+}
+
+/// `Tcl_GetEncodingNameForUser` of Tcl 9: the encoding of the user. On
+/// Unix it is the encoding of the environment, as in Tcl.
 pub fn Tcl_GetEncodingNameForUser(ds: *DString) callconv(.c) [*:0]const u8 {
     return Tcl_GetEncodingNameFromEnvironment(ds);
+}
+
+test "Tcl_GetEncodingNameFromEnvironment reads the locale variables" {
+    try std.testing.expectEqualStrings("iso8859-1", envName(&.{"LANG=C"}));
+    try std.testing.expectEqualStrings("iso8859-1", envName(&.{}));
+    try std.testing.expectEqualStrings("utf-8", envName(&.{ "LC_ALL=", "LANG=en_US.UTF-8" }));
 }
 
 pub fn Tcl_GetDefaultEncodingDir() callconv(.c) ?[*:0]const u8 {
