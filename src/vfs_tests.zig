@@ -85,7 +85,8 @@ test "vfs: the zipfs command" {
     try expectEv(&it, "zipfs exists //zipfs:/app/x", "0");
     try expectEv(&it, "lindex [zipfs info //zipfs:/app/data/big.txt] 1", "10390");
     try expectEv(&it, "zipfs list *.tcl", "//zipfs:/app/lib/util.tcl");
-    try expectEv(&it, "llength [zipfs list]", "4");
+    // The list has the mount point too, as in tclZipfs.c.
+    try expectEv(&it, "llength [zipfs list]", "5");
     try expectEv(&it, "zipfs list -regexp {util\\.tcl$}", "//zipfs:/app/lib/util.tcl");
     try expectEv(&it, "zipfs list -re {util\\.tcl$}", "//zipfs:/app/lib/util.tcl");
     try expectEv(&it, "zipfs list -glob *.tcl", "//zipfs:/app/lib/util.tcl");
@@ -234,4 +235,23 @@ test "vfs: a script unmounts its mountdata, and a UNC path is no mount point" {
     try expectEv(&it, "zipfs unmount m; zipfs mount", "//zipfs:/app {}");
     try std.testing.expectEqualStrings("Invalid mount path \"//unc/share/foo\"", try evErr(&it, "zipfs mountdata $d //unc/share/foo"));
     try expectEv(&it, "zipfs mount", "//zipfs:/app {}");
+}
+
+test "vfs: zipfs list names the mount point, find walks the folders above it, and cd enters a mount" {
+    var it: tcl.Interp = undefined;
+    try embedded(&it);
+    defer it.deinit();
+    try it.setTclVersion(.v9_1);
+    const zip = try tcl.zipwrite.write(std.testing.allocator, &.{.{ .name = "d/a.txt", .data = "hi" }}, false);
+    defer std.testing.allocator.free(zip);
+    try tcl.vfs.mountBytes(&it, "x/y", "", zip);
+    try expectEv(&it, "lsort [zipfs list //zipfs:/x*]", "//zipfs:/x/y //zipfs:/x/y/d/a.txt");
+    try expectEv(&it, "lsort [zipfs find //zipfs:/x]", "//zipfs:/x/y //zipfs:/x/y/d //zipfs:/x/y/d/a.txt");
+    try expectEv(&it, "cd //zipfs:/x/y; pwd", "//zipfs:/x/y");
+    // A relative path is then a path of the mount.
+    try expectEv(&it, "list [glob d/*] [file isfile d/a.txt] [zipfs find d]", "d/a.txt 1 d/a.txt");
+    try expectEv(&it, "set f [open d/a.txt]; set s [read $f]; close $f; set s", "hi");
+    try expectEv(&it, "cd d; pwd", "//zipfs:/x/y/d");
+    try std.testing.expectEqualStrings("couldn't change working directory to \"nope\": no such file or directory", try evErr(&it, "cd nope"));
+    try expectEv(&it, "cd //zipfs:/; pwd", "//zipfs:/");
 }

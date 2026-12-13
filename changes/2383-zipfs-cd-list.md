@@ -1,0 +1,1 @@
+- **`cd` enters a zipfs mount, and `zipfs list` and `zipfs find` give the paths of Tcl 9** (#2383): after `cd //zipfs:/app`, `pwd` gives that folder and a relative path is a path of the mount. `zipfs list` names each mount point, and `zipfs find` walks the folders above a mount point and the hidden names, on a path of the table or of the host.

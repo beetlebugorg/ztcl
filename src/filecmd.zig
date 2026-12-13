@@ -624,7 +624,7 @@ fn renameOrCopy(it: *Interp, args: []const Value, is_rename: bool) Error!Value {
         const src = try it.str(v);
         // A source on a mount of `vfs.zig` (only for a copy: `onMount`
         // gives the error of a rename).
-        const hit = if (vfs.isOurs(src)) try vfs.find(it, src) else null;
+        const hit = try vfs.find(it, src);
         const srel = if (hit) |h| h.full else try fsroot.need(it, src);
         if (hit) |h| {
             if (vfs.kind(it, h) == .none) return it.failCode("POSIX ENOENT {no such file or directory}", "error {s} \"{s}\": no such file or directory", .{ verb, src });
@@ -1170,7 +1170,7 @@ fn onMount(it: *Interp, s: []const u8, args: []const Value) Error!?Value {
         const checked = if (eql(s, "copy") and args.len > 0) args[args.len - 1 ..] else args;
         for (checked) |v| {
             const p = try it.str(v);
-            if (vfs.isOurs(p)) return vfs.readOnly(it, try std.fmt.allocPrint(it.alloc(), "can't {s}", .{s}), p);
+            if (vfs.isOursHere(it, p)) return vfs.readOnly(it, try std.fmt.allocPrint(it.alloc(), "can't {s}", .{s}), p);
         }
         if (it.capabilities & @backingInt(interp.Capability.file) == 0) return it.failCode("POSIX EACCES {permission denied}", "can't {s}: permission denied", .{s});
         return null;
@@ -1188,12 +1188,20 @@ fn onMount(it: *Interp, s: []const u8, args: []const Value) Error!?Value {
 
 fn cmdPwd(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
     if (argv.len != 1) return it.wrongArgs("pwd");
+    if (it.vfs.cwd) |c| return .{ .str = c };
     return .{ .str = try fsroot.shown(it, it.fs.cwd) };
 }
 
 fn cmdCd(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
     if (argv.len > 2) return it.wrongArgs("cd ?dirName?");
     const p = if (argv.len == 2) try it.str(argv[1]) else "/";
+    if (try vfs.find(it, p)) |h| {
+        // tclZipfs.c: a folder of the table is a current folder.
+        if (vfs.kind(it, h) != .dir) return fsroot.posixError(it, if (vfs.kind(it, h) == .none) .NOENT else .NOTDIR, try std.fmt.allocPrint(it.alloc(), "couldn't change working directory to \"{s}\": ", .{p}));
+        it.vfs.cwd = try it.alloc().dupe(u8, std.mem.trimEnd(u8, h.full, "/"));
+        if (it.vfs.cwd.?.len < vfs.root.len) it.vfs.cwd = vfs.root;
+        return Value.empty;
+    }
     try fsroot.noUser(it, p);
     const rel = (try fsroot.normal(it, p)) orelse return it.failCode("POSIX EACCES {permission denied}", "couldn't change working directory to \"{s}\": permission denied", .{p});
     const st = switch (try fsroot.stat(it, rel)) {
@@ -1202,6 +1210,7 @@ fn cmdCd(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
     };
     if (!fsroot.isDir(st.mode)) return fsroot.posixError(it, .NOTDIR, try std.fmt.allocPrint(it.alloc(), "couldn't change working directory to \"{s}\": ", .{p}));
     it.fs.cwd = rel;
+    it.vfs.cwd = null;
     return Value.empty;
 }
 
@@ -1541,7 +1550,7 @@ fn cmdGlob(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
                 continue;
             }
             const whole = if (dir) |d| try std.mem.concat(a, u8, &.{ d, "/", pat }) else pat;
-            if (vfs.isOurs(whole)) {
+            if (vfs.isOursHere(it, whole)) {
                 try vfs.glob(it, whole, &results);
             } else {
                 if (it.capabilities & @backingInt(interp.Capability.file) == 0) return it.failCode("POSIX EACCES {permission denied}", "couldn't read directory \"{s}\": permission denied", .{whole});
