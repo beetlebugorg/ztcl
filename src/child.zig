@@ -695,9 +695,25 @@ fn evalIn(it: *Interp, target: *Interp, words: []const Value) Error!Value {
     target.allow_exceptions = true;
     const r = target.eval(text.items);
     target.allow_exceptions = false;
+    if (r) |_| {} else |e| if (e == error.TclError) try evalContext(target);
     const out = if (r) |v| carry(target, it, v) else |e| passErrorAfter(it, target, e);
     leave(it, target, s);
     return out;
+}
+
+/// The trace of an error of `interp eval` in the child:
+/// Tcl 9 adds the line of the command in the script when it is not line
+/// 1 and the trace does not end with a line already (generic/tclResult.c:
+/// TclTransferResult, interp-26.9, safe-15.2).
+fn evalContext(t: *Interp) Error!void {
+    if (!t.tcl9()) return;
+    const a = t.alloc();
+    const info = t.str(t.getVarPlain("::errorInfo") catch return) catch return;
+    if (t.proc_line <= 1 or info.len == 0 or info[info.len - 1] == ')') return;
+    var out: std.ArrayList(u8) = .empty;
+    try out.appendSlice(a, info);
+    try out.print(a, "\n    (\"interp eval\" body line {d})", .{t.proc_line});
+    t.setVar("::errorInfo", .{ .str = out.items }) catch {};
 }
 
 fn passErrorAfter(from: *Interp, to: *Interp, e: Error) Error!Value {

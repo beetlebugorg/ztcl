@@ -6303,3 +6303,17 @@ test "the unknown handler of an alias target is found from the global namespace"
         \\namespace eval t1 { namespace unknown ::t1::unk; proc unk args { return t1 }; lappend r [baz] }
     )));
 }
+
+test "an error of interp eval in Tcl 9 names the line of the script" {
+    var it: tcl.Interp = undefined;
+    try it.init(std.testing.allocator);
+    defer it.deinit();
+    try it.setTclVersion(.v9_1);
+    try it.allow(@backingInt(tcl.interp.Capability.interp));
+    try std.testing.expectEqualStrings("divide by zero\n    invoked from within\n\"expr {1/0}\"\n    (\"interp eval\" body line 3)", try it.str(try it.eval(
+        \\set i [interp create]
+        \\catch {$i eval "#1\n#2\nexpr {1/0}"} m o
+        \\interp delete $i
+        \\string range [dict get $o -errorinfo] 0 [string first ")" [dict get $o -errorinfo]]
+    )));
+}

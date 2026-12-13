@@ -3783,8 +3783,15 @@ pub const Interp = struct {
             if (@import("probe.zig").enabled and it.probes != null) @import("probe.zig").fireError(it, text);
             it.in_error = true;
             it.error_info = .empty;
-            try it.error_info.appendSlice(a, try it.str(it.result));
-            try it.error_info.appendSlice(a, "\n    while executing\n\"");
+            const msg = try it.str(it.result);
+            try it.error_info.appendSlice(a, msg);
+            // Tcl starts the trace of a division by zero and of zero to
+            // a negative power with "invoked from within": these errors
+            // of the bytecode come with an error trace already (tclsh
+            // 8.6.16 and 9.1).
+            const code = it.str(it.error_code) catch "";
+            const inner = std.mem.startsWith(u8, code, "ARITH DIVZERO") or std.mem.eql(u8, msg, "exponentiation of zero by negative power");
+            try it.error_info.appendSlice(a, if (inner) "\n    invoked from within\n\"" else "\n    while executing\n\"");
         } else try it.error_info.appendSlice(a, "\n    invoked from within\n\"");
         if (text.len > 150) {
             try it.error_info.appendSlice(a, text[0..150]);
