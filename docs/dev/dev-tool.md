@@ -254,6 +254,27 @@ A run does these steps:
 
 The steps of ztcl are `zig fmt --check`, `zig build`, and `zig build test`. The steps of ztk add the wasm build, libztk, and the Go and Rust bindings. The key `steps` of the settings of the lander gives the steps of a repository in place of the table. The key `wrap` gives a command prefix for the steps, such as a slot of the host that limits the builds at once. `tests/dev/gate.tcl` (the check `gate`) runs the gate on a test repository.
 
+## The queues of the workers
+
+`./dev queue` keeps the queue of each worker as data (ztcl#2408). Each worker always has a now item and a next item, so that no worker waits on a gate.
+
+```sh
+./dev queue                          # one line for each worker
+./dev queue worker cloud-worker1 -session ID
+./dev queue add cloud-worker1 ztk#2245 ztk#2251
+./dev queue first cloud-worker1 ztk#2374   # the new now item
+./dev queue note cloud-worker1 land/2374-hide pushed
+./dev queue done cloud-worker1       # the next item becomes the now item
+./dev queue short                    # the workers with fewer than 2 items
+./dev queue sync                     # a now item with a closed issue is done
+```
+
+```text
+cloud-worker1    now ztk#2374       next ztk#2245       +1  | land/2374-hide pushed
+```
+
+An item is an issue, such as `ztk#2374`, with optional words after it. The file `WORK/queue.tcl` of the settings of the lander holds the queues, and each change writes a line QUEUE to the events log. `tests/dev/queue.tcl` (the check `queue`) runs each subcommand, and `sync` with a fake `gh`.
+
 ## The layout
 
 ```
