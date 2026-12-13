@@ -205,7 +205,7 @@ A pass does these steps:
 2. It takes each `land/*` branch in the order of its last commit.
 3. It deletes a branch with no commit beyond main, and logs GONE.
 4. It rebases the branch on the stack. A file of suite counts takes the copy of main. When both sides only add lines to `src/ztcl.zig` or `src/tests.zig`, the merge keeps both sides. Any other conflict skips the branch.
-5. It runs the basic checks of `tools/dev/lander/checks.tcl`, and the Docs proof for a change of the Docs build.
+5. It runs the basic checks of `tools/dev/lander/checks.tcl`, and the Docs proof for a change of the Docs build. A failed proof runs again when main has moved, since a change on main can fix it.
 6. It pushes the stack to main. Then it logs LANDED, comments on each issue that a commit names, and deletes the branches.
 
 A skip goes to the events log once for each branch and tip.
