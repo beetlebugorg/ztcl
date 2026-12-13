@@ -13,7 +13,7 @@ zig build -Doptimize=ReleaseSafe suite-runner
 A small stand-in for the tcltest package, for the test files of Tcl. `tcltest.tcl` runs before a test file, and `tcltest-end.tcl` runs after it and prints the counts and the reason of each skip.
 
 ```sh
-ztcl --keep-going tools/suite/tcltest.tcl path/to/tcl/tests/set.test tools/suite/tcltest-end.tcl
+ztcl --keep-going --scripts tools/suite/tcltest.tcl path/to/tcl/tests/set.test tools/suite/tcltest-end.tcl
 ```
 
 The end of a run of `set.test` of core-8-6-16 with the default `ztcl` program:

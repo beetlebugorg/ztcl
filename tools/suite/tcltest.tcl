@@ -3,7 +3,7 @@
 # A small stand-in for the tcltest package, for the test files of Tcl.
 #
 # Run it before a test file, and run tools/suite/tcltest-end.tcl after it:
-#   ztcl --keep-going tools/suite/tcltest.tcl path/to/tcl/tests/set.test \
+#   ztcl --keep-going --scripts tools/suite/tcltest.tcl path/to/tcl/tests/set.test \
 #       tools/suite/tcltest-end.tcl
 #
 # It has `test` (both forms), `testConstraint`, `customMatch`, and

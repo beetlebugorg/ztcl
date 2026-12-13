@@ -140,7 +140,7 @@ if {![file exists $suite]} {
     puts $f {puts "jit-wx [testjitmaps]"}
     close $f
     set r [run::split -timeout 1200 $suite --jit-threshold 0 --no-jit-tier2 --jit-stats --compute 200000000 --mem 2147483648 \
-        --allow package,interp,clock,channels,file,event --root $work/root --keep-going \
+        --allow package,interp,clock,channels,file,event --root $work/root --keep-going --scripts \
         $root/tools/suite/tcltest.tcl $tests/expr.test $root/tools/suite/tcltest-end.tcl $work/end.tcl]
     set text [encoding convertfrom utf-8 [dict get $r out]]
     set m [expr {[regexp -line {^jit-wx (-?[0-9]+)$} $text - wx] ? $wx : "None"}]
