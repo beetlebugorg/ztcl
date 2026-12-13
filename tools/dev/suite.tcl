@@ -120,6 +120,11 @@ proc dev::suite::prepare {cfg file} {
     if {$file eq "zipfs.test" && [file isdirectory [file join $tests zipfiles]]} {
         file copy [file join $tests zipfiles] $root
     }
+    # The packages, modules, and tclIndex files of safe.test, in the
+    # folder auto0 next to it.
+    if {$file eq "safe.test" && [file isdirectory [file join $tests auto0]]} {
+        file copy [file join $tests auto0] $root
+    }
     # The encoding files of Tcl, for a file that uses an encoding.
     set enc [file join $tests .. library encoding]
     if {[file isdirectory $enc] &&

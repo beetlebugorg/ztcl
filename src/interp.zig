@@ -2300,6 +2300,7 @@ pub const Interp = struct {
         if (new & @backingInt(Capability.package) != 0) {
             try it.register("package", @import("pkg.zig").cmdPackage);
             try it.register("unload", @import("pkg.zig").cmdUnload);
+            try it.register("tcl::LibraryScript", @import("pkg.zig").cmdLibraryScript);
             // `load` with no loader of C packages: the checks of Tcl and
             // its errors. The capability `cext` puts the loader in its
             // place.

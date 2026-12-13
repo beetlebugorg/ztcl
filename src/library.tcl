@@ -28,7 +28,10 @@ proc ::tclPkgUnknown {name args} {
     }
     foreach d $dirs {
         set f [file join $d pkgIndex.tcl]
-        if {$f in $::tcl::pkgScanned || ![file readable $f]} continue
+        # A safe interpreter has no file readable: its source fails
+        # for a missing file, as in Tcl.
+        if {$f in $::tcl::pkgScanned} continue
+        if {![::tcl::IsSafe] && ![file readable $f]} continue
         lappend ::tcl::pkgScanned $f
         ::tcl::SourceIndex $d $f
     }
@@ -39,6 +42,11 @@ proc ::tcl::SourceIndex {dir file} {
     if {[catch {source $file} msg]} {
         catch {::tclLog "error reading package index file $file: $msg"}
     }
+}
+
+# True in a safe interpreter, which has no file readable.
+proc ::tcl::IsSafe {} {
+    expr {[llength [info commands ::interp]] && [interp issafe]}
 }
 
 proc ::tclLog {msg} {
@@ -136,7 +144,8 @@ proc ::tcl::tm::UnknownHandler {original name args} {
                 if {![regexp -- {-([[:digit:]][^-]*)\.tm$} $f -> version]} continue
                 if {[catch {package vcompare $version 0}]} continue
                 if {[package ifneeded $name $version] eq ""} {
-                    package ifneeded $name $version [list source -encoding utf-8 $f]
+                    package ifneeded $name $version \
+                        "[list package provide $name $version];[list source -encoding utf-8 $f]"
                 }
                 if {[llength $args] == 0 || [package vsatisfies $version {*}$args]} {set found 1}
             }
@@ -204,7 +213,7 @@ proc ::auto_load_index {} {
     set read 0
     foreach d $::auto_path {
         set f [file join $d tclIndex]
-        if {![file readable $f]} continue
+        if {![::tcl::IsSafe] && ![file readable $f]} continue
         set dir $d
         if {[catch {source $f}] == 0} {set read 1}
     }

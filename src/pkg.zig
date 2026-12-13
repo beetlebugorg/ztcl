@@ -555,6 +555,18 @@ pub fn registerBuiltin(it: *Interp) std.mem.Allocator.Error!void {
     try it.register("package", cmdPackageSmall);
 }
 
+/// True for the small `package` of `registerBuiltin`.
+pub fn isSmall(c: *const interp.Command) bool {
+    return c.impl == .native and c.impl.native == &cmdPackageSmall;
+}
+
+/// `::tcl::LibraryScript`: the text of src/library.tcl, which the Safe
+/// Base runs in a safe child as Tcl sources init.tcl there.
+pub fn cmdLibraryScript(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
+    if (argv.len != 1) return it.wrongArgs("::tcl::LibraryScript");
+    return .{ .str = @embedFile("library.tcl") };
+}
+
 /// The small `package`: the subcommands of the full command that see
 /// only the built-in modules and the provided names.
 fn cmdPackageSmall(it: *Interp, argv: []const Value, cmd: ?*Cmd) Error!Value {
