@@ -661,7 +661,25 @@ fn decode(it: *Interp, c: *Channel, raw: []const u8, last: bool) Error![]const u
 /// characters. `used` is the count of bytes of the text.
 fn decodeTable(it: *Interp, c: *Channel, e: enc.Encoding, raw: []const u8, end: bool, limit: usize) Error!struct { text: []const u8, used: usize } {
     var out: std.ArrayList(u8) = .empty;
+    // Tcl 9 decodes with the profile of the channel (TIP 656): with
+    // strict, a byte with no character is an error of the read, and the
+    // text before it is the -data of the error.
+    if (it.tcl9()) {
+        c.in_state.profile = c.profile orelse enc.defaultProfile(it);
+        c.in_state.fail = null;
+    }
     const got = try enc.toUtf(it, e, &c.in_state, raw, end, limit, &out);
+    if (c.in_state.fail != null) {
+        c.in_state.fail = null;
+        const before = try translate(it, c, out.items, false, false);
+        const msg = "invalid or incomplete multibyte or wide character";
+        const err = it.failCode("POSIX EILSEQ {" ++ msg ++ "}", "error reading \"{s}\": " ++ msg, .{c.name});
+        if (it.result == .str) {
+            it.err_data = .{ .str = before };
+            it.err_data_msg = it.result.str.ptr;
+        }
+        return err;
+    }
     return .{ .text = try translate(it, c, out.items, false, false), .used = got.used };
 }
 

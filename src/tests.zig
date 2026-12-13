@@ -6218,3 +6218,20 @@ test "Tcl 9 refuses a wide character in iso8859-1 with -profile strict" {
         \\set l
     )));
 }
+
+test "Tcl 9 reads a byte with no character in a table encoding as a strict error" {
+    var it: tcl.Interp = undefined;
+    try it.init(std.testing.allocator);
+    defer it.deinit();
+    try it.setTclVersion(.v9_1);
+    try it.allow(@backingInt(tcl.interp.Capability.channels));
+    try std.testing.expectEqualStrings("1 ab", try it.str(try it.eval(
+        \\lassign [chan pipe] r w
+        \\fconfigure $w -translation binary
+        \\puts -nonewline $w ab\xc1; close $w
+        \\fconfigure $r -encoding ascii -profile strict
+        \\set c [catch {read $r} m o]
+        \\close $r
+        \\list $c [dict get $o -data]
+    )));
+}
