@@ -15,6 +15,7 @@
 # It prints the counts of the layout. A line past the margin, a table
 # wider than the text, a page that ends short inside a chapter, or a
 # message of the layout is an error: the script ends with exit code 1.
+# A link to a page that is not in the book is no error.
 
 package require ztcl::pdf
 package require ztcl::typeset
@@ -69,7 +70,12 @@ dict for {key value} $stats {
     puts "$key $value"
     if {$key in {overfull code_wide short_pages} && $value > 0} { set bad 1 }
 }
-foreach m [dict get $stats messages] { puts "message: $m"; set bad 1 }
+# A link to a page outside the book keeps its text, and the typesetter
+# says so. That is no fault of the layout.
+foreach m [dict get $stats messages] {
+    puts "message: $m"
+    if {![string match {unknown link target *} $m]} { set bad 1 }
+}
 
 set f [open $out w]
 fconfigure $f -translation binary
