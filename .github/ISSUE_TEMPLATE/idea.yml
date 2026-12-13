@@ -1,0 +1,50 @@
+# The fields of an idea of DISCUSSIONS.md. The owner decides which ideas
+# the project takes. Work starts only with the approval of the owner.
+name: Idea
+description: A change or a new feature, with the facts for the decision.
+labels: [idea, needs-triage]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Give one idea. Search the issues first. The owner decides which ideas the project takes. The format is in [DISCUSSIONS.md](https://github.com/beetlebugorg/ztcl/blob/main/DISCUSSIONS.md).
+  - type: textarea
+    id: problem
+    attributes:
+      label: The problem
+      description: Who needs it, and what they do today in its place. Start with the problem, then the solution.
+    validations:
+      required: true
+  - type: textarea
+    id: surface
+    attributes:
+      label: The Tcl surface
+      description: The commands and the options that you propose, with one example script.
+      render: tcl
+    validations:
+      required: true
+  - type: textarea
+    id: rules
+    attributes:
+      label: What it must not break
+      description: With no capability on, a script reaches no file, socket, process, clock, or environment, and its output depends only on the script and its inputs. The project adds no dependency. Say how the idea keeps these rules.
+    validations:
+      required: true
+  - type: dropdown
+    id: size
+    attributes:
+      label: Size
+      description: Your guess.
+      options:
+        - A small change
+        - A new command
+        - A new module
+    validations:
+      required: true
+  - type: textarea
+    id: alternatives
+    attributes:
+      label: Alternatives
+      description: What you tried, and why it does not solve the problem.
+    validations:
+      required: true

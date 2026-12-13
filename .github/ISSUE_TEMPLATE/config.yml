@@ -1,9 +1,11 @@
-# A change starts in a Discussion. A maintainer makes the issue.
+# An issue follows the form of a bug or of an idea (DISCUSSIONS.md). A
+# blank issue is for maintainers only. Work starts only with the approval
+# of the owner.
 blank_issues_enabled: false
 contact_links:
-  - name: Start a Discussion
+  - name: Ask a question
     url: https://github.com/beetlebugorg/ztcl/discussions
-    about: Report a bug or give an idea here. A maintainer makes an issue from it.
+    about: Ask in a Discussion. Say what you read first.
   - name: Report a security problem
     url: https://github.com/beetlebugorg/ztcl/security/advisories/new
     about: Report a security problem in private.
