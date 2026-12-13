@@ -144,6 +144,8 @@ pub const AudioEvent = union(enum) {
     interruption_ended: struct { may_resume: bool },
     route: Route,
     remote: Remote,
+    /// The buffers that the output lost since the last `xrun`.
+    xrun: u32,
 };
 
 /// Why the system interrupted the audio (AVAudioSessionInterruptionReasonKey,
@@ -278,6 +280,10 @@ pub const Host = struct {
     /// Stops the output of `audio_open`. After it returns, `render` runs
     /// no more, so the engine can go.
     audio_close: ?*const fn (ctx: ?*anyopaque) void = null,
+    /// The buffers that the output of `audio_open` lost since it opened:
+    /// an underrun, or an overload of the device. The engine posts the
+    /// new ones as `{xrun COUNT}` (ztcl#1140).
+    audio_late: ?*const fn (ctx: ?*anyopaque) u32 = null,
     /// Stops the output of `audio_open` for a while and keeps the stream:
     /// `render` runs no more until `audio_resume`.
     audio_pause: ?*const fn (ctx: ?*anyopaque) void = null,
@@ -728,6 +734,7 @@ fn audioDict(it: *Interp, e: AudioEvent) Error!Value {
         .interruption_ended => |x| value.newList(a, &.{ .{ .str = "interruption" }, .{ .str = "ended" }, .{ .str = "resume" }, .{ .int = @intFromBool(x.may_resume) } }),
         .route => |r| value.newList(a, &.{ .{ .str = "route" }, .{ .str = @tagName(r.output) }, .{ .str = "reason" }, .{ .str = @tagName(r.reason) }, .{ .str = "lead" }, .{ .int = r.lead_ms } }),
         .remote => |r| value.newList(a, &.{ .{ .str = "remote" }, .{ .str = @tagName(r) } }),
+        .xrun => |n| value.newList(a, &.{ .{ .str = "xrun" }, .{ .int = n } }),
     };
 }
 

@@ -229,6 +229,7 @@ pub const HostOutput = struct {
         host.ctx = o;
         host.audio_open = hostOpen;
         host.audio_close = hostClose;
+        host.audio_late = hostLate;
         host.audio_pause = hostPause;
         host.audio_resume = hostResume;
         host.audio_name = hostName;
@@ -269,6 +270,12 @@ fn hostClose(ctx: ?*anyopaque) void {
     const o: *HostOutput = @ptrCast(@alignCast(ctx.?));
     if (o.dev) |d| close(d);
     o.dev = null;
+}
+
+fn hostLate(ctx: ?*anyopaque) u32 {
+    const o: *HostOutput = @ptrCast(@alignCast(ctx.?));
+    const d = o.dev orelse return 0;
+    return d.late.load(.monotonic);
 }
 
 fn hostPause(ctx: ?*anyopaque) void {

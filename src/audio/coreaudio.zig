@@ -67,9 +67,14 @@ pub const Device = struct {
     lost: std.atomic.Value(bool) = .init(false),
     /// The frames given to the device.
     written: std.atomic.Value(u64) = .init(0),
-    /// The callbacks with a buffer list that the stream cannot fill: the
-    /// sound had a gap there.
+    /// The lost buffers: the callbacks with a buffer list that the stream
+    /// cannot fill, and on macOS each overload of the HAL device, when
+    /// the device missed the time of a buffer. The sound had a gap there.
     late: std.atomic.Value(u32) = .init(0),
+    /// The HAL device whose overload `onOverload` counts, or 0: the device
+    /// of the default output when it opened. A later change of the
+    /// default device keeps the listener on the first one.
+    hal: u32 = 0,
 };
 
 // ---- AudioToolbox, through dlopen ----
@@ -169,8 +174,55 @@ const FileApi = struct {
 const ReadFn = *const fn (ctx: ?*anyopaque, pos: i64, count: u32, buf: ?*anyopaque, got: *u32) callconv(.c) OSStatus;
 const SizeFn = *const fn (ctx: ?*anyopaque) callconv(.c) i64;
 
+/// The HAL of macOS (CoreAudio.framework): a listener of a property of a
+/// device, for `kAudioDeviceProcessorOverload` (ztcl#1140).
+const ObjectApi = struct {
+    add: *const fn (u32, *const PropertyAddress, ListenerFn, ?*anyopaque) callconv(.c) OSStatus,
+    remove: *const fn (u32, *const PropertyAddress, ListenerFn, ?*anyopaque) callconv(.c) OSStatus,
+};
+const PropertyAddress = extern struct { selector: u32, scope: u32, element: u32 };
+const ListenerFn = *const fn (u32, u32, [*]const PropertyAddress, ?*anyopaque) callconv(.c) OSStatus;
+/// `kAudioOutputUnitProperty_CurrentDevice`: the HAL device of a unit.
+const prop_current_device: u32 = 2000;
+
 var api: ?Api = null;
 var file_api: ?FileApi = null;
+var object_api: ?ObjectApi = null;
+
+fn loadObject() ?ObjectApi {
+    if (object_api) |a| return a;
+    const lib = dlopen("/System/Library/Frameworks/CoreAudio.framework/CoreAudio", 1) orelse return null;
+    const a: ObjectApi = .{
+        .add = @ptrCast(@alignCast(dlsym(lib, "AudioObjectAddPropertyListener") orelse return null)),
+        .remove = @ptrCast(@alignCast(dlsym(lib, "AudioObjectRemovePropertyListener") orelse return null)),
+    };
+    object_api = a;
+    return a;
+}
+
+fn overloadAddress() PropertyAddress {
+    return .{ .selector = fourcc("over"), .scope = fourcc("glob"), .element = 0 };
+}
+
+/// An overload of the HAL device: the device missed the time of a
+/// buffer, so the sound had a gap. CoreAudio calls it on its own thread.
+fn onOverload(_: u32, _: u32, _: [*]const PropertyAddress, ctx: ?*anyopaque) callconv(.c) OSStatus {
+    const d: *Device = @ptrCast(@alignCast(ctx.?));
+    _ = d.late.fetchAdd(1, .monotonic);
+    return 0;
+}
+
+/// Counts each overload of the HAL device of the unit in `late`. macOS
+/// only: iOS has no HAL device.
+fn listenOverload(d: *Device, a: Api, u: *anyopaque) void {
+    if (comptime is_ios) return;
+    const o = loadObject() orelse return;
+    var id: u32 = 0;
+    var size: u32 = 4;
+    if (a.get_property(u, prop_current_device, scope_global, 0, &id, &size) != 0 or id == 0) return;
+    const addr = overloadAddress();
+    if (o.add(id, &addr, onOverload, d) == 0) d.hal = id;
+}
 var timebase: MachTimebase = .{ .numer = 1, .denom = 1 };
 
 /// AudioToolbox, loaded at the first call; null on failure. The input
@@ -292,6 +344,7 @@ pub fn open(gpa: std.mem.Allocator, stream: Stream, rate: u32, latency_ms: u32) 
         gpa.destroy(d);
         return error.Unavailable;
     }
+    listenOverload(d, a, u);
     return d;
 }
 
@@ -379,6 +432,7 @@ pub const HostOutput = struct {
         host.ctx = o;
         host.audio_open = hostOpen;
         host.audio_close = hostClose;
+        host.audio_late = hostLate;
         host.audio_pause = hostPause;
         host.audio_resume = hostResume;
         host.mic_open = micOpen;
@@ -451,6 +505,11 @@ pub const HostOutput = struct {
         o.events.stop();
         if (o.dev) |d| close(d);
         o.dev = null;
+    }
+
+    fn hostLate(ctx: ?*anyopaque) u32 {
+        const d = of(ctx).dev orelse return 0;
+        return d.late.load(.monotonic);
     }
 
     fn hostPause(ctx: ?*anyopaque) void {
@@ -569,6 +628,10 @@ pub fn decode(gpa: std.mem.Allocator, bytes: []const u8, rate: u32, max_frames: 
 pub fn close(d: *Device) void {
     if (comptime !supported) return;
     const a = api.?;
+    if (d.hal != 0) {
+        const addr = overloadAddress();
+        _ = object_api.?.remove(d.hal, &addr, onOverload, d);
+    }
     if (d.unit) |u| {
         _ = a.stop(u);
         _ = a.uninitialize(u);
@@ -604,7 +667,10 @@ test "the CoreAudio device renders silence on the default output" {
     var ts: std.c.timespec = .{ .sec = 0, .nsec = 300 * std.time.ns_per_ms };
     _ = std.c.nanosleep(&ts, null);
     const late = d.late.load(.monotonic);
+    // On macOS the overload of the HAL device counts in `late` too.
+    const hal = d.hal;
     close(d);
+    if (!is_ios) try std.testing.expect(hal != 0);
     try std.testing.expectEqual(@as(u32, 48_000), info.rate);
     try std.testing.expect(info.buffer > 0 and info.latency_ms > 0);
     // 300 ms of frames, with room for the first buffer and the time of the
