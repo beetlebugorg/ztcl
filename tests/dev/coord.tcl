@@ -1,0 +1,98 @@
+# Copyright (c) 2026 Jeremy Collins
+# SPDX-License-Identifier: BSD-2-Clause
+#
+# Tests of ./dev coord (tools/dev/coord.tcl, ztcl#2408): the actions of
+# `tick` for each kind of line of the events log, with a queue of two
+# workers and a fake gh where the issue t#1 is closed:
+#
+# - a skip for a Docs run gives nothing; another skip goes to the worker
+#   of the issue of the branch, or wakes the coordinator;
+# - a land of the now item of a worker moves its queue and tells it the
+#   next item;
+# - a red main wakes the coordinator;
+# - a worker with fewer than two items wakes the coordinator once;
+# - a second tick gives nothing, and a line with no end waits.
+#
+# Use: ztcl --allow file,channels,exec,env --tclsh tests/dev/coord.tcl
+
+set top [file dirname [file dirname [file dirname [file normalize [info script]]]]]
+set tmp [file join [expr {[info exists env(TMPDIR)] ? $env(TMPDIR) : "/tmp"}] coord-test-[pid]]
+file delete -force $tmp
+file mkdir $tmp/bin $tmp/work
+set fails 0
+
+proc check {name got want} {
+    if {$got ne $want} {
+        puts "FAIL $name: got {$got}, want {$want}"
+        incr ::fails
+    } else {
+        puts "ok   $name"
+    }
+}
+proc wfile {path text {mode w}} {
+    set f [open $path $mode]
+    puts -nonewline $f $text
+    close $f
+}
+
+wfile $tmp/settings.tcl "work [list $tmp/work]\n"
+set env(DEV_LANDER) $tmp/settings.tcl
+wfile $tmp/bin/gh "#!/bin/sh\nif \[ \"\$3\" = 1 \]; then echo CLOSED; else echo OPEN; fi\n"
+file attributes $tmp/bin/gh -permissions 0755
+set env(PATH) $tmp/bin:$env(PATH)
+
+proc dev {args} {
+    global top
+    set rc [catch {exec sh $top/dev {*}$args 2>/dev/null} out]
+    return [list $rc $out]
+}
+proc tick {} {
+    lassign [dev coord tick] rc out
+    if {$rc} { return "error: $out" }
+    lsearch -all -inline -not [split $out \n] {*QUEUE*}
+}
+
+dev queue worker w1
+dev queue add w1 t#1 t#2 t#3
+dev queue worker w2
+dev queue add w2 t#5 t#6
+
+set log $tmp/work/lander-events.log
+# The queue commands log QUEUE lines first; tick gives nothing for them.
+wfile $log [join {
+    "10:00 SKIP t land/5-a (docs run started)"
+    "10:01 SKIP t land/5-a (no test)"
+    "10:02 SKIP t land/9-b (conflict)"
+    "10:03 LANDED t abc123 land/1-c 1"
+    "10:04 RED t abc123 3 error: x"
+    "10:05 GREEN t abc123 3"
+} \n]\n a
+set got [tick]
+check "skip: to the worker of the issue" [lindex $got 0] [list send w2 "land/5-a of t is skipped: no test. Fix it on the branch, then push it again."]
+check "skip: no worker wakes" [lindex $got 1 0] wake
+check "land: the next item" [lindex $got 2] [list send w1 "t#1 landed in abc123. Your now item is t#2, then t#3."]
+check "red: wake" [lindex $got 3] [list wake "main of t is red: abc123 3 error: x"]
+check "the count of actions" [llength $got] 4
+lassign [dev queue -json] rc q
+check "land: the queue moved" [dict get $q w1 items] {t#2 t#3}
+
+check "a second tick: nothing" [tick] {}
+
+# A worker with one item wakes the coordinator once.
+dev queue done w2
+set got [tick]
+check "short: wake once" $got [list [list wake "w2 has fewer than two items: give it work."]]
+check "short: no second wake" [tick] {}
+
+# A line with no end waits for its end.
+wfile $log "10:06 RED t def456 1 err" a
+check "a line with no end: nothing" [tick] {}
+wfile $log "or\n" a
+check "the line with its end" [tick] [list [list wake "main of t is red: def456 1 error"]]
+
+lassign [dev coord tools] rc out
+check "tools: queue_done" [string match "*queue_done*./dev queue done \$worker*" $out] 1
+
+if {!$fails} { file delete -force $tmp }
+puts [expr {$fails ? "coord: $fails failed" : "coord: all passed"}]
+exit [expr {$fails > 0}]

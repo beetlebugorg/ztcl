@@ -275,6 +275,32 @@ cloud-worker1    now ztk#2374       next ztk#2245       +1  | land/2374-hide pus
 
 An item is an issue, such as `ztk#2374`, with optional words after it. The file `WORK/queue.tcl` of the settings of the lander holds the queues, and each change writes a line QUEUE to the events log. `tests/dev/queue.tcl` (the check `queue`) runs each subcommand, and `sync` with a fake `gh`.
 
+## The rules of the coordinator
+
+`./dev coord` has the rules of the coordinator as code (ztcl#2408, jcode#41). A coordinator, such as an agent of jcode, runs `./dev coord tick` in a loop and carries out its actions. Only the action `wake` needs a decision of a model.
+
+```sh
+./dev coord tick     # the actions for the new lines of the events log
+./dev coord tools    # the tools of a coordinator agent
+```
+
+`tick` gives one action on each line, as a Tcl list:
+
+- `send WORKER TEXT`: tell a worker about its work, such as a skip of its branch, or its next item after a land.
+- `wake TEXT`: a decision for the coordinator, such as a red main, a skip of a branch that no worker owns, or a worker with fewer than two items.
+
+| Event | The action |
+|---|---|
+| SKIP for a Docs run | none |
+| SKIP for another reason | `send` to the worker whose queue has the issue of the branch (`land/N-NAME`), else `wake` |
+| LANDED | `./dev queue sync`, then `send` the next item to the worker of each issue |
+| RED, ERROR | `wake` |
+| GREEN, GATE, GONE, QUEUE | none |
+
+`tick` keeps its place in the events log in `WORK/coord-offset`, and reads only whole lines. A worker with fewer than two items gives one `wake` until it has two items again.
+
+`tools` gives a dict: the name of each tool, its description, its arguments with a pattern for each value, and the argv that it runs with no shell. `tests/dev/coord.tcl` (the check `coord`) runs `tick` on an events log with each kind of line.
+
 ## The layout
 
 ```

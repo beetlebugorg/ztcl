@@ -53,6 +53,11 @@ check queue core {
     sh [shellQuote [runner]] --allow file,channels,exec,env --tclsh tests/dev/queue.tcl
 }
 
+# The rules of the coordinator (./dev coord, ztcl#2408), with a fake gh.
+check coord core {
+    sh [shellQuote [runner]] --allow file,channels,exec,env --tclsh tests/dev/coord.tcl
+}
+
 # The unit tests of the `ztcl` program.
 check unit core {
     zigTests [zig build test --summary all]

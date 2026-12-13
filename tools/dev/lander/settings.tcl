@@ -8,7 +8,8 @@
 #           the skip records (default .dev/lander of this tree)
 #   events  the events log: one line "HH:MM KIND REPO ..." for each start,
 #           land, skip, and gate (default WORK/lander-events.log)
-#   next    the name of the next release, for the comment on an issue
+#   next    the name of the next release, for the comment on an issue:
+#           one name for all repositories, or a dict repo -> name
 #           (default "the next release")
 #   repos   name -> checkout: the repositories that the lander serves
 #           (default: this tree as "ztcl")
@@ -80,4 +81,15 @@ proc dev::lander::event {kind repo text} {
 # A file of the work folder.
 proc dev::lander::workFile {args} {
     file join [setting work] {*}$args
+}
+
+# The name of the next release of a repository: the key `next` is one
+# name, or a dict repo -> name with "the next release" for a missing repo.
+proc dev::lander::nextOf {repo} {
+    set n [setting next]
+    if {[llength $n] > 1 && [llength $n] % 2 == 0} {
+        if {[dict exists $n $repo]} { return [dict get $n $repo] }
+        return "the next release"
+    }
+    return $n
 }
