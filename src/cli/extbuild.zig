@@ -1544,6 +1544,15 @@ test "a child of the current folder inherits it" {
     try testing.expect(childCwd(tmp.dir) == .dir);
 }
 
+test "a finding path uses / and has no empty part" {
+    var arena = std.heap.ArenaAllocator.init(testing.allocator);
+    defer arena.deinit();
+    const a = arena.allocator();
+    try testing.expectEqualStrings("src/lib.rs", try slashJoin(a, &.{ "", "src", "lib.rs" }));
+    try testing.expectEqualStrings("C:/w/src/lib.rs", try slashJoin(a, &.{ "C:\\w\\", "src\\lib.rs" }));
+    try testing.expectEqualStrings("a/b", try slashJoin(a, &.{ "a/", "", "b" }));
+}
+
 test "the no-target fix puts the keg of rustup first on PATH" {
     var arena = std.heap.ArenaAllocator.init(testing.allocator);
     defer arena.deinit();
