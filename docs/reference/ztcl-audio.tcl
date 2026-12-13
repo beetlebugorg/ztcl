@@ -11,7 +11,7 @@ command ztcl::audio {
     description {
         Plays sounds and sets the audio session of a phone. The command is not a package: it exists when the embedder turns on the capability `audio`, and a child interp has it only when its parent has it.
 
-        The services come from `Interp.device_host` of the embedder, which ztk fills on Android and iOS. A host with no service for a subcommand, as the `ztcl` program on a desktop, gives the error `ZTCL AUDIO UNAVAILABLE`.
+        The services come from `Interp.device_host` of the embedder, which ztk fills on each system. A host with no service for a subcommand, as the `ztcl` program for `session`, gives the error `ZTCL AUDIO UNAVAILABLE`. `play FILE` plays on the audio engine when the host has a sound output and no player of its own.
 
         The audio engine (docs/dev/audio-engine.md) mixes sounds in ztcl with its own clock of frames: `configure`, `cget`, `load`, `unload`, `play` of a sound, `pattern`, `tempo`, `stop` of a voice or a pattern, `position`, `render`, and `info`. Its ids behave as the ids of `after`: `sound1`, `voice2`, `pattern3`. Its device `offline` needs no host, and `render` gives the bytes of the sound, the same on each platform.
 
@@ -20,7 +20,7 @@ command ztcl::audio {
     returns {The result of the subcommand.}
     page modules/audio/
     see {ztcl::device}
-    example {catch {ztcl::audio play -data RIFF} msg opts; list $msg [dict get $opts -errorcode]} {{audio is not available on this platform} {ZTCL AUDIO UNAVAILABLE}}
+    example {ztcl::audio configure -device offline; catch {ztcl::audio play -data RIFF} msg opts; list $msg [dict get $opts -errorcode]} {{not a WAV file of PCM or float, with 1 or 2 channels} {ZTCL AUDIO FORMAT}}
     error {ztcl::audio} {wrong # args: should be "ztcl::audio subcommand ?arg ...?"} {TCL WRONGARGS}
     error {ztcl::audio bogus} {unknown or ambiguous subcommand "bogus": must be cget, configure, info, inputs, listen, load, pattern, play, position, render, session, stop, tempo, unload, or volume} {TCL LOOKUP SUBCOMMAND}
 
@@ -52,11 +52,13 @@ command ztcl::audio {
 
             Plays an audio file, such as WAV, MP3, or AAC, and gives its handle. FILE is a file that ztcl reads with the `open` and `read` of the script, so it follows the root folder of the interpreter and needs the capability `channels`. `-data` plays BYTES, the bytes of an audio file. The host decodes the bytes, at most 64 MiB.
 
+            A host with no player of its own, such as the `ztcl` program on macOS, Linux, and Windows, plays the file on the audio engine. When no device is set, it starts the device `default`. It loads the sound as `load` does and plays it as a voice, so the handle is the id of the voice, such as `voice2`, for `stop` and `volume`. The end of the voice unloads the sound.
+
             `-volume` is 0.0 to 1.0, and 1.0 by default. `-loop` plays the sound COUNT times, 1 to 1,000, or until `stop` with 0; the default is 1. `-command` runs SCRIPT at the end, from the event loop, with a dict appended: `{status done}`, `{status stopped}` after `stop`, or `{status error}` when the host cannot decode or play the bytes.
         }
-        returns {A handle, such as `audio1`.}
+        returns {A handle, such as `audio1`, or the id of a voice of the engine, such as `voice2`.}
         see {{ztcl::audio stop} {ztcl::audio volume}}
-        example {catch {ztcl::audio play -data RIFF -volume 0.5} msg; set msg} {audio is not available on this platform} -note {A host with no audio, as a desktop.}
+        example {ztcl::audio configure -device offline; set wav [binary format a4ia4a4issiissa4is2 RIFF 40 WAVE {fmt } 16 1 1 48000 96000 2 16 data 4 {100 100}]; set v [ztcl::audio play -data $wav -volume 0.5]; list $v [ztcl::audio volume $v]} {voice2 0.5} -note {A host with no player: the sound plays on the audio engine, here on the device `offline`.}
         error {ztcl::audio play -data RIFF -volume 2} {bad volume "2": must be 0.0 to 1.0} {ZTCL AUDIO VALUE}
         error {ztcl::audio play -data RIFF -loop -1} {bad loop count "-1": must be 0 to 1000} {ZTCL AUDIO VALUE}
         error {ztcl::audio play -data RIFF -speed 2} {bad option "-speed": must be -command, -loop, or -volume} NONE
@@ -246,7 +248,7 @@ command ztcl::audio {
     subcommand volume {
         synopsis {ztcl::audio volume HANDLE ?VALUE?}
         summary {Gives or sets the volume of a sound.}
-        description {With no VALUE, gives the volume of the sound of HANDLE. With VALUE, from 0.0 to 1.0, sets it and gives it. A sound that ended has no volume.}
+        description {With no VALUE, gives the volume of the sound of HANDLE. With VALUE, from 0.0 to 1.0, sets it and gives it. A sound that ended has no volume. For a voice of `play FILE` on the audio engine, the volume is the `-gain` of the voice.}
         returns {The volume.}
         see {{ztcl::audio play}}
         example {catch {ztcl::audio volume audio4} msg; set msg} {no sound "audio4"} -note {No sound has that handle.}

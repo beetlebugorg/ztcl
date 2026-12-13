@@ -69,7 +69,9 @@ const Step = engine_mod.Step;
 pub const Device = enum { none, default, offline };
 pub const Policy = enum { pause, @"resume" };
 
-const VoiceInfo = struct { sound: u32, gain: f32, pan: f32 };
+/// A voice of the engine, as the interpreter keeps it. `owned`: a voice of `play
+/// FILE`, whose sound the end of the voice unloads.
+const VoiceInfo = struct { sound: u32, gain: f32, pan: f32, owned: bool = false };
 
 pub const State = struct {
     engine: ?*Engine = null,
@@ -184,6 +186,16 @@ fn close(it: *Interp, p: *anyopaque) void {
     closeDevice(it, s);
     endPatterns(it, s);
     s.patterns.deinit(a);
+    // A sound that `unload`, or the end of a voice of `play FILE`, gave
+    // to the engine, and that the engine did not give back yet. The
+    // audio thread stopped in `closeDevice`.
+    if (s.engine) |e| {
+        while (e.cmds.pop()) |c| switch (c) {
+            .free => |snd| freeSound(a, snd),
+            else => {},
+        };
+        while (e.freed.pop()) |snd| freeSound(a, snd);
+    }
     for (s.sounds.values()) |snd| freeSound(a, snd);
     s.sounds.deinit(a);
     s.voices.deinit(a);
@@ -604,23 +616,53 @@ fn play(it: *Interp, s: *State, args: []const Value) Error!Value {
             script = v;
         } else return it.fail("bad option \"{s}\": must be -at, -choke, -command, -gain, -in, or -pan", .{name});
     }
+    return startVoice(it, s, e, sid, snd, .{ .at = at, .gain = @floatCast(gain), .pan = @floatCast(pan), .choke = choke }, script, false);
+}
+
+/// The start of a voice: the frame, the gain, the pan, the choke group,
+/// and the plays of the sound (0 until a stop).
+const VoiceStart = struct { at: u64, gain: f32 = 1, pan: f32 = 0, choke: u16 = 0, loops: u32 = 1 };
+
+/// Starts a voice of the sound `sid` and gives its id, `voiceN`.
+fn startVoice(it: *Interp, s: *State, e: *Engine, sid: u32, snd: *Sound, v: VoiceStart, script: Value, owned: bool) Error!Value {
     const Start = struct {
         e: *Engine,
         snd: *Sound,
-        at: u64,
-        gain: f32,
-        pan: f32,
-        choke: u16,
+        v: VoiceStart,
         fn go(x: @This(), _: *device.Sink, h: u32) bool {
-            return x.e.cmds.push(.{ .play = .{ .id = h, .sound = x.snd, .at = x.at, .gain = x.gain, .pan = x.pan, .choke = x.choke } });
+            return x.e.cmds.push(.{ .play = .{ .id = h, .sound = x.snd, .at = x.v.at, .gain = x.v.gain, .pan = x.v.pan, .choke = x.v.choke, .loops = x.v.loops } });
         }
     };
-    const st: Start = .{ .e = e, .snd = snd, .at = at, .gain = @floatCast(gain), .pan = @floatCast(pan), .choke = choke };
-    const h = try device.open(it, script, .{ .script = "" }, st, Start.go) orelse
+    const h = try device.open(it, script, .{ .script = "" }, Start{ .e = e, .snd = snd, .v = v }, Start.go) orelse
         return it.failCode("ZTCL AUDIO BUSY", "the audio engine is busy", .{});
-    try s.voices.put(gpa(it), h, .{ .sound = sid, .gain = st.gain, .pan = st.pan });
+    try s.voices.put(gpa(it), h, .{ .sound = sid, .gain = v.gain, .pan = v.pan, .owned = owned });
     try pump(it, s);
     return .{ .str = try std.fmt.allocPrint(it.alloc(), "voice{d}", .{h}) };
+}
+
+/// True when `play FILE` can play on the engine: an engine runs, or the
+/// host has a sound output for the device `default`.
+pub fn canPlayFile(it: *Interp) bool {
+    if (it.device_host) |h| if (h.audio_open != null) return true;
+    const s = state(it) catch return false;
+    return s.engine != null;
+}
+
+/// `play FILE|-data BYTES` on the engine, for a host with no player of
+/// its own (ztcl#1140): it starts the device `default` when no device
+/// runs, loads the sound, and plays it as a voice with the gain of
+/// `-volume`. The end of the voice unloads the sound. Gives `voiceN`.
+pub fn playFile(it: *Interp, src: []const Value, volume: f32, loops: u32, script: Value, readFile: *const fn (*Interp, Value) Error![]const u8) Error!Value {
+    const s = try state(it);
+    if (s.engine == null) _ = try configureEngine(it, s, &.{ .{ .str = "-device" }, .{ .str = "default" } });
+    const e = try running(it, s);
+    const text = try it.str(try load(it, s, src, readFile));
+    const sid = idOf(text, "sound").?;
+    const snd = s.sounds.get(sid).?;
+    return startVoice(it, s, e, sid, snd, .{ .at = e.frame, .gain = volume, .loops = loops }, script, true) catch |err| {
+        _ = unload(it, s, text) catch {};
+        return err;
+    };
 }
 
 fn stop(it: *Interp, s: *State, args: []const Value) Error!Value {
@@ -1164,7 +1206,12 @@ fn drain(it: *Interp, s: *State) Error!bool {
             freePattern(gpa(it), kv.value);
             continue;
         }
-        if (!s.voices.swapRemove(ev.id)) continue;
+        const kv = s.voices.fetchSwapRemove(ev.id) orelse continue;
+        // The sound of `play FILE` goes with its voice. The engine gives
+        // it back on `freed` after it drops it.
+        if (kv.value.owned) if (s.sounds.fetchSwapRemove(kv.value.sound)) |snd| {
+            if (!e.cmds.push(.{ .free = snd.value })) try s.sounds.put(gpa(it), kv.value.sound, snd.value);
+        };
         try device.finishWith(it, ev.id, .{ .sound = if (ev.stopped) .stopped else .done });
     }
     while (e.freed.pop()) |snd| freeSound(gpa(it), snd);
@@ -1283,6 +1330,13 @@ pub fn dispatch(it: *Interp, sub: []const u8, args: []const Value, readFile: *co
     // A word of the form soundN is an id of the engine, and FILE a file.
     if (eql(u8, sub, "play") and args.len >= 1 and idOf(try it.str(args[0]), "sound") != null) return try play(it, try state(it), args);
     if (eql(u8, sub, "stop") and args.len >= 1 and idOf(try it.str(args[0]), "voice") != null) return try stop(it, try state(it), args);
+    // `volume VOICE ?V?` is the gain of a voice, as for a sound of the host.
+    if (eql(u8, sub, "volume") and (args.len == 1 or args.len == 2) and idOf(try it.str(args[0]), "voice") != null) {
+        const s = try state(it);
+        const text = try it.str(args[0]);
+        if (args.len == 2) _ = try configureId(it, s, text, &.{ .{ .str = "-gain" }, args[1] });
+        return try idOption(it, s, text, "-gain");
+    }
     if (eql(u8, sub, "stop") and args.len >= 1 and idOf(try it.str(args[0]), "pattern") != null) return try stopPattern(it, try state(it), args);
     return null;
 }
@@ -1387,6 +1441,39 @@ test "audio engine: a WAV file, unload, and info" {
         \\list [ztcl::audio cget $s -frames] [ztcl::audio info $s]
     , "8 {type sound frames 8 gain 0.5 length 0.16666666666666666}");
     try expectEval(&it, "ztcl::audio unload $s; ztcl::audio info", "");
+}
+
+test "audio engine: play FILE on the engine, with -volume, -loop, volume, and the unload at the end (ztcl#1140)" {
+    // A host with no player of its own plays a file on the engine. The
+    // sound of 8 frames plays 3 times, so 24 frames of the render sound.
+    var it: Interp = undefined;
+    try testInterp(&it);
+    defer it.deinit();
+    const ta = std.testing.allocator;
+    const wav = try sound.wavBytes(ta, 24000, 1, &.{ 16384, 16384, 16384, 16384 });
+    defer ta.free(wav);
+    try it.setVar("wav", try @import("../more.zig").bytesValue(&it, try it.alloc().dupe(u8, wav)));
+    try expectEval(&it,
+        \\proc sounding {ms} {
+        \\    binary scan [ztcl::audio render $ms] s* out
+        \\    expr {([llength $out] - [llength [lsearch -all -exact $out 0]]) / 2}
+        \\}
+        \\ztcl::audio configure -device offline -rate 48000
+        \\set v [ztcl::audio play -data $wav -volume 0.5 -loop 3 -command {lappend ::ends}]
+        \\list $v [ztcl::audio volume $v] [ztcl::audio info]
+    , "voice2 0.5 {sound1 voice2}");
+    // The end of the voice unloads its sound.
+    try expectEval(&it, "set n [sounding 1]; update; list $n $::ends [ztcl::audio info]", "24 {{status done}} {}");
+    // -loop 0 plays until stop, and volume sets the gain of the voice.
+    try expectEval(&it,
+        \\set ::ends {}
+        \\set w [ztcl::audio play -data $wav -loop 0 -command {lappend ::ends}]
+        \\ztcl::audio volume $w 0.25
+        \\binary scan [ztcl::audio render 1] s* out
+        \\list [sounding 1] [tcl::mathfunc::max {*}$out]
+    , "48 4728");
+    try expectEval(&it, "ztcl::audio stop $w; ztcl::audio render 10; update; list $::ends [ztcl::audio info]", "{{status stopped}} {}");
+    try expectEval(&it, "catch {ztcl::audio volume $w} m; set m", "voice \"voice4\" doesn't exist");
 }
 
 test "audio engine: the errors of load -layers" {
