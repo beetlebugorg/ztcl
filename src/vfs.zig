@@ -194,6 +194,9 @@ pub fn read(it: *Interp, h: Hit, what: []const u8, path: []const u8) Error![]con
     try cmds.chargeWork(it, std.math.cast(usize, e.size) orelse std.math.maxInt(usize));
     const data = m.z.extract(it.alloc(), e) catch |err| switch (err) {
         error.OutOfMemory => return error.OutOfMemory,
+        // The messages of tclZipfs.c.
+        error.NoPassword => return it.failCode("TCL ZIPFS PASSWORD", "decryption failed - no password provided", .{}),
+        error.BadPassword => return it.failCode("TCL ZIPFS PASSWORD", "invalid password", .{}),
         else => return it.failCode("POSIX EIO {input/output error}", "{s} \"{s}\": bad data in the zip archive", .{ what, path }),
     };
     try it.checkMem();
@@ -334,11 +337,13 @@ fn cmdZipfs(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
         if (std.mem.startsWith(u8, word, "//") and !isOurs(word)) return it.fail("Invalid mount path \"{s}\"", .{word});
         const point = (try pointOf(it, word)) orelse return it.fail("bad mount point \"{s}\"", .{word});
         const bytes = try readHost(it, file);
+        const password: ?[]const u8 = if (argv.len == 5) try a.dupe(u8, try it.str(argv[4])) else null;
         mountBytes(it, point, file, bytes) catch |e| return switch (e) {
             error.OutOfMemory => error.OutOfMemory,
             error.InUse => it.fail("{s} is already mounted at {s}{s}", .{ word, root, point }),
             else => it.fail("archive \"{s}\" is not a valid zip archive: {s}", .{ file, @errorName(e) }),
         };
+        it.vfs.mounts.items[it.vfs.mounts.items.len - 1].z.password = password;
         return .{ .str = try std.mem.concat(a, u8, &.{ root, point }) };
     }
     if (eql(u8, sub, "unmount")) {
