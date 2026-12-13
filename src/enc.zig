@@ -163,6 +163,35 @@ pub fn fromEnvironment(it: *Interp, env: []const [:0]const u8) []const u8 {
     return "iso8859-1";
 }
 
+/// The encoding of the locale variables of `env` with no interp, as
+/// `fromEnvironment` gives it with only the built-in encodings: for the
+/// stubs of the C API (`cext/encoding.zig`).
+pub fn envEncoding(env: []const [:0]const u8) []const u8 {
+    var locale: []const u8 = "";
+    for ([_][]const u8{ "LC_ALL", "LC_CTYPE", "LANG" }) |key| {
+        for (env) |pair| {
+            if (pair.len > key.len and std.mem.startsWith(u8, pair, key) and pair[key.len] == '=') {
+                locale = pair[key.len + 1 ..];
+                break;
+            }
+        }
+        if (locale.len > 0) break;
+    }
+    var buf: [64]u8 = undefined;
+    if (locale.len == 0 or locale.len > buf.len) return "iso8859-1";
+    const low = std.ascii.lowerString(&buf, locale);
+    if (builtinName(low)) |e| return e;
+    if (std.mem.indexOfScalar(u8, low, '.')) |dot| if (builtinName(low[dot + 1 ..])) |e| return e;
+    return "iso8859-1";
+}
+
+fn builtinName(name: []const u8) ?[]const u8 {
+    const e = locale_table.get(name) orelse name;
+    if (eql(e, "binary")) return null;
+    for (names) |n| if (eql(n, e)) return n;
+    return null;
+}
+
 /// The encoding of `name` through the table or as the name of an
 /// encoding of this build, or null.
 fn usable(it: *Interp, name: []const u8) ?[]const u8 {
