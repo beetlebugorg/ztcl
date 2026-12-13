@@ -71,9 +71,9 @@ command zipfs {
         example {zipfs mount /t} t.zip
         example {zipfs mount /none} {}
         example {zipfs mount t.zip /a/b; file isdirectory //zipfs:/a/b} 1
-        error {zipfs mount t.zip /t} {/t is already mounted at //zipfs:/t} NONE
+        error {zipfs mount t.zip /t} {t.zip is already mounted on //zipfs:/t} NONE
         error {zipfs mount nope.zip /m} {couldn't open "nope.zip": no such file or directory} {POSIX ENOENT {no such file or directory}}
-        error {set f [open bad.zip w]; puts $f hi; close $f; zipfs mount bad.zip /m} {archive "bad.zip" is not a valid zip archive: NotZip} NONE
+        error {set f [open bad.zip w]; puts $f hi; close $f; zipfs mount bad.zip /m} {archive directory end signature not found} {TCL ZIPFS END_SIG}
         error {zipfs mount a b c} {wrong # args: should be "zipfs mount ?zipfile? ?mountpoint?"} {TCL WRONGARGS} -tcl 8.6
         error {zipfs mount a b c d} {wrong # args: should be "zipfs mount ?zipfile? ?mountpoint? ?password?"} {TCL WRONGARGS} -tcl 9.1
     }
@@ -179,7 +179,7 @@ command zipfs {
         returns {The text `//zipfs:/`.}
         see {{zipfs mount}}
         example {zipfs root} //zipfs:/
-        error {zipfs root x} {wrong # args: should be "zipfs root"} {TCL WRONGARGS}
+        error {zipfs root x} {wrong # args: should be "zipfs root "} {TCL WRONGARGS}
     }
 
     subcommand canonical {

@@ -152,12 +152,14 @@ command clock {
         example {clock format 0 -format {%a %A %b %B %e} -gmt 1} {Thu Thursday Jan January  1}
         example {clock format -1 -format {%Y-%m-%d %T} -gmt 1} {1969-12-31 23:59:59}
         example {clock format -12219292801 -format %Y-%m-%d -gmt 1} 1582-10-04 -note {The day before 1582-10-15 is a day of the Julian calendar.}
-        example {clock format 0 -format {%J %V %G %Q} -gmt 1} {2440588 01 1970 %Q} -note {%Q is no field, so it stays as it is.}
-        error {clock format abc} {expected integer but got "abc"} {TCL VALUE INTEGER}
-        error {clock format 1.5 -gmt 1} {expected integer but got "1.5"} {TCL VALUE INTEGER}
-        error {clock format} {wrong # args: should be "clock format clockval ?-format string? ?-gmt boolean? ?-locale LOCALE? ?-timezone ZONE?"} {CLOCK wrongNumArgs}
-        error {clock format 0 -bogus 1} {bad option "-bogus": must be -format, -gmt, -locale, or -timezone} {CLOCK badOption} -tcl 9.1
-        error {clock format 0 -bogus 1} {bad option "-bogus": must be -format, -gmt, -locale, or -timezone} {CLOCK badOption -bogus} -tcl 8.6
+        example {clock format 0 -format {%J %V %G %Q} -gmt 1} {2440588 01 1970 Stardate 24000.0} -note {%Q gives the stardate, as in Tcl.}
+        error {clock format abc} {expected integer but got "abc"} {TCL VALUE INTEGER} -tcl 8.6
+        error {clock format abc} {bad seconds "abc": must be now or integer} {CLOCK badOption abc} -tcl 9.1
+        error {clock format 1.5 -gmt 1} {expected integer but got "1.5"} {TCL VALUE INTEGER} -tcl 8.6
+        error {clock format 1.5 -gmt 1} {bad seconds "1.5": must be now or integer} {CLOCK badOption 1.5} -tcl 9.1
+        error {clock format} {wrong # args: should be "clock format clockval ?-format string? ?-gmt boolean? ?-locale LOCALE? ?-timezone ZONE?"} {CLOCK wrongNumArgs} -tcl 8.6
+        error {clock format} {wrong # args: should be "clock format clockval|now ?-format string? ?-gmt boolean? ?-locale LOCALE? ?-timezone ZONE?"} {CLOCK wrongNumArgs} -tcl 9.1
+        error {clock format 0 -bogus 1} {bad option "-bogus": must be -format, -gmt, -locale, or -timezone} {CLOCK badOption -bogus}
         option -format {
             value FORMAT
             type {format text}
@@ -167,7 +169,8 @@ command clock {
             example {clock format 0 -format %D -gmt 1} 01/01/1970
             example {clock format 0 -format {%%Y is %Y} -gmt 1} {%Y is 1970}
             example {clock format 0 -format "" -gmt 1} {}
-            error {clock format 0 -format} {wrong # args: should be "clock format clockval ?-format string? ?-gmt boolean? ?-locale LOCALE? ?-timezone ZONE?"} {CLOCK wrongNumArgs} -note {Each option needs a value.}
+            error {clock format 0 -format} {wrong # args: should be "clock format clockval ?-format string? ?-gmt boolean? ?-locale LOCALE? ?-timezone ZONE?"} {CLOCK wrongNumArgs} -tcl 8.6 -note {Each option needs a value.}
+            error {clock format 0 -format} {wrong # args: should be "clock format clockval|now ?-format string? ?-gmt boolean? ?-locale LOCALE? ?-timezone ZONE?"} {CLOCK wrongNumArgs} -tcl 9.1
         }
         option -gmt {
             value BOOLEAN
@@ -244,9 +247,9 @@ command clock {
         error {clock scan "bogus words" -gmt 1} {unable to convert date-time string "bogus words": syntax error} {CLOCK badInputString} -tcl 9.1
         error {clock scan "bogus words" -gmt 1} {unable to convert date-time string "bogus words": syntax error (characters 0-4)} NONE -tcl 8.6 -note {The numbers are the columns of the first word that the grammar does not accept.}
         error {clock scan abc -format %Y -gmt 1} {input string does not match supplied format} {CLOCK badInputString}
-        error {clock scan x -format %Q -gmt 1} {bad format field %Q} {CLOCK badFormat}
+        error {clock scan x -format %Q -gmt 1} {input string does not match supplied format} {CLOCK badInputString} -note {%Q reads a stardate.}
         error {clock scan} {wrong # args: should be "clock scan string ?-base seconds? ?-format string? ?-gmt boolean? ?-locale LOCALE? ?-timezone ZONE?"} {CLOCK wrongNumArgs}
-        error {clock scan 1970-01-02 -bogus 1} {bad option "-bogus": must be -base, -format, -gmt, -locale, -timezone, or -validate} {CLOCK badOption} -tcl 9.1
+        error {clock scan 1970-01-02 -bogus 1} {bad option "-bogus": must be -base, -format, -gmt, -locale, -timezone, or -validate} {CLOCK badOption -bogus} -tcl 9.1
         error {clock scan 1970-01-02 -bogus 1} {bad option "-bogus", must be -base, -format, -gmt, -locale or -timezone} {CLOCK badOption -bogus} -tcl 8.6
         option -format {
             value FORMAT
@@ -303,7 +306,8 @@ command clock {
             example {clock scan 03 -format %H -base 86400 -gmt 1} 97200
             example {clock scan tomorrow -base 0 -gmt 1} 86400
             example {clock scan "3 days ago" -base 864000 -gmt 1} 604800
-            error {clock scan 1970-01-02 -format %Y-%m-%d -base x -gmt 1} {expected integer but got "x"} {TCL VALUE INTEGER}
+            error {clock scan 1970-01-02 -format %Y-%m-%d -base x -gmt 1} {expected integer but got "x"} {TCL VALUE INTEGER} -tcl 8.6
+            error {clock scan 1970-01-02 -format %Y-%m-%d -base x -gmt 1} {bad seconds "x": must be now or integer} {CLOCK badOption x} -tcl 9.1
         }
         option -validate {
             value BOOLEAN
@@ -370,8 +374,9 @@ command clock {
         error {clock add 0 1 m -gmt 1} {ambiguous unit "m": must be years, months, week, weeks, days, weekdays, hours, minutes, or seconds} {TCL LOOKUP INDEX unit m} -tcl 9.1
         error {clock add 0 x day -gmt 1} {expected integer but got "x"} {CLOCK badInt}
         error {clock add 0 1 -gmt 1} {wrong # args: should be "clock add clockval ?number units?... ?-gmt boolean? ?-locale LOCALE? ?-timezone ZONE?"} {CLOCK wrongNumArgs}
-        error {clock add x 1 day} {expected integer but got "x"} {TCL VALUE INTEGER}
-        error {clock add 0 1 day -bogus 1} {bad option "-bogus": must be -gmt, -locale, or -timezone} {CLOCK badOption} -tcl 9.1
+        error {clock add x 1 day} {expected integer but got "x"} {TCL VALUE INTEGER} -tcl 8.6
+        error {clock add x 1 day} {bad seconds "x": must be now or integer} {CLOCK badOption x} -tcl 9.1
+        error {clock add 0 1 day -bogus 1} {bad option "-bogus": must be -gmt, -locale, or -timezone} {CLOCK badOption -bogus} -tcl 9.1
         error {clock add 0 1 day -bogus 1} {bad option "-bogus", must be -gmt, -locale or -timezone} {CLOCK badOption -bogus} -tcl 8.6
         option -gmt {
             value BOOLEAN

@@ -70,7 +70,7 @@ check "stdout and argv of --tclsh" "42 2 one two" [out --tclsh a.tcl one two]
 write fib.tcl "proc f {n} { if {\$n < 2} { return \$n }; expr {\[f \[expr {\$n-1}\]\] + \[f \[expr {\$n-2}\]\]} }\nputs \[f 20\]\n"
 check "procs" 6765 [out fib.tcl]
 write b.tcl "puts two\n"
-check "two files in one interpreter" "6765 two" [oneLine [out fib.tcl b.tcl]]
+check "two files in one interpreter" "6765 two" [oneLine [out --scripts fib.tcl b.tcl]]
 write exit.tcl "puts before\nexit 3\n"
 lassign [run --tclsh exit.tcl] rc o
 check "exit code of exit" "before 3" "$o $rc"
