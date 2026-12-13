@@ -140,7 +140,7 @@ The build compiles each `proc` command at the top level of a script, or of an em
 
 ## The files of a program
 
-The mount `//zipfs:/app/` is read-only. `open` for reading, `source`, `glob`, and the queries of `file` (`exists`, `isfile`, `isdirectory`, `size`, `type`, `mtime`, `stat`, `readable`, `normalize`) work on it. `file copy` copies a file or a folder of the mount to the disk, with the `file` capability. A write is an error:
+The files of the mount `//zipfs:/app/` do not change on the disk. `open` for reading, `source`, `glob`, and the queries of `file` (`exists`, `isfile`, `isdirectory`, `size`, `type`, `mtime`, `stat`, `readable`, `normalize`) work on it. `file copy` copies a file or a folder of the mount to the disk, with the `file` capability. `open` of a file of the mount to write keeps the new data in memory while the program runs. A new file is an error:
 
 ```console
 $ cat ls.tcl
@@ -153,7 +153,7 @@ $ ./ls
 data ls.tcl
 13
 1
-couldn't open "//zipfs:/app/new.txt": read-only file system
+file "//zipfs:/app/new.txt" not created: operation not supported
 ```
 
 ## Zip files at run time

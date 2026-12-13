@@ -7,9 +7,9 @@ command zipfs {
     capability file
     flags {--root . --allow channels,file}
     synopsis {zipfs SUBCOMMAND ?ARG ...?}
-    summary {Mounts zip files as read-only folders under //zipfs:/.}
+    summary {Mounts zip files as folders under //zipfs:/.}
     description {
-        The commands of the zip file systems. `zipfs mount` makes the files of a zip file a read-only folder under the root `//zipfs:/`, and `open`, `source`, `glob`, and `file` read them there as other files. A write to a path under `//zipfs:/` is an error. A zip file can have stored and deflated files.
+        The commands of the zip file systems. `zipfs mount` makes the files of a zip file a folder under the root `//zipfs:/`, and `open`, `source`, `glob`, and `file` read them there as other files. `open` of a file of a mount to write keeps the new data in memory until the unmount, and the zip file does not change. A new file, a new folder, and a delete under `//zipfs:/` are errors. A zip file can have stored and deflated files.
 
         A program of `ztcl build` has its files at `//zipfs:/app/`.
 
@@ -30,20 +30,21 @@ command zipfs {
     example {file size //zipfs:/t/a.txt} 3
     error {zipfs bogus} {unknown or ambiguous subcommand "bogus": must be exists, info, list, mount, root, or unmount} NONE -tcl 8.6
     error {zipfs bogus} {unknown or ambiguous subcommand "bogus": must be canonical, exists, find, info, list, lmkimg, lmkzip, mkimg, mkkey, mkzip, mount, mountdata, root, or unmount} {TCL LOOKUP SUBCOMMAND bogus} -tcl 9.1
-    error {open //zipfs:/t/new.txt w} {couldn't open "//zipfs:/t/new.txt": read-only file system} {POSIX EROFS {read-only file system}}
+    error {open //zipfs:/t/new.txt w} {file "//zipfs:/t/new.txt" not created: operation not supported} {POSIX ENOTSUP {operation not supported}}
     error {zipfs} {wrong # args: should be "zipfs subcommand ?arg ...?"} {TCL WRONGARGS}
 
     subcommand mount {
         synopsis {zipfs mount}
         synopsis {zipfs mount MOUNTPOINT}
         synopsis {zipfs mount ZIPFILE MOUNTPOINT}
+        synopsis {zipfs mount ZIPFILE MOUNTPOINT PASSWORD}
         summary {Mounts a zip file at a folder under //zipfs:/, or gives the mounts.}
         description {
-            With ZIPFILE and MOUNTPOINT, mounts the zip file: its files are at the path of MOUNTPOINT under `//zipfs:/`. A MOUNTPOINT of `/t`, `t`, or `//zipfs:/t` is `//zipfs:/t`, and it can have more than one level, such as `/a/b`. A mount point that is in use is an error.
+            With ZIPFILE and MOUNTPOINT, mounts the zip file: its files are at the path of MOUNTPOINT under `//zipfs:/`. A MOUNTPOINT of `/t`, `t`, or `//zipfs:/t` is `//zipfs:/t`, and it can have more than one level, such as `/a/b`. A mount point that is in use is an error. In Tcl 9.1, PASSWORD reads the files of the traditional encryption of PKWARE: a read of such a file with no password or a bad one is an error.
 
             With no argument, gives a list of each mount point and its zip file. With one argument, gives the zip file of that mount point, or an empty string when that mount point has no mount.
         }
-        returns {An empty string for a mount, a list of mount points and zip files, or the zip file of one mount point.}
+        returns {The full mount point for a mount, a list of mount points and zip files, or the zip file of one mount point.}
         see {{zipfs unmount} {zipfs list}}
         argument ZIPFILE {
             type path
@@ -55,12 +56,17 @@ command zipfs {
             optional
             summary {The folder of the mount, under //zipfs:/.}
         }
+        argument PASSWORD {
+            type string
+            optional
+            summary {The password of the encrypted files of the zip file (Tcl 9.1).}
+        }
         example {
             set f [open t.zip wb]
             puts -nonewline $f [binary decode base64 UEsDBBQAAAAAAAAAIVx6em/tAwAAAAMAAAAFAAAAYS50eHRoaQpQSwECFAAUAAAAAAAAACFcenpv7QMAAAADAAAABQAAAAAAAAAAAAAAgAEAAAAAYS50eHRQSwUGAAAAAAEAAQAzAAAAJgAAAAAA]
             close $f
             zipfs mount t.zip /t
-        } {}
+        } //zipfs:/t
         example {zipfs mount} {//zipfs:/t t.zip}
         example {zipfs mount /t} t.zip
         example {zipfs mount /none} {}
@@ -68,7 +74,8 @@ command zipfs {
         error {zipfs mount t.zip /t} {/t is already mounted at //zipfs:/t} NONE
         error {zipfs mount nope.zip /m} {couldn't open "nope.zip": no such file or directory} {POSIX ENOENT {no such file or directory}}
         error {set f [open bad.zip w]; puts $f hi; close $f; zipfs mount bad.zip /m} {archive "bad.zip" is not a valid zip archive: NotZip} NONE
-        error {zipfs mount a b c} {wrong # args: should be "zipfs mount ?zipfile? ?mountpoint?"} {TCL WRONGARGS}
+        error {zipfs mount a b c} {wrong # args: should be "zipfs mount ?zipfile? ?mountpoint?"} {TCL WRONGARGS} -tcl 8.6
+        error {zipfs mount a b c d} {wrong # args: should be "zipfs mount ?zipfile? ?mountpoint? ?password?"} {TCL WRONGARGS} -tcl 9.1
     }
 
     subcommand unmount {
@@ -97,7 +104,7 @@ command zipfs {
         synopsis {zipfs list ?-glob|-regexp? ?PATTERN?}
         summary {Gives the paths of the files in the mounts.}
         description {
-            Gives a list of the full path of each file in each mount, such as `//zipfs:/t/a.txt`. With PATTERN, it gives only the paths that match the glob pattern, with the rules of `string match`. `-glob` before the pattern says the same. With `-regexp`, PATTERN is a regular expression, as in `regexp`, that matches a part of the path. An option with no PATTERN after it is the pattern, and a unique prefix of an option is the option.
+            Gives a list of the full path of each mount point and each file in each mount, such as `//zipfs:/t` and `//zipfs:/t/a.txt`. With PATTERN, it gives only the paths that match the glob pattern, with the rules of `string match`. `-glob` before the pattern says the same. With `-regexp`, PATTERN is a regular expression, as in `regexp`, that matches a part of the path. An option with no PATTERN after it is the pattern, and a unique prefix of an option is the option.
         }
         returns {A list of paths.}
         see {{zipfs exists} glob}
@@ -112,7 +119,7 @@ command zipfs {
             close $f
             zipfs mount t.zip /t
             zipfs list
-        } //zipfs:/t/a.txt
+        } {//zipfs:/t //zipfs:/t/a.txt}
         example {zipfs list *.txt} //zipfs:/t/a.txt
         example {zipfs list -glob *.tcl} {}
         example {zipfs list -regexp {a\.t}} //zipfs:/t/a.txt
