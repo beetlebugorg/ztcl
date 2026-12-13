@@ -2111,6 +2111,10 @@ fn cmdConfigure(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
             if (it.tcl9() and eql(en, "binary")) return it.fail("unknown encoding \"binary\": No longer supported.\n\tplease use either \"-translation binary\" or \"-encoding iso8859-1\"", .{});
             try setEncoding(it, c, en);
         } else if (eql(o, "-translation")) {
+            // A new translation can decode bytes that waited for more
+            // data, as a new encoding can: the channel can be readable
+            // again (Tcl_SetChannelOption, tclIO.c: CHANNEL_NEED_MORE_DATA).
+            c.blocked = false;
             const l = try it.list(v);
             if (l.len == 0 or l.len > 2) return it.fail("bad value for -translation: must be a one or two element list", .{});
             const x = try parseTranslation(it, l[0]);
