@@ -7,3 +7,4 @@ skip	*	^(tcl::test|lstring|lgen|tcl9pkga\.soRequired|tcl9pkgua\.soRequired|tests
 skip	*	^(haveWScript|haveWinget)$	platform	a Windows program
 skip	*	^(icu|haveUnicodeIsCmds|haveUnicodeToCmds)$	feature	the ICU bridge and the `unicode` command of Tcl 9.1
 skip	zipfs.test/*	^(zipfslib|zipfsenc|zipfsencbuf)$	design	ztcl keeps its script library in the binary, not in a zipfs archive
+fail	*	^code 1/[0-9,]+: invalid command name "(::)?tcl::unsupported::representation	internals	`tcl::unsupported::representation` shows the C object types of Tcl; ztcl values have other kinds
