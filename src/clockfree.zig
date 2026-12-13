@@ -247,6 +247,8 @@ fn lex(a: std.mem.Allocator, s: []const u8) ![]Tok {
 
 const Parser = struct {
     toks: []const Tok,
+    /// The rules of Tcl 9.1: a zone with an offset, such as `GMT+1000`.
+    tcl9: bool = false,
     i: usize = 0,
     have_time: u32 = 0,
     have_zone: u32 = 0,
@@ -494,6 +496,19 @@ const Parser = struct {
                 p.have_day += 1;
             },
             .zone => {
+                // Tcl 9.1: a zone with an offset right after it, such as
+                // GMT+1000 or GMT-1 (tZONEwO4 and tZONEwO2 of tclGetDate.y).
+                const c1 = p.at(1);
+                const n1 = p.at(2);
+                if (p.tcl9 and c1.t == .char and (c1.c == '+' or c1.c == '-') and c1.first == t.last + 1 and n1.t == .num and n1.first == c1.first + 1 and (n1.digits <= 2 or n1.digits == 4)) {
+                    const sign: i64 = if (c1.c == '-') -1 else 1;
+                    const mins = if (n1.digits == 4) @rem(n1.v, 100) +% @divTrunc(n1.v, 100) *% 60 else n1.v *% 60;
+                    p.timezone = t.v -% sign *% mins;
+                    p.dst_mode = 1;
+                    p.i += 3;
+                    p.have_zone += 1;
+                    return;
+                }
                 p.timezone = t.v;
                 if (p.timezone > hour(12)) p.timezone -%= hour(100);
                 if (p.at(1).t == .dst) {
@@ -598,9 +613,9 @@ fn multiple(what: []const u8) Outcome {
 /// TclClockOldscanObjCmd: the parts of a free-form text. A date with
 /// no year, such as `Jan 5`, takes the year of `base` (year, month,
 /// day).
-pub fn scan(a: std.mem.Allocator, text: []const u8, base: [3]i64) !Outcome {
+pub fn scan(a: std.mem.Allocator, text: []const u8, base: [3]i64, tcl9: bool) !Outcome {
     const toks = try lex(a, text);
-    var p: Parser = .{ .toks = toks, .year = base[0], .month = base[1], .day = base[2] };
+    var p: Parser = .{ .toks = toks, .tcl9 = tcl9, .year = base[0], .month = base[1], .day = base[2] };
     while (p.at(0).t != .end) {
         p.item() catch |e| {
             // YYABORT of Tcl leaves no message.
@@ -635,14 +650,14 @@ test "the free-form scan of Tcl" {
     var arena = std.heap.ArenaAllocator.init(std.testing.allocator);
     defer arena.deinit();
     const a = arena.allocator();
-    const r = (try scan(a, "Feb 14, 1992 12:20 PM", .{ 2000, 1, 1 })).ok;
+    const r = (try scan(a, "Feb 14, 1992 12:20 PM", .{ 2000, 1, 1 }, false)).ok;
     try std.testing.expectEqual([3]i64{ 1992, 2, 14 }, r.date.?);
     try std.testing.expectEqual(@as(i64, 12 * 3600 + 20 * 60), r.time.?);
-    try std.testing.expect((try scan(a, "10:00 11:00", .{ 2000, 1, 1 })) == .fail);
-    const z = (try scan(a, "23:59:59 -0100", .{ 2000, 1, 1 })).ok;
+    try std.testing.expect((try scan(a, "10:00 11:00", .{ 2000, 1, 1 }, false)) == .fail);
+    const z = (try scan(a, "23:59:59 -0100", .{ 2000, 1, 1 }, false)).ok;
     try std.testing.expectEqual([2]i64{ -60, 0 }, z.zone.?);
-    const z4 = (try scan(a, "23:59:59 +0030", .{ 2000, 1, 1 })).ok;
+    const z4 = (try scan(a, "23:59:59 +0030", .{ 2000, 1, 1 }, false)).ok;
     try std.testing.expectEqual([2]i64{ 30, 0 }, z4.zone.?);
-    const z2 = (try scan(a, "23:59:59 +03", .{ 2000, 1, 1 })).ok;
+    const z2 = (try scan(a, "23:59:59 +03", .{ 2000, 1, 1 }, false)).ok;
     try std.testing.expectEqual([2]i64{ 180, 0 }, z2.zone.?);
 }

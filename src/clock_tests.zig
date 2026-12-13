@@ -158,3 +158,14 @@ test "clock scan of Tcl 9.1: %EJ and %Ej with a fraction of the day" {
     try t.expectEqualStrings("0 43200 43200 86400", try ev(&it, "list [clock scan 2440588 -format %EJ -gmt 1 -base 0] [clock scan 2440588 -format %Ej -gmt 1 -base 0] [clock scan 2440588.5 -format %EJ -gmt 1 -base 0] [clock scan 2440588.5 -format %Ej -gmt 1 -base 0]"));
     try t.expectEqualStrings("0", try ev(&it, "clock scan {2440588.0 20000101 010203} -format {%EJ %Y%m%d %H%M%S} -gmt 1 -base 0"));
 }
+
+test "clock scan of Tcl 9.1: a zone with an offset right after it" {
+    var it: tcl.Interp = undefined;
+    try it.init(t.allocator);
+    defer it.deinit();
+    try it.allow(@backingInt(tcl.interp.Capability.clock));
+    try it.setTclVersion(.v9_1);
+    try t.expectEqualStrings("99964000 99964000 99960400 100015200", try ev(&it, "list [clock scan GMT+1000 -base 100000000 -gmt 1] [clock scan GMT+10 -base 100000000 -gmt 1] [clock scan CET+1000 -base 100000000 -gmt 1] [clock scan {00:00 GMT+1000 +1 day} -base 100000000 -gmt 1]"));
+    try it.setTclVersion(.v8_6);
+    try t.expectEqualStrings("1", try ev(&it, "catch {clock scan GMT+1000 -base 100000000 -gmt 1}"));
+}

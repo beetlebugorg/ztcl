@@ -1917,7 +1917,7 @@ fn freeScan(it: *Interp, text: []const u8, base: i64, o: Opts, given: *const Zon
     const a = it.alloc();
     const change: i64 = 2361222;
     const b = ctxAt(it, base, given, o.locale);
-    const r = switch (try @import("clockfree.zig").scan(a, text, .{ b.d.year, b.d.month, b.d.day })) {
+    const r = switch (try @import("clockfree.zig").scan(a, text, .{ b.d.year, b.d.month, b.d.day }, it.tcl9())) {
         .ok => |r| r,
         .fail => |e| {
             // The code of Tcl 9.1 (TclClockFreeScan of tclDate.c).
