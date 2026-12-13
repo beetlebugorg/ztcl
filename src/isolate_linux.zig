@@ -508,7 +508,14 @@ fn groupBase(a: std.mem.Allocator) SpawnError![:0]u8 {
     const r = linux.mkdirat(linux.AT.FDCWD, base.ptr, 0o755);
     if (linux.errno(r) != .SUCCESS and linux.errno(r) != .EXIST) return error.Cgroup;
     var cb: [512]u8 = undefined;
-    const have = readIn(base, "cgroup.controllers", &cb) orelse return error.Cgroup;
+    var have = readIn(base, "cgroup.controllers", &cb) orelse return error.Cgroup;
+    // A group of the user that gives its children no controllers, such as
+    // the root group of a guest of ztcl::vm with no systemd (ztcl#1315):
+    // turn them on there, then read again.
+    if (!hasWord(have, "cpu") or !hasWord(have, "memory") or !hasWord(have, "pids")) {
+        inline for (.{ "cpu", "memory", "pids" }) |name| writeIn(top, "cgroup.subtree_control", "+" ++ name) catch {};
+        have = readIn(base, "cgroup.controllers", &cb) orelse return error.Cgroup;
+    }
     inline for (.{ "cpu", "memory", "pids" }) |name| {
         if (!hasWord(have, name)) return error.Cgroup;
     }
