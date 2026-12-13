@@ -37,7 +37,7 @@ check aot-check jit {
 
 # Each script of tests/jit/ built with ztcl build --aot gives the output
 # of a build with no AOT code.
-check aot-build jit {
+check aot-build jit -needs aot-region {
     set d [file join [env DEV_RUN] aot]
     zig build -Daot-region --prefix $d
     set scripts [lmap f [lsort [glob tests/jit/*.tcl]] {

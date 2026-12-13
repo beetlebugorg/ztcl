@@ -17,6 +17,39 @@
 #   zig-out/bin/ztcl --allow file,channels,exec,env --tclsh tools/jit/aot-check.tcl [runner] [script ...]
 
 source [file join [file dirname [file dirname [file normalize [info script]]]] lib run.tcl]
+
+# The files that differ between the folders a and b, or that only one
+# has, as `diff -rq` gives them. Windows has no diff.
+proc treeDiff {a b} {
+    set out {}
+    set names [lsort -unique [concat [treeFiles $a ""] [treeFiles $b ""]]]
+    foreach n $names {
+        set fa [file join $a $n]
+        set fb [file join $b $n]
+        if {![file exists $fa]} {
+            lappend out "Only in $b: $n"
+        } elseif {![file exists $fb]} {
+            lappend out "Only in $a: $n"
+        } elseif {[run::readBinary $fa] ne [run::readBinary $fb]} {
+            lappend out "Files $fa and $fb differ"
+        }
+    }
+    return $out
+}
+
+# The paths of the files under dir, relative to it.
+proc treeFiles {dir prefix} {
+    set out {}
+    foreach p [glob -nocomplain -directory $dir *] {
+        set n [expr {$prefix eq "" ? [file tail $p] : "$prefix/[file tail $p]"}]
+        if {[file isdirectory $p]} {
+            lappend out {*}[treeFiles $p $n]
+        } else {
+            lappend out $n
+        }
+    }
+    return $out
+}
 set here [file dirname [file dirname [file normalize [info script]]]]
 set root [file dirname $here]
 set argv_ $argv
@@ -71,10 +104,10 @@ foreach f $scripts {
     foreach d {a b} {
         run::split -timeout 3600 $runner {*}$flags --compute 1000000000 --jit-threshold 0 --jit-tier2-count 2 --jit-dump $tmp/$d $f
     }
-    if {[catch {exec diff -r $tmp/a $tmp/b >/dev/null}]} {
+    set other [treeDiff $tmp/a $tmp/b]
+    if {[llength $other]} {
         puts "$f: two runs gave other code:"
-        catch {exec diff -rq $tmp/a $tmp/b} out
-        puts [join [lrange [split $out \n] 0 4] \n]
+        puts [join [lrange $other 0 4] \n]
         incr bad
     }
 }

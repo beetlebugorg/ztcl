@@ -32,18 +32,25 @@ if {$mode ni {client socket server}} {
     puts stderr "usage: tools/test/tls-interop.tcl \[--quick\] client|socket|server"
     exit 2
 }
-set bin [file join $root zig-out bin tls-interop]
-set ztcl [file join $root zig-out bin ztcl]
+set exe [expr {$tcl_platform(platform) eq "windows" ? ".exe" : ""}]
+set bin [file join $root zig-out bin tls-interop$exe]
+set ztcl [file join $root zig-out bin ztcl$exe]
+# The null device of the host.
+set null [expr {$tcl_platform(platform) eq "windows" ? "NUL" : "/dev/null"}]
 if {$mode ne "socket"} {
-    exec zig build tls-interop >/dev/null
+    exec zig build tls-interop >$null
 } else {
-    exec zig build >/dev/null
+    exec zig build >$null
 }
 set tmp [run::tmpdir tls-interop]
 set pid ""
 proc stopServer {} {
     if {$::pid ne ""} {
-        catch {exec kill $::pid 2>/dev/null}
+        if {$::tcl_platform(platform) eq "windows"} {
+            catch {exec taskkill /F /PID $::pid >$::null 2>$::null}
+        } else {
+            catch {exec kill $::pid 2>/dev/null}
+        }
         set ::pid ""
     }
 }
@@ -68,9 +75,9 @@ proc key {kind path} {
         ed25519 {set a {-algorithm ED25519}}
         rsa {set a {-algorithm RSA -pkeyopt rsa_keygen_bits:2048}}
     }
-    exec openssl genpkey {*}$a -out $path 2>/dev/null
+    exec openssl genpkey {*}$a -out $path 2>$::null
 }
-proc quiet {args} {exec {*}$args 2>/dev/null}
+proc quiet {args} {exec {*}$args 2>$::null}
 key p256 ca.key
 quiet openssl req -x509 -new -key ca.key -subj /CN=interop-ca -days 30 -extensions v3 -config ca.cnf -out ca.pem
 key p256 other.key
@@ -107,7 +114,7 @@ proc serve {cert keyf args} {
 proc startAndWait {word what args} {
     stopServer
     file delete server.log
-    set ::pid [exec {*}$args < /dev/null >& server.log &]
+    set ::pid [exec {*}$args <$::null >& server.log &]
     set i 0
     while {1} {
         if {[file exists server.log] && [string first $word [run::read server.log]] >= 0} break
@@ -117,7 +124,7 @@ proc startAndWait {word what args} {
             puts [run::read server.log]
             done 1
         }
-        exec sleep 0.1
+        after 100
     }
 }
 
