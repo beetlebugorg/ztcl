@@ -10,7 +10,9 @@ namespace eval dev::check {
 # ztcl build makes a program with a payload for the host and for each
 # runtime target. The Windows programs import only the system DLLs.
 check build-native targets {
-    zig build install runtimes
+    # Two compiles at once fit the memory cap of a check (8 GB): each
+    # LLVM compile of the program takes 3 to 4 GB (ztcl#2358).
+    zig build -j2 install runtimes
     set z [file normalize [runner]]
     set d [tmp app]
     file mkdir $d/data
