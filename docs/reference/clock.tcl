@@ -17,7 +17,7 @@ command clock {
 
         - `:UTC`, `UTC`, or `GMT`: the zone of the epoch, with no offset.
         - An offset such as `+0100`, `-05:00`, or `+01:00:30`.
-        - A POSIX rule such as `EST5` or `EST5EDT,M3.2.0,M11.1.0`, with the changes to daylight time.
+        - A POSIX rule such as `EST5` or `EST5EDT,M3.2.0,M11.1.0`, with the changes to daylight time. A change can also be a day of the year: `J60` counts from 1 and skips February 29, and `59` counts from 0.
         - A name such as `:America/New_York`, from the zone data of the host. A host with no such data gives the error `time zone ... not found`.
         - `:localtime` or an empty string: the local zone.
 
@@ -192,6 +192,7 @@ command clock {
             example {clock format 0 -format %H:%M%z -timezone -05:00} 19:00-0500
             example {clock format 0 -format {%H:%M %Z} -timezone EST5EDT,M3.2.0,M11.1.0} {19:00 EST}
             example {clock format 15552000 -format {%H:%M %Z %z} -timezone EST5EDT,M3.2.0,M11.1.0} {20:00 EDT -0400} -note {15552000 is a time of June 1970, in daylight time.}
+            example {clock format 15552000 -format {%H:%M %Z} -timezone EST5EDT,J60,J300} {20:00 EDT}
             error {clock format 0 -timezone bogus} {time zone "bogus" not found} {CLOCK badTimeZone bogus}
             error {clock format 0 -gmt 1 -timezone :UTC} {cannot use -gmt and -timezone in same call} {CLOCK gmtWithTimezone}
         }
