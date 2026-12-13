@@ -27,7 +27,9 @@
 #   GREEN, GATE, GONE, QUEUE: nothing.
 #
 # After the events, each worker with fewer than two items gives a wake,
-# once until it has two items again.
+# once until it has two items again. The workers of the key `platform` of
+# the settings get no such wake: they take only work that needs their
+# platform, so an empty queue is their normal state.
 
 namespace eval dev::coord {}
 
@@ -130,7 +132,10 @@ proc dev::coord::tick {} {
     set rec [dev::lander::workFile coord-short]
     set before [expr {[file exists $rec] ? [string trim [dev::read $rec]] : {}}]
     set now {}
+    set platform {}
+    catch {set platform [dev::lander::setting platform]}
     dict for {w r} [dev::queue::load] {
+        if {$w in $platform} continue
         if {[llength [dict get $r items]] < 2} { lappend now $w }
     }
     foreach w $now {
