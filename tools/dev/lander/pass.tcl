@@ -101,7 +101,15 @@ proc dev::lander::proof {c name} {
     set r [lindex [split $r \n] 0]
     switch -glob -- $r {
         "completed success" { return "" }
-        completed* { return "docs run failed on check/$name" }
+        completed* {
+            # A change on main can fix the failure: when main moved, the
+            # rebased branch is another commit, and it gets a new run.
+            if {[git $c rev-parse q] ne $sha} {
+                file delete $st
+                return [proof $c $name]
+            }
+            return "docs run failed on check/$name"
+        }
         default { return "docs run pending" }
     }
 }
