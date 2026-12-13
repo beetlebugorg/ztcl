@@ -1,0 +1,2 @@
+<!-- area: Modules -->
+- **`thread::create -isolation process` runs in a guest of `ztcl::vm`** as root with no systemd: the isolation turns on the cpu, memory, and pids controllers of the root cgroup, and root owns the files of the guest archive, with mode 0755 on `/`. Before, the root of a new user namespace could not pass through `/`, and the isolation failed at the id maps. A KVM test runs an isolated thread in the guest (#1315).

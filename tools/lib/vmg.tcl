@@ -79,14 +79,18 @@ proc vmg::write {path text} {
 }
 
 # Makes a cpio archive (newc) of the files below ROOT, in the file OUT,
-# and gzips it when GZIP is 1 (level 9).
+# and gzips it when GZIP is 1 (level 9). Root owns each entry, and the
+# top folder has mode 0755. ROOT is often a folder of mktemp -d, with
+# mode 0700 and the owner of the build: in a user namespace of the guest,
+# root then cannot pass through / (ztcl#1315).
 proc vmg::cpio {root out {gzip 0}} {
     set old [pwd]
+    file attributes $root -permissions 0755
     cd $root
     if {$gzip} {
-        exec find . | cpio -o -H newc 2>/dev/null | gzip -9 > $out
+        exec find . | cpio -o -H newc -R 0:0 2>/dev/null | gzip -9 > $out
     } else {
-        exec find . | cpio -o -H newc 2>/dev/null > $out
+        exec find . | cpio -o -H newc -R 0:0 2>/dev/null > $out
     }
     cd $old
 }
