@@ -216,7 +216,7 @@ command package {
             type {package name}
             summary {The package.}
         }
-        example {package ifneeded foo 1.0 {package provide foo 1.0}; package require foo; expr {[package files foo] eq [list [info script]]}} 1 -note {The list has the file of the script that called `package ifneeded`, and the `ifneeded` script read no file.}
+        example {set want [expr {[info script] eq "" ? {} : [list [info script]]}]; package ifneeded foo 1.0 {package provide foo 1.0}; package require foo; expr {[package files foo] eq $want}} 1 -note {The list has the file of the script that called `package ifneeded`, if a file did, and the `ifneeded` script read no file.}
         example {package files nosuch} {}
         error {package files} {wrong # args: should be "package files package"} {TCL WRONGARGS}
     }
