@@ -1,4 +1,4 @@
-# The fields of a bug of DISCUSSIONS.md. The coordinator runs the script
+# The fields of a bug of ISSUES.md. The coordinator runs the script
 # and must see the fault. Work starts only with the approval of the owner.
 name: Bug
 description: A fault that a script shows, with the facts to see it again.
@@ -7,7 +7,7 @@ body:
   - type: markdown
     attributes:
       value: |
-        Give one bug. Search the issues first. Paste text as text. Leave out private data: names, user names, host names, home folder paths, tokens, and keys. Report a security problem in private ([SECURITY.md](https://github.com/beetlebugorg/ztcl/blob/main/SECURITY.md)). The format is in [DISCUSSIONS.md](https://github.com/beetlebugorg/ztcl/blob/main/DISCUSSIONS.md).
+        Give one bug. Search the issues first. Paste text as text. Leave out private data: names, user names, host names, home folder paths, tokens, and keys. Report a security problem in private ([SECURITY.md](https://github.com/beetlebugorg/ztcl/blob/main/SECURITY.md)). The format is in [ISSUES.md](https://github.com/beetlebugorg/ztcl/blob/main/ISSUES.md).
   - type: input
     id: version
     attributes:

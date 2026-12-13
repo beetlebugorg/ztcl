@@ -1,5 +1,5 @@
-# The fields of an idea of DISCUSSIONS.md. The owner decides which ideas
-# the project takes. Work starts only with the approval of the owner.
+# The fields of an idea of ISSUES.md. The owner decides which ideas
+# the project accepts. Work starts only with the approval of the owner.
 name: Idea
 description: A change or a new feature, with the facts for the decision.
 labels: [idea, needs-triage]
@@ -7,7 +7,7 @@ body:
   - type: markdown
     attributes:
       value: |
-        Give one idea. Search the issues first. The owner decides which ideas the project takes. The format is in [DISCUSSIONS.md](https://github.com/beetlebugorg/ztcl/blob/main/DISCUSSIONS.md).
+        Give one idea. Search the issues first. The owner decides which ideas the project accepts. The format is in [ISSUES.md](https://github.com/beetlebugorg/ztcl/blob/main/ISSUES.md).
   - type: textarea
     id: problem
     attributes:

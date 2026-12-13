@@ -295,7 +295,7 @@ The repository has the files of the owner's list, on the model of ztcl and of Ha
 | `PROCESS.md` | the work model and the gate, as in ztcl |
 | `AGENTS.md` | the commands and the rules for an agent |
 | `WRITING.md` | the rules of the text, the same as ztcl |
-| `DISCUSSIONS.md` | how an agent asks in a discussion |
+| `ISSUES.md` | how an agent opens an issue |
 | `ztcl.project` | `kind tool`, `main main.tcl`, its files, and its capabilities |
 | `main.tcl` | the command line |
 | `lib/` | the generator: pages, menu, templates, checks, search, plugins |
@@ -304,8 +304,8 @@ The repository has the files of the owner's list, on the model of ztcl and of Ha
 | `examples/` | small sites: one page, a theme, a plugin |
 | `docs/` | the user guide and the reference |
 | `tools/` | the release and the contrast check in Chromium |
-| `.github/ISSUE_TEMPLATE/config.yml` | issues for the owner, and a link to the discussions |
-| `.github/DISCUSSION_TEMPLATE/` | `bug.yml`, `idea.yml`, `question.yml` |
+| `.github/ISSUE_TEMPLATE/config.yml` | the forms of an issue, and a link for a private security report |
+| `.github/ISSUE_TEMPLATE/` | `bug.yml`, `idea.yml`, `question.yml` |
 | `.github/actions/setup-ztcl/` | the step that installs ztcl, as in Hangar Floor |
 | `.github/workflows/ci.yml` | the tests and the build of the examples |
 | `.github/workflows/docs.yml` | the site of Flight Manual, built by Flight Manual |
