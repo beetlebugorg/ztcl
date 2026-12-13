@@ -193,6 +193,7 @@ command clock {
             example {clock format 0 -format {%H:%M %Z} -timezone EST5EDT,M3.2.0,M11.1.0} {19:00 EST}
             example {clock format 15552000 -format {%H:%M %Z %z} -timezone EST5EDT,M3.2.0,M11.1.0} {20:00 EDT -0400} -note {15552000 is a time of June 1970, in daylight time.}
             example {clock format 15552000 -format {%H:%M %Z} -timezone EST5EDT,J60,J300} {20:00 EDT}
+            example {clock format 0 -format %Es -timezone CET-1} 3600 -tcl 9.1 -note {The seconds of the local time.}
             error {clock format 0x00F0000000000001 -gmt 1} {integer value too large to represent} {CLOCK badOption 0x00F0000000000001} -tcl 9.1
             error {clock format 0 -timezone bogus} {time zone "bogus" not found} {CLOCK badTimeZone bogus}
             error {clock format 0 -gmt 1 -timezone :UTC} {cannot use -gmt and -timezone in same call} {CLOCK gmtWithTimezone}
