@@ -267,4 +267,31 @@ check cli-table core {
     }
 }
 
+# A script gives the same output and exit code under ztcl run and as a
+# program of ztcl build (ztcl#2392): argv0, argv with -- and a word with
+# a space, argc, info script, a proc of a file of the project, info
+# nameofexecutable (not empty), and the exit code.
+check build-same core {
+    set z [file normalize [runner]]
+    set d [tmp build-same]
+    prog -dir $d $z init q
+    set p $d/q
+    dev::write $p/main.tcl {
+source [file join [file dirname [info script]] lib q.tcl]
+puts "argv0 [file tail $argv0]"
+puts "argv [list $argv] argc $argc"
+puts "script [file tail [info script]]"
+puts "exe [expr {[info nameofexecutable] ne {}}]"
+puts "lib [q::greet you]"
+exit 3
+}
+    set run [prog -dir $p $z run a -- {b c}]
+    want "ztcl build" [dict get [prog -dir $p $z build] code] 0
+    set exe [expr {[file exists $p/build/q.exe] ? "build/q.exe" : "build/q"}]
+    set built [prog -dir $p ./$exe a -- {b c}]
+    want "the output of ztcl run" [dict get $run out] "argv0 q\nargv {a -- {b c}} argc 3\nscript main.tcl\nexe 1\nlib hello, you"
+    want "the same output as a program" [dict get $built out] [dict get $run out]
+    want "the same exit code" "[dict get $built code] [dict get $run code]" "3 3"
+}
+
 }
