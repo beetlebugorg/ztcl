@@ -115,6 +115,24 @@ check cdp core -needs chrome -limit 120 {
     }
 }
 
+# A -chromium or -chrome path with a space is one path (#2387). The path
+# does not exist, so the start fails, and its error names the whole path.
+check browser-path core {
+    set d [tmp browser-path]
+    set bad "$d/no such/Google Chrome"
+    dev::write $d/a.tcl [string map [list @BAD@ [list $bad]] {
+        package require ztcl::browser
+        set bad @BAD@
+        ztcl::browser configure -chromium $bad -poolsize 1 -starttimeout 5000
+        catch {ztcl::browser open about:blank} m
+        puts [expr {[string first "couldn't execute \"$bad\"" $m] >= 0}]
+        catch {ztcl::cdp::launch -chrome $bad} m
+        puts [expr {[string first "couldn't execute \"$bad\"" $m] >= 0}]
+    }]
+    set r [prog [runner] --allow file,channels,socket,package,clock,event,exec,env --tclsh $d/a.tcl]
+    want "browser and cdp" [dict get $r out] "1\n1"
+}
+
 # ztcl::browser on a pool of three browsers, against pages that the test
 # serves on the loopback address: the page commands, a failed expect,
 # reuse, isolation, the replacement of a killed browser, pages at once,

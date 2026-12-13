@@ -50,8 +50,12 @@ proc ::ztcl::cdp::launch {args} {
         if {![dict exists $o $k]} {return -code error -errorcode {ZTCL CDP OPTION} "bad option \"$k\": must be -chrome, -args, or -timeout"}
         dict set o $k $v
     }
+    # -chrome is one path, which can have a space (#2387); auto_execok
+    # gives a command as a list.
     set chrome [dict get $o -chrome]
-    if {$chrome eq ""} {
+    if {$chrome ne ""} {
+        set chrome [list $chrome]
+    } else {
         foreach name {chromium chromium-browser google-chrome chrome} {
             set chrome [auto_execok $name]
             if {$chrome ne ""} break
@@ -65,7 +69,7 @@ proc ::ztcl::cdp::launch {args} {
             2>@1 >[expr {$::tcl_platform(platform) eq "windows" ? "NUL" : "/dev/null"}] &
     } pid]} {
         catch {file delete -force $profile}
-        return -code error -errorcode {ZTCL CDP LAUNCH} "cannot start \"$chrome\": $pid"
+        return -code error -errorcode {ZTCL CDP LAUNCH} "cannot start \"[join $chrome]\": $pid"
     }
     set f [file join $profile DevToolsActivePort]
     set end [expr {[clock milliseconds] + [dict get $o -timeout]}]

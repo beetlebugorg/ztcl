@@ -254,7 +254,9 @@ proc ::ztcl::browser::Kill {pid} {
 proc ::ztcl::browser::Chrome {} {
     variable cfg
     set chrome [dict get $cfg -chromium]
-    if {$chrome ne ""} {return $chrome}
+    # -chromium is one path, which can have a space (#2387); auto_execok
+    # gives a command as a list.
+    if {$chrome ne ""} {return [list $chrome]}
     foreach name {chromium chromium-browser google-chrome chrome} {
         set chrome [auto_execok $name]
         if {$chrome ne ""} {return $chrome}
@@ -282,7 +284,7 @@ proc ::ztcl::browser::Launch {} {
                 2>@1 >$null &
         } pid]} {
             catch {file delete -force $profile}
-            return -code error -errorcode {ZTCL BROWSER LAUNCH} "cannot start \"$chrome\": $pid"
+            return -code error -errorcode {ZTCL BROWSER LAUNCH} "cannot start \"[join $chrome]\": $pid"
         }
         dict set inst($id) pid $pid
         set f [file join $profile DevToolsActivePort]
