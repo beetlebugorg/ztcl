@@ -617,9 +617,15 @@ pub fn dispatchUnknown(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
     var handler: []const Value = &.{.{ .str = "::unknown" }};
     // A namespace with no handler uses the handler of the global
     // namespace, as TclNREvalObjv of Tcl.
+    // For the target of an alias, the name of the handler counts from
+    // the global namespace, as with TCL_EVAL_INVOKE in TEOV_NotFound
+    // (generic/tclBasic.c).
+    const invoke = it.unknown_global;
+    it.unknown_global = false;
     if (it.ns_unknown.get(it.ns) orelse it.ns_unknown.get("")) |h| handler = try it.list(h);
     if (handler.len == 0) return lookupError(it, name);
-    const first = try it.str(handler[0]);
+    var first = try it.str(handler[0]);
+    if (invoke and !std.mem.startsWith(u8, first, "::")) first = try std.mem.concat(a, u8, &.{ "::", first });
     const target = it.findCommand(first) orelse return lookupError(it, name);
     if (target.impl == .native and target.impl.native == &cmdUnknown) return lookupError(it, name);
     try it.checkNative();

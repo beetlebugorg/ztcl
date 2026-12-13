@@ -6275,3 +6275,18 @@ test "the error trace of an enter trace names the trace script" {
         \\return "[dict get $d -errorinfo]|[dict get $d -errorstack]"
     )));
 }
+
+test "the unknown handler of an alias target is found from the global namespace" {
+    var it: tcl.Interp = undefined;
+    try it.init(std.testing.allocator);
+    defer it.deinit();
+    try it.allow(@backingInt(tcl.interp.Capability.interp));
+    try std.testing.expectEqualStrings("global global t1", try it.str(try it.eval(
+        \\proc ::unknown args { return global }
+        \\set c [interp create]
+        \\$c alias bar noSuchCommand
+        \\interp alias {} baz {} noSuchCommand
+        \\namespace eval t1 { namespace unknown unknown; proc unknown args { return t1 }; set r [list [$::c eval bar] [baz]] }
+        \\namespace eval t1 { namespace unknown ::t1::unk; proc unk args { return t1 }; lappend r [baz] }
+    )));
+}
