@@ -831,6 +831,19 @@ inline fn markHit(comptime parallel: bool, m: *Marker, w: usize) void {
     markIn(parallel, m, sp, w);
 }
 
+/// `markHit` for a word that is next to a pointer: the word before or
+/// after it. Such a word never keeps a coroutine stack. The stacks lie
+/// side by side in the heap, and a word near the top or the start of one
+/// stack would keep its neighbor, so a row of ended stacks stayed
+/// together (ztcl#2412). Only an exact pointer keeps a stack.
+inline fn markNear(comptime parallel: bool, m: *Marker, w: usize) void {
+    const s = if (m.last) |l| (if (w -% l.base < l.len) l else m.h.lookup(w)) else m.h.lookup(w);
+    const sp = s orelse return;
+    if (sp.large and sp.len == coro_stack_bytes) return;
+    m.last = sp;
+    markIn(parallel, m, sp, w);
+}
+
 /// Sets the mark bit of the block of `w` in `s`, and puts the block on
 /// the work list when it holds pointers. In a parallel mark the bit goes
 /// in with an atomic OR, so of two threads that reach one block, only the
@@ -939,8 +952,9 @@ fn scanStack(comptime parallel: bool, m: *Marker, ptr: usize, len: usize) void {
     var p = first;
     while (p + @sizeOf(usize) <= end) : (p += @sizeOf(usize)) {
         const w = @as(*const usize, @ptrFromInt(p)).*;
-        inline for (.{ w, w -% 1, w +% stack_margin }) |x| {
-            if (x -% lo < span) markHit(parallel, m, x);
+        if (w -% lo < span) markHit(parallel, m, w);
+        inline for (.{ w -% 1, w +% stack_margin }) |x| {
+            if (x -% lo < span) markNear(parallel, m, x);
         }
     }
 }

@@ -4734,6 +4734,24 @@ test "coroutine: an ended coroutine gives back its stack (#2403)" {
     try std.testing.expectEqualStrings("", it.result.str);
 }
 
+test "coroutine: ended coroutines keep neither a stack nor the locals of a call (#2412)" {
+    if (!tcl.coro.supported) return error.SkipZigTest;
+    var it: tcl.Interp = undefined;
+    try it.init(std.testing.allocator);
+    defer it.deinit();
+    // The script names each ended coroutine, so a call site still holds
+    // its command. A free frame must not keep the 1 MB local of a call.
+    _ = try it.eval(
+        \\proc w {} { yield; set big [string repeat x 1000000]; string length $big }
+        \\set s {}
+        \\for {set i 0} {$i < 12} {incr i} { coroutine ::r$i w; append s "::r$i\n" }
+        \\eval $s
+    );
+    it.collect();
+    // The pool keeps 4 stacks. The rest of the memory is small.
+    try std.testing.expect(it.memUsed() < 4 * tcl.heap.coro_stack_bytes + (6 << 20));
+}
+
 test "regexp: a text with a wide character keeps the offsets of its characters (#2404)" {
     try check(&.{
         .{ "set t \"\\u00e9[string repeat abcdefghij 5000]x\"; list [regexp -indices {x$} $t m] $m [string length $t]", "1 {50001 50001} 50002" },
