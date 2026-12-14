@@ -1666,6 +1666,9 @@ test "the event loop runs timers and idle scripts in order" {
     // An event script and an error handler can delete their interpreter.
     try std.testing.expectEqualStrings("0", try it.str(try it.eval("interp create d; interp alias d kill {} interp delete d; d eval {after 0 kill; after 0 {set never 1}}; update; interp exists d")));
     try std.testing.expectEqualStrings("0", try it.str(try it.eval("interp create e; interp alias e kill {} interp delete e; e eval {proc bgerror {m} {kill}; after 0 {error x}}; update; update; interp exists e")));
+    // After a failed bgerror, the hidden one sees the errorCode of the
+    // background error (event-7.7).
+    try std.testing.expectEqualStrings("foo NONE", try it.str(try it.eval("set ::r {}; interp create -safe h; h alias result ::lappend ::r; h eval {proc bgerror m {result $m $::errorCode}}; h hide bgerror; h eval {proc bgerror m {error bar soom baz}}; h eval {after 0 error foo}; update; interp delete h; set ::r")));
     // A long delay does not overflow.
     try std.testing.expectEqualStrings("1", try it.str(try it.eval("set id [after 99999999999999 {set z 1}]; after cancel $id; llength [list $id]")));
 }
