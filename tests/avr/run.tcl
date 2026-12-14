@@ -56,7 +56,7 @@ foreach file [lsort [glob -directory $dir *.tcl]] {
 
 # The display of the CR-10 V3: the output and the 4 lines of the display
 # are the same on the fake board and in the simulator.
-foreach file [lsort [glob -directory [file join $dir lcd] *.tcl]] {
+foreach file [lsort [concat [glob -directory [file join $dir lcd] *.tcl] [glob -directory [file join $dir motion] *.tcl]]] {
     set f [open $file]
     set text [read $f]
     close $f

@@ -32,6 +32,7 @@ const enc = @import("enc.zig");
 const board_mod = @import("board.zig");
 const Board = board_mod.Board;
 const reg = board_mod.reg;
+const motion = @import("motion.zig");
 
 const Asm = enc.Asm;
 const Label = enc.Label;
@@ -116,6 +117,7 @@ pub const Routine = enum {
     gfx_line,
     gfx_fill,
     gfx_show,
+    motion_isr,
 };
 
 /// The pins of the display, on one port with an I/O address below 0x20
@@ -162,6 +164,8 @@ pub const Rt = struct {
     /// The data address of the frame of the graphics: 64 rows of 16
     /// bytes, then 8 bytes with a bit for each changed row.
     gfx: u16 = 0,
+    /// The steppers and encoders of the script, run by Timer1.
+    motion: ?motion.Motion = null,
 
     pub fn label(rt: *Rt, r: Routine) Error!Label {
         const i = @backingInt(r);
@@ -203,7 +207,7 @@ pub const Rt = struct {
         }
     }
 
-    fn e(rt: *Rt, f: enc.Form, o: enc.Ops) Error!void {
+    pub fn e(rt: *Rt, f: enc.Form, o: enc.Ops) Error!void {
         try rt.a.emit(f, o);
     }
 
@@ -211,7 +215,7 @@ pub const Rt = struct {
     /// `addr`: sbi or cbi below 0x40, else a read, a change, and a
     /// write through r19, saved on the stack. No interrupt writes these
     /// ports, so the read and the write need no cli.
-    fn setBit(rt: *Rt, addr: u16, bit: u3, high: bool) Error!void {
+    pub fn setBit(rt: *Rt, addr: u16, bit: u3, high: bool) Error!void {
         if (addr < 0x40) {
             try rt.e(if (high) .sbi else .cbi, .{ .k = addr - 0x20, .b = bit });
             return;
@@ -224,7 +228,7 @@ pub const Rt = struct {
         try rt.e(.pop, .{ .a = 19 });
     }
 
-    fn ldi(rt: *Rt, r: u8, k: u32) Error!void {
+    pub fn ldi(rt: *Rt, r: u8, k: u32) Error!void {
         try rt.e(.ldi, .{ .a = r, .k = @intCast(k & 0xff) });
     }
 
@@ -234,19 +238,19 @@ pub const Rt = struct {
         try rt.ldi(31, addr >> 8);
     }
 
-    fn out(rt: *Rt, data_addr: u16, r: u8) Error!void {
+    pub fn out(rt: *Rt, data_addr: u16, r: u8) Error!void {
         if (data_addr < 0x60) {
             try rt.e(.out, .{ .a = r, .k = data_addr - 0x20 });
         } else try rt.e(.sts, .{ .a = r, .k = data_addr });
     }
 
-    fn in(rt: *Rt, r: u8, data_addr: u16) Error!void {
+    pub fn in(rt: *Rt, r: u8, data_addr: u16) Error!void {
         if (data_addr < 0x60) {
             try rt.e(.in, .{ .a = r, .k = data_addr - 0x20 });
         } else try rt.e(.lds, .{ .a = r, .k = data_addr });
     }
 
-    fn br(rt: *Rt, f: enc.Form, flag: enc.Flag, l: Label) Error!void {
+    pub fn br(rt: *Rt, f: enc.Form, flag: enc.Flag, l: Label) Error!void {
         try rt.a.branch(f, @backingInt(flag), l);
     }
 
@@ -267,7 +271,7 @@ pub const Rt = struct {
         var i: u32 = 0;
         while (i < mcu.vectors) : (i += 1) {
             const at = i * 2;
-            const to = if (i == 0) entry else if (at == mcu.timer0_vector) irq else bad;
+            const to = if (i == 0) entry else if (at == mcu.timer0_vector) irq else if (rt.motion != null and at == mcu.timer1_vector) try rt.label(.motion_isr) else bad;
             try rt.a.branch(.jmp, 0, to);
         }
     }
@@ -341,6 +345,7 @@ pub const Rt = struct {
         try rt.out(reg.TCCR0B, 24);
         try rt.ldi(24, 0x02);
         try rt.out(reg.TIMSK0, 24);
+        if (rt.motion) |m| try motion.start(rt, m, b.f_cpu);
         if (rt.lcd != null) try rt.call(.lcd_init);
         try rt.e(.bset, .{ .b = 7 });
     }
@@ -703,6 +708,7 @@ pub const Rt = struct {
                 try rt.e(.movw, .{ .a = 22, .b = 14 });
                 try a.branch(.jmp, 0, try rt.label(.stop));
             },
+            .motion_isr => try motion.isr(rt, rt.motion.?),
             .gfx_x, .gfx_y => {
                 // A: a coordinate; r14:r15 the line. r22 = A, or a stop
                 // outside the display.

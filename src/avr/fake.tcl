@@ -30,6 +30,9 @@ namespace eval ::ztcl::avr::fake {
         # The frame of the graphics, a string of 128 bits for each row;
         # what lcd show sent, empty before the first show.
         variable frame [lrepeat 64 [string repeat 0 128]]
+        # The steppers and the encoders: name -> dict of the state.
+        variable steppers [dict create]
+        variable encoders [dict create]
         variable shown {}
         foreach v {mode level drive adc eeprom} {
             variable $v
@@ -141,6 +144,75 @@ namespace eval ::ztcl::avr::fake {
         lmap row $shown {binary encode hex [binary format B128 $row]}
     }
 
+    # The motion runs at 20000 ticks a second, as Timer1 on the chip,
+    # with the same integer steps (motion.zig).
+    variable rate 20000
+
+    proc advance {ms} {
+        variable steppers
+        variable rate
+        if {![dict size $steppers]} return
+        set ticks [expr {$ms * $rate / 1000}]
+        dict for {name s} $steppers {
+            dict with s {
+                for {set t 0} {$t < $ticks} {incr t} {
+                    if {$v == 0} {
+                        if {$target == $pos} {
+                            if {$idle_ticks && $idle < $idle_ticks} {
+                                incr idle
+                                if {$idle == $idle_ticks} {set on 0}
+                            }
+                            continue
+                        }
+                        set way [expr {$target < $pos ? -1 : 1}]
+                        set on 1
+                    }
+                    set d [expr {($target - $pos) * $way}]
+                    if {$d > 0 && $stop < $d} {
+                        set mode 1
+                        incr v $accel
+                        if {$v >= $vmax} {set v $vmax; set mode 0}
+                    } else {
+                        set mode 2
+                        incr v [expr {-$accel}]
+                        if {$v <= 0} {set v 0; set acc 0; set stop 0; continue}
+                    }
+                    incr acc $v
+                    if {$acc >= (1 << 24)} {
+                        set acc [expr {$acc & 0xffffff}]
+                        incr pos $way
+                        incr steps
+                        set idle 0
+                        if {$mode == 1} {incr stop} elseif {$mode == 2 && $stop > 0} {incr stop -1}
+                        if {$pos == $target && $stop < 2} {set v 0; set acc 0; set stop 0}
+                    }
+                }
+            }
+            dict set steppers $name $s
+        }
+    }
+
+    # The steppers: name {position N steps N on 0|1}, for a test.
+    proc steppers {} {
+        variable steppers
+        set out {}
+        dict for {name s} $steppers {
+            dict set out $name [list position [dict get $s pos] steps [dict get $s steps] on [dict get $s on]]
+        }
+        return $out
+    }
+
+    # Turns the knob of an encoder by CLICKS, or presses its button.
+    proc turn {name clicks} {
+        variable encoders
+        dict set encoders $name count [expr {[dict get $encoders $name count] + 4 * $clicks}]
+    }
+
+    proc press {name} {
+        variable encoders
+        dict set encoders $name pressed 1
+    }
+
     proc pixel {x y on} {
         variable frame
         lset frame $y [string replace [lindex $frame $y] $x $x [expr {$on ? 1 : 0}]]
@@ -155,9 +227,9 @@ namespace eval ::ztcl::avr::fake {
         }
     }
 
-    namespace export reset board input drive setAdc outputs lcdLines pixels
+    namespace export reset board input drive setAdc outputs lcdLines pixels steppers turn press
     namespace ensemble create -map {
-        reset reset board board input input drive drive adc setAdc outputs outputs lcd lcdLines pixels pixels
+        reset reset board board input input drive drive adc setAdc outputs outputs lcd lcdLines pixels pixels steppers steppers turn turn press press
     }
     reset
 }
@@ -165,7 +237,7 @@ namespace eval ::ztcl::avr::fake {
 # The commands of the board, for namespace import ztcl::board::*. The
 # fixed array keeps its full name: a short array is the array of Tcl.
 namespace eval ::ztcl::board {
-    namespace export claim pin adc uart eeprom lcd
+    namespace export claim pin adc uart eeprom lcd stepper encoder
 }
 
 proc ::ztcl::board::array {name size {type int}} {
@@ -332,7 +404,10 @@ if {[info commands ::ztcl::avr::fake::after] eq ""} {
     proc ::after {args} {
         if {[llength $args] == 1 && [string is integer -strict [lindex $args 0]]} {
             set ms [lindex $args 0]
-            if {$ms > 0} {incr ::ztcl::avr::fake::now $ms}
+            if {$ms > 0} {
+                incr ::ztcl::avr::fake::now $ms
+                ::ztcl::avr::fake::advance $ms
+            }
             return
         }
         if {[info commands ::ztcl::avr::fake::after] eq ""} {
@@ -371,3 +446,107 @@ proc ::ztcl::board::eeprom {sub addr args} {
     return
 }
 
+
+# ztcl::board::stepper NAME ?options?: a command NAME, as on the chip.
+proc ::ztcl::board::stepper {name args} {
+    set usage "ztcl::board::stepper NAME ?-axis NAME? ?-step PIN -dir PIN -enable PIN? ?-invert-dir 0|1? ?-speed STEPS/S? ?-accel STEPS/S2? ?-idle-off MS?"
+    if {[llength $args] % 2} {error "usage: $usage"}
+    set o [dict create -speed 1000 -accel 4000 -idle-off 0]
+    foreach {k v} $args {
+        if {$k ni {-axis -step -dir -enable -invert-dir -speed -accel -idle-off}} {
+            error "bad option \"$k\": must be -axis, -step, -dir, -enable, -invert-dir, -speed, -accel, -idle-off"
+        }
+        dict set o $k $v
+    }
+    set info [::ztcl::avr::board [::ztcl::avr::fake::board]]
+    if {[dict exists $o -axis]} {
+        set axes [dict get $info axes]
+        if {![dict exists $axes [dict get $o -axis]]} {
+            error "[dict get $info name] has no axis \"[dict get $o -axis]\"; the axes are:[expr {[dict size $axes] ? " [join [dict keys $axes]]" : " none"}]"
+        }
+    } elseif {![dict exists $o -step] || ![dict exists $o -dir]} {
+        error "stepper $name needs -axis, or -step and -dir"
+    }
+    set speed [dict get $o -speed]
+    set accel [dict get $o -accel]
+    if {$speed < 1 || $speed > 10000} {error "-speed of $name: $speed is outside 1 to 10000"}
+    if {$accel < 24 || $accel > 10000000} {error "-accel of $name: $accel is outside 24 to 10000000"}
+    set rate $::ztcl::avr::fake::rate
+    dict set ::ztcl::avr::fake::steppers $name [dict create \
+        pos 0 target 0 v 0 acc 0 stop 0 idle 0 way 1 mode 0 on 0 steps 0 \
+        vmax [expr {($speed << 24) / $rate}] \
+        accel [expr {max(1, ($accel << 24) / ($rate * $rate))}] \
+        idle_ticks [expr {[dict get $o -idle-off] * $rate / 1000}]]
+    proc ::$name {sub args} [string map [list NAME $name] {
+        ::ztcl::avr::fake::stepperCmd NAME $sub $args
+    }]
+    return $name
+}
+
+proc ::ztcl::avr::fake::stepperCmd {name sub argv} {
+    variable steppers
+    # A command of the script takes time on the chip: 1 ms here, so that
+    # a loop that waits on busy ends.
+    incr ::ztcl::avr::fake::now
+    advance 1
+    set want [dict create moveto 1 move 1 position 0 target 0 busy 0 stop 0 zero 0]
+    if {![dict exists $want $sub]} {
+        error "no such form of $name. The forms are:\n  $name moveto POS\n  $name move STEPS\n  $name position\n  $name target\n  $name busy\n  $name stop\n  $name zero"
+    }
+    if {[llength $argv] != [dict get $want $sub]} {
+        error "usage: $name $sub[dict get {moveto " POS" move " STEPS"} $sub]"
+    }
+    set s [dict get $steppers $name]
+    switch -- $sub {
+        moveto {dict set s target [lindex $argv 0]}
+        move {dict set s target [expr {[dict get $s target] + [lindex $argv 0]}]}
+        position {return [dict get $s pos]}
+        target {return [dict get $s target]}
+        busy {return [expr {[dict get $s v] != 0 || [dict get $s pos] != [dict get $s target]}]}
+        stop {
+            if {[dict get $s v] != 0} {
+                dict set s target [expr {[dict get $s pos] + [dict get $s way] * [dict get $s stop]}]
+            } else {
+                dict set s target [dict get $s pos]
+            }
+        }
+        zero {foreach k {pos target v acc stop} {dict set s $k 0}}
+    }
+    dict set steppers $name $s
+    return
+}
+
+# ztcl::board::encoder NAME -a PIN -b PIN ?-button PIN?: a knob, which
+# ztcl::avr::fake turn and ztcl::avr::fake press move.
+proc ::ztcl::board::encoder {name args} {
+    if {[llength $args] % 2} {error "usage: ztcl::board::encoder NAME -a PIN -b PIN ?-button PIN?"}
+    foreach {k v} $args {
+        if {$k ni {-a -b -button}} {error "bad option \"$k\": must be -a, -b, -button"}
+    }
+    if {![dict exists $args -a] || ![dict exists $args -b]} {error "encoder $name needs -a PIN and -b PIN"}
+    dict set ::ztcl::avr::fake::encoders $name [dict create count 0 pressed 0]
+    proc ::$name {sub args} [string map [list NAME $name] {
+        ::ztcl::avr::fake::encoderCmd NAME $sub $args
+    }]
+    return $name
+}
+
+proc ::ztcl::avr::fake::encoderCmd {name sub argv} {
+    variable encoders
+    incr ::ztcl::avr::fake::now
+    advance 1
+    if {$sub ni {count pressed zero}} {
+        error "no such form of $name. The forms are:\n  $name count\n  $name pressed\n  $name zero"
+    }
+    if {[llength $argv]} {error "usage: $name $sub"}
+    switch -- $sub {
+        count {return [expr {[dict get $encoders $name count] >> 2}]}
+        pressed {
+            set p [dict get $encoders $name pressed]
+            dict set encoders $name pressed 0
+            return $p
+        }
+        zero {dict set encoders $name count 0}
+    }
+    return
+}
