@@ -3754,6 +3754,28 @@ test "dict update, dict with, and dict unset write an owned dict in place" {
     )));
 }
 
+test "a write after gets on a file of r+ goes after the line (#2383)" {
+    if (!tcl.fsroot.supported or @import("builtin").os.tag == .windows) return error.SkipZigTest;
+    const linux = tcl.sys.os;
+    var tmp = std.testing.tmpDir(.{});
+    defer tmp.cleanup();
+    var it: tcl.Interp = undefined;
+    try it.init(std.testing.allocator);
+    defer it.deinit();
+    const rc = linux.openat(tmp.dir.handle, ".", .{ .DIRECTORY = true, .CLOEXEC = true }, 0);
+    try std.testing.expectEqual(linux.E.SUCCESS, linux.errno(rc));
+    it.fs.fd = @intCast(rc);
+    try it.allow(@backingInt(tcl.interp.Capability.channels) | @backingInt(tcl.interp.Capability.file));
+    // As tclsh: the write replaces the bytes after the line, and the next
+    // gets reads on from the end of the write.
+    try std.testing.expectEqualStrings("aaaa,5,bb,aaaa|XYbb|cccc|", try it.str(try it.eval(
+        \\set f [open t.txt w]; puts -nonewline $f aaaa\nbbbb\ncccc\n; close $f
+        \\set f [open t.txt r+]; fconfigure $f -translation binary
+        \\set r [gets $f],[tell $f]; puts -nonewline $f XY; append r ,[gets $f]; close $f
+        \\set f [open t.txt rb]; append r ,[string map {\n |} [read $f]]; close $f; set r
+    )));
+}
+
 test "chan truncate, chan isbinary, and the messages of chan (#690, #692)" {
     if (!tcl.fsroot.supported or @import("builtin").os.tag == .windows) return error.SkipZigTest;
     const linux = tcl.sys.os;

@@ -872,8 +872,28 @@ fn settleEncoding(it: *Interp, c: *Channel) Error!void {
     try setEncoding(it, c, it.sys_encoding);
 }
 
+/// Before a write to a file that has read ahead, the file goes back to
+/// the place of the script and the read buffer empties, as in Tcl: after
+/// `gets` on a file of `r+`, `puts` writes after the line and not at the
+/// end of the bytes read ahead.
+fn dropReadAhead(c: *Channel) void {
+    if (c.kind != .file or c.mem or c.refl != null or c.filter != null or !c.readable) return;
+    const back = c.rbuf.items.len - c.rpos + c.eof_drop;
+    if (back == 0) return;
+    switch (sys.seek(c.fd, -@as(i64, @intCast(back)), 1)) {
+        .at => {},
+        .err => return,
+    }
+    c.rbuf.clearRetainingCapacity();
+    c.rpos = 0;
+    c.at_eof = false;
+    c.hit_eof = false;
+    c.eof_drop = 0;
+}
+
 fn writeText(it: *Interp, c: *Channel, text: []const u8) Error!void {
     if (!c.writable) return it.fail("channel \"{s}\" wasn't opened for writing", .{c.name});
+    dropReadAhead(c);
     if (c.lazy_enc) try settleEncoding(it, c);
     const a = it.alloc();
     if (c.enc) |e| {
@@ -926,6 +946,7 @@ fn rawOut(it: *Interp, c: *Channel) Error!bool {
 
 /// Writes bytes to a channel with `rawOut`.
 fn writeRaw(it: *Interp, c: *Channel, data: []const u8, newline: bool) Error!void {
+    dropReadAhead(c);
     try c.wbuf.appendSlice(it.alloc(), data);
     if (newline) try c.wbuf.append(it.alloc(), '\n');
     const line = eql(c.buffering, "line") and (newline or std.mem.indexOfScalar(u8, data, '\n') != null);
