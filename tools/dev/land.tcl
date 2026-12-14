@@ -407,7 +407,8 @@ proc dev::land::stack {items o} {
         failed {
             if {[llength $items] == 1} {
                 if {[dict get $o dry]} {puts "land: [names $items] failed (-dry)"; return}
-                refused [lindex $items 0] $res "the checks failed (logs: [file join [gitdir] dev-land logs])"
+                refused [lindex $items 0] $res "the checks failed"
+                puts "land: logs: [file join [gitdir] dev-land logs]"
                 return
             }
             set half [expr {[llength $items] / 2}]
