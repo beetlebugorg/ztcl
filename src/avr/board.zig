@@ -44,7 +44,11 @@ pub const Port = enum(u16) {
 pub const Pin = struct { port: Port, bit: u3 };
 
 /// An ST7920 display on its 3-wire serial bus: the pin numbers of CS,
-/// the data (SID), and the clock (SCLK). The three pins are on one port.
+/// the data (SID), and the clock (SCLK), on any ports.
+/// The pins of a stepper driver: `ztcl::board::stepper NAME -axis y`.
+/// The enable is active low.
+pub const Axis = struct { name: []const u8, step: u8, dir: u8, enable: u8, invert_dir: bool = false };
+
 pub const Lcd = struct { cs: u8, sid: u8, sclk: u8 };
 
 /// The knob of a display: the two lines of its encoder and its button,
@@ -79,6 +83,7 @@ pub const Board = struct {
     /// The display of the board, or null.
     lcd: ?Lcd = null,
     knob: ?Knob = null,
+    axes: []const Axis = &.{},
     /// The data address of the last byte of SRAM, RAMEND.
     pub fn ramEnd(self: *const Board) u16 {
         return @intCast(self.mcu.data_size - 1);
@@ -154,6 +159,14 @@ pub const cr10v3: Board = .{
     .lcd = .{ .cs = 16, .sid = 17, .sclk = 23 },
     // The knob of the display: PC4, PC6, and the button on PC2.
     .knob = .{ .en1 = 33, .en2 = 31, .button = 35 },
+    // The drivers of the Creality board v2.5.2, from the owner's
+    // firmware.
+    .axes = &.{
+        .{ .name = "x", .step = 54, .dir = 55, .enable = 38 },
+        .{ .name = "y", .step = 60, .dir = 61, .enable = 56 },
+        .{ .name = "z", .step = 46, .dir = 48, .enable = 62, .invert_dir = true },
+        .{ .name = "e", .step = 26, .dir = 28, .enable = 24, .invert_dir = true },
+    },
     .reserved = &.{
         .{ .pin = 10, .what = "the heater of the hot end" },
         .{ .pin = 8, .what = "the heater of the bed" },
@@ -227,6 +240,11 @@ pub const reg = struct {
     pub const UCSR0C = 0xc2;
     pub const UBRR0L = 0xc4;
     pub const UBRR0H = 0xc5;
+    pub const TCCR1A = 0x80;
+    pub const TCCR1B = 0x81;
+    pub const OCR1AL = 0x88;
+    pub const OCR1AH = 0x89;
+    pub const TIMSK1 = 0x6f;
     pub const UDR0 = 0xc6;
 };
 

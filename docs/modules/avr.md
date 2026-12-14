@@ -64,6 +64,47 @@ The import gives each command but `ztcl::board::array`, which keeps its full nam
 
 The pins have the numbers of Arduino. `ztcl avr boards` gives the boards. A board can reserve pins: the board `cr10v3` holds the heaters and the fans low and the stepper drivers off, and a script that uses one of these pins does not compile. A script that drives a motor starts with `ztcl::board::claim stepper`.
 
+## Motors and knobs
+
+`ztcl::board::stepper NAME ?options?` makes the command NAME for a stepper driver, as a Tk widget makes the command of its path. The motor runs in the background: the interrupt of Timer1, 20,000 times a second, steps each motor with a speed-up, a top speed, and a slow-down, while the script goes on. A new target in the middle of a move bends the move, with no stop. The command goes at the top level, and its options are numbers or words that the compiler knows.
+
+```tcl
+namespace import ztcl::board::*
+stepper y -axis y -speed 8000 -accel 40000 -idle-off 2000
+y moveto 3200
+while {[y busy]} {}
+puts [y position]
+```
+
+| Option | Value |
+|---|---|
+| `-axis NAME` | The driver of an axis of the board, such as `x`, `y`, `z`, or `e` on `cr10v3`: its step, dir, and enable pins. The pins of the axis are free for the stepper with no `claim`. |
+| `-step PIN`, `-dir PIN`, `-enable PIN` | The pins of a driver, in place of `-axis` or over one pin of it. The enable is active low. |
+| `-invert-dir 0\|1` | 1 turns the motor the other way. |
+| `-speed STEPS/S` | The top speed, 1 to 10000. The default is 1000. |
+| `-accel STEPS/S2` | The speed-up and the slow-down, 24 to 10000000. The default is 4000. |
+| `-idle-off MS` | Turns the driver off MS ms after the last step; 0, the default, keeps it on. |
+
+| Command | What it does |
+|---|---|
+| `NAME moveto POS` | Sets the target to POS, in steps, and returns at once. |
+| `NAME move STEPS` | Moves the target by STEPS. |
+| `NAME position` | The place of the motor now. |
+| `NAME target` | The target. |
+| `NAME busy` | 1 while the motor moves or is not at its target, else 0. |
+| `NAME stop` | Slows down to a stop: the target becomes the place where the slow-down ends. |
+| `NAME zero` | Makes the place of now 0, with the motor at rest at once. |
+
+`ztcl::board::encoder NAME -a PIN -b PIN ?-button PIN?` makes the command NAME for a knob with a quadrature encoder, read at each tick of the same interrupt, so no click is lost while the script draws. The pins get their pull-ups. On `cr10v3` the knob of the display is `-a 33 -b 31 -button 35`.
+
+| Command | What it does |
+|---|---|
+| `NAME count` | The clicks since the start or the last `zero`, 4 changes of the lines to a click, up or down. |
+| `NAME pressed` | 1 once for each press of the button, else 0. |
+| `NAME zero` | Makes the count 0. |
+
+In `ztcl avr run`, `-drive PIN=LEVEL@MS` changes the level of a pin at MS ms of the run, to turn a knob. On the fake board, `ztcl::avr::fake turn NAME CLICKS` turns a knob, `ztcl::avr::fake press NAME` presses its button, and `ztcl::avr::fake steppers` gives the place and the steps of each motor. Each command of a stepper or a knob takes 1 ms of the clock of the fake board, so a loop that waits on `busy` ends.
+
 ## A firmware project
 
 A project of kind `firmware` names its board, and `ztcl build` in its folder writes `build/NAME.hex`:

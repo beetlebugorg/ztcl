@@ -30,7 +30,9 @@
 //! UART0: a write to UDR0 appends the byte to `out`, and UCSR0A reads as
 //! ready to send, and with a received byte when `in` has one. Timer0:
 //! the prescaler, the normal mode, and the CTC mode, with the interrupt
-//! of a match of OCR0A, the only interrupt of the simulator. The ADC: a
+//! of a match of OCR0A. Timer1: the prescaler of 1 or 8 and the CTC
+//! mode with the interrupt of a match of OCR1A, which comes before the
+//! one of Timer0, as its vector is lower. The ADC: a
 //! conversion ends at once with the value of `adc_in`. The pins: PINx
 //! reads the PORTx bit of an output; an input reads the level that
 //! `drive` gives it, or 1 with its pull-up, or 0. The EEPROM: a read
@@ -57,6 +59,8 @@ pub const Mcu = struct {
     ram_start: u16,
     /// The word address of the TIMER0_COMPA vector.
     timer0_vector: u32,
+    /// The word address of the TIMER1_COMPA vector.
+    timer1_vector: u32 = 0,
     /// The count of vectors, the reset vector included.
     vectors: u32,
     udr0: u16 = 0xc6,
@@ -67,9 +71,9 @@ pub const Mcu = struct {
     page: u16 = 256,
 };
 
-pub const atmega2560: Mcu = .{ .name = "atmega2560", .flash_words = 128 * 1024, .data_size = 0x2200, .pc_bytes = 3, .ram_start = 0x200, .eeprom_size = 4096, .timer0_vector = 0x2a, .vectors = 57, .sig = .{ 0x1e, 0x98, 0x01 } };
-pub const atmega1284p: Mcu = .{ .name = "atmega1284p", .flash_words = 64 * 1024, .data_size = 0x4100, .pc_bytes = 2, .ram_start = 0x100, .eeprom_size = 4096, .timer0_vector = 0x20, .vectors = 35, .sig = .{ 0x1e, 0x97, 0x05 } };
-pub const atmega328p: Mcu = .{ .name = "atmega328p", .flash_words = 16 * 1024, .data_size = 0x0900, .pc_bytes = 2, .ram_start = 0x100, .eeprom_size = 1024, .timer0_vector = 0x1c, .vectors = 26, .sig = .{ 0x1e, 0x95, 0x0f }, .page = 128 };
+pub const atmega2560: Mcu = .{ .name = "atmega2560", .flash_words = 128 * 1024, .data_size = 0x2200, .pc_bytes = 3, .ram_start = 0x200, .eeprom_size = 4096, .timer0_vector = 0x2a, .timer1_vector = 0x22, .vectors = 57, .sig = .{ 0x1e, 0x98, 0x01 } };
+pub const atmega1284p: Mcu = .{ .name = "atmega1284p", .flash_words = 64 * 1024, .data_size = 0x4100, .pc_bytes = 2, .ram_start = 0x100, .eeprom_size = 4096, .timer0_vector = 0x20, .timer1_vector = 0x1a, .vectors = 35, .sig = .{ 0x1e, 0x97, 0x05 } };
+pub const atmega328p: Mcu = .{ .name = "atmega328p", .flash_words = 16 * 1024, .data_size = 0x0900, .pc_bytes = 2, .ram_start = 0x100, .eeprom_size = 1024, .timer0_vector = 0x1c, .timer1_vector = 0x16, .vectors = 26, .sig = .{ 0x1e, 0x95, 0x0f }, .page = 128 };
 
 /// The data addresses of the core registers.
 pub const SREG = 0x5f;
@@ -82,6 +86,11 @@ const EECR = 0x3f;
 const EEDR = 0x40;
 const EEARL = 0x41;
 const TIFR0 = 0x35;
+const TIFR1 = 0x36;
+const TCCR1B = 0x81;
+const OCR1AL = 0x88;
+const OCR1AH = 0x89;
+const TIMSK1 = 0x6f;
 const TCCR0A = 0x44;
 const TCCR0B = 0x45;
 const TCNT0 = 0x46;
@@ -152,6 +161,8 @@ pub const Cpu = struct {
     lcd: ?*@import("st7920.zig").St7920 = null,
     /// The cycles of Timer0 before its next tick.
     t0_left: u32 = 0,
+    t1_left: u32 = 0,
+    tcnt1: u16 = 0,
     /// Set by `sei` and `reti`: the next instruction runs before an
     /// interrupt, as on the chip.
     irq_hold: bool = false,
@@ -282,7 +293,7 @@ pub const Cpu = struct {
         defer if (self.lcd) |l| if (a < 0x200) l.write(@intCast(a), self.data[a]);
         switch (a) {
             // A 1 clears a flag of TIFR0.
-            TIFR0 => self.data[a] &= ~v,
+            TIFR0, TIFR1 => self.data[a] &= ~v,
             EECR => {
                 const ar = (@as(u16, self.data[EEARL + 1]) << 8 | self.data[EEARL]) % self.mcu.eeprom_size;
                 // EERE reads at once. EEPE with EEMPE writes at once and
@@ -337,20 +348,56 @@ pub const Cpu = struct {
         }
     }
 
-    /// Takes the interrupt of a match of Timer0, when it is on.
+    /// Moves Timer1 by `cyc` cycles in CTC mode (WGM12) with the
+    /// prescaler 1 or 8.
+    fn timer1(self: *Cpu, cyc: u32) void {
+        const b = self.data[TCCR1B];
+        const pre: u32 = switch (b & 7) {
+            1 => 1,
+            2 => 8,
+            else => return,
+        };
+        const top = @as(u16, self.data[OCR1AH]) << 8 | self.data[OCR1AL];
+        var left = cyc;
+        while (left > 0) {
+            if (self.t1_left == 0) self.t1_left = pre;
+            const n = @min(left, self.t1_left);
+            self.t1_left -= n;
+            left -= n;
+            if (self.t1_left == 0) {
+                if (b & 8 != 0 and self.tcnt1 == top) {
+                    self.tcnt1 = 0;
+                    self.data[TIFR1] |= 2;
+                } else self.tcnt1 +%= 1;
+            }
+        }
+    }
+
+    fn tick(self: *Cpu, cyc: u32) void {
+        self.timer0(cyc);
+        self.timer1(cyc);
+    }
+
+    /// Takes the interrupt of a match of Timer1 or of Timer0, when it is on.
     fn interrupt(self: *Cpu) !bool {
         if (self.irq_hold) {
             self.irq_hold = false;
             return false;
         }
         if (self.data[SREG] & I == 0) return false;
-        if (self.data[TIFR0] & 2 == 0 or self.data[TIMSK0] & 2 == 0) return false;
-        self.data[TIFR0] &= ~@as(u8, 2);
+        var vector: u32 = undefined;
+        if (self.data[TIFR1] & 2 != 0 and self.data[TIMSK1] & 2 != 0) {
+            self.data[TIFR1] &= ~@as(u8, 2);
+            vector = self.mcu.timer1_vector;
+        } else if (self.data[TIFR0] & 2 != 0 and self.data[TIMSK0] & 2 != 0) {
+            self.data[TIFR0] &= ~@as(u8, 2);
+            vector = self.mcu.timer0_vector;
+        } else return false;
         self.data[SREG] &= ~I;
         try self.pushPc(self.pc);
-        self.pc = self.mcu.timer0_vector;
+        self.pc = vector;
         self.cycles += 5;
-        self.timer0(5);
+        self.tick(5);
         return true;
     }
 
@@ -675,7 +722,7 @@ pub const Cpu = struct {
         }
         self.pc = pc;
         self.cycles += cyc;
-        self.timer0(cyc);
+        self.tick(cyc);
         return null;
     }
 
