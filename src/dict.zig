@@ -1041,9 +1041,13 @@ pub fn cmdDict(it: *Interp, argv: []const Value, cmd: ?*interp.Cmd) Error!Value 
     if (argv.len < 2) return it.wrongArgs("dict subcommand ?arg ...?");
     const a = it.alloc();
     const Sub = enum { create, get, exists, set, unset, keys, values, size, @"for", merge, incr, lappend, append };
-    const name = fullSubName(it, try it.str(argv[1]));
+    const raw = try it.str(argv[1]);
+    // An exact common name needs no search of the prefixes (ztcl#2428):
+    // the search compares each name of the table on each call.
+    const exact = std.meta.stringToEnum(Sub, raw);
+    const name = if (exact != null) raw else fullSubName(it, raw);
     // The common subcommands skip the search of the other names.
-    const common = std.meta.stringToEnum(Sub, name);
+    const common = exact orelse std.meta.stringToEnum(Sub, name);
     if (common == null) {
         if (try dictMore(it, name, argv, cmd)) |v| return v;
     }
