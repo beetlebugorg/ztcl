@@ -50,6 +50,9 @@ pub const Target = struct {
     /// The work that goes on with the app in the background: `audio`,
     /// with the capability `audio`. iOS gets `UIBackgroundModes`.
     background: []const []const u8 = &.{},
+    /// The CPUs of a desktop build: `x64` and `arm64`. Empty: the CPU of
+    /// the host.
+    arch: []const []const u8 = &.{},
 };
 
 pub const Project = struct {
@@ -126,7 +129,7 @@ fn kindsOf(k: Key) []const Kind {
 }
 
 /// The keys of a target and the platforms that take each one.
-const TargetKey = enum { files, allow, desktop, devices, orientations, usage, schemes, documents, permissions, @"version-code", @"display-name", @"menu-bar-only", console, background };
+const TargetKey = enum { files, allow, desktop, devices, orientations, usage, schemes, documents, permissions, @"version-code", @"display-name", @"menu-bar-only", console, background, arch };
 
 fn platformsOf(k: TargetKey) []const Platform {
     return switch (k) {
@@ -137,6 +140,7 @@ fn platformsOf(k: TargetKey) []const Platform {
         .permissions, .@"version-code" => &.{.android},
         .@"menu-bar-only" => &.{.macos},
         .console => &.{.windows},
+        .arch => &.{ .macos, .windows, .linux },
     };
 }
 
@@ -211,6 +215,11 @@ const Reader = struct {
                 .@"display-name" => t.display_name = p.value,
                 .@"menu-bar-only" => t.menu_bar_only = try r.flag(p.key, p.value),
                 .console => t.console = try r.flag(p.key, p.value),
+                .arch => {
+                    t.arch = try r.list(p.key, p.value);
+                    for (t.arch) |w| if (!std.mem.eql(u8, w, "x64") and !std.mem.eql(u8, w, "arm64"))
+                        return r.fail("bad arch \"{s}\" of the target {s}: must be arm64 or x64", .{ w, platform_name });
+                },
                 .background => {
                     t.background = try r.list(p.key, p.value);
                     for (t.background) |w| if (!std.mem.eql(u8, w, "audio"))
@@ -604,6 +613,16 @@ test "project: the background of a target is audio, on iOS and Android" {
     try testing.expectEqualStrings("audio", p.targets[0].background[0]);
     const bad = try read(a, "format 1\nkind app\nname a\nmain m.tcl\ntargets {ios {background fetch}}");
     try testing.expectEqualStrings("bad background \"fetch\" of the target ios: must be audio", bad.err.message);
+    const arch = switch (try read(a, "format 1\nkind app\nname a\nmain m.tcl\ntargets {linux {arch {x64 arm64}} macos {arch arm64}}")) {
+        .ok => |x| x,
+        .err => |e| return std.debug.panic("{s}", .{e.message}),
+    };
+    try testing.expectEqualStrings("arm64", arch.targets[0].arch[1]);
+    try testing.expectEqualStrings("arm64", arch.targets[1].arch[0]);
+    const bad_arch = try read(a, "format 1\nkind app\nname a\nmain m.tcl\ntargets {linux {arch riscv}}");
+    try testing.expectEqualStrings("bad arch \"riscv\" of the target linux: must be arm64 or x64", bad_arch.err.message);
+    const ios_arch = try read(a, "format 1\nkind app\nname a\nmain m.tcl\ntargets {ios {arch arm64}}");
+    try testing.expectEqualStrings("the key arch is not for the target ios", ios_arch.err.message);
     const mac = try read(a, "format 1\nkind app\nname a\nmain m.tcl\ntargets {macos {background audio}}");
     try testing.expectEqualStrings("the key background is not for the target macos", mac.err.message);
 }

@@ -166,7 +166,7 @@ requires {}
 | `icon` | The icon of an app: a PNG file. |
 | `documents` | The document types of an app: a list of dicts, each with keys such as `name`, `ext`, `mime`, `uti`, `icon`, and `role`. The keys are free: the build of each platform reads the ones it needs. |
 | `extensions` | The folders of commands in Rust and Go: a list of dicts with the key `path` ([Commands in Rust and Go](project-commands.md#the-key-extensions)). |
-| `targets` | The settings of each platform of an app: a dict of a platform (`macos`, `windows`, `linux`, `web`, `ios`, or `android`) and its keys. The key `documents` of a target takes the place of the list of the project on that platform, and `documents {}` gives that platform no document types. |
+| `targets` | The settings of each platform of an app: a dict of a platform (`macos`, `windows`, `linux`, `web`, `ios`, or `android`) and its keys. The key `documents` of a target takes the place of the list of the project on that platform, and `documents {}` gives that platform no document types. The key `arch` of `macos`, `windows`, and `linux` lists the CPUs of a build, `x64` and `arm64`; with no `arch`, the build is for the CPU of the host. |
 
 A key that ztcl does not know, a key given two times, and a key of another kind of project are errors with their line.
 
