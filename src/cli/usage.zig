@@ -45,7 +45,7 @@ pub const main =
     \\  --net POLICY          the network policy of socket (default: loopback)
     \\  --compute N           the compute limit, in compute units
     \\  --mem BYTES           the memory limit
-    \\  --tensor-threads N    the most threads of one ztcl::tensor kernel (default: 1)
+    \\  --tensor-threads N    the most threads of one ztcl::tensor kernel (default: the CPUs, at most 8)
     \\  --gpu-memory BYTES    the GPU memory of ztcl::tensor with --allow gpu (default: 2 GiB)
     \\  --exec-allow A,B      the programs that exec can run
     \\  --exec-allow-root A,B the files below the root folder that exec can run

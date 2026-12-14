@@ -1662,6 +1662,9 @@ pub fn runHost(h: *const Host, setup: ?*const fn (*tcl.Interp) anyerror!void) !v
     it.mem_limit = tcl.envcmd.default_mem;
     // The GPU memory of `--allow gpu` (docs/modules/tensor.md).
     it.gpu_memory_limit = 2 << 30;
+    // The program splits a tensor kernel over the CPUs, at most 8 threads.
+    // The library keeps 1 (ztcl#2101).
+    it.tensor_threads = @intCast(std.math.clamp(std.Thread.getCpuCount() catch 1, 1, 8));
     // The path lives as long as the process, so it is in the arena: in
     // `h.gpa` the leak check at exit found it, and in a sandbox child of
     // Windows with no console the report of the leak raised

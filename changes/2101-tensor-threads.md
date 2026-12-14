@@ -1,0 +1,1 @@
+- **The `ztcl` program and ztk split a `ztcl::tensor` kernel over the CPUs by default** (#2101): `--tensor-threads` is the count of CPUs, at most 8, in place of 1, so `ztcl::speech` gives live text about 2.6 to 3.2 times faster on a Raspberry Pi 5. An embedder keeps 1 thread by default.
