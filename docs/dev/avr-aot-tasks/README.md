@@ -15,3 +15,4 @@
 ## State
 
 - Task 01: done on the local branch. `src/avr/enc.zig` has 90 forms, `src/avr/dis.zig` decodes each of them, and `tools/avr/enc-golden.tcl` writes `src/avr/enc_golden.zig`, 2,595 rows from `zig cc`. The relative branches have tests from the manual, because `zig cc` leaves a relocation in their field.
+- Task 02: done on the local branch. `src/avr/sim.zig` runs each form of `enc.zig` with the flags and the cycles of the manual, for the ATmega2560, ATmega1284P, and ATmega328P. The fake board is UART0. A test checks the flags of `add`, `adc`, `sub`, `sbc`, `cp`, and `cpc` for each pair of operands against wide arithmetic. The simulator has no interrupts or timers yet: task 03 adds the timer of `millis`.
