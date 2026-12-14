@@ -34,8 +34,10 @@ vmg::must $ztcl --root . --allow vm,file,channels,clock,event,exec $here/test-kv
 # The kernel features of process isolation (ztcl#1315).
 vmg::must $ztcl --root . --allow vm,file,channels,clock,event,exec $here/test-kvm-isolation.tcl
 # thread::create -isolation process in the guest (ztcl#1315), with the
-# `ztcl` program of the host as the guest program.
-file copy -force $ztcl guest-ztcl
+# `ztcl` program of the host as the guest program. The test copies it into
+# the RAM of a guest of 512 MB, and a Debug build with its debug info is
+# about 320 MB: the copy has no symbols (about 58 MB).
+if {[catch {exec strip -o guest-ztcl $ztcl}]} { file copy -force $ztcl guest-ztcl }
 vmg::must timeout 180 $ztcl --root . --allow vm,file,channels,clock,event,exec $here/test-kvm-isoproc.tcl
 # ztcl::pty spawn -isolation vm: a program on a PTY of the guest.
 vmg::must $ztcl --root . --allow vm,file,channels,clock,event,exec $here/test-kvm-pty.tcl
