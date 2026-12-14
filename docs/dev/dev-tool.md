@@ -252,6 +252,8 @@ A run does these steps:
 4. Red: it writes the failures to `WORK/freeze-REPO` and logs RED. While the freeze file exists, the lander lands only `land/fix-*` branches.
 5. Green: it removes the freeze file and logs GREEN.
 
+The gate runs each hour, so the lander does not wait for it. Before each pass, the lander reads the last finished run on main of each workflow of the gate (Main check and Docs) on GitHub. A cancelled run does not count. When one failed, the lander writes the freeze file with the mark `(lander,` and logs RED. A freeze with this mark goes when the runs pass again. A freeze of the gate goes only when the gate is green.
+
 The steps of ztcl are `zig fmt --check`, `zig build`, and `zig build test`. The steps of ztk add the wasm build, libztk, and the Go and Rust bindings. The key `steps` of the settings of the lander gives the steps of a repository in place of the table. The key `wrap` gives a command prefix for the steps, such as a slot of the host that limits the builds at once. `tests/dev/gate.tcl` (the check `gate`) runs the gate on a test repository.
 
 ## The queues of the workers

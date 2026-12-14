@@ -96,6 +96,23 @@ proc dev::gate::workflows {repo} {
     return {{Main check} Docs}
 }
 
+# The workflows of `workflows` whose last finished run on main failed,
+# whatever commit it ran on; "" when each passed or GitHub gives no
+# answer. A cancelled run does not count: a newer push cancels a Docs run.
+# The lander reads it before each pass, so a red main stops the lands in
+# minutes, not at the next round of the gate.
+proc dev::gate::lastFails {repo} {
+    # The tests of the lander give the answer of GitHub here.
+    if {[info exists ::env(DEV_LAST_FAILS)]} { return $::env(DEV_LAST_FAILS) }
+    if {[catch {dev::lander::slug $repo} slug]} { return "" }
+    set bad {}
+    foreach name [workflows $repo] {
+        if {[catch {exec gh run list -R $slug -b main -w $name -L 10 --json status,conclusion  -q {[.[]|select(.status=="completed" and .conclusion!="cancelled" and .conclusion!="skipped")][0].conclusion} 2>@1} out]} continue
+        if {[string trim $out] eq "failure"} { lappend bad $name }
+    }
+    join $bad ,
+}
+
 # One run. Gives 1 when main is green.
 proc dev::gate::once {repo} {
     set src [dev::lander::checkout $repo]

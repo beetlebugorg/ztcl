@@ -147,6 +147,21 @@ proc dev::lander::shots {c from to n slug sha} {
 
 # One pass. With dry, the pass lands nothing: it prints what it would do.
 # Gives the list of the landed branches.
+# Freezes the lands of REPO while the last run of a workflow of the gate
+# on main failed on GitHub, and ends a freeze that it made when the runs
+# pass again. A freeze of the gate stays until the gate is green.
+proc dev::lander::githubFreeze {repo} {
+    set fz [workFile freeze-$repo]
+    set bad [dev::gate::lastFails $repo]
+    if {$bad ne "" && ![file exists $fz]} {
+        dev::write $fz "main of $repo is red on GitHub: $bad (lander, [clock format [clock seconds] -format %H:%M])\n"
+        event RED $repo "GitHub: $bad"
+    } elseif {$bad eq "" && [file exists $fz] && [string match "*(lander,*" [dev::read $fz]]} {
+        file delete -force $fz
+        event GREEN $repo "GitHub runs pass"
+    }
+}
+
 proc dev::lander::pass {repo {dry 0}} {
     set src [checkout $repo]
     set wt [workFile lander-$repo]
@@ -158,6 +173,7 @@ proc dev::lander::pass {repo {dry 0}} {
         set c [dict create repo $repo dir $wt base "" tip q dry $dry]
         set base [git $c rev-parse HEAD]
         set pat refs/remotes/origin/land/*
+        if {!$dry} { githubFreeze $repo }
         if {[file exists [workFile freeze-$repo]]} { set pat refs/remotes/origin/land/fix-* }
         set ignore [setting ignore]
         set landed {}; set skipped {}

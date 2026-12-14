@@ -13,6 +13,7 @@
 # - two branches that each add a line to src/tests.zig at the same place
 #   both land (the union of the conflict);
 # - with a freeze file, only land/fix-* lands;
+# - a failed run of GitHub on main makes the freeze, and a pass ends it;
 # - ./dev lander check gives exit code 1 and the reason.
 #
 # Use: ztcl --allow file,channels,exec,env --tclsh tests/dev/lander.tcl
@@ -147,9 +148,22 @@ check "freeze: the fix lands" [onMain changes/e.md] 1
 check "freeze: the other branch waits" [onMain changes/d.md] 0
 check "freeze: the branches that stay" [heads] {later link notest}
 
+# 3b. A failed run of GitHub on main freezes the lands at the next pass,
+# and the freeze goes when the runs pass again.
+file delete [file join $tmp work freeze-t]
+set env(DEV_LAST_FAILS) "Main check"
+lassign [dev lander once t] rc out
+set fz [file join $tmp work freeze-t]
+check "github red: a freeze file" [expr {[file exists $fz] && [string match "*(lander,*" [read [set fh [open $fz]]][close $fh]]}] 1
+check "github red: the branch waits" [onMain changes/d.md] 0
+set env(DEV_LAST_FAILS) ""
+lassign [dev lander once t] rc out
+check "github green: the freeze goes" [file exists $fz] 0
+check "github green: the branch lands" [onMain changes/d.md] 1
+unset env(DEV_LAST_FAILS)
+
 # 4. A repository with no workflow Docs needs no Docs proof: a change of
 # README.md lands.
-file delete [file join $tmp work freeze-t]
 branch land/readme "Say more in the README" [list README.md "test repo, more\n" changes/readme-note.md "More.\n"]
 lassign [dev lander once t] rc out
 check "no docs.yml: the change lands" [onMain changes/readme-note.md] 1
