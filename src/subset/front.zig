@@ -15,8 +15,10 @@
 //! has one return type. The top level of the script is proc 0, and its
 //! variables are the globals; a proc reaches a global with `global`.
 //! Arrays have a fixed size, from the array command of the profile
-//! (`avr::array name size ?int|double?`), at the top level. Text exists
-//! only in `puts`.
+//! (`avr::array name size ?int|double?`), at the top level. A list is a
+//! global array with a length: `lappend` adds at the length, and the
+//! bound pass (bound.zig) gives the array the most elements that the
+//! program can add. Text exists only in `puts`.
 //!
 //! A profile names the commands of its target (`Builtin`): a command
 //! and an optional subcommand, the kinds of the arguments, and the type
@@ -31,6 +33,7 @@ const std = @import("std");
 const interp = @import("../interp.zig");
 const expr = @import("../expr.zig");
 const Interp = interp.Interp;
+const bound = @import("bound.zig");
 const value_mod = @import("../value.zig");
 const Value = value_mod.Value;
 
@@ -82,15 +85,30 @@ pub const Stmt = struct {
         set_local: struct { slot: u16, e: *Expr },
         set_global: struct { id: u16, e: *Expr },
         set_elem: struct { array: u16, index: *Expr, e: *Expr },
+        /// `lappend`: the element goes at the length of the list, and the
+        /// length grows by one.
+        append: struct { array: u16, e: *Expr },
         @"if": struct { arms: []Arm, els: []Stmt },
-        /// `while`, and `for` with its step.
-        loop: struct { cond: *Expr, body: []Stmt, step: []Stmt },
+        /// `while`, `for` with its step, and `foreach` over the list
+        /// `over`. `trip` is the form of a `for` that the bound pass
+        /// can count.
+        loop: struct { cond: *Expr, body: []Stmt, step: []Stmt, over: ?u16 = null, trip: ?Trip = null },
         brk,
         cont,
         ret: ?*Expr,
         eval: *Expr,
         puts: struct { parts: []Part, newline: bool },
     };
+};
+
+/// A `for` of the form `for {set V A} {$V < B} {incr V S}`.
+pub const Trip = struct {
+    pub const Var = union(enum) { local: u16, global: u16 };
+    v: Var,
+    init: *Expr,
+    op: BinOp,
+    limit: *Expr,
+    step: i32,
 };
 
 pub const Proc = struct {
@@ -109,7 +127,9 @@ pub const Proc = struct {
 };
 
 pub const Global = struct { name: []const u8, ty: Type };
-pub const Array = struct { name: []const u8, ty: Type, size: u32 };
+/// A fixed array, or a list: an array with its length in the global
+/// `len`. The bound pass (bound.zig) sets the size of a list.
+pub const Array = struct { name: []const u8, ty: Type, size: u32, len: ?u16 = null, line: u32 = 0 };
 
 pub const Claim = struct { name: []const u8, line: u32 };
 
@@ -159,17 +179,13 @@ pub const Profile = struct {
 
 /// The hints for the commands that no profile has.
 const common_hints = [_]Hint{
-    .{ .cmd = "lappend", .text = "a list grows at run time. Use a fixed array: ARRAY name SIZE, then set name($i) VALUE" },
-    .{ .cmd = "list", .text = "a list grows at run time. Use a fixed array: ARRAY name SIZE" },
-    .{ .cmd = "lindex", .text = "a list is not in the subset. Use a fixed array and $name($i)" },
     .{ .cmd = "llength", .text = "a list is not in the subset. Keep the count in a variable" },
-    .{ .cmd = "lset", .text = "a list is not in the subset. Use set name($i) VALUE on a fixed array" },
+    .{ .cmd = "list", .text = "a list is made only by set: set l [list 1 2 3], or set l {}" },
     .{ .cmd = "dict", .text = "a dict grows at run time. Use fixed arrays" },
     .{ .cmd = "array", .text = "use ARRAY name SIZE for a fixed array" },
     .{ .cmd = "string", .text = "text exists only in puts. Put the text in puts" },
     .{ .cmd = "append", .text = "a string grows at run time. Write each part with puts -nonewline" },
     .{ .cmd = "format", .text = "text exists only in puts. Write the parts with puts -nonewline" },
-    .{ .cmd = "foreach", .text = "use for {set i 0} {$i < $n} {incr i} {...}" },
     .{ .cmd = "eval", .text = "the compiler must know each command before the run" },
     .{ .cmd = "uplevel", .text = "the compiler must know each variable before the run. Pass the value as an argument, or use global" },
     .{ .cmd = "upvar", .text = "the compiler must know each variable before the run. Return the value, or use global" },
@@ -293,7 +309,25 @@ pub const Front = struct {
         f.scope = &top;
         f.procs.items[0].body = try f.block(script, 1);
         f.procs.items[0].state = .done;
-        return .{ .procs = f.procs.items, .globals = f.globals.items, .arrays = f.arrays.items, .claims = f.claims.items };
+        var prog: Program = .{ .procs = f.procs.items, .globals = f.globals.items, .arrays = f.arrays.items, .claims = f.claims.items };
+        var why: bound.Failure = .{};
+        bound.solve(f.a, &prog, &why) catch |err| switch (err) {
+            error.OutOfMemory => return error.OutOfMemory,
+            error.Unbounded => {
+                const name = prog.arrays[bound.arrayOf(&prog, why.list)].name;
+                f.line = why.line;
+                return switch (why.why) {
+                    .loop => f.fail("the list \"{s}\" has no bound: lappend runs here with no known count. Use for {{set i 0}} {{$i < 10}} {{incr i}} with a constant limit, or foreach over a list", .{name}),
+                    .grows => f.fail("the list \"{s}\" has no bound: it grows with a list that grows with it", .{name}),
+                    .foreach => f.fail("foreach walks a copy of \"{s}\" in Tcl: the subset cannot change the list in its foreach. Make a new list", .{name}),
+                };
+            },
+        };
+        for (prog.arrays) |ar| if (ar.len != null and ar.size > 65535) {
+            f.line = ar.line;
+            return f.fail("the list \"{s}\" can hold {d} elements, more than 65535", .{ ar.name, ar.size });
+        };
+        return prog;
     }
 
     fn defineProc(f: *Front, cmd: *interp.Cmd) Error!void {
@@ -360,6 +394,7 @@ pub const Front = struct {
 
     fn findArray(f: *Front, name: []const u8) Error!?u16 {
         const id = f.array_ids.get(name) orelse return null;
+        if (f.arrays.items[id].len != null) return f.fail("\"{s}\" is a list: read an element with [lindex ${s} $i]", .{ name, name });
         if (f.scope.proc != 0 and !f.scope.globals.contains(name)) return f.fail("array \"{s}\" is global: add \"global {s}\" at the top of the proc", .{ name, name });
         return id;
     }
@@ -378,7 +413,10 @@ pub const Front = struct {
             const id = try f.findArray(name) orelse return f.fail("\"{s}\" is not an array: make it with {s} at the top level", .{ name, f.profile.array_cmd orelse "an array command" });
             return .{ .elem = .{ .array = id, .index = ix } };
         }
-        if (f.array_ids.contains(name)) return f.fail("\"{s}\" is an array: read an element with ${s}($i)", .{ name, name });
+        if (f.array_ids.get(name)) |id| {
+            if (f.arrays.items[id].len != null) return f.fail("\"{s}\" is a list: use [lindex ${s} $i], [llength ${s}], or foreach x ${s} {{...}}", .{ name, name, name, name });
+            return f.fail("\"{s}\" is an array: read an element with ${s}($i)", .{ name, name });
+        }
         if (f.scope.proc == 0 or f.scope.globals.contains(name)) {
             if (f.global_ids.get(name)) |g| return .{ .global = g };
         } else if (f.scope.locals.get(name)) |s| return .{ .local = s };
@@ -395,7 +433,10 @@ pub const Front = struct {
             try f.sameType(name, f.refType(r), ty);
             return r;
         }
-        if (f.array_ids.contains(name)) return f.fail("\"{s}\" is an array: write an element with set {s}($i) VALUE", .{ name, name });
+        if (f.array_ids.get(name)) |id| {
+            if (f.arrays.items[id].len != null) return f.fail("\"{s}\" is a list: add with lappend {s} VALUE, change with lset {s} $i VALUE, or empty it with set {s} {{}}", .{ name, name, name, name });
+            return f.fail("\"{s}\" is an array: write an element with set {s}($i) VALUE", .{ name, name });
+        }
         if (f.scope.proc == 0 or f.scope.globals.contains(name)) {
             if (f.global_ids.get(name)) |g| {
                 try f.sameType(name, f.globals.items[g].ty, ty);
@@ -494,6 +535,7 @@ pub const Front = struct {
         if (eql(name, "set")) {
             if (w.len == 2) return S.s(line, .{ .eval = try f.wordValue(&w[1]) });
             if (w.len != 3) return f.fail("set needs a name and a value", .{});
+            if (try f.listSet(w)) |k| return S.s(line, k);
             const n = try f.nameWord(&w[1]);
             const e = try f.wordValue(&w[2]);
             const r = try f.writeRef(n[0], n[1], e.ty);
@@ -509,6 +551,9 @@ pub const Front = struct {
             const sum = try f.mk(.int, .{ .bin = .{ .op = .add, .a = try f.refExpr(r), .b = by } });
             return S.s(line, f.setStmt(r, sum));
         }
+        if (eql(name, "lappend")) return S.s(line, try f.lappendStmt(w));
+        if (eql(name, "lset")) return S.s(line, try f.lsetStmt(w));
+        if (eql(name, "foreach")) return S.s(line, try f.foreachStmt(w));
         if (eql(name, "if")) return S.s(line, try f.ifStmt(w));
         if (eql(name, "switch")) return S.s(line, try f.switchStmt(w));
         if (eql(name, "while")) {
@@ -530,7 +575,7 @@ pub const Front = struct {
             // is always true holds both.
             const all = try f.a.alloc(Stmt, init.len + 1);
             @memcpy(all[0..init.len], init);
-            all[init.len] = .{ .line = line, .k = .{ .loop = .{ .cond = cond, .body = body, .step = step } } };
+            all[init.len] = .{ .line = line, .k = .{ .loop = .{ .cond = cond, .body = body, .step = step, .trip = tripOf(init, cond, step) } } };
             const always = try f.mk(.int, .{ .int = 1 });
             const arms = try f.a.alloc(Arm, 1);
             arms[0] = .{ .cond = always, .body = all };
@@ -690,6 +735,159 @@ pub const Front = struct {
         return .{ .@"if" = .{ .arms = arm, .els = &.{} } };
     }
 
+    // ---- Lists ----
+
+    /// The list NAME. `create`: make it when it does not exist. A list is
+    /// global, so that the compiler can bound its size.
+    fn listId(f: *Front, name: []const u8, create: bool) Error!u16 {
+        if (f.array_ids.get(name)) |id| {
+            if (f.arrays.items[id].len == null) return f.fail("\"{s}\" is an array, not a list", .{name});
+            if (f.scope.proc != 0 and !f.scope.globals.contains(name)) return f.fail("list \"{s}\" is global: add \"global {s}\" at the top of the proc", .{ name, name });
+            return id;
+        }
+        if (!create) return f.fail("\"{s}\" is not a list: make it with set {s} {{}} or lappend {s} VALUE", .{ name, name, name });
+        if (f.scope.proc != 0 and !f.scope.globals.contains(name)) return f.fail("a list of the subset is global, so that the compiler can bound its size: add \"global {s}\" at the top of the proc", .{name});
+        if (f.global_ids.contains(name) or f.scope.locals.contains(name)) return f.fail("\"{s}\" holds a number, not a list", .{name});
+        return f.hiddenList(name);
+    }
+
+    /// A new list, global in each scope.
+    fn hiddenList(f: *Front, name: []const u8) Error!u16 {
+        const len: u16 = @intCast(f.globals.items.len);
+        try f.globals.append(f.a, .{ .name = try std.fmt.allocPrint(f.a, "{s}#len", .{name}), .ty = .int });
+        const id: u16 = @intCast(f.arrays.items.len);
+        try f.arrays.append(f.a, .{ .name = name, .ty = .int, .size = 0, .len = len, .line = f.line });
+        try f.array_ids.put(f.a, name, id);
+        return id;
+    }
+
+    /// A word `$name` that names a list.
+    fn listWord(f: *Front, w: *const interp.Word) Error!u16 {
+        if (w.kind == .single and w.kind.single == .variable) {
+            const r = w.kind.single.variable;
+            if (r.index == null) return f.listId(r.name, false);
+        }
+        return f.fail("the subset reads a list from its variable: $name", .{});
+    }
+
+    /// An index of a list: an int, `end`, or `end-N`.
+    fn listIndex(f: *Front, id: u16, w: *const interp.Word) Error!*Expr {
+        if (try f.litText(w)) |t| if (std.mem.startsWith(u8, t, "end")) {
+            var back: i32 = 0;
+            if (t.len > 3) {
+                if (t[3] != '-') return f.fail("the index \"{s}\" is not end or end-N", .{t});
+                back = std.fmt.parseInt(i32, t[4..], 10) catch return f.fail("the index \"{s}\" is not end or end-N", .{t});
+            }
+            const len = try f.mk(.int, .{ .global = f.arrays.items[id].len.? });
+            return f.mk(.int, .{ .bin = .{ .op = .sub, .a = len, .b = try f.mk(.int, .{ .int = back + 1 }) } });
+        };
+        const e = try f.wordValue(w);
+        if (e.ty != .int) return f.fail("the index of a list must be an int", .{});
+        return e;
+    }
+
+    fn elemValue(f: *Front, id: u16, e: *Expr) Error!*Expr {
+        const ty = f.arrays.items[id].ty;
+        if (e.ty == ty) return e;
+        if (ty == .double) return f.toDouble(e);
+        return f.fail("the list \"{s}\" holds ints, and this value is a double", .{f.arrays.items[id].name});
+    }
+
+    fn block1(f: *Front, body: []Stmt) Error!Stmt.Kind {
+        const arms = try f.a.alloc(Arm, 1);
+        arms[0] = .{ .cond = try f.mk(.int, .{ .int = 1 }), .body = body };
+        return .{ .@"if" = .{ .arms = arms, .els = &.{} } };
+    }
+
+    /// `set l {}`, `set l {1 2 3}`, and `set l [list A B]`: the list
+    /// empties, then takes the elements. Null when the value is not a
+    /// list.
+    fn listSet(f: *Front, w: []interp.Word) Error!?Stmt.Kind {
+        const name = try f.litText(&w[1]) orelse return null;
+        const is_list = if (f.array_ids.get(name)) |id| f.arrays.items[id].len != null else false;
+        var elems: std.ArrayList(*Expr) = .empty;
+        if (w[2].kind == .single and w[2].kind.single == .script) {
+            const sc = w[2].kind.single.script;
+            if (sc.cmds.len != 1 or !eql(try f.litText(&sc.cmds[0].words[0]) orelse "", "list")) {
+                if (is_list) return f.fail("\"{s}\" is a list: set it to a list, such as [list 1 2]", .{name});
+                return null;
+            }
+            for (sc.cmds[0].words[1..]) |*ew| try elems.append(f.a, try f.wordValue(ew));
+        } else if (try f.litText(&w[2])) |t| {
+            const items = value_mod.parseList(f.a, t) catch return null;
+            if (items.len == 1 and !is_list) return null;
+            for (items) |v| try elems.append(f.a, try f.number(v));
+        } else {
+            if (is_list) return f.fail("the subset does not copy a list: lappend each element with foreach", .{});
+            return null;
+        }
+        const id = try f.listId(name, true);
+        var body: std.ArrayList(Stmt) = .empty;
+        const zero = try f.mk(.int, .{ .int = 0 });
+        try body.append(f.a, .{ .line = f.line, .k = .{ .set_global = .{ .id = f.arrays.items[id].len.?, .e = zero } } });
+        for (elems.items) |e| try body.append(f.a, .{ .line = f.line, .k = .{ .append = .{ .array = id, .e = try f.elemValue(id, e) } } });
+        return try f.block1(body.items);
+    }
+
+    fn lappendStmt(f: *Front, w: []interp.Word) Error!Stmt.Kind {
+        if (w.len < 2) return f.fail("wrong # args: should be \"lappend varName ?value ...?\"", .{});
+        const name = try f.litText(&w[1]) orelse return f.fail("the name of a list must be a plain word", .{});
+        const id = try f.listId(name, true);
+        var body: std.ArrayList(Stmt) = .empty;
+        for (w[2..]) |*ew| {
+            const e = try f.elemValue(id, try f.wordValue(ew));
+            try body.append(f.a, .{ .line = f.line, .k = .{ .append = .{ .array = id, .e = e } } });
+        }
+        return f.block1(body.items);
+    }
+
+    fn lsetStmt(f: *Front, w: []interp.Word) Error!Stmt.Kind {
+        if (w.len != 4) return f.fail("lset of the subset takes a list, one index, and a value: lset l $i VALUE", .{});
+        const name = try f.litText(&w[1]) orelse return f.fail("the name of a list must be a plain word", .{});
+        const id = try f.listId(name, false);
+        const index = try f.listIndex(id, &w[2]);
+        const e = try f.elemValue(id, try f.wordValue(&w[3]));
+        return .{ .set_elem = .{ .array = id, .index = index, .e = e } };
+    }
+
+    /// `foreach x $l BODY`: a loop over the indexes of the list.
+    fn foreachStmt(f: *Front, w: []interp.Word) Error!Stmt.Kind {
+        if (w.len != 4) return f.fail("foreach of the subset takes one variable and one list: foreach x $l {{...}}", .{});
+        const vname = try f.litText(&w[1]) orelse return f.fail("the variable of foreach must be a plain word", .{});
+        const line = f.line;
+        // A literal list, such as {1 2 3}, goes into a hidden list first.
+        var fill: []Stmt = &.{};
+        const id = if (try f.litText(&w[2])) |t| blk: {
+            const items = value_mod.parseList(f.a, t) catch return f.fail("the list of foreach is not a list", .{});
+            const hid = try f.hiddenList(try std.fmt.allocPrint(f.a, "foreach#list#{d}", .{line}));
+            fill = try f.a.alloc(Stmt, items.len + 1);
+            fill[0] = .{ .line = line, .k = .{ .set_global = .{ .id = f.arrays.items[hid].len.?, .e = try f.mk(.int, .{ .int = 0 }) } } };
+            for (items, 1..) |v, i| fill[i] = .{ .line = line, .k = .{ .append = .{ .array = hid, .e = try f.elemValue(hid, try f.number(v)) } } };
+            break :blk hid;
+        } else try f.listWord(&w[2]);
+        const ar = f.arrays.items[id];
+        const idx = try f.writeRef(try std.fmt.allocPrint(f.a, "foreach#{d}", .{line}), null, .int);
+        const x = try f.writeRef(vname, null, ar.ty);
+        f.scope.loops += 1;
+        const inner = try f.bodyOf(&w[3], "body of foreach");
+        f.scope.loops -= 1;
+        f.line = line;
+        const body = try f.a.alloc(Stmt, inner.len + 1);
+        const get = try f.mk(ar.ty, .{ .elem = .{ .array = id, .index = try f.refExpr(idx) } });
+        body[0] = .{ .line = line, .k = f.setStmt(x, get) };
+        @memcpy(body[1..], inner);
+        const step1 = try f.mk(.int, .{ .int = 1 });
+        const step = try f.a.alloc(Stmt, 1);
+        step[0] = .{ .line = line, .k = f.setStmt(idx, try f.mk(.int, .{ .bin = .{ .op = .add, .a = try f.refExpr(idx), .b = step1 } })) };
+        const len = try f.mk(.int, .{ .global = ar.len.? });
+        const cond = try f.mk(.int, .{ .bin = .{ .op = .lt, .a = try f.refExpr(idx), .b = len } });
+        const all = try f.a.alloc(Stmt, fill.len + 2);
+        @memcpy(all[0..fill.len], fill);
+        all[fill.len] = .{ .line = line, .k = f.setStmt(idx, try f.mk(.int, .{ .int = 0 })) };
+        all[fill.len + 1] = .{ .line = line, .k = .{ .loop = .{ .cond = cond, .body = body, .step = step, .over = id } } };
+        return f.block1(all);
+    }
+
     fn returnStmt(f: *Front, w: []interp.Word) Error!Stmt.Kind {
         if (f.scope.proc == 0) return f.fail("return at the top level is not in the subset: the program ends at the end of the script", .{});
         if (w.len > 2) return f.fail("return in the subset has one value and no options", .{});
@@ -830,6 +1028,16 @@ pub const Front = struct {
     /// A call of a builtin or of a proc. `value`: the result is used.
     fn command(f: *Front, w: []interp.Word, value: bool) Error!*Expr {
         const name = (try f.litText(&w[0])).?;
+        if (eql(name, "llength")) {
+            if (w.len != 2) return f.fail("wrong # args: should be \"llength $list\"", .{});
+            const id = try f.listWord(&w[1]);
+            return f.mk(.int, .{ .global = f.arrays.items[id].len.? });
+        }
+        if (eql(name, "lindex")) {
+            if (w.len != 3) return f.fail("lindex of the subset takes a list and one index: lindex $l $i", .{});
+            const id = try f.listWord(&w[1]);
+            return f.mk(f.arrays.items[id].ty, .{ .elem = .{ .array = id, .index = try f.listIndex(id, &w[2]) } });
+        }
         // `scan C %c` with a literal character is the code of the
         // character, an int known at compile time, as in Tcl.
         if (eql(name, "scan") and w.len == 3) {
@@ -1041,6 +1249,40 @@ pub const Front = struct {
     }
 };
 
+/// The `Trip` of `for {set V A} {$V OP B} {incr V S}`, or null.
+fn tripOf(init: []const Stmt, cond: *const Expr, step: []const Stmt) ?Trip {
+    if (init.len != 1 or step.len != 1) return null;
+    const V = Trip.Var;
+    const v: V, const start: *Expr = switch (init[0].k) {
+        .set_local => |x| .{ .{ .local = x.slot }, x.e },
+        .set_global => |x| .{ .{ .global = x.id }, x.e },
+        else => return null,
+    };
+    const same = struct {
+        fn f(e: *const Expr, w: V) bool {
+            return switch (e.k) {
+                .local => |l| w == .local and w.local == l,
+                .global => |g| w == .global and w.global == g,
+                else => false,
+            };
+        }
+    }.f;
+    if (cond.k != .bin) return null;
+    const c = cond.k.bin;
+    switch (c.op) {
+        .lt, .le, .gt, .ge, .ne => {},
+        else => return null,
+    }
+    if (!same(c.a, v)) return null;
+    const by: *Expr = switch (step[0].k) {
+        .set_local => |x| if (v == .local and v.local == x.slot) x.e else return null,
+        .set_global => |x| if (v == .global and v.global == x.id) x.e else return null,
+        else => return null,
+    };
+    if (by.k != .bin or by.k.bin.op != .add or !same(by.k.bin.a, v) or by.k.bin.b.k != .int) return null;
+    return .{ .v = v, .init = start, .op = c.op, .limit = c.b, .step = by.k.bin.b.k.int };
+}
+
 fn eql(a: []const u8, b: []const u8) bool {
     return std.mem.eql(u8, a, b);
 }
@@ -1111,7 +1353,8 @@ test "a program with procs, globals, arrays, and builtins" {
 }
 
 test "the errors name the line and the fix" {
-    try expectError("set x 1\nlappend l 2", 2, "t::array name SIZE");
+    try expectError("set l 1\nlappend l 2", 2, "holds a number, not a list");
+    try expectError("set l {}\nwhile 1 {\n  lappend l 1\n}", 2, "has no bound");
     try expectError("set x 1\nset x 1.5", 2, "has one type");
     try expectError("puts $y", 1, "read before it is set");
     try expectError("set s hello", 1, "text exists only in puts");
@@ -1119,10 +1362,38 @@ test "the errors name the line and the fix" {
     try expectError("t::pin blink 3", 1, "t::pin mode PIN in|out");
     try expectError("proc f {a} {return $a}\nf 1\nf 1.5", 3, "Use int()");
     try expectError("set x [expr {\"a\" eq \"b\"}]", 1, "compares text");
-    try expectError("foreach x {1 2} {}", 1, "for {set i 0}");
+    try expectError("set l {1 2}\nforeach x $l {lappend l $x}", 2, "walks a copy");
     try expectError("set g 1\nproc f {} { return $g }\nset y [f]", 2, "global g");
     try expectError("frob 1", 1, "not a command of the test board");
     try expectError("set x [expr {2 ** 3}]", 1, "use *");
     try expectError("set x 5000000000", 1, "32 bits");
     try expectError("while {1} {}\nbreak", 2, "in a loop");
+}
+
+test "the bound of each list" {
+    var arena = std.heap.ArenaAllocator.init(std.testing.allocator);
+    defer arena.deinit();
+    var d: Diag = .{};
+    const p = try testCheck(
+        \\set a {}
+        \\for {set i 0} {$i < 10} {incr i} { lappend a $i }
+        \\set n 4
+        \\set b {}
+        \\for {set r 0} {$r < 100} {incr r} {
+        \\    set b {}
+        \\    for {set c 0} {$c < $n} {incr c} { lappend b $c }
+        \\}
+        \\set e {}
+        \\foreach x $a { if {$x % 2 == 0} { lappend e $x } }
+        \\set k {1 2 3}
+        \\lappend k 4
+    , &d, &arena);
+    var sizes: [4]u32 = undefined;
+    var n: usize = 0;
+    for (p.arrays) |ar| if (ar.len != null) {
+        sizes[n] = ar.size;
+        n += 1;
+    };
+    try std.testing.expectEqual(@as(usize, 4), n);
+    try std.testing.expectEqualSlices(u32, &.{ 10, 4, 10, 4 }, &sizes);
 }
