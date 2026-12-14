@@ -261,10 +261,15 @@ fn rootHandle(it: *const Interp) HANDLE {
     return @ptrFromInt(@as(usize, @intCast(it.fs.fd)));
 }
 
+/// The error of a walk with no root folder (`fs.fd` is -1): the
+/// refusal of a path that leaves the root.
+const no_root: E = .ACCES;
+
 const DirResult = union(enum) { h: HANDLE, err: E };
 
 /// Opens the folder `dir` below the root, one name at a time.
 fn openDir(it: *const Interp, dir: []const u8) DirResult {
+    if (it.fs.fd < 0) return .{ .err = no_root };
     var cur = dupOf(rootHandle(it)) orelse return .{ .err = .ACCES };
     var parts = std.mem.tokenizeScalar(u8, dir, '/');
     while (parts.next()) |name| {
@@ -421,6 +426,7 @@ fn unixTime(t: i64) i64 {
 /// The data of a path. A reparse point is reported as a link, and the
 /// walk never reads its target.
 pub fn stat(it: *Interp, rel: []const u8) Error!fsroot.StatResult {
+    if (it.fs.fd < 0) return .{ .err = no_root };
     var h: HANDLE = null;
     if (rel.len == 0) {
         h = dupOf(rootHandle(it)) orelse return .{ .err = .ACCES };
@@ -752,6 +758,7 @@ pub fn basicAt(p: fsroot.Parent, new: ?*const Basic) BasicResult {
 /// The basic data of the root folder itself, from its handle. A script
 /// reads it with `file attributes /`, and changes it never.
 pub fn rootBasic(it: *const Interp) BasicResult {
+    if (it.fs.fd < 0) return .{ .err = no_root };
     var io: IoStatus = undefined;
     var out: Basic = undefined;
     const rc = NtQueryInformationFile(rootHandle(it), &io, &out, @sizeOf(Basic), class_basic);
