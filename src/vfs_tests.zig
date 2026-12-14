@@ -314,3 +314,14 @@ test "vfs: Tcl 9 stat, access, and errors of writes, and a mount on the root" {
     // The errors of ZipFSFindTOC of tclZipfs.c.
     try std.testing.expectEqualStrings("archive directory end signature not found", try evErr(&it, "zipfs mountdata [string repeat x 40] //zipfs:/x"));
 }
+
+test "vfs: with a mount on the root, a folder above another mount is a folder" {
+    var it: tcl.Interp = undefined;
+    try it.init(std.testing.allocator);
+    defer it.deinit();
+    try it.allow(@backingInt(cap.embedded));
+    try tcl.vfs.mountBytes(&it, "", "", deflate_zip);
+    try tcl.vfs.mountBytes(&it, "a/b", "", deflate_zip);
+    // As in zipfs.test zipfs-find-root-path of Tcl 9.1.
+    try expectEv(&it, "list [file isdirectory //zipfs:/a] [glob -dir //zipfs:/a *]", "1 //zipfs:/a/b");
+}

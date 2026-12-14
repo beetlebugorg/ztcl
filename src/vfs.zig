@@ -247,11 +247,14 @@ pub fn gate(it: *Interp, path: []const u8, host: interp.Capability, what: []cons
 pub fn kind(it: *Interp, h: Hit) Kind {
     if (h.m) |m| {
         if (m.z.isDir(h.rel)) return .dir;
-        return if (m.z.find(h.rel) != null) .file else .none;
+        if (m.z.find(h.rel) != null) return .file;
     }
-    // A folder above a mount point, or the root.
+    // A folder above a mount point, or the root. With a mount on the
+    // root, a folder above another mount is a folder too (zipfs.test
+    // zipfs-find-root-path).
+    const here = h.full[root.len..];
     for (it.vfs.mounts.items) |m| {
-        if (h.rel.len == 0 or under(m.point, h.rel)) return .dir;
+        if (here.len == 0 or (m.point.len > here.len and under(m.point, here))) return .dir;
     }
     return .none;
 }
