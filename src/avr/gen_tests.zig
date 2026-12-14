@@ -254,15 +254,15 @@ test "an encoder counts the clicks of the knob and the presses of its button" {
         \\knob zero
         \\puts [knob count]
     , &d);
-    // A click up from 10 ms, a press at 60 ms, then two clicks down.
+    // A click up from 10 ms (A, pin 33, ahead of B), a press at 60 ms, then two clicks down.
     const drive = [_]gen.Drive{
-        .{ .pin = 31, .level = 0, .at = 10 },  .{ .pin = 33, .level = 0, .at = 20 },
-        .{ .pin = 31, .level = 1, .at = 30 },  .{ .pin = 33, .level = 1, .at = 40 },
+        .{ .pin = 33, .level = 0, .at = 10 },  .{ .pin = 31, .level = 0, .at = 20 },
+        .{ .pin = 33, .level = 1, .at = 30 },  .{ .pin = 31, .level = 1, .at = 40 },
         .{ .pin = 35, .level = 0, .at = 60 },  .{ .pin = 35, .level = 1, .at = 120 },
-        .{ .pin = 33, .level = 0, .at = 70 },  .{ .pin = 31, .level = 0, .at = 75 },
-        .{ .pin = 33, .level = 1, .at = 80 },  .{ .pin = 31, .level = 1, .at = 85 },
-        .{ .pin = 33, .level = 0, .at = 90 },  .{ .pin = 31, .level = 0, .at = 95 },
-        .{ .pin = 33, .level = 1, .at = 100 }, .{ .pin = 31, .level = 1, .at = 105 },
+        .{ .pin = 31, .level = 0, .at = 70 },  .{ .pin = 33, .level = 0, .at = 75 },
+        .{ .pin = 31, .level = 1, .at = 80 },  .{ .pin = 33, .level = 1, .at = 85 },
+        .{ .pin = 31, .level = 0, .at = 90 },  .{ .pin = 33, .level = 0, .at = 95 },
+        .{ .pin = 31, .level = 1, .at = 100 }, .{ .pin = 33, .level = 1, .at = 105 },
     };
     const r = try gen.simulate(std.testing.allocator, &board.cr10v3, img.words, .{ .drive = &drive, .max_cycles = 100_000_000 });
     defer std.testing.allocator.free(r.out);
@@ -296,5 +296,74 @@ test "the errors of a stepper and an encoder" {
             std.debug.print("{s}: {s}\n", .{ c[0], d.msg });
             return error.TestUnexpectedResult;
         }
+    }
+}
+
+test "moves of many lengths at many speeds end on the target with no overshoot" {
+    // Four motors, each with its own speed and acceleration, each moving
+    // forward only: a pass of the target and a return would change the
+    // dir pin. Each move waits on the end of the last.
+    var arena: std.heap.ArenaAllocator = .init(std.testing.allocator);
+    defer arena.deinit();
+    var d: front.Diag = .{};
+    const img = gen.compile(arena.allocator(), &board.cr10v3,
+        \\namespace import ztcl::board::*
+        \\stepper x -axis x -speed 10000 -accel 10000000
+        \\stepper y -axis y -speed 8000 -accel 40000
+        \\stepper z -axis z -speed 1000 -accel 400000
+        \\stepper e -axis e -speed 3000 -accel 2000
+        \\foreach n [list 1 2 3 5 7 10 33 100 1000] {
+        \\    x move $n
+        \\    y move $n
+        \\    z move $n
+        \\    e move $n
+        \\    while {[x busy] || [y busy] || [z busy] || [e busy]} {}
+        \\    puts "[x position] [y position] [z position] [e position]"
+        \\}
+    , &d) catch |e| {
+        std.debug.print("line {d}: {s}\n", .{ d.line, d.msg });
+        return e;
+    };
+    var trace: std.ArrayList(sim.Write) = .empty;
+    defer trace.deinit(std.testing.allocator);
+    const r = try gen.simulate(std.testing.allocator, &board.cr10v3, img.words, .{ .trace = &trace, .max_cycles = 400_000_000 });
+    defer std.testing.allocator.free(r.out);
+    try std.testing.expectEqual(sim.Stop.sleep, r.stop);
+    try std.testing.expectEqualStrings(
+        \\1 1 1 1
+        \\3 3 3 3
+        \\6 6 6 6
+        \\11 11 11 11
+        \\18 18 18 18
+        \\28 28 28 28
+        \\61 61 61 61
+        \\161 161 161 161
+        \\1161 1161 1161 1161
+        \\
+    , r.out);
+    for (board.cr10v3.axes) |ax| {
+        const sp = board.cr10v3.pins[ax.step];
+        const dp = board.cr10v3.pins[ax.dir];
+        const s_addr = @backingInt(sp.port) + 2;
+        const d_addr = @backingInt(dp.port) + 2;
+        var level: u8 = 0;
+        var dir: ?u8 = null;
+        var rises: i64 = 0;
+        for (trace.items) |w| {
+            if (w.addr == d_addr) {
+                const now = (w.value >> dp.bit) & 1;
+                if (dir != null and rises > 0 and now != dir.?) {
+                    std.debug.print("axis {s}: the dir pin changed after {d} steps\n", .{ ax.name, rises });
+                    return error.TestUnexpectedResult;
+                }
+                dir = now;
+            }
+            if (w.addr == s_addr) {
+                const now = (w.value >> sp.bit) & 1;
+                if (now == 1 and level == 0) rises += 1;
+                level = now;
+            }
+        }
+        try std.testing.expectEqual(@as(i64, 1161), rises);
     }
 }

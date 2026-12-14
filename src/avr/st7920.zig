@@ -123,14 +123,25 @@ pub const St7920 = struct {
         s.ac = (s.ac + 1) % 64;
     }
 
+    /// A command byte, in the set that the last function set chose.
     fn command(s: *St7920, v: u8) void {
+        // 001DxRGx, the function set, in both sets: RE (bit 2) picks the
+        // extended set, and G (bit 1) turns the graphics on, only with
+        // RE = 1; with RE = 0 the graphics stay as they are.
         if (v & 0xe0 == 0x20) {
             s.re = v & 4 != 0;
             if (s.re) s.graphics = v & 2 != 0;
             return;
         }
+        // The extended set (RE = 1). The model knows one command of it:
+        // 1xxxxxxx, the address of the graphics RAM, which comes as two
+        // commands in a row: the row first (0 to 63 in the low 6 bits;
+        // the chip uses 0 to 31), then the word across (0 to 15 in the
+        // low 4 bits). The second resets the byte within the word.
         if (s.re) {
             if (v & 0x80 == 0) {
+                // Standby, scroll, reverse, and the scroll address: not
+                // in the model.
                 s.bad += 1;
             } else if (!s.g_second) {
                 s.gv = v & 0x3f;
@@ -142,17 +153,28 @@ pub const St7920 = struct {
             }
             return;
         }
+        // The basic set (RE = 0), by the highest bit that is set, as in
+        // the table of instructions of the data sheet of the ST7920.
         if (v & 0x80 != 0) {
+            // 1xxxxxxx, the address of the text RAM: the low 5 bits are
+            // a word of 2 characters, so the address counter counts
+            // characters from 2 * word.
             s.ac = (v & 0x1f) * 2;
         } else if (v == 0x01) {
+            // 00000001, clear: spaces in the text RAM, and the address 0.
             s.text = @splat(@splat(' '));
             s.ac = 0;
         } else if (v & 0xfe == 0x02) {
+            // 0000001x, home: the address 0, with the text kept.
             s.ac = 0;
         } else if (v & 0xf8 == 0x08) {
+            // 00001DCB, the display on (D), the cursor (C), and its blink
+            // (B): the model keeps only D.
             s.on = v & 4 != 0;
         } else if (v & 0xfc == 0x04) {
-            // The entry mode: the model keeps the default.
+            // 000001IS, the entry mode: the model keeps the default, the
+            // address up by 1 after each character with no shift, which
+            // the runtime sets with 0x06.
         } else s.bad += 1;
     }
 

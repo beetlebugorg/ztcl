@@ -20,8 +20,9 @@
 //! driver turns off that many ticks after the last step.
 //!
 //! An encoder is read at each tick: the two lines give a place from 0 to
-//! 3 in the order of the gray code, and a change of 1 or 3 is a quarter
-//! of a click up or down. The button reads 1 press at each fall from
+//! 3 in the order of the gray code, and a change of 3 or 1 is a quarter
+//! of a click up or down. Up is A ahead of B: from both high, A falls
+//! first. The button reads 1 press at each fall from
 //! high to low, with 30 ms of rest after each change against bounce.
 //!
 //! The script reads and writes the state with the interrupts off, so it
@@ -405,9 +406,11 @@ fn encoder(rt: *Rt, x: Encoder) Error!void {
     const up = try a.newLabel();
     const down = try a.newLabel();
     const counted = try a.newLabel();
-    try rt.e(.cpi, .{ .a = 16, .k = 1 });
-    try jumpIf(rt, .z, true, up);
+    // A change of 3 is A ahead of B, a click up (clockwise on the knob of
+    // the CR-10 V3, -a 33 -b 31); a change of 1 is B ahead, down.
     try rt.e(.cpi, .{ .a = 16, .k = 3 });
+    try jumpIf(rt, .z, true, up);
+    try rt.e(.cpi, .{ .a = 16, .k = 1 });
     try jumpIf(rt, .z, true, down);
     try jump(rt, counted);
     a.bind(up);
