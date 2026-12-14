@@ -1,0 +1,2 @@
+- **The line editor of the shell writes right-to-left text in visual order:** a Hebrew or Arabic word shows the right way round in a terminal with no bidi of its own, such as the Terminal of macOS, with mirrored brackets, and the cursor stays on its letter. The editor sets the explicit mode of bidi (CSI 8 l) while it runs, so a terminal that reorders text itself does not reverse it a second time (#2426).
+<!-- area: Tools -->

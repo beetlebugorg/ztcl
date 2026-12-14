@@ -38,6 +38,8 @@
 
 const std = @import("std");
 const text = @import("text.zig");
+const seg = @import("../text/seg.zig");
+const bidi = @import("../text/bidi.zig");
 const hl = @import("highlight.zig");
 
 const Allocator = std.mem.Allocator;
@@ -402,7 +404,60 @@ pub fn build(a: Allocator, v: View) Allocator.Error!Frame {
             while (b.col + 1 < b.width) try b.put(" ", 1, st);
         }
     }
+    for (f.rows.items, 0..) |*r, n| try visualRow(a, r, if (n == f.cur_row) &f.cur_col else null);
     return f;
+}
+
+/// Puts the cells of a row with a right-to-left letter in visual order
+/// (UAX #9, with the left-to-right base of a line of code), as a
+/// terminal with no bidi of its own shows them, and mirrors a bracket at
+/// an odd level (ztcl#2426). Each cell is one cluster, with the class of
+/// its first code point. A cursor at a cell moves with that cell.
+fn visualRow(a: Allocator, r: *Row, cur_col: ?*usize) Allocator.Error!void {
+    const cells = r.items;
+    var any = false;
+    for (cells) |c| {
+        if (c.len == 0 or c.bytes[0] < 0x80) continue;
+        switch (bidi.classOf(seg.decode(c.bytes[0..c.len], 0).cp)) {
+            .R, .AL, .AN, .RLE, .RLO, .RLI, .FSI, .LRE, .LRO, .LRI, .PDF, .PDI => any = true,
+            else => {},
+        }
+    }
+    if (!any) return;
+    const n = cells.len;
+    const cps = try a.alloc(u21, n);
+    defer a.free(cps);
+    for (cells, cps) |c, *cp| cp.* = if (c.len == 0) ' ' else seg.decode(c.bytes[0..c.len], 0).cp;
+    const levels = try a.alloc(u8, n);
+    defer a.free(levels);
+    _ = bidi.resolve(a, cps, .ltr, levels) catch return;
+    const order = try a.alloc(usize, n);
+    defer a.free(order);
+    bidi.reorder(levels, order);
+    const old = try a.dupe(Cell, cells);
+    defer a.free(old);
+    // The column of the cursor in logical order, as a cell index.
+    var cur_cell: ?usize = null;
+    if (cur_col) |cc| {
+        var col: usize = 0;
+        for (old, 0..) |c, k| {
+            if (col == cc.*) {
+                cur_cell = k;
+                break;
+            }
+            col += c.width;
+        }
+    }
+    var col: usize = 0;
+    for (order, 0..) |k, v| {
+        var c = old[k];
+        if (levels[k] % 2 == 1) if (bidi.mirror(cps[k])) |m| {
+            c.len = std.unicode.utf8Encode(m, &c.bytes) catch c.len;
+        };
+        cells[v] = c;
+        if (cur_cell == k) cur_col.?.* = col;
+        col += c.width;
+    }
 }
 
 /// The terminal state of the last frame.
@@ -551,6 +606,31 @@ test "render: wrap, continuation, cursor, and the update" {
     const h = try build(a, .{ .prompt = "% ", .buf = buf2, .cur = 10, .styles = &st2, .width = 5 });
     try s.update(h, &out);
     try t.expectEqualStrings("\r\x1b[4Cz\x1b[K\r\n\r\x1b[K\r", out.items);
+}
+
+test "render: a right-to-left word shows in visual order, and the cursor stays on its letter" {
+    const t = std.testing;
+    const a = t.allocator;
+    // "puts {שלום}" with the cursor on the ל, then an Arabic word with a
+    // bracket and a number.
+    const buf = "puts \u{5e9}\u{5dc}\u{5d5}\u{5dd} (\u{633}\u{644}\u{627}\u{645}) 12";
+    const st: [buf.len]hl.Style = @splat(.plain);
+    var f = try build(a, .{ .prompt = "% ", .buf = buf, .cur = 7, .styles = &st, .width = 40 });
+    defer f.deinit(a);
+    const r0 = try f.rowText(a, 0);
+    defer a.free(r0);
+    try t.expectEqualStrings("% puts 12 (\u{645}\u{627}\u{644}\u{633}) \u{5dd}\u{5d5}\u{5dc}\u{5e9}", r0);
+    // A number after an Arabic letter joins the run from right to left,
+    // and the brackets mirror. The ל is the third cell of the word.
+    try t.expectEqual(@as(usize, 0), f.cur_row);
+    try t.expectEqual(@as(usize, 2 + 5 + 10 + 2), f.cur_col);
+    // A line with no right-to-left letter keeps its order.
+    const st2: [6]hl.Style = @splat(.plain);
+    var g = try build(a, .{ .prompt = "% ", .buf = "ab (c)", .cur = 0, .styles = &st2, .width = 40 });
+    defer g.deinit(a);
+    const r1 = try g.rowText(a, 0);
+    defer a.free(r1);
+    try t.expectEqualStrings("% ab (c)", r1);
 }
 
 test "render: the region has a rule and its rows, cut at the edge" {

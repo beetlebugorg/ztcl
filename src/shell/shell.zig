@@ -1559,7 +1559,10 @@ pub const Shell = struct {
         try s.it.register("shell", cmdShell);
         s.ed.host = .{ .ctx = s, .complete = isComplete };
         s.ed.history = &s.hist;
-        s.term.write("\x1b[?2004h");
+        // CSI 8 l (BDSM, explicit): the editor writes right-to-left text
+        // in visual order, so a terminal with bidi of its own, such as
+        // VTE, does not reorder it again (ztcl#2426).
+        s.term.write("\x1b[?2004h\x1b[8l");
         try s.loadFiles();
         try s.beginLine();
     }
@@ -1740,7 +1743,7 @@ pub const Shell = struct {
         defer active = null;
         termmod.watchResize();
         try s.begin();
-        defer s.term.write("\x1b[?2004l\x1b[0 q");
+        defer s.term.write("\x1b[?2004l\x1b[8h\x1b[0 q");
         var inbuf: [4096]u8 = undefined;
         while (true) {
             const n = s.term.read(&inbuf, if (s.decoder.pending()) 30 else -1) orelse {
