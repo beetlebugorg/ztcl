@@ -23,14 +23,21 @@
 //! monospace font. A theme gives the default colors, so one screen has a
 //! light and a dark picture.
 //!
-//! A cell holds one code point of one column; the kit has no wide
-//! characters.
+//! A cell holds one grapheme cluster (`text/seg.zig`): its first code
+//! point and the UTF-8 bytes of the rest, such as a combining mark, a
+//! skin tone, or the parts of an emoji sequence. A cluster takes the
+//! columns of `seg.clusterWidth`: a wide cluster, such as a Han
+//! character or an emoji, fills its cell and the cell after it, which
+//! has width 0 and writes nothing. A write over one half of a wide
+//! cluster blanks the other half, so a row never holds half of one. A
+//! wide cluster that does not fit at the right edge is a space.
 //!
 //! Copyright (c) 2026 Jeremy Collins
 //! SPDX-License-Identifier: BSD-2-Clause
 
 const std = @import("std");
 const Writer = std.Io.Writer;
+const seg = @import("../text/seg.zig");
 
 pub const Style = struct {
     /// 24-bit RGB, or null for the default of the terminal.
@@ -48,6 +55,38 @@ pub const Style = struct {
 pub const Cell = struct {
     ch: u21 = ' ',
     style: Style = .{},
+    /// The UTF-8 bytes of the code points after `ch` in its cluster.
+    more: [max_more]u8 = @splat(0),
+    more_len: u8 = 0,
+    /// 1, 2 for the first cell of a wide cluster, or 0 for the cell
+    /// after it.
+    width: u2 = 1,
+
+    pub const max_more = 24;
+
+    fn same(a: Cell, b: Cell) bool {
+        return a.ch == b.ch and a.width == b.width and a.style.eql(b.style) and
+            std.mem.eql(u8, a.more[0..a.more_len], b.more[0..b.more_len]);
+    }
+
+    /// The code points after `ch`.
+    pub fn rest(c: *const Cell) []const u8 {
+        return c.more[0..c.more_len];
+    }
+
+    /// Writes the cluster of the cell, or its ASCII form.
+    fn write(c: *const Cell, out: *Writer, ascii: bool) Writer.Error!void {
+        var b: [4]u8 = undefined;
+        if (ascii) {
+            const n = std.unicode.utf8Encode(asciiOf(c.ch), &b) catch 1;
+            try out.writeAll(b[0..n]);
+            if (c.width == 2) try out.writeByte(' ');
+            return;
+        }
+        const n = std.unicode.utf8Encode(c.ch, &b) catch 1;
+        try out.writeAll(b[0..n]);
+        try out.writeAll(c.rest());
+    }
 };
 
 pub const Depth = enum { truecolor, c256, c16, mono };
@@ -111,11 +150,16 @@ pub const Screen = struct {
     /// text can come from another program, and a cell goes to the
     /// terminal as it is.
     pub fn put(s: *Screen, x: u16, y: u16, text: []const u8, style: Style) u16 {
+        return s.putUpTo(x, y, text, style, s.w);
+    }
+
+    /// `put` that stops at column `end`.
+    pub fn putUpTo(s: *Screen, x: u16, y: u16, text: []const u8, style: Style, end: u16) u16 {
         if (y >= s.h) return 0;
+        const stop = @min(end, s.w);
         var col = x;
         var i: usize = 0;
-        while (i < text.len) {
-            if (col >= s.w) break;
+        while (i < text.len and col < stop) {
             var c: u21 = 0xfffd;
             var len: usize = 1;
             if (std.unicode.utf8ByteSequenceLength(text[i])) |n| {
@@ -126,12 +170,55 @@ pub const Screen = struct {
                     } else |_| {}
                 }
             } else |_| {}
-            i += len;
-            const control = c < 0x20 or (c >= 0x7f and c <= 0x9f);
-            s.cells[@as(usize, y) * s.w + col] = .{ .ch = if (control) ' ' else c, .style = style };
-            col += 1;
+            // A byte that is not UTF-8 is a cluster of its own.
+            const e = if (c == 0xfffd and len == 1) i + 1 else @max(seg.graphemeEnd(text, i), i + len);
+            const g = text[i..e];
+            i = e;
+            if (c < 0x20 or (c >= 0x7f and c <= 0x9f)) {
+                s.set(col, y, .{ .style = style });
+                col += 1;
+                continue;
+            }
+            // U+FFFD for a byte that is not UTF-8 is one column.
+            var w: usize = if (c == 0xfffd and len == 1) 1 else @min(seg.clusterWidth(g, .narrow), 2);
+            if (w == 0) {
+                // A mark with no base before it in the text joins the
+                // cluster of the cell before, or stands alone.
+                if (col > x) if (s.headBefore(col, y)) |h| {
+                    appendMore(h, g);
+                    continue;
+                };
+                w = 1;
+            }
+            if (col + w > stop) {
+                s.set(col, y, .{ .style = style });
+                col += 1;
+                break;
+            }
+            var cell: Cell = .{ .ch = c, .style = style, .width = @intCast(w) };
+            appendMore(&cell, g[len..]);
+            s.set(col, y, cell);
+            if (w == 2) s.set(col + 1, y, .{ .style = style, .width = 0 });
+            col += @intCast(w);
         }
         return col - x;
+    }
+
+    /// The first cell of the cluster that ends before column `col`.
+    fn headBefore(s: *Screen, col: u16, y: u16) ?*Cell {
+        var x = col - 1;
+        if (s.cells[@as(usize, y) * s.w + x].width == 0 and x > 0) x -= 1;
+        return &s.cells[@as(usize, y) * s.w + x];
+    }
+
+    /// Writes a cell, and blanks the other half of a wide cluster that
+    /// it covers.
+    fn set(s: *Screen, x: u16, y: u16, c: Cell) void {
+        const row = @as(usize, y) * s.w;
+        const old = s.cells[row + x];
+        if (old.width == 0 and x > 0) s.cells[row + x - 1] = .{ .style = s.cells[row + x - 1].style };
+        if (old.width == 2 and x + 1 < s.w) s.cells[row + x + 1] = .{ .style = s.cells[row + x + 1].style };
+        s.cells[row + x] = c;
     }
 
     /// `put` of a formatted text of at most 256 bytes.
@@ -145,7 +232,7 @@ pub const Screen = struct {
         var r = y;
         while (r < @min(y +| h, s.h)) : (r += 1) {
             var c = x;
-            while (c < @min(x +| w, s.w)) : (c += 1) s.cells[@as(usize, r) * s.w + c] = .{ .ch = ch, .style = style };
+            while (c < @min(x +| w, s.w)) : (c += 1) s.set(c, r, .{ .ch = ch, .style = style });
         }
     }
 
@@ -168,20 +255,19 @@ pub const Screen = struct {
                 const x: u16 = @intCast(xi);
                 const i = yi * s.w + xi;
                 const c = s.cells[i];
-                if (!s.fresh and c.ch == s.prev[i].ch and c.style.eql(s.prev[i].style)) continue;
+                if (!s.fresh and c.same(s.prev[i])) continue;
+                // The first cell of a wide cluster writes both columns.
+                if (c.width == 0) continue;
                 // A write in the last cell makes many terminals wrap and
                 // scroll the screen up one row, so that cell stays as it is.
-                if (y + 1 == s.h and x + 1 == s.w) continue;
+                if (y + 1 == s.h and x + c.width >= s.w) continue;
                 if (x != cx or y != cy) try out.print("\x1b[{d};{d}H", .{ y + 1, x + 1 });
                 if (cur == null or !cur.?.eql(c.style)) {
                     try sgr(out, c.style, depth);
                     cur = c.style;
                 }
-                var b: [4]u8 = undefined;
-                const ch = if (ascii) asciiOf(c.ch) else c.ch;
-                const n = std.unicode.utf8Encode(ch, &b) catch 1;
-                try out.writeAll(b[0..n]);
-                cx = x + 1;
+                try c.write(out, ascii);
+                cx = x + c.width;
                 cy = y;
             }
         }
@@ -196,12 +282,8 @@ pub const Screen = struct {
         for (0..s.h) |y| {
             const row = s.cells[y * s.w ..][0..s.w];
             var end: usize = s.w;
-            while (end > 0 and row[end - 1].ch == ' ') end -= 1;
-            for (row[0..end]) |c| {
-                var b: [4]u8 = undefined;
-                const n = std.unicode.utf8Encode(if (ascii) asciiOf(c.ch) else c.ch, &b) catch 1;
-                try out.writeAll(b[0..n]);
-            }
+            while (end > 0 and row[end - 1].ch == ' ' and row[end - 1].more_len == 0) end -= 1;
+            for (row[0..end]) |*c| if (c.width != 0) try c.write(out, ascii);
             try out.writeByte('\n');
         }
     }
@@ -256,16 +338,23 @@ pub const Screen = struct {
                     x += 1;
                     continue;
                 }
-                if (cell.ch == ' ') {
+                if (cell.ch == ' ' and cell.more_len == 0) {
                     x += 1;
                     continue;
                 }
+                // A cluster of more than one code point or of two columns
+                // is a text of its own, stretched to its columns.
                 var e = x + 1;
-                while (e < row.len and row[e].ch != ' ' and block(row[e].ch) == null and row[e].style.eql(cell.style)) e += 1;
+                if (single(cell)) {
+                    while (e < row.len and row[e].ch != ' ' and single(row[e]) and block(row[e].ch) == null and row[e].style.eql(cell.style)) e += 1;
+                } else if (cell.width == 2) e += 1;
                 try out.print("<text x=\"{d}\" y=\"{d}\" fill=\"#{x:0>6}\" textLength=\"{d}\" lengthAdjust=\"spacingAndGlyphs\"{s}>", .{
                     pad + x * cw, top + 14, fg, (e - x) * cw, if (cell.style.bold) " font-weight=\"bold\"" else "",
                 });
-                for (row[x..e]) |c| try xmlChar(out, c.ch);
+                for (row[x..e]) |c| if (c.width != 0) {
+                    try xmlChar(out, c.ch);
+                    try out.writeAll(c.rest());
+                };
                 try out.writeAll("</text>\n");
                 x = e;
             }
@@ -275,6 +364,20 @@ pub const Screen = struct {
 };
 
 const pad = 10;
+
+/// True for a cell of one code point and one column.
+fn single(c: Cell) bool {
+    return c.width == 1 and c.more_len == 0;
+}
+
+/// Adds the bytes of `g` to the cluster of `c`, when they fit and are
+/// UTF-8.
+fn appendMore(c: *Cell, g: []const u8) void {
+    if (g.len == 0 or !std.unicode.utf8ValidateSlice(g)) return;
+    if (c.more_len + g.len > Cell.max_more) return;
+    @memcpy(c.more[c.more_len..][0..g.len], g);
+    c.more_len += @intCast(g.len);
+}
 
 /// The eighths of the width and of the height that a block element
 /// fills from the bottom left, or null for another character.
@@ -464,4 +567,52 @@ test "a control code of the text is a space, and a byte that is not UTF-8 is U+F
     try std.testing.expectEqual(@as(u16, 11), n);
     const want = [_]u21{ 'a', ' ', 'b', ' ', 'c', ' ', 'd', 0xfffd, 'e', 0xfffd, 0xfffd };
     for (want, 0..) |c, i| try std.testing.expectEqual(c, s.at(@intCast(i), 0).?.ch);
+}
+
+test "a grapheme cluster is one cell, and a wide one takes two columns (ztcl#2423)" {
+    const t = std.testing;
+    var s = try Screen.init(t.allocator, 8, 3);
+    defer s.deinit();
+    // A Han character, an emoji with a skin tone, and a combining accent.
+    try t.expectEqual(@as(u16, 6), s.put(0, 0, "日a👍🏽e\u{301}", .{}));
+    try t.expectEqual(@as(u21, '日'), s.at(0, 0).?.ch);
+    try t.expectEqual(@as(u2, 2), s.at(0, 0).?.width);
+    try t.expectEqual(@as(u2, 0), s.at(1, 0).?.width);
+    try t.expectEqual(@as(u21, 'a'), s.at(2, 0).?.ch);
+    try t.expectEqualStrings("\u{1F3FD}", s.at(3, 0).?.rest());
+    try t.expectEqual(@as(u21, 'e'), s.at(5, 0).?.ch);
+    try t.expectEqualStrings("\u{301}", s.at(5, 0).?.rest());
+    // A wide cluster that does not fit at the edge is a space.
+    try t.expectEqual(@as(u16, 8), s.put(0, 1, "abcdefg日", .{}));
+    try t.expectEqual(@as(u21, ' '), s.at(7, 1).?.ch);
+    // A write over one half of a wide cluster blanks the other half.
+    _ = s.put(1, 0, "x", .{});
+    try t.expectEqual(@as(u21, ' '), s.at(0, 0).?.ch);
+    try t.expectEqual(@as(u2, 1), s.at(0, 0).?.width);
+    _ = s.put(0, 2, "語b", .{});
+    s.fill(0, 2, 1, 1, '-', .{});
+    try t.expectEqual(@as(u2, 1), s.at(1, 2).?.width);
+    var out: std.Io.Writer.Allocating = .init(t.allocator);
+    defer out.deinit();
+    try s.plain(&out.writer, false);
+    try t.expectEqualStrings(" xa👍🏽e\u{301}\nabcdefg\n- b\n", out.written());
+}
+
+test "a flush writes a wide cluster once, and a picture gives it two columns" {
+    const t = std.testing;
+    var s = try Screen.init(t.allocator, 6, 2);
+    defer s.deinit();
+    _ = s.put(0, 0, "日本x", .{});
+    var out: std.Io.Writer.Allocating = .init(t.allocator);
+    defer out.deinit();
+    try s.flush(&out.writer, .mono, false);
+    try t.expect(std.mem.indexOf(u8, out.written(), "\x1b[1;1H\x1b[0m日本x") != null);
+    out.clearRetainingCapacity();
+    s.clear(.{});
+    _ = s.put(0, 0, "日語x", .{});
+    try s.flush(&out.writer, .mono, false);
+    try t.expectEqualStrings("\x1b[1;3H\x1b[0m語\x1b[0m", out.written());
+    out.clearRetainingCapacity();
+    try s.svg(&out.writer, Theme.dark);
+    try t.expect(std.mem.indexOf(u8, out.written(), "textLength=\"18\" lengthAdjust=\"spacingAndGlyphs\">日</text>") != null);
 }

@@ -151,3 +151,25 @@ test "tui: the errors of a path, an option, and the terminal subset" {
     try testing.expectEqualStrings("1 {bad event type or keysym \"<Nope\"} {TK EVENT}", try err(&it, "tui::bind .l <Nope {}"));
     try testing.expectEqualStrings("1 {unknown color name \"chartreuse9\"} {TK LOOKUP COLOR}", try err(&it, ".l configure -bg chartreuse9"));
 }
+
+test "tui: wide and combined clusters keep the columns of a frame (ztcl#2423)" {
+    var it: tcl.Interp = undefined;
+    try host(&it);
+    defer it.deinit();
+    try testing.expectEqualStrings("", try ev(&it,
+        \\tui::configure -size {12 5}
+        \\tui::frame .f -borderwidth 1
+        \\tui::pack .f -fill both -expand 1
+        \\tui::label .f.a -text "日本語" -anchor w
+        \\tui::label .f.b -text "e\u0301 👍🏽!" -anchor w
+        \\tui::pack .f.a .f.b -side top -fill x
+    ));
+    try testing.expectEqualStrings(
+        \\╭──────────╮
+        \\│日本語    │
+        \\│é 👍🏽!     │
+        \\│          │
+        \\╰──────────╯
+        \\
+    , try ev(&it, "tui::snapshot"));
+}
