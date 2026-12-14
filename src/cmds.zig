@@ -675,6 +675,26 @@ fn switchInt(it: *Interp, v: Value) Error!i64 {
     return it.failCode("TCL VALUE NUMBER", "expected integer but got \"{s}\"", .{s});
 }
 
+/// The text of the arm `n` of the list `text`, as a part of `text`.
+/// The parse cache gives the items of the first equal text, which has
+/// another address, so `info frame` finds the place of the arm in
+/// `text` by a scan.
+fn armWithin(word: Value, arm: []const u8, n: usize) []const u8 {
+    // A list value keeps the slices of its first parse.
+    if (word != .str) return arm;
+    const text = word.str;
+    const lo = @intFromPtr(text.ptr);
+    const at = @intFromPtr(arm.ptr);
+    if (at >= lo and at + arm.len <= lo + text.len) return arm;
+    var from: usize = 0;
+    var k: usize = 0;
+    while (value.nextElement(text, from, null) catch null) |e| : (k += 1) {
+        if (k == n) return if (e.escaped) arm else text[e.start..e.end];
+        from = e.next;
+    }
+    return arm;
+}
+
 fn cmdSwitch(it: *Interp, argv: []const Value, cmd: ?*Cmd) Error!Value {
     var i: usize = 1;
     const Match = enum { exact, glob, regexp, integer };
@@ -791,7 +811,7 @@ fn cmdSwitch(it: *Interp, argv: []const Value, cmd: ?*Cmd) Error!Value {
         const r = if (one_list) arm: {
             const s = try it.scriptOfValue(arms[k + 1], null);
             it.next_site = cmd;
-            it.next_within = try it.str(arms[k + 1]);
+            it.next_within = armWithin(argv[i], try it.str(arms[k + 1]), k + 1);
             break :arm it.evalBody(s, argv, &.{@intFromPtr(arms.ptr)});
         } else it.evalBody(try it.scriptOf(argv, i + k + 1, cmd), argv, &.{});
         return r catch |e| {
