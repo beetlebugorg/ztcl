@@ -117,11 +117,19 @@ fn run(it: *Interp, argv: []const Value, _: ?*interp.Cmd) interp.Error!Value {
         else => "fault",
     };
     const out = try it.alloc().dupe(u8, r.out);
-    return value.newList(it.alloc(), &.{
+    var items: std.ArrayList(Value) = .empty;
+    try items.appendSlice(it.alloc(), &.{
         .{ .str = "out" },    .{ .str = out },
         .{ .str = "status" }, .{ .str = status },
         .{ .str = "cycles" }, .{ .int = @intCast(r.cycles) },
     });
+    // The 4 lines of the display, with no spaces at the end.
+    if (r.lcd) |lines| {
+        var ls: [4]Value = undefined;
+        for (lines, 0..) |l, i| ls[i] = .{ .str = try it.alloc().dupe(u8, std.mem.trimEnd(u8, &l, " ")) };
+        try items.appendSlice(it.alloc(), &.{ .{ .str = "lcd" }, try value.newList(it.alloc(), &ls) });
+    }
+    return value.newList(it.alloc(), items.items);
 }
 
 fn boards(it: *Interp, argv: []const Value, _: ?*interp.Cmd) interp.Error!Value {

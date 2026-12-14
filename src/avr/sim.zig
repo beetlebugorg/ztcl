@@ -144,6 +144,8 @@ pub const Cpu = struct {
     /// When set, each write to an I/O register from 0x20 to 0x1ff, other
     /// than UDR0, SREG, and SP, goes on this list.
     trace: ?*std.ArrayList(Write) = null,
+    /// A display on the pins of one port, which sees each write to it.
+    lcd: ?*@import("st7920.zig").St7920 = null,
     /// The cycles of Timer0 before its next tick.
     t0_left: u32 = 0,
     /// Set by `sei` and `reti`: the next instruction runs before an
@@ -273,6 +275,8 @@ pub const Cpu = struct {
         if (self.trace) |t| if (a >= 0x20 and a < 0x200 and a != SREG and a != SPL and a != SPH) {
             try t.append(self.gpa, .{ .cycle = self.cycles, .addr = @intCast(a), .value = v });
         };
+        const old = self.data[a];
+        defer if (self.lcd) |l| if (a == l.port) l.edge(old, self.data[a]);
         switch (a) {
             // A 1 clears a flag of TIFR0.
             TIFR0 => self.data[a] &= ~v,

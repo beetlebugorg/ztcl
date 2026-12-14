@@ -18,7 +18,7 @@ const front = tcl.subset;
 pub const usage =
     \\usage: ztcl avr check FILE ?-board NAME?
     \\       ztcl avr build FILE ?-board NAME? ?-o OUT.hex? ?-list?
-    \\       ztcl avr run FILE ?-board NAME? ?-in TEXT? ?-adc CHANNEL=VALUE? ?-drive PIN=0|1? ?-max-cycles N? ?-pins?
+    \\       ztcl avr run FILE ?-board NAME? ?-in TEXT? ?-adc CHANNEL=VALUE? ?-drive PIN=0|1? ?-max-cycles N? ?-pins? ?-lcd?
     \\       ztcl avr boards
     \\
     \\FILE is a script of the AVR subset of Tcl, or a .hex file for run.
@@ -36,6 +36,7 @@ const Opts = struct {
     adc: [16]u16 = @splat(0),
     max_cycles: u64 = 1_000_000_000,
     pins: bool = false,
+    lcd: bool = false,
     drive: [16]avr.gen.Drive = undefined,
     ndrive: usize = 0,
 };
@@ -87,6 +88,8 @@ fn parseOpts(args: []const [:0]const u8, out: *Io.Writer) !?Opts {
             continue;
         } else if (std.mem.eql(u8, arg, "-pins")) {
             o.pins = true;
+        } else if (std.mem.eql(u8, arg, "-lcd")) {
+            o.lcd = true;
             continue;
         } else if (o.file == null and arg.len > 0 and arg[0] != '-') {
             o.file = arg;
@@ -188,6 +191,15 @@ pub fn run(io: Io, a: std.mem.Allocator, args: []const [:0]const u8, out: *Io.Wr
         });
         try out.writeAll(r.out);
         if (o.pins) try printPins(out, o.board, trace.items);
+        if (o.lcd) {
+            // The text of the display at the end of the run, in a frame.
+            if (r.lcd) |lines| {
+                try out.writeAll("\n+----------------+\n");
+                for (lines) |l| try out.print("|{s}|\n", .{&l});
+                try out.writeAll("+----------------+\n");
+                if (r.lcd_bad != 0) try out.print("the display did not know {d} frames\n", .{r.lcd_bad});
+            } else try out.print("\n{s} has no display\n", .{o.board.name});
+        }
         switch (r.stop) {
             .sleep => return if (r.code == 0) 0 else 1,
             .cycles => {
