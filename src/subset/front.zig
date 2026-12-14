@@ -151,6 +151,19 @@ pub const ObjectKind = struct {
 
 pub const Option = struct { key: []const u8, value: []const u8 };
 
+/// A form of a command that the profile writes in the subset itself: a
+/// proc of `Profile.library`, which the compiler checks and builds only
+/// when a script uses the form. `cmd sub ARG... ?flag?` calls `proc` with
+/// the args; with `flag`, the form takes the word `flag` last.
+pub const LibForm = struct {
+    cmd: []const u8,
+    sub: []const u8,
+    flag: ?[]const u8 = null,
+    proc: []const u8,
+    nargs: u8,
+    usage: []const u8,
+};
+
 pub const Object = struct {
     kind: u16,
     name: []const u8,
@@ -202,6 +215,9 @@ pub const Profile = struct {
     /// group.
     claim_cmd: ?[]const u8 = null,
     objects: []const ObjectKind = &.{},
+    /// The text of the procs of `forms`, in the subset.
+    library: []const u8 = "",
+    forms: []const LibForm = &.{},
     funcs: []const Func = &.{ .int, .double, .abs, .min, .max },
     hints: []const Hint = &.{},
     /// A double in `puts`.
@@ -268,6 +284,7 @@ pub const Front = struct {
     claims: std.ArrayList(Claim) = .empty,
     objects: std.ArrayList(Object) = .empty,
     object_ids: std.StringHashMapUnmanaged(u16) = .empty,
+    library_loaded: bool = false,
     /// The short names of `namespace import`, and their full names.
     imports: std.StringHashMapUnmanaged([]const u8) = .empty,
     builtin_lines: []u32 = &.{},
@@ -345,6 +362,9 @@ pub const Front = struct {
         try f.procs.append(f.a, .{ .name = "", .state = .checking });
         try f.proc_ids.put(f.a, "", 0);
         const script = try f.parse(text);
+        // The procs of the library of the profile first: a proc added
+        // during the checks would move the list of procs.
+        if (f.profile.library.len > 0) try f.loadLibrary();
         // The procs first, so a call can come before the proc in the text
         // of a proc body.
         for (script.cmds) |*cmd| {
@@ -354,7 +374,8 @@ pub const Front = struct {
         }
         var top: Scope = .{ .proc = 0 };
         f.scope = &top;
-        f.procs.items[0].body = try f.block(script, 1);
+        const main_body = try f.block(script, 1);
+        f.procs.items[0].body = main_body;
         f.procs.items[0].state = .done;
         var prog: Program = .{ .procs = f.procs.items, .globals = f.globals.items, .arrays = f.arrays.items, .claims = f.claims.items, .objects = f.objects.items, .builtin_lines = f.builtin_lines, .channel_lines = f.channel_lines };
         var why: bound.Failure = .{};
@@ -1209,6 +1230,26 @@ pub const Front = struct {
             }
             return f.fail("no such form of {s}. The forms are:{s}", .{ name, forms.items });
         }
+        // The forms of the library, by the command, the subcommand, and a
+        // flag at the end.
+        if (w.len >= 2) {
+            const sub = try f.litText(&w[1]) orelse "";
+            var known: ?LibForm = null;
+            for (f.profile.forms) |form| {
+                if (!eql(form.cmd, name) or !eql(form.sub, sub)) continue;
+                known = form;
+                const args = w[2..];
+                const fits = if (form.flag) |fl|
+                    args.len == form.nargs + 1 and eql(try f.litText(&args[args.len - 1]) orelse "", fl)
+                else
+                    args.len == form.nargs;
+                if (!fits) continue;
+                try f.loadLibrary();
+                const id = f.proc_ids.get(form.proc).?;
+                return f.procCall(id, form.proc, args[0..form.nargs], value);
+            }
+            if (known) |form| return f.fail("usage: {s}", .{form.usage});
+        }
         // The builtins of the profile, by the command and the subcommand.
         var has_cmd = false;
         for (f.profile.builtins, 0..) |b, id| {
@@ -1231,11 +1272,31 @@ pub const Front = struct {
         }
         const id = f.proc_ids.get(name) orelse return f.notAllowed(name);
         if (id == 0) return f.notAllowed(name);
+        return f.procCall(id, name, w[1..], value);
+    }
+
+    /// The procs of the library of the profile, once.
+    fn loadLibrary(f: *Front) Error!void {
+        if (f.library_loaded) return;
+        f.library_loaded = true;
+        const saved = .{ f.base, f.line };
+        defer f.base, f.line = saved;
+        f.base = 1;
+        const script = try f.parse(f.profile.library);
+        for (script.cmds) |*cmd| {
+            f.line = cmd.line;
+            const n = try f.litText(&cmd.words[0]) orelse continue;
+            if (eql(n, "proc")) try f.defineProc(cmd);
+        }
+    }
+
+    /// A call of proc `id` with the words `w` as its arguments.
+    fn procCall(f: *Front, id: u16, name: []const u8, w: []interp.Word, value: bool) Error!*Expr {
         const p = &f.procs.items[id];
-        if (w.len - 1 != p.nargs) return f.fail("proc \"{s}\" takes {d} arguments and gets {d}", .{ name, p.nargs, w.len - 1 });
-        var args = try f.a.alloc(*Expr, w.len - 1);
-        var types = try f.a.alloc(Type, w.len - 1);
-        for (w[1..], 0..) |*aw, i| {
+        if (w.len != p.nargs) return f.fail("proc \"{s}\" takes {d} arguments and gets {d}", .{ name, p.nargs, w.len });
+        var args = try f.a.alloc(*Expr, w.len);
+        var types = try f.a.alloc(Type, w.len);
+        for (w, 0..) |*aw, i| {
             args[i] = try f.wordValue(aw);
             types[i] = args[i].ty;
         }

@@ -190,6 +190,36 @@ test "the display of the CR-10 V3: puts lcd, goto, clear, and a stop" {
     try std.testing.expectEqualStrings("   x            ", &lines[2]);
 }
 
+fn pixelAt(g: *const [64][16]u8, x: usize, y: usize) bool {
+    return (g[y][x / 8] >> @intCast(7 - x % 8)) & 1 != 0;
+}
+
+test "the shapes of the display: rect, circle, arc, invert, clipped at the edge" {
+    const out, const r = try run(&board.cr10v3,
+        \\ztcl::board::lcd rect 2 2 10 5
+        \\ztcl::board::lcd circle 40 20 8 -fill
+        \\ztcl::board::lcd circle 125 60 10
+        \\ztcl::board::lcd arc 90 30 10 0 90
+        \\ztcl::board::lcd invert 0 0 4 4
+        \\ztcl::board::lcd show
+    );
+    defer std.testing.allocator.free(out);
+    try std.testing.expectEqualStrings("", out);
+    const g = &r.gdram.?;
+    // The corner of the rect, inverted, and the inside of the rect.
+    try std.testing.expect(!pixelAt(g, 2, 2));
+    try std.testing.expect(pixelAt(g, 1, 1));
+    try std.testing.expect(pixelAt(g, 11, 6));
+    try std.testing.expect(!pixelAt(g, 6, 4));
+    // The filled circle, the arc at 0 and 90 degrees, and not at 180.
+    try std.testing.expect(pixelAt(g, 40, 20));
+    try std.testing.expect(pixelAt(g, 100, 30));
+    try std.testing.expect(pixelAt(g, 90, 20));
+    try std.testing.expect(!pixelAt(g, 80, 30));
+    // The circle at the corner, clipped.
+    try std.testing.expect(pixelAt(g, 115, 60));
+}
+
 /// The net steps on the pins of the Y driver of the CR-10 V3 in a
 /// trace: each rise of STEP, by the level of DIR at the rise.
 fn netSteps(trace: []const sim.Write, invert: bool) i64 {
@@ -288,6 +318,8 @@ test "the errors of a stepper and an encoder" {
         .{ "set s 5\nztcl::board::stepper y -axis y -speed $s", "must be known before the run" },
         .{ "ztcl::board::encoder k -a 33", "needs -a PIN and -b PIN" },
         .{ "ztcl::board::encoder k -a 33 -b 31 -steps-per-detent 3", "2 or 4" },
+        .{ "ztcl::board::lcd rect 1 2 3", "usage: ztcl::board::lcd rect X Y W H ?-fill?" },
+        .{ "ztcl::board::lcd circle 1 2 3 -empty", "usage: ztcl::board::lcd circle X Y R ?-fill?" },
     };
     for (cases) |c| {
         var d: front.Diag = .{};
