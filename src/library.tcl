@@ -238,8 +238,11 @@ proc ::tclPkgSetup {dir pkg version files} {
 # interactive tclsh, outside of any script, runs the program of its name
 # when auto_execok finds one and auto_noexec is unset, and else a
 # command that the name is a unique abbreviation of (the unknown manual,
-# Tcl_Main-6.7).
-rename ::unknown ::tcl::UnknownBuiltin
+# Tcl_Main-6.7). The Safe Base runs this script again in a child that has
+# it, so the built-in unknown is renamed only the first time.
+if {![llength [info commands ::tcl::UnknownBuiltin]]} {
+    rename ::unknown ::tcl::UnknownBuiltin
+}
 proc ::unknown {cmd args} {
     if {[::auto_load $cmd [uplevel 1 {namespace current}]]} {
         # A code other than ok and error goes to the caller with one

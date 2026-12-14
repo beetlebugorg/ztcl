@@ -159,7 +159,6 @@ proc ::safe::interpInit {args} {
 }
 
 proc ::safe::interpConfigure {args} {
-    set names {-accessPath -statics -nested -deleteHook}
     if {[llength $args] == 1 || [llength $args] == 2} {
         if {[string match -* [lindex $args 0]]} {
             # The error of the parser for a missing child.
@@ -173,24 +172,26 @@ proc ::safe::interpConfigure {args} {
             -deleteHook $state(cleanupHook)]
         if {[info exists state(auto_path)]} {lappend all -autoPath $state(auto_path)}
         if {[llength $args] == 1} {return $all}
+        # A get of one option: the flag of the description of
+        # interpConfigure, as safe::interpConfigure of Tcl's safe.tcl
+        # finds it with OptHits, and its errors.
         set want [lindex $args 1]
-        set hits {}
-        set opts {-accessPath -statics -noStatics -nested -nestedLoadOk -deleteHook}
-        if {[info exists state(auto_path)]} {
-            lappend opts -autoPath
-            lappend names -autoPath
+        set items {}
+        foreach d $::tcl::OptDesc(::safe::interpIC) {
+            if {[dict get $d kind] eq "flag"} {lappend items $d}
         }
-        foreach n $opts {
-            if {[string equal -nocase $n $want]} {set hits [list $n]; break}
-            if {[string equal -nocase -length [string length $want] $n $want]} {lappend hits $n}
+        set d [::tcl::OptFindFlag $items $want]
+        if {$d eq ""} {
+            return -code error "bad flag \"$want\", must be one of\n[::tcl::OptTable $items 0]"
         }
-        if {[llength $hits] != 1} {
-            return -code error "bad option \"$want\": must be [join $names {, }]"
-        }
-        set n [lindex $hits 0]
+        set n [dict get $d name]
         switch -- $n {
-            -noStatics {set n -statics}
-            -nestedLoadOk {set n -nested}
+            -noStatics {
+                return -code error "ambigous query (get or set -noStatics ?) use -statics instead"
+            }
+            -nestedLoadOk {
+                return -code error "ambigous query (get or set -nestedLoadOk ?) use -nested instead"
+            }
         }
         return [list $n [dict get $all $n]]
     }
