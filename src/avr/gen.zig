@@ -394,6 +394,22 @@ pub const Gen = struct {
                 try g.e(.pop, .{ .a = 30 });
                 for (0..4) |j| try g.e(.std_z, .{ .a = @intCast(22 + j), .k = @intCast(j) });
             },
+            .append => |x| {
+                // The value, then its place at the length of the list.
+                try g.expr(x.e);
+                try g.pushA();
+                const at = g.global_addr[g.prog.arrays[x.array].len.?];
+                for (0..4) |j| try g.e(.lds, .{ .a = @intCast(22 + j), .k = at + @as(i32, @intCast(j)) });
+                try g.elemAddrA(x.array, true);
+                try g.popA();
+                for (0..4) |j| try g.e(.std_z, .{ .a = @intCast(22 + j), .k = @intCast(j) });
+                // The length grows by one. It is below 65536.
+                try g.e(.lds, .{ .a = 24, .k = at });
+                try g.e(.lds, .{ .a = 25, .k = at + 1 });
+                try g.e(.adiw, .{ .a = 24, .k = 1 });
+                try g.e(.sts, .{ .a = 24, .k = at });
+                try g.e(.sts, .{ .a = 25, .k = at + 1 });
+            },
             .@"if" => |x| {
                 const end = try g.label();
                 for (x.arms) |arm| {
@@ -455,16 +471,29 @@ pub const Gen = struct {
     /// Z = the address of element `index` of `array`, after the check
     /// of the index.
     fn elemAddr(g: *Gen, array: u16, index: *const Expr) Error!void {
-        const ar = g.prog.arrays[array];
         try g.expr(index);
-        // 0 <= index < size, unsigned.
+        try g.elemAddrA(array, false);
+    }
+
+    /// Z = the address of element A of the array. The index must be
+    /// below the size of an array, or below the length of a list; for
+    /// `append`, below the size of the list.
+    fn elemAddrA(g: *Gen, array: u16, append: bool) Error!void {
+        const ar = g.prog.arrays[array];
+        // 0 <= index < limit, unsigned.
         const ok = try g.label();
         const bad = try g.label();
         try g.e(.mov, .{ .a = 0, .b = 24 });
         try g.e(.@"or", .{ .a = 0, .b = 25 });
         g.a.branch(.brbc, @backingInt(enc.Flag.z), bad) catch |err| return g.encErr(err);
-        try g.ldi(26, ar.size);
-        try g.ldi(27, ar.size >> 8);
+        if (ar.len != null and !append) {
+            const at = g.global_addr[ar.len.?];
+            try g.e(.lds, .{ .a = 26, .k = at });
+            try g.e(.lds, .{ .a = 27, .k = at + 1 });
+        } else {
+            try g.ldi(26, ar.size);
+            try g.ldi(27, ar.size >> 8);
+        }
         try g.e(.cp, .{ .a = 22, .b = 26 });
         try g.e(.cpc, .{ .a = 23, .b = 27 });
         g.a.branch(.brbs, @backingInt(enc.Flag.c), ok) catch |err| return g.encErr(err);

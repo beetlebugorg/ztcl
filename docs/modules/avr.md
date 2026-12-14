@@ -24,7 +24,9 @@ ztcl parses the script with its own parser and `expr`. Each word that the board 
 - `set`, `incr`, `if`, `while`, `for`, `switch`, `break`, `continue`, `proc`, `return`, `global`, and `puts` (with `-nonewline`).
 - `switch` compares text, as in Tcl: a pattern is an int, such as `16`, and `default` comes last. Switch on `[format %c $code]` to match characters, such as `h`. `scan h %c` gives the code of a character.
 - `expr` with integer operators and the functions `int`, `abs`, `min`, and `max`.
-- `avr::array NAME SIZE` makes a fixed array. An index outside the array stops the program.
+- Lists of ints: `set l {}`, `set l {1 2 3}`, `set l [list $a $b]`, `lappend`, `lindex` (with `end` and `end-N`), `llength`, `lset`, and `foreach x $l` or `foreach x {1 2 3}`. A list is global: a proc reaches it with `global`.
+- The compiler computes the most elements that each list can hold, and gives the list that much SRAM. It counts a `for` with a constant start, limit, and step, such as `for {set i 0} {$i < 10} {incr i}` or `$i < $n` with `set n 10` at the top, and a `foreach`; `set l {}` empties the list. A `lappend` in a `while` loop, or in a loop with a limit that is not a constant, has no bound and is an error at that line. A `foreach` cannot change its own list: in Tcl it walks a copy.
+- `avr::array NAME SIZE` makes a fixed array. An index outside an array or a list stops the program.
 - A string is only a literal of `puts`.
 
 ## The board

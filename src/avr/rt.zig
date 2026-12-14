@@ -630,6 +630,8 @@ pub const Rt = struct {
                 // out at the bottom.
                 for ([_]u8{ 10, 11, 12, 13 }) |x| try rt.e(.eor, .{ .a = x, .b = x });
                 try rt.ldi(16, 32);
+                // C goes into the top at the first shift: clear it.
+                try rt.e(.bclr, .{ .b = 0 });
                 const loop = try a.newLabel();
                 const noadd = try a.newLabel();
                 a.bind(loop);

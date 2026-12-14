@@ -56,11 +56,16 @@ foreach file [lsort [glob -directory $dir *.tcl]] {
 
 # Each error names the line and the fix.
 foreach {script line text} {
-    "set l 0\nlappend l 1" 2 "Use a fixed array"
+    "set l 0\nlappend l 1" 2 "holds a number, not a list"
+    "set l {}\nwhile 1 {\n  lappend l 1\n}" 2 "has no bound"
+    "set l {}\nproc f {} {lappend l 1}\nf" 2 "global l"
+    "set l {1 2}\nforeach x \$l {\n  lappend l \$x\n}" 2 "walks a copy"
+    "set l {}\nputs \$l" 2 "is a list: use"
+    "proc f {n} {\n  global l\n  for {set i 0} {\$i < \$n} {incr i} {lappend l \$i}\n}\nset l {}\nf 3" 3 "constant limit"
     "set x 1\nset x 2.5" 2 "no doubles"
     "puts \[string length abc\]" 1 "text exists only in puts"
     "proc f {a} {return \$a}\nf 1\nf \[expr {1 < 2}\]\nputs \$y" 4 "read before it is set"
-    "foreach i {1 2} {}" 1 "use for"
+    "dict create" 1 "Use fixed arrays"
     "avr::pin blink 13" 1 "avr::pin mode PIN in|out|pullup"
     "avr::pin mode 13 sideways" 1 "in, out, pullup"
     "set g 1\nproc f {} {return \$g}\nputs \[f\]" 2 "global g"
