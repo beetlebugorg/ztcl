@@ -12,7 +12,7 @@ ztcl comes in several forms: a program, SDKs for other languages, runtimes, and 
 | Run Tcl in a browser or in Node.js | the web build | `npm install @beetlebug/ztcl` ([WebAssembly](webassembly.md)) |
 | Embed ztcl in a Zig program | the Zig package | `zig fetch --save git+https://github.com/beetlebugorg/ztcl` ([Embed in Zig](embedding.md)) |
 | Embed ztcl in a C, Go, or Rust program | the embed SDK and a binding | `ztcl sdk install`, then `eval "$(ztcl sdk env)"` ([The embed SDK](#the-embed-sdk)) |
-| Run a C program or a Tcl extension written for Tcl 8.6 | the libztcl SDK | the release archive `libztcl-VERSION-TARGET.tar.gz` ([libztcl](libztcl.md)) |
+| Run a C program or a Tcl extension written for Tcl 9.1 or Tcl 8.6 | the libztcl SDK | the release archive `libztcl-VERSION-TARGET.tar.gz` for Tcl 9.1, or `libztcl8.6-VERSION-TARGET.tar.gz` for Tcl 8.6 ([libztcl](libztcl.md)) |
 | Use speech to text from C, Go, or Rust | the speech SDK | `ztcl sdk install speech`, then `eval "$(ztcl sdk env speech)"` ([The speech SDK](#the-speech-sdk)) |
 | Write a window app | ztk, not ztcl | [ztk: programs, SDKs, and runtimes](https://beetlebug.org/ztk/sdks/) |
 
@@ -83,9 +83,9 @@ The embed SDK is the C API of `include/ztcl.h` in the static library `libztcl-em
 
 ## The libztcl SDK
 
-libztcl is ztcl in the form of the library of Tcl 8.6: `libtcl8.6`, its stub library, the headers of Tcl 8.6.16, `tclConfig.sh`, and `tcl.pc`. A program or an extension written for the C API of Tcl links it with no change. Use it for an old C program. For a new program, use the embed SDK.
+libztcl is ztcl in the form of the library of Tcl: the library, its stub library, the headers, `tclConfig.sh`, and `tcl.pc`. A program or an extension written for the C API of Tcl links it with no change. Use it for an old C program. For a new program, use the embed SDK.
 
-The release has `libztcl-VERSION-TARGET.tar.gz` for Linux (x86-64, glibc) and macOS (arm64 and x86-64). [libztcl](libztcl.md) has the files of the SDK and the steps.
+The release has `libztcl-VERSION-TARGET.tar.gz`, the library of Tcl 9.1, and `libztcl8.6-VERSION-TARGET.tar.gz`, the library of Tcl 8.6 with the headers of Tcl 8.6.16, for Linux (x86-64, glibc) and macOS (arm64 and x86-64). [libztcl](libztcl.md) has the files of the SDK and the steps.
 
 ## The speech SDK
 

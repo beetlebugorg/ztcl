@@ -43,7 +43,8 @@ check module-tables docs {
 
 # docs/sdks.md names each file of a release: the list at the top of
 # .github/workflows/release.yml, with each {A,B} part as each choice.
-# A file of the libztcl SDK is on the page as libztcl-VERSION-TARGET.
+# A file of the libztcl SDK is on the page as libztcl-VERSION-TARGET,
+# or libztcl8.6-VERSION-TARGET for Tcl 8.6.
 check sdks-doc docs {
     set f [open .github/workflows/release.yml]
     set yml [read $f]
@@ -73,6 +74,7 @@ check sdks-doc docs {
     set missing {}
     foreach n $names {
         if {[string match libztcl-* $n]} { set n libztcl-VERSION-TARGET.tar.gz }
+        if {[string match libztcl8.6-* $n]} { set n libztcl8.6-VERSION-TARGET.tar.gz }
         if {[string match ztcl-runtime-* $n]} { set n ztcl-runtime-VERSION-TARGET.gz }
         if {[string first $n $page] < 0} { lappend missing $n }
     }
