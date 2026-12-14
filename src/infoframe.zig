@@ -272,6 +272,9 @@ const Entry = struct {
     /// when the command of the level is in it: the copy that `subst`
     /// parsed is not in the root script.
     via: []const u8 = "",
+    /// The lines of `via` in the text of the scripts of the skipped
+    /// levels between the level and the root script of `via`.
+    via_lines: i64 = 0,
 };
 
 /// The levels from the newest, through the resumers of the coroutines,
@@ -316,17 +319,70 @@ fn classify(es: []Entry, c: ?*const Cmd) void {
     }
     var pending = c;
     var via: []const u8 = "";
+    var via_lines: i64 = 0;
     for (es) |*e| {
         if (e.resumed_by) |s| pending = s;
         if (e.mode == .skip) {
-            if (pending == c and e.lv.kind == .script and e.lv.script.?.origin == .plain) via = e.lv.within;
+            if (e.lv.kind == .script and e.lv.script.?.origin == .plain) skipVia(e.lv, pending, c, &via, &via_lines);
             continue;
         }
         e.cmd = pending;
         e.via = via;
+        e.via_lines = via_lines;
         via = "";
+        via_lines = 0;
         pending = siteOf(e.lv);
     }
+}
+
+/// A skipped level `lv` is a script that a command runs from a part of
+/// a literal word, `within`. Tcl compiles the part into the code of the
+/// level below, so the command `x` of the level has its line in the
+/// text of that level: the line of `within` there, and the line of `x`
+/// in the part. A part inside a part adds the lines of the inner part
+/// in the text of the outer one (`switch` in `catch`). `via` is the part
+/// that is in the text of the root script, and `lines` the lines
+/// between. Tcl: `TclCompileSwitchCmd` and `TclCompileCatchCmd` compile
+/// the bodies with the line of their words (`tclCompCmds.c`).
+fn skipVia(lv: *const Level, x: ?*const Cmd, c: ?*const Cmd, via: *[]const u8, lines: *i64) void {
+    if (lv.within.len == 0) return;
+    if (lv.site) |o| if (std.mem.eql(u8, cmdName(o) orelse "", "switch") and !switchCompiled(o)) return;
+    const text = lv.script.?.text;
+    const lo = @intFromPtr(text.ptr);
+    if (via.len == 0) {
+        const xc = x orelse return;
+        const at = @intFromPtr(xc.text.ptr);
+        if (xc == c or (at >= lo and at <= lo + text.len)) via.* = lv.within;
+        return;
+    }
+    const at = @intFromPtr(via.ptr);
+    if (at < lo or at + via.len > lo + text.len) return;
+    lines.* += @intCast(std.mem.count(u8, text[0 .. at - lo], "\n"));
+    via.* = lv.within;
+}
+
+/// True when Tcl compiles the arms of the `switch` command `o`: it has
+/// no option, or it has `-exact`, `-glob`, `-regexp`, or `-nocase` with
+/// a mode other than `-exact`, and then `--`. Each other `switch` runs
+/// an arm as a script of its own, with the lines of the arm
+/// (`TclCompileSwitchCmd` in `tclCompCmds.c`).
+fn switchCompiled(o: *const Cmd) bool {
+    var seen = false;
+    var nocase = false;
+    var exact = true;
+    var i: usize = 1;
+    while (i + 2 < o.words.len) : (i += 1) {
+        const w = litStr(&o.words[i]) orelse return false;
+        if (w.len == 0 or w[0] != '-') break;
+        if (std.mem.eql(u8, w, "--")) return !(nocase and exact);
+        seen = true;
+        if (std.mem.eql(u8, w, "-nocase")) {
+            nocase = true;
+        } else if (std.mem.eql(u8, w, "-glob") or std.mem.eql(u8, w, "-regexp")) {
+            exact = false;
+        } else if (!std.mem.eql(u8, w, "-exact")) return false;
+    }
+    return !seen;
 }
 
 fn modeOf(lv: *Level, top: ?*const Entry) Mode {
@@ -371,11 +427,11 @@ fn lineOf(s: *const Script, x: *const Cmd) ?i64 {
 /// The line of the command `x` of a script that `subst` parsed from a
 /// copy of `via`, a part of the text of `s`: the line of `via` in `s`,
 /// and the line of `x` in the copy.
-fn viaLine(s: *const Script, via: []const u8, x: *const Cmd) i64 {
+fn viaLine(s: *const Script, via: []const u8, extra: i64, x: *const Cmd) i64 {
     const lo = @intFromPtr(s.text.ptr);
     const at = @intFromPtr(via.ptr);
     if (via.len == 0 or at < lo or at + via.len > lo + s.text.len) return x.line;
-    return @as(i64, @intCast(std.mem.count(u8, s.text[0 .. at - lo], "\n"))) + x.line;
+    return @as(i64, @intCast(std.mem.count(u8, s.text[0 .. at - lo], "\n"))) + extra + x.line;
 }
 
 /// The line of the command `x` in the tree of the script `s`, or null.
@@ -601,7 +657,7 @@ fn describe(it: *Interp, es: []Entry, i: usize) Error!Value {
     if (lv.kind == .words) {
         try out.appendSlice(a, &.{ .{ .str = "type" }, .{ .str = "eval" }, .{ .str = "line" }, .{ .int = 1 }, .{ .str = "cmd" }, try value.newList(a, lv.words) });
     } else if (cmd) |x| {
-        const at = if (rootOf(lv)) |root| lineOf(root, x) orelse viaLine(root, es[i].via, x) else x.line;
+        const at = if (rootOf(lv)) |root| lineOf(root, x) orelse viaLine(root, es[i].via, es[i].via_lines, x) else x.line;
         line = l.base - 1 + at;
         // The script of a braced word with a backslash-newline: its value
         // has one line less for each of them before the command.

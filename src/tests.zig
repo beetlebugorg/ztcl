@@ -4628,6 +4628,13 @@ test "info frame: levels, places, and coroutines" {
         .{ "info frame", "1" },
         .{ "proc f {} {info frame}; f", "2" },
         .{ "proc f {} {\n  set a(3) ok\n  subst {$a([dict get [info frame 0] line])}\n}; f", "ok" },
+        // A proc whose body is a variable: the line of a command in the arm
+        // of a switch, in a braced expression, and in a catch (#2413,
+        // #2414, #2415).
+        .{ "proc at {} {dict get [info frame -1] line}; proc f {} {set b {\nset w b\nswitch $w { b {\n set v [at] } }\nset v}; proc g {} $b; g}; f", "4" },
+        .{ "proc at {} {dict get [info frame -1] line}; proc f {} {set b {\nset v [expr {\n  [at]}]\nset v}; proc g {} $b; g}; f", "3" },
+        .{ "proc at {} {dict get [info frame -1] line}; proc f {} {set b {\ncatch { switch x { x {\n set v [at] } } }\nset v}; proc g {} $b; g}; f", "3" },
+        .{ "proc at {} {dict get [info frame -1] line}; proc f {} {set b {\nset w b\nforeach i 1 { catch { switch $w { b {\n set v [at] } } } }\nset v}; proc g {} $b; g}; f", "4" },
         .{ "eval {info frame}", "2" },
         .{ "proc f {} {if 1 {info frame}}; f", "2" },
         .{ "proc f {} {set b {info frame 0}; proc g {} $b; g}; f", "type proc line 1 cmd {info frame 0} proc ::g level 0" },

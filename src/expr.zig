@@ -393,6 +393,11 @@ const ExprParser = struct {
                 return e.node(.{ .variable = v });
             },
             '[' => {
+                // Each command of the expression has the line of its first
+                // token, as in Tcl (`TclCompileExprCmd`, `CompileExprTree`
+                // in `tclCompExpr.c`).
+                const lead = std.mem.indexOfNone(u8, s, " \t\r\n") orelse 0;
+                e.p.line = 1 + @as(u32, @intCast(std.mem.count(u8, s[0..lead], "\n")));
                 e.p.pos += 1;
                 const sc = e.p.parseScript(true) catch |err| return e.pfail(err);
                 sc.origin = .expr;
