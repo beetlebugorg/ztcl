@@ -86,6 +86,78 @@ test "speech: the time of each stage of a pass" {
     std.debug.print("stages ({s}, {d} threads): audio {d:.2} s, features {d:.0} ms, encoder {d:.0} ms, decoder {d:.0} ms, RTF {d:.3} (RTFx {d:.1})\n", .{ if (int8) "int8" else "file", threads, secs, ms(best.features), ms(best.encoder), ms(best.decoder), total / secs, secs / total });
 }
 
+test "speech: the partial text of the CTC head follows the sample" {
+    const gpa = std.heap.smp_allocator;
+    const io = std.testing.io;
+    const dir_path = std.testing.environ.getAlloc(gpa, "ZTCL_SPEECH_MODEL") catch return error.SkipZigTest;
+    const dir = try std.Io.Dir.cwd().openDir(io, dir_path, .{});
+    const config = try dir.readFileAlloc(io, "config.json", gpa, .limited(1 << 20));
+    const tokenizer = try dir.readFileAlloc(io, "tokenizer.json", gpa, .limited(64 << 20));
+    const weights = try dir.readFileAlloc(io, "model.safetensors", gpa, .limited(16 << 30));
+    const wav = try dir.readFileAlloc(io, "sample.wav", gpa, .limited(256 << 20));
+    const m = try speech.Model.load(gpa, config, tokenizer, weights);
+    defer m.deinit();
+    const al = dir.readFileAlloc(io, "alignment_tokenizer/tokenizer.json", gpa, .limited(64 << 20)) catch return error.SkipZigTest;
+    try m.setAligner(al);
+    if (!m.canPartial()) return error.SkipZigTest;
+    const mono = try speech.monoOfWav(gpa, wav);
+    for ([_]usize{ 5, 12, 29 }) |secs| {
+        const x = mono[0..@min(mono.len, secs * speech.rate)];
+        var text: std.ArrayList(u8) = .empty;
+        defer text.deinit(gpa);
+        const t0 = thread.nowNs();
+        try m.partialText(gpa, x, .{ .threads = 8 }, &text);
+        const ms = @as(f64, @floatFromInt(thread.nowNs() - t0)) / 1e6;
+        var t: speech.Times = .{};
+        const segs = try m.transcribe(gpa, x, .{ .language = "en", .threads = 8, .times = &t });
+        defer speech.freeSegments(gpa, segs);
+        std.debug.print("{d} s: partial pass {d:.0} ms, full pass {d:.0} ms\n  partial: {s}\n  full: {s}\n", .{ secs, ms, @as(f64, @floatFromInt(t.features + t.encoder + t.decoder)) / 1e6, text.items, segs[0].text });
+        // The text is rough. The first word of the sample is in it.
+        try std.testing.expect(std.mem.indexOf(u8, text.items, "their") != null);
+    }
+}
+
+test "speech: the final text of a stream does not depend on the CTC head" {
+    const gpa = std.heap.smp_allocator;
+    const io = std.testing.io;
+    const dir_path = std.testing.environ.getAlloc(gpa, "ZTCL_SPEECH_MODEL") catch return error.SkipZigTest;
+    const dir = try std.Io.Dir.cwd().openDir(io, dir_path, .{});
+    const config = try dir.readFileAlloc(io, "config.json", gpa, .limited(1 << 20));
+    const tokenizer = try dir.readFileAlloc(io, "tokenizer.json", gpa, .limited(64 << 20));
+    const weights = try dir.readFileAlloc(io, "model.safetensors", gpa, .limited(16 << 30));
+    const wav = try dir.readFileAlloc(io, "sample.wav", gpa, .limited(256 << 20));
+    const m = try speech.Model.load(gpa, config, tokenizer, weights);
+    defer m.deinit();
+    const al = dir.readFileAlloc(io, "alignment_tokenizer/tokenizer.json", gpa, .limited(64 << 20)) catch return error.SkipZigTest;
+    try m.setAligner(al);
+    if (!m.canPartial()) return error.SkipZigTest;
+    const mono = try speech.monoOfWav(gpa, wav);
+    const x = try gpa.alloc(f32, mono.len + speech.rate);
+    @memcpy(x[0..mono.len], mono);
+    @memset(x[mono.len..], 0);
+    var texts: [2]std.ArrayList(u8) = .{ .empty, .empty };
+    var partials: [2]usize = .{ 0, 0 };
+    for (0..2) |mode| {
+        const s = try stream.Stream.open(gpa, m, .{ .ctc = mode == 0, .opts = .{ .language = "en", .threads = 8 } });
+        defer s.close();
+        var list: std.ArrayList(stream.Result) = .empty;
+        var i: usize = 0;
+        const block = speech.rate / 50;
+        while (i < x.len) : (i += block) try s.feed(x[i..@min(x.len, i + block)]);
+        try s.flush();
+        try s.take(&list);
+        for (list.items) |r| {
+            if (r.kind == .final) {
+                if (texts[mode].items.len > 0) try texts[mode].append(gpa, ' ');
+                try texts[mode].appendSlice(gpa, r.text);
+            } else partials[mode] += 1;
+        }
+    }
+    std.debug.print("final with CTC: {s}\nfinal without: {s}\npartials {d} and {d}\n", .{ texts[0].items, texts[1].items, partials[0], partials[1] });
+    try std.testing.expect(texts[0].items.len > 0);
+    try std.testing.expectEqualStrings(texts[1].items, texts[0].items);
+}
+
 test "speech: a stream of 20 ms blocks gives the text of the sample" {
     const gpa = std.heap.smp_allocator;
     const io = std.testing.io;

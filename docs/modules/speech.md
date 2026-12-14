@@ -137,6 +137,7 @@ $s close
 - `-rate HZ` is the rate of the samples of `feed` (16000 by default). A resampler in the stream takes them to 16 kHz.
 - `-language`, `-mode`, and `-threads` are the same as for `transcribe`.
 - `-step MS` (600 by default) is the new audio between two passes. `-silence MS` (300 by default) is the silence that ends an utterance.
+- `-ctc BOOLEAN` (0 by default) gives the partial texts from the CTC head of a Cohere Transcribe 2 model that has an alignment tokenizer: a partial pass runs the first 9 blocks of the encoder and the head, with no decoder, so it takes about half the time of a full pass. The head is a head for word times, so its text is rough: it has the words of the speech with many wrong pieces between them, and it has no case and no punctuation. Use it only for a live display of activity. A final text is always the full pass at the end of the utterance, so it does not depend on `-ctc`. With `-ctc 0`, and for Whisper, a partial pass is a full pass, and the words that two passes agree on go out early as final text.
 - `-partial SCRIPT` and `-final SCRIPT` run with a dict appended: `text`, and `start` and `end` in seconds of the stream. A partial text can still change. A final text does not change.
 - `STREAM feed DATA` adds samples: a tensor of f32 or f64 of rank 1, or a list of numbers.
 - `STREAM flush` ends the utterance at the end of the samples, waits for its text, and runs the scripts at once. It needs no event loop.
@@ -151,7 +152,7 @@ How the stream works:
 4. An endpoint comes after the silence of `-silence`, or when an utterance is 25 seconds long. The text of the endpoint is a decode of the utterance up to 200 ms after its last frame with voice. Its words after the final words go out as final text. The `end` of that text is the end of the last frame with voice.
 5. The pass of the endpoint starts early: after 200 ms of silence, the worker decodes the same audio as the endpoint. When the silence reaches `-silence` with no new voice, the endpoint uses that text. No partial pass starts after the voice stops.
 
-The event loop wakes at most once each 20 ms while a stream is open. The latency from the end of the speech to its final text is the larger of `-silence` and 200 ms plus one pass over the utterance. `tests/speech/stream.tcl` measures it with the sample of a model folder, fed at the speed of the audio. A pass of Whisper always reads 30 seconds of audio, so a Cohere Transcribe 2 model is the better choice for live text.
+The event loop wakes at most once each 20 ms while a stream is open. The latency from the end of the speech to its final text is the larger of `-silence` and 200 ms plus one pass over the utterance. `tests/speech/stream.tcl` measures it with the sample of a model folder, fed at the speed of the audio. A pass of Whisper always reads 30 seconds of audio, so a Cohere Transcribe 2 model is the better choice for live text. [Speed of ztcl::speech](../dev/speech-speed.md) has the numbers.
 
 ## The API in each language
 

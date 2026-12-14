@@ -40,6 +40,28 @@ pub const families = [_][]const u8{ "cohere_asr_v2", "whisper" };
 
 pub const rate = 16000;
 
+/// The lead in log-probability of a class of the CTC head that is not a
+/// label (`partialText`).
+const dead_gap = 100;
+
+/// The class of one frame of log-probabilities of the CTC head that
+/// leads. One class of the head of Cohere Transcribe 2 nano has a logit
+/// far above all others at each frame (about 550 in the log-probability).
+/// It is not a label, so a frame skips a class that leads the next one by
+/// more than `dead_gap`.
+fn bestLabel(row: []const f32) u32 {
+    var best: u32 = 0;
+    var next: u32 = 1;
+    if (row[1] > row[0]) std.mem.swap(u32, &best, &next);
+    for (row[2..], 2..) |v, i| {
+        if (v > row[best]) {
+            next = best;
+            best = @intCast(i);
+        } else if (v > row[next]) next = @intCast(i);
+    }
+    return if (row[best] - row[next] > dead_gap) next else best;
+}
+
 /// The time of each stage of the passes of a `transcribe`, in
 /// nanoseconds. The caller of `Options.times` reads it.
 pub const Times = struct {
@@ -317,7 +339,7 @@ pub const Model = struct {
         try charge(o, net.encoderWork(frames));
         var S: usize = 0;
         if (ctc != null and net.ctc != null) try charge(o, (frames >> @intCast(net.cfg.enc.sub_layers)) * net.cfg.ctc_vocab * net.cfg.enc.hidden);
-        const mem = try cohere.encode(net, gpa, ctx, f, frames, &S, ctc);
+        const mem = try cohere.encode(net, gpa, ctx, f, frames, &S, ctc, false);
         defer gpa.free(mem);
         if (o.times) |t| t.encoder += lap(&clock);
         defer if (o.times) |t| {
@@ -342,6 +364,52 @@ pub const Model = struct {
             try charge(o, net.stepWork(S, dec.pos));
             next = dec.step(t, true);
         }
+    }
+
+    /// True when `partialText` works: a Cohere model with a CTC head
+    /// and an alignment tokenizer.
+    pub fn canPartial(m: *const Model) bool {
+        return switch (m.net) {
+            .cohere_asr_v2 => |*c| c.net.ctc != null and m.aligner != null,
+            .whisper => false,
+        };
+    }
+
+    /// A rough text of at most one chunk of samples, from the CTC head
+    /// at block 8 of the encoder: no later block and no decoder. The
+    /// text has no case and no punctuation. It is for partial results;
+    /// `transcribe` gives the text of record.
+    pub fn partialText(m: *const Model, gpa: std.mem.Allocator, x: []const f32, o: Options, out: *std.ArrayList(u8)) !void {
+        if (!m.canPartial()) return error.UnknownFamily;
+        if (x.len > m.chunkSize()) return error.TooLong;
+        const c = &m.net.cohere_asr_v2;
+        const net = &c.net;
+        if (x.len < 2 * c.mel.cfg.hop) return;
+        const ctx: k.Ctx = .{ .threads = o.threads };
+        const frames = c.mel.frames(x.len);
+        try charge(o, frames * 300 * 128);
+        const f = try c.mel.compute(gpa, x);
+        defer gpa.free(f);
+        try charge(o, net.encoderWork(frames) / net.cfg.enc.layers * (net.cfg.ctc_layer.? + 1) + (frames >> @intCast(net.cfg.enc.sub_layers)) * net.cfg.ctc_vocab * net.cfg.enc.hidden);
+        var S: usize = 0;
+        var lp: ?[]f32 = null;
+        defer if (lp) |b| gpa.free(b);
+        const mem = try cohere.encode(net, gpa, ctx, f, frames, &S, &lp, true);
+        gpa.free(mem);
+        const p = lp orelse return error.OutOfMemory;
+        const V = net.cfg.ctc_vocab;
+        const al = &m.aligner.?;
+        const blank = al.id("\u{2581}") orelse return error.BadTokenizer;
+        var ids: std.ArrayList(u32) = .empty;
+        defer ids.deinit(gpa);
+        var prev: u32 = blank;
+        for (0..S) |t| {
+            const row = p[t * V ..][0..V];
+            const best = bestLabel(row);
+            if (best != prev and best != blank) try ids.append(gpa, best);
+            prev = best;
+        }
+        try al.decode(gpa, ids.items, out);
     }
 
     fn coherePrompt(m: *const Model, buf: []u32, o: Options) Error![]u32 {
@@ -565,6 +633,15 @@ fn whisperLanguages(t: *const tok.Tokenizer) Error![]const []const u8 {
 }
 
 const cohere_languages = [_][]const u8{ "ar", "de", "el", "en", "es", "fr", "it", "ja", "ko", "nl", "pl", "pt", "vi", "zh" };
+
+test "speech: a frame of the CTC head skips a class that leads by far" {
+    try std.testing.expectEqual(@as(u32, 2), bestLabel(&.{ -9, -3, -1, -7 }));
+    try std.testing.expectEqual(@as(u32, 0), bestLabel(&.{ -1, -3, -2 }));
+    try std.testing.expectEqual(@as(u32, 1), bestLabel(&.{ -2, -1 }));
+    // Class 3 leads by 550: the next class wins.
+    try std.testing.expectEqual(@as(u32, 1), bestLabel(&.{ -650, -550, -560, 0 }));
+    try std.testing.expectEqual(@as(u32, 3), bestLabel(&.{ -2, -550, -560, -1 }));
+}
 
 test "speech: chunks cover the samples with no gap" {
     const gpa = std.testing.allocator;

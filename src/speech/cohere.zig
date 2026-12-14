@@ -446,8 +446,10 @@ fn swiglu(ctx: k.Ctx, f: FF, out: []f32, x: []const f32, T: usize, g: []f32, u: 
 /// The encoder: `frames` x mels features to S x decoder-width memory
 /// (after the bridge). Gives S in `s_out`.
 /// With `ctc`, also gives the log-probabilities of the CTC head
-/// (S x ctc_vocab) in `ctc.*`.
-pub fn encode(m: *const Model, gpa: std.mem.Allocator, ctx: k.Ctx, feats: []const f32, frames: usize, s_out: *usize, ctc: ?*?[]f32) ![]f32 {
+/// (S x ctc_vocab) in `ctc.*`. With `stop`, the encoder ends after the
+/// block of the CTC head (blocks 0 to `ctc_layer`) and gives no memory:
+/// the text of a partial pass needs no more.
+pub fn encode(m: *const Model, gpa: std.mem.Allocator, ctx: k.Ctx, feats: []const f32, frames: usize, s_out: *usize, ctc: ?*?[]f32, stop: bool) ![]f32 {
     const e = m.cfg.enc;
     const C = e.channels;
     // Subsampling, channel-last.
@@ -574,7 +576,9 @@ pub fn encode(m: *const Model, gpa: std.mem.Allocator, ctx: k.Ctx, feats: []cons
         k.rmsnorm(n, x, H, L.norm_ff[1], e.eps);
         swiglu(ctx, L.ff[1], y, n, S, g, u);
         for (x, y) |*a, b| a.* += e.ff_scale * b;
+        if (stop and li == m.cfg.ctc_layer.?) break;
     }
+    if (stop) return gpa.alloc(f32, 0);
     k.rmsnorm(n, x, H, m.enc_norm, e.eps);
     const mem = try gpa.alloc(f32, S * m.cfg.dec.hidden);
     k.linear(ctx, mem, n, S, m.bridge, null);
