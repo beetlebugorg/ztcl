@@ -385,6 +385,12 @@ fn cmdBgerror(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
     if (c.code == 1) {
         // A hidden `bgerror` of a safe interpreter is the next choice.
         if (it.hidden.get("bgerror")) |hidden| {
+            // A failed `bgerror` changed errorInfo and errorCode: the
+            // hidden one sees those of the background error (event-7.7).
+            if (tried) {
+                try it.setVar("errorInfo", info);
+                try it.setVar("errorCode", ecode);
+            }
             tried = true;
             if (it.call(hidden, words, null)) |_| {
                 c = .{};
