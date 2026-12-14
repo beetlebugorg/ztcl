@@ -108,6 +108,22 @@ proc ::avr::array {name size {type int}} {
     return
 }
 
+# Frees the reserved pins of GROUP on the board, such as stepper.
+proc ::avr::claim {group} {
+    upvar #0 ::ztcl::avr::fake::info info
+    set reserved [dict get $info reserved]
+    set found 0
+    dict for {pin g} [dict get $info groups] {
+        if {$g eq $group} {
+            dict unset reserved $pin
+            set found 1
+        }
+    }
+    if {!$found} {error "[dict get $info name] has no pins of the group \"$group\" to claim"}
+    dict set info reserved $reserved
+    return
+}
+
 proc ::avr::pin {sub pin args} {
     upvar #0 ::ztcl::avr::fake::mode mode ::ztcl::avr::fake::level level ::ztcl::avr::fake::drive drive
     switch -- $sub {
@@ -152,6 +168,22 @@ proc ::avr::millis {} {
 proc ::avr::delay {ms} {
     if {$ms > 0} {incr ::ztcl::avr::fake::now $ms}
     return
+}
+
+# `after MS` waits on the clock of the fake board, as on the chip. Each
+# other form of after goes to the after of the interpreter, when it has
+# one.
+if {[info commands ::ztcl::avr::fake::after] eq ""} {
+    if {[info commands ::after] ne ""} {rename ::after ::ztcl::avr::fake::after}
+    proc ::after {args} {
+        if {[llength $args] == 1 && [string is integer -strict [lindex $args 0]]} {
+            return [::avr::delay [lindex $args 0]]
+        }
+        if {[info commands ::ztcl::avr::fake::after] eq ""} {
+            error "after of the fake board takes only MS: the other forms need the capability event"
+        }
+        return [::ztcl::avr::fake::after {*}$args]
+    }
 }
 
 proc ::avr::uart {sub args} {

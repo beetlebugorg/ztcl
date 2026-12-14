@@ -31,7 +31,8 @@ const std = @import("std");
 const interp = @import("../interp.zig");
 const expr = @import("../expr.zig");
 const Interp = interp.Interp;
-const Value = @import("../value.zig").Value;
+const value_mod = @import("../value.zig");
+const Value = value_mod.Value;
 
 pub const Type = enum {
     int,
@@ -110,11 +111,14 @@ pub const Proc = struct {
 pub const Global = struct { name: []const u8, ty: Type };
 pub const Array = struct { name: []const u8, ty: Type, size: u32 };
 
+pub const Claim = struct { name: []const u8, line: u32 };
+
 pub const Program = struct {
     /// Proc 0 is the top level.
     procs: []Proc,
     globals: []Global,
     arrays: []Array,
+    claims: []Claim = &.{},
 };
 
 /// The kind of an argument of a builtin.
@@ -143,6 +147,10 @@ pub const Profile = struct {
     doubles: bool = true,
     /// The command that makes an array, or null for no arrays.
     array_cmd: ?[]const u8 = null,
+    /// The command that claims a group of reserved pins at the top
+    /// level (`avr::claim stepper`), or null. The back end checks the
+    /// group.
+    claim_cmd: ?[]const u8 = null,
     funcs: []const Func = &.{ .int, .double, .abs, .min, .max },
     hints: []const Hint = &.{},
     /// A double in `puts`.
@@ -162,7 +170,6 @@ const common_hints = [_]Hint{
     .{ .cmd = "append", .text = "a string grows at run time. Write each part with puts -nonewline" },
     .{ .cmd = "format", .text = "text exists only in puts. Write the parts with puts -nonewline" },
     .{ .cmd = "foreach", .text = "use for {set i 0} {$i < $n} {incr i} {...}" },
-    .{ .cmd = "switch", .text = "use if and elseif" },
     .{ .cmd = "eval", .text = "the compiler must know each command before the run" },
     .{ .cmd = "uplevel", .text = "the compiler must know each variable before the run. Pass the value as an argument, or use global" },
     .{ .cmd = "upvar", .text = "the compiler must know each variable before the run. Return the value, or use global" },
@@ -209,6 +216,7 @@ pub const Front = struct {
     globals: std.ArrayList(Global) = .empty,
     global_ids: std.StringHashMapUnmanaged(u16) = .empty,
     arrays: std.ArrayList(Array) = .empty,
+    claims: std.ArrayList(Claim) = .empty,
     array_ids: std.StringHashMapUnmanaged(u16) = .empty,
     scope: *Scope = undefined,
     /// The line of the script of the first line of the text in parse.
@@ -285,7 +293,7 @@ pub const Front = struct {
         f.scope = &top;
         f.procs.items[0].body = try f.block(script, 1);
         f.procs.items[0].state = .done;
-        return .{ .procs = f.procs.items, .globals = f.globals.items, .arrays = f.arrays.items };
+        return .{ .procs = f.procs.items, .globals = f.globals.items, .arrays = f.arrays.items, .claims = f.claims.items };
     }
 
     fn defineProc(f: *Front, cmd: *interp.Cmd) Error!void {
@@ -502,6 +510,7 @@ pub const Front = struct {
             return S.s(line, f.setStmt(r, sum));
         }
         if (eql(name, "if")) return S.s(line, try f.ifStmt(w));
+        if (eql(name, "switch")) return S.s(line, try f.switchStmt(w));
         if (eql(name, "while")) {
             if (w.len != 3) return f.fail("while needs a condition and a body", .{});
             const cond = try f.condWord(&w[1]);
@@ -548,6 +557,13 @@ pub const Front = struct {
             try f.arrayCmd(w);
             return null;
         };
+        if (f.profile.claim_cmd) |cc| if (eql(name, cc)) {
+            if (f.scope.proc != 0) return f.fail("{s} goes at the top level of the script", .{cc});
+            if (w.len != 2) return f.fail("wrong # args: should be \"{s} GROUP\"", .{cc});
+            const g = try f.litText(&w[1]) orelse return f.fail("the group of {s} must be a plain word", .{cc});
+            try f.claims.append(f.a, .{ .name = g, .line = line });
+            return null;
+        };
         return S.s(line, .{ .eval = try f.command(w, false) });
     }
 
@@ -575,6 +591,103 @@ pub const Front = struct {
             break;
         }
         return .{ .@"if" = .{ .arms = arms.items, .els = els } };
+    }
+
+    /// `switch ?-exact? ?--? SUBJECT {PATTERN BODY ...}` becomes a chain
+    /// of `if`. A pattern is an int, or one character when the subject
+    /// is `[format %c X]`, and `default` comes last. A body of `-` falls
+    /// through to the next body, as in Tcl.
+    fn switchStmt(f: *Front, w: []interp.Word) Error!Stmt.Kind {
+        var i: usize = 1;
+        while (i < w.len) : (i += 1) {
+            const o = try f.litText(&w[i]) orelse break;
+            if (eql(o, "--")) {
+                i += 1;
+                break;
+            }
+            if (eql(o, "-exact")) continue;
+            if (o.len > 0 and o[0] == '-') return f.fail("switch {s} is not in the subset: the patterns are exact", .{o});
+            break;
+        }
+        if (w.len != i + 2) return f.fail("switch of the subset takes one list of patterns and bodies: switch $x {{1 {{...}} default {{...}}}}", .{});
+        // The subject, and the character mode of [format %c X].
+        var chars = false;
+        const subject = blk: {
+            if (w[i].kind == .single) if (w[i].kind.single == .script) {
+                const sc = w[i].kind.single.script;
+                if (sc.cmds.len == 1 and sc.cmds[0].words.len == 3) {
+                    const cw = sc.cmds[0].words;
+                    if (eql(try f.litText(&cw[0]) orelse "", "format") and eql(try f.litText(&cw[1]) orelse "", "%c")) {
+                        chars = true;
+                        break :blk try f.wordValue(&cw[2]);
+                    }
+                }
+            };
+            break :blk try f.wordValue(&w[i]);
+        };
+        if (subject.ty != .int) return f.fail("the subject of switch must be an int", .{});
+        // A local holds the subject, so that it runs once.
+        const tmp = try std.fmt.allocPrint(f.a, "switch#{d}", .{f.line});
+        const r = try f.writeRef(tmp, null, .int);
+        var pre: std.ArrayList(Stmt) = .empty;
+        try pre.append(f.a, .{ .line = f.line, .k = f.setStmt(r, subject) });
+
+        const lw = &w[i + 1];
+        const text = try f.litText(lw) orelse return f.fail("the patterns of switch must be in braces", .{});
+        const line0 = f.base + lw.line - 1;
+        var arms: std.ArrayList(Arm) = .empty;
+        var els: []Stmt = &.{};
+        var conds: std.ArrayList(*Expr) = .empty;
+        var at: usize = 0;
+        var has_default = false;
+        while (true) {
+            const pe = (value_mod.nextElement(text, at, null) catch return f.fail("the patterns of switch are not a list", .{})) orelse break;
+            const be = (value_mod.nextElement(text, pe.next, null) catch return f.fail("the patterns of switch are not a list", .{})) orelse return f.fail("switch: the pattern \"{s}\" has no body", .{text[pe.start..pe.end]});
+            at = be.next;
+            f.line = line0 + @as(u32, @intCast(std.mem.count(u8, text[0..pe.start], "\n")));
+            if (has_default) return f.fail("switch: default must be the last pattern", .{});
+            const pat = text[pe.start..pe.end];
+            const body = text[be.start..be.end];
+            if (eql(pat, "default")) {
+                has_default = true;
+            } else {
+                const n: i64 = if (chars) cblk: {
+                    const len = std.unicode.utf8ByteSequenceLength(if (pat.len > 0) pat[0] else 0) catch 0;
+                    if (pat.len == 0 or len != pat.len) return f.fail("switch: the subject is [format %c ...], so each pattern is one character, not \"{s}\"", .{pat});
+                    break :cblk std.unicode.utf8Decode(pat) catch return f.fail("switch: \"{s}\" is not a character", .{pat});
+                } else iblk: {
+                    // switch compares text, so only the plain form of an
+                    // int matches an int: 16, not 0x10 or 016.
+                    const v = std.fmt.parseInt(i32, pat, 0) catch return f.fail("switch: the pattern \"{s}\" is not an int. For a character, switch on [format %c $code]", .{pat});
+                    var buf: [16]u8 = undefined;
+                    if (!eql(std.fmt.bufPrint(&buf, "{d}", .{v}) catch "", pat)) return f.fail("switch compares text: the pattern \"{s}\" matches no int. Write it as {d}", .{ pat, v });
+                    break :iblk v;
+                };
+                try conds.append(f.a, try f.mk(.int, .{ .bin = .{ .op = .eq, .a = try f.refExpr(r), .b = try f.mk(.int, .{ .int = @intCast(n) }) } }));
+            }
+            if (eql(body, "-")) {
+                if (has_default) return f.fail("switch: the body of default cannot be -", .{});
+                continue;
+            }
+            const bline = line0 + @as(u32, @intCast(std.mem.count(u8, text[0..be.start], "\n")));
+            const stmts = try f.block(try f.parse(body), bline);
+            if (has_default) {
+                els = stmts;
+                break;
+            }
+            var cond = conds.items[0];
+            for (conds.items[1..]) |c| cond = try f.mk(.int, .{ .bin = .{ .op = .lor, .a = cond, .b = c } });
+            conds.clearRetainingCapacity();
+            try arms.append(f.a, .{ .cond = cond, .body = stmts });
+        }
+        if (conds.items.len != 0) return f.fail("switch: the last pattern has the body -", .{});
+        if (arms.items.len == 0)
+            try pre.appendSlice(f.a, els)
+        else
+            try pre.append(f.a, .{ .line = f.line, .k = .{ .@"if" = .{ .arms = arms.items, .els = els } } });
+        const arm = try f.a.alloc(Arm, 1);
+        arm[0] = .{ .cond = try f.mk(.int, .{ .int = 1 }), .body = pre.items };
+        return .{ .@"if" = .{ .arms = arm, .els = &.{} } };
     }
 
     fn returnStmt(f: *Front, w: []interp.Word) Error!Stmt.Kind {
@@ -717,6 +830,18 @@ pub const Front = struct {
     /// A call of a builtin or of a proc. `value`: the result is used.
     fn command(f: *Front, w: []interp.Word, value: bool) Error!*Expr {
         const name = (try f.litText(&w[0])).?;
+        // `scan C %c` with a literal character is the code of the
+        // character, an int known at compile time, as in Tcl.
+        if (eql(name, "scan") and w.len == 3) {
+            const fmt = try f.litText(&w[2]) orelse "";
+            if (eql(fmt, "%c")) {
+                const t = try f.litText(&w[1]) orelse return f.fail("scan of the subset takes a literal character: scan h %c", .{});
+                const n = std.unicode.utf8ByteSequenceLength(if (t.len > 0) t[0] else 0) catch 0;
+                if (t.len == 0 or n != t.len) return f.fail("scan of the subset takes one literal character: scan h %c", .{});
+                const cp = std.unicode.utf8Decode(t) catch return f.fail("scan: \"{s}\" is not a character", .{t});
+                return f.mk(.int, .{ .int = @intCast(cp) });
+            }
+        }
         // The builtins of the profile, by the command and the subcommand.
         var has_cmd = false;
         for (f.profile.builtins, 0..) |b, id| {
