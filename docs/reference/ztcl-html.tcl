@@ -83,6 +83,14 @@ command ztcl::html {
         example {ztcl::html html {<br><img src=a.png>} -fragment div} {<br><img src="a.png">}
         error {ztcl::html html} {wrong # args: should be "ztcl::html html markup ?-fragment context? ?-scripting bool? ?-skip names?"} {TCL WRONGARGS}
         error {ztcl::html html x -as text} {bad option "-as": must be -fragment, -scripting, or -skip} {TCL LOOKUP INDEX option}
+        option -fragment {
+            type {string}
+            summary {Parses the HTML as the content of an element, as `innerHTML` does.}
+        }
+        option -scripting {
+            type {boolean}
+            summary {Parses as a browser with scripts on.}
+        }
     }
 
     subcommand text {
@@ -115,6 +123,14 @@ command ztcl::html {
         }
         example {ztcl::html text {&lt;b&gt; &amp;&nbsp;x}} "<b> & x"
         error {ztcl::html text} {wrong # args: should be "ztcl::html text markup ?-fragment context? ?-scripting bool? ?-skip names? ?-blocks sep?"} {TCL WRONGARGS}
+        option -fragment {
+            type {string}
+            summary {Parses the HTML as the content of an element, as `innerHTML` does.}
+        }
+        option -scripting {
+            type {boolean}
+            summary {Parses as a browser with scripts on.}
+        }
     }
 
     subcommand find {
@@ -161,6 +177,14 @@ command ztcl::html {
         example {ztcl::html find {<svg><title>t</title></svg>} title} {{element svg title {} {{text t}}}}
         example {ztcl::html find {<template><a>x</a></template>} a} {}
         error {ztcl::html find x} {wrong # args: should be "ztcl::html find markup names ?-fragment context? ?-scripting bool? ?-as tree|html|text? ?-skip names? ?-blocks sep?"} {TCL WRONGARGS}
+        option -fragment {
+            type {string}
+            summary {Parses the HTML as the content of an element, as `innerHTML` does.}
+        }
+        option -scripting {
+            type {boolean}
+            summary {Parses as a browser with scripts on.}
+        }
     }
 
     subcommand errors {
@@ -177,6 +201,14 @@ command ztcl::html {
         example {ztcl::html errors {<!DOCTYPE html><p>ok</p>}} {}
         example {ztcl::html errors {<td>} -fragment tr} {}
         error {ztcl::html errors} {wrong # args: should be "ztcl::html errors markup ?-fragment context? ?-scripting bool?"} {TCL WRONGARGS}
+        option -fragment {
+            type {string}
+            summary {Parses the HTML as the content of an element, as `innerHTML` does.}
+        }
+        option -scripting {
+            type {boolean}
+            summary {Parses as a browser with scripts on.}
+        }
     }
 
     subcommand dump {
@@ -192,5 +224,13 @@ command ztcl::html {
         example {ztcl::html dump {<b id=x>a} -fragment div} "| <b>\n|   id=\"x\"\n|   \"a\"\n"
         example {ztcl::html dump {<math><mi>x} -fragment div} "| <math math>\n|   <math mi>\n|     \"x\"\n"
         error {ztcl::html dump} {wrong # args: should be "ztcl::html dump markup ?-fragment context? ?-scripting bool?"} {TCL WRONGARGS}
+        option -fragment {
+            type {string}
+            summary {Parses the HTML as the content of an element, as `innerHTML` does.}
+        }
+        option -scripting {
+            type {boolean}
+            summary {Parses as a browser with scripts on.}
+        }
     }
 }

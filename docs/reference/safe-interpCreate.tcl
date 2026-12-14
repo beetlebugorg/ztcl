@@ -155,6 +155,58 @@ command safe::interpCreate {
         example {safe::interpConfigure p -accessPath} {-accessPath /x}
         example {interp issafe p} 0
         error {safe::interpInit nope} {"nope" is not an interpreter} NONE
+
+        option -accessPath {
+            value LIST
+            type {list of folders}
+            summary {Gives the folders that the child can read files from.}
+            description {The child gets a token for each folder, in order, as `safe::interpCreate` does.}
+            example {interp create q; safe::interpInit q -accessPath {/y /z}; safe::interpConfigure q -accessPath} {-accessPath {/y /z}}
+            error {safe::interpInit p -accessPath} {no value given for parameter "-accessPath" (use -help for full usage) :
+    -accessPath list () access path for the slave} NONE -tcl 8.6
+            error {safe::interpInit p -accessPath} {no value given for parameter "-accessPath" (use -help for full usage) :
+    -accessPath list () access path for the child} NONE -tcl 9.1
+        }
+        option -statics {
+            value BOOL
+            type boolean
+            summary {Says if the child can load the packages that are linked into the program.}
+            description {The value is a flag of the state of the child, which `safe::interpConfigure` gives.}
+            example {interp create q1; safe::interpInit q1 -statics 0; safe::interpConfigure q1 -statics} {-statics 0}
+            error {safe::interpInit p -statics maybe} {bad value "maybe" for parameter
+    -statics boolean (true) loading of statically linked pkgs} NONE
+        }
+        option -noStatics {
+            type flag
+            summary {Sets -statics to 0.}
+            description {The same as `-statics 0`.}
+            example {interp create q2; safe::interpInit q2 -noStatics; safe::interpConfigure q2 -statics} {-statics 0}
+            noerrors {A flag has no value to check.}
+        }
+        option -nested {
+            value BOOL
+            type boolean
+            summary {Says if the child can load packages into its own children.}
+            description {The value is a flag of the state of the child, which `safe::interpConfigure` gives.}
+            example {interp create q3; safe::interpInit q3 -nested 1; safe::interpConfigure q3 -nested} {-nested 1}
+            error {safe::interpInit p -nested maybe} {bad value "maybe" for parameter
+    -nested boolean (false) nested loading} NONE
+        }
+        option -nestedLoadOk {
+            type flag
+            summary {Sets -nested to 1.}
+            description {The same as `-nested 1`.}
+            example {interp create q4; safe::interpInit q4 -nestedLoadOk; safe::interpConfigure q4 -nested} {-nested 1}
+            noerrors {A flag has no value to check.}
+        }
+        option -deleteHook {
+            value SCRIPT
+            type script
+            summary {Gives a command that runs before the child is deleted.}
+            description {`safe::interpDelete` runs SCRIPT with the name of the child as one more word, in the parent, and then deletes the child.}
+            example {proc gone2 {c} {set ::last2 $c}; interp create q5; safe::interpInit q5 -deleteHook gone2; safe::interpDelete q5; set ::last2} q5
+            noerrors {Each text is a valid script, and an error of the script comes when it runs.}
+        }
     }
 
     subcommand interpConfigure {

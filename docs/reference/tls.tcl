@@ -5,7 +5,7 @@ command tls {
     area system
     since 1.0.0-beta.10
     capability package
-    flags {--allow package,socket,channels,thread,event}
+    flags {--allow package,socket,channels,thread,event,file}
     setup {
         package require tls
         # A plain TCP server on 127.0.0.1, on a port of the system, in a
@@ -55,6 +55,91 @@ command tls {
         error {tls::socket -tls1 1 127.0.0.1 1} {tls::socket: -tls1 is not supported: ztcl::tls has TLS 1.3 only} {TLS UNSUPPORTED}
         error {tls::socket -cipher AES128-SHA 127.0.0.1 1} {tls::socket: -cipher is not supported by ztcl::tls} {TLS UNSUPPORTED}
         error {tls::socket -bogus 1 127.0.0.1 1} {tls::socket: bad option "-bogus"} {TLS OPTION}
+
+        option -servername {
+            value NAME
+            type {string}
+            summary {Sets the server name that the client sends in the handshake.}
+            description {The name goes in the extension SNI. It is also the name that the certificate must match.}
+            example {
+                catch {tls::socket -servername a.example 127.0.0.1 $port} msg opts
+                list $msg [dict get $opts -errorcode]
+            } {{TLS error: the server sent the alert handshake_failure (40)} {ZTCL TLS ALERT handshake_failure}}
+            noerrors {Each name is valid.}
+        }
+
+        option -alpn {
+            value PROTOCOLS
+            type {list of names}
+            summary {Sets the protocols that the client offers with ALPN.}
+            description {The server picks one of them. `tls::status` gives the one that it picks.}
+            example {
+                catch {tls::socket -alpn {h2 http/1.1} 127.0.0.1 $port} msg opts
+                list $msg [dict get $opts -errorcode]
+            } {{TLS error: the server sent the alert handshake_failure (40)} {ZTCL TLS ALERT handshake_failure}}
+            noerrors {Each list is valid.}
+        }
+
+        option -cafile {
+            value FILE
+            type {path}
+            summary {Reads the trusted certificates from a file.}
+            description {The file has certificates in PEM form. It needs the capability `file`.}
+            example {
+                catch {tls::socket -cafile ca.pem 127.0.0.1 $port} msg opts
+                list $msg [dict get $opts -errorcode]
+            } {{couldn't open "ca.pem": no such file or directory} {POSIX ENOENT {no such file or directory}}}
+            noerrors {A file that is missing is an error before the connection.}
+        }
+
+        option -cadir {
+            value DIR
+            type {path}
+            summary {Reads the trusted certificates from a folder.}
+            description {The folder has certificates in PEM form. It needs the capability `file`.}
+            example {
+                catch {tls::socket -cadir cadir 127.0.0.1 $port} msg opts
+                list $msg [dict get $opts -errorcode]
+            } {{TLS error: the server sent the alert handshake_failure (40)} {ZTCL TLS ALERT handshake_failure}}
+            noerrors {A folder with no certificate is no error before the handshake.}
+        }
+
+        option -request {
+            value BOOLEAN
+            type {boolean}
+            default {1}
+            summary {Says if the client asks for the certificate of the server.}
+            description {A value of 0 gives `-verify 0` to `ztcl::tls socket`: the client does not check the certificate.}
+            example {
+                catch {tls::socket -request 0 127.0.0.1 $port} msg opts
+                list $msg [dict get $opts -errorcode]
+            } {{TLS error: the server sent the alert handshake_failure (40)} {ZTCL TLS ALERT handshake_failure}}
+            noerrors {Each boolean is valid.}
+        }
+
+        option -require {
+            value BOOLEAN
+            type {boolean}
+            default {1}
+            summary {Says if the certificate of the server must pass the check.}
+            description {A value of 0 gives `-verify 0` to `ztcl::tls socket`: the client does not check the certificate.}
+            example {
+                catch {tls::socket -require 0 127.0.0.1 $port} msg opts
+                list $msg [dict get $opts -errorcode]
+            } {{TLS error: the server sent the alert handshake_failure (40)} {ZTCL TLS ALERT handshake_failure}}
+            noerrors {Each boolean is valid.}
+        }
+
+        option -async {
+            type {flag}
+            summary {Asks for a connection that does not wait.}
+            description {The handshake runs before the command returns, so the option has no effect.}
+            example {
+                catch {tls::socket -async 127.0.0.1 $port} msg opts
+                list $msg [dict get $opts -errorcode]
+            } {{TLS error: the server sent the alert handshake_failure (40)} {ZTCL TLS ALERT handshake_failure}}
+            noerrors {A flag has no value to check.}
+        }
     }
 
     subcommand import {
@@ -87,6 +172,10 @@ command tls {
             dict get $opts -errorcode
         } {ZTCL TLS STATUS} -note {A plain socket has no status of TLS.}
         error {tls::status nosuch} {can not find channel named "nosuch"} {TCL LOOKUP CHANNEL}
+        option -local {
+            type {flag}
+            summary {Gives the keys of the session only, with no certificate.}
+        }
     }
 
     subcommand handshake {

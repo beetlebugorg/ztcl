@@ -369,11 +369,15 @@ proc refdoc::one_sentence {text} {
     expr {[string index $plain end] eq "." && ![regexp {[.!?] +[A-Z0-9`]} [string range $plain 0 end-1]]}
 }
 
-proc refdoc::lint_node {id where} {
+proc refdoc::lint_node {id where {insub 0}} {
     variable REQUIRED
     set kind [get $id node]
     set problems {}
-    foreach k $REQUIRED($kind) {
+    # An option of a subcommand needs only a type and a summary.
+    set short [expr {$kind eq "option" && $insub}]
+    set req $REQUIRED($kind)
+    if {$short} { set req {type summary} }
+    foreach k $req {
         if {![has $id $k]} { lappend problems "$where: no `$k`" }
     }
     if {[has $id summary] && ![one_sentence [get $id summary]]} {
@@ -383,8 +387,8 @@ proc refdoc::lint_node {id where} {
         if {$kind eq "command" && ![llength [get $id subs]] && ![has $id returns]} {
             lappend problems "$where: no `returns`"
         }
-        if {![llength [get $id examples]]} { lappend problems "$where: no example" }
-        if {![llength [get $id errors]] && ![has $id noerrors]} { lappend problems "$where: no error, and no `noerrors`" }
+        if {!$short && ![llength [get $id examples]]} { lappend problems "$where: no example" }
+        if {!$short && ![llength [get $id errors]] && ![has $id noerrors]} { lappend problems "$where: no error, and no `noerrors`" }
         foreach key {examples errors} {
             foreach x [get $id $key] {
                 if {[dict exists $x tcl] && [dict get $x tcl] ni [releases]} {
@@ -403,10 +407,19 @@ proc refdoc::lint_node {id where} {
         }
         if {[has $id tcl]} { lappend problems "$where: `ztcl` and `tcl` in one item" }
     }
+    # Each option that the synopsis of a subcommand names has an `option`.
+    # The word `-option` is a placeholder for any option.
+    if {$kind eq "subcommand" && [has $id synopsis]} {
+        set names {}
+        foreach o [get $id options] { lappend names [get $o name] }
+        foreach {- n} [regexp -all -inline {\?(-[A-Za-z0-9-]+)} [get $id synopsis]] {
+            if {$n ne "-option" && $n ne "--" && ![regexp {^-[A-Z0-9-]+$} $n] && $n ni $names} { lappend problems "$where: the synopsis has $n, and the subcommand has no `option $n`" }
+        }
+    }
     variable N
     if {[string match *TODO* $N($id)]} { lappend problems "$where: TODO" }
     foreach s [get $id subs] { lappend problems {*}[lint_node $s "$where subcommand [get $s name]"] }
-    foreach o [get $id options] { lappend problems {*}[lint_node $o "$where option [get $o name]"] }
+    foreach o [get $id options] { lappend problems {*}[lint_node $o "$where option [get $o name]" [expr {$kind eq "subcommand"}]] }
     foreach a [get $id args] { lappend problems {*}[lint_node $a "$where argument [get $a name]"] }
     return $problems
 }

@@ -799,6 +799,14 @@ command file {
         error {close [open t.txt w]; file link -symbolic lnk t.txt} {could not create new link "lnk": links are not available in the root folder} {POSIX EACCES {permission denied}} -note {In the root folder.}
         error {file link -bogus a b} {bad option "-bogus": must be -symbolic or -hard} {TCL LOOKUP INDEX option -bogus}
         error {file link} {wrong # args: should be "file link ?-linktype? linkname ?target?"} {TCL WRONGARGS}
+        option -symbolic {
+            type {flag}
+            summary {Makes a symbolic link.}
+        }
+        option -hard {
+            type {flag}
+            summary {Makes a hard link.}
+        }
     }
 
     subcommand readlink {

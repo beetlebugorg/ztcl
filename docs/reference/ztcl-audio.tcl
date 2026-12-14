@@ -64,6 +64,30 @@ command ztcl::audio {
         error {ztcl::audio play -data RIFF -speed 2} {bad option "-speed": must be -command, -loop, or -volume} NONE
         error {ztcl::audio play} {wrong # args: should be "ztcl::audio play file|-data bytes ?-volume v? ?-loop count? ?-command script?"} {TCL WRONGARGS}
         error {ztcl::audio play sound9} {sound "sound9" doesn't exist} {TCL LOOKUP AUDIO sound9}
+        option -in {
+            type {integer}
+            summary {Starts the voice that many milliseconds from now.}
+        }
+        option -at {
+            type {integer}
+            summary {Starts the voice at that frame of the clock of the engine.}
+        }
+        option -gain {
+            type {number}
+            summary {Sets the gain of the voice, from 0 to 1.}
+        }
+        option -pan {
+            type {number}
+            summary {Sets the pan of the voice, from -1 (left) to 1 (right).}
+        }
+        option -choke {
+            type {integer}
+            summary {Stops each other voice of the group when this voice starts.}
+        }
+        option -command {
+            type {script}
+            summary {Sets the script that runs at the end of the voice.}
+        }
     }
 
     subcommand pattern {
@@ -199,6 +223,14 @@ command ztcl::audio {
         error {ztcl::audio tempo $m 500} {bad tempo "500": must be 20 to 400} {ZTCL AUDIO VALUE}
         error {ztcl::audio tempo $m 100 -bar 0} {bad bar "0": must be 1 or more} {ZTCL AUDIO VALUE}
         error {ztcl::audio tempo $m} {wrong # args: should be "ztcl::audio tempo pattern bpm ?-bar n|-at frame?"} {TCL WRONGARGS}
+        option -bar {
+            type {integer}
+            summary {Starts the new tempo on the first step of that bar.}
+        }
+        option -at {
+            type {integer}
+            summary {Starts the new tempo at the first tick at or after that frame.}
+        }
     }
 
     subcommand listen {
@@ -217,6 +249,18 @@ command ztcl::audio {
         error {ztcl::audio listen} {wrong # args: should be "ztcl::audio listen ?-rate HZ? ?-device NAME? ?-block MS? -command SCRIPT"} {TCL WRONGARGS}
         error {ztcl::audio listen -block 1 -command {}} {bad block "1": must be 5 to 1000 milliseconds} {ZTCL AUDIO VALUE}
         error {ztcl::audio listen -x 1 -command {}} {bad option "-x": must be -block, -command, -device, or -rate} {ZTCL AUDIO OPTION}
+        option -rate {
+            type {integer}
+            summary {Sets the rate to ask for, from 8000 to 192000 Hz.}
+        }
+        option -device {
+            type {string}
+            summary {Sets the input to open, a name of `ztcl::audio inputs`.}
+        }
+        option -block {
+            type {integer}
+            summary {Sets the length of each block of samples, from 5 to 1000 milliseconds.}
+        }
     }
 
     subcommand inputs {
@@ -243,6 +287,14 @@ command ztcl::audio {
         example {ztcl::audio stop voice7} {}
         example {ztcl::audio stop pattern7} {}
         error {ztcl::audio stop x1} {bad handle "x1"} {ZTCL AUDIO HANDLE}
+        option -in {
+            type {integer}
+            summary {Stops the voice or the pattern that many milliseconds from now.}
+        }
+        option -at {
+            type {integer}
+            summary {Stops the voice or the pattern at that frame.}
+        }
     }
 
     subcommand volume {
@@ -315,6 +367,10 @@ command ztcl::audio {
         example {ztcl::audio configure -device offline; ztcl::audio load -wave square -freq 1500 -length 30 -decay 25 -sustain 0} {sound1}
         error {ztcl::audio configure -device none; ztcl::audio load -wave sine} {no audio device: use ztcl::audio configure -device} {ZTCL AUDIO DEVICE}
         error {ztcl::audio configure -device offline; ztcl::audio load -layers {0.5 a.wav 0.5 b.wav}} {bad layers: each top gain must be above the one before it and above 0} NONE
+        option -gain {
+            type {number}
+            summary {Scales the sound, from 0 to 1.}
+        }
     }
 
     subcommand unload {
@@ -343,6 +399,10 @@ command ztcl::audio {
         example {set s [ztcl::audio load -wave sine -length 10]; set m [ztcl::audio pattern [list $s {X x x x}]]; ztcl::audio render 1100; ztcl::audio position -heard $m} {bar 1 beat 3 step 3 muted 0}
         error {ztcl::audio position -heard a b} {wrong # args: should be "ztcl::audio position ?-heard? ?pattern?"} {TCL WRONGARGS}
         error {ztcl::audio position pattern9} {pattern "pattern9" doesn't exist} {TCL LOOKUP AUDIO pattern9}
+        option -heard {
+            type {flag}
+            summary {Gives the position that the ear hears now.}
+        }
     }
 
     subcommand render {
@@ -354,6 +414,10 @@ command ztcl::audio {
         example {ztcl::audio configure -device offline; string length [ztcl::audio render 10]} {1920}
         error {ztcl::audio configure -device none; ztcl::audio render 10} {no audio device: use ztcl::audio configure -device} {ZTCL AUDIO DEVICE}
         error {ztcl::audio configure -device offline; ztcl::audio render 10 -format mp3} {bad format "mp3": must be f32 or s16} NONE
+        option -format {
+            type {s16 or f32}
+            summary {Sets the format of the samples to 16-bit integers or 32-bit floats.}
+        }
     }
 
     subcommand info {

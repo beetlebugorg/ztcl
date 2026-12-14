@@ -59,6 +59,14 @@ command ztcl::location {
         error {ztcl::location get} {wrong # args: should be "ztcl::location get ?-accuracy best|balanced|low? ?-timeout ms? -command script"} {TCL WRONGARGS}
         error {ztcl::location get -accuracy gps -command puts} {bad accuracy "gps": must be best, balanced, or low} NONE
         error {ztcl::location get -timeout 4000000 -command puts} {bad timeout "4000000": must be 0 to 3600000 milliseconds} {ZTCL LOCATION VALUE}
+        option -accuracy {
+            type {best, balanced, or low}
+            summary {Sets the accuracy of the position: the GPS, about 100 meters, or about 3 kilometers.}
+        }
+        option -timeout {
+            type {integer}
+            summary {Gives `{error timeout}` when no position comes in that many milliseconds.}
+        }
     }
 
     subcommand watch {
@@ -74,6 +82,18 @@ command ztcl::location {
         example {catch {ztcl::location watch -distance 10 -command puts} msg; set msg} {the location is not available on this platform}
         error {ztcl::location watch -distance -1 -command puts} {bad distance "-1": must be 0 to 10000000 meters} {ZTCL LOCATION VALUE}
         error {ztcl::location watch -timeout 5 -command puts} {bad option "-timeout": must be -accuracy, -command, -distance, or -interval} NONE
+        option -accuracy {
+            type {best, balanced, or low}
+            summary {Sets the accuracy of the positions: the GPS, about 100 meters, or about 3 kilometers.}
+        }
+        option -distance {
+            type {integer}
+            summary {Sets the least move in meters between two positions.}
+        }
+        option -interval {
+            type {integer}
+            summary {Sets the least time in milliseconds between two positions.}
+        }
     }
 
     subcommand cancel {

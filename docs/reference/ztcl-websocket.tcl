@@ -173,6 +173,26 @@ command ztcl::websocket {
         } 1
         error {ztcl::websocket server 0} {wrong # args: should be "ztcl::websocket server port command ?arg ...?"} {TCL WRONGARGS}
         error {ztcl::websocket server 0 accept -bogus 1} {bad option "-bogus": must be -host, -maxframe, -maxmessage, -onmessage, -timeout} {ZTCL WEBSOCKET OPTION}
+        option -host {
+            type {string}
+            summary {Sets the address to listen on.}
+        }
+        option -maxframe {
+            type {integer}
+            summary {Sets the largest payload of one frame in bytes.}
+        }
+        option -maxmessage {
+            type {integer}
+            summary {Sets the largest message in bytes, with its fragments joined.}
+        }
+        option -onmessage {
+            type {script}
+            summary {Sets a script that gets each message: the token, the type, and the data.}
+        }
+        option -timeout {
+            type {integer}
+            summary {Sets the time in milliseconds that a client can take to send its request.}
+        }
     }
 
     subcommand send {

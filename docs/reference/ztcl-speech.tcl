@@ -53,6 +53,10 @@ command ztcl::speech {
         capability file
         example {catch {ztcl::speech load} msg; set msg} {wrong # args: should be "ztcl::speech load path ?-weights file|int8?"} -note {A real load needs a model folder; the page of ztcl::speech has a full example.}
         error {ztcl::speech load} {wrong # args: should be "ztcl::speech load path ?-weights file|int8?"} {TCL WRONGARGS}
+        option -weights {
+            type {file or int8}
+            summary {Sets the form of the weights: as in the file, or as int8 in memory.}
+        }
     }
 
     subcommand models {
@@ -84,6 +88,10 @@ command ztcl::speech {
         capability socket
         example {catch {ztcl::speech fetch no-such-model} msg; set msg} {ztcl::speech fetch: no model "no-such-model" in the catalog: must be cohere-transcribe-2.0-nano, whisper-tiny, whisper-base, whisper-small}
         error {ztcl::speech fetch a b} {wrong # args: should be "ztcl::speech fetch ?name? ?-progress command?"} {TCL WRONGARGS}
+        option -progress {
+            type {script}
+            summary {Sets the command that gets the progress after each block of 1 MB.}
+        }
     }
 
     subcommand import {
@@ -96,6 +104,10 @@ command ztcl::speech {
         capability file
         example {catch {ztcl::speech import} msg; set msg} {wrong # args: should be "ztcl::speech import path ?-name name?"}
         error {ztcl::speech import} {wrong # args: should be "ztcl::speech import path ?-name name?"} {TCL WRONGARGS}
+        option -name {
+            type {string}
+            summary {Sets the name of the model in the cache.}
+        }
     }
 
     subcommand cache {
@@ -122,6 +134,10 @@ command ztcl::speech {
         capability file
         example {catch {ztcl::speech transcribe} msg; set msg} {wrong # args: should be "ztcl::speech transcribe file|-samples data ?-model name? ?option value ...?"} -note {A real call needs a model in the cache; the page of ztcl::speech has a full example.}
         error {ztcl::speech transcribe} {wrong # args: should be "ztcl::speech transcribe file|-samples data ?-model name? ?option value ...?"} {TCL WRONGARGS}
+        option -model {
+            type {string}
+            summary {Sets the model that transcribes.}
+        }
     }
 
     subcommand listen {
@@ -141,5 +157,33 @@ command ztcl::speech {
         capability mic
         example {catch {ztcl::speech listen -color red} msg; set msg} {bad option "-color": must be -model, -command, -partial, -final, -language, -device, -silence}
         error {ztcl::speech listen -model} {wrong # args: should be "ztcl::speech listen ?-model name? ?-command command? ?-partial command? ?-final command? ?-language lang? ?-device name? ?-silence ms?"} {TCL WRONGARGS}
+        option -model {
+            type {string}
+            summary {Sets the model of the stream.}
+        }
+        option -command {
+            type {script}
+            summary {Sets the command that gets the text of each final result.}
+        }
+        option -partial {
+            type {script}
+            summary {Sets the command that gets each partial result.}
+        }
+        option -final {
+            type {script}
+            summary {Sets the command that gets each final result.}
+        }
+        option -language {
+            type {string}
+            summary {Sets the language, or `auto`.}
+        }
+        option -device {
+            type {string}
+            summary {Sets the input of `ztcl::audio inputs` to open.}
+        }
+        option -silence {
+            type {integer}
+            summary {Sets the silence in milliseconds that ends an utterance.}
+        }
     }
 }

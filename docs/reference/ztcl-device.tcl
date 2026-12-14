@@ -125,6 +125,10 @@ command ztcl::device {
         error {ztcl::device services find} {unknown or ambiguous subcommand "find": must be browse or resolve} {TCL LOOKUP SUBCOMMAND}
         error {ztcl::device services} {wrong # args: should be "ztcl::device services browse|resolve ?arg ...?"} {TCL WRONGARGS}
         since 1.0.0-beta.17
+        option -domain {
+            type {string}
+            summary {Sets the domain of the search, which ends with a dot.}
+        }
     }
 
     subcommand cancel {

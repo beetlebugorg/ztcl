@@ -137,5 +137,9 @@ command ztcl::screen {
             set msg
         } {bad option "-x": must be -timeout}
         error {ztcl::screen displays -timeout} {wrong # args: should be "ztcl::screen displays ?-timeout MS?"} {TCL WRONGARGS}
+        option -timeout {
+            type {integer}
+            summary {Sets the deadline of the result in milliseconds.}
+        }
     }
 }

@@ -24,6 +24,16 @@ command ztcl::train::bpe {
         returns {A tokenizer: a dict with the key `merges`.}
         example {ztcl::train::bpe learn "ab ab ab" -vocab 258} {merges {{97 98} {32 256}}}
         error {ztcl::train::bpe learn "ab" -vocab 10} {train bpe learn: -vocab needs an integer of 256 or more} {ZTCL TRAIN}
+
+        option -vocab {
+            value N
+            type {integer}
+            default {512}
+            summary {Sets the count of ids in all, with the 256 ids of bytes.}
+            description {The learning stops at N ids, or earlier when no pair occurs twice. N is 256 or more.}
+            example {ztcl::train::bpe learn "ab ab ab" -vocab 257} {merges {{97 98}}}
+            error {ztcl::train::bpe learn abc -vocab x} {train bpe learn: the option -vocab needs a number, not "x"} {ZTCL TRAIN}
+        }
     }
 
     subcommand encode {

@@ -29,5 +29,9 @@ command ztcl::train::checkpoint {
         returns {A trainer.}
         example {set tr [ztcl::train::trainer create [ztcl::train::model create -vocab 16 -ctx 4 -dim 4 -heads 1 -layers 1]]; dict get [ztcl::train::checkpoint load [ztcl::train::checkpoint save $tr]] step} {0}
         error {ztcl::train::checkpoint load {format other}} {train checkpoint load: the data is not a checkpoint of ztcl::train} {ZTCL TRAIN}
+        option -device {
+            type {cpu, gpu, or auto}
+            summary {Sets the device of the tensors.}
+        }
     }
 }

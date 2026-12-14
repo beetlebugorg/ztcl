@@ -114,6 +114,14 @@ command sqlite3 {
         }
         returns {An empty string.}
         error {sqlite3 db :memory:; db function f} {wrong # args: should be "db function NAME ?SWITCHES? SCRIPT"} {TCL WRONGARGS}
+        option -argcount {
+            type {integer}
+            summary {Sets the count of arguments of the SQL function.}
+        }
+        option -deterministic {
+            type {flag}
+            summary {Marks the SQL function as one that gives the same result for the same arguments.}
+        }
     }
     subcommand changes {
         synopsis {DB changes}

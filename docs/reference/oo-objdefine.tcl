@@ -158,6 +158,18 @@ command oo::objdefine {
             info object variables c
         } {}
         error {oo::objdefine c variable a::b} {invalid declared variable name "a::b": must not contain namespace separators} {TCL OO BAD_DECLVAR}
+        option -append {
+            type {flag}
+            summary {Adds the NAME words at the end of the list of variables.}
+        }
+        option -set {
+            type {flag}
+            summary {Replaces the list of variables with the NAME words.}
+        }
+        option -clear {
+            type {flag}
+            summary {Empties the list of variables.}
+        }
     }
 
     subcommand mixin {
@@ -190,6 +202,18 @@ command oo::objdefine {
             rex speak
         } woof
         error {oo::objdefine rex mixin nope} {nope does not refer to an object} {TCL LOOKUP OBJECT nope}
+        option -append {
+            type {flag}
+            summary {Adds the MIXIN classes after the mixins of the object.}
+        }
+        option -set {
+            type {flag}
+            summary {Replaces the mixins of the object with the MIXIN classes.}
+        }
+        option -clear {
+            type {flag}
+            summary {Removes each mixin.}
+        }
     }
 
     subcommand filter {
@@ -226,6 +250,18 @@ command oo::objdefine {
             oo::objdefine s filter Log
             s nope
         } {unknown method "nope": must be buy or destroy} {TCL LOOKUP METHOD nope}
+        option -append {
+            type {flag}
+            summary {Adds the METHOD names at the end of the list of filters.}
+        }
+        option -set {
+            type {flag}
+            summary {Replaces the list of filters with the METHOD names.}
+        }
+        option -clear {
+            type {flag}
+            summary {Removes each filter.}
+        }
     }
 
     subcommand export {

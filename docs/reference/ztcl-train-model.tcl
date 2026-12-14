@@ -24,6 +24,76 @@ command ztcl::train::model {
         returns {A model.}
         example {ztcl::train::model size [ztcl::train::model create -vocab 16 -ctx 4 -dim 4 -heads 2 -layers 1]} {320}
         error {ztcl::train::model create -dim 6 -heads 4} {train model create: -dim 6 is not a multiple of -heads 4} {ZTCL TRAIN}
+
+        option -vocab {
+            value N
+            type {integer}
+            default {512}
+            summary {Sets the count of tokens of the vocabulary.}
+            description {It is the count of rows of the embedding matrix.}
+            example {dict get [ztcl::train::model config [ztcl::train::model create -vocab 20 -ctx 4 -dim 4 -heads 1 -layers 1]] vocab} {20}
+            error {ztcl::train::model create -vocab x} {train model create: the option -vocab needs a number, not "x"} {ZTCL TRAIN}
+        }
+
+        option -ctx {
+            value N
+            type {integer}
+            default {128}
+            summary {Sets the most tokens of a sequence.}
+            description {It is the count of rows of the table of positions.}
+            example {dict get [ztcl::train::model config [ztcl::train::model create -vocab 16 -ctx 8 -dim 4 -heads 1 -layers 1]] ctx} {8}
+            error {ztcl::train::model create -ctx x} {train model create: the option -ctx needs a number, not "x"} {ZTCL TRAIN}
+        }
+
+        option -dim {
+            value N
+            type {integer}
+            default {128}
+            summary {Sets the width of the vectors of the model.}
+            description {It is a multiple of `-heads`.}
+            example {dict get [ztcl::train::model config [ztcl::train::model create -vocab 16 -ctx 4 -dim 8 -heads 1 -layers 1]] dim} {8}
+            error {ztcl::train::model create -dim 6 -heads 4} {train model create: -dim 6 is not a multiple of -heads 4} {ZTCL TRAIN}
+        }
+
+        option -heads {
+            value N
+            type {integer}
+            default {4}
+            summary {Sets the count of attention heads.}
+            description {Each head has `-dim` divided by N values, so `-dim` is a multiple of N.}
+            example {dict get [ztcl::train::model config [ztcl::train::model create -vocab 16 -ctx 4 -dim 4 -heads 2 -layers 1]] heads} {2}
+            error {ztcl::train::model create -dim 6 -heads 4} {train model create: -dim 6 is not a multiple of -heads 4} {ZTCL TRAIN}
+        }
+
+        option -layers {
+            value N
+            type {integer}
+            default {2}
+            summary {Sets the count of layers of the model.}
+            description {Each layer has an attention block and a feed-forward block.}
+            example {dict get [ztcl::train::model config [ztcl::train::model create -vocab 16 -ctx 4 -dim 4 -heads 1 -layers 3]] layers} {3}
+            error {ztcl::train::model create -layers x} {train model create: the option -layers needs a number, not "x"} {ZTCL TRAIN}
+        }
+
+        option -seed {
+            value N
+            type {integer}
+            default {1}
+            summary {Sets the seed of the random weights.}
+            description {A seed gives the same weights in each build.}
+            example {expr {[ztcl::train::model params [ztcl::train::model create -vocab 16 -ctx 4 -dim 4 -heads 1 -layers 1 -seed 3]] eq [ztcl::train::model params [ztcl::train::model create -vocab 16 -ctx 4 -dim 4 -heads 1 -layers 1 -seed 3]]}} {1}
+            error {ztcl::train::model create -seed x} {train model create: the option -seed needs a number, not "x"} {ZTCL TRAIN}
+        }
+
+        option -device {
+            value cpu|gpu|auto
+            type {cpu, gpu, or auto}
+            default {auto}
+            summary {Sets the device of the params.}
+            description {`auto` puts the params on the GPU when the capability `gpu` is on and a GPU is usable.}
+            example {ztcl::train::model device [ztcl::train::model create -vocab 16 -ctx 4 -dim 4 -heads 1 -layers 1 -device cpu]} {cpu}
+            error {ztcl::train::model create -device tpu} {train model create: -device must be cpu, gpu, or auto} {ZTCL TRAIN}
+        }
     }
 
     subcommand config {
@@ -87,6 +157,10 @@ command ztcl::train::model {
         returns {A number.}
         example {format %.4f [ztcl::train::model loss [ztcl::train::model create -vocab 16 -ctx 4 -dim 4 -heads 1 -layers 1] {{1 2 3 4 5}}]} {2.7827}
         error {ztcl::train::model loss [ztcl::train::model create -vocab 16 -ctx 4 -dim 4 -heads 1 -layers 1] {{1 2 3 4 5 6}}} {train model loss: the sequence has 6 tokens, and the context is 1 to 5} {ZTCL TRAIN}
+        option -masks {
+            type {list of lists}
+            summary {Sets the weight of the target of each sequence.}
+        }
     }
 
     subcommand generate {
@@ -96,5 +170,17 @@ command ztcl::train::model {
         returns {The list IDS with the new ids.}
         example {ztcl::train::model generate [ztcl::train::model create -vocab 16 -ctx 4 -dim 4 -heads 1 -layers 1] {1 2} 3 -temp 0} {1 2 2 4 11}
         error {ztcl::train::model generate [ztcl::train::model create -vocab 16 -ctx 4 -dim 4 -heads 1 -layers 1] {1 99} 3} {train model hidden: a token is outside 0..15} {ZTCL TRAIN}
+        option -temp {
+            type {number}
+            summary {Sets the temperature of the sample, and 0 picks the most likely id.}
+        }
+        option -topk {
+            type {integer}
+            summary {Samples from the K most likely ids.}
+        }
+        option -seed {
+            type {integer}
+            summary {Sets the seed of the sample.}
+        }
     }
 }

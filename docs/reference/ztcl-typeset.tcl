@@ -506,5 +506,17 @@ bbb
         error {ztcl::typeset book $doc {{intro x "Hi"}} -fonts $fonts} {expected integer but got "x"} {TCL VALUE NUMBER}
         error {ztcl::typeset book $doc {{a 1 "# A"}} -fonts {}} {-fonts needs at least the key serif} {ZTCL TYPESET FONTS}
         error {ztcl::typeset book $doc} {wrong # args: should be "ztcl::typeset book doc chapters -fonts dict ?-style dict? ?-run prefix? ?-front dict?"} {TCL WRONGARGS}
+        option -style {
+            type {dict}
+            summary {Changes the size of the page, the margins, and the sizes of the text.}
+        }
+        option -run {
+            type {flag}
+            summary {Runs the code blocks of tcl run and sh run, and checks their output.}
+        }
+        option -front {
+            type {dict}
+            summary {Sets the front matter: the keys `title`, `subtitle`, `author`, `publisher`, `edition`, and `notice`.}
+        }
     }
 }

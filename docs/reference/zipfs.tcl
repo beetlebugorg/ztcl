@@ -127,6 +127,14 @@ command zipfs {
         error {zipfs list -regexp (} {cannot compile regular expression pattern: parentheses () not balanced} {REGEXP REG_EPAREN {parentheses () not balanced}} -tcl 9.1
         error {zipfs list -regexp (} {couldn't compile regular expression pattern: parentheses () not balanced} {REGEXP REG_EPAREN {parentheses () not balanced}} -tcl 8.6 -note {The message of `regexp` in Tcl 8.6.}
         error {zipfs list -glob a b} {wrong # args: should be "zipfs list ?(-glob|-regexp)? ?pattern?"} {TCL WRONGARGS}
+        option -glob {
+            type {flag}
+            summary {Matches PATTERN as a glob pattern.}
+        }
+        option -regexp {
+            type {flag}
+            summary {Matches PATTERN as a regular expression on a part of the path.}
+        }
     }
 
     subcommand exists {

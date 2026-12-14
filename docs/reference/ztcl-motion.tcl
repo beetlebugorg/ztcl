@@ -48,6 +48,10 @@ command ztcl::motion {
         error {ztcl::motion watch gyroscope -command puts} {the gyroscope is not available on this platform} {ZTCL MOTION UNAVAILABLE}
         error {ztcl::motion watch gyroscope -interval 5 -command puts} {bad interval "5": must be 10 to 60000 milliseconds} {ZTCL MOTION VALUE}
         error {ztcl::motion watch gyroscope} {wrong # args: should be "ztcl::motion watch accelerometer|gyroscope|rotation|heading ?-interval ms? -command script"} {TCL WRONGARGS}
+        option -interval {
+            type {integer}
+            summary {Sets the time in milliseconds between two readings, from 10 to 60,000.}
+        }
     }
 
     subcommand cancel {

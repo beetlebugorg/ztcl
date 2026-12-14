@@ -32,6 +32,24 @@ command ztcl::tensor {
         example {ztcl::tensor of 2.5} {tensor f32 {} 2.5}
         error {ztcl::tensor of {1 2 3} -shape {2 2}} {tensor of: the shape {2 2} needs 4 values, and the list has 3} {ZTCL TENSOR}
         error {ztcl::tensor of {1 x}} {tensor: expected a number but got "x"} {ZTCL TENSOR}
+
+        option -dtype {
+            value DTYPE
+            type {f32, f64, or i32}
+            default {f32}
+            summary {Sets the type of the elements.}
+            description {A float rounds once to the dtype, and an `i32` element must be an integer in its range.}
+            example {ztcl::tensor of {1 2 3} -dtype i32} {tensor i32 3 {1 2 3}}
+            error {ztcl::tensor of {1 2.5} -dtype i32} {tensor: expected an integer but got "2.5"} {ZTCL TENSOR}
+        }
+        option -shape {
+            value SHAPE
+            type {list of integers}
+            summary {Sets the shape of the tensor.}
+            description {A flat list or a nested list with that count of numbers is read in row-major order. With no `-shape`, the shape is the nesting of the list.}
+            example {ztcl::tensor of {1 2 3 4} -shape {2 2}} {tensor f32 {2 2} {1.0 2.0 3.0 4.0}}
+            error {ztcl::tensor of {1 2} -shape x} {tensor: bad shape "x"} {ZTCL TENSOR}
+        }
     }
 
     subcommand full {
@@ -91,6 +109,22 @@ command ztcl::tensor {
         example {ztcl::tensor equal [ztcl::tensor rand {4 4} -seed 7] [ztcl::tensor rand {4 4} -seed 7]} {1}
         example {ztcl::tensor rand 5 -seed 2 -dtype i32 -lo 0 -hi 10} {tensor i32 5 {5 7 5 7 3}}
         error {ztcl::tensor rand 3 -bogus 1} {tensor rand: unknown option "-bogus"} {ZTCL TENSOR}
+        option -seed {
+            type {integer}
+            summary {Sets the seed of the generator.}
+        }
+        option -dtype {
+            type {f32, f64, or i32}
+            summary {Sets the type of the elements.}
+        }
+        option -lo {
+            type {number}
+            summary {Sets the lowest number.}
+        }
+        option -hi {
+            type {number}
+            summary {Sets the number that the results stay below.}
+        }
     }
 
     subcommand randn {
@@ -100,6 +134,22 @@ command ztcl::tensor {
         returns {A tensor.}
         example {ztcl::tensor randn 2 -seed 3 -dtype f64} {tensor f64 2 {-0.15078931135351334 -0.46701055898018695}}
         error {ztcl::tensor randn 3 -seed x} {expected integer but got "x"} {TCL VALUE NUMBER}
+        option -seed {
+            type {integer}
+            summary {Sets the seed of the generator.}
+        }
+        option -dtype {
+            type {f32, f64, or i32}
+            summary {Sets the type of the elements.}
+        }
+        option -mean {
+            type {number}
+            summary {Sets the mean of the numbers.}
+        }
+        option -std {
+            type {number}
+            summary {Sets the standard deviation of the numbers.}
+        }
     }
 
     subcommand perm {
@@ -408,6 +458,14 @@ command ztcl::tensor {
         example {ztcl::tensor causal [ztcl::tensor of {{1 0} {0 1}}] [ztcl::tensor of {{1 0} {0 1}}] [ztcl::tensor of {{2 0} {0 4}}]} {tensor f32 {2 2} {2.0 0.0 0.6604769 2.6790462}}
         example {ztcl::tensor causal [ztcl::tensor of {{1 0} {0 1}}] [ztcl::tensor of {{1 0} {0 1}}] [ztcl::tensor of {{2 0} {0 4}}] -spans {1 1}} {tensor f32 {2 2} {2.0 0.0 0.0 4.0}}
         error {ztcl::tensor causal [ztcl::tensor zeros {3 2}] [ztcl::tensor zeros {3 2}] [ztcl::tensor zeros {3 2}] -spans {1 1}} {tensor causal: the spans have 2 rows, and Q has 3} {ZTCL TENSOR}
+        option -spans {
+            type {list of integers}
+            summary {Cuts the rows into spans of these lengths, which add up to n.}
+        }
+        option -stats {
+            type {flag}
+            summary {Gives the list {O L}, with the log2 of the sum of exp of the scores of each row.}
+        }
     }
 
     subcommand causalgrad {
@@ -419,6 +477,18 @@ command ztcl::tensor {
         returns {A list of three tensors: dQ and dK (n by d) and dV (n by dv).}
         example {ztcl::tensor causalgrad [ztcl::tensor of {{1 0} {0 1}}] [ztcl::tensor of {{1 0} {0 1}}] [ztcl::tensor of {{2 0} {0 4}}] [ztcl::tensor of {{1 1} {1 1}}]} {{tensor f32 {2 2} {0.0 0.0 -0.3127972 0.3127972}} {tensor f32 {2 2} {0.0 -0.3127972 0.0 0.3127972}} {tensor f32 {2 2} {1.3302385 1.3302385 0.66976154 0.66976154}}}
         error {ztcl::tensor causalgrad [ztcl::tensor zeros {2 2}] [ztcl::tensor zeros {2 2}] [ztcl::tensor zeros {2 3}] [ztcl::tensor zeros {2 2}]} {tensor causalgrad: the shapes do not match: the command needs Q and K {n d} and V and G {n dv}} {ZTCL TENSOR}
+        option -spans {
+            type {list of integers}
+            summary {Cuts the rows into spans of these lengths, as `causal` does.}
+        }
+        option -out {
+            type {tensor}
+            summary {Gives the output O of `causal`.}
+        }
+        option -stats {
+            type {tensor}
+            summary {Gives the statistics L of `causal -stats`.}
+        }
     }
 
     subcommand rmsnorm {
@@ -464,6 +534,10 @@ command ztcl::tensor {
         returns {An i32 tensor of rank 1.}
         example {ztcl::tensor argsort [ztcl::tensor of {0.2 0.5 0.1 0.5}] -decreasing} {tensor i32 4 {1 3 0 2}}
         error {ztcl::tensor argsort [ztcl::tensor ones {2 2}]} {tensor argsort: the tensor has rank 2, and the command needs rank 1} {ZTCL TENSOR}
+        option -decreasing {
+            type {flag}
+            summary {Sorts in falling order.}
+        }
     }
 
     subcommand topk {
@@ -474,6 +548,10 @@ command ztcl::tensor {
         example {ztcl::tensor topk [ztcl::tensor of {0.2 0.5 0.1 0.5}] 2} {tensor i32 2 {1 3}}
         example {ztcl::tensor topk [ztcl::tensor of {0.2 0.5 0.1 0.5}] 2 -smallest} {tensor i32 2 {2 0}}
         error {ztcl::tensor topk [ztcl::tensor of {1 2}] -1} {tensor topk: K is -1, and it needs 0 or more} {ZTCL TENSOR}
+        option -smallest {
+            type {flag}
+            summary {Gives the indices of the K smallest elements.}
+        }
     }
 
     subcommand cumsum {
@@ -607,6 +685,18 @@ The reference path (`-interp`) calls `apply {PARAMS {expr {EXPR}}}` for each ele
         example {ztcl::tensor map {x} {[string length $x]} [ztcl::tensor of {1.5 20}]} {tensor f32 2 {3.0 4.0}}
         error {ztcl::tensor map -compiled {x} {[string length $x]} [ztcl::tensor of 1]} {tensor kernel map, line 1: "string" is not allowed in a point proc} {NONE}
         error {ztcl::tensor map {x y} {$x} [ztcl::tensor of 1]} {tensor map: 2 parameters and 1 arguments} {ZTCL TENSOR}
+        option -interp {
+            type {flag}
+            summary {Runs the reference path, which calls `apply` for each element.}
+        }
+        option -compiled {
+            type {flag}
+            summary {Runs the compiled path, which runs EXPR as a vector program.}
+        }
+        option -dtype {
+            type {f32, f64, or i32}
+            summary {Sets the type of the result.}
+        }
     }
 
     subcommand kernel {
@@ -875,6 +965,18 @@ The reference path (`-interp`) calls `apply {PARAMS {expr {EXPR}}}` for each ele
         example {set a [ztcl::tensor of {{1 2 3} {4 5 6}}]; ztcl::tensor sum $a -axis 0 -keepdims} {tensor f32 {1 3} {5.0 7.0 9.0}}
         example {ztcl::tensor sum [ztcl::tensor of {1 2 3} -dtype f64] -fast} {tensor f64 {} 6.0}
         error {set a [ztcl::tensor of {{1 2 3} {4 5 6}}]; ztcl::tensor sum $a -axis 2} {tensor sum: axis is outside the rank 2} {ZTCL TENSOR}
+        option -axis {
+            type {integer}
+            summary {Gives the sum along that axis.}
+        }
+        option -keepdims {
+            type {flag}
+            summary {Keeps the reduced axis with the size 1.}
+        }
+        option -fast {
+            type {flag}
+            summary {Adds the elements in 16 lanes and then a fixed tree.}
+        }
     }
 
     subcommand mean {
@@ -885,6 +987,14 @@ The reference path (`-interp`) calls `apply {PARAMS {expr {EXPR}}}` for each ele
         example {set a [ztcl::tensor of {{1 2 3} {4 5 6}}]; ztcl::tensor mean $a} {tensor f32 {} 3.5}
         example {set a [ztcl::tensor of {{1 2 3} {4 5 6}}]; ztcl::tensor mean $a -axis 1} {tensor f32 2 {2.0 5.0}}
         error {set a [ztcl::tensor of {{1 2 3} {4 5 6}}]; ztcl::tensor mean $a -axis 2} {tensor mean: axis is outside the rank 2} {ZTCL TENSOR}
+        option -axis {
+            type {integer}
+            summary {Gives the mean along that axis.}
+        }
+        option -keepdims {
+            type {flag}
+            summary {Keeps the reduced axis with the size 1.}
+        }
     }
 
     subcommand max {
@@ -895,6 +1005,14 @@ The reference path (`-interp`) calls `apply {PARAMS {expr {EXPR}}}` for each ele
         example {set a [ztcl::tensor of {{1 2 3} {4 5 6}}]; ztcl::tensor max $a} {tensor f32 {} 6.0}
         example {set a [ztcl::tensor of {{1 2 3} {4 5 6}}]; ztcl::tensor max $a -axis 1} {tensor f32 2 {3.0 6.0}}
         error {set a [ztcl::tensor of {{1 2 3} {4 5 6}}]; ztcl::tensor max $a -axis 2} {tensor max: axis is outside the rank 2} {ZTCL TENSOR}
+        option -axis {
+            type {integer}
+            summary {Gives the largest element along that axis.}
+        }
+        option -keepdims {
+            type {flag}
+            summary {Keeps the reduced axis with the size 1.}
+        }
     }
 
     subcommand min {
@@ -905,6 +1023,14 @@ The reference path (`-interp`) calls `apply {PARAMS {expr {EXPR}}}` for each ele
         example {set a [ztcl::tensor of {{1 2 3} {4 5 6}}]; ztcl::tensor min $a} {tensor f32 {} 1.0}
         example {set a [ztcl::tensor of {{1 2 3} {4 5 6}}]; ztcl::tensor min $a -axis 1} {tensor f32 2 {1.0 4.0}}
         error {set a [ztcl::tensor of {{1 2 3} {4 5 6}}]; ztcl::tensor min $a -axis 2} {tensor min: axis is outside the rank 2} {ZTCL TENSOR}
+        option -axis {
+            type {integer}
+            summary {Gives the smallest element along that axis.}
+        }
+        option -keepdims {
+            type {flag}
+            summary {Keeps the reduced axis with the size 1.}
+        }
     }
 
     subcommand argmax {
@@ -915,6 +1041,14 @@ The reference path (`-interp`) calls `apply {PARAMS {expr {EXPR}}}` for each ele
         example {set a [ztcl::tensor of {{1 2 3} {4 5 6}}]; ztcl::tensor argmax $a} {tensor i32 {} 5}
         example {set a [ztcl::tensor of {{1 2 3} {4 5 6}}]; ztcl::tensor argmax $a -axis 1} {tensor i32 2 {2 2}}
         error {set a [ztcl::tensor of {{1 2 3} {4 5 6}}]; ztcl::tensor argmax $a -axis 2} {tensor argmax: axis is outside the rank 2} {ZTCL TENSOR}
+        option -axis {
+            type {integer}
+            summary {Gives the index along that axis.}
+        }
+        option -keepdims {
+            type {flag}
+            summary {Keeps the reduced axis with the size 1.}
+        }
     }
 
     subcommand prod {
@@ -925,6 +1059,14 @@ The reference path (`-interp`) calls `apply {PARAMS {expr {EXPR}}}` for each ele
         example {set a [ztcl::tensor of {{1 2 3} {4 5 6}}]; ztcl::tensor prod $a} {tensor f32 {} 720.0}
         example {set a [ztcl::tensor of {{1 2 3} {4 5 6}}]; ztcl::tensor prod $a -axis 1} {tensor f32 2 {6.0 120.0}}
         error {set a [ztcl::tensor of {{1 2 3} {4 5 6}}]; ztcl::tensor prod $a -axis 2} {tensor prod: axis is outside the rank 2} {ZTCL TENSOR}
+        option -axis {
+            type {integer}
+            summary {Gives the product along that axis.}
+        }
+        option -keepdims {
+            type {flag}
+            summary {Keeps the reduced axis with the size 1.}
+        }
     }
 
     subcommand tmatmul {
@@ -1022,6 +1164,26 @@ The reference path (`-interp`) calls `apply {PARAMS {expr {EXPR}}}` for each ele
         returns {A list of three tensors.}
         example {lindex [ztcl::tensor adam [ztcl::tensor of {1.0 2.0}] [ztcl::tensor of {0.5 -0.5}] [ztcl::tensor zeros 2] [ztcl::tensor zeros 2] 1 -lr 0.1] 0} {tensor f32 2 {0.9 2.1}}
         error {ztcl::tensor adam [ztcl::tensor of {1 2}] [ztcl::tensor of {1 2}] [ztcl::tensor of {1 2}] [ztcl::tensor of {1 2}] 0} {tensor adam: the step 0 is below 1} {ZTCL TENSOR}
+        option -lr {
+            type {number}
+            summary {Sets the learning rate.}
+        }
+        option -beta1 {
+            type {number}
+            summary {Sets the decay rate of the first moment.}
+        }
+        option -beta2 {
+            type {number}
+            summary {Sets the decay rate of the second moment.}
+        }
+        option -eps {
+            type {number}
+            summary {Sets the small number that goes in the divisor.}
+        }
+        option -decay {
+            type {number}
+            summary {Sets the weight decay, which makes the step AdamW.}
+        }
     }
 
     subcommand sgd {
@@ -1031,6 +1193,22 @@ The reference path (`-interp`) calls `apply {PARAMS {expr {EXPR}}}` for each ele
         returns {A list of two tensors.}
         example {lindex [ztcl::tensor sgd [ztcl::tensor of {1.0 2.0}] [ztcl::tensor of {0.5 -0.5}] [ztcl::tensor zeros 2] -lr 0.1] 0} {tensor f32 2 {0.95 2.05}}
         error {ztcl::tensor sgd [ztcl::tensor of {1 2}] [ztcl::tensor of {1 2}] [ztcl::tensor of {1 2}] -rate 1} {tensor sgd: unknown option "-rate"} {ZTCL TENSOR}
+        option -lr {
+            type {number}
+            summary {Sets the learning rate.}
+        }
+        option -momentum {
+            type {number}
+            summary {Sets the momentum factor.}
+        }
+        option -decay {
+            type {number}
+            summary {Sets the weight decay.}
+        }
+        option -nesterov {
+            type {boolean}
+            summary {Makes the step a Nesterov step.}
+        }
     }
 
     subcommand optimizer {
@@ -1067,6 +1245,26 @@ The reference path (`-interp`) calls `apply {PARAMS {expr {EXPR}}}` for each ele
         returns {A tensor.}
         example {ztcl::tensor shape [ztcl::tensor init he {64 32} -seed 7]} {64 32}
         error {ztcl::tensor init xavier {2 2}} {tensor init: unknown kind "xavier": must be glorot, he, or normal} {ZTCL TENSOR}
+        option -seed {
+            type {integer}
+            summary {Sets the seed of the generator.}
+        }
+        option -dtype {
+            type {f32, f64, or i32}
+            summary {Sets the type of the elements.}
+        }
+        option -fanin {
+            type {integer}
+            summary {Sets the fan-in.}
+        }
+        option -fanout {
+            type {integer}
+            summary {Sets the fan-out.}
+        }
+        option -std {
+            type {number}
+            summary {Sets the standard deviation of KIND `normal`.}
+        }
     }
 
     subcommand to {

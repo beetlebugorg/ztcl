@@ -450,6 +450,14 @@ command interp {
         error {interp invokehidden $c nope} {invalid hidden command name "nope"} {TCL LOOKUP HIDDENTOKEN nope}
         error {interp invokehidden $c -bogus set b 1} {bad option "-bogus": must be -global, -namespace, or --} {TCL LOOKUP INDEX option -bogus}
         error {interp invokehidden $c} {wrong # args: should be "interp invokehidden path ?-namespace ns? ?-global? ?--? cmd ?arg ..?"} {TCL WRONGARGS}
+        option -namespace {
+            type {string}
+            summary {Runs the hidden command in the namespace NS.}
+        }
+        option -global {
+            type {flag}
+            summary {Runs the hidden command in the global namespace.}
+        }
     }
 
     subcommand limit {
@@ -590,6 +598,10 @@ command interp {
         example {interp debug $c -frame 0} 1 -note {The flag only goes on.}
         error {interp debug $c -bogus} {bad debug option "-bogus": must be -frame} {TCL LOOKUP INDEX {debug option} -bogus}
         error {interp debug $c -frame 1 x} {wrong # args: should be "interp debug path ?-frame ?bool??"} {TCL WRONGARGS}
+        option -frame {
+            type {flag}
+            summary {Gives or sets the flag that keeps the place of each command of a script in `info frame`.}
+        }
     }
 
     subcommand recursionlimit {

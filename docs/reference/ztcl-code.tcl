@@ -61,6 +61,82 @@ command ztcl::code {
         example {ztcl::code grep zzz .} {no match}
         error {ztcl::code grep} {grep PATTERN ?PATH ...? ?-re? ?-w? ?-i? ?-glob G? ?-c N? ?-n MAX? ?-files?} {ZTCL CODE USAGE}
         error {ztcl::code grep x nope} {no file or folder nope} {ZTCL CODE NOFILE}
+
+        option -re {
+            type {flag}
+            summary {Makes PATTERN a regular expression.}
+            description {With no `-re`, PATTERN is literal.}
+            example {ztcl::code grep {tw.} b.txt -re} {b.txt
+  2: two
+  3: two
+2 hits in 1 file}
+            error {ztcl::code grep {(} . -re} {bad pattern: couldn't compile regular expression pattern: parentheses () not balanced} {ZTCL CODE PATTERN} -tcl 8.6
+            error {ztcl::code grep {(} . -re} {bad pattern: cannot compile regular expression pattern: parentheses () not balanced} {ZTCL CODE PATTERN} -tcl 9.1
+        }
+
+        option -w {
+            type {flag}
+            summary {Matches whole words only.}
+            description {A hit must have no letter, digit, or underscore next to it.}
+            example {ztcl::code grep tw b.txt -w} {no match}
+            noerrors {A flag has no value to check.}
+        }
+
+        option -i {
+            type {flag}
+            summary {Ignores the case of the letters.}
+            description {The case of PATTERN and of the text does not matter.}
+            example {ztcl::code grep TWO b.txt -i} {b.txt
+  2: two
+  3: two
+2 hits in 1 file}
+            noerrors {A flag has no value to check.}
+        }
+
+        option -glob {
+            value G
+            type {pattern}
+            summary {Keeps the files whose names match G.}
+            description {A pattern with no `/` matches the name of the file, and a pattern with a `/` matches the full path. G can have several patterns with commas, and `-glob` can come more than once.}
+            example {ztcl::code grep two . -glob *.txt} {b.txt
+  2: two
+  3: two
+2 hits in 1 file}
+            error {ztcl::code grep two . -glob} {-glob needs a value: grep PATTERN ?PATH ...? ?-re? ?-w? ?-i? ?-glob G? ?-c N? ?-n MAX? ?-files?} {ZTCL CODE USAGE}
+        }
+
+        option -c {
+            value N
+            type {integer}
+            summary {Shows N lines of context around each hit.}
+            description {A line of context has `-` after its number.}
+            example {ztcl::code grep one b.txt -c 1} {b.txt
+  1: one
+  2- two
+1 hit in 1 file}
+            error {ztcl::code grep two . -c} {-c needs a value: grep PATTERN ?PATH ...? ?-re? ?-w? ?-i? ?-glob G? ?-c N? ?-n MAX? ?-files?} {ZTCL CODE USAGE}
+        }
+
+        option -n {
+            value MAX
+            type {integer}
+            default {60}
+            summary {Shows at most MAX hits.}
+            description {The last line gives the count of the hits that it does not show.}
+            example {ztcl::code grep two b.txt -n 1} {b.txt
+  2: two
+2 hits in 1 file, 1 shown: -n for more, -files for the counts}
+            error {ztcl::code grep two . -n} {-n needs a value: grep PATTERN ?PATH ...? ?-re? ?-w? ?-i? ?-glob G? ?-c N? ?-n MAX? ?-files?} {ZTCL CODE USAGE}
+        }
+
+        option -files {
+            type {flag}
+            summary {Gives the count of hits of each file in place of the lines.}
+            description {The count of a file is the count of its hits, with no line of text.}
+            example {ztcl::code grep two . -files} {b.txt 2
+2 hits in 1 file}
+            noerrors {A flag has no value to check.}
+        }
     }
 
     subcommand def {
@@ -73,6 +149,14 @@ command ztcl::code {
         example {ztcl::code def Point.len} {a.zig:6-8 pub fn len(p: Point) i32}
         example {ztcl::code def nope} {no definition of nope}
         error {ztcl::code def} {def NAME ?PATH ...? ?-glob G?} {ZTCL CODE USAGE}
+        option -glob {
+            type {pattern}
+            summary {Keeps the files whose names match the pattern.}
+        }
+        option -show {
+            type {flag}
+            summary {Gives the lines of each definition.}
+        }
     }
 
     subcommand outline {
@@ -87,6 +171,10 @@ command ztcl::code {
         example {ztcl::code outline a.zig} "a.zig 9 lines\n3-9 pub const Point = struct\n  6-8 pub fn len(p: Point) i32"
         example {ztcl::code outline c.md} "c.md 5 lines\n1-5 # Title\n  3-5 ## Part"
         error {ztcl::code outline b.txt} {no outline rules for b.txt: the languages are zig, tcl, py, js, c, go, rs, sh, and md} {ZTCL CODE LANG}
+        option -full {
+            type {flag}
+            summary {Keeps the first line of a definition whole.}
+        }
     }
 
     subcommand show {
@@ -100,6 +188,10 @@ command ztcl::code {
         example {ztcl::code show b.txt -1} "3\ttwo"
         error {ztcl::code show a.zig Pt} {no entry Pt in the outline of a.zig} {ZTCL CODE NONAME}
         error {ztcl::code show nope.txt} {no file nope.txt} {ZTCL CODE NOFILE}
+        option -n {
+            type {integer}
+            summary {Sets the most lines to show for each SPEC.}
+        }
     }
 
     subcommand files {
@@ -111,6 +203,14 @@ command ztcl::code {
         returns {One path on each line.}
         example {ztcl::code files . -glob *.zig,*.md} "a.zig\nc.md"
         error {ztcl::code files nope} {no file or folder nope} {ZTCL CODE NOFILE}
+        option -glob {
+            type {pattern}
+            summary {Keeps the files whose names match the pattern.}
+        }
+        option -n {
+            type {integer}
+            summary {Sets the most files to show.}
+        }
     }
 
     subcommand tree {
@@ -122,6 +222,10 @@ command ztcl::code {
         returns {The folders.}
         example {ztcl::code tree} {. 3 files here}
         error {ztcl::code tree a b} {tree ?PATH? ?-depth N?} {ZTCL CODE USAGE}
+        option -depth {
+            type {integer}
+            summary {Sets the depth of the folders to show.}
+        }
     }
 
     subcommand replace {
@@ -140,6 +244,10 @@ command ztcl::code {
             ztcl::code replace d.txt a b
         } {the text is at 2 places of d.txt: lines 1, 2. Give more text, or use -all.} {ZTCL CODE AMBIGUOUS}
         error {ztcl::code replace a.zig "y: i32," x} {the text is not in a.zig, and no line of it is in a.zig} {ZTCL CODE NOMATCH}
+        option -all {
+            type {flag}
+            summary {Changes each place of OLD.}
+        }
     }
 
     subcommand edit {
@@ -165,6 +273,10 @@ command ztcl::code {
         example {ztcl::code lines b.txt 1 1 ""} {b.txt:1 -1}
         error {ztcl::code lines b.txt 5 6 x} {bad range 5-6: b.txt has 3 lines} {ZTCL CODE RANGE}
         error {ztcl::code lines b.txt 1 1 x -expect zero} "lines 1-1 of b.txt do not have the text of -expect:\n1\t2" {ZTCL CODE EXPECT}
+        option -expect {
+            type {string}
+            summary {Sets the text that the old lines must have.}
+        }
     }
 
     subcommand insert {
@@ -200,6 +312,26 @@ command ztcl::code {
         example {ztcl::code sub two 2 . -dry} "b.txt 2\n  2: 2\n  3: 2\n2 changes in 1 file, no file written: -dry"
         example {ztcl::code sub two 2 .} "b.txt 2: lines 2, 3\n2 changes in 1 file"
         error {ztcl::code sub x} {sub OLD NEW ?PATH ...? ?-re? ?-w? ?-i? ?-glob G? ?-dry?} {ZTCL CODE USAGE}
+        option -re {
+            type {flag}
+            summary {Reads OLD and NEW as a regular expression and its replacement.}
+        }
+        option -w {
+            type {flag}
+            summary {Matches whole words only.}
+        }
+        option -i {
+            type {flag}
+            summary {Ignores the case of the letters.}
+        }
+        option -glob {
+            type {pattern}
+            summary {Keeps the files whose names match the pattern.}
+        }
+        option -dry {
+            type {flag}
+            summary {Gives the changed lines and writes no file.}
+        }
     }
 
     subcommand run {
@@ -216,6 +348,30 @@ command ztcl::code {
         example {regsub {, [0-9.]+s} [ztcl::code run {echo a; echo b}] ""} "exit 0, 2 lines\na\nb"
         example {regsub {, [0-9.]+s} [ztcl::code run -tail 1 {echo x; echo "error: y"; exit 2}] ""} "exit 2, 2 lines\nx\nerror: y"
         error {ztcl::code run -bogus x} {unknown option "-bogus": run ?-keep RE? ?-c N? ?-tail N? ?-all? ?-ask QUESTION? ?-cd DIR? COMMAND ?ARG ...?} {ZTCL CODE USAGE}
+        option -keep {
+            type {pattern}
+            summary {Sets the regular expression of the lines to keep after an error.}
+        }
+        option -c {
+            type {integer}
+            summary {Sets the count of lines to show after each kept line.}
+        }
+        option -tail {
+            type {integer}
+            summary {Sets the count of last lines to show.}
+        }
+        option -all {
+            type {flag}
+            summary {Shows each line of the output.}
+        }
+        option -ask {
+            type {string}
+            summary {Sends a longer output to the model of `digest` and gives its answer in place of the lines.}
+        }
+        option -cd {
+            type {path}
+            summary {Runs the program in that folder.}
+        }
     }
 
     subcommand digest {
@@ -230,6 +386,14 @@ command ztcl::code {
         example {catch {ztcl::code digest x}} 1
         error {ztcl::code digest x} {no model server at 127.0.0.1:9 (couldn't open socket: connection refused). Start llama-server, or set ZTCL_CODE_LLM.} {ZTCL CODE LLM}
         error {ztcl::code digest} {digest ?-q QUESTION? ?-words N? TEXT} {ZTCL CODE USAGE}
+        option -q {
+            type {string}
+            summary {Sets the question for the model.}
+        }
+        option -words {
+            type {integer}
+            summary {Sets the most words of the answer.}
+        }
     }
 
     subcommand help {

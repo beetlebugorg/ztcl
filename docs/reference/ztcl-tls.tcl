@@ -164,6 +164,22 @@ command ztcl::tls {
         } {TLS error: the server sent the alert handshake_failure (40)} -note {A plain socket, then the handshake on it. The server of this page answers with an alert, so the handshake fails, and the script closes the channel.}
         error {ztcl::tls import nosuch -verify 0} {can not find channel named "nosuch"} {TCL LOOKUP CHANNEL}
         error {ztcl::tls import} {wrong # args: should be "ztcl::tls import channel ?-servername name? ?-alpn protocols? ?-cadata pem? ?-verify boolean?"} {TCL WRONGARGS}
+        option -servername {
+            type {string}
+            summary {Gives the DNS name for SNI and for the check of the certificate.}
+        }
+        option -alpn {
+            type {list of names}
+            summary {Gives a list of up to 8 ALPN protocols.}
+        }
+        option -cadata {
+            type {string}
+            summary {Gives the trust anchors as PEM text.}
+        }
+        option -verify {
+            type {boolean}
+            summary {Turns the checks of the chain and of the host name on or off.}
+        }
     }
 
     subcommand status {
