@@ -3590,6 +3590,19 @@ test "read with a count of an encoding of a table counts a CR LF as one characte
     try std.testing.expectEqualStrings("{ab\ncd} {\nef} {ab\ncd} {\nef}", try it.str(r));
 }
 
+test "file commands with no root folder give errors and keep running" {
+    var it: tcl.Interp = undefined;
+    try it.init(std.testing.allocator);
+    defer it.deinit();
+    try it.allow(@backingInt(tcl.interp.Capability.file));
+    // The embedder gave no root folder: fs.fd is -1.
+    try std.testing.expect(it.fs.fd < 0);
+    const r = try it.eval(
+        \\list [file exists /w/a.txt] [file isdirectory /w] [catch {file stat /w/a.txt s}] [catch {file attributes /}]
+    );
+    try std.testing.expectEqualStrings("0 0 1 1", try it.str(r));
+}
+
 test "on Windows glob ignores case and file normalize gives the case on the disk" {
     if (@import("builtin").os.tag != .windows or !tcl.fsroot.supported) return error.SkipZigTest;
     var it: tcl.Interp = undefined;
