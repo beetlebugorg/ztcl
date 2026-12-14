@@ -1085,6 +1085,7 @@ fn cmdReturn(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
     var level: u32 = 1;
     var ecode: ?Value = null;
     var einfo: ?Value = null;
+    var eline: ?Value = null;
     var estack: ?Value = null;
     var code_v: ?Value = null;
     var i: usize = 1;
@@ -1150,6 +1151,8 @@ fn cmdReturn(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
             ecode = v;
         } else if (eql(opt, "-errorinfo")) {
             einfo = v;
+        } else if (eql(opt, "-errorline")) {
+            eline = v;
         } else if (eql(opt, "-errorstack")) {
             estack = v;
         }
@@ -1168,6 +1171,13 @@ fn cmdReturn(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
     if (code == .@"error") {
         it.error_code = ecode orelse .{ .str = "NONE" };
         if (einfo) |info| try startInfo(it, info);
+        // A given -errorline is the line of the error (TclProcessReturn,
+        // tclResult.c), and the line of the proc in the trace comes from
+        // it.
+        if (eline) |v| if (v.asInt()) |n| if (n > 0 and n <= std.math.maxInt(u32)) {
+            it.proc_line = @intCast(n);
+            it.line_fixed = it.frame;
+        };
         if (estack) |v| {
             // A given -errorstack replaces the stack of the error.
             it.error_stack = .empty;
@@ -1482,12 +1492,19 @@ fn cmdCatch(it: *Interp, argv: []const Value, cmd: ?*Cmd) Error!Value {
     const counted = enterCatch(it);
     const r = runCaughtBody(it, it.scriptOf(argv, 1, cmd), argv, site);
     leaveCatch(it, counted);
-    const c = try r;
+    var c = try r;
     // The line of the error stays for a later `error msg info`, as a
     // line of the script around the `catch`.
     if (c.code == 1 and literalWord(cmd, 1)) {
         it.proc_line = cmd.?.words[1].line + c.error_line -| 1;
         it.caught_frame = it.frame;
+        // Tcl compiles a `catch` of a literal script in a proc body into
+        // the body (TclCompileCatchCmd, tclCompCmds.c), so -errorline
+        // counts from the first line of the body, not of the script.
+        if (it.frame != &it.global and it.frame.ns == null) {
+            const at = @import("infoframe.zig").bodyLine(it, cmd.?) orelse cmd.?.line;
+            c.error_line = at + (cmd.?.words[1].line -| cmd.?.line) + c.error_line -| 1;
+        }
     }
     if (argv.len >= 3) try it.setVar(try it.str(argv[2]), c.res);
     if (argv.len == 4) try it.setVar(try it.str(argv[3]), try c.options(it));

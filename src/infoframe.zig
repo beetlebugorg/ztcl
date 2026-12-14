@@ -775,3 +775,18 @@ fn keepOrigin(it: *Interp, p: *Proc, c: *const Cmd, word: usize, extra: i64) Err
     p.body_source = if (own.len > 0) own else l.cont_src;
     p.body_value = if (own.len > 0) litStr(&c.words[word]) orelse "" else l.cont_val;
 }
+
+/// The line of the command `c` in the body of the proc of the current
+/// frame, or null when the frame is not a proc or `c` is not in its body.
+/// A `catch` of a literal script uses it for `-errorline`, which Tcl
+/// counts from the first line of the body (ztcl#2424).
+pub fn bodyLine(it: *Interp, c: *const Cmd) ?u32 {
+    const lv = &it.frame.lv;
+    switch (lv.kind) {
+        .proc, .lambda, .method => {},
+        .script, .words => return null,
+    }
+    const root = rootOf(lv) orelse return null;
+    const l = lineOf(root, c) orelse return null;
+    return if (l > 0) @intCast(l) else null;
+}

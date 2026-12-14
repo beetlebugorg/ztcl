@@ -1066,6 +1066,10 @@ pub const Interp = struct {
     /// command that raised the error again, such as the line of an error
     /// in the literal body of `try`. The next `noteLine` keeps it.
     line_known: bool = false,
+    /// The frame of a `return -code error -errorline N`: until the error
+    /// leaves that proc, the line of the proc in the trace stays N, as in
+    /// Tcl (ztcl#2424).
+    line_fixed: ?*Frame = null,
     /// The words of `-errorstack` of the current error: "INNER" and the
     /// failed command, then "CALL" and the words for each proc and "UP"
     /// and the levels for each `uplevel` that the error leaves.
@@ -3703,14 +3707,14 @@ pub const Interp = struct {
         if (it.error_line == 0) it.error_line = c.line;
         if (it.in_error and it.error_info.items.len == it.logged_len) {
             // A command around the logged one in the same evaluation.
-            if (!it.line_known) it.proc_line = it.outerLine(c);
+            if (!it.line_known and it.line_fixed != it.frame) it.proc_line = it.outerLine(c);
             it.line_known = false;
             it.log_cmd = c;
             return e;
         }
         // After `error msg info` in the frame of a caught error, the line
         // stays the line of that error, as in Tcl.
-        if (it.skip_info and it.caught_frame == it.frame) {
+        if ((it.skip_info and it.caught_frame == it.frame) or it.line_fixed == it.frame) {
             it.log_cmd = null;
         } else {
             it.proc_line = c.line;
@@ -3812,6 +3816,7 @@ pub const Interp = struct {
         it.logged_len = std.math.maxInt(usize);
         it.log_cmd = null;
         it.line_known = false;
+        it.line_fixed = null;
         it.last_stack = try value.newList(it.alloc(), it.error_stack.items);
         it.error_stack = .empty;
         it.last_info = info;
@@ -4424,6 +4429,7 @@ pub const Interp = struct {
                         it.error_info.print(it.alloc(), "\n    (lambda term \"{s}\" line {d})", .{ try it.str(l), it.proc_line }) catch {};
                     } else it.error_info.print(it.alloc(), "\n    (procedure \"{s}\" line {d})", .{ try it.str(argv[0]), it.proc_line }) catch {};
                 }
+                it.line_fixed = null;
                 return e;
             },
             else => return e,
