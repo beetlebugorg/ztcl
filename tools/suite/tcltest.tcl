@@ -298,7 +298,15 @@ proc tt_setup {name t} {
         set tt_capture 1
         lset tt_stack end end+1 inherit
     }
-    set setup_code [catch {uplevel 2 [dict get $t setup]} setup_msg]
+    set setup_code [catch {uplevel 2 [dict get $t setup]} setup_msg setup_opts]
+    # tcltest::Skip in the setup skips the test, and its cleanup runs.
+    if {$setup_code == 1 && [dict get $setup_opts -errorcode] eq "BYPASS-SKIPPED-TEST"} {
+        set tt_capture 0
+        catch {uplevel 2 [dict get $t cleanup]}
+        tt_pop $name {}
+        tt_skip $setup_msg $name
+        return 0
+    }
     if {$setup_code == 1} {
         set tt_capture 0
         tt_note fail {} $name "setup: $setup_msg"
@@ -315,6 +323,14 @@ proc tt_setup {name t} {
 proc tt_finish {name t code actual opts} {
     global tt_verbose tt_match tt_capture tt_out tt_err
     dict with t {}
+    # tcltest::Skip in the body skips the test, and its cleanup runs.
+    if {$code == 1 && [dict get $opts -errorcode] eq "BYPASS-SKIPPED-TEST"} {
+        catch {uplevel 2 $cleanup}
+        set tt_capture 0
+        tt_pop $name {}
+        tt_skip $actual $name
+        return
+    }
     set ecode_ok 1
     if {$code == 1 && ![string match $ecode [dict get $opts -errorcode]]} { set ecode_ok 0 }
     set clean_code [catch {uplevel 2 $cleanup} clean_msg]
@@ -434,6 +450,10 @@ proc tcltest::match {{p ""}} {
     variable match
     if {[llength [info level 0]] == 2} {set match $p}
     return $match
+}
+# Skips the test that runs, from its setup or its body, with the reason.
+proc tcltest::Skip {reason} {
+    return -code error -errorcode BYPASS-SKIPPED-TEST $reason
 }
 proc tcltest::skip {{p ""}} {
     variable skip
