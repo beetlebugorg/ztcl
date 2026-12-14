@@ -1,0 +1,1 @@
+- **The line editor of the shell moves by grapheme clusters:** a flag, an emoji with VS16, and a conjunct of an Indic script move and delete as one character, and their widths follow the terminal (#2423).

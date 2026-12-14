@@ -1,15 +1,12 @@
 //! Text helpers of the line editor: UTF-8 clusters, display width, and
 //! word boundaries.
 //!
-//! The editor moves the cursor by clusters. A cluster is one code point
-//! and the code points of width zero after it: combining marks,
-//! variation selectors, and the code point after a zero-width joiner. So
-//! an accent or an emoji sequence moves and deletes as one character.
-//! The width of a cluster is the width of its first code point: 2 for
-//! the wide ranges of East Asian scripts and most emoji, 0 for a control
-//! code, and 1 for the rest. The tables are short ranges of the Unicode
-//! data, enough for a terminal line. A byte that is not valid UTF-8 is
-//! one cluster of width 1.
+//! The editor moves the cursor by clusters: the grapheme clusters of
+//! UAX #29 from `text/seg.zig`, so an accent, an emoji sequence, a flag,
+//! or a conjunct of an Indic script moves and deletes as one character
+//! (ztcl#2423). The width of a cluster is `seg.clusterWidth`: 2 for East
+//! Asian scripts and emoji, 0 for a control code, and 1 for the rest. A
+//! byte that is not valid UTF-8 is one cluster.
 //!
 //! Words follow two rules. A vim `word` is a run of letters, digits, and
 //! `_`, or a run of other characters that are not spaces. A `WORD` is a
@@ -30,97 +27,28 @@ pub fn decode(s: []const u8, i: usize) struct { cp: u21, len: u3 } {
     return .{ .cp = cp, .len = n };
 }
 
-const Range = struct { lo: u21, hi: u21 };
+const seg = @import("../text/seg.zig");
 
-/// Code points of width zero that join the cluster before them.
-const zero_width = [_]Range{
-    .{ .lo = 0x0300, .hi = 0x036F },   .{ .lo = 0x0483, .hi = 0x0489 }, .{ .lo = 0x0591, .hi = 0x05BD },
-    .{ .lo = 0x0610, .hi = 0x061A },   .{ .lo = 0x064B, .hi = 0x065F }, .{ .lo = 0x0E31, .hi = 0x0E31 },
-    .{ .lo = 0x0E34, .hi = 0x0E3A },   .{ .lo = 0x0E47, .hi = 0x0E4E }, .{ .lo = 0x1AB0, .hi = 0x1AFF },
-    .{ .lo = 0x1DC0, .hi = 0x1DFF },   .{ .lo = 0x200B, .hi = 0x200F }, .{ .lo = 0x20D0, .hi = 0x20FF },
-    .{ .lo = 0xFE00, .hi = 0xFE0F },   .{ .lo = 0xFE20, .hi = 0xFE2F }, .{ .lo = 0x1F3FB, .hi = 0x1F3FF },
-    .{ .lo = 0xE0100, .hi = 0xE01EF },
-};
-
-/// Code points of width two.
-const wide = [_]Range{
-    .{ .lo = 0x1100, .hi = 0x115F },   .{ .lo = 0x231A, .hi = 0x231B },   .{ .lo = 0x2329, .hi = 0x232A },
-    .{ .lo = 0x23E9, .hi = 0x23EC },   .{ .lo = 0x25FD, .hi = 0x25FE },   .{ .lo = 0x2614, .hi = 0x2615 },
-    .{ .lo = 0x2648, .hi = 0x2653 },   .{ .lo = 0x26A1, .hi = 0x26A1 },   .{ .lo = 0x26AA, .hi = 0x26AB },
-    .{ .lo = 0x26BD, .hi = 0x26BE },   .{ .lo = 0x26C4, .hi = 0x26C5 },   .{ .lo = 0x26D4, .hi = 0x26D4 },
-    .{ .lo = 0x26EA, .hi = 0x26EA },   .{ .lo = 0x26F2, .hi = 0x26F5 },   .{ .lo = 0x26FA, .hi = 0x26FD },
-    .{ .lo = 0x2705, .hi = 0x2705 },   .{ .lo = 0x270A, .hi = 0x270B },   .{ .lo = 0x2728, .hi = 0x2728 },
-    .{ .lo = 0x274C, .hi = 0x274C },   .{ .lo = 0x2753, .hi = 0x2755 },   .{ .lo = 0x2757, .hi = 0x2757 },
-    .{ .lo = 0x2795, .hi = 0x2797 },   .{ .lo = 0x27B0, .hi = 0x27B0 },   .{ .lo = 0x27BF, .hi = 0x27BF },
-    .{ .lo = 0x2B1B, .hi = 0x2B1C },   .{ .lo = 0x2B50, .hi = 0x2B50 },   .{ .lo = 0x2B55, .hi = 0x2B55 },
-    .{ .lo = 0x2E80, .hi = 0x303E },   .{ .lo = 0x3041, .hi = 0x33FF },   .{ .lo = 0x3400, .hi = 0x4DBF },
-    .{ .lo = 0x4E00, .hi = 0x9FFF },   .{ .lo = 0xA000, .hi = 0xA4CF },   .{ .lo = 0xA960, .hi = 0xA97F },
-    .{ .lo = 0xAC00, .hi = 0xD7A3 },   .{ .lo = 0xF900, .hi = 0xFAFF },   .{ .lo = 0xFE30, .hi = 0xFE4F },
-    .{ .lo = 0xFF00, .hi = 0xFF60 },   .{ .lo = 0xFFE0, .hi = 0xFFE6 },   .{ .lo = 0x16FE0, .hi = 0x18CFF },
-    .{ .lo = 0x1B000, .hi = 0x1B2FF }, .{ .lo = 0x1F004, .hi = 0x1F004 }, .{ .lo = 0x1F0CF, .hi = 0x1F0CF },
-    .{ .lo = 0x1F18E, .hi = 0x1F18E }, .{ .lo = 0x1F191, .hi = 0x1F19A }, .{ .lo = 0x1F200, .hi = 0x1F2FF },
-    .{ .lo = 0x1F300, .hi = 0x1F64F }, .{ .lo = 0x1F680, .hi = 0x1F6FF }, .{ .lo = 0x1F7E0, .hi = 0x1F7EB },
-    .{ .lo = 0x1F90C, .hi = 0x1F9FF }, .{ .lo = 0x1FA70, .hi = 0x1FAFF }, .{ .lo = 0x20000, .hi = 0x2FFFD },
-    .{ .lo = 0x30000, .hi = 0x3FFFD },
-};
-
-fn inRanges(cp: u21, rs: []const Range) bool {
-    var lo: usize = 0;
-    var hi: usize = rs.len;
-    while (lo < hi) {
-        const mid = (lo + hi) / 2;
-        if (cp < rs[mid].lo) hi = mid else if (cp > rs[mid].hi) lo = mid + 1 else return true;
-    }
-    return false;
-}
-
-pub fn isZeroWidth(cp: u21) bool {
-    return inRanges(cp, &zero_width);
-}
-
-/// The columns of one code point on a terminal.
-pub fn cpWidth(cp: u21) u2 {
-    if (cp < 0x20 or (cp >= 0x7F and cp < 0xA0)) return 0;
-    if (isZeroWidth(cp)) return 0;
-    if (inRanges(cp, &wide)) return 2;
-    return 1;
-}
-
-/// The end of the cluster that starts at `i`.
+/// The end of the cluster that starts at `i`: a grapheme cluster of
+/// UAX #29 (`text/seg.zig`).
 pub fn nextCluster(s: []const u8, i: usize) usize {
     if (i >= s.len) return s.len;
-    var d = decode(s, i);
-    var j = i + d.len;
-    var joined = d.cp == 0x200D;
-    while (j < s.len) {
-        d = decode(s, j);
-        if (joined or isZeroWidth(d.cp) or d.cp == 0x200D) {
-            joined = d.cp == 0x200D;
-            j += d.len;
-        } else break;
-    }
-    return j;
+    return @max(seg.graphemeEnd(s, i), i + 1);
 }
 
 /// The start of the cluster that ends at `i`.
 pub fn prevCluster(s: []const u8, i: usize) usize {
     if (i == 0) return 0;
-    // Walk forward from the start of the line: lines are short, and the
-    // forward rule is the only rule.
-    var start: usize = 0;
-    var p: usize = 0;
-    while (p < i) {
-        start = p;
-        p = nextCluster(s, p);
-    }
-    return start;
+    return seg.graphemeBefore(s, @min(i, s.len));
 }
 
-/// The columns of the cluster at `i`.
+/// The columns of the cluster at `i`: the widths of `seg.clusterWidth`,
+/// so a flag or an emoji with VS16 takes 2 columns, and a conjunct of
+/// an Indic script the columns of its parts.
 pub fn clusterWidth(s: []const u8, i: usize) usize {
     if (i >= s.len) return 0;
     if (s[i] == '\t') return 1;
-    return cpWidth(decode(s, i).cp);
+    return seg.clusterWidth(s[i..nextCluster(s, i)], .narrow);
 }
 
 /// The columns of `s`.
@@ -314,4 +242,20 @@ test "words" {
     try t.expectEqual(@as(usize, 4), prevWordStart(s, 13, true));
     try t.expectEqual(@as(usize, 7), emacsForward(s, 3));
     try t.expectEqual(@as(usize, 21), emacsBackward(s, 22));
+}
+
+test "a flag, an emoji with VS16, and an Indic conjunct are one cluster (ztcl#2423)" {
+    const t = std.testing;
+    const flag = "\u{1F1EF}\u{1F1F5}";
+    try t.expectEqual(flag.len, nextCluster(flag, 0));
+    try t.expectEqual(@as(usize, 0), prevCluster(flag, flag.len));
+    try t.expectEqual(@as(usize, 2), width(flag));
+    const smile = "\u{263A}\u{FE0F}x";
+    try t.expectEqual(@as(usize, 6), nextCluster(smile, 0));
+    try t.expectEqual(@as(usize, 3), width(smile));
+    const ksi = "\u{0915}\u{094D}\u{0937}\u{093F}";
+    try t.expectEqual(ksi.len, nextCluster(ksi, 0));
+    try t.expectEqual(@as(usize, 0), prevCluster(ksi, ksi.len));
+    // A byte that is not UTF-8 is a cluster of its own.
+    try t.expectEqual(@as(usize, 1), nextCluster("\xffa", 0));
 }
