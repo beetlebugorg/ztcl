@@ -393,4 +393,5 @@ test {
     _ = @import("jit/x64_dis.zig");
     _ = @import("jit/a64_dis.zig");
     _ = @import("avr/dis.zig");
+    _ = @import("avr/sim.zig");
 }
