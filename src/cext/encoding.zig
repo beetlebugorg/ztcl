@@ -266,6 +266,13 @@ pub fn Tcl_GetEncodingNameForUser(ds: *DString) callconv(.c) [*:0]const u8 {
 }
 
 test "Tcl_GetEncodingNameFromEnvironment reads the locale variables" {
+    // Windows takes the code page: each environment gives utf-8 (#2419).
+    if (builtin.os.tag == .windows) {
+        for ([_][]const [:0]const u8{ &.{"LANG=C"}, &.{}, &.{ "LC_ALL=", "LANG=en_US.UTF-8" } }) |env| {
+            try std.testing.expectEqualStrings("utf-8", envName(env));
+        }
+        return;
+    }
     try std.testing.expectEqualStrings("iso8859-1", envName(&.{"LANG=C"}));
     try std.testing.expectEqualStrings("iso8859-1", envName(&.{}));
     try std.testing.expectEqualStrings("utf-8", envName(&.{ "LC_ALL=", "LANG=en_US.UTF-8" }));
