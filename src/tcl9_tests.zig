@@ -66,6 +66,7 @@ test "the encoding tables of the build work with no file (ztcl#1640)" {
     if (comptime !tcl.encdata.on) return error.SkipZigTest;
     const caps = @backingInt(cap.channels);
     try check(caps, &.{
+        .{ "info complete {a b \"c $dd(\"}", "0", "1" },
         .{ "binary encode hex [encoding convertto shiftjis \"\\u3042\\u30a2\"]", "82a08341", "82a08341" },
         .{ "binary encode hex [encoding convertto cp1252 \"\\u20ac\"]", "80", "80" },
         .{ "encoding convertfrom koi8-r \\xc1", "\u{430}", "\u{430}" },
