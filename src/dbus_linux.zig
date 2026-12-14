@@ -20,7 +20,9 @@
 //! on the same host has the same order.
 //!
 //! Each read and write waits with `poll` until the deadline, so a call
-//! never waits longer than its time limit.
+//! never waits longer than its time limit. A write first tries to send,
+//! and waits only when the socket is full: a reply after a read that
+//! used up the deadline still goes out.
 //!
 //! Copyright (c) 2026 Jeremy Collins
 //! SPDX-License-Identifier: BSD-2-Clause
@@ -100,11 +102,11 @@ fn wait(c: *Conn, events: i16) !void {
 fn writeAll(c: *Conn, bytes: []const u8) !void {
     var off: usize = 0;
     while (off < bytes.len) {
-        try wait(c, linux.POLL.OUT);
         const r = linux.sendto(c.fd, bytes[off..].ptr, bytes.len - off, linux.MSG.NOSIGNAL | linux.MSG.DONTWAIT, null, 0);
         switch (linux.errno(r)) {
             .SUCCESS => off += r,
-            .INTR, .AGAIN => {},
+            .INTR => {},
+            .AGAIN => try wait(c, linux.POLL.OUT),
             else => return error.Io,
         }
     }
@@ -136,13 +138,13 @@ fn writeFds(c: *Conn, bytes: []const u8, fds: []const i32) !void {
     std.mem.writeInt(i32, ctl[@sizeOf(usize) + 4 ..][0..4], 1, builtin.cpu.arch.endian()); // SCM_RIGHTS
     for (fds, 0..) |fd, k| std.mem.writeInt(i32, ctl[head + 4 * k ..][0..4], fd, builtin.cpu.arch.endian());
     while (true) {
-        try wait(c, linux.POLL.OUT);
         const v: iovec = .{ .base = bytes.ptr, .len = bytes.len };
         const m: msghdr = .{ .iov = &v, .control = &ctl, .controllen = std.mem.alignForward(usize, len, @sizeOf(usize)) };
         const r = linux.syscall3(.sendmsg, @bitCast(@as(isize, c.fd)), @intFromPtr(&m), linux.MSG.NOSIGNAL | linux.MSG.DONTWAIT);
         switch (linux.errno(r)) {
             .SUCCESS => return writeAll(c, bytes[r..]),
-            .INTR, .AGAIN => {},
+            .INTR => {},
+            .AGAIN => try wait(c, linux.POLL.OUT),
             else => return error.Io,
         }
     }
