@@ -4,10 +4,10 @@
 
 | Task | Result |
 |---|---|
-| 01 | Build a test file of Zig for `avr-freestanding-none` with `-mcpu=atmega2560`, with u64 math and a call through a pointer, and run it in simavr. Answers open question 1. |
-| 02 | `src/avr/f64.zig`: soft f64 with the host test against the f64 of Zig. |
-| 03 | `src/avr/image.zig`: the format, the writer, the reader, and a test of the round trip. |
-| 04 | `src/avr/vm.zig` for the host: the typed ops, calls, arrays, and the limits. |
-| 05 | `src/avr/compile.zig`: the subset check with errors that name a fix, the type inference, and the code. `ztcl avr check`, `ztcl avr run`, the module `ztcl::avr` with the fake board, and the differential test of `tests/avr/`. |
-| 06 | The board layer of the ATmega2560, the `.hex` writer, and `ztcl avr build`. The simavr test. |
-| 07 | The size check, the page `docs/avr.md`, the reference entries, and the other MCUs. |
+| 01 | `src/avr/enc.zig` and `src/avr/dis.zig`: the encoder and the disassembler, with golden tests. |
+| 02 | `src/avr/sim.zig`: the simulator, with the tests of the instructions and the fake board. |
+| 03 | `src/avr/hex.zig`, the board layer of the ATmega2560, the start code, the UART, and the stop routine. A hand-written program prints in the simulator. |
+| 04 | `src/avr/rt/`: i32 multiply and divide, and soft f64, with the test against the f64 of Zig. |
+| 05 | `src/avr/front.zig`: the subset check with errors that name a fix, and the type inference. `ztcl avr check`, and the module `ztcl::avr` with the fake board. |
+| 06 | `src/avr/gen.zig`: the code generator. `ztcl avr build` and `ztcl avr run`. The differential test of `tests/avr/`, and the fuzzer. |
+| 07 | The size checks, the ATmega1284P and ATmega328P, the page `docs/avr.md`, the reference entries, and the lesson. |
