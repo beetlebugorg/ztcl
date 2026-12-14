@@ -4820,6 +4820,33 @@ test "info frame: the lines of the backslash-newlines of a braced word" {
     try std.testing.expectEqualStrings("3 7 11 15 21", try it.str(try it.evalFile(script)));
 }
 
+test "info frame: the lines of an arm of a switch with no --" {
+    var it: tcl.Interp = undefined;
+    try it.init(std.testing.allocator);
+    defer it.deinit();
+    // The compiler gives the list of arms the form of a list, and an arm
+    // with the text of another arm got the commands of that one. Each
+    // call gets the line it is on in the body of the proc (#2413).
+    const script =
+        \\proc at {} { dict get [info frame -1] line }
+        \\proc run {body} { proc p {} $body; p }
+        \\run {
+        \\    set w b
+        \\    set r [switch $w { b { at } }]
+        \\    lappend r [switch -- $w { b { list [at] } }]
+        \\    foreach i 1 {
+        \\        switch $w {
+        \\            b {
+        \\                lappend r [at]
+        \\            }
+        \\        }
+        \\    }
+        \\    set r
+        \\}
+    ;
+    try std.testing.expectEqualStrings("3 4 8", try it.str(try it.evalFile(script)));
+}
+
 test "the collector keeps the scripts of the levels of info frame" {
     try gcSame(
         \\set r {}

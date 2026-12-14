@@ -809,7 +809,7 @@ fn cmdSwitch(it: *Interp, argv: []const Value, cmd: ?*Cmd) Error!Value {
         // A body of "-" means the body of the next arm.
         while (k + 2 < arms.len and eql(try it.str(arms[k + 1]), "-")) k += 2;
         const r = if (one_list) arm: {
-            const s = try it.scriptOfValue(arms[k + 1], null);
+            const s = try it.scriptAt(arms[k + 1]);
             it.next_site = cmd;
             it.next_within = armWithin(argv[i], try it.str(arms[k + 1]), k + 1);
             break :arm it.evalBody(s, argv, &.{@intFromPtr(arms.ptr)});

@@ -3160,6 +3160,18 @@ pub const Interp = struct {
         return sc;
     }
 
+    /// The script of the text of `v`, parsed from that text: its
+    /// commands point into the text, so `info frame` finds their lines
+    /// in the script around it (#2413). The address names the script.
+    pub fn scriptAt(it: *Interp, v: Value) Error!*Script {
+        if (v != .str) return it.scriptOfValue(v, null);
+        const key: SliceKey = .{ .ptr = @intFromPtr(v.str.ptr), .len = v.str.len };
+        if (it.script_cache.get(key)) |sc| if (sc.text.ptr == v.str.ptr) return sc;
+        const sc = try it.compile(v.str);
+        try it.script_cache.put(it.heap.backing, key, sc);
+        return sc;
+    }
+
     /// The compiled script of `text`. A text that ran before at another
     /// address gets the same script from the text cache, so its sub-scripts
     /// and their bytecode are used again. A script keeps no state of one
