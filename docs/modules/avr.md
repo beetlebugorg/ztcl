@@ -14,7 +14,10 @@ The `ztcl` program has the same commands:
 ztcl avr check blink.tcl -board cr10v3
 ztcl avr build blink.tcl -board cr10v3 -o blink.hex
 ztcl avr run blink.tcl -board cr10v3 -pins
+ztcl avr run lcd.tcl -board cr10v3 -lcd
 ```
+
+`-lcd` prints the 4 lines of the display at the end of the run, and `ztcl::avr::run` gives them as `lcd` in its dict.
 
 ## The subset
 
@@ -37,6 +40,9 @@ ztcl parses the script with its own parser and `expr`. Each word that the board 
 | `avr::pin write PIN 0\|1`, `avr::pin toggle PIN`, `avr::pin read PIN` | Drives and reads a pin. |
 | `avr::adc CHANNEL` | Reads an analog input: 0 to 1023. |
 | `avr::millis`, `avr::delay MS`, `after MS` | The time from Timer0 at 1 kHz. |
+| `avr::lcd clear` | Clears the display and moves to row 0, column 0. |
+| `avr::lcd goto ROW COL` | Moves to a place of the display: ROW 0 to 3, COL 0 to 15. The ST7920 addresses 2 characters at a time, so an odd COL writes a space at COL - 1. Another place stops the program. |
+| `puts lcd TEXT`, `puts -nonewline lcd TEXT` | Writes on the display at the place, with the same words as `puts` on the serial port, ints too. A newline moves to the start of the next row; a character past column 15 is dropped. |
 | `avr::claim GROUP` | Frees the reserved pins of GROUP for the script, such as `stepper` on the board `cr10v3`. A pin with no group, such as a heater, stays reserved. |
 | `avr::uart read`, `avr::uart write BYTE` | The serial port, UART0. `read` gives the next byte, or -1 when no byte has come. `puts` writes to it too. |
 | `avr::eeprom read ADDR`, `avr::eeprom write ADDR BYTE` | The EEPROM. |
@@ -56,9 +62,11 @@ avrdude -p m2560 -c wiring -P /dev/ttyUSB0 -b 115200 -U flash:r:marlin-backup.he
 avrdude -p m2560 -c wiring -P /dev/ttyUSB0 -b 115200 -D -U flash:w:blink.hex:i
 ```
 
-The serial port runs at 115200 baud. Flash `marlin-backup.hex` the same way to put the firmware back. [`examples/avr/cr10v3-hello.tcl`](../../examples/avr/cr10v3-hello.tcl) prints on the serial port and reads the endstops. [`examples/avr/cr10v3-stepper.tcl`](../../examples/avr/cr10v3-stepper.tcl) homes and moves the X stepper from letters on the serial port.
+The serial port runs at 115200 baud. Flash `marlin-backup.hex` the same way to put the firmware back. [`examples/avr/cr10v3-hello.tcl`](../../examples/avr/cr10v3-hello.tcl) prints on the serial port and reads the endstops. [`examples/avr/cr10v3-stepper.tcl`](../../examples/avr/cr10v3-stepper.tcl) homes and moves the X stepper from letters on the serial port. [`examples/avr/cr10v3-lcd.tcl`](../../examples/avr/cr10v3-lcd.tcl) writes the endstops and a counter on the display.
 
-The fake board runs a script in ztcl, with the same output as the chip. `after MS` waits on the clock of the fake board:
+The display of the CR-10 V3 is a 128x64 ST7920 on its 3-wire serial bus, with CS on pin 27, the data on pin 29, and the clock on pin 25, from the `CR10_STOCKDISPLAY` map of Marlin. These pins are reserved as the group `lcd`: `avr::lcd` and `puts lcd` use them, and `avr::pin` cannot drive them.
+
+The fake board runs a script in ztcl, with the same output as the chip. `after MS` waits on the clock of the fake board, and `ztcl::avr::fake lcd` gives the 4 lines of its display:
 
 ```tcl
 package require ztcl::avr

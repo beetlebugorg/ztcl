@@ -170,3 +170,21 @@ test "a reserved pin of the CR-10 V3" {
     defer std.testing.allocator.free(r.out);
     try std.testing.expectEqual(@backingInt(rt.Code.reserved), r.code);
 }
+
+test "the display of the CR-10 V3: puts lcd, goto, clear, and a stop" {
+    const out, const r = try run(&board.cr10v3,
+        \\avr::lcd clear
+        \\puts lcd "temp [expr {200 + 5}]"
+        \\avr::lcd goto 2 3
+        \\puts -nonewline lcd "x"
+        \\puts "serial"
+        \\avr::lcd goto 4 0
+    );
+    defer std.testing.allocator.free(out);
+    try std.testing.expectEqualStrings("serial\n\nerror: no such place on the display: row 0 to 3, column 0 to 15 at line 6\n", out);
+    try std.testing.expectEqual(@backingInt(rt.Code.lcd), r.code);
+    try std.testing.expectEqual(@as(u32, 0), r.lcd_bad);
+    const lines = r.lcd.?;
+    try std.testing.expectEqualStrings("temp 205        ", &lines[0]);
+    try std.testing.expectEqualStrings("   x            ", &lines[2]);
+}

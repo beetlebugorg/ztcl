@@ -97,7 +97,9 @@ pub const Stmt = struct {
         cont,
         ret: ?*Expr,
         eval: *Expr,
-        puts: struct { parts: []Part, newline: bool },
+        /// `chan`: 0 for the default channel, else 1 + the index of the
+        /// channel in `Profile.channels`.
+        puts: struct { parts: []Part, newline: bool, chan: u8 = 0 },
     };
 };
 
@@ -139,6 +141,10 @@ pub const Program = struct {
     globals: []Global,
     arrays: []Array,
     claims: []Claim = &.{},
+    /// The line of the first use of each builtin of the profile, and of
+    /// each channel of `Profile.channels`; 0 for no use.
+    builtin_lines: []u32 = &.{},
+    channel_lines: []u32 = &.{},
 };
 
 /// The kind of an argument of a builtin.
@@ -175,6 +181,8 @@ pub const Profile = struct {
     hints: []const Hint = &.{},
     /// A double in `puts`.
     puts_double: bool = false,
+    /// The channels of `puts` other than stdout, such as "lcd".
+    channels: []const []const u8 = &.{},
 };
 
 /// The hints for the commands that no profile has.
@@ -233,6 +241,8 @@ pub const Front = struct {
     global_ids: std.StringHashMapUnmanaged(u16) = .empty,
     arrays: std.ArrayList(Array) = .empty,
     claims: std.ArrayList(Claim) = .empty,
+    builtin_lines: []u32 = &.{},
+    channel_lines: []u32 = &.{},
     array_ids: std.StringHashMapUnmanaged(u16) = .empty,
     scope: *Scope = undefined,
     /// The line of the script of the first line of the text in parse.
@@ -295,6 +305,10 @@ pub const Front = struct {
 
     /// Checks `text`, the whole script.
     pub fn program(f: *Front, text: []const u8) Error!Program {
+        f.builtin_lines = try f.a.alloc(u32, f.profile.builtins.len);
+        @memset(f.builtin_lines, 0);
+        f.channel_lines = try f.a.alloc(u32, f.profile.channels.len);
+        @memset(f.channel_lines, 0);
         try f.procs.append(f.a, .{ .name = "", .state = .checking });
         try f.proc_ids.put(f.a, "", 0);
         const script = try f.parse(text);
@@ -309,7 +323,7 @@ pub const Front = struct {
         f.scope = &top;
         f.procs.items[0].body = try f.block(script, 1);
         f.procs.items[0].state = .done;
-        var prog: Program = .{ .procs = f.procs.items, .globals = f.globals.items, .arrays = f.arrays.items, .claims = f.claims.items };
+        var prog: Program = .{ .procs = f.procs.items, .globals = f.globals.items, .arrays = f.arrays.items, .claims = f.claims.items, .builtin_lines = f.builtin_lines, .channel_lines = f.channel_lines };
         var why: bound.Failure = .{};
         bound.solve(f.a, &prog, &why) catch |err| switch (err) {
             error.OutOfMemory => return error.OutOfMemory,
@@ -761,6 +775,17 @@ pub const Front = struct {
         return id;
     }
 
+    /// The values of a word `[list A B ...]`, or null.
+    fn listOfWord(f: *Front, w: *const interp.Word) Error!?[]*Expr {
+        if (w.kind != .single or w.kind.single != .script) return null;
+        const sc = w.kind.single.script;
+        if (sc.cmds.len != 1 or !eql(try f.litText(&sc.cmds[0].words[0]) orelse "", "list")) return null;
+        const words = sc.cmds[0].words[1..];
+        const out = try f.a.alloc(*Expr, words.len);
+        for (words, 0..) |*ew, i| out[i] = try f.wordValue(ew);
+        return out;
+    }
+
     /// A word `$name` that names a list.
     fn listWord(f: *Front, w: *const interp.Word) Error!u16 {
         if (w.kind == .single and w.kind.single == .variable) {
@@ -857,7 +882,13 @@ pub const Front = struct {
         const line = f.line;
         // A literal list, such as {1 2 3}, goes into a hidden list first.
         var fill: []Stmt = &.{};
-        const id = if (try f.litText(&w[2])) |t| blk: {
+        const id = if (try f.listOfWord(&w[2])) |elems| blk: {
+            const hid = try f.hiddenList(try std.fmt.allocPrint(f.a, "foreach#list#{d}", .{line}));
+            fill = try f.a.alloc(Stmt, elems.len + 1);
+            fill[0] = .{ .line = line, .k = .{ .set_global = .{ .id = f.arrays.items[hid].len.?, .e = try f.mk(.int, .{ .int = 0 }) } } };
+            for (elems, 1..) |e, i| fill[i] = .{ .line = line, .k = .{ .append = .{ .array = hid, .e = try f.elemValue(hid, e) } } };
+            break :blk hid;
+        } else if (try f.litText(&w[2])) |t| blk: {
             const items = value_mod.parseList(f.a, t) catch return f.fail("the list of foreach is not a list", .{});
             const hid = try f.hiddenList(try std.fmt.allocPrint(f.a, "foreach#list#{d}", .{line}));
             fill = try f.a.alloc(Stmt, items.len + 1);
@@ -909,9 +940,19 @@ pub const Front = struct {
             newline = false;
             i += 1;
         }
+        var chan: u8 = 0;
         if (w.len - i == 2) {
             const ch = try f.litText(&w[i]) orelse "";
-            if (!eql(ch, "stdout")) return f.fail("puts writes to the serial port: leave out the channel, or use stdout", .{});
+            if (!eql(ch, "stdout")) {
+                for (f.profile.channels, 0..) |c, n| if (eql(c, ch)) {
+                    chan = @intCast(n + 1);
+                };
+                if (chan == 0) {
+                    if (f.profile.channels.len == 0) return f.fail("puts writes to the serial port: leave out the channel, or use stdout", .{});
+                    return f.fail("puts writes to stdout, the serial port, or to {s}: \"{s}\" is not a channel", .{ f.profile.channels[0], ch });
+                }
+                if (f.channel_lines[chan - 1] == 0) f.channel_lines[chan - 1] = f.line;
+            }
             i += 1;
         }
         if (w.len - i != 1) return f.fail("puts needs one word", .{});
@@ -922,7 +963,7 @@ pub const Front = struct {
             .single => |p| try f.putsPart(&parts, p),
             .multi => |ps| for (ps) |p| try f.putsPart(&parts, p),
         }
-        return .{ .puts = .{ .parts = parts.items, .newline = newline } };
+        return .{ .puts = .{ .parts = parts.items, .newline = newline, .chan = chan } };
     }
 
     fn putsPart(f: *Front, parts: *std.ArrayList(Part), p: interp.Part) Error!void {
@@ -1097,6 +1138,7 @@ pub const Front = struct {
 
     fn builtin(f: *Front, id: u16, b: Builtin, w: []interp.Word, value: bool) Error!*Expr {
         if (w.len != b.args.len) return f.fail("usage: {s}", .{b.usage});
+        if (f.builtin_lines[id] == 0) f.builtin_lines[id] = f.line;
         if (value and b.result == null) return f.fail("{s} returns no value", .{b.usage});
         var args = try f.a.alloc(*Expr, w.len);
         for (b.args, 0..) |k, i| switch (k) {

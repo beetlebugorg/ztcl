@@ -24,6 +24,9 @@ namespace eval ::ztcl::avr::fake {
     proc reset {} {
         variable now 0
         variable input {}
+        variable lcd [lrepeat 4 [string repeat " " 16]]
+        variable lcd_row 0
+        variable lcd_col 0
         foreach v {mode level drive adc eeprom} {
             variable $v
             ::array unset $v
@@ -91,9 +94,45 @@ namespace eval ::ztcl::avr::fake {
         }
     }
 
-    namespace export reset board input drive setAdc outputs
+    # The 4 text lines of the display, with no spaces at the end.
+    proc lcdLines {} {
+        variable lcd
+        lmap l $lcd {string trimright $l}
+    }
+
+    # A character on the display at the place, as the ST7920 does: a
+    # character past column 15 is dropped, and a newline goes to the
+    # start of the next row.
+    proc lcdPut {text} {
+        variable lcd
+        variable lcd_row
+        variable lcd_col
+        foreach c [split $text ""] {
+            if {$c eq "\n"} {
+                set lcd_row [expr {($lcd_row + 1) % 4}]
+                set lcd_col 0
+                lcdGoto $lcd_row 0
+            } elseif {$lcd_col < 16} {
+                lset lcd $lcd_row [string replace [lindex $lcd $lcd_row] $lcd_col $lcd_col $c]
+                incr lcd_col
+            }
+        }
+    }
+
+    proc lcdGoto {row col} {
+        variable lcd_row $row
+        variable lcd_col $col
+        # The ST7920 addresses 2 characters: an odd column writes a space
+        # before it.
+        if {$col % 2} {
+            variable lcd
+            lset lcd $row [string replace [lindex $lcd $row] $col-1 $col-1 " "]
+        }
+    }
+
+    namespace export reset board input drive setAdc outputs lcdLines
     namespace ensemble create -map {
-        reset reset board board input input drive drive adc setAdc outputs outputs
+        reset reset board board input input drive drive adc setAdc outputs outputs lcd lcdLines
     }
     reset
 }
@@ -106,6 +145,51 @@ proc ::avr::array {name size {type int}} {
     set zero [expr {$type eq "int" ? 0 : 0.0}]
     for {set i 0} {$i < $size} {incr i} {set a($i) $zero}
     return
+}
+
+# The display of the board: avr::lcd clear, avr::lcd goto ROW COL, and
+# puts lcd TEXT.
+proc ::ztcl::avr::fake::lcdCheck {} {
+    variable info
+    if {"lcd" ni [dict values [dict get $info groups]]} {
+        error "[dict get $info name] has no display: avr::lcd and puts lcd need a board with one, such as cr10v3"
+    }
+}
+
+proc ::avr::lcd {sub args} {
+    ::ztcl::avr::fake::lcdCheck
+    switch -- $sub {
+        clear {
+            if {[llength $args]} {error "usage: avr::lcd clear"}
+            set ::ztcl::avr::fake::lcd [lrepeat 4 [string repeat " " 16]]
+            ::ztcl::avr::fake::lcdGoto 0 0
+        }
+        goto {
+            if {[llength $args] != 2} {error "usage: avr::lcd goto ROW COL"}
+            lassign $args row col
+            if {$row < 0 || $row > 3 || $col < 0 || $col > 15} {
+                error "no such place on the display: row 0 to 3, column 0 to 15"
+            }
+            ::ztcl::avr::fake::lcdGoto $row $col
+        }
+        default {error "usage: avr::lcd clear|goto ..."}
+    }
+    return
+}
+
+# puts lcd TEXT writes on the display; each other puts goes on.
+if {[info commands ::ztcl::avr::fake::puts] eq ""} {
+    rename ::puts ::ztcl::avr::fake::puts
+    proc ::puts {args} {
+        set nl [expr {[lindex $args 0] ne "-nonewline"}]
+        set rest [expr {$nl ? $args : [lrange $args 1 end]}]
+        if {[llength $rest] == 2 && [lindex $rest 0] eq "lcd"} {
+            ::ztcl::avr::fake::lcdCheck
+            ::ztcl::avr::fake::lcdPut [lindex $rest 1][expr {$nl ? "\n" : ""}]
+            return
+        }
+        tailcall ::ztcl::avr::fake::puts {*}$args
+    }
 }
 
 # Frees the reserved pins of GROUP on the board, such as stepper.

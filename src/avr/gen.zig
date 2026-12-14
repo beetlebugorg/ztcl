@@ -44,7 +44,7 @@ const Expr = front.Expr;
 const Stmt = front.Stmt;
 
 /// The commands of the board, in the order of `Cmd`.
-pub const Cmd = enum { pin_mode, pin_write, pin_read, pin_toggle, adc, millis, delay, after, uart_read, uart_write, eeprom_read, eeprom_write };
+pub const Cmd = enum { pin_mode, pin_write, pin_read, pin_toggle, adc, millis, delay, after, uart_read, uart_write, eeprom_read, eeprom_write, lcd_clear, lcd_goto };
 
 pub const profile: front.Profile = .{
     .name = "avr",
@@ -66,7 +66,10 @@ pub const profile: front.Profile = .{
         .{ .cmd = "avr::uart", .sub = "write", .args = &.{.{ .value = .int }}, .usage = "avr::uart write BYTE" },
         .{ .cmd = "avr::eeprom", .sub = "read", .args = &.{.{ .value = .int }}, .result = .int, .usage = "avr::eeprom read ADDR" },
         .{ .cmd = "avr::eeprom", .sub = "write", .args = &.{ .{ .value = .int }, .{ .value = .int } }, .usage = "avr::eeprom write ADDR VALUE" },
+        .{ .cmd = "avr::lcd", .sub = "clear", .usage = "avr::lcd clear" },
+        .{ .cmd = "avr::lcd", .sub = "goto", .args = &.{ .{ .value = .int }, .{ .value = .int } }, .usage = "avr::lcd goto ROW COL" },
     },
+    .channels = &.{"lcd"},
     .hints = &.{
         .{ .cmd = "gets", .text = "read the serial port one byte at a time with avr::uart read" },
         .{ .cmd = "clock", .text = "use avr::millis for the time since the start" },
@@ -186,6 +189,7 @@ pub const Gen = struct {
         g.a = Asm.init(g.gpa);
         g.rt = .{ .gpa = g.gpa, .board = b, .a = &g.a };
         const mcu = b.mcu;
+        try g.lcdPins();
 
         // The static SRAM: the counter, the globals, the arrays.
         var at: u32 = mcu.ram_start;
@@ -448,6 +452,12 @@ pub const Gen = struct {
             },
             .eval => |x| try g.expr(x),
             .puts => |p| {
+                // The bytes of `puts lcd` go to the display.
+                if (p.chan == 1) {
+                    try g.ldi(24, 1);
+                    try g.e(.out, .{ .a = 24, .k = board_mod.reg.GPIOR1 - 0x20 });
+                }
+                defer if (p.chan == 1) g.e(.out, .{ .a = 1, .k = board_mod.reg.GPIOR1 - 0x20 }) catch {};
                 for (p.parts) |part| switch (part) {
                     .text => |t| {
                         const addr = g.strings.get(t).?;
@@ -466,6 +476,25 @@ pub const Gen = struct {
                 }
             },
         }
+    }
+
+    /// The pins of the display, when the program uses it.
+    fn lcdPins(g: *Gen) Error!void {
+        const lines = g.prog.builtin_lines;
+        var line: u32 = 0;
+        for ([_]u32{ lines[@backingInt(Cmd.lcd_clear)], lines[@backingInt(Cmd.lcd_goto)], g.prog.channel_lines[0] }) |l| {
+            if (l != 0 and (line == 0 or l < line)) line = l;
+        }
+        if (line == 0) return;
+        g.line = line;
+        const lcd = g.board.lcd orelse return g.fail("{s} has no display: avr::lcd and puts lcd need a board with one, such as cr10v3", .{g.board.name});
+        const cs = g.board.pins[lcd.cs];
+        const sid = g.board.pins[lcd.sid];
+        const sclk = g.board.pins[lcd.sclk];
+        const pin_addr: u16 = @backingInt(cs.port);
+        if (sid.port != cs.port or sclk.port != cs.port or pin_addr + 2 >= 0x40)
+            return g.fail("the display of {s} needs its pins on one port below 0x40", .{g.board.name});
+        g.rt.lcd = .{ .port = @intCast(pin_addr + 2 - 0x20), .ddr = @intCast(pin_addr + 1 - 0x20), .cs = cs.bit, .sid = sid.bit, .sclk = sclk.bit };
     }
 
     /// Z = the address of element `index` of `array`, after the check
@@ -790,7 +819,7 @@ pub const Gen = struct {
             else => try g.operands(args[0], args[1]),
         }
         switch (c) {
-            .pin_mode, .pin_write, .pin_read, .pin_toggle, .adc, .eeprom_read, .eeprom_write => try g.lineArg(),
+            .pin_mode, .pin_write, .pin_read, .pin_toggle, .adc, .eeprom_read, .eeprom_write, .lcd_goto => try g.lineArg(),
             else => {},
         }
         try g.rtCall(switch (c) {
@@ -808,6 +837,8 @@ pub const Gen = struct {
             },
             .eeprom_read => .eeprom_read,
             .eeprom_write => .eeprom_write,
+            .lcd_clear => .lcd_clear,
+            .lcd_goto => .lcd_goto,
         });
     }
 };
@@ -843,6 +874,7 @@ pub fn build(gpa: std.mem.Allocator, board: *const Board, prog: front.Program, d
 
 const Interp = @import("../interp.zig").Interp;
 const sim = @import("sim.zig");
+const St7920 = @import("st7920.zig").St7920;
 
 /// Checks and compiles `text` for `board`. `a` is an arena: the image
 /// lives in it.
@@ -856,6 +888,11 @@ pub fn compile(a: std.mem.Allocator, board: *const Board, text: []const u8, diag
 
 pub const RunResult = struct {
     out: []const u8,
+    /// The 4 text lines of the display of the board, or null for a board
+    /// with no display; `lcd_bad` counts the frames that the display did
+    /// not know.
+    lcd: ?[4][16]u8 = null,
+    lcd_bad: u32 = 0,
     stop: sim.Stop,
     /// GPIOR0 at the stop: a `rt.Code`.
     code: u8,
@@ -886,6 +923,19 @@ pub fn simulate(gpa: std.mem.Allocator, board: *const Board, words: []const u16,
         const p = board.pins[dr.pin];
         c.drive(@backingInt(p.port), p.bit, dr.level);
     }
+    var lcd: ?St7920 = null;
+    if (board.lcd) |l| {
+        const cs = board.pins[l.cs];
+        lcd = .{ .port = @backingInt(cs.port) + 2, .cs = cs.bit, .sid = board.pins[l.sid].bit, .sclk = board.pins[l.sclk].bit };
+        c.lcd = &lcd.?;
+    }
     const st = c.run(opts.max_cycles);
-    return .{ .out = try gpa.dupe(u8, c.out.items), .stop = st, .code = c.data[sim.GPIOR0], .cycles = c.cycles };
+    return .{
+        .out = try gpa.dupe(u8, c.out.items),
+        .stop = st,
+        .code = c.data[sim.GPIOR0],
+        .cycles = c.cycles,
+        .lcd = if (lcd) |l| l.lines() else null,
+        .lcd_bad = if (lcd) |l| l.bad else 0,
+    };
 }

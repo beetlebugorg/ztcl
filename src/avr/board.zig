@@ -43,6 +43,10 @@ pub const Port = enum(u16) {
 
 pub const Pin = struct { port: Port, bit: u3 };
 
+/// An ST7920 display on its 3-wire serial bus: the pin numbers of CS,
+/// the data (SID), and the clock (SCLK). The three pins are on one port.
+pub const Lcd = struct { cs: u8, sid: u8, sclk: u8 };
+
 fn p(port: Port, bit: u3) Pin {
     return .{ .port = port, .bit = bit };
 }
@@ -68,6 +72,8 @@ pub const Board = struct {
     reserved: []const Reserved = &.{},
     /// The ADCSRB register, for the channels from 8 (MUX5), or 0.
     adcsrb: u16 = 0,
+    /// The display of the board, or null.
+    lcd: ?Lcd = null,
     /// The data address of the last byte of SRAM, RAMEND.
     pub fn ramEnd(self: *const Board) u16 {
         return @intCast(self.mcu.data_size - 1);
@@ -137,6 +143,9 @@ pub const cr10v3: Board = .{
     .analog_first = 54,
     .analog_count = 16,
     .adcsrb = 0x7b,
+    // The stock display of Creality: an ST7920 in serial mode, from
+    // CR10_STOCKDISPLAY of Marlin on RAMPS.
+    .lcd = .{ .cs = 27, .sid = 29, .sclk = 25 },
     .reserved = &.{
         .{ .pin = 10, .what = "the heater of the hot end" },
         .{ .pin = 8, .what = "the heater of the bed" },
@@ -150,6 +159,9 @@ pub const cr10v3: Board = .{
         .{ .pin = 60, .what = "the step of the Y stepper", .group = "stepper" },
         .{ .pin = 46, .what = "the step of the Z stepper", .group = "stepper" },
         .{ .pin = 26, .what = "the step of the extruder stepper", .group = "stepper" },
+        .{ .pin = 25, .what = "the clock of the display", .group = "lcd" },
+        .{ .pin = 27, .what = "the CS of the display", .group = "lcd" },
+        .{ .pin = 29, .what = "the data of the display", .group = "lcd" },
     },
 };
 
@@ -186,6 +198,8 @@ pub fn find(name: []const u8) ?*const Board {
 /// the same on each MCU of `all`.
 pub const reg = struct {
     pub const GPIOR0 = 0x3e;
+    pub const GPIOR1 = 0x4a;
+    pub const GPIOR2 = 0x4b;
     pub const EECR = 0x3f;
     pub const EEDR = 0x40;
     pub const EEARL = 0x41;
