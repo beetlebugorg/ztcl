@@ -9,6 +9,7 @@ const gen = @import("gen.zig");
 const board = @import("board.zig");
 const front = @import("../subset/front.zig");
 const rt = @import("rt.zig");
+const sim = @import("sim.zig");
 
 fn run(b: *const board.Board, text: []const u8) !struct { []const u8, gen.RunResult } {
     var arena: std.heap.ArenaAllocator = .init(std.testing.allocator);
@@ -187,4 +188,107 @@ test "the display of the CR-10 V3: puts lcd, goto, clear, and a stop" {
     const lines = r.lcd.?;
     try std.testing.expectEqualStrings("temp 205        ", &lines[0]);
     try std.testing.expectEqualStrings("   x            ", &lines[2]);
+}
+
+/// The net steps on the pins of the Y driver of the CR-10 V3 in a
+/// trace: each rise of STEP, by the level of DIR at the rise.
+fn netSteps(trace: []const sim.Write, invert: bool) i64 {
+    const b = &board.cr10v3;
+    const sp = b.pins[60];
+    const dp = b.pins[61];
+    const s_addr = @backingInt(sp.port) + 2;
+    const d_addr = @backingInt(dp.port) + 2;
+    var level: u8 = 0;
+    var dir: u8 = 0;
+    var net: i64 = 0;
+    for (trace) |w| {
+        if (w.addr == d_addr) dir = (w.value >> dp.bit) & 1;
+        if (w.addr == s_addr) {
+            const now = (w.value >> sp.bit) & 1;
+            if (now == 1 and level == 0) net += if ((dir == 1) != invert) 1 else -1;
+            level = now;
+        }
+    }
+    return net;
+}
+
+test "a stepper runs in the background, turns back in the middle of a move, and its pulses match its place" {
+    var arena: std.heap.ArenaAllocator = .init(std.testing.allocator);
+    defer arena.deinit();
+    var d: front.Diag = .{};
+    const img = gen.compile(arena.allocator(), &board.cr10v3,
+        \\namespace import ztcl::board::*
+        \\stepper y -axis y -speed 5000 -accel 50000 -invert-dir 1 -idle-off 10
+        \\y moveto 1000
+        \\after 30
+        \\set mid [y position]
+        \\y moveto -200
+        \\while {[y busy]} {}
+        \\puts "[expr {$mid > 0 && $mid < 1000}] [y position] [y target]"
+        \\y move 37
+        \\while {[y busy]} {}
+        \\y zero
+        \\puts "[y position] [y busy]"
+    , &d) catch |e| {
+        std.debug.print("line {d}: {s}\n", .{ d.line, d.msg });
+        return e;
+    };
+    var trace: std.ArrayList(sim.Write) = .empty;
+    defer trace.deinit(std.testing.allocator);
+    const r = try gen.simulate(std.testing.allocator, &board.cr10v3, img.words, .{ .trace = &trace, .max_cycles = 200_000_000 });
+    defer std.testing.allocator.free(r.out);
+    try std.testing.expectEqualStrings("1 -200 -200\n0 0\n", r.out);
+    try std.testing.expectEqual(@as(i64, -163), netSteps(trace.items, true));
+}
+
+test "an encoder counts the clicks of the knob and the presses of its button" {
+    var arena: std.heap.ArenaAllocator = .init(std.testing.allocator);
+    defer arena.deinit();
+    var d: front.Diag = .{};
+    const img = try gen.compile(arena.allocator(), &board.cr10v3,
+        \\ztcl::board::encoder knob -a 33 -b 31 -button 35
+        \\after 50
+        \\puts "[knob count] [knob pressed]"
+        \\after 100
+        \\puts "[knob count] [knob pressed] [knob pressed]"
+        \\knob zero
+        \\puts [knob count]
+    , &d);
+    // A click up from 10 ms, a press at 60 ms, then two clicks down.
+    const drive = [_]gen.Drive{
+        .{ .pin = 31, .level = 0, .at = 10 },  .{ .pin = 33, .level = 0, .at = 20 },
+        .{ .pin = 31, .level = 1, .at = 30 },  .{ .pin = 33, .level = 1, .at = 40 },
+        .{ .pin = 35, .level = 0, .at = 60 },  .{ .pin = 35, .level = 1, .at = 120 },
+        .{ .pin = 33, .level = 0, .at = 70 },  .{ .pin = 31, .level = 0, .at = 75 },
+        .{ .pin = 33, .level = 1, .at = 80 },  .{ .pin = 31, .level = 1, .at = 85 },
+        .{ .pin = 33, .level = 0, .at = 90 },  .{ .pin = 31, .level = 0, .at = 95 },
+        .{ .pin = 33, .level = 1, .at = 100 }, .{ .pin = 31, .level = 1, .at = 105 },
+    };
+    const r = try gen.simulate(std.testing.allocator, &board.cr10v3, img.words, .{ .drive = &drive, .max_cycles = 100_000_000 });
+    defer std.testing.allocator.free(r.out);
+    try std.testing.expectEqualStrings("1 0\n-1 1 0\n0\n", r.out);
+}
+
+test "the errors of a stepper and an encoder" {
+    var arena: std.heap.ArenaAllocator = .init(std.testing.allocator);
+    defer arena.deinit();
+    const cases = [_]struct { []const u8, []const u8 }{
+        .{ "ztcl::board::stepper y -axis q", "has no axis \"q\"; the axes are: x y z e" },
+        .{ "ztcl::board::stepper y -step 10 -dir 61", "pin 10 is the heater of the hot end" },
+        .{ "ztcl::board::stepper y -axis y -speed 20000", "-speed of y: 20000 is outside 1 to 10000" },
+        .{ "ztcl::board::stepper y -axis y\ny moveto", "usage: y moveto POS" },
+        .{ "ztcl::board::stepper y -axis y\ny spin", "no such form of y" },
+        .{ "ztcl::board::stepper y -axis y -fast 1", "bad option \"-fast\"" },
+        .{ "proc p {} {ztcl::board::stepper y -axis y}\np", "goes at the top level" },
+        .{ "set s 5\nztcl::board::stepper y -axis y -speed $s", "must be known before the run" },
+        .{ "ztcl::board::encoder k -a 33", "needs -a PIN and -b PIN" },
+    };
+    for (cases) |c| {
+        var d: front.Diag = .{};
+        try std.testing.expectError(error.Subset, gen.compile(arena.allocator(), &board.cr10v3, c[0], &d));
+        if (std.mem.indexOf(u8, d.msg, c[1]) == null) {
+            std.debug.print("{s}: {s}\n", .{ c[0], d.msg });
+            return error.TestUnexpectedResult;
+        }
+    }
 }

@@ -135,12 +135,36 @@ pub const Array = struct { name: []const u8, ty: Type, size: u32, len: ?u16 = nu
 
 pub const Claim = struct { name: []const u8, line: u32 };
 
+/// A command that a script makes, as a Tk widget: `ztcl::board::stepper
+/// y -axis y` makes the command `y`, and `y moveto 100` is a builtin of
+/// the kind with the index of the object as its first argument.
+pub const ObjectKind = struct {
+    /// The command that makes an object: "ztcl::board::stepper".
+    cmd: []const u8,
+    /// The `cmd` of the builtins of the objects, whose first argument
+    /// is the index of the object.
+    methods: []const u8,
+    /// The options, each with a value: "-axis".
+    options: []const []const u8,
+    usage: []const u8,
+};
+
+pub const Option = struct { key: []const u8, value: []const u8 };
+
+pub const Object = struct {
+    kind: u16,
+    name: []const u8,
+    options: []const Option,
+    line: u32,
+};
+
 pub const Program = struct {
     /// Proc 0 is the top level.
     procs: []Proc,
     globals: []Global,
     arrays: []Array,
     claims: []Claim = &.{},
+    objects: []Object = &.{},
     /// The line of the first use of each builtin of the profile, and of
     /// each channel of `Profile.channels`; 0 for no use.
     builtin_lines: []u32 = &.{},
@@ -177,6 +201,7 @@ pub const Profile = struct {
     /// level (`ztcl::board::claim stepper`), or null. The back end checks the
     /// group.
     claim_cmd: ?[]const u8 = null,
+    objects: []const ObjectKind = &.{},
     funcs: []const Func = &.{ .int, .double, .abs, .min, .max },
     hints: []const Hint = &.{},
     /// A double in `puts`.
@@ -241,6 +266,8 @@ pub const Front = struct {
     global_ids: std.StringHashMapUnmanaged(u16) = .empty,
     arrays: std.ArrayList(Array) = .empty,
     claims: std.ArrayList(Claim) = .empty,
+    objects: std.ArrayList(Object) = .empty,
+    object_ids: std.StringHashMapUnmanaged(u16) = .empty,
     /// The short names of `namespace import`, and their full names.
     imports: std.StringHashMapUnmanaged([]const u8) = .empty,
     builtin_lines: []u32 = &.{},
@@ -329,7 +356,7 @@ pub const Front = struct {
         f.scope = &top;
         f.procs.items[0].body = try f.block(script, 1);
         f.procs.items[0].state = .done;
-        var prog: Program = .{ .procs = f.procs.items, .globals = f.globals.items, .arrays = f.arrays.items, .claims = f.claims.items, .builtin_lines = f.builtin_lines, .channel_lines = f.channel_lines };
+        var prog: Program = .{ .procs = f.procs.items, .globals = f.globals.items, .arrays = f.arrays.items, .claims = f.claims.items, .objects = f.objects.items, .builtin_lines = f.builtin_lines, .channel_lines = f.channel_lines };
         var why: bound.Failure = .{};
         bound.solve(f.a, &prog, &why) catch |err| switch (err) {
             error.OutOfMemory => return error.OutOfMemory,
@@ -568,6 +595,7 @@ pub const Front = struct {
             // The array command keeps its full name: a short array is the
             // array of Tcl.
             if (f.profile.claim_cmd) |c| try names.append(f.a, c);
+            for (f.profile.objects) |o| try names.append(f.a, o.cmd);
             for (names.items) |full| {
                 const t = tailOf(full) orelse continue;
                 if (!eql(full[0 .. full.len - t.len - 2], ns)) continue;
@@ -673,7 +701,32 @@ pub const Front = struct {
             try f.claims.append(f.a, .{ .name = g, .line = line });
             return null;
         };
+        for (f.profile.objects, 0..) |o, k| if (eql(name, o.cmd)) {
+            try f.objectStmt(@intCast(k), o, w, line);
+            return null;
+        };
         return S.s(line, .{ .eval = try f.command(w, false) });
+    }
+
+    /// `KIND NAME ?-option value ...?` at the top level: the command NAME.
+    fn objectStmt(f: *Front, kind: u16, o: ObjectKind, w: []interp.Word, line: u32) Error!void {
+        if (f.scope.proc != 0) return f.fail("{s} goes at the top level of the script, as the compiler must know each command before the run", .{o.cmd});
+        if (w.len < 2 or w.len % 2 != 0) return f.fail("usage: {s}", .{o.usage});
+        const name = try f.litText(&w[1]) orelse return f.fail("the name of a {s} must be a plain word", .{o.cmd});
+        if (name.len == 0 or std.mem.indexOf(u8, name, "::") != null) return f.fail("the name of a {s} is a plain word with no ::", .{o.cmd});
+        if (f.object_ids.contains(name) or f.proc_ids.contains(name)) return f.fail("the command \"{s}\" exists", .{name});
+        var opts: std.ArrayList(Option) = .empty;
+        var i: usize = 2;
+        while (i < w.len) : (i += 2) {
+            const key = try f.litText(&w[i]) orelse return f.fail("an option of {s} must be a plain word", .{o.cmd});
+            for (o.options) |known| {
+                if (eql(known, key)) break;
+            } else return f.fail("bad option \"{s}\": must be {s}", .{ key, try std.mem.join(f.a, ", ", o.options) });
+            const v = try f.litText(&w[i + 1]) orelse return f.fail("the value of {s} must be known before the run: a number or a word, not a variable", .{key});
+            try opts.append(f.a, .{ .key = key, .value = v });
+        }
+        try f.object_ids.put(f.a, name, @intCast(f.objects.items.len));
+        try f.objects.append(f.a, .{ .kind = kind, .name = name, .options = opts.items, .line = line });
     }
 
     fn ifStmt(f: *Front, w: []interp.Word) Error!Stmt.Kind {
@@ -1141,6 +1194,21 @@ pub const Front = struct {
                 return f.mk(.int, .{ .int = @intCast(cp) });
             }
         }
+        // An object: the builtins of its kind, by the subcommand.
+        if (f.object_ids.get(name)) |oid| {
+            const obj = f.objects.items[oid];
+            const kind = f.profile.objects[obj.kind];
+            const sub = if (w.len >= 2) try f.litText(&w[1]) orelse "" else "";
+            var forms: std.ArrayList(u8) = .empty;
+            for (f.profile.builtins, 0..) |b, id| {
+                if (!eql(b.cmd, kind.methods)) continue;
+                if (eql(b.sub.?, sub)) return f.builtinOf(@intCast(id), b, w[2..], value, oid);
+                try forms.appendSlice(f.a, "\n  ");
+                try forms.appendSlice(f.a, name);
+                try forms.appendSlice(f.a, b.usage[kind.methods.len..]);
+            }
+            return f.fail("no such form of {s}. The forms are:{s}", .{ name, forms.items });
+        }
         // The builtins of the profile, by the command and the subcommand.
         var has_cmd = false;
         for (f.profile.builtins, 0..) |b, id| {
@@ -1187,28 +1255,41 @@ pub const Front = struct {
     }
 
     fn builtin(f: *Front, id: u16, b: Builtin, w: []interp.Word, value: bool) Error!*Expr {
-        if (w.len != b.args.len) return f.fail("usage: {s}", .{b.usage});
+        return f.builtinOf(id, b, w, value, null);
+    }
+
+    /// A builtin; with `obj`, a method: its first argument is the index
+    /// of the object, and `w` has the others.
+    fn builtinOf(f: *Front, id: u16, b: Builtin, w: []interp.Word, value: bool, obj: ?u16) Error!*Expr {
+        const extra: usize = @intFromBool(obj != null);
+        // The usage of a method names the object: "y moveto POS".
+        const usage = if (obj) |o| blk: {
+            const kind = f.profile.objects[f.objects.items[o].kind];
+            break :blk try std.mem.concat(f.a, u8, &.{ f.objects.items[o].name, b.usage[kind.methods.len..] });
+        } else b.usage;
+        if (w.len + extra != b.args.len) return f.fail("usage: {s}", .{usage});
         if (f.builtin_lines[id] == 0) f.builtin_lines[id] = f.line;
-        if (value and b.result == null) return f.fail("{s} returns no value", .{b.usage});
-        var args = try f.a.alloc(*Expr, w.len);
-        for (b.args, 0..) |k, i| switch (k) {
+        if (value and b.result == null) return f.fail("{s} returns no value", .{usage});
+        var args = try f.a.alloc(*Expr, b.args.len);
+        if (obj) |o| args[0] = try f.mk(.int, .{ .int = o });
+        for (b.args[extra..], extra..) |k, i| switch (k) {
             .value => |t| {
-                var e = try f.wordValue(&w[i]);
+                var e = try f.wordValue(&w[i - extra]);
                 if (e.ty != t) {
                     if (t == .double) {
                         e = try f.mk(.double, .{ .func = .{ .f = .double, .args = try f.one(e) } });
-                    } else return f.fail("usage: {s}. Argument {d} must be an int: use int()", .{ b.usage, i + 1 });
+                    } else return f.fail("usage: {s}. Argument {d} must be an int: use int()", .{ usage, i + 1 - extra });
                 }
                 args[i] = e;
             },
             .word => |words| {
-                const t = try f.litText(&w[i]) orelse return f.fail("usage: {s}", .{b.usage});
+                const t = try f.litText(&w[i - extra]) orelse return f.fail("usage: {s}", .{usage});
                 for (words, 0..) |x, j| {
                     if (eql(x, t)) {
                         args[i] = try f.mk(.int, .{ .int = @intCast(j) });
                         break;
                     }
-                } else return f.fail("usage: {s}. \"{s}\" is not one of: {s}", .{ b.usage, t, try std.mem.join(f.a, ", ", words) });
+                } else return f.fail("usage: {s}. \"{s}\" is not one of: {s}", .{ usage, t, try std.mem.join(f.a, ", ", words) });
             },
         };
         return f.mk(b.result orelse .int, .{ .builtin = .{ .id = id, .args = args } });

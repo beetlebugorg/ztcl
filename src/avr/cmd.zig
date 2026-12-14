@@ -160,7 +160,14 @@ fn boardInfo(it: *Interp, argv: []const Value, _: ?*interp.Cmd) interp.Error!Val
             try groups.append(it.alloc(), .{ .str = g });
         }
     }
+    // The axes of the stepper drivers: name {step dir enable invert}.
+    var axes: std.ArrayList(Value) = .empty;
+    for (b.axes) |ax| {
+        try axes.append(it.alloc(), .{ .str = ax.name });
+        try axes.append(it.alloc(), try value.newList(it.alloc(), &.{ .{ .int = ax.step }, .{ .int = ax.dir }, .{ .int = ax.enable }, .{ .int = @intFromBool(ax.invert_dir) } }));
+    }
     return value.newList(it.alloc(), &.{
+        .{ .str = "axes" },     try value.newList(it.alloc(), axes.items),
         .{ .str = "name" },     .{ .str = b.name },
         .{ .str = "mcu" },      .{ .str = b.mcu.name },
         .{ .str = "pins" },     .{ .int = @intCast(b.pins.len) },

@@ -32,6 +32,7 @@
 const std = @import("std");
 const enc = @import("enc.zig");
 const rt_mod = @import("rt.zig");
+const motion_mod = @import("motion.zig");
 const board_mod = @import("board.zig");
 const front = @import("../subset/front.zig");
 
@@ -44,7 +45,7 @@ const Expr = front.Expr;
 const Stmt = front.Stmt;
 
 /// The commands of the board, in the order of `Cmd`.
-pub const Cmd = enum { pin_mode, pin_write, pin_read, pin_toggle, adc, millis, after, uart_read, uart_write, eeprom_read, eeprom_write, lcd_clear, lcd_goto, lcd_pixel, lcd_line, lcd_fill, lcd_show };
+pub const Cmd = enum { pin_mode, pin_write, pin_read, pin_toggle, adc, millis, after, uart_read, uart_write, eeprom_read, eeprom_write, lcd_clear, lcd_goto, lcd_pixel, lcd_line, lcd_fill, lcd_show, st_moveto, st_move, st_position, st_target, st_busy, st_stop, st_zero, enc_count, enc_pressed, enc_zero };
 
 pub const profile: front.Profile = .{
     .name = "avr",
@@ -71,8 +72,22 @@ pub const profile: front.Profile = .{
         .{ .cmd = "ztcl::board::lcd", .sub = "line", .args = &.{ .{ .value = .int }, .{ .value = .int }, .{ .value = .int }, .{ .value = .int }, .{ .value = .int } }, .usage = "ztcl::board::lcd line X0 Y0 X1 Y1 ON" },
         .{ .cmd = "ztcl::board::lcd", .sub = "fill", .args = &.{.{ .value = .int }}, .usage = "ztcl::board::lcd fill ON" },
         .{ .cmd = "ztcl::board::lcd", .sub = "show", .usage = "ztcl::board::lcd show" },
+        .{ .cmd = "<stepper>", .sub = "moveto", .args = &.{ .{ .value = .int }, .{ .value = .int } }, .usage = "<stepper> moveto POS" },
+        .{ .cmd = "<stepper>", .sub = "move", .args = &.{ .{ .value = .int }, .{ .value = .int } }, .usage = "<stepper> move STEPS" },
+        .{ .cmd = "<stepper>", .sub = "position", .args = &.{.{ .value = .int }}, .result = .int, .usage = "<stepper> position" },
+        .{ .cmd = "<stepper>", .sub = "target", .args = &.{.{ .value = .int }}, .result = .int, .usage = "<stepper> target" },
+        .{ .cmd = "<stepper>", .sub = "busy", .args = &.{.{ .value = .int }}, .result = .int, .usage = "<stepper> busy" },
+        .{ .cmd = "<stepper>", .sub = "stop", .args = &.{.{ .value = .int }}, .usage = "<stepper> stop" },
+        .{ .cmd = "<stepper>", .sub = "zero", .args = &.{.{ .value = .int }}, .usage = "<stepper> zero" },
+        .{ .cmd = "<encoder>", .sub = "count", .args = &.{.{ .value = .int }}, .result = .int, .usage = "<encoder> count" },
+        .{ .cmd = "<encoder>", .sub = "pressed", .args = &.{.{ .value = .int }}, .result = .int, .usage = "<encoder> pressed" },
+        .{ .cmd = "<encoder>", .sub = "zero", .args = &.{.{ .value = .int }}, .usage = "<encoder> zero" },
     },
     .channels = &.{"lcd"},
+    .objects = &.{
+        .{ .cmd = "ztcl::board::stepper", .methods = "<stepper>", .options = &.{ "-axis", "-step", "-dir", "-enable", "-invert-dir", "-speed", "-accel", "-idle-off" }, .usage = "ztcl::board::stepper NAME ?-axis NAME? ?-step PIN -dir PIN -enable PIN? ?-invert-dir 0|1? ?-speed STEPS/S? ?-accel STEPS/S2? ?-idle-off MS?" },
+        .{ .cmd = "ztcl::board::encoder", .methods = "<encoder>", .options = &.{ "-a", "-b", "-button" }, .usage = "ztcl::board::encoder NAME -a PIN -b PIN ?-button PIN?" },
+    },
     .hints = &.{
         .{ .cmd = "gets", .text = "read the serial port one byte at a time with ztcl::board::uart read" },
         .{ .cmd = "vwait", .text = "there is no event loop. Use a while loop with clock milliseconds" },
@@ -119,6 +134,10 @@ pub const Gen = struct {
     proc: u16 = 0,
     loops: std.ArrayList(struct { brk: Label, cont: Label }) = .empty,
     line: u32 = 0,
+    /// The steppers and encoders, and the address of the state of each
+    /// object of the script.
+    motion: motion_mod.Motion = .{},
+    obj_base: []u16 = &.{},
 
     fn fail(g: *Gen, comptime fmt: []const u8, args: anytype) Error {
         g.diag.line = g.line;
@@ -208,6 +227,28 @@ pub const Gen = struct {
             g.array_addr[i] = @intCast(@min(at, 0xffff));
             at += ar.size * size(ar.ty);
         }
+        // The state of the steppers and the encoders.
+        if (g.prog.objects.len > 0) {
+            g.obj_base = try g.gpa.alloc(u16, g.prog.objects.len);
+            var st: std.ArrayList(motion_mod.Stepper) = .empty;
+            var en: std.ArrayList(motion_mod.Encoder) = .empty;
+            for (g.prog.objects, 0..) |o, i| {
+                g.obj_base[i] = @intCast(@min(at, 0xffff));
+                g.line = o.line;
+                if (o.kind == 0) {
+                    var s = try g.stepperOf(o);
+                    s.base = g.obj_base[i];
+                    try st.append(g.gpa, s);
+                    at += motion_mod.Stepper.size;
+                } else {
+                    var x = try g.encoderOf(o);
+                    x.base = g.obj_base[i];
+                    try en.append(g.gpa, x);
+                    at += motion_mod.Encoder.size;
+                }
+            }
+            g.motion = .{ .steppers = st.items, .encoders = en.items };
+        }
         // The frame of the graphics and the marks of its rows.
         const bl = g.prog.builtin_lines;
         if (bl[@backingInt(Cmd.lcd_pixel)] != 0 or bl[@backingInt(Cmd.lcd_line)] != 0 or bl[@backingInt(Cmd.lcd_fill)] != 0 or bl[@backingInt(Cmd.lcd_show)] != 0) {
@@ -216,7 +257,9 @@ pub const Gen = struct {
         }
         const static_end = at;
         if (static_end + margin + 64 > mcu.data_size) return g.fail("the globals and arrays need {d} bytes of SRAM, and {s} has {d}", .{ static_end - mcu.ram_start, mcu.name, mcu.data_size - mcu.ram_start });
-        g.rt.stack_limit = @intCast(static_end + margin);
+        // The interrupt of the motion pushes 20 bytes more.
+        g.rt.stack_limit = @intCast(static_end + margin + @as(u32, if (g.prog.objects.len > 0) 24 else 0));
+        if (g.prog.objects.len > 0) g.rt.motion = g.motion;
 
         // The vectors, then the data, then the code.
         const start = try g.label();
@@ -810,6 +853,90 @@ pub const Gen = struct {
         }
     }
 
+    fn methodOf(c: Cmd) ?motion_mod.Method {
+        return switch (c) {
+            .st_moveto => .moveto,
+            .st_move => .move,
+            .st_position => .position,
+            .st_target => .target,
+            .st_busy => .busy,
+            .st_stop => .stop,
+            .st_zero => .zero,
+            .enc_count => .count,
+            .enc_pressed => .pressed,
+            .enc_zero => .enc_zero,
+            else => null,
+        };
+    }
+
+    fn optInt(g: *Gen, o: front.Object, key: []const u8, lo: i64, hi: i64) Error!?i64 {
+        for (o.options) |x| if (std.mem.eql(u8, x.key, key)) {
+            const n = std.fmt.parseInt(i64, x.value, 0) catch return g.fail("{s} of {s}: \"{s}\" is not an integer", .{ key, o.name, x.value });
+            if (n < lo or n > hi) return g.fail("{s} of {s}: {d} is outside {d} to {d}", .{ key, o.name, n, lo, hi });
+            return n;
+        };
+        return null;
+    }
+
+    /// A pin of an object: on the board, not reserved but in a group.
+    fn objPin(g: *Gen, o: front.Object, what: []const u8, n: i64) Error!motion_mod.Pin {
+        if (n < 0 or n >= g.board.pins.len) return g.fail("{s} of {s}: {s} has no pin {d}", .{ what, o.name, g.board.name, n });
+        if (g.board.isReserved(@intCast(n))) |r| if (r.group == null or !std.mem.eql(u8, r.group.?, "stepper"))
+            return g.fail("{s} of {s}: pin {d} is {s} on {s}", .{ what, o.name, n, r.what, g.board.name });
+        const p = g.board.pins[@intCast(n)];
+        return .{ .pin = @backingInt(p.port), .bit = p.bit };
+    }
+
+    fn stepperOf(g: *Gen, o: front.Object) Error!motion_mod.Stepper {
+        var step: ?i64 = try g.optInt(o, "-step", 0, 255);
+        var dir: ?i64 = try g.optInt(o, "-dir", 0, 255);
+        var en: ?i64 = try g.optInt(o, "-enable", 0, 255);
+        var inv = (try g.optInt(o, "-invert-dir", 0, 1)) orelse -1;
+        for (o.options) |x| if (std.mem.eql(u8, x.key, "-axis")) {
+            const ax = for (g.board.axes) |ax| {
+                if (std.mem.eql(u8, ax.name, x.value)) break ax;
+            } else {
+                var names: std.ArrayList(u8) = .empty;
+                for (g.board.axes) |ax| {
+                    try names.appendSlice(g.gpa, " ");
+                    try names.appendSlice(g.gpa, ax.name);
+                }
+                return g.fail("{s} has no axis \"{s}\"; the axes are:{s}", .{ g.board.name, x.value, if (names.items.len == 0) " none" else names.items });
+            };
+            step = step orelse ax.step;
+            dir = dir orelse ax.dir;
+            en = en orelse ax.enable;
+            if (inv < 0) inv = @intFromBool(ax.invert_dir);
+        };
+        if (step == null or dir == null) return g.fail("stepper {s} needs -axis, or -step and -dir", .{o.name});
+        const speed = (try g.optInt(o, "-speed", 1, motion_mod.rate / 2)) orelse 1000;
+        const accel = (try g.optInt(o, "-accel", 24, 10_000_000)) orelse 4000;
+        const idle = (try g.optInt(o, "-idle-off", 0, 3_600_000)) orelse 0;
+        const r: u64 = motion_mod.rate;
+        return .{
+            .step = try g.objPin(o, "-step", step.?),
+            .dir = try g.objPin(o, "-dir", dir.?),
+            .enable = if (en) |n| try g.objPin(o, "-enable", n) else null,
+            .invert_dir = inv == 1,
+            .vmax = @intCast((@as(u64, @intCast(speed)) << 24) / r),
+            .accel = @intCast(@max(1, (@as(u64, @intCast(accel)) << 24) / (r * r))),
+            .idle_ticks = @intCast(@as(u64, @intCast(idle)) * r / 1000),
+            .base = 0,
+        };
+    }
+
+    fn encoderOf(g: *Gen, o: front.Object) Error!motion_mod.Encoder {
+        const pa = (try g.optInt(o, "-a", 0, 255)) orelse return g.fail("encoder {s} needs -a PIN and -b PIN", .{o.name});
+        const pb = (try g.optInt(o, "-b", 0, 255)) orelse return g.fail("encoder {s} needs -a PIN and -b PIN", .{o.name});
+        const btn = try g.optInt(o, "-button", 0, 255);
+        return .{
+            .a = try g.objPin(o, "-a", pa),
+            .b = try g.objPin(o, "-b", pb),
+            .button = if (btn) |n| try g.objPin(o, "-button", n) else null,
+            .base = 0,
+        };
+    }
+
     fn builtin(g: *Gen, c: Cmd, args: []const *Expr) Error!void {
         // The reserved pins of the board, when the pin is a number.
         switch (c) {
@@ -820,6 +947,11 @@ pub const Gen = struct {
                 };
             },
             else => {},
+        }
+        if (methodOf(c)) |m| {
+            const base = g.obj_base[@intCast(args[0].k.int)];
+            if (args.len > 1) try g.expr(args[1]);
+            return motion_mod.method(&g.rt, m, base) catch |err| g.encErr(err);
         }
         switch (c) {
             .lcd_pixel, .lcd_line => {
@@ -869,7 +1001,7 @@ pub const Gen = struct {
             .eeprom_write => .eeprom_write,
             .lcd_clear => .lcd_clear,
             .lcd_goto => .lcd_goto,
-            .lcd_pixel, .lcd_line, .lcd_fill, .lcd_show => unreachable,
+            else => unreachable,
         });
     }
 };
@@ -941,7 +1073,8 @@ pub const RunOptions = struct {
     drive: []const Drive = &.{},
 };
 
-pub const Drive = struct { pin: u8, level: u1 };
+/// A pin that something outside drives to `level` from `at` ms of the run.
+pub const Drive = struct { pin: u8, level: u1, at: u32 = 0 };
 
 /// Runs an image in the simulator of `board`. The output lives in `gpa`.
 pub fn simulate(gpa: std.mem.Allocator, board: *const Board, words: []const u16, opts: RunOptions) !RunResult {
@@ -952,7 +1085,7 @@ pub fn simulate(gpa: std.mem.Allocator, board: *const Board, words: []const u16,
     c.adc_in = opts.adc;
     c.trace = opts.trace;
     for (opts.drive) |dr| {
-        if (dr.pin >= board.pins.len) continue;
+        if (dr.pin >= board.pins.len or dr.at != 0) continue;
         const p = board.pins[dr.pin];
         c.drive(@backingInt(p.port), p.bit, dr.level);
     }
@@ -963,7 +1096,23 @@ pub fn simulate(gpa: std.mem.Allocator, board: *const Board, words: []const u16,
         lcd = .{ .wires = wires };
         c.lcd = &lcd.?;
     }
-    const st = c.run(opts.max_cycles);
+    // The drives with a time, in the order of their times.
+    var st: sim.Stop = .cycles;
+    var done_at: u32 = 0;
+    while (true) {
+        var next: ?u32 = null;
+        for (opts.drive) |dr| if (dr.at > done_at and (next == null or dr.at < next.?)) {
+            next = dr.at;
+        };
+        const until = if (next) |n| @min(opts.max_cycles, @as(u64, n) * (board.f_cpu / 1000)) else opts.max_cycles;
+        st = c.run(until);
+        if (st != .cycles or next == null or until == opts.max_cycles) break;
+        for (opts.drive) |dr| if (dr.at == next.? and dr.pin < board.pins.len) {
+            const p = board.pins[dr.pin];
+            c.drive(@backingInt(p.port), p.bit, dr.level);
+        };
+        done_at = next.?;
+    }
     return .{
         .out = try gpa.dupe(u8, c.out.items),
         .stop = st,

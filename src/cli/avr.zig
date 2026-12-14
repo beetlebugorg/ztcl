@@ -18,7 +18,7 @@ const front = tcl.subset;
 pub const usage =
     \\usage: ztcl avr check FILE ?-board NAME?
     \\       ztcl avr build FILE ?-board NAME? ?-o OUT.hex? ?-list?
-    \\       ztcl avr run FILE ?-board NAME? ?-in TEXT? ?-adc CHANNEL=VALUE? ?-drive PIN=0|1? ?-max-cycles N? ?-pins? ?-lcd?
+    \\       ztcl avr run FILE ?-board NAME? ?-in TEXT? ?-adc CHANNEL=VALUE? ?-drive PIN=0|1[@MS]? ?-max-cycles N? ?-pins? ?-lcd?
     \\       ztcl avr boards
     \\
     \\FILE is a script of the AVR subset of Tcl, or a .hex file for run.
@@ -37,7 +37,7 @@ const Opts = struct {
     max_cycles: u64 = 1_000_000_000,
     pins: bool = false,
     lcd: bool = false,
-    drive: [16]avr.gen.Drive = undefined,
+    drive: [256]avr.gen.Drive = undefined,
     ndrive: usize = 0,
 };
 
@@ -74,14 +74,17 @@ fn parseOpts(args: []const [:0]const u8, out: *Io.Writer) !?Opts {
             }
             o.adc[ch] = v;
         } else if (std.mem.eql(u8, arg, "-drive") and value != null) {
+            // PIN=LEVEL, or PIN=LEVEL@MS from MS ms of the run.
             const eq = std.mem.indexOfScalar(u8, value.?, '=') orelse 0;
+            const amp = std.mem.indexOfScalar(u8, value.?, '@') orelse value.?.len;
             const pin = std.fmt.parseInt(u8, value.?[0..eq], 10) catch 255;
-            const lv = std.fmt.parseInt(u1, value.?[eq + 1 ..], 10) catch null;
-            if (eq == 0 or pin >= o.board.pins.len or lv == null or o.ndrive == o.drive.len) {
-                try out.print("-drive needs PIN=0 or PIN=1 for a pin of the board\n", .{});
+            const lv = if (eq < amp) std.fmt.parseInt(u1, value.?[eq + 1 .. amp], 10) catch null else null;
+            const at = if (amp < value.?.len) std.fmt.parseInt(u32, value.?[amp + 1 ..], 10) catch null else 0;
+            if (eq == 0 or pin >= o.board.pins.len or lv == null or at == null or o.ndrive == o.drive.len) {
+                try out.print("-drive needs PIN=0 or PIN=1, or PIN=LEVEL@MS, for a pin of the board\n", .{});
                 return null;
             }
-            o.drive[o.ndrive] = .{ .pin = pin, .level = lv.? };
+            o.drive[o.ndrive] = .{ .pin = pin, .level = lv.?, .at = at.? };
             o.ndrive += 1;
         } else if (std.mem.eql(u8, arg, "-list")) {
             o.list = true;
