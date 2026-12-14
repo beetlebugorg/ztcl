@@ -17,6 +17,14 @@
 //! and 0x18 to 0x1f line 3, so line 0 runs on into line 2, as on the
 //! chip. A frame that the model does not know counts in `bad`.
 //!
+//! The extended set (function set 0x34, with bit 1 for the graphics
+//! on) has the graphics RAM: 64 rows of 128 pixels, a byte for 8 pixels
+//! with the left one in the top bit. Two 0x80 commands set its address,
+//! the row first (0 to 31), then the word across (0 to 15); the words
+//! 8 to 15 hold the rows 32 to 63. Each data byte moves on by a byte.
+//! The function set 0x30 goes back to the basic set, and the graphics
+//! stay on.
+//!
 //! Copyright (c) 2026 Jeremy Collins
 //! SPDX-License-Identifier: BSD-2-Clause
 
@@ -36,6 +44,15 @@ pub const St7920 = struct {
     /// The character address: 0 to 63.
     ac: u8 = 0,
     on: bool = false,
+    /// The extended set, the graphics on, and the address of the
+    /// graphics RAM.
+    re: bool = false,
+    graphics: bool = false,
+    gv: u8 = 0,
+    gh: u8 = 0,
+    g_second: bool = false,
+    g_low: bool = false,
+    gdram: [64][16]u8 = @splat(@splat(0)),
     frame: u32 = 0,
     bits: u8 = 0,
     /// The frames with a bad sync byte, and the commands that the model
@@ -87,6 +104,13 @@ pub const St7920 = struct {
     }
 
     fn put(s: *St7920, c: u8) void {
+        if (s.re) {
+            const row = (s.gv & 31) + @as(usize, if (s.gh >= 8) 32 else 0);
+            s.gdram[row][(s.gh & 7) * 2 + @intFromBool(s.g_low)] = c;
+            s.g_low = !s.g_low;
+            if (!s.g_low) s.gh = (s.gh + 1) & 15;
+            return;
+        }
         const word = s.ac / 2;
         const row: usize = switch (word) {
             0x00...0x07 => 0,
@@ -100,6 +124,24 @@ pub const St7920 = struct {
     }
 
     fn command(s: *St7920, v: u8) void {
+        if (v & 0xe0 == 0x20) {
+            s.re = v & 4 != 0;
+            if (s.re) s.graphics = v & 2 != 0;
+            return;
+        }
+        if (s.re) {
+            if (v & 0x80 == 0) {
+                s.bad += 1;
+            } else if (!s.g_second) {
+                s.gv = v & 0x3f;
+                s.g_second = true;
+            } else {
+                s.gh = v & 0x0f;
+                s.g_low = false;
+                s.g_second = false;
+            }
+            return;
+        }
         if (v & 0x80 != 0) {
             s.ac = (v & 0x1f) * 2;
         } else if (v == 0x01) {
@@ -109,10 +151,14 @@ pub const St7920 = struct {
             s.ac = 0;
         } else if (v & 0xf8 == 0x08) {
             s.on = v & 4 != 0;
-        } else if (v & 0xfc == 0x04 or v & 0xe0 == 0x20) {
-            // The entry mode and the function set: the model keeps the
-            // defaults of the basic set.
+        } else if (v & 0xfc == 0x04) {
+            // The entry mode: the model keeps the default.
         } else s.bad += 1;
+    }
+
+    /// The pixel at x, y of the graphics RAM.
+    pub fn pixel(s: *const St7920, x: usize, y: usize) bool {
+        return (s.gdram[y][x / 8] >> @intCast(7 - x % 8)) & 1 != 0;
     }
 
     /// The 4 lines, with their spaces at the end.

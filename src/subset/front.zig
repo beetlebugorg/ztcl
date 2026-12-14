@@ -381,6 +381,9 @@ pub const Front = struct {
         }
         const saved = .{ f.scope, f.base, f.line };
         f.scope = &sc;
+        // On an error, the scope of the caller comes back for the defers
+        // of its loops; the line stays at the error.
+        errdefer f.scope = saved[0];
         const script = try f.parse(p.text);
         const body = try f.block(script, p.body_line);
         f.procs.items[id].body = body;
@@ -1448,6 +1451,8 @@ test "a program with procs, globals, arrays, and builtins" {
 }
 
 test "the errors name the line and the fix" {
+    // An error in a proc that a loop calls first, with the loop open.
+    try expectError("proc f {} {\n  set l [list 1]\n}\nwhile 1 {\n  f\n}\n", 2, "global l");
     try expectError("set l 1\nlappend l 2", 2, "holds a number, not a list");
     try expectError("set l {}\nwhile 1 {\n  lappend l 1\n}", 2, "has no bound");
     try expectError("set x 1\nset x 1.5", 2, "has one type");

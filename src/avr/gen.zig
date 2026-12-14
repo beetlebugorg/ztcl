@@ -44,7 +44,7 @@ const Expr = front.Expr;
 const Stmt = front.Stmt;
 
 /// The commands of the board, in the order of `Cmd`.
-pub const Cmd = enum { pin_mode, pin_write, pin_read, pin_toggle, adc, millis, after, uart_read, uart_write, eeprom_read, eeprom_write, lcd_clear, lcd_goto };
+pub const Cmd = enum { pin_mode, pin_write, pin_read, pin_toggle, adc, millis, after, uart_read, uart_write, eeprom_read, eeprom_write, lcd_clear, lcd_goto, lcd_pixel, lcd_line, lcd_fill, lcd_show };
 
 pub const profile: front.Profile = .{
     .name = "avr",
@@ -67,6 +67,10 @@ pub const profile: front.Profile = .{
         .{ .cmd = "ztcl::board::eeprom", .sub = "write", .args = &.{ .{ .value = .int }, .{ .value = .int } }, .usage = "ztcl::board::eeprom write ADDR VALUE" },
         .{ .cmd = "ztcl::board::lcd", .sub = "clear", .usage = "ztcl::board::lcd clear" },
         .{ .cmd = "ztcl::board::lcd", .sub = "goto", .args = &.{ .{ .value = .int }, .{ .value = .int } }, .usage = "ztcl::board::lcd goto ROW COL" },
+        .{ .cmd = "ztcl::board::lcd", .sub = "pixel", .args = &.{ .{ .value = .int }, .{ .value = .int }, .{ .value = .int } }, .usage = "ztcl::board::lcd pixel X Y ON" },
+        .{ .cmd = "ztcl::board::lcd", .sub = "line", .args = &.{ .{ .value = .int }, .{ .value = .int }, .{ .value = .int }, .{ .value = .int }, .{ .value = .int } }, .usage = "ztcl::board::lcd line X0 Y0 X1 Y1 ON" },
+        .{ .cmd = "ztcl::board::lcd", .sub = "fill", .args = &.{.{ .value = .int }}, .usage = "ztcl::board::lcd fill ON" },
+        .{ .cmd = "ztcl::board::lcd", .sub = "show", .usage = "ztcl::board::lcd show" },
     },
     .channels = &.{"lcd"},
     .hints = &.{
@@ -203,6 +207,12 @@ pub const Gen = struct {
             if (ar.ty != .int) return g.fail("array \"{s}\": doubles are not in the AVR back end yet", .{ar.name});
             g.array_addr[i] = @intCast(@min(at, 0xffff));
             at += ar.size * size(ar.ty);
+        }
+        // The frame of the graphics and the marks of its rows.
+        const bl = g.prog.builtin_lines;
+        if (bl[@backingInt(Cmd.lcd_pixel)] != 0 or bl[@backingInt(Cmd.lcd_line)] != 0 or bl[@backingInt(Cmd.lcd_fill)] != 0 or bl[@backingInt(Cmd.lcd_show)] != 0) {
+            g.rt.gfx = @intCast(@min(at, 0xffff));
+            at += 1024 + 8;
         }
         const static_end = at;
         if (static_end + margin + 64 > mcu.data_size) return g.fail("the globals and arrays need {d} bytes of SRAM, and {s} has {d}", .{ static_end - mcu.ram_start, mcu.name, mcu.data_size - mcu.ram_start });
@@ -480,7 +490,7 @@ pub const Gen = struct {
     fn lcdPins(g: *Gen) Error!void {
         const lines = g.prog.builtin_lines;
         var line: u32 = 0;
-        for ([_]u32{ lines[@backingInt(Cmd.lcd_clear)], lines[@backingInt(Cmd.lcd_goto)], g.prog.channel_lines[0] }) |l| {
+        for ([_]u32{ lines[@backingInt(Cmd.lcd_clear)], lines[@backingInt(Cmd.lcd_goto)], g.prog.channel_lines[0], lines[@backingInt(Cmd.lcd_pixel)], lines[@backingInt(Cmd.lcd_line)], lines[@backingInt(Cmd.lcd_fill)], lines[@backingInt(Cmd.lcd_show)] }) |l| {
             if (l != 0 and (line == 0 or l < line)) line = l;
         }
         if (line == 0) return;
@@ -811,6 +821,28 @@ pub const Gen = struct {
             },
             else => {},
         }
+        switch (c) {
+            .lcd_pixel, .lcd_line => {
+                // Each coordinate checked, as a byte on the stack, then
+                // in the registers of gfx_pixel and gfx_line.
+                for (args, 0..) |x, i| {
+                    try g.expr(x);
+                    try g.lineArg();
+                    try g.rtCall(if (i == args.len - 1) .gfx_on else if (i % 2 == 0) .gfx_x else .gfx_y);
+                    try g.e(.push, .{ .a = 22 });
+                }
+                const regs: []const u8 = if (c == .lcd_pixel) &.{ 18, 20, 22 } else &.{ 18, 21, 19, 20, 22 };
+                for (regs) |r| try g.e(.pop, .{ .a = r });
+                return g.rtCall(if (c == .lcd_pixel) .gfx_pixel else .gfx_line);
+            },
+            .lcd_fill => {
+                try g.expr(args[0]);
+                try g.rtCall(.gfx_on);
+                return g.rtCall(.gfx_fill);
+            },
+            .lcd_show => return g.rtCall(.gfx_show),
+            else => {},
+        }
         switch (args.len) {
             0 => {},
             1 => try g.expr(args[0]),
@@ -837,6 +869,7 @@ pub const Gen = struct {
             .eeprom_write => .eeprom_write,
             .lcd_clear => .lcd_clear,
             .lcd_goto => .lcd_goto,
+            .lcd_pixel, .lcd_line, .lcd_fill, .lcd_show => unreachable,
         });
     }
 };
@@ -891,6 +924,8 @@ pub const RunResult = struct {
     /// not know.
     lcd: ?[4][16]u8 = null,
     lcd_bad: u32 = 0,
+    /// The graphics RAM, when the program turned the graphics on.
+    gdram: ?[64][16]u8 = null,
     stop: sim.Stop,
     /// GPIOR0 at the stop: a `rt.Code`.
     code: u8,
@@ -936,5 +971,6 @@ pub fn simulate(gpa: std.mem.Allocator, board: *const Board, words: []const u16,
         .cycles = c.cycles,
         .lcd = if (lcd) |l| l.lines() else null,
         .lcd_bad = if (lcd) |l| l.bad else 0,
+        .gdram = if (lcd) |l| (if (l.graphics) l.gdram else null) else null,
     };
 }

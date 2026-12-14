@@ -2,7 +2,7 @@
 # SPDX-License-Identifier: BSD-2-Clause
 #
 # The knob of the CR-10 V3 turns the Y stepper. The display shows the
-# place of the motor as a number and a dial, and the state of the X
+# place of the motor as a number and a needle on a dial, and the state of the X
 # endstop. A press of the knob makes the place of now the zero.
 #
 #   ztcl build                  writes build/dial.hex
@@ -26,8 +26,9 @@ set en2 31
 set button 35
 set x_min 3
 
-# The steps of the motor for one click of the knob.
-set per_click 16
+# The steps of the motor for one click of the knob: 3200 microsteps a
+# turn, and 24 clicks a turn of the knob.
+set per_click 133
 
 foreach p [list $en1 $en2 $button $x_min] { pin mode $p pullup }
 pin mode $step out
@@ -43,22 +44,28 @@ set last_a [pin read $en1]
 set last_button 1
 set shown -1
 set shown_x -1
+# The 16 directions of the needle, 24 pixels long: x and y.
+set dx [list 0 9 17 22 24 22 17 9 0 -9 -17 -22 -24 -22 -17 -9]
+set dy [list -24 -22 -17 -9 0 9 17 22 24 22 17 9 0 -9 -17 -22]
 
 proc draw {} {
-    global place zero per_click shown
+    global place zero per_click shown dx dy
     set n [expr {($place - $zero) / $per_click}]
-    lcd goto 1 0
-    puts -nonewline lcd "Y [expr {$place - $zero}]          "
-    # The dial: a mark that goes around the 16 columns, one column a click.
-    set col [expr {$n % 16}]
-    lcd goto 2 0
-    for {set c 0} {$c < 16} {incr c} {
-        if {$c == $col} {
-            puts -nonewline lcd "|"
-        } else {
-            puts -nonewline lcd "-"
-        }
+    # The dial: a circle of 16 marks, and a needle that turns a mark a
+    # click.
+    lcd fill 0
+    for {set i 0} {$i < 16} {incr i} {
+        set x [expr {96 + [lindex $dx $i] * 28 / 24}]
+        set y [expr {32 + [lindex $dy $i] * 28 / 24}]
+        lcd pixel $x $y 1
     }
+    set i [expr {$n % 16}]
+    lcd line 96 32 [expr {96 + [lindex $dx $i]}] [expr {32 + [lindex $dy $i]}] 1
+    lcd show
+    lcd goto 0 0
+    puts -nonewline lcd "ztcl dial"
+    lcd goto 1 0
+    puts -nonewline lcd "Y [expr {$place - $zero}]    "
     set shown $place
 }
 
@@ -74,7 +81,6 @@ proc draw_x {state} {
 }
 
 lcd clear
-puts lcd "ztcl dial"
 puts "dial: turn the knob"
 
 while 1 {
@@ -99,11 +105,12 @@ while 1 {
 
     # One step toward the target at each pass, so the knob stays live.
     if {$place != $target} {
+        # This motor turns forward with the dir pin at 0.
         if {$place < $target} {
-            pin write $dir 1
+            pin write $dir 0
             incr place
         } else {
-            pin write $dir 0
+            pin write $dir 1
             incr place -1
         }
         pin write $step 1
@@ -113,5 +120,5 @@ while 1 {
         draw
     }
     set x [pin read $x_min]
-    if {$x != $shown_x} { draw_x $x }
+    if {$x != $shown_x || $shown == -1} { draw_x $x }
 }

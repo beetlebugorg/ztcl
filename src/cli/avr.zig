@@ -215,6 +215,7 @@ fn runFile(io: Io, a: std.mem.Allocator, o: Opts, out: *Io.Writer) !u8 {
                 try out.writeAll("\n+----------------+\n");
                 for (lines) |l| try out.print("|{s}|\n", .{&l});
                 try out.writeAll("+----------------+\n");
+                if (r.gdram) |gd| try printGraphics(out, &gd);
                 if (r.lcd_bad != 0) try out.print("the display did not know {d} frames\n", .{r.lcd_bad});
             } else try out.print("\n{s} has no display\n", .{o.board.name});
         }
@@ -238,6 +239,33 @@ fn defaultOut(a: std.mem.Allocator, file: []const u8) ![]const u8 {
 }
 
 /// Each change of a PORTx bit of a pin, as `ms PIN 0|1`.
+fn rule(out: *Io.Writer) !void {
+    try out.writeAll("+");
+    for (0..128) |_| try out.writeAll("-");
+    try out.writeAll("+\n");
+}
+
+/// The 128x64 pixels of the graphics, two rows to a line of text.
+fn printGraphics(out: *Io.Writer, gd: *const [64][16]u8) !void {
+    const on = struct {
+        fn at(g: *const [64][16]u8, x: usize, y: usize) bool {
+            return (g[y][x / 8] >> @intCast(7 - x % 8)) & 1 != 0;
+        }
+    }.at;
+    try rule(out);
+    var y: usize = 0;
+    while (y < 64) : (y += 2) {
+        try out.writeAll("|");
+        for (0..128) |x| {
+            const top = on(gd, x, y);
+            const bot = on(gd, x, y + 1);
+            try out.writeAll(if (top and bot) "\u{2588}" else if (top) "\u{2580}" else if (bot) "\u{2584}" else " ");
+        }
+        try out.writeAll("|\n");
+    }
+    try rule(out);
+}
+
 fn printPins(out: *Io.Writer, b: *const avr.board.Board, trace: []const avr.sim.Write) !void {
     var last: [0x10c]u8 = @splat(0);
     const per_ms = b.f_cpu / 1000;
