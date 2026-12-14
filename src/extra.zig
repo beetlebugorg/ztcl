@@ -30,6 +30,7 @@ pub fn register(it: *Interp) std.mem.Allocator.Error!void {
     // The namespaces of a new interpreter of Tcl 8.6. A script can set a
     // variable in one with no `namespace eval` first.
     for ([_][]const u8{ "oo", "zlib", "tcl::array", "tcl::binary", "tcl::chan", "tcl::clock", "tcl::dict", "tcl::encoding", "tcl::file", "tcl::info", "tcl::namespace", "tcl::prefix", "tcl::string", "tcl::unsupported", "tcl::zlib" }) |name| _ = try it.internNs(name);
+    try it.register("tcl::unsupported::representation", cmdRepresentation);
     try it.register("tcl_wordBreakAfter", wordCmd(.after, "tcl_wordBreakAfter"));
     try it.register("tcl_wordBreakBefore", wordCmd(.before, "tcl_wordBreakBefore"));
     try it.register("tcl_endOfWord", wordCmd(.end, "tcl_endOfWord"));
@@ -245,6 +246,58 @@ noinline fn wordRun(it: *Interp, argv: []const Value, op: WordOp, usage_text: []
     const arg = try it.str(argv[2]);
     const start = if (arg.len == 0 and it.tcl9()) 0 else try cmds.index(it, argv[2], t.len);
     return .{ .int = wordOp(op, try classify(it, t), start) };
+}
+
+// ---- tcl::unsupported::representation ----
+
+/// `tcl::unsupported::representation value` (#2437): the kind of a value,
+/// in the words of Tcl: "value is a KIND with a refcount of N, object
+/// pointer at P, internal representation I, string representation S".
+/// A value of ztcl has no refcount and no fixed address, and a script
+/// must give the same output on each run, so the refcount is 1, and the
+/// pointers are 0x0. A string form of more than 16 bytes shows its first
+/// 13 bytes, cut at a character, and "...", as tclsh 9.1 shows it.
+fn cmdRepresentation(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
+    if (argv.len != 2) return it.wrongArgs("tcl::unsupported::representation value");
+    const a = it.alloc();
+    const v = argv[1];
+    var out: std.ArrayList(u8) = .empty;
+    const kind: []const u8 = switch (v) {
+        .str => "pure string",
+        .int => "int",
+        .double => "double",
+        .list => "list",
+        .bytes => "bytearray",
+        .tensor => "tensor",
+    };
+    try out.print(a, "value is a {s} with a refcount of 1, object pointer at 0x0", .{kind});
+    switch (v) {
+        .str => {},
+        .int => |i| try out.print(a, ", internal representation 0x{x}:0x0", .{@as(u64, @bitCast(i))}),
+        .double => |d| if (it.tcl9())
+            try out.print(a, ", internal representation {d}", .{d})
+        else
+            try out.print(a, ", internal representation 0x{x}:(nil)", .{@as(u64, @bitCast(d))}),
+        else => try out.appendSlice(a, ", internal representation 0x0:0x0"),
+    }
+    // The string form that the value keeps: a string, or the cached
+    // string of a list. The other kinds make theirs only on demand.
+    const text: ?[]const u8 = switch (v) {
+        .str => |s| s,
+        .list => |l| if (l.obj.str_for == l.len and l.obj.own_stamp == 0) l.obj.str else null,
+        else => null,
+    };
+    if (text) |s| {
+        try out.appendSlice(a, ", string representation \"");
+        if (s.len > 16) {
+            var n: usize = 13;
+            while (n > 0 and (s[n] & 0xC0) == 0x80) n -= 1;
+            try out.appendSlice(a, s[0..n]);
+            try out.appendSlice(a, "...");
+        } else try out.appendSlice(a, s);
+        try out.append(a, '"');
+    } else try out.appendSlice(a, ", no string representation");
+    return .{ .str = out.items };
 }
 
 // ---- case ----

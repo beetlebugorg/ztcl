@@ -6544,3 +6544,25 @@ test "safe: sync mode, -autoPath, and the library procs of a safe child" {
     _ = try it.eval("safe::interpDelete $c; safe::setSyncMode 1; set c [safe::interpCreate -accessPath {/a /b}]");
     try std.testing.expectEqualStrings("{$p(:0:)} {$p(:1:)} 8", try it.str(try it.eval("list {*}[$c eval set auto_path] [llength [safe::interpConfigure $c]]")));
 }
+
+test "tcl::unsupported::representation gives the kind of a value with no address (#2437)" {
+    var it: tcl.Interp = undefined;
+    try it.init(std.testing.allocator);
+    defer it.deinit();
+    const probe =
+        \\set r {}
+        \\foreach v [list abc [expr {6*7}] [list a b] [string repeat x 20] [binary format a2 ab]] {
+        \\    lappend r [lindex [tcl::unsupported::representation $v] 3]
+        \\}
+        \\lappend r [tcl::unsupported::representation [string repeat é 9]]
+        \\lappend r [catch {tcl::unsupported::representation} m] $m
+    ;
+    try std.testing.expectEqualStrings(
+        "pure int list pure bytearray {value is a pure string with a refcount of 1, object pointer at 0x0, string representation \"\u{e9}\u{e9}\u{e9}\u{e9}\u{e9}\u{e9}...\"} 1 {wrong # args: should be \"tcl::unsupported::representation value\"}",
+        try it.str(try it.eval(probe)),
+    );
+    it.tcl = .v9_1;
+    try std.testing.expectEqualStrings("value is a double with a refcount of 1, object pointer at 0x0, internal representation 3, no string representation", try it.str(try it.eval("tcl::unsupported::representation [expr {1.5*2}]")));
+    it.tcl = .v8_6;
+    try std.testing.expectEqualStrings("value is a double with a refcount of 1, object pointer at 0x0, internal representation 0x4008000000000000:(nil), no string representation", try it.str(try it.eval("tcl::unsupported::representation [expr {1.5*2}]")));
+}

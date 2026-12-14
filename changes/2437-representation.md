@@ -1,0 +1,1 @@
+- **`tcl::unsupported::representation`** (#2437): gives the kind of a value in the form of Tcl, with a refcount of 1 and pointers of 0x0, so the output is the same on each run. The tests of Tcl 9.1 and Tk 9.1 that check the kind of a value can run.
