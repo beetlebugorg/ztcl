@@ -35,7 +35,13 @@ dev::gate::steps ztcl {
     {zig fmt --check build.zig src}
     {zig build}
     {zig build test}
+    {zig build -Dtarget=x86_64-windows-gnu -p zig-out/cross-windows}
+    {zig build -Dtarget=aarch64-macos -p zig-out/cross-macos}
 }
+# Each repository also builds for Windows and macOS from Linux, in its own
+# prefix: a change for Linux once broke the Windows build of ztk for hours,
+# with each Linux check green (ztk#2397, 2026-12-14).
+#
 # ztk: the C ABI and the Go and Rust bindings build too (a change of the API
 # once broke them with a green gate, 2026-12-12).
 dev::gate::steps ztk {
@@ -45,6 +51,8 @@ dev::gate::steps ztk {
     {zig build libztk bindings}
     {cd bindings/go && PKG_CONFIG_PATH=$PWD/../../zig-out/lib/pkgconfig go vet ./...}
     {cd bindings/rust && ZTK_LIB_DIR=$PWD/../../zig-out/lib cargo build -q --tests}
+    {zig build -Dtarget=x86_64-windows-gnu -p zig-out/cross-windows}
+    {zig build -Dtarget=aarch64-macos -p zig-out/cross-macos}
 }
 
 # The steps of a repository: the key `steps` of the settings (repo ->

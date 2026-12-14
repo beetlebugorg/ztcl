@@ -7,7 +7,8 @@
 #
 # - with no ok on main, the gate is red: exit code 1, the freeze file, and
 #   a RED line;
-# - then the fast lander lands only land/fix-* branches;
+# - then the fast lander lands only land/fix-* branches that name the
+#   failure (a line "Fixes main:");
 # - with ok on main, the gate is green: the freeze goes, and a GREEN line.
 #
 # Use: ztcl --allow file,channels,exec,env --tclsh tests/dev/gate.tcl
@@ -73,7 +74,8 @@ wfile $wc/changes/a.md "A.\n"
 g $wc add -A; g $wc commit -q -m "Add a"; g $wc push -q origin a:refs/heads/land/a
 g $wc checkout -q -B fix origin/main
 wfile $wc/ok "\n"
-g $wc add -A; g $wc commit -q -m "Fix main"; g $wc push -q origin fix:refs/heads/land/fix-ok
+# A fix names the failure of the freeze file in a line "Fixes main:".
+g $wc add -A; g $wc commit -q -m "Fix main" -m "Fixes main: of t is red"; g $wc push -q origin fix:refs/heads/land/fix-ok
 dev lander once t
 g $wc fetch -q origin
 check "red: the fix lands" [catch {g $wc cat-file -e origin/main:ok}] 0
