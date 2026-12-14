@@ -1,0 +1,55 @@
+# ztcl::avr
+
+`ztcl::avr` compiles a script in a subset of Tcl to native machine code for an AVR board. The board runs the code with no interpreter. The module also runs the code in a simulator of the chip, and a fake board in Tcl runs the same script in ztcl.
+
+```tcl
+package require ztcl::avr
+set hex [ztcl::avr::build $script -board cr10v3]
+dict get [ztcl::avr::run $script -board uno] out
+```
+
+The `ztcl` program has the same commands:
+
+```sh
+ztcl avr check blink.tcl -board cr10v3
+ztcl avr build blink.tcl -board cr10v3 -o blink.hex
+ztcl avr run blink.tcl -board cr10v3 -pins
+```
+
+## The subset
+
+ztcl parses the script with its own parser and `expr`. Each word that the board cannot run is an error at compile time, with its line and a hint.
+
+- Values are 32-bit integers. Division rounds down, as in Tcl. An overflow stops the program with an error.
+- `set`, `incr`, `if`, `while`, `for`, `break`, `continue`, `proc`, `return`, `global`, and `puts` (with `-nonewline`).
+- `expr` with integer operators and the functions `int`, `abs`, `min`, and `max`.
+- `avr::array NAME SIZE` makes a fixed array. An index outside the array stops the program.
+- A string is only a literal of `puts`.
+
+## The board
+
+| Command | What it does |
+|---|---|
+| `avr::pin mode PIN in\|out\|pullup` | Sets the mode of a pin. |
+| `avr::pin write PIN 0\|1`, `avr::pin toggle PIN`, `avr::pin read PIN` | Drives and reads a pin. |
+| `avr::adc CHANNEL` | Reads an analog input: 0 to 1023. |
+| `avr::millis`, `avr::delay MS`, `after MS` | The time from Timer0 at 1 kHz. |
+| `avr::uart read`, `avr::uart write BYTE` | The serial port, UART0. `puts` writes to it too. |
+| `avr::eeprom read ADDR`, `avr::eeprom write ADDR BYTE` | The EEPROM. |
+
+The pins have the numbers of Arduino. `ztcl avr boards` gives the boards. A board can reserve pins: the board `cr10v3` holds the heaters and the fans low and the stepper drivers off, and a script that uses one of these pins does not compile.
+
+## Errors on the board
+
+An error, such as an overflow or an index outside an array, prints `error: TEXT at line N` on the serial port and stops the chip. `ztcl::avr::run` gives the status `error`.
+
+## The CR-10 V3
+
+The board of the CR-10 V3 has an ATmega2560 at 16 MHz with the bootloader of Arduino. The code replaces the firmware of the printer, so save the firmware first:
+
+```sh
+avrdude -p m2560 -c wiring -P /dev/ttyUSB0 -b 115200 -U flash:r:marlin-backup.hex:i
+avrdude -p m2560 -c wiring -P /dev/ttyUSB0 -b 115200 -D -U flash:w:blink.hex:i
+```
+
+The serial port runs at 115200 baud. Flash `marlin-backup.hex` the same way to put the firmware back. [`examples/avr/cr10v3-hello.tcl`](../../examples/avr/cr10v3-hello.tcl) prints on the serial port and reads the endstops.

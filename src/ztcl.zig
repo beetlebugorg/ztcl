@@ -50,6 +50,16 @@ pub const point = @import("point.zig");
 pub const wasm_out = @import("wasm_out.zig");
 pub const wasm_link = @import("wasm_link.zig");
 pub const point_wasm = @import("point_wasm.zig");
+/// The compilers of a strict subset of Tcl (docs/dev/avr-aot.md).
+pub const subset = @import("subset/front.zig");
+pub const avr = struct {
+    pub const board = @import("avr/board.zig");
+    pub const gen = @import("avr/gen.zig");
+    pub const sim = @import("avr/sim.zig");
+    pub const hex = @import("avr/hex.zig");
+    pub const dis = @import("avr/dis.zig");
+    pub const rt = @import("avr/rt.zig");
+};
 pub const point_fuzz = @import("point_fuzz.zig");
 pub const compact = @import("compact.zig");
 pub const heap = @import("heap.zig");
@@ -394,4 +404,8 @@ test {
     _ = @import("jit/a64_dis.zig");
     _ = @import("avr/dis.zig");
     _ = @import("avr/sim.zig");
+    _ = @import("avr/board.zig");
+    _ = @import("avr/hex.zig");
+    _ = @import("avr/gen_tests.zig");
+    _ = @import("subset/front.zig");
 }

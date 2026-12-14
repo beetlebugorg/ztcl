@@ -9,7 +9,8 @@ area stdlib
 area sys stdlib
 area core stdlib
 area point core stdlib
-area avr core stdlib
+area subset core stdlib
+area avr core subset stdlib
 area cmds core point stdlib
 area meter core stdlib
 area os core cmds meter sys stdlib
@@ -70,6 +71,7 @@ src/vt.zig stdcmd
 # Folders.
 src/jit/ core
 src/avr/ avr
+src/subset/ subset
 src/shell/ cli
 src/shell_tests.zig cli
 src/tui/ tui

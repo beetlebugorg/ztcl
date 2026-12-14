@@ -1,0 +1,996 @@
+//! The runtime of a program of `ztcl avr`: the vectors, the start code,
+//! the timer interrupt of `avr::millis`, and the routines that the code
+//! of `compile.zig` calls. Each routine is machine code from `enc.zig`.
+//! `Rt.label` gives the label of a routine and marks it as used, and
+//! `Rt.emitUsed` writes each used routine, with the routines that it
+//! calls, after the code of the procs.
+//!
+//! The registers follow one rule for the compiled code and for each
+//! routine. An int is 32 bits in r22 (low) to r25 (A); a second operand
+//! is in r18 to r21 (B). r1 is 0 at each call and each return. r28:r29
+//! (Y) is the frame pointer, and a routine keeps it. Each other register
+//! can change in a call.
+//!
+//! A stop has a code in r24 and the line of the script in r22:r23. The
+//! stop routine writes the code to GPIOR0, sends "error: TEXT at line N"
+//! on UART0, and sleeps with the interrupts off. The end of the script
+//! sleeps the same way with GPIOR0 at 0. `sim.zig` stops the run at that
+//! sleep, and the code tells the result.
+//!
+//! The division of Tcl rounds the quotient down, and the remainder has
+//! the sign of the divisor (`expr.intOp`). `divmod` computes the
+//! quotient and the remainder of the magnitudes, then gives them the
+//! signs of Tcl. A result past 32 bits stops the program with code
+//! `overflow`: an int of the board has 32 bits, where an int of Tcl has
+//! no limit.
+//!
+//! Copyright (c) 2026 Jeremy Collins
+//! SPDX-License-Identifier: BSD-2-Clause
+
+const std = @import("std");
+const enc = @import("enc.zig");
+const board_mod = @import("board.zig");
+const Board = board_mod.Board;
+const reg = board_mod.reg;
+
+const Asm = enc.Asm;
+const Label = enc.Label;
+const Error = enc.Error;
+
+/// The codes of a stop, the values of GPIOR0.
+pub const Code = enum(u8) {
+    done = 0,
+    overflow = 1,
+    divide = 2,
+    index = 3,
+    stack = 4,
+    pin = 5,
+    channel = 6,
+    eeprom = 7,
+    shift = 8,
+    irq = 9,
+    reserved = 10,
+
+    pub fn text(c: Code) []const u8 {
+        return switch (c) {
+            .done => "done",
+            .overflow => "integer overflow",
+            .divide => "divide by zero",
+            .index => "array index out of range",
+            .stack => "stack overflow",
+            .pin => "no such pin",
+            .channel => "no such ADC channel",
+            .eeprom => "EEPROM address out of range",
+            .shift => "negative shift argument",
+            .irq => "unexpected interrupt",
+            .reserved => "the pin is reserved on this board",
+        };
+    }
+};
+
+pub const Routine = enum {
+    stop,
+    done,
+    put_byte,
+    puts_flash,
+    print_int,
+    mul,
+    divmod,
+    div,
+    mod,
+    shl,
+    shr,
+    pin_mode,
+    pin_write,
+    pin_read,
+    pin_toggle,
+    pin_addr,
+    pin_check,
+    adc,
+    millis,
+    delay,
+    uart_read,
+    eeprom_read,
+    eeprom_write,
+    eeprom_addr,
+    udivmod,
+    neg_a,
+    neg_b,
+};
+
+/// The data of the flash: the pin table, the texts of the stops, and the
+/// strings of `puts`. It goes after the vectors, so its byte addresses
+/// are below 64 KB and `lpm` reads it.
+pub const Data = struct {
+    bytes: std.ArrayList(u8) = .empty,
+    /// The byte address of `bytes[0]` in the flash.
+    base: u32 = 0,
+
+    /// Adds a NUL-terminated string. Returns its byte address.
+    pub fn string(d: *Data, gpa: std.mem.Allocator, s: []const u8) !u32 {
+        const at: u32 = @intCast(d.bytes.items.len);
+        try d.bytes.appendSlice(gpa, s);
+        try d.bytes.append(gpa, 0);
+        return d.base + at;
+    }
+};
+
+pub const Rt = struct {
+    gpa: std.mem.Allocator,
+    board: *const Board,
+    a: *Asm,
+    labels: [std.enums.values(Routine).len]?Label = @splat(null),
+    done: [std.enums.values(Routine).len]bool = @splat(false),
+    /// The data address of the 4 bytes of the millisecond counter.
+    millis_addr: u16 = 0,
+    /// The lowest address that the stack may reach.
+    stack_limit: u16 = 0,
+    /// The byte address of the pin table and of the table of stop texts.
+    pin_table: u32 = 0,
+    stop_texts: u32 = 0,
+
+    pub fn label(rt: *Rt, r: Routine) Error!Label {
+        const i = @backingInt(r);
+        if (rt.labels[i]) |l| return l;
+        const l = try rt.a.newLabel();
+        rt.labels[i] = l;
+        return l;
+    }
+
+    /// Emits `call` to a routine.
+    pub fn call(rt: *Rt, r: Routine) Error!void {
+        try rt.a.branch(.call, 0, try rt.label(r));
+    }
+
+    /// Emits a stop with `code` at `line`.
+    pub fn stopAt(rt: *Rt, code: Code, line: u32) Error!void {
+        const a = rt.a;
+        try a.emit(.ldi, .{ .a = 24, .k = @backingInt(code) });
+        try a.emit(.ldi, .{ .a = 22, .k = @intCast(line & 0xff) });
+        try a.emit(.ldi, .{ .a = 23, .k = @intCast((line >> 8) & 0xff) });
+        try a.branch(.jmp, 0, try rt.label(.stop));
+    }
+
+    /// Writes each used routine. A routine can use others, so the loop
+    /// runs until no label is left without its code.
+    pub fn emitUsed(rt: *Rt) Error!void {
+        var more = true;
+        while (more) {
+            more = false;
+            for (std.enums.values(Routine)) |r| {
+                const i = @backingInt(r);
+                if (rt.labels[i] != null and !rt.done[i]) {
+                    rt.done[i] = true;
+                    more = true;
+                    rt.a.bind(rt.labels[i].?);
+                    try rt.emitRoutine(r);
+                }
+            }
+        }
+    }
+
+    fn e(rt: *Rt, f: enc.Form, o: enc.Ops) Error!void {
+        try rt.a.emit(f, o);
+    }
+
+    fn ldi(rt: *Rt, r: u8, k: u32) Error!void {
+        try rt.e(.ldi, .{ .a = r, .k = @intCast(k & 0xff) });
+    }
+
+    /// Loads Z with a byte address in the flash.
+    fn ldz(rt: *Rt, addr: u32) Error!void {
+        try rt.ldi(30, addr);
+        try rt.ldi(31, addr >> 8);
+    }
+
+    fn out(rt: *Rt, data_addr: u16, r: u8) Error!void {
+        if (data_addr < 0x60) {
+            try rt.e(.out, .{ .a = r, .k = data_addr - 0x20 });
+        } else try rt.e(.sts, .{ .a = r, .k = data_addr });
+    }
+
+    fn in(rt: *Rt, r: u8, data_addr: u16) Error!void {
+        if (data_addr < 0x60) {
+            try rt.e(.in, .{ .a = r, .k = data_addr - 0x20 });
+        } else try rt.e(.lds, .{ .a = r, .k = data_addr });
+    }
+
+    fn br(rt: *Rt, f: enc.Form, flag: enc.Flag, l: Label) Error!void {
+        try rt.a.branch(f, @backingInt(flag), l);
+    }
+
+    /// Writes SP from r28:r29 with the interrupts off, as the data sheet
+    /// gives: SPH, then SREG, then SPL, so no interrupt sees a half of it.
+    pub fn spFromY(rt: *Rt) Error!void {
+        try rt.e(.in, .{ .a = 0, .k = 0x3f });
+        try rt.e(.bclr, .{ .b = 7 });
+        try rt.e(.out, .{ .a = 29, .k = 0x3e });
+        try rt.e(.out, .{ .a = 0, .k = 0x3f });
+        try rt.e(.out, .{ .a = 28, .k = 0x3d });
+    }
+
+    /// The vectors: `jmp start` at 0, `jmp isr` at the vector of Timer0,
+    /// and a stop for each other vector.
+    pub fn vectors(rt: *Rt, entry: Label, irq: Label, bad: Label) Error!void {
+        const mcu = rt.board.mcu;
+        var i: u32 = 0;
+        while (i < mcu.vectors) : (i += 1) {
+            const at = i * 2;
+            const to = if (i == 0) entry else if (at == mcu.timer0_vector) irq else bad;
+            try rt.a.branch(.jmp, 0, to);
+        }
+    }
+
+    /// The start code: the zero register, the stack, the watchdog off,
+    /// the static data cleared, the reserved pins, UART0, and Timer0 at
+    /// 1 kHz. `static_end` is the first address after the static data.
+    pub fn start(rt: *Rt, static_start: u16, static_end: u16) Error!void {
+        const b = rt.board;
+        try rt.e(.eor, .{ .a = 1, .b = 1 });
+        try rt.e(.out, .{ .a = 1, .k = 0x3f });
+        try rt.ldi(28, b.ramEnd());
+        try rt.ldi(29, b.ramEnd() >> 8);
+        try rt.e(.out, .{ .a = 29, .k = 0x3e });
+        try rt.e(.out, .{ .a = 28, .k = 0x3d });
+        // The watchdog: a bootloader can leave it on. MCUSR is at 0x54,
+        // WDTCSR at 0x60; WDCE and WDE, then 0, in four cycles.
+        try rt.e(.wdr, .{});
+        try rt.e(.out, .{ .a = 1, .k = 0x54 - 0x20 });
+        try rt.ldi(24, 0x18);
+        try rt.e(.sts, .{ .a = 24, .k = 0x60 });
+        try rt.e(.sts, .{ .a = 1, .k = 0x60 });
+        try rt.e(.out, .{ .a = 1, .k = reg.GPIOR0 - 0x20 });
+        // Clear the static data.
+        if (static_end > static_start) {
+            try rt.ldi(26, static_start);
+            try rt.ldi(27, static_start >> 8);
+            const n: u32 = static_end - static_start;
+            try rt.ldi(24, n);
+            try rt.ldi(25, n >> 8);
+            const top = try rt.a.newLabel();
+            rt.a.bind(top);
+            try rt.e(.st_xp, .{ .a = 1 });
+            try rt.e(.sbiw, .{ .a = 24, .k = 1 });
+            try rt.br(.brbc, .z, top);
+        }
+        // The reserved pins: the level, then the direction.
+        for (b.reserved) |r| {
+            const p = b.pins[r.pin];
+            const pin_addr: u16 = @backingInt(p.port);
+            const mask: u8 = @as(u8, 1) << p.bit;
+            for ([_]u16{ pin_addr + 2, pin_addr + 1 }) |addr| {
+                const set = addr == pin_addr + 1 or r.level == 1;
+                if (addr < 0x40) {
+                    try rt.e(if (set) .sbi else .cbi, .{ .k = addr - 0x20, .b = p.bit });
+                } else {
+                    try rt.e(.lds, .{ .a = 24, .k = addr });
+                    if (set) try rt.e(.ori, .{ .a = 24, .k = mask }) else try rt.e(.andi, .{ .a = 24, .k = ~mask });
+                    try rt.e(.sts, .{ .a = 24, .k = addr });
+                }
+            }
+        }
+        // UART0: U2X0, 8N1, transmit and receive.
+        const u = b.ubrr();
+        try rt.ldi(24, u >> 8);
+        try rt.out(reg.UBRR0H, 24);
+        try rt.ldi(24, u);
+        try rt.out(reg.UBRR0L, 24);
+        try rt.ldi(24, 0x02);
+        try rt.out(reg.UCSR0A, 24);
+        try rt.ldi(24, 0x18);
+        try rt.out(reg.UCSR0B, 24);
+        try rt.ldi(24, 0x06);
+        try rt.out(reg.UCSR0C, 24);
+        // Timer0: CTC, clock / 64, a match each 1 ms at 16 MHz.
+        try rt.ldi(24, 0x02);
+        try rt.out(reg.TCCR0A, 24);
+        try rt.ldi(24, b.f_cpu / 64 / 1000 - 1);
+        try rt.out(reg.OCR0A, 24);
+        try rt.ldi(24, 0x03);
+        try rt.out(reg.TCCR0B, 24);
+        try rt.ldi(24, 0x02);
+        try rt.out(reg.TIMSK0, 24);
+        try rt.e(.bset, .{ .b = 7 });
+    }
+
+    /// The interrupt of Timer0: the millisecond counter plus 1.
+    pub fn isr(rt: *Rt) Error!void {
+        const m = rt.millis_addr;
+        try rt.e(.push, .{ .a = 0 });
+        try rt.e(.in, .{ .a = 0, .k = 0x3f });
+        try rt.e(.push, .{ .a = 0 });
+        try rt.e(.push, .{ .a = 24 });
+        for (0..4) |i| {
+            const addr: i32 = m + @as(i32, @intCast(i));
+            try rt.e(.lds, .{ .a = 24, .k = addr });
+            if (i == 0) try rt.e(.subi, .{ .a = 24, .k = 0xff }) else try rt.e(.sbci, .{ .a = 24, .k = 0xff });
+            try rt.e(.sts, .{ .a = 24, .k = addr });
+        }
+        try rt.e(.pop, .{ .a = 24 });
+        try rt.e(.pop, .{ .a = 0 });
+        try rt.e(.out, .{ .a = 0, .k = 0x3f });
+        try rt.e(.pop, .{ .a = 0 });
+        try rt.e(.reti, .{});
+    }
+
+    /// The data of the runtime: the pin table and the texts of the stops.
+    pub fn data(rt: *Rt, d: *Data) !void {
+        const gpa = rt.gpa;
+        rt.pin_table = d.base + @as(u32, @intCast(d.bytes.items.len));
+        for (rt.board.pins) |p| {
+            const addr: u16 = @backingInt(p.port);
+            try d.bytes.appendSlice(gpa, &.{ @truncate(addr), @truncate(addr >> 8), @as(u8, 1) << p.bit, 0 });
+        }
+        for (rt.board.reserved) |r| {
+            const at = rt.pin_table - d.base + @as(u32, r.pin) * 4 + 3;
+            d.bytes.items[at] = 1;
+        }
+        // A table of the byte addresses of the texts, two bytes each.
+        var texts: [std.enums.values(Code).len]u32 = undefined;
+        for (std.enums.values(Code), 0..) |c, i| texts[i] = try d.string(gpa, c.text());
+        if (d.bytes.items.len % 2 != 0) try d.bytes.append(gpa, 0);
+        rt.stop_texts = d.base + @as(u32, @intCast(d.bytes.items.len));
+        for (texts) |t| try d.bytes.appendSlice(gpa, &.{ @truncate(t), @truncate(t >> 8) });
+        // "error: " and " at line ".
+        _ = try d.string(gpa, "\nerror: ");
+        _ = try d.string(gpa, " at line ");
+    }
+
+    fn emitRoutine(rt: *Rt, r: Routine) Error!void {
+        const a = rt.a;
+        switch (r) {
+            .stop => {
+                // r24 code, r22:r23 line.
+                try rt.e(.bclr, .{ .b = 7 });
+                try rt.e(.eor, .{ .a = 1, .b = 1 });
+                try rt.e(.out, .{ .a = 24, .k = reg.GPIOR0 - 0x20 });
+                // The stack can be full: the stop starts from the top.
+                try rt.ldi(28, rt.board.ramEnd());
+                try rt.ldi(29, rt.board.ramEnd() >> 8);
+                try rt.e(.out, .{ .a = 29, .k = 0x3e });
+                try rt.e(.out, .{ .a = 28, .k = 0x3d });
+                try rt.e(.push, .{ .a = 22 });
+                try rt.e(.push, .{ .a = 23 });
+                try rt.e(.push, .{ .a = 24 });
+                const texts_end = rt.stop_texts + 2 * @as(u32, std.enums.values(Code).len);
+                // "\nerror: " is the first string after the table.
+                try rt.ldz(texts_end);
+                try rt.call(.puts_flash);
+                try rt.e(.pop, .{ .a = 24 });
+                try rt.ldz(rt.stop_texts);
+                try rt.e(.add, .{ .a = 30, .b = 24 });
+                try rt.e(.adc, .{ .a = 31, .b = 1 });
+                try rt.e(.add, .{ .a = 30, .b = 24 });
+                try rt.e(.adc, .{ .a = 31, .b = 1 });
+                try rt.e(.lpm_zp, .{ .a = 26 });
+                try rt.e(.lpm_z, .{ .a = 27 });
+                try rt.e(.movw, .{ .a = 30, .b = 26 });
+                try rt.call(.puts_flash);
+                try rt.ldz(texts_end + @as(u32, "\nerror: ".len) + 1);
+                try rt.call(.puts_flash);
+                try rt.e(.pop, .{ .a = 23 });
+                try rt.e(.pop, .{ .a = 22 });
+                try rt.e(.eor, .{ .a = 24, .b = 24 });
+                try rt.e(.eor, .{ .a = 25, .b = 25 });
+                try rt.call(.print_int);
+                try rt.ldi(24, '\n');
+                try rt.call(.put_byte);
+                try a.branch(.jmp, 0, try rt.label(.done));
+            },
+            .done => {
+                // The end: the interrupts off and the core asleep. UART0
+                // sends its last byte in the idle mode of the sleep.
+                const l = try a.newLabel();
+                a.bind(l);
+                try rt.e(.bclr, .{ .b = 7 });
+                try rt.e(.sleep, .{});
+                try a.branch(.rjmp, 0, l);
+            },
+            .put_byte => {
+                // r24: the byte. Waits for UDRE0.
+                const wait = try a.newLabel();
+                a.bind(wait);
+                try rt.e(.lds, .{ .a = 0, .k = reg.UCSR0A });
+                try rt.e(.sbrs, .{ .a = 0, .b = 5 });
+                try a.branch(.rjmp, 0, wait);
+                try rt.e(.sts, .{ .a = 24, .k = reg.UDR0 });
+                try rt.e(.ret, .{});
+            },
+            .puts_flash => {
+                // Z: the byte address of a NUL-terminated string.
+                const top = try a.newLabel();
+                const end = try a.newLabel();
+                a.bind(top);
+                try rt.e(.lpm_zp, .{ .a = 24 });
+                try rt.e(.cp, .{ .a = 24, .b = 1 });
+                try rt.br(.brbs, .z, end);
+                try rt.call(.put_byte);
+                try a.branch(.rjmp, 0, top);
+                a.bind(end);
+                try rt.e(.ret, .{});
+            },
+            .print_int => {
+                // A: the int. The digits go on the stack, low first, with
+                // a 0 byte below them.
+                const pos = try a.newLabel();
+                try rt.e(.sbrs, .{ .a = 25, .b = 7 });
+                try a.branch(.rjmp, 0, pos);
+                // put_byte changes r0 and r24 only.
+                try rt.e(.push, .{ .a = 24 });
+                try rt.ldi(24, '-');
+                try rt.call(.put_byte);
+                try rt.e(.pop, .{ .a = 24 });
+                try rt.call(.neg_a);
+                a.bind(pos);
+                try rt.e(.push, .{ .a = 1 });
+                const loop = try a.newLabel();
+                a.bind(loop);
+                try rt.ldi(18, 10);
+                try rt.ldi(19, 0);
+                try rt.ldi(20, 0);
+                try rt.ldi(21, 0);
+                try rt.call(.udivmod);
+                // The quotient is in A, the remainder in r26.
+                try rt.e(.subi, .{ .a = 26, .k = 0xd0 });
+                try rt.e(.push, .{ .a = 26 });
+                try rt.e(.mov, .{ .a = 0, .b = 22 });
+                try rt.e(.@"or", .{ .a = 0, .b = 23 });
+                try rt.e(.@"or", .{ .a = 0, .b = 24 });
+                try rt.e(.@"or", .{ .a = 0, .b = 25 });
+                try rt.br(.brbc, .z, loop);
+                const emit = try a.newLabel();
+                const end = try a.newLabel();
+                a.bind(emit);
+                try rt.e(.pop, .{ .a = 24 });
+                try rt.e(.cp, .{ .a = 24, .b = 1 });
+                try rt.br(.brbs, .z, end);
+                try rt.call(.put_byte);
+                try a.branch(.rjmp, 0, emit);
+                a.bind(end);
+                try rt.e(.ret, .{});
+            },
+            .neg_a => {
+                // A = -A, as an unsigned value: -2^31 stays 2^31.
+                try rt.e(.com, .{ .a = 25 });
+                try rt.e(.com, .{ .a = 24 });
+                try rt.e(.com, .{ .a = 23 });
+                try rt.e(.neg, .{ .a = 22 });
+                try rt.e(.sbci, .{ .a = 23, .k = 0xff });
+                try rt.e(.sbci, .{ .a = 24, .k = 0xff });
+                try rt.e(.sbci, .{ .a = 25, .k = 0xff });
+                try rt.e(.ret, .{});
+            },
+            .neg_b => {
+                try rt.e(.com, .{ .a = 21 });
+                try rt.e(.com, .{ .a = 20 });
+                try rt.e(.com, .{ .a = 19 });
+                try rt.e(.neg, .{ .a = 18 });
+                try rt.e(.sbci, .{ .a = 19, .k = 0xff });
+                try rt.e(.sbci, .{ .a = 20, .k = 0xff });
+                try rt.e(.sbci, .{ .a = 21, .k = 0xff });
+                try rt.e(.ret, .{});
+            },
+            .udivmod => {
+                // Unsigned A / B: the quotient in A, the remainder in
+                // r26, r27, r30, r31. Shift and subtract, 32 rounds.
+                try rt.e(.eor, .{ .a = 26, .b = 26 });
+                try rt.e(.eor, .{ .a = 27, .b = 27 });
+                try rt.e(.movw, .{ .a = 30, .b = 26 });
+                try rt.ldi(16, 32);
+                const loop = try a.newLabel();
+                const skip = try a.newLabel();
+                a.bind(loop);
+                try rt.e(.add, .{ .a = 22, .b = 22 });
+                try rt.e(.adc, .{ .a = 23, .b = 23 });
+                try rt.e(.adc, .{ .a = 24, .b = 24 });
+                try rt.e(.adc, .{ .a = 25, .b = 25 });
+                try rt.e(.adc, .{ .a = 26, .b = 26 });
+                try rt.e(.adc, .{ .a = 27, .b = 27 });
+                try rt.e(.adc, .{ .a = 30, .b = 30 });
+                try rt.e(.adc, .{ .a = 31, .b = 31 });
+                try rt.e(.sub, .{ .a = 26, .b = 18 });
+                try rt.e(.sbc, .{ .a = 27, .b = 19 });
+                try rt.e(.sbc, .{ .a = 30, .b = 20 });
+                try rt.e(.sbc, .{ .a = 31, .b = 21 });
+                try rt.br(.brbs, .c, skip);
+                try rt.e(.ori, .{ .a = 22, .k = 1 });
+                const next = try a.newLabel();
+                try a.branch(.rjmp, 0, next);
+                a.bind(skip);
+                // Too large: add the divisor back.
+                try rt.e(.add, .{ .a = 26, .b = 18 });
+                try rt.e(.adc, .{ .a = 27, .b = 19 });
+                try rt.e(.adc, .{ .a = 30, .b = 20 });
+                try rt.e(.adc, .{ .a = 31, .b = 21 });
+                a.bind(next);
+                try rt.e(.dec, .{ .a = 16 });
+                try rt.br(.brbc, .z, loop);
+                try rt.e(.ret, .{});
+            },
+            .divmod => {
+                // A / B with the rules of Tcl: the quotient in A, the
+                // remainder in B. r22:r23 of the caller's line is in
+                // r14:r15. B is not 0, and A / B is not -2^31 / -1:
+                // `div` and `mod` check them first.
+                // r17 bit 0: the sign of A; bit 1: the sign of B.
+                try rt.e(.eor, .{ .a = 17, .b = 17 });
+                const apos = try a.newLabel();
+                try rt.e(.sbrs, .{ .a = 25, .b = 7 });
+                try a.branch(.rjmp, 0, apos);
+                try rt.e(.ori, .{ .a = 17, .k = 1 });
+                try rt.call(.neg_a);
+                a.bind(apos);
+                const bpos = try a.newLabel();
+                try rt.e(.sbrs, .{ .a = 21, .b = 7 });
+                try a.branch(.rjmp, 0, bpos);
+                try rt.e(.ori, .{ .a = 17, .k = 2 });
+                try rt.call(.neg_b);
+                a.bind(bpos);
+                // Keep |B| in r10..r13.
+                try rt.e(.movw, .{ .a = 10, .b = 18 });
+                try rt.e(.movw, .{ .a = 12, .b = 20 });
+                try rt.call(.udivmod);
+                // The truncated quotient: negative when the signs differ.
+                const qpos = try a.newLabel();
+                try rt.e(.mov, .{ .a = 0, .b = 17 });
+                try rt.e(.sbrc, .{ .a = 0, .b = 1 });
+                try rt.e(.com, .{ .a = 0 });
+                // bit 0 of r0: sign(A) xor sign(B).
+                try rt.e(.sbrs, .{ .a = 0, .b = 0 });
+                try a.branch(.rjmp, 0, qpos);
+                try rt.call(.neg_a);
+                // A remainder that is not 0 moves the quotient down by
+                // one, and the remainder becomes |B| - r.
+                const exact = try a.newLabel();
+                try rt.e(.mov, .{ .a = 0, .b = 26 });
+                try rt.e(.@"or", .{ .a = 0, .b = 27 });
+                try rt.e(.@"or", .{ .a = 0, .b = 30 });
+                try rt.e(.@"or", .{ .a = 0, .b = 31 });
+                try rt.br(.brbs, .z, exact);
+                try rt.e(.subi, .{ .a = 22, .k = 1 });
+                try rt.e(.sbci, .{ .a = 23, .k = 0 });
+                try rt.e(.sbci, .{ .a = 24, .k = 0 });
+                try rt.e(.sbci, .{ .a = 25, .k = 0 });
+                try rt.e(.sub, .{ .a = 10, .b = 26 });
+                try rt.e(.sbc, .{ .a = 11, .b = 27 });
+                try rt.e(.sbc, .{ .a = 12, .b = 30 });
+                try rt.e(.sbc, .{ .a = 13, .b = 31 });
+                try rt.e(.movw, .{ .a = 26, .b = 10 });
+                try rt.e(.movw, .{ .a = 30, .b = 12 });
+                a.bind(exact);
+                a.bind(qpos);
+                // The remainder has the sign of B.
+                try rt.e(.movw, .{ .a = 18, .b = 26 });
+                try rt.e(.movw, .{ .a = 20, .b = 30 });
+                const rdone = try a.newLabel();
+                try rt.e(.sbrs, .{ .a = 17, .b = 1 });
+                try a.branch(.rjmp, 0, rdone);
+                try rt.call(.neg_b);
+                a.bind(rdone);
+                try rt.e(.ret, .{});
+            },
+            .div, .mod => {
+                // r14:r15 the line. Checks B == 0 and -2^31 / -1.
+                const nz = try a.newLabel();
+                try rt.e(.mov, .{ .a = 0, .b = 18 });
+                try rt.e(.@"or", .{ .a = 0, .b = 19 });
+                try rt.e(.@"or", .{ .a = 0, .b = 20 });
+                try rt.e(.@"or", .{ .a = 0, .b = 21 });
+                try rt.br(.brbc, .z, nz);
+                try rt.ldi(24, @backingInt(Code.divide));
+                try rt.e(.movw, .{ .a = 22, .b = 14 });
+                try a.branch(.jmp, 0, try rt.label(.stop));
+                a.bind(nz);
+                if (r == .div) {
+                    // B == -1 and A == -2^31.
+                    const ok = try a.newLabel();
+                    try rt.e(.cpi, .{ .a = 18, .k = 0xff });
+                    try rt.e(.cpc, .{ .a = 19, .b = 18 });
+                    try rt.e(.cpc, .{ .a = 20, .b = 18 });
+                    try rt.e(.cpc, .{ .a = 21, .b = 18 });
+                    try rt.br(.brbc, .z, ok);
+                    try rt.e(.cp, .{ .a = 22, .b = 1 });
+                    try rt.e(.cpc, .{ .a = 23, .b = 1 });
+                    try rt.e(.cpc, .{ .a = 24, .b = 1 });
+                    try rt.ldi(16, 0x80);
+                    try rt.e(.cpc, .{ .a = 25, .b = 16 });
+                    try rt.br(.brbc, .z, ok);
+                    try rt.ldi(24, @backingInt(Code.overflow));
+                    try rt.e(.movw, .{ .a = 22, .b = 14 });
+                    try a.branch(.jmp, 0, try rt.label(.stop));
+                    a.bind(ok);
+                }
+                try rt.call(.divmod);
+                if (r == .mod) {
+                    try rt.e(.movw, .{ .a = 22, .b = 18 });
+                    try rt.e(.movw, .{ .a = 24, .b = 20 });
+                }
+                try rt.e(.ret, .{});
+            },
+            .mul => {
+                // A * B, signed, with a stop on overflow. r14:r15 the
+                // line. The magnitudes multiply into 64 bits in r10..r13
+                // (high) and A (low) by shift and add; a high part that
+                // is not 0, or a low part past the range of the sign,
+                // is an overflow.
+                try rt.e(.eor, .{ .a = 17, .b = 17 });
+                const apos = try a.newLabel();
+                try rt.e(.sbrs, .{ .a = 25, .b = 7 });
+                try a.branch(.rjmp, 0, apos);
+                try rt.e(.ori, .{ .a = 17, .k = 1 });
+                try rt.call(.neg_a);
+                a.bind(apos);
+                const bpos = try a.newLabel();
+                try rt.e(.sbrs, .{ .a = 21, .b = 7 });
+                try a.branch(.rjmp, 0, bpos);
+                try rt.e(.subi, .{ .a = 17, .k = 0xff });
+                try rt.call(.neg_b);
+                a.bind(bpos);
+                // r10..r13 high, r22..r25 low; the multiplier in A shifts
+                // out at the bottom.
+                for ([_]u8{ 10, 11, 12, 13 }) |x| try rt.e(.eor, .{ .a = x, .b = x });
+                try rt.ldi(16, 32);
+                const loop = try a.newLabel();
+                const noadd = try a.newLabel();
+                a.bind(loop);
+                try rt.e(.sbrs, .{ .a = 22, .b = 0 });
+                try a.branch(.rjmp, 0, noadd);
+                try rt.e(.add, .{ .a = 10, .b = 18 });
+                try rt.e(.adc, .{ .a = 11, .b = 19 });
+                try rt.e(.adc, .{ .a = 12, .b = 20 });
+                try rt.e(.adc, .{ .a = 13, .b = 21 });
+                a.bind(noadd);
+                // Shift the 65 bits right: C, r13..r10, r25..r22.
+                try rt.e(.ror, .{ .a = 13 });
+                try rt.e(.ror, .{ .a = 12 });
+                try rt.e(.ror, .{ .a = 11 });
+                try rt.e(.ror, .{ .a = 10 });
+                try rt.e(.ror, .{ .a = 25 });
+                try rt.e(.ror, .{ .a = 24 });
+                try rt.e(.ror, .{ .a = 23 });
+                try rt.e(.ror, .{ .a = 22 });
+                // The add of the next round needs C clear before it.
+                try rt.e(.bclr, .{ .b = 0 });
+                try rt.e(.dec, .{ .a = 16 });
+                try rt.br(.brbc, .z, loop);
+                // The high part must be 0.
+                const ovf = try a.newLabel();
+                try rt.e(.mov, .{ .a = 0, .b = 10 });
+                try rt.e(.@"or", .{ .a = 0, .b = 11 });
+                try rt.e(.@"or", .{ .a = 0, .b = 12 });
+                try rt.e(.@"or", .{ .a = 0, .b = 13 });
+                try rt.br(.brbc, .z, ovf);
+                // bit 0 of r17: the sign of the result.
+                const neg = try a.newLabel();
+                try rt.e(.sbrc, .{ .a = 17, .b = 0 });
+                try a.branch(.rjmp, 0, neg);
+                // A positive result must be below 2^31.
+                try rt.e(.sbrc, .{ .a = 25, .b = 7 });
+                try a.branch(.rjmp, 0, ovf);
+                try rt.e(.ret, .{});
+                a.bind(neg);
+                // A negative result: at most 2^31, then negate.
+                const fits = try a.newLabel();
+                try rt.e(.sbrs, .{ .a = 25, .b = 7 });
+                try a.branch(.rjmp, 0, fits);
+                try rt.e(.cp, .{ .a = 22, .b = 1 });
+                try rt.e(.cpc, .{ .a = 23, .b = 1 });
+                try rt.e(.cpc, .{ .a = 24, .b = 1 });
+                try rt.ldi(16, 0x80);
+                try rt.e(.cpc, .{ .a = 25, .b = 16 });
+                try rt.br(.brbc, .z, ovf);
+                a.bind(fits);
+                try a.branch(.jmp, 0, try rt.label(.neg_a));
+                a.bind(ovf);
+                try rt.ldi(24, @backingInt(Code.overflow));
+                try rt.e(.movw, .{ .a = 22, .b = 14 });
+                try a.branch(.jmp, 0, try rt.label(.stop));
+            },
+            .shl, .shr => {
+                // A << B or A >> B. r14:r15 the line. A negative count
+                // stops; a count past 31 gives 0 or the sign for >>, and
+                // an overflow for << of a value that is not 0.
+                const ok = try a.newLabel();
+                try rt.e(.sbrs, .{ .a = 21, .b = 7 });
+                try a.branch(.rjmp, 0, ok);
+                try rt.ldi(24, @backingInt(Code.shift));
+                try rt.e(.movw, .{ .a = 22, .b = 14 });
+                try a.branch(.jmp, 0, try rt.label(.stop));
+                a.bind(ok);
+                // Clamp the count to 32 in r16.
+                try rt.e(.mov, .{ .a = 16, .b = 18 });
+                const small = try a.newLabel();
+                try rt.e(.mov, .{ .a = 0, .b = 19 });
+                try rt.e(.@"or", .{ .a = 0, .b = 20 });
+                try rt.e(.@"or", .{ .a = 0, .b = 21 });
+                const big = try a.newLabel();
+                try rt.br(.brbc, .z, big);
+                try rt.e(.cpi, .{ .a = 16, .k = 33 });
+                try rt.br(.brbs, .c, small);
+                a.bind(big);
+                try rt.ldi(16, 32);
+                a.bind(small);
+                const loop = try a.newLabel();
+                const end = try a.newLabel();
+                a.bind(loop);
+                try rt.e(.cpi, .{ .a = 16, .k = 0 });
+                try rt.br(.brbs, .z, end);
+                if (r == .shr) {
+                    try rt.e(.asr, .{ .a = 25 });
+                    try rt.e(.ror, .{ .a = 24 });
+                    try rt.e(.ror, .{ .a = 23 });
+                    try rt.e(.ror, .{ .a = 22 });
+                } else {
+                    // A shift by one keeps the value when bits 31 and 30
+                    // are equal: V of r25 + r25 is their xor.
+                    const vok = try a.newLabel();
+                    try rt.e(.mov, .{ .a = 0, .b = 25 });
+                    try rt.e(.add, .{ .a = 0, .b = 0 });
+                    try rt.br(.brbc, .v, vok);
+                    try rt.ldi(24, @backingInt(Code.overflow));
+                    try rt.e(.movw, .{ .a = 22, .b = 14 });
+                    try a.branch(.jmp, 0, try rt.label(.stop));
+                    a.bind(vok);
+                    try rt.e(.add, .{ .a = 22, .b = 22 });
+                    try rt.e(.adc, .{ .a = 23, .b = 23 });
+                    try rt.e(.adc, .{ .a = 24, .b = 24 });
+                    try rt.e(.adc, .{ .a = 25, .b = 25 });
+                }
+                try rt.e(.dec, .{ .a = 16 });
+                try a.branch(.rjmp, 0, loop);
+                a.bind(end);
+                try rt.e(.ret, .{});
+            },
+            .pin_addr => {
+                // A: a pin number. Gives X = the address of PINx and r0
+                // the mask, or stops with `pin` at the line in r14:r15.
+                const ok = try a.newLabel();
+                const bad = try a.newLabel();
+                try rt.e(.mov, .{ .a = 0, .b = 23 });
+                try rt.e(.@"or", .{ .a = 0, .b = 24 });
+                try rt.e(.@"or", .{ .a = 0, .b = 25 });
+                try rt.br(.brbc, .z, bad);
+                try rt.e(.cpi, .{ .a = 22, .k = @intCast(rt.board.pins.len) });
+                try rt.br(.brbs, .c, ok);
+                a.bind(bad);
+                try rt.ldi(24, @backingInt(Code.pin));
+                try rt.e(.movw, .{ .a = 22, .b = 14 });
+                try a.branch(.jmp, 0, try rt.label(.stop));
+                a.bind(ok);
+                // Z = table + 4 * pin.
+                try rt.ldz(rt.pin_table);
+                for (0..4) |_| {
+                    try rt.e(.add, .{ .a = 30, .b = 22 });
+                    try rt.e(.adc, .{ .a = 31, .b = 1 });
+                }
+                try rt.e(.lpm_zp, .{ .a = 26 });
+                try rt.e(.lpm_zp, .{ .a = 27 });
+                try rt.e(.lpm_zp, .{ .a = 0 });
+                try rt.e(.lpm_z, .{ .a = 6 });
+                try rt.e(.ret, .{});
+            },
+            .pin_check => {
+                // r6 is not 0 for a reserved pin: stop.
+                const ok = try a.newLabel();
+                try rt.e(.cp, .{ .a = 6, .b = 1 });
+                try rt.br(.brbs, .z, ok);
+                try rt.ldi(24, @backingInt(Code.reserved));
+                try rt.e(.movw, .{ .a = 22, .b = 14 });
+                try a.branch(.jmp, 0, try rt.label(.stop));
+                a.bind(ok);
+                try rt.e(.ret, .{});
+            },
+            .pin_mode => {
+                // A pin, B mode: 0 in, 1 out, 2 in with the pull-up.
+                try rt.call(.pin_addr);
+                try rt.e(.in, .{ .a = 2, .k = 0x3f });
+                try rt.e(.bclr, .{ .b = 7 });
+                // DDR at X+1, PORT at X+2.
+                try rt.call(.pin_check);
+                try rt.e(.movw, .{ .a = 30, .b = 26 });
+                try rt.e(.ldd_z, .{ .a = 3, .k = 1 });
+                try rt.e(.ldd_z, .{ .a = 4, .k = 2 });
+                try rt.e(.mov, .{ .a = 5, .b = 0 });
+                try rt.e(.com, .{ .a = 5 });
+                try rt.e(.@"and", .{ .a = 3, .b = 5 });
+                try rt.e(.@"and", .{ .a = 4, .b = 5 });
+                const notout = try a.newLabel();
+                const setport = try a.newLabel();
+                try rt.e(.cpi, .{ .a = 18, .k = 1 });
+                try rt.br(.brbc, .z, notout);
+                try rt.e(.@"or", .{ .a = 3, .b = 0 });
+                a.bind(notout);
+                try rt.e(.cpi, .{ .a = 18, .k = 2 });
+                try rt.br(.brbc, .z, setport);
+                try rt.e(.@"or", .{ .a = 4, .b = 0 });
+                a.bind(setport);
+                try rt.e(.std_z, .{ .a = 4, .k = 2 });
+                try rt.e(.std_z, .{ .a = 3, .k = 1 });
+                try rt.e(.out, .{ .a = 2, .k = 0x3f });
+                try rt.e(.ret, .{});
+            },
+            .pin_write => {
+                // A pin, B value: 0 low, else high.
+                try rt.call(.pin_addr);
+                try rt.call(.pin_check);
+                try rt.e(.movw, .{ .a = 30, .b = 26 });
+                try rt.e(.in, .{ .a = 2, .k = 0x3f });
+                try rt.e(.bclr, .{ .b = 7 });
+                try rt.e(.ldd_z, .{ .a = 3, .k = 2 });
+                try rt.e(.mov, .{ .a = 5, .b = 0 });
+                try rt.e(.com, .{ .a = 5 });
+                try rt.e(.@"and", .{ .a = 3, .b = 5 });
+                try rt.e(.@"or", .{ .a = 18, .b = 19 });
+                try rt.e(.@"or", .{ .a = 18, .b = 20 });
+                try rt.e(.@"or", .{ .a = 18, .b = 21 });
+                const low = try a.newLabel();
+                try rt.br(.brbs, .z, low);
+                try rt.e(.@"or", .{ .a = 3, .b = 0 });
+                a.bind(low);
+                try rt.e(.std_z, .{ .a = 3, .k = 2 });
+                try rt.e(.out, .{ .a = 2, .k = 0x3f });
+                try rt.e(.ret, .{});
+            },
+            .pin_toggle => {
+                try rt.call(.pin_addr);
+                try rt.call(.pin_check);
+                try rt.e(.movw, .{ .a = 30, .b = 26 });
+                try rt.e(.in, .{ .a = 2, .k = 0x3f });
+                try rt.e(.bclr, .{ .b = 7 });
+                try rt.e(.ldd_z, .{ .a = 3, .k = 2 });
+                try rt.e(.eor, .{ .a = 3, .b = 0 });
+                try rt.e(.std_z, .{ .a = 3, .k = 2 });
+                try rt.e(.out, .{ .a = 2, .k = 0x3f });
+                try rt.e(.ret, .{});
+            },
+            .pin_read => {
+                // A pin. Gives A = 0 or 1 from PINx.
+                try rt.call(.pin_addr);
+                try rt.e(.movw, .{ .a = 30, .b = 26 });
+                try rt.e(.ldd_z, .{ .a = 3, .k = 0 });
+                try rt.e(.eor, .{ .a = 22, .b = 22 });
+                try rt.e(.eor, .{ .a = 23, .b = 23 });
+                try rt.e(.movw, .{ .a = 24, .b = 22 });
+                try rt.e(.@"and", .{ .a = 3, .b = 0 });
+                const zero = try a.newLabel();
+                try rt.br(.brbs, .z, zero);
+                try rt.e(.inc, .{ .a = 22 });
+                a.bind(zero);
+                try rt.e(.ret, .{});
+            },
+            .adc => {
+                // A: a channel. Gives A = 0 to 1023.
+                const ok = try a.newLabel();
+                const bad = try a.newLabel();
+                try rt.e(.mov, .{ .a = 0, .b = 23 });
+                try rt.e(.@"or", .{ .a = 0, .b = 24 });
+                try rt.e(.@"or", .{ .a = 0, .b = 25 });
+                try rt.br(.brbc, .z, bad);
+                try rt.e(.cpi, .{ .a = 22, .k = rt.board.analog_count });
+                try rt.br(.brbs, .c, ok);
+                a.bind(bad);
+                try rt.ldi(24, @backingInt(Code.channel));
+                try rt.e(.movw, .{ .a = 22, .b = 14 });
+                try a.branch(.jmp, 0, try rt.label(.stop));
+                a.bind(ok);
+                // ADMUX: AVcc and the low 3 bits; ADCSRB: MUX5 for 8 to 15.
+                try rt.e(.mov, .{ .a = 24, .b = 22 });
+                try rt.e(.andi, .{ .a = 24, .k = 7 });
+                try rt.e(.ori, .{ .a = 24, .k = 0x40 });
+                try rt.e(.sts, .{ .a = 24, .k = reg.ADMUX });
+                if (rt.board.adcsrb != 0) {
+                    try rt.e(.eor, .{ .a = 24, .b = 24 });
+                    try rt.e(.sbrc, .{ .a = 22, .b = 3 });
+                    try rt.e(.ldi, .{ .a = 24, .k = 8 });
+                    try rt.e(.sts, .{ .a = 24, .k = rt.board.adcsrb });
+                }
+                try rt.ldi(24, 0xc7);
+                try rt.e(.sts, .{ .a = 24, .k = reg.ADCSRA });
+                const wait = try a.newLabel();
+                a.bind(wait);
+                try rt.e(.lds, .{ .a = 24, .k = reg.ADCSRA });
+                try rt.e(.sbrc, .{ .a = 24, .b = 6 });
+                try a.branch(.rjmp, 0, wait);
+                try rt.e(.lds, .{ .a = 22, .k = reg.ADCL });
+                try rt.e(.lds, .{ .a = 23, .k = reg.ADCH });
+                try rt.e(.eor, .{ .a = 24, .b = 24 });
+                try rt.e(.eor, .{ .a = 25, .b = 25 });
+                try rt.e(.ret, .{});
+            },
+            .millis => {
+                try rt.e(.in, .{ .a = 0, .k = 0x3f });
+                try rt.e(.bclr, .{ .b = 7 });
+                for (0..4) |i| try rt.e(.lds, .{ .a = @intCast(22 + i), .k = rt.millis_addr + @as(i32, @intCast(i)) });
+                try rt.e(.out, .{ .a = 0, .k = 0x3f });
+                try rt.e(.ret, .{});
+            },
+            .delay => {
+                // A: milliseconds. Waits until the counter has moved by A.
+                // A count below 1 waits for nothing.
+                const end = try a.newLabel();
+                try rt.e(.sbrc, .{ .a = 25, .b = 7 });
+                try a.branch(.rjmp, 0, end);
+                try rt.e(.movw, .{ .a = 10, .b = 22 });
+                try rt.e(.movw, .{ .a = 12, .b = 24 });
+                try rt.call(.millis);
+                try rt.e(.movw, .{ .a = 14, .b = 22 });
+                try rt.e(.movw, .{ .a = 16, .b = 24 });
+                const wait = try a.newLabel();
+                a.bind(wait);
+                try rt.call(.millis);
+                try rt.e(.sub, .{ .a = 22, .b = 14 });
+                try rt.e(.sbc, .{ .a = 23, .b = 15 });
+                try rt.e(.sbc, .{ .a = 24, .b = 16 });
+                try rt.e(.sbc, .{ .a = 25, .b = 17 });
+                try rt.e(.cp, .{ .a = 22, .b = 10 });
+                try rt.e(.cpc, .{ .a = 23, .b = 11 });
+                try rt.e(.cpc, .{ .a = 24, .b = 12 });
+                try rt.e(.cpc, .{ .a = 25, .b = 13 });
+                try rt.br(.brbs, .c, wait);
+                a.bind(end);
+                try rt.e(.ret, .{});
+            },
+            .uart_read => {
+                // Gives A = the next byte of UART0, or -1.
+                try rt.e(.lds, .{ .a = 0, .k = reg.UCSR0A });
+                try rt.ldi(22, 0xff);
+                try rt.ldi(23, 0xff);
+                try rt.e(.movw, .{ .a = 24, .b = 22 });
+                try rt.e(.sbrs, .{ .a = 0, .b = 7 });
+                try rt.e(.ret, .{});
+                try rt.e(.lds, .{ .a = 22, .k = reg.UDR0 });
+                try rt.e(.eor, .{ .a = 23, .b = 23 });
+                try rt.e(.eor, .{ .a = 24, .b = 24 });
+                try rt.e(.eor, .{ .a = 25, .b = 25 });
+                try rt.e(.ret, .{});
+            },
+            .eeprom_addr => {
+                // A: an address. Checks it, waits for a write to end,
+                // and sets EEAR.
+                const ok = try a.newLabel();
+                const bad = try a.newLabel();
+                const size = rt.board.mcu.eeprom_size;
+                try rt.e(.mov, .{ .a = 0, .b = 24 });
+                try rt.e(.@"or", .{ .a = 0, .b = 25 });
+                try rt.br(.brbc, .z, bad);
+                try rt.ldi(26, size);
+                try rt.ldi(27, size >> 8);
+                try rt.e(.cp, .{ .a = 22, .b = 26 });
+                try rt.e(.cpc, .{ .a = 23, .b = 27 });
+                try rt.br(.brbs, .c, ok);
+                a.bind(bad);
+                try rt.ldi(24, @backingInt(Code.eeprom));
+                try rt.e(.movw, .{ .a = 22, .b = 14 });
+                try a.branch(.jmp, 0, try rt.label(.stop));
+                a.bind(ok);
+                const wait = try a.newLabel();
+                a.bind(wait);
+                try rt.e(.sbic, .{ .k = reg.EECR - 0x20, .b = 1 });
+                try a.branch(.rjmp, 0, wait);
+                try rt.e(.out, .{ .a = 23, .k = reg.EEARH - 0x20 });
+                try rt.e(.out, .{ .a = 22, .k = reg.EEARL - 0x20 });
+                try rt.e(.ret, .{});
+            },
+            .eeprom_read => {
+                try rt.call(.eeprom_addr);
+                try rt.e(.sbi, .{ .k = reg.EECR - 0x20, .b = 0 });
+                try rt.e(.in, .{ .a = 22, .k = reg.EEDR - 0x20 });
+                try rt.e(.eor, .{ .a = 23, .b = 23 });
+                try rt.e(.eor, .{ .a = 24, .b = 24 });
+                try rt.e(.eor, .{ .a = 25, .b = 25 });
+                try rt.e(.ret, .{});
+            },
+            .eeprom_write => {
+                // A address, B value (the low byte).
+                try rt.call(.eeprom_addr);
+                try rt.e(.out, .{ .a = 18, .k = reg.EEDR - 0x20 });
+                try rt.e(.in, .{ .a = 0, .k = 0x3f });
+                try rt.e(.bclr, .{ .b = 7 });
+                try rt.e(.sbi, .{ .k = reg.EECR - 0x20, .b = 2 });
+                try rt.e(.sbi, .{ .k = reg.EECR - 0x20, .b = 1 });
+                try rt.e(.out, .{ .a = 0, .k = 0x3f });
+                try rt.e(.ret, .{});
+            },
+        }
+    }
+};

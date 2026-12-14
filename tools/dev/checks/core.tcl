@@ -42,6 +42,12 @@ check lander core {
     sh [shellQuote [runner]] --allow file,channels,exec,env --tclsh tests/dev/lander.tcl
 }
 
+# The AVR compiler (src/avr/): each script of tests/avr/ gives the same
+# output on the fake board in Tcl and in the simulator of each chip.
+check avr core {
+    sh [shellQuote [runner]] --allow file,channels,interp,package --tclsh tests/avr/run.tcl
+}
+
 # The gate of main (./dev gate, ztcl#2408) on a test repo: red, the
 # freeze of the lander, and green.
 check gate core {

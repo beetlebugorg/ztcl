@@ -546,7 +546,7 @@ test "labels: forward, backward, and absolute" {
     const end = try s.newLabel();
     s.bind(top);
     try s.emit(.dec, .{ .a = 24 });
-    try s.branch(.brbs, @intFromEnum(Flag.z), end);
+    try s.branch(.brbs, @backingInt(Flag.z), end);
     try s.branch(.rjmp, 0, top);
     try s.branch(.call, 0, end);
     s.bind(end);
