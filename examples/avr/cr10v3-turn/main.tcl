@@ -26,7 +26,9 @@ puts lcd "turn test"
 set turns 0
 set shown -1
 while 1 {
-    if {[knob pressed] && ![y busy]} {
+    # Each press adds a turn to the target, also during a move: a press
+    # is read once, so it must not be dropped.
+    if {[knob pressed]} {
         y move $steps_per_turn
         incr turns
     }
