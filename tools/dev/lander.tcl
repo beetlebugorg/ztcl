@@ -10,6 +10,8 @@
 #   ./dev lander once REPO -dry   the pass with no push, comment, or log
 #   ./dev lander check REPO BASE TIP
 #                                 the basic checks of a range alone
+#   ./dev lander shots REPO BASE TIP N
+#                                 the pictures of the comment on issue N
 #   ./dev lander watch            a pass for each repository with a
 #                                 waiting branch, every 60 s
 #
@@ -47,6 +49,22 @@ dev::sub lander check {
     set why [dev::lander::basic $c]
     if {$why ne ""} { dev::fail "lander check: $why" }
     puts "lander check: ok"
+}
+
+dev::sub lander shots {
+    The pictures that the closing comment on issue N gets for the range
+    BASE..TIP: the lines "Shot: PATH" of its commits that name #N.
+} {
+    repo "" "the repository, a name of the settings"
+    base "" "the base of the range, such as origin/main"
+    tip "" "the tip of the range, such as HEAD"
+    n "" "the number of the issue"
+} {
+    set c [dict create repo $repo dir [dev::lander::checkout $repo] base $base tip $tip]
+    set slug [expr {[catch {dev::lander::slug $repo} s] ? "OWNER/REPO" : $s}]
+    set sha [dev::lander::git $c rev-parse $tip]
+    set md [dev::lander::shots $c $base $tip $n $slug $sha]
+    if {$md ne ""} { puts $md }
 }
 
 dev::sub lander watch {
