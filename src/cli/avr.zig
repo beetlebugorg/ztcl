@@ -141,11 +141,26 @@ pub fn run(io: Io, a: std.mem.Allocator, args: []const [:0]const u8, out: *Io.Wr
         return 0;
     }
     if (std.mem.eql(u8, sub, "build")) {
+        const dest = o.out orelse try defaultOut(a, o.file.?);
+        return buildHex(io, a, o.board, o.file.?, dest, o.list, out);
+    }
+    if (std.mem.eql(u8, sub, "run")) {
+        return runFile(io, a, o, out);
+    }
+    try out.writeAll(usage);
+    return 2;
+}
+
+/// Compiles the script at `path` for `board` and writes the Intel HEX
+/// file `dest`, with a line of the sizes. `ztcl build` of a firmware
+/// project calls it too. Gives the exit code.
+pub fn buildHex(io: Io, a: std.mem.Allocator, board: *const avr.board.Board, path: []const u8, dest: []const u8, list: bool, out: *Io.Writer) !u8 {
+    const o: Opts = .{ .board = board, .file = path };
+    {
         const img = try compileFile(io, a, o, out) orelse return 1;
         const mcu = o.board.mcu;
         const bytes = try a.alloc(u8, img.words.len * 2);
         for (img.words, 0..) |w, i| std.mem.writeInt(u16, bytes[i * 2 ..][0..2], w, .little);
-        const dest = o.out orelse try defaultOut(a, o.file.?);
         var aw: Io.Writer.Allocating = .init(a);
         try avr.hex.write(&aw.writer, bytes);
         Io.Dir.cwd().writeFile(io, .{ .sub_path = dest, .data = aw.written() }) catch |e| {
@@ -158,10 +173,13 @@ pub fn run(io: Io, a: std.mem.Allocator, args: []const [:0]const u8, out: *Io.Wr
             img.code_bytes,    img.data_bytes,
             img.static_bytes,  mcu.data_size - mcu.ram_start,
         });
-        if (o.list) try avr.dis.list(out, img.words, 0);
+        if (list) try avr.dis.list(out, img.words, 0);
         return 0;
     }
-    if (std.mem.eql(u8, sub, "run")) {
+}
+
+fn runFile(io: Io, a: std.mem.Allocator, o: Opts, out: *Io.Writer) !u8 {
+    {
         var words: []const u16 = undefined;
         if (std.mem.endsWith(u8, o.file.?, ".hex")) {
             const text = Io.Dir.cwd().readFileAlloc(io, o.file.?, a, .limited(16 << 20)) catch |e| {
@@ -212,8 +230,6 @@ pub fn run(io: Io, a: std.mem.Allocator, args: []const [:0]const u8, out: *Io.Wr
             },
         }
     }
-    try out.writeAll(usage);
-    return 2;
 }
 
 fn defaultOut(a: std.mem.Allocator, file: []const u8) ![]const u8 {

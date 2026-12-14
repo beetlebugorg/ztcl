@@ -24,7 +24,9 @@ const value = @import("../value.zig");
 
 const Allocator = std.mem.Allocator;
 
-pub const Kind = enum { app, tool, library };
+/// `firmware`: a script of the subset of a board, such as the AVR boards
+/// of `ztcl avr`, that `ztcl build` compiles to a HEX file.
+pub const Kind = enum { app, tool, library, firmware };
 pub const Platform = enum { macos, windows, linux, web, ios, android };
 
 pub const Pair = struct { key: []const u8, value: []const u8 };
@@ -65,6 +67,8 @@ pub const Project = struct {
     version: ?[]const u8 = null,
     tcl: ?interp.TclVersion = null,
     main: ?[]const u8 = null,
+    /// The board of a firmware project, a name of `ztcl avr boards`.
+    board: ?[]const u8 = null,
     files: []const []const u8 = &.{},
     data: []const []const u8 = &.{},
     allow: []const []const u8 = &.{},
@@ -117,12 +121,16 @@ pub fn isThreadLimit(key: []const u8) bool {
     return false;
 }
 
-const Key = enum { format, kind, name, path, provides, id, version, tcl, main, files, data, allow, net, limits, tests, icon, documents, targets, requires, replace, license, @"made-by", read_only, extensions };
+const Key = enum { format, kind, name, path, provides, id, version, tcl, main, files, data, allow, net, limits, tests, icon, documents, targets, requires, replace, license, @"made-by", read_only, extensions, board };
 
 fn kindsOf(k: Key) []const Kind {
     return switch (k) {
-        .format, .kind, .tcl, .files, .data, .allow, .tests, .requires, .replace, .@"made-by", .extensions => &.{ .app, .tool, .library },
-        .name, .path, .version, .main, .net, .limits, .targets, .read_only => if (k == .path) &.{ .app, .tool, .library } else &.{ .app, .tool },
+        .format, .kind => &.{ .app, .tool, .library, .firmware },
+        .tcl, .files, .data, .allow, .tests, .requires, .replace, .@"made-by", .extensions => &.{ .app, .tool, .library },
+        .name, .version, .main => &.{ .app, .tool, .firmware },
+        .path => &.{ .app, .tool, .library },
+        .net, .limits, .targets, .read_only => &.{ .app, .tool },
+        .board => &.{.firmware},
         .provides, .license => &.{.library},
         .id, .icon, .documents => &.{.app},
     };
@@ -366,7 +374,7 @@ fn readInner(r: *Reader, text: []const u8) Fail!Project {
     r.line = 1;
     const kind_v = seen.get(.kind) orelse return r.fail("the project file has no key kind", .{});
     r.line = kind_v.line;
-    const kind = std.meta.stringToEnum(Kind, kind_v.text) orelse return r.fail("bad kind \"{s}\": must be app, library, or tool", .{kind_v.text});
+    const kind = std.meta.stringToEnum(Kind, kind_v.text) orelse return r.fail("bad kind \"{s}\": must be app, firmware, library, or tool", .{kind_v.text});
 
     var p: Project = .{ .kind = kind };
     var it = seen.iterator();
@@ -391,6 +399,7 @@ fn readInner(r: *Reader, text: []const u8) Fail!Project {
             },
             .tcl => p.tcl = interp.TclVersion.parse(v) orelse return r.fail("bad tcl \"{s}\": must be 8.6, 9.0, or 9.1", .{v}),
             .main => p.main = v,
+            .board => p.board = v,
             .files => p.files = try r.list(key, v),
             .data => p.data = try r.list(key, v),
             .allow => p.allow = try r.capabilities(v),
@@ -449,11 +458,28 @@ fn readInner(r: *Reader, text: []const u8) Fail!Project {
             if (p.main == null) return r.fail("a project of the kind {s} has no key main", .{@tagName(kind)});
         },
         .library => if (p.path == null) return r.fail("a library has no key path", .{}),
+        .firmware => {
+            if (p.name == null) return r.fail("a firmware project has no key name", .{});
+            if (p.main == null) return r.fail("a firmware project has no key main", .{});
+            if (p.board == null) return r.fail("a firmware project has no key board: a name of ztcl avr boards, such as cr10v3", .{});
+        },
     }
     return p;
 }
 
 const testing = std.testing;
+
+test "project: a firmware project names its board" {
+    var arena = std.heap.ArenaAllocator.init(testing.allocator);
+    defer arena.deinit();
+    const r = try read(arena.allocator(), "format 1\nkind firmware\nname dial\nversion 0.1.0\nmain main.tcl\nboard cr10v3\n");
+    const p = r.ok;
+    try testing.expectEqual(Kind.firmware, p.kind);
+    try testing.expectEqualStrings("cr10v3", p.board.?);
+    try expectErr("format 1\nkind firmware\nname dial\nmain main.tcl\n", 1, "a firmware project has no key board: a name of ztcl avr boards, such as cr10v3");
+    try expectErr("format 1\nkind app\nname a\nmain m.tcl\nboard cr10v3\n", 5, "the key board is not for a project of the kind app");
+    try expectErr("format 1\nkind firmware\nname dial\nmain m.tcl\nboard cr10v3\nallow file\n", 6, "the key allow is not for a project of the kind firmware");
+}
 
 fn expectErr(text: []const u8, line: u32, message: []const u8) !void {
     var arena = std.heap.ArenaAllocator.init(testing.allocator);
@@ -542,7 +568,7 @@ test "project: the errors of the reader, with their lines" {
     try expectErr("format 1\nkind tool\nname\nmain m.tcl", 3, "the key name has no value");
     try expectErr("kind tool\nname a\nmain m.tcl", 1, "the project file has no key format");
     try expectErr("format 2\nkind tool", 1, "the project file has format 2, and this program reads format 1: a newer version of ztcl reads it");
-    try expectErr("format 1\nkind game", 2, "bad kind \"game\": must be app, library, or tool");
+    try expectErr("format 1\nkind game", 2, "bad kind \"game\": must be app, firmware, library, or tool");
     try expectErr("format 1\nkind tool\nname a\nmain m.tcl\nid org.x", 5, "the key id is not for a project of the kind tool");
     try expectErr("format 1\nkind tool\nname Foo\nmain m.tcl", 3, "bad name \"Foo\": a name has only a-z, 0-9, - and _, and starts with a letter");
     try expectErr("format 1\nkind tool\nname a\nmain m.tcl\nversion 1.0", 5, "bad version \"1.0\": must be MAJOR.MINOR.PATCH");
