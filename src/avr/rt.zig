@@ -1,5 +1,5 @@
 //! The runtime of a program of `ztcl avr`: the vectors, the start code,
-//! the timer interrupt of `avr::millis`, and the routines that the code
+//! the timer interrupt of `clock milliseconds`, and the routines that the code
 //! of `compile.zig` calls. Each routine is machine code from `enc.zig`.
 //! `Rt.label` gives the label of a routine and marks it as used, and
 //! `Rt.emitUsed` writes each used routine, with the routines that it

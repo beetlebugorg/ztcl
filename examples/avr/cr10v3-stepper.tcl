@@ -16,7 +16,9 @@
 # The pins come from the RAMPS pin map of Marlin. Check them on the board.
 # The heaters stay off: no script can claim them.
 
-avr::claim stepper
+namespace import ztcl::board::*
+
+claim stepper
 
 set step 54
 set dir 55
@@ -29,9 +31,9 @@ set closed 1
 proc pulses {count} {
     global step
     for {set i 0} {$i < $count} {incr i} {
-        avr::pin write $step 1
+        pin write $step 1
         after 1
-        avr::pin write $step 0
+        pin write $step 0
         after 1
     }
 }
@@ -39,15 +41,15 @@ proc pulses {count} {
 proc driver {on} {
     global enable
     # The enable of the driver is active low.
-    avr::pin write $enable [expr {!$on}]
+    pin write $enable [expr {!$on}]
 }
 
 proc home {} {
     global dir x_min closed
     driver 1
-    avr::pin write $dir 0
+    pin write $dir 0
     set n 0
-    while {[avr::pin read $x_min] != $closed} {
+    while {[pin read $x_min] != $closed} {
         pulses 1
         incr n
         if {$n > 20000} {
@@ -63,25 +65,25 @@ proc move {steps} {
     global dir
     driver 1
     if {$steps < 0} {
-        avr::pin write $dir 0
+        pin write $dir 0
         pulses [expr {-$steps}]
     } else {
-        avr::pin write $dir 1
+        pin write $dir 1
         pulses $steps
     }
     puts "moved $steps"
 }
 
-avr::pin mode $step out
-avr::pin mode $dir out
-avr::pin mode $enable out
-avr::pin mode $x_min pullup
+pin mode $step out
+pin mode $dir out
+pin mode $enable out
+pin mode $x_min pullup
 driver 0
 
 puts "stepper ready: h f b o"
 while 1 {
-    # avr::uart read gives -1 while no byte has come.
-    set c [avr::uart read]
+    # uart read gives -1 while no byte has come.
+    set c [uart read]
     if {$c < 0} {
         after 10
         continue

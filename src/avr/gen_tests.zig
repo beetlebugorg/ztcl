@@ -72,7 +72,7 @@ test "puts, arithmetic, and the division of Tcl" {
 
 test "loops, procs, recursion, globals, and arrays" {
     try expectOut(
-        \\avr::array fib 20
+        \\ztcl::board::array fib 20
         \\proc fact {n} {
         \\    if {$n <= 1} { return 1 }
         \\    return [expr {$n * [fact [expr {$n - 1}]]}]
@@ -114,10 +114,10 @@ test "loops, procs, recursion, globals, and arrays" {
 test "the stops print the line" {
     try expectStop("set x 2147483647\nincr x", .overflow, 2);
     try expectStop("set x 0\nputs [expr {5 / $x}]", .divide, 2);
-    try expectStop("avr::array a 4\nset i 4\nset a($i) 1", .index, 3);
+    try expectStop("ztcl::board::array a 4\nset i 4\nset a($i) 1", .index, 3);
     try expectStop("proc f {n} {\n  if {$n < 0} { return 0 }\n  return [f $n]\n}\nf 1", .stack, 1);
     try expectStop("set x 100000\nputs [expr {$x * $x}]", .overflow, 2);
-    try expectStop("avr::pin write 99 1", .pin, 1);
+    try expectStop("ztcl::board::pin write 99 1", .pin, 1);
 }
 
 test "the board: pins, the ADC, the EEPROM, millis, and the UART" {
@@ -125,19 +125,19 @@ test "the board: pins, the ADC, the EEPROM, millis, and the UART" {
     defer arena.deinit();
     var d: front.Diag = .{};
     const img = try gen.compile(arena.allocator(), &board.mega2560,
-        \\avr::pin mode 13 out
-        \\avr::pin write 13 1
-        \\avr::pin mode 2 pullup
-        \\puts "pin [avr::pin read 2] adc [avr::adc 3]"
-        \\avr::eeprom write 10 42
-        \\puts "eeprom [avr::eeprom read 10]"
-        \\set t [avr::millis]
-        \\avr::delay 5
-        \\set dt [expr {[avr::millis] - $t}]
+        \\ztcl::board::pin mode 13 out
+        \\ztcl::board::pin write 13 1
+        \\ztcl::board::pin mode 2 pullup
+        \\puts "pin [ztcl::board::pin read 2] adc [ztcl::board::adc 3]"
+        \\ztcl::board::eeprom write 10 42
+        \\puts "eeprom [ztcl::board::eeprom read 10]"
+        \\set t [clock milliseconds]
+        \\after 5
+        \\set dt [expr {[clock milliseconds] - $t}]
         \\puts "waited [expr {$dt >= 5 && $dt <= 6}]"
-        \\set c [avr::uart read]
-        \\avr::uart write $c
-        \\avr::uart write 10
+        \\set c [ztcl::board::uart read]
+        \\ztcl::board::uart write $c
+        \\ztcl::board::uart write 10
     , &d);
     var adc: [16]u16 = @splat(0);
     adc[3] = 777;
@@ -162,10 +162,10 @@ test "a reserved pin of the CR-10 V3" {
     var arena: std.heap.ArenaAllocator = .init(std.testing.allocator);
     defer arena.deinit();
     var d: front.Diag = .{};
-    try std.testing.expectError(error.Subset, gen.compile(arena.allocator(), &board.cr10v3, "avr::pin write 10 1", &d));
+    try std.testing.expectError(error.Subset, gen.compile(arena.allocator(), &board.cr10v3, "ztcl::board::pin write 10 1", &d));
     try std.testing.expect(std.mem.indexOf(u8, d.msg, "the heater of the hot end") != null);
     // A pin from a variable stops at run time.
-    const img = try gen.compile(arena.allocator(), &board.cr10v3, "set p 8\navr::pin write $p 1", &d);
+    const img = try gen.compile(arena.allocator(), &board.cr10v3, "set p 8\nztcl::board::pin write $p 1", &d);
     const r = try gen.simulate(std.testing.allocator, &board.cr10v3, img.words, .{});
     defer std.testing.allocator.free(r.out);
     try std.testing.expectEqual(@backingInt(rt.Code.reserved), r.code);
@@ -173,12 +173,12 @@ test "a reserved pin of the CR-10 V3" {
 
 test "the display of the CR-10 V3: puts lcd, goto, clear, and a stop" {
     const out, const r = try run(&board.cr10v3,
-        \\avr::lcd clear
+        \\ztcl::board::lcd clear
         \\puts lcd "temp [expr {200 + 5}]"
-        \\avr::lcd goto 2 3
+        \\ztcl::board::lcd goto 2 3
         \\puts -nonewline lcd "x"
         \\puts "serial"
-        \\avr::lcd goto 4 0
+        \\ztcl::board::lcd goto 4 0
     );
     defer std.testing.allocator.free(out);
     try std.testing.expectEqualStrings("serial\n\nerror: no such place on the display: row 0 to 3, column 0 to 15 at line 6\n", out);

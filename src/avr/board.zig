@@ -54,7 +54,7 @@ fn p(port: Port, bit: u3) Pin {
 /// A pin that the start code drives to `level`, and that a script may
 /// not write. A stepper driver is off with its enable pin high.
 /// A pin that a script may not drive. A script frees the pins of a
-/// `group` with `avr::claim GROUP`; a pin with no group stays reserved.
+/// `group` with `ztcl::board::claim GROUP`; a pin with no group stays reserved.
 pub const Reserved = struct { pin: u8, what: []const u8, level: u1 = 0, group: ?[]const u8 = null };
 
 pub const Board = struct {

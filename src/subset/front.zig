@@ -15,7 +15,7 @@
 //! has one return type. The top level of the script is proc 0, and its
 //! variables are the globals; a proc reaches a global with `global`.
 //! Arrays have a fixed size, from the array command of the profile
-//! (`avr::array name size ?int|double?`), at the top level. A list is a
+//! (`ztcl::board::array name size ?int|double?`), at the top level. A list is a
 //! global array with a length: `lappend` adds at the length, and the
 //! bound pass (bound.zig) gives the array the most elements that the
 //! program can add. Text exists only in `puts`.
@@ -160,7 +160,7 @@ pub const Builtin = struct {
     sub: ?[]const u8 = null,
     args: []const ArgKind = &.{},
     result: ?Type = null,
-    /// The text of the usage, for an error: "avr::pin write PIN VALUE".
+    /// The text of the usage, for an error: "ztcl::board::pin write PIN VALUE".
     usage: []const u8,
 };
 
@@ -174,7 +174,7 @@ pub const Profile = struct {
     /// The command that makes an array, or null for no arrays.
     array_cmd: ?[]const u8 = null,
     /// The command that claims a group of reserved pins at the top
-    /// level (`avr::claim stepper`), or null. The back end checks the
+    /// level (`ztcl::board::claim stepper`), or null. The back end checks the
     /// group.
     claim_cmd: ?[]const u8 = null,
     funcs: []const Func = &.{ .int, .double, .abs, .min, .max },
@@ -241,6 +241,8 @@ pub const Front = struct {
     global_ids: std.StringHashMapUnmanaged(u16) = .empty,
     arrays: std.ArrayList(Array) = .empty,
     claims: std.ArrayList(Claim) = .empty,
+    /// The short names of `namespace import`, and their full names.
+    imports: std.StringHashMapUnmanaged([]const u8) = .empty,
     builtin_lines: []u32 = &.{},
     channel_lines: []u32 = &.{},
     array_ids: std.StringHashMapUnmanaged(u16) = .empty,
@@ -262,6 +264,10 @@ pub const Front = struct {
 
     /// The error for a command that the subset does not have.
     fn notAllowed(f: *Front, name: []const u8) Error {
+        // A short name of a command of the profile, with no import.
+        for (f.profile.builtins) |b| if (tailOf(b.cmd)) |t| if (eql(t, name)) {
+            return f.fail("\"{s}\" is {s}: add namespace import {s}::* at the top of the script", .{ name, b.cmd, b.cmd[0 .. b.cmd.len - t.len - 2] });
+        };
         for (f.profile.hints) |h| if (std.mem.eql(u8, h.cmd, name)) {
             return f.fail("\"{s}\" is not in the subset of {s}: {s}", .{ name, f.profile.name, h.text });
         };
@@ -533,9 +539,46 @@ pub const Front = struct {
 
     // ---- Statements ----
 
+    /// The full name of a command: without a leading ::, and with the
+    /// namespace of its import.
+    fn resolve(f: *Front, raw: []const u8) []const u8 {
+        const name = if (std.mem.startsWith(u8, raw, "::")) raw[2..] else raw;
+        if (std.mem.indexOf(u8, name, "::") != null) return name;
+        return f.imports.get(name) orelse name;
+    }
+
+    /// `namespace import ?-force? PATTERN ...`: each command of the
+    /// profile that PATTERN names, NS::* or NS::NAME, gets its short name.
+    fn importStmt(f: *Front, w: []interp.Word) Error!void {
+        if (w.len < 2 or !eql(try f.litText(&w[1]) orelse "", "import")) return f.fail("namespace of the subset has only namespace import ztcl::board::*", .{});
+        if (f.scope.proc != 0) return f.fail("namespace import goes at the top level of the script", .{});
+        for (w[2..]) |*pw| {
+            var pat = try f.litText(pw) orelse return f.fail("the pattern of namespace import must be a plain word", .{});
+            if (eql(pat, "-force")) continue;
+            if (std.mem.startsWith(u8, pat, "::")) pat = pat[2..];
+            const cut = std.mem.lastIndexOf(u8, pat, "::") orelse return f.fail("namespace import needs a namespace: namespace import ztcl::board::*", .{});
+            const ns = pat[0..cut];
+            const tail = pat[cut + 2 ..];
+            var found = false;
+            var names: std.ArrayList([]const u8) = .empty;
+            for (f.profile.builtins) |b| try names.append(f.a, b.cmd);
+            // The array command keeps its full name: a short array is the
+            // array of Tcl.
+            if (f.profile.claim_cmd) |c| try names.append(f.a, c);
+            for (names.items) |full| {
+                const t = tailOf(full) orelse continue;
+                if (!eql(full[0 .. full.len - t.len - 2], ns)) continue;
+                if (!eql(tail, "*") and !eql(tail, t)) continue;
+                found = true;
+                try f.imports.put(f.a, t, full);
+            }
+            if (!found) return f.fail("namespace import {s}: the namespace has no such command", .{pat});
+        }
+    }
+
     fn statement(f: *Front, cmd: *interp.Cmd) Error!?Stmt {
         const w = cmd.words;
-        const name = try f.litText(&w[0]) orelse return f.fail("the name of a command must be a plain word", .{});
+        const name = f.resolve(try f.litText(&w[0]) orelse return f.fail("the name of a command must be a plain word", .{}));
         const line = f.line;
         const S = struct {
             fn s(l: u32, k: Stmt.Kind) ?Stmt {
@@ -568,6 +611,10 @@ pub const Front = struct {
         if (eql(name, "lappend")) return S.s(line, try f.lappendStmt(w));
         if (eql(name, "lset")) return S.s(line, try f.lsetStmt(w));
         if (eql(name, "foreach")) return S.s(line, try f.foreachStmt(w));
+        if (eql(name, "namespace")) {
+            try f.importStmt(w);
+            return null;
+        }
         if (eql(name, "if")) return S.s(line, try f.ifStmt(w));
         if (eql(name, "switch")) return S.s(line, try f.switchStmt(w));
         if (eql(name, "while")) {
@@ -1068,7 +1115,7 @@ pub const Front = struct {
 
     /// A call of a builtin or of a proc. `value`: the result is used.
     fn command(f: *Front, w: []interp.Word, value: bool) Error!*Expr {
-        const name = (try f.litText(&w[0])).?;
+        const name = f.resolve((try f.litText(&w[0])) orelse return f.fail("the name of a command must be a plain word", .{}));
         if (eql(name, "llength")) {
             if (w.len != 2) return f.fail("wrong # args: should be \"llength $list\"", .{});
             const id = try f.listWord(&w[1]);
@@ -1323,6 +1370,12 @@ fn tripOf(init: []const Stmt, cond: *const Expr, step: []const Stmt) ?Trip {
     };
     if (by.k != .bin or by.k.bin.op != .add or !same(by.k.bin.a, v) or by.k.bin.b.k != .int) return null;
     return .{ .v = v, .init = start, .op = c.op, .limit = c.b, .step = by.k.bin.b.k.int };
+}
+
+/// The part of a name after its last ::, or null.
+fn tailOf(name: []const u8) ?[]const u8 {
+    const i = std.mem.lastIndexOf(u8, name, "::") orelse return null;
+    return name[i + 2 ..];
 }
 
 fn eql(a: []const u8, b: []const u8) bool {
