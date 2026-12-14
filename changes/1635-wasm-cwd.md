@@ -1,0 +1,1 @@
+- **WebAssembly builds** (#1635): the wasm library and the WASI program build again. The current folder of the process does not exist on these targets, so `cd` there no longer asks the host for it.
