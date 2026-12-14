@@ -1,8 +1,10 @@
 //! A model of the text mode of the ST7920, the controller of the 128x64
 //! display of the CR-10 V3, on its 3-wire serial bus, for the simulator.
 //!
-//! The simulator calls `edge` with the levels of the port before and
-//! after each write. With CS high, each rising edge of SCLK shifts in the
+//! The simulator calls `write` with each write to an I/O register. The
+//! three lines can be on three ports: `write` keeps their levels as the
+//! bits 0 (CS), 1 (SID), and 2 (SCLK) of one byte, and calls `edge` with
+//! that byte before and after. With CS high, each rising edge of SCLK shifts in the
 //! level of SID, most significant bit first. A frame is 24 bits: the
 //! sync byte 11111 RW RS 0, then the high nibble of the value in the top
 //! of a byte, then the low nibble in the top of a byte. CS low ends a
@@ -20,12 +22,16 @@
 
 const std = @import("std");
 
+pub const Line = struct { port: u16, bit: u3 };
+
 pub const St7920 = struct {
-    /// The data address of the port, and the bit of each line.
-    port: u16,
-    cs: u3,
-    sid: u3,
-    sclk: u3,
+    /// The bit of each line in the levels that `edge` takes.
+    cs: u3 = 0,
+    sid: u3 = 1,
+    sclk: u3 = 2,
+    /// The port and the bit of CS, SID, and SCLK on the chip.
+    wires: [3]Line = undefined,
+    level: u8 = 0,
     text: [4][16]u8 = @splat(@splat(' ')),
     /// The character address: 0 to 63.
     ac: u8 = 0,
@@ -37,6 +43,19 @@ pub const St7920 = struct {
     bad: u32 = 0,
     /// The characters and commands that the display took.
     frames: u32 = 0,
+
+    /// A write of `v` to the I/O register at data address `addr`.
+    pub fn write(s: *St7920, addr: u16, v: u8) void {
+        var lvl = s.level;
+        for (s.wires, 0..) |w, i| if (w.port == addr) {
+            const m = @as(u8, 1) << @intCast(i);
+            lvl = if ((v >> w.bit) & 1 != 0) lvl | m else lvl & ~m;
+        };
+        if (lvl == s.level) return;
+        const old = s.level;
+        s.level = lvl;
+        s.edge(old, lvl);
+    }
 
     pub fn edge(s: *St7920, old: u8, new: u8) void {
         const bit = struct {
@@ -103,7 +122,7 @@ pub const St7920 = struct {
 };
 
 test "a frame of text and an address" {
-    var s: St7920 = .{ .port = 0x22, .cs = 5, .sid = 7, .sclk = 3 };
+    var s: St7920 = .{ .cs = 5, .sid = 7, .sclk = 3 };
     const send = struct {
         fn byte(m: *St7920, lvl: *u8, b: u8) void {
             var i: u4 = 0;

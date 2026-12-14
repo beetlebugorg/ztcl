@@ -61,11 +61,15 @@ pub const Mcu = struct {
     vectors: u32,
     udr0: u16 = 0xc6,
     ucsr0a: u16 = 0xc0,
+    /// The 3 bytes of the signature, as the bootloader reads them.
+    sig: [3]u8 = .{ 0, 0, 0 },
+    /// The bytes of a page of the flash.
+    page: u16 = 256,
 };
 
-pub const atmega2560: Mcu = .{ .name = "atmega2560", .flash_words = 128 * 1024, .data_size = 0x2200, .pc_bytes = 3, .ram_start = 0x200, .eeprom_size = 4096, .timer0_vector = 0x2a, .vectors = 57 };
-pub const atmega1284p: Mcu = .{ .name = "atmega1284p", .flash_words = 64 * 1024, .data_size = 0x4100, .pc_bytes = 2, .ram_start = 0x100, .eeprom_size = 4096, .timer0_vector = 0x20, .vectors = 35 };
-pub const atmega328p: Mcu = .{ .name = "atmega328p", .flash_words = 16 * 1024, .data_size = 0x0900, .pc_bytes = 2, .ram_start = 0x100, .eeprom_size = 1024, .timer0_vector = 0x1c, .vectors = 26 };
+pub const atmega2560: Mcu = .{ .name = "atmega2560", .flash_words = 128 * 1024, .data_size = 0x2200, .pc_bytes = 3, .ram_start = 0x200, .eeprom_size = 4096, .timer0_vector = 0x2a, .vectors = 57, .sig = .{ 0x1e, 0x98, 0x01 } };
+pub const atmega1284p: Mcu = .{ .name = "atmega1284p", .flash_words = 64 * 1024, .data_size = 0x4100, .pc_bytes = 2, .ram_start = 0x100, .eeprom_size = 4096, .timer0_vector = 0x20, .vectors = 35, .sig = .{ 0x1e, 0x97, 0x05 } };
+pub const atmega328p: Mcu = .{ .name = "atmega328p", .flash_words = 16 * 1024, .data_size = 0x0900, .pc_bytes = 2, .ram_start = 0x100, .eeprom_size = 1024, .timer0_vector = 0x1c, .vectors = 26, .sig = .{ 0x1e, 0x95, 0x0f }, .page = 128 };
 
 /// The data addresses of the core registers.
 pub const SREG = 0x5f;
@@ -275,8 +279,7 @@ pub const Cpu = struct {
         if (self.trace) |t| if (a >= 0x20 and a < 0x200 and a != SREG and a != SPL and a != SPH) {
             try t.append(self.gpa, .{ .cycle = self.cycles, .addr = @intCast(a), .value = v });
         };
-        const old = self.data[a];
-        defer if (self.lcd) |l| if (a == l.port) l.edge(old, self.data[a]);
+        defer if (self.lcd) |l| if (a < 0x200) l.write(@intCast(a), self.data[a]);
         switch (a) {
             // A 1 clears a flag of TIFR0.
             TIFR0 => self.data[a] &= ~v,

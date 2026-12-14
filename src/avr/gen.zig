@@ -486,13 +486,13 @@ pub const Gen = struct {
         if (line == 0) return;
         g.line = line;
         const lcd = g.board.lcd orelse return g.fail("{s} has no display: ztcl::board::lcd and puts lcd need a board with one, such as cr10v3", .{g.board.name});
-        const cs = g.board.pins[lcd.cs];
-        const sid = g.board.pins[lcd.sid];
-        const sclk = g.board.pins[lcd.sclk];
-        const pin_addr: u16 = @backingInt(cs.port);
-        if (sid.port != cs.port or sclk.port != cs.port or pin_addr + 2 >= 0x40)
-            return g.fail("the display of {s} needs its pins on one port below 0x40", .{g.board.name});
-        g.rt.lcd = .{ .port = @intCast(pin_addr + 2 - 0x20), .ddr = @intCast(pin_addr + 1 - 0x20), .cs = cs.bit, .sid = sid.bit, .sclk = sclk.bit };
+        var pins: [3]rt_mod.LcdLine = undefined;
+        for ([_]u8{ lcd.cs, lcd.sid, lcd.sclk }, &pins) |n, *x| {
+            const p = g.board.pins[n];
+            const pin_addr: u16 = @backingInt(p.port);
+            x.* = .{ .port = pin_addr + 2, .ddr = pin_addr + 1, .bit = p.bit };
+        }
+        g.rt.lcd = .{ .cs = pins[0], .sid = pins[1], .sclk = pins[2] };
     }
 
     /// Z = the address of element `index` of `array`, after the check
@@ -923,8 +923,9 @@ pub fn simulate(gpa: std.mem.Allocator, board: *const Board, words: []const u16,
     }
     var lcd: ?St7920 = null;
     if (board.lcd) |l| {
-        const cs = board.pins[l.cs];
-        lcd = .{ .port = @backingInt(cs.port) + 2, .cs = cs.bit, .sid = board.pins[l.sid].bit, .sclk = board.pins[l.sclk].bit };
+        var wires: [3]@import("st7920.zig").Line = undefined;
+        for ([_]u8{ l.cs, l.sid, l.sclk }, &wires) |n, *w| w.* = .{ .port = @backingInt(board.pins[n].port) + 2, .bit = board.pins[n].bit };
+        lcd = .{ .wires = wires };
         c.lcd = &lcd.?;
     }
     const st = c.run(opts.max_cycles);

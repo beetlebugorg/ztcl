@@ -57,6 +57,7 @@ pub const avr = struct {
     pub const gen = @import("avr/gen.zig");
     pub const sim = @import("avr/sim.zig");
     pub const hex = @import("avr/hex.zig");
+    pub const stk500v2 = @import("avr/stk500v2.zig");
     pub const dis = @import("avr/dis.zig");
     pub const rt = @import("avr/rt.zig");
 };
@@ -410,4 +411,5 @@ test {
     _ = @import("subset/front.zig");
     _ = @import("subset/bound.zig");
     _ = @import("avr/st7920.zig");
+    _ = @import("avr/stk500v2.zig");
 }

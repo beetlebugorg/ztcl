@@ -111,7 +111,10 @@ pub const Routine = enum {
 
 /// The pins of the display, on one port with an I/O address below 0x20
 /// for sbi and cbi.
-pub const LcdPins = struct { port: u5, ddr: u5, cs: u3, sid: u3, sclk: u3 };
+/// A line of the display: the data addresses of its PORT and DDR
+/// registers, and its bit.
+pub const LcdLine = struct { port: u16, ddr: u16, bit: u3 };
+pub const LcdPins = struct { cs: LcdLine, sid: LcdLine, sclk: LcdLine };
 
 /// The data of the flash: the pin table, the texts of the stops, and the
 /// strings of `puts`. It goes after the vectors, so its byte addresses
@@ -190,6 +193,23 @@ pub const Rt = struct {
 
     fn e(rt: *Rt, f: enc.Form, o: enc.Ops) Error!void {
         try rt.a.emit(f, o);
+    }
+
+    /// Sets or clears bit `bit` of the I/O register at data address
+    /// `addr`: sbi or cbi below 0x40, else a read, a change, and a
+    /// write through r19, saved on the stack. No interrupt writes these
+    /// ports, so the read and the write need no cli.
+    fn setBit(rt: *Rt, addr: u16, bit: u3, high: bool) Error!void {
+        if (addr < 0x40) {
+            try rt.e(if (high) .sbi else .cbi, .{ .k = addr - 0x20, .b = bit });
+            return;
+        }
+        const mask = @as(u8, 1) << bit;
+        try rt.e(.push, .{ .a = 19 });
+        try rt.e(.lds, .{ .a = 19, .k = addr });
+        if (high) try rt.e(.ori, .{ .a = 19, .k = mask }) else try rt.e(.andi, .{ .a = 19, .k = ~mask });
+        try rt.e(.sts, .{ .a = 19, .k = addr });
+        try rt.e(.pop, .{ .a = 19 });
     }
 
     fn ldi(rt: *Rt, r: u8, k: u32) Error!void {
@@ -495,15 +515,20 @@ pub const Rt = struct {
                 try rt.ldi(16, 8);
                 const loop = try a.newLabel();
                 a.bind(loop);
-                try rt.e(.sbrc, .{ .a = 18, .b = 7 });
-                try rt.e(.sbi, .{ .k = l.port, .b = l.sid });
+                const low = try a.newLabel();
+                const sent = try a.newLabel();
                 try rt.e(.sbrs, .{ .a = 18, .b = 7 });
-                try rt.e(.cbi, .{ .k = l.port, .b = l.sid });
-                try rt.e(.sbi, .{ .k = l.port, .b = l.sclk });
-                // SCLK stays high for 4 cycles: the ST7920 needs 200 ns.
+                try a.branch(.rjmp, 0, low);
+                try rt.setBit(l.sid.port, l.sid.bit, true);
+                try a.branch(.rjmp, 0, sent);
+                a.bind(low);
+                try rt.setBit(l.sid.port, l.sid.bit, false);
+                a.bind(sent);
+                try rt.setBit(l.sclk.port, l.sclk.bit, true);
+                // SCLK stays high for 4 cycles or more: the ST7920 needs 200 ns.
                 try rt.e(.nop, .{});
                 try rt.e(.nop, .{});
-                try rt.e(.cbi, .{ .k = l.port, .b = l.sclk });
+                try rt.setBit(l.sclk.port, l.sclk.bit, false);
                 try rt.e(.add, .{ .a = 18, .b = 18 });
                 try rt.e(.dec, .{ .a = 16 });
                 try rt.br(.brbc, .z, loop);
@@ -514,7 +539,7 @@ pub const Rt = struct {
                 // character; r24: the byte. A frame, then the wait of
                 // the command. Uses r16 and r18; keeps r24.
                 const l = rt.lcd.?;
-                try rt.e(.sbi, .{ .k = l.port, .b = l.cs });
+                try rt.setBit(l.cs.port, l.cs.bit, true);
                 try rt.e(.mov, .{ .a = 18, .b = 17 });
                 try rt.call(.lcd_bits);
                 try rt.e(.mov, .{ .a = 18, .b = 24 });
@@ -524,7 +549,7 @@ pub const Rt = struct {
                 try rt.e(.swap, .{ .a = 18 });
                 try rt.e(.andi, .{ .a = 18, .k = 0xf0 });
                 try rt.call(.lcd_bits);
-                try rt.e(.cbi, .{ .k = l.port, .b = l.cs });
+                try rt.setBit(l.cs.port, l.cs.bit, false);
                 try a.branch(.jmp, 0, try rt.label(.lcd_wait));
             },
             .lcd_wait => {
@@ -608,9 +633,9 @@ pub const Rt = struct {
                 // display, then the basic set, the display on, a clear,
                 // and the cursor to the right.
                 const l = rt.lcd.?;
-                for ([_]u3{ l.cs, l.sid, l.sclk }) |b| {
-                    try rt.e(.cbi, .{ .k = l.port, .b = b });
-                    try rt.e(.sbi, .{ .k = l.ddr, .b = b });
+                for ([_]LcdLine{ l.cs, l.sid, l.sclk }) |x| {
+                    try rt.setBit(x.port, x.bit, false);
+                    try rt.setBit(x.ddr, x.bit, true);
                 }
                 for (0..2) |_| {
                     try rt.ldi(17, 250);
@@ -621,7 +646,8 @@ pub const Rt = struct {
                     try rt.ldi(17, 0xf8);
                     try rt.call(.lcd_send);
                     if (c == 0x01) {
-                        try rt.ldi(17, 30);
+                        // The clear: 5 ms, the wait that works on the CR-10 V3.
+                        try rt.ldi(17, 64);
                         try rt.call(.lcd_waitn);
                     }
                 }

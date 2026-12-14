@@ -153,6 +153,21 @@ pub fn run(io: Io, a: std.mem.Allocator, env: anytype, args: []const [:0]const u
         const cwd0 = Io.Dir.cwd();
         if (cwd0.access(io, runcmd.file_name, .{})) |_| {
             const proj = try runcmd.readProject(io, a, cwd0, "ztcl build", out) orelse return 1;
+            // A firmware project: the script of its board, compiled to
+            // build/NAME.hex (`ztcl avr build`).
+            if (proj.kind == .firmware) {
+                const name = proj.board.?;
+                const board = tcl.avr.board.find(name) orelse {
+                    try out.print("ztcl build: no board \"{s}\" in ztcl.project: see ztcl avr boards\n", .{name});
+                    return 2;
+                };
+                cwd0.createDirPath(io, "build") catch |e| {
+                    try out.print("ztcl build: build: {s}\n", .{@errorName(e)});
+                    return 1;
+                };
+                const dest = try std.fmt.allocPrint(a, "build/{s}.hex", .{proj.name.?});
+                return @import("avr.zig").buildHex(io, a, board, proj.main.?, dest, false, out);
+            }
             if (proj.kind == .library) {
                 try out.writeAll("ztcl build: a library has no main to build: build a program that uses it\n");
                 return 2;

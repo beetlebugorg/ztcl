@@ -92,6 +92,7 @@ pub fn codeHash(main: []const u8, main_data: []const u8, files: []const File) [6
 /// `files` has no entry for `main`: the payload puts it first.
 pub fn payloadOf(a: Allocator, proj: project.Project, main_data: []const u8, files: []const File) Allocator.Error!union(enum) { ok: []u8, err: []const u8 } {
     if (proj.kind == .library) return .{ .err = "a library has no main: run a script of it with ztcl FILE" };
+    if (proj.kind == .firmware) return .{ .err = "a firmware project runs on its board: ztcl build makes build/NAME.hex, ztcl firmware uploads it, and ztcl avr run MAIN -board BOARD runs it in the simulator" };
     const main = proj.main orelse return .{ .err = "ztcl.project has no key main" };
     if (proj.requires.len > 0) return .{ .err = "ztcl run does not yet load the packages of requires" };
     const net = if (proj.net) |n| std.mem.trim(u8, n, " \t") else "";

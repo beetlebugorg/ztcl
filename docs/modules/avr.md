@@ -60,22 +60,38 @@ The import gives each command but `ztcl::board::array`, which keeps its full nam
 
 The pins have the numbers of Arduino. `ztcl avr boards` gives the boards. A board can reserve pins: the board `cr10v3` holds the heaters and the fans low and the stepper drivers off, and a script that uses one of these pins does not compile. A script that drives a motor starts with `ztcl::board::claim stepper`.
 
+## A firmware project
+
+A project of kind `firmware` names its board, and `ztcl build` in its folder writes `build/NAME.hex`:
+
+```
+format 1
+kind   firmware
+name   dial
+main   main.tcl
+board  cr10v3
+```
+
+`ztcl firmware` with no file builds the project and uploads it to the board. `ztcl run` does not run a firmware project; `ztcl avr run main.tcl -board cr10v3` runs it in the simulator.
+
 ## Errors on the board
 
 An error, such as an overflow or an index outside an array, prints `error: TEXT at line N` on the serial port and stops the chip. `ztcl::avr::run` gives the status `error`.
 
 ## The CR-10 V3
 
-The board of the CR-10 V3 has an ATmega2560 at 16 MHz with the bootloader of Arduino. The code replaces the firmware of the printer, so save the firmware first:
+The board of the CR-10 V3 has an ATmega2560 at 16 MHz with the bootloader of Arduino. `ztcl firmware` uploads a HEX file through that bootloader, with no avrdude. The code replaces the firmware of the printer, so save the firmware first:
 
 ```sh
-avrdude -p m2560 -c wiring -P /dev/ttyUSB0 -b 115200 -U flash:r:marlin-backup.hex:i
-avrdude -p m2560 -c wiring -P /dev/ttyUSB0 -b 115200 -D -U flash:w:blink.hex:i
+ztcl firmware -read marlin-backup.hex -board cr10v3
+ztcl firmware blink.hex -board cr10v3
 ```
 
-The serial port runs at 115200 baud. Flash `marlin-backup.hex` the same way to put the firmware back. [`examples/avr/cr10v3-hello.tcl`](../../examples/avr/cr10v3-hello.tcl) prints on the serial port and reads the endstops. [`examples/avr/cr10v3-stepper.tcl`](../../examples/avr/cr10v3-stepper.tcl) homes and moves the X stepper from letters on the serial port. [`examples/avr/cr10v3-lcd.tcl`](../../examples/avr/cr10v3-lcd.tcl) writes the endstops and a counter on the display.
+With no `-port`, `ztcl firmware` takes the one serial port of `/dev/ttyUSB*` and `/dev/ttyACM*`. It resets the board, checks the signature of the chip against the board, writes the flash, and reads it back to check it. The serial port works on Linux for now.
 
-The display of the CR-10 V3 is a 128x64 ST7920 on its 3-wire serial bus, with CS on pin 27, the data on pin 29, and the clock on pin 25, from the `CR10_STOCKDISPLAY` map of Marlin. These pins are reserved as the group `lcd`: `ztcl::board::lcd` and `puts lcd` use them, and `ztcl::board::pin` cannot drive them.
+The serial port runs at 115200 baud. Upload `marlin-backup.hex` the same way to put the firmware back. [`examples/avr/cr10v3-hello.tcl`](../../examples/avr/cr10v3-hello.tcl) prints on the serial port and reads the endstops. [`examples/avr/cr10v3-stepper.tcl`](../../examples/avr/cr10v3-stepper.tcl) homes and moves the X stepper from letters on the serial port. [`examples/avr/cr10v3-lcd.tcl`](../../examples/avr/cr10v3-lcd.tcl) writes the endstops and a counter on the display.
+
+The display of the CR-10 V3 is a 128x64 ST7920 on its 3-wire serial bus, with CS on pin 16, the data on pin 17, and the clock on pin 23. The knob of the display has its encoder on pins 33 and 31 and its button on pin 35, each with a pull-up; the button reads 0 when pressed. The heater, fan, and stepper pins come from the RAMPS map of Marlin and are not yet checked on this board. These pins are reserved as the group `lcd`: `ztcl::board::lcd` and `puts lcd` use them, and `ztcl::board::pin` cannot drive them.
 
 The fake board runs a script in ztcl, with the same output as the chip. `after MS` waits on the clock of the fake board, and `ztcl::avr::fake lcd` gives the 4 lines of its display:
 
