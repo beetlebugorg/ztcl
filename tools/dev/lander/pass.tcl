@@ -125,6 +125,26 @@ proc dev::lander::issuesOf {c from} {
     lsort -integer -unique $ns
 }
 
+# The pictures for the comment on issue N: the Markdown of each line
+# "Shot: PATH" of a commit of the range that names #N, when PATH is a
+# picture in the landed tree. A picture goes in a repository for its own
+# use, never only for an issue.
+proc dev::lander::shots {c from to n slug sha} {
+    set out {}
+    foreach commit [split [git $c rev-list --reverse $from..$to] \n] {
+        if {$commit eq ""} continue
+        set msg [git $c log -1 --format=%B $commit]
+        if {![regexp -nocase "#$n\\M" $msg]} continue
+        foreach {- path} [regexp -all -inline -line {^Shot:\s*(\S+)\s*$} $msg] {
+            if {![regexp -nocase {\.(png|jpe?g|gif|webp|svg)$} $path]} continue
+            if {[git $c cat-file -t $to:$path] ne "blob"} continue
+            set md "!\[[file tail $path]\](https://raw.githubusercontent.com/$slug/$sha/$path)"
+            if {$md ni $out} { lappend out $md }
+        }
+    }
+    join $out \n
+}
+
 # One pass. With dry, the pass lands nothing: it prints what it would do.
 # Gives the list of the landed branches.
 proc dev::lander::pass {repo {dry 0}} {
@@ -197,7 +217,10 @@ proc dev::lander::pass {repo {dry 0}} {
         event LANDED $repo "$sha [join $landed { }] [join $issues { }]"
         if {[llength $issues] && ![catch {slug $repo} slug]} {
             foreach n $issues {
-                catch {exec gh issue comment $n -R $slug -b "Landed on main in $sha; ships in [nextOf $repo]." 2>@1}
+                set text "Landed on main in $sha; ships in [nextOf $repo]."
+                set pics [shots $c $base HEAD $n $slug [git $c rev-parse HEAD]]
+                if {$pics ne ""} { append text "\n\n$pics" }
+                catch {exec gh issue comment $n -R $slug -b $text 2>@1}
             }
         }
         foreach name $landed {

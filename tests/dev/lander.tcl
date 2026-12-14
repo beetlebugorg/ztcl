@@ -154,6 +154,21 @@ branch land/readme "Say more in the README" [list README.md "test repo, more\n" 
 lassign [dev lander once t] rc out
 check "no docs.yml: the change lands" [onMain changes/readme-note.md] 1
 
+# 5. The pictures of a closing comment: only the lines "Shot: PATH" of the
+# commits that name the issue, and only a picture in the tree.
+g $wc checkout -q -B shots origin/main
+wfile $wc/docs/a.png "png"
+g $wc add -A
+g $wc commit -q -m "Show a\n\nShot: docs/a.png\nShot: docs/missing.png\nShot: README.md\n\nCloses #12"
+wfile $wc/docs/b.png "png"
+g $wc add -A
+g $wc commit -q -m "Show b\n\nShot: docs/b.png\n\nCloses #123"
+lassign [dev lander shots t origin/main shots 12] rc out
+set sha [g $wc rev-parse shots]
+check "shots: the picture in the tree" $out "!\[a.png\](https://raw.githubusercontent.com/OWNER/REPO/$sha/docs/a.png)"
+lassign [dev lander shots t origin/main shots 7] rc out
+check "shots: none for another issue" $out ""
+
 if {!$fails && ![info exists env(KEEP)]} { file delete -force $tmp }
 puts [expr {$fails ? "lander: $fails failed" : "lander: all passed"}]
 exit [expr {$fails > 0}]
