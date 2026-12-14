@@ -1,5 +1,7 @@
 # Procs, recursion, globals, and fixed arrays.
-avr::array primes 50
+
+namespace import ztcl::board::*
+ztcl::board::array primes 50
 set count 0
 proc isPrime {n} {
     if {$n < 2} { return 0 }

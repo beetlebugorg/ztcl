@@ -47,7 +47,7 @@ namespace eval ::ztcl::avr::fake {
         return $board
     }
 
-    # The text that avr::uart read gives, one byte at a time.
+    # The text that ztcl::board::uart read gives, one byte at a time.
     proc input {text} {
         variable input
         append input $text
@@ -137,9 +137,13 @@ namespace eval ::ztcl::avr::fake {
     reset
 }
 
-namespace eval ::avr {}
+# The commands of the board, for namespace import ztcl::board::*. The
+# fixed array keeps its full name: a short array is the array of Tcl.
+namespace eval ::ztcl::board {
+    namespace export claim pin adc uart eeprom lcd
+}
 
-proc ::avr::array {name size {type int}} {
+proc ::ztcl::board::array {name size {type int}} {
     if {$type ni {int double}} {error "the type of an array is int or double"}
     upvar #0 $name a
     set zero [expr {$type eq "int" ? 0 : 0.0}]
@@ -147,32 +151,32 @@ proc ::avr::array {name size {type int}} {
     return
 }
 
-# The display of the board: avr::lcd clear, avr::lcd goto ROW COL, and
+# The display of the board: ztcl::board::lcd clear, ztcl::board::lcd goto ROW COL, and
 # puts lcd TEXT.
 proc ::ztcl::avr::fake::lcdCheck {} {
     variable info
     if {"lcd" ni [dict values [dict get $info groups]]} {
-        error "[dict get $info name] has no display: avr::lcd and puts lcd need a board with one, such as cr10v3"
+        error "[dict get $info name] has no display: ztcl::board::lcd and puts lcd need a board with one, such as cr10v3"
     }
 }
 
-proc ::avr::lcd {sub args} {
+proc ::ztcl::board::lcd {sub args} {
     ::ztcl::avr::fake::lcdCheck
     switch -- $sub {
         clear {
-            if {[llength $args]} {error "usage: avr::lcd clear"}
+            if {[llength $args]} {error "usage: ztcl::board::lcd clear"}
             set ::ztcl::avr::fake::lcd [lrepeat 4 [string repeat " " 16]]
             ::ztcl::avr::fake::lcdGoto 0 0
         }
         goto {
-            if {[llength $args] != 2} {error "usage: avr::lcd goto ROW COL"}
+            if {[llength $args] != 2} {error "usage: ztcl::board::lcd goto ROW COL"}
             lassign $args row col
             if {$row < 0 || $row > 3 || $col < 0 || $col > 15} {
                 error "no such place on the display: row 0 to 3, column 0 to 15"
             }
             ::ztcl::avr::fake::lcdGoto $row $col
         }
-        default {error "usage: avr::lcd clear|goto ..."}
+        default {error "usage: ztcl::board::lcd clear|goto ..."}
     }
     return
 }
@@ -193,7 +197,7 @@ if {[info commands ::ztcl::avr::fake::puts] eq ""} {
 }
 
 # Frees the reserved pins of GROUP on the board, such as stepper.
-proc ::avr::claim {group} {
+proc ::ztcl::board::claim {group} {
     upvar #0 ::ztcl::avr::fake::info info
     set reserved [dict get $info reserved]
     set found 0
@@ -208,19 +212,19 @@ proc ::avr::claim {group} {
     return
 }
 
-proc ::avr::pin {sub pin args} {
+proc ::ztcl::board::pin {sub pin args} {
     upvar #0 ::ztcl::avr::fake::mode mode ::ztcl::avr::fake::level level ::ztcl::avr::fake::drive drive
     switch -- $sub {
         mode {
             ::ztcl::avr::fake::checkPin $pin 1
             set m [lindex $args 0]
-            if {[llength $args] != 1 || $m ni {in out pullup}} {error "usage: avr::pin mode PIN in|out|pullup"}
+            if {[llength $args] != 1 || $m ni {in out pullup}} {error "usage: ztcl::board::pin mode PIN in|out|pullup"}
             set mode($pin) $m
             if {$m ne "out"} {set level($pin) [expr {$m eq "pullup"}]}
         }
         write {
             ::ztcl::avr::fake::checkPin $pin 1
-            if {[llength $args] != 1} {error "usage: avr::pin write PIN 0|1"}
+            if {[llength $args] != 1} {error "usage: ztcl::board::pin write PIN 0|1"}
             set level($pin) [expr {[lindex $args 0] != 0}]
         }
         toggle {
@@ -234,24 +238,29 @@ proc ::avr::pin {sub pin args} {
             if {[info exists drive($pin)]} {return $drive($pin)}
             return [expr {$m eq "pullup"}]
         }
-        default {error "usage: avr::pin mode|write|read|toggle PIN ..."}
+        default {error "usage: ztcl::board::pin mode|write|read|toggle PIN ..."}
     }
     return
 }
 
-proc ::avr::adc {channel} {
+proc ::ztcl::board::adc {channel} {
     upvar #0 ::ztcl::avr::fake::adc adc ::ztcl::avr::fake::info info
     if {$channel < 0 || $channel >= [dict get $info analog]} {error "no such ADC channel: $channel"}
     expr {[info exists adc($channel)] ? $adc($channel) : 0}
 }
 
-proc ::avr::millis {} {
-    return $::ztcl::avr::fake::now
-}
-
-proc ::avr::delay {ms} {
-    if {$ms > 0} {incr ::ztcl::avr::fake::now $ms}
-    return
+# `clock milliseconds` is the clock of the fake board, from 0 at the
+# start, as on the chip. Each other form of clock goes to the clock of
+# the interpreter, when it has one.
+if {[info commands ::ztcl::avr::fake::clock] eq ""} {
+    if {[info commands ::clock] ne ""} {rename ::clock ::ztcl::avr::fake::clock}
+    proc ::clock {args} {
+        if {$args eq "milliseconds"} {return $::ztcl::avr::fake::now}
+        if {[info commands ::ztcl::avr::fake::clock] eq ""} {
+            error "clock of the fake board has only clock milliseconds: the other forms need the capability clock"
+        }
+        return [::ztcl::avr::fake::clock {*}$args]
+    }
 }
 
 # `after MS` waits on the clock of the fake board, as on the chip. Each
@@ -261,7 +270,9 @@ if {[info commands ::ztcl::avr::fake::after] eq ""} {
     if {[info commands ::after] ne ""} {rename ::after ::ztcl::avr::fake::after}
     proc ::after {args} {
         if {[llength $args] == 1 && [string is integer -strict [lindex $args 0]]} {
-            return [::avr::delay [lindex $args 0]]
+            set ms [lindex $args 0]
+            if {$ms > 0} {incr ::ztcl::avr::fake::now $ms}
+            return
         }
         if {[info commands ::ztcl::avr::fake::after] eq ""} {
             error "after of the fake board takes only MS: the other forms need the capability event"
@@ -270,7 +281,7 @@ if {[info commands ::ztcl::avr::fake::after] eq ""} {
     }
 }
 
-proc ::avr::uart {sub args} {
+proc ::ztcl::board::uart {sub args} {
     switch -- $sub {
         read {
             upvar #0 ::ztcl::avr::fake::input input
@@ -283,18 +294,18 @@ proc ::avr::uart {sub args} {
         write {
             puts -nonewline [format %c [expr {[lindex $args 0] & 255}]]
         }
-        default {error "usage: avr::uart read|write ..."}
+        default {error "usage: ztcl::board::uart read|write ..."}
     }
     return
 }
 
-proc ::avr::eeprom {sub addr args} {
+proc ::ztcl::board::eeprom {sub addr args} {
     upvar #0 ::ztcl::avr::fake::eeprom mem ::ztcl::avr::fake::info info
     if {$addr < 0 || $addr >= [dict get $info eeprom]} {error "EEPROM address out of range: $addr"}
     switch -- $sub {
         read {return [expr {[info exists mem($addr)] ? $mem($addr) : 255}]}
         write {set mem($addr) [expr {[lindex $args 0] & 255}]}
-        default {error "usage: avr::eeprom read|write ADDR ..."}
+        default {error "usage: ztcl::board::eeprom read|write ADDR ..."}
     }
     return
 }

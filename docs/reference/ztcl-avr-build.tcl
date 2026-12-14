@@ -11,5 +11,5 @@ command ztcl::avr::build {
     returns {The text of an Intel HEX file.}
     page modules/avr/
     example {string range [ztcl::avr::build {puts hi} -board uno] 0 8} {:10000000}
-    error {ztcl::avr::build {lappend l 1}} {line 1: "lappend" is not in the subset of avr: a list grows at run time. Use a fixed array: avr::array name SIZE, then set name($i) VALUE} {ZTCL AVR CHECK 1}
+    error {ztcl::avr::build {lappend l 1}} {line 1: "lappend" is not in the subset of avr: a list grows at run time. Use a fixed array: ztcl::board::array name SIZE, then set name($i) VALUE} {ZTCL AVR CHECK 1}
 }

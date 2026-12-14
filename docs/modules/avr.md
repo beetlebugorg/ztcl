@@ -29,25 +29,36 @@ ztcl parses the script with its own parser and `expr`. Each word that the board 
 - `expr` with integer operators and the functions `int`, `abs`, `min`, and `max`.
 - Lists of ints: `set l {}`, `set l {1 2 3}`, `set l [list $a $b]`, `lappend`, `lindex` (with `end` and `end-N`), `llength`, `lset`, and `foreach x $l` or `foreach x {1 2 3}`. A list is global: a proc reaches it with `global`.
 - The compiler computes the most elements that each list can hold, and gives the list that much SRAM. It counts a `for` with a constant start, limit, and step, such as `for {set i 0} {$i < 10} {incr i}` or `$i < $n` with `set n 10` at the top, and a `foreach`; `set l {}` empties the list. A `lappend` in a `while` loop, or in a loop with a limit that is not a constant, has no bound and is an error at that line. A `foreach` cannot change its own list: in Tcl it walks a copy.
-- `avr::array NAME SIZE` makes a fixed array. An index outside an array or a list stops the program.
+- `ztcl::board::array NAME SIZE` makes a fixed array. An index outside an array or a list stops the program.
 - A string is only a literal of `puts`.
 
 ## The board
 
+The commands of the board are in the namespace `ztcl::board`, the same on each chip. Import them at the top of the script, and use the short names, as the examples do:
+
+```tcl
+namespace import ztcl::board::*
+pin mode 13 out
+pin write 13 1
+lcd goto 0 0
+```
+
+The import gives each command but `ztcl::board::array`, which keeps its full name, since `array` is a command of Tcl. Where Tcl has a command for the work, the board uses it: `puts`, `puts lcd`, `after`, and `clock milliseconds`.
+
 | Command | What it does |
 |---|---|
-| `avr::pin mode PIN in\|out\|pullup` | Sets the mode of a pin. |
-| `avr::pin write PIN 0\|1`, `avr::pin toggle PIN`, `avr::pin read PIN` | Drives and reads a pin. |
-| `avr::adc CHANNEL` | Reads an analog input: 0 to 1023. |
-| `avr::millis`, `avr::delay MS`, `after MS` | The time from Timer0 at 1 kHz. |
-| `avr::lcd clear` | Clears the display and moves to row 0, column 0. |
-| `avr::lcd goto ROW COL` | Moves to a place of the display: ROW 0 to 3, COL 0 to 15. The ST7920 addresses 2 characters at a time, so an odd COL writes a space at COL - 1. Another place stops the program. |
+| `ztcl::board::pin mode PIN in\|out\|pullup` | Sets the mode of a pin. |
+| `ztcl::board::pin write PIN 0\|1`, `ztcl::board::pin toggle PIN`, `ztcl::board::pin read PIN` | Drives and reads a pin. |
+| `ztcl::board::adc CHANNEL` | Reads an analog input: 0 to 1023. |
+| `clock milliseconds`, `after MS` | The time from Timer0 at 1 kHz, from 0 at the start. These are the commands of Tcl, with the forms that the board has. |
+| `ztcl::board::lcd clear` | Clears the display and moves to row 0, column 0. |
+| `ztcl::board::lcd goto ROW COL` | Moves to a place of the display: ROW 0 to 3, COL 0 to 15. The ST7920 addresses 2 characters at a time, so an odd COL writes a space at COL - 1. Another place stops the program. |
 | `puts lcd TEXT`, `puts -nonewline lcd TEXT` | Writes on the display at the place, with the same words as `puts` on the serial port, ints too. A newline moves to the start of the next row; a character past column 15 is dropped. |
-| `avr::claim GROUP` | Frees the reserved pins of GROUP for the script, such as `stepper` on the board `cr10v3`. A pin with no group, such as a heater, stays reserved. |
-| `avr::uart read`, `avr::uart write BYTE` | The serial port, UART0. `read` gives the next byte, or -1 when no byte has come. `puts` writes to it too. |
-| `avr::eeprom read ADDR`, `avr::eeprom write ADDR BYTE` | The EEPROM. |
+| `ztcl::board::claim GROUP` | Frees the reserved pins of GROUP for the script, such as `stepper` on the board `cr10v3`. A pin with no group, such as a heater, stays reserved. |
+| `ztcl::board::uart read`, `ztcl::board::uart write BYTE` | The serial port, UART0. `read` gives the next byte, or -1 when no byte has come. `puts` writes to it too. |
+| `ztcl::board::eeprom read ADDR`, `ztcl::board::eeprom write ADDR BYTE` | The EEPROM. |
 
-The pins have the numbers of Arduino. `ztcl avr boards` gives the boards. A board can reserve pins: the board `cr10v3` holds the heaters and the fans low and the stepper drivers off, and a script that uses one of these pins does not compile. A script that drives a motor starts with `avr::claim stepper`.
+The pins have the numbers of Arduino. `ztcl avr boards` gives the boards. A board can reserve pins: the board `cr10v3` holds the heaters and the fans low and the stepper drivers off, and a script that uses one of these pins does not compile. A script that drives a motor starts with `ztcl::board::claim stepper`.
 
 ## Errors on the board
 
@@ -64,7 +75,7 @@ avrdude -p m2560 -c wiring -P /dev/ttyUSB0 -b 115200 -D -U flash:w:blink.hex:i
 
 The serial port runs at 115200 baud. Flash `marlin-backup.hex` the same way to put the firmware back. [`examples/avr/cr10v3-hello.tcl`](../../examples/avr/cr10v3-hello.tcl) prints on the serial port and reads the endstops. [`examples/avr/cr10v3-stepper.tcl`](../../examples/avr/cr10v3-stepper.tcl) homes and moves the X stepper from letters on the serial port. [`examples/avr/cr10v3-lcd.tcl`](../../examples/avr/cr10v3-lcd.tcl) writes the endstops and a counter on the display.
 
-The display of the CR-10 V3 is a 128x64 ST7920 on its 3-wire serial bus, with CS on pin 27, the data on pin 29, and the clock on pin 25, from the `CR10_STOCKDISPLAY` map of Marlin. These pins are reserved as the group `lcd`: `avr::lcd` and `puts lcd` use them, and `avr::pin` cannot drive them.
+The display of the CR-10 V3 is a 128x64 ST7920 on its 3-wire serial bus, with CS on pin 27, the data on pin 29, and the clock on pin 25, from the `CR10_STOCKDISPLAY` map of Marlin. These pins are reserved as the group `lcd`: `ztcl::board::lcd` and `puts lcd` use them, and `ztcl::board::pin` cannot drive them.
 
 The fake board runs a script in ztcl, with the same output as the chip. `after MS` waits on the clock of the fake board, and `ztcl::avr::fake lcd` gives the 4 lines of its display:
 

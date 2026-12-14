@@ -8,32 +8,34 @@
 #
 # The pins come from the RAMPS pin map of Marlin. Check them on the board.
 
+namespace import ztcl::board::*
+
 set beeper 37
 set x_min 3
 set y_min 14
 set z_min 18
 
 proc beep {pin ms} {
-    avr::pin write $pin 1
-    avr::delay $ms
-    avr::pin write $pin 0
+    pin write $pin 1
+    after $ms
+    pin write $pin 0
 }
 
-avr::pin mode $beeper out
-avr::pin mode $x_min pullup
-avr::pin mode $y_min pullup
-avr::pin mode $z_min pullup
+pin mode $beeper out
+pin mode $x_min pullup
+pin mode $y_min pullup
+pin mode $z_min pullup
 
 puts "hello from ztcl"
 beep $beeper 100
 
 for {set i 0} {$i < 10} {incr i} {
     puts -nonewline "x "
-    puts -nonewline [avr::pin read $x_min]
+    puts -nonewline [pin read $x_min]
     puts -nonewline " y "
-    puts -nonewline [avr::pin read $y_min]
+    puts -nonewline [pin read $y_min]
     puts -nonewline " z "
-    puts [avr::pin read $z_min]
-    avr::delay 1000
+    puts [pin read $z_min]
+    after 1000
 }
 puts done

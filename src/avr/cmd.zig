@@ -13,8 +13,8 @@
 //! EEPROM, the millisecond counter, and the UART. A pin follows the rule
 //! of the simulator: an output reads its level, an input reads the level
 //! from `ztcl::avr::fake drive`, or 1 with its pull-up, or 0.
-//! `avr::delay` moves the counter of `avr::millis` and waits for nothing.
-//! `avr::uart write` writes to stdout and `avr::uart read` reads the text
+//! `after` moves the counter of `clock milliseconds` and waits for nothing.
+//! `ztcl::board::uart write` writes to stdout and `ztcl::board::uart read` reads the text
 //! of `ztcl::avr::fake input`.
 //!
 //! Copyright (c) 2026 Jeremy Collins
