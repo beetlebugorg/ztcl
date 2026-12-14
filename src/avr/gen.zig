@@ -45,7 +45,7 @@ const Expr = front.Expr;
 const Stmt = front.Stmt;
 
 /// The commands of the board, in the order of `Cmd`.
-pub const Cmd = enum { pin_mode, pin_write, pin_read, pin_toggle, adc, millis, after, uart_read, uart_write, eeprom_read, eeprom_write, lcd_clear, lcd_goto, lcd_pixel, lcd_line, lcd_fill, lcd_show, st_moveto, st_move, st_position, st_target, st_busy, st_stop, st_zero, enc_count, enc_pressed, enc_zero };
+pub const Cmd = enum { pin_mode, pin_write, pin_read, pin_toggle, adc, millis, after, uart_read, uart_write, eeprom_read, eeprom_write, lcd_clear, lcd_goto, lcd_pixel, lcd_line, lcd_fill, lcd_show, lcd_plot, lcd_get, st_moveto, st_move, st_position, st_target, st_busy, st_stop, st_zero, enc_count, enc_pressed, enc_zero };
 
 pub const profile: front.Profile = .{
     .name = "avr",
@@ -72,6 +72,8 @@ pub const profile: front.Profile = .{
         .{ .cmd = "ztcl::board::lcd", .sub = "line", .args = &.{ .{ .value = .int }, .{ .value = .int }, .{ .value = .int }, .{ .value = .int }, .{ .value = .int } }, .usage = "ztcl::board::lcd line X0 Y0 X1 Y1 ON" },
         .{ .cmd = "ztcl::board::lcd", .sub = "fill", .args = &.{.{ .value = .int }}, .usage = "ztcl::board::lcd fill ON" },
         .{ .cmd = "ztcl::board::lcd", .sub = "show", .usage = "ztcl::board::lcd show" },
+        .{ .cmd = "<lcd>", .sub = "plot", .args = &.{ .{ .value = .int }, .{ .value = .int }, .{ .value = .int } }, .usage = "<lcd> plot X Y ON" },
+        .{ .cmd = "<lcd>", .sub = "get", .args = &.{ .{ .value = .int }, .{ .value = .int } }, .result = .int, .usage = "<lcd> get X Y" },
         .{ .cmd = "<stepper>", .sub = "moveto", .args = &.{ .{ .value = .int }, .{ .value = .int } }, .usage = "<stepper> moveto POS" },
         .{ .cmd = "<stepper>", .sub = "move", .args = &.{ .{ .value = .int }, .{ .value = .int } }, .usage = "<stepper> move STEPS" },
         .{ .cmd = "<stepper>", .sub = "position", .args = &.{.{ .value = .int }}, .result = .int, .usage = "<stepper> position" },
@@ -84,6 +86,15 @@ pub const profile: front.Profile = .{
         .{ .cmd = "<encoder>", .sub = "zero", .args = &.{.{ .value = .int }}, .usage = "<encoder> zero" },
     },
     .channels = &.{"lcd"},
+    .library = @embedFile("lcd.tcl"),
+    .forms = &.{
+        .{ .cmd = "ztcl::board::lcd", .sub = "rect", .flag = "-fill", .proc = "lcd:rectfill", .nargs = 4, .usage = "ztcl::board::lcd rect X Y W H ?-fill?" },
+        .{ .cmd = "ztcl::board::lcd", .sub = "rect", .proc = "lcd:rect", .nargs = 4, .usage = "ztcl::board::lcd rect X Y W H ?-fill?" },
+        .{ .cmd = "ztcl::board::lcd", .sub = "circle", .flag = "-fill", .proc = "lcd:circlefill", .nargs = 3, .usage = "ztcl::board::lcd circle X Y R ?-fill?" },
+        .{ .cmd = "ztcl::board::lcd", .sub = "circle", .proc = "lcd:circle", .nargs = 3, .usage = "ztcl::board::lcd circle X Y R ?-fill?" },
+        .{ .cmd = "ztcl::board::lcd", .sub = "arc", .proc = "lcd:arc", .nargs = 5, .usage = "ztcl::board::lcd arc X Y R START EXTENT" },
+        .{ .cmd = "ztcl::board::lcd", .sub = "invert", .proc = "lcd:invert", .nargs = 4, .usage = "ztcl::board::lcd invert X Y W H" },
+    },
     .objects = &.{
         .{ .cmd = "ztcl::board::stepper", .methods = "<stepper>", .options = &.{ "-axis", "-step", "-dir", "-enable", "-invert-dir", "-speed", "-accel", "-idle-off" }, .usage = "ztcl::board::stepper NAME ?-axis NAME? ?-step PIN -dir PIN -enable PIN? ?-invert-dir 0|1? ?-speed STEPS/S? ?-accel STEPS/S2? ?-idle-off MS?" },
         .{ .cmd = "ztcl::board::encoder", .methods = "<encoder>", .options = &.{ "-a", "-b", "-button", "-steps-per-detent" }, .usage = "ztcl::board::encoder NAME -a PIN -b PIN ?-button PIN? ?-steps-per-detent 2|4?" },
@@ -251,7 +262,7 @@ pub const Gen = struct {
         }
         // The frame of the graphics and the marks of its rows.
         const bl = g.prog.builtin_lines;
-        if (bl[@backingInt(Cmd.lcd_pixel)] != 0 or bl[@backingInt(Cmd.lcd_line)] != 0 or bl[@backingInt(Cmd.lcd_fill)] != 0 or bl[@backingInt(Cmd.lcd_show)] != 0) {
+        if (bl[@backingInt(Cmd.lcd_pixel)] != 0 or bl[@backingInt(Cmd.lcd_line)] != 0 or bl[@backingInt(Cmd.lcd_fill)] != 0 or bl[@backingInt(Cmd.lcd_show)] != 0 or bl[@backingInt(Cmd.lcd_plot)] != 0 or bl[@backingInt(Cmd.lcd_get)] != 0) {
             g.rt.gfx = @intCast(@min(at, 0xffff));
             at += 1024 + 8;
         }
@@ -533,7 +544,7 @@ pub const Gen = struct {
     fn lcdPins(g: *Gen) Error!void {
         const lines = g.prog.builtin_lines;
         var line: u32 = 0;
-        for ([_]u32{ lines[@backingInt(Cmd.lcd_clear)], lines[@backingInt(Cmd.lcd_goto)], g.prog.channel_lines[0], lines[@backingInt(Cmd.lcd_pixel)], lines[@backingInt(Cmd.lcd_line)], lines[@backingInt(Cmd.lcd_fill)], lines[@backingInt(Cmd.lcd_show)] }) |l| {
+        for ([_]u32{ lines[@backingInt(Cmd.lcd_clear)], lines[@backingInt(Cmd.lcd_goto)], g.prog.channel_lines[0], lines[@backingInt(Cmd.lcd_pixel)], lines[@backingInt(Cmd.lcd_line)], lines[@backingInt(Cmd.lcd_fill)], lines[@backingInt(Cmd.lcd_show)], lines[@backingInt(Cmd.lcd_plot)], lines[@backingInt(Cmd.lcd_get)] }) |l| {
             if (l != 0 and (line == 0 or l < line)) line = l;
         }
         if (line == 0) return;
@@ -980,6 +991,17 @@ pub const Gen = struct {
                 return g.rtCall(.gfx_fill);
             },
             .lcd_show => return g.rtCall(.gfx_show),
+            .lcd_plot, .lcd_get => {
+                // Each coordinate clipped to 0xff outside the display.
+                for (args, 0..) |x, i| {
+                    try g.expr(x);
+                    try g.rtCall(if (i == 2) .gfx_on else if (i == 0) .gfx_cx else .gfx_cy);
+                    try g.e(.push, .{ .a = 22 });
+                }
+                const regs: []const u8 = if (c == .lcd_plot) &.{ 18, 20, 22 } else &.{ 20, 22 };
+                for (regs) |r| try g.e(.pop, .{ .a = r });
+                return g.rtCall(if (c == .lcd_plot) .gfx_plot else .gfx_get);
+            },
             else => {},
         }
         switch (args.len) {
