@@ -40,8 +40,9 @@ command safe::interpCreate {
         type {list of folders}
         default {the auto_path of the parent}
         summary {Gives the folders that the child can read files from.}
-        description {The child gets a token for each folder, in order: `$p(:0:)` for the first one. Its `auto_path` is the list of the tokens.}
-        example {set c [safe::interpCreate -accessPath {/a /b}]; interp eval $c {set auto_path}} {{$p(:0:)} {$p(:1:)}}
+        description {The child gets a token for each folder, in order: `$p(:0:)` for the first one. In Tcl 8.6 its `auto_path` is the list of the tokens. In Tcl 9.1 its `auto_path` comes from `-autoPath`, and is empty with no `-autoPath`.}
+        example {set c [safe::interpCreate -accessPath {/a /b}]; interp eval $c {set auto_path}} {{$p(:0:)} {$p(:1:)}} -tcl 8.6
+        example {set c [safe::interpCreate -accessPath {/a /b}]; interp eval $c {set auto_path}} {} -tcl 9.1 -note {The `auto_path` of the child comes from `-autoPath`.}
         example {set auto_path {/lib1}; safe::interpConfigure [safe::interpCreate] -accessPath} {-accessPath /lib1}
         error {safe::interpCreate -accessPath} {no value given for parameter "-accessPath" (use -help for full usage) :
     -accessPath list () access path for the slave} NONE -tcl 8.6
@@ -178,10 +179,26 @@ command safe::interpCreate {
             values {-accessPath -statics -nested -deleteHook}
             summary {An option of `safe::interpCreate`.}
         }
-        example {set c [safe::interpCreate -accessPath {/a}]; safe::interpConfigure $c} {-accessPath /a -statics 1 -nested 0 -deleteHook {}}
+        example {set c [safe::interpCreate -accessPath {/a}]; safe::interpConfigure $c} {-accessPath /a -statics 1 -nested 0 -deleteHook {}} -tcl 8.6
+        example {set c [safe::interpCreate -accessPath {/a}]; safe::interpConfigure $c} {-accessPath /a -statics 1 -nested 0 -deleteHook {} -autoPath {}} -tcl 9.1
         example {safe::interpConfigure $c -statics} {-statics 1}
-        example {safe::interpConfigure $c -accessPath {/a /b}; interp eval $c {set auto_path}} {{$p(:0:)} {$p(:1:)}}
-        error {safe::interpConfigure $c -bogus} {bad option "-bogus": must be -accessPath, -statics, -nested, -deleteHook} NONE
+        example {safe::interpConfigure $c -accessPath {/a /b}; interp eval $c {set auto_path}} {{$p(:0:)} {$p(:1:)}} -tcl 8.6
+        example {safe::interpConfigure $c -accessPath {/a /b}; interp eval $c {set auto_path}} {} -tcl 9.1 -note {The `auto_path` of the child comes from `-autoPath`.}
+        error {safe::interpConfigure $c -bogus} {bad flag "-bogus", must be one of
+    -accessPath   list     ()      access path for the slave
+    -noStatics    boolflag (false) prevent loading of statically linked pkgs
+    -statics      boolean  (true)  loading of statically linked pkgs
+    -nestedLoadOk boolflag (false) allow nested loading
+    -nested       boolean  (false) nested loading
+    -deleteHook   script   ()      delete hook} NONE -tcl 8.6
+        error {safe::interpConfigure $c -bogus} {bad flag "-bogus", must be one of
+    -accessPath   list     ()      access path for the child
+    -noStatics    boolflag (false) prevent loading of statically linked pkgs
+    -statics      boolean  (true)  loading of statically linked pkgs
+    -nestedLoadOk boolflag (false) allow nested loading
+    -nested       boolean  (false) nested loading
+    -deleteHook   script   ()      delete hook
+    -autoPath     list     ()      ::auto_path for the child} NONE -tcl 9.1
         error {safe::interpConfigure nope} {"nope" is not an interpreter managed by ::safe::} NONE
     }
 
