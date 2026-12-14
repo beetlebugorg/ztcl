@@ -56,6 +56,26 @@ async function runAll(bytes, scripts, stress) {
     const good = a.rc === 0 && b.rc === 0;
     rows.push({ name: s.name, n: s.n, a: a.bytes, b: b.bytes, ok: flat && good, note: good ? (flat ? "flat" : "GROWS") : `error: ${(a.rc ? a.result : b.result).slice(0, 60)}` });
   }
+  if (!stress) {
+    // The host evals a script of 1.5 MB again and again (ztcl#2409):
+    // the memory after 40 evals stays within 3 times the memory after 1.
+    let big = "";
+    for (let i = 0; big.length < 1500000; i++) big += `set v${i % 1000} {line ${i} of a big script}\n`;
+    const src = enc.encode(big);
+    async function evals(k) {
+      const { exports: x } = await WebAssembly.instantiate(module, {});
+      const h = x.ztcl_new();
+      const p = x.ztcl_alloc(src.length);
+      new Uint8Array(x.memory.buffer, p, src.length).set(src);
+      let rc = 0;
+      for (let j = 0; j < k; j++) rc |= x.ztcl_eval(h, p, src.length);
+      return { rc, bytes: x.memory.buffer.byteLength };
+    }
+    const a = await evals(1);
+    const b = await evals(40);
+    const flat = b.bytes <= a.bytes * 3;
+    rows.push({ name: "hosteval", n: 40, a: a.bytes, b: b.bytes, ok: flat && a.rc === 0 && b.rc === 0, note: flat ? "flat" : "GROWS" });
+  }
   return rows;
 }
 
