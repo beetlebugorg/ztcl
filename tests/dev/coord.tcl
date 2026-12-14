@@ -3,7 +3,8 @@
 #
 # Tests of ./dev coord (tools/dev/coord.tcl, ztcl#2408): the actions of
 # `tick` for each kind of line of the events log, with a queue of two
-# workers and a fake gh where the issue t#1 is closed:
+# workers, where the landed issue ztcl#73 is closed on GitHub (tick reads
+# its state with gh, and changes no issue):
 #
 # - a skip for a Docs run gives nothing; another skip goes to the worker
 #   of the issue of the branch, or wakes the coordinator;
@@ -40,9 +41,11 @@ proc wfile {path text {mode w}} {
 
 wfile $tmp/settings.tcl "work [list $tmp/work]\n"
 set env(DEV_LANDER) $tmp/settings.tcl
-wfile $tmp/bin/gh "#!/bin/sh\nif \[ \"\$3\" = 1 \]; then echo CLOSED; else echo OPEN; fi\n"
-file attributes $tmp/bin/gh -permissions 0755
-set env(PATH) $tmp/bin:$env(PATH)
+
+if {[catch {exec gh issue view 73 -R beetlebugorg/ztcl --json state -q .state 2>@1} st] || [string trim $st] ne "CLOSED"} {
+    puts "FAIL gh: the test needs gh on the PATH, logged in, to read ztcl#73: $st"
+    exit 1
+}
 
 proc dev {args} {
     global top null
@@ -56,7 +59,7 @@ proc tick {} {
 }
 
 dev queue worker w1
-dev queue add w1 t#1 t#2 t#3
+dev queue add w1 ztcl#73 t#2 t#3
 dev queue worker w2
 dev queue add w2 t#5 t#6
 
@@ -66,14 +69,14 @@ wfile $log [join {
     "10:00 SKIP t land/5-a (docs run started)"
     "10:01 SKIP t land/5-a (no test)"
     "10:02 SKIP t land/9-b (conflict)"
-    "10:03 LANDED t abc123 land/1-c 1"
+    "10:03 LANDED ztcl abc123 land/73-c 73"
     "10:04 RED t abc123 3 error: x"
     "10:05 GREEN t abc123 3"
 } \n]\n a
 set got [tick]
 check "skip: to the worker of the issue" [lindex $got 0] [list send w2 "land/5-a of t is skipped: no test. Fix it on the branch, then push it again."]
 check "skip: no worker wakes" [lindex $got 1 0] wake
-check "land: the next item" [lindex $got 2] [list send w1 "t#1 landed in abc123. Your now item is t#2, then t#3."]
+check "land: the next item" [lindex $got 2] [list send w1 "ztcl#73 landed in abc123. Your now item is t#2, then t#3."]
 check "red: wake" [lindex $got 3] [list wake "main of t is red: abc123 3 error: x"]
 check "the count of actions" [llength $got] 4
 lassign [dev queue -json] rc q

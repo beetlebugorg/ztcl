@@ -3,7 +3,8 @@
 #
 # Tests of ./dev queue (tools/dev/queue.tcl, ztcl#2408): the queue of a
 # worker after add, first, done, drop, and note; short, with its exit
-# code; and sync with a fake gh, where the issue t#1 is closed.
+# code; and sync with the real gh, which reads the closed issue ztcl#73
+# and an open issue.
 #
 # Use: ztcl --allow file,channels,exec,env --tclsh tests/dev/queue.tcl
 
@@ -29,10 +30,13 @@ proc wfile {path text} {
 
 wfile $tmp/settings.tcl "work [list $tmp/work]\n"
 set env(DEV_LANDER) $tmp/settings.tcl
-# The fake gh: the issue 1 is closed, each other issue is open.
-wfile $tmp/bin/gh "#!/bin/sh\nif \[ \"\$3\" = 1 \]; then echo CLOSED; else echo OPEN; fi\n"
-file attributes $tmp/bin/gh -permissions 0755
-set env(PATH) $tmp/bin:$env(PATH)
+# sync reads the states of real issues with gh, and changes none: the
+# closed issue ztcl#73 and an open issue of beetlebugorg/ztcl.
+if {[catch {exec gh issue list -R beetlebugorg/ztcl --state open --limit 1 --json number -q {.[0].number} 2>@1} open] || ![string is integer -strict [string trim $open]]} {
+    puts "FAIL gh: the test needs gh on the PATH, logged in: $open"
+    exit 1
+}
+set open [string trim $open]
 
 proc dev {args} {
     global top
@@ -67,12 +71,13 @@ check "done" [items w1] {t#2}
 lassign [dev queue short] rc out
 check "short: one item needs work" $rc 1
 
-dev queue first w1 t#1
+dev queue drop w1 t#2
+dev queue add w1 ztcl#73 ztcl#$open
 lassign [dev queue sync -dry] rc out
-check "sync -dry: the change" [string match "*dry: w1 done t#1 (closed)*" $out] 1
-check "sync -dry: no change" [items w1] {t#1 t#2}
+check "sync -dry: the change" [string match "*dry: w1 done ztcl#73 (closed)*" $out] 1
+check "sync -dry: no change" [items w1] [list ztcl#73 ztcl#$open]
 dev queue sync
-check "sync: the closed issue is done" [items w1] {t#2}
+check "sync: the closed issue is done" [items w1] [list ztcl#$open]
 
 lassign [dev queue drop w1 t#9] rc out
 check "drop of an unknown item" $rc 1
@@ -84,7 +89,7 @@ check "remove" [lindex [dev queue -json] 1] ""
 set f [open $tmp/work/lander-events.log]
 set log [read $f]
 close $f
-check "the events log" [regexp -line {^\d\d:\d\d QUEUE w1 done t#1 \(closed\)$} $log] 1
+check "the events log" [regexp -line {^\d\d:\d\d QUEUE w1 done ztcl#73 \(closed\)$} $log] 1
 
 if {!$fails} { file delete -force $tmp }
 puts [expr {$fails ? "queue: $fails failed" : "queue: all passed"}]
