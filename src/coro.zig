@@ -369,6 +369,12 @@ fn finish(it: *Interp, c: *Coro) ?*interp.Command {
     c.probe_out = Value.empty;
     c.prev = null;
     c.site = null;
+    // The frames and the cells in the free lists keep the old values of
+    // the locals of the calls that ended. A coroutine has many calls at
+    // one time, so its end can leave a long list: drop both lists, and
+    // the next collection frees them (ztcl#2412).
+    it.free_frames = null;
+    it.free_vars = null;
     return gone;
 }
 
