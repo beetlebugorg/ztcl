@@ -223,6 +223,8 @@ pub fn chdirProcess(it: *Interp, path: []const u8) Error!void {
 /// With `process`, the current folder is the folder of the process: a
 /// `cd` of another interp or Tcl_FSChdir of C moves it, as in Tcl.
 pub fn syncCwd(it: *Interp) void {
+    // A target with no folder of the process (wasm, WASI) has nothing to follow.
+    if (comptime !supported or on_wasi) return;
     if (!it.fs.process) return;
     const now = processCwd(it.alloc()) catch return;
     if (!std.mem.eql(u8, now, it.fs.cwd)) it.fs.cwd = now;
