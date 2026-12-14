@@ -294,7 +294,9 @@ proc dev::suite::collect {cfg ch file root t0 buf} {
         set rc [expr {[lindex $code 0] eq "CHILDSTATUS" ? [lindex $code 2] : 1}]
     }
     dev::suite::clean $root
-    file delete -force $root $root.args $root.tmp
+    # On Windows a file of the folder can stay open for a moment, and a
+    # folder that stays is no harm to the run (#2430).
+    catch {file delete -force $root $root.args $root.tmp}
     if {[dict get $cfg times]} {
         puts stderr [format {%7d ms  %s} [expr {[clock milliseconds] - $t0}] $file]
     }
