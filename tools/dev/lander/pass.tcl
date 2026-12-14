@@ -80,7 +80,9 @@ proc dev::lander::proof {c name} {
     if {[dict get $c repo] eq "flight-manual"} { return "" }
     set re {^(\.github/|build\.zig|docs/|book/|README\.md|CHANGELOG\.md|web/|tools/docs/|examples/|src/themes/ember\.css|tests/site-|tools/(site|cli-doc|api-gen|samples|refdoc|pictures|game-shots|ref-looks|guide/))}
     if {![llength [lsearch -all -inline -regexp [files $c] $re]]} { return "" }
-    if {[string first "if: github.ref == 'refs/heads/main'" [git $c show q:.github/workflows/docs.yml]] < 0} {
+    # A repository with no workflow Docs has no proof to give.
+    if {[catch {gitOrFail $c show q:.github/workflows/docs.yml} docs]} { return "" }
+    if {[string first "if: github.ref == 'refs/heads/main'" $docs] < 0} {
         return "docs.yml of the branch deploys from a branch"
     }
     set slug [slug [dict get $c repo]]

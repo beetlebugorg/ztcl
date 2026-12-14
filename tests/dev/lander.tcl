@@ -147,6 +147,13 @@ check "freeze: the fix lands" [onMain changes/e.md] 1
 check "freeze: the other branch waits" [onMain changes/d.md] 0
 check "freeze: the branches that stay" [heads] {later link notest}
 
+# 4. A repository with no workflow Docs needs no Docs proof: a change of
+# README.md lands.
+file delete [file join $tmp work freeze-t]
+branch land/readme "Say more in the README" [list README.md "test repo, more\n" changes/readme-note.md "More.\n"]
+lassign [dev lander once t] rc out
+check "no docs.yml: the change lands" [onMain changes/readme-note.md] 1
+
 if {!$fails && ![info exists env(KEEP)]} { file delete -force $tmp }
 puts [expr {$fails ? "lander: $fails failed" : "lander: all passed"}]
 exit [expr {$fails > 0}]
