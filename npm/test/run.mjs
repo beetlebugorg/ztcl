@@ -43,7 +43,15 @@ const ztcl = process.env.ZTCL || path.join(root, "zig-out/bin/ztcl");
 const fixture = path.join(here, "bundle");
 const bundle = path.join(work, "app.wasm");
 execFileSync(ztcl, ["build", "--wasm", "--base", path.join(stage, "ztcl.wasm"), "--embed", "data", "-o", bundle, "lib.tcl", "app.tcl"], { cwd: fixture, stdio: "inherit" });
-expected.bundle = execFileSync(ztcl, ["--allow", "channels,file", "--root", fixture, "lib.tcl", "app.tcl"], { cwd: fixture, encoding: "utf8" });
+// The native ztcl runs one script with the text of both files, in
+// order: each word after the script goes to ::argv, as in tclsh.
+const both = path.join(fixture, ".both.tcl");
+fs.writeFileSync(both, ["lib.tcl", "app.tcl"].map((f) => fs.readFileSync(path.join(fixture, f), "utf8")).join("\n"));
+try {
+  expected.bundle = execFileSync(ztcl, ["--allow", "channels,file", "--root", fixture, ".both.tcl"], { cwd: fixture, encoding: "utf8" });
+} finally {
+  fs.rmSync(both, { force: true });
+}
 const servers = [];
 let failed = 0;
 

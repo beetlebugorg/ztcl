@@ -59,13 +59,16 @@ const build = (out, ...args) => execFileSync(ztcl, ["build", "--wasm", "--base",
 const bundle = (name) => path.join(work, name);
 
 try {
-  // The scripts run in order, and the output equals `ztcl lib.tcl app.tcl`.
+  // The scripts run in order, and the output equals the native ztcl on
+  // one script with the text of both files: each word after the script
+  // goes to ::argv, as in tclsh.
   const said = build("app.wasm", "lib.tcl", "app.tcl");
   const plain = fs.statSync(wasm).size;
   const size = fs.statSync(bundle("app.wasm")).size;
   console.log(`app.wasm: ${size} bytes, ztcl.wasm: ${plain} bytes, +${size - plain}`);
   check(said.startsWith("app.wasm: ") && said.includes(`ztcl.wasm: ${plain} bytes`), "the size line of build", said);
-  const want = native(["lib.tcl", "app.tcl"]);
+  fs.writeFileSync(path.join(work, "both.tcl"), ["lib.tcl", "app.tcl"].map((f) => fs.readFileSync(path.join(work, f), "utf8")).join("\n"));
+  const want = native(["both.tcl"]);
   check(want.status === 0, "native ztcl runs the scripts", want.stdout);
   let out = "";
   const tcl = await Interp.create(bundle("app.wasm"), { computeLimit: 1_000_000, onOutput: (t) => (out += t) });
