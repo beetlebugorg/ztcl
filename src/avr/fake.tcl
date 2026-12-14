@@ -273,6 +273,21 @@ proc ::ztcl::board::lcd {sub args} {
             }
             ::ztcl::avr::fake::lcdGoto $row $col
         }
+        rect - circle - arc - invert {
+            set forms {rect {4 X Y W H ?-fill?} circle {3 X Y R ?-fill?} arc {5 X Y R START EXTENT} invert {4 X Y W H}}
+            lassign [dict get $forms $sub] n
+            set usage "usage: ztcl::board::lcd $sub [lrange [dict get $forms $sub] 1 end]"
+            set proc lcd:$sub
+            if {[llength $args] == $n + 1 && [lindex $args end] eq "-fill" && $sub in {rect circle}} {
+                set proc lcd:${sub}fill
+                set args [lrange $args 0 end-1]
+            }
+            if {[llength $args] != $n} {error $usage}
+            foreach a $args {
+                if {![string is entier -strict $a]} {error "expected integer but got \"$a\""}
+            }
+            ::ztcl::avr::fake::lib::$proc {*}$args
+        }
         pixel {
             if {[llength $args] != 3} {error "usage: ztcl::board::lcd pixel X Y ON"}
             lassign $args x y on
@@ -554,4 +569,18 @@ proc ::ztcl::avr::fake::encoderCmd {name sub argv} {
         zero {dict set encoders $name count 0}
     }
     return
+}
+
+# The pixels of the frame for the shapes of lcd.tcl: a pixel outside the
+# display is left out, and reads as 0.
+namespace eval ::ztcl::avr::fake::lib {}
+proc ::ztcl::avr::fake::lib::<lcd> {sub x y {on 0}} {
+    set out [expr {$x < 0 || $x > 127 || $y < 0 || $y > 63}]
+    switch -- $sub {
+        plot {if {!$out} {::ztcl::avr::fake::pixel $x $y $on}}
+        get {
+            if {$out} {return 0}
+            return [string index [lindex $::ztcl::avr::fake::frame $y] $x]
+        }
+    }
 }

@@ -117,6 +117,10 @@ pub const Routine = enum {
     gfx_line,
     gfx_fill,
     gfx_show,
+    gfx_cx,
+    gfx_cy,
+    gfx_plot,
+    gfx_get,
     motion_isr,
 };
 
@@ -739,31 +743,7 @@ pub const Rt = struct {
             .gfx_pixel => {
                 // r22 x, r20 y, r18 on. Sets the pixel in the frame and
                 // marks its row. Uses r0, r16, r17, and X.
-                const neg: u16 = 0 -% rt.gfx;
-                try rt.e(.mov, .{ .a = 26, .b = 20 });
-                try rt.e(.eor, .{ .a = 27, .b = 27 });
-                for (0..4) |_| {
-                    try rt.e(.add, .{ .a = 26, .b = 26 });
-                    try rt.e(.adc, .{ .a = 27, .b = 27 });
-                }
-                try rt.e(.mov, .{ .a = 16, .b = 22 });
-                for (0..3) |_| try rt.e(.lsr, .{ .a = 16 });
-                try rt.e(.add, .{ .a = 26, .b = 16 });
-                try rt.e(.adc, .{ .a = 27, .b = 1 });
-                try rt.e(.subi, .{ .a = 26, .k = @intCast(neg & 0xff) });
-                try rt.e(.sbci, .{ .a = 27, .k = @intCast(neg >> 8) });
-                // r17 = 0x80 >> (x & 7).
-                try rt.e(.mov, .{ .a = 16, .b = 22 });
-                try rt.e(.andi, .{ .a = 16, .k = 7 });
-                try rt.ldi(17, 0x80);
-                const m1 = try a.newLabel();
-                const m1d = try a.newLabel();
-                a.bind(m1);
-                try rt.e(.subi, .{ .a = 16, .k = 1 });
-                try rt.br(.brbs, .c, m1d);
-                try rt.e(.lsr, .{ .a = 17 });
-                try a.branch(.rjmp, 0, m1);
-                a.bind(m1d);
+                try gfxAddr(rt);
                 const clear = try a.newLabel();
                 const store = try a.newLabel();
                 try rt.e(.ld_x, .{ .a = 0 });
@@ -798,6 +778,52 @@ pub const Rt = struct {
                 try rt.e(.ld_x, .{ .a = 0 });
                 try rt.e(.@"or", .{ .a = 0, .b = 17 });
                 try rt.e(.st_x, .{ .a = 0 });
+                try rt.e(.ret, .{});
+            },
+            .gfx_cx, .gfx_cy => {
+                // A: a coordinate. r22 = A, or 0xff outside the display.
+                const outside = try a.newLabel();
+                const done = try a.newLabel();
+                try rt.e(.mov, .{ .a = 0, .b = 23 });
+                try rt.e(.@"or", .{ .a = 0, .b = 24 });
+                try rt.e(.@"or", .{ .a = 0, .b = 25 });
+                try rt.br(.brbc, .z, outside);
+                try rt.e(.cpi, .{ .a = 22, .k = if (r == .gfx_cx) 128 else 64 });
+                try rt.br(.brbs, .c, done);
+                a.bind(outside);
+                try rt.ldi(22, 0xff);
+                a.bind(done);
+                try rt.e(.ret, .{});
+            },
+            .gfx_plot => {
+                // gfx_pixel, left outside when x or y is 0xff.
+                const skip = try a.newLabel();
+                try rt.e(.cpi, .{ .a = 22, .k = 0xff });
+                try rt.br(.brbs, .z, skip);
+                try rt.e(.cpi, .{ .a = 20, .k = 0xff });
+                try rt.br(.brbs, .z, skip);
+                try a.branch(.jmp, 0, try rt.label(.gfx_pixel));
+                a.bind(skip);
+                try rt.e(.ret, .{});
+            },
+            .gfx_get => {
+                // A = the pixel r22 x, r20 y: 0 outside the display.
+                const zero = try a.newLabel();
+                try rt.e(.cpi, .{ .a = 22, .k = 0xff });
+                try rt.br(.brbs, .z, zero);
+                try rt.e(.cpi, .{ .a = 20, .k = 0xff });
+                try rt.br(.brbs, .z, zero);
+                try gfxAddr(rt);
+                try rt.e(.ld_x, .{ .a = 0 });
+                try rt.e(.@"and", .{ .a = 0, .b = 17 });
+                try rt.br(.brbs, .z, zero);
+                const fin = try a.newLabel();
+                try rt.ldi(22, 1);
+                try a.branch(.rjmp, 0, fin);
+                a.bind(zero);
+                try rt.e(.eor, .{ .a = 22, .b = 22 });
+                a.bind(fin);
+                for ([_]u8{ 23, 24, 25 }) |q| try rt.e(.eor, .{ .a = q, .b = q });
                 try rt.e(.ret, .{});
             },
             .gfx_line => {
@@ -1494,3 +1520,34 @@ pub const Rt = struct {
         }
     }
 };
+
+/// X = the byte of the frame for the pixel r22 x, r20 y; r17 = its bit.
+/// Uses r16.
+fn gfxAddr(rt: *Rt) !void {
+    const a = rt.a;
+    const neg: u16 = 0 -% rt.gfx;
+    try rt.e(.mov, .{ .a = 26, .b = 20 });
+    try rt.e(.eor, .{ .a = 27, .b = 27 });
+    for (0..4) |_| {
+        try rt.e(.add, .{ .a = 26, .b = 26 });
+        try rt.e(.adc, .{ .a = 27, .b = 27 });
+    }
+    try rt.e(.mov, .{ .a = 16, .b = 22 });
+    for (0..3) |_| try rt.e(.lsr, .{ .a = 16 });
+    try rt.e(.add, .{ .a = 26, .b = 16 });
+    try rt.e(.adc, .{ .a = 27, .b = 1 });
+    try rt.e(.subi, .{ .a = 26, .k = @intCast(neg & 0xff) });
+    try rt.e(.sbci, .{ .a = 27, .k = @intCast(neg >> 8) });
+    // r17 = 0x80 >> (x & 7).
+    try rt.e(.mov, .{ .a = 16, .b = 22 });
+    try rt.e(.andi, .{ .a = 16, .k = 7 });
+    try rt.ldi(17, 0x80);
+    const m1 = try a.newLabel();
+    const m1d = try a.newLabel();
+    a.bind(m1);
+    try rt.e(.subi, .{ .a = 16, .k = 1 });
+    try rt.br(.brbs, .c, m1d);
+    try rt.e(.lsr, .{ .a = 17 });
+    try a.branch(.rjmp, 0, m1);
+    a.bind(m1d);
+}
