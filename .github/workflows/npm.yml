@@ -47,6 +47,10 @@ jobs:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
         with:
           ref: ${{ inputs.tag || github.ref }}
+      # A run by hand for a tag packages the tag with the tests of the
+      # commit of the run, so a fix of a test applies to an older tag.
+      - if: inputs.tag != ''
+        run: git fetch -q --depth=1 origin "$GITHUB_SHA" && git checkout -q "$GITHUB_SHA" -- npm/test tests/web
       - uses: ./.github/actions/setup-zig
         with:
           version: ${{ env.ZIG_VERSION }}
