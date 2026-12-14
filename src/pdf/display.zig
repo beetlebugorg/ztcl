@@ -1015,6 +1015,117 @@ fn scaled(c: *Ctx, dash: []const f64, k: f64) Error![]const f64 {
     return out;
 }
 
+/// The pixels of an image XObject (8.9), for a viewer that paints an
+/// image item: RGBA in rows from the top, with the colors of the color
+/// space of the image by the rules of the items. A DCT image comes back
+/// as its JPEG bytes for the viewer to decode, with the count of its
+/// components. An image mask is the fill color where a sample paints and
+/// clear elsewhere. A soft mask (`SMask`) of the same size gives the
+/// alpha. Bits per component of 1, 2, 4, 8, and 16 and the `Decode`
+/// array are read. An image that this does not read is `.none`.
+pub const Pixels = union(enum) {
+    rgba: struct { width: u32, height: u32, data: []u8 },
+    jpeg: struct { data: []const u8, components: u8 },
+    none,
+};
+
+/// The most pixels of one image.
+pub const max_pixels = 1 << 26;
+
+pub fn imagePixels(d: *Document, a: std.mem.Allocator, ref: obj.Ref, fill: [3]f32) Error!Pixels {
+    const o = d.resolve(.{ .ref = ref });
+    if (o != .stream) return .none;
+    const sd = o.stream.dict;
+    const wf = d.resolve(sd.get("Width") orelse sd.get("W") orelse Object.null).number() orelse return .none;
+    const hf = d.resolve(sd.get("Height") orelse sd.get("H") orelse Object.null).number() orelse return .none;
+    if (!(wf >= 1 and hf >= 1 and wf * hf <= max_pixels)) return .none;
+    const w: usize = @intFromFloat(wf);
+    const h: usize = @intFromFloat(hf);
+    const im = d.resolve(sd.get("ImageMask") orelse sd.get("IM") orelse Object.null);
+    const is_mask = im == .boolean and im.boolean;
+    var cache: std.AutoHashMapUnmanaged(u32, *fonts.Font) = .empty;
+    var c: Ctx = .{ .d = d, .a = a, .font_cache = &cache };
+    const sp: Space = if (is_mask) .gray else try space(&c, null, sd.get("ColorSpace") orelse sd.get("CS") orelse Object.null, 0);
+    const n: usize = if (is_mask) 1 else sp.count();
+    const r = d.streamDecodeIn(a, o.stream) catch |e| return switch (e) {
+        error.OutOfMemory => error.OutOfMemory,
+        else => .none,
+    };
+    if (r.stopped) |f| {
+        if (std.mem.eql(u8, f, "DCTDecode") or std.mem.eql(u8, f, "DCT")) return .{ .jpeg = .{ .data = r.data, .components = @intCast(@min(n, 4)) } };
+        return .none;
+    }
+    const bpc: usize = if (is_mask) 1 else @intFromFloat(d.resolve(sd.get("BitsPerComponent") orelse sd.get("BPC") orelse Object.null).number() orelse 8);
+    if (bpc != 1 and bpc != 2 and bpc != 4 and bpc != 8 and bpc != 16) return .none;
+    const maxv: f64 = @floatFromInt((@as(u32, 1) << @intCast(bpc)) - 1);
+    // The Decode array: a pair for each component.
+    var lo: [32]f64 = undefined;
+    var hi: [32]f64 = undefined;
+    if (n > lo.len) return .none;
+    for (0..n) |k| {
+        lo[k] = 0;
+        hi[k] = if (sp == .indexed) maxv else 1;
+    }
+    if (is_mask) {
+        lo[0] = 0;
+        hi[0] = 1;
+    }
+    const dec = d.resolve(sd.get("Decode") orelse sd.get("D") orelse Object.null);
+    if (dec == .array and dec.array.len >= 2 * n) for (0..n) |k| {
+        lo[k] = d.resolve(dec.array[2 * k]).number() orelse lo[k];
+        hi[k] = d.resolve(dec.array[2 * k + 1]).number() orelse hi[k];
+    };
+    const row = (w * n * bpc + 7) / 8;
+    if (r.data.len < row * h) return .none;
+    const out = try a.alloc(u8, w * h * 4);
+    var v: [32]f64 = undefined;
+    for (0..h) |y| {
+        const line = r.data[y * row ..][0..row];
+        for (0..w) |x| {
+            for (0..n) |k| {
+                const bit = (x * n + k) * bpc;
+                const raw: u32 = switch (bpc) {
+                    16 => @as(u32, line[bit / 8]) << 8 | line[bit / 8 + 1],
+                    8 => line[bit / 8],
+                    else => (line[bit / 8] >> @intCast(8 - bpc - bit % 8)) & ((@as(u32, 1) << @intCast(bpc)) - 1),
+                };
+                v[k] = lo[k] + @as(f64, @floatFromInt(raw)) * (hi[k] - lo[k]) / maxv;
+            }
+            const px = out[(y * w + x) * 4 ..][0..4];
+            if (is_mask) {
+                // A sample of 0 paints (Decode [0 1]).
+                const paints = v[0] < 0.5;
+                for (0..3) |k| px[k] = @intFromFloat(@round(fill[k] * 255));
+                px[3] = if (paints) 255 else 0;
+                continue;
+            }
+            const rgb = sp.toRgb(v[0..n]);
+            for (0..3) |k| px[k] = @intFromFloat(@round(rgb[k] * 255));
+            px[3] = 255;
+        }
+    }
+    try imageAlpha(d, a, sd, w, h, out);
+    return .{ .rgba = .{ .width = @intCast(w), .height = @intCast(h), .data = out } };
+}
+
+/// Sets the alpha of `out` from the `SMask` of an image when it has the
+/// size of the image and 8 bits of gray.
+fn imageAlpha(d: *Document, a: std.mem.Allocator, sd: Dict, w: usize, h: usize, out: []u8) Error!void {
+    const mo = d.resolve(sd.get("SMask") orelse return);
+    if (mo != .stream) return;
+    const md = mo.stream.dict;
+    const mw = d.resolve(md.get("Width") orelse Object.null).number() orelse return;
+    const mh = d.resolve(md.get("Height") orelse Object.null).number() orelse return;
+    const mb = d.resolve(md.get("BitsPerComponent") orelse Object.null).number() orelse 8;
+    if (mw != @as(f64, @floatFromInt(w)) or mh != @as(f64, @floatFromInt(h)) or mb != 8) return;
+    const r = d.streamDecodeIn(a, mo.stream) catch |e| return switch (e) {
+        error.OutOfMemory => error.OutOfMemory,
+        else => {},
+    };
+    if (r.stopped != null or r.data.len < w * h) return;
+    for (0..w * h) |i| out[i * 4 + 3] = r.data[i];
+}
+
 fn addImage(c: *Ctx, gs: Gs, w: f64, h: f64, ref: ?obj.Ref, mask: bool) Error!void {
     const wi: u32 = @intFromFloat(std.math.clamp(w, 0, 1 << 30));
     const hi: u32 = @intFromFloat(std.math.clamp(h, 0, 1 << 30));
@@ -1562,4 +1673,18 @@ test "optional content of the default configuration (#1993)" {
     for (l.items, want) |it, w| try testing.expectEqual(w, it.kind.fill.path[1].line[0]);
     try testing.expectEqual(@as(u32, 1), l.items[3].group);
     try testing.expectEqual(@as(u32, 1), l.items[4].smask);
+}
+
+test "imagePixels reads the gray samples of an image, and gives none for a font" {
+    var arena = std.heap.ArenaAllocator.init(testing.allocator);
+    defer arena.deinit();
+    const r = try listOf(arena.allocator(), "q 10 0 0 20 5 5 cm /Im Do Q");
+    defer r.d.deinit();
+    const p = try imagePixels(r.d, arena.allocator(), r.l.items[0].kind.image.ref.?, .{ 1, 0, 0 });
+    try testing.expectEqual(@as(u32, 4), p.rgba.width);
+    try testing.expectEqual(@as(u32, 2), p.rgba.height);
+    // The sample '0' is 0x30: 48 of 255 as gray, opaque.
+    try testing.expectEqualSlices(u8, &.{ 48, 48, 48, 255 }, p.rgba.data[0..4]);
+    try testing.expectEqualSlices(u8, &.{ 55, 55, 55, 255 }, p.rgba.data[28..32]);
+    try testing.expectEqual(Pixels.none, try imagePixels(r.d, arena.allocator(), .{ .num = 5, .gen = 0 }, .{ 0, 0, 0 }));
 }
