@@ -54,6 +54,29 @@ foreach file [lsort [glob -directory $dir *.tcl]] {
     }
 }
 
+# The display of the CR-10 V3: the output and the 4 lines of the display
+# are the same on the fake board and in the simulator.
+foreach file [lsort [glob -directory [file join $dir lcd] *.tcl]] {
+    set f [open $file]
+    set text [read $f]
+    close $f
+    set c [interp create]
+    set ::captured ""
+    interp alias $c puts {} capture
+    $c eval {package require ztcl::avr; ztcl::avr::fake board cr10v3}
+    if {[catch {$c eval $text} msg]} {append ::captured "error: $msg\n"}
+    set want [list $::captured [$c eval {ztcl::avr::fake lcd}]]
+    interp delete $c
+    if {[catch {ztcl::avr::run $text -board cr10v3} r]} {
+        fail "[file tail $file] on cr10v3: $r"
+        continue
+    }
+    set got [list [dict get $r out] [dict get $r lcd]]
+    if {$got ne $want} {
+        fail "[file tail $file] on cr10v3:\n--- ztcl\n$want\n--- simulator\n$got"
+    }
+}
+
 # Each error names the line and the fix.
 foreach {script line text} {
     "set l 0\nlappend l 1" 2 "holds a number, not a list"
@@ -66,6 +89,9 @@ foreach {script line text} {
     "puts \[string length abc\]" 1 "text exists only in puts"
     "proc f {a} {return \$a}\nf 1\nf \[expr {1 < 2}\]\nputs \$y" 4 "read before it is set"
     "dict create" 1 "Use fixed arrays"
+    "puts lcd hi" 1 "mega2560 has no display"
+    "puts lcdx hi" 1 "is not a channel"
+    "avr::lcd goto 1" 1 "avr::lcd goto ROW COL"
     "avr::pin blink 13" 1 "avr::pin mode PIN in|out|pullup"
     "avr::pin mode 13 sideways" 1 "in, out, pullup"
     "set g 1\nproc f {} {return \$g}\nputs \[f\]" 2 "global g"

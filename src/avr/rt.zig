@@ -50,6 +50,7 @@ pub const Code = enum(u8) {
     shift = 8,
     irq = 9,
     reserved = 10,
+    lcd = 11,
 
     pub fn text(c: Code) []const u8 {
         return switch (c) {
@@ -64,6 +65,7 @@ pub const Code = enum(u8) {
             .shift => "negative shift argument",
             .irq => "unexpected interrupt",
             .reserved => "the pin is reserved on this board",
+            .lcd => "no such place on the display: row 0 to 3, column 0 to 15",
         };
     }
 };
@@ -96,7 +98,20 @@ pub const Routine = enum {
     udivmod,
     neg_a,
     neg_b,
+    lcd_init,
+    lcd_char,
+    lcd_send,
+    lcd_bits,
+    lcd_wait,
+    lcd_waitn,
+    lcd_addr,
+    lcd_clear,
+    lcd_goto,
 };
+
+/// The pins of the display, on one port with an I/O address below 0x20
+/// for sbi and cbi.
+pub const LcdPins = struct { port: u5, ddr: u5, cs: u3, sid: u3, sclk: u3 };
 
 /// The data of the flash: the pin table, the texts of the stops, and the
 /// strings of `puts`. It goes after the vectors, so its byte addresses
@@ -128,6 +143,10 @@ pub const Rt = struct {
     /// The byte address of the pin table and of the table of stop texts.
     pin_table: u32 = 0,
     stop_texts: u32 = 0,
+    /// The display, when the program uses it. GPIOR1 bit 0 sends the
+    /// bytes of put_byte to it; GPIOR2 holds its column (bits 0 to 4)
+    /// and its row (bits 5 and 6).
+    lcd: ?LcdPins = null,
 
     pub fn label(rt: *Rt, r: Routine) Error!Label {
         const i = @backingInt(r);
@@ -290,6 +309,7 @@ pub const Rt = struct {
         try rt.out(reg.TCCR0B, 24);
         try rt.ldi(24, 0x02);
         try rt.out(reg.TIMSK0, 24);
+        if (rt.lcd != null) try rt.call(.lcd_init);
         try rt.e(.bset, .{ .b = 7 });
     }
 
@@ -344,6 +364,8 @@ pub const Rt = struct {
                 try rt.e(.bclr, .{ .b = 7 });
                 try rt.e(.eor, .{ .a = 1, .b = 1 });
                 try rt.e(.out, .{ .a = 24, .k = reg.GPIOR0 - 0x20 });
+                // The text of the stop goes to the serial port.
+                try rt.e(.out, .{ .a = 1, .k = reg.GPIOR1 - 0x20 });
                 // The stack can be full: the stop starts from the top.
                 try rt.ldi(28, rt.board.ramEnd());
                 try rt.ldi(29, rt.board.ramEnd() >> 8);
@@ -387,7 +409,13 @@ pub const Rt = struct {
                 try a.branch(.rjmp, 0, l);
             },
             .put_byte => {
-                // r24: the byte. Waits for UDRE0.
+                // r24: the byte. Waits for UDRE0. With bit 0 of GPIOR1,
+                // the byte goes to the display.
+                if (rt.lcd != null) {
+                    try rt.e(.in, .{ .a = 0, .k = reg.GPIOR1 - 0x20 });
+                    try rt.e(.sbrc, .{ .a = 0, .b = 0 });
+                    try a.branch(.jmp, 0, try rt.label(.lcd_char));
+                }
                 const wait = try a.newLabel();
                 a.bind(wait);
                 try rt.e(.lds, .{ .a = 0, .k = reg.UCSR0A });
@@ -459,6 +487,183 @@ pub const Rt = struct {
                 try rt.e(.sbci, .{ .a = 24, .k = 0xff });
                 try rt.e(.sbci, .{ .a = 25, .k = 0xff });
                 try rt.e(.ret, .{});
+            },
+            .lcd_bits => {
+                // r18: 8 bits out on SID, the top first, each with a pulse
+                // of SCLK. Uses r16.
+                const l = rt.lcd.?;
+                try rt.ldi(16, 8);
+                const loop = try a.newLabel();
+                a.bind(loop);
+                try rt.e(.sbrc, .{ .a = 18, .b = 7 });
+                try rt.e(.sbi, .{ .k = l.port, .b = l.sid });
+                try rt.e(.sbrs, .{ .a = 18, .b = 7 });
+                try rt.e(.cbi, .{ .k = l.port, .b = l.sid });
+                try rt.e(.sbi, .{ .k = l.port, .b = l.sclk });
+                // SCLK stays high for 4 cycles: the ST7920 needs 200 ns.
+                try rt.e(.nop, .{});
+                try rt.e(.nop, .{});
+                try rt.e(.cbi, .{ .k = l.port, .b = l.sclk });
+                try rt.e(.add, .{ .a = 18, .b = 18 });
+                try rt.e(.dec, .{ .a = 16 });
+                try rt.br(.brbc, .z, loop);
+                try rt.e(.ret, .{});
+            },
+            .lcd_send => {
+                // r17: the sync byte, 0xf8 for a command or 0xfa for a
+                // character; r24: the byte. A frame, then the wait of
+                // the command. Uses r16 and r18; keeps r24.
+                const l = rt.lcd.?;
+                try rt.e(.sbi, .{ .k = l.port, .b = l.cs });
+                try rt.e(.mov, .{ .a = 18, .b = 17 });
+                try rt.call(.lcd_bits);
+                try rt.e(.mov, .{ .a = 18, .b = 24 });
+                try rt.e(.andi, .{ .a = 18, .k = 0xf0 });
+                try rt.call(.lcd_bits);
+                try rt.e(.mov, .{ .a = 18, .b = 24 });
+                try rt.e(.swap, .{ .a = 18 });
+                try rt.e(.andi, .{ .a = 18, .k = 0xf0 });
+                try rt.call(.lcd_bits);
+                try rt.e(.cbi, .{ .k = l.port, .b = l.cs });
+                try a.branch(.jmp, 0, try rt.label(.lcd_wait));
+            },
+            .lcd_wait => {
+                // About 80 us at 16 MHz: a command takes 72 us. Uses r16.
+                try rt.ldi(16, 0);
+                const loop = try a.newLabel();
+                a.bind(loop);
+                try rt.e(.nop, .{});
+                try rt.e(.nop, .{});
+                try rt.e(.dec, .{ .a = 16 });
+                try rt.br(.brbc, .z, loop);
+                try rt.e(.ret, .{});
+            },
+            .lcd_waitn => {
+                // r17 times lcd_wait. Uses r16.
+                const loop = try a.newLabel();
+                a.bind(loop);
+                try rt.call(.lcd_wait);
+                try rt.e(.dec, .{ .a = 17 });
+                try rt.br(.brbc, .z, loop);
+                try rt.e(.ret, .{});
+            },
+            .lcd_addr => {
+                // The address of the row and the column of GPIOR2. Each
+                // address holds 2 characters, so an odd column writes a
+                // space first. Uses r16, r17, r18, r24.
+                const g2 = reg.GPIOR2 - 0x20;
+                try rt.e(.in, .{ .a = 17, .k = g2 });
+                // Rows 0 to 3 start at 0x80, 0x90, 0x88, and 0x98.
+                try rt.ldi(24, 0x80);
+                try rt.e(.sbrc, .{ .a = 17, .b = 5 });
+                try rt.e(.ori, .{ .a = 24, .k = 0x10 });
+                try rt.e(.sbrc, .{ .a = 17, .b = 6 });
+                try rt.e(.ori, .{ .a = 24, .k = 0x08 });
+                try rt.e(.mov, .{ .a = 18, .b = 17 });
+                try rt.e(.andi, .{ .a = 18, .k = 0x0f });
+                try rt.e(.lsr, .{ .a = 18 });
+                try rt.e(.@"or", .{ .a = 24, .b = 18 });
+                try rt.ldi(17, 0xf8);
+                try rt.call(.lcd_send);
+                try rt.e(.in, .{ .a = 17, .k = g2 });
+                try rt.e(.sbrs, .{ .a = 17, .b = 0 });
+                try rt.e(.ret, .{});
+                try rt.ldi(24, ' ');
+                try rt.ldi(17, 0xfa);
+                try a.branch(.jmp, 0, try rt.label(.lcd_send));
+            },
+            .lcd_char => {
+                // r24: a byte of puts, from put_byte. A newline moves to
+                // the start of the next row; a character past column 15
+                // is dropped. Changes r0 and r24 only, as put_byte.
+                const g2 = reg.GPIOR2 - 0x20;
+                for ([_]u8{ 16, 17, 18 }) |x| try rt.e(.push, .{ .a = x });
+                const done = try a.newLabel();
+                const char = try a.newLabel();
+                try rt.e(.cpi, .{ .a = 24, .k = '\n' });
+                try rt.br(.brbc, .z, char);
+                try rt.e(.in, .{ .a = 17, .k = g2 });
+                try rt.e(.andi, .{ .a = 17, .k = 0x60 });
+                try rt.e(.subi, .{ .a = 17, .k = 0xe0 });
+                try rt.e(.andi, .{ .a = 17, .k = 0x60 });
+                try rt.e(.out, .{ .a = 17, .k = g2 });
+                try rt.call(.lcd_addr);
+                try a.branch(.rjmp, 0, done);
+                a.bind(char);
+                try rt.e(.in, .{ .a = 17, .k = g2 });
+                try rt.e(.mov, .{ .a = 18, .b = 17 });
+                try rt.e(.andi, .{ .a = 18, .k = 0x1f });
+                try rt.e(.cpi, .{ .a = 18, .k = 16 });
+                try rt.br(.brbc, .c, done);
+                try rt.e(.inc, .{ .a = 17 });
+                try rt.e(.out, .{ .a = 17, .k = g2 });
+                try rt.ldi(17, 0xfa);
+                try rt.call(.lcd_send);
+                a.bind(done);
+                for ([_]u8{ 18, 17, 16 }) |x| try rt.e(.pop, .{ .a = x });
+                try rt.e(.ret, .{});
+            },
+            .lcd_init => {
+                // The pins out and low, 40 ms for the power of the
+                // display, then the basic set, the display on, a clear,
+                // and the cursor to the right.
+                const l = rt.lcd.?;
+                for ([_]u3{ l.cs, l.sid, l.sclk }) |b| {
+                    try rt.e(.cbi, .{ .k = l.port, .b = b });
+                    try rt.e(.sbi, .{ .k = l.ddr, .b = b });
+                }
+                for (0..2) |_| {
+                    try rt.ldi(17, 250);
+                    try rt.call(.lcd_waitn);
+                }
+                for ([_]u8{ 0x30, 0x30, 0x0c, 0x01, 0x06 }) |c| {
+                    try rt.ldi(24, c);
+                    try rt.ldi(17, 0xf8);
+                    try rt.call(.lcd_send);
+                    if (c == 0x01) {
+                        try rt.ldi(17, 30);
+                        try rt.call(.lcd_waitn);
+                    }
+                }
+                try rt.e(.out, .{ .a = 1, .k = reg.GPIOR1 - 0x20 });
+                try rt.e(.out, .{ .a = 1, .k = reg.GPIOR2 - 0x20 });
+                try rt.e(.ret, .{});
+            },
+            .lcd_clear => {
+                // The clear takes 1.6 ms; the place goes to row 0, column 0.
+                try rt.ldi(24, 0x01);
+                try rt.ldi(17, 0xf8);
+                try rt.call(.lcd_send);
+                try rt.ldi(17, 30);
+                try rt.call(.lcd_waitn);
+                try rt.e(.out, .{ .a = 1, .k = reg.GPIOR2 - 0x20 });
+                try rt.e(.ret, .{});
+            },
+            .lcd_goto => {
+                // A: the row, 0 to 3; B: the column, 0 to 15. r14:r15
+                // the line. Another place stops.
+                const bad = try a.newLabel();
+                try rt.e(.mov, .{ .a = 0, .b = 23 });
+                try rt.e(.@"or", .{ .a = 0, .b = 24 });
+                try rt.e(.@"or", .{ .a = 0, .b = 25 });
+                try rt.e(.@"or", .{ .a = 0, .b = 19 });
+                try rt.e(.@"or", .{ .a = 0, .b = 20 });
+                try rt.e(.@"or", .{ .a = 0, .b = 21 });
+                try rt.br(.brbc, .z, bad);
+                try rt.e(.cpi, .{ .a = 22, .k = 4 });
+                try rt.br(.brbc, .c, bad);
+                try rt.e(.cpi, .{ .a = 18, .k = 16 });
+                try rt.br(.brbc, .c, bad);
+                // GPIOR2 = row << 5 | column.
+                try rt.e(.swap, .{ .a = 22 });
+                try rt.e(.add, .{ .a = 22, .b = 22 });
+                try rt.e(.@"or", .{ .a = 22, .b = 18 });
+                try rt.e(.out, .{ .a = 22, .k = reg.GPIOR2 - 0x20 });
+                try a.branch(.jmp, 0, try rt.label(.lcd_addr));
+                a.bind(bad);
+                try rt.ldi(24, @backingInt(Code.lcd));
+                try rt.e(.movw, .{ .a = 22, .b = 14 });
+                try a.branch(.jmp, 0, try rt.label(.stop));
             },
             .neg_b => {
                 try rt.e(.com, .{ .a = 21 });
