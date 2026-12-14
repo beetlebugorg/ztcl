@@ -32,12 +32,20 @@
 //! cluster blanks the other half, so a row never holds half of one. A
 //! wide cluster that does not fit at the right edge is a space.
 //!
+//! `put` writes a text with letters of right-to-left scripts in its
+//! visual order: the levels of `text/bidi.zig` (UAX #9) with the
+//! direction of the first strong letter, the clusters reordered by L2,
+//! and a mirrored bracket at an odd level (L4). A cluster keeps its code
+//! points in logical order. So a terminal with no bidi of its own shows
+//! Hebrew and Arabic as a reader reads them.
+//!
 //! Copyright (c) 2026 Jeremy Collins
 //! SPDX-License-Identifier: BSD-2-Clause
 
 const std = @import("std");
 const Writer = std.Io.Writer;
 const seg = @import("../text/seg.zig");
+const bidi = @import("../text/bidi.zig");
 
 pub const Style = struct {
     /// 24-bit RGB, or null for the default of the terminal.
@@ -156,6 +164,16 @@ pub const Screen = struct {
     /// `put` that stops at column `end`.
     pub fn putUpTo(s: *Screen, x: u16, y: u16, text: []const u8, style: Style, end: u16) u16 {
         if (y >= s.h) return 0;
+        if (needsBidi(text)) {
+            if (visual(s.gpa, text)) |v| {
+                defer s.gpa.free(v);
+                return s.putLogical(x, y, v, style, end);
+            } else |_| {}
+        }
+        return s.putLogical(x, y, text, style, end);
+    }
+
+    fn putLogical(s: *Screen, x: u16, y: u16, text: []const u8, style: Style, end: u16) u16 {
         const stop = @min(end, s.w);
         var col = x;
         var i: usize = 0;
@@ -364,6 +382,76 @@ pub const Screen = struct {
 };
 
 const pad = 10;
+
+/// True when `text` has a code point of a right-to-left class or an
+/// explicit control of direction.
+fn needsBidi(text: []const u8) bool {
+    var i: usize = 0;
+    while (i < text.len) {
+        if (text[i] < 0x80) {
+            i += 1;
+            continue;
+        }
+        const d = seg.decode(text, i);
+        i += d.len;
+        switch (bidi.classOf(d.cp)) {
+            .R, .AL, .AN, .RLE, .RLO, .RLI, .FSI, .LRE, .LRO, .LRI, .PDF, .PDI => return true,
+            else => {},
+        }
+    }
+    return false;
+}
+
+/// The clusters of `text` in visual order, in new memory of `gpa`.
+fn visual(gpa: std.mem.Allocator, text: []const u8) ![]u8 {
+    var cps: std.ArrayList(u21) = .empty;
+    defer cps.deinit(gpa);
+    var at: std.ArrayList(usize) = .empty;
+    defer at.deinit(gpa);
+    var i: usize = 0;
+    while (i < text.len) {
+        const d = seg.decode(text, i);
+        try cps.append(gpa, d.cp);
+        try at.append(gpa, i);
+        i += d.len;
+    }
+    const levels = try gpa.alloc(u8, cps.items.len);
+    defer gpa.free(levels);
+    _ = try bidi.resolve(gpa, cps.items, .auto, levels);
+    // The clusters, each with the level of its first code point.
+    var starts: std.ArrayList(usize) = .empty;
+    defer starts.deinit(gpa);
+    var lv: std.ArrayList(u8) = .empty;
+    defer lv.deinit(gpa);
+    var k: usize = 0;
+    i = 0;
+    while (i < text.len) {
+        while (at.items[k] < i) k += 1;
+        try starts.append(gpa, i);
+        try lv.append(gpa, levels[k]);
+        i = @max(seg.graphemeEnd(text, i), i + 1);
+    }
+    try starts.append(gpa, text.len);
+    const n = lv.items.len;
+    const order = try gpa.alloc(usize, n);
+    defer gpa.free(order);
+    bidi.reorder(lv.items, order);
+    var out: std.ArrayList(u8) = .empty;
+    errdefer out.deinit(gpa);
+    for (order) |c| {
+        const g = text[starts.items[c]..starts.items[c + 1]];
+        const d = seg.decode(g, 0);
+        if (lv.items[c] % 2 == 1) if (bidi.mirror(d.cp)) |m| {
+            var b: [4]u8 = undefined;
+            const len = std.unicode.utf8Encode(m, &b) catch 0;
+            try out.appendSlice(gpa, b[0..len]);
+            try out.appendSlice(gpa, g[d.len..]);
+            continue;
+        };
+        try out.appendSlice(gpa, g);
+    }
+    return out.toOwnedSlice(gpa);
+}
 
 /// True for a cell of one code point and one column.
 fn single(c: Cell) bool {
@@ -615,4 +703,21 @@ test "a flush writes a wide cluster once, and a picture gives it two columns" {
     out.clearRetainingCapacity();
     try s.svg(&out.writer, Theme.dark);
     try t.expect(std.mem.indexOf(u8, out.written(), "textLength=\"18\" lengthAdjust=\"spacingAndGlyphs\">日</text>") != null);
+}
+
+test "a right-to-left text goes into the cells in visual order (ztcl#2423)" {
+    const t = std.testing;
+    var s = try Screen.init(t.allocator, 24, 3);
+    defer s.deinit();
+    _ = s.put(0, 0, "abc \u{5E9}\u{5DC}\u{5D5}\u{5DD} 123 def", .{});
+    _ = s.put(0, 1, "\u{5E9}\u{5DC}\u{5D5}\u{5DD} (12)", .{});
+    _ = s.put(0, 2, "\u{5E9}\u{5B8}\u{5DC}", .{});
+    var out: std.Io.Writer.Allocating = .init(t.allocator);
+    defer out.deinit();
+    try s.plain(&out.writer, false);
+    // The Hebrew word reversed, with the number after it in its run (W2,
+    // N1), and the Latin words in place;
+    // in a right-to-left line the parentheses mirror, and a point
+    // (U+05B8) stays on its letter.
+    try t.expectEqualStrings("abc 123 \u{5DD}\u{5D5}\u{5DC}\u{5E9} def\n(12) \u{5DD}\u{5D5}\u{5DC}\u{5E9}\n\u{5DC}\u{5E9}\u{5B8}\n", out.written());
 }
