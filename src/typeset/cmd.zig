@@ -167,6 +167,13 @@ fn lookupRead(it: *Interp, v: Value) Error!*reader.Document {
     return r.doc;
 }
 
+/// The document of a handle of `ztcl::pdf`, in the form of a file, for
+/// a host that reads it from Zig, such as the canvas item of ztk that
+/// draws a page. It is valid until the next command on the handle.
+pub fn readDocument(it: *Interp, v: Value) Error!*reader.Document {
+    return lookupRead(it, v);
+}
+
 /// The document that a command that draws draws on: a document of
 /// `create`, or the layer of a document in the form of a file, with
 /// the pages of the file.
@@ -1881,4 +1888,21 @@ test "ztcl::typeset: book links to chapters and headings with their pages (#1599
         \\set b [ztcl::pdf bytes $x]; ztcl::pdf delete $x
         \\list [expr {[regexp -all {/Subtype /Link[^>]*/Dest} $b] >= 2}] [dict get $r messages]
     ));
+}
+
+test "ztcl::pdf: readDocument gives the document of a handle to a host in Zig (ztk#1756)" {
+    var it: Interp = undefined;
+    try pdfTestInterp(&it);
+    defer it.deinit();
+    _ = try it.eval("ztcl::pdf text $d $p $f 12 72 700 Hello");
+    const d = try readDocument(&it, try it.eval("set d"));
+    var arena = std.heap.ArenaAllocator.init(std.testing.allocator);
+    defer arena.deinit();
+    var cache: std.AutoHashMapUnmanaged(u32, *reader.fonts.Font) = .empty;
+    const dl = try reader.display.page(d, arena.allocator(), 0, &cache, true);
+    var glyphs: usize = 0;
+    for (dl.items) |item| glyphs += @intFromBool(item.kind == .glyph);
+    try std.testing.expectEqual(@as(usize, 5), glyphs);
+    try std.testing.expectEqualStrings("can not find document \"pdf9\" | ZTCL PDF HANDLE", try pdfOutcome(&it, "ztcl::pdf pages pdf9"));
+    try std.testing.expectError(error.TclError, readDocument(&it, .{ .str = "pdf9" }));
 }
