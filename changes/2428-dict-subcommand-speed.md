@@ -1,0 +1,1 @@
+- **`dict` is as fast as before the prefixes of its subcommands** (#2428): an exact subcommand such as `dict set` skips the search of the prefixes.
