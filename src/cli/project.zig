@@ -613,16 +613,6 @@ test "project: the background of a target is audio, on iOS and Android" {
     try testing.expectEqualStrings("audio", p.targets[0].background[0]);
     const bad = try read(a, "format 1\nkind app\nname a\nmain m.tcl\ntargets {ios {background fetch}}");
     try testing.expectEqualStrings("bad background \"fetch\" of the target ios: must be audio", bad.err.message);
-    const arch = switch (try read(a, "format 1\nkind app\nname a\nmain m.tcl\ntargets {linux {arch {x64 arm64}} macos {arch arm64}}")) {
-        .ok => |x| x,
-        .err => |e| return std.debug.panic("{s}", .{e.message}),
-    };
-    try testing.expectEqualStrings("arm64", arch.targets[0].arch[1]);
-    try testing.expectEqualStrings("arm64", arch.targets[1].arch[0]);
-    const bad_arch = try read(a, "format 1\nkind app\nname a\nmain m.tcl\ntargets {linux {arch riscv}}");
-    try testing.expectEqualStrings("bad arch \"riscv\" of the target linux: must be arm64 or x64", bad_arch.err.message);
-    const ios_arch = try read(a, "format 1\nkind app\nname a\nmain m.tcl\ntargets {ios {arch arm64}}");
-    try testing.expectEqualStrings("the key arch is not for the target ios", ios_arch.err.message);
     const mac = try read(a, "format 1\nkind app\nname a\nmain m.tcl\ntargets {macos {background audio}}");
     try testing.expectEqualStrings("the key background is not for the target macos", mac.err.message);
 }
@@ -667,4 +657,20 @@ test "documents of the project and of a target" {
     try testing.expectEqual(@as(usize, 0), documentsOf(p, .web).len);
     try testing.expectEqualStrings("Text", documentsOf(p, .linux)[0][0].value);
     try expectErr("format 1\nkind tool\nname a\nmain m.tcl\ndocuments {}", 5, "the key documents is not for a project of the kind tool");
+}
+
+test "project: the CPUs of a desktop target in arch" {
+    var arena = std.heap.ArenaAllocator.init(testing.allocator);
+    defer arena.deinit();
+    const a = arena.allocator();
+    const arch = switch (try read(a, "format 1\nkind app\nname a\nmain m.tcl\ntargets {linux {arch {x64 arm64}} macos {arch arm64}}")) {
+        .ok => |x| x,
+        .err => |e| return std.debug.panic("{s}", .{e.message}),
+    };
+    try testing.expectEqualStrings("arm64", arch.targets[0].arch[1]);
+    try testing.expectEqualStrings("arm64", arch.targets[1].arch[0]);
+    const bad_arch = try read(a, "format 1\nkind app\nname a\nmain m.tcl\ntargets {linux {arch riscv}}");
+    try testing.expectEqualStrings("bad arch \"riscv\" of the target linux: must be arm64 or x64", bad_arch.err.message);
+    const ios_arch = try read(a, "format 1\nkind app\nname a\nmain m.tcl\ntargets {ios {arch arm64}}");
+    try testing.expectEqualStrings("the key arch is not for the target ios", ios_arch.err.message);
 }
