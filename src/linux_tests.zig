@@ -61,6 +61,23 @@ test "dbus: the address of the session bus" {
     try t.expect((try bus.sessionAddress(a, &.{"HOME=/h"})) == null);
 }
 
+test "dbus: a send after the deadline goes out when the socket has room" {
+    if (!on) return error.SkipZigTest;
+    const linux = std.os.linux;
+    var fds: [2]i32 = undefined;
+    try t.expectEqual(@as(usize, 0), linux.socketpair(linux.AF.UNIX, linux.SOCK.STREAM, 0, &fds));
+    defer _ = linux.close(fds[1]);
+    var it: tcl.Interp = undefined;
+    try it.init(t.allocator);
+    defer it.deinit();
+    // A read used up the deadline: the reply still goes out.
+    var c: bus.Conn = .{ .fd = fds[0], .deadline = bus.deadlineIn(0) - 1 };
+    defer c.close(it.alloc());
+    _ = try bus.send(&it, &c, .{ .kind = .signal, .path = "/a", .interface = "a.b", .member = "C" }, &.{});
+    var b: [256]u8 = undefined;
+    try t.expect(linux.read(fds[1], &b, b.len) > 0);
+}
+
 test "ztcl::linux::dbus call on a private bus" {
     if (!on) return error.SkipZigTest;
     const daemon = "/usr/bin/dbus-daemon";
