@@ -8,6 +8,7 @@ name: release
 #   ztcl-VERSION-x86_64-windows.zip
 #   ztcl-VERSION-wasm.tar.gz
 #   libztcl-VERSION-{x86_64-linux-gnu,x86_64-macos,aarch64-macos}.tar.gz
+#   libztcl8.6-VERSION-{x86_64-linux-gnu,x86_64-macos,aarch64-macos}.tar.gz
 #   ztcl-runtime-VERSION-TARGET.gz (each runtime, SDK, and speech SDK of src/cli/runtimes.zig)
 #   ztcl-runtimes-VERSION.json
 #   ztcl-runtimes-VERSION.json.sig
@@ -297,12 +298,13 @@ jobs:
       - name: Count the files
         run: |
           set -eu
-          # 5 runners, 3 SDKs of libztcl, and the wasm library; with the
-          # key, 5 runtimes, 5 SDKs, 5 speech SDKs (ztcl#2107), the
-          # manifest, and its signature.
+          # 5 runners, 6 SDKs of libztcl (Tcl 9.1 and Tcl 8.6 for each
+          # of 3 targets), and the wasm library; with the key, 5
+          # runtimes, 5 SDKs, 5 speech SDKs (ztcl#2107), the manifest,
+          # and its signature.
           n=$(ls dist | wc -l)
           ls dist
-          test "$n" -eq 9 || test "$n" -eq 26
+          test "$n" -eq 12 || test "$n" -eq 29
           (cd dist && sha256sum -- * > SHA256SUMS && cat SHA256SUMS) | tee -a "$GITHUB_STEP_SUMMARY"
       # A run by hand from a branch never publishes, so a test of this
       # file on a branch cannot change a release.
