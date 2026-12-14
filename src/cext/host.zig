@@ -297,8 +297,11 @@ pub var host: Host = if (builtin.target.cpu.arch == .wasm32) .{
     }.f,
 };
 
-/// The reply of the last call to ztcl, and the reply of a dispatch.
-pub var reply: Arg = .{ .kind = 0, .len = 0, .bits = 0 };
+/// The reply of the last call to ztcl, and the reply of a dispatch. Each
+/// thread has its own, as it has its own interps and exchange buffers: a
+/// command of an interp on one thread must not give the result of a
+/// command on another thread (ztk#2383).
+pub threadlocal var reply: Arg = .{ .kind = 0, .len = 0, .bits = 0 };
 
 /// The exchange buffer for text from the other side, and the area of
 /// the arguments of a dispatch.
@@ -1496,4 +1499,36 @@ comptime {
     if (obj.va.exports) {
         obj.va.exportBody(&Tcl_VarEvalVA, "ztcl_va_VarEval");
     }
+}
+
+test "cext: each thread has its own reply (ztk#2383)" {
+    const Steps = struct {
+        step: std.atomic.Value(u32) = .init(0),
+        kept: bool = false,
+
+        fn waitFor(t: *@This(), n: u32) void {
+            while (t.step.load(.acquire) != n) std.Thread.yield() catch {};
+        }
+
+        // The first thread sets its reply, and reads it after the second
+        // thread set its own.
+        fn first(t: *@This()) void {
+            reply = .{ .kind = 1, .len = 0, .bits = 1 };
+            t.step.store(1, .release);
+            t.waitFor(2);
+            t.kept = reply.kind == 1 and reply.bits == 1;
+        }
+
+        fn second(t: *@This()) void {
+            t.waitFor(1);
+            reply = .{ .kind = 1, .len = 0, .bits = 2 };
+            t.step.store(2, .release);
+        }
+    };
+    var t: Steps = .{};
+    const a = try std.Thread.spawn(.{}, Steps.first, .{&t});
+    const b = try std.Thread.spawn(.{}, Steps.second, .{&t});
+    a.join();
+    b.join();
+    try std.testing.expect(t.kept);
 }
