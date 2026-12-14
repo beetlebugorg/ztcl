@@ -668,7 +668,19 @@ fn decodeTable(it: *Interp, c: *Channel, e: enc.Encoding, raw: []const u8, end: 
         c.in_state.profile = c.profile orelse enc.defaultProfile(it);
         c.in_state.fail = null;
     }
-    const got = try enc.toUtf(it, e, &c.in_state, raw, end, limit, &out);
+    // A CR LF of the input is one character of the text, so a count of
+    // characters decodes more until the text has the count (#2418).
+    const start = c.in_state;
+    var want = limit;
+    var got = try enc.toUtf(it, e, &c.in_state, raw, end, want, &out);
+    while (limit != std.math.maxInt(usize) and got.used < raw.len and c.in_state.fail == null) {
+        const n = std.unicode.utf8CountCodepoints(try translate(it, c, out.items, false, false)) catch break;
+        if (n >= limit) break;
+        want += limit - n;
+        c.in_state = start;
+        out.clearRetainingCapacity();
+        got = try enc.toUtf(it, e, &c.in_state, raw, end, want, &out);
+    }
     if (c.in_state.fail != null) {
         c.in_state.fail = null;
         const before = try translate(it, c, out.items, false, false);
@@ -1890,8 +1902,9 @@ fn readTable(it: *Interp, c: *Channel, e: enc.Encoding, want: ?usize, nonl: bool
         if (want) |n| {
             var st = c.in_state;
             var tmp: std.ArrayList(u8) = .empty;
-            const got = try enc.toUtf(it, e, &st, c.rbuf.items[c.rpos..], c.hit_eof, n, &tmp);
-            if (got.chars >= n) break;
+            const got = try enc.toUtf(it, e, &st, c.rbuf.items[c.rpos..], c.hit_eof, std.math.maxInt(usize), &tmp);
+            const text = try translate(it, c, tmp.items, false, false);
+            if ((std.unicode.utf8CountCodepoints(text) catch got.chars) >= n) break;
         }
         if (!try fill(it, c)) break;
         if (!c.blocking and c.rbuf.items.len < c.rbuf.capacity) break;

@@ -3564,6 +3564,32 @@ test "a file writes the line end of the platform, and binary reads back as lf" {
     _ = try it.eval(try testkit.ownIn(it.alloc(), "file delete -force .zig-cache/ztcl-crlf-test"));
 }
 
+test "read with a count of an encoding of a table counts a CR LF as one character" {
+    if (!tcl.fsroot.supported) return error.SkipZigTest;
+    var it: tcl.Interp = undefined;
+    try it.init(std.testing.allocator);
+    defer it.deinit();
+    try it.allow(@backingInt(tcl.interp.Capability.channels) | @backingInt(tcl.interp.Capability.file));
+    var tmp = std.testing.tmpDir(.{});
+    defer tmp.cleanup();
+    try tcl.fsroot.setRoot(&it, try std.fmt.allocPrint(it.alloc(), ".zig-cache/tmp/{s}", .{tmp.sub_path}));
+    const r = try it.eval(
+        \\set out {}
+        \\foreach e {iso2022-jp utf-8} {
+        \\    set f [open e.txt w]
+        \\    fconfigure $f -encoding $e -translation crlf
+        \\    puts -nonewline $f "ab\ncd\nef"
+        \\    close $f
+        \\    set f [open e.txt r]
+        \\    fconfigure $f -encoding $e
+        \\    lappend out [read $f 5] [read $f]
+        \\    close $f
+        \\}
+        \\set out
+    );
+    try std.testing.expectEqualStrings("{ab\ncd} {\nef} {ab\ncd} {\nef}", try it.str(r));
+}
+
 test "on Windows glob ignores case and file normalize gives the case on the disk" {
     if (@import("builtin").os.tag != .windows or !tcl.fsroot.supported) return error.SkipZigTest;
     var it: tcl.Interp = undefined;
