@@ -190,9 +190,11 @@ jobs:
           cp in/vm-guest/Image rel/arm64-Image
           cp in/vm-guest/root.img rel/arm64-root.img
           cp in/vm-guest/tools.img rel/arm64-tools.img
+          cp in/vm-guest/ztcl-agent rel/arm64-ztcl-agent
           cp in/vm-guest-x86_64/bzImage rel/x86_64-bzImage
           cp in/vm-guest-x86_64/root.img rel/x86_64-root.img
           cp in/vm-guest-x86_64/tools.img rel/x86_64-tools.img
+          cp in/vm-guest-x86_64/ztcl-agent rel/x86_64-ztcl-agent
           tclsh tools/vm-guest/manifest.tcl ztcl-guest-test "0.0.0-${GITHUB_SHA::12}" "${GITHUB_RUN_NUMBER}" 0.1.0 \
             in/vm-guest/arm64.json in/vm-guest-x86_64/x86_64.json > rel/manifest.json
       - name: Sign with the test key
@@ -245,9 +247,11 @@ jobs:
           cp in/vm-guest/Image rel/arm64-Image
           cp in/vm-guest/root.img rel/arm64-root.img
           cp in/vm-guest/tools.img rel/arm64-tools.img
+          cp in/vm-guest/ztcl-agent rel/arm64-ztcl-agent
           cp in/vm-guest-x86_64/bzImage rel/x86_64-bzImage
           cp in/vm-guest-x86_64/root.img rel/x86_64-root.img
           cp in/vm-guest-x86_64/tools.img rel/x86_64-tools.img
+          cp in/vm-guest-x86_64/ztcl-agent rel/x86_64-ztcl-agent
           version=${GITHUB_REF_NAME#vm-image-v}
           [ "$GITHUB_REF_TYPE" = tag ] || version="0.0.0-${GITHUB_SHA::12}"
           tclsh tools/vm-guest/manifest.tcl ztcl-guest "$version" "${GITHUB_RUN_NUMBER}" 0.1.0 \

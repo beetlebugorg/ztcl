@@ -244,6 +244,8 @@ pub const Disk = struct {
 pub const Arch = struct {
     kernel: File,
     initrd: ?File = null,
+    /// The guest agent for a root disk of a project (ztcl#2341).
+    agent: ?File = null,
     cmdline: []const u8 = "",
     disks: []const Disk = &.{},
 };
@@ -297,6 +299,7 @@ pub fn verifyWith(a: Allocator, extra: []const Key, manifest: []const u8, sig_te
 fn checkArch(arch: Arch) Error!void {
     try checkHex(arch.kernel.sha256, 64);
     if (arch.initrd) |f| try checkHex(f.sha256, 64);
+    if (arch.agent) |f| try checkHex(f.sha256, 64);
     for (arch.disks) |d| {
         try checkHex(d.sha256, 64);
         if (!d.read_only and d.verity != null) return error.BadManifest;
@@ -339,6 +342,16 @@ test "vmimage: a manifest signed by the test key" {
     try std.testing.expectEqual(@as(u64, 3), c.parsed.value.counter);
     const arm = c.parsed.value.archs.map.get("arm64").?;
     try std.testing.expectEqualStrings("Image", arm.kernel.file);
+}
+
+test "vmimage: the hash of the guest agent of an arch" {
+    const hash = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef";
+    const kernel: File = .{ .file = "bzImage", .sha256 = hash };
+    try checkArch(.{ .kernel = kernel });
+    try checkArch(.{ .kernel = kernel, .agent = .{ .file = "x86_64-ztcl-agent", .sha256 = hash } });
+    // An uppercase or a short hash is not the hex of a SHA-256.
+    try std.testing.expectError(error.BadManifest, checkArch(.{ .kernel = kernel, .agent = .{ .file = "a", .sha256 = "0123456789ABCDEF0123456789abcdef0123456789abcdef0123456789abcdef" } }));
+    try std.testing.expectError(error.BadManifest, checkArch(.{ .kernel = kernel, .agent = .{ .file = "a", .sha256 = "abc" } }));
 }
 
 test "vmimage: a changed manifest, a wrong namespace, and an untrusted key" {

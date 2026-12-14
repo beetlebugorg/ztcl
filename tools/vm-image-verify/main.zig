@@ -40,6 +40,10 @@ pub fn main(init: std.process.Init) !u8 {
             files[k] = f;
             k += 1;
         }
+        if (x.agent) |f| {
+            files[k] = f;
+            k += 1;
+        }
         for (x.disks) |d| {
             if (k == files.len) break;
             files[k] = .{ .file = d.file, .sha256 = d.sha256 };
