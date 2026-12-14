@@ -99,7 +99,7 @@ puts [y position]
 
 | Command | What it does |
 |---|---|
-| `NAME count` | The clicks since the start or the last `zero`, up or down: 4 changes of the lines to a click, or 2 with `-steps-per-detent 2` for a knob with half a cycle a click. |
+| `NAME count` | The clicks since the start or the last `zero`: up when the line of `-a` changes ahead of the line of `-b`, which is clockwise for the knob of `cr10v3`, else down; 4 changes of the lines to a click, or 2 with `-steps-per-detent 2` for a knob with half a cycle a click. |
 | `NAME pressed` | 1 once for each press of the button, else 0. |
 | `NAME zero` | Makes the count 0. |
 
