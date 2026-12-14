@@ -1207,8 +1207,11 @@ proc z::page {page html} {
         set html "[string range $html 0 [expr {$i - 1}]]<script src=\"${root}assets/tabs.js\" defer></script>\n[string range $html $i end]"
     }
     set cur [section [dict get $page page]]
-    if {[regexp -indices {<nav class="bb-links" aria-label="Site">(.*?)</nav>} $html - in]} {
-        set html [string replace $html {*}$in [links $root $cur]]
+    # The style has the nav with no content: the links go between the tags.
+    set open {<nav class="bb-links" aria-label="Site">}
+    if {[set i [string first $open $html]] >= 0} {
+        set i [expr {$i + [string length $open]}]
+        set html "[string range $html 0 [expr {$i - 1}]][links $root $cur][string range $html [string first </nav> $html $i] end]"
     }
     return $html
 }
