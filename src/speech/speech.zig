@@ -22,6 +22,7 @@ const cohere = @import("cohere.zig");
 const whisper = @import("whisper.zig");
 const align_mod = @import("align.zig");
 const sound = @import("../audio/sound.zig");
+const thread = @import("../thread.zig");
 
 pub const Error = error{ BadConfig, BadWeights, BadTokenizer, UnknownFamily, UnknownLanguage, TooShort, TooLong } || std.mem.Allocator.Error;
 
@@ -38,6 +39,20 @@ pub const Family = enum {
 pub const families = [_][]const u8{ "cohere_asr_v2", "whisper" };
 
 pub const rate = 16000;
+
+/// The time of each stage of the passes of a `transcribe`, in
+/// nanoseconds. The caller of `Options.times` reads it.
+pub const Times = struct {
+    features: u64 = 0,
+    encoder: u64 = 0,
+    decoder: u64 = 0,
+};
+
+fn lap(t: *i96) u64 {
+    const now = thread.nowNs();
+    defer t.* = now;
+    return @intCast(@max(0, now - t.*));
+}
 
 pub const Options = struct {
     /// A language code such as "en", or null to detect the language.
@@ -57,6 +72,8 @@ pub const Options = struct {
     /// nothing for a word of punctuation only. The core has no Unicode
     /// tables, so the caller gives this (`fold.zig`).
     fold: ?*const fn (gpa: std.mem.Allocator, word: []const u8, out: *std.ArrayList(u8)) anyerror!void = null,
+    /// Adds the time of each stage here, when set.
+    times: ?*Times = null,
 };
 
 pub const Word = struct {
@@ -292,14 +309,20 @@ pub const Model = struct {
         const ctx: k.Ctx = .{ .threads = o.threads };
         if (x.len < 2 * mel.cfg.hop) return;
         const frames = mel.frames(x.len);
+        var clock = thread.nowNs();
         try charge(o, frames * 300 * 128);
         const f = try mel.compute(gpa, x);
+        if (o.times) |t| t.features += lap(&clock);
         defer gpa.free(f);
         try charge(o, net.encoderWork(frames));
         var S: usize = 0;
         if (ctc != null and net.ctc != null) try charge(o, (frames >> @intCast(net.cfg.enc.sub_layers)) * net.cfg.ctc_vocab * net.cfg.enc.hidden);
         const mem = try cohere.encode(net, gpa, ctx, f, frames, &S, ctc);
         defer gpa.free(mem);
+        if (o.times) |t| t.encoder += lap(&clock);
+        defer if (o.times) |t| {
+            t.decoder += lap(&clock);
+        };
         var pbuf: [8]u32 = undefined;
         const p = try m.coherePrompt(&pbuf, o);
         // A bound on the tokens: 12 for each second, and the positions of
@@ -340,11 +363,17 @@ pub const Model = struct {
     fn whisperChunk(m: *const Model, net: *const whisper.Model, gpa: std.mem.Allocator, x: []const f32, o: Options, got: *std.ArrayList(u32)) !void {
         const ctx: k.Ctx = .{ .threads = o.threads };
         if (x.len < 1600) return;
+        var clock = thread.nowNs();
         try charge(o, net.encoderWork());
         const f = try whisper.features(net, gpa, x);
         defer gpa.free(f);
+        if (o.times) |t| t.features += lap(&clock);
         const mem = try whisper.encode(net, gpa, ctx, f);
         defer gpa.free(mem);
+        if (o.times) |t| t.encoder += lap(&clock);
+        defer if (o.times) |t| {
+            t.decoder += lap(&clock);
+        };
         const tk = &m.tokens;
         const sot = tk.id("<|startoftranscript|>").?;
         const eos = net.cfg.eos;

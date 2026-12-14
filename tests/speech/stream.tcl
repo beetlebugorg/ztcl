@@ -1,13 +1,14 @@
 # The latency of live text: feeds sample.wav of a model folder (PCM of
 # 16 bits, mono, 16 kHz) to `MODEL stream` in blocks of 20 ms at the
 # speed of the audio, and prints each final text with the time from the
-# end of its audio to the text. One second of silence follows the sample.
+# end of its audio to the text, and the count of partial texts for each
+# second of speech. One second of silence follows the sample.
 #
-#   zig-out/bin/ztcl --allow file,channels,clock,event --tclsh tests/speech/stream.tcl MODEL_DIR ?THREADS? ?WEIGHTS?
+#   zig-out/bin/ztcl --allow file,channels,clock,event --tclsh tests/speech/stream.tcl MODEL_DIR ?THREADS? ?WEIGHTS? ?STREAM-OPTIONS?
 #
 # Build the ztcl program with -Doptimize=ReleaseFast for a real number.
 package require ztcl::speech
-lassign $argv dir threads weights
+lassign $argv dir threads weights extra
 if {$threads eq ""} {set threads 8}
 if {$weights eq ""} {set weights file}
 set m [ztcl::speech load $dir -weights $weights]
@@ -29,9 +30,13 @@ proc final {d} {
     lappend ::lat $lat
     lappend ::text [dict get $d text]
 }
+proc partial {d} {
+    incr ::partials
+}
 set lat {}
 set ::text {}
-set s [$m stream -language en -threads $threads -final final]
+set ::partials 0
+set s [$m stream -language en -threads $threads -partial partial -final final {*}$extra]
 set t0 [clock milliseconds]
 set i 0
 proc tick {} {
@@ -54,6 +59,7 @@ $s flush
 puts "passes [dict get [$s info] passes], last pass [format %.0f [dict get [$s info] pass]] ms"
 set sorted [lsort -integer $lat]
 puts "latency from the end of the audio of a text: median [lindex $sorted [expr {[llength $sorted] / 2}]] ms, max [lindex $sorted end] ms"
+puts "partials: $::partials, [format %.2f [expr {$::partials / (($n - 16000) / 16000.0)}]] for each second of speech"
 puts "text: [join $::text]"
 $s close
 $m close

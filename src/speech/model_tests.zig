@@ -49,6 +49,43 @@ test "speech: a model folder gives the text of its sample" {
     } else |_| {}
 }
 
+test "speech: the time of each stage of a pass" {
+    // ZTCL_SPEECH_INT8 set: the weights go to int8. Prints the best of 3
+    // runs after one warm run, with 8 threads (ZTCL_SPEECH_THREADS).
+    const gpa = std.heap.smp_allocator;
+    const io = std.testing.io;
+    const dir_path = std.testing.environ.getAlloc(gpa, "ZTCL_SPEECH_MODEL") catch return error.SkipZigTest;
+    const dir = try std.Io.Dir.cwd().openDir(io, dir_path, .{});
+    const config = try dir.readFileAlloc(io, "config.json", gpa, .limited(1 << 20));
+    const tokenizer = try dir.readFileAlloc(io, "tokenizer.json", gpa, .limited(64 << 20));
+    const weights = try dir.readFileAlloc(io, "model.safetensors", gpa, .limited(16 << 30));
+    const wav = try dir.readFileAlloc(io, "sample.wav", gpa, .limited(256 << 20));
+    const m = try speech.Model.load(gpa, config, tokenizer, weights);
+    defer m.deinit();
+    const int8 = if (std.testing.environ.getAlloc(gpa, "ZTCL_SPEECH_INT8")) |_| true else |_| false;
+    if (int8) try m.quantize();
+    const mono = try speech.monoOfWav(gpa, wav);
+    const threads: u32 = if (std.testing.environ.getAlloc(gpa, "ZTCL_SPEECH_THREADS")) |t| try std.fmt.parseInt(u32, t, 10) else |_| 8;
+    var best: speech.Times = .{ .features = std.math.maxInt(u64), .encoder = std.math.maxInt(u64), .decoder = std.math.maxInt(u64) };
+    for (0..4) |run| {
+        var t: speech.Times = .{};
+        const segs = try m.transcribe(gpa, mono, .{ .language = "en", .threads = threads, .times = &t });
+        speech.freeSegments(gpa, segs);
+        if (run == 0) continue;
+        best.features = @min(best.features, t.features);
+        best.encoder = @min(best.encoder, t.encoder);
+        best.decoder = @min(best.decoder, t.decoder);
+    }
+    const secs = @as(f64, @floatFromInt(mono.len)) / speech.rate;
+    const ms = struct {
+        fn of(ns: u64) f64 {
+            return @as(f64, @floatFromInt(ns)) / 1e6;
+        }
+    }.of;
+    const total = ms(best.features + best.encoder + best.decoder) / 1000;
+    std.debug.print("stages ({s}, {d} threads): audio {d:.2} s, features {d:.0} ms, encoder {d:.0} ms, decoder {d:.0} ms, RTF {d:.3} (RTFx {d:.1})\n", .{ if (int8) "int8" else "file", threads, secs, ms(best.features), ms(best.encoder), ms(best.decoder), total / secs, secs / total });
+}
+
 test "speech: a stream of 20 ms blocks gives the text of the sample" {
     const gpa = std.heap.smp_allocator;
     const io = std.testing.io;
