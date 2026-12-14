@@ -153,6 +153,8 @@ fn newInterp() !*Interp {
     try it.allow(interp_mod.Capability.parse(caps).?);
     if (it.chans.table.get("stdin") == null) try @import("../chan.zig").useStdio(it);
     @import("../fsroot.zig").setHost(it) catch {};
+    // One current folder for the process and each interp, as in Tcl.
+    it.fs.process = true;
     try it.register("exit", cmdExit);
     try @import("../hostplatform.zig").set(it, userOf(it.host_env));
     if (exe_name.*) |e| it.exe_name = std.mem.span(e);

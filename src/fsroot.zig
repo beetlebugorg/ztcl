@@ -98,6 +98,10 @@ pub const State = struct {
     /// Host mode: real paths of the host, with no root and no jail, as in
     /// tclsh. `cwd` is then an absolute path of the host.
     host: bool = false,
+    /// libztcl only: in host mode `cd` also moves the folder of the
+    /// process, as in Tcl, so the path slots of C (Tcl_FSGetCwd, a
+    /// relative path of Tcl_FSStat) see it (ztcl#1635).
+    process: bool = false,
     /// The read-only folders, longest name first, or none. With a list
     /// there is no root: `fd` is -1 and `host` is false.
     ro: []const Mount = &.{},
@@ -200,6 +204,32 @@ pub fn setHost(it: *Interp) !void {
 }
 
 /// The current folder of the process, in the form of `normal` in host mode.
+/// Moves the folder of the process to the host path `path`, for `cd` of
+/// an interp with `process` (libztcl). Tcl does the same in `cd`
+/// (TclpObjChdir of tclUnixFCmd.c and tclWinFCmd.c).
+pub fn chdirProcess(it: *Interp, path: []const u8) Error!void {
+    if (comptime on_wasi or !supported) return;
+    const a = it.alloc();
+    if (comptime on_win) {
+        const w = std.unicode.utf8ToUtf16LeAllocZ(a, path) catch return it.fail("couldn't change working directory to \"{s}\": invalid argument", .{path});
+        if (SetCurrentDirectoryW(w.ptr) == 0) return it.fail("couldn't change working directory to \"{s}\": permission denied", .{path});
+        return;
+    }
+    const z = try a.dupeSentinel(u8, path, 0);
+    const rc: isize = if (comptime on_mac or builtin.link_libc) std.c.chdir(z) else @bitCast(linux.chdir(z));
+    if (rc != 0) return it.fail("couldn't change working directory to \"{s}\": permission denied", .{path});
+}
+
+/// With `process`, the current folder is the folder of the process: a
+/// `cd` of another interp or Tcl_FSChdir of C moves it, as in Tcl.
+pub fn syncCwd(it: *Interp) void {
+    if (!it.fs.process) return;
+    const now = processCwd(it.alloc()) catch return;
+    if (!std.mem.eql(u8, now, it.fs.cwd)) it.fs.cwd = now;
+}
+
+extern "kernel32" fn SetCurrentDirectoryW(path: [*:0]const u16) callconv(.winapi) c_int;
+
 fn processCwd(a: std.mem.Allocator) ![]const u8 {
     if (comptime on_win) {
         const wide = try win.currentFolder(a);
@@ -700,6 +730,7 @@ pub fn normalClamp(it: *Interp, path0: []const u8, clamp: bool) Error!?[]const u
     const a = it.alloc();
     // In host mode the normal form is the absolute path of the host.
     if (it.fs.host) {
+        syncCwd(it);
         const path = path0;
         // An empty path names no file, as in Tcl: it is not the current folder.
         if (path.len == 0) return "";

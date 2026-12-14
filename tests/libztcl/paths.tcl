@@ -15,3 +15,10 @@ foreach j $joins {
     puts [list join $j [fjoin $j]]
 }
 puts [list cwd [expr {[fcwd] eq [pwd]}]]
+# `cd` moves the folder of the process, so Tcl_FSGetCwd of C sees it
+# (ztcl#1635).
+set here [pwd]
+cd ..
+puts [list cwd-after-cd [expr {[fcwd] eq [pwd] && [pwd] ne $here}]]
+cd $here
+puts [list cwd-back [expr {[fcwd] eq $here}]]

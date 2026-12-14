@@ -1278,6 +1278,7 @@ fn onMount(it: *Interp, s: []const u8, args: []const Value) Error!?Value {
 fn cmdPwd(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
     if (argv.len != 1) return it.wrongArgs("pwd");
     if (it.vfs.cwd) |c| return .{ .str = c };
+    fsroot.syncCwd(it);
     return .{ .str = try fsroot.shown(it, it.fs.cwd) };
 }
 
@@ -1298,6 +1299,7 @@ fn cmdCd(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
         .err => |e| return fsroot.posixError(it, e, try std.fmt.allocPrint(it.alloc(), "couldn't change working directory to \"{s}\": ", .{p})),
     };
     if (!fsroot.isDir(st.mode)) return fsroot.posixError(it, .NOTDIR, try std.fmt.allocPrint(it.alloc(), "couldn't change working directory to \"{s}\": ", .{p}));
+    if (it.fs.host and it.fs.process) try fsroot.chdirProcess(it, rel);
     it.fs.cwd = rel;
     it.vfs.cwd = null;
     return Value.empty;
