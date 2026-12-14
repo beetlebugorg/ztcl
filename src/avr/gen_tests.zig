@@ -267,6 +267,11 @@ test "an encoder counts the clicks of the knob and the presses of its button" {
     const r = try gen.simulate(std.testing.allocator, &board.cr10v3, img.words, .{ .drive = &drive, .max_cycles = 100_000_000 });
     defer std.testing.allocator.free(r.out);
     try std.testing.expectEqualStrings("1 0\n-1 1 0\n0\n", r.out);
+    // With 2 changes a click, the same turns count twice.
+    const img2 = try gen.compile(arena.allocator(), &board.cr10v3, "ztcl::board::encoder knob -a 33 -b 31 -steps-per-detent 2\nafter 50\nputs [knob count]", &d);
+    const r2 = try gen.simulate(std.testing.allocator, &board.cr10v3, img2.words, .{ .drive = drive[0..4], .max_cycles = 100_000_000 });
+    defer std.testing.allocator.free(r2.out);
+    try std.testing.expectEqualStrings("2\n", r2.out);
 }
 
 test "the errors of a stepper and an encoder" {
@@ -282,6 +287,7 @@ test "the errors of a stepper and an encoder" {
         .{ "proc p {} {ztcl::board::stepper y -axis y}\np", "goes at the top level" },
         .{ "set s 5\nztcl::board::stepper y -axis y -speed $s", "must be known before the run" },
         .{ "ztcl::board::encoder k -a 33", "needs -a PIN and -b PIN" },
+        .{ "ztcl::board::encoder k -a 33 -b 31 -steps-per-detent 3", "2 or 4" },
     };
     for (cases) |c| {
         var d: front.Diag = .{};

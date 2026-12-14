@@ -205,7 +205,7 @@ namespace eval ::ztcl::avr::fake {
     # Turns the knob of an encoder by CLICKS, or presses its button.
     proc turn {name clicks} {
         variable encoders
-        dict set encoders $name count [expr {[dict get $encoders $name count] + 4 * $clicks}]
+        dict set encoders $name count [expr {[dict get $encoders $name count] + [dict get $encoders $name per] * $clicks}]
     }
 
     proc press {name} {
@@ -519,12 +519,17 @@ proc ::ztcl::avr::fake::stepperCmd {name sub argv} {
 # ztcl::board::encoder NAME -a PIN -b PIN ?-button PIN?: a knob, which
 # ztcl::avr::fake turn and ztcl::avr::fake press move.
 proc ::ztcl::board::encoder {name args} {
-    if {[llength $args] % 2} {error "usage: ztcl::board::encoder NAME -a PIN -b PIN ?-button PIN?"}
+    if {[llength $args] % 2} {error "usage: ztcl::board::encoder NAME -a PIN -b PIN ?-button PIN? ?-steps-per-detent 2|4?"}
+    set per 4
     foreach {k v} $args {
-        if {$k ni {-a -b -button}} {error "bad option \"$k\": must be -a, -b, -button"}
+        if {$k ni {-a -b -button -steps-per-detent}} {error "bad option \"$k\": must be -a, -b, -button, -steps-per-detent"}
+        if {$k eq "-steps-per-detent"} {
+            if {$v ni {2 4}} {error "-steps-per-detent of $name: 2 or 4"}
+            set per $v
+        }
     }
     if {![dict exists $args -a] || ![dict exists $args -b]} {error "encoder $name needs -a PIN and -b PIN"}
-    dict set ::ztcl::avr::fake::encoders $name [dict create count 0 pressed 0]
+    dict set ::ztcl::avr::fake::encoders $name [dict create count 0 pressed 0 per $per]
     proc ::$name {sub args} [string map [list NAME $name] {
         ::ztcl::avr::fake::encoderCmd NAME $sub $args
     }]
@@ -540,7 +545,7 @@ proc ::ztcl::avr::fake::encoderCmd {name sub argv} {
     }
     if {[llength $argv]} {error "usage: $name $sub"}
     switch -- $sub {
-        count {return [expr {[dict get $encoders $name count] >> 2}]}
+        count {return [expr {[dict get $encoders $name count] / [dict get $encoders $name per]}]}
         pressed {
             set p [dict get $encoders $name pressed]
             dict set encoders $name pressed 0

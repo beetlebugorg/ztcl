@@ -86,7 +86,7 @@ pub const profile: front.Profile = .{
     .channels = &.{"lcd"},
     .objects = &.{
         .{ .cmd = "ztcl::board::stepper", .methods = "<stepper>", .options = &.{ "-axis", "-step", "-dir", "-enable", "-invert-dir", "-speed", "-accel", "-idle-off" }, .usage = "ztcl::board::stepper NAME ?-axis NAME? ?-step PIN -dir PIN -enable PIN? ?-invert-dir 0|1? ?-speed STEPS/S? ?-accel STEPS/S2? ?-idle-off MS?" },
-        .{ .cmd = "ztcl::board::encoder", .methods = "<encoder>", .options = &.{ "-a", "-b", "-button" }, .usage = "ztcl::board::encoder NAME -a PIN -b PIN ?-button PIN?" },
+        .{ .cmd = "ztcl::board::encoder", .methods = "<encoder>", .options = &.{ "-a", "-b", "-button", "-steps-per-detent" }, .usage = "ztcl::board::encoder NAME -a PIN -b PIN ?-button PIN? ?-steps-per-detent 2|4?" },
     },
     .hints = &.{
         .{ .cmd = "gets", .text = "read the serial port one byte at a time with ztcl::board::uart read" },
@@ -929,10 +929,13 @@ pub const Gen = struct {
         const pa = (try g.optInt(o, "-a", 0, 255)) orelse return g.fail("encoder {s} needs -a PIN and -b PIN", .{o.name});
         const pb = (try g.optInt(o, "-b", 0, 255)) orelse return g.fail("encoder {s} needs -a PIN and -b PIN", .{o.name});
         const btn = try g.optInt(o, "-button", 0, 255);
+        const per = (try g.optInt(o, "-steps-per-detent", 2, 4)) orelse 4;
+        if (per == 3) return g.fail("-steps-per-detent of {s}: 2 or 4", .{o.name});
         return .{
             .a = try g.objPin(o, "-a", pa),
             .b = try g.objPin(o, "-b", pb),
             .button = if (btn) |n| try g.objPin(o, "-button", n) else null,
+            .shift = if (per == 2) 1 else 2,
             .base = 0,
         };
     }
@@ -951,7 +954,11 @@ pub const Gen = struct {
         if (methodOf(c)) |m| {
             const base = g.obj_base[@intCast(args[0].k.int)];
             if (args.len > 1) try g.expr(args[1]);
-            return motion_mod.method(&g.rt, m, base) catch |err| g.encErr(err);
+            var shift: u2 = 2;
+            for (g.motion.encoders) |x| if (x.base == base) {
+                shift = x.shift;
+            };
+            return motion_mod.method(&g.rt, m, base, shift) catch |err| g.encErr(err);
         }
         switch (c) {
             .lcd_pixel, .lcd_line => {
