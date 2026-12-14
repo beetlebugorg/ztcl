@@ -44,36 +44,34 @@ const Expr = front.Expr;
 const Stmt = front.Stmt;
 
 /// The commands of the board, in the order of `Cmd`.
-pub const Cmd = enum { pin_mode, pin_write, pin_read, pin_toggle, adc, millis, delay, after, uart_read, uart_write, eeprom_read, eeprom_write, lcd_clear, lcd_goto };
+pub const Cmd = enum { pin_mode, pin_write, pin_read, pin_toggle, adc, millis, after, uart_read, uart_write, eeprom_read, eeprom_write, lcd_clear, lcd_goto };
 
 pub const profile: front.Profile = .{
     .name = "avr",
-    .array_cmd = "avr::array",
-    .claim_cmd = "avr::claim",
+    .array_cmd = "ztcl::board::array",
+    .claim_cmd = "ztcl::board::claim",
     // Soft f64 is task 04 of docs/dev/avr-aot-tasks.
     .doubles = false,
     .funcs = &.{ .int, .abs, .min, .max },
     .builtins = &.{
-        .{ .cmd = "avr::pin", .sub = "mode", .args = &.{ .{ .value = .int }, .{ .word = &.{ "in", "out", "pullup" } } }, .usage = "avr::pin mode PIN in|out|pullup" },
-        .{ .cmd = "avr::pin", .sub = "write", .args = &.{ .{ .value = .int }, .{ .value = .int } }, .usage = "avr::pin write PIN 0|1" },
-        .{ .cmd = "avr::pin", .sub = "read", .args = &.{.{ .value = .int }}, .result = .int, .usage = "avr::pin read PIN" },
-        .{ .cmd = "avr::pin", .sub = "toggle", .args = &.{.{ .value = .int }}, .usage = "avr::pin toggle PIN" },
-        .{ .cmd = "avr::adc", .args = &.{.{ .value = .int }}, .result = .int, .usage = "avr::adc CHANNEL" },
-        .{ .cmd = "avr::millis", .result = .int, .usage = "avr::millis" },
-        .{ .cmd = "avr::delay", .args = &.{.{ .value = .int }}, .usage = "avr::delay MS" },
+        .{ .cmd = "ztcl::board::pin", .sub = "mode", .args = &.{ .{ .value = .int }, .{ .word = &.{ "in", "out", "pullup" } } }, .usage = "ztcl::board::pin mode PIN in|out|pullup" },
+        .{ .cmd = "ztcl::board::pin", .sub = "write", .args = &.{ .{ .value = .int }, .{ .value = .int } }, .usage = "ztcl::board::pin write PIN 0|1" },
+        .{ .cmd = "ztcl::board::pin", .sub = "read", .args = &.{.{ .value = .int }}, .result = .int, .usage = "ztcl::board::pin read PIN" },
+        .{ .cmd = "ztcl::board::pin", .sub = "toggle", .args = &.{.{ .value = .int }}, .usage = "ztcl::board::pin toggle PIN" },
+        .{ .cmd = "ztcl::board::adc", .args = &.{.{ .value = .int }}, .result = .int, .usage = "ztcl::board::adc CHANNEL" },
+        .{ .cmd = "clock", .sub = "milliseconds", .result = .int, .usage = "clock milliseconds" },
         .{ .cmd = "after", .args = &.{.{ .value = .int }}, .usage = "after MS" },
-        .{ .cmd = "avr::uart", .sub = "read", .result = .int, .usage = "avr::uart read" },
-        .{ .cmd = "avr::uart", .sub = "write", .args = &.{.{ .value = .int }}, .usage = "avr::uart write BYTE" },
-        .{ .cmd = "avr::eeprom", .sub = "read", .args = &.{.{ .value = .int }}, .result = .int, .usage = "avr::eeprom read ADDR" },
-        .{ .cmd = "avr::eeprom", .sub = "write", .args = &.{ .{ .value = .int }, .{ .value = .int } }, .usage = "avr::eeprom write ADDR VALUE" },
-        .{ .cmd = "avr::lcd", .sub = "clear", .usage = "avr::lcd clear" },
-        .{ .cmd = "avr::lcd", .sub = "goto", .args = &.{ .{ .value = .int }, .{ .value = .int } }, .usage = "avr::lcd goto ROW COL" },
+        .{ .cmd = "ztcl::board::uart", .sub = "read", .result = .int, .usage = "ztcl::board::uart read" },
+        .{ .cmd = "ztcl::board::uart", .sub = "write", .args = &.{.{ .value = .int }}, .usage = "ztcl::board::uart write BYTE" },
+        .{ .cmd = "ztcl::board::eeprom", .sub = "read", .args = &.{.{ .value = .int }}, .result = .int, .usage = "ztcl::board::eeprom read ADDR" },
+        .{ .cmd = "ztcl::board::eeprom", .sub = "write", .args = &.{ .{ .value = .int }, .{ .value = .int } }, .usage = "ztcl::board::eeprom write ADDR VALUE" },
+        .{ .cmd = "ztcl::board::lcd", .sub = "clear", .usage = "ztcl::board::lcd clear" },
+        .{ .cmd = "ztcl::board::lcd", .sub = "goto", .args = &.{ .{ .value = .int }, .{ .value = .int } }, .usage = "ztcl::board::lcd goto ROW COL" },
     },
     .channels = &.{"lcd"},
     .hints = &.{
-        .{ .cmd = "gets", .text = "read the serial port one byte at a time with avr::uart read" },
-        .{ .cmd = "clock", .text = "use avr::millis for the time since the start" },
-        .{ .cmd = "vwait", .text = "there is no event loop. Use a while loop with avr::millis" },
+        .{ .cmd = "gets", .text = "read the serial port one byte at a time with ztcl::board::uart read" },
+        .{ .cmd = "vwait", .text = "there is no event loop. Use a while loop with clock milliseconds" },
     },
 };
 
@@ -487,7 +485,7 @@ pub const Gen = struct {
         }
         if (line == 0) return;
         g.line = line;
-        const lcd = g.board.lcd orelse return g.fail("{s} has no display: avr::lcd and puts lcd need a board with one, such as cr10v3", .{g.board.name});
+        const lcd = g.board.lcd orelse return g.fail("{s} has no display: ztcl::board::lcd and puts lcd need a board with one, such as cr10v3", .{g.board.name});
         const cs = g.board.pins[lcd.cs];
         const sid = g.board.pins[lcd.sid];
         const sclk = g.board.pins[lcd.sclk];
@@ -829,7 +827,7 @@ pub const Gen = struct {
             .pin_toggle => .pin_toggle,
             .adc => .adc,
             .millis => .millis,
-            .delay, .after => .delay,
+            .after => .delay,
             .uart_read => .uart_read,
             .uart_write => blk: {
                 try g.e(.mov, .{ .a = 24, .b = 22 });
@@ -845,7 +843,7 @@ pub const Gen = struct {
 
 /// Compiles a checked program for `board`.
 pub fn build(gpa: std.mem.Allocator, board: *const Board, prog: front.Program, diag: *front.Diag) Error!Image {
-    // `avr::claim GROUP` frees the reserved pins of GROUP. A pin with no
+    // `ztcl::board::claim GROUP` frees the reserved pins of GROUP. A pin with no
     // group, such as a heater, stays reserved.
     var b = board.*;
     var kept: std.ArrayList(board_mod.Reserved) = .empty;
