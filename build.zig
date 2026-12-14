@@ -1493,6 +1493,8 @@ const all_modules = [_]Mod{
     .{ .name = "search", .std = true },
     // The `udp` package of tcludp on `ztcl::socket udp` (ztcl#1298).
     .{ .name = "udp", .std = true },
+    // The compiler of the AVR subset of Tcl (docs/modules/avr.md).
+    .{ .name = "avr", .std = true },
     // SQLite (ztcl#1218): the amalgamation, compiled with no C library.
     // Off by default, and never in the WebAssembly builds.
     .{ .name = "sqlite", .std = false },

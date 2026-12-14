@@ -25,7 +25,7 @@ namespace eval dev::check {
         -globs {src/**/*.zig src/**/*.tcl tools/**/*.zig tests/** packaging/**
                 tools/*.tcl tools/bench/*.tcl tools/bench/size-* tools/docs/*.tcl tools/fetch/* tools/claude/* tools/dev/lander.tcl tools/dev/lander/* tools/dev/gate.tcl tools/dev/queue.tcl tools/dev/coord.tcl
                 tools/fuzz/*.tcl tools/gen/*.tcl tools/jit/*.tcl tools/suite/*.tcl tools/test/*.tcl
-                tools/tsan/*.tcl tools/wasm/*.tcl bench/sum.tcl} \
+                tools/tsan/*.tcl tools/wasm/*.tcl tools/avr/*.tcl bench/sum.tcl} \
         -skip {tests/site.tcl tools/*/markdown-* tools/test/tls-interop.tcl
                src/html/** tests/html5lib/** tools/test/html5lib.zig tools/gen/html-entities.tcl
                tools/fuzz/html-fuzz.zig tools/bench/html-bench.zig
