@@ -1,8 +1,9 @@
 # Copyright (c) 2026 Jeremy Collins
 # SPDX-License-Identifier: BSD-2-Clause
 #
-# The CR-10 V3 dial demo: the knob turns a dial on the LCD, and the LCD
-# shows the count of the knob and the X endstop switch.
+# The CR-10 V3 dial demo: the knob turns a dial on the LCD and turns the
+# Y stepper with the needle: 3200 microsteps for each turn of the motor. The LCD shows the count of the knob
+# and the X endstop switch.
 # Pins of the Creality v2.5.2 board: LCD CS 16, SID 17, SCLK 23;
 # encoder 33 and 31, button 35; X endstop 3.
 set cs 16
@@ -12,11 +13,25 @@ set ena 33
 set enb 31
 set btn 35
 set xsw 3
+# The Y stepper: 80 steps for each mm; the enable is active low.
+set ystep 60
+set ydir 61
+set yen 56
+avr::claim stepper
+set pos 0
+set last 0
+set on 0
+set burst 0
 set ring {46 24 46 25 46 26 46 27 46 28 46 29 45 29 45 30 45 31 45 32 44 32 44 33 44 34 43 34 43 35 43 36 42 36 42 37 41 38 40 39 40 40 39 40 38 41 37 42 36 42 36 43 35 43 34 43 34 44 33 44 32 44 32 45 31 45 30 45 29 45 29 46 28 46 27 46 26 46 25 46 24 46 23 46 22 46 21 46 20 46 19 46 19 45 18 45 17 45 16 45 16 44 15 44 14 44 14 43 13 43 12 43 12 42 11 42 10 41 9 40 8 40 8 39 7 38 6 37 6 36 5 36 5 35 5 34 4 34 4 33 4 32 3 32 3 31 3 30 3 29 2 29 2 28 2 27 2 26 2 25 2 24 2 23 2 22 2 21 2 20 2 19 3 19 3 18 3 17 3 16 4 16 4 15 4 14 5 14 5 13 5 12 6 12 6 11 7 10 8 9 8 8 9 8 10 7 11 6 12 6 12 5 13 5 14 5 14 4 15 4 16 4 16 3 17 3 18 3 19 3 19 2 20 2 21 2 22 2 23 2 24 2 25 2 26 2 27 2 28 2 29 2 29 3 30 3 31 3 32 3 32 4 33 4 34 4 34 5 35 5 36 5 36 6 37 6 38 7 39 8 40 8 40 9 41 10 42 11 42 12 43 12 43 13 43 14 44 14 44 15 44 16 45 16 45 17 45 18 45 19 46 19 46 20 46 21 46 22 46 23 42 24 43 24 44 24 45 24 40 33 41 34 42 34 33 40 34 40 34 41 35 42 24 42 24 43 24 44 24 45 15 40 14 41 14 42 8 33 8 34 7 34 6 35 6 24 5 24 4 24 3 24 8 15 7 14 6 14 15 8 14 8 14 7 13 6 24 6 24 5 24 4 24 3 33 8 34 7 34 6 40 15 40 14 41 14 42 13}
 set nx {0 4 8 11 14 15 16 15 14 11 8 4 0 -4 -8 -11 -14 -15 -16 -15 -14 -11 -8 -4}
 set ny {-16 -15 -14 -11 -8 -4 0 4 8 11 14 15 16 15 14 11 8 4 0 -4 -8 -11 -14 -15}
 
 avr::pin mode $cs out
+avr::pin mode $ystep out
+avr::pin mode $ydir out
+avr::pin mode $yen out
+avr::pin write $yen 1
+avr::pin write $ystep 0
 avr::pin mode $sid out
 avr::pin mode $sck out
 avr::pin mode $ena pullup
@@ -40,6 +55,7 @@ proc send {rs b} {
     if {$rs} { bits 250 } else { bits 248 }
     bits [expr {$b & 240}]
     bits [expr {($b << 4) & 240}]
+    poll
     avr::pin write $cs 0
 }
 proc cmd {b} { send 0 $b }
@@ -160,11 +176,14 @@ set moves [list 0 -1 1 0 1 0 0 -1 -1 0 0 1 0 1 -1 0]
 proc poll {} {
     global ena enb ab sub count moves
     set now [expr {([avr::pin read $ena] << 1) | [avr::pin read $enb]}]
-    if {$now == $ab} { return }
+    if {$now == $ab} { ymove; return }
     incr sub [lindex $moves [expr {$ab * 4 + $now}]]
     set ab $now
     if {$sub >= 4} { incr count; set sub 0 }
     if {$sub <= -4} { incr count -1; set sub 0 }
+    if {$count > 100} { set count 100 }
+    if {$count < -100} { set count -100 }
+    ymove
 }
 
 proc draw {} {
@@ -203,6 +222,42 @@ sayknob
 at 2
 sayxs
 puts "dial ready"
+
+# The stepper moves one step for each pass of the loop, at most 6 each
+# millisecond, toward 3200 * count / 24 steps. The driver turns off
+# 2 seconds after the last step.
+proc ymove {} {
+    global count pos last on ystep ydir yen burst
+    set target [expr {$count * 3200 / 24}]
+    set now [avr::millis]
+    if {$pos == $target} {
+        if {$on && $now - $last > 2000} {
+            avr::pin write $yen 1
+            set on 0
+        }
+        return
+    }
+    if {$now == $last} {
+        if {$burst >= 6} { return }
+    } else {
+        set burst 0
+    }
+    incr burst
+    if {!$on} {
+        avr::pin write $yen 0
+        set on 1
+    }
+    if {$pos < $target} {
+        avr::pin write $ydir 0
+        incr pos
+    } else {
+        avr::pin write $ydir 1
+        incr pos -1
+    }
+    avr::pin write $ystep 1
+    avr::pin write $ystep 0
+    set last $now
+}
 
 set shown -99999
 set sw -1
