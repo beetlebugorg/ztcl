@@ -97,8 +97,7 @@ test "speech: the partial text of the CTC head follows the sample" {
     const wav = try dir.readFileAlloc(io, "sample.wav", gpa, .limited(256 << 20));
     const m = try speech.Model.load(gpa, config, tokenizer, weights);
     defer m.deinit();
-    const al = dir.readFileAlloc(io, "alignment_tokenizer/tokenizer.json", gpa, .limited(64 << 20)) catch return error.SkipZigTest;
-    try m.setAligner(al);
+    if (dir.readFileAlloc(io, "alignment_tokenizer/tokenizer.json", gpa, .limited(64 << 20))) |al| try m.setAligner(al) else |_| {}
     if (!m.canPartial()) return error.SkipZigTest;
     const mono = try speech.monoOfWav(gpa, wav);
     for ([_]usize{ 5, 12, 29 }) |secs| {
@@ -113,11 +112,18 @@ test "speech: the partial text of the CTC head follows the sample" {
         defer speech.freeSegments(gpa, segs);
         std.debug.print("{d} s: partial pass {d:.0} ms, full pass {d:.0} ms\n  partial: {s}\n  full: {s}\n", .{ secs, ms, @as(f64, @floatFromInt(t.features + t.encoder + t.decoder)) / 1e6, text.items, segs[0].text });
         // The text is rough. The first word of the sample is in it.
-        try std.testing.expect(std.mem.indexOf(u8, text.items, "their") != null);
+        var found = false;
+        for (0..text.items.len -| 4) |i| found = found or std.ascii.eqlIgnoreCase(text.items[i..][0..5], "their");
+        try std.testing.expect(found);
+        // The bits do not depend on the count of threads.
+        var one: std.ArrayList(u8) = .empty;
+        defer one.deinit(gpa);
+        try m.partialText(gpa, x, .{ .threads = 1 }, &one);
+        try std.testing.expectEqualStrings(text.items, one.items);
     }
 }
 
-test "speech: the final text of a stream does not depend on the CTC head" {
+test "speech: the final text of a stream does not depend on the fast passes" {
     const gpa = std.heap.smp_allocator;
     const io = std.testing.io;
     const dir_path = std.testing.environ.getAlloc(gpa, "ZTCL_SPEECH_MODEL") catch return error.SkipZigTest;
@@ -128,8 +134,7 @@ test "speech: the final text of a stream does not depend on the CTC head" {
     const wav = try dir.readFileAlloc(io, "sample.wav", gpa, .limited(256 << 20));
     const m = try speech.Model.load(gpa, config, tokenizer, weights);
     defer m.deinit();
-    const al = dir.readFileAlloc(io, "alignment_tokenizer/tokenizer.json", gpa, .limited(64 << 20)) catch return error.SkipZigTest;
-    try m.setAligner(al);
+    if (dir.readFileAlloc(io, "alignment_tokenizer/tokenizer.json", gpa, .limited(64 << 20))) |al| try m.setAligner(al) else |_| {}
     if (!m.canPartial()) return error.SkipZigTest;
     const mono = try speech.monoOfWav(gpa, wav);
     const x = try gpa.alloc(f32, mono.len + speech.rate);
@@ -138,7 +143,7 @@ test "speech: the final text of a stream does not depend on the CTC head" {
     var texts: [2]std.ArrayList(u8) = .{ .empty, .empty };
     var partials: [2]usize = .{ 0, 0 };
     for (0..2) |mode| {
-        const s = try stream.Stream.open(gpa, m, .{ .ctc = mode == 0, .opts = .{ .language = "en", .threads = 8 } });
+        const s = try stream.Stream.open(gpa, m, .{ .fast = mode == 0, .opts = .{ .language = "en", .threads = 8 } });
         defer s.close();
         var list: std.ArrayList(stream.Result) = .empty;
         var i: usize = 0;
@@ -153,7 +158,7 @@ test "speech: the final text of a stream does not depend on the CTC head" {
             } else partials[mode] += 1;
         }
     }
-    std.debug.print("final with CTC: {s}\nfinal without: {s}\npartials {d} and {d}\n", .{ texts[0].items, texts[1].items, partials[0], partials[1] });
+    std.debug.print("final with fast passes: {s}\nfinal without: {s}\npartials {d} and {d}\n", .{ texts[0].items, texts[1].items, partials[0], partials[1] });
     try std.testing.expect(texts[0].items.len > 0);
     try std.testing.expectEqualStrings(texts[1].items, texts[0].items);
 }

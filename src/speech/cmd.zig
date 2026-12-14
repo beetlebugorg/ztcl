@@ -515,7 +515,7 @@ const StreamH = struct {
     mode: []u8,
 };
 
-const stream_usage = "MODEL stream ?-rate HZ? ?-language LANG? ?-mode verbatim|clean? ?-threads N? ?-step MS? ?-silence MS? ?-ctc BOOLEAN? ?-partial SCRIPT? ?-final SCRIPT?";
+const stream_usage = "MODEL stream ?-rate HZ? ?-language LANG? ?-mode verbatim|clean? ?-threads N? ?-step MS? ?-silence MS? ?-fast BOOLEAN? ?-partial SCRIPT? ?-final SCRIPT?";
 
 fn openStream(it: *Interp, h: *Handle, args: []const Value) Error!Value {
     const gpa = it.heap.backing;
@@ -551,13 +551,13 @@ fn openStream(it: *Interp, h: *Handle, args: []const Value) Error!Value {
             const n = try it.int(v);
             if (n < 100 or n > 10_000) return fail(it, "ztcl::speech: -silence must be from 100 to 10000", .{});
             cfg.silence_ms = @intCast(n);
-        } else if (eql(opt, "-ctc")) {
-            cfg.ctc = try @import("../expr.zig").truthy(it, v);
+        } else if (eql(opt, "-fast")) {
+            cfg.fast = try @import("../expr.zig").truthy(it, v);
         } else if (eql(opt, "-partial")) {
             partial = try it.str(v);
         } else if (eql(opt, "-final")) {
             final = try it.str(v);
-        } else return fail(it, "bad option \"{s}\": must be -ctc, -final, -language, -mode, -partial, -rate, -silence, -step, or -threads", .{opt});
+        } else return fail(it, "bad option \"{s}\": must be -fast, -final, -language, -mode, -partial, -rate, -silence, -step, or -threads", .{opt});
     }
     if (language) |l| {
         var known = false;

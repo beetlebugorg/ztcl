@@ -94,6 +94,11 @@ pub const Options = struct {
     /// nothing for a word of punctuation only. The core has no Unicode
     /// tables, so the caller gives this (`fold.zig`).
     fold: ?*const fn (gpa: std.mem.Allocator, word: []const u8, out: *std.ArrayList(u8)) anyerror!void = null,
+    /// Whisper: a pass encodes only the frames of the audio and 2 s of
+    /// silence (`whisper.framesFor`), in place of 30 s. It is up to 10
+    /// times faster for a short clip, but the text can change, so it is
+    /// for partial texts only. A Cohere model ignores it.
+    audio_ctx: bool = false,
     /// Adds the time of each stage here, when set.
     times: ?*Times = null,
 };
@@ -367,21 +372,31 @@ pub const Model = struct {
     }
 
     /// True when `partialText` works: a Cohere model with a CTC head
-    /// and an alignment tokenizer.
+    /// and an alignment tokenizer, or a Whisper model.
     pub fn canPartial(m: *const Model) bool {
         return switch (m.net) {
             .cohere_asr_v2 => |*c| c.net.ctc != null and m.aligner != null,
-            .whisper => false,
+            .whisper => true,
         };
     }
 
-    /// A rough text of at most one chunk of samples, from the CTC head
-    /// at block 8 of the encoder: no later block and no decoder. The
-    /// text has no case and no punctuation. It is for partial results;
-    /// `transcribe` gives the text of record.
+    /// A text of at most one chunk of samples for a partial result, which
+    /// is faster than `transcribe` and rougher. Cohere: from the CTC head
+    /// at block 8 of the encoder, with no later block and no decoder; the
+    /// text has no case and no punctuation. Whisper: a pass over the
+    /// frames of the audio only (`Options.audio_ctx`). `transcribe` gives
+    /// the text of record.
     pub fn partialText(m: *const Model, gpa: std.mem.Allocator, x: []const f32, o: Options, out: *std.ArrayList(u8)) !void {
         if (!m.canPartial()) return error.UnknownFamily;
         if (x.len > m.chunkSize()) return error.TooLong;
+        if (m.family == .whisper) {
+            var q = o;
+            q.audio_ctx = true;
+            const segs = try m.transcribe(gpa, x, q);
+            defer freeSegments(gpa, segs);
+            for (segs) |sg| try out.appendSlice(gpa, sg.text);
+            return;
+        }
         const c = &m.net.cohere_asr_v2;
         const net = &c.net;
         if (x.len < 2 * c.mel.cfg.hop) return;
@@ -432,8 +447,9 @@ pub const Model = struct {
         const ctx: k.Ctx = .{ .threads = o.threads };
         if (x.len < 1600) return;
         var clock = thread.nowNs();
-        try charge(o, net.encoderWork());
-        const f = try whisper.features(net, gpa, x);
+        const fr = if (o.audio_ctx) whisper.framesFor(x.len) else whisper.frames;
+        try charge(o, net.encoderWork(fr));
+        const f = try whisper.features(net, gpa, x, fr);
         defer gpa.free(f);
         if (o.times) |t| t.features += lap(&clock);
         const mem = try whisper.encode(net, gpa, ctx, f);
@@ -451,7 +467,7 @@ pub const Model = struct {
         const secs = x.len / rate + 1;
         var dec = try whisper.Decoder.init(net, gpa, ctx, mem, 4 + 12 * secs + 16);
         defer dec.deinit();
-        try charge(o, net.stepWork(0));
+        try charge(o, net.stepWork(fr, 0));
         var lang: u32 = undefined;
         if (o.language) |l| {
             var buf: [32]u8 = undefined;
@@ -463,14 +479,14 @@ pub const Model = struct {
             lang = dec.best(first_lang, transcribe_id - 1, null);
         }
         for ([_]u32{ lang, transcribe_id, no_ts }, 0..) |t, i| {
-            try charge(o, net.stepWork(dec.pos));
+            try charge(o, net.stepWork(fr, dec.pos));
             dec.step(t, i == 2);
         }
         while (dec.pos < dec.max) {
             const t = dec.best(0, eos, eos);
             if (t == eos) break;
             try got.append(gpa, t);
-            try charge(o, net.stepWork(dec.pos));
+            try charge(o, net.stepWork(fr, dec.pos));
             dec.step(t, true);
         }
     }

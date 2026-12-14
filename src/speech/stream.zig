@@ -23,14 +23,15 @@
 //!    it has no more input to read, and only when the time of the last
 //!    pass, scaled to the new length, is under 2 steps. So a slow model
 //!    makes fewer passes, and the pass of the endpoint does not wait.
-//! 3b. With `Config.ctc` and a model that has a CTC head
-//!    (`Model.canPartial`), a pass of step 3 is a partial pass: the
-//!    first blocks of the encoder and the CTC head, with no decoder. Its
+//! 3b. With `Config.fast`, a pass of step 3 is a fast partial pass
+//!    (`Model.partialText`): for Cohere Transcribe 2, the first blocks of
+//!    the encoder and the CTC head, with no decoder; for Whisper, a pass
+//!    over the frames of the audio only. Its
 //!    text goes out as a partial result and nothing else: there is no
 //!    local agreement, so every final text is the full pass of the
 //!    endpoint (step 5). The early pass of step 6 then runs at the first
 //!    pause, since no full pass has a time yet.
-//! 4. Local agreement (with no CTC head): the words that two passes in a row give at the
+//! 4. Local agreement (with no fast passes): the words that two passes in a row give at the
 //!    same start of the text are stable. The stable words go out as a
 //!    final result. The words after them go out as a partial result.
 //! 5. An endpoint comes after `silence_ms` of frames with no voice, or
@@ -79,10 +80,11 @@ pub const Config = struct {
     max_ms: u32 = 25_000,
     /// The rate of the samples of `feed`.
     rate: u32 = rate,
-    /// Partial texts from the CTC head of the model (`Model.partialText`),
-    /// when the model has one. A final text is always a full pass. Off by
-    /// default: the text of the head is rough.
-    ctc: bool = false,
+    /// Partial texts from a faster, rougher pass (`Model.partialText`).
+    /// A final text is always a full pass. Off by default: the text of
+    /// the CTC head is rough, and the text of Whisper over the frames of
+    /// the audio can differ from the full pass.
+    fast: bool = false,
     /// The language, the mode, and the threads of each pass. The stream
     /// sets `charge`.
     opts: speech.Options = .{},
@@ -145,11 +147,11 @@ pub const Stream = struct {
     /// The samples and the time of the last pass.
     last_n: usize = 0,
     last_ns: u64 = 0,
-    /// True when the partial passes use the CTC head, and the samples
-    /// and the time of the last of them.
-    ctc: bool = false,
-    ctc_n: usize = 0,
-    ctc_ns: u64 = 0,
+    /// True when the partial passes are fast passes, and the samples and
+    /// the time of the last of them.
+    fast: bool = false,
+    fast_n: usize = 0,
+    fast_ns: u64 = 0,
     /// The words of the early pass of the endpoint, over utt[0..early_n].
     /// `early_n` is 0 when there is no early pass.
     early: std.ArrayList([]u8) = .empty,
@@ -162,7 +164,7 @@ pub const Stream = struct {
         s.cfg.opts.charge = charge;
         s.cfg.opts.charge_ctx = s;
         s.cfg.opts.words = false;
-        s.ctc = cfg.ctc and model.canPartial();
+        s.fast = cfg.fast and model.canPartial();
         if (comptime builtin.single_threaded) return s;
         s.worker = std.Thread.spawn(.{}, loop, .{s}) catch {
             gpa.destroy(s);
@@ -401,8 +403,8 @@ pub const Stream = struct {
     /// the time of the last pass. A slow model or a busy machine then
     /// makes no partial pass, and the pass of the endpoint starts sooner.
     fn cheap(s: *const Stream, n: usize) bool {
-        const last_n = if (s.ctc) s.ctc_n else s.last_n;
-        const last_ns = if (s.ctc) s.ctc_ns else s.last_ns;
+        const last_n = if (s.fast) s.fast_n else s.last_n;
+        const last_ns = if (s.fast) s.fast_ns else s.last_ns;
         if (last_n == 0) return true;
         const est = @as(f64, @floatFromInt(last_ns)) * @as(f64, @floatFromInt(n)) / @as(f64, @floatFromInt(last_n));
         return est < 2e6 * @as(f64, @floatFromInt(s.cfg.step_ms));
@@ -413,7 +415,7 @@ pub const Stream = struct {
     /// The early pass runs only then, so a slow model or a busy machine
     /// does not lose a full pass at each short pause.
     fn quick(s: *const Stream, n: usize) bool {
-        if (s.last_n == 0) return s.ctc;
+        if (s.last_n == 0) return s.fast;
         const est = @as(f64, @floatFromInt(s.last_ns)) * @as(f64, @floatFromInt(n)) / @as(f64, @floatFromInt(s.last_n));
         const rest_ms = @as(f64, @floatFromInt(s.cfg.silence_ms)) - @as(f64, @floatFromInt(tail / (rate / 1000)));
         return est < 1e6 * rest_ms;
@@ -457,8 +459,8 @@ pub const Stream = struct {
         s.news.signal();
     }
 
-    /// A partial pass with the CTC head: its text is a partial result.
-    fn passCtc(s: *Stream) !void {
+    /// A fast partial pass: its text is a partial result.
+    fn passFast(s: *Stream) !void {
         const n = s.utt.items.len;
         s.passed = n;
         var text: std.ArrayList(u8) = .empty;
@@ -469,8 +471,8 @@ pub const Stream = struct {
             else => return e,
         };
         const dt: u64 = @intCast(@max(0, thread.nowNs() - t0));
-        s.ctc_n = n;
-        s.ctc_ns = dt;
+        s.fast_n = n;
+        s.fast_ns = dt;
         s.lock.lock();
         s.passes += 1;
         s.pass_ns = dt;
@@ -484,7 +486,7 @@ pub const Stream = struct {
 
     /// A pass of the utterance that goes on: local agreement.
     fn pass(s: *Stream) !void {
-        if (s.ctc) return s.passCtc();
+        if (s.fast) return s.passFast();
         const n = s.utt.items.len;
         s.passed = n;
         var words: std.ArrayList([]u8) = .empty;
@@ -554,19 +556,19 @@ pub const Stream = struct {
     }
 };
 
-test "stream: with the CTC head, the partial pass sets its own time and the early pass has no full pass" {
+test "stream: with fast passes, the partial pass sets its own time and the early pass has no full pass" {
     var s: Stream = .{ .gpa = std.testing.allocator, .model = undefined, .cfg = .{ .step_ms = 600, .silence_ms = 300 } };
-    // No CTC head: the first early pass waits for a full pass.
+    // No fast passes: the first early pass waits for a full pass.
     try std.testing.expect(!s.quick(rate));
-    s.ctc = true;
+    s.fast = true;
     try std.testing.expect(s.quick(rate));
     // The cost of a partial pass comes from its own time, not from the full pass.
-    s.ctc_n = rate;
-    s.ctc_ns = 100e6;
+    s.fast_n = rate;
+    s.fast_ns = 100e6;
     try std.testing.expect(s.cheap(rate));
-    s.ctc_ns = 5e9;
+    s.fast_ns = 5e9;
     try std.testing.expect(!s.cheap(rate));
-    s.ctc = false;
+    s.fast = false;
     try std.testing.expect(s.cheap(rate));
 }
 
