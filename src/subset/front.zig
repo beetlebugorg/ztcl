@@ -1,0 +1,1003 @@
+//! The front end of the compilers of a strict subset of Tcl: the check of
+//! a script against the profile of a target, and the typed tree that a
+//! back end turns into code (docs/dev/avr-aot.md).
+//!
+//! The parser of ztcl reads the script (`interp.Parser`), and the parser
+//! of `expr` reads each expression (`expr.compile`), so a script of the
+//! subset is a script of Tcl with the same words. This file walks the
+//! commands and the expression trees, and gives a `Program` or an error
+//! with the line, the reason, and what to write in its place.
+//!
+//! The subset is static. A value is a 32-bit int or, where the profile
+//! has them, a double. A variable has one type: the type of its first
+//! `set`. A proc gets the types of its arguments from its first call, and
+//! each other call must give the same types. A proc that returns a value
+//! has one return type. The top level of the script is proc 0, and its
+//! variables are the globals; a proc reaches a global with `global`.
+//! Arrays have a fixed size, from the array command of the profile
+//! (`avr::array name size ?int|double?`), at the top level. Text exists
+//! only in `puts`.
+//!
+//! A profile names the commands of its target (`Builtin`): a command
+//! and an optional subcommand, the kinds of the arguments, and the type
+//! of the result. Each target adds its own hints for the commands that
+//! the subset does not have. A back end reads the `Program` and needs no
+//! part of Tcl.
+//!
+//! Copyright (c) 2026 Jeremy Collins
+//! SPDX-License-Identifier: BSD-2-Clause
+
+const std = @import("std");
+const interp = @import("../interp.zig");
+const expr = @import("../expr.zig");
+const Interp = interp.Interp;
+const Value = @import("../value.zig").Value;
+
+pub const Type = enum {
+    int,
+    double,
+
+    pub fn name(t: Type) []const u8 {
+        return @tagName(t);
+    }
+};
+
+pub const UnOp = enum { neg, not, bitnot };
+
+pub const BinOp = enum { add, sub, mul, div, mod, shl, shr, lt, gt, le, ge, eq, ne, band, bor, bxor, land, lor };
+
+/// The math functions of `expr` that a profile can allow.
+pub const Func = enum { int, double, abs, min, max, sqrt, round };
+
+pub const Expr = struct {
+    ty: Type,
+    line: u32,
+    k: Kind,
+
+    pub const Kind = union(enum) {
+        int: i32,
+        dbl: f64,
+        local: u16,
+        global: u16,
+        elem: struct { array: u16, index: *Expr },
+        un: struct { op: UnOp, a: *Expr },
+        bin: struct { op: BinOp, a: *Expr, b: *Expr },
+        cond: [3]*Expr,
+        call: struct { proc: u16, args: []*Expr },
+        builtin: struct { id: u16, args: []*Expr },
+        func: struct { f: Func, args: []*Expr },
+    };
+};
+
+pub const Part = union(enum) { text: []const u8, value: *Expr };
+
+pub const Arm = struct { cond: *Expr, body: []Stmt };
+
+pub const Stmt = struct {
+    line: u32,
+    k: Kind,
+
+    pub const Kind = union(enum) {
+        set_local: struct { slot: u16, e: *Expr },
+        set_global: struct { id: u16, e: *Expr },
+        set_elem: struct { array: u16, index: *Expr, e: *Expr },
+        @"if": struct { arms: []Arm, els: []Stmt },
+        /// `while`, and `for` with its step.
+        loop: struct { cond: *Expr, body: []Stmt, step: []Stmt },
+        brk,
+        cont,
+        ret: ?*Expr,
+        eval: *Expr,
+        puts: struct { parts: []Part, newline: bool },
+    };
+};
+
+pub const Proc = struct {
+    name: []const u8,
+    /// The types of the slots: the arguments first, then the locals.
+    slots: std.ArrayList(Type) = .empty,
+    nargs: u16 = 0,
+    ret: ?Type = null,
+    body: []Stmt = &.{},
+    /// The line of the `proc` command.
+    line: u32 = 0,
+    state: enum { unused, checking, done } = .unused,
+    text: []const u8 = "",
+    params: []const []const u8 = &.{},
+    body_line: u32 = 0,
+};
+
+pub const Global = struct { name: []const u8, ty: Type };
+pub const Array = struct { name: []const u8, ty: Type, size: u32 };
+
+pub const Program = struct {
+    /// Proc 0 is the top level.
+    procs: []Proc,
+    globals: []Global,
+    arrays: []Array,
+};
+
+/// The kind of an argument of a builtin.
+pub const ArgKind = union(enum) {
+    /// A value of this type. An int converts to a double.
+    value: Type,
+    /// One of these words. The argument is the index of the word, an int.
+    word: []const []const u8,
+};
+
+pub const Builtin = struct {
+    cmd: []const u8,
+    sub: ?[]const u8 = null,
+    args: []const ArgKind = &.{},
+    result: ?Type = null,
+    /// The text of the usage, for an error: "avr::pin write PIN VALUE".
+    usage: []const u8,
+};
+
+pub const Hint = struct { cmd: []const u8, text: []const u8 };
+
+pub const Profile = struct {
+    /// The name of the target, for the errors: "the board".
+    name: []const u8,
+    builtins: []const Builtin,
+    doubles: bool = true,
+    /// The command that makes an array, or null for no arrays.
+    array_cmd: ?[]const u8 = null,
+    funcs: []const Func = &.{ .int, .double, .abs, .min, .max },
+    hints: []const Hint = &.{},
+    /// A double in `puts`.
+    puts_double: bool = false,
+};
+
+/// The hints for the commands that no profile has.
+const common_hints = [_]Hint{
+    .{ .cmd = "lappend", .text = "a list grows at run time. Use a fixed array: ARRAY name SIZE, then set name($i) VALUE" },
+    .{ .cmd = "list", .text = "a list grows at run time. Use a fixed array: ARRAY name SIZE" },
+    .{ .cmd = "lindex", .text = "a list is not in the subset. Use a fixed array and $name($i)" },
+    .{ .cmd = "llength", .text = "a list is not in the subset. Keep the count in a variable" },
+    .{ .cmd = "lset", .text = "a list is not in the subset. Use set name($i) VALUE on a fixed array" },
+    .{ .cmd = "dict", .text = "a dict grows at run time. Use fixed arrays" },
+    .{ .cmd = "array", .text = "use ARRAY name SIZE for a fixed array" },
+    .{ .cmd = "string", .text = "text exists only in puts. Put the text in puts" },
+    .{ .cmd = "append", .text = "a string grows at run time. Write each part with puts -nonewline" },
+    .{ .cmd = "format", .text = "text exists only in puts. Write the parts with puts -nonewline" },
+    .{ .cmd = "foreach", .text = "use for {set i 0} {$i < $n} {incr i} {...}" },
+    .{ .cmd = "switch", .text = "use if and elseif" },
+    .{ .cmd = "eval", .text = "the compiler must know each command before the run" },
+    .{ .cmd = "uplevel", .text = "the compiler must know each variable before the run. Pass the value as an argument, or use global" },
+    .{ .cmd = "upvar", .text = "the compiler must know each variable before the run. Return the value, or use global" },
+    .{ .cmd = "rename", .text = "the compiler must know each command before the run" },
+    .{ .cmd = "info", .text = "the compiler must know each command and variable before the run" },
+    .{ .cmd = "namespace", .text = "put the procs at the top level" },
+    .{ .cmd = "catch", .text = "an error stops the program and prints its line. Check the values with if before the command" },
+    .{ .cmd = "try", .text = "an error stops the program and prints its line. Check the values with if before the command" },
+    .{ .cmd = "error", .text = "an error stops the program. Use puts, then return" },
+    .{ .cmd = "unset", .text = "a variable lives for its proc" },
+    .{ .cmd = "variable", .text = "use global in a proc" },
+    .{ .cmd = "source", .text = "put the whole program in one file" },
+    .{ .cmd = "package", .text = "put the whole program in one file" },
+    .{ .cmd = "gets", .text = "read bytes one at a time" },
+    .{ .cmd = "open", .text = "there are no files" },
+    .{ .cmd = "exec", .text = "there are no processes" },
+    .{ .cmd = "clock", .text = "there is no clock of the day" },
+    .{ .cmd = "vwait", .text = "there is no event loop. Use a while loop" },
+    .{ .cmd = "update", .text = "there is no event loop" },
+    .{ .cmd = "apply", .text = "use a proc" },
+};
+
+pub const Diag = struct { line: u32 = 0, msg: []const u8 = "" };
+
+pub const Error = error{ Subset, OutOfMemory };
+
+const Scope = struct {
+    proc: u16,
+    /// name -> slot
+    locals: std.StringHashMapUnmanaged(u16) = .empty,
+    /// The names of `global`.
+    globals: std.StringHashMapUnmanaged(void) = .empty,
+    /// The depth of the loops, for break and continue.
+    loops: u32 = 0,
+};
+
+pub const Front = struct {
+    it: *Interp,
+    a: std.mem.Allocator,
+    profile: *const Profile,
+    diag: *Diag,
+    procs: std.ArrayList(Proc) = .empty,
+    proc_ids: std.StringHashMapUnmanaged(u16) = .empty,
+    globals: std.ArrayList(Global) = .empty,
+    global_ids: std.StringHashMapUnmanaged(u16) = .empty,
+    arrays: std.ArrayList(Array) = .empty,
+    array_ids: std.StringHashMapUnmanaged(u16) = .empty,
+    scope: *Scope = undefined,
+    /// The line of the script of the first line of the text in parse.
+    base: u32 = 1,
+    line: u32 = 1,
+
+    fn fail(f: *Front, comptime fmt: []const u8, args: anytype) Error {
+        f.diag.line = f.line;
+        f.diag.msg = try std.fmt.allocPrint(f.a, fmt, args);
+        return error.Subset;
+    }
+
+    fn fixArray(f: *Front, text: []const u8) ![]const u8 {
+        const cmd = f.profile.array_cmd orelse "the array command";
+        return std.mem.replaceOwned(u8, f.a, text, "ARRAY", cmd);
+    }
+
+    /// The error for a command that the subset does not have.
+    fn notAllowed(f: *Front, name: []const u8) Error {
+        for (f.profile.hints) |h| if (std.mem.eql(u8, h.cmd, name)) {
+            return f.fail("\"{s}\" is not in the subset of {s}: {s}", .{ name, f.profile.name, h.text });
+        };
+        for (common_hints) |h| if (std.mem.eql(u8, h.cmd, name)) {
+            return f.fail("\"{s}\" is not in the subset of {s}: {s}", .{ name, f.profile.name, try f.fixArray(h.text) });
+        };
+        return f.fail("\"{s}\" is not a command of {s}. A proc of the script must come before its first call", .{ name, f.profile.name });
+    }
+
+    fn new(f: *Front, comptime T: type, v: T) Error!*T {
+        const p = try f.a.create(T);
+        p.* = v;
+        return p;
+    }
+
+    fn mk(f: *Front, ty: Type, k: Expr.Kind) Error!*Expr {
+        return f.new(Expr, .{ .ty = ty, .line = f.line, .k = k });
+    }
+
+    fn litText(f: *Front, w: *const interp.Word) Error!?[]const u8 {
+        if (w.expand) return f.fail("{{*}} is not in the subset", .{});
+        return switch (w.kind) {
+            .lit => |v| try f.it.str(v),
+            .single => |p| switch (p) {
+                .lit => |s| s,
+                else => null,
+            },
+            .multi => null,
+        };
+    }
+
+    fn parse(f: *Front, text: []const u8) Error!*interp.Script {
+        var p: interp.Parser = .{ .a = f.a, .src = text };
+        return p.parseScript(false) catch |e| switch (e) {
+            error.OutOfMemory => return error.OutOfMemory,
+            else => f.fail("{s}", .{p.message}),
+        };
+    }
+
+    // ---- The program ----
+
+    /// Checks `text`, the whole script.
+    pub fn program(f: *Front, text: []const u8) Error!Program {
+        try f.procs.append(f.a, .{ .name = "", .state = .checking });
+        try f.proc_ids.put(f.a, "", 0);
+        const script = try f.parse(text);
+        // The procs first, so a call can come before the proc in the text
+        // of a proc body.
+        for (script.cmds) |*cmd| {
+            f.line = cmd.line;
+            const name = try f.litText(&cmd.words[0]) orelse continue;
+            if (std.mem.eql(u8, name, "proc")) try f.defineProc(cmd);
+        }
+        var top: Scope = .{ .proc = 0 };
+        f.scope = &top;
+        f.procs.items[0].body = try f.block(script, 1);
+        f.procs.items[0].state = .done;
+        return .{ .procs = f.procs.items, .globals = f.globals.items, .arrays = f.arrays.items };
+    }
+
+    fn defineProc(f: *Front, cmd: *interp.Cmd) Error!void {
+        const w = cmd.words;
+        if (w.len != 4) return f.fail("proc needs a name, the arguments, and a body", .{});
+        const name = try f.litText(&w[1]) orelse return f.fail("the name of a proc must be a plain word", .{});
+        if (std.mem.indexOf(u8, name, "::") != null) return f.fail("the name of a proc has no namespace: {s}", .{name});
+        if (f.proc_ids.contains(name)) return f.fail("proc \"{s}\" is defined twice", .{name});
+        for (f.profile.builtins) |b| if (std.mem.eql(u8, b.cmd, name)) return f.fail("proc \"{s}\" has the name of a command of {s}", .{ name, f.profile.name });
+        const args = try f.litText(&w[2]) orelse return f.fail("the arguments of a proc must be a plain word", .{});
+        var params: std.ArrayList([]const u8) = .empty;
+        var it = std.mem.tokenizeAny(u8, args, " \t\r\n");
+        while (it.next()) |p| {
+            if (p[0] == '{') return f.fail("an argument with a default value is not in the subset: give each value at the call", .{});
+            if (std.mem.eql(u8, p, "args")) return f.fail("\"args\" is not in the subset: give a fixed count of arguments", .{});
+            try params.append(f.a, p);
+        }
+        const body = try f.litText(&w[3]) orelse return f.fail("the body of a proc must be in braces", .{});
+        try f.proc_ids.put(f.a, name, @intCast(f.procs.items.len));
+        try f.procs.append(f.a, .{ .name = name, .line = f.line, .text = body, .params = params.items, .nargs = @intCast(params.items.len), .body_line = f.base + w[3].line - 1 });
+    }
+
+    /// Checks proc `id` with the types of `args`, the first call.
+    fn checkProc(f: *Front, id: u16, args: []const Type) Error!void {
+        const p = &f.procs.items[id];
+        p.state = .checking;
+        var sc: Scope = .{ .proc = id };
+        for (p.params, 0..) |name, i| {
+            try p.slots.append(f.a, args[i]);
+            try sc.locals.put(f.a, name, @intCast(i));
+        }
+        const saved = .{ f.scope, f.base, f.line };
+        f.scope = &sc;
+        const script = try f.parse(p.text);
+        const body = try f.block(script, p.body_line);
+        f.procs.items[id].body = body;
+        f.procs.items[id].state = .done;
+        f.scope, f.base, f.line = saved;
+    }
+
+    fn block(f: *Front, script: *interp.Script, base: u32) Error![]Stmt {
+        const saved = f.base;
+        f.base = base;
+        defer f.base = saved;
+        var out: std.ArrayList(Stmt) = .empty;
+        for (script.cmds) |*cmd| {
+            f.line = base + cmd.line - 1;
+            if (try f.statement(cmd)) |s| try out.append(f.a, s);
+        }
+        return out.items;
+    }
+
+    /// A body word: a braced script.
+    fn bodyOf(f: *Front, w: *const interp.Word, what: []const u8) Error![]Stmt {
+        const text = try f.litText(w) orelse return f.fail("the {s} must be in braces", .{what});
+        const line = f.base + w.line - 1;
+        const script = try f.parse(text);
+        return f.block(script, line);
+    }
+
+    // ---- Variables ----
+
+    const Ref = union(enum) { local: u16, global: u16, elem: struct { array: u16, index: *Expr } };
+
+    fn findArray(f: *Front, name: []const u8) Error!?u16 {
+        const id = f.array_ids.get(name) orelse return null;
+        if (f.scope.proc != 0 and !f.scope.globals.contains(name)) return f.fail("array \"{s}\" is global: add \"global {s}\" at the top of the proc", .{ name, name });
+        return id;
+    }
+
+    fn refType(f: *Front, r: Ref) Type {
+        return switch (r) {
+            .local => |s| f.procs.items[f.scope.proc].slots.items[s],
+            .global => |g| f.globals.items[g].ty,
+            .elem => |e| f.arrays.items[e.array].ty,
+        };
+    }
+
+    /// A variable to read.
+    fn readRef(f: *Front, name: []const u8, index: ?*Expr) Error!Ref {
+        if (index) |ix| {
+            const id = try f.findArray(name) orelse return f.fail("\"{s}\" is not an array: make it with {s} at the top level", .{ name, f.profile.array_cmd orelse "an array command" });
+            return .{ .elem = .{ .array = id, .index = ix } };
+        }
+        if (f.array_ids.contains(name)) return f.fail("\"{s}\" is an array: read an element with ${s}($i)", .{ name, name });
+        if (f.scope.proc == 0 or f.scope.globals.contains(name)) {
+            if (f.global_ids.get(name)) |g| return .{ .global = g };
+        } else if (f.scope.locals.get(name)) |s| return .{ .local = s };
+        if (f.scope.proc != 0 and f.global_ids.contains(name) and !f.scope.globals.contains(name))
+            return f.fail("variable \"{s}\" is global: add \"global {s}\" at the top of the proc", .{ name, name });
+        return f.fail("variable \"{s}\" is read before it is set", .{name});
+    }
+
+    /// A variable to write with a value of type `ty`. The first write
+    /// makes the variable.
+    fn writeRef(f: *Front, name: []const u8, index: ?*Expr, ty: Type) Error!Ref {
+        if (index != null) {
+            const r = try f.readRef(name, index);
+            try f.sameType(name, f.refType(r), ty);
+            return r;
+        }
+        if (f.array_ids.contains(name)) return f.fail("\"{s}\" is an array: write an element with set {s}($i) VALUE", .{ name, name });
+        if (f.scope.proc == 0 or f.scope.globals.contains(name)) {
+            if (f.global_ids.get(name)) |g| {
+                try f.sameType(name, f.globals.items[g].ty, ty);
+                return .{ .global = g };
+            }
+            if (f.scope.proc != 0) return f.fail("global \"{s}\" must be set at the top level first", .{name});
+            const id: u16 = @intCast(f.globals.items.len);
+            try f.globals.append(f.a, .{ .name = name, .ty = ty });
+            try f.global_ids.put(f.a, name, id);
+            return .{ .global = id };
+        }
+        if (f.scope.locals.get(name)) |s| {
+            try f.sameType(name, f.procs.items[f.scope.proc].slots.items[s], ty);
+            return .{ .local = s };
+        }
+        const p = &f.procs.items[f.scope.proc];
+        const s: u16 = @intCast(p.slots.items.len);
+        try p.slots.append(f.a, ty);
+        try f.scope.locals.put(f.a, name, s);
+        return .{ .local = s };
+    }
+
+    fn sameType(f: *Front, name: []const u8, have: Type, ty: Type) Error!void {
+        if (have != ty) return f.fail("variable \"{s}\" is {s} and gets {s} here: a variable has one type. Use {s}() on the value, or another variable", .{ name, have.name(), ty.name(), have.name() });
+    }
+
+    fn refExpr(f: *Front, r: Ref) Error!*Expr {
+        const ty = f.refType(r);
+        return f.mk(ty, switch (r) {
+            .local => |s| .{ .local = s },
+            .global => |g| .{ .global = g },
+            .elem => |e| .{ .elem = .{ .array = e.array, .index = e.index } },
+        });
+    }
+
+    fn setStmt(f: *Front, r: Ref, e: *Expr) Stmt.Kind {
+        _ = f;
+        return switch (r) {
+            .local => |s| .{ .set_local = .{ .slot = s, .e = e } },
+            .global => |g| .{ .set_global = .{ .id = g, .e = e } },
+            .elem => |x| .{ .set_elem = .{ .array = x.array, .index = x.index, .e = e } },
+        };
+    }
+
+    /// A name word of set or incr: `x` or `a($i)`.
+    fn nameWord(f: *Front, w: *const interp.Word) Error!struct { []const u8, ?*Expr } {
+        if (try f.litText(w)) |t| {
+            if (std.mem.indexOfScalar(u8, t, '(')) |open| {
+                if (t[t.len - 1] != ')') return f.fail("bad name \"{s}\"", .{t});
+                return .{ t[0..open], try f.indexText(t[open + 1 .. t.len - 1]) };
+            }
+            return .{ t, null };
+        }
+        // a($i) parses as the parts "a(", $i, ")".
+        if (w.kind == .multi) {
+            const ps = w.kind.multi;
+            if (ps.len >= 3 and ps[0] == .lit and ps[ps.len - 1] == .lit) {
+                const head = ps[0].lit;
+                const tail = ps[ps.len - 1].lit;
+                if (head.len > 1 and head[head.len - 1] == '(' and std.mem.eql(u8, tail, ")") and ps.len == 3) {
+                    return .{ head[0 .. head.len - 1], try f.partValue(ps[1]) };
+                }
+            }
+        }
+        return f.fail("the name of a variable must be a plain word, or name($i)", .{});
+    }
+
+    fn indexText(f: *Front, t: []const u8) Error!*Expr {
+        const n = std.fmt.parseInt(i32, t, 10) catch return f.fail("the index \"{s}\" must be a number, $var, or [expr {{...}}]", .{t});
+        return f.mk(.int, .{ .int = n });
+    }
+
+    fn indexOf(f: *Front, parts: ?[]const interp.Part) Error!?*Expr {
+        const ps = parts orelse return null;
+        if (ps.len != 1) return f.fail("the index of an array must be a number, $var, or [expr {{...}}]", .{});
+        const e = try f.partValue(ps[0]);
+        if (e.ty != .int) return f.fail("the index of an array must be an int", .{});
+        return e;
+    }
+
+    // ---- Statements ----
+
+    fn statement(f: *Front, cmd: *interp.Cmd) Error!?Stmt {
+        const w = cmd.words;
+        const name = try f.litText(&w[0]) orelse return f.fail("the name of a command must be a plain word", .{});
+        const line = f.line;
+        const S = struct {
+            fn s(l: u32, k: Stmt.Kind) ?Stmt {
+                return .{ .line = l, .k = k };
+            }
+        };
+        if (eql(name, "proc")) {
+            if (f.scope.proc != 0) return f.fail("proc must be at the top level", .{});
+            return null;
+        }
+        if (eql(name, "set")) {
+            if (w.len == 2) return S.s(line, .{ .eval = try f.wordValue(&w[1]) });
+            if (w.len != 3) return f.fail("set needs a name and a value", .{});
+            const n = try f.nameWord(&w[1]);
+            const e = try f.wordValue(&w[2]);
+            const r = try f.writeRef(n[0], n[1], e.ty);
+            return S.s(line, f.setStmt(r, e));
+        }
+        if (eql(name, "incr")) {
+            if (w.len != 2 and w.len != 3) return f.fail("incr needs a name and an optional step", .{});
+            const n = try f.nameWord(&w[1]);
+            const r = try f.readRef(n[0], n[1]);
+            if (f.refType(r) != .int) return f.fail("incr needs an int variable; \"{s}\" is a double", .{n[0]});
+            const by = if (w.len == 3) try f.wordValue(&w[2]) else try f.mk(.int, .{ .int = 1 });
+            if (by.ty != .int) return f.fail("the step of incr must be an int", .{});
+            const sum = try f.mk(.int, .{ .bin = .{ .op = .add, .a = try f.refExpr(r), .b = by } });
+            return S.s(line, f.setStmt(r, sum));
+        }
+        if (eql(name, "if")) return S.s(line, try f.ifStmt(w));
+        if (eql(name, "while")) {
+            if (w.len != 3) return f.fail("while needs a condition and a body", .{});
+            const cond = try f.condWord(&w[1]);
+            f.scope.loops += 1;
+            defer f.scope.loops -= 1;
+            return S.s(line, .{ .loop = .{ .cond = cond, .body = try f.bodyOf(&w[2], "body of while"), .step = &.{} } });
+        }
+        if (eql(name, "for")) {
+            if (w.len != 5) return f.fail("for needs a start, a condition, a step, and a body", .{});
+            const init = try f.bodyOf(&w[1], "start of for");
+            const cond = try f.condWord(&w[2]);
+            const step = try f.bodyOf(&w[3], "step of for");
+            f.scope.loops += 1;
+            const body = try f.bodyOf(&w[4], "body of for");
+            f.scope.loops -= 1;
+            // The start runs once before the loop: an if with one arm that
+            // is always true holds both.
+            const all = try f.a.alloc(Stmt, init.len + 1);
+            @memcpy(all[0..init.len], init);
+            all[init.len] = .{ .line = line, .k = .{ .loop = .{ .cond = cond, .body = body, .step = step } } };
+            const always = try f.mk(.int, .{ .int = 1 });
+            const arms = try f.a.alloc(Arm, 1);
+            arms[0] = .{ .cond = always, .body = all };
+            return S.s(line, .{ .@"if" = .{ .arms = arms, .els = &.{} } });
+        }
+        if (eql(name, "break") or eql(name, "continue")) {
+            if (w.len != 1) return f.fail("{s} has no arguments", .{name});
+            if (f.scope.loops == 0) return f.fail("{s} must be in a loop of this proc", .{name});
+            return S.s(line, if (name[0] == 'b') .brk else .cont);
+        }
+        if (eql(name, "return")) return S.s(line, try f.returnStmt(w));
+        if (eql(name, "global")) {
+            if (f.scope.proc == 0) return null;
+            for (w[1..]) |*gw| {
+                const g = try f.litText(gw) orelse return f.fail("the name of a global must be a plain word", .{});
+                if (f.scope.locals.contains(g)) return f.fail("\"{s}\" is a local of the proc: put global before the first set", .{g});
+                try f.scope.globals.put(f.a, g, {});
+            }
+            return null;
+        }
+        if (eql(name, "puts")) return S.s(line, try f.putsStmt(w));
+        if (eql(name, "expr")) return S.s(line, .{ .eval = try f.exprWords(w) });
+        if (f.profile.array_cmd) |ac| if (eql(name, ac)) {
+            try f.arrayCmd(w);
+            return null;
+        };
+        return S.s(line, .{ .eval = try f.command(w, false) });
+    }
+
+    fn ifStmt(f: *Front, w: []interp.Word) Error!Stmt.Kind {
+        var arms: std.ArrayList(Arm) = .empty;
+        var els: []Stmt = &.{};
+        var i: usize = 1;
+        while (true) {
+            if (i >= w.len) return f.fail("if needs a condition and a body", .{});
+            const cond = try f.condWord(&w[i]);
+            i += 1;
+            if (i < w.len and eql(try f.litText(&w[i]) orelse "", "then")) i += 1;
+            if (i >= w.len) return f.fail("if needs a body after the condition", .{});
+            try arms.append(f.a, .{ .cond = cond, .body = try f.bodyOf(&w[i], "body of if") });
+            i += 1;
+            if (i >= w.len) break;
+            const kw = try f.litText(&w[i]) orelse "";
+            if (eql(kw, "elseif")) {
+                i += 1;
+                continue;
+            }
+            if (eql(kw, "else")) i += 1;
+            if (i != w.len - 1) return f.fail("if has extra words", .{});
+            els = try f.bodyOf(&w[i], "body of else");
+            break;
+        }
+        return .{ .@"if" = .{ .arms = arms.items, .els = els } };
+    }
+
+    fn returnStmt(f: *Front, w: []interp.Word) Error!Stmt.Kind {
+        if (f.scope.proc == 0) return f.fail("return at the top level is not in the subset: the program ends at the end of the script", .{});
+        if (w.len > 2) return f.fail("return in the subset has one value and no options", .{});
+        const p = &f.procs.items[f.scope.proc];
+        if (w.len == 1) {
+            if (p.ret != null) return f.fail("proc \"{s}\" returns a value on another path: return a value here too", .{p.name});
+            return .{ .ret = null };
+        }
+        const e = try f.wordValue(&w[1]);
+        if (p.ret) |t| if (t != e.ty) return f.fail("proc \"{s}\" returns {s} on another path and {s} here", .{ p.name, t.name(), e.ty.name() });
+        p.ret = e.ty;
+        return .{ .ret = e };
+    }
+
+    fn putsStmt(f: *Front, w: []interp.Word) Error!Stmt.Kind {
+        var i: usize = 1;
+        var newline = true;
+        if (i < w.len and eql(try f.litText(&w[i]) orelse "", "-nonewline")) {
+            newline = false;
+            i += 1;
+        }
+        if (w.len - i == 2) {
+            const ch = try f.litText(&w[i]) orelse "";
+            if (!eql(ch, "stdout")) return f.fail("puts writes to the serial port: leave out the channel, or use stdout", .{});
+            i += 1;
+        }
+        if (w.len - i != 1) return f.fail("puts needs one word", .{});
+        var parts: std.ArrayList(Part) = .empty;
+        const word = &w[i];
+        switch (word.kind) {
+            .lit => |v| try parts.append(f.a, .{ .text = try f.it.str(v) }),
+            .single => |p| try f.putsPart(&parts, p),
+            .multi => |ps| for (ps) |p| try f.putsPart(&parts, p),
+        }
+        return .{ .puts = .{ .parts = parts.items, .newline = newline } };
+    }
+
+    fn putsPart(f: *Front, parts: *std.ArrayList(Part), p: interp.Part) Error!void {
+        switch (p) {
+            .lit => |s| try parts.append(f.a, .{ .text = s }),
+            else => {
+                const e = try f.partValue(p);
+                if (e.ty == .double and !f.profile.puts_double) return f.fail("puts of a double is not in the subset of {s} yet: write [expr {{int($x * 1000)}}] to print it as an int", .{f.profile.name});
+                try parts.append(f.a, .{ .value = e });
+            },
+        }
+    }
+
+    fn arrayCmd(f: *Front, w: []interp.Word) Error!void {
+        const ac = f.profile.array_cmd.?;
+        if (f.scope.proc != 0) return f.fail("{s} must be at the top level", .{ac});
+        if (w.len != 3 and w.len != 4) return f.fail("usage: {s} name size ?int|double?", .{ac});
+        const name = try f.litText(&w[1]) orelse return f.fail("the name of an array must be a plain word", .{});
+        if (f.array_ids.contains(name) or f.global_ids.contains(name)) return f.fail("\"{s}\" is already a variable", .{name});
+        const st = try f.litText(&w[2]) orelse return f.fail("the size of an array must be a number", .{});
+        const size = std.fmt.parseInt(u32, st, 10) catch return f.fail("the size of an array must be a number", .{});
+        if (size == 0 or size > 65535) return f.fail("the size of an array must be 1 to 65535", .{});
+        var ty: Type = .int;
+        if (w.len == 4) {
+            const t = try f.litText(&w[3]) orelse "";
+            if (eql(t, "double")) {
+                if (!f.profile.doubles) return f.fail("{s} has no doubles", .{f.profile.name});
+                ty = .double;
+            } else if (!eql(t, "int")) return f.fail("the type of an array is int or double", .{});
+        }
+        try f.array_ids.put(f.a, name, @intCast(f.arrays.items.len));
+        try f.arrays.append(f.a, .{ .name = name, .ty = ty, .size = size });
+    }
+
+    // ---- Values ----
+
+    fn condWord(f: *Front, w: *const interp.Word) Error!*Expr {
+        const text = try f.litText(w) orelse return f.fail("a condition must be in braces: {{$i < 10}}", .{});
+        return f.exprText(text);
+    }
+
+    fn exprWords(f: *Front, w: []interp.Word) Error!*Expr {
+        if (w.len != 2) return f.fail("expr needs one braced expression: expr {{...}}", .{});
+        const text = try f.litText(&w[1]) orelse return f.fail("put braces around the expression: expr {{...}}", .{});
+        return f.exprText(text);
+    }
+
+    fn exprText(f: *Front, text: []const u8) Error!*Expr {
+        const node = expr.compile(f.it, text) catch |e| {
+            if (e != error.TclError) return error.OutOfMemory;
+            return f.fail("{s}", .{try f.it.str(f.it.result)});
+        };
+        return f.lower(node);
+    }
+
+    /// The value of a word: a number, $var, $a($i), or [command].
+    fn wordValue(f: *Front, w: *const interp.Word) Error!*Expr {
+        if (w.expand) return f.fail("{{*}} is not in the subset", .{});
+        return switch (w.kind) {
+            .lit => |v| f.number(v),
+            .single => |p| f.partValue(p),
+            .multi => f.fail("a word that joins text and values is allowed only in puts", .{}),
+        };
+    }
+
+    fn partValue(f: *Front, p: interp.Part) Error!*Expr {
+        return switch (p) {
+            .lit => |s| f.number(.{ .str = s }),
+            .variable => |r| f.refExpr(try f.readRef(r.name, try f.indexOf(r.index))),
+            .script => |s| f.subst(s),
+        };
+    }
+
+    fn number(f: *Front, v: Value) Error!*Expr {
+        const n = v.asNumber() orelse {
+            const s = try f.it.str(v);
+            if (eql(s, "true") or eql(s, "yes") or eql(s, "on")) return f.mk(.int, .{ .int = 1 });
+            if (eql(s, "false") or eql(s, "no") or eql(s, "off")) return f.mk(.int, .{ .int = 0 });
+            return f.fail("\"{s}\" is not a number: text exists only in puts", .{s});
+        };
+        return switch (n) {
+            .int => |i| {
+                if (i < std.math.minInt(i32) or i > std.math.maxInt(i32)) return f.fail("{d} does not fit in an int of {s}, 32 bits", .{ i, f.profile.name });
+                return f.mk(.int, .{ .int = @intCast(i) });
+            },
+            .double => |d| {
+                if (!f.profile.doubles) return f.fail("{s} has no doubles", .{f.profile.name});
+                return f.mk(.double, .{ .dbl = d });
+            },
+            else => f.fail("\"{s}\" does not fit in an int of {s}, 32 bits", .{ try f.it.str(v), f.profile.name }),
+        };
+    }
+
+    fn subst(f: *Front, s: *interp.Script) Error!*Expr {
+        if (s.cmds.len != 1) return f.fail("a substitution holds one command", .{});
+        const w = s.cmds[0].words;
+        const name = try f.litText(&w[0]) orelse return f.fail("the name of a command must be a plain word", .{});
+        if (eql(name, "expr")) return f.exprWords(w);
+        if (eql(name, "set") and w.len == 2) return f.wordValue(&w[1]);
+        return f.command(w, true);
+    }
+
+    /// A call of a builtin or of a proc. `value`: the result is used.
+    fn command(f: *Front, w: []interp.Word, value: bool) Error!*Expr {
+        const name = (try f.litText(&w[0])).?;
+        // The builtins of the profile, by the command and the subcommand.
+        var has_cmd = false;
+        for (f.profile.builtins, 0..) |b, id| {
+            if (!eql(b.cmd, name)) continue;
+            has_cmd = true;
+            var first: usize = 1;
+            if (b.sub) |sub| {
+                if (w.len < 2 or !eql(try f.litText(&w[1]) orelse "", sub)) continue;
+                first = 2;
+            }
+            return f.builtin(@intCast(id), b, w[first..], value);
+        }
+        if (has_cmd) {
+            var list: std.ArrayList(u8) = .empty;
+            for (f.profile.builtins) |b| if (eql(b.cmd, name)) {
+                try list.appendSlice(f.a, "\n  ");
+                try list.appendSlice(f.a, b.usage);
+            };
+            return f.fail("no such form of {s}. The forms are:{s}", .{ name, list.items });
+        }
+        const id = f.proc_ids.get(name) orelse return f.notAllowed(name);
+        if (id == 0) return f.notAllowed(name);
+        const p = &f.procs.items[id];
+        if (w.len - 1 != p.nargs) return f.fail("proc \"{s}\" takes {d} arguments and gets {d}", .{ name, p.nargs, w.len - 1 });
+        var args = try f.a.alloc(*Expr, w.len - 1);
+        var types = try f.a.alloc(Type, w.len - 1);
+        for (w[1..], 0..) |*aw, i| {
+            args[i] = try f.wordValue(aw);
+            types[i] = args[i].ty;
+        }
+        switch (p.state) {
+            .unused => try f.checkProc(id, types),
+            .checking, .done => for (types, 0..) |t, i| {
+                const want = f.procs.items[id].slots.items[i];
+                if (t != want) return f.fail("argument \"{s}\" of proc \"{s}\" is {s} at its first call and {s} here. Use {s}() on the value", .{ p.params[i], name, want.name(), t.name(), want.name() });
+            },
+        }
+        const q = &f.procs.items[id];
+        if (value and q.ret == null) {
+            if (q.state == .checking) return f.fail("proc \"{s}\" calls itself before its first return: put a return of a value before the call", .{name});
+            return f.fail("proc \"{s}\" returns no value", .{name});
+        }
+        return f.mk(q.ret orelse .int, .{ .call = .{ .proc = id, .args = args } });
+    }
+
+    fn builtin(f: *Front, id: u16, b: Builtin, w: []interp.Word, value: bool) Error!*Expr {
+        if (w.len != b.args.len) return f.fail("usage: {s}", .{b.usage});
+        if (value and b.result == null) return f.fail("{s} returns no value", .{b.usage});
+        var args = try f.a.alloc(*Expr, w.len);
+        for (b.args, 0..) |k, i| switch (k) {
+            .value => |t| {
+                var e = try f.wordValue(&w[i]);
+                if (e.ty != t) {
+                    if (t == .double) {
+                        e = try f.mk(.double, .{ .func = .{ .f = .double, .args = try f.one(e) } });
+                    } else return f.fail("usage: {s}. Argument {d} must be an int: use int()", .{ b.usage, i + 1 });
+                }
+                args[i] = e;
+            },
+            .word => |words| {
+                const t = try f.litText(&w[i]) orelse return f.fail("usage: {s}", .{b.usage});
+                for (words, 0..) |x, j| {
+                    if (eql(x, t)) {
+                        args[i] = try f.mk(.int, .{ .int = @intCast(j) });
+                        break;
+                    }
+                } else return f.fail("usage: {s}. \"{s}\" is not one of: {s}", .{ b.usage, t, try std.mem.join(f.a, ", ", words) });
+            },
+        };
+        return f.mk(b.result orelse .int, .{ .builtin = .{ .id = id, .args = args } });
+    }
+
+    fn one(f: *Front, e: *Expr) Error![]*Expr {
+        const l = try f.a.alloc(*Expr, 1);
+        l[0] = e;
+        return l;
+    }
+
+    // ---- Expressions ----
+
+    fn lower(f: *Front, n: *const expr.Node) Error!*Expr {
+        switch (n.*) {
+            .constant => |v| return f.number(v),
+            .variable => |r| return f.refExpr(try f.readRef(r.name, try f.indexOf(r.index))),
+            .script => |s| return f.subst(s),
+            .parts => return f.fail("text in an expression is not in the subset", .{}),
+            .call => |c| return f.fail("the function \"{s}\" is not in the subset of {s}", .{ c.name, f.profile.name }),
+            .unary => |u| {
+                const a = try f.lower(u.a);
+                return switch (u.op) {
+                    .pos => a,
+                    .neg => f.mk(a.ty, .{ .un = .{ .op = .neg, .a = a } }),
+                    .not => f.mk(.int, .{ .un = .{ .op = .not, .a = a } }),
+                    .bitnot => {
+                        if (a.ty != .int) return f.fail("\"~\" needs an int", .{});
+                        return f.mk(.int, .{ .un = .{ .op = .bitnot, .a = a } });
+                    },
+                };
+            },
+            .ternary => |t| {
+                const c = try f.lower(t[0]);
+                var x = try f.lower(t[1]);
+                var y = try f.lower(t[2]);
+                if (x.ty != y.ty) {
+                    x = try f.toDouble(x);
+                    y = try f.toDouble(y);
+                }
+                return f.mk(x.ty, .{ .cond = .{ c, x, y } });
+            },
+            .binary => |b| {
+                const op: BinOp = switch (b.op) {
+                    .add => .add,
+                    .sub => .sub,
+                    .mul => .mul,
+                    .div => .div,
+                    .mod => .mod,
+                    .shl => .shl,
+                    .shr => .shr,
+                    .lt => .lt,
+                    .gt => .gt,
+                    .le => .le,
+                    .ge => .ge,
+                    .eq => .eq,
+                    .ne => .ne,
+                    .bitand => .band,
+                    .bitor => .bor,
+                    .bitxor => .bxor,
+                    .land => .land,
+                    .lor => .lor,
+                    .pow => return f.fail("\"**\" is not in the subset of {s}: use *", .{f.profile.name}),
+                    .streq, .strne, .strlt, .strgt, .strle, .strge => return f.fail("\"{s}\" compares text, and text exists only in puts: use == and != for numbers", .{b.op.text()}),
+                    .in, .ni => return f.fail("\"{s}\" needs a list, and lists are not in the subset", .{b.op.text()}),
+                };
+                var x = try f.lower(b.a);
+                var y = try f.lower(b.b);
+                switch (op) {
+                    .land, .lor => return f.mk(.int, .{ .bin = .{ .op = op, .a = x, .b = y } }),
+                    .mod, .shl, .shr, .band, .bor, .bxor => if (x.ty != .int or y.ty != .int)
+                        return f.fail("\"{s}\" needs two ints", .{b.op.text()}),
+                    else => {},
+                }
+                if (x.ty != y.ty) {
+                    x = try f.toDouble(x);
+                    y = try f.toDouble(y);
+                }
+                const ty: Type = switch (op) {
+                    .lt, .gt, .le, .ge, .eq, .ne => .int,
+                    else => x.ty,
+                };
+                return f.mk(ty, .{ .bin = .{ .op = op, .a = x, .b = y } });
+            },
+            .func => |fc| {
+                const func: Func = switch (fc.f) {
+                    .int => .int,
+                    .double => .double,
+                    .abs => .abs,
+                    .min => .min,
+                    .max => .max,
+                    .sqrt => .sqrt,
+                    .round => .round,
+                    .entier, .wide => .int,
+                    else => return f.fail("the function \"{s}\" is not in the subset of {s}", .{ @tagName(fc.f), f.profile.name }),
+                };
+                if (std.mem.indexOfScalar(Func, f.profile.funcs, func) == null)
+                    return f.fail("the function \"{s}\" is not in the subset of {s}", .{ @tagName(fc.f), f.profile.name });
+                var args = try f.a.alloc(*Expr, fc.args.len);
+                var any_double = false;
+                for (fc.args, 0..) |an, i| {
+                    args[i] = try f.lower(an);
+                    if (args[i].ty == .double) any_double = true;
+                }
+                if (fc.args.len == 0) return f.fail("{s}() needs an argument", .{@tagName(fc.f)});
+                const ty: Type = switch (func) {
+                    .int, .round => .int,
+                    .double, .sqrt => .double,
+                    .abs => args[0].ty,
+                    .min, .max => if (any_double) .double else .int,
+                };
+                if ((func == .double or func == .sqrt) and !f.profile.doubles) return f.fail("{s} has no doubles", .{f.profile.name});
+                if (func == .min or func == .max) {
+                    if (any_double) for (args) |*x| {
+                        x.* = try f.toDouble(x.*);
+                    };
+                } else if (fc.args.len != 1) return f.fail("{s}() takes one argument", .{@tagName(fc.f)});
+                if (func == .sqrt) args[0] = try f.toDouble(args[0]);
+                if (func == .int and args[0].ty == .int) return args[0];
+                if (func == .double and args[0].ty == .double) return args[0];
+                return f.mk(ty, .{ .func = .{ .f = func, .args = args } });
+            },
+        }
+    }
+
+    fn toDouble(f: *Front, e: *Expr) Error!*Expr {
+        if (e.ty == .double) return e;
+        if (!f.profile.doubles) return f.fail("{s} has no doubles", .{f.profile.name});
+        return f.mk(.double, .{ .func = .{ .f = .double, .args = try f.one(e) } });
+    }
+};
+
+fn eql(a: []const u8, b: []const u8) bool {
+    return std.mem.eql(u8, a, b);
+}
+
+/// Checks `text` against `profile`. On an error, `diag` has the line and
+/// the message, and the result is error.Subset.
+pub fn check(it: *Interp, a: std.mem.Allocator, profile: *const Profile, text: []const u8, diag: *Diag) Error!Program {
+    var f: Front = .{ .it = it, .a = a, .profile = profile, .diag = diag };
+    return f.program(text);
+}
+
+// ---- Tests ----
+
+const test_profile: Profile = .{
+    .name = "the test board",
+    .array_cmd = "t::array",
+    .builtins = &.{
+        .{ .cmd = "t::led", .args = &.{.{ .value = .int }}, .usage = "t::led VALUE" },
+        .{ .cmd = "t::pin", .sub = "mode", .args = &.{ .{ .value = .int }, .{ .word = &.{ "in", "out" } } }, .usage = "t::pin mode PIN in|out" },
+        .{ .cmd = "t::pin", .sub = "read", .args = &.{.{ .value = .int }}, .result = .int, .usage = "t::pin read PIN" },
+    },
+};
+
+fn testCheck(text: []const u8, diag: *Diag, arena: *std.heap.ArenaAllocator) Error!Program {
+    const it = try arena.allocator().create(Interp);
+    try it.init(std.testing.allocator);
+    defer it.deinit();
+    return check(it, arena.allocator(), &test_profile, text, diag);
+}
+
+fn expectError(text: []const u8, line: u32, part: []const u8) !void {
+    var arena: std.heap.ArenaAllocator = .init(std.testing.allocator);
+    defer arena.deinit();
+    var d: Diag = .{};
+    try std.testing.expectError(error.Subset, testCheck(text, &d, &arena));
+    std.testing.expect(std.mem.indexOf(u8, d.msg, part) != null) catch |e| {
+        std.debug.print("message: {s}\n", .{d.msg});
+        return e;
+    };
+    try std.testing.expectEqual(line, d.line);
+}
+
+test "a program with procs, globals, arrays, and builtins" {
+    var arena: std.heap.ArenaAllocator = .init(std.testing.allocator);
+    defer arena.deinit();
+    var d: Diag = .{};
+    const p = try testCheck(
+        \\t::array buf 8
+        \\proc sq {x} { return [expr {$x * $x}] }
+        \\proc fill {n} {
+        \\    global buf
+        \\    for {set i 0} {$i < $n} {incr i} { set buf($i) [sq $i] }
+        \\}
+        \\set total 0
+        \\fill 8
+        \\t::pin mode 13 out
+        \\while {$total < 100} {
+        \\    incr total [t::pin read 2]
+        \\    if {$total > 50} break
+        \\}
+        \\puts "total $total, half [expr {$total / 2.0 > 1}]"
+    , &d, &arena);
+    try std.testing.expectEqual(@as(usize, 3), p.procs.len);
+    try std.testing.expectEqual(Type.int, p.procs[1].ret.?);
+    try std.testing.expectEqual(Type.int, p.procs[1].slots.items[0]);
+    try std.testing.expectEqual(@as(usize, 1), p.globals.len);
+    try std.testing.expectEqual(@as(u32, 8), p.arrays[0].size);
+}
+
+test "the errors name the line and the fix" {
+    try expectError("set x 1\nlappend l 2", 2, "t::array name SIZE");
+    try expectError("set x 1\nset x 1.5", 2, "has one type");
+    try expectError("puts $y", 1, "read before it is set");
+    try expectError("set s hello", 1, "text exists only in puts");
+    try expectError("t::pin mode 3 sideways", 1, "in, out");
+    try expectError("t::pin blink 3", 1, "t::pin mode PIN in|out");
+    try expectError("proc f {a} {return $a}\nf 1\nf 1.5", 3, "Use int()");
+    try expectError("set x [expr {\"a\" eq \"b\"}]", 1, "compares text");
+    try expectError("foreach x {1 2} {}", 1, "for {set i 0}");
+    try expectError("set g 1\nproc f {} { return $g }\nset y [f]", 2, "global g");
+    try expectError("frob 1", 1, "not a command of the test board");
+    try expectError("set x [expr {2 ** 3}]", 1, "use *");
+    try expectError("set x 5000000000", 1, "32 bits");
+    try expectError("while {1} {}\nbreak", 2, "in a loop");
+}

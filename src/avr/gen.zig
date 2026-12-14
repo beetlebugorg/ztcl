@@ -1,0 +1,838 @@
+//! The AVR back end of the subset compiler: the profile of the board
+//! commands, and the code of a checked `front.Program` (docs/dev/avr-aot.md).
+//!
+//! The flash has the vectors, the data (the pin table, the texts of the
+//! stops, and the strings of `puts`), the start code, the interrupt of
+//! Timer0, the top level, the procs, and the routines of `rt.zig`. The
+//! data comes before the code, so its byte addresses are below 64 KB.
+//!
+//! The code of an expression leaves its value in A (r22 to r25). A
+//! binary operator computes its left side, pushes it, computes its
+//! right side, moves it to B (r18 to r21), and pops the left side to A.
+//! So each temporary value is on the stack, and a call keeps no value in
+//! a register. A local variable has a slot in the frame of its proc at
+//! Y + q. The globals, the arrays, and the millisecond counter are at
+//! fixed addresses after the start of the SRAM, which the start code
+//! clears. The SRAM above them is the stack.
+//!
+//! A proc call pushes the arguments in order and calls the proc. The
+//! proc saves Y, moves SP down by the size of its locals, and points Y
+//! at the new SP. Its slots are Y + 1 and up: the locals, then the saved
+//! Y, the return address, and the arguments, the last argument first.
+//! The caller moves SP back up past the arguments after the return. A
+//! proc checks the stack at its entry: Y below the end of the static
+//! data plus a margin stops the program with `stack`.
+//!
+//! An int has 32 bits. An add, a subtract, a multiply, a negation, or a
+//! shift whose result does not fit stops the program with `overflow`.
+//!
+//! Copyright (c) 2026 Jeremy Collins
+//! SPDX-License-Identifier: BSD-2-Clause
+
+const std = @import("std");
+const enc = @import("enc.zig");
+const rt_mod = @import("rt.zig");
+const board_mod = @import("board.zig");
+const front = @import("../subset/front.zig");
+
+const Asm = enc.Asm;
+const Label = enc.Label;
+const Rt = rt_mod.Rt;
+const Code = rt_mod.Code;
+const Board = board_mod.Board;
+const Expr = front.Expr;
+const Stmt = front.Stmt;
+
+/// The commands of the board, in the order of `Cmd`.
+pub const Cmd = enum { pin_mode, pin_write, pin_read, pin_toggle, adc, millis, delay, after, uart_read, uart_write, eeprom_read, eeprom_write };
+
+pub const profile: front.Profile = .{
+    .name = "avr",
+    .array_cmd = "avr::array",
+    // Soft f64 is task 04 of docs/dev/avr-aot-tasks.
+    .doubles = false,
+    .funcs = &.{ .int, .abs, .min, .max },
+    .builtins = &.{
+        .{ .cmd = "avr::pin", .sub = "mode", .args = &.{ .{ .value = .int }, .{ .word = &.{ "in", "out", "pullup" } } }, .usage = "avr::pin mode PIN in|out|pullup" },
+        .{ .cmd = "avr::pin", .sub = "write", .args = &.{ .{ .value = .int }, .{ .value = .int } }, .usage = "avr::pin write PIN 0|1" },
+        .{ .cmd = "avr::pin", .sub = "read", .args = &.{.{ .value = .int }}, .result = .int, .usage = "avr::pin read PIN" },
+        .{ .cmd = "avr::pin", .sub = "toggle", .args = &.{.{ .value = .int }}, .usage = "avr::pin toggle PIN" },
+        .{ .cmd = "avr::adc", .args = &.{.{ .value = .int }}, .result = .int, .usage = "avr::adc CHANNEL" },
+        .{ .cmd = "avr::millis", .result = .int, .usage = "avr::millis" },
+        .{ .cmd = "avr::delay", .args = &.{.{ .value = .int }}, .usage = "avr::delay MS" },
+        .{ .cmd = "after", .args = &.{.{ .value = .int }}, .usage = "after MS" },
+        .{ .cmd = "avr::uart", .sub = "read", .result = .int, .usage = "avr::uart read" },
+        .{ .cmd = "avr::uart", .sub = "write", .args = &.{.{ .value = .int }}, .usage = "avr::uart write BYTE" },
+        .{ .cmd = "avr::eeprom", .sub = "read", .args = &.{.{ .value = .int }}, .result = .int, .usage = "avr::eeprom read ADDR" },
+        .{ .cmd = "avr::eeprom", .sub = "write", .args = &.{ .{ .value = .int }, .{ .value = .int } }, .usage = "avr::eeprom write ADDR VALUE" },
+    },
+    .hints = &.{
+        .{ .cmd = "gets", .text = "read the serial port one byte at a time with avr::uart read" },
+        .{ .cmd = "clock", .text = "use avr::millis for the time since the start" },
+        .{ .cmd = "vwait", .text = "there is no event loop. Use a while loop with avr::millis" },
+    },
+};
+
+comptime {
+    std.debug.assert(profile.builtins.len == std.enums.values(Cmd).len);
+}
+
+pub const Image = struct {
+    words: []const u16,
+    /// The bytes of the code, of the data, and of the static SRAM.
+    code_bytes: u32,
+    data_bytes: u32,
+    static_bytes: u32,
+};
+
+pub const Error = error{ Subset, OutOfMemory };
+
+const margin = 64;
+
+const Frame = struct {
+    /// The offset from Y of each slot.
+    off: []u16,
+    locals: u16,
+    exit: Label,
+};
+
+pub const Gen = struct {
+    gpa: std.mem.Allocator,
+    board: *const Board,
+    prog: front.Program,
+    diag: *front.Diag,
+    a: Asm,
+    rt: Rt = undefined,
+    data: rt_mod.Data = .{},
+    /// The address of each global and each array.
+    global_addr: []u16 = &.{},
+    array_addr: []u16 = &.{},
+    proc_labels: []Label = &.{},
+    strings: std.StringHashMapUnmanaged(u32) = .empty,
+    frame: Frame = undefined,
+    proc: u16 = 0,
+    loops: std.ArrayList(struct { brk: Label, cont: Label }) = .empty,
+    line: u32 = 0,
+
+    fn fail(g: *Gen, comptime fmt: []const u8, args: anytype) Error {
+        g.diag.line = g.line;
+        g.diag.msg = try std.fmt.allocPrint(g.gpa, fmt, args);
+        return error.Subset;
+    }
+
+    fn e(g: *Gen, f: enc.Form, o: enc.Ops) Error!void {
+        g.a.emit(f, o) catch |err| return g.encErr(err);
+    }
+
+    fn encErr(g: *Gen, err: enc.Error) Error {
+        return switch (err) {
+            error.OutOfMemory => error.OutOfMemory,
+            else => g.fail("the code is too large: {s}", .{@errorName(err)}),
+        };
+    }
+
+    fn label(g: *Gen) Error!Label {
+        return g.a.newLabel() catch |err| g.encErr(err);
+    }
+
+    fn bind(g: *Gen, l: Label) void {
+        g.a.bind(l);
+    }
+
+    fn jmp(g: *Gen, l: Label) Error!void {
+        g.a.branch(.jmp, 0, l) catch |err| return g.encErr(err);
+    }
+
+    fn call(g: *Gen, l: Label) Error!void {
+        g.a.branch(.call, 0, l) catch |err| return g.encErr(err);
+    }
+
+    fn rtCall(g: *Gen, r: rt_mod.Routine) Error!void {
+        g.rt.call(r) catch |err| return g.encErr(err);
+    }
+
+    fn ldi(g: *Gen, r: u8, k: u32) Error!void {
+        try g.e(.ldi, .{ .a = r, .k = @intCast(k & 0xff) });
+    }
+
+    /// r14:r15 = the line, for a routine that can stop.
+    fn lineArg(g: *Gen) Error!void {
+        try g.ldi(30, g.line);
+        try g.ldi(31, g.line >> 8);
+        try g.e(.movw, .{ .a = 14, .b = 30 });
+    }
+
+    fn stop(g: *Gen, code: Code) Error!void {
+        g.rt.stopAt(code, g.line) catch |err| return g.encErr(err);
+    }
+
+    /// Jumps to `l` when A is 0. The long form reaches the whole flash.
+    fn jumpIfZero(g: *Gen, l: Label) Error!void {
+        try g.e(.mov, .{ .a = 0, .b = 22 });
+        try g.e(.@"or", .{ .a = 0, .b = 23 });
+        try g.e(.@"or", .{ .a = 0, .b = 24 });
+        try g.e(.@"or", .{ .a = 0, .b = 25 });
+        const skip = try g.label();
+        g.a.branch(.brbc, @backingInt(enc.Flag.z), skip) catch |err| return g.encErr(err);
+        try g.jmp(l);
+        g.bind(skip);
+    }
+
+    // ---- The image ----
+
+    pub fn build(g: *Gen) Error!Image {
+        const b = g.board;
+        g.a = Asm.init(g.gpa);
+        g.rt = .{ .gpa = g.gpa, .board = b, .a = &g.a };
+        const mcu = b.mcu;
+
+        // The static SRAM: the counter, the globals, the arrays.
+        var at: u32 = mcu.ram_start;
+        g.rt.millis_addr = @intCast(at);
+        at += 4;
+        g.global_addr = try g.gpa.alloc(u16, g.prog.globals.len);
+        for (g.prog.globals, 0..) |gl, i| {
+            g.global_addr[i] = @intCast(at);
+            at += size(gl.ty);
+        }
+        g.array_addr = try g.gpa.alloc(u16, g.prog.arrays.len);
+        for (g.prog.arrays, 0..) |ar, i| {
+            if (ar.ty != .int) return g.fail("array \"{s}\": doubles are not in the AVR back end yet", .{ar.name});
+            g.array_addr[i] = @intCast(@min(at, 0xffff));
+            at += ar.size * size(ar.ty);
+        }
+        const static_end = at;
+        if (static_end + margin + 64 > mcu.data_size) return g.fail("the globals and arrays need {d} bytes of SRAM, and {s} has {d}", .{ static_end - mcu.ram_start, mcu.name, mcu.data_size - mcu.ram_start });
+        g.rt.stack_limit = @intCast(static_end + margin);
+
+        // The vectors, then the data, then the code.
+        const start = try g.label();
+        const isr = try g.label();
+        const bad = try g.label();
+        g.rt.vectors(start, isr, bad) catch |err| return g.encErr(err);
+        g.data.base = g.a.here() * 2;
+        try g.rt.data(&g.data);
+        for (g.prog.procs) |p| try g.collect(p.body);
+        if (g.data.bytes.items.len % 2 != 0) try g.data.bytes.append(g.gpa, 0);
+        const data_bytes: u32 = @intCast(g.data.bytes.items.len);
+        if (g.data.base + data_bytes > 0x10000) return g.fail("the strings of puts are more than 64 KB", .{});
+        var i: usize = 0;
+        while (i < g.data.bytes.items.len) : (i += 2) {
+            try g.a.words.append(g.gpa, @as(u16, g.data.bytes.items[i + 1]) << 8 | g.data.bytes.items[i]);
+        }
+
+        g.proc_labels = try g.gpa.alloc(Label, g.prog.procs.len);
+        for (g.proc_labels) |*l| l.* = try g.label();
+
+        g.bind(start);
+        g.rt.start(mcu.ram_start, @intCast(static_end)) catch |err| return g.encErr(err);
+        try g.call(g.proc_labels[0]);
+        g.rt.call(.done) catch |err| return g.encErr(err);
+        g.bind(bad);
+        g.line = 0;
+        try g.stop(.irq);
+        g.bind(isr);
+        g.rt.isr() catch |err| return g.encErr(err);
+
+        for (g.prog.procs, 0..) |_, id| {
+            if (id != 0 and g.prog.procs[id].state != .done) continue;
+            try g.genProc(@intCast(id));
+        }
+        g.rt.emitUsed() catch |err| return g.encErr(err);
+        const words = g.a.finish() catch |err| return g.encErr(err);
+        if (words.len > mcu.flash_words) return g.fail("the program needs {d} bytes of flash, and {s} has {d}", .{ words.len * 2, mcu.name, mcu.flash_words * 2 });
+        return .{
+            .words = words,
+            .code_bytes = @intCast(words.len * 2 - data_bytes),
+            .data_bytes = data_bytes,
+            .static_bytes = static_end - mcu.ram_start,
+        };
+    }
+
+    fn size(t: front.Type) u16 {
+        return switch (t) {
+            .int => 4,
+            .double => 8,
+        };
+    }
+
+    /// Puts the strings of `puts` in the data.
+    fn collect(g: *Gen, body: []const Stmt) Error!void {
+        for (body) |s| switch (s.k) {
+            .puts => |p| for (p.parts) |part| switch (part) {
+                .text => |t| {
+                    if (g.strings.contains(t)) continue;
+                    if (std.mem.indexOfScalar(u8, t, 0) != null) {
+                        g.line = s.line;
+                        return g.fail("a NUL character in puts is not in the subset", .{});
+                    }
+                    try g.strings.put(g.gpa, t, try g.data.string(g.gpa, t));
+                },
+                .value => {},
+            },
+            .@"if" => |x| {
+                for (x.arms) |arm| try g.collect(arm.body);
+                try g.collect(x.els);
+            },
+            .loop => |l| {
+                try g.collect(l.body);
+                try g.collect(l.step);
+            },
+            else => {},
+        };
+    }
+
+    // ---- Procs ----
+
+    fn genProc(g: *Gen, id: u16) Error!void {
+        const p = g.prog.procs[id];
+        g.proc = id;
+        g.line = p.line;
+        g.bind(g.proc_labels[id]);
+        const slots = p.slots.items;
+        var off = try g.gpa.alloc(u16, slots.len);
+        var locals: u16 = 0;
+        for (slots[p.nargs..], p.nargs..) |t, i| {
+            off[i] = locals + 1;
+            locals += size(t);
+        }
+        var up: u16 = locals + 3 + g.board.mcu.pc_bytes;
+        var k = p.nargs;
+        while (k > 0) {
+            k -= 1;
+            off[k] = up;
+            up += size(slots[k]);
+        }
+        g.frame = .{ .off = off, .locals = locals, .exit = try g.label() };
+        // The prologue.
+        try g.e(.push, .{ .a = 28 });
+        try g.e(.push, .{ .a = 29 });
+        try g.e(.in, .{ .a = 28, .k = 0x3d });
+        try g.e(.in, .{ .a = 29, .k = 0x3e });
+        if (locals > 0) {
+            try g.e(.subi, .{ .a = 28, .k = @intCast(locals & 0xff) });
+            try g.e(.sbci, .{ .a = 29, .k = @intCast(locals >> 8) });
+            g.rt.spFromY() catch |err| return g.encErr(err);
+        }
+        // The stack check: Y >= the limit.
+        const ok = try g.label();
+        try g.ldi(26, g.rt.stack_limit);
+        try g.ldi(27, g.rt.stack_limit >> 8);
+        try g.e(.cp, .{ .a = 28, .b = 26 });
+        try g.e(.cpc, .{ .a = 29, .b = 27 });
+        g.a.branch(.brbc, @backingInt(enc.Flag.c), ok) catch |err| return g.encErr(err);
+        try g.stop(.stack);
+        g.bind(ok);
+        // The locals start at 0.
+        for (slots[p.nargs..], p.nargs..) |t, i| {
+            for (0..size(t)) |j| try g.stSlot(off[i] + @as(u16, @intCast(j)), 1);
+        }
+        try g.block(p.body);
+        // A proc that ends with no return gives 0.
+        try g.clearA();
+        g.bind(g.frame.exit);
+        if (locals > 0) {
+            try g.e(.subi, .{ .a = 28, .k = @intCast((0x10000 - @as(u32, locals)) & 0xff) });
+            try g.e(.sbci, .{ .a = 29, .k = @intCast(((0x10000 - @as(u32, locals)) >> 8) & 0xff) });
+            g.rt.spFromY() catch |err| return g.encErr(err);
+        }
+        try g.e(.pop, .{ .a = 29 });
+        try g.e(.pop, .{ .a = 28 });
+        try g.e(.ret, .{});
+    }
+
+    fn clearA(g: *Gen) Error!void {
+        try g.e(.eor, .{ .a = 22, .b = 22 });
+        try g.e(.eor, .{ .a = 23, .b = 23 });
+        try g.e(.movw, .{ .a = 24, .b = 22 });
+    }
+
+    /// Stores register r at Y + q. A q past 63 goes through Z.
+    fn stSlot(g: *Gen, q: u16, r: u8) Error!void {
+        if (q <= 63) return g.e(.std_y, .{ .a = r, .k = q });
+        try g.zFromY(q);
+        try g.e(.std_z, .{ .a = r, .k = 0 });
+    }
+
+    fn ldSlot(g: *Gen, r: u8, q: u16) Error!void {
+        if (q <= 63) return g.e(.ldd_y, .{ .a = r, .k = q });
+        try g.zFromY(q);
+        try g.e(.ldd_z, .{ .a = r, .k = 0 });
+    }
+
+    fn zFromY(g: *Gen, q: u16) Error!void {
+        const neg: u32 = 0x10000 - @as(u32, q);
+        try g.e(.movw, .{ .a = 30, .b = 28 });
+        try g.e(.subi, .{ .a = 30, .k = @intCast(neg & 0xff) });
+        try g.e(.sbci, .{ .a = 31, .k = @intCast((neg >> 8) & 0xff) });
+    }
+
+    // ---- Statements ----
+
+    fn block(g: *Gen, body: []const Stmt) Error!void {
+        for (body) |s| try g.stmt(s);
+    }
+
+    fn stmt(g: *Gen, s: Stmt) Error!void {
+        g.line = s.line;
+        switch (s.k) {
+            .set_local => |x| {
+                try g.expr(x.e);
+                for (0..4) |j| try g.stSlot(g.frame.off[x.slot] + @as(u16, @intCast(j)), @intCast(22 + j));
+            },
+            .set_global => |x| {
+                try g.expr(x.e);
+                for (0..4) |j| try g.e(.sts, .{ .a = @intCast(22 + j), .k = g.global_addr[x.id] + @as(i32, @intCast(j)) });
+            },
+            .set_elem => |x| {
+                try g.elemAddr(x.array, x.index);
+                try g.e(.push, .{ .a = 30 });
+                try g.e(.push, .{ .a = 31 });
+                try g.expr(x.e);
+                try g.e(.pop, .{ .a = 31 });
+                try g.e(.pop, .{ .a = 30 });
+                for (0..4) |j| try g.e(.std_z, .{ .a = @intCast(22 + j), .k = @intCast(j) });
+            },
+            .@"if" => |x| {
+                const end = try g.label();
+                for (x.arms) |arm| {
+                    const next = try g.label();
+                    g.line = s.line;
+                    try g.expr(arm.cond);
+                    try g.jumpIfZero(next);
+                    try g.block(arm.body);
+                    try g.jmp(end);
+                    g.bind(next);
+                }
+                try g.block(x.els);
+                g.bind(end);
+            },
+            .loop => |l| {
+                const top = try g.label();
+                const cont = try g.label();
+                const brk = try g.label();
+                g.bind(top);
+                g.line = s.line;
+                try g.expr(l.cond);
+                try g.jumpIfZero(brk);
+                try g.loops.append(g.gpa, .{ .brk = brk, .cont = cont });
+                try g.block(l.body);
+                _ = g.loops.pop();
+                g.bind(cont);
+                try g.block(l.step);
+                try g.jmp(top);
+                g.bind(brk);
+            },
+            .brk => try g.jmp(g.loops.items[g.loops.items.len - 1].brk),
+            .cont => try g.jmp(g.loops.items[g.loops.items.len - 1].cont),
+            .ret => |r| {
+                if (r) |x| try g.expr(x) else try g.clearA();
+                try g.jmp(g.frame.exit);
+            },
+            .eval => |x| try g.expr(x),
+            .puts => |p| {
+                for (p.parts) |part| switch (part) {
+                    .text => |t| {
+                        const addr = g.strings.get(t).?;
+                        try g.ldi(30, addr);
+                        try g.ldi(31, addr >> 8);
+                        try g.rtCall(.puts_flash);
+                    },
+                    .value => |x| {
+                        try g.expr(x);
+                        try g.rtCall(.print_int);
+                    },
+                };
+                if (p.newline) {
+                    try g.ldi(24, '\n');
+                    try g.rtCall(.put_byte);
+                }
+            },
+        }
+    }
+
+    /// Z = the address of element `index` of `array`, after the check
+    /// of the index.
+    fn elemAddr(g: *Gen, array: u16, index: *const Expr) Error!void {
+        const ar = g.prog.arrays[array];
+        try g.expr(index);
+        // 0 <= index < size, unsigned.
+        const ok = try g.label();
+        const bad = try g.label();
+        try g.e(.mov, .{ .a = 0, .b = 24 });
+        try g.e(.@"or", .{ .a = 0, .b = 25 });
+        g.a.branch(.brbc, @backingInt(enc.Flag.z), bad) catch |err| return g.encErr(err);
+        try g.ldi(26, ar.size);
+        try g.ldi(27, ar.size >> 8);
+        try g.e(.cp, .{ .a = 22, .b = 26 });
+        try g.e(.cpc, .{ .a = 23, .b = 27 });
+        g.a.branch(.brbs, @backingInt(enc.Flag.c), ok) catch |err| return g.encErr(err);
+        g.bind(bad);
+        try g.stop(.index);
+        g.bind(ok);
+        try g.e(.movw, .{ .a = 30, .b = 22 });
+        try g.e(.add, .{ .a = 30, .b = 30 });
+        try g.e(.adc, .{ .a = 31, .b = 31 });
+        try g.e(.add, .{ .a = 30, .b = 30 });
+        try g.e(.adc, .{ .a = 31, .b = 31 });
+        const base = g.array_addr[array];
+        const neg: u32 = 0x10000 - @as(u32, base);
+        try g.e(.subi, .{ .a = 30, .k = @intCast(neg & 0xff) });
+        try g.e(.sbci, .{ .a = 31, .k = @intCast((neg >> 8) & 0xff) });
+    }
+
+    // ---- Expressions ----
+
+    fn pushA(g: *Gen) Error!void {
+        for ([_]u8{ 25, 24, 23, 22 }) |r| try g.e(.push, .{ .a = r });
+    }
+
+    fn popA(g: *Gen) Error!void {
+        for ([_]u8{ 22, 23, 24, 25 }) |r| try g.e(.pop, .{ .a = r });
+    }
+
+    fn aToB(g: *Gen) Error!void {
+        try g.e(.movw, .{ .a = 18, .b = 22 });
+        try g.e(.movw, .{ .a = 20, .b = 24 });
+    }
+
+    /// The left side in A and the right side in B.
+    fn operands(g: *Gen, x: *const Expr, y: *const Expr) Error!void {
+        if (y.k == .int) {
+            try g.expr(x);
+            const v: u32 = @bitCast(y.k.int);
+            for (0..4) |j| try g.ldi(@intCast(18 + j), v >> @intCast(8 * j));
+            return;
+        }
+        try g.expr(x);
+        try g.pushA();
+        try g.expr(y);
+        try g.aToB();
+        try g.popA();
+    }
+
+    fn overflowCheck(g: *Gen) Error!void {
+        const ok = try g.label();
+        g.a.branch(.brbc, @backingInt(enc.Flag.v), ok) catch |err| return g.encErr(err);
+        try g.stop(.overflow);
+        g.bind(ok);
+    }
+
+    /// A = 1 when the flag of the last compare is in `set`, else 0.
+    fn setIf(g: *Gen, f: enc.Form, flag: enc.Flag) Error!void {
+        try g.ldi(22, 1);
+        const done = try g.label();
+        g.a.branch(f, @backingInt(flag), done) catch |err| return g.encErr(err);
+        try g.ldi(22, 0);
+        g.bind(done);
+        try g.ldi(23, 0);
+        try g.ldi(24, 0);
+        try g.ldi(25, 0);
+    }
+
+    fn cmpAB(g: *Gen) Error!void {
+        try g.e(.cp, .{ .a = 22, .b = 18 });
+        try g.e(.cpc, .{ .a = 23, .b = 19 });
+        try g.e(.cpc, .{ .a = 24, .b = 20 });
+        try g.e(.cpc, .{ .a = 25, .b = 21 });
+    }
+
+    fn cmpBA(g: *Gen) Error!void {
+        try g.e(.cp, .{ .a = 18, .b = 22 });
+        try g.e(.cpc, .{ .a = 19, .b = 23 });
+        try g.e(.cpc, .{ .a = 20, .b = 24 });
+        try g.e(.cpc, .{ .a = 21, .b = 25 });
+    }
+
+    /// A = 1 when A is not 0, else 0.
+    fn truthA(g: *Gen) Error!void {
+        try g.e(.@"or", .{ .a = 22, .b = 23 });
+        try g.e(.@"or", .{ .a = 22, .b = 24 });
+        try g.e(.@"or", .{ .a = 22, .b = 25 });
+        try g.setIf(.brbc, .z);
+    }
+
+    fn expr(g: *Gen, x: *const Expr) Error!void {
+        if (x.ty == .double) return g.fail("doubles are not in the AVR back end yet", .{});
+        const saved = g.line;
+        defer g.line = saved;
+        if (x.line != 0) g.line = x.line;
+        switch (x.k) {
+            .int => |v| {
+                const u: u32 = @bitCast(v);
+                for (0..4) |j| try g.ldi(@intCast(22 + j), u >> @intCast(8 * j));
+            },
+            .dbl => unreachable,
+            .local => |s| for (0..4) |j| try g.ldSlot(@intCast(22 + j), g.frame.off[s] + @as(u16, @intCast(j))),
+            .global => |id| for (0..4) |j| try g.e(.lds, .{ .a = @intCast(22 + j), .k = g.global_addr[id] + @as(i32, @intCast(j)) }),
+            .elem => |el| {
+                try g.elemAddr(el.array, el.index);
+                for (0..4) |j| try g.e(.ldd_z, .{ .a = @intCast(22 + j), .k = @intCast(j) });
+            },
+            .un => |u| {
+                try g.expr(u.a);
+                switch (u.op) {
+                    .neg => {
+                        try g.aToB();
+                        try g.clearA();
+                        try g.e(.sub, .{ .a = 22, .b = 18 });
+                        try g.e(.sbc, .{ .a = 23, .b = 19 });
+                        try g.e(.sbc, .{ .a = 24, .b = 20 });
+                        try g.e(.sbc, .{ .a = 25, .b = 21 });
+                        try g.overflowCheck();
+                    },
+                    .not => {
+                        try g.e(.@"or", .{ .a = 22, .b = 23 });
+                        try g.e(.@"or", .{ .a = 22, .b = 24 });
+                        try g.e(.@"or", .{ .a = 22, .b = 25 });
+                        try g.setIf(.brbs, .z);
+                    },
+                    .bitnot => for (22..26) |r| try g.e(.com, .{ .a = @intCast(r) }),
+                }
+            },
+            .bin => |b| try g.binary(b.op, b.a, b.b),
+            .cond => |c| {
+                const other = try g.label();
+                const end = try g.label();
+                try g.expr(c[0]);
+                try g.jumpIfZero(other);
+                try g.expr(c[1]);
+                try g.jmp(end);
+                g.bind(other);
+                try g.expr(c[2]);
+                g.bind(end);
+            },
+            .call => |c| {
+                var bytes: u16 = 0;
+                for (c.args) |arg| {
+                    try g.expr(arg);
+                    try g.pushA();
+                    bytes += 4;
+                }
+                try g.call(g.proc_labels[c.proc]);
+                if (bytes > 0) {
+                    // SP up past the arguments; A keeps the result.
+                    try g.e(.in, .{ .a = 26, .k = 0x3d });
+                    try g.e(.in, .{ .a = 27, .k = 0x3e });
+                    try g.e(.adiw, .{ .a = 26, .k = @intCast(@min(bytes, 63)) });
+                    var left = bytes -| 63;
+                    while (left > 0) : (left -|= 63) try g.e(.adiw, .{ .a = 26, .k = @intCast(@min(left, 63)) });
+                    try g.e(.in, .{ .a = 0, .k = 0x3f });
+                    try g.e(.bclr, .{ .b = 7 });
+                    try g.e(.out, .{ .a = 27, .k = 0x3e });
+                    try g.e(.out, .{ .a = 0, .k = 0x3f });
+                    try g.e(.out, .{ .a = 26, .k = 0x3d });
+                }
+            },
+            .builtin => |bi| try g.builtin(@fromBackingInt(@intCast(bi.id)), bi.args),
+            .func => |f| switch (f.f) {
+                .int, .double, .sqrt, .round => return g.fail("{s}() of a double is not in the AVR back end yet", .{@tagName(f.f)}),
+                .abs => {
+                    try g.expr(f.args[0]);
+                    const pos = try g.label();
+                    try g.e(.sbrs, .{ .a = 25, .b = 7 });
+                    g.a.branch(.rjmp, 0, pos) catch |err| return g.encErr(err);
+                    try g.aToB();
+                    try g.clearA();
+                    try g.e(.sub, .{ .a = 22, .b = 18 });
+                    try g.e(.sbc, .{ .a = 23, .b = 19 });
+                    try g.e(.sbc, .{ .a = 24, .b = 20 });
+                    try g.e(.sbc, .{ .a = 25, .b = 21 });
+                    try g.overflowCheck();
+                    g.bind(pos);
+                },
+                .min, .max => {
+                    try g.expr(f.args[0]);
+                    for (f.args[1..]) |arg| {
+                        try g.pushA();
+                        try g.expr(arg);
+                        try g.aToB();
+                        try g.popA();
+                        // Keep A when A < B for min, A >= B for max.
+                        const keep = try g.label();
+                        try g.cmpAB();
+                        g.a.branch(if (f.f == .min) .brbs else .brbc, @backingInt(enc.Flag.s), keep) catch |err| return g.encErr(err);
+                        try g.e(.movw, .{ .a = 22, .b = 18 });
+                        try g.e(.movw, .{ .a = 24, .b = 20 });
+                        g.bind(keep);
+                    }
+                },
+            },
+        }
+    }
+
+    fn binary(g: *Gen, op: front.BinOp, x: *const Expr, y: *const Expr) Error!void {
+        switch (op) {
+            .land, .lor => {
+                // A short circuit, as in Tcl.
+                const end = try g.label();
+                const rhs = try g.label();
+                try g.expr(x);
+                try g.truthA();
+                // land: 0 ends with 0. lor: 1 ends with 1.
+                try g.e(.cpi, .{ .a = 22, .k = 0 });
+                g.a.branch(if (op == .land) .brbc else .brbs, @backingInt(enc.Flag.z), rhs) catch |err| return g.encErr(err);
+                try g.jmp(end);
+                g.bind(rhs);
+                try g.expr(y);
+                try g.truthA();
+                g.bind(end);
+                return;
+            },
+            else => {},
+        }
+        try g.operands(x, y);
+        switch (op) {
+            .add => {
+                try g.e(.add, .{ .a = 22, .b = 18 });
+                try g.e(.adc, .{ .a = 23, .b = 19 });
+                try g.e(.adc, .{ .a = 24, .b = 20 });
+                try g.e(.adc, .{ .a = 25, .b = 21 });
+                try g.overflowCheck();
+            },
+            .sub => {
+                try g.e(.sub, .{ .a = 22, .b = 18 });
+                try g.e(.sbc, .{ .a = 23, .b = 19 });
+                try g.e(.sbc, .{ .a = 24, .b = 20 });
+                try g.e(.sbc, .{ .a = 25, .b = 21 });
+                try g.overflowCheck();
+            },
+            .band, .bor, .bxor => {
+                const f: enc.Form = switch (op) {
+                    .band => .@"and",
+                    .bor => .@"or",
+                    else => .eor,
+                };
+                for (0..4) |j| try g.e(f, .{ .a = @intCast(22 + j), .b = @intCast(18 + j) });
+            },
+            .mul, .div, .mod, .shl, .shr => {
+                try g.lineArg();
+                try g.rtCall(switch (op) {
+                    .mul => .mul,
+                    .div => .div,
+                    .mod => .mod,
+                    .shl => .shl,
+                    else => .shr,
+                });
+            },
+            .eq => {
+                try g.cmpAB();
+                try g.setIf(.brbs, .z);
+            },
+            .ne => {
+                try g.cmpAB();
+                try g.setIf(.brbc, .z);
+            },
+            .lt => {
+                try g.cmpAB();
+                try g.setIf(.brbs, .s);
+            },
+            .ge => {
+                try g.cmpAB();
+                try g.setIf(.brbc, .s);
+            },
+            .gt => {
+                try g.cmpBA();
+                try g.setIf(.brbs, .s);
+            },
+            .le => {
+                try g.cmpBA();
+                try g.setIf(.brbc, .s);
+            },
+            .land, .lor => unreachable,
+        }
+    }
+
+    fn builtin(g: *Gen, c: Cmd, args: []const *Expr) Error!void {
+        // The reserved pins of the board, when the pin is a number.
+        switch (c) {
+            .pin_mode, .pin_write, .pin_toggle => if (args[0].k == .int) {
+                const pin = args[0].k.int;
+                if (pin >= 0) if (g.board.isReserved(@intCast(pin))) |r| {
+                    return g.fail("pin {d} is {s} on {s}: a script may not drive it", .{ pin, r.what, g.board.name });
+                };
+            },
+            else => {},
+        }
+        switch (args.len) {
+            0 => {},
+            1 => try g.expr(args[0]),
+            else => try g.operands(args[0], args[1]),
+        }
+        switch (c) {
+            .pin_mode, .pin_write, .pin_read, .pin_toggle, .adc, .eeprom_read, .eeprom_write => try g.lineArg(),
+            else => {},
+        }
+        try g.rtCall(switch (c) {
+            .pin_mode => .pin_mode,
+            .pin_write => .pin_write,
+            .pin_read => .pin_read,
+            .pin_toggle => .pin_toggle,
+            .adc => .adc,
+            .millis => .millis,
+            .delay, .after => .delay,
+            .uart_read => .uart_read,
+            .uart_write => blk: {
+                try g.e(.mov, .{ .a = 24, .b = 22 });
+                break :blk .put_byte;
+            },
+            .eeprom_read => .eeprom_read,
+            .eeprom_write => .eeprom_write,
+        });
+    }
+};
+
+/// Compiles a checked program for `board`.
+pub fn build(gpa: std.mem.Allocator, board: *const Board, prog: front.Program, diag: *front.Diag) Error!Image {
+    var g: Gen = .{ .gpa = gpa, .board = board, .prog = prog, .diag = diag, .a = undefined };
+    return g.build();
+}
+
+const Interp = @import("../interp.zig").Interp;
+const sim = @import("sim.zig");
+
+/// Checks and compiles `text` for `board`. `a` is an arena: the image
+/// lives in it.
+pub fn compile(a: std.mem.Allocator, board: *const Board, text: []const u8, diag: *front.Diag) Error!Image {
+    const it = try a.create(Interp);
+    try it.init(a);
+    defer it.deinit();
+    const prog = try front.check(it, a, &profile, text, diag);
+    return build(a, board, prog, diag);
+}
+
+pub const RunResult = struct {
+    out: []const u8,
+    stop: sim.Stop,
+    /// GPIOR0 at the stop: a `rt.Code`.
+    code: u8,
+    cycles: u64,
+};
+
+pub const RunOptions = struct {
+    max_cycles: u64 = 100_000_000,
+    in: []const u8 = "",
+    adc: [16]u16 = @splat(0),
+    trace: ?*std.ArrayList(sim.Write) = null,
+    /// The pins that something outside drives, and their levels.
+    drive: []const Drive = &.{},
+};
+
+pub const Drive = struct { pin: u8, level: u1 };
+
+/// Runs an image in the simulator of `board`. The output lives in `gpa`.
+pub fn simulate(gpa: std.mem.Allocator, board: *const Board, words: []const u16, opts: RunOptions) !RunResult {
+    var c = try sim.Cpu.init(gpa, board.mcu);
+    defer c.deinit();
+    try c.load(0, words);
+    try c.in.appendSlice(gpa, opts.in);
+    c.adc_in = opts.adc;
+    c.trace = opts.trace;
+    for (opts.drive) |dr| {
+        if (dr.pin >= board.pins.len) continue;
+        const p = board.pins[dr.pin];
+        c.drive(@backingInt(p.port), p.bit, dr.level);
+    }
+    const st = c.run(opts.max_cycles);
+    return .{ .out = try gpa.dupe(u8, c.out.items), .stop = st, .code = c.data[sim.GPIOR0], .cycles = c.cycles };
+}

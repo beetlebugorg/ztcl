@@ -1013,6 +1013,7 @@ fn helpText(args: []const [:0]const u8) ?[]const u8 {
         .{ "run", tcl.runcmd.usage },
         .{ "test", tcl.testcmd.usage },
         .{ "build", @import("buildcmd.zig").usage },
+        .{ "avr", @import("avr.zig").usage },
         .{ "runtime", tcl.runtimecmd.usage },
         .{ "sdk", tcl.sdkcmd.usage },
         .{ "compile", @import("compile.zig").usage ++ @import("compilecmd.zig").usage },
@@ -1405,6 +1406,14 @@ pub fn runWith(init: std.process.Init, setup: ?*const fn (*tcl.Interp) anyerror!
             try tcl.sdkcmd.run(io, arena, init.environ_map, args[2..], out, &err_w.interface);
         out.flush() catch {};
         err_w.interface.flush() catch {};
+        if (code != 0) std.process.exit(code);
+        return;
+    }
+    if (setup == null and args.len > 1 and std.mem.eql(u8, args[1], "avr")) {
+        var avr_buf: [4096]u8 = undefined;
+        var avr_w: Io.File.Writer = .initStreaming(tcl.sys.stdFile(.stdout()), io, &avr_buf);
+        const code = try @import("avr.zig").run(io, arena, args[2..], &avr_w.interface);
+        avr_w.interface.flush() catch {};
         if (code != 0) std.process.exit(code);
         return;
     }
