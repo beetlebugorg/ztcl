@@ -1156,11 +1156,11 @@ test "the precisions fma, bf16, and fp16 stay within their bounds" {
     }, 1 << 30, null);
 }
 
-// A precise build frees the buffers of unreachable tensors inside a
-// command, so a loop in a proc keeps to the limit (ztcl#2287). A native
-// build scans its stack, where an old word can keep a tensor.
-test "the GPU memory limit holds in a proc in a precise build" {
-    if (!@import("../gc.zig").precise) return error.SkipZigTest;
+// The collector frees the buffers of unreachable tensors inside a
+// command, so a loop in a proc keeps to the limit (ztcl#2287). The test
+// runs in each build: a native build with the JIT keeps to the limit too
+// (ztcl#2333).
+test "the GPU memory limit holds in a proc" {
     if (!try haveGpu()) return;
     try evalGpu(&.{
         .{ "proc gpuLoop {} { set h [zeros {100000}]; for {set i 0} {$i < 300} {incr i} { set g [to gpu $h]; set g [add $g 1] }; lindex [flat [to cpu $g]] 0 }; gpuLoop", "1.0" },
