@@ -1,0 +1,1 @@
+- **`cd` in libztcl moves the folder of the process, as in Tcl** (#1635): `Tcl_FSGetCwd` and the path slots of C with a relative path see the folder of the last `cd`, and `pwd` sees a `Tcl_FSChdir` of C. The `ztcl` program and the default interpreter keep a folder for each interpreter, as before.
