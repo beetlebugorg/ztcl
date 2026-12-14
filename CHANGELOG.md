@@ -86,22 +86,22 @@ Tcl 9.1 compatibility of `clock`, zipfs, the Safe Base, and TclOO; command value
 
 ### Fixed
 
-- he unit tests of a glob of a case and of file link pass when .zig-cache is a link to a shared cache, also on Windows (#2357).
+- The unit tests of a glob of a case and of file link pass when .zig-cache is a link to a shared cache, also on Windows (#2357).
 -  `fileevent readable` fires again after `chan configure -translation` while a partial character waits in the input, and `fcopy` sends its output before each read, as Tcl does (#2383). Before, io-39.17 and io-53.12.1 of the Tcl suite waited for ever.
-- dict` takes a unique prefix of a subcommand, such as `dict getd`, as Tcl does. With `--tcl 9.1`, `chan configure -eofchar` gives the end character of the input only, one value, as Tcl 9 does (#2383).
-- ith `--tcl 9.1`, `-eofchar` sets the end character of the input only, and the close of a channel writes no end character, as in Tcl 9 (#2383).
-- ith `--tcl 9.1`, `package require` gives the error of a failed `ifneeded` script as it is, with the script in the trace, finds a circular dependency, and treats `return` in the script as a bad return code, as Tcl 9.1 does (#2383).
-- ith `--tcl 9.1`, an encoding error of a read with `-profile strict` gives the text that the read decoded before the error as the option `-data` of the error, as Tcl 9 does (#2383).
-- ith `--tcl 9.1`, a character above U+00FF to a channel in iso8859-1 with `-profile strict` is an error, as in Tcl 9 (#2383).
-- ith `--tcl 9.1`, a channel in a table encoding, such as ascii, reads with its `-profile`: with strict, a byte with no character is an error of `read`, `gets`, and `fcopy`, with the text before it as `-data`, as in Tcl 9 (#2383).
-- ith `--tcl 9.1`, a channel in a table encoding, such as ascii, writes with its `-profile`: with strict, a character with no byte is an error of `puts` and `fcopy`, as in Tcl 9 (#2383).
-- ith `--tcl 9.1`, a character above U+00FF to a channel with `-translation binary` is an error (a channel in iso8859-1 by its encoding writes `?`) of the profile strict, also in `fcopy`, as in Tcl 9 (#2383).
-- clOO of the 9.1 mode follows tclsh 9.1 in more places (#2383). Each object has the command `myclass`, which calls a method of its class. The objects of `oo::singleton` have the mixin `oo::SingletonInstance`. A relative name of `definitionnamespace` is in the namespace of the caller. `self` with no words works only in the frame of the definition script. `classvariable` refuses a name with `::` or an array element. A property name with a parenthesis is an error. In `configure`, a `break` or a `continue` of a getter or a setter is an error, a `return -level 2` leaves `configure` too, and an error of `property` or `configure` shows the words of the call of the script.
-- he tcltest of the suite runner gives the errors of tcltest for a bad `-match` mode and a `customMatch` script that is not complete, fails a test whose match command gives no boolean, and writes the report of a failed test in the body of another test to the output of the outer test. The Tcl 9.1 `tcltest.test` goes from 108 to 122 tests (#2383).
-- n the tcltest of the suite runner, a test in a test that checks its output writes to the output of the outer test, and the report of a failed test names a wrong return code, as tcltest does. The Tcl 9.1 `tcltest.test` goes from 122 to 125 tests (#2383).
-- or the target of an alias with no command, the name of the unknown handler counts from the global namespace, as in Tcl.
-- n error in an enter trace of `trace add execution` gives the error trace of the trace script with the line `(enter trace on "CMD")`, and `-errorstack` names the trace script, as in Tcl.
-- he error trace of a division by zero and of zero to a negative power starts with "invoked from within", as in Tcl. With `--tcl 9.1`, an error of `interp eval` names the line of the script, as `("interp eval" body line 3)`.
+- `dict` takes a unique prefix of a subcommand, such as `dict getd`, as Tcl does. With `--tcl 9.1`, `chan configure -eofchar` gives the end character of the input only, one value, as Tcl 9 does (#2383).
+- With `--tcl 9.1`, `-eofchar` sets the end character of the input only, and the close of a channel writes no end character, as in Tcl 9 (#2383).
+- With `--tcl 9.1`, `package require` gives the error of a failed `ifneeded` script as it is, with the script in the trace, finds a circular dependency, and treats `return` in the script as a bad return code, as Tcl 9.1 does (#2383).
+- With `--tcl 9.1`, an encoding error of a read with `-profile strict` gives the text that the read decoded before the error as the option `-data` of the error, as Tcl 9 does (#2383).
+- With `--tcl 9.1`, a character above U+00FF to a channel in iso8859-1 with `-profile strict` is an error, as in Tcl 9 (#2383).
+- With `--tcl 9.1`, a channel in a table encoding, such as ascii, reads with its `-profile`: with strict, a byte with no character is an error of `read`, `gets`, and `fcopy`, with the text before it as `-data`, as in Tcl 9 (#2383).
+- With `--tcl 9.1`, a channel in a table encoding, such as ascii, writes with its `-profile`: with strict, a character with no byte is an error of `puts` and `fcopy`, as in Tcl 9 (#2383).
+- With `--tcl 9.1`, a character above U+00FF to a channel with `-translation binary` is an error (a channel in iso8859-1 by its encoding writes `?`) of the profile strict, also in `fcopy`, as in Tcl 9 (#2383).
+- TclOO of the 9.1 mode follows tclsh 9.1 in more places (#2383). Each object has the command `myclass`, which calls a method of its class. The objects of `oo::singleton` have the mixin `oo::SingletonInstance`. A relative name of `definitionnamespace` is in the namespace of the caller. `self` with no words works only in the frame of the definition script. `classvariable` refuses a name with `::` or an array element. A property name with a parenthesis is an error. In `configure`, a `break` or a `continue` of a getter or a setter is an error, a `return -level 2` leaves `configure` too, and an error of `property` or `configure` shows the words of the call of the script.
+- The tcltest of the suite runner gives the errors of tcltest for a bad `-match` mode and a `customMatch` script that is not complete, fails a test whose match command gives no boolean, and writes the report of a failed test in the body of another test to the output of the outer test. The Tcl 9.1 `tcltest.test` goes from 108 to 122 tests (#2383).
+- In the tcltest of the suite runner, a test in a test that checks its output writes to the output of the outer test, and the report of a failed test names a wrong return code, as tcltest does. The Tcl 9.1 `tcltest.test` goes from 122 to 125 tests (#2383).
+- For the target of an alias with no command, the name of the unknown handler counts from the global namespace, as in Tcl.
+- An error in an enter trace of `trace add execution` gives the error trace of the trace script with the line `(enter trace on "CMD")`, and `-errorstack` names the trace script, as in Tcl.
+- The error trace of a division by zero and of zero to a negative power starts with "invoked from within", as in Tcl. With `--tcl 9.1`, an error of `interp eval` names the line of the script, as `("interp eval" body line 3)`.
 
 ## v1.0.0-beta.19 (2026-12-12)
 
