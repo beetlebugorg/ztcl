@@ -14,7 +14,7 @@ The Thread extension, Zoran Vasiljevic and the Tcl Core Team. https://core.tcl-l
 
 The `tests/thread.test` file of Tcl 8.6.16, and the tests with the `thread` constraint in `socket.test` and `unixNotfy.test`. https://github.com/tcltk/tcl/tree/core-8-6-16/tests
 
-**License:** Tcl/Tk License (BSD style)
+**License:** Tcl/Tk License (BSD style). The terms are in [`licenses/tcl-license.txt`](../../licenses/tcl-license.txt).
 
 **How ztcl uses it:** `./dev suite run` runs the files. The repository has no copy of them.
 
