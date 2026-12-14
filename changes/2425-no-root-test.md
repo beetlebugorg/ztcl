@@ -1,0 +1,1 @@
+- **The unit test of file commands with no root folder runs on each platform** (#2425): it checks that the commands do not panic, and checks the answers of Windows only on Windows.
