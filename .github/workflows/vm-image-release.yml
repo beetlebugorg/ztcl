@@ -65,7 +65,7 @@ jobs:
             echo "| arch | file | SHA-256 |"
             echo "|---|---|---|"
             for a in arm64 x86_64; do
-              jq -r --arg a "$a" '.archs[$a] | "| \($a) | \(.kernel.file) | \(.kernel.sha256) |", (.disks[] | "| \($a) | \(.file) | \(.sha256) |")' $m
+              jq -r --arg a "$a" '.archs[$a] | "| \($a) | \(.kernel.file) | \(.kernel.sha256) |", (.agent // empty | "| \($a) | \(.file) | \(.sha256) |"), (.disks[] | "| \($a) | \(.file) | \(.sha256) |")' $m
             done
             echo
             for a in arm64 x86_64; do
@@ -83,5 +83,5 @@ jobs:
         run: |
           gh release create "$GITHUB_REF_NAME" --verify-tag --prerelease \
             --title "ztcl guest image ${GITHUB_REF_NAME#vm-image-v}" --notes-file notes.md \
-            rel/manifest.json rel/manifest.json.sig rel/arm64-Image rel/arm64-root.img rel/arm64-tools.img rel/x86_64-bzImage rel/x86_64-root.img rel/x86_64-tools.img \
+            rel/manifest.json rel/manifest.json.sig rel/arm64-Image rel/arm64-root.img rel/arm64-tools.img rel/arm64-ztcl-agent rel/x86_64-bzImage rel/x86_64-root.img rel/x86_64-tools.img rel/x86_64-ztcl-agent \
             src/linux-*.tar.xz src/linux-*-COPYING src/linux-*-GPL-2.0 src/linux-*-Linux-syscall-note src/ztcl-guest-kernel-*.tar.gz src/tools-sources.tar.gz

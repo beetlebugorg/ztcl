@@ -11,6 +11,8 @@ const ztcl = b.dependency("ztcl", .{});
 const agent = ztcl.artifact("ztcl-agent-x86_64");
 ```
 
+The release of the guest image also has the agent as the asset `ARCH-ztcl-agent` (`x86_64-ztcl-agent`, `arm64-ztcl-agent`). The signed manifest lists it with its SHA-256 in the field `agent` of each architecture, so a project can take it without a build of Zig (ztcl#2341).
+
 The guest images of ztcl build the agent with `zig build-exe` in `tools/vm-guest/image.tcl` and `pack.tcl`.
 
 ## The start

@@ -10,6 +10,7 @@
 #   out/root.img     a squashfs root (BusyBox with the links of its
 #                    applets, the time zone data, and the agent) with its
 #                    dm-verity hash tree after the data
+#   out/ztcl-agent   the agent, a static program with no libc
 #   out/ARCH.json    the entry of the architecture for manifest.tcl: the
 #                    kernel, the disk, its verity parameters, and the
 #                    command line, with the SHA-256 of each file
@@ -57,6 +58,9 @@ if {[file isdirectory $out/zoneinfo]} {
     exec cp -a $out/zoneinfo $root/usr/share/zoneinfo
 }
 file attributes $root/sbin/agent -permissions 0755
+# The same file is an asset of the release, for a root disk of a project
+# (ztcl#2341).
+exec cp $root/sbin/agent $out/ztcl-agent
 file delete -force $out/root.img
 vmg::must mksquashfs $root $out/root.img -noappend -all-root -no-xattrs -comp gzip \
     -mkfs-time 0 -all-time 0 -reproducible -quiet
@@ -82,7 +86,7 @@ if {[file isfile $out/tools.img]} {
 set cmdline "init=/sbin/agent root=/dev/dm-0 rootfstype=squashfs ro dm-mod.waitfor=$waitfor dm-mod.create=\"$devices\" quiet"
 proc esc {s} {string map [list \\ \\\\ \" \\\"] $s}
 set size [file size $out/root.img]
-vmg::write $out/$arch.json "\{\"kernel\":\{\"file\":\"$arch-$kernel\",\"sha256\":\"[vmg::sum $out/$kernel]\"\},\"cmdline\":\"[esc $cmdline]\",\"disks\":\[\{\"name\":\"root\",\"file\":\"$arch-root.img\",\"sha256\":\"[vmg::sum $out/root.img]\",\"size\":$size,\"read_only\":true,\"verity\":\{\"root_hash\":\"$hash\",\"salt\":\"$salt\",\"data_block\":4096,\"hash_block\":4096,\"hash_offset\":$data\}\}$tools\]\}\n"
+vmg::write $out/$arch.json "\{\"kernel\":\{\"file\":\"$arch-$kernel\",\"sha256\":\"[vmg::sum $out/$kernel]\"\},\"agent\":\{\"file\":\"$arch-ztcl-agent\",\"sha256\":\"[vmg::sum $out/ztcl-agent]\"\},\"cmdline\":\"[esc $cmdline]\",\"disks\":\[\{\"name\":\"root\",\"file\":\"$arch-root.img\",\"sha256\":\"[vmg::sum $out/root.img]\",\"size\":$size,\"read_only\":true,\"verity\":\{\"root_hash\":\"$hash\",\"salt\":\"$salt\",\"data_block\":4096,\"hash_block\":4096,\"hash_offset\":$data\}\}$tools\]\}\n"
 puts "$arch: kernel [vmg::sum $out/$kernel]"
 puts "$arch: root.img [vmg::sum $out/root.img]"
 puts "$arch: verity root hash $hash"

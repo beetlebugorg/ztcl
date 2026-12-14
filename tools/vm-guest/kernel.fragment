@@ -93,3 +93,15 @@ CONFIG_SECURITY=y
 CONFIG_SECURITYFS=y
 CONFIG_SECURITY_LANDLOCK=y
 CONFIG_LSM="landlock"
+# A root of a distribution (ztcl#2341): a project, such as the stack tests
+# of ztk, boots a root disk with ext4 and runs a desktop stack in the
+# guest. It needs ext4, inotify, shared buffers from memory (udmabuf), and
+# a virtual GPU (vgem). SHMEM and MEMFD_CREATE are the base of udmabuf.
+CONFIG_EXT4_FS=y
+CONFIG_INOTIFY_USER=y
+CONFIG_SHMEM=y
+CONFIG_MEMFD_CREATE=y
+CONFIG_DMA_SHARED_BUFFER=y
+CONFIG_UDMABUF=y
+CONFIG_DRM=y
+CONFIG_DRM_VGEM=y
