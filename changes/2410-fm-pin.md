@@ -1,0 +1,1 @@
+- **The docs site builds with Flight Manual 5aad454** (#2410): a training of the model of meaning that ends at its time limit keeps the last model, and the build goes on.
