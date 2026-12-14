@@ -67,6 +67,16 @@ dev::sub lander shots {
     if {$md ne ""} { puts $md }
 }
 
+dev::sub lander next {
+    The name of the next release of a repository, as the comment on an
+    issue gives it: the key next of the settings, past each name that is
+    already a tag of the repository.
+} {
+    repo "" "the repository, a name of the settings"
+} {
+    puts [dev::lander::nextOf $repo]
+}
+
 dev::sub lander watch {
     Every 60 s, one pass on each repository of the settings that has a
     waiting land/* branch.

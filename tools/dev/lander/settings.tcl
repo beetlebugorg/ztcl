@@ -85,11 +85,21 @@ proc dev::lander::workFile {args} {
 
 # The name of the next release of a repository: the key `next` is one
 # name, or a dict repo -> name with "the next release" for a missing repo.
+# A name that is already a tag of the repository is a release that went
+# out: a name that ends in a number goes up to the first one with no tag,
+# and another name gives "the next release". So the comment on an issue
+# never names a release that does not have the change.
 proc dev::lander::nextOf {repo} {
     set n [setting next]
     if {[llength $n] > 1 && [llength $n] % 2 == 0} {
-        if {[dict exists $n $repo]} { return [dict get $n $repo] }
-        return "the next release"
+        if {![dict exists $n $repo]} { return "the next release" }
+        set n [dict get $n $repo]
+    }
+    if {[catch {checkout $repo} dir]} { return $n }
+    set c [dict create dir $dir]
+    while {[git $c tag -l $n] ne ""} {
+        if {![regexp {^(.*?)(\d+)$} $n -> head num]} { return "the next release" }
+        set n $head[expr {$num + 1}]
     }
     return $n
 }

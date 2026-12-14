@@ -187,6 +187,15 @@ check "shots: the picture in the tree" $out "!\[a.png\](https://raw.githubuserco
 lassign [dev lander shots t origin/main shots 7] rc out
 check "shots: none for another issue" $out ""
 
+# 6. The next release of a comment is never a release that went out: a
+# name that is already a tag goes up to the first number with no tag.
+wfile $settings "work [list $tmp/work]\nrepos [list [list t $wc]]\nnext v1.0.0-beta.1\n"
+check "next: no tag" [lindex [dev lander next t] 1] v1.0.0-beta.1
+g $wc tag v1.0.0-beta.1
+g $wc tag v1.0.0-beta.2
+check "next: past the tags" [lindex [dev lander next t] 1] v1.0.0-beta.3
+wfile $settings "work [list $tmp/work]\nrepos [list [list t $wc]]\nnext beta\n"
+
 if {!$fails && ![info exists env(KEEP)]} { file delete -force $tmp }
 puts [expr {$fails ? "lander: $fails failed" : "lander: all passed"}]
 exit [expr {$fails > 0}]

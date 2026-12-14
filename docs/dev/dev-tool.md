@@ -229,7 +229,7 @@ The settings of the host are not in git. The file `$DEV_LANDER`, else `~/.config
 
 - `work`: the folder of the worktrees, the locks, and the freeze files.
 - `events`: the events log.
-- `next`: the name of the next release.
+- `next`: the name of the next release. A name that is already a tag of the repository goes up to the first number with no tag (`v1.0.0-beta.20` gives `v1.0.0-beta.21` after its tag), so a comment never names a release that does not have the change. `./dev lander next REPO` prints the name.
 - `repos`: each repository name and its checkout.
 - `ignore`: the branches that never land.
 
