@@ -136,9 +136,14 @@ fn boardInfo(it: *Interp, argv: []const Value, _: ?*interp.Cmd) interp.Error!Val
     const name = try it.str(argv[1]);
     const b = board_mod.find(name) orelse return it.failCode("ZTCL AVR BOARD", "no board \"{s}\": see ztcl::avr::boards", .{name});
     var res: std.ArrayList(Value) = .empty;
+    var groups: std.ArrayList(Value) = .empty;
     for (b.reserved) |r| {
         try res.append(it.alloc(), .{ .int = r.pin });
         try res.append(it.alloc(), .{ .str = r.what });
+        if (r.group) |g| {
+            try groups.append(it.alloc(), .{ .int = r.pin });
+            try groups.append(it.alloc(), .{ .str = g });
+        }
     }
     return value.newList(it.alloc(), &.{
         .{ .str = "name" },     .{ .str = b.name },
@@ -147,5 +152,6 @@ fn boardInfo(it: *Interp, argv: []const Value, _: ?*interp.Cmd) interp.Error!Val
         .{ .str = "analog" },   .{ .int = b.analog_count },
         .{ .str = "eeprom" },   .{ .int = b.mcu.eeprom_size },
         .{ .str = "reserved" }, try value.newList(it.alloc(), res.items),
+        .{ .str = "groups" },   try value.newList(it.alloc(), groups.items),
     });
 }

@@ -64,6 +64,9 @@ foreach {script line text} {
     "avr::pin blink 13" 1 "avr::pin mode PIN in|out|pullup"
     "avr::pin mode 13 sideways" 1 "in, out, pullup"
     "set g 1\nproc f {} {return \$g}\nputs \[f\]" 2 "global g"
+    "set x 1\nswitch \$x {\n  0x10 {puts a}\n}" 3 "Write it as 16"
+    "switch -glob 1 {1 {}}" 1 "the patterns are exact"
+    "proc f {} {avr::claim stepper}\nf" 1 "top level"
 } {
     set script [subst -nocommands -novariables $script]
     if {![catch {ztcl::avr::check $script} msg]} {
@@ -74,6 +77,17 @@ foreach {script line text} {
 }
 if {![catch {ztcl::avr::check "avr::pin write 8 1" -board cr10v3} msg] || [string first "heater of the bed" $msg] < 0} {
     fail "the heater pin of cr10v3: $msg"
+}
+
+# avr::claim frees the steppers of the CR-10 V3, and never the heaters.
+if {[catch {ztcl::avr::check "avr::claim stepper\navr::pin write 54 1" -board cr10v3} msg]} {
+    fail "a claimed stepper pin of cr10v3: $msg"
+}
+if {![catch {ztcl::avr::check "avr::claim stepper\navr::pin write 10 1" -board cr10v3} msg] || [string first "heater of the hot end" $msg] < 0} {
+    fail "a claim frees a heater: $msg"
+}
+if {![catch {ztcl::avr::check "avr::claim heater" -board cr10v3} msg] || ![string match "line 1: *no pins of the group*" $msg]} {
+    fail "a claim of heaters: $msg"
 }
 
 puts "avr: [expr {$fails ? "$fails failed" : "ok"}]"

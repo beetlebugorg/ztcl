@@ -21,7 +21,8 @@ ztcl avr run blink.tcl -board cr10v3 -pins
 ztcl parses the script with its own parser and `expr`. Each word that the board cannot run is an error at compile time, with its line and a hint.
 
 - Values are 32-bit integers. Division rounds down, as in Tcl. An overflow stops the program with an error.
-- `set`, `incr`, `if`, `while`, `for`, `break`, `continue`, `proc`, `return`, `global`, and `puts` (with `-nonewline`).
+- `set`, `incr`, `if`, `while`, `for`, `switch`, `break`, `continue`, `proc`, `return`, `global`, and `puts` (with `-nonewline`).
+- `switch` compares text, as in Tcl: a pattern is an int, such as `16`, and `default` comes last. Switch on `[format %c $code]` to match characters, such as `h`. `scan h %c` gives the code of a character.
 - `expr` with integer operators and the functions `int`, `abs`, `min`, and `max`.
 - `avr::array NAME SIZE` makes a fixed array. An index outside the array stops the program.
 - A string is only a literal of `puts`.
@@ -34,10 +35,11 @@ ztcl parses the script with its own parser and `expr`. Each word that the board 
 | `avr::pin write PIN 0\|1`, `avr::pin toggle PIN`, `avr::pin read PIN` | Drives and reads a pin. |
 | `avr::adc CHANNEL` | Reads an analog input: 0 to 1023. |
 | `avr::millis`, `avr::delay MS`, `after MS` | The time from Timer0 at 1 kHz. |
-| `avr::uart read`, `avr::uart write BYTE` | The serial port, UART0. `puts` writes to it too. |
+| `avr::claim GROUP` | Frees the reserved pins of GROUP for the script, such as `stepper` on the board `cr10v3`. A pin with no group, such as a heater, stays reserved. |
+| `avr::uart read`, `avr::uart write BYTE` | The serial port, UART0. `read` gives the next byte, or -1 when no byte has come. `puts` writes to it too. |
 | `avr::eeprom read ADDR`, `avr::eeprom write ADDR BYTE` | The EEPROM. |
 
-The pins have the numbers of Arduino. `ztcl avr boards` gives the boards. A board can reserve pins: the board `cr10v3` holds the heaters and the fans low and the stepper drivers off, and a script that uses one of these pins does not compile.
+The pins have the numbers of Arduino. `ztcl avr boards` gives the boards. A board can reserve pins: the board `cr10v3` holds the heaters and the fans low and the stepper drivers off, and a script that uses one of these pins does not compile. A script that drives a motor starts with `avr::claim stepper`.
 
 ## Errors on the board
 
@@ -52,4 +54,14 @@ avrdude -p m2560 -c wiring -P /dev/ttyUSB0 -b 115200 -U flash:r:marlin-backup.he
 avrdude -p m2560 -c wiring -P /dev/ttyUSB0 -b 115200 -D -U flash:w:blink.hex:i
 ```
 
-The serial port runs at 115200 baud. Flash `marlin-backup.hex` the same way to put the firmware back. [`examples/avr/cr10v3-hello.tcl`](../../examples/avr/cr10v3-hello.tcl) prints on the serial port and reads the endstops.
+The serial port runs at 115200 baud. Flash `marlin-backup.hex` the same way to put the firmware back. [`examples/avr/cr10v3-hello.tcl`](../../examples/avr/cr10v3-hello.tcl) prints on the serial port and reads the endstops. [`examples/avr/cr10v3-stepper.tcl`](../../examples/avr/cr10v3-stepper.tcl) homes and moves the X stepper from letters on the serial port.
+
+The fake board runs a script in ztcl, with the same output as the chip. `after MS` waits on the clock of the fake board:
+
+```tcl
+package require ztcl::avr
+ztcl::avr::fake board cr10v3
+ztcl::avr::fake input hfbq
+ztcl::avr::fake drive 3 1
+source examples/avr/cr10v3-stepper.tcl
+```

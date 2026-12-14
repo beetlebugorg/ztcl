@@ -49,7 +49,9 @@ fn p(port: Port, bit: u3) Pin {
 
 /// A pin that the start code drives to `level`, and that a script may
 /// not write. A stepper driver is off with its enable pin high.
-pub const Reserved = struct { pin: u8, what: []const u8, level: u1 = 0 };
+/// A pin that a script may not drive. A script frees the pins of a
+/// `group` with `avr::claim GROUP`; a pin with no group stays reserved.
+pub const Reserved = struct { pin: u8, what: []const u8, level: u1 = 0, group: ?[]const u8 = null };
 
 pub const Board = struct {
     name: []const u8,
@@ -140,14 +142,14 @@ pub const cr10v3: Board = .{
         .{ .pin = 8, .what = "the heater of the bed" },
         .{ .pin = 9, .what = "the part fan" },
         .{ .pin = 7, .what = "the fan of the hot end" },
-        .{ .pin = 38, .what = "the enable of the X stepper", .level = 1 },
-        .{ .pin = 56, .what = "the enable of the Y stepper", .level = 1 },
-        .{ .pin = 62, .what = "the enable of the Z stepper", .level = 1 },
-        .{ .pin = 24, .what = "the enable of the extruder stepper", .level = 1 },
-        .{ .pin = 54, .what = "the step of the X stepper" },
-        .{ .pin = 60, .what = "the step of the Y stepper" },
-        .{ .pin = 46, .what = "the step of the Z stepper" },
-        .{ .pin = 26, .what = "the step of the extruder stepper" },
+        .{ .pin = 38, .what = "the enable of the X stepper", .level = 1, .group = "stepper" },
+        .{ .pin = 56, .what = "the enable of the Y stepper", .level = 1, .group = "stepper" },
+        .{ .pin = 62, .what = "the enable of the Z stepper", .level = 1, .group = "stepper" },
+        .{ .pin = 24, .what = "the enable of the extruder stepper", .level = 1, .group = "stepper" },
+        .{ .pin = 54, .what = "the step of the X stepper", .group = "stepper" },
+        .{ .pin = 60, .what = "the step of the Y stepper", .group = "stepper" },
+        .{ .pin = 46, .what = "the step of the Z stepper", .group = "stepper" },
+        .{ .pin = 26, .what = "the step of the extruder stepper", .group = "stepper" },
     },
 };
 
