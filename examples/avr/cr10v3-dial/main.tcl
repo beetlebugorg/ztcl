@@ -17,7 +17,8 @@
 namespace import ztcl::board::*
 
 # 3200 microsteps a turn of the motor, and the clicks of a turn of the
-# knob: count them on your knob, as knobs differ.
+# knob. The display shows the clicks as "Y N": turn the knob one turn
+# from 0 and read N, as knobs differ.
 set steps_per_turn 3200
 set clicks_per_turn 24
 

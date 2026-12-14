@@ -95,11 +95,11 @@ puts [y position]
 | `NAME stop` | Slows down to a stop: the target becomes the place where the slow-down ends. |
 | `NAME zero` | Makes the place of now 0, with the motor at rest at once. |
 
-`ztcl::board::encoder NAME -a PIN -b PIN ?-button PIN?` makes the command NAME for a knob with a quadrature encoder, read at each tick of the same interrupt, so no click is lost while the script draws. The pins get their pull-ups. On `cr10v3` the knob of the display is `-a 33 -b 31 -button 35`.
+`ztcl::board::encoder NAME -a PIN -b PIN ?-button PIN? ?-steps-per-detent 2|4?` makes the command NAME for a knob with a quadrature encoder, read at each tick of the same interrupt, so no click is lost while the script draws. The pins get their pull-ups. On `cr10v3` the knob of the display is `-a 33 -b 31 -button 35`.
 
 | Command | What it does |
 |---|---|
-| `NAME count` | The clicks since the start or the last `zero`, 4 changes of the lines to a click, up or down. |
+| `NAME count` | The clicks since the start or the last `zero`, up or down: 4 changes of the lines to a click, or 2 with `-steps-per-detent 2` for a knob with half a cycle a click. |
 | `NAME pressed` | 1 once for each press of the button, else 0. |
 | `NAME zero` | Makes the count 0. |
 

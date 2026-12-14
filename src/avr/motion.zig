@@ -72,6 +72,8 @@ pub const Encoder = struct {
     a: Pin,
     b: Pin,
     button: ?Pin,
+    /// The changes of the lines a click: 2 or 4, as a shift of 1 or 2.
+    shift: u2 = 2,
     base: u16,
 
     pub const size = 12;
@@ -465,7 +467,7 @@ pub const Method = enum { moveto, move, position, target, busy, stop, zero, coun
 
 /// The code of a method of the stepper or encoder at `base`. The
 /// argument is in A; a result goes in A.
-pub fn method(rt: *Rt, m: Method, base: u16) Error!void {
+pub fn method(rt: *Rt, m: Method, base: u16, shift: u2) Error!void {
     switch (m) {
         .moveto => {
             try cli(rt);
@@ -527,11 +529,11 @@ pub fn method(rt: *Rt, m: Method, base: u16) Error!void {
             try sei(rt);
         },
         .count => {
-            // Whole clicks: the quarters / 4, rounded down as in Tcl.
+            // Whole clicks: the changes / 2 or 4, rounded down as in Tcl.
             try cli(rt);
             try ld32(rt, 22, base + Encoder.count);
             try sei(rt);
-            for (0..2) |_| {
+            for (0..shift) |_| {
                 try rt.e(.asr, .{ .a = 25 });
                 try rt.e(.ror, .{ .a = 24 });
                 try rt.e(.ror, .{ .a = 23 });
