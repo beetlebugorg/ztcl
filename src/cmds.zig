@@ -1694,8 +1694,7 @@ fn cmdSubst(it: *Interp, argv: []const Value, site: ?*Cmd) Error!Value {
             .lit => |b| try out.appendSlice(a, b),
             .variable => |*ref| {
                 var one: [1]interp.Part = undefined;
-                const flat = try substIndex(it, site, argv.len, s, ref, &one);
-                const v = it.readRef(&flat) catch |e| switch (substCode(it, e)) {
+                const v = substVar(it, site, argv.len, s, ref, &one) catch |e| switch (substCode(it, e)) {
                     .stop => return .{ .str = out.items },
                     .skip => continue,
                     .use => it.result,
@@ -1743,8 +1742,7 @@ fn cmdSubst(it: *Interp, argv: []const Value, site: ?*Cmd) Error!Value {
             if (r) |ref| {
                 i = q.pos;
                 var one: [1]interp.Part = undefined;
-                const flat = try substIndex(it, site, argv.len, s, &ref, &one);
-                const v = it.readRef(&flat) catch |e| switch (substCode(it, e)) {
+                const v = substVar(it, site, argv.len, s, &ref, &one) catch |e| switch (substCode(it, e)) {
                     .stop => return .{ .str = out.items },
                     .skip => continue,
                     .use => it.result,
@@ -1813,6 +1811,14 @@ fn cmdSubst(it: *Interp, argv: []const Value, site: ?*Cmd) Error!Value {
 /// the index has a command. Each command of the index is a level of
 /// `info frame` at its line in the text, as a command of the text is
 /// (info-30.46).
+/// The value of one variable of `subst`. A break, a continue, or a
+/// return in a command of its index acts on the whole variable, as in
+/// Tcl: `subst {a $v([return x]) b}` is `a x b`.
+fn substVar(it: *Interp, site: ?*Cmd, argc: usize, s: []const u8, ref: *const interp.VarRef, one: *[1]interp.Part) Error!Value {
+    const flat = try substIndex(it, site, argc, s, ref, one);
+    return it.readRef(&flat);
+}
+
 fn substIndex(it: *Interp, site: ?*Cmd, argc: usize, s: []const u8, ref: *const interp.VarRef, one: *[1]interp.Part) Error!interp.VarRef {
     const ix = ref.index orelse return ref.*;
     for (ix) |ip| {
