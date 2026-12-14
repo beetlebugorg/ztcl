@@ -6,7 +6,8 @@
 # 1. Take the lock of the repository, fetch, and make the worktree
 #    WORK/lander-REPO at origin/main.
 # 2. Take each branch land/* of origin in the order of its last commit
-#    (only land/fix-* while WORK/freeze-REPO exists: main is red).
+#    (only land/fix-* with a "Fixes main:" line that names a failure of
+#    WORK/freeze-REPO while it exists: main is red).
 # 3. Rebase it on the stack. The known conflicts resolve: a file of suite
 #    counts takes the copy of main, and a list of test imports
 #    (src/ztcl.zig, src/tests.zig) keeps both sides when each side only
@@ -150,6 +151,17 @@ proc dev::lander::shots {c from to n slug sha} {
 # Freezes the lands of REPO while the last run of a workflow of the gate
 # on main failed on GitHub, and ends a freeze that it made when the runs
 # pass again. A freeze of the gate stays until the gate is green.
+# 1 when a commit of BRANCH after FROM has a line "Fixes main: TEXT",
+# and TEXT (4 characters or more) is in the text FREEZE of the freeze
+# file.
+proc dev::lander::fixesRed {c from branch freeze} {
+    set body [git $c log --format=%B $from..$branch]
+    foreach {- text} [regexp -all -inline -line {^Fixes main:\s*(.+?)\s*$} $body] {
+        if {[string length $text] >= 4 && [string first $text $freeze] >= 0} { return 1 }
+    }
+    return 0
+}
+
 proc dev::lander::githubFreeze {repo} {
     set fz [workFile freeze-$repo]
     set bad [dev::gate::lastFails $repo]
@@ -188,6 +200,14 @@ proc dev::lander::pass {repo {dry 0}} {
             # it. An error of git cherry skips the branch.
             if {[catch {gitOrFail $c cherry $before $b} cherry]} {
                 lappend skipped [list $name "git cherry failed"]
+                continue
+            }
+            # In a freeze, a fix branch lands only when one of its commits
+            # has a line "Fixes main: TEXT" whose TEXT is in the freeze
+            # file: a branch that does not fix the red main waits, whatever
+            # its name.
+            if {[file exists [workFile freeze-$repo]] && ![fixesRed $c $before $b [dev::read [workFile freeze-$repo]]]} {
+                lappend skipped [list $name "frozen: no \"Fixes main:\" line names a failure of the freeze"]
                 continue
             }
             if {![regexp -line {^[+]} $cherry]} {
