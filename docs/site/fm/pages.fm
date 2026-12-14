@@ -136,3 +136,6 @@ CHANGELOG.md changelog/ Changelog
 CONTRIBUTING.md contributing/ Contributing
 docs/hangar-floor.md hangar-floor/ "How the project is run"
 docs/references/tcl.md references/tcl/ References
+group Source
+https://github.com/beetlebugorg/ztcl "" GitHub
+https://github.com/beetlebugorg/ztcl/releases "" Releases

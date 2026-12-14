@@ -11,14 +11,15 @@ description {A sandboxed Tcl interpreter in Zig, with a bytecode VM and a JIT.}
 summary {A Tcl interpreter in Zig with a bytecode VM and a JIT. A new interpreter has no host access: the host turns on each capability by name, and sets a compute limit and a memory limit before it runs a script that it did not write. It runs as a CLI, as a library in Zig, and in a browser as WebAssembly.}
 repo    https://github.com/beetlebugorg/ztcl
 image   assets/social.png
-style   style
+style   beetlebug
+glyph   tcl
+siblings {ztk https://beetlebug.org/ztk/}
+license {Code BSD-2-Clause https://github.com/beetlebugorg/ztcl/blob/main/LICENSE Docs {CC BY-NC-SA 4.0} https://github.com/beetlebugorg/ztcl/blob/main/LICENSE-docs}
+footer  {ztk https://beetlebug.org/ztk/ {Source on GitHub} https://github.com/beetlebugorg/ztcl}
 pages   pages.fm
 search  1
 panel   1
 wasm    playground
-# Fonts of the first view: Inter Regular (text) and Inter Bold (headings)
-# load on every page. IBM Plex Mono loads late, from the style sheet.
-preload {assets/kit/fonts/Inter-Regular-Latin1.woff2 assets/kit/fonts/Inter-Bold-Latin1.woff2}
 synonyms {regex regexp}
 reference docs/reference
 meaning {
@@ -70,10 +71,8 @@ assets {
     zig-out/lib/ztcl-async.wasm   playground
     zig-out/lib/ztcl-shell.wasm   playground
     zig-out/lib/ztcl-host.wasm    playground
-    docs/site/site.css          assets
     docs/site/ember.css         assets
     docs/site/reference.css     assets
-    docs/site/favicon.svg       assets
     docs/site/kit/bb.css        assets/kit
     docs/site/kit/bb.js         assets/kit
     docs/site/kit/fonts         assets/kit/fonts
@@ -83,7 +82,6 @@ assets {
     docs/site/tabs.js           assets
     docs/site/compat.json       assets
     docs/site/social.png        assets
-    docs/site/fonts             assets/fonts
     docs/site/bench             assets/bench
     docs/images                 images
     book/fonts                  book/fonts
