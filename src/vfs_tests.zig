@@ -325,3 +325,14 @@ test "vfs: with a mount on the root, a folder above another mount is a folder" {
     // As in zipfs.test zipfs-find-root-path of Tcl 9.1.
     try expectEv(&it, "list [file isdirectory //zipfs:/a] [glob -dir //zipfs:/a *]", "1 //zipfs:/a/b");
 }
+
+test "vfs: zipfs info of a mount point gives the offset of the archive" {
+    var it: tcl.Interp = undefined;
+    try it.init(std.testing.allocator);
+    defer it.deinit();
+    try it.allow(@backingInt(cap.embedded));
+    // Four bytes before the archive, as junk-at-start.zip of zipfs.test.
+    try tcl.vfs.mountBytes(&it, "j", "", "junk" ++ stored_zip);
+    try expectEv(&it, "lrange [zipfs info //zipfs:/j] 1 end", "0 0 4");
+    try expectEv(&it, "zipfs exists //zipfs:/j/lib/util.tcl", "1");
+}

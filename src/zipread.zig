@@ -107,6 +107,9 @@ pub const Archive = struct {
     entries: []Entry,
     /// The password of the encrypted entries, or null.
     password: ?[]const u8 = null,
+    /// The offset of the archive in `bytes`: the bytes before it, such
+    /// as a program or junk at the start.
+    base: u64 = 0,
 
     pub fn deinit(z: *Archive, a: Allocator) void {
         a.free(z.entries);
@@ -299,7 +302,7 @@ pub const Archive = struct {
         while (i < entries.len) : (i += 1) {
             if (std.mem.eql(u8, entries[i - 1].name, entries[i].name)) return error.Duplicate;
         }
-        return .{ .bytes = bytes, .entries = entries };
+        return .{ .bytes = bytes, .entries = entries, .base = base };
     }
 };
 

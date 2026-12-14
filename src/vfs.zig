@@ -498,6 +498,12 @@ fn cmdZipfs(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
         const path = try it.str(argv[2]);
         const h = (try find(it, path)) orelse return it.fail("path \"{s}\" not found in any zipfs volume", .{path});
         const m = h.m orelse return it.fail("path \"{s}\" not found in any zipfs volume", .{path});
+        // A mount point gives the archive, two sizes of 0, and the offset
+        // of the archive in its file (zipfs.test zipfs-info-mountpoint).
+        if (h.rel.len == 0) {
+            var top = [_]Value{ .{ .str = fileOf(m.*) }, .{ .int = 0 }, .{ .int = 0 }, .{ .int = @intCast(m.z.base) } };
+            return value.wrapList(a, try a.dupe(Value, &top));
+        }
         const e = m.z.find(h.rel) orelse return it.fail("path \"{s}\" not found in any zipfs volume", .{path});
         var out = [_]Value{ .{ .str = fileOf(m.*) }, .{ .int = @intCast(e.size) }, .{ .int = @intCast(e.csize) }, .{ .int = @intCast(e.data) } };
         return value.wrapList(a, try a.dupe(Value, &out));
