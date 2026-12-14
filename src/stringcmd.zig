@@ -261,6 +261,35 @@ pub fn lengthOf(it: *Interp, v: Value) Error!usize {
     return charCountOf(it, try it.str(v));
 }
 
+/// The count of characters of text in the modified UTF-8 of Tcl, as
+/// Tcl_NumUtfChars counts it: C0 80 is one character (U+0000), and a
+/// byte that does not start a whole sequence is one character. Valid
+/// UTF-8 takes the vector count of `charCount`.
+pub fn charCountTcl(s: []const u8) usize {
+    if (std.unicode.utf8ValidateSlice(s)) return charCount(s);
+    var n: usize = 0;
+    var i: usize = 0;
+    while (i < s.len) : (n += 1) {
+        const c = s[i];
+        const tail: usize = if (c < 0xC0) 0 else if (c < 0xE0) 1 else if (c < 0xF0) 2 else if (c < 0xF8) 3 else 0;
+        var ok = i + tail < s.len;
+        if (ok) for (s[i + 1 ..][0..tail]) |b| {
+            if (b & 0xC0 != 0x80) ok = false;
+        };
+        i += if (ok) 1 + tail else 1;
+    }
+    return n;
+}
+
+test "charCountTcl counts a stray byte as one character, as Tcl does" {
+    try std.testing.expectEqual(@as(usize, 5), charCountTcl("h\xc3\xa9llo"));
+    try std.testing.expectEqual(@as(usize, 1), charCountTcl("\xc0\x80"));
+    try std.testing.expectEqual(@as(usize, 1), charCountTcl("\x80"));
+    try std.testing.expectEqual(@as(usize, 3), charCountTcl("a\xe2\x82"));
+    try std.testing.expectEqual(@as(usize, 2), charCountTcl("\xf0\x9f\x98\x80!"));
+    try std.testing.expectEqual(@as(usize, 2), charCountTcl("\xff\xfe"));
+}
+
 pub fn charCountOf(it: *Interp, s: []const u8) usize {
     if (s.len < 256) return charCount(s);
     if (it.heap.cachedCount(s)) |n| return n;

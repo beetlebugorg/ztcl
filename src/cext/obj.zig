@@ -498,23 +498,9 @@ pub fn Tcl_GetCharLength(o: *Obj) callconv(.c) abi.Size {
     return @intCast(charCount(text(o)));
 }
 
-/// The count of the characters of `s`, in the modified UTF-8 of Tcl: C0
-/// 80 is one character (U+0000), and a byte that does not start a whole
-/// sequence is one character.
-pub fn charCount(s: []const u8) usize {
-    var n: usize = 0;
-    var i: usize = 0;
-    while (i < s.len) : (n += 1) {
-        const c = s[i];
-        const more: usize = if (c < 0xC0) 0 else if (c < 0xE0) 1 else if (c < 0xF0) 2 else if (c < 0xF8) 3 else 0;
-        var ok = i + more < s.len;
-        if (ok) for (s[i + 1 ..][0..more]) |b| {
-            if (b & 0xC0 != 0x80) ok = false;
-        };
-        i += if (ok) 1 + more else 1;
-    }
-    return n;
-}
+/// The count of the characters of `s` in the modified UTF-8 of Tcl
+/// (`stringcmd.charCountTcl`).
+pub const charCount = @import("../stringcmd.zig").charCountTcl;
 
 /// `charCount` as a length.
 pub fn charCountSize(s: []const u8) isize {
