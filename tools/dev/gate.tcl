@@ -37,7 +37,13 @@ dev::gate::steps ztcl {
     {zig build test}
     {zig build -Dtarget=x86_64-windows-gnu -p zig-out/cross-windows}
     {zig build -Dtarget=aarch64-macos -p zig-out/cross-macos}
+    {zig build wasm}
+    {zig build -Dtarget=wasm32-wasi -p zig-out/cross-wasi}
 }
+# The WebAssembly builds of ztcl run too: a change of the core for the
+# folder of the process once broke them with each native step green
+# (2026-12-14).
+#
 # Each repository also builds for Windows and macOS from Linux, in its own
 # prefix: a change for Linux once broke the Windows build of ztk for hours,
 # with each Linux check green (ztk#2397, 2026-12-14).
