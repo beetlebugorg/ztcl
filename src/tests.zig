@@ -3081,6 +3081,31 @@ test "a long source collects, also with the precise roots" {
     _ = try it.eval(try testkit.ownIn(it.alloc(), "file delete -force .zig-cache/ztcl-source-gc"));
 }
 
+test "with a root, a HOME in the root folder is ~ in the jail" {
+    // tclsh finds the folder of HOME, so the host path of the root as
+    // HOME names the root (#2431). Each OS.
+    var host: tcl.Interp = undefined;
+    try host.init(std.testing.allocator);
+    defer host.deinit();
+    try tcl.fsroot.setHost(&host);
+    try host.allow(@backingInt(tcl.interp.Capability.file));
+    _ = try host.eval("file mkdir .zig-cache/ztcl-home-root/sub");
+    const abs = try host.str(try host.eval("file normalize .zig-cache/ztcl-home-root"));
+    var it: tcl.Interp = undefined;
+    try it.init(std.testing.allocator);
+    defer it.deinit();
+    try it.setTclVersion(.v8_6);
+    try it.allow(@backingInt(tcl.interp.Capability.file) | @backingInt(tcl.interp.Capability.env));
+    try tcl.fsroot.setRoot(&it, abs);
+    _ = try it.setVar("::env(HOME)", .{ .str = abs });
+    try std.testing.expectEqualStrings("1 1", try it.str(try it.eval("list [file isdirectory ~] [file isdirectory ~/sub]")));
+    try std.testing.expectEqualStrings(
+        "error copying \"~\" to \"this/file/doesnt/exist\": no such file or directory",
+        try it.str(try it.eval("catch {file copy ~ [file join this file doesnt exist]} m; set m")),
+    );
+    _ = try host.eval("file delete -force .zig-cache/ztcl-home-root");
+}
+
 test "format: the fast %f gives the digits of the exact path" {
     const fmt_mod = @import("format.zig");
     var rng = std.Random.DefaultPrng.init(0x5eed);

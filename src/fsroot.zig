@@ -694,6 +694,35 @@ pub fn homeOf(it: *Interp, path: []const u8) Error![]const u8 {
     return std.mem.concat(it.alloc(), u8, &.{ try it.str(home), path[end..] });
 }
 
+/// The path `home` of `~` in `path0` in the jail: a $env(HOME) that is
+/// the host path of the root folder, or a path below it, becomes the
+/// same folder from `/` of the jail. Each other path stays.
+fn jailHome(it: *Interp, path0: []const u8, home: []const u8) Error![]const u8 {
+    if (home.ptr == path0.ptr or it.fs.path.len == 0) return home;
+    const root = it.fs.path;
+    const end = std.mem.indexOfScalar(u8, path0, '/') orelse path0.len;
+    const h = home[0 .. home.len - (path0.len - end)];
+    if (h.len < root.len) return home;
+    for (h[0..root.len], root) |x, y| {
+        const same = if (on_win) (std.ascii.toLower(x) == std.ascii.toLower(y) or (isSep(x) and isSep(y))) else x == y;
+        if (!same) return home;
+    }
+    var rest = h[root.len..];
+    if (rest.len > 0 and !isSep(rest[0])) return home;
+    while (rest.len > 0 and isSep(rest[0])) rest = rest[1..];
+    const a = it.alloc();
+    const inner = try a.dupe(u8, rest);
+    if (on_win) std.mem.replaceScalar(u8, inner, '\\', '/');
+    // `//` starts a share under the rules of Windows: the root and its
+    // tail join with one `/`.
+    if (inner.len == 0) return if (end < path0.len) path0[end..] else "/";
+    return std.mem.concat(a, u8, &.{ "/", inner, path0[end..] });
+}
+
+fn isSep(c: u8) bool {
+    return c == '/' or (on_win and c == '\\');
+}
+
 /// Whether `name` is the user of $tcl_platform(user): `~name` is then
 /// the home folder, as `~`.
 fn isSelf(it: *Interp, name: []const u8) Error!bool {
@@ -738,8 +767,10 @@ pub fn normalClamp(it: *Interp, path0: []const u8, clamp: bool) Error!?[]const u
         return if (comptime on_win) try joinWindows(a, it.fs.cwd, p) else try joinPosix(a, it.fs.cwd, p);
     }
     if (path0.len == 0) return none;
-    // In the jail, $env(HOME) is a path of the jail too.
-    const home = try homeOf(it, path0);
+    // In the jail, $env(HOME) is a path of the jail too. A HOME in the
+    // root folder, as a path of the host, is its path in the jail, as
+    // tclsh finds that folder (#2431).
+    const home = try jailHome(it, path0, try homeOf(it, path0));
     const path = if (it.fs.win_paths) (try winInput(it, home)) orelse return null else home;
     var parts: std.ArrayList([]const u8) = .empty;
     const absolute = path.len > 0 and path[0] == '/';
