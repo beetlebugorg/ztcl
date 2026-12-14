@@ -85,6 +85,9 @@ test "vfs: the zipfs command" {
     try expectEv(&it, "zipfs exists //zipfs:/app/x", "0");
     try expectEv(&it, "lindex [zipfs info //zipfs:/app/data/big.txt] 1", "10390");
     try expectEv(&it, "zipfs list *.tcl", "//zipfs:/app/lib/util.tcl");
+    // The process owns each path of zipfs: a file, a folder, the mount,
+    // and the root. A missing path is not owned (zipfs.test).
+    try expectEv(&it, "lmap p {app/lib/util.tcl app/lib app {} app/x} {file owned //zipfs:/$p}", "1 1 1 1 0");
     // The list has the mount point too, as in tclZipfs.c.
     try expectEv(&it, "llength [zipfs list]", "5");
     try expectEv(&it, "zipfs list -regexp {util\\.tcl$}", "//zipfs:/app/lib/util.tcl");
@@ -94,6 +97,8 @@ test "vfs: the zipfs command" {
     try std.testing.expectEqualStrings("ambiguous option \"-\": must be -glob or -regexp", try evErr(&it, "zipfs list - y"));
     try std.testing.expect(std.mem.indexOf(u8, try evErr(&it, "zipfs mount a.zip x"), "file capability") != null);
     try std.testing.expect(std.mem.indexOf(u8, try evErr(&it, "zipfs unmount app"), "mount of the program") != null);
+    // `glob -dir .` in a folder of zipfs keeps the `./` of each name.
+    try expectEv(&it, "cd //zipfs:/app; set r [glob -dir . -tails lib]; lappend r {*}[glob -dir . li*]; set r", "lib ./lib");
 }
 
 test "vfs: embedded gives no host access and the mounts are read-only" {
@@ -175,6 +180,8 @@ test "vfs: zipfs mount of a file in the jail" {
     try it.allow(@backingInt(cap.channels) | @backingInt(cap.file));
     try expectEv(&it, "zipfs mount /a.zip data", "//zipfs:/data");
     try expectEv(&it, "zipfs mount data", "/a.zip");
+    // A relative path of an archive gives its normal path back.
+    try expectEv(&it, "cd /; zipfs mount ./a.zip rel; set r [zipfs mount rel]; zipfs unmount rel; set r", "/a.zip");
     try expectEv(&it, "source //zipfs:/data/lib/util.tcl; hello", "hello from zip");
     try expectEv(&it, "file exists /a.zip", "1");
     try std.testing.expect(std.mem.indexOf(u8, try evErr(&it, "zipfs mount /a.zip data"), "already mounted") != null);

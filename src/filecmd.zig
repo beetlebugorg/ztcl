@@ -1089,6 +1089,9 @@ pub fn cmdFile(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
         if (eql(s, "executable") and (try vfs.find(it, path)) != null) return .{ .int = 0 };
         // An entry of zipfs is writable in Tcl 9, a directory is not.
         if (eql(s, "writable") and it.tcl != .v8_6) if (try vfs.find(it, path)) |h| return .{ .int = @intFromBool(vfs.kind(it, h) == .file) };
+        // The process owns each path of zipfs, its root too (zipfs.test
+        // zipfs-file-owned-*).
+        if (eql(s, "owned") and vfs.isOursHere(it, path)) return .{ .int = 1 };
         // The root of a sandbox stands for the root of a file system,
         // which the user of the script does not own.
         if (eql(s, "owned") and !it.fs.host and ((try fsroot.normal(it, path)) orelse @as([]const u8, "x")).len == 0) return .{ .int = 0 };

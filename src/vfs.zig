@@ -370,7 +370,10 @@ pub fn glob(it: *Interp, given: []const u8, results: *std.ArrayList([]const u8))
     for (level.items) |p| {
         const full = try std.mem.concat(it.alloc(), u8, &.{ root, p });
         const skip = if (strip == 0) 0 else if (std.mem.endsWith(u8, it.vfs.cwd.?, "/") or strip == root.len) strip else strip + 1;
-        try results.append(it.alloc(), full[@min(skip, full.len)..]);
+        const rel = full[@min(skip, full.len)..];
+        // A pattern that starts with `./` keeps it in each name, as in
+        // Tcl (`glob -dir . *` gives `./name`, zipfs.test bug-4676f5c78).
+        try results.append(it.alloc(), if (strip != 0 and std.mem.startsWith(u8, given, "./")) try std.mem.concat(it.alloc(), u8, &.{ "./", rel }) else rel);
     }
 }
 
@@ -458,7 +461,10 @@ fn cmdZipfs(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
         const bytes = try readHost(it, file);
         const password: ?[]const u8 = if (argv.len == 5) try a.dupe(u8, try it.str(argv[4])) else null;
         try tocCheck(it, bytes);
-        mountBytes(it, point, file, bytes) catch |e| return switch (e) {
+        // The mount keeps the normal path of the archive, as `zipfs mount`
+        // gives it back (zipfs.test zipfs-mount-one-arg-2).
+        const norm = it.str(try it.callWords(&.{ .{ .str = "::tcl::file::normalize" }, .{ .str = file } })) catch file;
+        mountBytes(it, point, norm, bytes) catch |e| return switch (e) {
             error.OutOfMemory => error.OutOfMemory,
             error.InUse => busy(it, point),
             else => it.fail("archive \"{s}\" is not a valid zip archive: {s}", .{ file, @errorName(e) }),
