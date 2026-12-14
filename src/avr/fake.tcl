@@ -27,6 +27,10 @@ namespace eval ::ztcl::avr::fake {
         variable lcd [lrepeat 4 [string repeat " " 16]]
         variable lcd_row 0
         variable lcd_col 0
+        # The frame of the graphics, a string of 128 bits for each row;
+        # what lcd show sent, empty before the first show.
+        variable frame [lrepeat 64 [string repeat 0 128]]
+        variable shown {}
         foreach v {mode level drive adc eeprom} {
             variable $v
             ::array unset $v
@@ -130,9 +134,30 @@ namespace eval ::ztcl::avr::fake {
         }
     }
 
-    namespace export reset board input drive setAdc outputs lcdLines
+    # The pixels that lcd show sent: 32 hex digits for each of the 64
+    # rows, or an empty list before the first show.
+    proc pixels {} {
+        variable shown
+        lmap row $shown {binary encode hex [binary format B128 $row]}
+    }
+
+    proc pixel {x y on} {
+        variable frame
+        lset frame $y [string replace [lindex $frame $y] $x $x [expr {$on ? 1 : 0}]]
+    }
+
+    proc xy {x y} {
+        if {![string is entier -strict $x] || ![string is entier -strict $y]} {
+            error "expected integer but got \"$x $y\""
+        }
+        if {$x < 0 || $x > 127 || $y < 0 || $y > 63} {
+            error "no such pixel on the display: x 0 to 127, y 0 to 63"
+        }
+    }
+
+    namespace export reset board input drive setAdc outputs lcdLines pixels
     namespace ensemble create -map {
-        reset reset board board input input drive drive adc setAdc outputs outputs lcd lcdLines
+        reset reset board board input input drive drive adc setAdc outputs outputs lcd lcdLines pixels pixels
     }
     reset
 }
@@ -176,7 +201,43 @@ proc ::ztcl::board::lcd {sub args} {
             }
             ::ztcl::avr::fake::lcdGoto $row $col
         }
-        default {error "usage: ztcl::board::lcd clear|goto ..."}
+        pixel {
+            if {[llength $args] != 3} {error "usage: ztcl::board::lcd pixel X Y ON"}
+            lassign $args x y on
+            ::ztcl::avr::fake::xy $x $y
+            ::ztcl::avr::fake::pixel $x $y $on
+        }
+        line {
+            if {[llength $args] != 5} {error "usage: ztcl::board::lcd line X0 Y0 X1 Y1 ON"}
+            lassign $args x0 y0 x1 y1 on
+            ::ztcl::avr::fake::xy $x0 $y0
+            ::ztcl::avr::fake::xy $x1 $y1
+            # The line of Bresenham, as the chip draws it.
+            set dx [expr {abs($x1 - $x0)}]
+            set sx [expr {$x0 < $x1 ? 1 : -1}]
+            set dy [expr {-abs($y1 - $y0)}]
+            set sy [expr {$y0 < $y1 ? 1 : -1}]
+            set err [expr {$dx + $dy}]
+            while 1 {
+                ::ztcl::avr::fake::pixel $x0 $y0 $on
+                if {$x0 == $x1 && $y0 == $y1} break
+                set e2 [expr {2 * $err}]
+                if {$e2 >= $dy} {incr err $dy; incr x0 $sx}
+                if {$e2 <= $dx} {incr err $dx; incr y0 $sy}
+            }
+        }
+        fill {
+            if {[llength $args] != 1} {error "usage: ztcl::board::lcd fill ON"}
+            set ::ztcl::avr::fake::frame [lrepeat 64 [string repeat [expr {[lindex $args 0] ? 1 : 0}] 128]]
+        }
+        show {
+            if {[llength $args]} {error "usage: ztcl::board::lcd show"}
+            set ::ztcl::avr::fake::shown $::ztcl::avr::fake::frame
+            # The graphics RAM and the text share the address of the
+            # chip: the text place goes to row 0, column 0.
+            ::ztcl::avr::fake::lcdGoto 0 0
+        }
+        default {error "usage: ztcl::board::lcd clear|goto|pixel|line|fill|show ..."}
     }
     return
 }

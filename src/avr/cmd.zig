@@ -129,6 +129,13 @@ fn run(it: *Interp, argv: []const Value, _: ?*interp.Cmd) interp.Error!Value {
         for (lines, 0..) |l, i| ls[i] = .{ .str = try it.alloc().dupe(u8, std.mem.trimEnd(u8, &l, " ")) };
         try items.appendSlice(it.alloc(), &.{ .{ .str = "lcd" }, try value.newList(it.alloc(), &ls) });
     }
+    // The pixels of the graphics, a row of 32 hex digits for each of the
+    // 64 rows, once the program turned the graphics on.
+    if (r.gdram) |gd| {
+        var rows: [64]Value = undefined;
+        for (&gd, &rows) |*row, *v| v.* = .{ .str = try std.fmt.allocPrint(it.alloc(), "{x}", .{row}) };
+        try items.appendSlice(it.alloc(), &.{ .{ .str = "pixels" }, try value.newList(it.alloc(), &rows) });
+    }
     return value.newList(it.alloc(), items.items);
 }
 

@@ -51,6 +51,7 @@ pub const Code = enum(u8) {
     irq = 9,
     reserved = 10,
     lcd = 11,
+    lcd_xy = 12,
 
     pub fn text(c: Code) []const u8 {
         return switch (c) {
@@ -66,6 +67,7 @@ pub const Code = enum(u8) {
             .irq => "unexpected interrupt",
             .reserved => "the pin is reserved on this board",
             .lcd => "no such place on the display: row 0 to 3, column 0 to 15",
+            .lcd_xy => "no such pixel on the display: x 0 to 127, y 0 to 63",
         };
     }
 };
@@ -107,6 +109,13 @@ pub const Routine = enum {
     lcd_addr,
     lcd_clear,
     lcd_goto,
+    gfx_x,
+    gfx_y,
+    gfx_on,
+    gfx_pixel,
+    gfx_line,
+    gfx_fill,
+    gfx_show,
 };
 
 /// The pins of the display, on one port with an I/O address below 0x20
@@ -150,6 +159,9 @@ pub const Rt = struct {
     /// bytes of put_byte to it; GPIOR2 holds its column (bits 0 to 4)
     /// and its row (bits 5 and 6).
     lcd: ?LcdPins = null,
+    /// The data address of the frame of the graphics: 64 rows of 16
+    /// bytes, then 8 bytes with a bit for each changed row.
+    gfx: u16 = 0,
 
     pub fn label(rt: *Rt, r: Routine) Error!Label {
         const i = @backingInt(r);
@@ -690,6 +702,255 @@ pub const Rt = struct {
                 try rt.ldi(24, @backingInt(Code.lcd));
                 try rt.e(.movw, .{ .a = 22, .b = 14 });
                 try a.branch(.jmp, 0, try rt.label(.stop));
+            },
+            .gfx_x, .gfx_y => {
+                // A: a coordinate; r14:r15 the line. r22 = A, or a stop
+                // outside the display.
+                const bad = try a.newLabel();
+                try rt.e(.mov, .{ .a = 0, .b = 23 });
+                try rt.e(.@"or", .{ .a = 0, .b = 24 });
+                try rt.e(.@"or", .{ .a = 0, .b = 25 });
+                try rt.br(.brbc, .z, bad);
+                try rt.e(.cpi, .{ .a = 22, .k = if (r == .gfx_x) 128 else 64 });
+                try rt.br(.brbc, .c, bad);
+                try rt.e(.ret, .{});
+                a.bind(bad);
+                try rt.ldi(24, @backingInt(Code.lcd_xy));
+                try rt.e(.movw, .{ .a = 22, .b = 14 });
+                try a.branch(.jmp, 0, try rt.label(.stop));
+            },
+            .gfx_on => {
+                // r22 = 1 when A is not 0, else 0.
+                const zero = try a.newLabel();
+                try rt.e(.@"or", .{ .a = 22, .b = 23 });
+                try rt.e(.@"or", .{ .a = 22, .b = 24 });
+                try rt.e(.@"or", .{ .a = 22, .b = 25 });
+                try rt.br(.brbs, .z, zero);
+                try rt.ldi(22, 1);
+                a.bind(zero);
+                try rt.e(.ret, .{});
+            },
+            .gfx_pixel => {
+                // r22 x, r20 y, r18 on. Sets the pixel in the frame and
+                // marks its row. Uses r0, r16, r17, and X.
+                const neg: u16 = 0 -% rt.gfx;
+                try rt.e(.mov, .{ .a = 26, .b = 20 });
+                try rt.e(.eor, .{ .a = 27, .b = 27 });
+                for (0..4) |_| {
+                    try rt.e(.add, .{ .a = 26, .b = 26 });
+                    try rt.e(.adc, .{ .a = 27, .b = 27 });
+                }
+                try rt.e(.mov, .{ .a = 16, .b = 22 });
+                for (0..3) |_| try rt.e(.lsr, .{ .a = 16 });
+                try rt.e(.add, .{ .a = 26, .b = 16 });
+                try rt.e(.adc, .{ .a = 27, .b = 1 });
+                try rt.e(.subi, .{ .a = 26, .k = @intCast(neg & 0xff) });
+                try rt.e(.sbci, .{ .a = 27, .k = @intCast(neg >> 8) });
+                // r17 = 0x80 >> (x & 7).
+                try rt.e(.mov, .{ .a = 16, .b = 22 });
+                try rt.e(.andi, .{ .a = 16, .k = 7 });
+                try rt.ldi(17, 0x80);
+                const m1 = try a.newLabel();
+                const m1d = try a.newLabel();
+                a.bind(m1);
+                try rt.e(.subi, .{ .a = 16, .k = 1 });
+                try rt.br(.brbs, .c, m1d);
+                try rt.e(.lsr, .{ .a = 17 });
+                try a.branch(.rjmp, 0, m1);
+                a.bind(m1d);
+                const clear = try a.newLabel();
+                const store = try a.newLabel();
+                try rt.e(.ld_x, .{ .a = 0 });
+                try rt.e(.cp, .{ .a = 18, .b = 1 });
+                try rt.br(.brbs, .z, clear);
+                try rt.e(.@"or", .{ .a = 0, .b = 17 });
+                try a.branch(.rjmp, 0, store);
+                a.bind(clear);
+                try rt.e(.com, .{ .a = 17 });
+                try rt.e(.@"and", .{ .a = 0, .b = 17 });
+                a.bind(store);
+                try rt.e(.st_x, .{ .a = 0 });
+                // The row: bit y & 7 of the byte y >> 3 of the marks.
+                const marks = rt.gfx + 1024;
+                try rt.e(.mov, .{ .a = 16, .b = 20 });
+                for (0..3) |_| try rt.e(.lsr, .{ .a = 16 });
+                try rt.ldi(26, marks);
+                try rt.ldi(27, marks >> 8);
+                try rt.e(.add, .{ .a = 26, .b = 16 });
+                try rt.e(.adc, .{ .a = 27, .b = 1 });
+                try rt.e(.mov, .{ .a = 16, .b = 20 });
+                try rt.e(.andi, .{ .a = 16, .k = 7 });
+                try rt.ldi(17, 1);
+                const m2 = try a.newLabel();
+                const m2d = try a.newLabel();
+                a.bind(m2);
+                try rt.e(.subi, .{ .a = 16, .k = 1 });
+                try rt.br(.brbs, .c, m2d);
+                try rt.e(.add, .{ .a = 17, .b = 17 });
+                try a.branch(.rjmp, 0, m2);
+                a.bind(m2d);
+                try rt.e(.ld_x, .{ .a = 0 });
+                try rt.e(.@"or", .{ .a = 0, .b = 17 });
+                try rt.e(.st_x, .{ .a = 0 });
+                try rt.e(.ret, .{});
+            },
+            .gfx_line => {
+                // r22 x0, r20 y0, r19 x1, r21 y1, r18 on: the line of
+                // Bresenham, with the error in r2:r3 and twice it in
+                // r4:r5. dx in r23, -|dy| in r30:r31, the steps in r24
+                // and r25.
+                for ([_]u8{ 2, 3, 4, 5 }) |x| try rt.e(.push, .{ .a = x });
+                const p1 = try a.newLabel();
+                try rt.e(.mov, .{ .a = 23, .b = 19 });
+                try rt.ldi(24, 1);
+                try rt.e(.sub, .{ .a = 23, .b = 22 });
+                try rt.br(.brbc, .c, p1);
+                try rt.e(.neg, .{ .a = 23 });
+                try rt.ldi(24, 0xff);
+                a.bind(p1);
+                const p2 = try a.newLabel();
+                try rt.e(.mov, .{ .a = 30, .b = 21 });
+                try rt.ldi(25, 1);
+                try rt.e(.sub, .{ .a = 30, .b = 20 });
+                try rt.br(.brbc, .c, p2);
+                try rt.e(.neg, .{ .a = 30 });
+                try rt.ldi(25, 0xff);
+                a.bind(p2);
+                try rt.e(.eor, .{ .a = 31, .b = 31 });
+                try rt.e(.neg, .{ .a = 30 });
+                try rt.e(.sbc, .{ .a = 31, .b = 31 });
+                try rt.e(.mov, .{ .a = 2, .b = 23 });
+                try rt.e(.mov, .{ .a = 3, .b = 1 });
+                try rt.e(.add, .{ .a = 2, .b = 30 });
+                try rt.e(.adc, .{ .a = 3, .b = 31 });
+                const loop = try a.newLabel();
+                const more = try a.newLabel();
+                const done = try a.newLabel();
+                const s1 = try a.newLabel();
+                const s2 = try a.newLabel();
+                a.bind(loop);
+                try rt.call(.gfx_pixel);
+                try rt.e(.cp, .{ .a = 22, .b = 19 });
+                try rt.br(.brbc, .z, more);
+                try rt.e(.cp, .{ .a = 20, .b = 21 });
+                try rt.br(.brbs, .z, done);
+                a.bind(more);
+                try rt.e(.movw, .{ .a = 4, .b = 2 });
+                try rt.e(.add, .{ .a = 4, .b = 4 });
+                try rt.e(.adc, .{ .a = 5, .b = 5 });
+                // e2 >= dy: a step across.
+                try rt.e(.cp, .{ .a = 4, .b = 30 });
+                try rt.e(.cpc, .{ .a = 5, .b = 31 });
+                try rt.br(.brbs, .s, s1);
+                try rt.e(.add, .{ .a = 2, .b = 30 });
+                try rt.e(.adc, .{ .a = 3, .b = 31 });
+                try rt.e(.add, .{ .a = 22, .b = 24 });
+                a.bind(s1);
+                // e2 <= dx: a step down.
+                try rt.e(.cp, .{ .a = 23, .b = 4 });
+                try rt.e(.cpc, .{ .a = 1, .b = 5 });
+                try rt.br(.brbs, .s, s2);
+                try rt.e(.add, .{ .a = 2, .b = 23 });
+                try rt.e(.adc, .{ .a = 3, .b = 1 });
+                try rt.e(.add, .{ .a = 20, .b = 25 });
+                a.bind(s2);
+                try a.branch(.rjmp, 0, loop);
+                a.bind(done);
+                for ([_]u8{ 5, 4, 3, 2 }) |x| try rt.e(.pop, .{ .a = x });
+                try rt.e(.ret, .{});
+            },
+            .gfx_fill => {
+                // r22: 0 or 1. Each byte of the frame, then each row
+                // marked.
+                try rt.e(.mov, .{ .a = 16, .b = 22 });
+                try rt.e(.neg, .{ .a = 16 });
+                try rt.ldi(26, rt.gfx);
+                try rt.ldi(27, rt.gfx >> 8);
+                try rt.ldi(24, 0);
+                try rt.ldi(25, 4);
+                const loop = try a.newLabel();
+                a.bind(loop);
+                try rt.e(.st_xp, .{ .a = 16 });
+                try rt.e(.sbiw, .{ .a = 24, .k = 1 });
+                try rt.br(.brbc, .z, loop);
+                try rt.ldi(16, 0xff);
+                for (0..8) |_| try rt.e(.st_xp, .{ .a = 16 });
+                try rt.e(.ret, .{});
+            },
+            .gfx_show => {
+                // The extended set with the graphics on, then each marked
+                // row: its address, then its 16 bytes. Then the basic set
+                // and the text place at row 0, column 0.
+                const marks = rt.gfx + 1024;
+                for ([_]u8{ 0x34, 0x36 }) |c| {
+                    try rt.ldi(24, c);
+                    try rt.ldi(17, 0xf8);
+                    try rt.call(.lcd_send);
+                }
+                try rt.ldi(20, 0);
+                try rt.ldi(26, rt.gfx);
+                try rt.ldi(27, rt.gfx >> 8);
+                const loop = try a.newLabel();
+                const next = try a.newLabel();
+                const skip = try a.newLabel();
+                a.bind(loop);
+                try rt.e(.mov, .{ .a = 16, .b = 20 });
+                for (0..3) |_| try rt.e(.lsr, .{ .a = 16 });
+                try rt.ldi(30, marks);
+                try rt.ldi(31, marks >> 8);
+                try rt.e(.add, .{ .a = 30, .b = 16 });
+                try rt.e(.adc, .{ .a = 31, .b = 1 });
+                try rt.e(.mov, .{ .a = 16, .b = 20 });
+                try rt.e(.andi, .{ .a = 16, .k = 7 });
+                try rt.ldi(19, 1);
+                const m = try a.newLabel();
+                const md = try a.newLabel();
+                a.bind(m);
+                try rt.e(.subi, .{ .a = 16, .k = 1 });
+                try rt.br(.brbs, .c, md);
+                try rt.e(.add, .{ .a = 19, .b = 19 });
+                try a.branch(.rjmp, 0, m);
+                a.bind(md);
+                try rt.e(.ldd_z, .{ .a = 0, .k = 0 });
+                try rt.e(.@"and", .{ .a = 0, .b = 19 });
+                try rt.br(.brbs, .z, skip);
+                try rt.e(.ldd_z, .{ .a = 0, .k = 0 });
+                try rt.e(.com, .{ .a = 19 });
+                try rt.e(.@"and", .{ .a = 0, .b = 19 });
+                try rt.e(.std_z, .{ .a = 0, .k = 0 });
+                // The row, 0 to 31, then the word: 0, or 8 for y >= 32.
+                try rt.e(.mov, .{ .a = 24, .b = 20 });
+                try rt.e(.andi, .{ .a = 24, .k = 0x1f });
+                try rt.e(.ori, .{ .a = 24, .k = 0x80 });
+                try rt.ldi(17, 0xf8);
+                try rt.call(.lcd_send);
+                try rt.ldi(24, 0x80);
+                try rt.e(.sbrc, .{ .a = 20, .b = 5 });
+                try rt.ldi(24, 0x88);
+                try rt.ldi(17, 0xf8);
+                try rt.call(.lcd_send);
+                try rt.ldi(21, 16);
+                const bytes = try a.newLabel();
+                a.bind(bytes);
+                try rt.e(.ld_xp, .{ .a = 24 });
+                try rt.ldi(17, 0xfa);
+                try rt.call(.lcd_send);
+                try rt.e(.dec, .{ .a = 21 });
+                try rt.br(.brbc, .z, bytes);
+                try a.branch(.rjmp, 0, next);
+                a.bind(skip);
+                try rt.e(.adiw, .{ .a = 26, .k = 16 });
+                a.bind(next);
+                try rt.e(.inc, .{ .a = 20 });
+                try rt.e(.cpi, .{ .a = 20, .k = 64 });
+                try rt.br(.brbc, .z, loop);
+                for ([_]u8{ 0x30, 0x80 }) |c| {
+                    try rt.ldi(24, c);
+                    try rt.ldi(17, 0xf8);
+                    try rt.call(.lcd_send);
+                }
+                try rt.e(.out, .{ .a = 1, .k = reg.GPIOR2 - 0x20 });
+                try rt.e(.ret, .{});
             },
             .neg_b => {
                 try rt.e(.com, .{ .a = 21 });

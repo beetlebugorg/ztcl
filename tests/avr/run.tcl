@@ -65,13 +65,15 @@ foreach file [lsort [glob -directory [file join $dir lcd] *.tcl]] {
     interp alias $c puts {} capture
     $c eval {package require ztcl::avr; ztcl::avr::fake board cr10v3}
     if {[catch {$c eval $text} msg]} {append ::captured "error: $msg\n"}
-    set want [list $::captured [$c eval {ztcl::avr::fake lcd}]]
+    set want [list $::captured [$c eval {ztcl::avr::fake lcd}] [$c eval {ztcl::avr::fake pixels}]]
     interp delete $c
     if {[catch {ztcl::avr::run $text -board cr10v3} r]} {
         fail "[file tail $file] on cr10v3: $r"
         continue
     }
-    set got [list [dict get $r out] [dict get $r lcd]]
+    set pixels {}
+    if {[dict exists $r pixels]} {set pixels [dict get $r pixels]}
+    set got [list [dict get $r out] [dict get $r lcd] $pixels]
     if {$got ne $want} {
         fail "[file tail $file] on cr10v3:\n--- ztcl\n$want\n--- simulator\n$got"
     }
@@ -95,6 +97,7 @@ foreach {script line text} {
     "clock seconds" 1 "clock milliseconds"
     "puts lcdx hi" 1 "is not a channel"
     "ztcl::board::lcd goto 1" 1 "ztcl::board::lcd goto ROW COL"
+    "ztcl::board::lcd pixel 1 2" 1 "ztcl::board::lcd pixel X Y ON"
     "ztcl::board::pin blink 13" 1 "ztcl::board::pin mode PIN in|out|pullup"
     "ztcl::board::pin mode 13 sideways" 1 "in, out, pullup"
     "set g 1\nproc f {} {return \$g}\nputs \[f\]" 2 "global g"
