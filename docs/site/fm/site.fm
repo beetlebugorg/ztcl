@@ -11,6 +11,8 @@ description {A sandboxed Tcl interpreter in Zig, with a bytecode VM and a JIT.}
 summary {A Tcl interpreter in Zig with a bytecode VM and a JIT. A new interpreter has no host access: the host turns on each capability by name, and sets a compute limit and a memory limit before it runs a script that it did not write. It runs as a CLI, as a library in Zig, and in a browser as WebAssembly.}
 repo    https://github.com/beetlebugorg/ztcl
 image   assets/social.png
+imagesize {2400 1260}
+imagealt {ztcl: Modern Tcl for the AI era.}
 style   beetlebug
 glyph   tcl
 siblings {ztk https://beetlebug.org/ztk/}
