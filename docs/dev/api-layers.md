@@ -209,7 +209,7 @@ The first PR of step 2 (ztcl#2294) gives `tclSlot` more forms, and moves the cop
 
 The slots that are now plain wrappers: the 11 character classes and the 3 case maps of `Tcl_UniChar*` on `ucd.zig`, `Tcl_StringMatch` and `Tcl_StringCaseMatch` on the glob match of `string match`, and `Tcl_NumUtfChars`. `ucd.zig` has the one encoder of UTF-8 (`encode`) and of the modified UTF-8 of Tcl (`encodeTcl`, U+0000 as C0 80). `strings.zig`, `convert9.zig`, `encoding.zig`, and `enc.zig` each had a copy. The decoder of `strings.zig` uses `ucd.next`, and the decoder of `convert9.zig` uses the decoders of the standard library. `tools/cext/coverage.tcl` counts a slot of `tclSlot` as done.
 
-Two rules stay in `src/cext/` because the core has no such rule. The decoder of the 8.6 conversions of `encoding.zig` takes a lead byte and its trail bytes with no check of the value, as Tcl 8.6 does. `obj.charCount` counts each byte that starts no whole sequence as one character, and the core counts each byte that is no trail byte.
+The two rules that stayed in `src/cext/` are in the core now. The 8.6 conversions of `encoding.zig` use the decoders of `convert9.zig` at each level (57dc9f1a), and `obj.charCount` uses `stringcmd.charCountTcl`, which counts each byte that starts no whole sequence as one character, as Tcl does (e75e2ad9).
 
 At the levels 9.0 and 9.1, the case maps of a character above U+FFFF now give the whole code point, as in Tcl 9. Before, they gave the low 16 bits.
 
