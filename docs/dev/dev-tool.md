@@ -249,7 +249,7 @@ A run does these steps:
 1. It makes the worktree `WORK/gate-REPO` at origin/main.
 2. It runs the steps of the repository with the cache `WORK/cache-REPO`. For a missing file of the cache, it runs them once more with a fresh cache.
 3. It reads the runs of GitHub on the same commit. A failed run of `Main check` or `Docs` makes the gate red. The key `workflows` of the settings names other workflows for a repository. A workflow that a person starts by hand to test something does not count.
-4. Red: it writes the failures to `WORK/freeze-REPO` and logs RED. While the freeze file exists, the lander lands only `land/fix-*` branches.
+4. Red: it writes the failures to `WORK/freeze-REPO` and logs RED. While the freeze file exists, the lander lands only a `land/fix-*` branch with a commit line `Fixes main: TEXT`, where TEXT is a part of the freeze file, such as the name of the failed check or test. Any other branch waits, whatever its name.
 5. Green: it removes the freeze file and logs GREEN.
 
 The gate runs each hour, so the lander does not wait for it. Before each pass, the lander reads the last finished run on main of each workflow of the gate (Main check and Docs) on GitHub. A cancelled run does not count. When one failed, the lander writes the freeze file with the mark `(lander,` and logs RED. A freeze with this mark goes when the runs pass again. A freeze of the gate goes only when the gate is green.

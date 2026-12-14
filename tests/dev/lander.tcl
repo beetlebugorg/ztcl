@@ -12,7 +12,8 @@
 # - a branch whose commits are on main goes away with a GONE line;
 # - two branches that each add a line to src/tests.zig at the same place
 #   both land (the union of the conflict);
-# - with a freeze file, only land/fix-* lands;
+# - with a freeze file, only a land/fix-* branch with a line "Fixes main:"
+#   that names a failure of the freeze lands;
 # - a failed run of GitHub on main makes the freeze, and a pass ends it;
 # - ./dev lander check gives exit code 1 and the reason.
 #
@@ -142,11 +143,14 @@ g $wc push -q origin :refs/heads/land/imp4
 # 3. With a freeze file, only land/fix-* lands.
 wfile [file join $tmp work freeze-t] "main is red\n"
 branch land/later "Add d" [list changes/d.md "Add d.\n"]
-branch land/fix-red "Fix the red main" [list changes/e.md "Fix.\n"]
+branch land/fix-red "Fix the red main\n\nFixes main: main is red" [list changes/e.md "Fix.\n"]
+branch land/fix-other "Add f" [list changes/f.md "F.\n"]
 lassign [dev lander once t] rc out
 check "freeze: the fix lands" [onMain changes/e.md] 1
 check "freeze: the other branch waits" [onMain changes/d.md] 0
-check "freeze: the branches that stay" [heads] {later link notest}
+check "freeze: a fix branch that names no failure waits" [onMain changes/f.md] 0
+check "freeze: the branches that stay" [heads] {fix-other later link notest}
+g $wc push -q origin :refs/heads/land/fix-other
 
 # 3b. A failed run of GitHub on main freezes the lands at the next pass,
 # and the freeze goes when the runs pass again.
