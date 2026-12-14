@@ -49,6 +49,7 @@ pub const Cmd = enum { pin_mode, pin_write, pin_read, pin_toggle, adc, millis, d
 pub const profile: front.Profile = .{
     .name = "avr",
     .array_cmd = "avr::array",
+    .claim_cmd = "avr::claim",
     // Soft f64 is task 04 of docs/dev/avr-aot-tasks.
     .doubles = false,
     .funcs = &.{ .int, .abs, .min, .max },
@@ -784,7 +785,30 @@ pub const Gen = struct {
 
 /// Compiles a checked program for `board`.
 pub fn build(gpa: std.mem.Allocator, board: *const Board, prog: front.Program, diag: *front.Diag) Error!Image {
-    var g: Gen = .{ .gpa = gpa, .board = board, .prog = prog, .diag = diag, .a = undefined };
+    // `avr::claim GROUP` frees the reserved pins of GROUP. A pin with no
+    // group, such as a heater, stays reserved.
+    var b = board.*;
+    var kept: std.ArrayList(board_mod.Reserved) = .empty;
+    defer kept.deinit(gpa);
+    for (prog.claims) |c| {
+        var found = false;
+        for (board.reserved) |r| if (r.group) |grp| if (std.mem.eql(u8, grp, c.name)) {
+            found = true;
+        };
+        if (!found) {
+            diag.line = c.line;
+            diag.msg = try std.fmt.allocPrint(gpa, "{s} has no pins of the group \"{s}\" to claim", .{ board.name, c.name });
+            return error.Subset;
+        }
+    }
+    for (board.reserved) |r| {
+        const claimed = if (r.group) |grp| for (prog.claims) |c| {
+            if (std.mem.eql(u8, grp, c.name)) break true;
+        } else false else false;
+        if (!claimed) try kept.append(gpa, r);
+    }
+    b.reserved = kept.items;
+    var g: Gen = .{ .gpa = gpa, .board = &b, .prog = prog, .diag = diag, .a = undefined };
     return g.build();
 }
 
