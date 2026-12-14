@@ -529,7 +529,7 @@ pub fn compile(it: *Interp, text: []const u8) Error!*Node {
         const r = try it.str(it.result);
         if (std.mem.startsWith(u8, r, "the expression is")) return e;
         const d = (try diag.diagnose(it, text, isBoolWord)) orelse return e;
-        const msg = try diag.message(it, text, d);
+        const msg = try diag.message(it.alloc(), text, d);
         const code = d.code orelse return it.fail("{s}", .{msg});
         return it.failCode(try std.fmt.allocPrint(it.alloc(), "TCL PARSE EXPR {s}", .{code}), "{s}", .{msg});
     };
@@ -537,7 +537,9 @@ pub fn compile(it: *Interp, text: []const u8) Error!*Node {
 
 /// The line that Tcl adds to the errorInfo after a syntax error of an
 /// expression.
-pub const parseInfo = diag.infoLine;
+pub fn parseInfo(it: *Interp, text: []const u8) ![]const u8 {
+    return diag.infoLine(it.alloc(), text);
+}
 
 fn isBoolWord(s: []const u8) bool {
     return boolWord(s) != null;

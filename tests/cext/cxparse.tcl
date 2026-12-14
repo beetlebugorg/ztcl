@@ -108,6 +108,16 @@ for {set k 0} {$k < 400} {incr k} {
         puts [cxparse $mode $lead$s]
     }
 }
+# Random expressions from the same generator: numbers, words, and the
+# operators, parens, commas, and the leaves of the expression parser.
+set eatoms [list 1 0x1f 2.5 09 0b2 true x {$a} {$a(1)} {[j]} {"s"} {{b}} sin max ( ) , ? : + - * / % ** ! ~ < <= == != eq ne in ni && || & | ^ << >> = " " "\t" "\\\n" @ {"} "\{" "\[" "\$"]
+for {set k 0} {$k < 600} {incr k} {
+    set e ""
+    set len [expr {1 + [next 9]}]
+    for {set j 0} {$j < $len} {incr j} {append e [lindex $eatoms [next [llength $eatoms]]] " "}
+    puts [list expr $e]
+    puts [cxparse expr $e]
+}
 set a 5
 array set arr {x 1 i,7 2}
 set i i

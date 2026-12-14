@@ -28,6 +28,7 @@ const obj = @import("obj.zig");
 const scalar = @import("../scalar.zig");
 const host = @import("host.zig");
 const scan = @import("../scan.zig");
+const expr_diag = @import("../expr_diag.zig");
 
 /// The builder of the scanner for the token mode: empty types. The
 /// tokens come from the calls of `TokenOut`, so the scan makes no
@@ -927,45 +928,6 @@ const NOT_IN_LIST: u8 = BINARY | 26;
 const CLOSE_PAREN: u8 = BINARY | 27;
 const END: u8 = BINARY | 28;
 
-const PREC_END: u8 = 1;
-const PREC_START: u8 = 2;
-const PREC_CLOSE_PAREN: u8 = 3;
-const PREC_OPEN_PAREN: u8 = 4;
-const PREC_COMMA: u8 = 5;
-const PREC_CONDITIONAL: u8 = 6;
-const PREC_OR: u8 = 7;
-const PREC_AND: u8 = 8;
-const PREC_BIT_OR: u8 = 9;
-const PREC_BIT_XOR: u8 = 10;
-const PREC_BIT_AND: u8 = 11;
-const PREC_EQUAL: u8 = 12;
-const PREC_COMPARE: u8 = 13;
-const PREC_SHIFT: u8 = 14;
-const PREC_ADD: u8 = 15;
-const PREC_MULT: u8 = 16;
-const PREC_EXPON: u8 = 17;
-const PREC_UNARY: u8 = 18;
-
-fn prec(l: u8) u8 {
-    if (l & NODE_TYPE == BINARY) {
-        const binary = [_]u8{
-            0,            PREC_ADD,     PREC_ADD,     PREC_COMMA,   PREC_MULT,   PREC_MULT,        PREC_MULT,
-            PREC_COMPARE, PREC_COMPARE, PREC_BIT_AND, PREC_BIT_XOR, PREC_BIT_OR, PREC_CONDITIONAL, PREC_CONDITIONAL,
-            PREC_SHIFT,   PREC_SHIFT,   PREC_COMPARE, PREC_COMPARE, PREC_EQUAL,  PREC_EQUAL,       PREC_AND,
-            PREC_OR,      PREC_EQUAL,   PREC_EQUAL,   PREC_EXPON,   PREC_EQUAL,  PREC_EQUAL,       PREC_CLOSE_PAREN,
-            PREC_END,
-        };
-        const i = l & 0x3F;
-        return if (i < binary.len) binary[i] else 0;
-    }
-    if (l & NODE_TYPE == UNARY) {
-        const unary = [_]u8{ 0, PREC_UNARY, PREC_UNARY, PREC_UNARY, PREC_START, PREC_OPEN_PAREN, PREC_UNARY, PREC_UNARY };
-        const i = l & 0x3F;
-        return if (i < unary.len) unary[i] else 0;
-    }
-    return 0;
-}
-
 /// The lexeme of one ASCII byte, or 0 when the byte needs more look.
 fn lexemeOf(c: u8) u8 {
     return switch (c) {
@@ -1062,9 +1024,9 @@ fn two(lexeme: *u8, cond: bool, yes: u8, no: u8) usize {
     return if (cond) 2 else 1;
 }
 
-const OT_LITERAL: c_int = -3;
-const OT_TOKENS: c_int = -2;
-const OT_EMPTY: c_int = -1;
+const OT_LITERAL: c_int = expr_diag.literal;
+const OT_TOKENS: c_int = expr_diag.tokens;
+const OT_EMPTY: c_int = expr_diag.empty;
 
 const MARK_LEFT: u8 = 0;
 const MARK_RIGHT: u8 = 1;
@@ -1076,366 +1038,142 @@ const OpNode = struct {
     /// The parent of a complete node, or the previous incomplete node.
     p: c_int = 0,
     lexeme: u8,
-    precedence: u8,
     mark: u8,
 };
 
 const Nodes = std.ArrayList(OpNode);
 const gpa = std.heap.c_allocator;
 
-fn isOperator(i: c_int) bool {
-    return i >= 0;
+fn boolWord(w: []const u8) bool {
+    return scalar.boolWord(w) != null;
 }
 
-const limit: usize = 25;
-
-/// An error message of the expression parser.
-const Msg = struct {
-    buf: std.ArrayList(u8) = .empty,
-    set: bool = false,
-
-    fn print(m: *Msg, comptime fmt: []const u8, args: anytype) void {
-        m.buf.print(gpa, fmt, args) catch obj.panicText("out of memory");
-        m.set = true;
-    }
-};
-
-/// `%.*s` of the text of a word for a message, cut to `limit`.
-fn cut(s: []const u8) struct { []const u8, []const u8 } {
-    return if (s.len < limit) .{ s, "" } else .{ s[0 .. limit - 3], "..." };
+/// The lexeme of `convertTree` for an operator node of the core.
+fn nodeLexeme(l: expr_diag.Lex) u8 {
+    return switch (l) {
+        .start => START,
+        .open_paren => OPEN_PAREN,
+        .comma => COMMA,
+        .colon => COLON,
+        .function => FUNCTION,
+        else => MULT,
+    };
 }
 
-fn parseExpr(ip: ?*Interp, start0: [*]const u8, n0: usize, nodes: *Nodes, p: *Parse) c_int {
-    initParse(ip, start0, n0, p);
-    var start = start0;
-    var n = n0;
-    var msg: Msg = .{};
-    defer msg.buf.deinit(gpa);
-    var post: Msg = .{};
-    // The last words of the error code {TCL PARSE EXPR ...} of Tcl.
-    var ecode: struct { ?[]const u8, ?[]const u8 } = .{ null, null };
-    defer post.buf.deinit(gpa);
-    var scanned: usize = 0;
-    var insert_mark = false;
-    nodes.append(gpa, .{ .lexeme = START, .precedence = prec(START), .mark = MARK_RIGHT }) catch obj.panicText("out of memory");
-    var incomplete: c_int = 0;
-    var last: c_int = 0;
-    var complete: c_int = OT_EMPTY;
-    const mark = "_@_";
-    err: {
-        while (true) {
-            const used: c_int = @intCast(nodes.items.len);
-            scanned = allWhiteSpace(start, n);
-            start += scanned;
-            n -= scanned;
-            var lexeme: u8 = 0;
-            scanned = parseLexeme(start[0..n], &lexeme);
-            if (lexeme & NODE_TYPE == 0) {
-                switch (lexeme) {
-                    INVALID => {
-                        msg.print("invalid character \"{s}\"", .{start[0..scanned]});
-                        ecode = .{ "BADCHAR", null };
-                        break :err;
-                    },
-                    INCOMPLETE => {
-                        msg.print("incomplete operator \"{s}\"", .{start[0..scanned]});
-                        ecode = .{ "PARTOP", null };
-                        break :err;
-                    },
-                    BAREWORD => {
-                        const ws = scanned + allWhiteSpace(start + scanned, n - scanned);
-                        const word = start[0..scanned];
-                        if (ws < n and start[ws] == '(') {
-                            lexeme = FUNCTION;
-                        } else if (scalar.boolWord(word) != null) {
-                            lexeme = BOOLEAN;
-                        } else {
-                            const w = cut(word);
-                            msg.print("invalid bareword \"{s}{s}\"", .{ w[0], w[1] });
-                            ecode = .{ "BAREWORD", null };
-                            post.print("should be \"${s}{s}\" or \"{{{s}{s}}}\" or \"{s}{s}(...)\" or ...", .{ w[0], w[1], w[0], w[1], w[0], w[1] });
-                            if (start[0] == '0') {
-                                const num = value.scanNumber(word, .{});
-                                const stop: u8 = if (num.end < n) start[num.end] else 0;
-                                if (std.ascii.isDigit(stop) or num.end == 1) {
-                                    const c1: u8 = if (n > 1) start[1] else 0;
-                                    switch (c1) {
-                                        'b' => {
-                                            post.print(" (invalid binary number?)", .{});
-                                            p.errorType = PARSE_BAD_NUMBER;
-                                            ecode = .{ "BADNUMBER", "BINARY" };
-                                        },
-                                        'o' => {
-                                            post.print(" (invalid octal number?)", .{});
-                                            p.errorType = PARSE_BAD_NUMBER;
-                                            ecode = .{ "BADNUMBER", "OCTAL" };
-                                        },
-                                        else => if (std.ascii.isDigit(c1)) {
-                                            post.print(" (invalid octal number?)", .{});
-                                            p.errorType = PARSE_BAD_NUMBER;
-                                            ecode = .{ "BADNUMBER", "OCTAL" };
-                                        },
-                                    }
-                                }
-                            }
-                            break :err;
-                        }
-                    },
-                    PLUS, MINUS => lexeme |= if (isOperator(last)) UNARY else BINARY,
-                    else => {},
+/// The tokens of a word with parts of an expression at `start`: a
+/// TOKEN_WORD and the tokens of its parts. `len` is the length of the
+/// word that the parser of the core found.
+fn leafTokens(ip: ?*Interp, lex: expr_diag.Lex, start: [*]const u8, n: usize, len: usize, p: *Parse) c_int {
+    grow(p, 2);
+    const wi = p.numTokens;
+    tok(p, wi).type = TOKEN_WORD;
+    tok(p, wi).start = start;
+    p.numTokens += 1;
+    var code: c_int = OK;
+    switch (lex) {
+        .quoted => {
+            var end: [*]const u8 = start;
+            code = Tcl_ParseQuotedString(null, start, cint(n), p, 1, &end);
+        },
+        .braced => {
+            var end: [*]const u8 = start;
+            code = Tcl_ParseBraces(null, start, cint(n), p, 1, &end);
+        },
+        .variable => code = Tcl_ParseVarName(null, start, cint(n), p, 1),
+        else => {
+            // A command substitution: the commands up to the close bracket.
+            const ci = p.numTokens;
+            tok(p, ci).* = .{ .type = TOKEN_COMMAND, .start = start, .size = 0, .numComponents = 0 };
+            const end = start + n;
+            var s = start + 1;
+            var nested: Parse = undefined;
+            while (true) {
+                code = Tcl_ParseCommand(ip, s, cint(diff(end, s)), 1, &nested);
+                if (code != OK) {
+                    p.term = nested.term;
+                    p.errorType = nested.errorType;
+                    p.incomplete = nested.incomplete;
+                    break;
+                }
+                s = nested.commandStart.? + @as(usize, @intCast(nested.commandSize));
+                Tcl_FreeParse(&nested);
+                if (@intFromPtr(nested.term) < @intFromPtr(end) and nested.term[0] == ']' and nested.incomplete == 0) break;
+                if (s == end) {
+                    p.term = start;
+                    p.errorType = PARSE_MISSING_BRACKET;
+                    p.incomplete = 1;
+                    code = ERROR;
+                    break;
                 }
             }
-            switch (lexeme & NODE_TYPE) {
-                LEAF => {
-                    if (!isOperator(last)) {
-                        msg.print("missing operator at {s}", .{mark});
-                        ecode = .{ "MISSING", null };
-                        scanned = 0;
-                        insert_mark = true;
-                        break :err;
-                    }
-                    if (lexeme == NUMBER or lexeme == BOOLEAN) {
-                        complete = OT_LITERAL;
-                        last = OT_LITERAL;
-                        start += scanned;
-                        n -= scanned;
-                        continue;
-                    }
-                    grow(p, 2);
-                    const wi = p.numTokens;
-                    tok(p, wi).type = TOKEN_WORD;
-                    tok(p, wi).start = start;
-                    p.numTokens += 1;
-                    var code: c_int = OK;
-                    switch (lexeme) {
-                        QUOTED => {
-                            var end: [*]const u8 = start;
-                            code = Tcl_ParseQuotedString(null, start, cint(n), p, 1, &end);
-                            scanned = diff(end, start);
-                        },
-                        BRACED => {
-                            var end: [*]const u8 = start;
-                            code = Tcl_ParseBraces(null, start, cint(n), p, 1, &end);
-                            scanned = diff(end, start);
-                        },
-                        VARIABLE => {
-                            code = Tcl_ParseVarName(null, start, cint(n), p, 1);
-                            if (code == OK and tok(p, wi + 1).type != TOKEN_VARIABLE) {
-                                msg.print("invalid character \"$\"", .{});
-                                ecode = .{ "BADCHAR", null };
-                                break :err;
-                            }
-                            scanned = @intCast(tok(p, wi + 1).size);
-                        },
-                        SCRIPT => {
-                            const ci = p.numTokens;
-                            tok(p, ci).* = .{ .type = TOKEN_COMMAND, .start = start, .size = 0, .numComponents = 0 };
-                            const end = start + n;
-                            var s = start + 1;
-                            var nested: Parse = undefined;
-                            while (true) {
-                                code = Tcl_ParseCommand(ip, s, cint(diff(end, s)), 1, &nested);
-                                if (code != OK) {
-                                    p.term = nested.term;
-                                    p.errorType = nested.errorType;
-                                    p.incomplete = nested.incomplete;
-                                    break;
-                                }
-                                s = nested.commandStart.? + @as(usize, @intCast(nested.commandSize));
-                                Tcl_FreeParse(&nested);
-                                if (@intFromPtr(nested.term) < @intFromPtr(end) and nested.term[0] == ']' and nested.incomplete == 0) break;
-                                if (s == end) {
-                                    msg.print("missing close-bracket", .{});
-                                    ecode = .{ "UNBALANCED", null };
-                                    p.term = tok(p, ci).start;
-                                    p.errorType = PARSE_MISSING_BRACKET;
-                                    p.incomplete = 1;
-                                    code = ERROR;
-                                    break;
-                                }
-                            }
-                            scanned = diff(s, start);
-                            tok(p, ci).size = cint(scanned);
-                            p.numTokens += 1;
-                        },
-                        else => unreachable,
-                    }
-                    if (code != OK) {
-                        start = p.term;
-                        scanned = @intCast(p.incomplete);
-                        break :err;
-                    }
-                    const w = tok(p, wi);
-                    w.size = cint(scanned);
-                    w.numComponents = p.numTokens - wi - 1;
-                    complete = OT_TOKENS;
-                    last = OT_TOKENS;
-                },
-                UNARY => {
-                    if (!isOperator(last)) {
-                        msg.print("missing operator at {s}", .{mark});
-                        ecode = .{ "MISSING", null };
-                        scanned = 0;
-                        insert_mark = true;
-                        break :err;
-                    }
-                    nodes.append(gpa, .{ .lexeme = lexeme, .precedence = prec(lexeme), .mark = MARK_RIGHT, .p = incomplete }) catch obj.panicText("out of memory");
-                    incomplete = used;
-                    last = used;
-                },
-                BINARY => {
-                    const precedence = prec(lexeme);
-                    const items = nodes.items;
-                    const u: usize = @intCast(used);
-                    if (isOperator(last)) {
-                        if (lexeme == CLOSE_PAREN and items[u - 1].lexeme == OPEN_PAREN) {
-                            if (items[u - 2].lexeme == FUNCTION) {
-                                scanned = 0;
-                                complete = OT_EMPTY;
-                                last = OT_EMPTY;
-                                start += scanned;
-                                n -= scanned;
-                                continue;
-                            }
-                            msg.print("empty subexpression at {s}", .{mark});
-                            ecode = .{ "EMPTY", null };
-                            scanned = 0;
-                            insert_mark = true;
-                            break :err;
-                        }
-                        if (items[u - 1].precedence > precedence) {
-                            if (items[u - 1].lexeme == OPEN_PAREN) {
-                                msg.print("unbalanced open paren", .{});
-                                ecode = .{ "UNBALANCED", null };
-                                p.errorType = PARSE_MISSING_PAREN;
-                            } else if (items[u - 1].lexeme == COMMA) {
-                                msg.print("missing function argument at {s}", .{mark});
-                                ecode = .{ "MISSING", null };
-                                scanned = 0;
-                                insert_mark = true;
-                            } else if (items[u - 1].lexeme == START) {
-                                msg.print("empty expression", .{});
-                                ecode = .{ "EMPTY", null };
-                            }
-                        } else if (lexeme == CLOSE_PAREN) {
-                            msg.print("unbalanced close paren", .{});
-                            ecode = .{ "UNBALANCED", null };
-                        } else if (lexeme == COMMA and items[u - 1].lexeme == OPEN_PAREN and items[u - 2].lexeme == FUNCTION) {
-                            msg.print("missing function argument at {s}", .{mark});
-                            ecode = .{ "UNBALANCED", null };
-                            scanned = 0;
-                            insert_mark = true;
-                        }
-                        if (!msg.set) {
-                            msg.print("missing operand at {s}", .{mark});
-                            ecode = .{ "MISSING", null };
-                            scanned = 0;
-                            insert_mark = true;
-                        }
-                        break :err;
-                    }
-                    var inc: *OpNode = undefined;
-                    while (true) {
-                        inc = &items[@intCast(incomplete)];
-                        if (inc.precedence < precedence) break;
-                        if (inc.precedence == precedence) {
-                            if (lexeme == EXPON) break;
-                            if (inc.lexeme == QUESTION and (!isOperator(complete) or items[@intCast(complete)].lexeme != COLON)) break;
-                            if (inc.lexeme == COLON and lexeme == QUESTION) break;
-                        }
-                        if (inc.lexeme == OPEN_PAREN and lexeme != CLOSE_PAREN) {
-                            msg.print("unbalanced open paren", .{});
-                            ecode = .{ "UNBALANCED", null };
-                            p.errorType = PARSE_MISSING_PAREN;
-                            break :err;
-                        }
-                        if (inc.lexeme == QUESTION and (!isOperator(complete) or items[@intCast(complete)].lexeme != COLON)) {
-                            msg.print("missing operator \":\" at {s}", .{mark});
-                            ecode = .{ "MISSING", null };
-                            scanned = 0;
-                            insert_mark = true;
-                            break :err;
-                        }
-                        if (isOperator(complete) and items[@intCast(complete)].lexeme == COLON and inc.lexeme != QUESTION) {
-                            msg.print("unexpected operator \":\" without preceding \"?\"", .{});
-                            ecode = .{ "SURPRISE", null };
-                            break :err;
-                        }
-                        inc.right = complete;
-                        if (isOperator(complete)) items[@intCast(complete)].p = incomplete;
-                        if (inc.lexeme == START) return OK;
-                        complete = incomplete;
-                        incomplete = inc.p;
-                        if (inc.lexeme == OPEN_PAREN) break;
-                    }
-                    if (lexeme == CLOSE_PAREN and inc.lexeme != OPEN_PAREN) {
-                        msg.print("unbalanced close paren", .{});
-                        ecode = .{ "UNBALANCED", null };
-                        break :err;
-                    }
-                    if (lexeme == COMMA) {
-                        const ii: usize = @intCast(@intFromPtr(inc) - @intFromPtr(items.ptr));
-                        const idx = ii / @sizeOf(OpNode);
-                        if (inc.lexeme != OPEN_PAREN or idx == 0 or items[idx - 1].lexeme != FUNCTION) {
-                            msg.print("unexpected \",\" outside function argument list", .{});
-                            ecode = .{ "SURPRISE", null };
-                            break :err;
-                        }
-                    }
-                    if (isOperator(complete) and items[@intCast(complete)].lexeme == COLON) {
-                        msg.print("unexpected operator \":\" without preceding \"?\"", .{});
-                        ecode = .{ "SURPRISE", null };
-                        break :err;
-                    }
-                    if (lexeme != CLOSE_PAREN) {
-                        if (isOperator(complete)) items[@intCast(complete)].p = used;
-                        nodes.append(gpa, .{ .lexeme = lexeme, .precedence = precedence, .mark = MARK_LEFT, .left = complete, .p = incomplete }) catch obj.panicText("out of memory");
-                        incomplete = used;
-                        last = used;
-                    }
-                },
-                else => unreachable,
-            }
-            start += scanned;
-            n -= scanned;
-        }
+            tok(p, ci).size = cint(diff(s, start));
+            p.numTokens += 1;
+        },
     }
-    if (p.errorType == PARSE_SUCCESS) p.errorType = PARSE_SYNTAX;
+    const w = tok(p, wi);
+    w.size = cint(len);
+    w.numComponents = p.numTokens - wi - 1;
+    return code;
+}
+
+/// Parses an expression with the parser of the core (`expr_diag.zig`):
+/// the operator nodes go to `nodes`, and the tokens of each word with
+/// parts go to `p`, for `convertTree`. An error gives the message, the
+/// error code, and the errorInfo of `expr`.
+fn parseExpr(ip: ?*Interp, start0: [*]const u8, n0: usize, nodes: *Nodes, p: *Parse) c_int {
+    initParse(ip, start0, n0, p);
+    const text = start0[0..n0];
+    var arena = std.heap.ArenaAllocator.init(gpa);
+    defer arena.deinit();
+    const a = arena.allocator();
+    var tree: expr_diag.Tree = .{};
+    const found = expr_diag.parse(core.Parser, a, text, boolWord, &tree) catch obj.panicText("out of memory");
+    var leaf_failed = false;
+    // Each word before an error is parsed too: as in Tcl, the term of a
+    // syntax error is where the last word left it, and a word with an
+    // error gives the term and the type of the error of the C parser.
+    for (tree.leaves.items) |leaf| {
+        leaf_failed = leafTokens(ip, leaf.lex, start0 + leaf.at, n0 - leaf.at, leaf.len, p) != OK;
+        if (leaf_failed) break;
+    }
+    const d = found orelse {
+        for (tree.nodes.items) |x| {
+            const lexeme = nodeLexeme(x.lex);
+            nodes.append(gpa, .{
+                .left = @intCast(x.left),
+                .right = @intCast(x.right),
+                .p = @intCast(x.prev),
+                .lexeme = lexeme,
+                .mark = switch (x.lex) {
+                    .start, .uplus, .uminus, .not, .bitnot, .function, .open_paren => MARK_RIGHT,
+                    else => MARK_LEFT,
+                },
+            }) catch obj.panicText("out of memory");
+        }
+        return OK;
+    };
+    // The term of a syntax error stays at the end of the text, as in Tcl.
+    if (!leaf_failed) {
+        p.errorType = if (d.code != null and std.mem.startsWith(u8, d.code.?, "BADNUMBER"))
+            PARSE_BAD_NUMBER
+        else if (std.mem.eql(u8, d.msg, "unbalanced open paren"))
+            PARSE_MISSING_PAREN
+        else
+            PARSE_SYNTAX;
+    }
     const i = ip orelse return ERROR;
-    var out: std.ArrayList(u8) = .empty;
-    defer out.deinit(gpa);
-    out.appendSlice(gpa, if (msg.set) msg.buf.items else obj.text(obj.Tcl_GetObjResult(i))) catch obj.panicText("out of memory");
-    const before = diff(start, p.string);
-    const end_left = diff(p.end, start);
-    const head: []const u8 = if (before < limit) p.string[0..before] else (start - (limit - 3))[0 .. limit - 3];
-    const here: []const u8 = start[0..@min(if (scanned < limit) scanned else limit - 3, end_left)];
-    const tail_long = scanned + limit <= end_left;
-    const tail_len = if (tail_long) limit - 3 else end_left - @min(scanned, end_left);
-    const tail = (start + @min(scanned, end_left))[0..tail_len];
-    out.print(gpa, "\nin expression \"{s}{s}{s}{s}{s}{s}{s}\"", .{
-        if (before < limit) "" else "...",  head,                          here,
-        if (scanned < limit) "" else "...", if (insert_mark) mark else "", tail,
-        if (tail_long) "..." else "",
-    }) catch obj.panicText("out of memory");
-    if (post.set) out.print(gpa, ";\n{s}", .{post.buf.items}) catch obj.panicText("out of memory");
-    obj.setResultText(i, out.items);
-    // An error of a nested word (a quote, a brace, a variable) is
-    // UNBALANCED in Tcl.
-    if (!msg.set and ecode[0] == null) ecode = .{ "UNBALANCED", null };
+    const msg = expr_diag.message(a, text, d) catch obj.panicText("out of memory");
+    obj.setResultText(i, msg);
     var words: [5][]const u8 = .{ "TCL", "PARSE", "EXPR", "", "" };
     var nw: usize = 3;
-    inline for (0..2) |k| if (ecode[k]) |w| {
-        words[nw] = w;
-        nw += 1;
-    };
+    // An error of a nested word (a quote, a brace, a variable) is
+    // UNBALANCED in the C parser of Tcl.
+    var it = std.mem.tokenizeScalar(u8, d.code orelse "UNBALANCED", ' ');
+    while (it.next()) |w| : (nw += 1) words[nw] = w;
     const errors = @import("errors.zig");
     errors.setErrorCodeWords(i, words[0..nw]);
-    const all = p.string[0..diff(p.end, p.string)];
-    const w = cut(all);
-    var info: std.ArrayList(u8) = .empty;
-    defer info.deinit(gpa);
-    info.print(gpa, "\n    (parsing expression \"{s}{s}\")", .{ w[0], w[1] }) catch obj.panicText("out of memory");
-    errors.Tcl_AddObjErrorInfo(i, info.items.ptr, @intCast(info.items.len));
+    const info = expr_diag.infoLine(a, text) catch obj.panicText("out of memory");
+    errors.Tcl_AddObjErrorInfo(i, info.ptr, @intCast(info.len));
     return ERROR;
 }
 

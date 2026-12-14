@@ -16,9 +16,14 @@
 //! a binary operator finds an open paren with no close paren, a `?`
 //! with no `:`, and a `:` or a comma in the wrong place.
 //!
-//! Only the error path runs this pass. When it finds no error, as for
-//! the arguments of a math function, `diagnose` returns null and the
-//! message of `expr.zig` stays.
+//! `expr` runs this pass only on its error path. When it finds no
+//! error, as for the arguments of a math function, `diagnose` returns
+//! null and the message of `expr.zig` stays.
+//!
+//! `parse` also keeps the tree: each operator node with its left and
+//! right operands and its parent, and the byte range of each word with
+//! parts. `Tcl_ParseExpr` of the C API makes its tokens from that tree
+//! (`src/cext/parse.zig`).
 //!
 //! Copyright (c) 2026 Jeremy Collins
 //! SPDX-License-Identifier: BSD-2-Clause
@@ -31,7 +36,7 @@ const Interp = interp.Interp;
 /// Tcl shows at most this many bytes of each part of the expression.
 const limit = 25;
 
-const Lex = enum {
+pub const Lex = enum {
     // Leaves.
     leaf,
     // Unary operators.
@@ -210,18 +215,47 @@ fn white(s: []const u8) usize {
     return i;
 }
 
-const Node = struct { lex: Lex, prev: usize };
-/// The values of `complete` and `last` that are not operator nodes.
-const operand: isize = -1;
+/// An operator node of the tree. `left` and `right` are the index of
+/// an operator node or one of the operand values below. `prev` is the
+/// parent of a complete node, or the previous incomplete node.
+pub const Node = struct { lex: Lex, prev: usize, left: isize = empty, right: isize = empty };
+/// The operands that are not operator nodes: a number or a boolean
+/// word, a word with parts (a quoted or braced word, a variable, or a
+/// command substitution), and no operand (a function with no
+/// arguments). They are the values of `complete` and `last` too.
+pub const literal: isize = -3;
+pub const tokens: isize = -2;
+pub const empty: isize = -1;
+
+/// A word of the expression with parts, in the order of the text.
+pub const Leaf = struct { lex: Lex, at: usize, len: usize };
+
+/// The tree of an expression: the operator nodes, with the node of
+/// `start` first, and the words with parts. `bad` is the index in
+/// `leaves` of a word that has a syntax error.
+pub const Tree = struct {
+    nodes: std.ArrayList(Node) = .empty,
+    leaves: std.ArrayList(Leaf) = .empty,
+    bad: ?usize = null,
+};
 
 /// Reads `text` as Tcl does and returns its first syntax error, or null.
 pub fn diagnose(it: *Interp, text: []const u8, isBool: *const fn ([]const u8) bool) !?Diag {
-    const a = it.alloc();
-    var nodes: std.ArrayList(Node) = .empty;
+    var tree: Tree = .{};
+    return parse(interp.Parser, it.alloc(), text, isBool, &tree);
+}
+
+/// Reads `text` with the operator precedence parser of Tcl into `tree`,
+/// and returns its first syntax error, or null. With no error,
+/// `tree.nodes.items[0].right` is the root of the expression. `P` is the
+/// scanner of the words with parts (`scan.Parser` with a builder): the C
+/// API passes its own, so it does not need the interpreter.
+pub fn parse(comptime P: type, a: std.mem.Allocator, text: []const u8, isBool: *const fn ([]const u8) bool, tree: *Tree) !?Diag {
+    const nodes = &tree.nodes;
     try nodes.append(a, .{ .lex = .start, .prev = 0 });
     var incomplete: usize = 0;
     var last: isize = 0;
-    var complete: isize = operand;
+    var complete: isize = empty;
     var pos: usize = 0;
     while (true) {
         pos += white(text[pos..]);
@@ -258,8 +292,10 @@ pub fn diagnose(it: *Interp, text: []const u8, isBool: *const fn ([]const u8) bo
             .leaf, .quoted, .braced, .variable, .script => {
                 if (last < 0) return D.at("missing operator at _@_", "MISSING", pos);
                 if (lex != .leaf) {
-                    var p: interp.Parser = .{ .a = a, .src = text, .pos = pos };
-                    const ok = leafEnd(&p, lex) catch |e| {
+                    var p: P = .{ .a = a, .src = text, .pos = pos };
+                    try tree.leaves.append(a, .{ .lex = lex, .at = pos, .len = 0 });
+                    tree.bad = tree.leaves.items.len - 1;
+                    const ok = leafEnd(P, &p, lex) catch |e| {
                         if (e == error.OutOfMemory) return e;
                         // An open delimiter with no close is incomplete.
                         const open = !std.mem.startsWith(u8, p.message, "extra characters");
@@ -267,9 +303,11 @@ pub fn diagnose(it: *Interp, text: []const u8, isBool: *const fn ([]const u8) bo
                     };
                     if (!ok) return D.here("invalid character \"$\"", "BADCHAR", pos, 1);
                     scanned = p.pos - pos;
+                    tree.leaves.items[tree.leaves.items.len - 1].len = scanned;
+                    tree.bad = null;
                 }
-                complete = operand;
-                last = operand;
+                complete = if (lex == .leaf) literal else tokens;
+                last = complete;
             },
             .start, .uplus, .uminus, .not, .bitnot, .function, .open_paren => {
                 if (last < 0) return D.at("missing operator at _@_", "MISSING", pos);
@@ -287,8 +325,8 @@ pub fn diagnose(it: *Interp, text: []const u8, isBool: *const fn ([]const u8) bo
                         if (below == .function) {
                             // A function with no arguments: the close
                             // paren goes again, after an empty operand.
-                            complete = operand;
-                            last = operand;
+                            complete = empty;
+                            last = empty;
                             continue;
                         }
                         return D.at("empty subexpression at _@_", "EMPTY", pos);
@@ -318,6 +356,8 @@ pub fn diagnose(it: *Interp, text: []const u8, isBool: *const fn ([]const u8) bo
                     if (n.lex == .open_paren and lex != .close_paren) return D.here("unbalanced open paren", "UNBALANCED", pos, scanned);
                     if (n.lex == .question and !colon_done) return D.at("missing operator \":\" at _@_", "MISSING", pos);
                     if (colon_done and n.lex != .question) return D.here("unexpected operator \":\" without preceding \"?\"", "SURPRISE", pos, scanned);
+                    nodes.items[inc].right = complete;
+                    if (complete >= 0) nodes.items[@intCast(complete)].prev = inc;
                     if (n.lex == .start) return null;
                     complete = @intCast(inc);
                     incomplete = n.prev;
@@ -333,7 +373,8 @@ pub fn diagnose(it: *Interp, text: []const u8, isBool: *const fn ([]const u8) bo
                     return D.here("unexpected operator \":\" without preceding \"?\"", "SURPRISE", pos, scanned);
                 }
                 if (lex != .close_paren) {
-                    try nodes.append(a, .{ .lex = lex, .prev = incomplete });
+                    if (complete >= 0) nodes.items[@intCast(complete)].prev = nodes.items.len;
+                    try nodes.append(a, .{ .lex = lex, .prev = incomplete, .left = complete });
                     incomplete = nodes.items.len - 1;
                     last = @intCast(incomplete);
                 }
@@ -346,12 +387,12 @@ pub fn diagnose(it: *Interp, text: []const u8, isBool: *const fn ([]const u8) bo
 
 /// Moves `p` past the word that starts at its position. False for a `$`
 /// with no variable name.
-fn leafEnd(p: *interp.Parser, lex: Lex) !bool {
+fn leafEnd(comptime P: type, p: *P, lex: Lex) !bool {
     switch (lex) {
         .quoted => {
             const quote = p.pos;
             p.pos += 1;
-            var parts: interp.Parts = .{ .a = p.a };
+            var parts: P.Parts = .{ .a = p.a };
             try p.parseParts(&parts, .quote);
             if (p.pos >= p.src.len) {
                 p.term = quote;
@@ -423,8 +464,7 @@ fn skipCont(s: []const u8) []const u8 {
 }
 
 /// The message of `d` with the part of the expression around the error.
-pub fn message(it: *Interp, text: []const u8, d: Diag) ![]const u8 {
-    const a = it.alloc();
+pub fn message(a: std.mem.Allocator, text: []const u8, d: Diag) ![]const u8 {
     var out: std.ArrayList(u8) = .empty;
     try out.appendSlice(a, d.msg);
     try out.appendSlice(a, "\nin expression \"");
@@ -455,7 +495,7 @@ pub fn message(it: *Interp, text: []const u8, d: Diag) ![]const u8 {
 }
 
 /// The line that Tcl adds to the errorInfo of a syntax error.
-pub fn infoLine(it: *Interp, text: []const u8) ![]const u8 {
-    if (text.len < limit) return std.fmt.allocPrint(it.alloc(), "\n    (parsing expression \"{s}\")", .{text});
-    return std.fmt.allocPrint(it.alloc(), "\n    (parsing expression \"{s}...\")", .{cut(text, limit - 3)});
+pub fn infoLine(a: std.mem.Allocator, text: []const u8) ![]const u8 {
+    if (text.len < limit) return std.fmt.allocPrint(a, "\n    (parsing expression \"{s}\")", .{text});
+    return std.fmt.allocPrint(a, "\n    (parsing expression \"{s}...\")", .{cut(text, limit - 3)});
 }
