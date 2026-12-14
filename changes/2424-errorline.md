@@ -1,0 +1,1 @@
+- **`-errorline` of `catch` and of `return -options` follow Tcl in a proc** (#2424): the line of a `catch` in a proc counts from the first line of the body, and a `return -options` with `-errorline` gives that line to the procedure in the trace, so a caught error that a proc throws again names the line of Tcl.

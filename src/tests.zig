@@ -4623,6 +4623,20 @@ test "upvar, namespace upvar, and global in a namespace eval make a variable of 
     }
 }
 
+test "errorline: a catch in a proc and return -options (#2424)" {
+    try check(&.{
+        // -errorline of a catch in a proc counts from the first line of the
+        // body, as Tcl compiles the catch into the body.
+        .{ "proc d {} {set x 1; error boom}; proc e {} {\nset z 0\nif {[catch {d} r o]} {return [dict get $o -errorline]}\n}; e", "3" },
+        .{ "proc d {} {error boom}; proc e {} {\nset z 0\ncatch {\n  set q 1\n  d\n} r o\ndict get $o -errorline\n}; e", "5" },
+        // return -options with -errorline gives the line of the proc in the
+        // trace, also inside an if.
+        .{ "proc m {} {\nif {[catch {error boom} r o]} {\nif 1 {return -options $o $r}\n}\n}; catch m x o; lindex [split [dict get $o -errorinfo] \\n] end-2", "    (procedure \"m\" line 2)" },
+        // A later error of another proc has its own line again.
+        .{ "proc n {} {\nset a 1\nerror later\n}; catch n x o; lindex [split [dict get $o -errorinfo] \\n] end-2", "    (procedure \"n\" line 3)" },
+    });
+}
+
 test "info frame: levels, places, and coroutines" {
     try check(&.{
         .{ "info frame", "1" },
