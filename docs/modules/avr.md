@@ -53,6 +53,10 @@ The import gives each command but `ztcl::board::array`, which keeps its full nam
 | `clock milliseconds`, `after MS` | The time from Timer0 at 1 kHz, from 0 at the start. These are the commands of Tcl, with the forms that the board has. |
 | `ztcl::board::lcd clear` | Clears the display and moves to row 0, column 0. |
 | `ztcl::board::lcd goto ROW COL` | Moves to a place of the display: ROW 0 to 3, COL 0 to 15. The ST7920 addresses 2 characters at a time, so an odd COL writes a space at COL - 1. Another place stops the program. |
+| `ztcl::board::lcd pixel X Y ON` | Sets the pixel at X, Y in the frame of the graphics when ON is not 0, else clears it. X is 0 to 127, Y 0 to 63; another pixel stops the program. The display changes at `lcd show`. |
+| `ztcl::board::lcd line X0 Y0 X1 Y1 ON` | Draws a line in the frame, both ends included. |
+| `ztcl::board::lcd fill ON` | Sets or clears each pixel of the frame. |
+| `ztcl::board::lcd show` | Sends the rows of the frame that changed since the last show to the display, and turns the graphics on. The text stays over the graphics. The place of the text goes to row 0, column 0: use `lcd goto` after a show. A full frame takes about 90 ms. |
 | `puts lcd TEXT`, `puts -nonewline lcd TEXT` | Writes on the display at the place, with the same words as `puts` on the serial port, ints too. A newline moves to the start of the next row; a character past column 15 is dropped. |
 | `ztcl::board::claim GROUP` | Frees the reserved pins of GROUP for the script, such as `stepper` on the board `cr10v3`. A pin with no group, such as a heater, stays reserved. |
 | `ztcl::board::uart read`, `ztcl::board::uart write BYTE` | The serial port, UART0. `read` gives the next byte, or -1 when no byte has come. `puts` writes to it too. |
