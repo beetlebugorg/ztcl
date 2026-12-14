@@ -11,3 +11,7 @@
 | 05 | `src/avr/front.zig`: the subset check with errors that name a fix, and the type inference. `ztcl avr check`, and the module `ztcl::avr` with the fake board. |
 | 06 | `src/avr/gen.zig`: the code generator. `ztcl avr build` and `ztcl avr run`. The differential test of `tests/avr/`, and the fuzzer. |
 | 07 | The size checks, the ATmega1284P and ATmega328P, the page `docs/avr.md`, the reference entries, and the lesson. |
+
+## State
+
+- Task 01: done on the local branch. `src/avr/enc.zig` has 90 forms, `src/avr/dis.zig` decodes each of them, and `tools/avr/enc-golden.tcl` writes `src/avr/enc_golden.zig`, 2,595 rows from `zig cc`. The relative branches have tests from the manual, because `zig cc` leaves a relocation in their field.
