@@ -218,6 +218,17 @@ pub fn find(it: *Interp, given: []const u8) Error!?Hit {
     for (it.vfs.mounts.items) |*m| {
         if (under(joined, m.point) and (best == null or m.point.len > best.?.point.len)) best = m;
     }
+    // A path that an earlier mount has stays with that mount: a later
+    // mount below it does not hide the entry (zipfs.test
+    // zipfs-mount-nested-2).
+    for (it.vfs.mounts.items) |*m| {
+        if (!under(joined, m.point)) continue;
+        const rel = if (m.point.len == 0) joined else if (joined.len == m.point.len) "" else joined[m.point.len + 1 ..];
+        if (rel.len > 0 and m.z.find(rel) != null) {
+            best = m;
+            break;
+        }
+    }
     if (best) |m| {
         // A mount on the root has the point "": no slash follows it.
         const rel = if (m.point.len == 0) joined else if (joined.len == m.point.len) "" else joined[m.point.len + 1 ..];
@@ -319,8 +330,13 @@ fn isDirError(it: *Interp, what: []const u8, path: []const u8) Error {
 pub fn list(it: *Interp, h: Hit) Error![]const []const u8 {
     const a = it.alloc();
     var out: std.ArrayList([]const u8) = .empty;
-    if (h.m) |m| {
-        const pre = if (h.rel.len == 0) "" else try std.mem.concat(a, u8, &.{ h.rel, "/" });
+    // The names of each mount that has the folder: mounts on the same
+    // path show together (zipfs.test zipfs-mount-nested-2).
+    const here = h.full[root.len..];
+    for (it.vfs.mounts.items) |*m| {
+        if (!under(here, m.point)) continue;
+        const rel = if (m.point.len == 0) here else if (here.len == m.point.len) "" else here[m.point.len + 1 ..];
+        const pre = if (rel.len == 0) "" else try std.mem.concat(a, u8, &.{ rel, "/" });
         var i = m.z.lowerBound(pre);
         while (i < m.z.entries.len and std.mem.startsWith(u8, m.z.entries[i].name, pre)) : (i += 1) {
             const rest = m.z.entries[i].name[pre.len..];
@@ -331,7 +347,6 @@ pub fn list(it: *Interp, h: Hit) Error![]const []const u8 {
         }
     }
     // The mount points below the folder.
-    const here = h.full[root.len..];
     for (it.vfs.mounts.items) |m| {
         if (m.point.len <= here.len or !under(m.point, here)) continue;
         const rest = if (here.len == 0) m.point else m.point[here.len + 1 ..];

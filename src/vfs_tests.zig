@@ -336,3 +336,22 @@ test "vfs: zipfs info of a mount point gives the offset of the archive" {
     try expectEv(&it, "lrange [zipfs info //zipfs:/j] 1 end", "0 0 4");
     try expectEv(&it, "zipfs exists //zipfs:/j/lib/util.tcl", "1");
 }
+
+test "vfs: an earlier mount keeps its files under a later mount" {
+    const a = std.testing.allocator;
+    const outer = try tcl.zipwrite.write(a, &.{ .{ .name = "d/f", .data = "outer" }, .{ .name = "top", .data = "t" } }, false);
+    defer a.free(outer);
+    const inner = try tcl.zipwrite.write(a, &.{ .{ .name = "f", .data = "inner" }, .{ .name = "g", .data = "new" } }, false);
+    defer a.free(inner);
+    var it: tcl.Interp = undefined;
+    try it.init(a);
+    defer it.deinit();
+    try it.allow(@backingInt(cap.embedded));
+    try tcl.vfs.mountBytes(&it, "m", "", outer);
+    try tcl.vfs.mountBytes(&it, "m/d", "", inner);
+    // As zipfs.test zipfs-mount-nested-2: d/f stays with the first
+    // mount, and the folder shows the names of both.
+    try expectEv(&it, "set f [open //zipfs:/m/d/f]; set r [read $f]; close $f; set r", "outer");
+    try expectEv(&it, "lsort [glob -tails -dir //zipfs:/m/d *]", "f g");
+    try expectEv(&it, "set f [open //zipfs:/m/d/g]; set r [read $f]; close $f; set r", "new");
+}
