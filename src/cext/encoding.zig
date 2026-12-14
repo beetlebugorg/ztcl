@@ -421,8 +421,9 @@ test "Tcl_WinUtfToTChar and Tcl_WinTCharToUtf go between UTF-8 and UTF-16" {
     var back: DString = undefined;
     const u = Tcl_WinTCharToUtf(w, -1, &back);
     // At Tcl 8.6, a character above U+FFFF comes back as the forms of
-    // its two surrogate halves.
-    try std.testing.expectEqualStrings("h\xc3\xa9\xed\xa0\xbd\xed\xb8\x80", std.mem.span(u));
+    // its two surrogate halves. At Tcl 9, it is one character (#2429).
+    const round = if (api.level == .v8_6) "h\xc3\xa9\xed\xa0\xbd\xed\xb8\x80" else "h\xc3\xa9\xf0\x9f\x98\x80";
+    try std.testing.expectEqualStrings(round, std.mem.span(u));
     const part = Tcl_WinTCharToUtf(w, 4, &back);
     try std.testing.expectEqualStrings("h\xc3\xa9", std.mem.span(part));
     obj.Tcl_DStringFree(&ds);
