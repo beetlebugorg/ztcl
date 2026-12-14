@@ -18,7 +18,7 @@ The `http` package 2.10.2 and the package `tcl::idna` 1.0.1 of Tcl 9.1 mode (`sr
 
 The `tests/*.test` files of the Tcl source. https://github.com/tcltk/tcl/tree/core-8-6-16/tests
 
-**License:** Tcl/Tk License (BSD style)
+**License:** Tcl/Tk License (BSD style). The terms are in [`licenses/tcl-license.txt`](../../licenses/tcl-license.txt).
 
 **How ztcl uses it:** `./dev suite run` runs the test files on the Zig interpreter and prints the counts for each file. The files are not in the ztcl repository; the script reads them from a copy of the Tcl source. `tools/suite/tcltest.tcl` is a new, small stand-in for the `tcltest` package (the `test`, `testConstraint`, `customMatch`, and `cleanupTests` commands). It has no code of the package. `tools/suite/suite-count.tcl` counts the tests of each file with a `tclsh`.
 
@@ -26,7 +26,7 @@ The `tests/*.test` files of the Tcl source. https://github.com/tcltk/tcl/tree/co
 
 The manual pages `trace.n`, `namespace.n`, `mathop.n`, `mathfunc.n`, `prefix.n`, `array.n`, `subst.n`, `try.n`, and `binary.n` of Tcl 8.6.16.
 
-**License:** Tcl/Tk License (BSD style)
+**License:** Tcl/Tk License (BSD style). The terms are in [`licenses/tcl-license.txt`](../../licenses/tcl-license.txt).
 
 **How ztcl uses it:** `src/trace.zig`, `src/ns.zig`, `src/mathns.zig`, `src/extra.zig`, and `src/more.zig` follow the behavior in these pages, the results of `tclsh` 8.6.16, and the expected results of the test files. They have no C code of Tcl.
 
@@ -48,7 +48,7 @@ The Unicode Character Database 17.0.0. https://www.unicode.org/Public/17.0.0/ucd
 
 `Tcl_ErrnoMsg` of `generic/tclPosixStr.c` and `GetPermissionsAttribute` of `unix/tclUnixFCmd.c` in Tcl 9.1, https://github.com/tcltk/tcl (ztcl#2282).
 
-**License:** Tcl/Tk License (BSD style)
+**License:** Tcl/Tk License (BSD style). The terms are in [`licenses/tcl-license.txt`](../../licenses/tcl-license.txt).
 
 **How ztcl uses it:** In Tcl 9.1 mode, `src/filecmd.zig`, `src/fsroot.zig`, and `src/fileattr.zig` word the error of EEXIST as `file exists`, and write `file attributes -permissions` as `0o472`. Tcl 8.6 mode keeps the old text. The rules follow Tcl; the code is new and has no C code of Tcl.
 
@@ -98,7 +98,7 @@ Donald E. Knuth, The Art of Computer Programming, Volume 3, section 6.4.
 
 The manual page `Object.3` of Tcl 8.6 (`Tcl_IsShared`, `Tcl_DuplicateObj`). https://www.tcl-lang.org/man/tcl8.6/TclLib/Object.htm
 
-**License:** Tcl/Tk License (BSD style)
+**License:** Tcl/Tk License (BSD style). The terms are in [`licenses/tcl-license.txt`](../../licenses/tcl-license.txt).
 
 **How ztcl uses it:** Tcl counts the references of a value and changes a list in place when the count is one. ztcl has no counts. A cell owns its list after the first `lset`, and the compiler keeps the ownership when the bytecode proves that no other place gets the list: a load that an `access` reads at once, and a result that no code reads (`src/vm.zig`). The authors read the manual page and copied no code.
 
@@ -157,7 +157,7 @@ The authors wrote ztcl in the zslice source tree and moved it to this repository
 
 The headers `generic/tclDecls.h`, `generic/tclIntDecls.h`, `generic/tclPlatDecls.h`, and `generic/tclIntPlatDecls.h` of the Tcl source, tag `core-8-6-16`, and the `declare` lines of `generic/tcl.decls` and `generic/tclInt.decls`.
 
-**License:** Tcl/Tk License (BSD style)
+**License:** Tcl/Tk License (BSD style). The terms are in [`licenses/tcl-license.txt`](../../licenses/tcl-license.txt).
 
 **How ztcl uses it:** the spike of `docs/dev/cext-tasks/` ([`tools/cext-spike/slots.py`](https://github.com/beetlebugorg/ztcl/tree/011488d898bbaa269ee497cb4c754d24f98a43c0/tools/cext-spike/slots.py)) reads the slot numbers and the signatures from the output of the C preprocessor on these headers at build time. `src/cext/wasm_stubs.zig` has the slot numbers, the signatures, and the layouts of `Tcl_Obj`, `Tcl_ObjType`, `Tcl_DString`, the public part of `Tcl_Interp`, and `TclStubs`, from these headers and `generic/tcl.h`. It has its own code for each slot, and the error messages follow the text of Tcl 8.6. The tools copy no code of Tcl. The spike also runs the Tcl binding of SQLite (`tclsqlite.c`, public domain) and the SQLite test files as data. ztcl does not build them.
 
@@ -175,7 +175,7 @@ The headers `generic/tcl.h`, `generic/tclDecls.h`, `generic/tclPlatDecls.h`, `ge
 
 The same five headers of the Tcl source, tag `core-9-1-0`.
 
-**License:** Tcl/Tk License (BSD style), as above.
+**License:** Tcl/Tk License (BSD style). The terms are in [`licenses/tcl-license.txt`](../../licenses/tcl-license.txt).
 
 **How ztcl uses it:** `packaging/libztcl/include9.1/` has the five files with no change, for the kit of 9.1, the default of `zig build libztcl` (issue #2401). The build installs them in `include/tcl9.1` and `include`. No ztcl code includes them. For 9.1, `src/tclstub.zig` follows the checks of `Tcl_InitStubs` that the manual page of Tcl 9.1 gives: the magic value of the interp and the name `tcl`.
 
@@ -183,7 +183,7 @@ The same five headers of the Tcl source, tag `core-9-1-0`.
 
 The function `ParseExpr` and the function `ParseLexeme` of `generic/tclCompExpr.c` of the Tcl source, tag `core-8-6-16`.
 
-**License:** Tcl/Tk License (BSD style)
+**License:** Tcl/Tk License (BSD style). The terms are in [`licenses/tcl-license.txt`](../../licenses/tcl-license.txt).
 
 **How ztcl uses it:** `src/expr_diag.zig` reads an expression with a syntax error the way this parser of Tcl reads it: the same lexemes, the same precedence levels, and the same checks at each operator. So the message, the `_@_` mark, the part of the expression in the message, and the -errorcode `TCL PARSE EXPR` are the ones of Tcl 8.6.16. The Zig code is new, and no code of Tcl is in it. `parseExpr.test` checks the messages.
 
@@ -191,7 +191,7 @@ The function `ParseExpr` and the function `ParseLexeme` of `generic/tclCompExpr.
 
 The function `TclpSetInitialEncodings`, the function `Tcl_GetEncodingNameFromEnvironment`, and the table `localeTable` of `unix/tclUnixInit.c` of the Tcl source, tag `core-8-6-16`.
 
-**License:** Tcl/Tk License (BSD style)
+**License:** Tcl/Tk License (BSD style). The terms are in [`licenses/tcl-license.txt`](../../licenses/tcl-license.txt).
 
 **How ztcl uses it:** in tclsh mode, `fromEnvironment` of `src/enc.zig` gives the system encoding from `LC_ALL`, `LC_CTYPE`, or `LANG`, the way tclsh does on Unix: the same order of the variables, the same names of locales, and the same encoding for a locale with no known name. `locale_table` has the entries of `localeTable`, with no entry of HP-UX. The test `unixInit-3.2` checks only one locale, so the tests do not give the other names. The Zig code is new.
 
