@@ -22,6 +22,7 @@
 
 const std = @import("std");
 const screen = @import("screen.zig");
+const seg = @import("../text/seg.zig");
 const Screen = screen.Screen;
 const Style = screen.Style;
 
@@ -461,19 +462,13 @@ pub const App = struct {
             else => ((r.h -| 2 * w.pady) -| 1) / 2,
         };
         // The text stops at the right edge of the widget.
-        var view = std.unicode.Utf8View.initUnchecked(text);
-        var it = view.iterator();
-        var col: u16 = 0;
-        while (it.nextCodepoint()) |c| {
-            if (x + col >= r.x + r.w) break;
-            if (s.at(x + col, y)) |cell| cell.* = .{ .ch = if (c < 0x20) ' ' else c, .style = st };
-            col += 1;
-        }
+        _ = s.putUpTo(x, y, text, st, r.x + r.w);
     }
 };
 
+/// The columns of a text: the widths of its grapheme clusters.
 pub fn textWidth(t: []const u8) u16 {
-    return @intCast(@min(std.unicode.utf8CountCodepoints(t) catch t.len, max_side));
+    return @intCast(@min(seg.width(t, .narrow), max_side));
 }
 
 pub fn parseAnchor(t: []const u8) ?Anchor {
