@@ -85,6 +85,8 @@ pub const pdf = @import("pdf");
 /// vectors, embedded subsets of TrueType fonts, and images. `ztk` writes
 /// the PDF export of a canvas with it.
 pub const pdf_writer = @import("typeset/pdf.zig");
+/// The handles of `ztcl::pdf` (`readDocument`).
+pub const pdf_cmd = @import("typeset/cmd.zig");
 pub const notify = @import("notify.zig");
 pub const watch = @import("watch.zig");
 pub const appdata = @import("appdata.zig");
