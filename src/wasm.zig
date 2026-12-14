@@ -344,9 +344,20 @@ export fn ztcl_set_tcl_version(h: *Handle, ptr: [*]const u8, len: usize) i32 {
     return 0;
 }
 
+/// The growth of the heap in one `ztcl_eval` that starts a collection
+/// after it.
+const eval_collect_bytes = 4 << 20;
+
 /// Runs a script. Returns 0 on success and 1 on an error. The result
 /// or the error message stays valid until the next call.
 export fn ztcl_eval(h: *Handle, ptr: [*]const u8, len: usize) i32 {
+    // The parse of a big script is live through the eval, so the
+    // threshold of the collector rises to a few times its size. The
+    // WebAssembly memory never shrinks: with no collection here, each
+    // eval of a big script grew it (ztcl#2409). A collection after an
+    // eval that grew the heap by 4 MiB frees the parse.
+    const before = h.it.counter.used;
+    defer if (h.it.counter.used -| before >= eval_collect_bytes) h.it.collect();
     if (h.it.eval(ptr[0..len])) |v| {
         h.result = h.it.str(v) catch "out of memory";
         return 0;
