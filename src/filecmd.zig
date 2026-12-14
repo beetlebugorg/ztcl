@@ -944,7 +944,7 @@ pub fn cmdFile(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
     // A safe child of the rule of Tcl runs these subcommands only as the
     // hidden commands `tcl:file:NAME` (`child.zig`, `giveCaps`).
     if (comptime features.on("interp")) {
-        if (it.file_guard and @import("child.zig").fileHidden(s)) return it.fail("not allowed to invoke subcommand {s} of file", .{s});
+        if (it.file_guard and @import("child.zig").fileHidden(it, s)) return it.fail("not allowed to invoke subcommand {s} of file", .{s});
     }
     const args = argv[2..];
     const one = struct {

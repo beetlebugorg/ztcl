@@ -224,7 +224,7 @@ fn subCall(it: *Interp, argv: []const Value, site: ?*Cmd) Error!Value {
 /// `::tcl::file::isdirectory` does not (safe-15.1).
 fn safeFileSub(it: *const Interp, t: *const Target) bool {
     if (!it.file_guard or t.words.len != 2 or !std.mem.eql(u8, t.words[0], "file")) return false;
-    return !@import("child.zig").fileHidden(t.words[1]);
+    return !@import("child.zig").fileHidden(it, t.words[1]);
 }
 
 /// A `wrong # args` error of the native command names the command as

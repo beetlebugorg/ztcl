@@ -2401,6 +2401,8 @@ fn cmdInfo(it: *Interp, argv: []const Value, cmd: ?*Cmd) Error!Value {
         if (argv.len == 3) it.script_name = try a.dupe(u8, pattern.?);
         return .{ .str = it.script_name };
     } else if (which == .nameofexecutable) {
+        // A safe interp of Tcl 9 hides it as `tcl:info:nameofexecutable`.
+        if (it.file_guard and it.tcl9()) return it.fail("not allowed to invoke subcommand nameofexecutable of info", .{});
         return .{ .str = it.exe_name };
     }
     if (it.tcl9()) return it.failCode("TCL LOOKUP INDEX subcommand", "unknown or ambiguous subcommand \"{s}\": must be " ++ info_subs9, .{word});
