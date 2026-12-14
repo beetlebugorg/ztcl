@@ -22,10 +22,9 @@ namespace import ztcl::board::*
 set steps_per_turn 3200
 set clicks_per_turn 24
 
-# A turn of the knob to the right turns the motor the way the owner's
-# board shows as right, with the dir pin of -axis y as it is. The driver
-# turns off 2 s after the last step.
-stepper y -axis y -invert-dir 0 -speed 8000 -accel 40000 -idle-off 2000
+# The dir pin LOW is a step up for this motor, as on the owner's board.
+# The driver turns off 2 s after the last step.
+stepper y -axis y -invert-dir 1 -speed 8000 -accel 40000 -idle-off 2000
 encoder knob -a 33 -b 31 -button 35
 
 set x_min 3
