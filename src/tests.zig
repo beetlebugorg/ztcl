@@ -63,6 +63,19 @@ fn check(cases: []const Case) !void {
     }
 }
 
+test "subst: a break, continue, or return in the index of a variable" {
+    var it: tcl.Interp = undefined;
+    try it.init(std.testing.allocator);
+    defer it.deinit();
+    const cases = [_][2][]const u8{
+        .{ "subst {foo $var([return {x}]) bar}", "foo x bar" },
+        .{ "subst {foo $var([break]) bar}", "foo " },
+        .{ "subst {foo $var([continue]) bar}", "foo  bar" },
+        .{ "proc p {} {subst {foo $var([return {x}]) bar}}; p", "foo x bar" },
+    };
+    for (cases) |c| try std.testing.expectEqualStrings(c[1], try it.str(try it.eval(c[0])));
+}
+
 test "an error message of text pieces equals the one of std.fmt" {
     var it: tcl.Interp = undefined;
     try it.init(std.testing.allocator);
