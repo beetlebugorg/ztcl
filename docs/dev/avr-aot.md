@@ -1,19 +1,21 @@
-# Tcl to AVR: a small VM on the board
+# Tcl to AVR: native code for the board
 
 Status: plan. No code yet. The owner reviews this page before task 01.
 
-The goal is to run Tcl scripts on an ATmega2560 and on boards of the same family (ATmega1284P, ATmega328P). The ATmega2560 has 256 KB of flash, 8 KB of SRAM, and 4 KB of EEPROM, with no FPU. The interpreter of ztcl does not fit. So `ztcl` compiles a script ahead of time on the host, and a small VM in flash runs the result on the board.
+The goal is to run Tcl scripts on an ATmega2560 and on boards of the same family (ATmega1284P, ATmega328P). The ATmega2560 has 256 KB of flash, 8 KB of SRAM, and 4 KB of EEPROM, with no FPU. The interpreter of ztcl does not fit. So `ztcl` compiles a script ahead of time on the host into AVR machine code, and writes a `.hex` file to flash. No VM runs on the board, and no AVR compiler takes part in the build: the encoder of ztcl writes each instruction, the runtime too.
 
 ## The parts
 
 | Part | Where | What it is |
 |---|---|---|
-| The front end | `src/avr/compile.zig` | Checks the subset, resolves names, and writes the image. Runs on the host, in the `ztcl` program. |
-| The image | `src/avr/image.zig` | The format of the compiled program: a header, a constant pool, the procs, and the bytecode. |
-| The VM | `src/avr/vm.zig` | The interpreter of the image. Zig, built for `avr-freestanding` with the target of each MCU. The same file builds for the host, for the tests. |
-| Soft f64 | `src/avr/f64.zig` | IEEE 754 binary64 add, sub, mul, div, sqrt, compare, and the conversions, in integer code. |
-| The board layer | `src/avr/board/NAME.zig` | Pins, UART, timers, and the ADC of one MCU. |
-| The subcommand | `src/cli/avr.zig` | `ztcl avr build script.tcl -mcu atmega2560 -o out.hex`, and `ztcl avr run` for the host form of the VM. |
+| The encoder | `src/avr/enc.zig` | The AVR instructions as 16-bit and 32-bit words, from the instruction set manual. A disassembler in `src/avr/dis.zig` and golden tests, as `src/jit/x64.zig` and `src/jit/a64.zig` have. |
+| The front end | `src/avr/front.zig` | Checks the subset, infers the type of each variable, and makes a small typed IR. |
+| The code generator | `src/avr/gen.zig` | Turns the IR into AVR code: register allocation, calls, jumps with fixups, and the frames. |
+| The runtime | `src/avr/rt/` | The reset vector, the start code, soft f64, 32-bit multiply and divide, the UART, the timer of `millis`, and the stop routine. Each routine is Zig code that calls the encoder, so the runtime is machine code from ztcl too. The linker puts in only the routines that a script calls. |
+| The board layer | `src/avr/board/NAME.zig` | The registers, the pins, the vectors, and the sizes of one MCU. |
+| The writer | `src/avr/hex.zig` | Intel HEX, and an ELF file for debuggers. |
+| The simulator | `src/avr/sim.zig` | An AVR core in Zig with the flash, the SRAM, the registers of I/O, and a fake board. It counts cycles. It runs the code of each test on the host. |
+| The subcommand | `src/cli/avr.zig` | `ztcl avr check`, `ztcl avr build`, and `ztcl avr run` (the simulator). |
 
 ## The Tcl subset
 
@@ -29,48 +31,47 @@ The subset is a static form of Tcl. The front end refuses each script outside it
 
 The subset must be easy to write for. A script is plain Tcl, so the tools of ztcl work on it.
 
-- `ztcl avr check script.tcl` runs the front end only. Each error has the file, the line, the command, and a fix: "line 12: `lappend` allocates. Use `avr::array buf 16 int` and `set buf(\$i) ...`."
+- `ztcl avr check script.tcl` runs the front end only. Each error has the file, the line, the command, and a fix: "line 12: `lappend` allocates. Use `avr::array buf 16 int` and `set buf($i) ...`."
 - The module `ztcl::avr` gives each `avr::` command to the normal interpreter, with a fake board: pins in memory, the UART on stdout, `millis` from a counter. So a script runs in `ztcl` and in the REPL with no board, and `ztcl debug` steps through it.
-- The fake board can show the pins in the terminal (`ztcl avr run -pins`), and a test script can set an input pin or an ADC value at a time.
-- `ztcl avr run` runs the compiled image in the host VM. Its output equals the output of the script in `ztcl`, and the differential test checks this.
-- `ztcl avr build -size` prints the flash and SRAM use of each proc and array.
+- `ztcl avr run` runs the compiled code in the simulator. Its output equals the output of the script in `ztcl`, and the differential test checks this. `-pins` shows the pins in the terminal, and `-cycles` prints the cycle count of each proc.
+- A test script can set an input pin or an ADC value at a time, in the fake board and in the simulator.
+- `ztcl avr build -size` prints the flash and SRAM use of each proc, array, and runtime routine.
 - The docs page lists each command of the subset with an example, and the Learn course gets a lesson that blinks an LED.
 
-## The image
+## The code
 
-The image goes in flash, after the VM, and the VM reads it with `lpm` (`elpm` above 64 KB on the ATmega2560). The format is little-endian:
-
-- A header: the magic `ZTA1`, the version, the MCU id, the size of each section, and a CRC-16.
-- The constant pool: integers, f64 values, and strings.
-- The proc table: for each proc, the offset of its code, the count of arguments, and the count of slots.
-- The bytecode: an op of one byte, then operands of one or two bytes. The op set is new and smaller than the op set of `src/vm.zig`: typed ops for each type (`add_i32`, `add_f64`), jumps, calls, slot loads and stores, and one op for each board command.
-
-The front end resolves each type, so the VM does no type check at run time. A slot is 8 bytes, the size of an f64.
+- Calls: a proc has a frame on the hardware stack, with `Y` as the frame pointer. Arguments go in registers r25 to r8, as in the ABI of avr-gcc, so a debugger reads the frames. The ATmega2560 has a 3-byte return address (`EIND`, `eicall`). The board layer gives the size.
+- Registers: a linear scan allocator over the IR of one proc. An i32 uses 4 registers and an f64 uses 8, so most f64 values live in the frame.
+- Flash above 128 KB: `call` and `jmp` reach the full flash. `rcall` and `rjmp` go in only where the target is in range, after a pass that shrinks the jumps.
+- Constants: in flash, read with `lpm` and `elpm`.
+- No heap. Each array has a fixed address in SRAM.
 
 ## The limits on the board
 
-- Stack: a fixed block of SRAM. A push past its end stops the program with the code `stack`, and the VM writes the code to the UART and blinks the LED of the board.
-- Compute limit: off by default on the board. With `-compute-limit N`, the VM counts compute units as the host VM does.
-- The VM checks each array index, and stops with `index` on an index out of range.
-- No heap. The VM has no allocator.
+- Stack: the start code puts a guard byte below the stack. Each proc checks `SP` against its frame size at entry, and jumps to the stop routine with the code `stack`. The stop routine writes the code and the line to the UART, and blinks the LED of the board.
+- Each array index has a check, and an index out of range stops with `index`.
+- Compute limit: off by default on the board. With `-compute-limit N`, each loop back edge and each call counts compute units, as in the interpreter.
+- The simulator has its own limits of cycles and memory, so a test on the host does not hang.
 
 ## Floats
 
-The board uses soft f64, and each result equals the result of the host, bit for bit. Rounding is round to nearest, ties to even. The host test compares `src/avr/f64.zig` with the f64 of Zig on many inputs. avr-libc's `double` is 32 bits by default, so the VM does not use it.
+The runtime has soft f64 in machine code: add, sub, mul, div, sqrt, compare, and the conversions to and from i32. Each result equals the result of the host, bit for bit, with round to nearest and ties to even. The test runs each routine in the simulator on many inputs and compares the bits with the f64 of Zig. The routines are near 2 KB of flash.
 
 ## Tests
 
-- Host: `src/avr/vm.zig` builds for the host. `ztcl avr run script.tcl` runs the image there, with a fake board. A differential test runs each script of `tests/avr/` in ztcl and in the host VM, and compares the output. The front end maps each board command to a fake in ztcl for this test.
-- Emulator: simavr runs the `.hex` for the ATmega2560 and checks the UART output. simavr is a test tool, and no build of ztcl depends on it.
-- Size: a check keeps the VM under 24 KB of flash and 1 KB of static SRAM on the ATmega2560.
+- The encoder: golden tests of each instruction form, and a round trip through the disassembler.
+- The simulator: tests of each instruction against the cycles and the flags of the instruction set manual. A cross check runs a set of programs in simavr, if it is installed, and compares the state. simavr is a test tool, and no build depends on it.
+- The differential test: each script of `tests/avr/` runs in `ztcl` with the module `ztcl::avr`, and in the simulator. The outputs must be equal.
+- A fuzzer makes random scripts of the subset with ints and f64, as the fuzzer of the point procs does.
+- Size: a check keeps the runtime of a blink script under 2 KB of flash, and a test of the ATmega328P checks that the examples fit in 32 KB.
 
 ## Open questions
 
-1. Zig for `avr` has gaps in the LLVM backend (calls through pointers, 64-bit math). Task 01 tests the build of Zig 0.17.0 for `avr-freestanding-none` with `-mcpu=atmega2560`. If it fails, the VM is written in C and built with avr-gcc, and avr-gcc becomes a test and release tool.
-2. The flash program: write `.hex` only, and leave the upload to avrdude, or add `ztcl avr flash` with the STK500v2 protocol over a serial port.
-3. Strings: constant only, or a fixed buffer per proc for `format` and `append`.
-4. The other MCUs of the first release.
+1. The flash program: write `.hex` only, and leave the upload to avrdude, or add `ztcl avr flash` with the STK500v2 protocol over a serial port.
+2. Strings: constant only, or a fixed buffer per proc for `format` and `append`.
+3. The other MCUs of the first release.
+4. The cross check with simavr: in the gate, or a manual check.
 
 ## Rules
 
-The rules of AGENTS.md apply. The default `ztcl` gets no new capability: `ztcl avr build` writes a file, and `ztcl avr flash` (if it is added) uses the serial port of the host. Each new file has the `//!` header, the copyright line, and the SPDX line. Credit the datasheet of the MCU and the IEEE 754 standard in `docs/references/avr.md`.
+The rules of AGENTS.md apply. The default `ztcl` gets no new capability: `ztcl avr build` writes a file, and `ztcl avr flash` (if it is added) uses the serial port of the host. Each new file has the `//!` header, the copyright line, and the SPDX line. Write the encoder and the simulator from the AVR instruction set manual and the datasheet of each MCU. Write soft f64 from IEEE 754. Credit each source in `docs/references/avr.md`.
