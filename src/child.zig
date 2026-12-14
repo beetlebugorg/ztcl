@@ -306,15 +306,29 @@ fn create(it: *Interp, name: []const u8, safe: bool, strict: bool, ver: interp.T
     const c = try a.create(Child);
     c.* = .{ .name = try a.dupe(u8, name), .it = child };
     try it.children.put(a, c.name, c);
-    // A safe child of Tcl runs `clock`, `min()`, and `max()` as aliases
-    // to the commands of its parent (safe-2.3).
+    // A safe child of Tcl 8.6 runs `clock`, `min()`, and `max()` as
+    // aliases to the commands of its parent (safe-2.3). A safe child of
+    // Tcl 9 has only the alias `clock`, and keeps its own `clock` as a
+    // hidden command, with the hidden subcommands `tcl:clock:add`,
+    // `tcl:clock:format`, and `tcl:clock:scan` (ztcl#2427).
     if (child.is_safe) {
+        const t9 = child.tcl9();
         for ([_][]const u8{ "::tcl::mathfunc::max", "::tcl::mathfunc::min", "clock" }) |n| {
             const key = if (std.mem.startsWith(u8, n, "::")) n[2..] else n;
+            if (t9 and !eql(key, "clock")) continue;
             if (!it.commands.contains(key)) continue;
-            _ = child.commands.fetchRemove(key);
+            const own = child.commands.fetchRemove(key);
+            if (t9 and !child.safe_strict) if (own) |kv| {
+                try child.hidden.put(child.alloc(), "clock", kv.value);
+                for ([_][]const u8{ "add", "format", "scan" }) |sub| try addSub(child, kv.value, sub, "tcl:clock:");
+            };
             _ = try makeAlias(it, child, n, it, &.{.{ .str = n }});
         }
+        // Tcl 9 hides `::tcl::unsupported::corotype` too.
+        if (t9 and !child.safe_strict) if (child.commands.fetchRemove("tcl::unsupported::corotype")) |kv| {
+            try child.hidden.put(child.alloc(), "tcl:unsupported:corotype", kv.value);
+            child.epoch += 1;
+        };
     }
     const cmd = try a.create(interp.Command);
     // As Tcl_CreateObjCommand of Tcl 8.6 (tclBasic.c): a name with `::`,
@@ -373,8 +387,12 @@ pub const file_hidden = [_][]const u8{
     "rootname", "size",       "stat",  "tail",   "tempfile",   "type",       "volumes", "writable",
 };
 
-pub fn fileHidden(sub: []const u8) bool {
+/// The subcommands of `file` that a safe interpreter of Tcl 9 also hides.
+pub const file_hidden9 = [_][]const u8{ "home", "tempdir", "tildeexpand" };
+
+pub fn fileHidden(it: *const Interp, sub: []const u8) bool {
     for (file_hidden) |n| if (eql(n, sub)) return true;
+    if (it.tcl9()) for (file_hidden9) |n| if (eql(n, sub)) return true;
     return false;
 }
 
@@ -488,12 +506,22 @@ fn giveCaps(parent: *Interp, child: *Interp, bits: u64) Error!void {
     if (!strict) {
         if (child.hidden.get("file")) |f| {
             for (file_hidden) |sub| try addSub(child, f, sub, "tcl:file:");
+            if (child.tcl9()) {
+                for (file_hidden9) |sub| try addSub(child, f, sub, "tcl:file:");
+                // Tcl 9 also hides two subcommands of `info`.
+                if (child.commands.get("info")) |info| {
+                    for ([_][]const u8{ "cmdtype", "nameofexecutable" }) |sub| try addSub(child, info, sub, "tcl:info:");
+                }
+            }
             // `file` itself reads no file: the subcommands that do are
             // the hidden ones.
             f.needs = 0;
             child.file_guard = true;
         }
-        if (child.hidden.get("encoding")) |e| try addSub(child, e, "dirs", "tcl:encoding:");
+        if (child.hidden.get("encoding")) |e| {
+            try addSub(child, e, "dirs", "tcl:encoding:");
+            if (child.tcl9()) try addSub(child, e, "system", "tcl:encoding:");
+        }
         // `exit` and `load` of the parent, which no capability gives.
         for ([_][]const u8{ "exit", "load" }) |n| {
             if (child.commands.contains(n)) continue;

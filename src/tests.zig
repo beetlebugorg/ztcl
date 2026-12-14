@@ -103,6 +103,29 @@ fn collect(ctx: ?*anyopaque, bytes: []const u8) void {
     list.appendSlice(std.testing.allocator, bytes) catch {};
 }
 
+test "the hidden commands and the aliases of a safe interp of Tcl 8.6 and 9.1 (#2427)" {
+    var it: tcl.Interp = undefined;
+    try it.init(std.testing.allocator);
+    defer it.deinit();
+    const C = tcl.interp.Capability;
+    try it.allow(@backingInt(C.interp) | @backingInt(C.file) | @backingInt(C.channels) | @backingInt(C.clock));
+    const probe =
+        \\set i [interp create -safe]
+        \\set h [interp hidden $i]
+        \\set r [list [lsort [interp aliases $i]]]
+        \\foreach n {tcl:clock:add tcl:encoding:system tcl:file:home tcl:info:cmdtype tcl:unsupported:corotype} {
+        \\    lappend r [expr {$n in $h}]
+        \\}
+        \\lappend r [catch {interp eval $i {info nameofexecutable}}] [interp eval $i {clock add 0 1 day}]
+        \\interp delete $i
+        \\set r
+    ;
+    // Tcl 8.6: three aliases, none of the names of Tcl 9.
+    try std.testing.expectEqualStrings("{::tcl::mathfunc::max ::tcl::mathfunc::min clock} 0 0 0 0 0 0 86400", try it.str(try it.eval(probe)));
+    it.tcl = .v9_1;
+    try std.testing.expectEqualStrings("clock 1 1 1 1 1 1 86400", try it.str(try it.eval(probe)));
+}
+
 test "tcl::process of Tcl 9.1: list, status, purge, autopurge" {
     if (!tcl.proc.supported or @import("builtin").os.tag == .windows) return error.SkipZigTest;
     var it: tcl.Interp = undefined;
