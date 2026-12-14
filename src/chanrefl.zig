@@ -51,6 +51,7 @@ fn bit(m: Method) u16 {
 
 pub const Refl = struct {
     filter: chan.Filter = .{ .read = fRead, .write = fWrite, .closeWrite = fCloseWrite, .deinit = fDeinit },
+    drv: chan.Driver = .{ .vt = &vtable },
     it: *Interp,
     c: *Channel,
     /// The words of the command prefix.
@@ -61,8 +62,6 @@ pub const Refl = struct {
     /// The events of `chan postevent` that wait for the event loop.
     posted: u8 = 0,
     finalized: bool = false,
-    /// The last `read` failed with `EAGAIN`: no data yet, and no end.
-    again: bool = false,
     /// The bytes at the end of the last write that `write` did not take
     /// because it failed with `EAGAIN`. They stay in the buffer of the
     /// channel, and `watch` asks for write events until they go.
@@ -112,7 +111,7 @@ fn fRead(f: *chan.Filter, it: *Interp, _: i32, buf: []u8) Error!usize {
     const want: usize = @min(buf.len, @as(usize, @intCast(@max(r.c.buffersize, 1))));
     const got = r.call(.read, &.{.{ .int = @intCast(want) }}) catch |e| {
         if (e == error.TclError and isEagain(it)) {
-            r.again = true;
+            r.drv.again = true;
             return 0;
         }
         return e;
@@ -163,9 +162,72 @@ fn fWrite(f: *chan.Filter, it: *Interp, _: i32, data: []const u8) Error!void {
     if (had > 0) try rewatch(r);
 }
 
+const vtable: chan.Driver.VTable = .{
+    .ready = dReady,
+    .serve = dServe,
+    .rewatch = dRewatch,
+    .left = dLeft,
+    .seek = dSeek,
+    .blocking = dBlocking,
+    .cget = dCget,
+    .cgetall = dCgetall,
+    .configure = dConfigure,
+};
+
+fn ofD(d: *chan.Driver) *Refl {
+    return @alignCast(@fieldParentPtr("drv", d));
+}
+
+/// The handler of a reflected channel, or null for another driver.
+fn ofDriver(d: ?*chan.Driver) ?*Refl {
+    const x = d orelse return null;
+    return if (x.vt == &vtable) ofD(x) else null;
+}
+
+fn dReady(d: *chan.Driver) bool {
+    return ready(ofD(d));
+}
+
+fn dServe(d: *chan.Driver, cur: *Interp, it: *Interp) Error!bool {
+    return serve(cur, it, ofD(d));
+}
+
+fn dRewatch(d: *chan.Driver) Error!void {
+    return rewatch(ofD(d));
+}
+
 /// The count of bytes at the end of the last write that wait.
-pub fn left(r: *const Refl) usize {
+fn dLeft(d: *const chan.Driver) usize {
+    const r: *const Refl = @alignCast(@fieldParentPtr("drv", d));
     return r.wleft;
+}
+
+fn dSeek(d: *chan.Driver, it: *Interp, off: i64, whence: usize) Error!?i64 {
+    return seek(it, ofD(d), off, whence);
+}
+
+fn dBlocking(d: *chan.Driver, _: *Interp, on: bool) Error!void {
+    const r = ofD(d);
+    if (r.has(.blocking)) _ = try r.call(.blocking, &.{.{ .int = @intFromBool(on) }});
+}
+
+fn dCget(d: *chan.Driver, _: *Interp, name: []const u8) Error!?Value {
+    const r = ofD(d);
+    if (!r.has(.cget)) return null;
+    return try r.call(.cget, &.{.{ .str = name }});
+}
+
+fn dCgetall(d: *chan.Driver, _: *Interp) Error!?Value {
+    const r = ofD(d);
+    if (!r.has(.cgetall)) return null;
+    return try r.call(.cgetall, &.{});
+}
+
+fn dConfigure(d: *chan.Driver, _: *Interp, name: []const u8, v: Value) Error!bool {
+    const r = ofD(d);
+    if (!r.has(.configure)) return false;
+    _ = try r.call(.configure, &.{ .{ .str = name }, v });
+    return true;
 }
 
 fn fCloseWrite(_: *chan.Filter, _: *Interp, _: i32) void {}
@@ -245,7 +307,7 @@ pub fn create(it: *Interp, argv: []const Value) Error!Value {
     c.* = .{ .name = name, .fd = -1, .readable = readable, .writable = writable, .mem = true };
     const r = try a.create(Refl);
     r.* = .{ .it = it, .c = c, .prefix = prefix, .methods = methods };
-    c.refl = r;
+    c.drv = &r.drv;
     c.filter = &r.filter;
     try it.chans.table.put(a, name, c);
     try @import("chan.zig").takeStd(it, c);
@@ -275,7 +337,7 @@ pub fn postevent(it: *Interp, argv: []const Value) Error!Value {
     const name = try it.str(argv[2]);
     const c = it.chans.table.get(name) orelse
         return it.failWord("TCL LOOKUP CHANNEL", name, "can not find reflected channel named \"{s}\"", .{name});
-    const r = c.refl orelse
+    const r = ofDriver(c.drv) orelse
         return it.failWord("TCL LOOKUP CHANNEL", name, "can not find reflected channel named \"{s}\"", .{name});
     const evs = try it.list(argv[3]);
     if (evs.len == 0) return it.fail("bad event list: is empty", .{});

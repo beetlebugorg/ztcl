@@ -35,7 +35,7 @@ fn eql(a: []const u8, b: []const u8) bool {
 fn syncChannel(it: *Interp, v: Value) Error!Value {
     const name = try it.str(v);
     const c = try chan.findChannel(it, v);
-    if (c.kind != .file or c.mem or c.fd < 0 or c.ext != null or c.refl != null or c.pty) {
+    if (c.kind != .file or c.mem or c.fd < 0 or c.ext != null or c.drv != null or c.pty) {
         return it.failCode("ZTCL FILE SYNC CHANNEL", "channel \"{s}\" is not a file", .{name});
     }
     try chan.flushChannel(it, c);

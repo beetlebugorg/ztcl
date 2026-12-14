@@ -67,6 +67,32 @@ pub const Filter = struct {
     again: bool = false,
 };
 
+/// The methods of the driver of a channel with no descriptor. Its
+/// `Filter` reads and writes the data; these are the other methods.
+/// `seek` gives null when the driver cannot seek. `cget` and `cgetall`
+/// give null, and `configure` false, when the driver has no options.
+pub const Driver = struct {
+    vt: *const VTable,
+    /// The last read had no data yet, and is not the end.
+    again: bool = false,
+
+    pub const VTable = struct {
+        /// True when the event loop must call `serve` at once.
+        ready: *const fn (d: *Driver) bool,
+        serve: *const fn (d: *Driver, cur: *Interp, it: *Interp) Error!bool,
+        /// Tells the driver which events have handlers now.
+        rewatch: *const fn (d: *Driver) Error!void,
+        /// The count of bytes at the end of the write buffer that the
+        /// driver could not take yet.
+        left: *const fn (d: *const Driver) usize,
+        seek: *const fn (d: *Driver, it: *Interp, off: i64, whence: usize) Error!?i64,
+        blocking: *const fn (d: *Driver, it: *Interp, on: bool) Error!void,
+        cget: *const fn (d: *Driver, it: *Interp, name: []const u8) Error!?Value,
+        cgetall: *const fn (d: *Driver, it: *Interp) Error!?Value,
+        configure: *const fn (d: *Driver, it: *Interp, name: []const u8, v: Value) Error!bool,
+    };
+};
+
 pub const Channel = struct {
     name: []const u8,
     /// The count of other interps that hold the channel after
@@ -173,9 +199,9 @@ pub const Channel = struct {
     /// commands of a script on it go to `ext_op`.
     ext: ?*anyopaque = null,
     filter: ?*Filter = null,
-    /// The handler of a reflected channel of `chan create`
-    /// (`chanrefl.zig`), or null.
-    refl: ?*refl_mod.Refl = null,
+    /// The driver of a channel with no descriptor, or null: a reflected
+    /// channel of `chan create` (`chanrefl.zig`).
+    drv: ?*Driver = null,
     /// The top transform of `chan push` (`chanxform.zig`), or null.
     /// The top transform is also `filter`.
     xform: ?*xform_mod.Xform = null,
@@ -196,7 +222,7 @@ pub var ext_events: ?ExtEvents = null;
 /// True when the channel `name` of a C package has an event to serve.
 pub fn extReady(it: *Interp, name: []const u8) bool {
     const c = it.chans.table.get(name) orelse return false;
-    if (c.refl) |r| return refl_mod.ready(r);
+    if (c.drv) |d| return d.vt.ready(d);
     if (c.ext == null) return false;
     const e = ext_events orelse return false;
     return e.ready(it, c);
@@ -205,7 +231,7 @@ pub fn extReady(it: *Interp, name: []const u8) bool {
 /// Serves the events of the channel `name` of a C package.
 pub fn extServe(cur: *Interp, it: *Interp, name: []const u8) Error!bool {
     const c = it.chans.table.get(name) orelse return false;
-    if (c.refl) |r| return refl_mod.serve(cur, it, r);
+    if (c.drv) |d| return d.vt.serve(d, cur, it);
     if (c.ext == null) return false;
     const e = ext_events orelse return false;
     return e.serve(cur, it, c);
@@ -351,7 +377,7 @@ pub fn rawWrite(it: *Interp, c: *Channel, data: []const u8) Error!void {
 /// True for a TLS channel: a filter under the transforms that is not
 /// a reflected channel.
 fn isTls(c: *const Channel) bool {
-    if (c.refl != null) return false;
+    if (c.drv != null) return false;
     var f = c.filter;
     var x = c.xform;
     while (x) |t| : (x = t.under) f = t.below;
@@ -518,7 +544,7 @@ fn flushOut(it: *Interp, c: *Channel) Error!void {
             return e;
         };
         // The bytes that a reflected channel could not take yet stay.
-        const keep = if (c.refl) |r| refl_mod.left(r) else 0;
+        const keep = if (c.drv) |d| d.vt.left(d) else 0;
         const n = c.wbuf.items.len;
         std.mem.copyForwards(u8, c.wbuf.items[0..keep], c.wbuf.items[n - keep ..]);
         c.wbuf.items.len = keep;
@@ -578,8 +604,8 @@ fn fillMore(it: *Interp, c: *Channel) Error!Fill {
     switch (got) {
         .n => |n| {
             meterIo(it, c, true, n);
-            if (n == 0) if (c.refl) |r| if (r.again) {
-                r.again = false;
+            if (n == 0) if (c.drv) |d| if (d.again) {
+                d.again = false;
                 return .again;
             };
             if (n == 0) if (c.filter) |f| if (f.again) {
@@ -877,7 +903,7 @@ fn settleEncoding(it: *Interp, c: *Channel) Error!void {
 /// `gets` on a file of `r+`, `puts` writes after the line and not at the
 /// end of the bytes read ahead.
 fn dropReadAhead(c: *Channel) void {
-    if (c.kind != .file or c.mem or c.refl != null or c.filter != null or !c.readable) return;
+    if (c.kind != .file or c.mem or c.drv != null or c.filter != null or !c.readable) return;
     const back = c.rbuf.items.len - c.rpos + c.eof_drop;
     if (back == 0) return;
     switch (sys.seek(c.fd, -@as(i64, @intCast(back)), 1)) {
@@ -1438,7 +1464,7 @@ pub fn wanted(it: *Interp, name: []const u8) ?struct { fd: i32, wfd: i32, read: 
     const c = it.chans.table.get(name) orelse return null;
     // A channel of a C package or a reflected channel has no
     // descriptor: see `extReady`.
-    if (c.ext != null or c.refl != null) return null;
+    if (c.ext != null or c.drv != null) return null;
     if (c.kind == .server) return .{ .fd = c.fd, .wfd = c.fd, .read = true, .write = false, .ready = false };
     // A lookup of `socket -async`: the pipe of its end.
     if (c.dns_job != null) return .{ .fd = c.fd, .wfd = c.fd, .read = true, .write = false, .ready = false };
@@ -1456,7 +1482,7 @@ pub fn wanted(it: *Interp, name: []const u8) ?struct { fd: i32, wfd: i32, read: 
 /// no descriptor, which `vwait` takes as ready.
 pub fn probeFds(it: *Interp, name: []const u8) ?struct { fd: i32, wfd: i32, ready: bool } {
     const c = it.chans.table.get(name) orelse return null;
-    if (c.ext != null or c.refl != null) return null;
+    if (c.ext != null or c.drv != null) return null;
     const held = if (c.filter) |f| if (f.buffered) |b| b(f) else false else false;
     const has_data = (c.rpos < c.rbuf.items.len and !c.blocked) or held;
     return .{ .fd = c.fd, .wfd = outFd(c), .ready = has_data or c.hit_eof };
@@ -1568,7 +1594,7 @@ pub fn cmdFileevent(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
         slot.* = try it.alloc().dupe(u8, script);
         try event.watch(it, c.name);
     }
-    if (c.refl) |r| try refl_mod.rewatch(r);
+    if (c.drv) |d| try d.vt.rewatch(d);
     return Value.empty;
 }
 
@@ -1893,7 +1919,7 @@ pub fn readBytes(it: *Interp, v: Value, dst: []u8) Error!usize {
         c.rpos += take;
         got += take;
         if (got == dst.len) return got;
-        if (c.kind == .file and !c.mem and c.filter == null and c.refl == null) break;
+        if (c.kind == .file and !c.mem and c.filter == null and c.drv == null) break;
         if (!try fill(it, c)) {
             c.at_eof = c.hit_eof;
             return got;
@@ -1972,10 +1998,10 @@ fn cmdSeek(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
             return it.failCode("TCL LOOKUP INDEX origin", "bad origin \"{s}\": must be start, current, or end", .{o});
         }
     }
-    if (c.refl) |r| {
+    if (c.drv) |d| {
         try flushOut(it, c);
         try xform_mod.clearAll(c);
-        _ = try refl_mod.seek(it, r, off + adjust, whence) orelse
+        _ = try d.vt.seek(d, it, off + adjust, whence) orelse
             return it.failCode("POSIX EINVAL {invalid argument}", "error during seek on \"{s}\": invalid argument", .{c.name});
         c.rbuf.clearRetainingCapacity();
         c.rpos = 0;
@@ -2020,8 +2046,8 @@ fn cmdTell(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
     if (argv.len != 2) return it.wrongArgs("tell channelId");
     const c = try find(it, argv[1]);
     if (c.ext != null) return extCall(it, c, "tell", argv[2..]);
-    if (c.refl) |r| {
-        const at = try refl_mod.seek(it, r, 0, 1) orelse return .{ .int = -1 };
+    if (c.drv) |d| {
+        const at = try d.vt.seek(d, it, 0, 1) orelse return .{ .int = -1 };
         return .{ .int = at - @as(i64, @intCast(c.rbuf.items.len - c.rpos)) + @as(i64, @intCast(c.wbuf.items.len)) };
     }
     if (c.mem) return .{ .int = @intCast(c.rpos) };
@@ -2107,9 +2133,9 @@ fn cmdConfigure(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
         if (c.kind == .socket or c.kind == .server) try @import("sock.zig").options(it, c, &out);
         if (c.kind == .udp) try @import("udp.zig").options(it, c, &out);
         if (c.kind == .file and !c.mem) try serial.options(it, c.fd, &out);
-        if (c.refl) |r| if (r.has(.cgetall)) {
+        if (c.drv) |d| if (try d.vt.cgetall(d, it)) |all| {
             // The options of the handler come after -translation.
-            const extra = try it.list(try r.call(.cgetall, &.{}));
+            const extra = try it.list(all);
             if (extra.len % 2 != 0) return it.fail("Expected list with even number of elements, got {d} element{s} instead", .{ extra.len, if (extra.len == 1) "" else "s" });
             try out.appendSlice(a, extra);
             return value.wrapList(a, out.items);
@@ -2147,7 +2173,7 @@ fn cmdConfigure(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
     // The option -stat of a file channel of Tcl 9: the data of the open
     // file. Only a name of it gives it, and the list of each option has
     // it not.
-    const has_stat = it.tcl9() and c.kind == .file and !c.mem and c.refl == null;
+    const has_stat = it.tcl9() and c.kind == .file and !c.mem and c.drv == null;
     if (opts.len == 1 and has_stat) {
         const o = try it.str(opts[0]);
         if (o.len > 1 and std.mem.startsWith(u8, "-stat", o)) return switch (fsroot.statFd(c.fd)) {
@@ -2160,7 +2186,7 @@ fn cmdConfigure(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
     if (opts.len == 1) {
         const o = try full(it, opts[0], if (is_sock and it.tcl9()) &names else names[0..11]);
         if (try get(it, c, o)) |v| return v;
-        if (c.refl) |r| if (r.has(.cget)) return r.call(.cget, &.{.{ .str = o }});
+        if (c.drv) |d| if (try d.vt.cget(d, it, o)) |v| return v;
         if (has_stat) return it.fail("bad option \"{s}\": should be one of -blocking, -buffering, -buffersize, -encoding, -eofchar, -profile, -translation, or -stat", .{o});
         if (c.kind == .udp) return @import("udp.zig").badOption(it, o);
         if (is_sock and !it.tcl9()) return it.fail("bad option \"{s}\": should be one of -blocking, -buffering, -buffersize, -encoding, -eofchar, -translation, -connecting, -peername, or -sockname", .{o});
@@ -2175,8 +2201,8 @@ fn cmdConfigure(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
         const v = opts[i + 1];
         if (eql(o, "-blocking")) {
             const b = try @import("expr.zig").truthy(it, v);
-            if (c.refl) |r| {
-                if (r.has(.blocking)) _ = try r.call(.blocking, &.{.{ .int = @intFromBool(b) }});
+            if (c.drv) |d| {
+                try d.vt.blocking(d, it, b);
                 c.blocking = b;
                 continue;
             }
@@ -2244,7 +2270,7 @@ fn cmdConfigure(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
             if (l.len == 1) ch[1] = ch[0];
             // A new -eofchar ends the old end of the input. The bytes that
             // the old one cut off are read again from the file.
-            if (c.eof_drop != 0 and c.kind == .file and !c.mem and c.refl == null and c.xform == null) {
+            if (c.eof_drop != 0 and c.kind == .file and !c.mem and c.drv == null and c.xform == null) {
                 switch (sys.seek(c.fd, -@as(i64, @intCast(c.eof_drop)), 1)) {
                     .at => {
                         c.eof_drop = 0;
@@ -2264,8 +2290,8 @@ fn cmdConfigure(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
             c.profile = try enc.parseProfile(it, v);
         } else if (c.kind == .file and !c.mem and try serial.set(it, c.fd, o, v)) {
             // An option of a serial port.
-        } else if (c.refl != null and c.refl.?.has(.configure)) {
-            _ = try c.refl.?.call(.configure, &.{ .{ .str = o }, v });
+        } else if (c.drv != null and try c.drv.?.vt.configure(c.drv.?, it, o, v)) {
+            // An option of the driver.
         } else if (is_sock and it.tcl9() and sock_mod.flagOf(o) != null) {
             try sock_mod.setFlag(it, c, sock_mod.flagOf(o).?, v);
         } else if (is_sock and it.tcl9()) {
@@ -2329,18 +2355,18 @@ fn cmdFcopy(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
     if (from.ext != null or to.ext != null) return copyChars(it, from, to, limit);
     // A copy with no -command blocks until it ends (fcopy.n): a
     // nonblocking input blocks for the copy, so a short read is no end.
-    const unblock = !from.blocking and from.refl == null;
+    const unblock = !from.blocking and from.drv == null;
     if (unblock) applyBlocking(from, true);
     defer if (unblock) applyBlocking(from, false);
     var total: usize = 0;
     var read_side = false;
     copyData(it, from, to, limit, &total, &read_side) catch |e| {
-        if (to.refl != null and !read_side) return copyFail(it, e, to, "writing");
+        if (to.drv != null and !read_side) return copyFail(it, e, to, "writing");
         return e;
     };
     // The copy ends with the output written, as in Tcl.
     flushOut(it, to) catch |e| {
-        if (to.refl != null) return copyFail(it, e, to, "writing");
+        if (to.drv != null) return copyFail(it, e, to, "writing");
         return e;
     };
     return .{ .int = @intCast(total) };
@@ -2357,11 +2383,11 @@ fn fillCopy(it: *Interp, from: *Channel, read_side: *bool) Error!bool {
 
 fn fillCopyIn(it: *Interp, from: *Channel) Error!bool {
     while (true) {
-        if (from.refl != null) {
+        if (from.drv != null) {
             const got = fill(it, from) catch |e| return copyFail(it, e, from, "reading");
             if (got) return true;
         } else if (try fill(it, from)) return true;
-        if (from.refl == null or !from.blocked or !from.blocking) return false;
+        if (from.drv == null or !from.blocked or !from.blocking) return false;
         from.blocked = false;
     }
 }
