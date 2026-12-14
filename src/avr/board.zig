@@ -47,6 +47,10 @@ pub const Pin = struct { port: Port, bit: u3 };
 /// the data (SID), and the clock (SCLK). The three pins are on one port.
 pub const Lcd = struct { cs: u8, sid: u8, sclk: u8 };
 
+/// The knob of a display: the two lines of its encoder and its button,
+/// each with a pull-up; the button is low when pressed.
+pub const Knob = struct { en1: u8, en2: u8, button: u8 };
+
 fn p(port: Port, bit: u3) Pin {
     return .{ .port = port, .bit = bit };
 }
@@ -74,6 +78,7 @@ pub const Board = struct {
     adcsrb: u16 = 0,
     /// The display of the board, or null.
     lcd: ?Lcd = null,
+    knob: ?Knob = null,
     /// The data address of the last byte of SRAM, RAMEND.
     pub fn ramEnd(self: *const Board) u16 {
         return @intCast(self.mcu.data_size - 1);
@@ -131,10 +136,11 @@ pub const mega2560: Board = .{
 };
 
 /// The mainboard of the Creality CR-10 V3: an ATmega2560 at 16 MHz with
-/// the pin map of the Mega and a USB serial chip on UART0. The heater,
-/// fan, and stepper pins follow Marlin's pins_RAMPS.h, the base of its
-/// map for the Creality boards of the RAMPS family. Check them against
-/// the board before a run.
+/// the pin map of the Mega and a USB serial chip on UART0: the Creality
+/// board v2.5.2. The display and the knob come from the firmware of the
+/// owner and work on the board. The heater, fan, and stepper pins come
+/// from Marlin's pins_RAMPS.h and are not yet checked on this board:
+/// check them before a run.
 pub const cr10v3: Board = .{
     .name = "cr10v3",
     .what = "Creality CR-10 V3 mainboard (ATmega2560)",
@@ -143,9 +149,11 @@ pub const cr10v3: Board = .{
     .analog_first = 54,
     .analog_count = 16,
     .adcsrb = 0x7b,
-    // The stock display of Creality: an ST7920 in serial mode, from
-    // CR10_STOCKDISPLAY of Marlin on RAMPS.
-    .lcd = .{ .cs = 27, .sid = 29, .sclk = 25 },
+    // The stock display of Creality: an ST7920 in serial mode, with CS
+    // on PH1, the data on PH0, and the clock on PA1.
+    .lcd = .{ .cs = 16, .sid = 17, .sclk = 23 },
+    // The knob of the display: PC4, PC6, and the button on PC2.
+    .knob = .{ .en1 = 33, .en2 = 31, .button = 35 },
     .reserved = &.{
         .{ .pin = 10, .what = "the heater of the hot end" },
         .{ .pin = 8, .what = "the heater of the bed" },
@@ -159,9 +167,9 @@ pub const cr10v3: Board = .{
         .{ .pin = 60, .what = "the step of the Y stepper", .group = "stepper" },
         .{ .pin = 46, .what = "the step of the Z stepper", .group = "stepper" },
         .{ .pin = 26, .what = "the step of the extruder stepper", .group = "stepper" },
-        .{ .pin = 25, .what = "the clock of the display", .group = "lcd" },
-        .{ .pin = 27, .what = "the CS of the display", .group = "lcd" },
-        .{ .pin = 29, .what = "the data of the display", .group = "lcd" },
+        .{ .pin = 16, .what = "the CS of the display", .group = "lcd" },
+        .{ .pin = 17, .what = "the data of the display", .group = "lcd" },
+        .{ .pin = 23, .what = "the clock of the display", .group = "lcd" },
     },
 };
 
