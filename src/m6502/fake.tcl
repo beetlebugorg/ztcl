@@ -39,6 +39,18 @@ namespace eval ::ztcl::c64::fake {
         return $v
     }
 
+    # The mask of a list of words from `words`.
+    proc mask {list words} {
+        set m 0
+        foreach x $list {
+            set i [lsearch -exact $words $x]
+            if {$i < 0} {error "bad word \"$x\": must be [join $words {, }]"}
+            set m [expr {$m | (1 << $i)}]
+        }
+        if {$m == 0} {error "the list needs one of: [join $words {, }]"}
+        return $m
+    }
+
     namespace export reset sid
     namespace ensemble create -map {reset reset sid sid}
 }
@@ -60,12 +72,25 @@ if {[info commands ::ztcl::board::array] eq ""} {
 proc ::ztcl::board::sid {sub args} {
     namespace upvar ::ztcl::c64::fake ctrl ctrl volume volume
     set F ::ztcl::c64::fake
-    set n [dict get {volume 1 freq 2 pulse 2 wave 2 gate 2 adsr 5} $sub]
+    set n [dict get {volume 1 freq 2 pulse 2 wave 2 gate 2 adsr 5 filter 4 note 3} $sub]
     if {[llength $args] != $n} {
         error "wrong # args: should be \"ztcl::board::sid $sub ...\""
     }
     if {$sub eq "volume"} {
         set volume [expr {($volume & 0xf0) | [${F}::range [lindex $args 0] 0 15]}]
+        ${F}::write 0x18 $volume
+        return
+    }
+    if {$sub eq "filter"} {
+        lassign $args modes cutoff res voices
+        set m [${F}::mask $modes {low band high}]
+        set vs [${F}::mask $voices {1 2 3}]
+        ${F}::range $cutoff 0 2047
+        ${F}::range $res 0 15
+        ${F}::write 0x15 [expr {$cutoff & 7}]
+        ${F}::write 0x16 [expr {$cutoff >> 3}]
+        ${F}::write 0x17 [expr {($res << 4) | $vs}]
+        set volume [expr {($volume & 0x0f) | ($m << 4)}]
         ${F}::write 0x18 $volume
         return
     }
@@ -93,6 +118,25 @@ proc ::ztcl::board::sid {sub args} {
         gate {
             set on [expr {[lindex $args 1] != 0}]
             lset ctrl $v [expr {([lindex $ctrl $v] & 0xfe) | $on}]
+            ${F}::write [expr {$base + 4}] [lindex $ctrl $v]
+        }
+        note {
+            lassign $args - note ms
+            if {[regexp {^([a-g])(#?)([0-9])$} $note -> l sharp o]} {
+                set n [expr {12 * ($o + 1) + [dict get {c 0 d 2 e 4 f 5 g 7 a 9 b 11} $l] + ($sharp ne "")}]
+                set reg [expr {round(440.0 * pow(2, ($n - 69) / 12.0) * 16777216.0 / 985248.0)}]
+                if {$reg > 65535} {error "bad note \"$note\": must be c0 to a#7"}
+            } else {
+                set hz [${F}::range $note 0 32767]
+                set reg [expr {($hz * 4359) >> 8}]
+                if {$reg > 0xffff} {error "sid value out of range"}
+            }
+            ${F}::write [expr {$base}] [expr {$reg & 0xff}]
+            ${F}::write [expr {$base + 1}] [expr {$reg >> 8}]
+            lset ctrl $v [expr {[lindex $ctrl $v] | 1}]
+            ${F}::write [expr {$base + 4}] [lindex $ctrl $v]
+            ::after $ms
+            lset ctrl $v [expr {[lindex $ctrl $v] & 0xfe}]
             ${F}::write [expr {$base + 4}] [lindex $ctrl $v]
         }
         adsr {

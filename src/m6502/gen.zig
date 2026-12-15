@@ -44,9 +44,35 @@ const Expr = front.Expr;
 const Stmt = front.Stmt;
 
 /// The commands of the board, in the order of `profile.builtins`.
-pub const Cmd = enum { after, sid_volume, sid_freq, sid_pulse, sid_wave, sid_gate, sid_adsr };
+pub const Cmd = enum { after, sid_volume, sid_freq, sid_pulse, sid_wave, sid_gate, sid_adsr, sid_filter, sid_note_name, sid_note };
 
 pub const waves = [_][]const u8{ "triangle", "saw", "pulse", "noise" };
+const filter_modes = [_][]const u8{ "low", "band", "high" };
+const filter_voices = [_][]const u8{ "1", "2", "3" };
+
+/// The SID register value of a note name `c4` or `a#3`: octave 0 to 9, in range up to a#7.
+/// Null when the text is no name, -1 when the register does not fit 16
+/// bits. A4 is 440 Hz, the clock is the PAL clock of the C64.
+fn noteValue(text: []const u8) ?i32 {
+    if (text.len < 2 or text.len > 3) return null;
+    const semi: i32 = switch (text[0]) {
+        'c' => 0,
+        'd' => 2,
+        'e' => 4,
+        'f' => 5,
+        'g' => 7,
+        'a' => 9,
+        'b' => 11,
+        else => return null,
+    };
+    const sharp = text.len == 3;
+    if (sharp and text[1] != '#') return null;
+    const o = text[text.len - 1];
+    if (o < '0' or o > '9') return null;
+    const n: i32 = 12 * (@as(i32, o - '0') + 1) + semi + @intFromBool(sharp);
+    const reg = @round(440.0 * @exp2(@as(f64, @floatFromInt(n - 69)) / 12.0) * 16777216.0 / 985248.0);
+    return if (reg > 65535) -1 else @intFromFloat(reg);
+}
 
 pub const profile: front.Profile = .{
     .name = "the 6502",
@@ -61,6 +87,9 @@ pub const profile: front.Profile = .{
         .{ .cmd = "ztcl::board::sid", .sub = "wave", .args = &.{ .{ .value = .int }, .{ .word = &waves } }, .usage = "ztcl::board::sid wave VOICE triangle|saw|pulse|noise" },
         .{ .cmd = "ztcl::board::sid", .sub = "gate", .args = &.{ .{ .value = .int }, .{ .value = .int } }, .usage = "ztcl::board::sid gate VOICE 0|1" },
         .{ .cmd = "ztcl::board::sid", .sub = "adsr", .args = &.{ .{ .value = .int }, .{ .value = .int }, .{ .value = .int }, .{ .value = .int }, .{ .value = .int } }, .usage = "ztcl::board::sid adsr VOICE A D S R" },
+        .{ .cmd = "ztcl::board::sid", .sub = "filter", .args = &.{ .{ .flags = &filter_modes }, .{ .value = .int }, .{ .value = .int }, .{ .flags = &filter_voices } }, .usage = "ztcl::board::sid filter low|band|high ... CUTOFF RESONANCE VOICES" },
+        .{ .cmd = "ztcl::board::sid", .sub = "note", .args = &.{ .{ .value = .int }, .{ .name = .{ .parse = noteValue, .range = "c0 to a#7" } }, .{ .value = .int } }, .usage = "ztcl::board::sid note VOICE NOTE MS" },
+        .{ .cmd = "ztcl::board::sid", .sub = "note", .args = &.{ .{ .value = .int }, .{ .value = .int }, .{ .value = .int } }, .usage = "ztcl::board::sid note VOICE NOTE MS" },
     },
     .hints = &.{
         .{ .cmd = "vwait", .text = "there is no event loop. Use a while loop with after" },
@@ -803,6 +832,28 @@ pub const Gen = struct {
     }
 
     fn builtin(g: *Gen, c: Cmd, args: []const *Expr) Error!void {
+        if (c == .sid_note or c == .sid_note_name) {
+            // Set the frequency, gate on, wait MS, gate off.
+            try g.expr(args[0]);
+            try g.rtCall(.push);
+            if (c == .sid_note) {
+                try g.expr(args[1]);
+            } else {
+                try g.ldAcc(@intCast(args[1].k.int));
+            }
+            try g.setLine();
+            try g.rtCall(if (c == .sid_note) .sid_freq else .sid_reg);
+            try g.ldAcc(1);
+            try g.rtCall(.sid_gate);
+            try g.expr(args[2]);
+            try g.setLine();
+            try g.rtCall(.delay);
+            try g.ldAcc(0);
+            try g.rtCall(.sid_gate);
+            try g.o(.ldx, .imm, 2);
+            try g.rtCall(.drop);
+            return;
+        }
         for (args, 0..) |arg, i| {
             try g.expr(arg);
             if (i + 1 < args.len) try g.rtCall(.push);
@@ -816,6 +867,8 @@ pub const Gen = struct {
             .sid_wave => .sid_wave,
             .sid_gate => .sid_gate,
             .sid_adsr => .sid_adsr,
+            .sid_filter => .sid_filter,
+            .sid_note, .sid_note_name => unreachable,
         });
         if (args.len > 1) {
             try g.o(.ldx, .imm, @intCast(2 * (args.len - 1)));

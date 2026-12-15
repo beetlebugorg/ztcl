@@ -150,6 +150,9 @@ test "6502: the stops print the line" {
     try expectStop("set x 3\nputs [expr {$x << 14}]", .overflow, 2);
     try expectStop("ztcl::board::sid volume 16", .sid, 1);
     try expectStop("ztcl::board::sid gate 4 1", .sid, 1);
+    try expectStop("ztcl::board::sid filter low 2048 1 1", .sid, 1);
+    try expectStop("ztcl::board::sid filter low 1 16 1", .sid, 1);
+    try expectStop("ztcl::board::sid note 4 440 1", .sid, 1);
 }
 
 test "6502: the errors of the build" {
@@ -157,6 +160,9 @@ test "6502: the errors of the build" {
     try expectBuildError("set x 1.5", "double");
     try expectBuildError("puts \"a~b\"", "PETSCII");
     try expectBuildError("ztcl::board::array a 20000", "16384");
+    try expectBuildError("ztcl::board::sid filter mid 1 1 1", "low, band, high");
+    try expectBuildError("ztcl::board::sid filter low 1 1 4", "1, 2, 3");
+    try expectBuildError("ztcl::board::sid note 1 c9 5", "c0 to a#7");
 }
 
 test "6502: after waits for its ms in cycles" {
@@ -202,6 +208,32 @@ test "6502: the writes of the SID" {
     }
     // The cycles go up.
     for (w.items[1..], w.items[0 .. w.items.len - 1]) |b, a| try std.testing.expect(b.cycle > a.cycle);
+}
+
+test "6502: the SID filter and note" {
+    var w: std.ArrayList(sim.SidWrite) = .empty;
+    defer w.deinit(std.testing.allocator);
+    const x = try run(&board.c64,
+        \\ztcl::board::sid volume 5
+        \\ztcl::board::sid filter {low high} 1000 8 {1 3}
+        \\ztcl::board::sid note 1 a4 1
+    , .{ .sid = &w });
+    defer std.testing.allocator.free(x.out);
+    try std.testing.expectEqual(@as(u8, 0), x.r.code);
+    // 1000 = $3e8: low 3 bits 0, high 8 bits $7d. The modes are bits 4 and 6.
+    // A4 is 440 Hz: 7493 = $1d45, rounded; `freq` gives 7492.
+    const want = [_][2]u8{
+        .{ 0x18, 0x05 },
+        .{ 0x15, 0x00 }, .{ 0x16, 0x7d }, .{ 0x17, 0x85 }, .{ 0x18, 0x55 },
+        .{ 0x00, 0x45 }, .{ 0x01, 0x1d },
+        .{ 0x04, 0x01 },
+        .{ 0x04, 0x00 },
+    };
+    try std.testing.expectEqual(want.len, w.items.len);
+    for (want, w.items) |e, got| {
+        try std.testing.expectEqual(e[0], got.reg);
+        try std.testing.expectEqual(e[1], got.value);
+    }
 }
 
 test "6502: the .prg starts with the load address and the BASIC line" {

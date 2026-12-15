@@ -196,6 +196,20 @@ pub const ArgKind = union(enum) {
     value: Type,
     /// One of these words. The argument is the index of the word, an int.
     word: []const []const u8,
+    /// A word that is a list of one or more of these words, as `{low high}`.
+    /// The argument is the mask of the indexes, an int.
+    flags: []const []const u8,
+    /// A word that is a name of a value, such as a note. The form matches
+    /// only a name; the next form of the same command takes the rest.
+    name: Name,
+};
+
+pub const Name = struct {
+    /// The value of a name, null when the text is not a name, a value
+    /// below 0 when the name is out of range.
+    parse: *const fn ([]const u8) ?i32,
+    /// The range, for the error.
+    range: []const u8,
 };
 
 pub const Builtin = struct {
@@ -1301,6 +1315,7 @@ pub const Front = struct {
                 if (w.len < 2 or !eql(try f.litText(&w[1]) orelse "", sub)) continue;
                 first = 2;
             }
+            if (!try f.namesMatch(b, w[first..])) continue;
             return f.builtin(@intCast(id), b, w[first..], value);
         }
         if (has_cmd) {
@@ -1356,6 +1371,19 @@ pub const Front = struct {
         return f.mk(q.ret orelse .int, .{ .call = .{ .proc = id, .args = args } });
     }
 
+    /// False when an argument of kind `name` is not a name.
+    fn namesMatch(f: *Front, b: Builtin, w: []interp.Word) Error!bool {
+        if (b.args.len != w.len) return true;
+        for (b.args, 0..) |k, i| switch (k) {
+            .name => |n| {
+                const t = try f.litText(&w[i]) orelse return false;
+                if (n.parse(t) == null) return false;
+            },
+            else => {},
+        };
+        return true;
+    }
+
     fn builtin(f: *Front, id: u16, b: Builtin, w: []interp.Word, value: bool) Error!*Expr {
         return f.builtinOf(id, b, w, value, null);
     }
@@ -1392,6 +1420,27 @@ pub const Front = struct {
                         break;
                     }
                 } else return f.fail("usage: {s}. \"{s}\" is not one of: {s}", .{ usage, t, try std.mem.join(f.a, ", ", words) });
+            },
+            .flags => |words| {
+                const t = try f.litText(&w[i - extra]) orelse return f.fail("usage: {s}", .{usage});
+                var mask: i32 = 0;
+                var it = std.mem.tokenizeAny(u8, t, " \t\r\n");
+                while (it.next()) |x| {
+                    for (words, 0..) |y, j| {
+                        if (eql(x, y)) {
+                            mask |= @as(i32, 1) << @intCast(j);
+                            break;
+                        }
+                    } else return f.fail("usage: {s}. \"{s}\" is not one of: {s}", .{ usage, x, try std.mem.join(f.a, ", ", words) });
+                }
+                if (mask == 0) return f.fail("usage: {s}. The list needs one of: {s}", .{ usage, try std.mem.join(f.a, ", ", words) });
+                args[i] = try f.mk(.int, .{ .int = mask });
+            },
+            .name => |n| {
+                const t = try f.litText(&w[i - extra]) orelse return f.fail("usage: {s}", .{usage});
+                const v = n.parse(t) orelse return f.fail("usage: {s}", .{usage});
+                if (v < 0) return f.fail("usage: {s}. \"{s}\" is out of range: {s}", .{ usage, t, n.range });
+                args[i] = try f.mk(.int, .{ .int = v });
             },
         };
         return f.mk(b.result orelse .int, .{ .builtin = .{ .id = id, .args = args } });

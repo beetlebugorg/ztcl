@@ -69,7 +69,7 @@ pub const static = struct {
     pub const size = 20;
 };
 
-pub const Routine = enum { push, pop_left, pop_t, drop, enter, leave, stop, stop_line, puts_str, print_int, umul, mul, udiv, div, mod, divmod, shl, shr, delay, voice_x, check4, sid_volume, sid_freq, sid_pulse, sid_wave, sid_gate, sid_adsr };
+pub const Routine = enum { push, pop_left, pop_t, drop, enter, leave, stop, stop_line, puts_str, print_int, umul, mul, udiv, div, mod, divmod, shl, shr, delay, voice_x, check4, sid_volume, sid_freq, sid_pulse, sid_wave, sid_gate, sid_adsr, sid_filter, sid_reg };
 
 const n_routines = std.enums.values(Routine).len;
 
@@ -757,29 +757,83 @@ pub const Rt = struct {
                 try rt.sid(.sta, .abs, 0x18);
                 try rt.o0(.rts);
             },
-            .sid_freq => {
+            .sid_freq, .sid_reg => {
                 // The register = HZ * 2^24 / the clock, as (HZ * K) >> 8.
+                // sid_reg takes the register value in ACC.
                 const bad = try a.newLabel();
-                const k: u16 = @intCast((@as(u64, 1) << 32) / rt.board.hz);
-                try rt.o(.lda, .zp, rt.acc(1));
-                try a.branch(.bmi, bad);
-                try rt.o(.lda, .imm, k & 0xff);
-                try rt.o(.sta, .zp, rt.b(0));
-                try rt.o(.lda, .imm, k >> 8);
-                try rt.o(.sta, .zp, rt.b(1));
-                try rt.call(.umul);
-                try rt.o(.lda, .zp, rt.w(3));
-                try a.branch(.bne, bad);
-                try rt.o(.lda, .zp, rt.w(1));
-                try rt.o(.sta, .zp, rt.b(0));
-                try rt.o(.lda, .zp, rt.w(2));
-                try rt.o(.sta, .zp, rt.b(1));
+                if (r == .sid_freq) {
+                    const k: u16 = @intCast((@as(u64, 1) << 32) / rt.board.hz);
+                    try rt.o(.lda, .zp, rt.acc(1));
+                    try a.branch(.bmi, bad);
+                    try rt.o(.lda, .imm, k & 0xff);
+                    try rt.o(.sta, .zp, rt.b(0));
+                    try rt.o(.lda, .imm, k >> 8);
+                    try rt.o(.sta, .zp, rt.b(1));
+                    try rt.call(.umul);
+                    try rt.o(.lda, .zp, rt.w(3));
+                    try a.branch(.bne, bad);
+                    try rt.o(.lda, .zp, rt.w(1));
+                    try rt.o(.sta, .zp, rt.b(0));
+                    try rt.o(.lda, .zp, rt.w(2));
+                    try rt.o(.sta, .zp, rt.b(1));
+                } else {
+                    try rt.o(.lda, .zp, rt.acc(0));
+                    try rt.o(.sta, .zp, rt.b(0));
+                    try rt.o(.lda, .zp, rt.acc(1));
+                    try rt.o(.sta, .zp, rt.b(1));
+                }
                 try rt.loadCell(0, rt.acc(0));
                 try rt.call(.voice_x);
                 try rt.o(.lda, .zp, rt.b(0));
                 try rt.sid(.sta, .absx, 0);
                 try rt.o(.lda, .zp, rt.b(1));
                 try rt.sid(.sta, .absx, 1);
+                try rt.o0(.rts);
+                a.bind(bad);
+                try rt.fail(.sid);
+            },
+            .sid_filter => {
+                // The stack: MODES at 4, CUTOFF at 2, RESONANCE at 0; VOICES in ACC.
+                // The modes and the voices are 1 to 7, from the compiler.
+                const bad = try a.newLabel();
+                try rt.o(.lda, .zp, rt.acc(0));
+                try rt.o(.sta, .zp, rt.b(0));
+                try rt.loadCell(0, rt.acc(0));
+                try rt.call(.check4);
+                for (0..4) |_| try rt.o0(.asl);
+                try rt.o(.ora, .zp, rt.b(0));
+                try rt.o(.sta, .zp, rt.b(0));
+                try rt.loadCell(2, rt.acc(0));
+                try rt.o(.lda, .zp, rt.acc(1));
+                try rt.o(.cmp, .imm, 8);
+                try a.branch(.bcs, bad);
+                // The low 3 bits to $D415, the high 8 bits to $D416.
+                try rt.o(.lda, .zp, rt.acc(0));
+                try rt.o(.@"and", .imm, 7);
+                try rt.o(.sta, .zp, rt.w(0));
+                try rt.o(.lda, .zp, rt.acc(0));
+                for (0..3) |_| try rt.o0(.lsr);
+                try rt.o(.sta, .zp, rt.w(1));
+                try rt.o(.lda, .zp, rt.acc(1));
+                for (0..5) |_| try rt.o0(.asl);
+                try rt.o(.ora, .zp, rt.w(1));
+                try rt.o(.sta, .zp, rt.w(1));
+                try rt.loadCell(4, rt.acc(0));
+                try rt.o(.lda, .zp, rt.acc(0));
+                for (0..4) |_| try rt.o0(.asl);
+                try rt.o(.sta, .zp, rt.w(2));
+                try rt.st(.lda, .abs, static.volume);
+                try rt.o(.@"and", .imm, 0x0f);
+                try rt.o(.ora, .zp, rt.w(2));
+                try rt.st(.sta, .abs, static.volume);
+                try rt.o(.lda, .zp, rt.w(0));
+                try rt.sid(.sta, .abs, 0x15);
+                try rt.o(.lda, .zp, rt.w(1));
+                try rt.sid(.sta, .abs, 0x16);
+                try rt.o(.lda, .zp, rt.b(0));
+                try rt.sid(.sta, .abs, 0x17);
+                try rt.st(.lda, .abs, static.volume);
+                try rt.sid(.sta, .abs, 0x18);
                 try rt.o0(.rts);
                 a.bind(bad);
                 try rt.fail(.sid);

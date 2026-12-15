@@ -67,6 +67,10 @@ foreach {script line text} {
     "puts \"a~b\"" 1 "PETSCII"
     "ztcl::board::sid wave 1 square" 1 "triangle, saw, pulse"
     "ztcl::board::sid adsr 1 2 3" 1 "ztcl::board::sid adsr VOICE A D S R"
+    "ztcl::board::sid filter mid 1 1 1" 1 "low, band, high"
+    "ztcl::board::sid filter low 1 1 4" 1 "is not one of: 1, 2, 3"
+    "ztcl::board::sid note 1 c9 5" 1 "c0 to a#7"
+    "ztcl::board::sid note 1 a#7x 5" 1 "is not a number"
 } {
     set script [subst -nocommands -novariables $script]
     if {![catch {ztcl::c64::check $script} msg]} {
