@@ -114,8 +114,9 @@ pub const Object = struct {
     chains: [chain_ways]ChainEntry = @splat(.{}),
     next_chain: u8 = 0,
     /// The global cell of each variable name that `::oo::Link` linked
-    /// for the object. An entry of the global frame stays while the
-    /// interpreter lives, so the cell of a name does not change.
+    /// for the object, with the count of `global_drops` when it was read.
+    /// An unset can remove an entry of the global frame, so a cell is
+    /// read again when that count moved (ztcl#2460).
     links: std.ArrayList(LinkCell) = .empty,
 };
 
@@ -132,7 +133,7 @@ const ChainEntry = struct {
     public: bool = false,
 };
 
-const LinkCell = struct { name: []const u8, cell: *interp.Var };
+const LinkCell = struct { name: []const u8, cell: *interp.Var, drops: u32 };
 
 const Link = struct { m: *Method, filter: bool = false };
 
@@ -1876,12 +1877,18 @@ fn cmdLinkPrivate(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
 /// The cache of `owner`, an object with that namespace, keeps the cell.
 fn linkCell(it: *Interp, owner: ?*Object, name: []const u8) Error!*interp.Var {
     if (owner) |o| {
-        for (o.links.items) |l| if (sameName(l.name, name)) return l.cell;
+        for (o.links.items) |*l| if (sameName(l.name, name)) {
+            if (l.drops == it.global_drops) return l.cell;
+            // An unset removed a global entry, maybe this one.
+            l.cell = try it.globalEntry(try std.fmt.allocPrint(it.alloc(), "{s}::{s}", .{ it.ns, name }));
+            l.drops = it.global_drops;
+            return l.cell;
+        };
     }
     const a = it.alloc();
     const cell = try it.globalEntry(try std.fmt.allocPrint(a, "{s}::{s}", .{ it.ns, name }));
     if (owner) |o| {
-        if (o.links.items.len < max_links) try o.links.append(a, .{ .name = try a.dupe(u8, name), .cell = cell });
+        if (o.links.items.len < max_links) try o.links.append(a, .{ .name = try a.dupe(u8, name), .cell = cell, .drops = it.global_drops });
     }
     return cell;
 }
