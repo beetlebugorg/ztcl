@@ -419,7 +419,9 @@ pub const Proc = struct {
     /// A copy of the interp keeps it: the body is the same.
     id: u64 = 0,
 
-    var next_id: std.atomic.Value(u64) = .init(0);
+    /// The counter has the size of a pointer: wasm32 has no atomic of 64
+    /// bits. Only 64-bit targets inline a proc, and there it has 64 bits.
+    var next_id: std.atomic.Value(usize) = .init(0);
 
     pub fn newId() u64 {
         return next_id.fetchAdd(1, .monotonic) + 1;
