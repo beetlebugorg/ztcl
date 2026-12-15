@@ -73,7 +73,7 @@ fn compile(it: *Interp, arena: std.mem.Allocator, a: Args) interp.Error!gen.Imag
 
 fn check(it: *Interp, argv: []const Value, _: ?*interp.Cmd) interp.Error!Value {
     const a = try parseArgs(it, argv, "ztcl::c64::check script ?-board name?", false);
-    var arena: std.heap.ArenaAllocator = .init(std.heap.page_allocator);
+    var arena: std.heap.ArenaAllocator = .init(it.heap.backing);
     defer arena.deinit();
     _ = try compile(it, arena.allocator(), a);
     return Value.empty;
@@ -82,7 +82,7 @@ fn check(it: *Interp, argv: []const Value, _: ?*interp.Cmd) interp.Error!Value {
 /// The bytes of the `.prg`, as a byte string.
 fn build(it: *Interp, argv: []const Value, _: ?*interp.Cmd) interp.Error!Value {
     const a = try parseArgs(it, argv, "ztcl::c64::build script ?-board name?", false);
-    var arena: std.heap.ArenaAllocator = .init(std.heap.page_allocator);
+    var arena: std.heap.ArenaAllocator = .init(it.heap.backing);
     defer arena.deinit();
     const img = try compile(it, arena.allocator(), a);
     const prg = img.prg(arena.allocator()) catch return error.OutOfMemory;
@@ -91,7 +91,7 @@ fn build(it: *Interp, argv: []const Value, _: ?*interp.Cmd) interp.Error!Value {
 
 fn run(it: *Interp, argv: []const Value, _: ?*interp.Cmd) interp.Error!Value {
     const a = try parseArgs(it, argv, "ztcl::c64::run script ?-board name? ?-max-cycles n?", true);
-    var arena: std.heap.ArenaAllocator = .init(std.heap.page_allocator);
+    var arena: std.heap.ArenaAllocator = .init(it.heap.backing);
     defer arena.deinit();
     const img = try compile(it, arena.allocator(), a);
     var writes: std.ArrayList(sim.SidWrite) = .empty;
