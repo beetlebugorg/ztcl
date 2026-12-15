@@ -5601,6 +5601,27 @@ test "channels: stdout and stderr write the line end of the platform, crlf on Wi
     try std.testing.expectEqualStrings(want, got);
 }
 
+test "trace: an execution trace on ::tcl::string::equal runs for string equal (#2383)" {
+    var it: tcl.Interp = undefined;
+    try it.init(std.testing.allocator);
+    defer it.deinit();
+    // trace-39.1 of Tcl 9.1: a proc that calls the subcommand counts too.
+    const got = try it.str(try it.eval(
+        \\proc dotrace args {incr ::n}
+        \\proc foo {} {string equal zip zap}
+        \\set n 0
+        \\foo
+        \\trace add execution ::tcl::string::equal enter dotrace
+        \\set r [list [string equal a b] $n [::tcl::string::equal a a] $n]
+        \\foo
+        \\lappend r $n
+        \\trace remove execution ::tcl::string::equal enter dotrace
+        \\foo
+        \\lappend r $n [string length abc]
+    ));
+    try std.testing.expectEqualStrings("0 1 1 2 3 3 3", got);
+}
+
 test "trace: enterstep and leavestep traces run for each command of a call, and history follows tclsh 8.6.16 (#244)" {
     var it: tcl.Interp = undefined;
     try it.init(std.testing.allocator);

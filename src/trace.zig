@@ -1276,6 +1276,11 @@ pub fn cmdTrace(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
     if (op == .add) {
         try list.insert(a, 0, .{ .ops = ops, .cmd = argv[5] });
         if (k == .execution and t.orig == null) {
+            // A command of the map of a built-in ensemble, such as
+            // `::tcl::string::equal`: the ensemble becomes one of a
+            // script, so `string equal` calls the command and its trace
+            // (trace-39.1).
+            try @import("builtinens.zig").replaced(it, c);
             t.orig = c.impl;
             c.impl = .{ .native = execCall };
             it.epoch += 1;

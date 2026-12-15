@@ -202,7 +202,10 @@ fn subCall(it: *Interp, argv: []const Value, site: ?*Cmd) Error!Value {
     const name = try it.str(argv[0]);
     // A hidden command is not in the table (namespace-7.7).
     const self = it.findCommand(name) orelse it.hidden.get(name) orelse return it.fail("invalid command name \"{s}\"", .{name});
-    if (self.impl != .native or self.impl.native != &subCall) return it.fail("invalid command name \"{s}\"", .{name});
+    // Under an execution trace, the original function of the command is
+    // in its traces.
+    const impl = if (self.traces) |tr| tr.orig orelse self.impl else self.impl;
+    if (impl != .native or impl.native != &subCall) return it.fail("invalid command name \"{s}\"", .{name});
     const t: *const Target = @ptrCast(@alignCast(self.ctx.?));
     const f = it.ens_base[baseIndex(t.words[0]).?] orelse return it.fail("invalid command name \"{s}\"", .{name});
     if (it.ens_hidden[baseIndex(t.words[0]).?] and !safeFileSub(it, t)) return it.fail("invalid command name \"{s}\"", .{name});
