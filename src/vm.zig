@@ -2227,6 +2227,12 @@ inline fn appendValues(comptime named: Named, it: *Interp, f: *Frame, code: *con
         }
     }
     if (found == null or found.?.v != .val or found.?.v.val != .str) {
+        if (it.traces.vars > 0 and vals.len > 1) {
+            // A traced variable gets one write for each value (ztcl#2490).
+            var res = Value.empty;
+            for (vals) |v| res = try cmds.cmdAppend(it, &.{ .{ .str = "append" }, .{ .str = code.names[slot] }, v }, null);
+            return res;
+        }
         const one = if (vals.len == 1) vals[0] else try concatValues(it, vals);
         const argv = [_]Value{ .{ .str = "append" }, .{ .str = code.names[slot] }, one };
         return cmds.cmdAppend(it, &argv, null);

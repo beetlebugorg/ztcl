@@ -204,6 +204,13 @@ pub fn cmdAppend(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
     if (argv.len < 2) return it.wrongArgs("append varName ?value ...?");
     const name = try it.str(argv[1]);
     if (argv.len == 2) return it.getVar(name);
+    // With a variable trace, each value is one write, as in Tcl: a write
+    // trace runs once for each value and sees each step (ztcl#2490).
+    if (argv.len > 3 and it.traces.vars > 0) {
+        var res = Value.empty;
+        for (argv[2..]) |v| res = try cmdAppend(it, &.{ argv[0], argv[1], v }, null);
+        return res;
+    }
     // Tcl runs no read trace for `append`.
     const old = try it.getVarQuiet(name);
     // One value to an unset or empty variable: the variable gets the
