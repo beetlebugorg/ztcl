@@ -6965,3 +6965,25 @@ test "a delete trace finds its command by name unless its namespace runs (#2383)
     ));
     try std.testing.expectEqualStrings("::foo::bar {}", got);
 }
+
+test "a subcommand found by its full name or its prefix gives the same result" {
+    var it: tcl.Interp = undefined;
+    try it.init(std.testing.allocator);
+    defer it.deinit();
+    const both = [_]Case{
+        .{ "array set a {x 1}; list [array ex a] [array exists nope]", "1 0" },
+        .{ "list [namespace current] [namespace cu] [namespace eval ::p {namespace current}]", ":: :: ::p" },
+        .{ "list [string is integer 12] [string is int x] [string is in 1]", "1 0 1" },
+        .{ "catch {namespace c} m; set m", "unknown or ambiguous subcommand \"c\": must be children, code, current, delete, ensemble, eval, exists, export, forget, import, inscope, origin, parent, path, qualifiers, tail, unknown, upvar, or which" },
+    };
+    for ([_]bool{ false, true }) |nine| {
+        try it.setTclVersion(if (nine) .v9_1 else .v8_6);
+        for (both) |c| try std.testing.expectEqualStrings(c[1], try evalStr(&it, c[0]));
+    }
+    // A name that exists only in Tcl 9.1 is an error in 8.6 mode.
+    try it.setTclVersion(.v8_6);
+    try std.testing.expectEqualStrings("bad class \"dict\": must be alnum, alpha, ascii, control, boolean, digit, double, entier, false, graph, integer, list, lower, print, punct, space, true, upper, wideinteger, wordchar, or xdigit", try evalStr(&it, "catch {string is dict {a b}} m; set m"));
+    try std.testing.expectEqualStrings("unknown or ambiguous subcommand \"default\": must be anymore, donesearch, exists, get, names, nextelement, set, size, startsearch, statistics, or unset", try evalStr(&it, "catch {array default get a} m; set m"));
+    try it.setTclVersion(.v9_1);
+    try std.testing.expectEqualStrings("1", try evalStr(&it, "string is dict {a b}"));
+}

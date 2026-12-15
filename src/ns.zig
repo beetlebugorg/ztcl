@@ -89,6 +89,8 @@ fn notFound(it: *Interp, text: []const u8) Error {
 }
 
 fn display(it: *Interp, name: []const u8) Error!Value {
+    // The global namespace needs no new string.
+    if (name.len == 0) return .{ .str = "::" };
     return .{ .str = try std.fmt.allocPrint(it.alloc(), "::{s}", .{name}) };
 }
 
@@ -702,6 +704,15 @@ fn nsPath(it: *Interp, args: []const Value) Error!Value {
     return Value.empty;
 }
 
+const ns_sub_names = [_][]const u8{ "children", "code", "current", "delete", "ensemble", "eval", "exists", "export", "forget", "import", "inscope", "origin", "parent", "path", "qualifiers", "tail", "unknown", "upvar", "which" };
+
+/// The full names of the subcommands of `namespace`, each to itself.
+const ns_subs = blk: {
+    var kvs: [ns_sub_names.len]struct { []const u8, []const u8 } = undefined;
+    for (ns_sub_names, 0..) |n, i| kvs[i] = .{ n, n };
+    break :blk std.StaticStringMap([]const u8).initComptime(kvs);
+};
+
 pub fn cmdNamespace(it: *Interp, argv: []const Value, cmd: ?*Cmd) Error!Value {
     if (argv.len < 2) return it.wrongArgs("namespace subcommand ?arg ...?");
     const a = it.alloc();
@@ -709,7 +720,12 @@ pub fn cmdNamespace(it: *Interp, argv: []const Value, cmd: ?*Cmd) Error!Value {
     const args = argv[2..];
     var sub: []const u8 = word;
     var hits: usize = 0;
-    for ([_][]const u8{ "children", "code", "current", "delete", "ensemble", "eval", "exists", "export", "forget", "import", "inscope", "origin", "parent", "path", "qualifiers", "tail", "unknown", "upvar", "which" }) |n| {
+    // A full name needs one lookup in a table that the compiler builds;
+    // a prefix takes the scan.
+    if (ns_subs.get(word)) |n| {
+        sub = n;
+        hits = 1;
+    } else for (ns_sub_names) |n| {
         if (eql(n, word)) {
             sub = n;
             hits = 1;

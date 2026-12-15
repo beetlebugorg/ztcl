@@ -795,6 +795,13 @@ const class_names = [_][]const u8{ "alnum", "alpha", "ascii", "control", "boolea
 /// The classes of Tcl 9.1: also `dict`.
 const class_names9 = [_][]const u8{ "alnum", "alpha", "ascii", "control", "boolean", "dict", "digit", "double", "entier", "false", "graph", "integer", "list", "lower", "print", "punct", "space", "true", "upper", "wideinteger", "wordchar", "xdigit" };
 
+/// The full class names of `string is`, each to itself.
+const class_table = blk: {
+    var kvs: [class_names9.len]struct { []const u8, []const u8 } = undefined;
+    for (class_names9, 0..) |n, i| kvs[i] = .{ n, n };
+    break :blk std.StaticStringMap([]const u8).initComptime(kvs);
+};
+
 fn classOk(class: []const u8, c: u21) bool {
     if (eql(class, "alnum")) return ucd.isAlnum(c);
     if (eql(class, "alpha")) return ucd.isAlpha(c);
@@ -827,7 +834,13 @@ fn stringIs(it: *Interp, args: []const Value) Error!Value {
     const classes: []const []const u8 = if (it.tcl9()) &class_names9 else &class_names;
     var class: ?[]const u8 = null;
     var hits: usize = 0;
-    for (classes) |c| {
+    // A full name needs one lookup in a table that the compiler builds;
+    // a prefix takes the scan. `dict` is a class of Tcl 9 only.
+    if (class_table.get(word)) |c| if (it.tcl9() or !eql(c, "dict")) {
+        class = c;
+        hits = 1;
+    };
+    if (hits == 0) for (classes) |c| {
         if (eql(c, word)) {
             class = c;
             hits = 1;
@@ -837,7 +850,7 @@ fn stringIs(it: *Interp, args: []const Value) Error!Value {
             class = c;
             hits += 1;
         }
-    }
+    };
     if (hits != 1) {
         var msg: std.ArrayList(u8) = .empty;
         try msg.print(a, "{s} class \"{s}\": must be ", .{ if (hits > 1) "ambiguous" else "bad", word });

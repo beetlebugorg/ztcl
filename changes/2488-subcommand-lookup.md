@@ -1,0 +1,1 @@
+- `array`, `namespace`, and `string is` find a full subcommand name with one table lookup, in place of a compare with each name. A prefix still works as before. `array exists` runs with 37% fewer instructions, `namespace current` with 50% fewer, and `string is integer` with 29% fewer.

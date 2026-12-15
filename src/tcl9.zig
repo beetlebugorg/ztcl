@@ -55,8 +55,24 @@ pub fn Only(comptime Sub: type) type {
 pub fn pick(it: *Interp, comptime Sub: type, text: []const u8, comptime only: Only(Sub)) Error!Sub {
     const names = comptime std.meta.fieldNames(Sub);
     const absent = comptime .{ mask(Sub, only.v9_1), mask(Sub, only.v8_6) };
-    const i = try pickName(it, names, if (it.tcl9()) absent[1] else absent[0], text, only.head, only.code);
+    const off = if (it.tcl9()) absent[1] else absent[0];
+    // A full name is the common case: one lookup in a table that the
+    // compiler builds, in place of a compare with each name. A prefix
+    // or an unknown word takes the scan of `pickName`.
+    if (exact(names).get(text)) |i| {
+        if (off & (@as(u64, 1) << @intCast(i)) == 0) return @fromBackingInt(@intCast(i));
+    }
+    const i = try pickName(it, names, off, text, only.head, only.code);
     return @fromBackingInt(@intCast(i));
+}
+
+/// The table of the full names of `names` to their index.
+fn exact(comptime names: []const [:0]const u8) std.StaticStringMap(u8) {
+    return comptime blk: {
+        var kvs: [names.len]struct { []const u8, u8 } = undefined;
+        for (names, 0..) |n, i| kvs[i] = .{ n, i };
+        break :blk std.StaticStringMap(u8).initComptime(kvs);
+    };
 }
 
 fn mask(comptime Sub: type, comptime subs: []const Sub) u64 {
