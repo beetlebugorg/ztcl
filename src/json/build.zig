@@ -97,7 +97,8 @@ pub const Stream = struct {
     /// The values made since the last safe point.
     made: usize = 0,
     /// The quote and backslash masks of the chunk of the vector form.
-    masks: *[2][index.chunk_blocks]u64,
+    /// The quote masks and the backslash masks of the blocks of a chunk.
+    masks: [2][]u64,
     /// The bytes that the masks cover.
     mask_start: usize = 0,
     mask_end: usize = 0,
@@ -109,8 +110,8 @@ pub const Stream = struct {
             .vec = if (vector_ok) index.Indexer.init(input) else {},
             .sca = index.Scalar.init(input),
             .scalar = scalar or !vector_ok,
-            .buf = try it.alloc().alloc(u32, index.buf_len),
-            .masks = try it.alloc().create([2][index.chunk_blocks]u64),
+            .buf = try it.alloc().alloc(u32, index.bufLenFor(input.len)),
+            .masks = .{ try it.alloc().alloc(u64, index.blocksFor(input.len)), try it.alloc().alloc(u64, index.blocksFor(input.len)) },
         };
     }
 
@@ -173,8 +174,8 @@ pub const Stream = struct {
             if (done) return null;
             const before = if (s.isScalar()) s.sca.pos else s.vec.pos;
             if (!s.isScalar()) {
-                s.vec.quote_masks = &s.masks[0];
-                s.vec.bs_masks = &s.masks[1];
+                s.vec.quote_masks = s.masks[0];
+                s.vec.bs_masks = s.masks[1];
             }
             s.n = if (s.isScalar()) s.sca.next(s.buf) else s.vec.next(s.buf);
             s.i = 0;
@@ -249,7 +250,7 @@ pub fn Parser(comptime kind: Kind) type {
         table: []u32 = &.{},
 
         pub fn init(it: *Interp, input: []const u8, opts: Options) Error!Self {
-            return .{ .it = it, .input = input, .s = try Stream.init(it, input, opts.scalar), .opts = opts, .frames = try it.alloc().alloc(Frame, opts.max_depth) };
+            return .{ .it = it, .input = input, .s = try Stream.init(it, input, opts.scalar), .opts = opts, .frames = try it.alloc().alloc(Frame, @min(opts.max_depth, input.len + 1)) };
         }
 
         pub fn err(p: *Self, at: usize, msg: []const u8) Error {

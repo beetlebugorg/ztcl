@@ -47,6 +47,19 @@ pub const buf_len = chunk_bytes + 64 + 8;
 /// The blocks of one chunk.
 pub const chunk_blocks = chunk_bytes / 64;
 
+/// The room of an index buffer for an input of `len` bytes: the bytes of
+/// its first chunk, rounded up to a block, and the slack of the unrolled
+/// write. A small input gets a small buffer: a buffer of `buf_len` for
+/// each parse of `{}` made the collector run often (ztcl#2464).
+pub fn bufLenFor(len: usize) usize {
+    return @min(chunk_bytes, std.mem.alignForward(usize, len, 64)) + 64 + 8;
+}
+
+/// The blocks of the first chunk of an input of `len` bytes.
+pub fn blocksFor(len: usize) usize {
+    return @min(chunk_blocks, len / 64 + 1);
+}
+
 const V = @Vector(64, u8);
 const even: u64 = 0x5555_5555_5555_5555;
 const odd: u64 = ~even;
@@ -171,8 +184,8 @@ pub const Indexer = struct {
     carry: u64 = 0,
     /// When set, the quote mask and the backslash mask of each block of
     /// the last chunk, so stage 2 finds the end of a string with no scan.
-    quote_masks: ?*[chunk_blocks]u64 = null,
-    bs_masks: ?*[chunk_blocks]u64 = null,
+    quote_masks: ?[]u64 = null,
+    bs_masks: ?[]u64 = null,
     /// The start of the last chunk.
     chunk_start: usize = 0,
     /// The places of the next block that must be hex digits of a `\u`.
@@ -203,7 +216,7 @@ pub const Indexer = struct {
 
     /// `next` with the code of `cpu`.
     pub inline fn nextWith(ix: *Indexer, out: []u32, comptime cpu: Cpu) usize {
-        std.debug.assert(out.len >= buf_len);
+        std.debug.assert(out.len >= bufLenFor(ix.input.len));
         var n: usize = 0;
         const end = @min(ix.input.len, ix.pos + chunk_bytes);
         const p = out.ptr;
