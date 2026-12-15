@@ -1,0 +1,1 @@
+- Remove the token files of the observe tests that a commit added to the root of the repository, and ignore them.

@@ -43,3 +43,6 @@ gate-logs/
 examples/extensions/build/
 examples/extensions/rust/Cargo.lock
 sdk/rust/ztcl/target/
+
+# Token files that the observe tests leave after a failed run.
+observe-test-*.token
