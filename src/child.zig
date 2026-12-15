@@ -890,8 +890,8 @@ fn callTarget(t: *Interp, words: []Value, other: bool) Error!Value {
     // A missing target finds the name of its unknown handler from the
     // global namespace (namespace-52.11).
     _ = other;
-    if (t.findCommand(tname) == null) t.unknown_global = true;
-    defer t.unknown_global = false;
+    if (t.findCommand(tname) == null) t.spaces.unknown_global = true;
+    defer t.spaces.unknown_global = false;
     return t.callWords(words);
 }
 

@@ -178,5 +178,5 @@ pub fn register(it: *Interp) std.mem.Allocator.Error!void {
     _ = try it.internNs("tcl::mathfunc");
     var pats: std.ArrayList([]const u8) = .empty;
     try pats.append(it.alloc(), "*");
-    try it.exports.put(it.alloc(), "tcl::mathop", pats);
+    try it.spaces.exports.put(it.alloc(), "tcl::mathop", pats);
 }

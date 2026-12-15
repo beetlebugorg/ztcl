@@ -246,7 +246,7 @@ fn cmdGlobal(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
         const name = try it.str(v);
         const base = Interp.splitName(name)[0];
         const space = stripNs(ns.qualifiers(base));
-        if (space.len > 0 and !it.namespaces.contains(space)) return it.failCode(try codeText(it, &.{ "TCL", "LOOKUP", "VARNAME", base }), "can't access \"{s}\": parent namespace doesn't exist", .{name});
+        if (space.len > 0 and !it.spaces.names.contains(space)) return it.failCode(try codeText(it, &.{ "TCL", "LOOKUP", "VARNAME", base }), "can't access \"{s}\": parent namespace doesn't exist", .{name});
         // A qualified name is relative to the global namespace, and not
         // to the namespace of the proc (Tcl_GlobalObjCmd of tclVar.c).
         // A name with one leading colon is the plain name: "::" + ":v"
@@ -882,7 +882,7 @@ fn cmdProc(it: *Interp, argv: []const Value, cmd: ?*Cmd) Error!Value {
     const given = try it.str(argv[1]);
     const name = try it.qualify(given);
     const space = ns.qualifiers(name);
-    if (space.len > 0 and !it.namespaces.contains(space)) return it.failCode("TCL VALUE COMMAND", "can't create procedure \"{s}\": unknown namespace", .{given});
+    if (space.len > 0 and !it.spaces.names.contains(space)) return it.failCode("TCL VALUE COMMAND", "can't create procedure \"{s}\": unknown namespace", .{given});
     const p = try makeProc(it, argv[2], argv[3]);
     if (cmd) |c| try infoframe.procOrigin(it, p, c);
     // The proc runs in the namespace of its name.
@@ -977,7 +977,7 @@ fn lambdaProc(it: *Interp, lam: Value) Error!*interp.Proc {
     if (ns_word) |w| {
         const raw = try it.str(w);
         const space = std.mem.trim(u8, raw, ":");
-        if (space.len > 0 and !it.namespaces.contains(space)) {
+        if (space.len > 0 and !it.spaces.names.contains(space)) {
             // Tcl names the namespace of a lambda from the global one.
             const given = if (std.mem.startsWith(u8, raw, "::")) raw else try std.fmt.allocPrint(it.alloc(), "::{s}", .{raw});
             return it.failCode(try std.fmt.allocPrint(it.alloc(), "TCL LOOKUP NAMESPACE {s}", .{given}), "namespace \"{s}\" not found", .{given});
@@ -2093,7 +2093,7 @@ fn infoVars(it: *Interp, pattern: ?[]const u8) Error!Value {
             space = std.mem.trim(u8, q, ":");
         } else if (it.ns.len > 0) {
             space = try std.fmt.allocPrint(it.alloc(), "{s}::{s}", .{ it.ns, q });
-            if (!it.namespaces.contains(space)) space = q;
+            if (!it.spaces.names.contains(space)) space = q;
         } else space = q;
         try nsVarNames(it, space, ns.tail(p), true, &out);
         return value.wrapList(it.alloc(), out.items);
@@ -2341,7 +2341,7 @@ fn cmdInfo(it: *Interp, argv: []const Value, cmd: ?*Cmd) Error!Value {
         // A plain pattern also lists the namespaces of the path, after the
         // current namespace and before the global one, with no repeat, as
         // InfoCommandsCmd of generic/tclNamesp.c in Tcl 8.6.16.
-        if (which == .commands and !qualified and it.ns.len > 0) if (it.ns_paths.get(it.ns)) |path| if (path.len > 0) {
+        if (which == .commands and !qualified and it.ns.len > 0) if (it.spaces.paths.get(it.ns)) |path| if (path.len > 0) {
             var locals: std.ArrayList(Value) = .empty;
             var globals: std.ArrayList(Value) = .empty;
             for (out.items) |v| {
