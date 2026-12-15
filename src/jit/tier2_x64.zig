@@ -745,6 +745,29 @@ const Emitter = struct {
         return scratch;
     }
 
+    /// For a compare of an integer with a double: false for a literal
+    /// integer past 2^53, which `cvtsi2sd` rounds, and a guard that exits
+    /// for such a value in a register, so the interpreter compares it
+    /// exactly (ztcl#2475).
+    fn exactInt(e: *Emitter, pc: u32, o: Operand) Error!bool {
+        const s = e.s;
+        switch (o.loc) {
+            .x => {},
+            .lit => |index| {
+                const v = e.code.lits[index].int;
+                if (v > (1 << 53) or v < -(1 << 53)) return false;
+            },
+            .g => |r| {
+                try s.movRI64(.rcx, 1 << 53);
+                try s.aluRR(.add, .rcx, r);
+                try s.movRI64(.rax, 1 << 54);
+                try s.aluRR(.cmp, .rcx, .rax);
+                try s.jcc(.a, try e.guardExit(pc, e.left[pc - e.p.head]));
+            },
+        }
+        return true;
+    }
+
     fn isDouble(o: Operand) bool {
         return o.loc == .x;
     }
@@ -841,7 +864,11 @@ const Emitter = struct {
                 if (!isDouble(a) and !isDouble(b)) return false;
                 const op: expr.BinOp = @fromBackingInt(@intCast(i.x));
                 if (op == .lt or op == .le or op == .gt or op == .ge or op == .eq or op == .ne) {
+                    if (a.loc == .lit and !try e.exactInt(pc, a)) return false;
+                    if (b.loc == .lit and !try e.exactInt(pc, b)) return false;
                     try e.settleBelow(pc, k);
+                    _ = try e.exactInt(pc, a);
+                    _ = try e.exactInt(pc, b);
                     const ax = try e.inX(a, .xmm4);
                     const bx = try e.inX(b, .xmm5);
                     try s.ucomisd(ax, bx);
@@ -863,7 +890,10 @@ const Emitter = struct {
                 const a = e.slotOperand(i.a);
                 const b = if (i.op == .jf_vv) e.slotOperand(i.b) else Operand{ .loc = .{ .lit = i.b }, .finite = true };
                 if (!isDouble(a) and !isDouble(b)) return false;
+                if (b.loc == .lit and !try e.exactInt(pc, b)) return false;
                 try e.settle(pc);
+                _ = try e.exactInt(pc, a);
+                _ = try e.exactInt(pc, b);
                 const ax = try e.inX(a, .xmm4);
                 const bx = try e.inX(b, .xmm5);
                 try s.ucomisd(ax, bx);

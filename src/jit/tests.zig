@@ -3780,3 +3780,20 @@ test "guard_n: the limit command of a child renames a command between two checks
         \\list $m [catch {c eval {set ::errorInfo}} e] $e
     , 60);
 }
+
+test "tier 2: an integer past 2^53 compares with a double exactly, as in tclsh (ztcl#2475)" {
+    if (!jit.built) return error.SkipZigTest;
+    // `cvtsi2sd` and `scvtf` round 2^53+1 to 2^53, so the compare said
+    // equal. The expected text is the output of tclsh 8.6.
+    const script =
+        \\proc f {a b} { set n 0; set m 0; for {set k 0} {$k < 200} {incr k} { if {$a > $b} {incr n}; if {$a == 9007199254740992.0} {incr m} }; list $n $m [expr {$a > $b}] [expr {$a != $b}] [expr {$b < $a}] [expr {9007199254740993 > $b}] }
+        \\set r {}
+        \\foreach a {9007199254740993 -9007199254740993 9223372036854775807 9007199254740992} { lappend r [f $a 9007199254740992.0] [f $a -9007199254740992.0] }
+        \\set r
+    ;
+    const want = "result: {200 0 1 1 1 1} {200 0 1 1 1 1} {0 0 0 1 0 1} {0 0 0 1 0 1} {200 0 1 1 1 1} {200 0 1 1 1 1} {0 200 0 0 0 1} {200 200 1 1 1 1}\n";
+    const got = try runModeOpts(script, .{ .threshold = 0, .tier2 = true, .tier2_count = 1 }, std.math.maxInt(u64), 0, 0);
+    defer got.deinit();
+    try testing.expectEqualStrings(want, got.text[0..@min(want.len, got.text.len)]);
+    try testing.expect(last_tier2 > 0);
+}
