@@ -175,6 +175,11 @@ pub const ElemLink = struct {
     /// The array went away after the link was made (`unset`). A write
     /// fails, as Tcl does for an element of a deleted array.
     dead: bool = false,
+    /// The frame of the procedure whose variable holds the link. The
+    /// link counts in `Interp.var_traces` until that frame ends. Null
+    /// for a link that a global or namespace variable holds, which
+    /// counts while the interpreter lives.
+    owner: ?*Frame = null,
 };
 
 /// An array element that owns its list: only the element holds the
@@ -4782,6 +4787,9 @@ pub const Interp = struct {
     /// Makes `name` in the current frame a link to `target`.
     pub fn linkVar(it: *Interp, name: []const u8, target: *Var) Error!void {
         if (splitName(name)[1] != null) return it.failCode("TCL UPVAR LOCAL_ELEMENT", "bad variable name \"{s}\": can't create a scalar variable that looks like an array element", .{name});
+        // A variable that can outlive the frame of the link keeps it
+        // counted while the interpreter lives.
+        if (target.v == .elem and (it.frame.ns != null or it.frame == &it.global or std.mem.indexOf(u8, name, "::") != null)) target.v.elem.owner = null;
         if (!it.parentNsExists(name)) return it.fail("can't create \"{s}\": parent namespace doesn't exist", .{name});
         // A `namespace eval` has no variables of its own: its names are
         // the variables of the namespace. So a link that `upvar`,
@@ -5088,11 +5096,18 @@ pub const Interp = struct {
     /// array that has no value yet becomes an empty array, as the array
     /// that a link to an element makes in Tcl.
     fn elemLinksGone(it: *Interp, f: *Frame) void {
-        if (it.elem_list.items.len == 0) return;
         for (f.vars.items) |e| {
             const c = if (e.cell.v == .link) e.cell.v.link else e.cell;
             if (c.v != .elem) continue;
             const link = c.v.elem;
+            // The variable of a deeper frame that linked to the same cell
+            // ends first: the link counts until the frame that made it
+            // ends (ztcl#2459).
+            if (link.owner != f) continue;
+            link.owner = null;
+            it.var_traces -= 1;
+            // The inline forms check the count once for each epoch.
+            it.epoch += 1;
             const at = std.mem.indexOfScalar(*ElemLink, it.elem_list.items, link) orelse continue;
             _ = it.elem_list.swapRemove(at);
             if (link.array.v == .undef) {
@@ -5106,7 +5121,7 @@ pub const Interp = struct {
     pub fn elemCell(it: *Interp, array: *Var, name: []const u8, index: []const u8) Allocator.Error!*Var {
         it.dropElem();
         const e = try it.alloc().create(ElemLink);
-        e.* = .{ .array = array, .name = try it.alloc().dupe(u8, name), .index = try it.alloc().dupe(u8, index) };
+        e.* = .{ .array = array, .name = try it.alloc().dupe(u8, name), .index = try it.alloc().dupe(u8, index), .owner = if (it.frame == &it.global or it.frame.ns != null) null else it.frame };
         const c = try it.newCell();
         c.v = .{ .elem = e };
         try it.elem_list.append(it.alloc(), e);

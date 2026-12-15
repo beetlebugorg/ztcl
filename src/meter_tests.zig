@@ -231,3 +231,20 @@ test "tcl::pkgconfig: list, get, prefixes, counts, and the code of a bad key" {
     try testing.expectEqualStrings("bad subcommand \"x\": must be get or list", try evalStr(&it, "catch {::tcl::pkgconfig x} m; set m"));
     try testing.expectEqualStrings("{key not known} {TCL LOOKUP CONFIG nope}", try evalStr(&it, "catch {::tcl::pkgconfig get nope} m o; list $m [dict get $o -errorcode]"));
 }
+
+test "lset stays in place after the proc of an upvar to an array element returns (#2459)" {
+    if (!tcl.gc.supported) return error.SkipZigTest;
+    var it: tcl.Interp = undefined;
+    try host(&it, false);
+    defer it.deinit();
+    // 2000 lsets of a list of 2000 items after a read of it: a copy of the
+    // list at each lset allocates about 32 MB.
+    _ = try evalStr(&it,
+        \\proc loop {} { set m [lrepeat 2000 0]; for {set k 0} {$k < 2000} {incr k} { lset m $k [expr {1 - [lindex $m $k]}] } }
+        \\proc allocated {} { set a [dict get [ztcl::gc stats] allocated]; loop; expr {[dict get [ztcl::gc stats] allocated] - $a} }
+        \\proc link {} { upvar #0 ::a(x) x }
+        \\set before [allocated]; link; set after [allocated]
+    );
+    try testing.expect(try evalInt(&it, "set before") < 2_000_000);
+    try testing.expect(try evalInt(&it, "set after") < 2_000_000);
+}
