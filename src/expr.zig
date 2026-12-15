@@ -1035,10 +1035,7 @@ pub fn binaryOp(it: *Interp, op: BinOp, x: Value, y: Value) Error!Value {
                 if (nx.? == .str or ny.? == .str) {
                     order = try bigint.compare(it, nx.?, ny.?) orelse return b2v(op == .ne);
                 } else {
-                    const fx = toF(nx.?);
-                    const fy = toF(ny.?);
-                    if (std.math.isNan(fx) or std.math.isNan(fy)) return b2v(op == .ne);
-                    order = std.math.order(fx, fy);
+                    order = floatOrder(nx.?, ny.?) orelse return b2v(op == .ne);
                 }
             } else {
                 order = try textOrder(it, x, y);
@@ -1098,10 +1095,32 @@ fn toEntier(it: *Interp, x: Value) Error!Value {
 fn orderOf(it: *Interp, x: Value, y: Value) Error!?std.math.Order {
     if (x == .int and y == .int) return std.math.order(x.int, y.int);
     if (x == .str or y == .str) return bigint.compare(it, x, y);
+    return floatOrder(x, y);
+}
+
+/// The order of two numbers when one is a double, or null when one is
+/// NaN. An integer and a double compare exactly, as in Tcl: an integer
+/// above 2^53 does not round to the nearest double first (ztcl#2475).
+fn floatOrder(x: Value, y: Value) ?std.math.Order {
+    if (x == .int and y == .double) return intDoubleOrder(x.int, y.double);
+    if (x == .double and y == .int) return if (intDoubleOrder(y.int, x.double)) |o| o.invert() else null;
     const fx = toF(x);
     const fy = toF(y);
     if (std.math.isNan(fx) or std.math.isNan(fy)) return null;
     return std.math.order(fx, fy);
+}
+
+/// The exact order of an integer and a double: the integer part of the
+/// double as an integer first, then its fraction.
+fn intDoubleOrder(i: i64, d: f64) ?std.math.Order {
+    if (std.math.isNan(d)) return null;
+    // Each integer is below 2^63 and at or above -2^63.
+    if (d >= 0x1p63) return .lt;
+    if (d < -0x1p63) return .gt;
+    const t = @trunc(d);
+    const o = std.math.order(i, @as(i64, @intFromFloat(t)));
+    if (o != .eq) return o;
+    return std.math.order(0.0, d - t);
 }
 
 /// One step of the generator of `rand()`: the minimal standard generator
