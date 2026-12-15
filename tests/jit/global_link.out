@@ -1,0 +1,20 @@
+1 two
+6
+6 {0 1 2 3 4} 1
+10
+1
+variable "g1" already exists
+two
+6
+x y
+x y
+w w
+6
+{} 0
+two
+two
+two
+two
+g2 g2 g2
+6 two
+1 {can't set "g1(x)": variable isn't array}

@@ -5316,6 +5316,32 @@ pub const Interp = struct {
         return if (keep) cell.target() else cell.settle();
     }
 
+    /// `global name` for the cell of the slot of `name` in the proc frame
+    /// `f`, the current frame: the cell links to the global variable
+    /// `name`. A plain name of a proc frame needs no qualified name and no
+    /// search of `f`. A cell with a value or a trace goes to `linkVar`,
+    /// which gives the error of the general command.
+    pub fn linkGlobalSlot(it: *Interp, f: *Frame, cell: *Var, name: []const u8, hint: *u32) Error!void {
+        if (f == &it.global or f.ns != null) return;
+        // The entry at the index of the last call, when it still has the
+        // name: no hash of the name. Else the search of the global frame.
+        const g = &it.global;
+        const h = hint.*;
+        const found: ?usize = if (h < g.vars.items.len and sameName(g.vars.items[h].name, name)) h else g.find(it.alloc(), name);
+        const target = if (found) |k| blk: {
+            hint.* = @intCast(k);
+            break :blk g.vars.items[k].cell.target();
+        } else try it.linkTarget(g, name);
+        switch (cell.v) {
+            .undef => {
+                cell.v = .{ .link = target };
+                try it.noteLink(f, target);
+            },
+            .link => |t| if (t != target) try it.relink(f, cell, target),
+            else => try it.linkVar(name, target),
+        }
+    }
+
     /// Makes `name` in the current frame a link to `target`.
     pub fn linkVar(it: *Interp, name: []const u8, target: *Var) Error!void {
         if (splitName(name)[1] != null) return it.failCode("TCL UPVAR LOCAL_ELEMENT", "bad variable name \"{s}\": can't create a scalar variable that looks like an array element", .{name});

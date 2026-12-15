@@ -102,6 +102,7 @@ pub const Helper = enum(u8) {
     /// probes, so no machine code calls it.
     probe,
     var_exists,
+    global_link,
     mathfunc,
     foreach_init_lists,
     foreach_next_lists,
@@ -201,6 +202,7 @@ fn opOf(comptime h: Helper) @TypeOf(vm.opLoad) {
         .lindex_slots => vm.opLindexSlots,
         .lmap_add => vm.opLmapAdd,
         .var_exists => vm.opVarExists,
+        .global_link => vm.opGlobalLink,
         else => unreachable,
     };
 }

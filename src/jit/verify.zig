@@ -174,6 +174,10 @@ fn effect(code: *const Code, pc: u32) ?Effect {
             if (i.a >= slots) return null;
             return .{ .need = 1, .push = 1 };
         },
+        .global_link => {
+            if (i.a >= slots) return null;
+            return .{ .need = 0, .push = 0 };
+        },
         .access => return switch (i.x) {
             0, 2, 6 => .{ .need = 1, .push = 1 },
             1, 3, 4, 5 => .{ .need = 2, .push = 1 },
@@ -474,7 +478,7 @@ pub fn verify(a: Allocator, code: *const Code) Allocator.Error!?Info {
 
 /// The checks of a named `Code`, a script outside a proc. Its slots are
 /// names, and it runs in any frame. `dict_update`, `dict_update_drop`,
-/// `lset`, and `lset_drop` read the cell of a slot in the frame, so a
+/// `lset`, `lset_drop`, and `global_link` read the cell of a slot in the frame, so a
 /// named `Code` must not have them. The bytecode compiler makes them only
 /// for a proc body. Its one `ret` is the last instruction of the main
 /// code: `return` in named code is a general command.
@@ -483,7 +487,7 @@ fn namedOk(code: *const Code, main_end: usize) bool {
     for (code.ins, 0..) |*i, pc| {
         const op = opcode(i) orelse return false;
         switch (op) {
-            .dict_update, .dict_update_drop, .lset, .lset_drop, .lsplice, .lsplice_drop, .list_shimmer => return false,
+            .dict_update, .dict_update_drop, .lset, .lset_drop, .lsplice, .lsplice_drop, .list_shimmer, .global_link => return false,
             .ret => if (pc + 1 != main_end) return false,
             else => {},
         }

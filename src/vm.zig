@@ -148,6 +148,10 @@ pub const Op = enum(u8) {
     /// `info exists name` of slot `a`: pushes 1 when the variable is
     /// there, 0 when it is not. Reads no trace.
     var_exists,
+    /// `global name` in a proc body: makes slot `a` a link to the global
+    /// variable with the name of slot `a` (`Interp.linkGlobalSlot`). No
+    /// stack change.
+    global_link,
     /// The built-in function `x` (`expr.Func`) of `expr` on the `a`
     /// values on the stack: pops them and pushes the result. The parser
     /// made the call a built-in only when no script replaced the
@@ -253,6 +257,7 @@ const inline_names = [_][]const u8{
     "foreach", "return", "break",    "continue", "lappend", "dict",
     "append",  "lindex", "llength",  "string",   "switch",  "lassign",
     "lset",    "lmap",   "lreplace", "linsert",  "info",    "lrange",
+    "global",
 };
 
 /// The read forms of the `access` instruction.
@@ -1125,6 +1130,22 @@ const Compiler = struct {
         return true;
     }
 
+    /// `global a b ...` with literal plain names in a proc: one
+    /// `global_link` for each name, with no text of a qualified name and
+    /// no search of the frame. The guard runs the general command when
+    /// `global` changed.
+    fn compileGlobal(c: *Compiler, cmd: *Cmd, name: []const u8) Error!bool {
+        if (c.named or cmd.words.len < 2 or !std.mem.eql(u8, name, "global")) return false;
+        for (cmd.words[1..]) |w| if (w.kind != .lit or w.kind.lit != .str or !plain(w.kind.lit.str)) return false;
+        const base = c.depth;
+        const g = try c.emit(.{ .op = .guard });
+        const start = c.here();
+        for (cmd.words[1..]) |w| _ = try c.emit(.{ .op = .global_link, .a = try c.slot(w.kind.lit.str) });
+        _ = try c.emit(.{ .op = .push_empty });
+        try c.closeGuard(cmd, base, g, start);
+        return true;
+    }
+
     /// The name of the plain variable of word `at`, or null.
     fn plainVarOf(cmd: *const Cmd, at: usize) ?[]const u8 {
         const w = cmd.words[at];
@@ -1193,6 +1214,7 @@ const Compiler = struct {
         if (try c.compileAccess(cmd, name)) return true;
         if (try c.compileLindexMulti(cmd, name)) return true;
         if (try c.compileInfoExists(cmd, name)) return true;
+        if (try c.compileGlobal(cmd, name)) return true;
         const n = cmd.words.len;
         const eql = std.mem.eql;
         if (eql(u8, name, "set")) {
@@ -2863,6 +2885,13 @@ noinline fn loadElemSlow(it: *Interp, name: []const u8, idx: []const u8) Error!V
     return it.getElem(name, try it.alloc().dupe(u8, idx));
 }
 
+pub inline fn opGlobalLink(comptime named: Named, it: *Interp, f: *Frame, code: *const Code, stack: [*]Value, sp: u32, i: *const Ins) Error!void {
+    _ = .{ named, stack, sp };
+    // `b` keeps the index of the entry in the global frame at the last
+    // call: a guess that `linkGlobalSlot` checks by the name.
+    return it.linkGlobalSlot(f, f.vars.items[i.a].cell, code.names[i.a], &@constCast(i).b);
+}
+
 /// A write to an element of a plain array, or of an unset variable,
 /// needs no full name. Other cells go through `Interp.setVar`.
 pub inline fn opStoreElem(comptime named: Named, it: *Interp, f: *Frame, code: *const Code, stack: [*]Value, sp: u32, i: *const Ins) Error!void {
@@ -3735,6 +3764,12 @@ fn exec(comptime named: Named, it: *Interp, code: *const Code, stack: [*]Value, 
             .var_exists => {
                 try outOfLine(opVarExists, named, it, f, code, stack, sp, i);
                 sp += 1;
+                ip += 1;
+                i = &ip[0];
+                continue :sw i.op;
+            },
+            .global_link => {
+                try outOfLine(opGlobalLink, named, it, f, code, stack, sp, i);
                 ip += 1;
                 i = &ip[0];
                 continue :sw i.op;

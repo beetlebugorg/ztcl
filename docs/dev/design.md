@@ -137,7 +137,7 @@ What compiles:
 
 - A proc body compiles at the first call. Each plain local name has a slot: its index in `Frame.vars`. The parameters come first. The call makes the other cells with no value.
 - A script outside a proc compiles at its second run. Its variables use names, each with a hint, because the frame is not known.
-- Each command with a literal name and a known form runs inline: `set`, `incr`, `append`, `lappend`, `expr`, `if`, `while`, `for`, `foreach` and `lmap` with literal variable lists and a literal body (one list, or up to 64 lists), `return`, `break`, `continue`, `dict incr`, `dict set`, `llength`, `lindex` with up to 16 indexes, `string length`, `string index`, `lassign` with 1 to 8 literal plain names, `lset` with 1 to 8 index words in a proc body, and `switch` with literal patterns and bodies (see below).
+- Each command with a literal name and a known form runs inline: `set`, `incr`, `append`, `lappend`, `expr`, `if`, `while`, `for`, `foreach` and `lmap` with literal variable lists and a literal body (one list, or up to 64 lists), `return`, `break`, `continue`, `dict incr`, `dict set`, `llength`, `lindex` with up to 16 indexes, `string length`, `string index`, `lassign` with 1 to 8 literal plain names, `lset` with 1 to 8 index words in a proc body, `global` with literal plain names in a proc body, and `switch` with literal patterns and bodies (see below).
 - A braced expression becomes stack instructions with an integer fast path. The functions and the array elements use the tree of `expr.zig`.
 - All other commands push their words and use `invoke`. A word with `{*}` uses the general path.
 
@@ -147,7 +147,7 @@ The instructions:
 |---|---|
 | Stack | `push`, `push_empty`, `pop`, `concat` |
 | Reads | `access`, `lindex_multi`, `lindex_slots`, `lassign`, `lassign_drop` |
-| Variables | `load`, `store`, `store_pop`, `incr`, `incr_drop`, `incr_value`, `append`, `lappend`, `dict_update`, `dict_update_drop`, `lset`, `lset_drop`, `lsplice`, `lsplice_drop`, `list_shimmer`, `store_elem`, `var_exists` |
+| Variables | `load`, `store`, `store_pop`, `incr`, `incr_drop`, `incr_value`, `append`, `lappend`, `dict_update`, `dict_update_drop`, `lset`, `lset_drop`, `lsplice`, `lsplice_drop`, `list_shimmer`, `store_elem`, `var_exists`, `global_link` |
 | Operators | `binary`, `unary`, `to_bool`, `number_form`, `bin_vv`, `bin_vi` |
 | Control | `guard`, `step`, `guard_n`, `jump`, `jump_false`, `jump_true`, `jf_vv`, `jf_vi`, `str_eq_jump`, `foreach_init`, `foreach_next`, `foreach_init_lists`, `foreach_next_lists`, `ret` |
 | General path | `invoke`, `eval_cmd`, `word`, `node` |

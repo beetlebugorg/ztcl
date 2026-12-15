@@ -94,7 +94,8 @@ pub fn codeHash(code: *const vm.Code) u64 {
         h.int(@backingInt(i.op));
         h.int(i.x);
         h.int(i.a);
-        h.int(i.b);
+        // The `b` of `global_link` is a guess that changes at run time.
+        h.int(if (i.op == .global_link) 0 else i.b);
         h.int(i.c);
     }
     h.int(code.lits.len);

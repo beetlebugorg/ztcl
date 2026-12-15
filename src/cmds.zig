@@ -96,6 +96,8 @@ pub fn classify(command: *interp.Command, c: *Cmd) interp.Fast {
 
 /// The function of a core command that the bytecode inlines.
 pub fn coreFn(name: []const u8) ?interp.NativeFn {
+    // The inline forms of vm.zig call this at comptime for each name.
+    @setEvalBranchQuota(4000);
     const table = [_]struct { []const u8, interp.NativeFn }{
         .{ "set", cmdSet },                       .{ "incr", cmdIncr },       .{ "expr", cmdExpr },
         .{ "if", cmdIf },                         .{ "while", cmdWhile },     .{ "for", cmdFor },
@@ -105,6 +107,7 @@ pub fn coreFn(name: []const u8) ?interp.NativeFn {
         .{ "string", cmdString },                 .{ "switch", cmdSwitch },   .{ "lassign", cmdLassign },
         .{ "lset", more.cmdLset },                .{ "lmap", cmdForeach },    .{ "lreplace", cmdLreplace },
         .{ "linsert", cmdLinsert },               .{ "info", cmdInfo },       .{ "lrange", cmdLrange },
+        .{ "global", cmdGlobal },
     };
     for (table) |e| if (eql(e[0], name)) return e[1];
     return null;
@@ -258,7 +261,9 @@ fn cmdGlobal(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
         // to the namespace of the proc (Tcl_GlobalObjCmd of tclVar.c).
         // A name with one leading colon is the plain name: "::" + ":v"
         // would read as the global "v".
-        const full = if (std.mem.startsWith(u8, name, "::") or (name.len > 0 and name[0] == ':')) name else try std.fmt.allocPrint(it.alloc(), "::{s}", .{name});
+        // A name with no colon is the same name in the global frame, so
+        // it needs no copy with "::".
+        const full = if (std.mem.indexOfScalar(u8, name, ':') == null or name[0] == ':') name else try std.fmt.allocPrint(it.alloc(), "::{s}", .{name});
         const target = try it.linkTarget(&it.global, full);
         try it.linkVar(ns.tail(name), target);
     }
