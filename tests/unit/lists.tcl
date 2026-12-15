@@ -721,3 +721,10 @@ proc s3 {} { set h {1 2 3}; lset h 0 a; ti h z; lset h 1 b; set r [ti h y]; lset
 proc s4 {} { set h {1 2 3 4}; lset h 0 a; catch {tr h} r; lset h 0 c; list $h $r }
 proc s5 {} { set h {{1 2} 3 4}; lset h 0 0 x; tr h; set in [lindex $h 0]; lset h 0 1 y; list $h $in }
 s5} {{{x y} 3} {x 2}}
+test lists/nocase-unicode {scan [lsort -nocase [list \u101 \u100]] %c%c%c} {257 32 256}
+test lists/nocase-unicode-ascii {scan [lsort -ascii -nocase [list \u101 \u100]] %c%c%c} {257 32 256}
+test lists/lsort-index-end {catch {lsort -index end-4 {{1 . c} {2 . b}}} m; set m} {element end-4 missing from sublist "1 . c"} -tcl 9.1
+test lists/lsearch-index-end {catch {lsearch -index {0 end-4} {{{1 . c}}} x} m; set m} {element end-4 missing from sublist "1 . c"} -tcl 9.1
+test lists/lsort-index-end-86 {catch {lsort -index end-4 {{1 . c} {2 . b}}} m; set m} {element -2 missing from sublist "1 . c"} -tcl 8.6
+test lists/lsort-command-trace {proc cmp {a b} {error boom}
+catch {lsort -command cmp {48 6}} m; string match "*\"cmp 48 6\"\n    (-compare command)\n    invoked from within\n\"lsort*" $::errorInfo} 1

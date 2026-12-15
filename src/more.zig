@@ -7,6 +7,7 @@ const std = @import("std");
 const listsort = @import("listsort.zig");
 const interp = @import("interp.zig");
 const value = @import("value.zig");
+const ucd = @import("ucd.zig");
 const cmds = @import("cmds.zig");
 const listcmd = @import("listcmd.zig");
 const bigint = @import("bigint.zig");
@@ -151,6 +152,35 @@ pub fn cmdLset(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
 
 const Mode = enum { ascii, integer, real, nocase, dictionary, command };
 
+/// The order of two strings with each character in lower case, as
+/// TclUtfCasecmp does (tclUtf.c): a character of Unicode has its own
+/// lower case, not only an ASCII letter.
+fn foldOrder(x: []const u8, y: []const u8) std.math.Order {
+    var i: usize = 0;
+    var j: usize = 0;
+    while (i < x.len and j < y.len) {
+        const a = nextFolded(x, &i);
+        const b = nextFolded(y, &j);
+        if (a != b) return std.math.order(a, b);
+    }
+    return std.math.order(x.len - i, y.len - j);
+}
+
+fn nextFolded(s: []const u8, at: *usize) u21 {
+    const c = s[at.*];
+    if (c < 0x80) {
+        at.* += 1;
+        return ucd.toLower(c);
+    }
+    const n = std.unicode.utf8ByteSequenceLength(c) catch 1;
+    if (n > 1 and at.* + n <= s.len) if (std.unicode.utf8Decode(s[at.*..][0..n])) |cp| {
+        at.* += n;
+        return ucd.toLower(cp);
+    } else |_| {};
+    at.* += 1;
+    return c;
+}
+
 const Key = struct { pos: usize, v: Value, s: []const u8 = "", i: i64 = 0, f: f64 = 0 };
 
 const SortCtx = struct {
@@ -167,7 +197,7 @@ const SortCtx = struct {
     fn order(c: *SortCtx, x: Key, y: Key) std.math.Order {
         const o: std.math.Order = switch (c.mode) {
             .ascii => std.mem.order(u8, x.s, y.s),
-            .nocase => std.ascii.orderIgnoreCase(x.s, y.s),
+            .nocase => foldOrder(x.s, y.s),
             .dictionary => dictOrder(x.s, y.s),
             .integer => std.math.order(x.i, y.i),
             .real => std.math.order(x.f, y.f),
@@ -190,6 +220,12 @@ const SortCtx = struct {
         it.moveKept(c.mark, 3, @intFromPtr(words.ptr));
         const r = (if (c.mark != null) it.callWordsDirect(words) else it.callWords(words)) catch |e| {
             c.err = e;
+            // The trace has the compare command, as in Tcl.
+            if (it.in_error) {
+                const text = it.str(value.wrapList(it.alloc(), words) catch return .eq) catch return .eq;
+                it.addErrorText(text) catch {};
+                it.error_info.appendSlice(it.alloc(), "\n    (-compare command)") catch {};
+            }
             return .eq;
         };
         const n = r.asInt() orelse {
@@ -252,7 +288,7 @@ const StrCtx = struct {
         const xs = x.s[0..x.len];
         const ys = y.s[0..y.len];
         const o: std.math.Order = if (x.pre != y.pre) std.math.order(x.pre, y.pre) else switch (c.mode) {
-            .nocase => std.ascii.orderIgnoreCase(xs, ys),
+            .nocase => foldOrder(xs, ys),
             .dictionary => dictOrder(xs, ys),
             else => std.mem.order(u8, xs, ys),
         };
@@ -321,9 +357,15 @@ fn fastSort(it: *Interp, keys: []const Key, ctx: *const SortCtx) Error!Sorted {
         },
         .ascii, .nocase, .dictionary => {
             const sk = try a.alloc(StrKey, n);
+            // A folded compare of non-ASCII text has no byte prefix.
+            var wide = false;
+            if (ctx.mode == .nocase) for (keys) |k| if (!isAscii(k.s)) {
+                wide = true;
+                break;
+            };
             for (keys, sk, 0..) |k, *d, i| {
                 if (k.s.len > std.math.maxInt(u32)) return .none;
-                d.* = .{ .pre = if (ctx.mode == .dictionary) 0 else prefixOf(k.s, ctx.mode == .nocase), .s = k.s.ptr, .len = @intCast(k.s.len), .pos = @intCast(i) };
+                d.* = .{ .pre = if (ctx.mode == .dictionary or wide) 0 else prefixOf(k.s, ctx.mode == .nocase), .s = k.s.ptr, .len = @intCast(k.s.len), .pos = @intCast(i) };
             }
             const sc: StrCtx = .{ .mode = ctx.mode, .desc = ctx.desc };
             listsort.sort(StrKey, sk, try a.alloc(StrKey, n / 2 + 1), &sc, StrCtx.less);
@@ -450,7 +492,7 @@ pub fn cmdLsort(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
         for (path) |ix| {
             const sub = try it.list(kv);
             const n = try cmds.index(it, ix, sub.len);
-            if (n < 0 or n >= sub.len) return it.failCode("TCL OPERATION LSORT INDEXFAILED", "element {d} missing from sublist \"{s}\"", .{ n, try it.str(kv) });
+            if (n < 0 or n >= sub.len) return it.failCode("TCL OPERATION LSORT INDEXFAILED", "element {s} missing from sublist \"{s}\"", .{ try listcmd.indexLabel(it, ix, n), try it.str(kv) });
             kv = sub[@intCast(n)];
         }
         k.* = .{ .pos = g, .v = kv };

@@ -265,6 +265,17 @@ pub fn cmdLrepeat(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
     return value.wrapList(it.alloc(), out);
 }
 
+/// The index of a missing element as an error message shows it. Tcl 9.1
+/// shows an `end` index as the user wrote it (the message of
+/// SelectObjFromSublist in tclCmdIL.c) and any other as its number.
+pub fn indexLabel(it: *Interp, ix: Value, n: i64) Error![]const u8 {
+    if (it.tcl9()) {
+        const s = try it.str(ix);
+        if (std.mem.startsWith(u8, s, "end")) return s;
+    }
+    return std.fmt.allocPrint(it.alloc(), "{d}", .{n}) catch return error.OutOfMemory;
+}
+
 /// The key of `lsearch` in the item at `at`: the item, or with `-index`
 /// the element of the item at each index of `path`.
 fn searchKey(it: *Interp, items: []const Value, at: usize, path: ?[]const Value) Error!Value {
@@ -272,7 +283,7 @@ fn searchKey(it: *Interp, items: []const Value, at: usize, path: ?[]const Value)
     if (path) |p| for (p) |ix| {
         const sub = try it.list(key);
         const n = try index(it, ix, sub.len);
-        if (n < 0 or n >= sub.len) return it.fail("element {d} missing from sublist \"{s}\"", .{ n, try it.str(key) });
+        if (n < 0 or n >= sub.len) return it.fail("element {s} missing from sublist \"{s}\"", .{ try indexLabel(it, ix, n), try it.str(key) });
         key = sub[@intCast(n)];
     };
     return key;
