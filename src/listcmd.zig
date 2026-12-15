@@ -187,9 +187,13 @@ pub fn cmdLrange(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
 
 pub fn cmdLreverse(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
     if (argv.len != 2) return it.wrongArgs("lreverse list");
-    const out = try it.alloc().dupe(Value, try it.list(argv[1]));
-    std.mem.reverse(Value, out);
-    return value.wrapList(it.alloc(), out);
+    // One block for the list object and the items, written in one pass
+    // from the end: a copy and then a reverse in place read and wrote
+    // each item twice, and the object was a second block (#1654).
+    const items = try it.list(argv[1]);
+    const l = try value.allocList(it.alloc(), items.len);
+    for (items, 0..) |v, k| l.obj.buf[items.len - 1 - k] = v;
+    return .{ .list = l };
 }
 
 /// The part of a list of `len` items that `linsert` or `lreplace`
@@ -213,20 +217,29 @@ pub fn spliceOf(it: *Interp, insert: bool, len: usize, args: []const Value) Erro
     return .{ .first = first, .after = after, .vals = 2 };
 }
 
+/// The list `items` with the splice `s` and the words `vals`, in one
+/// block for the list object and the items (#1654).
+fn splice(it: *Interp, items: []const Value, s: Splice, vals: []const Value) Error!Value {
+    const l = try value.allocList(it.alloc(), items.len - (s.after - s.first) + vals.len);
+    const out = l.obj.buf;
+    @memcpy(out[0..s.first], items[0..s.first]);
+    @memcpy(out[s.first..][0..vals.len], vals);
+    @memcpy(out[s.first + vals.len ..], items[s.after..]);
+    return .{ .list = l };
+}
+
 pub fn cmdLinsert(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
     if (argv.len < 3) return it.wrongArgs("linsert list index ?element ...?");
     const items = try it.list(argv[1]);
     const s = try spliceOf(it, true, items.len, argv[2..]);
-    const out = try std.mem.concat(it.alloc(), Value, &.{ items[0..s.first], argv[2 + s.vals ..], items[s.after..] });
-    return value.wrapList(it.alloc(), out);
+    return splice(it, items, s, argv[2 + s.vals ..]);
 }
 
 pub fn cmdLreplace(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
     if (argv.len < 4) return it.wrongArgs("lreplace list first last ?element ...?");
     const items = try it.list(argv[1]);
     const s = try spliceOf(it, false, items.len, argv[2..]);
-    const out = try std.mem.concat(it.alloc(), Value, &.{ items[0..s.first], argv[2 + s.vals ..], items[s.after..] });
-    return value.wrapList(it.alloc(), out);
+    return splice(it, items, s, argv[2 + s.vals ..]);
 }
 
 pub fn cmdLassign(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
