@@ -196,8 +196,12 @@ it fails, it comments on the issues of the commit.
 ./dev lander once ztcl -dry                    # what a pass would do
 ./dev lander once ztcl                         # one pass
 ./dev lander check ztcl origin/main HEAD       # the basic checks of a range
+./dev lander check ztcl origin/main HEAD -dir .  # the same checks on this worktree
+./dev lander hook                              # run those checks before each push of land/NAME
 ./dev lander watch                             # a pass every 60 s
 ```
+
+`./dev lander hook` writes the hook pre-push of git of the checkout (all its worktrees share it). Before a push of a branch `land/NAME`, the hook runs the basic checks from the merge base with main, in less than a second. A branch that the lander would skip for a missing test, a missing changes entry, or zig fmt then fails at the push. `git push --no-verify` skips the hook.
 
 A pass does these steps:
 

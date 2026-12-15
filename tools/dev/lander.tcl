@@ -44,11 +44,44 @@ dev::sub lander check {
     repo "" "the repository, a name of the settings"
     base "" "the base of the range, such as origin/main"
     tip "" "the tip of the range, such as HEAD"
+    -dir "" "the checkout to check, such as . (default: the checkout of the settings)"
 } {
-    set c [dict create repo $repo dir [dev::lander::checkout $repo] base $base tip $tip]
+    set d [expr {$dir ne "" ? [file normalize $dir] : [dev::lander::checkout $repo]}]
+    set c [dict create repo $repo dir $d base $base tip $tip]
     set why [dev::lander::basic $c]
     if {$why ne ""} { dev::fail "lander check: $why" }
     puts "lander check: ok"
+}
+
+dev::sub lander hook {
+    Writes the hook pre-push of git for this checkout: before a push of
+    a branch land/NAME, it runs `./dev lander check` on the commits of
+    the branch, with no compile. A branch that the lander would skip for
+    a missing test, a missing changes entry, zig fmt, or another basic
+    check then fails at the push, not minutes later in the lander.
+} {
+    repo "ztcl" "the repository, a name of the settings"
+} {
+    set dir [file normalize [exec git rev-parse --git-common-dir]]
+    set path [file join $dir hooks pre-push]
+    file mkdir [file dirname $path]
+    dev::write $path [string map [list @REPO@ $repo] {#!/bin/sh
+# Written by ./dev lander hook: the basic checks of the lander before a
+# git push of land/NAME. Skip them with git push --no-verify.
+[ -x ./dev ] || exit 0
+while read lref lsha rref rsha; do
+    case "$rref" in
+    refs/heads/land/*)
+        [ "$lsha" = 0000000000000000000000000000000000000000 ] && continue
+        git fetch -q origin main 2>/dev/null
+        base=$(git merge-base origin/main "$lsha") || exit 1
+        ./dev lander check @REPO@ "$base" "$lsha" -dir . || exit 1 ;;
+    esac
+done
+exit 0
+}]
+    file attributes $path -permissions 0755
+    puts "lander hook: wrote $path"
 }
 
 dev::sub lander shots {
