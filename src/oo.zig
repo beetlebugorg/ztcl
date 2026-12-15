@@ -254,9 +254,9 @@ fn state(it: *Interp) Error!*State {
     try st.all.append(a, cls);
     for ([_]*Object{ obj, cls }) |o| {
         _ = try it.internNs(o.ns);
-        try command(it, o.name, objCmd, o);
-        try command(it, try std.fmt.allocPrint(a, "{s}::my", .{o.ns}), myCmd, o);
-        if (it.tcl9()) try command(it, try std.fmt.allocPrint(a, "{s}::myclass", .{o.ns}), myClassCmd, o);
+        try command(it, o.name, objCmd, o, false);
+        try command(it, try std.fmt.allocPrint(a, "{s}::my", .{o.ns}), myCmd, o, false);
+        if (it.tcl9()) try command(it, try std.fmt.allocPrint(a, "{s}::myclass", .{o.ns}), myClassCmd, o, false);
     }
     const om = &obj.cls.?.methods;
     try native(it, om, obj, "destroy", mDestroy, true);
@@ -873,11 +873,12 @@ fn infoProps(it: *Interp, o: *Object, on_object: bool, opts: []const Value) Erro
     return strings(it, out.items);
 }
 
-fn command(it: *Interp, key: []const u8, f: interp.NativeFn, o: *Object) Error!void {
+/// Adds a command of the object `o`. `fresh_ns` is true when
+/// `newObject` made the namespace of the object (`Interp.addCommand`).
+fn command(it: *Interp, key: []const u8, f: interp.NativeFn, o: *Object, fresh_ns: bool) Error!void {
     const c = try it.alloc().create(interp.Command);
     c.* = .{ .name = key, .impl = .{ .native = f }, .ctx = o };
-    try it.commands.put(it.alloc(), key, c);
-    it.epoch += 1;
+    try it.addCommand(key, c, fresh_ns);
 }
 
 fn native(it: *Interp, map: *Methods, owner: *Object, name: []const u8, f: Native, exported: bool) Error!void {
@@ -958,6 +959,7 @@ fn newObject(it: *Interp, st: *State, class: *Object, name_in: ?[]const u8, ns_i
     if (ns_in != null and it.namespaces.contains(space)) return it.fail("can't create namespace \"{s}\": already exists", .{ns_in.?});
     const key = if (name_in) |n| try it.qualify(n) else space;
     if (name_in != null and it.commands.contains(key)) return it.failCode("TCL OO OVERWRITE_OBJECT", "can't create object \"{s}\": command already exists with that name", .{name_in.?});
+    const fresh = !it.namespaces.contains(space);
     const o = try a.create(Object);
     o.* = .{ .name = key, .ns = try it.internNs(space), .class = class, .id = id };
     // In Tcl 9.1 the namespace of an object finds the helpers (`callback`,
@@ -976,9 +978,9 @@ fn newObject(it: *Interp, st: *State, class: *Object, name_in: ?[]const u8, ns_i
     }
     try class.cls.?.instances.append(a, o);
     try st.all.append(a, o);
-    try command(it, key, objCmd, o);
-    try command(it, try std.fmt.allocPrint(a, "{s}::my", .{o.ns}), myCmd, o);
-    if (it.tcl9()) try command(it, try std.fmt.allocPrint(a, "{s}::myclass", .{o.ns}), myClassCmd, o);
+    try command(it, key, objCmd, o, fresh);
+    try command(it, try std.fmt.allocPrint(a, "{s}::my", .{o.ns}), myCmd, o, fresh);
+    if (it.tcl9()) try command(it, try std.fmt.allocPrint(a, "{s}::myclass", .{o.ns}), myClassCmd, o, fresh);
     return o;
 }
 

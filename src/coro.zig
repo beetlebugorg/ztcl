@@ -510,9 +510,10 @@ fn cmdCoroutine(it: *Interp, argv: []const Value, cmd: ?*Cmd) Error!Value {
     @constCast(c.words)[0] = try qualified(it, c.words[0]);
     const command = try a.create(interp.Command);
     command.* = .{ .name = name, .impl = .{ .native = resumeCmd }, .ctx = c };
-    try it.commands.put(a, name, command);
+    // A new key changes the epoch only when a cached lookup can change
+    // (`Interp.addCommand`).
+    try it.addCommand(name, command, false);
     c.cmd = command;
-    it.epoch += 1;
     it.coro_count += 1;
     enter(it, c);
     return outcome(it, c);

@@ -1,0 +1,1 @@
+- **A new command keeps the command caches** (#2469): a new object of TclOO, a new global proc, and a new coroutine with a global name no longer change the command epoch. Only a new command that a cached lookup can now find changes it. A loop that makes objects keeps the caches of its command sites and its tier 2 code.

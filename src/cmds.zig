@@ -897,7 +897,9 @@ fn cmdProc(it: *Interp, argv: []const Value, cmd: ?*Cmd) Error!Value {
     }
     const c = try a.create(interp.Command);
     c.* = .{ .name = name, .impl = .{ .proc = p } };
-    try it.commands.put(a, name, c);
+    // A new key changes the epoch only when a cached lookup can change
+    // (`Interp.addCommand`). A replaced proc changes it below.
+    try it.addCommand(name, c, false);
     // The command that the proc replaces is deleted, as in Tcl: its
     // delete proc runs, and the command of a child deletes the child.
     if (prev) |old| if (old.on_delete) |f| f(it, old);
@@ -913,7 +915,7 @@ fn cmdProc(it: *Interp, argv: []const Value, cmd: ?*Cmd) Error!Value {
             e.value_ptr.* = c;
         };
     };
-    it.epoch += 1;
+    if (prev != null) it.epoch += 1;
     if (@import("probe.zig").enabled and it.traces.probes != null) @import("probe.zig").procDefined(it, name, p);
     return Value.empty;
 }

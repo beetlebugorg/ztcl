@@ -7034,3 +7034,44 @@ test "an alias over a command keeps its imports, and a rename to its own name fa
     );
     try std.testing.expectEqualStrings("new 1 {can't rename to \"a::f\": command already exists} 1 {can't rename \"nosuch\": command doesn't exist}", try it.str(got));
 }
+
+test "a new command changes the epoch only when a cached lookup can change (ztcl#2469)" {
+    var it: tcl.Interp = undefined;
+    try it.init(std.testing.allocator);
+    defer it.deinit();
+    _ = try it.eval(
+        \\oo::class create P { method m {} { return [f] } }
+        \\proc f {} { return g }
+        \\namespace eval a {}
+    );
+    // A new object, a new global proc, and a new coroutine of a global
+    // name keep the epoch.
+    var e = it.epoch;
+    _ = try it.eval("set o [P new]");
+    try std.testing.expectEqual(e, it.epoch);
+    _ = try it.eval("proc h {} {}");
+    try std.testing.expectEqual(e, it.epoch);
+    _ = try it.eval("coroutine co apply {{} {yield 1; return 2}}");
+    try std.testing.expectEqual(e, it.epoch);
+    // A proc in a namespace, a replaced proc, and a key with an odd
+    // "Obj" change it.
+    _ = try it.eval("proc a::f {} {}");
+    try std.testing.expect(e != it.epoch);
+    e = it.epoch;
+    _ = try it.eval("proc h {} {return 1}");
+    try std.testing.expect(e != it.epoch);
+    e = it.epoch;
+    _ = try it.eval("proc a::Obj1 {} {}");
+    try std.testing.expect(e != it.epoch);
+    e = it.epoch;
+    _ = try it.eval("set o2 [P new]");
+    try std.testing.expect(e != it.epoch);
+    // A cached site sees each change: `f` of the method gives the proc
+    // of the namespace of the object after it is made.
+    const got = try it.eval(
+        \\set r [$o m]
+        \\proc [info object namespace $o]::f {} { return own }
+        \\lappend r [$o m] [$o2 m]
+    );
+    try std.testing.expectEqualStrings("g own g", try it.str(got));
+}

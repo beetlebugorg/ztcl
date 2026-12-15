@@ -505,6 +505,10 @@ pub const Commands = struct {
     /// valid only when `counted` is true.
     shadows: u32 = 0,
     counted: bool = false,
+    /// A key that is not of the forms of the commands of an object,
+    /// `oo::Obj<digits>` and `oo::Obj<digits>::NAME`, has the text "Obj".
+    /// It never goes back to false. `Interp.addCommand` reads it.
+    obj_text: bool = false,
 
     pub const empty: Commands = .{};
 
@@ -642,6 +646,7 @@ pub const Commands = struct {
                 };
                 n.value_ptr.* = if (n.found_existing) n.value_ptr.* + 1 else 1;
             }
+            if (oddObjText(key)) t.obj_text = true;
         }
         if (t.counted) {
             const was = gop.found_existing and shadowOf(key, gop.value_ptr.*);
@@ -650,6 +655,27 @@ pub const Commands = struct {
             if (was and !now) t.shadows -= 1;
         }
         gop.value_ptr.* = c;
+    }
+
+    /// True when `key` has the text "Obj" outside the forms
+    /// `oo::Obj<digits>` and `oo::Obj<digits>::NAME`, where NAME has no
+    /// "Obj".
+    fn oddObjText(stored: []const u8) bool {
+        const key = bare(stored);
+        const rest = if (std.mem.startsWith(u8, key, "oo::Obj")) key["oo::Obj".len..] else key;
+        return std.mem.indexOf(u8, rest, "Obj") != null;
+    }
+
+    /// The object name `oo::Obj<digits>` of a key of that form, or of
+    /// the form `oo::Obj<digits>::NAME`; else null.
+    pub fn objPart(stored: []const u8) ?[]const u8 {
+        const key = bare(stored);
+        if (!std.mem.startsWith(u8, key, "oo::Obj")) return null;
+        var i: usize = "oo::Obj".len;
+        while (i < key.len and std.ascii.isDigit(key[i])) i += 1;
+        if (i == "oo::Obj".len) return null;
+        if (i == key.len or std.mem.startsWith(u8, key[i..], "::")) return key[0..i];
+        return null;
     }
 
     fn withColons(a: Allocator, key: []const u8) Allocator.Error![]const u8 {
@@ -691,6 +717,7 @@ pub const Commands = struct {
         const gop = t.map.getOrPutAssumeCapacity(key);
         if (t.counted and !gop.found_existing and shadow(key)) t.shadows += 1;
         t.per_ns_valid = false;
+        if (!gop.found_existing and oddObjText(key)) t.obj_text = true;
         return gop;
     }
 };
@@ -2708,6 +2735,54 @@ pub const Interp = struct {
         c.* = .{ .name = name, .impl = .{ .native = f } };
         if (builtinens.baseIndex(name)) |i| it.ens_cmd[i] = c;
         try it.commands.put(it.alloc(), name, c);
+        it.epoch += 1;
+    }
+
+    /// Puts the command `c` at `key`, and changes the epoch only when a
+    /// cached lookup can give another command now (ztcl#2469). A `new`
+    /// in a loop then keeps the caches of each site and of tier 2.
+    /// `fresh_ns` is true when the caller made the namespace of `key`
+    /// and no script ran since.
+    ///
+    /// The proof. A lookup of a name N in the current namespace S tries
+    /// S::N, then P::N for each namespace P of the path of S, then the
+    /// global N (`commandKey`). A site caches only a found command,
+    /// never a miss, and each removal of a key changes the epoch. So a
+    /// new key K changes a cached result only when K comes before the
+    /// found key in the order of some lookup:
+    /// - A key that exists is a replacement: the epoch changes.
+    /// - A key with an inlined name changes the result of the guard of
+    ///   the inline forms (`vm.recheck`): the epoch changes.
+    /// - A global K is the last place of each lookup. It comes before no
+    ///   found key.
+    /// - K = `oo::ObjD` (D digits): K is S::N or P::N only for S or P
+    ///   `oo` and N = `ObjD`. Each later place of that lookup is a key
+    ///   Y::ObjD or ObjD, with the text "Obj" outside the forms of
+    ///   `Commands.oddObjText`, and `obj_text` is false.
+    /// - K = `oo::ObjD::NAME` in a fresh namespace Q = `oo::ObjD`, NAME
+    ///   with no "Obj": S = Q is not possible, because no script ran in
+    ///   Q, and a site of a namespace that was deleted saw the change of
+    ///   the epoch of the delete. P = Q is not possible, because a path
+    ///   names only namespaces that exist (`namespace delete` drops a
+    ///   deleted namespace from each path). For S or P = `oo`, N =
+    ///   `ObjD::NAME`, and each later place is a key Y::ObjD::NAME or
+    ///   ObjD::NAME, again with the odd text "Obj". The global namespace
+    ///   as S skips S::N, and as P it gives K as the last place.
+    /// The command values of `cmd_values` come before each key, so a new
+    /// key does not change them.
+    pub fn addCommand(it: *Interp, key: []const u8, c: *Command, fresh_ns: bool) Allocator.Error!void {
+        const existed = it.commands.contains(key);
+        try it.commands.put(it.alloc(), key, c);
+        if (existed or Commands.shadowOf(key, c) or it.commands.obj_text) {
+            it.epoch += 1;
+            return;
+        }
+        const name = Commands.bare(key);
+        if (std.mem.indexOf(u8, name, "::") == null) return;
+        if (Commands.objPart(name)) |obj| {
+            if (obj.len == name.len) return;
+            if (fresh_ns) return;
+        }
         it.epoch += 1;
     }
 
