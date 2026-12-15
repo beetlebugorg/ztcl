@@ -19,7 +19,7 @@ command platform::generic {
     returns {The identifier OS-CPU.}
     see {package}
     names {platform::identify platform::patterns}
-    difference {`platform::identify` gives the same identifier as `platform::generic`, with no version of the C library or of macOS in it.}
+    difference {`platform::identify` has no version of the C library in it on Linux.}
     example {platform::generic} ztcl-generic
     example {
         set tcl_platform(os) Linux
@@ -40,12 +40,20 @@ command platform::generic {
 
     subcommand identify {
         synopsis platform::identify
-        summary {Gives the identifier of the host, the same as platform::generic.}
-        description {Gives the identifier OS-CPU of the host. In ztcl it is the identifier of `platform::generic`, since ztcl has no more details of the system.}
+        summary {Gives the identifier of the host, with the version of macOS on a Mac.}
+        description {
+            Gives the identifier OS-CPU of the host. On macOS the OS part names the version of the system from the major version of Darwin in `tcl_platform(osVersion)`, as in Tcl 9.1: Darwin 13 to 19 give `macosx10.9` to `macosx10.15`, Darwin 20 to 24 give `macos11` to `macos15`, and Darwin 25 and later give `macos26` and later. On the other systems it is the identifier of `platform::generic`.
+        }
         returns {The identifier OS-CPU.}
         see {{platform::generic patterns}}
         example {platform::identify} ztcl-generic
         example {expr {[platform::identify] eq [platform::generic]}} 1
+        example {
+            set tcl_platform(os) Darwin
+            set tcl_platform(machine) arm64
+            set tcl_platform(osVersion) 25.0.0
+            platform::identify
+        } macos26-arm
         error {platform::identify x} {wrong # args: should be "platform::identify"} {TCL WRONGARGS}
     }
 
@@ -54,6 +62,8 @@ command platform::generic {
         summary {Gives the identifiers that a package built for an identifier can run on.}
         description {
             Gives a list that starts with ID. When the generic identifier of the host is not ID and ID starts with its OS part, the generic identifier comes next. The list ends with `tcl`, the identifier of a package of pure Tcl.
+
+            An ID of a version of macOS, such as `macos26-arm`, gives each version down to `macos11` (macOS 26 comes after macOS 15), with the `x86_64` identifier after each `arm` one for Rosetta, then `macosx10.15-x86_64` to `macosx10.9-x86_64`. An ID such as `macosx10.12-x86_64` gives each version down to 10.9.
 
             ID can be any text: the command does not check its form.
         }
@@ -65,6 +75,7 @@ command platform::generic {
         }
         example {platform::patterns [platform::identify]} {ztcl-generic tcl}
         example {platform::patterns macosx-arm} {macosx-arm tcl}
+        example {platform::patterns macos12-arm} {macos12-arm macos12-x86_64 macos11-arm macos11-x86_64 macosx10.15-x86_64 macosx10.14-x86_64 macosx10.13-x86_64 macosx10.12-x86_64 macosx10.11-x86_64 macosx10.10-x86_64 macosx10.9-x86_64 tcl}
         example {
             set tcl_platform(os) Linux
             set tcl_platform(machine) x86_64
