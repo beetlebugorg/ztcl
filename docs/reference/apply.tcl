@@ -45,5 +45,5 @@ command apply {
     error {apply {{x {y 2}} {list $x $y}}} {wrong # args: should be "apply lambdaExpr x ?y?"} {TCL WRONGARGS}
     error {apply {a b c d}} {can't interpret "a b c d" as a lambda expression} NONE
     error {apply {{x} {set x} nope::ns} 1} {namespace "::nope::ns" not found} {TCL LOOKUP NAMESPACE ::nope::ns}
-    error {apply {{{}} {}} 1} {argument with no name} NONE
+    error {apply {{{}} {}} 1} {argument with no name} {TCL OPERATION PROC FORMALARGUMENTFORMAT}
 }

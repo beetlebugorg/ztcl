@@ -61,6 +61,6 @@ command proc {
     error {sum2} {invalid command name "sum2"} {TCL LOOKUP COMMAND sum2}
     error {proc s {a args} {}; s} {wrong # args: should be "s a ?arg ...?"} {TCL WRONGARGS}
     error {proc a b} {wrong # args: should be "proc name args body"} {TCL WRONGARGS}
-    error {proc a {{}} {}} {argument with no name} NONE
-    error {proc a {{x 1 2}} {}} {too many fields in argument specifier "x 1 2"} NONE
+    error {proc a {{}} {}} {argument with no name} {TCL OPERATION PROC FORMALARGUMENTFORMAT}
+    error {proc a {{x 1 2}} {}} {too many fields in argument specifier "x 1 2"} {TCL OPERATION PROC FORMALARGUMENTFORMAT}
 }
