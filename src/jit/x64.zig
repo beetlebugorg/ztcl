@@ -396,6 +396,18 @@ pub const Asm = struct {
         try s.reserve();
         try s.op(null, true, &.{ 0x0F, 0xAF }, num(dst), rmR(src), .none);
     }
+    /// `imul dst, src, v`: the low 64 bits of `src * v`. CF and OF are
+    /// set on a signed overflow; SF, ZF, and PF have no defined value.
+    pub fn imulRRI(s: *Asm, dst: Reg, src: Reg, v: i32) Allocator.Error!void {
+        try s.reserve();
+        if (fits8(v)) {
+            try s.op(null, true, &.{0x6B}, num(dst), rmR(src), .none);
+            try s.byte(@bitCast(@as(i8, @intCast(v))));
+        } else {
+            try s.op(null, true, &.{0x69}, num(dst), rmR(src), .none);
+            try s.i32le(v);
+        }
+    }
     pub fn imulRM(s: *Asm, dst: Reg, src: Mem) Allocator.Error!void {
         try s.reserve();
         try s.op(null, true, &.{ 0x0F, 0xAF }, num(dst), rmM(src), .none);
@@ -601,6 +613,7 @@ pub const Form = enum {
     and_ri32,
     imul_rr64,
     imul_rm64,
+    imul_rri64,
     inc_m64,
     dec_m64,
     neg_r64,
@@ -678,6 +691,7 @@ pub fn encodeRow(s: *Asm, row: Row) Allocator.Error!void {
         .and_ri32 => try s.andRI32(ra, row.i),
         .imul_rr64 => try s.imulRR(ra, rb),
         .imul_rm64 => try s.imulRM(ra, mb),
+        .imul_rri64 => try s.imulRRI(ra, rb, row.i),
         .inc_m64 => try s.incM(ma),
         .dec_m64 => try s.decM(ma),
         .neg_r64 => try s.neg(ra),

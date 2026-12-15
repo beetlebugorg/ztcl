@@ -242,6 +242,7 @@ pub const parts = struct {
     pub const aot = @import("jit/aot.zig");
     pub const aotregion = @import("jit/aotregion.zig");
     pub const layout = @import("jit/layout.zig");
+    pub const x64_dis = @import("jit/x64_dis.zig");
 };
 
 /// The result of the checks of `usable`, for the whole process.

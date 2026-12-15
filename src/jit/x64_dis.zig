@@ -177,6 +177,7 @@ fn guess(code: []const u8, p: *Parts) ?Row {
             if (m) break :blk .{ .f = if (p.w) .alu_mi64 else .alu_mi32, .a = p.rm, .d = p.disp, .k = ext, .i = v, .bytes = "" };
             break :blk .{ .f = if (p.w) .alu_ri64 else .alu_ri32, .a = p.rm, .k = ext, .i = v, .bytes = "" };
         },
+        0x6B, 0x69 => if (!m and p.w) .{ .f = .imul_rri64, .a = p.reg, .b = p.rm, .i = (if (o == 0x6B) imm8(code, p) else imm32(code, p)) orelse return null, .bytes = "" } else null,
         0x80 => if (m and ext == 7) .{ .f = .cmp_mi8, .a = p.rm, .d = p.disp, .i = imm8(code, p) orelse return null, .bytes = "" } else null,
         0x85 => if (!m) .{ .f = .test_rr32, .a = p.rm, .b = p.reg, .bytes = "" } else null,
         0xF6 => if (m and ext == 0) .{ .f = .test_mi8, .a = p.rm, .d = p.disp, .i = imm8(code, p) orelse return null, .bytes = "" } else null,
@@ -271,6 +272,7 @@ pub fn text(a: Allocator, ins: Ins, code: []const u8, at: usize) ![]const u8 {
         .test_mi8 => std.fmt.allocPrint(a, "test {s}, {d}", .{ try memText(a, "byte ", ra, row.d), row.i }),
         .imul_rr64 => std.fmt.allocPrint(a, "imul {s}, {s}", .{ r64(ra), r64(rb) }),
         .imul_rm64 => std.fmt.allocPrint(a, "imul {s}, {s}", .{ r64(ra), try memText(a, "", rb, row.d) }),
+        .imul_rri64 => std.fmt.allocPrint(a, "imul {s}, {s}, {d}", .{ r64(ra), r64(rb), row.i }),
         .inc_m64 => std.fmt.allocPrint(a, "inc {s}", .{try memText(a, "qword ", ra, row.d)}),
         .dec_m64 => std.fmt.allocPrint(a, "dec {s}", .{try memText(a, "qword ", ra, row.d)}),
         .neg_r64 => std.fmt.allocPrint(a, "neg {s}", .{r64(ra)}),

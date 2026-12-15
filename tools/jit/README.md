@@ -38,7 +38,7 @@ zig-out/bin/ztcl --allow file,channels,exec,env --tclsh tools/jit/jit-asm-golden
 The end of `--check`:
 
 ```text
-rows: 8933
+rows: 9189
 golden table: same
 ```
 
@@ -80,6 +80,37 @@ It prints a line for each script and the totals. The end of a run on `bench/*.tc
 bench/thread_tsv.tcl: int 0 calls 0 no 0
 total: int 0 calls 11 no 2
 first instruction outside the integer set: guard_n=10 foreach_next=2 jf_vv=1
+```
+
+## jit-hot.zig
+
+Prints the hot machine code of the JIT from samples of `perf`. `ztcl --jit-dump DIR` writes the bytes of each compiled function, and its address, its length, and its tier in `fn-N.at`. `perf script -F ip` gives the sampled addresses. The tool gives the shapes of the blocks with the most samples over all pairs, then the code of the hot functions with the samples of each instruction.
+
+```sh
+perf record -e cycles:u -c 5003 -o perf.data -- zig-out/bin/ztcl --jit-dump DIR script.tcl
+perf script -i perf.data -F ip > ips
+zig build jit-hot -- DIR ips [DIR ips ...] [--top N] [--code N]
+```
+
+The first lines of a run on `bench/sum.tcl`:
+
+```text
+samples: 75, in JIT code: 50 (tier 1 0, tier 2 50), functions: 2
+
+block shapes by samples (samples, % of JIT, static count, instructions):
+      13  26.0% x1      5: mov r10, rax ; mov rax, r8 ; add rax, rdx ; mov r8, rax ; jmp ;
+```
+
+## jit-prove.zig and rules/x64.rules
+
+Proves each rule of `rules/x64.rules`: the code of a rule in the back end of x86-64 and the code that it replaces give the same exit, registers, flags, and memory for each input. The tool runs both sequences on symbolic inputs of 64 bits, builds an and-inverter graph, and runs its own SAT solver (`sat.zig`) on the difference. It then runs both sequences on the CPU on random inputs. A rule with `expect fail` is a wrong rule that must not prove. The top of `jit-prove.zig` gives the model and the format of the rules. `rules/x64.proof` is the log of the last run.
+
+```sh
+zig build jit-prove -- tools/jit/rules/x64.rules [--rule NAME] [--hw N] [--log FILE]
+```
+
+```text
+tier1-step: PROVED: UNSAT; 3996 nodes, paths 3 and 3; CPU: 20000 runs equal
 ```
 
 ## jit-probe.zig

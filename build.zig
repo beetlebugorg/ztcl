@@ -996,6 +996,30 @@ pub fn build(b: *std.Build) void {
     census_run.addPassthruArgs();
     b.step("jit-census", "Count the loops that tier 2 can compile").dependOn(&census_run.step);
 
+    // The hot machine code of the JIT from samples of perf.
+    const hot_exe = b.addExecutable(.{ .name = "jit-hot", .root_module = b.createModule(.{
+        .root_source_file = b.path("tools/jit/jit-hot.zig"),
+        .target = target,
+        .optimize = optimize,
+        .imports = &.{.{ .name = "ztcl", .module = ztcl }},
+    }) });
+    const hot_run = b.addRunArtifact(hot_exe);
+    hot_run.setCwd(b.path("."));
+    hot_run.addPassthruArgs();
+    b.step("jit-hot", "Print the hot machine code of the JIT from samples of perf").dependOn(&hot_run.step);
+
+    // The proofs of the rules of the JIT for x86-64.
+    const prove_exe = b.addExecutable(.{ .name = "jit-prove", .root_module = b.createModule(.{
+        .root_source_file = b.path("tools/jit/jit-prove.zig"),
+        .target = target,
+        .optimize = optimize,
+        .imports = &.{.{ .name = "ztcl", .module = ztcl }},
+    }) });
+    const prove_run = b.addRunArtifact(prove_exe);
+    prove_run.setCwd(b.path("."));
+    prove_run.addPassthruArgs();
+    b.step("jit-prove", "Prove the rules of the JIT for x86-64").dependOn(&prove_run.step);
+
     // A sample disk of the writers of boot images, for the checks of the
     // tools of the system (the check image-writers of ./dev check).
     const image_exe = b.addExecutable(.{ .name = "image-sample", .root_module = b.createModule(.{

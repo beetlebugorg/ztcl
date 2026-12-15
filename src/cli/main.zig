@@ -65,7 +65,8 @@
 //! `--jit-stress-alloc K` is the allocation that the first compile
 //! fails in stress mode 1.
 //! `--jit-dump DIR` writes the bytes of each compiled function to a file
-//! of DIR, for `tools/jit/jit-scan.tcl`. `--jit-aot-check` makes the code of
+//! of DIR, for `tools/jit/jit-scan.tcl`, and its address, its length, and
+//! its tier to the file `fn-N.at`, for `tools/jit/jit-hot.zig`. `--jit-aot-check` makes the code of
 //! each function of tier 1 again with the AOT target
 //! (`src/jit/aot.zig`), and writes a line `aot-check: ...` to stderr for
 //! each function with other bytes and one with the counts at the end,
@@ -536,11 +537,15 @@ fn benchEnd(h: *const Host, out: *Io.Writer, a: std.mem.Allocator, b: *Bench) !v
 var dump_dir: []const u8 = "";
 var dump_count: usize = 0;
 
-fn dumpCode(_: ?*anyopaque, _: ?*const tcl.jit.parts.vm.Code, bytes: []const u8) void {
+fn dumpCode(_: ?*anyopaque, code: ?*const tcl.jit.parts.vm.Code, bytes: []const u8) void {
     var buf: [4096]u8 = undefined;
     const path = std.fmt.bufPrint(&buf, "{s}/fn-{d}.bin", .{ dump_dir, dump_count }) catch return;
     dump_count += 1;
     Io.Dir.cwd().writeFile(host_io, .{ .sub_path = path, .data = bytes }) catch {};
+    var line: [64]u8 = undefined;
+    const at = std.fmt.bufPrint(&line, "{x} {d} {d}\n", .{ @intFromPtr(bytes.ptr), bytes.len, @as(u8, if (code == null) 2 else 1) }) catch return;
+    const at_path = std.fmt.bufPrint(&buf, "{s}/fn-{d}.at", .{ dump_dir, dump_count - 1 }) catch return;
+    Io.Dir.cwd().writeFile(host_io, .{ .sub_path = at_path, .data = at }) catch {};
 }
 
 /// The count of the functions of `--jit-aot-check`, and of the ones

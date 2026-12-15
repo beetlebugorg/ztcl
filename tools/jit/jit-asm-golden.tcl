@@ -105,7 +105,7 @@ set kindsOf {
     mov_mr64 rrd mov_mr32 rrd mov_mr8 rrd movsd_mx rrd
     mov_mi64 rdi mov_mi32 rdi alu_mi64 rdia alu_mi32 rdia mov_mi8 rdj cmp_mi8 rdj test_mi8 rdj
     inc_m64 rd dec_m64 rd jmp_m rd call_m rd
-    mov_ri32 ri and_ri32 ri alu_ri64 ria alu_ri32 ria
+    mov_ri32 ri and_ri32 ri alu_ri64 ria alu_ri32 ria imul_rri64 rri
     neg_r64 r idiv_r64 r jmp_r64 r call_r64 r push r pop r setcc rc jcc c
     jmp_rel32 {} cqo {} ret {} int3 {} ud2 {} nop {}
 }
@@ -122,6 +122,7 @@ proc text {f a b d i k} {
         movzx_rr8 {return "movzx $A32, $B8"}
         test_rr32 {return "test $A32, $B32"}
         imul_rr64 {return "imul $A64, $B64"}
+        imul_rri64 {return "imul $A64, $B64, $i"}
         movapd {return "movapd $AX, $BX"}
         ucomisd {return "ucomisd $AX, $BX"}
         cvtsi2sd {return "cvtsi2sd $AX, $B64"}
@@ -339,6 +340,11 @@ for {set a 0} {$a < 16} {incr a} {
             addForm alu_ri32 $a 0 0 $i $k
         }
     }
+}
+for {set a 0} {$a < 32} {incr a} {
+    # Each register in each place, with each immediate.
+    if {$a < 16} {set a_ $a; set b_ 1} else {set a_ 2; set b_ [expr {$a - 16}]}
+    foreach i $imms {addForm imul_rri64 $a_ $b_ 0 $i 0}
 }
 for {set a 0} {$a < 16} {incr a} {
     foreach f {neg_r64 idiv_r64 jmp_r64 call_r64 push pop} {addForm $f $a 0 0 0 0}
