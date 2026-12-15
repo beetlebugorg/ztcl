@@ -56,6 +56,8 @@ pub const ContWord = scan.ContWord;
 pub const Cache = struct {
     script: ?*Script = null,
     expr: ?*expr.Node = null,
+    /// The items of a literal word with `{*}` (ztcl#2222).
+    items: ?[]const Value = null,
 };
 
 pub const Cmd = struct {

@@ -6645,3 +6645,17 @@ test "an expr excerpt counts a NUL as two bytes, and proc arguments fail with th
         \\in expression "1.5 _@_9 3 9 a0b0c0d0e0f..."|TCL OPERATION PROC FORMALARGUMENTFORMAT|TCL OPERATION PROC FORMALARGUMENTFORMAT|TCL OPERATION PROC FORMALARGUMENTFORMAT|TCL OPERATION PROC FORMALARGUMENTFORMAT
     , try it.str(try it.eval(script)));
 }
+
+test "a literal word with {*} keeps its items for the next run of its command (ztcl#2222)" {
+    const script =
+        \\proc p {x} {list {*}{a {b c} d} $x {*}{}}
+        \\set r {}
+        \\foreach x {1 2 3} {lappend r [p $x]}
+        \\lappend r [llength [p 4]]
+        \\join $r |
+    ;
+    var it: tcl.Interp = undefined;
+    try it.init(std.testing.allocator);
+    defer it.deinit();
+    try std.testing.expectEqualStrings("a {b c} d 1|a {b c} d 2|a {b c} d 3|4", try it.str(try it.eval(script)));
+}

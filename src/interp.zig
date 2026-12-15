@@ -3409,12 +3409,14 @@ pub const Interp = struct {
             }
         } else {
             var tmp: std.ArrayList(Value) = .empty;
-            for (c.words) |*w| {
+            for (c.words, 0..) |*w, k| {
                 const v = it.evalWord(w) catch |e| return it.noteLine(c, e);
                 if (w.expand) {
                     // The items of a literal word keep their place in its text
-                    // (`inBracedExpand`), so no parse cache copies them.
-                    try tmp.appendSlice(it.alloc(), try it.expandItems(w, v));
+                    // (`inBracedExpand`), so no parse cache copies them. The
+                    // command keeps them for its next run.
+                    const slot: ?*Cache = if (k < c.cache.len) &c.cache[k] else null;
+                    try tmp.appendSlice(it.alloc(), try it.expandItems(w, v, slot));
                 } else try tmp.append(it.alloc(), v);
             }
             if (tmp.items.len == 0) return Value.empty;
@@ -3426,7 +3428,7 @@ pub const Interp = struct {
         return it.call(command, argv, c) catch |e| it.noteLine(c, e);
     }
 
-    noinline fn expandItems(it: *Interp, w: *const Word, v: Value) Error![]const Value {
+    noinline fn expandItems(it: *Interp, w: *const Word, v: Value, slot: ?*Cache) Error![]const Value {
         // A command value is one word: its text is no list of words
         // (ztcl#2398).
         if (v == .str and it.commandOfValue(v) != null) {
@@ -3434,7 +3436,13 @@ pub const Interp = struct {
             one[0] = v;
             return one;
         }
-        return if (w.kind == .lit and v == .str) it.parseList(v) else it.list(v);
+        if (w.kind == .lit and v == .str) {
+            if (slot) |sl| if (sl.items) |items| return items;
+            const items = try it.parseList(v);
+            if (slot) |sl| sl.items = items;
+            return items;
+        }
+        return it.list(v);
     }
 
     /// The command of a site. A literal name stays in the site for the
