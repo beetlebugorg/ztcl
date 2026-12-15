@@ -2,6 +2,86 @@
 
 ## Unreleased
 
+## v1.0.0-beta.21 (2026-12-14)
+
+Tcl 9.1 compatibility of zipfs, the Safe Base, `info frame`, `subst`, and the errors of many commands, found by a fuzz test against tclsh; the channel types of C packages as drivers of the channel layer; grapheme clusters and right-to-left text in the line editor of the shell and in `ztcl::tui`; `append` of long strings with no copy; and a tensor kernel split over the CPUs by default.
+
+### Added
+
+- **`ztcl::avr` and `ztcl avr`, native code for AVR boards:** a script in a subset of Tcl compiles to AVR machine code for the ATmega2560, the ATmega328P, the ATmega1284P, and the board of the Creality CR-10 V3, with no interpreter on the chip. `ztcl avr build` writes an Intel HEX file for avrdude, and `ztcl avr run` runs the code in a simulator of the chip. A command outside the subset is an error at compile time, with its line and a hint. The board `cr10v3` holds its heaters low and its stepper drivers off, and a script that uses one of those pins does not compile; `ztcl::board::claim stepper` frees the stepper pins for a script that drives a motor (#9). The subset has lists: `lappend`, `lindex`, `llength`, `lset`, and `foreach`, with a size that the compiler computes from the loops, and an error at the line of a `lappend` with no bound. The stock display of the CR-10 V3 takes text: `ztcl::board::lcd clear`, `ztcl::board::lcd goto ROW COL`, and `puts lcd TEXT`, and the simulator shows the display with `ztcl avr run -lcd`. It has `switch`, and `scan C %c` gives the code of a character. A project of kind `firmware` names its board, and `ztcl build` writes its HEX file. `ztcl firmware` uploads a HEX file through the STK500v2 bootloader of the board, with no avrdude, and checks it; `ztcl firmware -read FILE` saves the flash. The display draws graphics: `lcd pixel`, `lcd line`, and `lcd fill` change a frame in the SRAM, and `lcd show` sends its changed rows. `ztcl::board::stepper NAME -axis y` makes a command for a motor that runs in the background from a timer interrupt, with a speed-up and a slow-down and a new target at any time (`moveto`, `move`, `position`, `busy`, `stop`, `zero`), and `ztcl::board::encoder NAME -a PIN -b PIN` reads a knob in the background, so no click is lost.
+
+  The display has shapes: `lcd rect` and `lcd circle`, each with `-fill`, `lcd arc` with the angles of Tk, and `lcd invert`. The shapes are procs of the subset in `src/avr/lcd.tcl`, which the compiler links only when a script uses them, and they clip at the edge of the display.
+
+  `lcd text X Y STRING ?-font small|big?` draws text in the graphics, with a 5x7 proportional font in flash and tabular digits. The font goes into a program only when the program draws text.
+
+  `ztcl::board::pwm PIN DUTY` sets the PWM of a timer pin, 0 to 255 at 976 Hz, on timers 2 to 5. On `cr10v3`, `ztcl::board::claim fan` frees the two fan pins.
+
+  `examples/avr/` has five small projects, each with a README and its wiring: a stepper, an endstop that homes an axis, a knob that drives a stepper, the display, and a fan. The page of `ztcl::avr` has a path from a new board to a turning motor, and the boards with their pins.
+- **The line editor of the shell moves by grapheme clusters:** a flag, an emoji with VS16, and a conjunct of an Indic script move and delete as one character, and their widths follow the terminal (#2423).
+- **`ztcl::tui` with Hebrew and Arabic:** the text of a label or a button goes into the cells in visual order, from the bidirectional algorithm of UAX #9, so a terminal with no bidi of its own shows the words as a reader reads them (#2423).
+- **`ztcl::tui` with wide and combined characters:** a cell holds a grapheme cluster, and a wide cluster, such as a Han character or an emoji, fills two columns, so a frame keeps its border in place. A combining mark goes into the cell of its letter. `tui::snapshot` and its picture give each cluster once (#2423).
+- **The line editor of the shell writes right-to-left text in visual order:** a Hebrew or Arabic word shows the right way round in a terminal with no bidi of its own, such as the Terminal of macOS, with mirrored brackets, and the cursor stays on its letter. The editor sets the explicit mode of bidi (CSI 8 l) while it runs, so a terminal that reorders text itself does not reverse it a second time (#2426).
+- **`tcl::unsupported::representation`** (#2437): gives the kind of a value in the form of Tcl, with a refcount of 1 and pointers of 0x0, so the output is the same on each run. The tests of Tcl 9.1 and Tk 9.1 that check the kind of a value can run.
+- **Command reference:** each option that the synopsis of a subcommand names has an `option` entry with a type and a summary. `./dev check` and `tools/refdoc.tcl lint` fail for a synopsis option with no entry (#2441).
+- **ztcl::typeset:** A link to a heading by the anchor of the HTML of ztcl::markdown, such as `#one-two` for "One & Two", goes to the heading, as the anchor of GitHub (`#one--two`) does. A site and its PDF from the same files have the same links (#2444).
+
+### Changed
+
+- **`cd` in libztcl moves the folder of the process, as in Tcl** (#1635): `Tcl_FSGetCwd` and the path slots of C with a relative path see the folder of the last `cd`, and `pwd` sees a `Tcl_FSChdir` of C. The `ztcl` program and the default interpreter keep a folder for each interpreter, as before.
+- **`append` grows a long string at its address** (#1641): a string of more than 1 MiB that outgrows its block gets more pages after it, with no copy, on a 64-bit host. Five appends of 1 MB to a string of 1 MB take 1.7 ms in place of 4.5 ms on a Raspberry Pi 5.
+- **The `ztcl` program and ztk split a `ztcl::tensor` kernel over the CPUs by default** (#2101): `--tensor-threads` is the count of CPUs, at most 8, in place of 1, so `ztcl::speech` gives live text about 2.6 to 3.2 times faster on a Raspberry Pi 5. An embedder keeps 1 thread by default.
+- **The channel types of C packages are drivers of the channel layer** (#2307): in the native path, each layer of a channel of a C package has a channel of ztcl whose driver calls its procs, so scripts and C code share one set of buffers. `Tcl_WriteChars` gives the count of bytes after the encoding, `Tcl_Read` gives the bytes with no encoding, and `Tcl_NotifyChannel` runs the handlers of the scripts at once, as in Tcl.
+- **Reflected channels use a driver interface of the channel layer** (#2307): `chan create` channels reach the channel commands through one table of methods, which the channel types of C packages will use next. No change of behavior.
+- **The docs site builds with Flight Manual 5aad454** (#2410): a training of the model of meaning that ends at its time limit keeps the last model, and the build goes on.
+- **A safe interp of the Tcl 9.1 mode hides the commands that tclsh 9.1 hides** (#2427): its own `clock` with `tcl:clock:add`, `tcl:clock:format`, and `tcl:clock:scan`, `tcl:encoding:system`, `tcl:file:home`, `tcl:file:tempdir`, `tcl:file:tildeexpand`, `tcl:info:cmdtype`, `tcl:info:nameofexecutable`, and `tcl:unsupported:corotype`. It has only the alias `clock`, and `info nameofexecutable` is refused, as in tclsh 9.1. The 8.6 mode is as before.
+- **`dict` is as fast as before the prefixes of its subcommands** (#2428): an exact subcommand such as `dict set` skips the search of the prefixes.
+- **Safe interpreters:** at API 9.1, `safe::interpCreate` keeps `file` hidden and gives the child an alias to it, as Tcl 9 does; at API 8.6 the child still has `file` as a visible command (#2451).
+
+### Fixed
+
+- **WebAssembly builds** (#1635): the wasm library and the WASI program build again. The current folder of the process does not exist on these targets, so `cd` there no longer asks the host for it.
+- **A write after a read on a file of `r+` goes to the place of the read:** after `gets`, `puts` wrote at the end of the bytes that the channel had read ahead. It now writes after the line, as in Tcl (#2383).
+- **Names of a zip archive with a drive or a slash at the start:** `C:/src/a.txt` and `/src/a.txt` in an archive are `src/a.txt`, as in Tcl 9.1. Before, a mount of such an archive kept `C:` in the path or failed (#2383).
+- **`zipfs info` of a mount point:** it gives the archive, two sizes of 0, and the offset of the archive in its file, as in Tcl 9.1 (#2383).
+- **zipfs with a mount on the root:** a folder above another mount is a folder, so `zipfs find` and `glob` go into it, as in Tcl 9.1 (#2383).
+- **Nested mounts of zipfs:** a file of an earlier mount stays when a later mount goes on a folder below it, and the folder shows the names of both mounts, as in Tcl 9.1 (#2383).
+- **zipfs paths as in Tcl 9.1:** `file owned` gives 1 on each path of zipfs, `glob -dir .` in a folder of zipfs keeps the `./` of each name, and `zipfs mount` gives the normal path of an archive mounted by a relative path (#2383).
+- **coroutine:** an ended coroutine no longer keeps memory (#2412). The
+  scan of a stack kept the next stack, and the free lists of frames and
+  cells kept the old locals of ended calls. 200 ended coroutines that
+  build a large dict now leave 15 MB live, not 131 MB.
+- **info frame:** a command in a proc whose body is a variable gets the line
+  that Tcl gives (#2413, #2414, #2415): a command in an arm of `switch` with
+  no `--`, in a `switch` inside `catch`, or in a braced `expr` of more than
+  one line.
+- **info frame:** a command in an arm of `switch` with no `--` gets the
+  line it is on, as in Tcl (#2413). An arm with the same text as an arm
+  that ran before got the lines of that arm.
+- **subst:** a break, a continue, or a return in a command of the index
+  of a variable acts on that variable, as in Tcl (#2417).
+  `subst {a $v([return x]) b}` is `a x b`, and the script goes on.
+- **read:** `read $f N` on a channel with an encoding of a table, such
+  as iso2022-jp, gives N characters when the input has CR LF line ends
+  (#2418). It gave one character less for each CR LF before the count.
+- **C API tests on Windows:** the unit test of `Tcl_GetEncodingNameFromEnvironment` expects `utf-8` on Windows, where the name comes from the code page, as in Tcl (#2419).
+- **http (Tcl 8.6 API):** a binary body that goes to `-channel` keeps
+  its bytes on Windows (#2421). The channel gets `-translation binary`,
+  as in Tcl, so a LF of the body gets no CR.
+- **`-errorline` of `catch` and of `return -options` follow Tcl in a proc** (#2424): the line of a `catch` in a proc counts from the first line of the body, and a `return -options` with `-errorline` gives that line to the procedure in the trace, so a caught error that a proc throws again names the line of Tcl.
+- **The unit test of file commands with no root folder runs on each platform** (#2425): it checks that the commands do not panic, and checks the answers of Windows only on Windows.
+- **Windows:** a file command in an interp with the capability file and
+  no root folder gives an error, as on Linux (#2425). It panicked in
+  `file exists` and `file stat`.
+- **The unit test of `Tcl_WinTCharToUtf` expects the form of the API level of the build** (#2429): at Tcl 9.1, a character above U+FFFF comes back as one character, so `zig build test -Dcext=true` passes again.
+- **file, ~:** with a root folder, a `$env(HOME)` that is the host path
+  of the root, or of a folder in it, is that folder in the jail, so `~`
+  names it, as in tclsh (#2431).
+- **SDKs:** the page of the SDKs names the archive of libztcl for Tcl 8.6,
+  `libztcl8.6-VERSION-TARGET.tar.gz`, beside the default of Tcl 9.1
+  (#2432).
+- **Errors of expr, case, throw, upvar, rename, and the option lookups** (#2433): `expr` through a computed command name joins its words as `concat` does; an empty option word of `lsort`, `lsearch`, `subst`, and `lseq` is ambiguous; `case` runs a matching body before it reports a last pattern with no body; `throw` with an empty type has the error code of Tcl; `upvar` at the global level names a level word of digits; and `rename` names the command as given; and `unicode tonfc` and its kin name a bad option word. Each matches tclsh 8.6 and 9.1.
+- **interp:** In a safe child with the capability `package`, `package require` of a missing package fails with "can't find package NAME", as in Tcl. Before, it named the handler of the library, which a safe child does not have (#2443).
+
 ## v1.0.0-beta.20 (2026-12-14)
 
 Tcl 9.1 compatibility of `clock`, zipfs, the Safe Base, and TclOO; command values that stay through `{*}`, `eval`, `uplevel`, and traces; `thread::create -isolation process` in a guest of `ztcl::vm`, and the guest agent as an asset of the guest image; `ztcl::audio play FILE` and underrun counts; PDF images and documents for hosts in Zig; fixes on Windows for `exec`, `NUL`, and wasm folders; and a C API that keeps the reply of a command in each thread.
