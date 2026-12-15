@@ -14,10 +14,14 @@
 //! to them. A transform that a package stacks on a channel of ztcl reads
 //! and writes the bytes of that channel with `-translation binary`.
 //!
-//! In the native path, `Tcl_RegisterChannel` also makes the channel a
-//! channel of the interp of ztcl, and the channel commands of a script
-//! call this layer (`native.zig`). The WebAssembly library has no
-//! channel commands, so there only C code reaches a channel of a package.
+//! In the native path, each layer of a channel of a package has a
+//! channel of ztcl whose driver calls its procs (`cdrv.zig`), and the
+//! slots go to that channel: its buffers, translations, and encodings
+//! are the ones of ztcl. A channel that a package makes when no interp
+//! exists gets its channel of ztcl at `Tcl_RegisterChannel`, and uses
+//! the buffers of this file until then. The WebAssembly library
+//! (wasm32-freestanding) has no channels of ztcl, so there this file is
+//! the whole channel layer.
 //!
 //! Copyright (c) 2026 Jeremy Collins
 //! SPDX-License-Identifier: BSD-2-Clause
@@ -213,7 +217,7 @@ pub fn anyInterp() ?*Interp {
 /// The WebAssembly path has none.
 pub const Hooks = struct {
     /// Makes channel `name` of the package a channel of ztcl.
-    register: *const fn (handle: u32, name: []const u8, st: *State) void,
+    register: *const fn (handle: u32, name: []const u8, st: *State) ?[]const u8,
     /// Removes channel `name` of the package from ztcl.
     unregister: *const fn (handle: u32, name: []const u8) void,
     /// Moves channel `name` of ztcl to a hidden name, and makes `name`
@@ -901,8 +905,9 @@ pub fn Tcl_RegisterChannel(ip: ?*Interp, c: ?*Channel) callconv(.c) void {
                 st.in_ztcl = true;
             }
         } else if (direct(st) == null) {
+            // A channel made with no interp gets its channel of ztcl now.
             st.in_ztcl = true;
-            h.register(i.handle, st.name, st);
+            if (h.register(i.handle, st.name, st)) |n| setLink(st.top, i.handle, n);
         }
     };
 }

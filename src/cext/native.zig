@@ -248,10 +248,11 @@ fn hookRename(handle: u32, old: []const u8, new: []const u8) bool {
 
 /// A channel of a package with no channel of ztcl yet: its top layer
 /// gets one.
-fn hookRegister(handle: u32, name: []const u8, st: *cchan.State) void {
+fn hookRegister(handle: u32, name: []const u8, st: *cchan.State) ?[]const u8 {
     const it = interpOf(handle);
-    const n = zside.fromModified(it, name, true) catch return;
-    _ = cdrv.create(it, st.top, n) catch return;
+    const n = zside.fromModified(it, name, true) catch return null;
+    const zc = cdrv.create(it, st.top, n) catch return null;
+    return zside.toModified(it, zc.name) catch null;
 }
 
 fn hookUnregister(handle: u32, name: []const u8) void {
