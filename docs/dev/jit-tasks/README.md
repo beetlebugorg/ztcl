@@ -94,3 +94,4 @@ The user decides three things before the work passes them: the collector (before
 | [41](41-rv64-linux.md) | Tier 1 on RV64 Linux |
 | [42](42-rv64-tier2.md) | Tier 2 on RV64 |
 | [43](43-rv64-ci.md) | RV64 in CI and the docs |
+| [44](44-tier2-inline.md) | Small procs inline in tier 2 loops (a plan) |
