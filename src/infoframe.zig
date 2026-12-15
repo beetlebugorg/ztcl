@@ -232,7 +232,7 @@ const Type = enum { source, proc, eval };
 /// script of the level is in it (`contsIn`). An inner level keeps the
 /// pair of its outer level, since the value of the outer word has no
 /// backslash-newline in its inner braces.
-const Loc = struct { kind: Type, file: []const u8 = "", base: i64 = 1, cont_src: []const u8 = "", cont_val: []const u8 = "" };
+const Loc = struct { kind: Type, file: []const u8 = "", base: i64 = 1, cont_src: []const u8 = "", cont_val: []const u8 = "", cont_skip: usize = 0 };
 
 /// The source text of the braced word `k` of `c`, when it had a
 /// backslash-newline, or empty.
@@ -480,19 +480,21 @@ fn contsIn(src: []const u8, text: []const u8, x: *const Cmd) i64 {
 /// command is in the value `val` itself, or in a copy of it, or in a
 /// copy of a part of it.
 fn contsOfLevel(src: []const u8, val: []const u8, root: []const u8, x: *const Cmd) i64 {
-    return contsOfPtr(src, val, root, @intFromPtr(x.text.ptr));
+    return contsOfPtr(src, val, root, @intFromPtr(x.text.ptr), 0);
 }
 
 /// `contsOfLevel` for a place `at` in the text.
-fn contsOfPtr(src: []const u8, val: []const u8, root: []const u8, at: usize) i64 {
+/// `skip` is the place of `val` in the value of `src`, for a `val` that
+/// is a part of it.
+fn contsOfPtr(src: []const u8, val: []const u8, root: []const u8, at: usize, skip: usize) i64 {
     if (src.len == 0) return 0;
     const lo = @intFromPtr(val.ptr);
-    if (at >= lo and at <= lo + val.len) return contsAt(src, at - lo);
+    if (at >= lo and at <= lo + val.len) return contsAt(src, skip + at - lo) - contsAt(src, skip);
     const rlo = @intFromPtr(root.ptr);
     if (at < rlo or at > rlo + root.len) return 0;
     const in_root = at - rlo;
-    const off = if (std.mem.eql(u8, val, root)) 0 else std.mem.indexOf(u8, val, root) orelse return 0;
-    return contsAt(src, off + in_root);
+    const off = if (std.mem.eql(u8, val, root) or (val.len > 0 and std.mem.startsWith(u8, root, val))) 0 else std.mem.indexOf(u8, val, root) orelse return 0;
+    return contsAt(src, skip + off + in_root) - contsAt(src, skip);
 }
 
 /// The count of the backslash-newlines of `src` before the place `end`
@@ -611,6 +613,47 @@ fn locateNew(es: []Entry, i: usize) Loc {
             return .{ .kind = l.kind, .file = l.file, .base = l.base - 1 + w.line, .cont_src = if (own.len > 0) own else l.cont_src, .cont_val = if (own.len > 0) text else l.cont_val };
         }
     }
+    // A script that starts with such a literal, as after `append`: no
+    // place, but the backslash-newlines of the literal still count, as
+    // the continuation lines of a Tcl_Obj stay with its string
+    // (tclObj.c, TclContinuationsCopy).
+    for (es[i + 1 ..], i + 1..) |e, j| {
+        const x = e.cmd orelse continue;
+        for (x.words[1..], 1..) |*w, k| {
+            if (w.expand) continue;
+            const text = litStr(w) orelse continue;
+            if (text.len == 0 or !std.mem.startsWith(u8, s.text, text)) continue;
+            const own = contSource(x, k);
+            if (own.len > 0) return .{ .kind = .eval, .cont_src = own, .cont_val = text };
+            // A literal inside a braced word of a level below: the
+            // backslash-newlines of that word after the start of the literal.
+            const l = locate(es, j);
+            if (l.cont_src.len == 0) continue;
+            const lo = @intFromPtr(l.cont_val.ptr);
+            const at = @intFromPtr(text.ptr);
+            const skip = if (at >= lo and at + text.len <= lo + l.cont_val.len) at - lo else std.mem.indexOf(u8, l.cont_val, text) orelse continue;
+            return .{ .kind = .eval, .cont_src = l.cont_src, .cont_val = text, .cont_skip = skip };
+        }
+    }
+    // Else the literal inside a braced word with backslash-newlines of a
+    // command of a level below, such as the body of a test.
+    for (es[i + 1 ..]) |e| {
+        const x = e.cmd orelse continue;
+        for (x.conts) |cw| {
+            if (cw.word >= x.words.len) continue;
+            const outer = litStr(&x.words[cw.word]) orelse continue;
+            for (es[i + 1 ..]) |e2| {
+                const y = e2.cmd orelse continue;
+                for (y.words[1..]) |*w| {
+                    if (w.expand) continue;
+                    const text = litStr(w) orelse continue;
+                    if (text.len == 0 or !std.mem.startsWith(u8, s.text, text)) continue;
+                    const skip = std.mem.indexOf(u8, outer, text) orelse continue;
+                    return .{ .kind = .eval, .cont_src = cw.source, .cont_val = text, .cont_skip = skip };
+                }
+            }
+        }
+    }
     return .{ .kind = .eval };
 }
 
@@ -674,9 +717,9 @@ fn describe(it: *Interp, es: []Entry, i: usize) Error!Value {
         const via = es[i].via;
         const reached = if (rootOf(lv)) |root| lineOf(root, x) != null else true;
         const mark = if (!reached and via.len > 0) @intFromPtr(via.ptr) else @intFromPtr(x.text.ptr);
-        line += contsOfPtr(l.cont_src, l.cont_val, root_text, mark);
+        line += contsOfPtr(l.cont_src, l.cont_val, root_text, mark, l.cont_skip);
         if (lv.proc) |p| if (lv.kind != .script) {
-            line += contsOfPtr(p.body_source, p.body_value, root_text, mark);
+            line += contsOfPtr(p.body_source, p.body_value, root_text, mark, 0);
         };
     }
     if (lv.kind != .words) {

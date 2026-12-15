@@ -215,3 +215,5 @@ proc q4 {} { set ::r 0; set ::w 0; set h {1}; trace add variable h {read write} 
 proc q5 {} { set ::r 0; set h {1}; trace add variable h read trd; lappend h 2 3; lappend h; list $::r $h }
 q5} {2 {1 2 3}}
 test {lappend in a proc runs the read traces of tclsh/6} {proc trd {args} { incr ::r }; set ::r 0; set g {1}; trace add variable g read trd; lappend g 2; list $::r $g} {1 {1 2}}
+test {info frame counts the backslash-newlines of a literal script after append} {proc abra {script} { append script "\n# end"; uplevel 1 $script }
+string trim [eval "abra {\n\treturn \"\\\n\[dict get \[info frame 0\] line\]\"\n}"]} 3
