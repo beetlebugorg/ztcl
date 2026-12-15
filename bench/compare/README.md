@@ -1,6 +1,6 @@
 # Comparison benchmarks
 
-The same tasks in ztcl, one or more releases of Tcl (`tclsh`), Python 3, Go, and Zig. Each program is the code that a fluent user of the language writes with its standard library. The real-world tasks come first. `fib` and `nbody` are micro benchmarks, and the charts label them so.
+The same tasks in ztcl, one or more releases of Tcl (`tclsh`), Python 3, Go, and Zig. Each program is the code that a fluent user of the language writes with its standard library. The real-world tasks come first. `fib` and `nbody` are micro benchmarks, and the charts label them so. The tasks `awfy_*` are Tcl ports of the programs of the Are We Fast Yet suite (#2469), with the check of the result of each program. They have no Python, Go, or Zig program yet.
 
 ## Run
 

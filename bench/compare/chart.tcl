@@ -43,6 +43,7 @@ set FAMILIES {
     net "Network"
     start "Startup"
     micro "Micro benchmarks"
+    awfy "Are We Fast Yet"
 }
 
 set TITLES {
@@ -58,6 +59,18 @@ set TITLES {
     http "HTTP/1.1 server, one thread, one keep-alive connection"
     tls "20 TLS 1.3 handshakes, 1 MiB each"
     hello "Hello world: start, print, exit"
+    awfy_richards "Are We Fast Yet: Richards, TclOO"
+    awfy_deltablue "Are We Fast Yet: DeltaBlue, TclOO"
+    awfy_json "Are We Fast Yet: Json parser, TclOO"
+    awfy_list "Are We Fast Yet: List"
+    awfy_bounce "Are We Fast Yet: Bounce"
+    awfy_mandelbrot "Are We Fast Yet: Mandelbrot"
+    awfy_nbody "Are We Fast Yet: NBody, arrays"
+    awfy_permute "Are We Fast Yet: Permute"
+    awfy_queens "Are We Fast Yet: Queens"
+    awfy_sieve "Are We Fast Yet: Sieve"
+    awfy_storage "Are We Fast Yet: Storage"
+    awfy_towers "Are We Fast Yet: Towers"
     fib "Micro: recursive fib(30)"
     nbody "Micro: n-body, 50,000 steps"
 }

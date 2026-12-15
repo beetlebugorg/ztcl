@@ -65,12 +65,32 @@ set TASKS {
     hello {start ms - -}
     fib {micro ms 30 20}
     nbody {micro ms 50000 1000}
+    awfy_richards {awfy ms 3 1}
+    awfy_deltablue {awfy ms {3 1000} {1 100}}
+    awfy_json {awfy ms 10 1}
+    awfy_list {awfy ms 1500 2}
+    awfy_bounce {awfy ms 1500 2}
+    awfy_mandelbrot {awfy ms 500 1}
+    awfy_nbody {awfy ms 250000 1}
+    awfy_permute {awfy ms 1000 2}
+    awfy_queens {awfy ms 1000 2}
+    awfy_sieve {awfy ms 1000 2}
+    awfy_storage {awfy ms 1000 2}
+    awfy_towers {awfy ms 300 2}
 }
 
 # The pairs {task lang} that a language has no program for, with the
 # reason for the notes. main adds the tasks of tclsh that need a package
 # of --tcl-deps.
 set MISSING {}
+# The programs of Are We Fast Yet (#2469) have Tcl ports only.
+foreach task [dict keys $TASKS] {
+    if {[string match awfy_* $task]} {
+        foreach lang {python go zig} {
+            dict set MISSING [list $task $lang] "Are We Fast Yet has a Tcl port only"
+        }
+    }
+}
 
 # The tasks of tclsh that need a package outside the core of Tcl.
 set TCL_DEPS {
