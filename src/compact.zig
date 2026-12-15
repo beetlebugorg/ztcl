@@ -490,6 +490,8 @@ pub fn run(it: *Interp, roots: []Value, opts: Options) Error!void {
         value.precision = 0;
     }
     it.global.vars = globals;
+    // The index of the members of the namespaces names the old heap.
+    it.ns_index.invalidate();
     it.global.index = .empty;
     it.global.indexed = 0;
     it.error_code = error_code;

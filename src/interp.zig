@@ -495,6 +495,12 @@ pub const Commands = struct {
         }
     };
     map: Map = .empty,
+    /// The count of the commands of each namespace, by the name of the
+    /// namespace without "::" ("" for the global namespace), for the
+    /// fast path of `namespace delete` (`ns.NsIndex`). It is valid only
+    /// when `per_ns_valid` is true.
+    per_ns: std.StringHashMapUnmanaged(u32) = .empty,
+    per_ns_valid: bool = false,
     /// The keys with "::" whose last part is an inlined name. It is
     /// valid only when `counted` is true.
     shadows: u32 = 0,
@@ -600,10 +606,43 @@ pub const Commands = struct {
         return .{ .inner = t.map.keyIterator() };
     }
 
+    /// The namespace of a key, without "::".
+    pub fn spaceOf(key: []const u8) []const u8 {
+        const k = bare(key);
+        return if (std.mem.lastIndexOf(u8, k, "::")) |i| k[0..i] else "";
+    }
+
+    /// The count of the commands of the namespace `space`. Valid only
+    /// when `per_ns_valid` is true.
+    pub fn countIn(t: *const Commands, space: []const u8) u32 {
+        return t.per_ns.get(space) orelse 0;
+    }
+
+    /// Counts the commands of each namespace again.
+    pub fn recount(t: *Commands, a: Allocator) Allocator.Error!void {
+        t.per_ns = .empty;
+        t.per_ns_valid = false;
+        var iter = t.map.keyIterator();
+        while (iter.next()) |k| {
+            const gop = try t.per_ns.getOrPut(a, spaceOf(k.*));
+            gop.value_ptr.* = if (gop.found_existing) gop.value_ptr.* + 1 else 1;
+        }
+        t.per_ns_valid = true;
+    }
+
     /// Puts `c` under `key`. A new key is stored with its leading "::".
     pub fn put(t: *Commands, a: Allocator, key: []const u8, c: *Command) Allocator.Error!void {
         const gop = try t.map.getOrPut(a, key);
-        if (!gop.found_existing) gop.key_ptr.* = try withColons(a, key);
+        if (!gop.found_existing) {
+            gop.key_ptr.* = try withColons(a, key);
+            if (t.per_ns_valid) {
+                const n = t.per_ns.getOrPut(a, spaceOf(gop.key_ptr.*)) catch |e| {
+                    t.per_ns_valid = false;
+                    return e;
+                };
+                n.value_ptr.* = if (n.found_existing) n.value_ptr.* + 1 else 1;
+            }
+        }
         if (t.counted) {
             const was = gop.found_existing and shadowOf(key, gop.value_ptr.*);
             const now = shadowOf(key, c);
@@ -632,6 +671,13 @@ pub const Commands = struct {
     pub fn fetchRemove(t: *Commands, key: []const u8) ?KV {
         const kv = t.map.fetchRemove(key) orelse return null;
         if (t.counted and shadowOf(kv.key, kv.value)) t.shadows -= 1;
+        if (t.per_ns_valid) {
+            const space = spaceOf(kv.key);
+            if (t.per_ns.getPtr(space)) |n| {
+                n.* -= 1;
+                if (n.* == 0) _ = t.per_ns.remove(space);
+            } else t.per_ns_valid = false;
+        }
         return .{ .key = bare(kv.key), .value = kv.value };
     }
 
@@ -644,6 +690,7 @@ pub const Commands = struct {
         std.debug.assert(key.len >= 2 and key[0] == ':' and key[1] == ':');
         const gop = t.map.getOrPutAssumeCapacity(key);
         if (t.counted and !gop.found_existing and shadow(key)) t.shadows += 1;
+        t.per_ns_valid = false;
         return gop;
     }
 };
@@ -1486,6 +1533,12 @@ pub const Interp = struct {
     /// a global cell, such as the links of an object, is valid only while
     /// this count stays the same.
     global_drops: u32 = 0,
+    /// The members of each namespace, for the fast path of `namespace
+    /// delete` (`ns.NsIndex`).
+    ns_index: ns_mod.NsIndex = .{},
+    /// The namespace of the object that `oo` destroys now, while it
+    /// deletes the namespace, or "".
+    object_ns_ending: []const u8 = "",
     /// The export patterns of each namespace.
     exports: std.StringHashMapUnmanaged(std.ArrayList([]const u8)) = .empty,
     /// The `namespace path` of each namespace: full names with no
@@ -3892,7 +3945,10 @@ pub const Interp = struct {
         if (it.namespaces.getKey(name)) |k| return k;
         const copy = try it.alloc().dupe(u8, name);
         try it.namespaces.put(it.alloc(), copy, {});
-        if (std.mem.lastIndexOf(u8, copy, "::")) |i| _ = try it.internNs(copy[0..i]);
+        if (std.mem.lastIndexOf(u8, copy, "::")) |i| {
+            const parent = try it.internNs(copy[0..i]);
+            try it.ns_index.childAdded(it, parent);
+        }
         return copy;
     }
 
@@ -4912,7 +4968,9 @@ pub const Interp = struct {
     pub fn globalEntry(it: *Interp, full: []const u8) Allocator.Error!*Var {
         if (it.global.find(it.alloc(), full)) |i| return it.global.vars.items[i].cell;
         const cell = try it.newCell();
-        try it.global.vars.append(it.alloc(), .{ .name = try it.alloc().dupe(u8, full), .cell = cell });
+        const owned = try it.alloc().dupe(u8, full);
+        try it.global.vars.append(it.alloc(), .{ .name = owned, .cell = cell });
+        try it.ns_index.varAdded(it, owned);
         return cell;
     }
 
@@ -5243,6 +5301,15 @@ pub const Interp = struct {
         const g = &it.global;
         const i = g.find(it.alloc(), full) orelse return;
         if (g.vars.items[i].cell != cell) return;
+        it.ns_index.varGone(g.vars.items[i].name);
+        it.removeGlobalAt(i);
+        it.global_drops +%= 1;
+    }
+
+    /// Removes the entry `i` of the global frame: the last entry takes
+    /// its place.
+    pub fn removeGlobalAt(it: *Interp, i: usize) void {
+        const g = &it.global;
         const last = g.vars.items.len - 1;
         if (g.indexed != 0) {
             _ = g.index.remove(g.vars.items[i].name);
@@ -5257,7 +5324,6 @@ pub const Interp = struct {
             if (g.indexed != 0 and last < g.indexed) g.indexed -= 1;
         }
         _ = g.vars.swapRemove(i);
-        it.global_drops +%= 1;
     }
 
     pub fn unsetVar(it: *Interp, full: []const u8) Error!bool {

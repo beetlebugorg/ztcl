@@ -1073,9 +1073,15 @@ fn destroyMode(it: *Interp, st: *State, o: *Object, run_dtor: bool, explicit: bo
     it.epoch += 1;
     const words = try a.dupe(Value, &.{ .{ .str = "namespace" }, .{ .str = "delete" }, .{ .str = try std.fmt.allocPrint(a, "::{s}", .{o.ns}) } });
     const saved = it.result;
+    // The namespace of an object whose destructor ran: `namespace delete`
+    // can take its fast path (`ns.NsIndex`).
+    const was = it.object_ns_ending;
+    it.object_ns_ending = o.ns;
     if (it.namespaces.contains(o.ns)) _ = it.callWords(words) catch |e| {
+        it.object_ns_ending = was;
         if (e == error.OutOfMemory) return e;
     };
+    it.object_ns_ending = was;
     it.result = saved;
     // The command of the object stays while its namespace goes away, as
     // in Tcl: an object of the namespace that calls it in its destructor

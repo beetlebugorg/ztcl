@@ -13,6 +13,11 @@
 //! command goes to the unknown handler of the namespace
 //! (`dispatchUnknown`).
 //!
+//! `namespace delete` of the namespace of an object at its destroy, with
+//! no child, no ensemble, and no command but `my` and `myclass`, takes
+//! the fast path of `NsIndex`: it reads only the members of the namespace.
+//! The general path reads each namespace, command, and global variable.
+//!
 //! Copyright (c) 2026 Jeremy Collins
 //! SPDX-License-Identifier: BSD-2-Clause
 
@@ -27,6 +32,107 @@ const Value = value.Value;
 const Interp = interp.Interp;
 const Cmd = interp.Cmd;
 const Error = interp.Error;
+
+/// The members of each namespace, for the fast path of `namespace
+/// delete`. It is made at the first delete, and each change of a member
+/// changes it after that. A change that it does not follow, as a
+/// general delete or a compaction of the heap, makes it not valid; the
+/// next delete makes it again. The commands have their counts in
+/// `Interp.commands` (`Commands.per_ns`).
+pub const NsIndex = struct {
+    valid: bool = false,
+    /// The count of the children of each namespace, by its name.
+    kids: std.StringHashMapUnmanaged(u32) = .empty,
+    /// The namespaces of the ensembles.
+    ens: std.StringHashMapUnmanaged(void) = .empty,
+    /// The names of the global entries of each namespace, by the name of
+    /// the namespace: the names of its own variables, not of a child.
+    vars: std.StringHashMapUnmanaged(std.ArrayList([]const u8)) = .empty,
+
+    fn spaceOfVar(name: []const u8) ?[]const u8 {
+        const i = std.mem.lastIndexOf(u8, name, "::") orelse return null;
+        return name[0..i];
+    }
+
+    pub fn invalidate(x: *NsIndex) void {
+        x.* = .{};
+    }
+
+    /// Makes the index from the tables of `it`.
+    fn build(x: *NsIndex, it: *Interp) Error!void {
+        const a = it.alloc();
+        // The build reads each table once.
+        try cmds.chargeEntries(it, it.namespaces.count() +| it.commands.count() +| it.global.vars.items.len);
+        x.* = .{};
+        errdefer x.* = .{};
+        for (it.namespaces.keys()) |k| {
+            const i = std.mem.lastIndexOf(u8, k, "::") orelse continue;
+            const parent = it.namespaces.getKey(k[0..i]) orelse k[0..i];
+            const gop = try x.kids.getOrPut(a, parent);
+            gop.value_ptr.* = if (gop.found_existing) gop.value_ptr.* + 1 else 1;
+        }
+        var iter = it.commands.iterator();
+        while (iter.next()) |e| {
+            const c = e.value_ptr.*;
+            if (c.impl == .native and c.impl.native == &ensembleCall) {
+                const en: *Ensemble = @ptrCast(@alignCast(c.ctx.?));
+                try x.ens.put(a, en.ns, {});
+            }
+        }
+        for (it.global.vars.items) |e| {
+            const space = spaceOfVar(e.name) orelse continue;
+            const gop = try x.vars.getOrPut(a, space);
+            if (!gop.found_existing) gop.value_ptr.* = .empty;
+            try gop.value_ptr.append(a, e.name);
+        }
+        try it.commands.recount(a);
+        x.valid = true;
+    }
+
+    pub fn childAdded(x: *NsIndex, it: *Interp, parent: []const u8) Allocator.Error!void {
+        if (!x.valid) return;
+        const gop = x.kids.getOrPut(it.alloc(), parent) catch |e| {
+            x.invalidate();
+            return e;
+        };
+        gop.value_ptr.* = if (gop.found_existing) gop.value_ptr.* + 1 else 1;
+    }
+
+    pub fn ensembleAdded(x: *NsIndex, it: *Interp, space: []const u8) Allocator.Error!void {
+        if (!x.valid) return;
+        x.ens.put(it.alloc(), space, {}) catch |e| {
+            x.invalidate();
+            return e;
+        };
+    }
+
+    /// The global entry `name` is new.
+    pub fn varAdded(x: *NsIndex, it: *Interp, name: []const u8) Allocator.Error!void {
+        if (!x.valid) return;
+        const space = spaceOfVar(name) orelse return;
+        const gop = x.vars.getOrPut(it.alloc(), space) catch |e| {
+            x.invalidate();
+            return e;
+        };
+        if (!gop.found_existing) gop.value_ptr.* = .empty;
+        gop.value_ptr.append(it.alloc(), name) catch |e| {
+            x.invalidate();
+            return e;
+        };
+    }
+
+    /// The global entry `name` goes.
+    pub fn varGone(x: *NsIndex, name: []const u8) void {
+        if (!x.valid) return;
+        const space = spaceOfVar(name) orelse return;
+        const list = x.vars.getPtr(space) orelse return x.invalidate();
+        for (list.items, 0..) |n, i| if (n.ptr == name.ptr and n.len == name.len) {
+            _ = list.swapRemove(i);
+            return;
+        };
+        x.invalidate();
+    }
+};
 
 fn eql(a: []const u8, b: []const u8) bool {
     return std.mem.eql(u8, a, b);
@@ -161,6 +267,7 @@ pub fn builtinEnsemble(it: *Interp, c: *interp.Command, own: bool) Error!?*Ensem
     }
     const e = try a.create(Ensemble);
     e.* = .{ .ns = try it.internNs(b.ns), .map = map, .prefixes = b.prefixes };
+    try it.ns_index.ensembleAdded(it, e.ns);
     if (own) {
         try builtinens.make(it);
         c.impl = .{ .native = ensembleCall };
@@ -293,6 +400,7 @@ fn ensemble(it: *Interp, args: []const Value) Error!Value {
     if (args.len % 2 != 1) return it.wrongArgs("namespace ensemble create ?option value ...?");
     const e = try a.create(Ensemble);
     e.* = .{ .ns = it.ns };
+    try it.ns_index.ensembleAdded(it, e.ns);
     var name: []const u8 = it.ns;
     var i: usize = 1;
     while (i + 1 < args.len) : (i += 2) {
@@ -888,6 +996,10 @@ pub fn deleteSpaces(it: *Interp, args: []const Value) Error!Value {
         const space = try resolve(it, try it.str(v));
         // An earlier name deleted this one as a child.
         if (space.len > 0 and !it.namespaces.contains(space)) continue;
+        if (try fastDelete(it, space)) continue;
+        // The general path changes members that the index does not
+        // follow.
+        it.ns_index.invalidate();
         // The global namespace loses each command, child, and
         // variable, as TclTeardownNamespace of Tcl; it stays itself.
         const prefix = if (space.len == 0) "" else try std.fmt.allocPrint(a, "{s}::", .{space});
@@ -986,6 +1098,133 @@ pub fn deleteSpaces(it: *Interp, args: []const Value) Error!Value {
         it.epoch += 1;
     }
     return Value.empty;
+}
+
+/// The delete of the namespace of an object at its destroy, when the
+/// namespace has no child, no ensemble, and no command but `my` and
+/// `myclass`: the steps of
+/// the general path that change something, with the variables of the
+/// namespace from `NsIndex`. The namespace goes from the table with a
+/// swap, so the namespaces after it change their order. False when the
+/// general path must run.
+fn fastDelete(it: *Interp, space: []const u8) Error!bool {
+    if (space.len == 0 or !eql(space, it.object_ns_ending)) return false;
+    // A namespace that runs now keeps its variables (`ns_dying`).
+    if (eql(it.ns, space) or (std.mem.startsWith(u8, it.ns, space) and std.mem.startsWith(u8, it.ns[space.len..], "::"))) return false;
+    const x = &it.ns_index;
+    if (!x.valid) try x.build(it);
+    if (!it.commands.per_ns_valid) try it.commands.recount(it.alloc());
+    if (x.kids.contains(space) or x.ens.contains(space)) return false;
+    const a = it.alloc();
+    // The commands that the object keeps in its namespace up to its
+    // end, as `myclass` of Tcl 9. Another command takes the general
+    // path.
+    var own: [2][]const u8 = undefined;
+    var n_own: usize = 0;
+    const have = it.commands.countIn(space);
+    if (have != 0) {
+        for ([_][]const u8{ "myclass", "my" }) |tail_name| {
+            const k = try std.fmt.allocPrint(a, "{s}::{s}", .{ space, tail_name });
+            if (it.commands.contains(k)) {
+                own[n_own] = k;
+                n_own += 1;
+            }
+        }
+        if (n_own != have) return false;
+    }
+    const at = it.namespaces.getIndex(space) orelse return false;
+    const key = it.namespaces.keys()[at];
+    const names: []const []const u8 = if (x.vars.get(space)) |l| try a.dupe([]const u8, l.items) else &.{};
+    // The check reads each table, a cost that the compute units do not
+    // count: with large tables it runs at one delete of 256.
+    if (std.debug.runtime_safety and (it.namespaces.count() +| it.commands.count() +| it.global.vars.items.len < 4096 or it.ns_deletes % 256 == 0))
+        checkLeaf(it, space, names, own[0..n_own]);
+    try cmds.chargeEntries(it, 1 +| names.len +| n_own);
+    it.ns_deletes += 1;
+    try it.ns_gone.put(a, try a.dupe(u8, key), it.ns_deletes);
+    _ = it.exports.remove(key);
+    _ = it.ns_paths.remove(key);
+    _ = it.ns_unknown.remove(key);
+    it.namespaces.swapRemoveAt(at);
+    if (std.mem.lastIndexOf(u8, space, "::")) |i| {
+        if (x.kids.getPtr(space[0..i])) |n| {
+            n.* -= 1;
+            if (n.* == 0) _ = x.kids.remove(space[0..i]);
+        } else x.invalidate();
+    }
+    var paths = it.ns_paths.valueIterator();
+    while (paths.next()) |path| {
+        var keep: std.ArrayList([]const u8) = .empty;
+        for (path.*) |p| if (p.len == 0 or it.namespaces.contains(p)) try keep.append(a, p);
+        if (keep.items.len != path.len) path.* = keep.items;
+    }
+    // The unset traces, as in the general path.
+    for (names) |name| {
+        const i = it.global.find(a, name) orelse continue;
+        const cell = it.global.vars.items[i].cell;
+        if (cell.v != .traced) continue;
+        const full = try std.fmt.allocPrint(a, "::{s}", .{name});
+        _ = trace.unset(it, cell, full, null) catch |e| if (e == error.OutOfMemory or it.uncatchable()) return e;
+    }
+    // The commands, as in the general path.
+    for (own[0..n_own]) |k| {
+        const live = it.commands.get(k) orelse continue;
+        trace.commandEvent(it, live, k, "", 2) catch |e| if (e == error.OutOfMemory or it.uncatchable()) return e;
+        const c = it.commands.fetchRemove(k) orelse continue;
+        try builtinens.replaced(it, c.value);
+        if (c.value.on_delete) |f| f(it, c.value);
+        try dropImportsOf(it, k);
+    }
+    // The variables, as `dropVars`. A trace can add or remove entries,
+    // so the index of each name comes again.
+    const g = &it.global;
+    const list = if (x.valid) x.vars.get(space) else null;
+    const now: []const []const u8 = if (list) |l| try a.dupe([]const u8, l.items) else if (x.valid) &.{} else names;
+    for (now) |name| {
+        const i = g.find(a, name) orelse continue;
+        const e = g.vars.items[i];
+        if (i < g.own) {
+            e.cell.v = .undef;
+            continue;
+        }
+        e.cell.v = .{ .dead = .namespace };
+        x.varGone(e.name);
+        it.removeGlobalAt(i);
+    }
+    if (x.valid) _ = x.vars.remove(space);
+    // The epochs of `dropVars` and of the general path.
+    it.epoch += 2;
+    return true;
+}
+
+/// Safety builds: the namespace has no child, no command, no ensemble,
+/// and exactly the variables `names`, as the tables say.
+fn checkLeaf(it: *Interp, space: []const u8, names: []const []const u8, own: []const []const u8) void {
+    const a = it.alloc();
+    const prefix = std.fmt.allocPrint(a, "{s}::", .{space}) catch return;
+    for (it.namespaces.keys()) |k| if (std.mem.startsWith(u8, k, prefix)) @panic("namespace index: a child");
+    var iter = it.commands.iterator();
+    while (iter.next()) |e| {
+        if (std.mem.startsWith(u8, e.key_ptr.*, prefix)) {
+            for (own) |k| {
+                if (eql(k, e.key_ptr.*)) break;
+            } else @panic("namespace index: a command");
+        }
+        const c = e.value_ptr.*;
+        if (c.impl == .native and c.impl.native == &ensembleCall) {
+            const en: *Ensemble = @ptrCast(@alignCast(c.ctx.?));
+            if (eql(en.ns, space) or std.mem.startsWith(u8, en.ns, prefix)) @panic("namespace index: an ensemble");
+        }
+    }
+    var n: usize = 0;
+    for (it.global.vars.items) |e| {
+        if (!std.mem.startsWith(u8, e.name, prefix)) continue;
+        n += 1;
+        for (names) |m| {
+            if (m.ptr == e.name.ptr and m.len == e.name.len) break;
+        } else @panic("namespace index: a variable");
+    }
+    if (n != names.len) @panic("namespace index: the count of variables");
 }
 
 /// `namespace import ?-force? ?pattern ...?` in the current namespace.
@@ -1244,6 +1483,7 @@ pub fn ensembleSet(it: *Interp, name: []const u8, opt: []const u8, v: Value) Err
 /// as for a variable of a deleted namespace in Tcl. A new variable of
 /// the same name gets a new cell. The global namespace keeps its cells.
 pub fn dropVars(it: *Interp, space: []const u8) void {
+    it.ns_index.invalidate();
     const g = &it.global;
     var kept: usize = 0;
     for (g.vars.items) |e| {
