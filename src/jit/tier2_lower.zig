@@ -191,3 +191,43 @@ pub fn branchTarget(i: vm.Ins) ?u32 {
         else => null,
     };
 }
+
+/// For each instruction of the loop: true when the second copy of a
+/// peeled loop drops the check of the instruction (#2446). The first copy
+/// of the body runs each check once; the second copy runs each later
+/// pass. A check of a cell stays true from pass to pass when no
+/// instruction of the loop calls a helper that can change a cell, and no
+/// instruction writes a slot that stays in its cell: a link of one cell
+/// to another goes through such a write. The check must run on each pass
+/// of the first copy: no branch before it jumps over it. Null when no
+/// check can go, and the loop is not peeled.
+pub fn peelChecks(a: Allocator, code: *const vm.Code, p: *const tier2.LoopPlan) Allocator.Error!?[]bool {
+    if (p.calls) return null;
+    for (p.slots) |u| if (slotClass(u) == .cell and u.written) return null;
+    const n = p.back - p.head + 1;
+    const out = try a.alloc(bool, n);
+    @memset(out, false);
+    var any = false;
+    // The farthest target in the loop of a branch before `pc`.
+    var far: u32 = p.head;
+    for (0..n) |k| {
+        const pc: u32 = @intCast(p.head + k);
+        if (!p.seen[k]) continue;
+        const i = code.ins[pc];
+        if (far <= pc and p.noCallAt(code, pc)) switch (i.op) {
+            .list_shimmer, .load => if (p.index(i.a)) |x| if (slotClass(p.slots[x]) == .cell) {
+                out[k] = true;
+                any = true;
+            },
+            else => {},
+        };
+        if (tier2.targetOf(i)) |t| if (p.contains(t) and t > far) {
+            far = t;
+        };
+    }
+    if (!any) {
+        a.free(out);
+        return null;
+    }
+    return out;
+}

@@ -149,10 +149,10 @@ const Operand = struct {
 /// The slow path of an instruction with a fast path: a call of its
 /// helper with the state of tier 1. `saved` is a register that the fast
 /// path pushed.
-const Slow = struct { at: Label, pc: u32, saved: ?Reg = null };
+const Slow = struct { at: Label, pc: u32, saved: ?Reg = null, labels: []Label };
 
 /// A jump from `pc` to `to` that writes places to the value stack first.
-const Fix = struct { at: Label, pc: u32, to: u32 };
+const Fix = struct { at: Label, pc: u32, to: u32, labels: []Label = &.{} };
 
 const Emitter = struct {
     s: *Asm,
@@ -161,8 +161,16 @@ const Emitter = struct {
     info: *const verify.Info,
     p: *const tier2.LoopPlan,
     l: layout.Layout,
-    /// The label of each instruction of the loop.
+    /// The label of each instruction of the copy of the body that the
+    /// emitter writes.
     labels: []Label,
+    /// The labels of the second copy of a peeled loop (#2446): the jump
+    /// back of the first copy goes to it.
+    second: ?[]Label = null,
+    /// True while the emitter writes the second copy, and for each
+    /// instruction, true when that copy drops its check.
+    peeled: bool = false,
+    drop: []const bool = &.{},
     base: u32,
     /// The register of each slot of the plan, or null for a slot that
     /// stays in its cell.
@@ -331,10 +339,18 @@ const Emitter = struct {
     /// the loop, or an exit to the code after it.
     fn target(e: *Emitter, pc: u32, t: u32) Error!Label {
         if (!e.p.contains(t)) return e.exitFrom(t, pc, e.left[pc - e.p.head], 0);
-        if (!e.needsFix(pc, t)) return e.labels[t - e.p.head];
+        const set = e.labelsTo(t);
+        if (!e.needsFix(pc, t)) return set[t - e.p.head];
         const lb = try e.s.newLabel();
-        try e.fixes.append(e.a, .{ .at = lb, .pc = pc, .to = t });
+        try e.fixes.append(e.a, .{ .at = lb, .pc = pc, .to = t, .labels = set });
         return lb;
+    }
+
+    /// The labels of the copy that a jump to `t` goes to: a jump back to
+    /// the head from the first copy of a peeled loop goes to the second.
+    fn labelsTo(e: *const Emitter, t: u32) []Label {
+        if (t == e.p.head and !e.peeled) if (e.second) |l2| return l2;
+        return e.labels;
     }
 
     /// True when a place in a register after `pc` is in the value stack
@@ -1109,13 +1125,13 @@ const Emitter = struct {
         if (pure) {
             for (e.xconsts.items) |c| try e.litDouble(c.index, c.reg);
         } else try e.loadConsts();
-        if (!fall or next != pc + 1) try s.jmp(e.labels[next - e.p.head]);
+        if (!fall or next != pc + 1) try s.jmp(e.labelsTo(next)[next - e.p.head]);
     }
 
     /// Jumps to the slow path of `pc` on condition `c`.
     fn slow(e: *Emitter, pc: u32, saved: ?Reg) Error!Label {
         const lb = try e.s.newLabel();
-        try e.slows.append(e.a, .{ .at = lb, .pc = pc, .saved = saved });
+        try e.slows.append(e.a, .{ .at = lb, .pc = pc, .saved = saved, .labels = e.labels });
         return lb;
     }
 
@@ -1371,10 +1387,12 @@ const Emitter = struct {
     fn loadPlain(e: *Emitter, pc: u32) Error!void {
         const l = e.l;
         try e.settle(pc);
-        const out = try e.guardExit(pc, e.left[pc - e.p.head]);
         try e.cellPtr(e.code.ins[pc].a, .rax);
-        try e.s.cmpMI8(.{ .base = .rax, .disp = @intCast(l.var_tag) }, @intCast(l.var_val));
-        try e.s.jcc(.ne, out);
+        if (!(e.peeled and e.drop[pc - e.p.head])) {
+            const out = try e.guardExit(pc, e.left[pc - e.p.head]);
+            try e.s.cmpMI8(.{ .base = .rax, .disp = @intCast(l.var_tag) }, @intCast(l.var_val));
+            try e.s.jcc(.ne, out);
+        }
         try e.copy(abi.stack, @as(i64, e.depth(pc)) * l.value_size, .rax, l.var_payload);
     }
 
@@ -1388,6 +1406,7 @@ const Emitter = struct {
         const l = e.l;
         const i = e.code.ins[pc];
         if (e.slotReg(i.a) != null or e.slotX(i.a) != null) return;
+        if (e.peeled and e.drop[pc - e.p.head]) return;
         const out = try e.guardExit(pc, e.left[pc - e.p.head]);
         try e.cellPtr(i.a, .rax);
         try s.cmpMI8(.{ .base = .rax, .disp = @intCast(l.var_tag) }, @intCast(l.var_val));
@@ -1438,9 +1457,16 @@ const Emitter = struct {
             e.s.bind(x.at);
             e.s.mark(x.pc);
             if (x.saved) |r| try e.s.pop(r);
+            // The helper goes on in the copy of the body of its path.
+            e.labels = x.labels;
+            e.peeled = if (e.second) |l2| x.labels.ptr == l2.ptr else false;
             const i = e.code.ins[x.pc];
             try e.call(x.pc, helpers.helperOf(i), tier2.runsNoScript(i), false);
         }
+    }
+
+    fn body(e: *Emitter, labels: []Label) Error!void {
+        return bodyOf(e, labels);
     }
 
     fn emitFixes(e: *Emitter) Error!void {
@@ -1448,7 +1474,7 @@ const Emitter = struct {
             e.s.bind(x.at);
             e.s.mark(x.pc);
             try e.fix(x.pc, x.to);
-            try e.s.jmp(e.labels[x.to - e.p.head]);
+            try e.s.jmp(x.labels[x.to - e.p.head]);
         }
     }
 
@@ -1666,8 +1692,44 @@ pub fn assemble(a: Allocator, s: *Asm, code: *const vm.Code, info: *const verify
     for (regs[0..free_at]) |r| if (r == abi.helpers) {
         e.r12_used = true;
     };
-    try s.reserveFor(n, 4 * n + 8);
+    // A loop with checks that stay true from pass to pass has two copies
+    // of its body (#2446).
+    const drop = try lower.peelChecks(a, code, p);
+    defer if (drop) |d| a.free(d);
+    var labels2: []Label = &.{};
+    defer if (drop != null) a.free(labels2);
+    if (drop) |d| {
+        labels2 = try a.alloc(Label, n);
+        for (labels2) |*lb| lb.* = try s.newLabel();
+        e.second = labels2;
+        e.drop = d;
+    }
+    try s.reserveFor(if (drop != null) 2 * n else n, 8 * n + 8);
     try e.entry();
+    try e.body(labels);
+    if (drop != null) {
+        e.peeled = true;
+        e.labels = labels2;
+        @memset(e.known, null);
+        try e.body(labels2);
+    }
+    try e.emitFixes();
+    try e.emitSlows();
+    try e.emitStubs();
+    try e.emitExits();
+    try s.finish();
+}
+
+/// The code of one copy of the body of the loop, with the labels of the
+/// copy.
+fn bodyOf(e: *Emitter, labels: []Label) Error!void {
+    const s = e.s;
+    const p = e.p;
+    const code = e.code;
+    const l = e.l;
+    const n = labels.len;
+    const targets = e.targets;
+    e.skip = false;
     var part: usize = 0;
     for (0..n) |k| {
         const pc: u32 = @intCast(p.head + k);
@@ -1707,9 +1769,4 @@ pub fn assemble(a: Allocator, s: *Asm, code: *const vm.Code, info: *const verify
     }
     // The last instruction of a loop is its jump back: no fall through.
     try s.ud2();
-    try e.emitFixes();
-    try e.emitSlows();
-    try e.emitStubs();
-    try e.emitExits();
-    try s.finish();
 }
