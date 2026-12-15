@@ -3415,7 +3415,11 @@ pub const Interp = struct {
         // A body of the top level of the program of the debugger compiles
         // at its first run, so its lines get `probe` instructions.
         if (@import("probe.zig").enabled and s.runs == 0 and it.probes != null and @import("probe.zig").topBase(it, s) != null) s.runs = 1;
-        // A script that runs one time stays on the general path.
+        // A script that runs one time stays on the general path, but for
+        // a loop at its top: a loop of the top level of a program runs
+        // once and does each pass on the general path (#629).
+        // The debugger stops in such a loop on the general path.
+        if (s.runs == 0 and !(@import("probe.zig").enabled and it.probes != null) and hasTopLoop(s)) s.runs = 1;
         if (s.runs > 0) {
             s.code = try vm.compileNamed(it, s);
             if (drop) {
@@ -5398,4 +5402,15 @@ fn textPieces(comptime fmt: []const u8, comptime Args: type) ?[]const []const u8
         const out = pieces[0..pieces.len].*;
         return &out;
     }
+}
+
+/// True when a command of `s` is `for`, `while`, `foreach`, or `lmap`
+/// with a literal name: the compiler gives it a loop of bytecode.
+fn hasTopLoop(s: *const parse.Script) bool {
+    for (s.cmds) |*cmd| {
+        if (cmd.words.len == 0 or cmd.words[0].kind != .lit or cmd.words[0].kind.lit != .str) continue;
+        const n = cmd.words[0].kind.lit.str;
+        for ([_][]const u8{ "for", "while", "foreach", "lmap" }) |l| if (std.mem.eql(u8, n, l)) return true;
+    }
+    return false;
 }
