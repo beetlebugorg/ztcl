@@ -238,6 +238,41 @@ test "text in the graphics: the small and the big font, and an int" {
     for (0..10) |x| try std.testing.expect(pixelAt(g, x, 16) and pixelAt(g, x, 17));
 }
 
+test "pwm: the timer of the pin, a duty in OCR, and 0 and 255 as plain levels" {
+    var arena: std.heap.ArenaAllocator = .init(std.testing.allocator);
+    defer arena.deinit();
+    var d: front.Diag = .{};
+    // Pin 9 is OC2B, pin 7 is OC4B, on the fans of the CR-10 V3.
+    const img = try gen.compile(arena.allocator(), &board.cr10v3,
+        \\ztcl::board::claim fan
+        \\ztcl::board::pwm 9 128
+        \\ztcl::board::pwm 7 255
+        \\set d 300
+        \\ztcl::board::pwm 9 $d
+    , &d);
+    var trace: std.ArrayList(@import("sim.zig").Write) = .empty;
+    defer trace.deinit(std.testing.allocator);
+    const r = try gen.simulate(std.testing.allocator, &board.cr10v3, img.words, .{ .trace = &trace });
+    defer std.testing.allocator.free(r.out);
+    try std.testing.expectEqual(@backingInt(rt.Code.pwm), r.code);
+    var ocr2b: ?u8 = null;
+    var tccr2a: u8 = 0;
+    var tccr4a: u8 = 0;
+    var porth: u8 = 0;
+    for (trace.items) |w| switch (w.addr) {
+        0xb4 => ocr2b = w.value,
+        0xb0 => tccr2a = w.value,
+        0xa0 => tccr4a = w.value,
+        0x102 => porth = w.value,
+        else => {},
+    };
+    // OCR2B 128 with COM2B1 and fast PWM; timer 4 off and PH4 high.
+    try std.testing.expectEqual(@as(?u8, 128), ocr2b);
+    try std.testing.expectEqual(@as(u8, 0x23), tccr2a);
+    try std.testing.expectEqual(@as(u8, 0), tccr4a & 0x20);
+    try std.testing.expect(porth & 0x10 != 0);
+}
+
 /// The net steps on the pins of the Y driver of the CR-10 V3 in a
 /// trace: each rise of STEP, by the level of DIR at the rise.
 fn netSteps(trace: []const sim.Write, invert: bool) i64 {
@@ -337,6 +372,9 @@ test "the errors of a stepper and an encoder" {
         .{ "ztcl::board::encoder k -a 33", "needs -a PIN and -b PIN" },
         .{ "ztcl::board::encoder k -a 33 -b 31 -steps-per-detent 3", "2 or 4" },
         .{ "ztcl::board::lcd rect 1 2 3", "usage: ztcl::board::lcd rect X Y W H ?-fill?" },
+        .{ "ztcl::board::pwm 9 10", "pin 9 is the part fan" },
+        .{ "ztcl::board::claim fan\nztcl::board::pwm 13 10", "pin 13 has no PWM on cr10v3; the PWM pins are: 10 9 5" },
+        .{ "ztcl::board::claim fan\nset p 9\nztcl::board::pwm $p 10", "the pin of pwm is a number" },
         .{ "ztcl::board::lcd text 0 0 hi -font huge", "no font \"huge\"" },
         .{ "ztcl::board::lcd circle 1 2 3 -empty", "usage: ztcl::board::lcd circle X Y R ?-fill?" },
     };

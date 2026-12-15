@@ -1,0 +1,5 @@
+format 1
+kind   firmware
+name   endstop
+main   main.tcl
+board  cr10v3

@@ -1,0 +1,5 @@
+format 1
+kind   firmware
+name   stepper
+main   main.tcl
+board  cr10v3

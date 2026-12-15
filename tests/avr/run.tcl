@@ -127,5 +127,27 @@ if {![catch {ztcl::avr::check "ztcl::board::claim heater" -board cr10v3} msg] ||
     fail "a claim of heaters: $msg"
 }
 
+# The examples of examples/avr/: each project compiles for its board, and
+# the ones that end give the same output on the fake board and in the
+# simulator.
+set examples [file normalize [file join $dir .. .. examples avr]]
+foreach main [lsort [glob -nocomplain -directory $examples */main.tcl]] {
+    set name [file tail [file dirname $main]]
+    set f [open $main]
+    set text [read $f]
+    close $f
+    if {[catch {ztcl::avr::check $text -board cr10v3} msg]} {
+        fail "example $name: $msg"
+        continue
+    }
+    if {$name ni {stepper fan}} continue
+    set want [fakeRun "ztcl::avr::fake board cr10v3\n$text"]
+    if {[catch {ztcl::avr::run $text -board cr10v3 -max-cycles 400000000} r]} {
+        fail "example $name: $r"
+    } elseif {[dict get $r out] ne $want} {
+        fail "example $name:\n--- ztcl\n$want--- simulator\n[dict get $r out]"
+    }
+}
+
 puts "avr: [expr {$fails ? "$fails failed" : "ok"}]"
 exit [expr {$fails > 0}]
