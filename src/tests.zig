@@ -7075,3 +7075,25 @@ test "a new command changes the epoch only when a cached lookup can change (ztcl
     );
     try std.testing.expectEqualStrings("g own g", try it.str(got));
 }
+
+test "a site of a method keeps its command across the namespaces of objects (ztcl#2469)" {
+    var it: tcl.Interp = undefined;
+    try it.init(std.testing.allocator);
+    defer it.deinit();
+    const got = try it.eval(
+        \\proc f {} { return g }
+        \\proc ::h {} { return gh }
+        \\oo::class create P { method m {} { list [f] [::h] [my n] }; method n {} { return n } }
+        \\set a [P new]; set b [P new]; set c [P new]
+        \\set r [list [$a m] [$b m]]
+        \\proc [info object namespace $b]::f {} { return own }
+        \\lappend r [$a m] [$b m] [$c m]
+        \\rename [info object namespace $b]::f {}
+        \\namespace eval ::q { proc f {} { return q } }
+        \\namespace eval [info object namespace $c] { namespace path ::q }
+        \\lappend r [$a m] [$b m] [$c m]
+        \\namespace eval ::oo::Obj999 { namespace path ::q }
+        \\lappend r [namespace eval ::oo::Obj999 f]
+    );
+    try std.testing.expectEqualStrings("{g gh n} {g gh n} {g gh n} {own gh n} {g gh n} {g gh n} {g gh n} {q gh n} q", try it.str(got));
+}

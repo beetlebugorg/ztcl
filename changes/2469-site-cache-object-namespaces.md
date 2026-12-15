@@ -1,0 +1,1 @@
+- **A command site of a method keeps its command for each object** (#2469): a site with a name that starts with "::" is valid in each namespace, and a site in the namespace of an object is valid in the namespace of each other object while no such namespace has a command other than `my` and `myclass`. A method that runs on many objects then looks up each command one time.

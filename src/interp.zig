@@ -54,6 +54,10 @@ pub const Word = parse.Word;
 pub const ContWord = parse.ContWord;
 pub const Cache = parse.Cache;
 pub const Cmd = parse.Cmd;
+
+/// The bytes at the addresses of `Interp.any_ns` and `Interp.obj_ns`.
+var any_ns_mark: u8 = 0;
+var obj_ns_mark: u8 = 0;
 pub const Fast = parse.Fast;
 pub const Script = parse.Script;
 pub const Level = parse.Level;
@@ -509,6 +513,9 @@ pub const Commands = struct {
     /// `oo::Obj<digits>` and `oo::Obj<digits>::NAME`, has the text "Obj".
     /// It never goes back to false. `Interp.addCommand` reads it.
     obj_text: bool = false,
+    /// The count of keys `oo::Obj<digits>::NAME` with a NAME other than
+    /// `my` and `myclass`. `Interp.siteNs` reads it.
+    obj_ns_cmds: u32 = 0,
 
     pub const empty: Commands = .{};
 
@@ -647,6 +654,7 @@ pub const Commands = struct {
                 n.value_ptr.* = if (n.found_existing) n.value_ptr.* + 1 else 1;
             }
             if (oddObjText(key)) t.obj_text = true;
+            if (objNsExtra(key)) t.obj_ns_cmds += 1;
         }
         if (t.counted) {
             const was = gop.found_existing and shadowOf(key, gop.value_ptr.*);
@@ -678,6 +686,25 @@ pub const Commands = struct {
         return null;
     }
 
+    /// True for a key `oo::Obj<digits>::NAME` with a NAME other than
+    /// `my` and `myclass`.
+    fn objNsExtra(stored: []const u8) bool {
+        const key = bare(stored);
+        const obj = objPart(key) orelse return false;
+        if (obj.len == key.len) return false;
+        const name = key[obj.len + 2 ..];
+        return !std.mem.eql(u8, name, "my") and !std.mem.eql(u8, name, "myclass");
+    }
+
+    /// True when `ns` is a namespace name of the form `oo::Obj<digits>`,
+    /// other than `oo::Obj1` and `oo::Obj2`, the namespaces of the root
+    /// classes, which have no path of `newObject`.
+    pub fn isObjNs(ns: []const u8) bool {
+        const obj = objPart(ns) orelse return false;
+        if (obj.len != ns.len) return false;
+        return !(ns.len == "oo::Obj1".len and (ns[ns.len - 1] == '1' or ns[ns.len - 1] == '2'));
+    }
+
     fn withColons(a: Allocator, key: []const u8) Allocator.Error![]const u8 {
         if (key.len >= 2 and key[0] == ':' and key[1] == ':') return key;
         const k = try a.alloc(u8, key.len + 2);
@@ -704,6 +731,7 @@ pub const Commands = struct {
                 if (n.* == 0) _ = t.per_ns.remove(space);
             } else t.per_ns_valid = false;
         }
+        if (objNsExtra(kv.key)) t.obj_ns_cmds -= 1;
         return .{ .key = bare(kv.key), .value = kv.value };
     }
 
@@ -718,6 +746,7 @@ pub const Commands = struct {
         if (t.counted and !gop.found_existing and shadow(key)) t.shadows += 1;
         t.per_ns_valid = false;
         if (!gop.found_existing and oddObjText(key)) t.obj_text = true;
+        if (!gop.found_existing and objNsExtra(key)) t.obj_ns_cmds += 1;
         return gop;
     }
 };
@@ -1296,6 +1325,12 @@ pub const Interp = struct {
     /// Changes when a command is added, renamed, or deleted. A command
     /// site keeps its looked-up command only for the same epoch.
     epoch: u32 = 1,
+    /// A namespace `oo::Obj<digits>` that `newObject` did not make
+    /// exists, or such a namespace got a path of `namespace path`.
+    /// It never goes back to false (`siteNs`).
+    obj_ns_odd: bool = false,
+    /// True while `newObject` makes the namespace of an object.
+    making_obj_ns: bool = false,
     /// The last epoch where the inlined core commands were original.
     safe_epoch: u32 = 0,
     /// The last epoch where a check found a changed core command.
@@ -2412,6 +2447,11 @@ pub const Interp = struct {
     /// thread start with the release of their parent.
     pub fn setTclVersion(it: *Interp, v: TclVersion) Allocator.Error!void {
         it.tcl = v;
+        // The objects made before and after have other paths (`siteNs`).
+        if (it.oo != null) {
+            it.obj_ns_odd = true;
+            it.epoch += 1;
+        }
         try it.setVersionVars();
         // Tcl 9 has no `tcl_precision`: a double has the shortest form.
         const prec = it.lookup(&it.global, "tcl_precision");
@@ -3716,7 +3756,7 @@ pub const Interp = struct {
         if (it.compute_limit == 0) try it.limitOut();
         it.compute_limit -= 1;
         try it.checkMem();
-        if (c.fast != .none and c.epoch == it.epoch and c.ns == it.ns.ptr) {
+        if (c.fast != .none and c.epoch == it.epoch and it.sameNs(c.ns)) {
             if (comptime check_caches) it.checkFast(c);
             if (it.evalFast(c) catch |e| return it.noteLine(c, e)) |v| return v;
         }
@@ -3771,14 +3811,49 @@ pub const Interp = struct {
         return it.list(v);
     }
 
+    /// The namespace mark of a site for any namespace and for each
+    /// namespace of an object (`siteNs`). No namespace name has these
+    /// addresses.
+    pub const any_ns: [*]const u8 = @ptrCast(&any_ns_mark);
+    pub const obj_ns: [*]const u8 = @ptrCast(&obj_ns_mark);
+
+    /// The namespace mark that a site keeps with the command of `name`,
+    /// found in the current namespace (ztcl#2469). The command of a site
+    /// is valid for the same epoch and a namespace where the lookup gives
+    /// the same command:
+    /// - A name with a leading "::" gives the same command in each
+    ///   namespace (`commandKey`): `any_ns`.
+    /// - In a namespace `oo::Obj<digits>`, a name other than `my` and
+    ///   `myclass` gives the same command in each such namespace while
+    ///   no such namespace has another command (`obj_ns_cmds` is 0), and
+    ///   each has the path of `newObject` (`obj_ns_odd` is false). The
+    ///   lookup tries Q::N, a miss in each such Q, then the same path
+    ///   and the global N. A key of that form that is not `my` or
+    ///   `myclass` of a fresh namespace changes the epoch
+    ///   (`addCommand`), and so does a set of `obj_ns_odd`: `obj_ns`.
+    /// - Else the address of the name of the current namespace.
+    pub fn siteNs(it: *Interp, name: []const u8) [*]const u8 {
+        if (name.len >= 2 and name[0] == ':' and name[1] == ':') return any_ns;
+        if (it.commands.obj_ns_cmds == 0 and !it.obj_ns_odd and Commands.isObjNs(it.ns) and
+            !std.mem.eql(u8, name, "my") and !std.mem.eql(u8, name, "myclass")) return obj_ns;
+        return it.ns.ptr;
+    }
+
+    /// True when a site with the namespace mark `ns` is valid in the
+    /// current namespace (`siteNs`).
+    pub inline fn sameNs(it: *const Interp, ns: [*]const u8) bool {
+        if (ns == it.ns.ptr) return true;
+        return ns == any_ns or (ns == obj_ns and Commands.isObjNs(it.ns));
+    }
+
     /// The command of a site. A literal name stays in the site for the
     /// same epoch and namespace.
     pub fn resolve(it: *Interp, c: *Cmd, argv: []const Value) Error!*Command {
-        if (c.resolved != null and c.epoch == it.epoch and c.ns == it.ns.ptr) {
+        if (c.resolved != null and c.epoch == it.epoch and it.sameNs(c.ns)) {
             if (comptime check_caches) it.checkSite(c.resolved.?, argv[0], "the command of a site");
             return c.resolved.?;
         }
-        if (argv[0] == .str and c.dyn_epoch == it.epoch and c.dyn_ns == it.ns.ptr and
+        if (argv[0] == .str and c.dyn_epoch == it.epoch and it.sameNs(c.dyn_ns) and
             argv[0].str.ptr == c.dyn_name.ptr and argv[0].str.len == c.dyn_name.len)
         {
             if (c.dyn) |d| {
@@ -3792,13 +3867,13 @@ pub const Interp = struct {
         if (c.words[0].kind == .lit and !c.has_expand) {
             c.resolved = command;
             c.epoch = it.epoch;
-            c.ns = it.ns.ptr;
+            c.ns = it.siteNs(name);
             c.fast = if (it.traces.vars != 0 or it.no_inline) .none else cmds.classify(command, c);
         } else if (argv[0] == .str and !c.has_expand) {
             c.dyn = command;
             c.dyn_name = argv[0].str;
             c.dyn_epoch = it.epoch;
-            c.dyn_ns = it.ns.ptr;
+            c.dyn_ns = it.siteNs(name);
         }
         return command;
     }
@@ -3817,7 +3892,7 @@ pub const Interp = struct {
         const s = c orelse return null;
         if (argv.len == 0 or argv[0] != .str) return null;
         const name = argv[0].str;
-        if (s.resolved != null and s.epoch == it.epoch and s.ns == it.ns.ptr and s.words.len > 0 and
+        if (s.resolved != null and s.epoch == it.epoch and it.sameNs(s.ns) and s.words.len > 0 and
             s.words[0].kind == .lit and s.words[0].kind.lit == .str and !s.has_expand)
         {
             const lit = s.words[0].kind.lit.str;
@@ -3826,7 +3901,7 @@ pub const Interp = struct {
                 return s.resolved.?;
             }
         }
-        if (s.dyn != null and s.dyn_epoch == it.epoch and s.dyn_ns == it.ns.ptr and
+        if (s.dyn != null and s.dyn_epoch == it.epoch and it.sameNs(s.dyn_ns) and
             s.dyn_name.ptr == name.ptr and s.dyn_name.len == name.len)
         {
             if (comptime check_caches) it.checkSite(s.dyn.?, argv[0], "siteCommand of a dynamic name");
@@ -4048,6 +4123,10 @@ pub const Interp = struct {
         if (it.namespaces.getKey(name)) |k| return k;
         const copy = try it.alloc().dupe(u8, name);
         try it.namespaces.put(it.alloc(), copy, {});
+        if (!it.making_obj_ns and !it.obj_ns_odd and Commands.isObjNs(copy)) {
+            it.obj_ns_odd = true;
+            it.epoch += 1;
+        }
         if (std.mem.lastIndexOf(u8, copy, "::")) |i| {
             const parent = try it.internNs(copy[0..i]);
             try it.ns_index.childAdded(it, parent);

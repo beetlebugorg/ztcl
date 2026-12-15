@@ -808,6 +808,7 @@ fn nsPath(it: *Interp, args: []const Value) Error!Value {
         out.* = try it.internNs(space);
     }
     try it.ns_paths.put(a, it.ns, path);
+    if (interp.Commands.isObjNs(it.ns)) it.obj_ns_odd = true;
     it.epoch += 1;
     return Value.empty;
 }

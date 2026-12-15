@@ -961,7 +961,10 @@ fn newObject(it: *Interp, st: *State, class: *Object, name_in: ?[]const u8, ns_i
     if (name_in != null and it.commands.contains(key)) return it.failCode("TCL OO OVERWRITE_OBJECT", "can't create object \"{s}\": command already exists with that name", .{name_in.?});
     const fresh = !it.namespaces.contains(space);
     const o = try a.create(Object);
-    o.* = .{ .name = key, .ns = try it.internNs(space), .class = class, .id = id };
+    it.making_obj_ns = true;
+    const ns = it.internNs(space);
+    it.making_obj_ns = false;
+    o.* = .{ .name = key, .ns = try ns, .class = class, .id = id };
     // In Tcl 9.1 the namespace of an object finds the helpers (`callback`,
     // `link`, ...) through its namespace path.
     if (it.tcl9()) {
