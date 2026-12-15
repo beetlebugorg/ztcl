@@ -1792,6 +1792,9 @@ pub const Interp = struct {
     /// swaps with this one (coro.zig), so a yield in a method does not
     /// mix its call with the calls of the resumer.
     oo_calls: std.ArrayList(*anyopaque) = .empty,
+    /// The count of method frames whose declared variables wait for a
+    /// lookup by name (`oo.flushLazy`).
+    lazy_links: u32 = 0,
     /// The terminals of the module `ztcl::vt` (`vt.State`).
     vt_state: ?*anyopaque = null,
     /// The widgets and the bindings of `tui::` (`tui/cmd.zig`), or null.
@@ -4014,11 +4017,28 @@ pub const Interp = struct {
         if (h < vars.len and sameName(vars[h].name, name)) {
             cell = vars[h].cell;
         } else {
-            const i = it.frame.find(it.alloc(), name) orelse return null;
+            const i = it.frame.find(it.alloc(), name) orelse return it.lazyFind(name, hint, false);
             hint.* = @intCast(i);
             cell = vars[i].cell;
         }
         return cell.settle();
+    }
+
+    /// A miss of `slotCell` or `slotTarget`: links the declared variables
+    /// that wait in the frame (`oo.flushLazy`), and looks again.
+    noinline fn lazyFind(it: *Interp, name: []const u8, hint: *u32, keep: bool) ?*Var {
+        if (it.lazy_links == 0) return null;
+        it.flushLazyOf(it.frame) catch return null;
+        const i = it.frame.find(it.alloc(), name) orelse return null;
+        hint.* = @intCast(i);
+        const cell = it.frame.vars.items[i].cell;
+        return if (keep) cell.target() else cell.settle();
+    }
+
+    /// Links the declared variables of a method that wait in the frame
+    /// `f` (`oo.flushLazy`).
+    pub fn flushLazyOf(it: *Interp, f: *Frame) Error!void {
+        if (comptime features.on("oo")) if (it.lazy_links != 0) try @import("oo.zig").flushLazy(it, f);
     }
 
     /// `slotCell` with no settle: an owned list stays owned, for a peek
@@ -4027,7 +4047,7 @@ pub const Interp = struct {
         const vars = it.frame.vars.items;
         const h = hint.*;
         if (h < vars.len and sameName(vars[h].name, name)) return vars[h].cell.target();
-        const i = it.frame.find(it.alloc(), name) orelse return null;
+        const i = it.frame.find(it.alloc(), name) orelse return it.lazyFind(name, hint, true);
         hint.* = @intCast(i);
         return vars[i].cell.target();
     }
@@ -5201,6 +5221,16 @@ pub const Interp = struct {
     }
 
     inline fn lookupIn(it: *Interp, comptime keep: bool, f: *Frame, name: []const u8) ?*Var {
+        const i = f.find(it.alloc(), name) orelse return it.lazyLookup(keep, f, name);
+        const cell = f.vars.items[i].cell;
+        return if (keep) cell.target() else cell.settle();
+    }
+
+    /// A miss of `lookupIn`: links the declared variables that wait in
+    /// the frame (`oo.flushLazy`), and looks again.
+    noinline fn lazyLookup(it: *Interp, comptime keep: bool, f: *Frame, name: []const u8) ?*Var {
+        if (it.lazy_links == 0) return null;
+        it.flushLazyOf(f) catch return null;
         const i = f.find(it.alloc(), name) orelse return null;
         const cell = f.vars.items[i].cell;
         return if (keep) cell.target() else cell.settle();
@@ -5227,6 +5257,7 @@ pub const Interp = struct {
             }
             return it.fail("variable \"{s}\" already exists", .{name});
         }
+        if (it.lazy_links != 0) try it.flushLazyOf(it.frame);
         if (it.frame.find(it.alloc(), name)) |i| {
             const e = it.frame.vars.items[i];
             if (e.cell == target) return if (it.tcl9()) it.failCode("TCL UPVAR SELF", "can't upvar from variable to itself", .{}) else it.fail("can't upvar from variable to itself", .{});

@@ -2040,6 +2040,7 @@ const StringSub = stringcmd.StringSub;
 
 fn namesList(it: *Interp, frame: *interp.Frame, pattern: ?[]const u8, links: bool) Error!Value {
     var out: std.ArrayList(Value) = .empty;
+    try it.flushLazyOf(frame);
     try chargeEntries(it, frame.vars.items.len);
     for (frame.vars.items) |e| {
         // The global frame also has the variables of the namespaces, by

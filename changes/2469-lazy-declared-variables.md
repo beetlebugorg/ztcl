@@ -1,0 +1,1 @@
+- **A method links only the declared variables that it reaches** (#2469): a declared variable that the body of a method does not name links at the first lookup by name in the frame of the method, such as `upvar`, `uplevel`, `info vars`, or `set $name`. An accessor of one field of a class with many declared variables makes one link in place of one for each variable.

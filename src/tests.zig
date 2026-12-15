@@ -7124,3 +7124,34 @@ test "the plain instances of a class share its call chains (ztcl#2469)" {
     );
     try std.testing.expectEqualStrings("BA BA XBA BA BA XBA MBA BA XBA2 MBA2 BA2 FXBA2 FMBA2 FBA2 0 1", try it.str(got));
 }
+
+test "a declared variable that the body does not name links at the first lookup by name (ztcl#2469)" {
+    var it: tcl.Interp = undefined;
+    try it.init(std.testing.allocator);
+    defer it.deinit();
+    const got = try it.eval(
+        \\proc peek {n} { upvar 1 $n v; return $v }
+        \\proc poke {n x} { upvar 1 $n v; set v $x }
+        \\proc up {s} { uplevel 1 $s }
+        \\oo::class create P {
+        \\    variable a b c d
+        \\    constructor {} { set a 1; set b 2; set c 3; set d 4 }
+        \\    method geta {} { return $a }
+        \\    method viaUpvar {} { peek b }
+        \\    method viaPoke {} { poke c 30; return [my getc] }
+        \\    method getc {} { return $c }
+        \\    method viaUplevel {} { up {set d} }
+        \\    method dyn {} { set n [string cat "" b]; set $n }
+        \\    method vars {} { lsort [info vars] }
+        \\    method locals {} { lsort [info locals] }
+        \\    method exists {} { set n d; info exists $n }
+        \\    method tr {} { set n c; set ::log {}; trace add variable $n write {apply {args {lappend ::log w}}}; my getc; poke c 5; set ::log }
+        \\    method gl {} { global g; set g 7; set n b; return [set $n] }
+        \\}
+        \\set p [P new]
+        \\set r {}
+        \\foreach m {geta viaUpvar viaPoke viaUplevel dyn vars locals exists tr gl} { lappend r [$p $m] }
+        \\lappend r [$p getc]
+    );
+    try std.testing.expectEqualStrings("1 2 30 4 2 {a b c d} {} 1 w 2 5", try it.str(got));
+}

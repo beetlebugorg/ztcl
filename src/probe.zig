@@ -959,6 +959,7 @@ fn stackText(it: *Interp, locals: bool, max: usize) []const u8 {
 pub fn localsOf(it: *Interp, fr: *interp.Frame, max: usize) Error!Value {
     const a = it.alloc();
     var out: std.ArrayList(Value) = .empty;
+    try it.flushLazyOf(fr);
     for (fr.vars.items) |e| {
         const text: []const u8 = switch (e.cell.target().v) {
             .val, .owned => |v| try it.str(v),

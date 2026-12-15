@@ -45,6 +45,10 @@ const Method = struct {
     stamp: u32 = 0,
     /// The epoch of the state at the last check of `stamp`.
     proc_epoch: u64 = 0,
+    /// The declared variables that the text of the body does not have.
+    /// `::oo::Link` links them only when a lookup by name in the frame
+    /// of the method misses (`flushLazy`).
+    lazy: []const []const u8 = &.{},
     forward: []const Value = &.{},
     native: ?Native = null,
     /// The export flag, or null for the rule of the name.
@@ -168,6 +172,10 @@ const Call = struct {
     kind: enum { method, ctor, dtor } = .method,
     /// The record of the caller, for `self caller`.
     from: ?*Call = null,
+    /// The frame of the method while the names `lazy` wait for their
+    /// links (`flushLazy`), or null.
+    lazy_frame: ?*interp.Frame = null,
+    lazy: []const []const u8 = &.{},
 };
 
 pub const State = struct {
@@ -1406,17 +1414,29 @@ fn procOf(it: *Interp, st: *State, m: *Method) Error!*interp.Proc {
     };
     const a = it.alloc();
     var body = m.body;
+    m.lazy = &.{};
     if (vars.len > 0 or pvars.len > 0) {
         // The declared variables link at the start of the body, on the
         // first line, so the line numbers of the body stay.
         var text: std.ArrayList(u8) = .empty;
         if (vars.len > 0) {
+            // A name that the text of the body does not have can reach
+            // the frame only by a lookup by name: it links at the first
+            // miss of such a lookup (`flushLazy`). A name with ":" or
+            // "(" links at the start.
+            const body_text = try it.str(m.body);
+            var lazy: std.ArrayList([]const u8) = .empty;
             try text.appendSlice(a, "::oo::Link");
             for (vars) |v| {
+                if (std.mem.indexOf(u8, body_text, v) == null and std.mem.indexOfAny(u8, v, ":(") == null) {
+                    try lazy.append(a, v);
+                    continue;
+                }
                 try text.append(a, ' ');
                 try value.appendElement(a, &text, v, true);
             }
             try text.append(a, ';');
+            m.lazy = lazy.items;
         }
         if (pvars.len > 0) {
             try text.print(a, "::oo::LinkPrivate {d}", .{m.owner.id});
@@ -1514,6 +1534,10 @@ fn run(it: *Interp, st: *State, call: *Call) Error!Value {
             if (args.len < last_required or (args.len > p.params.len and !p.has_args)) return usage(it, call, p);
             p.ns = call.obj.ns;
             call.level = it.frame.level + 1;
+            defer if (call.lazy_frame != null) {
+                call.lazy_frame = null;
+                it.lazy_links -= 1;
+            };
             // `it.oo_calls` names this record, and its fields stay in use.
             const mark = try it.beginProcBody(call.argv, &.{ @intFromPtr(call.obj), @intFromPtr(call.chain.ptr), @intFromPtr(call.name.ptr), @intFromPtr(m), @intFromPtr(p) });
             defer it.endProcBody(mark);
@@ -1885,12 +1909,61 @@ fn cmdLink(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
     }
     for (argv[1..]) |v| {
         const name = try it.str(v);
-        const entry = try linkCell(it, owner, name);
+        const entry = try linkCell(it, owner, it.ns, name);
         it.linkVar(name, entry.settle()) catch |e| {
             if (e == error.OutOfMemory) return e;
         };
     }
+    // The names of the method that wait for a lookup by name.
+    if (it.oo != null) {
+        const stack = calls(it);
+        if (stack.len > 0) {
+            const c = stack[stack.len - 1];
+            const m = c.chain[c.at].m;
+            if (m.lazy.len > 0 and c.level == it.frame.level and c.lazy_frame == null and m.kind == .proc) {
+                if (owner != null) {
+                    c.lazy_frame = it.frame;
+                    c.lazy = m.lazy;
+                    it.lazy_links += 1;
+                } else for (m.lazy) |name| {
+                    const entry = try linkCell(it, null, it.ns, name);
+                    it.linkVar(name, entry.settle()) catch |e| {
+                        if (e == error.OutOfMemory) return e;
+                    };
+                }
+            }
+        }
+    }
     return Value.empty;
+}
+
+/// Links the declared variables of the method of the frame `f` that
+/// wait for a lookup by name (`Method.lazy`). Each lookup by name in a
+/// frame, each list of its variables, and each link into it calls this
+/// first when a frame waits (`Interp.lazy_links`), so a script sees each
+/// declared variable as a link from the start of the method: a name
+/// that the text of the body does not have can reach the frame in no
+/// other way.
+pub fn flushLazy(it: *Interp, f: *interp.Frame) Error!void {
+    const stack = calls(it);
+    var i = stack.len;
+    while (i > 0) {
+        i -= 1;
+        const c = stack[i];
+        if (c.lazy_frame != f) continue;
+        c.lazy_frame = null;
+        it.lazy_links -= 1;
+        const saved = it.frame;
+        it.frame = f;
+        defer it.frame = saved;
+        for (c.lazy) |name| {
+            const entry = try linkCell(it, c.obj, c.obj.ns, name);
+            it.linkVar(name, entry.settle()) catch |e| {
+                if (e == error.OutOfMemory) return e;
+            };
+        }
+        return;
+    }
 }
 
 /// `::oo::LinkPrivate ID name ...`: links the private variables of a
@@ -1908,7 +1981,7 @@ fn cmdLinkPrivate(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
     const id = try it.str(argv[1]);
     for (argv[2..]) |v| {
         const name = try it.str(v);
-        const entry = try linkCell(it, owner, try std.fmt.allocPrint(it.alloc(), "{s} : {s}", .{ id, name }));
+        const entry = try linkCell(it, owner, it.ns, try std.fmt.allocPrint(it.alloc(), "{s} : {s}", .{ id, name }));
         it.linkVar(name, entry.settle()) catch |e| {
             if (e == error.OutOfMemory) return e;
         };
@@ -1918,20 +1991,22 @@ fn cmdLinkPrivate(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
 
 /// The cell of the global entry of `name` in the current namespace.
 /// The cache of `owner`, an object with that namespace, keeps the cell.
-fn linkCell(it: *Interp, owner: ?*Object, name: []const u8) Error!*interp.Var {
+fn linkCell(it: *Interp, owner: ?*Object, space: []const u8, name: []const u8) Error!*interp.Var {
     if (owner) |o| {
         for (o.links.items) |*l| if (sameName(l.name, name)) {
             if (l.drops == it.global_drops) return l.cell;
             // An unset removed a global entry, maybe this one.
-            l.cell = try it.globalEntry(try std.fmt.allocPrint(it.alloc(), "{s}::{s}", .{ it.ns, name }));
+            l.cell = try it.globalEntry(try std.fmt.allocPrint(it.alloc(), "{s}::{s}", .{ space, name }));
             l.drops = it.global_drops;
             return l.cell;
         };
     }
     const a = it.alloc();
-    const cell = try it.globalEntry(try std.fmt.allocPrint(a, "{s}::{s}", .{ it.ns, name }));
+    const cell = try it.globalEntry(try std.fmt.allocPrint(a, "{s}::{s}", .{ space, name }));
     if (owner) |o| {
-        if (o.links.items.len < max_links) try o.links.append(a, .{ .name = try a.dupe(u8, name), .cell = cell, .drops = it.global_drops });
+        // The name is a string of the body or of the variable list,
+        // which does not change, so a hit compares the address first.
+        if (o.links.items.len < max_links) try o.links.append(a, .{ .name = name, .cell = cell, .drops = it.global_drops });
     }
     return cell;
 }
