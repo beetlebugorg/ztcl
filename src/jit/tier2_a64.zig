@@ -678,6 +678,29 @@ const Emitter = struct {
         };
     }
 
+    /// For a compare of an integer with a double: false for a literal
+    /// integer past 2^53, which `scvtf` rounds, and a guard that exits for
+    /// such a value in a register, so the interpreter compares it exactly
+    /// (ztcl#2475).
+    fn exactInt(e: *Emitter, pc: u32, o: Operand) Error!bool {
+        const s = e.s;
+        switch (o.loc) {
+            .d => {},
+            .lit => |index| {
+                const v = e.code.lits[index].int;
+                if (v > (1 << 53) or v < -(1 << 53)) return false;
+            },
+            .g => |r| {
+                try s.movImm(rcx, 1 << 53);
+                try s.opR(.add, rcx, rcx, r, .lsl, 0);
+                try s.movImm(rax, 1 << 54);
+                try s.cmpR(rcx, rax, .lsl, 0);
+                try s.bcond(.hi, try e.guardExit(pc, e.left[pc - e.p.head]));
+            },
+        }
+        return true;
+    }
+
     fn inD(e: *Emitter, o: Operand, scratch: DReg) Error!DReg {
         switch (o.loc) {
             .d => |x| return x,
@@ -738,7 +761,11 @@ const Emitter = struct {
                 if (!isDouble(a) and !isDouble(b)) return false;
                 const op: expr.BinOp = @fromBackingInt(@intCast(i.x));
                 if (op == .lt or op == .le or op == .gt or op == .ge or op == .eq or op == .ne) {
+                    if (a.loc == .lit and !try e.exactInt(pc, a)) return false;
+                    if (b.loc == .lit and !try e.exactInt(pc, b)) return false;
                     try e.settleBelow(pc, k);
+                    _ = try e.exactInt(pc, a);
+                    _ = try e.exactInt(pc, b);
                     const ax = try e.inD(a, dx0);
                     const bx = try e.inD(b, dx1);
                     try s.fcmp(ax, bx);
@@ -789,7 +816,10 @@ const Emitter = struct {
                 const a = e.slotOperand(i.a);
                 const b = if (i.op == .jf_vv) e.slotOperand(i.b) else Operand{ .loc = .{ .lit = i.b }, .finite = true };
                 if (!isDouble(a) and !isDouble(b)) return false;
+                if (b.loc == .lit and !try e.exactInt(pc, b)) return false;
                 try e.settle(pc);
+                _ = try e.exactInt(pc, a);
+                _ = try e.exactInt(pc, b);
                 const ax = try e.inD(a, dx0);
                 const bx = try e.inD(b, dx1);
                 try s.fcmp(ax, bx);
