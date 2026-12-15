@@ -129,6 +129,13 @@ pub const Pool = struct {
         p.free_committed = 0;
     }
 
+    /// True when `alloc` of `len` bytes gives a new mapping of its own,
+    /// whose bytes are all zero. A run of an arena can hold the bytes of
+    /// its last use.
+    pub fn fresh(len: usize) bool {
+        return len / page > max_run;
+    }
+
     /// `len` bytes, a multiple of `page`, at an address that is a multiple
     /// of `page`, or null.
     pub fn alloc(p: *Pool, len: usize) ?[*]u8 {

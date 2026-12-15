@@ -1,0 +1,1 @@
+- **Fewer page faults for large lists (#2486).** The heap keeps a dead large block that holds addresses for its next use, as it kept a block of bytes. It does not clear a new mapping of the system, which is already zero. `lsort` of a long list then gets its buffers again with no new mapping.

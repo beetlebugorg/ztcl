@@ -470,7 +470,9 @@ pub const Heap = struct {
         h.freeMeta(s);
     }
 
-    const SpanMem = struct { mem: [*]u8, pooled: bool };
+    /// `zero` is true when each byte of the memory is zero: a new mapping
+    /// of the system. A large block that a scan reads then needs no clear.
+    const SpanMem = struct { mem: [*]u8, pooled: bool, zero: bool = false };
 
     /// The memory of a span of `len` bytes: from the page pool when the
     /// heap has one and the alignment is at most a page, else from the
@@ -485,7 +487,7 @@ pub const Heap = struct {
                 _ = c.func(c.ctx, len, false);
                 return null;
             };
-            return .{ .mem = mem, .pooled = true };
+            return .{ .mem = mem, .pooled = true, .zero = pagepool.Pool.fresh(std.mem.alignForward(usize, len, pagepool.page)) };
         };
         const mem = h.backing.rawAlloc(len, a, 0) orelse return null;
         return .{ .mem = mem, .pooled = false };
@@ -502,8 +504,7 @@ pub const Heap = struct {
     }
 
     /// A kept large block of `size` bytes and alignment `a`, or null.
-    fn takeSpareLarge(h: *Heap, size: usize, a: Alignment, noscan: bool) ?SpanMem {
-        if (!noscan) return null;
+    fn takeSpareLarge(h: *Heap, size: usize, a: Alignment) ?SpanMem {
         for (&h.spare_large) |*e| {
             if (e.len == size and e.alignment == a) if (e.ptr) |p| {
                 if (e.pooled) {
@@ -517,15 +518,18 @@ pub const Heap = struct {
         return null;
     }
 
-    /// Frees a dead large span. A `noscan` block goes to `spare_large`
-    /// when a place is free (an empty place, or the place of a smaller
-    /// block) and the kept blocks stay within `spare_large_bytes`. Each
+    /// Frees a dead large span. The block goes to `spare_large` when a
+    /// place is free (an empty place, or the place of a smaller block)
+    /// and the kept blocks stay within `spare_large_bytes`. A block that
+    /// a scan reads goes there too: its next use clears it, as a new
+    /// block (`allocLarge`), and the sort of a long list then gets its
+    /// buffers again with no new mapping and no page faults. Each
     /// block that leaves the list goes back to the page pool or to the
     /// backing allocator. The pool unmaps a run above 1 MiB at its free and
     /// gives other free pages back to the system at a trim, so without the
     /// list each large string of a loop got new pages (ztcl#1641).
     fn freeLarge(h: *Heap, s: *Span, poison: bool) void {
-        if (poison or !s.noscan or s.len > spare_large_bytes) return h.freeSpan(s);
+        if (poison or s.len > spare_large_bytes) return h.freeSpan(s);
         var at: ?*SpareLarge = null;
         for (&h.spare_large) |*e| {
             if (e.ptr == null) {
@@ -677,7 +681,7 @@ pub const Heap = struct {
         const a = alignment.max(span_align);
         const size = std.mem.alignForward(usize, len, 16);
         const noscan = alignment.toByteUnits() < @sizeOf(usize);
-        const got: SpanMem = h.takeSpareLarge(size, a, noscan) orelse
+        const got: SpanMem = h.takeSpareLarge(size, a) orelse
             h.spanMem(size, a) orelse return null;
         const mem = got.mem;
         const s = h.makeSpan(1, .{
@@ -701,7 +705,7 @@ pub const Heap = struct {
             h.freeSpan(s);
             return null;
         };
-        if (!noscan) @memset(mem[0..size], 0);
+        if (!noscan and !got.zero) @memset(mem[0..size], 0);
         return mem;
     }
 
@@ -1674,6 +1678,32 @@ test "a large string block of the page pool comes again with no charge while it 
     charge.limit = std.math.maxInt(usize);
     const last = try a.alloc(u8, 2 << 20);
     if (!fill_dead) try std.testing.expectEqual(first.ptr, last.ptr);
+}
+
+test "a large block of addresses comes again from the kept blocks with only zero words" {
+    if (!pagepool.supported) return error.SkipZigTest;
+    var h = Heap.init(std.testing.allocator);
+    defer h.deinit();
+    var charge: TestCharge = .{};
+    h.usePool(.{ .ctx = &charge, .func = TestCharge.func }, std.testing.allocator);
+    const a = h.allocator();
+    var ctx: u8 = 0;
+    h.roots_ctx = &ctx;
+    h.roots_fn = noRoots;
+    // A new mapping of the pool is zero, so the heap does not clear it.
+    // `rawAlloc` shows the bytes of the heap: `alloc` of a build with
+    // safety checks fills them.
+    const n = (2 << 20) / @sizeOf(usize);
+    const first: []usize = @as([*]usize, @ptrCast(@alignCast(a.rawAlloc(n * @sizeOf(usize), .of(usize), 0).?)))[0..n];
+    for (first) |w| try std.testing.expectEqual(@as(usize, 0), w);
+    // Old addresses in the dead block: its next use must not show them.
+    const small = try a.alloc(usize, 4);
+    @memset(first, @intFromPtr(small.ptr));
+    collect(&h);
+    const again: []usize = @as([*]usize, @ptrCast(@alignCast(a.rawAlloc(n * @sizeOf(usize), .of(usize), 0).?)))[0..n];
+    if (!fill_dead) try std.testing.expectEqual(first.ptr, again.ptr);
+    for (again) |w| try std.testing.expectEqual(@as(usize, 0), w);
+    try std.testing.expectEqual(h.bytes, charge.used);
 }
 
 var test_root: usize = 0;
