@@ -28,6 +28,7 @@
 //! SPDX-License-Identifier: BSD-2-Clause
 
 const std = @import("std");
+const font = @import("font.zig");
 const enc = @import("enc.zig");
 const board_mod = @import("board.zig");
 const Board = board_mod.Board;
@@ -121,6 +122,8 @@ pub const Routine = enum {
     gfx_cy,
     gfx_plot,
     gfx_get,
+    gfx_at,
+    gfx_char,
     motion_isr,
 };
 
@@ -168,6 +171,10 @@ pub const Rt = struct {
     /// The data address of the frame of the graphics: 64 rows of 16
     /// bytes, then 8 bytes with a bit for each changed row.
     gfx: u16 = 0,
+    /// The program draws text in the graphics: the font goes in the data
+    /// at the byte address `font`.
+    text: bool = false,
+    font: u32 = 0,
     /// The steppers and encoders of the script, run by Timer1.
     motion: ?motion.Motion = null,
 
@@ -392,6 +399,10 @@ pub const Rt = struct {
         if (d.bytes.items.len % 2 != 0) try d.bytes.append(gpa, 0);
         rt.stop_texts = d.base + @as(u32, @intCast(d.bytes.items.len));
         for (texts) |t| try d.bytes.appendSlice(gpa, &.{ @truncate(t), @truncate(t >> 8) });
+        if (rt.text) {
+            rt.font = d.base + @as(u32, @intCast(d.bytes.items.len));
+            try d.bytes.appendSlice(gpa, &font.table);
+        }
         // "error: " and " at line ".
         _ = try d.string(gpa, "\nerror: ");
         _ = try d.string(gpa, " at line ");
@@ -456,6 +467,10 @@ pub const Rt = struct {
                     try rt.e(.in, .{ .a = 0, .k = reg.GPIOR1 - 0x20 });
                     try rt.e(.sbrc, .{ .a = 0, .b = 0 });
                     try a.branch(.jmp, 0, try rt.label(.lcd_char));
+                    if (rt.text) {
+                        try rt.e(.sbrc, .{ .a = 0, .b = 1 });
+                        try a.branch(.jmp, 0, try rt.label(.gfx_char));
+                    }
                 }
                 const wait = try a.newLabel();
                 a.bind(wait);
@@ -824,6 +839,113 @@ pub const Rt = struct {
                 try rt.e(.eor, .{ .a = 22, .b = 22 });
                 a.bind(fin);
                 for ([_]u8{ 23, 24, 25 }) |q| try rt.e(.eor, .{ .a = q, .b = q });
+                try rt.e(.ret, .{});
+            },
+            .gfx_at => {
+                // r22 x, r20 y, r18 the scale: the place of the next
+                // character of the text in the graphics.
+                const st = rt.gfx + 1032;
+                try rt.e(.sts, .{ .a = 22, .k = st });
+                try rt.e(.sts, .{ .a = 20, .k = st + 1 });
+                try rt.e(.sts, .{ .a = 18, .k = st + 2 });
+                try rt.e(.ret, .{});
+            },
+            .gfx_char => {
+                // r24: a character. Draws its glyph at the place of the
+                // text, each pixel a square of the scale, and moves the
+                // place past it and a column of space. A pixel outside the
+                // display is left out; a character that starts past the
+                // right edge draws nothing. It keeps each register: puts
+                // and the digits of an int call it in their loops.
+                const st = rt.gfx + 1032;
+                const saved = [_]u8{ 0, 2, 3, 4, 5, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 30, 31 };
+                const done = try a.newLabel();
+                const known = try a.newLabel();
+                for (saved) |q| try rt.e(.push, .{ .a = q });
+                try rt.e(.lds, .{ .a = 2, .k = st });
+                try rt.e(.lds, .{ .a = 3, .k = st + 1 });
+                try rt.e(.lds, .{ .a = 4, .k = st + 2 });
+                try rt.e(.mov, .{ .a = 16, .b = 2 });
+                try rt.e(.cpi, .{ .a = 16, .k = 128 });
+                try rt.br(.brbc, .c, done);
+                // Z = the glyph: font + (c - 32) * 6, with ? for a code
+                // outside 32 to 126.
+                try rt.e(.subi, .{ .a = 24, .k = font.first });
+                try rt.e(.cpi, .{ .a = 24, .k = font.count });
+                try rt.br(.brbs, .c, known);
+                try rt.ldi(24, '?' - font.first);
+                a.bind(known);
+                try rt.e(.mov, .{ .a = 30, .b = 24 });
+                try rt.e(.eor, .{ .a = 31, .b = 31 });
+                try rt.e(.add, .{ .a = 30, .b = 30 });
+                try rt.e(.adc, .{ .a = 31, .b = 31 });
+                try rt.e(.movw, .{ .a = 26, .b = 30 });
+                try rt.e(.add, .{ .a = 30, .b = 30 });
+                try rt.e(.adc, .{ .a = 31, .b = 31 });
+                try rt.e(.add, .{ .a = 30, .b = 26 });
+                try rt.e(.adc, .{ .a = 31, .b = 27 });
+                const neg: u16 = 0 -% @as(u16, @intCast(rt.font));
+                try rt.e(.subi, .{ .a = 30, .k = @intCast(neg & 0xff) });
+                try rt.e(.sbci, .{ .a = 31, .k = @intCast(neg >> 8) });
+                try rt.e(.lpm_zp, .{ .a = 19 });
+                // Each column: r21 its bits, r25 the y of the row, r23
+                // the count of rows.
+                const col = try a.newLabel();
+                const gap = try a.newLabel();
+                a.bind(col);
+                try rt.e(.@"and", .{ .a = 19, .b = 19 });
+                try rt.br(.brbs, .z, gap);
+                try rt.e(.lpm_zp, .{ .a = 21 });
+                try rt.e(.mov, .{ .a = 25, .b = 3 });
+                try rt.ldi(23, font.rows);
+                const row = try a.newLabel();
+                const off = try a.newLabel();
+                a.bind(row);
+                try rt.e(.sbrs, .{ .a = 21, .b = 0 });
+                try a.branch(.rjmp, 0, off);
+                // The square: dy in r24, dx in r5.
+                try rt.e(.mov, .{ .a = 24, .b = 4 });
+                const sy = try a.newLabel();
+                a.bind(sy);
+                try rt.e(.mov, .{ .a = 5, .b = 4 });
+                const sx = try a.newLabel();
+                const skip = try a.newLabel();
+                a.bind(sx);
+                // x = r2 + r4 - r5, y = r25 + r4 - r24.
+                try rt.e(.mov, .{ .a = 22, .b = 2 });
+                try rt.e(.add, .{ .a = 22, .b = 4 });
+                try rt.e(.sub, .{ .a = 22, .b = 5 });
+                try rt.e(.cpi, .{ .a = 22, .k = 128 });
+                try rt.br(.brbc, .c, skip);
+                try rt.e(.mov, .{ .a = 20, .b = 25 });
+                try rt.e(.add, .{ .a = 20, .b = 4 });
+                try rt.e(.sub, .{ .a = 20, .b = 24 });
+                try rt.e(.cpi, .{ .a = 20, .k = 64 });
+                try rt.br(.brbc, .c, skip);
+                try rt.ldi(18, 1);
+                try rt.call(.gfx_pixel);
+                a.bind(skip);
+                try rt.e(.dec, .{ .a = 5 });
+                try rt.br(.brbc, .z, sx);
+                try rt.e(.dec, .{ .a = 24 });
+                try rt.br(.brbc, .z, sy);
+                a.bind(off);
+                try rt.e(.lsr, .{ .a = 21 });
+                try rt.e(.add, .{ .a = 25, .b = 4 });
+                try rt.e(.dec, .{ .a = 23 });
+                try rt.br(.brbc, .z, row);
+                try rt.e(.add, .{ .a = 2, .b = 4 });
+                try rt.e(.dec, .{ .a = 19 });
+                try a.branch(.rjmp, 0, col);
+                a.bind(gap);
+                try rt.e(.add, .{ .a = 2, .b = 4 });
+                try rt.e(.sts, .{ .a = 2, .k = st });
+                a.bind(done);
+                var i: usize = saved.len;
+                while (i > 0) {
+                    i -= 1;
+                    try rt.e(.pop, .{ .a = saved[i] });
+                }
                 try rt.e(.ret, .{});
             },
             .gfx_line => {

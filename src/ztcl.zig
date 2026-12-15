@@ -408,6 +408,7 @@ test {
     _ = @import("avr/board.zig");
     _ = @import("avr/hex.zig");
     _ = @import("avr/gen_tests.zig");
+    _ = @import("avr/font.zig");
     _ = @import("subset/front.zig");
     _ = @import("subset/bound.zig");
     _ = @import("avr/st7920.zig");

@@ -220,6 +220,24 @@ test "the shapes of the display: rect, circle, arc, invert, clipped at the edge"
     try std.testing.expect(pixelAt(g, 115, 60));
 }
 
+test "text in the graphics: the small and the big font, and an int" {
+    const out, const r = try run(&board.cr10v3,
+        \\set n 7
+        \\ztcl::board::lcd text 0 0 "A$n"
+        \\ztcl::board::lcd text 0 10 "A" -font big
+        \\ztcl::board::lcd show
+    );
+    defer std.testing.allocator.free(out);
+    try std.testing.expectEqualStrings("", out);
+    const g = &r.gdram.?;
+    // The bar of the A on row 3, the 7 after a column of space, and the
+    // big A at 2 times: its bar on rows 16 and 17.
+    for (0..5) |x| try std.testing.expect(pixelAt(g, x, 3));
+    try std.testing.expect(!pixelAt(g, 5, 0));
+    try std.testing.expect(pixelAt(g, 6, 0));
+    for (0..10) |x| try std.testing.expect(pixelAt(g, x, 16) and pixelAt(g, x, 17));
+}
+
 /// The net steps on the pins of the Y driver of the CR-10 V3 in a
 /// trace: each rise of STEP, by the level of DIR at the rise.
 fn netSteps(trace: []const sim.Write, invert: bool) i64 {
@@ -319,6 +337,7 @@ test "the errors of a stepper and an encoder" {
         .{ "ztcl::board::encoder k -a 33", "needs -a PIN and -b PIN" },
         .{ "ztcl::board::encoder k -a 33 -b 31 -steps-per-detent 3", "2 or 4" },
         .{ "ztcl::board::lcd rect 1 2 3", "usage: ztcl::board::lcd rect X Y W H ?-fill?" },
+        .{ "ztcl::board::lcd text 0 0 hi -font huge", "no font \"huge\"" },
         .{ "ztcl::board::lcd circle 1 2 3 -empty", "usage: ztcl::board::lcd circle X Y R ?-fill?" },
     };
     for (cases) |c| {

@@ -35,7 +35,7 @@ pub const modules: []const mods.Module = &.{.{
     .name = "ztcl::avr",
     .version = "0.1",
     .install = install,
-    .script = @embedFile("fake.tcl") ++ "\nnamespace eval ::ztcl::avr::fake::lib {\n" ++ @embedFile("lcd.tcl") ++ "\n}\n",
+    .script = "namespace eval ::ztcl::avr::fake {variable fontArt {" ++ @embedFile("font5x7.txt") ++ "}}\n" ++ @embedFile("fake.tcl") ++ "\nnamespace eval ::ztcl::avr::fake::lib {\n" ++ @embedFile("lcd.tcl") ++ "\n}\n",
 }};
 
 fn install(it: *Interp) interp.Error!void {

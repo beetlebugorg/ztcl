@@ -2,3 +2,5 @@
 <!-- area: Modules -->
 
 The display has shapes: `lcd rect` and `lcd circle`, each with `-fill`, `lcd arc` with the angles of Tk, and `lcd invert`. The shapes are procs of the subset in `src/avr/lcd.tcl`, which the compiler links only when a script uses them, and they clip at the edge of the display.
+
+`lcd text X Y STRING ?-font small|big?` draws text in the graphics, with a 5x7 proportional font in flash and tabular digits. The font goes into a program only when the program draws text.
