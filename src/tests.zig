@@ -7174,3 +7174,16 @@ test "the recent dynamic names keep their commands only for the epoch (ztcl#2469
     );
     try std.testing.expectEqualStrings("0 0 0 0 0 {0 0 0 0 0} {0 0 1 1 1}", try it.str(got));
 }
+
+test "append: a write trace runs once for each value (ztcl#2490)" {
+    var it: tcl.Interp = undefined;
+    try it.init(std.testing.allocator);
+    defer it.deinit();
+    const cases = [_][2][]const u8{
+        .{ "set ::log {}; set l {}; trace add variable l write {apply {args {lappend ::log $::l}}}; append l a b c; set ::log", "a ab abc" },
+        .{ "proc p {} {set ::log {}; set l x; trace add variable l write {apply {args {upvar 1 l v; lappend ::log $v}}}; append l 1 2; set ::log}; p", "x1 x12" },
+        .{ "set ::log {}; array set a {}; trace add variable a write {apply {args {lappend ::log $::a(k)}}}; append a(k) p q; set ::log", "p pq" },
+        .{ "set m {}; append m a b c", "abc" },
+    };
+    for (cases) |c| try std.testing.expectEqualStrings(c[1], try it.str(try it.eval(c[0])));
+}
