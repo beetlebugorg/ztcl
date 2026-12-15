@@ -68,7 +68,7 @@ set TASKS {
     awfy_richards {awfy ms 3 1}
     awfy_deltablue {awfy ms {3 1000} {1 100}}
     awfy_json {awfy ms 10 1}
-    awfy_havlak {awfy ms {1 1 5} {1 1 0}}
+    awfy_havlak {awfy ms {1 1 0 3} {1 1 0 1}}
     awfy_cd {awfy ms {1 10} {1 2}}
     awfy_list {awfy ms 1500 2}
     awfy_bounce {awfy ms 1500 2}

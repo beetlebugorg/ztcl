@@ -15,6 +15,10 @@
 set iterations [expr {$argc > 0 ? [lindex $argv 0] : 1}]
 set innerIterations [expr {$argc > 1 ? [lindex $argv 1] : 1}]
 set findLoopIterations [expr {$argc > 2 ? [lindex $argv 2] : 5}]
+# The count of the outer loop trees of the graph: 10 in the suite. A
+# smaller count gives a smaller graph, with no result of the suite to
+# check: the program then prints its result, for a compare with tclsh.
+set parLoops [expr {$argc > 3 ? [lindex $argv 3] : 10}]
 
 set UNVISITED 2147483647
 set MAXNONBACKPREDS [expr {32 * 1024}]
@@ -454,15 +458,15 @@ proc verifyResult {result innerIterations} {
     return [expr {$result eq [dict get $expect $innerIterations]}]
 }
 
-proc benchmark {innerIterations findLoopIterations} {
+proc benchmark {innerIterations findLoopIterations parLoops} {
     set app [LoopTesterApp new]
-    set result [$app main $innerIterations $findLoopIterations 10 10 5]
+    set result [$app main $innerIterations $findLoopIterations $parLoops 10 5]
     $app destroy
     return $result
 }
 
 for {set i 0} {$i < $iterations} {incr i} {
-    set result [benchmark $innerIterations $findLoopIterations]
-    if {![verifyResult $result $innerIterations]} { error "Havlak: wrong result $result" }
+    set result [benchmark $innerIterations $findLoopIterations $parLoops]
+    if {$parLoops == 10 && ![verifyResult $result $innerIterations]} { error "Havlak: wrong result $result" }
 }
 puts "Havlak [lindex $result 0] [lindex $result 1] ok"
