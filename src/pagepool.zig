@@ -63,6 +63,9 @@ const Arena = struct {
     used: [words]u64 = @splat(0),
     committed: [words]u64 = @splat(0),
     nused: u32 = 0,
+    /// The least run length that `findRun` did not find since the last
+    /// free in the arena. A run of this length or longer is not there.
+    miss: u32 = std.math.maxInt(u32),
 
     fn bit(bits: *const [words]u64, i: usize) bool {
         return bits[i >> 6] >> @intCast(i & 63) & 1 != 0;
@@ -143,8 +146,14 @@ pub const Pool = struct {
         const n = len / page;
         if (n > max_run) return p.allocBig(len);
         for (p.arenas.items) |a| {
-            if (arena_pages - a.nused < n) continue;
-            const at = a.findRun(n) orelse continue;
+            // An arena with free pages in short runs, after a sweep, failed
+            // the scan of each new span: a tenth of the time of AWFY Havlak
+            // (ztcl#2469). `miss` skips it until a free.
+            if (arena_pages - a.nused < n or n >= a.miss) continue;
+            const at = a.findRun(n) orelse {
+                a.miss = @intCast(n);
+                continue;
+            };
             if (p.take(a, at, n)) return @ptrFromInt(a.base + at * page);
             return null;
         }
@@ -256,6 +265,7 @@ pub const Pool = struct {
         const at = (addr - a.base) / page;
         for (at..at + n) |i| Arena.set(&a.used, i, false);
         a.nused -= @intCast(n);
+        a.miss = std.math.maxInt(u32);
         p.free_committed += n * page;
     }
 
@@ -507,6 +517,33 @@ test "pagepool: a large run is a mapping of its own, and arenas go back" {
     try std.testing.expectEqual(8 * max_run * page, back);
     // The lowest arena stays for the next spans.
     try std.testing.expectEqual(@as(usize, 1), p.arenas.items.len);
+}
+
+test "an arena with no run of a length is skipped until a free" {
+    if (!supported) return error.SkipZigTest;
+    var p = Pool.init(std.testing.allocator);
+    defer p.deinit();
+    // Fill one arena with runs of one page, then free each second one:
+    // 512 free pages, and no run of two.
+    var one: [arena_pages][*]u8 = undefined;
+    for (&one) |*r| r.* = p.alloc(page).?;
+    try std.testing.expectEqual(@as(usize, 1), p.arenas.items.len);
+    var i: usize = 0;
+    while (i < arena_pages) : (i += 2) p.free(one[i], page);
+    const a = p.arenas.items[0];
+    const two = p.alloc(2 * page).?;
+    try std.testing.expectEqual(@as(u32, 2), a.miss);
+    try std.testing.expect(@intFromPtr(two) < a.base or @intFromPtr(two) >= a.base + arena_bytes);
+    // A longer run is not looked for there, and a shorter one is.
+    const four = p.alloc(4 * page).?;
+    try std.testing.expectEqual(@as(u32, 2), a.miss);
+    // A free can make a run of two, so the arena is scanned again.
+    p.free(one[1], page);
+    try std.testing.expectEqual(std.math.maxInt(u32), a.miss);
+    p.free(four, 4 * page);
+    p.free(two, 2 * page);
+    i = 3;
+    while (i < arena_pages) : (i += 2) p.free(one[i], page);
 }
 
 /// The `VmFlags` line of the mapping at `addr` in /proc/self/smaps.
