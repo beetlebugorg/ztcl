@@ -96,6 +96,13 @@ check "a line with no end: nothing" [tick] {}
 wfile $log "or\n" a
 check "the line with its end" [tick] [list [list wake "main of t is red: def456 1 error"]]
 
+# A line that ends with CR LF, as a writer on Windows ends it (#2435).
+set f [open $log a]
+fconfigure $f -translation binary
+puts -nonewline $f "10:07 RED t fed789 2 error\r\n"
+close $f
+check "a line with CR LF" [tick] [list [list wake "main of t is red: fed789 2 error"]]
+
 lassign [dev coord tools] rc out
 check "tools: queue_done" [string match "*queue_done*./dev queue done \$worker*" $out] 1
 

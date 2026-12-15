@@ -68,7 +68,8 @@ proc dev::coord::newLines {} {
     if {$end < 0} { return {} }
     set text [string range $text 0 $end]
     dev::write $offFile [expr {$off + [string length [encoding convertto utf-8 $text]]}]\n
-    split [string trimright $text \n] \n
+    # A writer on Windows ends a line with CR LF: the CR is no part of it.
+    lmap line [split [string trimright $text \n] \n] {string trimright $line \r}
 }
 
 # The actions of one line of the events log.
