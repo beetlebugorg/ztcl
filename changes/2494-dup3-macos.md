@@ -1,0 +1,1 @@
+- **The build for macOS works again** (#2494): the swap of a mount folder on its fd number uses `dup2` on macOS, which has no `dup3`.

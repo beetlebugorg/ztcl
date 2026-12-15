@@ -254,6 +254,14 @@ const darwin = struct {
         return ret(rc);
     }
 
+    /// macOS has no dup3: dup2 puts the old file on the new number in
+    /// one step too, and any flag turns on close-on-exec after it.
+    pub fn dup3(old: i32, new: i32, flags: u32) usize {
+        const rc = c.dup2(old, new);
+        if (rc >= 0 and flags != 0) _ = c.fcntl(new, c.F.SETFD, @as(c_int, c.FD_CLOEXEC));
+        return ret(rc);
+    }
+
     pub fn fcntl(fd: i32, cmd: anytype, arg: usize) usize {
         return ret(c.fcntl(fd, @as(c_int, @intCast(cmd)), @as(c_int, @truncate(@as(isize, @bitCast(arg))))));
     }
