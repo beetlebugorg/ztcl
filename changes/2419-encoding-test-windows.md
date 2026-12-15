@@ -1,0 +1,1 @@
+- **C API tests on Windows:** the unit test of `Tcl_GetEncodingNameFromEnvironment` expects `utf-8` on Windows, where the name comes from the code page, as in Tcl (#2419).

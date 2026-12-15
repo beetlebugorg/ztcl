@@ -266,8 +266,11 @@ pub fn Tcl_GetEncodingNameForUser(ds: *DString) callconv(.c) [*:0]const u8 {
 }
 
 test "Tcl_GetEncodingNameFromEnvironment reads the locale variables" {
-    try std.testing.expectEqualStrings("iso8859-1", envName(&.{"LANG=C"}));
-    try std.testing.expectEqualStrings("iso8859-1", envName(&.{}));
+    // On Windows the name comes from the code page, as in Tcl, and the
+    // locale variables have no part in it (#2419).
+    const c_name = if (builtin.os.tag == .windows) "utf-8" else "iso8859-1";
+    try std.testing.expectEqualStrings(c_name, envName(&.{"LANG=C"}));
+    try std.testing.expectEqualStrings(c_name, envName(&.{}));
     try std.testing.expectEqualStrings("utf-8", envName(&.{ "LC_ALL=", "LANG=en_US.UTF-8" }));
 }
 
