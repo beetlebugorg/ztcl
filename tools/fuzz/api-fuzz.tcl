@@ -348,13 +348,20 @@ proc apifuzz::main {argv} {
     }
     # The commands of tests/api/api-fuzz-known.tsv differ from tclsh for a
     # reason that the file gives, so their random calls are no failure.
+    set knownpat {}
     set kf [file join [file dirname $record] api-fuzz-known.tsv]
     if {[file exists $kf]} {
         set f [open $kf]
         foreach l [split [read $f] \n] {
             if {$l eq "" || [string index $l 0] eq "#"} continue
-            lassign [split $l \t] v c
-            dict set diffcmd $v $c 1
+            lassign [split $l \t] v c - pat
+            # A fourth field limits the line to the calls that it matches
+            # as a regular expression.
+            if {$pat ne ""} {
+                lappend knownpat $v $c $pat
+            } else {
+                dict set diffcmd $v $c 1
+            }
         }
         close $f
     }
@@ -381,6 +388,11 @@ proc apifuzz::main {argv} {
             foreach call $batch x $a y $b {
                 if {[show $x] eq [show $y]} continue
                 if {[dict exists $diffcmd $v [lindex $call 0]]} continue
+                set hit 0
+                foreach {kv kc kp} $knownpat {
+                    if {$kv eq $v && $kc eq [lindex $call 0] && [regexp -- $kp $call]} { set hit 1; break }
+                }
+                if {$hit} continue
                 puts "FAIL $v [show [list $call]]: ztcl [show $x], tclsh [show $y]"
                 incr bad
             }
