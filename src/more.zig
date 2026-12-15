@@ -196,7 +196,7 @@ const SortCtx = struct {
 
     fn order(c: *SortCtx, x: Key, y: Key) std.math.Order {
         const o: std.math.Order = switch (c.mode) {
-            .ascii => std.mem.order(u8, x.s, y.s),
+            .ascii => asciiOrder(x.s, y.s),
             .nocase => foldOrder(x.s, y.s),
             .dictionary => dictOrder(x.s, y.s),
             .integer => std.math.order(x.i, y.i),
@@ -290,16 +290,34 @@ const StrCtx = struct {
         const o: std.math.Order = if (x.pre != y.pre) std.math.order(x.pre, y.pre) else switch (c.mode) {
             .nocase => foldOrder(xs, ys),
             .dictionary => dictOrder(xs, ys),
-            else => std.mem.order(u8, xs, ys),
+            else => asciiOrder(xs, ys),
         };
         return o == (if (c.desc) std.math.Order.gt else std.math.Order.lt);
     }
 };
 
+/// The order of `lsort -ascii`: the order of the bytes, with a NUL as
+/// the byte 0xC0. Tcl keeps a NUL as the two bytes C0 80, so a NUL sorts
+/// after each ASCII character and before each other character. Valid
+/// UTF-8 has no byte 0xC0, so two strings that differ at a NUL differ at
+/// that byte. `string compare` keeps the order of the characters.
+fn asciiOrder(a: []const u8, b: []const u8) std.math.Order {
+    const n = @min(a.len, b.len);
+    const i = std.mem.indexOfDiff(u8, a[0..n], b[0..n]) orelse return std.math.order(a.len, b.len);
+    return std.math.order(nulHigh(a[i]), nulHigh(b[i]));
+}
+
+fn nulHigh(c: u8) u8 {
+    return if (c == 0) 0xC0 else c;
+}
+
+/// The first 8 bytes of a string as a key whose order is the order of
+/// the strings when the keys differ: lower case for `-nocase`, a NUL as
+/// 0xC0 for `-ascii` (`asciiOrder`), and zeros after a short string.
 fn prefixOf(s: []const u8, lower: bool) u64 {
     var b: [8]u8 = @splat(0);
     const n = @min(s.len, 8);
-    for (b[0..n], s[0..n]) |*d, c| d.* = if (lower) std.ascii.toLower(c) else c;
+    for (b[0..n], s[0..n]) |*d, c| d.* = if (lower) std.ascii.toLower(c) else nulHigh(c);
     return std.mem.readInt(u64, &b, .big);
 }
 
@@ -1708,4 +1726,16 @@ fn setEach(it: *Interp, name: Value, v: Value, failed: *?Value) Error!void {
         if (e != error.TclError) return e;
         if (failed.* == null) failed.* = it.result;
     };
+}
+
+test "lsort: a NUL sorts after each ASCII character, as in Tcl 8.6" {
+    var it: Interp = undefined;
+    try it.init(std.testing.allocator);
+    defer it.deinit();
+    const v = try it.eval(
+        \\set r {}
+        \\foreach x [lsort [list a\x00 a\x01 a\x7f a\u00e9 b]] {lappend r [string length $x]-[scan [string index $x end] %c]}
+        \\set r
+    );
+    try std.testing.expectEqualStrings("2-1 2-127 2-0 2-233 1-98", try it.str(v));
 }

@@ -1,0 +1,1 @@
+- **`lsort` puts a NUL in the order of Tcl** (#2493): `lsort -ascii` now sorts a NUL after each ASCII character and before each other character, as Tcl 8.6 does.
