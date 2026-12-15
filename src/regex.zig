@@ -2054,6 +2054,54 @@ pub const Matcher = struct {
         return best;
     }
 
+    /// The start of the extent that REG_EXPECT of the C engine of Tcl
+    /// reports (reg.test reg-29): the last position at which no thread
+    /// that started before it is alive, so the scan had only its start
+    /// state there. A thread is alive while it waits for a character, or
+    /// sits at the match of a longest match. A match of a shortest match
+    /// ends the search there, and the scan starts again after it.
+    pub fn expectStart(m: *Matcher) Error!usize {
+        const shortest = m.re.shortest;
+        var cur = m.cur;
+        var nxt = m.nxt;
+        var ncur: usize = 0;
+        var cold: usize = m.from;
+        var i: usize = m.from;
+        m.nextGen();
+        while (true) : (i += 1) {
+            _ = try m.addThread(cur, &ncur, 0, @intCast(i), i);
+            if (i >= m.n) break;
+            const c = m.ch(i);
+            m.nextGen();
+            var nn: usize = 0;
+            var matched = false;
+            for (cur[0..ncur]) |t| {
+                try m.tick();
+                const ok = switch (m.re.prog[t.pc]) {
+                    .char => |x| x == c,
+                    .set => |st| st.has(c),
+                    else => false,
+                };
+                if (ok and try m.addThread(nxt, &nn, t.pc + 1, t.start, i + 1)) matched = true;
+            }
+            var alive = false;
+            for (nxt[0..nn]) |t| switch (m.re.prog[t.pc]) {
+                .char, .set => alive = true,
+                else => {},
+            };
+            if (shortest and matched) {
+                nn = 0;
+                alive = false;
+            } else if (matched) alive = true;
+            if (!alive) cold = i + 1;
+            const tmp = cur;
+            cur = nxt;
+            nxt = tmp;
+            ncur = nn;
+        }
+        return cold;
+    }
+
     fn clearCaps(m: *Matcher, n: *const Node) void {
         var k = n.cap_lo;
         while (k < n.cap_hi) : (k += 1) {
@@ -2832,5 +2880,26 @@ test "regexp: canMatch gives the first start that more text could finish" {
         var m = try Matcher.init(&it, re, "asd asd");
         try std.testing.expect(!try m.search(0));
         try std.testing.expectEqual(c.want, try m.canMatch());
+    }
+}
+
+test "regexp: expectStart gives the last place with no live attempt (#2383)" {
+    // reg-29 of Tcl 9.1: the start of the extent of REG_EXPECT.
+    var it: Interp = undefined;
+    try it.init(std.testing.allocator);
+    defer it.deinit();
+    const cases = [_]struct { pat: []const u8, text: []const u8, want: usize }{
+        .{ .pat = "def", .text = "abc", .want = 3 },
+        .{ .pat = "abc", .text = "abab", .want = 0 },
+        .{ .pat = "abc", .text = "abdab", .want = 3 },
+        .{ .pat = "abc", .text = "abc", .want = 0 },
+        .{ .pat = "abc+", .text = "xyabcdd", .want = 7 },
+        .{ .pat = "abc+?", .text = "xyabc", .want = 5 },
+        .{ .pat = "abc+?", .text = "xyabcc", .want = 6 },
+    };
+    for (cases) |c| {
+        const re = try compile(&it, c.pat, .{});
+        var m = try Matcher.init(&it, re, c.text);
+        try std.testing.expectEqual(c.want, try m.expectStart());
     }
 }

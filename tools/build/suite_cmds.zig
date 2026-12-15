@@ -351,11 +351,20 @@ fn cmdTestRegexp(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
     const re = try regex.compile(it, try it.str(argv[i]), opts);
     if (about) return regex.aboutValue(it, re);
     if (i + 1 >= argv.len) return it.wrongArgs("testregexp ?-switch ...? exp string ?matchVar? ?subMatchVar ...?");
-    // The partial-match report of REG_EXPECT is internal to the C engine.
-    if (partial) return it.fail("testregexp: REG_EXPECT has no stand-in", .{});
     const s = try it.str(argv[i + 1]);
     var m = try regex.Matcher.init(it, re, s);
+    // REG_EXPECT: the last variable gets the extent of the scan, from
+    // the last place with no live attempt to the last character. With
+    // no match, it is the first variable.
+    const extent: ?Value = if (partial) blk: {
+        const from: i64 = @intCast(try m.expectStart());
+        const t = try tcl.value.newList(it.alloc(), &.{ .{ .int = from }, .{ .int = @as(i64, @intCast(m.n)) - 1 } });
+        break :blk t;
+    } else null;
     if (!try m.search(0)) {
+        if (extent) |x| if (i + 2 < argv.len) {
+            _ = try it.setVar(try it.str(argv[i + 2]), x);
+        };
         // REG_CANMATCH: the first variable gets the position from which a
         // match could come with more text, or -1.
         if (canmatch and i + 2 < argv.len) {
@@ -365,9 +374,14 @@ fn cmdTestRegexp(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
         return .{ .int = 0 };
     }
     if (bos and (m.caps[0] orelse 0) != 0) return .{ .int = 0 };
-    for (argv[i + 2 ..], 0..) |v, k| {
+    const vars = argv[i + 2 ..];
+    const nvars = if (extent != null and vars.len > 0) vars.len - 1 else vars.len;
+    for (vars[0..nvars], 0..) |v, k| {
         try it.setVar(try it.str(v), try regex.capValue(it, &m, k, indices));
     }
+    if (extent) |x| if (vars.len > 0) {
+        _ = try it.setVar(try it.str(vars[vars.len - 1]), x);
+    };
     return .{ .int = 1 };
 }
 
