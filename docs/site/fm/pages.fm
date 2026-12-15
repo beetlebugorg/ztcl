@@ -96,6 +96,7 @@ docs/modules/linux.md modules/linux/ ztcl::linux
 docs/modules/screen.md modules/screen/ ztcl::screen
 docs/modules/socket.md modules/socket/ ztcl::socket
 group Modules/Devices
+docs/modules/avr.md modules/avr/ ztcl::avr
 docs/modules/device.md modules/device/ ztcl::device
 docs/modules/location.md modules/location/ ztcl::location
 docs/modules/motion.md modules/motion/ ztcl::motion
