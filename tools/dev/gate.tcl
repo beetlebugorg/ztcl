@@ -90,7 +90,7 @@ proc dev::gate::runSteps {repo wt cache log} {
 # The names of the failed runs of GitHub on the commit SHA of main.
 proc dev::gate::githubFails {repo sha} {
     if {[catch {dev::lander::slug $repo} slug]} { return "" }
-    if {[catch {exec gh run list -R $slug -b main -L 20 --json headSha,name,conclusion  -q ".\[\]|select(.headSha==\"$sha\" and .conclusion==\"failure\")|.name" 2>@1} out]} { return "" }
+    if {[catch {dev::gh run list -R $slug -b main -L 20 --json headSha,name,conclusion  -q ".\[\]|select(.headSha==\"$sha\" and .conclusion==\"failure\")|.name" 2>@1} out]} { return "" }
     set counted [workflows $repo]
     set bad {}
     foreach name [split [string trim $out] \n] {
@@ -121,7 +121,7 @@ proc dev::gate::lastFails {repo} {
     if {[catch {dev::lander::slug $repo} slug]} { return "" }
     set bad {}
     foreach name [workflows $repo] {
-        if {[catch {exec gh run list -R $slug -b main -w $name -L 10 --json status,conclusion  -q {[.[]|select(.status=="completed" and .conclusion!="cancelled" and .conclusion!="skipped")][0].conclusion} 2>@1} out]} continue
+        if {[catch {dev::gh run list -R $slug -b main -w $name -L 10 --json status,conclusion  -q {[.[]|select(.status=="completed" and .conclusion!="cancelled" and .conclusion!="skipped")][0].conclusion} 2>@1} out]} continue
         if {[string trim $out] eq "failure"} { lappend bad $name }
     }
     join $bad ,

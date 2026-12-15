@@ -345,7 +345,7 @@ dev::sub check prove {
     -n    30                  "the count of pull requests"
     -repo beetlebugorg/ztcl   "the repository"
 } {
-    set rows [split [string trim [::exec gh pr list -R $repo --state merged -L $n --json number,headRefOid,files \
+    set rows [split [string trim [::dev::gh pr list -R $repo --state merged -L $n --json number,headRefOid,files \
         --jq {.[] | [.number, .headRefOid, (.files | length), ([.files[].path] | join(" "))] | @tsv}]] \n]
     puts "| PR | Files | Jobs before | Jobs of the plan | Runner time before | Left-out jobs | Compile steps in kept jobs |"
     puts "|---|---|---|---|---|---|---|"
@@ -358,14 +358,14 @@ dev::sub check prove {
         # The old jobs that the plan still runs.
         set keep {changes {Linux ok}}
         foreach j $run {lappend keep {*}[dict get $::dev::check::oldNames $j]}
-        set id [::exec gh run list -R $repo -w ci.yml -c $sha --json databaseId,event,status \
+        set id [::dev::gh run list -R $repo -w ci.yml -c $sha --json databaseId,event,status \
             --jq {[.[] | select(.event == "pull_request" and .status == "completed")][0].databaseId // ""}]
         set shown [expr {[llength $run] <= 4 ? "[llength $run]: [join $run {, }]" : [llength $run]}]
         if {$id eq ""} {
             puts "| #$pr | $count | no run | $shown | | | |"
             continue
         }
-        set jobs [split [string trim [::exec gh run view $id -R $repo --json jobs --jq {
+        set jobs [split [string trim [::dev::gh run view $id -R $repo --json jobs --jq {
             def secs: ((.completedAt | fromdate) - (.startedAt | fromdate));
             .jobs[] | select(.conclusion != "skipped" and .startedAt != null and .completedAt != null)
             | [.name, secs, ([.steps[] | select(.startedAt != null and .completedAt != null

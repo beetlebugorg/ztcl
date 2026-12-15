@@ -38,8 +38,9 @@ proc wfile {path text {mode w}} {
 wfile $tmp/settings.tcl "work [list $tmp/work]\n"
 set env(DEV_LANDER) $tmp/settings.tcl
 wfile $tmp/bin/gh "#!/bin/sh\nif \[ \"\$3\" = 1 \]; then echo CLOSED; else echo OPEN; fi\n"
-file attributes $tmp/bin/gh -permissions 0755
-set env(PATH) $tmp/bin:$env(PATH)
+# The tool runs it through DEV_GH: Windows runs no script in sh by its
+# name, and has no mode bits.
+set env(DEV_GH) [list sh $tmp/bin/gh]
 
 proc dev {args} {
     global top

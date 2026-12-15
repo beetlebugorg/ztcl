@@ -33,7 +33,7 @@ dev::sub ci ztk {
     file mkdir $dir
     set arch [expr {$::tcl_platform(machine) in {aarch64 arm64} ? "aarch64" : "x86_64"}]
     set os [expr {$::tcl_platform(os) eq "Darwin" ? "macos" : "linux-musl"}]
-    exec gh release download -R $repo -p "ztk-*-$arch-$os.tar.gz" -D $dir >@stdout 2>@stderr
+    dev::gh release download -R $repo -p "ztk-*-$arch-$os.tar.gz" -D $dir >@stdout 2>@stderr
     set tar [lindex [glob $dir/*.tar.gz] 0]
     exec tar -xzf $tar -C $dir
     set ztk [lindex [glob $dir/*/ztk $dir/ztk] 0]

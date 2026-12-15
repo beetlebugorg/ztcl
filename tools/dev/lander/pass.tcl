@@ -94,12 +94,12 @@ proc dev::lander::proof {c name} {
         if {[dict get $c dry]} { return "docs run needed (dry: not started)" }
         git $c push -q origin :refs/heads/check/$name
         if {[catch {gitOrFail $c push -q origin q:refs/heads/check/$name}]} { return "push of check/$name failed" }
-        if {[catch {exec gh workflow run docs.yml -R $slug --ref check/$name 2>@1}]} { return "docs run did not start" }
+        if {[catch {dev::gh workflow run docs.yml -R $slug --ref check/$name 2>@1}]} { return "docs run did not start" }
         dev::write $st [git $c rev-parse q]\n
         return "docs run started"
     }
     set sha [string trim [dev::read $st]]
-    if {[catch {exec gh run list -R $slug -w Docs -b check/$name -L 5 --json headSha,status,conclusion \
+    if {[catch {dev::gh run list -R $slug -w Docs -b check/$name -L 5 --json headSha,status,conclusion \
             -q ".\[\]|select(.headSha==\"$sha\")|\"\\(.status) \\(.conclusion)\"" 2>@1} r]} { return "docs run pending" }
     set r [lindex [split $r \n] 0]
     switch -glob -- $r {
@@ -256,7 +256,7 @@ proc dev::lander::pass {repo {dry 0}} {
                 set text "Landed on main in $sha; ships in [nextOf $repo]."
                 set pics [shots $c $base HEAD $n $slug [git $c rev-parse HEAD]]
                 if {$pics ne ""} { append text "\n\n$pics" }
-                catch {exec gh issue comment $n -R $slug -b $text 2>@1}
+                catch {dev::gh issue comment $n -R $slug -b $text 2>@1}
             }
         }
         foreach name $landed {

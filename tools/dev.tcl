@@ -58,6 +58,14 @@ proc dev::fail {msg} {
     return -code error -errorcode {DEV FAIL} $msg
 }
 
+# Runs gh with the arguments, as exec does. When DEV_GH is set, its
+# words run in place of gh: a test sets it to a fake gh, also on Windows,
+# where a script in sh does not run by its name (#2434).
+proc dev::gh {args} {
+    set cmd [expr {[info exists ::env(DEV_GH)] ? $::env(DEV_GH) : "gh"}]
+    exec {*}$cmd {*}$args
+}
+
 # Parses the arguments of a subcommand against its table of options.
 # The result is a dict: variable name -> value.
 proc dev::parse {cmd name options argv} {

@@ -206,7 +206,7 @@ dev::sub queue sync {
             lassign $is repo n
             set slug beetlebugorg/$repo
             catch {set slug [dev::lander::slug $repo]}
-            if {[catch {exec gh issue view $n -R $slug --json state -q .state 2>@1} state]} break
+            if {[catch {dev::gh issue view $n -R $slug --json state -q .state 2>@1} state]} break
             if {[string trim $state] ne "CLOSED"} break
             if {$dry} { puts "dry: $w done $item (closed)"; break }
             dict set rec items [lrange [dict get $rec items] 1 end]

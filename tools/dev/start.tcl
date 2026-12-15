@@ -45,7 +45,7 @@ dev::sub start "" {
     foreach b $other {puts "  other  $b  [dev::git log -1 --format=%cr\ %s refs/remotes/origin/$b]"}
     if {![llength $park] && ![llength $other]} {puts "  no branch names the issue"}
     set jq {"\(.title) (\(.state))\n" + ([.comments[-3:][] | "--- \(.author.login), \(.createdAt):\n\(.body)"] | join("\n"))}
-    if {![catch {exec gh issue view $n --json title,state,comments --jq $jq} text]} {puts $text}
+    if {![catch {dev::gh issue view $n --json title,state,comments --jq $jq} text]} {puts $text}
     # The worktree, beside the main checkout.
     if {$dir eq ""} {set dir [file join [dev::land::workRoot] ztcl-$n]}
     if {[file exists $dir]} {dev::fail "$dir exists: continue there, or give -dir"}

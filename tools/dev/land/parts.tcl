@@ -308,7 +308,7 @@ proc dev::land::finishRebase {wt} {
 # the oldest one.
 proc dev::land::milestone {} {
     set jq {[.[] | select(.title | test("^v[0-9]"))] | sort_by(.due_on // "9999", .number) | .[0].title // ""}
-    if {[catch {exec gh api "repos/{owner}/{repo}/milestones?state=open&per_page=100" --jq $jq} m]} {return ""}
+    if {[catch {dev::gh api "repos/{owner}/{repo}/milestones?state=open&per_page=100" --jq $jq} m]} {return ""}
     return $m
 }
 
@@ -319,8 +319,8 @@ proc dev::land::tell {dir issues text close} {
     set f [file join $dir comment.md]
     dev::write $f $text
     dict for {n closes} $issues {
-        if {[catch {exec gh issue comment $n --body-file $f} err]} {puts "land: no comment on #$n: $err"}
-        if {$close && $closes} {catch {exec gh issue close $n}}
+        if {[catch {dev::gh issue comment $n --body-file $f} err]} {puts "land: no comment on #$n: $err"}
+        if {$close && $closes} {catch {dev::gh issue close $n}}
     }
     file delete $f
 }
