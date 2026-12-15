@@ -321,6 +321,59 @@ fn prefixOf(s: []const u8, lower: bool) u64 {
     return std.mem.readInt(u64, &b, .big);
 }
 
+/// Tests only: false sorts strings by compare alone, to compare the two
+/// sorts.
+pub var radix_strings = true;
+
+/// The least count of strings that `radixStrings` sorts. A shorter
+/// list takes the sort by compare.
+const radix_min = 256;
+
+/// Sorts strings by the radix sort of their prefixes, then each run of
+/// equal prefixes by compare. The order of two prefixes that differ is
+/// the order of their strings (`StrCtx.less`), and both sorts are
+/// stable, so the order is that of the sort by compare. Random text has
+/// few equal prefixes, so most of the work is the radix sort, with no
+/// read of the text.
+fn radixStrings(a: std.mem.Allocator, sk: []StrKey, sc: *const StrCtx) Error!void {
+    const n = sk.len;
+    const pairs = try a.alloc(listsort.Pair, n);
+    const scratch = try a.alloc(listsort.Pair, n);
+    // The complement of the prefix sorts the other way.
+    for (sk, pairs, 0..) |k, *p, i| p.* = .{ .key = if (sc.desc) ~k.pre else k.pre, .pos = @intCast(i) };
+    listsort.radix(pairs, scratch);
+    // Puts sk[pairs[i].pos] at i, one cycle of the order at a time, with
+    // no second array. A visited entry gets the position `done`.
+    const done = std.math.maxInt(u32);
+    for (0..n) |start| {
+        if (pairs[start].pos == done) continue;
+        const first = sk[start];
+        var j = start;
+        while (true) {
+            const k: usize = pairs[j].pos;
+            pairs[j].pos = done;
+            if (k == start) {
+                sk[j] = first;
+                break;
+            }
+            sk[j] = sk[k];
+            j = k;
+        }
+    }
+    // The radix scratch is free now: it holds the merge buffer of the
+    // runs of equal prefixes, which is at most n / 2 + 1 keys.
+    const bytes = std.mem.sliceAsBytes(scratch);
+    const tmp = std.mem.bytesAsSlice(StrKey, @as([]align(@alignOf(StrKey)) u8, @alignCast(bytes[0 .. bytes.len / @sizeOf(StrKey) * @sizeOf(StrKey)])));
+    std.debug.assert(tmp.len >= n / 2 + 1);
+    var i: usize = 0;
+    while (i < n) {
+        var j = i + 1;
+        while (j < n and sk[j].pre == sk[i].pre) j += 1;
+        if (j - i >= 2) listsort.sort(StrKey, sk[i..j], tmp, sc, StrCtx.less);
+        i = j;
+    }
+}
+
 /// The result of `fastSort`.
 const Sorted = union(enum) {
     /// The keys are in order as they are.
@@ -386,7 +439,9 @@ fn fastSort(it: *Interp, keys: []const Key, ctx: *const SortCtx) Error!Sorted {
                 d.* = .{ .pre = if (ctx.mode == .dictionary or wide) 0 else prefixOf(k.s, ctx.mode == .nocase), .s = k.s.ptr, .len = @intCast(k.s.len), .pos = @intCast(i) };
             }
             const sc: StrCtx = .{ .mode = ctx.mode, .desc = ctx.desc };
-            listsort.sort(StrKey, sk, try a.alloc(StrKey, n / 2 + 1), &sc, StrCtx.less);
+            if (radix_strings and ctx.mode != .dictionary and !wide and n >= radix_min) {
+                try radixStrings(a, sk, &sc);
+            } else listsort.sort(StrKey, sk, try a.alloc(StrKey, n / 2 + 1), &sc, StrCtx.less);
             const p = try a.alloc(u32, n);
             for (sk, p) |x, *d| d.* = x.pos;
             perm = p;
@@ -1726,6 +1781,39 @@ fn setEach(it: *Interp, name: Value, v: Value, failed: *?Value) Error!void {
         if (e != error.TclError) return e;
         if (failed.* == null) failed.* = it.result;
     };
+}
+
+test "lsort: the radix sort of strings gives the order of the sort by compare" {
+    // Random words with shared prefixes, short words, upper case, equal
+    // words, NUL bytes, and non-ASCII text.
+    const setup =
+        \\expr {srand(7)}
+        \\set l {}
+        \\set parts {a ab abc abcdefgh abcdefghi ABCDEFGH Abc "" x zz 0 01 1}
+        \\lappend parts "x\u0000" "x\u0000y" "\u00e9t\u00e9" "\u00e9"
+        \\for {set i 0} {$i < 3000} {incr i} {
+        \\    set w [lindex $parts [expr {int(rand() * [llength $parts])}]]
+        \\    append w [lindex $parts [expr {int(rand() * [llength $parts])}]]
+        \\    if {rand() < 0.5} {append w [format %x [expr {int(rand() * 1000)}]]}
+        \\    lappend l $w
+        \\}
+    ;
+    const sorts = [_][]const u8{ "lsort $l", "lsort -decreasing $l", "lsort -nocase $l", "lsort -nocase -decreasing $l", "lsort -indices $l", "lsort -unique $l", "lsort -stride 2 -index 1 $l", "lsort -nocase [lsearch -all -inline -regexp $l {^[a-zA-Z0-9]*$}]", "lsort -nocase -decreasing [lsearch -all -inline -regexp $l {^[a-zA-Z0-9]*$}]" };
+    for (sorts) |cmd| {
+        var res: [2][]u8 = undefined;
+        for (0..2) |k| {
+            radix_strings = k == 1;
+            defer radix_strings = true;
+            var it: Interp = undefined;
+            try it.init(std.testing.allocator);
+            defer it.deinit();
+            _ = try it.eval(setup);
+            const v = try it.eval(cmd);
+            res[k] = try std.testing.allocator.dupe(u8, try it.str(v));
+        }
+        defer for (res) |r| std.testing.allocator.free(r);
+        try std.testing.expectEqualStrings(res[0], res[1]);
+    }
 }
 
 test "lsort: a NUL sorts after each ASCII character, as in Tcl 8.6" {

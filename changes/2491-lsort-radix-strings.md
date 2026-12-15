@@ -1,0 +1,1 @@
+- **Faster `lsort` of strings** (#2491): `lsort` and `lsort -nocase` of 256 or more strings sort the first 8 bytes of each string with a radix sort, then sort each run of equal prefixes by compare. The order is the same as before.
