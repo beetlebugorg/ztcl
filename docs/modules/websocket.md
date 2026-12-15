@@ -18,6 +18,7 @@ The package needs the capabilities `package`, `socket`, `channels`, `event`, and
 ```tcl
 ztcl::websocket connect URL ?-timeout MS? ?-headers DICT? ?-maxframe N? ?-maxmessage N? ?-onmessage SCRIPT?
 ztcl::websocket server PORT COMMAND ?-host HOST? ?-maxframe N? ?-maxmessage N? ?-onmessage SCRIPT? ?-timeout MS?
+ztcl::websocket accept SOCK HEADERS ?-maxframe N? ?-maxmessage N? ?-onmessage SCRIPT?
 ztcl::websocket send TOKEN ?text|binary? DATA
 ztcl::websocket recv TOKEN ?-timeout MS?
 ztcl::websocket ping TOKEN ?DATA?
@@ -62,6 +63,31 @@ set port [lindex [fconfigure $srv -sockname] 2]
 
 `server` listens and calls `accept` with the token of each connection. A request with no upgrade gets `400 Bad Request`. A client and a server can run in one interpreter, because `connect` and `recv` wait in the event loop.
 
+### Take over a socket of an HTTP server
+
+A script that serves HTTP on its own `socket -server` reads the request line and the headers, routes the path, and gives a request for a WebSocket to `accept`. `accept` checks the headers, answers `101 Switching Protocols`, and gives the token of the connection. The HTTP server and the WebSocket share one port.
+
+```tcl
+proc serve {sock addr port} {
+    fconfigure $sock -translation crlf
+    set path [lindex [gets $sock] 1]
+    set headers {}
+    while {[gets $sock line] > 0} {
+        regexp {^([^:]+):\s*(.*)$} $line -> name value
+        lappend headers $name $value
+    }
+    if {$path eq "/chat"} {
+        ztcl::websocket accept $sock $headers -onmessage reply
+    } else {
+        puts $sock "HTTP/1.1 404 Not Found\nContent-Length: 0\n"
+        close $sock
+    }
+}
+socket -server serve 8080
+```
+
+HEADERS is a dict of the headers of the request, with names in any case. A request with no `Upgrade: websocket` or no `Sec-WebSocket-Key` gives the error `ZTCL WEBSOCKET HANDSHAKE` and leaves the socket open, so the script can answer `400` and close it.
+
 ## Limits and closes
 
 The limit of a frame is `-maxframe` (16 MiB), and the limit of a message with its fragments is `-maxmessage` (64 MiB). A larger frame or message closes the connection with the code 1009. A server that sends a masked frame, or a client that sends a frame with no mask, gets the code 1002. A connection that ends with no close frame gives the code 1006.
@@ -78,7 +104,7 @@ lassign [ztcl::websocket state $c] state code reason
 |---|---|
 | `ZTCL WEBSOCKET URL` | The URL is not `ws://` or `wss://`. |
 | `ZTCL WEBSOCKET OPTION` | A wrong option, or an option with no value. |
-| `ZTCL WEBSOCKET HANDSHAKE` | The server gave a status other than 101, a wrong `Sec-WebSocket-Accept`, or no answer. |
+| `ZTCL WEBSOCKET HANDSHAKE` | The server gave a status other than 101, a wrong `Sec-WebSocket-Accept`, or no answer. With `accept`: the headers do not ask for a WebSocket. |
 | `ZTCL WEBSOCKET TIMEOUT` | The handshake or `recv` took more than its time. |
 | `ZTCL WEBSOCKET TOKEN` | The token does not exist. |
 | `ZTCL WEBSOCKET CLOSED` | The connection is not open. The message has the code and the reason. |

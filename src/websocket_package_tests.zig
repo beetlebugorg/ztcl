@@ -253,6 +253,34 @@ test "websocket: the server answers a request with no upgrade with 400" {
     , "HTTP/1.1 400 Bad Request");
 }
 
+test "websocket: accept takes over a socket of an HTTP server of the script (#2462)" {
+    try run(
+        \\proc http {sock addr port} {
+        \\    fconfigure $sock -translation crlf
+        \\    set path [lindex [gets $sock] 1]
+        \\    set h {}
+        \\    while {[gets $sock l] > 0} {regexp {^([^:]+):\s*(.*)$} $l -> k v; lappend h $k $v}
+        \\    if {$path ne "/chat"} {
+        \\        puts $sock "HTTP/1.1 404 Not Found\nContent-Length: 0\n"; close $sock; return
+        \\    }
+        \\    ztcl::websocket accept $sock $h -onmessage [list apply {{tok type data} {
+        \\        if {$type ne "close"} {ztcl::websocket send $tok $type "echo:$data"}
+        \\    }}]
+        \\}
+        \\set srv [socket -server http -myaddr 127.0.0.1 0]
+        \\set port [lindex [fconfigure $srv -sockname] 2]
+        \\set c [ztcl::websocket connect ws://127.0.0.1:$port/chat]
+        \\ztcl::websocket send $c hello
+        \\set got [ztcl::websocket recv $c -timeout 5000]
+        \\ztcl::websocket close $c
+        \\set nf [catch {ztcl::websocket connect ws://127.0.0.1:$port/other -timeout 5000} m]
+        \\set s [socket 127.0.0.1 $port]
+        \\set bad [list [catch {ztcl::websocket accept $s {Host x}} m o] [dict get $o -errorcode] [expr {$s in [chan names]}]]
+        \\close $s; close $srv
+        \\list $got $nf $bad
+    , "{text echo:hello} 1 {1 {ZTCL WEBSOCKET HANDSHAKE} 1}");
+}
+
 test "websocket: a bad Sec-WebSocket-Accept is a handshake error" {
     try run(
         \\set srv [rawsrv {apply {{ch} {}}} 1]
@@ -318,7 +346,7 @@ test "websocket: bad options, URLs, and tokens" {
             "1 {ZTCL WEBSOCKET TOKEN} {no connection \"nosuch\"}\n" ++
             "1 {ZTCL WEBSOCKET TOKEN} {no connection \"nosuch\"}\n" ++
             "1 {ZTCL WEBSOCKET TOKEN} {no connection \"nosuch\"}\n" ++
-            "1 {TCL LOOKUP SUBCOMMAND nosuch} {unknown or ambiguous subcommand \"nosuch\": must be close, connect, onmessage, ping, recv, send, server, or state}\n" ++
+            "1 {TCL LOOKUP SUBCOMMAND nosuch} {unknown or ambiguous subcommand \"nosuch\": must be accept, close, connect, onmessage, ping, recv, send, server, or state}\n" ++
             "1 {TCL WRONGARGS} {wrong # args: should be \"ztcl::websocket send token ?text|binary? data\"}\n" ++
             "1 {ZTCL WEBSOCKET TYPE} {bad type \"number\": must be text or binary}\n" ++
             "1 {TCL WRONGARGS} {wrong # args: should be \"ztcl::websocket send token ?text|binary? data\"}\n" ++

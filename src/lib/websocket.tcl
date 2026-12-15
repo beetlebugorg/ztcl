@@ -33,8 +33,8 @@ package require ztcl::crypto
 namespace eval ::ztcl::websocket {
     variable guid 258EAFA5-E914-47DA-95CA-C5AB0DC85B11
     variable count 0
-    namespace export connect server send recv ping close onmessage state
-    namespace ensemble create -subcommands {connect server send recv ping close onmessage state}
+    namespace export accept connect server send recv ping close onmessage state
+    namespace ensemble create -subcommands {accept connect server send recv ping close onmessage state}
 }
 
 # ---- Frames -----------------------------------------------------------
@@ -358,19 +358,51 @@ proc ::ztcl::websocket::Incoming {command o sock addr port} {
             ::close $sock
             return
         }
-        fconfigure $sock -blocking 1
-        puts $sock "HTTP/1.1 101 Switching Protocols"
-        puts $sock "Upgrade: websocket"
-        puts $sock "Connection: Upgrade"
-        puts $sock "Sec-WebSocket-Accept: [Accept [dict get $heads sec-websocket-key]]"
-        puts $sock ""
-        flush $sock
+        Switch $sock [dict get $heads sec-websocket-key]
     }]} {
         catch {::close $sock}
         return
     }
     set tok [New $sock server $o]
     after 0 [list {*}$command $tok]
+}
+
+# ztcl::websocket accept SOCK HEADERS ?-maxframe N? ?-maxmessage N?
+#     ?-onmessage SCRIPT?
+# Takes over a socket that a server of the script accepted and that
+# sent a request with "Upgrade: websocket": an HTTP server reads the
+# request line and the headers, routes the path, and gives the socket
+# and the dict of the headers here. The command checks the headers,
+# sends the answer 101 with Sec-WebSocket-Accept, and gives the token
+# of a server connection. Headers that do not ask for a WebSocket give
+# the error ZTCL WEBSOCKET HANDSHAKE and leave the socket open, so the
+# caller can answer 400 and close it.
+proc ::ztcl::websocket::accept {sock headers args} {
+    set o [Options $args {-maxframe 16777216 -maxmessage 67108864 -onmessage {}}]
+    if {[llength $headers] & 1} {
+        return -code error -errorcode {ZTCL WEBSOCKET OPTION} "the headers are not a dict: \"$headers\""
+    }
+    set heads [dict create]
+    foreach {k v} $headers {dict set heads [string tolower $k] $v}
+    if {![dict exists $heads upgrade] || [string tolower [dict get $heads upgrade]] ne "websocket"} {
+        return -code error -errorcode {ZTCL WEBSOCKET HANDSHAKE} "the request does not ask for a WebSocket: no header \"Upgrade: websocket\""
+    }
+    if {![dict exists $heads sec-websocket-key]} {
+        return -code error -errorcode {ZTCL WEBSOCKET HANDSHAKE} "the request has no header Sec-WebSocket-Key"
+    }
+    Switch $sock [dict get $heads sec-websocket-key]
+    return [New $sock server $o]
+}
+
+# Sends the answer 101 of a server to the key of a client.
+proc ::ztcl::websocket::Switch {sock key} {
+    fconfigure $sock -blocking 1 -translation crlf
+    puts $sock "HTTP/1.1 101 Switching Protocols"
+    puts $sock "Upgrade: websocket"
+    puts $sock "Connection: Upgrade"
+    puts $sock "Sec-WebSocket-Accept: [Accept $key]"
+    puts $sock ""
+    flush $sock
 }
 
 # ztcl::websocket send TOKEN ?text|binary? DATA

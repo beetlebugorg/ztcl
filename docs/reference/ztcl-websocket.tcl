@@ -43,7 +43,7 @@ command ztcl::websocket {
         set m
     } {text hello}
     error {ztcl::websocket} {wrong # args: should be "ztcl::websocket subcommand ?arg ...?"} {TCL WRONGARGS}
-    error {ztcl::websocket bogus} {unknown or ambiguous subcommand "bogus": must be close, connect, onmessage, ping, recv, send, server, or state} {TCL LOOKUP SUBCOMMAND bogus}
+    error {ztcl::websocket bogus} {unknown or ambiguous subcommand "bogus": must be accept, close, connect, onmessage, ping, recv, send, server, or state} {TCL LOOKUP SUBCOMMAND bogus}
 
     subcommand connect {
         synopsis {ztcl::websocket connect URL ?-timeout MS? ?-headers DICT? ?-maxframe N? ?-maxmessage N? ?-onmessage SCRIPT?}
@@ -143,6 +143,58 @@ command ztcl::websocket {
         } open
         error {ztcl::websocket connect http://127.0.0.1/} {bad URL "http://127.0.0.1/": must be ws://HOST?:PORT?/PATH or wss://...} {ZTCL WEBSOCKET URL}
         error {ztcl::websocket connect ws://127.0.0.1:1/ -bogus 1} {bad option "-bogus": must be -timeout, -headers, -maxframe, -maxmessage, -onmessage} {ZTCL WEBSOCKET OPTION}
+    }
+
+    subcommand accept {
+        synopsis {ztcl::websocket accept SOCK HEADERS ?-maxframe N? ?-maxmessage N? ?-onmessage SCRIPT?}
+        summary {Takes over a socket that an HTTP server of the script accepted, and gives the token.}
+        description {
+            For an HTTP server of the script on `socket -server`: the server reads the request line and the headers, routes the path, and gives a request for a WebSocket to `accept` with its socket SOCK and the dict of its headers HEADERS. The names of the headers can be in any case. `accept` checks that the request has `Upgrade: websocket` and a `Sec-WebSocket-Key`, sends the answer `101 Switching Protocols` with `Sec-WebSocket-Accept`, and gives the token of a server connection. The HTTP server and the WebSocket share one port.
+
+            A request that does not ask for a WebSocket gives the error `ZTCL WEBSOCKET HANDSHAKE`, and the socket stays open: the script answers `400` and closes it. The options are those of `server`.
+        }
+        returns {The token of the connection.}
+        see {{ztcl::websocket server} socket}
+        argument SOCK {
+            type channel
+            summary {A socket that a `socket -server` of the script accepted, after the headers of the request.}
+        }
+        argument HEADERS {
+            type dict
+            summary {The headers of the request, as names and values.}
+        }
+        example {
+            proc http {sock addr port} {
+                fconfigure $sock -translation crlf
+                gets $sock
+                set h {}
+                while {[gets $sock l] > 0} {regexp {^([^:]+):\s*(.*)$} $l -> k v; lappend h $k $v}
+                ztcl::websocket accept $sock $h -onmessage reply
+            }
+            set web [socket -server http -myaddr 127.0.0.1 0]
+            set c [ztcl::websocket connect ws://127.0.0.1:[lindex [fconfigure $web -sockname] 2]/chat]
+            ztcl::websocket send $c hello
+            set m [ztcl::websocket recv $c]
+            ztcl::websocket close $c
+            close $web
+            set m
+        } {text hello} -note {An HTTP server of the script on its own port gives the request to `accept`, and the echo server of this page answers each message.}
+        error {ztcl::websocket accept stdin {Host x}} {the request does not ask for a WebSocket: no header "Upgrade: websocket"} {ZTCL WEBSOCKET HANDSHAKE}
+        error {ztcl::websocket accept stdin {Upgrade websocket}} {the request has no header Sec-WebSocket-Key} {ZTCL WEBSOCKET HANDSHAKE}
+        error {ztcl::websocket accept stdin {Host}} {the headers are not a dict: "Host"} {ZTCL WEBSOCKET OPTION}
+        error {ztcl::websocket accept stdin} {wrong # args: should be "ztcl::websocket accept sock headers ?arg ...?"} {TCL WRONGARGS}
+        option -maxframe {
+            type {integer}
+            summary {Sets the largest payload of one frame in bytes.}
+        }
+        option -maxmessage {
+            type {integer}
+            summary {Sets the largest message in bytes, with its fragments joined.}
+        }
+        option -onmessage {
+            type {script}
+            summary {Sets the command prefix that gets each message.}
+        }
     }
 
     subcommand server {
