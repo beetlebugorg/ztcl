@@ -33,7 +33,7 @@ command throw {
         }
     } {long: 300}
     error {throw {JOT EMPTY} "no text"} {no text} {JOT EMPTY}
-    error {throw {} "no text"} {type must be non-empty list} NONE
+    error {throw {} "no text"} {type must be non-empty list} {TCL OPERATION THROW BADEXCEPTION}
     error "throw \"a \{\" msg" {unmatched open brace in list} {TCL VALUE LIST BRACE}
     error {throw JOT} {wrong # args: should be "throw type message"} {TCL WRONGARGS}
 }
