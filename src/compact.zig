@@ -465,6 +465,7 @@ pub fn run(it: *Interp, roots: []Value, opts: Options) Error!void {
     var dying: @TypeOf(it.ns_dying) = .empty;
     for (it.ns_dying.items) |d| try dying.append(a, try a.dupe(u8, d));
     it.ns_dying = dying;
+    if (it.ns_hidden.len > 0) it.ns_hidden = try a.dupe(u8, it.ns_hidden);
     it.script_name = "";
     it.re_memo = .empty;
     it.re_bits = .empty;

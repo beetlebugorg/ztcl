@@ -6947,3 +6947,21 @@ test "the unknown handler of a missing alias target loads the global command (#2
     ;
     try std.testing.expectEqualStrings("global", try it.str(try it.eval(script)));
 }
+
+test "a delete trace finds its command by name unless its namespace runs (#2383)" {
+    var it: tcl.Interp = undefined;
+    try it.init(std.testing.allocator);
+    defer it.deinit();
+    // trace-34.4 and 34.5 of Tcl.
+    const got = try it.str(try it.eval(
+        \\proc callback {old - -} { lappend ::x [namespace which -command $old] }
+        \\namespace eval ::foo {proc bar {} {}}
+        \\trace add command ::foo::bar delete callback
+        \\namespace delete ::foo
+        \\namespace eval ::foo {proc bar {} {}}
+        \\trace add command ::foo::bar delete callback
+        \\namespace eval ::foo namespace delete ::foo
+        \\set ::x
+    ));
+    try std.testing.expectEqualStrings("::foo::bar {}", got);
+}

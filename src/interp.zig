@@ -1696,6 +1696,10 @@ pub const Interp = struct {
     /// The namespaces that `namespace delete` ended while they ran: their
     /// variables go when the script leaves them (`ns.leftDying`).
     ns_dying: std.ArrayListUnmanaged([]const u8) = .empty,
+    /// The namespace that `namespace delete` deletes while it runs, while
+    /// the delete traces of its commands run, or empty. `namespace which`
+    /// does not find its commands (trace-34.5).
+    ns_hidden: []const u8 = "",
     /// The live links to array elements, so that the unset of an array
     /// marks its links dead.
     elem_list: std.ArrayListUnmanaged(*ElemLink) = .empty,

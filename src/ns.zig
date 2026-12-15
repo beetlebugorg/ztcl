@@ -820,10 +820,15 @@ pub fn cmdNamespace(it: *Interp, argv: []const Value, cmd: ?*Cmd) Error!Value {
             return Value.empty;
         }
         const key = it.commandKey(name) orelse return Value.empty;
-        // The command of a namespace in its deletion is not found by name
-        // (trace-34.5), though a delete trace can still call it.
+        // The command of a namespace that is deleted while it runs is not
+        // found by name (trace-34.5), though a delete trace can still
+        // call it. During the delete of a namespace that does not run, a
+        // delete trace finds it (trace-34.4).
         const q = qualifiers(key);
-        if (q.len > 0 and !it.namespaces.contains(q)) return Value.empty;
+        if (q.len > 0 and !it.namespaces.contains(q)) {
+            const d = it.ns_hidden;
+            if (d.len > 0 and (eql(q, d) or (std.mem.startsWith(u8, q, d) and std.mem.startsWith(u8, q[d.len..], "::")))) return Value.empty;
+        }
         return display(it, key);
     }
     if (eql(sub, "origin")) {
@@ -918,6 +923,13 @@ pub fn deleteSpaces(it: *Interp, args: []const Value) Error!Value {
                 _ = trace.unset(it, cell, full, null) catch |e| if (e == error.OutOfMemory or it.uncatchable()) return e;
             }
         }
+        // A namespace that runs now stays as dying: its commands are not
+        // found by name from the delete traces (trace-34.5), but those
+        // of a namespace that does not run are (trace-34.4).
+        const active = space.len > 0 and (eql(it.ns, space) or std.mem.startsWith(u8, it.ns, prefix));
+        const saved_hidden = it.ns_hidden;
+        if (active) it.ns_hidden = space;
+        defer it.ns_hidden = saved_hidden;
         var gone: std.ArrayList([]const u8) = .empty;
         var iter = it.commands.iterator();
         while (iter.next()) |e| {
@@ -951,7 +963,7 @@ pub fn deleteSpaces(it: *Interp, args: []const Value) Error!Value {
         // A namespace that runs now, as the namespace of `namespace
         // eval`, keeps its variables until the script leaves it, as
         // the activation count of Tcl (`setNs`).
-        if (space.len > 0 and (eql(it.ns, space) or std.mem.startsWith(u8, it.ns, prefix)))
+        if (active)
             try it.ns_dying.append(it.alloc(), try it.alloc().dupe(u8, space))
         else
             dropVars(it, space);
