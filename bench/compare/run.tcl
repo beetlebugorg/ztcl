@@ -699,6 +699,31 @@ proc main {} {
         return
     }
     lappend env_lines "load_end\t[loadavg]"
+    # The geometric means against the baseline tclsh: one over the
+    # programs of Are We Fast Yet, the headline of #2469, and one over
+    # the other tasks with times, so the micro tasks do not weigh in the
+    # first.
+    set means {}
+    if {[llength $tclshs]} {
+        set base tclsh[lindex $tclshs end 0]
+        foreach lang [lsort -unique [lmap k $keys {lindex $k 1}]] {
+            if {$lang eq $base} continue
+            foreach group {awfy other} {
+                set sum 0.0
+                set n 0
+                foreach k $keys {
+                    lassign $k task l
+                    if {$l ne $lang || [lindex [dict get $TASKS $task] 1] ne "ms"} continue
+                    if {[string match awfy_* $task] != ($group eq "awfy")} continue
+                    if {![info exists samples($task,$base)]} continue
+                    set sum [expr {$sum + log([median $samples($task,$lang)] / [median $samples($task,$base)])}]
+                    incr n
+                }
+                if {$n > 0} {lappend means "geomean_$group\t$lang\t[format %.3f [expr {exp($sum / $n)}]]\t$n tasks, time against $base"}
+            }
+        }
+    }
+    lappend env_lines {*}$means
     set f [open $outfile w]
     puts $f "# The results of bench/compare/run.tcl. One row for each task and language."
     foreach line $env_lines {puts $f "# $line"}
@@ -718,6 +743,7 @@ proc main {} {
         set xs $samples($task,$lang)
         puts [format "%-9s %-11s %12.1f %7.1f %12.1f %12.1f %4d" $task $lang [median $xs] [expr {[spread $xs] * 100}] [min_of $xs] [max_of $xs] [llength $xs]]
     }
+    foreach line $means {puts [string map {\t " "} $line]}
     puts $outfile
 }
 
