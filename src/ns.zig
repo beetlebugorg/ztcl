@@ -399,7 +399,7 @@ pub fn ensembleCall(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
     it.nest += 1;
     defer it.nest -= 1;
     const a = it.alloc();
-    const self = it.findCommand(try it.str(argv[0])) orelse return it.fail("invalid command name \"{s}\"", .{try it.str(argv[0])});
+    const self = try it.selfCommand(argv) orelse return it.fail("invalid command name \"{s}\"", .{try it.str(argv[0])});
     const e: *Ensemble = @ptrCast(@alignCast(self.ctx orelse return it.fail("\"{s}\" is not an ensemble", .{try it.str(argv[0])})));
     var tried_unknown = false;
     // An unknown handler can change the ensemble, such as its

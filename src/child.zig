@@ -756,7 +756,7 @@ fn passErrorAfter(from: *Interp, to: *Interp, e: Error) Error!Value {
 }
 
 pub fn aliasCall(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
-    const self = it.findCommand(try it.str(argv[0])) orelse return it.fail("invalid command name \"{s}\"", .{try it.str(argv[0])});
+    const self = try it.selfCommand(argv) orelse return it.fail("invalid command name \"{s}\"", .{try it.str(argv[0])});
     const al: *Alias = @ptrCast(@alignCast(self.ctx.?));
     return aliasRun(it, argv, al) catch |e| {
         if (e == error.TclError) try rewriteWrongArgs(it, al, argv[0]);
@@ -1079,6 +1079,9 @@ fn invokeHidden(it: *Interp, target: *Interp, all: []const Value, who: ?[]const 
 /// global namespace, so `info level` gives 1 there, as in Tcl.
 fn callHidden(t: *Interp, c: *interp.Command, argv: []const Value, global: bool, space_in: ?[]const u8) Error!Value {
     const space = if (global) "::" else space_in;
+    const saved_hidden = t.hidden_call;
+    t.hidden_call = .{ .cmd = c, .argv = argv.ptr };
+    defer t.hidden_call = saved_hidden;
     const saved = t.frame;
     const saved_ns = t.ns;
     defer {
@@ -1242,7 +1245,7 @@ fn common(it: *Interp, target: *Interp, sub: []const u8, args: []const Value, wh
 
 pub fn childCmd(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
     if (argv.len < 2) return it.failCode("TCL WRONGARGS", "wrong # args: should be \"{s} cmd ?arg ...?\"", .{try it.str(argv[0])});
-    const self = it.findCommand(try it.str(argv[0])) orelse return it.fail("invalid command name", .{});
+    const self = try it.selfCommand(argv) orelse return it.fail("invalid command name", .{});
     const c: *Child = @ptrCast(@alignCast(self.ctx.?));
     const sub = try it.str(argv[1]);
     if (eql(sub, "alias")) {

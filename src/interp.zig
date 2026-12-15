@@ -1160,6 +1160,10 @@ pub const Interp = struct {
     /// The nesting of scripts in scripts, and its limit.
     nest: u32 = 0,
     max_nest: u32 = 2000,
+    /// The hidden command that `interp invokehidden` runs, with the
+    /// words of that call: a native command with data finds itself
+    /// here, because its name finds the visible command (#2451).
+    hidden_call: ?struct { cmd: *Command, argv: [*]const Value } = null,
     /// The native stack that nested scripts can use, in bytes. A frame
     /// of the bytecode loop is large in a debug build, so the count of
     /// `max_nest` alone does not keep the stack safe.
@@ -3456,6 +3460,13 @@ pub const Interp = struct {
     /// The command that `resolve` gave for the name `argv[0]` at site
     /// `c`, or null when the site has no valid entry for that exact name
     /// word. A native command uses it to find its own `Command`.
+    /// The command that runs with the words ARGV: the hidden command of
+    /// `interp invokehidden`, else the command of the name `argv[0]`.
+    pub fn selfCommand(it: *Interp, argv: []const Value) Error!?*Command {
+        if (it.hidden_call) |h| if (h.argv == argv.ptr) return h.cmd;
+        return it.findCommand(try it.str(argv[0]));
+    }
+
     pub fn siteCommand(it: *Interp, c: ?*Cmd, argv: []const Value) ?*Command {
         const s = c orelse return null;
         if (argv.len == 0 or argv[0] != .str) return null;

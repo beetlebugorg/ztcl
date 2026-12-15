@@ -305,13 +305,24 @@ proc ::safe::Init {child opts {reconfigure 0}} {
         foreach sub $FileBad {
             interp alias $child ::tcl::file::$sub {} ::safe::BadSubcommand $child file $sub
         }
-        # As in Tcl, the file ensemble of the child is visible: its
-        # subcommands that read a file are the aliases above. A strict
-        # child keeps its hidden file.
-        if {"tcl:file:atime" in [interp hidden $child]} {
+        # As in Tcl 8.6, the file ensemble of the child is visible: its
+        # subcommands that read a file are the aliases above. Tcl 9
+        # keeps `file` hidden and gives the child an alias to it, so
+        # `interp hidden` still lists it (Tk 9.1 test safe-1.2, #2451).
+        # A strict child keeps its hidden file.
+        set nine [expr {[lindex [split [info tclversion] .] 0] >= 9 &&
+            "tcl:file:atime" in [interp hidden $child]}]
+        if {!$nine && "tcl:file:atime" in [interp hidden $child]} {
             interp expose $child file
         }
         interp eval $child [ChildFile]
+        # At Tcl 9 the hidden ensemble runs the ::tcl::file commands of
+        # the child, which are the aliases above, so the alias takes the
+        # place of the proc of ChildFile.
+        if {$nine} {
+            interp eval $child {rename ::file {}}
+            interp alias $child file {} interp invokehidden $child file
+        }
         # Tcl sources init.tcl in the child here: its library procs
         # (auto_load, unknown, the pkgIndex.tcl search, and tcl::tm) run
         # through the aliases of the child.

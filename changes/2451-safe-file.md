@@ -1,0 +1,1 @@
+- **Safe interpreters:** at API 9.1, `safe::interpCreate` keeps `file` hidden and gives the child an alias to it, as Tcl 9 does; at API 8.6 the child still has `file` as a visible command (#2451).

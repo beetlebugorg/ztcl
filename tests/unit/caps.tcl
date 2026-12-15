@@ -228,3 +228,17 @@ test {a safe child with package finds no package as Tcl does, with no handler of
 set r [list [catch {$c eval {package require nosuchpackage}} m] $m [$c eval {package unknown}]]
 interp delete $c
 set r} {1 {can't find package nosuchpackage} {}} -allow interp,package
+
+test {safe::interpCreate keeps file hidden with an alias at Tcl 9 and exposes it at Tcl 8 (#2451)} {set s [safe::interpCreate]
+set nine [expr {[lindex [split [info tclversion] .] 0] >= 9}]
+set r [list [expr {("file" in [interp hidden $s]) == $nine}] [expr {([interp alias $s file] ne "") == $nine}]]
+lappend r [interp eval $s {file join a b}] [catch {interp eval $s {file exists /}}]
+safe::interpDelete $s
+set r} {1 1 a/b 1} -allow interp,package,file
+
+test {interp invokehidden runs the hidden ensemble when a visible alias has its name (#2451)} {set a [interp create -safe]
+interp alias $a ::tcl::file::exists {} string toupper
+interp alias $a file {} interp invokehidden $a file
+set r [list [interp eval $a {file exists x}] [interp eval $a {file join a b}]]
+interp delete $a
+set r} {X a/b} -allow interp,file
