@@ -153,3 +153,44 @@ test "fsroot writable folder: writes below it, reads beside it, no way out" {
     // A child interp keeps the writable folder.
     try testing.expectEqualStrings("1", try eval(&it, "interp create c; c eval [list set o $o]; c eval {close [open $o/c.txt w]; file exists $o/c.txt}"));
 }
+
+test "fsroot folders follow their path: a replaced folder, and no symlink (ztcl#2494)" {
+    if (builtin.os.tag != .linux) return error.SkipZigTest;
+    const linux = tcl.sys.os;
+    var tmp = testing.tmpDir(.{});
+    defer tmp.cleanup();
+    const base: i32 = tmp.dir.handle;
+    for ([_][:0]const u8{ "g", "h", "elsewhere" }) |n| try testing.expectEqual(linux.E.SUCCESS, linux.errno(linux.mkdirat(base, n, 0o777)));
+    var link: [64]u8 = undefined;
+    var buf: [4096]u8 = undefined;
+    const n = linux.readlink(try std.fmt.bufPrintSentinel(&link, "/proc/self/fd/{d}", .{base}, 0), &buf, buf.len);
+    try testing.expectEqual(linux.E.SUCCESS, linux.errno(n));
+    const dir = buf[0..n];
+    var gbuf: [4200]u8 = undefined;
+    var hbuf: [4200]u8 = undefined;
+    const g = try std.fmt.bufPrint(&gbuf, "{s}/g", .{dir});
+    const h = try std.fmt.bufPrint(&hbuf, "{s}/h", .{dir});
+
+    var it: tcl.Interp = undefined;
+    try it.init(testing.allocator);
+    defer it.deinit();
+    try it.allow(@backingInt(Cap.file) | @backingInt(Cap.channels));
+    try tcl.fsroot.setFolders(&it, &.{}, &.{ g, h });
+    try it.setVar("g", .{ .str = g });
+    try it.setVar("h", .{ .str = h });
+
+    try testing.expectEqualStrings("", try eval(&it, "set f [open $g/a.txt w]; close $f"));
+    // A new folder at the path of G: the grant follows the path.
+    try testing.expectEqual(linux.E.SUCCESS, linux.errno(linux.renameat(base, "g", base, "g.old")));
+    try testing.expectEqual(linux.E.SUCCESS, linux.errno(linux.mkdirat(base, "g", 0o777)));
+    try testing.expectEqualStrings("", try eval(&it, "set f [open $g/b.txt w]; close $f"));
+    try testing.expectEqual(linux.E.SUCCESS, linux.errno(linux.faccessat(base, "g/b.txt", 0, 0)));
+    try testing.expect(linux.errno(linux.faccessat(base, "g.old/b.txt", 0, 0)) != .SUCCESS);
+
+    // A symlink at the path of H is not followed.
+    try testing.expectEqualStrings("", try eval(&it, "set f [open $h/a.txt w]; close $f"));
+    try testing.expectEqual(linux.E.SUCCESS, linux.errno(linux.renameat(base, "h", base, "h.old")));
+    try testing.expectEqual(linux.E.SUCCESS, linux.errno(linux.symlinkat("elsewhere", base, "h")));
+    _ = it.eval("set f [open $h/c.txt w]; close $f") catch {};
+    try testing.expect(linux.errno(linux.faccessat(base, "elsewhere/c.txt", 0, 0)) != .SUCCESS);
+}

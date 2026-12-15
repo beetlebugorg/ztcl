@@ -30,6 +30,18 @@
 //! delete, a rename, a new folder or link), and each path outside the
 //! list give EACCES.
 //!
+//! A folder of the list follows its path, not the folder that the path
+//! named at the start. A file system that is mounted on the path later
+//! (a USB drive, a late NAS mount), or a folder that a rename replaces,
+//! is seen as in tclsh. Each use of a folder first stats its canonical
+//! path with no symlink followed (`fresh`). The device, the inode, and
+//! the mount id tell whether the folder is still the held one. When it
+//! is not, the path opens again with `openat2` and RESOLVE_NO_SYMLINKS
+//! (macOS: a walk from `/` with O_NOFOLLOW), so no part of the path may
+//! be a symlink. If that open fails, the held folder stays: the check
+//! fails closed. The limit: a process outside with write access to a
+//! parent of the path can put another folder at that path.
+//!
 //! Writable folders (`setFolders`, `--write` of the `ztcl` program) go in
 //! the same list. A path below one has the rules of the jail: `openat2`
 //! with RESOLVE_BENEATH and no symlink, so a write stays below the
@@ -190,7 +202,100 @@ test "dropNameEnds drops the dots and spaces at the end of each name, as Win32" 
 
 /// A folder of the list: its host path with no leading `/`, its
 /// descriptor, and true for a writable folder.
-pub const Mount = struct { name: []const u8, fd: i32, write: bool = false };
+/// `path` is the canonical host path (empty when it is unknown), and
+/// `dev`, `ino`, and `mnt` are the identity of the held folder.
+pub const Mount = struct {
+    name: []const u8,
+    fd: i32,
+    write: bool = false,
+    path: []const u8 = "",
+    dev: u64 = 0,
+    ino: u64 = 0,
+    mnt: u64 = 0,
+};
+
+const Ident = struct { dev: u64, ino: u64, mnt: u64 };
+
+/// The identity of a folder, from a descriptor (`path` empty) or from a
+/// path with no symlink followed.
+fn identOf(dir: i32, path: [*:0]const u8) ?Ident {
+    if (comptime !ro_ok) return null;
+    const empty = path[0] == 0;
+    if (comptime on_mac) {
+        var st: std.c.Stat = undefined;
+        const rc = if (empty) linux.statFd(dir, &st) else linux.statAt(dir, path, &st);
+        if (linux.errno(rc) != .SUCCESS) return null;
+        return .{ .dev = @as(u32, @bitCast(@as(i32, @intCast(st.dev)))), .ino = st.ino, .mnt = 0 };
+    }
+    var st: linux.Statx = undefined;
+    const want: linux.STATX = @bitCast(@as(u32, @bitCast(statx_mask)) | @as(u32, @bitCast(linux.STATX{ .MNT_ID = true })));
+    const rc = linux.statx(dir, path, if (empty) 0x1000 else 0x100, want, &st);
+    if (linux.errno(rc) != .SUCCESS) return null;
+    return .{
+        .dev = (@as(u64, st.dev_major) << 32) | st.dev_minor,
+        .ino = st.ino,
+        .mnt = if (st.mask.MNT_ID) st.mnt_id else 0,
+    };
+}
+
+/// The canonical host path of a descriptor, or null.
+fn heldPath(a: std.mem.Allocator, fd: i32) ?[]const u8 {
+    if (comptime !ro_ok) return null;
+    var buf: [4096]u8 = undefined;
+    if (comptime on_mac) {
+        if (linux.errno(linux.fcntl(fd, linux.F.GETPATH, @intFromPtr(&buf))) != .SUCCESS) return null;
+        const n = std.mem.indexOfScalar(u8, &buf, 0) orelse return null;
+        if (n == 0 or buf[0] != '/') return null;
+        return a.dupe(u8, buf[0..n]) catch null;
+    }
+    var link: [40]u8 = undefined;
+    const l = std.fmt.bufPrintSentinel(&link, "/proc/self/fd/{d}", .{fd}, 0) catch return null;
+    const n = linux.readlink(l, &buf, buf.len);
+    if (linux.errno(n) != .SUCCESS or n == 0 or buf[0] != '/') return null;
+    return a.dupe(u8, buf[0..n]) catch null;
+}
+
+/// Opens a folder by its absolute path with no symlink in any part.
+fn reopen(path: [:0]const u8) ?i32 {
+    if (comptime on_mac or on_android) {
+        const root = linux.openat(linux.AT.FDCWD, "/", searchFlags(), 0);
+        if (linux.errno(root) != .SUCCESS) return null;
+        defer _ = linux.close(@intCast(root));
+        return switch (walk(@intCast(root), std.mem.trimStart(u8, path, "/"), .{ .directory = true, .path_only = true }, 0)) {
+            .fd => |fd| fd,
+            .err => null,
+        };
+    }
+    const f: linux.O = .{ .DIRECTORY = true, .CLOEXEC = true, .PATH = true };
+    var how: OpenHow = .{ .flags = @as(u32, @bitCast(f)), .mode = 0, .resolve = 2 | 4 };
+    const rc = linux.syscall4(.openat2, @as(usize, @bitCast(@as(isize, linux.AT.FDCWD))), @intFromPtr(path.ptr), @intFromPtr(&how), @sizeOf(OpenHow));
+    if (linux.errno(rc) != .SUCCESS) return null;
+    return @intCast(rc);
+}
+
+/// Makes the folder follow its path: when the folder at the canonical
+/// path is not the held one, the held descriptor gives way to a new one.
+/// A path that fails to open again keeps the held folder.
+fn fresh(m: *Mount) void {
+    if (comptime !ro_ok) return;
+    if (m.path.len == 0 or m.path.len >= 4096) return;
+    var buf: [4096]u8 = undefined;
+    @memcpy(buf[0..m.path.len], m.path);
+    buf[m.path.len] = 0;
+    const z: [:0]const u8 = buf[0..m.path.len :0];
+    const now = identOf(linux.AT.FDCWD, z.ptr) orelse return;
+    if (now.dev == m.dev and now.ino == m.ino and now.mnt == m.mnt) return;
+    const fd = reopen(z) orelse return;
+    const id = identOf(fd, "") orelse {
+        _ = linux.close(fd);
+        return;
+    };
+    sys.close(m.fd);
+    m.fd = fd;
+    m.dev = id.dev;
+    m.ino = id.ino;
+    m.mnt = id.mnt;
+}
 
 /// Turns on host mode: the file commands use the real paths of the host
 /// and follow symlinks, as tclsh does. The current folder starts as the
@@ -547,7 +652,17 @@ pub fn setFolders(it: *Interp, ro: []const []const u8, rw: []const []const u8) !
         else
             linux.openat(linux.AT.FDCWD, z, .{ .DIRECTORY = true, .CLOEXEC = true, .PATH = true }, 0);
         if (linux.errno(rc) != .SUCCESS) return error.BadRoot;
-        try list.append(a, .{ .name = try a.dupe(u8, name), .fd = @intCast(rc), .write = write });
+        const fd: i32 = @intCast(rc);
+        const id = identOf(fd, "");
+        try list.append(a, .{
+            .name = try a.dupe(u8, name),
+            .fd = fd,
+            .write = write,
+            .path = if (id != null) heldPath(a, fd) orelse "" else "",
+            .dev = if (id) |i| i.dev else 0,
+            .ino = if (id) |i| i.ino else 0,
+            .mnt = if (id) |i| i.mnt else 0,
+        });
     };
     for (list.items) |x| for (list.items) |w| {
         if (x.write or !w.write) continue;
@@ -586,9 +701,16 @@ fn longerFirst(_: void, x: Mount, y: Mount) bool {
 /// The folder of the list of a normal path and the path below it, or
 /// null for a path outside each folder. The longest folder comes first.
 fn mountOf(it: *const Interp, rel: []const u8) ?struct { fd: i32, rest: []const u8, write: bool } {
-    for (it.fs.ro) |m| {
-        if (std.mem.eql(u8, rel, m.name)) return .{ .fd = m.fd, .rest = "", .write = m.write };
-        if (within(rel, m.name)) return .{ .fd = m.fd, .rest = rel[m.name.len + 1 ..], .write = m.write };
+    for (it.fs.ro) |*mc| {
+        const m: *Mount = @constCast(mc);
+        if (std.mem.eql(u8, rel, m.name)) {
+            fresh(m);
+            return .{ .fd = m.fd, .rest = "", .write = m.write };
+        }
+        if (within(rel, m.name)) {
+            fresh(m);
+            return .{ .fd = m.fd, .rest = rel[m.name.len + 1 ..], .write = m.write };
+        }
     }
     return null;
 }
@@ -1278,7 +1400,15 @@ pub fn dupMounts(a: std.mem.Allocator, ro: []const Mount) std.mem.Allocator.Erro
     for (ro) |m| {
         const rc = linux.fcntl(m.fd, linux.F.DUPFD_CLOEXEC, 3);
         if (linux.errno(rc) != .SUCCESS) continue;
-        try out.append(a, .{ .name = try a.dupe(u8, m.name), .fd = @intCast(rc), .write = m.write });
+        try out.append(a, .{
+            .name = try a.dupe(u8, m.name),
+            .fd = @intCast(rc),
+            .write = m.write,
+            .path = try a.dupe(u8, m.path),
+            .dev = m.dev,
+            .ino = m.ino,
+            .mnt = m.mnt,
+        });
     }
     return out.items;
 }
