@@ -2616,6 +2616,32 @@ test "tier 2: a loop that exits in each pass is dropped after 8 exits" {
     try testing.expectEqual(@as(u64, jit.max_exits), last_exits);
 }
 
+test "tier 2: a loop that changes its kinds compiles again after a wait" {
+    // After a failed guard, the interpreter runs the rest of the call. In
+    // the first 8 calls the add of s overflows, so the loop exits 8
+    // times and is dropped. After the wait it compiles again, and the add
+    // no longer overflows (#2447).
+    try sameT2(
+        \\proc f {t} { set s $t; for {set i 0} {$i < 50} {incr i} { set s [expr {$s + 1}]; set s $t }; return $s }
+        \\set m 9223372036854775806; incr m; set r {}
+        \\for {set n 0} {$n < 40} {incr n} { lappend r [f [expr {$n < 8 ? $m : 0}]] }; lsort -unique $r
+    , 1);
+    try testing.expect(last_tier2 >= 2);
+    try testing.expect(last_exits >= jit.max_exits);
+}
+
+test "tier 2: a loop that exits in each call stops after the last retry" {
+    // Each compile exits 8 times; after the last retry the loop stays in
+    // tier 1 for the rest of the calls.
+    try sameT2(
+        \\proc f {t} { set s $t; for {set i 0} {$i < 50} {incr i} { set s [expr {$s + 1}]; set s $t }; return $s }
+        \\set m 9223372036854775806; incr m; set r {}
+        \\for {set n 0} {$n < 800} {incr n} { lappend r [f $m] }; lsort -unique $r
+    , 1);
+    try testing.expectEqual(@as(u64, 1 + jit.max_retries), last_tier2);
+    try testing.expectEqual(@as(u64, jit.max_exits * (1 + jit.max_retries)), last_exits);
+}
+
 test "tier 2: a loop of a proc stays in tier 2 after more than 8 calls" {
     // A guard of the loop fails one time in each call. The loop then ends
     // in tier 2, so the count of failed guards goes back to 0, and each

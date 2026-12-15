@@ -88,6 +88,9 @@ pub const Loop = struct {
     tried: bool = false,
     /// The exits of failed guards that the stress mode did not force.
     exits: u8 = 0,
+    /// The compiles of this loop after a failed compile or a drop for
+    /// its exits (`jit.max_retries`).
+    retries: u8 = 0,
     /// True when the code counts its passes: a loop with calls.
     counts: bool = false,
     /// The entries into the tier 2 code.

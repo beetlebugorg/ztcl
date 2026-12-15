@@ -799,7 +799,7 @@ pub fn tierUp(ctx: *EnterCtx, pc: u32, sp: u32) callconv(cc) usize {
             rec.code = placed.ptr;
             rec.len = @intCast(placed.len);
             if (s.options.stress & stress_sum != 0) rec.sum = std.hash.Wyhash.hash(0, placed);
-        }
+        } else if (!s.stopped and retryLater(f, k, pc)) return 0;
     }
     if (s.options.stress & stress_sum != 0) checkLoopSum(rec);
     // A loop with calls that runs few passes for each entry uses more
@@ -831,6 +831,31 @@ pub const stress_guards: u32 = 32;
 /// The failed guards of one loop before the loop runs in tier 1 only.
 pub const max_exits = 8;
 
+/// The compiles of one loop after the first: the kinds of its cells can
+/// change, so a loop that failed to compile or exited `max_exits` times
+/// compiles again later (#2447).
+pub const max_retries = 4;
+
+/// Waits before the next compile of loop `k`, at head `pc`: 128 passes
+/// of tier 1 after the first try, 4 times more after each next one, and
+/// a part of up to a half more from a hash of the head, so loops that
+/// fail together do not compile again together (as the penalty cache
+/// of LuaJIT does). False after `max_retries`: the loop then runs in
+/// tier 1 only, as it does when the JIT memory is full. Each compile
+/// counts its code in `jit_mem_limit`: the region frees no code. The wait counts passes, so the compute units and the
+/// output do not depend on it.
+fn retryLater(f: *Fn, k: usize, pc: u32) bool {
+    const rec = &f.loops[k];
+    if (rec.retries >= max_retries) return false;
+    const wait: u32 = @as(u32, 128) << @intCast(2 * rec.retries);
+    rec.retries += 1;
+    rec.tried = false;
+    rec.exits = 0;
+    const h: u32 = @truncate(std.hash.Wyhash.hash(rec.retries, std.mem.asBytes(&pc)));
+    f.counters[k] = wait + h % (wait / 2);
+    return true;
+}
+
 /// The entries of a loop with calls before the check of its passes, and
 /// the least mean count of passes for each entry that keeps it in tier 2.
 pub const probe_entries = 64;
@@ -841,7 +866,8 @@ pub const min_passes = 16;
 /// context and gives 0, and the code returns status 2. `kind` has the
 /// number of the loop in its low bits and the kind of the exit in its
 /// high bits. After `max_exits` failed guards that the stress mode did
-/// not force, the loop is dropped: tier 1 no longer counts its passes.
+/// not force, the loop is dropped, and compiles again after a wait
+/// (`retryLater`).
 /// After an exit at a loop head, tier 1 runs one pass of that loop
 /// before it calls `tier_up` again.
 pub fn resumeAt(ctx: *EnterCtx, pc: u32, sp: u32, kind: u32) callconv(cc) usize {
@@ -859,7 +885,8 @@ pub fn resumeAt(ctx: *EnterCtx, pc: u32, sp: u32, kind: u32) callconv(cc) usize 
             rec.exits +|= 1;
             if (rec.exits >= max_exits) {
                 rec.code = null;
-                f.counters[k] = std.math.maxInt(u32);
+                const full = if (ctx.it.jit) |st| st.stopped else true;
+                if (full or !retryLater(f, k, pc)) f.counters[k] = std.math.maxInt(u32);
             }
         } else if (std.mem.indexOfScalar(u32, f.heads, pc) == null) {
             // The loop ran to its end in tier 2: only failed guards in a
