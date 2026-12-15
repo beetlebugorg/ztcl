@@ -468,7 +468,10 @@ fn giveCaps(parent: *Interp, child: *Interp, bits: u64) Error!void {
     // safe interpreter of Tcl has no library (#2443).
     const saved_unknown = child.pkg.unknown;
     defer child.pkg.unknown = saved_unknown;
-    const vars_before = child.eval("info vars ::*") catch Value.empty;
+    const vars_before = child.eval("info vars ::*") catch |e| blk: {
+        try keepGoing(child, e);
+        break :blk Value.empty;
+    };
     const old_vars = try child.list(vars_before);
     var before: std.StringHashMapUnmanaged(*interp.Command) = .empty;
     var drop: std.ArrayList([]const u8) = .empty;
@@ -523,7 +526,7 @@ fn giveCaps(parent: *Interp, child: *Interp, bits: u64) Error!void {
             continue;
         }
         const words = [_]Value{ .{ .str = "rename" }, .{ .str = try std.mem.concat(a, u8, &.{ "::", key }) }, .{ .str = "" } };
-        _ = child.callWords(&words) catch {};
+        _ = child.callWords(&words) catch |e| try keepGoing(child, e);
     }
     if (!strict) {
         if (child.hidden.get("file")) |f| {
@@ -556,7 +559,10 @@ fn giveCaps(parent: *Interp, child: *Interp, bits: u64) Error!void {
     }
     child.epoch += 1;
     // The variables that the capabilities made go.
-    const vars_after = child.eval("info vars ::*") catch Value.empty;
+    const vars_after = child.eval("info vars ::*") catch |e| blk: {
+        try keepGoing(child, e);
+        break :blk Value.empty;
+    };
     for (try child.list(vars_after)) |v| {
         const n = try child.str(v);
         var old = false;
@@ -565,9 +571,16 @@ fn giveCaps(parent: *Interp, child: *Interp, bits: u64) Error!void {
         }
         if (!old) {
             const words = [_]Value{ .{ .str = "unset" }, .{ .str = "-nocomplain" }, v };
-            _ = child.callWords(&words) catch {};
+            _ = child.callWords(&words) catch |e| try keepGoing(child, e);
         }
     }
+}
+
+/// A script of `giveCaps` that fails goes on to the next one, as a
+/// `catch` in Tcl does, but an allocation error or the end of the memory
+/// limit stops the create.
+fn keepGoing(child: *Interp, e: Error) Error!void {
+    if (e == error.OutOfMemory) return child.limitError(e);
 }
 
 /// Adds the hidden command PREFIX+SUB of `child`, which runs `base SUB`.

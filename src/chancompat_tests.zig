@@ -84,3 +84,19 @@ test "a nested source of the main file passes a break on (#2222)" {
     // The main source took the name away: the next one passes it on.
     try t.expectEqualStrings("3", try ev(&it, "catch {source /main.tcl}"));
 }
+
+test "file owned is 0 for the root folder of the sandbox, a design choice (#2222)" {
+    if (!tcl.sys.supported) return error.SkipZigTest;
+    var tmp = t.tmpDir(.{});
+    defer tmp.cleanup();
+    try tmp.dir.writeFile(t.io, .{ .sub_path = "f.txt", .data = "x" });
+    var it: tcl.Interp = undefined;
+    try it.init(t.allocator);
+    defer it.deinit();
+    const root = try tmp.dir.realPathFileAlloc(t.io, ".", t.allocator);
+    defer t.allocator.free(root);
+    try tcl.fsroot.setRoot(&it, root);
+    try it.allow(@backingInt(cap.channels) | @backingInt(cap.file));
+    // The root is no file of the script: a script owns only what is in it.
+    try t.expectEqualStrings("0 1", try ev(&it, "list [file owned /] [file owned /f.txt]"));
+}
