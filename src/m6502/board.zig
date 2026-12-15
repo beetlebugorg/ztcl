@@ -80,8 +80,9 @@ pub fn stub(load: u16) [12]u8 {
     _ = std.fmt.bufPrint(&digits, "{d:0>4}", .{sys}) catch unreachable;
     const next = load + 10;
     return .{
-        @truncate(next), @intCast(next >> 8), 10, 0, 0x9e,
-        digits[0],       digits[1],           digits[2], digits[3], 0, 0, 0,
+        @truncate(next), @intCast(next >> 8), 10,        0,         0x9e,
+        digits[0],       digits[1],           digits[2], digits[3], 0,
+        0,               0,
     };
 }
 

@@ -221,7 +221,7 @@ check cli-table core {
     prog -dir $d $z init p
     set p $d/p
     set rows {}
-    foreach sub {avr bench bug build code compile debug doc env firmware init lsp run runtime sdk test top version} {
+    foreach sub {avr bench bug build c64 code compile debug doc env firmware init lsp run runtime sdk test top version} {
         lappend rows [list $d [list $sub --help] 0 "*ztcl $sub*"]
         lappend rows [list $d [list help $sub] 0 "*ztcl $sub*"]
     }
@@ -261,7 +261,7 @@ check cli-table core {
     }
     # Each subcommand of the usage has rows.
     foreach line [split [dict get [prog $z --help] out] \n] {
-        if {[regexp {^(?:usage:|      ) ztcl ([a-z][a-z-]*)} $line - sub] && $sub ni {help}} {
+        if {[regexp {^(?:usage:|      ) ztcl ([a-z][a-z0-9-]*)} $line - sub] && $sub ni {help}} {
             want "a row of ztcl $sub" [expr {$sub in $covered ? "ok" : "no row"}] ok
         }
     }
