@@ -63,6 +63,44 @@ fn p(port: Port, bit: u3) Pin {
 /// not write. A stepper driver is off with its enable pin high.
 /// A pin that a script may not drive. A script frees the pins of a
 /// `group` with `ztcl::board::claim GROUP`; a pin with no group stays reserved.
+/// A pin with a PWM output of a timer: fast PWM with 8 bits, at
+/// 16 MHz / 64 / 256 = 976 Hz. A 16-bit timer runs in its 8-bit mode,
+/// and `wide` says to write the high byte of its OCR.
+pub const Pwm = struct {
+    pin: u8,
+    tccra: u16,
+    tccrb: u16,
+    ocr: u16,
+    wide: bool,
+    /// The COM bit of the channel in TCCRnA: bit 7 for A, 5 for B, 3 for C.
+    com: u8,
+    /// The WGM bits of TCCRnA, and the value of TCCRnB with the prescale.
+    wgm_a: u8,
+    b_val: u8,
+};
+
+fn t2(pin: u8, ch: u8) Pwm {
+    return .{ .pin = pin, .tccra = 0xb0, .tccrb = 0xb1, .ocr = if (ch == 'A') 0xb3 else 0xb4, .wide = false, .com = if (ch == 'A') 0x80 else 0x20, .wgm_a = 0x03, .b_val = 0x04 };
+}
+
+fn t16(pin: u8, base: u16, ch: u8) Pwm {
+    const i: u16 = ch - 'A';
+    return .{ .pin = pin, .tccra = base, .tccrb = base + 1, .ocr = base + 8 + 2 * i, .wide = true, .com = @as(u8, 0x80) >> @intCast(2 * i), .wgm_a = 0x01, .b_val = 0x0b };
+}
+
+/// The PWM pins of the Mega: timers 2 to 5. Timer 0 counts the
+/// milliseconds and timer 1 runs the steppers.
+const mega_pwm = [_]Pwm{
+    t2(10, 'A'),         t2(9, 'B'),
+    t16(5, 0x90, 'A'),   t16(2, 0x90, 'B'),
+    t16(3, 0x90, 'C'),   t16(6, 0xa0, 'A'),
+    t16(7, 0xa0, 'B'),   t16(8, 0xa0, 'C'),
+    t16(46, 0x120, 'A'), t16(45, 0x120, 'B'),
+    t16(44, 0x120, 'C'),
+};
+
+const uno_pwm = [_]Pwm{ t2(11, 'A'), t2(3, 'B') };
+
 pub const Reserved = struct { pin: u8, what: []const u8, level: u1 = 0, group: ?[]const u8 = null };
 
 pub const Board = struct {
@@ -84,6 +122,7 @@ pub const Board = struct {
     lcd: ?Lcd = null,
     knob: ?Knob = null,
     axes: []const Axis = &.{},
+    pwm: []const Pwm = &.{},
     /// The data address of the last byte of SRAM, RAMEND.
     pub fn ramEnd(self: *const Board) u16 {
         return @intCast(self.mcu.data_size - 1);
@@ -135,6 +174,7 @@ pub const mega2560: Board = .{
     .what = "Arduino Mega 2560 and boards with its pin map",
     .mcu = sim.atmega2560,
     .pins = &mega_pins,
+    .pwm = &mega_pwm,
     .analog_first = 54,
     .analog_count = 16,
     .adcsrb = 0x7b,
@@ -151,6 +191,7 @@ pub const cr10v3: Board = .{
     .what = "Creality CR-10 V3 mainboard (ATmega2560)",
     .mcu = sim.atmega2560,
     .pins = &mega_pins,
+    .pwm = &mega_pwm,
     .analog_first = 54,
     .analog_count = 16,
     .adcsrb = 0x7b,
@@ -172,8 +213,8 @@ pub const cr10v3: Board = .{
     .reserved = &.{
         .{ .pin = 10, .what = "the heater of the hot end" },
         .{ .pin = 8, .what = "the heater of the bed" },
-        .{ .pin = 9, .what = "the part fan" },
-        .{ .pin = 7, .what = "the fan of the hot end" },
+        .{ .pin = 9, .what = "the part fan", .group = "fan" },
+        .{ .pin = 7, .what = "the fan of the hot end", .group = "fan" },
         .{ .pin = 38, .what = "the enable of the X stepper", .level = 1, .group = "stepper" },
         .{ .pin = 56, .what = "the enable of the Y stepper", .level = 1, .group = "stepper" },
         .{ .pin = 62, .what = "the enable of the Z stepper", .level = 1, .group = "stepper" },
@@ -193,6 +234,7 @@ pub const uno: Board = .{
     .what = "Arduino Uno and boards with its pin map (ATmega328P)",
     .mcu = sim.atmega328p,
     .pins = &uno_pins,
+    .pwm = &uno_pwm,
     .analog_first = 14,
     .analog_count = 6,
 };

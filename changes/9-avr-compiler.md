@@ -4,3 +4,7 @@
 The display has shapes: `lcd rect` and `lcd circle`, each with `-fill`, `lcd arc` with the angles of Tk, and `lcd invert`. The shapes are procs of the subset in `src/avr/lcd.tcl`, which the compiler links only when a script uses them, and they clip at the edge of the display.
 
 `lcd text X Y STRING ?-font small|big?` draws text in the graphics, with a 5x7 proportional font in flash and tabular digits. The font goes into a program only when the program draws text.
+
+`ztcl::board::pwm PIN DUTY` sets the PWM of a timer pin, 0 to 255 at 976 Hz, on timers 2 to 5. On `cr10v3`, `ztcl::board::claim fan` frees the two fan pins.
+
+`examples/avr/` has five small projects, each with a README and its wiring: a stepper, an endstop that homes an axis, a knob that drives a stepper, the display, and a fan. The page of `ztcl::avr` has a path from a new board to a turning motor, and the boards with their pins.

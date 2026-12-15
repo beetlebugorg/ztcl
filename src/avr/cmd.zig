@@ -166,7 +166,10 @@ fn boardInfo(it: *Interp, argv: []const Value, _: ?*interp.Cmd) interp.Error!Val
         try axes.append(it.alloc(), .{ .str = ax.name });
         try axes.append(it.alloc(), try value.newList(it.alloc(), &.{ .{ .int = ax.step }, .{ .int = ax.dir }, .{ .int = ax.enable }, .{ .int = @intFromBool(ax.invert_dir) } }));
     }
+    var pwm: std.ArrayList(Value) = .empty;
+    for (b.pwm) |x| try pwm.append(it.alloc(), .{ .int = x.pin });
     return value.newList(it.alloc(), &.{
+        .{ .str = "pwm" },      try value.newList(it.alloc(), pwm.items),
         .{ .str = "axes" },     try value.newList(it.alloc(), axes.items),
         .{ .str = "name" },     .{ .str = b.name },
         .{ .str = "mcu" },      .{ .str = b.mcu.name },

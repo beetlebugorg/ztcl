@@ -34,6 +34,8 @@ namespace eval ::ztcl::avr::fake {
         variable steppers [dict create]
         variable encoders [dict create]
         variable shown {}
+        # The duty of each pin that pwm set: pin -> 0 to 255.
+        variable duty [dict create]
         foreach v {mode level drive adc eeprom} {
             variable $v
             ::array unset $v
@@ -272,7 +274,7 @@ namespace eval ::ztcl::avr::fake {
 # The commands of the board, for namespace import ztcl::board::*. The
 # fixed array keeps its full name: a short array is the array of Tcl.
 namespace eval ::ztcl::board {
-    namespace export claim pin adc uart eeprom lcd stepper encoder
+    namespace export claim pin pwm adc uart eeprom lcd stepper encoder
 }
 
 proc ::ztcl::board::array {name size {type int}} {
@@ -375,7 +377,7 @@ proc ::ztcl::board::lcd {sub args} {
             # chip: the text place goes to row 0, column 0.
             ::ztcl::avr::fake::lcdGoto 0 0
         }
-        default {error "usage: ztcl::board::lcd clear|goto|pixel|line|fill|show ..."}
+        default {error "usage: ztcl::board::lcd clear|goto|pixel|line|fill|rect|circle|arc|invert|text|show ..."}
     }
     return
 }
@@ -408,6 +410,22 @@ proc ::ztcl::board::claim {group} {
     }
     if {!$found} {error "[dict get $info name] has no pins of the group \"$group\" to claim"}
     dict set info reserved $reserved
+    return
+}
+
+# The PWM of a timer pin. Duty 0 and 255 drive the pin low and high.
+proc ::ztcl::board::pwm {args} {
+    if {[llength $args] != 2} {error "usage: ztcl::board::pwm PIN DUTY"}
+    lassign $args pin d
+    ::ztcl::avr::fake::checkPin $pin 1
+    set info $::ztcl::avr::fake::info
+    if {$pin ni [dict get $info pwm]} {
+        error "pin $pin has no PWM on [dict get $info name]; the PWM pins are: [dict get $info pwm]"
+    }
+    if {![string is entier -strict $d] || $d < 0 || $d > 255} {error "the duty of pwm is 0 to 255"}
+    dict set ::ztcl::avr::fake::duty $pin $d
+    set ::ztcl::avr::fake::mode($pin) out
+    if {$d == 0 || $d == 255} {set ::ztcl::avr::fake::level($pin) [expr {$d == 255}]}
     return
 }
 
@@ -560,7 +578,7 @@ proc ::ztcl::avr::fake::stepperCmd {name sub argv} {
         error "no such form of $name. The forms are:\n  $name moveto POS\n  $name move STEPS\n  $name position\n  $name target\n  $name busy\n  $name stop\n  $name zero"
     }
     if {[llength $argv] != [dict get $want $sub]} {
-        error "usage: $name $sub[dict get {moveto " POS" move " STEPS"} $sub]"
+        error "usage: $name $sub[expr {[dict exists {moveto 1 move 1} $sub] ? [dict get {moveto " POS" move " STEPS"} $sub] : ""}]"
     }
     set s [dict get $steppers $name]
     switch -- $sub {

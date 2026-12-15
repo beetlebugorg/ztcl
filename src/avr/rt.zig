@@ -54,6 +54,7 @@ pub const Code = enum(u8) {
     reserved = 10,
     lcd = 11,
     lcd_xy = 12,
+    pwm = 13,
 
     pub fn text(c: Code) []const u8 {
         return switch (c) {
@@ -70,6 +71,7 @@ pub const Code = enum(u8) {
             .reserved => "the pin is reserved on this board",
             .lcd => "no such place on the display: row 0 to 3, column 0 to 15",
             .lcd_xy => "no such pixel on the display: x 0 to 127, y 0 to 63",
+            .pwm => "the duty of pwm is 0 to 255",
         };
     }
 };
@@ -123,6 +125,7 @@ pub const Routine = enum {
     gfx_plot,
     gfx_get,
     gfx_at,
+    pwm_duty,
     gfx_char,
     motion_isr,
 };
@@ -840,6 +843,19 @@ pub const Rt = struct {
                 a.bind(fin);
                 for ([_]u8{ 23, 24, 25 }) |q| try rt.e(.eor, .{ .a = q, .b = q });
                 try rt.e(.ret, .{});
+            },
+            .pwm_duty => {
+                // A: the duty. Stops outside 0 to 255; r22 = the duty.
+                const bad = try a.newLabel();
+                try rt.e(.mov, .{ .a = 0, .b = 23 });
+                try rt.e(.@"or", .{ .a = 0, .b = 24 });
+                try rt.e(.@"or", .{ .a = 0, .b = 25 });
+                try rt.br(.brbc, .z, bad);
+                try rt.e(.ret, .{});
+                a.bind(bad);
+                try rt.ldi(24, @backingInt(Code.pwm));
+                try rt.e(.movw, .{ .a = 22, .b = 14 });
+                try a.branch(.jmp, 0, try rt.label(.stop));
             },
             .gfx_at => {
                 // r22 x, r20 y, r18 the scale: the place of the next

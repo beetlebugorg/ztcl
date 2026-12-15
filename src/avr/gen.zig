@@ -45,7 +45,7 @@ const Expr = front.Expr;
 const Stmt = front.Stmt;
 
 /// The commands of the board, in the order of `Cmd`.
-pub const Cmd = enum { pin_mode, pin_write, pin_read, pin_toggle, adc, millis, after, uart_read, uart_write, eeprom_read, eeprom_write, lcd_clear, lcd_goto, lcd_pixel, lcd_line, lcd_fill, lcd_show, lcd_plot, lcd_get, lcd_at, st_moveto, st_move, st_position, st_target, st_busy, st_stop, st_zero, enc_count, enc_pressed, enc_zero };
+pub const Cmd = enum { pin_mode, pin_write, pin_read, pin_toggle, adc, millis, after, uart_read, uart_write, eeprom_read, eeprom_write, lcd_clear, lcd_goto, lcd_pixel, lcd_line, lcd_fill, lcd_show, lcd_plot, lcd_get, lcd_at, pwm, st_moveto, st_move, st_position, st_target, st_busy, st_stop, st_zero, enc_count, enc_pressed, enc_zero };
 
 pub const profile: front.Profile = .{
     .name = "avr",
@@ -75,6 +75,7 @@ pub const profile: front.Profile = .{
         .{ .cmd = "<lcd>", .sub = "plot", .args = &.{ .{ .value = .int }, .{ .value = .int }, .{ .value = .int } }, .usage = "<lcd> plot X Y ON" },
         .{ .cmd = "<lcd>", .sub = "get", .args = &.{ .{ .value = .int }, .{ .value = .int } }, .result = .int, .usage = "<lcd> get X Y" },
         .{ .cmd = "<lcd>", .sub = "at", .usage = "<lcd> at" },
+        .{ .cmd = "ztcl::board::pwm", .args = &.{ .{ .value = .int }, .{ .value = .int } }, .usage = "ztcl::board::pwm PIN DUTY" },
         .{ .cmd = "<stepper>", .sub = "moveto", .args = &.{ .{ .value = .int }, .{ .value = .int } }, .usage = "<stepper> moveto POS" },
         .{ .cmd = "<stepper>", .sub = "move", .args = &.{ .{ .value = .int }, .{ .value = .int } }, .usage = "<stepper> move STEPS" },
         .{ .cmd = "<stepper>", .sub = "position", .args = &.{.{ .value = .int }}, .result = .int, .usage = "<stepper> position" },
@@ -972,10 +973,59 @@ pub const Gen = struct {
         };
     }
 
+    /// `ztcl::board::pwm PIN DUTY`: the pin a number, so the registers of
+    /// its timer are known. Duty 0 and 255 turn the timer output off and
+    /// drive the pin low or high, with no spike of fast PWM at 0.
+    fn pwmCall(g: *Gen, args: []const *Expr) Error!void {
+        if (args[0].k != .int) return g.fail("the pin of pwm is a number, so the compiler knows its timer", .{});
+        const pin = args[0].k.int;
+        const pw = for (g.board.pwm) |x| {
+            if (x.pin == pin) break x;
+        } else {
+            var list: std.ArrayList(u8) = .empty;
+            for (g.board.pwm, 0..) |x, i| {
+                if (i > 0) try list.appendSlice(g.gpa, " ");
+                try list.print(g.gpa, "{d}", .{x.pin});
+            }
+            return g.fail("pin {d} has no PWM on {s}; the PWM pins are: {s}", .{ pin, g.board.name, list.items });
+        };
+        const p = g.board.pins[@intCast(pin)];
+        const port: u16 = @backingInt(p.port);
+        try g.expr(args[1]);
+        try g.lineArg();
+        try g.rtCall(.pwm_duty);
+        const rt = &g.rt;
+        rt.setBit(port + 1, p.bit, true) catch |err| return g.encErr(err);
+        const zero = try g.label();
+        const full = try g.label();
+        const end = try g.label();
+        try g.e(.cpi, .{ .a = 22, .k = 0 });
+        g.a.branch(.brbs, @backingInt(enc.Flag.z), zero) catch |err| return g.encErr(err);
+        try g.e(.cpi, .{ .a = 22, .k = 255 });
+        g.a.branch(.brbs, @backingInt(enc.Flag.z), full) catch |err| return g.encErr(err);
+        try g.e(.lds, .{ .a = 24, .k = pw.tccra });
+        try g.e(.ori, .{ .a = 24, .k = pw.wgm_a | pw.com });
+        try g.e(.sts, .{ .a = 24, .k = pw.tccra });
+        try g.ldi(24, pw.b_val);
+        try g.e(.sts, .{ .a = 24, .k = pw.tccrb });
+        if (pw.wide) try g.e(.sts, .{ .a = 1, .k = pw.ocr + 1 });
+        try g.e(.sts, .{ .a = 22, .k = pw.ocr });
+        try g.jmp(end);
+        for ([_]Label{ zero, full }, [_]bool{ false, true }) |l, high| {
+            g.bind(l);
+            try g.e(.lds, .{ .a = 24, .k = pw.tccra });
+            try g.e(.andi, .{ .a = 24, .k = ~pw.com });
+            try g.e(.sts, .{ .a = 24, .k = pw.tccra });
+            rt.setBit(port + 2, p.bit, high) catch |err| return g.encErr(err);
+            if (!high) try g.jmp(end);
+        }
+        g.bind(end);
+    }
+
     fn builtin(g: *Gen, c: Cmd, args: []const *Expr) Error!void {
         // The reserved pins of the board, when the pin is a number.
         switch (c) {
-            .pin_mode, .pin_write, .pin_toggle => if (args[0].k == .int) {
+            .pin_mode, .pin_write, .pin_toggle, .pwm => if (args[0].k == .int) {
                 const pin = args[0].k.int;
                 if (pin >= 0) if (g.board.isReserved(@intCast(pin))) |r| {
                     return g.fail("pin {d} is {s} on {s}: a script may not drive it", .{ pin, r.what, g.board.name });
@@ -1012,6 +1062,7 @@ pub const Gen = struct {
                 return g.rtCall(.gfx_fill);
             },
             .lcd_show => return g.rtCall(.gfx_show),
+            .pwm => return g.pwmCall(args),
             .lcd_plot, .lcd_get => {
                 // Each coordinate clipped to 0xff outside the display.
                 for (args, 0..) |x, i| {
