@@ -1,0 +1,1 @@
+- **The instances of a class share its call chains** (#2469): an object with no methods, mixins, or filters of its own uses the cached call chains of its class, so the first call of a method on a new object needs no walk of the classes. A new object or the end of an object that is no class no longer empties the chain caches.

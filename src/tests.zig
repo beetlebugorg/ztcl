@@ -7097,3 +7097,30 @@ test "a site of a method keeps its command across the namespaces of objects (ztc
     );
     try std.testing.expectEqualStrings("{g gh n} {g gh n} {g gh n} {own gh n} {g gh n} {g gh n} {g gh n} {q gh n} q", try it.str(got));
 }
+
+test "the plain instances of a class share its call chains (ztcl#2469)" {
+    var it: tcl.Interp = undefined;
+    try it.init(std.testing.allocator);
+    defer it.deinit();
+    const got = try it.eval(
+        \\oo::class create A { method m {} { return A } }
+        \\oo::class create B { superclass A; method m {} { return B[next] } }
+        \\set x [B new]; set y [B new]
+        \\set r [list [$x m] [$y m]]
+        \\oo::objdefine $x method m {} { return X[next] }
+        \\lappend r [$x m] [$y m] [[B new] m]
+        \\oo::class create M { method m {} { return M[next] } }
+        \\oo::objdefine $y mixin M
+        \\lappend r [$x m] [$y m] [[B new] m]
+        \\oo::define A method m {} { return A2 }
+        \\lappend r [$x m] [$y m] [[B new] m]
+        \\oo::define B filter f
+        \\oo::define B method f {} { return F[next] }
+        \\lappend r [$x m] [$y m] [[B new] m]
+        \\$x destroy
+        \\B destroy
+        \\lappend r [info object isa object $y] [catch {$y m} e]
+        \\set r
+    );
+    try std.testing.expectEqualStrings("BA BA XBA BA BA XBA MBA BA XBA2 MBA2 BA2 FXBA2 FMBA2 FBA2 0 1", try it.str(got));
+}

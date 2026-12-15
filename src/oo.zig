@@ -61,6 +61,11 @@ const Class = struct {
     supers: std.ArrayList(*Object) = .empty,
     subs: std.ArrayList(*Object) = .empty,
     instances: std.ArrayList(*Object) = .empty,
+    /// The last call chains of the plain instances of the class
+    /// (`plainObject`), valid for one epoch of the state. A new instance
+    /// uses them at its first call (ztcl#2469).
+    inst_chains: [inst_ways]ChainEntry = @splat(.{}),
+    next_inst: u8 = 0,
     methods: Methods = .empty,
     mixins: std.ArrayList(*Object) = .empty,
     filters: std.ArrayList([]const u8) = .empty,
@@ -121,6 +126,14 @@ pub const Object = struct {
 };
 
 const chain_ways = 4;
+const inst_ways = 8;
+
+/// True when the call chains of `o` are the chains of its class: `o`
+/// is no class and has no methods, mixins, or filters of its own, so
+/// `chainOf` and `isPublic` read only the class.
+fn plainObject(o: *const Object) bool {
+    return o.cls == null and o.methods.count() == 0 and o.mixins.items.len == 0 and o.filters.items.len == 0;
+}
 /// The most names that the link cache of one object holds.
 const max_links = 16;
 
@@ -972,8 +985,11 @@ fn newObject(it: *Interp, st: *State, class: *Object, name_in: ?[]const u8, ns_i
         path[0] = try it.internNs("oo::Helpers");
         try it.ns_paths.put(a, o.ns, path);
     }
-    st.epoch += 1;
+    // A new class can change the chains of the cache. A new object that
+    // is no class is in no chain of another object, and its own cache
+    // is empty.
     if (inherits(class, st.class_class)) {
+        st.epoch += 1;
         o.cls = try a.create(Class);
         o.cls.?.* = .{};
         try o.cls.?.supers.append(a, st.object_class);
@@ -995,8 +1011,14 @@ fn destroy(it: *Interp, st: *State, o: *Object, run_dtor: bool) Error!void {
 
 fn destroyMode(it: *Interp, st: *State, o: *Object, run_dtor: bool, explicit: bool) Error!void {
     if (o.dead or o.in_dtor) return;
-    st.epoch += 1;
-    defer st.epoch += 1;
+    // The end of a class changes the chains of other objects. An object
+    // that is no class is in no chain of another object: its methods
+    // are in its own chains only, and a mixin is a class.
+    const bump = o.cls != null;
+    if (bump) st.epoch += 1;
+    defer if (bump) {
+        st.epoch += 1;
+    };
     o.in_dtor = true;
     const a = it.alloc();
     var failure: ?Error = null;
@@ -1594,8 +1616,10 @@ fn invoke(it: *Interp, st: *State, o: *Object, argv: []const Value, skip: usize,
     };
     // The chain depends on `filtering`, so a call from a filter does
     // not use the cache.
+    const shared = plainObject(o);
+    const ways: []ChainEntry = if (shared) &o.class.cls.?.inst_chains else &o.chains;
     if (!o.filtering) {
-        for (&o.chains) |*e| {
+        for (ways) |*e| {
             if (e.epoch != st.epoch or !sameName(e.name, name)) continue;
             if (public_only and !e.public) break;
             var call: Call = .{ .obj = o, .chain = e.chain, .at = 0, .argv = argv, .skip = skip, .name = name };
@@ -1611,8 +1635,16 @@ fn invoke(it: *Interp, st: *State, o: *Object, argv: []const Value, skip: usize,
         if (!l.filter) real = true;
     }
     if (real and !o.filtering) {
-        const e = &o.chains[o.next_chain];
-        o.next_chain = (o.next_chain + 1) % chain_ways;
+        const e = if (shared) blk: {
+            const c = o.class.cls.?;
+            const e = &c.inst_chains[c.next_inst];
+            c.next_inst = (c.next_inst + 1) % inst_ways;
+            break :blk e;
+        } else blk: {
+            const e = &o.chains[o.next_chain];
+            o.next_chain = (o.next_chain + 1) % chain_ways;
+            break :blk e;
+        };
         e.* = .{ .name = name, .epoch = st.epoch, .chain = chain.items, .public = public };
     }
     if (!real) {
