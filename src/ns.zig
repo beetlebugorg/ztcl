@@ -984,6 +984,28 @@ pub fn cmdNamespace(it: *Interp, argv: []const Value, cmd: ?*Cmd) Error!Value {
     return it.failCode("TCL LOOKUP INDEX subcommand", "unknown or ambiguous subcommand \"{s}\": must be children, code, current, delete, ensemble, eval, exists, export, forget, import, inscope, origin, parent, path, qualifiers, tail, unknown, upvar, or which", .{word});
 }
 
+/// Drops each namespace that is gone from the path of each namespace, as
+/// TclTeardownNamespace of Tcl. A path with no gone namespace keeps its
+/// list: the scan allocates nothing, so a destroy of an object with many
+/// live objects, each with a path, makes no garbage. `only`, the one
+/// namespace of a leaf delete, makes the scan compare names in place of
+/// a lookup of each entry: the other entries were checked at their own
+/// delete.
+fn dropGonePaths(it: *Interp, only: ?[]const u8) Error!void {
+    const a = it.alloc();
+    var paths = it.ns_paths.valueIterator();
+    while (paths.next()) |path| {
+        const gone = for (path.*) |p| {
+            if (p.len == 0) continue;
+            if (if (only) |k| std.mem.eql(u8, p, k) else !it.namespaces.contains(p)) break true;
+        } else false;
+        if (!gone) continue;
+        var keep: std.ArrayList([]const u8) = .empty;
+        for (path.*) |p| if (p.len == 0 or it.namespaces.contains(p)) try keep.append(a, p);
+        path.* = keep.items;
+    }
+}
+
 /// `namespace delete ?name ...?`.
 pub fn deleteSpaces(it: *Interp, args: []const Value) Error!Value {
     const a = it.alloc();
@@ -1026,12 +1048,7 @@ pub fn deleteSpaces(it: *Interp, args: []const Value) Error!Value {
         try it.namespaces.orderedRemoveAtMany(a, drop.items);
         // A path of another namespace drops a namespace that is gone,
         // as TclTeardownNamespace of Tcl.
-        var paths = it.ns_paths.valueIterator();
-        while (paths.next()) |path| {
-            var keep: std.ArrayList([]const u8) = .empty;
-            for (path.*) |p| if (p.len == 0 or it.namespaces.contains(p)) try keep.append(a, p);
-            if (keep.items.len != path.len) path.* = keep.items;
-        }
+        try dropGonePaths(it, null);
         // The unset traces of the variables of the namespace run after
         // the namespace is gone from the table and before the variables
         // and the commands go, as in tclsh 8.6, which runs them with
@@ -1153,12 +1170,7 @@ fn fastDelete(it: *Interp, space: []const u8) Error!bool {
             if (n.* == 0) _ = x.kids.remove(space[0..i]);
         } else x.invalidate();
     }
-    var paths = it.ns_paths.valueIterator();
-    while (paths.next()) |path| {
-        var keep: std.ArrayList([]const u8) = .empty;
-        for (path.*) |p| if (p.len == 0 or it.namespaces.contains(p)) try keep.append(a, p);
-        if (keep.items.len != path.len) path.* = keep.items;
-    }
+    try dropGonePaths(it, key);
     // The unset traces, as in the general path.
     for (names) |name| {
         const i = it.global.find(a, name) orelse continue;

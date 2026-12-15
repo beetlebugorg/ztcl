@@ -1,0 +1,1 @@
+- **A destroy of an object makes no garbage for the paths of the other namespaces (#2469).** The delete of a namespace made a new copy of the path of each namespace, also when the path did not change. With Tcl 9.1 each object has a path, so each destroy made one copy for each live object. Now a path gets a new list only when it names a deleted namespace.
