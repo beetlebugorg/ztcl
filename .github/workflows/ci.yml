@@ -1080,7 +1080,7 @@ jobs:
       - name: Build and test with -Dcext
         run: |
           ulimit -v 6000000
-          zig build install test-cext-native -Dcext=true
+          zig build install test test-cext-native -Dcext=true
       - name: Compare the test packages with tclsh
         run: TCLSH=tclsh8.6 zig-out/bin/ztcl --allow file,channels,exec,env --tclsh tools/cext/check.tcl zig-out/bin/ztcl
       - name: Print the coverage table
