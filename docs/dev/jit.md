@@ -150,7 +150,7 @@ ztcl replaces the arena with a heap that has a mark-and-sweep collector. The col
 
 - **The heap** (`src/heap.zig`). Size classes in pages, a mark bit for each block, large blocks of whole pages, and a table from an address to its block. A pointer into the middle of a block keeps the block, because a string is often a part of a buffer. The heap has the `Allocator` interface, so `it.alloc()` stays as it is.
 - **The roots.** See [the limits section of the design](design.md). A native build scans the `Interp` structs, the native stacks, the registers, and the embedder ranges. WebAssembly uses precise roots at bytecode safe points.
-- **The trigger.** A collection starts at a safe point, when the heap holds two times the bytes that were live after the last collection, and at least 16 MiB. After a collection that freed under half of the heap, the factor is four. The numbers are a function of the allocation history alone.
+- **The trigger.** A collection starts at a safe point, when the heap holds two times the bytes that were live after the last collection, and at least 4 MiB. After a collection that freed under half of the heap, the factor is four. The numbers are a function of the allocation history alone.
 - **The sweep.** A dead block goes to the free list of its size class. A page with no live block goes back to the allocator of the embedder.
 - **`compact`, `reset`, `deinit`.** They stay. `reset` and `deinit` free the heap in one step. `compact` copies the live data to a new heap as today.
 - **A stress mode.** `--gc-stress N` collects at each Nth allocation. The unit tests and the suite run in this mode, in a build with safety checks, and a freed block is filled with a pattern. This mode finds a missed root.

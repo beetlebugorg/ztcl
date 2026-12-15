@@ -1,2 +1,2 @@
-- **`lreverse`, `lreplace`, and `linsert` are faster:** each builds its list in one block and writes each item one time. On a list of 200 items, `lreverse` takes 14% less time, `lreplace` 11%, and `linsert` 9% (#1654).
+- **A collection starts at 4 MiB of heap, not 16 MiB** (#1654). A script with little live data reuses blocks that are still in the cache, so `lreverse`, `lreplace`, and `linsert` of a list of 200 items take about half the time, and the string, list, dict, and recursion benchmarks of `bench/gc` run as fast or faster, with a heap of 4 MB in place of 16 MB.
 <!-- area: Core -->

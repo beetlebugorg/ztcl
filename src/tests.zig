@@ -405,7 +405,10 @@ test "compact keeps the commands and returns the memory" {
         \\upvar #0 arr alias
     );
     const before = it.memUsed();
+    // No collection, so the garbage stays until `compact`.
+    it.gc_on = false;
     _ = try it.eval("for {set i 0} {$i < 2000} {incr i} {set junk [string repeat x 4000]}");
+    it.gc_on = true;
     try std.testing.expect(it.memUsed() > before + (4 << 20));
     try it.compact(&.{}, .{});
     try std.testing.expect(it.memUsed() < before + (1 << 16));

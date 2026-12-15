@@ -72,8 +72,8 @@ const chunk_shift = 12;
 const span_align: Alignment = .fromByteUnits(1 << chunk_shift);
 pub const class_count = 32;
 const kinds = 2;
-/// The least heap size for a collection.
-pub const min_threshold: usize = 16 * 1024 * 1024;
+/// The least heap size for a collection. Below 16 MiB the young blocks stay in the cache (#1654).
+pub const min_threshold: usize = 4 * 1024 * 1024;
 
 /// The block size of each class: 16 to 128 in steps of 16, then four
 /// classes for each power of two up to 8 KiB.
