@@ -132,6 +132,16 @@ check modmap core {
     if {[regexp {Cycles \(components[^|]*\| (\d+)} $out - n]} {metric cycles $n "" -better low}
 }
 
+# The Chrome of ztcl::cdp and of ztcl::browser ends with ztcl, and its
+# profile folder goes, at an exit, an error, SIGTERM, SIGHUP, and SIGKILL
+# (#2456, tests/cdp-exit.tcl).
+check cdp-exit core -needs chrome -limit 300 {
+    if {$::tcl_platform(platform) eq "windows"} { return }
+    set r [prog [runner] --allow file,channels,exec,env,clock,event --tclsh tests/cdp-exit.tcl [runner] [chrome]]
+    want status [dict get $r code] 0
+    want done [lindex [split [string trim [dict get $r out]] \n] end] done
+}
+
 # ztcl::cdp drives a headless Chrome or Chromium: a page, JavaScript, the
 # events of the console, a screenshot, the input events, the window size, the waits, and a close (tests/cdp-smoke.tcl).
 check cdp core -needs chrome -limit 120 {

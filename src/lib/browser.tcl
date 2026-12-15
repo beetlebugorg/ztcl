@@ -249,6 +249,7 @@ proc ::ztcl::browser::Kill {pid} {
     } else {
         catch {exec kill $pid}
     }
+    ::ztcl::cdp::Unwatch $pid
 }
 
 proc ::ztcl::browser::Chrome {} {
@@ -277,11 +278,8 @@ proc ::ztcl::browser::Launch {} {
     if {[catch {
         set chrome [Chrome]
         set profile [::ztcl::cdp::TempDir]
-        set null [expr {$::tcl_platform(platform) eq "windows" ? "NUL" : "/dev/null"}]
         if {[catch {
-            exec {*}$chrome --headless=new --remote-debugging-port=0 --user-data-dir=$profile \
-                --no-first-run --no-default-browser-check --disable-gpu {*}[dict get $cfg -args] about:blank \
-                2>@1 >$null &
+            ::ztcl::cdp::Start $chrome [dict get $cfg -args] $profile
         } pid]} {
             catch {file delete -force $profile}
             return -code error -errorcode {ZTCL BROWSER LAUNCH} "cannot start \"[join $chrome]\": $pid"

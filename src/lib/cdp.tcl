@@ -38,6 +38,74 @@ proc ::ztcl::cdp::TempDir {} {
     return $path
 }
 
+# The script of the watcher of a browser on Unix. It starts the browser
+# with its temp folder in the profile folder, and reads its stdin, the
+# read end of a pipe whose write end ztcl holds. ztcl starts it in the
+# background, so the kill of the pipelines at the end of ztcl does not
+# reach it. The pipe ends when ztcl ends in any way, an exit, an error,
+# a signal, or SIGKILL (#2456), and when close ends the browser; SIGTERM
+# from close does the same. Then the watcher ends the browser, after 5 s
+# with SIGKILL, and deletes the profile folder. It ignores SIGHUP and
+# SIGINT, which the process group of a terminal gets, so it can clean up.
+variable ::ztcl::cdp::watcher {
+    trap '' HUP INT
+    p=$1; shift
+    TMPDIR=$p/tmp; export TMPDIR
+    mkdir -p "$TMPDIR"
+    "$@" </dev/null >/dev/null 2>&1 &
+    c=$!
+    end() {
+        kill $c 2>/dev/null
+        i=0
+        while kill -0 $c 2>/dev/null && [ $i -lt 50 ]; do sleep 0.1; i=$((i+1)); done
+        kill -9 $c 2>/dev/null
+        rm -rf "$p"
+        exit 0
+    }
+    trap end TERM
+    # A command in the background reads /dev/null, so it reads the pipe
+    # from a copy of stdin.
+    exec 3<&0
+    cat <&3 >/dev/null &
+    wait $!
+    end
+}
+
+# ::ztcl::cdp::Start CHROME ARGS PROFILE
+# Starts the browser CHROME (a command list) with the profile folder
+# PROFILE and the more arguments ARGS, and gives the pid to end it with.
+# On Unix that is the pid of the watcher above, which ends the browser
+# and deletes the profile when ztcl ends.
+proc ::ztcl::cdp::Start {chrome extra profile} {
+    variable watcher
+    variable watch
+    set cmd [list {*}$chrome --headless=new --remote-debugging-port=0 --user-data-dir=$profile \
+        --no-first-run --no-default-browser-check --disable-gpu {*}$extra about:blank]
+    if {$::tcl_platform(platform) eq "windows"} {
+        return [exec {*}$cmd 2>@1 >NUL &]
+    }
+    lassign [chan pipe] r w
+    if {[catch {exec sh -c $watcher sh $profile {*}$cmd <@ $r >/dev/null 2>/dev/null &} pid]} {
+        ::close $r
+        ::close $w
+        error $pid
+    }
+    ::close $r
+    set watch($pid) $w
+    return $pid
+}
+
+# ::ztcl::cdp::Unwatch PID
+# Ends the pipe of the watcher PID, which then ends the browser and
+# deletes its profile.
+proc ::ztcl::cdp::Unwatch {pid} {
+    variable watch
+    if {[info exists watch($pid)]} {
+        catch {::close $watch($pid)}
+        unset watch($pid)
+    }
+}
+
 # ztcl::cdp launch ?-chrome PATH? ?-args LIST? ?-timeout MS?
 # Gives a browser token. -chrome is the program (the default is the
 # first of chromium, chromium-browser, google-chrome, and chrome on the
@@ -64,9 +132,7 @@ proc ::ztcl::cdp::launch {args} {
     }
     set profile [TempDir]
     if {[catch {
-        exec {*}$chrome --headless=new --remote-debugging-port=0 --user-data-dir=$profile \
-            --no-first-run --no-default-browser-check --disable-gpu {*}[dict get $o -args] about:blank \
-            2>@1 >[expr {$::tcl_platform(platform) eq "windows" ? "NUL" : "/dev/null"}] &
+        Start $chrome [dict get $o -args] $profile
     } pid]} {
         catch {file delete -force $profile}
         return -code error -errorcode {ZTCL CDP LAUNCH} "cannot start \"[join $chrome]\": $pid"
@@ -87,6 +153,7 @@ proc ::ztcl::cdp::launch {args} {
     if {$port eq ""} {
         if {[string is integer -strict $pid] && $pid > 0} {
             catch {if {$::tcl_platform(platform) eq "windows"} {exec taskkill /F /T /PID $pid} else {exec kill $pid}}
+            Unwatch $pid
         }
         catch {file delete -force $profile}
         return -code error -errorcode {ZTCL CDP TIMEOUT} "the browser gave no debug port in [dict get $o -timeout] ms"
@@ -386,6 +453,7 @@ proc ::ztcl::cdp::close {tok} {
             catch {exec kill $b(pid)}
         }
     }
+    if {[string is integer -strict $b(pid)]} {Unwatch $b(pid)}
     # The browser can still write to the profile as it ends, so delete
     # the folder until it stays away.
     for {set i 0} {$i < 20} {incr i} {
