@@ -480,8 +480,12 @@ fn contsIn(src: []const u8, text: []const u8, x: *const Cmd) i64 {
 /// command is in the value `val` itself, or in a copy of it, or in a
 /// copy of a part of it.
 fn contsOfLevel(src: []const u8, val: []const u8, root: []const u8, x: *const Cmd) i64 {
+    return contsOfPtr(src, val, root, @intFromPtr(x.text.ptr));
+}
+
+/// `contsOfLevel` for a place `at` in the text.
+fn contsOfPtr(src: []const u8, val: []const u8, root: []const u8, at: usize) i64 {
     if (src.len == 0) return 0;
-    const at = @intFromPtr(x.text.ptr);
     const lo = @intFromPtr(val.ptr);
     if (at >= lo and at <= lo + val.len) return contsAt(src, at - lo);
     const rlo = @intFromPtr(root.ptr);
@@ -665,9 +669,14 @@ fn describe(it: *Interp, es: []Entry, i: usize) Error!Value {
         // the parse of a value does not see: from the braced word of the
         // place of the level, or from the source of the body of a proc.
         const root_text = if (rootOf(lv)) |root| root.text else "";
-        line += contsOfLevel(l.cont_src, l.cont_val, root_text, x);
+        // A command of a copy that `subst` parsed has the place of the
+        // literal word that the copy came from.
+        const via = es[i].via;
+        const reached = if (rootOf(lv)) |root| lineOf(root, x) != null else true;
+        const mark = if (!reached and via.len > 0) @intFromPtr(via.ptr) else @intFromPtr(x.text.ptr);
+        line += contsOfPtr(l.cont_src, l.cont_val, root_text, mark);
         if (lv.proc) |p| if (lv.kind != .script) {
-            line += contsOfLevel(p.body_source, p.body_value, root_text, x);
+            line += contsOfPtr(p.body_source, p.body_value, root_text, mark);
         };
     }
     if (lv.kind != .words) {
@@ -772,8 +781,14 @@ fn keepOrigin(it: *Interp, p: *Proc, c: *const Cmd, word: usize, extra: i64) Err
     // The source of the body for the lines of its backslash-newlines:
     // the braced body, or the braced word around this command.
     const own = contSource(c, word);
-    p.body_source = if (own.len > 0) own else l.cont_src;
-    p.body_value = if (own.len > 0) litStr(&c.words[word]) orelse "" else l.cont_val;
+    // A proc defined in the body of a proc: the outer body has the
+    // backslash-newlines of its source.
+    const outer = es[top].lv;
+    const up: ?*const Proc = if (outer.kind != .script) outer.proc else null;
+    const osrc = if (l.cont_src.len > 0) l.cont_src else if (up) |q| q.body_source else "";
+    const oval = if (l.cont_src.len > 0) l.cont_val else if (up) |q| q.body_value else "";
+    p.body_source = if (own.len > 0) own else osrc;
+    p.body_value = if (own.len > 0) litStr(&c.words[word]) orelse "" else oval;
 }
 
 /// The line of the command `c` in the body of the proc of the current
