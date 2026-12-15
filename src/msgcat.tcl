@@ -607,21 +607,22 @@ proc ::msgcat::InitLocale {} {
 if {$::tcl_version >= 9} {
 proc ::msgcat::mcutil {args} {
     # Tcl 9.1 msgcat 1.7: mcutil is an ensemble, so its errors name the
-    # full command and have the codes of an ensemble.
+    # command as it was called and have the codes of an ensemble.
+    set me [lindex [info level 0] 0]
     if {[llength $args] < 1} {
-        return -code error -errorcode {TCL WRONGARGS} "wrong # args: should be \"msgcat::mcutil subcommand ?arg ...?\""
+        return -code error -errorcode {TCL WRONGARGS} "wrong # args: should be \"$me subcommand ?arg ...?\""
     }
     set sub [lindex $args 0]
     switch -exact -- $sub {
         getpreferences {
             if {[llength $args] != 2} {
-                return -code error -errorcode {TCL WRONGARGS} "wrong # args: should be \"msgcat::mcutil getpreferences locale\""
+                return -code error -errorcode {TCL WRONGARGS} "wrong # args: should be \"$me getpreferences locale\""
             }
             return [::msgcat::Preferences [string tolower [lindex $args 1]]]
         }
         getsystemlocale {
             if {[llength $args] != 1} {
-                return -code error -errorcode {TCL WRONGARGS} "wrong # args: should be \"msgcat::mcutil getsystemlocale\""
+                return -code error -errorcode {TCL WRONGARGS} "wrong # args: should be \"$me getsystemlocale\""
             }
             return [::msgcat::SystemLocale]
         }
