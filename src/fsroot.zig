@@ -558,10 +558,16 @@ pub fn setFolders(it: *Interp, ro: []const []const u8, rw: []const []const u8) !
     it.fs.path = "";
     it.fs.ro = list.items;
     // The current folder of the process, when a folder of the list holds
-    // it. A script can then give a path from there, as in host mode.
+    // it, or when it holds a folder of the list: the folder of a project
+    // with the folders `data` and `config` below it (#2463). A script
+    // can then give a path from there, as in host mode.
     const here = processCwd(a) catch return;
     const rel = std.mem.trimStart(u8, here, "/");
-    if (mountOf(it, rel) != null) it.fs.cwd = rel;
+    if (rel.len == 0) return;
+    const holds = for (list.items) |m| {
+        if (within(m.name, rel)) break true;
+    } else false;
+    if (holds or mountOf(it, rel) != null) it.fs.cwd = rel;
 }
 
 /// True when the path `inner` is below the path `outer`.

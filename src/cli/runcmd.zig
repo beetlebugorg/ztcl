@@ -112,7 +112,7 @@ pub fn payloadOf(a: Allocator, proj: project.Project, main_data: []const u8, fil
     const has_ext = for (entries.items) |e| {
         if (std.mem.eql(u8, e.name, extensions.loader_name)) break true;
     } else false;
-    const manifest: bn.Manifest = .{ .scripts = if (has_ext) &.{ extensions.loader_name, main } else &.{main}, .allow = allow, .read_only = try std.mem.join(a, ",", proj.read_only), .tcl = proj.tcl orelse TclVersion.host_default, .net = if (std.mem.eql(u8, net, "loopback")) "" else net };
+    const manifest: bn.Manifest = .{ .scripts = if (has_ext) &.{ extensions.loader_name, main } else &.{main}, .allow = allow, .read_only = try std.mem.join(a, ",", proj.read_only), .writable = try std.mem.join(a, ",", proj.write), .tcl = proj.tcl orelse TclVersion.host_default, .net = if (std.mem.eql(u8, net, "loopback")) "" else net };
     try entries.append(a, .{ .name = bn.manifest_name, .data = try manifest.write(a) });
     const payload = zipwrite.write(a, entries.items, false) catch |e| switch (e) {
         error.TooLarge => return .{ .err = "the files of the project are too large for a payload" },
@@ -125,7 +125,17 @@ pub fn payloadOf(a: Allocator, proj: project.Project, main_data: []const u8, fil
 /// prints the error to `err` and gives null.
 pub fn prepare(io: Io, a: Allocator, dir: Io.Dir, env: *const std.process.Environ.Map, err: *Io.Writer) !?Prepared {
     const read = try readProjectText(io, a, dir, "ztcl run", err) orelse return null;
-    const proj = read.project;
+    var proj = read.project;
+    // A relative folder of read_only or write is below the folder of the
+    // project, so the same project file works where it is cloned.
+    if (proj.read_only.len > 0 or proj.write.len > 0) {
+        const base = dir.realPathFileAlloc(io, ".", a) catch |e| {
+            try err.print("ztcl run: the folder of the project: {s}\n", .{@errorName(e)});
+            return null;
+        };
+        proj.read_only = try project.resolveFolders(a, base, proj.read_only);
+        proj.write = try project.resolveFolders(a, base, proj.write);
+    }
     const main_data = if (proj.main) |m| dir.readFileAlloc(io, m, a, .limited(max_file)) catch |e| {
         try err.print("ztcl run: {s}: {s}\n", .{ m, @errorName(e) });
         return null;

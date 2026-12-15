@@ -932,11 +932,21 @@ pub fn runPayload(h: *const Host, program: []const u8, payload: []const u8) !voi
     it.event_host = h.event;
     if (comptime chan_ok) tcl.sys.ignorePipeSignal();
     if (comptime chan_ok) {
-        if (m.read_only.len > 0) {
-            var dirs: std.ArrayList([]const u8) = .empty;
+        if (m.read_only.len > 0 or m.writable.len > 0) {
+            // The read-only and the writable folders (the keys
+            // read_only and write of a project), as --read-only and
+            // --write give them.
+            var ro: std.ArrayList([]const u8) = .empty;
+            var rw: std.ArrayList([]const u8) = .empty;
             var parts = std.mem.tokenizeScalar(u8, m.read_only, ',');
-            while (parts.next()) |d| try dirs.append(arena, d);
-            try tcl.fsroot.setReadOnly(&it, dirs.items);
+            while (parts.next()) |d| try ro.append(arena, d);
+            parts = std.mem.tokenizeScalar(u8, m.writable, ',');
+            while (parts.next()) |d| try rw.append(arena, d);
+            tcl.fsroot.setFolders(&it, ro.items, rw.items) catch {
+                try out.print("{s}: cannot open the folders of the manifest: each must be a folder that exists, and no read-only folder can be in a writable folder\n", .{exe});
+                out.flush() catch {};
+                h.exit(70);
+            };
         } else if (m.root) |r| {
             try tcl.fsroot.setRoot(&it, r);
         } else if (bits & @backingInt(tcl.interp.Capability.file) != 0) {

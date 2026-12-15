@@ -225,7 +225,13 @@ pub fn run(io: Io, a: std.mem.Allocator, env: anytype, args: []const [:0]const u
             try scripts.append(a, main);
             for ([_][]const []const u8{ proj.files, proj.data }) |list| for (list) |path| try embeds.append(a, path);
             if (nat.allow.len == 0) nat.allow = try project.joinCapabilities(a, proj.allow);
-            if (nat.read_only.len == 0) nat.read_only = try std.mem.join(a, ",", proj.read_only);
+            if (nat.read_only.len == 0 and nat.write.len == 0 and (proj.read_only.len > 0 or proj.write.len > 0)) {
+                // A relative folder is below the folder of the project
+                // at the time of the build.
+                const pdir = try cwd0.realPathFileAlloc(io, ".", a);
+                nat.read_only = try std.mem.join(a, ",", try project.resolveFolders(a, pdir, proj.read_only));
+                nat.write = try std.mem.join(a, ",", try project.resolveFolders(a, pdir, proj.write));
+            }
             if (!tcl_given) if (proj.tcl) |v| {
                 nat.tcl = v;
             };
@@ -437,6 +443,7 @@ const Native = struct {
     allow: []const u8 = "",
     root: ?[]const u8 = null,
     read_only: []const u8 = "",
+    write: []const u8 = "",
     jit: bool = true,
     compress: bool = false,
     /// `--yes`: download a missing runtime with no question (ztcl#2066).
@@ -463,7 +470,7 @@ fn appPayload(a: std.mem.Allocator, nat: Native, entries: []const wb.Entry, out:
         try zips.append(a, .{ .name = e.name, .data = e.data });
         if (e.kind == .script) try names.append(a, e.name);
     }
-    const manifest: bn.Manifest = .{ .scripts = names.items, .allow = nat.allow, .root = nat.root, .read_only = nat.read_only, .jit = nat.jit and !nat.aot, .tcl = nat.tcl, .limits = nat.limits };
+    const manifest: bn.Manifest = .{ .scripts = names.items, .allow = nat.allow, .root = nat.root, .read_only = nat.read_only, .writable = nat.write, .jit = nat.jit and !nat.aot, .tcl = nat.tcl, .limits = nat.limits };
     try zips.append(a, .{ .name = bn.manifest_name, .data = try manifest.write(a) });
     const payload = tcl.zipwrite.write(a, zips.items, nat.compress) catch |e| {
         try out.print("ztcl build: the payload: {s}\n", .{@errorName(e)});

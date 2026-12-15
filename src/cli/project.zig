@@ -75,8 +75,13 @@ pub const Project = struct {
     net: ?[]const u8 = null,
     limits: []const Pair = &.{},
     /// The host folders that `file` and the channels read, and nothing
-    /// else (`--read-only` of the `ztcl` program): absolute paths.
+    /// else (`--read-only` of the `ztcl` program). A relative folder is
+    /// below the folder of the project: `resolveFolders` makes it
+    /// absolute.
     read_only: []const []const u8 = &.{},
+    /// The host folders that `file` and the channels read and write
+    /// (`--write`), in the same list as `read_only`.
+    write: []const []const u8 = &.{},
     tests: []const u8 = "tests",
     icon: ?[]const u8 = null,
     /// The document types of an app (ztk#2346): each one is a dict, such as
@@ -121,7 +126,7 @@ pub fn isThreadLimit(key: []const u8) bool {
     return false;
 }
 
-const Key = enum { format, kind, name, path, provides, id, version, tcl, main, files, data, allow, net, limits, tests, icon, documents, targets, requires, replace, license, @"made-by", read_only, extensions, board };
+const Key = enum { format, kind, name, path, provides, id, version, tcl, main, files, data, allow, net, limits, tests, icon, documents, targets, requires, replace, license, @"made-by", read_only, write, extensions, board };
 
 fn kindsOf(k: Key) []const Kind {
     return switch (k) {
@@ -129,7 +134,7 @@ fn kindsOf(k: Key) []const Kind {
         .tcl, .files, .data, .allow, .tests, .requires, .replace, .@"made-by", .extensions => &.{ .app, .tool, .library },
         .name, .version, .main => &.{ .app, .tool, .firmware },
         .path => &.{ .app, .tool, .library },
-        .net, .limits, .targets, .read_only => &.{ .app, .tool },
+        .net, .limits, .targets, .read_only, .write => &.{ .app, .tool },
         .board => &.{.firmware},
         .provides, .license => &.{.library},
         .id, .icon, .documents => &.{.app},
@@ -404,10 +409,11 @@ fn readInner(r: *Reader, text: []const u8) Fail!Project {
             .data => p.data = try r.list(key, v),
             .allow => p.allow = try r.capabilities(v),
             .net => p.net = v,
-            .read_only => {
-                p.read_only = try r.list(key, v);
-                for (p.read_only) |d| if (d.len == 0 or d[0] != '/' or std.mem.indexOfScalar(u8, d, ',') != null)
-                    return r.fail("bad folder \"{s}\" in read_only: must be an absolute path with no comma", .{d});
+            .read_only, .write => {
+                const dirs = try r.list(key, v);
+                for (dirs) |d| if (d.len == 0 or std.mem.indexOfScalar(u8, d, ',') != null)
+                    return r.fail("bad folder \"{s}\" in {s}: must be a path with no comma", .{ d, key });
+                if (k == .write) p.write = dirs else p.read_only = dirs;
             },
             .limits => {
                 p.limits = try r.dict(key, v);
@@ -615,17 +621,32 @@ test "project: a backslash in braces is text, and out of braces a substitution" 
     try testing.expect(!backslashOutOfBraces("files {{a\\}b} c}"));
 }
 
-test "project: read_only is a list of absolute folders" {
+/// The folders `dirs` with each relative folder joined to the absolute
+/// folder `base` of the project. An absolute folder stays as it is.
+pub fn resolveFolders(a: Allocator, base: []const u8, dirs: []const []const u8) Allocator.Error![]const []const u8 {
+    const out = try a.alloc([]const u8, dirs.len);
+    for (dirs, out) |d, *o| o.* = if (std.fs.path.isAbsolute(d)) d else try std.fs.path.join(a, &.{ base, d });
+    return out;
+}
+
+test "project: read_only and write are lists of folders, relative to the project or absolute (#2463)" {
     var arena = std.heap.ArenaAllocator.init(testing.allocator);
     defer arena.deinit();
-    const p = switch (try read(arena.allocator(), "format 1\nkind tool\nname a\nmain m.tcl\nread_only {/proc /sys}")) {
+    const a = arena.allocator();
+    const p = switch (try read(a, "format 1\nkind tool\nname a\nmain m.tcl\nread_only {/proc config}\nwrite data")) {
         .ok => |x| x,
         .err => return error.TestUnexpectedResult,
     };
     try testing.expectEqual(@as(usize, 2), p.read_only.len);
-    try testing.expectEqualStrings("/sys", p.read_only[1]);
-    try expectErr("format 1\nkind tool\nname a\nmain m.tcl\nread_only proc", 5, "bad folder \"proc\" in read_only: must be an absolute path with no comma");
+    try testing.expectEqualStrings("config", p.read_only[1]);
+    try testing.expectEqualStrings("data", p.write[0]);
+    const ro = try resolveFolders(a, "/srv/svc", p.read_only);
+    try testing.expectEqualStrings("/proc", ro[0]);
+    try testing.expectEqualStrings("/srv/svc/config", ro[1]);
+    try expectErr("format 1\nkind tool\nname a\nmain m.tcl\nread_only {a,b}", 5, "bad folder \"a,b\" in read_only: must be a path with no comma");
+    try expectErr("format 1\nkind tool\nname a\nmain m.tcl\nwrite {{}}", 5, "bad folder \"\" in write: must be a path with no comma");
     try expectErr("format 1\nkind library\nread_only /proc", 3, "the key read_only is not for a project of the kind library");
+    try expectErr("format 1\nkind library\nwrite /tmp", 3, "the key write is not for a project of the kind library");
 }
 
 test "project: the background of a target is audio, on iOS and Android" {

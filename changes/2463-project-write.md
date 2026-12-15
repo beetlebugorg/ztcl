@@ -1,0 +1,2 @@
+- **A project gives its writable folders with the key `write`, and `read_only` and `write` take folders relative to the project** (#2463). `ztcl run` resolves them against the folder of `ztcl.project`, so one project file works where it is cloned, and a write outside the folders fails. A relative path of a script starts at the current folder when that folder holds one of the folders.
+<!-- area: Tools -->
