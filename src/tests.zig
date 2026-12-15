@@ -6694,3 +6694,35 @@ test "a case pattern word of less than two items is one pattern as it is" {
     defer it.deinit();
     try std.testing.expectEqualStrings("ynnyny", try it.str(try it.eval(script)));
 }
+
+test "an error after a charge that ends at 0 stays catchable, and the end of the limit does not (ztcl#2454)" {
+    // An interp limit of commands: each count ends with the error of the
+    // limit, not with the error that the loop catches.
+    {
+        var it: tcl.Interp = undefined;
+        try it.init(std.testing.allocator);
+        defer it.deinit();
+        try it.allow(@backingInt(tcl.interp.Capability.interp));
+        try std.testing.expectEqualStrings("{command count limit exceeded}", try it.str(try it.eval(
+            \\set r {}
+            \\for {set n 40} {$n < 140} {incr n} {
+            \\    set i [interp create]
+            \\    interp limit $i commands -value $n
+            \\    catch {$i eval {while 1 { if {[catch {lindex {a b} x}]} { set y 1 } }}} m
+            \\    lappend r $m
+            \\    interp delete $i
+            \\}
+            \\lsort -unique $r
+        )));
+    }
+    // The compute limit of the interp, at each count.
+    var n: u64 = 1;
+    while (n < 120) : (n += 1) {
+        var it: tcl.Interp = undefined;
+        try it.init(std.testing.allocator);
+        defer it.deinit();
+        it.compute_limit = n;
+        _ = it.eval("while 1 { if {[catch {lindex {a b} x}]} { set y 1 } }") catch {};
+        try std.testing.expectEqualStrings("compute limit reached", try it.str(it.result));
+    }
+}

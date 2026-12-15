@@ -1103,6 +1103,10 @@ pub const Interp = struct {
     /// The compute units left. Each command and each loop pass uses one
     /// compute unit. Work on large data uses one unit for each 4,096 bytes.
     compute_limit: u64 = std.math.maxInt(u64),
+    /// True when a limit failed (ztcl#2454): a charge found no unit left,
+    /// or a stop of the thread. A count of 0 alone is no failed limit: a
+    /// charge can end at 0, and the next charge fails.
+    limit_failed: bool = false,
     /// The most threads of one kernel of `ztcl::tensor`, with the thread
     /// of the interpreter (`tensor/pool.zig`). The embedder sets it. The
     /// result bits and the compute units do not depend on it.
@@ -2081,16 +2085,25 @@ pub const Interp = struct {
     /// True when the error that unwinds is one that a script cannot
     /// catch: the end of the compute limit or of the memory, or an
     /// unwind of a cancel.
-    pub fn uncatchable(it: *const Interp) bool {
-        return it.compute_limit == 0 or it.overLimit() or it.cancel_unwinding;
+    pub fn uncatchable(it: *Interp) bool {
+        // A count above 0 has units again: a failed limit is over.
+        if (it.compute_limit > 0) it.limit_failed = false;
+        return it.limit_failed or it.overLimit() or it.cancel_unwinding;
     }
 
     /// `compute_limit` is zero: the end of the compute limit, or the floor
     /// of an `interp limit`. Gives back with units to spend, or fails.
     pub fn limitOut(it: *Interp) Error!void {
         @branchHint(.cold);
-        if (it.lim_hold == 0) return it.fail("compute limit reached", .{});
-        return @import("interplimit.zig").reached(it);
+        if (it.lim_hold == 0) {
+            it.limit_failed = true;
+            return it.fail("compute limit reached", .{});
+        }
+        @import("interplimit.zig").reached(it) catch |e| {
+            it.limit_failed = true;
+            return e;
+        };
+        it.limit_failed = false;
     }
 
     /// Spends `cost` units at once, for work on large data.
@@ -2107,6 +2120,7 @@ pub const Interp = struct {
     /// The error of a charge that the units left did not cover.
     pub fn limitFail(it: *Interp) Error {
         @branchHint(.cold);
+        it.limit_failed = true;
         if (it.lim_hold == 0) return it.fail("compute limit reached", .{});
         return @import("interplimit.zig").failNow(it);
     }
@@ -2808,6 +2822,7 @@ pub const Interp = struct {
     }
 
     pub fn evalTop(it: *Interp, s: *Script) Error!Value {
+        if (it.compute_limit > 0) it.limit_failed = false;
         return it.evalTopBody(.{ .script = s });
     }
 
