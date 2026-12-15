@@ -7001,3 +7001,22 @@ test "an unset of a traced array kills the links to its elements (#2383)" {
     ));
     try std.testing.expectEqualStrings("0 {} 1 {can't set \"e\": upvar refers to element in deleted array} 1 {can't read \"y(0)\": no such variable}", got);
 }
+
+test "a regexp search with one start gives the same match as before (ztcl#2489)" {
+    var it: tcl.Interp = undefined;
+    try it.init(std.testing.allocator);
+    defer it.deinit();
+    const cases = [_][2][]const u8{
+        .{ "regexp -indices {a[bc]*d} xxabcbdyy r; set r", "2 6" },
+        .{ "regexp -nocase {HELLO\\s+world} {say hello   World!}", "1" },
+        .{ "regexp {^ab|cd$} xxcd", "1" },
+        .{ "regexp {^ab|cd$} xcdx", "0" },
+        .{ "regexp -indices {(a|ab)(c|bcd)} abcd r; set r", "0 3" },
+        .{ "regexp -all {[0-9]+} a12b345c6", "3" },
+        .{ "regexp {(x+)\\1} axxxxb", "1" },
+        .{ "regexp -inline {\\mfoo\\M} {a foo b}", "foo" },
+        .{ "regexp -start 3 -indices {a+} aaxaa r; set r", "3 4" },
+        .{ "regexp {a{2,3}b} xaaaab", "1" },
+    };
+    for (cases) |c| try std.testing.expectEqualStrings(c[1], try evalStr(&it, c[0]));
+}
