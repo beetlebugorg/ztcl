@@ -1856,7 +1856,35 @@ pub const Interp = struct {
     /// the memory limit is reached, or a collection is due. `vm_point`
     /// is true only in `vm.exec`, where each live value is in memory
     /// that the collector reads.
+    /// The check of a safe point when `trip` is set. First it writes
+    /// zeros on the native stack below this frame, where the frames of
+    /// the check and of the collection go. The collector scans each word
+    /// of those frames, and a word that a frame did not write yet holds
+    /// the word of an older call at that depth: of an allocation, or of
+    /// an earlier check that returned at once for the observe service. An
+    /// old word that named a dead list kept it, so the live bytes
+    /// depended on the calls before the collection, and the memory count
+    /// with the observe service on differed from the count with it off
+    /// (rule 10). `max_native` is at most half of each stack (a
+    /// coroutine, a thread, the main thread of the host), so a frame
+    /// within it has more room below than the zeros need. A frame past it
+    /// (the check that fails comes later) writes no zeros (rule 5).
     pub noinline fn memPoint(it: *Interp, vm_point: bool) Error!void {
+        @branchHint(.cold);
+        if (comptime !@import("builtin").cpu.arch.isWasm()) {
+            if (it.native_base -| @frameAddress() + scrub_bytes < it.max_native) scrubStack();
+        }
+        return it.memPointBody(vm_point);
+    }
+
+    const scrub_bytes = 16 * 1024;
+
+    noinline fn scrubStack() void {
+        var buf: [scrub_bytes]u8 = undefined;
+        @memset(@as(*volatile [scrub_bytes]u8, &buf), 0);
+    }
+
+    noinline fn memPointBody(it: *Interp, vm_point: bool) Error!void {
         @branchHint(.cold);
         const heap_mod = @import("heap.zig");
         const h = it.heap;

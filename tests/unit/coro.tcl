@@ -26,3 +26,10 @@ test {coroutines and tail calls/15} {proc b {} {yield 1; yieldto ::return -level
 test {coroutines and tail calls/16} {coroutine c apply {{} {foreach i {1 2} yield}}; set ::r none; tcl::unsupported::inject c set ::r done; c; set ::r} done -needs coro
 test {coroutines and tail calls/17} {coroutine c eval {yield; yield 1; yieldto string cat 2; ::tcl::unsupported::corotype [info coroutine]}; list [c] [tcl::unsupported::corotype c] [c] [tcl::unsupported::corotype c] [c]} {1 yield 2 yieldto active} -needs coro
 test {coroutines and tail calls/18} {catch {tcl::unsupported::corotype set} m; set m} {can only get coroutine type of a coroutine} -needs coro
+
+# The check of a safe point writes zeros on the native stack below its
+# frame (#2486). Recursion that allocates up to the limit of the native
+# stack, on the main stack and on the stack of a coroutine, must stop
+# with the error of the limit, with no fault.
+test {memory checks at the limit of the native stack/1} {interp recursionlimit {} 1000000; proc r {n} {set x [string repeat a 20000]; r [incr n]}; catch {r 0} m; set m} {too many nested evaluations (infinite loop?)} -allow interp -ztcl {tclsh overflows its C stack with this recursion limit}
+test {memory checks at the limit of the native stack/2} {interp recursionlimit {} 1000000; proc r {n} {set x [string repeat a 20000]; r [incr n]}; list [coroutine c apply {{} {yield [catch {r 0} m]; return $m}}] [c]} {1 {too many nested evaluations (infinite loop?)}} -needs coro -allow interp -ztcl {tclsh overflows its C stack with this recursion limit}

@@ -1,0 +1,1 @@
+- **The same memory count with and without the observe service (#2484).** The check of a safe point that can collect writes zeros on the native stack below it first, so an old word of an earlier call no longer keeps a dead list alive for the collector.
