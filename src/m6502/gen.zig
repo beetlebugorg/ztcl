@@ -1,0 +1,873 @@
+//! The 6502 back end of the subset compiler, for the C64 and the C128:
+//! the profile of the board commands, the code of a checked
+//! `front.Program`, the `.prg` file, and a run in the simulator
+//! (docs/dev/6502-plan.md).
+//!
+//! An int has 16 bits on this target. A constant that does not fit is an
+//! error of the build; a result that does not fit stops the program with
+//! `integer overflow`, as on AVR.
+//!
+//! The image is the BASIC line `10 SYS N` (board.zig), then the start
+//! code at N, the procs, the routines of rt.zig, and the strings of
+//! `puts` in PETSCII. The static RAM follows the image: the bytes of the
+//! runtime, the globals, and the arrays; the start code clears it. The
+//! software stack grows down from the end of the free RAM to the end of
+//! the static RAM plus a margin.
+//!
+//! The code of an expression leaves its value in ACC (zero page). A
+//! binary operator computes its left side and pushes it on the software
+//! stack, computes its right side, and pops the left side to ACC with
+//! the right side in B; a constant right side goes to B with no push. A
+//! call pushes the arguments in order and does a JSR; the proc pushes FP,
+//! moves SP down by its locals, and points FP at them. A slot is at
+//! FP + q: the locals from 0, then the saved FP, then the arguments, the
+//! last first. The caller drops the arguments after the return; the
+//! result is in ACC. The return addresses are on the 6502 stack, and
+//! `enter` checks both stacks.
+//!
+//! Copyright (c) 2026 Jeremy Collins
+//! SPDX-License-Identifier: BSD-2-Clause
+
+const std = @import("std");
+const enc = @import("enc.zig");
+const rt_mod = @import("rt.zig");
+const board_mod = @import("board.zig");
+const sim = @import("sim.zig");
+const front = @import("../subset/front.zig");
+
+const Asm = enc.Asm;
+const Label = enc.Label;
+const Rt = rt_mod.Rt;
+const Code = rt_mod.Code;
+const Board = board_mod.Board;
+const Expr = front.Expr;
+const Stmt = front.Stmt;
+
+/// The commands of the board, in the order of `profile.builtins`.
+pub const Cmd = enum { after, sid_volume, sid_freq, sid_pulse, sid_wave, sid_gate, sid_adsr };
+
+pub const waves = [_][]const u8{ "triangle", "saw", "pulse", "noise" };
+
+pub const profile: front.Profile = .{
+    .name = "the 6502",
+    .array_cmd = "ztcl::board::array",
+    .doubles = false,
+    .funcs = &.{ .int, .abs, .min, .max },
+    .builtins = &.{
+        .{ .cmd = "after", .args = &.{.{ .value = .int }}, .usage = "after MS" },
+        .{ .cmd = "ztcl::board::sid", .sub = "volume", .args = &.{.{ .value = .int }}, .usage = "ztcl::board::sid volume 0-15" },
+        .{ .cmd = "ztcl::board::sid", .sub = "freq", .args = &.{ .{ .value = .int }, .{ .value = .int } }, .usage = "ztcl::board::sid freq VOICE HZ" },
+        .{ .cmd = "ztcl::board::sid", .sub = "pulse", .args = &.{ .{ .value = .int }, .{ .value = .int } }, .usage = "ztcl::board::sid pulse VOICE 0-4095" },
+        .{ .cmd = "ztcl::board::sid", .sub = "wave", .args = &.{ .{ .value = .int }, .{ .word = &waves } }, .usage = "ztcl::board::sid wave VOICE triangle|saw|pulse|noise" },
+        .{ .cmd = "ztcl::board::sid", .sub = "gate", .args = &.{ .{ .value = .int }, .{ .value = .int } }, .usage = "ztcl::board::sid gate VOICE 0|1" },
+        .{ .cmd = "ztcl::board::sid", .sub = "adsr", .args = &.{ .{ .value = .int }, .{ .value = .int }, .{ .value = .int }, .{ .value = .int }, .{ .value = .int } }, .usage = "ztcl::board::sid adsr VOICE A D S R" },
+    },
+    .hints = &.{
+        .{ .cmd = "vwait", .text = "there is no event loop. Use a while loop with after" },
+    },
+};
+
+comptime {
+    std.debug.assert(profile.builtins.len == std.enums.values(Cmd).len);
+}
+
+pub const Image = struct {
+    /// The address of the first byte of `bytes`: the load address.
+    load: u16,
+    /// The BASIC line, the code, and the data.
+    bytes: []const u8,
+    /// The address of the static RAM; its first byte is the status.
+    static_addr: u16,
+    static_bytes: u32,
+
+    pub fn entry(img: Image) u16 {
+        return img.load + 12;
+    }
+
+    /// The `.prg` file: the load address, then the bytes.
+    pub fn prg(img: Image, a: std.mem.Allocator) ![]u8 {
+        const out = try a.alloc(u8, img.bytes.len + 2);
+        out[0] = @truncate(img.load);
+        out[1] = @intCast(img.load >> 8);
+        @memcpy(out[2..], img.bytes);
+        return out;
+    }
+};
+
+pub const Error = error{ Subset, OutOfMemory };
+
+/// The bytes between the static RAM and the lowest point of the stack.
+const margin = 64;
+
+const Frame = struct {
+    off: []u8,
+    locals: u8,
+    exit: Label,
+};
+
+pub const Gen = struct {
+    gpa: std.mem.Allocator,
+    board: *const Board,
+    prog: front.Program,
+    diag: *front.Diag,
+    a: Asm = undefined,
+    rt: Rt = undefined,
+    static_l: Label = 0,
+    /// The offset in the static RAM of each global and each array.
+    global_off: []u32 = &.{},
+    array_off: []u32 = &.{},
+    proc_labels: []Label = &.{},
+    strings: std.StringArrayHashMapUnmanaged(Label) = .empty,
+    frame: Frame = undefined,
+    loops: std.ArrayList(struct { brk: Label, cont: Label }) = .empty,
+    line: u32 = 0,
+
+    fn fail(g: *Gen, comptime fmt: []const u8, args: anytype) Error {
+        g.diag.line = g.line;
+        g.diag.msg = try std.fmt.allocPrint(g.gpa, fmt, args);
+        return error.Subset;
+    }
+
+    fn encErr(g: *Gen, err: enc.Error) Error {
+        return switch (err) {
+            error.OutOfMemory => error.OutOfMemory,
+            else => g.fail("the code is too large: {s}", .{@errorName(err)}),
+        };
+    }
+
+    fn o(g: *Gen, op: enc.Op, mode: enc.Mode, v: u16) Error!void {
+        g.a.op(op, mode, v) catch |e| return g.encErr(e);
+    }
+    fn o0(g: *Gen, op: enc.Op) Error!void {
+        g.a.op0(op) catch |e| return g.encErr(e);
+    }
+    fn label(g: *Gen) Error!Label {
+        return g.a.newLabel() catch |e| g.encErr(e);
+    }
+    fn bind(g: *Gen, l: Label) void {
+        g.a.bind(l);
+    }
+    fn jmp(g: *Gen, l: Label) Error!void {
+        g.a.jmp(l) catch |e| return g.encErr(e);
+    }
+    fn branch(g: *Gen, op: enc.Op, l: Label) Error!void {
+        g.a.branch(op, l) catch |e| return g.encErr(e);
+    }
+    fn rtCall(g: *Gen, r: rt_mod.Routine) Error!void {
+        g.rt.call(r) catch |e| return g.encErr(e);
+    }
+    fn stop(g: *Gen, code: Code) Error!void {
+        g.rt.stopAt(code, g.line) catch |e| return g.encErr(e);
+    }
+    /// An operation on the static RAM at `off`.
+    fn st(g: *Gen, op: enc.Op, mode: enc.Mode, off: u32) Error!void {
+        g.a.opL(op, mode, g.static_l, @intCast(off), .word) catch |e| return g.encErr(e);
+    }
+    fn acc(g: *Gen, i: u8) u16 {
+        return g.board.zp.acc + i;
+    }
+    fn bz(g: *Gen, i: u8) u16 {
+        return g.board.zp.b + i;
+    }
+    fn tz(g: *Gen, i: u8) u16 {
+        return g.board.zp.t + i;
+    }
+
+    /// ACC = v.
+    fn ldAcc(g: *Gen, v: u16) Error!void {
+        try g.o(.lda, .imm, v & 0xff);
+        try g.o(.sta, .zp, g.acc(0));
+        try g.o(.lda, .imm, v >> 8);
+        try g.o(.sta, .zp, g.acc(1));
+    }
+
+    /// The line of the routines that can stop.
+    fn setLine(g: *Gen) Error!void {
+        const l: u16 = @intCast(@min(g.line, 0xffff));
+        try g.o(.lda, .imm, l & 0xff);
+        try g.st(.sta, .abs, rt_mod.static.line);
+        try g.o(.lda, .imm, l >> 8);
+        try g.st(.sta, .abs, rt_mod.static.line + 1);
+    }
+
+    /// Jumps to `l` when ACC is 0.
+    fn jumpIfZero(g: *Gen, l: Label) Error!void {
+        const skip = try g.label();
+        try g.o(.lda, .zp, g.acc(0));
+        try g.o(.ora, .zp, g.acc(1));
+        try g.branch(.bne, skip);
+        try g.jmp(l);
+        g.bind(skip);
+    }
+
+    // ---- The image ----
+
+    pub fn build(g: *Gen) Error!Image {
+        const b = g.board;
+        const org = b.load + 12;
+        g.a = .init(g.gpa, org);
+        g.static_l = try g.label();
+        const limit_l = try g.label();
+        g.rt = .{ .a = &g.a, .board = b, .static_l = g.static_l, .limit_l = limit_l };
+
+        // The static RAM: the runtime, the globals, the arrays.
+        var at: u32 = rt_mod.static.size;
+        g.global_off = try g.gpa.alloc(u32, g.prog.globals.len);
+        for (g.prog.globals, 0..) |gl, i| {
+            if (gl.ty != .int) return g.fail("global \"{s}\": doubles are not in the 6502 back end", .{gl.name});
+            g.global_off[i] = at;
+            at += 2;
+        }
+        g.array_off = try g.gpa.alloc(u32, g.prog.arrays.len);
+        for (g.prog.arrays, 0..) |ar, i| {
+            g.line = ar.line;
+            if (ar.ty != .int) return g.fail("array \"{s}\": doubles are not in the 6502 back end", .{ar.name});
+            if (ar.size > 0x4000) return g.fail("array \"{s}\" has {d} elements: the most on the 6502 is 16384", .{ ar.name, ar.size });
+            g.array_off[i] = at;
+            at += ar.size * 2;
+        }
+        const static_size = at;
+
+        for (g.prog.procs) |p| try g.collect(p.body);
+        g.proc_labels = try g.gpa.alloc(Label, g.prog.procs.len);
+        for (g.proc_labels) |*l| l.* = try g.label();
+
+        // The start: clear the static RAM, keep the 6502 stack of BASIC,
+        // set up the software stack, and the lowercase set.
+        try g.o0(.cld);
+        try g.a_op_l(.lda, g.static_l, .lo);
+        try g.o(.sta, .zp, g.tz(0));
+        try g.a_op_l(.lda, g.static_l, .hi);
+        try g.o(.sta, .zp, g.tz(1));
+        const w = b.zp.w;
+        try g.o(.lda, .imm, @intCast(static_size & 0xff));
+        try g.o(.sta, .zp, w);
+        try g.o(.lda, .imm, @intCast((static_size >> 8) & 0xff));
+        try g.o(.sta, .zp, w + 1);
+        try g.o(.ldy, .imm, 0);
+        {
+            const top = try g.label();
+            const done = try g.label();
+            const nc = try g.label();
+            const nb = try g.label();
+            g.bind(top);
+            try g.o(.lda, .zp, w);
+            try g.o(.ora, .zp, w + 1);
+            try g.branch(.beq, done);
+            try g.o(.lda, .imm, 0);
+            try g.o(.sta, .indy, g.tz(0));
+            try g.o(.inc, .zp, g.tz(0));
+            try g.branch(.bne, nc);
+            try g.o(.inc, .zp, g.tz(1));
+            g.bind(nc);
+            try g.o(.lda, .zp, w);
+            try g.branch(.bne, nb);
+            try g.o(.dec, .zp, w + 1);
+            g.bind(nb);
+            try g.o(.dec, .zp, w);
+            try g.jmp(top);
+            g.bind(done);
+        }
+        try g.o0(.tsx);
+        try g.st(.stx, .abs, rt_mod.static.saved_s);
+        for ([_]u8{ b.zp.sp, b.zp.fp }) |z| {
+            try g.o(.lda, .imm, b.ram_end & 0xff);
+            try g.o(.sta, .zp, z);
+            try g.o(.lda, .imm, b.ram_end >> 8);
+            try g.o(.sta, .zp, z + 1);
+        }
+        try g.o(.lda, .imm, 14);
+        try g.o(.jsr, .abs, rt_mod.chrout);
+        g.a.jsr(g.proc_labels[0]) catch |e| return g.encErr(e);
+        try g.st(.ldx, .abs, rt_mod.static.saved_s);
+        try g.o0(.txs);
+        try g.o0(.rts);
+
+        for (g.prog.procs, 0..) |p, id| {
+            if (id != 0 and p.state != .done) continue;
+            try g.genProc(@intCast(id));
+        }
+        g.rt.emitUsed() catch |e| return g.encErr(e);
+        // The strings of puts.
+        for (g.strings.keys(), g.strings.values()) |text, l| {
+            g.bind(l);
+            for (text) |c| g.a.byte(rt_mod.petscii(c).?) catch |e| return g.encErr(e);
+            g.a.byte(0) catch |e| return g.encErr(e);
+        }
+        const static_addr = g.a.here();
+        const end = static_addr + static_size;
+        if (end + margin + 256 > b.ram_end) {
+            g.line = 0;
+            return g.fail("the program and its data need {d} bytes, and {s} has {d} for a program", .{ end - b.load, b.name, b.ram_end - b.load });
+        }
+        g.a.bindAt(g.static_l, static_addr);
+        g.a.bindAt(limit_l, end + margin);
+        const code = g.a.finish() catch |e| return g.encErr(e);
+        const bytes = try g.gpa.alloc(u8, code.len + 12);
+        bytes[0..12].* = board_mod.stub(b.load);
+        @memcpy(bytes[12..], code);
+        return .{ .load = b.load, .bytes = bytes, .static_addr = @intCast(static_addr), .static_bytes = static_size };
+    }
+
+    fn a_op_l(g: *Gen, op: enc.Op, l: Label, part: enc.Part) Error!void {
+        g.a.opL(op, .imm, l, 0, part) catch |e| return g.encErr(e);
+    }
+
+    /// The strings of `puts`, each once.
+    fn collect(g: *Gen, body: []const Stmt) Error!void {
+        for (body) |s| switch (s.k) {
+            .puts => |p| for (p.parts) |part| switch (part) {
+                .text => |t| {
+                    if (g.strings.contains(t)) continue;
+                    for (t) |c| if (rt_mod.petscii(c) == null) {
+                        g.line = s.line;
+                        return g.fail("the character 0x{x:0>2} of puts has no PETSCII form on {s}", .{ c, g.board.name });
+                    };
+                    try g.strings.put(g.gpa, t, try g.label());
+                },
+                .value => {},
+            },
+            .@"if" => |x| {
+                for (x.arms) |arm| try g.collect(arm.body);
+                try g.collect(x.els);
+            },
+            .loop => |l| {
+                try g.collect(l.body);
+                try g.collect(l.step);
+            },
+            else => {},
+        };
+    }
+
+    // ---- Procs ----
+
+    fn genProc(g: *Gen, id: u16) Error!void {
+        const p = g.prog.procs[id];
+        g.line = p.line;
+        g.bind(g.proc_labels[id]);
+        const slots = p.slots.items;
+        for (slots) |t| if (t != .int) return g.fail("proc \"{s}\": doubles are not in the 6502 back end", .{p.name});
+        const nlocals = slots.len - p.nargs;
+        const top = 2 * nlocals + 2 * @as(usize, p.nargs) + 2;
+        if (top > 256) return g.fail("proc \"{s}\" has {d} arguments and variables: the most on the 6502 is 126", .{ p.name, slots.len });
+        const off = try g.gpa.alloc(u8, slots.len);
+        for (0..nlocals) |j| off[p.nargs + j] = @intCast(2 * j);
+        for (0..p.nargs) |i| off[i] = @intCast(2 * nlocals + 2 + 2 * (p.nargs - 1 - i));
+        g.frame = .{ .off = off, .locals = @intCast(2 * nlocals), .exit = try g.label() };
+        try g.setLine();
+        try g.o(.ldx, .imm, g.frame.locals);
+        try g.rtCall(.enter);
+        try g.block(p.body);
+        try g.ldAcc(0);
+        g.bind(g.frame.exit);
+        try g.o(.ldx, .imm, g.frame.locals);
+        try g.rtCall(.leave);
+        try g.o0(.rts);
+    }
+
+    // ---- Statements ----
+
+    fn block(g: *Gen, body: []const Stmt) Error!void {
+        for (body) |s| try g.stmt(s);
+    }
+
+    fn stAccSlot(g: *Gen, q: u8) Error!void {
+        try g.o(.ldy, .imm, q);
+        try g.o(.lda, .zp, g.acc(0));
+        try g.o(.sta, .indy, g.board.zp.fp);
+        try g.o0(.iny);
+        try g.o(.lda, .zp, g.acc(1));
+        try g.o(.sta, .indy, g.board.zp.fp);
+    }
+
+    /// (T) = ACC.
+    fn stAccT(g: *Gen) Error!void {
+        try g.o(.ldy, .imm, 0);
+        try g.o(.lda, .zp, g.acc(0));
+        try g.o(.sta, .indy, g.tz(0));
+        try g.o0(.iny);
+        try g.o(.lda, .zp, g.acc(1));
+        try g.o(.sta, .indy, g.tz(0));
+    }
+
+    fn stmt(g: *Gen, s: Stmt) Error!void {
+        g.line = s.line;
+        switch (s.k) {
+            .set_local => |x| {
+                try g.expr(x.e);
+                try g.stAccSlot(g.frame.off[x.slot]);
+            },
+            .set_global => |x| {
+                try g.expr(x.e);
+                try g.o(.lda, .zp, g.acc(0));
+                try g.st(.sta, .abs, g.global_off[x.id]);
+                try g.o(.lda, .zp, g.acc(1));
+                try g.st(.sta, .abs, g.global_off[x.id] + 1);
+            },
+            .set_elem => |x| {
+                try g.expr(x.index);
+                try g.elemAddr(x.array, false);
+                // Keep T on the stack while the value is computed.
+                try g.o(.lda, .zp, g.tz(0));
+                try g.o(.sta, .zp, g.acc(0));
+                try g.o(.lda, .zp, g.tz(1));
+                try g.o(.sta, .zp, g.acc(1));
+                try g.rtCall(.push);
+                try g.expr(x.e);
+                try g.rtCall(.pop_t);
+                try g.stAccT();
+            },
+            .append => |x| {
+                try g.expr(x.e);
+                try g.rtCall(.push);
+                const len = g.global_off[g.prog.arrays[x.array].len.?];
+                try g.st(.lda, .abs, len);
+                try g.o(.sta, .zp, g.acc(0));
+                try g.st(.lda, .abs, len + 1);
+                try g.o(.sta, .zp, g.acc(1));
+                try g.elemAddr(x.array, true);
+                try g.rtCall(.pop_left);
+                try g.stAccT();
+                const nc = try g.label();
+                try g.st(.inc, .abs, len);
+                try g.branch(.bne, nc);
+                try g.st(.inc, .abs, len + 1);
+                g.bind(nc);
+            },
+            .@"if" => |x| {
+                const end = try g.label();
+                for (x.arms) |arm| {
+                    const next = try g.label();
+                    g.line = s.line;
+                    try g.expr(arm.cond);
+                    try g.jumpIfZero(next);
+                    try g.block(arm.body);
+                    try g.jmp(end);
+                    g.bind(next);
+                }
+                try g.block(x.els);
+                g.bind(end);
+            },
+            .loop => |l| {
+                const top = try g.label();
+                const cont = try g.label();
+                const brk = try g.label();
+                g.bind(top);
+                g.line = s.line;
+                try g.expr(l.cond);
+                try g.jumpIfZero(brk);
+                try g.loops.append(g.gpa, .{ .brk = brk, .cont = cont });
+                try g.block(l.body);
+                _ = g.loops.pop();
+                g.bind(cont);
+                try g.block(l.step);
+                try g.jmp(top);
+                g.bind(brk);
+            },
+            .brk => try g.jmp(g.loops.items[g.loops.items.len - 1].brk),
+            .cont => try g.jmp(g.loops.items[g.loops.items.len - 1].cont),
+            .ret => |r| {
+                if (r) |x| try g.expr(x) else try g.ldAcc(0);
+                try g.jmp(g.frame.exit);
+            },
+            .eval => |x| try g.expr(x),
+            .puts => |p| {
+                if (p.chan != 0) return g.fail("puts has no channels on {s}", .{g.board.name});
+                for (p.parts) |part| switch (part) {
+                    .text => |t| {
+                        const l = g.strings.get(t).?;
+                        try g.a_op_l(.lda, l, .lo);
+                        try g.o(.sta, .zp, g.tz(0));
+                        try g.a_op_l(.lda, l, .hi);
+                        try g.o(.sta, .zp, g.tz(1));
+                        try g.rtCall(.puts_str);
+                    },
+                    .value => |x| {
+                        try g.expr(x);
+                        try g.rtCall(.print_int);
+                    },
+                };
+                if (p.newline) {
+                    try g.o(.lda, .imm, 13);
+                    try g.o(.jsr, .abs, rt_mod.chrout);
+                }
+            },
+        }
+    }
+
+    /// T = the address of element ACC of the array. The index must be
+    /// below the size of an array, or below the length of a list; for
+    /// `append`, below the size of the list.
+    fn elemAddr(g: *Gen, array: u16, append: bool) Error!void {
+        const ar = g.prog.arrays[array];
+        const ok = try g.label();
+        const bad = try g.label();
+        try g.o(.lda, .zp, g.acc(1));
+        try g.branch(.bmi, bad);
+        try g.o(.lda, .zp, g.acc(0));
+        if (ar.len != null and !append) {
+            const at = g.global_off[ar.len.?];
+            try g.st(.cmp, .abs, at);
+            try g.o(.lda, .zp, g.acc(1));
+            try g.st(.sbc, .abs, at + 1);
+        } else {
+            try g.o(.cmp, .imm, @intCast(ar.size & 0xff));
+            try g.o(.lda, .zp, g.acc(1));
+            try g.o(.sbc, .imm, @intCast(ar.size >> 8));
+        }
+        try g.branch(.bcc, ok);
+        g.bind(bad);
+        try g.stop(.index);
+        g.bind(ok);
+        try g.o(.lda, .zp, g.acc(0));
+        try g.o0(.asl);
+        try g.o(.sta, .zp, g.tz(0));
+        try g.o(.lda, .zp, g.acc(1));
+        try g.o0(.rol);
+        try g.o(.sta, .zp, g.tz(1));
+        const base: i32 = @intCast(g.array_off[array]);
+        try g.o0(.clc);
+        try g.o(.lda, .zp, g.tz(0));
+        g.a.opL(.adc, .imm, g.static_l, base, .lo) catch |e| return g.encErr(e);
+        try g.o(.sta, .zp, g.tz(0));
+        try g.o(.lda, .zp, g.tz(1));
+        g.a.opL(.adc, .imm, g.static_l, base, .hi) catch |e| return g.encErr(e);
+        try g.o(.sta, .zp, g.tz(1));
+    }
+
+    // ---- Expressions ----
+
+    fn overflowCheck(g: *Gen) Error!void {
+        const ok = try g.label();
+        try g.branch(.bvc, ok);
+        try g.stop(.overflow);
+        g.bind(ok);
+    }
+
+    /// ACC = -ACC, with the check.
+    fn negAcc(g: *Gen) Error!void {
+        try g.o0(.sec);
+        try g.o(.lda, .imm, 0);
+        try g.o(.sbc, .zp, g.acc(0));
+        try g.o(.sta, .zp, g.acc(0));
+        try g.o(.lda, .imm, 0);
+        try g.o(.sbc, .zp, g.acc(1));
+        try g.o(.sta, .zp, g.acc(1));
+        try g.overflowCheck();
+    }
+
+    /// ACC = X, an int 0 or 1.
+    fn accFromX(g: *Gen) Error!void {
+        try g.o(.stx, .zp, g.acc(0));
+        try g.o(.lda, .imm, 0);
+        try g.o(.sta, .zp, g.acc(1));
+    }
+
+    /// ACC = 1 when ACC is not 0, else 0.
+    fn truthAcc(g: *Gen) Error!void {
+        const d = try g.label();
+        try g.o(.ldx, .imm, 0);
+        try g.o(.lda, .zp, g.acc(0));
+        try g.o(.ora, .zp, g.acc(1));
+        try g.branch(.beq, d);
+        try g.o0(.inx);
+        g.bind(d);
+        try g.accFromX();
+    }
+
+    /// N = 1 when x < y, signed, for the zero page words x and y.
+    fn lessN(g: *Gen, x: u16, y: u16) Error!void {
+        const d = try g.label();
+        try g.o(.lda, .zp, x);
+        try g.o(.cmp, .zp, y);
+        try g.o(.lda, .zp, x + 1);
+        try g.o(.sbc, .zp, y + 1);
+        try g.branch(.bvc, d);
+        try g.o(.eor, .imm, 0x80);
+        g.bind(d);
+    }
+
+    /// The left side in ACC and the right side in B.
+    fn operands(g: *Gen, x: *const Expr, y: *const Expr) Error!void {
+        try g.expr(x);
+        if (y.k == .int) {
+            const v = try g.int16(y.k.int);
+            try g.o(.lda, .imm, v & 0xff);
+            try g.o(.sta, .zp, g.bz(0));
+            try g.o(.lda, .imm, v >> 8);
+            try g.o(.sta, .zp, g.bz(1));
+            return;
+        }
+        try g.rtCall(.push);
+        try g.expr(y);
+        try g.rtCall(.pop_left);
+    }
+
+    fn int16(g: *Gen, v: i32) Error!u16 {
+        if (v < -32768 or v > 32767) return g.fail("the int {d} does not fit in the 16 bits of an int on the 6502", .{v});
+        return @bitCast(@as(i16, @intCast(v)));
+    }
+
+    fn expr(g: *Gen, x: *const Expr) Error!void {
+        if (x.ty == .double) return g.fail("doubles are not in the 6502 back end", .{});
+        const saved = g.line;
+        defer g.line = saved;
+        if (x.line != 0) g.line = x.line;
+        switch (x.k) {
+            .int => |v| try g.ldAcc(try g.int16(v)),
+            .dbl => unreachable,
+            .local => |s| {
+                const q = g.frame.off[s];
+                try g.o(.ldy, .imm, q);
+                try g.o(.lda, .indy, g.board.zp.fp);
+                try g.o(.sta, .zp, g.acc(0));
+                try g.o0(.iny);
+                try g.o(.lda, .indy, g.board.zp.fp);
+                try g.o(.sta, .zp, g.acc(1));
+            },
+            .global => |id| {
+                try g.st(.lda, .abs, g.global_off[id]);
+                try g.o(.sta, .zp, g.acc(0));
+                try g.st(.lda, .abs, g.global_off[id] + 1);
+                try g.o(.sta, .zp, g.acc(1));
+            },
+            .elem => |el| {
+                try g.expr(el.index);
+                try g.elemAddr(el.array, false);
+                try g.o(.ldy, .imm, 0);
+                try g.o(.lda, .indy, g.tz(0));
+                try g.o(.sta, .zp, g.acc(0));
+                try g.o0(.iny);
+                try g.o(.lda, .indy, g.tz(0));
+                try g.o(.sta, .zp, g.acc(1));
+            },
+            .un => |u| {
+                try g.expr(u.a);
+                switch (u.op) {
+                    .neg => try g.negAcc(),
+                    .not => {
+                        try g.truthAcc();
+                        try g.o(.lda, .zp, g.acc(0));
+                        try g.o(.eor, .imm, 1);
+                        try g.o(.sta, .zp, g.acc(0));
+                    },
+                    .bitnot => for (0..2) |i| {
+                        try g.o(.lda, .zp, g.acc(@intCast(i)));
+                        try g.o(.eor, .imm, 0xff);
+                        try g.o(.sta, .zp, g.acc(@intCast(i)));
+                    },
+                }
+            },
+            .bin => |b| try g.binary(b.op, b.a, b.b),
+            .cond => |c| {
+                const other = try g.label();
+                const end = try g.label();
+                try g.expr(c[0]);
+                try g.jumpIfZero(other);
+                try g.expr(c[1]);
+                try g.jmp(end);
+                g.bind(other);
+                try g.expr(c[2]);
+                g.bind(end);
+            },
+            .call => |c| {
+                for (c.args) |arg| {
+                    try g.expr(arg);
+                    try g.rtCall(.push);
+                }
+                g.a.jsr(g.proc_labels[c.proc]) catch |e| return g.encErr(e);
+                if (c.args.len > 0) {
+                    try g.o(.ldx, .imm, @intCast(2 * c.args.len));
+                    try g.rtCall(.drop);
+                }
+            },
+            .builtin => |bi| try g.builtin(@fromBackingInt(@intCast(bi.id)), bi.args),
+            .func => |f| switch (f.f) {
+                .int => try g.expr(f.args[0]),
+                .double, .sqrt, .round => return g.fail("{s}() is not in the 6502 back end", .{@tagName(f.f)}),
+                .abs => {
+                    try g.expr(f.args[0]);
+                    const pos = try g.label();
+                    try g.o(.lda, .zp, g.acc(1));
+                    try g.branch(.bpl, pos);
+                    try g.negAcc();
+                    g.bind(pos);
+                },
+                .min, .max => {
+                    try g.expr(f.args[0]);
+                    for (f.args[1..]) |arg| {
+                        try g.rtCall(.push);
+                        try g.expr(arg);
+                        try g.rtCall(.pop_left);
+                        // Keep ACC when ACC < B for min, ACC >= B for max.
+                        const keep = try g.label();
+                        try g.lessN(g.acc(0), g.bz(0));
+                        try g.branch(if (f.f == .min) .bmi else .bpl, keep);
+                        for (0..2) |i| {
+                            try g.o(.lda, .zp, g.bz(@intCast(i)));
+                            try g.o(.sta, .zp, g.acc(@intCast(i)));
+                        }
+                        g.bind(keep);
+                    }
+                },
+            },
+        }
+    }
+
+    fn binary(g: *Gen, op: front.BinOp, x: *const Expr, y: *const Expr) Error!void {
+        switch (op) {
+            .land, .lor => {
+                // A short circuit, as in Tcl.
+                const end = try g.label();
+                const rhs = try g.label();
+                try g.expr(x);
+                try g.o(.lda, .zp, g.acc(0));
+                try g.o(.ora, .zp, g.acc(1));
+                if (op == .land) {
+                    // 0 ends with 0, and ACC is 0.
+                    try g.branch(.bne, rhs);
+                } else {
+                    try g.branch(.beq, rhs);
+                    try g.ldAcc(1);
+                }
+                try g.jmp(end);
+                g.bind(rhs);
+                try g.expr(y);
+                try g.truthAcc();
+                g.bind(end);
+                return;
+            },
+            else => {},
+        }
+        try g.operands(x, y);
+        const a0 = g.acc(0);
+        const b0 = g.bz(0);
+        switch (op) {
+            .add, .sub => {
+                try g.o0(if (op == .add) .clc else .sec);
+                for (0..2) |i| {
+                    try g.o(.lda, .zp, a0 + @as(u16, @intCast(i)));
+                    try g.o(if (op == .add) .adc else .sbc, .zp, b0 + @as(u16, @intCast(i)));
+                    try g.o(.sta, .zp, a0 + @as(u16, @intCast(i)));
+                }
+                try g.overflowCheck();
+            },
+            .band, .bor, .bxor => {
+                const f: enc.Op = switch (op) {
+                    .band => .@"and",
+                    .bor => .ora,
+                    else => .eor,
+                };
+                for (0..2) |i| {
+                    try g.o(.lda, .zp, a0 + @as(u16, @intCast(i)));
+                    try g.o(f, .zp, b0 + @as(u16, @intCast(i)));
+                    try g.o(.sta, .zp, a0 + @as(u16, @intCast(i)));
+                }
+            },
+            .mul, .div, .mod, .shl, .shr => {
+                try g.setLine();
+                try g.rtCall(switch (op) {
+                    .mul => .mul,
+                    .div => .div,
+                    .mod => .mod,
+                    .shl => .shl,
+                    else => .shr,
+                });
+            },
+            .eq, .ne => {
+                const d = try g.label();
+                try g.o(.ldx, .imm, @intFromBool(op == .ne));
+                try g.o(.lda, .zp, a0);
+                try g.o(.cmp, .zp, b0);
+                try g.branch(.bne, d);
+                try g.o(.lda, .zp, a0 + 1);
+                try g.o(.cmp, .zp, b0 + 1);
+                try g.branch(.bne, d);
+                try g.o0(if (op == .eq) .inx else .dex);
+                g.bind(d);
+                try g.accFromX();
+            },
+            .lt, .ge, .gt, .le => {
+                // lt and ge: ACC < B; gt and le: B < ACC.
+                const d = try g.label();
+                const yes = op == .lt or op == .gt;
+                try g.o(.ldx, .imm, @intFromBool(!yes));
+                if (op == .lt or op == .ge) try g.lessN(a0, b0) else try g.lessN(b0, a0);
+                try g.branch(.bpl, d);
+                try g.o0(if (yes) .inx else .dex);
+                g.bind(d);
+                try g.accFromX();
+            },
+            .land, .lor => unreachable,
+        }
+    }
+
+    fn builtin(g: *Gen, c: Cmd, args: []const *Expr) Error!void {
+        for (args, 0..) |arg, i| {
+            try g.expr(arg);
+            if (i + 1 < args.len) try g.rtCall(.push);
+        }
+        try g.setLine();
+        try g.rtCall(switch (c) {
+            .after => .delay,
+            .sid_volume => .sid_volume,
+            .sid_freq => .sid_freq,
+            .sid_pulse => .sid_pulse,
+            .sid_wave => .sid_wave,
+            .sid_gate => .sid_gate,
+            .sid_adsr => .sid_adsr,
+        });
+        if (args.len > 1) {
+            try g.o(.ldx, .imm, @intCast(2 * (args.len - 1)));
+            try g.rtCall(.drop);
+        }
+    }
+};
+
+/// Compiles a checked program for `board`.
+pub fn build(gpa: std.mem.Allocator, board: *const Board, prog: front.Program, diag: *front.Diag) Error!Image {
+    var g: Gen = .{ .gpa = gpa, .board = board, .prog = prog, .diag = diag };
+    return g.build();
+}
+
+const Interp = @import("../interp.zig").Interp;
+
+/// Checks and compiles `text` for `board`. `a` is an arena: the image
+/// lives in it.
+pub fn compile(a: std.mem.Allocator, board: *const Board, text: []const u8, diag: *front.Diag) Error!Image {
+    const it = try a.create(Interp);
+    try it.init(a);
+    defer it.deinit();
+    const prog = try front.check(it, a, &profile, text, diag);
+    return build(a, board, prog, diag);
+}
+
+pub const RunResult = struct {
+    out: []const u8,
+    stop: sim.Stop,
+    /// The status byte at the stop: a `rt.Code`.
+    code: u8,
+    cycles: u64,
+};
+
+pub const RunOptions = struct {
+    max_cycles: u64 = 100_000_000,
+    /// The writes to the SID, when not null.
+    sid: ?*std.ArrayList(sim.SidWrite) = null,
+};
+
+/// Runs an image in the simulator. The output lives in `gpa`.
+pub fn simulate(gpa: std.mem.Allocator, img: Image, opts: RunOptions) !RunResult {
+    var c = try sim.Cpu.init(gpa);
+    defer c.deinit();
+    try c.load(img.load, img.bytes);
+    c.pc = img.entry();
+    c.sid = opts.sid;
+    const st = c.run(opts.max_cycles);
+    return .{
+        .out = try gpa.dupe(u8, c.out.items),
+        .stop = st,
+        .code = c.mem[img.static_addr + rt_mod.static.status],
+        .cycles = c.cycles,
+    };
+}

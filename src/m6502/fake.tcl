@@ -1,0 +1,123 @@
+# Copyright (c) 2026 Jeremy Collins
+# SPDX-License-Identifier: BSD-2-Clause
+#
+# The fake machine of ztcl::c64 (src/m6502/cmd.zig): the commands of the
+# 6502 subset, so a script of the subset runs in ztcl. `after MS` moves
+# the clock of the fake machine and waits for nothing. `ztcl::board::sid`
+# checks its values as the compiled code does, and keeps each register
+# write as {ms reg value}: `ztcl::c64::fake sid` gives the list.
+
+namespace eval ::ztcl::c64::fake {
+    variable now 0
+    variable writes {}
+    variable ctrl {0 0 0}
+    variable volume 0
+
+    proc reset {} {
+        variable now 0
+        variable writes {}
+        variable ctrl {0 0 0}
+        variable volume 0
+        return
+    }
+
+    proc sid {} {
+        variable writes
+        return $writes
+    }
+
+    proc write {reg value} {
+        variable now
+        variable writes
+        lappend writes [list $now [expr {$reg}] $value]
+    }
+
+    proc range {v lo hi} {
+        if {![string is integer -strict $v] || $v < $lo || $v > $hi} {
+            error "sid value out of range"
+        }
+        return $v
+    }
+
+    namespace export reset sid
+    namespace ensemble create -map {reset reset sid sid}
+}
+
+namespace eval ::ztcl::board {
+    namespace export sid
+}
+
+if {[info commands ::ztcl::board::array] eq ""} {
+    proc ::ztcl::board::array {name size {type int}} {
+        if {$type ne "int"} {error "the type of an array on the 6502 is int"}
+        upvar #0 $name a
+        for {set i 0} {$i < $size} {incr i} {set a($i) 0}
+        return
+    }
+}
+
+# The SID: VOICE is 1 to 3, and its registers start at 7 * (VOICE - 1).
+proc ::ztcl::board::sid {sub args} {
+    namespace upvar ::ztcl::c64::fake ctrl ctrl volume volume
+    set F ::ztcl::c64::fake
+    set n [dict get {volume 1 freq 2 pulse 2 wave 2 gate 2 adsr 5} $sub]
+    if {[llength $args] != $n} {
+        error "wrong # args: should be \"ztcl::board::sid $sub ...\""
+    }
+    if {$sub eq "volume"} {
+        set volume [expr {($volume & 0xf0) | [${F}::range [lindex $args 0] 0 15]}]
+        ${F}::write 0x18 $volume
+        return
+    }
+    set v [expr {[${F}::range [lindex $args 0] 1 3] - 1}]
+    set base [expr {7 * $v}]
+    switch -- $sub {
+        freq {
+            set hz [${F}::range [lindex $args 1] 0 32767]
+            set reg [expr {($hz * 4359) >> 8}]
+            if {$reg > 0xffff} {error "sid value out of range"}
+            ${F}::write [expr {$base}] [expr {$reg & 0xff}]
+            ${F}::write [expr {$base + 1}] [expr {$reg >> 8}]
+        }
+        pulse {
+            set w [${F}::range [lindex $args 1] 0 4095]
+            ${F}::write [expr {$base + 2}] [expr {$w & 0xff}]
+            ${F}::write [expr {$base + 3}] [expr {$w >> 8}]
+        }
+        wave {
+            set i [lsearch -exact {triangle saw pulse noise} [lindex $args 1]]
+            if {$i < 0} {error "bad wave \"[lindex $args 1]\": must be triangle, saw, pulse, or noise"}
+            lset ctrl $v [expr {([lindex $ctrl $v] & 0x0f) | (0x10 << $i)}]
+            ${F}::write [expr {$base + 4}] [lindex $ctrl $v]
+        }
+        gate {
+            set on [expr {[lindex $args 1] != 0}]
+            lset ctrl $v [expr {([lindex $ctrl $v] & 0xfe) | $on}]
+            ${F}::write [expr {$base + 4}] [lindex $ctrl $v]
+        }
+        adsr {
+            lassign [lrange $args 1 end] a d s r
+            foreach x {a d s r} {${F}::range [set $x] 0 15}
+            ${F}::write [expr {$base + 5}] [expr {($a << 4) | $d}]
+            ${F}::write [expr {$base + 6}] [expr {($s << 4) | $r}]
+        }
+    }
+    return
+}
+
+# `after MS` moves the clock of the fake machine. Each other form goes
+# to the after of the interpreter, when it has one.
+if {[info commands ::ztcl::c64::fake::after] eq ""} {
+    if {[info commands ::after] ne ""} {rename ::after ::ztcl::c64::fake::after}
+    proc ::after {args} {
+        if {[llength $args] == 1 && [string is integer -strict [lindex $args 0]]} {
+            set ms [lindex $args 0]
+            if {$ms > 0} {incr ::ztcl::c64::fake::now $ms}
+            return
+        }
+        if {[info commands ::ztcl::c64::fake::after] eq ""} {
+            error "after of the fake machine takes only MS: the other forms need the capability event"
+        }
+        return [::ztcl::c64::fake::after {*}$args]
+    }
+}

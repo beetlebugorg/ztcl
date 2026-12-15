@@ -61,6 +61,15 @@ pub const avr = struct {
     pub const dis = @import("avr/dis.zig");
     pub const rt = @import("avr/rt.zig");
 };
+/// The 6502 back end of the subset, for the C64 and the C128
+/// (docs/dev/6502-plan.md).
+pub const m6502 = struct {
+    pub const board = @import("m6502/board.zig");
+    pub const gen = @import("m6502/gen.zig");
+    pub const sim = @import("m6502/sim.zig");
+    pub const enc = @import("m6502/enc.zig");
+    pub const rt = @import("m6502/rt.zig");
+};
 pub const point_fuzz = @import("point_fuzz.zig");
 pub const compact = @import("compact.zig");
 pub const heap = @import("heap.zig");
@@ -409,6 +418,10 @@ test {
     _ = @import("avr/hex.zig");
     _ = @import("avr/gen_tests.zig");
     _ = @import("avr/font.zig");
+    _ = @import("m6502/gen_tests.zig");
+    _ = @import("m6502/enc.zig");
+    _ = @import("m6502/sim.zig");
+    _ = @import("m6502/board.zig");
     _ = @import("subset/front.zig");
     _ = @import("subset/bound.zig");
     _ = @import("avr/st7920.zig");

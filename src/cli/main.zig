@@ -1014,6 +1014,7 @@ fn helpText(args: []const [:0]const u8) ?[]const u8 {
         .{ "test", tcl.testcmd.usage },
         .{ "build", @import("buildcmd.zig").usage },
         .{ "avr", @import("avr.zig").usage },
+        .{ "c64", @import("c64.zig").usage },
         .{ "firmware", @import("firmware.zig").usage },
         .{ "runtime", tcl.runtimecmd.usage },
         .{ "sdk", tcl.sdkcmd.usage },
@@ -1415,6 +1416,14 @@ pub fn runWith(init: std.process.Init, setup: ?*const fn (*tcl.Interp) anyerror!
         var fw_w: Io.File.Writer = .initStreaming(tcl.sys.stdFile(.stdout()), io, &fw_buf);
         const code = try @import("firmware.zig").run(io, arena, args[2..], &fw_w.interface);
         fw_w.interface.flush() catch {};
+        if (code != 0) std.process.exit(code);
+        return;
+    }
+    if (setup == null and args.len > 1 and std.mem.eql(u8, args[1], "c64")) {
+        var c64_buf: [4096]u8 = undefined;
+        var c64_w: Io.File.Writer = .initStreaming(tcl.sys.stdFile(.stdout()), io, &c64_buf);
+        const code = try @import("c64.zig").run(io, arena, args[2..], &c64_w.interface);
+        c64_w.interface.flush() catch {};
         if (code != 0) std.process.exit(code);
         return;
     }

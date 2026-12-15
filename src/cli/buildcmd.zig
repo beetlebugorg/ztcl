@@ -157,6 +157,15 @@ pub fn run(io: Io, a: std.mem.Allocator, env: anytype, args: []const [:0]const u
             // build/NAME.hex (`ztcl avr build`).
             if (proj.kind == .firmware) {
                 const name = proj.board.?;
+                // A 6502 board: build/NAME.prg (`ztcl c64 build`).
+                if (tcl.m6502.board.find(name)) |b6| {
+                    cwd0.createDirPath(io, "build") catch |e| {
+                        try out.print("ztcl build: build: {s}\n", .{@errorName(e)});
+                        return 1;
+                    };
+                    const dest = try std.fmt.allocPrint(a, "build/{s}.prg", .{proj.name.?});
+                    return @import("c64.zig").buildPrg(io, a, b6, proj.main.?, dest, out);
+                }
                 const board = tcl.avr.board.find(name) orelse {
                     try out.print("ztcl build: no board \"{s}\" in ztcl.project: see ztcl avr boards\n", .{name});
                     return 2;

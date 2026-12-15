@@ -31,6 +31,7 @@ pub const main =
     \\       ztcl sdk install|path|env                     the SDK of ztcl for C, Go, and Rust
     \\       ztcl compile [options] -o OUT ...             compile to WebAssembly
     \\       ztcl avr check|build|run FILE [options]       compile to an AVR board
+    \\       ztcl c64 check|build|run FILE [options]       compile to a C64 or a C128
     \\       ztcl firmware [FILE.hex] [-port DEVICE]       upload to a board, or save its flash with -read
     \\       ztcl bench [options] [FILE ...]               run benchmarks
     \\       ztcl top [--json] PID|ADDRESS                 the threads of a program with --observe

@@ -1,0 +1,122 @@
+//! The module `ztcl::c64` (docs/modules/c64.md): the compiler of the
+//! 6502 subset of Tcl as commands, and a fake machine, so a script of the
+//! subset runs in ztcl as it runs on a C64 or a C128.
+//!
+//! `ztcl::c64::check`, `build`, and `run` call the front end of
+//! `subset/front.zig`, the back end of `gen.zig`, and the simulator of
+//! `sim.zig`. They read no file and reach no host: a script goes in as
+//! text, and the bytes of a `.prg` or the output of the simulator come
+//! out. So the module needs no capability. The script of the module
+//! (fake.tcl) defines `ztcl::board::sid` and `after MS` for a run in ztcl.
+//!
+//! Copyright (c) 2026 Jeremy Collins
+//! SPDX-License-Identifier: BSD-2-Clause
+
+const std = @import("std");
+const interp = @import("../interp.zig");
+const mods = @import("../modules.zig");
+const Interp = interp.Interp;
+const value = @import("../value.zig");
+const Value = value.Value;
+const front = @import("../subset/front.zig");
+const gen = @import("gen.zig");
+const board_mod = @import("board.zig");
+const sim = @import("sim.zig");
+
+pub const modules: []const mods.Module = &.{.{
+    .name = "ztcl::c64",
+    .version = "0.1",
+    .install = install,
+    .script = @embedFile("fake.tcl"),
+}};
+
+fn install(it: *Interp) interp.Error!void {
+    try it.register("ztcl::c64::check", check);
+    try it.register("ztcl::c64::build", build);
+    try it.register("ztcl::c64::run", run);
+    try it.register("ztcl::c64::boards", boards);
+}
+
+const Args = struct {
+    script: []const u8,
+    board: *const board_mod.Board = &board_mod.c64,
+    max_cycles: u64 = 100_000_000,
+};
+
+fn parseArgs(it: *Interp, argv: []const Value, comptime usage: []const u8, comptime run_opts: bool) interp.Error!Args {
+    if (argv.len < 2 or argv.len % 2 != 0) return it.wrongArgs(usage);
+    var a: Args = .{ .script = try it.str(argv[1]) };
+    var i: usize = 2;
+    while (i < argv.len) : (i += 2) {
+        const opt = try it.str(argv[i]);
+        const v = try it.str(argv[i + 1]);
+        if (std.mem.eql(u8, opt, "-board")) {
+            a.board = board_mod.find(v) orelse return it.failCode("ZTCL C64 BOARD", "no board \"{s}\": see ztcl::c64::boards", .{v});
+        } else if (run_opts and std.mem.eql(u8, opt, "-max-cycles")) {
+            a.max_cycles = std.fmt.parseInt(u64, v, 10) catch return it.fail("bad -max-cycles \"{s}\"", .{v});
+        } else return it.wrongArgs(usage);
+    }
+    return a;
+}
+
+/// Compiles in `arena`, or sets the error of Tcl with the line.
+fn compile(it: *Interp, arena: std.mem.Allocator, a: Args) interp.Error!gen.Image {
+    var d: front.Diag = .{};
+    return gen.compile(arena, a.board, a.script, &d) catch |e| switch (e) {
+        error.Subset => {
+            const code = try std.fmt.allocPrint(it.alloc(), "ZTCL C64 CHECK {d}", .{d.line});
+            return it.failCode(code, "line {d}: {s}", .{ d.line, d.msg });
+        },
+        error.OutOfMemory => return error.OutOfMemory,
+    };
+}
+
+fn check(it: *Interp, argv: []const Value, _: ?*interp.Cmd) interp.Error!Value {
+    const a = try parseArgs(it, argv, "ztcl::c64::check script ?-board name?", false);
+    var arena: std.heap.ArenaAllocator = .init(std.heap.page_allocator);
+    defer arena.deinit();
+    _ = try compile(it, arena.allocator(), a);
+    return Value.empty;
+}
+
+/// The bytes of the `.prg`, as a byte string.
+fn build(it: *Interp, argv: []const Value, _: ?*interp.Cmd) interp.Error!Value {
+    const a = try parseArgs(it, argv, "ztcl::c64::build script ?-board name?", false);
+    var arena: std.heap.ArenaAllocator = .init(std.heap.page_allocator);
+    defer arena.deinit();
+    const img = try compile(it, arena.allocator(), a);
+    const prg = img.prg(arena.allocator()) catch return error.OutOfMemory;
+    return value.newBytes(it.alloc(), try it.alloc().dupe(u8, prg));
+}
+
+fn run(it: *Interp, argv: []const Value, _: ?*interp.Cmd) interp.Error!Value {
+    const a = try parseArgs(it, argv, "ztcl::c64::run script ?-board name? ?-max-cycles n?", true);
+    var arena: std.heap.ArenaAllocator = .init(std.heap.page_allocator);
+    defer arena.deinit();
+    const img = try compile(it, arena.allocator(), a);
+    var writes: std.ArrayList(sim.SidWrite) = .empty;
+    const r = gen.simulate(arena.allocator(), img, .{ .max_cycles = a.max_cycles, .sid = &writes }) catch return error.OutOfMemory;
+    const status: []const u8 = switch (r.stop) {
+        .done => if (r.code == 0) "done" else "error",
+        .cycles => "limit",
+        else => "fault",
+    };
+    // The writes to the SID: {cycle reg value} each.
+    var ws: std.ArrayList(Value) = .empty;
+    for (writes.items) |w| {
+        try ws.append(it.alloc(), try value.newList(it.alloc(), &.{ .{ .int = @intCast(w.cycle) }, .{ .int = w.reg }, .{ .int = w.value } }));
+    }
+    return value.newList(it.alloc(), &.{
+        .{ .str = "out" },    .{ .str = try it.alloc().dupe(u8, r.out) },
+        .{ .str = "status" }, .{ .str = status },
+        .{ .str = "cycles" }, .{ .int = @intCast(r.cycles) },
+        .{ .str = "sid" },    try value.newList(it.alloc(), ws.items),
+    });
+}
+
+fn boards(it: *Interp, argv: []const Value, _: ?*interp.Cmd) interp.Error!Value {
+    if (argv.len != 1) return it.wrongArgs("ztcl::c64::boards");
+    var vals: [board_mod.all.len]Value = undefined;
+    for (board_mod.all, 0..) |b, i| vals[i] = .{ .str = b.name };
+    return value.newList(it.alloc(), &vals);
+}

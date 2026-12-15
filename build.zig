@@ -1495,6 +1495,9 @@ const all_modules = [_]Mod{
     .{ .name = "udp", .std = true },
     // The compiler of the AVR subset of Tcl (docs/modules/avr.md).
     .{ .name = "avr", .std = true },
+    // The compiler of the 6502 subset of Tcl, for the C64 and the C128
+    // (docs/modules/c64.md).
+    .{ .name = "c64", .std = true },
     // SQLite (ztcl#1218): the amalgamation, compiled with no C library.
     // Off by default, and never in the WebAssembly builds.
     .{ .name = "sqlite", .std = false },

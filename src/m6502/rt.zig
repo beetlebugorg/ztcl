@@ -1,0 +1,862 @@
+//! The runtime of the 6502 back end (docs/dev/6502-plan.md): the
+//! routines that the code of gen.zig calls, written with the assembler of
+//! enc.zig. The image has only the routines that the code uses: a call
+//! marks its routine, and `emitUsed` writes each marked routine, and the
+//! routines that it calls, after the code.
+//!
+//! The registers of the code are in the zero page (board.Zp): ACC, the
+//! value of an expression; B, a second operand; SP, the software stack,
+//! which grows down in 2-byte cells; FP, the frame of the proc; T, a
+//! pointer; and W, scratch. An int has 16 bits, in two's complement.
+//!
+//! The math follows Tcl and stops at a result that does not fit: `mul`
+//! multiplies the magnitudes (shift and add) and checks the sign of the
+//! product; `div` and `mod` divide the magnitudes (shift and subtract)
+//! and then round the quotient down, so the remainder has the sign of
+//! the divisor (tclExecute.c, INST_DIV and INST_MOD); `shl` stops when a
+//! shift changes the sign bit.
+//!
+//! A stop has a code (`Code`) and a line. Inline code stops with
+//! `JSR stop` and 3 bytes after it: the code and the line. A routine
+//! stops with the code in A and the line in the static byte `line`, which
+//! the code sets before the call. The stop prints `error: TEXT at line
+//! N`, writes the code to the static byte `status`, and returns to BASIC
+//! from the stack of the start.
+//!
+//! Copyright (c) 2026 Jeremy Collins
+//! SPDX-License-Identifier: BSD-2-Clause
+
+const std = @import("std");
+const enc = @import("enc.zig");
+const board_mod = @import("board.zig");
+
+const Asm = enc.Asm;
+const Label = enc.Label;
+const Board = board_mod.Board;
+
+pub const chrout: u16 = 0xffd2;
+
+pub const Code = enum(u8) {
+    done = 0,
+    overflow = 1,
+    divide = 2,
+    index = 3,
+    stack = 4,
+    shift = 5,
+    sid = 6,
+
+    pub fn text(c: Code) []const u8 {
+        return switch (c) {
+            .done => "done",
+            .overflow => "integer overflow",
+            .divide => "divide by zero",
+            .index => "array index out of range",
+            .stack => "stack overflow",
+            .shift => "negative shift argument",
+            .sid => "sid value out of range",
+        };
+    }
+};
+
+/// The static bytes of the runtime, at the start of the static RAM.
+pub const static = struct {
+    pub const status = 0;
+    pub const saved_s = 1;
+    pub const line = 2;
+    /// The control register of each voice, at 7 * (voice - 1).
+    pub const ctrl = 4;
+    pub const volume = 19;
+    pub const size = 20;
+};
+
+pub const Routine = enum { push, pop_left, pop_t, drop, enter, leave, stop, stop_line, puts_str, print_int, umul, mul, udiv, div, mod, divmod, shl, shr, delay, voice_x, check4, sid_volume, sid_freq, sid_pulse, sid_wave, sid_gate, sid_adsr };
+
+const n_routines = std.enums.values(Routine).len;
+
+/// Encodes an ASCII byte as PETSCII for CHROUT in the lowercase set, or
+/// null for a byte with no PETSCII form.
+pub fn petscii(c: u8) ?u8 {
+    return switch (c) {
+        '\n' => 13,
+        0x20...0x40, 0x5b, 0x5d => c,
+        'a'...'z' => c - 0x20,
+        'A'...'Z' => c + 0x80,
+        else => null,
+    };
+}
+
+pub const Rt = struct {
+    a: *Asm,
+    board: *const Board,
+    /// The static RAM, and the lowest address of the software stack.
+    static_l: Label,
+    limit_l: Label,
+    labels: [n_routines]?Label = @splat(null),
+    done: [n_routines]bool = @splat(false),
+
+    pub fn label(rt: *Rt, r: Routine) enc.Error!Label {
+        const i = @backingInt(r);
+        if (rt.labels[i] == null) rt.labels[i] = try rt.a.newLabel();
+        return rt.labels[i].?;
+    }
+
+    pub fn call(rt: *Rt, r: Routine) enc.Error!void {
+        try rt.a.jsr(try rt.label(r));
+    }
+
+    /// Inline: stops with `code` at `line`.
+    pub fn stopAt(rt: *Rt, code: Code, line: u32) enc.Error!void {
+        try rt.call(.stop);
+        try rt.a.byte(@backingInt(code));
+        try rt.a.word(@intCast(@min(line, 0xffff)));
+    }
+
+    // The zero page.
+    fn acc(rt: *Rt, i: u8) u16 {
+        return rt.board.zp.acc + i;
+    }
+    fn b(rt: *Rt, i: u8) u16 {
+        return rt.board.zp.b + i;
+    }
+    fn sp(rt: *Rt, i: u8) u16 {
+        return rt.board.zp.sp + i;
+    }
+    fn fp(rt: *Rt, i: u8) u16 {
+        return rt.board.zp.fp + i;
+    }
+    fn t(rt: *Rt, i: u8) u16 {
+        return rt.board.zp.t + i;
+    }
+    fn w(rt: *Rt, i: u8) u16 {
+        return rt.board.zp.w + i;
+    }
+
+    fn o(rt: *Rt, op: enc.Op, mode: enc.Mode, v: u16) enc.Error!void {
+        try rt.a.op(op, mode, v);
+    }
+    fn o0(rt: *Rt, op: enc.Op) enc.Error!void {
+        try rt.a.op0(op);
+    }
+    /// An operation on a static byte of the runtime.
+    fn st(rt: *Rt, op: enc.Op, mode: enc.Mode, off: i32) enc.Error!void {
+        try rt.a.opL(op, mode, rt.static_l, off, .word);
+    }
+    fn sid(rt: *Rt, op: enc.Op, mode: enc.Mode, reg: u16) enc.Error!void {
+        try rt.o(op, mode, rt.board.sid + reg);
+    }
+    fn here(rt: *Rt) enc.Error!Label {
+        const l = try rt.a.newLabel();
+        rt.a.bind(l);
+        return l;
+    }
+
+    /// Writes each used routine.
+    pub fn emitUsed(rt: *Rt) enc.Error!void {
+        var again = true;
+        while (again) {
+            again = false;
+            for (std.enums.values(Routine)) |r| {
+                const i = @backingInt(r);
+                if (rt.labels[i] == null or rt.done[i]) continue;
+                rt.done[i] = true;
+                again = true;
+                rt.a.bind(rt.labels[i].?);
+                try rt.emit(r);
+            }
+        }
+    }
+
+    /// SP -= 2.
+    fn spDown(rt: *Rt) enc.Error!void {
+        const skip = try rt.a.newLabel();
+        try rt.o(.lda, .zp, rt.sp(0));
+        try rt.o0(.sec);
+        try rt.o(.sbc, .imm, 2);
+        try rt.o(.sta, .zp, rt.sp(0));
+        try rt.a.branch(.bcs, skip);
+        try rt.o(.dec, .zp, rt.sp(1));
+        rt.a.bind(skip);
+    }
+
+    /// SP += 2.
+    fn spUp(rt: *Rt) enc.Error!void {
+        const skip = try rt.a.newLabel();
+        try rt.o(.lda, .zp, rt.sp(0));
+        try rt.o0(.clc);
+        try rt.o(.adc, .imm, 2);
+        try rt.o(.sta, .zp, rt.sp(0));
+        try rt.a.branch(.bcc, skip);
+        try rt.o(.inc, .zp, rt.sp(1));
+        rt.a.bind(skip);
+    }
+
+    /// The 2 bytes at (SP)+y to the zero page at `to`.
+    fn loadCell(rt: *Rt, y: u8, to: u16) enc.Error!void {
+        try rt.o(.ldy, .imm, y);
+        try rt.o(.lda, .indy, rt.sp(0));
+        try rt.o(.sta, .zp, to);
+        try rt.o0(.iny);
+        try rt.o(.lda, .indy, rt.sp(0));
+        try rt.o(.sta, .zp, to + 1);
+    }
+
+    /// Negates the 2 bytes at `at` in the zero page.
+    fn neg(rt: *Rt, at: u16, to: u16) enc.Error!void {
+        try rt.o0(.sec);
+        try rt.o(.lda, .imm, 0);
+        try rt.o(.sbc, .zp, at);
+        try rt.o(.sta, .zp, to);
+        try rt.o(.lda, .imm, 0);
+        try rt.o(.sbc, .zp, at + 1);
+        try rt.o(.sta, .zp, to + 1);
+    }
+
+    /// Negates the 2 bytes at `at` when their sign bit is set.
+    fn absOf(rt: *Rt, at: u16) enc.Error!void {
+        const pos = try rt.a.newLabel();
+        try rt.o(.lda, .zp, at + 1);
+        try rt.a.branch(.bpl, pos);
+        try rt.neg(at, at);
+        rt.a.bind(pos);
+    }
+
+    fn fail(rt: *Rt, code: Code) enc.Error!void {
+        try rt.o(.lda, .imm, @backingInt(code));
+        try rt.a.jmp(try rt.label(.stop_line));
+    }
+
+    fn putsL(rt: *Rt, l: Label) enc.Error!void {
+        try rt.a.opL(.lda, .imm, l, 0, .lo);
+        try rt.o(.sta, .zp, rt.t(0));
+        try rt.a.opL(.lda, .imm, l, 0, .hi);
+        try rt.o(.sta, .zp, rt.t(1));
+        try rt.call(.puts_str);
+    }
+
+    fn str(rt: *Rt, text: []const u8) enc.Error!void {
+        for (text) |c| try rt.a.byte(petscii(c).?);
+        try rt.a.byte(0);
+    }
+
+    fn emit(rt: *Rt, r: Routine) enc.Error!void {
+        const a = rt.a;
+        switch (r) {
+            .push => {
+                try rt.spDown();
+                try rt.o(.ldy, .imm, 0);
+                try rt.o(.lda, .zp, rt.acc(0));
+                try rt.o(.sta, .indy, rt.sp(0));
+                try rt.o0(.iny);
+                try rt.o(.lda, .zp, rt.acc(1));
+                try rt.o(.sta, .indy, rt.sp(0));
+                try rt.o0(.rts);
+            },
+            .pop_left => {
+                // B = ACC, then ACC = the top of the stack.
+                try rt.o(.lda, .zp, rt.acc(0));
+                try rt.o(.sta, .zp, rt.b(0));
+                try rt.o(.lda, .zp, rt.acc(1));
+                try rt.o(.sta, .zp, rt.b(1));
+                try rt.loadCell(0, rt.acc(0));
+                try rt.spUp();
+                try rt.o0(.rts);
+            },
+            .pop_t => {
+                try rt.loadCell(0, rt.t(0));
+                try rt.spUp();
+                try rt.o0(.rts);
+            },
+            .drop => {
+                // SP += X.
+                const skip = try a.newLabel();
+                try rt.o0(.txa);
+                try rt.o0(.clc);
+                try rt.o(.adc, .zp, rt.sp(0));
+                try rt.o(.sta, .zp, rt.sp(0));
+                try a.branch(.bcc, skip);
+                try rt.o(.inc, .zp, rt.sp(1));
+                a.bind(skip);
+                try rt.o0(.rts);
+            },
+            .enter => {
+                // Push FP, SP -= X, FP = SP, the locals to 0, and the checks
+                // of the two stacks.
+                try rt.spDown();
+                try rt.o(.ldy, .imm, 0);
+                try rt.o(.lda, .zp, rt.fp(0));
+                try rt.o(.sta, .indy, rt.sp(0));
+                try rt.o0(.iny);
+                try rt.o(.lda, .zp, rt.fp(1));
+                try rt.o(.sta, .indy, rt.sp(0));
+                try rt.o(.stx, .zp, rt.w(0));
+                try rt.o(.lda, .zp, rt.sp(0));
+                try rt.o0(.sec);
+                try rt.o(.sbc, .zp, rt.w(0));
+                try rt.o(.sta, .zp, rt.sp(0));
+                try rt.o(.sta, .zp, rt.fp(0));
+                try rt.o(.lda, .zp, rt.sp(1));
+                try rt.o(.sbc, .imm, 0);
+                try rt.o(.sta, .zp, rt.sp(1));
+                try rt.o(.sta, .zp, rt.fp(1));
+                const zdone = try a.newLabel();
+                try rt.o(.lda, .imm, 0);
+                try rt.o(.ldy, .zp, rt.w(0));
+                try a.branch(.beq, zdone);
+                const zl = try rt.here();
+                try rt.o0(.dey);
+                try rt.o(.sta, .indy, rt.fp(0));
+                try a.branch(.bne, zl);
+                a.bind(zdone);
+                const bad = try a.newLabel();
+                try rt.o(.lda, .zp, rt.sp(0));
+                try a.opL(.cmp, .imm, rt.limit_l, 0, .lo);
+                try rt.o(.lda, .zp, rt.sp(1));
+                try a.opL(.sbc, .imm, rt.limit_l, 0, .hi);
+                try a.branch(.bcc, bad);
+                // The 6502 stack: 48 bytes for the KERNAL and the stop.
+                try rt.o0(.tsx);
+                try rt.o(.cpx, .imm, 0x30);
+                try a.branch(.bcc, bad);
+                try rt.o0(.rts);
+                a.bind(bad);
+                try rt.fail(.stack);
+            },
+            .leave => {
+                // SP = FP + X, then pop FP.
+                try rt.o0(.txa);
+                try rt.o0(.clc);
+                try rt.o(.adc, .zp, rt.fp(0));
+                try rt.o(.sta, .zp, rt.sp(0));
+                try rt.o(.lda, .zp, rt.fp(1));
+                try rt.o(.adc, .imm, 0);
+                try rt.o(.sta, .zp, rt.sp(1));
+                try rt.loadCell(0, rt.fp(0));
+                try rt.spUp();
+                try rt.o0(.rts);
+            },
+            .stop => {
+                // The 3 bytes after the JSR: the code and the line.
+                try rt.o0(.pla);
+                try rt.o(.sta, .zp, rt.t(0));
+                try rt.o0(.pla);
+                try rt.o(.sta, .zp, rt.t(1));
+                try rt.o(.ldy, .imm, 2);
+                try rt.o(.lda, .indy, rt.t(0));
+                try rt.st(.sta, .abs, static.line);
+                try rt.o0(.iny);
+                try rt.o(.lda, .indy, rt.t(0));
+                try rt.st(.sta, .abs, static.line + 1);
+                try rt.o(.ldy, .imm, 1);
+                try rt.o(.lda, .indy, rt.t(0));
+                try a.jmp(try rt.label(.stop_line));
+            },
+            .stop_line => {
+                const err = try a.newLabel();
+                const at_line = try a.newLabel();
+                const texts = try a.newLabel();
+                try rt.st(.sta, .abs, static.status);
+                try rt.st(.ldx, .abs, static.saved_s);
+                try rt.o0(.txs);
+                try rt.putsL(err);
+                try rt.st(.lda, .abs, static.status);
+                try rt.o0(.asl);
+                try rt.o0(.tax);
+                try a.opL(.lda, .absx, texts, 0, .word);
+                try rt.o(.sta, .zp, rt.t(0));
+                try a.opL(.lda, .absx, texts, 1, .word);
+                try rt.o(.sta, .zp, rt.t(1));
+                try rt.call(.puts_str);
+                try rt.putsL(at_line);
+                try rt.st(.lda, .abs, static.line);
+                try rt.o(.sta, .zp, rt.acc(0));
+                try rt.st(.lda, .abs, static.line + 1);
+                try rt.o(.sta, .zp, rt.acc(1));
+                try rt.call(.print_int);
+                try rt.o(.lda, .imm, 13);
+                try rt.o(.jsr, .abs, chrout);
+                try rt.o0(.rts);
+                // The texts.
+                a.bind(err);
+                try rt.str("\nerror: ");
+                a.bind(at_line);
+                try rt.str(" at line ");
+                var ls: [std.enums.values(Code).len]Label = undefined;
+                for (&ls) |*l| l.* = try a.newLabel();
+                a.bind(texts);
+                for (ls) |l| try a.wordL(l, 0);
+                for (std.enums.values(Code), ls) |c, l| {
+                    a.bind(l);
+                    try rt.str(c.text());
+                }
+            },
+            .puts_str => {
+                const top = try rt.here();
+                const end = try a.newLabel();
+                try rt.o(.ldy, .imm, 0);
+                const l = try rt.here();
+                try rt.o(.lda, .indy, rt.t(0));
+                try a.branch(.beq, end);
+                try rt.o(.jsr, .abs, chrout);
+                try rt.o0(.iny);
+                try a.branch(.bne, l);
+                try rt.o(.inc, .zp, rt.t(1));
+                try a.jmp(top);
+                a.bind(end);
+                try rt.o0(.rts);
+            },
+            .print_int => {
+                // W = |ACC| after the sign; W2 is 1 once a digit is out.
+                const pos = try a.newLabel();
+                const go = try a.newLabel();
+                try rt.o(.lda, .zp, rt.acc(1));
+                try a.branch(.bpl, pos);
+                try rt.o(.lda, .imm, '-');
+                try rt.o(.jsr, .abs, chrout);
+                try rt.neg(rt.acc(0), rt.w(0));
+                try a.jmp(go);
+                a.bind(pos);
+                try rt.o(.lda, .zp, rt.acc(0));
+                try rt.o(.sta, .zp, rt.w(0));
+                try rt.o(.lda, .zp, rt.acc(1));
+                try rt.o(.sta, .zp, rt.w(1));
+                a.bind(go);
+                try rt.o(.lda, .imm, 0);
+                try rt.o(.sta, .zp, rt.w(2));
+                for ([_]u16{ 10000, 1000, 100, 10 }) |p| {
+                    const l = try a.newLabel();
+                    const out = try a.newLabel();
+                    const skip = try a.newLabel();
+                    try rt.o(.ldx, .imm, 0);
+                    a.bind(l);
+                    try rt.o(.lda, .zp, rt.w(0));
+                    try rt.o(.cmp, .imm, p & 0xff);
+                    try rt.o(.lda, .zp, rt.w(1));
+                    try rt.o(.sbc, .imm, p >> 8);
+                    try a.branch(.bcc, out);
+                    try rt.o(.lda, .zp, rt.w(0));
+                    try rt.o0(.sec);
+                    try rt.o(.sbc, .imm, p & 0xff);
+                    try rt.o(.sta, .zp, rt.w(0));
+                    try rt.o(.lda, .zp, rt.w(1));
+                    try rt.o(.sbc, .imm, p >> 8);
+                    try rt.o(.sta, .zp, rt.w(1));
+                    try rt.o0(.inx);
+                    try a.jmp(l);
+                    a.bind(out);
+                    try rt.o0(.txa);
+                    try rt.o(.ora, .zp, rt.w(2));
+                    try a.branch(.beq, skip);
+                    try rt.o0(.txa);
+                    try rt.o(.ora, .imm, '0');
+                    try rt.o(.jsr, .abs, chrout);
+                    try rt.o(.lda, .imm, 1);
+                    try rt.o(.sta, .zp, rt.w(2));
+                    a.bind(skip);
+                }
+                try rt.o(.lda, .zp, rt.w(0));
+                try rt.o(.ora, .imm, '0');
+                try rt.o(.jsr, .abs, chrout);
+                try rt.o0(.rts);
+            },
+            .umul => {
+                // W3:W2:W1:W0 = ACC * B, unsigned: shift and add.
+                try rt.o(.lda, .zp, rt.acc(0));
+                try rt.o(.sta, .zp, rt.w(0));
+                try rt.o(.lda, .zp, rt.acc(1));
+                try rt.o(.sta, .zp, rt.w(1));
+                try rt.o(.lda, .imm, 0);
+                try rt.o(.sta, .zp, rt.w(2));
+                try rt.o(.sta, .zp, rt.w(3));
+                try rt.o(.ldx, .imm, 16);
+                const l = try rt.here();
+                const noadd = try a.newLabel();
+                try rt.o(.lda, .zp, rt.w(0));
+                try rt.o0(.lsr);
+                try a.branch(.bcc, noadd);
+                try rt.o0(.clc);
+                try rt.o(.lda, .zp, rt.w(2));
+                try rt.o(.adc, .zp, rt.b(0));
+                try rt.o(.sta, .zp, rt.w(2));
+                try rt.o(.lda, .zp, rt.w(3));
+                try rt.o(.adc, .zp, rt.b(1));
+                try rt.o(.sta, .zp, rt.w(3));
+                a.bind(noadd);
+                for ([_]u8{ 3, 2, 1, 0 }) |i| try rt.o(.ror, .zp, rt.w(i));
+                try rt.o0(.dex);
+                try a.branch(.bne, l);
+                try rt.o0(.rts);
+            },
+            .mul => {
+                const ovf = try a.newLabel();
+                const negr = try a.newLabel();
+                try rt.o(.lda, .zp, rt.acc(1));
+                try rt.o(.eor, .zp, rt.b(1));
+                try rt.o(.sta, .zp, rt.w(4));
+                try rt.absOf(rt.acc(0));
+                try rt.absOf(rt.b(0));
+                try rt.call(.umul);
+                try rt.o(.lda, .zp, rt.w(2));
+                try rt.o(.ora, .zp, rt.w(3));
+                try a.far(.bne, ovf);
+                try rt.o(.lda, .zp, rt.w(4));
+                try a.branch(.bmi, negr);
+                try rt.o(.lda, .zp, rt.w(1));
+                try a.far(.bmi, ovf);
+                try rt.o(.sta, .zp, rt.acc(1));
+                try rt.o(.lda, .zp, rt.w(0));
+                try rt.o(.sta, .zp, rt.acc(0));
+                try rt.o0(.rts);
+                // A negative product: at most $8000.
+                a.bind(negr);
+                const fits = try a.newLabel();
+                try rt.o(.lda, .zp, rt.w(1));
+                try rt.o(.cmp, .imm, 0x80);
+                try a.branch(.bcc, fits);
+                try a.far(.bne, ovf);
+                try rt.o(.lda, .zp, rt.w(0));
+                try a.far(.bne, ovf);
+                a.bind(fits);
+                try rt.neg(rt.w(0), rt.acc(0));
+                try rt.o0(.rts);
+                a.bind(ovf);
+                try rt.fail(.overflow);
+            },
+            .udiv => {
+                // W1:W0 / B, unsigned: the quotient in W1:W0 and the
+                // remainder in W3:W2.
+                try rt.o(.lda, .imm, 0);
+                try rt.o(.sta, .zp, rt.w(2));
+                try rt.o(.sta, .zp, rt.w(3));
+                try rt.o(.ldx, .imm, 16);
+                const l = try rt.here();
+                const skip = try a.newLabel();
+                try rt.o(.asl, .zp, rt.w(0));
+                for ([_]u8{ 1, 2, 3 }) |i| try rt.o(.rol, .zp, rt.w(i));
+                try rt.o(.lda, .zp, rt.w(2));
+                try rt.o0(.sec);
+                try rt.o(.sbc, .zp, rt.b(0));
+                try rt.o0(.tay);
+                try rt.o(.lda, .zp, rt.w(3));
+                try rt.o(.sbc, .zp, rt.b(1));
+                try a.branch(.bcc, skip);
+                try rt.o(.sta, .zp, rt.w(3));
+                try rt.o(.sty, .zp, rt.w(2));
+                try rt.o(.inc, .zp, rt.w(0));
+                a.bind(skip);
+                try rt.o0(.dex);
+                try a.branch(.bne, l);
+                try rt.o0(.rts);
+            },
+            .div, .mod => {
+                try rt.o(.lda, .imm, @intFromBool(r == .mod));
+                try rt.o(.sta, .zp, rt.w(7));
+                try a.jmp(try rt.label(.divmod));
+            },
+            .divmod => {
+                // W5 = the sign of ACC, W6 = the sign of B; W1:W0 = |ACC|,
+                // B = |B|.
+                const zero = try a.newLabel();
+                try rt.o(.lda, .zp, rt.b(0));
+                try rt.o(.ora, .zp, rt.b(1));
+                try a.far(.beq, zero);
+                try rt.o(.lda, .zp, rt.acc(1));
+                try rt.o(.sta, .zp, rt.w(5));
+                try rt.o(.lda, .zp, rt.b(1));
+                try rt.o(.sta, .zp, rt.w(6));
+                try rt.absOf(rt.acc(0));
+                try rt.absOf(rt.b(0));
+                try rt.o(.lda, .zp, rt.acc(0));
+                try rt.o(.sta, .zp, rt.w(0));
+                try rt.o(.lda, .zp, rt.acc(1));
+                try rt.o(.sta, .zp, rt.w(1));
+                try rt.call(.udiv);
+                // Signs that differ and a remainder: the quotient rounds
+                // down, one more in magnitude, and the remainder is
+                // |B| - the remainder.
+                const same = try a.newLabel();
+                try rt.o(.lda, .zp, rt.w(5));
+                try rt.o(.eor, .zp, rt.w(6));
+                try a.branch(.bpl, same);
+                try rt.o(.lda, .zp, rt.w(2));
+                try rt.o(.ora, .zp, rt.w(3));
+                try a.branch(.beq, same);
+                const noc = try a.newLabel();
+                try rt.o(.inc, .zp, rt.w(0));
+                try a.branch(.bne, noc);
+                try rt.o(.inc, .zp, rt.w(1));
+                a.bind(noc);
+                try rt.o0(.sec);
+                try rt.o(.lda, .zp, rt.b(0));
+                try rt.o(.sbc, .zp, rt.w(2));
+                try rt.o(.sta, .zp, rt.w(2));
+                try rt.o(.lda, .zp, rt.b(1));
+                try rt.o(.sbc, .zp, rt.w(3));
+                try rt.o(.sta, .zp, rt.w(3));
+                a.bind(same);
+                const quot = try a.newLabel();
+                try rt.o(.lda, .zp, rt.w(7));
+                try a.branch(.beq, quot);
+                // The remainder, with the sign of the divisor.
+                const rpos = try a.newLabel();
+                try rt.o(.lda, .zp, rt.w(2));
+                try rt.o(.sta, .zp, rt.acc(0));
+                try rt.o(.lda, .zp, rt.w(3));
+                try rt.o(.sta, .zp, rt.acc(1));
+                try rt.o(.lda, .zp, rt.w(6));
+                try a.branch(.bpl, rpos);
+                try rt.neg(rt.acc(0), rt.acc(0));
+                a.bind(rpos);
+                try rt.o0(.rts);
+                // The quotient: negative when the signs differ.
+                a.bind(quot);
+                const qpos = try a.newLabel();
+                const ovf = try a.newLabel();
+                try rt.o(.lda, .zp, rt.w(5));
+                try rt.o(.eor, .zp, rt.w(6));
+                try a.branch(.bpl, qpos);
+                try rt.neg(rt.w(0), rt.acc(0));
+                try rt.o0(.rts);
+                a.bind(qpos);
+                try rt.o(.lda, .zp, rt.w(1));
+                try a.far(.bmi, ovf);
+                try rt.o(.sta, .zp, rt.acc(1));
+                try rt.o(.lda, .zp, rt.w(0));
+                try rt.o(.sta, .zp, rt.acc(0));
+                try rt.o0(.rts);
+                a.bind(ovf);
+                try rt.fail(.overflow);
+                a.bind(zero);
+                try rt.fail(.divide);
+            },
+            .shl, .shr => {
+                const negc = try a.newLabel();
+                const big = try a.newLabel();
+                const done = try a.newLabel();
+                const width: u8 = if (r == .shl) 16 else 15;
+                try rt.o(.lda, .zp, rt.b(1));
+                try a.branch(.bmi, negc);
+                try a.branch(.bne, big);
+                try rt.o(.lda, .zp, rt.b(0));
+                try rt.o(.cmp, .imm, width);
+                try a.branch(.bcs, big);
+                try rt.o0(.tax);
+                try a.branch(.beq, done);
+                const l = try rt.here();
+                if (r == .shl) {
+                    const ovf = try a.newLabel();
+                    const ok = try a.newLabel();
+                    // Bits 15 and 14 differ: the shift changes the sign.
+                    try rt.o(.lda, .zp, rt.acc(1));
+                    try rt.o0(.asl);
+                    try rt.o(.eor, .zp, rt.acc(1));
+                    try a.branch(.bpl, ok);
+                    a.bind(ovf);
+                    try rt.fail(.overflow);
+                    a.bind(ok);
+                    try rt.o(.asl, .zp, rt.acc(0));
+                    try rt.o(.rol, .zp, rt.acc(1));
+                    try rt.o0(.dex);
+                    try a.branch(.bne, l);
+                    a.bind(done);
+                    try rt.o0(.rts);
+                    // 16 or more: 0 stays 0, else the int overflows.
+                    a.bind(big);
+                    try rt.o(.lda, .zp, rt.acc(0));
+                    try rt.o(.ora, .zp, rt.acc(1));
+                    try a.far(.bne, ovf);
+                    try rt.o0(.rts);
+                } else {
+                    try rt.o(.lda, .zp, rt.acc(1));
+                    try rt.o(.cmp, .imm, 0x80);
+                    try rt.o(.ror, .zp, rt.acc(1));
+                    try rt.o(.ror, .zp, rt.acc(0));
+                    try rt.o0(.dex);
+                    try a.branch(.bne, l);
+                    a.bind(done);
+                    try rt.o0(.rts);
+                    // 15 or more: the sign.
+                    a.bind(big);
+                    const pos = try a.newLabel();
+                    try rt.o(.ldx, .imm, 0);
+                    try rt.o(.lda, .zp, rt.acc(1));
+                    try a.branch(.bpl, pos);
+                    try rt.o0(.dex);
+                    a.bind(pos);
+                    try rt.o(.stx, .zp, rt.acc(0));
+                    try rt.o(.stx, .zp, rt.acc(1));
+                    try rt.o0(.rts);
+                }
+                a.bind(negc);
+                try rt.fail(.shift);
+            },
+            .delay => {
+                // ACC ms, by a busy loop of 23 + 5n cycles a ms.
+                const per_ms = rt.board.hz / 1000;
+                const n: u16 = @intCast(@min(255, (per_ms -| 23) / 5));
+                const end = try a.newLabel();
+                try rt.o(.lda, .zp, rt.acc(1));
+                try a.branch(.bmi, end);
+                const top = try rt.here();
+                try rt.o(.lda, .zp, rt.acc(0));
+                try rt.o(.ora, .zp, rt.acc(1));
+                try a.branch(.beq, end);
+                try rt.o(.ldx, .imm, n);
+                const in = try rt.here();
+                try rt.o0(.dex);
+                try a.branch(.bne, in);
+                const nob = try a.newLabel();
+                try rt.o(.lda, .zp, rt.acc(0));
+                try a.branch(.bne, nob);
+                try rt.o(.dec, .zp, rt.acc(1));
+                a.bind(nob);
+                try rt.o(.dec, .zp, rt.acc(0));
+                try a.jmp(top);
+                a.bind(end);
+                try rt.o0(.rts);
+            },
+            .voice_x => {
+                // X = 7 * (ACC - 1) for a voice 1 to 3.
+                const bad = try a.newLabel();
+                try rt.o(.lda, .zp, rt.acc(1));
+                try a.branch(.bne, bad);
+                try rt.o(.ldx, .zp, rt.acc(0));
+                try rt.o0(.dex);
+                try rt.o(.cpx, .imm, 3);
+                try a.branch(.bcs, bad);
+                try rt.o0(.txa);
+                try rt.o(.sta, .zp, rt.w(6));
+                try rt.o0(.asl);
+                try rt.o0(.asl);
+                try rt.o0(.asl);
+                try rt.o0(.sec);
+                try rt.o(.sbc, .zp, rt.w(6));
+                try rt.o0(.tax);
+                try rt.o0(.rts);
+                a.bind(bad);
+                try rt.fail(.sid);
+            },
+            .check4 => {
+                // A = ACC, which must be 0 to 15.
+                const bad = try a.newLabel();
+                try rt.o(.lda, .zp, rt.acc(1));
+                try a.branch(.bne, bad);
+                try rt.o(.lda, .zp, rt.acc(0));
+                try rt.o(.cmp, .imm, 16);
+                try a.branch(.bcs, bad);
+                try rt.o0(.rts);
+                a.bind(bad);
+                try rt.fail(.sid);
+            },
+            .sid_volume => {
+                try rt.call(.check4);
+                try rt.o(.sta, .zp, rt.b(0));
+                try rt.st(.lda, .abs, static.volume);
+                try rt.o(.@"and", .imm, 0xf0);
+                try rt.o(.ora, .zp, rt.b(0));
+                try rt.st(.sta, .abs, static.volume);
+                try rt.sid(.sta, .abs, 0x18);
+                try rt.o0(.rts);
+            },
+            .sid_freq => {
+                // The register = HZ * 2^24 / the clock, as (HZ * K) >> 8.
+                const bad = try a.newLabel();
+                const k: u16 = @intCast((@as(u64, 1) << 32) / rt.board.hz);
+                try rt.o(.lda, .zp, rt.acc(1));
+                try a.branch(.bmi, bad);
+                try rt.o(.lda, .imm, k & 0xff);
+                try rt.o(.sta, .zp, rt.b(0));
+                try rt.o(.lda, .imm, k >> 8);
+                try rt.o(.sta, .zp, rt.b(1));
+                try rt.call(.umul);
+                try rt.o(.lda, .zp, rt.w(3));
+                try a.branch(.bne, bad);
+                try rt.o(.lda, .zp, rt.w(1));
+                try rt.o(.sta, .zp, rt.b(0));
+                try rt.o(.lda, .zp, rt.w(2));
+                try rt.o(.sta, .zp, rt.b(1));
+                try rt.loadCell(0, rt.acc(0));
+                try rt.call(.voice_x);
+                try rt.o(.lda, .zp, rt.b(0));
+                try rt.sid(.sta, .absx, 0);
+                try rt.o(.lda, .zp, rt.b(1));
+                try rt.sid(.sta, .absx, 1);
+                try rt.o0(.rts);
+                a.bind(bad);
+                try rt.fail(.sid);
+            },
+            .sid_pulse => {
+                const bad = try a.newLabel();
+                try rt.o(.lda, .zp, rt.acc(1));
+                try rt.o(.cmp, .imm, 0x10);
+                try a.branch(.bcs, bad);
+                try rt.o(.sta, .zp, rt.b(1));
+                try rt.o(.lda, .zp, rt.acc(0));
+                try rt.o(.sta, .zp, rt.b(0));
+                try rt.loadCell(0, rt.acc(0));
+                try rt.call(.voice_x);
+                try rt.o(.lda, .zp, rt.b(0));
+                try rt.sid(.sta, .absx, 2);
+                try rt.o(.lda, .zp, rt.b(1));
+                try rt.sid(.sta, .absx, 3);
+                try rt.o0(.rts);
+                a.bind(bad);
+                try rt.fail(.sid);
+            },
+            .sid_wave, .sid_gate => {
+                if (r == .sid_wave) {
+                    // The bit of the wave: $10 << the index of the word.
+                    try rt.o(.ldy, .zp, rt.acc(0));
+                    try rt.o(.lda, .imm, 0x10);
+                    const l = try rt.here();
+                    const d = try a.newLabel();
+                    try rt.o0(.dey);
+                    try a.branch(.bmi, d);
+                    try rt.o0(.asl);
+                    try a.jmp(l);
+                    a.bind(d);
+                } else {
+                    const z = try a.newLabel();
+                    try rt.o(.lda, .zp, rt.acc(0));
+                    try rt.o(.ora, .zp, rt.acc(1));
+                    try a.branch(.beq, z);
+                    try rt.o(.lda, .imm, 1);
+                    a.bind(z);
+                }
+                try rt.o(.sta, .zp, rt.b(0));
+                try rt.loadCell(0, rt.acc(0));
+                try rt.call(.voice_x);
+                try rt.a.opL(.lda, .absx, rt.static_l, static.ctrl, .word);
+                try rt.o(.@"and", .imm, if (r == .sid_wave) 0x0f else 0xfe);
+                try rt.o(.ora, .zp, rt.b(0));
+                try rt.a.opL(.sta, .absx, rt.static_l, static.ctrl, .word);
+                try rt.sid(.sta, .absx, 4);
+                try rt.o0(.rts);
+            },
+            .sid_adsr => {
+                // The stack: VOICE at 6, A at 4, D at 2, S at 0; R in ACC.
+                try rt.call(.check4);
+                try rt.o(.sta, .zp, rt.b(1));
+                try rt.loadCell(0, rt.acc(0));
+                try rt.call(.check4);
+                for (0..4) |_| try rt.o0(.asl);
+                try rt.o(.ora, .zp, rt.b(1));
+                try rt.o(.sta, .zp, rt.b(1));
+                try rt.loadCell(2, rt.acc(0));
+                try rt.call(.check4);
+                try rt.o(.sta, .zp, rt.b(0));
+                try rt.loadCell(4, rt.acc(0));
+                try rt.call(.check4);
+                for (0..4) |_| try rt.o0(.asl);
+                try rt.o(.ora, .zp, rt.b(0));
+                try rt.o(.sta, .zp, rt.b(0));
+                try rt.loadCell(6, rt.acc(0));
+                try rt.call(.voice_x);
+                try rt.o(.lda, .zp, rt.b(0));
+                try rt.sid(.sta, .absx, 5);
+                try rt.o(.lda, .zp, rt.b(1));
+                try rt.sid(.sta, .absx, 6);
+                try rt.o0(.rts);
+            },
+        }
+    }
+};

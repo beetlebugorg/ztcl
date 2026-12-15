@@ -1,0 +1,2 @@
+- **`ztcl::c64` and `ztcl c64`, 6502 code for the C64 and the C128:** a script in the subset of `ztcl::avr` compiles to 6502 machine code with 16-bit ints, and `ztcl c64 build` writes a `.prg` file that starts with RUN. `ztcl c64 run` runs the code in a simulator of the NMOS 6502 that counts cycles, with the output of `puts` on stdout and, with `-sid`, each write to the SID. `ztcl::board::sid` sets the volume, and the frequency, the pulse width, the waveform, the gate, and the envelope of each voice (#176).
+<!-- area: Modules -->
