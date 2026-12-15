@@ -217,3 +217,11 @@ q5} {2 {1 2 3}}
 test {lappend in a proc runs the read traces of tclsh/6} {proc trd {args} { incr ::r }; set ::r 0; set g {1}; trace add variable g read trd; lappend g 2; list $::r $g} {1 {1 2}}
 test {info frame counts the backslash-newlines of a literal script after append} {proc abra {script} { append script "\n# end"; uplevel 1 $script }
 string trim [eval "abra {\n\treturn \"\\\n\[dict get \[info frame 0\] line\]\"\n}"]} 3
+test {info frame takes no backslash-newlines from a short literal at the start of a script} {proc foo args {}
+proc q {s} { append s "\n#e"; uplevel 1 $s }
+proc t {b} { uplevel 1 $b }
+t {
+	foo set "\
+"
+	q "set r \[dict get \[info frame 0\] line\]"
+}} 1

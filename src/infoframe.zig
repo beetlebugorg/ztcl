@@ -497,6 +497,14 @@ fn contsOfPtr(src: []const u8, val: []const u8, root: []const u8, at: usize, ski
     return contsAt(src, skip + off + in_root) - contsAt(src, skip);
 }
 
+/// Whether the part of `len` bytes at `skip` of the value of `src` has a
+/// backslash-newline: only such a literal can be the start of a script
+/// whose lines it moves. A short literal such as `set` is the start of
+/// many scripts with no tie to it.
+fn hasConts(src: []const u8, skip: usize, len: usize) bool {
+    return contsAt(src, skip + len) > contsAt(src, skip);
+}
+
 /// The count of the backslash-newlines of `src` before the place `end`
 /// of its value. A backslash-newline and the white space after it are
 /// one space of the value.
@@ -624,7 +632,10 @@ fn locateNew(es: []Entry, i: usize) Loc {
             const text = litStr(w) orelse continue;
             if (text.len == 0 or !std.mem.startsWith(u8, s.text, text)) continue;
             const own = contSource(x, k);
-            if (own.len > 0) return .{ .kind = .eval, .cont_src = own, .cont_val = text };
+            if (own.len > 0) {
+                if (!hasConts(own, 0, text.len)) continue;
+                return .{ .kind = .eval, .cont_src = own, .cont_val = text };
+            }
             // A literal inside a braced word of a level below: the
             // backslash-newlines of that word after the start of the literal.
             const l = locate(es, j);
@@ -632,6 +643,7 @@ fn locateNew(es: []Entry, i: usize) Loc {
             const lo = @intFromPtr(l.cont_val.ptr);
             const at = @intFromPtr(text.ptr);
             const skip = if (at >= lo and at + text.len <= lo + l.cont_val.len) at - lo else std.mem.indexOf(u8, l.cont_val, text) orelse continue;
+            if (!hasConts(l.cont_src, skip, text.len)) continue;
             return .{ .kind = .eval, .cont_src = l.cont_src, .cont_val = text, .cont_skip = skip };
         }
     }
@@ -649,6 +661,7 @@ fn locateNew(es: []Entry, i: usize) Loc {
                     const text = litStr(w) orelse continue;
                     if (text.len == 0 or !std.mem.startsWith(u8, s.text, text)) continue;
                     const skip = std.mem.indexOf(u8, outer, text) orelse continue;
+                    if (!hasConts(cw.source, skip, text.len)) continue;
                     return .{ .kind = .eval, .cont_src = cw.source, .cont_val = text, .cont_skip = skip };
                 }
             }
