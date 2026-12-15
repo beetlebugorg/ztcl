@@ -6987,3 +6987,17 @@ test "a subcommand found by its full name or its prefix gives the same result" {
     try it.setTclVersion(.v9_1);
     try std.testing.expectEqualStrings("1", try evalStr(&it, "string is dict {a b}"));
 }
+
+test "an unset of a traced array kills the links to its elements (#2383)" {
+    var it: tcl.Interp = undefined;
+    try it.init(std.testing.allocator);
+    defer it.deinit();
+    // trace-16.6 of Tcl.
+    const got = try it.str(try it.eval(
+        \\proc tr {args} { upvar 1 y x y(0) e; lappend ::info [catch {unset x} m] $m [catch {set e xyzzy} m] $m }
+        \\set y(0) 1234; set info {}
+        \\trace add variable y(0) read tr
+        \\lappend info [catch {set y(0)} m] $m
+    ));
+    try std.testing.expectEqualStrings("0 {} 1 {can't set \"e\": upvar refers to element in deleted array} 1 {can't read \"y(0)\": no such variable}", got);
+}

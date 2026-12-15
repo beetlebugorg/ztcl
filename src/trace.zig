@@ -566,6 +566,9 @@ pub fn unset(it: *Interp, cell: *Var, name: []const u8, idx: ?[]const u8) Error!
     gone.list = t.list;
     t.list = .empty;
     t.changes +%= 1;
+    // A link to an element of the array now refers to a deleted array
+    // (trace-16.6).
+    if (t.inner == .arr) it.arrayGone(cell);
     t.inner = .undef;
     drop(it, cell);
     gone.inner = .undef;
