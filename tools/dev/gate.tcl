@@ -39,7 +39,13 @@ dev::gate::steps ztcl {
     {zig build -Dtarget=aarch64-macos -p zig-out/cross-macos}
     {zig build wasm}
     {zig build -Dtarget=wasm32-wasi -p zig-out/cross-wasi}
+    {./dev check run jit-diff}
 }
+# The JIT and the interpreter give the same results on tests/jit/ (rule 10
+# of AGENTS.md): a change of src/interp.zig once broke a test of the JIT,
+# and no check of the lander ran it, because the area of the JIT does not
+# cover the core (#2460, 2026-12-15).
+#
 # The WebAssembly builds of ztcl run too: a change of the core for the
 # folder of the process once broke them with each native step green
 # (2026-12-14).

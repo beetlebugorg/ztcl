@@ -1,0 +1,1 @@
+- `./dev gate` runs `./dev check run jit-diff` on ztcl main each hour: the JIT and the interpreter give the same results on `tests/jit/`.
