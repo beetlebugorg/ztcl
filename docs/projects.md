@@ -158,7 +158,7 @@ requires {}
 | `version` | `MAJOR.MINOR.PATCH` of a tool or an app. |
 | `tcl` | `8.6` or `9.1`. |
 | `main` | The first script of a tool, an app, or a firmware. |
-| `board` | The board of a firmware, from `ztcl avr boards` ([ztcl::avr](modules/avr.md#a-firmware-project)). |
+| `board` | The board of a firmware, from `ztcl avr boards` ([`ztcl::avr`](modules/avr.md#a-firmware-project)). |
 | `files` | The files and folders of the program. |
 | `allow` | The capabilities of the program, with the names of `--allow`. |
 | `read_only` | The host folders, as absolute paths, that `file` and channels read, and nothing else, as with `--read-only` ([Limits](limits.md#read-only-folders)). An app or a tool. |

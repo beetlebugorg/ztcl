@@ -221,7 +221,7 @@ check cli-table core {
     prog -dir $d $z init p
     set p $d/p
     set rows {}
-    foreach sub {bench bug build code compile debug doc env init lsp run runtime sdk test top version} {
+    foreach sub {avr bench bug build code compile debug doc env firmware init lsp run runtime sdk test top version} {
         lappend rows [list $d [list $sub --help] 0 "*ztcl $sub*"]
         lappend rows [list $d [list help $sub] 0 "*ztcl $sub*"]
     }
