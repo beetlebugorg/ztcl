@@ -1527,12 +1527,17 @@ fn globWalk(it: *Interp, base: []const u8, shown: []const u8, parts: []const []c
     }
     const p = parts[0];
     if (!hasMeta(p)) {
-        const lit = try unquote(a, p);
+        // A run of names with no wildcard is one path, which the walk
+        // checks at its end: with a root of only some folders, a folder
+        // above them, as `/tmp` of `/tmp/a/*`, has no stat (ztcl#2485).
+        var lit = try unquote(a, p);
+        var k: usize = 1;
+        while (k < parts.len and !hasMeta(parts[k])) : (k += 1) lit = try join(a, lit, try unquote(a, parts[k]));
         const rel = try join(a, base, lit);
         // In host mode the joined path is a host path already.
         const norm = (try fsroot.normal(it, if (it.fs.host) rel else try std.fmt.allocPrint(a, "/{s}", .{rel}))) orelse return;
         switch (try fsroot.stat(it, norm)) {
-            .ok => try globWalk(it, norm, try join(a, shown, lit), parts[1..], hidden, out),
+            .ok => try globWalk(it, norm, try join(a, shown, lit), parts[k..], hidden, out),
             .err => {},
         }
         return;

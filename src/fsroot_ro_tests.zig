@@ -153,3 +153,34 @@ test "fsroot writable folder: writes below it, reads beside it, no way out" {
     // A child interp keeps the writable folder.
     try testing.expectEqualStrings("1", try eval(&it, "interp create c; c eval [list set o $o]; c eval {close [open $o/c.txt w]; file exists $o/c.txt}"));
 }
+
+test "fsroot read-only: glob with the folder in its pattern (ztcl#2485)" {
+    if (builtin.os.tag != .linux) return error.SkipZigTest;
+    const linux = tcl.sys.os;
+    var tmp = testing.tmpDir(.{});
+    defer tmp.cleanup();
+    const base: i32 = tmp.dir.handle;
+    for ([_][*:0]const u8{ "g", "g/a", "g/b" }) |d| try testing.expectEqual(linux.E.SUCCESS, linux.errno(linux.mkdirat(base, d, 0o777)));
+    for ([_][*:0]const u8{ "g/a/x.txt", "g/b/x.txt" }) |p| {
+        const f = linux.openat(base, p, .{ .ACCMODE = .WRONLY, .CREAT = true }, 0o666);
+        try testing.expectEqual(linux.E.SUCCESS, linux.errno(f));
+        _ = linux.close(@intCast(f));
+    }
+    var link: [64]u8 = undefined;
+    var buf: [4096]u8 = undefined;
+    const n = linux.readlink(try std.fmt.bufPrintSentinel(&link, "/proc/self/fd/{d}", .{base}, 0), &buf, buf.len);
+    try testing.expectEqual(linux.E.SUCCESS, linux.errno(n));
+    var dbuf: [4200]u8 = undefined;
+    const g = try std.fmt.bufPrint(&dbuf, "{s}/g", .{buf[0..n]});
+
+    var it: tcl.Interp = undefined;
+    try it.init(testing.allocator);
+    defer it.deinit();
+    try it.allow(@backingInt(Cap.file) | @backingInt(Cap.channels));
+    try tcl.fsroot.setReadOnly(&it, &.{g});
+    try it.setVar("d", .{ .str = g });
+    try testing.expectEqualStrings("2 2 2 1", try eval(&it,
+        \\list [llength [glob -nocomplain $d/*/x.txt]] [llength [glob -nocomplain $d/*]] [llength [glob -nocomplain -directory $d */x.txt]] [llength [glob -nocomplain $d/a/x.txt]]
+    ));
+    try testing.expectEqualStrings("0", try eval(&it, "llength [glob -nocomplain $d/../*]"));
+}
