@@ -223,3 +223,8 @@ foreach n {128 129} {
 }
 interp delete c
 set r} {0 1 1 {too many nested compilations (infinite loop?)}} -allow interp
+
+test {a safe child with package finds no package as Tcl does, with no handler of the library (#2443)} {set c [interp create -safe]
+set r [list [catch {$c eval {package require nosuchpackage}} m] $m [$c eval {package unknown}]]
+interp delete $c
+set r} {1 {can't find package nosuchpackage} {}} -allow interp,package

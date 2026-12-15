@@ -446,6 +446,11 @@ fn giveCaps(parent: *Interp, child: *Interp, bits: u64) Error!void {
     }
     const saved_result = child.result;
     defer child.result = saved_result;
+    // The library of `package` sets `package unknown` to its procs,
+    // which go below: the child keeps the handler that it had, as a
+    // safe interpreter of Tcl has no library (#2443).
+    const saved_unknown = child.pkg.unknown;
+    defer child.pkg.unknown = saved_unknown;
     const vars_before = child.eval("info vars ::*") catch Value.empty;
     const old_vars = try child.list(vars_before);
     var before: std.StringHashMapUnmanaged(*interp.Command) = .empty;

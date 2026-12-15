@@ -1,0 +1,1 @@
+- **interp:** In a safe child with the capability `package`, `package require` of a missing package fails with "can't find package NAME", as in Tcl. Before, it named the handler of the library, which a safe child does not have (#2443).
