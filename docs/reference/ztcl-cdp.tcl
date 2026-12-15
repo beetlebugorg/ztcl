@@ -57,7 +57,7 @@ command ztcl::cdp {
         set srv [ztcl::websocket server 0 accept]
         set port [lindex [fconfigure $srv -sockname] 2]
         set b ::ztcl::cdp::browser99
-        array set $b {pid 0 profile /nonexistent next 0 timeout 2000}
+        array set $b {pid 0 watch {} profile /nonexistent next 0 timeout 2000}
         set ${b}(ws) [ztcl::websocket connect ws://127.0.0.1:$port/ -onmessage [list ::ztcl::cdp::Message $b]]
     }
     synopsis {ztcl::cdp SUBCOMMAND ?ARG ...?}
