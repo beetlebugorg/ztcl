@@ -290,8 +290,13 @@ fn fresh(m: *Mount) void {
         _ = linux.close(fd);
         return;
     };
-    sys.close(m.fd);
-    m.fd = fd;
+    // dup3 puts the new folder on the old number in one step. The
+    // number is never free, so a thread that copies the list at this
+    // time (`dupMounts`) gets the old folder or the new one, never a
+    // file that another open took the number for.
+    const rc = linux.dup3(fd, m.fd, @as(u32, @bitCast(linux.O{ .CLOEXEC = true })));
+    _ = linux.close(fd);
+    if (linux.errno(rc) != .SUCCESS) return;
     m.dev = id.dev;
     m.ino = id.ino;
     m.mnt = id.mnt;
