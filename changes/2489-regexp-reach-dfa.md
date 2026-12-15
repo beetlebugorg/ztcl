@@ -1,0 +1,1 @@
+- **Faster captures in `regexp` and `regsub`** (#2489): the pass that finds the capture groups runs as a lazy DFA. Each transition keeps the compute units of the step that it replaces, so a script uses the same units as before. A log line with six groups takes about a third of the instructions that it took before.

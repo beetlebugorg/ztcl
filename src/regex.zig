@@ -281,8 +281,65 @@ pub const Regex = struct {
     /// The programs of the parts of a concatenation, for its split
     /// (`Matcher.splitEnd`): null for a part with a lookahead or a back
     /// reference.
-    parts: std.AutoHashMapUnmanaged(PartKey, ?[]const Inst) = .empty,
+    parts: std.AutoHashMapUnmanaged(PartKey, ?*Part) = .empty,
 };
+
+/// The program of a part of a concatenation, and the lazy DFA of
+/// `Matcher.reach` over it.
+const Part = struct {
+    prog: []const Inst,
+    /// One bit for each `Assert` of the program.
+    asserts: u16,
+    dfa: ?*PartDfa = null,
+};
+
+/// The lazy DFA of `Matcher.reach`. A state is the list of instructions
+/// after a closure. A step from a list on a character depends only on
+/// the list, the character, and the asserts that are true at the next
+/// position (the mask of the position). So a transition keeps the next
+/// state, the ticks of the step, and whether the step reaches `match`,
+/// and a pass with the DFA counts the same ticks as the simulation.
+const PartDfa = struct {
+    /// The instructions of each state.
+    states: std.ArrayList([]const u32) = .empty,
+    /// The state of each list, by the bytes of its instructions.
+    index: std.StringHashMapUnmanaged(u32) = .empty,
+    /// For each state, one block of 256 transitions by character for
+    /// each mask: an index in `trans`, or `none`.
+    next: std.ArrayList(u32) = .empty,
+    trans: std.ArrayList(Trans) = .empty,
+    /// The masks seen. A program with no assert has the one mask 0.
+    masks: [max_masks]u16 = @splat(0),
+    nmasks: u32 = 0,
+    /// The first closure at a position of each mask: an index in
+    /// `trans`, or `none`.
+    first: [max_masks]u32 = @splat(none),
+    /// The count of transitions of each state: 256 for each mask.
+    stride: u32,
+
+    const Trans = struct { to: u32, ticks: u32, hit: bool };
+    const none = std.math.maxInt(u32);
+    /// The most states of one part. A pass that needs more goes on with
+    /// the simulation.
+    const max_states = 64;
+    /// The most masks of one part. A position with another mask goes on
+    /// with the simulation.
+    const max_masks = 4;
+};
+
+/// Tests only: false makes `Matcher.reach` run the simulation alone, to
+/// compare it with the DFA.
+pub var part_dfa = true;
+
+/// The bits of the asserts of a program.
+fn assertBits(prog: []const Inst) u16 {
+    var bits: u16 = 0;
+    for (prog) |i| switch (i) {
+        .assert => |x| bits |= @as(u16, 1) << @backingInt(x),
+        else => {},
+    };
+    return bits;
+}
 
 /// A list of nodes of a concatenation, and the direction of its program.
 const PartKey = struct { items: usize, len: usize, rev: bool };
@@ -2317,34 +2374,41 @@ pub const Matcher = struct {
     }
 
     /// The program of a part, made on its first use.
-    fn partOf(m: *Matcher, items: []const *Node, rev: bool) Error!?[]const Inst {
+    fn partOf(m: *Matcher, items: []const *Node, rev: bool) Error!?*Part {
         const a = m.it.alloc();
         const key: PartKey = .{ .items = @intFromPtr(items.ptr), .len = items.len, .rev = rev };
-        const g = try m.re.parts.getOrPut(a, key);
-        if (!g.found_existing) g.value_ptr.* = try partProg(a, items, rev);
-        return g.value_ptr.*;
+        if (m.re.parts.get(key)) |p| return p;
+        // Each allocation comes before the entry, so an error of the
+        // memory leaves no entry with a part that is not whole.
+        const part: ?*Part = if (try partProg(a, items, rev)) |prog| blk: {
+            const p = try a.create(Part);
+            p.* = .{ .prog = prog, .asserts = assertBits(prog) };
+            break :blk p;
+        } else null;
+        try m.re.parts.put(a, key, part);
+        return part;
     }
 
     /// Sets `out[e - lo]` for each position `e` of `lo..hi` where the
     /// program matches the text from `lo` to `e`, or with a reversed
     /// program, from `e` to `hi`. A Thompson simulation: its time is the
     /// program size times the span.
-    fn reach(m: *Matcher, prog: []const Inst, lo: usize, hi: usize, rev: bool, out: []bool) Error!void {
+    fn reach(m: *Matcher, part: *Part, lo: usize, hi: usize, rev: bool, out: []bool) Error!void {
         @memset(out, false);
-        const a = m.it.alloc();
-        if (m.p_mark.items.len < prog.len) {
-            const old = m.p_mark.items.len;
-            try m.p_mark.resize(a, prog.len);
-            @memset(m.p_mark.items[old..], 0);
-        }
-        try m.p_cur.resize(a, prog.len);
-        try m.p_nxt.resize(a, prog.len);
+        const prog = part.prog;
+        try m.partScratch(prog.len);
         var cur = m.p_cur.items;
         var nxt = m.p_nxt.items;
         var pos = if (rev) hi else lo;
-        m.partGen();
         var ncur: usize = 0;
-        if (try m.closure(prog, 0, pos, cur, &ncur)) out[pos - lo] = true;
+        // The DFA gives the threads of a position to the simulation when
+        // it has no state or no mask for them.
+        if (part_dfa) {
+            if (try m.reachDfa(part, lo, hi, rev, out, &pos, &ncur)) return;
+        } else {
+            m.partGen();
+            if (try m.closure(prog, 0, pos, cur, &ncur)) out[pos - lo] = true;
+        }
         while (ncur > 0) {
             if (if (rev) pos == lo else pos == hi) break;
             const c = m.ch(if (rev) pos - 1 else pos);
@@ -2370,6 +2434,194 @@ pub const Matcher = struct {
         }
     }
 
+    /// The mask of the asserts `bits` at `pos`: the bits of the asserts
+    /// that are true there.
+    fn assertMask(m: *const Matcher, bits: u16, pos: usize) u16 {
+        var mask: u16 = 0;
+        var rest = bits;
+        while (rest != 0) : (rest &= rest - 1) {
+            const k: u4 = @intCast(@ctz(rest));
+            if (m.assertOk(@fromBackingInt(@intCast(k)), pos)) mask |= @as(u16, 1) << k;
+        }
+        return mask;
+    }
+
+    /// The place of the mask of `pos` in the masks of the DFA, or null
+    /// when the DFA has `PartDfa.max_masks` other masks.
+    fn maskSlot(m: *const Matcher, d: *PartDfa, bits: u16, pos: usize) ?usize {
+        if (bits == 0) return 0;
+        const mask = m.assertMask(bits, pos);
+        for (d.masks[0..d.nmasks], 0..) |x, k| if (x == mask) return k;
+        if (d.nmasks == PartDfa.max_masks) return null;
+        d.masks[d.nmasks] = mask;
+        d.nmasks += 1;
+        return d.nmasks - 1;
+    }
+
+    /// The state of a list, made when it is new, or null when the DFA
+    /// has `PartDfa.max_states`.
+    fn internPart(m: *Matcher, d: *PartDfa, list: []const u32) Error!?u32 {
+        if (d.index.get(std.mem.sliceAsBytes(list))) |id| return id;
+        if (d.states.items.len >= PartDfa.max_states) return null;
+        const a = m.it.alloc();
+        const own = try a.dupe(u32, list);
+        const id: u32 = @intCast(d.states.items.len);
+        // The DFA stays with the pattern, so an error of the memory must
+        // leave it whole: each allocation comes before the first change.
+        try d.states.ensureUnusedCapacity(a, 1);
+        try d.next.ensureUnusedCapacity(a, d.stride);
+        try d.index.ensureUnusedCapacity(a, 1);
+        d.states.appendAssumeCapacity(own);
+        d.index.putAssumeCapacityNoClobber(std.mem.sliceAsBytes(own), id);
+        d.next.appendNTimesAssumeCapacity(PartDfa.none, d.stride);
+        return id;
+    }
+
+    /// Keeps a transition of the DFA. With no memory for it, the DFA
+    /// stays whole and the next pass makes the step again.
+    fn keepTrans(m: *Matcher, d: *PartDfa, at: *u32, tr: PartDfa.Trans) Error!void {
+        try d.trans.ensureUnusedCapacity(m.it.alloc(), 1);
+        d.trans.appendAssumeCapacity(tr);
+        at.* = @intCast(d.trans.items.len - 1);
+    }
+
+    /// The passes of `reach` with the lazy DFA of the part. Gives true at
+    /// the end of the pass. Gives false when the DFA has no state or no
+    /// mask for a step: then `p_cur` has the `ncur.*` threads of the
+    /// position `pos.*` after their closure, and `reach` goes on with
+    /// the simulation.
+    fn reachDfa(m: *Matcher, part: *Part, lo: usize, hi: usize, rev: bool, out: []bool, pos_out: *usize, ncur: *usize) Error!bool {
+        const prog = part.prog;
+        const d = try m.dfaOf(part);
+        const cur = m.p_cur.items;
+        var pos = pos_out.*;
+        // The first closure, at `pos`.
+        const k0 = m.maskSlot(d, part.asserts, pos) orelse {
+            m.partGen();
+            if (try m.closure(prog, 0, pos, cur, ncur)) out[pos - lo] = true;
+            return false;
+        };
+        var s: u32 = undefined;
+        if (d.first[k0] != PartDfa.none) {
+            const tr = d.trans.items[d.first[k0]];
+            try m.ticks(tr.ticks);
+            if (tr.hit) out[pos - lo] = true;
+            s = tr.to;
+        } else {
+            m.partGen();
+            var n: usize = 0;
+            var visits: u32 = 0;
+            const hit = try m.closureAs(true, prog, 0, pos, cur, &n, &visits);
+            try m.ticks(visits);
+            if (hit) out[pos - lo] = true;
+            s = (try m.internPart(d, cur[0..n])) orelse {
+                ncur.* = n;
+                return false;
+            };
+            try m.keepTrans(d, &d.first[k0], .{ .to = s, .ticks = visits, .hit = hit });
+        }
+        while (d.states.items[s].len > 0) {
+            if (if (rev) pos == lo else pos == hi) return true;
+            const c = m.ch(if (rev) pos - 1 else pos);
+            const np = if (rev) pos - 1 else pos + 1;
+            switch (try m.dfaStep(part, d, s, c, np)) {
+                .to => |t| {
+                    if (t.hit) out[np - lo] = true;
+                    s = t.s;
+                    pos = np;
+                },
+                .list => |l| {
+                    if (l.hit) out[np - lo] = true;
+                    @memcpy(cur[0..l.n], m.p_nxt.items[0..l.n]);
+                    ncur.* = l.n;
+                    pos_out.* = np;
+                    return false;
+                },
+                .no_mask => {
+                    const pcs = d.states.items[s];
+                    @memcpy(cur[0..pcs.len], pcs);
+                    ncur.* = pcs.len;
+                    pos_out.* = pos;
+                    return false;
+                },
+            }
+        }
+        return true;
+    }
+
+    /// The result of `dfaStep`.
+    const Step = union(enum) {
+        /// The next state.
+        to: struct { s: u32, hit: bool },
+        /// The DFA has no room for the next state: its `n` instructions
+        /// are in `p_nxt`.
+        list: struct { n: usize, hit: bool },
+        /// The DFA has no room for the mask of the next position. The
+        /// step did not run.
+        no_mask,
+    };
+
+    /// One step of the DFA of `part` from state `s` on the character `c`
+    /// to the position `np`. It uses the ticks of the step of the
+    /// simulation: one for each instruction of the state, and one for
+    /// each instruction that the closures reach. `hit` is true when a
+    /// closure reaches `match`.
+    fn dfaStep(m: *Matcher, part: *Part, d: *PartDfa, s: u32, c: u21, np: usize) Error!Step {
+        const k = m.maskSlot(d, part.asserts, np) orelse return .no_mask;
+        const at = s * d.stride + @as(u32, @intCast(k)) * 256 + (c & 0xff);
+        if (c < 256) {
+            const t = d.next.items[at];
+            if (t != PartDfa.none) {
+                const tr = d.trans.items[t];
+                try m.ticks(tr.ticks);
+                return .{ .to = .{ .s = tr.to, .hit = tr.hit } };
+            }
+        }
+        // A new transition: a dry step from the list of the state, as in
+        // the loop of `reach`.
+        const prog = part.prog;
+        const nxt = m.p_nxt.items;
+        m.partGen();
+        var nn: usize = 0;
+        var visits: u32 = 0;
+        var hit = false;
+        for (d.states.items[s]) |pc| {
+            visits += 1;
+            const ok = switch (prog[pc]) {
+                .char => |x| x == c,
+                .set => |x| x.has(c),
+                else => false,
+            };
+            if (ok and try m.closureAs(true, prog, pc + 1, np, nxt, &nn, &visits)) hit = true;
+        }
+        try m.ticks(visits);
+        const ns = (try m.internPart(d, nxt[0..nn])) orelse return .{ .list = .{ .n = nn, .hit = hit } };
+        if (c < 256) try m.keepTrans(d, &d.next.items[at], .{ .to = ns, .ticks = visits, .hit = hit });
+        return .{ .to = .{ .s = ns, .hit = hit } };
+    }
+
+    /// The DFA of `part`, made on its first use.
+    fn dfaOf(m: *Matcher, part: *Part) Error!*PartDfa {
+        if (part.dfa) |d| return d;
+        const a = m.it.alloc();
+        const nd = try a.create(PartDfa);
+        nd.* = .{ .stride = if (part.asserts == 0) 256 else 256 * PartDfa.max_masks };
+        part.dfa = nd;
+        return nd;
+    }
+
+    /// Makes the scratch of `reach` and `dfaStep` fit a program.
+    fn partScratch(m: *Matcher, n: usize) Error!void {
+        const a = m.it.alloc();
+        if (m.p_mark.items.len < n) {
+            const old = m.p_mark.items.len;
+            try m.p_mark.resize(a, n);
+            @memset(m.p_mark.items[old..], 0);
+        }
+        if (m.p_cur.items.len < n) try m.p_cur.resize(a, n);
+        if (m.p_nxt.items.len < n) try m.p_nxt.resize(a, n);
+    }
+
     fn partGen(m: *Matcher) void {
         m.p_gen +%= 1;
         if (m.p_gen == 0) {
@@ -2381,6 +2633,12 @@ pub const Matcher = struct {
     /// Adds the state `pc0` and the states it reaches with no input at
     /// `pos` to `list`. Gives true when `match` is reached.
     fn closure(m: *Matcher, prog: []const Inst, pc0: u32, pos: usize, list: []u32, count: *usize) Error!bool {
+        return m.closureAs(false, prog, pc0, pos, list, count, undefined);
+    }
+
+    /// `closure`. With `dry`, the ticks go to `visits` and not to the
+    /// compute limit.
+    inline fn closureAs(m: *Matcher, comptime dry: bool, prog: []const Inst, pc0: u32, pos: usize, list: []u32, count: *usize, visits: *u32) Error!bool {
         var matched = false;
         const a = m.it.alloc();
         m.work.clearRetainingCapacity();
@@ -2388,7 +2646,7 @@ pub const Matcher = struct {
         while (m.work.pop()) |pc| {
             if (m.p_mark.items[pc] == m.p_gen) continue;
             m.p_mark.items[pc] = m.p_gen;
-            try m.tick();
+            if (dry) visits.* += 1 else try m.tick();
             switch (prog[pc]) {
                 .jmp => |t| try m.work.append(a, t),
                 .split => |sp| {
@@ -2901,5 +3159,49 @@ test "regexp: expectStart gives the last place with no live attempt (#2383)" {
         const re = try compile(&it, c.pat, .{});
         var m = try Matcher.init(&it, re, c.text);
         try std.testing.expectEqual(c.want, try m.expectStart());
+    }
+}
+
+test "regexp: the DFA of the capture pass gives the captures and the units of the simulation" {
+    const cases = [_][]const u8{
+        "regexp {^(\\S+) \\S+ \\S+ \\[([^\\]]+)\\] \"(\\S+) (\\S+) [^\"]*\" (\\d+) (\\d+)} {10.0.0.1 - - [10/Oct/2000:13:55:36 -0700] \"GET /a.gif HTTP/1.0\" 200 2326} -> a b c d e f; list $a $b $c $d $e $f",
+        "regexp {^(#{1,6}) (.*)$} {### A title here} -> h t; list $h $t",
+        "regexp {(\\w+)\\s+(\\w+)\\y(.*)} {  hello   world and more words} -> a b c; list $a $b $c",
+        "regexp -all -inline {(?:^|,)(?:\"([^\"]*)\"|([^,]*))} {a,\"b,c\",,d e,f}",
+        "regexp {^(?:([^:/?#]+):)?(?://([^/?#]*))?([^?#]*)(?:\\?([^#]*))?(?:#(.*))?$} {http://example.com:80/p/a/t/h?q=1#frag} -> s a p q f; list $s $a $p $q $f",
+        "regexp {(a|ab)(c|bcd)(d*)} {xxabcdyy abcd} -> x y z; list $x $y $z",
+        "regsub -all {\\[([^\\]]+)\\]\\(([^)]+)\\)} {see [one](u1) and [two](u2) here} {<\\2|\\1>}",
+        "regexp {(\u{e9}+)(\\w*)} \"caf\\u00e9\\u00e9\\u00e9s ok\" -> a b; list $a $b",
+        "regexp -all -inline {[a-z]+} {the quick, brown fox; jumps over 12 lazy dogs}",
+        "regexp -all -inline {\\y\\w+\\y} {one two  three-four}",
+        "regexp -all -inline -line {^\\w+$} \"ab\\ncd ef\\ngh\"",
+        "regexp -inline {a+?b*?} {xxaaabbb}",
+        "regexp -all -inline {\\w+(?=,)} {a,bb,ccc}",
+        "regexp {^(a|b)*a(a|b)(a|b)(a|b)(a|b)(a|b)(a|b)(a|b)$} [string repeat abbabaabbbaababbab 20]",
+        "regexp {^((a|b)*)a((a|b)(a|b)(a|b)(a|b)(a|b)(a|b))(.*)$} [string repeat abbabaabbbaababbab 20] -> x y z w; list [string length $x] $z $w",
+        "regexp -all -inline {[0-9]+} \"x1 22 \\u00e9333 4444\"",
+    };
+    for (cases) |script| {
+        var res: [3][]u8 = undefined;
+        var units: [3]u64 = undefined;
+        for (0..3) |k| {
+            part_dfa = k > 0;
+            defer part_dfa = true;
+            var it: Interp = undefined;
+            try it.init(std.testing.allocator);
+            defer it.deinit();
+            it.compute_limit = 1 << 40;
+            // The third run uses the states that the second run made.
+            if (k == 2) _ = try it.eval(script);
+            const before = it.compute_limit;
+            const v = try it.eval(script);
+            units[k] = before - it.compute_limit;
+            res[k] = try std.testing.allocator.dupe(u8, try it.str(v));
+        }
+        defer for (res) |r| std.testing.allocator.free(r);
+        try std.testing.expectEqualStrings(res[0], res[1]);
+        try std.testing.expectEqualStrings(res[0], res[2]);
+        try std.testing.expectEqual(units[0], units[1]);
+        try std.testing.expectEqual(units[0], units[2]);
     }
 }
