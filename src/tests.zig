@@ -6868,6 +6868,45 @@ test "an error after a charge that ends at 0 stays catchable, and the end of the
     }
 }
 
+test "a method links its declared variables to the cells of its object (ztcl#2469)" {
+    var it: tcl.Interp = undefined;
+    try it.init(std.testing.allocator);
+    defer it.deinit();
+    // A recursive method, an upvar from a callee, an unset from outside
+    // while a method runs, `info vars`, and a set after the unset.
+    try std.testing.expectEqualStrings("6 {n x} 5 0 1 3 9", try evalStr(&it,
+        \\oo::class create C {
+        \\    variable x n
+        \\    constructor {} { set x 0; set n 0 }
+        \\    method sum {k} { if {$k == 0} { return $x }; incr x $k; my sum [expr {$k - 1}] }
+        \\    method names {} { set x; lsort [info vars] }
+        \\    method up {} { bump x; set x }
+        \\    method gone {} { unset [self namespace]::x; info exists x }
+        \\    method back {} { set x 3 }
+        \\}
+        \\proc bump {name} { upvar 1 $name v; incr v -1 }
+        \\set c [C new]
+        \\set r [list [$c sum 3] [$c names] [$c up] [$c gone]]
+        \\lappend r [catch {set [info object namespace $c]::x}] [$c back]
+        \\lappend r [set [info object namespace $c]::x 9]
+        \\set r
+    ));
+    // The end of each object takes the counts of its cells away.
+    const live = struct {
+        fn count(x: *tcl.Interp) usize {
+            var n: usize = 0;
+            var e = x.var_links.iterator();
+            while (e.next()) |kv| n += @intFromBool(kv.value_ptr.* != 0);
+            return n;
+        }
+    }.count;
+    const before = live(&it);
+    _ = try it.eval(
+        \\for {set i 0} {$i < 200} {incr i} { set o [C new]; $o sum 2; $o destroy }
+    );
+    try std.testing.expectEqual(before, live(&it));
+}
+
 test "a method reads an object variable that an unset removed and a set made again (ztcl#2460)" {
     var it: tcl.Interp = undefined;
     try it.init(std.testing.allocator);

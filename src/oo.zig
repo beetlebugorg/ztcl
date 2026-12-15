@@ -122,11 +122,12 @@ pub const Object = struct {
     /// use a chain of the cache.
     chains: [chain_ways]ChainEntry = @splat(.{}),
     next_chain: u8 = 0,
-    /// The global cell of each variable name that `::oo::Link` linked
-    /// for the object, with the count of `global_drops` when it was read.
-    /// An unset can remove an entry of the global frame, so a cell is
-    /// read again when that count moved (ztcl#2460).
-    links: std.ArrayList(LinkCell) = .empty,
+    /// The cells of the declared variables of the object: the global
+    /// entry of each name that `::oo::Link` linked. Each cell counts one
+    /// link for the object (`Interp.pinCell`), so an unset keeps its
+    /// entry and the cell stays the same while the object lives. A method
+    /// links a name to its cell with no hash (`Interp.linkFast`).
+    cells: std.ArrayList(LinkCell) = .empty,
 };
 
 const chain_ways = 4;
@@ -138,8 +139,9 @@ const inst_ways = 8;
 fn plainObject(o: *const Object) bool {
     return o.cls == null and o.methods.count() == 0 and o.mixins.items.len == 0 and o.filters.items.len == 0;
 }
-/// The most names that the link cache of one object holds.
-const max_links = 16;
+/// The most cells that one object keeps (`Object.cells`). A name after
+/// that takes the global entry at each link.
+const max_cells = 32;
 
 const ChainEntry = struct {
     /// The method name. The slice keeps the string alive.
@@ -150,7 +152,7 @@ const ChainEntry = struct {
     public: bool = false,
 };
 
-const LinkCell = struct { name: []const u8, cell: *interp.Var, drops: u32 };
+const LinkCell = struct { name: []const u8, cell: *interp.Var };
 
 const Link = struct { m: *Method, filter: bool = false };
 
@@ -1106,6 +1108,7 @@ fn destroyMode(it: *Interp, st: *State, o: *Object, run_dtor: bool, explicit: bo
     drop(&st.all, o);
     try removeCommand(it, o, myCmd);
     it.epoch += 1;
+    unpinCells(it, o);
     const words = try a.dupe(Value, &.{ .{ .str = "namespace" }, .{ .str = "delete" }, .{ .str = try std.fmt.allocPrint(a, "::{s}", .{o.ns}) } });
     const saved = it.result;
     // The namespace of an object whose destructor ran: `namespace delete`
@@ -1898,22 +1901,9 @@ fn callList(it: *Interp, o: *Object, chain: []const Link, name: []const u8, unkn
 /// the variables of the object.
 fn cmdLink(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
     // The object of the method that runs, when the namespace is its
-    // namespace. Its cache then maps a name to the global cell.
-    var owner: ?*Object = null;
-    if (it.oo != null) {
-        const stack = calls(it);
-        if (stack.len > 0) {
-            const o = stack[stack.len - 1].obj;
-            if (o.ns.ptr == it.ns.ptr and o.ns.len == it.ns.len) owner = o;
-        }
-    }
-    for (argv[1..]) |v| {
-        const name = try it.str(v);
-        const entry = try linkCell(it, owner, it.ns, name);
-        it.linkVar(name, entry.settle()) catch |e| {
-            if (e == error.OutOfMemory) return e;
-        };
-    }
+    // namespace. Its cells are then the targets of the links.
+    const owner = linkOwner(it);
+    for (argv[1..]) |v| try linkDeclared(it, owner, it.ns, try it.str(v), null);
     // The names of the method that wait for a lookup by name.
     if (it.oo != null) {
         const stack = calls(it);
@@ -1925,16 +1915,35 @@ fn cmdLink(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
                     c.lazy_frame = it.frame;
                     c.lazy = m.lazy;
                     it.lazy_links += 1;
-                } else for (m.lazy) |name| {
-                    const entry = try linkCell(it, null, it.ns, name);
-                    it.linkVar(name, entry.settle()) catch |e| {
-                        if (e == error.OutOfMemory) return e;
-                    };
-                }
+                } else for (m.lazy) |name| try linkDeclared(it, null, it.ns, name, null);
             }
         }
     }
     return Value.empty;
+}
+
+/// The object of the method that runs when the current namespace is its
+/// namespace, or null.
+fn linkOwner(it: *Interp) ?*Object {
+    if (it.oo == null) return null;
+    const stack = calls(it);
+    if (stack.len == 0) return null;
+    const o = stack[stack.len - 1].obj;
+    if (o.ns.ptr == it.ns.ptr and o.ns.len == it.ns.len) return o;
+    return null;
+}
+
+/// Links `name` in the current frame to the variable `key` (or `name`)
+/// of the namespace `space`. A cell of `owner` takes the fast link
+/// (`Interp.linkFast`); an error of the link is no error of the call,
+/// as in `::oo::Link`.
+fn linkDeclared(it: *Interp, owner: ?*Object, space: []const u8, name: []const u8, key: ?[]const u8) Error!void {
+    const cell, const pinned = try linkCell(it, owner, space, key orelse name);
+    const target = cell.settle();
+    if (pinned and target == cell and it.linkFast(name, cell)) return;
+    it.linkVar(name, target) catch |e| {
+        if (e == error.OutOfMemory) return e;
+    };
 }
 
 /// Links the declared variables of the method of the frame `f` that
@@ -1957,8 +1966,8 @@ pub fn flushLazy(it: *Interp, f: *interp.Frame) Error!void {
         it.frame = f;
         defer it.frame = saved;
         for (c.lazy) |name| {
-            const entry = try linkCell(it, c.obj, c.obj.ns, name);
-            it.linkVar(name, entry.settle()) catch |e| {
+            const cell, _ = try linkCell(it, c.obj, c.obj.ns, name);
+            it.linkVar(name, cell.settle()) catch |e| {
                 if (e == error.OutOfMemory) return e;
             };
         }
@@ -1969,46 +1978,42 @@ pub fn flushLazy(it: *Interp, f: *interp.Frame) Error!void {
 /// `::oo::LinkPrivate ID name ...`: links the private variables of a
 /// method to the variables `ID : name` of the object (TIP 500).
 fn cmdLinkPrivate(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
-    var owner: ?*Object = null;
-    if (it.oo != null) {
-        const stack = calls(it);
-        if (stack.len > 0) {
-            const o = stack[stack.len - 1].obj;
-            if (o.ns.ptr == it.ns.ptr and o.ns.len == it.ns.len) owner = o;
-        }
-    }
+    const owner = linkOwner(it);
     if (argv.len < 2) return Value.empty;
     const id = try it.str(argv[1]);
     for (argv[2..]) |v| {
         const name = try it.str(v);
-        const entry = try linkCell(it, owner, it.ns, try std.fmt.allocPrint(it.alloc(), "{s} : {s}", .{ id, name }));
-        it.linkVar(name, entry.settle()) catch |e| {
-            if (e == error.OutOfMemory) return e;
-        };
+        try linkDeclared(it, owner, it.ns, name, try std.fmt.allocPrint(it.alloc(), "{s} : {s}", .{ id, name }));
     }
     return Value.empty;
 }
 
-/// The cell of the global entry of `name` in the current namespace.
-/// The cache of `owner`, an object with that namespace, keeps the cell.
-fn linkCell(it: *Interp, owner: ?*Object, space: []const u8, name: []const u8) Error!*interp.Var {
-    if (owner) |o| {
-        for (o.links.items) |*l| if (sameName(l.name, name)) {
-            if (l.drops == it.global_drops) return l.cell;
-            // An unset removed a global entry, maybe this one.
-            l.cell = try it.globalEntry(try std.fmt.allocPrint(it.alloc(), "{s}::{s}", .{ space, name }));
-            l.drops = it.global_drops;
-            return l.cell;
-        };
-    }
-    const a = it.alloc();
-    const cell = try it.globalEntry(try std.fmt.allocPrint(a, "{s}::{s}", .{ space, name }));
+/// The cell of the global entry of `name` in the namespace `space`, and
+/// true when it is a cell of `owner`, an object with that namespace
+/// (`Object.cells`). The first link of a name pins the cell
+/// (`Interp.pinCell`): an unset keeps the entry while the object lives,
+/// so the cell of a name stays the same.
+fn linkCell(it: *Interp, owner: ?*Object, space: []const u8, name: []const u8) Error!struct { *interp.Var, bool } {
     if (owner) |o| {
         // The name is a string of the body or of the variable list,
         // which does not change, so a hit compares the address first.
-        if (o.links.items.len < max_links) try o.links.append(a, .{ .name = name, .cell = cell, .drops = it.global_drops });
+        for (o.cells.items) |l| if (sameName(l.name, name)) return .{ l.cell, true };
     }
-    return cell;
+    const a = it.alloc();
+    const cell = try it.globalEntry(try std.fmt.allocPrint(a, "{s}::{s}", .{ space, name }));
+    if (owner) |o| if (!o.dead and o.cells.items.len < max_cells) {
+        try o.cells.append(a, .{ .name = name, .cell = cell });
+        try it.pinCell(cell);
+        return .{ cell, true };
+    };
+    return .{ cell, false };
+}
+
+/// Takes the pins of the cells of `o` out of the count of links, at the
+/// end of the object: its namespace can then drop its entries.
+fn unpinCells(it: *Interp, o: *Object) void {
+    for (o.cells.items) |l| it.unpinCell(l.cell);
+    o.cells.clearRetainingCapacity();
 }
 
 // ---- The methods of oo::object and oo::class ----

@@ -232,6 +232,11 @@ pub const ElemPlace = struct {
     }
 };
 
+/// The mark in `next_free` of a link cell whose link has no count in
+/// `Interp.var_links` (`Interp.linkFast`). A cell that is a link has no
+/// place in the free list, so the field is free for the mark.
+pub var uncounted: Var = .{};
+
 pub const VarEntry = struct { name: []const u8, cell: *Var };
 
 /// The values of `Interp.hold`: each value one time in `list`, with its
@@ -5221,6 +5226,7 @@ pub const Interp = struct {
             }
             const link = try it.newCell();
             link.v = .{ .link = target.? };
+            link.next_free = null;
             try it.noteLink(f, target.?);
             try f.vars.append(it.alloc(), .{ .name = try it.alloc().dupe(u8, name), .cell = link });
             return target;
@@ -5319,6 +5325,7 @@ pub const Interp = struct {
         }
         const cell = try it.newCell();
         cell.v = .{ .link = target };
+        cell.next_free = null;
         try it.noteLink(it.frame, target);
         try it.frame.vars.append(it.alloc(), .{ .name = try it.alloc().dupe(u8, name), .cell = cell });
     }
@@ -5509,6 +5516,35 @@ pub const Interp = struct {
     }
 
     /// Removes a variable. Returns false when there is none.
+    /// Makes `name` in the current proc frame a link to `target`, a cell
+    /// that `pinCell` counts, when `name` is a local of the frame with no
+    /// value. The link has no count of its own: `next_free` of the link
+    /// cell is `&uncounted`, so the end of the frame and `relink` do not
+    /// take it out of the count. False when the frame needs the general
+    /// path, `linkVar`.
+    pub fn linkFast(it: *Interp, name: []const u8, target: *Var) bool {
+        const f = it.frame;
+        if (it.lazy_links != 0 or f.ns != null or f == &it.global or target.v == .elem) return false;
+        if (name.len == 0 or name[name.len - 1] == ')' or std.mem.indexOfScalar(u8, name, ':') != null) return false;
+        const i = f.find(it.alloc(), name) orelse return false;
+        const cell = f.vars.items[i].cell;
+        if (cell.v != .undef) return false;
+        cell.v = .{ .link = target };
+        cell.next_free = &uncounted;
+        return true;
+    }
+
+    /// Counts one link to `cell` for its owner, as the cells of an
+    /// object (`oo.Object.cells`): an unset then keeps its global entry.
+    pub fn pinCell(it: *Interp, cell: *Var) Allocator.Error!void {
+        try it.noteLink(null, cell);
+    }
+
+    /// Takes the count of `pinCell` away.
+    pub fn unpinCell(it: *Interp, cell: *Var) void {
+        it.dropLink(cell);
+    }
+
     /// Counts a link to `target` from a cell of the frame `f`.
     fn noteLink(it: *Interp, f: ?*Frame, target: *Var) Allocator.Error!void {
         if (f) |fr| fr.links = true;
@@ -5523,8 +5559,9 @@ pub const Interp = struct {
 
     /// Makes the cell `cell` of the frame `f` a link to `target`.
     fn relink(it: *Interp, f: *Frame, cell: *Var, target: *Var) Allocator.Error!void {
-        if (cell.v == .link) it.dropLink(cell.v.link);
+        if (cell.v == .link and cell.next_free != &uncounted) it.dropLink(cell.v.link);
         cell.v = .{ .link = target };
+        cell.next_free = null;
         try it.noteLink(f, target);
     }
 
@@ -5558,7 +5595,7 @@ pub const Interp = struct {
     /// Takes the links of the cells of a frame that ends out of the
     /// count.
     noinline fn frameLinksGone(it: *Interp, f: *Frame) void {
-        for (f.vars.items) |e| if (e.cell.v == .link) it.dropLink(e.cell.v.link);
+        for (f.vars.items) |e| if (e.cell.v == .link and e.cell.next_free != &uncounted) it.dropLink(e.cell.v.link);
         f.links = false;
     }
 
