@@ -18,6 +18,8 @@ command vwait {
         When the loop has nothing left that can end the wait, the wait can never end, and `vwait` gives an error.
 
         A new interpreter has no `vwait`: the host turns on the capability `event`.
+
+        A host that runs the events from its own loop, such as `ztcl-host.wasm` in a browser, has no wait. There `vwait` gives the error `can't wait for variable "NAME": the host runs the events` in Tcl 8.6 and in Tcl 9.1, unless the host gives a step of its own loop (`event.Host.step`), which `vwait` of Tcl 9.1 runs in place of the loop of ztcl.
     }
     returns {An empty string in Tcl 8.6. In Tcl 9.1, the time left or the list of `-extended`.}
     see {after update fileevent}
