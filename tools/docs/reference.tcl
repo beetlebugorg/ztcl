@@ -79,6 +79,7 @@ proc reference::runner {} {
 proc reference::tcl_entries {} {
     variable root
     set out [file join $root .zig-cache "reference-legacy-[pid].json"]
+    file mkdir [file dirname $out]
     set cmd [list [runner] --allow interp,file,channels,exec --tclsh [file join $root tools refdoc.tcl] legacy $out]
     if {[catch {exec {*}$cmd} message]} {
         catch {file delete $out}

@@ -15,6 +15,18 @@ check proc-fuzz core {
     inputs $out
 }
 
+# Each command gives the result of its line in tests/api/api-fuzz.tsv,
+# and a random call that differs from tclsh is a failure (ztcl#2433).
+check api-fuzz core {
+    set seed [clock format [clock seconds] -format %Y%m%d -gmt 1]
+    set out [sh [shellQuote [runner]] --allow file,channels,exec,clock,event --tclsh tools/fuzz/api-fuzz.tcl -seed $seed]
+    metric seed $seed
+    if {[regexp {(\d+) fixed calls, (\d+) random calls} $out - f r]} {
+        metric fixed $f
+        metric random $r
+    }
+}
+
 # The virtio devices of the VM take random input with no crash.
 check virtio-fuzz virtio -needs linux {
     inputs [zig build virtio-fuzz -- --seconds 30]
