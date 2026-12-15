@@ -3852,3 +3852,14 @@ test "tier 2: an outer loop with inner loops compiles as one region (#2448)" {
     var limit: u64 = 0;
     while (limit <= full) : (limit += 1) try sameLimit(nested_script, limit, 0);
 }
+
+test "a loop at the top level compiles at its first run" {
+    const it = try newInterp();
+    defer freeInterp(it);
+    if (!it.enableJit(.{})) return error.SkipZigTest;
+    const s = it.jit.?;
+    const before = s.stats.compiled;
+    const v = try it.eval("set t 0; for {set i 0} {$i < 100} {incr i} {incr t $i}; set t");
+    try testing.expectEqual(@as(i64, 4950), v.asInt().?);
+    try testing.expect(s.stats.compiled > before);
+}
