@@ -3513,48 +3513,50 @@ noinline fn outOfLine(comptime op: anytype, comptime named: Named, it: *Interp, 
 }
 
 fn exec(comptime named: Named, it: *Interp, code: *const Code, stack: [*]Value, pc_out: *u32, sp_out: *u32) Error!Value {
-    var pc = pc_out.*;
+    // The address of the instruction, not its index: the step to the
+    // next instruction is one add. Only a jump reads the base.
+    const ins = code.ins.ptr;
+    var ip: [*]const Ins = ins + pc_out.*;
     var sp = sp_out.*;
     errdefer {
-        pc_out.* = pc;
+        pc_out.* = @intCast((@intFromPtr(ip) - @intFromPtr(ins)) / @sizeOf(Ins));
         sp_out.* = sp;
     }
-    const ins = code.ins.ptr;
     const f = it.frame;
     while (true) {
-        var i = &ins[pc];
+        var i = &ip[0];
         sw: switch (i.op) {
             .push => {
                 try opPush(named, it, f, code, stack, sp, i);
                 sp += 1;
-                pc += 1;
-                i = &ins[pc];
+                ip += 1;
+                i = &ip[0];
                 continue :sw i.op;
             },
             .push_empty => {
                 try opPushEmpty(named, it, f, code, stack, sp, i);
                 sp += 1;
-                pc += 1;
-                i = &ins[pc];
+                ip += 1;
+                i = &ip[0];
                 continue :sw i.op;
             },
             .pop => {
                 sp -= 1;
-                pc += 1;
-                i = &ins[pc];
+                ip += 1;
+                i = &ip[0];
                 continue :sw i.op;
             },
             .load => {
                 try opLoad(named, it, f, code, stack, sp, i);
                 sp += 1;
-                pc += 1;
-                i = &ins[pc];
+                ip += 1;
+                i = &ip[0];
                 continue :sw i.op;
             },
             .store => {
                 try opStore(named, it, f, code, stack, sp, i);
-                pc += 1;
-                i = &ins[pc];
+                ip += 1;
+                i = &ip[0];
                 continue :sw i.op;
             },
             .access => switch (@as(Access, @fromBackingInt(@intCast(i.x)))) {
@@ -3581,227 +3583,227 @@ fn exec(comptime named: Named, it: *Interp, code: *const Code, stack: [*]Value, 
             .guard => {
                 // The two parts of `opGuard`.
                 if (guardJumps(it)) {
-                    pc = i.a;
+                    ip = ins + i.a;
                     continue;
                 }
                 try opStep(named, it, f, code, stack, sp, i);
-                pc += 1;
-                i = &ins[pc];
+                ip += 1;
+                i = &ip[0];
                 continue :sw i.op;
             },
             .guard_n => {
                 if (checksPass(it, i.b)) {
-                    pc += i.b;
+                    ip += i.b;
                 } else if (try firstCheck(it, i)) {
-                    pc = i.a;
+                    ip = ins + i.a;
                     continue;
-                } else pc += 1;
-                i = &ins[pc];
+                } else ip += 1;
+                i = &ip[0];
                 continue :sw i.op;
             },
             .step => try opStep(named, it, f, code, stack, sp, i),
             .probe => if (code.probed) |p| @import("probe.zig").fireLine(it, p, i.a) else @import("probe.zig").fireTopLine(it, i.a),
             .jump => {
-                pc = i.a;
+                ip = ins + i.a;
                 continue;
             },
             .lassign => {
                 try outOfLine(opLassign, named, it, f, code, stack, sp, i);
-                pc += 1;
-                i = &ins[pc];
+                ip += 1;
+                i = &ip[0];
                 continue :sw i.op;
             },
             .lassign_drop => {
                 try outOfLine(opLassignDrop, named, it, f, code, stack, sp, i);
                 sp -= 1;
-                pc += 1;
-                i = &ins[pc];
+                ip += 1;
+                i = &ip[0];
                 continue :sw i.op;
             },
             .lset => {
                 try outOfLine(opLset, named, it, f, code, stack, sp, i);
                 sp -= 1 + @as(u32, i.x);
-                pc += 1;
-                i = &ins[pc];
+                ip += 1;
+                i = &ip[0];
                 continue :sw i.op;
             },
             .var_exists => {
                 try outOfLine(opVarExists, named, it, f, code, stack, sp, i);
                 sp += 1;
-                pc += 1;
-                i = &ins[pc];
+                ip += 1;
+                i = &ip[0];
                 continue :sw i.op;
             },
             .store_elem => {
                 try outOfLine(opStoreElem, named, it, f, code, stack, sp, i);
                 sp -= 1;
-                pc += 1;
-                i = &ins[pc];
+                ip += 1;
+                i = &ip[0];
                 continue :sw i.op;
             },
             .lset_drop => {
                 try outOfLine(opLsetDrop, named, it, f, code, stack, sp, i);
                 sp -= 2 + @as(u32, i.x);
-                pc += 1;
-                i = &ins[pc];
+                ip += 1;
+                i = &ip[0];
                 continue :sw i.op;
             },
             .lsplice => {
                 try outOfLine(opLsplice, named, it, f, code, stack, sp, i);
                 sp += 1;
-                pc += 1;
-                i = &ins[pc];
+                ip += 1;
+                i = &ip[0];
                 continue :sw i.op;
             },
             .lsplice_drop => {
                 try outOfLine(opLspliceDrop, named, it, f, code, stack, sp, i);
-                pc += 1;
-                i = &ins[pc];
+                ip += 1;
+                i = &ip[0];
                 continue :sw i.op;
             },
             .list_shimmer => {
                 try opListShimmer(named, it, f, code, stack, sp, i);
-                pc += 1;
-                i = &ins[pc];
+                ip += 1;
+                i = &ip[0];
                 continue :sw i.op;
             },
             .str_eq_jump => {
                 if (try opStrEqJump(named, it, f, code, stack, sp, i)) {
-                    pc = i.b;
-                } else pc += 1;
-                i = &ins[pc];
+                    ip = ins + i.b;
+                } else ip += 1;
+                i = &ip[0];
                 continue :sw i.op;
             },
             .jump_false => {
                 const jump = try opJumpFalse(named, it, f, code, stack, sp, i);
                 sp -= 1;
                 if (jump) {
-                    pc = i.a;
+                    ip = ins + i.a;
                     continue;
                 }
-                pc += 1;
-                i = &ins[pc];
+                ip += 1;
+                i = &ip[0];
                 continue :sw i.op;
             },
             .jump_true => {
                 const jump = try opJumpTrue(named, it, f, code, stack, sp, i);
                 sp -= 1;
                 if (jump) {
-                    pc = i.a;
+                    ip = ins + i.a;
                     continue;
                 }
-                pc += 1;
-                i = &ins[pc];
+                ip += 1;
+                i = &ip[0];
                 continue :sw i.op;
             },
             .to_bool => {
                 try opToBool(named, it, f, code, stack, sp, i);
-                pc += 1;
-                i = &ins[pc];
+                ip += 1;
+                i = &ip[0];
                 continue :sw i.op;
             },
             .invoke => {
                 try opInvoke(named, it, f, code, stack, sp, i);
                 sp = sp - i.b + 1;
-                pc += 1;
-                i = &ins[pc];
+                ip += 1;
+                i = &ip[0];
                 continue :sw i.op;
             },
             .eval_cmd => {
                 try outOfLine(opEvalCmd, named, it, f, code, stack, sp, i);
                 sp += 1;
-                pc += 1;
-                i = &ins[pc];
+                ip += 1;
+                i = &ip[0];
                 continue :sw i.op;
             },
             .word => {
                 try opWord(named, it, f, code, stack, sp, i);
                 sp += 1;
-                pc += 1;
-                i = &ins[pc];
+                ip += 1;
+                i = &ip[0];
                 continue :sw i.op;
             },
             .node => {
                 try outOfLine(opNode, named, it, f, code, stack, sp, i);
                 sp += 1;
-                pc += 1;
-                i = &ins[pc];
+                ip += 1;
+                i = &ip[0];
                 continue :sw i.op;
             },
             .mathfunc => {
                 try opMathFunc(named, it, f, code, stack, sp, i);
                 sp = sp - i.a + 1;
-                pc += 1;
-                i = &ins[pc];
+                ip += 1;
+                i = &ip[0];
                 continue :sw i.op;
             },
             .concat => {
                 try opConcat(named, it, f, code, stack, sp, i);
                 sp = sp - i.a + 1;
-                pc += 1;
-                i = &ins[pc];
+                ip += 1;
+                i = &ip[0];
                 continue :sw i.op;
             },
             .binary => {
                 try opBinary(named, it, f, code, stack, sp, i);
                 sp -= 1;
-                pc += 1;
-                i = &ins[pc];
+                ip += 1;
+                i = &ip[0];
                 continue :sw i.op;
             },
             .unary => try outOfLine(opUnary, named, it, f, code, stack, sp, i),
             .number_form => {
                 try outOfLine(opNumberForm, named, it, f, code, stack, sp, i);
-                pc += 1;
-                i = &ins[pc];
+                ip += 1;
+                i = &ip[0];
                 continue :sw i.op;
             },
             .incr => {
                 try opIncr(named, it, f, code, stack, sp, i);
                 sp += 1;
-                pc += 1;
-                i = &ins[pc];
+                ip += 1;
+                i = &ip[0];
                 continue :sw i.op;
             },
             .incr_value => {
                 try opIncrValue(named, it, f, code, stack, sp, i);
-                pc += 1;
-                i = &ins[pc];
+                ip += 1;
+                i = &ip[0];
                 continue :sw i.op;
             },
             .lappend => {
                 try opLappend(named, it, f, code, stack, sp, i);
-                pc += 1;
-                i = &ins[pc];
+                ip += 1;
+                i = &ip[0];
                 continue :sw i.op;
             },
             .lmap_add => {
                 try outOfLine(opLmapAdd, named, it, f, code, stack, sp, i);
                 sp -= 1;
-                pc += 1;
-                i = &ins[pc];
+                ip += 1;
+                i = &ip[0];
                 continue :sw i.op;
             },
             .store_pop => {
                 try opStorePop(named, it, f, code, stack, sp, i);
                 sp -= 1;
-                pc += 1;
-                i = &ins[pc];
+                ip += 1;
+                i = &ip[0];
                 continue :sw i.op;
             },
             .incr_drop => {
                 try opIncrDrop(named, it, f, code, stack, sp, i);
-                pc += 1;
-                i = &ins[pc];
+                ip += 1;
+                i = &ip[0];
                 continue :sw i.op;
             },
             .bin_vv => {
-                if (ins[pc + 1].op == .store_pop) if (intVv(named, it, f, code, i)) |n| {
-                    pc += 1;
-                    i = &ins[pc];
+                if (ip[1].op == .store_pop) if (intVv(named, it, f, code, i)) |n| {
+                    ip += 1;
+                    i = &ip[0];
                     if (try storeInt(named, it, f, code, i.a, n)) {
-                        pc += 1;
-                        i = &ins[pc];
+                        ip += 1;
+                        i = &ip[0];
                         continue :sw i.op;
                     }
                     stack[sp] = .{ .int = n };
@@ -3810,17 +3812,17 @@ fn exec(comptime named: Named, it: *Interp, code: *const Code, stack: [*]Value, 
                 };
                 try opBinVv(named, it, f, code, stack, sp, i);
                 sp += 1;
-                pc += 1;
-                i = &ins[pc];
+                ip += 1;
+                i = &ip[0];
                 continue :sw i.op;
             },
             .bin_vi => {
-                if (ins[pc + 1].op == .store_pop) if (intVi(named, it, f, code, i)) |n| {
-                    pc += 1;
-                    i = &ins[pc];
+                if (ip[1].op == .store_pop) if (intVi(named, it, f, code, i)) |n| {
+                    ip += 1;
+                    i = &ip[0];
                     if (try storeInt(named, it, f, code, i.a, n)) {
-                        pc += 1;
-                        i = &ins[pc];
+                        ip += 1;
+                        i = &ip[0];
                         continue :sw i.op;
                     }
                     stack[sp] = .{ .int = n };
@@ -3829,98 +3831,98 @@ fn exec(comptime named: Named, it: *Interp, code: *const Code, stack: [*]Value, 
                 };
                 try opBinVi(named, it, f, code, stack, sp, i);
                 sp += 1;
-                pc += 1;
-                i = &ins[pc];
+                ip += 1;
+                i = &ip[0];
                 continue :sw i.op;
             },
             .jf_vv => {
                 if (try opJfVv(named, it, f, code, stack, sp, i)) {
-                    pc = i.c;
+                    ip = ins + i.c;
                     continue;
                 }
-                pc += 1;
-                i = &ins[pc];
+                ip += 1;
+                i = &ip[0];
                 continue :sw i.op;
             },
             .jf_vi => {
                 if (try opJfVi(named, it, f, code, stack, sp, i)) {
-                    pc = i.c;
+                    ip = ins + i.c;
                     continue;
                 }
-                pc += 1;
-                i = &ins[pc];
+                ip += 1;
+                i = &ip[0];
                 continue :sw i.op;
             },
             .dict_update => {
                 try opDictUpdate(named, it, f, code, stack, sp, i);
                 sp = sp - (1 + @as(u32, i.x)) + 1;
-                pc += 1;
-                i = &ins[pc];
+                ip += 1;
+                i = &ip[0];
                 continue :sw i.op;
             },
             .dict_update_drop => {
                 try opDictUpdateDrop(named, it, f, code, stack, sp, i);
                 sp -= 1 + @as(u32, i.x);
-                pc += 1;
-                i = &ins[pc];
+                ip += 1;
+                i = &ip[0];
                 continue :sw i.op;
             },
             .append => {
                 try opAppend(named, it, f, code, stack, sp, i);
                 sp = sp - i.b + 1;
-                pc += 1;
-                i = &ins[pc];
+                ip += 1;
+                i = &ip[0];
                 continue :sw i.op;
             },
             .ret => return stack[sp - 1],
             .foreach_init => {
                 try outOfLine(opForeachInit, named, it, f, code, stack, sp, i);
                 sp += 1;
-                pc += 1;
-                i = &ins[pc];
+                ip += 1;
+                i = &ip[0];
                 continue :sw i.op;
             },
             .lindex_slots => {
                 try outOfLine(opLindexSlots, named, it, f, code, stack, sp, i);
                 sp += 1;
-                pc += 1;
-                i = &ins[pc];
+                ip += 1;
+                i = &ip[0];
                 continue :sw i.op;
             },
             .lindex_multi => {
                 try outOfLine(opLindexMulti, named, it, f, code, stack, sp, i);
                 sp -= i.a;
-                pc += 1;
-                i = &ins[pc];
+                ip += 1;
+                i = &ip[0];
                 continue :sw i.op;
             },
             .foreach_init_lists => {
                 try outOfLine(opForeachInitLists, named, it, f, code, stack, sp, i);
                 sp = sp - i.a + 2;
-                pc += 1;
-                i = &ins[pc];
+                ip += 1;
+                i = &ip[0];
                 continue :sw i.op;
             },
             .foreach_next_lists => {
                 if (try opForeachNextLists(named, it, f, code, stack, sp, i)) {
-                    pc = i.b;
+                    ip = ins + i.b;
                     continue;
                 }
-                pc += 1;
-                i = &ins[pc];
+                ip += 1;
+                i = &ip[0];
                 continue :sw i.op;
             },
             .foreach_next => {
                 // `opForeachNext` with no check of the kinds.
                 if (try foreachAdvance(named, it, f, code, stack, sp, i)) {
-                    pc = i.b;
+                    ip = ins + i.b;
                     continue;
                 }
-                pc += 1;
-                i = &ins[pc];
+                ip += 1;
+                i = &ip[0];
                 continue :sw i.op;
             },
         }
-        pc += 1;
+        ip += 1;
     }
 }

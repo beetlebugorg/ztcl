@@ -1,0 +1,1 @@
+- The interpreter dispatches with a pointer to the instructions: 12 to 14% fewer instructions with the JIT off on loops (#2487).
