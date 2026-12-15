@@ -97,7 +97,9 @@ proc dev::lander::nextOf {repo} {
     }
     if {[catch {checkout $repo} dir]} { return $n }
     set c [dict create dir $dir]
-    while {[git $c tag -l $n] ne ""} {
+    # The tags of origin, not of the checkout: a fetch of main does not
+    # bring a new tag, so the checkout can miss the tag of a release.
+    while {[git $c ls-remote --tags origin refs/tags/$n] ne ""} {
         if {![regexp {^(.*?)(\d+)$} $n -> head num]} { return "the next release" }
         set n $head[expr {$num + 1}]
     }

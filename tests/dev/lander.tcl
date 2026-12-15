@@ -196,7 +196,11 @@ wfile $settings "work [list $tmp/work]\nrepos [list [list t $wc]]\nnext v1.0.0-b
 check "next: no tag" [lindex [dev lander next t] 1] v1.0.0-beta.1
 g $wc tag v1.0.0-beta.1
 g $wc tag v1.0.0-beta.2
-check "next: past the tags" [lindex [dev lander next t] 1] v1.0.0-beta.3
+g $wc push -q origin v1.0.0-beta.1 v1.0.0-beta.2
+# The tags are on origin only, as after a release from another clone: a
+# fetch of main does not bring them to the checkout.
+g $wc tag -d v1.0.0-beta.1 v1.0.0-beta.2
+check "next: past the tags of origin" [lindex [dev lander next t] 1] v1.0.0-beta.3
 wfile $settings "work [list $tmp/work]\nrepos [list [list t $wc]]\nnext beta\n"
 
 if {!$fails && ![info exists env(KEEP)]} { file delete -force $tmp }
