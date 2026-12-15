@@ -6627,3 +6627,21 @@ test "unicode tonfc names a bad option word as Tcl 9.1 does" {
         \\join [lappend r $m] |
     )));
 }
+
+test "an expr excerpt counts a NUL as two bytes, and proc arguments fail with the code of Tcl" {
+    const script =
+        \\set r {}
+        \\catch {expr "1.5 9 3 9 a\0b\0c\0d\0e\0f\0g"} m
+        \\lappend r [string map [list \0 0] [lindex [split $m \n] 1]]
+        \\foreach a {{{}} {{a b c}} {a(1)} {::x}} {
+        \\    catch {proc p $a {}} m o; lappend r [dict get $o -errorcode]
+        \\}
+        \\join $r |
+    ;
+    var it: tcl.Interp = undefined;
+    try it.init(std.testing.allocator);
+    defer it.deinit();
+    try std.testing.expectEqualStrings(
+        \\in expression "1.5 _@_9 3 9 a0b0c0d0e0f..."|TCL OPERATION PROC FORMALARGUMENTFORMAT|TCL OPERATION PROC FORMALARGUMENTFORMAT|TCL OPERATION PROC FORMALARGUMENTFORMAT|TCL OPERATION PROC FORMALARGUMENTFORMAT
+    , try it.str(try it.eval(script)));
+}

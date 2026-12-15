@@ -465,6 +465,30 @@ fn skipCont(s: []const u8) []const u8 {
 
 /// The message of `d` with the part of the expression around the error.
 pub fn message(a: std.mem.Allocator, text: []const u8, d: Diag) ![]const u8 {
+    // Tcl keeps a NUL as two bytes, so the limits count each NUL twice:
+    // cut the text with each NUL as C0 80, then put the NULs back.
+    if (std.mem.indexOfScalar(u8, text, 0) == null) return messageOf(a, text, d);
+    var wide: std.ArrayList(u8) = .empty;
+    var e = d;
+    for (text, 0..) |c, i| {
+        if (c == 0) {
+            try wide.appendSlice(a, "\xC0\x80");
+            if (i < d.at) e.at += 1 else if (i < d.at + d.scanned) e.scanned += 1;
+        } else try wide.append(a, c);
+    }
+    const m = try messageOf(a, wide.items, e);
+    var out: std.ArrayList(u8) = .empty;
+    var i: usize = 0;
+    while (i < m.len) : (i += 1) {
+        if (m[i] == 0xC0 and i + 1 < m.len and m[i + 1] == 0x80) {
+            try out.append(a, 0);
+            i += 1;
+        } else try out.append(a, m[i]);
+    }
+    return out.items;
+}
+
+fn messageOf(a: std.mem.Allocator, text: []const u8, d: Diag) ![]const u8 {
     var out: std.ArrayList(u8) = .empty;
     try out.appendSlice(a, d.msg);
     try out.appendSlice(a, "\nin expression \"");

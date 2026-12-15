@@ -840,11 +840,11 @@ pub fn makeProc(it: *Interp, params_v: Value, body: Value) Error!*interp.Proc {
     var has_args = false;
     for (plist, 0..) |pv, i| {
         const parts = try it.list(pv);
-        if (parts.len == 0) return it.fail("argument with no name", .{});
-        if (parts.len > 2) return it.fail("too many fields in argument specifier \"{s}\"", .{try it.str(pv)});
+        if (parts.len == 0) return it.failCode("TCL OPERATION PROC FORMALARGUMENTFORMAT", "argument with no name", .{});
+        if (parts.len > 2) return it.failCode("TCL OPERATION PROC FORMALARGUMENTFORMAT", "too many fields in argument specifier \"{s}\"", .{try it.str(pv)});
         const name = try it.str(parts[0]);
-        if (Interp.splitName(name)[1] != null) return it.fail("formal parameter \"{s}\" is an array element", .{name});
-        if (std.mem.indexOf(u8, name, "::") != null) return it.fail("formal parameter \"{s}\" is not a simple name", .{name});
+        if (Interp.splitName(name)[1] != null) return it.failCode("TCL OPERATION PROC FORMALARGUMENTFORMAT", "formal parameter \"{s}\" is an array element", .{name});
+        if (std.mem.indexOf(u8, name, "::") != null) return it.failCode("TCL OPERATION PROC FORMALARGUMENTFORMAT", "formal parameter \"{s}\" is not a simple name", .{name});
         if (i == plist.len - 1 and eql(name, "args") and parts.len == 1) {
             has_args = true;
         } else {
