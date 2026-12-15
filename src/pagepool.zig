@@ -105,6 +105,11 @@ pub const Pool = struct {
     big_bytes: usize = 0,
     /// The bytes that `trim` gave back to the system, for the counts.
     returned: u64 = 0,
+    /// Each mapping of its own, with the addresses after its run that
+    /// `grow` can use (ztcl#1641).
+    bigs: std.ArrayList(Big) = .empty,
+
+    const Big = struct { base: usize, reserved: usize };
 
     pub fn init(gpa: Allocator) Pool {
         return .{ .gpa = gpa };
@@ -119,6 +124,8 @@ pub const Pool = struct {
         }
         p.arenas.deinit(p.gpa);
         p.arenas = .empty;
+        p.bigs.deinit(p.gpa);
+        p.bigs = .empty;
         p.free_committed = 0;
     }
 
@@ -127,11 +134,7 @@ pub const Pool = struct {
     pub fn alloc(p: *Pool, len: usize) ?[*]u8 {
         std.debug.assert(len % page == 0 and len > 0);
         const n = len / page;
-        if (n > max_run) {
-            const mem = os.map(len) orelse return null;
-            p.big_bytes += len;
-            return @ptrFromInt(mem);
-        }
+        if (n > max_run) return p.allocBig(len);
         for (p.arenas.items) |a| {
             if (arena_pages - a.nused < n) continue;
             const at = a.findRun(n) orelse continue;
@@ -141,6 +144,42 @@ pub const Pool = struct {
         const a = p.newArena() orelse return null;
         if (p.take(a, 0, n)) return @ptrFromInt(a.base);
         return null;
+    }
+
+    /// A mapping of its own. On a 64-bit host it reserves 4 times `len`
+    /// of addresses, so `grow` can make a long string longer with no copy:
+    /// a reserved page holds no memory until its first write (Linux and
+    /// macOS) or its commit (Windows).
+    fn allocBig(p: *Pool, len: usize) ?[*]u8 {
+        const reserved = if (@sizeOf(usize) == 8) len * 4 else len;
+        p.bigs.ensureUnusedCapacity(p.gpa, 1) catch return null;
+        const mem = os.reserve(reserved) orelse return null;
+        if (!os.commit(mem, len)) {
+            os.release(mem, reserved);
+            return null;
+        }
+        p.bigs.appendAssumeCapacity(.{ .base = mem, .reserved = reserved });
+        p.big_bytes += len;
+        return @ptrFromInt(mem);
+    }
+
+    fn bigOf(p: *Pool, addr: usize) ?usize {
+        for (p.bigs.items, 0..) |b, i| if (b.base == addr) return i;
+        return null;
+    }
+
+    /// Makes the mapping of its own at `ptr` of `len` bytes `new_len`
+    /// bytes long at the same address, within the addresses that it
+    /// reserved. False when it has no room or is no such mapping.
+    pub fn grow(p: *Pool, ptr: [*]u8, len: usize, new_len: usize) bool {
+        std.debug.assert(len % page == 0 and new_len % page == 0 and new_len > len);
+        const addr = @intFromPtr(ptr);
+        if (len / page <= max_run) return false;
+        const i = p.bigOf(addr) orelse return false;
+        if (new_len > p.bigs.items[i].reserved) return false;
+        if (!os.commit(addr + len, new_len - len)) return false;
+        p.big_bytes += new_len - len;
+        return true;
     }
 
     /// Marks the run used, and commits each page of it that is not.
@@ -199,7 +238,9 @@ pub const Pool = struct {
         const n = len / page;
         const addr = @intFromPtr(ptr);
         if (n > max_run) {
-            os.release(addr, len);
+            const i = p.bigOf(addr) orelse unreachable;
+            os.release(addr, p.bigs.items[i].reserved);
+            _ = p.bigs.swapRemove(i);
             p.big_bytes -= len;
             p.returned += len;
             return;
@@ -366,16 +407,6 @@ const os = struct {
         return posixMap(len);
     }
 
-    /// A mapping of `len` bytes that can hold memory now.
-    fn map(len: usize) ?usize {
-        if (comptime !supported) unreachable;
-        if (windows) {
-            const p = VirtualAlloc(null, len, mem_reserve | mem_commit, page_readwrite) orelse return null;
-            return @intFromPtr(p);
-        }
-        return posixMap(len);
-    }
-
     fn posixMap(len: usize) ?usize {
         if (windows) unreachable;
         const m = std.posix.mmap(null, len, .{ .READ = true, .WRITE = true }, .{ .TYPE = .PRIVATE, .ANONYMOUS = true }, -1, 0) catch return null;
@@ -493,6 +524,30 @@ fn vmFlags(buf: []u8, addr: usize) ![]const u8 {
         if (in and std.mem.startsWith(u8, line, "VmFlags:")) return line;
     }
     return error.NotFound;
+}
+
+test "pagepool: a mapping of its own grows at its address" {
+    if (comptime !supported) return error.SkipZigTest;
+    var p = Pool.init(std.testing.allocator);
+    defer p.deinit();
+    const len: usize = 2 << 20;
+    const big = p.alloc(len).?;
+    big[len - 1] = 7;
+    // A run of an arena does not grow.
+    const small = p.alloc(page).?;
+    try std.testing.expect(!p.grow(small, page, 2 * page));
+    p.free(small, page);
+    if (@sizeOf(usize) == 8) {
+        try std.testing.expect(p.grow(big, len, 2 * len));
+        try std.testing.expectEqual(2 * len, p.big_bytes);
+        big[2 * len - 1] = 9;
+        try std.testing.expectEqual(@as(u8, 7), big[len - 1]);
+        try std.testing.expectEqual(@as(u8, 0), big[len]);
+        try std.testing.expect(!p.grow(big, 2 * len, 5 * len));
+        p.free(big, 2 * len);
+    } else p.free(big, len);
+    try std.testing.expectEqual(@as(usize, 0), p.big_bytes);
+    try std.testing.expectEqual(@as(usize, 0), p.bigs.items.len);
 }
 
 test "pagepool: the arenas of a small heap get no huge pages on Linux" {

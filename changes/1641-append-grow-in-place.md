@@ -1,0 +1,1 @@
+- **`append` grows a long string at its address** (#1641): a string of more than 1 MiB that outgrows its block gets more pages after it, with no copy, on a 64-bit host. Five appends of 1 MB to a string of 1 MB take 1.7 ms in place of 4.5 ms on a Raspberry Pi 5.

@@ -1588,7 +1588,7 @@ pub const Interp = struct {
     /// the capability `thread` on.
     thread_limits: thread_mod.Limits = .{},
 
-    const StrTail = struct { end: usize = 0, limit: usize = 0 };
+    const StrTail = struct { base: usize = 0, end: usize = 0, limit: usize = 0 };
     pub const SliceKey = struct { ptr: usize, len: usize };
     pub const lambda_list_bit: usize = 1 << (@bitSizeOf(usize) - 1);
     const chunk_size = 16 * 1024;
@@ -4530,7 +4530,18 @@ pub const Interp = struct {
         var buf: [*]u8 = undefined;
         var tail: *StrTail = undefined;
         for (&it.tails) |*t| {
-            if (cur.len > 0 and t.end == cur_end and t.limit - t.end >= extra) {
+            if (cur.len == 0 or t.end != cur_end) continue;
+            if (t.limit - t.end >= extra) {
+                buf = @constCast(cur.ptr);
+                tail = t;
+                break;
+            }
+            // A buffer of a large block can grow at its address: the
+            // bytes that other views see stay (ztcl#1641).
+            const cap = (cur_end - t.base + extra) * 2;
+            const old: [*]u8 = @ptrFromInt(t.base);
+            if (it.alloc().resize(old[0 .. t.limit - t.base], cap)) {
+                t.limit = t.base + cap;
                 buf = @constCast(cur.ptr);
                 tail = t;
                 break;
@@ -4542,7 +4553,8 @@ pub const Interp = struct {
             buf = fresh.ptr;
             tail = &it.tails[it.next_tail];
             it.next_tail = @intCast((it.next_tail + 1) % it.tails.len);
-            tail.limit = @intFromPtr(fresh.ptr) + cap;
+            tail.base = @intFromPtr(fresh.ptr);
+            tail.limit = tail.base + cap;
         }
         var at = cur.len;
         for (parts) |s| {

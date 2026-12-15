@@ -777,7 +777,30 @@ pub const Heap = struct {
     fn resize(ctx: *anyopaque, memory: []u8, _: Alignment, new_len: usize, _: usize) bool {
         const h: *Heap = @ptrCast(@alignCast(ctx));
         const s = h.find(@intFromPtr(memory.ptr)) orelse return false;
-        return new_len <= (if (s.large) s.len else s.size);
+        if (new_len <= (if (s.large) s.len else s.size)) return true;
+        return h.growLarge(s, @intFromPtr(memory.ptr), new_len);
+    }
+
+    /// Makes the large block at `addr` hold `new_len` bytes at the same
+    /// address: its mapping of the page pool has the addresses after it.
+    /// A long string of `append` grows so with no copy (ztcl#1641).
+    fn growLarge(h: *Heap, s: *Span, addr: usize, new_len: usize) bool {
+        if (!s.large or !s.pooled or addr != s.base) return false;
+        const size = std.mem.alignForward(usize, new_len, 16);
+        const old_pages = std.mem.alignForward(usize, s.len, pagepool.page);
+        const new_pages = std.mem.alignForward(usize, size, pagepool.page);
+        const c = h.charge.?;
+        if (!c.func(c.ctx, size - s.len, true)) return false;
+        if (new_pages > old_pages and !h.pool.?.grow(@ptrFromInt(s.base), old_pages, new_pages)) {
+            _ = c.func(c.ctx, size - s.len, false);
+            return false;
+        }
+        h.bytes += size - s.len;
+        h.stats.peak_bytes = @max(h.stats.peak_bytes, h.bytes);
+        s.len = size;
+        s.size = @intCast(@min(size, std.math.maxInt(u32)));
+        h.hi = @max(h.hi, s.base + size);
+        return true;
     }
 
     fn remap(ctx: *anyopaque, memory: []u8, alignment: Alignment, new_len: usize, ra: usize) ?[*]u8 {
@@ -1594,6 +1617,30 @@ test "the page pool charges each span, and a sweep gives the free pages back" {
     // A charge that fails is an allocation that fails.
     charge.limit = charge.used;
     try std.testing.expectError(error.OutOfMemory, a.alloc(u8, 5 << 20));
+}
+
+test "a large block of the page pool grows at its address, with its charge" {
+    if (!pagepool.supported or @sizeOf(usize) != 8) return error.SkipZigTest;
+    var h = Heap.init(std.testing.allocator);
+    defer h.deinit();
+    var charge: TestCharge = .{};
+    h.usePool(.{ .ctx = &charge, .func = TestCharge.func }, std.testing.allocator);
+    const a = h.allocator();
+    const buf = try a.alloc(u8, 2 << 20);
+    buf[0] = 3;
+    try std.testing.expect(a.resize(buf, 5 << 20));
+    const grown = buf.ptr[0 .. 5 << 20];
+    grown[grown.len - 1] = 4;
+    try std.testing.expectEqual(@as(u8, 3), grown[0]);
+    try std.testing.expectEqual(@as(usize, 5 << 20), charge.used);
+    try std.testing.expectEqual(h.bytes, charge.used);
+    try std.testing.expectEqual(@intFromPtr(buf.ptr), h.find(@intFromPtr(grown.ptr) + grown.len - 1).?.base);
+    // Past the reserved addresses, or past the limit, it stays.
+    try std.testing.expect(!a.resize(grown, 9 << 20));
+    charge.limit = charge.used;
+    try std.testing.expect(!a.resize(grown, 6 << 20));
+    try std.testing.expectEqual(@as(usize, 5 << 20), charge.used);
+    charge.limit = std.math.maxInt(usize);
 }
 
 test "a large string block of the page pool comes again with no charge while it is kept" {
