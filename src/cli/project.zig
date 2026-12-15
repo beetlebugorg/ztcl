@@ -642,7 +642,8 @@ test "project: read_only and write are lists of folders, relative to the project
     try testing.expectEqualStrings("data", p.write[0]);
     const ro = try resolveFolders(a, "/srv/svc", p.read_only);
     try testing.expectEqualStrings("/proc", ro[0]);
-    try testing.expectEqualStrings("/srv/svc/config", ro[1]);
+    // The separator of the host joins a relative folder (#2481).
+    try testing.expectEqualStrings(try std.fs.path.join(a, &.{ "/srv/svc", "config" }), ro[1]);
     try expectErr("format 1\nkind tool\nname a\nmain m.tcl\nread_only {a,b}", 5, "bad folder \"a,b\" in read_only: must be a path with no comma");
     try expectErr("format 1\nkind tool\nname a\nmain m.tcl\nwrite {{}}", 5, "bad folder \"\" in write: must be a path with no comma");
     try expectErr("format 1\nkind library\nread_only /proc", 3, "the key read_only is not for a project of the kind library");
