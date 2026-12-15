@@ -56,7 +56,7 @@ const Cold = union(enum) {
     slow: struct { at: Label, pc: u32, h: Helper, target: ?u32 },
     /// The memory check of a step failed after the decrement: restore
     /// the count, then the slow path.
-    restore: struct { at: Label, slow: Label },
+    restore: struct { at: Label, slow: Label, by: u32 = 1 },
     /// The epoch changed: `vm.guardJumps` decides, then the step.
     recheck: struct { at: Label, pc: u32, cold: u32, back: Label },
     /// The counter of a loop head reached zero: `tier_up` gives the
@@ -93,16 +93,33 @@ pub fn copyValue(s: *Asm, l: *const layout.Layout, dst: Reg, dst_off: i64, src: 
     try s.movMR8(try x64.at(dst, dst_off + l.value_tag), .rcx);
 }
 
-/// `dst = src * value_size` with additions. `dst` and `src` differ.
+/// `dst = src * value_size`. `dst` and `src` differ.
 pub fn scaleBy(s: *Asm, l: *const layout.Layout, dst: Reg, src: Reg) Error!void {
-    const n = l.value_size;
-    try s.movRR(dst, src);
-    var bit: u5 = 31 - @as(u5, @intCast(@clz(n)));
-    while (bit > 0) {
-        bit -= 1;
-        try s.aluRR(.add, dst, dst);
-        if ((n >> bit) & 1 != 0) try s.aluRR(.add, dst, src);
-    }
+    // One `imul` by the size of a value, a constant of the layout, in
+    // place of a chain of adds (the rule `scale-value` of
+    // `tools/jit/rules/x64.rules`). Each caller writes the flags before
+    // it reads them.
+    try s.imulRRI(dst, src, @intCast(l.value_size));
+}
+
+/// The fast path of `/` and `%` of `rax` by `rcx`, after the checks of a
+/// divisor of 0 and -1: with both in [0, 2^32), the 32-bit `div` gives
+/// the quotient in rax and the remainder in rdx, with no sign fix, and
+/// the code jumps to `done`. Else it goes on to the 64-bit `idiv` after
+/// it. It writes rdx and the flags (the rules `tier1-div-fast` and
+/// `tier1-mod-fast` of `tools/jit/rules/x64.rules`).
+pub fn divFast(s: *Asm, done: Label) Error!void {
+    const big = try s.newLabel();
+    try s.movRR32(.rdx, .rax);
+    try s.aluRR(.cmp, .rdx, .rax);
+    try s.jcc(.ne, big);
+    try s.movRR32(.rdx, .rcx);
+    try s.aluRR(.cmp, .rdx, .rcx);
+    try s.jcc(.ne, big);
+    try s.movRI32(.rdx, 0);
+    try s.divR32(.rcx);
+    try s.jmp(done);
+    s.bind(big);
 }
 
 /// The literal integer of `bin_vi` and `jf_vi` into `dst`. The
@@ -384,16 +401,18 @@ pub const Emitter = struct {
         return e.stepTo(slow_l);
     }
 
-    /// The step check with the slow path `slow_l`. It uses `rax`.
+    /// The step check with the slow path `slow_l`. It uses `rax`. The
+    /// `sub` sets CF when the limit was 0, and the restore stub adds the
+    /// step back before the slow path (the rule `tier1-step` of
+    /// `tools/jit/rules/x64.rules`).
     fn stepTo(e: *Emitter, slow_l: Label) Error!void {
         const s = e.s;
         const l = e.l;
-        try s.aluMI(.cmp, itAt(l.it_compute_limit), 0);
-        try s.jcc(.e, slow_l);
-        try s.decM(itAt(l.it_compute_limit));
+        const restore = try s.newLabel();
+        try s.aluMI(.sub, itAt(l.it_compute_limit), 1);
+        try s.jcc(.b, restore);
         try s.movRM(.rax, itAt(l.it_mem_trip));
         try s.aluRM(.cmp, .rax, itAt(l.it_mem_limit));
-        const restore = try s.newLabel();
         try s.jcc(.ae, restore);
         try e.addCold(.{ .restore = .{ .at = restore, .slow = slow_l } });
     }
@@ -424,12 +443,16 @@ pub const Emitter = struct {
         try s.movRM32(.rax, itAt(l.it_epoch));
         try s.aluRM32(.cmp, .rax, itAt(l.it_safe_epoch));
         try s.jcc(.ne, slow_l);
-        try s.aluMI(.cmp, itAt(l.it_compute_limit), @intCast(i.b));
-        try s.jcc(.b, slow_l);
+        // The `sub` sets CF when the limit is below the steps, and the
+        // restore stub adds them back before the slow path (the rule
+        // `tier1-guard-n` of `tools/jit/rules/x64.rules`).
+        const restore = try s.newLabel();
+        try s.aluMI(.sub, itAt(l.it_compute_limit), @intCast(i.b));
+        try s.jcc(.b, restore);
         try s.movRM(.rax, itAt(l.it_mem_trip));
         try s.aluRM(.cmp, .rax, itAt(l.it_mem_limit));
-        try s.jcc(.ae, slow_l);
-        try s.aluMI(.sub, itAt(l.it_compute_limit), @intCast(i.b));
+        try s.jcc(.ae, restore);
+        try e.addCold(.{ .restore = .{ .at = restore, .slow = slow_l, .by = i.b } });
         try s.jmp(e.labels[pc + i.b]);
     }
 
@@ -523,11 +546,12 @@ pub const Emitter = struct {
             try s.jcc(.e, slow_l);
             try s.aluRI(.cmp, .rcx, -1);
             try s.jcc(.e, slow_l);
+            const done = try s.newLabel();
+            try divFast(s, done);
             try s.cqo();
             try s.idiv(.rcx);
             // A remainder with the sign opposite to the divisor moves the
             // quotient down by one and the remainder up by the divisor.
-            const done = try s.newLabel();
             try s.aluRI(.cmp, .rdx, 0);
             try s.jcc(.e, done);
             try s.movRR(.r10, .rdx);
@@ -851,7 +875,7 @@ pub const Emitter = struct {
                 },
                 .restore => |c| {
                     s.bind(c.at);
-                    try s.incM(itAt(e.l.it_compute_limit));
+                    if (c.by == 1) try s.incM(itAt(e.l.it_compute_limit)) else try s.aluMI(.add, itAt(e.l.it_compute_limit), @intCast(c.by));
                     try s.jmp(c.slow);
                 },
                 .tier_up => |c| {

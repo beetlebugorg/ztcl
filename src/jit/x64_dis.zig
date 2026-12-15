@@ -183,6 +183,7 @@ fn guess(code: []const u8, p: *Parts) ?Row {
         0xF6 => if (m and ext == 0) .{ .f = .test_mi8, .a = p.rm, .d = p.disp, .i = imm8(code, p) orelse return null, .bytes = "" } else null,
         0xF7 => if (m) null else switch (ext) {
             3 => .{ .f = .neg_r64, .a = p.rm, .bytes = "" },
+            6 => if (p.w) null else .{ .f = .div_r32, .a = p.rm, .bytes = "" },
             7 => .{ .f = .idiv_r64, .a = p.rm, .bytes = "" },
             else => null,
         },
@@ -278,6 +279,7 @@ pub fn text(a: Allocator, ins: Ins, code: []const u8, at: usize) ![]const u8 {
         .neg_r64 => std.fmt.allocPrint(a, "neg {s}", .{r64(ra)}),
         .cqo => a.dupe(u8, "cqo"),
         .idiv_r64 => std.fmt.allocPrint(a, "idiv {s}", .{r64(ra)}),
+        .div_r32 => std.fmt.allocPrint(a, "div {s}", .{regs32[ra]}),
         .setcc => std.fmt.allocPrint(a, "set{s} {s}", .{ conds[row.k & 15], regs8[ra] }),
         .jcc => std.fmt.allocPrint(a, "j{s} 0x{x}", .{ conds[row.k & 15], tgt }),
         .jmp_rel32 => std.fmt.allocPrint(a, "jmp 0x{x}", .{tgt}),

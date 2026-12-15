@@ -74,6 +74,13 @@
 //! `sub qword [r15+$lim], $k`, `jb @exit`.
 //!
 //!     zig build jit-prove -- RULES [--log FILE] [--rule NAME] [--hw N]
+//!     zig build jit-prove -- RULES --search NAME [--iters N] [--len N] [--seed N]
+//!
+//! `--search` changes the reference of rule NAME at random to find a
+//! cheaper candidate (the method of STOKE). A cost table gives the cost
+//! of each instruction, and each wrong result on 1,024 random inputs adds
+//! 1,000. Each candidate with no wrong result and a new low cost gets the
+//! full proof.
 //!
 //! Copyright (c) 2026 Jeremy Collins
 //! SPDX-License-Identifier: BSD-2-Clause
@@ -380,6 +387,9 @@ const St = struct {
 
 const Path = struct { exit: []const u8, st: St };
 
+/// One application of a function with no model.
+const App = struct { name: []const u8, ins: []const Lit, outs: []const Lit };
+
 const cf = 0;
 const pf = 1;
 const zf = 2;
@@ -394,6 +404,7 @@ const Model = struct {
     places: std.StringHashMapUnmanaged([]const Lit) = .empty,
     /// The result of each operation with no model, by its text.
     ufs: std.StringHashMapUnmanaged([]const Lit) = .empty,
+    apps: std.ArrayList(App) = .empty,
     syms: std.StringHashMapUnmanaged([]const Lit) = .empty,
     rule: *const Rule,
 
@@ -463,7 +474,45 @@ const Model = struct {
         if (m.ufs.get(t.items)) |v| return v;
         const v = try m.g.inputVec(w);
         try m.ufs.put(m.a, t.items, v);
+        var all: std.ArrayList(Lit) = .empty;
+        for (ins) |x| try all.appendSlice(m.a, x);
+        try m.apps.append(m.a, .{ .name = name, .ins = all.items, .outs = v });
         return v;
+    }
+
+    /// The quotient and the remainder of the unsigned division of `x` by
+    /// `y`, 64 bits each: a function with no model, and the facts of
+    /// `axioms`.
+    fn udiv(m: *Model, x: []const Lit, y: []const Lit) !struct { []const Lit, []const Lit } {
+        const v = try m.uf("udiv", &.{ x, y }, 128);
+        return .{ v[0..64], v[64..128] };
+    }
+
+    /// The facts of the functions with no model: one function gives one
+    /// result for one input (each pair of applications), and for `udiv`
+    /// with a divisor that is not 0, the remainder is below the divisor
+    /// and the quotient is not above the dividend.
+    fn axioms(m: *Model) !Lit {
+        const g = m.g;
+        var all: Lit = sat.t;
+        for (m.apps.items, 0..) |p, i| {
+            for (m.apps.items[i + 1 ..]) |q| {
+                if (!eq(p.name, q.name)) continue;
+                const same_in = try g.eqVec(p.ins, q.ins);
+                const same_out = try g.eqVec(p.outs, q.outs);
+                all = try g.and2(all, try g.or2(sat.not(same_in), same_out));
+            }
+            if (eq(p.name, "udiv")) {
+                const x = p.ins[0..64];
+                const y = p.ins[64..128];
+                const q = p.outs[0..64];
+                const r = p.outs[64..128];
+                const zero = try g.isZero(y);
+                all = try g.and2(all, try g.or2(zero, try g.ult(r, y)));
+                all = try g.and2(all, try g.or2(zero, sat.not(try g.ult(x, q))));
+            }
+        }
+        return all;
     }
 
     fn condOf(m: *Model, st: *const St, c: u4) !Lit {
@@ -481,6 +530,10 @@ const Model = struct {
             else => unreachable,
         };
         return if (c & 1 != 0) sat.not(base) else base;
+    }
+
+    fn undefinedFlags(m: *Model, st: *St) !void {
+        for (&st.fl) |*x| x.* = try m.g.input();
     }
 
     fn setLogicFlags(m: *Model, st: *St, res: []const Lit) !void {
@@ -685,6 +738,36 @@ const Model = struct {
             st.fl[of] = if (n == 1) try g.xor2(r[63], st.fl[cf]) else try g.input();
             try m.setResultFlags(st, r);
             try m.write(st, o[0], r);
+        } else if (eq(op, "div")) {
+            // `div r32`: edx:eax by the register. With edx 0 and a
+            // divisor that is not 0, the quotient and the remainder of
+            // the unsigned division of the 64-bit values, which fit in
+            // 32 bits.
+            const d = st.r[o[0].r32][0..32];
+            const x = try g.zeroExtend(st.r[0][0..32], 64);
+            const y = try g.zeroExtend(d, 64);
+            const qr = try m.udiv(x, y);
+            const ok = try g.and2(try g.isZero(st.r[2][0..32]), sat.not(try g.isZero(d)));
+            const other = try m.uf("div32-other", &.{ st.r[2][0..32], st.r[0][0..32], d }, 64);
+            st.r[0] = try g.zeroExtend(try g.muxVec(ok, qr[0][0..32], other[0..32]), 64);
+            st.r[2] = try g.zeroExtend(try g.muxVec(ok, qr[1][0..32], other[32..64]), 64);
+            try m.undefinedFlags(st);
+        } else if (eq(op, "idiv")) {
+            // `idiv r64`: rdx:rax by the register. With rdx the sign of
+            // rax (after `cqo`), rax not negative, and a divisor above 0,
+            // the unsigned division. Each other input gives the result
+            // of a function with no model of those three inputs.
+            const d = st.r[o[0].r64];
+            const x = st.r[0];
+            var sign_ok: Lit = sat.t;
+            for (st.r[2]) |b| sign_ok = try g.and2(sign_ok, sat.not(try g.xor2(b, x[63])));
+            const pos = try g.and2(sat.not(x[63]), try g.and2(sat.not(d[63]), sat.not(try g.isZero(d))));
+            const ok = try g.and2(sign_ok, pos);
+            const qr = try m.udiv(x, d);
+            const other = try m.uf("idiv-other", &.{ st.r[2], x, d }, 128);
+            st.r[0] = try g.muxVec(ok, qr[0], other[0..64]);
+            st.r[2] = try g.muxVec(ok, qr[1], other[64..128]);
+            try m.undefinedFlags(st);
         } else if (eq(op, "cqo")) {
             const r = try g.vec(64);
             for (r) |*b| b.* = st.r[0][63];
@@ -813,13 +896,18 @@ const Outcome = struct {
     conflicts: u64,
 };
 
-fn prove(a: Allocator, r: *const Rule) !Outcome {
-    var g = try Aig.init(a);
+const Miter = struct { g: *Aig, bad: Lit, init: St, paths: [2]usize };
+
+/// The graph of the reference and the candidate of `r`, and the literal
+/// that is true for an input on which they differ.
+fn miter(a: Allocator, r: *const Rule) !Miter {
+    const g = try a.create(Aig);
+    g.* = try Aig.init(a);
     var init: St = .{ .r = undefined, .x = undefined, .fl = undefined };
     for (&init.r) |*v| v.* = try g.inputVec(64);
     for (&init.x) |*v| v.* = try g.inputVec(64);
     for (&init.fl) |*v| v.* = try g.input();
-    var m: Model = .{ .a = a, .g = &g, .init = init, .rule = r };
+    var m: Model = .{ .a = a, .g = g, .init = init, .rule = r };
     var ps: std.ArrayList(Path) = .empty;
     var qs: std.ArrayList(Path) = .empty;
     try m.run(r.ref, 0, try init.clone(a), &ps);
@@ -835,7 +923,43 @@ fn prove(a: Allocator, r: *const Rule) !Outcome {
         const lv = r.live.get(p.exit) orelse Live{};
         bad = try g.or2(bad, try g.and2(both, try diffOf(&m, lv, p, q)));
     };
-    var out: Outcome = .{ .proved = false, .why = "", .nodes = g.nodes.items.len, .paths = .{ ps.items.len, qs.items.len }, .conflicts = 0 };
+    // An input that breaks a fact of a function with no model is no input.
+    bad = try g.and2(bad, try m.axioms());
+    return .{ .g = g, .bad = bad, .init = init, .paths = .{ ps.items.len, qs.items.len } };
+}
+
+/// Random input words for round `round` of a simulation.
+fn fillWords(rnd: std.Random, words: []u64, round: usize) void {
+    for (words) |*w| w.* = switch (round % 4) {
+        0 => rnd.int(u64),
+        1 => rnd.int(u64) & rnd.int(u64),
+        2 => rnd.int(u64) | rnd.int(u64),
+        else => if (rnd.boolean()) 0 else ~@as(u64, 0),
+    };
+}
+
+/// The count of the inputs of `rounds` times 64 random inputs on which
+/// the candidate of `r` differs from the reference.
+fn wrongCount(a: Allocator, r: *const Rule, rounds: usize) !u64 {
+    const mt = try miter(a, r);
+    if (mt.bad == sat.f) return 0;
+    var prng = std.Random.DefaultPrng.init(0x2478);
+    const words = try a.alloc(u64, mt.g.inputs.items.len);
+    var n: u64 = 0;
+    for (0..rounds) |round| {
+        fillWords(prng.random(), words, round);
+        const vals = try mt.g.simulate(a, words);
+        n += @popCount(Aig.litVal(vals, mt.bad));
+    }
+    return n;
+}
+
+fn prove(a: Allocator, r: *const Rule) !Outcome {
+    const mt = try miter(a, r);
+    const g = mt.g;
+    const bad = mt.bad;
+    const init = mt.init;
+    var out: Outcome = .{ .proved = false, .why = "", .nodes = g.nodes.items.len, .paths = mt.paths, .conflicts = 0 };
     if (bad == sat.f) {
         out.proved = true;
         out.why = "the graph folds the difference to false";
@@ -846,12 +970,7 @@ fn prove(a: Allocator, r: *const Rule) !Outcome {
     const rnd = prng.random();
     const words = try a.alloc(u64, g.inputs.items.len);
     for (0..128) |round| {
-        for (words) |*w| w.* = switch (round % 4) {
-            0 => rnd.int(u64),
-            1 => rnd.int(u64) & rnd.int(u64),
-            2 => rnd.int(u64) | rnd.int(u64),
-            else => if (rnd.boolean()) 0 else ~@as(u64, 0),
-        };
+        fillWords(rnd, words, round);
         const vals = try g.simulate(a, words);
         if (Aig.litVal(vals, bad) != 0) {
             out.why = "a random input differs";
@@ -859,7 +978,7 @@ fn prove(a: Allocator, r: *const Rule) !Outcome {
         }
     }
     const model = try a.alloc(bool, g.inputs.items.len);
-    const res = try sat.satisfiable(a, &g, bad, model);
+    const res = try sat.satisfiable(a, g, bad, model);
     switch (res) {
         .unsat => {
             out.proved = true;
@@ -1019,6 +1138,10 @@ fn emitIns(s: *x64.Asm, ins: Ins, labels: *std.StringHashMapUnmanaged(x64.Label)
         return s.neg(reg(o[0].r64));
     } else if (eq(op, "cqo")) {
         return s.cqo();
+    } else if (eq(op, "idiv")) {
+        return s.idiv(reg(o[0].r64));
+    } else if (eq(op, "div")) {
+        if (@hasDecl(x64.Asm, "divR32")) return s.divR32(reg(o[0].r32));
     } else if (std.mem.startsWith(u8, op, "set")) {
         return s.setcc(condOf(find(&conds, op[3..]).?), reg(o[0].r8));
     } else if (eq(op, "push")) {
@@ -1229,14 +1352,31 @@ pub fn main(init: std.process.Init) !void {
     var only: ?[]const u8 = null;
     var hw_n: usize = 20_000;
     var log_path: ?[]const u8 = null;
+    var search_name: ?[]const u8 = null;
+    var iters: usize = 20_000;
+    var max_len: usize = 8;
+    var seed: u64 = 1;
     var k: usize = 2;
     while (k + 1 < args.len) : (k += 2) {
         if (eq(args[k], "--rule")) only = args[k + 1];
         if (eq(args[k], "--hw")) hw_n = try std.fmt.parseInt(usize, args[k + 1], 10);
         if (eq(args[k], "--log")) log_path = args[k + 1];
+        if (eq(args[k], "--search")) search_name = args[k + 1];
+        if (eq(args[k], "--iters")) iters = try std.fmt.parseInt(usize, args[k + 1], 10);
+        if (eq(args[k], "--len")) max_len = try std.fmt.parseInt(usize, args[k + 1], 10);
+        if (eq(args[k], "--seed")) seed = try std.fmt.parseInt(u64, args[k + 1], 10);
     }
     const text = try std.Io.Dir.cwd().readFileAlloc(io, args[1], a, .limited(1 << 24));
     const rules = try parseRules(a, text);
+    if (search_name) |name| {
+        for (rules) |*r| if (eq(r.name, name)) {
+            distinct = .empty;
+            for (r.distinct.items) |w| try distinct.put(a, w, {});
+            return search(a, r, iters, max_len, seed);
+        };
+        std.debug.print("no rule {s}\n", .{name});
+        std.process.exit(1);
+    }
     var region = tcl.jit.parts.mem.Region.init(64 << 20) orelse return error.NoRegion;
     var log: std.ArrayList(u8) = .empty;
     var failed: usize = 0;
@@ -1281,4 +1421,250 @@ pub fn main(init: std.process.Init) !void {
 
 test {
     _ = sat;
+}
+
+// ---- The search ----
+
+/// A cost of an instruction for the search: about the cycles of its
+/// micro-operations and of its latency on a core of x86-64 of the last
+/// ten years, with a load as 4 cycles. A table, not a measure:
+/// `measure` times the best candidates on the CPU.
+fn perfCost(ins: Ins) u32 {
+    if (ins.label != null) return 0;
+    const op = ins.op;
+    var mem_ops: u32 = 0;
+    for (ins.ops) |o| if (o == .mem) {
+        mem_ops += 1;
+    };
+    const writes_mem = ins.ops.len > 0 and ins.ops[0] == .mem;
+    var c: u32 = if (eq(op, "mov") or eq(op, "movzx") or eq(op, "movsxd")) 1 else if (eq(op, "imul")) 4 else if (eq(op, "div")) 30 else if (eq(op, "idiv")) 60 else if (eq(op, "push") or eq(op, "pop")) 3 else 2;
+    if (mem_ops > 0) c += if (writes_mem) (if (eq(op, "mov")) @as(u32, 2) else 6) else 4;
+    return c;
+}
+
+fn progCost(code: []const Ins) u32 {
+    var c: u32 = 0;
+    for (code) |ins| c += perfCost(ins);
+    return c;
+}
+
+const Pool = struct {
+    regs: std.ArrayList(u4) = .empty,
+    imms: std.ArrayList(Val) = .empty,
+    mems: std.ArrayList(MemOp) = .empty,
+    labels: std.ArrayList([]const u8) = .empty,
+
+    fn addReg(p: *Pool, a: Allocator, r: u4) !void {
+        if (r == 4) return;
+        for (p.regs.items) |x| if (x == r) return;
+        try p.regs.append(a, r);
+    }
+};
+
+fn poolOf(a: Allocator, code: []const Ins) !Pool {
+    var p: Pool = .{};
+    try p.addReg(a, 0);
+    try p.addReg(a, 1);
+    // Small constants and the sizes of the layout.
+    for ([_]i64{ 0, 1, -1, 2, 3, 4, 8, 16, 24, 32, 40 }) |v| try p.imms.append(a, .{ .n = v });
+    for (code) |ins| for (ins.ops) |o| switch (o) {
+        .r64, .r32, .r8 => |r| try p.addReg(a, r),
+        .imm => |v| try p.imms.append(a, v),
+        .mem => |m| try p.mems.append(a, m),
+        .label => |l| if (labelIndex(code, l) == null) {
+            for (p.labels.items) |x| {
+                if (eq(x, l)) break;
+            } else try p.labels.append(a, l);
+        },
+        else => {},
+    };
+    return p;
+}
+
+fn randomIns(a: Allocator, rnd: std.Random, p: *const Pool) !Ins {
+    const R = struct {
+        fn reg(r: std.Random, pl: *const Pool) Opnd {
+            return .{ .r64 = pl.regs.items[r.uintLessThan(usize, pl.regs.items.len)] };
+        }
+    };
+    const alus = [_][]const u8{ "add", "sub", "and", "or", "xor", "cmp" };
+    var ops: std.ArrayList(Opnd) = .empty;
+    var op: []const u8 = "mov";
+    const kind = rnd.uintLessThan(u8, 10);
+    switch (kind) {
+        0 => {
+            try ops.append(a, R.reg(rnd, p));
+            try ops.append(a, R.reg(rnd, p));
+        },
+        1, 2 => {
+            op = alus[rnd.uintLessThan(usize, alus.len)];
+            try ops.append(a, R.reg(rnd, p));
+            try ops.append(a, R.reg(rnd, p));
+        },
+        3 => {
+            op = alus[rnd.uintLessThan(usize, alus.len)];
+            try ops.append(a, R.reg(rnd, p));
+            try ops.append(a, .{ .imm = p.imms.items[rnd.uintLessThan(usize, p.imms.items.len)] });
+        },
+        4 => if (p.mems.items.len > 0) {
+            var m = p.mems.items[rnd.uintLessThan(usize, p.mems.items.len)];
+            m.size = 8;
+            if (rnd.boolean()) {
+                try ops.append(a, R.reg(rnd, p));
+                try ops.append(a, .{ .mem = m });
+            } else {
+                op = alus[rnd.uintLessThan(usize, alus.len)];
+                try ops.append(a, .{ .mem = m });
+                try ops.append(a, .{ .imm = p.imms.items[rnd.uintLessThan(usize, p.imms.items.len)] });
+            }
+        } else return randomIns(a, rnd, p),
+        5 => {
+            op = "imul";
+            try ops.append(a, R.reg(rnd, p));
+            try ops.append(a, R.reg(rnd, p));
+            if (rnd.boolean()) {
+                const v = p.imms.items[rnd.uintLessThan(usize, p.imms.items.len)];
+                try ops.append(a, .{ .imm = v });
+            }
+        },
+        6 => {
+            op = "neg";
+            try ops.append(a, R.reg(rnd, p));
+        },
+        else => if (p.labels.items.len > 0) {
+            op = if (kind == 9) "jmp" else try std.fmt.allocPrint(a, "j{s}", .{conds[rnd.uintLessThan(usize, conds.len)]});
+            try ops.append(a, .{ .label = p.labels.items[rnd.uintLessThan(usize, p.labels.items.len)] });
+        } else return randomIns(a, rnd, p),
+    }
+    return .{ .op = op, .ops = try ops.toOwnedSlice(a), .line = 0 };
+}
+
+/// One random change of `code`: drop, add, replace, or swap
+/// instructions, or change one operand.
+fn mutate(a: Allocator, rnd: std.Random, code: []const Ins, p: *const Pool, max_len: usize) ![]Ins {
+    var out: std.ArrayList(Ins) = .empty;
+    try out.appendSlice(a, code);
+    const n = out.items.len;
+    switch (rnd.uintLessThan(u8, 5)) {
+        0 => if (n > 0) {
+            _ = out.orderedRemove(rnd.uintLessThan(usize, n));
+        },
+        1 => if (n < max_len) try out.insert(a, rnd.uintLessThan(usize, n + 1), try randomIns(a, rnd, p)),
+        2 => if (n > 0) {
+            out.items[rnd.uintLessThan(usize, n)] = try randomIns(a, rnd, p);
+        },
+        3 => if (n > 1) {
+            const k = rnd.uintLessThan(usize, n - 1);
+            std.mem.swap(Ins, &out.items[k], &out.items[k + 1]);
+        },
+        else => if (n > 0) {
+            const k = rnd.uintLessThan(usize, n);
+            var ins = out.items[k];
+            if (ins.ops.len == 0) return out.items;
+            const ops = try a.dupe(Opnd, ins.ops);
+            const j = rnd.uintLessThan(usize, ops.len);
+            switch (ops[j]) {
+                .r64 => ops[j] = .{ .r64 = p.regs.items[rnd.uintLessThan(usize, p.regs.items.len)] },
+                .imm => ops[j] = .{ .imm = p.imms.items[rnd.uintLessThan(usize, p.imms.items.len)] },
+                .label => if (p.labels.items.len > 0) {
+                    ops[j] = .{ .label = p.labels.items[rnd.uintLessThan(usize, p.labels.items.len)] };
+                },
+                else => {},
+            }
+            ins.ops = ops;
+            out.items[k] = ins;
+        },
+    }
+    return out.items;
+}
+
+fn writeCode(a: Allocator, out: *std.ArrayList(u8), code: []const Ins) !void {
+    for (code) |ins| {
+        if (ins.label) |l| {
+            try out.print(a, "{s}:\n", .{l});
+            continue;
+        }
+        try out.print(a, "  {s}", .{ins.op});
+        for (ins.ops, 0..) |o, k| {
+            try out.appendSlice(a, if (k == 0) " " else ", ");
+            switch (o) {
+                .r64 => |r| try out.appendSlice(a, regs64[r]),
+                .r32 => |r| try out.appendSlice(a, regs32[r]),
+                .r8 => |r| try out.appendSlice(a, regs8[r]),
+                .x => |r| try out.print(a, "xmm{d}", .{r}),
+                .label => |l| try out.appendSlice(a, l),
+                .imm => |v| switch (v) {
+                    .n => |x| try out.print(a, "{d}", .{x}),
+                    .sym => |s| try out.appendSlice(a, s),
+                },
+                .mem => |m| {
+                    try out.appendSlice(a, switch (m.size) {
+                        8 => "qword ",
+                        4 => "dword ",
+                        1 => "byte ",
+                        else => "",
+                    });
+                    try out.print(a, "[{s}", .{regs64[m.base]});
+                    switch (m.disp) {
+                        .n => |x| if (x != 0) try out.print(a, "{s}0x{x}", .{ if (x < 0) "-" else "+", @abs(x) }),
+                        .sym => |s| try out.print(a, "+{s}", .{s}),
+                    }
+                    try out.append(a, ']');
+                },
+            }
+        }
+        try out.append(a, '\n');
+    }
+}
+
+/// A stochastic search for a cheaper candidate of the reference of `r`
+/// (the method of STOKE): random changes of the candidate, kept when the
+/// cost goes down or with a chance that falls with the rise of the cost.
+/// The cost is 1,000 for each of 1,024 random inputs on which the
+/// candidate differs from the reference, plus the cost of its
+/// instructions. Each candidate with no wrong input and a lower cost than
+/// the best one so far gets the full proof; the tool prints each proven
+/// one.
+fn search(a: Allocator, r: *const Rule, iters: usize, max_len: usize, seed: u64) !void {
+    var prng = std.Random.DefaultPrng.init(seed);
+    const rnd = prng.random();
+    const pool = try poolOf(a, r.ref);
+    var cur: []Ins = try a.dupe(Ins, r.ref);
+    var probe = r.*;
+    const ref_cost = progCost(r.ref);
+    var cur_cost: f64 = @floatFromInt(ref_cost);
+    var best: u32 = ref_cost;
+    std.debug.print("search {s}: the reference costs {d}\n", .{ r.name, ref_cost });
+    var tried: usize = 0;
+    for (0..iters) |it| {
+        // A restart each 500 steps, from the reference or from no code:
+        // the second finds short candidates that the changes of the
+        // reference reach only through many wrong steps.
+        if (it % 500 == 0 and it > 0) {
+            cur = if ((it / 500) % 2 == 0) try a.dupe(Ins, r.ref) else &.{};
+            cur_cost = if (cur.len == 0) 1e9 else @floatFromInt(ref_cost);
+        }
+        var arena: std.heap.ArenaAllocator = .init(std.heap.page_allocator);
+        defer arena.deinit();
+        const ta = arena.allocator();
+        const next = try mutate(a, rnd, cur, &pool, max_len);
+        probe.cand = next;
+        const wrong = wrongCount(ta, &probe, 16) catch continue;
+        tried += 1;
+        const perf = progCost(next);
+        const cost: f64 = @as(f64, @floatFromInt(wrong)) * 1000.0 + @as(f64, @floatFromInt(perf));
+        if (cost <= cur_cost or rnd.float(f64) < @exp((cur_cost - cost) / 2.0)) {
+            cur = next;
+            cur_cost = cost;
+        }
+        if (wrong == 0 and perf < best) {
+            const out = prove(ta, &probe) catch continue;
+            if (!out.proved) continue;
+            best = perf;
+            var text: std.ArrayList(u8) = .empty;
+            try writeCode(a, &text, next);
+            std.debug.print("proven, cost {d} (reference {d}): {s}\n{s}", .{ perf, ref_cost, out.why, text.items });
+        }
+    }
+    std.debug.print("search {s}: {d} candidates, best cost {d}\n", .{ r.name, tried, best });
 }

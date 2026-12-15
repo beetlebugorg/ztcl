@@ -1,0 +1,502 @@
+# The rules of the x86-64 back end of the JIT, with their reference
+# code. `zig build jit-prove -- tools/jit/rules/x64.rules` proves each
+# one. tools/jit/rules/x64.proof is the log of the last run.
+
+rule tier1-step
+# The step check of tier 1 (`stepTo` of tier1_x64.zig). A `sub` of 1
+# sets CF when the limit was 0, and the restore stub adds the 1 back.
+# The slow path calls a helper: rax and the flags are free there.
+sym $lim disp
+sym $trip disp
+sym $mlim disp
+distinct $lim $trip $mlim
+live @slow: mem
+live @end: rax mem rbx rcx rdx rsi rdi r8 r9 r10 r11 r12 r13 r14 r15 cf zf sf of pf
+ref:
+  cmp qword [r15+$lim], 0
+  je @slow
+  dec qword [r15+$lim]
+  mov rax, [r15+$trip]
+  cmp rax, [r15+$mlim]
+  jae @restore
+  jmp @end
+@restore:
+  inc qword [r15+$lim]
+  jmp @slow
+cand:
+  sub qword [r15+$lim], 1
+  jb @restore
+  mov rax, [r15+$trip]
+  cmp rax, [r15+$mlim]
+  jae @restore
+  jmp @end
+@restore:
+  inc qword [r15+$lim]
+  jmp @slow
+end
+
+rule tier1-step-bad
+# A wrong rule, to show that the proof fails: dec sets no CF.
+expect fail
+sym $lim disp
+live @slow: mem
+live @end: mem
+ref:
+  cmp qword [r15+$lim], 0
+  je @slow
+  dec qword [r15+$lim]
+cand:
+  dec qword [r15+$lim]
+  jb @restore
+  jmp @end
+@restore:
+  inc qword [r15+$lim]
+  jmp @slow
+end
+
+rule tier2-part-check
+# The step check at the start of a part of tier 2. The `sub` comes
+# first and sets CF when the limit is below the steps; each exit gives
+# the steps back. The exit stub of tier 2 adds the refund after it
+# writes the slots and the stack places, which are cells and values
+# outside the record of the interpreter. rax holds no value at the
+# start of a part: the code of an instruction writes rax before it
+# reads it, and the instructions before the check are pops with no
+# code. The next instruction writes the flags before it reads them.
+sym $lim disp
+sym $trip disp
+sym $mlim disp
+sym $k imm
+distinct $lim $trip $mlim
+live @exit: mem rbx rcx rdx rsi rdi r8 r9 r10 r11 r12 r13 r14 r15
+live @end: mem rbx rcx rdx rsi rdi r8 r9 r10 r11 r12 r13 r14 r15
+ref:
+  cmp qword [r15+$lim], $k
+  jb @exit
+  push rax
+  mov rax, [r15+$trip]
+  cmp rax, [r15+$mlim]
+  pop rax
+  jae @exit
+  sub qword [r15+$lim], $k
+cand:
+  sub qword [r15+$lim], $k
+  jb @undo
+  mov rax, [r15+$trip]
+  cmp rax, [r15+$mlim]
+  jae @undo
+  jmp @end
+@undo:
+  add qword [r15+$lim], $k
+  jmp @exit
+end
+
+rule tier2-incr
+# `incr` of a slot in a register (r8) by a register (rcx) with the
+# overflow check, and the result to a stack place (r9). The candidate
+# adds in place, and the exit of the overflow takes the step back with
+# a `sub`, which gives the old value for each input. rax and the flags
+# are free after the instruction and at the exit.
+live @over: mem rbx rcx rdx rsi rdi r8 r9 r10 r11 r12 r13 r14 r15
+live @end: mem rbx rcx rdx rsi rdi r8 r9 r10 r11 r12 r13 r14 r15
+ref:
+  mov rax, r8
+  add rax, rcx
+  jo @over
+  mov r8, rax
+  mov r9, rax
+cand:
+  add r8, rcx
+  jo @undo
+  mov r9, r8
+  jmp @end
+@undo:
+  sub r8, rcx
+  jmp @over
+end
+
+rule tier2-incr-drop
+# `incr` with no result, and the `+=` of `bin_vv` and `binary` when the
+# result goes back to the first operand.
+live @over: mem rbx rcx rdx rsi rdi r8 r9 r10 r11 r12 r13 r14 r15
+live @end: mem rbx rcx rdx rsi rdi r8 r9 r10 r11 r12 r13 r14 r15
+ref:
+  mov rax, r8
+  add rax, rcx
+  jo @over
+  mov r8, rax
+cand:
+  add r8, rcx
+  jo @undo
+  jmp @end
+@undo:
+  sub r8, rcx
+  jmp @over
+end
+
+rule tier2-sub-in-place
+# `x - y` back to x.
+live @over: mem rbx rcx rdx rsi rdi r8 r9 r10 r11 r12 r13 r14 r15
+live @end: mem rbx rcx rdx rsi rdi r8 r9 r10 r11 r12 r13 r14 r15
+ref:
+  mov rax, r8
+  sub rax, rcx
+  jo @over
+  mov r8, rax
+cand:
+  sub r8, rcx
+  jo @undo
+  jmp @end
+@undo:
+  add r8, rcx
+  jmp @over
+end
+
+rule tier2-add-self
+# x + x back to x: the undo of the candidate reads the changed x, so
+# this form is wrong, and the back end keeps the reference for it.
+expect fail
+live @over: mem rbx rcx rdx rsi rdi r8 r9 r10 r11 r12 r13 r14 r15
+live @end: mem r8
+ref:
+  mov rax, r8
+  add rax, r8
+  jo @over
+  mov r8, rax
+cand:
+  add r8, r8
+  jo @undo
+  jmp @end
+@undo:
+  sub r8, r8
+  jmp @over
+end
+
+rule tier2-incr-counted
+# The counter of a counted loop: no overflow check (#2450).
+live @end: mem rbx rcx rdx rsi rdi r8 r9 r10 r11 r12 r13 r14 r15 cf zf sf of pf
+ref:
+  mov rax, r8
+  add rax, rdx
+  mov r8, rax
+cand:
+  add r8, rdx
+end
+
+rule scale-value
+# `scaleBy` of tier1_x64.zig: the index times the size of a value (24
+# bytes on x86-64) for the address of an item of a list. The reference
+# is the chain of adds of the size in binary. Each caller writes the
+# flags before it reads them.
+live @end: mem rax rcx rdx rbx rsi rdi r8 r9 r10 r11 r12 r13 r14 r15
+ref:
+  mov rax, r9
+  add rax, rax
+  add rax, r9
+  add rax, rax
+  add rax, rax
+  add rax, rax
+cand:
+  imul rax, r9, 24
+end
+
+rule scale-value-16
+# The same rule for a size of 16 bytes.
+live @end: mem rax rcx rdx rbx rsi rdi r8 r9 r10 r11 r12 r13 r14 r15
+ref:
+  mov rax, r9
+  add rax, rax
+  add rax, rax
+  add rax, rax
+  add rax, rax
+cand:
+  imul rax, r9, 16
+end
+
+rule scale-value-40
+# The same rule for a size of 40 bytes.
+live @end: mem rax rcx rdx rbx rsi rdi r8 r9 r10 r11 r12 r13 r14 r15
+ref:
+  mov rax, r9
+  add rax, rax
+  add rax, rax
+  add rax, r9
+  add rax, rax
+  add rax, rax
+  add rax, rax
+cand:
+  imul rax, r9, 40
+end
+
+rule tier2-rotate
+# The jump back to a loop head of the form `jf_vv` (`cmp`, then a jump
+# out of the loop on a false condition). The reference is the jump and
+# the code of the head; @body is the instruction after the head. The
+# candidate compares at the jump and goes to @body on a true condition,
+# else to the head, which compares again. The flags at @body come from
+# the same compare.
+live @out: mem rax rbx rcx rdx rsi rdi r8 r9 r10 r11 r12 r13 r14 r15
+live @body: mem rax rbx rcx rdx rsi rdi r8 r9 r10 r11 r12 r13 r14 r15 cf zf sf of pf
+ref:
+  cmp r8, r9
+  jge @out
+  jmp @body
+cand:
+  cmp r8, r9
+  jl @body
+  cmp r8, r9
+  jge @out
+  jmp @body
+end
+
+rule tier1-div-fast
+# `/` of tier 1 (`arith` of tier1_x64.zig): with both operands in
+# [0, 2^32), a 32-bit `div` gives the quotient of the 64-bit `idiv`, and
+# no sign fix is due. The model of `div` and `idiv` is the unsigned
+# division of the values for these inputs, a function with no model
+# (`udiv` of jit-prove.zig), and the slow path keeps the code of the
+# reference. rdx and r10 are scratch registers of the template.
+live @slow: mem rax rbx rcx rdx rsi rdi r8 r9 r10 r11 r12 r13 r14 r15
+live @end: mem rax rbx rcx rsi rdi r8 r9 r11 r12 r13 r14 r15
+ref:
+  cmp rcx, 0
+  je @slow
+  cmp rcx, -1
+  je @slow
+  cqo
+  idiv rcx
+  cmp rdx, 0
+  je @done
+  mov r10, rdx
+  xor r10, rcx
+  jns @done
+  sub rax, 1
+@done:
+cand:
+  cmp rcx, 0
+  je @slow
+  cmp rcx, -1
+  je @slow
+  mov edx, eax
+  cmp rdx, rax
+  jne @big
+  mov edx, ecx
+  cmp rdx, rcx
+  jne @big
+  mov edx, 0
+  div ecx
+  jmp @done
+@big:
+  cqo
+  idiv rcx
+  cmp rdx, 0
+  je @done
+  mov r10, rdx
+  xor r10, rcx
+  jns @done
+  sub rax, 1
+@done:
+end
+
+rule tier1-mod-fast
+# `%` of tier 1: the same fast path, and the remainder to rax.
+live @slow: mem rax rbx rcx rdx rsi rdi r8 r9 r10 r11 r12 r13 r14 r15
+live @end: mem rax rbx rcx rsi rdi r8 r9 r11 r12 r13 r14 r15
+ref:
+  cmp rcx, 0
+  je @slow
+  cmp rcx, -1
+  je @slow
+  cqo
+  idiv rcx
+  cmp rdx, 0
+  je @done
+  mov r10, rdx
+  xor r10, rcx
+  jns @done
+  add rdx, rcx
+@done:
+  mov rax, rdx
+cand:
+  cmp rcx, 0
+  je @slow
+  cmp rcx, -1
+  je @slow
+  mov edx, eax
+  cmp rdx, rax
+  jne @big
+  mov edx, ecx
+  cmp rdx, rcx
+  jne @big
+  mov edx, 0
+  div ecx
+  jmp @done
+@big:
+  cqo
+  idiv rcx
+  cmp rdx, 0
+  je @done
+  mov r10, rdx
+  xor r10, rcx
+  jns @done
+  add rdx, rcx
+@done:
+  mov rax, rdx
+end
+
+rule tier1-div-fast-signed
+# A wrong fast path: a test of the model of `idiv`. A check of the low
+# 32 bits only lets a negative dividend take the unsigned `div`.
+expect fail
+live @slow: mem rax rbx rcx rdx rsi rdi r8 r9 r10 r11 r12 r13 r14 r15
+live @end: mem rax
+ref:
+  cmp rcx, 0
+  je @slow
+  cmp rcx, -1
+  je @slow
+  cqo
+  idiv rcx
+  cmp rdx, 0
+  je @done
+  mov r10, rdx
+  xor r10, rcx
+  jns @done
+  sub rax, 1
+@done:
+cand:
+  cmp rcx, 0
+  je @slow
+  cmp rcx, -1
+  je @slow
+  mov edx, 0
+  div ecx
+end
+
+rule tier2-mod-fast
+# `%` of tier 2 (`arith` of tier2_x64.zig): the fast path of
+# `tier1-mod-fast` between the push and the pop of rdx and rsi, which
+# are stack places of tier 2.
+live @over: mem rax rbx rcx rdx rsi rdi r8 r9 r10 r11 r12 r13 r14 r15
+live @end: mem rax rbx rcx rdx rsi rdi r8 r9 r10 r11 r12 r13 r14 r15
+ref:
+  mov rcx, r9
+  cmp rcx, 0
+  je @over
+  cmp rcx, -1
+  je @over
+  push rdx
+  push rsi
+  cqo
+  idiv rcx
+  cmp rdx, 0
+  je @done
+  mov rsi, rdx
+  xor rsi, rcx
+  jns @done
+  add rdx, rcx
+@done:
+  mov rax, rdx
+  pop rsi
+  pop rdx
+cand:
+  mov rcx, r9
+  cmp rcx, 0
+  je @over
+  cmp rcx, -1
+  je @over
+  push rdx
+  push rsi
+  mov edx, eax
+  cmp rdx, rax
+  jne @big
+  mov edx, ecx
+  cmp rdx, rcx
+  jne @big
+  mov edx, 0
+  div ecx
+  jmp @done
+@big:
+  cqo
+  idiv rcx
+  cmp rdx, 0
+  je @done
+  mov rsi, rdx
+  xor rsi, rcx
+  jns @done
+  add rdx, rcx
+@done:
+  mov rax, rdx
+  pop rsi
+  pop rdx
+end
+
+rule tier1-guard-n
+# The step check of `guard_n` of tier 1 (`guardN` of tier1_x64.zig)
+# after its check of the epoch: the `sub` first, and the restore stub
+# adds the steps back before the slow path, which sees the state before
+# the check. The slow path calls a helper: rax and the flags are free.
+sym $lim disp
+sym $trip disp
+sym $mlim disp
+sym $k imm
+distinct $lim $trip $mlim
+live @slow: mem rbx rcx rdx rsi rdi r8 r9 r10 r11 r12 r13 r14 r15
+live @next: mem rbx rcx rdx rsi rdi r8 r9 r10 r11 r12 r13 r14 r15
+ref:
+  cmp qword [r15+$lim], $k
+  jb @slow
+  mov rax, [r15+$trip]
+  cmp rax, [r15+$mlim]
+  jae @slow
+  sub qword [r15+$lim], $k
+  jmp @next
+cand:
+  sub qword [r15+$lim], $k
+  jb @restore
+  mov rax, [r15+$trip]
+  cmp rax, [r15+$mlim]
+  jae @restore
+  jmp @next
+@restore:
+  add qword [r15+$lim], $k
+  jmp @slow
+end
+
+rule tier2-compare-jump
+# `binary` with a compare of two integer stack places of tier 2, then
+# `jump_false` of the result, which pops it. The search of
+# `jit-prove --search search-compare-jump` found the candidate: the
+# branch reads the flags of the compare. rax, the result place (r10),
+# and the flags are free after the jump.
+live @false: mem rbx rcx rdx rsi rdi r8 r9 r11 r12 r13 r14 r15
+live @end: mem rbx rcx rdx rsi rdi r8 r9 r11 r12 r13 r14 r15
+ref:
+  mov rax, r8
+  cmp rax, r9
+  setl al
+  movzx eax, al
+  mov r10, rax
+  cmp r10, 0
+  je @false
+cand:
+  cmp r8, r9
+  jge @false
+end
+
+rule tier2-compare-jump-true
+# The same with `jump_true` and `>=`.
+live @true: mem rbx rcx rdx rsi rdi r8 r9 r11 r12 r13 r14 r15
+live @end: mem rbx rcx rdx rsi rdi r8 r9 r11 r12 r13 r14 r15
+ref:
+  mov rax, r8
+  cmp rax, r9
+  setge al
+  movzx eax, al
+  mov r10, rax
+  cmp r10, 0
+  jne @true
+cand:
+  cmp r8, r9
+  jge @true
+end

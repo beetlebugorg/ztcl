@@ -199,6 +199,11 @@ pub const Aig = struct {
         return bad;
     }
 
+    /// `x < y` as unsigned values: the borrow of `x - y`.
+    pub fn ult(g: *Aig, x: []const Lit, y: []const Lit) !Lit {
+        return not((try g.add(x, try g.notVec(y), t)).carry);
+    }
+
     pub fn isZero(g: *Aig, x: []const Lit) !Lit {
         var any: Lit = f;
         for (x) |b| any = try g.or2(any, b);

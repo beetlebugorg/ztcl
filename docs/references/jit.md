@@ -173,3 +173,21 @@ Kostya M. and contributors, "benchmarks". https://github.com/kostya/benchmarks, 
 **License:** MIT
 
 **How ztcl uses it:** `tools/bench/kostya.tcl` runs the programs as a performance gate against `tclsh`. The files are not in the ztcl repository. `tools/fetch/fetch-kostya.tcl` gets them at the commit above.
+
+## Proofs and the search of machine code
+
+### A stochastic search for machine code
+
+Eric Schkufza, Rahul Sharma, and Alex Aiken, "Stochastic Superoptimization", ASPLOS 2013. https://doi.org/10.1145/2451116.2451150
+
+**License:** Paper. STOKE is Apache-2.0.
+
+**How ztcl uses it:** `jit-prove --search` (`tools/jit/jit-prove.zig`) follows the method of the paper: random changes of a candidate, a cost of the wrong results on test inputs plus a cost of the instructions, and a full proof of each candidate with no wrong result. The cost table and the changes are our own.
+
+### A CDCL SAT solver
+
+Niklas Eén and Niklas Sörensson, "An Extensible SAT-solver", SAT 2003. https://doi.org/10.1007/978-3-540-24605-3_37
+
+**License:** Paper. MiniSat is MIT.
+
+**How ztcl uses it:** `tools/jit/sat.zig` uses the methods of the paper and of the common SAT text books: two watched literals, the learned clause at the first unique implication point, and the activity order of the variables. The and-inverter graph with structural hashing and the Tseitin clauses are text book methods. No source file of MiniSat was read.

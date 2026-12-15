@@ -106,7 +106,7 @@ set kindsOf {
     mov_mi64 rdi mov_mi32 rdi alu_mi64 rdia alu_mi32 rdia mov_mi8 rdj cmp_mi8 rdj test_mi8 rdj
     inc_m64 rd dec_m64 rd jmp_m rd call_m rd
     mov_ri32 ri and_ri32 ri alu_ri64 ria alu_ri32 ria imul_rri64 rri
-    neg_r64 r idiv_r64 r jmp_r64 r call_r64 r push r pop r setcc rc jcc c
+    neg_r64 r idiv_r64 r div_r32 r jmp_r64 r call_r64 r push r pop r setcc rc jcc c
     jmp_rel32 {} cqo {} ret {} int3 {} ud2 {} nop {}
 }
 # The text of an instruction form. K is the index of the operation.
@@ -160,6 +160,7 @@ proc text {f a b d i k} {
         alu_ri32 {return "[lindex $alus $k 0] $A32, $i"}
         neg_r64 {return "neg $A64"}
         idiv_r64 {return "idiv $A64"}
+        div_r32 {return "div $A32"}
         jmp_r64 {return "jmp $A64"}
         call_r64 {return "call $A64"}
         push {return "push $A64"}
@@ -347,7 +348,7 @@ for {set a 0} {$a < 32} {incr a} {
     foreach i $imms {addForm imul_rri64 $a_ $b_ 0 $i 0}
 }
 for {set a 0} {$a < 16} {incr a} {
-    foreach f {neg_r64 idiv_r64 jmp_r64 call_r64 push pop} {addForm $f $a 0 0 0 0}
+    foreach f {neg_r64 idiv_r64 div_r32 jmp_r64 call_r64 push pop} {addForm $f $a 0 0 0 0}
     for {set k 0} {$k < 16} {incr k} {addForm setcc $a 0 0 0 $k}
 }
 for {set k 0} {$k < 16} {incr k} {addForm jcc 0 0 0 0 $k}

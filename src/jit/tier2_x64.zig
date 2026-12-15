@@ -155,6 +155,12 @@ const Slow = struct { at: Label, pc: u32, saved: ?Reg = null };
 /// A jump from `pc` to `to` that writes places to the value stack first.
 const Fix = struct { at: Label, pc: u32, to: u32 };
 
+/// The undo of an add or a sub in place before the overflow exit `to`
+/// (the rules `tier2-incr` and `tier2-incr-drop` of
+/// `tools/jit/rules/x64.rules`): `r op by` gives back the value of `r`
+/// before the instruction.
+const Undo = struct { at: Label, pc: u32, r: Reg, by: Reg, op: x64.Alu, to: Label };
+
 const Emitter = struct {
     s: *Asm,
     a: Allocator,
@@ -180,6 +186,7 @@ const Emitter = struct {
     known: []?f64,
     exits: std.ArrayList(Exit) = .empty,
     slows: std.ArrayList(Slow) = .empty,
+    undos: std.ArrayList(Undo) = .empty,
     fixes: std.ArrayList(Fix) = .empty,
     /// The error stubs of calls that kept the integer slot registers.
     kept: std.ArrayList(Fix) = .empty,
@@ -525,11 +532,12 @@ const Emitter = struct {
             try s.jcc(.e, over.?);
             try s.push(.rdx);
             try s.push(.rsi);
+            const done = try s.newLabel();
+            try tier1.divFast(s, done);
             try s.cqo();
             try s.idiv(.rcx);
             // A remainder with the sign opposite to the divisor moves the
             // quotient down by one and the remainder up by the divisor.
-            const done = try s.newLabel();
             try s.aluRI(.cmp, .rdx, 0);
             try s.jcc(.e, done);
             try s.movRR(.rsi, .rdx);
@@ -616,6 +624,7 @@ const Emitter = struct {
                     try s.movRM(.rax, .{ .base = .rax, .disp = @offsetOf(jit.EnterCtx, "counters") });
                     try s.aluMI32(.add, try x64.at(.rax, (@as(i64, e.heads) + 1 + e.loop) * 4), 1);
                 }
+                if (pc == e.p.back and try e.rotate(pc)) return true;
                 try s.jmp(try e.target(pc, i.a));
             },
             .push => if (e.code.lits[i.a] == .int) {
@@ -647,28 +656,37 @@ const Emitter = struct {
                 // The counter of a counted loop needs no overflow check (#2450).
                 const safe = e.p.proven == pc;
                 const over = if (safe) undefined else try e.guardExit(pc, e.left[pc - e.p.head]);
-                try s.movRR(.rax, r);
                 const by = if (i.op == .incr_value) e.place(d - 1) else e.constReg(false, pc) orelse blk: {
                     try e.incrBy(pc, .rcx);
                     break :blk Reg.rcx;
                 };
-                try s.aluRR(.add, .rax, by);
-                if (!safe) try s.jcc(.o, over);
-                try s.movRR(r, .rax);
+                // The add in place (the rules `tier2-incr`,
+                // `tier2-incr-drop`, and `tier2-incr-counted`).
+                if (safe) try s.aluRR(.add, r, by) else try e.inPlace(pc, .add, r, by, over);
                 switch (i.op) {
-                    .incr => try s.movRR(e.place(d), .rax),
-                    .incr_value => try s.movRR(e.place(d - 1), .rax),
+                    .incr => try s.movRR(e.place(d), r),
+                    .incr_value => try s.movRR(e.place(d - 1), r),
                     else => {},
                 }
             },
             .bin_vv, .bin_vi => {
                 const y = if (i.op == .bin_vv) e.slotReg(i.b).? else try e.lit(i.b, .rcx);
-                const over = try e.overflowExit(@fromBackingInt(@intCast(i.x)), pc);
+                const bop: expr.BinOp = @fromBackingInt(@intCast(i.x));
+                const over = try e.overflowExit(bop, pc);
+                // `x = x + y` and `x = x - y` in place (the rules
+                // `tier2-incr-drop` and `tier2-sub-in-place`).
+                const x = e.slotReg(i.a).?;
+                if ((bop == .add or bop == .sub) and e.p.nextIs(e.code, e.targets, pc, .store_pop) and e.code.ins[pc + 1].a == i.a) {
+                    try e.inPlace(pc, if (bop == .add) .add else .sub, x, y, over.?);
+                    e.skip = true;
+                    return true;
+                }
                 try s.movRR(.rax, e.slotReg(i.a).?);
                 try e.arith(@fromBackingInt(@intCast(i.x)), over, y);
                 try e.result(pc, d);
             },
             .binary => {
+                if (try e.compareJump(pc)) return true;
                 const over = try e.overflowExit(@fromBackingInt(@intCast(i.x)), pc);
                 try s.movRR(.rax, e.place(d - 2));
                 try e.arith(@fromBackingInt(@intCast(i.x)), over, e.place(d - 1));
@@ -1547,6 +1565,82 @@ const Emitter = struct {
         }
     }
 
+    /// The jump back to a head that is a compare and a branch out of the
+    /// loop: the compare runs at the jump, and a true condition goes to
+    /// the instruction after the head with no jump to the head (the rule
+    /// `tier2-rotate` of `tools/jit/rules/x64.rules`). A false condition
+    /// goes to the head, which compares again and leaves the loop. True
+    /// when it wrote the code.
+    fn rotate(e: *Emitter, pc: u32) Error!bool {
+        const h = e.p.head;
+        const i = e.code.ins[h];
+        if (e.code.ins[pc].a != h or (i.op != .jf_vv and i.op != .jf_vi)) return false;
+        if (h + 1 > e.p.back or e.targets[1] or !e.p.seen[1]) return false;
+        if (!e.p.noCallAt(e.code, h) or e.needsFix(pc, h) or e.needsFix(h, h + 1)) return false;
+        for (e.xregs) |x| if (x != null) return false;
+        for (e.p.parts) |pt| if (pt.first <= h and h <= pt.last and checkAt(e.code, pt) == h and pt.steps > 0) return false;
+        const y = if (i.op == .jf_vv) e.slotReg(i.b).? else try e.lit(i.b, .rcx);
+        try e.s.aluRR(.cmp, e.slotReg(i.a).?, y);
+        try e.s.jcc(compareCond(@fromBackingInt(@intCast(i.x))), e.labels[1]);
+        try e.s.jmp(e.labels[0]);
+        return true;
+    }
+
+    /// A compare of two integer places and the `jump_false` or
+    /// `jump_true` after it as one compare and one branch: the branch
+    /// reads the flags of the compare, and no register holds the result,
+    /// which the jump pops (the rule `tier2-compare-jump` of
+    /// `tools/jit/rules/x64.rules`). True when it wrote the code.
+    fn compareJump(e: *Emitter, pc: u32) Error!bool {
+        const i = e.code.ins[pc];
+        const op: expr.BinOp = @fromBackingInt(@intCast(i.x));
+        switch (op) {
+            .lt, .le, .gt, .ge, .eq, .ne => {},
+            else => return false,
+        }
+        const nx = pc + 1;
+        const jf = e.p.nextIs(e.code, e.targets, pc, .jump_false);
+        if (!jf and !e.p.nextIs(e.code, e.targets, pc, .jump_true)) return false;
+        if (!e.p.noCallAt(e.code, nx)) return false;
+        // A register move of the edge to the jump goes between the
+        // compare and the jump in the plain code: no fusion then.
+        if (e.needsFix(pc, nx)) return false;
+        for (e.p.parts) |pt| if (pt.first <= nx and nx <= pt.last and checkAt(e.code, pt) == nx and pt.steps > 0) return false;
+        const d = e.depth(pc);
+        const c = compareCond(op);
+        try e.s.aluRR(.cmp, e.place(d - 2), e.place(d - 1));
+        try e.s.jcc(if (jf) @fromBackingInt(@intCast(@backingInt(c) ^ 1)) else c, try e.target(nx, e.code.ins[nx].a));
+        e.skip = true;
+        return true;
+    }
+
+    fn emitUndos(e: *Emitter) Error!void {
+        for (e.undos.items) |x| {
+            e.s.bind(x.at);
+            e.s.mark(x.pc);
+            try e.s.aluRR(x.op, x.r, x.by);
+            try e.s.jmp(x.to);
+        }
+    }
+
+    /// `r = r op by` with the overflow check, in place: the exit `over`
+    /// first takes the operation back. When `by` is `r`, the undo has
+    /// no operand, and the operation goes through `rax` (the rule
+    /// `tier2-add-self`).
+    fn inPlace(e: *Emitter, pc: u32, op: x64.Alu, r: Reg, by: Reg, over: Label) Error!void {
+        if (r == by) {
+            try e.s.movRR(.rax, r);
+            try e.s.aluRR(op, .rax, by);
+            try e.s.jcc(.o, over);
+            try e.s.movRR(r, .rax);
+            return;
+        }
+        const undo = try e.s.newLabel();
+        try e.undos.append(e.a, .{ .at = undo, .pc = pc, .r = r, .by = by, .op = if (op == .add) .sub else .add, .to = over });
+        try e.s.aluRR(op, r, by);
+        try e.s.jcc(.o, undo);
+    }
+
     fn emitFixes(e: *Emitter) Error!void {
         for (e.fixes.items) |x| {
             e.s.bind(x.at);
@@ -1739,6 +1833,7 @@ pub fn assemble(a: Allocator, s: *Asm, code: *const vm.Code, info: *const verify
     defer e.consts.deinit(a);
     defer e.xconsts.deinit(a);
     defer e.slows.deinit(a);
+    defer e.undos.deinit(a);
     defer e.fixes.deinit(a);
     defer e.kept.deinit(a);
     // The registers of the largest inline body stay free of constants.
@@ -1796,18 +1891,19 @@ pub fn assemble(a: Allocator, s: *Asm, code: *const vm.Code, info: *const verify
         s.bind(labels[k]);
         s.mark(pc);
         if (check) {
-            try s.aluMI(.cmp, Emitter.itAt(l.it_compute_limit), @intCast(pt.steps));
-            try s.jcc(.b, try e.exit(pc, 0));
+            // The `sub` sets CF when the limit is below the steps, and
+            // each exit gives the steps back (the rule
+            // `tier2-part-check`).
+            const back = try e.exit(pc, pt.steps);
+            try s.aluMI(.sub, Emitter.itAt(l.it_compute_limit), @intCast(pt.steps));
+            try s.jcc(.b, back);
             // The memory check of a step, as in tier 1: a stop of the
             // thread (`thread.stopWorker`) stores zero in `mem_limit`, and
-            // a loop with no call sees it only here. `rax` can hold a
-            // value of the instruction before, and `pop` keeps the flags.
-            try s.push(.rax);
+            // a loop with no call sees it only here. `rax` holds no value
+            // at the start of a part.
             try s.movRM(.rax, Emitter.itAt(l.it_mem_trip));
             try s.aluRM(.cmp, .rax, Emitter.itAt(l.it_mem_limit));
-            try s.pop(.rax);
-            try s.jcc(.ae, try e.exit(pc, 0));
-            try s.aluMI(.sub, Emitter.itAt(l.it_compute_limit), @intCast(pt.steps));
+            try s.jcc(.ae, back);
         }
         if (!p.seen[k]) {
             try s.ud2();
@@ -1823,6 +1919,7 @@ pub fn assemble(a: Allocator, s: *Asm, code: *const vm.Code, info: *const verify
     // The last instruction of a loop is its jump back: no fall through.
     try s.ud2();
     try e.emitFixes();
+    try e.emitUndos();
     try e.emitSlows();
     try e.emitStubs();
     try e.emitExits();

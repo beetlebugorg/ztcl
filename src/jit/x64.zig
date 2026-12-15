@@ -396,6 +396,14 @@ pub const Asm = struct {
         try s.reserve();
         try s.op(null, true, &.{ 0x0F, 0xAF }, num(dst), rmR(src), .none);
     }
+    /// `div r32`: edx:eax by `src`, the quotient to eax and the
+    /// remainder to edx, each zero-extended to 64 bits. A quotient above
+    /// 32 bits or a divisor of 0 faults, so a caller first clears edx and
+    /// checks the divisor.
+    pub fn divR32(s: *Asm, src: Reg) Allocator.Error!void {
+        try s.reserve();
+        try s.op(null, false, &.{0xF7}, 6, rmR(src), .none);
+    }
     /// `imul dst, src, v`: the low 64 bits of `src * v`. CF and OF are
     /// set on a signed overflow; SF, ZF, and PF have no defined value.
     pub fn imulRRI(s: *Asm, dst: Reg, src: Reg, v: i32) Allocator.Error!void {
@@ -619,6 +627,7 @@ pub const Form = enum {
     neg_r64,
     cqo,
     idiv_r64,
+    div_r32,
     setcc,
     jcc,
     jmp_rel32,
@@ -697,6 +706,7 @@ pub fn encodeRow(s: *Asm, row: Row) Allocator.Error!void {
         .neg_r64 => try s.neg(ra),
         .cqo => try s.cqo(),
         .idiv_r64 => try s.idiv(ra),
+        .div_r32 => try s.divR32(ra),
         .setcc => try s.setcc(@fromBackingInt(@intCast(@as(u4, @intCast(row.k)))), ra),
         .jcc, .jmp_rel32 => {
             const l = try s.newLabel();

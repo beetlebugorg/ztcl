@@ -1,0 +1,43 @@
+# The targets of the search of `jit-prove --search NAME`: hot shapes of
+# the JIT code from jit-hot.zig, each with its live registers. Each
+# target has only the reference.
+
+rule search-incr-counted
+# The counter of a counted loop of tier 2.
+live @end: mem rbx rcx rdx rsi rdi r8 r9 r10 r11 r12 r13 r14 r15 cf zf sf of pf
+ref:
+  mov rax, r8
+  add rax, rdx
+  mov r8, rax
+cand:
+end
+
+rule search-scale
+# `scaleBy` of tier 1 before the rule `scale-value`.
+live @end: mem rax rcx rdx rbx rsi rdi r8 r9 r10 r11 r12 r13 r14 r15
+ref:
+  mov rax, r9
+  add rax, rax
+  add rax, r9
+  add rax, rax
+  add rax, rax
+  add rax, rax
+cand:
+end
+
+rule search-compare-jump
+# A compare of two stack places of tier 2 into a place (`binary` with
+# `<`), then `jump_false` of that place, which no later instruction
+# reads. rax and the flags are free after it.
+live @false: mem rbx rcx rdx rsi rdi r8 r9 r11 r12 r13 r14 r15
+live @end: mem rbx rcx rdx rsi rdi r8 r9 r11 r12 r13 r14 r15
+ref:
+  mov rax, r8
+  cmp rax, r9
+  setl al
+  movzx eax, al
+  mov r10, rax
+  cmp r10, 0
+  je @false
+cand:
+end

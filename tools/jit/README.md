@@ -38,7 +38,7 @@ zig-out/bin/ztcl --allow file,channels,exec,env --tclsh tools/jit/jit-asm-golden
 The end of `--check`:
 
 ```text
-rows: 9189
+rows: 9205
 golden table: same
 ```
 
@@ -111,6 +111,12 @@ zig build jit-prove -- tools/jit/rules/x64.rules [--rule NAME] [--hw N] [--log F
 
 ```text
 tier1-step: PROVED: UNSAT; 3996 nodes, paths 3 and 3; CPU: 20000 runs equal
+```
+
+`--search NAME` looks for a cheaper candidate of the reference of rule NAME with a stochastic search, as STOKE does. Each step makes one random change to the candidate. A cost table gives the cost of each instruction, and each of 1,024 random inputs with a wrong result adds 1,000. The search keeps a change when the cost goes down, and with a small chance when it goes up. Each candidate with no wrong input and a lower cost than the best one gets the full proof, and the tool prints each proven one. `rules/x64-search.rules` has the targets: hot shapes from jit-hot.zig with only a reference. `--iters N` (20,000), `--len N` (8), and `--seed N` set the search. The rule `tier2-compare-jump` came from this search.
+
+```sh
+zig build jit-prove -- tools/jit/rules/x64-search.rules --search search-compare-jump
 ```
 
 ## jit-probe.zig
