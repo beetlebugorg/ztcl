@@ -1,0 +1,1 @@
+- **The separation of the work in flight** (#2497): `./dev sep` gives the distance of each pair of live branches by the functions that they change, and each pair below the separation minimum. `./dev sep order` gives an order to land them.

@@ -309,3 +309,9 @@ check sqlite-fresh sqlite -limit 900 {
 }
 
 }
+
+# The separation of the branches in flight (./dev sep, ztcl#2497), on a
+# small repository of its own.
+check sep core {
+    sh [shellQuote [runner]] --allow file,channels,exec,env --tclsh tests/dev/sep.tcl
+}

@@ -32,6 +32,7 @@ usage: ./dev COMMAND SUBCOMMAND ?OPTIONS?
 | `gate.tcl` | `./dev gate`: the gate of main, its steps, and the freeze of the lander. |
 | `queue.tcl` | `./dev queue`: the queue of each worker, as data in the work folder of the lander. |
 | `coord.tcl` | `./dev coord`: the rules of the coordinator for each event, and the tools of a coordinator agent. |
+| `sep.tcl` | `./dev sep`: the distance of the branches in flight by the functions that they change, the pairs below the separation minimum, and an order to land (ztcl#2497). |
 | `gui.tcl`, `panel/` | `./dev gui`: the panel of the checks in a ztk window. |
 | `report.tcl`, `shot.tcl` | `./dev report` and the pictures of the browser tests. |
 | `lib/` | The shared code of the dev tool: paths, events, and the base commands. |

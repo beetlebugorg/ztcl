@@ -23,7 +23,7 @@ namespace eval dev::check {
     area core -ci test \
         -roots [list $runner src/ztcl.zig src/shell_tests.zig src/capi.zig tools/boot/ztinit.zig] \
         -globs {src/**/*.zig src/**/*.tcl tools/**/*.zig tests/** packaging/**
-                tools/*.tcl tools/bench/*.tcl tools/bench/size-* tools/docs/*.tcl tools/fetch/* tools/claude/* tools/dev/lander.tcl tools/dev/lander/* tools/dev/gate.tcl tools/dev/queue.tcl tools/dev/coord.tcl
+                tools/*.tcl tools/bench/*.tcl tools/bench/size-* tools/docs/*.tcl tools/fetch/* tools/claude/* tools/dev/lander.tcl tools/dev/lander/* tools/dev/gate.tcl tools/dev/queue.tcl tools/dev/coord.tcl tools/dev/sep.tcl
                 tools/fuzz/*.tcl tools/gen/*.tcl tools/jit/*.tcl tools/suite/*.tcl tools/test/*.tcl
                 tools/tsan/*.tcl tools/wasm/*.tcl tools/avr/*.tcl bench/sum.tcl} \
         -skip {tests/site.tcl tools/*/markdown-* tools/test/tls-interop.tcl
