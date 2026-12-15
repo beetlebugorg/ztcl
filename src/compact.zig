@@ -5,6 +5,8 @@
 //! namespaces, the point programs, the global and namespace variables,
 //! and the values of the embedder in `roots`. The caches and the
 //! compiled forms stay behind. A proc compiles again at its next call.
+//! The probes of `ztcl::probe` and their records stay: the probes move
+//! to the new arena, and each attaches to the copy of its target.
 //!
 //! The walk uses a work list, so a deep list uses no native stack. A map
 //! from each old list object to its copy keeps shared lists shared.
@@ -56,6 +58,9 @@ pub const Copier = struct {
     tensor_data: std.AutoHashMapUnmanaged([*]u8, []u8) = .empty,
     cells: std.AutoHashMapUnmanaged(*Var, *Var) = .empty,
     commands: std.AutoHashMapUnmanaged(*interp.Command, *interp.Command) = .empty,
+    /// The copy of each proc, for the probes. A proc that two commands
+    /// share has the copy of its first command here.
+    procs: std.AutoHashMapUnmanaged(*interp.Proc, *interp.Proc) = .empty,
     list_work: std.ArrayList(*value.ListObj) = .empty,
     cell_work: std.ArrayList(CellJob) = .empty,
     fixups: std.ArrayList(*[]const u8) = .empty,
@@ -234,6 +239,8 @@ pub const Copier = struct {
 
     fn proc(c: *Copier, old: *interp.Proc) Allocator.Error!*interp.Proc {
         const new = try c.a.create(interp.Proc);
+        const first = try c.procs.getOrPut(c.temp, old);
+        if (!first.found_existing) first.value_ptr.* = new;
         new.* = old.*;
         new.script = null;
         new.code = null;
@@ -432,12 +439,22 @@ pub fn run(it: *Interp, roots: []Value, opts: Options) Error!void {
     var programs: @TypeOf(@as(point.State, undefined).programs) = .empty;
     if (it.points) |s| programs = try point.copyPrograms(s, &c);
 
+    var probes: ?*@import("probe.zig").State = null;
+    if (comptime @import("probe.zig").enabled) {
+        if (it.probes) |s| probes = try @import("probe.zig").copyState(s, &c);
+    }
+    errdefer if (probes) |s| s.bases.deinit(s.gpa);
+
     try c.drain();
     try c.finish();
 
     // The copy is complete. No step below can fail before the swap.
     @memcpy(roots, new_roots);
     if (it.points) |s| s.programs = programs;
+    if (comptime @import("probe.zig").enabled) {
+        if (it.probes) |s| s.bases.deinit(s.gpa);
+        it.probes = probes;
+    }
     it.commands = commands;
     it.sys_encoding = sys_encoding;
     it.namespaces = namespaces;
@@ -502,6 +519,7 @@ pub fn run(it: *Interp, roots: []Value, opts: Options) Error!void {
     var dead = old;
     dead.deinit();
     it.counter.releaseSpare();
+    if (comptime @import("probe.zig").enabled) @import("probe.zig").attachAll(it);
 
     if (opts.vars == .clear) {
         const steps = it.compute_limit;

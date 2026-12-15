@@ -2002,7 +2002,6 @@ pub const Interp = struct {
     /// evaluations. Each value in `roots` stays valid at a new address.
     /// All other values from before the call are invalid after it.
     pub fn compact(it: *Interp, roots: []Value, opts: @import("compact.zig").Options) @import("compact.zig").Error!void {
-        if (it.active == 0) @import("probe.zig").dropAll(it);
         return @import("compact.zig").run(it, roots, opts);
     }
 

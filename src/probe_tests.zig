@@ -298,3 +298,27 @@ test "the argument checks and the error codes of ztcl::probe (#723)" {
     }
     try std.testing.expectEqualStrings("", try ev(&it, "ztcl::probe list"));
 }
+
+test "compact keeps the probes and the records (#2461)" {
+    if (!options.mod_probe) return error.SkipZigTest;
+    var it: tcl.Interp = undefined;
+    try newInterp(&it);
+    defer it.deinit();
+    _ = try ev(&it, "package require ztcl::probe");
+    _ = try ev(&it, parse_proc);
+    _ = try ev(&it, "set total 0");
+    _ = try ev(&it, "ztcl::probe add -proc parse -capture n");
+    _ = try ev(&it, "ztcl::probe add -proc parse -line 4 -capture i");
+    _ = try ev(&it, "ztcl::probe add -command lreverse -capture {[llength $args]}");
+    _ = try ev(&it, "ztcl::probe add -var total");
+    _ = try ev(&it, "parse 2; lreverse {a b}; set total 1");
+    try std.testing.expectEqualStrings("5", try ev(&it, "llength [ztcl::probe records]"));
+    try it.compact(&.{}, .{});
+    try std.testing.expect(it.probes != null);
+    _ = try ev(&it, "parse 3; lreverse {a b}; set total 2");
+    try std.testing.expectEqualStrings("{n 2} {n 3}", try ev(&it, "lmap r [ztcl::probe records -probe p1] {dict get $r values}"));
+    try std.testing.expectEqualStrings("{i 0} {i 1} {i 0} {i 1} {i 2}", try ev(&it, "lmap r [ztcl::probe records -probe p2] {dict get $r values}"));
+    try std.testing.expectEqualStrings("2", try ev(&it, "llength [ztcl::probe records -probe p3]"));
+    try std.testing.expectEqualStrings("2", try ev(&it, "llength [ztcl::probe records -probe p4]"));
+    try std.testing.expectEqualStrings("p5", try ev(&it, "ztcl::probe add -proc parse"));
+}

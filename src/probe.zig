@@ -510,6 +510,61 @@ pub fn dropAll(it: *Interp) void {
     it.probes = null;
 }
 
+/// The copy of the state for `compact`, in the new arena of `c`. Each
+/// probe points to the copy of its proc and command. The compiled
+/// scripts stay behind, so a probed proc compiles again with its probes.
+/// The ring stays. The new `bases` is in `gpa`: the caller frees the old
+/// one at the swap, or the new one when the compact fails.
+pub fn copyState(s: *State, c: *@import("compact.zig").Copier) Allocator.Error!*State {
+    const n = try c.a.create(State);
+    n.* = s.*;
+    n.scripts = .empty;
+    n.top = null;
+    n.top_cmd = null;
+    n.top_text = "";
+    n.bases = .empty;
+    var it = s.bases.iterator();
+    while (it.next()) |e| {
+        if (c.procs.get(e.key_ptr.*)) |p| try n.bases.put(s.gpa, p, e.value_ptr.*);
+    }
+    errdefer n.bases.deinit(s.gpa);
+    n.probes = .empty;
+    try n.probes.ensureTotalCapacity(c.a, s.probes.items.len);
+    for (s.probes.items) |old| {
+        const p = try c.a.create(Probe);
+        p.* = old.*;
+        try c.text(&p.spec.target);
+        try c.text(&p.spec.cond);
+        try c.text(&p.spec.capture);
+        p.captures = try c.a.dupe(Capture, old.captures);
+        for (p.captures) |*cp| try c.text(&cp.name);
+        p.capture_texts = @constCast(try c.vals(old.capture_texts));
+        if (p.cond_text) |*v| try c.val(v);
+        p.proc = if (old.proc) |x| c.procs.get(x) else null;
+        p.command = if (old.command) |x| c.commands.get(x) else null;
+        n.probes.appendAssumeCapacity(p);
+    }
+    return n;
+}
+
+/// After a `compact`, puts the entry of each variable probe on its
+/// cell and the wrapper of each command probe on its command. The
+/// compact dropped the traces. A probe that cannot attach stays in the
+/// list with no entry.
+pub fn attachAll(it: *Interp) void {
+    const s = it.probes orelse return;
+    for (s.probes.items) |p| {
+        if (p.attached) {
+            p.attached = false;
+            trace.addProbeVar(it, p.spec.target, p.spec.ops, p) catch continue;
+            p.attached = true;
+        }
+        if (p.command) |c| trace.addProbeCommand(it, c) catch {
+            p.command = null;
+        };
+    }
+}
+
 /// `proc` calls this for a new proc. A proc or line probe with the name
 /// moves to the new proc.
 pub fn procDefined(it: *Interp, name: []const u8, p: *interp.Proc) void {
