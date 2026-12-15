@@ -1082,7 +1082,10 @@ jobs:
           ulimit -v 6000000
           zig build install test test-cext-native -Dcext=true
       - name: Compare the test packages with tclsh
-        run: TCLSH=tclsh8.6 zig-out/bin/ztcl --allow file,channels,exec,env --tclsh tools/cext/check.tcl zig-out/bin/ztcl
+        run: |
+          ulimit -v 6000000
+          zig build install -Dcext=true -Dtcl-api=8.6 -p "$RUNNER_TEMP/c86"
+          TCLSH=tclsh8.6 zig-out/bin/ztcl --allow file,channels,exec,env --tclsh tools/cext/check.tcl "$RUNNER_TEMP/c86/bin/ztcl"
       - name: Print the coverage table
         run: zig-out/bin/ztcl --allow file,channels --tclsh tools/cext/coverage.tcl
       - name: Build libztcl and compare embedders with libtcl8.6
@@ -1143,7 +1146,9 @@ jobs:
       - name: Build and test with -Dcext
         run: zig build install test-cext-native -Dcext=true
       - name: Compare the test packages with tclsh
-        run: TCLSH=tclsh8.6 zig-out/bin/ztcl --allow file,channels,exec,env --tclsh tools/cext/check.tcl zig-out/bin/ztcl
+        run: |
+          zig build install -Dcext=true -Dtcl-api=8.6 -p "$RUNNER_TEMP/c86"
+          TCLSH=tclsh8.6 zig-out/bin/ztcl --allow file,channels,exec,env --tclsh tools/cext/check.tcl "$RUNNER_TEMP/c86/bin/ztcl"
       - name: Compare the packages of the WebAssembly path with tclsh
         run: |
           zig build cext-stubs

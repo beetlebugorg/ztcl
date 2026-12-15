@@ -13,7 +13,12 @@ namespace eval dev::check {
 check cext cext -needs tclsh8.6 {
     set d [file join [env DEV_RUN] cext]
     zig build install test-cext-native -Dcext=true -p $d
-    sh -cases TCLSH=tclsh8.6 [shellQuote [runner]] --allow file,channels,exec,env --tclsh tools/cext/check.tcl $d/bin/ztcl
+    # The packages build with the headers of Tcl 8.6 and run beside
+    # tclsh 8.6, so the `ztcl` program of the comparison has the C API
+    # of 8.6: the default of libztcl is 9.1 (#1505).
+    set d86 [file join [env DEV_RUN] cext86]
+    zig build install -Dcext=true -Dtcl-api=8.6 -p $d86
+    sh -cases TCLSH=tclsh8.6 [shellQuote [runner]] --allow file,channels,exec,env --tclsh tools/cext/check.tcl $d86/bin/ztcl
     set out [ztcl tools/cext/coverage.tcl]
     if {[regexp {native (\d+) of (\d+), WebAssembly (\d+)} $out - n all w]} {
         metric native $n "" -better high
