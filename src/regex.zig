@@ -1578,6 +1578,9 @@ pub const Matcher = struct {
     from: usize = 0,
     /// The start of the search is not the start of a line.
     notbol: bool = false,
+    /// For `canMatch`: more text may follow, so the end of the text is
+    /// no end, and the asserts of the end fail there.
+    more: bool = false,
     /// The index of `-start` is after the end of the text: the search
     /// starts at the end, and that place is not the start of a line.
     past_end: bool = false,
@@ -1700,11 +1703,11 @@ pub const Matcher = struct {
         const bol = i == m.from and !m.notbol;
         return switch (a) {
             .bol => bol,
-            .eol => i == m.n and !opts.noteol,
+            .eol => i == m.n and !opts.noteol and !m.more,
             .line_bol => bol or (i > m.from and m.ch(i - 1) == '\n'),
-            .line_eol => (i == m.n and !opts.noteol) or (i < m.n and m.ch(i) == '\n'),
+            .line_eol => (i == m.n and !opts.noteol and !m.more) or (i < m.n and m.ch(i) == '\n'),
             .text_start => i == m.from,
-            .text_end => i == m.n,
+            .text_end => i == m.n and !m.more,
             .word_start => !before and after,
             .word_end => before and !after,
             .word_b => before != after,
@@ -2007,6 +2010,47 @@ pub const Matcher = struct {
             nxt = tmp;
             ncur = nn;
         }
+        return best;
+    }
+
+    /// The first position from which a match could still come if more
+    /// text followed: the earliest start of a thread that waits for a
+    /// character at the end of the text, with the asserts of the end
+    /// false there. Null when no more text can give a match. The
+    /// REG_CANMATCH of the C engine of Tcl reports it (reg.test reg-32).
+    pub fn canMatch(m: *Matcher) Error!?usize {
+        m.more = true;
+        defer m.more = false;
+        var cur = m.cur;
+        var nxt = m.nxt;
+        var ncur: usize = 0;
+        var i: usize = m.from;
+        m.nextGen();
+        while (true) : (i += 1) {
+            _ = try m.addThread(cur, &ncur, 0, @intCast(i), i);
+            if (i >= m.n) break;
+            const c = m.ch(i);
+            m.nextGen();
+            var nn: usize = 0;
+            for (cur[0..ncur]) |t| {
+                try m.tick();
+                const ok = switch (m.re.prog[t.pc]) {
+                    .char => |x| x == c,
+                    .set => |st| st.has(c),
+                    else => false,
+                };
+                if (ok) _ = try m.addThread(nxt, &nn, t.pc + 1, t.start, i + 1);
+            }
+            const tmp = cur;
+            cur = nxt;
+            nxt = tmp;
+            ncur = nn;
+        }
+        var best: ?usize = null;
+        for (cur[0..ncur]) |t| switch (m.re.prog[t.pc]) {
+            .char, .set => best = if (best) |b| @min(b, t.start) else t.start,
+            else => {},
+        };
         return best;
     }
 
@@ -2769,4 +2813,24 @@ test "regexp: the captures after a starred group take linear time (ztcl#2343)" {
         \\list [regexp -indices {git\s+(\S+\s+)*push\y(.*)} $cmd m a b] $m $a [lindex $b 0] [regexp -inline -indices {git\s+(\S+\s+)*push\y(.*)} "git x  -u  origin push fix"] [regexp -inline {(a+?)(a*)(b+|ab)} xaaabx]
     );
     try std.testing.expectEqualStrings("1 {0 4026} {-1 -1} 8 {{0 25} {11 17} {22 25}} {aaab a aa b}", try it.str(v));
+}
+
+test "regexp: canMatch gives the first start that more text could finish" {
+    // reg-32 of Tcl 9.1: on "asd asd" each of these can only match after
+    // the end, and \Z before more pattern never can.
+    var it: Interp = undefined;
+    try it.init(std.testing.allocator);
+    defer it.deinit();
+    const cases = [_]struct { pat: []const u8, want: ?usize }{
+        .{ .pat = "blah", .want = 7 },
+        .{ .pat = "s%$", .want = 7 },
+        .{ .pat = "[^d]%$", .want = 7 },
+        .{ .pat = "\\Zx", .want = null },
+    };
+    for (cases) |c| {
+        const re = try compile(&it, c.pat, .{});
+        var m = try Matcher.init(&it, re, "asd asd");
+        try std.testing.expect(!try m.search(0));
+        try std.testing.expectEqual(c.want, try m.canMatch());
+    }
 }

@@ -285,6 +285,8 @@ fn cmdTestRegexp(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
     var indices = false;
     var about = false;
     var partial = false;
+    var canmatch = false;
+    var xflags = false;
     var bos = false;
     // The cflags bits of Tcl (regex.h): EXTENDED 1, ADVF 2, QUOTE 4.
     var cflags: u8 = 3;
@@ -311,22 +313,27 @@ fn cmdTestRegexp(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
         } else if (eql(o, "-lineanchor")) {
             opts.lineanchor = true;
         } else if (eql(o, "-xflags")) {
-            i += 1;
-            if (i >= argv.len) return it.fail("missing value for -xflags", .{});
-            for (try it.str(argv[i])) |f| switch (f) {
-                // TestregexpXflags of tclTest.c changes the bits in order.
-                'a' => cflags |= 2,
-                'b' => cflags &= ~@as(u8, 3),
-                'e' => cflags = (cflags & ~@as(u8, 3)) | 1,
-                'q' => cflags = (cflags & ~@as(u8, 3)) | 4,
-                's' => bos = true,
-                'o' => opts.nosub = true,
-                '^' => opts.notbol = true,
-                '$' => opts.noteol = true,
-                't' => partial = true,
-                else => {},
-            };
+            // The flags are the first word after the options.
+            xflags = true;
         } else break;
+    }
+    if (xflags) {
+        if (i >= argv.len) return it.wrongArgs("testregexp ?-switch ...? exp string ?matchVar? ?subMatchVar ...?");
+        for (try it.str(argv[i])) |f| switch (f) {
+            // TestregexpXflags of tclTest.c changes the bits in order.
+            'a' => cflags |= 2,
+            'b' => cflags &= ~@as(u8, 3),
+            'e' => cflags = (cflags & ~@as(u8, 3)) | 1,
+            'q' => cflags = (cflags & ~@as(u8, 3)) | 4,
+            's' => bos = true,
+            'o' => opts.nosub = true,
+            '^' => opts.notbol = true,
+            '$' => opts.noteol = true,
+            't' => partial = true,
+            'c' => canmatch = true,
+            else => {},
+        };
+        i += 1;
     }
     if (i >= argv.len) return it.wrongArgs("testregexp ?-switch ...? exp string ?matchVar? ?subMatchVar ...?");
     // compile of regcomp.c: QUOTE with ADVANCED, EXPANDED, or NEWLINE bits,
@@ -348,7 +355,15 @@ fn cmdTestRegexp(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
     if (partial) return it.fail("testregexp: REG_EXPECT has no stand-in", .{});
     const s = try it.str(argv[i + 1]);
     var m = try regex.Matcher.init(it, re, s);
-    if (!try m.search(0)) return .{ .int = 0 };
+    if (!try m.search(0)) {
+        // REG_CANMATCH: the first variable gets the position from which a
+        // match could come with more text, or -1.
+        if (canmatch and i + 2 < argv.len) {
+            const at: i64 = if (try m.canMatch()) |p| @intCast(p) else -1;
+            _ = try it.setVar(try it.str(argv[i + 2]), .{ .int = at });
+        }
+        return .{ .int = 0 };
+    }
     if (bos and (m.caps[0] orelse 0) != 0) return .{ .int = 0 };
     for (argv[i + 2 ..], 0..) |v, k| {
         try it.setVar(try it.str(v), try regex.capValue(it, &m, k, indices));
