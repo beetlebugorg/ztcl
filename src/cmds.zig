@@ -1007,6 +1007,10 @@ fn cmdRename(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
     // as Tcl keeps a command while it deletes it: a delete of it then does
     // nothing.
     if (comptime features.on("oo")) if (new.len == 0) if (it.commands.get(old)) |c| if (@import("oo.zig").ending(c)) return Value.empty;
+    // A rename to the name that the command has fails, as in Tcl: the
+    // target exists.
+    if (new.len != 0 and it.commands.contains(old) and it.commands.contains(new))
+        return it.failCode("TCL OPERATION RENAME TARGET_EXISTS", "can't rename to \"{s}\": command already exists", .{new_given});
     const kv = it.commands.fetchRemove(old) orelse
         return it.failCode(try codeText(it, &.{ "TCL", "LOOKUP", "COMMAND", try it.str(argv[1]) }), "can't {s} \"{s}\": command doesn't exist", .{ if (new.len == 0) "delete" else "rename", try it.str(argv[1]) });
     it.epoch += 1;

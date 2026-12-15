@@ -925,7 +925,21 @@ pub fn makeAlias(it: *Interp, src: *Interp, src_name: []const u8, target: *Inter
     try @import("builtinens.zig").defining(src, name);
     const cmd = try a.create(interp.Command);
     cmd.* = .{ .name = name, .impl = .{ .native = aliasCall }, .ctx = al };
+    const prev = src.commands.get(name);
     try src.commands.put(a, name, cmd);
+    // An alias over an import key: the key is no longer an import.
+    _ = src.import_from.remove(name);
+    // The imports of the command that the alias replaces go to the alias,
+    // as in Tcl (Tcl_CreateObjCommand keeps the import references), and
+    // as `proc` does.
+    if (prev) |old| if (old.imported and std.mem.eql(u8, old.name, name)) {
+        cmd.imported = true;
+        try cmds.chargeEntries(src, src.commands.count());
+        var iter = src.commands.iterator();
+        while (iter.next()) |e| if (e.value_ptr.* == old) {
+            e.value_ptr.* = cmd;
+        };
+    };
     src.epoch += 1;
     return .{ .str = try it.alloc().dupe(u8, src_name) };
 }

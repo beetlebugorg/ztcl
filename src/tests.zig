@@ -7020,3 +7020,17 @@ test "a regexp search with one start gives the same match as before (ztcl#2489)"
     };
     for (cases) |c| try std.testing.expectEqualStrings(c[1], try evalStr(&it, c[0]));
 }
+
+test "an alias over a command keeps its imports, and a rename to its own name fails (ztcl#2469)" {
+    var it: tcl.Interp = undefined;
+    try it.init(std.testing.allocator);
+    defer it.deinit();
+    try it.allow(@backingInt(tcl.interp.Capability.interp));
+    const got = try it.eval(
+        \\namespace eval b { namespace export *; proc f {} { return old } }
+        \\namespace eval a { namespace import ::b::f }
+        \\interp alias {} b::f {} list new
+        \\set r [list [a::f] [catch {rename a::f a::f} e] $e [catch {rename nosuch nosuch} e] $e]
+    );
+    try std.testing.expectEqualStrings("new 1 {can't rename to \"a::f\": command already exists} 1 {can't rename \"nosuch\": command doesn't exist}", try it.str(got));
+}

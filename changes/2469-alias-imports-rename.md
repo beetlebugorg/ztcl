@@ -1,0 +1,1 @@
+- **`interp alias` over a command keeps its imports, and `rename` to the same name fails** (#2469): as in Tcl, an alias that replaces a command takes the imports of that command, and `rename a a` gives the error "command already exists".
