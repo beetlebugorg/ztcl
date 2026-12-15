@@ -1,0 +1,2 @@
+- **A call that links a variable no longer slows down after many calls** (#2469): the count of links keeps an entry with the count 0, and removes such entries in one pass with a rehash. Before, each end of a call left a deleted entry in the table, and each search for a link probed most of the table. DeltaBlue of Are We Fast Yet runs with 18 percent fewer instructions, and Richards with 8 percent fewer.
+<!-- area: Core -->

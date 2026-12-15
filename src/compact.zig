@@ -524,6 +524,7 @@ pub fn run(it: *Interp, roots: []Value, opts: Options) Error!void {
     // The counts of the links name the old cells: count them again in
     // the new heap. With no new count, an unset keeps each global entry.
     it.var_links = .empty;
+    it.var_link_zeros = 0;
     it.countLinks() catch {
         it.var_links_lost = true;
     };

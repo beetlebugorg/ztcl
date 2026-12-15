@@ -1248,6 +1248,8 @@ pub const Interp = struct {
     var_links: std.AutoHashMapUnmanaged(*Var, u32) = .empty,
     /// True after a count of the links failed: no entry is removed.
     var_links_lost: bool = false,
+    /// The entries of `var_links` with the count 0 (`dropLink`).
+    var_link_zeros: u32 = 0,
     /// The frames that calls can use again, linked by `next_free`.
     free_frames: ?*Frame = null,
     /// The result of the last command, or the error message.
@@ -5157,7 +5159,12 @@ pub const Interp = struct {
     fn noteLink(it: *Interp, f: ?*Frame, target: *Var) Allocator.Error!void {
         if (f) |fr| fr.links = true;
         const gop = try it.var_links.getOrPut(it.alloc(), target);
-        gop.value_ptr.* = if (gop.found_existing) gop.value_ptr.* + 1 else 1;
+        if (!gop.found_existing) {
+            gop.value_ptr.* = 1;
+            return;
+        }
+        if (gop.value_ptr.* == 0) it.var_link_zeros -= 1;
+        gop.value_ptr.* += 1;
     }
 
     /// Makes the cell `cell` of the frame `f` a link to `target`.
@@ -5169,8 +5176,29 @@ pub const Interp = struct {
 
     fn dropLink(it: *Interp, target: *Var) void {
         const n = it.var_links.getPtr(target) orelse return;
+        if (n.* == 0) return;
         n.* -= 1;
-        if (n.* == 0) _ = it.var_links.remove(target);
+        if (n.* != 0) return;
+        // The entry stays with the count 0, so the next link of the same
+        // cell, as at each call of a method or a proc with `global`, finds
+        // it. A remove at each end of a call left a tombstone, and the
+        // tombstones filled the table: each lookup probed most of it.
+        // When half of the entries are 0, they go, and a rehash takes the
+        // tombstones out.
+        it.var_link_zeros += 1;
+        if (it.var_link_zeros < 64 or it.var_link_zeros * 2 < it.var_links.count()) return;
+        var keys: std.ArrayList(*Var) = .empty;
+        defer keys.deinit(std.heap.page_allocator);
+        var e = it.var_links.iterator();
+        while (e.next()) |kv| if (kv.value_ptr.* == 0) keys.append(std.heap.page_allocator, kv.key_ptr.*) catch return;
+        for (keys.items) |k| _ = it.var_links.remove(k);
+        it.var_links.rehash(std.hash_map.AutoContext(*Var){});
+        it.var_link_zeros = 0;
+    }
+
+    /// True when a link names the cell `cell`.
+    fn linked(it: *Interp, cell: *Var) bool {
+        return (it.var_links.get(cell) orelse 0) != 0;
     }
 
     /// Takes the links of the cells of a frame that ends out of the
@@ -5184,6 +5212,7 @@ pub const Interp = struct {
     /// global frame and the element links.
     pub fn countLinks(it: *Interp) Allocator.Error!void {
         it.var_links = .empty;
+        it.var_link_zeros = 0;
         it.global.links = false;
         for (it.global.vars.items) |e| if (e.cell.v == .link) try it.noteLink(&it.global, e.cell.v.link);
         for (it.elem_list.items) |e| try it.noteLink(null, e.array);
@@ -5195,7 +5224,7 @@ pub const Interp = struct {
     /// declaration still names it, or when `name` does not name the
     /// entry of `cell` itself.
     fn dropGlobal(it: *Interp, name: []const u8, cell: *Var) Allocator.Error!void {
-        if (it.var_links_lost or it.var_links.contains(cell)) return;
+        if (it.var_links_lost or it.linked(cell)) return;
         const full = if (std.mem.startsWith(u8, name, "::"))
             std.mem.trimStart(u8, name, ":")
         else if (it.frame == &it.global and std.mem.indexOf(u8, name, "::") == null)
