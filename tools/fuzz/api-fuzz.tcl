@@ -3,7 +3,7 @@
 #
 # The differential fuzzer of the commands (ztcl#2433).
 #
-#   zig-out/bin/ztcl --allow file,channels,exec --tclsh tools/fuzz/api-fuzz.tcl
+#   zig-out/bin/ztcl --allow file,channels,exec,clock,event --tclsh tools/fuzz/api-fuzz.tcl
 #       ?-seed N? ?-seconds N? ?-accept? ?-tclsh86 PATH? ?-tclsh91 PATH?
 #
 # The list of commands and of their subcommands comes from the command
@@ -51,8 +51,14 @@ namespace eval apifuzz {
 
 # ---- The worker -----------------------------------------------------------
 
-proc apifuzz::hex {s} {binary encode hex [encoding convertto utf-8 $s]}
-proc apifuzz::unhex {h} {encoding convertfrom utf-8 [binary decode hex $h]}
+# Tcl 9 converts with the profile tcl8, so a lone surrogate passes.
+if {[lindex [split [info tclversion] .] 0] >= 9} {
+    proc apifuzz::hex {s} {binary encode hex [encoding convertto -profile tcl8 utf-8 $s]}
+    proc apifuzz::unhex {h} {encoding convertfrom -profile tcl8 utf-8 [binary decode hex $h]}
+} else {
+    proc apifuzz::hex {s} {binary encode hex [encoding convertto utf-8 $s]}
+    proc apifuzz::unhex {h} {encoding convertfrom utf-8 [binary decode hex $h]}
+}
 
 proc apifuzz::worker {path} {
     set f [open $path r]
@@ -147,34 +153,93 @@ proc apifuzz::random {cmds count} {
 }
 
 # Runs the calls in a program, and gives a list of {code result errorcode}.
-proc apifuzz::run {prog calls} {
+# Runs a list of jobs {prog calls} at the same time, and gives the results
+# of each job: a list of {code result errorcode} for each call. A program
+# that crashes on a call gives the result {crash SIGNAL} for that call,
+# and a new worker goes on with the next one.
+proc apifuzz::runAll {jobs} {
     variable root
-    set path [file join $root .zig-cache api-fuzz-[pid].txt]
-    file mkdir [file dirname $path]
+    variable jobs_left
+    variable job
+    file mkdir [file join $root .zig-cache]
+    set jobs_left 0
+    set k 0
+    foreach j $jobs {
+        lassign $j prog calls
+        set job($k,prog) $prog
+        set job($k,calls) $calls
+        set job($k,out) {}
+        set job($k,text) ""
+        start $k
+        incr jobs_left
+        incr k
+    }
+    while {$jobs_left > 0} { vwait [namespace current]::jobs_left }
+    set res {}
+    for {set i 0} {$i < $k} {incr i} {
+        if {[info exists job($i,error)]} {
+            set e $job($i,error)
+            array unset job
+            return -code error $e
+        }
+        lappend res $job($i,out)
+    }
+    array unset job
+    return $res
+}
+
+proc apifuzz::start {k} {
+    variable root
+    variable job
+    set path [file join $root .zig-cache api-fuzz-[pid]-$k.txt]
+    set job($k,path) $path
     set f [open $path w]
     fconfigure $f -encoding utf-8 -translation lf
-    foreach call $calls {
+    foreach call [lrange $job($k,calls) [llength $job($k,out)] end] {
         set line {}
         foreach w $call { lappend line [hex $w] }
         puts $f $line
     }
     close $f
     set script [file join $root tools fuzz api-fuzz.tcl]
-    set out {}
-    if {[catch {exec {*}$prog $script -worker $path 2>@1} text]} {
-        file delete $path
-        return -code error "[lindex $prog 0]: [string range $text 0 300]"
-    }
-    file delete $path
-    foreach line [split $text \n] {
-        if {[llength $line] != 3} continue
+    set ch [open |[list {*}$job($k,prog) $script -worker $path 2>@1] r]
+    fconfigure $ch -blocking 0 -translation lf
+    set job($k,text) ""
+    fileevent $ch readable [list [namespace current]::collect $k $ch]
+}
+
+proc apifuzz::collect {k ch} {
+    variable job
+    variable jobs_left
+    append job($k,text) [read $ch]
+    if {![eof $ch]} return
+    fconfigure $ch -blocking 1
+    set failed [catch {close $ch} msg opts]
+    foreach line [split $job($k,text) \n] {
+        if {[catch {llength $line} n] || $n != 3 || ![string is integer -strict [lindex $line 0]]} continue
+        if {![string is xdigit [lindex $line 1]] || ![string is xdigit [lindex $line 2]]} continue
         lassign $line code r ec
-        lappend out [list $code [unhex $r] [unhex $ec]]
+        lappend job($k,out) [list $code [unhex $r] [unhex $ec]]
     }
-    if {[llength $out] != [llength $calls]} {
-        return -code error "[lindex $prog 0]: [llength $out] results for [llength $calls] calls"
+    file delete $job($k,path)
+    set n [llength $job($k,calls)]
+    if {$failed} {
+        set ec [expr {[dict exists $opts -errorcode] ? [dict get $opts -errorcode] : "NONE"}]
+        if {[lindex $ec 0] ne "CHILDKILLED"} {
+            set job($k,error) "[lindex $job($k,prog) 0]: $ec: [string range $job($k,text) end-300 end]"
+            incr jobs_left -1
+            return
+        }
+        lappend job($k,out) [list crash [lindex $ec 2] {}]
+        if {[llength $job($k,out)] < $n} {
+            start $k
+            return
+        }
     }
-    return $out
+    if {[llength $job($k,out)] != $n} {
+        set job($k,error) "[lindex $job($k,prog) 0]: [llength $job($k,out)] results for $n calls"
+    }
+    incr jobs_left -1
 }
 
 # A result as one line of the record.
@@ -208,18 +273,29 @@ proc apifuzz::main {argv} {
         }
     }
     set start [clock milliseconds]
-    set runner [file join $root zig-out bin ztcl]
+    set runner [info nameofexecutable]
     set cmds [commands]
     set calls [fixed $cmds]
     set lines {}
     set bad 0
     set diffcmd {}
     set total 0
+    # The two levels of ztcl and each tclsh run at the same time.
+    set jobs {}
     foreach v {8.6 9.1} {
-        set prog [list $runner --tcl $v --allow interp,clock --tclsh]
-        set mine [run $prog $calls]
+        lappend jobs [list [list $runner --tcl $v --allow interp,clock,file,channels --tclsh] $calls]
+        if {[dict get $tclsh $v] ne ""} { lappend jobs [list [list [dict get $tclsh $v]] $calls] }
+    }
+    set results [runAll $jobs]
+    set at 0
+    foreach v {8.6 9.1} {
+        set mine [lindex $results $at]
+        incr at
         set theirs {}
-        if {[dict get $tclsh $v] ne ""} { set theirs [run [list [dict get $tclsh $v]] $calls] }
+        if {[dict get $tclsh $v] ne ""} {
+            set theirs [lindex $results $at]
+            incr at
+        }
         foreach call $calls a $mine b $theirs {
             if {$theirs eq ""} {
                 set state -
@@ -275,10 +351,20 @@ proc apifuzz::main {argv} {
     set random 0
     while {[clock milliseconds] - $start < $seconds * 1000} {
         set batch [random $cmds 500]
+        set jobs {}
+        set levels {}
         foreach v {8.6 9.1} {
             if {[dict get $tclsh $v] eq ""} continue
-            set a [run [list $runner --tcl $v --allow interp,clock --tclsh] $batch]
-            set b [run [list [dict get $tclsh $v]] $batch]
+            lappend levels $v
+            lappend jobs [list [list $runner --tcl $v --allow interp,clock,file,channels --tclsh] $batch]
+            lappend jobs [list [list [dict get $tclsh $v]] $batch]
+        }
+        set results [runAll $jobs]
+        set at 0
+        foreach v $levels {
+            set a [lindex $results $at]
+            set b [lindex $results [expr {$at + 1}]]
+            incr at 2
             foreach call $batch x $a y $b {
                 if {[show $x] eq [show $y]} continue
                 if {[dict exists $diffcmd $v [lindex $call 0]]} continue
