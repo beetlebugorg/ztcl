@@ -296,14 +296,6 @@ fn require(it: *Interp, name: []const u8, reqs: []const Value, exact: bool) Erro
         }
         if (it.pkg.unknown != null and !tried_unknown) {
             tried_unknown = true;
-            if (it.tcl9()) {
-                var cmd: std.ArrayList(Value) = .empty;
-                try cmd.appendSlice(a, try it.list(it.pkg.unknown.?));
-                try cmd.append(a, .{ .str = name });
-                try cmd.appendSlice(a, words);
-                _ = try it.callWords(cmd.items);
-                continue;
-            }
             try runUnknown(it, name, if (words.len == 0) &.{.{ .str = "0-" }} else words);
             continue;
         }
@@ -312,7 +304,7 @@ fn require(it: *Interp, name: []const u8, reqs: []const Value, exact: bool) Erro
     }
 }
 
-/// Runs the `package unknown` script as Tcl 8.6 does: the script, then
+/// Runs the `package unknown` script as Tcl does: the script, then
 /// the name and the requirements as list words, as one script at the
 /// global level. A code other than ok and error is an error.
 fn runUnknown(it: *Interp, name: []const u8, words: []const Value) Error!void {

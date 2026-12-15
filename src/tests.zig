@@ -3394,6 +3394,26 @@ test "a syntax error in eval runs the commands before it, and its trace names th
     , got);
 }
 
+test "package unknown gets 0- with no version, and a bad code of its script is an error (#2383)" {
+    var it: tcl.Interp = undefined;
+    try it.init(std.testing.allocator);
+    defer it.deinit();
+    try it.allow(@backingInt(tcl.interp.Capability.package));
+    // package-3.15 and 3.42 of Tcl 9.1, in an eval as the suite runs
+    // them.
+    const got = try it.str(try it.eval(
+        \\eval {
+        \\proc pkgUnknown args {global x; set x $args; package provide [lindex $args 0] 2.0}
+        \\package unknown pkgUnknown
+        \\package require {a b}
+        \\set r [list $x]
+        \\package unknown {return ;#}
+        \\lappend r [catch {package require foo 1} m] $m
+        \\}
+    ));
+    try std.testing.expectEqualStrings("{{a b} 0-} 1 {bad return code: 2}", got);
+}
+
 test "trace variable, vdelete, and vinfo: present in Tcl 8.6, absent in Tcl 9.1 (TIP 673)" {
     const bad = "1 {bad option \"variable\": must be add, info, or remove} 1 {bad option \"vdelete\": must be add, info, or remove} 1 {bad option \"v\": must be add, info, or remove} 0";
     for ([_]tcl.interp.TclVersion{ .v8_6, .v9_1 }, [_][]const u8{ "0 {} 0 {} 1 {bad option \"v\": must be add, info, remove, variable, vdelete, or vinfo} 0", bad }) |v, want| {
