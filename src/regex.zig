@@ -282,7 +282,31 @@ pub const Regex = struct {
     /// (`Matcher.splitEnd`): null for a part with a lookahead or a back
     /// reference.
     parts: std.AutoHashMapUnmanaged(PartKey, ?*Part) = .empty,
+    /// The whole program as a part, for the DFA of `Matcher.oneStart`.
+    whole: ?*Part = null,
+    /// True when the program has a lookahead, so it has no `whole`.
+    whole_none: bool = false,
 };
+
+/// The start of the threads of `list` that the simulation does not
+/// skip, when they have one start, else null.
+fn oneStartOf(list: []const Thread, best: ?[2]usize, shortest: bool) ?u32 {
+    var st: ?u32 = null;
+    for (list) |t| {
+        if (skips(best, shortest, t.start)) continue;
+        if (st) |x| {
+            if (x != t.start) return null;
+        } else st = t.start;
+    }
+    return st;
+}
+
+/// True when the simulation skips a thread of `start`: a match exists,
+/// and the thread starts after it, or at it for the shortest end.
+fn skips(best: ?[2]usize, shortest: bool, start: usize) bool {
+    const b = best orelse return false;
+    return start > b[0] or (shortest and start == b[0]);
+}
 
 /// The program of a part of a concatenation, and the lazy DFA of
 /// `Matcher.reach` over it.
@@ -305,20 +329,49 @@ const PartDfa = struct {
     /// The state of each list, by the bytes of its instructions.
     index: std.StringHashMapUnmanaged(u32) = .empty,
     /// For each state, one block of 256 transitions by character for
-    /// each mask: an index in `trans`, or `none`.
-    next: std.ArrayList(u32) = .empty,
-    trans: std.ArrayList(Trans) = .empty,
+    /// each mask: a transition of `pack`, or `none`.
+    next: std.ArrayList(u64) = .empty,
     /// The masks seen. A program with no assert has the one mask 0.
     masks: [max_masks]u16 = @splat(0),
     nmasks: u32 = 0,
-    /// The first closure at a position of each mask: an index in
-    /// `trans`, or `none`.
-    first: [max_masks]u32 = @splat(none),
+    /// The place of the mask 0 in `masks`, or `no_state`.
+    zero: u32 = no_state,
+    /// The state of the empty list, or `no_state`.
+    dead: u32 = no_state,
+    /// The first closure at a position of each mask: a transition of
+    /// `pack`, or `none`.
+    first: [max_masks]u64 = @splat(none),
     /// The count of transitions of each state: 256 for each mask.
     stride: u32,
 
-    const Trans = struct { to: u32, ticks: u32, hit: bool };
-    const none = std.math.maxInt(u32);
+    const none = std.math.maxInt(u64);
+    const no_state = std.math.maxInt(u32);
+
+    /// A transition in 64 bits: the next state, the ticks of the step,
+    /// and whether the step reaches `match`. The ticks of one step are
+    /// at most twice the size of the program, far below 2^31.
+    fn pack(to: u32, ticks: u32, hit: bool) u64 {
+        return @as(u64, to) | @as(u64, ticks) << 32 | @as(u64, @intFromBool(hit)) << 63;
+    }
+    fn ticksOf(t: u64) u64 {
+        return (t >> 32) & 0x7fff_ffff;
+    }
+    fn hitOf(t: u64) bool {
+        return t >> 63 != 0;
+    }
+
+    /// The asserts that are false at each position that is neither the
+    /// start nor the end of the text.
+    const edge_bits: u16 = 1 << @backingInt(Assert.bol) | 1 << @backingInt(Assert.eol) | 1 << @backingInt(Assert.text_start) | 1 << @backingInt(Assert.text_end);
+
+    /// The place in `next` of the transitions of state `s` for the mask
+    /// 0, or null when the mask of `np` can differ from 0 or has no place
+    /// yet. A fast loop then needs no mask.
+    inline fn zeroAt(d: *const PartDfa, asserts: u16, s: u32, np: usize, m: *const Matcher) ?usize {
+        if (asserts & ~edge_bits != 0 or d.zero == no_state) return null;
+        if (asserts != 0 and (np == m.from or np == m.n)) return null;
+        return @as(usize, s) * d.stride + @as(usize, d.zero) * 256;
+    }
     /// The most states of one part. A pass that needs more goes on with
     /// the simulation.
     const max_states = 64;
@@ -2020,6 +2073,8 @@ pub const Matcher = struct {
         }
         var cur = m.cur;
         var nxt = m.nxt;
+        // True when the DFA of one start had no room in this search.
+        var no_one = false;
         while (true) : (i += 1) {
             // The threads that step into position `i` are in `cur`. Add
             // a new start until a match exists.
@@ -2042,6 +2097,19 @@ pub const Matcher = struct {
             added = false;
             if (ncur == 0 and (best != null or i >= m.n or one)) break;
             if (i >= m.n) break;
+            // With no new start to come, the threads that the step keeps
+            // can have one start. Then the DFA steps them.
+            if (part_dfa and !no_one and (best != null or one) and ncur > 0) {
+                if (oneStartOf(cur[0..ncur], best, shortest)) |st| {
+                    if (try m.wholePart()) |part| {
+                        if (try m.oneStart(part, cur, &ncur, &i, st, &best)) return best;
+                        no_one = true;
+                        // The threads of the position `i` are in `cur`.
+                        if (ncur == 0 and (best != null or one)) break;
+                        if (i >= m.n) break;
+                    } else no_one = true;
+                }
+            }
             const c = m.ch(i);
             m.nextGen();
             var nn: usize = 0;
@@ -2449,11 +2517,15 @@ pub const Matcher = struct {
     /// The place of the mask of `pos` in the masks of the DFA, or null
     /// when the DFA has `PartDfa.max_masks` other masks.
     fn maskSlot(m: *const Matcher, d: *PartDfa, bits: u16, pos: usize) ?usize {
-        if (bits == 0) return 0;
+        if (bits == 0) {
+            d.zero = 0;
+            return 0;
+        }
         const mask = m.assertMask(bits, pos);
         for (d.masks[0..d.nmasks], 0..) |x, k| if (x == mask) return k;
         if (d.nmasks == PartDfa.max_masks) return null;
         d.masks[d.nmasks] = mask;
+        if (mask == 0) d.zero = d.nmasks;
         d.nmasks += 1;
         return d.nmasks - 1;
     }
@@ -2474,15 +2546,8 @@ pub const Matcher = struct {
         d.states.appendAssumeCapacity(own);
         d.index.putAssumeCapacityNoClobber(std.mem.sliceAsBytes(own), id);
         d.next.appendNTimesAssumeCapacity(PartDfa.none, d.stride);
+        if (list.len == 0) d.dead = id;
         return id;
-    }
-
-    /// Keeps a transition of the DFA. With no memory for it, the DFA
-    /// stays whole and the next pass makes the step again.
-    fn keepTrans(m: *Matcher, d: *PartDfa, at: *u32, tr: PartDfa.Trans) Error!void {
-        try d.trans.ensureUnusedCapacity(m.it.alloc(), 1);
-        d.trans.appendAssumeCapacity(tr);
-        at.* = @intCast(d.trans.items.len - 1);
     }
 
     /// The passes of `reach` with the lazy DFA of the part. Gives true at
@@ -2503,10 +2568,10 @@ pub const Matcher = struct {
         };
         var s: u32 = undefined;
         if (d.first[k0] != PartDfa.none) {
-            const tr = d.trans.items[d.first[k0]];
-            try m.ticks(tr.ticks);
-            if (tr.hit) out[pos - lo] = true;
-            s = tr.to;
+            const t = d.first[k0];
+            try m.ticks(PartDfa.ticksOf(t));
+            if (PartDfa.hitOf(t)) out[pos - lo] = true;
+            s = @truncate(t);
         } else {
             m.partGen();
             var n: usize = 0;
@@ -2518,12 +2583,27 @@ pub const Matcher = struct {
                 ncur.* = n;
                 return false;
             };
-            try m.keepTrans(d, &d.first[k0], .{ .to = s, .ticks = visits, .hit = hit });
+            d.first[k0] = PartDfa.pack(s, visits, hit);
         }
-        while (d.states.items[s].len > 0) {
-            if (if (rev) pos == lo else pos == hi) return true;
+        // The ticks of the steps that the fast loop took, charged before
+        // each other step and at the end of the pass.
+        var pending: u64 = 0;
+        while (s != d.dead) {
+            if (if (rev) pos == lo else pos == hi) break;
             const c = m.ch(if (rev) pos - 1 else pos);
             const np = if (rev) pos - 1 else pos + 1;
+            if (c < 256) if (d.zeroAt(part.asserts, s, np, m)) |at| {
+                const t = d.next.items[at + c];
+                if (t != PartDfa.none) {
+                    pending += PartDfa.ticksOf(t);
+                    if (PartDfa.hitOf(t)) out[np - lo] = true;
+                    s = @truncate(t);
+                    pos = np;
+                    continue;
+                }
+            };
+            try m.ticks(pending);
+            pending = 0;
             switch (try m.dfaStep(part, d, s, c, np)) {
                 .to => |t| {
                     if (t.hit) out[np - lo] = true;
@@ -2546,6 +2626,7 @@ pub const Matcher = struct {
                 },
             }
         }
+        try m.ticks(pending);
         return true;
     }
 
@@ -2572,14 +2653,14 @@ pub const Matcher = struct {
         if (c < 256) {
             const t = d.next.items[at];
             if (t != PartDfa.none) {
-                const tr = d.trans.items[t];
-                try m.ticks(tr.ticks);
-                return .{ .to = .{ .s = tr.to, .hit = tr.hit } };
+                try m.ticks(PartDfa.ticksOf(t));
+                return .{ .to = .{ .s = @truncate(t), .hit = PartDfa.hitOf(t) } };
             }
         }
         // A new transition: a dry step from the list of the state, as in
-        // the loop of `reach`.
+        // the loops of `reach` and `simulate`.
         const prog = part.prog;
+        try m.partScratch(prog.len);
         const nxt = m.p_nxt.items;
         m.partGen();
         var nn: usize = 0;
@@ -2596,7 +2677,7 @@ pub const Matcher = struct {
         }
         try m.ticks(visits);
         const ns = (try m.internPart(d, nxt[0..nn])) orelse return .{ .list = .{ .n = nn, .hit = hit } };
-        if (c < 256) try m.keepTrans(d, &d.next.items[at], .{ .to = ns, .ticks = visits, .hit = hit });
+        if (c < 256) d.next.items[at] = PartDfa.pack(ns, visits, hit);
         return .{ .to = .{ .s = ns, .hit = hit } };
     }
 
@@ -2620,6 +2701,93 @@ pub const Matcher = struct {
         }
         if (m.p_cur.items.len < n) try m.p_cur.resize(a, n);
         if (m.p_nxt.items.len < n) try m.p_nxt.resize(a, n);
+    }
+
+    /// The part of the whole program for the DFA of a simulation with
+    /// one start, or null when the program has a lookahead.
+    fn wholePart(m: *Matcher) Error!?*Part {
+        if (m.re.whole) |p| return p;
+        if (m.re.whole_none) return null;
+        for (m.re.prog) |i| if (i == .look) {
+            m.re.whole_none = true;
+            return null;
+        };
+        const p = try m.it.alloc().create(Part);
+        p.* = .{ .prog = m.re.prog, .asserts = assertBits(m.re.prog) };
+        m.re.whole = p;
+        return p;
+    }
+
+    /// The simulation from position `i` when no new start comes and each
+    /// live thread of `cur` that the simulation steps has the start `st`
+    /// (`simulate`). The DFA steps the instructions of those threads,
+    /// with the ticks of the simulation. Gives true at the end of the
+    /// search. Gives false when the DFA has no room: then `cur` has the
+    /// `ncur.*` threads of the position `i.*`, and `simulate` goes on.
+    fn oneStart(m: *Matcher, part: *Part, cur: []Thread, ncur: *usize, i: *usize, st: u32, best: *?[2]usize) Error!bool {
+        const d = try m.dfaOf(part);
+        const shortest = m.re.shortest;
+        // The threads that the simulation skips have no tick and no next
+        // thread, so they leave the list. A short list needs no scratch,
+        // so a search that finds each step in the DFA allocates nothing.
+        var small: [64]u32 = undefined;
+        const key = if (ncur.* <= small.len) small[0..] else blk: {
+            try m.partScratch(part.prog.len);
+            break :blk m.p_cur.items;
+        };
+        var n: usize = 0;
+        for (cur[0..ncur.*]) |t| if (!skips(best.*, shortest, t.start)) {
+            key[n] = t.pc;
+            n += 1;
+        };
+        var s = (try m.internPart(d, key[0..n])) orelse return false;
+        var pos = i.*;
+        // The ticks of the steps that the fast loop took, charged before
+        // each other step and at the end.
+        var pending: u64 = 0;
+        while (s != d.dead and pos < m.n) {
+            if (skips(best.*, shortest, st)) break;
+            const np = pos + 1;
+            const c = m.ch(pos);
+            if (c < 256) if (d.zeroAt(part.asserts, s, np, m)) |at| {
+                const t = d.next.items[at + c];
+                if (t != PartDfa.none) {
+                    pending += PartDfa.ticksOf(t);
+                    if (PartDfa.hitOf(t)) best.* = .{ st, np };
+                    s = @truncate(t);
+                    pos = np;
+                    continue;
+                }
+            };
+            try m.ticks(pending);
+            pending = 0;
+            const hit = switch (try m.dfaStep(part, d, s, c, np)) {
+                .to => |t| blk: {
+                    s = t.s;
+                    break :blk t.hit;
+                },
+                .list => |l| {
+                    if (l.hit) best.* = .{ st, np };
+                    for (m.p_nxt.items[0..l.n], cur[0..l.n]) |pc, *t| t.* = .{ .pc = pc, .start = st };
+                    ncur.* = l.n;
+                    i.* = np;
+                    return false;
+                },
+                .no_mask => {
+                    const pcs = d.states.items[s];
+                    for (pcs, cur[0..pcs.len]) |pc, *t| t.* = .{ .pc = pc, .start = st };
+                    ncur.* = pcs.len;
+                    i.* = pos;
+                    return false;
+                },
+            };
+            // Each thread has the start `st`, so a hit is the best match
+            // of the step, as in `simulate`.
+            if (hit) best.* = .{ st, np };
+            pos = np;
+        }
+        try m.ticks(pending);
+        return true;
     }
 
     fn partGen(m: *Matcher) void {
