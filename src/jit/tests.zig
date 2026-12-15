@@ -2352,7 +2352,7 @@ const inline_script =
 ;
 
 test "tier 2: a small proc runs inline, and each change of it exits (#2449)" {
-    if (!jit.built or builtin.cpu.arch != .x86_64) return error.SkipZigTest;
+    if (!jit.built) return error.SkipZigTest;
     try sameT2(inline_script, 1);
     // An overflow in the body: the call runs again in the interpreter.
     try sameT2(
@@ -2386,7 +2386,7 @@ test "tier 2: a small proc runs inline, and each change of it exits (#2449)" {
 }
 
 test "tier 2: a body with upvar stays a call (#2449)" {
-    if (!jit.built or builtin.cpu.arch != .x86_64) return error.SkipZigTest;
+    if (!jit.built) return error.SkipZigTest;
     try sameT2(
         \\proc up {x} { upvar 1 s t; expr {$x + $t} }
         \\proc u {n} { set s 0; for {set i 0} {$i < $n} {incr i} { set s [up $i] }; return $s }

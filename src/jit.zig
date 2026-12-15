@@ -986,7 +986,7 @@ fn compileLoop(s: *State, it: *Interp, code: *const vm.Code, frame: *interp.Fram
 fn inlineSites(a: Allocator, it: *Interp, code: *const vm.Code, head: u32, back: u32) Allocator.Error![]tier2.InlineSite {
     var out: std.ArrayList(tier2.InlineSite) = .empty;
     errdefer out.deinit(a);
-    if (builtin.cpu.arch != .x86_64 or gc.precise) return out.toOwnedSlice(a);
+    if (gc.precise) return out.toOwnedSlice(a);
     for (code.ins[head .. back + 1]) |i| {
         if (i.op != .invoke or i.a >= code.sites.len or out.items.len >= 2) continue;
         const c = code.sites[i.a];
