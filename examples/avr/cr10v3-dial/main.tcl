@@ -17,11 +17,11 @@
 namespace import ztcl::board::*
 
 # 3200 microsteps a turn of the motor, and the clicks of a turn of the
-# knob: 20 on the owner's CR-10 V3, from examples/avr/cr10v3-turn.
+# knob: 20 on a tested CR-10 V3, from examples/avr/cr10v3-turn.
 set steps_per_turn 3200
 set clicks_per_turn 20
 
-# The dir pin LOW is a step up for this motor, as on the owner's board.
+# The dir pin LOW is a step up for this motor, as on a tested board.
 # The driver turns off 2 s after the last step.
 stepper y -axis y -invert-dir 1 -speed 8000 -accel 40000 -idle-off 2000
 encoder knob -a 33 -b 31 -button 35

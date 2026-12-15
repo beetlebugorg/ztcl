@@ -182,8 +182,8 @@ pub const mega2560: Board = .{
 
 /// The mainboard of the Creality CR-10 V3: an ATmega2560 at 16 MHz with
 /// the pin map of the Mega and a USB serial chip on UART0: the Creality
-/// board v2.5.2. The display and the knob come from the firmware of the
-/// owner and work on the board. The heater, fan, and stepper pins come
+/// board v2.5.2. The display and the knob come from a tested firmware
+/// and work on the board. The heater, fan, and stepper pins come
 /// from Marlin's pins_RAMPS.h and are not yet checked on this board:
 /// check them before a run.
 pub const cr10v3: Board = .{
@@ -199,10 +199,10 @@ pub const cr10v3: Board = .{
     // on PH1, the data on PH0, and the clock on PA1.
     .lcd = .{ .cs = 16, .sid = 17, .sclk = 23 },
     // The knob of the display: PC4, PC6, and the button on PC2; 20
-    // clicks a turn, 4 changes of the lines a click, as measured on the
-    // owner's board.
+    // clicks a turn, 4 changes of the lines a click, as measured on a
+    // tested board.
     .knob = .{ .en1 = 33, .en2 = 31, .button = 35 },
-    // The drivers of the Creality board v2.5.2, from the owner's
+    // The drivers of the Creality board v2.5.2, from a tested
     // firmware.
     .axes = &.{
         .{ .name = "x", .step = 54, .dir = 55, .enable = 38 },

@@ -185,7 +185,7 @@ The pins of the `cr10v3`:
 | 10, 8 | The heaters of the hot end and the bed | none: they stay reserved |
 | 3 | The X endstop of the RAMPS pin map | |
 
-The heater, fan, endstop, and stepper pins come from the RAMPS map of Marlin; the owner's board confirms the display, the knob, and the Y stepper. Check the others on your board before a run.
+The heater, fan, endstop, and stepper pins come from the RAMPS map of Marlin. A CR-10 V3 board was tested for the display, the knob, and the Y stepper; check the other pins on your board before you use them.
 
 ## A firmware project
 
