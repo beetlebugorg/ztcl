@@ -4318,7 +4318,14 @@ test "info hostname gives localhost with no capability" {
     // With `env`, a system with uname gives its node name, which is no
     // empty text.
     try it.allow(@backingInt(cap.env));
-    try std.testing.expect((try it.str(try it.eval("info hostname"))).len > 0);
+    const name = try it.str(try it.eval("info hostname"));
+    try std.testing.expect(name.len > 0);
+    // Windows gives the DNS name of the machine in lower case, as tclsh
+    // does, so a lock of `./dev land` names the same host (#2479).
+    if (@import("builtin").os.tag == .windows) {
+        try std.testing.expect(!std.mem.eql(u8, name, "localhost"));
+        for (name) |c| try std.testing.expect(!std.ascii.isUpper(c));
+    }
 }
 
 test "the pages of a ztcl::vt terminal count toward the memory limit" {

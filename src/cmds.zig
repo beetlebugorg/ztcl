@@ -2127,8 +2127,8 @@ fn infoSub(word: []const u8) ?InfoSub {
 /// capability `socket` or `env` gets it: such a script reaches the
 /// network or the environment already. Each other interpreter gets
 /// `localhost`, so its output is the same on each machine, as with
-/// `tcl_platform`. Windows has no read of the name here and gives
-/// `localhost` too.
+/// `tcl_platform`. On Windows the name is the DNS name of the machine
+/// in lower case, as tclsh gives it (#2479).
 fn hostName(it: *Interp) Error!Value {
     const builtin = @import("builtin");
     const cap = interp.Capability;
@@ -2138,7 +2138,26 @@ fn hostName(it: *Interp) Error!Value {
         const name = std.mem.sliceTo(&u.nodename, 0);
         return .{ .str = try it.alloc().dupe(u8, name) };
     }
+    if (open and comptime builtin.os.tag == .windows) {
+        if (try windowsHostName(it)) |name| return .{ .str = name };
+    }
     return .{ .str = "localhost" };
+}
+
+extern "kernel32" fn GetComputerNameExW(kind: u32, buf: ?[*]u16, size: *u32) callconv(.winapi) i32;
+
+/// The DNS host name of Windows (ComputerNameDnsHostname) in lower case,
+/// or null.
+fn windowsHostName(it: *Interp) Error!?[]const u8 {
+    var buf: [256]u16 = undefined;
+    var n: u32 = buf.len;
+    if (GetComputerNameExW(1, &buf, &n) == 0 or n == 0) return null;
+    const name = std.unicode.utf16LeToUtf8Alloc(it.alloc(), buf[0..n]) catch |e| switch (e) {
+        error.OutOfMemory => return error.OutOfMemory,
+        else => return null,
+    };
+    for (name) |*c| c.* = std.ascii.toLower(c.*);
+    return name;
 }
 
 /// `info cmdtype commandName` of Tcl 9 (TIP 426), or null for another
