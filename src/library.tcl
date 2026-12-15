@@ -198,15 +198,29 @@ proc ::auto_load {cmd {namespace {}}} {
                 }
             }
         }
-        if {$round == 0 && ![::auto_load_index]} {return 0}
+        if {$round == 0 && ![::tcl::AutoWordIndex] && ![::auto_load_index]} {return 0}
     }
     return 0
+}
+
+# The commands of word.tcl of Tcl: a script can rename one away, and
+# auto_load then makes it again, as a proc over the built-in command of
+# ::tcl::word (rename-5.1). Gives 1 when it added an element.
+proc ::tcl::AutoWordIndex {} {
+    variable ::auto_index
+    set added 0
+    foreach n {tcl_wordBreakAfter tcl_wordBreakBefore tcl_endOfWord tcl_startOfNextWord tcl_startOfPreviousWord} {
+        if {![info exists auto_index($n)]} {
+            set auto_index($n) [list proc ::$n {str start} "::tcl::word::$n \$str \$start"]
+            set added 1
+        }
+    }
+    return $added
 }
 
 # Reads the tclIndex file of each folder of auto_path into auto_index,
 # once for each value of auto_path. Gives 1 when it read a new file.
 proc ::auto_load_index {} {
-    variable ::auto_index
     if {[info commands ::file] eq ""} {return 0}
     if {[info exists ::tcl::autoIndexPath] && $::tcl::autoIndexPath eq $::auto_path} {return 0}
     set ::tcl::autoIndexPath $::auto_path

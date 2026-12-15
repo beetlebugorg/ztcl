@@ -1135,7 +1135,9 @@ fn escaped(s: []const u8, i: usize) bool {
 /// at the start or after a space or another opening brace.
 fn opensList(s: []const u8, i: usize) bool {
     if (escaped(s, i)) return false;
-    return i == 0 or isListSpace(s[i - 1]) or (s[i - 1] == '{' and opensList(s, i - 1));
+    // An escaped space before the brace is part of an element
+    // (util-8.4).
+    return i == 0 or (isListSpace(s[i - 1]) and !escaped(s, i - 1)) or (s[i - 1] == '{' and opensList(s, i - 1));
 }
 
 /// True when an element after the text `s` needs a space before it: the
@@ -1452,4 +1454,11 @@ comptime {
 
 test {
     _ = va;
+}
+
+test "needSpace: an escaped space before a brace is no list space (util-8.4)" {
+    try std.testing.expect(needSpace("\\ {"));
+    try std.testing.expect(!needSpace("a {"));
+    try std.testing.expect(!needSpace("{"));
+    try std.testing.expect(needSpace("a\\ "));
 }

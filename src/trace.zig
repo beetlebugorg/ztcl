@@ -910,6 +910,15 @@ fn varAdd(it: *Interp, name: []const u8, ops: u8, cmd: Value, old: ?[]const u8) 
     }
     const t = try tracedOf(it, target.cell);
     if (target.idx != null and t.inner == .undef) t.inner = .{ .arr = try interp.newArray(it.alloc()) };
+    // In Tcl a trace on a missing element makes the element, which
+    // stops each search of the array (set-old-9.10).
+    if (target.idx) |i| if (t.inner == .arr and !t.inner.arr.contains(i)) {
+        var k: usize = it.searches.items.len;
+        while (k > 0) {
+            k -= 1;
+            if (it.searches.items[k].map == t.inner.arr) _ = it.searches.orderedRemove(k);
+        }
+    };
     const copy: ?[]const u8 = if (target.idx) |i| try it.alloc().dupe(u8, i) else null;
     // The insert moves each trace of the list.
     try cmds.chargeEntries(it, t.list.items.len);

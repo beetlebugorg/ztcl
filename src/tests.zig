@@ -3414,6 +3414,37 @@ test "package unknown gets 0- with no version, and a bad code of its script is a
     try std.testing.expectEqualStrings("{{a b} 0-} 1 {bad return code: 2}", got);
 }
 
+test "auto_load makes a word command again after a rename to nothing (#2383)" {
+    var it: tcl.Interp = undefined;
+    try it.init(std.testing.allocator);
+    defer it.deinit();
+    try it.allow(@backingInt(tcl.interp.Capability.package));
+    // rename-5.1 of Tcl.
+    const got = try it.str(try it.eval(
+        \\rename tcl_wordBreakBefore {}
+        \\list [tcl_wordBreakBefore "ab cd" 4] [info procs tcl_wordBreakBefore]
+    ));
+    try std.testing.expectEqualStrings("3 tcl_wordBreakBefore", got);
+}
+
+test "trace add variable on a missing element stops the searches of its array (#2383)" {
+    var it: tcl.Interp = undefined;
+    try it.init(std.testing.allocator);
+    defer it.deinit();
+    // set-old-9.10 and 9.11 of Tcl.
+    const got = try it.str(try it.eval(
+        \\set a(a) 1
+        \\set x [array startsearch a]
+        \\trace add var a(b) read {}
+        \\set r [list [catch {array next a $x} m] $m]
+        \\set b(a) 1
+        \\set y [array startsearch b]
+        \\trace add var b(a) read {}
+        \\lappend r [array nextelement b $y]
+    ));
+    try std.testing.expectEqualStrings("1 {couldn't find search \"s-1-a\"} a", got);
+}
+
 test "trace variable, vdelete, and vinfo: present in Tcl 8.6, absent in Tcl 9.1 (TIP 673)" {
     const bad = "1 {bad option \"variable\": must be add, info, or remove} 1 {bad option \"vdelete\": must be add, info, or remove} 1 {bad option \"v\": must be add, info, or remove} 0";
     for ([_]tcl.interp.TclVersion{ .v8_6, .v9_1 }, [_][]const u8{ "0 {} 0 {} 1 {bad option \"v\": must be add, info, remove, variable, vdelete, or vinfo} 0", bad }) |v, want| {

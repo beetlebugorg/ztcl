@@ -36,6 +36,13 @@ pub fn register(it: *Interp) std.mem.Allocator.Error!void {
     try it.register("tcl_endOfWord", wordCmd(.end, "tcl_endOfWord"));
     try it.register("tcl_startOfNextWord", wordCmd(.next, "tcl_startOfNextWord"));
     try it.register("tcl_startOfPreviousWord", wordCmd(.prev, "tcl_startOfPreviousWord"));
+    // The same commands for `auto_load` (library.tcl), after a script
+    // renames one away.
+    try it.register("tcl::word::tcl_wordBreakAfter", wordCmd(.after, "tcl_wordBreakAfter"));
+    try it.register("tcl::word::tcl_wordBreakBefore", wordCmd(.before, "tcl_wordBreakBefore"));
+    try it.register("tcl::word::tcl_endOfWord", wordCmd(.end, "tcl_endOfWord"));
+    try it.register("tcl::word::tcl_startOfNextWord", wordCmd(.next, "tcl_startOfNextWord"));
+    try it.register("tcl::word::tcl_startOfPreviousWord", wordCmd(.prev, "tcl_startOfPreviousWord"));
 }
 
 // ---- Word boundaries ----
