@@ -2924,6 +2924,8 @@ test "tier 2 layer: the loops of the benchmarks fit both budgets" {
     defer for (texts) |t| testing.allocator.free(t);
     try lowerCheck(it, "sum", 0, &.{ .{ "i", .int }, .{ "s", .int }, .{ "n", .int } }, true);
     try lowerCheck(it, "nested", 1, &.{ .{ "i", .int }, .{ "j", .int }, .{ "m", .int }, .{ "n", .int } }, true);
+    // The outer loop with its inner loop as one region (#2448).
+    try lowerCheck(it, "nested", 0, &.{ .{ "i", .int }, .{ "j", .int }, .{ "m", .int }, .{ "n", .int }, .{ "total", .int } }, true);
     try lowerCheck(it, "go", 2, &.{ .{ "x", .int }, .{ "s", .int } }, true);
     try lowerCheck(it, "dsum", 0, &.{ .{ "i", .int }, .{ "n", .int }, .{ "s", .double }, .{ "x", .double } }, true);
     // Six integer slots do not fit five registers.
