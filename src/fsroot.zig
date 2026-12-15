@@ -297,7 +297,11 @@ pub fn joinWindows(a: std.mem.Allocator, cwd: []const u8, path_in: []const u8) !
     }
     try fold(a, &parts, rest);
     const body = try std.mem.join(a, "/", parts.items);
-    return try std.fmt.allocPrint(a, "{s}/{s}", .{ prefix, body });
+    const out = try std.fmt.allocPrint(a, "{s}/{s}", .{ prefix, body });
+    // The normal form has the drive letter in upper case, as in tclsh
+    // (#2438).
+    if (prefix.len == 2 and prefix[1] == ':') out[0] = std.ascii.toUpper(out[0]);
+    return out;
 }
 
 /// The drive (`C:`) or the UNC share (`//server/share`) at the start of a
