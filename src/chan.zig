@@ -195,51 +195,32 @@ pub const Channel = struct {
     peer_host: []const u8 = "",
     read_closed: bool = false,
     write_closed: bool = false,
-    /// The channel of a C package (`cext/chan.zig`), or null. The
-    /// commands of a script on it go to `ext_op`.
-    ext: ?*anyopaque = null,
+    /// The count of bytes that `writeText` gave to the write buffer,
+    /// after the encoding and the line ends, for `Tcl_WriteChars`.
+    wrote: u64 = 0,
     filter: ?*Filter = null,
     /// The driver of a channel with no descriptor, or null: a reflected
-    /// channel of `chan create` (`chanrefl.zig`).
+    /// channel of `chan create` (`chanrefl.zig`), or a layer of a channel
+    /// of a C package (`cext/cdrv.zig`).
     drv: ?*Driver = null,
     /// The top transform of `chan push` (`chanxform.zig`), or null.
     /// The top transform is also `filter`.
     xform: ?*xform_mod.Xform = null,
 };
 
-/// Runs the command `op` of a script on a channel of a C package, with
-/// the words after the channel name. `cext/native.zig` sets it.
-pub var ext_op: ?*const fn (it: *Interp, c: *Channel, op: []const u8, args: []const Value) Error!Value = null;
-
-/// The events of a channel of a C package. `ready` is true when the
-/// loop must call `serve` at once. `cext/native.zig` sets them.
-pub const ExtEvents = struct {
-    ready: *const fn (it: *Interp, c: *Channel) bool,
-    serve: *const fn (cur: *Interp, it: *Interp, c: *Channel) Error!bool,
-};
-pub var ext_events: ?ExtEvents = null;
-
-/// True when the channel `name` of a C package has an event to serve.
+/// True when the channel `name` with no descriptor has an event to
+/// serve: a reflected channel or a channel of a C package.
 pub fn extReady(it: *Interp, name: []const u8) bool {
     const c = it.chans.table.get(name) orelse return false;
-    if (c.drv) |d| return d.vt.ready(d);
-    if (c.ext == null) return false;
-    const e = ext_events orelse return false;
-    return e.ready(it, c);
+    const d = c.drv orelse return false;
+    return d.vt.ready(d);
 }
 
-/// Serves the events of the channel `name` of a C package.
+/// Serves the events of the channel `name` with no descriptor.
 pub fn extServe(cur: *Interp, it: *Interp, name: []const u8) Error!bool {
     const c = it.chans.table.get(name) orelse return false;
-    if (c.drv) |d| return d.vt.serve(d, cur, it);
-    if (c.ext == null) return false;
-    const e = ext_events orelse return false;
-    return e.serve(cur, it, c);
-}
-
-fn extCall(it: *Interp, c: *Channel, op: []const u8, args: []const Value) Error!Value {
-    const f = ext_op orelse return it.fail("channel \"{s}\" belongs to a C package", .{c.name});
-    return f(it, c, op, args);
+    const d = c.drv orelse return false;
+    return d.vt.serve(d, cur, it);
 }
 
 pub const State = struct {
@@ -922,6 +903,7 @@ fn writeText(it: *Interp, c: *Channel, text: []const u8) Error!void {
     dropReadAhead(c);
     if (c.lazy_enc) try settleEncoding(it, c);
     const a = it.alloc();
+    const before = c.wbuf.items.len;
     if (c.enc) |e| {
         var lines: std.ArrayList(u8) = .empty;
         for (text) |ch| switch (ch) {
@@ -944,6 +926,7 @@ fn writeText(it: *Interp, c: *Channel, text: []const u8) Error!void {
             return it.failCode("POSIX EILSEQ {" ++ msg ++ "}", "error writing \"{s}\": " ++ msg, .{c.name});
         }
     } else try writeBytes(it, c, text);
+    c.wrote += c.wbuf.items.len -| before;
     const line = eql(c.buffering, "line") and std.mem.indexOfScalar(u8, text, '\n') != null;
     if (eql(c.buffering, "none")) return flushOut(it, c);
     try flushFull(it, c);
@@ -1042,7 +1025,6 @@ fn writeBytes(it: *Interp, c: *Channel, text: []const u8) Error!void {
 pub fn putsValue(it: *Interp, name: []const u8, v: Value, newline: bool) Error!bool {
     if (v != .bytes) return putsTo(it, name, try it.str(v), newline);
     const c = it.chans.table.get(name) orelse return false;
-    if (c.ext != null) return putsTo(it, name, try it.str(v), newline);
     try writeData(it, c, v, newline);
     return true;
 }
@@ -1050,10 +1032,6 @@ pub fn putsValue(it: *Interp, name: []const u8, v: Value, newline: bool) Error!b
 /// `puts` on a channel of this module. Gives false for an unknown name.
 pub fn putsTo(it: *Interp, name: []const u8, text: []const u8, newline: bool) Error!bool {
     const c = it.chans.table.get(name) orelse return false;
-    if (c.ext != null) {
-        _ = try extCall(it, c, if (newline) "putsnl" else "puts", &.{.{ .str = text }});
-        return true;
-    }
     try writeText(it, c, text);
     if (newline) try writeText(it, c, "\n");
     return true;
@@ -1464,7 +1442,7 @@ pub fn wanted(it: *Interp, name: []const u8) ?struct { fd: i32, wfd: i32, read: 
     const c = it.chans.table.get(name) orelse return null;
     // A channel of a C package or a reflected channel has no
     // descriptor: see `extReady`.
-    if (c.ext != null or c.drv != null) return null;
+    if (c.drv != null) return null;
     if (c.kind == .server) return .{ .fd = c.fd, .wfd = c.fd, .read = true, .write = false, .ready = false };
     // A lookup of `socket -async`: the pipe of its end.
     if (c.dns_job != null) return .{ .fd = c.fd, .wfd = c.fd, .read = true, .write = false, .ready = false };
@@ -1482,7 +1460,7 @@ pub fn wanted(it: *Interp, name: []const u8) ?struct { fd: i32, wfd: i32, read: 
 /// no descriptor, which `vwait` takes as ready.
 pub fn probeFds(it: *Interp, name: []const u8) ?struct { fd: i32, wfd: i32, ready: bool } {
     const c = it.chans.table.get(name) orelse return null;
-    if (c.ext != null or c.drv != null) return null;
+    if (c.drv != null) return null;
     const held = if (c.filter) |f| if (f.buffered) |b| b(f) else false else false;
     const has_data = (c.rpos < c.rbuf.items.len and !c.blocked) or held;
     return .{ .fd = c.fd, .wfd = outFd(c), .ready = has_data or c.hit_eof };
@@ -1581,7 +1559,6 @@ pub fn cmdFileevent(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
     const readable = ev.len > 0 and std.mem.startsWith(u8, "readable", ev);
     if (!readable and !(ev.len > 0 and std.mem.startsWith(u8, "writable", ev))) return it.failWord("TCL LOOKUP INDEX {event name}", ev, "bad event name \"{s}\": must be readable or writable", .{ev});
     const c = try find(it, argv[1]);
-    if (c.ext != null) return extCall(it, c, "fileevent", argv[2..]);
     if (readable and !c.readable) return it.fail("channel is not readable", .{});
     if (!readable and !c.writable) return it.fail("channel is not writable", .{});
     const slot = if (readable) &c.on_read else &c.on_write;
@@ -1601,7 +1578,6 @@ pub fn cmdFileevent(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
 fn cmdFblocked(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
     if (argv.len != 2) return it.wrongArgs("fblocked channelId");
     const c = try find(it, argv[1]);
-    if (c.ext != null) return extCall(it, c, "fblocked", argv[2..]);
     if (!c.readable) return it.fail("channel \"{s}\" wasn't opened for reading", .{c.name});
     return .{ .int = @intFromBool(c.blocked) };
 }
@@ -1613,7 +1589,6 @@ fn cmdClose(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
         return Value.empty;
     }
     const c = try find(it, argv[1]);
-    if (c.ext != null) return extCall(it, c, "close", argv[2..]);
     if (argv.len == 3) {
         const dir = try it.str(argv[2]);
         const rd = dir.len > 0 and std.mem.startsWith(u8, "read", dir);
@@ -1657,7 +1632,6 @@ fn cmdFlush(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
         return Value.empty;
     }
     const c = try find(it, argv[1]);
-    if (c.ext != null) return extCall(it, c, "flush", argv[2..]);
     if (!c.writable) return it.fail("channel \"{s}\" wasn't opened for writing", .{name});
     flushOut(it, c) catch |e| {
         // The error of `flush` names the flush, as in Tcl.
@@ -1673,14 +1647,12 @@ fn cmdFlush(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
 fn cmdEof(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
     if (argv.len != 2) return it.wrongArgs("eof channelId");
     const c = try find(it, argv[1]);
-    if (c.ext != null) return extCall(it, c, "eof", argv[2..]);
     return .{ .int = @intFromBool(c.at_eof) };
 }
 
 fn cmdGets(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
     if (argv.len != 2 and argv.len != 3) return it.wrongArgs("gets channelId ?varName?");
     const c = try find(it, argv[1]);
-    if (c.ext != null) return extCall(it, c, "gets", argv[2..]);
     const g = try readLine(it, c);
     if (argv.len == 3) {
         try it.setVar(try it.str(argv[2]), .{ .str = g.line });
@@ -1824,7 +1796,6 @@ fn cmdRead(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
     }
     if (args.len < 1 or args.len > 2) return it.wrongArgs("read channelId ?numChars?\" or \"read ?-nonewline? channelId");
     const c = try find(it, args[0]);
-    if (c.ext != null) return extCall(it, c, if (nonl) "read-nonewline" else "read", args[1..]);
     if (!c.readable) return it.fail("channel \"{s}\" wasn't opened for reading", .{c.name});
     try flushOut(it, c);
     c.blocked = false;
@@ -1903,7 +1874,6 @@ fn readData(it: *Interp, c: *Channel, raw: []const u8, nonl: bool) Error!Value {
 /// the read buffer and copies from it.
 pub fn readBytes(it: *Interp, v: Value, dst: []u8) Error!usize {
     const c = try find(it, v);
-    if (c.ext != null) return it.fail("channel \"{s}\" is a channel of a C package, and the command needs a channel of ztcl", .{c.name});
     if (!c.readable) return it.fail("channel \"{s}\" wasn't opened for reading", .{c.name});
     if (!c.binary or c.enc != null or c.input != .lf or c.eof_in != 0) {
         return it.fail("channel \"{s}\" needs -translation binary", .{c.name});
@@ -1977,7 +1947,6 @@ fn endEncoding(it: *Interp, c: *Channel) Error!void {
 fn cmdSeek(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
     if (argv.len != 3 and argv.len != 4) return it.wrongArgs("seek channelId offset ?origin?");
     const c = try find(it, argv[1]);
-    if (c.ext != null) return extCall(it, c, "seek", argv[2..]);
     const off = try it.int(argv[2]);
     var whence: usize = 0;
     var adjust: i64 = 0;
@@ -2045,7 +2014,6 @@ fn memSeek(it: *Interp, c: *Channel, off: i64, whence: usize) Error!Value {
 fn cmdTell(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
     if (argv.len != 2) return it.wrongArgs("tell channelId");
     const c = try find(it, argv[1]);
-    if (c.ext != null) return extCall(it, c, "tell", argv[2..]);
     if (c.drv) |d| {
         const at = try d.vt.seek(d, it, 0, 1) orelse return .{ .int = -1 };
         return .{ .int = at - @as(i64, @intCast(c.rbuf.items.len - c.rpos)) + @as(i64, @intCast(c.wbuf.items.len)) };
@@ -2075,7 +2043,6 @@ fn cmdConfigure(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
         return Value.empty;
     }
     const c = try find(it, argv[1]);
-    if (c.ext != null) return extCall(it, c, "fconfigure", argv[2..]);
     const opts = argv[2..];
     const get = struct {
         fn f(x: *Interp, ch: *Channel, o: []const u8) Error!?Value {
@@ -2352,7 +2319,6 @@ fn cmdFcopy(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
         try event.later(it, 0, fcopyStep, task);
         return Value.empty;
     }
-    if (from.ext != null or to.ext != null) return copyChars(it, from, to, limit);
     // A copy with no -command blocks until it ends (fcopy.n): a
     // nonblocking input blocks for the copy, so a short read is no end.
     const unblock = !from.blocking and from.drv == null;
@@ -2519,26 +2485,6 @@ fn fcopyStep(it: *Interp, ctx: *anyopaque) Error!void {
     try words.append(a, .{ .int = @intCast(task.total) });
     if (err) |m| try words.append(a, .{ .str = m });
     try event.runEvent(it, it, try it.str(try value.wrapList(a, words.items)));
-}
-
-/// `fcopy` with a channel of a C package on one side. The copy goes
-/// through characters: `read` of the input with its encoding, and
-/// `puts` of the output with its encoding. The limit and the count are
-/// in characters.
-fn copyChars(it: *Interp, from: *Channel, to: *Channel, limit: ?usize) Error!Value {
-    if (to.ext == null and !to.writable) return it.fail("channel \"{s}\" wasn't opened for writing", .{to.name});
-    var total: usize = 0;
-    while (limit == null or total < limit.?) {
-        const want: usize = if (limit) |n| @min(n - total, 4096) else 4096;
-        const got = try cmdRead(it, &.{ .{ .str = "read" }, .{ .str = from.name }, .{ .int = @intCast(want) } }, null);
-        const text = try it.str(got);
-        if (text.len == 0) break;
-        // The channel can go in `read` and `puts`; `find` gives the error.
-        _ = try putsTo(it, to.name, text, false);
-        total += std.unicode.utf8CountCodepoints(text) catch text.len;
-        if (lookup(it, from.name) != from) break;
-    }
-    return .{ .int = @intCast(total) };
 }
 
 pub fn cmdSource(it: *Interp, argv: []const Value, cmd: ?*Cmd) Error!Value {
@@ -2739,7 +2685,7 @@ fn chanSub(it: *Interp, argv: []const Value, cmd: ?*Cmd) Error!Value {
     if (eql(sub, "isbinary")) {
         if (argv.len != 3) return it.wrongArgs("chan isbinary channelId");
         const c = try find(it, argv[2]);
-        return .{ .int = @intFromBool(c.ext == null and isBinary(c)) };
+        return .{ .int = @intFromBool(isBinary(c)) };
     }
     if (eql(sub, "close")) return forward(it, cmdClose, argv, cmd, sub);
     if (eql(sub, "configure")) return forward(it, cmdConfigure, argv, cmd, sub);
@@ -2751,7 +2697,6 @@ fn chanSub(it: *Interp, argv: []const Value, cmd: ?*Cmd) Error!Value {
         if (argv.len != 4) return it.wrongArgs("chan pending mode channelId");
         const mode = try it.str(argv[2]);
         const c = try find(it, argv[3]);
-        if (c.ext != null) return extCall(it, c, "pending", argv[2..3]);
         if (eql(mode, "input")) return .{ .int = if (c.readable) @intCast(c.rbuf.items.len - c.rpos) else -1 };
         if (eql(mode, "output")) return .{ .int = if (c.writable) @intCast(c.wbuf.items.len) else -1 };
         return it.failCode("TCL LOOKUP INDEX mode", "bad mode \"{s}\": must be input or output", .{mode});
@@ -2800,7 +2745,7 @@ fn chanTruncate(it: *Interp, argv: []const Value) Error!Value {
         if (len < 0) return it.fail("cannot truncate to negative length of file", .{});
     }
     const prefix = try std.fmt.allocPrint(it.alloc(), "error during truncate on \"{s}\": ", .{c.name});
-    if (c.ext != null or c.mem or c.kind != .file) return fsroot.posixError(it, .INVAL, prefix);
+    if (c.mem or c.kind != .file) return fsroot.posixError(it, .INVAL, prefix);
     try flushOut(it, c);
     if (argv.len == 3) len = (try cmdTell(it, &.{ .{ .str = "tell" }, argv[2] }, null)).int;
     return switch (sys.truncate(c.fd, len)) {
@@ -2863,8 +2808,37 @@ pub fn slotRead(it: *Interp, name: []const u8, n: ?i64) Error!Value {
 }
 
 /// `puts -nonewline name text`.
-pub fn slotWrite(it: *Interp, name: []const u8, text: []const u8) Error!void {
+/// `Tcl_Ungets`: the bytes of `text`, one for each character, go back
+/// into the input of the channel, at the start or at the end of the
+/// buffered input. Gives their count.
+pub fn slotUngets(it: *Interp, name: []const u8, text: []const u8, at_end: bool) Error!Value {
+    const c = try find(it, slotWord(name));
+    if (!c.readable) return it.fail("channel \"{s}\" wasn't opened for reading", .{c.name});
+    var b: std.ArrayList(u8) = .empty;
+    const view = std.unicode.Utf8View.init(text) catch return it.fail("bad text for Tcl_Ungets", .{});
+    var cps = view.iterator();
+    while (cps.nextCodepoint()) |cp| try b.append(it.alloc(), @truncate(cp));
+    // The buffer keeps only the bytes from `rpos`.
+    const a = it.alloc();
+    var nb: std.ArrayList(u8) = .empty;
+    if (!at_end) try nb.appendSlice(a, b.items);
+    try nb.appendSlice(a, c.rbuf.items[c.rpos..]);
+    if (at_end) try nb.appendSlice(a, b.items);
+    c.rbuf.clearRetainingCapacity();
+    try c.rbuf.appendSlice(it.alloc(), nb.items);
+    c.rpos = 0;
+    c.at_eof = false;
+    c.hit_eof = false;
+    c.blocked = false;
+    return .{ .int = @intCast(b.items.len) };
+}
+
+/// Gives the count of bytes after the encoding and the line ends.
+pub fn slotWrite(it: *Interp, name: []const u8, text: []const u8) Error!Value {
+    const c = try find(it, slotWord(name));
+    const w0 = c.wrote;
     _ = try cmds.cmdPuts(it, &.{ slotWord("puts"), slotWord("-nonewline"), slotWord(name), slotWord(text) }, null);
+    return .{ .int = @intCast(c.wrote - w0) };
 }
 
 pub fn slotClose(it: *Interp, name: []const u8) Error!void {
@@ -2874,11 +2848,7 @@ pub fn slotClose(it: *Interp, name: []const u8) Error!void {
 /// The list {count line} of `gets`: count -1 at the end of the data.
 pub fn slotGets(it: *Interp, name: []const u8) Error!Value {
     const c = try find(it, slotWord(name));
-    const g: Line = if (c.ext != null) blk: {
-        // A channel of an extension gives its line only.
-        const line = try it.str(try extCall(it, c, "gets", &.{}));
-        break :blk .{ .line = line, .got_any = line.len > 0 or !c.at_eof };
-    } else try readLine(it, c);
+    const g = try readLine(it, c);
     const count: i64 = if (g.got_any) @intCast(cmds.charCount(g.line)) else -1;
     return value.newList(it.alloc(), &.{ .{ .int = count }, slotWord(g.line) });
 }
@@ -2943,7 +2913,7 @@ test "the typed channel functions of the C API work with no script" {
     const ends = try it.list(try slotPipe(&it));
     const r = try it.str(ends[0]);
     const wr = try it.str(ends[1]);
-    try slotWrite(&it, wr, "ab\ncd");
+    _ = try slotWrite(&it, wr, "ab\ncd");
     try slotFlush(&it, wr);
     try slotClose(&it, wr);
     try std.testing.expectEqualStrings("2 ab", try it.str(try slotGets(&it, r)));

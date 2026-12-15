@@ -48,7 +48,7 @@ const TCL_CLOSE_WRITE: c_int = 1 << 2;
 const TCL_MODE_BLOCKING: c_int = 0;
 const TCL_MODE_NONBLOCKING: c_int = 1;
 const EAGAIN: c_int = if (builtin.os.tag == .macos) 35 else if (builtin.os.tag == .wasi) 6 else 11;
-const EINVAL: c_int = if (builtin.os.tag == .wasi) 28 else 22;
+pub const EINVAL: c_int = if (builtin.os.tag == .wasi) 28 else 22;
 const EIO: c_int = if (builtin.os.tag == .wasi) 29 else 5;
 const EACCES: c_int = if (builtin.os.tag == .wasi) 2 else 13;
 
@@ -98,6 +98,15 @@ const TCL_CLOSE2PROC: usize = 1;
 
 /// The version of a channel type: 1 for a type of the layout of Tcl 8.3,
 /// where the second field is the block mode proc.
+pub fn versionOf(t: *const ChannelType) usize {
+    return version(t);
+}
+
+/// The block mode proc of a channel type, or null.
+pub fn blockModeOf(t: *const ChannelType) ?BlockModeFn {
+    return if (version(t) == 1) @ptrCast(@alignCast(t.version)) else t.block_mode;
+}
+
 fn version(t: *const ChannelType) usize {
     const v = @intFromPtr(t.version);
     return if (v >= 2 and v <= 5) v else 1;
@@ -116,6 +125,10 @@ pub const Channel = struct {
     /// The channel below this one in the stack, and the one above.
     down: ?*Channel = null,
     up: ?*Channel = null,
+    /// In the native path, the channel of ztcl whose driver is this
+    /// layer (`cdrv.zig`): the channel of the stack while the layer is
+    /// the top, and a hidden channel of bytes below a later layer.
+    link: ?*Link = null,
 };
 
 const HandlerProc = *const fn (?*anyopaque, c_int) callconv(.c) void;
@@ -159,10 +172,9 @@ pub const State = struct {
     err: ?*Obj = null,
     /// True when the interp of ztcl has the channel (`native.zig`).
     in_ztcl: bool = false,
-    /// The interp of ztcl and its channel record while a script of
-    /// `fileevent` waits on the channel (`native.zig`).
-    ev_it: ?*anyopaque = null,
-    ev_chan: ?*anyopaque = null,
+    /// True while `closeAll` closes the stack. The close of the channel
+    /// of ztcl of a layer then calls only the close proc of the layer.
+    closing: bool = false,
 };
 
 /// A channel of ztcl: its name in the interp of ztcl `handle`.
@@ -206,11 +218,19 @@ pub const Hooks = struct {
     unregister: *const fn (handle: u32, name: []const u8) void,
     /// Moves channel `name` of ztcl to a hidden name, and makes `name`
     /// a channel of ztcl that reaches `st`. Gives the hidden name.
-    stack: *const fn (handle: u32, name: []const u8, st: *State) ?[]const u8,
+    stack: *const fn (handle: u32, name: []const u8, top: *Channel) ?[]const u8,
     /// Moves channel `hidden` of ztcl back to `name`.
     unstack: *const fn (handle: u32, name: []const u8, hidden: []const u8) void,
     /// Makes a channel of ztcl on descriptor `fd`. Gives its name.
     adopt: *const fn (handle: u32, fd: c_int, mask: c_int, sock: bool) ?[]const u8,
+    /// Makes a channel of ztcl named `name` whose driver is the layer
+    /// `c`. Gives its name.
+    create: *const fn (handle: u32, name: []const u8, c: *Channel) ?[]const u8,
+    /// Gives the channel `old` of ztcl the name `new`.
+    rename: *const fn (handle: u32, old: []const u8, new: []const u8) bool,
+    /// Posts the events `mask` of `Tcl_NotifyChannel` to the channel of
+    /// ztcl of the layer `c`.
+    notify: *const fn (c: *Channel, mask: c_int) void,
 };
 
 pub var hooks: ?Hooks = null;
@@ -263,7 +283,7 @@ fn freeState(st: *State) void {
 // ---- The channels of ztcl ----
 
 fn linkOf(c: *Channel) ?*Link {
-    return if (c.type == &ztcl_type) @ptrCast(@alignCast(c.data)) else null;
+    return if (c.type == &ztcl_type) @ptrCast(@alignCast(c.data)) else c.link;
 }
 
 /// Runs the channel operation `o` of ztcl (`chan.zig`) in the interp of
@@ -735,7 +755,8 @@ fn writeText(st: *State, t: []const u8) c_int {
             setErrno(EIO);
             return -1;
         }
-        return @intCast(t.len);
+        const n = replyInt();
+        return if (n < 0) @intCast(t.len) else @intCast(n);
     }
     var b: std.ArrayList(u8) = .empty;
     defer b.deinit(gpa);
@@ -750,7 +771,52 @@ fn span(p: [*]const u8, len: abi.Size) []const u8 {
 // ---- The slots ----
 
 pub fn Tcl_CreateChannel(t: *const ChannelType, name: ?[*:0]const u8, data: ?*anyopaque, mask: c_int) callconv(.c) *Channel {
-    return newState(t, if (name) |p| std.mem.span(p) else "", data, mask);
+    const c = newState(t, if (name) |p| std.mem.span(p) else "", data, mask);
+    // In the native path the channel of ztcl has the buffers. It has a
+    // hidden name until `Tcl_RegisterChannel`.
+    if (hooks) |h| if (anyInterp()) |ip| {
+        var b: [40]u8 = undefined;
+        const hidden = std.fmt.bufPrint(&b, "\x00cext:{x}", .{@intFromPtr(c)}) catch unreachable;
+        if (h.create(ip.handle, hidden, c)) |n| setLink(c, ip.handle, n);
+    };
+    return c;
+}
+
+/// True for a hidden name of a channel of ztcl: it starts with U+0000,
+/// two bytes in modified UTF-8.
+fn isHidden(name: []const u8) bool {
+    return std.mem.startsWith(u8, name, "\xc0\x80") or (name.len > 0 and name[0] == 0);
+}
+
+fn setLink(c: *Channel, handle: u32, name: []const u8) void {
+    if (c.link) |l| {
+        gpa.free(l.name);
+        l.handle = handle;
+        l.name = gpa.dupeSentinel(u8, name, 0) catch oom();
+        return;
+    }
+    const l = gpa.create(Link) catch oom();
+    l.* = .{ .handle = handle, .name = gpa.dupeSentinel(u8, name, 0) catch oom() };
+    c.link = l;
+}
+
+fn freeLink(c: *Channel) void {
+    const l = c.link orelse return;
+    gpa.free(l.name);
+    gpa.destroy(l);
+    c.link = null;
+}
+
+/// The close of the channel of ztcl of the layer `c` (`cdrv.zig`).
+/// During `closeAll` it calls the close proc of the layer. A close of
+/// the stack by a script closes the whole stack. Gives the errno of a
+/// failed close proc, or 0.
+pub fn layerClosed(c: *Channel, ip: *Interp) c_int {
+    const st = c.state;
+    if (st.closing) return 0;
+    freeLink(c);
+    const rc = closeAll(ip, st);
+    return if (rc == OK) 0 else if (getErrno() != 0) getErrno() else EIO;
 }
 
 pub fn Tcl_GetChannelName(c: *Channel) callconv(.c) [*:0]const u8 {
@@ -770,11 +836,17 @@ pub fn Tcl_GetChannelMode(c: *Channel) callconv(.c) c_int {
 }
 
 pub fn Tcl_GetChannelBufferSize(c: *Channel) callconv(.c) abi.Size {
+    if (direct(c.state)) |l| if (run(l.handle, .chan_configure, &.{ l.name, "-buffersize" }) == OK) return @intCast(replyInt());
     return c.state.buffer_size;
 }
 
 pub fn Tcl_SetChannelBufferSize(c: *Channel, n: abi.Size) callconv(.c) void {
     c.state.buffer_size = @intCast(std.math.clamp(n, 1, max_buffer));
+    if (direct(c.state)) |l| {
+        var nb: [24]u8 = undefined;
+        const ns = std.fmt.bufPrint(&nb, "{d}", .{c.state.buffer_size}) catch unreachable;
+        _ = run(l.handle, .chan_configure, &.{ l.name, "-buffersize", ns });
+    }
 }
 
 pub fn Tcl_GetChannelHandle(c: *Channel, dir: c_int, out: *?*anyopaque) callconv(.c) c_int {
@@ -804,7 +876,7 @@ pub fn Tcl_IsChannelRegistered(ip: *Interp, c: *Channel) callconv(.c) c_int {
 
 pub fn Tcl_IsChannelExisting(name: [*:0]const u8) callconv(.c) c_int {
     const n = std.mem.span(name);
-    for (all.items) |st| if (std.mem.eql(u8, st.name, n) and direct(st) == null) return 1;
+    for (all.items) |st| if (std.mem.eql(u8, st.name, n) and st.top.type != &ztcl_type) return 1;
     const ip = anyInterp() orelse return 0;
     return @intFromBool(ztclMode(ip.handle, n) != null);
 }
@@ -821,9 +893,17 @@ pub fn Tcl_RegisterChannel(ip: ?*Interp, c: ?*Channel) callconv(.c) void {
     const i = ip orelse return;
     st.interps.append(gpa, i) catch oom();
     perInterp(i).chans.append(gpa, st) catch oom();
-    if (hooks) |h| if (direct(st) == null and !st.in_ztcl) {
-        st.in_ztcl = true;
-        h.register(i.handle, st.name, st);
+    if (hooks) |h| if (!st.in_ztcl) {
+        if (st.top.link) |l| {
+            // The hidden channel of ztcl of the layer takes the name.
+            if (isHidden(l.name) and l.handle == i.handle and h.rename(l.handle, l.name, st.name)) {
+                setLink(st.top, l.handle, st.name);
+                st.in_ztcl = true;
+            }
+        } else if (direct(st) == null) {
+            st.in_ztcl = true;
+            h.register(i.handle, st.name, st);
+        }
     };
 }
 
@@ -834,7 +914,7 @@ fn forget(ip: *Interp, st: *State) bool {
     const k = std.mem.indexOfScalar(*State, p.chans.items, st) orelse return false;
     _ = p.chans.orderedRemove(k);
     if (std.mem.indexOfScalar(*Interp, st.interps.items, ip)) |j| _ = st.interps.orderedRemove(j);
-    if (st.in_ztcl and st.interps.items.len == 0 and direct(st) == null) {
+    if (st.in_ztcl and st.interps.items.len == 0 and direct(st) == null and st.top.link == null) {
         st.in_ztcl = false;
         if (hooks) |h| h.unregister(ip.handle, st.name);
     }
@@ -845,7 +925,7 @@ fn forget(ip: *Interp, st: *State) bool {
 pub fn Tcl_UnregisterChannel(ip: ?*Interp, c: *Channel) callconv(.c) c_int {
     const st = c.state;
     if (ip) |i| {
-        if (!forget(i, st) and direct(st) == null) {
+        if (!forget(i, st) and st.top.type != &ztcl_type) {
             obj.setResultText(i, "Tcl_UnregisterChannel: channel not found");
             return ERROR;
         }
@@ -878,7 +958,16 @@ fn closeAll(ip: ?*Interp, st: *State) c_int {
     const handlers = st.close_handlers.toOwnedSlice(gpa) catch oom();
     defer gpa.free(handlers);
     for (handlers) |h| h.proc(h.cd);
-    if (st.in_ztcl) if (hooks) |h| {
+    // A stack with channels of ztcl for its layers (`cdrv.zig`): each
+    // layer closes its own channel of ztcl, and a channel of ztcl at
+    // the bottom closes under its hidden name.
+    var linked = false;
+    var x: ?*Channel = st.top;
+    while (x) |ch| : (x = ch.down) if (ch.type != &ztcl_type and ch.link != null) {
+        linked = true;
+    };
+    st.closing = true;
+    if (!linked and st.in_ztcl) if (hooks) |h| {
         const handle = if (st.interps.items.len > 0) st.interps.items[0].handle else if (ip) |i| i.handle else 0;
         // A stack on a channel of ztcl closes that channel below.
         if (handle != 0 and direct(st) == null) {
@@ -894,13 +983,17 @@ fn closeAll(ip: ?*Interp, st: *State) c_int {
     // The channel of ztcl at the bottom has its own name again.
     var bottom = st.top;
     while (bottom.down) |d| bottom = d;
-    if (linkOf(bottom)) |l| if (bottom != st.top) {
+    if (!linked) if (linkOf(bottom)) |l| if (bottom != st.top) {
         gpa.free(l.name);
         l.name = gpa.dupeSentinel(u8, st.name, 0) catch oom();
     };
     var c: ?*Channel = st.top;
     while (c) |ch| {
         c = ch.down;
+        if (ch.type != &ztcl_type) if (ch.link) |l| {
+            _ = run(l.handle, .chan_close, &.{l.name});
+            freeLink(ch);
+        };
         const r = closeOne(ip, ch);
         if (rc == OK) rc = r;
     }
@@ -944,9 +1037,17 @@ pub fn Tcl_WriteObj(c: *Channel, o: *Obj) callconv(.c) abi.Size {
 
 /// Writes bytes with the output proc of channel `c`, below the buffers.
 pub fn Tcl_WriteRaw(c: *Channel, bytes: [*]const u8, len: abi.Size) callconv(.c) abi.Size {
-    const output = c.type.output orelse return -1;
     var err: c_int = 0;
     const b = span(bytes, len);
+    // A lower layer has a hidden channel of ztcl with its buffers.
+    if (c != c.state.top) if (c.link) |l| {
+        const n = ztclOutput(l, b.ptr, @intCast(b.len), &err);
+        if (n < 0) setErrno(err);
+        // A raw write reaches the driver below at once.
+        if (n >= 0) _ = run(l.handle, .chan_flush, &.{l.name});
+        return n;
+    };
+    const output = c.type.output orelse return -1;
     const n = output(c.data, b.ptr, @intCast(b.len), &err);
     if (n < 0) setErrno(err);
     return n;
@@ -962,8 +1063,13 @@ pub fn Tcl_ReadRaw(c: *Channel, buf: [*]u8, len: abi.Size) callconv(.c) abi.Size
         st.rpos += k;
         return @intCast(k);
     }
-    const input = c.type.input orelse return -1;
     var err: c_int = 0;
+    if (c != st.top) if (c.link) |l| {
+        const n = ztclInput(l, buf, @intCast(len), &err);
+        if (n < 0) setErrno(err);
+        return n;
+    };
+    const input = c.type.input orelse return -1;
     const n = input(c.data, buf, @intCast(len), &err);
     if (n < 0) {
         if (err == EAGAIN and c == st.top) st.blocked = true;
@@ -975,14 +1081,22 @@ pub fn Tcl_ReadRaw(c: *Channel, buf: [*]u8, len: abi.Size) callconv(.c) abi.Size
 pub fn Tcl_Read(c: *Channel, buf: [*]u8, len: abi.Size) callconv(.c) abi.Size {
     const st = c.state;
     if (!canRead(st)) return -1;
-    if (direct(st) != null) {
+    if (direct(st)) |l| {
+        // The bytes with the line ends of the channel and no encoding:
+        // the read goes with `-encoding binary` for its time.
+        if (run(l.handle, .chan_configure, &.{ l.name, "-encoding" }) != OK) return -1;
+        const e = replyText();
+        defer gpa.free(e);
+        _ = run(l.handle, .chan_configure, &.{ l.name, "-encoding", "binary" });
+        defer _ = run(l.handle, .chan_configure, &.{ l.name, "-encoding", e });
         const o = obj.Tcl_NewObj();
         obj.incr(o);
         defer obj.decr(o);
         if (Tcl_ReadChars(c, o, len, 0) < 0) return -1;
-        const t = obj.text(o);
-        const k = @min(t.len, @as(usize, @intCast(len)));
-        @memcpy(buf[0..k], t[0..k]);
+        const b = bytesOfText(obj.text(o));
+        defer gpa.free(b);
+        const k = @min(b.len, @as(usize, @intCast(len)));
+        @memcpy(buf[0..k], b[0..k]);
         return @intCast(k);
     }
     startRead(st);
@@ -1074,6 +1188,12 @@ pub fn Tcl_Ungets(c: *Channel, s: [*]const u8, len: abi.Size, at_end: c_int) cal
     const st = c.state;
     if (!canRead(st)) return -1;
     const b = span(s, len);
+    if (direct(st)) |l| {
+        var t = textOfBytes(b);
+        defer t.deinit(gpa);
+        if (run(l.handle, .chan_ungets, &.{ l.name, t.items, if (at_end != 0) "1" else "0" }) != OK) return -1;
+        return @intCast(b.len);
+    }
     compact(st);
     if (at_end != 0) st.rbuf.appendSlice(gpa, b) catch oom() else st.rbuf.insertSlice(gpa, 0, b) catch oom();
     st.eof = false;
@@ -1461,17 +1581,26 @@ pub fn Tcl_StackChannel(ip: ?*Interp, t: *const ChannelType, data: ?*anyopaque, 
         if (ip) |i| obj.setResultText(i, "reading and writing both disallowed for channel");
         return null;
     }
+    const c = gpa.create(Channel) catch oom();
+    c.* = .{ .type = t, .data = data, .mask = mask, .state = st, .down = below };
     if (direct(st)) |l| {
-        // The bytes of the channel of ztcl reach the transform raw.
-        if (hooks) |h| if (ip) |i| if (h.stack(i.handle, st.name, st)) |hidden| {
+        // The channel of ztcl below goes to a hidden name, and its
+        // bytes reach the transform raw. The new layer gets a channel
+        // of ztcl with the name and the options of the stack.
+        const handle = l.handle;
+        const name = gpa.dupe(u8, l.name) catch oom();
+        defer gpa.free(name);
+        if (hooks) |h| if (h.stack(handle, name, c)) |hidden| {
             gpa.free(l.name);
             l.name = gpa.dupeSentinel(u8, hidden, 0) catch oom();
+            setLink(c, handle, name);
             st.in_ztcl = true;
         };
         _ = run(l.handle, .chan_configure, &.{ l.name, "-translation", "binary", "-blocking", "1" });
-    } else if (flushOut(st) != OK) return null;
-    const c = gpa.create(Channel) catch oom();
-    c.* = .{ .type = t, .data = data, .mask = mask, .state = st, .down = below };
+    } else if (flushOut(st) != OK) {
+        gpa.destroy(c);
+        return null;
+    }
     below.up = c;
     st.top = c;
     st.mask = mask;
@@ -1481,6 +1610,28 @@ pub fn Tcl_StackChannel(ip: ?*Interp, t: *const ChannelType, data: ?*anyopaque, 
 pub fn Tcl_UnstackChannel(ip: ?*Interp, c: *Channel) callconv(.c) c_int {
     const st = c.state;
     const below = c.down orelse return Tcl_Close(ip, c);
+    if (c.link) |l| if (linkOf(below)) |bl| if (hooks) |h| {
+        // The channel of ztcl of the layer closes, and the one below
+        // takes the name and the options of the stack.
+        var rc = flushOut(st);
+        st.closing = true;
+        h.unstack(l.handle, l.name, bl.name);
+        st.closing = false;
+        const name = gpa.dupe(u8, l.name) catch oom();
+        defer gpa.free(name);
+        freeLink(c);
+        if (below.type == &ztcl_type) {
+            gpa.free(bl.name);
+            bl.name = gpa.dupeSentinel(u8, name, 0) catch oom();
+        } else setLink(below, bl.handle, name);
+        st.top = below;
+        below.up = null;
+        st.mask = below.mask;
+        if (below.type == &ztcl_type) st.in_ztcl = false;
+        const r = closeOne(ip, c);
+        if (rc == OK) rc = r;
+        return rc;
+    };
     var rc = flushOut(st);
     st.rbuf.items.len = 0;
     st.rpos = 0;
@@ -1544,6 +1695,7 @@ pub fn Tcl_NotifyChannel(c: *Channel, mask: c_int) callconv(.c) void {
     defer gpa.free(list);
     // A handler can delete a later one.
     for (list) |h| if (h.mask & mask != 0 and hasHandler(st, h)) h.proc(h.cd, h.mask & mask);
+    if (hooks) |hk| if (st.top.link != null) hk.notify(st.top, mask);
 }
 
 pub fn Tcl_CreateCloseHandler(c: *Channel, proc: CloseProc, cd: ?*anyopaque) callconv(.c) void {

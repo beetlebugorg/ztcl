@@ -451,8 +451,9 @@ const NoChan = struct {
         if (n) |k| return callNative(it, "read", &.{ str(name), .{ .int = k } });
         return callNative(it, "read", &.{str(name)});
     }
-    fn slotWrite(it: *Interp, name: []const u8, text: []const u8) Error!void {
+    fn slotWrite(it: *Interp, name: []const u8, text: []const u8) Error!Value {
         _ = try callNative(it, "puts", &.{ str("-nonewline"), str(name), str(text) });
+        return .{ .int = @intCast(text.len) };
     }
     fn slotClose(it: *Interp, name: []const u8) Error!void {
         _ = try callNative(it, "close", &.{str(name)});
@@ -486,6 +487,9 @@ const NoChan = struct {
         argv[0] = str(name);
         @memcpy(argv[1..], words);
         return callNative(it, "fconfigure", argv);
+    }
+    fn slotUngets(it: *Interp, _: []const u8, _: []const u8, _: bool) Error!Value {
+        return it.fail("Tcl_Ungets needs the channel commands of ztcl", .{});
     }
     fn slotState(it: *Interp, name: []const u8) Error!Value {
         _ = slotConfigure(it, name, &.{str("-blocking")}) catch |e| {
@@ -732,8 +736,7 @@ pub const ops = struct {
     }
     pub fn chan_write(it: *Interp, args: [2]Value, comptime _: type) Error!Value {
         try needCommand(it, "puts", true);
-        try chanMod().slotWrite(it, try it.str(args[0]), try it.str(args[1]));
-        return Value.empty;
+        return chanMod().slotWrite(it, try it.str(args[0]), try it.str(args[1]));
     }
     pub fn chan_close(it: *Interp, args: [1]Value, comptime _: type) Error!Value {
         try needCommand(it, "close", true);
@@ -774,6 +777,10 @@ pub const ops = struct {
     pub fn chan_configure(it: *Interp, args: []const Value, comptime _: type) Error!Value {
         try needCommand(it, "fconfigure", args.len >= 1);
         return chanMod().slotConfigure(it, try it.str(args[0]), args[1..]);
+    }
+    pub fn chan_ungets(it: *Interp, args: [3]Value, comptime _: type) Error!Value {
+        try needCommand(it, "chan", true);
+        return chanMod().slotUngets(it, try it.str(args[0]), try it.str(args[1]), try it.int(args[2]) != 0);
     }
     pub fn chan_state(it: *Interp, args: [1]Value, comptime _: type) Error!Value {
         try needCommand(it, "fconfigure", true);

@@ -217,7 +217,6 @@ fn fDeinit(f: *chan.Filter, it: *Interp) void {
 pub fn push(it: *Interp, argv: []const Value) Error!Value {
     if (argv.len != 4) return it.wrongArgs("chan push channel cmdprefix");
     const c = try chan.findChannel(it, argv[2]);
-    if (c.ext != null) return it.fail("channel \"{s}\" belongs to a C package", .{c.name});
     const prefix = try it.alloc().dupe(Value, try it.list(argv[3]));
     const text = try it.str(argv[3]);
     const name = try std.fmt.allocPrint(it.alloc(), "rt{d}", .{it.chans.next_rt});
@@ -267,7 +266,6 @@ pub fn push(it: *Interp, argv: []const Value) Error!Value {
 /// `zlib push`: a transform with the state `z` in place of a handler.
 pub fn pushNative(it: *Interp, chan_word: Value, z: *zlib.Push) Error!Value {
     const c = try chan.findChannel(it, chan_word);
-    if (c.ext != null) return it.fail("channel \"{s}\" belongs to a C package", .{c.name});
     const name = try std.fmt.allocPrint(it.alloc(), "rt{d}", .{it.chans.next_rt});
     it.chans.next_rt += 1;
     var methods: u16 = bit(.initialize) | bit(.finalize);

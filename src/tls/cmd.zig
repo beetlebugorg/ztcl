@@ -389,7 +389,7 @@ fn cmdImport(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
     if (argv.len < 2 or argv.len % 2 != 0) return it.wrongArgs(import_usage);
     const name = try it.str(argv[1]);
     const c = chan.lookup(it, name) orelse return it.failCode("TCL LOOKUP CHANNEL", "can not find channel named \"{s}\"", .{name});
-    if (c.kind != .socket or c.ext != null or c.mem) return it.failCode("ZTCL TLS IMPORT", "channel \"{s}\" is not a connected socket", .{name});
+    if (c.kind != .socket or c.mem) return it.failCode("ZTCL TLS IMPORT", "channel \"{s}\" is not a connected socket", .{name});
     if (c.filter != null) return it.failCode("ZTCL TLS IMPORT", "channel \"{s}\" has TLS or a transform already", .{name});
     if (!c.blocking) return it.failCode("ZTCL TLS IMPORT", "channel \"{s}\" does not block: a TLS channel blocks", .{name});
     if (c.rbuf.items.len > c.rpos) return it.failCode("ZTCL TLS IMPORT", "channel \"{s}\" has read data that waits: read it before the import", .{name});

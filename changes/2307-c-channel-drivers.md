@@ -1,0 +1,2 @@
+- **The channel types of C packages are drivers of the channel layer** (#2307): in the native path, each layer of a channel of a C package has a channel of ztcl whose driver calls its procs, so scripts and C code share one set of buffers. `Tcl_WriteChars` gives the count of bytes after the encoding, `Tcl_Read` gives the bytes with no encoding, and `Tcl_NotifyChannel` runs the handlers of the scripts at once, as in Tcl.
+<!-- area: Compatibility -->

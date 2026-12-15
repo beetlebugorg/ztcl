@@ -210,6 +210,9 @@ pub const Op = enum(u32) {
     chan_open = 51,
     /// {word ...}: `socket` with these words.
     chan_socket = 52,
+    /// {name text atEnd}: puts the bytes of `text` (one character each)
+    /// back into the input of the channel (`chan.slotUngets`).
+    chan_ungets = 53,
     _,
 };
 
