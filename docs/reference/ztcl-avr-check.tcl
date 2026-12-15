@@ -11,5 +11,5 @@ command ztcl::avr::check {
     returns {An empty string.}
     page modules/avr/
     example {ztcl::avr::check {set x 1}} {}
-    error {ztcl::avr::check {lappend l 1}} {line 1: "lappend" is not in the subset of avr: a list grows at run time. Use a fixed array: ztcl::board::array name SIZE, then set name($i) VALUE} {ZTCL AVR CHECK 1}
+    error {ztcl::avr::check {regexp a b}} {line 1: "regexp" is not a command of avr. A proc of the script must come before its first call} {ZTCL AVR CHECK 1}
 }

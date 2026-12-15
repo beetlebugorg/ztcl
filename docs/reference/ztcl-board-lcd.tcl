@@ -14,7 +14,7 @@ command ztcl::board::lcd {
     }
     page modules/avr/
     example {ztcl::board::lcd clear; puts lcd hi; lindex [ztcl::avr::fake lcd] 0} hi
-    error {ztcl::board::lcd nope} {usage: ztcl::board::lcd clear|goto|pixel|line|fill|show ...} NONE
+    error {ztcl::board::lcd nope} {usage: ztcl::board::lcd clear|goto|pixel|line|fill|rect|circle|arc|invert|text|show ...} NONE
     subcommand clear {
         synopsis {ztcl::board::lcd clear}
         summary {Clears the text and moves to row 0, column 0.}
