@@ -163,8 +163,9 @@ fn zlibDecode(it: *Interp, data: []const u8, size: ?usize, more: ?*More) Error![
         }
         const id = std.mem.readInt(u32, data[2..6], .big);
         if (dict_now.len == 0 or adler32(1, dict_now) != id) {
-            var buf: [10]u8 = undefined;
-            const text = std.fmt.bufPrint(&buf, "{d}", .{id}) catch unreachable;
+            // The words of the error code outlive this frame, so the
+            // number goes in memory of the interp, not on the stack.
+            const text = try std.fmt.allocPrint(it.alloc(), "{d}", .{id});
             return it.failWords(&.{ "TCL", "ZLIB", "NEED_DICT", text }, "need dictionary", .{});
         }
         head = 6;

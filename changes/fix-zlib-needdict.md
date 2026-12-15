@@ -1,0 +1,1 @@
+- **The error code of a stream that needs a dictionary.** The number in `TCL ZLIB NEED_DICT` came from memory that was freed, so the error code could hold garbage bytes. It now holds the Adler-32 of the dictionary.
