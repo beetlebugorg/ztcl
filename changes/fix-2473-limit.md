@@ -1,0 +1,1 @@
+- A memory limit stops a large result of `interp eval` again, and a string that an embedder owns gets a copy when it goes to another interpreter (#2473).
