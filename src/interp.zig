@@ -342,6 +342,9 @@ pub const Frame = struct {
     /// fast call of the same Code uses the entries again.
     own: u32 = 0,
     own_code: ?*const vm.Code = null,
+    /// True when a cell of the frame was made a link: `popFrame` then
+    /// takes the links out of `Interp.var_links`.
+    links: bool = false,
     /// The body of a proc whose result the caller drops, or null. An
     /// `lset` that is the last instruction of this body before `ret`
     /// keeps the list of its cell owned, as an `lset` whose result the
@@ -1093,6 +1096,14 @@ pub const Interp = struct {
     global: Frame = .{},
     frame: *Frame = undefined,
     free_vars: ?*Var = null,
+    /// The count of the links to each cell that has one: the link cells
+    /// of the frames and the element links (ztcl#2460). `unset` removes
+    /// the entry of a global variable only when no link names its cell.
+    /// A count can be too high, which only keeps an entry; it is never
+    /// too low.
+    var_links: std.AutoHashMapUnmanaged(*Var, u32) = .empty,
+    /// True after a count of the links failed: no entry is removed.
+    var_links_lost: bool = false,
     /// The frames that calls can use again, linked by `next_free`.
     free_frames: ?*Frame = null,
     /// The result of the last command, or the error message.
@@ -4282,6 +4293,10 @@ pub const Interp = struct {
             it.frame = f;
             it.elemLinksGone(f);
         }
+        if (f.links) {
+            @branchHint(.cold);
+            it.frameLinksGone(f);
+        }
         for (f.vars.items[f.own..]) |e| {
             e.cell.next_free = it.free_vars;
             it.free_vars = e.cell;
@@ -4799,6 +4814,7 @@ pub const Interp = struct {
             }
             const link = try it.newCell();
             link.v = .{ .link = target.? };
+            try it.noteLink(f, target.?);
             try f.vars.append(it.alloc(), .{ .name = try it.alloc().dupe(u8, name), .cell = link });
             return target;
         }
@@ -4866,7 +4882,7 @@ pub const Interp = struct {
             const cell = try it.globalEntry(try it.qualify(name));
             if (cell == target) return;
             if (cell.v == .link or cell.v == .undef) {
-                cell.v = .{ .link = target };
+                try it.relink(&it.global, cell, target);
                 return;
             }
             return it.fail("variable \"{s}\" already exists", .{name});
@@ -4876,13 +4892,14 @@ pub const Interp = struct {
             if (e.cell == target) return if (it.tcl9()) it.failCode("TCL UPVAR SELF", "can't upvar from variable to itself", .{}) else it.fail("can't upvar from variable to itself", .{});
             if (e.cell.v == .traced) return it.fail("variable \"{s}\" has traces: can't use for upvar", .{name});
             if (e.cell.v == .link or e.cell.v == .undef) {
-                e.cell.v = .{ .link = target };
+                try it.relink(it.frame, e.cell, target);
                 return;
             }
             return it.fail("variable \"{s}\" already exists", .{name});
         }
         const cell = try it.newCell();
         cell.v = .{ .link = target };
+        try it.noteLink(it.frame, target);
         try it.frame.vars.append(it.alloc(), .{ .name = try it.alloc().dupe(u8, name), .cell = cell });
     }
 
@@ -5072,6 +5089,75 @@ pub const Interp = struct {
     }
 
     /// Removes a variable. Returns false when there is none.
+    /// Counts a link to `target` from a cell of the frame `f`.
+    fn noteLink(it: *Interp, f: ?*Frame, target: *Var) Allocator.Error!void {
+        if (f) |fr| fr.links = true;
+        const gop = try it.var_links.getOrPut(it.alloc(), target);
+        gop.value_ptr.* = if (gop.found_existing) gop.value_ptr.* + 1 else 1;
+    }
+
+    /// Makes the cell `cell` of the frame `f` a link to `target`.
+    fn relink(it: *Interp, f: *Frame, cell: *Var, target: *Var) Allocator.Error!void {
+        if (cell.v == .link) it.dropLink(cell.v.link);
+        cell.v = .{ .link = target };
+        try it.noteLink(f, target);
+    }
+
+    fn dropLink(it: *Interp, target: *Var) void {
+        const n = it.var_links.getPtr(target) orelse return;
+        n.* -= 1;
+        if (n.* == 0) _ = it.var_links.remove(target);
+    }
+
+    /// Takes the links of the cells of a frame that ends out of the
+    /// count.
+    noinline fn frameLinksGone(it: *Interp, f: *Frame) void {
+        for (f.vars.items) |e| if (e.cell.v == .link) it.dropLink(e.cell.v.link);
+        f.links = false;
+    }
+
+    /// Counts again the links that live after `compact`: those of the
+    /// global frame and the element links.
+    pub fn countLinks(it: *Interp) Allocator.Error!void {
+        it.var_links = .empty;
+        it.global.links = false;
+        for (it.global.vars.items) |e| if (e.cell.v == .link) try it.noteLink(&it.global, e.cell.v.link);
+        for (it.elem_list.items) |e| try it.noteLink(null, e.array);
+    }
+
+    /// Removes the entry of the global variable `name` after its unset,
+    /// so that a script that makes and unsets many names keeps no memory
+    /// for each one (ztcl#2460). The entry stays when a link or a
+    /// declaration still names it, or when `name` does not name the
+    /// entry of `cell` itself.
+    fn dropGlobal(it: *Interp, name: []const u8, cell: *Var) Allocator.Error!void {
+        if (it.var_links_lost or it.var_links.contains(cell)) return;
+        const full = if (std.mem.startsWith(u8, name, "::"))
+            std.mem.trimStart(u8, name, ":")
+        else if (it.frame == &it.global and std.mem.indexOf(u8, name, "::") == null)
+            name
+        else
+            return;
+        if (it.declared.contains(full)) return;
+        const g = &it.global;
+        const i = g.find(it.alloc(), full) orelse return;
+        if (g.vars.items[i].cell != cell) return;
+        const last = g.vars.items.len - 1;
+        if (g.indexed != 0) {
+            _ = g.index.remove(g.vars.items[i].name);
+            if (i != last) {
+                const moved = g.vars.items[last].name;
+                if (last < g.indexed) {
+                    if (g.index.getPtr(moved)) |p| p.* = @intCast(i);
+                } else if (i < g.indexed) {
+                    g.index.put(it.alloc(), moved, @intCast(i)) catch g.dropIndex();
+                }
+            }
+            if (g.indexed != 0 and last < g.indexed) g.indexed -= 1;
+        }
+        _ = g.vars.swapRemove(i);
+    }
+
     pub fn unsetVar(it: *Interp, full: []const u8) Error!bool {
         it.dropElem();
         const name, const idx = splitName(full);
@@ -5096,6 +5182,7 @@ pub const Interp = struct {
         // A declared variable that `unset` removes is no longer declared.
         _ = it.declared.swapRemove(name);
         if (it.ns.len > 0) _ = it.declared.swapRemove(try it.qualify(name));
+        try it.dropGlobal(name, cell);
         return true;
     }
 
@@ -5188,6 +5275,8 @@ pub const Interp = struct {
         it.dropElem();
         const e = try it.alloc().create(ElemLink);
         e.* = .{ .array = array, .name = try it.alloc().dupe(u8, name), .index = try it.alloc().dupe(u8, index), .owner = if (it.frame == &it.global or it.frame.ns != null) null else it.frame };
+        // An element link is never taken out of the count.
+        try it.noteLink(null, array);
         const c = try it.newCell();
         c.v = .{ .elem = e };
         try it.elem_list.append(it.alloc(), e);

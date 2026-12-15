@@ -521,6 +521,12 @@ pub fn run(it: *Interp, roots: []Value, opts: Options) Error!void {
     dead.deinit();
     it.counter.releaseSpare();
     if (comptime @import("probe.zig").enabled) @import("probe.zig").attachAll(it);
+    // The counts of the links name the old cells: count them again in
+    // the new heap. With no new count, an unset keeps each global entry.
+    it.var_links = .empty;
+    it.countLinks() catch {
+        it.var_links_lost = true;
+    };
 
     if (opts.vars == .clear) {
         const steps = it.compute_limit;

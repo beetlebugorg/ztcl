@@ -6755,3 +6755,47 @@ test "an error after a charge that ends at 0 stays catchable, and the end of the
         try std.testing.expectEqualStrings("compute limit reached", try it.str(it.result));
     }
 }
+
+test "an unset global variable leaves no entry, unless a link or a declaration names it (ztcl#2460)" {
+    var it: tcl.Interp = undefined;
+    try it.init(std.testing.allocator);
+    defer it.deinit();
+    _ = try it.eval("namespace eval ::t {}; set ::t::warm 1; unset ::t::warm");
+    const before = it.global.vars.items.len;
+    // A new name each time: scalars, arrays, and names in the global
+    // namespace, from the top level and from a proc.
+    _ = try it.eval(
+        \\proc mk {i} { set ::t::p$i 1; unset ::t::p$i }
+        \\for {set i 0} {$i < 300} {incr i} {
+        \\    set ::t::s$i 1; unset ::t::s$i
+        \\    set ::t::a${i}(x) 1; unset ::t::a$i
+        \\    set g$i 1; unset g$i
+        \\    mk $i
+        \\}
+    );
+    try std.testing.expect(it.global.vars.items.len <= before + 3);
+    // The rest of the names stay found after the removals move entries.
+    try std.testing.expectEqualStrings("4950 100", try it.str(try it.eval(
+        \\for {set i 0} {$i < 100} {incr i} { set ::t::k$i $i }
+        \\for {set i 0} {$i < 100} {incr i 2} { unset ::t::k$i }
+        \\set s 0
+        \\for {set i 1} {$i < 100} {incr i 2} { incr s [set ::t::k$i] }
+        \\for {set i 0} {$i < 100} {incr i 2} { set ::t::k$i $i; incr s $i }
+        \\list $s [llength [info vars ::t::k*]]
+    )));
+    // A link keeps the variable: a set through it after the unset makes
+    // the same variable again.
+    try std.testing.expectEqualStrings("2 2 1 0 1", try it.str(try it.eval(
+        \\proc up {} { upvar #0 ::t::u x; set x 1; unset ::t::u; set x 2; set ::t::u }
+        \\proc gl {} { global gv; set gv 2 }
+        \\set gv 1; unset gv; set r [list [up] [gl]]
+        \\namespace eval ::t { variable d }
+        \\set ::t::d 1; unset ::t::d
+        \\namespace eval ::t { variable d 1 }
+        \\lappend r $::t::d
+        \\proc ex {} { upvar #0 ::t::e y; unset ::t::e; info exists y }
+        \\set ::t::e 1; lappend r [ex]
+        \\coroutine co apply {{} { upvar #0 ::t::c v; yield; set v 1 }}
+        \\set ::t::c 0; unset ::t::c; co; lappend r $::t::c
+    )));
+}

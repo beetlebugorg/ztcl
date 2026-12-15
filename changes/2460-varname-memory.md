@@ -1,0 +1,2 @@
+- **An unset global variable frees its name (#2460).** `unset` of a namespace or global variable now removes its entry when no `upvar`, `global`, `variable`, or element link names it, so a script that makes a new name for each request and unsets it keeps no memory for each one. Before, each new name kept about 120 bytes of the live heap for scalars and 80 to 185 bytes for arrays, also after a full collection.
+<!-- area: Core -->
