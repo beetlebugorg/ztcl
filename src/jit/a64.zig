@@ -288,7 +288,7 @@ pub const Asm = struct {
         try s.fixups.ensureTotalCapacity(s.a, labels);
     }
 
-    fn word(s: *Asm, w: u32) Allocator.Error!void {
+    pub fn word(s: *Asm, w: u32) Allocator.Error!void {
         var four: [4]u8 = undefined;
         std.mem.writeInt(u32, &four, w, .little);
         try s.buf.appendSlice(s.a, &four);

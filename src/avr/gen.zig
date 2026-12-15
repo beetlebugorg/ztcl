@@ -683,7 +683,7 @@ pub const Gen = struct {
                 const u: u32 = @bitCast(v);
                 for (0..4) |j| try g.ldi(@intCast(22 + j), u >> @intCast(8 * j));
             },
-            .dbl => unreachable,
+            .dbl, .wide => unreachable,
             .local => |s| for (0..4) |j| try g.ldSlot(@intCast(22 + j), g.frame.off[s] + @as(u16, @intCast(j))),
             .global => |id| for (0..4) |j| try g.e(.lds, .{ .a = @intCast(22 + j), .k = g.global_addr[id] + @as(i32, @intCast(j)) }),
             .elem => |el| {

@@ -1,0 +1,2 @@
+- **`ztcl::pi` and `ztcl pi`, native code for the Raspberry Pi Zero 2 W:** a script in the subset of `ztcl::avr` compiles to AArch64 code that boots on the board with no operating system (#2440). `ztcl pi build` writes `kernel8.img` and `config.txt` for the boot partition, and `ztcl pi run` runs the code in a simulator of the board. The ints have 64 bits. The board has `ztcl::board::pin` on GPIO 0 to 27, `ztcl::board::uart`, `clock milliseconds`, and `after MS`, and `puts` goes to the UART on GPIO 14 and 15.
+<!-- area: Modules -->

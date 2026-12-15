@@ -66,6 +66,8 @@ pub const table: []const Module = blk: {
     if (options.mod_code) list = list ++ @import("codetools.zig").modules;
     // The compiler of the AVR subset of Tcl and its fake board.
     if (options.mod_avr) list = list ++ @import("avr/cmd.zig").modules;
+    // The compiler of the subset for the Raspberry Pi Zero 2 W.
+    if (options.mod_pi) list = list ++ @import("pizero/cmd.zig").modules;
     // The typesetter is in the native builds and in ztcl-shell.wasm, the
     // build of the site: build.zig keeps it out of the other wasm builds.
     if (options.mod_typeset) list = list ++ @import("typeset/cmd.zig").modules;

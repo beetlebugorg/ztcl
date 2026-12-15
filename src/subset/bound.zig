@@ -267,7 +267,7 @@ const Pass = struct {
     fn expr(p: *Pass, e: *const Expr) Error![]Eff {
         const out = try p.zero();
         switch (e.k) {
-            .int, .dbl, .local, .global => {},
+            .int, .wide, .dbl, .local, .global => {},
             .elem => |x| seqInto(out, try p.expr(x.index)),
             .un => |x| seqInto(out, try p.expr(x.a)),
             .bin => |x| {
@@ -358,6 +358,7 @@ const Pass = struct {
     fn constOf(p: *Pass, e: *const Expr, locals: []const ?i64) ?i64 {
         return switch (e.k) {
             .int => |v| v,
+            .wide => |v| v,
             .local => |s| if (s < locals.len) locals[s] else null,
             .global => |g| p.gconst[g],
             .un => |x| if (x.op == .neg) (if (p.constOf(x.a, locals)) |v| -v else null) else null,

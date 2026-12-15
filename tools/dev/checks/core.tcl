@@ -48,6 +48,13 @@ check avr core {
     sh [shellQuote [runner]] --allow file,channels,interp,package --tclsh tests/avr/run.tcl
 }
 
+# The compiler for the Raspberry Pi Zero 2 W (src/pizero/): each script
+# of tests/pizero/ gives the same output on the fake board and in the
+# simulator of the board.
+check pizero core {
+    sh [shellQuote [runner]] --allow file,channels,interp,package --tclsh tests/pizero/run.tcl
+}
+
 # The gate of main (./dev gate, ztcl#2408) on a test repo: red, the
 # freeze of the lander, and green.
 check gate core {

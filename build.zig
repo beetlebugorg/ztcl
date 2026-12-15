@@ -1495,6 +1495,8 @@ const all_modules = [_]Mod{
     .{ .name = "udp", .std = true },
     // The compiler of the AVR subset of Tcl (docs/modules/avr.md).
     .{ .name = "avr", .std = true },
+    // The compiler of the subset for the Raspberry Pi Zero 2 W (docs/modules/pi.md).
+    .{ .name = "pi", .std = true },
     // SQLite (ztcl#1218): the amalgamation, compiled with no C library.
     // Off by default, and never in the WebAssembly builds.
     .{ .name = "sqlite", .std = false },

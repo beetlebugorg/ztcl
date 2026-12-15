@@ -60,6 +60,8 @@ pub const Expr = struct {
 
     pub const Kind = union(enum) {
         int: i32,
+        /// An int literal past 32 bits, in a profile of 64-bit ints.
+        wide: i64,
         dbl: f64,
         local: u16,
         global: u16,
@@ -224,6 +226,9 @@ pub const Profile = struct {
     puts_double: bool = false,
     /// The channels of `puts` other than stdout, such as "lcd".
     channels: []const []const u8 = &.{},
+    /// The width of an int of the target: 32 or 64. A literal past 32
+    /// bits is an `Expr.Kind.wide` for 64.
+    int_bits: u8 = 32,
 };
 
 /// The hints for the commands that no profile has.
@@ -1170,14 +1175,15 @@ pub const Front = struct {
         };
         return switch (n) {
             .int => |i| {
-                if (i < std.math.minInt(i32) or i > std.math.maxInt(i32)) return f.fail("{d} does not fit in an int of {s}, 32 bits", .{ i, f.profile.name });
-                return f.mk(.int, .{ .int = @intCast(i) });
+                if (i >= std.math.minInt(i32) and i <= std.math.maxInt(i32)) return f.mk(.int, .{ .int = @intCast(i) });
+                if (f.profile.int_bits == 64) return f.mk(.int, .{ .wide = i });
+                return f.fail("{d} does not fit in an int of {s}, 32 bits", .{ i, f.profile.name });
             },
             .double => |d| {
                 if (!f.profile.doubles) return f.fail("{s} has no doubles", .{f.profile.name});
                 return f.mk(.double, .{ .dbl = d });
             },
-            else => f.fail("\"{s}\" does not fit in an int of {s}, 32 bits", .{ try f.it.str(v), f.profile.name }),
+            else => f.fail("\"{s}\" does not fit in an int of {s}, {d} bits", .{ try f.it.str(v), f.profile.name, f.profile.int_bits }),
         };
     }
 

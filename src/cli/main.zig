@@ -1014,6 +1014,7 @@ fn helpText(args: []const [:0]const u8) ?[]const u8 {
         .{ "test", tcl.testcmd.usage },
         .{ "build", @import("buildcmd.zig").usage },
         .{ "avr", @import("avr.zig").usage },
+        .{ "pi", @import("pi.zig").usage },
         .{ "firmware", @import("firmware.zig").usage },
         .{ "runtime", tcl.runtimecmd.usage },
         .{ "sdk", tcl.sdkcmd.usage },
@@ -1423,6 +1424,14 @@ pub fn runWith(init: std.process.Init, setup: ?*const fn (*tcl.Interp) anyerror!
         var avr_w: Io.File.Writer = .initStreaming(tcl.sys.stdFile(.stdout()), io, &avr_buf);
         const code = try @import("avr.zig").run(io, arena, args[2..], &avr_w.interface);
         avr_w.interface.flush() catch {};
+        if (code != 0) std.process.exit(code);
+        return;
+    }
+    if (setup == null and args.len > 1 and std.mem.eql(u8, args[1], "pi")) {
+        var pi_buf: [4096]u8 = undefined;
+        var pi_w: Io.File.Writer = .initStreaming(tcl.sys.stdFile(.stdout()), io, &pi_buf);
+        const code = try @import("pi.zig").run(io, arena, args[2..], &pi_w.interface);
+        pi_w.interface.flush() catch {};
         if (code != 0) std.process.exit(code);
         return;
     }

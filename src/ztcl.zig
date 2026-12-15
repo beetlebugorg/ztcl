@@ -61,6 +61,12 @@ pub const avr = struct {
     pub const dis = @import("avr/dis.zig");
     pub const rt = @import("avr/rt.zig");
 };
+/// The Raspberry Pi Zero 2 W back end of the subset (docs/dev/pizero-plan.md).
+pub const pizero = struct {
+    pub const board = @import("pizero/board.zig");
+    pub const gen = @import("pizero/gen.zig");
+    pub const sim = @import("pizero/sim.zig");
+};
 pub const point_fuzz = @import("point_fuzz.zig");
 pub const compact = @import("compact.zig");
 pub const heap = @import("heap.zig");
@@ -408,6 +414,8 @@ test {
     _ = @import("avr/board.zig");
     _ = @import("avr/hex.zig");
     _ = @import("avr/gen_tests.zig");
+    _ = @import("pizero/sim.zig");
+    _ = @import("pizero/gen_tests.zig");
     _ = @import("subset/front.zig");
     _ = @import("subset/bound.zig");
     _ = @import("avr/st7920.zig");
