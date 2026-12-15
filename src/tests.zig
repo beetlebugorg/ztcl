@@ -6927,3 +6927,22 @@ test "an unset global variable leaves no entry, unless a link or a declaration n
         \\set ::t::c 0; unset ::t::c; co; lappend r $::t::c
     )));
 }
+
+test "the unknown handler of a missing alias target loads the global command (#2383)" {
+    var it: tcl.Interp = undefined;
+    try it.init(std.testing.allocator);
+    defer it.deinit();
+    const C = tcl.interp.Capability;
+    try it.allow(@backingInt(C.interp) | @backingInt(C.package));
+    const script =
+        \\set ::auto_index(missing) {proc ::missing {} {lappend ::info global}}
+        \\set ::auto_index(::ns::missing) {proc ::ns::missing {} {lappend ::info ns}}
+        \\set c [interp create]
+        \\$c alias bar missing
+        \\set ::info {}
+        \\namespace eval ns { $::c eval bar }
+        \\interp delete $c
+        \\set ::info
+    ;
+    try std.testing.expectEqualStrings("global", try it.str(try it.eval(script)));
+}

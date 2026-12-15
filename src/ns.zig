@@ -635,6 +635,20 @@ pub fn dispatchUnknown(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
     const words = try a.alloc(Value, handler.len + argv.len);
     @memcpy(words[0..handler.len], handler);
     @memcpy(words[handler.len..], argv);
+    if (invoke) {
+        // The handler of an alias target runs from the global frame
+        // and namespace, so auto_load looks for the global name
+        // (parse-8.12).
+        const saved_ns = it.ns;
+        const saved_frame = it.frame;
+        it.setNs("");
+        it.frame = &it.global;
+        defer {
+            it.setNs(saved_ns);
+            it.frame = saved_frame;
+        }
+        return it.call(target, words, null);
+    }
     return it.call(target, words, null);
 }
 
