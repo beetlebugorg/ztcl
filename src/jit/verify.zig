@@ -252,8 +252,7 @@ fn effect(code: *const Code, pc: u32) ?Effect {
         .foreach_init => return .{ .need = 1, .push = 2 },
         // Writes the place below a loop state and pops the top. The
         // check of the marks is in `verify`. Tier 2 keeps no place below
-        // the head of a loop, so a loop with this instruction stays in
-        // tier 1.
+        // the head of a loop in a register, so tier 2 calls the helper.
         .lmap_add => return .{ .need = 4, .push = 3 },
         .foreach_next => {
             if (i.a >= code.tables.len or i.b >= n or i.x > 2) return null;

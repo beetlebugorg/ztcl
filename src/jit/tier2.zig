@@ -24,7 +24,8 @@
 //!
 //! A helper call can change each cell, so the plan gives no kind to a
 //! slot that a helper writes: it gets `any`. `foreach_next` and
-//! `foreach_next_lists` are the exceptions. Their slots keep their kind.
+//! `foreach_next_lists` at the head of the loop are the exceptions.
+//! Their slots keep their kind.
 //! Tier 2 checks the tag of each item of `foreach_next` before the
 //! store, and the tag of each slot after the helper call of
 //! `foreach_next_lists`.
@@ -470,9 +471,11 @@ const Builder = struct {
             // depth of the head reads a value of the frame that entered
             // the loop. The backends keep no such place. The bytecode
             // compiler makes no such loop, so only a changed Code has
-            // one. `foreach_next` keeps its list and index.
+            // one. `foreach_next` keeps its list and index. `lmap_add`
+            // appends to the list of `lmap` below the state of the loop:
+            // a helper call, and the place stays in the value stack.
             const ef = verify.effectAt(code, pc) orelse return null;
-            if (!ef.keeps and b.info.depth[pc] < base + ef.need) return null;
+            if (!ef.keeps and b.info.depth[pc] < base + ef.need and i.op != .lmap_add) return null;
             var stack: std.ArrayList(Kind) = .empty;
             try stack.appendSlice(b.a, b.kinds[k]);
             const slots = try b.a.dupe(Kind, b.slot_kinds[k]);
@@ -516,7 +519,6 @@ const Builder = struct {
         const a = b.a;
         const top = stack.items.len;
         switch (i.op) {
-            .foreach_init, .foreach_init_lists => return false,
             // A `ret` exits to tier 1 before it runs: the loop ends there.
             .ret => {},
             .guard, .guard_n, .step, .jump => {},
@@ -602,6 +604,13 @@ const Builder = struct {
                     .lappend, .append, .lset, .lset_drop, .lsplice, .lsplice_drop, .list_shimmer, .dict_update, .dict_update_drop, .store_elem => slots[b.slotIndex(i.a)] = .any,
                     .lassign, .lassign_drop => for (code.tables[i.a]) |s| {
                         slots[b.slotIndex(s)] = .any;
+                    },
+                    // The `foreach` of an inner loop runs as a helper
+                    // call with no check of the kind of its items.
+                    .foreach_next, .foreach_next_lists => if (pc != b.head) {
+                        var written: std.ArrayList(u32) = .empty;
+                        try slotsOf(code, i, &written, a);
+                        for (written.items) |s| slots[b.slotIndex(s)] = .any;
                     },
                     else => {},
                 }

@@ -109,10 +109,10 @@ pub fn eligible(code: *const vm.Code, info: *const verify.Info, p: *const tier2.
         for (p.kinds[k], 0..) |kind, place| if (kind != .any and place < base) return false;
         switch (i.op) {
             .push => if (code.lits[i.a] == .double and std.math.isNan(code.lits[i.a].double)) return false,
-            // `foreach_next` reads its list and its index below the
-            // places of the loop.
-            .foreach_next, .foreach_next_lists => if (pc != p.head) return false,
-            .foreach_init, .foreach_init_lists => return false,
+            // `foreach_next` of the head reads its list and its index
+            // below the places of the loop. The state of an inner loop
+            // is in places of the loop, and a helper call runs it.
+            .foreach_next, .foreach_next_lists => if (pc != p.head and d < base + e.need) return false,
             else => {},
         }
     }
