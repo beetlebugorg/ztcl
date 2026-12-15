@@ -271,6 +271,11 @@ pub const Archive = struct {
                 }
                 x += 4 + len;
             }
+            // A drive letter and the slashes at the start go, as in Tcl:
+            // C:/src/a.txt and /src/a.txt are src/a.txt (zipfs.test
+            // zipfs-content-paths-1).
+            if (name.len >= 2 and name[1] == ':' and std.ascii.isAlphabetic(name[0])) name = name[2..];
+            name = std.mem.trimStart(u8, name, "/");
             const dir = name.len > 0 and name[name.len - 1] == '/';
             if (dir) name = name[0 .. name.len - 1];
             if (!goodName(name)) return error.BadName;
@@ -592,4 +597,15 @@ test "zipread: the traditional encryption needs the password" {
     const got = try z.extract(a, e);
     defer a.free(got);
     try std.testing.expectEqualStrings("the plain text", got);
+}
+
+test "zipread: a drive letter and a slash at the start of a name go" {
+    const a = std.testing.allocator;
+    const zip = try @import("zipwrite.zig").write(a, &.{ .{ .name = "C:/src/a.txt", .data = "a" }, .{ .name = "/b.txt", .data = "b" }, .{ .name = "c.txt", .data = "c" } }, false);
+    defer a.free(zip);
+    var z = try Archive.parse(a, zip);
+    defer z.deinit(a);
+    try std.testing.expect(z.find("src/a.txt") != null);
+    try std.testing.expect(z.find("b.txt") != null);
+    try std.testing.expect(z.find("c.txt") != null);
 }
