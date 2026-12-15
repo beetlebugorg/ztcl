@@ -1,0 +1,15 @@
+-foo dash dash none
+-exact exact other none
+-- dashes other none
+abc other glob none
+a* glob glob none
+x other other none
+{} other other none
+-nocase other other opt
+bc
+bc
+27750
+1
+bad option "-foo": must be -exact, -glob, -indexvar, -matchvar, -nocase, -regexp, or --
+1
+extra switch pattern with no body

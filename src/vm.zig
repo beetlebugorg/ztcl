@@ -1488,7 +1488,10 @@ const Compiler = struct {
         if (dashes) i += 1;
         if (i + 1 >= w.len) return false;
         const subject = i;
-        if (!dashes) {
+        // The options of `switch` end two words before the end. So with
+        // one list of arms, the word before the list is the subject for
+        // each value, also a value that starts with "-", as in tclsh.
+        if (!dashes and subject + 2 != w.len) {
             if (w[subject].kind != .lit) return false;
             const s = try it.str(w[subject].kind.lit);
             if (s.len > 0 and s[0] == '-') return false;

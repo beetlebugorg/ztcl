@@ -1,0 +1,1 @@
+- **`switch $x` runs as bytecode**: a `switch` with a variable subject, no `--`, and one list of arms compiles in a proc, also for a subject that starts with "-" (#2487).
