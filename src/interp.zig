@@ -1641,7 +1641,12 @@ pub const Interp = struct {
     /// global namespace is "". Each name has one address (`internNs`).
     /// Change it only with `setNs`.
     ns: []const u8 = "",
-    namespaces: std.StringArrayHashMapUnmanaged(void) = .empty,
+    namespaces: std.StringArrayHashMapUnmanaged(*ns_mod.Namespace) = .empty,
+    /// The record of the global namespace, which `namespaces` does not
+    /// have (`nsRecord`).
+    global_ns: ns_mod.Namespace = .{ .name = "", .parent = null },
+    /// The count of the records with a `namespace path`.
+    ns_path_count: u32 = 0,
     /// The full names that `variable` declared with no value. An unset
     /// variable keeps its cell in the global frame, so these names tell
     /// a declared variable (which exists in Tcl) from one that `unset`
@@ -1657,11 +1662,6 @@ pub const Interp = struct {
     /// The namespace of the object that `oo` destroys now, while it
     /// deletes the namespace, or "".
     object_ns_ending: []const u8 = "",
-    /// The export patterns of each namespace.
-    exports: std.StringHashMapUnmanaged(std.ArrayList([]const u8)) = .empty,
-    /// The `namespace path` of each namespace: full names with no
-    /// leading "::".
-    ns_paths: std.StringHashMapUnmanaged([]const []const u8) = .empty,
 
     /// The newest level of `info frame` (`Level`).
     levels: ?*Level = null,
@@ -1819,8 +1819,6 @@ pub const Interp = struct {
     /// True in a safe child of the rule of Tcl: `file` refuses the
     /// subcommands that Tcl hides (`tcl:file:atime` and the others).
     file_guard: bool = false,
-    /// The handler of `namespace unknown` for each namespace.
-    ns_unknown: std.StringHashMapUnmanaged(Value) = .empty,
     /// Set for one lookup: the call of the target of an alias, which
     /// takes the unknown handler of the global namespace (TCL_EVAL_INVOKE).
     unknown_global: bool = false,
@@ -2886,7 +2884,7 @@ pub const Interp = struct {
         const name = Commands.bare(key);
         if (std.mem.indexOf(u8, name, "::") == null) {
             // A path can name the global namespace before another one.
-            if (it.ns_paths.count() != 0) it.epoch += 1;
+            if (it.ns_path_count != 0) it.epoch += 1;
             return;
         }
         if (Commands.objPart(name)) |obj| {
@@ -4150,8 +4148,8 @@ pub const Interp = struct {
                         if (it.commands.get(full)) |c| return c;
                     } else |_| {}
                 }
-                if (it.ns_paths.count() != 0) {
-                    if (it.ns_paths.get(it.ns)) |path| {
+                if (it.ns_path_count != 0) {
+                    if (it.nsPath(it.ns)) |path| {
                         var buf: [256]u8 = undefined;
                         for (path) |space| {
                             const full = if (space.len == 0) name else std.fmt.bufPrint(&buf, "{s}::{s}", .{ space, name }) catch continue;
@@ -4202,8 +4200,8 @@ pub const Interp = struct {
                 if (it.commands.getKey(full)) |k| return k;
             } else |_| {}
         }
-        if (it.ns_paths.count() != 0) {
-            if (it.ns_paths.get(it.ns)) |path| {
+        if (it.ns_path_count != 0) {
+            if (it.nsPath(it.ns)) |path| {
                 var buf: [256]u8 = undefined;
                 for (path) |space| {
                     const full = if (space.len == 0) name else std.fmt.bufPrint(&buf, "{s}::{s}", .{ space, name }) catch continue;
@@ -4247,16 +4245,42 @@ pub const Interp = struct {
         if (name.len == 0) return "";
         if (it.namespaces.getKey(name)) |k| return k;
         const copy = try it.alloc().dupe(u8, name);
-        try it.namespaces.put(it.alloc(), copy, {});
+        const rec = try it.alloc().create(ns_mod.Namespace);
+        rec.* = .{ .name = copy, .parent = &it.global_ns };
+        try it.namespaces.put(it.alloc(), copy, rec);
         if (!it.making_obj_ns and !it.obj_ns_odd and Commands.isObjNs(copy)) {
             it.obj_ns_odd = true;
             it.epoch += 1;
         }
         if (std.mem.lastIndexOf(u8, copy, "::")) |i| {
             const parent = try it.internNs(copy[0..i]);
+            rec.parent = it.namespaces.get(parent);
             try it.ns_index.childAdded(it, parent);
         }
         return copy;
+    }
+
+    /// The record of the namespace `name` (no leading "::", "" for the
+    /// global namespace), or null when there is none.
+    pub fn nsRecord(it: *Interp, name: []const u8) ?*ns_mod.Namespace {
+        if (name.len == 0) return &it.global_ns;
+        return it.namespaces.get(name);
+    }
+
+    /// The `namespace path` of the namespace `name`, or null.
+    pub fn nsPath(it: *Interp, name: []const u8) ?[]const []const u8 {
+        if (it.ns_path_count == 0) return null;
+        const rec = it.nsRecord(name) orelse return null;
+        return rec.searchPath();
+    }
+
+    /// Sets the `namespace path` of `rec`.
+    pub fn setNsPath(it: *Interp, rec: *ns_mod.Namespace, path: ?[]const []const u8) void {
+        const old = rec.searchPath();
+        if (old == null and path == null) return;
+        if (old == null) it.ns_path_count += 1;
+        if (path == null) it.ns_path_count -= 1;
+        rec.path = path;
     }
 
     /// The full name of a new command or variable of the current

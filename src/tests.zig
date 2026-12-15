@@ -6969,6 +6969,40 @@ test "a call links the plain declared variables of a method before its body (ztc
     ));
 }
 
+test "a namespace keeps its exports, path, and unknown handler in its record (ztcl#2469)" {
+    var it: tcl.Interp = undefined;
+    try it.init(std.testing.allocator);
+    defer it.deinit();
+    const setup =
+        \\namespace eval ::lib { proc hi {} { return hi }; namespace export h* }
+        \\namespace eval ::app {
+        \\    namespace path ::lib
+        \\    namespace unknown {apply {args { return [list miss {*}$args] }}}
+        \\}
+    ;
+    const probe =
+        \\list [namespace eval ::lib {namespace export}] [namespace eval ::app {namespace path}] \
+        \\    [namespace eval ::app {hi}] [namespace eval ::app {nope 1}] [namespace eval ::app {namespace unknown}] \
+        \\    [namespace eval ::other {namespace path}] [namespace unknown]
+    ;
+    const want = "h* ::lib hi {miss nope 1} {apply {args { return [list miss {*}$args] }}} {} ::unknown";
+    _ = try it.eval(setup);
+    try std.testing.expectEqualStrings(want, try it.str(try it.eval(probe)));
+    // A compaction copies the records.
+    try it.compact(&.{}, .{});
+    try std.testing.expectEqualStrings(want, try it.str(try it.eval(probe)));
+    // The records go with their namespaces; a path drops a namespace
+    // that is gone.
+    try std.testing.expectEqualStrings("{} {} {} 0", try it.str(try it.eval(
+        \\namespace delete ::lib
+        \\set r [list [namespace eval ::app {namespace path}]]
+        \\namespace delete ::app
+        \\lappend r [namespace eval ::app {namespace path}] [namespace eval ::app {namespace unknown}]
+        \\namespace eval ::lib {}
+        \\lappend r [llength [namespace eval ::lib {namespace export}]]
+    )));
+}
+
 test "a method reads an object variable that an unset removed and a set made again (ztcl#2460)" {
     var it: tcl.Interp = undefined;
     try it.init(std.testing.allocator);

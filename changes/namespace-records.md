@@ -1,0 +1,1 @@
+- **A namespace is a record (#2469).** Each namespace has a small record with its parent; the rare state (export patterns, `namespace path`, `namespace unknown` handler) hangs off it, in place of three tables by name. The record goes with its namespace. Scripts see no change. It is the first step of the namespace and object records.

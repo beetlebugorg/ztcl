@@ -33,6 +33,53 @@ const Interp = interp.Interp;
 const Cmd = interp.Cmd;
 const Error = interp.Error;
 
+/// The record of a namespace: its name, its parent, and the state that
+/// belongs to it. `Interp.namespaces` maps the name to the record, and
+/// `Interp.global_ns` is the record of the global namespace. The record
+/// goes with its namespace at `namespace delete` (ztcl#2469).
+pub const Namespace = struct {
+    /// The key of the namespace: the full name with no leading "::".
+    name: []const u8,
+    /// The parent namespace, or null for the global namespace.
+    parent: ?*Namespace,
+    /// The `namespace path`: full names with no leading "::", or null.
+    /// Set it only with `Interp.setNsPath`. In Tcl 9.1 each object has one.
+    path: ?[]const []const u8 = null,
+    /// The exports and the unknown handler, or null when the namespace
+    /// has none: most namespaces, as those of objects, have none, and
+    /// their record stays small.
+    more: ?*NsMore = null,
+
+    pub fn exportList(r: *const Namespace) []const []const u8 {
+        return if (r.more) |m| m.exports.items else &.{};
+    }
+
+    pub fn searchPath(r: *const Namespace) ?[]const []const u8 {
+        return r.path;
+    }
+
+    pub fn unknownHandler(r: *const Namespace) ?Value {
+        return if (r.more) |m| m.unknown else null;
+    }
+
+    /// The part `more`, made when it is not there.
+    pub fn moreOf(r: *Namespace, a: Allocator) Allocator.Error!*NsMore {
+        if (r.more) |m| return m;
+        const m = try a.create(NsMore);
+        m.* = .{};
+        r.more = m;
+        return m;
+    }
+};
+
+/// The rare state of a namespace (`Namespace.more`).
+pub const NsMore = struct {
+    /// The patterns of `namespace export`.
+    exports: std.ArrayList([]const u8) = .empty,
+    /// The handler of `namespace unknown`, or null.
+    unknown: ?Value = null,
+};
+
 /// The members of each namespace, for the fast path of `namespace
 /// delete`. It is made at the first delete, and each change of a member
 /// changes it after that. A change that it does not follow, as a
@@ -89,8 +136,8 @@ pub const NsIndex = struct {
             if (!gop.found_existing) gop.value_ptr.* = .empty;
             try gop.value_ptr.append(a, e.name);
         }
-        var paths = it.ns_paths.valueIterator();
-        while (paths.next()) |path| for (path.*) |p| try x.path_targets.put(a, p, {});
+        if (it.global_ns.path) |path| for (path) |p| try x.path_targets.put(a, p, {});
+        for (it.namespaces.values()) |rec| if (rec.path) |path| for (path) |p| try x.path_targets.put(a, p, {});
         try it.commands.recount(a);
         x.valid = true;
     }
@@ -217,9 +264,10 @@ fn display(it: *Interp, name: []const u8) Error!Value {
 
 /// True when the namespace exports the command name.
 fn exported(it: *Interp, space: []const u8, name: []const u8) Error!bool {
-    const pats = it.exports.get(space) orelse return false;
-    try cmds.chargeEntries(it, pats.items.len);
-    for (pats.items) |p| if (try cmds.globSteps(it, p, name, false)) return true;
+    const rec = it.nsRecord(space) orelse return false;
+    const pats = rec.exportList();
+    try cmds.chargeEntries(it, pats.len);
+    for (pats) |p| if (try cmds.globSteps(it, p, name, false)) return true;
     return false;
 }
 
@@ -747,7 +795,7 @@ pub fn dispatchUnknown(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
     // (generic/tclBasic.c).
     const invoke = it.unknown_global;
     it.unknown_global = false;
-    if (it.ns_unknown.get(it.ns) orelse it.ns_unknown.get("")) |h| handler = try it.list(h);
+    if ((if (it.nsRecord(it.ns)) |r| r.unknownHandler() else null) orelse it.global_ns.unknownHandler()) |h| handler = try it.list(h);
     if (handler.len == 0) return lookupError(it, name);
     var first = try it.str(handler[0]);
     if (invoke and !std.mem.startsWith(u8, first, "::")) first = try std.mem.concat(a, u8, &.{ "::", first });
@@ -809,7 +857,7 @@ fn nsPath(it: *Interp, args: []const Value) Error!Value {
     if (args.len > 1) return it.wrongArgs("namespace path ?pathList?");
     if (args.len == 0) {
         var out: std.ArrayList(Value) = .empty;
-        if (it.ns_paths.get(it.ns)) |path| for (path) |space| try out.append(a, try display(it, space));
+        if (it.nsPath(it.ns)) |path| for (path) |space| try out.append(a, try display(it, space));
         return value.wrapList(a, out.items);
     }
     const words = try it.list(args[0]);
@@ -823,7 +871,7 @@ fn nsPath(it: *Interp, args: []const Value) Error!Value {
         out.* = try it.internNs(space);
     }
     try it.ns_index.pathSet(it, path);
-    try it.ns_paths.put(a, it.ns, path);
+    if (it.nsRecord(it.ns)) |rec| it.setNsPath(rec, path);
     if (interp.Commands.isObjNs(it.ns)) it.obj_ns_odd = true;
     it.epoch += 1;
     return Value.empty;
@@ -1008,14 +1056,19 @@ pub fn cmdNamespace(it: *Interp, argv: []const Value, cmd: ?*Cmd) Error!Value {
 /// a lookup of each entry: the other entries were checked at their own
 /// delete.
 fn dropGonePaths(it: *Interp, only: ?[]const u8) Error!void {
+    if (it.ns_path_count == 0) return;
+    try dropGonePath(it, &it.global_ns, only);
+    for (it.namespaces.values()) |rec| try dropGonePath(it, rec, only);
+}
+
+fn dropGonePath(it: *Interp, rec: *Namespace, only: ?[]const u8) Error!void {
     const a = it.alloc();
-    var paths = it.ns_paths.valueIterator();
-    while (paths.next()) |path| {
+    if (rec.path) |*path| {
         const gone = for (path.*) |p| {
             if (p.len == 0) continue;
             if (if (only) |k| std.mem.eql(u8, p, k) else !it.namespaces.contains(p)) break true;
         } else false;
-        if (!gone) continue;
+        if (!gone) return;
         var keep: std.ArrayList([]const u8) = .empty;
         for (path.*) |p| if (p.len == 0 or it.namespaces.contains(p)) try keep.append(a, p);
         path.* = keep.items;
@@ -1053,14 +1106,9 @@ pub fn deleteSpaces(it: *Interp, args: []const Value) Error!Value {
         }
         it.ns_deletes += 1;
         for (drop.items) |i| try it.ns_gone.put(a, try a.dupe(u8, it.namespaces.keys()[i]), it.ns_deletes);
-        // The exports, the path, and the unknown handler of each
-        // namespace go with it.
-        for (drop.items) |i| {
-            const k = it.namespaces.keys()[i];
-            _ = it.exports.remove(k);
-            _ = it.ns_paths.remove(k);
-            _ = it.ns_unknown.remove(k);
-        }
+        // The record of each namespace, with its exports, its path, and
+        // its unknown handler, goes with it.
+        for (drop.items) |i| it.setNsPath(it.namespaces.values()[i], null);
         try it.namespaces.orderedRemoveAtMany(a, drop.items);
         // A path of another namespace drops a namespace that is gone,
         // as TclTeardownNamespace of Tcl.
@@ -1179,9 +1227,7 @@ fn fastDelete(it: *Interp, space: []const u8) Error!bool {
     try cmds.chargeEntries(it, 1 +| names.len +| n_own);
     it.ns_deletes += 1;
     try it.ns_gone.put(a, try a.dupe(u8, key), it.ns_deletes);
-    _ = it.exports.remove(key);
-    _ = it.ns_paths.remove(key);
-    _ = it.ns_unknown.remove(key);
+    it.setNsPath(it.namespaces.values()[at], null);
     it.namespaces.swapRemoveAt(at);
     if (std.mem.lastIndexOf(u8, space, "::")) |i| {
         if (x.kids.getPtr(space[0..i])) |n| {
@@ -1231,8 +1277,8 @@ fn fastDelete(it: *Interp, space: []const u8) Error!bool {
 
 /// Safety builds: no namespace path names `space`.
 fn checkNoPath(it: *Interp, space: []const u8) void {
-    var paths = it.ns_paths.valueIterator();
-    while (paths.next()) |path| for (path.*) |p| if (eql(p, space)) @panic("namespace index: a path");
+    if (it.global_ns.path) |path| for (path) |p| if (eql(p, space)) @panic("namespace index: a path");
+    for (it.namespaces.values()) |rec| if (rec.path) |path| for (path) |p| if (eql(p, space)) @panic("namespace index: a path");
 }
 
 /// Safety builds: the namespace has no child, no command, no ensemble,
@@ -1392,43 +1438,49 @@ fn forgetHere(it: *Interp, args: []const Value) Error!Value {
 
 /// `namespace unknown ?script?` of the current namespace.
 fn unknownHere(it: *Interp, args: []const Value) Error!Value {
-    const a = it.alloc();
     if (args.len > 1) return it.wrongArgs("namespace unknown ?script?");
     if (args.len == 0) {
-        if (it.ns_unknown.get(it.ns)) |h| return h;
+        if (it.nsRecord(it.ns)) |r| if (r.unknownHandler()) |h| return h;
         if (it.ns.len == 0) return .{ .str = "::unknown" };
         return Value.empty;
     }
     if ((try it.list(args[0])).len == 0) {
-        _ = it.ns_unknown.remove(it.ns);
-    } else try it.ns_unknown.put(a, it.ns, args[0]);
+        if (it.nsRecord(it.ns)) |r| if (r.more) |m| {
+            m.unknown = null;
+        };
+    } else if (it.nsRecord(it.ns)) |r| {
+        (try r.moreOf(it.alloc())).unknown = args[0];
+    }
     return args[0];
 }
 
 /// `namespace export ?-clear? ?pattern ...?` of the current namespace.
 fn exportHere(it: *Interp, args: []const Value) Error!Value {
     const a = it.alloc();
-    const gop = try it.exports.getOrPut(a, it.ns);
-    if (!gop.found_existing) gop.value_ptr.* = .empty;
+    // A namespace that `namespace delete` ended while it runs has no
+    // record: its exports go with it.
+    var gone: Namespace = .{ .name = it.ns, .parent = null };
+    const rec = it.nsRecord(it.ns) orelse &gone;
+    const list = &(try rec.moreOf(a)).exports;
     if (args.len == 0) {
         var out: std.ArrayList(Value) = .empty;
-        for (gop.value_ptr.items) |p| try out.append(a, .{ .str = p });
+        for (list.items) |p| try out.append(a, .{ .str = p });
         return value.wrapList(a, out.items);
     }
     for (args, 0..) |v, n| {
         const pat = try it.str(v);
         if (n == 0 and eql(pat, "-clear")) {
-            gop.value_ptr.* = .empty;
+            list.* = .empty;
             continue;
         }
         if (std.mem.indexOf(u8, pat, "::") != null) {
             return it.fail("invalid export pattern \"{s}\": pattern can't specify a namespace", .{pat});
         }
         var seen = false;
-        for (gop.value_ptr.items) |old| {
+        for (list.items) |old| {
             if (eql(old, pat)) seen = true;
         }
-        if (!seen) try gop.value_ptr.append(a, pat);
+        if (!seen) try list.append(a, pat);
     }
     return Value.empty;
 }

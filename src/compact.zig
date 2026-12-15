@@ -322,6 +322,28 @@ pub const Copier = struct {
     }
 };
 
+/// A copy of the record of a namespace, with its exports, its path, and
+/// its unknown handler in the new heap, at `rec`, which stays in place
+/// until `Copier.finish`. The caller sets the parent.
+fn copyNsRecord(c: *Copier, a: Allocator, rec: *ns.Namespace, old: *const ns.Namespace) Allocator.Error!void {
+    rec.* = .{ .name = old.name, .parent = null };
+    if (old.path) |path| {
+        const items = try a.dupe([]const u8, path);
+        for (items) |*s| try c.text(s);
+        rec.path = items;
+    }
+    const om = old.more orelse return;
+    const m = try a.create(ns.NsMore);
+    m.* = .{};
+    rec.more = m;
+    if (om.exports.items.len > 0) {
+        m.exports = .fromOwnedSlice(try a.dupe([]const u8, om.exports.items));
+        for (m.exports.items) |*s| try c.text(s);
+    }
+    m.unknown = om.unknown;
+    if (m.unknown) |*u| try c.val(u);
+}
+
 /// See the comment at the top of the file. `roots` are values of the
 /// embedder that stay valid: each gets its new address. Any other value
 /// from before the call is invalid after it. `it.result` becomes empty.
@@ -351,47 +373,26 @@ pub fn run(it: *Interp, roots: []Value, opts: Options) Error!void {
         try c.text(@constCast(gop.key_ptr));
     }
 
+    // The records of the namespaces, in the same order. A parent comes
+    // from the new table by its name.
     var namespaces: @TypeOf(it.namespaces) = .empty;
     try namespaces.ensureTotalCapacity(a, it.namespaces.count());
-    for (it.namespaces.keys()) |k| namespaces.putAssumeCapacity(k, {});
-    for (namespaces.keys()) |*k| try c.text(k);
+    for (it.namespaces.keys(), it.namespaces.values()) |k, old| {
+        const rec = try a.create(ns.Namespace);
+        try copyNsRecord(&c, a, rec, old);
+        namespaces.putAssumeCapacity(k, rec);
+    }
+    for (namespaces.keys(), namespaces.values()) |*k, rec| {
+        try c.text(k);
+        try c.text(&rec.name);
+    }
+    var global_ns: ns.Namespace = undefined;
+    try copyNsRecord(&c, a, &global_ns, &it.global_ns);
 
     var declared: @TypeOf(it.declared) = .empty;
     try declared.ensureTotalCapacity(a, it.declared.count());
     for (it.declared.keys()) |k| declared.putAssumeCapacity(k, {});
     for (declared.keys()) |*k| try c.text(k);
-
-    var exports: @TypeOf(it.exports) = .empty;
-    try exports.ensureTotalCapacity(a, it.exports.count());
-    var eit = it.exports.iterator();
-    while (eit.next()) |e| {
-        const items = try a.dupe([]const u8, e.value_ptr.items);
-        const gop = exports.getOrPutAssumeCapacity(e.key_ptr.*);
-        gop.value_ptr.* = .fromOwnedSlice(items);
-        try c.text(@constCast(gop.key_ptr));
-        for (gop.value_ptr.items) |*s| try c.text(s);
-    }
-
-    var ns_paths: @TypeOf(it.ns_paths) = .empty;
-    try ns_paths.ensureTotalCapacity(a, it.ns_paths.count());
-    var pit = it.ns_paths.iterator();
-    while (pit.next()) |e| {
-        const items = try a.dupe([]const u8, e.value_ptr.*);
-        for (items) |*s| try c.text(s);
-        const gop = ns_paths.getOrPutAssumeCapacity(e.key_ptr.*);
-        gop.value_ptr.* = items;
-        try c.text(@constCast(gop.key_ptr));
-    }
-
-    var ns_unknown: @TypeOf(it.ns_unknown) = .empty;
-    try ns_unknown.ensureTotalCapacity(a, it.ns_unknown.count());
-    var uit = it.ns_unknown.iterator();
-    while (uit.next()) |e| {
-        const gop = ns_unknown.getOrPutAssumeCapacity(e.key_ptr.*);
-        gop.value_ptr.* = e.value_ptr.*;
-        try c.val(gop.value_ptr);
-        try c.text(@constCast(gop.key_ptr));
-    }
 
     var import_from: @TypeOf(it.import_from) = .empty;
     try import_from.ensureTotalCapacity(a, it.import_from.count());
@@ -459,9 +460,15 @@ pub fn run(it: *Interp, roots: []Value, opts: Options) Error!void {
     it.commands = commands;
     it.sys_encoding = sys_encoding;
     it.namespaces = namespaces;
+    for (namespaces.values()) |rec| {
+        const at = std.mem.lastIndexOf(u8, rec.name, "::") orelse {
+            rec.parent = &it.global_ns;
+            continue;
+        };
+        rec.parent = namespaces.get(rec.name[0..at]);
+    }
+    it.global_ns = global_ns;
     it.declared = declared;
-    it.exports = exports;
-    it.ns_paths = ns_paths;
     var dying: @TypeOf(it.ns_dying) = .empty;
     for (it.ns_dying.items) |d| try dying.append(a, try a.dupe(u8, d));
     it.ns_dying = dying;
@@ -479,7 +486,6 @@ pub fn run(it: *Interp, roots: []Value, opts: Options) Error!void {
     it.pending_during = null;
     it.last_during = null;
     it.last_info = Value.empty;
-    it.ns_unknown = ns_unknown;
     it.import_from = import_from;
     it.traces.hooks = hooks;
     it.searches = .empty;

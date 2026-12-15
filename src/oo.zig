@@ -363,8 +363,8 @@ fn state(it: *Interp) Error!*State {
     try it.register("nextto", cmdNextto);
     // A short form of a definition word goes to the unknown handler.
     try it.register("oo::UnknownDefinition", cmdUnknownDef);
-    try it.ns_unknown.put(a, "oo::define", .{ .str = "::oo::UnknownDefinition" });
-    try it.ns_unknown.put(a, "oo::objdefine", .{ .str = "::oo::UnknownDefinition" });
+    (try it.nsRecord(try it.internNs("oo::define")).?.moreOf(a)).unknown = .{ .str = "::oo::UnknownDefinition" };
+    (try it.nsRecord(try it.internNs("oo::objdefine")).?.moreOf(a)).unknown = .{ .str = "::oo::UnknownDefinition" };
     _ = try it.internNs("oo::Helpers");
     try it.register("oo::Helpers::self", cmdSelf);
     try it.register("oo::Helpers::next", cmdNext);
@@ -1047,7 +1047,7 @@ fn newObject(it: *Interp, st: *State, class: *Object, name_in: ?[]const u8, ns_i
         const path = try a.alloc([]const u8, 1);
         path[0] = try it.internNs("oo::Helpers");
         try it.ns_index.pathSet(it, path);
-        try it.ns_paths.put(a, o.ns, path);
+        it.setNsPath(it.nsRecord(o.ns).?, path);
     }
     // A new class can change the chains of the cache. A new object that
     // is no class is in no chain of another object, and its own cache

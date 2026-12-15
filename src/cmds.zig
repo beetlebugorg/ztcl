@@ -2353,7 +2353,7 @@ fn cmdInfo(it: *Interp, argv: []const Value, cmd: ?*Cmd) Error!Value {
         // A plain pattern also lists the namespaces of the path, after the
         // current namespace and before the global one, with no repeat, as
         // InfoCommandsCmd of generic/tclNamesp.c in Tcl 8.6.16.
-        if (which == .commands and !qualified and it.ns.len > 0) if (it.ns_paths.get(it.ns)) |path| if (path.len > 0) {
+        if (which == .commands and !qualified and it.ns.len > 0) if (it.nsPath(it.ns)) |path| if (path.len > 0) {
             var locals: std.ArrayList(Value) = .empty;
             var globals: std.ArrayList(Value) = .empty;
             for (out.items) |v| {
