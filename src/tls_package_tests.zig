@@ -146,6 +146,29 @@ test "package tls: tls::import starts TLS on an open socket" {
     try std.testing.expectEqualStrings("OK echo:secret TLSv1.3 {1 1}", try eval(&it, script));
 }
 
+test "ztcl::tls: -timeout ends the handshake with a peer that does not answer (#2458)" {
+    if (modules.find("ztcl::tls") == null) return error.SkipZigTest;
+    var it: tcl.Interp = undefined;
+    try setup(&it);
+    defer it.deinit();
+    // No event loop runs, so the connection waits in the listen queue
+    // of the server, and no byte comes back.
+    try std.testing.expectEqualStrings("1 {ZTCL TLS TIMEOUT} {TLS handshake timed out after 150 ms} 1 1 {ZTCL TLS TIMEOUT}", try eval(&it,
+        \\package require ztcl::tls
+        \\set srv [socket -server {apply {{c a p} {}}} -myaddr 127.0.0.1 0]
+        \\set port [lindex [fconfigure $srv -sockname] 2]
+        \\set s [socket 127.0.0.1 $port]
+        \\set r [catch {ztcl::tls import $s -verify 0 -timeout 150} m o]
+        \\set import [list $r [dict get $o -errorcode] $m]
+        \\# The channel stays open after the timeout, and the caller closes it.
+        \\set open [expr {$s in [chan names]}]
+        \\close $s
+        \\set r [catch {ztcl::tls socket -verify 0 -timeout 50 127.0.0.1 $port} m o]
+        \\close $srv
+        \\concat $import $open [list $r [dict get $o -errorcode]]
+    ));
+}
+
 test "package tls: the options that ztcl::tls cannot keep" {
     if (modules.find("ztcl::tls") == null) return error.SkipZigTest;
     var it: tcl.Interp = undefined;

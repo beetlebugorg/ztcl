@@ -23,7 +23,7 @@ command ztcl::tls {
         }]
         set port [thread::send $srv {set ::port}]
     }
-    synopsis {ztcl::tls socket ?-servername NAME? ?-alpn PROTOCOLS? ?-cadata PEM? ?-verify BOOLEAN? HOST PORT}
+    synopsis {ztcl::tls socket ?-servername NAME? ?-alpn PROTOCOLS? ?-cadata PEM? ?-verify BOOLEAN? ?-timeout MS? HOST PORT}
     summary {Opens a TLS 1.3 connection to a server and gives a channel.}
     description {
         A TLS 1.3 client. `ztcl::tls socket` connects to a server, runs the handshake, checks the certificate chain and the host name, and gives a channel that the script reads and writes with `gets`, `read`, `puts`, and `close`, as a channel of `socket`. The record layer, the handshake, the X.509 checks, and the trust stores are Zig code in the program.
@@ -47,7 +47,7 @@ command ztcl::tls {
     error {ztcl::tls} {wrong # args: should be "ztcl::tls subcommand ?arg ...?"} {TCL WRONGARGS}
 
     subcommand socket {
-        synopsis {ztcl::tls socket ?-servername NAME? ?-alpn PROTOCOLS? ?-cadata PEM? ?-verify BOOLEAN? HOST PORT}
+        synopsis {ztcl::tls socket ?-servername NAME? ?-alpn PROTOCOLS? ?-cadata PEM? ?-verify BOOLEAN? ?-timeout MS? HOST PORT}
         summary {Opens the connection and gives the name of the channel.}
         description {
             Connects to HOST on PORT with TCP and runs the handshake before it returns. A failed handshake closes the connection and gives an error. The client offers the hybrid post-quantum group X25519MLKEM768 first, then X25519, P-384, and P-256 last, for the key exchange. It sends a key share for X25519MLKEM768 and one for X25519, so a server with no post-quantum group needs no HelloRetryRequest. P-256 is for compatibility only ([ztcl#2171](https://github.com/beetlebugorg/ztcl/issues/2171)). The client offers the suites AES-128-GCM, AES-256-GCM, and ChaCha20-Poly1305. It checks the chain of the server with the rules of RFC 5280, the host name with the rules of RFC 6125, and the dates against the clock of the host. The trust anchors come from the store of the system, which loads once for each process: the CA bundle file of the distribution on Linux, the keychain on macOS, and the ROOT store on Windows.
@@ -89,8 +89,8 @@ command ztcl::tls {
         } {couldn't open socket: connection refused} {POSIX ECONNREFUSED {connection refused}}
         error {ztcl::tls socket 127.0.0.1 x} {expected integer but got "x"} NONE
         error {ztcl::tls socket 127.0.0.1 99999} {couldn't open socket: port number too high} NONE
-        error {ztcl::tls socket 127.0.0.1} {wrong # args: should be "ztcl::tls socket ?-servername name? ?-alpn protocols? ?-cadata pem? ?-verify boolean? host port"} {TCL WRONGARGS}
-        error {ztcl::tls socket -bogus 1 127.0.0.1 1} {bad option "-bogus": must be -alpn, -cadata, -servername, or -verify} NONE
+        error {ztcl::tls socket 127.0.0.1} {wrong # args: should be "ztcl::tls socket ?-servername name? ?-alpn protocols? ?-cadata pem? ?-verify boolean? ?-timeout ms? host port"} {TCL WRONGARGS}
+        error {ztcl::tls socket -bogus 1 127.0.0.1 1} {bad option "-bogus": must be -alpn, -cadata, -servername, -timeout, or -verify} NONE
         option -servername {
             value NAME
             type {DNS name}
@@ -102,7 +102,7 @@ command ztcl::tls {
                 catch {ztcl::tls socket -servername a.example 127.0.0.1 $port} msg
                 set msg
             } {TLS error: the server sent the alert handshake_failure (40)}
-            error {ztcl::tls socket -servername} {wrong # args: should be "ztcl::tls socket ?-servername name? ?-alpn protocols? ?-cadata pem? ?-verify boolean? host port"} {TCL WRONGARGS}
+            error {ztcl::tls socket -servername} {wrong # args: should be "ztcl::tls socket ?-servername name? ?-alpn protocols? ?-cadata pem? ?-verify boolean? ?-timeout ms? host port"} {TCL WRONGARGS}
         }
         option -alpn {
             value PROTOCOLS
@@ -141,10 +141,23 @@ command ztcl::tls {
             } {TLS error: the server sent the alert handshake_failure (40)}
             error {ztcl::tls socket -verify x 127.0.0.1 1} {expected boolean value but got "x"} {TCL VALUE NUMBER}
         }
+        option -timeout {
+            value MS
+            type integer
+            default 0
+            summary {Limits the handshake to MS milliseconds.}
+            description {The handshake stops with the error `ZTCL TLS TIMEOUT` when it does not end in MS ms, and the connection closes. 0 is no limit. The limit counts from the first byte of the ClientHello: the TCP connect is not in it. After the handshake, reads and writes have no limit of this option: a non-blocking channel and `fileevent` limit them.}
+            example {
+                thread::send $srv [list set ::reply ""]
+                catch {ztcl::tls socket -verify 0 -timeout 100 127.0.0.1 $port} msg opts
+                list $msg [dict get $opts -errorcode]
+            } {{TLS handshake timed out after 100 ms} {ZTCL TLS TIMEOUT}}
+            error {ztcl::tls socket -timeout -1 127.0.0.1 1} {bad -timeout "-1": must be 0 or more ms} NONE
+        }
     }
 
     subcommand import {
-        synopsis {ztcl::tls import CHANNEL ?-servername NAME? ?-alpn PROTOCOLS? ?-cadata PEM? ?-verify BOOLEAN?}
+        synopsis {ztcl::tls import CHANNEL ?-servername NAME? ?-alpn PROTOCOLS? ?-cadata PEM? ?-verify BOOLEAN? ?-timeout MS?}
         summary {Starts TLS on a socket that is open already, as STARTTLS does.}
         description {
             Runs the handshake on the connected socket CHANNEL, and from then on each read and write of the channel goes through TLS. SMTP and XMPP start in plain text and switch with a command such as STARTTLS; the script sends that command, reads the answer of the server, and then calls `ztcl::tls import`.
@@ -162,8 +175,15 @@ command ztcl::tls {
             close $c
             set msg
         } {TLS error: the server sent the alert handshake_failure (40)} -note {A plain socket, then the handshake on it. The server of this page answers with an alert, so the handshake fails, and the script closes the channel.}
+        example {
+            thread::send $srv [list set ::reply ""]
+            set c [socket 127.0.0.1 $port]
+            catch {ztcl::tls import $c -verify 0 -timeout 100} msg opts
+            close $c
+            list $msg [dict get $opts -errorcode]
+        } {{TLS handshake timed out after 100 ms} {ZTCL TLS TIMEOUT}} -note {A STARTTLS client limits the handshake as it limits each read: the server of this page does not answer, so the import stops after 100 ms. The channel stays open, and the script closes it.}
         error {ztcl::tls import nosuch -verify 0} {can not find channel named "nosuch"} {TCL LOOKUP CHANNEL}
-        error {ztcl::tls import} {wrong # args: should be "ztcl::tls import channel ?-servername name? ?-alpn protocols? ?-cadata pem? ?-verify boolean?"} {TCL WRONGARGS}
+        error {ztcl::tls import} {wrong # args: should be "ztcl::tls import channel ?-servername name? ?-alpn protocols? ?-cadata pem? ?-verify boolean? ?-timeout ms?"} {TCL WRONGARGS}
         option -servername {
             type {string}
             summary {Gives the DNS name for SNI and for the check of the certificate.}
@@ -179,6 +199,10 @@ command ztcl::tls {
         option -verify {
             type {boolean}
             summary {Turns the checks of the chain and of the host name on or off.}
+        }
+        option -timeout {
+            type {integer}
+            summary {Limits the handshake to a number of milliseconds.}
         }
     }
 

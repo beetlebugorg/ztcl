@@ -19,7 +19,7 @@ The module needs the capabilities `socket` and `channels`. The `ztcl` program tu
 ## Synopsis
 
 ```tcl
-ztcl::tls socket ?-servername NAME? ?-alpn PROTOCOLS? ?-cadata PEM? ?-verify BOOLEAN? HOST PORT
+ztcl::tls socket ?-servername NAME? ?-alpn PROTOCOLS? ?-cadata PEM? ?-verify BOOLEAN? ?-timeout MS? HOST PORT
 ```
 
 The command connects to `HOST` on `PORT` with TCP and runs the handshake before it returns. It gives the name of the channel, such as `sock3`. A failed handshake closes the connection and gives an error.
@@ -30,10 +30,11 @@ The command connects to `HOST` on `PORT` with TCP and runs the handshake before 
 | `-alpn PROTOCOLS` | none | A list of up to 8 ALPN protocols, such as `{h2 http/1.1}`. |
 | `-cadata PEM` | the store of the system | The trust anchors as PEM text. The store of the system is not used then. |
 | `-verify BOOLEAN` | `1` | With `0`, the chain and the host name are not checked. The signature of the handshake is always checked. Use `0` for tests only. |
+| `-timeout MS` | `0` | The limit of the handshake in milliseconds. A handshake that does not end in time gives the error `ZTCL TLS TIMEOUT` and closes the connection. `0` is no limit. Reads and writes after the handshake have no limit of this option. |
 
 ### Start TLS on an open socket
 
-`ztcl::tls import CHANNEL ?options?` runs the handshake on a socket that is connected already, as STARTTLS of SMTP and XMPP does: the script sends the command in plain text, reads the answer, and then imports the channel. The channel must block and have no read data that waits. Give `-servername` for the check of the certificate, or `-verify 0`.
+`ztcl::tls import CHANNEL ?options?` runs the handshake on a socket that is connected already, as STARTTLS of SMTP and XMPP does: the script sends the command in plain text, reads the answer, and then imports the channel. The channel must block and have no read data that waits. Give `-servername` for the check of the certificate, or `-verify 0`. Give `-timeout MS` to limit the handshake, as the script limits each read: a timeout leaves the channel open, and the script closes it.
 
 ```tcl
 set s [socket mail.example.com 587]

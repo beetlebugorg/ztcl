@@ -676,7 +676,7 @@ test "ztcl::tls needs socket and channels" {
     try std.testing.expectEqualStrings("1 {ZTCL NET DENIED}", try it.str(try it.eval(
         \\list [catch {ztcl::tls socket 192.0.2.1 443} m o] [dict get $o -errorcode]
     )));
-    try std.testing.expectEqualStrings("1 {bad option \"-x\": must be -alpn, -cadata, -servername, or -verify}", try it.str(try it.eval(
+    try std.testing.expectEqualStrings("1 {bad option \"-x\": must be -alpn, -cadata, -servername, -timeout, or -verify}", try it.str(try it.eval(
         \\list [catch {ztcl::tls socket -x 1 127.0.0.1 443} m] $m
     )));
     try std.testing.expectEqualStrings("1 {-cadata has no certificate}", try it.str(try it.eval(

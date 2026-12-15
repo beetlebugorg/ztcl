@@ -97,6 +97,11 @@ const Tls = struct {
     arena: std.heap.ArenaAllocator,
     alpn: [8][]const u8 = undefined,
     eof: bool = false,
+    /// The end of the handshake in ms of the awake clock, with
+    /// `-timeout`, and the length of the limit for the error. Null
+    /// after the handshake: a read or a write waits with no limit.
+    deadline: ?i64 = null,
+    timeout_ms: i64 = 0,
 
     fn of(f: *chan.Filter) *Tls {
         return @alignCast(@fieldParentPtr("filter", f));
@@ -106,15 +111,32 @@ const Tls = struct {
         return it.failCode(try std.fmt.allocPrint(it.alloc(), "POSIX {s} {{{s}}}", .{ f.name, f.text }), "{s}{s}", .{ what, f.text });
     }
 
-    fn sendAll(it: *Interp, fd: i32, bytes: []const u8) Error!void {
+    fn nowMs() i64 {
+        return @intCast(@divFloor(std.Io.Clock.awake.now(io()).toNanoseconds(), std.time.ns_per_ms));
+    }
+
+    /// Waits until `fd` can be read, or written with `out`. In the
+    /// handshake with `-timeout`, the descriptor blocks, so the wait
+    /// runs before each read and each write, and the time that ends
+    /// with no ready descriptor gives the error `ZTCL TLS TIMEOUT`.
+    fn waitFd(t: *Tls, it: *Interp, fd: i32, out: bool) Error!void {
+        var w = [_]sys.Want{.{ .fd = fd, .read = !out, .write = out }};
+        const d = t.deadline orelse return sys.poll(it.alloc(), &w, -1);
+        while (true) {
+            const left = d - nowMs();
+            if (left <= 0) return it.failCode("ZTCL TLS TIMEOUT", "TLS handshake timed out after {d} ms", .{t.timeout_ms});
+            sys.poll(it.alloc(), &w, @intCast(@min(left, std.math.maxInt(i32))));
+            if (w[0].can_read or w[0].can_write) return;
+        }
+    }
+
+    fn sendAll(t: *Tls, it: *Interp, fd: i32, bytes: []const u8) Error!void {
         var at: usize = 0;
         while (at < bytes.len) {
+            if (t.deadline != null) try t.waitFd(it, fd, true);
             switch (sys.write(fd, bytes[at..])) {
                 .n => |n| at += n,
-                .again => {
-                    var w = [_]sys.Want{.{ .fd = fd, .write = true }};
-                    sys.poll(it.alloc(), &w, -1);
-                },
+                .again => try t.waitFd(it, fd, true),
                 .err => |f| return ioError(it, "error writing TLS channel: ", f),
             }
         }
@@ -181,11 +203,12 @@ const Tls = struct {
                 if (bad) |al| {
                     var w: std.Io.Writer = .fixed(&t.out);
                     t.c.reject(&w, al) catch {};
-                    sendAll(it, fd, w.buffered()) catch {};
+                    t.sendAll(it, fd, w.buffered()) catch {};
                     return t.tlsError(it, if (al == .unexpected_message) error.UnexpectedMessage else error.RecordOverflow);
                 }
                 if (t.raw_len >= record.header_len + len) return .record;
             }
+            if (t.deadline != null) try t.waitFd(it, fd, false);
             switch (sys.read(fd, t.raw[t.raw_len..])) {
                 .n => |n| {
                     if (n == 0) return .eof;
@@ -193,8 +216,7 @@ const Tls = struct {
                 },
                 .again => {
                     if (!wait) return .again;
-                    var w = [_]sys.Want{.{ .fd = fd, .read = true }};
-                    sys.poll(it.alloc(), &w, -1);
+                    try t.waitFd(it, fd, false);
                 },
                 .err => |f| {
                     if (eql(f.name, "ECONNRESET")) return .eof;
@@ -210,7 +232,7 @@ const Tls = struct {
         const len = record.header_len + std.mem.readInt(u16, t.raw[3..5], .big);
         var w: std.Io.Writer = .fixed(&t.out);
         const ev = t.c.handleRecord(&w, t.raw[0..len]);
-        try sendAll(it, fd, w.buffered());
+        try t.sendAll(it, fd, w.buffered());
         const got = ev catch |e| return t.tlsError(it, e);
         // The data of the event is in the client, so the record bytes
         // can move.
@@ -219,10 +241,15 @@ const Tls = struct {
         return got;
     }
 
-    fn handshake(t: *Tls, it: *Interp, fd: i32) Error!void {
+    fn handshake(t: *Tls, it: *Interp, fd: i32, timeout_ms: i64) Error!void {
+        if (timeout_ms > 0) {
+            t.timeout_ms = timeout_ms;
+            t.deadline = nowMs() + timeout_ms;
+        }
+        defer t.deadline = null;
         var w: std.Io.Writer = .fixed(&t.out);
         t.c.hello(&w) catch |e| return t.tlsError(it, e);
-        try sendAll(it, fd, w.buffered());
+        try t.sendAll(it, fd, w.buffered());
         while (true) {
             if (!try t.fillRecord(it, fd)) return t.tlsError(it, error.EndOfStream);
             switch (try t.step(it, fd)) {
@@ -277,7 +304,7 @@ const Tls = struct {
             const n = @min(rest.len, record.max_plaintext);
             var w: std.Io.Writer = .fixed(&t.out);
             t.c.write(&w, rest[0..n]) catch |e| return t.tlsError(it, e);
-            try sendAll(it, fd, w.buffered());
+            try t.sendAll(it, fd, w.buffered());
             rest = rest[n..];
         }
     }
@@ -286,7 +313,7 @@ const Tls = struct {
         const t = of(f);
         var w: std.Io.Writer = .fixed(&t.out);
         t.c.close(&w) catch return;
-        sendAll(it, fd, w.buffered()) catch {};
+        t.sendAll(it, fd, w.buffered()) catch {};
     }
 
     fn deinit(f: *chan.Filter, it: *Interp) void {
@@ -296,8 +323,8 @@ const Tls = struct {
     }
 };
 
-const usage = "ztcl::tls socket ?-servername name? ?-alpn protocols? ?-cadata pem? ?-verify boolean? host port";
-const import_usage = "ztcl::tls import channel ?-servername name? ?-alpn protocols? ?-cadata pem? ?-verify boolean?";
+const usage = "ztcl::tls socket ?-servername name? ?-alpn protocols? ?-cadata pem? ?-verify boolean? ?-timeout ms? host port";
+const import_usage = "ztcl::tls import channel ?-servername name? ?-alpn protocols? ?-cadata pem? ?-verify boolean? ?-timeout ms?";
 
 /// The options of `socket` and `import`.
 const Opts = struct {
@@ -305,6 +332,8 @@ const Opts = struct {
     alpn: []const Value = &.{},
     cadata: ?[]const u8 = null,
     verify: bool = true,
+    /// The limit of the handshake in ms: 0 is no limit.
+    timeout: i64 = 0,
 };
 
 /// Reads the pairs of options of `words`.
@@ -323,7 +352,10 @@ fn parseOpts(it: *Interp, words: []const Value) Error!Opts {
             o.cadata = try it.str(v);
         } else if (eql(name, "-verify")) {
             o.verify = try @import("../expr.zig").truthy(it, v);
-        } else return it.fail("bad option \"{s}\": must be -alpn, -cadata, -servername, or -verify", .{name});
+        } else if (eql(name, "-timeout")) {
+            o.timeout = try it.int(v);
+            if (o.timeout < 0) return it.fail("bad -timeout \"{d}\": must be 0 or more ms", .{o.timeout});
+        } else return it.fail("bad option \"{s}\": must be -alpn, -cadata, -servername, -timeout, or -verify", .{name});
     }
     return o;
 }
@@ -370,7 +402,7 @@ fn cmdSocket(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
     const tcp = [_]Value{ .{ .str = "socket" }, argv[argv.len - 2], argv[argv.len - 1] };
     const name = try it.str(try sock.cmdSocket(it, &tcp, null));
     const c = chan.lookup(it, name).?;
-    t.handshake(it, c.fd) catch |e| {
+    t.handshake(it, c.fd, o.timeout) catch |e| {
         chan.closeChan(it, c) catch {};
         return e;
     };
@@ -402,7 +434,7 @@ fn cmdImport(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
     const t = try newTls(it, o, o.servername orelse "");
     var owned = true;
     defer if (owned) Tls.deinit(&t.filter, it);
-    try t.handshake(it, c.fd);
+    try t.handshake(it, c.fd, o.timeout);
     c.filter = &t.filter;
     owned = false;
     return .{ .str = c.name };
