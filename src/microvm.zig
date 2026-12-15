@@ -299,11 +299,11 @@ const vmimage = @import("vmimage.zig");
 
 fn store(it: *Interp) Error!vmstore.Store {
     if (comptime !vmstore.supported) return it.failCode("ZTCL VM UNAVAILABLE", "the store of images is not available on this platform", .{});
-    var s = vmstore.Store.open(it.alloc(), it.vm_host.image_store) catch |e| switch (e) {
+    var s = vmstore.Store.open(it.alloc(), it.hosts.vm.image_store) catch |e| switch (e) {
         error.OutOfMemory => return error.OutOfMemory,
-        else => return it.failCode("ZTCL VM STORE", "no store of images: {s}", .{if (it.vm_host.image_store.len == 0) "the embedder gives no folder" else @errorName(e)}),
+        else => return it.failCode("ZTCL VM STORE", "no store of images: {s}", .{if (it.hosts.vm.image_store.len == 0) "the embedder gives no folder" else @errorName(e)}),
     };
-    s.keys = it.vm_host.image_keys;
+    s.keys = it.hosts.vm.image_keys;
     return s;
 }
 
@@ -319,8 +319,8 @@ fn programCmd(it: *Interp, args: []const Value) Error!Value {
         return it.failCode("TCL LOOKUP SUBCOMMAND", "unknown or ambiguous subcommand \"{s}\": must be fetch or path", .{sub});
     if (it.capabilities & @backingInt(interp.Capability.socket) == 0)
         return it.failCode("ZTCL VM NONET", "ztcl::vm program fetch needs the socket capability", .{});
-    const hook = it.vm_host.fetch orelse return it.failCode("ZTCL VM UNAVAILABLE", "this program gives ztcl::vm no download", .{});
-    return vmprogram.fetch(it, s, hook, it.vm_host.fetch_ctx, args[1..]);
+    const hook = it.hosts.vm.fetch orelse return it.failCode("ZTCL VM UNAVAILABLE", "this program gives ztcl::vm no download", .{});
+    return vmprogram.fetch(it, s, hook, it.hosts.vm.fetch_ctx, args[1..]);
 }
 const vmprogram = @import("vm/program.zig");
 
@@ -489,7 +489,7 @@ fn fetchCmd(it: *Interp, args: []const Value, update: bool) Error!Value {
     const use_fetch = "ztcl::vm image fetch ?-version v? ?-url base? ?-force? ?-allow-downgrade?";
     if (it.capabilities & @backingInt(interp.Capability.socket) == 0)
         return it.failCode("ZTCL VM NONET", "ztcl::vm image {s} needs the socket capability", .{if (update) "update" else "fetch"});
-    const hook = it.vm_host.fetch orelse return it.failCode("ZTCL VM UNAVAILABLE", "this program gives ztcl::vm no download", .{});
+    const hook = it.hosts.vm.fetch orelse return it.failCode("ZTCL VM UNAVAILABLE", "this program gives ztcl::vm no download", .{});
     const a = it.alloc();
     var version: ?[]const u8 = null;
     var base: ?[]const u8 = null;
@@ -652,7 +652,7 @@ fn download(it: *Interp, hook: anytype, t: vmstore.Temp, a: std.mem.Allocator, r
     const fd = t.create(a, if (root.len == 0) "releases.json" else name) catch |e| return storeFail(it, e);
     defer sys.close(fd);
     const url = try std.fmt.allocPrint(a, "{s}{s}", .{ root, name });
-    hook(it.vm_host.fetch_ctx, url, fd, max) catch |e| return it.failCode("ZTCL VM FETCH", "the download of {s} failed: {s}", .{ url, @errorName(e) });
+    hook(it.hosts.vm.fetch_ctx, url, fd, max) catch |e| return it.failCode("ZTCL VM FETCH", "the download of {s} failed: {s}", .{ url, @errorName(e) });
 }
 
 /// A descriptor of a folder of the script, below the root folder,
@@ -824,7 +824,7 @@ fn natPolicy(ctx: ?*anyopaque, _: nat_engine.Proto, ip: nat_engine.Ip4, port: u1
     @memcpy(addr.bytes[0..4], &ip);
     // The name of an address of a DNS answer lets a host rule of the
     // policy match the connection.
-    return @import("sock.zig").permits(it.net, addr, port, name);
+    return @import("sock.zig").permits(it.hosts.net, addr, port, name);
 }
 
 /// `-forward {HOSTPORT GUESTPORT ...}`: pairs of ports.
@@ -875,7 +875,7 @@ fn natRules(it: *Interp, v: Value) Error![]nat_engine.policy.Rule {
 /// of an `allow=` list (a name, or `*.SUFFIX`).
 fn natDnsPolicy(ctx: ?*anyopaque, name: []const u8) bool {
     const it: *Interp = @ptrCast(@alignCast(ctx.?));
-    switch (it.net) {
+    switch (it.hosts.net) {
         .any => return true,
         .loopback => return false,
         .allow => |rules| {
@@ -1207,7 +1207,7 @@ const mac = if (on_mac) struct {
 
     fn create(it: *Interp, args: []const Value) Error!Value {
         const a = it.alloc();
-        const host = it.vm_host;
+        const host = it.hosts.vm;
         const s = try state(it);
         if (s.guests.items.len >= host.max_guests)
             return it.failCode("ZTCL VM LIMIT", "the interpreter has {d} guests, the limit", .{s.guests.items.len});
@@ -1299,10 +1299,10 @@ const mac = if (on_mac) struct {
         cfg.disks = disks.items;
         // A guest of the image from the pool: no share and no disk of its
         // own, so its configuration is the one of the pool.
-        if (image != null and it.vm_host.pool_size > 0 and shares.items.len == 0 and disks.items.len == image_disks and !warm and !net_nat) {
+        if (image != null and it.hosts.vm.pool_size > 0 and shares.items.len == 0 and disks.items.len == image_disks and !warm and !net_nat) {
             const fp = try fingerprint(a, cfg);
             const got = take(fp);
-            refill(fp, cfg, it.vm_host.pool_size);
+            refill(fp, cfg, it.hosts.vm.pool_size);
             if (got) |p| {
                 const g = try it.heap.backing.create(Guest);
                 g.* = .{
@@ -1983,7 +1983,7 @@ const lin = if (on_kvm) struct {
     fn create(it: *Interp, args: []const Value) Error!Value {
         const a = it.alloc();
         const b = it.heap.backing;
-        const host = it.vm_host;
+        const host = it.hosts.vm;
         const s = try state(it);
         if (s.guests.items.len >= host.max_guests)
             return it.failCode("ZTCL VM LIMIT", "the interpreter has {d} guests, the limit", .{s.guests.items.len});
@@ -2292,18 +2292,18 @@ const lin = if (on_kvm) struct {
             if (std.mem.eql(u8, opt, "-snapshot")) {
                 path = try it.str(args[i + 1]);
             } else if (std.mem.eql(u8, opt, "-count")) {
-                count = try limit(it, args[i + 1], "clone count", it.vm_host.max_guests);
+                count = try limit(it, args[i + 1], "clone count", it.hosts.vm.max_guests);
                 list = true;
             } else return it.fail("bad option \"{s}\": -snapshot goes with -count only", .{opt});
         }
-        if (s.guests.items.len + count > it.vm_host.max_guests)
-            return it.failCode("ZTCL VM LIMIT", "the interpreter has {d} guests, and the limit is {d}", .{ s.guests.items.len, it.vm_host.max_guests });
+        if (s.guests.items.len + count > it.hosts.vm.max_guests)
+            return it.failCode("ZTCL VM LIMIT", "the interpreter has {d} guests, and the limit is {d}", .{ s.guests.items.len, it.hosts.vm.max_guests });
         const fd = try openPath(it, path, false);
         defer sys.close(fd);
         var hdr: kvm.snapshot.Header = undefined;
         const in = kvm.snapshot.info(fd, &hdr) catch return it.failCode("ZTCL VM SNAPSHOT", "\"{s}\" is not a snapshot of this version of ztcl::vm", .{path});
-        if (in.cpus > it.vm_host.max_cpus) return it.failCode("ZTCL VM LIMIT", "the snapshot has {d} CPUs, and the limit is {d}", .{ in.cpus, it.vm_host.max_cpus });
-        if (in.memory_mb > it.vm_host.max_memory_mb) return it.failCode("ZTCL VM LIMIT", "the snapshot has {d} MB of memory, and the limit is {d}", .{ in.memory_mb, it.vm_host.max_memory_mb });
+        if (in.cpus > it.hosts.vm.max_cpus) return it.failCode("ZTCL VM LIMIT", "the snapshot has {d} CPUs, and the limit is {d}", .{ in.cpus, it.hosts.vm.max_cpus });
+        if (in.memory_mb > it.hosts.vm.max_memory_mb) return it.failCode("ZTCL VM LIMIT", "the snapshot has {d} MB of memory, and the limit is {d}", .{ in.memory_mb, it.hosts.vm.max_memory_mb });
         // The disks of the image of the tag ("name counter").
         var image_fds: []i32 = &.{};
         defer for (image_fds) |x| sys.close(x);
@@ -2316,10 +2316,10 @@ const lin = if (on_kvm) struct {
 
         // A guest with no disk is a restore into a prepared machine of
         // the spares, when the pool is on.
-        const set: ?*SpareSet = if (image_fds.len == 0 and it.vm_host.pool_size > 0) spareSet(in.cpus, in.memory_mb, in.entropy, in.balloon) else null;
+        const set: ?*SpareSet = if (image_fds.len == 0 and it.hosts.vm.pool_size > 0) spareSet(in.cpus, in.memory_mb, in.entropy, in.balloon) else null;
         var names: std.ArrayList(Value) = .empty;
         for (0..count) |_| {
-            const took = if (set) |x| takeSpare(x, it.vm_host.pool_size) else null;
+            const took = if (set) |x| takeSpare(x, it.hosts.vm.pool_size) else null;
             if (took) |sp| {
                 const g = b.create(Guest) catch |e| {
                     sp.machine.deinit();
@@ -3202,7 +3202,7 @@ const lin = if (on_kvm) struct {
     }
 
     pub fn isoSpawner(root: *Interp) ?@import("isothread.zig").Spawner {
-        const h = root.vm_host;
+        const h = root.hosts.vm;
         iso_debug = h.iso_debug;
         if (h.iso_kernel.len == 0 or h.iso_initrd.len == 0) {
             isoFail(null, "the embedder gives no guest of the `ztcl` program (Host.iso_kernel and iso_initrd)", .{});
@@ -3598,7 +3598,7 @@ const win = if (on_whp) struct {
         const a = it.alloc();
         const b = it.heap.backing;
         // The guest lives in `ga`, so the pool can make one on its thread.
-        const host = it.vm_host;
+        const host = it.hosts.vm;
         const s = try state(it);
         if (s.guests.items.len >= host.max_guests)
             return it.failCode("ZTCL VM LIMIT", "the interpreter has {d} guests, the limit", .{s.guests.items.len});

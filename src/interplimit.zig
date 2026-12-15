@@ -152,7 +152,7 @@ fn find(it: *Interp, real: u64) Hit {
 }
 
 fn nowMs(x: *Interp) i64 {
-    const h = x.clock_host orelse return std.math.maxInt(i64);
+    const h = x.hosts.clock orelse return std.math.maxInt(i64);
     return @divFloor(h.now(h.ctx), 1000);
 }
 
@@ -224,7 +224,7 @@ pub fn timeLeftUs(it: *Interp) ?i64 {
         if (n > max_walk) break;
         const l = c.limits orelse continue;
         const end = l.end_ms orelse continue;
-        if (c.clock_host == null) continue;
+        if (c.hosts.clock == null) continue;
         const left = if (l.time_out) 0 else @max((end -| nowMs(c)) *| 1000, 0);
         best = if (best) |b| @min(b, left) else left;
     }
@@ -245,7 +245,7 @@ pub fn fire(it: *Interp) bool {
         if (n > max_walk) break;
         const l = c.limits orelse continue;
         const end = l.end_ms orelse continue;
-        if (c.clock_host == null) continue;
+        if (c.hosts.clock == null) continue;
         if (l.time_out or nowMs(c) >= end) {
             l.check_at = std.math.maxInt(u64);
             over = true;
@@ -436,7 +436,7 @@ pub fn cmd(it: *Interp, target: *Interp, args: []const Value, comptime usage: []
                     // `-milliseconds {}` keeps the whole seconds.
                     if (l.end_ms) |e| l.end_ms = e - @mod(e, 1000);
                 } else {
-                    if (it.clock_host == null and target.clock_host == null) return it.fail("the embedder gave no clock", .{});
+                    if (it.hosts.clock == null and target.hosts.clock == null) return it.fail("the embedder gave no clock", .{});
                     const base = if (s_in) |x| x *| 1000 else l.end_ms.? - @mod(l.end_ms.?, 1000);
                     l.end_ms = base +| (m_in orelse 0);
                 }

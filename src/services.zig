@@ -1,5 +1,5 @@
 //! `ztcl::device services`: browse and resolve the services of the local
-//! network with DNS-SD (Bonjour), within `Interp.device_host` (#2183).
+//! network with DNS-SD (Bonjour), within `Interp.hosts.device` (#2183).
 //!
 //!   ztcl::device services browse TYPE ?-domain DOMAIN? -command SCRIPT
 //!   ztcl::device services resolve NAME TYPE ?-domain DOMAIN? -command SCRIPT
@@ -7,7 +7,7 @@
 //! TYPE is a service type such as `_http._tcp`: an underscore, a name of
 //! 1 to 15 letters, digits, and hyphens, then `._tcp` or `._udp`. DOMAIN
 //! is `local.` by default. The embedder lists the types that a script may
-//! use in `Interp.services_allow` (`--services-allow` of the `ztcl`
+//! use in `Interp.hosts.services_allow` (`--services-allow` of the `ztcl`
 //! program). The list is empty by default, so with the capability
 //! `device` alone a script finds no service. An iOS app must list the
 //! same types in `NSBonjourServices` of its Info.plist.

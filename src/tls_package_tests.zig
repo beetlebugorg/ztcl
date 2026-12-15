@@ -274,7 +274,7 @@ test "package tls: http::geturl of https on a non-blocking TLS channel, with -ti
     try setup(&it);
     defer it.deinit();
     try it.allow(@backingInt(Cap.event));
-    it.event_host = .{ .now = realNow, .sleep = realSleep };
+    it.hosts.event = .{ .now = realNow, .sleep = realSleep };
     var want: [Https.body_len]u8 = undefined;
     for (&want, 0..) |*c, i| c.* = Https.body(i);
     try it.setVar("want", .{ .str = &want });

@@ -362,7 +362,7 @@ fn clockTime(w: *Wasi, a: []const u64) exec.Error!u32 {
     }
     if (a[0] > 3) return E.inval;
     const it = w.it;
-    const h = it.clock_host orelse return E.notcapable;
+    const h = it.hosts.clock orelse return E.notcapable;
     const us = @import("../tape.zig").time(it, .clock, h.ctx, h.now) catch |e| return pend(w, e);
     const ns: u64 = @intCast(@max(us, 0) * 1000);
     return if (w.put(u64, a[2], ns)) E.success else E.fault;

@@ -15,7 +15,7 @@
 //!
 //! Each script runs at the global level of its interpreter. An error
 //! goes to the background error handler as an idle script. The time
-//! comes from `Interp.event_host`, a callback of the embedder.
+//! comes from `Interp.hosts.event`, a callback of the embedder.
 //!
 //! Copyright (c) 2026 Jeremy Collins
 //! SPDX-License-Identifier: BSD-2-Clause
@@ -185,7 +185,7 @@ fn state(it: *Interp) Error!*State {
 }
 
 fn now(it: *Interp) Error!i64 {
-    const h = it.event_host orelse return it.fail("the embedder gave no event clock", .{});
+    const h = it.hosts.event orelse return it.fail("the embedder gave no event clock", .{});
     return @import("tape.zig").time(it, .ticks, h.ctx, h.now);
 }
 
@@ -558,7 +558,7 @@ pub fn doOne(it: *Interp, wait: bool, idle_only: bool) Error!bool {
                 if (src) |x| {
                     try thread.block(x, @intCast(@min(timeout, 1 << 40) * 1000));
                 } else {
-                    const h = it.event_host.?;
+                    const h = it.hosts.event.?;
                     if (h.sleep) |f| if (!@import("tape.zig").skipSleep(it)) f(h.ctx, timeout);
                 }
             }
@@ -737,7 +737,7 @@ fn cmdAfter(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
     const first = try it.str(argv[1]);
     if (argv[1].asInt()) |ms_in| {
         const ms = @max(ms_in, 0);
-        const h = it.event_host orelse return it.fail("the embedder gave no event clock", .{});
+        const h = it.hosts.event orelse return it.fail("the embedder gave no event clock", .{});
         // Tcl 9 keeps the time of a timer in microseconds of the
         // monotonic clock: a time past the end of that is an error
         // (timer-12.9).
@@ -903,7 +903,7 @@ pub fn cmdTimer(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
             const Mode = enum { @"for", until };
             const mode = try @import("tcl9.zig").pick(it, Mode, try it.str(argv[2]), .{ .head = "bad option", .code = "TCL LOOKUP INDEX option" });
             const us = try parseTime(it, argv, 3, if (argv.len == 4) (if (mode == .@"for") Unit.ms else Unit.s) else null);
-            const h = it.event_host orelse return it.fail("the embedder gave no event clock", .{});
+            const h = it.hosts.event orelse return it.fail("the embedder gave no event clock", .{});
             if (h.sleep == null) return it.fail("can't sleep: the host runs the events", .{});
             if (mode == .@"for") {
                 if (@addWithOverflow(try now(it), us)[1] != 0) return it.failCode("TCL TIME OVERFLOW", "time too far away", .{});
@@ -944,7 +944,7 @@ fn cmdVwait(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
     if (it.tcl9()) return vwait9(it, argv);
     if (argv.len != 2) return it.wrongArgs("vwait name");
     const name = try it.str(argv[1]);
-    if (it.event_host) |h| if (h.sleep == null) return it.fail("can't wait for variable \"{s}\": the host runs the events", .{name});
+    if (it.hosts.event) |h| if (h.sleep == null) return it.fail("can't wait for variable \"{s}\": the host runs the events", .{name});
     var done: trace.Flag = .{};
     const frame = it.frame;
     const ns = it.ns;
@@ -1068,7 +1068,7 @@ pub fn vwait9(it: *Interp, argv: []const Value) Error!Value {
         if (timeout != null and ms == 0) return Value.empty;
         if (all and ms > 0) return it.failCode("NONE", "", .{});
     }
-    if (it.event_host) |h| if (h.sleep == null and h.step == null) {
+    if (it.hosts.event) |h| if (h.sleep == null and h.step == null) {
         // The error names the variable, as the vwait of 8.6 does.
         if (conds.items.len == 1 and conds.items[0].kind == .variable)
             return it.fail("can't wait for variable \"{s}\": the host runs the events", .{conds.items[0].name});
@@ -1167,8 +1167,8 @@ pub fn vwait9(it: *Interp, argv: []const Value) Error!Value {
         if (conds.items.len > 0 and (if (all) count == conds.items.len else count > 0)) break;
         if (time_up) break;
         if (it.compute_limit == 0) try it.limitOut();
-        const step = if (it.event_host) |h| h.step else null;
-        const got = if (step) |f| try f(it.event_host.?.ctx, it) else try doOne(it, true, false);
+        const step = if (it.hosts.event) |h| h.step else null;
+        const got = if (step) |f| try f(it.hosts.event.?.ctx, it) else try doOne(it, true, false);
         if (limit.exceeded(it)) return limitExceeded(it);
         if (!got) {
             if (conds.items.len == 0) return it.fail("can't wait: would wait forever", .{});

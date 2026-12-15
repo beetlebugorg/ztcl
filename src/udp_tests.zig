@@ -104,7 +104,7 @@ test "a datagram from a sender that the policy refuses is dropped" {
     var it: tcl.Interp = undefined;
     try open(&it);
     defer it.deinit();
-    it.net = .any;
+    it.hosts.net = .any;
     _ = try ev(&it,
         \\set r [ztcl::socket udp -myaddr 127.0.0.1]
         \\set ok [ztcl::socket udp -myaddr 127.0.0.1]
@@ -113,7 +113,7 @@ test "a datagram from a sender that the policy refuses is dropped" {
         \\foreach c [list $ok $bad] {fconfigure $c -remote [list 127.0.0.1 [fconfigure $r -myport]]}
     );
     const rule = try ev(&it, "return allow=127.0.0.1:[fconfigure $r -myport],127.0.0.1:[fconfigure $ok -myport]");
-    it.net = (try tcl.sock.parsePolicy(it.alloc(), rule)).?;
+    it.hosts.net = (try tcl.sock.parsePolicy(it.alloc(), rule)).?;
     _ = try ev(&it, "puts -nonewline $bad no; puts -nonewline $ok yes");
     try t.expectEqualStrings("yes", try ev(&it, "read $r 3"));
     try t.expectEqualStrings("1", try ev(&it, "fconfigure $r -dropped"));
@@ -124,7 +124,7 @@ test "a UDP channel joins a multicast group on loopback" {
     var it: tcl.Interp = undefined;
     try open(&it);
     defer it.deinit();
-    it.net = (try tcl.sock.parsePolicy(it.alloc(), "allow=127.0.0.0/8,239.255.0.0/16,0.0.0.0")).?;
+    it.hosts.net = (try tcl.sock.parsePolicy(it.alloc(), "allow=127.0.0.0/8,239.255.0.0/16,0.0.0.0")).?;
     _ = try ev(&it,
         \\set r [ztcl::socket udp -myaddr 0.0.0.0 -reuseaddr 1]
         \\fconfigure $r -translation binary

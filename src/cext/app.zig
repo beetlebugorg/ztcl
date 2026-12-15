@@ -143,12 +143,12 @@ fn newInterp() !*Interp {
     it.mem_limit = std.math.maxInt(@TypeOf(it.mem_limit));
     it.output = .{ .ctx = null, .write = writeOut };
     // The form of the zone names of tclsh on each platform, as the `ztcl` program.
-    it.clock_host = .{ .now = hostNow, .zone = hostZone, .local = hostLocal, .names = if (builtin.os.tag == .windows) .tcl else .data };
-    it.event_host = .{ .now = hostTicks, .sleep = hostSleep };
-    it.net = .any;
+    it.hosts.clock = .{ .now = hostNow, .zone = hostZone, .local = hostLocal, .names = if (builtin.os.tag == .windows) .tcl else .data };
+    it.hosts.event = .{ .now = hostTicks, .sleep = hostSleep };
+    it.hosts.net = .any;
     // The array `env` and the programs of `exec` get the environment of
     // the process, as in tclsh.
-    it.host_env = processEnv();
+    it.hosts.env = processEnv();
     @import("../sys.zig").ignorePipeSignal();
     try it.allow(interp_mod.Capability.parse(caps).?);
     if (it.chans.table.get("stdin") == null) try @import("../chan.zig").useStdio(it);
@@ -156,7 +156,7 @@ fn newInterp() !*Interp {
     // One current folder for the process and each interp, as in Tcl.
     it.fs.process = true;
     try it.register("exit", cmdExit);
-    try @import("../hostplatform.zig").set(it, userOf(it.host_env));
+    try @import("../hostplatform.zig").set(it, userOf(it.hosts.env));
     if (exe_name.*) |e| it.exe_name = std.mem.span(e);
     // The release of the C API level of the library (`-Dtcl-api`).
     if (@import("api.zig").release != .v8_6) try it.setTclVersion(@import("api.zig").release);

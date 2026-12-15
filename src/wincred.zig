@@ -13,7 +13,7 @@
 //! that exists, and `delete` of a missing item is no error. A service
 //! has no `/`.
 //!
-//! The command reaches only the services of `Interp.credential_allow`,
+//! The command reaches only the services of `Interp.hosts.credential_allow`,
 //! with the same case. An empty list reaches no service. On another
 //! platform the command checks its arguments and its list, then gives
 //! `ZTCL WIN UNAVAILABLE`.
@@ -89,7 +89,7 @@ fn cmdCredential(it: *Interp, args: []const Value, _: ?*interp.Cmd) Error!Value 
     if (args.len != @as(usize, if (set) 5 else 4)) return it.wrongArgs(usage);
     if (service.len == 0 or std.mem.indexOfScalar(u8, service, '/') != null)
         return it.fail("a service is a name with no \"/\"", .{});
-    if (!@import("mac.zig").allowed(it.credential_allow, service))
+    if (!@import("mac.zig").allowed(it.hosts.credential_allow, service))
         return it.failCode("ZTCL WIN DENIED", "the credential service \"{s}\" is not in the allow list", .{service});
     const secret = if (set) try it.str(args[4]) else "";
     if (secret.len > max_secret) return it.failCode("ZTCL WIN LENGTH", "a secret has at most {d} bytes", .{max_secret});

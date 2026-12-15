@@ -82,7 +82,7 @@ test "ztcl::vm image: install, list, and create -image through the store" {
     defer it.deinit();
     try it.allow(@backingInt(tcl.interp.Capability.vm) | @backingInt(tcl.interp.Capability.file));
     try tcl.fsroot.setRoot(&it, jail);
-    it.vm_host.image_store = store;
+    it.hosts.vm.image_store = store;
     const ev = struct {
         fn f(x: *tcl.Interp, s: []const u8) ![]const u8 {
             const v = x.eval(s) catch |e| {
@@ -127,8 +127,8 @@ test "ztcl::vm image fetch -url needs a host of the network policy" {
     try it.init(a);
     defer it.deinit();
     try it.allow(@backingInt(tcl.interp.Capability.vm) | @backingInt(tcl.interp.Capability.socket));
-    it.vm_host.image_store = store;
-    it.vm_host.fetch = failedFetch;
+    it.hosts.vm.image_store = store;
+    it.hosts.vm.fetch = failedFetch;
     // The default policy allows loopback only: the hook never sees the
     // other host.
     try std.testing.expectEqualStrings("ZTCL NET DENIED", try it.str(try it.eval("catch {ztcl::vm image fetch -url https://192.0.2.1/rel/}; join [lrange $::errorCode 0 2] { }")));
@@ -153,7 +153,7 @@ test "ztcl::vm on Windows: create -image boots the signed test release with its 
     defer it.deinit();
     try it.allow(@backingInt(tcl.interp.Capability.vm) | @backingInt(tcl.interp.Capability.channels) | @backingInt(tcl.interp.Capability.file));
     try tcl.fsroot.setRoot(&it, "zig-out");
-    it.vm_host.image_store = store;
+    it.hosts.vm.image_store = store;
     const ev = struct {
         fn f(x: *tcl.Interp, s: []const u8) ![]const u8 {
             const v = x.eval(s) catch |e| {
@@ -177,7 +177,7 @@ test "ztcl::vm on Windows: create -image boots the signed test release with its 
     // agent, and the refill of the first create boots it. A Windows that
     // runs one guest in a process at a time has no pool.
     if (!@import("whp.zig").manyGuests()) return;
-    it.vm_host.pool_size = 1;
+    it.hosts.vm.pool_size = 1;
     var from_pool = false;
     var k: usize = 0;
     while (k < 100 and !from_pool) : (k += 1) {
@@ -313,10 +313,10 @@ test "ztcl::vm program: the checks of fetch and path, with no network" {
     try it.init(a);
     defer it.deinit();
     try it.allow(@backingInt(tcl.interp.Capability.vm));
-    it.vm_host.image_store = store;
+    it.hosts.vm.image_store = store;
     var mirror: ProgramMirror = .{};
-    it.vm_host.fetch = ProgramMirror.fetch;
-    it.vm_host.fetch_ctx = &mirror;
+    it.hosts.vm.fetch = ProgramMirror.fetch;
+    it.hosts.vm.fetch_ctx = &mirror;
     const code = struct {
         fn f(x: *tcl.Interp, s: []const u8) ![]const u8 {
             const script = try std.fmt.allocPrint(std.testing.allocator, "catch {{{s}}}; join [lrange $::errorCode 0 3] {{ }}", .{s});

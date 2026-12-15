@@ -345,11 +345,11 @@ pub fn denied(it: *Interp, what: []const u8, word: []const u8) Error {
 }
 
 /// True when the embedder changed the policy after a refusal of `host`
-/// and `p` (`Interp.net_ask`). Only the root interpreter asks.
+/// and `p` (`Interp.hosts.net_ask`). Only the root interpreter asks.
 fn ask(it: *Interp, host: []const u8, p: u16) bool {
     if (it.parent != null) return false;
-    const f = it.net_ask orelse return false;
-    return f(it.net_ask_ctx, it, host, p);
+    const f = it.hosts.net_ask orelse return false;
+    return f(it.hosts.net_ask_ctx, it, host, p);
 }
 
 /// The addresses of a host word that the policy allows.
@@ -367,7 +367,7 @@ pub fn allowed(it: *Interp, host: []const u8, p: u16, what: []const u8) Error![]
         const pend = try prepare(it, host, p, what);
         var root = it;
         while (root.parent) |pa| root = pa;
-        const r = if (cached(root, host, &pend, &found)) |hit| hit else try runLookup(root, a, host, &pend, root.dns_timeout_ms, &found);
+        const r = if (cached(root, host, &pend, &found)) |hit| hit else try runLookup(root, a, host, &pend, root.hosts.dns_timeout_ms, &found);
         if (r.result == .timeout) return it.failCode("POSIX ETIMEDOUT {connection timed out}", "couldn't open socket: the DNS lookup of \"{s}\" timed out", .{host});
         if (r.name) |n| name = try a.dupe(u8, n.slice());
         from_dns = true;
@@ -390,8 +390,8 @@ fn needsDns(host: []const u8) bool {
 fn policyAddrs(it: *Interp, found: []const sys.Addr, p: u16, name: []const u8, from_dns: bool) Error![]sys.Addr {
     var out: std.ArrayList(sys.Addr) = .empty;
     for (found) |addr| {
-        if (!permits(it.net, addr, p, name)) continue;
-        if (from_dns and it.net == .allow and isLocal(addr) and !addressRule(it.net, addr, p)) continue;
+        if (!permits(it.hosts.net, addr, p, name)) continue;
+        if (from_dns and it.hosts.net == .allow and isLocal(addr) and !addressRule(it.hosts.net, addr, p)) continue;
         try out.append(it.alloc(), addr);
     }
     return out.items;
@@ -424,34 +424,34 @@ fn prepare(it: *Interp, host: []const u8, p: u16, what: []const u8) Error!dnsjob
 
 /// The error of a lookup that the policy refuses.
 fn refusal(it: *Interp, what: []const u8, host: []const u8) Error {
-    if (it.net == .loopback) return it.failCode("ZTCL NET DENIED", "couldn't open socket: the network policy loopback allows no DNS lookup of \"{s}\"", .{host});
+    if (it.hosts.net == .loopback) return it.failCode("ZTCL NET DENIED", "couldn't open socket: the network policy loopback allows no DNS lookup of \"{s}\"", .{host});
     return denied(it, what, host);
 }
 
 /// The part of `prepare` that reads the policy: null when it refuses
 /// the lookup.
 fn source(it: *Interp, host: []const u8, p: u16) ?dnsjob.Source {
-    if (it.net == .loopback) return null;
+    if (it.hosts.net == .loopback) return null;
     // Under `allow`, a query carries only a name of a host rule: the
     // name, or the name with a search name of resolv.conf.
-    const ctx: PolicyPort = .{ .policy = it.net, .port = p };
-    const filter: ?dns.Filter = if (it.net == .allow) .{ .ctx = &ctx, .ok = PolicyPort.ok } else null;
+    const ctx: PolicyPort = .{ .policy = it.hosts.net, .port = p };
+    const filter: ?dns.Filter = if (it.hosts.net == .allow) .{ .ctx = &ctx, .ok = PolicyPort.ok } else null;
     var root = it;
     while (root.parent) |pa| root = pa;
     // Windows, macOS, and iOS: the resolver of the system, unless the
     // embedder gives the servers (as the tests do).
-    if ((comptime builtin.os.tag == .windows or builtin.os.tag.isDarwin()) and root.dns_servers == null) {
+    if ((comptime builtin.os.tag == .windows or builtin.os.tag.isDarwin()) and root.hosts.dns_servers == null) {
         if (filter) |f| if (!f.ok(f.ctx, host)) return null;
         return .system;
     }
     // The servers of the embedder come with no search list.
     var conf: dns.Config = .{};
-    if (root.dns_servers) |list| {
+    if (root.hosts.dns_servers) |list| {
         const n = @min(list.len, dns.max_servers);
         @memcpy(conf.servers.items[0..n], list[0..n]);
         conf.servers.len = n;
     } else dns.systemConfig(&conf);
-    if (root.mdns_target) |m| conf.mdns = m;
+    if (root.hosts.mdns_target) |m| conf.mdns = m;
     const pl = dns.plan(&conf, host, filter);
     if (pl.n == 0) return null;
     return .{ .client = .{ .conf = conf, .plan = pl } };
@@ -467,14 +467,14 @@ fn cached(root: *Interp, host: []const u8, src: *const dnsjob.Source, found: *st
         .client => |*x| x,
         .system => return null,
     };
-    const e = root.dns_cache.get(dns.Cache.key(host, &cl.plan)) orelse return null;
+    const e = root.hosts.dns_cache.get(dns.Cache.key(host, &cl.plan)) orelse return null;
     found.appendSlice(root.alloc(), e.found()) catch return null;
     return .{ .result = e.result, .name = if (e.count > 0) e.name else null };
 }
 
 /// Keeps the answer of the DNS client in the cache of `root`.
 fn keep(root: *Interp, host: []const u8, plan: *const dns.Plan, r: dns.Searched, found: []const sys.Addr) void {
-    root.dns_cache.put(root.heap.backing, dns.Cache.key(host, plan), r, found) catch {};
+    root.hosts.dns_cache.put(root.heap.backing, dns.Cache.key(host, plan), r, found) catch {};
 }
 
 /// The query of a prepared lookup, and the cache of `root` for an
@@ -519,7 +519,7 @@ fn startAsync(it: *Interp, host: []const u8, p: u16, local: ?sys.Addr, my_addr: 
     // An answer in the cache needs no thread: the caller connects.
     var hit: std.ArrayList(sys.Addr) = .empty;
     if (cached(root, host, &src, &hit) != null) return null;
-    const started = dnsjob.start(host, src, root.dns_timeout_ms, p, local, my_addr) orelse return null;
+    const started = dnsjob.start(host, src, root.hosts.dns_timeout_ms, p, local, my_addr) orelse return null;
     const c = chan.adopt(it, "sock", started.fd, true, true) catch |e| {
         sys.close(started.fd);
         started.job.release();
@@ -639,7 +639,7 @@ pub fn checkHost(it: *Interp, host: []const u8, port: u16) Error!void {
 /// when the policy does not allow the peer.
 pub fn acceptable(it: *Interp, server: *chan.Channel, conn: sys.Accepted) bool {
     const local = sys.sockName(server.fd) orelse return false;
-    return permits(it.net, conn.peer, local.port, null);
+    return permits(it.hosts.net, conn.peer, local.port, null);
 }
 
 pub fn cmdSocket(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
@@ -709,10 +709,10 @@ pub fn cmdSocket(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
             if (found.items.len == 0) return it.fail("couldn't open socket: host is unreachable (Name or service not known)", .{});
             for (found.items) |addr| {
                 const wild = std.mem.allEqual(u8, &addr.bytes, 0);
-                if (permits(it.net, addr, p, m) or (wild and it.net != .loopback)) try binds.append(a, addr);
+                if (permits(it.hosts.net, addr, p, m) or (wild and it.hosts.net != .loopback)) try binds.append(a, addr);
             }
             if (binds.items.len == 0) return denied(it, "address", m);
-        } else if (it.net == .loopback) {
+        } else if (it.hosts.net == .loopback) {
             try binds.append(a, .{ .bytes = .{ 127, 0, 0, 1 } ++ @as([12]u8, @splat(0)) });
             try binds.append(a, .{ .v6 = true, .bytes = @as([15]u8, @splat(0)) ++ [_]u8{1} });
         } else {
@@ -761,7 +761,7 @@ pub fn cmdSocket(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
         // The local address has the same rule as a server address.
         var ok: ?sys.Addr = null;
         for (found.items) |addr| {
-            if (permits(it.net, addr, p, m) or it.net == .any) ok = ok orelse addr;
+            if (permits(it.hosts.net, addr, p, m) or it.hosts.net == .any) ok = ok orelse addr;
         }
         var local = ok orelse return denied(it, "address", m);
         local.port = if (mine) |x| x.port else 0;
@@ -788,7 +788,7 @@ pub fn cmdSocket(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
         // The second check: the address of the connection itself.
         if (!is_async) {
             const peer = sys.peerName(fd);
-            if (peer == null or !permits(it.net, peer.?, p, host)) {
+            if (peer == null or !permits(it.hosts.net, peer.?, p, host)) {
                 sys.close(fd);
                 return denied(it, "host", host);
             }
@@ -814,5 +814,5 @@ pub fn cmdSocket(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
 /// policy does not allow the address of the connection.
 pub fn checkPeer(it: *Interp, c: *chan.Channel) bool {
     const peer = sys.peerName(c.fd) orelse return true;
-    return permits(it.net, peer, peer.port, if (c.peer_host.len > 0) c.peer_host else null);
+    return permits(it.hosts.net, peer, peer.port, if (c.peer_host.len > 0) c.peer_host else null);
 }

@@ -8,7 +8,7 @@
 //!   ztcl::location cancel HANDLE
 //!
 //! The services come from `locate` and `location_status` of
-//! `Interp.device_host`, the table of `device.zig`, and the handles,
+//! `Interp.hosts.device`, the table of `device.zig`, and the handles,
 //! the sink, and the event loop are those of `device.zig`. A handle of
 //! `request` ends at the answer of the user, a handle of `get` at its
 //! reading, and each handle at an error. `-timeout` gives the deadline of
@@ -50,7 +50,7 @@ fn cmdLocation(it: *Interp, argv: []const Value, _: ?*interp.Cmd) Error!Value {
     if (argv.len < 2) return it.wrongArgs("ztcl::location subcommand ?arg ...?");
     const sub = try it.str(argv[1]);
     const eql = std.mem.eql;
-    const host = it.device_host;
+    const host = it.hosts.device;
     if (eql(u8, sub, "status")) {
         if (argv.len != 2) return it.wrongArgs("ztcl::location status");
         const f = (host orelse return unavailable(it)).location_status orelse return unavailable(it);
@@ -112,7 +112,7 @@ fn cmdLocation(it: *Interp, argv: []const Value, _: ?*interp.Cmd) Error!Value {
         .watch => .never,
     } };
     if (timeout) |ms| {
-        const eh = it.event_host orelse return it.fail("-timeout needs the event loop", .{});
+        const eh = it.hosts.event orelse return it.fail("-timeout needs the event loop", .{});
         entry.deadline = eh.now(eh.ctx) + @as(i64, ms) * 1000;
     }
     const Start = struct {
@@ -166,8 +166,8 @@ fn fakeSleep(_: ?*anyopaque, micros: i64) void {
 
 fn fakeInterp(it: *Interp, fake: *Fake) !void {
     try it.init(std.testing.allocator);
-    it.event_host = .{ .now = fakeNow, .sleep = fakeSleep };
-    it.device_host = .{ .ctx = fake, .location_status = Fake.status, .locate = Fake.locate, .stop = Fake.stop };
+    it.hosts.event = .{ .now = fakeNow, .sleep = fakeSleep };
+    it.hosts.device = .{ .ctx = fake, .location_status = Fake.status, .locate = Fake.locate, .stop = Fake.stop };
     try it.allow(@backingInt(interp.Capability.location) | @backingInt(interp.Capability.event));
 }
 

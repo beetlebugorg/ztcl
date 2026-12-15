@@ -108,5 +108,5 @@ pub fn sleep(_: ?*anyopaque, micros: i64) void {
 
 /// Gives `it` the fake clock as the clock of its event loop.
 pub fn fakeEvents(it: *Interp) void {
-    it.event_host = .{ .now = now, .sleep = sleep };
+    it.hosts.event = .{ .now = now, .sleep = sleep };
 }

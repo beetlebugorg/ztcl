@@ -1112,9 +1112,9 @@ fn startOf(it: *Interp) Error!Start {
         .compute_limit = 0,
         .mem_limit = g.limits.mem_limit,
         .output = .{ .ctx = g, .write = lockedWrite, .err = lockedErr, .err_ctx = g },
-        .clock_host = root.clock_host,
-        .event_host = root.event_host,
-        .net = root.net,
+        .clock_host = root.hosts.clock,
+        .event_host = root.hosts.event,
+        .net = root.hosts.net,
         .exe_name = root.exe_name,
         .noise_seed = root.noise_seed,
         .gc_on = root.gc.on,
@@ -1176,9 +1176,9 @@ fn setup(w: *Worker, x: *Interp, st: Start) Allocator.Error!void {
     x.compute_limit = st.compute_limit;
     x.mem_limit = st.mem_limit;
     x.max_native = st.max_native;
-    x.clock_host = st.clock_host;
-    x.event_host = st.event_host;
-    x.net = st.net;
+    x.hosts.clock = st.clock_host;
+    x.hosts.event = st.event_host;
+    x.hosts.net = st.net;
     x.exe_name = st.exe_name;
     x.noise_seed = st.noise_seed;
     x.gc.on = st.gc_on;
@@ -1922,7 +1922,7 @@ pub fn awaitReply(it: *Interp, to: u64, seq: u64) Error!*Msg {
 /// A thread without the capability `event` runs only its queue.
 pub fn waitLoop(it: *Interp) Error!Value {
     const me = it.worker orelse return it.fail("threads are off", .{});
-    const events = it.capabilities & @backingInt(interp.Capability.event) != 0 and it.event_host != null;
+    const events = it.capabilities & @backingInt(interp.Capability.event) != 0 and it.hosts.event != null;
     while (true) {
         loopPass(it, me, events) catch |e| {
             if (e == error.TclError and idleCancel(it, me)) continue;

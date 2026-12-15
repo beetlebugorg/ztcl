@@ -844,7 +844,7 @@ test "interp limit time with the clock of the embedder" {
     defer it.deinit();
     try it.allow(@backingInt(tcl.interp.Capability.interp));
     limit_clock_us = 0;
-    it.clock_host = .{ .now = limitClock };
+    it.hosts.clock = .{ .now = limitClock };
     const cases = [_][2][]const u8{
         .{ "interp create c; c limit time -seconds 1 -milliseconds 1500; list [c limit time -seconds] [c limit time -milliseconds]", "2 500" },
         .{ "list [catch {c eval {while 1 {}}} m o] $m [dict get $o -errorcode]", "1 {time limit exceeded} {TCL LIMIT TIME}" },
@@ -940,11 +940,11 @@ else
     [_][:0]const u8{ "ZTCL_T1179=one", "PATH=/usr/bin:/bin" };
 
 test "env gives the array env and starts no program" {
-    if (!@hasField(@FieldType(tcl.Interp, "exec_host"), "env")) return error.SkipZigTest;
+    if (!@hasField(@FieldType(@FieldType(tcl.Interp, "hosts"), "exec"), "env")) return error.SkipZigTest;
     var it: tcl.Interp = undefined;
     try it.init(std.testing.allocator);
     defer it.deinit();
-    it.host_env = &env_1179;
+    it.hosts.env = &env_1179;
     const cap = tcl.interp.Capability;
     // No capability: no array.
     try std.testing.expectEqualStrings("0", try it.str(try it.eval("array size env")));
@@ -952,14 +952,14 @@ test "env gives the array env and starts no program" {
     try std.testing.expectEqualStrings("one", try it.str(try it.eval("set env(ZTCL_T1179)")));
     try std.testing.expectEqualStrings("", try it.str(try it.eval("info commands exec")));
     try std.testing.expectEqual(@as(u64, 0), it.capabilities & @backingInt(cap.exec));
-    try std.testing.expectEqual(@as(usize, 0), it.exec_host.env.len);
+    try std.testing.expectEqual(@as(usize, 0), it.hosts.exec.env.len);
 }
 
 test "a child with env shares the array env of its parent, as in Tcl" {
     var it: tcl.Interp = undefined;
     try it.init(std.testing.allocator);
     defer it.deinit();
-    it.host_env = &env_1179;
+    it.hosts.env = &env_1179;
     const cap = tcl.interp.Capability;
     try it.allow(@backingInt(cap.env) | @backingInt(cap.interp));
     const cases = [_][2][]const u8{
@@ -982,11 +982,11 @@ test "a child with env shares the array env of its parent, as in Tcl" {
 }
 
 test "exec includes env, and each program gets the array env as it is" {
-    if (!@hasField(@FieldType(tcl.Interp, "exec_host"), "env")) return error.SkipZigTest;
+    if (!@hasField(@FieldType(@FieldType(tcl.Interp, "hosts"), "exec"), "env")) return error.SkipZigTest;
     var it: tcl.Interp = undefined;
     try it.init(std.testing.allocator);
     defer it.deinit();
-    it.host_env = &env_1179;
+    it.hosts.env = &env_1179;
     const cap = tcl.interp.Capability;
     try it.allow(@backingInt(cap.exec));
     try std.testing.expect(it.capabilities & @backingInt(cap.env) != 0);
@@ -1010,19 +1010,19 @@ test "exec includes env, and each program gets the array env as it is" {
         try std.testing.expectEqualStrings("1", try it.str(try it.eval("llength [auto_execok " ++ prog ++ "]")));
     }
     // The environment of the host stays the same.
-    try std.testing.expectEqualStrings("ZTCL_T1179=one", it.host_env[0]);
-    try std.testing.expectEqual(env_1179[0].ptr, it.exec_host.env[0].ptr);
+    try std.testing.expectEqualStrings("ZTCL_T1179=one", it.hosts.env[0]);
+    try std.testing.expectEqual(env_1179[0].ptr, it.hosts.exec.env[0].ptr);
 
     // An environment of the embedder for the programs (`--exec-env`)
     // stays.
     var it2: tcl.Interp = undefined;
     try it2.init(std.testing.allocator);
     defer it2.deinit();
-    it2.host_env = &env_1179;
+    it2.hosts.env = &env_1179;
     const own = [_][:0]const u8{"ZTCL_T1179=own"};
-    it2.exec_host = .{ .env = &own };
+    it2.hosts.exec = .{ .env = &own };
     try it2.allow(@backingInt(cap.exec));
-    try std.testing.expectEqual(@as(usize, 1), it2.exec_host.env.len);
+    try std.testing.expectEqual(@as(usize, 1), it2.hosts.exec.env.len);
     try std.testing.expect(!it2.exec_env_array);
     try std.testing.expectEqualStrings("one", try it2.str(try it2.eval("set env(ZTCL_T1179)")));
     // The array does not reach a program of an environment of the embedder.
@@ -1030,7 +1030,7 @@ test "exec includes env, and each program gets the array env as it is" {
     try std.testing.expectEqual(@as(usize, 1), (try it2.programEnv(std.testing.allocator)).len);
     try std.testing.expectEqualStrings("ZTCL_T1179=own", (try it2.programEnv(std.testing.allocator))[0]);
     // So does an environment that the embedder sets after the capability.
-    it.exec_host.env = &own;
+    it.hosts.exec.env = &own;
     try std.testing.expectEqualStrings("ZTCL_T1179=own", (try it.programEnv(std.testing.allocator))[0]);
 }
 
@@ -1038,8 +1038,8 @@ test "programEnv gives the elements of the array env and leaves out a bad name" 
     var it: tcl.Interp = undefined;
     try it.init(std.testing.allocator);
     defer it.deinit();
-    it.host_env = &env_1179;
-    if (!@hasField(@FieldType(tcl.Interp, "exec_host"), "env")) return error.SkipZigTest;
+    it.hosts.env = &env_1179;
+    if (!@hasField(@FieldType(@FieldType(tcl.Interp, "hosts"), "exec"), "env")) return error.SkipZigTest;
     try it.allow(@backingInt(tcl.interp.Capability.exec));
     _ = try it.eval("array unset env; set env(A) 1; set env(B) {x y}; set env(=C) 2; set env() 3; set env(D) [binary format c 0]");
     var arena: std.heap.ArenaAllocator = .init(std.testing.allocator);
@@ -1057,7 +1057,7 @@ test "a child has the array env only when its parent has env" {
     var it: tcl.Interp = undefined;
     try it.init(std.testing.allocator);
     defer it.deinit();
-    it.host_env = &env_1179;
+    it.hosts.env = &env_1179;
     const cap = tcl.interp.Capability;
     try it.allow(@backingInt(cap.interp));
     try std.testing.expectEqualStrings("0", try it.str(try it.eval("interp create c; c eval {array size env}")));
@@ -1161,7 +1161,7 @@ test "clock reads the time only from the host callback" {
     try it.allow(@backingInt(tcl.interp.Capability.clock));
     _ = it.eval("clock seconds") catch {};
     try std.testing.expectEqualStrings("the embedder gave no clock", try it.str(it.result));
-    it.clock_host = .{ .now = fixedClock };
+    it.hosts.clock = .{ .now = fixedClock };
     try std.testing.expectEqualStrings("86400", try it.str(try it.eval("clock seconds")));
     try std.testing.expectEqualStrings("1970-01-02", try it.str(try it.eval("clock format [clock seconds] -format %Y-%m-%d -gmt 1")));
     try std.testing.expectEqualStrings("1", try it.str(try it.eval("catch {clock format 0 -timezone :../../etc/passwd}")));
@@ -1186,10 +1186,10 @@ test "clock gives the local zone as tclsh does" {
     try it.allow(@backingInt(tcl.interp.Capability.clock));
     const f = "clock format 0 -format {%H %Z}";
     // No zone of the system: UTC.
-    it.clock_host = .{ .now = fixedClock };
+    it.hosts.clock = .{ .now = fixedClock };
     try std.testing.expectEqualStrings("00 UTC", try it.str(try it.eval(f)));
     // The zone of the system names %Z; :localtime gives the offset.
-    it.clock_host = .{ .now = fixedClock, .local = estZone, .zone = estNamed };
+    it.hosts.clock = .{ .now = fixedClock, .local = estZone, .zone = estNamed };
     try std.testing.expectEqualStrings("19 EST", try it.str(try it.eval(f)));
     try std.testing.expectEqualStrings("19 EST", try it.str(try it.eval(f ++ " -timezone {}")));
     try std.testing.expectEqualStrings("19 -0500", try it.str(try it.eval(f ++ " -timezone :localtime")));
@@ -1209,7 +1209,7 @@ test "clock scan -validate of Tcl 9.1" {
     try it.init(std.testing.allocator);
     defer it.deinit();
     try it.allow(@backingInt(tcl.interp.Capability.clock));
-    it.clock_host = .{ .now = fixedClock };
+    it.hosts.clock = .{ .now = fixedClock };
     const probe =
         \\proc p {args} {
         \\    set r [catch {clock scan {*}$args} m o]
@@ -1784,7 +1784,7 @@ test "a redirection of an isolated exec needs the file capability, also with a r
     // A root folder and no `file`: the check runs at the parse of the
     // pipeline, before a guest starts.
     try it.allow(@backingInt(cap.exec) | @backingInt(cap.vm));
-    it.exec_host = .{ .allow = &.{ "echo", "/usr/bin/cat" }, .timeout_ms = 5000, .env = &.{"PATH=/usr/bin:/bin"} };
+    it.hosts.exec = .{ .allow = &.{ "echo", "/usr/bin/cat" }, .timeout_ms = 5000, .env = &.{"PATH=/usr/bin:/bin"} };
     try tcl.fsroot.setRoot(&it, ".");
     try std.testing.expectEqualStrings("ZTCL EXEC POLICY", try it.str(try it.eval("catch {exec -isolation vm cat < build.zig} m o; dict get $o -errorcode")));
     try std.testing.expectEqualStrings("ZTCL EXEC POLICY", try it.str(try it.eval("catch {exec -isolation vm echo a > x.txt} m o; dict get $o -errorcode")));
@@ -1797,7 +1797,7 @@ test "auto_execok gives the path that exec runs, or an empty string" {
     defer it.deinit();
     const cap = tcl.interp.Capability;
     try it.allow(@backingInt(cap.exec));
-    it.exec_host = .{ .allow = &.{"sh"}, .timeout_ms = 5000, .env = &.{"PATH=/usr/bin:/bin"} };
+    it.hosts.exec = .{ .allow = &.{"sh"}, .timeout_ms = 5000, .env = &.{"PATH=/usr/bin:/bin"} };
     try std.testing.expectEqualStrings("1 1", try it.str(try it.eval("set p [auto_execok sh]; list [llength $p] [string match /* [lindex $p 0]]")));
     // No program, a program outside the allowlist, and a relative path.
     try std.testing.expectEqualStrings("{} {} {} {}", try it.str(try it.eval("list [auto_execok nosuchprogram] [auto_execok cat] [auto_execok bin/sh] [auto_execok {}]")));
@@ -1805,7 +1805,7 @@ test "auto_execok gives the path that exec runs, or an empty string" {
     try std.testing.expectEqualStrings("A B", try it.str(try it.eval("catch {error x {} {A B}}; auto_execok nosuchprogram; set ::errorCode")));
     try std.testing.expectEqualStrings("0", try it.str(try it.eval("info exists ::auto_execs")));
     // With no allowlist, `exec` runs the path.
-    it.exec_host.allow = null;
+    it.hosts.exec.allow = null;
     try std.testing.expectEqualStrings("ok", try it.str(try it.eval("exec {*}[auto_execok sh] -c {echo ok}")));
     // The library of `package` keeps the command of `exec`.
     try it.allow(@backingInt(cap.package));
@@ -1820,7 +1820,7 @@ test "pid gives the process id and the ids of a pipeline with exec" {
     const cap = tcl.interp.Capability;
     try it.allow(@backingInt(cap.exec) | @backingInt(cap.channels));
     try tcl.chan.useStdio(&it);
-    it.exec_host = .{ .allow = &.{"sleep"}, .timeout_ms = 5000, .env = &.{"PATH=/usr/bin:/bin"} };
+    it.hosts.exec = .{ .allow = &.{"sleep"}, .timeout_ms = 5000, .env = &.{"PATH=/usr/bin:/bin"} };
     const me = try std.fmt.allocPrint(std.testing.allocator, "{d}", .{tcl.sys.os.getpid()});
     defer std.testing.allocator.free(me);
     try std.testing.expectEqualStrings(me, try it.str(try it.eval("pid")));
@@ -1850,7 +1850,7 @@ test "exec has an allowlist and a time limit, and leaves no process" {
     try std.testing.expectEqualStrings("{}", try it.str(try it.eval("interp create c; list [c eval {info commands exec}]")));
     try it.allow(@backingInt(cap.exec));
     // Android has /bin as a link to /system/bin, and no /usr/bin.
-    it.exec_host = .{ .allow = &.{ "echo", if (@import("builtin").os.tag == .macos or @import("builtin").abi.isAndroid()) "/bin/cat" else "/usr/bin/cat", "sleep", "sh" }, .timeout_ms = 300, .env = &.{"PATH=/usr/bin:/bin"} };
+    it.hosts.exec = .{ .allow = &.{ "echo", if (@import("builtin").os.tag == .macos or @import("builtin").abi.isAndroid()) "/bin/cat" else "/usr/bin/cat", "sleep", "sh" }, .timeout_ms = 300, .env = &.{"PATH=/usr/bin:/bin"} };
     try std.testing.expectEqualStrings("a b", try it.str(try it.eval("exec echo a b")));
     try std.testing.expectEqualStrings("A", try it.str(try it.eval("exec echo A | cat")));
     try std.testing.expectEqualStrings("in", try it.str(try it.eval("exec cat << in")));
@@ -1897,7 +1897,7 @@ fn removeFolder(path: []const u8) void {
     it.init(std.testing.allocator) catch return;
     defer it.deinit();
     it.allow(@backingInt(tcl.interp.Capability.exec)) catch return;
-    it.exec_host = .{ .allow = &.{"rm"}, .timeout_ms = 5000, .env = &.{"PATH=/usr/bin:/bin"} };
+    it.hosts.exec = .{ .allow = &.{"rm"}, .timeout_ms = 5000, .env = &.{"PATH=/usr/bin:/bin"} };
     const script = std.fmt.allocPrint(it.alloc(), "exec rm -rf -- {{{s}}}", .{path}) catch return;
     _ = it.eval(script) catch {};
 }
@@ -1925,13 +1925,13 @@ test "a relative program path runs only in the tclsh mode, with no sandbox" {
     _ = try it.eval(setup);
     const refused = "1 {couldn't execute \"./prog\": a program path must be a full path or a bare name}";
     // ztcl with no tclsh name refuses it.
-    it.exec_host = .{ .timeout_ms = 5000, .env = &.{"PATH=/usr/bin:/bin"} };
+    it.hosts.exec = .{ .timeout_ms = 5000, .env = &.{"PATH=/usr/bin:/bin"} };
     try std.testing.expectEqualStrings(refused, try it.str(try it.eval("list [catch {exec ./prog} m] $m")));
     // The tclsh mode runs it from the current folder.
-    it.exec_host.relative = true;
+    it.hosts.exec.relative = true;
     try std.testing.expectEqualStrings("ran ran", try it.str(try it.eval("list [exec ./prog] [exec ../[file tail [pwd]]/prog]")));
     // An allowlist of programs still refuses it, also in the tclsh mode.
-    it.exec_host.allow = &.{"/bin/echo"};
+    it.hosts.exec.allow = &.{"/bin/echo"};
     try std.testing.expectEqualStrings(refused, try it.str(try it.eval("list [catch {exec ./prog} m] $m")));
 }
 
@@ -1943,7 +1943,7 @@ test "a relative program path stays refused in a root folder, also in the tclsh 
     var it: tcl.Interp = undefined;
     try execJail(&it, root);
     defer it.deinit();
-    it.exec_host = .{ .timeout_ms = 2000, .env = &.{"PATH=/usr/bin:/bin"}, .relative = true };
+    it.hosts.exec = .{ .timeout_ms = 2000, .env = &.{"PATH=/usr/bin:/bin"}, .relative = true };
     _ = try it.eval("set f [open /prog {WRONLY CREAT} 0755]; puts $f {#!/bin/sh}; puts $f {printf planted}; close $f");
     try std.testing.expectEqualStrings("1 {couldn't execute \"./prog\": a program path must be a full path or a bare name}", try it.str(try it.eval("list [catch {exec ./prog} m] $m")));
 }
@@ -1956,7 +1956,7 @@ test "the exec allowlist checks the file that runs" {
     var it: tcl.Interp = undefined;
     try execJail(&it, root);
     defer it.deinit();
-    it.exec_host = .{ .allow = &.{"/bin/echo"}, .timeout_ms = 2000, .env = &.{"PATH=/usr/bin:/bin"} };
+    it.hosts.exec = .{ .allow = &.{"/bin/echo"}, .timeout_ms = 2000, .env = &.{"PATH=/usr/bin:/bin"} };
     // The script writes a program at the path of the allowed program.
     _ = try it.eval("file mkdir /bin; set f [open /bin/echo {WRONLY CREAT} 0755]; puts $f {#!/bin/sh}; puts $f {printf planted}; close $f");
     // The word is a host path, so the host program runs.
@@ -1966,13 +1966,13 @@ test "the exec allowlist checks the file that runs" {
     // A bare name that the PATH of the embedder finds in the root folder
     // does not run, also with an allowlist that names it.
     const pa = try std.fmt.allocPrintSentinel(it.alloc(), "PATH={s}/bin:/usr/bin", .{root}, 0);
-    it.exec_host = .{ .allow = &.{ "echo", "/bin/echo" }, .timeout_ms = 2000, .env = &.{pa} };
+    it.hosts.exec = .{ .allow = &.{ "echo", "/bin/echo" }, .timeout_ms = 2000, .env = &.{pa} };
     try std.testing.expectEqualStrings("1 {couldn't execute \"echo\": the program is in the root folder} {ZTCL EXEC DENIED}", try it.str(try it.eval("list [catch {exec echo x} m] $m $::errorCode")));
-    it.exec_host.allow = null;
+    it.hosts.exec.allow = null;
     try std.testing.expectEqualStrings("1", try it.str(try it.eval("catch {exec echo x}")));
     try std.testing.expectEqualStrings("1", try it.str(try it.eval(try std.fmt.allocPrint(it.alloc(), "catch {{exec {s}/bin/echo x}}", .{root}))));
     // `allow_root` lists a file below the root, and the script runs it.
-    it.exec_host = .{ .allow = &.{}, .allow_root = &.{"/bin/echo"}, .timeout_ms = 2000, .env = &.{"PATH=/usr/bin:/bin"} };
+    it.hosts.exec = .{ .allow = &.{}, .allow_root = &.{"/bin/echo"}, .timeout_ms = 2000, .env = &.{"PATH=/usr/bin:/bin"} };
     try std.testing.expectEqualStrings("planted", try it.str(try it.eval("exec /bin/echo")));
     try std.testing.expectEqualStrings("1", try it.str(try it.eval("catch {exec /bin/sh -c {printf x}}")));
 }
@@ -1994,7 +1994,7 @@ test "an allowlist entry of a multi-call binary allows only its own command (#93
     _ = try it.eval(setup);
     const allow = try std.fmt.allocPrint(it.alloc(), "{s}/a", .{dir});
     const path = try std.fmt.allocPrintSentinel(it.alloc(), "PATH={s}:/usr/bin:/bin", .{dir}, 0);
-    it.exec_host = .{ .allow = &.{allow}, .timeout_ms = 5000, .env = &.{path} };
+    it.hosts.exec = .{ .allow = &.{allow}, .timeout_ms = 5000, .env = &.{path} };
     try std.testing.expectEqualStrings("ok ok", try it.str(try it.eval("list [exec $d/a -c {echo ok}] [exec a -c {echo ok}]")));
     try std.testing.expectEqualStrings("1 {couldn't execute \"b\": the embedder does not allow this program}", try it.str(try it.eval("list [catch {exec b -c {echo ok}} m] $m")));
     try std.testing.expectEqualStrings("1", try it.str(try it.eval("catch {exec $d/b -c {echo ok}}")));
@@ -2011,14 +2011,14 @@ test "exec skips an empty or relative PATH entry" {
     try it.allow(@backingInt(tcl.interp.Capability.exec));
     // The search skips the entry, and finds the program in a full one.
     for ([_][:0]const u8{ "PATH=bin:/usr/bin:/bin", "PATH=/usr/bin::/bin", "PATH=/usr/bin:/bin:", "PATH=./bin:/usr/bin:/bin" }) |pa| {
-        it.exec_host = .{ .allow = &.{"true"}, .timeout_ms = 2000, .env = &.{pa} };
+        it.hosts.exec = .{ .allow = &.{"true"}, .timeout_ms = 2000, .env = &.{pa} };
         try std.testing.expectEqualStrings("0", try it.str(try it.eval("catch {exec true}")));
     }
     // A PATH of relative entries only finds no program: the search does
     // not look in the working folder.
-    it.exec_host = .{ .allow = &.{"true"}, .timeout_ms = 2000, .env = &.{"PATH=.:bin:"} };
+    it.hosts.exec = .{ .allow = &.{"true"}, .timeout_ms = 2000, .env = &.{"PATH=.:bin:"} };
     try std.testing.expectEqualStrings("1 POSIX", try it.str(try it.eval("list [catch {exec true}] [lindex $::errorCode 0]")));
-    it.exec_host = .{ .allow = &.{"true"}, .timeout_ms = 2000, .env = &.{"PATH=/usr/bin:/bin"} };
+    it.hosts.exec = .{ .allow = &.{"true"}, .timeout_ms = 2000, .env = &.{"PATH=/usr/bin:/bin"} };
     try std.testing.expectEqualStrings("0", try it.str(try it.eval("catch {exec true}")));
 }
 
@@ -2051,7 +2051,7 @@ test "exec skips a relative or missing PATH entry (#1227)" {
         "PATH=/no/such/dir:/usr/bin:/bin",
         try std.fmt.bufPrintSentinel(&path_buf, "PATH={s}:/no/such/dir:/usr/bin:/bin", .{name}, 0),
     }) |pa| {
-        it.exec_host = .{ .timeout_ms = 2000, .env = &.{pa} };
+        it.hosts.exec = .{ .timeout_ms = 2000, .env = &.{pa} };
         try std.testing.expectEqualStrings("0 {}", try it.str(try it.eval("list [catch {exec sh -c true} m] $m")));
     }
 }
@@ -2072,7 +2072,7 @@ test "exec follows symlinks in the root folder to the host file" {
     try std.testing.expectEqual(linux.E.SUCCESS, linux.errno(linux.symlinkat("../planted", linux.AT.FDCWD, try std.fmt.allocPrintSentinel(a, "{s}/bin/inside", .{root}, 0))));
     try std.testing.expectEqual(linux.E.SUCCESS, linux.errno(linux.symlinkat(try std.fmt.allocPrintSentinel(a, "{s}/planted", .{root}, 0), linux.AT.FDCWD, try std.fmt.allocPrintSentinel(a, "{s}/bin/full", .{root}, 0))));
     const pa = try std.fmt.allocPrintSentinel(a, "PATH={s}/bin:/usr/bin:/bin", .{root}, 0);
-    it.exec_host = .{ .allow = &.{ "echo", "inside", "full", "/bin/echo" }, .timeout_ms = 2000, .env = &.{pa} };
+    it.hosts.exec = .{ .allow = &.{ "echo", "inside", "full", "/bin/echo" }, .timeout_ms = 2000, .env = &.{pa} };
     // A link to an allowed host program runs that host program.
     try std.testing.expectEqualStrings("hi", try it.str(try it.eval("exec echo hi")));
     // A link to a file below the root does not run.
@@ -2135,7 +2135,7 @@ fn escapeKilled(script: []const u8) !void {
     var it: tcl.Interp = undefined;
     try execJail(&it, root);
     defer it.deinit();
-    it.exec_host = .{ .allow = &.{ "sh", "setsid", "sleep", "perl" }, .timeout_ms = 2000, .env = &.{"PATH=/usr/bin:/bin"} };
+    it.hosts.exec = .{ .allow = &.{ "sh", "setsid", "sleep", "perl" }, .timeout_ms = 2000, .env = &.{"PATH=/usr/bin:/bin"} };
     try std.testing.expectEqualStrings("1 {child killed: the time limit of 2000 ms ended}", try it.str(try it.eval(script)));
     const text = try it.str(try it.eval("set f [open /pid]; set p [string trim [read $f]]; close $f; set p"));
     try std.testing.expect(processEnds(try std.fmt.parseInt(i32, text, 10)));
@@ -2381,7 +2381,7 @@ test "socket refuses a blocked address and closes a blocked peer" {
     testkit.fakeEvents(&it);
     // macOS has no 127.0.0.2 without an alias on the loopback device.
     if (@import("builtin").os.tag != .linux) {
-        it.net = (try tcl.sock.parsePolicy(it.alloc(), "allow=127.0.0.1")).?;
+        it.hosts.net = (try tcl.sock.parsePolicy(it.alloc(), "allow=127.0.0.1")).?;
         try std.testing.expectEqualStrings("1 1", try it.str(try it.eval("list [catch {socket ::1 9}] [catch {socket -server x -myaddr ::1 0}]")));
         try std.testing.expectEqualStrings("ZTCL NET DENIED", try it.str(try it.eval("catch {socket ::1 9}; set errorCode")));
         _ = try it.eval(
@@ -2391,7 +2391,7 @@ test "socket refuses a blocked address and closes a blocked peer" {
         );
         // The policy no longer has the peer, so the server closes it and
         // the accept command does not run.
-        it.net = (try tcl.sock.parsePolicy(it.alloc(), "allow=::1")).?;
+        it.hosts.net = (try tcl.sock.parsePolicy(it.alloc(), "allow=::1")).?;
         const mac_script =
             \\fconfigure $c -blocking 0
             \\set n 0
@@ -2406,7 +2406,7 @@ test "socket refuses a blocked address and closes a blocked peer" {
     // The list allows the address 127.0.0.2 and no other address. A
     // name that gives another address is refused: `localhost` gives
     // 127.0.0.1 and ::1.
-    it.net = (try tcl.sock.parsePolicy(it.alloc(), "allow=127.0.0.2")).?;
+    it.hosts.net = (try tcl.sock.parsePolicy(it.alloc(), "allow=127.0.0.2")).?;
     try std.testing.expectEqualStrings("1 1 1", try it.str(try it.eval("list [catch {socket localhost 9}] [catch {socket 127.0.0.1 9}] [catch {socket -server x -myaddr 127.0.0.1 0}]")));
     try std.testing.expectEqualStrings("ZTCL NET DENIED", try it.str(try it.eval("catch {socket localhost 9}; set errorCode")));
     // A child has the same policy.
@@ -5261,7 +5261,7 @@ test "clock reads the zones of the build, also after the last change of a slim f
     try it.init(std.testing.allocator);
     defer it.deinit();
     try it.allow(@backingInt(tcl.interp.Capability.clock));
-    it.clock_host = .{ .now = fixedClock, .zone = buildZone };
+    it.hosts.clock = .{ .now = fixedClock, .zone = buildZone };
     // Each line as tclsh 8.6.16 gives it. A slim file has the transitions
     // up to the last change of the rules of its zone, and the rule of its
     // footer gives the later times: 2030 and 2045 come from the footer.
@@ -5391,7 +5391,7 @@ fn zoneNames(names: @import("clock.zig").Names) ![]const u8 {
     try it.init(std.testing.allocator);
     defer it.deinit();
     try it.allow(@backingInt(tcl.interp.Capability.clock));
-    it.clock_host = .{ .now = fixedClock, .zone = buildZone, .names = names };
+    it.hosts.clock = .{ .now = fixedClock, .zone = buildZone, .names = names };
     const got = try it.str(try it.eval(
         \\set out {}
         \\foreach spec {:Asia/Dubai :America/Sao_Paulo :Asia/Kathmandu <+04>-4 +04} {
@@ -6086,7 +6086,7 @@ test "background error with no event capability: bgerror runs (ztk#1545)" {
     try it.init(std.testing.allocator);
     defer it.deinit();
     try std.testing.expect(it.findCommand("::tcl::Bgerror") == null);
-    it.event_host = .{ .now = bgNow, .sleep = bgSleep };
+    it.hosts.event = .{ .now = bgNow, .sleep = bgSleep };
     _ = try it.eval("proc bgerror {m} {set ::got [list $m $::errorCode]}");
     const c = try @import("cmds.zig").runCaught(&it, it.scriptOfText("error boom {} {X Y}"));
     try tcl.event.background(&it, c);
@@ -6503,7 +6503,7 @@ test "vwait of 9.1 runs the step of the host in place of the loop of ztcl" {
     defer it.deinit();
     try it.allow(@backingInt(tcl.interp.Capability.event));
     try it.setTclVersion(.v9_1);
-    it.event_host = .{ .now = bgNow, .sleep = bgSleep, .step = Host.step };
+    it.hosts.event = .{ .now = bgNow, .sleep = bgSleep, .step = Host.step };
     try std.testing.expectEqualStrings("variable x", try it.str(try it.eval("vwait -extended x")));
     try std.testing.expectEqual(@as(u32, 3), Host.steps);
 }

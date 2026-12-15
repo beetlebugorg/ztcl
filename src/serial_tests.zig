@@ -111,7 +111,7 @@ test "the M115 script of tests/web/web-api.mjs against a PTY" {
     defer it.deinit();
     try tcl.fsroot.setHost(&it);
     try it.allow(@backingInt(cap.channels) | @backingInt(cap.file) | @backingInt(cap.event));
-    it.event_host = .{ .now = now, .sleep = sleep };
+    it.hosts.event = .{ .now = now, .sleep = sleep };
     _ = try ev(&it, @embedFile("serial_testdata/m115.tcl"));
     var buf: [256]u8 = undefined;
     _ = try ev(&it, try std.fmt.bufPrint(&buf, "set f [open {{{s}}} r+]", .{path}));

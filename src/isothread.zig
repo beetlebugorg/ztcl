@@ -1651,8 +1651,8 @@ pub fn childMain(a: Allocator, t: iso.Transport, hosts: Hosts) u8 {
     x.compute_limit = st.compute;
     x.mem_limit = @intCast(@min(st.mem, std.math.maxInt(usize)));
     x.output = .{ .ctx = &c, .write = Child.outWrite };
-    if (st.hosts & hosts_clock != 0) x.clock_host = hosts.clock;
-    if (st.hosts & hosts_event != 0) x.event_host = hosts.event;
+    if (st.hosts & hosts_clock != 0) x.hosts.clock = hosts.clock;
+    if (st.hosts & hosts_event != 0) x.hosts.event = hosts.event;
     // The thread of the child makes no thread of its own in this version.
     x.thread_limits.noThreads();
     const thread_bit = @backingInt(interp.Capability.thread);

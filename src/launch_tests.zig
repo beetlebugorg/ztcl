@@ -78,7 +78,7 @@ test "ztcl::open gives a URL or the host path of a file to the opener" {
     var it: tcl.Interp = undefined;
     try it.init(std.testing.allocator);
     defer it.deinit();
-    it.launch_host = .{ .open = recordOpen };
+    it.hosts.launch = .{ .open = recordOpen };
     try it.allow(@backingInt(tcl.interp.Capability.launch));
     _ = try it.eval("ztcl::open https://example.com/a?b=1");
     try std.testing.expectEqualStrings("https://example.com/a?b=1", launched);
@@ -188,7 +188,7 @@ test "ztcl::win::registry: set, get, type, keys, values, and delete" {
     try it.init(std.testing.allocator);
     defer it.deinit();
     const list = [_][]const u8{"HKEY_CURRENT_USER/Software/ztcl-test"};
-    it.registry_allow = &list;
+    it.hosts.registry_allow = &list;
     try it.allow(@backingInt(tcl.interp.Capability.registry));
     const ev = struct {
         fn f(i: *tcl.Interp, s: []const u8) ![]const u8 {
@@ -220,7 +220,7 @@ test "package registry: the registry command of Tcl on the keys of the allow lis
     try it.init(std.testing.allocator);
     defer it.deinit();
     const list = [_][]const u8{"HKEY_CURRENT_USER\\Software\\ztcl-test-tcl"};
-    it.registry_allow = &list;
+    it.hosts.registry_allow = &list;
     try it.setTclVersion(.v9_1);
     try it.allow(@backingInt(tcl.interp.Capability.registry) | @backingInt(tcl.interp.Capability.package));
     const ev = struct {
@@ -271,7 +271,7 @@ test "package dde: a server, a client of the allow list, a safe child, and the s
     // An empty allow list reaches no service.
     try std.testing.expectEqualStrings("ZTCL DDE DENIED", try ev(&it, "catch {dde eval $n set n}; set ::errorCode"));
     const list = [_][]const u8{"TclEval"};
-    it.dde_allow = &list;
+    it.hosts.dde_allow = &list;
     try std.testing.expectEqualStrings("6 1 boom 7", try ev(&it, "set v 7; list [dde eval $n expr 2*3] [catch {dde eval $n error boom} m] $m [dde request TclEval $n v]"));
     // A safe child has `dde` as a hidden command, and its handler gets
     // each script.
@@ -295,7 +295,7 @@ test "ztcl::win::credential: the allow list, the arguments, and the structure of
     try it.allow(@backingInt(tcl.interp.Capability.credential));
     try std.testing.expectEqualStrings("ZTCL WIN DENIED", try it.str(try it.eval("catch {ztcl::win::credential get org.example.app me}; set ::errorCode")));
     const list = [_][]const u8{"org.example.app"};
-    it.credential_allow = &list;
+    it.hosts.credential_allow = &list;
     try std.testing.expectEqualStrings("a service is a name with no \"/\"", try it.str(try it.eval("catch {ztcl::win::credential get a/b me} m; set m")));
     try std.testing.expectEqualStrings("bad option \"read\": must be delete, get, or set", try it.str(try it.eval("catch {ztcl::win::credential read org.example.app me} m; set m")));
     try std.testing.expectEqualStrings("ZTCL WIN LENGTH", try it.str(try it.eval("catch {ztcl::win::credential set org.example.app me [string repeat x 3000]}; set ::errorCode")));
@@ -329,7 +329,7 @@ test "ztcl::win::credential writes, reads, and deletes an item with ZTCL_TEST_CR
     defer it.deinit();
     try it.allow(@backingInt(tcl.interp.Capability.credential));
     const list = [_][]const u8{"org.ztcl.test"};
-    it.credential_allow = &list;
+    it.hosts.credential_allow = &list;
     _ = try it.eval("ztcl::win::credential set org.ztcl.test me {a secret}");
     try std.testing.expectEqualStrings("a secret", try it.str(try it.eval("ztcl::win::credential get org.ztcl.test me")));
     _ = try it.eval("ztcl::win::credential delete org.ztcl.test me");
@@ -361,8 +361,8 @@ test "ztcl::mac: the allow lists of the keychain and of the defaults" {
     try std.testing.expectEqualStrings("ZTCL MAC DENIED", try it.str(try it.eval("catch {ztcl::mac::keychain get org.example.app me}; set ::errorCode")));
     try std.testing.expectEqualStrings("ZTCL MAC DENIED", try it.str(try it.eval("catch {ztcl::mac::defaults get org.example.app k}; set ::errorCode")));
     const list = [_][]const u8{"org.ztcl.test"};
-    it.keychain_allow = &list;
-    it.defaults_allow = &list;
+    it.hosts.keychain_allow = &list;
+    it.hosts.defaults_allow = &list;
     try std.testing.expectEqualStrings("ZTCL MAC DENIED", try it.str(try it.eval("catch {ztcl::mac::keychain get org.ztcl.test.other me}; set ::errorCode")));
     try std.testing.expectEqualStrings("bad option \"read\": must be delete, get, or set", try it.str(try it.eval("catch {ztcl::mac::defaults read org.ztcl.test k} m; set m")));
     if (@import("builtin").os.tag != .macos) {
@@ -400,7 +400,7 @@ test "ztcl::notify gives the texts to the notifier" {
     try it.init(std.testing.allocator);
     defer it.deinit();
     try it.allow(@backingInt(tcl.interp.Capability.notify));
-    it.notify_host = .{ .show = recordNote };
+    it.hosts.notify = .{ .show = recordNote };
     _ = try it.eval("ztcl::notify Build -subtitle ztcl -body {all \"tests\" pass}");
     try std.testing.expectEqualStrings("Build", notified[0][0..notified_len[0]]);
     try std.testing.expectEqualStrings("ztcl", notified[1][0..notified_len[1]]);

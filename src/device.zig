@@ -13,7 +13,7 @@
 //!   ztcl::device cancel HANDLE
 //!
 //! ztcl has no code of a platform here. The embedder gives
-//! `Interp.device_host`, a table of functions; each one is null when the
+//! `Interp.hosts.device`, a table of functions; each one is null when the
 //! host has no such service, and the command then gives the error
 //! `ZTCL DEVICE UNAVAILABLE`. ztk fills the table on Android and iOS.
 //!
@@ -555,7 +555,7 @@ pub fn serve(cur: *Interp, it: *Interp) Error!bool {
         ran = true;
     }
     // The handles past their deadline.
-    const now = if (it.event_host) |h| h.now(h.ctx) else return ran;
+    const now = if (it.hosts.event) |h| h.now(h.ctx) else return ran;
     while (true) {
         var due: ?u32 = null;
         var iter = s.scripts.iterator();
@@ -593,7 +593,7 @@ fn runValue(cur: *Interp, it: *Interp, script: []const u8, d: Value) Error!void 
 fn finish(it: *Interp, h: u32) void {
     const s = it.device orelse return;
     if (!s.scripts.remove(h)) return;
-    if (it.device_host) |host| {
+    if (it.hosts.device) |host| {
         if (host.stop) |stop| stop(host.ctx, h);
         if (host.services_stop) |stop| stop(host.ctx, h);
     }
@@ -643,7 +643,7 @@ pub fn cancel(it: *Interp, text: []const u8, prefix: []const u8, code: []const u
 /// Stops each watch of `it`, when the interpreter ends.
 pub fn closeAll(it: *Interp) void {
     const s = it.device orelse return;
-    if (it.device_host) |h| {
+    if (it.hosts.device) |h| {
         if (h.stop) |stop| {
             var keys = s.scripts.keyIterator();
             while (keys.next()) |k| stop(h.ctx, k.*);
@@ -752,7 +752,7 @@ pub fn enumArg(comptime E: type, it: *Interp, v: Value, what: []const u8, names:
 fn cmdDevice(it: *Interp, argv: []const Value, _: ?*interp.Cmd) Error!Value {
     if (argv.len < 2) return it.wrongArgs("ztcl::device subcommand ?arg ...?");
     const sub = try it.str(argv[1]);
-    const host = it.device_host;
+    const host = it.hosts.device;
     const eql = std.mem.eql;
     if (eql(u8, sub, "battery")) {
         if (argv.len != 2) return it.wrongArgs("ztcl::device battery");
@@ -838,8 +838,8 @@ fn servicesCmd(it: *Interp, argv: []const Value) Error!Value {
     if (!services.validType(kind)) return it.failCode("ZTCL DEVICE VALUE", "bad service type \"{s}\": must be _NAME._tcp or _NAME._udp", .{kind});
     if (!services.validDomain(domain)) return it.failCode("ZTCL DEVICE VALUE", "bad domain \"{s}\": must end with a dot, such as local.", .{domain});
     if (!browse and (name.len == 0 or name.len > 63)) return it.failCode("ZTCL DEVICE VALUE", "bad service name \"{s}\": must have 1 to 63 bytes", .{name});
-    if (!services.allowed(it.services_allow, kind)) return it.failCode("ZTCL DEVICE DENIED", "service type \"{s}\" is not allowed: the embedder lists the types", .{kind});
-    const host = it.device_host orelse return unavailable(it, "DNS-SD");
+    if (!services.allowed(it.hosts.services_allow, kind)) return it.failCode("ZTCL DEVICE DENIED", "service type \"{s}\" is not allowed: the embedder lists the types", .{kind});
+    const host = it.hosts.device orelse return unavailable(it, "DNS-SD");
     const Start = struct {
         host: Host,
         browse: bool,
@@ -909,7 +909,7 @@ const Fake = struct {
 fn fakeInterp(it: *Interp, fake: *Fake) !void {
     try it.init(std.testing.allocator);
     @import("testkit.zig").fakeEvents(it);
-    it.device_host = .{ .ctx = fake, .battery = Fake.battery, .network = Fake.network, .vibrate = Fake.vibrate, .haptic = Fake.haptic, .watch = Fake.watch, .stop = Fake.stop };
+    it.hosts.device = .{ .ctx = fake, .battery = Fake.battery, .network = Fake.network, .vibrate = Fake.vibrate, .haptic = Fake.haptic, .watch = Fake.watch, .stop = Fake.stop };
     try it.allow(@backingInt(interp.Capability.device) | @backingInt(interp.Capability.event));
 }
 
@@ -982,7 +982,7 @@ test "device: the errors of the arguments and of a host with no service" {
     }
     // A listed type on a host with no DNS-SD.
     const list = [_][]const u8{"_x._tcp"};
-    it.services_allow = &list;
+    it.hosts.services_allow = &list;
     _ = it.eval("ztcl::device services browse _x._tcp -command x") catch {};
     try std.testing.expectEqualStrings("DNS-SD is not available on this platform", try it.str(it.result));
 }
@@ -993,5 +993,5 @@ test "device: services is absent by default (rule 3)" {
     defer it.deinit();
     _ = it.eval("ztcl::device services browse _http._tcp -command x") catch {};
     try std.testing.expectEqualStrings("invalid command name \"ztcl::device\"", try it.str(it.result));
-    try std.testing.expectEqual(@as(usize, 0), it.services_allow.len);
+    try std.testing.expectEqual(@as(usize, 0), it.hosts.services_allow.len);
 }

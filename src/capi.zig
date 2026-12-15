@@ -155,11 +155,11 @@ pub const core = struct {
         const env_bits = @backingInt(ztcl.interp.Capability.exec) | @backingInt(ztcl.interp.Capability.env);
         if (bits & env_bits != 0 and h.env.len == 0) {
             h.env = try copyEnv();
-            h.it.host_env = h.env;
+            h.it.hosts.env = h.env;
         }
         if (bits & timed != 0) {
-            if (h.it.clock_host == null) h.it.clock_host = .{ .now = realNow };
-            if (h.it.event_host == null) h.it.event_host = .{ .now = awakeNow, .sleep = sleepMicros };
+            if (h.it.hosts.clock == null) h.it.hosts.clock = .{ .now = realNow };
+            if (h.it.hosts.event == null) h.it.hosts.event = .{ .now = awakeNow, .sleep = sleepMicros };
         }
         try h.it.allow(bits);
         if (bits & @backingInt(ztcl.interp.Capability.channels) != 0 and h.it.chans.table.get("stdin") == null) {

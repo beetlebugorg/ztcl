@@ -86,7 +86,7 @@ export fn ztcl_shell_new(h: *Handle, cols: u16, rows: u16, compute_limit: u64) ?
         .term = term,
         .sh = Shell.init(gpa, &h.it, .{ .io = std.Io.failing, .compute_limit = compute_limit, .probe_limit = 1_000_000, .puts_to_term = true }),
     };
-    h.it.event_host = .{ .ctx = ws, .now = clockNow, .sleep = clockSleep };
+    h.it.hosts.event = .{ .ctx = ws, .now = clockNow, .sleep = clockSleep };
     h.it.allow(@backingInt(@import("interp.zig").Capability.event)) catch return null;
     if (!h.files.on) {
         h.files.on = true;

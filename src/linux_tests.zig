@@ -91,7 +91,7 @@ test "ztcl::linux::dbus call on a private bus" {
     const address = lines.next() orelse return error.SkipZigTest;
     const pid = try std.fmt.parseInt(i32, std.mem.trim(u8, lines.next() orelse return error.SkipZigTest, " "), 10);
     defer _ = std.os.linux.kill(pid, std.os.linux.SIG.TERM);
-    it.dbus_session = try it.alloc().dupe(u8, address);
+    it.hosts.dbus_session = try it.alloc().dupe(u8, address);
     try t.expectEqualStrings("org.freedesktop.DBus", try ev(&it,
         \\ztcl::linux::dbus call org.freedesktop.DBus /org/freedesktop/DBus org.freedesktop.DBus GetNameOwner -signature s org.freedesktop.DBus
     ));
@@ -199,7 +199,7 @@ test "ztcl::linux::settings and screenshot on a fake portal" {
     const address = lines.next() orelse return error.SkipZigTest;
     const pid = try std.fmt.parseInt(i32, std.mem.trim(u8, lines.next() orelse return error.SkipZigTest, " "), 10);
     defer _ = std.os.linux.kill(pid, std.os.linux.SIG.TERM);
-    it.dbus_session = try it.alloc().dupe(u8, address);
+    it.hosts.dbus_session = try it.alloc().dupe(u8, address);
     for ([_]bool{ false, true }) |old| {
         var f: FakePortal = .{ .address = address, .old = old, .code = if (old) 1 else 0 };
         const th = try std.Thread.spawn(.{}, FakePortal.run, .{&f});
@@ -278,14 +278,14 @@ test "ztcl::notify on a fake notification server of freedesktop" {
     defer it.deinit();
     try it.allow(@backingInt(cap.notify) | @backingInt(cap.exec) | @backingInt(cap.channels));
     // No bus.
-    it.dbus_session = "unix:path=/nonexistent/ztcl-bus";
+    it.hosts.dbus_session = "unix:path=/nonexistent/ztcl-bus";
     try t.expectEqualStrings("ZTCL NOTIFY UNAVAILABLE", try ev(&it, "catch {ztcl::notify a}; set ::errorCode"));
     const out = try ev(&it, "exec " ++ daemon ++ " --session --print-address --fork --print-pid");
     var lines = std.mem.tokenizeScalar(u8, out, '\n');
     const address = lines.next() orelse return error.SkipZigTest;
     const pid = try std.fmt.parseInt(i32, std.mem.trim(u8, lines.next() orelse return error.SkipZigTest, " "), 10);
     defer _ = std.os.linux.kill(pid, std.os.linux.SIG.TERM);
-    it.dbus_session = try it.alloc().dupe(u8, address);
+    it.hosts.dbus_session = try it.alloc().dupe(u8, address);
     // A bus with no notification service.
     try t.expectEqualStrings("ZTCL NOTIFY UNAVAILABLE", try ev(&it, "catch {ztcl::notify a}; set ::errorCode"));
     for ([_]bool{ false, true }) |markup| {
@@ -367,7 +367,7 @@ test "ztcl::open on a fake OpenURI portal: a URL, and a file as a descriptor" {
     const address = lines.next() orelse return error.SkipZigTest;
     const pid = try std.fmt.parseInt(i32, std.mem.trim(u8, lines.next() orelse return error.SkipZigTest, " "), 10);
     defer _ = std.os.linux.kill(pid, std.os.linux.SIG.TERM);
-    it.dbus_session = try it.alloc().dupe(u8, address);
+    it.hosts.dbus_session = try it.alloc().dupe(u8, address);
     _ = try ev(&it,
         \\set d [file join [pwd] .zig-cache ztcl-open-portal]
         \\file delete -force $d

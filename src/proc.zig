@@ -12,7 +12,7 @@
 //! `>&`, `>@`, `2>@`, and `2>@1` forms redirect. A last word `&` runs
 //! the pipeline in the background.
 //!
-//! The embedder sets `Interp.exec_host`:
+//! The embedder sets `Interp.hosts.exec`:
 //! - `allow` is a list of host programs. With a list, each other
 //!   program is an error before any process starts.
 //! - `allow_root` is a list of files below the root folder that a
@@ -694,9 +694,9 @@ fn rootPath(it: *Interp, word: []const u8) Error![:0]const u8 {
 /// The host path of a file below the root folder that `allow_root`
 /// names, or null.
 fn rootProgram(it: *Interp, word: []const u8) Error!?[:0]const u8 {
-    if (it.exec_host.allow_root.len == 0 or it.fs.fd < 0) return null;
+    if (it.hosts.exec.allow_root.len == 0 or it.fs.fd < 0) return null;
     const rel = (try fsroot.normal(it, word)) orelse return null;
-    for (it.exec_host.allow_root) |entry| {
+    for (it.hosts.exec.allow_root) |entry| {
         if (entry.len == 0 or entry[0] != '/') continue;
         const want = (try fsroot.normal(it, entry)) orelse continue;
         if (want.len == 0 or !eql(rel, want)) continue;
@@ -709,7 +709,7 @@ fn rootProgram(it: *Interp, word: []const u8) Error!?[:0]const u8 {
 /// allowlist.
 fn checked(it: *Interp, word: []const u8, path: [:0]const u8) Error![:0]const u8 {
     if (try belowRoot(it, path)) return denied(it, word, "the program is in the root folder");
-    const list = it.exec_host.allow orelse return path;
+    const list = it.hosts.exec.allow orelse return path;
     for (list) |ok| {
         if (std.mem.indexOfScalar(u8, ok, '/') == null) {
             if (eql(ok, word)) return path;
@@ -730,8 +730,8 @@ fn checked(it: *Interp, word: []const u8, path: [:0]const u8) Error![:0]const u8
 /// A relative program path runs only as the user chose: in the tclsh
 /// mode, in host mode, and with no allowlist of programs.
 fn relativeAllowed(it: *Interp) bool {
-    return it.exec_host.relative and it.fs.host and it.fs.cwd.len > 0 and it.fs.cwd[0] == '/' and
-        it.exec_host.allow == null and it.exec_host.allow_root.len == 0;
+    return it.hosts.exec.relative and it.fs.host and it.fs.cwd.len > 0 and it.fs.cwd[0] == '/' and
+        it.hosts.exec.allow == null and it.hosts.exec.allow_root.len == 0;
 }
 
 /// The one full host path that a program word runs. A word with a `/`
@@ -757,7 +757,7 @@ pub fn resolve(it: *Interp, word: []const u8) Error![:0]const u8 {
         };
     }
     var path: []const u8 = "/usr/bin:/bin";
-    for (it.exec_host.env) |e| {
+    for (it.hosts.exec.env) |e| {
         if (std.mem.startsWith(u8, e, "PATH=")) path = e[5..];
     }
     var iter = std.mem.splitScalar(u8, path, ':');
@@ -804,7 +804,7 @@ pub fn pipe(it: *Interp) Error![2]i32 {
 fn start(it: *Interp, plan: *Plan, want_out: bool, want_in: bool) Error!Started {
     const a = it.alloc();
     const saved_env = try it.useProgramEnv(a);
-    defer it.exec_host.env = saved_env;
+    defer it.hosts.exec.env = saved_env;
     const count = plan.cmds.items.len;
     // The checks and the paths come before the first process.
     const progs = try a.alloc([:0]const u8, count);
@@ -817,8 +817,8 @@ fn start(it: *Interp, plan: *Plan, want_out: bool, want_in: bool) Error!Started 
         for (c.words.items, 0..) |w, j| av[j] = (try a.dupeSentinel(u8, w, 0)).ptr;
         argvs[k] = av;
     }
-    const envp = try a.allocSentinel(?[*:0]const u8, it.exec_host.env.len, null);
-    for (it.exec_host.env, 0..) |e, j| envp[j] = e.ptr;
+    const envp = try a.allocSentinel(?[*:0]const u8, it.hosts.exec.env.len, null);
+    for (it.hosts.exec.env, 0..) |e, j| envp[j] = e.ptr;
     // The working folder: the current folder below the root.
     var cwd_fd: i32 = -1;
     if (it.fs_ok()) {
@@ -1361,7 +1361,7 @@ fn finish(it: *Interp, st: Started, text: *std.ArrayList(u8), ignore_err: bool) 
             const name, const msg = signalName(s & 0x7f);
             code = try std.fmt.allocPrint(a, "CHILDKILLED {d} {s} {{{s}}}", .{ pid, name, msg });
             if (timed_out) {
-                try text.print(a, "child killed: the time limit of {d} ms ended\n", .{it.exec_host.timeout_ms});
+                try text.print(a, "child killed: the time limit of {d} ms ended\n", .{it.hosts.exec.timeout_ms});
             } else try text.print(a, "child killed: {s}\n", .{msg});
             any_info = true;
         }
@@ -1413,7 +1413,7 @@ fn remotePlan(it: *Interp, plan: *const Plan, in_fd: i32, out_fd: i32) Error!Rem
         try noTilde(it, c.words.items[0]);
         s.* = .{ .argv = c.words.items, .err_too = c.err_too };
     }
-    var r: Remote = .{ .stages = stages, .timeout_ms = it.exec_host.timeout_ms };
+    var r: Remote = .{ .stages = stages, .timeout_ms = it.hosts.exec.timeout_ms };
     r.in_fd = if (plan.in == .none) in_fd else targetFd(plan.in);
     r.out_fd = if (plan.out == .none) out_fd else targetFd(plan.out);
     r.err_to_out = plan.err == .to_out;
@@ -1775,7 +1775,7 @@ pub fn abandonAll(it: *Interp) void {
     }
     it.execs.jobs = .empty;
     for (it.execs.groups.items) |*g| {
-        if (g.background and it.exec_host.keep_background) {
+        if (g.background and it.hosts.exec.keep_background) {
             treeRelease(&g.tree);
             continue;
         }
@@ -1907,7 +1907,7 @@ fn cmdAutoExecok(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
     const word = try it.str(argv[1]);
     if (word.len == 0) return .{ .str = "" };
     const saved_env = try it.useProgramEnv(it.alloc());
-    defer it.exec_host.env = saved_env;
+    defer it.hosts.exec.env = saved_env;
     const result = it.result;
     const code = it.error_code;
     const path = resolve(it, word) catch |e| switch (e) {

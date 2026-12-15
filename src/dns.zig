@@ -2,7 +2,7 @@
 //! name, from the name servers of the system, over UDP. Linux uses it.
 //! Windows (`sys_windows.systemLookup`), macOS, and iOS
 //! (`sys_darwin_dns.zig`) use the resolver of the system, and this
-//! client only for the servers of the embedder (`Interp.dns_servers`).
+//! client only for the servers of the embedder (`Interp.hosts.dns_servers`).
 //!
 //! The form of a message is RFC 1035 (section 4) and the AAAA record is
 //! RFC 3596. A query has one question, with recursion desired. An answer counts
@@ -15,7 +15,7 @@
 //! The servers come from the `nameserver` lines of `/etc/resolv.conf`
 //! on Linux and macOS (the first 3), and from the adapters that are up
 //! on Windows (`GetAdaptersAddresses`). An embedder can give its own
-//! list (`Interp.dns_servers`), as the tests do.
+//! list (`Interp.hosts.dns_servers`), as the tests do.
 //!
 //! The caller checks the network policy before a query and after it
 //! (`sock.zig`): a query sends the name off the machine.

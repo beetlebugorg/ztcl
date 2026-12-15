@@ -170,14 +170,14 @@ fn spawn(it: *Interp, argv: []const Value) Error!Value {
     const word = try it.str(argv[i]);
     try proc.noTilde(it, word);
     const saved_env = try it.useProgramEnv(a);
-    defer it.exec_host.env = saved_env;
+    defer it.hosts.exec.env = saved_env;
     const prog = try proc.resolve(it, word);
     const av = try a.allocSentinel(?[*:0]const u8, argv.len - i, null);
     for (argv[i..], 0..) |v, j| av[j] = (try a.dupeSentinel(u8, try it.str(v), 0)).ptr;
 
     // The environment: the embedder's list, then `-env`, then TERM.
     var env: std.ArrayList([]const u8) = .empty;
-    for (it.exec_host.env) |e| try env.append(a, e);
+    for (it.hosts.exec.env) |e| try env.append(a, e);
     for (extra.items) |e| try env.append(a, e);
     if (!hasName(env.items, "TERM")) try env.append(a, "TERM=xterm-256color");
     const envp = try a.allocSentinel(?[*:0]const u8, env.items.len, null);
@@ -303,7 +303,7 @@ fn spawnVm(it: *Interp, create: []const Value, words: []const Value, env: []cons
     const fresh = it.execs.pty_fresh orelse return it.failCode("ZTCL EXEC NOVM", "ztcl::pty spawn -isolation vm needs the vm capability", .{});
     const av = try a.alloc([]const u8, words.len);
     for (words, av) |v, *s| s.* = try it.str(v);
-    const spec: proc.PtySpec = .{ .argv = av, .env = env, .cwd = cwd, .cols = cols, .rows = rows, .timeout_ms = it.exec_host.timeout_ms };
+    const spec: proc.PtySpec = .{ .argv = av, .env = env, .cwd = cwd, .cols = cols, .rows = rows, .timeout_ms = it.hosts.exec.timeout_ms };
     const st = try fresh(it, create, &spec);
     errdefer {
         st.job.vt.free(st.job.ctx);
@@ -397,7 +397,7 @@ fn poll(it: *Interp, c: *chan.Channel) void {
         if (j.pty.?.status(j.ctx)) |code| c.pty_status = jobStatus(code);
         return;
     }
-    if (it.exec_host.timeout_ms != 0 and proc.nowMs() >= c.started + it.exec_host.timeout_ms) {
+    if (it.hosts.exec.timeout_ms != 0 and proc.nowMs() >= c.started + it.hosts.exec.timeout_ms) {
         proc.treeKill(&c.tree, c.pids);
         c.pty_status = proc.waitPid(c.pids[0], true);
         return;

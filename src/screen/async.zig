@@ -4,7 +4,7 @@
 //! On the web, iOS, and Android a picture waits for a picker or a dialog
 //! of consent, so the command gives at once and the event loop runs the
 //! script of `-command` with the result. The host gets the request through
-//! `screenshot` of `Interp.device_host` and ends the job with `done` or
+//! `screenshot` of `Interp.hosts.device` and ends the job with `done` or
 //! `failed`, from any thread, exactly once. On Linux and Windows the
 //! command takes the picture first, and the job starts as done.
 //!

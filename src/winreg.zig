@@ -10,7 +10,7 @@
 //!
 //! WARNING: the registry holds the settings of the user and of the
 //! system, and a key such as `Run` starts a program at the next login.
-//! The command reaches only the keys of `Interp.registry_allow` and the
+//! The command reaches only the keys of `Interp.hosts.registry_allow` and the
 //! keys below them, so the embedder lists the keys of its app. An empty
 //! list reaches no key.
 //!
@@ -129,7 +129,7 @@ fn cmdRegistry(it: *Interp, args: []const Value, _: ?*interp.Cmd) Error!Value {
     const a = it.alloc();
     const text = try it.str(args[2]);
     const key = (try parseKey(a, text)) orelse return it.failCode("ZTCL REGISTRY KEY", "bad key \"{s}\": the root must be HKEY_CLASSES_ROOT, HKEY_CURRENT_USER, HKEY_LOCAL_MACHINE, HKEY_USERS, or HKEY_CURRENT_CONFIG", .{text});
-    if (!try allowed(a, it.registry_allow, key)) return it.failCode("ZTCL REGISTRY DENIED", "the embedder did not allow the key \"{s}\"", .{text});
+    if (!try allowed(a, it.hosts.registry_allow, key)) return it.failCode("ZTCL REGISTRY DENIED", "the embedder did not allow the key \"{s}\"", .{text});
     if (std.mem.eql(u8, sub, "get")) {
         if (args.len != 4) return it.wrongArgs("ztcl::win::registry get key name");
         const h = try open(it, key, KEY_READ, text);
@@ -351,7 +351,7 @@ fn utf8(a: std.mem.Allocator, u: []const u16) Error![]const u8 {
 //
 // The options, the forms of a key (`ROOT\path`, with `\` only), the
 // types, and the error texts are those of the package `registry` 1.3.5
-// of Tcl. A key outside `Interp.registry_allow` gives the error of a key
+// of Tcl. A key outside `Interp.hosts.registry_allow` gives the error of a key
 // that Windows refuses, `unable to open key: Access is denied.`, and so
 // does a key of another computer (`\\host\ROOT\path`). `keys KEY NAME`,
 // with a NAME of no pattern character, needs only the key KEY\NAME on the
@@ -431,7 +431,7 @@ fn tclAllowed(it: *Interp, key: TclKey, sub: []const u8) Error!bool {
         try path.appendSlice(a, part);
     }
     const k = (try parseKey(a, path.items)) orelse return false;
-    return allowed(a, it.registry_allow, k);
+    return allowed(a, it.hosts.registry_allow, k);
 }
 
 /// The text of a code of Windows, as FormatMessage gives it.

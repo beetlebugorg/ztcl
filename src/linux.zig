@@ -13,9 +13,9 @@
 //! default) for the connection and the reply. Each call has its own
 //! connection, which it closes at the end.
 //!
-//! The session bus is `Interp.dbus_session` when the embedder gives one,
+//! The session bus is `Interp.hosts.dbus_session` when the embedder gives one,
 //! else `DBUS_SESSION_BUS_ADDRESS` of the environment of the host
-//! (`Interp.host_env`), else `$XDG_RUNTIME_DIR/bus`. On a platform
+//! (`Interp.hosts.env`), else `$XDG_RUNTIME_DIR/bus`. On a platform
 //! other than Linux, each command gives the error `ztcl::linux is only
 //! on Linux`.
 //!
@@ -111,8 +111,8 @@ fn unavailable(it: *Interp) Error {
 fn connect(it: *Interp, system: bool, timeout: u32) Error!(if (supported) bus.Conn else void) {
     if (comptime !supported) return unavailable(it);
     const a = it.alloc();
-    const address = if (system) bus.system_address else it.dbus_session orelse
-        (bus.sessionAddress(a, it.host_env) catch return error.OutOfMemory) orelse
+    const address = if (system) bus.system_address else it.hosts.dbus_session orelse
+        (bus.sessionAddress(a, it.hosts.env) catch return error.OutOfMemory) orelse
         return it.failCode("DBUS NOBUS", "no D-Bus session bus: DBUS_SESSION_BUS_ADDRESS and XDG_RUNTIME_DIR are not set", .{});
     return bus.connect(it, address, bus.deadlineIn(timeout));
 }

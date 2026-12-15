@@ -203,7 +203,7 @@ pub const Host = struct {
     exit: *const fn (code: u8) noreturn,
     /// A monotonic time in nanoseconds, for `--time`.
     nanos: *const fn () i96,
-    clock: @typeInfo(@FieldType(tcl.Interp, "clock_host")).optional.child,
+    clock: @typeInfo(@FieldType(@FieldType(tcl.Interp, "hosts"), "clock")).optional.child,
     event: tcl.event.Host,
     /// True when the `ztcl` program reads the capability lines of a script
     /// (`scriptallow.zig`): the native `ztcl` program. The WebAssembly build and
@@ -211,7 +211,7 @@ pub const Host = struct {
     script_lines: bool = false,
     /// The environment of the `ztcl` program as `NAME=VALUE`: the array `env` of
     /// the capability `env`, and the environment of the programs of
-    /// `exec` (`Interp.host_env`).
+    /// `exec` (`Interp.hosts.env`).
     env_pairs: []const [:0]const u8 = &.{},
 };
 
@@ -260,7 +260,7 @@ fn soundOutput(it: *tcl.Interp, gpa: std.mem.Allocator) void {
     // Linux (#2224).
     tcl.dnssd_darwin.fill(&table);
     tcl.dnssd_avahi.fill(&table);
-    it.device_host = table;
+    it.hosts.device = table;
 }
 
 // `dde` as in the tclsh of Windows: `package require dde` works, and a
@@ -347,7 +347,7 @@ fn hostLocal(ctx: ?*anyopaque, a: std.mem.Allocator) ?[]const u8 {
 /// The clock of the `ztcl` program. tclsh on Windows reads the zone data of its
 /// own library, with `+0400` for Dubai, and tclsh on Linux and macOS
 /// reads the zoneinfo of the system, with `+04`.
-const native_clock: @typeInfo(@FieldType(tcl.Interp, "clock_host")).optional.child = .{
+const native_clock: @typeInfo(@FieldType(@FieldType(tcl.Interp, "hosts"), "clock")).optional.child = .{
     .now = hostNow,
     .zone = hostZone,
     .local = hostLocal,
@@ -683,17 +683,17 @@ fn leave(it: *tcl.Interp, code: u8) noreturn {
 /// is at the `exec`, as in tclsh (#1633): `Interp.programEnv` reads it.
 fn tclshSetup(it: *tcl.Interp) !void {
     if (comptime exec_ok) {
-        it.host_env = code_env;
-        it.exec_host.env = code_env;
+        it.hosts.env = code_env;
+        it.hosts.exec.env = code_env;
         it.exec_env_array = true;
         // A tclsh name is the choice of tclsh: `exec ./configure` runs
         // from the current folder in host mode (proc.relativeAllowed).
         // The exec of Windows (proc_windows.zig) has no such choice yet.
-        if (@hasField(@TypeOf(it.exec_host), "relative")) it.exec_host.relative = true;
+        if (@hasField(@TypeOf(it.hosts.exec), "relative")) it.hosts.exec.relative = true;
     }
     it.exe_name = tclsh_exe;
     // The dde client of tclsh reaches each service.
-    it.dde_allow = &.{"*"};
+    it.hosts.dde_allow = &.{"*"};
     var user: []const u8 = "";
     for (code_env) |pair| {
         const eq = std.mem.indexOfScalar(u8, pair, '=') orelse continue;
@@ -715,12 +715,12 @@ fn tclshMode(it: *tcl.Interp) void {
     it.tclsh_init = true;
     // A pipeline of `&` outlives the program (exec.test 11.5).
     if (comptime exec_ok) {
-        if (@hasField(@TypeOf(it.exec_host), "keep_background")) it.exec_host.keep_background = true;
+        if (@hasField(@TypeOf(it.hosts.exec), "keep_background")) it.hosts.exec.keep_background = true;
     }
     // The system encoding comes from the locale of the host, with `env`
     // (unixInit.test 3.2). Each other mode keeps utf-8.
     if (comptime builtin.os.tag != .windows) {
-        if (it.capabilities & @backingInt(tcl.interp.Capability.env) != 0) it.sys_encoding = tcl.enc.fromEnvironment(it, it.host_env);
+        if (it.capabilities & @backingInt(tcl.interp.Capability.env) != 0) it.sys_encoding = tcl.enc.fromEnvironment(it, it.hosts.env);
     }
 }
 
@@ -915,7 +915,7 @@ pub fn runPayload(h: *const Host, program: []const u8, payload: []const u8) !voi
     var it: tcl.Interp = undefined;
     try it.init(h.gpa);
     mainStack(&it);
-    it.host_env = h.env_pairs;
+    it.hosts.env = h.env_pairs;
     soundOutput(&it, h.gpa);
     it.output = outputOf(h, out);
     // `info nameofexecutable` gives the path of the program that runs
@@ -933,8 +933,8 @@ pub fn runPayload(h: *const Host, program: []const u8, payload: []const u8) !voi
     const m_entry = z.find(bn.manifest_name) orelse return error.NoManifest;
     const m = try bn.Manifest.parse(arena, try z.extract(arena, m_entry));
     const bits = (tcl.interp.Capability.parse(m.allow) orelse 0) | @backingInt(tcl.interp.Capability.embedded);
-    it.clock_host = h.clock;
-    it.event_host = h.event;
+    it.hosts.clock = h.clock;
+    it.hosts.event = h.event;
     if (comptime chan_ok) tcl.sys.ignorePipeSignal();
     if (comptime chan_ok) {
         if (m.read_only.len > 0 or m.writable.len > 0) {
@@ -964,7 +964,7 @@ pub fn runPayload(h: *const Host, program: []const u8, payload: []const u8) !voi
     // The commands in Rust or Go that `ztcl build` linked in (ztcl#2379).
     if (comptime tcl.native_ext.on) try tcl.native_ext.register(&it);
     // The network policy of the key `net` of a project (`ztcl run`).
-    if (m.net.len > 0) it.net = (try tcl.sock.parsePolicy(arena, m.net)) orelse {
+    if (m.net.len > 0) it.hosts.net = (try tcl.sock.parsePolicy(arena, m.net)) orelse {
         try out.print("{s}: a bad net line in the manifest: \"{s}\"\n", .{ exe, m.net });
         out.flush() catch {};
         h.exit(70);
@@ -1696,7 +1696,7 @@ pub fn runHost(h: *const Host, setup: ?*const fn (*tcl.Interp) anyerror!void) !v
     var it: tcl.Interp = undefined;
     try it.init(h.gpa);
     mainStack(&it);
-    it.host_env = h.env_pairs;
+    it.hosts.env = h.env_pairs;
     soundOutput(&it, h.gpa);
     defer it.deinit();
     defer report(&it);
@@ -1711,21 +1711,21 @@ pub fn runHost(h: *const Host, setup: ?*const fn (*tcl.Interp) anyerror!void) !v
     // `h.gpa` the leak check at exit found it, and in a sandbox child of
     // Windows with no console the report of the leak raised
     // STATUS_INVALID_HANDLE at the exit.
-    it.vm_host.image_store = imageStore(h.arena, h.env) catch "";
+    it.hosts.vm.image_store = imageStore(h.arena, h.env) catch "";
     // One booted guest of each image waits for `create -image`, unless
     // ZTCL_VM_POOL says another count (0: none).
-    it.vm_host.pool_size = if (h.env("ZTCL_VM_POOL")) |v| std.fmt.parseInt(u32, v, 10) catch 1 else 1;
+    it.hosts.vm.pool_size = if (h.env("ZTCL_VM_POOL")) |v| std.fmt.parseInt(u32, v, 10) catch 1 else 1;
     // The guest of `thread::create -isolation vm`: a kernel and an
     // initramfs with this `ztcl` program as /sbin/ztcl (tools/vm-guest/pack-iso.tcl).
-    it.vm_host.iso_kernel = h.env("ZTCL_VM_ISO_KERNEL") orelse "";
-    it.vm_host.iso_initrd = h.env("ZTCL_VM_ISO_INITRD") orelse "";
+    it.hosts.vm.iso_kernel = h.env("ZTCL_VM_ISO_KERNEL") orelse "";
+    it.hosts.vm.iso_initrd = h.env("ZTCL_VM_ISO_INITRD") orelse "";
     // The console of each guest of a vm thread to stderr, to find why one
     // does not start.
-    it.vm_host.iso_debug = if (h.env("ZTCL_VM_ISO_DEBUG")) |v| std.mem.eql(u8, v, "1") else false;
+    it.hosts.vm.iso_debug = if (h.env("ZTCL_VM_ISO_DEBUG")) |v| std.mem.eql(u8, v, "1") else false;
     if (comptime tcl.microvm.runner_fetch) {
         if (h.io != null) {
-            it.vm_host.fetch = vmFetch;
-            it.vm_host.fetch_ctx = @ptrCast(@constCast(h));
+            it.hosts.vm.fetch = vmFetch;
+            it.hosts.vm.fetch_ctx = @ptrCast(@constCast(h));
         }
     }
     // The `ztcl` program starts the child process of an isolated thread.
@@ -1785,7 +1785,7 @@ pub fn runHost(h: *const Host, setup: ?*const fn (*tcl.Interp) anyerror!void) !v
         }
         // The fixed host of the device APIs, for the docs and the tests.
         if (std.mem.eql(u8, arg, "--fake-device")) {
-            it.device_host = tcl.device_fake.host;
+            it.hosts.device = tcl.device_fake.host;
             continue;
         }
         if (std.mem.eql(u8, arg, "--verbose")) {
@@ -1926,7 +1926,7 @@ pub fn runHost(h: *const Host, setup: ?*const fn (*tcl.Interp) anyerror!void) !v
         }
         if (std.mem.eql(u8, arg, "--net") and i + 1 < args.len) {
             i += 1;
-            it.net = (try tcl.sock.parsePolicy(arena, args[i])) orelse {
+            it.hosts.net = (try tcl.sock.parsePolicy(arena, args[i])) orelse {
                 try out.print("bad network policy \"{s}\"\n", .{args[i]});
                 out.flush() catch {};
                 host.exit(2);
@@ -1999,7 +1999,7 @@ pub fn runHost(h: *const Host, setup: ?*const fn (*tcl.Interp) anyerror!void) !v
             var list: std.ArrayList([]const u8) = .empty;
             var iter = std.mem.tokenizeScalar(u8, args[i], ',');
             while (iter.next()) |w| try list.append(arena, w);
-            it.dde_allow = list.items;
+            it.hosts.dde_allow = list.items;
             continue;
         }
         if (std.mem.eql(u8, arg, "--dde-strict")) {
@@ -2011,7 +2011,7 @@ pub fn runHost(h: *const Host, setup: ?*const fn (*tcl.Interp) anyerror!void) !v
             var list: std.ArrayList([]const u8) = .empty;
             var iter = std.mem.tokenizeScalar(u8, args[i], ',');
             while (iter.next()) |w| try list.append(arena, w);
-            it.registry_allow = list.items;
+            it.hosts.registry_allow = list.items;
             continue;
         }
         if ((std.mem.eql(u8, arg, "--keychain-allow") or std.mem.eql(u8, arg, "--defaults-allow")) and i + 1 < args.len) {
@@ -2019,7 +2019,7 @@ pub fn runHost(h: *const Host, setup: ?*const fn (*tcl.Interp) anyerror!void) !v
             var list: std.ArrayList([]const u8) = .empty;
             var parts = std.mem.tokenizeScalar(u8, args[i], ',');
             while (parts.next()) |part| try list.append(arena, part);
-            if (arg[2] == 'k') it.keychain_allow = list.items else it.defaults_allow = list.items;
+            if (arg[2] == 'k') it.hosts.keychain_allow = list.items else it.hosts.defaults_allow = list.items;
             continue;
         }
         if (std.mem.eql(u8, arg, "--services-allow") and i + 1 < args.len) {
@@ -2027,7 +2027,7 @@ pub fn runHost(h: *const Host, setup: ?*const fn (*tcl.Interp) anyerror!void) !v
             var list: std.ArrayList([]const u8) = .empty;
             var parts = std.mem.tokenizeScalar(u8, args[i], ',');
             while (parts.next()) |part| try list.append(arena, part);
-            it.services_allow = list.items;
+            it.hosts.services_allow = list.items;
             continue;
         }
         if (std.mem.eql(u8, arg, "--credential-allow") and i + 1 < args.len) {
@@ -2035,19 +2035,19 @@ pub fn runHost(h: *const Host, setup: ?*const fn (*tcl.Interp) anyerror!void) !v
             var list: std.ArrayList([]const u8) = .empty;
             var parts = std.mem.tokenizeScalar(u8, args[i], ',');
             while (parts.next()) |part| try list.append(arena, part);
-            it.credential_allow = list.items;
+            it.hosts.credential_allow = list.items;
             continue;
         }
         if (std.mem.eql(u8, arg, "--exec-timeout") and i + 1 < args.len) {
             i += 1;
-            if (comptime exec_ok) it.exec_host.timeout_ms = try std.fmt.parseInt(u32, args[i], 10);
+            if (comptime exec_ok) it.hosts.exec.timeout_ms = try std.fmt.parseInt(u32, args[i], 10);
             continue;
         }
         if (std.mem.eql(u8, arg, "--exec-env") and i + 1 < args.len) {
             i += 1;
             if (comptime exec_ok) {
                 try exec_env.append(arena, try arena.dupeSentinel(u8, args[i], 0));
-                it.exec_host.env = exec_env.items;
+                it.hosts.exec.env = exec_env.items;
             }
             continue;
         }
@@ -2057,7 +2057,7 @@ pub fn runHost(h: *const Host, setup: ?*const fn (*tcl.Interp) anyerror!void) !v
                 var list: std.ArrayList([]const u8) = .empty;
                 var iter = std.mem.tokenizeScalar(u8, args[i], ',');
                 while (iter.next()) |w| try list.append(arena, w);
-                it.exec_host.allow_root = list.items;
+                it.hosts.exec.allow_root = list.items;
             }
             continue;
         }
@@ -2067,7 +2067,7 @@ pub fn runHost(h: *const Host, setup: ?*const fn (*tcl.Interp) anyerror!void) !v
                 var list: std.ArrayList([]const u8) = .empty;
                 var iter = std.mem.tokenizeScalar(u8, args[i], ',');
                 while (iter.next()) |w| try list.append(arena, w);
-                it.exec_host.allow = list.items;
+                it.hosts.exec.allow = list.items;
             }
             continue;
         }
@@ -2079,7 +2079,7 @@ pub fn runHost(h: *const Host, setup: ?*const fn (*tcl.Interp) anyerror!void) !v
             continue;
         }
         if (std.mem.eql(u8, arg, "--code")) {
-            if (comptime exec_ok) it.exec_host.env = code_env;
+            if (comptime exec_ok) it.hosts.exec.env = code_env;
             const rc = try codecmd.run(&it, out, h.in, args[i + 1 ..]);
             out.flush() catch {};
             host.exit(rc);
@@ -2281,8 +2281,8 @@ fn topWhy(e: anyerror) []const u8 {
 /// and the files of the host with `file` or `channels` unless a root
 /// folder came first.
 fn allowCaps(it: *tcl.Interp, h: *const Host, bits: u64, root: ?[]const u8) !void {
-    it.clock_host = h.clock;
-    it.event_host = h.event;
+    it.hosts.clock = h.clock;
+    it.hosts.event = h.event;
     // A write to a closed pipe or socket is an error of the script. It
     // must not end the `ztcl` program.
     if (comptime chan_ok) tcl.sys.ignorePipeSignal();

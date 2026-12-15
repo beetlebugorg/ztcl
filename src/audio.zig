@@ -6,7 +6,7 @@
 //!   ztcl::audio stop HANDLE
 //!   ztcl::audio volume HANDLE ?V?
 //!
-//! The services come from `Interp.device_host` (`device.zig`): `session`,
+//! The services come from `Interp.hosts.device` (`device.zig`): `session`,
 //! `play`, `volume`, and `stop`. The host gets the bytes of an audio file
 //! and decodes them. ztcl reads FILE with the `open` and `read` of the
 //! script, so a sound file follows the root folder and the capabilities
@@ -87,7 +87,7 @@ fn cmdAudio(it: *Interp, argv: []const Value, _: ?*interp.Cmd) Error!Value {
     // The audio engine: its subcommands, and `play` of a sound and
     // `stop` of a voice of it.
     if (try @import("audio/cmd.zig").dispatch(it, sub, argv[2..], readFile)) |v| return v;
-    const host = it.device_host;
+    const host = it.hosts.device;
     const eql = std.mem.eql;
     if (eql(u8, sub, "session")) {
         if (argv.len > 3) return it.wrongArgs("ztcl::audio session ?ambient|playback|solo?");
@@ -203,7 +203,7 @@ const Fake = struct {
 fn fakeInterp(it: *Interp, fake: *Fake) !void {
     try it.init(std.testing.allocator);
     @import("testkit.zig").fakeEvents(it);
-    it.device_host = .{ .ctx = fake, .session = Fake.setSession, .play = Fake.play, .volume = Fake.setVolume, .stop = Fake.stop };
+    it.hosts.device = .{ .ctx = fake, .session = Fake.setSession, .play = Fake.play, .volume = Fake.setVolume, .stop = Fake.stop };
     try it.allow(@backingInt(interp.Capability.audio) | @backingInt(interp.Capability.event));
 }
 
@@ -267,7 +267,7 @@ test "audio: the errors of the arguments and of a host with no service" {
     }
     // A file needs the commands of the channels.
     var fake: Fake = .{};
-    it.device_host = .{ .ctx = &fake, .play = Fake.play };
+    it.hosts.device = .{ .ctx = &fake, .play = Fake.play };
     _ = it.eval("ztcl::audio play beep.wav") catch {};
     try std.testing.expectEqualStrings("a sound file needs the capability channels: use -data", try it.str(it.result));
 }

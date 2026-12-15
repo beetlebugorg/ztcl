@@ -17,7 +17,7 @@ const env = [_][:0]const u8{ "PATH=C:\\Windows\\System32", "SystemRoot=C:\\Windo
 
 fn setup(it: *tcl.Interp, allow: ?[]const []const u8) !void {
     try it.init(t.allocator);
-    it.exec_host = .{ .env = &env, .allow = allow };
+    it.hosts.exec = .{ .env = &env, .allow = allow };
     try it.allow(@backingInt(tcl.interp.Capability.exec) | @backingInt(tcl.interp.Capability.channels));
 }
 
@@ -113,7 +113,7 @@ test "exec on Windows: a program gets SYSTEMROOT when the list of the embedder h
     defer it.deinit();
     // With no SYSTEMROOT, Winsock of the program can not open a socket.
     const bare = [_][:0]const u8{"PATH=C:\\Windows\\System32"};
-    it.exec_host = .{ .env = &bare };
+    it.hosts.exec = .{ .env = &bare };
     try it.allow(@backingInt(tcl.interp.Capability.exec) | @backingInt(tcl.interp.Capability.channels));
     const dir = try ev(&it, "exec cmd.exe /c echo %SYSTEMROOT%");
     try t.expect(std.ascii.endsWithIgnoreCase(dir, "\\Windows"));
@@ -147,7 +147,7 @@ test "exec on Windows: the allowlist, batch files, and the PATH" {
     try t.expectEqualStrings("hi", try ev(&it, "exec C:/Windows/System32/cmd.exe /c echo hi"));
     try t.expectEqualStrings("ZTCL EXEC DENIED", try ev(&it, "catch {exec findstr x << x}; set ::errorCode"));
     try t.expectEqualStrings("ZTCL EXEC DENIED", try ev(&it, "catch {exec relative/cmd.exe}; set ::errorCode"));
-    it.exec_host.allow = null;
+    it.hosts.exec.allow = null;
     // A batch file is refused before any process starts.
     const dir = try testkit.own(t.allocator, ".zig-cache/ztcl-exec-test");
     defer t.allocator.free(dir);
@@ -166,12 +166,12 @@ test "exec on Windows: the allowlist, batch files, and the PATH" {
     // The search skips an empty or relative entry of PATH, and finds the
     // program in a full one.
     const mixed = [_][:0]const u8{"PATH=bin;;.\\x;C:\\Windows\\System32"};
-    it.exec_host.env = &mixed;
+    it.hosts.exec.env = &mixed;
     try t.expectEqualStrings("0", try ev(&it, "catch {exec whoami}"));
     // Relative entries only: no program, and no search of the working
     // folder.
     const rel = [_][:0]const u8{"PATH=.;bin"};
-    it.exec_host.env = &rel;
+    it.hosts.exec.env = &rel;
     try t.expectEqualStrings("1 POSIX", try ev(&it, "list [catch {exec whoami}] [lindex $::errorCode 0]"));
 }
 
@@ -180,7 +180,7 @@ test "exec on Windows: the time limit ends the job with each process in it" {
     var it: tcl.Interp = undefined;
     try setup(&it, null);
     defer it.deinit();
-    it.exec_host.timeout_ms = 500;
+    it.hosts.exec.timeout_ms = 500;
     const t0 = pw.nowMs();
     // cmd.exe starts ping.exe, and the kill of the job ends both.
     try t.expectEqualStrings("1 CHILDKILLED SIGKILL", try ev(&it, "list [catch {exec cmd.exe /c ping -n 30 127.0.0.1}] [lindex $::errorCode 0] [lindex $::errorCode 2]"));
@@ -219,7 +219,7 @@ test "exec on Windows: auto_execok gives the path that exec runs, or an empty st
     try t.expectEqualStrings("0", try ev(&it, "info exists ::auto_execs"));
     try t.expectEqualStrings("wrong # args: should be \"auto_execok name\"", try ev(&it, "catch {auto_execok} m; set m"));
     // With no allowlist, `exec` runs the path.
-    it.exec_host.allow = null;
+    it.hosts.exec.allow = null;
     try t.expect((try ev(&it, "exec {*}[auto_execok whoami]")).len > 0);
     // The library of `package` keeps the command of `exec`.
     try it.allow(@backingInt(tcl.interp.Capability.package));

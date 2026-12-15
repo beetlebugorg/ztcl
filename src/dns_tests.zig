@@ -243,11 +243,11 @@ const Server = struct {
 fn testInterp(it: *tcl.Interp, s: *const Server, policy: []const u8) !void {
     try it.init(t.allocator);
     try it.allow(@backingInt(tcl.interp.Capability.socket) | @backingInt(tcl.interp.Capability.channels) | @backingInt(tcl.interp.Capability.event));
-    it.net = (try tcl.sock.parsePolicy(it.alloc(), policy)).?;
+    it.hosts.net = (try tcl.sock.parsePolicy(it.alloc(), policy)).?;
     const list = try it.alloc().alloc(sys.Addr, 1);
     list[0] = s.addr;
-    it.dns_servers = list;
-    it.dns_timeout_ms = 1500;
+    it.hosts.dns_servers = list;
+    it.hosts.dns_timeout_ms = 1500;
 }
 
 test "dns: the client reads A, AAAA, a CNAME chain, and a missing name" {
@@ -513,12 +513,12 @@ test "dns: a name below local goes to mDNS with no search name, and the policy h
     const before = s.queries.load(.monotonic);
     var it: tcl.Interp = undefined;
     try testInterp(&it, &s, "loopback");
-    it.mdns_target = s.addr;
+    it.hosts.mdns_target = s.addr;
     try t.expectEqualStrings("ZTCL NET DENIED", try ev(&it, "catch {socket printer.local 80} m o; dict get $o -errorcode"));
     try t.expectEqual(before, s.queries.load(.monotonic));
-    it.net = (try tcl.sock.parsePolicy(it.alloc(), "allow=printer.local")).?;
+    it.hosts.net = (try tcl.sock.parsePolicy(it.alloc(), "allow=printer.local")).?;
     try t.expectEqualStrings("couldn't open socket: the network policy does not allow the host \"printer.local\"", try ev(&it, "catch {socket printer.local 80} m; set m"));
-    it.net = (try tcl.sock.parsePolicy(it.alloc(), "allow=printer.local,127.0.0.1")).?;
+    it.hosts.net = (try tcl.sock.parsePolicy(it.alloc(), "allow=printer.local,127.0.0.1")).?;
     const got = try ev(&it,
         \\set srv [socket -server {apply {{c a p} {close $c}}} -myaddr 127.0.0.1 0]
         \\set c [socket printer.local [lindex [fconfigure $srv -sockname] 2]]
@@ -549,7 +549,7 @@ test "dns: socket -async returns before the answer, and the channel gets its res
         var it: tcl.Interp = undefined;
         try testInterp(&it, &s, "allow=*.example.test,127.0.0.1");
         defer it.deinit();
-        it.event_host = .{ .now = evNow, .sleep = evSleep };
+        it.hosts.event = .{ .now = evNow, .sleep = evSleep };
         // No answer comes: the call returns at once, and the error of the
         // channel is the time out.
         const begin = meter.monoNs();
@@ -595,7 +595,7 @@ test "dns: the cache keeps an answer for its TTL, and the policy checks each use
     var it: tcl.Interp = undefined;
     try testInterp(&it, &s, "any");
     defer it.deinit();
-    it.event_host = .{ .now = evNow, .sleep = evSleep };
+    it.hosts.event = .{ .now = evNow, .sleep = evSleep };
     _ = try ev(&it, "set srv [socket -server {apply {{c a p} {close $c}}} -myaddr 127.0.0.1 0]; set port [lindex [fconfigure $srv -sockname] 2]");
     _ = try ev(&it, "close [socket here.example.test $port]");
     const q = s.queries.load(.monotonic);
@@ -614,7 +614,7 @@ test "dns: the cache keeps an answer for its TTL, and the policy checks each use
     // refuses it again with no new query. The policy refuses before a
     // connect: a connect to that address waits 75 s on macOS, longer
     // than the TTL of the answer.
-    it.net = (try tcl.sock.parsePolicy(it.alloc(), "allow=*.example.test:80")).?;
+    it.hosts.net = (try tcl.sock.parsePolicy(it.alloc(), "allow=*.example.test:80")).?;
     try t.expectEqualStrings("ZTCL NET DENIED", try ev(&it, "catch {socket meta.example.test 80} m o; dict get $o -errorcode"));
     const q3 = s.queries.load(.monotonic);
     try t.expect(q3 > q2);
@@ -677,7 +677,7 @@ test "dns: the resolver of Windows gives the addresses of localhost" {
     for (out.items) |addr| try t.expect(tcl.sock.isLocal(addr));
 }
 
-/// A fake `Interp.net_ask`: it counts the questions, keeps the last host
+/// A fake `Interp.hosts.net_ask`: it counts the questions, keeps the last host
 /// and port, and with `grant` sets the policy `to`.
 const FakeAsk = struct {
     asks: u32 = 0,
@@ -694,7 +694,7 @@ const FakeAsk = struct {
         @memcpy(f.host[0..f.host_len], host[0..f.host_len]);
         f.port = port;
         if (!f.grant) return false;
-        it.net = (tcl.sock.parsePolicy(it.alloc(), f.to) catch return false).?;
+        it.hosts.net = (tcl.sock.parsePolicy(it.alloc(), f.to) catch return false).?;
         return true;
     }
 };
@@ -709,8 +709,8 @@ test "dns: net_ask asks the embedder at a refusal, and the new policy is checked
     try testInterp(&it, &s, "loopback");
     defer it.deinit();
     var f: FakeAsk = .{};
-    it.net_ask = FakeAsk.ask;
-    it.net_ask_ctx = &f;
+    it.hosts.net_ask = FakeAsk.ask;
+    it.hosts.net_ask_ctx = &f;
     const port = try ev(&it, "set srv [socket -server {apply {{c a p} {close $c}}} -myaddr 127.0.0.1 0]; lindex [fconfigure $srv -sockname] 2");
     const connect = try std.fmt.allocPrint(it.alloc(), "if {{[catch {{close [socket here.example.test {s}]}} m o]}} {{dict get $o -errorcode}} else {{set _ ok}}", .{port});
     // A no: the error of the policy, and no query.
@@ -730,7 +730,7 @@ test "dns: net_ask asks the embedder at a refusal, and the new policy is checked
     try t.expectEqual(@as(u32, 2), f.asks);
     // An address that the policy refuses after the lookup asks too. A
     // yes that does not allow it still gives the error of the policy.
-    it.net = (try tcl.sock.parsePolicy(it.alloc(), "allow=here.example.test")).?;
+    it.hosts.net = (try tcl.sock.parsePolicy(it.alloc(), "allow=here.example.test")).?;
     f.to = "allow=here.example.test";
     try t.expectEqualStrings("ZTCL NET DENIED", try ev(&it, connect));
     try t.expectEqual(@as(u32, 3), f.asks);

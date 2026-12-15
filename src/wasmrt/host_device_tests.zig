@@ -30,7 +30,7 @@ fn run(script: []const u8, c: u32, fake: bool) ![]const u8 {
     defer it.deinit();
     it.compute_limit = 10_000_000;
     @import("../testkit.zig").fakeEvents(&it);
-    if (fake) it.device_host = tcl.device_fake.host;
+    if (fake) it.hosts.device = tcl.device_fake.host;
     try it.allow(c);
     const text = try std.mem.concat(std.testing.allocator, u8, &.{ setup, script });
     defer std.testing.allocator.free(text);

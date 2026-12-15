@@ -17,7 +17,7 @@ test "event: vwait of a host that runs the events names the variable" {
         defer it.deinit();
         if (nine) it.tcl = .v9_1;
         try it.allow(@backingInt(interp.Capability.event));
-        it.event_host = .{ .now = tk.now, .sleep = null };
+        it.hosts.event = .{ .now = tk.now, .sleep = null };
         try std.testing.expectEqualStrings("can't wait for variable \"y\": the host runs the events", try tk.eval(&it, "catch {vwait y} m; set m"));
     }
 }
@@ -29,7 +29,7 @@ test "event: after with a time past the end of the clock is an error in Tcl 9 (#
     defer it.deinit();
     it.tcl = .v9_1;
     try it.allow(@backingInt(interp.Capability.event));
-    it.event_host = .{ .now = tk.now, .sleep = null };
+    it.hosts.event = .{ .now = tk.now, .sleep = null };
     // timer-12.9 of Tcl 9.1.
     try std.testing.expectEqualStrings("1 {time too far away} 0", try tk.eval(&it,
         \\set r [list [catch {after 9223372036854776 s {}} m] $m]

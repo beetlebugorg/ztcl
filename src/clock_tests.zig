@@ -60,7 +60,7 @@ test "timerate -calibrate keeps the overhead for the next timerate" {
     try it.init(t.allocator);
     defer it.deinit();
     try it.allow(@backingInt(tcl.interp.Capability.clock));
-    it.clock_host = .{ .now = Tick.now };
+    it.hosts.clock = .{ .now = Tick.now };
     // Each run reads the clock once: 10 µs, and the last read 10 more.
     try t.expectEqualStrings("12.5 µs/#-overhead 12.500000 µs/# 4 # 80000 #/sec", try ev(&it, "timerate -calibrate {} 1000 4"));
     try t.expectEqualStrings("0.000000 µs/# 4 # 1000000.000 #/sec 0.000 net-ms", try ev(&it, "timerate {} 1000 4"));

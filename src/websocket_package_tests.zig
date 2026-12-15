@@ -28,8 +28,8 @@ fn setup(it: *tcl.Interp, caps: u64) !void {
     try it.allow(caps);
     // The event loop and the clock run in real time: the sockets are real,
     // and a poll of them waits in real time.
-    it.event_host = .{ .now = now, .sleep = sleep };
-    it.clock_host = .{ .now = now };
+    it.hosts.event = .{ .now = now, .sleep = sleep };
+    it.hosts.clock = .{ .now = now };
 }
 
 const all_caps = @backingInt(Cap.package) | @backingInt(Cap.socket) | @backingInt(Cap.channels) |

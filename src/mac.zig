@@ -4,8 +4,8 @@
 //!   ztcl::mac::keychain get|set|delete service account ?secret?   (`keychain`)
 //!   ztcl::mac::defaults get|set|delete domain key ?value?         (`defaults`)
 //!
-//! `keychain` reaches only the services of `Interp.keychain_allow`, and
-//! `defaults` only the domains of `Interp.defaults_allow`. An empty list
+//! `keychain` reaches only the services of `Interp.hosts.keychain_allow`, and
+//! `defaults` only the domains of `Interp.hosts.defaults_allow`. An empty list
 //! reaches none. A keychain item is a generic password of the login
 //! keychain. A secret is bytes: `set` stores the UTF-8 of its string,
 //! and `get` gives the stored bytes as a string. A default is a
@@ -55,7 +55,7 @@ fn cmdKeychain(it: *Interp, args: []const Value, _: ?*interp.Cmd) Error!Value {
     if (!set and !std.mem.eql(u8, sub, "get") and !std.mem.eql(u8, sub, "delete"))
         return it.fail("bad option \"{s}\": must be delete, get, or set", .{sub});
     if (args.len != @as(usize, if (set) 5 else 4)) return it.wrongArgs(usage);
-    if (!allowed(it.keychain_allow, service))
+    if (!allowed(it.hosts.keychain_allow, service))
         return it.failCode("ZTCL MAC DENIED", "the keychain service \"{s}\" is not in the allow list", .{service});
     if (comptime !on_mac) return unavailable(it, "ztcl::mac::keychain");
     const fw = api.load() orelse return it.failCode("ZTCL MAC LOAD", "could not load the Security framework", .{});
@@ -91,7 +91,7 @@ fn cmdDefaults(it: *Interp, args: []const Value, _: ?*interp.Cmd) Error!Value {
     if (!set and !std.mem.eql(u8, sub, "get") and !std.mem.eql(u8, sub, "delete"))
         return it.fail("bad option \"{s}\": must be delete, get, or set", .{sub});
     if (args.len != @as(usize, if (set) 5 else 4)) return it.wrongArgs(usage);
-    if (!allowed(it.defaults_allow, domain))
+    if (!allowed(it.hosts.defaults_allow, domain))
         return it.failCode("ZTCL MAC DENIED", "the defaults domain \"{s}\" is not in the allow list", .{domain});
     if (comptime !on_mac) return unavailable(it, "ztcl::mac::defaults");
     const fw = api.load() orelse return it.failCode("ZTCL MAC LOAD", "could not load CoreFoundation", .{});

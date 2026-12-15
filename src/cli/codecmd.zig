@@ -81,8 +81,8 @@ pub fn run(it: *tcl.Interp, out: *Io.Writer, in: *Io.Reader, words: []const []co
         // variable: `::env` gets the environment of `exec`.
         var pairs: std.ArrayList(tcl.Value) = .empty;
         // A target with no `exec` has no such environment.
-        if (comptime @hasField(@TypeOf(it.exec_host), "env")) {
-            for (it.exec_host.env) |e| {
+        if (comptime @hasField(@TypeOf(it.hosts.exec), "env")) {
+            for (it.hosts.exec.env) |e| {
                 const eq = std.mem.indexOfScalar(u8, e, '=') orelse continue;
                 try pairs.append(a, .{ .str = e[0..eq] });
                 try pairs.append(a, .{ .str = e[eq + 1 ..] });

@@ -4,7 +4,7 @@
 //!
 //!   ztcl::notify title ?-subtitle text? ?-body text?
 //!
-//! An embedder can give `Interp.notify_host`, which gets each
+//! An embedder can give `Interp.hosts.notify`, which gets each
 //! notification in place of the system: a ztk app in an app bundle uses
 //! `UNUserNotificationCenter` there, and the tests record the calls.
 //! With no host, macOS runs `osascript` with `display notification`. The
@@ -80,7 +80,7 @@ fn cmdNotify(it: *Interp, args: []const Value, _: ?*interp.Cmd) Error!Value {
     try checkText(it, "title", note.title, max_title);
     try checkText(it, "subtitle", note.subtitle, max_title);
     try checkText(it, "body", note.body, max_body);
-    if (it.notify_host) |h| {
+    if (it.hosts.notify) |h| {
         if (!h.show(h.ctx, &note)) return failed(it);
         return .{ .str = "" };
     }
@@ -146,8 +146,8 @@ pub const lin = if (on_linux) struct {
 
     pub fn show(it: *Interp, note: *const Note) Error!void {
         const a = it.alloc();
-        const address = it.dbus_session orelse
-            (bus.sessionAddress(a, it.host_env) catch return error.OutOfMemory) orelse
+        const address = it.hosts.dbus_session orelse
+            (bus.sessionAddress(a, it.hosts.env) catch return error.OutOfMemory) orelse
             return noService(it, "no D-Bus session bus");
         var c = bus.connect(it, address, bus.deadlineIn(timeout)) catch |e| switch (e) {
             error.TclError => return noService(it, it.str(it.result) catch "no D-Bus session bus"),

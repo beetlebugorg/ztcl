@@ -119,7 +119,7 @@ fn hostLocal(ctx: ?*anyopaque, a: std.mem.Allocator) ?[]const u8 {
 /// Turns on `clock` with the time and the zones of the host, in
 /// `ztcl-host.wasm` only. Gives 0, or 1 when the memory is full.
 fn ztcl_clock_allow(h: *Handle) callconv(.c) i32 {
-    h.it.clock_host = .{ .now = hostNow, .zone = hostZone, .local = hostLocal };
+    h.it.hosts.clock = .{ .now = hostNow, .zone = hostZone, .local = hostLocal };
     h.it.allow(@backingInt(Capability.clock)) catch return 1;
     return 0;
 }
@@ -135,7 +135,7 @@ fn eventNow(ctx: ?*anyopaque) i64 {
 /// The host runs the events with `ztcl_run_events`, so `vwait` and a
 /// plain `after ms` give an error. Gives 0, or 1 when the memory is full.
 fn ztcl_events_allow(h: *Handle) callconv(.c) i32 {
-    h.it.event_host = .{ .ctx = h, .now = eventNow, .sleep = null };
+    h.it.hosts.event = .{ .ctx = h, .now = eventNow, .sleep = null };
     h.it.allow(@backingInt(Capability.event)) catch return 1;
     return 0;
 }
@@ -169,12 +169,12 @@ fn micInputs(_: ?*anyopaque, a: std.mem.Allocator, out: *std.ArrayList(u8)) bool
 /// events, so the host turns on `event` too. Gives 0, or 1 when the
 /// memory is full.
 fn ztcl_mic_allow(h: *Handle) callconv(.c) i32 {
-    var dh = h.it.device_host orelse @import("device.zig").Host{};
+    var dh = h.it.hosts.device orelse @import("device.zig").Host{};
     dh.ctx = h;
     dh.mic_open = micOpen;
     dh.mic_close = micClose;
     dh.mic_inputs = micInputs;
-    h.it.device_host = dh;
+    h.it.hosts.device = dh;
     h.it.allow(@backingInt(Capability.audio) | @backingInt(Capability.mic)) catch return 1;
     return 0;
 }
@@ -189,10 +189,10 @@ fn screenStart(ctx: ?*anyopaque, j: *screen_job.Job, _: screen_job.Request) bool
 /// `ztcl-host.wasm`. The page takes the picture with getDisplayMedia.
 /// Gives 0, or 1 when the memory is full.
 fn ztcl_screen_allow(h: *Handle) callconv(.c) i32 {
-    var dh = h.it.device_host orelse @import("device.zig").Host{};
+    var dh = h.it.hosts.device orelse @import("device.zig").Host{};
     dh.ctx = h;
     dh.screenshot = screenStart;
-    h.it.device_host = dh;
+    h.it.hosts.device = dh;
     h.it.allow(@backingInt(Capability.screen) | @backingInt(Capability.event)) catch return 1;
     return 0;
 }
@@ -884,12 +884,12 @@ fn ztcl_allow(h: *Handle, bits: u32) callconv(.c) i32 {
     if (bits & ~ok != 0) return 2;
     if (shared) {
         const wt = @import("webthread.zig");
-        h.it.clock_host = .{ .now = wt.nowMicros };
-        h.it.event_host = .{ .now = wt.nowMicros, .sleep = wt.sleepMicros };
+        h.it.hosts.clock = .{ .now = wt.nowMicros };
+        h.it.hosts.event = .{ .now = wt.nowMicros, .sleep = wt.sleepMicros };
         h.it.allow(bits) catch return 1;
     } else {
         const t = @backingInt(Capability.thread);
-        h.it.clock_host = .{ .now = webasync.nowMicros };
+        h.it.hosts.clock = .{ .now = webasync.nowMicros };
         h.it.allow(bits & ~t) catch return 1;
         if (bits & t != 0) webasync.register(&h.it) catch return 1;
     }

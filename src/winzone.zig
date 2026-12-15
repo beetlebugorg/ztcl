@@ -260,7 +260,7 @@ test "winzone: a TZif file of a rule gives the times of the rule" {
     try it.init(std.testing.allocator);
     defer it.deinit();
     try it.allow(@backingInt(tcl.interp.Capability.clock));
-    it.clock_host = .{ .now = Ctx.now, .local = Ctx.loc };
+    it.hosts.clock = .{ .now = Ctx.now, .local = Ctx.loc };
     // January and July of 2030, New York.
     try std.testing.expectEqualStrings("2030-01-15 06:00 -0500 | 2030-07-15 08:00 -0400", try it.str(try it.eval("string cat [clock format 1894705200 -format {%Y-%m-%d %H:%M %z}] { | } [clock format 1910347200 -format {%Y-%m-%d %H:%M %z}]")));
 }

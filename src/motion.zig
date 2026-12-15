@@ -6,7 +6,7 @@
 //!   ztcl::motion cancel HANDLE
 //!
 //! The services come from `motion_has` and `motion` of
-//! `Interp.device_host`, the table of `device.zig`, and the handles,
+//! `Interp.hosts.device`, the table of `device.zig`, and the handles,
 //! the sink, and the event loop are those of `device.zig`. The host
 //! converts each reading to the units and axes of the design: m/s² with
 //! gravity, rad/s, a quaternion in the frame east, north, up, and
@@ -43,7 +43,7 @@ fn cmdMotion(it: *Interp, argv: []const Value, _: ?*interp.Cmd) Error!Value {
     if (argv.len < 2) return it.wrongArgs("ztcl::motion subcommand ?arg ...?");
     const sub = try it.str(argv[1]);
     const eql = std.mem.eql;
-    const host = it.device_host;
+    const host = it.hosts.device;
     if (eql(u8, sub, "has")) {
         if (argv.len != 3) return it.wrongArgs("ztcl::motion has kind");
         const kind = try device.enumArg(device.MotionKind, it, argv[2], "sensor", kinds);
@@ -126,8 +126,8 @@ test "motion: has, watch, the dicts, and cancel" {
     var it: Interp = undefined;
     try it.init(std.testing.allocator);
     defer it.deinit();
-    it.event_host = .{ .now = fakeNow, .sleep = fakeSleep };
-    it.device_host = .{ .ctx = &fake, .motion_has = Fake.has, .motion = Fake.motion, .stop = Fake.stop };
+    it.hosts.event = .{ .now = fakeNow, .sleep = fakeSleep };
+    it.hosts.device = .{ .ctx = &fake, .motion_has = Fake.has, .motion = Fake.motion, .stop = Fake.stop };
     try it.allow(@backingInt(interp.Capability.sensors) | @backingInt(interp.Capability.event));
     try std.testing.expectEqualStrings("1 0", try it.str(try it.eval("list [ztcl::motion has gyroscope] [ztcl::motion has heading]")));
     try std.testing.expectEqualStrings("motion1", try it.str(try it.eval("set h [ztcl::motion watch accelerometer -command {lappend ::got}]")));

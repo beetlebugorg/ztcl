@@ -137,7 +137,7 @@ fn runTaped(t: *tcl.tape.Tape, script: []const u8, probes: []const []const u8, b
     var it: tcl.Interp = undefined;
     try it.init(std.testing.allocator);
     defer it.deinit();
-    it.clock_host = .{ .now = fakeClock };
+    it.hosts.clock = .{ .now = fakeClock };
     try it.allow(@backingInt(tcl.interp.Capability.clock));
     it.output = .{ .ctx = buf, .write = outText };
     return debug.run(&it, script, .{ .tape = t, .probes = probes });
@@ -204,7 +204,7 @@ fn runFiles(t: *tcl.tape.Tape, pre: []const u8, script: []const u8, buf: *std.Ar
     try it.init(std.testing.allocator);
     defer it.deinit();
     try it.allow(@backingInt(tcl.interp.Capability.file) | @backingInt(tcl.interp.Capability.channels) | @backingInt(tcl.interp.Capability.exec));
-    it.exec_host = .{ .allow = &.{"echo"}, .timeout_ms = 5000, .env = &.{"PATH=/usr/bin:/bin"} };
+    it.hosts.exec = .{ .allow = &.{"echo"}, .timeout_ms = 5000, .env = &.{"PATH=/usr/bin:/bin"} };
     try tcl.fsroot.setRoot(&it, ".zig-cache");
     _ = it.eval(try testkit.ownIn(it.alloc(), pre)) catch |e| {
         std.debug.print("setup: {s}\n", .{try it.str(it.result)});
@@ -731,7 +731,7 @@ fn runSockets(t: *tcl.tape.Tape, script: []const u8, buf: *std.ArrayList(u8), ou
     try it.init(std.testing.allocator);
     defer it.deinit();
     try it.allow(@backingInt(tcl.interp.Capability.socket) | @backingInt(tcl.interp.Capability.channels) | @backingInt(tcl.interp.Capability.event));
-    it.event_host = .{ .now = realNow, .sleep = realSleep };
+    it.hosts.event = .{ .now = realNow, .sleep = realSleep };
     it.output = .{ .ctx = buf, .write = out };
     return debug.run(&it, script, .{ .tape = t });
 }

@@ -14,7 +14,7 @@ const env = [_][:0]const u8{ "PATH=C:\\Windows\\System32", "SystemRoot=C:\\Windo
 
 fn setup(it: *tcl.Interp) !void {
     try it.init(t.allocator);
-    it.exec_host = .{ .env = &env };
+    it.hosts.exec = .{ .env = &env };
     try it.allow(@backingInt(tcl.interp.Capability.exec) | @backingInt(tcl.interp.Capability.channels));
 }
 

@@ -147,7 +147,7 @@ fn capture(it: *Interp, args: []const Value) Error!Value {
     const timeout: u32 = o.timeout orelse if (o.interactive) interactive_timeout else default_timeout;
     const out: job.Output = .{ .region = o.region, .data = o.data, .file = o.file };
     // A host with a screenshot of its own: the web, iOS, and Android.
-    if (it.device_host) |h| if (h.screenshot != null) {
+    if (it.hosts.device) |h| if (h.screenshot != null) {
         const script = o.command orelse return unsupported(it, "a screenshot on this platform waits for the user: it needs -command");
         var req: HostStart = .{ .host = h, .req = .{ .interactive = o.interactive, .display = o.display orelse "", .window = if (o.window) |w| w else null, .timeout_ms = timeout } };
         try job.begin(it, script, timeout, out, finishPng, hostStart, &req);
@@ -248,7 +248,7 @@ fn codeIs(it: *Interp, code: []const u8) bool {
 
 /// The value of `name` in the environment of the host, or null.
 fn env(it: *Interp, name: []const u8) ?[]const u8 {
-    for (it.host_env) |e| {
+    for (it.hosts.env) |e| {
         if (e.len > name.len and e[name.len] == '=' and std.mem.startsWith(u8, e, name)) {
             const v = e[name.len + 1 ..];
             return if (v.len == 0) null else v;

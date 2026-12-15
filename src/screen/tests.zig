@@ -62,7 +62,7 @@ test "ztcl::screen with no display and no bus is UNSUPPORTED" {
     defer it.deinit();
     try it.allow(@backingInt(cap.screen));
     // No DISPLAY, no WAYLAND_DISPLAY, and a bus that is not there.
-    it.dbus_session = "unix:path=/nonexistent/ztcl-bus";
+    it.hosts.dbus_session = "unix:path=/nonexistent/ztcl-bus";
     try t.expectEqualStrings("ZTCL SCREEN UNSUPPORTED", try ev(&it, "catch {ztcl::screen capture} m o; dict get $o -errorcode"));
     try t.expectEqualStrings("ZTCL SCREEN UNSUPPORTED", try ev(&it, "catch {ztcl::screen displays} m o; dict get $o -errorcode"));
     try t.expectEqualStrings("ZTCL SCREEN UNSUPPORTED", try ev(&it, "catch {ztcl::screen capture -display 0} m o; dict get $o -errorcode"));
@@ -218,7 +218,7 @@ test "ztcl::screen on a real Xvfb server: capture, -region, -data, and displays"
         _ = ev(&it, "catch {close $::x}") catch {};
     }
     const env = [_][:0]const u8{try std.fmt.allocPrintSentinel(it.alloc(), "DISPLAY=:{d}", .{n}, 0)};
-    it.host_env = &env;
+    it.hosts.env = &env;
     // A picture of the whole screen: a PNG file of the temp folder.
     const path = try ev(&it, "ztcl::screen capture");
     defer _ = std.Io.Dir.cwd().deleteFile(t.io, path) catch {};
@@ -280,7 +280,7 @@ test "ztcl::screen capture -command with a host that answers, refuses, or is lat
     try it.allow(@backingInt(cap.screen) | @backingInt(cap.event));
     testkit.clock = 0;
     testkit.fakeEvents(&it);
-    it.device_host = .{ .screenshot = FakeShot.answer };
+    it.hosts.device = .{ .screenshot = FakeShot.answer };
     // The host takes its time, so the command needs -command.
     try t.expectEqualStrings("ZTCL SCREEN UNSUPPORTED", try ev(&it, "catch {ztcl::screen capture} m o; dict get $o -errorcode"));
     try t.expectEqualStrings("", try ev(&it, "ztcl::screen capture -interactive -display d1 -region {1 0 5 5} -data -command {set ::got}"));
@@ -301,13 +301,13 @@ test "ztcl::screen capture -command with a host that answers, refuses, or is lat
     // With no -region, the result is the PNG of the host, still whole
     // after the job goes away.
     try t.expectEqualStrings("2 2", try ev(&it, "ztcl::screen capture -data -command {set ::got}; update; binary scan [dict get $::got result] @16IuIu w h; list $w $h"));
-    it.device_host = .{ .screenshot = FakeShot.refuse };
+    it.hosts.device = .{ .screenshot = FakeShot.refuse };
     try t.expectEqualStrings("{the user said no} {ZTCL SCREEN DENIED}", try ev(&it, "ztcl::screen capture -command {set ::got}; update; list [dict get $::got error] [dict get $::got code]"));
-    it.device_host = .{ .screenshot = FakeShot.decline };
+    it.hosts.device = .{ .screenshot = FakeShot.decline };
     try t.expectEqualStrings("ZTCL SCREEN UNSUPPORTED", try ev(&it, "ztcl::screen capture -command {set ::got}; update; dict get $::got code"));
     // A host that is late: the deadline comes first, and its answer after
     // that changes nothing.
-    it.device_host = .{ .screenshot = FakeShot.keep };
+    it.hosts.device = .{ .screenshot = FakeShot.keep };
     try t.expectEqualStrings("{} {ZTCL SCREEN TIMEOUT}", try ev(&it,
         \\set ::got {}
         \\ztcl::screen capture -timeout 100 -command {set ::got}
@@ -329,7 +329,7 @@ test "ztcl::screen capture -command on a host with no picture gives the error to
     defer it.deinit();
     try it.allow(@backingInt(cap.screen) | @backingInt(cap.event));
     testkit.fakeEvents(&it);
-    it.dbus_session = "unix:path=/nonexistent/ztcl-bus";
+    it.hosts.dbus_session = "unix:path=/nonexistent/ztcl-bus";
     try t.expectEqualStrings("ZTCL SCREEN UNSUPPORTED", try ev(&it, "ztcl::screen capture -command {set ::got}; update; dict get $::got code"));
 }
 

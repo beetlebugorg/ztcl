@@ -3369,7 +3369,7 @@ test "jit: named code of events stays in its part of the JIT memory" {
     it.gc.on = false;
     try it.allow(@backingInt(tcl.interp.Capability.event));
     event_ticks = 0;
-    it.event_host = .{ .now = eventNow, .sleep = eventSleep };
+    it.hosts.event = .{ .now = eventNow, .sleep = eventSleep };
     if (!it.enableJit(.{})) return error.SkipZigTest;
     // Each event has its own text, so the text cache has no hit. The
     // body and the step of the loop are new named Code values that each
@@ -3398,7 +3398,7 @@ test "jit: an event script that comes again compiles one time" {
     defer freeInterp(it);
     try it.allow(@backingInt(tcl.interp.Capability.event));
     event_ticks = 0;
-    it.event_host = .{ .now = eventNow, .sleep = eventSleep };
+    it.hosts.event = .{ .now = eventNow, .sleep = eventSleep };
     if (!it.enableJit(.{})) return error.SkipZigTest;
     // The text cache gives each event the same script, so the Code of
     // the loop is the same value at each event.

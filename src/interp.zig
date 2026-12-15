@@ -1101,6 +1101,73 @@ pub const Gc = struct {
     pins: std.ArrayList(usize) = .empty,
 };
 
+/// The services that the embedder gives an interpreter: the hosts of
+/// the clock, the events, the processes, and the devices, the grants
+/// of the capabilities, and the network policy (ztcl#1638).
+pub const Hosts = struct {
+    /// The time and zone callbacks of the `clock` capability.
+    clock: ?@import("clock.zig").Host = null,
+    /// The clock and the sleep of the event loop, from the embedder.
+    event: ?@import("event.zig").Host = null,
+    /// The opener of `ztcl::open`, from the embedder. Null: the system.
+    launch: ?@import("launch.zig").Host = null,
+    /// The registry keys that `ztcl::win::registry` reaches, with the keys
+    /// below them. Empty: no key.
+    registry_allow: []const []const u8 = &.{},
+    /// The services of `ztcl::win::credential`. Empty: none.
+    credential_allow: []const []const u8 = &.{},
+    /// The keychain services of `ztcl::mac::keychain`. Empty: none.
+    keychain_allow: []const []const u8 = &.{},
+    /// The services of the client side of `dde` ("*" for each). Empty:
+    /// none.
+    dde_allow: []const []const u8 = &.{},
+    /// The defaults domains of `ztcl::mac::defaults`. Empty: none.
+    defaults_allow: []const []const u8 = &.{},
+    /// The DNS-SD service types of `ztcl::device services`, such as
+    /// `_http._tcp` (#2183). Empty: none.
+    services_allow: []const []const u8 = &.{},
+    /// The notifier of `ztcl::notify`, from the embedder. Null: the system.
+    notify: ?@import("notify.zig").Host = null,
+    /// The device services of the embedder for `ztcl::device`, and the
+    /// state of its watches.
+    device: ?@import("device.zig").Host = null,
+    /// The limits of the guests of `ztcl::vm`.
+    vm: @import("microvm.zig").Host = .{},
+    /// The network policy of `socket`. The embedder sets it.
+    net: @import("sock.zig").Policy = .loopback,
+    /// Asked when the network policy refuses a connection of the root
+    /// interpreter to `host` and `port`, or the DNS lookup of `host`,
+    /// with `net_ask_ctx`: the embedder can show a dialog
+    /// (beetlebugorg/ztk#1937). When it returns true, it has changed
+    /// `net`, and the check runs once again with the new policy. A child
+    /// interpreter never asks: its parent gives its policy.
+    net_ask: ?*const fn (ctx: ?*anyopaque, it: *Interp, host: []const u8, port: u16) bool = null,
+    net_ask_ctx: ?*anyopaque = null,
+    /// The name servers of the DNS client of `socket` (`dns.zig`), with
+    /// their ports. Null: the servers of the system. The embedder sets
+    /// it on the root interpreter; a script cannot change it.
+    dns_servers: ?[]const @import("sys.zig").Addr = null,
+    /// The address of the mDNS queries of the names below `local`.
+    /// Null: the group of RFC 6762. The tests give a server on loopback.
+    mdns_target: ?@import("sys.zig").Addr = null,
+    /// The longest time of one DNS lookup, in milliseconds.
+    dns_timeout_ms: u32 = 5000,
+    /// The answers of the DNS client, on the root interpreter
+    /// (`dns.Cache`). Its records come from the backing allocator.
+    dns_cache: @import("dns.zig").Cache = .{},
+    /// The program list, the time limit, and the environment of `exec`.
+    exec: ProcHost = .{},
+    /// The environment of the host as `NAME=VALUE`, from the embedder:
+    /// the capability `env` puts it in the array `env`, and `exec` gives
+    /// it to each program when `exec_host.env` has no environment of its
+    /// own (ztcl#1179). Empty: the embedder gives no environment.
+    env: []const [:0]const u8 = &.{},
+    /// The address of the session bus of `ztcl::linux::dbus`, from the
+    /// embedder. Null: `DBUS_SESSION_BUS_ADDRESS` of `host_env`, else
+    /// `$XDG_RUNTIME_DIR/bus`.
+    dbus_session: ?[]const u8 = null,
+};
+
 pub const Interp = struct {
     counter: Counting,
     /// The heap of this interpreter when it is the root of a tree.
@@ -1438,46 +1505,20 @@ pub const Interp = struct {
     owned_elem: ?OwnedElem = null,
     /// The bits of the capabilities that are on.
     capabilities: u64 = 0,
-    /// The time and zone callbacks of the `clock` capability.
-    clock_host: ?@import("clock.zig").Host = null,
+    /// The services of the embedder and the grants of the capabilities.
+    hosts: Hosts = .{},
     clock: @import("clock.zig").State = .{},
-    /// The clock and the sleep of the event loop, from the embedder.
-    event_host: ?@import("event.zig").Host = null,
     /// The channels of the embedder outside `chan.zig`, such as the
     /// channels in memory of `wasmfiles.zig`. Null: none.
     soft_chans: ?*const SoftChans = null,
-    /// The opener of `ztcl::open`, from the embedder. Null: the system.
-    launch_host: ?@import("launch.zig").Host = null,
-    /// The registry keys that `ztcl::win::registry` reaches, with the keys
-    /// below them. Empty: no key.
-    registry_allow: []const []const u8 = &.{},
-    /// The services of `ztcl::win::credential`. Empty: none.
-    credential_allow: []const []const u8 = &.{},
-    /// The keychain services of `ztcl::mac::keychain`. Empty: none.
-    keychain_allow: []const []const u8 = &.{},
-    /// The services of the client side of `dde` ("*" for each). Empty:
-    /// none.
-    dde_allow: []const []const u8 = &.{},
     /// True: `dde servername` needs `-handler`, so no script of another
     /// program runs as it is.
     dde_strict: bool = false,
     /// True once `load {} Dde` made the command `dde` here.
     dde_loaded: bool = false,
-    /// The defaults domains of `ztcl::mac::defaults`. Empty: none.
-    defaults_allow: []const []const u8 = &.{},
-    /// The DNS-SD service types of `ztcl::device services`, such as
-    /// `_http._tcp` (#2183). Empty: none.
-    services_allow: []const []const u8 = &.{},
-    /// The notifier of `ztcl::notify`, from the embedder. Null: the system.
-    notify_host: ?@import("notify.zig").Host = null,
-    /// The device services of the embedder for `ztcl::device`, and the
-    /// state of its watches.
-    device_host: ?@import("device.zig").Host = null,
     device: ?*@import("device.zig").State = null,
     /// The templates and the partials of `ztcl::template` (template/render.zig).
     template: ?*@import("template/render.zig").State = null,
-    /// The limits of the guests of `ztcl::vm`.
-    vm_host: @import("microvm.zig").Host = .{},
     vm_state: ?*anyopaque = null,
     /// The `ztcl` program of the child process of an isolated thread (ztcl#209):
     /// a `ztcl` program that takes `--iso-fd N`. The CLI sets it to itself.
@@ -1486,16 +1527,6 @@ pub const Interp = struct {
     iso_spawn: ?@import("isothread.zig").Spawner = null,
     /// The event loop that this interpreter shares with its parent.
     events: ?*@import("event.zig").State = null,
-    /// The network policy of `socket`. The embedder sets it.
-    net: @import("sock.zig").Policy = .loopback,
-    /// Asked when the network policy refuses a connection of the root
-    /// interpreter to `host` and `port`, or the DNS lookup of `host`,
-    /// with `net_ask_ctx`: the embedder can show a dialog
-    /// (beetlebugorg/ztk#1937). When it returns true, it has changed
-    /// `net`, and the check runs once again with the new policy. A child
-    /// interpreter never asks: its parent gives its policy.
-    net_ask: ?*const fn (ctx: ?*anyopaque, it: *Interp, host: []const u8, port: u16) bool = null,
-    net_ask_ctx: ?*anyopaque = null,
     /// The native function of each base of the built-in ensembles that
     /// the interpreter registered (`builtinens.bases`), and whether the
     /// commands of their maps are made (`builtinens.make`).
@@ -1505,18 +1536,6 @@ pub const Interp = struct {
     /// command of the map of a hidden base fails (a choice of the sandbox).
     ens_cmd: [builtinens.bases.len]?*const Command = @splat(null),
     ens_hidden: [builtinens.bases.len]bool = @splat(false),
-    /// The name servers of the DNS client of `socket` (`dns.zig`), with
-    /// their ports. Null: the servers of the system. The embedder sets
-    /// it on the root interpreter; a script cannot change it.
-    dns_servers: ?[]const @import("sys.zig").Addr = null,
-    /// The address of the mDNS queries of the names below `local`.
-    /// Null: the group of RFC 6762. The tests give a server on loopback.
-    mdns_target: ?@import("sys.zig").Addr = null,
-    /// The longest time of one DNS lookup, in milliseconds.
-    dns_timeout_ms: u32 = 5000,
-    /// The answers of the DNS client, on the root interpreter
-    /// (`dns.Cache`). Its records come from the backing allocator.
-    dns_cache: @import("dns.zig").Cache = .{},
     /// The value of `encoding system` and of `encoding dirs`.
     sys_encoding: []const u8 = "utf-8",
     /// The encoding of `encoding user`: the system encoding until the first `encoding system` change.
@@ -1532,17 +1551,6 @@ pub const Interp = struct {
     enc_tables: std.StringHashMapUnmanaged(@import("enc.zig").Encoding) = .empty,
     /// The command prefix of `interp bgerror`, or null for the default.
     bg_handler: ?[]const u8 = null,
-    /// The program list, the time limit, and the environment of `exec`.
-    exec_host: ProcHost = .{},
-    /// The environment of the host as `NAME=VALUE`, from the embedder:
-    /// the capability `env` puts it in the array `env`, and `exec` gives
-    /// it to each program when `exec_host.env` has no environment of its
-    /// own (ztcl#1179). Empty: the embedder gives no environment.
-    host_env: []const [:0]const u8 = &.{},
-    /// The address of the session bus of `ztcl::linux::dbus`, from the
-    /// embedder. Null: `DBUS_SESSION_BUS_ADDRESS` of `host_env`, else
-    /// `$XDG_RUNTIME_DIR/bus`.
-    dbus_session: ?[]const u8 = null,
     /// True when the environment of `exec` came from `host_env`: the
     /// programs get the array `env` (`programEnv`) while
     /// `exec_host.env` is still `host_env`.
@@ -2068,23 +2076,23 @@ pub const Interp = struct {
         it.output = keep.output;
         it.user = keep.user;
         it.noise_seed = keep.noise_seed;
-        it.clock_host = keep.clock_host;
-        it.event_host = keep.event_host;
-        it.launch_host = keep.launch_host;
-        it.registry_allow = keep.registry_allow;
-        it.credential_allow = keep.credential_allow;
-        it.keychain_allow = keep.keychain_allow;
-        it.dde_allow = keep.dde_allow;
+        it.hosts.clock = keep.hosts.clock;
+        it.hosts.event = keep.hosts.event;
+        it.hosts.launch = keep.hosts.launch;
+        it.hosts.registry_allow = keep.hosts.registry_allow;
+        it.hosts.credential_allow = keep.hosts.credential_allow;
+        it.hosts.keychain_allow = keep.hosts.keychain_allow;
+        it.hosts.dde_allow = keep.hosts.dde_allow;
         it.dde_strict = keep.dde_strict;
-        it.defaults_allow = keep.defaults_allow;
-        it.services_allow = keep.services_allow;
-        it.notify_host = keep.notify_host;
-        it.vm_host = keep.vm_host;
-        it.exec_host = keep.exec_host;
-        it.host_env = keep.host_env;
+        it.hosts.defaults_allow = keep.hosts.defaults_allow;
+        it.hosts.services_allow = keep.hosts.services_allow;
+        it.hosts.notify = keep.hosts.notify;
+        it.hosts.vm = keep.hosts.vm;
+        it.hosts.exec = keep.hosts.exec;
+        it.hosts.env = keep.hosts.env;
         it.exec_env_array = keep.exec_env_array;
         it.env_family = keep.env_family;
-        it.net = keep.net;
+        it.hosts.net = keep.hosts.net;
         it.thread_limits = keep.thread_limits;
         // A meter of the embedder counts on across the reset.
         it.meter = keep.meter;
@@ -2369,7 +2377,7 @@ pub const Interp = struct {
     /// The array `env`: shared with the parent when the parent has one,
     /// as in Tcl (`envshare.zig`), else from the environment of the host.
     fn fillEnvArray(it: *Interp) Allocator.Error!void {
-        return @import("envshare.zig").fill(it, it.host_env);
+        return @import("envshare.zig").fill(it, it.hosts.env);
     }
 
     /// The environment of a program that `exec`, `open |`, or `ztcl::pty
@@ -2381,7 +2389,7 @@ pub const Interp = struct {
     /// allowed, gives that environment. An element whose name
     /// is empty or has `=` or a NUL, or whose value has a NUL, is left out.
     pub fn programEnv(it: *Interp, a: Allocator) Allocator.Error![]const [:0]const u8 {
-        if (!it.exec_env_array or it.exec_host.env.ptr != it.host_env.ptr) return it.exec_host.env;
+        if (!it.exec_env_array or it.hosts.exec.env.ptr != it.hosts.env.ptr) return it.hosts.exec.env;
         const cell = (try it.globalEntry("env")).target();
         const map: *ArrayMap = switch (cell.v) {
             .arr => |m| m,
@@ -2409,8 +2417,8 @@ pub const Interp = struct {
     /// search of `PATH` and the environment of the program read the same
     /// list.
     pub fn useProgramEnv(it: *Interp, a: Allocator) Allocator.Error![]const [:0]const u8 {
-        const saved = it.exec_host.env;
-        it.exec_host.env = try it.programEnv(a);
+        const saved = it.hosts.exec.env;
+        it.hosts.exec.env = try it.programEnv(a);
         return saved;
     }
 
@@ -2428,8 +2436,8 @@ pub const Interp = struct {
         // The programs of `exec` get the environment of the host, unless
         // the embedder gave them one (`--exec-env`).
         if (comptime @hasField(ProcHost, "env")) {
-            if (new & exec_bit != 0 and it.exec_host.env.len == 0) {
-                it.exec_host.env = it.host_env;
+            if (new & exec_bit != 0 and it.hosts.exec.env.len == 0) {
+                it.hosts.exec.env = it.hosts.env;
                 it.exec_env_array = true;
             }
         }
@@ -2541,7 +2549,7 @@ pub const Interp = struct {
         @import("interplimit.zig").free(it);
         if (comptime chan_supported) @import("chan.zig").closeAll(it);
         @import("vfs.zig").drop(it);
-        it.dns_cache.deinit(it.heap.backing);
+        it.hosts.dns_cache.deinit(it.heap.backing);
         if (it.template) |t| t.deinit(it.heap.backing);
         @import("watch.zig").closeAll(it);
         @import("device.zig").closeAll(it);

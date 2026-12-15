@@ -102,22 +102,22 @@ pub const Capability = enum(u64) {
     /// outside each limit, with the power of the user. It is not
     /// sandboxed.
     launch = 8192,
-    /// `ztcl::win::registry`: the keys of `Interp.registry_allow` and the
+    /// `ztcl::win::registry`: the keys of `Interp.hosts.registry_allow` and the
     /// keys below them, on Windows. A key such as `Run` starts a program
     /// at the next login, so the list is the only reach.
     registry = 16384,
     // 16384 is `registry`, and 32768 is `notify`.
     /// `ztcl::mac::keychain`: the generic passwords of the login keychain,
-    /// for the services of `Interp.keychain_allow` only, on macOS.
+    /// for the services of `Interp.hosts.keychain_allow` only, on macOS.
     keychain = 65536,
     /// `ztcl::mac::defaults`: the user defaults of the domains of
-    /// `Interp.defaults_allow` only, on macOS.
+    /// `Interp.hosts.defaults_allow` only, on macOS.
     defaults = 131072,
     /// `ztcl::notify`: a notification of the system with the texts of the
     /// script. 16384 is `registry` of ztcl#150.
     notify = 32768,
     /// `ztcl::vm`: small Linux guests on the hypervisor of the host
-    /// (ztcl#203), within `Interp.vm_host`. A path of a guest also needs
+    /// (ztcl#203), within `Interp.hosts.vm`. A path of a guest also needs
     /// `file`, and a channel of a guest needs `channels`.
     vm = 262144,
     /// `load` of Tcl C packages, in a build with `-Dcext`. The code of a
@@ -125,7 +125,7 @@ pub const Capability = enum(u64) {
     /// folder and outside each limit. It is not sandboxed.
     cext = 524288,
     /// `ztcl::win::credential`: the generic credentials of the Credential
-    /// Manager, for the services of `Interp.credential_allow` only, on
+    /// Manager, for the services of `Interp.hosts.credential_allow` only, on
     /// Windows.
     credential = 1048576,
     /// `ztcl::meter`, and `-meter` of `thread::create` and `interp
@@ -137,17 +137,17 @@ pub const Capability = enum(u64) {
     /// that uses the store then boots the older image.
     vm_downgrade = 4194304,
     /// `ztcl::location`: the position of the device, within
-    /// `Interp.device_host` (docs/dev/device-apis.md). The user's
+    /// `Interp.hosts.device` (docs/dev/device-apis.md). The user's
     /// permission of the OS comes first.
     location = 8388608,
     /// `ztcl::motion`: the motion sensors and the heading of the device,
-    /// within `Interp.device_host` (docs/dev/device-apis.md).
+    /// within `Interp.hosts.device` (docs/dev/device-apis.md).
     sensors = 16777216,
     /// `ztcl::audio`: sounds and the audio session, within
-    /// `Interp.device_host`. A sound file also needs `channels`.
+    /// `Interp.hosts.device`. A sound file also needs `channels`.
     audio = 33554432,
     /// `ztcl::device`: vibration, haptics, battery, and network state,
-    /// within `Interp.device_host` (docs/dev/device-apis.md).
+    /// within `Interp.hosts.device` (docs/dev/device-apis.md).
     device = 67108864,
     /// `tui::`: widgets of Tk drawn in a terminal (docs/modules/tui.md).
     /// The commands read the keys and write the terminal of the process.
@@ -170,12 +170,12 @@ pub const Capability = enum(u64) {
     /// keeps a cache of compiled code in the home folder of the user.
     gpu = 1073741824,
     /// `ztcl::audio listen` and `inputs`: the samples of a microphone or
-    /// other sound input, within `Interp.device_host` (`audio/mic.zig`).
+    /// other sound input, within `Interp.hosts.device` (`audio/mic.zig`).
     /// The OS can ask the user for permission first.
     mic = 2147483648,
     /// `dde` of Tcl on Windows (`dde.zig`): the package `dde` (1.5.0, or
     /// 1.4.4 of Tcl 8.6). A client reaches the services of
-    /// `Interp.dde_allow`. A server of `dde servername` lets each program
+    /// `Interp.hosts.dde_allow`. A server of `dde servername` lets each program
     /// of the desktop of the user run a script in the interpreter, unless
     /// a `-handler` proc decides what runs (`Interp.dde_strict` makes the
     /// proc a need).

@@ -128,7 +128,7 @@ fn runValueForms(jit: bool) !void {
     try testing.expectEqualStrings("2", try it.str(try it.eval("{*}[list $cb x]")));
     try testing.expectEqualStrings("1", try it.str(try it.eval("set n 0; for {set i 0} {$i < 50} {incr i} {incr n [eval $cb]}; expr {$n / 50}")));
     const tk = @import("testkit.zig");
-    it.event_host = .{ .now = tk.now, .sleep = tk.sleep };
+    it.hosts.event = .{ .now = tk.now, .sleep = tk.sleep };
     _ = try it.eval("set done 0; after 0 [list $cb later]; after 1 {set done 1}; vwait done");
     try testing.expectEqualStrings("a;b c;up;x;later;", got[0..got_len]);
     // A copy of the text at another address is a plain script.

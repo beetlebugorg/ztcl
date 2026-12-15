@@ -536,9 +536,9 @@ fn belowRoot(it: *Interp, path: []const u8) Error!bool {
 
 /// A file of `allow_root` that the word names, as a full host path.
 fn rootProgram(it: *Interp, word: []const u8) Error!?[]const u8 {
-    if (it.exec_host.allow_root.len == 0 or it.fs.host or it.fs.fd < 0) return null;
+    if (it.hosts.exec.allow_root.len == 0 or it.fs.host or it.fs.fd < 0) return null;
     const rel = (try fsroot.normal(it, word)) orelse return null;
-    for (it.exec_host.allow_root) |entry| {
+    for (it.hosts.exec.allow_root) |entry| {
         if (entry.len == 0 or entry[0] != '/') continue;
         const want = (try fsroot.normal(it, entry)) orelse continue;
         if (want.len == 0 or !eql(rel, want)) continue;
@@ -562,7 +562,7 @@ fn isBatch(path: []const u8) bool {
 fn checked(it: *Interp, word: []const u8, path: []const u8) Error![]const u8 {
     if (try belowRoot(it, path)) return denied(it, word, "the program is in the root folder");
     if (isBatch(path)) return denied(it, word, "a .bat or .cmd file runs through cmd.exe with other rules for its arguments; run cmd.exe /c");
-    const list = it.exec_host.allow orelse return path;
+    const list = it.hosts.exec.allow orelse return path;
     for (list) |ok| {
         if (!hasSep(ok)) {
             if (std.ascii.eqlIgnoreCase(ok, word)) return path;
@@ -575,7 +575,7 @@ fn checked(it: *Interp, word: []const u8, path: []const u8) Error![]const u8 {
 }
 
 fn envValue(it: *Interp, name: []const u8) ?[]const u8 {
-    return envOf(it.exec_host.env, name);
+    return envOf(it.hosts.exec.env, name);
 }
 
 fn envOf(env: []const [:0]const u8, name: []const u8) ?[]const u8 {
@@ -932,7 +932,7 @@ pub fn waitProc(h: HANDLE, ms: DWORD) ?u32 {
 fn start(it: *Interp, plan: *Plan, want_out: bool, want_in: bool) Error!Started {
     const a = it.alloc();
     const saved_env = try it.useProgramEnv(a);
-    defer it.exec_host.env = saved_env;
+    defer it.hosts.exec.env = saved_env;
     const count = plan.cmds.items.len;
     // The checks and the paths come before the first process.
     const progs = try a.alloc(Found, count);
@@ -941,7 +941,7 @@ fn start(it: *Interp, plan: *Plan, want_out: bool, want_in: bool) Error!Started 
         try noTilde(it, word);
         progs[k] = try find(it, word);
     }
-    const env = try envBlockOf(a, it.exec_host.env);
+    const env = try envBlockOf(a, it.hosts.exec.env);
     // The working folder: the current folder of `file`.
     var cwd: ?[:0]const u16 = null;
     if (it.fs_ok()) {
@@ -1102,7 +1102,7 @@ fn finish(it: *Interp, st: *Started, text: *std.ArrayList(u8), ignore_err: bool)
             failed = true;
             code = try std.fmt.allocPrint(a, "CHILDKILLED {d} SIGKILL {{kill signal}}", .{pid});
             if (st.timed_out) {
-                try text.print(a, "child killed: the time limit of {d} ms ended\n", .{it.exec_host.timeout_ms});
+                try text.print(a, "child killed: the time limit of {d} ms ended\n", .{it.hosts.exec.timeout_ms});
             } else try text.appendSlice(a, "child killed: kill signal\n");
             any_info = true;
         } else if (signalOf(s)) |sig| {
@@ -1416,7 +1416,7 @@ pub fn abandonAll(it: *Interp) void {
     for (it.execs.procs.items) |*r| process_ops.release(r);
     it.execs.procs = .empty;
     for (it.execs.groups.items) |*g| {
-        if (g.background and it.exec_host.keep_background) {
+        if (g.background and it.hosts.exec.keep_background) {
             treeRelease(&g.tree);
             continue;
         }
@@ -1448,7 +1448,7 @@ fn cmdAutoExecok(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
     const word = try it.str(argv[1]);
     if (word.len == 0) return .{ .str = "" };
     const saved_env = try it.useProgramEnv(it.alloc());
-    defer it.exec_host.env = saved_env;
+    defer it.hosts.exec.env = saved_env;
     const result = it.result;
     const code = it.error_code;
     const path = resolve(it, word) catch |e| switch (e) {

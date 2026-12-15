@@ -115,7 +115,7 @@ fn renderOnDevice(p: *anyopaque, out: []f32, _: u64) void {
 /// Stops the sound device of the host: after this no thread renders.
 fn closeDevice(it: *Interp, s: *State) void {
     if (!s.live) return;
-    if (it.device_host) |h| if (h.audio_close) |f| f(h.ctx);
+    if (it.hosts.device) |h| if (h.audio_close) |f| f(h.ctx);
     s.live = false;
     s.paused = false;
     if (it.device) |d| d.audio_live = false;
@@ -124,7 +124,7 @@ fn closeDevice(it: *Interp, s: *State) void {
 /// Holds the output of the host and keeps the stream.
 fn pauseDevice(it: *Interp, s: *State) void {
     if (!s.live or s.paused) return;
-    if (it.device_host) |h| if (h.audio_pause) |f| f(h.ctx);
+    if (it.hosts.device) |h| if (h.audio_pause) |f| f(h.ctx);
     s.paused = true;
 }
 
@@ -132,7 +132,7 @@ fn pauseDevice(it: *Interp, s: *State) void {
 /// not let it play.
 fn resumeDevice(it: *Interp, s: *State) bool {
     if (!s.paused) return true;
-    const h = it.device_host orelse return false;
+    const h = it.hosts.device orelse return false;
     const f = h.audio_resume orelse return false;
     if (!f(h.ctx)) return false;
     s.paused = false;
@@ -170,7 +170,7 @@ fn poll(it: *Interp, p: *anyopaque) Error!bool {
 /// the `-command` of the engine with it, as for the events of the host.
 fn postLate(it: *Interp, s: *State) void {
     if (!s.live) return;
-    const h = it.device_host orelse return;
+    const h = it.hosts.device orelse return;
     const f = h.audio_late orelse return;
     const n = f(h.ctx);
     if (n == s.late) return;
@@ -394,7 +394,7 @@ fn configureEngine(it: *Interp, s: *State, args: []const Value) Error!Value {
             if (std.meta.stringToEnum(Device, t)) |known| {
                 dev = known;
                 dev_name = "";
-            } else if (t.len > 0 and it.device_host != null and it.device_host.?.audio_name != null) {
+            } else if (t.len > 0 and it.hosts.device != null and it.hosts.device.?.audio_name != null) {
                 // A host with named outputs: the name of one, such as a PCM
                 // of ALSA or an endpoint of WASAPI.
                 dev = .default;
@@ -420,7 +420,7 @@ fn configureEngine(it: *Interp, s: *State, args: []const Value) Error!Value {
         } else _ = try engineOption(it, s, name);
     }
     if (rate != s.rate and s.sounds.count() > 0) return it.failCode("ZTCL AUDIO BUSY", "can't change -rate with sounds loaded: unload them first", .{});
-    const open_fn = if (it.device_host) |h| h.audio_open else null;
+    const open_fn = if (it.hosts.device) |h| h.audio_open else null;
     if (dev == .default and open_fn == null) return it.failCode("ZTCL AUDIO UNAVAILABLE", "the audio device is not available on this platform", .{});
     if (dev != s.device or rate != s.rate or !std.mem.eql(u8, dev_name, s.name)) {
         // The voices of the old device end; the sounds stay.
@@ -438,7 +438,7 @@ fn configureEngine(it: *Interp, s: *State, args: []const Value) Error!Value {
             s.engine = e;
         }
         if (dev == .default) {
-            const h = it.device_host.?;
+            const h = it.hosts.device.?;
             const d = try device.state(it);
             s.stream = .{ .engine = s.engine.?, .render = renderOnDevice, .sink = &d.sink };
             const lat: u32 = @intFromFloat(@round(latency));
@@ -465,14 +465,14 @@ fn configureEngine(it: *Interp, s: *State, args: []const Value) Error!Value {
         return it.failCode("ZTCL AUDIO INTERRUPTED", "the system does not let the sound play now", .{});
     }
     if (category != s.category and s.live) {
-        if (it.device_host) |h| if (h.audio_category) |f| f(h.ctx, category);
+        if (it.hosts.device) |h| if (h.audio_category) |f| f(h.ctx, category);
     }
     s.category = category;
     if (np) |shown| {
         const text = try gpa(it).dupe(u8, np_text);
         gpa(it).free(s.nowplaying);
         s.nowplaying = text;
-        if (it.device_host) |h| if (h.audio_nowplaying) |f| {
+        if (it.hosts.device) |h| if (h.audio_nowplaying) |f| {
             _ = f(h.ctx, &shown);
         };
     }
@@ -539,7 +539,7 @@ fn load(it: *Interp, s: *State, args: []const Value, readFile: *const fn (*Inter
             // MP3, AAC, or CAF. The device offline decodes only WAV, so
             // a render gives the same bytes on each host.
             error.BadWav => if (hostDecoder(it, s)) |dec|
-                dec(it.device_host.?.ctx, a, bytes, e.rate, sound.max_frames) catch |derr| return decodeError(it, derr)
+                dec(it.hosts.device.?.ctx, a, bytes, e.rate, sound.max_frames) catch |derr| return decodeError(it, derr)
             else
                 return soundError(it, err),
             else => return soundError(it, err),
@@ -572,7 +572,7 @@ fn addSound(it: *Interp, s: *State, snd: *Sound) Error!Value {
 
 fn hostDecoder(it: *Interp, s: *const State) ?@typeInfo(@FieldType(device.Host, "audio_decode")).optional.child {
     if (s.device != .default) return null;
-    const h = it.device_host orelse return null;
+    const h = it.hosts.device orelse return null;
     return h.audio_decode;
 }
 
@@ -663,7 +663,7 @@ fn startVoice(it: *Interp, s: *State, e: *Engine, sid: u32, snd: *Sound, v: Voic
 /// True when `play FILE` can play on the engine: an engine runs, or the
 /// host has a sound output for the device `default`.
 pub fn canPlayFile(it: *Interp) bool {
-    if (it.device_host) |h| if (h.audio_open != null) return true;
+    if (it.hosts.device) |h| if (h.audio_open != null) return true;
     const s = state(it) catch return false;
     return s.engine != null;
 }
@@ -1822,7 +1822,7 @@ test "audio load: a file that is no WAV goes to the decoder of the host" {
     var f: FakeOutput = .{};
     var host = f.table();
     host.audio_decode = FakeOutput.decode;
-    it.device_host = host;
+    it.hosts.device = host;
     // The device offline decodes only WAV.
     _ = try it.eval("ztcl::audio configure -device offline");
     try expectError(&it, "ztcl::audio load -data FAKE", "not a WAV file of PCM or float, with 1 or 2 channels", "ZTCL AUDIO FORMAT");
@@ -1968,7 +1968,7 @@ test "audio engine: the device default plays on the sound output of the host" {
     try testInterp(&it);
     defer it.deinit();
     var f: FakeOutput = .{};
-    it.device_host = .{ .ctx = &f, .audio_open = FakeOutput.open, .audio_close = FakeOutput.close };
+    it.hosts.device = .{ .ctx = &f, .audio_open = FakeOutput.open, .audio_close = FakeOutput.close };
     try expectEval(&it, "ztcl::audio configure -device default -rate 44100 -latency 20; list [ztcl::audio cget -device] [ztcl::audio cget -latency]", "default 12");
     try std.testing.expectEqual(@as(u32, 1), f.opens);
     try std.testing.expectEqual(@as(u32, 44100), f.rate);
@@ -2022,7 +2022,7 @@ test "audio engine: -device NAME opens a named output of the host" {
     try testInterp(&it);
     defer it.deinit();
     var n: NamedOutput = .{};
-    it.device_host = .{ .ctx = &n, .audio_open = NamedOutput.open, .audio_close = NamedOutput.close, .audio_name = NamedOutput.setName };
+    it.hosts.device = .{ .ctx = &n, .audio_open = NamedOutput.open, .audio_close = NamedOutput.close, .audio_name = NamedOutput.setName };
     try expectEval(&it, "ztcl::audio configure -device hdmi:CARD=vc4hdmi0; ztcl::audio cget -device", "hdmi:CARD=vc4hdmi0");
     try std.testing.expectEqualStrings("hdmi:CARD=vc4hdmi0", n.name[0..n.name_len]);
     try std.testing.expectEqual(@as(u32, 1), n.out.opens);
@@ -2052,7 +2052,7 @@ test "audio engine: the device default plays on the WASAPI output of Windows" {
     var o: wasapi.HostOutput = .{ .gpa = std.testing.allocator };
     var h: device.Host = .{};
     o.fill(&h);
-    it.device_host = h;
+    it.hosts.device = h;
     // A machine with no output, such as a server of CI, skips the test.
     const r = it.eval("ztcl::audio configure -device default -rate 48000 -latency 20") catch return error.SkipZigTest;
     _ = r;
@@ -2068,9 +2068,9 @@ test "audio engine: the device default plays on the WASAPI output of Windows" {
     }
     try expectEval(&it, "set ::ends", "done {status done}");
     // A route event pauses the output, and the device default plays it again.
-    it.device_host.?.audio_pause.?(it.device_host.?.ctx);
+    it.hosts.device.?.audio_pause.?(it.hosts.device.?.ctx);
     try std.testing.expect(o.dev.?.paused.load(.acquire));
-    try std.testing.expect(it.device_host.?.audio_resume.?(it.device_host.?.ctx));
+    try std.testing.expect(it.hosts.device.?.audio_resume.?(it.hosts.device.?.ctx));
     _ = try it.eval("ztcl::audio configure -device offline");
     try std.testing.expect(o.dev == null);
     // An output of no endpoint.
@@ -2082,7 +2082,7 @@ test "audio engine: a host with no output, and no sound device without the capab
     var it: Interp = undefined;
     try testInterp(&it);
     var f: FakeOutput = .{ .has_output = false };
-    it.device_host = .{ .ctx = &f, .audio_open = FakeOutput.open, .audio_close = FakeOutput.close };
+    it.hosts.device = .{ .ctx = &f, .audio_open = FakeOutput.open, .audio_close = FakeOutput.close };
     try expectError(&it, "ztcl::audio configure -device default", "the system has no sound output", "ZTCL AUDIO UNAVAILABLE");
     try expectEval(&it, "ztcl::audio cget -device", "none");
     it.deinit();
@@ -2092,7 +2092,7 @@ test "audio engine: a host with no output, and no sound device without the capab
     try j.init(std.testing.allocator);
     defer j.deinit();
     var g: FakeOutput = .{};
-    j.device_host = .{ .ctx = &g, .audio_open = FakeOutput.open, .audio_close = FakeOutput.close };
+    j.hosts.device = .{ .ctx = &g, .audio_open = FakeOutput.open, .audio_close = FakeOutput.close };
     try std.testing.expect(j.findCommand("ztcl::audio") == null);
     try std.testing.expectEqual(@as(u32, 0), g.opens);
 }
@@ -2102,7 +2102,7 @@ test "audio engine: the lost buffers of the output give {xrun COUNT} to -command
     try testInterp(&it);
     defer it.deinit();
     var f: FakeOutput = .{};
-    it.device_host = f.table();
+    it.hosts.device = f.table();
     try expectEval(&it, "ztcl::audio configure -device default -command {lappend ::ev}; update; info exists ::ev", "0");
     // Each event gives the buffers that the output lost since the last one.
     f.late = 3;
@@ -2117,7 +2117,7 @@ test "audio engine: an interruption pauses the output, and -interruption resume 
     try testInterp(&it);
     defer it.deinit();
     var f: FakeOutput = .{};
-    it.device_host = f.table();
+    it.hosts.device = f.table();
     try expectEval(&it, "ztcl::audio configure -device default -command {lappend ::ev}; ztcl::audio cget -interruption", "pause");
     // With the policy pause the output stays paused after the end.
     f.post(.{ .interruption_began = .none });
@@ -2164,7 +2164,7 @@ test "audio engine: headphones out pause the output, and the events of a route a
     try testInterp(&it);
     defer it.deinit();
     var f: FakeOutput = .{};
-    it.device_host = f.table();
+    it.hosts.device = f.table();
     _ = try it.eval("ztcl::audio configure -device default -interruption resume -command {lappend ::ev}");
     // Before an event route, the lead is the latency of the open.
     try expectEval(&it, "ztcl::audio cget -lead", "12");
@@ -2190,7 +2190,7 @@ test "audio engine: -category goes to the host before the output starts, and at 
     try testInterp(&it);
     defer it.deinit();
     var f: FakeOutput = .{};
-    it.device_host = f.table();
+    it.hosts.device = f.table();
     // The default is playback, and a device that is not live sets nothing.
     try expectEval(&it, "ztcl::audio cget -category", "playback");
     try expectEval(&it, "ztcl::audio configure -category ambient; ztcl::audio cget -category", "ambient");
@@ -2211,7 +2211,7 @@ test "audio engine: -nowplaying gives the lock screen a title and a duration" {
     try testInterp(&it);
     defer it.deinit();
     var f: FakeOutput = .{};
-    it.device_host = f.table();
+    it.hosts.device = f.table();
     try expectEval(&it, "ztcl::audio configure -nowplaying {title Rain artist Me duration 61.5}; ztcl::audio cget -nowplaying", "title Rain artist Me duration 61.5");
     try std.testing.expectEqualStrings("Rain", f.title[0..f.title_len]);
     try std.testing.expectEqual(@as(f64, 61.5), f.duration);
@@ -2221,6 +2221,6 @@ test "audio engine: -nowplaying gives the lock screen a title and a duration" {
     // An error changes no option.
     try expectEval(&it, "catch {ztcl::audio configure -interruption resume -nowplaying {cover x}}; list [ztcl::audio cget -interruption] [ztcl::audio cget -nowplaying]", "pause {title Rain artist Me duration 61.5}");
     // A host with no lock screen keeps the option.
-    it.device_host = .{ .ctx = &f, .audio_open = FakeOutput.open, .audio_close = FakeOutput.close };
+    it.hosts.device = .{ .ctx = &f, .audio_open = FakeOutput.open, .audio_close = FakeOutput.close };
     try expectEval(&it, "ztcl::audio configure -nowplaying {}; ztcl::audio cget -nowplaying", "");
 }

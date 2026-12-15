@@ -19,7 +19,7 @@
 //! - A DNS-SD browse of any type finds the services `Studio A` and
 //!   `Studio B`, and a resolve gives `NAME.local.` (spaces as hyphens,
 //!   lower case), port 8080, and the TXT record `path=/songs`. The
-//!   embedder still lists the types (`Interp.services_allow`).
+//!   embedder still lists the types (`Interp.hosts.services_allow`).
 //! - Each audio session exists. A sound ends at once with `done`, and a
 //!   sound of `-loop 0` plays until `stop`; the volume changes.
 //!
@@ -169,7 +169,7 @@ test "device_fake: the readings of each service" {
     try it.init(std.testing.allocator);
     defer it.deinit();
     @import("testkit.zig").fakeEvents(&it);
-    it.device_host = host;
+    it.hosts.device = host;
     try it.allow(@backingInt(it_mod.Capability.device) | @backingInt(it_mod.Capability.location) | @backingInt(it_mod.Capability.sensors) | @backingInt(it_mod.Capability.event));
     try std.testing.expectEqualStrings("level 80 state charging", try it.str(try it.eval("ztcl::device battery")));
     try std.testing.expectEqualStrings("80 81 82", try it.str(try it.eval(
@@ -192,13 +192,13 @@ test "device_fake: DNS-SD browse and resolve (#2183)" {
     try it.init(std.testing.allocator);
     defer it.deinit();
     @import("testkit.zig").fakeEvents(&it);
-    it.device_host = host;
+    it.hosts.device = host;
     try it.allow(@backingInt(it_mod.Capability.device) | @backingInt(it_mod.Capability.event));
     // The embedder lists no type: each type is refused.
     try std.testing.expectError(error.TclError, it.eval("ztcl::device services browse _stemstudio._tcp -command list"));
     try std.testing.expectEqualStrings("service type \"_stemstudio._tcp\" is not allowed: the embedder lists the types", try it.str(it.result));
     const list = [_][]const u8{"_stemstudio._tcp"};
-    it.services_allow = &list;
+    it.hosts.services_allow = &list;
     try std.testing.expectEqualStrings("{found {Studio A} type _stemstudio._tcp domain local.} {found {Studio B} type _stemstudio._tcp domain local.}", try it.str(try it.eval(
         \\set got {}
         \\set h [ztcl::device services browse _stemstudio._tcp -command {lappend ::got}]

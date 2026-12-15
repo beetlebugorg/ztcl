@@ -15,7 +15,7 @@
 //!
 //! Windows opens the target with `ShellExecuteExW` and the verb `open`,
 //! with COM on the thread as the shell asks. An embedder can give
-//! `Interp.launch_host`, which gets each target in place of the system,
+//! `Interp.hosts.launch`, which gets each target in place of the system,
 //! as the tests do.
 //!
 //! macOS runs `/usr/bin/open`, the program of LaunchServices, with the
@@ -118,7 +118,7 @@ pub fn register(it: *Interp) std.mem.Allocator.Error!void {
 fn cmdOpen(it: *Interp, args: []const Value, _: ?*interp.Cmd) Error!Value {
     if (args.len != 2) return it.wrongArgs("ztcl::open url-or-path");
     const t = try it.str(args[1]);
-    if (comptime on_linux) if (it.launch_host == null) {
+    if (comptime on_linux) if (it.hosts.launch == null) {
         // The portal gets a descriptor of the file, not its path.
         const ok = if (schemeOf(t) != null) blk: {
             try checkUrl(it, t);
@@ -134,7 +134,7 @@ fn cmdOpen(it: *Interp, args: []const Value, _: ?*interp.Cmd) Error!Value {
         try checkUrl(it, t);
         break :blk t;
     } else try filePath(it, t);
-    if (it.launch_host) |h| {
+    if (it.hosts.launch) |h| {
         if (!h.open(h.ctx, target)) return failed(it, t);
         return .{ .str = "" };
     }
@@ -230,8 +230,8 @@ pub const lin = if (on_linux) struct {
     /// no portal on it.
     fn portal(it: *Interp, member: []const u8, sig: []const u8, args: []const Value, fds: []const i32) Error!Portal {
         const a = it.alloc();
-        const address = it.dbus_session orelse
-            (bus.sessionAddress(a, it.host_env) catch return error.OutOfMemory) orelse return .none;
+        const address = it.hosts.dbus_session orelse
+            (bus.sessionAddress(a, it.hosts.env) catch return error.OutOfMemory) orelse return .none;
         var c = bus.connect(it, address, bus.deadlineIn(timeout)) catch |e| switch (e) {
             error.TclError => return .none,
             else => return e,
@@ -313,8 +313,8 @@ pub const lin = if (on_linux) struct {
             return it.failCode("ZTCL OPEN UNAVAILABLE", "ztcl::open has no OpenURI portal and no " ++ xdg_open, .{});
         const arg = try a.dupeSentinel(u8, target, 0);
         const argv = [_:null]?[*:0]const u8{ xdg_open, arg.ptr };
-        const envp = try a.allocSentinel(?[*:0]const u8, it.host_env.len, null);
-        for (it.host_env, 0..) |e, k| envp[k] = e.ptr;
+        const envp = try a.allocSentinel(?[*:0]const u8, it.hosts.env.len, null);
+        for (it.hosts.env, 0..) |e, k| envp[k] = e.ptr;
         const nul = linux.open("/dev/null", .{ .ACCMODE = .RDWR, .CLOEXEC = true }, 0);
         if (linux.errno(nul) != .SUCCESS) return false;
         defer _ = linux.close(@intCast(nul));

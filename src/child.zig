@@ -264,24 +264,24 @@ fn create(it: *Interp, name: []const u8, safe: bool, strict: bool, ver: interp.T
     // TCL_INTERP_DEBUG_FRAME in the environment turns on `interp debug
     // -frame` in a new interpreter, as in Tcl.
     if (it.getVarQuiet("::env(TCL_INTERP_DEBUG_FRAME)") catch null) |_| child.debug_frame = true;
-    child.clock_host = it.clock_host;
-    child.event_host = it.event_host;
-    child.launch_host = it.launch_host;
-    child.registry_allow = it.registry_allow;
-    child.credential_allow = it.credential_allow;
-    child.keychain_allow = it.keychain_allow;
-    child.dde_allow = it.dde_allow;
+    child.hosts.clock = it.hosts.clock;
+    child.hosts.event = it.hosts.event;
+    child.hosts.launch = it.hosts.launch;
+    child.hosts.registry_allow = it.hosts.registry_allow;
+    child.hosts.credential_allow = it.hosts.credential_allow;
+    child.hosts.keychain_allow = it.hosts.keychain_allow;
+    child.hosts.dde_allow = it.hosts.dde_allow;
     child.dde_strict = it.dde_strict;
-    child.vm_host = it.vm_host;
-    child.defaults_allow = it.defaults_allow;
-    child.services_allow = it.services_allow;
-    child.exec_host = it.exec_host;
-    child.host_env = it.host_env;
-    child.dbus_session = it.dbus_session;
+    child.hosts.vm = it.hosts.vm;
+    child.hosts.defaults_allow = it.hosts.defaults_allow;
+    child.hosts.services_allow = it.hosts.services_allow;
+    child.hosts.exec = it.hosts.exec;
+    child.hosts.env = it.hosts.env;
+    child.hosts.dbus_session = it.hosts.dbus_session;
     child.exec_env_array = it.exec_env_array;
     // A child has the network policy of its parent. No command of a
     // script changes it.
-    child.net = it.net;
+    child.hosts.net = it.hosts.net;
     // A child has the JIT only when its parent has it.
     @import("jit.zig").inherit(child, it);
     if (!child.is_safe) {

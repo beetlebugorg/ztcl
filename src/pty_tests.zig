@@ -21,8 +21,8 @@ fn ptyInterp(it: *tcl.Interp) !void {
     try it.init(std.testing.allocator);
     errdefer it.deinit();
     try it.allow(@backingInt(cap.channels) | @backingInt(cap.event) | @backingInt(cap.exec));
-    it.event_host = .{ .now = now, .sleep = sleep };
-    it.exec_host = .{ .allow = &.{ "sh", "cat" }, .timeout_ms = 0, .env = &.{"PATH=/usr/bin:/bin"} };
+    it.hosts.event = .{ .now = now, .sleep = sleep };
+    it.hosts.exec = .{ .allow = &.{ "sh", "cat" }, .timeout_ms = 0, .env = &.{"PATH=/usr/bin:/bin"} };
 }
 
 /// Reads the channel `$t` until the text has `want`, or 3 s pass.
@@ -129,7 +129,7 @@ test "ztcl::pty checks the program list of exec" {
     try ptyInterp(&it);
     defer it.deinit();
     try std.testing.expectEqualStrings("1 {couldn't execute \"ls\": the embedder does not allow this program}", try (ev(&it, "list [catch {ztcl::pty spawn ls} m] $m")));
-    it.exec_host.allow = null;
+    it.hosts.exec.allow = null;
     try std.testing.expectEqualStrings("1", try (ev(&it, "catch {ztcl::pty spawn /no/such}")));
 }
 

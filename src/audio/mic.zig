@@ -86,7 +86,7 @@ fn cmdListen(it: *Interp, argv: []const Value, _: ?*interp.Cmd) Error!Value {
     }
     const cmd = script orelse return it.wrongArgs(usage);
     if (current(it) != null) return fail(it, "ZTCL AUDIO BUSY", "an input is open: stop it first", .{});
-    const host = it.device_host orelse return unavailable(it);
+    const host = it.hosts.device orelse return unavailable(it);
     const open = host.mic_open orelse return unavailable(it);
     if (host.mic_close == null) return unavailable(it);
     const gpa = it.heap.backing;
@@ -116,7 +116,7 @@ fn unavailable(it: *Interp) Error {
 
 fn cmdInputs(it: *Interp, argv: []const Value, _: ?*interp.Cmd) Error!Value {
     if (argv.len != 1) return it.wrongArgs("ztcl::audio inputs");
-    const host = it.device_host orelse return unavailable(it);
+    const host = it.hosts.device orelse return unavailable(it);
     const f = host.mic_inputs orelse return unavailable(it);
     const gpa = it.heap.backing;
     var text: std.ArrayList(u8) = .empty;
@@ -229,8 +229,8 @@ test "mic: a fake input gives blocks of 20 ms to the event loop" {
     try it.init(std.testing.allocator);
     defer it.deinit();
     var f: Fake = .{};
-    it.device_host = f.host();
-    it.event_host = .{ .now = Clock.now, .sleep = Clock.sleep };
+    it.hosts.device = f.host();
+    it.hosts.event = .{ .now = Clock.now, .sleep = Clock.sleep };
     try it.allow(@backingInt(interp.Capability.audio) | @backingInt(interp.Capability.mic) | @backingInt(interp.Capability.event));
     try std.testing.expectEqualStrings("default fake", try testRun(&it, "ztcl::audio inputs"));
     try std.testing.expectEqualStrings("!the sound input could not open: no input, or no permission", try testRun(&it, "ztcl::audio listen -device x -command x"));

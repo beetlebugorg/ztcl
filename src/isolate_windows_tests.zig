@@ -300,7 +300,7 @@ test "isolate on Windows: thread::transfer moves a channel into the sandbox and 
     // A socket goes to the child with WSADuplicateSocketW, and back as a
     // handle that the parent takes out of the child.
     try it.allow(@backingInt(tcl.interp.Capability.socket) | @backingInt(tcl.interp.Capability.event));
-    it.event_host = .{ .now = evNow, .sleep = evSleep };
+    it.hosts.event = .{ .now = evNow, .sleep = evSleep };
     _ = try ev(&it, "set srv [socket -server {apply {{c a p} {set ::peer $c}}} -myaddr 127.0.0.1 0]; set cs [socket 127.0.0.1 [lindex [fconfigure $srv -sockname] 2]]; vwait ::peer");
     try t.expectEqualStrings("0 in-child", try ev(&it, "thread::transfer $t $cs; thread::send $t \"puts $cs in-child; flush $cs\"; list [expr {$cs in [file channels]}] [gets $::peer]"));
     try t.expectEqualStrings("back", try ev(&it, "thread::send $t \"thread::transfer [thread::id] $cs\"; puts $cs back; flush $cs; gets $::peer"));

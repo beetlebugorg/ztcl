@@ -51,8 +51,8 @@ pub fn denied(it: *Interp, word: []const u8, why: []const u8) Error {
 /// The time in milliseconds at which a pipeline that started at
 /// `start_ms` ends, or null with no timeout of the embedder.
 pub fn deadline(it: *Interp, start_ms: i64) ?i64 {
-    if (it.exec_host.timeout_ms == 0) return null;
-    return start_ms + it.exec_host.timeout_ms;
+    if (it.hosts.exec.timeout_ms == 0) return null;
+    return start_ms + it.hosts.exec.timeout_ms;
 }
 
 /// `text` with no last newline, as the result of `exec`.

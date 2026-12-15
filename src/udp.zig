@@ -78,7 +78,7 @@ pub fn read(it: *Interp, c: *chan.Channel, room: []u8) Error!sys.IoResult {
     while (true) {
         switch (sys.recvDgram(c.fd, room)) {
             .got => |g| {
-                if (!sock.permits(it.net, g.from, g.from.port, null)) {
+                if (!sock.permits(it.hosts.net, g.from, g.from.port, null)) {
                     st.dropped += 1;
                     continue;
                 }
@@ -271,7 +271,7 @@ pub fn set(it: *Interp, c: *chan.Channel, o: []const u8, v: Value) Error!bool {
         }
         if (join) {
             if (at != null) return true;
-            if (!sock.permits(it.net, g.addr, 0, null)) return it.failCode("ZTCL NET DENIED", "couldn't set -mcastadd: the network policy does not allow the group \"{s}\"", .{try it.str(l[0])});
+            if (!sock.permits(it.hosts.net, g.addr, 0, null)) return it.failCode("ZTCL NET DENIED", "couldn't set -mcastadd: the network policy does not allow the group \"{s}\"", .{try it.str(l[0])});
             if (st.n_groups == max_groups) return it.failCode("ZTCL LIMIT GROUPS", "couldn't set -mcastadd: a socket joins at most {d} groups", .{max_groups});
             if (sys.mcastMember(c.fd, true, g.addr, g.iface, g.index)) |f| return optError(it, o, f);
             st.groups[st.n_groups] = g;
@@ -357,7 +357,7 @@ pub fn cmdSocket(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
         for (found.items) |x| {
             if (family) |f| if (x.v6 != f) continue;
             const wild = std.mem.allEqual(u8, &x.bytes, 0);
-            if (sock.permits(it.net, x, my_port, m) or (wild and it.net != .loopback)) {
+            if (sock.permits(it.hosts.net, x, my_port, m) or (wild and it.hosts.net != .loopback)) {
                 ok = x;
                 break;
             }
@@ -369,7 +369,7 @@ pub fn cmdSocket(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
         // A loopback policy binds the loopback address, as `socket
         // -server` does; each other policy binds all addresses and
         // checks each sender.
-        if (it.net == .loopback) {
+        if (it.hosts.net == .loopback) {
             bind = if (v6) .{ .v6 = true, .bytes = @as([15]u8, @splat(0)) ++ [_]u8{1} } else .{ .bytes = .{ 127, 0, 0, 1 } ++ @as([12]u8, @splat(0)) };
         } else bind = .{ .v6 = v6 };
         bind.port = my_port;

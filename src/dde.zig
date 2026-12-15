@@ -19,7 +19,7 @@
 //! runs no script and gives no variable, as in Tcl.
 //!
 //! The client side (`execute`, `poke`, `request`, `eval`) reaches only
-//! the services of `Interp.dde_allow` ("*" for each service). An empty
+//! the services of `Interp.hosts.dde_allow` ("*" for each service). An empty
 //! list reaches none. `services` lists the services of the desktop.
 //!
 //! `load {} Dde` (or `package require dde`) makes the command, a hidden
@@ -557,7 +557,7 @@ pub fn install(it: *Interp) Error!void {
 }
 
 fn allowed(it: *Interp, svc: []const u8) bool {
-    for (it.dde_allow) |e| {
+    for (it.hosts.dde_allow) |e| {
         if (std.mem.eql(u8, e, "*") or eqlName(e, svc)) return true;
     }
     return false;

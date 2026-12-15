@@ -1,7 +1,7 @@
 //! The optional `clock` command and the `msgcat` package (capability
 //! `clock`).
 //!
-//! The time and the zone data come only from `Interp.clock_host`, a
+//! The time and the zone data come only from `Interp.hosts.clock`, a
 //! callback of the embedder. The conversions are pure: a date is a
 //! Julian day number plus seconds of the day, with the Julian calendar
 //! before the change date of the locale. A zone is a fixed offset, a
@@ -532,7 +532,7 @@ fn cZone(it: *Interp) Error!*const Zone {
 fn systemZone(it: *Interp) Error!*const Zone {
     if (it.clock.zones.get(system_key)) |z| return z;
     const a = it.alloc();
-    const h = it.clock_host orelse return &utc_zone;
+    const h = it.hosts.clock orelse return &utc_zone;
     const f = h.local orelse return &utc_zone;
     const bytes = f(h.ctx, a) orelse return &utc_zone;
     const made = try hostTzif(a, h, bytes) orelse return &utc_zone;
@@ -579,7 +579,7 @@ fn findZone(it: *Interp, spec: []const u8) Error!?*const Zone {
     } else if (spec[0] == ':') {
         const name = spec[1..];
         if (safeZoneName(name)) {
-            if (it.clock_host) |h| if (h.zone) |f| {
+            if (it.hosts.clock) |h| if (h.zone) |f| {
                 if (f(h.ctx, name, a)) |bytes| made = try hostTzif(a, h, bytes);
             };
         }
@@ -588,7 +588,7 @@ fn findZone(it: *Interp, spec: []const u8) Error!?*const Zone {
         // A name with no colon, such as Europe/Paris, is the zone of
         // that name when it has no POSIX rule.
         if (made == null and safeZoneName(spec)) {
-            if (it.clock_host) |h| if (h.zone) |f| {
+            if (it.hosts.clock) |h| if (h.zone) |f| {
                 if (f(h.ctx, spec, a)) |bytes| made = try hostTzif(a, h, bytes);
             };
         }
@@ -2279,7 +2279,7 @@ pub fn nowMicrosPub(it: *Interp) Error!i64 {
 }
 
 fn nowMicros(it: *Interp) Error!i64 {
-    const h = it.clock_host orelse return it.fail("the embedder gave no clock", .{});
+    const h = it.hosts.clock orelse return it.fail("the embedder gave no clock", .{});
     return @import("tape.zig").time(it, .clock, h.ctx, h.now);
 }
 
@@ -2311,7 +2311,7 @@ pub fn cmdClock(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
     if (eql(s, "monotonic")) {
         // Tcl 9.1 (tclClock.c, ClockMonotonicObjCmd): microseconds on a clock that does not go back.
         if (args.len != 0) return it.wrongArgs("clock monotonic");
-        if (it.event_host == null) return .{ .int = try nowMicros(it) };
+        if (it.hosts.event == null) return .{ .int = try nowMicros(it) };
         return .{ .int = try @import("event.zig").monotonicMicros(it) };
     }
     if (eql(s, "format")) return subFormat(it, args);
