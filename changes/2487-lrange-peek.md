@@ -1,0 +1,1 @@
+- **Faster `lrange` of a list variable**: `lrange $v first last` in a proc reads the list with no copy, and a list that the variable owns stays owned, so the next `lappend` or `lreplace` of it changes the list in place (#2487).

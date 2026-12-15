@@ -252,11 +252,11 @@ const inline_names = [_][]const u8{
     "set",     "incr",   "expr",     "if",       "while",   "for",
     "foreach", "return", "break",    "continue", "lappend", "dict",
     "append",  "lindex", "llength",  "string",   "switch",  "lassign",
-    "lset",    "lmap",   "lreplace", "linsert",  "info",
+    "lset",    "lmap",   "lreplace", "linsert",  "info",    "lrange",
 };
 
 /// The read forms of the `access` instruction.
-const Access = enum(u8) { llength, lindex, string_length, string_index, dict_get, dict_exists, dict_size };
+const Access = enum(u8) { llength, lindex, string_length, string_index, dict_get, dict_exists, dict_size, lrange };
 
 /// True when each inlined name is the original core command, in the
 /// global namespace, and the current namespace reaches no other command
@@ -997,6 +997,8 @@ const Compiler = struct {
             kind = .llength;
         } else if (eql(u8, name, "lindex") and n == 3) {
             kind = .lindex;
+        } else if (eql(u8, name, "lrange") and n == 4) {
+            kind = .lrange;
         } else if (eql(u8, name, "string") and n >= 3 and isWord(cmd.words[1], "length") and n == 3) {
             kind = .string_length;
             first = 2;
@@ -1020,7 +1022,10 @@ const Compiler = struct {
             .string_length, .string_index => false,
             else => true,
         };
-        if (keeps and try c.peekable(cmd, first)) {
+        // The last index of `lrange` must be a load word too.
+        const peek = keeps and try c.peekable(cmd, first) and
+            (kind != .lrange or try c.loadWord(&cmd.words[3]));
+        if (peek) {
             // The list in an owned cell stays owned: the guard turns
             // the inline forms off while a variable has a trace, so the
             // load of a plain index or key runs no script.
@@ -2665,6 +2670,27 @@ pub inline fn opDictSize(comptime named: Named, it: *Interp, f: *Frame, code: *c
     stack[sp - 1] = try @call(.never_inline, dict.sizeOf, .{ it, stack[sp - 1] });
 }
 
+/// `lrange list first last` on the top three values. After a peek of an
+/// owned list (`load` with `x` 1) the cell stays the owner, and the
+/// result is a copy: a later write in place changes no item of the
+/// result (#2487). A list that no cell owns can give a view, as the
+/// command does.
+pub inline fn opLrange(comptime named: Named, it: *Interp, f: *Frame, code: *const Code, stack: [*]Value, sp: u32, i: *const Ins) Error!void {
+    _ = .{ named, f, code, i };
+    const l = stack[sp - 3];
+    const items = try it.list(l);
+    const first = try listcmd.index(it, stack[sp - 2], items.len);
+    const last = try listcmd.index(it, stack[sp - 1], items.len);
+    const r = listcmd.clampRange(first, last, items.len) orelse {
+        stack[sp - 3] = Value.empty;
+        return;
+    };
+    stack[sp - 3] = if (l == .list and l.list.obj.own_stamp == 0)
+        try value.sublist(it.alloc(), l.list, r[0], r[1] + 1)
+    else
+        try value.newList(it.alloc(), items[r[0] .. r[1] + 1]);
+}
+
 /// True when a core command changed: the guard then jumps to the
 /// general path, and uses no step.
 pub inline fn guardJumps(it: *Interp) bool {
@@ -3636,6 +3662,10 @@ fn exec(comptime named: Named, it: *Interp, code: *const Code, stack: [*]Value, 
                     sp -= 1;
                 },
                 .dict_size => try outOfLine(opDictSize, named, it, f, code, stack, sp, i),
+                .lrange => {
+                    try outOfLine(opLrange, named, it, f, code, stack, sp, i);
+                    sp -= 2;
+                },
             },
             .guard => {
                 // The two parts of `opGuard`.
