@@ -251,11 +251,12 @@ pub fn probe() ?Layout {
     l.cmd_ns = @offsetOf(interp.Cmd, "ns");
     if (@sizeOf(@FieldType(interp.Cmd, "epoch")) != 4 or @sizeOf(@FieldType(Interp, "epoch")) != 4) return null;
     if (@sizeOf(@FieldType(interp.Cmd, "resolved")) != word) return null;
-    // The same pointer in both forms: only the tag differs.
+    // The same pointer in both forms: only the tag differs. The address
+    // is aligned for each pointer type.
     var cn = zeroed(interp.Command);
-    cn.impl = .{ .native = @ptrFromInt(word) };
+    cn.impl = .{ .native = @ptrFromInt(4096) };
     var cp = zeroed(interp.Command);
-    cp.impl = .{ .proc = @ptrFromInt(word) };
+    cp.impl = .{ .proc = @ptrFromInt(4096) };
     l.command_tag = oneDiff(std.mem.asBytes(&cn), std.mem.asBytes(&cp)) orelse return null;
     l.command_proc = std.mem.asBytes(&cp)[l.command_tag];
     l.command_impl = offset(&cp, &cp.impl.proc);
