@@ -45,9 +45,20 @@ fn eql(a: []const u8, b: []const u8) bool {
 /// roots of each interpreter of the tree. So `to` gets the bytes of
 /// `from` with no copy (#2473): a string does not change while it
 /// lives. An interpreter with another heap gets a copy in its heap.
+/// Only bytes in a span of the heap go with no copy. An embedder can
+/// give a string in its own memory, which it can free or change while
+/// the other interpreter keeps the value, so those bytes get a copy.
+/// The memory limit sees the shared bytes as a copy: the check of the
+/// hard cap runs on their length, as for an allocation. So a result
+/// above the limit of the caller stops the script, as a copy did.
 fn carry(from: *Interp, to: *Interp, v: Value) Error!Value {
     const s = try from.str(v);
-    if (from.heap == to.heap) return .{ .str = s };
+    if (from.heap == to.heap and (s.len == 0 or from.heap.find(@intFromPtr(s.ptr)) != null)) {
+        var root = to;
+        while (root.parent) |p| root = p;
+        if (!root.counter.admits(s.len)) return error.OutOfMemory;
+        return .{ .str = s };
+    }
     return .{ .str = try to.alloc().dupe(u8, s) };
 }
 

@@ -782,6 +782,13 @@ pub const Counting = struct {
         return false;
     }
 
+    /// The check of the hard cap for `more` bytes that a value takes
+    /// with no allocation, such as a string that two interpreters of
+    /// one heap share. It sets `refused` as `fits` does.
+    pub fn admits(c: *Counting, more: usize) bool {
+        return c.fits(more);
+    }
+
     /// The check of a growth in place to `new_len` bytes. The check uses
     /// the full new length, as the copy to a new block does. The child
     /// allocator grows a block in place only when the next addresses are
