@@ -1,0 +1,2 @@
+- **`clock` gives the results of Tcl on more inputs** (#2383): a scan with no `-format` follows the default locale of msgcat, so `02/29/1600` is a Julian leap day under `en_US`; the free-form scan takes `+596524 hours`, `1992-10-23T23:59`, and `1992-10-23 Z 23:59:59`, keeps the relative parts wide, and orders an ordinal month and a weekday after the relative days; `-format` scans greedy digits with spaces, a unique start of a month or day name, and `%E%O%` as text as Tcl 9.1 does; `-validate` takes the days of a month in the calendar of the date.
+<!-- area: Compatibility -->

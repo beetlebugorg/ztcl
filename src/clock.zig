@@ -1038,6 +1038,11 @@ fn parseOpts(it: *Interp, args: []const Value, usage: []const u8, allow_format: 
     var i: usize = 0;
     // Tcl 9.1 refuses an option given twice.
     var seen: [7]bool = @splat(false);
+    // With no -locale, the locale is `current`: the one of msgcat.
+    if (it.clock.msgcat) {
+        const r = try it.callWords(&.{.{ .str = "::msgcat::mclocale" }});
+        o.locale = try std.ascii.allocLowerString(it.alloc(), try it.str(r));
+    }
     while (i < args.len) : (i += 2) {
         const w = try it.str(args[i]);
         const v = args[i + 1];
@@ -1356,6 +1361,8 @@ const Scan = struct {
     ahead: ?Ahead = null,
     /// The rest of the format after the current field.
     rest: []const u8 = "",
+    /// The whole format, for the count of `%n` and `%t` in it.
+    root: []const u8 = "",
 
     const Ahead = struct { n: usize, min: usize, max: usize, next: ?u8, other: bool, own: usize = 1 };
 
@@ -1384,15 +1391,70 @@ const Scan = struct {
         return r;
     }
 
-    /// The spaces of the text past the ones that the format asks for.
+    /// The end of the date of the text for the look-ahead: the text with
+    /// all its trailing blanks but the first (ClockScan of tclClockFmt.c).
+    fn dateEnd(p: *const Scan) usize {
+        var e = p.s.len;
+        while (e > p.i and std.ascii.isWhitespace(p.s[e - 1])) e -= 1;
+        return if (e < p.s.len) e + 1 else e;
+    }
+
+    /// The spaces of the text past the ones that the format asks for
+    /// (yySpaceCount of ClockScan).
     fn spaceCount(p: *Scan) usize {
-        var end = p.s.len;
-        while (end > p.i and std.ascii.isWhitespace(p.s[end - 1])) end -= 1;
         var n: usize = 0;
-        for (p.s[p.i..end]) |c| n += @intFromBool(std.ascii.isWhitespace(c));
+        for (p.s[p.i..p.dateEnd()]) |c| n += @intFromBool(std.ascii.isWhitespace(c));
         var m: usize = 0;
         for (p.rest) |c| m += @intFromBool(std.ascii.isWhitespace(c));
+        // A `%n` or `%t` is a blank of the format that no later token
+        // gives back (scnSpaceCount of tclClockFmt.c).
+        var k: usize = 0;
+        while (k + 1 < p.root.len) : (k += 1) {
+            if (p.root[k] == '%') {
+                if (p.root[k + 1] == 'n' or p.root[k + 1] == 't') m += 1;
+                k += 1;
+            }
+        }
         return n -| m;
+    }
+
+    /// The least width of the tokens of the rest of the format: the
+    /// endDistance of ClockGetOrParseScanFormat in tclClockFmt.c. A run of
+    /// blanks is one, a letter of a word is one, and a number is its minimum.
+    fn endDistance(fmt: []const u8) usize {
+        var d: usize = 0;
+        var k: usize = 0;
+        while (k < fmt.len) {
+            const c = fmt[k];
+            if (std.ascii.isWhitespace(c)) {
+                while (k < fmt.len and std.ascii.isWhitespace(fmt[k])) k += 1;
+                d += 1;
+            } else if (c != '%' or k + 1 >= fmt.len) {
+                d += 1;
+                k += 1;
+            } else {
+                var t = fmt[k + 1];
+                k += 2;
+                if ((t == 'E' or t == 'O') and k < fmt.len and fmt[k] != '%') {
+                    const m = t;
+                    t = fmt[k];
+                    k += 1;
+                    d += switch (m) {
+                        'E' => @as(usize, if (t == 'J' or t == 'j' or t == 's') 1 else 0),
+                        else => 0,
+                    };
+                    continue;
+                }
+                d += switch (t) {
+                    '%', 'n', 't', 's', 'J' => 1,
+                    'N' => 1,
+                    'Q' => 16,
+                    'u', 'w' => 0,
+                    else => if (sizes(t)) |z| z[0] else 0,
+                };
+            }
+        }
+        return d;
     }
 
     fn ws(p: *Scan) void {
@@ -1402,11 +1464,19 @@ const Scan = struct {
     fn num(p: *Scan, maxw_in: usize) ?i64 {
         const start = p.i;
         var maxw = maxw_in;
+        // The text left for the token: the date without the least width of
+        // the tokens after it and the spaces that they may take.
+        if (p.ahead != null and p.rest.len > 0) {
+            const dist = endDistance(p.rest) + p.spaceCount();
+            const date_end = p.dateEnd();
+            const room = date_end -| dist -| start;
+            maxw = @min(maxw, @max(room, p.ahead.?.own));
+        }
         if (p.ahead) |la| if (la.n > 0) {
             var e = start;
             while (e < p.s.len and e - start < maxw and std.ascii.isDigit(p.s[e])) e += 1;
             var max = e - start;
-            const date_end = p.s.len;
+            const date_end = p.dateEnd();
             var q = start + max;
             var end = @min(q + la.max + p.spaceCount() + 1, date_end);
             q += la.min;
@@ -1448,24 +1518,35 @@ const Scan = struct {
         return best;
     }
 
-    /// Tcl 9.1: the letters here as the start of one item only of a list
-    /// (ObjListSearch of tclClockFmt.c), such as `Ja` for January.
-    fn uniquePrefix(p: *Scan, list: Value) Error!?i64 {
-        var e = p.i;
-        while (e < p.s.len and std.ascii.isAlphabetic(p.s[e])) e += 1;
-        if (e == p.i) return null;
-        const t = p.s[p.i..e];
-        const l = try p.it.list(list);
-        var found: ?i64 = null;
-        for (l, 0..) |v, k| {
-            const item = try p.it.str(v);
-            if (item.len >= t.len and std.ascii.eqlIgnoreCase(item[0..t.len], t)) {
-                if (found != null) return null;
-                found = @intCast(k);
+    /// Tcl 9.1: the longest start of the text that starts an item of the
+    /// lists, as in the index tree of ClockStrIdxTreeSearch (tclClockFmt.c).
+    /// The match fails when the items that start so are not one item of
+    /// the same place in the lists, such as `Ju` for June and July.
+    fn treeWord(p: *Scan, lists: []const Value) Error!?i64 {
+        var best_len: usize = 0;
+        var best: ?i64 = null;
+        var ambiguous = false;
+        var n: usize = 1;
+        while (p.i + n <= p.s.len) : (n += 1) {
+            var found: ?i64 = null;
+            var amb = false;
+            for (lists) |list| {
+                for (try p.it.list(list), 0..) |v, k| {
+                    const item = try p.it.str(v);
+                    if (item.len < n or !std.ascii.eqlIgnoreCase(item[0..n], p.s[p.i .. p.i + n])) continue;
+                    if (found) |f| {
+                        if (f != @as(i64, @intCast(k))) amb = true;
+                    } else found = @intCast(k);
+                }
             }
+            if (found == null) break;
+            best_len = n;
+            best = found;
+            ambiguous = amb;
         }
-        if (found != null) p.i = e;
-        return found;
+        if (best_len == 0 or ambiguous) return null;
+        p.i += best_len;
+        return best;
     }
 
     fn numeral(p: *Scan) Error!?i64 {
@@ -1479,12 +1560,30 @@ const Scan = struct {
         while (k < fmt.len) : (k += 1) {
             const ch = fmt[k];
             if (std.ascii.isWhitespace(ch)) {
+                // Tcl 9.1: a blank of the format needs a blank in the text
+                // (CTOKT_SPACE of ClockScan in tclClockFmt.c); at the end of
+                // the text, only when the format ends there.
+                if (p.it.tcl9()) {
+                    // A run of blanks in the format is one token.
+                    while (k + 1 < fmt.len and std.ascii.isWhitespace(fmt[k + 1])) k += 1;
+                    const last = k + 1 >= fmt.len;
+                    if (p.i < p.s.len and !std.ascii.isWhitespace(p.s[p.i])) return false;
+                    if (p.i >= p.s.len and last and depth == 0) return false;
+                }
                 p.ws();
                 continue;
             }
             if (ch != '%' or k + 1 >= fmt.len) {
                 if (p.i >= p.s.len or std.ascii.toLower(p.s[p.i]) != std.ascii.toLower(ch)) return false;
                 p.i += 1;
+                continue;
+            }
+            // A modifier with no token after it, `%E%` or `%O` at the end,
+            // is the text of a word (ClockParseFmtScnArgs of tclClockFmt.c).
+            if ((fmt[k + 1] == 'E' or fmt[k + 1] == 'O') and (k + 2 >= fmt.len or fmt[k + 2] == '%')) {
+                if (p.i + 1 >= p.s.len or p.s[p.i] != '%' or std.ascii.toLower(p.s[p.i + 1]) != std.ascii.toLower(fmt[k + 1])) return false;
+                p.i += 2;
+                k += 1;
                 continue;
             }
             k += 1;
@@ -1549,15 +1648,14 @@ const Scan = struct {
                 },
                 'n', 't' => p.ws(),
                 'a', 'A' => {
-                    var w = try p.word(msg(p.it, L, "DAYS_OF_WEEK_FULL"));
-                    if (w == null) w = try p.word(msg(p.it, L, "DAYS_OF_WEEK_ABBREV"));
+                    var w = if (p.it.tcl9()) try p.treeWord(&.{ msg(p.it, L, "DAYS_OF_WEEK_FULL"), msg(p.it, L, "DAYS_OF_WEEK_ABBREV") }) else try p.word(msg(p.it, L, "DAYS_OF_WEEK_FULL"));
+                    if (w == null and !p.it.tcl9()) w = try p.word(msg(p.it, L, "DAYS_OF_WEEK_ABBREV"));
                     f.dow = w orelse return false;
                     f.pos_wk = seq;
                 },
                 'b', 'B', 'h' => {
-                    var w = try p.word(msg(p.it, L, "MONTHS_FULL"));
-                    if (w == null) w = try p.word(msg(p.it, L, "MONTHS_ABBREV"));
-                    if (w == null and p.it.tcl9()) w = try p.uniquePrefix(msg(p.it, L, "MONTHS_FULL"));
+                    var w = if (p.it.tcl9()) try p.treeWord(&.{ msg(p.it, L, "MONTHS_FULL"), msg(p.it, L, "MONTHS_ABBREV") }) else try p.word(msg(p.it, L, "MONTHS_FULL"));
+                    if (w == null and !p.it.tcl9()) w = try p.word(msg(p.it, L, "MONTHS_ABBREV"));
                     f.month = (w orelse return false) + 1;
                     f.pos_md = seq;
                 },
@@ -1797,7 +1895,7 @@ fn subScan(it: *Interp, args: []const Value) Error!Value {
     if (o.format == null) return freeScan(it, text, base, o, z);
     var f: Fields = .{};
     if (o.format) |fmt| {
-        var p: Scan = .{ .it = it, .s = text, .locale = o.locale };
+        var p: Scan = .{ .it = it, .s = text, .locale = o.locale, .root = fmt };
         const ok = try p.apply(fmt, 0);
         p.ws();
         if (!ok or p.i != text.len) return it.failCode("CLOCK badInputString", "input string does not match supplied format", .{});
@@ -1936,7 +2034,11 @@ fn validFields(it: *Interp, f: *const Fields, base_year: i64, change: i64) Error
     if (f.day) |d| {
         const y = resolveYear(f, base_year);
         const m = f.month orelse 1;
-        const days = if (m >= 1 and m <= 12) toJd(if (m == 12) y + 1 else y, if (m == 12) 1 else m + 1, 1, change) - toJd(y, m, 1, change) else 31;
+        // The length of the month of a calendar year, as hath of
+        // ClockValidDate in tclClock.c: the days across the change do not
+        // shorten it.
+        const hath = [_]i64{ 31, 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31 };
+        const days = if (m >= 1 and m <= 12) hath[@intCast(m - 1)] + @as(i64, @intFromBool(m == 2 and isLeap(y, toJd(y, m, d, change) >= change))) else 31;
         if (d < 1 or d > days) return invalid(it, "invalid day", "day");
     }
     if (f.hour12) |h| if (h < 1 or h > 12) return invalid(it, "invalid time (hour)", "hour");
@@ -2033,8 +2135,27 @@ fn freeScan(it: *Interp, text: []const u8, base: i64, o: Opts, given: *const Zon
         if (secs + at(z, secs).offset != local) return invalid(it, "invalid time (does not exist in this time-zone)", "out-of-time");
     }
     const tz_args = [_]Value{ .{ .str = "-timezone" }, .{ .str = spec }, .{ .str = "-locale" }, .{ .str = o.locale } };
+    // The order of ClockCalcRelTime of tclClock.c: months and days, the
+    // ordinal month, the weekday, and the seconds last.
     if (r.rel) |rel| {
-        const args = [_]Value{ .{ .int = secs }, .{ .int = rel[0] }, .{ .str = "months" }, .{ .int = rel[1] }, .{ .str = "days" }, .{ .int = rel[2] }, .{ .str = "seconds" } } ++ tz_args;
+        const args = [_]Value{ .{ .int = secs }, .{ .int = rel[0] }, .{ .str = "months" }, .{ .int = rel[1] }, .{ .str = "days" } } ++ tz_args;
+        secs = (try subAdd(it, &args)).asInt() orelse secs;
+    }
+    if (r.ord_month) |om| {
+        var ord = om[0];
+        var diff: i64 = undefined;
+        // The month after the relative months and days.
+        const cur = ctxAt(it, secs, z, o.locale).d.month;
+        if (ord > 0) {
+            diff = om[1] - cur;
+            if (diff <= 0) diff += 12;
+            ord -= 1;
+        } else {
+            diff = cur - om[1];
+            if (diff >= 0) diff -= 12;
+            ord += 1;
+        }
+        const args = [_]Value{ .{ .int = secs }, .{ .int = ord }, .{ .str = "years" }, .{ .int = diff }, .{ .str = "months" } } ++ tz_args;
         secs = (try subAdd(it, &args)).asInt() orelse secs;
     }
     if (r.weekday) |wd| {
@@ -2044,23 +2165,9 @@ fn freeScan(it: *Interp, text: []const u8, base: i64, o: Opts, given: *const Zon
         const k = @mod(wd[1] + 6, 7);
         var jw = j - @mod(j - k, 7) + 7 * wd[0];
         if (wd[0] > 0) jw -= 7;
-        secs = localToUtc(z, (jw - epoch_jd) * 86400 + sod);
+        secs = localToUtc(z, (jw - epoch_jd) * 86400 + @mod(secs + at(z, secs).offset, 86400));
     }
-    if (r.ord_month) |om| {
-        var ord = om[0];
-        var diff: i64 = undefined;
-        if (ord > 0) {
-            diff = om[1] - m;
-            if (diff <= 0) diff += 12;
-            ord -= 1;
-        } else {
-            diff = m - om[1];
-            if (diff >= 0) diff -= 12;
-            ord += 1;
-        }
-        const args = [_]Value{ .{ .int = secs }, .{ .int = ord }, .{ .str = "years" }, .{ .int = diff }, .{ .str = "months" } } ++ tz_args;
-        secs = (try subAdd(it, &args)).asInt() orelse secs;
-    }
+    if (r.rel) |rel| secs += rel[2];
     return .{ .int = secs };
 }
 

@@ -209,12 +209,23 @@ fn lex(a: std.mem.Allocator, s: []const u8, tcl9: bool) ![]Tok {
             const at = i;
             var v: i64 = 0;
             var n: usize = 0;
+            var over = false;
             while (i < s.len and std.ascii.isDigit(s[i])) : (i += 1) {
-                v = v *% 10 +% (s[i] - '0');
+                const m = @mulWithOverflow(v, 10);
+                const k = @addWithOverflow(m[0], @as(i64, s[i] - '0'));
+                if (m[1] != 0 or k[1] != 0) over = true;
+                v = k[0];
                 n += 1;
             }
             digits = n;
-            try out.append(a, .{ .t = if (n >= 6) .isobase else .num, .v = v, .digits = n, .first = start, .last = i - 1, .at = at });
+            // A number that overflows 64 bits is the token tID of
+            // tclGetDate.y, which no rule takes.
+            if (over) {
+                try out.append(a, .{ .t = .id, .first = start, .last = i - 1, .at = at });
+                start = i;
+                continue;
+            }
+            try out.append(a, .{ .t = if (n == 6 or n == 8) .isobase else .num, .v = v, .digits = n, .first = start, .last = i - 1, .at = at });
             start = i;
             continue;
         }
@@ -393,19 +404,26 @@ const Parser = struct {
                     } else if (n2.t == .num) {
                         try p.need(3, isChar(p.at(3), '-'));
                         try p.need(4, p.at(4).t == .num);
-                        if (p.at(5).t == .zone) {
+                        // A T right after the date and right before a number
+                        // is the separator `T` of isosep, not a zone: the
+                        // lexer of tclGetDate.y returns it as a character.
+                        const sep = p.at(5);
+                        if (sep.t == .zone and sep.at == p.at(4).last + 1 and p.at(6).t == .num and p.at(6).at == sep.last + 1) {
                             // An ISO date and time with a T between them.
-                            try p.need(6, p.at(6).t == .num);
                             try p.need(7, isChar(p.at(7), ':'));
                             try p.need(8, p.at(8).t == .num);
-                            try p.need(9, isChar(p.at(9), ':'));
-                            try p.need(10, p.at(10).t == .num);
-                            if (p.at(5).v != hour(7) + hour(100)) return error.Abort;
+                            if (sep.v != hour(7) + hour(100)) return error.Abort;
+                            var used: usize = 9;
+                            p.seconds = 0;
+                            if (isChar(p.at(9), ':')) {
+                                try p.need(10, p.at(10).t == .num);
+                                p.seconds = p.at(10).v;
+                                used = 11;
+                            }
                             p.dateOf(t.v, n2.v, p.at(4).v);
                             p.hour = p.at(6).v;
                             p.minutes = p.at(8).v;
-                            p.seconds = p.at(10).v;
-                            p.i += 11;
+                            p.i += used;
                             p.have_time += 1;
                             p.have_date += 1;
                         } else {
@@ -455,7 +473,9 @@ const Parser = struct {
             },
             .isobase => {
                 const n1 = p.at(1);
-                if (n1.t == .zone) {
+                if (isUnit(n1)) {
+                    p.relUnits(t.v, 1);
+                } else if (n1.t == .zone) {
                     const n2 = p.at(2);
                     if (n2.t == .isobase) {
                         p.isoBase(t.v);
@@ -553,9 +573,13 @@ const Parser = struct {
                 try p.need(0, t.c == '-' or t.c == '+');
                 const sign: i64 = if (t.c == '-') -1 else 1;
                 const n1 = p.at(1);
-                try p.need(1, n1.t == .num);
+                try p.need(1, n1.t == .num or n1.t == .isobase);
                 const n2 = p.at(2);
-                if (n2.t == .day) {
+                if (n1.t == .isobase) {
+                    // INTNUM of tclGetDate.y: six or eight digits count.
+                    try p.need(2, isUnit(n2));
+                    p.relUnits(sign *% n1.v, 2);
+                } else if (n2.t == .day) {
                     p.day_ordinal = sign *% n1.v;
                     p.day_number = n2.v;
                     p.i += 3;
@@ -585,7 +609,7 @@ const Parser = struct {
                     p.have_ord_month += 1;
                 } else if (isUnit(n1)) {
                     p.relUnits(1, 1);
-                } else if (n1.t == .num) {
+                } else if (n1.t == .num or n1.t == .isobase) {
                     const n2 = p.at(2);
                     if (isUnit(n2)) {
                         p.relUnits(n1.v, 2);
@@ -661,7 +685,8 @@ pub fn scan(a: std.mem.Allocator, text: []const u8, base: [3]i64, tcl9: bool) !O
         else => (p.hour *% 60 +% p.minutes) *% 60 +% p.seconds,
     });
     if (p.have_zone > 0) r.zone = .{ int(-%p.timezone), 1 - p.dst_mode };
-    if (p.have_rel > 0) r.rel = .{ int(p.rel[0]), int(p.rel[1]), int(p.rel[2]) };
+    // Tcl 9.1 keeps the relative parts as wide integers (tclDate.h).
+    if (p.have_rel > 0) r.rel = if (tcl9) p.rel else .{ int(p.rel[0]), int(p.rel[1]), int(p.rel[2]) };
     if (p.have_day > 0 and p.have_date == 0) r.weekday = .{ int(p.day_ordinal), int(p.day_number) };
     if (p.have_ord_month > 0) r.ord_month = .{ int(p.month_ordinal), int(p.month) };
     if (p.have_time > 0) r.hms = .{ int(p.hour), int(p.minutes), int(p.seconds), p.meridian };
