@@ -172,10 +172,10 @@ const keys = [_][]const u8{ "k0", "k1", "k2", "{k 3}" };
 const core = [_][]const u8{ "set", "incr", "expr", "llength", "lindex", "lappend", "append", "string", "dict", "lset", "lassign", "list", "foreach" };
 
 const ints = [_][]const u8{
-    "0",                    "1",                    "-1",          "2",           "-2",          "7",
-    "2147483647",           "-2147483648",          "2147483648",  "-2147483649", "4294967295",  "4294967296",
-    "9223372036854775807",  "-9223372036854775808", "9223372036854775806",        "-9223372036854775807",
-    "9223372036854775808",  "-9223372036854775809", "4611686018427387904",        "3037000500",
+    "0",                   "1",                    "-1",                  "2",                    "-2",                  "7",
+    "2147483647",          "-2147483648",          "2147483648",          "-2147483649",          "4294967295",          "4294967296",
+    "9223372036854775807", "-9223372036854775808", "9223372036854775806", "-9223372036854775807", "9223372036854775808", "-9223372036854775809",
+    "4611686018427387904", "3037000500",
 };
 
 const doubles = [_][]const u8{ "1.5", "-0.0", "0.1", "2.0", "1e300", "-1e-5", "3.0e2", "1e308" };
@@ -226,7 +226,7 @@ const Gen = struct {
     }
 
     fn hit(g: *Gen, which: Item) E!void {
-        if (g.mark) try g.p("_hit {d}; ", .{@intFromEnum(which)});
+        if (g.mark) try g.p("_hit {d}; ", .{@backingInt(which)});
     }
 
     fn v(g: *Gen) []const u8 {
@@ -404,17 +404,17 @@ const Gen = struct {
     fn pickItem(g: *Gen) Item {
         // The weights: common statements first.
         const table = [_]struct { Item, u8 }{
-            .{ .set, 10 },          .{ .incr, 8 },            .{ .expr, 12 },         .{ .@"if", 6 },
-            .{ .@"while", 3 },      .{ .@"for", 4 },          .{ .foreach, 4 },       .{ .@"break", 5 },
-            .{ .@"continue", 4 },   .{ .@"return", 2 },       .{ .return_code, 2 },   .{ .lappend, 5 },
-            .{ .lindex, 3 },        .{ .llength, 2 },         .{ .lset, 3 },          .{ .lassign, 3 },
-            .{ .list, 2 },          .{ .dict_set, 3 },        .{ .dict_incr, 3 },     .{ .dict_get, 2 },
-            .{ .append, 4 },        .{ .string_length, 2 },   .{ .string_index, 2 },  .{ .@"switch", 3 },
-            .{ .@"catch", 3 },      .{ .@"try", 2 },          .{ .@"error", 2 },      .{ .upvar, 2 },
-            .{ .uplevel, 2 },       .{ .global, 2 },          .{ .eval, 2 },          .{ .rename_core, 1 },
-            .{ .rename_proc, 1 },   .{ .trace, 1 },           .{ .unset, 2 },         .{ .coroutine, 1 },
-            .{ .yield, 1 },         .{ .apply, 2 },           .{ .namespace, 1 },     .{ .puts, 4 },
-            .{ .call, 4 },          .{ .dict_exists, 2 },     .{ .dict_size, 2 },
+            .{ .set, 10 },        .{ .incr, 8 },          .{ .expr, 12 },        .{ .@"if", 6 },
+            .{ .@"while", 3 },    .{ .@"for", 4 },        .{ .foreach, 4 },      .{ .@"break", 5 },
+            .{ .@"continue", 4 }, .{ .@"return", 2 },     .{ .return_code, 2 },  .{ .lappend, 5 },
+            .{ .lindex, 3 },      .{ .llength, 2 },       .{ .lset, 3 },         .{ .lassign, 3 },
+            .{ .list, 2 },        .{ .dict_set, 3 },      .{ .dict_incr, 3 },    .{ .dict_get, 2 },
+            .{ .append, 4 },      .{ .string_length, 2 }, .{ .string_index, 2 }, .{ .@"switch", 3 },
+            .{ .@"catch", 3 },    .{ .@"try", 2 },        .{ .@"error", 2 },     .{ .upvar, 2 },
+            .{ .uplevel, 2 },     .{ .global, 2 },        .{ .eval, 2 },         .{ .rename_core, 1 },
+            .{ .rename_proc, 1 }, .{ .trace, 1 },         .{ .unset, 2 },        .{ .coroutine, 1 },
+            .{ .yield, 1 },       .{ .apply, 2 },         .{ .namespace, 1 },    .{ .puts, 4 },
+            .{ .call, 4 },        .{ .dict_exists, 2 },   .{ .dict_size, 2 },
         };
         comptime var total: u64 = 0;
         inline for (table) |t| total += t[1];
@@ -1184,7 +1184,7 @@ const Fuzz = struct {
         std.debug.print("share of {d} sampled programs that ran each item:\n", .{f.marked});
         const mf: f64 = @floatFromInt(f.marked);
         for (f.reached, 0..) |n, k| {
-            std.debug.print("  {s}: {d:.1} %\n", .{ @tagName(@as(Item, @enumFromInt(k))), 100.0 * @as(f64, @floatFromInt(n)) / mf });
+            std.debug.print("  {s}: {d:.1} %\n", .{ @tagName(@as(Item, @fromBackingInt(@intCast(k)))), 100.0 * @as(f64, @floatFromInt(n)) / mf });
         }
     }
 };
@@ -1819,7 +1819,7 @@ fn verifyFuzz(a: Allocator, io: Io, seed: u64, count: u64, seconds: ?u64, start:
     }.f;
     std.debug.print("codes: {d} ({d} random, {d} changed), programs: {d}\n", .{ st.codes, st.random, st.codes - st.random, st.programs });
     std.debug.print("accepted: {d} ({d:.2} %): random {d} ({d:.2} %), changed {d} ({d:.2} %)\n", .{
-        st.accepted,                       pct(st.accepted, st.codes),                                 st.accepted_random,
+        st.accepted,                        pct(st.accepted, st.codes),       st.accepted_random,
         pct(st.accepted_random, st.random), st.accepted - st.accepted_random, pct(st.accepted - st.accepted_random, st.codes - st.random),
     });
     std.debug.print("compiled: {d}, ran: {d}, entries that fell back to exec: {d}\n", .{ st.compiled, st.ran, st.fallbacks });

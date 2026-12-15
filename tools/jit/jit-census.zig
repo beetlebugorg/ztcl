@@ -43,7 +43,7 @@ pub fn intSet(code: *const vm.Code, i: vm.Ins) bool {
     return switch (i.op) {
         .guard, .step, .jump, .jump_false, .jump_true, .jf_vv, .jf_vi, .to_bool, .push_empty, .pop, .load, .store, .store_pop, .incr, .incr_drop, .incr_value, .bin_vv, .bin_vi => true,
         .push => code.lits[i.a] == .int or code.lits[i.a] == .double,
-        .binary => switch (@as(tcl.expr.BinOp, @enumFromInt(i.x))) {
+        .binary => switch (@as(tcl.expr.BinOp, @fromBackingInt(@intCast(i.x)))) {
             .add, .sub, .mul, .lt, .le, .gt, .ge, .eq, .ne => true,
             else => false,
         },
@@ -126,7 +126,7 @@ pub fn main(init: std.process.Init) !void {
                 const back = backOf(code, head) orelse continue;
                 const loop = classify(code, info.loop_heads, head, back);
                 if (show_plan) try printPlan(a, e.key_ptr.*, code, &info, head);
-                counts[@intFromEnum(loop.class)] += 1;
+                counts[@backingInt(loop.class)] += 1;
                 if (loop.first) |op| {
                     const g = try firsts.getOrPut(a, op);
                     if (!g.found_existing) g.value_ptr.* = 0;
