@@ -1,0 +1,1 @@
+- Main compiles again after two changes that landed together: the debug check of a loop reads the probes from the trace group.

@@ -2997,7 +2997,7 @@ pub const Interp = struct {
                 // hook for each command (`probe.fireTop`).
                 if (body == .script) {
                     const s = body.script;
-                    const debugged = @import("probe.zig").enabled and if (it.probes) |st| st.top == s else false;
+                    const debugged = @import("probe.zig").enabled and if (it.traces.probes) |st| st.top == s else false;
                     if (!debugged) s.runs = @max(s.runs, 1);
                 }
                 it.gc.token = true;
