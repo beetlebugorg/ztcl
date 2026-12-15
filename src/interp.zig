@@ -1322,6 +1322,9 @@ pub const Interp = struct {
     /// address and length, and its command. The collector keeps an entry
     /// and its command while the string is live, as for `script_cache`.
     cmd_values: std.AutoHashMapUnmanaged(SliceKey, *Command) = .empty,
+    /// The command value of the last command of a script with a syntax
+    /// error (`syntaxScript`).
+    syntax_cmd: ?Value = null,
     /// The scripts of texts that come again at a new address, such as
     /// event scripts and the joined words of `eval`. The key is the text.
     /// The entries are in the interpreter, so a collection marks each
@@ -3130,11 +3133,38 @@ pub const Interp = struct {
         var p: Parser = .{ .a = it.alloc(), .src = text, .join_halves = it.tcl == .v8_6 };
         return p.parseScript(false) catch |e| switch (e) {
             error.OutOfMemory => return error.OutOfMemory,
-            error.TclError => {
-                it.error_line = p.line;
-                return it.fail("{s}", .{p.message});
-            },
+            error.TclError => return it.syntaxScript(&p),
         };
+    }
+
+    /// The script of a text with a syntax error, as Tcl compiles it: the
+    /// commands before the error run, then a command fails with the
+    /// message of the parser. That command has the text from the start
+    /// of the bad command to the delimiter of the error, so the trace
+    /// shows it with the line of an evaluation, such as `("eval" body
+    /// line 2)`.
+    fn syntaxScript(it: *Interp, p: *Parser) Error!*Script {
+        const a = it.alloc();
+        const name = it.syntax_cmd orelse blk: {
+            const v = try it.commandValue("syntax error", syntaxError, null);
+            it.syntax_cmd = v;
+            break :blk v;
+        };
+        const one = try it.listScript(try value.newList(a, &.{ name, .{ .str = p.message } }));
+        const end = @min(p.term + 1, p.src.len);
+        var bad = one.cmds[0];
+        bad.text = p.src[@min(p.cmd_start, end)..end];
+        bad.line = p.cmd_line;
+        const all = try a.alloc(Cmd, p.partial.len + 1);
+        @memcpy(all[0..p.partial.len], p.partial);
+        all[p.partial.len] = bad;
+        const sc = try a.create(Script);
+        sc.* = .{ .cmds = all };
+        return sc;
+    }
+
+    fn syntaxError(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
+        return it.fail("{s}", .{try it.str(argv[1])});
     }
 
     /// A command value: a string whose text is `text` and that names the

@@ -3375,6 +3375,25 @@ test "the table of commands keeps each name with its leading :: (#1905)" {
     while (iter.next()) |e| try std.testing.expect(!std.mem.startsWith(u8, e.key_ptr.*, "::"));
 }
 
+test "a syntax error in eval runs the commands before it, and its trace names the command (#2383)" {
+    var it: tcl.Interp = undefined;
+    try it.init(std.testing.allocator);
+    defer it.deinit();
+    // parseOld-10.14 of Tcl, and the trace of tclsh 8.6.
+    const got = try it.str(try it.eval(
+        \\set r [catch {eval "set q 1\nset b \[foo\nputs x"} m]
+        \\list $r $m $q $::errorInfo $::errorCode
+    ));
+    try std.testing.expectEqualStrings(
+        \\1 {missing close-bracket} 1 {missing close-bracket
+        \\    while executing
+        \\"set b ["
+        \\    ("eval" body line 2)
+        \\    invoked from within
+        \\"eval "set q 1\nset b \[foo\nputs x""} NONE
+    , got);
+}
+
 test "trace variable, vdelete, and vinfo: present in Tcl 8.6, absent in Tcl 9.1 (TIP 673)" {
     const bad = "1 {bad option \"variable\": must be add, info, or remove} 1 {bad option \"vdelete\": must be add, info, or remove} 1 {bad option \"v\": must be add, info, or remove} 0";
     for ([_]tcl.interp.TclVersion{ .v8_6, .v9_1 }, [_][]const u8{ "0 {} 0 {} 1 {bad option \"v\": must be add, info, remove, variable, vdelete, or vinfo} 0", bad }) |v, want| {

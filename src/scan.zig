@@ -58,6 +58,10 @@ pub fn Parser(comptime B: type) type {
         cont_source: ?[]const u8 = null,
         /// The commands before a syntax error in the outermost script.
         partial: []Cmd = &.{},
+        /// The start and the line of the outermost command that the parse
+        /// is in: after a syntax error, the command of the error.
+        cmd_start: usize = 0,
+        cmd_line: u32 = 1,
 
         /// The count of the array indexes that the parse is in: `$a($b($c(`
         /// is 3 deep. The limit is `max_depth`, because `parseVar` and
@@ -147,6 +151,10 @@ pub fn Parser(comptime B: type) type {
                 var conts: std.ArrayList(ContWord) = .empty;
                 var has_expand = false;
                 const text_start = p.pos;
+                if (outermost) {
+                    p.cmd_start = text_start;
+                    p.cmd_line = line;
+                }
                 var text_end = p.pos;
                 while (true) {
                     p.skipSpace();
