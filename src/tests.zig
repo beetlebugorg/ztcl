@@ -4804,6 +4804,13 @@ test "coroutine: an ended coroutine gives back its stack (#2403)" {
     try std.testing.expectEqualStrings("", it.result.str);
 }
 
+/// Writes zeros on the native stack below the caller, so that no old
+/// word of a call that returned looks like a pointer to the collector.
+noinline fn scrubStack() void {
+    var buf: [256 * 1024]u8 = undefined;
+    @memset(@as(*volatile [256 * 1024]u8, &buf), 0);
+}
+
 test "coroutine: ended coroutines keep neither a stack nor the locals of a call (#2412)" {
     if (!tcl.coro.supported) return error.SkipZigTest;
     var it: tcl.Interp = undefined;
@@ -4817,6 +4824,9 @@ test "coroutine: ended coroutines keep neither a stack nor the locals of a call 
         \\for {set i 0} {$i < 12} {incr i} { coroutine ::r$i w; append s "::r$i\n" }
         \\eval $s
     );
+    // The collector scans the native stack, and the frames of the eval
+    // above leave old words there that can point at an ended coroutine.
+    scrubStack();
     it.collect();
     // The pool keeps 4 stacks. The rest of the memory is small.
     try std.testing.expect(it.memUsed() < 4 * tcl.heap.coro_stack_bytes + (6 << 20));
