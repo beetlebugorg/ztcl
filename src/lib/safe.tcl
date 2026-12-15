@@ -590,13 +590,24 @@ proc ::safe::AliasEncoding {child args} {
     # The alias has its own usage, as in the Safe Base of Tcl 8.6: the
     # subcommands are a prefix of convertfrom, convertto, names, or
     # system, and `encoding dirs` is not there (safe-11.1a).
+    # Tcl 9 names a subcommand where Tcl 8.6 names an option.
+    set nine [package vsatisfies [package provide Tcl] 9-]
     if {[llength $args] == 0} {
-        return -code error "wrong # args: should be \"encoding option ?arg ...?\""
+        set what [expr {$nine ? "subcommand" : "option"}]
+        return -code error "wrong # args: should be \"encoding $what ?arg ...?\""
     }
     set args [lassign $args option]
-    set option [::tcl::prefix match -error [list -level 1 \
-        -errorcode [list TCL LOOKUP INDEX option $option]] \
-        {convertfrom convertto names system} $option]
+    set subs {convertfrom convertto names system}
+    if {$nine} {
+        if {[catch {::tcl::prefix match $subs $option} match]} {
+            return -code error -errorcode [list TCL LOOKUP SUBCOMMAND $option] \
+                "unknown or ambiguous subcommand \"$option\": must be [join [lrange $subs 0 end-1] ", "], or [lindex $subs end]"
+        }
+        set option $match
+    } else {
+        set option [::tcl::prefix match -error [list -level 1 \
+            -errorcode [list TCL LOOKUP INDEX option $option]] $subs $option]
+    }
     if {$option eq "system" && [llength $args]} {
         return -code error -errorcode {TCL WRONGARGS} \
             "wrong # args: should be \"encoding system\""

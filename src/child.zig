@@ -807,7 +807,13 @@ fn rewriteWrongArgs(it: *Interp, al: *const Alias, name: Value) Error!void {
     const head = "wrong # args: should be \"";
     const msg = it.str(it.result) catch return;
     if (!std.mem.startsWith(u8, msg, head) or msg.len < head.len + 1 or msg[msg.len - 1] != '"') return;
-    const shown = it.list(.{ .str = msg[head.len .. msg.len - 1] }) catch return;
+    // A usage that is no list, such as two forms with "or" between them,
+    // keeps the message: the failed parse must not replace it (safe-11.7).
+    const saved = .{ it.result, it.error_code };
+    const shown = it.list(.{ .str = msg[head.len .. msg.len - 1] }) catch {
+        it.result, it.error_code = saved;
+        return;
+    };
     if (shown.len < al.words.len) return;
     if (!ns.sameCommand(try it.str(shown[0]), try al.target.str(al.words[0]))) return;
     const a = it.alloc();

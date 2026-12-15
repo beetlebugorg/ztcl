@@ -3445,6 +3445,21 @@ test "trace add variable on a missing element stops the searches of its array (#
     try std.testing.expectEqualStrings("1 {couldn't find search \"s-1-a\"} a", got);
 }
 
+test "an alias keeps a wrong # args message whose usage is no list (#2383)" {
+    var it: tcl.Interp = undefined;
+    try it.init(std.testing.allocator);
+    defer it.deinit();
+    try it.allow(@backingInt(tcl.interp.Capability.interp));
+    // safe-11.7 of Tcl 9.1: the usage has two forms with "or" between.
+    const got = try it.str(try it.eval(
+        \\proc two args {return -code error -errorcode {TCL WRONGARGS} {wrong # args: should be "two a" or "two b"}}
+        \\set j [interp create]
+        \\interp alias $j t {} two x
+        \\list [catch {interp eval $j t} m] $m
+    ));
+    try std.testing.expectEqualStrings("1 {wrong # args: should be \"two a\" or \"two b\"}", got);
+}
+
 test "trace variable, vdelete, and vinfo: present in Tcl 8.6, absent in Tcl 9.1 (TIP 673)" {
     const bad = "1 {bad option \"variable\": must be add, info, or remove} 1 {bad option \"vdelete\": must be add, info, or remove} 1 {bad option \"v\": must be add, info, or remove} 0";
     for ([_]tcl.interp.TclVersion{ .v8_6, .v9_1 }, [_][]const u8{ "0 {} 0 {} 1 {bad option \"v\": must be add, info, remove, variable, vdelete, or vinfo} 0", bad }) |v, want| {
