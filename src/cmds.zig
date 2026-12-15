@@ -297,7 +297,13 @@ fn cmdUpvar(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
         frame = try it.frameAt(try it.str(argv[1])) orelse {
             // A word that is not a level is a name, and the level is 1,
             // which the global scope does not have.
-            if (it.frame == &it.global) return it.failCode("TCL LOOKUP LEVEL 1", "bad level \"1\"", .{});
+            // A word of digits names a level too large; Tcl 8.6 takes
+            // each word that starts with a digit as a level.
+            const lw = try it.str(argv[1]);
+            const digits = lw.len > 0 and std.ascii.isDigit(lw[0]) and (!it.tcl9() or for (lw) |ch| {
+                if (!std.ascii.isDigit(ch)) break false;
+            } else true);
+            if (it.frame == &it.global and !digits) return it.failCode("TCL LOOKUP LEVEL 1", "bad level \"1\"", .{});
             return it.failCode(try codeText(it, &.{ "TCL", "LOOKUP", "LEVEL", try it.str(argv[1]) }), "bad level \"{s}\"", .{try it.str(argv[1])});
         };
         i = 2;
@@ -982,7 +988,7 @@ fn cmdRename(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
     // nothing.
     if (comptime features.on("oo")) if (new.len == 0) if (it.commands.get(old)) |c| if (@import("oo.zig").ending(c)) return Value.empty;
     const kv = it.commands.fetchRemove(old) orelse
-        return it.failCode(try codeText(it, &.{ "TCL", "LOOKUP", "COMMAND", old }), "can't {s} \"{s}\": command doesn't exist", .{ if (new.len == 0) "delete" else "rename", old });
+        return it.failCode(try codeText(it, &.{ "TCL", "LOOKUP", "COMMAND", try it.str(argv[1]) }), "can't {s} \"{s}\": command doesn't exist", .{ if (new.len == 0) "delete" else "rename", try it.str(argv[1]) });
     it.epoch += 1;
     try @import("builtinens.zig").replaced(it, kv.value);
     if (new.len == 0) {
@@ -1242,7 +1248,7 @@ fn cmdError(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
 
 fn cmdThrow(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
     if (argv.len != 3) return it.wrongArgs("throw type message");
-    if ((try it.list(argv[1])).len == 0) return it.fail("type must be non-empty list", .{});
+    if ((try it.list(argv[1])).len == 0) return it.failCode("TCL OPERATION THROW BADEXCEPTION", "type must be non-empty list", .{});
     it.result = argv[2];
     it.error_code = argv[1];
     return error.TclError;
@@ -1636,6 +1642,10 @@ fn tryCode(it: *Interp, v: Value) Error!i64 {
 fn cmdExpr(it: *Interp, argv: []const Value, cmd: ?*Cmd) Error!Value {
     if (argv.len == 2) return expr.numberForm(it, try expr.eval(it, try it.exprOf(argv, 1, cmd)));
     if (argv.len < 2) return it.wrongArgs("expr arg ?arg ...?");
+    // As in Tcl, a call with the literal name joins the words with one
+    // space each; a call with a computed name joins them as concat does.
+    const literal = if (cmd) |c| c.words.len > 0 and c.words[0].kind == .lit else false;
+    if (!literal) return expr.numberForm(it, try expr.eval(it, try expr.compile(it, try listcmd.concat(it, argv[1..]))));
     var out: std.ArrayList(u8) = .empty;
     for (argv[1..], 0..) |v, i| {
         if (i > 0) try out.append(it.alloc(), ' ');
@@ -1710,7 +1720,7 @@ fn cmdSubst(it: *Interp, argv: []const Value, site: ?*Cmd) Error!Value {
             }
         }
         if (count != 1) {
-            const args = .{ if (count > 1) "ambiguous" else "bad", o, if (nine) "-backslashes, -commands, -variables, " else "" };
+            const args = .{ if (count > 1 or o.len == 0) "ambiguous" else "bad", o, if (nine) "-backslashes, -commands, -variables, " else "" };
             // Tcl 9 puts the word in the error code.
             if (nine) return it.failWord("TCL LOOKUP INDEX option", o, "{s} option \"{s}\": must be {s}-nobackslashes, -nocommands, or -novariables", args);
             return it.failCode("TCL LOOKUP INDEX option", "{s} option \"{s}\": must be {s}-nobackslashes, -nocommands, or -novariables", args);

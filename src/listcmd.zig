@@ -335,8 +335,8 @@ pub fn cmdLsearch(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
             if (n < 1) return it.failCode("TCL OPERATION LSEARCH BADSTRIDE", "stride length must be at least 1", .{});
             stride = std.math.cast(usize, n) orelse return it.failCode("TCL OPERATION LSEARCH BADSTRIDE", "list size must be a multiple of the stride length", .{});
         } else if (it.tcl9()) {
-            return it.failWords(&.{ "TCL", "LOOKUP", "INDEX", "option", s }, "bad option \"{s}\": must be -all, -ascii, -bisect, -decreasing, -dictionary, -exact, -glob, -increasing, -index, -inline, -integer, -nocase, -not, -real, -regexp, -sorted, -start, -stride, or -subindices", .{s});
-        } else return it.failWords(&.{ "TCL", "LOOKUP", "INDEX", "option", s }, "bad option \"{s}\": must be -all, -ascii, -bisect, -decreasing, -dictionary, -exact, -glob, -increasing, -index, -inline, -integer, -nocase, -not, -real, -regexp, -sorted, -start, or -subindices", .{s});
+            return it.failWords(&.{ "TCL", "LOOKUP", "INDEX", "option", s }, "{s} option \"{s}\": must be -all, -ascii, -bisect, -decreasing, -dictionary, -exact, -glob, -increasing, -index, -inline, -integer, -nocase, -not, -real, -regexp, -sorted, -start, -stride, or -subindices", .{ if (s.len == 0) "ambiguous" else "bad", s });
+        } else return it.failWords(&.{ "TCL", "LOOKUP", "INDEX", "option", s }, "{s} option \"{s}\": must be -all, -ascii, -bisect, -decreasing, -dictionary, -exact, -glob, -increasing, -index, -inline, -integer, -nocase, -not, -real, -regexp, -sorted, -start, or -subindices", .{ if (s.len == 0) "ambiguous" else "bad", s });
     }
     if (subindices and path == null) return it.fail("-subindices cannot be used without -index option", .{});
     if (bisect and (all or not)) return it.failCode("TCL OPERATION LSEARCH BAD_OPTION_MIX", "-bisect is not compatible with -all or -not", .{});

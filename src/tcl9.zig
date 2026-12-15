@@ -424,7 +424,7 @@ fn cmdLseq(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
             allow_kw = false;
             continue;
         }
-        if (!allow_num) return it.failWords(&.{ "TCL", "LOOKUP", "INDEX", "operation", t }, "bad operation \"{s}\": must be .., to, count, or by", .{t});
+        if (!allow_num) return it.failWords(&.{ "TCL", "LOOKUP", "INDEX", "operation", t }, "{s} operation \"{s}\": must be .., to, count, or by", .{ if (t.len == 0) "ambiguous" else "bad", t });
         _ = try number(it, arg);
     }
     var op: Op = .to;

@@ -6588,3 +6588,42 @@ test "tcl::unsupported::representation gives the kind of a value with no address
     it.tcl = .v8_6;
     try std.testing.expectEqualStrings("value is a double with a refcount of 1, object pointer at 0x0, internal representation 0x4008000000000000:(nil), no string representation", try it.str(try it.eval("tcl::unsupported::representation [expr {1.5*2}]")));
 }
+
+test "expr joins its words as Tcl does, and lookups, case, throw, upvar, and rename fail as in Tcl" {
+    const script =
+        \\set c expr
+        \\set r {}
+        \\catch {expr {} end-1 {}} m; lappend r [lindex [split $m \n] 1]
+        \\catch {$c {} end-1 {}} m; lappend r [lindex [split $m \n] 1]
+        \\foreach s {{lsort {} 78} {lsearch {} {1 2} 1} {subst {} x}} {
+        \\    catch $s m; lappend r [string range $m 0 19]
+        \\}
+        \\catch {case a b {set x 1} c} m; lappend r $m
+        \\catch {case b b {set x 1} c} m; lappend r $m
+        \\catch {throw {} x} m o; lappend r [dict get $o -errorcode]
+        \\catch {upvar 99 a b} m; lappend r $m
+        \\catch {rename ::no_such x} m; lappend r $m
+        \\join $r |
+    ;
+    var it: tcl.Interp = undefined;
+    try it.init(std.testing.allocator);
+    defer it.deinit();
+    try std.testing.expectEqualStrings(
+        \\in expression " end-1 ";|in expression "end-1";|ambiguous option "":|ambiguous option "":|ambiguous option "":|extra case pattern with no body|1|TCL OPERATION THROW BADEXCEPTION|bad level "99"|can't rename "::no_such": command doesn't exist
+    , try it.str(try it.eval(script)));
+}
+
+test "unicode tonfc names a bad option word as Tcl 9.1 does" {
+    var it: tcl.Interp = undefined;
+    try it.init(std.testing.allocator);
+    defer it.deinit();
+    try it.setTclVersion(.v9_1);
+    try std.testing.expectEqualStrings(
+        \\bad option "a": must be -profile|TCL LOOKUP INDEX option a|bad option "": must be -profile
+    , try it.str(try it.eval(
+        \\catch {unicode tonfc a b c} m o
+        \\set r [list $m [dict get $o -errorcode]]
+        \\catch {unicode tonfc {} b c} m
+        \\join [lappend r $m] |
+    )));
+}

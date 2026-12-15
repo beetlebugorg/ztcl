@@ -373,7 +373,7 @@ fn lsortOption(it: *Interp, word: []const u8) Error![]const u8 {
         }
     }
     if (count == 1) return hit;
-    return it.failWords(&.{ "TCL", "LOOKUP", "INDEX", "option", word }, "{s} option \"{s}\": must be -ascii, -command, -decreasing, -dictionary, -increasing, -index, -indices, -integer, -nocase, -real, -stride, or -unique", .{ if (count > 1) "ambiguous" else "bad", word });
+    return it.failWords(&.{ "TCL", "LOOKUP", "INDEX", "option", word }, "{s} option \"{s}\": must be -ascii, -command, -decreasing, -dictionary, -increasing, -index, -indices, -integer, -nocase, -real, -stride, or -unique", .{ if (count > 1 or word.len == 0) "ambiguous" else "bad", word });
 }
 
 pub fn cmdLsort(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {

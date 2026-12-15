@@ -313,7 +313,10 @@ fn cmdCase(it: *Interp, argv: []const Value, cmd: ?*Cmd) Error!Value {
         arms = try it.list(arms[0]);
         from_list = true;
     }
-    if (arms.len % 2 != 0) return it.fail("extra case pattern with no body", .{});
+    // As in Tcl, a match runs its body before a last pattern with no
+    // body is an error.
+    const odd = arms.len % 2 != 0;
+    if (odd) arms = arms[0 .. arms.len - 1];
     var chosen: ?usize = null;
     var i: usize = 0;
     outer: while (i < arms.len) : (i += 2) {
@@ -329,6 +332,7 @@ fn cmdCase(it: *Interp, argv: []const Value, cmd: ?*Cmd) Error!Value {
             }
         }
     }
+    if (odd and (chosen == null or eql(try it.str(arms[chosen.?]), "default"))) return it.fail("extra case pattern with no body", .{});
     const k = chosen orelse return Value.empty;
     const script = if (from_list) try it.scriptOfValue(arms[k + 1], null) else try it.scriptOf(argv, first + k + 1, cmd);
     return it.evalScript(script) catch |e| {

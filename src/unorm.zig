@@ -169,7 +169,7 @@ pub fn cmdUnicode(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
     var replace = false;
     if (args.len == 3) {
         const o = try it.str(args[0]);
-        if (o.len < 2 or !std.mem.startsWith(u8, "-profile", o)) return usageOf(it, sub);
+        if (o.len == 0 or !std.mem.startsWith(u8, "-profile", o)) return it.failWords(&.{ "TCL", "LOOKUP", "INDEX", "option", o }, "bad option \"{s}\": must be -profile", .{o});
         const p = try it.str(args[1]);
         if (std.mem.eql(u8, p, "replace")) {
             replace = true;
