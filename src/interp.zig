@@ -1333,6 +1333,10 @@ pub const Interp = struct {
     /// a declared variable (which exists in Tcl) from one that `unset`
     /// removed (which does not) in the lookups of `liveGlobal`.
     declared: std.StringArrayHashMapUnmanaged(void) = .empty,
+    /// The count of global entries that `dropGlobal` removed. A cache of
+    /// a global cell, such as the links of an object, is valid only while
+    /// this count stays the same.
+    global_drops: u32 = 0,
     /// The export patterns of each namespace.
     exports: std.StringHashMapUnmanaged(std.ArrayList([]const u8)) = .empty,
     /// The `namespace path` of each namespace: full names with no
@@ -5156,6 +5160,7 @@ pub const Interp = struct {
             if (g.indexed != 0 and last < g.indexed) g.indexed -= 1;
         }
         _ = g.vars.swapRemove(i);
+        it.global_drops +%= 1;
     }
 
     pub fn unsetVar(it: *Interp, full: []const u8) Error!bool {

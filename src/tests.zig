@@ -6756,6 +6756,23 @@ test "an error after a charge that ends at 0 stays catchable, and the end of the
     }
 }
 
+test "a method reads an object variable that an unset removed and a set made again (ztcl#2460)" {
+    var it: tcl.Interp = undefined;
+    try it.init(std.testing.allocator);
+    defer it.deinit();
+    const r = try evalStr(&it,
+        \\oo::class create V { variable x; method get {} { return $x } }
+        \\set w [V new]
+        \\set [info object namespace $w]::x 7
+        \\set a [$w get]
+        \\unset [info object namespace $w]::x
+        \\set b [catch {$w get}]
+        \\set [info object namespace $w]::x 9
+        \\list $a $b [$w get]
+    );
+    try std.testing.expectEqualStrings("7 1 9", r);
+}
+
 test "an unset global variable leaves no entry, unless a link or a declaration names it (ztcl#2460)" {
     var it: tcl.Interp = undefined;
     try it.init(std.testing.allocator);
