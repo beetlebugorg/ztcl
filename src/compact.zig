@@ -505,12 +505,12 @@ pub fn run(it: *Interp, roots: []Value, opts: Options) Error!void {
     it.free_vars = null;
     it.free_frames = null;
     it.freeCaches();
-    it.list_cache = .{};
-    it.subst_cache = .{};
+    it.caches.list = .{};
+    it.caches.subst = .{};
     it.chunks = .empty;
     it.chunk = 0;
     it.top = 0;
-    it.regex_cache = @splat(.{});
+    it.caches.regex = @splat(.{});
     it.tails = @splat(.{});
     it.next_tail = 0;
     it.epoch +%= 1;

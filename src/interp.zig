@@ -424,7 +424,7 @@ pub const Proc = struct {
     code: ?*vm.Code = null,
     params_text: Value,
     /// The namespace word of a lambda from a string, for a hit of
-    /// `lambda_cache`. A lambda from a list reads its third item.
+    /// `caches.lambda`. A lambda from a list reads its third item.
     lambda_ns: ?Value = null,
     /// The file and the line of the body, when the body is a literal
     /// word of a file (TIP 280). A line of 0 is no place.
@@ -1104,7 +1104,7 @@ fn ParseCache(comptime T: type) type {
         /// `slot`, checked after the collection `gc`. Between two
         /// collections no block is freed, and the bytes of a value do
         /// not change, so the same address and length name the same
-        /// text, as for `script_cache`.
+        /// text, as for `caches.script`.
         const Place = struct {
             ptr: ?[*]const u8 = null,
             len: usize = 0,
@@ -1317,6 +1317,32 @@ pub const Traces = struct {
     probes: ?*@import("probe.zig").State = null,
     /// The tape of a record or a replay (`tape.zig`), or null.
     tape: ?*@import("tape.zig").Tape = null,
+};
+
+/// The caches of an interpreter (ztcl#1638).
+pub const Caches = struct {
+    /// The scripts and expressions of strings that are not literal words.
+    /// The tables of the two caches live outside the heap. The collector
+    /// keeps an entry while its text is live (see `gc.zig`).
+    script: std.AutoHashMapUnmanaged(Interp.SliceKey, *Script) = .empty,
+    expr: std.AutoHashMapUnmanaged(Interp.SliceKey, *expr.Node) = .empty,
+    /// The procs of the lambdas of `apply`. The key is the bytes of a
+    /// string, or the items of a list with `lambda_list_bit` in the
+    /// length. The collector keeps an entry while its key is live, as for
+    /// `script`.
+    lambda: std.AutoHashMapUnmanaged(Interp.SliceKey, *Proc) = .empty,
+    /// The scripts of texts that come again at a new address, such as
+    /// event scripts and the joined words of `eval`. The key is the text.
+    /// The entries are in the interpreter, so a collection marks each
+    /// script and its text as a root.
+    text: [text_cache_size]TextCacheEntry = @splat(.{}),
+    text_hand: u32 = 0,
+    text_used: usize = 0,
+    /// The parsed form of strings that a read command sees again.
+    list: ListCache = .{},
+    subst: SubstCache = .{},
+    /// The last compiled regular expressions.
+    regex: [@import("regex.zig").cache_size]@import("regex.zig").CacheEntry = @splat(.{}),
 };
 
 pub const Interp = struct {
@@ -1534,33 +1560,16 @@ pub const Interp = struct {
     /// The address of the stack at the outermost script.
     native_base: usize = 0,
     output: ?Output = null,
-    /// The scripts and expressions of strings that are not literal words.
-    /// The tables of the two caches live outside the heap. The collector
-    /// keeps an entry while its text is live (see `gc.zig`).
-    script_cache: std.AutoHashMapUnmanaged(SliceKey, *Script) = .empty,
-    expr_cache: std.AutoHashMapUnmanaged(SliceKey, *expr.Node) = .empty,
-    /// The procs of the lambdas of `apply`. The key is the bytes of a
-    /// string, or the items of a list with `lambda_list_bit` in the
-    /// length. The collector keeps an entry while its key is live, as for
-    /// `script_cache`.
-    lambda_cache: std.AutoHashMapUnmanaged(SliceKey, *Proc) = .empty,
     /// The command values (`commandValue`): a string of the heap, by its
     /// address and length, and its command. The collector keeps an entry
-    /// and its command while the string is live, as for `script_cache`.
+    /// and its command while the string is live, as for `caches.script`.
     cmd_values: std.AutoHashMapUnmanaged(SliceKey, *Command) = .empty,
+    /// The caches of scripts, expressions, lambdas, texts, lists, and
+    /// regular expressions (`Caches`).
+    caches: Caches = .{},
     /// The command value of the last command of a script with a syntax
     /// error (`syntaxScript`).
     syntax_cmd: ?Value = null,
-    /// The scripts of texts that come again at a new address, such as
-    /// event scripts and the joined words of `eval`. The key is the text.
-    /// The entries are in the interpreter, so a collection marks each
-    /// script and its text as a root.
-    text_cache: [text_cache_size]TextCacheEntry = @splat(.{}),
-    text_cache_hand: u32 = 0,
-    text_cache_used: usize = 0,
-    /// The parsed form of strings that a read command sees again.
-    list_cache: ListCache = .{},
-    subst_cache: SubstCache = .{},
     /// The stack of command words.
     chunks: std.ArrayList([]Value) = .empty,
     chunk: usize = 0,
@@ -1845,8 +1854,6 @@ pub const Interp = struct {
     no_inline: bool = @hasDecl(@import("build_options"), "no_inline") and @import("build_options").no_inline,
     /// The active searches of `array startsearch`.
     searches: std.ArrayList(@import("extra.zig").Search) = .empty,
-    /// The last compiled regular expressions.
-    regex_cache: [@import("regex.zig").cache_size]@import("regex.zig").CacheEntry = @splat(.{}),
     /// The failed spans of the current regular expression search.
     re_memo: std.AutoHashMapUnmanaged(u64, void) = .empty,
     /// The same failed spans as a bit table, for a match of a short
@@ -2175,17 +2182,17 @@ pub const Interp = struct {
     /// Frees the tables of the caches that key a value by its address,
     /// and empties the text cache.
     pub fn freeCaches(it: *Interp) void {
-        it.script_cache.deinit(it.heap.backing);
-        it.expr_cache.deinit(it.heap.backing);
-        it.lambda_cache.deinit(it.heap.backing);
+        it.caches.script.deinit(it.heap.backing);
+        it.caches.expr.deinit(it.heap.backing);
+        it.caches.lambda.deinit(it.heap.backing);
         it.cmd_values.deinit(it.heap.backing);
         it.cmd_values = .empty;
-        it.script_cache = .empty;
-        it.expr_cache = .empty;
-        it.lambda_cache = .empty;
-        it.text_cache = @splat(.{});
-        it.text_cache_hand = 0;
-        it.text_cache_used = 0;
+        it.caches.script = .empty;
+        it.caches.expr = .empty;
+        it.caches.lambda = .empty;
+        it.caches.text = @splat(.{});
+        it.caches.text_hand = 0;
+        it.caches.text_used = 0;
     }
 
     /// True when this interpreter owns its heap.
@@ -3038,7 +3045,7 @@ pub const Interp = struct {
     /// The items of the string `s` through the parse cache
     /// (`ListCache`). Each caller only reads the items.
     fn cachedList(it: *Interp, s: []const u8) Error![]const Value {
-        return try it.list_cache.find(it, s, 0, makeList) orelse it.parseList(.{ .str = s });
+        return try it.caches.list.find(it, s, 0, makeList) orelse it.parseList(.{ .str = s });
     }
 
     fn makeList(it: *Interp, text: []const u8, _: u64) Error!?[]const Value {
@@ -3489,9 +3496,9 @@ pub const Interp = struct {
             if (c.has_expand and argv[i_given] == .str and inBracedExpand(c, argv[i_given].str)) {
                 const text = argv[i_given].str;
                 const key: SliceKey = .{ .ptr = @intFromPtr(text.ptr), .len = text.len };
-                const s = it.script_cache.get(key) orelse put: {
+                const s = it.caches.script.get(key) orelse put: {
                     const sc = try it.compile(text);
-                    try it.script_cache.put(it.heap.backing, key, sc);
+                    try it.caches.script.put(it.heap.backing, key, sc);
                     break :put sc;
                 };
                 it.next_site = c;
@@ -3540,10 +3547,10 @@ pub const Interp = struct {
         const text = try it.str(v);
         const key: SliceKey = .{ .ptr = @intFromPtr(text.ptr), .len = text.len };
         if (slot == null and v == .str) {
-            if (it.script_cache.get(key)) |sc| return sc;
+            if (it.caches.script.get(key)) |sc| return sc;
             if (it.cmd_values.count() != 0 and it.cmd_values.contains(key)) {
                 const sc = try it.commandScript(v.str);
-                try it.script_cache.put(it.heap.backing, key, sc);
+                try it.caches.script.put(it.heap.backing, key, sc);
                 return sc;
             }
         }
@@ -3553,7 +3560,7 @@ pub const Interp = struct {
         } else if (v == .str) {
             // Strings live in the arena and do not change, so the address
             // and the length name the text.
-            try it.script_cache.put(it.heap.backing, key, sc);
+            try it.caches.script.put(it.heap.backing, key, sc);
         }
         return sc;
     }
@@ -3564,9 +3571,9 @@ pub const Interp = struct {
     pub fn scriptAt(it: *Interp, v: Value) Error!*Script {
         if (v != .str) return it.scriptOfValue(v, null);
         const key: SliceKey = .{ .ptr = @intFromPtr(v.str.ptr), .len = v.str.len };
-        if (it.script_cache.get(key)) |sc| if (sc.text.ptr == v.str.ptr) return sc;
+        if (it.caches.script.get(key)) |sc| if (sc.text.ptr == v.str.ptr) return sc;
         const sc = try it.compile(v.str);
-        try it.script_cache.put(it.heap.backing, key, sc);
+        try it.caches.script.put(it.heap.backing, key, sc);
         return sc;
     }
 
@@ -3579,7 +3586,7 @@ pub const Interp = struct {
     pub fn scriptOfText(it: *Interp, text: []const u8) Error!*Script {
         if (text.len > text_cache_max) return it.compile(text);
         const h = std.hash.Wyhash.hash(0, text);
-        for (&it.text_cache) |*e| {
+        for (&it.caches.text) |*e| {
             const sc = e.script orelse continue;
             if (e.hash == h and std.mem.eql(u8, e.text, text)) {
                 e.used = true;
@@ -3589,9 +3596,9 @@ pub const Interp = struct {
         const copy = try it.alloc().dupe(u8, text);
         const sc = try it.compile(copy);
         var e = it.textCacheEvict();
-        while (it.text_cache_used + copy.len > text_cache_bytes) e = it.textCacheEvict();
+        while (it.caches.text_used + copy.len > text_cache_bytes) e = it.textCacheEvict();
         e.* = .{ .hash = h, .text = copy, .script = sc };
-        it.text_cache_used += copy.len;
+        it.caches.text_used += copy.len;
         return sc;
     }
 
@@ -3599,13 +3606,13 @@ pub const Interp = struct {
     /// went past it, and gives that entry.
     fn textCacheEvict(it: *Interp) *TextCacheEntry {
         while (true) {
-            const e = &it.text_cache[it.text_cache_hand];
-            it.text_cache_hand = (it.text_cache_hand + 1) % text_cache_size;
+            const e = &it.caches.text[it.caches.text_hand];
+            it.caches.text_hand = (it.caches.text_hand + 1) % text_cache_size;
             if (e.used) {
                 e.used = false;
                 continue;
             }
-            it.text_cache_used -= e.text.len;
+            it.caches.text_used -= e.text.len;
             e.* = .{};
             return e;
         }
@@ -3619,7 +3626,7 @@ pub const Interp = struct {
         const text = try it.str(v);
         const key: SliceKey = .{ .ptr = @intFromPtr(text.ptr), .len = text.len };
         if (slot == null and v == .str) {
-            if (it.expr_cache.get(key)) |n| return n;
+            if (it.caches.expr.get(key)) |n| return n;
         }
         const n = expr.compile(it, text) catch |e| {
             // As in Tcl, the errorInfo of a syntax error starts with the
@@ -3636,7 +3643,7 @@ pub const Interp = struct {
         if (slot) |s| {
             s.expr = n;
         } else if (v == .str) {
-            try it.expr_cache.put(it.heap.backing, key, n);
+            try it.caches.expr.put(it.heap.backing, key, n);
         }
         return n;
     }
