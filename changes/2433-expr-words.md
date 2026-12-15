@@ -1,2 +1,2 @@
 - **Errors of expr, case, throw, upvar, rename, and the option lookups** (#2433): `expr` through a computed command name joins its words as `concat` does; an empty option word of `lsort`, `lsearch`, `subst`, and `lseq` is ambiguous; `case` runs a matching body before it reports a last pattern with no body; `throw` with an empty type has the error code of Tcl; `upvar` at the global level names a level word of digits; and `rename` names the command as given; and `unicode tonfc` and its kin name a bad option word. Each matches tclsh 8.6 and 9.1.
-<!-- area: core -->
+<!-- area: Core -->
