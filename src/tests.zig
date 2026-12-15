@@ -4358,6 +4358,7 @@ test "readFile, writeFile, and foreachLine exist in 9.1 only, and read and write
         // variable is a variable of the caller.
         .{ "set out {}; foreachLine l tip670.txt {if {$l eq \"one\"} continue; lappend out $l; break}; list $out $l", "two two" },
         .{ "proc p {} {foreachLine x tip670.txt {append r $x}; set r}; p", "onetwo" },
+        .{ "proc p {} {foreachLine x tip670.txt {return $x}; return none}; p", "one" },
         // The binary mode writes and reads the bytes with no translation.
         .{ "writeFile tip670.bin binary \\x00\\xff\\r\\n; binary scan [readFile tip670.bin b] H* h; set h", "00ff0d0a" },
         .{ "writeFile tip670.txt text x; readFile tip670.txt", "x" },

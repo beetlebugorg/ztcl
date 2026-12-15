@@ -260,6 +260,9 @@ const foreach_line: FileProc = .{ .usage = "foreachLine varName filename body", 
     \\        while {[gets $f line] >= 0} {
     \\            uplevel 1 $body
     \\        }
+    \\    } on return {msg opt} {
+    \\        dict incr opt -level
+    \\        return -options $opt $msg
     \\    } finally {
     \\        close $f
     \\    }
