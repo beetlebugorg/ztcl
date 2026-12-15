@@ -2224,11 +2224,38 @@ test "tier 2: the plan of the loop of sum.tcl" {
     try testing.expectEqual(@as(usize, 1), with_steps);
     try testing.expectEqual(@as(u32, 4), steps);
     const code = try procCode(it, "sum");
-    var ops: [2]vm.Op = undefined;
-    try testing.expectEqual(@as(usize, 2), p.exits.len);
-    for (p.exits, 0..) |x, k| ops[k] = code.ins[x].op;
-    try testing.expectEqual(vm.Op.bin_vv, ops[0]);
-    try testing.expectEqual(vm.Op.incr_drop, ops[1]);
+    // The `incr i` of the counter cannot overflow under `$i < $n`, so
+    // only the add of `s` exits (#2450).
+    try testing.expectEqual(@as(usize, 1), p.exits.len);
+    try testing.expectEqual(vm.Op.bin_vv, code.ins[p.exits[0]].op);
+    try testing.expectEqual(vm.Op.incr_drop, code.ins[p.proven.?].op);
+}
+
+test "tier 2: a counter with no proof of its range keeps its overflow check" {
+    const it = try newInterp();
+    defer freeInterp(it);
+    try defineProcs(it,
+        \\proc le {n} { set s 0; for {set i 0} {$i <= $n} {incr i} { incr s }; return $s }
+        \\proc two {n} { set s 0; for {set i 0} {$i < $n} {incr i 2} { incr s }; return $s }
+        \\proc set2 {n} { set s 0; for {set i 0} {$i < $n} {incr i} { set i [expr {$i + 0}] }; return $s }
+        \\proc ok {n} { set s 0; for {set i 0} {$i < $n} {incr i} { incr s }; return $s }
+    );
+    const kinds = [_]struct { []const u8, tier2.Kind }{ .{ "i", .int }, .{ "s", .int }, .{ "n", .int } };
+    for ([_][]const u8{ "le", "two", "set2" }) |name| {
+        var p = (try planOf(it, name, &kinds)) orelse continue;
+        defer p.deinit();
+        try testing.expect(p.proven == null);
+    }
+    var p = (try planOf(it, "ok", &kinds)).?;
+    defer p.deinit();
+    try testing.expect(p.proven != null);
+}
+
+test "tier 2: a counted loop to the largest integer gives the result of the interpreter" {
+    try sameT2(
+        \\proc f {n} { set s 0; for {set i [expr {$n - 5}]} {$i < $n} {incr i} { incr s }; list $s $i }
+        \\f 9223372036854775807
+    , 1);
 }
 
 test "tier 2: plans with a string slot, a changed kind, and a call" {
