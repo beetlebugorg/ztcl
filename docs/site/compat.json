@@ -2,11 +2,11 @@
  "suite": "Tcl 8.6.16",
  "files": 152,
  "total": 47133,
- "applicable": 40497,
- "pass": 40230,
+ "applicable": 40499,
+ "pass": 40243,
  "run": {
-  "date": "2026-12-11",
-  "commit": "09bbff29"
+  "date": "2026-12-15",
+  "commit": "49c595c5"
  },
  "page": "compatibility/",
  "results": [
@@ -14,25 +14,25 @@
    "key": "pass",
    "label": "Pass",
    "group": "pass",
-   "count": 40230
+   "count": 40243
   },
   {
    "key": "bug",
    "label": "Bug",
    "group": "open",
-   "count": 112
+   "count": 109
   },
   {
    "key": "feature",
    "label": "Missing feature",
    "group": "open",
-   "count": 144
+   "count": 138
   },
   {
    "key": "message",
    "label": "Message differs",
    "group": "open",
-   "count": 11
+   "count": 9
   },
   {
    "key": "internals",
@@ -50,7 +50,7 @@
    "key": "platform",
    "label": "Other platform",
    "group": "na",
-   "count": 729
+   "count": 727
   },
   {
    "key": "design",
@@ -76,11 +76,11 @@
    "name": "Interpreters and safety",
    "files": 4,
    "applicable": 438,
-   "pass": 394,
-   "open": 44,
+   "pass": 400,
+   "open": 38,
    "counts": {
     "bug": 13,
-    "feature": 26,
+    "feature": 20,
     "message": 5
    }
   },
@@ -100,22 +100,10 @@
    "name": "Commands and variables",
    "files": 22,
    "applicable": 1651,
-   "pass": 1620,
-   "open": 31,
+   "pass": 1625,
+   "open": 26,
    "counts": {
-    "bug": 31,
-    "feature": 0,
-    "message": 0
-   }
-  },
-  {
-   "name": "Events, timers, and threads",
-   "files": 4,
-   "applicable": 111,
-   "pass": 109,
-   "open": 2,
-   "counts": {
-    "bug": 2,
+    "bug": 26,
     "feature": 0,
     "message": 0
    }
@@ -127,9 +115,9 @@
    "pass": 569,
    "open": 9,
    "counts": {
-    "bug": 7,
+    "bug": 9,
     "feature": 0,
-    "message": 2
+    "message": 0
    }
   },
   {
@@ -149,6 +137,18 @@
    "files": 2,
    "applicable": 84,
    "pass": 83,
+   "open": 1,
+   "counts": {
+    "bug": 1,
+    "feature": 0,
+    "message": 0
+   }
+  },
+  {
+   "name": "Events, timers, and threads",
+   "files": 4,
+   "applicable": 111,
+   "pass": 110,
    "open": 1,
    "counts": {
     "bug": 1,
@@ -193,6 +193,18 @@
    }
   },
   {
+   "name": "Channels",
+   "files": 6,
+   "applicable": 1190,
+   "pass": 1185,
+   "open": 5,
+   "counts": {
+    "bug": 5,
+    "feature": 0,
+    "message": 0
+   }
+  },
+  {
    "name": "Regular expressions",
    "files": 3,
    "applicable": 1435,
@@ -205,18 +217,6 @@
    }
   },
   {
-   "name": "Channels",
-   "files": 6,
-   "applicable": 1188,
-   "pass": 1185,
-   "open": 3,
-   "counts": {
-    "bug": 3,
-    "feature": 0,
-    "message": 0
-   }
-  },
-  {
    "name": "Lists and dicts",
    "files": 12,
    "applicable": 2731,
@@ -224,18 +224,6 @@
    "open": 6,
    "counts": {
     "bug": 6,
-    "feature": 0,
-    "message": 0
-   }
-  },
-  {
-   "name": "Namespaces and objects",
-   "files": 5,
-   "applicable": 781,
-   "pass": 780,
-   "open": 1,
-   "counts": {
-    "bug": 1,
     "feature": 0,
     "message": 0
    }
@@ -289,6 +277,18 @@
    }
   },
   {
+   "name": "Namespaces and objects",
+   "files": 5,
+   "applicable": 781,
+   "pass": 781,
+   "open": 0,
+   "counts": {
+    "bug": 0,
+    "feature": 0,
+    "message": 0
+   }
+  },
+  {
    "name": "Windows only",
    "files": 8,
    "applicable": 0,
@@ -305,9 +305,9 @@
   {
    "suite": "Tcl 9.1.0",
    "files": 176,
-   "total": 68443,
-   "applicable": 39586,
-   "pass": 37514
+   "total": 69285,
+   "applicable": 48309,
+   "pass": 47582
   }
  ]
 }

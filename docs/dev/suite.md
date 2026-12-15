@@ -1,6 +1,6 @@
 # Tcl 8.6.16 suite results
 
-`./dev suite pages` makes this page. Do not edit it by hand. Run on 2026-12-11 at commit `09bbff29`, with the suite runner `zig-out/bin/ztcl-suite` (ReleaseSafe) on all 152 test files. `docs/dev/suite-tests.tsv` has one line for each test.
+`./dev suite pages` makes this page. Do not edit it by hand. Run on 2026-12-15 at commit `49c595c5`, with the suite runner `zig-out/bin/ztcl-suite` (ReleaseSafe) on all 152 test files. `docs/dev/suite-tests.tsv` has one line for each test.
 
 A test is applicable when it is outside the buckets `design`, `platform`, `internals`, and `tcl`. The goal of issue 244 is a pass for each applicable test.
 
@@ -8,8 +8,8 @@ A test is applicable when it is outside the buckets `design`, `platform`, `inter
 
 | Run | Total | Pass | Fail | Skip | Unreached |
 |---|---|---|---|---|---|
-| Interpreter | 47,133 | 40,230 | 539 | 6,246 | 118 |
-| JIT (`-j`) | 47,133 | 40,227 | 542 | 6,246 | 118 |
+| Interpreter | 47,133 | 40,243 | 528 | 6,244 | 118 |
+| JIT (`-j`) | 47,133 | 40,243 | 528 | 6,244 | 118 |
 
 Unreached is the test count of `tools/suite/suite-scope.tsv` minus the tests that ran: the file stopped before them.
 
@@ -19,8 +19,8 @@ Unreached is the test count of `tools/suite/suite-scope.tsv` minus the tests tha
 
 | Run | Total | Apply | Pass | Pass rate |
 |---|---|---|---|---|
-| Interpreter | 68,443 | 39,586 | 37,514 | 94.8 % |
-| JIT (`-j`) | 68,443 | 39,586 | 37,512 | 94.8 % |
+| Interpreter | 69,285 | 48,309 | 47,582 | 98.5 % |
+| JIT (`-j`) | 69,285 | 48,309 | 47,584 | 98.5 % |
 
 The pass count of the interpreter comes from the records of the tests, as on the page Compatibility. The pass count of the JIT comes from the summary line of each file. A file that stops before its summary line has no count there.
 
@@ -44,16 +44,16 @@ The tests of the interpreter run that do not pass, by bucket.
 
 | Bucket | Meaning | Tests |
 |---|---|---|
-| `bug` | A bug in ztcl | 112 |
-| `feature` | A missing feature or option | 144 |
-| `message` | An error message or -errorcode differs | 11 |
+| `bug` | A bug in ztcl | 109 |
+| `feature` | A missing feature or option | 138 |
+| `message` | An error message or -errorcode differs | 9 |
 | `internals` | Needs Tcl internals (C test commands, memory debugging) | 3,165 |
 | `design` | Absent by design | 491 |
-| `platform` | Platform only | 729 |
+| `platform` | Platform only | 727 |
 | `tcl` | Skipped by tclsh too (knownBug, emptyTest, and others) | 2,251 |
 | `untriaged` | Not triaged yet | 0 |
 
-Applicable tests: 40,497. Pass rate of the applicable tests: 99.3 %.
+Applicable tests: 40,499. Pass rate of the applicable tests: 99.4 %.
 
 ## Reasons
 
@@ -61,22 +61,20 @@ The tests of the buckets `bug`, `feature`, `message`, and `untriaged`, by the re
 
 | Bucket | Reason | Tests |
 |---|---|---|
-| `bug` | the result differs from tclsh 8.6.16 | 56 |
-| `bug` | 'info': the result differs | 16 |
+| `bug` | the result differs from tclsh 8.6.16 | 53 |
 | `bug` | 'interp': the result differs | 13 |
+| `bug` | 'info': the result differs | 12 |
+| `bug` | the setup or the cleanup of the test fails | 7 |
 | `bug` | 'expr': the result differs | 6 |
+| `bug` | channels: the result differs | 5 |
 | `bug` | regular expressions: the match differs | 5 |
 | `bug` | 'trace': the result differs | 4 |
-| `bug` | the setup or the cleanup of the test fails | 4 |
-| `bug` | channels: the result differs | 3 |
 | `bug` | file names and 'glob': the result differs | 3 |
 | `bug` | 'binary': the result differs | 1 |
-| `bug` | namespaces: the result differs | 1 |
 | `feature` | the real 'tcltest' package; the suite runs a stand-in | 117 |
-| `feature` | a library package of Tcl: safe, msgcat, http, the package index, tcl::tm, or opt | 14 |
-| `feature` | the 'safe' package | 12 |
+| `feature` | the 'safe' package | 20 |
 | `feature` | the 'http' package | 1 |
-| `message` | an error where tclsh also gives one, with another message | 11 |
+| `message` | an error where tclsh also gives one, with another message | 9 |
 
 ## Internals by test command
 
@@ -114,13 +112,7 @@ The tests of the bucket `internals`, by the command of the Tcl test binary that 
 
 ## JIT differences
 
-Tests with a different result in the JIT run. `socket.test`, `io.test`, and `chanio.test` have timing tests that can change between two runs of one mode. `tools/suite.sh` runs `socket.test`, and `chanio.test` after a failure of `chan-io-36.1`, one more time and keeps the run with more passes. The leak tests of `memory` read the live bytes of the heap, and these change between two runs.
-
-| File | Test | Interpreter | JIT |
-|---|---|---|---|
-| cmdMZ.test | cmdMZ-6.6 | pass | fail |
-| io.test | io-36.1.1 | pass | fail |
-| io.test | io-53.12 | pass | fail |
+Each test has the same result in the two runs.
 
 ## Files
 
@@ -138,12 +130,12 @@ Tests with a different result in the JIT run. `socket.test`, `io.test`, and `cha
 | binary.test | in | 717 | 637 | 1 | 79 | 0 | 637 | 1 | 79 |
 | case.test | in | 15 | 15 | 0 | 0 | 0 | 15 | 0 | 0 |
 | chan.test | decide | 41 | 41 | 0 | 0 | 0 | 41 | 0 | 0 |
-| chanio.test | decide | 777 | 389 | 0 | 388 | 0 | 389 | 0 | 388 |
+| chanio.test | decide | 777 | 389 | 1 | 387 | 0 | 389 | 1 | 387 |
 | clock.test | decide | 8,532 | 8,519 | 5 | 7 | 1 | 8,519 | 5 | 7 |
 | cmdAH.test | decide | 323 | 139 | 2 | 182 | 0 | 139 | 2 | 182 |
 | cmdIL.test | in | 146 | 137 | 3 | 6 | 0 | 137 | 3 | 6 |
 | cmdInfo.test | na | 12 | 0 | 0 | 12 | 0 | 0 | 0 | 12 |
-| cmdMZ.test | in | 92 | 91 | 0 | 1 | 0 | 90 | 1 | 1 |
+| cmdMZ.test | in | 92 | 91 | 0 | 1 | 0 | 91 | 0 | 1 |
 | compExpr-old.test | in | 190 | 183 | 0 | 7 | 0 | 183 | 0 | 7 |
 | compExpr.test | in | 80 | 76 | 0 | 4 | 0 | 76 | 0 | 4 |
 | compile.test | in | 171 | 98 | 62 | 11 | 0 | 98 | 62 | 11 |
@@ -155,9 +147,9 @@ Tests with a different result in the JIT run. `socket.test`, `io.test`, and `cha
 | dstring.test | na | 44 | 0 | 0 | 44 | 0 | 0 | 0 | 44 |
 | encoding.test | decide | 101 | 83 | 0 | 18 | 0 | 83 | 0 | 18 |
 | env.test | decide | 26 | 22 | 0 | 4 | 0 | 22 | 0 | 4 |
-| error.test | in | 317 | 306 | 3 | 8 | 0 | 306 | 3 | 8 |
+| error.test | in | 317 | 307 | 2 | 8 | 0 | 307 | 2 | 8 |
 | eval.test | in | 12 | 12 | 0 | 0 | 0 | 12 | 0 | 0 |
-| event.test | decide | 66 | 35 | 2 | 29 | 0 | 35 | 2 | 29 |
+| event.test | decide | 66 | 36 | 1 | 29 | 0 | 36 | 1 | 29 |
 | exec.test | decide | 100 | 90 | 1 | 9 | 0 | 90 | 1 | 9 |
 | execute.test | in | 157 | 73 | 4 | 80 | 0 | 73 | 4 | 80 |
 | expr-old.test | in | 460 | 441 | 3 | 16 | 0 | 441 | 3 | 16 |
@@ -181,10 +173,10 @@ Tests with a different result in the JIT run. `socket.test`, `io.test`, and `cha
 | incr-old.test | in | 14 | 14 | 0 | 0 | 0 | 14 | 0 | 0 |
 | incr.test | in | 66 | 66 | 0 | 0 | 0 | 66 | 0 | 0 |
 | indexObj.test | na | 45 | 0 | 0 | 45 | 0 | 0 | 0 | 45 |
-| info.test | in | 266 | 247 | 16 | 3 | 0 | 247 | 16 | 3 |
+| info.test | in | 266 | 251 | 12 | 3 | 0 | 251 | 12 | 3 |
 | init.test | decide | 36 | 36 | 0 | 0 | 0 | 36 | 0 | 0 |
 | interp.test | decide | 352 | 321 | 18 | 13 | 0 | 321 | 18 | 13 |
-| io.test | decide | 830 | 442 | 1 | 387 | 0 | 440 | 3 | 387 |
+| io.test | decide | 830 | 442 | 2 | 386 | 0 | 442 | 2 | 386 |
 | ioCmd.test | decide | 348 | 245 | 1 | 102 | 0 | 245 | 1 | 102 |
 | ioTrans.test | decide | 106 | 68 | 1 | 37 | 0 | 68 | 1 | 37 |
 | iogt.test | decide | 17 | 0 | 0 | 17 | 0 | 0 | 0 | 17 |
@@ -210,7 +202,7 @@ Tests with a different result in the JIT run. `socket.test`, `io.test`, and `cha
 | misc.test | in | 301 | 1 | 1 | 299 | 0 | 1 | 1 | 299 |
 | msgcat.test | decide | 109 | 109 | 0 | 0 | 0 | 109 | 0 | 0 |
 | namespace-old.test | in | 126 | 126 | 0 | 0 | 0 | 126 | 0 | 0 |
-| namespace.test | in | 313 | 308 | 2 | 3 | 0 | 308 | 2 | 3 |
+| namespace.test | in | 313 | 309 | 1 | 3 | 0 | 309 | 1 | 3 |
 | notify.test | na | 23 | 0 | 0 | 23 | 0 | 0 | 0 | 23 |
 | nre.test | in | 28 | 5 | 0 | 23 | 0 | 5 | 0 | 23 |
 | obj.test | na | 92 | 3 | 0 | 89 | 0 | 3 | 0 | 89 |
@@ -235,7 +227,7 @@ Tests with a different result in the JIT run. `socket.test`, `io.test`, and `cha
 | resolver.test | na | 10 | 0 | 0 | 10 | 0 | 0 | 0 | 10 |
 | result.test | na | 26 | 4 | 0 | 22 | 0 | 4 | 0 | 22 |
 | safe-stock.test | decide | 4 | 1 | 3 | 0 | 0 | 1 | 3 | 0 |
-| safe.test | decide | 102 | 71 | 23 | 8 | 0 | 71 | 23 | 8 |
+| safe.test | decide | 102 | 77 | 17 | 8 | 0 | 77 | 17 | 8 |
 | scan.test | in | 181 | 180 | 0 | 1 | 0 | 180 | 0 | 1 |
 | security.test | decide | 1 | 1 | 0 | 0 | 0 | 1 | 0 | 0 |
 | set-old.test | in | 153 | 151 | 2 | 0 | 0 | 151 | 2 | 0 |
@@ -634,6 +626,10 @@ Each failure has its own line. Skips are grouped by the constraint that stopped 
 
 ### chanio.test
 
+| Test | Bucket | Result (start) |
+|---|---|---|
+| chan-io-40.16 | `bug`: channels: the result differs | code 0/0,2: 0 \| want: 1 |
+
 | Skipped by | Tests | Bucket |
 |---|---|---|
 | testchannel | 354 | `internals`: a C test command of the Tcl test binary, with no stand-in yet |
@@ -643,7 +639,6 @@ Each failure has its own line. Skips are grouped by the constraint that stopped 
 | asyncPipeChan | 3 | `tcl`: the test file sets the constraint false, or it is false in tclsh 8.6 on Linux |
 | win | 2 | `platform`: a constraint of another platform or word size |
 | extensive | 1 | `tcl`: tclsh skips it too |
-| makeFileInHome | 1 | `platform`: a property of the host: a second device, a writable home, IPv6 on localhost, ... |
 | nonPortable | 1 | `tcl`: tclsh skips it too |
 | testbytestring | 1 | `internals`: a C test command of the Tcl test binary, with no stand-in yet |
 | testmainthread | 1 | `internals`: a C test command of the Tcl test binary, with no stand-in yet |
@@ -839,7 +834,6 @@ Each failure has its own line. Skips are grouped by the constraint that stopped 
 | Test | Bucket | Result (start) |
 |---|---|---|
 | error-19.1 | `bug`: the result differs from tclsh 8.6.16 | code 1/0,2: wrong # args to on clause: must be "... on code variableList script" \| wan... |
-| error-4.8 | `bug`: the result differs from tclsh 8.6.16 | code 0/0,2: INNER foo CALL goo UP 1 \| want: INNER {error bar} CALL goo UP 1 |
 | error-7.1 | `bug`: the result differs from tclsh 8.6.16 | code 0/0,2: namespace \| want: *BadProc* |
 
 | Skipped by | Tests | Bucket |
@@ -851,7 +845,6 @@ Each failure has its own line. Skips are grouped by the constraint that stopped 
 | Test | Bucket | Result (start) |
 |---|---|---|
 | event-7.5 | `bug`: the result differs from tclsh 8.6.16 | code 0/1: hello     while executing "error hello"     ("after" script) \| want: hello  ... |
-| event-7.7 | `bug`: the result differs from tclsh 8.6.16 | code 2/0,2: foo baz soom     (procedure "bgerror" line 1)     invoked from within "bger... |
 
 | Skipped by | Tests | Bucket |
 |---|---|---|
@@ -904,7 +897,7 @@ Each failure has its own line. Skips are grouped by the constraint that stopped 
 |---|---|---|
 | expr-29.1 | `bug`: 'expr': the result differs | code 0/0,2: 0 0x0000000000000001 0 0x0000000000000000 0 0x0000000000000000 \| want: 0 0... |
 | expr-29.2 | `bug`: 'expr': the result differs | code 0/0,2: 0 0x8000000000000001 0 0x8000000000000000 0 0x8000000000000000 \| want: 0 0... |
-| expr-52.1 | `bug`: 'expr': the result differs | code 1/0,2: invalid command name "::tcl::unsupported::representation" \| want: 0 0 1 1 |
+| expr-52.1 | `bug`: 'expr': the result differs | code 0/0,2: 0 0 1 0 \| want: 0 0 1 1 |
 
 | Skipped by | Tests | Bucket |
 |---|---|---|
@@ -938,9 +931,9 @@ Each failure has its own line. Skips are grouped by the constraint that stopped 
 | fCmd-28.21 | `bug`: the result differs from tclsh 8.6.16 | code 1/0,2: could not create new link "d1/l2": target "d2" doesn't exist \| want: d2 |
 | fCmd-28.22 | `bug`: the result differs from tclsh 8.6.16 | code 1/0,2: could not create new link "d1/l2": target "d2/d3" doesn't exist \| want: d2/d3 |
 | fCmd-28.9 | `design`: 'file link' is outside the root folder model of the file ... | code 1/0,2: could not create new link "abc.link": links are not available in the root f... |
-| fCmd-5.7 | `bug`: the result differs from tclsh 8.6.16 | code 1/0,2: couldn't open "~/tf1": no such file or directory \| want:  |
-| fCmd-6.25 | `message`: an error where tclsh also gives one, with another message | code 1/1: can't create directory "td2": permission denied \| want: error copying "td2" ... |
-| fCmd-6.26 | `message`: an error where tclsh also gives one, with another message | code 1/1: error copying "~/td1": permission denied \| want: error copying "~/td1" to "t... |
+| fCmd-6.24 | `bug`: the setup or the cleanup of the test fails | cleanup: could not set permissions for file "/tmp/ztcl-suite-2147857/35/td1": no such f... |
+| fCmd-6.25 | `bug`: the setup or the cleanup of the test fails | cleanup: could not set permissions for file "/tmp/ztcl-suite-2147857/35/td1": no such f... |
+| fCmd-6.26 | `bug`: the setup or the cleanup of the test fails | cleanup: could not set permissions for file "/tmp/ztcl-suite-2147857/35/td1/td2": no su... |
 
 | Skipped by | Tests | Bucket |
 |---|---|---|
@@ -959,7 +952,7 @@ Each failure has its own line. Skips are grouped by the constraint that stopped 
 
 | Test | Bucket | Result (start) |
 |---|---|---|
-| filename-11.13 | `bug`: file names and 'glob': the result differs | code 1/0,2: no files matched glob pattern "~" \| want: /tmp/ztcl-suite-2157589/36 |
+| filename-11.13 | `bug`: file names and 'glob': the result differs | code 1/0,2: no files matched glob pattern "~" \| want: /tmp/ztcl-suite-2147857/36 |
 | filename-11.17.2 | `design`: 'file link' is outside the root folder model of the file ... | code 1/0,2: could not create new link "link": links are not available in the root folde... |
 | filename-11.17.3 | `design`: 'file link' is outside the root folder model of the file ... | code 1/0,2: could not create new link "link": links are not available in the root folde... |
 | filename-11.17.4 | `design`: 'file link' is outside the root folder model of the file ... | code 1/0,2: could not create new link "link": links are not available in the root folde... |
@@ -977,7 +970,7 @@ Each failure has its own line. Skips are grouped by the constraint that stopped 
 
 | Test | Bucket | Result (start) |
 |---|---|---|
-| filesystem-1.30.3 | `bug`: file names and 'glob': the result differs | code 0/0,2: 1 0 \| want: 1 1 |
+| filesystem-1.30.3 | `bug`: file names and 'glob': the result differs | code 0/0,2: 0 0 \| want: 1 1 |
 | filesystem-1.53 | `bug`: file names and 'glob': the result differs | code 0/0,2: 1 \| want: 0 |
 
 | Skipped by | Tests | Bucket |
@@ -1010,7 +1003,7 @@ Each failure has its own line. Skips are grouped by the constraint that stopped 
 
 | Test | Bucket | Result (start) |
 |---|---|---|
-| format-20.1 | `bug`: the result differs from tclsh 8.6.16 | code 1/0,2: invalid command name "tcl::unsupported::representation" \| want: value is a... |
+| format-20.1 | `bug`: the result differs from tclsh 8.6.16 | code 0/0,2: value is a list with a refcount of 1, object pointer at 0x0, internal repre... |
 
 | Skipped by | Tests | Bucket |
 |---|---|---|
@@ -1028,8 +1021,8 @@ Each failure has its own line. Skips are grouped by the constraint that stopped 
 
 | Test | Bucket | Result (start) |
 |---|---|---|
-| history-10.1 | `bug`: the result differs from tclsh 8.6.16 | code 1/0,2: invalid command name "::tcl::unsupported::representation" \| want: 1 2 1 |
-| history-10.2 | `bug`: the result differs from tclsh 8.6.16 | code 1/0,2: invalid command name "::tcl::unsupported::representation" \| want: 1 2 1 |
+| history-10.1 | `bug`: the result differs from tclsh 8.6.16 | code 0/0,2: -2 -2 -2 \| want: 1 2 1 |
+| history-10.2 | `bug`: the result differs from tclsh 8.6.16 | code 0/0,2: -2 -2 -2 \| want: 1 2 1 |
 
 ### http.test
 
@@ -1074,11 +1067,7 @@ Each failure has its own line. Skips are grouped by the constraint that stopped 
 | info-30.14 | `bug`: 'info': the result differs | code 0/0,2:  type eval line 2 cmd {info frame 0} proc ::abra \| want:  type source line... |
 | info-30.15 | `bug`: 'info': the result differs | code 0/0,2: type source line 1572 file info.test cmd {info frame 0} proc ::b level 0 \|... |
 | info-30.18 | `bug`: 'info': the result differs | code 0/0,2:  type eval line 2 cmd {info frame 0} proc ::abra \| want:  type eval line 3... |
-| info-30.19 | `bug`: 'info': the result differs | code 0/0,2:  type source line 1621 file info.test cmd {info frame 0} proc ::a level 0 t... |
-| info-30.20 | `bug`: 'info': the result differs | code 0/0,2: type source line 1639 file info.test cmd {info frame 0} proc ::tcltest::Run... |
-| info-30.26 | `bug`: 'info': the result differs | code 0/0,2: type source line 1714 file info.test cmd {info frame 0} proc ::tcltest::Run... |
-| info-30.46 | `bug`: 'info': the result differs | code 1/0,2: can't read "a(1)": no such element in array \| want: YES |
-| info-30.47 | `bug`: 'info': the result differs | code 1/0,2: can't read "a( 2)": no such element in array \| want: YES |
+| info-30.26 | `bug`: 'info': the result differs | code 0/0,2: type source line 1715 file info.test cmd {info frame 0} proc ::tcltest::Run... |
 | info-38.2 | `bug`: 'info': the result differs | code 0/0,2: 3 {type proc line 5 cmd {info frame $level} proc ::etrace level 0} 2 {type ... |
 | info-38.4 | `bug`: 'info': the result differs | code 0/0,2: 4 {type proc line 5 cmd {info frame $level} proc ::etrace level 0} 3 {type ... |
 | info-38.6 | `bug`: 'info': the result differs | code 0/0,2: 5 {type proc line 5 cmd {info frame $level} proc ::etrace level 0} 4 {type ... |
@@ -1109,7 +1098,7 @@ Each failure has its own line. Skips are grouped by the constraint that stopped 
 | interp-34.6 | `bug`: 'interp': the result differs | code 0/0,2: 3 7 b \| want: 6 4 b |
 | interp-34.7 | `bug`: 'interp': the result differs | code 1/0,2: attempt to call eval in deleted interpreter \| want: 4 0 |
 | interp-34.8 | `message`: an error where tclsh also gives one, with another message | code 1/1: can't wait for variable "x": would wait forever \| want: limit exceeded |
-| interp-34.9 | `bug`: 'interp': the result differs | code 0/0,2: 0 {} 10003 \| want: 1 {time limit exceeded} OK |
+| interp-34.9 | `bug`: 'interp': the result differs | code 0/0,2: 0 {} 10001 \| want: 1 {time limit exceeded} OK |
 
 | Skipped by | Tests | Bucket |
 |---|---|---|
@@ -1121,6 +1110,7 @@ Each failure has its own line. Skips are grouped by the constraint that stopped 
 | Test | Bucket | Result (start) |
 |---|---|---|
 | io-29.36.2 | `bug`: channels: the result differs | code 0/0,2: {<1 line>} {<2 line>} <> {<3 line>} {<1 line>} {<2 line>} {<3 line>} {<1 li... |
+| io-40.16 | `bug`: channels: the result differs | code 0/0,2: 0 \| want: 1 |
 
 | Skipped by | Tests | Bucket |
 |---|---|---|
@@ -1131,7 +1121,6 @@ Each failure has its own line. Skips are grouped by the constraint that stopped 
 | nonPortable | 2 | `tcl`: tclsh skips it too |
 | win | 2 | `platform`: a constraint of another platform or word size |
 | extensive | 1 | `tcl`: tclsh skips it too |
-| makeFileInHome | 1 | `platform`: a property of the host: a second device, a writable home, IPv6 on localhost, ... |
 | testbytestring | 1 | `internals`: a C test command of the Tcl test binary, with no stand-in yet |
 | testmainthread | 1 | `internals`: a C test command of the Tcl test binary, with no stand-in yet |
 | testobj | 1 | `internals`: a C test command of the Tcl test binary, with no stand-in yet |
@@ -1239,7 +1228,6 @@ Each failure has its own line. Skips are grouped by the constraint that stopped 
 
 | Test | Bucket | Result (start) |
 |---|---|---|
-| namespace-52.11 | `bug`: namespaces: the result differs | code 0/0,2: FAIL \| want: SUCCESS |
 | namespace-55.2 | `design`: inspects the bytecode of Tcl; ztcl has its own bytecode | code 1/0,2: invalid command name "::tcl::unsupported::disassemble" \| want: 1 1 1 * |
 
 | Skipped by | Tests | Bucket |
@@ -1419,37 +1407,31 @@ Each failure has its own line. Skips are grouped by the constraint that stopped 
 
 | Test | Bucket | Result (start) |
 |---|---|---|
-| safe-stock-7.1 | `feature`: a library package of Tcl: safe, msgcat, http, the package... | code 1/0,2: invalid command name "::tcl::tm::UnknownHandler" \| want: 2.* |
-| safe-stock-7.2 | `feature`: a library package of Tcl: safe, msgcat, http, the package... | code 0/0,2: {$p(:0:)} {$p(:1:)} -- 1 {invalid command name "::tcl::tm::UnknownHandler"}... |
-| safe-stock-7.4 | `feature`: a library package of Tcl: safe, msgcat, http, the package... | code 0/0,2: {$p(:0:)} {$p(:1:)} -- 1 {invalid command name "::tcl::tm::UnknownHandler"}... |
+| safe-stock-7.1 | `feature`: the 'safe' package | code 1/0,2: can't find package http 2 \| want: 2.* |
+| safe-stock-7.2 | `feature`: the 'safe' package | code 0/0,2: {$p(:0:)} {$p(:1:)} -- 1 {can't find package http 1} -- {TCLLIB TESTSDIRdum... |
+| safe-stock-7.4 | `feature`: the 'safe' package | code 0/0,2: {$p(:0:)} {$p(:1:)} -- 1 {can't find package http 1} -- {TCLLIB TCLLIBTESTS... |
 
 ### safe.test
 
 | Test | Bucket | Result (start) |
 |---|---|---|
-| safe-14.1 | `feature`: a library package of Tcl: safe, msgcat, http, the package... | code 1/0,2: invalid command name "::tcl::tm::path" \| want:  |
 | safe-3.3 | `feature`: the 'safe' package | code 1/0,2: no such file or directory \| want:  |
 | safe-3.4 | `feature`: the 'safe' package | code 1/0,2: no such file or directory \| want:  |
-| safe-5.1 | `feature`: the 'safe' package | code 0/0,2: 1 {invalid command name "report1"} 1 {invalid command name "report2"} \| wa... |
-| safe-5.3 | `feature`: the 'safe' package | code 0/0,2: 1 {can't find package SafeTestPackage1} 1 {can't find package SafeTestPacka... |
 | safe-5.4 | `feature`: the 'safe' package | code 0/0,2: 1 {can't find package SafeTestPackage1} 1 {can't find package SafeTestPacka... |
-| safe-5.5 | `feature`: the 'safe' package | code 1/0,2: invalid command name "test0::try0" \| want: 0 0.5 0 1.0 0 2.0 -- res0 res1 ... |
-| safe-5.6 | `feature`: the 'safe' package | code 1/0,2: invalid command name "test0::try0" \| want: 0 0.5 0 1.0 0 2.0 -- res0 res1 ... |
-| safe-7.1 | `feature`: a library package of Tcl: safe, msgcat, http, the package... | code 1/0,2: invalid command name "::tcl::tm::UnknownHandler" \| want: 1.2.3 |
-| safe-7.2 | `feature`: a library package of Tcl: safe, msgcat, http, the package... | code 0/0,2: {$p(:0:)} {$p(:1:)} {$p(:2:)} -- 1 {invalid command name "::tcl::tm::Unknow... |
-| safe-7.4 | `feature`: a library package of Tcl: safe, msgcat, http, the package... | code 0/0,2: {$p(:0:)} {$p(:1:)} -- 1 {invalid command name "::tcl::tm::UnknownHandler"}... |
+| safe-7.2 | `feature`: the 'safe' package | code 0/0,2: {$p(:0:)} {$p(:1:)} {$p(:2:)} -- 1 {can't find package SafeTestPackage1} --... |
+| safe-7.4 | `feature`: the 'safe' package | code 0/0,2: {$p(:0:)} {$p(:1:)} -- 0 1.2.3 -- {TCLLIB TESTSDIRauto0TESTSDIRauto1} -- {}... |
 | safe-8.10 | `feature`: the 'safe' package | code 1/0,2: boom \| want: ok |
-| safe-9.10 | `feature`: the 'safe' package | code 0/0,2: {$p(:1:)} {$p(:2:)} -- {$p(:2:)} {$p(:1:)} -- 1 {invalid command name "repo... |
-| safe-9.11 | `feature`: a library package of Tcl: safe, msgcat, http, the package... | code 0/0,2: {$p(:2:)} {$p(:3:)} -- {$p(:3:)} {$p(:2:)} -- 1 {invalid command name "::tc... |
-| safe-9.12 | `feature`: a library package of Tcl: safe, msgcat, http, the package... | code 0/0,2: {$p(:1:)} {$p(:2:)} -- {$p(:2:)} {$p(:1:)} -- 1 {invalid command name "::tc... |
+| safe-9.10 | `feature`: the 'safe' package | code 0/0,2: {$p(:1:)} {$p(:2:)} -- {$p(:2:)} {$p(:1:)} -- 0 ok1 0 ok2 -- {TCLLIB TESTSD... |
+| safe-9.11 | `feature`: the 'safe' package | code 0/0,2: {$p(:2:)} {$p(:3:)} -- {$p(:3:)} {$p(:2:)} -- 0 1.2.3 0 2.3.4 -- {TCLLIB TE... |
+| safe-9.12 | `feature`: the 'safe' package | code 0/0,2: {$p(:1:)} {$p(:2:)} -- {$p(:2:)} {$p(:1:)} -- 0 1.2.3 0 2.3.4 -- {TCLLIB TE... |
 | safe-9.13 | `feature`: the 'safe' package | code 0/0,2: {$p(:1:)} {$p(:2:)} -- 1 {/auto0/auto1 not found in access path} -- 1 {/aut... |
-| safe-9.20 | `feature`: a library package of Tcl: safe, msgcat, http, the package... | code 1/0,2: invalid command name "tcl::tm::path" \| want: {{$p(:1:)} {$p(:2:)} {$p(:3:)... |
-| safe-9.21 | `feature`: a library package of Tcl: safe, msgcat, http, the package... | code 1/0,2: invalid command name "tcl::tm::path" \| want: {{$p(:1:)} {$p(:2:)} {$p(:3:)... |
-| safe-9.22 | `feature`: a library package of Tcl: safe, msgcat, http, the package... | code 1/0,2: invalid command name "tcl::tm::path" \| want: {{$p(:1:)} {$p(:2:)} {$p(:3:)... |
-| safe-9.23 | `feature`: a library package of Tcl: safe, msgcat, http, the package... | code 1/0,2: invalid command name "tcl::tm::path" \| want: {{$p(:1:)} {$p(:2:)} {$p(:3:)... |
-| safe-9.24 | `feature`: a library package of Tcl: safe, msgcat, http, the package... | code 1/0,2: invalid command name "tcl::tm::path" \| want: {{$p(:1:)} {$p(:2:)} {$p(:3:)... |
-| safe-9.8 | `feature`: the 'safe' package | code 0/0,2: {$p(:1:)} {$p(:2:)} -- 1 {invalid command name "report1"} 1 {invalid comman... |
-| safe-9.9 | `feature`: the 'safe' package | code 0/0,2: {$p(:1:)} {$p(:2:)} -- {$p(:2:)} {$p(:1:)} -- 1 {invalid command name "repo... |
+| safe-9.20 | `feature`: the 'safe' package | code 0/0,2: {{$p(:1:)} {$p(:2:)} {$p(:3:)}} -- {{$p(:1:)}} -- 0 0.5 0 1.0 0 2.0 -- {TCL... |
+| safe-9.21 | `feature`: the 'safe' package | code 0/0,2: {{$p(:1:)} {$p(:2:)} {$p(:3:)}} -- {{$p(:1:)}} -- {{$p(:3:)} {$p(:4:)} {$p(... |
+| safe-9.22 | `feature`: the 'safe' package | code 0/0,2: {{$p(:1:)} {$p(:2:)} {$p(:3:)}} -- {{$p(:1:)}} -- {{$p(:3:)} {$p(:4:)} {$p(... |
+| safe-9.23 | `feature`: the 'safe' package | code 0/0,2: {{$p(:1:)} {$p(:2:)} {$p(:3:)}} -- {{$p(:1:)}} -- {{$p(:3:)} {$p(:4:)} {$p(... |
+| safe-9.24 | `feature`: the 'safe' package | code 0/0,2: {{$p(:1:)} {$p(:2:)} {$p(:3:)}} -- {{$p(:1:)}} -- {{$p(:3:)} {$p(:4:)} {$p(... |
+| safe-9.8 | `feature`: the 'safe' package | code 0/0,2: {$p(:1:)} {$p(:2:)} -- 0 ok1 0 ok2 -- {TCLLIB TESTSDIRauto0TESTSDIRauto1 TE... |
+| safe-9.9 | `feature`: the 'safe' package | code 0/0,2: {$p(:1:)} {$p(:2:)} -- {$p(:2:)} {$p(:1:)} -- 0 ok1 0 ok2 -- {TCLLIB TESTSD... |
 
 | Skipped by | Tests | Bucket |
 |---|---|---|
@@ -1600,7 +1582,7 @@ Each failure has its own line. Skips are grouped by the constraint that stopped 
 
 | Test | Bucket | Result (start) |
 |---|---|---|
-| uplevel-8.0 | `bug`: the result differs from tclsh 8.6.16 | code 1/0,2: invalid command name "::tcl::unsupported::representation" \| want: 5 1 |
+| uplevel-8.0 | `bug`: the result differs from tclsh 8.6.16 | code 0/0,2: 5 0 \| want: 5 1 |
 
 ### upvar.test
 
