@@ -3356,6 +3356,22 @@ test "chan configure -stat: the data of an open file in Tcl 9.1, an unknown opti
     }
 }
 
+test "the table of commands keeps each name with its leading :: (#1905)" {
+    var it: tcl.Interp = undefined;
+    try it.init(std.testing.allocator);
+    defer it.deinit();
+    _ = try it.eval("proc p {} {}; namespace eval a {proc q {} {}}; rename p ::r");
+    // The stored key is the full name, and a lookup takes either form.
+    try std.testing.expectEqualStrings("::r", it.commands.fullKey("r").?);
+    try std.testing.expectEqualStrings("::a::q", it.commands.fullKey("::a::q").?);
+    try std.testing.expectEqualStrings("::set", it.commands.fullKey("set").?);
+    try std.testing.expectEqualStrings("a::q", it.commands.getKey("a::q").?);
+    try std.testing.expect(it.commands.get("::r") == it.commands.get("r"));
+    try std.testing.expect(!it.commands.contains("p"));
+    var iter = it.commands.iterator();
+    while (iter.next()) |e| try std.testing.expect(!std.mem.startsWith(u8, e.key_ptr.*, "::"));
+}
+
 test "trace variable, vdelete, and vinfo: present in Tcl 8.6, absent in Tcl 9.1 (TIP 673)" {
     const bad = "1 {bad option \"variable\": must be add, info, or remove} 1 {bad option \"vdelete\": must be add, info, or remove} 1 {bad option \"v\": must be add, info, or remove} 0";
     for ([_]tcl.interp.TclVersion{ .v8_6, .v9_1 }, [_][]const u8{ "0 {} 0 {} 1 {bad option \"v\": must be add, info, remove, variable, vdelete, or vinfo} 0", bad }) |v, want| {

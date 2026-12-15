@@ -477,7 +477,20 @@ pub fn callTarget(it: *Interp, c: *Command, argv: []const Value) Error!Value {
 /// table then updates the count, so the start of an interpreter does
 /// not test each new key.
 pub const Commands = struct {
-    pub const Map = std.StringHashMapUnmanaged(*Command);
+    /// The map keeps each key as a full name, with its leading "::", so
+    /// a stored name reads as a name from the global namespace (#1905).
+    /// The hash and the compare skip the leading "::", so a lookup takes
+    /// either form with no copy, and each name gives back the key with
+    /// no "::", as before.
+    pub const Map = std.HashMapUnmanaged([]const u8, *Command, Ctx, std.hash_map.default_max_load_percentage);
+    pub const Ctx = struct {
+        pub fn hash(_: Ctx, k: []const u8) u64 {
+            return std.hash.Wyhash.hash(0, bare(k));
+        }
+        pub fn eql(_: Ctx, x: []const u8, y: []const u8) bool {
+            return std.mem.eql(u8, bare(x), bare(y));
+        }
+    };
     map: Map = .empty,
     /// The keys with "::" whose last part is an inlined name. It is
     /// valid only when `counted` is true.
@@ -486,11 +499,17 @@ pub const Commands = struct {
 
     pub const empty: Commands = .{};
 
+    /// The name without its leading "::".
+    pub fn bare(k: []const u8) []const u8 {
+        return if (k.len >= 2 and k[0] == ':' and k[1] == ':') k[2..] else k;
+    }
+
     /// True for a key with "::" whose last part is an inlined name. The
     /// test reads only the end of the key: for each length of an
     /// inlined name that ends with the last byte, it checks for "::"
-    /// before that many bytes.
-    fn shadow(key: []const u8) bool {
+    /// before that many bytes. The leading "::" of a key does not count.
+    fn shadow(stored: []const u8) bool {
+        const key = bare(stored);
         var lens = vm.inline_lens[if (key.len > 0) key[key.len - 1] else 0];
         while (lens != 0) : (lens &= lens - 1) {
             const k = @ctz(lens);
@@ -507,7 +526,7 @@ pub const Commands = struct {
     /// namespace `tsv` runs the core command.
     pub fn shadowOf(key: []const u8, c: *const Command) bool {
         if (!shadow(key)) return false;
-        return !(c.tsv_op and std.mem.startsWith(u8, key, "tsv::"));
+        return !(c.tsv_op and std.mem.startsWith(u8, bare(key), "tsv::"));
     }
 
     /// The count of shadows. The first call reads each key.
@@ -532,7 +551,13 @@ pub const Commands = struct {
         return t.map.get(key);
     }
 
+    /// The stored key of `key`, without its leading "::".
     pub fn getKey(t: *const Commands, key: []const u8) ?[]const u8 {
+        return bare(t.map.getKey(key) orelse return null);
+    }
+
+    /// The stored key of `key`: the full name, with "::".
+    pub fn fullKey(t: *const Commands, key: []const u8) ?[]const u8 {
         return t.map.getKey(key);
     }
 
@@ -540,16 +565,42 @@ pub const Commands = struct {
         return t.map.contains(key);
     }
 
-    pub fn iterator(t: *const Commands) Map.Iterator {
-        return t.map.iterator();
+    /// An entry of `iterator`: the key without its leading "::". The
+    /// pointer to the key is valid until the next call of `next`.
+    pub const Entry = struct { key_ptr: *const []const u8, value_ptr: **Command };
+
+    pub const Iterator = struct {
+        inner: Map.Iterator,
+        cur: []const u8 = "",
+        pub fn next(i: *Iterator) ?Entry {
+            const e = i.inner.next() orelse return null;
+            i.cur = bare(e.key_ptr.*);
+            return .{ .key_ptr = &i.cur, .value_ptr = e.value_ptr };
+        }
+    };
+
+    pub const KeyIterator = struct {
+        inner: Map.KeyIterator,
+        cur: []const u8 = "",
+        pub fn next(i: *KeyIterator) ?*const []const u8 {
+            const k = i.inner.next() orelse return null;
+            i.cur = bare(k.*);
+            return &i.cur;
+        }
+    };
+
+    pub fn iterator(t: *const Commands) Iterator {
+        return .{ .inner = t.map.iterator() };
     }
 
-    pub fn keyIterator(t: *const Commands) Map.KeyIterator {
-        return t.map.keyIterator();
+    pub fn keyIterator(t: *const Commands) KeyIterator {
+        return .{ .inner = t.map.keyIterator() };
     }
 
+    /// Puts `c` under `key`. A new key is stored with its leading "::".
     pub fn put(t: *Commands, a: Allocator, key: []const u8, c: *Command) Allocator.Error!void {
         const gop = try t.map.getOrPut(a, key);
+        if (!gop.found_existing) gop.key_ptr.* = try withColons(a, key);
         if (t.counted) {
             const was = gop.found_existing and shadowOf(key, gop.value_ptr.*);
             const now = shadowOf(key, c);
@@ -559,21 +610,35 @@ pub const Commands = struct {
         gop.value_ptr.* = c;
     }
 
+    fn withColons(a: Allocator, key: []const u8) Allocator.Error![]const u8 {
+        if (key.len >= 2 and key[0] == ':' and key[1] == ':') return key;
+        const k = try a.alloc(u8, key.len + 2);
+        k[0] = ':';
+        k[1] = ':';
+        @memcpy(k[2..], key);
+        return k;
+    }
+
+    pub const KV = struct { key: []const u8, value: *Command };
+
     pub fn remove(t: *Commands, key: []const u8) bool {
         return t.fetchRemove(key) != null;
     }
 
-    pub fn fetchRemove(t: *Commands, key: []const u8) ?Map.KV {
+    /// Removes `key`, and gives the key without its leading "::".
+    pub fn fetchRemove(t: *Commands, key: []const u8) ?KV {
         const kv = t.map.fetchRemove(key) orelse return null;
         if (t.counted and shadowOf(kv.key, kv.value)) t.shadows -= 1;
-        return kv;
+        return .{ .key = bare(kv.key), .value = kv.value };
     }
 
     pub fn ensureTotalCapacity(t: *Commands, a: Allocator, n: u32) Allocator.Error!void {
         return t.map.ensureTotalCapacity(a, n);
     }
 
+    /// For a copy of a table: `key` is a full key of another table.
     pub fn getOrPutAssumeCapacity(t: *Commands, key: []const u8) Map.GetOrPutResult {
+        std.debug.assert(key.len >= 2 and key[0] == ':' and key[1] == ':');
         const gop = t.map.getOrPutAssumeCapacity(key);
         if (t.counted and !gop.found_existing and shadow(key)) t.shadows += 1;
         return gop;

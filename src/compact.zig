@@ -343,7 +343,8 @@ pub fn run(it: *Interp, roots: []Value, opts: Options) Error!void {
 
     var commands: @TypeOf(it.commands) = .empty;
     try commands.ensureTotalCapacity(a, it.commands.count());
-    var cit = it.commands.iterator();
+    // The stored keys, each with its leading "::".
+    var cit = it.commands.map.iterator();
     while (cit.next()) |e| {
         const gop = commands.getOrPutAssumeCapacity(e.key_ptr.*);
         gop.value_ptr.* = try c.command(e.value_ptr.*);

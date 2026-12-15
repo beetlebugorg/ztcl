@@ -937,7 +937,7 @@ fn aliasInfo(it: *Interp, src: *Interp, name: []const u8) Error!Value {
 /// alias replaces.
 fn findAlias(src: *Interp, token: []const u8, skip: ?[]const u8) ?struct { key: []const u8, al: *Alias, hidden: bool } {
     // A hidden alias is still an alias of the interpreter, as in Tcl.
-    for ([_]bool{ false, true }) |in_hidden| {
+    inline for ([_]bool{ false, true }) |in_hidden| {
         var iter = if (in_hidden) src.hidden.iterator() else src.commands.iterator();
         while (iter.next()) |e| {
             const c = e.value_ptr.*;
