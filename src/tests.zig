@@ -486,18 +486,18 @@ test "the text cache gives the same script to a text that comes again" {
     // A text that comes again at a new address has one script.
     _ = try it.eval("proc t {} {eval {set y 0} {;for {set i 0} {$i < 3} {incr i} {incr y}}; return $y}; t; t");
     var n: usize = 0;
-    for (it.text_cache) |e| if (e.script != null) {
+    for (it.caches.text) |e| if (e.script != null) {
         n += 1;
     };
     try std.testing.expectEqual(@as(usize, 1), n);
     // The count and the bytes stay in their bounds.
     _ = try it.eval("for {set i 0} {$i < 200} {incr i} {eval set z$i [string repeat x 4000]}");
-    try std.testing.expect(it.text_cache_used <= 256 << 10);
+    try std.testing.expect(it.caches.text_used <= 256 << 10);
     try it.compact(&.{}, .{});
-    try std.testing.expectEqual(@as(usize, 0), it.text_cache_used);
+    try std.testing.expectEqual(@as(usize, 0), it.caches.text_used);
     try std.testing.expectEqualStrings("3", try evalStr(&it, "t"));
     try it.reset();
-    try std.testing.expectEqual(@as(usize, 0), it.text_cache_used);
+    try std.testing.expectEqual(@as(usize, 0), it.caches.text_used);
 }
 
 fn callCompact(it: *tcl.Interp, _: []const tcl.Value, _: ?*tcl.interp.Cmd) tcl.Error!tcl.Value {
@@ -4633,7 +4633,7 @@ test "the sweep of the script cache leaves no tombstone" {
     // were 21 times slower than in tclsh.
     _ = try it.eval("proc main {} {set n 0; for {set i 0} {$i < 30000} {incr i} {eval \"incr n $i\"; expr \"$i + 1\"}; return $n}");
     try std.testing.expectEqualStrings("449985000", try it.str(try it.eval("main")));
-    inline for (.{ &it.script_cache, &it.expr_cache }) |map| {
+    inline for (.{ &it.caches.script, &it.caches.expr }) |map| {
         var tombstones: usize = 0;
         if (map.metadata) |m| for (m[0..map.capacity()]) |slot| {
             if (slot.isTombstone()) tombstones += 1;

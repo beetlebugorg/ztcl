@@ -39,7 +39,7 @@
 //!
 //! The address of a freed block can come back for another string, so a
 //! cache that keys a value by its address must not outlive the text.
-//! `script_cache`, `expr_cache`, and `lambda_cache` have tables outside
+//! `caches.script`, `caches.expr`, and `caches.lambda` have tables outside
 //! the heap. An entry stays while its text (or the items of its list) is
 //! live, and the mark then keeps its compiled form. So a collection does not change which run of a script
 //! is its second run, and the step counts stay equal. The text cache is
@@ -232,8 +232,8 @@ fn markInterpWords(it: *const Interp, h: *Heap) void {
 /// its next append, and the copy made a block large enough to start the
 /// next collection: 200,000 appends to one string of 6 MB took 50 s.
 fn dropAddressCaches(it: *Interp) void {
-    it.list_cache = .{};
-    it.subst_cache = .{};
+    it.caches.list = .{};
+    it.caches.subst = .{};
     // The table of recent dynamic names keeps no name alive: a name
     // that only it holds is garbage, and its address can come back.
     it.dyn_names = @splat(.{});
@@ -254,7 +254,7 @@ fn markCaches(root: *Interp, h: *Heap) void {
 
 fn markCache(it: *Interp, h: *Heap) bool {
     var changed = false;
-    inline for (.{ &it.script_cache, &it.expr_cache, &it.lambda_cache, &it.cmd_values }) |map| {
+    inline for (.{ &it.caches.script, &it.caches.expr, &it.caches.lambda, &it.cmd_values }) |map| {
         var e = map.iterator();
         while (e.next()) |x| {
             const key = x.key_ptr.*;
@@ -273,7 +273,7 @@ fn sweepCaches(it: *Interp, h: *Heap) void {
     for (&it.tails) |*t| {
         if (t.end != 0 and !heap_mod.isMarked(h, t.end - 1)) t.* = .{};
     }
-    inline for (.{ &it.script_cache, &it.expr_cache, &it.lambda_cache, &it.cmd_values }) |map| {
+    inline for (.{ &it.caches.script, &it.caches.expr, &it.caches.lambda, &it.cmd_values }) |map| {
         var removed = false;
         var e = map.iterator();
         while (e.next()) |x| {

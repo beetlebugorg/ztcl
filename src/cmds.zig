@@ -933,7 +933,7 @@ fn cmdApply(it: *Interp, argv: []const Value, cmd: ?*Cmd) Error!Value {
     return it.callLambda(p, argv, cmd);
 }
 
-/// The proc of a lambda, from `lambda_cache` or new. The key of a list
+/// The proc of a lambda, from `caches.lambda` or new. The key of a list
 /// is its items, and a hit also needs the same first two items, because
 /// a write in place can change an item. A string does not change. The
 /// namespace check runs on each call, because a script can delete the
@@ -947,7 +947,7 @@ fn lambdaProc(it: *Interp, lam: Value) Error!*interp.Proc {
     };
     var ns_word: ?Value = null;
     const p = hit: {
-        if (key.len != 0) if (it.lambda_cache.get(key)) |p| {
+        if (key.len != 0) if (it.caches.lambda.get(key)) |p| {
             if (lam != .list) {
                 ns_word = p.lambda_ns;
                 break :hit p;
@@ -970,7 +970,7 @@ fn lambdaProc(it: *Interp, lam: Value) Error!*interp.Proc {
         };
         if (lambda.len == 3) ns_word = lambda[2];
         p.lambda_ns = ns_word;
-        if (key.len != 0) try it.lambda_cache.put(it.heap.backing, key, p);
+        if (key.len != 0) try it.caches.lambda.put(it.heap.backing, key, p);
         break :hit p;
     };
     p.ns = "";
@@ -1762,7 +1762,7 @@ fn cmdSubst(it: *Interp, argv: []const Value, site: ?*Cmd) Error!Value {
     const s = try it.str(argv[argv.len - 1]);
     var out: std.ArrayList(u8) = .empty;
     const flags: u64 = @as(u64, @intFromBool(do_bs)) | @as(u64, @intFromBool(do_cmd)) << 1 | @as(u64, @intFromBool(do_var)) << 2;
-    if (s.len > 0) if (try it.subst_cache.find(it, s, flags, substParts)) |parts| {
+    if (s.len > 0) if (try it.caches.subst.find(it, s, flags, substParts)) |parts| {
         for (parts) |*part| switch (part.*) {
             .lit => |b| try out.appendSlice(a, b),
             .variable => |*ref| {
