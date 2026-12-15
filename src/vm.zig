@@ -3229,6 +3229,37 @@ pub inline fn opBinVv(comptime named: Named, it: *Interp, f: *Frame, code: *cons
     }
 }
 
+/// The integer result of `bin_vv` when both slots hold integers and the
+/// operator needs no call, else null.
+inline fn intVv(comptime named: Named, it: *Interp, f: *Frame, code: *const Code, i: *const Ins) ?i64 {
+    const x = intSlot(named, it, f, code, i.a) orelse return null;
+    const y = intSlot(named, it, f, code, i.b) orelse return null;
+    return intFast(@fromBackingInt(@intCast(i.x)), x, y);
+}
+
+/// The integer result of `bin_vi` when the slot holds an integer and the
+/// operator needs no call, else null.
+inline fn intVi(comptime named: Named, it: *Interp, f: *Frame, code: *const Code, i: *const Ins) ?i64 {
+    const x = intSlot(named, it, f, code, i.a) orelse return null;
+    return intFast(@fromBackingInt(@intCast(i.x)), x, code.lits[i.b].int);
+}
+
+/// `exec` runs the `store_pop` after a `bin_vv` or a `bin_vi` with an
+/// integer result in the same step when its cell holds a plain value: the
+/// integer goes to the cell with no write to the value stack and no
+/// dispatch (#2472). A read of the whole value right after a write of its
+/// number and its tag waits for the store, so the stack form costs more
+/// than the dispatch. True when the store ran. The bytecode stays the
+/// same, so the JIT and a jump to the `store_pop` see no change. Each
+/// other cell takes the handler of the `store_pop`, and an error has the
+/// address of the `store_pop`.
+inline fn storeInt(comptime named: Named, it: *Interp, f: *Frame, code: *const Code, slot: u32, n: i64) Error!bool {
+    const cell = try writeCell(named, it, f, code, slot);
+    if (cell.v != .val) return false;
+    cell.v.val = .{ .int = n };
+    return true;
+}
+
 pub inline fn opBinVi(comptime named: Named, it: *Interp, f: *Frame, code: *const Code, stack: [*]Value, sp: u32, i: *const Ins) Error!void {
     const op: expr.BinOp = @fromBackingInt(@intCast(i.x));
     const y = code.lits[i.b].int;
@@ -3765,6 +3796,18 @@ fn exec(comptime named: Named, it: *Interp, code: *const Code, stack: [*]Value, 
                 continue :sw i.op;
             },
             .bin_vv => {
+                if (ins[pc + 1].op == .store_pop) if (intVv(named, it, f, code, i)) |n| {
+                    pc += 1;
+                    i = &ins[pc];
+                    if (try storeInt(named, it, f, code, i.a, n)) {
+                        pc += 1;
+                        i = &ins[pc];
+                        continue :sw i.op;
+                    }
+                    stack[sp] = .{ .int = n };
+                    sp += 1;
+                    continue :sw i.op;
+                };
                 try opBinVv(named, it, f, code, stack, sp, i);
                 sp += 1;
                 pc += 1;
@@ -3772,6 +3815,18 @@ fn exec(comptime named: Named, it: *Interp, code: *const Code, stack: [*]Value, 
                 continue :sw i.op;
             },
             .bin_vi => {
+                if (ins[pc + 1].op == .store_pop) if (intVi(named, it, f, code, i)) |n| {
+                    pc += 1;
+                    i = &ins[pc];
+                    if (try storeInt(named, it, f, code, i.a, n)) {
+                        pc += 1;
+                        i = &ins[pc];
+                        continue :sw i.op;
+                    }
+                    stack[sp] = .{ .int = n };
+                    sp += 1;
+                    continue :sw i.op;
+                };
                 try opBinVi(named, it, f, code, stack, sp, i);
                 sp += 1;
                 pc += 1;
