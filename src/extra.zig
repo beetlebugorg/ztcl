@@ -325,7 +325,11 @@ fn cmdCase(it: *Interp, argv: []const Value, cmd: ?*Cmd) Error!Value {
             chosen = chosen orelse i;
             continue;
         }
-        for (try it.list(arms[i])) |p| {
+        // A word of less than two items is one pattern as it is, as in
+        // Tcl: an empty word matches the empty string, and {{}} does not.
+        const items = try it.list(arms[i]);
+        const one = [_]Value{arms[i]};
+        for (if (items.len < 2) &one else items) |p| {
             if (cmds.globMatch(try it.str(p), s, false)) {
                 chosen = i;
                 break :outer;

@@ -6659,3 +6659,17 @@ test "a literal word with {*} keeps its items for the next run of its command (z
     defer it.deinit();
     try std.testing.expectEqualStrings("a {b c} d 1|a {b c} d 2|a {b c} d 3|4", try it.str(try it.eval(script)));
 }
+
+test "a case pattern word of less than two items is one pattern as it is" {
+    const script =
+        \\set r {}
+        \\foreach {s p} {{} {} x {} {} {{}} {} {a {}} {x} {{x}} {{x}} {{x}}} {
+        \\    lappend r [case $s $p {list y} default {list n}]
+        \\}
+        \\join $r ""
+    ;
+    var it: tcl.Interp = undefined;
+    try it.init(std.testing.allocator);
+    defer it.deinit();
+    try std.testing.expectEqualStrings("ynnyny", try it.str(try it.eval(script)));
+}
