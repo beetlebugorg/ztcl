@@ -2118,9 +2118,52 @@ inline fn intCompare(op: expr.BinOp, a: i64, b: i64) bool {
     };
 }
 
+/// The arithmetic and the compares of `expr.binaryOp` on two numbers
+/// when one is a double and the other is a double or an integer, with
+/// no call and with no copy of a value: a copy of the whole value right
+/// after a write of its number and tag waits for the store. The result is
+/// the result of `binaryOp`, bit for bit. Null
+/// for each other case: a NaN operand or result (the errors of
+/// `binaryOp`), another operator, or another kind of value (#2471).
+inline fn dblFast(op: expr.BinOp, x: *const Value, y: *const Value) ?Value {
+    const fx: f64 = switch (x.*) {
+        .double => |d| d,
+        .int => |n| if (y.* == .double and exact(n)) @floatFromInt(n) else return null,
+        else => return null,
+    };
+    const fy: f64 = switch (y.*) {
+        .double => |d| d,
+        .int => |n| if (exact(n)) @floatFromInt(n) else return null,
+        else => return null,
+    };
+    if (std.math.isNan(fx) or std.math.isNan(fy)) return null;
+    const r: f64 = switch (op) {
+        .add => fx + fy,
+        .sub => fx - fy,
+        .mul => fx * fy,
+        .div => fx / fy,
+        .lt => return .{ .int = @intFromBool(fx < fy) },
+        .le => return .{ .int = @intFromBool(fx <= fy) },
+        .gt => return .{ .int = @intFromBool(fx > fy) },
+        .ge => return .{ .int = @intFromBool(fx >= fy) },
+        .eq => return .{ .int = @intFromBool(fx == fy) },
+        .ne => return .{ .int = @intFromBool(fx != fy) },
+        else => return null,
+    };
+    if (std.math.isNan(r)) return null;
+    return .{ .double = r };
+}
+
+/// True when `n` converts to a double with no rounding: |n| <= 2^53.
+/// A larger integer goes to `binaryOp`.
+inline fn exact(n: i64) bool {
+    return n >= -(1 << 53) and n <= (1 << 53);
+}
+
 /// The operator on two values that are not both integers.
 noinline fn slowBinary(it: *Interp, op: expr.BinOp, x: Value, y: Value) Error!Value {
     if (x == .int and y == .int) return expr.intOp(it, op, x.int, y.int);
+    if (dblFast(op, &x, &y)) |r| return r;
     return expr.binaryOp(it, op, x, y);
 }
 
@@ -3068,6 +3111,8 @@ pub inline fn opBinary(comptime named: Named, it: *Interp, f: *Frame, code: *con
         const a = x.int;
         const b = y.int;
         x.* = if (intFast(op, a, b)) |r| .{ .int = r } else try expr.intOp(it, op, a, b);
+    } else if (dblFast(op, x, y)) |r| {
+        x.* = r;
     } else {
         x.* = try expr.binaryOp(it, op, x.*, y.*);
     }
