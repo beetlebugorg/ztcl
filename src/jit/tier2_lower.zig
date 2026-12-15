@@ -112,7 +112,7 @@ pub fn eligible(code: *const vm.Code, info: *const verify.Info, p: *const tier2.
             // `foreach_next` reads its list and its index below the
             // places of the loop.
             .foreach_next, .foreach_next_lists => if (pc != p.head) return false,
-            .ret, .foreach_init, .foreach_init_lists => return false,
+            .foreach_init, .foreach_init_lists => return false,
             else => {},
         }
     }

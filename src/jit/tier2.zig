@@ -8,7 +8,8 @@
 //! order sees each predecessor of an instruction before the instruction.
 //! The pass gives each stack place and each slot a kind: `int`,
 //! `double`, or `any`. Two paths to one address with different kinds
-//! give `any`.
+//! give `any`. A `ret` in the loop has no successor: the code exits to
+//! tier 1 before it, and tier 1 returns.
 //!
 //! The kind of a slot at the head comes from its cell when the plan is
 //! made. At the backward jump, each slot must have its kind at the head.
@@ -515,7 +516,9 @@ const Builder = struct {
         const a = b.a;
         const top = stack.items.len;
         switch (i.op) {
-            .ret, .foreach_init, .foreach_init_lists => return false,
+            .foreach_init, .foreach_init_lists => return false,
+            // A `ret` exits to tier 1 before it runs: the loop ends there.
+            .ret => {},
             .guard, .guard_n, .step, .jump => {},
             .invoke => if (inlineOf(i, stack.items, b.sites) != null) {
                 // An inline call gives an integer: each operation of the

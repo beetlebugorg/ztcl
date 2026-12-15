@@ -557,6 +557,13 @@ const Emitter = struct {
         const i = e.code.ins[pc];
         const d = e.depth(pc);
         const l = e.l;
+        if (i.op == .ret) {
+            // A `return` in the loop: an exit before the instruction,
+            // and tier 1 runs it.
+            try e.settle(pc);
+            try s.b(try e.exit(pc, e.left[pc - e.p.head]));
+            return true;
+        }
         if (!e.p.noCallAt(e.code, pc)) {
             try e.settle(pc);
         }
