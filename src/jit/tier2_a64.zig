@@ -459,7 +459,50 @@ const Emitter = struct {
         // A due memory check is no failed guard: tier 1 runs it, and the
         // loop enters again.
         try e.memCheck(e.head_mem);
+        if (e.p.untraced) {
+            try e.s.ldrW(rax, abi.it, e.l.it_var_traces);
+            try e.s.cbnzW(rax, e.head_exit);
+        }
+        try e.boundChecks();
         try e.loadConsts();
+    }
+
+    /// The bound of the `lindex` at `pc` when it has no bounds check
+    /// (#2450): the plan proves the index, and the counter and the bound
+    /// are in registers.
+    fn boundedAt(e: *const Emitter, pc: u32) ?tier2.Bound {
+        const d = e.depth(pc);
+        for (e.p.bounded) |b| if (b.pc == pc) {
+            if (e.slotReg(b.counter) == null or (!b.lit and e.slotReg(b.bound) == null)) return null;
+            if (e.p.kindAt(pc, d - 2) != .any or e.p.kindAt(pc, d - 1) != .int) return null;
+            return b;
+        };
+        return null;
+    }
+
+    /// The entry checks of the `lindex` with no bounds check: the list is
+    /// a plain list with `bound` items or more, and the counter is not
+    /// negative. A failed check goes to tier 1.
+    fn boundChecks(e: *Emitter) Error!void {
+        const s = e.s;
+        const l = e.l;
+        for (e.p.bounded) |b| {
+            if (e.boundedAt(b.pc) == null) continue;
+            try e.cellPtr(b.list, rax);
+            try e.cmpByte(rax, l.var_tag, l.var_val);
+            try s.bcond(.ne, e.head_exit);
+            try e.cmpByte(rax, l.var_payload + l.value_tag, l.tag_list);
+            try s.bcond(.ne, e.head_exit);
+            const n: Reg = if (b.lit) blk: {
+                try e.litInt(b.bound, rcx);
+                break :blk rcx;
+            } else e.slotReg(b.bound).?;
+            try s.ldr(tmp, rax, l.var_payload + l.value_len);
+            try s.cmpR(n, tmp, .lsl, 0);
+            try s.bcond(.gt, e.head_exit);
+            try s.cmpI(e.slotReg(b.counter).?, 0);
+            try s.bcond(.lt, e.head_exit);
+        }
     }
 
     /// Writes the result in `x14` of instruction `pc` to stack place `k`,
@@ -1269,9 +1312,11 @@ const Emitter = struct {
         }
         // An unsigned compare: a negative index is out of range. An index
         // out of range goes to the helper: Tcl 8.6 keeps 32 bits of it.
-        try e.s.ldr(tmp, abi.stack, e.stackOff(list, l.value_len));
-        try s.cmpR(rcx, tmp, .lsl, 0);
-        try s.bcond(.hs, slow_l);
+        if (e.boundedAt(pc) == null) {
+            try e.s.ldr(tmp, abi.stack, e.stackOff(list, l.value_len));
+            try s.cmpR(rcx, tmp, .lsl, 0);
+            try s.bcond(.hs, slow_l);
+        }
         try e.scale(rax, rcx);
         try e.s.ldr(rcx, abi.stack, e.stackOff(list, l.value_payload));
         try e.s.ldr(rcx, rcx, l.obj_buf);
