@@ -1,0 +1,1 @@
+- **A pop from a list in place (#2486).** `set q [lrange $q first last]` in a proc changes the list of the variable in place, as `lreplace` does. A queue or a stack that pops with `lrange` and pushes with `lappend` no longer copies the list at each pop.
