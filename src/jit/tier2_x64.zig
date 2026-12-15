@@ -69,6 +69,7 @@ const lower = @import("tier2_lower.zig");
 const tier1 = @import("tier1_x64.zig");
 const expr = @import("../expr.zig");
 const jit = @import("../jit.zig");
+const interp = @import("../interp.zig");
 
 const Allocator = std.mem.Allocator;
 const Asm = x64.Asm;
@@ -208,6 +209,9 @@ const Emitter = struct {
     epilogue: Label,
     /// True when `r12` holds a stack place or a constant.
     r12_used: bool = false,
+    /// The registers that hold no stack place and no constant: the
+    /// locals and the stack of an inline body use them.
+    spare: []const Reg = &.{},
 
     fn itAt(off: u32) Mem {
         return .{ .base = abi.it, .disp = @intCast(off) };
@@ -599,6 +603,7 @@ const Emitter = struct {
         }
         switch (i.op) {
             .guard, .guard_n, .step, .pop => {},
+            .invoke => try e.inlineCall(pc),
             .push_empty => {
                 try s.movRM(.rax, ctxSlot());
                 try s.movRM(.rax, .{ .base = .rax, .disp = @offsetOf(jit.EnterCtx, "empty") });
@@ -1323,6 +1328,129 @@ const Emitter = struct {
     /// `llength` and `lindex` of a list value in the value stack, as in
     /// tier 1: the length, or the item. An index out of range and each
     /// other value go to the helper.
+    /// The count of registers that the inline body of the call at `pc`
+    /// needs: its locals, its stack, and the pointer of its literals.
+    pub fn inlineNeed(body: tier2.Body, code: *const vm.Code) usize {
+        return code.names.len + body.depth + 1;
+    }
+
+    /// `invoke` of a small proc inline (task 44). The checks of the call
+    /// come first: the site resolves to the proc with the `id` of the
+    /// plan, no variable trace is set, and the level and the nesting of
+    /// the call are within their limits. A failed check, and an overflow
+    /// in the body, exit before the `invoke` with each step of the call
+    /// given back, and the interpreter makes the call. The arguments stay
+    /// in their places until the result.
+    fn inlineCall(e: *Emitter, pc: u32) Error!void {
+        const s = e.s;
+        const l = e.l;
+        const i = e.code.ins[pc];
+        const d = e.depth(pc);
+        const site = tier2.inlineOf(i, e.p.stackKinds(pc), e.p.sites).?;
+        const callee = site.code;
+        const params = i.b - 1;
+        const body = tier2.inlineBody(callee, params).?;
+        // The free stack places above the call, then the spare registers.
+        var pool: [16]Reg = undefined;
+        var np: usize = 0;
+        for (e.stack_regs[d - e.base ..]) |r| {
+            if (np == pool.len) break;
+            pool[np] = r;
+            np += 1;
+        }
+        for (e.spare) |r| {
+            if (np == pool.len) break;
+            pool[np] = r;
+            np += 1;
+        }
+        if (np < inlineNeed(body, callee)) return error.Layout;
+        const lits_r = pool[0];
+        const locals = pool[1 .. 1 + callee.names.len];
+        const vstack = pool[1 + callee.names.len ..];
+        const refund = e.left[pc - e.p.head];
+        const fail = try e.exitFrom(pc, pc, refund, exit_guard);
+        // The site, as `Interp.resolve` checks it, and the proc.
+        try s.movRM(.rax, .{ .base = abi.code, .disp = @intCast(l.code_sites) });
+        try s.movRM(.rax, try x64.at(.rax, @as(i64, i.a) * 8));
+        try s.aluMI(.cmp, try x64.at(.rax, l.cmd_resolved), 0);
+        try s.jcc(.e, fail);
+        try s.movRM32(.rcx, try x64.at(.rax, l.cmd_epoch));
+        try s.aluRM32(.cmp, .rcx, itAt(l.it_epoch));
+        try s.jcc(.ne, fail);
+        try s.movRM(.rcx, try x64.at(.rax, l.cmd_ns));
+        try s.aluRM(.cmp, .rcx, itAt(l.it_ns));
+        try s.jcc(.ne, fail);
+        try s.movRM(.rax, try x64.at(.rax, l.cmd_resolved));
+        try s.cmpMI8(try x64.at(.rax, l.command_tag), @bitCast(l.command_proc));
+        try s.jcc(.ne, fail);
+        try s.movRM(.rax, try x64.at(.rax, l.command_impl));
+        // The id is a count, not a value of a script.
+        try s.movRI64(.rcx, site.id);
+        try s.aluRM(.cmp, .rcx, try x64.at(.rax, l.proc_id));
+        try s.jcc(.ne, fail);
+        // The literals of the body.
+        try s.movRM(lits_r, try x64.at(.rax, @offsetOf(interp.Proc, "code")));
+        try s.movRM(lits_r, .{ .base = lits_r, .disp = @intCast(l.code_lits) });
+        try s.aluMI32(.cmp, itAt(l.it_var_traces), 0);
+        try s.jcc(.ne, fail);
+        // `takeFrame`: the level before the call is at most `max_depth`.
+        const level_ok = try s.newLabel();
+        try s.movRM32(.rcx, itAt(l.it_depth));
+        try s.aluRM32(.add, .rcx, itAt(l.it_lev));
+        try s.aluRM32(.sub, .rcx, itAt(l.it_lev_base));
+        try s.jcc(.b, level_ok);
+        try s.aluRM(.cmp, .rcx, itAt(l.it_max_depth));
+        try s.jcc(.a, fail);
+        s.bind(level_ok);
+        // The run of the body: the nesting is below `max_nest`.
+        try s.movRM32(.rcx, itAt(l.it_nest));
+        try s.aluRM32(.cmp, .rcx, itAt(l.it_max_nest));
+        try s.jcc(.ae, fail);
+        // The parameters.
+        for (0..params) |j| try s.movRR(locals[j], e.place(d - params + @as(u32, @intCast(j))));
+        var top: usize = 0;
+        for (callee.ins[0..body.end]) |bi| {
+            switch (bi.op) {
+                .guard => {},
+                .push => {
+                    try s.movRM(vstack[top], try x64.at(lits_r, @as(i64, bi.a) * l.value_size + l.value_payload));
+                    top += 1;
+                },
+                .load => {
+                    try s.movRR(vstack[top], locals[bi.a]);
+                    top += 1;
+                },
+                .store, .store_pop => {
+                    try s.movRR(locals[bi.a], vstack[top - 1]);
+                    if (bi.op == .store_pop) top -= 1;
+                },
+                .pop => top -= 1,
+                .bin_vv, .bin_vi => {
+                    const op: expr.BinOp = @fromBackingInt(@intCast(bi.x));
+                    const over = try e.overflowExit(op, pc);
+                    const y = if (bi.op == .bin_vv) locals[bi.b] else blk: {
+                        try s.movRM(.rcx, try x64.at(lits_r, @as(i64, bi.b) * l.value_size + l.value_payload));
+                        break :blk Reg.rcx;
+                    };
+                    try s.movRR(.rax, locals[bi.a]);
+                    try e.arith(op, over, y);
+                    try s.movRR(vstack[top], .rax);
+                    top += 1;
+                },
+                .binary => {
+                    const op: expr.BinOp = @fromBackingInt(@intCast(bi.x));
+                    const over = try e.overflowExit(op, pc);
+                    try s.movRR(.rax, vstack[top - 2]);
+                    try e.arith(op, over, vstack[top - 1]);
+                    try s.movRR(vstack[top - 2], .rax);
+                    top -= 1;
+                },
+                else => unreachable,
+            }
+        }
+        try s.movRR(e.place(d - i.b), vstack[top - 1]);
+    }
+
     fn listAccess(e: *Emitter, pc: u32) Error!bool {
         const s = e.s;
         const l = e.l;
@@ -1611,6 +1739,16 @@ pub fn assemble(a: Allocator, s: *Asm, code: *const vm.Code, info: *const verify
     defer e.slows.deinit(a);
     defer e.fixes.deinit(a);
     defer e.kept.deinit(a);
+    // The registers of the largest inline body stay free of constants.
+    var reserve: usize = 0;
+    for (0..n) |k| {
+        const pc: u32 = @intCast(p.head + k);
+        if (!p.seen[k]) continue;
+        const site = tier2.inlineOf(code.ins[pc], p.stackKinds(pc), p.sites) orelse continue;
+        const body = tier2.inlineBody(site.code, code.ins[pc].b - 1) orelse continue;
+        reserve = @max(reserve, Emitter.inlineNeed(body, site.code));
+    }
+    const const_end = nr -| reserve;
     var free_at = need;
     for (0..n) |k| {
         const pc: u32 = @intCast(p.head + k);
@@ -1622,7 +1760,7 @@ pub fn assemble(a: Allocator, s: *Asm, code: *const vm.Code, info: *const verify
             .bin_vi, .jf_vi => .{ true, i.b },
             else => continue,
         };
-        if (e.constReg(w[0], w[1]) != null or free_at >= nr) continue;
+        if (e.constReg(w[0], w[1]) != null or free_at >= const_end) continue;
         try e.consts.append(a, .{ .lit = w[0], .index = w[1], .reg = regs[free_at] });
         free_at += 1;
     }
@@ -1637,7 +1775,8 @@ pub fn assemble(a: Allocator, s: *Asm, code: *const vm.Code, info: *const verify
         try e.xconsts.append(a, .{ .index = i.a, .reg = xregs[xfree_at] });
         xfree_at += 1;
     }
-    for (regs[0..free_at]) |r| if (r == abi.helpers) {
+    e.spare = regs[free_at..nr];
+    for (regs[0..nr]) |r| if (r == abi.helpers) {
         e.r12_used = true;
     };
     try s.reserveFor(n, 4 * n + 8);

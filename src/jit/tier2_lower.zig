@@ -139,8 +139,7 @@ pub fn computeLeft(a: Allocator, code: *const vm.Code, p: *const tier2.LoopPlan)
         var pc = part.last + 1;
         while (pc > part.first) {
             pc -= 1;
-            const op = code.ins[pc].op;
-            if (p.seen[pc - p.head] and tier2.isCheck(op)) steps += 1;
+            if (p.seen[pc - p.head]) steps += tier2.stepsOf(code.ins[pc], p.kinds[pc - p.head], p.sites);
             left[pc - p.head] = steps;
         }
     }

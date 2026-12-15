@@ -739,7 +739,7 @@ Tier 2 compiles one loop: the instructions from a loop head to its back jump. Th
 - **Calls out.** Before a call of a helper that can run a script, tier 2 writes each changed register to its cell. After the call, it checks the epoch and each slot again and loads the registers. So `upvar`, `uplevel`, traces, and a redefined command see and change the true cells.
 - **A loop that exits often.** After 8 exits of one loop, the JIT drops its tier 2 code and never compiles that loop again.
 
-Tier 2 uses at most 5 registers for values on x86-64. Other values stay in their cells, with no tag check inside a part of the loop that has no call. The first version has no inlining of procs.
+Tier 2 uses at most 5 registers for values on x86-64. Other values stay in their cells, with no tag check inside a part of the loop that has no call. On x86-64, a call of a small proc whose body works only on integers runs inline (task 44): the code checks the site and the id of the proc, the level, and the nesting, and each failed check or overflow exits before the call, so the interpreter makes the call with its own frame.
 
 ### The compute limit and the memory limit
 

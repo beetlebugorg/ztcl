@@ -2317,6 +2317,56 @@ test "tier 2: the bit operators of integers run inline (#2452)" {
     while (limit <= full) : (limit += 1) try sameLimit(bits_script, limit, 0);
 }
 
+const inline_script =
+    \\proc sq {x} { expr {$x * $x + 1} }
+    \\proc two {a b} { set t [expr {$a - $b}]; expr {$t * 3 < $a} }
+    \\proc c {n} { set s 0; for {set i 0} {$i < $n} {incr i} { incr s [sq $i]; incr s [two $i 7] }; return $s }
+    \\c 60
+;
+
+test "tier 2: a small proc runs inline, and each change of it exits (#2449)" {
+    if (!jit.built or builtin.cpu.arch != .x86_64) return error.SkipZigTest;
+    try sameT2(inline_script, 1);
+    // An overflow in the body: the call runs again in the interpreter.
+    try sameT2(
+        \\proc big {x} { expr {$x * 4611686018427387904} }
+        \\proc d {n} { set s {}; for {set i 0} {$i < $n} {incr i} { lappend s [big [expr {$i % 3}]] }; return $s }
+        \\d 40
+    , 1);
+    // A redefinition, a rename, a trace of the command, and a variable
+    // trace in the loop.
+    try sameT2(
+        \\proc sq {x} { expr {$x * $x} }
+        \\proc chg {i} {
+        \\    if {$i == 10} { proc sq {x} { expr {$x + 1} } }
+        \\    if {$i == 20} { rename sq sq2; proc sq {x} { expr {$x - 1} } }
+        \\    if {$i == 30} { trace add execution sq enter {apply {args {incr ::seen}}} }
+        \\    if {$i == 40} { trace add variable ::seen write {apply {args {}}} }
+        \\}
+        \\proc e {n} { set s 0; for {set i 0} {$i < $n} {incr i} { incr s [sq $i]; chg $i }; return $s }
+        \\set seen 0
+        \\list [e 60] $seen
+    , 1);
+    // The steps of the call and of its body, at each limit.
+    const ref = try runMode(inline_script, false, std.math.maxInt(u64), 0);
+    defer ref.deinit();
+    const at = std.mem.indexOf(u8, ref.text, "steps: ").?;
+    const full = try std.fmt.parseInt(u64, std.mem.sliceTo(ref.text[at + 7 ..], '\n'), 10);
+    test_tier2 = true;
+    defer test_tier2 = false;
+    var limit: u64 = 0;
+    while (limit <= full) : (limit += 1) try sameLimit(inline_script, limit, 0);
+}
+
+test "tier 2: a body with upvar stays a call (#2449)" {
+    if (!jit.built or builtin.cpu.arch != .x86_64) return error.SkipZigTest;
+    try sameT2(
+        \\proc up {x} { upvar 1 s t; expr {$x + $t} }
+        \\proc u {n} { set s 0; for {set i 0} {$i < $n} {incr i} { set s [up $i] }; return $s }
+        \\u 50
+    , 1);
+}
+
 test "tier 2: foreach with two or more lists" {
     if (!jit.built) return error.SkipZigTest;
     // Doubles and integers in the slots, a list that ends first, and a

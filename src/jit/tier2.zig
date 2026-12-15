@@ -52,6 +52,107 @@ pub const SlotUse = struct {
 
 pub const Part = struct { first: u32, last: u32, steps: u32 };
 
+/// A call of a small proc that tier 2 runs inline (`inlineBody`): the
+/// site index of the `invoke`, the body, and the `id` of the proc.
+/// `steps` counts the step of the `invoke` and each check of the body.
+pub const InlineSite = struct {
+    site: u32,
+    code: *const vm.Code,
+    id: u64,
+    steps: u32,
+};
+
+/// The site of `invoke` instruction `i` in `sites`, when the call runs
+/// inline: each argument has the kind `int` (`stack`, before `i`).
+pub fn inlineOf(i: vm.Ins, stack: []const Kind, sites: []const InlineSite) ?*const InlineSite {
+    if (i.op != .invoke) return null;
+    for (sites) |*x| if (x.site == i.a) {
+        if (i.b < 1 or stack.len < i.b) return null;
+        for (stack[stack.len - i.b + 1 ..]) |k| if (k != .int) return null;
+        return x;
+    };
+    return null;
+}
+
+/// The count of compute units of instruction `i` in a part of tier 2.
+pub fn stepsOf(i: vm.Ins, stack: []const Kind, sites: []const InlineSite) u32 {
+    if (isCheck(i.op)) return 1;
+    if (inlineOf(i, stack, sites)) |x| return x.steps;
+    return 0;
+}
+
+/// The facts of the body of a proc that tier 2 can run inline, or null.
+/// The body is one run of instructions from address 0 to its first
+/// `ret`, with no jump other than the jump of a `guard` to its cold
+/// block. Each instruction works on integers: a literal integer, a
+/// local that the body stored before or a parameter, `+`, `-`, `*`, and
+/// the compares. So the body runs no command, reads no variable outside
+/// its frame, and can fail only by an overflow, which goes back to the
+/// call (task 44).
+pub const Body = struct { steps: u32, end: u32, depth: u32 };
+
+pub const max_inline = 32;
+
+pub fn inlineBody(code: *const vm.Code, params: u32) ?Body {
+    if (code.named or params > code.names.len) return null;
+    var stored: u64 = 0;
+    if (code.names.len > 64) return null;
+    if (params > 0) stored = (@as(u64, 1) << @intCast(params)) - 1;
+    var steps: u32 = 0;
+    var depth: u32 = 0;
+    var top: u32 = 0;
+    for (code.ins, 0..) |i, pc| {
+        if (pc >= max_inline) return null;
+        switch (i.op) {
+            .guard => {
+                if (i.a <= pc) return null;
+                steps += 1;
+            },
+            .push => {
+                if (i.a >= code.lits.len or code.lits[i.a] != .int) return null;
+                top += 1;
+            },
+            .load => {
+                if (i.x != 0 or i.a >= 64 or stored & (@as(u64, 1) << @intCast(i.a)) == 0) return null;
+                top += 1;
+            },
+            .store, .store_pop => {
+                if (i.x != 0 or top < 1 or i.a >= code.names.len) return null;
+                stored |= @as(u64, 1) << @intCast(i.a);
+                if (i.op == .store_pop) top -= 1;
+            },
+            .pop => {
+                if (top < 1) return null;
+                top -= 1;
+            },
+            .bin_vv, .bin_vi => {
+                if (!bodyOp(i.x)) return null;
+                if (i.a >= 64 or stored & (@as(u64, 1) << @intCast(i.a)) == 0) return null;
+                if (i.op == .bin_vv and (i.b >= 64 or stored & (@as(u64, 1) << @intCast(i.b)) == 0)) return null;
+                if (i.op == .bin_vi and (i.b >= code.lits.len or code.lits[i.b] != .int)) return null;
+                top += 1;
+            },
+            .binary => {
+                if (!bodyOp(i.x) or top < 2) return null;
+                top -= 1;
+            },
+            .ret => {
+                if (top < 1) return null;
+                return .{ .steps = steps, .end = @intCast(pc), .depth = depth };
+            },
+            else => return null,
+        }
+        depth = @max(depth, top);
+    }
+    return null;
+}
+
+/// `+`, `-`, `*`, and the compares: the operators of an inline body.
+fn bodyOp(x: u32) bool {
+    const op: expr.BinOp = @fromBackingInt(@intCast(x));
+    return isCompare(op) or op == .add or op == .sub or op == .mul;
+}
+
 pub const LoopPlan = struct {
     head: u32,
     back: u32,
@@ -71,6 +172,8 @@ pub const LoopPlan = struct {
     exits: []const u32,
     /// True when the loop calls a helper that tier 2 has no inline form for.
     calls: bool,
+    /// The calls that may run inline, as `planWith` got them.
+    sites: []const InlineSite = &.{},
     /// True for each instruction of the loop that a path from the head
     /// reaches.
     seen: []const bool,
@@ -263,6 +366,7 @@ const Builder = struct {
     seen: []bool,
     calls: bool = false,
     results: ?[]const Kind = null,
+    sites: []const InlineSite = &.{},
 
     fn slotIndex(b: *const Builder, slot: u32) usize {
         for (b.slots, 0..) |u, k| if (u.slot == slot) return k;
@@ -356,6 +460,16 @@ const Builder = struct {
         switch (i.op) {
             .ret, .foreach_init, .foreach_init_lists => return false,
             .guard, .guard_n, .step, .jump => {},
+            .invoke => if (inlineOf(i, stack.items, b.sites) != null) {
+                // An inline call gives an integer: each operation of the
+                // body gives one.
+                pop(stack, i.b - 1);
+                stack.items[top - i.b] = .int;
+            } else {
+                b.calls = true;
+                pop(stack, i.b - 1);
+                stack.items[top - i.b] = .any;
+            },
             .jump_false, .jump_true => pop(stack, 1),
             .jf_vv, .jf_vi => {},
             .to_bool => stack.items[top - 1] = .int,
@@ -458,6 +572,12 @@ pub fn plan(a: Allocator, code: *const vm.Code, info: *const verify.Info, head: 
 /// The code checks the tag of the result after the call, and exits on
 /// another kind.
 pub fn planWith(a: Allocator, code: *const vm.Code, info: *const verify.Info, head: u32, entry: []const Kind, results: ?[]const Kind) Allocator.Error!?LoopPlan {
+    return planInline(a, code, info, head, entry, results, &.{});
+}
+
+/// `planWith` with the calls of `sites`, which run inline when their
+/// arguments are integers.
+pub fn planInline(a: Allocator, code: *const vm.Code, info: *const verify.Info, head: u32, entry: []const Kind, results: ?[]const Kind, sites: []const InlineSite) Allocator.Error!?LoopPlan {
     const back = backOf(code, head) orelse return null;
     // The code of a loop ends at its jump back, with no fall through. A
     // conditional jump back, as in a changed Code, stays in tier 1.
@@ -506,6 +626,7 @@ pub fn planWith(a: Allocator, code: *const vm.Code, info: *const verify.Info, he
         .outs = try ar.alloc([]Kind, n),
         .seen = try ar.alloc(bool, n),
         .results = results,
+        .sites = sites,
     };
     var tries: u32 = 0;
     while (true) : (tries += 1) {
@@ -555,7 +676,7 @@ pub fn planWith(a: Allocator, code: *const vm.Code, info: *const verify.Info, he
         // A part that no path from the head reaches has no step check.
         // Its instructions have no kinds, and the verifier gives no
         // depth to an instruction that no path from address 0 reaches.
-        if (b.seen[k] and isCheck(i.op)) steps += 1;
+        if (b.seen[k]) steps += stepsOf(i, b.kinds[k], sites);
         if (b.seen[k] and exitsAt(i, b.kinds[k], b.slot_kinds[k], &b)) try exits.append(ar, pc);
     }
     try parts.append(ar, .{ .first = first, .last = back, .steps = steps });
@@ -569,6 +690,7 @@ pub fn planWith(a: Allocator, code: *const vm.Code, info: *const verify.Info, he
         .parts = parts.items,
         .exits = exits.items,
         .calls = b.calls,
+        .sites = try ar.dupe(InlineSite, sites),
         .seen = b.seen,
         .arena = arena,
     };
@@ -593,6 +715,7 @@ pub fn inlineOp(op: expr.BinOp, x: Kind, y: Kind) bool {
 pub fn noCall(i: vm.Ins, stack: []const Kind, slots: []const Kind, b: anytype) bool {
     const top = stack.len;
     return switch (i.op) {
+        .invoke => inlineOf(i, stack, b.sites) != null,
         .guard, .guard_n, .step, .jump, .pop, .push, .push_empty => true,
         .load => slots[b.slotIndex(i.a)] != .any,
         .store, .store_pop => slots[b.slotIndex(i.a)] != .any and stack[top - 1] == slots[b.slotIndex(i.a)],
@@ -615,7 +738,7 @@ pub fn noCall(i: vm.Ins, stack: []const Kind, slots: []const Kind, b: anytype) b
 fn exitsAt(i: vm.Ins, stack: []const Kind, slots: []const Kind, b: *const Builder) bool {
     if (!noCall(i, stack, slots, b)) return false;
     return switch (i.op) {
-        .incr, .incr_drop, .incr_value => true,
+        .incr, .incr_drop, .incr_value, .invoke => true,
         .bin_vv, .bin_vi, .binary => blk: {
             const op: expr.BinOp = @fromBackingInt(@intCast(i.x));
             break :blk !isCompare(op) and !isBit(op);

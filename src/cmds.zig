@@ -852,7 +852,7 @@ pub fn makeProc(it: *Interp, params_v: Value, body: Value) Error!*interp.Proc {
         }
     }
     const p = try a.create(interp.Proc);
-    p.* = .{ .params = params.items, .has_args = has_args, .body = body, .params_text = params_v };
+    p.* = .{ .params = params.items, .has_args = has_args, .body = body, .params_text = params_v, .id = interp.Proc.newId() };
     return p;
 }
 

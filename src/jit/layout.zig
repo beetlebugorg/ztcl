@@ -86,6 +86,22 @@ pub const Layout = struct {
     cmd_resolved: u32,
     cmd_epoch: u32,
     cmd_ns: u32,
+    /// The tag of `Command.impl` and its byte for a proc, the place of
+    /// the pointer of a proc, and the place of `Proc.id`.
+    command_tag: u32,
+    /// The fields of `Interp` that the call of a proc checks first:
+    /// `depth`, `lev`, `lev_base`, `max_depth` (64 bits), `nest`,
+    /// `max_nest`, and `var_traces`, each 32 bits but `max_depth`.
+    it_depth: u32,
+    it_lev: u32,
+    it_lev_base: u32,
+    it_max_depth: u32,
+    it_nest: u32,
+    it_max_nest: u32,
+    it_var_traces: u32,
+    command_proc: u8,
+    command_impl: u32,
+    proc_id: u32,
     code_sites: u32,
     // The offsets of the pointers of `Code.lits` and `Code.ins`.
     code_lits: u32,
@@ -235,6 +251,29 @@ pub fn probe() ?Layout {
     l.cmd_ns = @offsetOf(interp.Cmd, "ns");
     if (@sizeOf(@FieldType(interp.Cmd, "epoch")) != 4 or @sizeOf(@FieldType(Interp, "epoch")) != 4) return null;
     if (@sizeOf(@FieldType(interp.Cmd, "resolved")) != word) return null;
+    // The same pointer in both forms: only the tag differs.
+    var cn = zeroed(interp.Command);
+    cn.impl = .{ .native = @ptrFromInt(word) };
+    var cp = zeroed(interp.Command);
+    cp.impl = .{ .proc = @ptrFromInt(word) };
+    l.command_tag = oneDiff(std.mem.asBytes(&cn), std.mem.asBytes(&cp)) orelse return null;
+    l.command_proc = std.mem.asBytes(&cp)[l.command_tag];
+    l.command_impl = offset(&cp, &cp.impl.proc);
+    if (offset(&cn, &cn.impl.native) != l.command_impl) return null;
+    if (l.command_tag >= l.command_impl and l.command_tag < l.command_impl + word) return null;
+    l.proc_id = @offsetOf(interp.Proc, "id");
+    l.it_depth = @offsetOf(Interp, "depth");
+    l.it_lev = @offsetOf(Interp, "lev");
+    l.it_lev_base = @offsetOf(Interp, "lev_base");
+    l.it_max_depth = @offsetOf(Interp, "max_depth");
+    l.it_nest = @offsetOf(Interp, "nest");
+    l.it_max_nest = @offsetOf(Interp, "max_nest");
+    l.it_var_traces = @offsetOf(Interp, "var_traces");
+    inline for (.{ "depth", "lev", "lev_base", "nest", "max_nest", "var_traces" }) |f| {
+        if (@sizeOf(@FieldType(Interp, f)) != 4) return null;
+    }
+    if (@sizeOf(@FieldType(Interp, "max_depth")) != 8) return null;
+    if (@sizeOf(@FieldType(interp.Proc, "id")) != 8) return null;
     l.code_sites = @offsetOf(vm.Code, "sites") + l.slice_ptr;
     l.code_lits = @offsetOf(vm.Code, "lits") + l.slice_ptr;
     l.code_ins = @offsetOf(vm.Code, "ins") + l.slice_ptr;

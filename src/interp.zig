@@ -414,6 +414,16 @@ pub const Proc = struct {
     /// counts the lines of the backslash-newlines from them.
     body_source: []const u8 = "",
     body_value: []const u8 = "",
+    /// A number of its own for each proc that `proc` makes, from 1. The
+    /// inline code of tier 2 compares it to know the body that it copied.
+    /// A copy of the interp keeps it: the body is the same.
+    id: u64 = 0,
+
+    var next_id: std.atomic.Value(u64) = .init(0);
+
+    pub fn newId() u64 {
+        return next_id.fetchAdd(1, .monotonic) + 1;
+    }
 };
 
 pub const Command = struct {

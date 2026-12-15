@@ -795,7 +795,7 @@ pub fn tierUp(ctx: *EnterCtx, pc: u32, sp: u32) callconv(cc) usize {
     }
     if (!rec.tried) {
         rec.tried = true;
-        if (compileLoop(s, ctx.code, ctx.frame, pc, @intCast(k), @intCast(f.heads.len), &rec.counts)) |placed| {
+        if (compileLoop(s, ctx.it, ctx.code, ctx.frame, pc, @intCast(k), @intCast(f.heads.len), &rec.counts)) |placed| {
             rec.code = placed.ptr;
             rec.len = @intCast(placed.len);
             if (s.options.stress & stress_sum != 0) rec.sum = std.hash.Wyhash.hash(0, placed);
@@ -888,7 +888,7 @@ pub fn resumeAt(ctx: *EnterCtx, pc: u32, sp: u32, kind: u32) callconv(cc) usize 
 
 /// Compiles the loop at `head` with the kinds of the cells of `frame`
 /// now. Null when the loop is not eligible or a step fails.
-fn compileLoop(s: *State, code: *const vm.Code, frame: *interp.Frame, head: u32, loop: u32, heads: u32, counts: *bool) ?[]const u8 {
+fn compileLoop(s: *State, it: *Interp, code: *const vm.Code, frame: *interp.Frame, head: u32, loop: u32, heads: u32, counts: *bool) ?[]const u8 {
     if (s.stopped or code.named) return null;
     var fa: FailAlloc = .{ .child = s.backing, .at = 0 };
     const a = compileAlloc(s, &fa);
@@ -912,14 +912,27 @@ fn compileLoop(s: *State, code: *const vm.Code, frame: *interp.Frame, head: u32,
     const results = a.alloc(tier2.Kind, back - head + 1) catch return null;
     defer a.free(results);
     for (results, head..) |*r, pc| r.* = if (code.ins[pc].op == .lindex_slots) itemKind(code, frame, code.tables[code.ins[pc].a]) else .any;
-    var p = (tier2.planWith(a, code, &info, head, kinds, results) catch return null) orelse return null;
-    defer p.deinit();
-    if (!tier2_be.eligible(code, &info, &p)) return null;
-    counts.* = p.calls;
+    const sites = inlineSites(a, it, code, head, back) catch return null;
+    defer a.free(sites);
     // The region flushes the instruction cache of the new code on arm64.
     var buf = if (t2_arm) @import("jit/a64.zig").Asm.init(a) else @import("jit/x64.zig").Asm.init(a);
     defer buf.deinit();
-    tier2_be.assemble(a, &buf, code, &info, &p, s.layout, loop, heads, s.options.stress & stress_guards != 0) catch return null;
+    // A plan with inline calls that has no room for them runs again with
+    // none.
+    var tries: []const tier2.InlineSite = sites;
+    while (true) {
+        var p = (tier2.planInline(a, code, &info, head, kinds, results, tries) catch return null) orelse return null;
+        defer p.deinit();
+        if (tier2_be.eligible(code, &info, &p)) {
+            counts.* = p.calls;
+            buf.deinit();
+            buf = if (t2_arm) @import("jit/a64.zig").Asm.init(a) else @import("jit/x64.zig").Asm.init(a);
+            if (tier2_be.assemble(a, &buf, code, &info, &p, s.layout, loop, heads, s.options.stress & stress_guards != 0)) |_| break else |err| {
+                if (err != error.Layout or tries.len == 0) return null;
+            }
+        } else if (tries.len == 0) return null;
+        tries = &.{};
+    }
     const r = &(s.region orelse return null);
     const pages = std.mem.alignForward(usize, buf.bytes().len, r.page);
     // Tier 2 code counts in the part of named code as tier 1 code does.
@@ -935,6 +948,42 @@ fn compileLoop(s: *State, code: *const vm.Code, frame: *interp.Frame, head: u32,
     s.stats.tier2 += 1;
     s.stats.code_bytes += placed.len;
     return placed;
+}
+
+/// The calls of the loop from `head` to `back` that tier 2 on x86-64 can
+/// run inline (task 44): a site that resolves now to a proc whose body
+/// `tier2.inlineBody` takes, with as many words as parameters and no
+/// `args`. The plan decides with the kinds of the arguments, and the code
+/// checks the site and the id of the proc each time.
+fn inlineSites(a: Allocator, it: *Interp, code: *const vm.Code, head: u32, back: u32) Allocator.Error![]tier2.InlineSite {
+    var out: std.ArrayList(tier2.InlineSite) = .empty;
+    errdefer out.deinit(a);
+    if (builtin.cpu.arch != .x86_64 or gc.precise) return out.toOwnedSlice(a);
+    for (code.ins[head .. back + 1]) |i| {
+        if (i.op != .invoke or i.a >= code.sites.len or out.items.len >= 2) continue;
+        const c = code.sites[i.a];
+        const cmd = c.resolved orelse continue;
+        if (c.epoch != it.epoch or c.ns != it.ns.ptr) continue;
+        const p = switch (cmd.impl) {
+            .proc => |p| p,
+            .native => continue,
+        };
+        const body_code = p.code orelse continue;
+        if (p.has_args or p.id == 0 or i.b < 1 or p.params.len != i.b - 1) continue;
+        _ = tier2.inlineBody(body_code, i.b - 1) orelse continue;
+        // The first slots of a body are its parameters.
+        const in_order = for (p.params, 0..) |par, j| {
+            if (!std.mem.eql(u8, body_code.names[j], par.name)) break false;
+        } else true;
+        if (!in_order) continue;
+        var steps: u32 = 1;
+        for (body_code.ins) |bi| {
+            if (bi.op == .ret) break;
+            if (tier2.isCheck(bi.op)) steps += 1;
+        }
+        try out.append(a, .{ .site = i.a, .code = body_code, .id = p.id, .steps = steps });
+    }
+    return out.toOwnedSlice(a);
 }
 
 /// The kind of the item that `lindex_slots` with `table` reads in
