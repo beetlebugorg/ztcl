@@ -211,6 +211,12 @@ pub const Heap = struct {
     table_shift: std.math.Log2Int(usize) = 0,
     /// The span of the last address that the mark found.
     last: ?*Span = null,
+    /// The span of a recent address of `resize`, for each slot of a hash
+    /// of its 4 KiB chunk. A slot is good while its `gen` is `find_gen`.
+    /// A free of a span record increments `find_gen`, so no slot keeps a
+    /// freed span.
+    find_cache: [find_slots]FindSlot = @splat(.{}),
+    find_gen: u32 = 1,
     /// Large blocks with no address in them (`noscan`) that a sweep
     /// freed, for the next large block of the same size and alignment.
     /// A loop that makes a large string in each pass then reuses the
@@ -243,6 +249,9 @@ pub const Heap = struct {
     /// The marks are in a heap block, so the same rule holds.
     graphemes: [2]Graphemes = @splat(.{}),
     next_grapheme: u8 = 0,
+
+    const find_slots = 64;
+    const FindSlot = struct { chunk: usize = 0, span: ?*Span = null, gen: u32 = 0 };
 
     pub const Count = struct { ptr: usize = 0, len: usize = 0, n: usize = 0 };
     pub const BytesOf = struct { ptr: usize = 0, len: usize = 0, bytes: []const u8 = &.{} };
@@ -482,6 +491,11 @@ pub const Heap = struct {
     }
 
     fn freeMeta(h: *Heap, s: *Span) void {
+        h.find_gen +%= 1;
+        if (h.find_gen == 0) {
+            h.find_cache = @splat(.{});
+            h.find_gen = 1;
+        }
         const raw: [*]u8 = @ptrCast(s);
         h.backing.rawFree(raw[0 .. span_bits_at + s.nwords * 16], record_align, 0);
     }
@@ -823,9 +837,25 @@ pub const Heap = struct {
         return true;
     }
 
+    /// `find` through `find_cache`.
+    fn findCached(h: *Heap, addr: usize) ?*Span {
+        const c = addr >> chunk_shift;
+        const e = &h.find_cache[c & (find_slots - 1)];
+        if (e.gen == h.find_gen and e.chunk == c) return e.span;
+        const s = h.find(addr) orelse return null;
+        e.* = .{ .chunk = c, .span = s, .gen = h.find_gen };
+        return s;
+    }
+
+    /// A block holds at least the bytes of `memory`, so a shrink needs no
+    /// lookup. A growth finds the span of the block through a cache: a
+    /// formatted string (`allocPrint`) and a list that grows ask for each
+    /// step, and a search of the sorted spans for each ask cost a fifth of
+    /// the time of AWFY Queens (ztcl#2469).
     fn resize(ctx: *anyopaque, memory: []u8, _: Alignment, new_len: usize, _: usize) bool {
         const h: *Heap = @ptrCast(@alignCast(ctx));
-        const s = h.find(@intFromPtr(memory.ptr)) orelse return false;
+        if (new_len <= memory.len) return true;
+        const s = h.findCached(@intFromPtr(memory.ptr)) orelse return false;
         if (new_len <= (if (s.large) s.len else s.size)) return true;
         return h.growLarge(s, @intFromPtr(memory.ptr), new_len);
     }
@@ -1582,6 +1612,22 @@ fn failMark(_: *anyopaque, h: *Heap) bool {
     const first = h.spans.items[0];
     first.mark[0] |= 1;
     return false;
+}
+
+test "the span cache of resize forgets a freed span" {
+    var h = Heap.init(std.testing.allocator);
+    defer h.deinit();
+    const a = h.allocator();
+    const buf = try a.alloc(u64, 5);
+    // A shrink needs no lookup, and a growth inside the 48 bytes holds.
+    try std.testing.expect(a.resize(buf, 2));
+    try std.testing.expect(a.resize(buf, 6));
+    h.reset();
+    // A block of the class of 16 bytes, maybe at the same chunk: the old
+    // span of 48 bytes must not answer for it.
+    const small = try a.alloc(u64, 2);
+    try std.testing.expect(!a.resize(small, 3));
+    try std.testing.expect(a.resize(small, 1));
 }
 
 test "a failed mark frees no block and leaves no mark bit" {
