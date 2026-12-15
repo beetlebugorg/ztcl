@@ -1,0 +1,8 @@
+2666466690000
+399780000
+1599900000
+20745669553895604486144000
+2679164502
+1 {wrong # args: should be "f x"}
+wrong # args: should be "f x"|    while executing|"f $i $i"|    (procedure "r6" line 1)|    invoked from within|"r6 3000"
+1 {can't use non-numeric string as operand of "+"}

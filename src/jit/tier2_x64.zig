@@ -1348,10 +1348,25 @@ const Emitter = struct {
     /// `llength` and `lindex` of a list value in the value stack, as in
     /// tier 1: the length, or the item. An index out of range and each
     /// other value go to the helper.
-    /// The count of registers that the inline body of the call at `pc`
-    /// needs: its locals, its stack, and the pointer of its literals.
-    pub fn inlineNeed(body: tier2.Body, code: *const vm.Code) usize {
-        return code.names.len + body.depth + 1;
+    /// The count of registers that the inline body of a call with
+    /// `params` words needs: its stack, and each local other than a
+    /// parameter that the body reads in the register of its word (#2480).
+    pub fn inlineNeed(body: tier2.Body, code: *const vm.Code, params: u32) usize {
+        return code.names.len - @popCount(readOnly(body, code, params)) + body.depth;
+    }
+
+    /// The parameters that the inline body does not write, one bit for
+    /// each: the body reads such a parameter in the register of its word,
+    /// with no copy.
+    fn readOnly(body: tier2.Body, code: *const vm.Code, params: u32) u64 {
+        var mask: u64 = if (params == 0) 0 else (@as(u64, 1) << @intCast(params)) - 1;
+        for (code.ins[0..body.end]) |bi| switch (bi.op) {
+            .store, .store_pop => if (bi.a < 64) {
+                mask &= ~(@as(u64, 1) << @intCast(bi.a));
+            },
+            else => {},
+        };
+        return mask;
     }
 
     /// `invoke` of a small proc inline (task 44). The checks of the call
@@ -1383,10 +1398,22 @@ const Emitter = struct {
             pool[np] = r;
             np += 1;
         }
-        if (np < inlineNeed(body, callee)) return error.Layout;
-        const lits_r = pool[0];
-        const locals = pool[1 .. 1 + callee.names.len];
-        const vstack = pool[1 + callee.names.len ..];
+        if (np < inlineNeed(body, callee, params)) return error.Layout;
+        // The register of each local: the register of its word for a
+        // parameter that the body does not write, else the next register
+        // of the pool. The stack of the body takes the rest of the pool.
+        const ro = readOnly(body, callee, params);
+        var locals: [64]Reg = undefined;
+        var next: usize = 0;
+        for (0..callee.names.len) |j| {
+            if (j < 64 and ro & (@as(u64, 1) << @intCast(j)) != 0) {
+                locals[j] = e.place(d - params + @as(u32, @intCast(j)));
+            } else {
+                locals[j] = pool[next];
+                next += 1;
+            }
+        }
+        const vstack = pool[next..];
         const refund = e.left[pc - e.p.head];
         const fail = try e.exitFrom(pc, pc, refund, exit_guard);
         // The site, as `Interp.resolve` checks it, and the proc.
@@ -1408,9 +1435,6 @@ const Emitter = struct {
         try s.movRI64(.rcx, site.id);
         try s.aluRM(.cmp, .rcx, try x64.at(.rax, l.proc_id));
         try s.jcc(.ne, fail);
-        // The literals of the body.
-        try s.movRM(lits_r, try x64.at(.rax, @offsetOf(interp.Proc, "code")));
-        try s.movRM(lits_r, .{ .base = lits_r, .disp = @intCast(l.code_lits) });
         try s.aluMI32(.cmp, itAt(l.it_var_traces), 0);
         try s.jcc(.ne, fail);
         // `takeFrame`: the level before the call is at most `max_depth`.
@@ -1426,14 +1450,18 @@ const Emitter = struct {
         try s.movRM32(.rcx, itAt(l.it_nest));
         try s.aluRM32(.cmp, .rcx, itAt(l.it_max_nest));
         try s.jcc(.ae, fail);
-        // The parameters.
-        for (0..params) |j| try s.movRR(locals[j], e.place(d - params + @as(u32, @intCast(j))));
+        // The parameters that the body writes get a copy.
+        for (0..params) |j| if (locals[j] != e.place(d - params + @as(u32, @intCast(j)))) {
+            try s.movRR(locals[j], e.place(d - params + @as(u32, @intCast(j))));
+        };
         var top: usize = 0;
         for (callee.ins[0..body.end]) |bi| {
             switch (bi.op) {
                 .guard => {},
                 .push => {
-                    try s.movRM(vstack[top], try x64.at(lits_r, @as(i64, bi.a) * l.value_size + l.value_payload));
+                    // The id of the proc fixes its body, so each literal is
+                    // a constant of the code.
+                    try s.movRI64(vstack[top], @bitCast(callee.lits[bi.a].int));
                     top += 1;
                 },
                 .load => {
@@ -1449,7 +1477,7 @@ const Emitter = struct {
                     const op: expr.BinOp = @fromBackingInt(@intCast(bi.x));
                     const over = try e.overflowExit(op, pc);
                     const y = if (bi.op == .bin_vv) locals[bi.b] else blk: {
-                        try s.movRM(.rcx, try x64.at(lits_r, @as(i64, bi.b) * l.value_size + l.value_payload));
+                        try s.movRI64(.rcx, @bitCast(callee.lits[bi.b].int));
                         break :blk Reg.rcx;
                     };
                     try s.movRR(.rax, locals[bi.a]);
@@ -1843,7 +1871,7 @@ pub fn assemble(a: Allocator, s: *Asm, code: *const vm.Code, info: *const verify
         if (!p.seen[k]) continue;
         const site = tier2.inlineOf(code.ins[pc], p.stackKinds(pc), p.sites) orelse continue;
         const body = tier2.inlineBody(site.code, code.ins[pc].b - 1) orelse continue;
-        reserve = @max(reserve, Emitter.inlineNeed(body, site.code));
+        reserve = @max(reserve, Emitter.inlineNeed(body, site.code, code.ins[pc].b - 1));
     }
     const const_end = nr -| reserve;
     var free_at = need;

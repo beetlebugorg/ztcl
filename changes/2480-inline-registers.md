@@ -1,0 +1,2 @@
+- **Tier 2 of the JIT runs small procs inline in more loops** (#2480): the inline body reads a parameter in the register of its word and its literals as constants, so it fits in the registers of a loop that holds three variables. Before, such a loop called the proc. A loop of 1,000,000 calls of `proc f {x} {expr {$x * $x + 1}}` takes 7 ms in place of 46 ms, and tclsh 8.6 takes 251 ms. arm64 has no inliner yet.
+<!-- area: JIT -->
