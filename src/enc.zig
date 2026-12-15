@@ -68,7 +68,12 @@ pub fn hidden(it: *Interp, name: []const u8) bool {
 /// An error for a name of no encoding: `unknown encoding "NAME"`.
 pub fn need(it: *Interp, name: []const u8) Error!void {
     // `binary` names no encoding for the encoding command (it stays valid for channels).
-    if (eql(name, "binary") or hidden(it, name) or (!known(name) and try lookup(it, name) == null)) return it.failCode(try std.fmt.allocPrint(it.alloc(), "TCL LOOKUP ENCODING {s}", .{name}), "unknown encoding \"{s}\"", .{name});
+    if (eql(name, "binary") or hidden(it, name) or (!known(name) and try lookup(it, name) == null)) {
+        // A file that is no encoding file: LoadEncodingFile in tclEncoding.c.
+        if (!eql(name, "binary") and !hidden(it, name) and validName(name) and try findFile(it, name) != null)
+            return it.failCode(try std.fmt.allocPrint(it.alloc(), "TCL LOOKUP ENCODING {s}", .{name}), "invalid encoding file \"{s}\"", .{name});
+        return it.failCode(try std.fmt.allocPrint(it.alloc(), "TCL LOOKUP ENCODING {s}", .{name}), "unknown encoding \"{s}\"", .{name});
+    }
 }
 
 /// The encoding of a locale name or a codeset name, from `localeTable`
@@ -440,10 +445,10 @@ pub fn cmdEncoding(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
                 }
             }
             // The tables of the build.
-            for (try encdata.names(a)) |n| {
+            if (!it.enc_dirs_set) for (try encdata.names(a)) |n| {
                 if ((try seen.getOrPut(a, n)).found_existing) continue;
                 try out.append(a, .{ .str = n });
-            }
+            };
             if (package_names) |f| for (try f(a)) |n| {
                 if ((try seen.getOrPut(a, n)).found_existing) continue;
                 try out.append(a, .{ .str = n });
@@ -460,7 +465,7 @@ pub fn cmdEncoding(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
             return .{ .str = "replace strict tcl8" };
         },
         .user => {
-            if (args.len != 0) return it.wrongArgs("encoding user");
+            if (args.len != 0) return it.wrongArgs("encoding user "); // Tcl gives an empty usage after the name (EncodingUserObjCmd, tclCmdAH.c).
             return .{ .str = it.user_encoding orelse it.sys_encoding };
         },
         .system => {
@@ -469,6 +474,10 @@ pub fn cmdEncoding(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
                 const name = try it.str(args[0]);
                 try need(it, name);
                 if (it.user_encoding == null) it.user_encoding = it.sys_encoding;
+                // Tcl frees an encoding of a file when nothing holds it, so the
+                // old system encoding is looked up again next time
+                // (Tcl_FreeEncoding in tclEncoding.c).
+                if (!eql(it.sys_encoding, name)) _ = it.enc_tables.remove(it.sys_encoding);
                 it.sys_encoding = try a.dupe(u8, name);
                 return Value.empty;
             }
@@ -480,6 +489,13 @@ pub fn cmdEncoding(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
                 _ = it.list(args[0]) catch return it.fail("expected directory list but got \"{s}\"", .{try it.str(args[0])});
                 it.enc_dirs = args[0];
                 it.enc_dirs_set = true;
+                // Tcl frees an encoding of a file that nothing holds, so a new
+                // list of folders finds the files again. The system encoding
+                // stays (Tcl_FreeEncoding in tclEncoding.c).
+                var keep: ?Encoding = null;
+                if (it.enc_tables.get(it.sys_encoding)) |e| keep = e;
+                it.enc_tables.clearRetainingCapacity();
+                if (keep) |e| try it.enc_tables.put(a, it.sys_encoding, e);
                 return args[0];
             }
             if (it.enc_dirs_set) return it.enc_dirs;
@@ -623,11 +639,17 @@ pub const State = struct {
 /// in the interpreter.
 pub fn lookup(it: *Interp, name: []const u8) Error!?Encoding {
     if (it.enc_tables.get(name)) |e| return e;
-    if (name.len == 0 or std.mem.indexOfAny(u8, name, "/\\\x00") != null or eql(name, ".") or eql(name, "..")) return null;
-    const text = (try findFile(it, name)) orelse (try encdata.file(it.alloc(), name)) orelse return null;
+    if (!validName(name)) return null;
+    // The embedded files stand for the folder `$tcl_library/encoding`: a
+    // script that sets `encoding dirs` has only the files of its folders.
+    const text = (try findFile(it, name)) orelse (if (it.enc_dirs_set) null else try encdata.file(it.alloc(), name)) orelse return null;
     const e = (try parse(it, text)) orelse return null;
     try it.enc_tables.put(it.alloc(), try it.alloc().dupe(u8, name), e);
     return e;
+}
+
+fn validName(name: []const u8) bool {
+    return !(name.len == 0 or std.mem.indexOfAny(u8, name, "/\\\x00") != null or eql(name, ".") or eql(name, ".."));
 }
 
 /// The folders of the encoding files: the list of `encoding dirs`, or

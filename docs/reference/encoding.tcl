@@ -226,6 +226,6 @@ expr {"mine" in [encoding names]}} {1} -note {An empty file mine.enc in a folder
         tcl 9.1
         see {{encoding system}}
         example {encoding user} utf-8
-        error {encoding user x} {wrong # args: should be "encoding user"} {TCL WRONGARGS}
+        error {encoding user x} {wrong # args: should be "encoding user "} {TCL WRONGARGS}
     }
 }

@@ -81,6 +81,16 @@ fn eql(a: []const u8, b: []const u8) bool {
     return std.mem.eql(u8, a, b);
 }
 
+/// The length of the network root `//name` at the start of a path of Tcl
+/// 9.1, or null. As SplitUnixPath in generic/tclFileName.c: two slashes,
+/// then a name that is not empty, make the root, as the share of a
+/// network path. Tcl 8.6 and the other systems have no such root.
+fn netRoot(it: *const Interp, p: []const u8) ?usize {
+    if (builtin.os.tag == .windows or !it.tcl9()) return null;
+    if (p.len < 3 or p[0] != '/' or p[1] != '/' or p[2] == '/') return null;
+    return std.mem.indexOfScalarPos(u8, p, 2, '/') orelse p.len;
+}
+
 fn splitPath(it: *Interp, p: []const u8) Error![]Value {
     const a = it.alloc();
     var out: std.ArrayList(Value) = .empty;
@@ -94,8 +104,10 @@ fn splitPath(it: *Interp, p: []const u8) Error![]Value {
         // path relative to the folder of the drive.
         const abs = p.len > dl and std.mem.indexOfScalar(u8, seps, p[dl]) != null;
         try out.append(a, .{ .str = if (abs) try std.mem.concat(a, u8, &.{ p[0..dl], "/" }) else p[0..dl] });
+    } else if (netRoot(it, p)) |n| {
+        try out.append(a, .{ .str = p[0..n] });
     } else if (p.len > 0 and std.mem.indexOfScalar(u8, seps, p[0]) != null) try out.append(a, .{ .str = "/" });
-    var iter = std.mem.tokenizeAny(u8, if (zip) p["//zipfs:".len..] else p[dl..], seps);
+    var iter = std.mem.tokenizeAny(u8, if (zip) p["//zipfs:".len..] else if (netRoot(it, p)) |n| p[n..] else p[dl..], seps);
     while (iter.next()) |w| {
         // Tcl 8.6 gives a name that starts with `~`, after the first
         // part, as `./~name`: alone, `~name` would be a home folder.
@@ -1041,6 +1053,13 @@ pub fn cmdFile(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
     if (try onMount(it, s, args)) |v| return v;
     if (eql(s, "normalize")) {
         const raw = try one(it, s, args);
+        // The network root `//name` stays as it is: the path below it is
+        // normalized as a path from the top, and one more slash goes before it.
+        if (netRoot(it, raw) != null) {
+            const top = raw[1..];
+            const rel = try fsroot.needClamp(it, top);
+            return .{ .str = try std.mem.concat(a, u8, &.{ "/", try fsroot.physical(it, top, try fsroot.shown(it, try fsroot.diskCase(it, rel))) }) };
+        }
         if (fsroot.winSyntax(it)) {
             // A device of Windows is its name in capitals, as in tclsh, and
             // a device path stays as it is.
@@ -1663,7 +1682,8 @@ fn cmdGlob(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
                 // With -nocomplain a folder outside the root has no
                 // match, as a drive with no disk has none (winFCmd-17.1).
                 const base = (try fsroot.normal(it, from)) orelse if (nocomplain) continue else return it.failCode("POSIX EACCES {permission denied}", "couldn't read directory \"{s}\": permission denied", .{from});
-                const shown: []const u8 = if (absolute) top else (dir orelse "");
+                // A pattern from the network root `//name` keeps its two slashes.
+                const shown: []const u8 = if (absolute and dir == null and drive == null and netRoot(it, pat) != null) "//" else if (absolute) top else (dir orelse "");
                 try globWalk(it, base, shown, parts.items, types.hidden, &results);
             }
             if (slash) {
