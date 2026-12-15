@@ -20,6 +20,13 @@ check jit-bss jit -needs linux {
     foreach line [split [sh size -A [shellQuote $z]] \n] {
         if {[lindex $line 0] eq ".bss.ztcl_jit"} {set size [lindex $line 1]}
     }
+    # LLD on aarch64 Linux puts the section in .bss: read the size of the
+    # symbol (#2455).
+    if {$size == 0} {
+        foreach line [split [sh nm -S [shellQuote $z] | grep -F jit.mem.space] \n] {
+            if {[regexp {^\S+ (\S+) \S jit\.mem\.space$} $line - hex]} {scan $hex %llx size}
+        }
+    }
     metric code-region [expr {$size / 1048576}] MiB -better high
     expect $size >= 268435456 "the code region of the JIT is too small"
 }
