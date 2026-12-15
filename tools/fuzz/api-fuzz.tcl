@@ -28,8 +28,9 @@
 # "same" or "differs" from the tclsh of that level ("-" with no tclsh).
 # Any change of a line is a failure; -accept writes the new file. A random
 # call that differs from tclsh is a failure when its command has no
-# "differs" line in the record. Calls of the deny list loop for a long time
-# or wait in tclsh, and are not made. Each failure prints a line FAIL; the
+# "differs" line in the record and no line in tests/api/api-fuzz-known.tsv,
+# which gives the reason of each known difference. Calls of the deny list
+# loop for a long time or wait in tclsh, and are not made. Each failure prints a line FAIL; the
 # last line has the counts.
 
 namespace eval apifuzz {
@@ -344,6 +345,18 @@ proc apifuzz::main {argv} {
                 dict set diffcmd $v $c 1
             }
         }
+    }
+    # The commands of tests/api/api-fuzz-known.tsv differ from tclsh for a
+    # reason that the file gives, so their random calls are no failure.
+    set kf [file join [file dirname $record] api-fuzz-known.tsv]
+    if {[file exists $kf]} {
+        set f [open $kf]
+        foreach l [split [read $f] \n] {
+            if {$l eq "" || [string index $l 0] eq "#"} continue
+            lassign [split $l \t] v c
+            dict set diffcmd $v $c 1
+        }
+        close $f
     }
     # The random calls, compared with tclsh only.
     set state [expr {$seed & 0xffffffff}]
