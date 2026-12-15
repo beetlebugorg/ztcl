@@ -34,6 +34,7 @@ const std = @import("std");
 const pdf = @import("pdf.zig");
 const svg = @import("svg.zig");
 const md = @import("md.zig");
+const mdhtml = @import("../markdown/html.zig");
 const knuth = @import("knuth.zig");
 const hyph = @import("hyph.zig");
 const fontmod = @import("font.zig");
@@ -2621,8 +2622,13 @@ fn collect(c: *Ctx, ch: Chapter, blocks: []md.Block, sec: *u32, fig: *u32) !void
                 if (b.id.len == 0) b.id = try std.fmt.allocPrint(c.a, "h-{d}-{d}", .{ ch.number, b.line });
                 try c.targets.put(c.a, b.id, .{ .text = text, .dest = b.id });
                 if (b.level == 1 and !c.files.contains(ch.name)) try c.files.put(c.a, ch.name, b.id);
-                const slug_key = try std.fmt.allocPrint(c.a, "{s}#{s}", .{ ch.name, try slugOf(c.a, title) });
-                if (!c.files.contains(slug_key)) try c.files.put(c.a, slug_key, b.id);
+                // Two forms of the anchor: the one of GitHub, and the one of
+                // the HTML of ztcl::markdown, which a site of the same files
+                // has ("one-two" for "One & Two", where GitHub has "one--two").
+                for ([_][]const u8{ try slugOf(c.a, title), try mdhtml.slug(c.a, title) }) |sl| {
+                    const slug_key = try std.fmt.allocPrint(c.a, "{s}#{s}", .{ ch.name, sl });
+                    if (!c.files.contains(slug_key)) try c.files.put(c.a, slug_key, b.id);
+                }
                 if (given) try c.files.put(c.a, try std.fmt.allocPrint(c.a, "{s}#{s}", .{ ch.name, b.id }), b.id);
             },
             .figure => {

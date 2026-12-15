@@ -1,0 +1,1 @@
+- **ztcl::typeset:** A link to a heading by the anchor of the HTML of ztcl::markdown, such as `#one-two` for "One & Two", goes to the heading, as the anchor of GitHub (`#one--two`) does. A site and its PDF from the same files have the same links (#2444).

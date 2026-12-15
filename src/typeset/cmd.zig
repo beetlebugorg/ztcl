@@ -1890,6 +1890,22 @@ test "ztcl::typeset: book links to chapters and headings with their pages (#1599
     ));
 }
 
+test "ztcl::typeset: book links to a heading by the anchor of GitHub and of the site (#2444)" {
+    var it: Interp = undefined;
+    try testInterp(&it);
+    defer it.deinit();
+    // "One & Two" has the anchor one--two on GitHub and one-two in the
+    // HTML of ztcl::markdown: a link of either form goes to the heading.
+    try t.expectEqualStrings("1 {}", try outcome(&it,
+        \\set x [ztcl::pdf create -compress 0]; set fx [ztcl::pdf font $x $bytes]
+        \\set a "# A\n\n## One & Two\n\nText."
+        \\set b "# B\n\nSee \[one\](../README.md#one-two) and \[two\](../README.md#one--two)."
+        \\set r [ztcl::typeset book $x [list [list README.md 1 $a] [list docs/b.md 2 $b]] -fonts [list serif $fx]]
+        \\set p [ztcl::pdf bytes $x]; ztcl::pdf delete $x
+        \\list [expr {[regexp -all {/Subtype /Link[^>]*/Dest} $p] >= 2}] [dict get $r messages]
+    ));
+}
+
 test "ztcl::pdf: readDocument gives the document of a handle to a host in Zig (ztk#1756)" {
     var it: Interp = undefined;
     try pdfTestInterp(&it);
