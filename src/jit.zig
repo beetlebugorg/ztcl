@@ -914,6 +914,13 @@ pub fn resumeAt(ctx: *EnterCtx, pc: u32, sp: u32, kind: u32) callconv(cc) usize 
     return 0;
 }
 
+/// The cell of `slot` with one link followed, as tier 2 follows it.
+fn linkedCell(frame: *const interp.Frame, slot: usize) ?*interp.Var {
+    if (slot >= frame.vars.items.len) return null;
+    const cell = frame.vars.items[slot].cell;
+    return if (cell.v == .link) cell.v.link else cell;
+}
+
 /// Compiles the loop at `head` with the kinds of the cells of `frame`
 /// now. Null when the loop is not eligible or a step fails.
 fn compileLoop(s: *State, it: *Interp, code: *const vm.Code, frame: *interp.Frame, head: u32, loop: u32, heads: u32, counts: *bool) ?[]const u8 {
@@ -928,7 +935,10 @@ fn compileLoop(s: *State, it: *Interp, code: *const vm.Code, frame: *interp.Fram
     for (kinds, 0..) |*kd, slot| {
         kd.* = .any;
         if (slot >= frame.vars.items.len) continue;
-        const cell = frame.vars.items[slot].cell;
+        // A slot that links to a plain cell (`upvar`, `global`,
+        // `variable`) gets the kind of that cell: the code of tier 2
+        // follows one link, as tier 1 does.
+        const cell = linkedCell(frame, slot) orelse continue;
         if (cell.v != .val) continue;
         kd.* = switch (cell.v.val) {
             .int => .int,
@@ -936,6 +946,18 @@ fn compileLoop(s: *State, it: *Interp, code: *const vm.Code, frame: *interp.Fram
             else => .any,
         };
     }
+    // Two slots that reach one cell stay in their cells: a register of
+    // one would miss the writes of the other. The entry checks the same.
+    const links = for (frame.vars.items) |v| {
+        if (v.cell.v == .link) break true;
+    } else false;
+    if (links) for (kinds, 0..) |*kd, slot| {
+        if (kd.* == .any) continue;
+        const cell = linkedCell(frame, slot) orelse continue;
+        for (0..@min(kinds.len, frame.vars.items.len)) |other| {
+            if (other != slot and linkedCell(frame, other) == cell) kd.* = .any;
+        }
+    };
     const back = tier2.backOf(code, head) orelse return null;
     const results = a.alloc(tier2.Kind, back - head + 1) catch return null;
     defer a.free(results);

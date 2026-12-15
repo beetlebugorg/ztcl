@@ -8,6 +8,16 @@
 //! check goes back to the tier 1 code of the loop head with no change.
 //! A slot of the kind `any` stays in its cell.
 //!
+//! The cell of a slot in a register is the cell of the frame or, for a
+//! slot of `upvar`, `global`, or `variable`, the target of its link: the
+//! code follows one link, as tier 1 does. Two slots that reach one cell
+//! fail the check, so a write to one slot never changes the cell of a
+//! register of another. A call that can run a script can unset the
+//! target or point the link at another cell, so the check after such a
+//! call follows the link again. A link goes to the frame of the loop,
+//! to a frame of a caller, or to a namespace. The frames outlive the
+//! loop, and only a script deletes a namespace.
+//!
 //! The value stack of the loop is virtual: stack place `k` above the
 //! depth of the head is a fixed register when its kind is `int` at an
 //! instruction, and it is in the value stack when its kind is `any`.
@@ -392,7 +402,7 @@ const Emitter = struct {
             if (r != null and !ints) continue;
             if (x != null and !doubles_) continue;
             if (r == null and x == null) continue;
-            try e.cellPtr(u.slot, .rax);
+            try e.slotCell(u.slot, .rax);
             if (r) |reg| try e.s.movMR(.{ .base = .rax, .disp = pay }, reg);
             if (x) |xr| try e.s.movsdMX(.{ .base = .rax, .disp = pay }, xr);
         }
@@ -413,14 +423,14 @@ const Emitter = struct {
             if (r == null and x == null) continue;
             if (r != null and !ints) continue;
             if (x != null and !doubles_) continue;
-            try e.cellPtr(u.slot, .rax);
             if (check) {
-                // The slot entry itself must be a plain cell: a link fails.
+                try e.linkedCell(u.slot, fail);
+                // The cell must be a plain cell: a link to a link fails.
                 try s.cmpMI8(.{ .base = .rax, .disp = @intCast(l.var_tag) }, @intCast(l.var_val));
                 try s.jcc(.ne, fail);
                 try s.cmpMI8(.{ .base = .rax, .disp = @intCast(l.var_payload + l.value_tag) }, @intCast(if (r != null) l.tag_int else l.tag_double));
                 try s.jcc(.ne, fail);
-            }
+            } else try e.slotCell(u.slot, .rax);
             if (r) |reg| try s.movRM(reg, .{ .base = .rax, .disp = pay });
             if (x) |xr| {
                 try s.movsdXM(xr, .{ .base = .rax, .disp = pay });
@@ -430,6 +440,39 @@ const Emitter = struct {
                 }
             }
         }
+    }
+
+    /// Loads the cell of a slot in a register into `r`: the cell of the
+    /// frame, or the target of its link. Tier 1 follows one link too.
+    fn slotCell(e: *Emitter, slot: u32, r: Reg) Error!void {
+        const s = e.s;
+        try e.cellPtr(slot, r);
+        const plain = try s.newLabel();
+        try s.cmpMI8(.{ .base = r, .disp = @intCast(e.l.var_tag) }, @intCast(e.l.var_link));
+        try s.jcc(.ne, plain);
+        try s.movRM(r, .{ .base = r, .disp = @intCast(e.l.var_payload) });
+        s.bind(plain);
+    }
+
+    /// `slotCell` of `slot` into `rax`, with a check for a link: no other
+    /// slot of the loop may reach the target of the link, else a write
+    /// to one slot changes the value of a register of another. A plain
+    /// cell of the frame has one slot, so two slots share a cell only
+    /// through a link. The check uses `rcx`.
+    fn linkedCell(e: *Emitter, slot: u32, fail: Label) Error!void {
+        const s = e.s;
+        try e.cellPtr(slot, .rax);
+        const plain = try s.newLabel();
+        try s.cmpMI8(.{ .base = .rax, .disp = @intCast(e.l.var_tag) }, @intCast(e.l.var_link));
+        try s.jcc(.ne, plain);
+        try s.movRM(.rax, .{ .base = .rax, .disp = @intCast(e.l.var_payload) });
+        for (e.p.slots) |v| {
+            if (v.slot == slot) continue;
+            try e.slotCell(v.slot, .rcx);
+            try s.aluRR(.cmp, .rax, .rcx);
+            try s.jcc(.e, fail);
+        }
+        s.bind(plain);
     }
 
     /// Loads the cell of `slot` into `r`, from the frame.

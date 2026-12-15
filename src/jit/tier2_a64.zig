@@ -7,7 +7,9 @@
 //! prologue. The entry block checks that each slot in a register is a
 //! plain cell of its kind, loads it, checks a double for a NaN with
 //! `fcmp` and `b.vs`, and checks the epoch and the memory count. A
-//! failed check goes back to the tier 1 code of the loop head.
+//! failed check goes back to the tier 1 code of the loop head. The cell
+//! of a slot can be the target of a link, as on x86-64
+//! (`tier2_x64.zig`).
 //!
 //! The registers follow the plan of `docs/dev/jit.md`: `x9` to `x13` for the
 //! integer slots, `x3` to `x8` for the integer stack places and
@@ -329,7 +331,7 @@ const Emitter = struct {
             if (r != null and !ints) continue;
             if (x != null and !doubles_) continue;
             if (r == null and x == null) continue;
-            try e.cellPtr(u.slot, rax);
+            try e.slotCell(u.slot, rax);
             if (r) |reg| try e.s.str(reg, rax, pay);
             if (x) |xr| try e.s.strD(xr, rax, pay);
         }
@@ -347,14 +349,14 @@ const Emitter = struct {
             if (r == null and x == null) continue;
             if (r != null and !ints) continue;
             if (x != null and !doubles_) continue;
-            try e.cellPtr(u.slot, rax);
             if (check) {
-                // The slot entry itself must be a plain cell: a link fails.
+                try e.linkedCell(u.slot, fail);
+                // The cell must be a plain cell: a link to a link fails.
                 try e.cmpByte(rax, l.var_tag, l.var_val);
                 try s.bcond(.ne, fail);
                 try e.cmpByte(rax, l.var_payload + l.value_tag, if (r != null) l.tag_int else l.tag_double);
                 try s.bcond(.ne, fail);
-            }
+            } else try e.slotCell(u.slot, rax);
             if (r) |reg| try e.s.ldr(reg, rax, pay);
             if (x) |xr| {
                 try e.s.ldrD(xr, rax, pay);
@@ -364,6 +366,39 @@ const Emitter = struct {
                 }
             }
         }
+    }
+
+    /// Loads the cell of a slot in a register into `r`: the cell of the
+    /// frame, or the target of its link. Tier 1 follows one link too.
+    fn slotCell(e: *Emitter, slot: u32, r: Reg) Error!void {
+        const s = e.s;
+        try e.cellPtr(slot, r);
+        const plain = try s.newLabel();
+        try e.cmpByte(r, e.l.var_tag, e.l.var_link);
+        try s.bcond(.ne, plain);
+        try s.ldr(r, r, e.l.var_payload);
+        s.bind(plain);
+    }
+
+    /// `slotCell` of `slot` into `rax`, with a check for a link: no other
+    /// slot of the loop may reach the target of the link, else a write
+    /// to one slot changes the value of a register of another. A plain
+    /// cell of the frame has one slot, so two slots share a cell only
+    /// through a link. The check uses `rcx`.
+    fn linkedCell(e: *Emitter, slot: u32, fail: Label) Error!void {
+        const s = e.s;
+        try e.cellPtr(slot, rax);
+        const plain = try s.newLabel();
+        try e.cmpByte(rax, e.l.var_tag, e.l.var_link);
+        try s.bcond(.ne, plain);
+        try s.ldr(rax, rax, e.l.var_payload);
+        for (e.p.slots) |v| {
+            if (v.slot == slot) continue;
+            try e.slotCell(v.slot, rcx);
+            try s.cmpR(rax, rcx, .lsl, 0);
+            try s.bcond(.eq, fail);
+        }
+        s.bind(plain);
     }
 
     fn cellPtr(e: *Emitter, slot: u32, r: Reg) Error!void {
