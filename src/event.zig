@@ -720,6 +720,11 @@ fn cmdAfter(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
     if (argv[1].asInt()) |ms_in| {
         const ms = @max(ms_in, 0);
         const h = it.event_host orelse return it.fail("the embedder gave no event clock", .{});
+        // Tcl 9 keeps the time of a timer in microseconds of the
+        // monotonic clock: a time past the end of that is an error
+        // (timer-12.9).
+        if (it.tcl9() and ms > @divTrunc(std.math.maxInt(i64) - try now(it), 1000))
+            return it.failCode("TCL TIME OVERFLOW", "time too far away", .{});
         if (argv.len == 2) {
             if (h.sleep == null) return it.fail("can't wait {d} ms: the host runs the events", .{ms});
             try sleepMicros(it, h, @as(i64, @min(ms, 1 << 40)) * 1000);
