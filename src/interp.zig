@@ -1174,7 +1174,8 @@ pub const Interp = struct {
     /// compute unit. Work on large data uses one unit for each 4,096 bytes.
     compute_limit: u64 = std.math.maxInt(u64),
     /// True when a limit failed (ztcl#2454): a charge found no unit left,
-    /// or a stop of the thread. A count of 0 alone is no failed limit: a
+    /// or a stop, an unwind, or an exit of the thread, which set the count
+    /// to 0 so that no catch stops their error (ztcl#2467). A count of 0 alone is no failed limit: a
     /// charge can end at 0, and the next charge fails.
     limit_failed: bool = false,
     /// The most threads of one kernel of `ztcl::tensor`, with the thread

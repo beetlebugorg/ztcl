@@ -271,6 +271,7 @@ fn cmdExit(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
     // up to the top of the thread. The meter counts the units to here.
     @import("meter.zig").sync(it);
     it.compute_limit = 0;
+    it.limit_failed = true;
     it.meter_mark = 0;
     return it.failCode("THREAD EXIT", "thread::exit", .{});
 }

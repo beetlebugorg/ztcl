@@ -339,3 +339,36 @@ test "the message hook of the embedder runs for each message to its thread" {
     try testing.expectEqualStrings("1", try it.str(try it.eval("set ::got")));
     try testing.expect(thread.setMessageHook(&it, null, null));
 }
+
+test "thread::cancel -unwind ends a thread in a loop, also in a catch (ztcl#2467)" {
+    if (!thread.supported) return error.SkipZigTest;
+    var it: tcl.Interp = undefined;
+    try host(&it);
+    defer it.deinit();
+    // A loop with no catch, a loop in a catch, and a loop that tier 2
+    // runs: the unwind goes through each catch and ends the thread.
+    const bodies = [_][]const u8{
+        "while 1 {}",
+        "catch {while 1 {}}",
+        "set i 0; catch {while 1 {incr i}}",
+    };
+    for (bodies, 0..) |body, n| {
+        const start = try std.fmt.allocPrint(testing.allocator,
+            \\proc ep {{id info}} {{}}
+            \\thread::errorproc ep
+            \\set t [thread::create -joinable]
+            \\thread::send -async $t {{tsv::set s go{d} 1; {s}}} r
+            \\while {{![tsv::exists s go{d}]}} {{}}
+            \\thread::cancel -unwind $t
+        , .{ n, body, n });
+        defer testing.allocator.free(start);
+        _ = try it.eval(start);
+        // The thread ends: before the fix of #2467 it ran on forever. The
+        // wait is a loop with a bound, as the host has no event clock.
+        try testing.expectEqualStrings("0", try it.str(try it.eval(
+            \\for {set k 0} {$k < 20000000 && [thread::exists $t]} {incr k} {}
+            \\thread::exists $t
+        )));
+        try testing.expectEqualStrings("1", try it.str(try it.eval("thread::join $t")));
+    }
+}

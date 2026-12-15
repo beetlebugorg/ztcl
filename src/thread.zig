@@ -863,6 +863,7 @@ pub fn checkFlags(it: *Interp, w: *Worker) Error!void {
     if (f & Flag.stop != 0) {
         @import("meter.zig").sync(it);
         it.compute_limit = 0;
+        it.limit_failed = true;
         it.meter_mark = 0;
         return it.failCode("TCL CANCEL UNWIND", "the thread was stopped", .{});
     }
@@ -871,6 +872,7 @@ pub fn checkFlags(it: *Interp, w: *Worker) Error!void {
     if (f & Flag.unwind != 0) {
         @import("meter.zig").sync(it);
         it.compute_limit = 0;
+        it.limit_failed = true;
         it.meter_mark = 0;
         return it.failCode("TCL CANCEL IUNWIND", "{s}", .{msg});
     }
