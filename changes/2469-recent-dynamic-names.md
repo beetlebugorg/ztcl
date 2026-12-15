@@ -1,0 +1,1 @@
+- **A loop over many objects finds each object command in a small table** (#2469): the interpreter keeps the commands of the last 64 dynamic names, such as the names of objects in a list, by the address of the name. A call of `$obj method` in a loop over objects then needs no lookup of the command table.

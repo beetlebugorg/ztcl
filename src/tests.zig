@@ -7155,3 +7155,22 @@ test "a declared variable that the body does not name links at the first lookup 
     );
     try std.testing.expectEqualStrings("1 2 30 4 2 {a b c d} {} 1 w 2 5", try it.str(got));
 }
+
+test "the recent dynamic names keep their commands only for the epoch (ztcl#2469)" {
+    var it: tcl.Interp = undefined;
+    try it.init(std.testing.allocator);
+    defer it.deinit();
+    const got = try it.eval(
+        \\oo::class create P { variable v; constructor {x} { set v $x }; method v {} { return $v } }
+        \\set objs {}
+        \\for {set i 0} {$i < 5} {incr i} { lappend objs [P new $i] }
+        \\proc sum {objs} { set t {}; foreach o $objs { lappend t [catch {$o v} r] }; return $t }
+        \\set r [sum $objs]
+        \\lappend r [sum $objs]
+        \\[lindex $objs 2] destroy
+        \\rename [lindex $objs 3] ::q
+        \\proc [lindex $objs 4] {} { return proc }
+        \\lappend r [sum $objs]
+    );
+    try std.testing.expectEqualStrings("0 0 0 0 0 {0 0 0 0 0} {0 0 1 1 1}", try it.str(got));
+}

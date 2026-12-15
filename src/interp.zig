@@ -55,6 +55,16 @@ pub const ContWord = parse.ContWord;
 pub const Cache = parse.Cache;
 pub const Cmd = parse.Cmd;
 
+/// An entry of `Interp.dyn_names`. The name string does not change
+/// while it lives, and the entry keeps it alive.
+pub const DynName = struct {
+    name: []const u8 = "",
+    epoch: u32 = 0,
+    ns: [*]const u8 = "",
+    cmd: ?*Command = null,
+};
+const dyn_names_len = 64;
+
 /// The bytes at the addresses of `Interp.any_ns` and `Interp.obj_ns`.
 var any_ns_mark: u8 = 0;
 var obj_ns_mark: u8 = 0;
@@ -1795,6 +1805,13 @@ pub const Interp = struct {
     /// The count of method frames whose declared variables wait for a
     /// lookup by name (`oo.flushLazy`).
     lazy_links: u32 = 0,
+    /// The commands of the last dynamic names, such as the name of an
+    /// object in a variable, by the address of the name string. A site
+    /// keeps one dynamic name (`Cmd.dyn`), and a loop over many objects
+    /// gives it a new name at each pass. An entry is valid for the same
+    /// epoch and namespace mark (`siteNs`), as the entry of a site. Each
+    /// collection clears the table (`gc.dropAddressCaches`).
+    dyn_names: [dyn_names_len]DynName = @splat(.{}),
     /// The terminals of the module `ztcl::vt` (`vt.State`).
     vt_state: ?*anyopaque = null,
     /// The widgets and the bindings of `tui::` (`tui/cmd.zig`), or null.
@@ -3865,6 +3882,17 @@ pub const Interp = struct {
             }
         }
         const name = try it.str(argv[0]);
+        if (argv[0] == .str and !c.has_expand and c.words[0].kind != .lit and it.traces.hooks.items.len == 0) {
+            const e = &it.dyn_names[(@intFromPtr(name.ptr) >> 4) % dyn_names_len];
+            if (e.cmd != null and e.epoch == it.epoch and e.name.ptr == name.ptr and e.name.len == name.len and it.sameNs(e.ns)) {
+                if (comptime check_caches) it.checkSite(e.cmd.?, argv[0], "the command of a recent dynamic name");
+                c.dyn = e.cmd;
+                c.dyn_name = name;
+                c.dyn_epoch = it.epoch;
+                c.dyn_ns = e.ns;
+                return e.cmd.?;
+            }
+        }
         const command = it.findCommand(name) orelse return &it.missing;
         if (it.traces.hooks.items.len != 0) return &it.traces.hooked;
         if (c.words[0].kind == .lit and !c.has_expand) {
@@ -3877,6 +3905,7 @@ pub const Interp = struct {
             c.dyn_name = argv[0].str;
             c.dyn_epoch = it.epoch;
             c.dyn_ns = it.siteNs(name);
+            it.dyn_names[(@intFromPtr(name.ptr) >> 4) % dyn_names_len] = .{ .name = name, .epoch = it.epoch, .ns = c.dyn_ns, .cmd = command };
         }
         return command;
     }

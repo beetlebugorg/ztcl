@@ -234,6 +234,9 @@ fn markInterpWords(it: *const Interp, h: *Heap) void {
 fn dropAddressCaches(it: *Interp) void {
     it.list_cache = .{};
     it.subst_cache = .{};
+    // The table of recent dynamic names keeps no name alive: a name
+    // that only it holds is garbage, and its address can come back.
+    it.dyn_names = @splat(.{});
 }
 
 /// Marks the value of each cache entry whose text is live. A compiled
