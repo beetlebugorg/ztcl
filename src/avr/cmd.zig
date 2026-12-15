@@ -87,7 +87,7 @@ fn compile(it: *Interp, arena: std.mem.Allocator, a: Args) interp.Error!gen.Imag
 
 fn check(it: *Interp, argv: []const Value, _: ?*interp.Cmd) interp.Error!Value {
     const a = try parseArgs(it, argv, "ztcl::avr::check script ?-board name?", false);
-    var arena: std.heap.ArenaAllocator = .init(std.heap.page_allocator);
+    var arena: std.heap.ArenaAllocator = .init(it.heap.backing);
     defer arena.deinit();
     _ = try compile(it, arena.allocator(), a);
     return Value.empty;
@@ -95,7 +95,7 @@ fn check(it: *Interp, argv: []const Value, _: ?*interp.Cmd) interp.Error!Value {
 
 fn build(it: *Interp, argv: []const Value, _: ?*interp.Cmd) interp.Error!Value {
     const a = try parseArgs(it, argv, "ztcl::avr::build script ?-board name?", false);
-    var arena: std.heap.ArenaAllocator = .init(std.heap.page_allocator);
+    var arena: std.heap.ArenaAllocator = .init(it.heap.backing);
     defer arena.deinit();
     const img = try compile(it, arena.allocator(), a);
     const bytes = try arena.allocator().alloc(u8, img.words.len * 2);
@@ -107,7 +107,7 @@ fn build(it: *Interp, argv: []const Value, _: ?*interp.Cmd) interp.Error!Value {
 
 fn run(it: *Interp, argv: []const Value, _: ?*interp.Cmd) interp.Error!Value {
     const a = try parseArgs(it, argv, "ztcl::avr::run script ?-board name? ?-in text? ?-max-cycles n?", true);
-    var arena: std.heap.ArenaAllocator = .init(std.heap.page_allocator);
+    var arena: std.heap.ArenaAllocator = .init(it.heap.backing);
     defer arena.deinit();
     const img = try compile(it, arena.allocator(), a);
     const r = gen.simulate(arena.allocator(), a.board, img.words, .{ .in = a.in, .max_cycles = a.max_cycles }) catch return error.OutOfMemory;
