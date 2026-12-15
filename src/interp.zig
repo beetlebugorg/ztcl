@@ -1345,6 +1345,39 @@ pub const Caches = struct {
     regex: [@import("regex.zig").cache_size]@import("regex.zig").CacheEntry = @splat(.{}),
 };
 
+/// The namespaces of an interpreter, except the current one (ztcl#1638).
+pub const Spaces = struct {
+    /// The full name of each namespace.
+    names: std.StringArrayHashMapUnmanaged(void) = .empty,
+    /// The members of each namespace, for the fast path of `namespace
+    /// delete` (`ns.NsIndex`).
+    index: ns_mod.NsIndex = .{},
+    /// The export patterns of each namespace.
+    exports: std.StringHashMapUnmanaged(std.ArrayList([]const u8)) = .empty,
+    /// The `namespace path` of each namespace: full names with no
+    /// leading "::".
+    paths: std.StringHashMapUnmanaged([]const []const u8) = .empty,
+    /// For each deleted namespace, the count of `namespace delete` at its
+    /// last delete. `yieldto` in a namespace deleted after the start of
+    /// its coroutine is an error, as in Tcl, even when a new namespace of
+    /// the same name exists.
+    gone: std.StringHashMapUnmanaged(u64) = .empty,
+    deletes: u64 = 0,
+    /// The handler of `namespace unknown` for each namespace.
+    unknown: std.StringHashMapUnmanaged(Value) = .empty,
+    /// Set for one lookup: the call of the target of an alias, which
+    /// takes the unknown handler of the global namespace (TCL_EVAL_INVOKE).
+    unknown_global: bool = false,
+    unknown_depth: u32 = 0,
+    /// The namespaces that `namespace delete` ended while they ran: their
+    /// variables go when the script leaves them (`ns.leftDying`).
+    dying: std.ArrayListUnmanaged([]const u8) = .empty,
+    /// The namespace that `namespace delete` deletes while it runs, while
+    /// the delete traces of its commands run, or empty. `namespace which`
+    /// does not find its commands (trace-34.5).
+    hidden: []const u8 = "",
+};
+
 pub const Interp = struct {
     counter: Counting,
     /// The heap of this interpreter when it is the root of a tree.
@@ -1604,7 +1637,8 @@ pub const Interp = struct {
     /// global namespace is "". Each name has one address (`internNs`).
     /// Change it only with `setNs`.
     ns: []const u8 = "",
-    namespaces: std.StringArrayHashMapUnmanaged(void) = .empty,
+    /// The tables of the namespaces (`Spaces`).
+    spaces: Spaces = .{},
     /// The full names that `variable` declared with no value. An unset
     /// variable keeps its cell in the global frame, so these names tell
     /// a declared variable (which exists in Tcl) from one that `unset`
@@ -1614,17 +1648,9 @@ pub const Interp = struct {
     /// a global cell, such as the links of an object, is valid only while
     /// this count stays the same.
     global_drops: u32 = 0,
-    /// The members of each namespace, for the fast path of `namespace
-    /// delete` (`ns.NsIndex`).
-    ns_index: ns_mod.NsIndex = .{},
     /// The namespace of the object that `oo` destroys now, while it
     /// deletes the namespace, or "".
     object_ns_ending: []const u8 = "",
-    /// The export patterns of each namespace.
-    exports: std.StringHashMapUnmanaged(std.ArrayList([]const u8)) = .empty,
-    /// The `namespace path` of each namespace: full names with no
-    /// leading "::".
-    ns_paths: std.StringHashMapUnmanaged([]const []const u8) = .empty,
 
     /// The newest level of `info frame` (`Level`).
     levels: ?*Level = null,
@@ -1647,12 +1673,6 @@ pub const Interp = struct {
     coro_count: u32 = 0,
     /// The count of `zlib stream` commands made in this interpreter: it names them.
     zlib_streams: u32 = 0,
-    /// For each deleted namespace, the count of `namespace delete` at its
-    /// last delete. `yieldto` in a namespace deleted after the start of
-    /// its coroutine is an error, as in Tcl, even when a new namespace of
-    /// the same name exists.
-    ns_gone: std.StringHashMapUnmanaged(u64) = .empty,
-    ns_deletes: u64 = 0,
     coro_stacks: std.ArrayList([]u8) = .empty,
     /// The size of a new chunk of the word stack, in values. The first
     /// chunk is small, and each new chunk doubles up to `chunk_size`, so
@@ -1782,18 +1802,12 @@ pub const Interp = struct {
     /// True in a safe child of the rule of Tcl: `file` refuses the
     /// subcommands that Tcl hides (`tcl:file:atime` and the others).
     file_guard: bool = false,
-    /// The handler of `namespace unknown` for each namespace.
-    ns_unknown: std.StringHashMapUnmanaged(Value) = .empty,
-    /// Set for one lookup: the call of the target of an alias, which
-    /// takes the unknown handler of the global namespace (TCL_EVAL_INVOKE).
-    unknown_global: bool = false,
     /// The key that each import key came from (`namespace import`): an
     /// import of `::b::f` into `c` gives "c::f" -> "b::f", also when
     /// `b::f` is an import itself. A `namespace forget` with qualifiers
     /// matches this key, and the delete of a key deletes the imports that
     /// came from it (`ns.dropImportsOf`).
     import_from: std.StringHashMapUnmanaged([]const u8) = .empty,
-    unknown_depth: u32 = 0,
     /// The command that runs for a name with no command.
     missing: Command = .{ .name = "unknown", .impl = .{ .native = ns_mod.dispatchUnknown } },
     /// The `-during` options of an error that `try` raises again.
@@ -1837,13 +1851,6 @@ pub const Interp = struct {
     precision: u8 = 0,
     /// The traces, the hooks, the probes, and the tape (`Traces`).
     traces: Traces = .{},
-    /// The namespaces that `namespace delete` ended while they ran: their
-    /// variables go when the script leaves them (`ns.leftDying`).
-    ns_dying: std.ArrayListUnmanaged([]const u8) = .empty,
-    /// The namespace that `namespace delete` deletes while it runs, while
-    /// the delete traces of its commands run, or empty. `namespace which`
-    /// does not find its commands (trace-34.5).
-    ns_hidden: []const u8 = "",
     /// The live links to array elements, so that the unset of an array
     /// marks its links dead.
     elem_list: std.ArrayListUnmanaged(*ElemLink) = .empty,
@@ -2849,7 +2856,7 @@ pub const Interp = struct {
         const name = Commands.bare(key);
         if (std.mem.indexOf(u8, name, "::") == null) {
             // A path can name the global namespace before another one.
-            if (it.ns_paths.count() != 0) it.epoch += 1;
+            if (it.spaces.paths.count() != 0) it.epoch += 1;
             return;
         }
         if (Commands.objPart(name)) |obj| {
@@ -4113,8 +4120,8 @@ pub const Interp = struct {
                         if (it.commands.get(full)) |c| return c;
                     } else |_| {}
                 }
-                if (it.ns_paths.count() != 0) {
-                    if (it.ns_paths.get(it.ns)) |path| {
+                if (it.spaces.paths.count() != 0) {
+                    if (it.spaces.paths.get(it.ns)) |path| {
                         var buf: [256]u8 = undefined;
                         for (path) |space| {
                             const full = if (space.len == 0) name else std.fmt.bufPrint(&buf, "{s}::{s}", .{ space, name }) catch continue;
@@ -4165,8 +4172,8 @@ pub const Interp = struct {
                 if (it.commands.getKey(full)) |k| return k;
             } else |_| {}
         }
-        if (it.ns_paths.count() != 0) {
-            if (it.ns_paths.get(it.ns)) |path| {
+        if (it.spaces.paths.count() != 0) {
+            if (it.spaces.paths.get(it.ns)) |path| {
                 var buf: [256]u8 = undefined;
                 for (path) |space| {
                     const full = if (space.len == 0) name else std.fmt.bufPrint(&buf, "{s}::{s}", .{ space, name }) catch continue;
@@ -4185,7 +4192,7 @@ pub const Interp = struct {
     pub inline fn setNs(it: *Interp, space: []const u8) void {
         if ((it.commands.shadows != 0 or !it.commands.counted) and (space.ptr != it.ns.ptr or space.len != it.ns.len)) it.nsMoved();
         it.ns = space;
-        if (it.ns_dying.items.len != 0) @import("ns.zig").leftDying(it, space);
+        if (it.spaces.dying.items.len != 0) @import("ns.zig").leftDying(it, space);
     }
 
     /// Clears the result of the guard for the namespace. The next guard
@@ -4208,16 +4215,16 @@ pub const Interp = struct {
     /// parents when they are new.
     pub fn internNs(it: *Interp, name: []const u8) Allocator.Error![]const u8 {
         if (name.len == 0) return "";
-        if (it.namespaces.getKey(name)) |k| return k;
+        if (it.spaces.names.getKey(name)) |k| return k;
         const copy = try it.alloc().dupe(u8, name);
-        try it.namespaces.put(it.alloc(), copy, {});
+        try it.spaces.names.put(it.alloc(), copy, {});
         if (!it.making_obj_ns and !it.obj_ns_odd and Commands.isObjNs(copy)) {
             it.obj_ns_odd = true;
             it.epoch += 1;
         }
         if (std.mem.lastIndexOf(u8, copy, "::")) |i| {
             const parent = try it.internNs(copy[0..i]);
-            try it.ns_index.childAdded(it, parent);
+            try it.spaces.index.childAdded(it, parent);
         }
         return copy;
     }
@@ -4820,7 +4827,7 @@ pub const Interp = struct {
             const words = it.tail_words orelse unreachable;
             it.tail_words = null;
             const space = it.tail_ns;
-            if (space.len > 0 and !it.namespaces.contains(space)) return it.fail("namespace \"::{s}\" not found", .{space});
+            if (space.len > 0 and !it.spaces.names.contains(space)) return it.fail("namespace \"::{s}\" not found", .{space});
             if (it.compute_limit == 0) try it.limitOut();
             it.compute_limit -= 1;
             const name = try it.str(it.tail_name);
@@ -5240,7 +5247,7 @@ pub const Interp = struct {
         const cell = try it.newCell();
         const owned = try it.alloc().dupe(u8, full);
         try it.global.vars.append(it.alloc(), .{ .name = owned, .cell = cell });
-        try it.ns_index.varAdded(it, owned);
+        try it.spaces.index.varAdded(it, owned);
         return cell;
     }
 
@@ -5488,17 +5495,17 @@ pub const Interp = struct {
         var space = std.mem.trimEnd(u8, name[0..at], ":");
         if (std.mem.startsWith(u8, name, "::")) {
             space = std.mem.trimStart(u8, space, ":");
-            return space.len == 0 or it.namespaces.contains(space);
+            return space.len == 0 or it.spaces.names.contains(space);
         }
         // A relative name makes its variable below the current namespace
         // only: the fall-back to the global namespace is for a lookup, not
         // for a new variable (TclLookupSimpleVar of tclVar.c, Tcl 8.6.16:
         // TclGetNamespaceForQualName gives varNsPtr from the current
         // namespace).
-        if (it.ns.len == 0) return it.namespaces.contains(space);
+        if (it.ns.len == 0) return it.spaces.names.contains(space);
         var buf: [512]u8 = undefined;
         const full = std.fmt.bufPrint(&buf, "{s}::{s}", .{ it.ns, space }) catch return true;
-        return it.namespaces.contains(full);
+        return it.spaces.names.contains(full);
     }
 
     /// Removes a variable. Returns false when there is none.
@@ -5582,7 +5589,7 @@ pub const Interp = struct {
         const g = &it.global;
         const i = g.find(it.alloc(), full) orelse return;
         if (g.vars.items[i].cell != cell) return;
-        it.ns_index.varGone(g.vars.items[i].name);
+        it.spaces.index.varGone(g.vars.items[i].name);
         it.removeGlobalAt(i);
         it.global_drops +%= 1;
     }

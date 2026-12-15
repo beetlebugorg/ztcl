@@ -312,7 +312,7 @@ fn baseSafe(it: *Interp) bool {
 /// command with an inlined name. The interpreter keeps the last two
 /// results (`Interp.shadow_seen`).
 fn shadowReached(it: *Interp) bool {
-    if (it.ns.len == 0 and it.ns_paths.count() == 0) return false;
+    if (it.ns.len == 0 and it.spaces.paths.count() == 0) return false;
     for (&it.shadow_seen) |*e| {
         if (e.epoch == it.epoch and e.len == it.ns.len and e.ns == it.ns.ptr) return e.reached;
     }
@@ -325,8 +325,8 @@ fn shadowReached(it: *Interp) bool {
 /// `shadowReached` with no cache.
 fn findShadow(it: *Interp) bool {
     if (it.ns.len != 0 and spaceShadows(it, it.ns)) return true;
-    if (it.ns_paths.count() != 0) {
-        if (it.ns_paths.get(it.ns)) |path| {
+    if (it.spaces.paths.count() != 0) {
+        if (it.spaces.paths.get(it.ns)) |path| {
             for (path) |space| if (space.len != 0 and spaceShadows(it, space)) return true;
         }
     }
