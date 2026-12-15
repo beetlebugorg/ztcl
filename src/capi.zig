@@ -619,7 +619,7 @@ test "capi: no command reaches the host" {
 }
 
 test "capi: the root folder keeps the files of a script in it" {
-    if (comptime !ztcl.fsroot.supported or @import("builtin").os.tag == .windows) return error.SkipZigTest;
+    if (comptime !ztcl.fsroot.supported) return error.SkipZigTest;
     var tmp = std.testing.tmpDir(.{});
     defer tmp.cleanup();
     var buf: [128]u8 = undefined;

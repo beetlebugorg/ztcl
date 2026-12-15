@@ -134,7 +134,7 @@ test "ztcl::pty checks the program list of exec" {
 }
 
 test "ztcl::pty spawn -cwd needs the file capability, also with channels" {
-    if (!tcl.pty.supported or @import("builtin").os.tag == .windows) return error.SkipZigTest;
+    if (!tcl.pty.supported) return error.SkipZigTest;
     var it: tcl.Interp = undefined;
     try ptyInterp(&it);
     defer it.deinit();

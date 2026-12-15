@@ -4242,7 +4242,7 @@ test "host mode follows a symbolic link to a folder in stat and mkdir, and the r
 }
 
 test "file normalize in host mode resolves each link but the last name, as tclsh" {
-    if (!tcl.fileattr.supported or @import("builtin").os.tag == .windows) return error.SkipZigTest;
+    if (!tcl.fileattr.supported) return error.SkipZigTest;
     var it: tcl.Interp = undefined;
     try it.init(std.testing.allocator);
     defer it.deinit();
