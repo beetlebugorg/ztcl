@@ -112,6 +112,9 @@ pub const Span = struct {
     len: usize,
     /// The bytes of one block. For a large block, the bytes of the block.
     size: u32,
+    /// The block of an offset in a span of small blocks: a multiply and a
+    /// shift in place of a divide by `size` (`blockAt`).
+    recip: u64 = 0,
     count: u32,
     nwords: u32,
     /// The first word of `free` that can have a set bit.
@@ -131,7 +134,25 @@ pub const Span = struct {
     fn isFree(s: *const Span, i: usize) bool {
         return s.free[i >> 6] >> @intCast(i & 63) & 1 != 0;
     }
+
+    /// The index of the block at `off` bytes from the base of a span of
+    /// small blocks: `off / size`. The mark does this for each word that
+    /// names a block, and a divide of 64 bits took tens of cycles. A test
+    /// checks each offset of each class and page size.
+    inline fn blockAt(s: *const Span, off: usize) usize {
+        return @intCast((@as(u64, off) * s.recip) >> recip_shift);
+    }
 };
+
+/// `recip` is the least integer above 2^48 / size. With an offset below
+/// 2^16 (the largest page of small blocks is 64 KiB) and a size of at
+/// most 2^13, the error of the product stays below 1 / size, so the
+/// result is exact. The product stays below 2^61.
+const recip_shift = 48;
+
+fn recipOf(size: usize) u64 {
+    return (@as(u64, 1) << recip_shift) / size + 1;
+}
 
 pub const Heap = struct {
     backing: Allocator,
@@ -656,6 +677,7 @@ pub const Heap = struct {
             .len = page,
             .pooled = got.pooled,
             .size = size,
+            .recip = recipOf(size),
             .count = @intCast(count),
             .nwords = 0,
             .class = @intCast(class),
@@ -878,7 +900,7 @@ inline fn markNear(comptime parallel: bool, m: *Marker, w: usize) void {
 inline fn markIn(comptime parallel: bool, m: *Marker, s: *Span, w: usize) void {
     var idx: usize = 0;
     if (!s.large) {
-        idx = (w - s.base) / s.size;
+        idx = s.blockAt(w - s.base);
         if (idx >= s.count) return;
     }
     const word = idx >> 6;
@@ -935,7 +957,7 @@ pub fn isFree(h: *const Heap, addr: usize) bool {
     if (addr < h.lo or addr >= h.hi) return true;
     const s = h.lookup(addr) orelse return true;
     if (s.large) return false;
-    const idx = (addr - s.base) / s.size;
+    const idx = s.blockAt(addr - s.base);
     if (idx >= s.count) return true;
     return s.free[idx >> 6] >> @intCast(idx & 63) & 1 != 0;
 }
@@ -945,7 +967,7 @@ pub fn isMarked(h: *const Heap, addr: usize) bool {
     const s = h.lookup(addr) orelse return true;
     var idx: usize = 0;
     if (!s.large) {
-        idx = (addr - s.base) / s.size;
+        idx = s.blockAt(addr - s.base);
         if (idx >= s.count) return true;
     }
     return s.mark[idx >> 6] >> @intCast(idx & 63) & 1 != 0;
@@ -1704,6 +1726,16 @@ test "a large block of addresses comes again from the kept blocks with only zero
     if (!fill_dead) try std.testing.expectEqual(first.ptr, again.ptr);
     for (again) |w| try std.testing.expectEqual(@as(usize, 0), w);
     try std.testing.expectEqual(h.bytes, charge.used);
+}
+
+test "the reciprocal of each class gives the block of each offset of a page" {
+    for (class_size) |size| {
+        const r = recipOf(size);
+        const s: Span = .{ .base = 0, .len = 0, .size = size, .recip = r, .count = 0, .nwords = 0, .class = 0, .noscan = false, .large = false, .free = &.{}, .mark = &.{} };
+        const page = @max(pageBytes(size, 0), pageBytes(size, small_heap));
+        try std.testing.expect(page <= 1 << 16);
+        for (0..page) |off| try std.testing.expectEqual(off / size, s.blockAt(off));
+    }
 }
 
 var test_root: usize = 0;
