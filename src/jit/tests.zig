@@ -3797,3 +3797,56 @@ test "tier 2: an integer past 2^53 compares with a double exactly, as in tclsh (
     try testing.expectEqualStrings(want, got.text[0..@min(want.len, got.text.len)]);
     try testing.expect(last_tier2 > 0);
 }
+
+const nested_script =
+    \\proc m {n} { set s 0; for {set i 0} {$i < $n} {incr i} { for {set j 0} {$j < $n} {incr j} { incr s [expr {$i * $j + 1}] } }; return $s }
+    \\m 12
+;
+
+test "tier 2: an outer loop with inner loops compiles as one region (#2448)" {
+    if (!jit.built) return error.SkipZigTest;
+    const it = try newInterp();
+    defer freeInterp(it);
+    try defineProcs(it, nested_script);
+    var p = (try planOf(it, "m", &.{ .{ "i", .int }, .{ "j", .int }, .{ "s", .int }, .{ "n", .int } })).?;
+    defer p.deinit();
+    try testing.expect(!p.calls);
+    try sameT2(nested_script, 2);
+    // Three deep, and while and foreach.
+    try sameT2(
+        \\proc t {n} { set s 0; for {set i 0} {$i < $n} {incr i} { for {set j 0} {$j < $n} {incr j} { for {set k 0} {$k < $n} {incr k} { incr s [expr {$i + $j * $k}] } } }; return $s }
+        \\t 9
+    , 2);
+    try sameT2(
+        \\proc w {n} { set s 0; set i 0; while {$i < $n} { set j 0; while {$j < $i} { incr s $j; incr j }; incr i }; return $s }
+        \\w 40
+    , 1);
+    try sameT2(
+        \\proc f {l} { set s 0; foreach a $l { foreach b $l { incr s [expr {$a * $b}] } }; return $s }
+        \\f {1 2 3 4 5 6 7 8 9 10 11 12}
+    , 1);
+    // A kind that changes in the inner loop, and in the outer loop.
+    try sameT2(
+        \\proc g {n} { set s 0; for {set i 0} {$i < $n} {incr i} { for {set j 0} {$j < $n} {incr j} { if {$i == 7 && $j == 5} { set s [expr {$s + 0.5}] } else { set s [expr {$s + $j}] } } }; return $s }
+        \\g 12
+    , 1);
+    try sameT2(
+        \\proc h {n} { set s 0; set x 1; for {set i 0} {$i < $n} {incr i} { if {$i == 9} { set x 2.5 }; for {set j 0} {$j < $n} {incr j} { incr s $j }; set s [expr {$s + $x}] }; return $s }
+        \\h 14
+    , 1);
+    // An integer that overflows in the inner loop.
+    try sameT2(
+        \\proc o {n} { set s 1; for {set i 0} {$i < $n} {incr i} { for {set j 0} {$j < $n} {incr j} { set s [expr {$s * 3}] } }; return $s }
+        \\o 9
+    , 1);
+    // The compute limit at each step, so that it ends in the inner loop
+    // and in the outer loop.
+    const ref = try runMode(nested_script, false, std.math.maxInt(u64), 0);
+    defer ref.deinit();
+    const at = std.mem.indexOf(u8, ref.text, "steps: ").?;
+    const full = try std.fmt.parseInt(u64, std.mem.sliceTo(ref.text[at + 7 ..], '\n'), 10);
+    test_tier2 = true;
+    defer test_tier2 = false;
+    var limit: u64 = 0;
+    while (limit <= full) : (limit += 1) try sameLimit(nested_script, limit, 0);
+}
