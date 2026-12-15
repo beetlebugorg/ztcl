@@ -93,6 +93,7 @@ pub const Helper = enum(u8) {
     str_bytes_eq,
     lmap_add,
     store_elem,
+    load_elem,
     /// `invoke` for a site whose cached command the code checked, with a
     /// direct call of a proc body (`jit/call.zig`).
     call_direct,
@@ -170,6 +171,7 @@ fn opOf(comptime h: Helper) @TypeOf(vm.opLoad) {
         .lsplice_drop => vm.opLspliceDrop,
         .list_shimmer => vm.opListShimmer,
         .store_elem => vm.opStoreElem,
+        .load_elem => vm.opLoadElem,
         .to_bool => vm.opToBool,
         .invoke => vm.opInvoke,
         .eval_cmd => vm.opEvalCmd,

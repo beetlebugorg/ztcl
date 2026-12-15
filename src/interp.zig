@@ -5008,7 +5008,7 @@ pub const Interp = struct {
         return it.readFail(.lookup, r.name, "can't read \"{s}\": no such variable", .{r.name});
     }
 
-    fn getElem(it: *Interp, name: []const u8, idx: []const u8) Error!Value {
+    pub fn getElem(it: *Interp, name: []const u8, idx: []const u8) Error!Value {
         it.dropElem();
         const cell = try it.findVar(it.frame, name, false);
         if (cell) |c| switch (c.v) {

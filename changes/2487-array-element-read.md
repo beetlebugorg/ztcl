@@ -1,0 +1,1 @@
+- **Faster array element reads**: `$a($k)` in a proc and in `expr` reads the array from its slot, with one lookup of the index (#2487).

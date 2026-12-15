@@ -139,6 +139,9 @@ pub const Op = enum(u8) {
     /// `set name(index) value` on the array in slot `a`, with the index
     /// and the value on the stack. The value replaces the index.
     store_elem,
+    /// `$name(index)` of the array in slot `a`, with the index on the
+    /// stack: the element replaces the index.
+    load_elem,
     /// Runs the probes of line `a` of the proc body (`probe.zig`). Line
     /// 0 is the entry. Uses no compute unit and changes no value.
     probe,
@@ -627,8 +630,18 @@ const Compiler = struct {
     fn simplePart(p: *const Part) bool {
         return switch (p.*) {
             .lit, .script => true,
-            .variable => |*v| v.index == null and plain(v.name),
+            .variable => |*v| plain(v.name) and (v.index == null or simpleIndex(v.index.?)),
         };
+    }
+
+    /// The index of an element that compiles: literals, scalars, and
+    /// scripts, with no element inside.
+    fn simpleIndex(parts: []const Part) bool {
+        for (parts) |*p| switch (p.*) {
+            .lit, .script => {},
+            .variable => |*v| if (v.index != null or !plain(v.name)) return false,
+        };
+        return parts.len > 0;
     }
 
     fn allSimple(parts: []const Part) bool {
@@ -640,11 +653,24 @@ const Compiler = struct {
         switch (p.*) {
             .lit => |s| try c.lit(.{ .str = s }),
             .variable => |*v| {
+                if (v.index) |parts| return c.compileElem(v.name, parts);
                 _ = try c.emit(.{ .op = .load, .a = try c.slot(v.name) });
                 c.push(1);
             },
             .script => |s| try c.compileScript(s),
         }
+    }
+
+    /// `$name(index)`: the index, then `load_elem` on the slot of the
+    /// array. `simpleIndex` holds for the parts.
+    fn compileElem(c: *Compiler, name: []const u8, parts: []const Part) Error!void {
+        for (parts) |*p| try c.compilePart(p);
+        if (parts.len > 1) {
+            _ = try c.emit(.{ .op = .concat, .a = @intCast(parts.len) });
+            c.depth -= @intCast(parts.len);
+            c.push(1);
+        }
+        _ = try c.emit(.{ .op = .load_elem, .a = try c.slot(name) });
     }
 
     fn compileWord(c: *Compiler, w: *const Word) Error!void {
@@ -719,7 +745,11 @@ const Compiler = struct {
         switch (n.*) {
             .constant => |v| try c.lit(v),
             .variable => |*r| {
-                if (r.index != null or !plain(r.name)) return c.fallbackNode(n);
+                if (!plain(r.name)) return c.fallbackNode(n);
+                if (r.index) |parts| {
+                    if (!simpleIndex(parts)) return c.fallbackNode(n);
+                    return c.compileElem(r.name, parts);
+                }
                 _ = try c.emit(.{ .op = .load, .a = try c.slot(r.name) });
                 c.push(1);
             },
@@ -2768,6 +2798,30 @@ pub inline fn opVarExists(comptime named: Named, it: *Interp, f: *Frame, code: *
     stack[sp] = .{ .int = @intFromBool(f.vars.items[i.a].cell.target().exists()) };
 }
 
+/// A read of an element of a plain array needs one lookup of the index,
+/// and an integer index makes no string. Each other cell, a missing
+/// element, and the default of an array go through `Interp.getElem`, with
+/// its traces and its errors, as the read of `readRef` does.
+pub inline fn opLoadElem(comptime named: Named, it: *Interp, f: *Frame, code: *const Code, stack: [*]Value, sp: u32, i: *const Ins) Error!void {
+    it.dropElem();
+    var buf: [24]u8 = undefined;
+    const key = stack[sp - 1];
+    const idx = if (key == .int) value.writeInt(&buf, key.int) else try it.str(key);
+    if (readCell(named, it, f, code, i.a)) |cell| if (cell.v == .arr) {
+        if (cell.v.arr.get(idx)) |v| {
+            stack[sp - 1] = v;
+            return;
+        }
+    };
+    stack[sp - 1] = try loadElemSlow(it, code.names[i.a], idx);
+}
+
+noinline fn loadElemSlow(it: *Interp, name: []const u8, idx: []const u8) Error!Value {
+    @branchHint(.cold);
+    // The index of an integer is in a buffer of the caller.
+    return it.getElem(name, try it.alloc().dupe(u8, idx));
+}
+
 /// A write to an element of a plain array, or of an unset variable,
 /// needs no full name. Other cells go through `Interp.setVar`.
 pub inline fn opStoreElem(comptime named: Named, it: *Interp, f: *Frame, code: *const Code, stack: [*]Value, sp: u32, i: *const Ins) Error!void {
@@ -3623,6 +3677,12 @@ fn exec(comptime named: Named, it: *Interp, code: *const Code, stack: [*]Value, 
             .lset => {
                 try outOfLine(opLset, named, it, f, code, stack, sp, i);
                 sp -= 1 + @as(u32, i.x);
+                ip += 1;
+                i = &ip[0];
+                continue :sw i.op;
+            },
+            .load_elem => {
+                try outOfLine(opLoadElem, named, it, f, code, stack, sp, i);
                 ip += 1;
                 i = &ip[0];
                 continue :sw i.op;
