@@ -273,6 +273,10 @@ proc apifuzz::main {argv} {
             default { puts stderr "api-fuzz: unknown option $o"; exit 2 }
         }
     }
+    if {$accept && ([dict get $tclsh 8.6] eq "" || [dict get $tclsh 9.1] eq "")} {
+        puts stderr "api-fuzz: -accept needs tclsh 8.6 and tclsh 9.1"
+        exit 2
+    }
     set start [clock milliseconds]
     set runner [info nameofexecutable]
     set cmds [commands]
@@ -327,7 +331,18 @@ proc apifuzz::main {argv} {
             close $f
         }
         set oldset {}
-        foreach l $old { dict set oldset $l 1 }
+        # With no tclsh of a level, a line of that level has the state -,
+        # and it matches the line of the record with the same result of
+        # ztcl, whatever the state of tclsh there.
+        set oldkey {}
+        foreach l $old {
+            dict set oldset $l 1
+            dict set oldkey [join [lrange [split $l \t] 0 2] \t] $l
+        }
+        set lines [lmap l $lines {
+            set k [join [lrange [split $l \t] 0 2] \t]
+            if {[string match *\t- $l] && [dict exists $oldkey $k]} { dict get $oldkey $k } else { set l }
+        }]
         set newset {}
         foreach l $lines {
             dict set newset $l 1
