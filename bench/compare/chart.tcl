@@ -62,6 +62,8 @@ set TITLES {
     awfy_richards "Are We Fast Yet: Richards, TclOO"
     awfy_deltablue "Are We Fast Yet: DeltaBlue, TclOO"
     awfy_json "Are We Fast Yet: Json parser, TclOO"
+    awfy_havlak "Are We Fast Yet: Havlak loop finder, TclOO"
+    awfy_cd "Are We Fast Yet: CD collision detector, TclOO"
     awfy_list "Are We Fast Yet: List"
     awfy_bounce "Are We Fast Yet: Bounce"
     awfy_mandelbrot "Are We Fast Yet: Mandelbrot"
