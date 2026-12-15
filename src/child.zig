@@ -40,9 +40,15 @@ fn eql(a: []const u8, b: []const u8) bool {
     return std.mem.eql(u8, a, b);
 }
 
-/// A copy of a value in the arena of another interpreter.
+/// The string form of a value of `from` for the interpreter `to`. The
+/// interpreters of one tree share one heap, and the collector marks the
+/// roots of each interpreter of the tree. So `to` gets the bytes of
+/// `from` with no copy (#2473): a string does not change while it
+/// lives. An interpreter with another heap gets a copy in its heap.
 fn carry(from: *Interp, to: *Interp, v: Value) Error!Value {
-    return .{ .str = try to.alloc().dupe(u8, try from.str(v)) };
+    const s = try from.str(v);
+    if (from.heap == to.heap) return .{ .str = s };
+    return .{ .str = try to.alloc().dupe(u8, s) };
 }
 
 const Saved = struct { depth: u32, nest: u32, lev: u32, lev_base: u32, base: usize, native: usize, limit: usize, scope: u32, prev: ?*Interp, open: bool, mark: u64 };
