@@ -691,9 +691,12 @@ fn decodeTable(it: *Interp, c: *Channel, e: enc.Encoding, raw: []const u8, end: 
     if (c.in_state.fail != null) {
         c.in_state.fail = null;
         const before = try translate(it, c, out.items, false, false);
+        // A channel that does not block gives the text before the byte
+        // first, and the error with no -data at the next read (io-75.11).
+        if (!c.blocking and before.len > 0) return .{ .text = before, .used = got.used };
         const msg = "invalid or incomplete multibyte or wide character";
         const err = it.failCode("POSIX EILSEQ {" ++ msg ++ "}", "error reading \"{s}\": " ++ msg, .{c.name});
-        if (it.result == .str) {
+        if (c.blocking and it.result == .str) {
             it.err_data = .{ .str = before };
             it.err_data_msg = it.result.str.ptr;
         }
@@ -1653,7 +1656,11 @@ fn cmdEof(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
 fn cmdGets(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
     if (argv.len != 2 and argv.len != 3) return it.wrongArgs("gets channelId ?varName?");
     const c = try find(it, argv[1]);
-    const g = try readLine(it, c);
+    // The error of an invalid byte in a line has no -data (io-75.14).
+    const g = readLine(it, c) catch |err| {
+        it.err_data = null;
+        return err;
+    };
     if (argv.len == 3) {
         try it.setVar(try it.str(argv[2]), .{ .str = g.line });
         return .{ .int = if (g.got_any) @intCast(cmds.charCount(g.line)) else -1 };
@@ -1776,6 +1783,26 @@ fn charSpan(c: *const Channel, raw: []const u8, n: usize, at_eof: bool) CharSpan
     return .{ .end = i, .chars = k, .more = false };
 }
 
+/// The count of bytes of `raw` before its first invalid UTF-8 sequence.
+fn firstInvalid(raw: []const u8) usize {
+    var i: usize = 0;
+    while (i < raw.len) {
+        if (invalidAt(raw, i, true)) return i;
+        i += if (raw[i] < 0x80) 1 else std.unicode.utf8ByteSequenceLength(raw[i]) catch unreachable;
+    }
+    return i;
+}
+
+/// True when the bytes of `raw` at `i` start no valid character. A
+/// sequence that the buffer cuts is valid until the end of the file.
+fn invalidAt(raw: []const u8, i: usize, at_eof: bool) bool {
+    const b = raw[i];
+    if (b < 0x80) return false;
+    const len = std.unicode.utf8ByteSequenceLength(b) catch return true;
+    if (i + len > raw.len) return at_eof;
+    return std.meta.isError(std.unicode.utf8Decode(raw[i .. i + len]));
+}
+
 /// True when the read buffer of `c` has fewer than `n` characters for
 /// `read`. A channel with an encoding of `readTable` counts bytes here.
 fn readShort(c: *const Channel, n: usize) bool {
@@ -1821,7 +1848,13 @@ fn cmdRead(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
     if (want) |n| {
         const r = charSpan(c, raw, n, c.hit_eof);
         if (r.end < raw.len) {
-            raw = raw[0..r.end];
+            // A CR at the end of the count needs the next character to be
+            // one: with the strict profile of Tcl 9, an invalid byte there
+            // is the error of this read, with the text before as its -data
+            // (Tcl bug 73bb42fb).
+            const cr = !c.binary and (c.input == .auto or c.input == .crlf) and r.end > 0 and raw[r.end - 1] == '\r';
+            const end = if (cr and it.tcl9() and (c.profile orelse enc.defaultProfile(it)) == .strict and invalidAt(raw, r.end, c.hit_eof)) r.end + 1 else r.end;
+            raw = raw[0..end];
             // A CR or a part of a character waits for its next byte.
             if (r.more) c.blocked = true;
         } else c.at_eof = c.hit_eof;
@@ -1836,11 +1869,39 @@ fn cmdRead(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
         }
     }
     if (c.binary and c.input == .lf) return readData(it, c, raw, nonl);
+    const at = c.rpos;
     c.rpos += raw.len;
     // The slice ends at a character, or at the end of the input: a
     // partial character at its end waits in the buffer above, so a cut
     // sequence in it is invalid.
-    var text = try translate(it, c, raw, c.binary, true);
+    var text = translate(it, c, raw, c.binary, true) catch |err| {
+        if (it.err_data == null) return err;
+        // Tcl 9 (TIP 656): the read stops at the invalid byte, and the
+        // next read meets it again.
+        const good = firstInvalid(raw);
+        c.rpos = at + good;
+        // The read stopped before the end of the input (io-75.8).
+        c.at_eof = false;
+        // A channel that does not block gives the text before the byte
+        // first, and the error at the next read, with no -data
+        // (io-75.13).
+        if (!c.blocking) {
+            it.err_data = null;
+            if (good > 0) {
+                it.result = .{ .str = "" };
+                var t = try translate(it, c, raw[0..good], c.binary, true);
+                if (nonl and t.len > 0 and t[t.len - 1] == '\n') t = t[0 .. t.len - 1];
+                return .{ .str = t };
+            }
+            return err;
+        }
+        // The CR before the invalid byte waits for a next character, so
+        // it is not in the -data of the error.
+        if (it.err_data) |d| if (d == .str and d.str.len > 0 and d.str[d.str.len - 1] == '\r' and (c.input == .auto or c.input == .crlf)) {
+            it.err_data = .{ .str = d.str[0 .. d.str.len - 1] };
+        };
+        return err;
+    };
     if (nonl and text.len > 0 and text[text.len - 1] == '\n') text = text[0 .. text.len - 1];
     return .{ .str = text };
 }
@@ -2395,6 +2456,17 @@ fn copyData(it: *Interp, from: *Channel, to: *Channel, limit: ?usize, total: *us
         // Binary input to binary output: the bytes, with no conversion.
         if (from.binary and from.input == .lf and try rawOut(it, to)) {
             try writeRaw(it, to, chunk, false);
+        } else if (from.binary and from.enc == null and to.enc != null and from.input == .lf and it.tcl9()) {
+            // Tcl 9: each byte of a binary input is the character of its
+            // code, 0 to 255, for an output with an encoding, so the profile
+            // of the output checks it (io-52.11).
+            var text: std.ArrayList(u8) = .empty;
+            for (chunk) |b| {
+                var buf: [2]u8 = undefined;
+                const n = std.unicode.utf8Encode(b, &buf) catch unreachable;
+                try text.appendSlice(it.alloc(), buf[0..n]);
+            }
+            try writeText(it, to, text.items);
         } else if (from.binary and from.enc == null and to.enc != null and from.input == .lf) {
             // Binary input is UTF-8 text for an output with an encoding.
             // The bytes of an unfinished character wait for the rest.
@@ -2421,6 +2493,20 @@ fn copyData(it: *Interp, from: *Channel, to: *Channel, limit: ?usize, total: *us
             try writeText(it, to, chunk[0..n]);
             from.rpos += n;
             total.* += n;
+            continue;
+        } else if (limit != null and it.tcl9() and !from.binary) {
+            // Tcl 9 counts the -size of a text input in characters
+            // (io-52.24): a character that the buffer cuts waits for the
+            // rest.
+            const full = from.rbuf.items[from.rpos..];
+            const r = charSpan(from, full, limit.? - total.*, from.hit_eof);
+            if (r.end == 0) {
+                if (!try fillCopy(it, from, read_side)) break;
+                continue;
+            }
+            try writeText(it, to, try decode(it, from, full[0..r.end], false));
+            from.rpos += r.end;
+            total.* += r.chars;
             continue;
         } else try writeText(it, to, try decode(it, from, chunk, false));
         from.rpos += chunk.len;

@@ -64,6 +64,17 @@ proc dev::git {args} {
     exec git -C [path] {*}$args
 }
 
+# 1 when systemd-run can make a user scope here, once for the process. A
+# container with no session bus has the program but no scope.
+proc dev::canCap {} {
+    variable canCap
+    if {![info exists canCap]} {
+        set canCap [expr {[auto_execok systemd-run] ne "" &&
+            ![catch {exec systemd-run --user --scope -q -- true 2>@1}]}]
+    }
+    return $canCap
+}
+
 # Runs a program: dev::run ?-log NAME? ?-mem SIZE? ?-quiet? CMD ARG...
 #
 # -log NAME   the log is .dev/logs/NAME.log (default: the program name)
@@ -89,7 +100,7 @@ proc dev::run {args} {
     file mkdir [path .dev logs]
     set logfile [path .dev logs $log.log]
     set cmd $args
-    if {$::tcl_platform(os) eq "Linux" && $mem ne "" && [auto_execok systemd-run] ne ""} {
+    if {$::tcl_platform(os) eq "Linux" && $mem ne "" && [dev::canCap]} {
         set cmd [list systemd-run --user --scope -q -p MemoryMax=$mem -p MemorySwapMax=0 -- {*}$cmd]
     }
     if {!$quiet} {puts -nonewline "[join $args] ... "; flush stdout}
