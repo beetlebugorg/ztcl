@@ -728,3 +728,14 @@ test lists/lsearch-index-end {catch {lsearch -index {0 end-4} {{{1 . c}}} x} m; 
 test lists/lsort-index-end-86 {catch {lsort -index end-4 {{1 . c} {2 . b}}} m; set m} {element -2 missing from sublist "1 . c"} -tcl 8.6
 test lists/lsort-command-trace {proc cmp {a b} {error boom}
 catch {lsort -command cmp {48 6}} m; string match "*\"cmp 48 6\"\n    (-compare command)\n    invoked from within\n\"lsort*" $::errorInfo} 1
+
+# `set x [lrange $x first last]` on a slot of a proc changes the list of
+# the cell in place (#2486, H31). Another holder keeps its list, and a
+# queue of pops and pushes stays correct.
+test {lrange in place on a slot/1} {proc f {} {set q {a b c d}; set q2 $q; set q [lrange $q 1 end]; lappend q e; list $q $q2}; f} {{b c d e} {a b c d}}
+test {lrange in place on a slot/2} {proc f {} {set q {}; for {set i 0} {$i < 300} {incr i} {lappend q $i}; set s 0; for {set i 0} {$i < 1000} {incr i} {set x [lindex $q 0]; set q [lrange $q 1 end]; lappend q $x; incr s $x}; list $s [llength $q] [lindex $q 0] [lindex $q end]}; f} {139500 300 100 99}
+test {lrange in place on a slot/3} {proc f {} {set q {a b c d}; set q [lrange $q 0 end-1]; lappend q x; set q [lrange $q 0 end-1]; set q [lrange $q 0 end-1]; lappend q y z; set q}; f} {a b y z}
+test {lrange in place on a slot/4} {proc f {} {set q {a b c}; set q [lrange $q 5 9]; list [llength $q] [string length $q]}; f} {0 0}
+test {lrange in place on a slot/5} {proc f {} {set q {a b c}; catch {set q [lrange $q x 1]} m; list $m $q}; f} {{bad index "x": must be integer?[+-]integer? or end?[+-]integer?} {a b c}}
+test {lrange in place on a slot/6} {proc f {} {set q {a b c d e}; set w [set q [lrange $q 1 3]]; lappend q z; list $q $w}; f} {{b c d z} {b c d}}
+test {lrange in place on a slot/7} {proc f {} {set q "a b   c"; set q [lrange $q 1 end]; lappend q d; set q}; f} {b c d}

@@ -1355,8 +1355,10 @@ const Compiler = struct {
         if (inner.has_expand or inner.words.len < 3 or inner.words.len - 2 > max_splice) return false;
         const cname = nameWord(inner, 0) orelse return false;
         const insert = std.mem.eql(u8, cname, "linsert");
-        if (!insert and !std.mem.eql(u8, cname, "lreplace")) return false;
+        const range = std.mem.eql(u8, cname, "lrange");
+        if (!insert and !range and !std.mem.eql(u8, cname, "lreplace")) return false;
         if (!insert and inner.words.len < 4) return false;
+        if (range and inner.words.len != 4) return false;
         const k = spliceSource(inner.words[1], name) orelse return false;
         for (inner.words[2..]) |w| if (!spliceWord(w, if (k) name else null)) return false;
         const drop = c.arm_drop;
@@ -2965,6 +2967,32 @@ noinline fn lspliceOp(comptime drop: bool, it: *Interp, f: *Frame, code: *const 
     // A word can add a variable to the frame, which moves the cells.
     const cell = f.vars.items[i.a].cell.target();
     const items = try it.list(list);
+    // `set x [lrange $x first last]`: the start of the buffer moves to
+    // the first item and the length drops, so a pop at either end of a
+    // queue or a stack copies no item, and a next `lappend` grows in
+    // place. Each square loop of pops and pushes was a copy of the list
+    // for each pop (H31).
+    if (site.words[0].kind.lit.str[2] == 'a') {
+        const a0 = listcmd.index(it, args[0], items.len) catch |e| return it.noteLine(outer, it.noteLine(site, e));
+        const a1 = listcmd.index(it, args[1], items.len) catch |e| return it.noteLine(outer, it.noteLine(site, e));
+        if (k) cell.v = if (was_owned) .{ .owned = list } else .{ .val = list };
+        const r = listcmd.clampRange(a0, a1, items.len) orelse {
+            cell.v = .{ .val = Value.empty };
+            if (!drop) stack[sp] = Value.empty;
+            if (it.counter.trip >= it.mem_limit) try it.memPoint(true);
+            return;
+        };
+        const own = (try it.ownList(cell)).?;
+        const obj = cell.v.owned.list.obj;
+        const keep = r[1] + 1 - r[0];
+        // The items that go are zeros: an old item in the block kept its
+        // value alive for the collector.
+        @memset(std.mem.sliceAsBytes(obj.buf[0..r[0]]), 0);
+        @memset(std.mem.sliceAsBytes(obj.buf[r[1] + 1 .. @max(obj.used, own.len)]), 0);
+        obj.buf = obj.buf[r[0]..];
+        obj.used = keep;
+        return spliceDone(drop, it, f, code, stack, sp, i, cell, obj, keep);
+    }
     const s = listcmd.spliceOf(it, insert, items.len, args[0..words.len]) catch |e| return it.noteLine(outer, it.noteLine(site, e));
     const vals = args[s.vals..words.len];
     // With `K`, the cell is empty now. Its list goes back, owned when no
@@ -2993,6 +3021,11 @@ noinline fn lspliceOp(comptime drop: bool, it: *Interp, f: *Frame, code: *const 
         l.obj.own_stamp = value.newOwnStamp();
         obj = l.obj;
     }
+    return spliceDone(drop, it, f, code, stack, sp, i, cell, obj, new_len);
+}
+
+/// The end of `lspliceOp`: the cell owns the changed list.
+inline fn spliceDone(comptime drop: bool, it: *Interp, f: *Frame, code: *const Code, stack: [*]Value, sp: u32, i: *const Ins, cell: *Var, obj: *value.ListObj, new_len: usize) Error!void {
     // The keys of a dict changed.
     obj.dict_len = 0;
     obj.index = null;
