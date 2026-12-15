@@ -840,7 +840,7 @@ fn aliasRun(it: *Interp, argv: []const Value, al: *const Alias) Error!Value {
                 .ok => break :blk t.result,
                 .@"error", .@"return" => {},
                 else => break :blk t.unexpectedResult(e),
-            },
+            } else break :blk t.unexpectedCode(e),
             // A break, a continue, or another code is an error at level
             // 0, as in TEOV_Exception (generic/tclBasic.c, core-8-6-16).
             error.TclBreak, error.TclContinue, error.TclCustom => break :blk t.unexpectedResult(e),

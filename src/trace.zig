@@ -314,10 +314,14 @@ fn fire(it: *Interp, t: *Traced, name: []const u8, idx: ?[]const u8, op: u8) Err
     // that the trace runs starts with no such name.
     const shown = it.trace_shown;
     it.trace_shown = null;
+    // While the traces of the whole array run, an element access skips
+    // the traces of the array, as in TclCallVarTraces (generic/tclTrace.c).
+    var skip_whole = false;
     var link: ?*const Active = t.busy;
     while (link) |l| : (link = l.next) {
         if (l.idx == null) {
             if (idx == null) return null;
+            skip_whole = true;
         } else if (idx != null and eql(l.idx.?, idx.?)) return null;
     }
     var mine: Active = .{ .idx = idx, .next = t.busy };
@@ -330,6 +334,7 @@ fn fire(it: *Interp, t: *Traced, name: []const u8, idx: ?[]const u8, op: u8) Err
     for ([_]bool{ false, true }) |elem_pass| for (snapshot) |tr| {
         if (tr.ops & op == 0) continue;
         if ((tr.elem != null) != elem_pass) continue;
+        if (skip_whole and tr.elem == null) continue;
         if (tr.elem) |e| {
             const i = idx orelse continue;
             if (!eql(e, i)) continue;

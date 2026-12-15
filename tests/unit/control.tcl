@@ -27,3 +27,11 @@ test {control flow/20} {proc f {} {f2}; proc f2 {} {catch {while 1 {}}}; f} -err
 # an element, as tclTrace.c TclCallVarTraces does (#2222).
 test {control flow/etrace element traces run inside a busy array trace} {proc ew {args} {lappend ::lg w; set ::ea(x) 5}; proc ee {args} {lappend ::lg e}; set ::lg {}; array set ::ea {x 1}; trace add variable ::ea(x) write ee; trace add variable ::ea write ew; set ::ea(z) 1; set ::lg} {w w e}
 test {control flow/etrace a loop clears the break trace} {proc lp {} {foreach i {1 2} {break}; foreach i {1 2} {continue}; set k 0; while 1 {if {[incr k] > 2} break}; return $k}; lp} 3
+
+# ztcl#2222: a whole array trace that runs hides the array traces from the element accesses inside it.
+test {the traces of an array stay off for an element inside them/1} {set log {}; array set a {x 1}; proc w {n i op} {global log; lappend log "w $n $i $op"; catch {set ::a(x)}}; proc e {n i op} {global log; lappend log "e $n $i $op"}; trace add variable a {read write unset array} w; trace add variable a(x) read e; array set a {x 3}; set log} {{w a  array} {e ::a x read} {w a x write}}
+test {the traces of an array stay off for an element inside them/2} {set log {}; set a(y) 1; unset a; set log} {{w a y write} {w ::a x read} {w a  unset}} -setup {array set a {x 1}; proc w {n i op} {global log; lappend log "w $n $i $op"; catch {set ::a(x)}}; trace add variable a {read write unset} w; unset a(x)}
+# ztcl#2222: a return with levels left, from the target of an alias at level 0, is code 2.
+test {an alias to a child makes an error of a return with levels/1} {catch xr r; set r} {command returned bad code: 2} -allow interp -setup {interp create c; interp alias {} xr c return -code return y}
+test {an alias to a child makes an error of a return with levels/2} {catch xl r; set r} {command returned bad code: 2} -allow interp -setup {interp create c; interp alias {} xl c return -level 2 y}
+test {an alias to a child makes an error of a return with levels/3} {catch xc r; set r} {command returned bad code: 7} -allow interp -setup {interp create c; interp alias {} xc c return -code 7 y}
