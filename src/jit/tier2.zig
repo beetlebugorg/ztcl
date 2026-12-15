@@ -13,8 +13,9 @@
 //!
 //! The kind of a slot at the head comes from its cell when the plan is
 //! made. At the backward jump, each slot must have its kind at the head.
-//! When a slot differs, the plan runs again one time with that slot as
-//! `any`. When the second plan also differs, the loop is not eligible.
+//! When a slot differs, the plan runs again with that slot as `any`.
+//! Each run makes at least one more slot `any`, so the runs end. After
+//! `max_tries` runs that differ, the loop is not eligible.
 //!
 //! A part is a run of instructions with no branch target after its
 //! first instruction, no branch before its last instruction, and no
@@ -621,6 +622,11 @@ const Builder = struct {
     }
 };
 
+/// The most runs of the plan of one loop (see the top of the file).
+/// A slot whose kind changes in the loop makes the kind of another slot
+/// change in the next run, as in `set b $a; set a 1.5`.
+pub const max_tries = 8;
+
 /// Makes the plan of the loop at `head`, or null when the loop is not
 /// eligible. `entry` gives the kind of each slot of the code now.
 pub fn plan(a: Allocator, code: *const vm.Code, info: *const verify.Info, head: u32, entry: []const Kind) Allocator.Error!?LoopPlan {
@@ -701,7 +707,7 @@ pub fn planInline(a: Allocator, code: *const vm.Code, info: *const verify.Info, 
             u.entry = .any;
         };
         if (same) break;
-        if (tries == 1) {
+        if (tries + 1 == max_tries) {
             arena.deinit();
             return null;
         }
