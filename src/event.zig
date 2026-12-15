@@ -28,6 +28,7 @@ const child = @import("child.zig");
 const trace = @import("trace.zig");
 const sys = @import("sys.zig");
 const thread = @import("thread.zig");
+const limit = @import("interplimit.zig");
 const Value = value.Value;
 const Interp = interp.Interp;
 const Cmd = interp.Cmd;
@@ -518,6 +519,11 @@ pub fn doOne(it: *Interp, wait: bool, idle_only: bool) Error!bool {
                 }
             }
             if (ext_ready.items.len > 0) timeout = 0;
+            // The timer of a time limit ends the wait, as in Tcl.
+            const lim_us = limit.timeLeftUs(it);
+            if (wait) if (lim_us) |l| {
+                if (timeout < 0 or timeout > l) timeout = l;
+            };
             if (wait and timeout < 0 and wants.items.len == 0) {
                 // A thread waits for a message while another thread can
                 // send one.
@@ -551,6 +557,7 @@ pub fn doOne(it: *Interp, wait: bool, idle_only: bool) Error!bool {
                 }
             }
             t_now = try now(it);
+            if (wait and lim_us != null and limit.fire(it)) ran = true;
             // The timers that are due, oldest due time first.
             var due: std.ArrayList(*Timer) = .empty;
             for (s.timers.items) |t| {
@@ -702,11 +709,16 @@ fn joined(it: *Interp, words: []const Value) Error![]const u8 {
 fn sleepMicros(it: *Interp, h: Host, us: i64) Error!void {
     var left = us;
     while (left > 0) {
-        const part = @min(left, 1_000_000);
-        if (thread.supported and it.worker != null and !it.worker.?.is_main) {
+        var part = @min(left, 1_000_000);
+        // A time limit ends the sleep, and its check runs (tclTimer.c,
+        // TimerDelay).
+        const lim = limit.timeLeftUs(it);
+        if (lim) |l| part = @min(part, l);
+        if (part > 0 and thread.supported and it.worker != null and !it.worker.?.is_main) {
             try thread.nap(it, @intCast(part * 1000));
-        } else if (!@import("tape.zig").skipSleep(it)) h.sleep.?(h.ctx, part);
+        } else if (part > 0 and !@import("tape.zig").skipSleep(it)) h.sleep.?(h.ctx, part);
         left -= part;
+        if (lim != null and limit.fire(it)) try it.limitOut();
         if (it.compute_limit == 0) try it.limitOut();
         it.compute_limit -= 1;
     }
@@ -917,6 +929,11 @@ pub fn cmdTimer(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
     }
 }
 
+/// The error of a wait that a limit ends (tclEvent.c, Tcl_VwaitObjCmd).
+fn limitExceeded(it: *Interp) Error {
+    return it.failCode("TCL EVENT LIMIT", "limit exceeded", .{});
+}
+
 fn cmdVwait(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
     if (it.tcl9()) return vwait9(it, argv);
     if (argv.len != 2) return it.wrongArgs("vwait name");
@@ -942,7 +959,9 @@ fn cmdVwait(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
     }
     while (!done.on) {
         if (it.compute_limit == 0) try it.limitOut();
-        if (!try doOne(it, true, false)) return it.fail("can't wait for variable \"{s}\": would wait forever", .{name});
+        const got = try doOne(it, true, false);
+        if (limit.exceeded(it)) return limitExceeded(it);
+        if (!got) return it.fail("can't wait for variable \"{s}\": would wait forever", .{name});
     }
     return Value.empty;
 }
@@ -1142,7 +1161,9 @@ fn vwait9(it: *Interp, argv: []const Value) Error!Value {
         if (conds.items.len > 0 and (if (all) count == conds.items.len else count > 0)) break;
         if (time_up) break;
         if (it.compute_limit == 0) try it.limitOut();
-        if (!try doOne(it, true, false)) {
+        const got = try doOne(it, true, false);
+        if (limit.exceeded(it)) return limitExceeded(it);
+        if (!got) {
             if (conds.items.len == 0) return it.fail("can't wait: would wait forever", .{});
             return it.fail("can't wait for variable \"{s}\": would wait forever", .{conds.items[0].name});
         }
@@ -1165,6 +1186,7 @@ fn cmdUpdate(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
         idle_only = true;
     } else if (argv.len != 1) return it.wrongArgs("update ?idletasks?");
     while (try doOne(it, false, idle_only)) {
+        if (limit.exceeded(it)) return limitExceeded(it);
         if (it.compute_limit == 0) try it.limitOut();
     }
     return Value.empty;

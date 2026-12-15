@@ -211,6 +211,68 @@ pub fn reached(it: *Interp) Error!void {
     return failHit(it, h);
 }
 
+/// The microseconds until the first time limit of the chain of `it` ends:
+/// 0 for a limit that is over. Null with no time limit. A wait of the
+/// event loop sleeps no longer than this, as in Tcl (tclTimer.c,
+/// TimerDelay, and the timer of Tcl_LimitSetTime).
+pub fn timeLeftUs(it: *Interp) ?i64 {
+    var best: ?i64 = null;
+    var x: ?*Interp = it;
+    var n: u32 = 0;
+    while (x) |c| : (x = c.lim_prev) {
+        n += 1;
+        if (n > max_walk) break;
+        const l = c.limits orelse continue;
+        const end = l.end_ms orelse continue;
+        if (c.clock_host == null) continue;
+        const left = if (l.time_out) 0 else @max((end -| nowMs(c)) *| 1000, 0);
+        best = if (best) |b| @min(b, left) else left;
+    }
+    return best;
+}
+
+/// The check that Tcl makes when the timer of a time limit fires
+/// (tclInterp.c, TimeLimitCallback): the clock is read at once, and
+/// the callback of a limit that is over runs. True when a limit of the
+/// chain is exceeded after it. The interpreter then fails each command,
+/// as after the error of a limit.
+pub fn fire(it: *Interp) bool {
+    var over = false;
+    var x: ?*Interp = it;
+    var n: u32 = 0;
+    while (x) |c| : (x = c.lim_prev) {
+        n += 1;
+        if (n > max_walk) break;
+        const l = c.limits orelse continue;
+        const end = l.end_ms orelse continue;
+        if (c.clock_host == null) continue;
+        if (l.time_out or nowMs(c) >= end) {
+            l.check_at = std.math.maxInt(u64);
+            over = true;
+        }
+    }
+    if (!over) return false;
+    // Act as at the floor of the limit.
+    it.lim_hold = it.compute_limit + it.lim_hold;
+    it.compute_limit = 0;
+    it.limitOut() catch return true;
+    return false;
+}
+
+/// True when a limit of the chain of `it` is exceeded, for the loops of
+/// `vwait` and `update` (Tcl_LimitExceeded).
+pub fn exceeded(it: *Interp) bool {
+    var x: ?*Interp = it;
+    var n: u32 = 0;
+    while (x) |c| : (x = c.lim_prev) {
+        n += 1;
+        if (n > max_walk) break;
+        const l = c.limits orelse continue;
+        if (l.cmd_out or l.time_out) return true;
+    }
+    return false;
+}
+
 /// The error of a charge of many units that passes the floor of `it`.
 pub fn failNow(it: *Interp) Error {
     const h = find(it, it.lim_hold);

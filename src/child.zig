@@ -645,13 +645,13 @@ fn reap(x: *Interp) void {
     }
 }
 
-/// Marks `x` and its descendants deleted, and stops each script that
-/// runs in them with the error of Tcl.
+/// Marks `x` deleted, and stops the script that runs in it with the
+/// error of Tcl. A child of `x` goes with `x` when `x` is freed: until
+/// then its script runs on, as in Tcl, where a child is deleted when its
+/// parent is (tclInterp.c, Tcl_DeleteInterp, DeleteInterpProc).
 fn doom(x: *Interp) void {
     x.doomed = true;
     if (x.active != 0) x.cancelEval(true, "attempt to call eval in deleted interpreter") catch {};
-    var kids = x.children.valueIterator();
-    while (kids.next()) |c| doom(c.*.it);
 }
 
 /// Removes a child and frees it, or frees it later when it is running.
