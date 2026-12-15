@@ -555,6 +555,11 @@ set tt_files {
         set path [file join $dir $name]
         set f [open $path w]
         fconfigure $f -translation lf
+        # tcltest 2.5 of Tcl 9 writes UTF-8 whatever the system encoding
+        # (makeFile in library/tcltest/tcltest.tcl).
+        if {[package vsatisfies [info tclversion] 9.0-]} {
+            fconfigure $f -profile tcl8 -encoding utf-8
+        }
         if {[string index $contents end] ne "\n"} { append contents \n }
         puts -nonewline $f $contents
         close $f
