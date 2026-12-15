@@ -109,6 +109,12 @@ proc dev::land::stream {dir command} {
     cd $dir
     set ch [open "|$command 2>@1" r]
     cd $here
+    # A check can print bytes that are not valid in the system encoding.
+    # A strict read stops the lander with an error, so the read puts a
+    # replacement character in place of each bad byte. A Tcl with no
+    # encoding profiles has no -profile option and reads the bytes as
+    # before.
+    catch {chan configure $ch -profile replace}
     set lines {}
     while {[gets $ch line] >= 0} {
         puts $line
