@@ -2251,6 +2251,31 @@ test "tier 2: a counter with no proof of its range keeps its overflow check" {
     try testing.expect(p.proven != null);
 }
 
+test "tier 2: the lindex of a proven counter has no bounds check, the other forms keep it" {
+    const it = try newInterp();
+    defer freeInterp(it);
+    try defineProcs(it,
+        \\proc ok {l n} { set s 0; for {set i 0} {$i < $n} {incr i} { incr s [lindex $l $i] }; return $s }
+        \\proc lit {l} { set s 0; for {set i 0} {$i < 9} {incr i} { incr s [lindex $l $i] }; return $s }
+        \\proc gt {l n} { set s 0; for {set i 0} {$n > $i} {incr i} { incr s [lindex $l $i] }; return $s }
+        \\proc wl {l n} { set s 0; for {set i 0} {$i < $n} {incr i} { incr s [lindex $l $i]; set l {1 2} }; return $s }
+        \\proc wn {l n} { set s 0; for {set i 0} {$i < $n} {incr i} { incr s [lindex $l $i]; incr n }; return $s }
+        \\proc late {l n} { set s 0; for {set i 0} {$i < $n} {incr i} { incr i 0; incr s [lindex $l $i] }; return $s }
+        \\proc after {l n} { set s 0; for {set i 0} {$i < $n} {incr i} { incr s [lindex $l [expr {$i + 1}]] }; return $s }
+    );
+    const kinds = [_]struct { []const u8, tier2.Kind }{ .{ "i", .int }, .{ "s", .int }, .{ "n", .int } };
+    for ([_][]const u8{ "ok", "lit", "gt" }) |name| {
+        var p = (try planOf(it, name, &kinds)).?;
+        defer p.deinit();
+        try testing.expectEqual(@as(usize, 1), p.bounded.len);
+    }
+    for ([_][]const u8{ "wl", "wn", "late", "after" }) |name| {
+        var p = (try planOf(it, name, &kinds)) orelse continue;
+        defer p.deinit();
+        try testing.expectEqual(@as(usize, 0), p.bounded.len);
+    }
+}
+
 test "tier 2: a counted loop to the largest integer gives the result of the interpreter" {
     try sameT2(
         \\proc f {n} { set s 0; for {set i [expr {$n - 5}]} {$i < $n} {incr i} { incr s }; list $s $i }

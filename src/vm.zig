@@ -253,7 +253,7 @@ const inline_names = [_][]const u8{
 };
 
 /// The read forms of the `access` instruction.
-const Access = enum(u8) { llength, lindex, string_length, string_index, dict_get, dict_exists, dict_size };
+pub const Access = enum(u8) { llength, lindex, string_length, string_index, dict_get, dict_exists, dict_size };
 
 /// True when each inlined name is the original core command, in the
 /// global namespace, and the current namespace reaches no other command

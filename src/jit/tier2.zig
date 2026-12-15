@@ -50,6 +50,13 @@ pub const SlotUse = struct {
     uses: u32 = 0,
 };
 
+/// A `lindex $list $i` of a counted loop with no bounds check (#2450):
+/// the address of its `access`, the slot of the list, the slot of the
+/// counter, and the bound of the loop, a slot or an integer literal. The
+/// entry block checks that the list has `bound` items or more and that
+/// the counter is not negative.
+pub const Bound = struct { pc: u32, list: u32, counter: u32, bound: u32, lit: bool };
+
 pub const Part = struct { first: u32, last: u32, steps: u32 };
 
 /// A call of a small proc that tier 2 runs inline (`inlineBody`): the
@@ -173,6 +180,8 @@ pub const LoopPlan = struct {
     /// The address of the `incr` of the counter of the loop when its add
     /// cannot overflow (`provenIncr`), else null.
     proven: ?u32 = null,
+    /// The `lindex` of the loop whose index is in range (`boundedAccesses`).
+    bounded: []const Bound = &.{},
     /// True when the loop calls a helper that tier 2 has no inline form for.
     calls: bool,
     /// The calls that may run inline, as `planWith` got them.
@@ -368,6 +377,11 @@ const Builder = struct {
     /// True for each instruction that a path reaches.
     seen: []bool,
     calls: bool = false,
+    /// True when the loop calls a helper that can run a script or write a
+    /// cell that the loop reads in a register (#2450): a call of
+    /// `runsNoScript`, of `list_shimmer`, or of `incr_value` on an integer
+    /// slot is not one.
+    scripts: bool = false,
     results: ?[]const Kind = null,
     sites: []const InlineSite = &.{},
 
@@ -426,7 +440,12 @@ const Builder = struct {
             var stack: std.ArrayList(Kind) = .empty;
             try stack.appendSlice(b.a, b.kinds[k]);
             const slots = try b.a.dupe(Kind, b.slot_kinds[k]);
-            if (!try b.step(pc, i, &stack, slots)) return null;
+            const before = b.calls;
+            b.calls = false;
+            const ok = try b.step(pc, i, &stack, slots);
+            if (b.calls and !runsNoScript(i) and i.op != .list_shimmer and i.op != .incr_value) b.scripts = true;
+            b.calls = b.calls or before;
+            if (!ok) return null;
             b.outs[k] = try b.a.dupe(Kind, stack.items);
             if (pc == b.back) {
                 at_back = slots;
@@ -505,6 +524,7 @@ const Builder = struct {
                 if (s.* != .int) {
                     s.* = .any;
                     b.calls = true;
+                    b.scripts = true;
                     stack.items[top - 1] = .any;
                 } else if (stack.items[top - 1] != .int) {
                     b.calls = true;
@@ -634,6 +654,7 @@ pub fn planInline(a: Allocator, code: *const vm.Code, info: *const verify.Info, 
     var tries: u32 = 0;
     while (true) : (tries += 1) {
         b.calls = false;
+        b.scripts = false;
         const at_back = (try b.run()) orelse {
             arena.deinit();
             return null;
@@ -694,6 +715,7 @@ pub fn planInline(a: Allocator, code: *const vm.Code, info: *const verify.Info, 
         .parts = parts.items,
         .exits = exits.items,
         .proven = proven,
+        .bounded = try boundedAccesses(ar, code, &b, head, back, proven),
         .calls = b.calls,
         .sites = try ar.dupe(InlineSite, sites),
         .seen = b.seen,
@@ -745,7 +767,7 @@ pub fn noCall(i: vm.Ins, stack: []const Kind, slots: []const Kind, b: anytype) b
 /// and the loop has no inner loop and no call of a helper that can write
 /// a cell, so `i` at the `incr` is the `i` of the head, and `i + 1` fits.
 fn provenIncr(code: *const vm.Code, b: *const Builder, head: u32, back: u32) ?u32 {
-    if (b.calls) return null;
+    if (b.scripts) return null;
     const h = code.ins[head];
     const op: expr.BinOp = switch (h.op) {
         .jf_vv, .jf_vi => @fromBackingInt(@intCast(h.x)),
@@ -771,6 +793,69 @@ fn provenIncr(code: *const vm.Code, b: *const Builder, head: u32, back: u32) ?u3
         found = @intCast(pc);
     }
     return found;
+}
+
+/// The `lindex $list $i` of a loop with a proven counter whose index is in
+/// range (#2450). The head gives `i < n` on each pass, the entry block
+/// checks `0 <= i` and `n <= llength $list`, and `i` has the value of the
+/// head before the `incr`. So the index is in range when `n` and the list
+/// are not written in the loop, and the instructions before the `access`
+/// are the loads of the list and of `i`, with no jump to them. The loop
+/// calls no helper (`provenIncr`), so no script runs in it.
+fn boundedAccesses(ar: Allocator, code: *const vm.Code, b: *const Builder, head: u32, back: u32, proven: ?u32) Allocator.Error![]const Bound {
+    const incr = proven orelse return &.{};
+    const h = code.ins[head];
+    const op: expr.BinOp = @fromBackingInt(@intCast(h.x));
+    var counter: u32 = undefined;
+    var bound: u32 = undefined;
+    var lit = false;
+    if (h.op == .jf_vi) {
+        if (op != .lt or h.b >= code.lits.len or code.lits[h.b] != .int) return &.{};
+        counter = h.a;
+        bound = h.b;
+        lit = true;
+    } else {
+        counter = if (op == .lt) h.a else h.b;
+        bound = if (op == .lt) h.b else h.a;
+    }
+    if (!lit and counter == bound) return &.{};
+    const n = back - head + 1;
+    const targets = try ar.alloc(bool, n);
+    @memset(targets, false);
+    for (code.ins[head .. back + 1], 0..) |i, k| {
+        if (!b.seen[k]) continue;
+        if (targetOf(i)) |t| if (t >= head and t <= back) {
+            targets[t - head] = true;
+        };
+    }
+    var out: std.ArrayList(Bound) = .empty;
+    var pc = head + 2;
+    while (pc < incr) : (pc += 1) {
+        const k = pc - head;
+        const i = code.ins[pc];
+        if (i.op != .access or i.x != @backingInt(vm.Access.lindex) or !b.seen[k]) continue;
+        const lo = code.ins[pc - 2];
+        const hi = code.ins[pc - 1];
+        if (lo.op != .load or hi.op != .load or hi.x != 0 or hi.a != counter) continue;
+        if (targets[k] or targets[k - 1] or !b.seen[k - 1] or !b.seen[k - 2]) continue;
+        if (lo.a == counter or (!lit and lo.a == bound)) continue;
+        if (b.slot_kinds[k][b.slotIndex(counter)] != .int) continue;
+        if (writtenIn(code, b, head, back, lo.a, true)) continue;
+        if (!lit and writtenIn(code, b, head, back, bound, false)) continue;
+        try out.append(ar, .{ .pc = pc, .list = lo.a, .counter = counter, .bound = bound, .lit = lit });
+    }
+    return out.items;
+}
+
+/// True when an instruction of the loop can write `slot`. With `list`, a
+/// `list_shimmer` of the slot does not count: the entry block checks that
+/// the cell holds a list, and the instruction changes only text.
+fn writtenIn(code: *const vm.Code, b: *const Builder, head: u32, back: u32, slot: u32, list: bool) bool {
+    for (code.ins[head .. back + 1], head..) |i, pc| {
+        if (list and i.op == .list_shimmer) continue;
+        if (b.seen[pc - head] and writes(code, i, slot)) return true;
+    }
+    return false;
 }
 
 /// True when instruction `i` can write slot `slot`: each instruction of
