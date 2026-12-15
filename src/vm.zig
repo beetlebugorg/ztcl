@@ -2280,21 +2280,21 @@ fn runFull(it: *Interp, code: *Code) Error!Value {
     };
     // Each path into this function that does not set the token ends the
     // clean chain, so a new caller is safe with no change.
-    const clean = gc.precise and it.gc_token;
-    if (gc.precise) it.gc_token = false;
+    const clean = gc.precise and it.gc.token;
+    if (gc.precise) it.gc.token = false;
     try it.checkNative();
     if (it.nest >= it.max_nest) return it.fail("too many nested evaluations (infinite loop?)", .{});
     it.nest += 1;
     defer it.nest -= 1;
-    const outer_clean = it.gc_clean_nest;
-    const pin_mark = if (gc.precise) it.pins.items.len else 0;
+    const outer_clean = it.gc.clean_nest;
+    const pin_mark = if (gc.precise) it.gc.pins.items.len else 0;
     defer if (clean) {
-        it.gc_clean_nest = outer_clean;
-        it.pins.items.len = pin_mark;
+        it.gc.clean_nest = outer_clean;
+        it.gc.pins.items.len = pin_mark;
     };
     if (clean) {
         try it.pin(@intFromPtr(code));
-        it.gc_clean_nest = it.nest;
+        it.gc.clean_nest = it.nest;
     }
     const mark = it.stackMark();
     defer it.stackRelease(mark);
@@ -3077,7 +3077,7 @@ pub fn opInvokeCached(it: *Interp, code: *const Code, stack: [*]Value, sp: u32, 
 
 pub inline fn opEvalCmd(comptime named: Named, it: *Interp, f: *Frame, code: *const Code, stack: [*]Value, sp: u32, i: *const Ins) Error!void {
     _ = .{ named, f };
-    if (gc.precise) it.gc_from_exec = gc.isClean(it);
+    if (gc.precise) it.gc.from_exec = gc.isClean(it);
     stack[sp] = try it.evalCmd(code.sites[i.a]);
 }
 

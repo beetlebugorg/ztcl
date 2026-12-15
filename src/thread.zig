@@ -1117,7 +1117,7 @@ fn startOf(it: *Interp) Error!Start {
         .net = root.net,
         .exe_name = root.exe_name,
         .noise_seed = root.noise_seed,
-        .gc_on = root.gc_on,
+        .gc_on = root.gc.on,
         .gc_stress = root.heap.stress,
         .jit = if (root.jit) |s| s.options else null,
         .fs_fd = -1,
@@ -1181,7 +1181,7 @@ fn setup(w: *Worker, x: *Interp, st: Start) Allocator.Error!void {
     x.net = st.net;
     x.exe_name = st.exe_name;
     x.noise_seed = st.noise_seed;
-    x.gc_on = st.gc_on;
+    x.gc.on = st.gc_on;
     if (st.gc_stress != 0) x.setGcStress(st.gc_stress);
     if (st.jit) |o| {
         _ = x.enableJit(o);
@@ -1280,10 +1280,10 @@ pub fn topScope(x: *Interp, comptime f: anytype, args: anytype) @typeInfo(@TypeO
     defer x.heap.scopes -= 1;
     if (outer) {
         x.native_base = @frameAddress() + host_margin;
-        x.gc_scope = 1;
+        x.gc.scope = 1;
     }
     defer if (outer) {
-        x.gc_scope = 0;
+        x.gc.scope = 0;
     };
     return @call(.never_inline, f, args);
 }

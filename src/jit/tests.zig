@@ -112,7 +112,7 @@ test "memUsed is equal with the JIT on and off" {
     for (0..2) |k| {
         const it = try newInterp();
         defer freeInterp(it);
-        it.gc_on = false;
+        it.gc.on = false;
         if (k == 1) _ = it.enableJit(.{ .threshold = 0 });
         _ = try it.eval(script);
         used[k] = it.memUsed();
@@ -133,7 +133,7 @@ test "the JIT data of a child is outside the memory count" {
     for (0..2) |k| {
         const it = try newInterp();
         defer freeInterp(it);
-        it.gc_on = false;
+        it.gc.on = false;
         try it.allow(@backingInt(tcl.interp.Capability.interp));
         if (k == 1 and !it.enableJit(.{ .threshold = 0 })) return error.SkipZigTest;
         _ = try it.eval(script);
@@ -1687,7 +1687,7 @@ fn runModeOpts(script: []const u8, opts: ?jit.Options, limit: u64, min_compiled:
     var out: std.ArrayList(u8) = .empty;
     defer out.deinit(testing.allocator);
     it.output = .{ .ctx = &out, .write = collect };
-    if (stress == 0) it.gc_on = false else it.setGcStress(stress);
+    if (stress == 0) it.gc.on = false else it.setGcStress(stress);
     it.compute_limit = limit;
     if (allow_interp) try it.allow(@backingInt(tcl.interp.Capability.interp));
     if (test_mem_limit) |m| it.mem_limit = m;
@@ -3133,7 +3133,7 @@ test "hardening: enter runs exec for each entry that fails a check" {
     if (!jit.built) return error.SkipZigTest;
     const it = try newInterp();
     defer freeInterp(it);
-    it.gc_on = false;
+    it.gc.on = false;
     if (!it.enableJit(.{ .threshold = 0 })) return error.SkipZigTest;
     try defineProcs(it, base_proc);
     // A copy with one more instruction after the last `ret`. No path
@@ -3364,7 +3364,7 @@ test "jit: named code of events stays in its part of the JIT memory" {
     if (!jit.built) return error.SkipZigTest;
     const it = try newInterp();
     defer freeInterp(it);
-    it.gc_on = false;
+    it.gc.on = false;
     try it.allow(@backingInt(tcl.interp.Capability.event));
     event_ticks = 0;
     it.event_host = .{ .now = eventNow, .sleep = eventSleep };
@@ -3418,7 +3418,7 @@ test "tier 2: a conditional jump back stays in tier 1" {
     // into the trap after the last instruction of the loop.
     const it = try newInterp();
     defer freeInterp(it);
-    it.gc_on = false;
+    it.gc.on = false;
     if (!it.enableJit(.{ .threshold = 0, .tier2 = true, .tier2_count = 1 })) return error.SkipZigTest;
     _ = try it.eval("proc q {} { set a 1; set b 2; set c 0; return $c }");
     const code = try procCode(it, "q");
@@ -3465,7 +3465,7 @@ test "tier 2: an exit at the loop head lets tier 1 take a step" {
     // and the two tiers went back and forth with no step.
     const it = try newInterp();
     defer freeInterp(it);
-    it.gc_on = false;
+    it.gc.on = false;
     if (!it.enableJit(.{ .threshold = 0, .tier2 = true, .tier2_count = 1 })) return error.SkipZigTest;
     _ = try it.eval("proc q {} { set a 1; set b 2; return $a }");
     // A first call runs the guard, so the epoch of the guard is current.
@@ -3526,7 +3526,7 @@ test "tier 2: a part that the verifier does not reach compiles and stops at the 
     // memory. The compiler then stopped with a general protection fault.
     const it = try newInterp();
     defer freeInterp(it);
-    it.gc_on = false;
+    it.gc.on = false;
     if (!it.enableJit(.{ .threshold = 0, .tier2 = true, .tier2_count = 1 })) return error.SkipZigTest;
     _ = try it.eval(dead_part_proc);
     _ = try it.eval("f 3");
@@ -3564,7 +3564,7 @@ test "tier 2: a loop that pops a place below the depth of its head stays in tier
     // computed a negative place index.
     const it = try newInterp();
     defer freeInterp(it);
-    it.gc_on = false;
+    it.gc.on = false;
     if (!it.enableJit(.{ .threshold = 0, .tier2 = true, .tier2_count = 1 })) return error.SkipZigTest;
     _ = try it.eval("proc q {} { list x; set b 1; list y; return $b }");
     _ = try it.eval("q");
@@ -3659,7 +3659,7 @@ test "tier 2: the plan reads no table of an instruction that no path reaches" {
     // of range stopped the compiler.
     const it = try newInterp();
     defer freeInterp(it);
-    it.gc_on = false;
+    it.gc.on = false;
     if (!it.enableJit(.{ .threshold = 0, .tier2 = true, .tier2_count = 1 })) return error.SkipZigTest;
     _ = try it.eval(dead_part_proc);
     _ = try it.eval("f 3");

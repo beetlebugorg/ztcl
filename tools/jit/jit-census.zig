@@ -113,7 +113,7 @@ pub fn main(init: std.process.Init) !void {
         defer it.deinit();
         it.output = .{ .write = discard };
         it.compute_limit = 20_000_000;
-        it.gc_on = false;
+        it.gc.on = false;
         _ = it.eval(text) catch {};
         var counts: [3]u64 = @splat(0);
         var iter = it.commands.iterator();

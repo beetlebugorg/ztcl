@@ -1803,9 +1803,9 @@ pub fn runHost(h: *const Host, setup: ?*const fn (*tcl.Interp) anyerror!void) !v
         if (std.mem.eql(u8, arg, "--gc") and i + 1 < args.len) {
             i += 1;
             if (std.mem.eql(u8, args[i], "off")) {
-                it.gc_on = false;
+                it.gc.on = false;
             } else if (std.mem.eql(u8, args[i], "on")) {
-                it.gc_on = true;
+                it.gc.on = true;
             } else {
                 try out.print("--gc needs on or off\n", .{});
                 out.flush() catch {};

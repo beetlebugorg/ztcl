@@ -1062,6 +1062,38 @@ const TextCacheEntry = struct {
 /// target can keep locals of a frame above its frame record.
 const host_margin: usize = 128;
 
+/// The state of the collector in an interpreter: the switch, the roots
+/// of the embedder, and the safe points of precise builds.
+pub const Gc = struct {
+    /// False turns the collector off. The memory limit is then exact.
+    on: bool = true,
+    /// Ranges of embedder memory that can hold values. Each range is a
+    /// root of the collector.
+    roots: std.ArrayList([]const u8) = .empty,
+    /// True while `collect` runs, so a collection can run outside a script.
+    manual: bool = false,
+    /// Above zero, `native_base` is valid and a collection can scan the
+    /// native stack. Only `evalTop` and `enterHost` set it. A host call
+    /// of `evalCmd`, `call`, or `callWords` at nest 0 leaves it at zero,
+    /// so the frames of the host stay safe and no collection runs.
+    scope: u32 = 0,
+    /// Precise builds: the `nest` of the innermost clean `vm.run`. The
+    /// chain is clean only when this equals `nest`, so a frame of any
+    /// other kind between two runs ends it. Zero means no clean run.
+    clean_nest: u32 = 0,
+    /// Precise builds: the next `vm.run` continues a clean chain.
+    token: bool = false,
+    /// Precise builds: the address of the words of a body command that
+    /// `vm.exec` called directly. Zero means no such call.
+    direct: usize = 0,
+    /// Precise builds: the next `evalCmd` comes from `vm.exec`.
+    from_exec: bool = false,
+    /// Precise builds: the current safe point is in `vm.exec`.
+    vm_point: bool = false,
+    /// Precise builds: addresses that only a clean native frame holds.
+    pins: std.ArrayList(usize) = .empty,
+};
+
 pub const Interp = struct {
     counter: Counting,
     /// The heap of this interpreter when it is the root of a tree.
@@ -1526,35 +1558,10 @@ pub const Interp = struct {
     /// Each interpreter under this one, also a deleted one that still
     /// runs. Only the root has the list. It lives outside the heap.
     kids: std.ArrayList(*Interp) = .empty,
-    /// False turns the collector off. The memory limit is then exact.
-    gc_on: bool = true,
-    /// Ranges of embedder memory that can hold values. Each range is a
-    /// root of the collector.
-    gc_roots: std.ArrayList([]const u8) = .empty,
     /// The values that `hold` keeps. The table lives outside the heap.
     held: Holds = .{},
-    /// True while `collect` runs, so a collection can run outside a script.
-    gc_manual: bool = false,
-    /// Above zero, `native_base` is valid and a collection can scan the
-    /// native stack. Only `evalTop` and `enterHost` set it. A host call
-    /// of `evalCmd`, `call`, or `callWords` at nest 0 leaves it at zero,
-    /// so the frames of the host stay safe and no collection runs.
-    gc_scope: u32 = 0,
-    /// Precise builds: the `nest` of the innermost clean `vm.run`. The
-    /// chain is clean only when this equals `nest`, so a frame of any
-    /// other kind between two runs ends it. Zero means no clean run.
-    gc_clean_nest: u32 = 0,
-    /// Precise builds: the next `vm.run` continues a clean chain.
-    gc_token: bool = false,
-    /// Precise builds: the address of the words of a body command that
-    /// `vm.exec` called directly. Zero means no such call.
-    gc_direct: usize = 0,
-    /// Precise builds: the next `evalCmd` comes from `vm.exec`.
-    gc_from_exec: bool = false,
-    /// Precise builds: the current safe point is in `vm.exec`.
-    gc_vm_point: bool = false,
-    /// Precise builds: addresses that only a clean native frame holds.
-    pins: std.ArrayList(usize) = .empty,
+    /// The state of the collector (src/gc.zig).
+    gc: Gc = .{},
     parent: ?*Interp = null,
     is_safe: bool = false,
     /// The Tcl release that the commands follow. `setTclVersion` changes it.
@@ -1754,8 +1761,8 @@ pub const Interp = struct {
     /// Runs a collection now. Only the roots of the collector keep a
     /// value: use `hold` for a value of the embedder.
     pub fn collect(it: *Interp) void {
-        it.gc_manual = true;
-        defer it.gc_manual = false;
+        it.gc.manual = true;
+        defer it.gc.manual = false;
         it.heap.roots_ctx = it;
         if (gc.allowed(it)) @import("heap.zig").collect(it.heap);
     }
@@ -1796,8 +1803,8 @@ pub const Interp = struct {
         var next = c.used +| (1 << 20);
         var collected = false;
         if (want) {
-            it.gc_vm_point = vm_point;
-            defer it.gc_vm_point = false;
+            it.gc.vm_point = vm_point;
+            defer it.gc.vm_point = false;
             h.roots_ctx = it;
             if (gc.allowed(it)) {
                 heap_mod.collect(h);
@@ -1808,7 +1815,7 @@ pub const Interp = struct {
         }
         // A precise build that waits for a clean safe point keeps `trip`
         // high, so the next clean point of `vm.exec` collects.
-        const waiting = gc.precise and !collected and root.gc_on and it.gc_scope != 0;
+        const waiting = gc.precise and !collected and root.gc.on and it.gc.scope != 0;
         if (stress) c.rearm(0) else if (!waiting) c.rearm(next);
         if (it.overLimit()) return it.memError();
     }
@@ -1831,25 +1838,25 @@ pub const Interp = struct {
     pub inline fn markDirect(it: *Interp, command: *const Command, words: [*]const Value) void {
         if (!gc.isClean(it)) return;
         switch (command.impl) {
-            .proc => it.gc_token = true,
+            .proc => it.gc.token = true,
             .native => |f| if (cmds.isBodyCommand(f)) {
-                it.gc_direct = @intFromPtr(words);
+                it.gc.direct = @intFromPtr(words);
             },
         }
     }
 
     /// Precise builds: ends the record of `markDirect`.
     pub inline fn clearDirect(it: *Interp) void {
-        it.gc_token = false;
-        it.gc_direct = 0;
+        it.gc.token = false;
+        it.gc.direct = 0;
     }
 
     /// True once for the direct call with the words `argv`. The caller
     /// then pins each value that only its frame holds.
     fn takeDirect(it: *Interp, argv: []const Value) bool {
         if (!gc.precise or argv.len == 0) return false;
-        if (it.gc_direct != @intFromPtr(argv.ptr) or !gc.isClean(it)) return false;
-        it.gc_direct = 0;
+        if (it.gc.direct != @intFromPtr(argv.ptr) or !gc.isClean(it)) return false;
+        it.gc.direct = 0;
         return true;
     }
 
@@ -1858,15 +1865,15 @@ pub const Interp = struct {
     /// that only the frame of the command holds across the body.
     pub fn evalBody(it: *Interp, s: *Script, argv: []const Value, keep: []const usize) Error!Value {
         if (!it.takeDirect(argv)) return it.evalScript(s);
-        const mark = it.pins.items.len;
+        const mark = it.gc.pins.items.len;
         defer {
-            it.pins.items.len = mark;
-            it.gc_token = false;
+            it.gc.pins.items.len = mark;
+            it.gc.token = false;
         }
-        try it.pins.append(it.heap.backing, @intFromPtr(argv.ptr));
-        try it.pins.appendSlice(it.heap.backing, keep);
+        try it.gc.pins.append(it.heap.backing, @intFromPtr(argv.ptr));
+        try it.gc.pins.appendSlice(it.heap.backing, keep);
         s.runs = @max(s.runs, 1);
-        it.gc_token = true;
+        it.gc.token = true;
         return it.evalScript(s);
     }
 
@@ -1882,17 +1889,17 @@ pub const Interp = struct {
     /// Returns the mark for `endProcBody`, or null.
     pub fn beginProcBody(it: *Interp, argv: []const Value, keep: []const usize) Allocator.Error!?usize {
         if (!it.takeDirect(argv)) return null;
-        const mark = it.pins.items.len;
-        try it.pins.append(it.heap.backing, @intFromPtr(argv.ptr));
-        try it.pins.appendSlice(it.heap.backing, keep);
-        it.gc_token = true;
+        const mark = it.gc.pins.items.len;
+        try it.gc.pins.append(it.heap.backing, @intFromPtr(argv.ptr));
+        try it.gc.pins.appendSlice(it.heap.backing, keep);
+        it.gc.token = true;
         return mark;
     }
 
     pub fn endProcBody(it: *Interp, mark: ?usize) void {
         const m = mark orelse return;
-        it.pins.items.len = m;
-        it.gc_token = false;
+        it.gc.pins.items.len = m;
+        it.gc.token = false;
     }
 
     /// Precise builds: a direct call of a command that runs a body many
@@ -1903,9 +1910,9 @@ pub const Interp = struct {
     /// `endBodies`, or null for a call that is not direct.
     pub fn beginBodies(it: *Interp, argv: []const Value, keep: []const usize) Allocator.Error!?usize {
         if (!it.takeDirect(argv)) return null;
-        const mark = it.pins.items.len;
-        try it.pins.append(it.heap.backing, @intFromPtr(argv.ptr));
-        try it.pins.appendSlice(it.heap.backing, keep);
+        const mark = it.gc.pins.items.len;
+        try it.gc.pins.append(it.heap.backing, @intFromPtr(argv.ptr));
+        try it.gc.pins.appendSlice(it.heap.backing, keep);
         return mark;
     }
 
@@ -1913,7 +1920,7 @@ pub const Interp = struct {
     /// that moves between the runs, as the list of the results of `lmap`.
     pub fn moveKept(it: *Interp, mark: ?usize, i: usize, addr: usize) void {
         const m = mark orelse return;
-        it.pins.items[m + 1 + i] = addr;
+        it.gc.pins.items[m + 1 + i] = addr;
     }
 
     /// Runs one body of a command of `beginBodies`. The result is valid
@@ -1923,9 +1930,9 @@ pub const Interp = struct {
             try it.evalDropped(s);
             break :blk Value.empty;
         } else it.evalScript(s);
-        defer it.gc_token = false;
+        defer it.gc.token = false;
         s.runs = @max(s.runs, 1);
-        it.gc_token = true;
+        it.gc.token = true;
         if (drop) {
             try it.evalDropped(s);
             return Value.empty;
@@ -1957,14 +1964,14 @@ pub const Interp = struct {
     /// Adds a range of embedder memory that can hold values. Each
     /// aligned word of the range is a possible pointer.
     pub fn addRoot(it: *Interp, bytes: []const u8) Allocator.Error!void {
-        try it.gc_roots.append(it.heap.backing, bytes);
+        try it.gc.roots.append(it.heap.backing, bytes);
     }
 
     /// Ends `addRoot` for the same range.
     pub fn removeRoot(it: *Interp, bytes: []const u8) void {
-        for (it.gc_roots.items, 0..) |r, i| {
+        for (it.gc.roots.items, 0..) |r, i| {
             if (r.ptr == bytes.ptr and r.len == bytes.len) {
-                _ = it.gc_roots.swapRemove(i);
+                _ = it.gc.roots.swapRemove(i);
                 return;
             }
         }
@@ -2037,9 +2044,9 @@ pub const Interp = struct {
         const keep = it.*;
         // No code of the old heap stays, so the machine code goes too.
         jit_mod.flush(it);
-        it.* = .{ .counter = counter, .own_heap = own, .heap = heap, .kids = keep.kids, .gc_on = keep.gc_on, .gc_roots = keep.gc_roots, .held = keep.held, .pins = keep.pins, .jit = keep.jit };
+        it.* = .{ .counter = counter, .own_heap = own, .heap = heap, .kids = keep.kids, .gc = .{ .on = keep.gc.on, .roots = keep.gc.roots, .pins = keep.gc.pins }, .held = keep.held, .jit = keep.jit };
         it.held.clear();
-        it.pins.clearRetainingCapacity();
+        it.gc.pins.clearRetainingCapacity();
         it.counter.refused = false;
         it.counter.over_start = false;
         if (it.isRoot()) it.counter.rearm(if (it.heap.stress != 0) 0 else @import("heap.zig").min_threshold);
@@ -2543,9 +2550,9 @@ pub const Interp = struct {
             for (it.fs.ro) |m| @import("sys.zig").close(m.fd);
         } else if (@import("memfs.zig").isMem(it.fs.fd)) @import("memfs.zig").close(it.fs.fd);
         it.freeCaches();
-        it.gc_roots.deinit(it.heap.backing);
+        it.gc.roots.deinit(it.heap.backing);
         it.held.deinit(it.heap.backing);
-        it.pins.deinit(it.heap.backing);
+        it.gc.pins.deinit(it.heap.backing);
         if (it.isRoot()) {
             it.kids.deinit(it.heap.backing);
             it.own_heap.deinit();
@@ -2950,7 +2957,7 @@ pub const Interp = struct {
         defer it.heap.scopes -= 1;
         if (outer) {
             it.native_base = @frameAddress() + host_margin;
-            it.gc_scope = 1;
+            it.gc.scope = 1;
             if (gc.precise) {
                 // The top level runs as bytecode, so a long loop reaches
                 // the safe points of `vm.exec`. The program of the
@@ -2961,12 +2968,12 @@ pub const Interp = struct {
                     const debugged = @import("probe.zig").enabled and if (it.probes) |st| st.top == s else false;
                     if (!debugged) s.runs = @max(s.runs, 1);
                 }
-                it.gc_token = true;
+                it.gc.token = true;
             }
         }
         defer if (outer) {
-            it.gc_scope = 0;
-            if (gc.precise) it.gc_token = false;
+            it.gc.scope = 0;
+            if (gc.precise) it.gc.token = false;
             it.rootCounter().setOverStart(false);
         };
         if (outer) it.rootCounter().clearRefused();
@@ -3003,9 +3010,9 @@ pub const Interp = struct {
         const c = &root.counter;
         c.setOverStart(false);
         if (c.used <= root.mem_limit) return;
-        try it.pins.append(it.heap.backing, keep);
+        try it.gc.pins.append(it.heap.backing, keep);
         it.collect();
-        it.pins.items.len -= 1;
+        it.gc.pins.items.len -= 1;
         c.setOverStart(c.used > root.mem_limit);
     }
 
@@ -3363,7 +3370,7 @@ pub const Interp = struct {
     /// stack grows down. The outermost script sets the base.
     pub inline fn checkNative(it: *Interp) Error!void {
         const here = @frameAddress();
-        if (it.nest == 0 and it.gc_scope == 0) it.native_base = here;
+        if (it.nest == 0 and it.gc.scope == 0) it.native_base = here;
         if (it.native_base -| here > it.max_native) {
             return it.fail("too many nested evaluations (infinite loop?)", .{});
         }
@@ -3489,8 +3496,8 @@ pub const Interp = struct {
 
     pub fn evalCmd(it: *Interp, c: *Cmd) Error!Value {
         if (it.nest == 0) return it.hostCmd(c);
-        const from_exec = gc.precise and it.gc_from_exec;
-        if (gc.precise) it.gc_from_exec = false;
+        const from_exec = gc.precise and it.gc.from_exec;
+        if (gc.precise) it.gc.from_exec = false;
         if (it.compute_limit == 0) try it.limitOut();
         it.compute_limit -= 1;
         try it.checkMem();
@@ -4015,7 +4022,7 @@ pub const Interp = struct {
     pub inline fn enterHost(it: *Interp) void {
         if (it.heap.scopes == 0) {
             it.native_base = @frameAddress() + host_margin;
-            it.gc_scope = 1;
+            it.gc.scope = 1;
         }
         it.heap.scopes += 1;
         it.nest += 1;
@@ -4024,7 +4031,7 @@ pub const Interp = struct {
     pub fn leaveHost(it: *Interp) void {
         it.nest -= 1;
         it.heap.scopes -= 1;
-        if (it.heap.scopes == 0) it.gc_scope = 0;
+        if (it.heap.scopes == 0) it.gc.scope = 0;
     }
 
     /// Runs a native command that a host calls at nest 0. The frames of
@@ -4059,12 +4066,12 @@ pub const Interp = struct {
 
     /// Precise builds: adds one address to the pin list.
     pub inline fn pin(it: *Interp, w: usize) Allocator.Error!void {
-        if (it.pins.items.len < it.pins.capacity) {
-            it.pins.items.ptr[it.pins.items.len] = w;
-            it.pins.items.len += 1;
+        if (it.gc.pins.items.len < it.gc.pins.capacity) {
+            it.gc.pins.items.ptr[it.gc.pins.items.len] = w;
+            it.gc.pins.items.len += 1;
             return;
         }
-        try it.pins.append(it.heap.backing, w);
+        try it.gc.pins.append(it.heap.backing, w);
     }
 
     /// The items of the list in a plain cell, as a buffer that only the
@@ -4495,10 +4502,10 @@ pub const Interp = struct {
         it.frame.space = p.ns;
         defer it.setNs(saved_ns);
         // A clean frame holds the name of the old namespace only here.
-        const pinned = gc.precise and it.gc_token;
-        const pin_mark = if (gc.precise) it.pins.items.len else 0;
+        const pinned = gc.precise and it.gc.token;
+        const pin_mark = if (gc.precise) it.gc.pins.items.len else 0;
         defer if (pinned) {
-            it.pins.items.len = pin_mark;
+            it.gc.pins.items.len = pin_mark;
         };
         if (pinned) try it.pin(@intFromPtr(saved_ns.ptr));
         for (p.params, 0..) |prm, i| {
@@ -4633,8 +4640,8 @@ pub const Interp = struct {
         if (w.kind != .single or w.kind.single != .script or it.exec_hooks.items.len != 0) return it.evalWord(w);
         const s = w.kind.single.script;
         s.runs = @max(s.runs, 1);
-        it.gc_token = true;
-        defer it.gc_token = false;
+        it.gc.token = true;
+        defer it.gc.token = false;
         return it.evalScript(s);
     }
 

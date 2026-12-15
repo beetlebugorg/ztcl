@@ -256,7 +256,7 @@ test "the records are outside the memory count of the script" {
     var it: tcl.Interp = undefined;
     try newInterp(&it);
     defer it.deinit();
-    it.gc_on = false;
+    it.gc.on = false;
     _ = try ev(&it, "package require ztcl::probe; proc f {s} {}");
     _ = try ev(&it, "ztcl::probe add -proc f -capture s");
     _ = try ev(&it, "for {set k 0} {$k < 50} {incr k} {f [string repeat y 200]}");

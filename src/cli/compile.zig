@@ -84,7 +84,7 @@ pub fn run(init: std.process.Init, args: []const []const u8) !u8 {
     defer it.deinit();
     // The sources point into the arena, and the bytecode is copied, so
     // the scratch interpreter needs no collection.
-    it.gc_on = false;
+    it.gc.on = false;
     var sources: std.ArrayList(tcl.wasm_aot.Source) = .empty;
     for (scripts.items) |path| {
         const text = Io.Dir.cwd().readFileAlloc(io, path, arena, .limited(64 << 20)) catch |e| {

@@ -160,11 +160,11 @@ pub fn allowed(it: *const Interp) bool {
     if (!supported) return false;
     var root = it;
     while (root.parent) |p| root = p;
-    if (!root.gc_on) return false;
+    if (!root.gc.on) return false;
     // At nest 0 no frame of a script runs: only a call of `collect`.
-    if (it.nest == 0 and it.gc_scope == 0) return it.gc_manual;
-    if (it.gc_scope == 0) return false;
-    if (precise) return isClean(it) and it.gc_vm_point;
+    if (it.nest == 0 and it.gc.scope == 0) return it.gc.manual;
+    if (it.gc.scope == 0) return false;
+    if (precise) return isClean(it) and it.gc.vm_point;
     return true;
 }
 
@@ -172,7 +172,7 @@ pub fn allowed(it: *const Interp) bool {
 /// coroutine holds values on its own native stack, so a live coroutine
 /// stops collection. WebAssembly has no coroutines.
 pub inline fn isClean(it: *const Interp) bool {
-    return it.gc_clean_nest == it.nest and it.coro == null and it.coro_count == 0;
+    return it.gc.clean_nest == it.nest and it.coro == null and it.coro_count == 0;
 }
 
 /// The roots that belong to one interpreter. Returns false for a bad
@@ -180,9 +180,9 @@ pub inline fn isClean(it: *const Interp) bool {
 fn markInterp(it: *const Interp, h: *Heap) bool {
     markInterpWords(it, h);
     if (it.points) |p| heap_mod.markRange(h, @intFromPtr(p), @sizeOf(@TypeOf(p.*)));
-    for (it.gc_roots.items) |r| heap_mod.markRange(h, @intFromPtr(r.ptr), r.len);
+    for (it.gc.roots.items) |r| heap_mod.markRange(h, @intFromPtr(r.ptr), r.len);
     heap_mod.markRange(h, @intFromPtr(it.held.list.items.ptr), it.held.list.items.len * @sizeOf(interp.Value));
-    for (it.pins.items) |w| heap_mod.markWord(h, w);
+    for (it.gc.pins.items) |w| heap_mod.markWord(h, w);
     // The levels of `info frame` name their scripts and procs. A script
     // level is a local of a native frame, which a precise build does not
     // scan, and a native scan can miss a local that only a level holds.
@@ -319,7 +319,7 @@ pub fn markLive(ctx: *anyopaque, h: *Heap) bool {
     for (root.kids.items) |k| dropAddressCaches(k);
     if (!markInterp(root, h)) return false;
     for (root.kids.items) |k| if (!markInterp(k, h)) return false;
-    if (native_scan and it.gc_scope != 0) {
+    if (native_scan and it.gc.scope != 0) {
         var job: Job = .{ .h = h, .base = it.native_base, .ok = true };
         ztcl_gc_spill(&job, &scanFrom);
         if (!job.ok) return false;
@@ -336,5 +336,5 @@ pub fn inCleanCommand(it: *const Interp) bool {
     if (!precise or !supported) return false;
     var root = it;
     while (root.parent) |p| root = p;
-    return root.gc_on and it.gc_scope != 0 and it.nest != 0 and isClean(it);
+    return root.gc.on and it.gc.scope != 0 and it.nest != 0 and isClean(it);
 }

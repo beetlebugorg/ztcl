@@ -90,7 +90,7 @@ fn realMemLimit(to: *Interp) usize {
 
 fn enterWith(from: *Interp, to: *Interp, open: bool) Saved {
     const real = from.compute_limit + from.lim_hold;
-    const s: Saved = .{ .depth = to.depth, .nest = to.nest, .lev = to.lev, .lev_base = to.lev_base, .base = to.native_base, .native = to.max_native, .limit = realMemLimit(to), .scope = to.gc_scope, .prev = to.lim_prev, .open = open, .mark = real };
+    const s: Saved = .{ .depth = to.depth, .nest = to.nest, .lev = to.lev, .lev_base = to.lev_base, .base = to.native_base, .native = to.max_native, .limit = realMemLimit(to), .scope = to.gc.scope, .prev = to.lim_prev, .open = open, .mark = real };
     to.lim_prev = if (open) null else from;
     if (to.active == 0) {
         to.cmd_base = to.cmd_saved +| real;
@@ -108,7 +108,7 @@ fn enterWith(from: *Interp, to: *Interp, open: bool) Saved {
     to.lev_base = to.depth + to.lev;
     to.native_base = from.native_base;
     to.max_native = from.max_native;
-    to.gc_scope = from.gc_scope;
+    to.gc.scope = from.gc.scope;
     to.heap.roots_ctx = to;
     // A child counts in its parent, so the room of the child is the
     // limit of the parent less the rest of the memory of the parent.
@@ -128,7 +128,7 @@ pub fn leave(from: *Interp, to: *Interp, s: Saved) void {
     to.native_base = s.base;
     to.max_native = s.native;
     to.mem_limit = s.limit;
-    to.gc_scope = s.scope;
+    to.gc.scope = s.scope;
     to.heap.roots_ctx = from;
     value.precision = @import("trace.zig").currentPrecision(from);
     to.active -= 1;

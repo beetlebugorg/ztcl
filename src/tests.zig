@@ -277,7 +277,7 @@ fn moveRun(in_place: bool, limit: usize) ![3]usize {
     var it: tcl.Interp = undefined;
     try it.init(m.allocator());
     defer it.deinit();
-    it.gc_on = false;
+    it.gc.on = false;
     it.mem_limit = limit;
     it.compute_limit = 1_000_000;
     _ = it.eval("set n 1000; while 1 {set l [split [string repeat \"ab\\n\" $n] \\n]; incr n 1000}") catch {};
@@ -299,7 +299,7 @@ test "a request above twice the memory limit stops the script, and catch cannot 
     var it: tcl.Interp = undefined;
     try it.init(std.testing.allocator);
     defer it.deinit();
-    it.gc_on = false;
+    it.gc.on = false;
     it.mem_limit = 8 << 20;
     const r = it.eval("set n 0; catch {string length [string repeat x 64000000]}; incr n");
     try std.testing.expectError(error.TclError, r);
@@ -406,9 +406,9 @@ test "compact keeps the commands and returns the memory" {
     );
     const before = it.memUsed();
     // No collection, so the garbage stays until `compact`.
-    it.gc_on = false;
+    it.gc.on = false;
     _ = try it.eval("for {set i 0} {$i < 2000} {incr i} {set junk [string repeat x 4000]}");
-    it.gc_on = true;
+    it.gc.on = true;
     try std.testing.expect(it.memUsed() > before + (4 << 20));
     try it.compact(&.{}, .{});
     try std.testing.expect(it.memUsed() < before + (1 << 16));
@@ -2946,7 +2946,7 @@ fn stepsAtLimit(gc: bool, limit: usize) !u64 {
     var it: tcl.Interp = undefined;
     try it.init(std.testing.allocator);
     defer it.deinit();
-    it.gc_on = gc;
+    it.gc.on = gc;
     it.compute_limit = 1_000_000_000;
     it.mem_limit = limit;
     const r = it.eval("set l {}; for {set i 0} {$i < 100000000} {incr i} {lappend l [string repeat x 50]}");
@@ -2966,7 +2966,7 @@ test "a loop under the limit gives the same result with the collector on or off"
         var it: tcl.Interp = undefined;
         try it.init(std.testing.allocator);
         defer it.deinit();
-        it.gc_on = gc;
+        it.gc.on = gc;
         it.compute_limit = 100_000_000;
         const v = try it.eval("set t 0; for {set i 0} {$i < 20000} {incr i} {set s [string repeat x [expr {$i % 50}]]; incr t [string length $s]}; set t");
         try std.testing.expectEqualStrings("490000", try it.str(v));

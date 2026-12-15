@@ -621,7 +621,7 @@ fn runZtcl(gpa: Allocator, script: []const u8, mode: Mode, cfg: Config) !Outcome
     defer it.deinit();
     it.disableJit();
     if (cfg.ver != .v8_6) try it.setTclVersion(cfg.ver);
-    it.gc_on = false;
+    it.gc.on = false;
     it.compute_limit = compute_limit;
     it.mem_limit = mem_limit;
     var ac: AotCtx = .{ .it = &it, .on = cfg.aot };

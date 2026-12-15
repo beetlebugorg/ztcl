@@ -995,7 +995,7 @@ fn runOnce(a: Allocator, text: []const u8, mode: Mode, cfg: Config, out: *std.Ar
     var sink: Sink = .{ .buf = .empty, .a = cap.allocator() };
     defer sink.buf.deinit(sink.a);
     it.output = .{ .ctx = &sink, .write = collect };
-    it.gc_on = false;
+    it.gc.on = false;
     it.mem_limit = cfg.mem;
     it.compute_limit = cfg.steps;
     if (coverage) try it.register("_hit", cmdHit);
@@ -1614,7 +1614,7 @@ const VSide = struct {
         try vs.it.init(a);
         // The side of the JIT turns it on with the options of the run.
         vs.it.disableJit();
-        vs.it.gc_on = false;
+        vs.it.gc.on = false;
         vs.it.output = .{ .ctx = &vs.sink, .write = collect };
     }
 
