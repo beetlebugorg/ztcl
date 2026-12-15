@@ -1,0 +1,5 @@
+# The commands whose random calls in tools/fuzz/api-fuzz.tcl differ from
+# tclsh for a known reason: the level, the command, and the reason.
+9.1	divmod	tclsh 9.1.0 gives "divmod 8 -1" as "-9 -1", a remainder as large as the divisor; ztcl gives "-8 0".
+8.6	package	"package vsatisfies" needs the capability package in ztcl; the worker runs without it.
+9.1	package	"package vsatisfies" needs the capability package in ztcl; the worker runs without it.
