@@ -220,7 +220,8 @@ pub fn spliceOf(it: *Interp, insert: bool, len: usize, args: []const Value) Erro
 /// The list `items` with the splice `s` and the words `vals`, in one
 /// block for the list object and the items (#1654).
 fn splice(it: *Interp, items: []const Value, s: Splice, vals: []const Value) Error!Value {
-    const l = try value.allocList(it.alloc(), items.len - (s.after - s.first) + vals.len);
+    const n = items.len - (s.after - s.first) + vals.len;
+    const l = try value.allocListFill(it.alloc(), n, n);
     const out = l.obj.buf;
     @memcpy(out[0..s.first], items[0..s.first]);
     @memcpy(out[s.first..][0..vals.len], vals);
@@ -260,9 +261,10 @@ pub fn cmdLrepeat(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
     const total = std.math.mul(usize, @intCast(n), per) catch return it.fail("max length of a Tcl list exceeded", .{});
     if (total > 1 << 24) return it.fail("max length of a Tcl list exceeded", .{});
     try chargeEntries(it, total);
-    const out = try it.alloc().alloc(Value, total);
-    for (out, 0..) |*o, i| o.* = argv[2 + i % per];
-    return value.wrapList(it.alloc(), out);
+    // One block for the list object and the items.
+    const l = try value.allocList(it.alloc(), total);
+    for (l.obj.buf, 0..) |*o, i| o.* = argv[2 + i % per];
+    return .{ .list = l };
 }
 
 /// The index of a missing element as an error message shows it. Tcl 9.1

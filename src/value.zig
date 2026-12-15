@@ -16,6 +16,7 @@
 const std = @import("std");
 const bytescan = @import("bytescan");
 const builtin = @import("builtin");
+const Heap = @import("heap.zig").Heap;
 const Allocator = std.mem.Allocator;
 pub const tensor = @import("tensor/value.zig");
 pub const Tensor = tensor.Tensor;
@@ -350,7 +351,7 @@ pub const List = struct {
             return .{ .obj = o, .len = l.len + 1 };
         }
         const cap = @max(8, l.len * 2);
-        const n = try allocList(a, cap);
+        const n = try allocListFill(a, cap, l.len);
         const buf = n.obj.buf;
         @memcpy(buf[0..l.len], l.items());
         buf[l.len] = v;
@@ -437,7 +438,7 @@ pub const DictIndex = struct {
 
 /// A new list value that owns a copy of `items`.
 pub fn newList(a: Allocator, items: []const Value) Allocator.Error!Value {
-    const l = try allocList(a, items.len);
+    const l = try allocListFill(a, items.len, items.len);
     @memcpy(l.obj.buf, items);
     return .{ .list = l };
 }
@@ -452,6 +453,25 @@ pub fn allocList(a: Allocator, n: usize) Allocator.Error!List {
     const block = try a.alloc(Value, head_places + n);
     const obj: *ListObj = @ptrCast(block.ptr);
     obj.* = .{ .buf = block[head_places..], .used = n };
+    return .{ .obj = obj, .len = n };
+}
+
+/// A list of `n` items, as `allocList`, whose first `filled` items the
+/// caller writes next with `@memcpy`, with no allocation and no safe
+/// point before the last of them (`Heap.allocFill`). The heap clears only
+/// the rest. A store of one item (`buf[i] = v`) can skip the padding of
+/// the value, and the old words there stay, so a caller that stores items
+/// one by one counts them out of `filled`.
+pub fn allocListFill(a: Allocator, n: usize, filled: usize) Allocator.Error!List {
+    const places = head_places + n;
+    const bytes = std.math.mul(usize, places, @sizeOf(Value)) catch return error.OutOfMemory;
+    const keep = (head_places + filled) * @sizeOf(Value);
+    const raw = Heap.allocFill(a, bytes, .of(Value), keep) orelse return error.OutOfMemory;
+    const block: [*]Value = @ptrCast(@alignCast(raw));
+    // The places of the head: the object may not fill them.
+    @memset(raw[0 .. head_places * @sizeOf(Value)], 0);
+    const obj: *ListObj = @ptrCast(block);
+    obj.* = .{ .buf = block[head_places..places], .used = n };
     return .{ .obj = obj, .len = n };
 }
 

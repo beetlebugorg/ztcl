@@ -96,7 +96,7 @@ pub fn lsetOwnedPath(it: *Interp, cell: *interp.Var, idxs: []const Value, v: Val
             continue;
         }
         const from = try it.list(child);
-        const l = try value.allocList(it.alloc(), from.len);
+        const l = try value.allocListFill(it.alloc(), from.len, from.len);
         @memcpy(l.obj.buf, from);
         l.obj.own_stamp = stamp;
         items[at] = .{ .list = l };

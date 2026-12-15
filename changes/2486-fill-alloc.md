@@ -1,0 +1,1 @@
+- **Less clearing of new lists (#2486).** A command that fills a new list at once, such as `lreplace`, `linsert`, `lappend` on a full list, and a copy of a list, gets its block with only the unused part cleared. `lrepeat` makes one block in place of two.

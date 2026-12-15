@@ -699,7 +699,9 @@ pub const Heap = struct {
         return s;
     }
 
-    fn allocLarge(h: *Heap, len: usize, alignment: Alignment) ?[*]u8 {
+    /// A large block. A block that a scan reads gets zero bytes from
+    /// `keep` on; its user writes the bytes below `keep` (`allocFill`).
+    fn allocLarge(h: *Heap, len: usize, alignment: Alignment, keep: usize) ?[*]u8 {
         const a = alignment.max(span_align);
         const size = std.mem.alignForward(usize, len, 16);
         const noscan = alignment.toByteUnits() < @sizeOf(usize);
@@ -727,14 +729,35 @@ pub const Heap = struct {
             h.freeSpan(s);
             return null;
         };
-        if (!noscan and !got.zero) @memset(mem[0..size], 0);
+        if (!noscan and !got.zero) @memset(mem[@min(keep, size)..size], 0);
         return mem;
     }
 
     fn alloc(ctx: *anyopaque, len: usize, alignment: Alignment, _: usize) ?[*]u8 {
-        const h: *Heap = @ptrCast(@alignCast(ctx));
+        return allocKeep(@ptrCast(@alignCast(ctx)), len, alignment, 0);
+    }
+
+    /// A block of `len` bytes whose first `keep` bytes the caller writes
+    /// next, before any other allocation and before any safe point: the
+    /// clear of a new block then covers only the bytes from `keep` on, the
+    /// slack of the size class included. A collection between the
+    /// allocation and the write would read the old words below `keep`,
+    /// and the live bytes would depend on the addresses (ztcl#2132), so a
+    /// caller that cannot keep that rule uses `alloc`. An allocator that
+    /// is not a heap gets a plain allocation, with the same clear.
+    pub fn allocFill(a: Allocator, len: usize, alignment: Alignment, keep: usize) ?[*]u8 {
+        std.debug.assert(keep <= len);
+        if (a.vtable.alloc != &alloc) {
+            const p = a.rawAlloc(len, alignment, @returnAddress()) orelse return null;
+            @memset(p[keep..len], 0);
+            return p;
+        }
+        return allocKeep(@ptrCast(@alignCast(a.ptr)), len, alignment, keep);
+    }
+
+    inline fn allocKeep(h: *Heap, len: usize, alignment: Alignment, keep: usize) ?[*]u8 {
         if (h.stress_alloc) h.stressTick();
-        if (len > max_small or alignment.toByteUnits() > max_small_align) return h.allocLarge(len, alignment);
+        if (len > max_small or alignment.toByteUnits() > max_small_align) return h.allocLarge(len, alignment, keep);
         const kind: usize = @intFromBool(alignment.toByteUnits() < @sizeOf(usize));
         const index = kind * class_count + classOf(len);
         // A block that a scan reads starts with zero words. A block keeps
@@ -757,7 +780,7 @@ pub const Heap = struct {
             }
             break :blk h.allocSlow(index) orelse return null;
         };
-        if (kind == 0) @memset(p[0..class_size[classOf(len)]], 0);
+        if (kind == 0) @memset(p[keep..class_size[classOf(len)]], 0);
         return p;
     }
 
@@ -1743,6 +1766,34 @@ var test_root: usize = 0;
 fn testRoots(_: *anyopaque, h: *Heap) bool {
     markRange(h, @intFromPtr(&test_root), @sizeOf(usize));
     return true;
+}
+
+test "allocFill clears the old addresses past the bytes that its caller writes" {
+    var h = Heap.init(std.testing.allocator);
+    defer h.deinit();
+    const a = h.allocator();
+    var ctx: u8 = 0;
+    h.roots_ctx = &ctx;
+    h.roots_fn = testRoots;
+    test_root = 0;
+    defer test_root = 0;
+    // A dead block full of the address of a second block.
+    const y = try a.alloc(usize, 4);
+    const x: [*]usize = @ptrCast(@alignCast(a.rawAlloc(64, .of(usize), 0).?));
+    @memset(x[0..8], @intFromPtr(y.ptr));
+    collect(&h);
+    // The same slots again: the old words of `x` name `y2`.
+    const y2 = try a.alloc(usize, 4);
+    const z: [*]usize = @ptrCast(@alignCast(Heap.allocFill(a, 64, .of(usize), 16).?));
+    if (!fill_dead) try std.testing.expectEqual(x, z);
+    z[0] = 0;
+    z[1] = 0;
+    for (z[2..8]) |w| try std.testing.expectEqual(@as(usize, 0), w);
+    test_root = @intFromPtr(z);
+    collect(&h);
+    // Only `z` lives: no old word kept `y2`.
+    try std.testing.expect(!isFree(&h, @intFromPtr(z)));
+    try std.testing.expect(isFree(&h, @intFromPtr(y2.ptr)));
 }
 
 /// A heap with a large array of pointers to small blocks, each of which

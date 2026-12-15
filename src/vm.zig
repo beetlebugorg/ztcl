@@ -2985,7 +2985,7 @@ noinline fn lspliceOp(comptime drop: bool, it: *Interp, f: *Frame, code: *const 
         @memcpy(obj.buf[s.first..to], vals);
         obj.used = new_len;
     } else {
-        const l = try value.allocList(it.alloc(), @max(new_len, 2 * len));
+        const l = try value.allocListFill(it.alloc(), @max(new_len, 2 * len), new_len);
         @memcpy(l.obj.buf[0..s.first], own[0..s.first]);
         @memcpy(l.obj.buf[s.first .. s.first + vals.len], vals);
         @memcpy(l.obj.buf[s.first + vals.len .. new_len], own[s.after..]);
