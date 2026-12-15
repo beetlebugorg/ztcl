@@ -644,14 +644,16 @@ const Emitter = struct {
             },
             .incr, .incr_drop, .incr_value => {
                 const r = e.slotReg(i.a).?;
-                const over = try e.guardExit(pc, e.left[pc - e.p.head]);
+                // The counter of a counted loop needs no overflow check (#2450).
+                const safe = e.p.proven == pc;
+                const over = if (safe) undefined else try e.guardExit(pc, e.left[pc - e.p.head]);
                 try s.movRR(.rax, r);
                 const by = if (i.op == .incr_value) e.place(d - 1) else e.constReg(false, pc) orelse blk: {
                     try e.incrBy(pc, .rcx);
                     break :blk Reg.rcx;
                 };
                 try s.aluRR(.add, .rax, by);
-                try s.jcc(.o, over);
+                if (!safe) try s.jcc(.o, over);
                 try s.movRR(r, .rax);
                 switch (i.op) {
                     .incr => try s.movRR(e.place(d), .rax),

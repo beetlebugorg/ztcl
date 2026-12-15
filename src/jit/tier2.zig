@@ -170,6 +170,9 @@ pub const LoopPlan = struct {
     parts: []const Part,
     /// Each address where a guard can fail.
     exits: []const u32,
+    /// The address of the `incr` of the counter of the loop when its add
+    /// cannot overflow (`provenIncr`), else null.
+    proven: ?u32 = null,
     /// True when the loop calls a helper that tier 2 has no inline form for.
     calls: bool,
     /// The calls that may run inline, as `planWith` got them.
@@ -606,11 +609,11 @@ pub fn planInline(a: Allocator, code: *const vm.Code, info: *const verify.Info, 
             };
             const u = &list.items[at];
             u.uses += 1;
-            const writes = switch (i.op) {
+            const is_write = switch (i.op) {
                 .store, .store_pop, .incr, .incr_drop, .incr_value, .lappend, .append, .lset, .lset_drop, .lsplice, .lsplice_drop, .list_shimmer, .dict_update, .dict_update_drop, .store_elem, .foreach_next, .foreach_next_lists, .lassign, .lassign_drop => k == 0 or i.op == .foreach_next or i.op == .foreach_next_lists or i.op == .lassign or i.op == .lassign_drop,
                 else => false,
             };
-            if (writes) u.written = true else u.read = true;
+            if (is_write) u.written = true else u.read = true;
         }
     }
     const n = back - head + 1;
@@ -649,6 +652,7 @@ pub fn planInline(a: Allocator, code: *const vm.Code, info: *const verify.Info, 
     // The parts and the exits.
     var parts: std.ArrayList(Part) = .empty;
     var exits: std.ArrayList(u32) = .empty;
+    const proven = provenIncr(code, &b, head, back);
     const starts = try ar.alloc(bool, n);
     @memset(starts, false);
     starts[0] = true;
@@ -677,7 +681,7 @@ pub fn planInline(a: Allocator, code: *const vm.Code, info: *const verify.Info, 
         // Its instructions have no kinds, and the verifier gives no
         // depth to an instruction that no path from address 0 reaches.
         if (b.seen[k]) steps += stepsOf(i, b.kinds[k], sites);
-        if (b.seen[k] and exitsAt(i, b.kinds[k], b.slot_kinds[k], &b)) try exits.append(ar, pc);
+        if (b.seen[k] and exitsAt(i, b.kinds[k], b.slot_kinds[k], &b) and pc != proven) try exits.append(ar, pc);
     }
     try parts.append(ar, .{ .first = first, .last = back, .steps = steps });
     return .{
@@ -689,6 +693,7 @@ pub fn planInline(a: Allocator, code: *const vm.Code, info: *const verify.Info, 
         .outs = b.outs,
         .parts = parts.items,
         .exits = exits.items,
+        .proven = proven,
         .calls = b.calls,
         .sites = try ar.dupe(InlineSite, sites),
         .seen = b.seen,
@@ -730,6 +735,57 @@ pub fn noCall(i: vm.Ins, stack: []const Kind, slots: []const Kind, b: anytype) b
         .mathfunc => mathKind(@fromBackingInt(@intCast(i.x)), stack[top - i.a .. top]) != null,
         else => false,
     };
+}
+
+/// The address of the `incr` of the counter of a loop such as
+/// `for {set i 0} {$i < $n} {incr i}` whose add cannot overflow, else
+/// null (#2450). The head of the loop jumps out unless `i < n`, with `i`
+/// and `n` integers, so `i` is at most the largest integer less 1 there.
+/// The `incr i` by 1 is the only instruction of the loop that writes `i`,
+/// and the loop has no inner loop and no call of a helper that can write
+/// a cell, so `i` at the `incr` is the `i` of the head, and `i + 1` fits.
+fn provenIncr(code: *const vm.Code, b: *const Builder, head: u32, back: u32) ?u32 {
+    if (b.calls) return null;
+    const h = code.ins[head];
+    const op: expr.BinOp = switch (h.op) {
+        .jf_vv, .jf_vi => @fromBackingInt(@intCast(h.x)),
+        else => return null,
+    };
+    // The counter: `i < n` or `n > i`.
+    const counter = switch (op) {
+        .lt => h.a,
+        .gt => if (h.op == .jf_vv) h.b else return null,
+        else => return null,
+    };
+    const at_head = b.slot_kinds[0];
+    if (at_head[b.slotIndex(h.a)] != .int) return null;
+    if (h.op == .jf_vv and at_head[b.slotIndex(h.b)] != .int) return null;
+    var found: ?u32 = null;
+    for (code.ins[head .. back + 1], head..) |i, pc| {
+        if (!b.seen[pc - head]) continue;
+        if (!writes(code, i, counter)) continue;
+        if (found != null) return null;
+        if (i.op != .incr and i.op != .incr_drop) return null;
+        if (@as(i32, @bitCast(i.b)) != 1) return null;
+        if (b.slot_kinds[pc - head][b.slotIndex(counter)] != .int) return null;
+        found = @intCast(pc);
+    }
+    return found;
+}
+
+/// True when instruction `i` can write slot `slot`: each instruction of
+/// `slotsOf` but the ones that only read.
+fn writes(code: *const vm.Code, i: vm.Ins, slot: u32) bool {
+    switch (i.op) {
+        .load, .bin_vv, .jf_vv, .bin_vi, .jf_vi, .lindex_slots => return false,
+        else => {},
+    }
+    var buf: [64]u32 = undefined;
+    var fba = std.heap.FixedBufferAllocator.init(std.mem.sliceAsBytes(&buf));
+    var out: std.ArrayList(u32) = .empty;
+    // A table too long for the buffer counts as a write.
+    slotsOf(code, i, &out, fba.allocator()) catch return true;
+    return std.mem.indexOfScalar(u32, out.items, slot) != null;
 }
 
 /// True when an inline form of the instruction has a guard that can
