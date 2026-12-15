@@ -176,7 +176,7 @@ pub const ElemLink = struct {
     /// fails, as Tcl does for an element of a deleted array.
     dead: bool = false,
     /// The frame of the procedure whose variable holds the link. The
-    /// link counts in `Interp.var_traces` until that frame ends. Null
+    /// link counts in `Interp.traces.vars` until that frame ends. Null
     /// for a link that a global or namespace variable holds, which
     /// counts while the interpreter lives.
     owner: ?*Frame = null,
@@ -1168,6 +1168,44 @@ pub const Hosts = struct {
     dbus_session: ?[]const u8 = null,
 };
 
+/// The state of the traces of an interpreter: the count of the variables
+/// with traces, the execution hooks, the probes, and the tape of a
+/// record or a replay (ztcl#1638). The JIT reads `vars` by offset.
+pub const Traces = struct {
+    /// The count of variables with traces. Above zero, the inline
+    /// forms of the bytecode and the direct forms are off.
+    vars: u32 = 0,
+    /// The execution hooks (`trace.ExecHook`), oldest first. While one
+    /// exists, the command sites keep no cache, and each call goes
+    /// through `hooked`.
+    hooks: std.ArrayList(*trace.ExecHook) = .empty,
+    /// The count of strict hooks. Above zero, the inline forms are off.
+    strict: u32 = 0,
+    /// Above zero, the hooks do not run: the bridge of the C packages
+    /// runs a script for a call of the C API, and Tcl traces no command
+    /// of such a call.
+    quiet: u32 = 0,
+    /// The count of the command substitutions that run while a hook
+    /// exists (`trace.evalSubst`).
+    subst: u32 = 0,
+    /// The command that `resolve` gives while a hook exists.
+    hooked: Command = .{ .name = "", .impl = .{ .native = trace.hookedCall } },
+    /// The error trace of the last trace script that failed, for the
+    /// error trace of the command that ran the trace.
+    info: ?[]const u8 = null,
+    /// The local name of an element link while its trace runs. A trace
+    /// callback gets this name with an empty index, as in Tcl.
+    shown: ?[]const u8 = null,
+    /// A write trace unset the variable: the `set` that wrote gives the
+    /// empty string (`trace.after`).
+    write_wiped: bool = false,
+    /// The probes and their records (`probe.zig`), or null with no
+    /// probe. The state lives in the allocator of the embedder.
+    probes: ?*@import("probe.zig").State = null,
+    /// The tape of a record or a replay (`tape.zig`), or null.
+    tape: ?*@import("tape.zig").Tape = null,
+};
+
 pub const Interp = struct {
     counter: Counting,
     /// The heap of this interpreter when it is the root of a tree.
@@ -1651,44 +1689,19 @@ pub const Interp = struct {
     exe_name: []const u8 = "",
     /// The value of `tcl_precision`.
     precision: u8 = 0,
-    /// The count of variables with traces. Above zero, the inline
-    /// forms of the bytecode and the direct forms are off.
-    var_traces: u32 = 0,
+    /// The traces, the hooks, the probes, and the tape (`Traces`).
+    traces: Traces = .{},
     /// The namespaces that `namespace delete` ended while they ran: their
     /// variables go when the script leaves them (`ns.leftDying`).
     ns_dying: std.ArrayListUnmanaged([]const u8) = .empty,
     /// The live links to array elements, so that the unset of an array
     /// marks its links dead.
     elem_list: std.ArrayListUnmanaged(*ElemLink) = .empty,
-    /// The execution hooks (`trace.ExecHook`), oldest first. While one
-    /// exists, the command sites keep no cache, and each call goes
-    /// through `hooked`.
-    exec_hooks: std.ArrayList(*trace.ExecHook) = .empty,
-    /// The count of strict hooks. Above zero, the inline forms are off.
-    exec_strict: u32 = 0,
     /// True turns the inline forms of the bytecode and the direct forms
     /// off for the life of the interpreter: each command runs its plain
     /// form. A test runs a script both ways and compares (`--no-inline`,
     /// ztcl#1241).
     no_inline: bool = @hasDecl(@import("build_options"), "no_inline") and @import("build_options").no_inline,
-    /// Above zero, the hooks do not run: the bridge of the C packages
-    /// runs a script for a call of the C API, and Tcl traces no command
-    /// of such a call.
-    exec_quiet: u32 = 0,
-    /// The count of the command substitutions that run while a hook
-    /// exists (`trace.evalSubst`).
-    exec_subst: u32 = 0,
-    /// The command that `resolve` gives while a hook exists.
-    hooked: Command = .{ .name = "", .impl = .{ .native = trace.hookedCall } },
-    /// The error trace of the last trace script that failed, for the
-    /// error trace of the command that ran the trace.
-    trace_info: ?[]const u8 = null,
-    /// The local name of an element link while its trace runs. A trace
-    /// callback gets this name with an empty index, as in Tcl.
-    trace_shown: ?[]const u8 = null,
-    /// A write trace unset the variable: the `set` that wrote gives the
-    /// empty string (`trace.after`).
-    write_wiped: bool = false,
     /// The active searches of `array startsearch`.
     searches: std.ArrayList(@import("extra.zig").Search) = .empty,
     /// The last compiled regular expressions.
@@ -1704,11 +1717,6 @@ pub const Interp = struct {
     next_tail: u8 = 0,
     /// The state of the JIT, or null when it is off (`enableJit`).
     jit: ?*jit_mod.State = null,
-    /// The probes and their records (`probe.zig`), or null with no
-    /// probe. The state lives in the allocator of the embedder.
-    probes: ?*@import("probe.zig").State = null,
-    /// The tape of a record or a replay (`tape.zig`), or null.
-    tape: ?*@import("tape.zig").Tape = null,
     /// The thread of this interpreter when the capability `thread` is
     /// on. Only the top interpreter of a thread has it.
     worker: ?*thread_mod.Worker = null,
@@ -3466,7 +3474,7 @@ pub const Interp = struct {
         }
         // A body of the top level of the program of the debugger compiles
         // at its first run, so its lines get `probe` instructions.
-        if (@import("probe.zig").enabled and s.runs == 0 and it.probes != null and @import("probe.zig").topBase(it, s) != null) s.runs = 1;
+        if (@import("probe.zig").enabled and s.runs == 0 and it.traces.probes != null and @import("probe.zig").topBase(it, s) != null) s.runs = 1;
         // A script that runs one time stays on the general path.
         if (s.runs > 0) {
             s.code = try vm.compileNamed(it, s);
@@ -3484,7 +3492,7 @@ pub const Interp = struct {
         defer it.nest -= 1;
         var res: Value = Value.empty;
         const probe = @import("probe.zig");
-        const top = if (probe.enabled) (if (it.probes) |st| st.top == s else false) else false;
+        const top = if (probe.enabled) (if (it.traces.probes) |st| st.top == s else false) else false;
         for (s.cmds) |*c| {
             if (probe.enabled and top) probe.fireTop(it, c);
             res = try it.evalCmd(c);
@@ -3614,12 +3622,12 @@ pub const Interp = struct {
         }
         const name = try it.str(argv[0]);
         const command = it.findCommand(name) orelse return &it.missing;
-        if (it.exec_hooks.items.len != 0) return &it.hooked;
+        if (it.traces.hooks.items.len != 0) return &it.traces.hooked;
         if (c.words[0].kind == .lit and !c.has_expand) {
             c.resolved = command;
             c.epoch = it.epoch;
             c.ns = it.ns.ptr;
-            c.fast = if (it.var_traces != 0 or it.no_inline) .none else cmds.classify(command, c);
+            c.fast = if (it.traces.vars != 0 or it.no_inline) .none else cmds.classify(command, c);
         } else if (argv[0] == .str and !c.has_expand) {
             c.dyn = command;
             c.dyn_name = argv[0].str;
@@ -3664,7 +3672,7 @@ pub const Interp = struct {
     /// The command that `resolve` finds for `name` with no cache.
     fn freshCommand(it: *Interp, name: []const u8) *Command {
         const command = it.findCommand(name) orelse return &it.missing;
-        if (it.exec_hooks.items.len != 0) return &it.hooked;
+        if (it.traces.hooks.items.len != 0) return &it.hooked;
         return command;
     }
 
@@ -3684,7 +3692,7 @@ pub const Interp = struct {
         const cached = c.resolved orelse std.debug.panic("check-caches: a direct form with no command", .{});
         if (c.words.len == 0 or c.words[0].kind != .lit) return;
         it.checkSite(cached, c.words[0].kind.lit, "the command of a direct form");
-        const fresh: @TypeOf(c.fast) = if (it.var_traces != 0) .none else cmds.classify(cached, c);
+        const fresh: @TypeOf(c.fast) = if (it.traces.vars != 0) .none else cmds.classify(cached, c);
         if (fresh != c.fast) std.debug.panic("check-caches: the direct form of \"{s}\" is {s}, a fresh classify gives {s}", .{ cached.name, @tagName(c.fast), @tagName(fresh) });
     }
 
@@ -3980,7 +3988,7 @@ pub const Interp = struct {
             return;
         }
         if (!it.in_error) {
-            if (@import("probe.zig").enabled and it.probes != null) @import("probe.zig").fireError(it, text);
+            if (@import("probe.zig").enabled and it.traces.probes != null) @import("probe.zig").fireError(it, text);
             it.in_error = true;
             it.error_info = .empty;
             const msg = try it.str(it.result);
@@ -4144,7 +4152,7 @@ pub const Interp = struct {
         it.compute_limit -= 1;
         const name = try it.str(argv[0]);
         const command = it.findCommand(name) orelse &it.missing;
-        if (it.exec_hooks.items.len != 0) return trace.callHooked(it, command, argv, null);
+        if (it.traces.hooks.items.len != 0) return trace.callHooked(it, command, argv, null);
         return it.call(command, argv, null);
     }
 
@@ -4152,7 +4160,7 @@ pub const Interp = struct {
     /// bytecode makes it, for a command of `beginBodies` that pins each
     /// value of its frame and `argv`.
     pub fn callWordsDirect(it: *Interp, argv: []const Value) Error!Value {
-        if (argv.len == 0 or it.exec_hooks.items.len != 0) return it.callWords(argv);
+        if (argv.len == 0 or it.traces.hooks.items.len != 0) return it.callWords(argv);
         if (it.compute_limit == 0) try it.limitOut();
         it.compute_limit -= 1;
         const command = it.findCommand(try it.str(argv[0])) orelse &it.missing;
@@ -4207,7 +4215,7 @@ pub const Interp = struct {
             const name = it.str(argv[0]) catch |e| return it.noteWords(argv, e);
             break :blk it.findCommand(name) orelse &it.missing;
         };
-        if (it.exec_hooks.items.len != 0) return trace.callHooked(it, command, argv, null) catch |e| it.noteWords(argv, e);
+        if (it.traces.hooks.items.len != 0) return trace.callHooked(it, command, argv, null) catch |e| it.noteWords(argv, e);
         return it.call(command, argv, null) catch |e| it.noteWords(argv, e);
     }
 
@@ -4340,7 +4348,7 @@ pub const Interp = struct {
 
     pub inline fn popFrame(it: *Interp) void {
         const f = it.frame;
-        if (it.var_traces != 0) {
+        if (it.traces.vars != 0) {
             @branchHint(.cold);
             // The unset traces of the locals run in the frame of the
             // caller, as in Tcl.
@@ -4486,7 +4494,7 @@ pub const Interp = struct {
             it.setNs(space);
             const command = it.findCommand(name) orelse &it.missing;
             it.setNs(home);
-            const r = if (it.exec_hooks.items.len != 0) trace.callHooked(it, command, words, null) else switch (command.impl) {
+            const r = if (it.traces.hooks.items.len != 0) trace.callHooked(it, command, words, null) else switch (command.impl) {
                 .proc => |p| it.runProc(p, words, words[1..], null, site, null),
                 .native => native: {
                     // A native command of the namespace, such as `my`, reads
@@ -4678,7 +4686,7 @@ pub const Interp = struct {
     /// so the script stays in the clean chain and a loop in it reaches a
     /// collection (ztcl#1310).
     pub fn evalWordClean(it: *Interp, w: *const Word) Error!Value {
-        if (w.kind != .single or w.kind.single != .script or it.exec_hooks.items.len != 0) return it.evalWord(w);
+        if (w.kind != .single or w.kind.single != .script or it.traces.hooks.items.len != 0) return it.evalWord(w);
         const s = w.kind.single.script;
         s.runs = @max(s.runs, 1);
         it.gc.token = true;
@@ -4691,7 +4699,7 @@ pub const Interp = struct {
             .lit => |s| return .{ .str = s },
             .variable => |*v| return it.readRef(v),
             .script => |s| {
-                if (it.exec_hooks.items.len != 0) return trace.evalSubst(it, s);
+                if (it.traces.hooks.items.len != 0) return trace.evalSubst(it, s);
                 return it.evalScript(s);
             },
         }
@@ -5054,8 +5062,8 @@ pub const Interp = struct {
         if (cell.v == .elem and idx == null) {
             const e = cell.v.elem;
             if (e.array.v == .traced) {
-                it.trace_shown = name;
-                defer it.trace_shown = null;
+                it.traces.shown = name;
+                defer it.traces.shown = null;
                 return trace.readOpt(it, e.array, e.name, e.index);
             }
             return it.elemValue(e);
@@ -5070,15 +5078,15 @@ pub const Interp = struct {
     /// empty object when the Var is undefined after the write traces ran.
     /// `set`, `append`, `lappend`, and `incr` all take this path.
     pub fn setVarResult(it: *Interp, full: []const u8, v: Value) Error!Value {
-        it.write_wiped = false;
+        it.traces.write_wiped = false;
         try it.setVar(full, v);
-        if (it.write_wiped) {
-            it.write_wiped = false;
+        if (it.traces.write_wiped) {
+            it.traces.write_wiped = false;
             return Value.empty;
         }
         // A write trace can change the value: Tcl gives the value of the
         // variable after the traces (varPtr->value.objPtr).
-        if (it.var_traces != 0) return it.getVarPlain(full);
+        if (it.traces.vars != 0) return it.getVarPlain(full);
         return v;
     }
 
@@ -5223,8 +5231,8 @@ pub const Interp = struct {
         if (cell.v == .elem) {
             const e = cell.v.elem;
             if (e.array.v == .traced) {
-                it.trace_shown = name;
-                defer it.trace_shown = null;
+                it.traces.shown = name;
+                defer it.traces.shown = null;
                 return trace.unset(it, e.array, e.name, e.index);
             }
             return e.array.v == .arr and e.array.v.arr.orderedRemove(e.index);
@@ -5257,8 +5265,8 @@ pub const Interp = struct {
         it.dropElem();
         if (e.dead) return it.readFail(.lookup, local, "can't read \"{s}\": no such variable", .{local});
         if (e.array.v == .traced) {
-            it.trace_shown = local;
-            defer it.trace_shown = null;
+            it.traces.shown = local;
+            defer it.traces.shown = null;
             return trace.read(it, e.array, e.name, e.index);
         }
         if (e.array.v == .arr) {
@@ -5273,8 +5281,8 @@ pub const Interp = struct {
         if (e.dead) return it.failWords(&.{ "TCL", "WRITE", "VARNAME" }, "can't set \"{s}\": upvar refers to element in deleted array", .{local});
         const cell = e.array;
         if (cell.v == .traced) {
-            it.trace_shown = local;
-            defer it.trace_shown = null;
+            it.traces.shown = local;
+            defer it.traces.shown = null;
             return trace.write(it, cell, e.name, e.index, v);
         }
         if (cell.v == .undef) {
@@ -5315,7 +5323,7 @@ pub const Interp = struct {
             // ends (ztcl#2459).
             if (link.owner != f) continue;
             link.owner = null;
-            it.var_traces -= 1;
+            it.traces.vars -= 1;
             // The inline forms check the count once for each epoch.
             it.epoch += 1;
             const at = std.mem.indexOfScalar(*ElemLink, it.elem_list.items, link) orelse continue;
@@ -5338,7 +5346,7 @@ pub const Interp = struct {
         c.v = .{ .elem = e };
         try it.elem_list.append(it.alloc(), e);
         // The count also turns the inline stores off for element links.
-        it.var_traces += 1;
+        it.traces.vars += 1;
         it.epoch += 1;
         return c;
     }

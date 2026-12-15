@@ -39,7 +39,7 @@ test "ztcl::probe is absent before package require" {
     try std.testing.expect(it.findCommand("ztcl::probe") == null);
     _ = try ev(&it, "package require ztcl::probe");
     try std.testing.expect(it.findCommand("ztcl::probe") != null);
-    try std.testing.expect(it.probes == null);
+    try std.testing.expect(it.traces.probes == null);
 }
 
 test "a proc probe and a line probe record their captures" {
@@ -155,7 +155,7 @@ test "a variable probe, a command probe, and the limits" {
     try std.testing.expectEqualStrings("", try ev(&it, "trace info variable x"));
     _ = try ev(&it, "unset x; set x 9");
     try std.testing.expectEqualStrings("waiting", try ev(&it, "dict get [lindex [ztcl::probe list] 0] state"));
-    try std.testing.expectEqual(@as(u32, 0), it.var_traces);
+    try std.testing.expectEqual(@as(u32, 0), it.traces.vars);
 }
 
 test "the rate limit counts compute units" {
@@ -260,7 +260,7 @@ test "the records are outside the memory count of the script" {
     _ = try ev(&it, "package require ztcl::probe; proc f {s} {}");
     _ = try ev(&it, "ztcl::probe add -proc f -capture s");
     _ = try ev(&it, "for {set k 0} {$k < 50} {incr k} {f [string repeat y 200]}");
-    const s = it.probes.?;
+    const s = it.traces.probes.?;
     try std.testing.expectEqual(@as(usize, 50), s.ring.items.len);
     // A free of the records does not change the count of the heap.
     const before = it.memUsed();
@@ -314,7 +314,7 @@ test "compact keeps the probes and the records (#2461)" {
     _ = try ev(&it, "parse 2; lreverse {a b}; set total 1");
     try std.testing.expectEqualStrings("5", try ev(&it, "llength [ztcl::probe records]"));
     try it.compact(&.{}, .{});
-    try std.testing.expect(it.probes != null);
+    try std.testing.expect(it.traces.probes != null);
     _ = try ev(&it, "parse 3; lreverse {a b}; set total 2");
     try std.testing.expectEqualStrings("{n 2} {n 3}", try ev(&it, "lmap r [ztcl::probe records -probe p1] {dict get $r values}"));
     try std.testing.expectEqualStrings("{i 0} {i 1} {i 0} {i 1} {i 2}", try ev(&it, "lmap r [ztcl::probe records -probe p2] {dict get $r values}"));

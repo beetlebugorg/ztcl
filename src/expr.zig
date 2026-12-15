@@ -824,7 +824,7 @@ pub fn eval(it: *Interp, n: *const Node) Error!Value {
             return it.readRef(r);
         },
         .script => |s| {
-            if (it.exec_hooks.items.len != 0) return @import("trace.zig").evalSubst(it, s);
+            if (it.traces.hooks.items.len != 0) return @import("trace.zig").evalSubst(it, s);
             return it.evalScript(s);
         },
         .parts => |parts| return .{ .str = try it.concatParts(parts) },

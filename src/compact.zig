@@ -404,9 +404,9 @@ pub fn run(it: *Interp, roots: []Value, opts: Options) Error!void {
     }
 
     // The execution hooks stay: the package that made a hook still has it.
-    var hooks: @TypeOf(it.exec_hooks) = .empty;
-    try hooks.ensureTotalCapacity(a, it.exec_hooks.items.len);
-    for (it.exec_hooks.items) |h| {
+    var hooks: @TypeOf(it.traces.hooks) = .empty;
+    try hooks.ensureTotalCapacity(a, it.traces.hooks.items.len);
+    for (it.traces.hooks.items) |h| {
         const n = try a.create(@import("trace.zig").ExecHook);
         n.* = h.*;
         try c.text(&n.cmd);
@@ -442,7 +442,7 @@ pub fn run(it: *Interp, roots: []Value, opts: Options) Error!void {
 
     var probes: ?*@import("probe.zig").State = null;
     if (comptime @import("probe.zig").enabled) {
-        if (it.probes) |s| probes = try @import("probe.zig").copyState(s, &c);
+        if (it.traces.probes) |s| probes = try @import("probe.zig").copyState(s, &c);
     }
     errdefer if (probes) |s| s.bases.deinit(s.gpa);
 
@@ -453,8 +453,8 @@ pub fn run(it: *Interp, roots: []Value, opts: Options) Error!void {
     @memcpy(roots, new_roots);
     if (it.points) |s| s.programs = programs;
     if (comptime @import("probe.zig").enabled) {
-        if (it.probes) |s| s.bases.deinit(s.gpa);
-        it.probes = probes;
+        if (it.traces.probes) |s| s.bases.deinit(s.gpa);
+        it.traces.probes = probes;
     }
     it.commands = commands;
     it.sys_encoding = sys_encoding;
@@ -480,9 +480,9 @@ pub fn run(it: *Interp, roots: []Value, opts: Options) Error!void {
     it.last_info = Value.empty;
     it.ns_unknown = ns_unknown;
     it.import_from = import_from;
-    it.exec_hooks = hooks;
+    it.traces.hooks = hooks;
     it.searches = .empty;
-    it.var_traces = c.elem_links;
+    it.traces.vars = c.elem_links;
     it.elem_list = c.links;
     if (opts.vars != .keep) {
         it.precision = 0;

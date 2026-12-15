@@ -288,7 +288,7 @@ fn recheck(it: *Interp) bool {
 
 /// The global part of `recheck`.
 fn baseSafe(it: *Interp) bool {
-    if (it.var_traces != 0 or it.exec_strict != 0 or it.no_inline) return false;
+    if (it.traces.vars != 0 or it.traces.strict != 0 or it.no_inline) return false;
     inline for (inline_names) |name| {
         const c = it.commands.get(name);
         const original = c != null and c.?.impl == .native and c.?.impl.native == comptime cmds.coreFn(name).?;
@@ -1814,7 +1814,7 @@ pub fn compileProc(it: *Interp, p: *interp.Proc, s: *interp.Script) Error!*Code 
     for (p.params) |prm| try c.names.append(a, prm.name);
     if (p.has_args) try c.names.append(a, "args");
     const params: u32 = @intCast(c.names.items.len);
-    const lines = if (probe_on and it.probes != null) try @import("probe.zig").linesFor(it, p) else null;
+    const lines = if (probe_on and it.traces.probes != null) try @import("probe.zig").linesFor(it, p) else null;
     defer if (lines) |l| {
         @import("probe.zig").embedderAlloc(it).free(l);
         c.bases.deinit(@import("probe.zig").embedderAlloc(it));
@@ -1864,10 +1864,10 @@ fn compileNamedAs(it: *Interp, s: *interp.Script, drop: bool) Error!*Code {
     const a = it.alloc();
     var c: Compiler = .{ .it = it, .a = a, .named = true };
     // A script of a proc body with probes gets the probes of its lines.
-    const of = if (probe_on and it.probes != null) @import("probe.zig").scriptOf(it, s) else null;
+    const of = if (probe_on and it.traces.probes != null) @import("probe.zig").scriptOf(it, s) else null;
     const lines = if (of) |e| try @import("probe.zig").linesFor(it, e.proc) else null;
     // A body of the top level of the program of the debugger.
-    const top_base = if (probe_on and of == null and it.probes != null) @import("probe.zig").topBase(it, s) else null;
+    const top_base = if (probe_on and of == null and it.traces.probes != null) @import("probe.zig").topBase(it, s) else null;
     defer if (lines != null or top_base != null) {
         if (lines) |l| @import("probe.zig").embedderAlloc(it).free(l);
         c.bases.deinit(@import("probe.zig").embedderAlloc(it));
@@ -3026,7 +3026,7 @@ inline fn dropHint(it: *Interp, command: *const interp.Command, argv: []const Va
 /// command trace or a step trace sees the result. The direct call of
 /// the JIT (src/jit/call.zig) uses the same rule.
 pub inline fn procDropped(it: *const Interp, command: *const interp.Command, i: *const Ins) bool {
-    return i.x == 1 and command.traces == null and it.exec_hooks.items.len == 0;
+    return i.x == 1 and command.traces == null and it.traces.hooks.items.len == 0;
 }
 
 /// True when the result of the instruction at `i` goes nowhere: a `pop`

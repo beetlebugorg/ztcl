@@ -205,7 +205,7 @@ fn call(s: *Server, a: Allocator, name: []const u8, args: ?json.ObjectMap, faile
         return out.items;
     }
     if (std.mem.eql(u8, name, "ztcl_records")) {
-        if (it.probes == null) return "no run has records yet";
+        if (it.traces.probes == null) return "no run has records yet";
         var q: probe.Query = .{ .last = int(args, "last") orelse 20 };
         if (int(args, "since")) |n| q.since = n;
         if (str(args, "probe")) |p| q.probe = std.fmt.parseInt(u32, std.mem.trimStart(u8, p, "p"), 10) catch null;

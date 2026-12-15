@@ -711,7 +711,7 @@ fn decodeTable(it: *Interp, c: *Channel, e: enc.Encoding, raw: []const u8, end: 
 /// a FIFO, keeps the reads of 16 KiB.
 fn reserveRest(it: *Interp, c: *Channel) Error!void {
     if (c.kind != .file or c.mem or c.filter != null or c.pty or c.hit_eof) return;
-    if (it.tape != null) return;
+    if (it.traces.tape != null) return;
     const cur = switch (sys.seek(c.fd, 0, 1)) {
         .at => |p| p,
         .err => return,

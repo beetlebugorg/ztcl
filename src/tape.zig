@@ -87,11 +87,11 @@ pub const Tape = struct {
 pub fn start(it: *Interp, t: *Tape) void {
     t.start = it.compute_limit;
     t.pos = 0;
-    it.tape = t;
+    it.traces.tape = t;
 }
 
 pub fn stop(it: *Interp) void {
-    it.tape = null;
+    it.traces.tape = null;
 }
 
 fn units(it: *Interp, t: *Tape) u64 {
@@ -125,7 +125,7 @@ fn add(it: *Interp, t: *Tape, kind: Kind, num: i64, data: []const u8) Allocator.
 /// A time from the host: `clock` or `ticks`.
 pub fn time(it: *Interp, kind: Kind, ctx: ?*anyopaque, f: *const fn (?*anyopaque) i64) Error!i64 {
     if (!enabled) return f(ctx);
-    const t = it.tape orelse return f(ctx);
+    const t = it.traces.tape orelse return f(ctx);
     if (t.mode == .replay) return (try next(it, t, kind)).num;
     const v = f(ctx);
     try add(it, t, kind, v, "");
@@ -135,7 +135,7 @@ pub fn time(it: *Interp, kind: Kind, ctx: ?*anyopaque, f: *const fn (?*anyopaque
 /// True when a replay does not run the sleep of the event loop.
 pub fn skipSleep(it: *Interp) bool {
     if (!enabled) return false;
-    const t = it.tape orelse return false;
+    const t = it.traces.tape orelse return false;
     return t.mode == .replay;
 }
 
@@ -143,7 +143,7 @@ pub fn skipSleep(it: *Interp) bool {
 /// tape and the host is not asked.
 pub fn poll(it: *Interp, a: Allocator, wants: []sys.Want, ms: i32) Error!void {
     if (!enabled) return sys.poll(a, wants, ms);
-    const t = it.tape orelse return sys.poll(a, wants, ms);
+    const t = it.traces.tape orelse return sys.poll(a, wants, ms);
     if (t.mode == .record) {
         sys.poll(a, wants, ms);
         const bits = try a.alloc(u8, wants.len);
@@ -161,7 +161,7 @@ pub fn poll(it: *Interp, a: Allocator, wants: []sys.Want, ms: i32) Error!void {
 /// A read of a channel into `room`.
 pub fn read(it: *Interp, fd: sys.Fd, room: []u8) Error!sys.IoResult {
     if (!enabled) return sys.read(fd, room);
-    const t = it.tape orelse return sys.read(fd, room);
+    const t = it.traces.tape orelse return sys.read(fd, room);
     if (t.mode == .record) {
         const r = sys.read(fd, room);
         switch (r) {
@@ -184,7 +184,7 @@ pub fn read(it: *Interp, fd: sys.Fd, room: []u8) Error!sys.IoResult {
 /// address of the peer: 4 bytes, or 16 for IPv6.
 pub fn accept(it: *Interp, fd: sys.Fd) Error!?sys.Accepted {
     if (!enabled) return sys.accept(fd);
-    const t = it.tape orelse return sys.accept(fd);
+    const t = it.traces.tape orelse return sys.accept(fd);
     if (t.mode == .record) {
         const got = sys.accept(fd);
         if (got) |conn| {
@@ -213,7 +213,7 @@ fn errnoOf(n: i64) sys.Errno {
 /// The data of a path. `num` is -1 for a found path, or the errno.
 pub fn stat(it: *Interp, rel: []const u8, f: *const fn (*Interp, []const u8) Error!fsroot.StatResult) Error!fsroot.StatResult {
     if (!enabled) return f(it, rel);
-    const t = it.tape orelse return f(it, rel);
+    const t = it.traces.tape orelse return f(it, rel);
     if (t.mode == .record) {
         const r = try f(it, rel);
         switch (r) {
@@ -240,7 +240,7 @@ pub fn stat(it: *Interp, rel: []const u8, f: *const fn (*Interp, []const u8) Err
 /// error (the errno is in `data`). A zero byte ends each name.
 pub fn list(it: *Interp, rel: []const u8, f: *const fn (*Interp, []const u8) Error!fsroot.ListResult) Error!fsroot.ListResult {
     if (!enabled) return f(it, rel);
-    const t = it.tape orelse return f(it, rel);
+    const t = it.traces.tape orelse return f(it, rel);
     const a = it.alloc();
     if (t.mode == .record) {
         const r = try f(it, rel);
@@ -273,7 +273,7 @@ pub fn command(comptime f: interp.NativeFn) interp.NativeFn {
     if (!enabled) return f;
     return struct {
         fn run(it: *Interp, argv: []const interp.Value, c: ?*interp.Cmd) Error!interp.Value {
-            const t = it.tape orelse return f(it, argv, c);
+            const t = it.traces.tape orelse return f(it, argv, c);
             const a = it.alloc();
             if (t.mode == .record) {
                 const before = it.compute_limit;
@@ -312,7 +312,7 @@ pub fn command(comptime f: interp.NativeFn) interp.NativeFn {
 pub fn bytes(it: *Interp, kind: Kind, ctx: ?*anyopaque, fill: *const fn (?*anyopaque, Allocator) Allocator.Error!?[]const u8) Error!?[]const u8 {
     const a = it.alloc();
     if (!enabled) return fill(ctx, a);
-    const t = it.tape orelse return fill(ctx, a);
+    const t = it.traces.tape orelse return fill(ctx, a);
     if (t.mode == .record) {
         const r = try fill(ctx, a);
         try add(it, t, kind, if (r) |b| @intCast(b.len) else -1, r orelse "");

@@ -84,7 +84,7 @@ pub const Traced = struct {
     /// and the variable has no value until its first read or write, as
     /// a variable of Tcl that only a trace makes.
     from_parent: bool = false,
-    /// The cell counts in `Interp.var_traces`. A cell with only probe
+    /// The cell counts in `Interp.traces.vars`. A cell with only probe
     /// entries does not count, so the inline forms stay on. A store to
     /// a `.traced` cell uses the general path.
     counted: bool = true,
@@ -237,7 +237,7 @@ fn runHook(it: *Interp, cmd: Value, words: []const []const u8) Error!?[]const u8
         error.TclError => {
             const msg = try it.str(it.result);
             if (it.uncatchable()) return e;
-            it.trace_info = try a.dupe(u8, it.error_info.items);
+            it.traces.info = try a.dupe(u8, it.error_info.items);
             it.result = saved;
             it.error_code = saved_code;
             return msg;
@@ -312,8 +312,8 @@ fn fire(it: *Interp, t: *Traced, name: []const u8, idx: ?[]const u8, op: u8) Err
     it.dropElem();
     // The name of an element link applies to this event only. A script
     // that the trace runs starts with no such name.
-    const shown = it.trace_shown;
-    it.trace_shown = null;
+    const shown = it.traces.shown;
+    it.traces.shown = null;
     // While the traces of the whole array run, an element access skips
     // the traces of the array, as in TclCallVarTraces (generic/tclTrace.c).
     var skip_whole = false;
@@ -396,7 +396,7 @@ fn fullName(it: *Interp, name: []const u8, idx: ?[]const u8) Error![]const u8 {
 pub fn read(it: *Interp, cell: *Var, name: []const u8, idx: ?[]const u8) Error!Value {
     it.dropElem();
     const t = cell.v.traced;
-    const shown = it.trace_shown;
+    const shown = it.traces.shown;
     if (t.precision and idx == null) {
         // The value of the root interp, as the read trace of Tcl gives.
         t.inner = .{ .val = .{ .int = rootCell(it).prec } };
@@ -498,14 +498,14 @@ pub fn write(it: *Interp, cell: *Var, name: []const u8, idx: ?[]const u8, v: Val
         t.inner = .{ .val = v };
         if (t.precision) try setPrecision(it, t, old, v);
     }
-    if (it.trace_shown != null) t.revived +%= 1;
+    if (it.traces.shown != null) t.revived +%= 1;
     const unsets = t.unsets;
     const revived = t.revived;
     if (try fire(it, t, name, idx, op_write)) |msg| {
         return traceFail(it, "write", "can't set", name, idx, msg);
     }
     const empty_now = cell.v == .undef or (cell.v == .traced and cell.v.traced.inner == .undef);
-    it.write_wiped = t.unsets != unsets and (if (idx != null) t.revived == revived else empty_now);
+    it.traces.write_wiped = t.unsets != unsets and (if (idx != null) t.revived == revived else empty_now);
 }
 
 /// The value of a traced variable after a write, for the result of `set`.
@@ -619,7 +619,7 @@ fn drop(it: *Interp, cell: *Var) void {
         // A constant with no trace left stays `.traced`.
         if (t.counted) {
             t.counted = false;
-            it.var_traces -= 1;
+            it.traces.vars -= 1;
             it.epoch += 1;
         }
         return;
@@ -629,7 +629,7 @@ fn drop(it: *Interp, cell: *Var) void {
         .val => |v| cell.v = .{ .val = v },
         .arr => |m| cell.v = .{ .arr = m },
     }
-    if (t.counted) it.var_traces -= 1;
+    if (t.counted) it.traces.vars -= 1;
     it.epoch += 1;
 }
 
@@ -651,8 +651,8 @@ pub fn frameGone(it: *Interp, f: *interp.Frame) void {
 /// "x")`, as in Tcl.
 fn traceFail(it: *Interp, op: []const u8, what: []const u8, name: []const u8, idx: ?[]const u8, msg: []const u8) Error {
     const full = try fullName(it, name, idx);
-    const info = it.trace_info;
-    it.trace_info = null;
+    const info = it.traces.info;
+    it.traces.info = null;
     const e = it.fail("{s} \"{s}\": {s}", .{ what, full, msg });
     if (info) |text| if (text.len > 0 and !it.in_error) {
         const a = it.alloc();
@@ -747,7 +747,7 @@ fn tracedOf(it: *Interp, cell: *Var) Error!*Traced {
         const t = cell.v.traced;
         if (!t.counted) {
             t.counted = true;
-            it.var_traces += 1;
+            it.traces.vars += 1;
             it.epoch += 1;
         }
         return t;
@@ -765,7 +765,7 @@ fn tracedNew(it: *Interp, cell: *Var, counted: bool) Error!*Traced {
         else => {},
     }
     cell.v = .{ .traced = t };
-    if (counted) it.var_traces += 1;
+    if (counted) it.traces.vars += 1;
     it.epoch += 1;
     return t;
 }
@@ -843,7 +843,7 @@ fn settle(it: *Interp, cell: *Var) void {
     if (t.list.items.len == 0) return drop(it, cell);
     if (t.counted and t.probes == t.list.items.len and !t.precision) {
         t.counted = false;
-        it.var_traces -= 1;
+        it.traces.vars -= 1;
         it.epoch += 1;
     }
 }
@@ -1074,8 +1074,8 @@ fn execCallNamed(it: *Interp, lname: []const u8, argv: []const Value, c: ?*Cmd) 
             // The error trace is the one of the trace script and the line
             // `(enter trace on "foo")`, as in Tcl (tclTrace.c:
             // TraceExecutionProc).
-            const info = it.trace_info;
-            it.trace_info = null;
+            const info = it.traces.info;
+            it.traces.info = null;
             const err = it.fail("{s}", .{msg});
             if (info) |tx| if (tx.len > 0 and !it.in_error) {
                 it.error_info = .empty;
@@ -1106,16 +1106,16 @@ fn execCallNamed(it: *Interp, lname: []const u8, argv: []const Value, c: ?*Cmd) 
         if (nested or tr.ops & 12 == 0 or !try stillExec(it, t, tr)) continue;
         const h = try a.create(ExecHook);
         h.* = .{ .cmd = "", .level = std.math.maxInt(u32), .strict = true, .step = tr, .owner = t };
-        try it.exec_hooks.append(a, h);
-        it.exec_strict += 1;
+        try it.traces.hooks.append(a, h);
+        it.traces.strict += 1;
         try steps.append(a, h);
     }
     if (steps.items.len > 0) it.epoch += 1;
     defer if (steps.items.len > 0) {
         for (steps.items) |h| {
             h.dead = true;
-            it.exec_strict -= 1;
-            if (std.mem.indexOfScalar(*ExecHook, it.exec_hooks.items, h)) |i| _ = it.exec_hooks.orderedRemove(i);
+            it.traces.strict -= 1;
+            if (std.mem.indexOfScalar(*ExecHook, it.traces.hooks.items, h)) |i| _ = it.traces.hooks.orderedRemove(i);
         }
         it.epoch += 1;
     };
@@ -1324,7 +1324,7 @@ pub fn cmdTrace(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
 // part does not run: `Interp.resolve` checks the count only on a miss
 // of the cache of a site, and it keeps no cache while a hook exists.
 // Each call then goes through `hookedCall`. A strict hook also counts in
-// `Interp.exec_strict`, which turns the inline forms off, so the
+// `Interp.traces.strict`, which turns the inline forms off, so the
 // inlined core commands run as calls too.
 
 pub const ExecHook = struct {
@@ -1356,13 +1356,13 @@ fn stillExec(it: *Interp, t: *const CmdTraces, tr: ExecTrace) Error!bool {
 /// Whether a step trace of `t` watches a call now: a recursive call
 /// adds no second one.
 fn stepping(it: *Interp, t: *const CmdTraces) bool {
-    for (it.exec_hooks.items) |h| if (h.owner == t and !h.dead) return true;
+    for (it.traces.hooks.items) |h| if (h.owner == t and !h.dead) return true;
     return false;
 }
 
 /// Stops the step traces of `t` that run `cmd` for the rest of the call.
 fn stopSteps(it: *Interp, t: *const CmdTraces, cmd: []const u8) Error!void {
-    for (it.exec_hooks.items) |h| {
+    for (it.traces.hooks.items) |h| {
         if (h.owner != t or h.dead) continue;
         if (eql(try it.str(h.step.?.cmd), cmd)) h.dead = true;
     }
@@ -1373,8 +1373,8 @@ fn stopSteps(it: *Interp, t: *const CmdTraces, cmd: []const u8) Error!void {
 pub fn addExecHook(it: *Interp, cmd: []const u8, level: u32, strict: bool) Error!void {
     const h = try it.alloc().create(ExecHook);
     h.* = .{ .cmd = try it.alloc().dupe(u8, cmd), .level = level, .strict = strict };
-    try it.exec_hooks.append(it.alloc(), h);
-    if (strict) it.exec_strict += 1;
+    try it.traces.hooks.append(it.alloc(), h);
+    if (strict) it.traces.strict += 1;
     it.epoch += 1;
 }
 
@@ -1384,20 +1384,20 @@ pub fn addExecHook(it: *Interp, cmd: []const u8, level: u32, strict: bool) Error
 pub fn addExecTarget(it: *Interp, c: *interp.Command, level: u32, strict: bool) Error!void {
     const h = try it.alloc().create(ExecHook);
     h.* = .{ .cmd = "", .target = c, .level = level, .strict = strict };
-    try it.exec_hooks.append(it.alloc(), h);
-    if (strict) it.exec_strict += 1;
+    try it.traces.hooks.append(it.alloc(), h);
+    if (strict) it.traces.strict += 1;
     it.epoch += 1;
 }
 
 /// Removes the hook of `addExecTarget` whose command value `match`
 /// accepts. Returns false when there is none.
 pub fn removeExecTarget(it: *Interp, ctx: anytype, comptime match: fn (@TypeOf(ctx), *interp.Command) bool) bool {
-    for (it.exec_hooks.items, 0..) |h, i| {
+    for (it.traces.hooks.items, 0..) |h, i| {
         const c = h.target orelse continue;
         if (!match(ctx, c)) continue;
         h.dead = true;
-        if (h.strict) it.exec_strict -= 1;
-        _ = it.exec_hooks.orderedRemove(i);
+        if (h.strict) it.traces.strict -= 1;
+        _ = it.traces.hooks.orderedRemove(i);
         it.epoch += 1;
         return true;
     }
@@ -1429,11 +1429,11 @@ pub fn removeCommandTarget(it: *Interp, name: []const u8, ops: u8, ctx: anytype,
 
 /// Removes the hook that runs `cmd`. Returns false when no hook runs it.
 pub fn removeExecHook(it: *Interp, cmd: []const u8) bool {
-    for (it.exec_hooks.items, 0..) |h, i| {
+    for (it.traces.hooks.items, 0..) |h, i| {
         if (h.target != null or !eql(h.cmd, cmd)) continue;
         h.dead = true;
-        if (h.strict) it.exec_strict -= 1;
-        _ = it.exec_hooks.orderedRemove(i);
+        if (h.strict) it.traces.strict -= 1;
+        _ = it.traces.hooks.orderedRemove(i);
         it.epoch += 1;
         return true;
     }
@@ -1450,7 +1450,7 @@ pub fn hookedCall(it: *Interp, argv: []const Value, c: ?*Cmd) Error!Value {
 /// Runs the hooks for the call of `command` with `argv`, then the call.
 /// An error or another code of a hook stops the call.
 pub fn callHooked(it: *Interp, command: *interp.Command, argv: []const Value, c: ?*Cmd) Error!Value {
-    if (command == &it.missing or it.exec_quiet != 0) return it.call(command, argv, c);
+    if (command == &it.missing or it.traces.quiet != 0) return it.call(command, argv, c);
     try runExecHooks(it, command, argv, c);
     if (!hasLeaveStep(it)) return it.call(command, argv, c);
     var code: i64 = 0;
@@ -1476,7 +1476,7 @@ pub fn callHooked(it: *Interp, command: *interp.Command, argv: []const Value, c:
 }
 
 fn hasLeaveStep(it: *Interp) bool {
-    for (it.exec_hooks.items) |h| if (h.step) |st| if (st.ops & 8 != 0 and !h.dead and !h.busy) return true;
+    for (it.traces.hooks.items) |h| if (h.step) |st| if (st.ops & 8 != 0 and !h.dead and !h.busy) return true;
     return false;
 }
 
@@ -1489,15 +1489,15 @@ fn stepText(it: *Interp, argv: []const Value) Error![]const u8 {
 /// Runs the script of a trace with the hooks of the interp quiet, so
 /// that no step trace watches the commands of a trace, as in Tcl.
 fn runQuiet(it: *Interp, cmd: Value, words: []const []const u8) Error!?[]const u8 {
-    it.exec_quiet += 1;
-    defer it.exec_quiet -= 1;
+    it.traces.quiet += 1;
+    defer it.traces.quiet -= 1;
     return runHook(it, cmd, words);
 }
 
 /// Runs the `leavestep` traces after a command with the code `code`.
 fn runLeaveSteps(it: *Interp, argv: []const Value, code: i64) Error!void {
     const a = it.alloc();
-    const snapshot = try a.dupe(*ExecHook, it.exec_hooks.items);
+    const snapshot = try a.dupe(*ExecHook, it.traces.hooks.items);
     const res = it.result;
     const res_text = try it.str(res);
     const code_text = try std.fmt.allocPrint(a, "{d}", .{code});
@@ -1522,21 +1522,21 @@ fn runLeaveSteps(it: *Interp, argv: []const Value, code: i64) Error!void {
 /// Tcl adds a level for a substitution only at the top level of `source`
 /// and of `Tcl_EvalEx`, where it does not compile the script.
 pub fn evalSubst(it: *Interp, s: *interp.Script) Error!Value {
-    it.exec_subst += 1;
-    defer it.exec_subst -= 1;
+    it.traces.subst += 1;
+    defer it.traces.subst -= 1;
     return it.evalScript(s);
 }
 
 /// The level of a command for a hook, as in Tcl: 1 for a command of the
 /// top level, one more for each script inside it.
 fn execLevel(it: *Interp) u32 {
-    return it.nest -| it.exec_subst;
+    return it.nest -| it.traces.subst;
 }
 
 fn runExecHooks(it: *Interp, command: *interp.Command, argv: []const Value, c: ?*Cmd) Error!void {
     const level = execLevel(it);
     const a = it.alloc();
-    const snapshot = try a.dupe(*ExecHook, it.exec_hooks.items);
+    const snapshot = try a.dupe(*ExecHook, it.traces.hooks.items);
     var words: ?[5]Value = null;
     for (snapshot) |h| {
         if (h.dead or h.busy or level > h.level) continue;

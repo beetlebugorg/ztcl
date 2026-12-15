@@ -210,7 +210,7 @@ pub fn run(it: *Interp, text: []const u8, opts: Options) Error!Report {
 
 fn copyProbes(it: *Interp, rep: *Report, err_id: u32) Error!void {
     const ra = rep.arena.allocator();
-    const s = it.probes orelse return;
+    const s = it.traces.probes orelse return;
     var ps: std.ArrayList(ProbeInfo) = .empty;
     for (s.probes.items) |p| {
         if (p.id == err_id) continue;

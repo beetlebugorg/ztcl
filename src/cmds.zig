@@ -914,7 +914,7 @@ fn cmdProc(it: *Interp, argv: []const Value, cmd: ?*Cmd) Error!Value {
         };
     };
     it.epoch += 1;
-    if (@import("probe.zig").enabled and it.probes != null) @import("probe.zig").procDefined(it, name, p);
+    if (@import("probe.zig").enabled and it.traces.probes != null) @import("probe.zig").procDefined(it, name, p);
     return Value.empty;
 }
 
@@ -1493,7 +1493,7 @@ fn runCaughtBody(it: *Interp, script: Error!*interp.Script, argv: []const Value,
 fn enterCatch(it: *Interp) bool {
     const probe = @import("probe.zig");
     if (comptime !probe.enabled) return false;
-    const s = it.probes orelse return false;
+    const s = it.traces.probes orelse return false;
     if (s.line_hook == null) return false;
     s.catching += 1;
     return true;
@@ -1501,7 +1501,7 @@ fn enterCatch(it: *Interp) bool {
 
 fn leaveCatch(it: *Interp, on: bool) void {
     if (!on) return;
-    if (it.probes) |s| s.catching -|= 1;
+    if (it.traces.probes) |s| s.catching -|= 1;
 }
 
 fn cmdCatch(it: *Interp, argv: []const Value, cmd: ?*Cmd) Error!Value {

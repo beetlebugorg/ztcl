@@ -13,7 +13,7 @@
 //! - A command that is not a proc. The wrapper of the execution traces
 //!   (`trace.execCall`) runs the probe.
 //! - A variable. The cell gets the form `.traced` with a probe entry.
-//!   The entry does not count in `Interp.var_traces`, so the inline
+//!   The entry does not count in `Interp.traces.vars`, so the inline
 //!   forms of other code stay on.
 //! - An error. `Interp.addErrorText` runs the probe at the first line of
 //!   each error trace.
@@ -205,7 +205,7 @@ pub const LineHook = struct {
 /// such as the body of a loop of the top level.
 pub fn topBase(it: *Interp, script: *const interp.Script) ?u32 {
     if (comptime !enabled) return null;
-    const s = it.probes orelse return null;
+    const s = it.traces.probes orelse return null;
     if (s.line_hook == null or s.top == null or s.top == script or script.cmds.len == 0) return null;
     const c = script.cmds[0];
     const start = @intFromPtr(s.top_text.ptr);
@@ -219,7 +219,7 @@ pub fn topBase(it: *Interp, script: *const interp.Script) ?u32 {
 /// the program file starts.
 pub fn fireTopLine(it: *Interp, line: u32) void {
     if (comptime !enabled) return;
-    const s = it.probes orelse return;
+    const s = it.traces.probes orelse return;
     if (s.busy) return;
     if (s.line_hook) |h| h.f(h.ctx, it, null, line);
 }
@@ -262,7 +262,7 @@ pub var threads: ?ThreadHook = null;
 pub fn evalDebug(x: *Interp, text: []const u8) Error!Value {
     const copy = try x.alloc().dupe(u8, text);
     const script = try x.compile(copy);
-    if (comptime enabled) if (x.probes) |s| if (s.line_hook != null) {
+    if (comptime enabled) if (x.traces.probes) |s| if (s.line_hook != null) {
         s.top = script;
         s.top_text = copy;
     };
@@ -284,7 +284,7 @@ pub const ScriptEntry = struct { script: *interp.Script, proc: *interp.Proc, bas
 /// The compiler of `p` with probes found these scripts. Each compiles
 /// again at its next run, with the probes of its lines.
 pub fn noteScripts(it: *Interp, p: *interp.Proc, bases: *const std.AutoHashMapUnmanaged(*interp.Script, u32)) Allocator.Error!void {
-    const s = it.probes orelse return;
+    const s = it.traces.probes orelse return;
     forgetScripts(s, p);
     var iter = bases.iterator();
     while (iter.next()) |e| {
@@ -296,7 +296,7 @@ pub fn noteScripts(it: *Interp, p: *interp.Proc, bases: *const std.AutoHashMapUn
 
 pub fn scriptOf(it: *Interp, script: *interp.Script) ?ScriptEntry {
     if (comptime !enabled) return null;
-    const s = it.probes orelse return null;
+    const s = it.traces.probes orelse return null;
     for (s.scripts.items) |e| if (e.script == script) return e;
     return null;
 }
@@ -326,10 +326,10 @@ pub fn embedderAlloc(it: *const Interp) Allocator {
 
 /// The state of `it`. The first call makes it.
 pub fn state(it: *Interp) Allocator.Error!*State {
-    if (it.probes) |s| return s;
+    if (it.traces.probes) |s| return s;
     const s = try it.alloc().create(State);
     s.* = .{ .gpa = embedderAlloc(it), .last_left = it.compute_limit };
-    it.probes = s;
+    it.traces.probes = s;
     return s;
 }
 
@@ -441,7 +441,7 @@ fn isPlain(t: []const u8) bool {
 
 /// Removes the probe `id`. Gives false when no probe has the id.
 pub fn remove(it: *Interp, id: u32) bool {
-    const s = it.probes orelse return false;
+    const s = it.traces.probes orelse return false;
     for (s.probes.items, 0..) |p, i| {
         if (p.id != id) continue;
         _ = s.probes.orderedRemove(i);
@@ -454,7 +454,7 @@ pub fn remove(it: *Interp, id: u32) bool {
 fn detach(it: *Interp, p: *Probe) void {
     if (p.proc) |proc| {
         proc.code = null;
-        if (it.probes) |s| forgetScripts(s, proc);
+        if (it.traces.probes) |s| forgetScripts(s, proc);
     }
     if (p.command) |c| trace.removeProbeCommand(it, c);
     if (p.attached) trace.removeProbeVar(it, p.spec.target, p);
@@ -502,12 +502,12 @@ pub fn setSize(s: *State, n: usize) Allocator.Error!void {
 /// `deinit` call it, because the probes point to procs of the heap.
 pub fn dropAll(it: *Interp) void {
     if (comptime !enabled) return;
-    const s = it.probes orelse return;
+    const s = it.traces.probes orelse return;
     for (s.probes.items) |p| detach(it, p);
     clear(s);
     s.ring.deinit(s.gpa);
     s.bases.deinit(s.gpa);
-    it.probes = null;
+    it.traces.probes = null;
 }
 
 /// The copy of the state for `compact`, in the new arena of `c`. Each
@@ -552,7 +552,7 @@ pub fn copyState(s: *State, c: *@import("compact.zig").Copier) Allocator.Error!*
 /// compact dropped the traces. A probe that cannot attach stays in the
 /// list with no entry.
 pub fn attachAll(it: *Interp) void {
-    const s = it.probes orelse return;
+    const s = it.traces.probes orelse return;
     for (s.probes.items) |p| {
         if (p.attached) {
             p.attached = false;
@@ -569,7 +569,7 @@ pub fn attachAll(it: *Interp) void {
 /// moves to the new proc.
 pub fn procDefined(it: *Interp, name: []const u8, p: *interp.Proc) void {
     if (comptime !enabled) return;
-    const s = it.probes orelse return;
+    const s = it.traces.probes orelse return;
     if (s.top_cmd) |c| if (it.frame.parent == null and c.words.len == 4 and c.words[0].kind == .lit) {
         const word = it.str(c.words[0].kind.lit) catch "";
         if (std.mem.eql(u8, word, "proc")) s.bases.put(s.gpa, p, c.words[3].line) catch {};
@@ -590,7 +590,7 @@ fn sameName(a: []const u8, b: []const u8) bool {
 /// caller frees the slice with `embedderAlloc(it)`.
 pub fn linesFor(it: *Interp, p: *interp.Proc) Allocator.Error!?[]u32 {
     if (comptime !enabled) return null;
-    const s = it.probes orelse return null;
+    const s = it.traces.probes orelse return null;
     var out: std.ArrayList(u32) = .empty;
     if (s.line_hook != null) try out.append(s.gpa, all_lines);
     for (s.probes.items) |pr| {
@@ -607,7 +607,7 @@ pub fn linesFor(it: *Interp, p: *interp.Proc) Allocator.Error!?[]u32 {
 /// The `probe` instruction: line `line` of the body of `p` starts.
 pub fn fireLine(it: *Interp, p: *interp.Proc, line: u32) void {
     if (comptime !enabled) return;
-    const s = it.probes orelse return;
+    const s = it.traces.probes orelse return;
     if (s.busy) return;
     if (s.line_hook) |h| h.f(h.ctx, it, p, line);
     for (s.probes.items) |pr| {
@@ -633,7 +633,7 @@ pub fn fireLine(it: *Interp, p: *interp.Proc, line: u32) void {
 /// A command of the top level of the program file starts.
 pub fn fireTop(it: *Interp, c: *interp.Cmd) void {
     if (comptime !enabled) return;
-    const s = it.probes orelse return;
+    const s = it.traces.probes orelse return;
     s.top_cmd = c;
     if (s.busy) return;
     if (s.line_hook) |h| h.f(h.ctx, it, null, c.line);
@@ -642,7 +642,7 @@ pub fn fireTop(it: *Interp, c: *interp.Cmd) void {
 /// A command with a probe ran. `result` is null at the entry.
 pub fn fireCommand(it: *Interp, c: *interp.Command, argv: []const Value, leave: ?struct { code: i64, result: Value }) void {
     if (comptime !enabled) return;
-    const s = it.probes orelse return;
+    const s = it.traces.probes orelse return;
     if (s.busy) return;
     for (s.probes.items) |pr| {
         if (pr.command != c) continue;
@@ -667,7 +667,7 @@ pub fn fireCommand(it: *Interp, c: *interp.Command, argv: []const Value, leave: 
 /// A variable with a probe entry was read, written, or unset.
 pub fn fireVar(it: *Interp, ptr: *anyopaque, name: []const u8, idx: ?[]const u8, op: u8, v: ?Value) void {
     if (comptime !enabled) return;
-    const s = it.probes orelse return;
+    const s = it.traces.probes orelse return;
     const pr: *Probe = @ptrCast(@alignCast(ptr));
     if (op == trace.op_unset) pr.attached = false;
     if (pr.spec.ops & op == 0) return;
@@ -689,7 +689,7 @@ pub fn fireVar(it: *Interp, ptr: *anyopaque, name: []const u8, idx: ?[]const u8,
 /// The first line of an error trace: the command `text` failed.
 pub fn fireError(it: *Interp, text: []const u8) void {
     if (comptime !enabled) return;
-    const s = it.probes orelse return;
+    const s = it.traces.probes orelse return;
     if (s.busy) return;
     if (s.line_hook) |h| if (h.err) |f| f(h.ctx, it, text);
     for (s.probes.items) |pr| {
@@ -989,7 +989,7 @@ pub const Query = struct {
 
 /// The records in order that match `q`. The slice is in `it.alloc()`.
 pub fn select(it: *Interp, q: Query) Error![]const *const Record {
-    const s = it.probes orelse return &.{};
+    const s = it.traces.probes orelse return &.{};
     const a = it.alloc();
     var out: std.ArrayList(*const Record) = .empty;
     const total = s.ring.items.len;
@@ -1173,7 +1173,7 @@ fn cmd(it: *Interp, argv: []const Value, _: ?*interp.Cmd) Error!Value {
         .records => cmdRecords(it, argv[2..]),
         .clear => {
             if (argv.len != 2) return it.wrongArgs("ztcl::probe clear");
-            if (it.probes) |s| clear(s);
+            if (it.traces.probes) |s| clear(s);
             return Value.empty;
         },
         .configure => cmdConfigure(it, argv[2..]),
@@ -1310,7 +1310,7 @@ fn parseId(it: *Interp, v: Value) Error!u32 {
 fn cmdRemove(it: *Interp, args: []const Value) Error!Value {
     if (args.len != 1) return it.wrongArgs("ztcl::probe remove id|all");
     if (std.mem.eql(u8, try it.str(args[0]), "all")) {
-        const s = it.probes orelse return Value.empty;
+        const s = it.traces.probes orelse return Value.empty;
         while (s.probes.items.len > 0) _ = remove(it, s.probes.items[0].id);
         return Value.empty;
     }
@@ -1321,7 +1321,7 @@ fn cmdRemove(it: *Interp, args: []const Value) Error!Value {
 
 fn cmdList(it: *Interp, args: []const Value) Error!Value {
     if (args.len != 0) return it.wrongArgs("ztcl::probe list");
-    const s = it.probes orelse return Value.empty;
+    const s = it.traces.probes orelse return Value.empty;
     const a = it.alloc();
     var out: std.ArrayList(Value) = .empty;
     for (s.probes.items) |p| {

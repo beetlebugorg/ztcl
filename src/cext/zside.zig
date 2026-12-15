@@ -355,8 +355,8 @@ pub fn delete(it: *Interp, name: []const u8, out: *Arg) i32 {
     value.appendElement(it.alloc(), &buf, name, false) catch |e| return codeOf(it, e, out);
     buf.appendSlice(it.alloc(), " {}") catch |e| return codeOf(it, e, out);
     // A delete of the C API runs no execution trace.
-    it.exec_quiet += 1;
-    defer it.exec_quiet -= 1;
+    it.traces.quiet += 1;
+    defer it.traces.quiet -= 1;
     _ = it.eval(buf.items) catch |e| return codeOf(it, e, out);
     return 0;
 }
@@ -642,8 +642,8 @@ pub const ops = struct {
         if (args.len < 4) return it.fail("the operation exec_hook needs 4 arguments", .{});
         const level = try it.int(args[2]);
         // The namespace of the hidden command, with no trace.
-        it.exec_quiet += 1;
-        defer it.exec_quiet -= 1;
+        it.traces.quiet += 1;
+        defer it.traces.quiet -= 1;
         _ = try it.eval("namespace eval ::tcl::cext {}");
         try trace.addExecHook(it, name, @intCast(std.math.clamp(level, 0, std.math.maxInt(u32))), try it.int(args[3]) != 0);
         return Value.empty;

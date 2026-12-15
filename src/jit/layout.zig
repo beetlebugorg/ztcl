@@ -269,8 +269,9 @@ pub fn probe() ?Layout {
     l.it_max_depth = @offsetOf(Interp, "max_depth");
     l.it_nest = @offsetOf(Interp, "nest");
     l.it_max_nest = @offsetOf(Interp, "max_nest");
-    l.it_var_traces = @offsetOf(Interp, "var_traces");
-    inline for (.{ "depth", "lev", "lev_base", "nest", "max_nest", "var_traces" }) |f| {
+    l.it_var_traces = @offsetOf(Interp, "traces") + @offsetOf(interp.Traces, "vars");
+    if (@sizeOf(@FieldType(interp.Traces, "vars")) != 4) return null;
+    inline for (.{ "depth", "lev", "lev_base", "nest", "max_nest" }) |f| {
         if (@sizeOf(@FieldType(Interp, f)) != 4) return null;
     }
     if (@sizeOf(@FieldType(Interp, "max_depth")) != 8) return null;

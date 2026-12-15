@@ -812,7 +812,7 @@ fn threadStart(ctx: ?*anyopaque, x: *Interp, id: u64, script: []const u8) void {
 
 fn threadEnd(ctx: ?*anyopaque, x: *Interp) void {
     const s: *Server = @ptrCast(@alignCast(ctx.?));
-    const st = x.probes orelse return;
+    const st = x.traces.probes orelse return;
     const h = st.line_hook orelse return;
     st.line_hook = null;
     const t: *Target = @ptrCast(@alignCast(h.ctx.?));
@@ -919,7 +919,7 @@ pub fn startChild(gpa: Allocator, x: *Interp, attach_body: []const u8, script: [
 }
 
 pub fn endChild(s: *Server) void {
-    if (s.it.probes) |st| st.line_hook = null;
+    if (s.it.traces.probes) |st| st.line_hook = null;
     const gpa = s.gpa;
     end(s);
     gpa.destroy(s);
@@ -957,7 +957,7 @@ fn onLine(ctx: ?*anyopaque, it: *Interp, p: ?*interp.Proc, line: u32) void {
     const t: *Target = @ptrCast(@alignCast(ctx.?));
     const s = t.s;
     if (s.done.load(.acquire)) return;
-    const st = it.probes orelse return;
+    const st = it.traces.probes orelse return;
     readWaiting(t);
     const place = placeOf(t, st, p, line);
     const reason: ?[]const u8 = why(t, it, p, line, place) catch null;
@@ -1010,7 +1010,7 @@ fn onError(ctx: ?*anyopaque, it: *Interp, cmd: []const u8) void {
     const t: *Target = @ptrCast(@alignCast(ctx.?));
     const s = t.s;
     if (s.done.load(.acquire)) return;
-    const st = it.probes orelse return;
+    const st = it.traces.probes orelse return;
     const all = s.break_errors.load(.acquire);
     if (!all and !(s.break_uncaught.load(.acquire) and st.catching == 0)) return;
     var buf: [400]u8 = undefined;
