@@ -151,10 +151,27 @@ fn zlibDecode(it: *Interp, data: []const u8, size: ?usize, more: ?*More) Error![
     if (data.len < 2 and more == null) return cutFail(it);
     if (data.len < 2 or data[0] & 0x0f != 8 or data[0] >> 4 > 7 or (@as(u16, data[0]) << 8 | data[1]) % 31 != 0)
         return it.failCode(data_code, "incorrect header check", .{});
-    if (data[1] & 0x20 != 0) return it.failCode(data_code, "need dictionary", .{});
-    const r = try unpack(it, data[2..], size, more);
+    // FDICT: the Adler-32 of the dictionary follows the header.
+    var head: usize = 2;
+    if (data[1] & 0x20 != 0) {
+        if (data.len < 6) {
+            if (more) |m| {
+                m.set = true;
+                return "";
+            }
+            return cutFail(it);
+        }
+        const id = std.mem.readInt(u32, data[2..6], .big);
+        if (dict_now.len == 0 or adler32(1, dict_now) != id) {
+            var buf: [10]u8 = undefined;
+            const text = std.fmt.bufPrint(&buf, "{d}", .{id}) catch unreachable;
+            return it.failWords(&.{ "TCL", "ZLIB", "NEED_DICT", text }, "need dictionary", .{});
+        }
+        head = 6;
+    }
+    const r = try unpack(it, data[head..], size, more);
     if (more) |m| if (m.set) return m.part;
-    const end = 2 + r.used;
+    const end = head + r.used;
     if (data.len - end < 4 and more != null) {
         more.?.set = true;
         return r.bytes;
@@ -282,8 +299,16 @@ fn writeHead(ww: *std.Io.Writer, container: flate.Container, level: u4, head: Gz
             const lvl: u8 = if (level < 2) 0 else if (level < 6) 1 else if (level == 6) 2 else 3;
             const cmf: u16 = 0x78;
             var flg: u16 = @as(u16, lvl) << 6;
+            if (dict_now.len > 0) flg |= 0x20;
             flg += 31 - ((cmf << 8 | flg) % 31);
             ww.writeAll(&.{ @intCast(cmf), @intCast(flg) }) catch return error.OutOfMemory;
+            // FDICT: the Adler-32 of the dictionary. The data does not
+            // copy from it, which a decoder allows.
+            if (dict_now.len > 0) {
+                var id: [4]u8 = undefined;
+                std.mem.writeInt(u32, &id, adler32(1, dict_now), .big);
+                ww.writeAll(&id) catch return error.OutOfMemory;
+            }
         },
         .gzip => {
             var flags: u8 = 0;
@@ -367,21 +392,28 @@ fn storedBlocks(w: *std.Io.Writer, data: []const u8) std.Io.Writer.Error!void {
 /// and `part` holds the bytes that decode before the end.
 const More = struct { set: bool = false, part: []const u8 = "" };
 
+/// The preset dictionary of the stream at work (`Stream.dict`): the
+/// header of the zlib form names it, and a decode starts with it as the
+/// output before the data, so the data can copy from it.
+threadlocal var dict_now: []const u8 = "";
+
 /// The bytes that the raw deflate `data` gives before it ends. Tcl gives
 /// the same on a cut stream (tclZlib.c, Tcl_ZlibStreamGet: Z_BUF_ERROR is no error).
 fn partialBytes(it: *Interp, data: []const u8) Error![]const u8 {
     const a = it.alloc();
     var cap: usize = @max(data.len * 4, 1024);
     while (true) {
-        const buf = try a.alloc(u8, cap);
-        const r = inflate.inflatePartial(buf, data);
+        const d = dict_now;
+        const buf = try a.alloc(u8, d.len + cap);
+        @memcpy(buf[0..d.len], d);
+        const r = inflate.inflatePartialFrom(buf, data, d.len);
         if (r.err) |e| if (e == error.TooLong) {
             a.free(buf);
             try charge(it, cap);
             cap *= 2;
             continue;
         };
-        return buf[0..r.n];
+        return buf[d.len..r.n];
     }
 }
 
@@ -394,8 +426,10 @@ fn unpack(it: *Interp, data: []const u8, size: ?usize, more: ?*More) Error!Unpac
     const a = it.alloc();
     var cap: usize = size orelse @max(data.len * 4, 1024);
     while (true) {
-        const buf = try a.alloc(u8, cap);
-        const r = inflate.inflateUsed(buf, data) catch |e| {
+        const d = dict_now;
+        const buf = try a.alloc(u8, d.len + cap);
+        @memcpy(buf[0..d.len], d);
+        const r = inflate.inflateFrom(buf, data, d.len) catch |e| {
             a.free(buf);
             switch (e) {
                 error.TooLong => {
@@ -416,7 +450,7 @@ fn unpack(it: *Interp, data: []const u8, size: ?usize, more: ?*More) Error!Unpac
                 error.BadData => return it.failCode(data_code, "{s}", .{if (it.tcl9()) inflate.msg else "invalid compressed data"}),
             }
         };
-        return .{ .bytes = buf[0..r[0]], .used = r[1] };
+        return .{ .bytes = buf[d.len..r[0]], .used = r[1] };
     }
 }
 
@@ -531,6 +565,29 @@ test "zlib: each form gives the data back, at each level" {
     try std.testing.expectEqualStrings("1 1 1 1 1 1 1 1 1 1 1 1 1 {} 891568578 38600999", got);
 }
 
+test "zlib: a stream with a preset dictionary" {
+    const got = try evalOk(
+        \\set d "the quick brown fox"
+        \\set data [string repeat "the quick brown fox jumps " 20]
+        \\set s [zlib stream compress]
+        \\$s put -dictionary $d -finalize $data
+        \\set c [$s get]
+        \\$s close
+        \\set out [list [catch {zlib decompress $c} e o] $e [dict get $o -errorcode] [zlib adler32 $d]]
+        \\set t [zlib stream decompress -dictionary $d]
+        \\$t put $c
+        \\lappend out [expr {[$t get] eq $data}]
+        \\$t close
+        \\set t [zlib stream decompress]
+        \\$t put -dictionary wrong $c
+        \\lappend out [catch {$t get} e] $e
+        \\$t close
+        \\set out
+    );
+    defer std.testing.allocator.free(got);
+    try std.testing.expectEqualStrings("1 {need dictionary} {TCL ZLIB NEED_DICT 1200490292} 1200490292 1 1 {need dictionary}", got);
+}
+
 test "zlib: bad data and the header of gzip" {
     const got = try evalOk(
         \\set out {}
@@ -569,6 +626,8 @@ pub const Stream = struct {
     emitted: usize = 0,
     seen: usize = 0,
     head_value: Value = Value.empty,
+    /// The preset dictionary of the zlib and raw forms, or empty.
+    dict: []const u8 = "",
 
     fn container(s: *const Stream) flate.Container {
         return switch (s.mode) {
@@ -604,7 +663,7 @@ fn newStream(it: *Interp, args: []const Value) Error!Value {
         } else if (std.mem.eql(u8, opt, "-header") and mode == .gzip) {
             try parseHeader(it, args[i + 1], &s.head);
         } else if (std.mem.eql(u8, opt, "-dictionary")) {
-            return it.failCode("TCL ZLIB UNSUPPORTED", "zlib dictionaries are not supported yet", .{});
+            s.dict = try a.dupe(u8, try bytesOf(it, args[i + 1]));
         } else return it.failWords(&.{ "TCL", "LOOKUP", "INDEX", "option", opt }, "bad option \"{s}\": must be -dictionary, -header, or -level", .{opt});
     }
     // Tcl: tclZlib.c, Tcl_ZlibStreamInit: the name is ::tcl::zlib::streamcmd_N.
@@ -715,7 +774,8 @@ pub fn streamCmd(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
                 flush = .finalize;
                 i += 1;
             } else if (is(o, "-dictionary")) {
-                return it.failCode("TCL ZLIB UNSUPPORTED", "zlib dictionaries are not supported yet", .{});
+                s.dict = try it.alloc().dupe(u8, try bytesOf(it, args[i + 1]));
+                i += 2;
             } else return it.failWords(&.{ "TCL", "LOOKUP", "INDEX", "option", o }, "bad option \"{s}\": must be -dictionary, -finalize, -flush, or -fullflush", .{o});
         }
         payload = try bytesOf(it, args[args.len - 1]);
@@ -727,6 +787,9 @@ pub fn streamCmd(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
 /// Gives `payload` to the stream, and ends a block or the data as `flush` says.
 pub fn feed(it: *Interp, s: *Stream, flush: Flush, payload: []const u8) Error!void {
     try charge(it, payload.len);
+    const before = dict_now;
+    dict_now = s.dict;
+    defer dict_now = before;
     const a = it.alloc();
     if (s.compressing()) {
         if (s.done) return it.fail("stream is finalized", .{});
@@ -783,6 +846,9 @@ threadlocal var chan_mode: bool = false;
 
 pub fn pump(it: *Interp, s: *Stream) Error!void {
     if (s.done or s.compressing() or s.input.items.len == s.seen) return;
+    const before = dict_now;
+    dict_now = s.dict;
+    defer dict_now = before;
     var more: More = .{};
     const r = decodeStream(it, s, &more) catch |e| {
         if (e == error.TclError and !chan_mode and it.error_code == .str and std.mem.eql(u8, it.error_code.str, data_code))
@@ -819,16 +885,16 @@ fn decodeStream(it: *Interp, s: *Stream, more: *More) Error![]const u8 {
 pub const Push = struct {
     wr: Stream,
     rd: Stream,
-    /// The `-dictionary` of the channel. Dictionaries are not supported:
-    /// a channel with one gives an error when data goes through.
+    /// The `-dictionary` of the channel: each side uses it.
     dict: []const u8 = "",
 
     /// Runs the method of a transform and gives its bytes. `write`
     /// holds the data, `flush` and `finalize` end the output.
     pub fn handle(z: *Push, it: *Interp, method: []const u8, data: ?[]const u8) Error![]const u8 {
         const is = std.mem.eql;
+        z.wr.dict = z.dict;
+        z.rd.dict = z.dict;
         if (is(u8, method, "write") or is(u8, method, "read")) {
-            if (z.dict.len > 0) return it.failCode("TCL ZLIB UNSUPPORTED", "zlib dictionaries are not supported yet", .{});
             const s = if (method[0] == 'w') &z.wr else &z.rd;
             if (s.compressing()) {
                 try feed(it, s, .none, data.?);
@@ -856,6 +922,7 @@ pub const Push = struct {
     /// A sync flush of the write side: the bytes go below.
     pub fn syncFlush(z: *Push, it: *Interp) Error![]const u8 {
         if (z.wr.done) return "";
+        z.wr.dict = z.dict;
         try feed(it, &z.wr, .sync, "");
         return take(it, &z.wr);
     }

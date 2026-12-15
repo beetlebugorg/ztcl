@@ -222,7 +222,14 @@ pub fn inflate(out: []u8, in: []const u8) Error!usize {
 /// `inflate`, and the count of bytes of `in` that the stream used: a
 /// trailer of the zlib or gzip form comes after them.
 pub fn inflateUsed(out: []u8, in: []const u8) Error![2]usize {
-    var s: State = .{ .in = in, .out = out };
+    return inflateFrom(out, in, 0);
+}
+
+/// `inflateUsed` with the first `start` bytes of `out` as the output
+/// before the data: a preset dictionary that the data can copy from. The
+/// count of output includes them.
+pub fn inflateFrom(out: []u8, in: []const u8, start: usize) Error![2]usize {
+    var s: State = .{ .in = in, .out = out, .n = start };
     while (true) {
         const last = try s.bits(1);
         switch (try s.bits(2)) {
@@ -251,6 +258,51 @@ test "inflate: the output of the Zig compressor" {
     try std.testing.expectEqual(text.items.len, try inflate(out, cw.written()));
     try std.testing.expectEqualSlices(u8, text.items, out);
     try std.testing.expectError(error.TooLong, inflate(out[0 .. out.len - 1], cw.written()));
+}
+
+test "inflate: a copy from the dictionary before the data" {
+    // Fixed block: a match of length 3 at distance 3, then the end. The
+    // window starts with "abc".
+    var out: [8]u8 = "abc\x00\x00\x00\x00\x00".*;
+    // Bits: BFINAL 1, BTYPE 01; length code 257 (len 3) = 0000001;
+    // distance code 2 (dist 3) = 00010; end 256 = 0000000.
+    var bw: u32 = 0;
+    var nb: u5 = 0;
+    var bytes: [4]u8 = .{ 0, 0, 0, 0 };
+    var bi: usize = 0;
+    const put = struct {
+        fn f(v: u32, n: u5, acc: *u32, cnt: *u5, buf: *[4]u8, idx: *usize) void {
+            var i: u5 = 0;
+            while (i < n) : (i += 1) {
+                acc.* |= ((v >> i) & 1) << cnt.*;
+                cnt.* += 1;
+                if (cnt.* == 8) {
+                    buf[idx.*] = @intCast(acc.* & 0xff);
+                    idx.* += 1;
+                    acc.* = 0;
+                    cnt.* = 0;
+                }
+            }
+        }
+    }.f;
+    // Huffman codes go most significant bit first.
+    const rev = struct {
+        fn f(v: u32, n: u5) u32 {
+            var r: u32 = 0;
+            var i: u5 = 0;
+            while (i < n) : (i += 1) r |= ((v >> i) & 1) << (n - 1 - i);
+            return r;
+        }
+    }.f;
+    put(1, 1, &bw, &nb, &bytes, &bi);
+    put(1, 2, &bw, &nb, &bytes, &bi);
+    put(rev(1, 7), 7, &bw, &nb, &bytes, &bi);
+    put(rev(2, 5), 5, &bw, &nb, &bytes, &bi);
+    put(rev(0, 7), 7, &bw, &nb, &bytes, &bi);
+    if (nb > 0) bytes[bi] = @intCast(bw);
+    const r = try inflateFrom(&out, &bytes, 3);
+    try std.testing.expectEqualStrings("abcabc", out[0..r[0]]);
+    try std.testing.expectError(error.BadData, inflate(out[0..], &bytes));
 }
 
 test "inflate: a stored block and bad input" {
@@ -282,7 +334,12 @@ pub const Partial = struct { n: usize, used: usize, err: ?Error };
 /// broken stream (common in PDF files) gives the bytes decoded up to
 /// the error. `error.TooLong` means that `out` was full.
 pub fn inflatePartial(out: []u8, in: []const u8) Partial {
-    var s: State = .{ .in = in, .out = out };
+    return inflatePartialFrom(out, in, 0);
+}
+
+/// `inflatePartial` after the `start` bytes of a dictionary (`inflateFrom`).
+pub fn inflatePartialFrom(out: []u8, in: []const u8, start: usize) Partial {
+    var s: State = .{ .in = in, .out = out, .n = start };
     while (true) {
         const last = s.bits(1) catch |e| return .{ .n = s.n, .used = s.pos, .err = e };
         const kind = s.bits(2) catch |e| return .{ .n = s.n, .used = s.pos, .err = e };

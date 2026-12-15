@@ -218,10 +218,13 @@ command zlib {
         summary {Makes a stream object for data in parts.}
         description {
             Makes a command that compresses or decompresses data in parts. MODE is as for `zlib push`. The object has the subcommands `put`, `get`, `flush`, `finalize`, `reset`, `close`, and `checksum`.
+
+            The option `-dictionary`, also of `put`, gives a preset dictionary. A compress stream names it in the zlib header, with its Adler-32; ztcl does not copy from it in the data. A decompress stream needs the same dictionary for such data, or fails with `need dictionary` and the error code `TCL ZLIB NEED_DICT ID`.
         }
         returns {The name of the stream command.}
         see {{zlib compress} {zlib decompress} {zlib push}}
         example {set s [zlib stream compress]; $s put -finalize abc; set r [zlib decompress [$s get]]; $s close; set r} abc
+        example {set s [zlib stream compress -dictionary hello]; $s put -finalize abc; set c [$s get]; $s close; catch {zlib decompress $c} e o; dict get $o -errorcode} {TCL ZLIB NEED_DICT 103547413}
         error {zlib stream bogus} {bad mode "bogus": must be compress, decompress, deflate, gunzip, gzip, or inflate} {TCL LOOKUP INDEX mode bogus}
     }
 }
