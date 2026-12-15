@@ -64,6 +64,12 @@ check coord core {
     sh [shellQuote [runner]] --allow file,channels,exec,env --tclsh tests/dev/coord.tcl
 }
 
+# The separation of the branches in flight (./dev sep, ztcl#2497), on a
+# small repository of its own.
+check sep core {
+    sh [shellQuote [runner]] --allow file,channels,exec,env --tclsh tests/dev/sep.tcl
+}
+
 # The unit tests of the `ztcl` program.
 check unit core {
     zigTests [zig build test --summary all]
@@ -308,10 +314,4 @@ check sqlite-fresh sqlite -limit 900 {
     case "the package $hash" ok
 }
 
-}
-
-# The separation of the branches in flight (./dev sep, ztcl#2497), on a
-# small repository of its own.
-check sep core {
-    sh [shellQuote [runner]] --allow file,channels,exec,env --tclsh tests/dev/sep.tcl
 }
