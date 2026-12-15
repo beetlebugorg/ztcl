@@ -1,0 +1,1 @@
+- **A host step for vwait (beetlebugorg/ztk#2412).** `event.Host.step` runs one pass of the loop of the embedder in `vwait` of Tcl 9.1, so an embedder with its own loop keeps the options of TIP 455.

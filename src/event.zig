@@ -42,6 +42,12 @@ pub const Host = struct {
     /// events from its own loop (`ztcl-host.wasm`): then `vwait` and
     /// `after ms` with no script give an error.
     sleep: ?*const fn (ctx: ?*anyopaque, micros: i64) void,
+    /// One pass of the loop of the host, which may wait for an event, in
+    /// place of `doOne(it, true, false)` in `vwait` of Tcl 9.1. Gives
+    /// false when no event can come. Null: the loop of ztcl. A host with
+    /// a loop of its own, such as the windows of ztk, sets it, and its
+    /// pass calls `doOne(it, false, false)` while `hasWatches` is true.
+    step: ?*const fn (ctx: ?*anyopaque, it: *Interp) Error!bool = null,
 };
 
 /// The microseconds of the next event of the loop of `it`: the time of
@@ -132,10 +138,10 @@ pub const Mask = struct { files: bool = false, timers: bool = false, idle: bool 
 
 /// A channel that a `vwait` waits on: `hit` turns true when it can
 /// read, or write.
-const Probe = struct { it: *Interp, name: []const u8, write: bool, hit: *bool };
+pub const Probe = struct { it: *Interp, name: []const u8, write: bool, hit: *bool };
 
-/// True when channels have handlers of `fileevent`, or a watch of
-/// `ztcl::device` is active. An embedder with a loop of its own calls
+/// True when channels have handlers of `fileevent`, a `vwait` waits on
+/// a channel or has a time limit, or a watch of `ztcl::device` is active. An embedder with a loop of its own calls
 /// `doOne(it, false, false)` in each pass then, so the handlers and the
 /// scripts of the readings run.
 pub fn hasWatches(it: *Interp) bool {
@@ -145,7 +151,7 @@ pub fn hasWatches(it: *Interp) bool {
         while (root.parent) |p| root = p;
         break :blk root.events orelse return false;
     };
-    return s.watches.items.len > 0;
+    return s.watches.items.len > 0 or s.probes.items.len > 0 or s.timers.items.len > 0;
 }
 
 /// Makes the message queue of the thread of `it` a source of the loop.
@@ -1007,7 +1013,7 @@ fn vwaitTimeUp(_: *Interp, ctx: *anyopaque) Error!void {
 /// the order that they came, such as `variable ::a readable sock4`, and
 /// `timeleft N` at the end with a time. The options `-no...events` hold
 /// back a kind of event while the command waits.
-fn vwait9(it: *Interp, argv: []const Value) Error!Value {
+pub fn vwait9(it: *Interp, argv: []const Value) Error!Value {
     if (argv.len == 1) return Value.empty;
     const a = it.alloc();
     const Kind = enum { variable, readable, writable };
@@ -1062,7 +1068,7 @@ fn vwait9(it: *Interp, argv: []const Value) Error!Value {
         if (timeout != null and ms == 0) return Value.empty;
         if (all and ms > 0) return it.failCode("NONE", "", .{});
     }
-    if (it.event_host) |h| if (h.sleep == null) {
+    if (it.event_host) |h| if (h.sleep == null and h.step == null) {
         // The error names the variable, as the vwait of 8.6 does.
         if (conds.items.len == 1 and conds.items[0].kind == .variable)
             return it.fail("can't wait for variable \"{s}\": the host runs the events", .{conds.items[0].name});
@@ -1161,7 +1167,8 @@ fn vwait9(it: *Interp, argv: []const Value) Error!Value {
         if (conds.items.len > 0 and (if (all) count == conds.items.len else count > 0)) break;
         if (time_up) break;
         if (it.compute_limit == 0) try it.limitOut();
-        const got = try doOne(it, true, false);
+        const step = if (it.event_host) |h| h.step else null;
+        const got = if (step) |f| try f(it.event_host.?.ctx, it) else try doOne(it, true, false);
         if (limit.exceeded(it)) return limitExceeded(it);
         if (!got) {
             if (conds.items.len == 0) return it.fail("can't wait: would wait forever", .{});

@@ -6397,6 +6397,25 @@ test "vwait of 9.1 takes the options of TIP 455" {
     try std.testing.expectError(error.TclError, it.eval("vwait -timeout 1 ::x"));
 }
 
+test "vwait of 9.1 runs the step of the host in place of the loop of ztcl" {
+    const Host = struct {
+        var steps: u32 = 0;
+        fn step(_: ?*anyopaque, x: *tcl.Interp) tcl.Error!bool {
+            steps += 1;
+            if (steps == 3) _ = try x.eval("set ::x 1");
+            return true;
+        }
+    };
+    var it: tcl.Interp = undefined;
+    try it.init(std.testing.allocator);
+    defer it.deinit();
+    try it.allow(@backingInt(tcl.interp.Capability.event));
+    try it.setTclVersion(.v9_1);
+    it.event_host = .{ .now = bgNow, .sleep = bgSleep, .step = Host.step };
+    try std.testing.expectEqualStrings("variable x", try it.str(try it.eval("vwait -extended x")));
+    try std.testing.expectEqual(@as(u32, 3), Host.steps);
+}
+
 test "fconfigure -nodelay and -keepalive of a socket in Tcl 9 (TIP 344), and the order of the options" {
     var it: tcl.Interp = undefined;
     try it.init(std.testing.allocator);
