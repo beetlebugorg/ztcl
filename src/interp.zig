@@ -4037,6 +4037,32 @@ pub const Interp = struct {
         if (it.cmd_values.count() != 0) {
             if (it.cmd_values.get(.{ .ptr = @intFromPtr(name.ptr), .len = name.len })) |c| return c;
         }
+        // The places of `commandKey`, with one lookup of the table for
+        // each place in place of a lookup of the key and then of the
+        // command (ztcl#2469). A miss takes the full path, which also
+        // makes the built-in ensembles.
+        if (std.mem.indexOf(u8, name, ":::") == null) {
+            if (name.len >= 2 and name[0] == ':' and name[1] == ':') {
+                if (it.commands.get(name)) |c| return c;
+            } else {
+                if (it.ns.len > 0) {
+                    var buf: [256]u8 = undefined;
+                    if (std.fmt.bufPrint(&buf, "{s}::{s}", .{ it.ns, name })) |full| {
+                        if (it.commands.get(full)) |c| return c;
+                    } else |_| {}
+                }
+                if (it.ns_paths.count() != 0) {
+                    if (it.ns_paths.get(it.ns)) |path| {
+                        var buf: [256]u8 = undefined;
+                        for (path) |space| {
+                            const full = if (space.len == 0) name else std.fmt.bufPrint(&buf, "{s}::{s}", .{ space, name }) catch continue;
+                            if (it.commands.get(full)) |c| return c;
+                        }
+                    }
+                }
+                if (it.commands.get(name)) |c| return c;
+            }
+        }
         const key = it.commandKey(name) orelse return null;
         return it.commands.get(key);
     }

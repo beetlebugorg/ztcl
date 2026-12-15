@@ -1,0 +1,1 @@
+- **A command lookup hashes the name one time for each place** (#2469): a lookup that a site cache misses, such as the call of an object by a variable, gets the command at each place of the lookup in one probe of the table.
