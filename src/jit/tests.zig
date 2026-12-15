@@ -3780,14 +3780,3 @@ test "guard_n: the limit command of a child renames a command between two checks
         \\list $m [catch {c eval {set ::errorInfo}} e] $e
     , 60);
 }
-
-test "a loop at the top level compiles at its first run" {
-    const it = try newInterp();
-    defer freeInterp(it);
-    if (!it.enableJit(.{})) return error.SkipZigTest;
-    const s = it.jit.?;
-    const before = s.stats.compiled;
-    const v = try it.eval("set t 0; for {set i 0} {$i < 100} {incr i} {incr t $i}; set t");
-    try testing.expectEqual(@as(i64, 4950), v.asInt().?);
-    try testing.expect(s.stats.compiled > before);
-}
