@@ -542,6 +542,14 @@ const Emitter = struct {
             .add => try s.aluRR(.add, .rax, y),
             .sub => try s.aluRR(.sub, .rax, y),
             .mul => try s.imulRR(.rax, y),
+            .bitand, .bitor, .bitxor => {
+                try s.aluRR(switch (op) {
+                    .bitand => .@"and",
+                    .bitor => .@"or",
+                    else => .xor,
+                }, .rax, y);
+                return;
+            },
             else => {
                 try s.aluRR(.cmp, .rax, y);
                 try s.setcc(compareCond(op), .rax);

@@ -483,6 +483,14 @@ const Emitter = struct {
         switch (op) {
             .add => try s.opR(.adds, rax, rax, y, .lsl, 0),
             .sub => try s.opR(.subs, rax, rax, y, .lsl, 0),
+            .bitand, .bitor, .bitxor => {
+                try s.opR(switch (op) {
+                    .bitand => .@"and",
+                    .bitor => .orr,
+                    else => .eor,
+                }, rax, rax, y, .lsl, 0);
+                return;
+            },
             .mul => {
                 try s.mul(t16, rax, y);
                 try s.smulh(tmp, rax, y);

@@ -239,8 +239,14 @@ pub fn binKind(op: expr.BinOp, x: Kind, y: Kind) ?Kind {
     return switch (op) {
         .add, .sub, .mul, .div => if (x == .int and y == .int) .int else .double,
         .mod => if (x == .int and y == .int) .int else null,
+        .bitand, .bitor, .bitxor => if (x == .int and y == .int) .int else null,
         else => null,
     };
+}
+
+/// `&`, `|`, and `^`: on two integers, no overflow and no exit.
+pub fn isBit(op: expr.BinOp) bool {
+    return op == .bitand or op == .bitor or op == .bitxor;
 }
 
 const Builder = struct {
@@ -576,7 +582,7 @@ pub fn inlineOp(op: expr.BinOp, x: Kind, y: Kind) bool {
     if (isCompare(op)) return true;
     return switch (op) {
         .add, .sub, .mul, .div => true,
-        .mod => x == .int and y == .int,
+        .mod, .bitand, .bitor, .bitxor => x == .int and y == .int,
         else => false,
     };
 }
@@ -610,7 +616,10 @@ fn exitsAt(i: vm.Ins, stack: []const Kind, slots: []const Kind, b: *const Builde
     if (!noCall(i, stack, slots, b)) return false;
     return switch (i.op) {
         .incr, .incr_drop, .incr_value => true,
-        .bin_vv, .bin_vi, .binary => !isCompare(@fromBackingInt(@intCast(i.x))),
+        .bin_vv, .bin_vi, .binary => blk: {
+            const op: expr.BinOp = @fromBackingInt(@intCast(i.x));
+            break :blk !isCompare(op) and !isBit(op);
+        },
         .mathfunc => mathExits(@fromBackingInt(@intCast(i.x)), stack[stack.len - i.a ..]),
         else => false,
     };
