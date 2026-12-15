@@ -41,6 +41,7 @@ pub const Layout = struct {
     tag_int: u8,
     tag_double: u8,
     tag_str: u8,
+    tag_bytes: u8,
     tag_list: u8,
     /// The offset of the integer, the double, the string pointer, and the
     /// list object. `value_len` is the offset of the two lengths.
@@ -162,6 +163,7 @@ pub fn probe() ?Layout {
     l.tag_int = @backingInt(VTag.int);
     l.tag_double = @backingInt(VTag.double);
     l.tag_str = @backingInt(VTag.str);
+    l.tag_bytes = @backingInt(VTag.bytes);
     l.tag_list = @backingInt(VTag.list);
 
     // The payloads of a Value.

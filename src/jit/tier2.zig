@@ -350,6 +350,10 @@ const Builder = struct {
         switch (i.op) {
             .ret, .foreach_init, .foreach_init_lists => return false,
             .guard, .guard_n, .step, .jump => {},
+            // The kind of the slot stays: a cell in a register holds a
+            // number, which has no list form to make, and a cell of the
+            // kind `any` stays `any`.
+            .list_shimmer => {},
             .jump_false, .jump_true => pop(stack, 1),
             .jf_vv, .jf_vi => {},
             .to_bool => stack.items[top - 1] = .int,
@@ -588,7 +592,12 @@ pub fn noCall(i: vm.Ins, stack: []const Kind, slots: []const Kind, b: anytype) b
     const top = stack.len;
     return switch (i.op) {
         .guard, .guard_n, .step, .jump, .pop, .push, .push_empty => true,
-        .load => slots[b.slotIndex(i.a)] != .any,
+        // A check of the cell: a plain cell with no text has nothing to
+        // change, and the other cells exit to tier 1 (#2446).
+        .list_shimmer => true,
+        // A slot in its cell: a copy of a plain cell, and an exit for
+        // each other cell, whose read can run a trace (#2446).
+        .load => true,
         .store, .store_pop => slots[b.slotIndex(i.a)] != .any and stack[top - 1] == slots[b.slotIndex(i.a)],
         .jump_false, .jump_true, .to_bool => stack[top - 1] == .int,
         .jf_vv => inlineOp(@fromBackingInt(@intCast(i.x)), slots[b.slotIndex(i.a)], slots[b.slotIndex(i.b)]),
@@ -609,7 +618,8 @@ pub fn noCall(i: vm.Ins, stack: []const Kind, slots: []const Kind, b: anytype) b
 fn exitsAt(i: vm.Ins, stack: []const Kind, slots: []const Kind, b: *const Builder) bool {
     if (!noCall(i, stack, slots, b)) return false;
     return switch (i.op) {
-        .incr, .incr_drop, .incr_value => true,
+        .incr, .incr_drop, .incr_value, .list_shimmer => true,
+        .load => slots[b.slotIndex(i.a)] == .any,
         .bin_vv, .bin_vi, .binary => !isCompare(@fromBackingInt(@intCast(i.x))),
         .mathfunc => mathExits(@fromBackingInt(@intCast(i.x)), stack[stack.len - i.a ..]),
         else => false,

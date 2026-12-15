@@ -539,6 +539,7 @@ const Emitter = struct {
         }
         switch (i.op) {
             .guard, .guard_n, .step, .pop => {},
+            .list_shimmer => try e.listShimmer(pc),
             .push_empty => {
                 try e.ctx(rax);
                 try e.s.ldr(rax, rax, @offsetOf(jit.EnterCtx, "empty"));
@@ -562,7 +563,7 @@ const Emitter = struct {
                 try e.s.ldr(rax, abi.code, l.code_lits);
                 try e.copy(abi.stack, @as(i64, d) * l.value_size, rax, @as(i64, i.a) * l.value_size);
             },
-            .load => try s.movRR(e.place(d), e.slotReg(i.a).?),
+            .load => if (e.slotReg(i.a)) |r| try s.movRR(e.place(d), r) else try e.loadPlain(pc),
             .store, .store_pop => try s.movRR(e.slotReg(i.a).?, e.place(d - 1)),
             .to_bool => {
                 const r = e.place(d - 1);
@@ -1204,6 +1205,33 @@ const Emitter = struct {
         try e.s.str(.zr, rcx, l.obj_own_stamp);
         s.bind(keep);
         return true;
+    }
+
+    /// `load` of a slot in its cell in a part with no call (#2446), as
+    /// in the code for x86-64.
+    fn loadPlain(e: *Emitter, pc: u32) Error!void {
+        const l = e.l;
+        try e.settle(pc);
+        const out = try e.guardExit(pc, e.left[pc - e.p.head]);
+        try e.cellPtr(e.code.ins[pc].a, rax);
+        try e.cmpByte(rax, l.var_tag, l.var_val);
+        try e.s.bcond(.ne, out);
+        try e.copy(abi.stack, @as(i64, e.depth(pc)) * l.value_size, rax, l.var_payload);
+    }
+
+    /// `list_shimmer` as a check (#2446), as in the code for x86-64.
+    fn listShimmer(e: *Emitter, pc: u32) Error!void {
+        const l = e.l;
+        const i = e.code.ins[pc];
+        if (e.slotReg(i.a) != null or e.slotD(i.a) != null) return;
+        const out = try e.guardExit(pc, e.left[pc - e.p.head]);
+        try e.cellPtr(i.a, rax);
+        try e.cmpByte(rax, l.var_tag, l.var_val);
+        try e.s.bcond(.ne, out);
+        try e.cmpByte(rax, l.var_payload + l.value_tag, l.tag_str);
+        try e.s.bcond(.eq, out);
+        try e.cmpByte(rax, l.var_payload + l.value_tag, l.tag_bytes);
+        try e.s.bcond(.eq, out);
     }
 
     fn loadCell(e: *Emitter, pc: u32) Error!bool {

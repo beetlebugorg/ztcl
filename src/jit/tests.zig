@@ -2288,6 +2288,42 @@ test "tier 2: sum, and the compute limit at each step of the loop" {
     while (limit <= full) : (limit += 1) try sameLimit(sum_script, limit, 0);
 }
 
+const shimmer_script =
+    \\proc a {l n} { set s 0; for {set i 0} {$i < $n} {incr i} { incr s [lindex $l [expr {$i % 8}]] }; return $s }
+    \\a {1 2 3 4 5 6 7 8} 60
+;
+
+test "tier 2: list_shimmer of a list is a check with no call (#2446)" {
+    if (!jit.built) return error.SkipZigTest;
+    const it = try newInterp();
+    defer freeInterp(it);
+    try defineProcs(it, shimmer_script);
+    var p = (try planOf(it, "a", &.{ .{ "i", .int }, .{ "s", .int }, .{ "n", .int } })).?;
+    defer p.deinit();
+    const code = try procCode(it, "a");
+    var found = false;
+    for (p.head..p.back + 1) |pc| if (code.ins[pc].op == .list_shimmer) {
+        found = true;
+        try testing.expect(p.noCallAt(code, @intCast(pc)));
+    };
+    try testing.expect(found);
+    // A string list, a list, bytes, and a list that the loop sets again
+    // to text: each pass gives what the interpreter gives.
+    try sameT2(shimmer_script, 1);
+    try sameT2(
+        \\proc b {l n} { set s 0; for {set i 0} {$i < $n} {incr i} { incr s [lindex $l [expr {$i % 3}]]; if {$i == 20} { set l "7 8 9" } }; return $s }
+        \\list [b [string trim " 1 2 3 "] 50] [b [encoding convertto utf-8 "4 5 6"] 50]
+    , 1);
+    const ref = try runMode(shimmer_script, false, std.math.maxInt(u64), 0);
+    defer ref.deinit();
+    const at = std.mem.indexOf(u8, ref.text, "steps: ").?;
+    const full = try std.fmt.parseInt(u64, std.mem.sliceTo(ref.text[at + 7 ..], '\n'), 10);
+    test_tier2 = true;
+    defer test_tier2 = false;
+    var limit: u64 = 0;
+    while (limit <= full) : (limit += 1) try sameLimit(shimmer_script, limit, 0);
+}
+
 test "tier 2: foreach with two or more lists" {
     if (!jit.built) return error.SkipZigTest;
     // Doubles and integers in the slots, a list that ends first, and a

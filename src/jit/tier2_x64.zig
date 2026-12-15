@@ -591,6 +591,7 @@ const Emitter = struct {
         }
         switch (i.op) {
             .guard, .guard_n, .step, .pop => {},
+            .list_shimmer => try e.listShimmer(pc),
             .push_empty => {
                 try s.movRM(.rax, ctxSlot());
                 try s.movRM(.rax, .{ .base = .rax, .disp = @offsetOf(jit.EnterCtx, "empty") });
@@ -611,7 +612,7 @@ const Emitter = struct {
                 try s.movRM(.rax, .{ .base = abi.code, .disp = @intCast(l.code_lits) });
                 try e.copy(abi.stack, @as(i64, d) * l.value_size, .rax, @as(i64, i.a) * l.value_size);
             },
-            .load => try s.movRR(e.place(d), e.slotReg(i.a).?),
+            .load => if (e.slotReg(i.a)) |r| try s.movRR(e.place(d), r) else try e.loadPlain(pc),
             .store, .store_pop => try s.movRR(e.slotReg(i.a).?, e.place(d - 1)),
             .to_bool => {
                 const r = e.place(d - 1);
@@ -1362,6 +1363,39 @@ const Emitter = struct {
         try s.movMI(try x64.at(.rcx, l.obj_own_stamp), 0);
         s.bind(keep);
         return true;
+    }
+
+    /// `load` of a slot in its cell in a part with no call (#2446): a
+    /// copy of a plain cell. Each other cell exits before the
+    /// instruction, and tier 1 reads it.
+    fn loadPlain(e: *Emitter, pc: u32) Error!void {
+        const l = e.l;
+        try e.settle(pc);
+        const out = try e.guardExit(pc, e.left[pc - e.p.head]);
+        try e.cellPtr(e.code.ins[pc].a, .rax);
+        try e.s.cmpMI8(.{ .base = .rax, .disp = @intCast(l.var_tag) }, @intCast(l.var_val));
+        try e.s.jcc(.ne, out);
+        try e.copy(abi.stack, @as(i64, e.depth(pc)) * l.value_size, .rax, l.var_payload);
+    }
+
+    /// `list_shimmer` as a check (#2446): a slot in a register holds a
+    /// number, and a plain cell with a value that is not text has no list
+    /// form to make. Each other cell exits before the instruction, and
+    /// tier 1 runs it. After the first pass the cell holds its list, so
+    /// the loop runs no helper for it.
+    fn listShimmer(e: *Emitter, pc: u32) Error!void {
+        const s = e.s;
+        const l = e.l;
+        const i = e.code.ins[pc];
+        if (e.slotReg(i.a) != null or e.slotX(i.a) != null) return;
+        const out = try e.guardExit(pc, e.left[pc - e.p.head]);
+        try e.cellPtr(i.a, .rax);
+        try s.cmpMI8(.{ .base = .rax, .disp = @intCast(l.var_tag) }, @intCast(l.var_val));
+        try s.jcc(.ne, out);
+        try s.cmpMI8(try x64.at(.rax, l.var_payload + l.value_tag), @intCast(l.tag_str));
+        try s.jcc(.e, out);
+        try s.cmpMI8(try x64.at(.rax, l.var_payload + l.value_tag), @intCast(l.tag_bytes));
+        try s.jcc(.e, out);
     }
 
     /// `load` of a slot that stays in its cell: a copy of a plain cell,
