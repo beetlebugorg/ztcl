@@ -1,0 +1,1 @@
+- **Faster `string tolower` and `string toupper` of ASCII text** (#2492): ASCII text maps one byte at a time, with no decode of the characters.

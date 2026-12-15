@@ -657,6 +657,17 @@ pub fn cmdString(it: *Interp, argv: []const Value, cmd: ?*Cmd) Error!Value {
             if (first < 0) first = 0;
             if (last >= n) last = @as(i64, @intCast(n)) - 1;
             if (first > last) return args[0];
+            // ASCII text has one byte for each character, and the case
+            // maps of ASCII change only the letters.
+            if (n == s.len and which != .totitle) {
+                const out = try a.dupe(u8, s);
+                const lo: usize = @intCast(first);
+                const hi: usize = @intCast(last + 1);
+                if (which == .tolower) {
+                    for (out[lo..hi]) |*c| c.* = std.ascii.toLower(c.*);
+                } else for (out[lo..hi]) |*c| c.* = std.ascii.toUpper(c.*);
+                return .{ .str = out };
+            }
             var out: std.ArrayList(u8) = .empty;
             var i: usize = 0;
             var k: i64 = 0;
