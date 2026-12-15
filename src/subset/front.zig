@@ -99,7 +99,13 @@ pub const Stmt = struct {
         eval: *Expr,
         /// `chan`: 0 for the default channel, else 1 + the index of the
         /// channel in `Profile.channels`.
-        puts: struct { parts: []Part, newline: bool, chan: u8 = 0 },
+        puts: struct {
+            parts: []Part,
+            newline: bool,
+            chan: u8 = 0,
+            /// For the text of the graphics: x, y, and the scale.
+            at: ?[]*Expr = null,
+        },
     };
 };
 
@@ -222,6 +228,11 @@ pub const Profile = struct {
     hints: []const Hint = &.{},
     /// A double in `puts`.
     puts_double: bool = false,
+    /// The command whose subcommand `text X Y STRING ?-font small|big?`
+    /// draws text in the graphics, such as "ztcl::board::lcd", and the
+    /// index of its builtin that marks the use, `<lcd> at`.
+    text_cmd: ?[]const u8 = null,
+    text_mark: u16 = 0,
     /// The channels of `puts` other than stdout, such as "lcd".
     channels: []const []const u8 = &.{},
 };
@@ -710,6 +721,9 @@ pub const Front = struct {
             return null;
         }
         if (eql(name, "puts")) return S.s(line, try f.putsStmt(w));
+        if (f.profile.text_cmd) |tc| if (eql(name, tc) and w.len >= 2 and eql(try f.litText(&w[1]) orelse "", "text")) {
+            return S.s(line, try f.textStmt(w));
+        };
         if (eql(name, "expr")) return S.s(line, .{ .eval = try f.exprWords(w) });
         if (f.profile.array_cmd) |ac| if (eql(name, ac)) {
             try f.arrayCmd(w);
@@ -1088,6 +1102,33 @@ pub const Front = struct {
             .multi => |ps| for (ps) |p| try f.putsPart(&parts, p),
         }
         return .{ .puts = .{ .parts = parts.items, .newline = newline, .chan = chan } };
+    }
+
+    /// `CMD text X Y STRING ?-font small|big?`: a puts of STRING to the
+    /// graphics, at X, Y.
+    fn textStmt(f: *Front, w: []interp.Word) Error!Stmt.Kind {
+        const usage = "usage: {s} text X Y STRING ?-font small|big?";
+        const tc = f.profile.text_cmd.?;
+        if (w.len != 5 and w.len != 7) return f.fail(usage, .{tc});
+        var scale: i32 = 1;
+        if (w.len == 7) {
+            if (!eql(try f.litText(&w[5]) orelse "", "-font")) return f.fail(usage, .{tc});
+            const font = try f.litText(&w[6]) orelse return f.fail("the font of {s} text is a plain word: small or big", .{tc});
+            scale = if (eql(font, "small")) 1 else if (eql(font, "big")) 2 else return f.fail("no font \"{s}\": the fonts are small and big", .{font});
+        }
+        const at = try f.a.alloc(*Expr, 3);
+        at[0] = try f.wordValue(&w[2]);
+        at[1] = try f.wordValue(&w[3]);
+        at[2] = try f.mk(.int, .{ .int = scale });
+        for (at[0..2]) |x| if (x.ty != .int) return f.fail("the place of {s} text is an int", .{tc});
+        if (f.builtin_lines[f.profile.text_mark] == 0) f.builtin_lines[f.profile.text_mark] = f.line;
+        var parts: std.ArrayList(Part) = .empty;
+        switch (w[4].kind) {
+            .lit => |v| try parts.append(f.a, .{ .text = try f.it.str(v) }),
+            .single => |p| try f.putsPart(&parts, p),
+            .multi => |ps| for (ps) |p| try f.putsPart(&parts, p),
+        }
+        return .{ .puts = .{ .parts = parts.items, .newline = false, .at = at } };
     }
 
     fn putsPart(f: *Front, parts: *std.ArrayList(Part), p: interp.Part) Error!void {

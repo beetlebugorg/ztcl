@@ -45,7 +45,7 @@ const Expr = front.Expr;
 const Stmt = front.Stmt;
 
 /// The commands of the board, in the order of `Cmd`.
-pub const Cmd = enum { pin_mode, pin_write, pin_read, pin_toggle, adc, millis, after, uart_read, uart_write, eeprom_read, eeprom_write, lcd_clear, lcd_goto, lcd_pixel, lcd_line, lcd_fill, lcd_show, lcd_plot, lcd_get, st_moveto, st_move, st_position, st_target, st_busy, st_stop, st_zero, enc_count, enc_pressed, enc_zero };
+pub const Cmd = enum { pin_mode, pin_write, pin_read, pin_toggle, adc, millis, after, uart_read, uart_write, eeprom_read, eeprom_write, lcd_clear, lcd_goto, lcd_pixel, lcd_line, lcd_fill, lcd_show, lcd_plot, lcd_get, lcd_at, st_moveto, st_move, st_position, st_target, st_busy, st_stop, st_zero, enc_count, enc_pressed, enc_zero };
 
 pub const profile: front.Profile = .{
     .name = "avr",
@@ -74,6 +74,7 @@ pub const profile: front.Profile = .{
         .{ .cmd = "ztcl::board::lcd", .sub = "show", .usage = "ztcl::board::lcd show" },
         .{ .cmd = "<lcd>", .sub = "plot", .args = &.{ .{ .value = .int }, .{ .value = .int }, .{ .value = .int } }, .usage = "<lcd> plot X Y ON" },
         .{ .cmd = "<lcd>", .sub = "get", .args = &.{ .{ .value = .int }, .{ .value = .int } }, .result = .int, .usage = "<lcd> get X Y" },
+        .{ .cmd = "<lcd>", .sub = "at", .usage = "<lcd> at" },
         .{ .cmd = "<stepper>", .sub = "moveto", .args = &.{ .{ .value = .int }, .{ .value = .int } }, .usage = "<stepper> moveto POS" },
         .{ .cmd = "<stepper>", .sub = "move", .args = &.{ .{ .value = .int }, .{ .value = .int } }, .usage = "<stepper> move STEPS" },
         .{ .cmd = "<stepper>", .sub = "position", .args = &.{.{ .value = .int }}, .result = .int, .usage = "<stepper> position" },
@@ -86,6 +87,8 @@ pub const profile: front.Profile = .{
         .{ .cmd = "<encoder>", .sub = "zero", .args = &.{.{ .value = .int }}, .usage = "<encoder> zero" },
     },
     .channels = &.{"lcd"},
+    .text_cmd = "ztcl::board::lcd",
+    .text_mark = @backingInt(Cmd.lcd_at),
     .library = @embedFile("lcd.tcl"),
     .forms = &.{
         .{ .cmd = "ztcl::board::lcd", .sub = "rect", .flag = "-fill", .proc = "lcd:rectfill", .nargs = 4, .usage = "ztcl::board::lcd rect X Y W H ?-fill?" },
@@ -262,9 +265,10 @@ pub const Gen = struct {
         }
         // The frame of the graphics and the marks of its rows.
         const bl = g.prog.builtin_lines;
-        if (bl[@backingInt(Cmd.lcd_pixel)] != 0 or bl[@backingInt(Cmd.lcd_line)] != 0 or bl[@backingInt(Cmd.lcd_fill)] != 0 or bl[@backingInt(Cmd.lcd_show)] != 0 or bl[@backingInt(Cmd.lcd_plot)] != 0 or bl[@backingInt(Cmd.lcd_get)] != 0) {
+        if (bl[@backingInt(Cmd.lcd_pixel)] != 0 or bl[@backingInt(Cmd.lcd_line)] != 0 or bl[@backingInt(Cmd.lcd_fill)] != 0 or bl[@backingInt(Cmd.lcd_show)] != 0 or bl[@backingInt(Cmd.lcd_plot)] != 0 or bl[@backingInt(Cmd.lcd_get)] != 0 or bl[@backingInt(Cmd.lcd_at)] != 0) {
             g.rt.gfx = @intCast(@min(at, 0xffff));
-            at += 1024 + 8;
+            g.rt.text = bl[@backingInt(Cmd.lcd_at)] != 0;
+            at += 1024 + 8 + 3;
         }
         const static_end = at;
         if (static_end + margin + 64 > mcu.data_size) return g.fail("the globals and arrays need {d} bytes of SRAM, and {s} has {d}", .{ static_end - mcu.ram_start, mcu.name, mcu.data_size - mcu.ram_start });
@@ -515,6 +519,23 @@ pub const Gen = struct {
             .eval => |x| try g.expr(x),
             .puts => |p| {
                 // The bytes of `puts lcd` go to the display.
+                if (p.at) |at| {
+                    // The place of the text in the graphics, checked as
+                    // the place of a pixel.
+                    for (at[0..2], 0..) |x, i| {
+                        try g.expr(x);
+                        try g.lineArg();
+                        try g.rtCall(if (i == 0) .gfx_x else .gfx_y);
+                        try g.e(.push, .{ .a = 22 });
+                    }
+                    try g.e(.pop, .{ .a = 20 });
+                    try g.e(.pop, .{ .a = 22 });
+                    try g.ldi(18, @intCast(at[2].k.int));
+                    try g.rtCall(.gfx_at);
+                    try g.ldi(24, 2);
+                    try g.e(.out, .{ .a = 24, .k = board_mod.reg.GPIOR1 - 0x20 });
+                }
+                defer if (p.at != null) g.e(.out, .{ .a = 1, .k = board_mod.reg.GPIOR1 - 0x20 }) catch {};
                 if (p.chan == 1) {
                     try g.ldi(24, 1);
                     try g.e(.out, .{ .a = 24, .k = board_mod.reg.GPIOR1 - 0x20 });
@@ -544,7 +565,7 @@ pub const Gen = struct {
     fn lcdPins(g: *Gen) Error!void {
         const lines = g.prog.builtin_lines;
         var line: u32 = 0;
-        for ([_]u32{ lines[@backingInt(Cmd.lcd_clear)], lines[@backingInt(Cmd.lcd_goto)], g.prog.channel_lines[0], lines[@backingInt(Cmd.lcd_pixel)], lines[@backingInt(Cmd.lcd_line)], lines[@backingInt(Cmd.lcd_fill)], lines[@backingInt(Cmd.lcd_show)], lines[@backingInt(Cmd.lcd_plot)], lines[@backingInt(Cmd.lcd_get)] }) |l| {
+        for ([_]u32{ lines[@backingInt(Cmd.lcd_clear)], lines[@backingInt(Cmd.lcd_goto)], g.prog.channel_lines[0], lines[@backingInt(Cmd.lcd_pixel)], lines[@backingInt(Cmd.lcd_line)], lines[@backingInt(Cmd.lcd_fill)], lines[@backingInt(Cmd.lcd_show)], lines[@backingInt(Cmd.lcd_plot)], lines[@backingInt(Cmd.lcd_get)], lines[@backingInt(Cmd.lcd_at)] }) |l| {
             if (l != 0 and (line == 0 or l < line)) line = l;
         }
         if (line == 0) return;

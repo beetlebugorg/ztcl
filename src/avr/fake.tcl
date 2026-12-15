@@ -218,6 +218,41 @@ namespace eval ::ztcl::avr::fake {
         lset frame $y [string replace [lindex $frame $y] $x $x [expr {$on ? 1 : 0}]]
     }
 
+    # The glyphs of the small font, from the art of font5x7.txt: the code
+    # of a character to its rows.
+    variable glyphs [dict create]
+    foreach line [split $fontArt \n] {
+        if {$line eq "" || [string index $line 0] eq "#"} continue
+        dict set glyphs [lindex $line 0] [lrange $line 1 end]
+    }
+
+    # Draws STR in the frame at X, Y, as the program draws it: each pixel
+    # of a glyph a square of SCALE, a column of space after each glyph,
+    # and no glyph that starts past the right edge.
+    proc text {x y str scale} {
+        variable glyphs
+        foreach ch [split $str ""] {
+            if {$x > 127} break
+            scan $ch %c code
+            if {![dict exists $glyphs $code]} {set code 63}
+            set rows [dict get $glyphs $code]
+            set w [string length [lindex $rows 0]]
+            for {set c 0} {$c < $w} {incr c} {
+                for {set r 0} {$r < 7} {incr r} {
+                    if {[string index [lindex $rows $r] $c] ne "#"} continue
+                    for {set dy 0} {$dy < $scale} {incr dy} {
+                        for {set dx 0} {$dx < $scale} {incr dx} {
+                            set px [expr {$x + $c * $scale + $dx}]
+                            set py [expr {$y + $r * $scale + $dy}]
+                            if {$px < 128 && $py < 64} {pixel $px $py 1}
+                        }
+                    }
+                }
+            }
+            incr x [expr {($w + 1) * $scale}]
+        }
+    }
+
     proc xy {x y} {
         if {![string is entier -strict $x] || ![string is entier -strict $y]} {
             error "expected integer but got \"$x $y\""
@@ -272,6 +307,22 @@ proc ::ztcl::board::lcd {sub args} {
                 error "no such place on the display: row 0 to 3, column 0 to 15"
             }
             ::ztcl::avr::fake::lcdGoto $row $col
+        }
+        text {
+            set usage "usage: ztcl::board::lcd text X Y STRING ?-font small|big?"
+            if {[llength $args] != 3 && [llength $args] != 5} {error $usage}
+            lassign $args x y str opt font
+            set scale 1
+            if {[llength $args] == 5} {
+                if {$opt ne "-font"} {error $usage}
+                switch -- $font {
+                    small {set scale 1}
+                    big {set scale 2}
+                    default {error "no font \"$font\": the fonts are small and big"}
+                }
+            }
+            ::ztcl::avr::fake::xy $x $y
+            ::ztcl::avr::fake::text $x $y $str $scale
         }
         rect - circle - arc - invert {
             set forms {rect {4 X Y W H ?-fill?} circle {3 X Y R ?-fill?} arc {5 X Y R START EXTENT} invert {4 X Y W H}}
