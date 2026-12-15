@@ -26,6 +26,9 @@ file delete -force $tmp
 file mkdir $tmp
 set fails 0
 
+# The null device of the host: Windows has NUL, not /dev/null (ztcl#2436).
+set null [expr {$tcl_platform(platform) eq "windows" ? "NUL" : "/dev/null"}]
+
 proc check {name got want} {
     if {$got ne $want} {
         puts "FAIL $name: got {$got}, want {$want}"
@@ -121,7 +124,7 @@ check "pass 2: no new SKIP line" [llength [events SKIP]] 2
 # 2. A branch with each commit on main already goes away.
 g $wc fetch -q origin
 g $wc checkout -q -B old origin/main~1
-g $wc cherry-pick origin/main >/dev/null
+g $wc cherry-pick origin/main >$null
 g $wc push -q -f origin old:refs/heads/land/old
 lassign [dev lander once t] rc out
 check "gone: the branch goes away" [heads] {link notest}

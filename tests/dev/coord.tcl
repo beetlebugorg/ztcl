@@ -21,6 +21,9 @@ file delete -force $tmp
 file mkdir $tmp/bin $tmp/work
 set fails 0
 
+# The null device of the host: Windows has NUL, not /dev/null (ztcl#2436).
+set null [expr {$tcl_platform(platform) eq "windows" ? "NUL" : "/dev/null"}]
+
 proc check {name got want} {
     if {$got ne $want} {
         puts "FAIL $name: got {$got}, want {$want}"
@@ -42,8 +45,8 @@ file attributes $tmp/bin/gh -permissions 0755
 set env(PATH) $tmp/bin:$env(PATH)
 
 proc dev {args} {
-    global top
-    set rc [catch {exec sh $top/dev {*}$args 2>/dev/null} out]
+    global top null
+    set rc [catch {exec sh $top/dev {*}$args 2>$null} out]
     return [list $rc $out]
 }
 proc tick {} {
