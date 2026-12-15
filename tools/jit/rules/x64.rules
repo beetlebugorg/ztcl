@@ -500,3 +500,138 @@ cand:
   cmp r8, r9
   jge @true
 end
+
+rule tier2-foreach-step
+# The step of `foreach_next` of tier 2 (`foreachNext` of
+# tier2_x64.zig): one `sub` in place of a compare, a jump, and a `dec`.
+# The undo stub adds the step back before the slow path, which calls a
+# helper: rax and the flags are free there and after the step.
+sym $lim disp
+live @slow: mem rbx rcx rdx rsi rdi r8 r9 r10 r11 r12 r13 r14 r15
+live @end: mem rbx rcx rdx rsi rdi r8 r9 r10 r11 r12 r13 r14 r15
+ref:
+  cmp qword [r15+$lim], 0
+  je @slow
+  dec qword [r15+$lim]
+cand:
+  sub qword [r15+$lim], 1
+  jb @undo
+  jmp @end
+@undo:
+  inc qword [r15+$lim]
+  jmp @slow
+end
+
+rule tier1-lassign-item-0
+# The address of item 0 of the list of `lassign_drop` in tier 1
+# (`lassignDrop` of tier1_x64.zig): a compare of the length with the
+# constant index, and the address with a constant offset in place of a
+# multiply. rdx and the flags are free after it, and rax is free at
+# @empty (the empty value goes there).
+sym $len disp
+sym $pay disp
+sym $buf disp
+distinct $len $pay
+live @empty: mem rbx rcx rsi rdi r8 r9 r10 r11 r12 r13 r14 r15
+live @end: mem rax rbx rcx rsi rdi r8 r9 r10 r11 r12 r13 r14 r15
+ref:
+  mov edx, 0
+  cmp rdx, qword [r13+$len]
+  jae @empty
+  imul rax, rdx, 24
+  mov rdx, qword [r13+$pay]
+  add rax, qword [rdx+$buf]
+cand:
+  cmp qword [r13+$len], 0
+  jbe @empty
+  mov rdx, qword [r13+$pay]
+  mov rax, qword [rdx+$buf]
+
+end
+
+rule tier1-lassign-item-1
+# The address of item 1 of the list of `lassign_drop` in tier 1
+# (`lassignDrop` of tier1_x64.zig): a compare of the length with the
+# constant index, and the address with a constant offset in place of a
+# multiply. rdx and the flags are free after it, and rax is free at
+# @empty (the empty value goes there).
+sym $len disp
+sym $pay disp
+sym $buf disp
+distinct $len $pay
+live @empty: mem rbx rcx rsi rdi r8 r9 r10 r11 r12 r13 r14 r15
+live @end: mem rax rbx rcx rsi rdi r8 r9 r10 r11 r12 r13 r14 r15
+ref:
+  mov edx, 1
+  cmp rdx, qword [r13+$len]
+  jae @empty
+  imul rax, rdx, 24
+  mov rdx, qword [r13+$pay]
+  add rax, qword [rdx+$buf]
+cand:
+  cmp qword [r13+$len], 1
+  jbe @empty
+  mov rdx, qword [r13+$pay]
+  mov rax, qword [rdx+$buf]
+  add rax, 24
+end
+
+rule tier1-lassign-item-3
+# The address of item 3 of the list of `lassign_drop` in tier 1
+# (`lassignDrop` of tier1_x64.zig): a compare of the length with the
+# constant index, and the address with a constant offset in place of a
+# multiply. rdx and the flags are free after it, and rax is free at
+# @empty (the empty value goes there).
+sym $len disp
+sym $pay disp
+sym $buf disp
+distinct $len $pay
+live @empty: mem rbx rcx rsi rdi r8 r9 r10 r11 r12 r13 r14 r15
+live @end: mem rax rbx rcx rsi rdi r8 r9 r10 r11 r12 r13 r14 r15
+ref:
+  mov edx, 3
+  cmp rdx, qword [r13+$len]
+  jae @empty
+  imul rax, rdx, 24
+  mov rdx, qword [r13+$pay]
+  add rax, qword [rdx+$buf]
+cand:
+  cmp qword [r13+$len], 3
+  jbe @empty
+  mov rdx, qword [r13+$pay]
+  mov rax, qword [rdx+$buf]
+  add rax, 72
+end
+
+rule tier1-index-tag
+# The end of the index access of tier 1 (`index` of tier1_x64.zig): the
+# copy of the item to the stack place keeps the payload in rcx and the
+# tag in r10, so the check of the tag and the write of the stamp of a
+# list read no memory. From the search target `search-copy-tag`. rcx,
+# rdx, r10, and the flags are free after it.
+sym $stamp disp
+live @end: mem rax rbx rsi rdi r8 r9 r11 r12 r13 r14 r15
+ref:
+  mov rcx, qword [rax]
+  mov rdx, qword [rax+8]
+  movzx r10d, byte [rax+16]
+  mov qword [r13], rcx
+  mov qword [r13+8], rdx
+  mov byte [r13+16], r10b
+  cmp byte [r13+16], 3
+  jne @keep
+  mov rdx, qword [r13]
+  mov qword [rdx+$stamp], 0
+@keep:
+cand:
+  mov rcx, qword [rax]
+  mov rdx, qword [rax+8]
+  movzx r10d, byte [rax+16]
+  mov qword [r13], rcx
+  mov qword [r13+8], rdx
+  mov byte [r13+16], r10b
+  cmp r10, 3
+  jne @keep
+  mov qword [rcx+$stamp], 0
+@keep:
+end

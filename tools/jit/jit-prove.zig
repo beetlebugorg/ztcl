@@ -62,6 +62,9 @@
 //!     live @LABEL: rax r8 cf zf mem    (the default: each register, flag, and place)
 //!     sym $NAME imm|disp
 //!     distinct $A $B ...               (fields of one record)
+//!     arch a64                         (arm64 code: x0 to x30, `[xN, #off]`,
+//!                                       the flags n z c v; no CPU test on
+//!                                       an x86-64 host)
 //!     expect fail                     (a test of the proof)
 //!     ref:
 //!       INSTRUCTION ...
@@ -116,7 +119,16 @@ const Opnd = union(enum) {
     mem: MemOp,
     imm: Val,
     label: []const u8,
+    /// arm64: `xN` (31 is `xzr`), `wN` (31 is `wzr`), and `[xN, #off]`.
+    ax: u5,
+    aw: u5,
+    am: AMem,
 };
+
+/// An arm64 address: a base register (32 for `sp`) and an offset.
+const AMem = struct { base: u6, off: Val = .{ .n = 0 } };
+
+const a64_sp = 32;
 
 const Ins = struct {
     op: []const u8,
@@ -131,7 +143,11 @@ const Live = struct {
     flags: u8 = 0x1f,
     x: u16 = 0xffff,
     mem: bool = true,
+    /// The arm64 registers x0 to x30.
+    a: u32 = 0x7fff_ffff,
 };
+
+const Arch = enum { x64, a64 };
 
 const Rule = struct {
     name: []const u8,
@@ -141,6 +157,7 @@ const Rule = struct {
     live: std.StringHashMapUnmanaged(Live) = .empty,
     syms: std.StringHashMapUnmanaged(enum { imm, disp }) = .empty,
     distinct: std.ArrayList([]const u8) = .empty,
+    arch: Arch = .x64,
     /// A rule that must fail: a test of the proof.
     must_fail: bool = false,
 };
@@ -209,13 +226,44 @@ fn parseOpnd(s0: []const u8) !Opnd {
             s = s[p[0].len..];
         }
     }
-    if (s.len > 0 and s[0] == '[') return .{ .mem = try parseMem(s, size) };
+    if (s.len > 0 and s[0] == '[') {
+        // An arm64 address has a base `xN` or `sp`.
+        const inner = std.mem.trimStart(u8, s[1..], " ");
+        if (inner.len > 0 and (inner[0] == 'x' or std.mem.startsWith(u8, inner, "sp"))) return .{ .am = try parseAMem(s) };
+        return .{ .mem = try parseMem(s, size) };
+    }
     if (s.len > 0 and s[0] == '@') return .{ .label = s };
     if (find(&regs64, s)) |r| return .{ .r64 = r };
     if (find(&regs32, s)) |r| return .{ .r32 = r };
     if (find(&regs8, s)) |r| return .{ .r8 = r };
     if (std.mem.startsWith(u8, s, "xmm")) return .{ .x = try std.fmt.parseInt(u4, s[3..], 10) };
+    if (a64Reg(s, 'x')) |r| return .{ .ax = r };
+    if (a64Reg(s, 'w')) |r| return .{ .aw = r };
+    if (s.len > 0 and s[0] == '#') return .{ .imm = try parseVal(s[1..]) };
+    // An arm64 condition name, such as `eq` in `cset x0, eq`.
+    if (s.len == 2 and std.ascii.isAlphabetic(s[0]) and std.ascii.isAlphabetic(s[1])) return .{ .imm = .{ .sym = s } };
     return .{ .imm = try parseVal(s) };
+}
+
+/// `xN` or `wN` for N in 0 to 30, `xzr` or `wzr` (31), or null.
+fn a64Reg(s: []const u8, p: u8) ?u5 {
+    if (s.len < 2 or s[0] != p) return null;
+    if (std.mem.eql(u8, s[1..], "zr")) return 31;
+    const n = std.fmt.parseInt(u5, s[1..], 10) catch return null;
+    return if (n <= 30) n else null;
+}
+
+/// `[xN]`, `[xN, #off]`, `[xN, $sym]`, or `[sp, #off]`.
+fn parseAMem(s0: []const u8) !AMem {
+    const s = std.mem.trim(u8, s0, " []");
+    var it = std.mem.splitScalar(u8, s, ',');
+    const b = std.mem.trim(u8, it.next().?, " ");
+    var m: AMem = .{ .base = if (std.mem.eql(u8, b, "sp")) a64_sp else a64Reg(b, 'x') orelse return error.BadBase };
+    if (it.next()) |o| {
+        const t = std.mem.trim(u8, o, " ");
+        m.off = try parseVal(if (t.len > 0 and t[0] == '#') t[1..] else t);
+    }
+    return m;
 }
 
 fn parseIns(a: Allocator, text: []const u8, line: usize) !Ins {
@@ -224,8 +272,19 @@ fn parseIns(a: Allocator, text: []const u8, line: usize) !Ins {
     const sp = std.mem.indexOfScalar(u8, t, ' ') orelse t.len;
     var ops: std.ArrayList(Opnd) = .empty;
     if (sp < t.len) {
-        var it = std.mem.splitSequence(u8, t[sp + 1 ..], ",");
-        while (it.next()) |o| try ops.append(a, try parseOpnd(o));
+        // A comma inside brackets is part of an arm64 address.
+        const rest = t[sp + 1 ..];
+        var start: usize = 0;
+        var depth: usize = 0;
+        for (rest, 0..) |c, k| {
+            if (c == '[') depth += 1;
+            if (c == ']') depth -= 1;
+            if (c == ',' and depth == 0) {
+                try ops.append(a, try parseOpnd(rest[start..k]));
+                start = k + 1;
+            }
+        }
+        try ops.append(a, try parseOpnd(rest[start..]));
     }
     return .{ .op = t[0..sp], .ops = try ops.toOwnedSlice(a), .line = line };
 }
@@ -233,9 +292,24 @@ fn parseIns(a: Allocator, text: []const u8, line: usize) !Ins {
 fn parseLive(a: Allocator, rest: []const u8) !struct { []const u8, Live } {
     const colon = std.mem.indexOfScalar(u8, rest, ':') orelse return error.BadLive;
     const name = std.mem.trim(u8, rest[0..colon], " ");
-    var lv: Live = .{ .regs = 0, .flags = 0, .x = 0, .mem = false };
+    var lv: Live = .{ .regs = 0, .flags = 0, .x = 0, .mem = false, .a = 0 };
     var it = std.mem.tokenizeAny(u8, rest[colon + 1 ..], " ");
     while (it.next()) |w| {
+        // arm64: x0 to x30, and the flags n z c v as sf zf cf of.
+        if (a64Reg(w, 'x')) |r| {
+            if (r == 31) return error.BadLive;
+            lv.a |= @as(u32, 1) << r;
+            continue;
+        }
+        if (w.len == 1 and std.mem.indexOfScalar(u8, "nzcv", w[0]) != null) {
+            lv.flags |= @as(u8, 1) << switch (w[0]) {
+                'n' => sf,
+                'z' => zf,
+                'c' => cf,
+                else => of,
+            };
+            continue;
+        }
         if (find(&regs64, w)) |r| lv.regs |= @as(u16, 1) << r else if (find(&flag_names, w)) |fl| lv.flags |= @as(u8, 1) << @intCast(fl) else if (std.mem.eql(u8, w, "mem")) lv.mem = true else if (std.mem.eql(u8, w, "flags")) lv.flags = 0x1f else if (std.mem.startsWith(u8, w, "xmm")) lv.x |= @as(u16, 1) << try std.fmt.parseInt(u4, w[3..], 10) else return error.BadLive;
     }
     _ = a;
@@ -286,6 +360,10 @@ fn parseRules(a: Allocator, text: []const u8) ![]Rule {
         }
         if (std.mem.eql(u8, l, "expect fail")) {
             r.must_fail = true;
+            continue;
+        }
+        if (std.mem.eql(u8, l, "arch a64")) {
+            r.arch = .a64;
             continue;
         }
         if (std.mem.startsWith(u8, l, "distinct ")) {
@@ -372,6 +450,8 @@ const Store = struct { key: Key, val: []const Lit };
 const St = struct {
     r: [16][]const Lit,
     x: [16][]const Lit,
+    /// The arm64 registers x0 to x30.
+    a: [31][]const Lit,
     fl: [5]Lit,
     stores: std.ArrayList(Store) = .empty,
     sp: i64 = 0,
@@ -532,6 +612,166 @@ const Model = struct {
         return if (c & 1 != 0) sat.not(base) else base;
     }
 
+    // ---- arm64 ----
+    //
+    // The flags N, Z, C, and V go in the places of SF, ZF, CF, and OF.
+    // After a subtraction, C is 1 when there is no borrow, the opposite
+    // of CF on x86-64.
+
+    const a64_conds = [_][]const u8{ "eq", "ne", "hs", "lo", "mi", "pl", "vs", "vc", "hi", "ls", "ge", "lt", "gt", "le", "cs", "cc" };
+
+    fn condA64(m: *Model, st: *const St, name: []const u8) !Lit {
+        const g = m.g;
+        const fl = st.fl;
+        const k = find(&a64_conds, name) orelse return error.BadCond;
+        const n = fl[sf];
+        const z = fl[zf];
+        const c = fl[cf];
+        const v = fl[of];
+        return switch (k) {
+            0 => z,
+            1 => sat.not(z),
+            2, 14 => c,
+            3, 15 => sat.not(c),
+            4 => n,
+            5 => sat.not(n),
+            6 => v,
+            7 => sat.not(v),
+            8 => try g.and2(c, sat.not(z)),
+            9 => sat.not(try g.and2(c, sat.not(z))),
+            10 => sat.not(try g.xor2(n, v)),
+            11 => try g.xor2(n, v),
+            12 => try g.and2(sat.not(z), sat.not(try g.xor2(n, v))),
+            13 => try g.or2(z, try g.xor2(n, v)),
+        };
+    }
+
+    const Branch = struct { target: []const u8, cond: ?Lit };
+
+    /// The target and the condition of an arm64 branch, or null for an
+    /// instruction that is no branch.
+    fn branchA64(m: *Model, st: *const St, ins: Ins) !?Branch {
+        const op = ins.op;
+        const o = ins.ops;
+        if (eq(op, "b")) return .{ .target = o[0].label, .cond = null };
+        if (std.mem.startsWith(u8, op, "b.")) return .{ .target = o[0].label, .cond = try m.condA64(st, op[2..]) };
+        if (eq(op, "cbz") or eq(op, "cbnz")) {
+            const z = try m.g.isZero(try m.readA(st, o[0]));
+            return .{ .target = o[1].label, .cond = if (eq(op, "cbz")) z else sat.not(z) };
+        }
+        return null;
+    }
+
+    /// The value of an arm64 register or immediate: 64 bits for `x`, 32
+    /// for `w`.
+    fn readA(m: *Model, st: *const St, o: Opnd) ![]const Lit {
+        return switch (o) {
+            .ax => |r| if (r == 31) m.g.constVec(64, 0) else st.a[r],
+            .aw => |r| if (r == 31) m.g.constVec(32, 0) else st.a[r][0..32],
+            .imm => |v| try m.immVal(v),
+            else => error.BadOperand,
+        };
+    }
+
+    /// A write of a `w` register clears the high half. A write of the
+    /// zero register has no effect.
+    fn writeA(m: *Model, st: *St, o: Opnd, v: []const Lit) !void {
+        switch (o) {
+            .ax => |r| if (r != 31) {
+                st.a[r] = v[0..64];
+            },
+            .aw => |r| if (r != 31) {
+                st.a[r] = try m.g.zeroExtend(v[0..32], 64);
+            },
+            else => return error.BadDest,
+        }
+    }
+
+    fn keyA(m: *Model, st: *const St, mo: AMem, size: u8) !Key {
+        _ = m;
+        const d: i64 = switch (mo.off) {
+            .n => |n| n,
+            .sym => 0,
+        };
+        const sym: ?[]const u8 = switch (mo.off) {
+            .n => null,
+            .sym => |s| s,
+        };
+        if (mo.base == a64_sp) return .{ .base = null, .sym = sym, .disp = st.sp + d, .size = size };
+        return .{ .base = st.a[mo.base], .sym = sym, .disp = d, .size = size };
+    }
+
+    fn widthA(o: Opnd) usize {
+        return if (o == .aw) 32 else 64;
+    }
+
+    /// `n + m` or `n - m` of the width of `d`, with the flags of `adds`
+    /// and `subs`.
+    fn addSubA(m: *Model, st: *St, d: Opnd, n: Opnd, y: Opnd, sub: bool, flags: bool) !void {
+        const g = m.g;
+        const w = widthA(d);
+        const a = (try m.readA(st, n))[0..w];
+        var b = (try m.readA(st, y))[0..w];
+        if (sub) b = try g.notVec(b);
+        const r = try g.add(a, b, if (sub) sat.t else sat.f);
+        if (flags) {
+            st.fl[sf] = r.v[w - 1];
+            st.fl[zf] = try g.isZero(r.v);
+            st.fl[cf] = r.carry;
+            st.fl[of] = r.over;
+        }
+        try m.writeA(st, d, r.v);
+    }
+
+    fn stepA64(m: *Model, st: *St, ins: Ins) !void {
+        const g = m.g;
+        const op = ins.op;
+        const o = ins.ops;
+        if (eq(op, "mov")) {
+            try m.writeA(st, o[0], try m.readA(st, o[1]));
+        } else if (eq(op, "add") or eq(op, "sub") or eq(op, "adds") or eq(op, "subs")) {
+            try m.addSubA(st, o[0], o[1], o[2], op[0] == 's', op.len == 4);
+        } else if (eq(op, "cmp") or eq(op, "cmn")) {
+            const zr: Opnd = if (o[0] == .aw) .{ .aw = 31 } else .{ .ax = 31 };
+            try m.addSubA(st, zr, o[0], o[1], eq(op, "cmp"), true);
+        } else if (eq(op, "and") or eq(op, "orr") or eq(op, "eor") or eq(op, "ands") or eq(op, "tst")) {
+            const tst = eq(op, "tst");
+            const d: Opnd = if (tst) (if (o[0] == .aw) Opnd{ .aw = 31 } else Opnd{ .ax = 31 }) else o[0];
+            const x = if (tst) o[0] else o[1];
+            const y = if (tst) o[1] else o[2];
+            const w = widthA(d);
+            const k: sat.Aig.Op2 = if (op[0] == 'o') .@"or" else if (op[0] == 'e') .xor else .@"and";
+            const r = try g.bitwise(k, (try m.readA(st, x))[0..w], (try m.readA(st, y))[0..w]);
+            if (tst or eq(op, "ands")) {
+                st.fl[sf] = r[w - 1];
+                st.fl[zf] = try g.isZero(r);
+                st.fl[cf] = sat.f;
+                st.fl[of] = sat.f;
+            }
+            try m.writeA(st, d, r);
+        } else if (eq(op, "mul")) {
+            const w = widthA(o[0]);
+            try m.writeA(st, o[0], try g.mulLow((try m.readA(st, o[1]))[0..w], (try m.readA(st, o[2]))[0..w]));
+        } else if (eq(op, "cset")) {
+            const c = try m.condA64(st, o[1].imm.sym);
+            const v = try g.constVec(64, 0);
+            v[0] = c;
+            try m.writeA(st, o[0], v);
+        } else if (eq(op, "csel")) {
+            const c = try m.condA64(st, o[3].imm.sym);
+            try m.writeA(st, o[0], try g.muxVec(c, try m.readA(st, o[1]), try m.readA(st, o[2])));
+        } else if (std.mem.startsWith(u8, op, "ldr") or std.mem.startsWith(u8, op, "str")) {
+            // ldr/str: the size of the register; ldrb/strb: 1; ldrh/strh: 2.
+            const size: u8 = if (op.len == 4) (if (op[3] == 'b') 1 else 2) else if (o[0] == .aw) 4 else 8;
+            const k = try m.keyA(st, o[1].am, size);
+            if (op[0] == 'l') {
+                try m.writeA(st, o[0], try g.zeroExtend(try m.load(st, k), 64));
+            } else {
+                try m.store(st, k, try m.readA(st, o[0]));
+            }
+        } else return error.UnknownInstruction;
+    }
+
     fn undefinedFlags(m: *Model, st: *St) !void {
         for (&st.fl) |*x| x.* = try m.g.input();
     }
@@ -606,6 +846,7 @@ const Model = struct {
             .mem => |mo| m.load(st, try m.key(st, mo, size)),
             .imm => |v| (try m.immVal(v))[0 .. @as(usize, size) * 8],
             .label => error.LabelOperand,
+            .ax, .aw, .am => error.ArmOperand,
         };
     }
 
@@ -649,6 +890,30 @@ const Model = struct {
             if (ins.label != null) continue;
             const op = ins.op;
             const o = ins.ops;
+            if (m.rule.arch == .a64) {
+                if (try m.branchA64(&st, ins)) |br| {
+                    const to = labelIndex(code, br.target);
+                    if (br.cond == null) {
+                        if (to) |t| {
+                            if (t <= at) return error.BackwardBranch;
+                            at = t;
+                            continue;
+                        }
+                        try out.append(m.a, .{ .exit = br.target, .st = st });
+                        return;
+                    }
+                    var taken = try st.clone(m.a);
+                    taken.cond = try g.and2(st.cond, br.cond.?);
+                    st.cond = try g.and2(st.cond, sat.not(br.cond.?));
+                    if (to) |t| {
+                        if (t <= at) return error.BackwardBranch;
+                        try m.run(code, t, taken, out);
+                    } else try out.append(m.a, .{ .exit = br.target, .st = taken });
+                    continue;
+                }
+                try m.stepA64(&st, ins);
+                continue;
+            }
             if (op[0] == 'j') {
                 const target = o[0].label;
                 const to = labelIndex(code, target);
@@ -826,6 +1091,9 @@ fn diffOf(m: *Model, lv: Live, p: *const Path, q: *const Path) !Lit {
     const g = m.g;
     if (p.st.sp != q.st.sp) return sat.t;
     var d: Lit = sat.f;
+    for (0..31) |r| if (lv.a & (@as(u32, 1) << @intCast(r)) != 0) {
+        d = try g.or2(d, sat.not(try g.eqVec(p.st.a[r], q.st.a[r])));
+    };
     for (0..16) |r| if (lv.regs & (@as(u16, 1) << @intCast(r)) != 0 and r != 4) {
         d = try g.or2(d, sat.not(try g.eqVec(p.st.r[r], q.st.r[r])));
     };
@@ -903,9 +1171,13 @@ const Miter = struct { g: *Aig, bad: Lit, init: St, paths: [2]usize };
 fn miter(a: Allocator, r: *const Rule) !Miter {
     const g = try a.create(Aig);
     g.* = try Aig.init(a);
-    var init: St = .{ .r = undefined, .x = undefined, .fl = undefined };
-    for (&init.r) |*v| v.* = try g.inputVec(64);
-    for (&init.x) |*v| v.* = try g.inputVec(64);
+    var init: St = .{ .r = undefined, .x = undefined, .a = undefined, .fl = undefined };
+    // A rule reads only the registers of its arch: one shared input
+    // for each register of the other arch.
+    const none = try g.inputVec(64);
+    for (&init.r) |*v| v.* = if (r.arch == .x64) try g.inputVec(64) else none;
+    for (&init.a) |*v| v.* = if (r.arch == .a64) try g.inputVec(64) else none;
+    for (&init.x) |*v| v.* = if (r.arch == .x64) try g.inputVec(64) else none;
     for (&init.fl) |*v| v.* = try g.input();
     var m: Model = .{ .a = a, .g = g, .init = init, .rule = r };
     var ps: std.ArrayList(Path) = .empty;
@@ -1262,6 +1534,7 @@ fn edgeValue(rnd: std.Random) u64 {
 const HwResult = union(enum) { ran: usize, skipped: []const u8, differs: []const u8 };
 
 fn hwTest(a: Allocator, region: *tcl.jit.parts.mem.Region, r: *const Rule, n: usize) !HwResult {
+    if (r.arch == .a64) return .{ .skipped = "arm64 code: run the CPU test on an arm64 host" };
     const br = bases(r.ref);
     const bc = bases(r.cand);
     if (br[1] or bc[1]) return .{ .skipped = "the code writes the base of an address" };
@@ -1588,6 +1861,7 @@ fn writeCode(a: Allocator, out: *std.ArrayList(u8), code: []const Ins) !void {
         for (ins.ops, 0..) |o, k| {
             try out.appendSlice(a, if (k == 0) " " else ", ");
             switch (o) {
+                .ax, .aw, .am => return error.ArmSearch,
                 .r64 => |r| try out.appendSlice(a, regs64[r]),
                 .r32 => |r| try out.appendSlice(a, regs32[r]),
                 .r8 => |r| try out.appendSlice(a, regs8[r]),

@@ -105,6 +105,8 @@ block shapes by samples (samples, % of JIT, static count, instructions):
 
 Proves each rule of `rules/x64.rules`: the code of a rule in the back end of x86-64 and the code that it replaces give the same exit, registers, flags, and memory for each input. The tool runs both sequences on symbolic inputs of 64 bits, builds an and-inverter graph, and runs its own SAT solver (`sat.zig`) on the difference. It then runs both sequences on the CPU on random inputs. A rule with `expect fail` is a wrong rule that must not prove. The top of `jit-prove.zig` gives the model and the format of the rules. `rules/x64.proof` is the log of the last run.
 
+`rules/a64.rules` has the rules of the arm64 back end, with the line `arch a64` in each rule. The model has the registers x0 to x30 and the flags N, Z, C, and V, with the same model of memory and the same solver. The CPU test of an arm64 rule needs an arm64 host, so on x86-64 the tool proves the rule and skips the CPU test. `rules/a64.proof` is the log of the last run. The rules `a64-flags-*` test the model of the flags against conditions that read only Z or only N.
+
 ```sh
 zig build jit-prove -- tools/jit/rules/x64.rules [--rule NAME] [--hw N] [--log FILE]
 ```

@@ -1,0 +1,11 @@
+a64-part-check: PROVED: UNSAT; 4395 nodes, paths 3 and 3; CPU: not run: arm64 code: run the CPU test on an arm64 host
+a64-part-check-no-refund: NOT PROVED: a random input differs; 3821 nodes, paths 3 and 3; CPU: not run: arm64 code: run the CPU test on an arm64 host; fails as it must
+a64-compare-jump: PROVED: the graph folds the difference to false; 2695 nodes, paths 2 and 2; CPU: not run: arm64 code: run the CPU test on an arm64 host
+a64-compare-jump-unsigned: NOT PROVED: a random input differs; 2700 nodes, paths 2 and 2; CPU: not run: arm64 code: run the CPU test on an arm64 host; fails as it must
+a64-add-overflow: PROVED: UNSAT; 3522 nodes, paths 2 and 2; CPU: not run: arm64 code: run the CPU test on an arm64 host
+a64-flags-lo: PROVED: UNSAT; 2500 nodes, paths 1 and 1; CPU: not run: arm64 code: run the CPU test on an arm64 host
+a64-flags-hs: PROVED: UNSAT; 2500 nodes, paths 1 and 1; CPU: not run: arm64 code: run the CPU test on an arm64 host
+a64-flags-lt: PROVED: the graph folds the difference to false; 2117 nodes, paths 1 and 1; CPU: not run: arm64 code: run the CPU test on an arm64 host
+a64-flags-vs: PROVED: UNSAT; 2504 nodes, paths 1 and 1; CPU: not run: arm64 code: run the CPU test on an arm64 host
+a64-flags-swapped: NOT PROVED: a random input differs; 2435 nodes, paths 1 and 1; CPU: not run: arm64 code: run the CPU test on an arm64 host; fails as it must
+rules: 10, failed: 0

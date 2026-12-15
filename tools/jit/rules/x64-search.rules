@@ -41,3 +41,34 @@ ref:
   je @false
 cand:
 end
+
+rule search-const-bound
+# The bound check of an index of 1 (tier 1, after an item copy, 4.7% of
+# the samples of the JIT in the census of round 2): rdx and the flags are
+# free after the jump.
+live @big: mem rax rbx rcx rsi rdi r8 r9 r10 r11 r12 r13 r14 r15
+live @end: mem rax rbx rcx rsi rdi r8 r9 r10 r11 r12 r13 r14 r15
+ref:
+  mov edx, 1
+  cmp rdx, qword [r13+8]
+  jae @big
+cand:
+end
+
+rule search-copy-tag
+# An item copy to a stack place and the check of its tag after it
+# (tier 1 index access, 5% of the samples in three shapes). rcx, rdx,
+# r10, and the flags are free after the jump.
+live @other: mem rax rbx rsi rdi r8 r9 r11 r12 r13 r14 r15
+live @end: mem rax rbx rsi rdi r8 r9 r11 r12 r13 r14 r15
+ref:
+  mov rcx, qword [rax]
+  mov rdx, qword [rax+8]
+  movzx r10d, byte [rax+16]
+  mov qword [r13], rcx
+  mov qword [r13+8], rdx
+  mov byte [r13+16], r10b
+  cmp byte [r13+16], 3
+  jne @other
+cand:
+end

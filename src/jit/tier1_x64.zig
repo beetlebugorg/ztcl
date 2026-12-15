@@ -359,7 +359,8 @@ pub const Emitter = struct {
     }
 
     /// Copies a Value: the two payload words and the tag byte. It uses
-    /// `rcx`, `rdx`, and `r10`.
+    /// `rcx`, `rdx`, and `r10`, and leaves the first word in `rcx`, the
+    /// second in `rdx`, and the tag, zero-extended, in `r10`.
     fn copy(e: *Emitter, dst: Reg, dst_off: i64, src: Reg, src_off: i64) Error!void {
         const s = e.s;
         try s.movRM(.rcx, try x64.at(src, src_off));
@@ -674,11 +675,13 @@ pub const Emitter = struct {
         try s.aluRM(.add, .rax, try x64.at(.rdx, l.obj_buf));
         try e.copy(abi.stack, (d - 2) * l.value_size, .rax, 0);
         // An item that is a list now has a second holder: its stamp goes to
-        // 0, as in `vm.opLindex`.
+        // 0, as in `vm.opLindex`. The copy left the tag in r10 and the
+        // payload in rcx or rdx (the rule `tier1-index-tag`).
         const keep = try s.newLabel();
-        try e.stackTag(d - 2, l.tag_list, keep);
-        try s.movRM(.rdx, try e.stackAt(d - 2, l.value_payload));
-        try s.movMI(try x64.at(.rdx, l.obj_own_stamp), 0);
+        try s.aluRI(.cmp, .r10, @intCast(l.tag_list));
+        try s.jcc(.ne, keep);
+        std.debug.assert(l.value_payload == 0 or l.value_payload == 8);
+        try s.movMI(try x64.at(if (l.value_payload == 0) .rcx else .rdx, l.obj_own_stamp), 0);
         s.bind(keep);
     }
 
@@ -765,12 +768,14 @@ pub const Emitter = struct {
         for (table, 0..) |_, k| {
             const empty = try s.newLabel();
             const have = try s.newLabel();
-            try s.movRI32(.rdx, @intCast(k));
-            try s.aluRM(.cmp, .rdx, try e.stackAt(d - 1, l.value_len));
-            try s.jcc(.ae, empty);
-            try e.scale(.rax, .rdx);
+            // The index is a constant: a compare of the length with it,
+            // and its offset as a constant (the rules
+            // `tier1-lassign-item-N` of `tools/jit/rules/x64.rules`).
+            try s.aluMI(.cmp, try e.stackAt(d - 1, l.value_len), @intCast(k));
+            try s.jcc(.be, empty);
             try s.movRM(.rdx, try e.stackAt(d - 1, l.value_payload));
-            try s.aluRM(.add, .rax, try x64.at(.rdx, l.obj_buf));
+            try s.movRM(.rax, try x64.at(.rdx, l.obj_buf));
+            if (k > 0) try s.aluRI(.add, .rax, @intCast(k * l.value_size));
             try s.jmp(have);
             s.bind(empty);
             try e.emptyAddr(.rax);

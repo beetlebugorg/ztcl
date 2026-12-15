@@ -1,0 +1,2 @@
+- **Fewer instructions for the step of `foreach`, the items of `lassign`, and the index of a list in the JIT on x86-64** (#2478): the step check of `foreach` in tier 2 is one `sub` with a cold undo. `lassign` in tier 1 compares the length with the constant index and adds a constant offset in place of a multiply. An index access in tier 1 checks the tag of the item in a register in place of a reload. Each rule has a proof in `tools/jit/rules/x64.rules`. `jit-prove` also has a model of arm64 (`tools/jit/rules/a64.rules`) for the rules of the arm64 back end.
+<!-- area: JIT -->

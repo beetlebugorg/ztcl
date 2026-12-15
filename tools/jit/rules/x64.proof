@@ -1,20 +1,25 @@
-tier1-step: PROVED: UNSAT; 3996 nodes, paths 3 and 3; CPU: 20000 runs equal
-tier1-step-bad: NOT PROVED: a random input differs; 3196 nodes, paths 2 and 2; CPU: differs: run 0: exits @end and @slow; fails as it must
-tier2-part-check: PROVED: UNSAT; 4524 nodes, paths 3 and 3; CPU: 20000 runs equal
-tier2-incr: PROVED: UNSAT; 3627 nodes, paths 2 and 2; CPU: 20000 runs equal
-tier2-incr-drop: PROVED: UNSAT; 3627 nodes, paths 2 and 2; CPU: 20000 runs equal
-tier2-sub-in-place: PROVED: UNSAT; 3627 nodes, paths 2 and 2; CPU: 20000 runs equal
-tier2-add-self: NOT PROVED: a random input differs; 2139 nodes, paths 2 and 2; CPU: differs: run 3: exits @over and @over; fails as it must
-tier2-incr-counted: PROVED: the graph folds the difference to false; 2712 nodes, paths 1 and 1; CPU: 20000 runs equal
-scale-value: PROVED: the graph folds the difference to false; 2870 nodes, paths 1 and 1; CPU: 20000 runs equal
-scale-value-16: PROVED: the graph folds the difference to false; 2221 nodes, paths 1 and 1; CPU: 20000 runs equal
-scale-value-40: PROVED: the graph folds the difference to false; 2875 nodes, paths 1 and 1; CPU: 20000 runs equal
-tier2-rotate: PROVED: the graph folds the difference to false; 2716 nodes, paths 2 and 3; CPU: 20000 runs equal
-tier1-div-fast: PROVED: UNSAT; 7763 nodes, paths 5 and 9; CPU: 20000 runs equal
-tier1-mod-fast: PROVED: UNSAT; 7901 nodes, paths 5 and 9; CPU: 20000 runs equal
-tier1-div-fast-signed: NOT PROVED: SAT: a counterexample: rcx=0x8000000000000000; 7217 nodes, paths 5 and 3; CPU: differs: run 0: exits @end and @end; fails as it must
-tier2-mod-fast: PROVED: UNSAT; 7901 nodes, paths 5 and 9; CPU: 20000 runs equal
-tier1-guard-n: PROVED: UNSAT; 4524 nodes, paths 3 and 3; CPU: 20000 runs equal
-tier2-compare-jump: PROVED: the graph folds the difference to false; 2716 nodes, paths 2 and 2; CPU: 20000 runs equal
-tier2-compare-jump-true: PROVED: the graph folds the difference to false; 2716 nodes, paths 2 and 2; CPU: 20000 runs equal
-rules: 19, failed: 0
+tier1-step: PROVED: UNSAT; 4060 nodes, paths 3 and 3; CPU: 20000 runs equal
+tier1-step-bad: NOT PROVED: a random input differs; 3260 nodes, paths 2 and 2; CPU: differs: run 0: exits @end and @slow; fails as it must
+tier2-part-check: PROVED: UNSAT; 4588 nodes, paths 3 and 3; CPU: 20000 runs equal
+tier2-incr: PROVED: UNSAT; 3691 nodes, paths 2 and 2; CPU: 20000 runs equal
+tier2-incr-drop: PROVED: UNSAT; 3691 nodes, paths 2 and 2; CPU: 20000 runs equal
+tier2-sub-in-place: PROVED: UNSAT; 3691 nodes, paths 2 and 2; CPU: 20000 runs equal
+tier2-add-self: NOT PROVED: a random input differs; 2203 nodes, paths 2 and 2; CPU: differs: run 3: exits @over and @over; fails as it must
+tier2-incr-counted: PROVED: the graph folds the difference to false; 2776 nodes, paths 1 and 1; CPU: 20000 runs equal
+scale-value: PROVED: the graph folds the difference to false; 2934 nodes, paths 1 and 1; CPU: 20000 runs equal
+scale-value-16: PROVED: the graph folds the difference to false; 2285 nodes, paths 1 and 1; CPU: 20000 runs equal
+scale-value-40: PROVED: the graph folds the difference to false; 2939 nodes, paths 1 and 1; CPU: 20000 runs equal
+tier2-rotate: PROVED: the graph folds the difference to false; 2780 nodes, paths 2 and 3; CPU: 20000 runs equal
+tier1-div-fast: PROVED: UNSAT; 7827 nodes, paths 5 and 9; CPU: 20000 runs equal
+tier1-mod-fast: PROVED: UNSAT; 7965 nodes, paths 5 and 9; CPU: 20000 runs equal
+tier1-div-fast-signed: NOT PROVED: SAT: a counterexample: rcx=0x8000000000000000; 7281 nodes, paths 5 and 3; CPU: differs: run 0: exits @end and @end; fails as it must
+tier2-mod-fast: PROVED: UNSAT; 7965 nodes, paths 5 and 9; CPU: 20000 runs equal
+tier1-guard-n: PROVED: UNSAT; 4588 nodes, paths 3 and 3; CPU: 20000 runs equal
+tier2-compare-jump: PROVED: the graph folds the difference to false; 2780 nodes, paths 2 and 2; CPU: 20000 runs equal
+tier2-compare-jump-true: PROVED: the graph folds the difference to false; 2780 nodes, paths 2 and 2; CPU: 20000 runs equal
+tier2-foreach-step: PROVED: UNSAT; 3260 nodes, paths 2 and 2; CPU: 20000 runs equal
+tier1-lassign-item-0: PROVED: the graph folds the difference to false; 2754 nodes, paths 2 and 2; CPU: not run: the code writes the base of an address
+tier1-lassign-item-1: PROVED: UNSAT; 3380 nodes, paths 2 and 2; CPU: not run: the code writes the base of an address
+tier1-lassign-item-3: PROVED: UNSAT; 3374 nodes, paths 2 and 2; CPU: not run: the code writes the base of an address
+tier1-index-tag: PROVED: UNSAT; 2380 nodes, paths 2 and 2; CPU: not run: the code writes the base of an address
+rules: 24, failed: 0

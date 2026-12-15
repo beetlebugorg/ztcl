@@ -159,7 +159,9 @@ const Fix = struct { at: Label, pc: u32, to: u32 };
 /// (the rules `tier2-incr` and `tier2-incr-drop` of
 /// `tools/jit/rules/x64.rules`): `r op by` gives back the value of `r`
 /// before the instruction.
-const Undo = struct { at: Label, pc: u32, r: Reg, by: Reg, op: x64.Alu, to: Label };
+/// A cold stub that undoes an update before a jump to `to`: `op r, by`,
+/// or with `limit` an `inc` of the compute limit.
+const Undo = struct { at: Label, pc: u32, r: Reg = .rax, by: Reg = .rax, op: x64.Alu = .add, to: Label, limit: bool = false };
 
 const Emitter = struct {
     s: *Asm,
@@ -1315,10 +1317,13 @@ const Emitter = struct {
             try s.jcc(.ne, fail);
         }
         // The step of `foreach_next`. No code since the last memory check
-        // allocates, so the memory check of the step passes.
-        try s.aluMI(.cmp, itAt(l.it_compute_limit), 0);
-        try s.jcc(.e, slow_l);
-        try s.decM(itAt(l.it_compute_limit));
+        // allocates, so the memory check of the step passes. The `sub`
+        // sets CF when the limit is 0, and a cold stub adds the step back
+        // before the slow path (the rule `tier2-foreach-step`).
+        const undo = try s.newLabel();
+        try s.aluMI(.sub, itAt(l.it_compute_limit), 1);
+        try s.jcc(.b, undo);
+        try e.undos.append(e.a, .{ .at = undo, .pc = pc, .to = slow_l, .limit = true });
         var k: usize = table.len;
         while (k > 0) {
             k -= 1;
@@ -1676,7 +1681,7 @@ const Emitter = struct {
         for (e.undos.items) |x| {
             e.s.bind(x.at);
             e.s.mark(x.pc);
-            try e.s.aluRR(x.op, x.r, x.by);
+            if (x.limit) try e.s.incM(itAt(e.l.it_compute_limit)) else try e.s.aluRR(x.op, x.r, x.by);
             try e.s.jmp(x.to);
         }
     }

@@ -1,0 +1,206 @@
+# The rules of the arm64 back end (tier1_a64.zig, tier2_a64.zig) for
+# jit-prove. Each rule has the line `arch a64`. The tool proves them
+# with the same model of memory and the same solver as the rules of
+# x86-64, with 31 registers x0 to x30 and the flags N, Z, C, and V. The
+# CPU test needs an arm64 host: on x86-64 the tool skips it.
+#
+# The registers: x19 holds the interp, x14 to x17 are scratch in tier 2,
+# and x16 and x17 are free at a step check.
+
+rule a64-part-check
+# The step check of a part of tier 2 (`assemble` of tier2_a64.zig): one
+# `subs` in place of a compare and a second load of the limit. The new
+# limit goes to memory before the memory check, and the exit after it
+# gives the steps back, as `exit(pc, steps)` does.
+arch a64
+sym $lim disp
+sym $trip disp
+sym $mlim disp
+sym $k imm
+distinct $lim $trip $mlim
+live @exit: mem x0 x1 x2 x3 x4 x5 x6 x7 x8 x9 x10 x11 x12 x13 x14 x15 x18 x19 x20 x21 x22 x23 x24 x25 x26 x27 x28 x29 x30
+live @end: mem x0 x1 x2 x3 x4 x5 x6 x7 x8 x9 x10 x11 x12 x13 x14 x15 x18 x19 x20 x21 x22 x23 x24 x25 x26 x27 x28 x29 x30
+ref:
+  ldr x17, [x19, $lim]
+  cmp x17, $k
+  b.lo @exit
+  ldr x17, [x19, $trip]
+  ldr x16, [x19, $mlim]
+  cmp x17, x16
+  b.hs @exit
+  ldr x17, [x19, $lim]
+  sub x17, x17, $k
+  str x17, [x19, $lim]
+cand:
+  ldr x17, [x19, $lim]
+  subs x17, x17, $k
+  b.lo @exit
+  str x17, [x19, $lim]
+  ldr x17, [x19, $trip]
+  ldr x16, [x19, $mlim]
+  cmp x17, x16
+  b.hs @refund
+  b @end
+@refund:
+  ldr x16, [x19, $lim]
+  add x16, x16, $k
+  str x16, [x19, $lim]
+  b @exit
+end
+
+rule a64-part-check-no-refund
+# A test of the proof: with no refund at the exit of the memory check,
+# the limit differs.
+expect fail
+arch a64
+sym $lim disp
+sym $trip disp
+sym $mlim disp
+sym $k imm
+distinct $lim $trip $mlim
+live @exit: mem x19
+live @end: mem x19
+ref:
+  ldr x17, [x19, $lim]
+  cmp x17, $k
+  b.lo @exit
+  ldr x17, [x19, $trip]
+  ldr x16, [x19, $mlim]
+  cmp x17, x16
+  b.hs @exit
+  ldr x17, [x19, $lim]
+  sub x17, x17, $k
+  str x17, [x19, $lim]
+cand:
+  ldr x17, [x19, $lim]
+  subs x17, x17, $k
+  b.lo @exit
+  str x17, [x19, $lim]
+  ldr x17, [x19, $trip]
+  ldr x16, [x19, $mlim]
+  cmp x17, x16
+  b.hs @exit
+end
+
+rule a64-compare-jump
+# `binary` with `<` of two stack places of tier 2 (x20, x21), and the
+# `jump_false` after it, which pops the result: one compare and one
+# branch, as the rule `tier2-compare-jump` of x64.rules.
+arch a64
+live @false: mem x0 x1 x2 x3 x4 x5 x6 x7 x8 x9 x10 x11 x12 x13 x15 x16 x17 x18 x19 x21 x22 x23 x24 x25 x26 x27 x28 x29 x30
+live @end: mem x0 x1 x2 x3 x4 x5 x6 x7 x8 x9 x10 x11 x12 x13 x15 x16 x17 x18 x19 x21 x22 x23 x24 x25 x26 x27 x28 x29 x30
+ref:
+  mov x14, x20
+  cmp x14, x21
+  cset x14, lt
+  mov x20, x14
+  cbz x20, @false
+cand:
+  cmp x20, x21
+  b.ge @false
+end
+
+rule a64-compare-jump-unsigned
+# A test of the proof: `hs` is the unsigned compare.
+expect fail
+arch a64
+live @false: x19
+live @end: x19
+ref:
+  mov x14, x20
+  cmp x14, x21
+  cset x14, lt
+  mov x20, x14
+  cbz x20, @false
+cand:
+  cmp x20, x21
+  b.hs @false
+end
+
+rule a64-add-overflow
+# `adds` sets V on a signed overflow as `jo` reads OF on x86-64: the add
+# in place of tier 2 with an undo at the overflow exit (the rule
+# `tier2-incr` of x64.rules).
+arch a64
+live @over: mem x0 x1 x2 x3 x4 x5 x6 x7 x8 x9 x10 x11 x12 x13 x15 x16 x17 x18 x19 x20 x21 x22 x23 x24 x25 x26 x27 x28 x29 x30
+live @end: mem x0 x1 x2 x3 x4 x5 x6 x7 x8 x9 x10 x11 x12 x13 x15 x16 x17 x18 x19 x20 x21 x22 x23 x24 x25 x26 x27 x28 x29 x30
+ref:
+  adds x14, x20, x21
+  b.vs @over
+  mov x20, x14
+cand:
+  adds x20, x20, x21
+  b.vs @undo
+  b @end
+@undo:
+  sub x20, x20, x21
+  b @over
+end
+
+# Tests of the model of the flags: each compares a condition after a
+# subtraction with one that reads only Z, or only N of a `tst`. A wrong C
+# or V in the model fails one of them.
+
+rule a64-flags-lo
+# `x0 < 1`, unsigned, is `x0 == 0`: C is 1 when there is no borrow.
+arch a64
+live @end: x2
+ref:
+  cmp x0, #1
+  cset x2, lo
+cand:
+  cmp x0, #0
+  cset x2, eq
+end
+
+rule a64-flags-hs
+arch a64
+live @end: x2
+ref:
+  cmp x0, #1
+  cset x2, hs
+cand:
+  cmp x0, #0
+  cset x2, ne
+end
+
+rule a64-flags-lt
+# `x0 < 0`, signed, is the top bit: V is 0 after a subtraction of 0.
+arch a64
+live @end: x2
+ref:
+  cmp x0, #0
+  cset x2, lt
+cand:
+  tst x0, x0
+  cset x2, mi
+end
+
+rule a64-flags-vs
+# `x0 - 1` overflows only for the lowest value: `x0 + x0` is 0 for it
+# and for 0, and only 0 gives Z after `cmp x0, #0`.
+arch a64
+live @end: x2
+ref:
+  cmp x0, #1
+  cset x2, vs
+cand:
+  adds x3, x0, x0
+  cset x3, eq
+  cmp x0, #0
+  cset x4, ne
+  and x2, x3, x4
+end
+
+rule a64-flags-swapped
+# A test: `lo` and `hs` differ.
+expect fail
+arch a64
+live @end: x2
+ref:
+  cmp x0, #1
+  cset x2, lo
+cand:
+  cmp x0, #1
+  cset x2, hs
+end
