@@ -367,6 +367,10 @@ const Builder = struct {
     calls: bool = false,
     results: ?[]const Kind = null,
     sites: []const InlineSite = &.{},
+    /// For the head of each inner loop: the stack places, then the slots,
+    /// that a jump back to it gives another kind, so they have the kind
+    /// `any` there (#2448).
+    wide: []?[]bool = &.{},
 
     fn slotIndex(b: *const Builder, slot: u32) usize {
         for (b.slots, 0..) |u, k| if (u.slot == slot) return k;
@@ -380,18 +384,63 @@ const Builder = struct {
             b.seen[k] = true;
             b.kinds[k] = try b.a.dupe(Kind, stack);
             b.slot_kinds[k] = try b.a.dupe(Kind, slots);
-            return;
+        } else {
+            for (b.kinds[k], stack) |*x, y| if (x.* != y) {
+                x.* = .any;
+            };
+            for (b.slot_kinds[k], slots) |*x, y| if (x.* != y) {
+                x.* = .any;
+            };
         }
-        for (b.kinds[k], stack) |*x, y| if (x.* != y) {
-            x.* = .any;
-        };
-        for (b.slot_kinds[k], slots) |*x, y| if (x.* != y) {
-            x.* = .any;
+        if (b.wide.len > 0) if (b.wide[k]) |w| {
+            const ns = b.kinds[k].len;
+            for (w, 0..) |any, j| if (any) {
+                if (j < ns) b.kinds[k][j] = .any else b.slot_kinds[k][j - ns] = .any;
+            };
         };
     }
 
-    /// The forward pass. Returns the slot kinds at the backward jump.
+    /// A jump back from `pc` to the head `t` of an inner loop: each place
+    /// or slot whose kind differs from the kind at `t` gets the kind
+    /// `any` at `t`. True when a mark is new, and the pass runs again;
+    /// null when the head has another depth, and the loop stays in tier 1.
+    fn widen(b: *Builder, t: u32, stack: []const Kind, slots: []const Kind) Allocator.Error!?bool {
+        const k = t - b.head;
+        if (!b.seen[k] or b.kinds[k].len != stack.len) return null;
+        const w = b.wide[k] orelse blk: {
+            const w = try b.a.alloc(bool, stack.len + slots.len);
+            @memset(w, false);
+            b.wide[k] = w;
+            break :blk w;
+        };
+        var new = false;
+        for (b.kinds[k], stack, 0..) |x, y, j| if (x != y and x != .any) {
+            w[j] = true;
+            new = true;
+        };
+        for (b.slot_kinds[k], slots, 0..) |x, y, j| if (x != y and x != .any) {
+            w[stack.len + j] = true;
+            new = true;
+        };
+        return new;
+    }
+
+    /// The forward pass, again while a jump back to an inner head gives a
+    /// kind that the head does not have. Returns the slot kinds at the
+    /// backward jump.
     fn run(b: *Builder) Allocator.Error!?[]Kind {
+        // Each pass marks a place or a slot, so a pass for each of them
+        // is enough.
+        var left: usize = 64;
+        while (left > 0) : (left -= 1) {
+            var again = false;
+            const r = try b.pass(&again);
+            if (!again) return r;
+        }
+        return null;
+    }
+
+    fn pass(b: *Builder, again: *bool) Allocator.Error!?[]Kind {
         const code = b.code;
         const n = b.back - b.head + 1;
         @memset(b.seen, false);
@@ -433,7 +482,12 @@ const Builder = struct {
             if (targetOf(i)) |t| {
                 if (t > pc and t <= b.back) {
                     try b.merge(t, try b.after(i, stack.items), slots);
-                } else if (t <= pc and t != b.head) return null;
+                } else if (t <= pc and t != b.head) {
+                    // A jump back to the head of an inner loop.
+                    if (t <= b.head or b.wide.len == 0 or !isInnerHead(b, t)) return null;
+                    const new = (try b.widen(t, try b.after(i, stack.items), slots)) orelse return null;
+                    if (new) again.* = true;
+                }
             }
         }
         return at_back;
@@ -582,8 +636,6 @@ pub fn planInline(a: Allocator, code: *const vm.Code, info: *const verify.Info, 
     // The code of a loop ends at its jump back, with no fall through. A
     // conditional jump back, as in a changed Code, stays in tier 1.
     if (code.ins[back].op != .jump) return null;
-    // An inner loop.
-    for (info.loop_heads) |h| if (h > head and h <= back) return null;
     var arena = std.heap.ArenaAllocator.init(a);
     errdefer arena.deinit();
     const ar = arena.allocator();
@@ -627,7 +679,9 @@ pub fn planInline(a: Allocator, code: *const vm.Code, info: *const verify.Info, 
         .seen = try ar.alloc(bool, n),
         .results = results,
         .sites = sites,
+        .wide = try ar.alloc(?[]bool, n),
     };
+    @memset(b.wide, null);
     var tries: u32 = 0;
     while (true) : (tries += 1) {
         b.calls = false;
@@ -772,4 +826,10 @@ pub fn runsNoScript(i: vm.Ins) bool {
         .to_bool, .jump_false, .jump_true => true,
         else => false,
     };
+}
+
+/// True when `t` is the head of a loop inside the loop of `b` (#2448).
+fn isInnerHead(b: *const Builder, t: u32) bool {
+    for (b.info.loop_heads) |h| if (h == t and h > b.head and h <= b.back) return true;
+    return false;
 }
