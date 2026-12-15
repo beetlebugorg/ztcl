@@ -2642,24 +2642,28 @@ fn sourceText(it: *Interp, argv: []const Value, path: []const u8, text: []const 
     it.script_name = try a.dupe(u8, path);
     defer it.script_name = saved;
     try @import("pkg.zig").noteSource(it, path);
+    // The `ztcl` program as tclsh names the main file in ::tcl::tclshSource.
+    // The first `source` of it at level 0 is the main one and takes the
+    // name away, so a nested `source` of the same path passes a break
+    // as Tcl does.
+    var main_file = false;
+    if (it.frame.level == 0) if (it.getVarPlain("::tcl::tclshSource")) |v| {
+        if (eql(try it.str(v), path)) {
+            main_file = true;
+            _ = try it.unsetVar("::tcl::tclshSource");
+        }
+    } else |_| {};
     const script = try it.compile(body);
     Interp.markFile(script);
     const keep = [_]usize{ @intFromPtr(script), @intFromPtr(text.ptr), @intFromPtr(saved.ptr) };
     return it.evalBody(script, argv, &keep) catch |e0| {
         var e = e0;
-        const saved_result = it.result;
         // The loop of the `ztcl` program as tclsh sources the script at
         // level 0: a break, a continue, or a return code there is an
         // error with a trace, as in Tcl_EvalFile (generic/tclBasic.c). A
         // `source` of the same file in a proc passes the code on.
-        if (e == error.TclBreak or e == error.TclContinue or e == error.TclCustom or (e == error.TclReturn and it.ret_level <= 1 and it.ret_code != .ok and it.ret_code != .@"error")) {
-            if (it.getVarPlain("::tcl::tclshSource")) |v| {
-                if (it.frame.level == 0 and eql(try it.str(v), path)) e = it.unexpectedCode(e);
-            } else |_| it.result = saved_result;
-        } else if (e == error.TclReturn and it.ret_level > 1) {
-            if (it.getVarPlain("::tcl::tclshSource")) |v| {
-                if (it.frame.level == 0 and eql(try it.str(v), path)) e = it.unexpectedCode(e);
-            } else |_| it.result = saved_result;
+        if (main_file and (e == error.TclBreak or e == error.TclContinue or e == error.TclCustom or e == error.TclReturn)) {
+            if (e != error.TclReturn or it.ret_level > 1 or (it.ret_code != .ok and it.ret_code != .@"error")) e = it.unexpectedCode(e);
         }
         // A return in the file ends it, and its -code and -level apply
         // as at the end of a proc body, as TclUpdateReturnInfo of Tcl.

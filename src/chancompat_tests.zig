@@ -64,3 +64,23 @@ test "a child made as the compute limit runs out frees its memory (#2222)" {
         _ = it.eval("interp create") catch {};
     }
 }
+
+test "a nested source of the main file passes a break on (#2222)" {
+    if (!tcl.sys.supported) return error.SkipZigTest;
+    var tmp = t.tmpDir(.{});
+    defer tmp.cleanup();
+    try tmp.dir.writeFile(t.io, .{ .sub_path = "main.tcl", .data = "break\n" });
+    var it: tcl.Interp = undefined;
+    try it.init(t.allocator);
+    defer it.deinit();
+    const root = try tmp.dir.realPathFileAlloc(t.io, ".", t.allocator);
+    defer t.allocator.free(root);
+    try tcl.fsroot.setRoot(&it, root);
+    try it.allow(@backingInt(cap.channels) | @backingInt(cap.file));
+    try t.expectEqualStrings("1 {invoked \"break\" outside of a loop}", try ev(&it,
+        \\set ::tcl::tclshSource /main.tcl
+        \\list [catch {source /main.tcl} m] $m
+    ));
+    // The main source took the name away: the next one passes it on.
+    try t.expectEqualStrings("3", try ev(&it, "catch {source /main.tcl}"));
+}

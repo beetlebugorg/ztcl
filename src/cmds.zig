@@ -553,8 +553,14 @@ fn cmdWhile(it: *Interp, argv: []const Value, cmd: ?*Cmd) Error!Value {
     while (try expr.truthy(it, try expr.eval(it, cond))) {
         try step(it);
         _ = it.runBody(mark, body, true) catch |e| switch (e) {
-            error.TclBreak => break,
-            error.TclContinue => continue,
+            error.TclBreak => {
+                it.exc_cmd = null;
+                break;
+            },
+            error.TclContinue => {
+                it.exc_cmd = null;
+                continue;
+            },
             else => return bodyContext(it, e, cmd, 2, false, "(\"while\" body line {d})"),
         };
     }
@@ -572,12 +578,20 @@ fn cmdFor(it: *Interp, argv: []const Value, cmd: ?*Cmd) Error!Value {
     while (try expr.truthy(it, try expr.eval(it, cond))) {
         try step(it);
         _ = it.runBody(mark, body, true) catch |e| switch (e) {
-            error.TclBreak => break,
-            error.TclContinue => {},
+            error.TclBreak => {
+                it.exc_cmd = null;
+                break;
+            },
+            error.TclContinue => {
+                it.exc_cmd = null;
+            },
             else => return bodyContext(it, e, cmd, 4, false, "(\"for\" body line {d})"),
         };
         _ = it.runBody(mark, next, true) catch |e| switch (e) {
-            error.TclBreak => break,
+            error.TclBreak => {
+                it.exc_cmd = null;
+                break;
+            },
             else => return bodyContext(it, e, cmd, 3, false, "(\"for\" loop-end command)"),
         };
     }
@@ -641,8 +655,14 @@ fn loop(it: *Interp, argv: []const Value, cmd: ?*Cmd, mode: enum { each, map, fi
         // `foreach` drops the result of its body.
         const got: Error!Value = it.runBody(mark, body, mode == .each);
         const v = got catch |e| switch (e) {
-            error.TclBreak => break,
-            error.TclContinue => continue,
+            error.TclBreak => {
+                it.exc_cmd = null;
+                break;
+            },
+            error.TclContinue => {
+                it.exc_cmd = null;
+                continue;
+            },
             else => return switch (mode) {
                 .each => bodyContext(it, e, cmd, argv.len - 1, true, "(\"foreach\" body line {d})"),
                 .map => bodyContext(it, e, cmd, argv.len - 1, true, "(\"lmap\" body line {d})"),

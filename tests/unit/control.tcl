@@ -22,3 +22,8 @@ test {control flow/17} {switch x {a {set r 1}}} {}
 test {control flow/18} {while 1 {}} -error {compute limit reached} -limit 100000 -notclsh {a compute limit}
 test {control flow/19} {catch {while 1 {}}} -error {compute limit reached} -limit 100000 -notclsh {a compute limit}
 test {control flow/20} {proc f {} {f2}; proc f2 {} {catch {while 1 {}}}; f} -error {compute limit reached} -limit 100000 -notclsh {a compute limit}
+# A busy trace of the whole array blocks its own trace (the second w is the
+# write of z, not a repeat), not the traces of
+# an element, as tclTrace.c TclCallVarTraces does (#2222).
+test {control flow/etrace element traces run inside a busy array trace} {proc ew {args} {lappend ::lg w; set ::ea(x) 5}; proc ee {args} {lappend ::lg e}; set ::lg {}; array set ::ea {x 1}; trace add variable ::ea(x) write ee; trace add variable ::ea write ew; set ::ea(z) 1; set ::lg} {w w e}
+test {control flow/etrace a loop clears the break trace} {proc lp {} {foreach i {1 2} {break}; foreach i {1 2} {continue}; set k 0; while 1 {if {[incr k] > 2} break}; return $k}; lp} 3

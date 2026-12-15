@@ -2343,6 +2343,8 @@ inline fn runLoop(it: *Interp, code: *Code, jf: ?*jit.Fn, af: ?u32, stack: [*]Va
                         sp = r.depth;
                         break t;
                     } else return e;
+                    // A loop caught it: no command keeps the trace of it.
+                    it.exc_cmd = null;
                     pc = target;
                     continue;
                 },

@@ -152,3 +152,6 @@ test namespaces/65 {namespace eval a {namespace eval b {namespace export s; proc
 # full name, after the namespace is gone, as tclsh 8.6 does; ttk/entry.test
 # of Tk needs it for a -textvariable of a deleted namespace.
 test {namespaces/nsu unset traces run at namespace delete} {set ::nsu {}; namespace eval nsu1 {variable v 1}; trace add variable nsu1::v unset {apply {{n1 n2 op} {lappend ::nsu $n1 $op [namespace exists ::nsu1]}}}; namespace delete nsu1; list $::nsu [info exists nsu1::v]} {{::nsu1::v unset 0} 0}
+# `interp create` with no name checks the name in the current namespace
+# (#2222). The proc interp0 of the namespace stays.
+test {namespaces/ic interp create with no name keeps ns::interp0} {namespace eval icn {proc interp0 {} {return keep}; set c [interp create]; list $c [interp0]}} {interp1 keep} -allow interp
