@@ -242,13 +242,8 @@ proc ::ztcl::browser::Count {{state *}} {
     return $n
 }
 
-proc ::ztcl::browser::Kill {pid} {
-    if {$pid <= 0} return
-    if {$::tcl_platform(platform) eq "windows"} {
-        catch {exec taskkill /F /T /PID $pid}
-    } else {
-        catch {exec kill $pid}
-    }
+proc ::ztcl::browser::Kill {pid {watch {}}} {
+    ::ztcl::cdp::Stop $pid $watch
 }
 
 proc ::ztcl::browser::Chrome {} {
@@ -272,21 +267,18 @@ proc ::ztcl::browser::Launch {} {
     variable stats
     variable seq
     set id [incr seq]
-    set inst($id) [dict create state starting tok "" pid 0 uses 0 since [clock milliseconds]]
+    set inst($id) [dict create state starting tok "" pid 0 watch {} uses 0 since [clock milliseconds]]
     set t0 [clock milliseconds]
     if {[catch {
         set chrome [Chrome]
         set profile [::ztcl::cdp::TempDir]
-        set null [expr {$::tcl_platform(platform) eq "windows" ? "NUL" : "/dev/null"}]
-        if {[catch {
-            exec {*}$chrome --headless=new --remote-debugging-port=0 --user-data-dir=$profile \
-                --no-first-run --no-default-browser-check --disable-gpu {*}[dict get $cfg -args] about:blank \
-                2>@1 >$null &
-        } pid]} {
+        if {[catch {::ztcl::cdp::Start $chrome [dict get $cfg -args] $profile} r]} {
             catch {file delete -force $profile}
-            return -code error -errorcode {ZTCL BROWSER LAUNCH} "cannot start \"[join $chrome]\": $pid"
+            return -code error -errorcode {ZTCL BROWSER LAUNCH} "cannot start \"[join $chrome]\": $r"
         }
+        lassign $r pid watch
         dict set inst($id) pid $pid
+        dict set inst($id) watch $watch
         set f [file join $profile DevToolsActivePort]
         set ms [dict get $cfg -starttimeout]
         set end [expr {$t0 + $ms}]
@@ -302,11 +294,11 @@ proc ::ztcl::browser::Launch {} {
             Sleep 50
         }
         if {$port eq ""} {
-            Kill $pid
+            Kill $pid $watch
             catch {file delete -force $profile}
             return -code error -errorcode {ZTCL BROWSER LAUNCH} "the browser gave no debug port in $ms ms"
         }
-        set tok [::ztcl::cdp::Adopt $pid $profile $port $path $ms]
+        set tok [::ztcl::cdp::Adopt $pid $profile $port $path $ms $watch]
         trace add variable $tok write [list ::ztcl::browser::OnWrite $tok]
     } msg opts]} {
         unset inst($id)
@@ -341,6 +333,7 @@ proc ::ztcl::browser::Retire {id} {
     if {![info exists inst($id)]} return
     set tok [dict get $inst($id) tok]
     set pid [dict get $inst($id) pid]
+    set watch [dict get $inst($id) watch]
     unset inst($id)
     if {$tok ne "" && [info exists ${tok}(ws)]} {
         catch {trace remove variable $tok write [list ::ztcl::browser::OnWrite $tok]}
@@ -348,7 +341,7 @@ proc ::ztcl::browser::Retire {id} {
             # The process is gone: close only the connection and delete
             # the profile.
             catch {ztcl::websocket close [set ${tok}(ws)]}
-            Kill $pid
+            Kill $pid $watch
             for {set i 0} {$i < 20} {incr i} {
                 catch {file delete -force [set ${tok}(profile)]}
                 if {![file exists [set ${tok}(profile)]]} break
@@ -359,7 +352,7 @@ proc ::ztcl::browser::Retire {id} {
             catch {ztcl::cdp close $tok}
         }
     } else {
-        Kill $pid
+        Kill $pid $watch
     }
     Notify pool
 }

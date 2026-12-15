@@ -161,6 +161,52 @@ check browser-path core {
     want "browser and cdp" [dict get $r out] "1\n1"
 }
 
+# A browser of ztcl::cdp launch ends, and its profile goes, when ztcl
+# ends with no close: by exit, an uncaught error, SIGTERM, SIGHUP, or
+# SIGKILL (#2456). Not on Windows, which has no watcher.
+check cdp-exit core -needs chrome -limit 300 {
+    if {$::tcl_platform(platform) eq "windows"} {return}
+    set d [tmp cdp-exit]
+    dev::write $d/a.tcl {
+        package require ztcl::cdp
+        lassign $argv info chrome mode
+        set b [ztcl::cdp launch -chrome $chrome]
+        set f [open $info.new w]
+        puts $f "[set ${b}(pid)] [set ${b}(profile)]"
+        close $f
+        file rename $info.new $info
+        switch $mode {
+            exit {exit 0}
+            error {error "an error with no catch"}
+            default {vwait forever}
+        }
+    }
+    foreach mode {exit error TERM HUP KILL} {
+        set info $d/info-$mode
+        set p [exec [runner] --allow file,channels,socket,package,clock,event,exec --tclsh $d/a.tcl $info [chrome] $mode >/dev/null 2>/dev/null &]
+        set end [expr {[clock milliseconds] + 60000}]
+        while {![file exists $info] && [clock milliseconds] < $end} {after 100}
+        if {![file exists $info]} {
+            catch {exec kill -KILL $p}
+            want "$mode start" 0 1
+            continue
+        }
+        set fd [open $info]
+        lassign [gets $fd] cpid profile
+        close $fd
+        if {$mode in {TERM HUP KILL}} {exec kill -$mode $p}
+        # The browser ends and the watcher deletes the profile.
+        set end [expr {[clock milliseconds] + 20000}]
+        while {[clock milliseconds] < $end} {
+            if {[catch {exec kill -0 $cpid}] && ![file exists $profile]} break
+            after 100
+        }
+        set alive [expr {![catch {exec kill -0 $cpid}]}]
+        if {$alive} {catch {exec kill -KILL $cpid}}
+        want "$mode browser and profile" "$alive [file exists $profile]" "0 0"
+    }
+}
+
 # ztcl::browser on a pool of three browsers, against pages that the test
 # serves on the loopback address: the page commands, a failed expect,
 # reuse, isolation, the replacement of a killed browser, pages at once,

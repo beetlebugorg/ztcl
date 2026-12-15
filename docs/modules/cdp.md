@@ -71,7 +71,7 @@ Each event goes to the queue of its session. `wait` removes the first event of a
 
 ## Close
 
-`close` sends `Browser.close`, waits up to 5 seconds for the end of the connection, and ends the process if it is still there. It deletes the profile folder. A script that fails before `close` leaves the browser and the folder: use `try ... finally`.
+`close` sends `Browser.close`, waits up to 5 seconds for the end of the connection, and ends the process if it is still there. It deletes the profile folder. On Linux and macOS, a small shell watches ztcl through a pipe: when ztcl ends with no `close` (with `exit`, an error, a signal, or `SIGKILL`), it ends the browser and deletes the folder. On Windows, a script that fails before `close` leaves the browser and the folder: use `try ... finally`.
 
 ## Errors
 

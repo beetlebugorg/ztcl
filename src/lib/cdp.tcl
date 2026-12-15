@@ -38,6 +38,75 @@ proc ::ztcl::cdp::TempDir {} {
     return $path
 }
 
+# A shell that starts the browser and watches ztcl. It prints the pid of
+# the browser, then reads its input to the end. ztcl holds the other end
+# of that pipe, and the OS closes it when ztcl ends in any way: exit, an
+# error, a signal, or SIGKILL. At the end of the input, the shell ends
+# the browser and deletes the profile ($1), so no browser outlives ztcl
+# (#2456). It ignores the signals of a terminal after the start, so that
+# it can still clean up when a Ctrl-C or a hangup ends ztcl.
+set ::ztcl::cdp::watcher {
+p=$1; shift
+command -v "$1" >/dev/null 2>&1 || exit 127
+"$@" </dev/null >/dev/null 2>&1 &
+c=$!
+echo $c
+trap '' HUP INT TERM
+cat >/dev/null
+kill $c 2>/dev/null
+i=0
+while kill -0 $c 2>/dev/null && [ $i -lt 50 ]; do sleep 0.1; i=$((i+1)); done
+kill -9 $c 2>/dev/null
+rm -rf "$p"
+}
+
+# ::ztcl::cdp::Start CHROME ARGS PROFILE
+# Starts the browser and gives {pid watch}. watch is the pipe to the
+# watcher shell, or empty on Windows, where only close ends the browser.
+# The watcher runs with & and not as an open pipeline: the ztcl program
+# keeps a pipeline of & when the interp ends, and kills the others, which
+# would kill the watcher before it deletes the profile.
+proc ::ztcl::cdp::Start {chrome extra profile} {
+    variable watcher
+    set argv [list {*}$chrome --headless=new --remote-debugging-port=0 --user-data-dir=$profile \
+        --no-first-run --no-default-browser-check --disable-gpu {*}$extra about:blank]
+    if {$::tcl_platform(platform) eq "windows"} {
+        return [list [exec {*}$argv 2>@1 >NUL &] {}]
+    }
+    lassign [chan pipe] in w
+    lassign [chan pipe] r out
+    try {
+        exec /bin/sh -c $watcher ztcl-cdp $profile {*}$argv <@ $in >@ $out 2>/dev/null &
+    } finally {
+        ::close $in
+        ::close $out
+    }
+    set n [gets $r pid]
+    ::close $r
+    if {$n < 0 || ![string is integer -strict $pid]} {
+        catch {::close $w}
+        return -code error "couldn't execute \"[lindex $chrome 0]\": no such file or directory"
+    }
+    return [list $pid $w]
+}
+
+# ::ztcl::cdp::Stop PID WATCH
+# Ends the browser. With a watcher, the close of its pipe makes it end
+# the browser and delete the profile; close then deletes the profile
+# until it stays away.
+proc ::ztcl::cdp::Stop {pid watch} {
+    if {$watch ne ""} {
+        catch {::close $watch}
+    } elseif {[string is integer -strict $pid] && $pid > 0} {
+        # A pid of 0 or less names a process group, not the browser.
+        if {$::tcl_platform(platform) eq "windows"} {
+            catch {exec taskkill /F /T /PID $pid}
+        } else {
+            catch {exec kill $pid}
+        }
+    }
+}
+
 # ztcl::cdp launch ?-chrome PATH? ?-args LIST? ?-timeout MS?
 # Gives a browser token. -chrome is the program (the default is the
 # first of chromium, chromium-browser, google-chrome, and chrome on the
@@ -63,14 +132,11 @@ proc ::ztcl::cdp::launch {args} {
         if {$chrome eq ""} {return -code error -errorcode {ZTCL CDP CHROME} "no Chrome or Chromium on the PATH: give -chrome"}
     }
     set profile [TempDir]
-    if {[catch {
-        exec {*}$chrome --headless=new --remote-debugging-port=0 --user-data-dir=$profile \
-            --no-first-run --no-default-browser-check --disable-gpu {*}[dict get $o -args] about:blank \
-            2>@1 >[expr {$::tcl_platform(platform) eq "windows" ? "NUL" : "/dev/null"}] &
-    } pid]} {
+    if {[catch {Start $chrome [dict get $o -args] $profile} r]} {
         catch {file delete -force $profile}
-        return -code error -errorcode {ZTCL CDP LAUNCH} "cannot start \"[join $chrome]\": $pid"
+        return -code error -errorcode {ZTCL CDP LAUNCH} "cannot start \"[join $chrome]\": $r"
     }
+    lassign $r pid watch
     set f [file join $profile DevToolsActivePort]
     set end [expr {[clock milliseconds] + [dict get $o -timeout]}]
     set port ""
@@ -85,15 +151,13 @@ proc ::ztcl::cdp::launch {args} {
         after 50
     }
     if {$port eq ""} {
-        if {[string is integer -strict $pid] && $pid > 0} {
-            catch {if {$::tcl_platform(platform) eq "windows"} {exec taskkill /F /T /PID $pid} else {exec kill $pid}}
-        }
+        Stop $pid $watch
         catch {file delete -force $profile}
         return -code error -errorcode {ZTCL CDP TIMEOUT} "the browser gave no debug port in [dict get $o -timeout] ms"
     }
     set tok ::ztcl::cdp::browser[incr count]
     upvar #0 $tok b
-    array set b [list pid $pid profile $profile next 0 timeout [dict get $o -timeout]]
+    array set b [list pid $pid watch $watch profile $profile next 0 timeout [dict get $o -timeout]]
     set b(ws) [ztcl::websocket connect ws://127.0.0.1:$port$path -onmessage [list ::ztcl::cdp::Message $tok]]
     return $tok
 }
@@ -378,14 +442,7 @@ proc ::ztcl::cdp::close {tok} {
     set end [expr {[clock milliseconds] + 5000}]
     while {![info exists b(closed)] && [clock milliseconds] < $end} {catch {Wait $tok $end "close"}}
     catch {ztcl::websocket close $b(ws)}
-    # A pid of 0 or less names a process group, not the browser.
-    if {![info exists b(closed)] && [string is integer -strict $b(pid)] && $b(pid) > 0} {
-        if {$::tcl_platform(platform) eq "windows"} {
-            catch {exec taskkill /F /T /PID $b(pid)}
-        } else {
-            catch {exec kill $b(pid)}
-        }
-    }
+    if {$b(watch) ne "" || ![info exists b(closed)]} {Stop $b(pid) $b(watch)}
     # The browser can still write to the profile as it ends, so delete
     # the folder until it stays away.
     for {set i 0} {$i < 20} {incr i} {
@@ -400,14 +457,15 @@ proc ::ztcl::cdp::close {tok} {
 # The procs below are for ztcl::browser, which waits in its own way, so
 # that many pages run at once in one interp.
 
-# ::ztcl::cdp::Adopt PID PROFILE PORT PATH TIMEOUT
+# ::ztcl::cdp::Adopt PID PROFILE PORT PATH TIMEOUT ?WATCH?
 # Connects to a browser that is already started, and gives its token.
-# close ends the process PID and deletes the folder PROFILE.
-proc ::ztcl::cdp::Adopt {pid profile port path timeout} {
+# close ends the process PID (or closes the watcher WATCH of Start) and
+# deletes the folder PROFILE.
+proc ::ztcl::cdp::Adopt {pid profile port path timeout {watch {}}} {
     variable count
     set tok ::ztcl::cdp::browser[incr count]
     upvar #0 $tok b
-    array set b [list pid $pid profile $profile next 0 timeout $timeout]
+    array set b [list pid $pid watch $watch profile $profile next 0 timeout $timeout]
     set b(ws) [ztcl::websocket connect ws://127.0.0.1:$port$path -onmessage [list ::ztcl::cdp::Message $tok]]
     return $tok
 }
