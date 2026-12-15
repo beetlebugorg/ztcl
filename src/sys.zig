@@ -1173,6 +1173,16 @@ pub fn mcastIf(fd: Fd, v6: bool, iface: Addr, index: u32) ?Fail {
 
 pub const Accepted = struct { fd: Fd, peer: Addr };
 
+/// A descriptor of `/dev/null` for reads and writes, or null where the
+/// system has none (Windows, WASI). A replay gives it to a connection
+/// that the tape accepted (`tape.accept`).
+pub fn nullFd() ?Fd {
+    if (comptime is_free or is_win or is_wasi) return null;
+    const rc = os.open("/dev/null", .{ .ACCMODE = .RDWR, .CLOEXEC = true }, 0);
+    if (os.errno(rc) != .SUCCESS) return null;
+    return @intCast(rc);
+}
+
 /// The next connection of a listening socket, or null when none waits.
 pub fn accept(fd: Fd) ?Accepted {
     if (comptime is_free) return null;

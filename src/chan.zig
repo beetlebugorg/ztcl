@@ -1474,7 +1474,7 @@ pub fn serve(cur: *Interp, it: *Interp, name: []const u8, can_read: bool, can_wr
     const c = it.chans.table.get(name) orelse return false;
     var ran = false;
     if (c.kind == .server) {
-        while (sys.accept(c.fd)) |conn| {
+        while (try @import("tape.zig").accept(it, c.fd)) |conn| {
             if (c.accept.len == 0 or !@import("sock.zig").acceptable(it, c, conn)) {
                 sys.close(conn.fd);
                 continue;

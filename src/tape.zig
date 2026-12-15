@@ -16,6 +16,10 @@
 //! - `command`: the result of a command that runs outside the
 //!   interpreter: `exec` and `pid` (`proc.zig`). A replay does not run
 //!   the programs.
+//! - `accept`: a connection that a server socket took, with the address
+//!   and the port of its peer, or none (`chan.zig`). A replay gives the
+//!   connection a descriptor of `/dev/null`: its reads and polls come
+//!   from the tape, and its writes go nowhere.
 //! - `random` and `env`: bytes of entropy and a read of the environment,
 //!   through `bytes`.
 //!
@@ -48,7 +52,7 @@ const Allocator = std.mem.Allocator;
 /// no tape, and each hook calls the host.
 pub const enabled = @import("probe.zig").enabled;
 
-pub const Kind = enum { clock, ticks, poll, read, stat, list, command, random, env };
+pub const Kind = enum { clock, ticks, poll, read, stat, list, command, random, env, accept };
 
 pub const Entry = struct {
     kind: Kind,
@@ -173,6 +177,29 @@ pub fn read(it: *Interp, fd: sys.Fd, room: []u8) Error!sys.IoResult {
     if (e.data.len > room.len) return diverge(it, t, "entry {d} of the tape has {d} bytes, and the read has room for {d}", .{ t.pos, e.data.len, room.len });
     @memcpy(room[0..e.data.len], e.data);
     return .{ .n = e.data.len };
+}
+
+/// The next connection of the server socket `fd`, or null when none
+/// waits. `num` is the port of the peer, or -1 for none; `data` is the
+/// address of the peer: 4 bytes, or 16 for IPv6.
+pub fn accept(it: *Interp, fd: sys.Fd) Error!?sys.Accepted {
+    if (!enabled) return sys.accept(fd);
+    const t = it.tape orelse return sys.accept(fd);
+    if (t.mode == .record) {
+        const got = sys.accept(fd);
+        if (got) |conn| {
+            const n: usize = if (conn.peer.v6) 16 else 4;
+            try add(it, t, .accept, conn.peer.port, conn.peer.bytes[0..n]);
+        } else try add(it, t, .accept, -1, "");
+        return got;
+    }
+    const e = try next(it, t, .accept);
+    if (e.num < 0) return null;
+    if (e.num > 65535 or (e.data.len != 4 and e.data.len != 16)) return diverge(it, t, "entry {d} of the tape is not a connection", .{t.pos});
+    var peer: sys.Addr = .{ .v6 = e.data.len == 16, .port = @intCast(e.num) };
+    @memcpy(peer.bytes[0..e.data.len], e.data);
+    const nfd = sys.nullFd() orelse return it.fail("replay: this system has no /dev/null for a connection of the tape", .{});
+    return .{ .fd = nfd, .peer = peer };
 }
 
 fn errnoNum(e: sys.Errno) i64 {

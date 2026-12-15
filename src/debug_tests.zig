@@ -656,3 +656,90 @@ test "ztcl::disasm lists the bytecode under the line of each command" {
     try std.testing.expectError(error.TclError, it.eval("ztcl::disasm proc puts"));
     try std.testing.expectEqualStrings("\"puts\" isn't a procedure", try it.str(it.result));
 }
+
+/// The port that the server of the accept test printed, for its client.
+var accept_port = std.atomic.Value(u16).init(0);
+
+fn outPort(ctx: ?*anyopaque, bytes: []const u8) void {
+    outText(ctx, bytes);
+    const n = std.fmt.parseInt(u16, std.mem.trim(u8, bytes, " \n"), 10) catch return;
+    accept_port.store(n, .release);
+}
+
+/// A client in another thread, outside the interpreter: it connects to
+/// the port of the server, sends a line, and reads the answer.
+fn acceptClient() void {
+    const sys = tcl.sys;
+    var tries: usize = 0;
+    while (accept_port.load(.acquire) == 0) : (tries += 1) {
+        if (tries > 500) return;
+        tcl.proc.sleepMs(10);
+    }
+    var addr: sys.Addr = .{ .port = accept_port.load(.acquire) };
+    addr.bytes[0..4].* = .{ 127, 0, 0, 1 };
+    const fd = switch (sys.connectTo(addr, null, true)) {
+        .fd => |x| x,
+        .err => return,
+    };
+    defer sys.close(fd);
+    _ = sys.write(fd, "hello\n");
+    var buf: [64]u8 = undefined;
+    _ = sys.read(fd, &buf);
+}
+
+test "a replay gives the connections that a server accepted from another process (#2457)" {
+    if (!options.mod_probe) return error.SkipZigTest;
+    if (@import("builtin").os.tag == .windows) return error.SkipZigTest;
+    const script =
+        \\proc accept {ch addr port} { fileevent $ch readable [list answer $ch $addr] }
+        \\proc answer {ch addr} { gets $ch line; puts $ch "got $line"; close $ch; set ::done "$addr $line" }
+        \\set s [socket -server accept -myaddr 127.0.0.1 0]
+        \\puts [lindex [fconfigure $s -sockname] 2]
+        \\vwait ::done
+        \\puts $::done
+    ;
+    var rec: tcl.tape.Tape = .{ .gpa = std.testing.allocator, .mode = .record };
+    defer rec.deinit();
+    var out1: std.ArrayList(u8) = .empty;
+    defer out1.deinit(std.testing.allocator);
+    accept_port.store(0, .release);
+    const client = try std.Thread.spawn(.{}, acceptClient, .{});
+    var r1 = try runSockets(&rec, script, &out1, outPort);
+    defer r1.deinit();
+    client.join();
+    try std.testing.expect(r1.ok);
+    try has(out1.items, "127.0.0.1 hello\n");
+    var file: std.ArrayList(u8) = .empty;
+    defer file.deinit(std.testing.allocator);
+    try tcl.tape.write(&rec, std.testing.allocator, &file);
+    // No client connects to the replay: the connection comes from the tape.
+    var rep: tcl.tape.Tape = .{ .gpa = std.testing.allocator, .mode = .replay };
+    defer rep.deinit();
+    try tcl.tape.parse(&rep, file.items);
+    var out2: std.ArrayList(u8) = .empty;
+    defer out2.deinit(std.testing.allocator);
+    var r2 = try runSockets(&rep, script, &out2, outText);
+    defer r2.deinit();
+    try std.testing.expect(r2.ok);
+    try has(out2.items, "127.0.0.1 hello\n");
+    try has(r2.tape_note, "replayed ");
+}
+
+/// Runs `script` with sockets, the event loop, and the tape `t`.
+fn runSockets(t: *tcl.tape.Tape, script: []const u8, buf: *std.ArrayList(u8), out: *const fn (?*anyopaque, []const u8) void) !debug.Report {
+    var it: tcl.Interp = undefined;
+    try it.init(std.testing.allocator);
+    defer it.deinit();
+    try it.allow(@backingInt(tcl.interp.Capability.socket) | @backingInt(tcl.interp.Capability.channels) | @backingInt(tcl.interp.Capability.event));
+    it.event_host = .{ .now = realNow, .sleep = realSleep };
+    it.output = .{ .ctx = buf, .write = out };
+    return debug.run(&it, script, .{ .tape = t });
+}
+
+fn realNow(_: ?*anyopaque) i64 {
+    return tcl.proc.nowMs() * 1000;
+}
+
+fn realSleep(_: ?*anyopaque, micros: i64) void {
+    tcl.proc.sleepMs(@intCast(@max(1, @divFloor(micros, 1000))));
+}
