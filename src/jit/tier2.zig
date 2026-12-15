@@ -483,11 +483,11 @@ pub fn planWith(a: Allocator, code: *const vm.Code, info: *const verify.Info, he
             };
             const u = &list.items[at];
             u.uses += 1;
-            const writes = switch (i.op) {
+            const is_write = switch (i.op) {
                 .store, .store_pop, .incr, .incr_drop, .incr_value, .lappend, .append, .lset, .lset_drop, .lsplice, .lsplice_drop, .list_shimmer, .dict_update, .dict_update_drop, .store_elem, .foreach_next, .foreach_next_lists, .lassign, .lassign_drop => k == 0 or i.op == .foreach_next or i.op == .foreach_next_lists or i.op == .lassign or i.op == .lassign_drop,
                 else => false,
             };
-            if (writes) u.written = true else u.read = true;
+            if (is_write) u.written = true else u.read = true;
         }
     }
     const n = back - head + 1;
