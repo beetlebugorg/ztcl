@@ -1,4 +1,4 @@
-# ztcl::avr
+# Module `ztcl::avr`
 
 `ztcl::avr` compiles a script in a subset of Tcl to native machine code for an AVR board. The board runs the code with no interpreter. The module also runs the code in a simulator of the chip, and a fake board in Tcl runs the same script in ztcl.
 
@@ -23,46 +23,46 @@ ztcl avr run lcd.tcl -board cr10v3 -lcd
 
 From a new board to a turning motor, on a CR-10 V3. The steps are the same for a Mega with a step and dir driver, with `-board mega2560` and the pins of the driver.
 
-1. Save the firmware of the board, so that you can put it back:
+Step 1: Save the firmware of the board, so that you can put it back:
 
-   ```sh
-   ztcl firmware -read marlin-backup.hex -board cr10v3
-   ```
+```sh
+ztcl firmware -read marlin-backup.hex -board cr10v3
+```
 
-2. Make a folder with a project file, `ztcl.project`:
+Step 2: Make a folder with a project file, `ztcl.project`:
 
-   ```
-   format 1
-   kind   firmware
-   name   turn
-   main   main.tcl
-   board  cr10v3
-   ```
+```
+format 1
+kind   firmware
+name   turn
+main   main.tcl
+board  cr10v3
+```
 
-3. Write `main.tcl`:
+Step 3: Write `main.tcl`:
 
-   ```tcl
-   namespace import ztcl::board::*
-   stepper y -axis y -speed 4000 -accel 16000
-   y moveto 3200
-   while {[y busy]} {}
-   puts "at [y position]"
-   ```
+```tcl
+namespace import ztcl::board::*
+stepper y -axis y -speed 4000 -accel 16000
+y moveto 3200
+while {[y busy]} {}
+puts "at [y position]"
+```
 
-4. Check it, and run it in the simulator:
+Step 4: Check it, and run it in the simulator:
 
-   ```sh
-   ztcl avr check main.tcl -board cr10v3
-   ztcl avr run main.tcl -board cr10v3
-   ```
+```sh
+ztcl avr check main.tcl -board cr10v3
+ztcl avr run main.tcl -board cr10v3
+```
 
-   The simulator prints `at 3200`.
+The simulator prints `at 3200`.
 
-5. Build it and upload it:
+Step 5: Build it and upload it:
 
-   ```sh
-   ztcl firmware
-   ```
+```sh
+ztcl firmware
+```
 
 The motor turns one turn (3200 microsteps on the CR-10 V3) and stops. The examples in [`examples/avr/`](../../examples/avr/) go further: a stepper, an endstop, a knob, the display, and a fan. Each is one project with a README and its wiring.
 
@@ -94,7 +94,7 @@ lcd goto 0 0
 
 The import gives each command but `ztcl::board::array`, which keeps its full name, since `array` is a command of Tcl. Where Tcl has a command for the work, the board uses it: `puts`, `puts lcd`, `after`, and `clock milliseconds`.
 
-| Command | What it does |
+| Command | Description |
 |---|---|
 | `ztcl::board::pin mode PIN in\|out\|pullup` | Sets the mode of a pin. |
 | `ztcl::board::pin write PIN 0\|1`, `ztcl::board::pin toggle PIN`, `ztcl::board::pin read PIN` | Drives and reads a pin. |
@@ -140,7 +140,7 @@ puts [y position]
 | `-accel STEPS/S2` | The speed-up and the slow-down, 24 to 10000000. The default is 4000. |
 | `-idle-off MS` | Turns the driver off MS ms after the last step; 0, the default, keeps it on. |
 
-| Command | What it does |
+| Command | Description |
 |---|---|
 | `NAME moveto POS` | Sets the target to POS, in steps, and returns at once. |
 | `NAME move STEPS` | Moves the target by STEPS. |
@@ -152,7 +152,7 @@ puts [y position]
 
 `ztcl::board::encoder NAME -a PIN -b PIN ?-button PIN? ?-steps-per-detent 2|4?` makes the command NAME for a knob with a quadrature encoder, read at each tick of the same interrupt, so no click is lost while the script draws. The pins get their pull-ups. On `cr10v3` the knob of the display is `-a 33 -b 31 -button 35`.
 
-| Command | What it does |
+| Command | Description |
 |---|---|
 | `NAME count` | The clicks since the start or the last `zero`: up when the line of `-a` changes ahead of the line of `-b`, which is clockwise for the knob of `cr10v3`, else down; 4 changes of the lines to a click, or 2 with `-steps-per-detent 2` for a knob with half a cycle a click. |
 | `NAME pressed` | 1 once for each press of the button, else 0. |

@@ -1110,7 +1110,7 @@ pub fn runWith(init: std.process.Init, setup: ?*const fn (*tcl.Interp) anyerror!
     if (setup == null and (args.len == 2 or args.len == 3) and std.mem.eql(u8, args[1], "help") and
         if (Io.Dir.cwd().access(io, "help", .{})) |_| false else |_| true)
     {
-        const known = "bench, bug, build, code, compile, debug, doc, env, init, lsp, run, runtime, sdk, test, top, or version";
+        const known = "avr, bench, bug, build, code, compile, debug, doc, env, firmware, init, lsp, run, runtime, sdk, test, top, or version";
         if (args.len == 3) {
             var found = false;
             var it = std.mem.splitSequence(u8, known, ", ");
