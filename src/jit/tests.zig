@@ -2288,6 +2288,35 @@ test "tier 2: sum, and the compute limit at each step of the loop" {
     while (limit <= full) : (limit += 1) try sameLimit(sum_script, limit, 0);
 }
 
+const bits_script =
+    \\proc bits {n} { set s 0; for {set i 0} {$i < $n} {incr i} { set s [expr {($s ^ $i) + ($i & 7) + ($i | 3)}] }; return $s }
+    \\bits 40
+;
+
+test "tier 2: the bit operators of integers run inline (#2452)" {
+    if (!jit.built) return error.SkipZigTest;
+    const it = try newInterp();
+    defer freeInterp(it);
+    try defineProcs(it, bits_script);
+    var p = (try planOf(it, "bits", &.{ .{ "i", .int }, .{ "s", .int }, .{ "n", .int } })).?;
+    defer p.deinit();
+    try testing.expect(!p.calls);
+    try testing.expectEqual(tier2.Kind.int, slotKind(&p, (try procCode(it, "bits")).names, "s").?);
+    try sameT2(bits_script, 1);
+    try sameT2(
+        \\proc neg {n} { set s -1; for {set i 0} {$i < $n} {incr i} { set s [expr {$s & ~$i | -8 ^ $i}] }; return $s }
+        \\neg 1500
+    , 1);
+    const ref = try runMode(bits_script, false, std.math.maxInt(u64), 0);
+    defer ref.deinit();
+    const at = std.mem.indexOf(u8, ref.text, "steps: ").?;
+    const full = try std.fmt.parseInt(u64, std.mem.sliceTo(ref.text[at + 7 ..], '\n'), 10);
+    test_tier2 = true;
+    defer test_tier2 = false;
+    var limit: u64 = 0;
+    while (limit <= full) : (limit += 1) try sameLimit(bits_script, limit, 0);
+}
+
 test "tier 2: foreach with two or more lists" {
     if (!jit.built) return error.SkipZigTest;
     // Doubles and integers in the slots, a list that ends first, and a
