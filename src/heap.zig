@@ -225,6 +225,11 @@ pub const Heap = struct {
     /// The marks that stopped early: a bad stack range, or no memory for
     /// the work list. Such a collection frees nothing.
     mark_fails: u32 = 0,
+    /// The largest threshold, from the embedder, or 0 for no limit. A
+    /// board with little RAM sets it, so that the room of 2 or 4 times
+    /// the live bytes does not let the heap grow far past the live data.
+    /// A live set above it still gets half of its size as room.
+    max_threshold: usize = 0,
     live_bytes: usize = 0,
     collections: u64 = 0,
     /// The counts of the collections, for `ztcl::gc stats`.
@@ -1694,6 +1699,7 @@ fn sweep(h: *Heap) void {
     h.stats.freed += used_before -| live_bytes;
     h.alloc_base = live_bytes;
     h.threshold = @max(min_threshold, ((if (grew) @as(usize, 4) else 2) *| scanned) +| live_flat +| live_flat / 4);
+    if (h.max_threshold != 0) h.threshold = @min(h.threshold, @max(h.max_threshold, live_bytes +| live_bytes / 2));
     // The free pages above what the heap fills before its next collection
     // go back to the system.
     if (h.pool) |*p| _ = p.trim(h.keepFree());
