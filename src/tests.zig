@@ -7226,3 +7226,21 @@ test "append: a write trace runs once for each value (ztcl#2490)" {
     };
     for (cases) |c| try std.testing.expectEqualStrings(c[1], try it.str(try it.eval(c[0])));
 }
+
+test "commands: a loop that makes and removes commands keeps free slots in the table" {
+    var it: tcl.Interp = undefined;
+    try it.init(std.testing.allocator);
+    defer it.deinit();
+    _ = try it.eval(
+        \\for {set i 0} {$i < 5000} {incr i} { proc zq$i {} {}; rename zq$i {} }
+    );
+    // A lookup of a missing name stops at the first free slot.
+    const t = &it.commands.map;
+    const md: [*]const u8 = @ptrCast(t.metadata.?);
+    var free: usize = 0;
+    for (0..t.capacity()) |j| {
+        if (md[j] == 0) free += 1;
+    }
+    try std.testing.expect(free >= (t.capacity() - t.count()) / 2);
+    try std.testing.expectEqualStrings("", try it.str(try it.eval("info commands zq*")));
+}

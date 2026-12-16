@@ -1,0 +1,1 @@
+- **Faster calls from a namespace after many objects** (#2469). The command table now removes its tombstones in place after many removals. Before, a script that made and destroyed objects in a loop filled each free slot of the table with a tombstone, and each lookup of a name that is not in the table read the whole table. AWFY CD runs with far fewer instructions.

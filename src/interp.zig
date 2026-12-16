@@ -531,6 +531,8 @@ pub const Commands = struct {
     /// The count of keys `oo::Obj<digits>::NAME` with a NAME other than
     /// `my` and `myclass`. `Interp.siteNs` reads it.
     obj_ns_cmds: u32 = 0,
+    /// The removals since the last rehash: each leaves a tombstone.
+    removed: u32 = 0,
 
     pub const empty: Commands = .{};
 
@@ -658,6 +660,7 @@ pub const Commands = struct {
 
     /// Puts `c` under `key`. A new key is stored with its leading "::".
     pub fn put(t: *Commands, a: Allocator, key: []const u8, c: *Command) Allocator.Error!void {
+        t.tidy();
         const gop = try t.map.getOrPut(a, key);
         if (!gop.found_existing) {
             gop.key_ptr.* = try withColons(a, key);
@@ -720,6 +723,27 @@ pub const Commands = struct {
         return !(ns.len == "oo::Obj1".len and (ns[ns.len - 1] == '1' or ns[ns.len - 1] == '2'));
     }
 
+    /// Removes the tombstones of the map when they fill half of the slots
+    /// that hold no key.
+    /// A removal of std leaves a tombstone and gives its slot back to
+    /// the count of free slots, so the map does not grow, and a new key
+    /// takes a tombstone only when its probe run passes one. A script
+    /// that makes and destroys objects in a loop fills each free slot
+    /// with a tombstone. A lookup of a name that is not in the map then
+    /// reads the whole map, and the interpreter looks up such names on
+    /// each call from a namespace. The rehash moves the keys in place
+    /// and allocates nothing. An insert can move the keys too, so no
+    /// caller keeps a pointer into the map across `put`. The map holds
+    /// keys in at most 80% of its slots, so each rehash follows at least
+    /// capacity / 10 removals, and its cost for each removal stays
+    /// constant.
+    fn tidy(t: *Commands) void {
+        const room = t.map.capacity() - t.map.count();
+        if (t.removed == 0 or t.removed < room / 2) return;
+        t.map.rehash(Ctx{});
+        t.removed = 0;
+    }
+
     fn withColons(a: Allocator, key: []const u8) Allocator.Error![]const u8 {
         if (key.len >= 2 and key[0] == ':' and key[1] == ':') return key;
         const k = try a.alloc(u8, key.len + 2);
@@ -738,6 +762,7 @@ pub const Commands = struct {
     /// Removes `key`, and gives the key without its leading "::".
     pub fn fetchRemove(t: *Commands, key: []const u8) ?KV {
         const kv = t.map.fetchRemove(key) orelse return null;
+        t.removed +|= 1;
         if (t.counted and shadowOf(kv.key, kv.value)) t.shadows -= 1;
         if (t.per_ns_valid) {
             const space = spaceOf(kv.key);
