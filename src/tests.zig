@@ -6095,6 +6095,27 @@ test "background error with no event capability: bgerror runs (ztk#1545)" {
     try std.testing.expectEqualStrings("boom {X Y}", try it.str(try it.eval("set ::got")));
 }
 
+test "background error with no bgerror goes to the stderr of the embedder (event-7.5)" {
+    var it: tcl.Interp = undefined;
+    try it.init(std.testing.allocator);
+    defer it.deinit();
+    it.hosts.event = .{ .now = bgNow, .sleep = bgSleep };
+    var outs: [2]std.ArrayList(u8) = .{ .empty, .empty };
+    defer for (&outs) |*o| o.deinit(std.testing.allocator);
+    const W = struct {
+        fn out(ctx: ?*anyopaque, b: []const u8) void {
+            const l: *std.ArrayList(u8) = @ptrCast(@alignCast(ctx.?));
+            l.appendSlice(std.testing.allocator, b) catch {};
+        }
+    };
+    it.output = .{ .ctx = &outs[0], .write = W.out, .err = W.out, .err_ctx = &outs[1] };
+    const c = try @import("cmds.zig").runCaught(&it, it.scriptOfText("error hello"));
+    try tcl.event.background(&it, c);
+    _ = try tcl.event.doOne(&it, false, false);
+    try std.testing.expectEqualStrings("", outs[0].items);
+    try std.testing.expect(std.mem.startsWith(u8, outs[1].items, "hello\n"));
+}
+
 fn bgNow(_: ?*anyopaque) i64 {
     return 0;
 }

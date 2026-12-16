@@ -297,8 +297,19 @@ fn runEventOf(cur: *Interp, x: *Interp, text: []const u8, held: ?Value) Error!vo
     if (c.code != 0) try background(x, c);
 }
 
+/// The message of a background error with no handler goes to stderr, as
+/// in tclsh (event-7.5): the channel stderr when the interpreter has
+/// channels, else the stderr of the embedder, else its output.
 fn errOut(x: *Interp, text: []const u8) void {
-    if (x.output) |out| out.write(out.ctx, text);
+    if (chan_ok and x.chans.table.get("stderr") != null) {
+        if (@import("chan.zig").putsTo(x, "stderr", text, false)) |done| {
+            if (done) return;
+        } else |_| {}
+    }
+    if (x.output) |out| {
+        if (out.err) |f| return f(out.err_ctx, text);
+        out.write(out.ctx, text);
+    }
 }
 
 fn quoted(x: *Interp, words: []const []const u8) Error![]const u8 {
