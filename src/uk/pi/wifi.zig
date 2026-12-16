@@ -551,7 +551,7 @@ pub fn serve(ssid: []const u8) noreturn {
     var bufs: [2][160]u8 = undefined;
     var which: usize = 0;
     while (true) {
-        _ = poll();
+        const busy = poll();
         @import("chain.zig").parkPoint();
         const now = timer.monoNow(null);
         net.tick(now);
@@ -563,7 +563,9 @@ pub fn serve(ssid: []const u8) noreturn {
             var tmp: [140]u8 = undefined;
             setStatus(std.fmt.bufPrint(&bufs[which], "{s} {s}", .{ ssid, net.describe(&tmp) }) catch "bound");
         }
-        delayUs(1000);
+        // A wait only when no frame came: a wait after each frame lets
+        // the queue of the chip fill, and it drops frames.
+        if (!busy) delayUs(200);
     }
 }
 
