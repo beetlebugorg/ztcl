@@ -18,6 +18,7 @@
 
 const std = @import("std");
 const sdio = @import("sdio.zig");
+pub const net = @import("net.zig");
 const timer = @import("../a64/timer.zig");
 
 /// The state of the start, as text, in two cells: the driver runs on a
@@ -73,7 +74,7 @@ pub fn initJoin(fw: []const u8, nvram: []const u8, clm: []const u8, ssid: []cons
     if (!f2_ready) return;
     if (clm.len > 0 and !clmLoad(clm)) return;
     if (ssid.len == 0) return;
-    join(ssid, pass);
+    if (join(ssid, pass)) serve(ssid);
 }
 
 /// Loads the CLM blob, the rules of the radio for each country, with the
@@ -375,6 +376,7 @@ fn poll() bool {
     while (f2Recv()) |f| {
         any = true;
         if (f.channel == 1) event(f.data);
+        if (f.channel == 2) dataFrame(f.data);
     }
     return any;
 }
@@ -409,6 +411,9 @@ fn event(d: []u8) void {
 var last_cmd: u32 = 0;
 var last_status: i32 = 0;
 
+/// Where `ioctl` copies the data of the answer of a get, or null.
+var reply: ?[]u8 = null;
+
 fn ioctl(cmd: u32, set: bool, data: []const u8) bool {
     var msg: [500]u8 align(4) = undefined;
     last_cmd = cmd;
@@ -428,11 +433,19 @@ fn ioctl(cmd: u32, set: bool, data: []const u8) bool {
                 event(f.data);
                 continue;
             }
+            if (f.channel == 2) {
+                dataFrame(f.data);
+                continue;
+            }
             if (f.channel != 0 or f.data.len < 16) continue;
             const fl = std.mem.readInt(u32, f.data[8..12], .little);
             if (fl >> 16 != req_id) continue;
             last_status = std.mem.readInt(i32, f.data[12..16], .little);
             last_cmd = cmd;
+            if (reply) |out| {
+                const n = @min(out.len, f.data.len - 16);
+                @memcpy(out[0..n], f.data[16..][0..n]);
+            }
             return fl & 1 == 0;
         }
     }
@@ -468,8 +481,60 @@ fn iovarBss(name: []const u8, v: u32) bool {
     return iovar(name, &b);
 }
 
+/// Reads the iovar NAME into OUT (command 262, get).
+fn getVar(name: []const u8, out: []u8) bool {
+    var b: [64]u8 = @splat(0);
+    if (name.len + 1 > b.len or out.len > b.len) return false;
+    @memcpy(b[0..name.len], name);
+    reply = out;
+    defer reply = null;
+    return ioctl(262, false, b[0..@max(name.len + 1, out.len)]);
+}
+
+/// A data frame of channel 2: a BDC header of 4 bytes, the data offset
+/// in words, then an Ethernet frame.
+fn dataFrame(d: []u8) void {
+    if (d.len < 4) return;
+    const off = 4 + @as(usize, d[3]) * 4;
+    if (off >= d.len) return;
+    net.rx(d[off..]);
+}
+
+/// Sends an Ethernet frame on channel 2, after a BDC header (version 2).
+pub fn sendEth(f: []const u8) bool {
+    var b: [500]u8 = undefined;
+    if (4 + f.len > b.len) return false;
+    b[0] = 0x20;
+    b[1] = 0;
+    b[2] = 0;
+    b[3] = 0;
+    @memcpy(b[4..][0..f.len], f);
+    return f2Send(2, b[0 .. 4 + f.len]);
+}
+
+var ip_buf: [96]u8 = undefined;
+
+/// The loop of the Wi-Fi core after the join: the frames of the chip and
+/// the work of `net`. It does not return.
+pub fn serve(ssid: []const u8) noreturn {
+    var mac: [6]u8 = undefined;
+    if (getVar("cur_etheraddr", &mac)) net.mac = mac;
+    net.send = sendEth;
+    var shown = false;
+    while (true) {
+        _ = poll();
+        net.tick(timer.monoNow(null));
+        if (!shown and net.bound()) {
+            shown = true;
+            const a = net.ip;
+            setStatus(std.fmt.bufPrint(&ip_buf, "{s}: {d}.{d}.{d}.{d}, stats on UDP {d}", .{ ssid, a[0], a[1], a[2], a[3], net.stats_port }) catch "bound");
+        }
+        delayUs(1000);
+    }
+}
+
 /// Step 3: a join of a WPA2 network, with the supplicant of the firmware.
-fn join(ssid: []const u8, pass: []const u8) void {
+fn join(ssid: []const u8, pass: []const u8) bool {
     setStatus("talking to the firmware");
     // All events on.
     const mask: [16]u8 = @splat(0xff);
@@ -480,7 +545,10 @@ fn join(ssid: []const u8, pass: []const u8) void {
     std.mem.writeInt(i32, cc[4..8], -1, .little);
     @memcpy(cc[8..10], "XX");
     _ = iovar("country", &cc);
-    if (!ioctl(wlc_up, true, &.{})) return fail("the firmware did not answer the command UP");
+    if (!ioctl(wlc_up, true, &.{})) {
+        fail("the firmware did not answer the command UP");
+        return false;
+    }
     setStatus("firmware up; joining");
     _ = setU32(wlc_set_wsec, 4); // AES
     _ = iovarBss("bsscfg:sup_wpa", 1);
@@ -492,7 +560,10 @@ fn join(ssid: []const u8, pass: []const u8) void {
     std.mem.writeInt(u16, pmk[0..2], pl, .little);
     std.mem.writeInt(u16, pmk[2..4], 1, .little); // a passphrase
     @memcpy(pmk[4..][0..pl], pass[0..pl]);
-    if (!ioctl(wlc_set_wsec_pmk, true, &pmk)) return fail("the chip did not take the password");
+    if (!ioctl(wlc_set_wsec_pmk, true, &pmk)) {
+        fail("the chip did not take the password");
+        return false;
+    }
     _ = setU32(wlc_set_infra, 1);
     _ = setU32(wlc_set_auth, 0);
     _ = setU32(wlc_set_wpa_auth, 0x80); // WPA2-PSK
@@ -500,19 +571,23 @@ fn join(ssid: []const u8, pass: []const u8) void {
     const sl: u32 = @intCast(@min(ssid.len, 32));
     std.mem.writeInt(u32, ss[0..4], sl, .little);
     @memcpy(ss[4..][0..sl], ssid[0..sl]);
-    if (!ioctl(wlc_set_ssid, true, &ss)) return fail("the chip did not take the SSID");
+    if (!ioctl(wlc_set_ssid, true, &ss)) {
+        fail("the chip did not take the SSID");
+        return false;
+    }
     const t0 = timer.monoNow(null);
     while (timer.monoNow(null) - t0 < 15_000_000) {
         _ = poll();
         if (join_fail != 0) {
             setStatus(std.fmt.bufPrint(&status_buf, "join failed, status {d}", .{join_fail - 1}) catch "join failed");
-            return;
+            return false;
         }
         if (joined and keyed) {
             setStatus(std.fmt.bufPrint(&status_buf, "joined {s}, WPA2 keys set", .{ssid[0..sl]}) catch "joined");
-            return;
+            return true;
         }
         delayUs(10_000);
     }
     setStatus(if (joined) "associated, but no WPA2 keys" else "no join after 15 s");
+    return false;
 }
