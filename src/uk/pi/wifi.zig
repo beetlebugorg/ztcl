@@ -326,9 +326,10 @@ fn f2Send(channel: u8, payload: []const u8) bool {
     if (total > txbuf.len) return false;
     // Wait for credit: the chip takes sequence numbers below `credit`.
     var tries: u32 = 0;
-    while (tx_seq == credit and tries < 200) : (tries += 1) {
+    while (tx_seq == credit and tries < 10_000) : (tries += 1) {
+        credit_waits +%= 1;
         _ = poll();
-        delayUs(1000);
+        delayUs(20);
     }
     @memset(&txbuf, 0);
     const n: u16 = @intCast(total);
@@ -391,6 +392,8 @@ fn abortFrame() ?F2Frame {
 
 const frame_ctrl = 0x1000d;
 const rf_term: u8 = 0x01;
+/// The count of the waits of 20 us for the credit of a send.
+pub var credit_waits: u32 = 0;
 /// The count of the frames that `abortFrame` ended.
 pub var rx_aborts: u32 = 0;
 
