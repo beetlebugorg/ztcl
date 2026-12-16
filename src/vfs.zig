@@ -653,7 +653,10 @@ fn zipfs9(it: *Interp, argv: []const Value, sub: []const u8) Error!?Value {
                 name = name[strip.len..];
             }
             name = std.mem.trimStart(u8, name, "/");
-            if (name.len == 0) continue;
+            // A folder given as `.` gives names with no `./` at their
+            // start, as Tcl writes them (zipfs-2.2, zipfs-2.8).
+            while (std.mem.startsWith(u8, name, "./")) name = std.mem.trimStart(u8, name[2..], "/");
+            if (name.len == 0 or std.mem.eql(u8, name, ".")) continue;
             entries.items[kept] = .{ .name = name, .data = e.data };
             kept += 1;
         }

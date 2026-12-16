@@ -1,7 +1,8 @@
 //! Tests of the follow-ups of #73 and #2222: a foreground `fcopy` from a
 //! nonblocking input, a `source` of the main script from a proc, and a
 //! child interp made under a compute limit that runs out, and a read of
-//! a `zlib push` on a nonblocking channel with no data yet.
+//! a `zlib push` on a nonblocking channel with no data yet, and the
+//! names of `zipfs mkzip` of the folder `.`.
 //! Copyright (c) 2026 Jeremy Collins
 //! SPDX-License-Identifier: BSD-2-Clause
 
@@ -121,5 +122,29 @@ test "zlib push on a nonblocking channel with no data yet reads nothing and is n
         \\while {![eof $r]} {append got [read $r]}
         \\close $r
         \\list $first $eof [string length $got] [expr {$got eq [string repeat a 8000]}]
+    ));
+}
+
+test "zipfs mkzip of the folder . gives names with no ./ at their start (ztcl#2383)" {
+    if (!tcl.sys.supported) return error.SkipZigTest;
+    var tmp = t.tmpDir(.{});
+    defer tmp.cleanup();
+    try tmp.dir.createDirPath(t.io, "enc");
+    try tmp.dir.writeFile(t.io, .{ .sub_path = "enc/cp850.enc", .data = "x\n" });
+    var it: tcl.Interp = undefined;
+    try it.init(t.allocator);
+    defer it.deinit();
+    const root = try tmp.dir.realPathFileAlloc(t.io, ".", t.allocator);
+    defer t.allocator.free(root);
+    try tcl.fsroot.setRoot(&it, root);
+    try it.setTclVersion(.v9_1);
+    try it.allow(@backingInt(cap.channels) | @backingInt(cap.file));
+    try t.expectEqualStrings("//zipfs:/abc/cp850.enc //zipfs:/def/cp850.enc", try ev(&it,
+        \\cd /enc
+        \\zipfs mkzip /t.zip .
+        \\zipfs mount /t.zip abc
+        \\set f [open /t.zip rb]; set d [read $f]; close $f
+        \\zipfs mountdata $d def
+        \\list {*}[zipfs list -glob //zipfs:/abc/cp*] {*}[zipfs list -glob //zipfs:/def/cp*]
     ));
 }
