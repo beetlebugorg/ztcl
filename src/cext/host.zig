@@ -1231,10 +1231,21 @@ pub fn Tcl_ExprBooleanObj(ip: *Interp, o: *Obj, out: *c_int) callconv(.c) c_int 
 }
 
 pub fn Tcl_ExprLong(ip: *Interp, s: [*:0]const u8, out: *c_long) callconv(.c) c_int {
+    // An empty expression is 0, as in Tcl.
+    if (s[0] == 0) {
+        out.* = 0;
+        Tcl_ResetResult(ip);
+        return OK;
+    }
     return exprNumber(ip, std.mem.span(s), Tcl_GetLongFromObj, out);
 }
 
 pub fn Tcl_ExprDouble(ip: *Interp, s: [*:0]const u8, out: *f64) callconv(.c) c_int {
+    if (s[0] == 0) {
+        out.* = 0;
+        Tcl_ResetResult(ip);
+        return OK;
+    }
     return exprNumber(ip, std.mem.span(s), Tcl_GetDoubleFromObj, out);
 }
 
@@ -1244,6 +1255,10 @@ pub fn Tcl_ExprBoolean(ip: *Interp, s: [*:0]const u8, out: *c_int) callconv(.c) 
 
 /// The value of the expression is the result.
 pub fn Tcl_ExprString(ip: *Interp, s: [*:0]const u8) callconv(.c) c_int {
+    if (s[0] == 0) {
+        setResultText(ip, "0");
+        return OK;
+    }
     return expr(ip, std.mem.span(s));
 }
 

@@ -215,6 +215,9 @@ int main(int argc, char **argv) {
               Tcl_GetWideIntFromObj(in, Tcl_NewIntObj(7), &wv) == TCL_OK && wv == 7 &&
               Tcl_GetWideIntFromObj(in, Tcl_NewLongObj(8), &wv) == TCL_OK && wv == 8);
     check("Tcl_ExprString", Tcl_ExprString(in, "1+1") == TCL_OK && strcmp(Tcl_GetStringResult(in), "2") == 0);
+    check("an empty expression is 0",
+          Tcl_ExprLong(in, "", &lv) == TCL_OK && lv == 0 && Tcl_ExprDouble(in, "", &d) == TCL_OK && d == 0.0 &&
+              Tcl_ExprString(in, "") == TCL_OK && strcmp(Tcl_GetStringResult(in), "0") == 0);
     /* _tkinter sends the calls of other threads to the thread of the
      * interp only when Tcl has threads: tcl_platform(threaded) at 8.6.
      * Tcl 9 always has threads and has no such element. */

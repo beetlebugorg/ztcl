@@ -25,11 +25,11 @@ pub fn register(it: *Interp) !void {
     try it.register("testlsetdrop", cmdTestLsetDrop);
     try it.register("testnativedepth", cmdTestNativeDepth);
     try it.register("testjitmaps", cmdTestJitMaps);
-    try it.register("testexprlong", exprCmd(.long));
-    try it.register("testexprdouble", exprCmd(.double));
-    try it.register("testexprstring", exprCmd(.string));
-    try it.register("testexprlongobj", exprCmd(.long));
-    try it.register("testexprdoubleobj", exprCmd(.double));
+    try it.register("testexprlong", exprCmd(.long, false));
+    try it.register("testexprdouble", exprCmd(.double, false));
+    try it.register("testexprstring", exprCmd(.string, false));
+    try it.register("testexprlongobj", exprCmd(.long, true));
+    try it.register("testexprdoubleobj", exprCmd(.double, true));
     try it.register("memory", cmdMemory);
     try it.register("testguard", cmdTestGuard);
     // A build with the C API (-Dcext=true) has the test commands that call it.
@@ -407,12 +407,14 @@ fn cmdTestEvalEx(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
 const ExprKind = enum { long, double, string };
 
 /// The `testexpr*` commands: `expr`, then the conversion of the C call.
-fn exprCmd(comptime kind: ExprKind) tcl.interp.NativeFn {
+/// `obj` is the form of a Tcl_Obj (`Tcl_ExprLongObj`). The forms of a C
+/// string read an empty expression as 0, as Tcl_ExprLong does.
+fn exprCmd(comptime kind: ExprKind, comptime obj: bool) tcl.interp.NativeFn {
     return struct {
         fn call(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
             if (argv.len != 2) return it.fail("wrong # args: should be \"{s} expression\"", .{try it.str(argv[0])});
-            const n = try tcl.expr.compile(it, try it.str(argv[1]));
-            const v = try tcl.expr.numberForm(it, try tcl.expr.eval(it, n));
+            const text = try it.str(argv[1]);
+            const v: Value = if (!obj and text.len == 0) .{ .int = 0 } else try tcl.expr.numberForm(it, try tcl.expr.eval(it, try tcl.expr.compile(it, text)));
             switch (kind) {
                 .string => return v,
                 .long => {
