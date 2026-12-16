@@ -199,6 +199,9 @@ pub fn rx(f: []const u8) void {
     const hl = @as(usize, p[0] & 0x0f) * 4;
     const tl = std.mem.readInt(u16, p[2..4], .big);
     if (hl < 20 or tl > p.len or tl < hl + 8) return;
+    // A datagram from the host comes from the next hop to it: its source
+    // MAC address is that hop, also when ARP gave no answer.
+    if (dhcp == .bound and std.mem.eql(u8, p[12..16], &host)) hop_mac = f[6..12].*;
     if (p[9] == 1) return icmp(f[6..12], p[0..tl], hl);
     if (p[9] != 17) return;
     const u = p[hl..tl];
@@ -314,6 +317,19 @@ pub fn tick(now_us: i64) void {
             }
         },
     }
+}
+
+/// The state for the status text: the mask, the router, the next hop,
+/// and the counts.
+pub fn describe(buf: []u8) []const u8 {
+    const h = hop();
+    return std.fmt.bufPrint(buf, "{d}.{d}.{d}.{d}/{d}.{d}.{d}.{d} gw {d}.{d}.{d}.{d} hop {d}.{d}.{d}.{d} {s} tx {d} rx {d}", .{
+        ip[0],                                      ip[1],     ip[2],     ip[3],
+        mask[0],                                    mask[1],   mask[2],   mask[3],
+        router[0],                                  router[1], router[2], router[3],
+        h[0],                                       h[1],      h[2],      h[3],
+        if (hop_mac != null) "known" else "no MAC", sent,      received,
+    }) catch "net";
 }
 
 /// True when the board has an address.

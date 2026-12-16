@@ -512,22 +512,26 @@ pub fn sendEth(f: []const u8) bool {
     return f2Send(2, b[0 .. 4 + f.len]);
 }
 
-var ip_buf: [96]u8 = undefined;
-
 /// The loop of the Wi-Fi core after the join: the frames of the chip and
 /// the work of `net`. It does not return.
 pub fn serve(ssid: []const u8) noreturn {
     var mac: [6]u8 = undefined;
     if (getVar("cur_etheraddr", &mac)) net.mac = mac;
     net.send = sendEth;
-    var shown = false;
+    var next_show: i64 = 0;
+    var bufs: [2][160]u8 = undefined;
+    var which: usize = 0;
     while (true) {
         _ = poll();
-        net.tick(timer.monoNow(null));
-        if (!shown and net.bound()) {
-            shown = true;
-            const a = net.ip;
-            setStatus(std.fmt.bufPrint(&ip_buf, "{s}: {d}.{d}.{d}.{d}, stats on UDP {d}", .{ ssid, a[0], a[1], a[2], a[3], net.stats_port }) catch "bound");
+        const now = timer.monoNow(null);
+        net.tick(now);
+        // The status each second, from two buffers: the other cores read
+        // the one that this core does not write.
+        if (net.bound() and now >= next_show) {
+            next_show = now + 1_000_000;
+            which = 1 - which;
+            var tmp: [140]u8 = undefined;
+            setStatus(std.fmt.bufPrint(&bufs[which], "{s} {s}", .{ ssid, net.describe(&tmp) }) catch "bound");
         }
         delayUs(1000);
     }
