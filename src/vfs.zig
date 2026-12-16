@@ -308,6 +308,7 @@ pub fn read(it: *Interp, h: Hit, what: []const u8, path: []const u8) Error![]con
     if (m.written.get(h.rel)) |d| return d;
     const e = m.z.find(h.rel) orelse return if (m.z.isDir(h.rel)) isDirError(it, what, path) else noFile(it, what, path);
     if (e.dir) return isDirError(it, what, path);
+    if (e.size64) return it.failCode("TCL ZIPFS FILE_SIZE", "file size error (may be zip64)", .{});
     try cmds.chargeWork(it, std.math.cast(usize, e.size) orelse std.math.maxInt(usize));
     const data = m.z.extract(it.alloc(), e) catch |err| switch (err) {
         error.OutOfMemory => return error.OutOfMemory,

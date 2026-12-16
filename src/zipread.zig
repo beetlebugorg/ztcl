@@ -36,6 +36,9 @@ pub const Entry = struct {
     crc: u32,
     /// The local header has another CRC than the central folder.
     crc_mismatch: bool = false,
+    /// The local header gives a size of 0xFFFFFFFF, the mark of zip64,
+    /// which Tcl does not read (bug-6ed3447a7e of zipfs.test).
+    size64: bool = false,
     /// Seconds since 1970 (UTC).
     mtime: i64,
     /// The DOS date and time of the header, read as UTC: Tcl reads it
@@ -290,7 +293,7 @@ pub const Archive = struct {
             const enc = flags & 1 != 0 and !dir;
             if (method == .stored and csize != (if (enc) size + 12 else size)) return error.BadData;
             const check: u8 = if (flags & 8 != 0) @intCast(time >> 8) else @intCast(crc >> 24);
-            list.appendAssumeCapacity(.{ .name = name, .dir = dir, .method = method, .size = size, .csize = csize, .crc = crc, .mtime = mtime, .dos = dosTime(date, time), .data = data, .header = lh, .encrypted = enc, .check = check, .crc_mismatch = rd16(bytes, l + 6) & 8 == 0 and rd32(bytes, l + 14) != crc });
+            list.appendAssumeCapacity(.{ .name = name, .dir = dir, .method = method, .size = size, .csize = csize, .crc = crc, .mtime = mtime, .dos = dosTime(date, time), .data = data, .header = lh, .encrypted = enc, .check = check, .crc_mismatch = rd16(bytes, l + 6) & 8 == 0 and rd32(bytes, l + 14) != crc, .size64 = rd32(bytes, l + 18) == 0xffffffff or rd32(bytes, l + 22) == 0xffffffff });
             p = next;
         }
         const entries = try list.toOwnedSlice(a);
