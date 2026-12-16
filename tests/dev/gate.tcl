@@ -11,7 +11,7 @@
 #   failure (a line "Fixes main:");
 # - with ok on main, the gate is green: the freeze goes, and a GREEN line.
 #
-# Use: ztcl --allow file,channels,exec,env --tclsh tests/dev/gate.tcl
+# Use: ztcl --allow file,channels,exec,env,event --tclsh tests/dev/gate.tcl
 
 set top [file dirname [file dirname [file dirname [file normalize [info script]]]]]
 set tmp [file join [expr {[info exists env(TMPDIR)] ? $env(TMPDIR) : "/tmp"}] gate-test-[pid]]

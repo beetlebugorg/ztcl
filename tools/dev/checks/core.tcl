@@ -51,7 +51,7 @@ check avr core {
 # The gate of main (./dev gate, ztcl#2408) on a test repo: red, the
 # freeze of the lander, and green.
 check gate core {
-    sh [shellQuote [runner]] --allow file,channels,exec,env --tclsh tests/dev/gate.tcl
+    sh [shellQuote [runner]] --allow file,channels,exec,env,event --tclsh tests/dev/gate.tcl
 }
 
 # The queues of the workers (./dev queue, ztcl#2408), with a fake gh.
