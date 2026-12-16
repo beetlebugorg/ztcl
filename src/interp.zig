@@ -1438,6 +1438,9 @@ pub const Err = struct {
     caught_frame: ?*Frame = null,
 };
 
+/// The limit of the nesting of scripts in scripts of a new interp.
+pub const default_max_nest: u32 = 2000;
+
 pub const Interp = struct {
     counter: Counting,
     /// The heap of this interpreter when it is the root of a tree.
@@ -1588,7 +1591,7 @@ pub const Interp = struct {
     cn_lev: u32 = 0,
     /// The nesting of scripts in scripts, and its limit.
     nest: u32 = 0,
-    max_nest: u32 = 2000,
+    max_nest: u32 = default_max_nest,
     /// The hidden command that `interp invokehidden` runs, with the
     /// words of that call: a native command with data finds itself
     /// here, because its name finds the visible command (#2451).

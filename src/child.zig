@@ -1280,10 +1280,14 @@ fn common(it: *Interp, target: *Interp, sub: []const u8, args: []const Value, wh
                 n = @as(i32, @bitCast(@as(u32, @truncate(@as(u64, @bitCast(n))))));
             }
             if (n <= 0) return it.failCode("TCL OPERATION INTERP BADLIMIT", "recursion limit must be > 0", .{});
-            // The limits of the native stack and of the nesting stay: a
-            // deeper script fails with the same error before it can
-            // crash the host.
+            // The limit of the native stack stays: a deeper script fails
+            // with the same error before it can crash the host. Tcl has
+            // one limit for the levels of procs and of nested scripts,
+            // so the limit of the nesting grows with the recursion limit:
+            // a command substitution adds a level of nesting in ztcl and
+            // none in the bytecode of Tcl (stack-3.1).
             target.max_depth = @intCast(n);
+            target.max_nest = @intCast(@max(interp.default_max_nest, @min(@as(u64, @intCast(n)) * 2, std.math.maxInt(u32))));
             // A limit below the level of this command fails it, as in
             // Tcl; the new limit stays.
             if (target == it and it.level() > target.max_depth) return it.fail("falling back due to new recursion limit", .{});

@@ -2,6 +2,7 @@
 //! ztcl#2114): the items go as the words of one command, with no string
 //! form of the list and no parse. The memory limit of the caller holds
 //! for a result that the child shares with no copy (#2473).
+//! `interp recursionlimit` raises the nesting limit with it (#2508).
 //!
 //! Copyright (c) 2026 Jeremy Collins
 //! SPDX-License-Identifier: BSD-2-Clause
@@ -70,4 +71,19 @@ test "interp eval copies a string in the memory of the embedder" {
     try t.expectEqualStrings("the bytes of the embedder", try ev(&it, "interp eval $c {set y}"));
     // A result that the child gives back after its delete stays valid.
     try t.expectEqualStrings("the bytes of the embedder", try ev(&it, "set r [interp eval $c {set y}]; interp delete $c; set r"));
+}
+
+test "interp recursionlimit raises the nesting limit to twice its value" {
+    // stack-3.1 of the Tcl suite: a command substitution adds a level of
+    // nesting in ztcl and none in Tcl (#2508).
+    var it: tcl.Interp = undefined;
+    try it.init(t.allocator);
+    defer it.deinit();
+    try it.allow(@backingInt(tcl.interp.Capability.interp));
+    _ = try it.eval("interp recursionlimit {} 10");
+    try t.expectEqual(tcl.interp.default_max_nest, it.max_nest);
+    _ = try it.eval("interp recursionlimit {} 10000");
+    try t.expectEqual(@as(u32, 20000), it.max_nest);
+    _ = try it.eval("interp create c; interp recursionlimit c 3000");
+    try t.expectEqual(@as(u32, 20000), it.max_nest);
 }
