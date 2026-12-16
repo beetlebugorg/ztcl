@@ -1,0 +1,467 @@
+//! The Wi-Fi chip of the Pi Zero 2 W (a BCM43430B0 of the CYW43430
+//! family) on the SDIO host of `sdio.zig`. The chip has its own ARM core
+//! and runs a firmware of Broadcom; the host loads the firmware into the
+//! RAM of the chip and then talks to it with messages on SDIO function 2.
+//!
+//! Step 1 (this file now): start the card, turn on function 1 (the
+//! backplane: the registers and the RAM of the chip through a window of
+//! 32 KB), ask for the ALP clock of the chip, and read the id of the
+//! chip from the chipcommon core at 0x18000000. `status` tells how far
+//! the start came, for the status of an app.
+//!
+//! The next steps: the firmware and the NVRAM into the RAM of the chip,
+//! the start of its core, the HT clock and function 2, the control
+//! messages (SDPCM and BCDC), the join, and a small IP stack. The
+//! closed firmware is never in git: the build reads it from a folder.
+//! Copyright (c) 2026 Jeremy Collins
+//! SPDX-License-Identifier: BSD-2-Clause
+
+const std = @import("std");
+const sdio = @import("sdio.zig");
+const timer = @import("../a64/timer.zig");
+
+/// The state of the start, as text, in two cells: the driver runs on a
+/// core of its own and writes the cell that the other cores do not read,
+/// then flips the index (`statusText`).
+var cells: [2][]const u8 = .{ "off", "off" };
+var cur: u32 = 0;
+
+fn setStatus(text: []const u8) void {
+    const n = 1 - @atomicLoad(u32, &cur, .acquire);
+    cells[n] = text;
+    @atomicStore(u32, &cur, n, .release);
+}
+
+/// The state of the start, as text, from any core.
+pub fn statusText() []const u8 {
+    return cells[@atomicLoad(u32, &cur, .acquire)];
+}
+pub var chip_id: u32 = 0;
+pub var chip_rev: u32 = 0;
+var status_buf: [64]u8 = undefined;
+
+// The registers of function 1 of the chip.
+const sb_addr_low = 0x1000a;
+const sb_addr_mid = 0x1000b;
+const sb_addr_high = 0x1000c;
+const chip_clock_csr = 0x1000e;
+const alp_avail_req: u8 = 0x08;
+const force_hw_clkreq_off: u8 = 0x20;
+const force_alp: u8 = 0x01;
+const alp_avail: u8 = 0x40;
+/// The flag of a 4-byte access of the backplane through the window.
+const access_32: u17 = 0x8000;
+
+const chipcommon: u32 = 0x1800_0000;
+
+/// Starts the chip, then, with a firmware, loads it and starts its core.
+/// `fw` is the firmware, `nvram` the text of the board setup of the chip.
+pub fn init(fw: []const u8, nvram: []const u8) void {
+    probe();
+    if (chip_id == 0) return;
+    if (fw.len == 0) {
+        setStatus(std.fmt.bufPrint(&status_buf, "chip {x} rev {d}; no firmware in this build", .{ chip_id, chip_rev }) catch "no firmware");
+        return;
+    }
+    load(fw, nvram);
+}
+
+/// `init`, then a join of the network `ssid` with the WPA2 password
+/// `pass` (step 3). The status tells the last step that worked.
+pub fn initJoin(fw: []const u8, nvram: []const u8, ssid: []const u8, pass: []const u8) void {
+    init(fw, nvram);
+    if (!f2_ready) return;
+    if (ssid.len == 0) return;
+    join(ssid, pass);
+}
+
+fn probe() void {
+    if (!sdio.init()) return fail(sdio.err);
+    setStatus("sdio card up");
+    // Function 1 on (CCCR 0x02), then wait for it (CCCR 0x03).
+    if (!sdio.cmd52(true, 0, 0x02, 0x02, null)) return fail("function 1 did not turn on");
+    if (!waitByte(0, 0x03, 0x02)) return fail("function 1 did not get ready");
+    // Blocks of 64 bytes for function 1 (FBR 0x110).
+    _ = sdio.cmd52(true, 0, 0x110, 64, null);
+    _ = sdio.cmd52(true, 0, 0x111, 0, null);
+    if (!sdio.cmd52(true, 1, chip_clock_csr, force_hw_clkreq_off | alp_avail_req, null)) return fail("no write to the clock register of the chip");
+    if (!waitByte(1, chip_clock_csr, alp_avail)) return fail("the chip gave no ALP clock");
+    _ = sdio.cmd52(true, 1, chip_clock_csr, force_hw_clkreq_off | force_alp, null);
+    const id = read32(chipcommon) orelse return fail("no read of the chip id");
+    chip_id = id & 0xffff;
+    chip_rev = (id >> 16) & 0xf;
+    setStatus(std.fmt.bufPrint(&status_buf, "chip {x} rev {d}, ALP clock", .{ chip_id, chip_rev }) catch "chip found");
+}
+
+fn fail(why: []const u8) void {
+    setStatus(why);
+}
+
+fn waitByte(func: u3, addr: u17, bits: u8) bool {
+    const t0 = timer.monoNow(null);
+    while (timer.monoNow(null) - t0 < 500_000) {
+        var b: u8 = 0;
+        if (sdio.cmd52(false, func, addr, 0, &b) and b & bits == bits) return true;
+    }
+    return false;
+}
+
+/// Points the window of function 1 at the 32 KB of the backplane that
+/// holds `addr`.
+fn window(addr: u32) bool {
+    return sdio.cmd52(true, 1, sb_addr_low, @truncate((addr >> 8) & 0x80), null) and
+        sdio.cmd52(true, 1, sb_addr_mid, @truncate(addr >> 16), null) and
+        sdio.cmd52(true, 1, sb_addr_high, @truncate(addr >> 24), null);
+}
+
+/// Reads a 32-bit register of the backplane.
+pub fn read32(addr: u32) ?u32 {
+    if (!window(addr)) return null;
+    var b: [4]u8 align(4) = undefined;
+    if (!sdio.cmd53(false, 1, @as(u17, @truncate(addr & 0x7fff)) | access_32, &b)) return null;
+    return std.mem.readInt(u32, &b, .little);
+}
+
+/// Writes a 32-bit register of the backplane.
+pub fn write32(addr: u32, v: u32) bool {
+    if (!window(addr)) return false;
+    var b: [4]u8 align(4) = undefined;
+    std.mem.writeInt(u32, &b, v, .little);
+    return sdio.cmd53(true, 1, @as(u17, @truncate(addr & 0x7fff)) | access_32, &b);
+}
+
+// The cores of the chip and the registers of their wrappers.
+const arm_core: u32 = 0x1800_3000;
+const socsram: u32 = 0x1800_4000;
+const wrapper: u32 = 0x10_0000;
+const ioctrl: u32 = 0x408;
+const resetctrl: u32 = 0x800;
+const sicf_fgc: u32 = 0x2;
+const sicf_clock_en: u32 = 0x1;
+const ram_size: u32 = 0x8_0000;
+const ht_avail_req: u8 = 0x10;
+const ht_avail: u8 = 0x80;
+
+fn coreDisable(core: u32) bool {
+    const rc = read32(core + wrapper + resetctrl) orelse return false;
+    if (rc & 1 != 0) return true;
+    if (!write32(core + wrapper + ioctrl, 0)) return false;
+    _ = read32(core + wrapper + ioctrl);
+    if (!write32(core + wrapper + resetctrl, 1)) return false;
+    delayUs(10);
+    return true;
+}
+
+fn coreReset(core: u32) bool {
+    if (!coreDisable(core)) return false;
+    if (!write32(core + wrapper + ioctrl, sicf_fgc | sicf_clock_en)) return false;
+    _ = read32(core + wrapper + ioctrl);
+    if (!write32(core + wrapper + resetctrl, 0)) return false;
+    delayUs(10);
+    if (!write32(core + wrapper + ioctrl, sicf_clock_en)) return false;
+    _ = read32(core + wrapper + ioctrl);
+    return true;
+}
+
+fn delayUs(us: i64) void {
+    const t0 = timer.monoNow(null);
+    while (timer.monoNow(null) - t0 < us) {}
+}
+
+/// Writes `data` into the RAM of the chip at `addr`, in pieces of 64
+/// bytes that do not cross a window.
+fn writeMem(addr0: u32, data: []const u8) bool {
+    var addr = addr0;
+    var off: usize = 0;
+    var buf: [64]u8 align(4) = undefined;
+    while (off < data.len) {
+        const room = 0x8000 - (addr & 0x7fff);
+        const n: usize = @min(@min(64, data.len - off), room);
+        @memset(&buf, 0);
+        @memcpy(buf[0..n], data[off..][0..n]);
+        const len = (n + 3) & ~@as(usize, 3);
+        if (!window(addr)) return false;
+        if (!sdio.cmd53(true, 1, @as(u17, @truncate(addr & 0x7fff)) | access_32, buf[0..len])) return false;
+        addr += @intCast(n);
+        off += n;
+    }
+    return true;
+}
+
+/// The NVRAM text as the firmware reads it: each line key=value with a
+/// zero after it, no comments, and a zero at the end, padded to 4 bytes.
+fn nvramBytes(text: []const u8, out: []u8) usize {
+    var n: usize = 0;
+    var lines = std.mem.splitScalar(u8, text, '\n');
+    while (lines.next()) |raw| {
+        const line = std.mem.trim(u8, raw, " \t\r");
+        if (line.len == 0 or line[0] == '#') continue;
+        if (n + line.len + 2 > out.len) break;
+        @memcpy(out[n..][0..line.len], line);
+        n += line.len;
+        out[n] = 0;
+        n += 1;
+    }
+    out[n] = 0;
+    n += 1;
+    while (n % 4 != 0) : (n += 1) out[n] = 0;
+    return n;
+}
+
+var nv_buf: [4096]u8 = undefined;
+
+/// Step 2: the firmware and the NVRAM into the RAM of the chip, the
+/// start of its core, the HT clock, and function 2.
+fn load(fw: []const u8, nvram: []const u8) void {
+    if (!coreDisable(arm_core)) return fail("the core of the chip did not stop");
+    if (!coreReset(socsram)) return fail("the RAM of the chip did not reset");
+    // The 4343x chips: bank 3 of the RAM on, with no power down.
+    _ = write32(socsram + 0x10, 3);
+    _ = write32(socsram + 0x44, 0);
+    setStatus("loading the firmware");
+    if (!writeMem(0, fw)) return fail("the firmware did not load");
+    const n = nvramBytes(nvram, &nv_buf);
+    if (!writeMem(ram_size - 4 - @as(u32, @intCast(n)), nv_buf[0..n])) return fail("the NVRAM did not load");
+    const words: u32 = @intCast(n / 4);
+    if (!write32(ram_size - 4, (~words << 16) | (words & 0xffff))) return fail("the NVRAM size did not load");
+    if (!coreReset(arm_core)) return fail("the core of the chip did not start");
+    // The firmware runs: wait for its HT clock.
+    _ = sdio.cmd52(true, 1, chip_clock_csr, ht_avail_req, null);
+    if (!waitByte(1, chip_clock_csr, ht_avail)) return fail("the firmware gave no HT clock");
+    // Function 2 on, with blocks of 512 bytes.
+    _ = sdio.cmd52(true, 0, 0x210, 0x00, null);
+    _ = sdio.cmd52(true, 0, 0x211, 0x02, null);
+    if (!sdio.cmd52(true, 0, 0x02, 0x06, null)) return fail("function 2 did not turn on");
+    if (!waitByte(0, 0x03, 0x04)) return fail("function 2 did not get ready");
+    setStatus(std.fmt.bufPrint(&status_buf, "chip {x} rev {d}: firmware runs, F2 ready", .{ chip_id, chip_rev }) catch "firmware runs");
+    f2_ready = true;
+}
+
+var f2_ready = false;
+
+// ---- Step 3: the messages of the firmware ----
+//
+// Each message on function 2 starts with an SDPCM header of 12 bytes:
+// the length and its complement (2 + 2 bytes), a sequence number, the
+// channel (0 control, 1 event, 2 data), the length of the next frame,
+// the length of the header, flow control, and the credit of the bus
+// (the highest sequence number that the chip takes now). A control
+// message then has a BCDC header of 16 bytes: the command, the length,
+// the flags (the request id in the high 16 bits, bit 1 for a set), and
+// the status. An iovar is a command (262 get, 263 set) whose data is a
+// name with a zero after it, then the value.
+
+const sdio_core: u32 = 0x1800_2000;
+const int_status: u32 = 0x20;
+const frame_ind: u32 = 0x40;
+
+const wlc_up = 2;
+const wlc_set_infra = 20;
+const wlc_set_auth = 22;
+const wlc_set_ssid = 26;
+const wlc_set_wsec = 134;
+const wlc_set_wpa_auth = 165;
+const wlc_set_var = 263;
+const wlc_set_wsec_pmk = 268;
+
+const ev_set_ssid = 0;
+const ev_link = 16;
+const ev_psk_sup = 46;
+
+var tx_seq: u8 = 0;
+var credit: u8 = 1;
+var req_id: u16 = 0;
+var txbuf: [512]u8 align(4) = undefined;
+var rxbuf: [2048]u8 align(4) = undefined;
+
+/// The F2 address of a transfer: the window of the chipcommon core with
+/// the 4-byte flag, as for function 1; the FIFO of F2 does not read it.
+const f2_addr: u17 = access_32;
+
+fn f2Send(channel: u8, payload: []const u8) bool {
+    const total = 12 + payload.len;
+    if (total > txbuf.len) return false;
+    // Wait for credit: the chip takes sequence numbers below `credit`.
+    var tries: u32 = 0;
+    while (tx_seq == credit and tries < 200) : (tries += 1) {
+        _ = poll();
+        delayUs(1000);
+    }
+    @memset(&txbuf, 0);
+    const n: u16 = @intCast(total);
+    std.mem.writeInt(u16, txbuf[0..2], n, .little);
+    std.mem.writeInt(u16, txbuf[2..4], ~n, .little);
+    txbuf[4] = tx_seq;
+    txbuf[5] = channel;
+    txbuf[7] = 12;
+    @memcpy(txbuf[12..][0..payload.len], payload);
+    tx_seq +%= 1;
+    const len = (total + 3) & ~@as(usize, 3);
+    return sdio.cmd53(true, 2, f2_addr, txbuf[0..len]);
+}
+
+/// Reads one frame of F2 when the chip has one. Gives its channel and
+/// its payload (after the SDPCM header), or null.
+fn f2Recv() ?struct { channel: u8, data: []u8 } {
+    const st = read32(sdio_core + int_status) orelse return null;
+    if (st & frame_ind == 0) return null;
+    _ = write32(sdio_core + int_status, frame_ind);
+    if (!sdio.cmd53(false, 2, f2_addr, rxbuf[0..4])) return null;
+    const len = std.mem.readInt(u16, rxbuf[0..2], .little);
+    const chk = std.mem.readInt(u16, rxbuf[2..4], .little);
+    if (len == 0 or len ^ chk != 0xffff or len < 12 or len > rxbuf.len) return null;
+    var got: usize = 4;
+    while (got < len) {
+        const want = @min(512, ((len - got) + 3) & ~@as(usize, 3));
+        if (!sdio.cmd53(false, 2, f2_addr, rxbuf[got..][0..want])) return null;
+        got += want;
+    }
+    credit = rxbuf[9];
+    const hl = rxbuf[7];
+    if (hl < 12 or hl > len) return null;
+    return .{ .channel = rxbuf[5] & 0x0f, .data = rxbuf[hl..len] };
+}
+
+/// The state of the join, from the events of the chip.
+var joined = false;
+var keyed = false;
+var join_fail: u32 = 0;
+
+/// Reads the frames that the chip has, and handles the events.
+fn poll() bool {
+    var any = false;
+    while (f2Recv()) |f| {
+        any = true;
+        if (f.channel == 1) event(f.data);
+    }
+    return any;
+}
+
+/// An event: a BDC header (4 bytes, with the offset of the data in
+/// words), an Ethernet header, a Broadcom header of 10 bytes, then the
+/// event message, big-endian: version, flags, type, status, reason.
+fn event(d: []u8) void {
+    if (d.len < 4) return;
+    const off = 4 + @as(usize, d[3]) * 4;
+    if (d.len < off + 24 + 16) return;
+    const m = d[off + 24 ..];
+    const flags = std.mem.readInt(u16, m[2..4], .big);
+    const kind = std.mem.readInt(u32, m[4..8], .big);
+    const st = std.mem.readInt(u32, m[8..12], .big);
+    switch (kind) {
+        ev_set_ssid => {
+            if (st == 0) joined = true else join_fail = st + 1;
+        },
+        ev_link => joined = flags & 1 != 0,
+        ev_psk_sup => {
+            if (st == 6) keyed = true;
+        },
+        else => {},
+    }
+}
+
+/// Sends a control command and waits for its answer. Gives false when
+/// the chip gave an error or no answer.
+fn ioctl(cmd: u32, set: bool, data: []const u8) bool {
+    var msg: [400]u8 align(4) = undefined;
+    if (16 + data.len > msg.len) return false;
+    req_id +%= 1;
+    std.mem.writeInt(u32, msg[0..4], cmd, .little);
+    std.mem.writeInt(u32, msg[4..8], @intCast(data.len), .little);
+    std.mem.writeInt(u32, msg[8..12], (@as(u32, req_id) << 16) | (if (set) @as(u32, 2) else 0), .little);
+    std.mem.writeInt(u32, msg[12..16], 0, .little);
+    @memcpy(msg[16..][0..data.len], data);
+    if (!f2Send(0, msg[0 .. 16 + data.len])) return false;
+    const t0 = timer.monoNow(null);
+    while (timer.monoNow(null) - t0 < 1_000_000) {
+        if (f2Recv()) |f| {
+            if (f.channel == 1) {
+                event(f.data);
+                continue;
+            }
+            if (f.channel != 0 or f.data.len < 16) continue;
+            const fl = std.mem.readInt(u32, f.data[8..12], .little);
+            if (fl >> 16 != req_id) continue;
+            return fl & 1 == 0;
+        }
+    }
+    return false;
+}
+
+fn setU32(cmd: u32, v: u32) bool {
+    var b: [4]u8 = undefined;
+    std.mem.writeInt(u32, &b, v, .little);
+    return ioctl(cmd, true, &b);
+}
+
+fn iovar(name: []const u8, value: []const u8) bool {
+    var b: [200]u8 = undefined;
+    if (name.len + 1 + value.len > b.len) return false;
+    @memcpy(b[0..name.len], name);
+    b[name.len] = 0;
+    @memcpy(b[name.len + 1 ..][0..value.len], value);
+    return ioctl(wlc_set_var, true, b[0 .. name.len + 1 + value.len]);
+}
+
+fn iovarU32(name: []const u8, v: u32) bool {
+    var b: [4]u8 = undefined;
+    std.mem.writeInt(u32, &b, v, .little);
+    return iovar(name, &b);
+}
+
+/// A bsscfg iovar: the index of the configuration (0), then the value.
+fn iovarBss(name: []const u8, v: u32) bool {
+    var b: [8]u8 = undefined;
+    std.mem.writeInt(u32, b[0..4], 0, .little);
+    std.mem.writeInt(u32, b[4..8], v, .little);
+    return iovar(name, &b);
+}
+
+/// Step 3: a join of a WPA2 network, with the supplicant of the firmware.
+fn join(ssid: []const u8, pass: []const u8) void {
+    setStatus("talking to the firmware");
+    // All events on.
+    const mask: [16]u8 = @splat(0xff);
+    _ = iovar("event_msgs", &mask);
+    // The country: the world setting of the firmware.
+    var cc: [12]u8 = @splat(0);
+    @memcpy(cc[0..2], "XX");
+    std.mem.writeInt(i32, cc[4..8], -1, .little);
+    @memcpy(cc[8..10], "XX");
+    _ = iovar("country", &cc);
+    if (!ioctl(wlc_up, true, &.{})) return fail("the firmware did not answer the command UP");
+    setStatus("firmware up; joining");
+    _ = setU32(wlc_set_wsec, 4); // AES
+    _ = iovarBss("bsscfg:sup_wpa", 1);
+    _ = iovarBss("bsscfg:sup_wpa2_eapver", 0xffff_ffff);
+    _ = iovarBss("bsscfg:sup_wpa_tmo", 2500);
+    delayUs(100_000);
+    var pmk: [68]u8 = @splat(0);
+    const pl: u16 = @intCast(@min(pass.len, 64));
+    std.mem.writeInt(u16, pmk[0..2], pl, .little);
+    std.mem.writeInt(u16, pmk[2..4], 1, .little); // a passphrase
+    @memcpy(pmk[4..][0..pl], pass[0..pl]);
+    if (!ioctl(wlc_set_wsec_pmk, true, &pmk)) return fail("the chip did not take the password");
+    _ = setU32(wlc_set_infra, 1);
+    _ = setU32(wlc_set_auth, 0);
+    _ = setU32(wlc_set_wpa_auth, 0x80); // WPA2-PSK
+    var ss: [36]u8 = @splat(0);
+    const sl: u32 = @intCast(@min(ssid.len, 32));
+    std.mem.writeInt(u32, ss[0..4], sl, .little);
+    @memcpy(ss[4..][0..sl], ssid[0..sl]);
+    if (!ioctl(wlc_set_ssid, true, &ss)) return fail("the chip did not take the SSID");
+    const t0 = timer.monoNow(null);
+    while (timer.monoNow(null) - t0 < 15_000_000) {
+        _ = poll();
+        if (join_fail != 0) {
+            setStatus(std.fmt.bufPrint(&status_buf, "join failed, status {d}", .{join_fail - 1}) catch "join failed");
+            return;
+        }
+        if (joined and keyed) {
+            setStatus(std.fmt.bufPrint(&status_buf, "joined {s}, WPA2 keys set", .{ssid[0..sl]}) catch "joined");
+            return;
+        }
+        delayUs(10_000);
+    }
+    setStatus(if (joined) "associated, but no WPA2 keys" else "no join after 15 s");
+}

@@ -30,10 +30,20 @@ pub const Job = *const fn (ctx: *anyopaque, index: u32) void;
 /// The stack top of each core, read by the start code with no cache.
 export var tclos_core_sp: [max_cores]u64 = .{ 0, 0, 0, 0 };
 
-/// The cores that run: 1 until `start`.
+/// The cores that run jobs of the pool: 1 until `start`.
 pub var cores: u32 = 1;
 
+/// A core with a task of its own (`own`) runs that task and takes no job
+/// of the pool: a service such as the driver of the Wi-Fi.
+var own_task: [max_cores]?*const fn () void = .{ null, null, null, null };
+
+/// Gives core `core` (1 to 3) a task of its own. Call it before `start`.
+pub fn own(core: u32, task: *const fn () void) void {
+    own_task[core] = task;
+}
+
 var up: u32 = 1;
+var pool_up: u32 = 1;
 var generation: u32 = 0;
 var next: u32 = 0;
 var done: u32 = 0;
@@ -71,16 +81,20 @@ pub fn start() u32 {
     while (@atomicLoad(u32, &up, .acquire) < max_cores and timer.monoNow(null) - t0 < 200_000) {}
     // A core that came up later would take part in a run that does not
     // count it; only the cores up now take jobs.
-    cores = @atomicLoad(u32, &up, .acquire);
+    cores = @atomicLoad(u32, &pool_up, .acquire);
     return cores;
 }
 
 extern fn tclos_secondary_entry() callconv(.naked) noreturn;
 
 export fn tclos_secondary_main(core: u64) callconv(.c) noreturn {
-    _ = core;
-    var seen: u32 = @atomicLoad(u32, &generation, .acquire);
     _ = @atomicRmw(u32, &up, .Add, 1, .acq_rel);
+    if (own_task[core & 3]) |task| {
+        task();
+        while (true) asm volatile ("wfe");
+    }
+    _ = @atomicRmw(u32, &pool_up, .Add, 1, .acq_rel);
+    var seen: u32 = @atomicLoad(u32, &generation, .acquire);
     while (true) {
         while (@atomicLoad(u32, &generation, .acquire) == seen) asm volatile ("wfe");
         seen = @atomicLoad(u32, &generation, .acquire);

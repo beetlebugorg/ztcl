@@ -83,3 +83,11 @@ pub fn armClockMax() u32 {
     if (!call(&s)) return 0;
     return s[6];
 }
+
+/// The rate of a clock of the firmware in Hz (tag 0x00030002), or 0.
+/// Clock id 1 is the EMMC host.
+pub fn clockRate(id: u32) u32 {
+    var g: [8]u32 align(16) = .{ 8 * 4, 0, 0x0003_0002, 8, 0, id, 0, 0 };
+    if (!call(&g)) return 0;
+    return g[6];
+}
