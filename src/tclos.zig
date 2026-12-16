@@ -9,7 +9,11 @@
 //! and runs the script that the build put in the image. `puts` writes to
 //! the UART.
 //!
-//! The interpreter is the default interpreter: no capability is on.
+//! The heap ends at the end of the RAM of the ARM, from the mailbox of
+//! the firmware (`uk/pi/mailbox.zig`). The generic timer
+//! (`uk/a64/timer.zig`) gives `clock` and the event loop (`after`,
+//! `vwait`, `update`), and these two capabilities are on. No other
+//! capability is on.
 //! After the script, the core waits in a WFE loop. With
 //! `-Dtclos-qemu-exit=true`, it ends QEMU with the semihosting call
 //! SYS_EXIT (Arm, "Semihosting for AArch32 and AArch64"), for the tests.
@@ -23,6 +27,9 @@ const board = @import("uk/pi/board.zig");
 const uart = @import("uk/pi/pl011.zig");
 const mmu = @import("uk/a64/mmu.zig");
 const boot = @import("uk/a64/boot.zig");
+const timer = @import("uk/a64/timer.zig");
+const mailbox = @import("uk/pi/mailbox.zig");
+const Capability = @import("caps.zig").Capability;
 const heap = @import("uk/heap.zig");
 
 pub const panic = std.debug.FullPanic(panicFn);
@@ -89,8 +96,17 @@ fn write(_: ?*anyopaque, bytes: []const u8) void {
 
 export fn tclos_main() callconv(.c) noreturn {
     uart.init();
+    uart.write("tclos: ztcl " ++ build_options.version ++ " on " ++ @tagName(board.board) ++ "\n");
     mmu.enable(board.peri_base, board.local_base);
-    heap.init(@intFromPtr(&__image_end), board.ram_end);
+    // The firmware gives the end of the RAM of the ARM. Without an
+    // answer, the end of the board table holds.
+    var end: usize = board.ram_end;
+    if (mailbox.armMemory()) |m| {
+        if (m.base == 0 and m.size > @intFromPtr(&__image_end)) end = m.size;
+    }
+    heap.init(@intFromPtr(&__image_end), end);
+    timer.init();
+    board.routeTimer();
     halt(run());
 }
 
@@ -102,6 +118,12 @@ fn run() u32 {
         return 1;
     };
     it.output = .{ .write = write };
+    it.hosts.clock = timer.clock;
+    it.hosts.event = timer.event;
+    it.allow(@backingInt(Capability.clock) | @backingInt(Capability.event)) catch {
+        uart.write("tclos: no memory for the capabilities\n");
+        return 1;
+    };
     _ = it.eval(script) catch |e| {
         const msg = if (e == error.TclError) it.str(it.result) catch "out of memory" else @errorName(e);
         printf("tclos: error: {s}\n", .{msg});

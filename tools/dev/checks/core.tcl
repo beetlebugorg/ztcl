@@ -48,6 +48,17 @@ check avr core {
     sh [shellQuote [runner]] --allow file,channels,interp,package --tclsh tests/avr/run.tcl
 }
 
+# The Tcl OS (ztcl#2440): the image for the Pi Zero 2 W boots in QEMU
+# raspi3b and prints its banner and the output of tests/tclos/hello.tcl
+# on the UART (tools/tclos/qemu.tcl, 30 seconds at most).
+check tclos core -needs {qemu-system-aarch64} {
+    set out [dev::path .dev out tclos]
+    step "build the image"
+    zig build tclos -Dtclos-qemu-exit=true -p $out
+    step "boot it in QEMU"
+    ztcl tools/tclos/qemu.tcl [file join $out tclos pizero2w kernel8.img]
+}
+
 # The gate of main (./dev gate, ztcl#2408) on a test repo: red, the
 # freeze of the lander, and green.
 check gate core {

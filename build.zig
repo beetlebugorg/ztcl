@@ -1242,7 +1242,7 @@ pub fn build(b: *std.Build) void {
     if (!std.mem.eql(u8, tclos_board, "pizero2w")) {
         tclos_step.dependOn(&b.addFail(b.fmt("no board {s}: the boards are pizero2w", .{tclos_board})).step);
     } else {
-        const tclos = addTclos(b, size_plant, b.path(tclos_script), tclos_exit);
+        const tclos = addTclos(b, size_plant, b.path(tclos_script), tclos_exit, ztcl_version);
         const dir = b.fmt("tclos/{s}", .{tclos_board});
         const img = b.addObjCopy(tclos.getEmittedBin(), .{ .format = .binary });
         tclos_step.dependOn(&b.addInstallFile(img.getOutput(), b.fmt("{s}/kernel8.img", .{dir})).step);
@@ -2231,7 +2231,7 @@ fn addUnikernel(b: *std.Build, size_plant: usize, host: std.Build.ResolvedTarget
 /// The Tcl OS (src/tclos.zig): the AArch64 unikernel for the Cortex-A53
 /// of the BCM2710, at the address of src/uk/pi/link.ld, with
 /// no JIT and no module.
-fn addTclos(b: *std.Build, size_plant: usize, script: std.Build.LazyPath, qemu_exit: bool) *std.Build.Step.Compile {
+fn addTclos(b: *std.Build, size_plant: usize, script: std.Build.LazyPath, qemu_exit: bool, version: []const u8) *std.Build.Step.Compile {
     const query: std.Target.Query = .{
         .cpu_arch = .aarch64,
         .os_tag = .freestanding,
@@ -2266,6 +2266,7 @@ fn addTclos(b: *std.Build, size_plant: usize, script: std.Build.LazyPath, qemu_e
     opts.addOption(bool, "vm_test_key", false);
     opts.addOption(bool, "vm_fetch", false);
     opts.addOption(bool, "tclos_qemu_exit", qemu_exit);
+    opts.addOption([]const u8, "version", version);
     const off: [all_modules.len]bool = @splat(false);
     addModuleOptions(b, opts, off);
     exe.root_module.addOptions("build_options", opts);

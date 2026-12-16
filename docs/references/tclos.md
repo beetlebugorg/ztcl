@@ -24,7 +24,7 @@ Arm, "Arm Architecture Reference Manual for A-profile architecture" (DDI 0487). 
 
 **License:** the text of the document. ztcl copies no text from it.
 
-**How ztcl uses it:** the exception levels and ERET, the registers SCR_EL3, HCR_EL2, CPTR_EL2, CNTHCTL_EL2, SCTLR_EL1, CPACR_EL1, VBAR_EL1, ESR_EL1, ELR_EL1, and FAR_EL1, the layout of the vector table, and the VMSAv8-64 translation: MAIR_EL1, TCR_EL1, TTBR0_EL1, and the formats of the block and table descriptors with a 4 KB granule.
+**How ztcl uses it:** the exception levels and ERET, the registers SCR_EL3, HCR_EL2, CPTR_EL2, CNTHCTL_EL2, SCTLR_EL1, CPACR_EL1, VBAR_EL1, ESR_EL1, ELR_EL1, and FAR_EL1, the layout of the vector table, the generic timer (CNTFRQ_EL0, CNTVCT_EL0, CNTV_CVAL_EL0, CNTV_CTL_EL0) and the wake-up events of WFI, and the VMSAv8-64 translation: MAIR_EL1, TCR_EL1, TTBR0_EL1, and the formats of the block and table descriptors with a 4 KB granule.
 
 Arm, "Arm Cortex-A53 MPCore Processor Technical Reference Manual" (DDI 0500). https://developer.arm.com/documentation/ddi0500/latest
 
@@ -43,3 +43,19 @@ Arm, "Semihosting for AArch32 and AArch64" (version 2.0). https://github.com/ARM
 The QEMU documentation, "Raspberry Pi boards (raspi0, raspi1ap, raspi2b, raspi3ap, raspi3b, raspi4b)". https://www.qemu.org/docs/master/system/arm/raspi.html
 
 **How ztcl uses it:** the test machine `raspi3b`. ztcl reads no source code of QEMU.
+
+## The mailbox of the firmware
+
+The wiki of the firmware of the Raspberry Pi: "Mailboxes", "Accessing mailboxes", and "Mailbox property interface". https://github.com/raspberrypi/firmware/wiki/Mailbox-property-interface
+
+**License:** the text of the wiki. ztcl copies no text and no code from it.
+
+**How ztcl uses it:** the registers of mailbox 0 and 1, the property channel 8, the layout of a property buffer and its tags, the tag "Get ARM memory" (0x00010005), and the uncached bus alias 0xC0000000 of the RAM.
+
+## The local peripherals of the BCM2836
+
+Broadcom, "BCM2836 ARM-local peripherals" (QA7, revision 3.4). https://datasheets.raspberrypi.com/bcm2836/bcm2836-peripherals.pdf
+
+**License:** the text of the document. ztcl copies no text from it.
+
+**How ztcl uses it:** the timer interrupt control of core 0 (0x40000040), which sends the virtual timer to the IRQ line of the core. The BCM2710 has the same block.
