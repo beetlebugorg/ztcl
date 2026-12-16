@@ -602,7 +602,10 @@ pub const Found = struct { run: []const u8, shown: []const u8 };
 pub fn find(it: *Interp, word: []const u8) Error!Found {
     const a = it.alloc();
     if (hasSep(word)) {
-        if (try rootProgram(it, word)) |p| return .{ .run = p, .shown = p };
+        // A file of the root folder keeps its name below the root in
+        // the command line, as on Linux: its argv0 is that name
+        // (Tcl_Main-1.2 of Tcl 9.1).
+        if (try rootProgram(it, word)) |p| return .{ .run = p, .shown = word };
         if (!isFull(word)) return denied(it, word, "a program path must be a full path or a bare name");
         const p = (try canonical(a, word)) orelse return cannotRun(it, word, .NOENT);
         if (!try isFile(a, p)) return cannotRun(it, word, .NOENT);
