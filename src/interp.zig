@@ -2009,6 +2009,20 @@ pub const Interp = struct {
 
     const scrub_bytes = 16 * 1024;
 
+    /// Writes zeros on the native stack below the base of an outermost
+    /// script. Its frames go on stack that the host used before: an
+    /// earlier script, maybe of an interpreter that is gone, whose heap
+    /// had the same addresses. A word that a frame did not write yet holds
+    /// the word of that older call, and a collection reads it as a
+    /// pointer. So the live bytes depended on what the thread ran before,
+    /// not only on the script (rules 4 and 10, #2484). The check of a safe
+    /// point writes zeros only below its own frame, not in the frames of
+    /// the script above it.
+    inline fn scrubBase(it: *Interp) void {
+        if (comptime @import("builtin").cpu.arch.isWasm()) return;
+        if (host_margin + scrub_bytes < it.max_native) scrubStack();
+    }
+
     noinline fn scrubStack() void {
         var buf: [scrub_bytes]u8 = undefined;
         @memset(@as(*volatile [scrub_bytes]u8, &buf), 0);
@@ -3262,6 +3276,7 @@ pub const Interp = struct {
         defer it.heap.scopes -= 1;
         if (outer) {
             it.native_base = @frameAddress() + host_margin;
+            scrubBase(it);
             it.gc.scope = 1;
             if (gc.precise) {
                 // The top level runs as bytecode, so a long loop reaches
@@ -4478,6 +4493,7 @@ pub const Interp = struct {
         if (it.heap.scopes == 0) {
             it.native_base = @frameAddress() + host_margin;
             it.gc.scope = 1;
+            scrubBase(it);
         }
         it.heap.scopes += 1;
         it.nest += 1;
