@@ -10,5 +10,4 @@ skip	zipfs.test/*	^(zipfslib|zipfsenc|zipfsencbuf)$	design	ztcl keeps its script
 fail	*	^code 1/[0-9,]+: invalid command name "(::)?tcl::unsupported::representation	internals	`tcl::unsupported::representation` shows the C object types of Tcl; ztcl values have other kinds
 fail	fileName.test/fileName-6d4e9d1af5bf5b7d	^code 0/0,2: -?[0-9]+ \| want: 0$	design	a leak test: on a Windows host the live bytes of the ztcl heap after a collection differ between two passes of the script
 fail	fCmd.test/fCmd-3[12].*	.	design	in a root folder `file home` and `file tildeexpand ~` give the root, so the paths of the host stay hidden; env(HOME) and the user names are paths of the host
-fail	fileSystem.test/filesystem-1[13].*	.	design	the suite runs at the top `/` of its root folder: the paths of [pwd] start with `/`, where the tests of a folder of the host expect a longer prefix
 fail	fileSystem.test/filesystem-1.30.3	.	design	in a root folder `file home USER` has no user of the host
