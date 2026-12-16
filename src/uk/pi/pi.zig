@@ -102,8 +102,10 @@ pub fn init(banner: []const u8) void {
     // The top of the RAM takes a new kernel image from the host
     // (`net.kernel_buf`, `chain`).
     const kres: usize = 48 * 1024 * 1024;
+    const zres: usize = 24 * 1024 * 1024;
     wifi.net.kernel_buf = @as([*]u8, @ptrFromInt(end - kres))[0..kres];
-    heap.init(@intFromPtr(&__image_end), end - kres);
+    wifi.net.zip_buf = @as([*]u8, @ptrFromInt(end - kres - zres))[0..zres];
+    heap.init(@intFromPtr(&__image_end), end - kres - zres);
     timer.init();
     board.routeTimer();
     arm_hz = mailbox.armClockMax();

@@ -414,6 +414,8 @@ fn f2RecvBus() ?F2Frame {
 /// The bit RF_TERM of the frame control register of function 1 tells the
 /// chip to drop the rest of the frame.
 fn abortFrame() ?F2Frame {
+    // Abort the transfer of function 2 (CCCR 0x06), then end the frame.
+    _ = sdio.cmd52(true, 0, 0x06, 2, null);
     _ = sdio.cmd52(true, 1, frame_ctrl, rf_term, null);
     rx_aborts +%= 1;
     rx_more = true;

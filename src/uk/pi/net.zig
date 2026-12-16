@@ -386,12 +386,17 @@ fn scriptChunk(src_mac: [6]u8, src_ip: [4]u8, src_port: u16, d: []const u8) void
 // Each chunk gets the answer "ZTKB" with its offset, the count of chunks
 // that the board has, and the state: 0 while the chunks come, 1 for a
 // whole image with the right CRC, 2 for a wrong CRC, 3 for an image
-// that is not a kernel of ztk (no script slot). A whole image goes
+// that is not a kernel of ztk (no script slot), 4 for a gzip stream that
+// does not inflate. The magic "ZTKZ" sends a gzip image, which the board
+// inflates after the CRC check. A whole image goes
 // to core 0 through `takeKernel`, which starts it (`chain.boot`).
 
 /// The RAM for a new image: the top of the RAM, which the heap does not
 /// use. `pi.init` sets it.
 pub var kernel_buf: []u8 = &.{};
+/// The RAM for a gzip image ("ZTKZ"), below `kernel_buf`.
+pub var zip_buf: []u8 = &.{};
+var k_zip = false;
 const kchunk = 1408;
 var kbits: [64 * 1024 * 1024 / kchunk / 8]u8 = undefined;
 var k_total: u32 = 0;
@@ -401,43 +406,34 @@ var k_state: u32 = 0;
 var kernel_ready = std.atomic.Value(u32).init(0);
 
 fn kernelChunk(src_mac: [6]u8, src_ip: [4]u8, src_port: u16, d: []const u8) void {
-    if (d.len < 16 or !std.mem.eql(u8, d[0..4], "ZTKK")) return;
+    if (d.len < 16) return;
+    const zip = std.mem.eql(u8, d[0..4], "ZTKZ");
+    if (!zip and !std.mem.eql(u8, d[0..4], "ZTKK")) return;
     const total = std.mem.readInt(u32, d[4..8], .little);
     const crc = std.mem.readInt(u32, d[8..12], .little);
     const off = std.mem.readInt(u32, d[12..16], .little);
     const data = d[16..];
     if (kernel_ready.load(.acquire) == 0) {
         const n = (total + kchunk - 1) / kchunk;
-        if (total != k_total or crc != k_crc) {
-            if (total == 0 or total > kernel_buf.len or n > kbits.len * 8) return;
+        if (total != k_total or crc != k_crc or zip != k_zip) {
+            const room = if (zip) zip_buf.len else kernel_buf.len;
+            if (total == 0 or total > room or n > kbits.len * 8) return;
             k_total = total;
             k_crc = crc;
+            k_zip = zip;
             k_got = 0;
             k_state = 0;
             @memset(kbits[0 .. (n + 7) / 8], 0);
         }
+        const dst = if (zip) zip_buf else kernel_buf;
         if (off % kchunk == 0 and off < total) {
             const i = off / kchunk;
             const bit = @as(u8, 1) << @intCast(i & 7);
             if (data.len == @min(kchunk, total - off) and kbits[i >> 3] & bit == 0) {
-                @memcpy(kernel_buf[off..][0..data.len], data);
+                @memcpy(dst[off..][0..data.len], data);
                 kbits[i >> 3] |= bit;
                 k_got += 1;
-                if (k_got == n) {
-                    const img = kernel_buf[0..total];
-                    if (std.hash.Crc32.hash(img) != crc) {
-                        k_state = 2;
-                    } else if (total < 1024 * 1024 or std.mem.indexOf(u8, img, "ZTK-SCRIPT-SLOT!") == null) {
-                        k_state = 3;
-                    } else {
-                        k_state = 1;
-                        kernel_ready.store(total, .release);
-                    }
-                    if (k_state != 1) {
-                        k_total = 0;
-                        k_crc = 0;
-                    }
-                }
+                if (k_got == n) finishKernel(dst[0..total], crc, zip);
             }
         }
     }
@@ -447,6 +443,43 @@ fn kernelChunk(src_mac: [6]u8, src_ip: [4]u8, src_port: u16, d: []const u8) void
     std.mem.writeInt(u32, ack[8..12], k_got, .little);
     std.mem.writeInt(u32, ack[12..16], k_state, .little);
     _ = udpTo(src_mac, src_ip, script_port, src_port, ip, &ack);
+}
+
+/// Checks a whole image: its CRC, then for a gzip image the inflate into
+/// `kernel_buf`, then the script slot of ztk. A good image goes to core 0.
+fn finishKernel(got: []const u8, crc: u32, zip: bool) void {
+    var len: usize = got.len;
+    if (std.hash.Crc32.hash(got) != crc) {
+        k_state = 2;
+    } else if (zip) {
+        len = inflate(got) orelse 0;
+        k_state = if (len == 0) 4 else 0;
+    }
+    if (k_state == 0) {
+        const img = kernel_buf[0..len];
+        if (len < 1024 * 1024 or std.mem.indexOf(u8, img, "ZTK-SCRIPT-SLOT!") == null) {
+            k_state = 3;
+        } else {
+            k_state = 1;
+            kernel_ready.store(@intCast(len), .release);
+        }
+    }
+    if (k_state != 1) {
+        k_total = 0;
+        k_crc = 0;
+    }
+}
+
+var inflate_window: [std.compress.flate.max_window_len]u8 = undefined;
+
+/// Inflates the gzip image GZ into `kernel_buf`. Gives the length, or
+/// null for a bad stream or an image too large.
+fn inflate(gz: []const u8) ?usize {
+    var in: std.Io.Reader = .fixed(gz);
+    var d: std.compress.flate.Decompress = .init(&in, .gzip, &inflate_window);
+    var out: std.Io.Writer = .fixed(kernel_buf);
+    const n = d.reader.streamRemaining(&out) catch return null;
+    return n;
 }
 
 /// A whole kernel image from the host, or null.
