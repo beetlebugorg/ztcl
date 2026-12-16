@@ -17,6 +17,7 @@ test {expr: integers and doubles/12} {expr {2 ** 3 ** 2}} 512
 test {expr: integers and doubles/13} {expr {-2 ** 2}} 4
 test {expr: integers and doubles/14} {expr {2 ** -1}} 0
 test {expr: integers and doubles/15} {expr {2.0 ** 0.5}} 1.4142135623730951
+test {expr: pow is correctly rounded, as in tclsh (ztcl#2514)} {list [expr {pow(4.2110184692829, 9.174826475407379)}] [expr {10.65428608593265 ** -6.8275074599438845}] [expr {pow(15.041060361564654, 10.202993634251406)}] [expr {10.857005431715868 ** 7.38058169716065}]} {535357.2889205909 9.650944246209398e-8 1027459171796.1412 44069962.02339145}
 test {expr: integers and doubles/16} {expr {1 << 4 | 1}} 17
 test {expr: integers and doubles/17} {expr {0xff & ~0x0f}} 240
 test {expr: integers and doubles/18} {expr {5 ^ 1}} 4
