@@ -4128,12 +4128,19 @@ pub const Interp = struct {
     /// A miss of `slotCell` or `slotTarget`: links the declared variables
     /// that wait in the frame (`oo.flushLazy`), and looks again.
     noinline fn lazyFind(it: *Interp, name: []const u8, hint: *u32, keep: bool) ?*Var {
-        if (it.lazy_links == 0) return null;
+        if (it.lazy_links == 0 or !it.lazyWaits(it.frame, name)) return null;
         it.flushLazyOf(it.frame) catch return null;
         const i = it.frame.find(it.alloc(), name) orelse return null;
         hint.* = @intCast(i);
         const cell = it.frame.vars.items[i].cell;
         return if (keep) cell.target() else cell.settle();
+    }
+
+    /// True when `name` is a declared variable that waits in the frame
+    /// `f`: a miss of any other name finds nothing after the links.
+    fn lazyWaits(it: *Interp, f: *Frame, name: []const u8) bool {
+        if (comptime features.on("oo")) return @import("oo.zig").lazyHas(it, f, name);
+        return false;
     }
 
     /// Links the declared variables of a method that wait in the frame
@@ -5363,7 +5370,7 @@ pub const Interp = struct {
     /// A miss of `lookupIn`: links the declared variables that wait in
     /// the frame (`oo.flushLazy`), and looks again.
     noinline fn lazyLookup(it: *Interp, comptime keep: bool, f: *Frame, name: []const u8) ?*Var {
-        if (it.lazy_links == 0) return null;
+        if (it.lazy_links == 0 or !it.lazyWaits(f, name)) return null;
         it.flushLazyOf(f) catch return null;
         const i = f.find(it.alloc(), name) orelse return null;
         const cell = f.vars.items[i].cell;

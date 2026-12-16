@@ -2169,6 +2169,17 @@ pub fn lazyPending(it: *Interp, f: *const interp.Frame) bool {
     return false;
 }
 
+/// True when `name` is a declared variable that waits in the frame `f`.
+pub fn lazyHas(it: *Interp, f: *const interp.Frame, name: []const u8) bool {
+    // An element name waits with its array.
+    const base = name[0 .. std.mem.indexOfScalar(u8, name, '(') orelse name.len];
+    for (calls(it)) |c| if (c.lazy_frame == f) {
+        for (c.lazy) |x| if (eql(x, base)) return true;
+        return false;
+    };
+    return false;
+}
+
 /// `::oo::LinkPrivate ID name ...`: links the private variables of a
 /// method to the variables `ID : name` of the object (TIP 500).
 fn cmdLinkPrivate(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {

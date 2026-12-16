@@ -1,0 +1,1 @@
+- **A miss of a variable in a method links no waiting names it does not need** (#2469): a lookup of a name that is not a declared variable of the method linked each declared variable that waits first. Now only a lookup of a waiting name does. Richards of Are We Fast Yet runs 5% fewer instructions, Havlak 4%, and DeltaBlue 4%.
