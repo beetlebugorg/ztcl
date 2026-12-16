@@ -45,6 +45,10 @@ const Args = struct {
     pub fn str(s: Args, k: usize) Error![]const u8 {
         return s.it.str(s.argv[k]);
     }
+    /// The words of argument `k` in a message of a bad number.
+    pub fn gotText(s: Args, k: usize) Error![]const u8 {
+        return s.it.gotText(s.argv[k]);
+    }
     /// A width, a precision, or the code of `%c`: Tcl 8.6 reads them
     /// with `Tcl_GetIntFromObj`.
     pub fn int(s: Args, k: usize) Error!i64 {
@@ -316,7 +320,7 @@ pub fn render(src: anytype, a: std.mem.Allocator, f: []const u8, n: usize) ![]co
             },
             else => {
                 const nv = try src.number(arg_at) orelse
-                    return src.failCode("TCL VALUE NUMBER", "expected floating-point number but got \"{s}\"", .{try src.str(arg_at)});
+                    return src.failCode("TCL VALUE NUMBER", "expected floating-point number but got {s}", .{try src.gotText(arg_at)});
                 var x: f64 = if (nv == .int) @floatFromInt(nv.int) else nv.double;
                 const neg = std.math.signbit(x) and !std.math.isNan(x);
                 sign = if (neg) "-" else if (sp.plus) "+" else if (sp.space) " " else "";

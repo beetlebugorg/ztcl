@@ -530,3 +530,11 @@ test {opt package has version 0.4.10 in Tcl 9.1} {package require opt} 0.4.10 -t
 test {opt package has version 0.4.9 in Tcl 8.6} {package require opt} 0.4.9 -tcl 8.6 -allow package
 test {msgcat mcn, mcutil, and mcpreferences with words} {namespace eval ::t1 {msgcat::mcset foo k v}; set l [msgcat::mclocale]; msgcat::mclocale foo; set r [list [msgcat::mcn ::t1 k] [msgcat::mcutil getpreferences DE_de] [msgcat::mcexists -namespace ::t1 k] [msgcat::mcpreferences x {}]]; msgcat::mclocale $l; set r} {v {de_de de {}} 1 {x {}}} -tcl 9.1 -allow clock,package
 test {msgcat 1.7 words are absent in Tcl 8.6} {package require msgcat; list [catch {msgcat::mcpreferences x} m] $m [catch {msgcat::mcexists -namespace ::t1 k} m2] $m2 [catch {msgcat::mcn ::t1 k}] [info commands msgcat::mcutil] [lsearch -exact [namespace eval msgcat {namespace export}] mcn] [catch {msgcat::mcpackagelocale preferences x y}]} {1 {wrong # args: should be "msgcat::mcpreferences"} 1 {unknown option "-namespace"} 1 {} -1 1} -tcl 8.6 -allow clock,package
+
+test {a bad number that is a list of one element with white space is a list in the message of Tcl 9} {
+    set out {}
+    foreach v [list "- +1.0" "{a b}" "a\\ b" "{a}" "{a}b c"] {
+        lappend out [catch {format %g $v} m] $m
+    }
+    set out
+} {1 {expected floating-point number but got a list} 1 {expected floating-point number but got a list} 1 {expected floating-point number but got a list} 1 {expected floating-point number but got "{a}"} 1 {expected floating-point number but got "{a}b c"}} -tcl 9.1

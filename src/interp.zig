@@ -3052,8 +3052,9 @@ pub const Interp = struct {
     /// The words of a value that is not a number, for a message such as
     /// "expected integer but got ...": the value in quotes, or in Tcl 9
     /// "a list" for a list of more than one element, as `{0x50 0x51}`.
-    /// A pure list or dict with no element is "a list" too. Text that is
-    /// one element, no element, or no valid list keeps its quotes.
+    /// A pure list or dict with no element is "a list" too, and so is
+    /// valid list text with white space inside it. Other text keeps its
+    /// quotes.
     pub fn gotText(it: *Interp, v: Value) Allocator.Error![]const u8 {
         if (it.tcl9()) {
             if (v == .list) {
@@ -3061,6 +3062,10 @@ pub const Interp = struct {
             } else if (v == .str and value.listFault(v.str) == null) {
                 const items = it.list(v) catch &.{};
                 if (items.len > 1) return "a list";
+                // One element with white space in it, as `{a b}` or
+                // `a\ b`, is "a list" too: Tcl counts the words of the
+                // text, not the elements.
+                if (items.len == 1 and std.mem.indexOfAny(u8, std.mem.trim(u8, v.str, " \t\n\r\x0b\x0c"), " \t\n\r\x0b\x0c") != null) return "a list";
             }
         }
         return std.fmt.allocPrint(it.alloc(), "\"{s}\"", .{try it.str(v)});

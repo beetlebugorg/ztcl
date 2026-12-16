@@ -593,6 +593,9 @@ const ObjArgs = struct {
     pub fn str(s: ObjArgs, k: usize) error{ Format, OutOfMemory }![]const u8 {
         return obj.text(s.objv[k]);
     }
+    pub fn gotText(s: ObjArgs, k: usize) error{ Format, OutOfMemory }![]const u8 {
+        return std.fmt.allocPrint(s.a, "\"{s}\"", .{obj.text(s.objv[k])});
+    }
     pub fn int(s: ObjArgs, k: usize) error{ Format, OutOfMemory }!i64 {
         var w: i64 = 0;
         if (obj.Tcl_GetWideIntFromObj(null, s.objv[k], &w) != OK) return s.fail("expected integer but got \"{s}\"", .{obj.text(s.objv[k])});
