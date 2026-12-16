@@ -21,6 +21,12 @@ skip	*	^(xdev|makeFileInHome|localhost_v6|readonlyAttr|filetime64bit)$	platform	
 # Other platforms.
 skip	*	^(win|winOnly|pc|nt|mac|macOnly|macOrPc|macOrWin|winLessThan10|longIs32bit|wideIs32bit|bigEndian|ucs2|macosxFileAttr|Unix|wideBiggerThanInt)$	platform	a constraint of another platform or word size
 skip	*	^expr:!ieeeFloatingPoint$	platform	needs a machine without IEEE floats
+# A Windows host: the rows that pass on Linux and that Tcl on Windows also
+# skips or fails. They match no row of a run on Linux.
+skip	*	^(unix|tempNotWin|notWsl)$	platform	a constraint that is false on a Windows host, as in Tcl on Windows
+skip	*	^(linkDirectory|linkFile)$	platform	a link on Windows needs the right to make links, which the host of the run does not give
+fail	httpold.test/httpold-4.6	^code 0/0,2: This is binary data	platform	a file of Windows writes with -translation crlf by default, so the binary data gets a carriage return before each newline, as in Tcl on Windows
+fail	env.test/env-5.5	^code 0/0,2: 0 \| want: 1$	platform	Tcl on Windows cannot keep a variable of the environment with an empty name; the array env of ztcl is a copy and keeps it
 # The C test commands of the Tcl test binary.
 skip	*	^memory$	internals	the memory debugging of a Tcl build with TCL_MEM_DEBUG
 # The leak tests of the `memory` command of the suite runner (issue 480).
