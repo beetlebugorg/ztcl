@@ -84,3 +84,7 @@ test {a variable reference has a limit of 200 nested array indexes/3} {subst "\$
 test {a variable reference has a limit of 200 nested array indexes/4} {catch {subst "\$a(\$a($deep))"} r; set r} {too many nested array indexes} -interp same -notclsh {tclsh runs off the native stack}
 # The count goes back after each index: 300 indexes side by side.
 test {a variable reference has a limit of 200 nested array indexes/5} {string length [subst [string repeat {$a(x)} 300]]} 300 -interp same -notclsh {tclsh runs off the native stack}
+
+# In Tcl 9.1 an array index with no close paren is complete only when a
+# quote with no backslash follows its open paren (parse-15.17, 15.38).
+test {info complete of an open array index} {lmap s [list {word $a(} {a b "c $dd("} {a b "c $dd(x} {$a("} {"$a(\"} {[set $a(]} {x $a(b"c}] {info complete $s}} {0 1 0 1 0 0 1} -tcl 9.1

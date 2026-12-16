@@ -2461,9 +2461,19 @@ fn cmdInfo(it: *Interp, argv: []const Value, cmd: ?*Cmd) Error!Value {
         var p: interp.Parser = .{ .a = a, .src = pattern.? };
         if (p.parseScript(false)) |_| return .{ .int = 1 } else |e| {
             if (e == error.OutOfMemory) return error.OutOfMemory;
-            // In Tcl 9.1 an array index with no close paren is no open
-            // command: more text cannot close it (parse-15.17).
-            if (it.tcl9() and std.mem.eql(u8, p.message, "missing )")) return .{ .int = 1 };
+            // In Tcl 9.1 an array index with no close paren is complete
+            // when a `"` with no backslash follows its open paren
+            // (parse-15.17), and open otherwise (parse-15.38).
+            if (it.tcl9() and std.mem.eql(u8, p.message, "missing )")) {
+                const rest = text[@min(p.term, text.len)..];
+                var k: usize = 0;
+                while (k < rest.len) : (k += 1) {
+                    if (rest[k] == '\\') {
+                        k += 1;
+                    } else if (rest[k] == '"') return .{ .int = 1 };
+                }
+                return .{ .int = 0 };
+            }
             return .{ .int = @intFromBool(std.mem.indexOf(u8, p.message, "missing") == null) };
         }
     } else if (which == .tclversion) {
