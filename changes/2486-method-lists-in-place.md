@@ -1,0 +1,1 @@
+- **A list of an object variable changes in place across method calls** (#2486): the link of a declared variable kept the cell owned, so `lset` in the next call writes in place, and `lset` with `end+1` on a path appends to the inner list in place. Havlak of Are We Fast Yet runs 0.58e9 instructions in place of 1.19e9 on x86-64, and its peak memory falls from 202 MB to 27 MB.

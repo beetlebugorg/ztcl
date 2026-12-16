@@ -2124,7 +2124,9 @@ fn linkOwner(it: *Interp) ?*Object {
 /// as in `::oo::Link`.
 fn linkDeclared(it: *Interp, owner: ?*Object, space: []const u8, name: []const u8, key: ?[]const u8) Error!void {
     const cell, const pinned = try linkCell(it, owner, space, key orelse name);
-    const target = cell.settle();
+    // A link reads no value, so a list or a dict that the cell owns stays
+    // owned: an `lset` in the next call of a method writes in place.
+    const target = cell.target();
     if (pinned and target == cell and it.linkFast(name, cell)) return;
     it.linkVar(name, target) catch |e| {
         if (e == error.OutOfMemory) return e;
@@ -2152,7 +2154,7 @@ pub fn flushLazy(it: *Interp, f: *interp.Frame) Error!void {
         defer it.frame = saved;
         for (c.lazy) |name| {
             const cell, _ = try linkCell(it, c.obj, c.obj.ns, name);
-            it.linkVar(name, cell.settle()) catch |e| {
+            it.linkVar(name, cell.target()) catch |e| {
                 if (e == error.OutOfMemory) return e;
             };
         }

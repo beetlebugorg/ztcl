@@ -728,3 +728,6 @@ test lists/lsearch-index-end {catch {lsearch -index {0 end-4} {{{1 . c}}} x} m; 
 test lists/lsort-index-end-86 {catch {lsort -index end-4 {{1 . c} {2 . b}}} m; set m} {element -2 missing from sublist "1 . c"} -tcl 8.6
 test lists/lsort-command-trace {proc cmp {a b} {error boom}
 catch {lsort -command cmp {48 6}} m; string match "*\"cmp 48 6\"\n    (-compare command)\n    invoked from within\n\"lsort*" $::errorInfo} 1
+test {lset end+1 on a path appends to the inner list in place (ztcl#2486)} {set l {{} {}}; lset l 1 end+1 x; lset l 1 end+1 y; set l} {{} {x y}}
+test {lset end+1 on a path keeps a copy of the list apart (ztcl#2486)} {set l {{a} {b}}; set m $l; lset l 1 end+1 c; list $l $m} {{a {b c}} {{a} {b}}}
+test {lset end+1 on a path keeps an inner list of another holder (ztcl#2486)} {proc lsetp2486 {} {set in {b}; set l [list a $in]; lset l 1 end+1 c; lset l 1 end+1 d; set k $l; lset l 1 end+1 e; list $l $in $k}; lsetp2486} {{a {b c d e}} b {a {b c d}}}

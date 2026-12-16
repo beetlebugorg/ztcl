@@ -62,8 +62,10 @@ pub fn lsetOwned(it: *Interp, cell: *interp.Var, index: Value, v: Value) Error!b
 /// list goes in place when it and each list above it on the path have
 /// the stamp of the outer list. Each other inner list on the path gets a
 /// copy with that stamp, and each list below a copy gets a copy too: a
-/// copied list can share its items with another holder. Returns false
-/// before any write for a case that needs the general path.
+/// copied list can share its items with another holder. The last index
+/// can be the length of its list (`end+1`): the value goes at the end
+/// of that list. Returns false before any write for a case that needs
+/// the general path.
 pub fn lsetOwnedPath(it: *Interp, cell: *interp.Var, idxs: []const Value, v: Value) Error!bool {
     const c = cell.target();
     if (c.v != .val and c.v != .owned) return false;
@@ -72,22 +74,36 @@ pub fn lsetOwnedPath(it: *Interp, cell: *interp.Var, idxs: []const Value, v: Val
     for (idxs, 0..) |ix, k| {
         const items = it.list(cur) catch return false;
         const at = cmds.index(it, ix, items.len) catch return false;
-        if (at < 0 or at >= items.len) return false;
-        if (k + 1 < idxs.len) cur = items[@intCast(at)];
+        const last = k + 1 == idxs.len;
+        if (at < 0 or at > items.len or (at == items.len and !last)) return false;
+        if (!last) cur = items[@intCast(at)];
     }
     var items = (try it.ownList(c)).?;
     var obj = c.v.owned.list.obj;
     const stamp = obj.own_stamp;
     var copied = stamp == 0;
+    // The slot of the list that `items` holds.
+    var slot: *Value = undefined;
     for (idxs, 0..) |ix, k| {
+        const at: usize = @intCast(try cmds.index(it, ix, items.len));
+        if (k + 1 == idxs.len and at == items.len) {
+            // An append keeps the items before it, and a longer view of
+            // a shared buffer is new to each other holder (`List.append`).
+            const l = slot.list;
+            const out = try l.append(it.alloc(), v);
+            // A new buffer has no other holder.
+            if (out.obj != l.obj) out.obj.own_stamp = stamp;
+            slot.* = .{ .list = out };
+            break;
+        }
         // The write changes the keys of a dict, so its marks go.
         obj.dict_len = 0;
         obj.index = null;
-        const at: usize = @intCast(try cmds.index(it, ix, items.len));
         if (k + 1 == idxs.len) {
             items[at] = v;
             break;
         }
+        slot = &items[at];
         const child = items[at];
         if (!copied and child == .list and child.list.obj.own_stamp == stamp) {
             obj = child.list.obj;
