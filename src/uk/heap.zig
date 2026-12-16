@@ -115,7 +115,12 @@ fn pagesOf(len: usize) usize {
 pub const track = @import("builtin").mode == .debug;
 
 pub const Site = struct { addr: usize = 0, bytes: usize = 0, blocks: usize = 0 };
-var sites: [1024]Site = @splat(.{});
+var sites: [16384]Site = @splat(.{});
+/// The bytes of the blocks that the table counts, the count of its sites,
+/// and the bytes of the blocks that found no place in the table.
+pub var tracked: usize = 0;
+pub var site_count: usize = 0;
+pub var lost: usize = 0;
 
 fn headOf(a: Alignment) usize {
     return @max(16, a.toByteUnits());
@@ -129,6 +134,7 @@ fn siteOf(addr: usize) ?*Site {
         if (s.addr == addr) return s;
         if (s.addr == 0) {
             s.addr = addr;
+            site_count += 1;
             return s;
         }
         i = (i + 1) % sites.len;
@@ -137,7 +143,11 @@ fn siteOf(addr: usize) ?*Site {
 }
 
 fn note(addr: usize, len: usize, add: bool) void {
-    const s = siteOf(addr) orelse return;
+    if (add) tracked += len else tracked -|= len;
+    const s = siteOf(addr) orelse {
+        if (add) lost += len else lost -|= len;
+        return;
+    };
     if (add) {
         s.bytes += len;
         s.blocks += 1;
