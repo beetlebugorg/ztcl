@@ -550,8 +550,10 @@ proc ::safe::AliasSource {child args} {
     }
     set code [catch {interp eval $child $text} r o]
     if {$code == 2} {
+        # interp eval took one level off, as source does: the alias
+        # passes the rest on, with one more for this proc (safe-8.10).
         set level [dict get $o -level]
-        return -level $level -code [dict get $o -code] $r
+        return -level [expr {$level + 1}] -code [dict get $o -code] $r
     }
     if {$code == 1} {
         Log $child $r
@@ -619,8 +621,20 @@ proc ::safe::AliasEncoding {child args} {
     }
     # The hidden encoding of the child runs it, as in Tcl, so its
     # errors name the command of the child (safe-11.7.1).
+    # In Tcl 9 the trace has no line for this call, as with the alias of
+    # Tcl 9 to the hidden command; Tcl 8.6 has it (safe-11.7.1).
     if {"encoding" in [::interp hidden $child]} {
-        tailcall ::interp invokehidden $child encoding $option {*}$args
+        if {!$nine} {
+            tailcall ::interp invokehidden $child encoding $option {*}$args
+        }
+        if {[catch {::interp invokehidden $child encoding $option {*}$args} r o]} {
+            set info [dict get $o -errorinfo]
+            set cut [string first "\n    invoked from within\n\"::interp invokehidden" $info]
+            if {$cut >= 0} {dict set o -errorinfo [string range $info 0 $cut-1]}
+            dict incr o -level
+            return -options $o $r
+        }
+        return $r
     }
     tailcall ::encoding $option {*}$args
 }
