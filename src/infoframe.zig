@@ -279,7 +279,12 @@ const Entry = struct {
 
 /// The levels from the newest, through the resumers of the coroutines,
 /// in `out`, up to its length. Gives the count of the levels.
+/// `interp debug -frame` of the interpreter of the last `gather`: Tcl
+/// then keeps the place of each literal word, also for `uplevel`.
+threadlocal var full_places: bool = false;
+
 fn gather(it: *Interp, out: []Entry) usize {
+    full_places = it.debug_frame;
     var n: usize = 0;
     var cur = it.levels;
     var co = it.coro;
@@ -582,11 +587,12 @@ fn locateNew(es: []Entry, i: usize) Loc {
     }
     const s = lv.script.?;
     if (s.origin == .file) return .{ .kind = .source, .file = lv.file };
+    if (s.place_line != 0) return .{ .kind = .source, .file = s.place_file, .base = s.place_line };
     if (s.owner) |o| if (s.origin == .slot or s.origin == .part) {
         // `uplevel` finds the place of its script only as a literal of
         // a command of a file level, as Tcl does with no debug flag.
         const up = if (cmdName(o)) |n| std.mem.eql(u8, n, "uplevel") else false;
-        if (!up or s.origin == .part) {
+        if (!up or s.origin == .part or full_places) {
             if (wordPlace(es, i, o, if (s.origin == .slot) s.word else null)) |l| return l;
         }
     };
@@ -608,9 +614,12 @@ fn locateNew(es: []Entry, i: usize) Loc {
     // A literal word of a command of a file level with the same text.
     for (es[i + 1 ..], i + 1..) |e, j| {
         const x = e.cmd orelse continue;
-        if (e.mode == .skip or !e.direct or e.hidden) continue;
-        const root = e.lv.script orelse continue;
-        if (!inCmds(root, x)) continue;
+        // With `interp debug -frame`, Tcl keeps the place of the
+        // literals of each level, not only of a file level.
+        if (e.mode == .skip or (!e.direct and !full_places) or e.hidden) continue;
+        const root = rootOf(e.lv) orelse continue;
+        if (e.direct and !inCmds(root, x)) continue;
+        const cl: i64 = if (e.direct) x.line else lineOf(root, x) orelse continue;
         for (x.words[1..], 1..) |*w, k| {
             // A word of `{*}` is no literal of the command in Tcl.
             if (w.expand) continue;
@@ -618,7 +627,8 @@ fn locateNew(es: []Entry, i: usize) Loc {
             if (!std.mem.eql(u8, text, s.text)) continue;
             const l = locate(es, j);
             const own = contSource(x, k);
-            return .{ .kind = l.kind, .file = l.file, .base = l.base - 1 + w.line, .cont_src = if (own.len > 0) own else l.cont_src, .cont_val = if (own.len > 0) text else l.cont_val };
+            if (!e.direct and l.kind != .source) continue;
+            return .{ .kind = l.kind, .file = l.file, .base = l.base - 1 + cl - x.line + w.line, .cont_src = if (own.len > 0) own else l.cont_src, .cont_val = if (own.len > 0) text else l.cont_val };
         }
     }
     // A script that starts with such a literal, as after `append`: no
@@ -818,6 +828,32 @@ pub fn lambdaOrigin(it: *Interp, p: *Proc, c: *const Cmd) Error!void {
     if (at < lo or at + body.len > lo + word.len) return;
     const before = word[0 .. at - lo];
     try keepOrigin(it, p, c, 1, @intCast(std.mem.count(u8, before, "\n")));
+}
+
+/// The file and the line of the literal word `word` of the command `c`
+/// that runs now, when it is in a file: for `interp eval`.
+pub const FileLine = struct { file: []const u8, line: u32 };
+
+pub fn wordFileLine(it: *Interp, c: *const Cmd, word: usize) Error!?FileLine {
+    if (c.has_expand or word >= c.words.len or c.words[word].kind != .lit) return null;
+    var buf: [64]Entry = undefined;
+    const n = gather(it, &buf);
+    const es = if (n <= buf.len) buf[0..n] else big: {
+        const more = try it.alloc().alloc(Entry, n);
+        _ = gather(it, more);
+        break :big more;
+    };
+    classify(es, c);
+    const top = for (es, 0..) |e, k| {
+        if (e.mode != .skip) break k;
+    } else return null;
+    const l = locate(es, top);
+    if (l.kind != .source) return null;
+    const root = rootOf(es[top].lv) orelse return null;
+    const cl = lineOf(root, c) orelse return null;
+    const line = l.base - 1 + cl - c.line + c.words[word].line;
+    if (line <= 0) return null;
+    return .{ .file = l.file, .line = @intCast(@min(line, std.math.maxInt(u32))) };
 }
 
 fn keepOrigin(it: *Interp, p: *Proc, c: *const Cmd, word: usize, extra: i64) Error!void {

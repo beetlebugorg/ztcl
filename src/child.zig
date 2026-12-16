@@ -11,6 +11,7 @@
 //! Copyright (c) 2026 Jeremy Collins
 //! SPDX-License-Identifier: BSD-2-Clause
 
+const infoframe = @import("infoframe.zig");
 const std = @import("std");
 const interp = @import("interp.zig");
 const value = @import("value.zig");
@@ -763,7 +764,7 @@ pub fn destroyAll(it: *Interp) void {
     }
 }
 
-fn evalIn(it: *Interp, target: *Interp, words: []const Value) Error!Value {
+fn evalIn(it: *Interp, target: *Interp, words: []const Value, argv: []const Value, site: ?*Cmd) Error!Value {
     const a = target.alloc();
     // A pure list is one command: its items go to the child as words,
     // with no text and no parse, as `eval` runs it in one interpreter
@@ -786,9 +787,21 @@ fn evalIn(it: *Interp, target: *Interp, words: []const Value) Error!Value {
         try text.appendSlice(a, try it.str(v));
     }
     if (target == it) return it.evalScript(try it.compile(text.items));
+    // A literal word of a file keeps its place in the child, as in Tcl.
+    var place: ?infoframe.FileLine = null;
+    if (words.len == 1) if (site) |c| {
+        const lo = @intFromPtr(argv.ptr);
+        const w = @intFromPtr(words.ptr);
+        if (w >= lo and w < lo + argv.len * @sizeOf(Value)) place = try infoframe.wordFileLine(it, c, (w - lo) / @sizeOf(Value));
+    };
+    const script = try target.compile(try a.dupe(u8, text.items));
+    if (place) |pl| {
+        script.place_line = pl.line;
+        script.place_file = try a.dupe(u8, pl.file);
+    }
     const s = enter(it, target);
     target.allow_exceptions = true;
-    const r = target.eval(text.items);
+    const r = target.evalTop(script);
     target.allow_exceptions = false;
     if (r) |_| {} else |e| if (e == error.TclError) try evalContext(target);
     const out = if (r) |v| carry(target, it, v) else |e| passErrorAfter(it, target, e);
@@ -1198,10 +1211,10 @@ fn usage(it: *Interp, who: ?[]const u8, sub: []const u8, rest: []const u8) Error
 }
 
 /// The subcommands that a path and the command of a child have.
-fn common(it: *Interp, target: *Interp, sub: []const u8, args: []const Value, who: ?[]const u8) Error!?Value {
+fn common(it: *Interp, target: *Interp, sub: []const u8, args: []const Value, who: ?[]const u8, argv: []const Value, site: ?*Cmd) Error!?Value {
     if (eql(sub, "eval")) {
         if (args.len < 1) return usage(it, who, sub, "arg ?arg ...?");
-        return try evalIn(it, target, args);
+        return try evalIn(it, target, args, argv, site);
     }
     // What a safe interpreter may not do, as in Tcl. A safe child of
     // ztcl has no `interp`, but an embedder can give one `interp`.
@@ -1327,7 +1340,7 @@ fn common(it: *Interp, target: *Interp, sub: []const u8, args: []const Value, wh
     return null;
 }
 
-pub fn childCmd(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
+pub fn childCmd(it: *Interp, argv: []const Value, site: ?*Cmd) Error!Value {
     if (argv.len < 2) return it.failCode("TCL WRONGARGS", "wrong # args: should be \"{s} cmd ?arg ...?\"", .{try it.str(argv[0])});
     const self = try it.selfCommand(argv) orelse return it.fail("invalid command name", .{});
     const c: *Child = @ptrCast(@alignCast(self.ctx.?));
@@ -1341,12 +1354,12 @@ pub fn childCmd(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
         }
         return makeAlias(it, c.it, name, it, argv[3..]);
     }
-    if (try common(it, c.it, sub, argv[2..], try it.str(argv[0]))) |v| return v;
+    if (try common(it, c.it, sub, argv[2..], try it.str(argv[0]), argv, site)) |v| return v;
     if (it.tcl9()) return it.failCode("TCL LOOKUP INDEX option", "bad option \"{s}\": must be alias, aliases, bgerror, debug, eval, expose, hide, hidden, issafe, invokehidden, limit, marktrusted, recursionlimit, or set", .{sub});
     return it.failCode("TCL LOOKUP INDEX option", "bad option \"{s}\": must be alias, aliases, bgerror, debug, eval, expose, hide, hidden, issafe, invokehidden, limit, marktrusted, or recursionlimit", .{sub});
 }
 
-pub fn cmdInterp(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
+pub fn cmdInterp(it: *Interp, argv: []const Value, site: ?*Cmd) Error!Value {
     if (argv.len < 2) return it.wrongArgs("interp cmd ?arg ...?");
     const a = it.alloc();
     const word = try it.str(argv[1]);
@@ -1517,7 +1530,7 @@ pub fn cmdInterp(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
         return it.failCode("TCL WRONGARGS", "wrong # args: should be \"interp {s} ?path?\"", .{sub});
     }
     const t = try resolve(it, path);
-    if (try common(it, t, sub, rest, null)) |v| return v;
+    if (try common(it, t, sub, rest, null, argv, site)) |v| return v;
     return it.fail("interp {s} is not available", .{sub});
 }
 

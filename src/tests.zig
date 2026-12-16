@@ -7371,3 +7371,21 @@ test "info frame: a method of oo::define has the line of its body, as a proc (zt
     ;
     try std.testing.expectEqualStrings("3 5 8", try it.str(try it.evalFile(script)));
 }
+
+test "info frame: interp eval of a literal word gives the child the place of the word (#2383)" {
+    var it: tcl.Interp = undefined;
+    try it.init(std.testing.allocator);
+    defer it.deinit();
+    try it.allow(@backingInt(tcl.interp.Capability.interp));
+    const script =
+        \\interp create sub
+        \\set r [list [interp eval sub {
+        \\    dict get [info frame 0] line}]]
+        \\interp debug sub -frame 1
+        \\lappend r [interp eval sub {uplevel #0 {
+        \\    dict get [info frame 0] line}}]
+        \\interp delete sub
+        \\set r
+    ;
+    try std.testing.expectEqualStrings("3 6", try it.str(try it.evalFile(script)));
+}

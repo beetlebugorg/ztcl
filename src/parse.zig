@@ -116,6 +116,11 @@ pub const Script = struct {
     /// The rule of `infoframe.inlined` for a slot, kept after the first
     /// level: 0 for none yet.
     inline_rule: u8 = 0,
+    /// A script of `interp eval` from a literal word of a file in the
+    /// parent: the file and the line of its first line, for `info frame`
+    /// in the child, as Tcl gives the place of the word to the child.
+    place_line: u32 = 0,
+    place_file: []const u8 = "",
     owner: ?*Cmd = null,
     /// The command whose `{*}` word has this script as a part: `scriptOf`
     /// sets it, as a command with two such scripts runs them in turn.
