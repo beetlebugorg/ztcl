@@ -1544,6 +1544,9 @@ pub const Interp = struct {
     /// interpreter runs. `cmd_saved` keeps the count between calls.
     cmd_base: u64 = std.math.maxInt(u64),
     cmd_saved: u64 = 0,
+    /// The subcommands of `info` that ran as a second command, as in the
+    /// ensemble of Tcl: `info cmdcount` adds them.
+    info_extra: u64 = 0,
     /// The units of the budget of the meter that the interpreter holds.
     meter_resv: u64 = 0,
     /// The clock and the CPU time of the thread at the last sync.

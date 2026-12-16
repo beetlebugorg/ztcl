@@ -2256,6 +2256,13 @@ fn cmdInfo(it: *Interp, argv: []const Value, cmd: ?*Cmd) Error!Value {
         .cmdcount, .nameofexecutable, .patchlevel, .sharedlibextension, .tclversion, .library => if (argv.len != 2) return it.failCode("TCL WRONGARGS", "wrong # args: should be \"info {s}\"", .{sub}),
         else => {},
     };
+    // Tcl runs a subcommand of `info` with no bytecode through the
+    // ensemble: the subcommand is a second command of the count
+    // (info-3.1 of Tcl 8.6 and 9.1).
+    if (which) |w| switch (w) {
+        .commands, .coroutine, .exists, .level, .object, .class => {},
+        else => it.info_extra +%= 1,
+    };
     if (which == .cmdcount) return .{ .int = cmdCount(it) };
     if (which == .coroutine) {
         if (argv.len != 2) return it.wrongArgs("info coroutine");
@@ -2580,7 +2587,7 @@ fn cmdPkgconfig(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
 
 /// The count of `info cmdcount`.
 pub fn cmdCount(it: *Interp) i64 {
-    return @bitCast(it.cmd_base -| (it.compute_limit + it.lim_hold));
+    return @bitCast((it.cmd_base -| (it.compute_limit + it.lim_hold)) +% it.info_extra);
 }
 
 /// The names of the math functions, as `info functions ?pattern?` gives

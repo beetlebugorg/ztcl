@@ -104,7 +104,9 @@ fn below(top: *const Interp, x: *const Interp) bool {
 /// The real count left at which a limit of `x` stops it, or 0.
 fn floorOf(x: *const Interp, l: *const Limits) u64 {
     var f: u64 = 0;
-    if (l.value) |v| f = x.cmd_base -| v;
+    // `info cmdcount` adds `info_extra` to the real count: the value of
+    // the limit is in its units.
+    if (l.value) |v| f = (x.cmd_base +| x.info_extra) -| v;
     if (l.end_ms != null) f = @max(f, l.check_at);
     return f;
 }
@@ -142,7 +144,7 @@ fn find(it: *Interp, real: u64) Hit {
         n += 1;
         if (n > max_walk) break;
         const l = c.limits orelse continue;
-        if (l.value) |v| if (c.cmd_base >= v and real <= c.cmd_base - v) return .{ .at = c, .kind = .commands };
+        if (l.value) |v| if (c.cmd_base +| c.info_extra >= v and real <= (c.cmd_base +| c.info_extra) - v) return .{ .at = c, .kind = .commands };
         if (l.end_ms) |end| if (real <= l.check_at) {
             if (l.time_out or nowMs(c) >= end) return .{ .at = c, .kind = .time };
             l.check_at = real -| @as(u64, l.time_gran) * time_units;
