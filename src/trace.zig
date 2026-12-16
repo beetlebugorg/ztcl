@@ -962,7 +962,12 @@ pub fn addFlag(it: *Interp, name: []const u8, flag: *Flag) Error!void {
         }
     }
     const target = (try targetOf(it, name, true)).?;
-    const t = try tracedOf(it, target.cell);
+    // A flag runs no script: it only marks a write or an unset. So, as a
+    // probe entry, it does not count in `Interp.traces.vars`, and the
+    // compiled code of each other script stays on while `vwait` waits
+    // (ztcl#2483). A store to the `.traced` cell takes the general path,
+    // which sets the flag.
+    const t = if (target.cell.v == .traced) target.cell.v.traced else try tracedNew(it, target.cell, false);
     const copy: ?[]const u8 = if (target.idx) |i| try it.alloc().dupe(u8, i) else null;
     try t.list.insert(it.alloc(), 0, .{ .ops = op_write | op_unset, .cmd = Value.empty, .elem = copy, .flag = flag });
     t.changes +%= 1;

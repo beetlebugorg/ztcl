@@ -1,0 +1,15 @@
+plain:4950
+writes:10 14 30 {a bc} {} 0
+reads:11 20 30
+peeks:b {b c d e} b b {changed b} {changed X c d e more more more}
+elems:6 2 2
+loops:{1 2 3} 7 8
+top:8:8
+zwrite
+zwrite
+awrite
+awrite
+vwrite
+vwrite
+vwrite
+vwrite

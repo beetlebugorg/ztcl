@@ -291,7 +291,7 @@ fn recheck(it: *Interp) bool {
 
 /// The global part of `recheck`.
 fn baseSafe(it: *Interp) bool {
-    if (it.traces.vars != 0 or it.traces.strict != 0 or it.no_inline) return false;
+    if (it.traces.strict != 0 or it.no_inline) return false;
     inline for (inline_names) |name| {
         const c = it.commands.get(name);
         const original = c != null and c.?.impl == .native and c.?.impl.native == comptime cmds.coreFn(name).?;
@@ -1026,9 +1026,9 @@ const Compiler = struct {
         const peek = keeps and try c.peekable(cmd, first) and
             (kind != .lrange or try c.loadWord(&cmd.words[3]));
         if (peek) {
-            // The list in an owned cell stays owned: the guard turns
-            // the inline forms off while a variable has a trace, so the
-            // load of a plain index or key runs no script.
+            // The list in an owned cell stays owned. While a variable has
+            // a trace, the load of an index or a key can run a script, so
+            // the peek then ends the ownership (`loadSlow`, ztcl#2483).
             const v = cmd.words[first].kind.single.variable;
             _ = try c.emit(.{ .op = .list_shimmer, .a = try c.slot(v.name) });
             _ = try c.emit(.{ .op = .load, .x = 1, .a = try c.slot(v.name) });
@@ -1138,7 +1138,8 @@ const Compiler = struct {
     /// after it (the index of `lindex`, the key of `dict get` and `dict
     /// exists`) has only literal text, plain variables, such as `$x,$y`,
     /// and expressions of them, such as `[expr {$v + 1}]`. So the loads
-    /// between the peek and the access run no script.
+    /// between the peek and the access run no script while no variable
+    /// has a trace.
     fn peekable(c: *Compiler, cmd: *Cmd, at: usize) Error!bool {
         const w = cmd.words[at];
         if (w.kind != .single or w.kind.single != .variable) return false;
@@ -2485,7 +2486,7 @@ pub inline fn opLoad(comptime named: Named, it: *Interp, f: *Frame, code: *const
     // proc (`loadSlow`): `lset` at the top level of a script then
     // changes the list in place after `lindex $l $i` read it.
     // `slotCell` settles the cell, which ends the ownership.
-    if (i.x == 1) if (it.slotTarget(code.names[i.a], &code.hints[i.a])) |t| switch (t.v) {
+    if (i.x == 1 and it.traces.vars == 0) if (it.slotTarget(code.names[i.a], &code.hints[i.a])) |t| switch (t.v) {
         .owned => |v| {
             stack[sp] = v;
             return;
@@ -2509,7 +2510,7 @@ pub inline fn opLoad(comptime named: Named, it: *Interp, f: *Frame, code: *const
 /// an owned list, or another form.
 noinline fn loadSlow(it: *Interp, f: *Frame, code: *const Code, stack: [*]Value, sp: u32, i: *const Ins) Error!void {
     const raw = f.vars.items[i.a].cell;
-    if (i.x == 1) {
+    if (i.x == 1 and it.traces.vars == 0) {
         const t = raw.target();
         if (t.v == .owned) {
             stack[sp] = t.v.owned;
@@ -2534,9 +2535,14 @@ inline fn storeTop(comptime named: Named, it: *Interp, f: *Frame, code: *const C
 }
 
 /// A store to a cell with no value: a plain store gives the cell its
-/// value, and each other form goes to `setVar`.
-noinline fn storeOther(it: *Interp, cell: *Var, name: []const u8, v: *const Value) Error!void {
-    if (!cell.plainStore()) return slowStore(it, name, v);
+/// value, and each other form goes to `setVar`. The value on the stack
+/// becomes the result of `set`: a write trace can change it or unset
+/// the variable (ztcl#2483).
+noinline fn storeOther(it: *Interp, cell: *Var, name: []const u8, v: *Value) Error!void {
+    if (!cell.plainStore()) {
+        v.* = try it.setVarResult(name, v.*);
+        return;
+    }
     cell.v = .{ .val = v.* };
 }
 
@@ -2620,7 +2626,7 @@ noinline fn lindexSlots(comptime named: Named, it: *Interp, f: *Frame, code: *co
             // The list stays owned: the result is an item, and `lset` at
             // the top level of a script then writes in place.
             const raw: ?*Var = if (isNamed(named, code)) it.slotTarget(code.names[t], &code.hints[t]) else f.vars.items[t].cell.target();
-            if (raw) |r| if (r.v == .owned) {
+            if (raw) |r| if (r.v == .owned and it.traces.vars == 0) {
                 vals[0] = r.v.owned;
                 continue;
             };
@@ -2883,8 +2889,8 @@ pub inline fn opStoreElem(comptime named: Named, it: *Interp, f: *Frame, code: *
 noinline fn storeElemSlow(it: *Interp, name: []const u8, idx: []const u8, stack: [*]Value, sp: u32) Error!void {
     @branchHint(.cold);
     const full = try std.fmt.allocPrint(it.alloc(), "{s}({s})", .{ name, idx });
-    try it.setVar(full, stack[sp - 1]);
-    stack[sp - 2] = stack[sp - 1];
+    // The result after the write traces, as for `set` (ztcl#2483).
+    stack[sp - 2] = try it.setVarResult(full, stack[sp - 1]);
 }
 
 pub inline fn opLset(comptime named: Named, it: *Interp, f: *Frame, code: *const Code, stack: [*]Value, sp: u32, i: *const Ins) Error!void {
@@ -2967,7 +2973,7 @@ noinline fn lspliceOp(comptime drop: bool, it: *Interp, f: *Frame, code: *const 
     const first_cell = f.vars.items[i.a].cell.target();
     const units = spliceUnits(k);
     const cur: ?Value = blk: {
-        if (it.compute_limit < units) break :blk null;
+        if (it.compute_limit < units or it.traces.vars != 0) break :blk null;
         if (k and !isK(it, site.words[1].kind.single.script.cmds[0].words[0].kind.lit.str)) break :blk null;
         const v = switch (first_cell.v) {
             .val => |v| v,

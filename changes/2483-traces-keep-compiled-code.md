@@ -1,0 +1,1 @@
+- **A variable trace no longer slows other scripts**: a trace on a variable, or the wait of `vwait`, turned off the compiled code of each script of the interpreter. The code now stays on, and only an access of a traced variable takes the general path. A script that `vwait` runs now runs as fast as at the top level (#2483).

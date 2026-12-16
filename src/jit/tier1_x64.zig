@@ -487,7 +487,12 @@ pub const Emitter = struct {
         try e.copy(abi.stack, d * e.l.value_size, .rax, e.l.var_payload);
         try e.s.jmp(done);
         e.s.bind(owned);
-        try e.cellTag(i.a, .rax, e.l.var_owned, try e.slow(pc));
+        // With a variable trace, a trace script can change the owned list
+        // in place: `vm.loadSlow` then ends the ownership (ztcl#2483).
+        const slow_l = try e.slow(pc);
+        try e.s.aluMI32(.cmp, itAt(e.l.it_var_traces), 0);
+        try e.s.jcc(.ne, slow_l);
+        try e.cellTag(i.a, .rax, e.l.var_owned, slow_l);
         try e.copy(abi.stack, d * e.l.value_size, .rax, e.l.var_payload);
         e.s.bind(done);
     }

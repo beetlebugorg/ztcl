@@ -2820,8 +2820,10 @@ pub const Interp = struct {
     /// - A key that exists is a replacement: the epoch changes.
     /// - A key with an inlined name changes the result of the guard of
     ///   the inline forms (`vm.recheck`): the epoch changes.
-    /// - A global K is the last place of each lookup. It comes before no
-    ///   found key.
+    /// - A global K is the last place of a lookup with no path. A path
+    ///   can name the global namespace before another namespace, as
+    ///   `{:: ::a}` does (namespace-51.6): so while a namespace has a
+    ///   path, a new global K changes the epoch.
     /// - K = `oo::ObjD` (D digits): K is S::N or P::N only for S or P
     ///   `oo` and N = `ObjD`. Each later place of that lookup is a key
     ///   Y::ObjD or ObjD, with the text "Obj" outside the forms of
@@ -2845,7 +2847,11 @@ pub const Interp = struct {
             return;
         }
         const name = Commands.bare(key);
-        if (std.mem.indexOf(u8, name, "::") == null) return;
+        if (std.mem.indexOf(u8, name, "::") == null) {
+            // A path can name the global namespace before another one.
+            if (it.ns_paths.count() != 0) it.epoch += 1;
+            return;
+        }
         if (Commands.objPart(name)) |obj| {
             if (obj.len == name.len) return;
             if (fresh_ns) return;
@@ -3906,7 +3912,7 @@ pub const Interp = struct {
             c.resolved = command;
             c.epoch = it.epoch;
             c.ns = it.siteNs(name);
-            c.fast = if (it.traces.vars != 0 or it.no_inline) .none else cmds.classify(command, c);
+            c.fast = if (it.no_inline) .none else cmds.classify(command, c);
         } else if (argv[0] == .str and !c.has_expand) {
             c.dyn = command;
             c.dyn_name = argv[0].str;
@@ -3972,7 +3978,7 @@ pub const Interp = struct {
         const cached = c.resolved orelse std.debug.panic("check-caches: a direct form with no command", .{});
         if (c.words.len == 0 or c.words[0].kind != .lit) return;
         it.checkSite(cached, c.words[0].kind.lit, "the command of a direct form");
-        const fresh: @TypeOf(c.fast) = if (it.traces.vars != 0) .none else cmds.classify(cached, c);
+        const fresh: @TypeOf(c.fast) = cmds.classify(cached, c);
         if (fresh != c.fast) std.debug.panic("check-caches: the direct form of \"{s}\" is {s}, a fresh classify gives {s}", .{ cached.name, @tagName(c.fast), @tagName(fresh) });
     }
 
@@ -3991,8 +3997,8 @@ pub const Interp = struct {
                 }
                 if (!cell.plainStore()) {
                     @branchHint(.cold);
-                    try it.setVar(c.words[1].kind.lit.str, v);
-                    return v;
+                    // A write trace can change the result (ztcl#2483).
+                    return try it.setVarResult(c.words[1].kind.lit.str, v);
                 }
                 cell.v = .{ .val = v };
                 return v;

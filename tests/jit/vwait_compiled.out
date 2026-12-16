@@ -1,0 +1,9 @@
+set:9900
+incr:3
+lappend:a b c
+append:90-
+lset:1 20 3
+dict:k 6
+elem:12
+upvar:30
+trace:2:w w w
