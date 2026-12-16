@@ -4,12 +4,15 @@
 //! - DHCP: a DISCOVER, then a REQUEST of the first OFFER. Until the ACK,
 //!   the DISCOVER goes again each 2 s.
 //! - ARP: an answer to a request for the address of the board.
-//! - UDP: a broadcast of the stats text to port 5140 each second. The
+//! - ICMP: an answer to an echo request (ping).
+//! - UDP: the stats text to port 5140 of the host each second. The
 //!   text comes from another core through `publish`, in two buffers.
+//!   The next hop is the host when it is on the link (the mask of DHCP),
+//!   else the router of DHCP; ARP gives its MAC address. With no host,
+//!   the datagram is a broadcast of the link.
 //!
 //! The frames are Ethernet II frames. The checksum of a UDP datagram is
-//! 0 (no checksum), as IPv4 permits. There is no fragment and no route:
-//! each datagram goes to the broadcast address of the link.
+//! 0 (no checksum), as IPv4 permits. There is no fragment.
 //! Copyright (c) 2026 Jeremy Collins
 //! SPDX-License-Identifier: BSD-2-Clause
 
@@ -22,6 +25,13 @@ pub var send: ?*const fn (frame: []const u8) bool = null;
 
 pub var mac: [6]u8 = .{ 0, 0, 0, 0, 0, 0 };
 pub var ip: [4]u8 = .{ 0, 0, 0, 0 };
+pub var mask: [4]u8 = .{ 255, 255, 255, 0 };
+pub var router: [4]u8 = .{ 0, 0, 0, 0 };
+/// The address of the host that gets the stats; 0.0.0.0: a broadcast.
+pub var host: [4]u8 = .{ 0, 0, 0, 0 };
+/// The MAC address of the next hop to the host, when ARP gave it.
+var hop_mac: ?[6]u8 = null;
+var next_arp: i64 = 0;
 var server: [4]u8 = .{ 0, 0, 0, 0 };
 var offered: [4]u8 = .{ 0, 0, 0, 0 };
 var xid: u32 = 0x7a7c_0001;
@@ -69,10 +79,15 @@ fn checksum(b: []const u8) u16 {
 
 /// Sends a UDP datagram to the broadcast address of the link.
 fn udpBroadcast(src_port: u16, dst_port: u16, src_ip: [4]u8, payload: []const u8) bool {
+    return udpTo(.{ 0xff, 0xff, 0xff, 0xff, 0xff, 0xff }, .{ 255, 255, 255, 255 }, src_port, dst_port, src_ip, payload);
+}
+
+/// Sends a UDP datagram to DST_IP through the MAC address DST_MAC.
+fn udpTo(dst_mac: [6]u8, dst_ip: [4]u8, src_port: u16, dst_port: u16, src_ip: [4]u8, payload: []const u8) bool {
     const f = send orelse return false;
     const total = 14 + 20 + 8 + payload.len;
     if (total > frame.len) return false;
-    @memset(frame[0..6], 0xff);
+    @memcpy(frame[0..6], &dst_mac);
     @memcpy(frame[6..12], &mac);
     put16(frame[12..14], 0x0800);
     const iph = frame[14..34];
@@ -85,7 +100,7 @@ fn udpBroadcast(src_port: u16, dst_port: u16, src_ip: [4]u8, payload: []const u8
     iph[9] = 17;
     put16(iph[10..12], 0);
     @memcpy(iph[12..16], &src_ip);
-    @memset(iph[16..20], 0xff);
+    @memcpy(iph[16..20], &dst_ip);
     put16(iph[10..12], checksum(iph));
     const u = frame[34..42];
     put16(u[0..2], src_port);
@@ -135,6 +150,8 @@ fn dhcpRecv(d: []const u8) void {
     if (!std.mem.eql(u8, d[28..34], &mac)) return;
     var kind: u8 = 0;
     var sid: [4]u8 = .{ 0, 0, 0, 0 };
+    var got_mask: [4]u8 = mask;
+    var got_router: [4]u8 = router;
     var i: usize = 240;
     while (i + 1 < d.len and d[i] != 255) {
         if (d[i] == 0) {
@@ -146,6 +163,8 @@ fn dhcpRecv(d: []const u8) void {
         const v = d[i + 2 ..][0..len];
         if (d[i] == 53 and len >= 1) kind = v[0];
         if (d[i] == 54 and len >= 4) @memcpy(&sid, v[0..4]);
+        if (d[i] == 1 and len >= 4) @memcpy(&got_mask, v[0..4]);
+        if (d[i] == 3 and len >= 4) @memcpy(&got_router, v[0..4]);
         i += 2 + len;
     }
     switch (kind) {
@@ -157,6 +176,9 @@ fn dhcpRecv(d: []const u8) void {
         },
         5 => if (dhcp == .request) { // an ACK
             @memcpy(&ip, d[16..20]);
+            mask = got_mask;
+            router = got_router;
+            hop_mac = null;
             dhcp = .bound;
         },
         6 => dhcp = .discover, // a NAK
@@ -176,15 +198,70 @@ pub fn rx(f: []const u8) void {
     if (kind != 0x0800 or p.len < 20 or p[0] >> 4 != 4) return;
     const hl = @as(usize, p[0] & 0x0f) * 4;
     const tl = std.mem.readInt(u16, p[2..4], .big);
-    if (hl < 20 or tl > p.len or tl < hl + 8 or p[9] != 17) return;
+    if (hl < 20 or tl > p.len or tl < hl + 8) return;
+    if (p[9] == 1) return icmp(f[6..12], p[0..tl], hl);
+    if (p[9] != 17) return;
     const u = p[hl..tl];
     const dst = std.mem.readInt(u16, u[2..4], .big);
     if (dst == 68) dhcpRecv(u[8..]);
 }
 
+/// The next hop to the host: the host on the link, else the router.
+fn hop() [4]u8 {
+    for (0..4) |k| if ((host[k] & mask[k]) != (ip[k] & mask[k])) return router;
+    return host;
+}
+
+fn arpRequest(target: [4]u8) void {
+    const f = send orelse return;
+    var b: [42]u8 = undefined;
+    @memset(b[0..6], 0xff);
+    @memcpy(b[6..12], &mac);
+    put16(b[12..14], 0x0806);
+    put16(b[14..16], 1);
+    put16(b[16..18], 0x0800);
+    b[18] = 6;
+    b[19] = 4;
+    put16(b[20..22], 1);
+    @memcpy(b[22..28], &mac);
+    @memcpy(b[28..32], &ip);
+    @memset(b[32..38], 0);
+    @memcpy(b[38..42], &target);
+    _ = f(&b);
+}
+
+/// An answer to an echo request: the same data, type 0, from this board.
+fn icmp(src_mac: []const u8, p: []const u8, hl: usize) void {
+    if (dhcp != .bound or p.len < hl + 8 or p[hl] != 8) return;
+    if (!std.mem.eql(u8, p[16..20], &ip)) return;
+    const f = send orelse return;
+    const total = 14 + p.len;
+    if (total > frame.len) return;
+    @memcpy(frame[0..6], src_mac);
+    @memcpy(frame[6..12], &mac);
+    put16(frame[12..14], 0x0800);
+    const o = frame[14..total];
+    @memcpy(o, p);
+    @memcpy(o[12..16], p[16..20]);
+    @memcpy(o[16..20], p[12..16]);
+    o[8] = 64;
+    put16(o[10..12], 0);
+    put16(o[10..12], checksum(o[0..hl]));
+    o[hl] = 0;
+    put16(o[hl + 2 ..][0..2], 0);
+    put16(o[hl + 2 ..][0..2], checksum(o[hl..]));
+    _ = f(frame[0..total]);
+}
+
 fn arp(p: []const u8) void {
     if (p.len < 28 or dhcp != .bound) return;
-    if (std.mem.readInt(u16, p[6..8], .big) != 1) return; // a request
+    const op = std.mem.readInt(u16, p[6..8], .big);
+    if (op == 2) {
+        // A reply: the MAC address of the next hop.
+        if (std.mem.eql(u8, p[14..18], &hop())) hop_mac = p[8..14].*;
+        return;
+    }
+    if (op != 1) return; // a request
     if (!std.mem.eql(u8, p[24..28], &ip)) return;
     const f = send orelse return;
     var b: [42]u8 = undefined;
@@ -219,11 +296,21 @@ pub fn tick(now_us: i64) void {
             dhcpSend(1);
             next_dhcp = now_us + 2_000_000;
         },
-        .bound => if (now_us >= next_stats) {
-            next_stats = now_us + 1_000_000;
-            if (have_text.load(.acquire)) {
-                const n = latest.load(.acquire);
-                _ = udpBroadcast(stats_port, stats_port, ip, texts[n][0..lens[n]]);
+        .bound => {
+            const to_host = !std.mem.eql(u8, &host, &.{ 0, 0, 0, 0 });
+            if (to_host and hop_mac == null and now_us >= next_arp) {
+                arpRequest(hop());
+                next_arp = now_us + 1_000_000;
+            }
+            if (now_us >= next_stats) {
+                next_stats = now_us + 1_000_000;
+                if (have_text.load(.acquire)) {
+                    const n = latest.load(.acquire);
+                    const t = texts[n][0..lens[n]];
+                    if (!to_host) {
+                        _ = udpBroadcast(stats_port, stats_port, ip, t);
+                    } else if (hop_mac) |m| _ = udpTo(m, host, stats_port, stats_port, ip, t);
+                }
             }
         },
     }
