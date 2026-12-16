@@ -19,6 +19,8 @@
 const std = @import("std");
 
 pub const stats_port: u16 = 5140;
+/// The most bytes of a UDP payload that one frame of the driver carries.
+pub const max_payload = 512 - 12 - 4 - 42;
 
 /// The function that sends a frame: `wifi.sendEth`.
 pub var send: ?*const fn (frame: []const u8) bool = null;
@@ -309,7 +311,9 @@ pub fn tick(now_us: i64) void {
                 next_stats = now_us + 1_000_000;
                 if (have_text.load(.acquire)) {
                     const n = latest.load(.acquire);
-                    const t = texts[n][0..lens[n]];
+                    // A frame of the chip is at most 512 bytes in this
+                    // driver: 12 SDPCM + 4 BDC + 42 of the headers.
+                    const t = texts[n][0..@min(lens[n], max_payload)];
                     if (!to_host) {
                         _ = udpBroadcast(stats_port, stats_port, ip, t);
                     } else if (hop_mac) |m| _ = udpTo(m, host, stats_port, stats_port, ip, t);
