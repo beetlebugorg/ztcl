@@ -3242,6 +3242,9 @@ pub const Interp = struct {
         const octal_zero = value.octal_zero;
         value.octal_zero = !it.tcl9();
         defer value.octal_zero = octal_zero;
+        const list_join_halves = value.list_join_halves;
+        value.list_join_halves = it.tcl == .v8_6;
+        defer value.list_join_halves = list_join_halves;
         // Inside any other entry of the tree, the frames above this one
         // can hold values. This call then adds no scan range.
         const outer = it.heap.scopes == 0;

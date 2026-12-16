@@ -522,6 +522,12 @@ pub fn trimSpace(s: []const u8) []const u8 {
 /// decimal, and only 0o is octal. `Interp.evalTop` sets it.
 pub threadlocal var octal_zero: bool = true;
 
+/// True while an interpreter that follows Tcl 8.6 runs: in a list, a
+/// `\u` escape of a high surrogate and one of a low surrogate after it
+/// are one character. In Tcl 9 each half is a character of its own, as
+/// in a script (cmdAH-4.3.13 of Tcl 9.1). `Interp.evalTop` sets it.
+pub threadlocal var list_join_halves: bool = true;
+
 /// An integer in the forms of Tcl 8.6: decimal, 0x, 0o, 0b, and a
 /// leading 0 for octal (decimal in Tcl 9.1, see `octal_zero`). Spaces
 /// around it are allowed.
@@ -1238,7 +1244,7 @@ pub fn parseList(a: Allocator, s: []const u8) ListError![]const Value {
         var k = e.start;
         while (k < e.end) {
             if (s[k] == '\\') {
-                k = try backslash(a, s[0..e.end], k, &buf);
+                k = try backslashHalves(a, s[0..e.end], k, &buf, list_join_halves);
             } else {
                 try buf.append(a, s[k]);
                 k += 1;
