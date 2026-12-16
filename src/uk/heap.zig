@@ -104,7 +104,93 @@ fn pagesOf(len: usize) usize {
     return (len + page - 1) / page;
 }
 
-fn alloc(_: *anyopaque, len: usize, a: Alignment, _: usize) ?[*]u8 {
+// ---- The site table of a Debug build ----
+//
+// In a Debug build each block has a header before it: the return address
+// of the code that asked for it, and its length. The table keeps the live
+// bytes and blocks of each address, so `topSites` names the code that holds
+// the most memory. The header is the alignment of the block, at least 16
+// bytes, so the block keeps its alignment.
+
+pub const track = @import("builtin").mode == .debug;
+
+pub const Site = struct { addr: usize = 0, bytes: usize = 0, blocks: usize = 0 };
+var sites: [1024]Site = @splat(.{});
+
+fn headOf(a: Alignment) usize {
+    return @max(16, a.toByteUnits());
+}
+
+fn siteOf(addr: usize) ?*Site {
+    var i = (addr >> 2) % sites.len;
+    var n: usize = 0;
+    while (n < sites.len) : (n += 1) {
+        const s = &sites[i];
+        if (s.addr == addr) return s;
+        if (s.addr == 0) {
+            s.addr = addr;
+            return s;
+        }
+        i = (i + 1) % sites.len;
+    }
+    return null;
+}
+
+fn note(addr: usize, len: usize, add: bool) void {
+    const s = siteOf(addr) orelse return;
+    if (add) {
+        s.bytes += len;
+        s.blocks += 1;
+    } else {
+        s.bytes -|= len;
+        s.blocks -|= 1;
+    }
+}
+
+/// The sites that hold the most bytes, largest first, into OUT.
+pub fn topSites(out: []Site) usize {
+    var n: usize = 0;
+    for (sites) |s| {
+        if (s.addr == 0 or s.bytes == 0) continue;
+        var k = n;
+        if (k < out.len) n += 1 else if (s.bytes <= out[out.len - 1].bytes) continue else k = out.len - 1;
+        while (k > 0 and out[k - 1].bytes < s.bytes) : (k -= 1) out[k] = out[k - 1];
+        out[k] = s;
+    }
+    return n;
+}
+
+fn alloc(ctx: *anyopaque, len: usize, a: Alignment, ra: usize) ?[*]u8 {
+    if (!track) return allocRaw(ctx, len, a, ra);
+    const h = headOf(a);
+    const p = allocRaw(ctx, len + h, a, ra) orelse return null;
+    const w: [*]usize = @ptrCast(@alignCast(p + h - 16));
+    w[0] = ra;
+    w[1] = len;
+    note(ra, len, true);
+    return p + h;
+}
+
+fn free(ctx: *anyopaque, mem: []u8, a: Alignment, ra: usize) void {
+    if (!track) return freeRaw(ctx, mem, a, ra);
+    const h = headOf(a);
+    const w: [*]usize = @ptrCast(@alignCast(mem.ptr - 16));
+    note(w[0], w[1], false);
+    freeRaw(ctx, (mem.ptr - h)[0 .. mem.len + h], a, ra);
+}
+
+fn resize(ctx: *anyopaque, mem: []u8, a: Alignment, new_len: usize, ra: usize) bool {
+    if (!track) return resizeRaw(ctx, mem, a, new_len, ra);
+    const h = headOf(a);
+    if (!resizeRaw(ctx, (mem.ptr - h)[0 .. mem.len + h], a, new_len + h, ra)) return false;
+    const w: [*]usize = @ptrCast(@alignCast(mem.ptr - 16));
+    note(w[0], w[1], false);
+    w[1] = new_len;
+    note(w[0], new_len, true);
+    return true;
+}
+
+fn allocRaw(_: *anyopaque, len: usize, a: Alignment, _: usize) ?[*]u8 {
     if (classOf(len, a)) |c| {
         if (lists[c] == null) {
             const base = takePages(slab / page) orelse return null;
@@ -132,7 +218,7 @@ fn alloc(_: *anyopaque, len: usize, a: Alignment, _: usize) ?[*]u8 {
     return @ptrFromInt(at);
 }
 
-fn free(_: *anyopaque, mem: []u8, a: Alignment, _: usize) void {
+fn freeRaw(_: *anyopaque, mem: []u8, a: Alignment, _: usize) void {
     if (classOf(mem.len, a)) |c| {
         const f: *Free = @ptrCast(@alignCast(mem.ptr));
         f.next = lists[c];
@@ -145,7 +231,7 @@ fn free(_: *anyopaque, mem: []u8, a: Alignment, _: usize) void {
     putPages(@intFromPtr(mem.ptr), n);
 }
 
-fn resize(_: *anyopaque, mem: []u8, a: Alignment, new_len: usize, _: usize) bool {
+fn resizeRaw(_: *anyopaque, mem: []u8, a: Alignment, new_len: usize, _: usize) bool {
     if (classOf(mem.len, a)) |c| return classOf(new_len, a) == c;
     if (new_len <= page) return false;
     const old = pagesOf(mem.len);
