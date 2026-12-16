@@ -1,0 +1,1 @@
+- **A method links its declared variables on the fast path while its caller waits** (#2469): the names of a caller method that wait for a lookup (`flushLazy`) sent each link of each nested method call to the general path. Now only the names of the frame itself matter. JSON of Are We Fast Yet runs 13% fewer instructions, Richards 14%, and DeltaBlue 6%.

@@ -2162,6 +2162,13 @@ pub fn flushLazy(it: *Interp, f: *interp.Frame) Error!void {
     }
 }
 
+/// True when declared variables of the frame `f` wait for a lookup by
+/// name (`flushLazy`).
+pub fn lazyPending(it: *Interp, f: *const interp.Frame) bool {
+    for (calls(it)) |c| if (c.lazy_frame == f) return true;
+    return false;
+}
+
 /// `::oo::LinkPrivate ID name ...`: links the private variables of a
 /// method to the variables `ID : name` of the object (TIP 500).
 fn cmdLinkPrivate(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {

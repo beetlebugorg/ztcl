@@ -5629,7 +5629,11 @@ pub const Interp = struct {
     /// path, `linkVar`.
     pub fn linkFast(it: *Interp, name: []const u8, target: *Var) bool {
         const f = it.frame;
-        if (it.lazy_links != 0 or f.ns != null or f == &it.global or target.v == .elem) return false;
+        if (f.ns != null or f == &it.global or target.v == .elem) return false;
+        // The declared variables that wait in another frame (`oo.flushLazy`)
+        // do not change this frame. A frame of a method links its bound
+        // names before its own names wait.
+        if (comptime features.on("oo")) if (it.lazy_links != 0 and @import("oo.zig").lazyPending(it, f)) return false;
         if (name.len == 0 or name[name.len - 1] == ')' or std.mem.indexOfScalar(u8, name, ':') != null) return false;
         const i = f.find(it.alloc(), name) orelse return false;
         const cell = f.vars.items[i].cell;
