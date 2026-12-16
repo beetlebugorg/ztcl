@@ -1440,6 +1440,9 @@ fn cmdPid(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
     return value.wrapList(it.alloc(), out.items);
 }
 
+/// The built-in commands of cmd.exe, which have no program file.
+const cmd_builtins = [_][]const u8{ "assoc", "call", "cd", "cls", "color", "copy", "date", "del", "dir", "echo", "erase", "exit", "ftype", "for", "if", "md", "mkdir", "mklink", "move", "path", "pause", "prompt", "rd", "ren", "rename", "rmdir", "set", "start", "time", "title", "type", "ver", "vol" };
+
 /// `auto_execok name`: a list with the one full path that `exec` runs
 /// for the program word, or an empty string when `exec` gives an error
 /// for it. The lookup is `resolve`, so the `PATH` and the allowlist of
@@ -1450,6 +1453,20 @@ fn cmdAutoExecok(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
     if (argv.len != 2) return it.wrongArgs("auto_execok name");
     const word = try it.str(argv[1]);
     if (word.len == 0) return .{ .str = "" };
+    // A built-in command of cmd.exe runs through the shell: Tcl on
+    // Windows gives `COMSPEC /c NAME` (auto_execok-win-1.1 of exec.test).
+    for (cmd_builtins) |b| if (std.ascii.eqlIgnoreCase(word, b)) {
+        const shell = blk: {
+            if (it.getVarOpt("::env(COMSPEC)") catch null) |v| break :blk try it.str(v);
+            const root = if (it.getVarOpt("::env(SystemRoot)") catch null) |v| try it.str(v) else "C:\\Windows";
+            break :blk try std.mem.concat(it.alloc(), u8, &.{ root, "\\system32\\cmd.exe" });
+        };
+        // The separators of a script, as `file normalize` gives them.
+        const fwd = try it.alloc().dupe(u8, shell);
+        std.mem.replaceScalar(u8, fwd, '\\', '/');
+        var out = [3]Value{ .{ .str = fwd }, .{ .str = "/c" }, .{ .str = word } };
+        return value.wrapList(it.alloc(), try it.alloc().dupe(Value, &out));
+    };
     const saved_env = try it.useProgramEnv(it.alloc());
     defer it.hosts.exec.env = saved_env;
     const result = it.result;
