@@ -798,6 +798,8 @@ fn evalIn(it: *Interp, target: *Interp, words: []const Value, argv: []const Valu
     if (place) |pl| {
         script.place_line = pl.line;
         script.place_file = try a.dupe(u8, pl.file);
+        script.place_cont_src = try a.dupe(u8, pl.cont_src);
+        script.place_cont_val = try a.dupe(u8, pl.cont_val);
     }
     const s = enter(it, target);
     target.allow_exceptions = true;

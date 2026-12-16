@@ -587,7 +587,7 @@ fn locateNew(es: []Entry, i: usize) Loc {
     }
     const s = lv.script.?;
     if (s.origin == .file) return .{ .kind = .source, .file = lv.file };
-    if (s.place_line != 0) return .{ .kind = .source, .file = s.place_file, .base = s.place_line };
+    if (s.place_line != 0) return .{ .kind = .source, .file = s.place_file, .base = s.place_line, .cont_src = s.place_cont_src, .cont_val = s.place_cont_val };
     if (s.owner) |o| if (s.origin == .slot or s.origin == .part) {
         // `uplevel` finds the place of its script only as a literal of
         // a command of a file level, as Tcl does with no debug flag.
@@ -832,7 +832,7 @@ pub fn lambdaOrigin(it: *Interp, p: *Proc, c: *const Cmd) Error!void {
 
 /// The file and the line of the literal word `word` of the command `c`
 /// that runs now, when it is in a file: for `interp eval`.
-pub const FileLine = struct { file: []const u8, line: u32 };
+pub const FileLine = struct { file: []const u8, line: u32, cont_src: []const u8 = "", cont_val: []const u8 = "" };
 
 pub fn wordFileLine(it: *Interp, c: *const Cmd, word: usize) Error!?FileLine {
     if (c.has_expand or word >= c.words.len or c.words[word].kind != .lit) return null;
@@ -853,7 +853,18 @@ pub fn wordFileLine(it: *Interp, c: *const Cmd, word: usize) Error!?FileLine {
     const cl = lineOf(root, c) orelse return null;
     const line = l.base - 1 + cl - c.line + c.words[word].line;
     if (line <= 0) return null;
-    return .{ .file = l.file, .line = @intCast(@min(line, std.math.maxInt(u32))) };
+    // The backslash-newlines of the braced word, which its value does
+    // not have, still count for the lines in the child.
+    // In a proc, the source of the body has them.
+    const own = contSource(c, word);
+    const lv = es[top].lv;
+    const up: ?*const Proc = if (lv.kind != .script) lv.proc else null;
+    return .{
+        .file = l.file,
+        .line = @intCast(@min(line, std.math.maxInt(u32))),
+        .cont_src = if (own.len > 0) own else if (l.cont_src.len > 0) l.cont_src else if (up) |q| q.body_source else "",
+        .cont_val = if (own.len > 0) litStr(&c.words[word]) orelse "" else if (l.cont_src.len > 0) l.cont_val else if (up) |q| q.body_value else "",
+    };
 }
 
 fn keepOrigin(it: *Interp, p: *Proc, c: *const Cmd, word: usize, extra: i64) Error!void {

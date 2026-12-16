@@ -121,6 +121,10 @@ pub const Script = struct {
     /// in the child, as Tcl gives the place of the word to the child.
     place_line: u32 = 0,
     place_file: []const u8 = "",
+    /// The source and the value of the braced word of the place, for
+    /// the lines of its backslash-newlines.
+    place_cont_src: []const u8 = "",
+    place_cont_val: []const u8 = "",
     owner: ?*Cmd = null,
     /// The command whose `{*}` word has this script as a part: `scriptOf`
     /// sets it, as a command with two such scripts runs them in turn.

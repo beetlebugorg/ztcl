@@ -7389,3 +7389,25 @@ test "info frame: interp eval of a literal word gives the child the place of the
     ;
     try std.testing.expectEqualStrings("3 6", try it.str(try it.evalFile(script)));
 }
+
+test "info frame: the backslash-newlines of a literal of interp eval count in the child (#2383)" {
+    var it: tcl.Interp = undefined;
+    try it.init(std.testing.allocator);
+    defer it.deinit();
+    try it.allow(@backingInt(tcl.interp.Capability.interp));
+    const script =
+        \\interp create sub
+        \\proc t {} {
+        \\    interp eval sub {
+        \\        set a \
+        \\            [dict get [info frame 0] line]
+        \\    }
+        \\}
+        \\set r [list [t] [interp eval sub {
+        \\    set b \
+        \\        [dict get [info frame 0] line]}]]
+        \\interp delete sub
+        \\set r
+    ;
+    try std.testing.expectEqualStrings("5 10", try it.str(try it.evalFile(script)));
+}
