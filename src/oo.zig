@@ -102,6 +102,48 @@ pub const Object = struct {
     ns: []const u8,
     class: *Object,
     cls: ?*Class = null,
+    /// The methods, mixins, filters, variables, and properties of the
+    /// object itself, or null when it has none, as most objects: read
+    /// them with `rd`, change them with `wr`.
+    more: ?*ObjMore = null,
+    var_stamp: u32 = 1,
+    dead: bool = false,
+    in_dtor: bool = false,
+    /// True while a filter of the object runs. A call from the filter
+    /// to the object has no filters.
+    filtering: bool = false,
+    id: u32,
+    /// The last call chains of the object, valid for one epoch of the
+    /// state. A chain that `run` reads is never changed, so a call can
+    /// use a chain of the cache. Made at the first chain of an object that
+    /// is not plain (`plainObject`): a plain object uses the chains of its
+    /// class, and keeps no bytes for this cache.
+    chains: ?*[chain_ways]ChainEntry = null,
+    next_chain: u8 = 0,
+    /// The cells of the declared variables of the object: the global
+    /// entry of each name that `::oo::Link` linked. Each cell counts one
+    /// link for the object (`Interp.pinCell`), so an unset keeps its
+    /// entry and the cell stays the same while the object lives. A method
+    /// links a name to its cell with no hash (`Interp.linkFast`).
+    cells: []LinkCell = &.{},
+
+    /// The own definitions of the object, or the empty ones.
+    fn rd(o: *const Object) *const ObjMore {
+        return o.more orelse &no_more;
+    }
+
+    /// The own definitions of the object, made at the first change.
+    fn wr(o: *Object, a: std.mem.Allocator) Error!*ObjMore {
+        if (o.more) |m| return m;
+        const m = try a.create(ObjMore);
+        m.* = .{};
+        o.more = m;
+        return m;
+    }
+};
+
+/// The definitions of an object itself (`Object.more`).
+const ObjMore = struct {
     methods: Methods = .empty,
     mixins: std.ArrayList(*Object) = .empty,
     filters: std.ArrayList([]const u8) = .empty,
@@ -112,25 +154,9 @@ pub const Object = struct {
     /// (TIP 558).
     props_r: std.ArrayList([]const u8) = .empty,
     props_w: std.ArrayList([]const u8) = .empty,
-    var_stamp: u32 = 1,
-    dead: bool = false,
-    in_dtor: bool = false,
-    /// True while a filter of the object runs. A call from the filter
-    /// to the object has no filters.
-    filtering: bool = false,
-    id: u32,
-    /// The last call chains of the object, valid for one epoch of the
-    /// state. A chain that `run` reads is never changed, so a call can
-    /// use a chain of the cache.
-    chains: [chain_ways]ChainEntry = @splat(.{}),
-    next_chain: u8 = 0,
-    /// The cells of the declared variables of the object: the global
-    /// entry of each name that `::oo::Link` linked. Each cell counts one
-    /// link for the object (`Interp.pinCell`), so an unset keeps its
-    /// entry and the cell stays the same while the object lives. A method
-    /// links a name to its cell with no hash (`Interp.linkFast`).
-    cells: std.ArrayList(LinkCell) = .empty,
 };
+
+const no_more: ObjMore = .{};
 
 const chain_ways = 4;
 const inst_ways = 4;
@@ -146,7 +172,7 @@ fn instSet(c: *Class, name: []const u8) []ChainEntry {
 /// is no class and has no methods, mixins, or filters of its own, so
 /// `chainOf` and `isPublic` read only the class.
 fn plainObject(o: *const Object) bool {
-    return o.cls == null and o.methods.count() == 0 and o.mixins.items.len == 0 and o.filters.items.len == 0;
+    return o.cls == null and o.rd().methods.count() == 0 and o.rd().mixins.items.len == 0 and o.rd().filters.items.len == 0;
 }
 /// The most cells that one object keeps (`Object.cells`). A name after
 /// that takes the global entry at each link.
@@ -727,12 +753,12 @@ fn makeSlots(it: *Interp, st: *State) Error!void {
         .{ "::oo::objdefine::variable", SlotKind.variable, true },
     }) |d| {
         const o = try newObject(it, st, slot, d[0], null);
-        try native(it, &o.methods, o, "Get", SlotAccess(d[1], d[2]).get, false);
-        try native(it, &o.methods, o, "Set", SlotAccess(d[1], d[2]).set, false);
+        try native(it, &(try o.wr(it.alloc())).methods, o, "Get", SlotAccess(d[1], d[2]).get, false);
+        try native(it, &(try o.wr(it.alloc())).methods, o, "Set", SlotAccess(d[1], d[2]).set, false);
         // A mixin and a superclass replace their list by default.
         if (d[1] == .mixin or d[1] == .superclass) {
-            try forwardTo(it, &o.methods, o, "--default-operation", "-set");
-            if (it.tcl9()) try native(it, &o.methods, o, "Resolve", ResolveClass.resolve, false);
+            try forwardTo(it, &(try o.wr(it.alloc())).methods, o, "--default-operation", "-set");
+            if (it.tcl9()) try native(it, &(try o.wr(it.alloc())).methods, o, "Resolve", ResolveClass.resolve, false);
         }
     }
     // The slots of the properties of Tcl 9.1 (TIP 558).
@@ -745,8 +771,8 @@ fn makeSlots(it: *Interp, st: *State) Error!void {
             .{ "::oo::configuresupport::objwritableproperties", SlotKind.writable, true },
         }) |d| {
             const o = try newObject(it, st, slot, d[0], null);
-            try native(it, &o.methods, o, "Get", SlotAccess(d[1], d[2]).get, false);
-            try native(it, &o.methods, o, "Set", SlotAccess(d[1], d[2]).set, false);
+            try native(it, &(try o.wr(it.alloc())).methods, o, "Get", SlotAccess(d[1], d[2]).get, false);
+            try native(it, &(try o.wr(it.alloc())).methods, o, "Set", SlotAccess(d[1], d[2]).set, false);
         }
     }
 }
@@ -800,11 +826,11 @@ fn SlotAccess(comptime kind: SlotKind, comptime on_object: bool) type {
             const a = it.alloc();
             var out: std.ArrayList(Value) = .empty;
             switch (kind) {
-                .filter => for ((if (on_object) o.filters else o.cls.?.filters).items) |f| try out.append(a, .{ .str = f }),
-                .variable => for ((if (st.defs.items[st.defs.items.len - 1].private) (if (on_object) o.pvars else o.cls.?.pvars) else (if (on_object) o.vars else o.cls.?.vars)).items) |v| try out.append(a, .{ .str = v }),
-                .mixin => for ((if (on_object) o.mixins else o.cls.?.mixins).items) |m| try out.append(a, try fullV(it, m)),
+                .filter => for ((if (on_object) o.rd().filters else o.cls.?.filters).items) |f| try out.append(a, .{ .str = f }),
+                .variable => for ((if (st.defs.items[st.defs.items.len - 1].private) (if (on_object) o.rd().pvars else o.cls.?.pvars) else (if (on_object) o.rd().vars else o.cls.?.vars)).items) |v| try out.append(a, .{ .str = v }),
+                .mixin => for ((if (on_object) o.rd().mixins else o.cls.?.mixins).items) |m| try out.append(a, try fullV(it, m)),
                 .superclass => for (o.cls.?.supers.items) |c| try out.append(a, try fullV(it, c)),
-                .readable, .writable => for (propList(o, kind == .writable, on_object).items) |n| try out.append(a, .{ .str = n }),
+                .readable, .writable => for ((try propList(a, o, kind == .writable, on_object)).items) |n| try out.append(a, .{ .str = n }),
             }
             return value.newList(a, out.items);
         }
@@ -816,7 +842,7 @@ fn SlotAccess(comptime kind: SlotKind, comptime on_object: bool) type {
             const items = try it.list(args[0]);
             // A property slot keeps each name once (TIP 558).
             if (kind == .readable or kind == .writable) {
-                const list = propList(o, kind == .writable, on_object);
+                const list = try propList(a, o, kind == .writable, on_object);
                 list.clearRetainingCapacity();
                 for (items) |v| {
                     const n = try it.str(v);
@@ -840,8 +866,11 @@ fn SlotAccess(comptime kind: SlotKind, comptime on_object: bool) type {
 
 /// The list of the readable or the writable properties of `o` itself,
 /// or of the class `o`.
-fn propList(o: *Object, writable: bool, on_object: bool) *std.ArrayList([]const u8) {
-    if (on_object) return if (writable) &o.props_w else &o.props_r;
+fn propList(a: std.mem.Allocator, o: *Object, writable: bool, on_object: bool) Error!*std.ArrayList([]const u8) {
+    if (on_object) {
+        const m = try o.wr(a);
+        return if (writable) &m.props_w else &m.props_r;
+    }
     return if (writable) &o.cls.?.props_w else &o.cls.?.props_r;
 }
 
@@ -891,9 +920,9 @@ fn infoProps(it: *Interp, o: *Object, on_object: bool, opts: []const Value) Erro
     }
     var out: std.ArrayList([]const u8) = .empty;
     if (on_object) {
-        try addProps(a, (if (writable) o.props_w else o.props_r).items, &out);
+        try addProps(a, (if (writable) o.rd().props_w else o.rd().props_r).items, &out);
         if (all) {
-            for (o.mixins.items) |m| try classProps(a, m, writable, &out, 0);
+            for (o.rd().mixins.items) |m| try classProps(a, m, writable, &out, 0);
             try classProps(a, o.class, writable, &out, 0);
         }
     } else if (all) {
@@ -979,7 +1008,7 @@ fn inherits(c: *const Object, top: *const Object) bool {
 
 fn isA(o: *const Object, c: *const Object) bool {
     if (inherits(o.class, c)) return true;
-    for (o.mixins.items) |m| if (inherits(m, c)) return true;
+    for (o.rd().mixins.items) |m| if (inherits(m, c)) return true;
     return false;
 }
 
@@ -987,15 +1016,19 @@ fn newObject(it: *Interp, st: *State, class: *Object, name_in: ?[]const u8, ns_i
     const a = it.alloc();
     const id = st.next_id;
     st.next_id += 1;
-    const space = if (ns_in) |n| std.mem.trimStart(u8, n, ":") else try std.fmt.allocPrint(a, "oo::Obj{d}", .{id});
+    // The name of a new namespace is made on the stack: `internNs` keeps
+    // the one copy, which is also the key of the command.
+    var name_buf: [32]u8 = undefined;
+    const space = if (ns_in) |n| std.mem.trimStart(u8, n, ":") else std.fmt.bufPrint(&name_buf, "oo::Obj{d}", .{id}) catch unreachable;
     if (ns_in != null and it.namespaces.contains(space)) return it.fail("can't create namespace \"{s}\": already exists", .{ns_in.?});
-    const key = if (name_in) |n| try it.qualify(n) else space;
+    var key = if (name_in) |n| try it.qualify(n) else space;
     if (name_in != null and it.commands.contains(key)) return it.failCode("TCL OO OVERWRITE_OBJECT", "can't create object \"{s}\": command already exists with that name", .{name_in.?});
     const fresh = !it.namespaces.contains(space);
     const o = try a.create(Object);
     it.making_obj_ns = true;
     const ns = it.internNs(space);
     it.making_obj_ns = false;
+    if (name_in == null) key = try ns;
     o.* = .{ .name = key, .ns = try ns, .class = class, .id = id };
     // In Tcl 9.1 the namespace of an object finds the helpers (`callback`,
     // `link`, ...) through its namespace path.
@@ -1102,8 +1135,8 @@ fn destroyMode(it: *Interp, st: *State, o: *Object, run_dtor: bool, explicit: bo
                     continue;
                 }
             };
-            if (has(x.mixins.items, o) and !x.dead and !x.in_dtor) {
-                drop(&x.mixins, o);
+            if (has(x.rd().mixins.items, o) and !x.dead and !x.in_dtor) {
+                drop(&x.more.?.mixins, o);
                 try destroy(it, st, x, true);
                 k = 0;
                 continue;
@@ -1248,10 +1281,10 @@ fn delegateLinks(a: std.mem.Allocator, c: *Object, name: []const u8, out: *std.A
 }
 
 fn methodLinks(a: std.mem.Allocator, o: *Object, name: []const u8, out: *std.ArrayList(Link), filter: bool) Error!void {
-    for (o.mixins.items) |m| try classLinks(a, m, name, out, filter, 0, 0);
+    for (o.rd().mixins.items) |m| try classLinks(a, m, name, out, filter, 0, 0);
     if (o.cls != null) try delegateLinks(a, o, name, out, filter, 0);
     try classLinks(a, o.class, name, out, filter, 0, 1);
-    if (o.methods.get(name)) |m| {
+    if (o.rd().methods.get(name)) |m| {
         if (m.kind != .none and !m.private) try addLink(a, out, m, filter);
     }
     try classLinks(a, o.class, name, out, filter, 0, 2);
@@ -1268,9 +1301,9 @@ fn classFilters(a: std.mem.Allocator, c: *Object, out: *std.ArrayList([]const u8
 /// The chain of a method call: the filters, then the methods.
 fn chainOf(a: std.mem.Allocator, o: *Object, name: []const u8, out: *std.ArrayList(Link)) Error!void {
     var filters: std.ArrayList([]const u8) = .empty;
-    if (!o.filtering) for (o.mixins.items) |m| try classFilters(a, m, &filters, 0);
+    if (!o.filtering) for (o.rd().mixins.items) |m| try classFilters(a, m, &filters, 0);
     if (!o.filtering) {
-        for (o.filters.items) |f| try filters.append(a, f);
+        for (o.rd().filters.items) |f| try filters.append(a, f);
         try classFilters(a, o.class, &filters, 0);
     }
     var seen: std.ArrayList([]const u8) = .empty;
@@ -1300,7 +1333,7 @@ fn specialClass(a: std.mem.Allocator, c: *Object, out: *std.ArrayList(Link), kin
 
 /// The chain of the constructors or of the destructors of an object.
 fn special(a: std.mem.Allocator, o: *Object, out: *std.ArrayList(Link), kind: @FieldType(Call, "kind")) Error!void {
-    for (o.mixins.items) |m| try specialClass(a, m, out, kind, 0);
+    for (o.rd().mixins.items) |m| try specialClass(a, m, out, kind, 0);
     try specialClass(a, o.class, out, kind, 0);
 }
 
@@ -1320,11 +1353,11 @@ fn exportedClass(c: *Object, name: []const u8, depth: u32) ?bool {
 }
 
 fn isPublic(o: *Object, name: []const u8) bool {
-    if (o.methods.get(name)) |m| if (!m.private) {
+    if (o.rd().methods.get(name)) |m| if (!m.private) {
         if (m.exported) |b| return b;
         if (m.kind != .none) return byName(name);
     };
-    for (o.mixins.items) |m| if (exportedClass(m, name, 0)) |b| return b;
+    for (o.rd().mixins.items) |m| if (exportedClass(m, name, 0)) |b| return b;
     if (exportedClass(o.class, name, 0)) |b| return b;
     return byName(name);
 }
@@ -1350,11 +1383,11 @@ fn classNames(a: std.mem.Allocator, c: *Object, out: *std.StringArrayHashMapUnma
 fn methodNames(it: *Interp, o: *Object, all: bool, private: bool) Error![]const []const u8 {
     const a = it.alloc();
     var set: std.StringArrayHashMapUnmanaged(void) = .empty;
-    for (o.methods.keys(), o.methods.values()) |k, m| {
+    for (o.rd().methods.keys(), o.rd().methods.values()) |k, m| {
         if (m.kind != .none and !m.private) try set.put(a, k, {});
     }
     if (all) {
-        for (o.mixins.items) |m| try classNames(a, m, &set, 0);
+        for (o.rd().mixins.items) |m| try classNames(a, m, &set, 0);
         try classNames(a, o.class, &set, 0);
     }
     var out: std.ArrayList([]const u8) = .empty;
@@ -1379,7 +1412,7 @@ fn definerVars(m: *const Method) struct { []const []const u8, u32, []const []con
         const c = o.cls.?;
         return .{ c.vars.items, c.var_stamp, c.pvars.items };
     }
-    return .{ o.vars.items, o.var_stamp, o.pvars.items };
+    return .{ o.rd().vars.items, o.var_stamp, o.rd().pvars.items };
 }
 
 /// The method is a method, a constructor, or a destructor of its owner
@@ -1402,7 +1435,7 @@ fn callerPrivate(it: *Interp, st: *State, o: *const Object) ?struct { *const Obj
     if (c.obj != o) return null;
     const m = c.chain[c.at].m;
     if (ofClass(m)) return .{ m.owner, m.owner.cls.?.pvars.items };
-    if (m.owner == o) return .{ m.owner, o.pvars.items };
+    if (m.owner == o) return .{ m.owner, o.rd().pvars.items };
     return null;
 }
 
@@ -1654,7 +1687,7 @@ fn invoke(it: *Interp, st: *State, o: *Object, argv: []const Value, skip: usize,
     // The chain depends on `filtering`, so a call from a filter does
     // not use the cache.
     const shared = plainObject(o);
-    const ways: []ChainEntry = if (shared) instSet(o.class.cls.?, name) else &o.chains;
+    const ways: []ChainEntry = if (shared) instSet(o.class.cls.?, name) else if (o.chains) |c| c else &.{};
     if (!o.filtering) {
         for (ways) |*e| {
             if (e.epoch != st.epoch or !sameName(e.name, name)) continue;
@@ -1680,7 +1713,13 @@ fn invoke(it: *Interp, st: *State, o: *Object, argv: []const Value, skip: usize,
             c.next_inst = (c.next_inst + 1) % inst_ways;
             break :blk w;
         } else blk: {
-            const e = &o.chains[o.next_chain];
+            const cache = o.chains orelse mk: {
+                const c = try a.create([chain_ways]ChainEntry);
+                c.* = @splat(.{});
+                o.chains = c;
+                break :mk c;
+            };
+            const e = &cache[o.next_chain];
             o.next_chain = (o.next_chain + 1) % chain_ways;
             break :blk e;
         };
@@ -1710,7 +1749,7 @@ fn privateOf(it: *Interp, st: *State, o: *Object, name: []const u8) ?*Method {
         return if (pm.private and pm.kind != .none) pm else null;
     }
     if (m.owner != o) return null;
-    const pm = o.methods.get(name) orelse return null;
+    const pm = o.rd().methods.get(name) orelse return null;
     return if (pm.private and pm.kind != .none) pm else null;
 }
 
@@ -1719,7 +1758,7 @@ fn privateOf(it: *Interp, st: *State, o: *Object, name: []const u8) ?*Method {
 fn privateNames(it: *Interp, st: *State, o: *Object, out: *std.ArrayList([]const u8)) Error!void {
     const c = current(it, st) orelse return;
     const m = c.chain[c.at].m;
-    const map = if (ofClass(m)) (if (isA(o, m.owner)) &m.owner.cls.?.methods else return) else if (m.owner == o) &o.methods else return;
+    const map = if (ofClass(m)) (if (isA(o, m.owner)) &m.owner.cls.?.methods else return) else if (m.owner == o) &o.rd().methods else return;
     for (map.keys(), map.values()) |k, pm| {
         if (!pm.private or pm.kind == .none) continue;
         for (out.items) |x| {
@@ -2009,12 +2048,16 @@ fn linkCell(it: *Interp, owner: ?*Object, space: []const u8, name: []const u8) E
     if (owner) |o| {
         // The name is a string of the body or of the variable list,
         // which does not change, so a hit compares the address first.
-        for (o.cells.items) |l| if (sameName(l.name, name)) return .{ l.cell, true };
+        for (o.cells) |l| if (sameName(l.name, name)) return .{ l.cell, true };
     }
     const a = it.alloc();
     const cell = try it.globalEntry(try std.fmt.allocPrint(a, "{s}::{s}", .{ space, name }));
-    if (owner) |o| if (!o.dead and o.cells.items.len < max_cells) {
-        try o.cells.append(a, .{ .name = name, .cell = cell });
+    if (owner) |o| if (!o.dead and o.cells.len < max_cells) {
+        // The list grows by one: most objects have few variables.
+        const cells = try a.alloc(LinkCell, o.cells.len + 1);
+        @memcpy(cells[0..o.cells.len], o.cells);
+        cells[o.cells.len] = .{ .name = name, .cell = cell };
+        o.cells = cells;
         try it.pinCell(cell);
         return .{ cell, true };
     };
@@ -2024,8 +2067,8 @@ fn linkCell(it: *Interp, owner: ?*Object, space: []const u8, name: []const u8) E
 /// Takes the pins of the cells of `o` out of the count of links, at the
 /// end of the object: its namespace can then drop its entries.
 fn unpinCells(it: *Interp, o: *Object) void {
-    for (o.cells.items) |l| it.unpinCell(l.cell);
-    o.cells.clearRetainingCapacity();
+    for (o.cells) |l| it.unpinCell(l.cell);
+    o.cells = &.{};
 }
 
 // ---- The methods of oo::object and oo::class ----
@@ -2289,7 +2332,7 @@ fn defNsOf(c: *Object, inst: bool, depth: u32) ?[]const u8 {
 fn defineSpace(it: *Interp, o: *Object, on_object: bool) []const u8 {
     const default: []const u8 = if (on_object) "::oo::objdefine" else "::oo::define";
     if (!it.tcl9() or (on_object and o.cls != null)) return default;
-    const found = for (o.mixins.items) |m| {
+    const found = for (o.rd().mixins.items) |m| {
         if (defNsOf(m, on_object, 0)) |n| break n;
     } else defNsOf(o.class, on_object, 0) orelse return default;
     if (!it.namespaces.contains(found)) return default;
@@ -2558,7 +2601,7 @@ fn defineOne(it: *Interp, st: *State, sub_in: []const u8, argv: []const Value) E
     const s = sub.?;
     const args = argv[1..];
     if (!def.on_object and o.cls == null) return it.failCode("TCL OO MONKEY_BUSINESS", "attempt to misuse API", .{});
-    const methods: *Methods = if (def.on_object) &o.methods else &o.cls.?.methods;
+    const methods: *Methods = if (def.on_object) &(try o.wr(a)).methods else &o.cls.?.methods;
     if (eql(s, "private")) return definePrivate(it, st, argv);
     if (eql(s, "method")) {
         const flags = it.tcl9();
@@ -2656,11 +2699,11 @@ fn defineOne(it: *Interp, st: *State, sub_in: []const u8, argv: []const Value) E
     if (eql(s, "variable") or eql(s, "filter")) {
         const is_var = eql(s, "variable");
         const list: *std.ArrayList([]const u8) = if (is_var and def.private)
-            (if (def.on_object) &o.pvars else &o.cls.?.pvars)
+            (if (def.on_object) &(try o.wr(a)).pvars else &o.cls.?.pvars)
         else if (is_var)
-            (if (def.on_object) &o.vars else &o.cls.?.vars)
+            (if (def.on_object) &(try o.wr(a)).vars else &o.cls.?.vars)
         else
-            (if (def.on_object) &o.filters else &o.cls.?.filters);
+            (if (def.on_object) &(try o.wr(a)).filters else &o.cls.?.filters);
         var rest = args;
         var op: u8 = 'a';
         if (!is_var) op = 's';
@@ -2714,7 +2757,7 @@ fn defineOne(it: *Interp, st: *State, sub_in: []const u8, argv: []const Value) E
             try found.append(a, c);
         }
         if (is_mixin) {
-            const list = if (def.on_object) &o.mixins else &o.cls.?.mixins;
+            const list = if (def.on_object) &(try o.wr(a)).mixins else &o.cls.?.mixins;
             if (op != 'a') list.* = .empty;
             for (found.items) |c| {
                 if (!has(list.items, c)) try list.append(a, c);
@@ -2809,16 +2852,19 @@ fn cmdCopy(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
         if (it.namespaces.contains(std.mem.trimStart(u8, try it.qualify(space.?), ":"))) return it.failCode("TCL OO NAMESPACE_EXISTS", "{s} refers to an existing namespace", .{space.?});
     }
     const o = try newObject(it, st, src.class, name, if (space) |sp| try it.qualify(sp) else null);
-    for (src.methods.keys(), src.methods.values()) |k, m| {
+    for (src.rd().methods.keys(), src.rd().methods.values()) |k, m| {
         const c = try a.create(Method);
         c.* = m.*;
         c.owner = o;
         c.proc = null;
-        try o.methods.put(a, k, c);
+        try (try o.wr(a)).methods.put(a, k, c);
     }
-    try o.mixins.appendSlice(a, src.mixins.items);
-    try o.filters.appendSlice(a, src.filters.items);
-    try o.vars.appendSlice(a, src.vars.items);
+    if (src.more) |sm| {
+        const om = try o.wr(a);
+        try om.mixins.appendSlice(a, sm.mixins.items);
+        try om.filters.appendSlice(a, sm.filters.items);
+        try om.vars.appendSlice(a, sm.vars.items);
+    }
     if (src.cls) |sc| {
         const oc = o.cls.?;
         for (oc.supers.items) |x| if (x.cls) |xc| drop(&xc.subs, o);
@@ -2897,7 +2943,7 @@ fn pick(it: *Interp, word: []const u8, table: []const []const u8) Error![]const 
     return it.failWord("TCL LOOKUP SUBCOMMAND", word, "{s}", .{out.items});
 }
 
-fn methodInfo(it: *Interp, map: *Methods, what: []const u8, name: []const u8, usage_text: []const u8, args: []const Value) Error!Value {
+fn methodInfo(it: *Interp, map: *const Methods, what: []const u8, name: []const u8, usage_text: []const u8, args: []const Value) Error!Value {
     const a = it.alloc();
     if (args.len != 2) return it.failCode("TCL WRONGARGS", "wrong # args: should be \"{s}\"", .{usage_text});
     const m = map.get(name);
@@ -2936,7 +2982,7 @@ fn varsOption(it: *Interp, args: []const Value, use: []const u8) Error!VarsOptio
 
 /// `-scope SCOPE` of `info class methods` (TIP 500): the methods of the
 /// class or the object itself that are public, unexported, or private.
-fn scopeList(it: *Interp, map: *Methods, scope: []const u8) Error!Value {
+fn scopeList(it: *Interp, map: *const Methods, scope: []const u8) Error!Value {
     const a = it.alloc();
     const names = [_][]const u8{ "private", "public", "unexported" };
     var hit: ?usize = null;
@@ -2953,7 +2999,7 @@ fn scopeList(it: *Interp, map: *Methods, scope: []const u8) Error!Value {
     return strings(it, out.items);
 }
 
-fn methodList(it: *Interp, o: *Object, map: *Methods, class_side: bool, opts: []const Value) Error!Value {
+fn methodList(it: *Interp, o: *Object, map: *const Methods, class_side: bool, opts: []const Value) Error!Value {
     const a = it.alloc();
     var all = false;
     var private = false;
@@ -3059,7 +3105,7 @@ pub fn infoObject(it: *Interp, argv: []const Value) Error!Value {
         const x = o orelse return .{ .int = 0 };
         const c = lookup(it, try it.str(args[2])) orelse return .{ .int = 0 };
         if (c.cls == null) return .{ .int = 0 };
-        if (eql(cat, "mixin")) return .{ .int = @intFromBool(has(x.mixins.items, c)) };
+        if (eql(cat, "mixin")) return .{ .int = @intFromBool(has(x.rd().mixins.items, c)) };
         return .{ .int = @intFromBool(isA(x, c)) };
     }
     if (eql(s, "call") and args.len != 2) return it.wrongArgs("info object call objName methodName");
@@ -3071,10 +3117,10 @@ pub fn infoObject(it: *Interp, argv: []const Value) Error!Value {
         return .{ .int = @intFromBool(isA(o, c)) };
     }
     if (eql(s, "namespace")) return .{ .str = try std.fmt.allocPrint(a, "::{s}", .{o.ns}) };
-    if (eql(s, "mixins")) return objNames(it, o.mixins.items);
-    if (eql(s, "filters")) return strings(it, o.filters.items);
-    if (eql(s, "variables")) return strings(it, (try varsOption(it, args, "info object variables objName ?-private?")).pick(o.vars.items, o.pvars.items));
-    if (eql(s, "methods")) return methodList(it, o, &o.methods, false, args[1..]);
+    if (eql(s, "mixins")) return objNames(it, o.rd().mixins.items);
+    if (eql(s, "filters")) return strings(it, o.rd().filters.items);
+    if (eql(s, "variables")) return strings(it, (try varsOption(it, args, "info object variables objName ?-private?")).pick(o.rd().vars.items, o.rd().pvars.items));
+    if (eql(s, "methods")) return methodList(it, o, &o.rd().methods, false, args[1..]);
     if (eql(s, "vars")) {
         const pat: []const u8 = if (args.len > 1) try it.str(args[1]) else "*";
         var out: std.ArrayList(Value) = .empty;
@@ -3099,7 +3145,7 @@ pub fn infoObject(it: *Interp, argv: []const Value) Error!Value {
         return callList(it, o, chain.items, name, !real);
     }
     const name: []const u8 = if (args.len > 1) try it.str(args[1]) else "";
-    return methodInfo(it, &o.methods, s, name, try std.fmt.allocPrint(a, "info object {s} objName methodName", .{s}), args);
+    return methodInfo(it, &o.rd().methods, s, name, try std.fmt.allocPrint(a, "info object {s} objName methodName", .{s}), args);
 }
 
 pub fn infoClass(it: *Interp, argv: []const Value) Error!Value {

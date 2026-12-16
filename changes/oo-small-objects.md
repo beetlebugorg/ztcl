@@ -1,0 +1,1 @@
+- **A plain object keeps fewer bytes (#2469).** The methods, mixins, filters, variables, and properties of an object itself, and its cache of call chains, move to records that the object makes only when it has them. A plain object (`[C new]`) keeps no bytes for them, and its namespace name is one string, also the key of its command.

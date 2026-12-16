@@ -6907,6 +6907,24 @@ test "a method links its declared variables to the cells of its object (ztcl#246
     try std.testing.expectEqual(before, live(&it));
 }
 
+test "an object keeps its own definitions apart, and a plain object keeps no bytes for them (ztcl#2469)" {
+    var it: tcl.Interp = undefined;
+    try it.init(std.testing.allocator);
+    defer it.deinit();
+    try std.testing.expectEqualStrings("{mix c} own 5 {f own w} ::M f w {mix c} own {f own w}", try evalStr(&it,
+        \\oo::class create C { variable v; constructor {} { set v 1 }; method m {} { return c } }
+        \\oo::class create M { method m {} { return [list mix [next]] } }
+        \\set o [C new]
+        \\oo::objdefine $o { method own {} { return own }; mixin M; variable w; filter f; method f args { next {*}$args } }
+        \\oo::objdefine $o method w {} { set w 5; return $w }
+        \\set c [oo::copy $o]
+        \\list [$o m] [$o own] [$o w] [lsort [info object methods $o]] [info object mixins $o] [info object filters $o] [info object variables $o] [$c m] [$c own] [lsort [info object methods $c]]
+    ));
+    // The record of an object is small: its own definitions and its
+    // cache of call chains are made only when it has them.
+    try std.testing.expect(@sizeOf(@import("oo.zig").Object) <= 144);
+}
+
 test "a method reads an object variable that an unset removed and a set made again (ztcl#2460)" {
     var it: tcl.Interp = undefined;
     try it.init(std.testing.allocator);
