@@ -4200,7 +4200,10 @@ pub const Interp = struct {
         // makes the built-in ensembles.
         if (std.mem.indexOf(u8, name, ":::") == null) {
             if (name.len >= 2 and name[0] == ':' and name[1] == ':') {
-                if (it.commands.get(name)) |c| return c;
+                if (it.commands.get(name)) |c| {
+                    if (it.ns_dying.items.len == 0 or !inDying(it, std.mem.trimStart(u8, name, ":"))) return c;
+                    return null;
+                }
             } else {
                 if (it.ns.len > 0) {
                     var buf: [256]u8 = undefined;
@@ -4222,6 +4225,14 @@ pub const Interp = struct {
         }
         const key = it.commandKey(name) orelse return null;
         return it.commands.get(key);
+    }
+
+    /// True when the command key `k` is in a namespace of `ns_dying`.
+    fn inDying(it: *const Interp, k: []const u8) bool {
+        for (it.ns_dying.items) |d| {
+            if (k.len > d.len + 2 and std.mem.startsWith(u8, k, d) and std.mem.startsWith(u8, k[d.len..], "::")) return true;
+        }
+        return false;
     }
 
     /// The key of a command name in the table: the name in the current
@@ -4251,7 +4262,13 @@ pub const Interp = struct {
         }
         if (name.len >= 2 and name[0] == ':' and name[1] == ':') {
             const full = std.mem.trimStart(u8, name, ":");
-            if (it.commands.getKey(full)) |k| return k;
+            if (it.commands.getKey(full)) |k| {
+                // The full name of a command of a namespace that a
+                // script deleted while it ran finds nothing, as in Tcl:
+                // the namespace is gone from its parent.
+                if (it.ns_dying.items.len != 0 and inDying(it, k)) return null;
+                return k;
+            }
             return it.builtinTarget(name);
         }
         if (it.ns.len > 0) {
@@ -4304,6 +4321,9 @@ pub const Interp = struct {
     pub fn internNs(it: *Interp, name: []const u8) Allocator.Error![]const u8 {
         if (name.len == 0) return "";
         if (it.namespaces.getKey(name)) |k| return k;
+        // A namespace that a script deleted while it ran stays out of
+        // the table: its name is the one of `ns_dying`.
+        for (it.ns_dying.items) |d| if (std.mem.eql(u8, d, name)) return d;
         const copy = try it.alloc().dupe(u8, name);
         const rec = try it.alloc().create(ns_mod.Namespace);
         rec.* = .{ .name = copy, .parent = &it.global_ns };
@@ -4839,6 +4859,12 @@ pub const Interp = struct {
         it.depth -= 1;
         f.next_free = it.free_frames;
         it.free_frames = f;
+        // A proc gives back its namespace before its frame goes: a
+        // namespace that a script deleted while it ran can end now.
+        if (it.ns_dying.items.len != 0) {
+            @branchHint(.cold);
+            @import("ns.zig").leftDying(it, it.ns);
+        }
     }
 
     /// A proc call with a compiled body and exactly one word for each

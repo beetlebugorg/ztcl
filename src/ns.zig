@@ -1133,38 +1133,12 @@ pub fn deleteSpaces(it: *Interp, args: []const Value) Error!Value {
                 _ = trace.unset(it, cell, full, null) catch |e| if (e == error.OutOfMemory or it.uncatchable()) return e;
             }
         }
-        // A namespace that runs now stays as dying: its commands are not
-        // found by name from the delete traces (trace-34.5), but those
-        // of a namespace that does not run are (trace-34.4).
+        // A namespace that runs now stays as dying, as the activation
+        // count of Tcl: its commands stay, so the script in it can still
+        // call them, until the script leaves it (`leftDying`). The
+        // commands of a namespace that does not run go now.
         const active = space.len > 0 and (eql(it.ns, space) or std.mem.startsWith(u8, it.ns, prefix));
-        const saved_hidden = it.ns_hidden;
-        if (active) it.ns_hidden = space;
-        defer it.ns_hidden = saved_hidden;
-        var gone: std.ArrayList([]const u8) = .empty;
-        var iter = it.commands.iterator();
-        while (iter.next()) |e| {
-            const k = e.key_ptr.*;
-            const c = e.value_ptr.*;
-            // An ensemble of the namespace goes with it, wherever its
-            // command is, as in Tcl.
-            const ens = c.impl == .native and c.impl.native == &ensembleCall and blk: {
-                const en: *Ensemble = @ptrCast(@alignCast(c.ctx.?));
-                break :blk eql(en.ns, space) or std.mem.startsWith(u8, en.ns, prefix);
-            };
-            if (ens or std.mem.startsWith(u8, k, prefix)) try gone.append(a, k);
-        }
-        for (gone.items) |k| {
-            // As in Tcl, the delete traces run while the command is still
-            // there (Tcl_DeleteCommandFromToken), so a trace can call it.
-            const live = it.commands.get(k) orelse continue;
-            trace.commandEvent(it, live, k, "", 2) catch |e| if (e == error.OutOfMemory or it.uncatchable()) return e;
-            const c = it.commands.fetchRemove(k) orelse continue;
-            try builtinens.replaced(it, c.value);
-            // As in Tcl, the delete proc runs.
-            if (c.value.on_delete) |f| f(it, c.value);
-            // The imports of the key in other namespaces go too.
-            try dropImportsOf(it, k);
-        }
+        if (!active) try dropCommands(it, space, prefix, false);
         // The entries of the variables go from the global frame, so
         // the table does not grow with each namespace that a script
         // makes and deletes (#1840). A link to a cell keeps the cell,
@@ -1180,6 +1154,43 @@ pub fn deleteSpaces(it: *Interp, args: []const Value) Error!Value {
         it.epoch += 1;
     }
     return Value.empty;
+}
+
+/// Deletes the commands of the namespace `space` and its children, and
+/// the ensembles of them, as TclTeardownNamespace of Tcl. With `hide`,
+/// as for a namespace that ran while a script deleted it, a delete trace
+/// does not find the commands by name (trace-34.5); without it, it does
+/// (trace-34.4).
+fn dropCommands(it: *Interp, space: []const u8, prefix: []const u8, hide: bool) Error!void {
+    const a = it.alloc();
+    const saved_hidden = it.ns_hidden;
+    if (hide) it.ns_hidden = space;
+    defer it.ns_hidden = saved_hidden;
+    var gone: std.ArrayList([]const u8) = .empty;
+    var iter = it.commands.iterator();
+    while (iter.next()) |e| {
+        const k = e.key_ptr.*;
+        const c = e.value_ptr.*;
+        // An ensemble of the namespace goes with it, wherever its
+        // command is, as in Tcl.
+        const ens = c.impl == .native and c.impl.native == &ensembleCall and blk: {
+            const en: *Ensemble = @ptrCast(@alignCast(c.ctx.?));
+            break :blk eql(en.ns, space) or std.mem.startsWith(u8, en.ns, prefix);
+        };
+        if (ens or std.mem.startsWith(u8, k, prefix)) try gone.append(a, k);
+    }
+    for (gone.items) |k| {
+        // As in Tcl, the delete traces run while the command is still
+        // there (Tcl_DeleteCommandFromToken), so a trace can call it.
+        const live = it.commands.get(k) orelse continue;
+        trace.commandEvent(it, live, k, "", 2) catch |e| if (e == error.OutOfMemory or it.uncatchable()) return e;
+        const c = it.commands.fetchRemove(k) orelse continue;
+        try builtinens.replaced(it, c.value);
+        // As in Tcl, the delete proc runs.
+        if (c.value.on_delete) |f| f(it, c.value);
+        // The imports of the key in other namespaces go too.
+        try dropImportsOf(it, k);
+    }
 }
 
 /// The delete of the namespace of an object at its destroy, when the
@@ -1603,20 +1614,50 @@ pub fn dropVars(it: *Interp, space: []const u8) void {
     it.epoch += 1;
 }
 
+/// True when `space` is a namespace that `namespace delete` deleted
+/// while a script ran in it, and that script still runs: a `proc` there
+/// still makes its command, as in Tcl.
+pub fn isDying(it: *const Interp, space: []const u8) bool {
+    for (it.ns_dying.items) |d| if (eql(d, space)) return true;
+    return false;
+}
+
+/// True when the namespace `space` is `d` or a child of it.
+fn within(space: []const u8, d: []const u8) bool {
+    return eql(space, d) or (std.mem.startsWith(u8, space, d) and std.mem.startsWith(u8, space[d.len..], "::"));
+}
+
+/// True when a frame of the stack runs in the namespace `d` or a child
+/// of it, as a proc of `d` that calls a proc of another namespace: the
+/// namespace still runs, as the activation count of Tcl.
+fn onStack(it: *Interp, d: []const u8) bool {
+    var f: ?*interp.Frame = it.frame;
+    while (f) |x| : (f = x.parent) if (within(x.space, d)) return true;
+    return false;
+}
+
 /// Ends the namespaces that `namespace delete` left while they ran,
 /// once the current namespace `now` is outside them.
 pub fn leftDying(it: *Interp, now: []const u8) void {
     var k: usize = 0;
     while (k < it.ns_dying.items.len) {
         const d = it.ns_dying.items[k];
-        if (eql(now, d) or (std.mem.startsWith(u8, now, d) and std.mem.startsWith(u8, now[d.len..], "::"))) {
+        if (within(now, d) or onStack(it, d)) {
             k += 1;
             continue;
         }
         _ = it.ns_dying.swapRemove(k);
         // A namespace of the same name that a script made again keeps
-        // its variables.
-        if (!it.namespaces.contains(d)) dropVars(it, d);
+        // its variables and its commands.
+        if (it.namespaces.contains(d)) continue;
+        // The commands go now, with their delete traces. As in Tcl, an
+        // error of a trace goes nowhere.
+        const prefix = std.mem.concat(it.alloc(), u8, &.{ d, "::" }) catch {
+            dropVars(it, d);
+            continue;
+        };
+        dropCommands(it, d, prefix, true) catch {};
+        dropVars(it, d);
     }
 }
 

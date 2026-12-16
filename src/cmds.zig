@@ -894,7 +894,7 @@ fn cmdProc(it: *Interp, argv: []const Value, cmd: ?*Cmd) Error!Value {
     const given = try it.str(argv[1]);
     const name = try it.qualify(given);
     const space = ns.qualifiers(name);
-    if (space.len > 0 and !it.namespaces.contains(space)) return it.failCode("TCL VALUE COMMAND", "can't create procedure \"{s}\": unknown namespace", .{given});
+    if (space.len > 0 and !it.namespaces.contains(space) and !ns.isDying(it, space)) return it.failCode("TCL VALUE COMMAND", "can't create procedure \"{s}\": unknown namespace", .{given});
     const p = try makeProc(it, argv[2], argv[3]);
     if (cmd) |c| try infoframe.procOrigin(it, p, c);
     // The proc runs in the namespace of its name.
@@ -2333,6 +2333,9 @@ fn cmdInfo(it: *Interp, argv: []const Value, cmd: ?*Cmd) Error!Value {
         const qualified = if (pattern) |p| std.mem.indexOf(u8, p, "::") != null else false;
         const space = if (qualified) std.mem.trim(u8, ns.qualifiers(pattern.?), ":") else it.ns;
         const pat: ?[]const u8 = if (qualified) ns.tail(pattern.?) else pattern;
+        // A qualified pattern does not find a namespace that a script
+        // deleted while it ran, as in Tcl.
+        if (qualified and space.len > 0 and ns.isDying(it, space)) return Value.empty;
         try chargeEntries(it, it.commands.count());
         var iter = it.commands.iterator();
         while (iter.next()) |e| {
