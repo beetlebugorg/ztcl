@@ -170,8 +170,26 @@ pub fn topSites(out: []Site) usize {
     return n;
 }
 
-fn alloc(ctx: *anyopaque, len: usize, a: Alignment, ra: usize) ?[*]u8 {
-    if (!track) return allocRaw(ctx, len, a, ra);
+/// The site of an allocation: its return address, or, when the caller
+/// gave 0, the return address DEPTH frames up the chain of frame
+/// pointers (a Debug build keeps them). A site is never 0, the mark of a
+/// free slot of the table.
+fn siteAddr(ra: usize) usize {
+    if (ra != 0) return ra;
+    var fp: usize = @frameAddress();
+    var lr: usize = 1;
+    var d: usize = 0;
+    while (d < 4 and fp != 0 and fp & 7 == 0) : (d += 1) {
+        const f: *const [2]usize = @ptrFromInt(fp);
+        lr = f[1];
+        fp = f[0];
+    }
+    return if (lr == 0) 1 else lr;
+}
+
+fn alloc(ctx: *anyopaque, len: usize, a: Alignment, ra0: usize) ?[*]u8 {
+    if (!track) return allocRaw(ctx, len, a, ra0);
+    const ra = siteAddr(ra0);
     const h = headOf(a);
     const p = allocRaw(ctx, len + h, a, ra) orelse return null;
     const w: [*]usize = @ptrCast(@alignCast(p + h - 16));
