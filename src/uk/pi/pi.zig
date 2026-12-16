@@ -25,6 +25,7 @@ pub const smp = @import("smp.zig");
 pub const sdio = @import("sdio.zig");
 pub const wifi = @import("wifi.zig");
 pub const pwm = @import("pwm.zig");
+pub const chain = @import("chain.zig");
 pub const mmu = @import("../a64/mmu.zig");
 pub const timer = @import("../a64/timer.zig");
 pub const boot = @import("../a64/boot.zig");
@@ -98,7 +99,11 @@ pub fn init(banner: []const u8) void {
     if (mailbox.armMemory()) |m| {
         if (m.base == 0 and m.size > @intFromPtr(&__image_end)) end = m.size;
     }
-    heap.init(@intFromPtr(&__image_end), end);
+    // The top of the RAM takes a new kernel image from the host
+    // (`net.kernel_buf`, `chain`).
+    const kres: usize = 48 * 1024 * 1024;
+    wifi.net.kernel_buf = @as([*]u8, @ptrFromInt(end - kres))[0..kres];
+    heap.init(@intFromPtr(&__image_end), end - kres);
     timer.init();
     board.routeTimer();
     arm_hz = mailbox.armClockMax();

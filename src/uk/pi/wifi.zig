@@ -531,6 +531,7 @@ pub fn serve(ssid: []const u8) noreturn {
     var which: usize = 0;
     while (true) {
         _ = poll();
+        @import("chain.zig").parkPoint();
         const now = timer.monoNow(null);
         net.tick(now);
         // The status each second, from two buffers: the other cores read

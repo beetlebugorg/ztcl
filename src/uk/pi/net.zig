@@ -216,7 +216,10 @@ pub fn rx(f: []const u8) void {
     const u = p[hl..tl];
     const dst = std.mem.readInt(u16, u[2..4], .big);
     if (dst == 68) dhcpRecv(u[8..]);
-    if (dst == script_port and dhcp == .bound) scriptChunk(f[6..12].*, p[12..16].*, std.mem.readInt(u16, u[0..2], .big), u[8..]);
+    if (dst == script_port and dhcp == .bound) {
+        scriptChunk(f[6..12].*, p[12..16].*, std.mem.readInt(u16, u[0..2], .big), u[8..]);
+        kernelChunk(f[6..12].*, p[12..16].*, std.mem.readInt(u16, u[0..2], .big), u[8..]);
+    }
 }
 
 /// The next hop to the host: the host on the link, else the router.
@@ -371,6 +374,78 @@ fn scriptChunk(src_mac: [6]u8, src_ip: [4]u8, src_port: u16, d: []const u8) void
     @memcpy(ack[0..4], "ZTKA");
     std.mem.writeInt(u32, ack[4..8], script_got, .little);
     _ = udpTo(src_mac, src_ip, script_port, src_port, ip, &ack);
+}
+
+// ---- A kernel from the host ----
+//
+// Chunks with the magic "ZTKK", the total length, the CRC-32 of the whole
+// image, and the offset, then 1024 bytes (fewer in the last chunk). The
+// chunks come in any order, and the host sends many before an answer.
+// Each chunk gets the answer "ZTKB" with its offset, the count of chunks
+// that the board has, and the state: 0 while the chunks come, 1 for a
+// whole image with the right CRC, 2 for a wrong CRC. A whole image goes
+// to core 0 through `takeKernel`, which starts it (`chain.boot`).
+
+/// The RAM for a new image: the top of the RAM, which the heap does not
+/// use. `pi.init` sets it.
+pub var kernel_buf: []u8 = &.{};
+const kchunk = 1024;
+var kbits: [64 * 1024 * 1024 / kchunk / 8]u8 = undefined;
+var k_total: u32 = 0;
+var k_crc: u32 = 0;
+var k_got: u32 = 0;
+var k_state: u32 = 0;
+var kernel_ready = std.atomic.Value(u32).init(0);
+
+fn kernelChunk(src_mac: [6]u8, src_ip: [4]u8, src_port: u16, d: []const u8) void {
+    if (d.len < 16 or !std.mem.eql(u8, d[0..4], "ZTKK")) return;
+    const total = std.mem.readInt(u32, d[4..8], .little);
+    const crc = std.mem.readInt(u32, d[8..12], .little);
+    const off = std.mem.readInt(u32, d[12..16], .little);
+    const data = d[16..];
+    if (kernel_ready.load(.acquire) == 0) {
+        const n = (total + kchunk - 1) / kchunk;
+        if (total != k_total or crc != k_crc) {
+            if (total == 0 or total > kernel_buf.len or n > kbits.len * 8) return;
+            k_total = total;
+            k_crc = crc;
+            k_got = 0;
+            k_state = 0;
+            @memset(kbits[0 .. (n + 7) / 8], 0);
+        }
+        if (off % kchunk == 0 and off < total) {
+            const i = off / kchunk;
+            const bit = @as(u8, 1) << @intCast(i & 7);
+            if (data.len == @min(kchunk, total - off) and kbits[i >> 3] & bit == 0) {
+                @memcpy(kernel_buf[off..][0..data.len], data);
+                kbits[i >> 3] |= bit;
+                k_got += 1;
+                if (k_got == n) {
+                    if (std.hash.Crc32.hash(kernel_buf[0..total]) == crc) {
+                        k_state = 1;
+                        kernel_ready.store(total, .release);
+                    } else {
+                        k_state = 2;
+                        k_total = 0;
+                        k_crc = 0;
+                    }
+                }
+            }
+        }
+    }
+    var ack: [16]u8 = undefined;
+    @memcpy(ack[0..4], "ZTKB");
+    std.mem.writeInt(u32, ack[4..8], off, .little);
+    std.mem.writeInt(u32, ack[8..12], k_got, .little);
+    std.mem.writeInt(u32, ack[12..16], k_state, .little);
+    _ = udpTo(src_mac, src_ip, script_port, src_port, ip, &ack);
+}
+
+/// A whole kernel image from the host, or null.
+pub fn takeKernel() ?[]const u8 {
+    const n = kernel_ready.load(.acquire);
+    if (n == 0) return null;
+    return kernel_buf[0..n];
 }
 
 /// A whole script from the host, once, or null. The caller runs it, then

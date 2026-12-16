@@ -43,6 +43,11 @@ pub fn own(core: u32, task: *const fn () void) void {
 }
 
 var up: u32 = 1;
+
+/// The count of the cores 1 to 3 that run.
+pub fn others() u32 {
+    return @atomicLoad(u32, &up, .acquire) - 1;
+}
 var pool_up: u32 = 1;
 var generation: u32 = 0;
 var next: u32 = 0;
@@ -99,7 +104,10 @@ export fn tclos_secondary_main(core: u64) callconv(.c) noreturn {
     _ = @atomicRmw(u32, &up, .Add, 1, .acq_rel);
     var seen: u32 = @atomicLoad(u32, &generation, .acquire);
     while (true) {
-        while (@atomicLoad(u32, &generation, .acquire) == seen) asm volatile ("wfe");
+        while (@atomicLoad(u32, &generation, .acquire) == seen) {
+            asm volatile ("wfe");
+            @import("chain.zig").parkPoint();
+        }
         seen = @atomicLoad(u32, &generation, .acquire);
         work();
         _ = @atomicRmw(u32, &done, .Add, 1, .acq_rel);
