@@ -21,6 +21,7 @@ pub const mailbox = @import("mailbox.zig");
 pub const fb = @import("fb.zig");
 pub const v3d = @import("v3d.zig");
 pub const qpu = @import("qpu.zig");
+pub const smp = @import("smp.zig");
 pub const mmu = @import("../a64/mmu.zig");
 pub const timer = @import("../a64/timer.zig");
 pub const boot = @import("../a64/boot.zig");
@@ -60,6 +61,9 @@ pub fn panic(msg: []const u8, ra: ?usize) noreturn {
 /// has no semihosting, so an image for the board keeps it false.
 pub var qemu_exit = false;
 
+/// The clock of the ARM after `init`, in Hz, or 0 when the firmware gave none.
+pub var arm_hz: u32 = 0;
+
 /// Stops the core. With `qemu_exit`, ends QEMU with the exit code.
 pub fn halt(code: u32) noreturn {
     if (qemu_exit) {
@@ -94,4 +98,5 @@ pub fn init(banner: []const u8) void {
     heap.init(@intFromPtr(&__image_end), end);
     timer.init();
     board.routeTimer();
+    arm_hz = mailbox.armClockMax();
 }

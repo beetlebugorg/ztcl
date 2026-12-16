@@ -64,6 +64,10 @@ pub const mair: u64 = 0x44_00_ff;
 pub const tcr: u64 = 32 | (1 << 8) | (1 << 10) | (3 << 12) | (1 << 23);
 
 var l1: [4]u64 align(4096) = undefined;
+/// MAIR, TCR, and TTBR0 of the boot core, for the other cores
+/// (`pi/smp.zig`), which turn on the MMU with the same tables.
+pub export var tclos_mmu_shared: [3]u64 = .{ 0, 0, 0 };
+pub const shared = &tclos_mmu_shared;
 var l2: [512]u64 align(4096) = undefined;
 
 /// Writes the tables and turns on the MMU and the caches. The caches
@@ -72,6 +76,7 @@ pub fn enable(peri_base: usize, local_base: usize) void {
     const t1: [*]volatile u64 = &l1;
     const t2: [*]volatile u64 = &l2;
     for (0..512) |i| t2[i] = l2Entry(i, peri_base);
+    tclos_mmu_shared = .{ mair, tcr, @intFromPtr(&l1) };
     t1[0] = @intFromPtr(&l2) | valid_table;
     t1[1] = l1Device(local_base);
     t1[2] = 0;
@@ -109,7 +114,7 @@ pub fn setUncached(from: usize, to: usize) void {
     while (a < to and a / block2m < 512) : (a += block2m) t2[a / block2m] = l2Uncached(a);
     asm volatile (
         \\  dsb ishst
-        \\  tlbi vmalle1
+        \\  tlbi vmalle1is
         \\  dsb ish
         \\  isb
         ::: .{ .memory = true });

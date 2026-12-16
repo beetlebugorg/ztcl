@@ -72,3 +72,14 @@ pub fn armMemory() ?struct { base: usize, size: usize } {
     if (buf[4] & 0x8000_0000 == 0) return null;
     return .{ .base = buf[5], .size = buf[6] };
 }
+
+/// Sets the ARM to the highest clock that the firmware allows, and gives
+/// the clock in Hz, or 0. With no OS, nothing else asks for more than the
+/// clock of the boot (tags 0x00030004 and 0x00038002, clock id 3).
+pub fn armClockMax() u32 {
+    var g: [8]u32 align(16) = .{ 8 * 4, 0, 0x0003_0004, 8, 0, 3, 0, 0 };
+    if (!call(&g) or g[6] == 0) return 0;
+    var s: [9]u32 align(16) = .{ 9 * 4, 0, 0x0003_8002, 12, 0, 3, g[6], 0, 0 };
+    if (!call(&s)) return 0;
+    return s[6];
+}
