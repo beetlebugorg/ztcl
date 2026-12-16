@@ -48,6 +48,10 @@ pub const NsIndex = struct {
     /// The names of the global entries of each namespace, by the name of
     /// the namespace: the names of its own variables, not of a child.
     vars: std.StringHashMapUnmanaged(std.ArrayList([]const u8)) = .empty,
+    /// Each namespace that a namespace path names, kept while the index
+    /// lives. A namespace out of this set is in no path, so its delete
+    /// needs no scan of the paths: each object of Tcl 9 has a path.
+    path_targets: std.StringHashMapUnmanaged(void) = .empty,
 
     fn spaceOfVar(name: []const u8) ?[]const u8 {
         const i = std.mem.lastIndexOf(u8, name, "::") orelse return null;
@@ -85,8 +89,19 @@ pub const NsIndex = struct {
             if (!gop.found_existing) gop.value_ptr.* = .empty;
             try gop.value_ptr.append(a, e.name);
         }
+        var paths = it.ns_paths.valueIterator();
+        while (paths.next()) |path| for (path.*) |p| try x.path_targets.put(a, p, {});
         try it.commands.recount(a);
         x.valid = true;
+    }
+
+    /// A namespace path `path` is set.
+    pub fn pathSet(x: *NsIndex, it: *Interp, path: []const []const u8) Allocator.Error!void {
+        if (!x.valid) return;
+        for (path) |p| x.path_targets.put(it.alloc(), p, {}) catch |e| {
+            x.invalidate();
+            return e;
+        };
     }
 
     pub fn childAdded(x: *NsIndex, it: *Interp, parent: []const u8) Allocator.Error!void {
@@ -807,6 +822,7 @@ fn nsPath(it: *Interp, args: []const Value) Error!Value {
         }
         out.* = try it.internNs(space);
     }
+    try it.ns_index.pathSet(it, path);
     try it.ns_paths.put(a, it.ns, path);
     if (interp.Commands.isObjNs(it.ns)) it.obj_ns_odd = true;
     it.epoch += 1;
@@ -1153,10 +1169,13 @@ fn fastDelete(it: *Interp, space: []const u8) Error!bool {
     const at = it.namespaces.getIndex(space) orelse return false;
     const key = it.namespaces.keys()[at];
     const names: []const []const u8 = if (x.vars.get(space)) |l| try a.dupe([]const u8, l.items) else &.{};
+    const in_paths = x.path_targets.contains(space);
     // The check reads each table, a cost that the compute units do not
     // count: with large tables it runs at one delete of 256.
-    if (std.debug.runtime_safety and (it.namespaces.count() +| it.commands.count() +| it.global.vars.items.len < 4096 or it.ns_deletes % 256 == 0))
+    if (std.debug.runtime_safety and (it.namespaces.count() +| it.commands.count() +| it.global.vars.items.len < 4096 or it.ns_deletes % 256 == 0)) {
         checkLeaf(it, space, names, own[0..n_own]);
+        if (!in_paths) checkNoPath(it, space);
+    }
     try cmds.chargeEntries(it, 1 +| names.len +| n_own);
     it.ns_deletes += 1;
     try it.ns_gone.put(a, try a.dupe(u8, key), it.ns_deletes);
@@ -1170,7 +1189,7 @@ fn fastDelete(it: *Interp, space: []const u8) Error!bool {
             if (n.* == 0) _ = x.kids.remove(space[0..i]);
         } else x.invalidate();
     }
-    try dropGonePaths(it, key);
+    if (in_paths) try dropGonePaths(it, key);
     // The unset traces, as in the general path.
     for (names) |name| {
         const i = it.global.find(a, name) orelse continue;
@@ -1208,6 +1227,12 @@ fn fastDelete(it: *Interp, space: []const u8) Error!bool {
     // The epochs of `dropVars` and of the general path.
     it.epoch += 2;
     return true;
+}
+
+/// Safety builds: no namespace path names `space`.
+fn checkNoPath(it: *Interp, space: []const u8) void {
+    var paths = it.ns_paths.valueIterator();
+    while (paths.next()) |path| for (path.*) |p| if (eql(p, space)) @panic("namespace index: a path");
 }
 
 /// Safety builds: the namespace has no child, no command, no ensemble,

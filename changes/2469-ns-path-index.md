@@ -1,0 +1,2 @@
+- **The destroy of a TclOO object in Tcl 9 mode no longer reads the namespace path of each live object** (#2469): the namespace index keeps the set of namespaces that a path names, and the delete of a namespace out of that set skips the scan of the paths. Each object of Tcl 9 has a path to `oo::Helpers`, so before, the destroy of an object read the paths of all the other objects.
+<!-- area: Core -->

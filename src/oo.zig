@@ -993,6 +993,7 @@ fn newObject(it: *Interp, st: *State, class: *Object, name_in: ?[]const u8, ns_i
     if (it.tcl9()) {
         const path = try a.alloc([]const u8, 1);
         path[0] = try it.internNs("oo::Helpers");
+        try it.ns_index.pathSet(it, path);
         try it.ns_paths.put(a, o.ns, path);
     }
     // A new class can change the chains of the cache. A new object that
