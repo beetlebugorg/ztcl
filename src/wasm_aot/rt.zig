@@ -180,6 +180,20 @@ fn staticLayout() layout.Layout {
     l.it_mem_trip = counter + @offsetOf(interp_.Counting, "trip");
     l.it_mem_limit = @offsetOf(Interp, "mem_limit");
     l.it_ns = @offsetOf(Interp, "ns") + l.slice_ptr;
+    l.it_depth = @offsetOf(Interp, "depth");
+    l.it_lev = @offsetOf(Interp, "lev");
+    l.it_lev_base = @offsetOf(Interp, "lev_base");
+    l.it_max_depth = @offsetOf(Interp, "max_depth");
+    l.it_nest = @offsetOf(Interp, "nest");
+    l.it_max_nest = @offsetOf(Interp, "max_nest");
+    l.it_var_traces = @offsetOf(Interp, "traces") + @offsetOf(interp_.Traces, "vars");
+    // The tag of `Command.impl` on wasm32: a 4-byte pointer, then the tag
+    // byte. The probe checks these places, as for `gen.union32`.
+    const Impl = @FieldType(interp_.Command, "impl");
+    l.command_impl = @offsetOf(interp_.Command, "impl");
+    l.command_tag = l.command_impl + 4;
+    l.command_proc = @backingInt(std.meta.Tag(Impl).proc);
+    l.proc_id = @offsetOf(interp_.Proc, "id");
     l.cmd_resolved = @offsetOf(interp_.Cmd, "resolved");
     l.cmd_epoch = @offsetOf(interp_.Cmd, "epoch");
     l.cmd_ns = @offsetOf(interp_.Cmd, "ns");

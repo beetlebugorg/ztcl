@@ -5630,9 +5630,9 @@ pub const Interp = struct {
         it.var_link_zeros += 1;
         if (it.var_link_zeros < 64 or it.var_link_zeros * 2 < it.var_links.count()) return;
         var keys: std.ArrayList(*Var) = .empty;
-        defer keys.deinit(std.heap.page_allocator);
+        defer keys.deinit(it.counter.child);
         var e = it.var_links.iterator();
-        while (e.next()) |kv| if (kv.value_ptr.* == 0) keys.append(std.heap.page_allocator, kv.key_ptr.*) catch return;
+        while (e.next()) |kv| if (kv.value_ptr.* == 0) keys.append(it.counter.child, kv.key_ptr.*) catch return;
         for (keys.items) |k| _ = it.var_links.remove(k);
         it.var_links.rehash(std.hash_map.AutoContext(*Var){});
         it.var_link_zeros = 0;
