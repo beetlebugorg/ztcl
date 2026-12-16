@@ -78,6 +78,11 @@ const Class = struct {
     /// many methods keeps the chain of each.
     inst_chains: [inst_sets * inst_ways]ChainEntry = @splat(.{}),
     next_inst: u8 = 0,
+    /// True when the instances of the class are classes, valid for the
+    /// epoch `meta_epoch` of the state: each change of a superclass or a
+    /// mixin changes the epoch.
+    meta: bool = false,
+    meta_epoch: u64 = 0,
     methods: Methods = .empty,
     mixins: std.ArrayList(*Object) = .empty,
     filters: std.ArrayList([]const u8) = .empty,
@@ -1047,7 +1052,12 @@ fn newObject(it: *Interp, st: *State, class: *Object, name_in: ?[]const u8, ns_i
     // A new class can change the chains of the cache. A new object that
     // is no class is in no chain of another object, and its own cache
     // is empty.
-    if (inherits(class, st.class_class)) {
+    const cc = class.cls.?;
+    if (cc.meta_epoch != st.epoch) {
+        cc.meta = inherits(class, st.class_class);
+        cc.meta_epoch = st.epoch;
+    }
+    if (cc.meta) {
         st.epoch += 1;
         o.cls = try a.create(Class);
         o.cls.?.* = .{};

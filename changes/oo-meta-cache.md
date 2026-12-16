@@ -1,0 +1,1 @@
+- **A new object checks once if its class makes classes (#2469).** Each class keeps the answer for one epoch of the class graph, so a `new` no longer walks the superclasses and mixins of its class each time.
