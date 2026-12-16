@@ -179,6 +179,7 @@ fn zlibDecode(it: *Interp, data: []const u8, size: ?usize, more: ?*More) Error![
     }
     if (data.len - end < 4) return cutFail(it);
     if (std.mem.readInt(u32, data[end..][0..4], .big) != adler32(1, r.bytes)) return it.failCode(data_code, "incorrect data check", .{});
+    used_now = end + 4;
     return r.bytes;
 }
 
@@ -525,6 +526,7 @@ fn gunzip(it: *Interp, data: []const u8, more: ?*More) Error!Gunzipped {
     if (crc != crc32(0, r.bytes)) return it.failCode(data_code, "incorrect data check", .{});
     if (data.len - end < 8) return cutFail(it);
     if (std.mem.readInt(u32, data[end + 4 ..][0..4], .little) != @as(u32, @truncate(r.bytes.len))) return it.failCode(data_code, "incorrect length check", .{});
+    used_now = end + 8;
     const a = it.alloc();
     var items: std.ArrayList(Value) = .empty;
     try items.appendSlice(a, &.{ .{ .str = "crc" }, .{ .int = crc } });
@@ -677,6 +679,10 @@ pub const Stream = struct {
     def: ?*deflate.Deflate = null,
     /// The write side of `zlib push`: a flush of no data flushes.
     push: bool = false,
+    /// Decompress, at the end of the stream: the count of the bytes of
+    /// input in the stream. The bytes after it are the data of the
+    /// channel after the stream, which `chan pop` gives back.
+    used: usize = 0,
 
     fn dropDeflate(s: *Stream) void {
         if (s.def) |d| d.destroy();
@@ -917,12 +923,17 @@ pub fn feed(it: *Interp, s: *Stream, flush: Flush, payload: []const u8) Error!vo
 /// the message of zlib (Tcl 9.1, ZlibTransformInput).
 threadlocal var chan_mode: bool = false;
 
+/// The count of the bytes of input that the last decode of a whole
+/// stream used.
+var used_now: usize = 0;
+
 pub fn pump(it: *Interp, s: *Stream) Error!void {
     if (s.done or s.compressing() or s.input.items.len == s.seen) return;
     const before = dict_now;
     dict_now = s.dict;
     defer dict_now = before;
     var more: More = .{};
+    used_now = s.input.items.len;
     const r = decodeStream(it, s, &more) catch |e| {
         if (e == error.TclError and !chan_mode and it.err.code == .str and std.mem.eql(u8, it.err.code.str, data_code))
             it.result = .{ .str = "data error" };
@@ -933,13 +944,18 @@ pub fn pump(it: *Interp, s: *Stream) Error!void {
     s.seen = s.input.items.len;
     if (more.set) return;
     s.sum = if (s.mode == .gunzip) crc32(0, r) else if (s.mode == .decompress) adler32(1, r) else 1;
+    s.used = used_now;
     s.done = true;
 }
 
 fn decodeStream(it: *Interp, s: *Stream, more: *More) Error![]const u8 {
     const data = s.input.items;
     return switch (s.mode) {
-        .inflate => (try unpack(it, data, null, more)).bytes,
+        .inflate => blk: {
+            const u = try unpack(it, data, null, more);
+            used_now = u.used;
+            break :blk u.bytes;
+        },
         .decompress => try zlibDecode(it, data, null, more),
         else => blk: {
             const g = try gunzip(it, data, more);

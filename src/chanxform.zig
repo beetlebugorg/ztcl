@@ -67,6 +67,9 @@ pub const Xform = struct {
     busy: bool = false,
     /// The state of `zlib push`: it takes the place of the handler.
     zl: ?*zlib.Push = null,
+    /// The bytes that the channel had read and not given at the push:
+    /// the transform reads them before the layer below, as in Tcl.
+    head: []const u8 = &.{},
 
     fn has(x: *const Xform, m: Method) bool {
         return x.methods & bit(m) != 0;
@@ -94,6 +97,12 @@ pub const Xform = struct {
     }
 
     fn readBelow(x: *Xform, buf: []u8) Error!usize {
+        if (x.head.len > 0) {
+            const n = @min(buf.len, x.head.len);
+            @memcpy(buf[0..n], x.head[0..n]);
+            x.head = x.head[n..];
+            return n;
+        }
         // The read of the descriptor waits for data, so a channel that
         // does not block cannot take a `zlib push` yet.
         if (x.zl != null and !x.c.blocking and x.below == null and !x.c.mem) {
@@ -258,9 +267,19 @@ pub fn push(it: *Interp, argv: []const Value) Error!Value {
     try chan.flushChannel(it, c);
     const x = try it.alloc().create(Xform);
     x.* = .{ .it = it, .c = c, .name = name, .prefix = prefix, .methods = methods, .below = c.filter, .under = c.xform };
+    try takeBuffered(it, c, x);
     c.filter = &x.filter;
     c.xform = x;
     return .{ .str = c.name };
+}
+
+/// The bytes that the channel read and did not give go below the new
+/// transform `x`: it reads them first (zlib-13.2 of Tcl 9.1).
+fn takeBuffered(it: *Interp, c: *Channel, x: *Xform) Error!void {
+    if (!c.readable or c.rpos >= c.rbuf.items.len) return;
+    x.head = try it.alloc().dupe(u8, c.rbuf.items[c.rpos..]);
+    c.rbuf.clearRetainingCapacity();
+    c.rpos = 0;
 }
 
 /// `zlib push`: a transform with the state `z` in place of a handler.
@@ -274,6 +293,7 @@ pub fn pushNative(it: *Interp, chan_word: Value, z: *zlib.Push) Error!Value {
     try chan.flushChannel(it, c);
     const x = try it.alloc().create(Xform);
     x.* = .{ .it = it, .c = c, .name = name, .prefix = &.{}, .methods = methods, .below = c.filter, .under = c.xform, .zl = z };
+    try takeBuffered(it, c, x);
     c.filter = &x.filter;
     c.xform = x;
     return .{ .str = c.name };
@@ -334,6 +354,14 @@ pub fn pop(it: *Interp, argv: []const Value) Error!Value {
         // bytes that the channel read through it before.
         try c.rbuf.appendSlice(it.alloc(), x.pending.items[x.ppos..]);
         if (!x.drained and x.has(.drain)) try c.rbuf.appendSlice(it.alloc(), try x.call(.drain, null));
+        // The bytes after the end of a stream of zlib push are data of
+        // the channel: they are read again after the pop (zlib-13.2).
+        if (x.zl) |z| if (z.rd.done and z.rd.used < z.rd.input.items.len) {
+            try c.rbuf.appendSlice(it.alloc(), z.rd.input.items[z.rd.used..]);
+            // The end of the stream is no end of the channel.
+            c.at_eof = false;
+            c.hit_eof = false;
+        };
     }
     c.filter = x.below;
     c.xform = x.under;
