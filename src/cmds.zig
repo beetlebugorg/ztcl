@@ -301,7 +301,7 @@ fn cmdUpvar(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
     var i: usize = 1;
     var frame = it.frame.parent orelse it.frame;
     if (argv.len % 2 == 0) {
-        frame = try it.frameAt(try it.str(argv[1])) orelse {
+        frame = try it.frameAtValue(argv[1]) orelse {
             // A word that is not a level is a name, and the level is 1,
             // which the global scope does not have.
             // A word of digits names a level too large; Tcl 8.6 takes
@@ -351,7 +351,7 @@ fn cmdUplevel(it: *Interp, argv: []const Value, cmd: ?*Cmd) Error!Value {
     if (argv.len < 2) return it.wrongArgs("uplevel ?level? command ?arg ...?");
     var i: usize = 1;
     var frame = it.frame.parent orelse it.frame;
-    if (try it.frameAt(try it.str(argv[1]))) |f| {
+    if (try it.frameAtValue(argv[1])) |f| {
         if (argv.len == 2) return it.wrongArgs("uplevel ?level? command ?arg ...?");
         frame = f;
         i = 2;

@@ -225,3 +225,6 @@ t {
 "
 	q "set r \[dict get \[info frame 0\] line\]"
 }} 1
+test {an integer level of upvar and uplevel/1} {proc f {} {upvar [expr {1}] x v; incr v; uplevel [expr {1}] {incr x}}; proc g {} {set x 1; f; f; set x} ; g} 5
+test {an integer level of upvar and uplevel/2} {proc f {} {upvar 0 a b; set b 3; list $a [catch {upvar [expr {7}] x y} m] $m}; f} {3 1 {bad level "7"}}
+test {an integer level of upvar and uplevel/3} {proc f {} {uplevel [expr {1}]}; list [catch f m] $m} {1 {wrong # args: should be "uplevel ?level? command ?arg ...?"}}

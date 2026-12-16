@@ -5752,6 +5752,19 @@ pub const Interp = struct {
 
     /// The frame at a level word of `uplevel` and `upvar` ("1", "#0").
     /// Returns null when the word is not a level.
+    /// `frameAt` of a value. A level that is an integer in range, such as
+    /// the literal 1 of `upvar 1 x y`, needs no string form: a call of
+    /// such a proc made a string "1" at each call (ztcl#2469).
+    pub fn frameAtValue(it: *Interp, v: Value) Error!?*Frame {
+        if (v == .int and v.int >= 0 and v.int <= it.frame.level) {
+            const target = it.frame.level - @as(u32, @intCast(v.int));
+            var f = it.frame;
+            while (f.level > target) f = f.parent.?;
+            return f;
+        }
+        return it.frameAt(try it.str(v));
+    }
+
     pub fn frameAt(it: *Interp, spec: []const u8) Error!?*Frame {
         var target: u32 = undefined;
         if (it.tcl9()) {
