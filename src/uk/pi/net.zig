@@ -380,17 +380,18 @@ fn scriptChunk(src_mac: [6]u8, src_ip: [4]u8, src_port: u16, d: []const u8) void
 // ---- A kernel from the host ----
 //
 // Chunks with the magic "ZTKK", the total length, the CRC-32 of the whole
-// image, and the offset, then 1024 bytes (fewer in the last chunk). The
+// image, and the offset, then 1408 bytes (fewer in the last chunk). The
 // chunks come in any order, and the host sends many before an answer.
 // Each chunk gets the answer "ZTKB" with its offset, the count of chunks
 // that the board has, and the state: 0 while the chunks come, 1 for a
-// whole image with the right CRC, 2 for a wrong CRC. A whole image goes
+// whole image with the right CRC, 2 for a wrong CRC, 3 for an image
+// that is not a kernel of ztk (no script slot). A whole image goes
 // to core 0 through `takeKernel`, which starts it (`chain.boot`).
 
 /// The RAM for a new image: the top of the RAM, which the heap does not
 /// use. `pi.init` sets it.
 pub var kernel_buf: []u8 = &.{};
-const kchunk = 1024;
+const kchunk = 1408;
 var kbits: [64 * 1024 * 1024 / kchunk / 8]u8 = undefined;
 var k_total: u32 = 0;
 var k_crc: u32 = 0;
@@ -422,11 +423,16 @@ fn kernelChunk(src_mac: [6]u8, src_ip: [4]u8, src_port: u16, d: []const u8) void
                 kbits[i >> 3] |= bit;
                 k_got += 1;
                 if (k_got == n) {
-                    if (std.hash.Crc32.hash(kernel_buf[0..total]) == crc) {
+                    const img = kernel_buf[0..total];
+                    if (std.hash.Crc32.hash(img) != crc) {
+                        k_state = 2;
+                    } else if (total < 1024 * 1024 or std.mem.indexOf(u8, img, "ZTK-SCRIPT-SLOT!") == null) {
+                        k_state = 3;
+                    } else {
                         k_state = 1;
                         kernel_ready.store(total, .release);
-                    } else {
-                        k_state = 2;
+                    }
+                    if (k_state != 1) {
                         k_total = 0;
                         k_crc = 0;
                     }
