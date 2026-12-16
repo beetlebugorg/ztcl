@@ -62,7 +62,21 @@ fn carry(from: *Interp, to: *Interp, v: Value) Error!Value {
     return .{ .str = try to.alloc().dupe(u8, s) };
 }
 
-const Saved = struct { depth: u32, nest: u32, lev: u32, lev_base: u32, base: usize, native: usize, limit: usize, scope: u32, prev: ?*Interp, open: bool, mark: u64 };
+const Saved = struct {
+    depth: u32,
+    nest: u32,
+    lev: u32,
+    lev_base: u32,
+    base: usize,
+    native: usize,
+    limit: usize,
+    scope: u32,
+    prev: ?*Interp,
+    open: bool,
+    mark: u64,
+    /// A call back into `to` while it runs: `leave` keeps its count.
+    rebased: bool = false,
+};
 
 const ns = @import("ns.zig");
 const limit = @import("interplimit.zig");
@@ -101,14 +115,30 @@ fn realMemLimit(to: *Interp) usize {
 
 fn enterWith(from: *Interp, to: *Interp, open: bool) Saved {
     const real = from.compute_limit + from.lim_hold;
-    const s: Saved = .{ .depth = to.depth, .nest = to.nest, .lev = to.lev, .lev_base = to.lev_base, .base = to.native_base, .native = to.max_native, .limit = realMemLimit(to), .scope = to.gc.scope, .prev = to.lim_prev, .open = open, .mark = real };
+    var s: Saved = .{ .depth = to.depth, .nest = to.nest, .lev = to.lev, .lev_base = to.lev_base, .base = to.native_base, .native = to.max_native, .limit = realMemLimit(to), .scope = to.gc.scope, .prev = to.lim_prev, .open = open, .mark = real };
     to.lim_prev = if (open) null else from;
+    // A call back into an interpreter that runs, such as an alias of a
+    // child into its parent, starts a new chain: `info cmdcount` of
+    // `to` keeps its count and adds the units of the call. A root
+    // interpreter runs with `active` 0, below `Interp.eval`.
+    const back = open and (to.active > 0 or inTree(to, from));
     if (to.active == 0) {
-        to.cmd_base = to.cmd_saved +| real;
+        // A root interpreter with a compute limit that no `Interp.eval`
+        // entered has no count yet: it starts from its saved count. With
+        // no limit, the base of `maxInt` counts as it is.
+        const unset = to.cmd_base == std.math.maxInt(u64) and to.compute_limit + to.lim_hold < std.math.maxInt(u64) / 2;
+        if (!back or unset) to.cmd_base = to.cmd_saved +| real;
         limit.started(to, real);
     }
     to.active += 1;
     limit.apply(to, real);
+    // The count of `to` runs on the units of the chain of `from` until
+    // here, and on its own new chain from here; after the call, on the
+    // units that `leave` gives back to `from`.
+    if (back) {
+        s.rebased = true;
+        to.cmd_base = (to.cmd_base -| real) +| (to.compute_limit + to.lim_hold);
+    }
     // The units of a child with a meter count from here.
     if (to.meter != null) to.meter_mark = to.compute_limit;
     to.depth += from.depth;
@@ -143,7 +173,7 @@ pub fn leave(from: *Interp, to: *Interp, s: Saved) void {
     to.heap.roots_ctx = from;
     value.precision = @import("trace.zig").currentPrecision(from);
     to.active -= 1;
-    if (to.active == 0) to.cmd_saved = to.cmd_base -| real;
+    if (to.active == 0 and !s.rebased) to.cmd_saved = to.cmd_base -| real;
     limit.apply(from, real);
     reap(to);
 }

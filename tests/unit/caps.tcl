@@ -242,3 +242,16 @@ interp alias $a file {} interp invokehidden $a file
 set r [list [interp eval $a {file exists x}] [interp eval $a {file join a b}]]
 interp delete $a
 set r} {X a/b} -allow interp,file
+
+test {interp: info cmdcount of a parent goes up through an alias of a child into it (#2383)} {proc cb1 {} {incr ::z}
+set z 0
+interp create c
+interp alias c foo {} cb1
+set r {}
+foreach s {foo {foo; foo} {for {set i 0} {$i < 10} {incr i} {foo}}} {
+    set a [info cmdcount]
+    c eval $s
+    lappend r [expr {[info cmdcount] > $a}]
+}
+interp delete c
+set r} {1 1 1} -allow interp
