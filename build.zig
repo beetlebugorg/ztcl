@@ -1232,6 +1232,24 @@ pub fn build(b: *std.Build) void {
     const unikernel = addUnikernel(b, size_plant, target);
     b.step("unikernel", "Build the ztcl unikernel for -isolation vm").dependOn(&b.addInstallArtifact(unikernel, .{}).step);
 
+    // The Tcl OS of ztcl#2440 for the board of `-Dboard`:
+    // zig-out/tclos/BOARD/ has kernel8.img, kernel8.elf, and config.txt.
+    // `-Dtclos-script=FILE` is the script in the image.
+    const tclos_board = b.option([]const u8, "board", "The board of the Tcl OS (zig build tclos): pizero2w") orelse "pizero2w";
+    const tclos_script = b.option([]const u8, "tclos-script", "The script that the Tcl OS image runs") orelse "tests/tclos/hello.tcl";
+    const tclos_exit = b.option(bool, "tclos-qemu-exit", "End QEMU with semihosting after the script of the Tcl OS") orelse false;
+    const tclos_step = b.step("tclos", "Build the Tcl OS image for a Raspberry Pi: zig build tclos -Dboard=pizero2w");
+    if (!std.mem.eql(u8, tclos_board, "pizero2w")) {
+        tclos_step.dependOn(&b.addFail(b.fmt("no board {s}: the boards are pizero2w", .{tclos_board})).step);
+    } else {
+        const tclos = addTclos(b, size_plant, b.path(tclos_script), tclos_exit);
+        const dir = b.fmt("tclos/{s}", .{tclos_board});
+        const img = b.addObjCopy(tclos.getEmittedBin(), .{ .format = .binary });
+        tclos_step.dependOn(&b.addInstallFile(img.getOutput(), b.fmt("{s}/kernel8.img", .{dir})).step);
+        tclos_step.dependOn(&b.addInstallFile(tclos.getEmittedBin(), b.fmt("{s}/kernel8.elf", .{dir})).step);
+        tclos_step.dependOn(&b.addInstallFile(b.path("src/uk/pi/config.txt"), b.fmt("{s}/config.txt", .{dir})).step);
+    }
+
     // The libraries of the capability `thread` on the web (task 14):
     // ztcl-threads.wasm shares one memory between the workers, and
     // ztcl-async.wasm gives each worker its own memory.
@@ -2203,6 +2221,51 @@ fn addUnikernel(b: *std.Build, size_plant: usize, host: std.Build.ResolvedTarget
     opts.addOption(bool, "cext", false);
     opts.addOption(bool, "vm_test_key", false);
     opts.addOption(bool, "vm_fetch", false);
+    const off: [all_modules.len]bool = @splat(false);
+    addModuleOptions(b, opts, off);
+    exe.root_module.addOptions("build_options", opts);
+    exe.bundle_compiler_rt = true;
+    return exe;
+}
+
+/// The Tcl OS (src/tclos.zig): the AArch64 unikernel for the Cortex-A53
+/// of the BCM2710, at the address of src/uk/pi/link.ld, with
+/// no JIT and no module.
+fn addTclos(b: *std.Build, size_plant: usize, script: std.Build.LazyPath, qemu_exit: bool) *std.Build.Step.Compile {
+    const query: std.Target.Query = .{
+        .cpu_arch = .aarch64,
+        .os_tag = .freestanding,
+        .abi = .none,
+        .cpu_model = .{ .explicit = &std.Target.aarch64.cpu.cortex_a53 },
+    };
+    const exe = b.addExecutable(.{ .name = "kernel8", .root_module = b.createModule(.{
+        .root_source_file = b.path("src/tclos.zig"),
+        .target = b.resolveTargetQuery(query),
+        .optimize = .ReleaseSafe,
+        .single_threaded = true,
+        .stack_check = false,
+        .pic = false,
+    }) });
+    exe.pie = false;
+    exe.entry = .{ .symbol_name = "_start" };
+    exe.setLinkerScript(b.path("src/uk/pi/link.ld"));
+    exe.root_module.addAnonymousImport("tclos_script", .{ .root_source_file = script });
+    const opts = b.addOptions();
+    opts.addOption(bool, "gc_precise", false);
+    opts.addOption(bool, "jit", false);
+    opts.addOption(bool, "aot", false);
+    opts.addOption(bool, "shell", false);
+    opts.addOption(bool, "jit_bug", false);
+    opts.addOption(bool, "aot_region", false);
+    opts.addOption(bool, "tsan_plant", false);
+    opts.addOption(usize, "size_plant", size_plant);
+    opts.addOption(WebThreads, "web_threads", .none);
+    opts.addOption(bool, "wasm_point", false);
+    opts.addOption(bool, "wasm_host", false);
+    opts.addOption(bool, "cext", false);
+    opts.addOption(bool, "vm_test_key", false);
+    opts.addOption(bool, "vm_fetch", false);
+    opts.addOption(bool, "tclos_qemu_exit", qemu_exit);
     const off: [all_modules.len]bool = @splat(false);
     addModuleOptions(b, opts, off);
     exe.root_module.addOptions("build_options", opts);

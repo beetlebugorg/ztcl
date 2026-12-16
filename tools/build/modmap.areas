@@ -22,6 +22,7 @@ area vm core cmds os stdcmd thread isolate meter sys stdlib
 area wasm core cmds os stdcmd point thread meter sys stdlib
 area cext core cmds os thread sys stdlib
 area debug core cmds os thread meter sys stdlib
+area uk core cmds os thread isolate meter sys stdlib
 area registry *
 area cli *
 area api *
@@ -71,6 +72,9 @@ src/vt.zig stdcmd
 # Folders.
 src/jit/ core
 src/avr/ avr
+# uk: the unikernel of -isolation vm (ztcl#471) and the Tcl OS on the
+# Raspberry Pi (ztcl#2440).
+src/uk/ uk
 src/subset/ subset
 src/shell/ cli
 src/shell_tests.zig cli
@@ -238,6 +242,8 @@ src/wasm.zig api
 src/capi.zig api
 src/api/ api
 src/enclave_core.zig api
+src/tclos.zig api
+src/unikernel.zig api
 
 # tests.
 src/tests.zig tests

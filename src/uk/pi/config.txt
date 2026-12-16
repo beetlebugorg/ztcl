@@ -1,0 +1,12 @@
+# The config.txt of the Tcl OS (ztcl#2440): the firmware of the
+# Raspberry Pi reads it from the boot partition.
+# Start the cores in AArch64 and load kernel8.img at 0x80000.
+arm_64bit=1
+kernel=kernel8.img
+kernel_address=0x80000
+# The clock of the PL011 UART that src/uk/pi/pl011.zig expects.
+init_uart_clock=48000000
+enable_uart=1
+# The memory of the GPU. The ARM part is the first 448 MB
+# (src/uk/pi/board.zig).
+gpu_mem=64

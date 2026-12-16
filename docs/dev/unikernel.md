@@ -114,5 +114,5 @@ In this run the unikernel is the fastest level for `strs` and slower for the oth
 
 1. A start from a snapshot clone of #468: a guest parked in `vsock.accept`, before `START`. The secret of a clone must be new, so the clone point is before the handshake and the monitor gives each clone its secret in guest memory or over a register.
 2. The Windows Hypervisor Platform (`src/whp.zig`): the same image, with the vsock device of `vm/virtio/vsock.zig` in ztcl in place of vhost-vsock. The guest driver is the same.
-3. arm64 KVM: an arm64 entry, page tables of the Armv8-A translation regime, the GIC in place of the APIC, and the same driver.
+3. arm64 KVM: an arm64 entry (`src/uk/a64/boot.zig` of the Tcl OS, #2440, has the start code and the vectors), page tables of the Armv8-A translation regime (`src/uk/a64/mmu.zig`), the GIC in place of the APIC, and the same driver.
 4. A VZ image: the arm64 image header of the Linux boot protocol (docs only), so Virtualization.framework loads the image as a kernel, and the virtio vsock device on PCI.
