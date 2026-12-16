@@ -2100,6 +2100,16 @@ fn parseTranslation(it: *Interp, v: Value) Error!Translation {
     return std.meta.stringToEnum(Translation, s) orelse it.fail("bad value for -translation: must be one of auto, binary, cr, lf, crlf, or platform", .{});
 }
 
+/// Appends the options of a `zlib push` on the channel, which come
+/// after -translation and the options of the channel (zlib-8.6).
+fn zlibOptions(a: std.mem.Allocator, c: *Channel, out: *std.ArrayList(Value)) Error!void {
+    const zx = c.xform orelse return;
+    if (zx.zl == null) return;
+    for ([_][]const u8{ "-checksum", "-dictionary", "-header" }) |opt| {
+        if (xform_mod.zlibGet(c, opt)) |v| try out.appendSlice(a, &.{ .{ .str = opt }, v });
+    }
+}
+
 fn cmdConfigure(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
     // The count of the words comes before the channel, as in Tcl.
     if (argv.len < 2 or (argv.len > 3 and argv.len % 2 != 0)) return it.wrongArgs("fconfigure channelId ?-option value ...?");
@@ -2158,13 +2168,6 @@ fn cmdConfigure(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
             try out.append(a, .{ .str = o });
             try out.append(a, (try get(it, c, o)).?);
         }
-        if (c.xform) |zx| if (zx.zl != null) {
-            for ([_][]const u8{ "-checksum", "-dictionary" }) |o| {
-                try out.append(a, .{ .str = o });
-                try out.append(a, xform_mod.zlibGet(c, o).?);
-            }
-            if (xform_mod.zlibGet(c, "-header")) |hv| try out.appendSlice(a, &.{ .{ .str = "-header" }, hv });
-        };
         if (c.kind == .socket or c.kind == .server) try @import("sock.zig").options(it, c, &out);
         if (c.kind == .udp) try @import("udp.zig").options(it, c, &out);
         if (c.kind == .file and !c.mem) try serial.options(it, c.fd, &out);
@@ -2173,11 +2176,15 @@ fn cmdConfigure(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
             const extra = try it.list(all);
             if (extra.len % 2 != 0) return it.fail("Expected list with even number of elements, got {d} element{s} instead", .{ extra.len, if (extra.len == 1) "" else "s" });
             try out.appendSlice(a, extra);
+            try zlibOptions(a, c, &out);
             return value.wrapList(a, out.items);
         };
         // The list is in the order of Tcl: -translation is last, and
         // before the options of a socket.
-        if (c.kind == .socket or c.kind == .server or c.kind == .udp) return value.wrapList(a, out.items);
+        if (c.kind == .socket or c.kind == .server or c.kind == .udp) {
+            try zlibOptions(a, c, &out);
+            return value.wrapList(a, out.items);
+        }
         const n = out.items.len;
         const t = 2 * (base.len - 1);
         if (n > t + 2) {
@@ -2186,6 +2193,7 @@ fn cmdConfigure(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
             out.items[n - 2] = tr[0];
             out.items[n - 1] = tr[1];
         }
+        try zlibOptions(a, c, &out);
         return value.wrapList(a, out.items);
     }
     const names = [_][]const u8{ "-blocking", "-buffering", "-buffersize", "-encoding", "-eofchar", "-translation", "-peername", "-sockname", "-error", "-connecting", "-profile", "-keepalive", "-nodelay" };

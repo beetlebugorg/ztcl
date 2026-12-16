@@ -284,8 +284,10 @@ pub fn pushNative(it: *Interp, chan_word: Value, z: *zlib.Push) Error!Value {
 pub fn zlibGet(c: *Channel, o: []const u8) ?Value {
     const z = (c.xform orelse return null).zl orelse return null;
     if (std.mem.eql(u8, o, "-checksum")) return .{ .int = z.checksum(c.writable) };
-    if (std.mem.eql(u8, o, "-dictionary")) return .{ .str = z.dict };
-    if (std.mem.eql(u8, o, "-header") and z.rd.mode == .gunzip) return z.rd.head_value;
+    // gzip has no dictionary: a channel that writes gzip lists only
+    // -checksum (zlib-8.7).
+    if (std.mem.eql(u8, o, "-dictionary")) return if (c.writable and z.wr.mode == .gzip) null else .{ .str = z.dict };
+    if (std.mem.eql(u8, o, "-header") and c.readable and z.rd.mode == .gunzip) return z.rd.head_value;
     return null;
 }
 
