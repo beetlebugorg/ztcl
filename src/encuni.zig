@@ -246,16 +246,8 @@ fn decode32(a: Allocator, le: bool, raw: []const u8, profile: Profile) Allocator
             try putUtf8(a, &out, 0xFFFD);
         } else if (isSurrogate(@intCast(v))) {
             if (profile == .strict) return .{ .text = out.items, .fail = i, .fail_byte = i };
-            // With `tcl8`, a high half and a low half in a row are one
-            // character, as in Tcl 8.6.
-            if (profile == .tcl8 and isHigh(@intCast(v)) and i + 4 < whole) {
-                const lo = unitAt(raw, i + 4, le, 4);
-                if (lo >= 0xDC00 and lo < 0xE000) {
-                    try putUtf8(a, &out, @intCast(0x10000 + ((v - 0xD800) << 10) + (lo - 0xDC00)));
-                    i += 4;
-                    continue;
-                }
-            }
+            // With `tcl8` each half stays a character of its own, also a
+            // high half before a low half, as in Tcl 9.1 (encoding-16.11).
             try putUtf8(a, &out, if (profile == .replace) 0xFFFD else @intCast(v));
         } else try putUtf8(a, &out, @intCast(v));
     }

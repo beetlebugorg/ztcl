@@ -284,6 +284,32 @@ pub fn encode(it: *Interp, name: []const u8, text: []const u8, profile: Profile)
                 if (cp >= 0xD800 and cp < 0xE000) return .{ .text = text[0..0], .fail = at };
             }
         }
+        // A byte of a string that starts no form of UTF-8 is the character
+        // of the byte in cp1252, as in Tcl 9 (encoding-24.17 of Tcl 9.1):
+        // that character goes out in UTF-8.
+        if (it.tcl9() and eql(name, "utf-8") and value.highCount(text) > 0) {
+            var chars: Chars = .{ .text = text };
+            var bad = false;
+            while (true) {
+                const start = chars.at;
+                const cp = chars.next() orelse break;
+                if (chars.at - start == 1 and cp >= 0x80) {
+                    bad = true;
+                    break;
+                }
+            }
+            if (bad) {
+                chars = .{ .text = text };
+                while (true) {
+                    const start = chars.at;
+                    const cp = chars.next() orelse break;
+                    if (chars.at - start == 1 and cp >= 0x80) {
+                        try put(a, &out, encuni.tcl8Byte(text[start]));
+                    } else try out.appendSlice(a, text[start..chars.at]);
+                }
+                return .{ .text = out.items };
+            }
+        }
         return .{ .text = text };
     }
     if (encuni.form(name)) |f| {
@@ -329,7 +355,8 @@ pub fn decode(it: *Interp, name: []const u8, input: []const u8, profile: Profile
     if (eql(name, "utf-8") or eql(name, "identity")) {
         if (profile == .tcl8) {
             // As in Tcl 8.6: a high and a low surrogate half in a row are
-            // one character, and C0 80 is NUL.
+            // one character, and C0 80 is NUL. Tcl 9 keeps each half a
+            // character of its own (encoding-15.4 of Tcl 9.1).
             var bytes: Chars = .{ .text = raw.items };
             while (true) {
                 const start = bytes.at;
@@ -339,7 +366,7 @@ pub fn decode(it: *Interp, name: []const u8, input: []const u8, profile: Profile
                     try put(a, &out, 0);
                     continue;
                 }
-                if (cp >= 0xD800 and cp < 0xDC00) {
+                if (cp >= 0xD800 and cp < 0xDC00 and !it.tcl9()) {
                     const at = bytes.at;
                     if (bytes.next()) |lo| {
                         if (lo >= 0xDC00 and lo < 0xE000 and bytes.at - at == 3) {
