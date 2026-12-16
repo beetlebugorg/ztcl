@@ -550,6 +550,9 @@ pub var rssi: i32 = 0;
 pub var rate: i32 = 0;
 const wlc_get_rate = 12;
 const wlc_get_rssi = 127;
+const wlc_get_pm = 85;
+/// The power save mode that the chip gives: 0 off, 1 and 2 on.
+pub var pm: i32 = -1;
 
 fn getVar(name: []const u8, out: []u8) bool {
     var b: [64]u8 = @splat(0);
@@ -587,6 +590,9 @@ pub fn serve(ssid: []const u8) noreturn {
     var mac: [6]u8 = undefined;
     if (getVar("cur_etheraddr", &mac)) net.mac = mac;
     net.send = sendEth;
+    // No power save, also after the join: the join can turn it on again.
+    _ = iovarU32("mpc", 0);
+    _ = setU32(wlc_set_pm, 0);
     var next_show: i64 = 0;
     var bufs: [2][240]u8 = undefined;
     var which: usize = 0;
@@ -602,6 +608,7 @@ pub fn serve(ssid: []const u8) noreturn {
             next_show = now + 1_000_000;
             rssi = getI32(wlc_get_rssi) orelse 0;
             rate = getI32(wlc_get_rate) orelse 0;
+            pm = getI32(wlc_get_pm) orelse -1;
             which = 1 - which;
             var tmp: [220]u8 = undefined;
             setStatus(std.fmt.bufPrint(&bufs[which], "{s} {s}", .{ ssid, net.describe(&tmp) }) catch "bound");
