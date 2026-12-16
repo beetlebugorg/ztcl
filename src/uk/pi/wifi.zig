@@ -362,6 +362,7 @@ pub var rx_n: u32 = 0;
 pub var tx_us: i64 = 0;
 pub var tx_n: u32 = 0;
 pub var loops: u32 = 0;
+var rx_check: u32 = 0;
 
 fn f2Recv() ?F2Frame {
     const t0 = timer.monoNow(null);
@@ -375,10 +376,18 @@ fn f2RecvBus() ?F2Frame {
     // The flag tells that frames came; it does not rise again for the
     // frames that wait behind the first one. So after a frame, the next
     // call reads again, until a read gives an empty header.
+    // The header is read on each call, also with no flag: a frame that
+    // waits behind others raises no flag, and it waited in the chip until
+    // the next frame came. Then the queue of the chip filled and dropped
+    // frames. An empty FIFO gives a length of 0. The flag is cleared on
+    // each 32nd call only, as the read of the register costs four
+    // commands on the bus.
     if (!rx_more) {
-        const st = read32(sdio_core + int_status) orelse return null;
-        if (st & frame_ind == 0) return null;
-        _ = write32(sdio_core + int_status, frame_ind);
+        rx_check +%= 1;
+        if (rx_check % 32 == 0) {
+            const st = read32(sdio_core + int_status) orelse return null;
+            if (st & frame_ind != 0) _ = write32(sdio_core + int_status, frame_ind);
+        }
     }
     rx_more = false;
     if (!sdio.cmd53(false, 2, f2_addr, rxbuf[0..4])) return abortFrame();
