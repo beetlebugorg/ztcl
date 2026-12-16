@@ -88,12 +88,15 @@ pub fn start() u32 {
 extern fn tclos_secondary_entry() callconv(.naked) noreturn;
 
 export fn tclos_secondary_main(core: u64) callconv(.c) noreturn {
-    _ = @atomicRmw(u32, &up, .Add, 1, .acq_rel);
+    // A pool core counts itself in `pool_up` before `up`, so that `start`,
+    // which waits for `up`, reads the final count of the pool.
     if (own_task[core & 3]) |task| {
+        _ = @atomicRmw(u32, &up, .Add, 1, .acq_rel);
         task();
         while (true) asm volatile ("wfe");
     }
     _ = @atomicRmw(u32, &pool_up, .Add, 1, .acq_rel);
+    _ = @atomicRmw(u32, &up, .Add, 1, .acq_rel);
     var seen: u32 = @atomicLoad(u32, &generation, .acquire);
     while (true) {
         while (@atomicLoad(u32, &generation, .acquire) == seen) asm volatile ("wfe");
