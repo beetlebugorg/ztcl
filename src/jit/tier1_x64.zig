@@ -250,6 +250,7 @@ pub const Emitter = struct {
             .jf_vv, .jf_vi => return e.branch(helpers.helperOf(i), pc, i.c),
             else => {},
         };
+        if (isCheck(i.op)) if (e.runAt(pc)) |r| try e.fastRun(pc, r);
         switch (i.op) {
             .pop => {},
             .jump => try e.s.jmp(e.labels[i.a]),
@@ -281,6 +282,124 @@ pub const Emitter = struct {
             },
             inline else => |op| try e.plain(@field(Helper, @tagName(op)), pc),
         }
+    }
+
+    // ---- Checked runs ----
+
+    const Run = struct { end: u32, units: u32 };
+
+    fn isCheck(op: vm.Op) bool {
+        return op == .step or op == .guard or op == .guard_n;
+    }
+
+    /// The checked run that starts at the check `pc`: the checks and the
+    /// pure instructions after it, up to the first instruction that can
+    /// run a script, spend units, change a cell, or jump, and up to the
+    /// next loop head. Null when the run has fewer than two checks.
+    fn runAt(e: *const Emitter, pc: u32) ?Run {
+        if (e.code.named) return null;
+        const ins = e.code.ins;
+        var k = pc;
+        var units: u32 = 0;
+        var sites: u32 = 0;
+        while (k < ins.len) {
+            if (k != pc and std.mem.indexOfScalar(u32, e.info.loop_heads, k) != null) break;
+            const i = ins[k];
+            switch (i.op) {
+                .step, .guard => {
+                    units += 1;
+                    sites += 1;
+                    k += 1;
+                },
+                .guard_n => {
+                    units += i.b;
+                    sites += 1;
+                    k += i.b;
+                },
+                .push, .push_empty, .pop, .load => k += 1,
+                .bin_vv, .bin_vi, .binary => {
+                    if (!helpers.fastOp(@fromBackingInt(@intCast(i.x)))) break;
+                    k += 1;
+                },
+                else => break,
+            }
+        }
+        if (sites < 2 or k >= ins.len) return null;
+        return .{ .end = k, .units = units };
+    }
+
+    /// The units of the checks of the run after `pc`, up to `end`.
+    fn unitsAfter(e: *const Emitter, pc: u32, end: u32) u32 {
+        var k = pc + 1;
+        var units: u32 = 0;
+        while (k < end) {
+            const i = e.code.ins[k];
+            switch (i.op) {
+                .step, .guard => {
+                    units += 1;
+                    k += 1;
+                },
+                .guard_n => {
+                    units += i.b;
+                    k += i.b;
+                },
+                else => k += 1,
+            }
+        }
+        return units;
+    }
+
+    /// A checked run (docs/dev/tier2-procs.md): one test of the epoch,
+    /// the units of all the checks of the run, and the memory trip
+    /// point, then a copy of the pure instructions of the run with no
+    /// check. The checks that the copy leaves out would pass: no pure
+    /// instruction changes the epoch, spends a unit, or allocates. A
+    /// failed test goes to the code of each check alone, which follows
+    /// the copy, so a limit stops the same command as in the interpreter.
+    /// A slow case of an instruction of the copy gives back the units of
+    /// the checks after it and goes to the code of that instruction in
+    /// the checked code.
+    fn fastRun(e: *Emitter, pc: u32, r: Run) Error!void {
+        const s = e.s;
+        const l = e.l;
+        const checked = try s.newLabel();
+        const restore = try s.newLabel();
+        try e.addCold(.{ .restore = .{ .at = restore, .slow = checked, .by = r.units } });
+        try s.movRM32(.rax, itAt(l.it_epoch));
+        try s.aluRM32(.cmp, .rax, itAt(l.it_safe_epoch));
+        try s.jcc(.ne, checked);
+        try s.aluMI(.sub, itAt(l.it_compute_limit), @intCast(r.units));
+        try s.jcc(.b, restore);
+        try s.movRM(.rax, itAt(l.it_mem_trip));
+        try s.aluRM(.cmp, .rax, itAt(l.it_mem_limit));
+        try s.jcc(.ae, restore);
+        var k = pc;
+        while (k < r.end) {
+            const i = e.code.ins[k];
+            switch (i.op) {
+                .step, .guard => k += 1,
+                .guard_n => k += i.b,
+                else => {
+                    s.mark(k);
+                    e.pc_now = k;
+                    const back = e.unitsAfter(k, r.end);
+                    const bail = if (back == 0) e.labels[k] else blk: {
+                        const b = try s.newLabel();
+                        try e.addCold(.{ .restore = .{ .at = b, .slow = e.labels[k], .by = back } });
+                        break :blk b;
+                    };
+                    const old = e.slows[k];
+                    e.slows[k] = bail;
+                    try e.instruction(k);
+                    e.slows[k] = old;
+                    k += 1;
+                },
+            }
+        }
+        try s.jmp(e.labels[r.end]);
+        s.bind(checked);
+        s.mark(pc);
+        e.pc_now = pc;
     }
 
     // ---- The parts of the fast paths ----
