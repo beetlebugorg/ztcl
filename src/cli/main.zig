@@ -1115,11 +1115,12 @@ pub fn runWith(init: std.process.Init, setup: ?*const fn (*tcl.Interp) anyerror!
     var args = try init.minimal.args.toSlice(arena);
     host_preopens = init.preopens;
     // A program with the name ztclsh looks, so that the `ztcl` program
-    // runs the suite too. On Windows the suite runner looks too.
+    // runs the suite too. On Windows the suite runner looks too, and the
+    // copy of the suite has the name ztclsh with no .exe (basic-46.1).
     if (std.process.executablePathAlloc(io, arena)) |exe| {
         const name = std.fs.path.basename(exe);
         const look = if (builtin.os.tag == .windows)
-            setup != null or std.ascii.eqlIgnoreCase(name, "ztclsh.exe")
+            setup != null or std.ascii.eqlIgnoreCase(name, "ztclsh.exe") or std.ascii.eqlIgnoreCase(name, "ztclsh")
         else
             std.mem.eql(u8, name, "ztclsh");
         if (look) {
