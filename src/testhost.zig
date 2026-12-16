@@ -33,6 +33,9 @@
 //!   another result.
 //! - `-notclsh REASON`: tclsh cannot run the case, for example because
 //!   it crashes. `tools/suite/unit-tclsh.tcl` skips it.
+//! - `-tclsh PATCHLEVEL`: the case needs a tclsh of that patch level or
+//!   later, as for a fix of Tcl 8.6.16. `tools/suite/unit-tclsh.tcl`
+//!   skips it in an older tclsh.
 //!
 //! Only the host program (`zig build test`, `zig build tcl-tests`) and the
 //! unit tests use this file. The `ztcl` program, the library, and the wasm build
@@ -152,7 +155,7 @@ fn testCmd(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
             o.errorcode = v;
         } else if (std.mem.eql(u8, k, "-needs")) {
             o.needs = v;
-        } else if (std.mem.eql(u8, k, "-ztcl") or std.mem.eql(u8, k, "-notclsh")) {
+        } else if (std.mem.eql(u8, k, "-ztcl") or std.mem.eql(u8, k, "-notclsh") or std.mem.eql(u8, k, "-tclsh")) {
             // Notes for tools/suite/unit-tclsh.tcl only.
         } else return it.fail("test: unknown option \"{s}\"", .{k});
     }
