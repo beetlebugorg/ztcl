@@ -474,7 +474,7 @@ fn cmdZipfs(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
         const file = try it.str(argv[2]);
         const word = try it.str(argv[3]);
         // A UNC path is no mount point, as in tclZipfs.c.
-        if (std.mem.startsWith(u8, word, "//") and !isOurs(word)) return it.fail("Invalid mount path \"{s}\"", .{word});
+        if ((std.mem.startsWith(u8, word, "//") and !isOurs(word)) or drivePath(word)) return it.fail("Invalid mount path \"{s}\"", .{word});
         const point = (try pointOf(it, word)) orelse return it.fail("bad mount point \"{s}\"", .{word});
         const bytes = try readHost(it, file);
         const password: ?[]const u8 = if (argv.len == 5) try a.dupe(u8, try it.str(argv[4])) else null;
@@ -598,7 +598,7 @@ fn zipfs9(it: *Interp, argv: []const Value, sub: []const u8) Error!?Value {
         const data = if (argv[2] == .bytes) argv[2].bytes.data else try @import("more.zig").toBytes(it, try it.str(argv[2]));
         const word = try it.str(argv[3]);
         // A UNC path is no mount point, as in tclZipfs.c.
-        if (std.mem.startsWith(u8, word, "//") and !isOurs(word)) return it.fail("Invalid mount path \"{s}\"", .{word});
+        if ((std.mem.startsWith(u8, word, "//") and !isOurs(word)) or drivePath(word)) return it.fail("Invalid mount path \"{s}\"", .{word});
         const point = (try pointOf(it, word)) orelse return it.fail("bad mount point \"{s}\"", .{word});
         if (data.len < 22) return it.failCode("TCL ZIPFS FILE_SIZE", "illegal file size", .{});
         try tocCheck(it, data);
@@ -782,4 +782,11 @@ fn readHost(it: *Interp, path: []const u8) Error![]const u8 {
 
 pub fn register(it: *Interp) std.mem.Allocator.Error!void {
     try it.register("zipfs", cmdZipfs);
+}
+
+/// A path with a drive letter, such as `C:/foo`: on Windows no mount
+/// point, as in Tcl (zipfs-mount-on-drive of Tcl 9.1).
+fn drivePath(word: []const u8) bool {
+    if (comptime @import("builtin").os.tag != .windows) return false;
+    return word.len >= 2 and word[1] == ':' and std.ascii.isAlphabetic(word[0]);
 }

@@ -729,9 +729,12 @@ pub fn statList(it: *Interp, st: fsroot.Info) Error!Value {
     try put(a, &out, "atime", .{ .int = st.atime });
     try put(a, &out, "mtime", .{ .int = st.mtime });
     try put(a, &out, "ctime", .{ .int = st.ctime });
-    if (st.blocks) |b| {
-        try put(a, &out, "blksize", .{ .int = @intCast(b[0]) });
-        try put(a, &out, "blocks", .{ .int = @intCast(b[1]) });
+    // Tcl on Windows gives no blksize and no blocks.
+    if (comptime @import("builtin").os.tag != .windows) {
+        if (st.blocks) |b| {
+            try put(a, &out, "blksize", .{ .int = @intCast(b[0]) });
+            try put(a, &out, "blocks", .{ .int = @intCast(b[1]) });
+        }
     }
     try put(a, &out, "mode", .{ .int = st.mode });
     try put(a, &out, "type", .{ .str = typeName(st.mode) });
@@ -1263,7 +1266,9 @@ fn onMount9(it: *Interp, s: []const u8, args: []const Value) Error!?Value {
     if ((eql(s, "atime") or eql(s, "mtime")) and args.len == 2) {
         const p = try it.str(args[0]);
         const h = (try vfs.find(it, p)) orelse return null;
-        if (vfs.kind(it, h) == .none) return null;
+        // A missing file of a mount: the error of Tcl, also on Windows,
+        // whose host gives no ENOENT for a path of the mount.
+        if (vfs.kind(it, h) == .none) return it.failCode("POSIX ENOENT {no such file or directory}", "could not read \"{s}\": no such file or directory", .{p});
         return it.failCode(no, "could not set {s} time for file \"{s}\": operation not supported", .{ if (s[0] == 'a') "access" else "modification", p });
     }
     return null;
