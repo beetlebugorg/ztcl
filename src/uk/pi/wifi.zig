@@ -335,14 +335,23 @@ fn f2Send(channel: u8, payload: []const u8) bool {
 
 /// Reads one frame of F2 when the chip has one. Gives its channel and
 /// its payload (after the SDPCM header), or null.
+var rx_more = false;
+
 fn f2Recv() ?struct { channel: u8, data: []u8 } {
-    const st = read32(sdio_core + int_status) orelse return null;
-    if (st & frame_ind == 0) return null;
-    _ = write32(sdio_core + int_status, frame_ind);
+    // The flag tells that frames came; it does not rise again for the
+    // frames that wait behind the first one. So after a frame, the next
+    // call reads again, until a read gives an empty header.
+    if (!rx_more) {
+        const st = read32(sdio_core + int_status) orelse return null;
+        if (st & frame_ind == 0) return null;
+        _ = write32(sdio_core + int_status, frame_ind);
+    }
+    rx_more = false;
     if (!sdio.cmd53(false, 2, f2_addr, rxbuf[0..4])) return null;
     const len = std.mem.readInt(u16, rxbuf[0..2], .little);
     const chk = std.mem.readInt(u16, rxbuf[2..4], .little);
     if (len == 0 or len ^ chk != 0xffff or len < 12 or len > rxbuf.len) return null;
+    rx_more = true;
     var got: usize = 4;
     while (got < len) {
         const want = @min(512, ((len - got) + 3) & ~@as(usize, 3));
