@@ -89,8 +89,8 @@ fn cmdTestGuard(it: *Interp, argv0: []const Value, _: ?*Cmd) Error!Value {
         if (e != error.TclError or it.compute_limit != 0) return e;
         it.compute_limit = b;
         it.meter_mark = b;
-        it.in_error = false;
-        it.error_info = .empty;
+        it.err.active = false;
+        it.err.info = .empty;
         const msg = "compute limit reached";
         if (handler) |h| {
             const words = try it.list(h);
@@ -344,7 +344,7 @@ fn cmdTestRegexp(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
     {
         const text = "invalid argument to regex function";
         it.result = .{ .str = "couldn't compile regular expression pattern: " ++ text };
-        it.error_code = try tcl.value.newList(it.alloc(), &.{ .{ .str = "REGEXP" }, .{ .str = "REG_INVARG" }, .{ .str = text } });
+        it.err.code = try tcl.value.newList(it.alloc(), &.{ .{ .str = "REGEXP" }, .{ .str = "REG_INVARG" }, .{ .str = text } });
         return error.TclError;
     }
     opts.syntax = if (quote) .literal else if (cflags & 3 == 3) .are else if (cflags & 1 != 0) .ere else .bre;

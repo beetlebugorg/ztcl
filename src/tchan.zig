@@ -241,10 +241,10 @@ pub fn transfer(it: *Interp, id: u64, name: []const u8) Error!Value {
     _ = thread.sendWait(it, id, script, false) catch |e| {
         // The channel comes back when it is still detached.
         const r = it.result;
-        const code = it.error_code;
+        const code = it.err.code;
         attachChannel(it, name) catch {};
         it.result = r;
-        it.error_code = code;
+        it.err.code = code;
         return e;
     };
     return Value.empty;

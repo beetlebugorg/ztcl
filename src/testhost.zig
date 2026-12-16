@@ -214,7 +214,7 @@ fn runCase(f: *FileRun, name: []const u8, script: []const u8, want: []const u8, 
         });
     }
     if (o.errorcode) |code| {
-        const have = try c.str(c.error_code);
+        const have = try c.str(c.err.code);
         if (!std.mem.eql(u8, have, code)) return f.failCase(name, "  got errorcode: {s}\n  want errorcode: {s}", .{ have, code });
     }
     f.report.pass += 1;

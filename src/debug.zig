@@ -169,7 +169,7 @@ pub fn run(it: *Interp, text: []const u8, opts: Options) Error!Report {
     const ra = rep.arena.allocator();
     const err_id = try prepare(it, opts);
     const units = it.compute_limit;
-    it.error_line = 0;
+    it.err.line = 0;
     // `explain` replays the inputs of the first run in the second run, so
     // a script with capabilities gets a tape of its own.
     var own: tape.Tape = .{ .gpa = probe.embedderAlloc(it), .mode = .record };
@@ -193,7 +193,7 @@ pub fn run(it: *Interp, text: []const u8, opts: Options) Error!Report {
         if (e == error.OutOfMemory) return e;
         rep.ok = false;
         rep.message = try ra.dupe(u8, try it.str(it.result));
-        rep.errorcode = try ra.dupe(u8, try it.str(it.error_code));
+        rep.errorcode = try ra.dupe(u8, try it.str(it.err.code));
         try findOrigin(it, &rep, err_id);
     }
     try answer(it, &rep, err_id, opts.questions);

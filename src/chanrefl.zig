@@ -89,7 +89,7 @@ pub fn callMethod(it: *Interp, words: []const Value, method: []const u8) Error!V
     const code: u32 = if (it.callWords(words)) |v| return v else |e| switch (e) {
         error.TclBreak => 3,
         error.TclContinue => 4,
-        error.TclCustom => it.custom_code,
+        error.TclCustom => it.err.custom_code,
         error.TclReturn => switch (it.ret_code) {
             .ok => return it.result,
             .@"error" => return error.TclError,
@@ -144,7 +144,7 @@ fn fWrite(f: *chan.Filter, it: *Interp, _: i32, data: []const u8) Error!void {
             // wait, and the channel asks for write events (ioCmd.test
             // 24.15).
             if (e == error.TclError and isEagain(it)) {
-                it.in_error = false;
+                it.err.active = false;
                 it.result = Value.empty;
                 r.wleft = rest.len;
                 try rewatch(r);
@@ -249,7 +249,7 @@ fn fDeinit(f: *chan.Filter, it: *Interp) void {
     }
     r.finalized = true;
     _ = r.call(.finalize, &.{}) catch |e| {
-        if (e == error.TclError) it.chans.close_error = .{ .result = it.result, .code = it.error_code };
+        if (e == error.TclError) it.chans.close_error = .{ .result = it.result, .code = it.err.code };
     };
 }
 
@@ -326,7 +326,7 @@ pub fn rewatch(r: *Refl) Error!void {
     // Tcl drops the result and the error of `watch`.
     _ = r.call(.watch, &.{try value.wrapList(r.it.alloc(), evs.items)}) catch |e| {
         if (e == error.OutOfMemory) return e;
-        r.it.in_error = false;
+        r.it.err.active = false;
         r.it.result = Value.empty;
     };
 }

@@ -601,11 +601,11 @@ fn cmdGet(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
         0, 2 => return v,
         1 => {
             it.result = v;
-            it.error_code = try thread.unshare(it, j.ecode);
+            it.err.code = try thread.unshare(it, j.ecode);
             if (j.info.len > 0) {
-                it.in_error = true;
-                it.error_info = .empty;
-                try it.error_info.appendSlice(it.alloc(), j.info);
+                it.err.active = true;
+                it.err.info = .empty;
+                try it.err.info.appendSlice(it.alloc(), j.info);
             }
             return error.TclError;
         },
@@ -619,7 +619,7 @@ fn cmdGet(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
         },
         else => {
             it.result = v;
-            it.custom_code = @intCast(@min(j.code, std.math.maxInt(u32)));
+            it.err.custom_code = @intCast(@min(j.code, std.math.maxInt(u32)));
             return error.TclCustom;
         },
     }

@@ -166,12 +166,12 @@ pub fn resultOf(it: *Interp, code: i32, r: Value) Error!Value {
         // A code of its own, such as 7, stays that code, as in Tcl.
         5...std.math.maxInt(i32) => blk: {
             it.result = r;
-            it.custom_code = @intCast(code);
+            it.err.custom_code = @intCast(code);
             break :blk error.TclCustom;
         },
         else => blk: {
             it.result = r;
-            it.error_code = pc orelse .{ .str = "NONE" };
+            it.err.code = pc orelse .{ .str = "NONE" };
             if (pe) |e| try setInfo(it, pc, e);
             break :blk error.TclError;
         },
@@ -181,21 +181,21 @@ pub fn resultOf(it: *Interp, code: i32, r: Value) Error!Value {
 /// The error info and the error line of a package. With no error info,
 /// the error info of ztcl starts again from the result.
 fn setInfo(it: *Interp, pc: ?Value, e: ErrState) Error!void {
-    if (pc) |c| it.error_code = c;
-    if (e.line != 0) it.error_line = e.line;
-    it.error_info = .empty;
-    it.in_error = false;
+    if (pc) |c| it.err.code = c;
+    if (e.line != 0) it.err.line = e.line;
+    it.err.info = .empty;
+    it.err.active = false;
     if (e.info) |t| {
-        try it.error_info.appendSlice(it.alloc(), t);
-        it.in_error = true;
+        try it.err.info.appendSlice(it.alloc(), t);
+        it.err.active = true;
     }
 }
 
 /// The error state of ztcl after an error, for the package: the list
 /// {errorCode errorInfo errorLine}.
 pub fn errGet(it: *Interp, out: *Arg) i32 {
-    const info: []const u8 = if (it.in_error) it.error_info.items else it.str(it.result) catch "";
-    const items = [_]Value{ it.error_code, .{ .str = info }, .{ .int = it.error_line } };
+    const info: []const u8 = if (it.err.active) it.err.info.items else it.str(it.result) catch "";
+    const items = [_]Value{ it.err.code, .{ .str = info }, .{ .int = it.err.line } };
     const l = value.newList(it.alloc(), &items) catch return codeOf(it, error.OutOfMemory, out);
     put(it, l, out);
     return 0;

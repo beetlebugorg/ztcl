@@ -234,7 +234,7 @@ fn safeFileSub(it: *const Interp, t: *const Target) bool {
 /// the script called it, as Tcl does: `::tcl::dict::get` gives
 /// `should be "::tcl::dict::get dictionary ?key ...?"`, not `dict get`.
 fn wrongArgsName(it: *Interp, words: []const []const u8, name: []const u8) Error!void {
-    if (!std.mem.eql(u8, try it.str(it.error_code), "TCL WRONGARGS")) return;
+    if (!std.mem.eql(u8, try it.str(it.err.code), "TCL WRONGARGS")) return;
     const msg = try it.str(it.result);
     const head = "wrong # args: should be \"";
     if (!std.mem.startsWith(u8, msg, head)) return;

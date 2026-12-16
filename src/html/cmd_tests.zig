@@ -20,7 +20,7 @@ fn evalWith(setup: Setup, script: []const u8, want: []const u8) !void {
     if (setup.nest) |n| it.max_nest = n;
     const got = if (it.eval(script)) |v| try it.str(v) else |e| blk: {
         if (e != error.TclError) break :blk try std.fmt.allocPrint(it.alloc(), "!{s}", .{@errorName(e)});
-        break :blk try std.fmt.allocPrint(it.alloc(), "!{s}|{s}", .{ try it.str(it.result), try it.str(it.error_code) });
+        break :blk try std.fmt.allocPrint(it.alloc(), "!{s}|{s}", .{ try it.str(it.result), try it.str(it.err.code) });
     };
     std.testing.expectEqualStrings(want, got) catch |e| {
         std.debug.print("script: {s}\n", .{script});

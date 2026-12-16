@@ -69,7 +69,7 @@ pub fn Walk(comptime kind: build.Kind, comptime Self: type) type {
                             _ = try p.literal(at, "null", Value.empty);
                             const nv = p.opts.null_value orelse if (p.opts.typed) Value.empty else {
                                 const e = p.err(at, "null needs the option -null");
-                                p.it.error_code = .{ .str = "ZT JSON NULL" };
+                                p.it.err.code = .{ .str = "ZT JSON NULL" };
                                 return e;
                             };
                             try p.push(if (p.opts.typed) Value{ .str = "null" } else nv);

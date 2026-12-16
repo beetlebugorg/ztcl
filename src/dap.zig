@@ -1167,10 +1167,10 @@ fn variables(t: *Target, a: Allocator, req: json.ObjectMap) !void {
 /// it was.
 fn quiet(it: *Interp, code: []const u8) !?[]const u8 {
     const res = it.result;
-    const ec = it.error_code;
+    const ec = it.err.code;
     defer {
         it.result = res;
-        it.error_code = ec;
+        it.err.code = ec;
     }
     const text = try std.fmt.allocPrint(it.alloc(), "expr {{!!({s})}}", .{code});
     const v = it.eval(text) catch |e| {
@@ -1191,10 +1191,10 @@ fn evaluate(t: *Target, a: Allocator, req: json.ObjectMap) !void {
         it.frame = f;
     };
     const res = it.result;
-    const ec = it.error_code;
+    const ec = it.err.code;
     defer {
         it.result = res;
-        it.error_code = ec;
+        it.err.code = ec;
     }
     const v = it.eval(code) catch |e| {
         if (e == error.OutOfMemory) return e;

@@ -1345,6 +1345,69 @@ pub const Caches = struct {
     regex: [@import("regex.zig").cache_size]@import("regex.zig").CacheEntry = @splat(.{}),
 };
 
+/// The state of the current error of an `Interp` (`Interp.err`): its
+/// message trace, code, stack, and lines.
+pub const Err = struct {
+    /// The text that a read decoded before an encoding error of the
+    /// profile strict: the option -data of the error in Tcl 9 (TIP 653).
+    /// It goes with the message `data_msg`, so a later error has no
+    /// such option.
+    data: ?Value = null,
+    data_msg: [*]const u8 = "",
+    /// The code of error.TclCustom: a return code above 4.
+    custom_code: u32 = 5,
+    /// The line of the command that failed last.
+    line: u32 = 0,
+    /// The line of the file of the innermost command of an error that
+    /// left a body of a command of the top level of a file, or 0. The
+    /// ztcl program prints it.
+    file_line: u32 = 0,
+    /// The trace of the current error: the value of `errorInfo`.
+    info: std.ArrayList(u8) = .empty,
+    active: bool = false,
+    /// The code of the current error: the value of `errorCode`.
+    code: Value = .{ .str = "NONE" },
+    /// True after `error msg info`: the trace starts with the given
+    /// text, and the `error` command adds no line of its own.
+    skip_info: bool = false,
+    /// The line of the logged command of the current error, in the
+    /// script of the last command of the unwind.
+    proc_line: u32 = 0,
+    /// The length of `error_info` after the last logged command. Tcl
+    /// logs one command for each evaluation, and the commands around it
+    /// in the same evaluation add no line. A context line, such as
+    /// `(procedure "p" line 1)`, changes the length, so the next command
+    /// logs again.
+    logged_len: usize = std.math.maxInt(usize),
+    /// The last command of the unwind, for the line of `proc_line`.
+    log_cmd: ?*const Cmd = null,
+    /// The outermost command that a break, continue, or return left, for
+    /// the trace of the error that the top level makes of it.
+    exc_cmd: ?*const Cmd = null,
+    /// True when `proc_line` is already a line of the script around the
+    /// command that raised the error again, such as the line of an error
+    /// in the literal body of `try`. The next `noteLine` keeps it.
+    line_known: bool = false,
+    /// The frame of a `return -code error -errorline N`: until the error
+    /// leaves that proc, the line of the proc in the trace stays N, as in
+    /// Tcl (ztcl#2424).
+    line_fixed: ?*Frame = null,
+    /// The words of `-errorstack` of the current error: "INNER" and the
+    /// failed command, then "CALL" and the words for each proc and "UP"
+    /// and the levels for each `uplevel` that the error leaves.
+    stack: std.ArrayList(Value) = .empty,
+    /// The `-errorstack` of the last error that ended: `info errorstack`.
+    last_stack: Value = Value.empty,
+    /// True after `return -errorstack`: the next error keeps the stack.
+    keep_stack: bool = false,
+    /// True while the stack of the current error is one that `return
+    /// -errorstack` gave: a catch adds no "UP" to it.
+    stack_given: bool = false,
+    /// The frame of the last `catch` of an error, for the line of a
+    /// later `error msg info` in the same frame.
+    caught_frame: ?*Frame = null,
+};
+
 pub const Interp = struct {
     counter: Counting,
     /// The heap of this interpreter when it is the root of a tree.
@@ -1406,68 +1469,12 @@ pub const Interp = struct {
     /// more, as pairs in their order: `catch` puts them in its options
     /// dict before `-code` and `-level`.
     ret_opts: []const Value = &.{},
-    /// The text that a read decoded before an encoding error of the
-    /// profile strict: the option -data of the error in Tcl 9 (TIP 653).
-    /// It goes with the message `err_data_msg`, so a later error has no
-    /// such option.
-    err_data: ?Value = null,
-    err_data_msg: [*]const u8 = "",
     /// The other options of a `return` that ended with the code ok:
     /// `-level 0`, or the end of a proc. A `catch` that ends with ok
     /// shows them, as in Tcl.
     ok_opts: []const Value = &.{},
-    /// The code of error.TclCustom: a return code above 4.
-    custom_code: u32 = 5,
-    /// The line of the command that failed last.
-    error_line: u32 = 0,
-    /// The line of the file of the innermost command of an error that
-    /// left a body of a command of the top level of a file, or 0. The
-    /// ztcl program prints it.
-    file_line: u32 = 0,
-    /// The trace of the current error: the value of `errorInfo`.
-    error_info: std.ArrayList(u8) = .empty,
-    in_error: bool = false,
-    /// The code of the current error: the value of `errorCode`.
-    error_code: Value = .{ .str = "NONE" },
-    /// True after `error msg info`: the trace starts with the given
-    /// text, and the `error` command adds no line of its own.
-    skip_info: bool = false,
-    /// The line of the logged command of the current error, in the
-    /// script of the last command of the unwind.
-    proc_line: u32 = 0,
-    /// The length of `error_info` after the last logged command. Tcl
-    /// logs one command for each evaluation, and the commands around it
-    /// in the same evaluation add no line. A context line, such as
-    /// `(procedure "p" line 1)`, changes the length, so the next command
-    /// logs again.
-    logged_len: usize = std.math.maxInt(usize),
-    /// The last command of the unwind, for the line of `proc_line`.
-    log_cmd: ?*const Cmd = null,
-    /// The outermost command that a break, continue, or return left, for
-    /// the trace of the error that the top level makes of it.
-    exc_cmd: ?*const Cmd = null,
-    /// True when `proc_line` is already a line of the script around the
-    /// command that raised the error again, such as the line of an error
-    /// in the literal body of `try`. The next `noteLine` keeps it.
-    line_known: bool = false,
-    /// The frame of a `return -code error -errorline N`: until the error
-    /// leaves that proc, the line of the proc in the trace stays N, as in
-    /// Tcl (ztcl#2424).
-    line_fixed: ?*Frame = null,
-    /// The words of `-errorstack` of the current error: "INNER" and the
-    /// failed command, then "CALL" and the words for each proc and "UP"
-    /// and the levels for each `uplevel` that the error leaves.
-    error_stack: std.ArrayList(Value) = .empty,
-    /// The `-errorstack` of the last error that ended: `info errorstack`.
-    last_stack: Value = Value.empty,
-    /// True after `return -errorstack`: the next error keeps the stack.
-    keep_stack: bool = false,
-    /// True while the stack of the current error is one that `return
-    /// -errorstack` gave: a catch adds no "UP" to it.
-    stack_given: bool = false,
-    /// The frame of the last `catch` of an error, for the line of a
-    /// later `error msg info` in the same frame.
-    caught_frame: ?*Frame = null,
+    /// The current error (`Err`).
+    err: Err = .{},
     /// The frame of the caller of the outermost running `uplevel`, or
     /// null. A catch in the frame of an `uplevel` adds "UP" and the count
     /// of levels to `-errorstack`.
@@ -2029,8 +2036,8 @@ pub const Interp = struct {
         while (root.parent) |p| root = p;
         const in_thread = if (root.worker) |w| !w.is_main else false;
         it.result = .{ .str = if (in_thread) "the thread used too much memory: its limit is -memory of thread::create, or --thread-mem" else "the script used too much memory" };
-        it.error_code = .{ .str = "NONE" };
-        it.in_error = false;
+        it.err.code = .{ .str = "NONE" };
+        it.err.active = false;
         return error.TclError;
     }
 
@@ -2422,7 +2429,7 @@ pub const Interp = struct {
     /// The check of `Tcl_Canceled`: 0 with no cancel, 1 for a cancel, and
     /// 2 for an unwind. With `unwind_only`, a cancel with no unwind gives
     /// 0. A pending cancel that it gives is taken, as at a check point.
-    /// `it.result` and `it.error_code` get the message and the code.
+    /// `it.result` and `it.err.code` get the message and the code.
     pub fn takeCanceled(it: *Interp, unwind_only: bool) Error!u2 {
         if (it.cancel_unwinding) {
             _ = it.failCode("TCL CANCEL IUNWIND {eval unwound}", "eval unwound", .{}) catch {};
@@ -2876,7 +2883,7 @@ pub const Interp = struct {
             return it.failJoin(code, pieces, &vals);
         }
         it.result = .{ .str = try std.fmt.allocPrint(it.alloc(), fmt, args) };
-        it.error_code = .{ .str = code };
+        it.err.code = .{ .str = code };
         return error.TclError;
     }
 
@@ -2896,7 +2903,7 @@ pub const Interp = struct {
             }
         }
         it.result = .{ .str = out };
-        it.error_code = .{ .str = code };
+        it.err.code = .{ .str = code };
         return error.TclError;
     }
 
@@ -2926,7 +2933,7 @@ pub const Interp = struct {
         const words = try a.alloc(Value, code.len);
         for (code, words) |w, *v| v.* = .{ .str = w };
         it.result = .{ .str = try std.fmt.allocPrint(a, fmt, args) };
-        it.error_code = try value.newList(a, words);
+        it.err.code = try value.newList(a, words);
         return error.TclError;
     }
 
@@ -2952,11 +2959,11 @@ pub const Interp = struct {
         it.result = .{ .str = try std.fmt.allocPrint(a, fmt, args) };
         const read = kind == .read or (kind == .lookup and local);
         if (read) {
-            it.error_code = .{ .str = "TCL READ VARNAME" };
+            it.err.code = .{ .str = "TCL READ VARNAME" };
         } else if (local) {
-            it.error_code = .{ .str = "TCL LOOKUP VARNAME" };
+            it.err.code = .{ .str = "TCL LOOKUP VARNAME" };
         } else {
-            it.error_code = try value.newList(a, &.{ .{ .str = "TCL" }, .{ .str = "LOOKUP" }, .{ .str = "VARNAME" }, .{ .str = name } });
+            it.err.code = try value.newList(a, &.{ .{ .str = "TCL" }, .{ .str = "LOOKUP" }, .{ .str = "VARNAME" }, .{ .str = name } });
         }
         return error.TclError;
     }
@@ -3122,7 +3129,7 @@ pub const Interp = struct {
     pub fn evalFile(it: *Interp, text: []const u8) Error!Value {
         const s = try it.compile(try it.alloc().dupe(u8, try scriptLines(it.alloc(), text)));
         markFile(s);
-        it.file_line = 0;
+        it.err.file_line = 0;
         return it.evalTop(s);
     }
 
@@ -3171,7 +3178,7 @@ pub const Interp = struct {
     /// The code of `error.TclCustom` as a script sees it: a signed
     /// 32-bit int, as in Tcl.
     pub fn customCode(it: *const Interp) i64 {
-        return @as(i32, @bitCast(it.custom_code));
+        return @as(i32, @bitCast(it.err.custom_code));
     }
 
     pub fn evalTop(it: *Interp, s: *Script) Error!Value {
@@ -3306,7 +3313,7 @@ pub const Interp = struct {
                     .@"continue" => return error.TclContinue,
                     .@"return" => return error.TclReturn,
                     else => {
-                        it.custom_code = @backingInt(it.ret_code);
+                        it.err.custom_code = @backingInt(it.ret_code);
                         return error.TclCustom;
                     },
                 }
@@ -3317,7 +3324,7 @@ pub const Interp = struct {
 
     fn evalTopInner(it: *Interp, body: TopBody) Error!Value {
         if (it.allow_exceptions) return it.evalAllowing(body);
-        it.exc_cmd = null;
+        it.err.exc_cmd = null;
         return body.run(it) catch |e| switch (e) {
             error.TclReturn => {
                 // Levels left at the top make the code return, as in
@@ -3371,10 +3378,10 @@ pub const Interp = struct {
 
     fn unexpected(it: *Interp, comptime fmt: []const u8, args: anytype) Error {
         const err = it.fail(fmt, args);
-        if (it.exc_cmd) |c| {
-            it.exc_cmd = null;
-            it.proc_line = c.line;
-            it.log_cmd = c;
+        if (it.err.exc_cmd) |c| {
+            it.err.exc_cmd = null;
+            it.err.proc_line = c.line;
+            it.err.log_cmd = c;
             it.addErrorInfo(@constCast(c)) catch {};
         }
         return err;
@@ -3638,11 +3645,11 @@ pub const Interp = struct {
             // As in Tcl, the errorInfo of a syntax error starts with the
             // message and the expression. The check of the arguments of a
             // math function is not a syntax error in Tcl.
-            if (e == error.TclError and !it.in_error and std.mem.indexOf(u8, try it.str(it.result), "\nin expression \"") != null) {
-                it.in_error = true;
-                it.error_info = .empty;
-                try it.error_info.appendSlice(it.alloc(), try it.str(it.result));
-                try it.error_info.appendSlice(it.alloc(), try expr.parseInfo(it, text));
+            if (e == error.TclError and !it.err.active and std.mem.indexOf(u8, try it.str(it.result), "\nin expression \"") != null) {
+                it.err.active = true;
+                it.err.info = .empty;
+                try it.err.info.appendSlice(it.alloc(), try it.str(it.result));
+                try it.err.info.appendSlice(it.alloc(), try expr.parseInfo(it, text));
             }
             return e;
         };
@@ -4240,24 +4247,24 @@ pub const Interp = struct {
     pub fn noteLine(it: *Interp, c: *Cmd, raw: Error) Error {
         const e = it.limitError(raw);
         if (e != error.TclError) {
-            if (e == error.TclBreak or e == error.TclContinue or e == error.TclReturn or e == error.TclCustom) it.exc_cmd = c;
+            if (e == error.TclBreak or e == error.TclContinue or e == error.TclReturn or e == error.TclCustom) it.err.exc_cmd = c;
             return e;
         }
-        if (it.error_line == 0) it.error_line = c.line;
-        if (it.in_error and it.error_info.items.len == it.logged_len) {
+        if (it.err.line == 0) it.err.line = c.line;
+        if (it.err.active and it.err.info.items.len == it.err.logged_len) {
             // A command around the logged one in the same evaluation.
-            if (!it.line_known and it.line_fixed != it.frame) it.proc_line = it.outerLine(c);
-            it.line_known = false;
-            it.log_cmd = c;
+            if (!it.err.line_known and it.err.line_fixed != it.frame) it.err.proc_line = it.outerLine(c);
+            it.err.line_known = false;
+            it.err.log_cmd = c;
             return e;
         }
         // After `error msg info` in the frame of a caught error, the line
         // stays the line of that error, as in Tcl.
-        if ((it.skip_info and it.caught_frame == it.frame) or it.line_fixed == it.frame) {
-            it.log_cmd = null;
+        if ((it.err.skip_info and it.err.caught_frame == it.frame) or it.err.line_fixed == it.frame) {
+            it.err.log_cmd = null;
         } else {
-            it.proc_line = c.line;
-            it.log_cmd = c;
+            it.err.proc_line = c.line;
+            it.err.log_cmd = c;
         }
         // The end of the compute limit leaves no trace: the unwind stays cheap.
         if (it.compute_limit != 0 and !it.overLimit()) it.addErrorInfo(c) catch {};
@@ -4267,40 +4274,40 @@ pub const Interp = struct {
     /// The line in the script of `c` of the last command of the unwind.
     /// A command in a literal body word of `c` has its line in that body.
     fn outerLine(it: *Interp, c: *const Cmd) u32 {
-        const inner = it.log_cmd orelse return c.line;
+        const inner = it.err.log_cmd orelse return c.line;
         const at = @intFromPtr(inner);
         for (c.cache, 0..) |slot, k| {
             const sc = slot.script orelse continue;
             if (k >= c.words.len or sc.cmds.len == 0) continue;
             const lo = @intFromPtr(sc.cmds.ptr);
-            if (at >= lo and at < lo + sc.cmds.len * @sizeOf(Cmd)) return c.words[k].line + it.proc_line -| 1;
+            if (at >= lo and at < lo + sc.cmds.len * @sizeOf(Cmd)) return c.words[k].line + it.err.proc_line -| 1;
         }
-        return it.proc_line;
+        return it.err.proc_line;
     }
 
     /// Makes the next command of the unwind log a line. Call it where an
     /// error leaves an evaluation that adds no context line.
     pub fn endEvaluation(it: *Interp) void {
-        it.logged_len = std.math.maxInt(usize);
+        it.err.logged_len = std.math.maxInt(usize);
     }
 
     /// Adds the context line of an evaluation, such as
     /// `("eval" body line 1)`, for an error that leaves it.
     pub fn addContext(it: *Interp, comptime fmt: []const u8, args: anytype) void {
-        if (!it.in_error) return;
-        it.error_info.print(it.alloc(), fmt, args) catch {};
+        if (!it.err.active) return;
+        it.err.info.print(it.alloc(), fmt, args) catch {};
         it.endEvaluation();
     }
 
     /// Starts the trace of a new error with the message and a context
     /// line, such as `(reading increment)`. The command logs next.
     pub fn startContext(it: *Interp, comptime fmt: []const u8, args: anytype) void {
-        if (it.in_error) return;
+        if (it.err.active) return;
         const a = it.alloc();
-        it.error_info = .empty;
-        it.error_info.appendSlice(a, it.str(it.result) catch return) catch return;
-        it.error_info.print(a, fmt, args) catch return;
-        it.in_error = true;
+        it.err.info = .empty;
+        it.err.info.appendSlice(a, it.str(it.result) catch return) catch return;
+        it.err.info.print(a, fmt, args) catch return;
+        it.err.active = true;
         it.endEvaluation();
     }
 
@@ -4312,36 +4319,36 @@ pub const Interp = struct {
     /// Adds the text of one command to the trace of the current error.
     pub fn addErrorText(it: *Interp, text: []const u8) Allocator.Error!void {
         const a = it.alloc();
-        defer it.logged_len = it.error_info.items.len;
-        if (!it.in_error and !it.keep_stack) {
-            it.error_stack = .empty;
-            it.stack_given = false;
+        defer it.err.logged_len = it.err.info.items.len;
+        if (!it.err.active and !it.err.keep_stack) {
+            it.err.stack = .empty;
+            it.err.stack_given = false;
         }
-        it.keep_stack = false;
-        if (it.error_stack.items.len == 0) try it.error_stack.appendSlice(a, &.{ .{ .str = "INNER" }, .{ .str = text } });
-        if (it.skip_info) {
-            it.skip_info = false;
+        it.err.keep_stack = false;
+        if (it.err.stack.items.len == 0) try it.err.stack.appendSlice(a, &.{ .{ .str = "INNER" }, .{ .str = text } });
+        if (it.err.skip_info) {
+            it.err.skip_info = false;
             return;
         }
-        if (!it.in_error) {
+        if (!it.err.active) {
             if (@import("probe.zig").enabled and it.traces.probes != null) @import("probe.zig").fireError(it, text);
-            it.in_error = true;
-            it.error_info = .empty;
+            it.err.active = true;
+            it.err.info = .empty;
             const msg = try it.str(it.result);
-            try it.error_info.appendSlice(a, msg);
+            try it.err.info.appendSlice(a, msg);
             // Tcl starts the trace of a division by zero and of zero to
             // a negative power with "invoked from within": these errors
             // of the bytecode come with an error trace already (tclsh
             // 8.6.16 and 9.1).
-            const code = it.str(it.error_code) catch "";
+            const code = it.str(it.err.code) catch "";
             const inner = std.mem.startsWith(u8, code, "ARITH DIVZERO") or std.mem.eql(u8, msg, "exponentiation of zero by negative power");
-            try it.error_info.appendSlice(a, if (inner) "\n    invoked from within\n\"" else "\n    while executing\n\"");
-        } else try it.error_info.appendSlice(a, "\n    invoked from within\n\"");
+            try it.err.info.appendSlice(a, if (inner) "\n    invoked from within\n\"" else "\n    while executing\n\"");
+        } else try it.err.info.appendSlice(a, "\n    invoked from within\n\"");
         if (text.len > 150) {
-            try it.error_info.appendSlice(a, text[0..150]);
-            try it.error_info.appendSlice(a, "...");
-        } else try it.error_info.appendSlice(a, text);
-        try it.error_info.append(a, '"');
+            try it.err.info.appendSlice(a, text[0..150]);
+            try it.err.info.appendSlice(a, "...");
+        } else try it.err.info.appendSlice(a, text);
+        try it.err.info.append(a, '"');
     }
 
     /// Ends the current error: stores the trace in the global variables
@@ -4349,21 +4356,21 @@ pub const Interp = struct {
     pub fn finishError(it: *Interp) Allocator.Error!void {
         it.last_during = it.pending_during;
         it.pending_during = null;
-        const info: Value = .{ .str = if (it.in_error) it.error_info.items else try it.str(it.result) };
-        it.in_error = false;
-        it.error_info = .empty;
-        it.logged_len = std.math.maxInt(usize);
-        it.log_cmd = null;
-        it.line_known = false;
-        it.line_fixed = null;
-        it.last_stack = try value.newList(it.alloc(), it.error_stack.items);
-        it.error_stack = .empty;
+        const info: Value = .{ .str = if (it.err.active) it.err.info.items else try it.str(it.result) };
+        it.err.active = false;
+        it.err.info = .empty;
+        it.err.logged_len = std.math.maxInt(usize);
+        it.err.log_cmd = null;
+        it.err.line_known = false;
+        it.err.line_fixed = null;
+        it.err.last_stack = try value.newList(it.alloc(), it.err.stack.items);
+        it.err.stack = .empty;
         it.last_info = info;
-        const code = it.error_code;
+        const code = it.err.code;
         try it.storeGlobal("errorInfo", info);
-        it.skip_info = false;
+        it.err.skip_info = false;
         try it.storeGlobal("errorCode", code);
-        it.error_code = code;
+        it.err.code = code;
     }
 
     /// Writes a global variable of the error state. A trace on it runs,
@@ -4560,10 +4567,10 @@ pub const Interp = struct {
     fn noteWords(it: *Interp, argv: []const Value, raw: Error) Error {
         const e = it.limitError(raw);
         if (e != error.TclError) return e;
-        if (it.error_line == 0) it.error_line = 1;
-        it.proc_line = 1;
-        it.log_cmd = null;
-        if (it.in_error and it.error_info.items.len == it.logged_len) return e;
+        if (it.err.line == 0) it.err.line = 1;
+        it.err.proc_line = 1;
+        it.err.log_cmd = null;
+        if (it.err.active and it.err.info.items.len == it.err.logged_len) return e;
         if (it.compute_limit != 0 and !it.overLimit()) {
             const text = value.listToString(it.alloc(), argv) catch return e;
             it.addErrorText(text) catch {};
@@ -4940,8 +4947,8 @@ pub const Interp = struct {
                     .ok => it.result,
                     .@"error" => blk: {
                         // A given -errorinfo ends at the proc: the call logs a line.
-                        if (it.in_error) {
-                            it.skip_info = false;
+                        if (it.err.active) {
+                            it.err.skip_info = false;
                             it.endEvaluation();
                         }
                         break :blk error.TclError;
@@ -4950,14 +4957,14 @@ pub const Interp = struct {
                     .@"break" => error.TclBreak,
                     .@"continue" => error.TclContinue,
                     _ => blk: {
-                        it.custom_code = @backingInt(code);
+                        it.err.custom_code = @backingInt(code);
                         break :blk error.TclCustom;
                     },
                 };
             },
             error.TclBreak, error.TclContinue => {
                 // Tcl logs the proc line for this error, as for any other error.
-                it.proc_line = 1;
+                it.err.proc_line = 1;
                 // The message and the error code are those of
                 // ProcessProcResultCode and MakeProcError
                 // (generic/tclProc.c, core-8-6-16).
@@ -4966,13 +4973,13 @@ pub const Interp = struct {
                 return it.procEnd(err, argv, lambda);
             },
             error.TclError => {
-                if (it.in_error) {
-                    it.error_stack.appendSlice(it.alloc(), &.{ .{ .str = "CALL" }, value.newList(it.alloc(), argv) catch return e }) catch {};
+                if (it.err.active) {
+                    it.err.stack.appendSlice(it.alloc(), &.{ .{ .str = "CALL" }, value.newList(it.alloc(), argv) catch return e }) catch {};
                     if (lambda) |l| {
-                        it.error_info.print(it.alloc(), "\n    (lambda term \"{s}\" line {d})", .{ try it.str(l), it.proc_line }) catch {};
-                    } else it.error_info.print(it.alloc(), "\n    (procedure \"{s}\" line {d})", .{ try it.str(argv[0]), it.proc_line }) catch {};
+                        it.err.info.print(it.alloc(), "\n    (lambda term \"{s}\" line {d})", .{ try it.str(l), it.err.proc_line }) catch {};
+                    } else it.err.info.print(it.alloc(), "\n    (procedure \"{s}\" line {d})", .{ try it.str(argv[0]), it.err.proc_line }) catch {};
                 }
-                it.line_fixed = null;
+                it.err.line_fixed = null;
                 return e;
             },
             else => return e,
@@ -4990,7 +4997,7 @@ pub const Interp = struct {
         if (p.has_args) try out.appendSlice(a, " ?arg ...?");
         try out.append(a, '"');
         it.result = .{ .str = out.items };
-        it.error_code = .{ .str = "TCL WRONGARGS" };
+        it.err.code = .{ .str = "TCL WRONGARGS" };
         return error.TclError;
     }
 
@@ -5005,7 +5012,7 @@ pub const Interp = struct {
         if (p.has_args) try out.appendSlice(a, " ?arg ...?");
         try out.append(a, '"');
         it.result = .{ .str = out.items };
-        it.error_code = .{ .str = "TCL WRONGARGS" };
+        it.err.code = .{ .str = "TCL WRONGARGS" };
         return error.TclError;
     }
 

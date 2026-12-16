@@ -526,8 +526,8 @@ fn inBytecode(cmd: ?*Cmd, i: usize) bool {
 /// command of the top level of a file. The innermost body sets it.
 fn noteFileLine(it: *Interp, cmd: ?*Cmd, i: usize) void {
     const c = cmd orelse return;
-    if (!c.direct or it.file_line != 0 or i >= c.words.len) return;
-    it.file_line = c.words[i].line + it.proc_line -| 1;
+    if (!c.direct or it.err.file_line != 0 or i >= c.words.len) return;
+    it.err.file_line = c.words[i].line + it.err.proc_line -| 1;
 }
 
 /// Adds the context line of a body that Tcl does not compile into the
@@ -539,7 +539,7 @@ pub fn bodyContext(it: *Interp, e: Error, cmd: ?*Cmd, i: usize, need_proc: bool,
     if (!inBytecode(cmd, i) or (need_proc and !inProc(it))) {
         noteFileLine(it, cmd, i);
         if (comptime std.mem.indexOf(u8, line, "{d}") != null) {
-            it.addContext("\n    " ++ line, .{it.proc_line});
+            it.addContext("\n    " ++ line, .{it.err.proc_line});
         } else it.addContext("\n    " ++ line, .{});
     }
     return e;
@@ -561,11 +561,11 @@ fn cmdWhile(it: *Interp, argv: []const Value, cmd: ?*Cmd) Error!Value {
         try step(it);
         _ = it.runBody(mark, body, true) catch |e| switch (e) {
             error.TclBreak => {
-                it.exc_cmd = null;
+                it.err.exc_cmd = null;
                 break;
             },
             error.TclContinue => {
-                it.exc_cmd = null;
+                it.err.exc_cmd = null;
                 continue;
             },
             else => return bodyContext(it, e, cmd, 2, false, "(\"while\" body line {d})"),
@@ -586,17 +586,17 @@ fn cmdFor(it: *Interp, argv: []const Value, cmd: ?*Cmd) Error!Value {
         try step(it);
         _ = it.runBody(mark, body, true) catch |e| switch (e) {
             error.TclBreak => {
-                it.exc_cmd = null;
+                it.err.exc_cmd = null;
                 break;
             },
             error.TclContinue => {
-                it.exc_cmd = null;
+                it.err.exc_cmd = null;
             },
             else => return bodyContext(it, e, cmd, 4, false, "(\"for\" body line {d})"),
         };
         _ = it.runBody(mark, next, true) catch |e| switch (e) {
             error.TclBreak => {
-                it.exc_cmd = null;
+                it.err.exc_cmd = null;
                 break;
             },
             else => return bodyContext(it, e, cmd, 3, false, "(\"for\" loop-end command)"),
@@ -663,11 +663,11 @@ fn loop(it: *Interp, argv: []const Value, cmd: ?*Cmd, mode: enum { each, map, fi
         const got: Error!Value = it.runBody(mark, body, mode == .each);
         const v = got catch |e| switch (e) {
             error.TclBreak => {
-                it.exc_cmd = null;
+                it.err.exc_cmd = null;
                 break;
             },
             error.TclContinue => {
-                it.exc_cmd = null;
+                it.err.exc_cmd = null;
                 continue;
             },
             else => return switch (mode) {
@@ -851,7 +851,7 @@ fn cmdSwitch(it: *Interp, argv: []const Value, cmd: ?*Cmd) Error!Value {
             // Tcl compiles an exact match of a literal list, or of literal
             // arms after "--". Each other form adds the line of the arm.
             const compiled = match == .exact and !nocase and (one_list or dashes) and literalWord(cmd, if (one_list) i else i + k + 1);
-            if (e == error.TclError and !compiled) it.addContext("\n    (\"{s}\" arm line {d})", .{ try it.str(arms[k]), it.proc_line });
+            if (e == error.TclError and !compiled) it.addContext("\n    (\"{s}\" arm line {d})", .{ try it.str(arms[k]), it.err.proc_line });
             return e;
         };
     }
@@ -969,9 +969,9 @@ fn lambdaProc(it: *Interp, lam: Value) Error!*interp.Proc {
         if (lambda.len < 2 or lambda.len > 3) return it.fail("can't interpret \"{s}\" as a lambda expression", .{try it.str(lam)});
         const p = makeProc(it, lambda[0], lambda[1]) catch |e| {
             if (e == error.TclError) {
-                it.in_error = true;
-                it.error_info = .empty;
-                try it.error_info.print(it.alloc(), "{s}\n    (parsing lambda expression \"{s}\")", .{ try it.str(it.result), try it.str(lam) });
+                it.err.active = true;
+                it.err.info = .empty;
+                try it.err.info.print(it.alloc(), "{s}\n    (parsing lambda expression \"{s}\")", .{ try it.str(it.result), try it.str(lam) });
             }
             return e;
         };
@@ -1208,22 +1208,22 @@ fn cmdReturn(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
     if (code_v) |v| code = try codeOf(it, v);
     it.result = if (i < argv.len) argv[i] else Value.empty;
     if (code == .@"error") {
-        it.error_code = ecode orelse .{ .str = "NONE" };
+        it.err.code = ecode orelse .{ .str = "NONE" };
         if (einfo) |info| try startInfo(it, info);
         // A given -errorline is the line of the error (TclProcessReturn,
         // tclResult.c), and the line of the proc in the trace comes from
         // it.
         if (eline) |v| if (v.asInt()) |n| if (n > 0 and n <= std.math.maxInt(u32)) {
-            it.proc_line = @intCast(n);
-            it.line_fixed = it.frame;
+            it.err.proc_line = @intCast(n);
+            it.err.line_fixed = it.frame;
         };
         if (estack) |v| {
             // A given -errorstack replaces the stack of the error.
-            it.error_stack = .empty;
-            try it.error_stack.appendSlice(it.alloc(), try it.list(v));
-            it.keep_stack = true;
-            it.stack_given = true;
-            it.last_stack = v;
+            it.err.stack = .empty;
+            try it.err.stack.appendSlice(it.alloc(), try it.list(v));
+            it.err.keep_stack = true;
+            it.err.stack_given = true;
+            it.err.last_stack = v;
         }
     }
     if (level == 0) {
@@ -1243,7 +1243,7 @@ fn cmdReturn(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
             .@"break" => error.TclBreak,
             .@"continue" => error.TclContinue,
             _ => blk: {
-                it.custom_code = @backingInt(code);
+                it.err.custom_code = @backingInt(code);
                 break :blk error.TclCustom;
             },
         };
@@ -1264,17 +1264,17 @@ fn cmdReturn(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
 fn startInfo(it: *Interp, info: Value) Error!void {
     const text = try it.str(info);
     if (text.len == 0) return;
-    it.in_error = true;
-    it.error_info = .empty;
-    try it.error_info.appendSlice(it.alloc(), text);
-    it.skip_info = true;
+    it.err.active = true;
+    it.err.info = .empty;
+    try it.err.info.appendSlice(it.alloc(), text);
+    it.err.skip_info = true;
     it.endEvaluation();
 }
 
 fn cmdError(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
     if (argv.len < 2 or argv.len > 4) return it.wrongArgs("error message ?errorInfo? ?errorCode?");
     it.result = argv[1];
-    it.error_code = if (argv.len == 4) argv[3] else .{ .str = "NONE" };
+    it.err.code = if (argv.len == 4) argv[3] else .{ .str = "NONE" };
     if (argv.len >= 3) try startInfo(it, argv[2]);
     return error.TclError;
 }
@@ -1283,7 +1283,7 @@ fn cmdThrow(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
     if (argv.len != 3) return it.wrongArgs("throw type message");
     if ((try it.list(argv[1])).len == 0) return it.failCode("TCL OPERATION THROW BADEXCEPTION", "type must be non-empty list", .{});
     it.result = argv[2];
-    it.error_code = argv[1];
+    it.err.code = argv[1];
     return error.TclError;
 }
 
@@ -1368,7 +1368,7 @@ pub const Caught = struct {
     /// Sets the error state of a caught `return -code error` again, as
     /// `return` set it: a script that ran after the catch can change it.
     fn returnError(c: Caught, it: *Interp) Error!void {
-        it.error_code = c.error_code;
+        it.err.code = c.error_code;
         var k: usize = 0;
         while (k + 1 < c.ret_opts.len) : (k += 2) {
             const opt = try it.str(c.ret_opts[k]);
@@ -1376,11 +1376,11 @@ pub const Caught = struct {
             if (eql(opt, "-errorinfo")) {
                 try startInfo(it, v);
             } else if (eql(opt, "-errorstack")) {
-                it.error_stack = .empty;
-                try it.error_stack.appendSlice(it.alloc(), try it.list(v));
-                it.keep_stack = true;
-                it.stack_given = true;
-                it.last_stack = v;
+                it.err.stack = .empty;
+                try it.err.stack.appendSlice(it.alloc(), try it.list(v));
+                it.err.keep_stack = true;
+                it.err.stack_given = true;
+                it.err.last_stack = v;
             }
         }
     }
@@ -1403,15 +1403,15 @@ pub const Caught = struct {
                 return c.res;
             },
             1 => {
-                it.error_code = c.error_code;
+                it.err.code = c.error_code;
                 try startInfo(it, c.error_info);
-                it.skip_info = false;
+                it.err.skip_info = false;
                 // The trace is complete for this evaluation.
-                it.logged_len = it.error_info.items.len;
-                it.error_stack = .empty;
-                try it.error_stack.appendSlice(it.alloc(), try it.list(c.error_stack));
-                it.proc_line = c.error_line;
-                it.log_cmd = null;
+                it.err.logged_len = it.err.info.items.len;
+                it.err.stack = .empty;
+                try it.err.stack.appendSlice(it.alloc(), try it.list(c.error_stack));
+                it.err.proc_line = c.error_line;
+                it.err.log_cmd = null;
                 it.pending_during = c.during;
                 return error.TclError;
             },
@@ -1425,7 +1425,7 @@ pub const Caught = struct {
             3 => return error.TclBreak,
             4 => return error.TclContinue,
             else => {
-                it.custom_code = @truncate(@as(u64, @bitCast(c.code)));
+                it.err.custom_code = @truncate(@as(u64, @bitCast(c.code)));
                 return error.TclCustom;
             },
         }
@@ -1470,34 +1470,34 @@ fn runCaughtBody(it: *Interp, script: Error!*interp.Script, argv: []const Value,
             it.ret_opts = &.{};
             // The error code of `return -code error` stays in the
             // interp. A later `catch` replaces it, so keep it here.
-            if (c.ret_code == .@"error") c.error_code = it.error_code;
+            if (c.ret_code == .@"error") c.error_code = it.err.code;
         }
     }
     if (c.code == 1) {
         // A script cannot catch the end of its compute limit or of its memory.
         if (it.uncatchable() or coro.unwinding(it)) return error.TclError;
-        c.error_line = it.proc_line;
-        if (it.err_data) |d| if (it.result == .str and it.result.str.ptr == it.err_data_msg) {
+        c.error_line = it.err.proc_line;
+        if (it.err.data) |d| if (it.result == .str and it.result.str.ptr == it.err.data_msg) {
             c.data = d;
         };
-        it.err_data = null;
+        it.err.data = null;
         // A catch in the frame of an `uplevel` ends the stack with the
         // count of levels up, as in Tcl.
-        if (it.up_from) |from| if (it.in_error and !it.stack_given and from.level > it.frame.level) {
-            try it.error_stack.appendSlice(it.alloc(), &.{ .{ .str = "UP" }, .{ .int = @as(i64, from.level) - @as(i64, it.frame.level) } });
+        if (it.up_from) |from| if (it.err.active and !it.err.stack_given and from.level > it.frame.level) {
+            try it.err.stack.appendSlice(it.alloc(), &.{ .{ .str = "UP" }, .{ .int = @as(i64, from.level) - @as(i64, it.frame.level) } });
         };
-        if (site) |s| if (it.in_error) {
+        if (site) |s| if (it.err.active) {
             it.endEvaluation();
             try it.addErrorInfo(s);
         };
         try it.finishError();
-        c.error_code = it.error_code;
+        c.error_code = it.err.code;
         c.error_info = it.last_info;
-        c.error_stack = it.last_stack;
+        c.error_stack = it.err.last_stack;
         c.during = it.last_during;
     }
     std.debug.assert(coro.ownDepth(it) == depth and it.frame == frame);
-    it.error_line = 0;
+    it.err.line = 0;
     return c;
 }
 
@@ -1535,8 +1535,8 @@ fn cmdCatch(it: *Interp, argv: []const Value, cmd: ?*Cmd) Error!Value {
     // The line of the error stays for a later `error msg info`, as a
     // line of the script around the `catch`.
     if (c.code == 1 and literalWord(cmd, 1)) {
-        it.proc_line = cmd.?.words[1].line + c.error_line -| 1;
-        it.caught_frame = it.frame;
+        it.err.proc_line = cmd.?.words[1].line + c.error_line -| 1;
+        it.err.caught_frame = it.frame;
         // Tcl compiles a `catch` of a literal script in a proc body into
         // the body (TclCompileCatchCmd, tclCompCmds.c), so -errorline
         // counts from the first line of the body, not of the script.
@@ -1660,7 +1660,7 @@ noinline fn tryFinish(it: *Interp, argv: []const Value, cmd: ?*Cmd, first: Caugh
         }
     }
     const r = out.raise(it);
-    if (body_line) it.line_known = true;
+    if (body_line) it.err.line_known = true;
     return r;
 }
 
@@ -1696,7 +1696,7 @@ fn cmdEval(it: *Interp, argv: []const Value, cmd: ?*Cmd) Error!Value {
 /// the body of `eval`, `uplevel`, or a loop that Tcl does not compile.
 pub fn evalContext(it: *Interp, r: Error!Value, comptime name: []const u8) Error!Value {
     return r catch |e| {
-        if (e == error.TclError) it.addContext("\n    (\"" ++ name ++ "\" body line {d})", .{it.proc_line});
+        if (e == error.TclError) it.addContext("\n    (\"" ++ name ++ "\" body line {d})", .{it.err.proc_line});
         return e;
     };
 }
@@ -2266,9 +2266,9 @@ fn cmdInfo(it: *Interp, argv: []const Value, cmd: ?*Cmd) Error!Value {
         if (argv.len == 3) {
             const t = try @import("child.zig").resolve(it, argv[2]);
             // The value of a child is a copy in the arena of this one.
-            if (t != it) return .{ .str = try a.dupe(u8, try t.str(t.last_stack)) };
+            if (t != it) return .{ .str = try a.dupe(u8, try t.str(t.err.last_stack)) };
         }
-        return it.last_stack;
+        return it.err.last_stack;
     }
     if (which == .frame) return infoframe.infoFrame(it, argv, cmd);
     if (which == .library) {

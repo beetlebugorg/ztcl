@@ -177,11 +177,11 @@ pub const default_image = "ztcl-guest";
 /// code of the interpreter stay as they were.
 fn dropGuest(it: *Interp, name: []const u8) void {
     const saved = it.result;
-    const saved_code = it.error_code;
+    const saved_code = it.err.code;
     var args = [3]Value{ .{ .str = "ztcl::vm" }, .{ .str = "delete" }, .{ .str = name } };
     _ = cmdVm(it, &args, null) catch {};
     it.result = saved;
-    it.error_code = saved_code;
+    it.err.code = saved_code;
 }
 
 /// A new guest from the options of `create`, started: from the pool
@@ -539,13 +539,13 @@ fn fetchCmd(it: *Interp, args: []const Value, update: bool) Error!Value {
     for (tags) |tag| {
         const r = fetchFrom(it, hook, s, a, try std.fmt.allocPrint(a, "{s}{s}/", .{ image_base, tag }), force, down) catch |e| {
             if (e != error.TclError) return e;
-            if (first == null) first = .{ .result = it.result, .code = it.error_code };
+            if (first == null) first = .{ .result = it.result, .code = it.err.code };
             continue;
         };
         return r;
     }
     it.result = first.?.result;
-    it.error_code = first.?.code;
+    it.err.code = first.?.code;
     return error.TclError;
 }
 

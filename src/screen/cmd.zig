@@ -161,7 +161,7 @@ fn capture(it: *Interp, args: []const Value) Error!Value {
         now.command = null;
         const v = captureNow(it, now, timeout) catch |e| {
             if (e != error.TclError) return e;
-            try job.failNow(it, script, try it.str(it.error_code), try it.str(it.result));
+            try job.failNow(it, script, try it.str(it.err.code), try it.str(it.result));
             return Value.empty;
         };
         try job.ready(it, script, v.bytes.data, .{ .data = o.data, .file = o.file }, finishPng);
@@ -242,7 +242,7 @@ fn finish(it: *Interp, o: Options, img0: png.Image) Error!Value {
 }
 
 fn codeIs(it: *Interp, code: []const u8) bool {
-    const c = it.str(it.error_code) catch return false;
+    const c = it.str(it.err.code) catch return false;
     return std.mem.startsWith(u8, c, code);
 }
 

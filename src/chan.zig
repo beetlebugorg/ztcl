@@ -697,8 +697,8 @@ fn decodeTable(it: *Interp, c: *Channel, e: enc.Encoding, raw: []const u8, end: 
         const msg = "invalid or incomplete multibyte or wide character";
         const err = it.failCode("POSIX EILSEQ {" ++ msg ++ "}", "error reading \"{s}\": " ++ msg, .{c.name});
         if (c.blocking and it.result == .str) {
-            it.err_data = .{ .str = before };
-            it.err_data_msg = it.result.str.ptr;
+            it.err.data = .{ .str = before };
+            it.err.data_msg = it.result.str.ptr;
         }
         return err;
     }
@@ -835,8 +835,8 @@ fn checkUtf8(it: *Interp, c: *const Channel, text: []u8, p: enc.Profile, last: b
             const before: []const u8 = if (out) |o| try std.mem.concat(it.alloc(), u8, &.{ o.items, text[copied..i] }) else text[0..i];
             const e = it.failCode("POSIX EILSEQ {" ++ msg ++ "}", "error reading \"{s}\": " ++ msg, .{c.name});
             if (it.tcl9() and it.result == .str) {
-                it.err_data = .{ .str = before };
-                it.err_data_msg = it.result.str.ptr;
+                it.err.data = .{ .str = before };
+                it.err.data_msg = it.result.str.ptr;
             }
             return e;
         }
@@ -1621,7 +1621,7 @@ fn cmdClose(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
     if (it.chans.close_error) |fe| {
         it.chans.close_error = null;
         it.result = fe.result;
-        it.error_code = fe.code;
+        it.err.code = fe.code;
         return error.TclError;
     }
     return Value.empty;
@@ -1658,7 +1658,7 @@ fn cmdGets(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
     const c = try find(it, argv[1]);
     // The error of an invalid byte in a line has no -data (io-75.14).
     const g = readLine(it, c) catch |err| {
-        it.err_data = null;
+        it.err.data = null;
         return err;
     };
     if (argv.len == 3) {
@@ -1875,7 +1875,7 @@ fn cmdRead(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
     // partial character at its end waits in the buffer above, so a cut
     // sequence in it is invalid.
     var text = translate(it, c, raw, c.binary, true) catch |err| {
-        if (it.err_data == null) return err;
+        if (it.err.data == null) return err;
         // Tcl 9 (TIP 656): the read stops at the invalid byte, and the
         // next read meets it again.
         const good = firstInvalid(raw);
@@ -1886,7 +1886,7 @@ fn cmdRead(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
         // first, and the error at the next read, with no -data
         // (io-75.13).
         if (!c.blocking) {
-            it.err_data = null;
+            it.err.data = null;
             if (good > 0) {
                 it.result = .{ .str = "" };
                 var t = try translate(it, c, raw[0..good], c.binary, true);
@@ -1897,8 +1897,8 @@ fn cmdRead(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
         }
         // The CR before the invalid byte waits for a next character, so
         // it is not in the -data of the error.
-        if (it.err_data) |d| if (d == .str and d.str.len > 0 and d.str[d.str.len - 1] == '\r' and (c.input == .auto or c.input == .crlf)) {
-            it.err_data = .{ .str = d.str[0 .. d.str.len - 1] };
+        if (it.err.data) |d| if (d == .str and d.str.len > 0 and d.str[d.str.len - 1] == '\r' and (c.input == .auto or c.input == .crlf)) {
+            it.err.data = .{ .str = d.str[0 .. d.str.len - 1] };
         };
         return err;
     };
@@ -2681,8 +2681,8 @@ fn sourceText(it: *Interp, argv: []const Value, path: []const u8, text: []const 
                 .@"error" => {
                     // A given -errorinfo ends at the file: the call logs
                     // a line, as at the end of a proc.
-                    if (it.in_error) {
-                        it.skip_info = false;
+                    if (it.err.active) {
+                        it.err.skip_info = false;
                         it.endEvaluation();
                     }
                     return error.TclError;
@@ -2691,16 +2691,16 @@ fn sourceText(it: *Interp, argv: []const Value, path: []const u8, text: []const 
                 .@"continue" => return error.TclContinue,
                 .@"return" => return error.TclReturn,
                 else => {
-                    it.custom_code = @backingInt(code);
+                    it.err.custom_code = @backingInt(code);
                     return error.TclCustom;
                 },
             }
         }
-        if (e == error.TclError and it.in_error) {
-            it.error_info.print(a, "\n    (file \"{s}\" line {d})", .{ path, it.proc_line }) catch {};
+        if (e == error.TclError and it.err.active) {
+            it.err.info.print(a, "\n    (file \"{s}\" line {d})", .{ path, it.err.proc_line }) catch {};
         }
         // A line of this file is not a line of the file around it.
-        it.file_line = 0;
+        it.err.file_line = 0;
         return e;
     };
 }
@@ -2755,7 +2755,7 @@ fn chanSub(it: *Interp, argv: []const Value, cmd: ?*Cmd) Error!Value {
     if (argv.len < 2) return it.wrongArgs("chan subcommand ?arg ...?");
     const word = try it.str(argv[1]);
     const picked = @import("tcl9.zig").pick(it, ChanSub, word, .{ .v9_1 = &.{.isbinary}, .code = "TCL LOOKUP SUBCOMMAND" }) catch |e| {
-        if (e == error.TclError) it.error_code = try value.newList(it.alloc(), &.{ .{ .str = "TCL" }, .{ .str = "LOOKUP" }, .{ .str = "SUBCOMMAND" }, .{ .str = word } });
+        if (e == error.TclError) it.err.code = try value.newList(it.alloc(), &.{ .{ .str = "TCL" }, .{ .str = "LOOKUP" }, .{ .str = "SUBCOMMAND" }, .{ .str = word } });
         return e;
     };
     const sub = @tagName(picked);

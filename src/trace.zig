@@ -216,20 +216,20 @@ fn runHook(it: *Interp, cmd: Value, words: []const []const u8) Error!?[]const u8
         }
     }
     const saved = it.result;
-    const saved_code = it.error_code;
-    const saved_in = it.in_error;
-    const saved_info = it.error_info;
-    const saved_skip = it.skip_info;
-    const saved_logged = it.logged_len;
-    const saved_cmd = it.log_cmd;
-    it.in_error = false;
-    it.error_info = .empty;
+    const saved_code = it.err.code;
+    const saved_in = it.err.active;
+    const saved_info = it.err.info;
+    const saved_skip = it.err.skip_info;
+    const saved_logged = it.err.logged_len;
+    const saved_cmd = it.err.log_cmd;
+    it.err.active = false;
+    it.err.info = .empty;
     defer {
-        it.in_error = saved_in;
-        it.error_info = saved_info;
-        it.skip_info = saved_skip;
-        it.logged_len = saved_logged;
-        it.log_cmd = saved_cmd;
+        it.err.active = saved_in;
+        it.err.info = saved_info;
+        it.err.skip_info = saved_skip;
+        it.err.logged_len = saved_logged;
+        it.err.log_cmd = saved_cmd;
     }
     const script = if (held) |h| try it.listScript(h) else try it.compile(text.items);
     _ = it.evalScript(script) catch |e| switch (e) {
@@ -237,15 +237,15 @@ fn runHook(it: *Interp, cmd: Value, words: []const []const u8) Error!?[]const u8
         error.TclError => {
             const msg = try it.str(it.result);
             if (it.uncatchable()) return e;
-            it.traces.info = try a.dupe(u8, it.error_info.items);
+            it.traces.info = try a.dupe(u8, it.err.info.items);
             it.result = saved;
-            it.error_code = saved_code;
+            it.err.code = saved_code;
             return msg;
         },
         else => {},
     };
     it.result = saved;
-    it.error_code = saved_code;
+    it.err.code = saved_code;
     return null;
 }
 
@@ -258,20 +258,20 @@ fn runTarget(it: *Interp, c: *interp.Command, words: []const []const u8) Error!?
     argv[0] = .{ .str = c.name };
     for (words, argv[1..]) |w, *v| v.* = .{ .str = w };
     const saved = it.result;
-    const saved_code = it.error_code;
+    const saved_code = it.err.code;
     _ = interp.callTarget(it, c, argv) catch |e| switch (e) {
         error.OutOfMemory => return e,
         error.TclError => {
             const msg = try it.str(it.result);
             if (it.uncatchable()) return e;
             it.result = saved;
-            it.error_code = saved_code;
+            it.err.code = saved_code;
             return msg;
         },
         else => {},
     };
     it.result = saved;
-    it.error_code = saved_code;
+    it.err.code = saved_code;
     return null;
 }
 
@@ -657,12 +657,12 @@ fn traceFail(it: *Interp, op: []const u8, what: []const u8, name: []const u8, id
     const info = it.traces.info;
     it.traces.info = null;
     const e = it.fail("{s} \"{s}\": {s}", .{ what, full, msg });
-    if (info) |text| if (text.len > 0 and !it.in_error) {
+    if (info) |text| if (text.len > 0 and !it.err.active) {
         const a = it.alloc();
-        it.error_info = .empty;
-        try it.error_info.appendSlice(a, text);
-        try it.error_info.print(a, "\n    ({s} trace on \"{s}\")", .{ op, full });
-        it.in_error = true;
+        it.err.info = .empty;
+        try it.err.info.appendSlice(a, text);
+        try it.err.info.print(a, "\n    ({s} trace on \"{s}\")", .{ op, full });
+        it.err.active = true;
         it.endEvaluation();
     };
     return e;
@@ -1085,14 +1085,14 @@ fn execCallNamed(it: *Interp, lname: []const u8, argv: []const Value, c: ?*Cmd) 
             const info = it.traces.info;
             it.traces.info = null;
             const err = it.fail("{s}", .{msg});
-            if (info) |tx| if (tx.len > 0 and !it.in_error) {
-                it.error_info = .empty;
-                try it.error_info.appendSlice(a, tx);
-                try it.error_info.print(a, "\n    (enter trace on \"{s}\")", .{text});
-                it.in_error = true;
+            if (info) |tx| if (tx.len > 0 and !it.err.active) {
+                it.err.info = .empty;
+                try it.err.info.appendSlice(a, tx);
+                try it.err.info.print(a, "\n    (enter trace on \"{s}\")", .{text});
+                it.err.active = true;
                 it.endEvaluation();
                 // The traced command adds no line of its own.
-                it.skip_info = true;
+                it.err.skip_info = true;
             };
             return err;
         }
@@ -1140,7 +1140,7 @@ fn execCallNamed(it: *Interp, lname: []const u8, argv: []const Value, c: ?*Cmd) 
             error.TclReturn => 2,
             error.TclBreak => 3,
             error.TclContinue => 4,
-            error.TclCustom => it.custom_code,
+            error.TclCustom => it.err.custom_code,
             else => return e,
         };
     }
@@ -1474,7 +1474,7 @@ pub fn callHooked(it: *Interp, command: *interp.Command, argv: []const Value, c:
             error.TclReturn => 2,
             error.TclBreak => 3,
             error.TclContinue => 4,
-            error.TclCustom => it.custom_code,
+            error.TclCustom => it.err.custom_code,
             else => return e,
         };
     }

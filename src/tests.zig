@@ -88,10 +88,10 @@ test "an error message of text pieces equals the one of std.fmt" {
     // A join (only {s} places and text), and two forms that keep std.fmt.
     _ = it.failCode("A B", "x {s} {{y}} \"{s}\" }}{s}{{ {s}", .{ "one", z, arr, m }) catch {};
     try std.testing.expectEqualStrings(try std.fmt.allocPrint(a, "x {s} {{y}} \"{s}\" }}{s}{{ {s}", .{ "one", z, arr, m }), it.result.str);
-    try std.testing.expectEqualStrings("A B", it.error_code.str);
+    try std.testing.expectEqualStrings("A B", it.err.code.str);
     _ = it.fail("{s}", .{""}) catch {};
     try std.testing.expectEqualStrings("", it.result.str);
-    try std.testing.expectEqualStrings("NONE", it.error_code.str);
+    try std.testing.expectEqualStrings("NONE", it.err.code.str);
     _ = it.fail("n {d} {s}", .{ 42, "t" }) catch {};
     try std.testing.expectEqualStrings("n 42 t", it.result.str);
     _ = it.fail("plain {{}}", .{}) catch {};
@@ -3244,7 +3244,7 @@ test "file copy and file rename to a file that exists give the message of tclsh"
     for (cases) |c| {
         try std.testing.expectError(error.TclError, it.eval(c[0]));
         try std.testing.expectEqualStrings(c[1], try it.str(it.result));
-        try std.testing.expectEqualStrings("POSIX EEXIST {file already exists}", try it.str(it.error_code));
+        try std.testing.expectEqualStrings("POSIX EEXIST {file already exists}", try it.str(it.err.code));
     }
 }
 
@@ -3315,7 +3315,7 @@ test "file separator, system, volumes, and tempfile check the count of their arg
     for (cases) |c| {
         try std.testing.expectError(error.TclError, it.eval(c[0]));
         try std.testing.expectEqualStrings(c[1], try it.str(it.result));
-        try std.testing.expectEqualStrings("TCL WRONGARGS", try it.str(it.error_code));
+        try std.testing.expectEqualStrings("TCL WRONGARGS", try it.str(it.err.code));
     }
     try std.testing.expectEqualStrings("/ /", try it.str(try it.eval("list [file separator] [file separator a]")));
 }
@@ -4101,7 +4101,7 @@ test "an error in a literal body of for or try has its line in the script, for t
         try it.init(std.testing.allocator);
         defer it.deinit();
         try std.testing.expectError(error.TclError, it.eval(c.script));
-        try std.testing.expectEqual(c.line, it.proc_line);
+        try std.testing.expectEqual(c.line, it.err.proc_line);
         try std.testing.expectEqualStrings(c.trace, try it.str(it.last_info));
     }
 }
@@ -4120,8 +4120,8 @@ test "an error in a body of for, while, if, or foreach of the top level of a fil
         try it.init(std.testing.allocator);
         defer it.deinit();
         try std.testing.expectError(error.TclError, it.evalFile(c.script));
-        try std.testing.expectEqual(c.file_line, it.file_line);
-        try std.testing.expectEqual(c.line, it.proc_line);
+        try std.testing.expectEqual(c.file_line, it.err.file_line);
+        try std.testing.expectEqual(c.line, it.err.proc_line);
         try std.testing.expectEqualStrings(c.trace, try it.str(it.last_info));
         // `eval` runs the same text as one script. Tcl compiles its `for`,
         // `while`, and `if`, so the trace has no line of them.
@@ -4129,7 +4129,7 @@ test "an error in a body of for, while, if, or foreach of the top level of a fil
         try plain.init(std.testing.allocator);
         defer plain.deinit();
         try std.testing.expectError(error.TclError, plain.eval(c.script));
-        try std.testing.expectEqual(@as(u32, 0), plain.file_line);
+        try std.testing.expectEqual(@as(u32, 0), plain.err.file_line);
         if (c.file_line != 0 and std.mem.indexOf(u8, c.script, "foreach") == null) try std.testing.expect(std.mem.indexOf(u8, try plain.str(plain.last_info), "invoked from within") == null);
     }
 }
@@ -4147,7 +4147,7 @@ test "file home, file tildeexpand, and file tempdir of Tcl 9.1 in the root folde
     try std.testing.expectEqualStrings("/ /a/b a/~", try it.str(try it.eval("list [file home] [file tildeexpand ~/a/b] [file tildeexpand a/~]")));
     try std.testing.expectError(error.TclError, it.eval("file home nosuchuserx"));
     try std.testing.expectEqualStrings("user \"nosuchuserx\" doesn't exist", try it.str(it.result));
-    try std.testing.expectEqualStrings("TCL VALUE PATH NOUSER", try it.str(it.error_code));
+    try std.testing.expectEqualStrings("TCL VALUE PATH NOUSER", try it.str(it.err.code));
     try std.testing.expectEqualStrings("1 1 1", try it.str(try it.eval("set d [file tempdir]; set r [list [file isdirectory $d] [string match /tmp/tcl_?????? $d] [string match /tmp/x_?????? [set e [file tempdir x]]]]; file delete $d $e; set r")));
     try it.setTclVersion(.v8_6);
     try std.testing.expectError(error.TclError, it.eval("file home"));
@@ -4302,7 +4302,7 @@ test "file link, readlink, attributes, and a new mtime and atime in host mode an
     for (errs) |c| {
         try std.testing.expectError(error.TclError, it.eval(c[0]));
         try std.testing.expectEqualStrings(c[1], try it.str(it.result));
-        try std.testing.expectEqualStrings(c[2], try it.str(it.error_code));
+        try std.testing.expectEqualStrings(c[2], try it.str(it.err.code));
     }
     // A symbolic link of the host in a root folder, to a file outside it.
     _ = try it.eval("close [open out.txt w]; file attributes out.txt -permissions 0644; file mkdir jail; file link -symbolic jail/esc [file join [pwd] out.txt]");
@@ -5159,7 +5159,7 @@ test "file link on Windows makes a junction, a hard link, and a symbolic link, a
     for (errs) |c| {
         try std.testing.expectError(error.TclError, it.eval(c[0]));
         try std.testing.expectEqualStrings(c[1], try it.str(it.result));
-        try std.testing.expectEqualStrings(c[2], try it.str(it.error_code));
+        try std.testing.expectEqualStrings(c[2], try it.str(it.err.code));
     }
     // A delete of the junction keeps the files of the folder.
     try std.testing.expectEqualStrings("0 1", try it.str(try it.eval("file delete j j2; list [file exists j] [file exists dir/in.txt]")));
@@ -5168,7 +5168,7 @@ test "file link on Windows makes a junction, a hard link, and a symbolic link, a
     if (it.eval("file link -symbolic s n.txt")) |_| {
         try std.testing.expectEqualStrings("link x 1", try it.str(try it.eval("list [file type s] [set f [open s]; set x [read $f]; close $f; set x] [catch {file readlink s}]")));
     } else |_| {
-        try std.testing.expectEqualStrings("POSIX EACCES {permission denied}", try it.str(it.error_code));
+        try std.testing.expectEqualStrings("POSIX EACCES {permission denied}", try it.str(it.err.code));
     }
 }
 

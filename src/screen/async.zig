@@ -215,7 +215,7 @@ fn poll(cur: *Interp, it: *Interp, ctx: *anyopaque) Error!bool {
                 break :blk try value.newList(a, &.{ .{ .str = "result" }, v });
             } else |e| {
                 if (e != error.TclError) return e;
-                break :blk try value.newList(a, &.{ .{ .str = "error" }, it.result, .{ .str = "code" }, it.error_code });
+                break :blk try value.newList(a, &.{ .{ .str = "error" }, it.result, .{ .str = "code" }, it.err.code });
             }
         }
         const msg: []const u8 = if (j.message.len > 0) try a.dupe(u8, j.message) else switch (j.code) {

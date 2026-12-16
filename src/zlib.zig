@@ -133,7 +133,7 @@ fn padded(it: *Interp, data: []const u8) Error![]const u8 {
 /// ("data error"). The messages of zlib go only to a channel of
 /// `zlib push`.
 fn oneShotErr(it: *Interp, e: Error) Error {
-    if (e != error.TclError or it.error_code != .str or !std.mem.eql(u8, it.error_code.str, data_code)) return e;
+    if (e != error.TclError or it.err.code != .str or !std.mem.eql(u8, it.err.code.str, data_code)) return e;
     if (cut) return it.failCode("TCL ZLIB STREAM", "stream error", .{});
     return it.failCode(data_code, "data error", .{});
 }
@@ -852,7 +852,7 @@ pub fn pump(it: *Interp, s: *Stream) Error!void {
     defer dict_now = before;
     var more: More = .{};
     const r = decodeStream(it, s, &more) catch |e| {
-        if (e == error.TclError and !chan_mode and it.error_code == .str and std.mem.eql(u8, it.error_code.str, data_code))
+        if (e == error.TclError and !chan_mode and it.err.code == .str and std.mem.eql(u8, it.err.code.str, data_code))
             it.result = .{ .str = "data error" };
         return e;
     };

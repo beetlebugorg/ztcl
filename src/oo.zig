@@ -599,10 +599,10 @@ fn prelude(it: *Interp) Error!void {
         };
     }
     const saved = it.result;
-    const code = it.error_code;
+    const code = it.err.code;
     _ = try it.eval(prelude_script);
     it.result = saved;
-    it.error_code = code;
+    it.err.code = code;
 }
 
 // ---- Slots (TIP 380) ----
@@ -779,7 +779,7 @@ fn SlotAccess(comptime kind: SlotKind, comptime on_object: bool) type {
             try out.appendSlice(a, extra);
             try out.append(a, '"');
             it.result = .{ .str = out.items };
-            it.error_code = .{ .str = "TCL WRONGARGS" };
+            it.err.code = .{ .str = "TCL WRONGARGS" };
             return error.TclError;
         }
 
@@ -1046,13 +1046,13 @@ fn destroyMode(it: *Interp, st: *State, o: *Object, run_dtor: bool, explicit: bo
                 if (explicit) {
                     failure = e;
                     fail_result = it.result;
-                    fail_info = it.error_info;
-                    fail_code = it.error_code;
+                    fail_info = it.err.info;
+                    fail_code = it.err.code;
                 } else
                 // An error of a destructor goes to the background handler.
                 if (e == error.TclError and it.capabilities & @backingInt(interp.Capability.event) != 0) {
                     try it.finishError();
-                    @import("event.zig").background(it, .{ .code = 1, .res = it.result, .error_info = it.last_info, .error_code = it.error_code }) catch {};
+                    @import("event.zig").background(it, .{ .code = 1, .res = it.result, .error_info = it.last_info, .error_code = it.err.code }) catch {};
                 }
             };
             if (failure == null) it.result = saved;
@@ -1125,8 +1125,8 @@ fn destroyMode(it: *Interp, st: *State, o: *Object, run_dtor: bool, explicit: bo
     it.epoch += 1;
     if (failure) |e| {
         it.result = fail_result;
-        it.error_info = fail_info;
-        it.error_code = fail_code;
+        it.err.info = fail_info;
+        it.err.code = fail_code;
         return e;
     }
 }
@@ -1470,7 +1470,7 @@ fn usage(it: *Interp, call: *const Call, p: *const interp.Proc) Error {
     if (p.has_args) try out.appendSlice(a, " ?arg ...?");
     try out.append(a, '"');
     it.result = .{ .str = out.items };
-    it.error_code = .{ .str = "TCL WRONGARGS" };
+    it.err.code = .{ .str = "TCL WRONGARGS" };
     return error.TclError;
 }
 
@@ -1543,7 +1543,7 @@ fn run(it: *Interp, st: *State, call: *Call) Error!Value {
             defer it.endProcBody(mark);
             const info: FrameInfo = .{ .call = call, .m = m };
             return it.callMethod(p, call.argv, call.skip, null, &info) catch |e| {
-                if (e == error.TclError and it.in_error) rewriteTrace(it, call, m) catch {};
+                if (e == error.TclError and it.err.active) rewriteTrace(it, call, m) catch {};
                 return e;
             };
         },
@@ -1557,7 +1557,7 @@ fn run(it: *Interp, st: *State, call: *Call) Error!Value {
 /// the words are counted, and only the first is compared.
 fn forwardWrongArgs(it: *Interp, call: *const Call, prefix: []const Value) Error!void {
     if (prefix.len == 0) return;
-    const code = it.str(it.error_code) catch return;
+    const code = it.str(it.err.code) catch return;
     if (!std.mem.eql(u8, code, "TCL WRONGARGS")) return;
     const head = "wrong # args: should be \"";
     const msg = it.str(it.result) catch return;
@@ -1572,11 +1572,11 @@ fn forwardWrongArgs(it: *Interp, call: *const Call, prefix: []const Value) Error
     for (shown[prefix.len..]) |w| try ns_mod.addWord(a, &out, try it.str(w), false);
     try out.append(a, '"');
     it.result = .{ .str = out.items };
-    if (std.mem.startsWith(u8, it.error_info.items, msg)) {
+    if (std.mem.startsWith(u8, it.err.info.items, msg)) {
         var info: std.ArrayList(u8) = .empty;
         try info.appendSlice(a, out.items);
-        try info.appendSlice(a, it.error_info.items[msg.len..]);
-        it.error_info = info;
+        try info.appendSlice(a, it.err.info.items[msg.len..]);
+        it.err.info = info;
     }
 }
 
@@ -1601,7 +1601,7 @@ pub fn frameInfo(it: *Interp, data: *const anyopaque, out: *std.ArrayList(Value)
 /// Changes the last `(procedure ...)` line of the error trace to the
 /// form of a method.
 fn rewriteTrace(it: *Interp, call: *const Call, m: *const Method) Error!void {
-    const text = it.error_info.items;
+    const text = it.err.info.items;
     const mark = "\n    (procedure \"";
     const at = std.mem.lastIndexOf(u8, text, mark) orelse return;
     const rest = text[at + mark.len ..];
@@ -1620,7 +1620,7 @@ fn rewriteTrace(it: *Interp, call: *const Call, m: *const Method) Error!void {
             try out.print(a, "\n    (class \"{s}\" method \"{s}\" line {s}", .{ owner, m.name, line });
         } else try out.print(a, "\n    (object \"{s}\" method \"{s}\" line {s}", .{ owner, m.name, line }),
     }
-    it.error_info = out;
+    it.err.info = out;
 }
 
 /// Calls a method of an object. `argv[skip - 1]` is the method name.
@@ -2035,7 +2035,7 @@ fn mEval(it: *Interp, _: *State, call: *Call, args: []const Value) Error!Value {
     return it.callWords(words) catch |e| {
         // `my eval` keeps its word; a call by the object names it in full,
         // as in Tcl.
-        if (e == error.TclError and it.in_error) {
+        if (e == error.TclError and it.err.active) {
             const w = try it.str(call.argv[0]);
             retitle(it, "in \"{s} eval\" script", .{if (eql(tail(w), "my")) w else try full(it, call.obj)});
         }
@@ -2067,7 +2067,7 @@ fn mUnknown(it: *Interp, st: *State, call: *Call, args: []const Value) Error!Val
         try out.appendSlice(a, n);
     }
     it.result = .{ .str = out.items };
-    it.error_code = .{ .str = code };
+    it.err.code = .{ .str = code };
     return error.TclError;
 }
 
@@ -2172,14 +2172,14 @@ fn construct(it: *Interp, st: *State, class: *Object, name: ?[]const u8, space: 
         _ = run(it, st, &call) catch |e| {
             if (e == error.OutOfMemory) return e;
             const res = it.result;
-            const code = it.error_code;
-            const info = it.error_info;
-            const in_error = it.in_error;
+            const code = it.err.code;
+            const info = it.err.info;
+            const in_error = it.err.active;
             destroy(it, st, o, true) catch {};
             it.result = res;
-            it.error_code = code;
-            it.error_info = info;
-            it.in_error = in_error;
+            it.err.code = code;
+            it.err.info = info;
+            it.err.active = in_error;
             return e;
         };
     }
@@ -2219,7 +2219,7 @@ fn mClassCtor(it: *Interp, st: *State, call: *Call, args: []const Value) Error!V
         }
         try out.appendSlice(a, " ?definitionScript?\"");
         it.result = .{ .str = out.items };
-        it.error_code = .{ .str = "TCL WRONGARGS" };
+        it.err.code = .{ .str = "TCL WRONGARGS" };
         return error.TclError;
     }
     if (args.len == 1) _ = try defineScript(it, st, call.obj, false, args[0]);
@@ -2230,7 +2230,7 @@ fn mClassCtor(it: *Interp, st: *State, call: *Call, args: []const Value) Error!V
 
 /// Changes the last `(in namespace eval ...` line of the error trace.
 fn retitle(it: *Interp, comptime fmt: []const u8, args: anytype) void {
-    const text = it.error_info.items;
+    const text = it.err.info.items;
     const mark = "\n    (in namespace eval \"";
     const at = std.mem.lastIndexOf(u8, text, mark) orelse return;
     const rest = text[at..];
@@ -2242,7 +2242,7 @@ fn retitle(it: *Interp, comptime fmt: []const u8, args: anytype) void {
     out.appendSlice(it.alloc(), "\n    (") catch return;
     out.print(it.alloc(), fmt, args) catch return;
     out.print(it.alloc(), " line {s}", .{line}) catch return;
-    it.error_info = out;
+    it.err.info = out;
 }
 
 /// The full name of an object for a line of a trace: at most 30
@@ -2314,7 +2314,7 @@ fn defineScript(it: *Interp, st: *State, o: *Object, on_object: bool, script: Va
     const space = defineSpace(it, o, on_object);
     const words = try a.dupe(Value, &.{ .{ .str = "namespace" }, .{ .str = "eval" }, .{ .str = space }, script });
     return it.callWords(words) catch |e| {
-        if (e == error.TclError and it.in_error) retitle(it, "in definition script for {s} \"{s}\"", .{ if (on_object) "object" else "class", try shortName(it, o) });
+        if (e == error.TclError and it.err.active) retitle(it, "in definition script for {s} \"{s}\"", .{ if (on_object) "object" else "class", try shortName(it, o) });
         return e;
     };
 }
@@ -2362,8 +2362,8 @@ fn cmdDefine(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
         // as a word of oo::define, with no script of its own.
         return it.callWords(run_words) catch |e| {
             if (e == error.TclError) {
-                it.in_error = false;
-                it.error_info = .empty;
+                it.err.active = false;
+                it.err.info = .empty;
             }
             return e;
         };
@@ -2740,7 +2740,7 @@ fn defineOne(it: *Interp, st: *State, sub_in: []const u8, argv: []const Value) E
         if (args.len == 1) {
             const words = try a.dupe(Value, &.{ .{ .str = "namespace" }, .{ .str = "eval" }, .{ .str = "::oo::objdefine" }, args[0] });
             return it.callWords(words) catch |e| {
-                if (e == error.TclError and it.in_error) retitle(it, "in definition script for class object \"{s}\"", .{try shortName(it, o)});
+                if (e == error.TclError and it.err.active) retitle(it, "in definition script for class object \"{s}\"", .{try shortName(it, o)});
                 return e;
             };
         }

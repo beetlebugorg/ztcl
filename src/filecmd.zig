@@ -952,7 +952,7 @@ pub fn cmdFile(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
             try m.appendSlice(a, n);
         }
         it.result = .{ .str = m.items };
-        it.error_code = .{ .str = "TCL LOOKUP INDEX subcommand" };
+        it.err.code = .{ .str = "TCL LOOKUP INDEX subcommand" };
         return error.TclError;
     }
     const s = sub.?;

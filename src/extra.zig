@@ -347,8 +347,8 @@ fn cmdCase(it: *Interp, argv: []const Value, cmd: ?*Cmd) Error!Value {
     const k = chosen orelse return Value.empty;
     const script = if (from_list) try it.scriptOfValue(arms[k + 1], null) else try it.scriptOf(argv, first + k + 1, cmd);
     return it.evalScript(script) catch |e| {
-        if (e == error.TclError and it.in_error) {
-            try it.error_info.print(it.alloc(), "\n    (\"{s}\" arm line {d})", .{ try it.str(arms[k]), it.error_line });
+        if (e == error.TclError and it.err.active) {
+            try it.err.info.print(it.alloc(), "\n    (\"{s}\" arm line {d})", .{ try it.str(arms[k]), it.err.line });
         }
         return e;
     };
@@ -419,7 +419,7 @@ fn prefixMatch(it: *Interp, args: []const Value) Error!Value {
         return it.callWords(words.items);
     }
     it.result = .{ .str = msg.items };
-    it.error_code = code;
+    it.err.code = code;
     return error.TclError;
 }
 

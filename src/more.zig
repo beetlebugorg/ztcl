@@ -221,10 +221,10 @@ const SortCtx = struct {
         const r = (if (c.mark != null) it.callWordsDirect(words) else it.callWords(words)) catch |e| {
             c.err = e;
             // The trace has the compare command, as in Tcl.
-            if (it.in_error) {
+            if (it.err.active) {
                 const text = it.str(value.wrapList(it.alloc(), words) catch return .eq) catch return .eq;
                 it.addErrorText(text) catch {};
-                it.error_info.appendSlice(it.alloc(), "\n    (-compare command)") catch {};
+                it.err.info.appendSlice(it.alloc(), "\n    (-compare command)") catch {};
             }
             return .eq;
         };

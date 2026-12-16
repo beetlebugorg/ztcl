@@ -698,7 +698,7 @@ pub fn fireError(it: *Interp, text: []const u8) void {
             .{ .key = "proc", .val = frameName(it) },
             .{ .key = "cmd", .val = text },
             .{ .key = "message", .val = it.str(it.result) catch "" },
-            .{ .key = "errorcode", .val = it.str(it.error_code) catch "" },
+            .{ .key = "errorcode", .val = it.str(it.err.code) catch "" },
         };
         fire(it, s, pr, &fields);
     }
@@ -739,15 +739,15 @@ pub const Saved = struct {
             .result = it.result,
             .ret_code = it.ret_code,
             .ret_level = it.ret_level,
-            .custom_code = it.custom_code,
-            .error_line = it.error_line,
-            .error_info = it.error_info,
-            .in_error = it.in_error,
-            .error_code = it.error_code,
-            .skip_info = it.skip_info,
-            .proc_line = it.proc_line,
-            .logged_len = it.logged_len,
-            .log_cmd = it.log_cmd,
+            .custom_code = it.err.custom_code,
+            .error_line = it.err.line,
+            .error_info = it.err.info,
+            .in_error = it.err.active,
+            .error_code = it.err.code,
+            .skip_info = it.err.skip_info,
+            .proc_line = it.err.proc_line,
+            .logged_len = it.err.logged_len,
+            .log_cmd = it.err.log_cmd,
             .compute_limit = it.compute_limit,
             .last_info = it.last_info,
             .pending_during = it.pending_during,
@@ -755,10 +755,10 @@ pub const Saved = struct {
             .tail_ns = it.tail_ns,
             .tail_name = it.tail_name,
         };
-        it.in_error = false;
-        it.error_info = .empty;
-        it.skip_info = false;
-        it.error_line = 0;
+        it.err.active = false;
+        it.err.info = .empty;
+        it.err.skip_info = false;
+        it.err.line = 0;
         return sv;
     }
 
@@ -766,15 +766,15 @@ pub const Saved = struct {
         it.result = sv.result;
         it.ret_code = sv.ret_code;
         it.ret_level = sv.ret_level;
-        it.custom_code = sv.custom_code;
-        it.error_line = sv.error_line;
-        it.error_info = sv.error_info;
-        it.in_error = sv.in_error;
-        it.error_code = sv.error_code;
-        it.skip_info = sv.skip_info;
-        it.proc_line = sv.proc_line;
-        it.logged_len = sv.logged_len;
-        it.log_cmd = sv.log_cmd;
+        it.err.custom_code = sv.custom_code;
+        it.err.line = sv.error_line;
+        it.err.info = sv.error_info;
+        it.err.active = sv.in_error;
+        it.err.code = sv.error_code;
+        it.err.skip_info = sv.skip_info;
+        it.err.proc_line = sv.proc_line;
+        it.err.logged_len = sv.logged_len;
+        it.err.log_cmd = sv.log_cmd;
         it.compute_limit = sv.compute_limit;
         it.last_info = sv.last_info;
         it.pending_during = sv.pending_during;
@@ -1164,7 +1164,7 @@ fn cmd(it: *Interp, argv: []const Value, _: ?*interp.Cmd) Error!Value {
     const Sub = enum { add, configure, clear, list, records, remove };
     const k = std.meta.stringToEnum(Sub, sub) orelse {
         it.result = .{ .str = try std.fmt.allocPrint(it.alloc(), "unknown subcommand \"{s}\": must be add, clear, configure, list, records, or remove", .{sub}) };
-        it.error_code = try value.newList(it.alloc(), &.{ .{ .str = "TCL" }, .{ .str = "LOOKUP" }, .{ .str = "SUBCOMMAND" }, .{ .str = sub } });
+        it.err.code = try value.newList(it.alloc(), &.{ .{ .str = "TCL" }, .{ .str = "LOOKUP" }, .{ .str = "SUBCOMMAND" }, .{ .str = sub } });
         return error.TclError;
     };
     return switch (k) {

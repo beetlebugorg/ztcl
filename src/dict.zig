@@ -1008,13 +1008,13 @@ fn dictMore(it: *Interp, name: []const u8, argv: []const Value, cmd: ?*interp.Cm
 fn dictListError(it: *Interp, e: Error) Error {
     if (e != error.TclError) return e;
     const msg = try it.str(it.result);
-    const code = try it.str(it.error_code);
+    const code = try it.str(it.err.code);
     if (!std.mem.startsWith(u8, code, "TCL VALUE LIST ")) return e;
     const a = it.alloc();
     var text = try std.mem.replaceOwned(u8, a, msg, "in list", "in dict");
     if (std.mem.startsWith(u8, text, "list element")) text = try std.mem.concat(a, u8, &.{ "dict element", text["list element".len..] });
     it.result = .{ .str = text };
-    it.error_code = .{ .str = try std.mem.concat(a, u8, &.{ "TCL VALUE DICTIONARY ", code["TCL VALUE LIST ".len..] }) };
+    it.err.code = .{ .str = try std.mem.concat(a, u8, &.{ "TCL VALUE DICTIONARY ", code["TCL VALUE LIST ".len..] }) };
     return e;
 }
 

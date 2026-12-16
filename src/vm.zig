@@ -815,11 +815,11 @@ const Compiler = struct {
     fn exprNode(c: *Compiler, cmd: *Cmd, i: usize) Error!?*Node {
         if (cmd.cache[i].expr) |n| return n;
         const it = c.it;
-        const r, const code, const line = .{ it.result, it.error_code, it.error_line };
+        const r, const code, const line = .{ it.result, it.err.code, it.err.line };
         const text = try it.str(cmd.words[i].kind.lit);
         const n = expr.compile(it, text) catch |e| {
             if (e == error.OutOfMemory) return e;
-            it.result, it.error_code, it.error_line = .{ r, code, line };
+            it.result, it.err.code, it.err.line = .{ r, code, line };
             return null;
         };
         cmd.cache[i].expr = n;
@@ -859,11 +859,11 @@ const Compiler = struct {
     fn bodyScriptOf(c: *Compiler, cmd: *Cmd, i: usize) Error!?*interp.Script {
         if (cmd.cache[i].script) |s| return s;
         const it = c.it;
-        const r, const code, const line = .{ it.result, it.error_code, it.error_line };
+        const r, const code, const line = .{ it.result, it.err.code, it.err.line };
         const text = try it.str(cmd.words[i].kind.lit);
         const s = it.compile(text) catch |e| {
             if (e == error.OutOfMemory) return e;
-            it.result, it.error_code, it.error_line = .{ r, code, line };
+            it.result, it.err.code, it.err.line = .{ r, code, line };
             return null;
         };
         cmd.cache[i].script = s;
@@ -1431,10 +1431,10 @@ const Compiler = struct {
     /// The script of the text of a body, or null when it does not compile.
     fn textScript(c: *Compiler, text: []const u8) Error!?*interp.Script {
         const it = c.it;
-        const r, const code, const line = .{ it.result, it.error_code, it.error_line };
+        const r, const code, const line = .{ it.result, it.err.code, it.err.line };
         return it.compile(text) catch |e| {
             if (e == error.OutOfMemory) return e;
-            it.result, it.error_code, it.error_line = .{ r, code, line };
+            it.result, it.err.code, it.err.line = .{ r, code, line };
             return null;
         };
     }
@@ -1771,10 +1771,10 @@ const Compiler = struct {
         for (0..lists) |k| {
             const w = cmd.words[w0 + 2 * k];
             if (w.kind != .lit) return false;
-            const r, const code = .{ it.result, it.error_code };
+            const r, const code = .{ it.result, it.err.code };
             const names = it.list(w.kind.lit) catch |e| {
                 if (e == error.OutOfMemory) return e;
-                it.result, it.error_code = .{ r, code };
+                it.result, it.err.code = .{ r, code };
                 return false;
             };
             if (names.len == 0 or (pairs and names.len != 2)) return false;
@@ -2420,7 +2420,7 @@ inline fn runLoop(it: *Interp, code: *Code, jf: ?*jit.Fn, af: ?u32, stack: [*]Va
                 error.TclBreak, error.TclContinue => {
                     for (code.ranges) |r| {
                         if (pc >= r.start and pc < r.end) if (r.cmd) |cmd| {
-                            it.exc_cmd = cmd;
+                            it.err.exc_cmd = cmd;
                             break;
                         };
                     }
@@ -2432,14 +2432,14 @@ inline fn runLoop(it: *Interp, code: *Code, jf: ?*jit.Fn, af: ?u32, stack: [*]Va
                         break t;
                     } else return e;
                     // A loop caught it: no command keeps the trace of it.
-                    it.exc_cmd = null;
+                    it.err.exc_cmd = null;
                     pc = target;
                     continue;
                 },
                 error.TclReturn, error.TclCustom => {
                     for (code.ranges) |r| {
                         if (pc >= r.start and pc < r.end) if (r.cmd) |cmd| {
-                            it.exc_cmd = cmd;
+                            it.err.exc_cmd = cmd;
                             break;
                         };
                     }

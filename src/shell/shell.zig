@@ -1397,7 +1397,7 @@ pub const Shell = struct {
         const it = s.it;
         var out: std.ArrayList(u8) = .empty;
         defer out.deinit(a);
-        it.error_line = 0;
+        it.err.line = 0;
         // The command runs with the terminal in its normal mode, so the
         // output of `exec` and of a child program shows as usual.
         s.term.restore();

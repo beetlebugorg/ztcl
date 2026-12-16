@@ -305,7 +305,7 @@ fn handle(b: *Broker, f: iso.Frame) void {
             error.TclReturn => 2,
             error.TclBreak => 3,
             error.TclContinue => 4,
-            error.TclCustom => x.custom_code,
+            error.TclCustom => x.err.custom_code,
         };
         res = if (code == 3 or code == 4) Value.empty else x.result;
     }
@@ -316,7 +316,7 @@ fn handle(b: *Broker, f: iso.Frame) void {
     var own_es = false;
     defer if (own_es) es.deinit(a);
     if (code == 1) {
-        es = thread.share(a, x, x.error_code) catch return fail(b, f.stream, "out of memory");
+        es = thread.share(a, x, x.err.code) catch return fail(b, f.stream, "out of memory");
         own_es = true;
     }
     const p = answer(a, code, rs, "", es) catch return;
@@ -456,7 +456,7 @@ fn takeAnswer(it: *Interp, a: Allocator, p: []const u8) Error!Value {
         0 => return v,
         1 => {
             it.result = v;
-            it.error_code = try thread.unshare(it, ecode);
+            it.err.code = try thread.unshare(it, ecode);
             return error.TclError;
         },
         2 => {
@@ -476,7 +476,7 @@ fn takeAnswer(it: *Interp, a: Allocator, p: []const u8) Error!Value {
         },
         else => {
             it.result = v;
-            it.custom_code = @intCast(@min(@max(code, 0), std.math.maxInt(u32)));
+            it.err.custom_code = @intCast(@min(@max(code, 0), std.math.maxInt(u32)));
             return error.TclCustom;
         },
     }

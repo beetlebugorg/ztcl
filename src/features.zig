@@ -72,7 +72,7 @@ pub fn strippedCommand(it: *const interp.Interp, name: []const u8) ?[]const u8 {
 pub fn commandError(it: *interp.Interp, name: []const u8, feature: []const u8) interp.Error {
     const a = it.alloc();
     it.result = .{ .str = try std.fmt.allocPrint(a, "command \"{s}\" is not in this build: the build left out the feature {s} (rebuild with --keep {s})", .{ name, feature, feature }) };
-    it.error_code = try value.newList(a, &.{ .{ .str = "ZTCL" }, .{ .str = "STRIPPED" }, .{ .str = feature }, .{ .str = name } });
+    it.err.code = try value.newList(a, &.{ .{ .str = "ZTCL" }, .{ .str = "STRIPPED" }, .{ .str = feature }, .{ .str = name } });
     return error.TclError;
 }
 
@@ -81,7 +81,7 @@ pub fn commandError(it: *interp.Interp, name: []const u8, feature: []const u8) i
 pub fn fail(it: *interp.Interp, comptime feature: []const u8, what: []const u8) interp.Error {
     const a = it.alloc();
     it.result = .{ .str = try std.fmt.allocPrint(a, "\"{s}\" is not in this build: the build left out the feature {s} (rebuild with --keep {s})", .{ what, feature, feature }) };
-    it.error_code = try value.newList(a, &.{ .{ .str = "ZTCL" }, .{ .str = "STRIPPED" }, .{ .str = feature }, .{ .str = what } });
+    it.err.code = try value.newList(a, &.{ .{ .str = "ZTCL" }, .{ .str = "STRIPPED" }, .{ .str = feature }, .{ .str = what } });
     return error.TclError;
 }
 

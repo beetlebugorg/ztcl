@@ -152,15 +152,15 @@ pub fn leave(from: *Interp, to: *Interp, s: Saved) void {
 pub fn passError(from: *Interp, to: *Interp, e: Error) Error {
     if (e == error.OutOfMemory) return e;
     from.result = carry(to, from, to.result) catch return error.OutOfMemory;
-    from.error_code = carry(to, from, to.error_code) catch return error.OutOfMemory;
+    from.err.code = carry(to, from, to.err.code) catch return error.OutOfMemory;
     if (e == error.TclError) {
         const info = to.getVarPlain("::errorInfo") catch to.result;
         const text = carry(to, from, info) catch return error.OutOfMemory;
-        from.in_error = true;
-        from.error_info = .empty;
-        from.error_info.appendSlice(from.alloc(), text.str) catch return error.OutOfMemory;
+        from.err.active = true;
+        from.err.info = .empty;
+        from.err.info.appendSlice(from.alloc(), text.str) catch return error.OutOfMemory;
     }
-    if (e == error.TclCustom) from.custom_code = to.custom_code;
+    if (e == error.TclCustom) from.err.custom_code = to.err.custom_code;
     if (e == error.TclReturn) {
         from.ret_code = to.ret_code;
         from.ret_level = to.ret_level;
@@ -774,10 +774,10 @@ fn evalContext(t: *Interp) Error!void {
     if (!t.tcl9()) return;
     const a = t.alloc();
     const info = t.str(t.getVarPlain("::errorInfo") catch return) catch return;
-    if (t.proc_line <= 1 or info.len == 0 or info[info.len - 1] == ')') return;
+    if (t.err.proc_line <= 1 or info.len == 0 or info[info.len - 1] == ')') return;
     var out: std.ArrayList(u8) = .empty;
     try out.appendSlice(a, info);
-    try out.print(a, "\n    (\"interp eval\" body line {d})", .{t.proc_line});
+    try out.print(a, "\n    (\"interp eval\" body line {d})", .{t.err.proc_line});
     t.setVar("::errorInfo", .{ .str = out.items }) catch {};
 }
 
@@ -802,16 +802,16 @@ pub fn aliasCall(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
 /// that the target runs keeps its message.
 fn rewriteWrongArgs(it: *Interp, al: *const Alias, name: Value) Error!void {
     if (al.words.len == 0) return;
-    const code = it.str(it.error_code) catch return;
+    const code = it.str(it.err.code) catch return;
     if (!eql(code, "TCL WRONGARGS")) return;
     const head = "wrong # args: should be \"";
     const msg = it.str(it.result) catch return;
     if (!std.mem.startsWith(u8, msg, head) or msg.len < head.len + 1 or msg[msg.len - 1] != '"') return;
     // A usage that is no list, such as two forms with "or" between them,
     // keeps the message: the failed parse must not replace it (safe-11.7).
-    const saved = .{ it.result, it.error_code };
+    const saved = .{ it.result, it.err.code };
     const shown = it.list(.{ .str = msg[head.len .. msg.len - 1] }) catch {
-        it.result, it.error_code = saved;
+        it.result, it.err.code = saved;
         return;
     };
     if (shown.len < al.words.len) return;
@@ -825,11 +825,11 @@ fn rewriteWrongArgs(it: *Interp, al: *const Alias, name: Value) Error!void {
     it.result = .{ .str = out.items };
     // The trace of an alias into another interpreter starts with the
     // message of the target: it gets the new message too.
-    if (std.mem.startsWith(u8, it.error_info.items, msg)) {
+    if (std.mem.startsWith(u8, it.err.info.items, msg)) {
         var info: std.ArrayList(u8) = .empty;
         try info.appendSlice(a, out.items);
-        try info.appendSlice(a, it.error_info.items[msg.len..]);
-        it.error_info = info;
+        try info.appendSlice(a, it.err.info.items[msg.len..]);
+        it.err.info = info;
     }
 }
 
@@ -1224,10 +1224,10 @@ fn common(it: *Interp, target: *Interp, sub: []const u8, args: []const Value, wh
         const out = if (r) |v| carry(target, it, v) else |e| blk: {
             if (e != error.TclError) break :blk passErrorAfter(it, target, e);
             it.result = carry(target, it, target.result) catch return error.OutOfMemory;
-            it.error_code = carry(target, it, target.error_code) catch return error.OutOfMemory;
-            it.in_error = true;
-            it.error_info = .empty;
-            it.error_info.appendSlice(it.alloc(), it.result.str) catch return error.OutOfMemory;
+            it.err.code = carry(target, it, target.err.code) catch return error.OutOfMemory;
+            it.err.active = true;
+            it.err.info = .empty;
+            it.err.info.appendSlice(it.alloc(), it.result.str) catch return error.OutOfMemory;
             break :blk e;
         };
         leave(it, target, s);

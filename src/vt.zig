@@ -590,7 +590,7 @@ fn cmd(it: *Interp, argv: []const Value, _: ?*interp.Cmd) interp.Error!Value {
         break;
     } else {
         it.result = .{ .str = try std.fmt.allocPrint(a, "unknown subcommand \"{s}\": must be new, feed, resize, size, cursor, modes, rows, cells, dirty, scrollback, title, bells, or delete", .{sub}) };
-        it.error_code = try value.newList(a, &.{ .{ .str = "TCL" }, .{ .str = "LOOKUP" }, .{ .str = "SUBCOMMAND" }, .{ .str = sub } });
+        it.err.code = try value.newList(a, &.{ .{ .str = "TCL" }, .{ .str = "LOOKUP" }, .{ .str = "SUBCOMMAND" }, .{ .str = sub } });
         return error.TclError;
     }
     const t = try lookup(it, argv[2]);

@@ -633,7 +633,7 @@ const Parser = struct {
         const text = if (p.it.tcl9() and std.mem.eql(u8, code, Fault.badrpt)) "invalid quantifier operand" else faultText(code);
         const head = if (p.it.tcl9()) "cannot" else "couldn't";
         p.it.result = .{ .str = try std.fmt.allocPrint(a, "{s} compile regular expression pattern: {s}", .{ head, text }) };
-        p.it.error_code = try value.newList(a, &.{ .{ .str = "REGEXP" }, .{ .str = code }, .{ .str = text } });
+        p.it.err.code = try value.newList(a, &.{ .{ .str = "REGEXP" }, .{ .str = code }, .{ .str = text } });
         return error.TclError;
     }
 

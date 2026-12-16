@@ -398,7 +398,7 @@ export fn ztcl_call(h: *Handle, argc: usize, ptrs: [*]const [*]const u8, lens: [
 /// error into the result. Gives 0, or 1 for another `which`.
 export fn ztcl_error_get(h: *Handle, which: i32) i32 {
     h.result = switch (which) {
-        0 => h.it.str(h.it.error_code) catch "NONE",
+        0 => h.it.str(h.it.err.code) catch "NONE",
         1 => h.it.str(h.it.last_info) catch "",
         else => return 1,
     };
@@ -707,12 +707,12 @@ fn ztcl_bundle_run(h: *Handle) callconv(.c) i32 {
     h.result = "";
     while (r.next()) |e| {
         if (e.kind != .script) continue;
-        h.it.error_line = 0;
+        h.it.err.line = 0;
         if (h.it.eval(e.data)) |v| {
             h.result = h.it.str(v) catch "out of memory";
         } else |err| {
             const msg = if (err == error.TclError) h.it.str(h.it.result) catch "out of memory" else @errorName(err);
-            h.result = std.fmt.allocPrint(h.it.alloc(), "{s}:{d}: {s}", .{ e.name, h.it.error_line, msg }) catch msg;
+            h.result = std.fmt.allocPrint(h.it.alloc(), "{s}:{d}: {s}", .{ e.name, h.it.err.line, msg }) catch msg;
             return 1;
         }
     }

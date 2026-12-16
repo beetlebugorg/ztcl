@@ -370,8 +370,8 @@ fn cmdSend(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
         const v = try thread.unshare(it, r.res);
         try it.setVar(var_name, v);
         if (r.code == 1) {
-            it.error_code = try thread.unshare(it, r.ecode);
-            try it.setVar("::errorCode", it.error_code);
+            it.err.code = try thread.unshare(it, r.ecode);
+            try it.setVar("::errorCode", it.err.code);
             try it.setVar("::errorInfo", .{ .str = try it.alloc().dupe(u8, r.info) });
         }
         return .{ .int = r.code };
@@ -388,11 +388,11 @@ fn finishOwn(it: *Interp, c: @import("cmds.zig").Caught) Error!Value {
         0 => return c.res,
         1 => {
             it.result = c.res;
-            it.error_code = c.error_code;
-            it.in_error = true;
-            it.error_info = .empty;
-            try it.error_info.appendSlice(it.alloc(), try it.str(c.error_info));
-            it.skip_info = true;
+            it.err.code = c.error_code;
+            it.err.active = true;
+            it.err.info = .empty;
+            try it.err.info.appendSlice(it.alloc(), try it.str(c.error_info));
+            it.err.skip_info = true;
             return error.TclError;
         },
         2 => {
@@ -412,7 +412,7 @@ fn finishOwn(it: *Interp, c: @import("cmds.zig").Caught) Error!Value {
         },
         else => {
             it.result = c.res;
-            it.custom_code = @intCast(@min(c.code, std.math.maxInt(u32)));
+            it.err.custom_code = @intCast(@min(c.code, std.math.maxInt(u32)));
             return error.TclCustom;
         },
     }

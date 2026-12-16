@@ -283,7 +283,7 @@ pub fn command(comptime f: interp.NativeFn) interp.NativeFn {
                 const data = if (r) |v|
                     try std.mem.concat(a, u8, &.{ "o", try it.str(v) })
                 else |err| switch (err) {
-                    error.TclError => try std.mem.concat(a, u8, &.{ "e", try it.str(it.error_code), "\x00", try it.str(it.result) }),
+                    error.TclError => try std.mem.concat(a, u8, &.{ "e", try it.str(it.err.code), "\x00", try it.str(it.result) }),
                     else => return err,
                 };
                 {
@@ -299,7 +299,7 @@ pub fn command(comptime f: interp.NativeFn) interp.NativeFn {
             const body = try a.dupe(u8, e.data[1..]);
             if (e.data[0] == 'o') return .{ .str = body };
             const k = std.mem.indexOfScalar(u8, body, 0) orelse body.len;
-            it.error_code = .{ .str = body[0..k] };
+            it.err.code = .{ .str = body[0..k] };
             it.result = .{ .str = if (k < body.len) body[k + 1 ..] else "" };
             return error.TclError;
         }

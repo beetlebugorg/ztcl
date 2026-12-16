@@ -1948,7 +1948,7 @@ fn loopPass(it: *Interp, me: *Worker, events: bool) Error!void {
 /// thread keeps its loop. A stop and `-unwind` end the loop.
 fn idleCancel(it: *Interp, me: *Worker) bool {
     if (it.compute_limit == 0 or me.hasFlag(Flag.stop)) return false;
-    const code = it.error_code;
+    const code = it.err.code;
     return code == .str and std.mem.eql(u8, code.str, "TCL CANCEL EVAL");
 }
 
@@ -1981,13 +1981,13 @@ pub fn applyReply(it: *Interp, r: *Msg) Error!Value {
         0 => return v,
         1 => {
             it.result = v;
-            it.error_code = try unshare(it, r.ecode);
+            it.err.code = try unshare(it, r.ecode);
             if (r.info.len > 0) {
                 // The local trace adds the send command after the trace
                 // of the target.
-                it.in_error = true;
-                it.error_info = .empty;
-                try it.error_info.appendSlice(it.alloc(), r.info);
+                it.err.active = true;
+                it.err.info = .empty;
+                try it.err.info.appendSlice(it.alloc(), r.info);
             }
             return error.TclError;
         },
@@ -2008,7 +2008,7 @@ pub fn applyReply(it: *Interp, r: *Msg) Error!Value {
         },
         else => {
             it.result = v;
-            it.custom_code = @intCast(@min(r.code, std.math.maxInt(u32)));
+            it.err.custom_code = @intCast(@min(r.code, std.math.maxInt(u32)));
             return error.TclCustom;
         },
     }

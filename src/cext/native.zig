@@ -192,7 +192,7 @@ fn canceled(handle: u32, unwind_only: c_int) callconv(.c) i32 {
     const it = interpOf(handle);
     const state = it.takeCanceled(unwind_only != 0) catch return 0;
     if (state != 0) {
-        zside.pending_code = it.error_code;
+        zside.pending_code = it.err.code;
         host.reply = zside.argOf(it, it.result) catch host.reply;
     }
     return state;

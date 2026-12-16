@@ -974,7 +974,7 @@ fn start(it: *Interp, plan: *Plan, want_out: bool, want_in: bool) Error!Started 
     };
     if (failure) |e| {
         const saved = it.result;
-        const saved_code = it.error_code;
+        const saved_code = it.err.code;
         treeKill(&st.tree, st.pids);
         for (st.pids) |p| _ = waitPid(p, true);
         treeClose(&st.tree);
@@ -982,7 +982,7 @@ fn start(it: *Interp, plan: *Plan, want_out: bool, want_in: bool) Error!Started 
         if (st.in >= 0) sys.close(st.in);
         if (st.err >= 0) sys.close(st.err);
         it.result = saved;
-        it.error_code = saved_code;
+        it.err.code = saved_code;
         return e;
     }
     return st;
@@ -1387,7 +1387,7 @@ fn finish(it: *Interp, st: Started, text: *std.ArrayList(u8), ignore_err: bool) 
         }
     }
     if (failed and !any_info) try text.appendSlice(a, "child process exited abnormally\n");
-    if (failed) it.error_code = .{ .str = code orelse "NONE" };
+    if (failed) it.err.code = .{ .str = code orelse "NONE" };
     return failed;
 }
 
@@ -1456,7 +1456,7 @@ fn remoteFailed(it: *Interp, end: *const End, text: *std.ArrayList(u8), ignore_e
         failed = true;
     }
     if (failed and !any_info) try text.appendSlice(a, "child process exited abnormally\n");
-    if (failed) it.error_code = .{ .str = code orelse "NONE" };
+    if (failed) it.err.code = .{ .str = code orelse "NONE" };
     return failed;
 }
 
@@ -1909,11 +1909,11 @@ fn cmdAutoExecok(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
     const saved_env = try it.useProgramEnv(it.alloc());
     defer it.hosts.exec.env = saved_env;
     const result = it.result;
-    const code = it.error_code;
+    const code = it.err.code;
     const path = resolve(it, word) catch |e| switch (e) {
         error.TclError => {
             it.result = result;
-            it.error_code = code;
+            it.err.code = code;
             return .{ .str = "" };
         },
         else => return e,

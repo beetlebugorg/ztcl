@@ -649,9 +649,9 @@ fn report(it: *const tcl.Interp) void {
 /// in `file_line`. Any other error has the line that `source` gives in
 /// its trace.
 fn fileLine(it: *const tcl.Interp, e: tcl.Error) u32 {
-    if (e == error.TclError and it.file_line > 0) return it.file_line;
-    if (e == error.TclError and it.proc_line > 0) return it.proc_line;
-    return it.error_line;
+    if (e == error.TclError and it.err.file_line > 0) return it.err.file_line;
+    if (e == error.TclError and it.err.proc_line > 0) return it.err.proc_line;
+    return it.err.line;
 }
 
 /// Writes the trace of an error of the script to stderr, as tclsh does,
@@ -667,7 +667,7 @@ fn traceOut(it: *tcl.Interp, path: []const u8, msg: []const u8) void {
     var buf: [64]u8 = undefined;
     _ = tcl.sys.write(2, "\n    (file \"");
     _ = tcl.sys.write(2, path);
-    _ = tcl.sys.write(2, std.fmt.bufPrint(&buf, "\" line {d})\n", .{it.proc_line}) catch "\")\n");
+    _ = tcl.sys.write(2, std.fmt.bufPrint(&buf, "\" line {d})\n", .{it.err.proc_line}) catch "\")\n");
 }
 
 fn leave(it: *tcl.Interp, code: u8) noreturn {
@@ -2140,7 +2140,7 @@ pub fn runHost(h: *const Host, setup: ?*const fn (*tcl.Interp) anyerror!void) !v
         };
         // The capability lines of the script, before any code of it runs.
         try grantLines(&it, h, out, arena, arg, text, &root);
-        it.error_line = 0;
+        it.err.line = 0;
         it.script_name = arg;
         try startObserve(&it, h, arena, arg);
         if (debug_opts) |d| if (d.dap) return serveDap(&it, h, out, arg, text);
@@ -2148,7 +2148,7 @@ pub fn runHost(h: *const Host, setup: ?*const fn (*tcl.Interp) anyerror!void) !v
         if (keep_going) {
             // Run each command of the file; an error does not stop the file.
             const script = it.compile(text) catch {
-                try out.print("{s}:{d}: {s}\n", .{ arg, it.error_line, it.str(it.result) catch "" });
+                try out.print("{s}:{d}: {s}\n", .{ arg, it.err.line, it.str(it.result) catch "" });
                 continue;
             };
             var errors: usize = 0;
@@ -2167,7 +2167,7 @@ pub fn runHost(h: *const Host, setup: ?*const fn (*tcl.Interp) anyerror!void) !v
                     errors += 1;
                     try it.finishError();
                     if (verbose) try out.print("{s}:{d}: {s}\n", .{ arg, c.line, it.str(it.result) catch "" });
-                    it.error_line = 0;
+                    it.err.line = 0;
                 };
             }
             if (errors > 0) try out.print("{s}: {d} commands failed outside the tests\n", .{ arg, errors });
@@ -2254,7 +2254,7 @@ pub fn runHost(h: *const Host, setup: ?*const fn (*tcl.Interp) anyerror!void) !v
         try out.flush();
         const line = in.takeDelimiterExclusive('\n') catch break;
         _ = in.take(1) catch {};
-        it.error_line = 0;
+        it.err.line = 0;
         if (it.eval(line)) |v| {
             const s = try it.str(v);
             if (s.len > 0) try out.print("{s}\n", .{s});

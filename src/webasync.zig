@@ -218,7 +218,7 @@ pub fn recv(it: *Interp, token: u32, script: []const u8) i32 {
         encodeStr(&st.msg, "out of memory") catch {};
     };
     if (c.code == 1 and token == 0) if (it.output) |out| {
-        const info = it.str(c.error_info) catch "";
+        const info = it.str(c.err.info) catch "";
         var buf: [64]u8 = undefined;
         const head = std.fmt.bufPrint(&buf, "Error from thread tid0x{x}\n", .{st.self_id}) catch "";
         out.write(out.ctx, head);

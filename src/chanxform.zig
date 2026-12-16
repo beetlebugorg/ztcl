@@ -141,7 +141,7 @@ pub const Xform = struct {
         x.drained = false;
         if (x.has(.clear)) _ = x.call(.clear, null) catch |e| {
             if (e == error.OutOfMemory) return e;
-            x.it.in_error = false;
+            x.it.err.active = false;
             x.it.result = Value.empty;
         };
     }
@@ -208,7 +208,7 @@ fn fDeinit(f: *chan.Filter, it: *Interp) void {
     const x = of(f);
     x.drainAtClose();
     x.finalize() catch |e| {
-        if (e == error.TclError) it.chans.close_error = .{ .result = it.result, .code = it.error_code };
+        if (e == error.TclError) it.chans.close_error = .{ .result = it.result, .code = it.err.code };
     };
     if (x.below) |b| b.deinit(b, it);
 }

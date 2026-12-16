@@ -246,13 +246,13 @@ fn require(it: *Interp, name: []const u8, reqs: []const Value, exact: bool) Erro
                     // A version that the script provided before its
                     // error is not provided.
                     if (!had) p.version = null;
-                    if (it.in_error) it.error_info.print(a, "\n    (\"package ifneeded {s} {s}\" script)", .{ name, try it.str(b[0]) }) catch {};
+                    if (it.err.active) it.err.info.print(a, "\n    (\"package ifneeded {s} {s}\" script)", .{ name, try it.str(b[0]) }) catch {};
                     return e;
                 },
                 error.TclBreak, error.TclContinue, error.TclCustom => return it.failCode("TCL PACKAGE BADRESULT", "attempt to provide package {s} {s} failed: bad return code: {d}", .{ name, try it.str(b[0]), @as(u32, switch (e) {
                     error.TclBreak => 3,
                     error.TclContinue => 4,
-                    else => it.custom_code,
+                    else => it.err.custom_code,
                 }) }),
                 else => return e,
             };
@@ -327,13 +327,13 @@ fn runUnknown(it: *Interp, name: []const u8, words: []const Value) Error!void {
     _ = it.evalScript(script) catch |e| {
         const code: u32 = switch (e) {
             error.TclError => {
-                if (it.in_error) it.error_info.appendSlice(a, "\n    (\"package unknown\" script)") catch {};
+                if (it.err.active) it.err.info.appendSlice(a, "\n    (\"package unknown\" script)") catch {};
                 return e;
             },
             error.TclReturn => 2,
             error.TclBreak => 3,
             error.TclContinue => 4,
-            error.TclCustom => it.custom_code,
+            error.TclCustom => it.err.custom_code,
             else => return e,
         };
         it.ret_code = .ok;

@@ -523,7 +523,7 @@ pub fn ensembleCall(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
             for (e.params) |p| try addWord(a, &usage, try it.str(p), false);
             try usage.appendSlice(a, " subcommand ?arg ...?\"");
             it.result = .{ .str = usage.items };
-            it.error_code = .{ .str = "TCL WRONGARGS" };
+            it.err.code = .{ .str = "TCL WRONGARGS" };
             return error.TclError;
         }
         const params = argv[1 .. 1 + np];
@@ -578,7 +578,7 @@ pub fn ensembleCall(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
                         },
                         else => {
                             it.result = .{ .str = try std.fmt.allocPrint(a, "unknown subcommand handler returned bad code: {s}", .{codeWord(err)}) };
-                            it.error_code = try value.newList(a, &.{ .{ .str = "TCL" }, .{ .str = "ENSEMBLE" }, .{ .str = "UNKNOWN_RESULT" } });
+                            it.err.code = try value.newList(a, &.{ .{ .str = "TCL" }, .{ .str = "ENSEMBLE" }, .{ .str = "UNKNOWN_RESULT" } });
                             it.startContext("\n    result of ensemble unknown subcommand handler: {s}", .{try it.str(try value.newList(a, words.items))});
                             return error.TclError;
                         },
@@ -606,7 +606,7 @@ pub fn ensembleCall(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
                     }
                 }
                 it.result = .{ .str = msg.items };
-                it.error_code = try value.newList(a, &.{ .{ .str = "TCL" }, .{ .str = "LOOKUP" }, .{ .str = "SUBCOMMAND" }, .{ .str = sub } });
+                it.err.code = try value.newList(a, &.{ .{ .str = "TCL" }, .{ .str = "LOOKUP" }, .{ .str = "SUBCOMMAND" }, .{ .str = sub } });
                 return error.TclError;
             }
             var words: std.ArrayList(Value) = .empty;
@@ -652,7 +652,7 @@ pub fn ensembleCall(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
 /// target runs keeps its message.
 fn rewriteWrongArgs(it: *Interp, inserted: []const Value, name: Value, params: []const Value, chosen: []const u8) Error!void {
     if (inserted.len == 0) return;
-    const code = it.str(it.error_code) catch return;
+    const code = it.str(it.err.code) catch return;
     if (!eql(code, "TCL WRONGARGS")) return;
     const head = "wrong # args: should be \"";
     const msg = it.str(it.result) catch return;
@@ -715,7 +715,7 @@ fn lookupError(it: *Interp, name: []const u8) Error {
     if (@import("features.zig").strippedCommand(it, name)) |f| return @import("features.zig").commandError(it, name, f);
     const a = it.alloc();
     it.result = .{ .str = try std.fmt.allocPrint(a, "invalid command name \"{s}\"", .{name}) };
-    it.error_code = try value.newList(a, &.{ .{ .str = "TCL" }, .{ .str = "LOOKUP" }, .{ .str = "COMMAND" }, .{ .str = name } });
+    it.err.code = try value.newList(a, &.{ .{ .str = "TCL" }, .{ .str = "LOOKUP" }, .{ .str = "COMMAND" }, .{ .str = name } });
     return error.TclError;
 }
 
@@ -780,8 +780,8 @@ fn evalIn(it: *Interp, space: []const u8, script: *interp.Script, argv: []const 
     f.space = it.ns;
     it.next_frame = f;
     return it.evalBody(script, argv, &.{ @intFromPtr(saved_ns.ptr), @intFromPtr(space.ptr) }) catch |e| {
-        if (e == error.TclError and it.in_error) {
-            it.error_info.print(it.alloc(), "\n    (in namespace eval \"::{s}\" script line {d})", .{ space, it.proc_line }) catch {};
+        if (e == error.TclError and it.err.active) {
+            it.err.info.print(it.alloc(), "\n    (in namespace eval \"::{s}\" script line {d})", .{ space, it.err.proc_line }) catch {};
         }
         return e;
     };

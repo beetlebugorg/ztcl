@@ -427,7 +427,7 @@ pub fn run(it: *Interp, roots: []Value, opts: Options) Error!void {
         for (globals.items) |*e| try c.text(&e.name);
     }
 
-    var error_code = it.error_code;
+    var error_code = it.err.code;
     try c.val(&error_code);
     // The name of the system encoding of a child or of `encoding system`
     // is in the arena.
@@ -494,11 +494,11 @@ pub fn run(it: *Interp, roots: []Value, opts: Options) Error!void {
     it.ns_index.invalidate();
     it.global.index = .empty;
     it.global.indexed = 0;
-    it.error_code = error_code;
+    it.err.code = error_code;
     it.result = Value.empty;
-    it.error_info = .empty;
-    it.in_error = false;
-    it.skip_info = false;
+    it.err.info = .empty;
+    it.err.active = false;
+    it.err.skip_info = false;
     it.endEvaluation();
     it.setNs("");
     it.global.argv = &.{};

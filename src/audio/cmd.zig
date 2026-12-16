@@ -1380,7 +1380,7 @@ fn expectEval(it: *Interp, script: []const u8, want: []const u8) !void {
 fn expectError(it: *Interp, script: []const u8, msg: []const u8, code: []const u8) !void {
     _ = it.eval(script) catch {
         try std.testing.expectEqualStrings(msg, try it.str(it.result));
-        try std.testing.expectEqualStrings(code, try it.str(it.error_code));
+        try std.testing.expectEqualStrings(code, try it.str(it.err.code));
         return;
     };
     return error.TestUnexpectedResult;

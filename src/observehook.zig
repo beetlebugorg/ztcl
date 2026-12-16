@@ -114,7 +114,7 @@ pub fn publish(it: *Interp) void {
     }
     s.stack_len = @intCast(n);
     s.depth = depth;
-    s.line = it.proc_line;
+    s.line = it.err.proc_line;
     s.wasm_len = if (wasm_lines) |w| @intCast(w(it, &s.wasm)) else 0;
 }
 

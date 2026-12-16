@@ -384,9 +384,9 @@ fn outcome(it: *Interp, c: *Coro) Error!Value {
         // A coroutine that returns deletes its command, and the delete
         // traces of the command run, as in Tcl (bug 0b809cd3fc).
         if (finish(it, c)) |cmd| if (cmd.traces != null) {
-            const saved = .{ it.result, it.in_error, it.error_info };
+            const saved = .{ it.result, it.err.active, it.err.info };
             try @import("trace.zig").commandEvent(it, cmd, cmd.name, "", 2);
-            it.result, it.in_error, it.error_info = saved;
+            it.result, it.err.active, it.err.info = saved;
         };
         const out = c.transfer;
         if (c.failure) |e| {
@@ -427,8 +427,8 @@ pub fn commandGone(it: *Interp, command: *interp.Command) void {
     c.killing = true;
     enter(it, c);
     if (c.done) _ = finish(it, c);
-    it.in_error = false;
-    it.error_info = .empty;
+    it.err.active = false;
+    it.err.info = .empty;
     it.result = saved;
     it.endEvaluation();
 }

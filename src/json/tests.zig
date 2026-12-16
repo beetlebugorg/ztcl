@@ -123,9 +123,9 @@ test "errors of the parser" {
         try std.testing.expectError(error.TclError, build.validate(&it, b, .{}));
     }
     try std.testing.expectError(error.TclError, build.parse(&it, "[null]", .{}));
-    try std.testing.expectEqualStrings("ZT JSON NULL", try it.str(it.error_code));
+    try std.testing.expectEqualStrings("ZT JSON NULL", try it.str(it.err.code));
     try std.testing.expectError(error.TclError, build.parse(&it, "[1,\n  x]", .{}));
-    try std.testing.expectEqualStrings("ZT JSON SYNTAX 2 3", try it.str(it.error_code));
+    try std.testing.expectEqualStrings("ZT JSON SYNTAX 2 3", try it.str(it.err.code));
 }
 
 test "the depth limit" {
@@ -138,7 +138,7 @@ test "the depth limit" {
     @memset(deep[0..100_000], '[');
     @memset(deep[100_000..], ']');
     try std.testing.expectError(error.TclError, build.parse(&it, deep, .{}));
-    try std.testing.expectEqualStrings("ZT JSON DEPTH", try it.str(it.error_code));
+    try std.testing.expectEqualStrings("ZT JSON DEPTH", try it.str(it.err.code));
     // 512 levels pass, and 513 levels fail.
     try std.testing.expectEqual(@as(usize, 1), (try build.parse(&it, deep[100_000 - 512 .. 100_000 + 512], .{})).list.len);
     try std.testing.expectError(error.TclError, build.parse(&it, deep[100_000 - 513 .. 100_000 + 513], .{}));
