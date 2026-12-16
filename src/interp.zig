@@ -1998,12 +1998,41 @@ pub const Interp = struct {
     /// the memory limit is reached, or a collection is due. `vm_point`
     /// is true only in `vm.exec`, where each live value is in memory
     /// that the collector reads.
-    /// The check of a safe point when `trip` is set. First it writes
-    /// zeros on the native stack below this frame, where the frames of
-    /// the check and of the collection go. The collector scans each word
-    /// of those frames, and a word that a frame did not write yet holds
-    /// the word of an older call at that depth: of an allocation, or of
-    /// an earlier check that returned at once for the observe service. An
+    pub inline fn memPoint(it: *Interp, vm_point: bool) Error!void {
+        const observe = @import("observehook.zig");
+        if (observe.hooks.load(.acquire) != null and observe.aside(it, &observeStep)) return;
+        return it.memPointCold(vm_point);
+    }
+
+    /// The observe service sends the interpreter to `memPoint` to write
+    /// its stack: it stores the largest number in `trip`. `sync` sets
+    /// `trip` again from the counts. With no other reason for the check,
+    /// the result is true, and the check ends there. So the meter, the
+    /// threshold of the next collection, and each count stay as with no
+    /// service. The function runs on the stack of `observehook.aside`,
+    /// not on the native stack of the script. The collector scans each
+    /// word of the native stack, and a word that a frame did not write
+    /// yet holds the word of an older call at that depth. A frame of a
+    /// request, or the zeros of `memPointCold`, changed those old words.
+    /// So the live bytes with the service on differed from the live bytes
+    /// with it off (rule 10, #2484).
+    fn observeStep(p: *anyopaque) callconv(.c) bool {
+        const it: *Interp = @ptrCast(@alignCast(p));
+        var root = it;
+        while (root.parent) |q| root = q;
+        @import("observehook.zig").publish(it);
+        root.counter.sync();
+        // The decision reads the counts: the service can store in `trip`
+        // again at any time.
+        return root.counter.tripOf() < it.mem_limit and it.cancel_flags.load(.acquire) == 0;
+    }
+
+    /// The check of a safe point when `trip` is set and a request of the
+    /// observe service is not the only reason. First it writes zeros on
+    /// the native stack below this frame, where the frames of the check
+    /// and of the collection go. The collector scans each word of those
+    /// frames, and a word that a frame did not write yet holds the word
+    /// of an older call at that depth, for example of an allocation. An
     /// old word that named a dead list kept it, so the live bytes
     /// depended on the calls before the collection, and the memory count
     /// with the observe service on differed from the count with it off
@@ -2011,7 +2040,7 @@ pub const Interp = struct {
     /// coroutine, a thread, the main thread of the host), so a frame
     /// within it has more room below than the zeros need. A frame past it
     /// (the check that fails comes later) writes no zeros (rule 5).
-    pub noinline fn memPoint(it: *Interp, vm_point: bool) Error!void {
+    noinline fn memPointCold(it: *Interp, vm_point: bool) Error!void {
         @branchHint(.cold);
         if (comptime !@import("builtin").cpu.arch.isWasm()) {
             if (it.native_base -| @frameAddress() + scrub_bytes < it.max_native) scrubStack();
@@ -2046,19 +2075,6 @@ pub const Interp = struct {
         const h = it.heap;
         var root = it;
         while (root.parent) |p| root = p;
-        // The observe service sends the interpreter here to write its
-        // stack: it stores the largest number in `trip`. `sync` sets `trip`
-        // again from the counts, and with no other reason to be here the
-        // check ends, so the meter, the threshold of the next collection,
-        // and each count stay as with no service.
-        const observe = @import("observehook.zig");
-        if (observe.hooks.load(.acquire) != null) {
-            observe.publish(it);
-            root.counter.sync();
-            // The decision reads the counts: the service can store in
-            // `trip` again at any time.
-            if (root.counter.tripOf() < it.mem_limit and it.cancel_flags.load(.acquire) == 0) return;
-        }
         if (it.meter != null) @import("meter.zig").sync(it);
         if (root != it and root.meter != null) @import("meter.zig").sync(root);
         if (comptime thread_mod.supported) {
@@ -2790,6 +2806,7 @@ pub const Interp = struct {
         }
         if (it.env_family) |f| @import("envshare.zig").leave(it, f);
         @import("observehook.zig").removed(it);
+        @import("observehook.zig").freeAside(it);
         if (comptime @import("build_options").mod_tensor) {
             if (it.isRoot()) @import("tensor/gpu.zig").deinit(it);
         }

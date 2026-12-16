@@ -11,8 +11,8 @@
 //! change on its own thread, so the interpreter writes them: the service
 //! sets `Slot.want` and the largest number in `counter.trip`, and the
 //! next limit check takes the cold path `memPoint`, which calls
-//! `publish`. `memPoint` sets `trip` again, so a request costs one visit
-//! of the cold path. An idle interpreter makes no check and keeps its
+//! `publish` on a stack of its own (`aside`). `memPoint` sets `trip`
+//! again, so a request costs one visit of the cold path. An idle interpreter makes no check and keeps its
 //! last text. The slot is a seqlock: `seq` is odd while the interpreter
 //! writes, and `read` copies the text only between two equal even
 //! values. The slot lives in the interpreter, so it lives as long as the
@@ -22,6 +22,7 @@
 //! SPDX-License-Identifier: BSD-2-Clause
 
 const std = @import("std");
+const builtin = @import("builtin");
 const Interp = @import("interp.zig").Interp;
 
 pub const Hooks = struct {
@@ -60,7 +61,68 @@ pub const Slot = struct {
     stack: [512]u8 = undefined,
     /// The lines of `wasm_lines`.
     wasm: [512]u8 = undefined,
+    /// The top of the stack of `aside`, or 0. `request` makes the stack,
+    /// and `Interp.deinit` frees it.
+    aside: usize = 0,
 };
+
+/// The bytes of the stack of `aside`.
+const aside_bytes = 64 * 1024;
+
+/// True on a target with the switch routine of `aside`.
+pub const aside_ok = switch (builtin.cpu.arch) {
+    .x86_64, .aarch64 => builtin.os.tag == .linux or builtin.os.tag == .macos,
+    else => false,
+};
+
+/// Runs `f(it)` on the stack of the slot of `it`, and gives its result.
+/// A request only reads the interpreter, so the native stack of the
+/// script must stay as with no request: the collector reads its words.
+/// The routine writes only the return address there. With no stack of
+/// its own (a target with no routine, or a failed allocation) `f` runs on
+/// the native stack.
+pub inline fn aside(it: *Interp, f: *const fn (*anyopaque) callconv(.c) bool) bool {
+    if (comptime aside_ok) {
+        const top = @atomicLoad(usize, &it.observe_slot.aside, .acquire);
+        if (top != 0) return ztcl_aside(it, top, f);
+    }
+    return f(it);
+}
+
+pub fn freeAside(it: *Interp) void {
+    const top = it.observe_slot.aside;
+    if (top == 0) return;
+    it.observe_slot.aside = 0;
+    std.heap.page_allocator.free(@as([*]u8, @ptrFromInt(top - aside_bytes))[0..aside_bytes]);
+}
+
+extern fn ztcl_aside(it: *anyopaque, top: usize, f: *const fn (*anyopaque) callconv(.c) bool) callconv(.c) bool;
+
+// `ztcl_aside(it, top, f)` moves the stack pointer to `top`, keeps the
+// old one there, calls `f(it)`, and moves the stack pointer back.
+fn asideAsm() callconv(.naked) void {
+    if (builtin.cpu.arch == .aarch64) asm volatile (
+        \\ mov x9, sp
+        \\ mov sp, x1
+        \\ stp x9, x30, [sp, #-16]!
+        \\ blr x2
+        \\ ldp x9, x30, [sp], #16
+        \\ mov sp, x9
+        \\ ret
+    ) else asm volatile (
+        \\ movq %%rsp, %%rax
+        \\ movq %%rsi, %%rsp
+        \\ pushq %%rax
+        \\ pushq %%rax
+        \\ callq *%%rdx
+        \\ movq 8(%%rsp), %%rsp
+        \\ retq
+    );
+}
+
+comptime {
+    if (aside_ok) @export(&asideAsm, .{ .name = "ztcl_aside", .visibility = .hidden });
+}
 
 /// A copy of a slot.
 pub const Copy = struct {
@@ -82,6 +144,13 @@ pub const Copy = struct {
 
 /// Asks `it` to publish at its next limit check. Another thread calls it.
 pub fn request(it: *Interp) void {
+    if (aside_ok and @atomicLoad(usize, &it.observe_slot.aside, .acquire) == 0) {
+        if (std.heap.page_allocator.alloc(u8, aside_bytes)) |m| {
+            const top = @intFromPtr(m.ptr) + m.len;
+            if (@cmpxchgStrong(usize, &it.observe_slot.aside, 0, top, .release, .monotonic) != null)
+                std.heap.page_allocator.free(m);
+        } else |_| {}
+    }
     it.observe_slot.want.store(true, .monotonic);
     @atomicStore(usize, &it.counter.trip, std.math.maxInt(usize), .monotonic);
 }
