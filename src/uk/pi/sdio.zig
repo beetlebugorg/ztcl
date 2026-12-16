@@ -66,6 +66,7 @@ var base_hz: u32 = 0;
 /// Turns on the chip and starts the card. False with a reason in `err`.
 pub fn init() bool {
     pins();
+    sleepClock();
     powerChip();
     // With no OS the EMMC clock of the firmware can be off.
     _ = mailbox.clockOn(1);
@@ -124,6 +125,29 @@ fn pins() void {
     waitUs(10);
     greg(0x94).* = 0;
     greg(0x9c).* = 0;
+}
+
+/// The sleep clock of the chip: 32.768 kHz from GPCLK2 on GPIO 43
+/// (ALT0), from the crystal of 19.2 MHz. The chip does not start
+/// without it. The clock manager takes the password 0x5a in the top byte
+/// of each write.
+fn sleepClock() void {
+    const cm = board.peri_base + 0x10_1000;
+    const ctl: *volatile u32 = @ptrFromInt(cm + 0x80); // CM_GP2CTL
+    const div: *volatile u32 = @ptrFromInt(cm + 0x84); // CM_GP2DIV
+    const pw: u32 = 0x5a00_0000;
+    var sel = greg(0x10).*; // GPFSEL4: GPIO 43 to ALT0
+    sel &= ~(@as(u32, 7) << 9);
+    sel |= @as(u32, 4) << 9;
+    greg(0x10).* = sel;
+    ctl.* = pw | 1; // off, source: the crystal
+    const t0 = timer.monoNow(null);
+    while (ctl.* & (1 << 7) != 0 and timer.monoNow(null) - t0 < 10_000) {}
+    // 19.2 MHz / 32.768 kHz = 585.9375: 585 and 3840/4096.
+    div.* = pw | (585 << 12) | 3840;
+    ctl.* = pw | (1 << 9) | 1; // MASH 1
+    ctl.* = pw | (1 << 9) | (1 << 4) | 1; // on
+    waitUs(1000);
 }
 
 /// WL_ON (GPIO 41): low, then high, then the start time of the chip.
