@@ -1,6 +1,7 @@
 //! Tests of the follow-ups of #73 and #2222: a foreground `fcopy` from a
 //! nonblocking input, a `source` of the main script from a proc, and a
-//! child interp made under a compute limit that runs out.
+//! child interp made under a compute limit that runs out, and a read of
+//! a `zlib push` on a nonblocking channel with no data yet.
 //! Copyright (c) 2026 Jeremy Collins
 //! SPDX-License-Identifier: BSD-2-Clause
 
@@ -99,4 +100,26 @@ test "file owned is 0 for the root folder of the sandbox, a design choice (#2222
     try it.allow(@backingInt(cap.channels) | @backingInt(cap.file));
     // The root is no file of the script: a script owns only what is in it.
     try t.expectEqualStrings("0 1", try ev(&it, "list [file owned /] [file owned /f.txt]"));
+}
+
+test "zlib push on a nonblocking channel with no data yet reads nothing and is not at the end (ztcl#2383)" {
+    if (!tcl.sys.supported) return error.SkipZigTest;
+    var it: tcl.Interp = undefined;
+    try it.init(t.allocator);
+    defer it.deinit();
+    try it.allow(@backingInt(cap.channels));
+    try t.expectEqualStrings("{} 0 8000 1", try ev(&it,
+        \\lassign [chan pipe] r w
+        \\fconfigure $r -translation binary -blocking 0
+        \\fconfigure $w -translation binary
+        \\zlib push gunzip $r
+        \\set first [read $r]
+        \\set eof [eof $r]
+        \\puts -nonewline $w [zlib gzip [string repeat a 8000]]
+        \\close $w
+        \\set got {}
+        \\while {![eof $r]} {append got [read $r]}
+        \\close $r
+        \\list $first $eof [string length $got] [expr {$got eq [string repeat a 8000]}]
+    ));
 }

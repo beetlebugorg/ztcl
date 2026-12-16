@@ -67,6 +67,9 @@ pub const Xform = struct {
     busy: bool = false,
     /// The state of `zlib push`: it takes the place of the handler.
     zl: ?*zlib.Push = null,
+    /// The last read below found no data yet on a channel that does not
+    /// block: it is not the end of the data.
+    wait: bool = false,
     /// The bytes that the channel had read and not given at the push:
     /// the transform reads them before the layer below, as in Tcl.
     head: []const u8 = &.{},
@@ -103,12 +106,16 @@ pub const Xform = struct {
             x.head = x.head[n..];
             return n;
         }
-        // The read of the descriptor waits for data, so a channel that
-        // does not block cannot take a `zlib push` yet.
+        // The read of the descriptor waits for data. On a channel that
+        // does not block, a `zlib push` with no data yet reads nothing
+        // and is not at the end, as in Tcl (zlib-8.3).
         if (x.zl != null and !x.c.blocking and x.below == null and !x.c.mem) {
             var w = [_]@import("sys.zig").Want{.{ .fd = x.c.fd, .read = true }};
             @import("sys.zig").poll(x.it.alloc(), &w, 0);
-            if (!w[0].can_read) return x.it.failCode("TCL ZLIB UNSUPPORTED", "zlib push does not read a channel with -blocking 0 yet", .{});
+            if (!w[0].can_read) {
+                x.wait = true;
+                return 0;
+            }
         }
         if (x.below) |b| return b.read(b, x.it, x.c.fd, buf);
         return chan.rawRead(x.it, x.c, buf);
@@ -182,6 +189,11 @@ fn fRead(f: *chan.Filter, it: *Interp, _: i32, buf: []u8) Error!usize {
             if (lim > 0 and lim < size) size = @intCast(lim);
         }
         const n = try x.readBelow(tmp[0..size]);
+        if (n == 0 and x.wait) {
+            x.wait = false;
+            f.again = true;
+            return 0;
+        }
         if (n == 0) {
             x.drained = true;
             if (x.has(.drain)) try x.pending.appendSlice(it.alloc(), try x.call(.drain, null));
