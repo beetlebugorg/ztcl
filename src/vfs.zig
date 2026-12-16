@@ -498,6 +498,9 @@ fn cmdZipfs(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
             if (!eql(u8, m.point, p)) continue;
             // An embedder mount stays: its memory belongs to the embedder.
             if (m.file.len == 0 and !m.data) return it.fail("\"{s}\" is a mount of the program", .{word});
+            // A channel open on a file of the mount keeps it (zipfs-unmount-2).
+            for (it.chans.table.values()) |c| if (c.zip_point.len > 0 and eql(u8, c.zip_point, m.point))
+                return it.failCode("POSIX EBUSY {device or resource busy}", "filesystem is busy", .{});
             _ = it.vfs.mounts.orderedRemove(i);
             return Value.empty;
         }
@@ -632,7 +635,9 @@ fn zipfs9(it: *Interp, argv: []const Value, sub: []const u8) Error!?Value {
         }
         if (!listed) {
             const in_dir = std.mem.trimEnd(u8, try it.str(argv[3]), "/");
-            try walk(it, in_dir, try std.mem.concat(a, u8, &.{ in_dir, "/" }), &entries);
+            // The folder itself, and each folder below it, has an entry.
+            try entries.append(a, .{ .name = try std.mem.concat(a, u8, &.{ in_dir, "/" }), .data = "" });
+            try walkDirs(it, in_dir, try std.mem.concat(a, u8, &.{ in_dir, "/" }), &entries, true);
         }
         // Tcl: zipfs.c, ComputeNameInArchive: the name is the path of the
         // file, with STRIP removed from its start and no leading slash. A
@@ -652,7 +657,12 @@ fn zipfs9(it: *Interp, argv: []const Value, sub: []const u8) Error!?Value {
             kept += 1;
         }
         entries.shrinkRetainingCapacity(kept);
-        if (entries.items.len == 0) return it.failCode("TCL ZIPFS EMPTY", "empty archive", .{});
+        // An archive of folders alone, as of a folder that does not
+        // exist, is empty (zipfs-2.1).
+        const files = for (entries.items) |e| {
+            if (!std.mem.endsWith(u8, e.name, "/")) break true;
+        } else false;
+        if (!files) return it.failCode("TCL ZIPFS EMPTY", "empty archive", .{});
         const bytes = zipwrite.write(a, entries.items, true) catch |e| return switch (e) {
             error.OutOfMemory => error.OutOfMemory,
             error.TooLarge => it.fail("archive too large", .{}),
@@ -733,6 +743,12 @@ fn isZipPath(p: []const u8) bool {
 
 /// The files below `dir`, as entries with names relative to `dir`.
 fn walk(it: *Interp, dir: []const u8, prefix: []const u8, out: *std.ArrayList(zipwrite.Entry)) Error!void {
+    return walkDirs(it, dir, prefix, out, false);
+}
+
+/// `walk`, and with `dirs` an entry `NAME/` for each folder below `dir`,
+/// as `zipfs mkzip` of Tcl writes (bug-7d5f1c1308 of zipfs.test).
+fn walkDirs(it: *Interp, dir: []const u8, prefix: []const u8, out: *std.ArrayList(zipwrite.Entry), dirs: bool) Error!void {
     const fsroot = @import("fsroot.zig");
     const a = it.alloc();
     const rel = (try fsroot.normal(it, dir)) orelse return;
@@ -749,7 +765,9 @@ fn walk(it: *Interp, dir: []const u8, prefix: []const u8, out: *std.ArrayList(zi
         };
         const name = try std.mem.concat(a, u8, &.{ prefix, n });
         if (fsroot.isDir(info.mode)) {
-            try walk(it, full, try std.mem.concat(a, u8, &.{ name, "/" }), out);
+            const sub = try std.mem.concat(a, u8, &.{ name, "/" });
+            if (dirs) try out.append(a, .{ .name = sub, .data = "" });
+            try walkDirs(it, full, sub, out, dirs);
         } else if (fsroot.isFile(info.mode)) {
             try out.append(a, .{ .name = name, .data = try readHost(it, full) });
         }

@@ -143,6 +143,9 @@ pub const Channel = struct {
     /// A file of `vfs.zig`: the read buffer has all of the data, and
     /// `fd` is -1.
     mem: bool = false,
+    /// The mount point of zipfs of a file the channel reads, or empty:
+    /// `zipfs unmount` of it fails while the channel is open.
+    zip_point: []const u8 = "",
     /// The command of a server socket. It gets each new connection.
     accept: []const u8 = "",
     /// A connect that continues in the background.
@@ -1174,6 +1177,7 @@ fn cmdOpen(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
         const c = try a.create(Channel);
         const name = try it.chans.newName(a, "file");
         c.* = .{ .name = name, .fd = -1, .readable = true, .writable = false, .mem = true, .hit_eof = true };
+        if (h.m) |mp| c.zip_point = mp.point;
         if (m.binary) setBinary(c);
         try c.rbuf.appendSlice(a, data);
         try it.chans.table.put(a, name, c);
