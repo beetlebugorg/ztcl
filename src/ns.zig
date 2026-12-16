@@ -1698,3 +1698,18 @@ test "the typed namespace functions of the C API work with no script" {
     _ = try deleteSpaces(&it, &.{.{ .str = "::n1" }});
     try std.testing.expectEqual(@as(?[]const u8, null), try findSpace(&it, "::n1::n2", ""));
 }
+
+test "the deletes of objects with variables keep the index of the global frame small (#2518)" {
+    var it: Interp = undefined;
+    try it.init(std.testing.allocator);
+    defer it.deinit();
+    // Each object leaves a tombstone in the index for its variable; the
+    // index rehashes, so the tombstones stay below half of the free
+    // slots and the map does not grow with the count of deletes.
+    _ = try it.eval("for {set i 0} {$i < 300} {incr i} {set ::g$i $i}; oo::class create C {constructor {} {my variable v; set v $::g7}}");
+    _ = try it.eval("for {set i 0} {$i < 5000} {incr i} {[C new] destroy}");
+    const g = &it.global;
+    const room = g.index.capacity() - g.index.count();
+    try std.testing.expect(g.removed <= room / 2);
+    try std.testing.expect(g.index.capacity() < 4096);
+}

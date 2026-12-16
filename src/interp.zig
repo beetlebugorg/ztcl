@@ -338,6 +338,11 @@ pub const Frame = struct {
     /// `indexed` entries. A frame with few variables has no index.
     index: std.StringHashMapUnmanaged(u32) = .empty,
     indexed: u32 = 0,
+    /// The names that left `index` since its last rehash. Each one
+    /// leaves a tombstone, which a search must step over, so `tidy`
+    /// rehashes the map when they fill half of its free slots, as
+    /// `Commands.tidy` does (ztcl#2518).
+    removed: u32 = 0,
     /// The words of the call, for `info level`.
     argv: []const Value = &.{},
     parent: ?*Frame = null,
@@ -409,6 +414,17 @@ pub const Frame = struct {
         @branchHint(.cold);
         f.index.clearRetainingCapacity();
         f.indexed = 0;
+        f.removed = 0;
+    }
+
+    /// Rehashes `index` when the tombstones of removed names fill half
+    /// of its free slots.
+    fn tidy(f: *Frame) void {
+        f.removed +|= 1;
+        const room = f.index.capacity() - f.index.count();
+        if (f.removed < room / 2) return;
+        f.index.rehash(std.hash_map.StringContext{});
+        f.removed = 0;
     }
 };
 
@@ -5821,7 +5837,7 @@ pub const Interp = struct {
         const g = &it.global;
         const last = g.vars.items.len - 1;
         if (g.indexed != 0) {
-            _ = g.index.remove(g.vars.items[i].name);
+            if (g.index.remove(g.vars.items[i].name)) g.tidy();
             if (i != last) {
                 const moved = g.vars.items[last].name;
                 if (last < g.indexed) {
