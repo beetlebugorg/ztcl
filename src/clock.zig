@@ -57,6 +57,8 @@ pub const State = struct {
     zones: std.StringHashMapUnmanaged(*Zone) = .empty,
     /// True once msgcat.tcl ran (`loadMsgcat`).
     msgcat: bool = false,
+    /// True once the first `clock` set `::tcl::clock::ZoneinfoPaths`.
+    zoneinfo_paths: bool = false,
     /// The time of one run, in µs, that `timerate -calibrate` measured.
     /// A later `timerate` with no `-overhead` takes it from each run.
     timerate_overhead: f64 = 0,
@@ -304,6 +306,30 @@ fn parseOffset(s: []const u8, i: *usize) ?i64 {
     return sign * (parts[0] * 3600 + parts[1] * 60 + parts[2]);
 }
 
+/// The time of a rule of a POSIX TZ string: [+-]h[h[h]][:mm[:ss]]. The
+/// hours go to 167, as in the rules of RFC 9636, so `M3.5.0/100` moves
+/// the clock at 100:00, four days after the Sunday.
+fn parseRuleTime(s: []const u8, i: *usize) ?i64 {
+    var sign: i64 = 1;
+    if (i.* < s.len and (s[i.*] == '+' or s[i.*] == '-')) {
+        if (s[i.*] == '-') sign = -1;
+        i.* += 1;
+    }
+    var parts: [3]i64 = .{ 0, 0, 0 };
+    for (&parts, 0..) |*n, k| {
+        if (k > 0) {
+            if (i.* >= s.len or s[i.*] != ':') break;
+            i.* += 1;
+        }
+        const from = i.*;
+        const most: usize = if (k == 0) 3 else 2;
+        while (i.* < s.len and std.ascii.isDigit(s[i.*]) and i.* - from < most) : (i.* += 1) n.* = n.* * 10 + (s[i.*] - '0');
+        if (i.* == from) return null;
+    }
+    if (parts[0] > 167) return null;
+    return sign * (parts[0] * 3600 + parts[1] * 60 + parts[2]);
+}
+
 fn parseRule(s: []const u8, i: *usize) ?Rule {
     if (i.* < s.len and (s[i.*] == 'J' or std.ascii.isDigit(s[i.*]))) {
         const kind: u8 = if (s[i.*] == 'J') 'J' else 'n';
@@ -315,7 +341,7 @@ fn parseRule(s: []const u8, i: *usize) ?Rule {
         var time: i64 = 7200;
         if (i.* < s.len and s[i.*] == '/') {
             i.* += 1;
-            time = parseOffset(s, i) orelse return null;
+            time = parseRuleTime(s, i) orelse return null;
         }
         return .{ .month = v, .week = 0, .dow = 0, .time = time, .kind = kind };
     }
@@ -336,7 +362,7 @@ fn parseRule(s: []const u8, i: *usize) ?Rule {
     var time: i64 = 7200;
     if (i.* < s.len and s[i.*] == '/') {
         i.* += 1;
-        time = parseOffset(s, i) orelse return null;
+        time = parseRuleTime(s, i) orelse return null;
     }
     return .{ .month = nums[0], .week = nums[1], .dow = nums[2], .time = time };
 }
@@ -554,6 +580,24 @@ fn numericZone(it: *Interp, base: *const Zone) Error!*const Zone {
     return z;
 }
 
+/// The zone of the TZif file `name` in a folder of the list
+/// `::tcl::clock::ZoneinfoPaths`, or null. The script reads the file
+/// with `file` and `open`, so it finds nothing in an interpreter
+/// without those capabilities, and it stays inside the root folder.
+fn pathZone(it: *Interp, name: []const u8) Error!?*Zone {
+    if (try it.getVarQuiet("::tcl::clock::ZoneinfoPaths") == null) return null;
+    const a = it.alloc();
+    const script = try std.fmt.allocPrint(a, "apply {{{{n}} {{foreach d $::tcl::clock::ZoneinfoPaths {{set p [file join $d $n]; if {{[file isfile $p]}} {{set f [open $p rb]; set b [read $f]; close $f; return $b}}}}}}}} {{{s}}}", .{name});
+    defer a.free(script);
+    const v = it.eval(script) catch |e| switch (e) {
+        error.OutOfMemory => return e,
+        else => return null,
+    };
+    const bytes = try @import("more.zig").bytesOf(it, v);
+    if (bytes.len == 0) return null;
+    return try parseTzif(a, bytes);
+}
+
 /// The zone of a name other than the local zone, or null.
 fn findZone(it: *Interp, spec: []const u8) Error!?*const Zone {
     const a = it.alloc();
@@ -582,6 +626,7 @@ fn findZone(it: *Interp, spec: []const u8) Error!?*const Zone {
             if (it.hosts.clock) |h| if (h.zone) |f| {
                 if (f(h.ctx, name, a)) |bytes| made = try hostTzif(a, h, bytes);
             };
+            if (made == null) made = try pathZone(it, name);
         }
     } else {
         made = try parsePosix(a, try a.dupe(u8, spec));
@@ -2284,6 +2329,12 @@ fn nowMicros(it: *Interp) Error!i64 {
 }
 
 pub fn cmdClock(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
+    if (!it.clock.zoneinfo_paths) {
+        // The folders of zoneinfo of tclsh on Unix, as clock.tcl sets them.
+        it.clock.zoneinfo_paths = true;
+        if (try it.getVarQuiet("::tcl::clock::ZoneinfoPaths") == null)
+            try it.setVar("::tcl::clock::ZoneinfoPaths", .{ .str = "/usr/share/zoneinfo /usr/share/lib/zoneinfo /usr/lib/zoneinfo /usr/local/etc/zoneinfo" });
+    }
     if (argv.len < 2) return it.wrongArgs("clock subcommand ?arg ...?");
     const word = try it.str(argv[1]);
     const names8 = [_][]const u8{ "add", "clicks", "format", "microseconds", "milliseconds", "scan", "seconds" };
