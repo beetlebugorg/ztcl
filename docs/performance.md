@@ -1,8 +1,34 @@
 # Performance
 
-The numbers on this page come from [tclbench](https://github.com/tcltk/tclbench), the benchmark suite of the Tcl core. It has 36 files of benchmarks for strings, lists, dicts, expressions, procs, regular expressions, files, and more. `tools/bench/tclbench.tcl` runs each benchmark in ztcl and in tclsh 8.6.16, 9.0.5, and 9.1.0, and keeps the result of each one. A benchmark gets a time only when ztcl gives the same result as tclsh 9.1.0. The page lists the other benchmarks by name.
+The numbers on this page come from [Are We Fast Yet](#are-we-fast-yet) and from [tclbench](https://github.com/tcltk/tclbench), the benchmark suite of the Tcl core. It has 36 files of benchmarks for strings, lists, dicts, expressions, procs, regular expressions, files, and more. `tools/bench/tclbench.tcl` runs each benchmark in ztcl and in tclsh 8.6.16, 9.0.5, and 9.1.0, and keeps the result of each one. A benchmark gets a time only when ztcl gives the same result as tclsh 9.1.0. The page lists the other benchmarks by name.
 
 Each ratio is the time of tclsh divided by the time of ztcl. Above 1, ztcl is faster. A ratio for many benchmarks is the geometric mean of their ratios.
+
+## Are We Fast Yet
+
+[Are We Fast Yet](https://github.com/smarr/are-we-fast-yet) is a set of 14 programs that compare languages on the same work: objects, closures, lists, and loops. `bench/compare/tcl/` has the Tcl versions. ztcl 1.0.0-beta.22 runs each program faster than tclsh 8.6.16 in instructions, and 13 of the 14 faster in time. Over the 14 programs, tclsh runs 2.09 times the instructions of ztcl, and ztcl is 1.91 times as fast.
+
+| Program | Args | Instructions | Time | tclsh ms | ztcl ms |
+|---|---|---:|---:|---:|---:|
+| richards | 4 | 1.51 | 1.25 | 1593 | 1278 |
+| deltablue | 3 1000 | 1.61 | 1.37 | 974 | 710 |
+| json | 20 | 1.34 | 1.21 | 954 | 791 |
+| havlak | 1 1 0 3 | 1.02 | 0.81 | 58 | 72 |
+| cd | 1 10 | 1.65 | 1.19 | 253 | 212 |
+| list | 1500 | 1.78 | 1.74 | 3612 | 2076 |
+| bounce | 1500 | 2.74 | 2.81 | 6020 | 2145 |
+| mandelbrot | 500 | 2.58 | 2.56 | 2800 | 1095 |
+| nbody | 250000 | 1.96 | 2.00 | 4765 | 2378 |
+| permute | 1000 | 3.16 | 3.13 | 6111 | 1952 |
+| queens | 1000 | 3.42 | 3.65 | 5843 | 1603 |
+| sieve | 1000 | 3.51 | 3.40 | 1381 | 406 |
+| storage | 1000 | 3.17 | 2.60 | 3962 | 1523 |
+| towers | 300 | 1.88 | 1.74 | 3298 | 1898 |
+| Geometric mean | | 2.09 | 1.91 | | |
+
+The columns Instructions and Time are the count of tclsh divided by the count of ztcl, so above 1, ztcl is faster. Instructions are the user-space instructions of `perf stat -e instructions:u`, the median of 5 runs. Times are wall-clock milliseconds, the best of 3 runs. The output of each program equals the output of tclsh 8.6.16. havlak runs in fewer instructions but in more time. Its run is short: 58 ms in tclsh.
+
+Intel Core i7-6700K at 4.00 GHz, Linux 7.3.6, x86-64. ztcl 1.0.0-beta.22 (commit 0ef9be42) built with `zig build -Doptimize=ReleaseFast`, tclsh 8.6.16. 2026-12-16.
 
 ## The machines
 

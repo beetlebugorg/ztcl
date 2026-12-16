@@ -420,29 +420,29 @@ assemble.test	assemble-9.4	fail	fail	design	code 1/1: invalid command name "asse
 assemble.test	assemble-9.5	fail	fail	design	code 1/1: invalid command name "assemble" \| want: operand does not fit in one byte
 assemble.test	assemble-9.6	fail	fail	design	code 1/0,2: invalid command name "assemble" \| want: hello
 assemble.test	assemble-9.7	fail	fail	design	code 0/0,2: 1 {invalid command name "assemble"} {TCL LOOKUP COMMAND assemble} \| want: 1 {operand must be positive} {TCL ASSEM POSITIVE}
-assocd.test	assocd-1.1	skip	skip	internals	testsetassocdata
-assocd.test	assocd-1.2	skip	skip	internals	testsetassocdata
-assocd.test	assocd-1.3	skip	skip	internals	testsetassocdata
-assocd.test	assocd-1.4	skip	skip	internals	testsetassocdata
-assocd.test	assocd-2.1	skip	skip	internals	testgetassocdata
-assocd.test	assocd-2.2	skip	skip	internals	testgetassocdata
-assocd.test	assocd-2.3	skip	skip	internals	testgetassocdata
-assocd.test	assocd-2.4	skip	skip	internals	testgetassocdata
-assocd.test	assocd-3.1	skip	skip	internals	testdelassocdata
-assocd.test	assocd-3.2	skip	skip	internals	testdelassocdata
-assocd.test	assocd-3.3	skip	skip	internals	testdelassocdata
-async.test	async-1.1	skip	skip	internals	testasync
-async.test	async-1.2	skip	skip	internals	testasync
-async.test	async-1.3	skip	skip	internals	testasync
-async.test	async-1.4	skip	skip	internals	testasync
-async.test	async-1.5	skip	skip	internals	testasync
-async.test	async-1.6	skip	skip	internals	testasync
-async.test	async-1.7	skip	skip	internals	testasync
-async.test	async-2.1	skip	skip	internals	testasync
-async.test	async-3.1	skip	skip	internals	testasync
-async.test	async-4.1	skip	skip	internals	testasync
-async.test	async-4.2	skip	skip	internals	testasync
-async.test	async-4.3	skip	skip	internals	testasync
+assocd.test	assocd-1.1	pass	pass		
+assocd.test	assocd-1.2	pass	pass		
+assocd.test	assocd-1.3	pass	pass		
+assocd.test	assocd-1.4	pass	pass		
+assocd.test	assocd-2.1	pass	pass		
+assocd.test	assocd-2.2	pass	pass		
+assocd.test	assocd-2.3	pass	pass		
+assocd.test	assocd-2.4	pass	pass		
+assocd.test	assocd-3.1	pass	pass		
+assocd.test	assocd-3.2	pass	pass		
+assocd.test	assocd-3.3	pass	pass		
+async.test	async-1.1	pass	pass		
+async.test	async-1.2	pass	pass		
+async.test	async-1.3	pass	pass		
+async.test	async-1.4	pass	pass		
+async.test	async-1.5	pass	pass		
+async.test	async-1.6	pass	pass		
+async.test	async-1.7	pass	pass		
+async.test	async-2.1	pass	pass		
+async.test	async-3.1	pass	pass		
+async.test	async-4.1	fail	fail	internals	code 1/0,2: bad option "marklater": must be create, delete, or mark \| want: test pattern
+async.test	async-4.2	fail	fail	internals	code 1/0,2: bad option "marklater": must be create, delete, or mark \| want: test pattern
+async.test	async-4.3	fail	fail	internals	code 1/0,2: bad option "marklater": must be create, delete, or mark \| want: test pattern
 autoMkindex.test	autoMkindex-1.1	pass	pass		
 autoMkindex.test	autoMkindex-1.2	pass	pass		
 autoMkindex.test	autoMkindex-1.3	pass	pass		
@@ -475,9 +475,9 @@ basic.test	basic-18.5	pass	pass
 basic.test	basic-18.6	pass	pass		
 basic.test	basic-19.1	skip	skip	tcl	emptyTest
 basic.test	basic-2.1	skip	skip	tcl	emptyTest
-basic.test	basic-20.1	skip	skip	internals	testcmdtoken
-basic.test	basic-20.2	skip	skip	internals	testcmdtoken
-basic.test	basic-20.3	skip	skip	internals	testcmdtoken
+basic.test	basic-20.1	pass	pass		
+basic.test	basic-20.2	pass	pass		
+basic.test	basic-20.3	pass	pass		
 basic.test	basic-21.1	skip	skip	tcl	emptyTest
 basic.test	basic-22.1	pass	pass		
 basic.test	basic-23.1	skip	skip	tcl	emptyTest
@@ -1825,7 +1825,7 @@ chanio.test	chan-io-6.6	pass	pass
 chanio.test	chan-io-6.7	pass	pass		
 chanio.test	chan-io-6.8	pass	pass		
 chanio.test	chan-io-6.9	pass	pass		
-chanio.test	chan-io-60.1	skip	skip	internals	testbytestring
+chanio.test	chan-io-60.1	fail	fail	bug	code 1/0,2: can't read "::tcltestlib": no such variable \| want: 1 {gets {} catch {error writing "stdout": invalid argument}}
 chanio.test	chan-io-61.1	pass	pass		
 chanio.test	chan-io-7.1	pass	pass		
 chanio.test	chan-io-7.2	pass	pass		
@@ -9817,10 +9817,10 @@ clock.test	clock-55.6	pass	pass
 clock.test	clock-55.7	pass	pass		
 clock.test	clock-55.8	pass	pass		
 clock.test	clock-55.9	pass	pass		
-clock.test	clock-56.1	fail	fail	internals	setup: can't read "::tcl::clock::ZoneinfoPaths": no such variable
-clock.test	clock-56.2	fail	fail	internals	setup: can't read "::tcl::clock::ZoneinfoPaths": no such variable
-clock.test	clock-56.3	fail	fail	internals	setup: can't read "::tcl::clock::ZoneinfoPaths": no such variable
-clock.test	clock-56.4	fail	fail	internals	setup: can't read "::tcl::clock::ZoneinfoPaths": no such variable
+clock.test	clock-56.1	pass	pass		
+clock.test	clock-56.2	pass	pass		
+clock.test	clock-56.3	pass	pass		
+clock.test	clock-56.4	pass	pass		
 clock.test	clock-57.1	pass	pass		
 clock.test	clock-57.2	pass	pass		
 clock.test	clock-57.3	pass	pass		
@@ -11047,7 +11047,7 @@ cmdIL.test	cmdIL-3.11	pass	pass
 cmdIL.test	cmdIL-3.12	pass	pass		
 cmdIL.test	cmdIL-3.13	pass	pass		
 cmdIL.test	cmdIL-3.14	pass	pass		
-cmdIL.test	cmdIL-3.15	fail	fail	bug	code 0/0,2: 1 {comparison error} {comparison error     while executing "error "comparison error""     (procedure "cmp" line 2)     invoked from within " \| want: 1 {comparison error} {comparison er...
+cmdIL.test	cmdIL-3.15	pass	pass		
 cmdIL.test	cmdIL-3.16	pass	pass		
 cmdIL.test	cmdIL-3.17	pass	pass		
 cmdIL.test	cmdIL-3.18	pass	pass		
@@ -11099,7 +11099,7 @@ cmdIL.test	cmdIL-4.32	pass	pass
 cmdIL.test	cmdIL-4.33	pass	pass		
 cmdIL.test	cmdIL-4.34	pass	pass		
 cmdIL.test	cmdIL-4.35	pass	pass		
-cmdIL.test	cmdIL-4.36	fail	fail	bug	code 0/0,2: 256 32 257 \| want: 257 32 256
+cmdIL.test	cmdIL-4.36	pass	pass		
 cmdIL.test	cmdIL-4.37	pass	pass		
 cmdIL.test	cmdIL-4.38	pass	pass		
 cmdIL.test	cmdIL-4.4	pass	pass		
@@ -11150,18 +11150,18 @@ cmdIL.test	cmdIL-7.6	pass	pass
 cmdIL.test	cmdIL-7.7	pass	pass		
 cmdIL.test	cmdIL-7.8	skip	skip	internals	testobj
 cmdIL.test	info-20.6	fail	fail	bug	code 0/0,2: 0 \| want: 1
-cmdInfo.test	cmdinfo-1.1	skip	skip	internals	testcmdinfo
-cmdInfo.test	cmdinfo-1.2	skip	skip	internals	testcmdinfo
-cmdInfo.test	cmdinfo-1.3	skip	skip	internals	testcmdinfo
-cmdInfo.test	cmdinfo-1.4	skip	skip	internals	testcmdinfo
-cmdInfo.test	cmdinfo-2.1	skip	skip	internals	testcmdinfo
-cmdInfo.test	cmdinfo-2.2	skip	skip	internals	testcmdinfo
-cmdInfo.test	cmdinfo-3.1	skip	skip	internals	testcmdinfo
-cmdInfo.test	cmdinfo-3.2	skip	skip	internals	testcmdinfo
-cmdInfo.test	cmdinfo-3.3	skip	skip	internals	testcmdinfo
-cmdInfo.test	cmdinfo-4.1	skip	skip	internals	testcmdtoken
-cmdInfo.test	cmdinfo-5.1	skip	skip	internals	testcmdtoken
-cmdInfo.test	cmdinfo-6.1	skip	skip	internals	testcmdtoken
+cmdInfo.test	cmdinfo-1.1	fail	fail	internals	code 0/0,2: CmdProc1 original CmdDelProc1 original :: nativeObjectProc2 \| want: CmdProc1 original CmdDelProc1 original :: stringProc
+cmdInfo.test	cmdinfo-1.2	pass	pass		
+cmdInfo.test	cmdinfo-1.3	pass	pass		
+cmdInfo.test	cmdinfo-1.4	pass	pass		
+cmdInfo.test	cmdinfo-2.1	pass	pass		
+cmdInfo.test	cmdinfo-2.2	pass	pass		
+cmdInfo.test	cmdinfo-3.1	pass	pass		
+cmdInfo.test	cmdinfo-3.2	pass	pass		
+cmdInfo.test	cmdinfo-3.3	pass	pass		
+cmdInfo.test	cmdinfo-4.1	pass	pass		
+cmdInfo.test	cmdinfo-5.1	pass	pass		
+cmdInfo.test	cmdinfo-6.1	pass	pass		
 cmdMZ.test	cmdMZ-1.1	pass	pass		
 cmdMZ.test	cmdMZ-1.2	pass	pass		
 cmdMZ.test	cmdMZ-1.3	pass	pass		
@@ -11772,12 +11772,12 @@ coroutine.test	coroutine-8.1.2	pass	pass
 coroutine.test	coroutine-9.1	pass	pass		
 coroutine.test	coroutine-9.2	pass	pass		
 coroutine.test	coroutine-9.3	pass	pass		
-dcall.test	dcall-1.1	skip	skip	internals	testdcall
-dcall.test	dcall-1.2	skip	skip	internals	testdcall
-dcall.test	dcall-1.3	skip	skip	internals	testdcall
-dcall.test	dcall-1.4	skip	skip	internals	testdcall
-dcall.test	dcall-1.5	skip	skip	internals	testdcall
-dcall.test	dcall-1.6	skip	skip	internals	testdcall
+dcall.test	dcall-1.1	pass	pass		
+dcall.test	dcall-1.2	pass	pass		
+dcall.test	dcall-1.3	pass	pass		
+dcall.test	dcall-1.4	pass	pass		
+dcall.test	dcall-1.5	pass	pass		
+dcall.test	dcall-1.6	pass	pass		
 dict.test	dict-1.1	pass	pass		
 dict.test	dict-1.2	pass	pass		
 dict.test	dict-10.1	pass	pass		
@@ -12120,61 +12120,61 @@ dict.test	dict-9.5	pass	pass
 dict.test	dict-9.6	pass	pass		
 dict.test	dict-9.7	pass	pass		
 dict.test	dict-9.8	pass	pass		
-dstring.test	dstring-1.1	skip	skip	internals	testdstring
-dstring.test	dstring-1.2	skip	skip	internals	testdstring
-dstring.test	dstring-1.3	skip	skip	internals	testdstring
-dstring.test	dstring-2.1	skip	skip	internals	testdstring
-dstring.test	dstring-2.10	skip	skip	internals	testdstring
-dstring.test	dstring-2.11	skip	skip	internals	testdstring
-dstring.test	dstring-2.12	skip	skip	internals	testdstring
-dstring.test	dstring-2.13	skip	skip	internals	testdstring
-dstring.test	dstring-2.14	skip	skip	internals	testdstring
-dstring.test	dstring-2.15	skip	skip	internals	testdstring
-dstring.test	dstring-2.16	skip	skip	internals	testdstring
-dstring.test	dstring-2.17	skip	skip	internals	testdstring
-dstring.test	dstring-2.18	skip	skip	internals	testdstring
-dstring.test	dstring-2.19	skip	skip	internals	testdstring
-dstring.test	dstring-2.2	skip	skip	internals	testdstring
-dstring.test	dstring-2.3	skip	skip	internals	testdstring
-dstring.test	dstring-2.4	skip	skip	internals	testdstring
-dstring.test	dstring-2.5	skip	skip	internals	testdstring
-dstring.test	dstring-2.6	skip	skip	internals	testdstring
-dstring.test	dstring-2.7	skip	skip	internals	testdstring
-dstring.test	dstring-2.8	skip	skip	internals	testdstring
-dstring.test	dstring-2.9	skip	skip	internals	testdstring
-dstring.test	dstring-3.1	skip	skip	internals	testdstring
-dstring.test	dstring-3.10	skip	skip	internals	testdstring
-dstring.test	dstring-3.11	skip	skip	internals	testdstring
-dstring.test	dstring-3.12	skip	skip	internals	testdstring
-dstring.test	dstring-3.2	skip	skip	internals	testdstring
-dstring.test	dstring-3.3	skip	skip	internals	testdstring
-dstring.test	dstring-3.4	skip	skip	internals	testdstring
-dstring.test	dstring-3.5	skip	skip	internals	testdstring
-dstring.test	dstring-3.6	skip	skip	internals	testdstring
-dstring.test	dstring-3.7	skip	skip	internals	testdstring
-dstring.test	dstring-3.8	skip	skip	internals	testdstring
-dstring.test	dstring-3.9	skip	skip	internals	testdstring
-dstring.test	dstring-4.1	skip	skip	internals	testdstring
-dstring.test	dstring-4.2	skip	skip	internals	testdstring
-dstring.test	dstring-4.3	skip	skip	internals	testdstring
-dstring.test	dstring-5.1	skip	skip	internals	testdstring
-dstring.test	dstring-5.2	skip	skip	internals	testdstring
-dstring.test	dstring-6.1	skip	skip	internals	testdstring
-dstring.test	dstring-6.2	skip	skip	internals	testdstring
-dstring.test	dstring-6.3	skip	skip	internals	testdstring
-dstring.test	dstring-6.4	skip	skip	internals	testdstring
-dstring.test	dstring-6.5	skip	skip	internals	testdstring
-encoding.test	encoding-1.1	skip	skip	internals	testencoding
-encoding.test	encoding-1.2	skip	skip	internals	testencoding
+dstring.test	dstring-1.1	pass	pass		
+dstring.test	dstring-1.2	pass	pass		
+dstring.test	dstring-1.3	pass	pass		
+dstring.test	dstring-2.1	pass	pass		
+dstring.test	dstring-2.10	pass	pass		
+dstring.test	dstring-2.11	pass	pass		
+dstring.test	dstring-2.12	pass	pass		
+dstring.test	dstring-2.13	pass	pass		
+dstring.test	dstring-2.14	pass	pass		
+dstring.test	dstring-2.15	pass	pass		
+dstring.test	dstring-2.16	pass	pass		
+dstring.test	dstring-2.17	pass	pass		
+dstring.test	dstring-2.18	pass	pass		
+dstring.test	dstring-2.19	pass	pass		
+dstring.test	dstring-2.2	pass	pass		
+dstring.test	dstring-2.3	pass	pass		
+dstring.test	dstring-2.4	pass	pass		
+dstring.test	dstring-2.5	pass	pass		
+dstring.test	dstring-2.6	pass	pass		
+dstring.test	dstring-2.7	pass	pass		
+dstring.test	dstring-2.8	pass	pass		
+dstring.test	dstring-2.9	pass	pass		
+dstring.test	dstring-3.1	pass	pass		
+dstring.test	dstring-3.10	pass	pass		
+dstring.test	dstring-3.11	pass	pass		
+dstring.test	dstring-3.12	pass	pass		
+dstring.test	dstring-3.2	pass	pass		
+dstring.test	dstring-3.3	pass	pass		
+dstring.test	dstring-3.4	pass	pass		
+dstring.test	dstring-3.5	pass	pass		
+dstring.test	dstring-3.6	pass	pass		
+dstring.test	dstring-3.7	pass	pass		
+dstring.test	dstring-3.8	pass	pass		
+dstring.test	dstring-3.9	pass	pass		
+dstring.test	dstring-4.1	pass	pass		
+dstring.test	dstring-4.2	pass	pass		
+dstring.test	dstring-4.3	pass	pass		
+dstring.test	dstring-5.1	pass	pass		
+dstring.test	dstring-5.2	pass	pass		
+dstring.test	dstring-6.1	pass	pass		
+dstring.test	dstring-6.2	pass	pass		
+dstring.test	dstring-6.3	pass	pass		
+dstring.test	dstring-6.4	pass	pass		
+dstring.test	dstring-6.5	pass	pass		
+encoding.test	encoding-1.1	fail	fail	bug	cleanup: testencoding delete: the encoding command of ztcl does not use the encodings of the C API
+encoding.test	encoding-1.2	fail	fail	bug	code 1/0,2: testencoding create: the encoding command of ztcl does not use the encodings of the C API \| want: {fromutf }
 encoding.test	encoding-1.3	pass	pass		
 encoding.test	encoding-10.1	pass	pass		
-encoding.test	encoding-11.1	skip	skip	internals	testencoding
+encoding.test	encoding-11.1	pass	pass		
 encoding.test	encoding-11.2	pass	pass		
 encoding.test	encoding-11.3	pass	pass		
 encoding.test	encoding-11.4	pass	pass		
 encoding.test	encoding-11.5	pass	pass		
 encoding.test	encoding-11.5.1	pass	pass		
-encoding.test	encoding-11.6	skip	skip	internals	testencoding
+encoding.test	encoding-11.6	pass	pass		
 encoding.test	encoding-12.1	pass	pass		
 encoding.test	encoding-12.2	pass	pass		
 encoding.test	encoding-12.3	pass	pass		
@@ -12191,7 +12191,7 @@ encoding.test	encoding-15.13	pass	pass
 encoding.test	encoding-15.14	pass	pass		
 encoding.test	encoding-15.15	pass	pass		
 encoding.test	encoding-15.16	pass	pass		
-encoding.test	encoding-15.2	skip	skip	internals	testbytestring
+encoding.test	encoding-15.2	pass	pass		
 encoding.test	encoding-15.3	skip	skip	internals	teststringbytes
 encoding.test	encoding-15.4	pass	pass		
 encoding.test	encoding-15.5	pass	pass		
@@ -12210,7 +12210,7 @@ encoding.test	encoding-17.3	pass	pass
 encoding.test	encoding-18.1	pass	pass		
 encoding.test	encoding-19.1	pass	pass		
 encoding.test	encoding-2.1	pass	pass		
-encoding.test	encoding-2.2	skip	skip	internals	testencoding
+encoding.test	encoding-2.2	pass	pass		
 encoding.test	encoding-20.1	pass	pass		
 encoding.test	encoding-21.1	pass	pass		
 encoding.test	encoding-22.1	pass	pass		
@@ -12250,21 +12250,21 @@ encoding.test	encoding-27.2	pass	pass
 encoding.test	encoding-28.0	pass	pass		
 encoding.test	encoding-3.1	pass	pass		
 encoding.test	encoding-3.2	pass	pass		
-encoding.test	encoding-4.1	skip	skip	internals	testencoding
+encoding.test	encoding-4.1	pass	pass		
 encoding.test	encoding-5.1	pass	pass		
 encoding.test	encoding-5.2	pass	pass		
-encoding.test	encoding-6.1	skip	skip	internals	testencoding
-encoding.test	encoding-6.2	skip	skip	internals	testencoding
+encoding.test	encoding-6.1	fail	fail	bug	code 1/0,2: testencoding create: the encoding command of ztcl does not use the encodings of the C API \| want: {toutf 1} {fromutf 2}
+encoding.test	encoding-6.2	fail	fail	bug	code 1/0,2: testencoding create: the encoding command of ztcl does not use the encodings of the C API \| want: {toutf a} {fromutf b}
 encoding.test	encoding-7.1	pass	pass		
 encoding.test	encoding-7.2	pass	pass		
 encoding.test	encoding-8.1	pass	pass		
 encoding.test	encoding-9.1	pass	pass		
 encoding.test	encoding-9.2	pass	pass		
-encoding.test	encoding-bug-183a1adcc0-1	skip	skip	internals	testencoding
-encoding.test	encoding-bug-183a1adcc0-2	skip	skip	internals	testencoding
-encoding.test	encoding-bug-183a1adcc0-3	skip	skip	internals	testencoding
-encoding.test	encoding-bug-183a1adcc0-4	skip	skip	internals	testencoding
-encoding.test	encoding-bug-183a1adcc0-5	skip	skip	internals	testencoding
+encoding.test	encoding-bug-183a1adcc0-1	pass	pass		
+encoding.test	encoding-bug-183a1adcc0-2	pass	pass		
+encoding.test	encoding-bug-183a1adcc0-3	pass	pass		
+encoding.test	encoding-bug-183a1adcc0-4	pass	pass		
+encoding.test	encoding-bug-183a1adcc0-5	skip	skip	platform	ucs2
 env.test	env-1.1	pass	pass		
 env.test	env-1.2	pass	pass		
 env.test	env-1.3	pass	pass		
@@ -12678,14 +12678,14 @@ event.test	event-7.1	pass	pass
 event.test	event-7.2	pass	pass		
 event.test	event-7.3	pass	pass		
 event.test	event-7.4	pass	pass		
-event.test	event-7.5	fail	fail	bug	code 0/1: hello     while executing "error hello"     ("after" script) \| want: hello     while executing "error hello"     ("after" script)
+event.test	event-7.5	pass	pass		
 event.test	event-7.6	pass	pass		
 event.test	event-7.7	pass	pass		
-event.test	event-8.1	skip	skip	internals	testexithandler
-event.test	event-9.1	skip	skip	internals	testexithandler
-event.test	event-9.2	skip	skip	internals	testexithandler
-event.test	event-9.3	skip	skip	internals	testexithandler
-event.test	event-9.4	skip	skip	internals	testexithandler
+event.test	event-8.1	fail	fail	bug	code 1/0,2: can't read "::tcltestlib": no such variable \| want: even 6 even 4 odd 41 
+event.test	event-9.1	fail	fail	bug	code 1/0,2: can't read "::tcltestlib": no such variable \| want: even 16 even 6 even 4 
+event.test	event-9.2	fail	fail	bug	code 1/0,2: can't read "::tcltestlib": no such variable \| want: even 16 even 6 odd 41 
+event.test	event-9.3	fail	fail	bug	code 1/0,2: can't read "::tcltestlib": no such variable \| want: even 16 even 4 odd 41 
+event.test	event-9.4	fail	fail	bug	code 1/0,2: can't read "::tcltestlib": no such variable \| want: even 16 
 exec.test	exec-1.1	pass	pass		
 exec.test	exec-1.2	pass	pass		
 exec.test	exec-1.3	pass	pass		
@@ -27801,9 +27801,9 @@ fCmd.test	fCmd-6.20	skip	skip	platform	win
 fCmd.test	fCmd-6.21	pass	pass		
 fCmd.test	fCmd-6.22	pass	pass		
 fCmd.test	fCmd-6.23	skip	skip	platform	xdev
-fCmd.test	fCmd-6.24	fail	fail	bug	cleanup: could not set permissions for file "/tmp/ztcl-suite-2147857/35/td1": no such file or directory
-fCmd.test	fCmd-6.25	fail	fail	bug	cleanup: could not set permissions for file "/tmp/ztcl-suite-2147857/35/td1": no such file or directory
-fCmd.test	fCmd-6.26	fail	fail	bug	cleanup: could not set permissions for file "/tmp/ztcl-suite-2147857/35/td1/td2": no such file or directory
+fCmd.test	fCmd-6.24	fail	fail	bug	cleanup: could not set permissions for file "/tmp/ztcl-suite-1733333/35/td1": no such file or directory
+fCmd.test	fCmd-6.25	fail	fail	bug	cleanup: could not set permissions for file "/tmp/ztcl-suite-1733333/35/td1": no such file or directory
+fCmd.test	fCmd-6.26	fail	fail	bug	cleanup: could not set permissions for file "/tmp/ztcl-suite-1733333/35/td1/td2": no such file or directory
 fCmd.test	fCmd-6.27	skip	skip	platform	xdev
 fCmd.test	fCmd-6.28	skip	skip	platform	xdev
 fCmd.test	fCmd-6.29	skip	skip	platform	xdev
@@ -27885,7 +27885,7 @@ fileName.test	filename-11.1	pass	pass
 fileName.test	filename-11.10	skip	skip	internals	testsetplatform
 fileName.test	filename-11.11	skip	skip	internals	testsetplatform
 fileName.test	filename-11.12	skip	skip	internals	testsetplatform
-fileName.test	filename-11.13	fail	fail	bug	code 1/0,2: no files matched glob pattern "~" \| want: /tmp/ztcl-suite-2147857/36
+fileName.test	filename-11.13	fail	fail	bug	code 1/0,2: no files matched glob pattern "~" \| want: /tmp/ztcl-suite-1733333/36
 fileName.test	filename-11.14	pass	pass		
 fileName.test	filename-11.15	pass	pass		
 fileName.test	filename-11.16	pass	pass		
@@ -31103,51 +31103,51 @@ incr.test	incr-2.9	pass	pass
 incr.test	incr-3.1	pass	pass		
 incr.test	incr-3.2	pass	pass		
 incr.test	incr-4.1	pass	pass		
-indexObj.test	indexObj-1.1	skip	skip	internals	testindexobj
-indexObj.test	indexObj-1.2	skip	skip	internals	testindexobj
-indexObj.test	indexObj-1.3	skip	skip	internals	testindexobj
-indexObj.test	indexObj-1.4	skip	skip	internals	testindexobj
-indexObj.test	indexObj-1.5	skip	skip	internals	testindexobj
-indexObj.test	indexObj-1.6	skip	skip	internals	testindexobj
-indexObj.test	indexObj-1.7	skip	skip	internals	testindexobj
-indexObj.test	indexObj-1.8	skip	skip	internals	testindexobj
-indexObj.test	indexObj-1.9	skip	skip	internals	testindexobj
-indexObj.test	indexObj-2.1	skip	skip	internals	testindexobj
-indexObj.test	indexObj-2.2	skip	skip	internals	testindexobj
-indexObj.test	indexObj-2.3	skip	skip	internals	testindexobj
-indexObj.test	indexObj-2.4	skip	skip	internals	testindexobj
-indexObj.test	indexObj-2.5	skip	skip	internals	testindexobj
-indexObj.test	indexObj-2.6	skip	skip	internals	testindexobj
-indexObj.test	indexObj-2.7	skip	skip	internals	testindexobj
-indexObj.test	indexObj-2.8	skip	skip	internals	testindexobj
-indexObj.test	indexObj-2.9	skip	skip	internals	testindexobj
-indexObj.test	indexObj-3.1	skip	skip	internals	testindexobj
-indexObj.test	indexObj-4.1	skip	skip	internals	testindexobj
-indexObj.test	indexObj-5.1	skip	skip	internals	testindexobj
-indexObj.test	indexObj-5.2	skip	skip	internals	testindexobj
-indexObj.test	indexObj-5.3	skip	skip	internals	testindexobj
-indexObj.test	indexObj-5.4	skip	skip	internals	testindexobj
-indexObj.test	indexObj-5.5	skip	skip	internals	testindexobj
-indexObj.test	indexObj-5.6	skip	skip	internals	testindexobj
-indexObj.test	indexObj-5.7	skip	skip	internals	testindexobj
-indexObj.test	indexObj-6.1	skip	skip	internals	testindexobj
-indexObj.test	indexObj-6.2	skip	skip	internals	testindexobj
-indexObj.test	indexObj-6.3	skip	skip	internals	testindexobj
-indexObj.test	indexObj-6.4	skip	skip	internals	testindexobj
-indexObj.test	indexObj-6.5	skip	skip	internals	testindexobj
-indexObj.test	indexObj-6.6	skip	skip	internals	testindexobj
-indexObj.test	indexObj-7.1	skip	skip	internals	testparseargs
-indexObj.test	indexObj-7.10	skip	skip	internals	testparseargs
-indexObj.test	indexObj-7.11	skip	skip	internals	testparseargs
-indexObj.test	indexObj-7.12	skip	skip	internals	testparseargs
-indexObj.test	indexObj-7.2	skip	skip	internals	testparseargs
-indexObj.test	indexObj-7.3	skip	skip	internals	testparseargs
-indexObj.test	indexObj-7.4	skip	skip	internals	testparseargs
-indexObj.test	indexObj-7.5	skip	skip	internals	testparseargs
-indexObj.test	indexObj-7.6	skip	skip	internals	testparseargs
-indexObj.test	indexObj-7.7	skip	skip	internals	testparseargs
-indexObj.test	indexObj-7.8	skip	skip	internals	testparseargs
-indexObj.test	indexObj-7.9	skip	skip	internals	testparseargs
+indexObj.test	indexObj-1.1	pass	pass		
+indexObj.test	indexObj-1.2	pass	pass		
+indexObj.test	indexObj-1.3	pass	pass		
+indexObj.test	indexObj-1.4	pass	pass		
+indexObj.test	indexObj-1.5	pass	pass		
+indexObj.test	indexObj-1.6	pass	pass		
+indexObj.test	indexObj-1.7	pass	pass		
+indexObj.test	indexObj-1.8	pass	pass		
+indexObj.test	indexObj-1.9	pass	pass		
+indexObj.test	indexObj-2.1	pass	pass		
+indexObj.test	indexObj-2.2	pass	pass		
+indexObj.test	indexObj-2.3	pass	pass		
+indexObj.test	indexObj-2.4	pass	pass		
+indexObj.test	indexObj-2.5	pass	pass		
+indexObj.test	indexObj-2.6	pass	pass		
+indexObj.test	indexObj-2.7	pass	pass		
+indexObj.test	indexObj-2.8	pass	pass		
+indexObj.test	indexObj-2.9	pass	pass		
+indexObj.test	indexObj-3.1	fail	fail	internals	code 1/0,2: testindexobj check: ztcl has no cached index in a value \| want: 42
+indexObj.test	indexObj-4.1	pass	pass		
+indexObj.test	indexObj-5.1	pass	pass		
+indexObj.test	indexObj-5.2	pass	pass		
+indexObj.test	indexObj-5.3	pass	pass		
+indexObj.test	indexObj-5.4	pass	pass		
+indexObj.test	indexObj-5.5	pass	pass		
+indexObj.test	indexObj-5.6	pass	pass		
+indexObj.test	indexObj-5.7	fail	fail	internals	code 0/0,2: wrong # args: should be "{fo fum} foo fee fi" \| want: wrong # args: should be "fo fum foo fee fi"
+indexObj.test	indexObj-6.1	pass	pass		
+indexObj.test	indexObj-6.2	pass	pass		
+indexObj.test	indexObj-6.3	pass	pass		
+indexObj.test	indexObj-6.4	pass	pass		
+indexObj.test	indexObj-6.5	pass	pass		
+indexObj.test	indexObj-6.6	pass	pass		
+indexObj.test	indexObj-7.1	pass	pass		
+indexObj.test	indexObj-7.10	pass	pass		
+indexObj.test	indexObj-7.11	pass	pass		
+indexObj.test	indexObj-7.12	pass	pass		
+indexObj.test	indexObj-7.2	pass	pass		
+indexObj.test	indexObj-7.3	pass	pass		
+indexObj.test	indexObj-7.4	pass	pass		
+indexObj.test	indexObj-7.5	pass	pass		
+indexObj.test	indexObj-7.6	pass	pass		
+indexObj.test	indexObj-7.7	pass	pass		
+indexObj.test	indexObj-7.8	pass	pass		
+indexObj.test	indexObj-7.9	pass	pass		
 info.test	info-1.1	pass	pass		
 info.test	info-1.2	pass	pass		
 info.test	info-1.3	pass	pass		
@@ -31246,9 +31246,9 @@ info.test	info-24.8	pass	pass
 info.test	info-24.9	pass	pass		
 info.test	info-25.0	pass	pass		
 info.test	info-25.1	pass	pass		
-info.test	info-3.1	fail	fail	bug	code 0/0,2: 3 \| want: 4
-info.test	info-3.2	fail	fail	bug	code 0/0,2: 3 \| want: 4
-info.test	info-3.3	fail	fail	bug	code 0/0,2: 3 \| want: 4
+info.test	info-3.1	pass	pass		
+info.test	info-3.2	pass	pass		
+info.test	info-3.3	pass	pass		
 info.test	info-3.4	pass	pass		
 info.test	info-30.0	pass	pass		
 info.test	info-30.1	pass	pass		
@@ -31257,10 +31257,10 @@ info.test	info-30.11	pass	pass
 info.test	info-30.12	pass	pass		
 info.test	info-30.13	fail	fail	bug	code 0/0,2: type eval line 3 cmd {info frame 0} level 0 \| want: type source line 1550 file info.test cmd {info frame 0} level 0
 info.test	info-30.14	fail	fail	bug	code 0/0,2:  type eval line 2 cmd {info frame 0} proc ::abra \| want:  type source line 1562 file info.test cmd {info frame 0} proc ::abra
-info.test	info-30.15	fail	fail	bug	code 0/0,2: type source line 1572 file info.test cmd {info frame 0} proc ::b level 0 \| want: type source line 1574 file info.test cmd {info frame 0} proc ::b level 0
+info.test	info-30.15	pass	pass		
 info.test	info-30.16	pass	pass		
 info.test	info-30.17	pass	pass		
-info.test	info-30.18	fail	fail	bug	code 0/0,2:  type eval line 2 cmd {info frame 0} proc ::abra \| want:  type eval line 3 cmd {info frame 0} proc ::abra
+info.test	info-30.18	pass	pass		
 info.test	info-30.19	pass	pass		
 info.test	info-30.2	pass	pass		
 info.test	info-30.20	pass	pass		
@@ -31269,7 +31269,7 @@ info.test	info-30.22	pass	pass
 info.test	info-30.23	pass	pass		
 info.test	info-30.24	pass	pass		
 info.test	info-30.25	pass	pass		
-info.test	info-30.26	fail	fail	bug	code 0/0,2: type source line 1715 file info.test cmd {info frame 0} proc ::tcltest::RunTest \| want: type source line 1716 file info.test cmd {info frame 0} proc ::tcltest::RunTest
+info.test	info-30.26	pass	pass		
 info.test	info-30.27	pass	pass		
 info.test	info-30.28	pass	pass		
 info.test	info-30.29	pass	pass		
@@ -31513,13 +31513,13 @@ interp.test	interp-17.3	pass	pass
 interp.test	interp-17.4	pass	pass		
 interp.test	interp-17.5	pass	pass		
 interp.test	interp-17.6	pass	pass		
-interp.test	interp-18.1	skip	skip	internals	testinterpdelete
+interp.test	interp-18.1	pass	pass		
 interp.test	interp-18.10	pass	pass		
-interp.test	interp-18.2	skip	skip	internals	testinterpdelete
-interp.test	interp-18.3	skip	skip	internals	testinterpdelete
-interp.test	interp-18.4	skip	skip	internals	testinterpdelete
-interp.test	interp-18.5	skip	skip	internals	testinterpdelete
-interp.test	interp-18.6	skip	skip	internals	testinterpdelete
+interp.test	interp-18.2	pass	pass		
+interp.test	interp-18.3	pass	pass		
+interp.test	interp-18.4	pass	pass		
+interp.test	interp-18.5	pass	pass		
+interp.test	interp-18.6	pass	pass		
 interp.test	interp-18.7	pass	pass		
 interp.test	interp-18.8	pass	pass		
 interp.test	interp-18.9	pass	pass		
@@ -31718,10 +31718,10 @@ interp.test	interp-31.1	pass	pass
 interp.test	interp-32.1	pass	pass		
 interp.test	interp-33.1	pass	pass		
 interp.test	interp-34.1	pass	pass		
-interp.test	interp-34.10	fail	fail	bug	code 0/0,2: 1 2 {1 2} \| want: 1 {time limit exceeded}
-interp.test	interp-34.11	fail	fail	bug	code 2/0,2: 0 {} ok \| want: cb1 cb2 1 {time limit exceeded} ok
-interp.test	interp-34.12	fail	fail	bug	code 2/0,2: 0 {} ok \| want: cb1 cb1 0 {} ok
-interp.test	interp-34.13	fail	fail	bug	code 0/1: timeout \| want: limit exceeded
+interp.test	interp-34.10	pass	pass		
+interp.test	interp-34.11	pass	pass		
+interp.test	interp-34.12	pass	pass		
+interp.test	interp-34.13	pass	pass		
 interp.test	interp-34.14	pass	pass		
 interp.test	interp-34.2	pass	pass		
 interp.test	interp-34.3	pass	pass		
@@ -31729,9 +31729,9 @@ interp.test	interp-34.3.1	pass	pass
 interp.test	interp-34.4	fail	fail	bug	code 0/0,2: 3 7 b \| want: 6 4 b
 interp.test	interp-34.5	fail	fail	bug	code 0/0,2: 3 7 b \| want: 6 4 b
 interp.test	interp-34.6	fail	fail	bug	code 0/0,2: 3 7 b \| want: 6 4 b
-interp.test	interp-34.7	fail	fail	bug	code 1/0,2: attempt to call eval in deleted interpreter \| want: 4 0
-interp.test	interp-34.8	fail	fail	message	code 1/1: can't wait for variable "x": would wait forever \| want: limit exceeded
-interp.test	interp-34.9	fail	fail	bug	code 0/0,2: 0 {} 10001 \| want: 1 {time limit exceeded} OK
+interp.test	interp-34.7	fail	fail	bug	code 0/0,2: 7 0 \| want: 4 0
+interp.test	interp-34.8	pass	pass		
+interp.test	interp-34.9	pass	pass		
 interp.test	interp-35.1	pass	pass		
 interp.test	interp-35.10	pass	pass		
 interp.test	interp-35.11	pass	pass		
@@ -32297,7 +32297,7 @@ io.test	io-6.6	pass	pass
 io.test	io-6.7	pass	pass		
 io.test	io-6.8	pass	pass		
 io.test	io-6.9	pass	pass		
-io.test	io-60.1	skip	skip	internals	testbytestring
+io.test	io-60.1	fail	fail	bug	code 1/0,2: can't read "::tcltestlib": no such variable \| want: 1 {gets ABC catch {error writing "stdout": invalid argument}}
 io.test	io-61.1	pass	pass		
 io.test	io-7.1	pass	pass		
 io.test	io-7.2	pass	pass		
@@ -33196,35 +33196,35 @@ lindex.test	lindex-8.6	pass	pass
 lindex.test	lindex-8.7	pass	pass		
 lindex.test	lindex-9.1	pass	pass		
 lindex.test	lindex-9.2	pass	pass		
-link.test	link-0.1	skip	skip	internals	testlink
-link.test	link-1.1	skip	skip	internals	testlink
-link.test	link-1.2	skip	skip	internals	testlink
-link.test	link-2.1	skip	skip	internals	testlink
-link.test	link-2.2	skip	skip	internals	testlink
-link.test	link-2.3	skip	skip	internals	testlink
-link.test	link-2.4	skip	skip	internals	testlink
-link.test	link-2.5	skip	skip	internals	testlink
-link.test	link-2.6	skip	skip	internals	testlink
-link.test	link-2.7	skip	skip	internals	testlink
-link.test	link-2.8	skip	skip	internals	testlink
-link.test	link-2.9	skip	skip	internals	testlink
-link.test	link-3.1	skip	skip	internals	testlink
-link.test	link-3.2	skip	skip	internals	testlink
-link.test	link-4.1	skip	skip	internals	testlink
-link.test	link-4.2	skip	skip	internals	testlink
-link.test	link-5.1	skip	skip	internals	testlink
-link.test	link-5.2	skip	skip	internals	testlink
-link.test	link-6.1	skip	skip	internals	testlink
-link.test	link-7.1	skip	skip	internals	testlink
-link.test	link-7.2	skip	skip	internals	testlink
-link.test	link-7.3	skip	skip	internals	testlink
-link.test	link-7.4	skip	skip	internals	testlink
-link.test	link-7.5	skip	skip	internals	testlink
-link.test	link-7.6	skip	skip	internals	testlink
-link.test	link-7.7	skip	skip	internals	testlink
-link.test	link-8.1	skip	skip	internals	testlink
-link.test	link-8.2	skip	skip	internals	testlink
-link.test	link-8.3	skip	skip	internals	testlink
+link.test	link-0.1	fail	fail	internals	code 1/0,2: package "Tcltest" isn't loaded statically \| want: 
+link.test	link-1.1	pass	pass		
+link.test	link-1.2	pass	pass		
+link.test	link-2.1	pass	pass		
+link.test	link-2.2	pass	pass		
+link.test	link-2.3	pass	pass		
+link.test	link-2.4	pass	pass		
+link.test	link-2.5	fail	fail	internals	code 0/0,2: 1 {can't set "wide": variable must have wide integer value} 1 \| want: 1 {can't set "wide": variable must have integer value} 1
+link.test	link-2.6	pass	pass		
+link.test	link-2.7	pass	pass		
+link.test	link-2.8	pass	pass		
+link.test	link-2.9	pass	pass		
+link.test	link-3.1	pass	pass		
+link.test	link-3.2	pass	pass		
+link.test	link-4.1	pass	pass		
+link.test	link-4.2	pass	pass		
+link.test	link-5.1	pass	pass		
+link.test	link-5.2	pass	pass		
+link.test	link-6.1	pass	pass		
+link.test	link-7.1	pass	pass		
+link.test	link-7.2	pass	pass		
+link.test	link-7.3	pass	pass		
+link.test	link-7.4	pass	pass		
+link.test	link-7.5	pass	pass		
+link.test	link-7.6	pass	pass		
+link.test	link-7.7	fail	fail	internals	code 0/0,2: 1 {can't set "y": variable must have wide integer value} 778899 \| want: 1 {can't set "y": variable must have integer value} 778899
+link.test	link-8.1	pass	pass		
+link.test	link-8.2	pass	pass		
+link.test	link-8.3	pass	pass		
 linsert.test	linsert-1.1	pass	pass		
 linsert.test	linsert-1.10	pass	pass		
 linsert.test	linsert-1.11	pass	pass		
@@ -35970,306 +35970,306 @@ mathop.test	mathop-8.7	pass	pass
 mathop.test	mathop-8.8	pass	pass		
 mathop.test	mathop-8.9	pass	pass		
 misc.test	misc-1.1	pass	pass		
-misc.test	misc-1.2	fail	fail	bug	code 0/0,2: 1 missing close-brace for variable name missing close-brace for variable name     while executing "tstProc" \| want: 1 missing close-brace for variable name missing close-brace for vari...
-misc.test	misc-2.1	skip	skip	internals	testhashsystemhash
-misc.test	misc-2.10	skip	skip	internals	testhashsystemhash
-misc.test	misc-2.100	skip	skip	internals	testhashsystemhash
-misc.test	misc-2.101	skip	skip	internals	testhashsystemhash
-misc.test	misc-2.102	skip	skip	internals	testhashsystemhash
-misc.test	misc-2.103	skip	skip	internals	testhashsystemhash
-misc.test	misc-2.104	skip	skip	internals	testhashsystemhash
-misc.test	misc-2.105	skip	skip	internals	testhashsystemhash
-misc.test	misc-2.106	skip	skip	internals	testhashsystemhash
-misc.test	misc-2.107	skip	skip	internals	testhashsystemhash
-misc.test	misc-2.108	skip	skip	internals	testhashsystemhash
-misc.test	misc-2.109	skip	skip	internals	testhashsystemhash
-misc.test	misc-2.11	skip	skip	internals	testhashsystemhash
-misc.test	misc-2.110	skip	skip	internals	testhashsystemhash
-misc.test	misc-2.111	skip	skip	internals	testhashsystemhash
-misc.test	misc-2.112	skip	skip	internals	testhashsystemhash
-misc.test	misc-2.113	skip	skip	internals	testhashsystemhash
-misc.test	misc-2.114	skip	skip	internals	testhashsystemhash
-misc.test	misc-2.115	skip	skip	internals	testhashsystemhash
-misc.test	misc-2.116	skip	skip	internals	testhashsystemhash
-misc.test	misc-2.117	skip	skip	internals	testhashsystemhash
-misc.test	misc-2.118	skip	skip	internals	testhashsystemhash
-misc.test	misc-2.119	skip	skip	internals	testhashsystemhash
-misc.test	misc-2.12	skip	skip	internals	testhashsystemhash
-misc.test	misc-2.120	skip	skip	internals	testhashsystemhash
-misc.test	misc-2.121	skip	skip	internals	testhashsystemhash
-misc.test	misc-2.122	skip	skip	internals	testhashsystemhash
-misc.test	misc-2.123	skip	skip	internals	testhashsystemhash
-misc.test	misc-2.124	skip	skip	internals	testhashsystemhash
-misc.test	misc-2.125	skip	skip	internals	testhashsystemhash
-misc.test	misc-2.126	skip	skip	internals	testhashsystemhash
-misc.test	misc-2.127	skip	skip	internals	testhashsystemhash
-misc.test	misc-2.128	skip	skip	internals	testhashsystemhash
-misc.test	misc-2.129	skip	skip	internals	testhashsystemhash
-misc.test	misc-2.13	skip	skip	internals	testhashsystemhash
-misc.test	misc-2.130	skip	skip	internals	testhashsystemhash
-misc.test	misc-2.131	skip	skip	internals	testhashsystemhash
-misc.test	misc-2.132	skip	skip	internals	testhashsystemhash
-misc.test	misc-2.133	skip	skip	internals	testhashsystemhash
-misc.test	misc-2.134	skip	skip	internals	testhashsystemhash
-misc.test	misc-2.135	skip	skip	internals	testhashsystemhash
-misc.test	misc-2.136	skip	skip	internals	testhashsystemhash
-misc.test	misc-2.137	skip	skip	internals	testhashsystemhash
-misc.test	misc-2.138	skip	skip	internals	testhashsystemhash
-misc.test	misc-2.139	skip	skip	internals	testhashsystemhash
-misc.test	misc-2.14	skip	skip	internals	testhashsystemhash
-misc.test	misc-2.140	skip	skip	internals	testhashsystemhash
-misc.test	misc-2.141	skip	skip	internals	testhashsystemhash
-misc.test	misc-2.142	skip	skip	internals	testhashsystemhash
-misc.test	misc-2.143	skip	skip	internals	testhashsystemhash
-misc.test	misc-2.144	skip	skip	internals	testhashsystemhash
-misc.test	misc-2.145	skip	skip	internals	testhashsystemhash
-misc.test	misc-2.146	skip	skip	internals	testhashsystemhash
-misc.test	misc-2.147	skip	skip	internals	testhashsystemhash
-misc.test	misc-2.148	skip	skip	internals	testhashsystemhash
-misc.test	misc-2.149	skip	skip	internals	testhashsystemhash
-misc.test	misc-2.15	skip	skip	internals	testhashsystemhash
-misc.test	misc-2.150	skip	skip	internals	testhashsystemhash
-misc.test	misc-2.151	skip	skip	internals	testhashsystemhash
-misc.test	misc-2.152	skip	skip	internals	testhashsystemhash
-misc.test	misc-2.153	skip	skip	internals	testhashsystemhash
-misc.test	misc-2.154	skip	skip	internals	testhashsystemhash
-misc.test	misc-2.155	skip	skip	internals	testhashsystemhash
-misc.test	misc-2.156	skip	skip	internals	testhashsystemhash
-misc.test	misc-2.157	skip	skip	internals	testhashsystemhash
-misc.test	misc-2.158	skip	skip	internals	testhashsystemhash
-misc.test	misc-2.159	skip	skip	internals	testhashsystemhash
-misc.test	misc-2.16	skip	skip	internals	testhashsystemhash
-misc.test	misc-2.160	skip	skip	internals	testhashsystemhash
-misc.test	misc-2.161	skip	skip	internals	testhashsystemhash
-misc.test	misc-2.162	skip	skip	internals	testhashsystemhash
-misc.test	misc-2.163	skip	skip	internals	testhashsystemhash
-misc.test	misc-2.164	skip	skip	internals	testhashsystemhash
-misc.test	misc-2.165	skip	skip	internals	testhashsystemhash
-misc.test	misc-2.166	skip	skip	internals	testhashsystemhash
-misc.test	misc-2.167	skip	skip	internals	testhashsystemhash
-misc.test	misc-2.168	skip	skip	internals	testhashsystemhash
-misc.test	misc-2.169	skip	skip	internals	testhashsystemhash
-misc.test	misc-2.17	skip	skip	internals	testhashsystemhash
-misc.test	misc-2.170	skip	skip	internals	testhashsystemhash
-misc.test	misc-2.171	skip	skip	internals	testhashsystemhash
-misc.test	misc-2.172	skip	skip	internals	testhashsystemhash
-misc.test	misc-2.173	skip	skip	internals	testhashsystemhash
-misc.test	misc-2.174	skip	skip	internals	testhashsystemhash
-misc.test	misc-2.175	skip	skip	internals	testhashsystemhash
-misc.test	misc-2.176	skip	skip	internals	testhashsystemhash
-misc.test	misc-2.177	skip	skip	internals	testhashsystemhash
-misc.test	misc-2.178	skip	skip	internals	testhashsystemhash
-misc.test	misc-2.179	skip	skip	internals	testhashsystemhash
-misc.test	misc-2.18	skip	skip	internals	testhashsystemhash
-misc.test	misc-2.180	skip	skip	internals	testhashsystemhash
-misc.test	misc-2.181	skip	skip	internals	testhashsystemhash
-misc.test	misc-2.182	skip	skip	internals	testhashsystemhash
-misc.test	misc-2.183	skip	skip	internals	testhashsystemhash
-misc.test	misc-2.184	skip	skip	internals	testhashsystemhash
-misc.test	misc-2.185	skip	skip	internals	testhashsystemhash
-misc.test	misc-2.186	skip	skip	internals	testhashsystemhash
-misc.test	misc-2.187	skip	skip	internals	testhashsystemhash
-misc.test	misc-2.188	skip	skip	internals	testhashsystemhash
-misc.test	misc-2.189	skip	skip	internals	testhashsystemhash
-misc.test	misc-2.19	skip	skip	internals	testhashsystemhash
-misc.test	misc-2.190	skip	skip	internals	testhashsystemhash
-misc.test	misc-2.191	skip	skip	internals	testhashsystemhash
-misc.test	misc-2.192	skip	skip	internals	testhashsystemhash
-misc.test	misc-2.193	skip	skip	internals	testhashsystemhash
-misc.test	misc-2.194	skip	skip	internals	testhashsystemhash
-misc.test	misc-2.195	skip	skip	internals	testhashsystemhash
-misc.test	misc-2.196	skip	skip	internals	testhashsystemhash
-misc.test	misc-2.197	skip	skip	internals	testhashsystemhash
-misc.test	misc-2.198	skip	skip	internals	testhashsystemhash
-misc.test	misc-2.199	skip	skip	internals	testhashsystemhash
-misc.test	misc-2.2	skip	skip	internals	testhashsystemhash
-misc.test	misc-2.20	skip	skip	internals	testhashsystemhash
-misc.test	misc-2.200	skip	skip	internals	testhashsystemhash
-misc.test	misc-2.201	skip	skip	internals	testhashsystemhash
-misc.test	misc-2.202	skip	skip	internals	testhashsystemhash
-misc.test	misc-2.203	skip	skip	internals	testhashsystemhash
-misc.test	misc-2.204	skip	skip	internals	testhashsystemhash
-misc.test	misc-2.205	skip	skip	internals	testhashsystemhash
-misc.test	misc-2.206	skip	skip	internals	testhashsystemhash
-misc.test	misc-2.207	skip	skip	internals	testhashsystemhash
-misc.test	misc-2.208	skip	skip	internals	testhashsystemhash
-misc.test	misc-2.209	skip	skip	internals	testhashsystemhash
-misc.test	misc-2.21	skip	skip	internals	testhashsystemhash
-misc.test	misc-2.210	skip	skip	internals	testhashsystemhash
-misc.test	misc-2.211	skip	skip	internals	testhashsystemhash
-misc.test	misc-2.212	skip	skip	internals	testhashsystemhash
-misc.test	misc-2.213	skip	skip	internals	testhashsystemhash
-misc.test	misc-2.214	skip	skip	internals	testhashsystemhash
-misc.test	misc-2.215	skip	skip	internals	testhashsystemhash
-misc.test	misc-2.216	skip	skip	internals	testhashsystemhash
-misc.test	misc-2.217	skip	skip	internals	testhashsystemhash
-misc.test	misc-2.218	skip	skip	internals	testhashsystemhash
-misc.test	misc-2.219	skip	skip	internals	testhashsystemhash
-misc.test	misc-2.22	skip	skip	internals	testhashsystemhash
-misc.test	misc-2.220	skip	skip	internals	testhashsystemhash
-misc.test	misc-2.221	skip	skip	internals	testhashsystemhash
-misc.test	misc-2.222	skip	skip	internals	testhashsystemhash
-misc.test	misc-2.223	skip	skip	internals	testhashsystemhash
-misc.test	misc-2.224	skip	skip	internals	testhashsystemhash
-misc.test	misc-2.225	skip	skip	internals	testhashsystemhash
-misc.test	misc-2.226	skip	skip	internals	testhashsystemhash
-misc.test	misc-2.227	skip	skip	internals	testhashsystemhash
-misc.test	misc-2.228	skip	skip	internals	testhashsystemhash
-misc.test	misc-2.229	skip	skip	internals	testhashsystemhash
-misc.test	misc-2.23	skip	skip	internals	testhashsystemhash
-misc.test	misc-2.230	skip	skip	internals	testhashsystemhash
-misc.test	misc-2.231	skip	skip	internals	testhashsystemhash
-misc.test	misc-2.232	skip	skip	internals	testhashsystemhash
-misc.test	misc-2.233	skip	skip	internals	testhashsystemhash
-misc.test	misc-2.234	skip	skip	internals	testhashsystemhash
-misc.test	misc-2.235	skip	skip	internals	testhashsystemhash
-misc.test	misc-2.236	skip	skip	internals	testhashsystemhash
-misc.test	misc-2.237	skip	skip	internals	testhashsystemhash
-misc.test	misc-2.238	skip	skip	internals	testhashsystemhash
-misc.test	misc-2.239	skip	skip	internals	testhashsystemhash
-misc.test	misc-2.24	skip	skip	internals	testhashsystemhash
-misc.test	misc-2.240	skip	skip	internals	testhashsystemhash
-misc.test	misc-2.241	skip	skip	internals	testhashsystemhash
-misc.test	misc-2.242	skip	skip	internals	testhashsystemhash
-misc.test	misc-2.243	skip	skip	internals	testhashsystemhash
-misc.test	misc-2.244	skip	skip	internals	testhashsystemhash
-misc.test	misc-2.245	skip	skip	internals	testhashsystemhash
-misc.test	misc-2.246	skip	skip	internals	testhashsystemhash
-misc.test	misc-2.247	skip	skip	internals	testhashsystemhash
-misc.test	misc-2.248	skip	skip	internals	testhashsystemhash
-misc.test	misc-2.249	skip	skip	internals	testhashsystemhash
-misc.test	misc-2.25	skip	skip	internals	testhashsystemhash
-misc.test	misc-2.250	skip	skip	internals	testhashsystemhash
-misc.test	misc-2.251	skip	skip	internals	testhashsystemhash
-misc.test	misc-2.252	skip	skip	internals	testhashsystemhash
-misc.test	misc-2.253	skip	skip	internals	testhashsystemhash
-misc.test	misc-2.254	skip	skip	internals	testhashsystemhash
-misc.test	misc-2.255	skip	skip	internals	testhashsystemhash
-misc.test	misc-2.256	skip	skip	internals	testhashsystemhash
-misc.test	misc-2.257	skip	skip	internals	testhashsystemhash
-misc.test	misc-2.258	skip	skip	internals	testhashsystemhash
-misc.test	misc-2.259	skip	skip	internals	testhashsystemhash
-misc.test	misc-2.26	skip	skip	internals	testhashsystemhash
-misc.test	misc-2.260	skip	skip	internals	testhashsystemhash
-misc.test	misc-2.261	skip	skip	internals	testhashsystemhash
-misc.test	misc-2.262	skip	skip	internals	testhashsystemhash
-misc.test	misc-2.263	skip	skip	internals	testhashsystemhash
-misc.test	misc-2.264	skip	skip	internals	testhashsystemhash
-misc.test	misc-2.265	skip	skip	internals	testhashsystemhash
-misc.test	misc-2.266	skip	skip	internals	testhashsystemhash
-misc.test	misc-2.267	skip	skip	internals	testhashsystemhash
-misc.test	misc-2.268	skip	skip	internals	testhashsystemhash
-misc.test	misc-2.269	skip	skip	internals	testhashsystemhash
-misc.test	misc-2.27	skip	skip	internals	testhashsystemhash
-misc.test	misc-2.270	skip	skip	internals	testhashsystemhash
-misc.test	misc-2.271	skip	skip	internals	testhashsystemhash
-misc.test	misc-2.272	skip	skip	internals	testhashsystemhash
-misc.test	misc-2.273	skip	skip	internals	testhashsystemhash
-misc.test	misc-2.274	skip	skip	internals	testhashsystemhash
-misc.test	misc-2.275	skip	skip	internals	testhashsystemhash
-misc.test	misc-2.276	skip	skip	internals	testhashsystemhash
-misc.test	misc-2.277	skip	skip	internals	testhashsystemhash
-misc.test	misc-2.278	skip	skip	internals	testhashsystemhash
-misc.test	misc-2.279	skip	skip	internals	testhashsystemhash
-misc.test	misc-2.28	skip	skip	internals	testhashsystemhash
-misc.test	misc-2.280	skip	skip	internals	testhashsystemhash
-misc.test	misc-2.281	skip	skip	internals	testhashsystemhash
-misc.test	misc-2.282	skip	skip	internals	testhashsystemhash
-misc.test	misc-2.283	skip	skip	internals	testhashsystemhash
-misc.test	misc-2.284	skip	skip	internals	testhashsystemhash
-misc.test	misc-2.285	skip	skip	internals	testhashsystemhash
-misc.test	misc-2.286	skip	skip	internals	testhashsystemhash
-misc.test	misc-2.287	skip	skip	internals	testhashsystemhash
-misc.test	misc-2.288	skip	skip	internals	testhashsystemhash
-misc.test	misc-2.289	skip	skip	internals	testhashsystemhash
-misc.test	misc-2.29	skip	skip	internals	testhashsystemhash
-misc.test	misc-2.290	skip	skip	internals	testhashsystemhash
-misc.test	misc-2.291	skip	skip	internals	testhashsystemhash
-misc.test	misc-2.292	skip	skip	internals	testhashsystemhash
-misc.test	misc-2.293	skip	skip	internals	testhashsystemhash
-misc.test	misc-2.294	skip	skip	internals	testhashsystemhash
-misc.test	misc-2.295	skip	skip	internals	testhashsystemhash
-misc.test	misc-2.296	skip	skip	internals	testhashsystemhash
-misc.test	misc-2.297	skip	skip	internals	testhashsystemhash
-misc.test	misc-2.298	skip	skip	internals	testhashsystemhash
-misc.test	misc-2.299	skip	skip	internals	testhashsystemhash
-misc.test	misc-2.3	skip	skip	internals	testhashsystemhash
-misc.test	misc-2.30	skip	skip	internals	testhashsystemhash
-misc.test	misc-2.31	skip	skip	internals	testhashsystemhash
-misc.test	misc-2.32	skip	skip	internals	testhashsystemhash
-misc.test	misc-2.33	skip	skip	internals	testhashsystemhash
-misc.test	misc-2.34	skip	skip	internals	testhashsystemhash
-misc.test	misc-2.35	skip	skip	internals	testhashsystemhash
-misc.test	misc-2.36	skip	skip	internals	testhashsystemhash
-misc.test	misc-2.37	skip	skip	internals	testhashsystemhash
-misc.test	misc-2.38	skip	skip	internals	testhashsystemhash
-misc.test	misc-2.39	skip	skip	internals	testhashsystemhash
-misc.test	misc-2.4	skip	skip	internals	testhashsystemhash
-misc.test	misc-2.40	skip	skip	internals	testhashsystemhash
-misc.test	misc-2.41	skip	skip	internals	testhashsystemhash
-misc.test	misc-2.42	skip	skip	internals	testhashsystemhash
-misc.test	misc-2.43	skip	skip	internals	testhashsystemhash
-misc.test	misc-2.44	skip	skip	internals	testhashsystemhash
-misc.test	misc-2.45	skip	skip	internals	testhashsystemhash
-misc.test	misc-2.46	skip	skip	internals	testhashsystemhash
-misc.test	misc-2.47	skip	skip	internals	testhashsystemhash
-misc.test	misc-2.48	skip	skip	internals	testhashsystemhash
-misc.test	misc-2.49	skip	skip	internals	testhashsystemhash
-misc.test	misc-2.5	skip	skip	internals	testhashsystemhash
-misc.test	misc-2.50	skip	skip	internals	testhashsystemhash
-misc.test	misc-2.51	skip	skip	internals	testhashsystemhash
-misc.test	misc-2.52	skip	skip	internals	testhashsystemhash
-misc.test	misc-2.53	skip	skip	internals	testhashsystemhash
-misc.test	misc-2.54	skip	skip	internals	testhashsystemhash
-misc.test	misc-2.55	skip	skip	internals	testhashsystemhash
-misc.test	misc-2.56	skip	skip	internals	testhashsystemhash
-misc.test	misc-2.57	skip	skip	internals	testhashsystemhash
-misc.test	misc-2.58	skip	skip	internals	testhashsystemhash
-misc.test	misc-2.59	skip	skip	internals	testhashsystemhash
-misc.test	misc-2.6	skip	skip	internals	testhashsystemhash
-misc.test	misc-2.60	skip	skip	internals	testhashsystemhash
-misc.test	misc-2.61	skip	skip	internals	testhashsystemhash
-misc.test	misc-2.62	skip	skip	internals	testhashsystemhash
-misc.test	misc-2.63	skip	skip	internals	testhashsystemhash
-misc.test	misc-2.64	skip	skip	internals	testhashsystemhash
-misc.test	misc-2.65	skip	skip	internals	testhashsystemhash
-misc.test	misc-2.66	skip	skip	internals	testhashsystemhash
-misc.test	misc-2.67	skip	skip	internals	testhashsystemhash
-misc.test	misc-2.68	skip	skip	internals	testhashsystemhash
-misc.test	misc-2.69	skip	skip	internals	testhashsystemhash
-misc.test	misc-2.7	skip	skip	internals	testhashsystemhash
-misc.test	misc-2.70	skip	skip	internals	testhashsystemhash
-misc.test	misc-2.71	skip	skip	internals	testhashsystemhash
-misc.test	misc-2.72	skip	skip	internals	testhashsystemhash
-misc.test	misc-2.73	skip	skip	internals	testhashsystemhash
-misc.test	misc-2.74	skip	skip	internals	testhashsystemhash
-misc.test	misc-2.75	skip	skip	internals	testhashsystemhash
-misc.test	misc-2.76	skip	skip	internals	testhashsystemhash
-misc.test	misc-2.77	skip	skip	internals	testhashsystemhash
-misc.test	misc-2.78	skip	skip	internals	testhashsystemhash
-misc.test	misc-2.79	skip	skip	internals	testhashsystemhash
-misc.test	misc-2.8	skip	skip	internals	testhashsystemhash
-misc.test	misc-2.80	skip	skip	internals	testhashsystemhash
-misc.test	misc-2.81	skip	skip	internals	testhashsystemhash
-misc.test	misc-2.82	skip	skip	internals	testhashsystemhash
-misc.test	misc-2.83	skip	skip	internals	testhashsystemhash
-misc.test	misc-2.84	skip	skip	internals	testhashsystemhash
-misc.test	misc-2.85	skip	skip	internals	testhashsystemhash
-misc.test	misc-2.86	skip	skip	internals	testhashsystemhash
-misc.test	misc-2.87	skip	skip	internals	testhashsystemhash
-misc.test	misc-2.88	skip	skip	internals	testhashsystemhash
-misc.test	misc-2.89	skip	skip	internals	testhashsystemhash
-misc.test	misc-2.9	skip	skip	internals	testhashsystemhash
-misc.test	misc-2.90	skip	skip	internals	testhashsystemhash
-misc.test	misc-2.91	skip	skip	internals	testhashsystemhash
-misc.test	misc-2.92	skip	skip	internals	testhashsystemhash
-misc.test	misc-2.93	skip	skip	internals	testhashsystemhash
-misc.test	misc-2.94	skip	skip	internals	testhashsystemhash
-misc.test	misc-2.95	skip	skip	internals	testhashsystemhash
-misc.test	misc-2.96	skip	skip	internals	testhashsystemhash
-misc.test	misc-2.97	skip	skip	internals	testhashsystemhash
-misc.test	misc-2.98	skip	skip	internals	testhashsystemhash
-misc.test	misc-2.99	skip	skip	internals	testhashsystemhash
+misc.test	misc-1.2	pass	pass		
+misc.test	misc-2.1	pass	pass		
+misc.test	misc-2.10	pass	pass		
+misc.test	misc-2.100	pass	pass		
+misc.test	misc-2.101	pass	pass		
+misc.test	misc-2.102	pass	pass		
+misc.test	misc-2.103	pass	pass		
+misc.test	misc-2.104	pass	pass		
+misc.test	misc-2.105	pass	pass		
+misc.test	misc-2.106	pass	pass		
+misc.test	misc-2.107	pass	pass		
+misc.test	misc-2.108	pass	pass		
+misc.test	misc-2.109	pass	pass		
+misc.test	misc-2.11	pass	pass		
+misc.test	misc-2.110	pass	pass		
+misc.test	misc-2.111	pass	pass		
+misc.test	misc-2.112	pass	pass		
+misc.test	misc-2.113	pass	pass		
+misc.test	misc-2.114	pass	pass		
+misc.test	misc-2.115	pass	pass		
+misc.test	misc-2.116	pass	pass		
+misc.test	misc-2.117	pass	pass		
+misc.test	misc-2.118	pass	pass		
+misc.test	misc-2.119	pass	pass		
+misc.test	misc-2.12	pass	pass		
+misc.test	misc-2.120	pass	pass		
+misc.test	misc-2.121	pass	pass		
+misc.test	misc-2.122	pass	pass		
+misc.test	misc-2.123	pass	pass		
+misc.test	misc-2.124	pass	pass		
+misc.test	misc-2.125	pass	pass		
+misc.test	misc-2.126	pass	pass		
+misc.test	misc-2.127	pass	pass		
+misc.test	misc-2.128	pass	pass		
+misc.test	misc-2.129	pass	pass		
+misc.test	misc-2.13	pass	pass		
+misc.test	misc-2.130	pass	pass		
+misc.test	misc-2.131	pass	pass		
+misc.test	misc-2.132	pass	pass		
+misc.test	misc-2.133	pass	pass		
+misc.test	misc-2.134	pass	pass		
+misc.test	misc-2.135	pass	pass		
+misc.test	misc-2.136	pass	pass		
+misc.test	misc-2.137	pass	pass		
+misc.test	misc-2.138	pass	pass		
+misc.test	misc-2.139	pass	pass		
+misc.test	misc-2.14	pass	pass		
+misc.test	misc-2.140	pass	pass		
+misc.test	misc-2.141	pass	pass		
+misc.test	misc-2.142	pass	pass		
+misc.test	misc-2.143	pass	pass		
+misc.test	misc-2.144	pass	pass		
+misc.test	misc-2.145	pass	pass		
+misc.test	misc-2.146	pass	pass		
+misc.test	misc-2.147	pass	pass		
+misc.test	misc-2.148	pass	pass		
+misc.test	misc-2.149	pass	pass		
+misc.test	misc-2.15	pass	pass		
+misc.test	misc-2.150	pass	pass		
+misc.test	misc-2.151	pass	pass		
+misc.test	misc-2.152	pass	pass		
+misc.test	misc-2.153	pass	pass		
+misc.test	misc-2.154	pass	pass		
+misc.test	misc-2.155	pass	pass		
+misc.test	misc-2.156	pass	pass		
+misc.test	misc-2.157	pass	pass		
+misc.test	misc-2.158	pass	pass		
+misc.test	misc-2.159	pass	pass		
+misc.test	misc-2.16	pass	pass		
+misc.test	misc-2.160	pass	pass		
+misc.test	misc-2.161	pass	pass		
+misc.test	misc-2.162	pass	pass		
+misc.test	misc-2.163	pass	pass		
+misc.test	misc-2.164	pass	pass		
+misc.test	misc-2.165	pass	pass		
+misc.test	misc-2.166	pass	pass		
+misc.test	misc-2.167	pass	pass		
+misc.test	misc-2.168	pass	pass		
+misc.test	misc-2.169	pass	pass		
+misc.test	misc-2.17	pass	pass		
+misc.test	misc-2.170	pass	pass		
+misc.test	misc-2.171	pass	pass		
+misc.test	misc-2.172	pass	pass		
+misc.test	misc-2.173	pass	pass		
+misc.test	misc-2.174	pass	pass		
+misc.test	misc-2.175	pass	pass		
+misc.test	misc-2.176	pass	pass		
+misc.test	misc-2.177	pass	pass		
+misc.test	misc-2.178	pass	pass		
+misc.test	misc-2.179	pass	pass		
+misc.test	misc-2.18	pass	pass		
+misc.test	misc-2.180	pass	pass		
+misc.test	misc-2.181	pass	pass		
+misc.test	misc-2.182	pass	pass		
+misc.test	misc-2.183	pass	pass		
+misc.test	misc-2.184	pass	pass		
+misc.test	misc-2.185	pass	pass		
+misc.test	misc-2.186	pass	pass		
+misc.test	misc-2.187	pass	pass		
+misc.test	misc-2.188	pass	pass		
+misc.test	misc-2.189	pass	pass		
+misc.test	misc-2.19	pass	pass		
+misc.test	misc-2.190	pass	pass		
+misc.test	misc-2.191	pass	pass		
+misc.test	misc-2.192	pass	pass		
+misc.test	misc-2.193	pass	pass		
+misc.test	misc-2.194	pass	pass		
+misc.test	misc-2.195	pass	pass		
+misc.test	misc-2.196	pass	pass		
+misc.test	misc-2.197	pass	pass		
+misc.test	misc-2.198	pass	pass		
+misc.test	misc-2.199	pass	pass		
+misc.test	misc-2.2	pass	pass		
+misc.test	misc-2.20	pass	pass		
+misc.test	misc-2.200	pass	pass		
+misc.test	misc-2.201	pass	pass		
+misc.test	misc-2.202	pass	pass		
+misc.test	misc-2.203	pass	pass		
+misc.test	misc-2.204	pass	pass		
+misc.test	misc-2.205	pass	pass		
+misc.test	misc-2.206	pass	pass		
+misc.test	misc-2.207	pass	pass		
+misc.test	misc-2.208	pass	pass		
+misc.test	misc-2.209	pass	pass		
+misc.test	misc-2.21	pass	pass		
+misc.test	misc-2.210	pass	pass		
+misc.test	misc-2.211	pass	pass		
+misc.test	misc-2.212	pass	pass		
+misc.test	misc-2.213	pass	pass		
+misc.test	misc-2.214	pass	pass		
+misc.test	misc-2.215	pass	pass		
+misc.test	misc-2.216	pass	pass		
+misc.test	misc-2.217	pass	pass		
+misc.test	misc-2.218	pass	pass		
+misc.test	misc-2.219	pass	pass		
+misc.test	misc-2.22	pass	pass		
+misc.test	misc-2.220	pass	pass		
+misc.test	misc-2.221	pass	pass		
+misc.test	misc-2.222	pass	pass		
+misc.test	misc-2.223	pass	pass		
+misc.test	misc-2.224	pass	pass		
+misc.test	misc-2.225	pass	pass		
+misc.test	misc-2.226	pass	pass		
+misc.test	misc-2.227	pass	pass		
+misc.test	misc-2.228	pass	pass		
+misc.test	misc-2.229	pass	pass		
+misc.test	misc-2.23	pass	pass		
+misc.test	misc-2.230	pass	pass		
+misc.test	misc-2.231	pass	pass		
+misc.test	misc-2.232	pass	pass		
+misc.test	misc-2.233	pass	pass		
+misc.test	misc-2.234	pass	pass		
+misc.test	misc-2.235	pass	pass		
+misc.test	misc-2.236	pass	pass		
+misc.test	misc-2.237	pass	pass		
+misc.test	misc-2.238	pass	pass		
+misc.test	misc-2.239	pass	pass		
+misc.test	misc-2.24	pass	pass		
+misc.test	misc-2.240	pass	pass		
+misc.test	misc-2.241	pass	pass		
+misc.test	misc-2.242	pass	pass		
+misc.test	misc-2.243	pass	pass		
+misc.test	misc-2.244	pass	pass		
+misc.test	misc-2.245	pass	pass		
+misc.test	misc-2.246	pass	pass		
+misc.test	misc-2.247	pass	pass		
+misc.test	misc-2.248	pass	pass		
+misc.test	misc-2.249	pass	pass		
+misc.test	misc-2.25	pass	pass		
+misc.test	misc-2.250	pass	pass		
+misc.test	misc-2.251	pass	pass		
+misc.test	misc-2.252	pass	pass		
+misc.test	misc-2.253	pass	pass		
+misc.test	misc-2.254	pass	pass		
+misc.test	misc-2.255	pass	pass		
+misc.test	misc-2.256	pass	pass		
+misc.test	misc-2.257	pass	pass		
+misc.test	misc-2.258	pass	pass		
+misc.test	misc-2.259	pass	pass		
+misc.test	misc-2.26	pass	pass		
+misc.test	misc-2.260	pass	pass		
+misc.test	misc-2.261	pass	pass		
+misc.test	misc-2.262	pass	pass		
+misc.test	misc-2.263	pass	pass		
+misc.test	misc-2.264	pass	pass		
+misc.test	misc-2.265	pass	pass		
+misc.test	misc-2.266	pass	pass		
+misc.test	misc-2.267	pass	pass		
+misc.test	misc-2.268	pass	pass		
+misc.test	misc-2.269	pass	pass		
+misc.test	misc-2.27	pass	pass		
+misc.test	misc-2.270	pass	pass		
+misc.test	misc-2.271	pass	pass		
+misc.test	misc-2.272	pass	pass		
+misc.test	misc-2.273	pass	pass		
+misc.test	misc-2.274	pass	pass		
+misc.test	misc-2.275	pass	pass		
+misc.test	misc-2.276	pass	pass		
+misc.test	misc-2.277	pass	pass		
+misc.test	misc-2.278	pass	pass		
+misc.test	misc-2.279	pass	pass		
+misc.test	misc-2.28	pass	pass		
+misc.test	misc-2.280	pass	pass		
+misc.test	misc-2.281	pass	pass		
+misc.test	misc-2.282	pass	pass		
+misc.test	misc-2.283	pass	pass		
+misc.test	misc-2.284	pass	pass		
+misc.test	misc-2.285	pass	pass		
+misc.test	misc-2.286	pass	pass		
+misc.test	misc-2.287	pass	pass		
+misc.test	misc-2.288	pass	pass		
+misc.test	misc-2.289	pass	pass		
+misc.test	misc-2.29	pass	pass		
+misc.test	misc-2.290	pass	pass		
+misc.test	misc-2.291	pass	pass		
+misc.test	misc-2.292	pass	pass		
+misc.test	misc-2.293	pass	pass		
+misc.test	misc-2.294	pass	pass		
+misc.test	misc-2.295	pass	pass		
+misc.test	misc-2.296	pass	pass		
+misc.test	misc-2.297	pass	pass		
+misc.test	misc-2.298	pass	pass		
+misc.test	misc-2.299	pass	pass		
+misc.test	misc-2.3	pass	pass		
+misc.test	misc-2.30	pass	pass		
+misc.test	misc-2.31	pass	pass		
+misc.test	misc-2.32	pass	pass		
+misc.test	misc-2.33	pass	pass		
+misc.test	misc-2.34	pass	pass		
+misc.test	misc-2.35	pass	pass		
+misc.test	misc-2.36	pass	pass		
+misc.test	misc-2.37	pass	pass		
+misc.test	misc-2.38	pass	pass		
+misc.test	misc-2.39	pass	pass		
+misc.test	misc-2.4	pass	pass		
+misc.test	misc-2.40	pass	pass		
+misc.test	misc-2.41	pass	pass		
+misc.test	misc-2.42	pass	pass		
+misc.test	misc-2.43	pass	pass		
+misc.test	misc-2.44	pass	pass		
+misc.test	misc-2.45	pass	pass		
+misc.test	misc-2.46	pass	pass		
+misc.test	misc-2.47	pass	pass		
+misc.test	misc-2.48	pass	pass		
+misc.test	misc-2.49	pass	pass		
+misc.test	misc-2.5	pass	pass		
+misc.test	misc-2.50	pass	pass		
+misc.test	misc-2.51	pass	pass		
+misc.test	misc-2.52	pass	pass		
+misc.test	misc-2.53	pass	pass		
+misc.test	misc-2.54	pass	pass		
+misc.test	misc-2.55	pass	pass		
+misc.test	misc-2.56	pass	pass		
+misc.test	misc-2.57	pass	pass		
+misc.test	misc-2.58	pass	pass		
+misc.test	misc-2.59	pass	pass		
+misc.test	misc-2.6	pass	pass		
+misc.test	misc-2.60	pass	pass		
+misc.test	misc-2.61	pass	pass		
+misc.test	misc-2.62	pass	pass		
+misc.test	misc-2.63	pass	pass		
+misc.test	misc-2.64	pass	pass		
+misc.test	misc-2.65	pass	pass		
+misc.test	misc-2.66	pass	pass		
+misc.test	misc-2.67	pass	pass		
+misc.test	misc-2.68	pass	pass		
+misc.test	misc-2.69	pass	pass		
+misc.test	misc-2.7	pass	pass		
+misc.test	misc-2.70	pass	pass		
+misc.test	misc-2.71	pass	pass		
+misc.test	misc-2.72	pass	pass		
+misc.test	misc-2.73	pass	pass		
+misc.test	misc-2.74	pass	pass		
+misc.test	misc-2.75	pass	pass		
+misc.test	misc-2.76	pass	pass		
+misc.test	misc-2.77	pass	pass		
+misc.test	misc-2.78	pass	pass		
+misc.test	misc-2.79	pass	pass		
+misc.test	misc-2.8	pass	pass		
+misc.test	misc-2.80	pass	pass		
+misc.test	misc-2.81	pass	pass		
+misc.test	misc-2.82	pass	pass		
+misc.test	misc-2.83	pass	pass		
+misc.test	misc-2.84	pass	pass		
+misc.test	misc-2.85	pass	pass		
+misc.test	misc-2.86	pass	pass		
+misc.test	misc-2.87	pass	pass		
+misc.test	misc-2.88	pass	pass		
+misc.test	misc-2.89	pass	pass		
+misc.test	misc-2.9	pass	pass		
+misc.test	misc-2.90	pass	pass		
+misc.test	misc-2.91	pass	pass		
+misc.test	misc-2.92	pass	pass		
+misc.test	misc-2.93	pass	pass		
+misc.test	misc-2.94	pass	pass		
+misc.test	misc-2.95	pass	pass		
+misc.test	misc-2.96	pass	pass		
+misc.test	misc-2.97	pass	pass		
+misc.test	misc-2.98	pass	pass		
+misc.test	misc-2.99	pass	pass		
 msgcat.test	msgcat-0.0	pass	pass		
 msgcat.test	msgcat-0.1	pass	pass		
 msgcat.test	msgcat-0.2	pass	pass		
@@ -36818,29 +36818,29 @@ namespace.test	namespace-9.6	pass	pass
 namespace.test	namespace-9.7	pass	pass		
 namespace.test	namespace-9.8	pass	pass		
 namespace.test	namespace-9.9	pass	pass		
-notify.test	notify-1.1	skip	skip	internals	testevent
-notify.test	notify-1.2	skip	skip	internals	testevent
-notify.test	notify-1.3	skip	skip	internals	testevent
-notify.test	notify-1.4	skip	skip	internals	testevent
-notify.test	notify-1.5	skip	skip	internals	testevent
-notify.test	notify-1.6	skip	skip	internals	testevent
-notify.test	notify-1.7	skip	skip	internals	testevent
-notify.test	notify-1.8	skip	skip	internals	testevent
-notify.test	notify-2.1	skip	skip	internals	testevent
-notify.test	notify-2.10	skip	skip	internals	testevent
-notify.test	notify-2.11	skip	skip	internals	testevent
-notify.test	notify-2.12	skip	skip	internals	testevent
-notify.test	notify-2.13	skip	skip	internals	testevent
-notify.test	notify-2.14	skip	skip	internals	testevent
-notify.test	notify-2.15	skip	skip	internals	testevent
-notify.test	notify-2.2	skip	skip	internals	testevent
-notify.test	notify-2.3	skip	skip	internals	testevent
-notify.test	notify-2.4	skip	skip	internals	testevent
-notify.test	notify-2.5	skip	skip	internals	testevent
-notify.test	notify-2.6	skip	skip	internals	testevent
-notify.test	notify-2.7	skip	skip	internals	testevent
-notify.test	notify-2.8	skip	skip	internals	testevent
-notify.test	notify-2.9	skip	skip	internals	testevent
+notify.test	notify-1.1	pass	pass		
+notify.test	notify-1.2	pass	pass		
+notify.test	notify-1.3	pass	pass		
+notify.test	notify-1.4	pass	pass		
+notify.test	notify-1.5	pass	pass		
+notify.test	notify-1.6	pass	pass		
+notify.test	notify-1.7	pass	pass		
+notify.test	notify-1.8	pass	pass		
+notify.test	notify-2.1	pass	pass		
+notify.test	notify-2.10	pass	pass		
+notify.test	notify-2.11	pass	pass		
+notify.test	notify-2.12	pass	pass		
+notify.test	notify-2.13	pass	pass		
+notify.test	notify-2.14	pass	pass		
+notify.test	notify-2.15	pass	pass		
+notify.test	notify-2.2	pass	pass		
+notify.test	notify-2.3	pass	pass		
+notify.test	notify-2.4	pass	pass		
+notify.test	notify-2.5	pass	pass		
+notify.test	notify-2.6	pass	pass		
+notify.test	notify-2.7	pass	pass		
+notify.test	notify-2.8	pass	pass		
+notify.test	notify-2.9	pass	pass		
 nre.test	nre-0.1	skip	skip	internals	testnrelevels
 nre.test	nre-1.1	skip	skip	internals	testnrelevels
 nre.test	nre-1.2	skip	skip	internals	testnrelevels
@@ -37892,11 +37892,11 @@ parse.test	parse-15.51	pass	pass
 parse.test	parse-15.52	pass	pass		
 parse.test	parse-15.53	pass	pass		
 parse.test	parse-15.54	pass	pass		
-parse.test	parse-15.55	skip	skip	internals	testbytestring
-parse.test	parse-15.56	skip	skip	internals	testbytestring
+parse.test	parse-15.55	pass	pass		
+parse.test	parse-15.56	pass	pass		
 parse.test	parse-15.57	pass	pass		
 parse.test	parse-15.58	pass	pass		
-parse.test	parse-15.59	skip	skip	internals	testbytestring
+parse.test	parse-15.59	pass	pass		
 parse.test	parse-15.6	pass	pass		
 parse.test	parse-15.60	pass	pass		
 parse.test	parse-15.7	pass	pass		
@@ -37955,8 +37955,8 @@ parse.test	parse-20.6	skip	skip	internals	testparser
 parse.test	parse-20.7	skip	skip	internals	testparser
 parse.test	parse-20.8	skip	skip	internals	testparser
 parse.test	parse-20.9	skip	skip	internals	testparser
-parse.test	parse-21.0	skip	skip	internals	testevent
-parse.test	parse-21.1	skip	skip	internals	testevent
+parse.test	parse-21.0	pass	pass		
+parse.test	parse-21.1	pass	pass		
 parse.test	parse-3.1	skip	skip	internals	testparser
 parse.test	parse-3.2	skip	skip	internals	testparser
 parse.test	parse-3.3	skip	skip	internals	testparser
@@ -38023,7 +38023,7 @@ parse.test	parse-7.1	skip	skip	internals	testparser
 parse.test	parse-8.1	skip	skip	internals	testevalobjv
 parse.test	parse-8.10	skip	skip	internals	testevalobjv
 parse.test	parse-8.11	skip	skip	internals	testevalobjv
-parse.test	parse-8.12	fail	fail	bug	code 0/0,2: ns \| want: global
+parse.test	parse-8.12	pass	pass		
 parse.test	parse-8.2	skip	skip	internals	testevalobjv
 parse.test	parse-8.3	skip	skip	internals	testevalobjv
 parse.test	parse-8.4	skip	skip	internals	testevalobjv
@@ -38324,7 +38324,7 @@ parseOld.test	parseOld-10.10	pass	pass
 parseOld.test	parseOld-10.11	pass	pass		
 parseOld.test	parseOld-10.12	pass	pass		
 parseOld.test	parseOld-10.13	pass	pass		
-parseOld.test	parseOld-10.14	fail	fail	bug	code 0/0,2: 1 {missing )} {missing )     while executing "eval \$x[format "%01000d" 0]("} \| want: 1 {missing )} {missing )     while executing "$x00000000000000000000000000000000000000000000000000...
+parseOld.test	parseOld-10.14	pass	pass		
 parseOld.test	parseOld-10.15	pass	pass		
 parseOld.test	parseOld-10.16	pass	pass		
 parseOld.test	parseOld-10.17	pass	pass		
@@ -38452,9 +38452,9 @@ parseOld.test	parseOld-5.9	pass	pass
 parseOld.test	parseOld-7.1	pass	pass		
 parseOld.test	parseOld-7.10	pass	pass		
 parseOld.test	parseOld-7.11	pass	pass		
-parseOld.test	parseOld-7.12	skip	skip	internals	testbytestring
-parseOld.test	parseOld-7.13	skip	skip	internals	testbytestring
-parseOld.test	parseOld-7.14	skip	skip	internals	testbytestring
+parseOld.test	parseOld-7.12	pass	pass		
+parseOld.test	parseOld-7.13	pass	pass		
+parseOld.test	parseOld-7.14	pass	pass		
 parseOld.test	parseOld-7.2	pass	pass		
 parseOld.test	parseOld-7.3	pass	pass		
 parseOld.test	parseOld-7.4	pass	pass		
@@ -39352,37 +39352,37 @@ reg.test	reg-28.8.execute	pass	pass
 reg.test	reg-28.9.compile	pass	pass		
 reg.test	reg-28.9.execute	pass	pass		
 reg.test	reg-29.1.compile	pass	pass		
-reg.test	reg-29.1.execute	fail	fail	internals	code 1/0,2: testregexp: REG_EXPECT has no stand-in \| want: 0 {3 2} {}
+reg.test	reg-29.1.execute	pass	pass		
 reg.test	reg-29.10.compile	pass	pass		
-reg.test	reg-29.10.execute	fail	fail	internals	code 1/0,2: testregexp: REG_EXPECT has no stand-in \| want: 1 {2 4} {7 6}
+reg.test	reg-29.10.execute	pass	pass		
 reg.test	reg-29.11.compile	pass	pass		
-reg.test	reg-29.11.execute	fail	fail	internals	code 1/0,2: testregexp: REG_EXPECT has no stand-in \| want: 0 {2 3} {}
+reg.test	reg-29.11.execute	pass	pass		
 reg.test	reg-29.12.compile	pass	pass		
-reg.test	reg-29.12.execute	fail	fail	internals	code 1/0,2: testregexp: REG_EXPECT has no stand-in \| want: 1 {2 4} {5 4}
+reg.test	reg-29.12.execute	pass	pass		
 reg.test	reg-29.13.compile	pass	pass		
-reg.test	reg-29.13.execute	fail	fail	internals	code 1/0,2: testregexp: REG_EXPECT has no stand-in \| want: 1 {2 4} {6 5}
+reg.test	reg-29.13.execute	pass	pass		
 reg.test	reg-29.14.compile	pass	pass		
-reg.test	reg-29.14.execute	fail	fail	internals	code 1/0,2: testregexp: REG_EXPECT has no stand-in \| want: 1 {2 4} {6 5}
+reg.test	reg-29.14.execute	pass	pass		
 reg.test	reg-29.15.compile	pass	pass		
-reg.test	reg-29.15.execute	fail	fail	internals	code 1/0,2: testregexp: REG_EXPECT has no stand-in \| want: 1 {2 4} {7 6}
+reg.test	reg-29.15.execute	pass	pass		
 reg.test	reg-29.16.compile	pass	pass		
-reg.test	reg-29.16.execute	fail	fail	internals	code 1/0,2: testregexp: REG_EXPECT has no stand-in \| want: 1 {3 4} {2 4}
+reg.test	reg-29.16.execute	pass	pass		
 reg.test	reg-29.17.compile	pass	pass		
-reg.test	reg-29.17.execute	fail	fail	internals	code 1/0,2: testregexp: REG_EXPECT has no stand-in \| want: 0 {3 5} {}
+reg.test	reg-29.17.execute	pass	pass		
 reg.test	reg-29.2.compile	pass	pass		
-reg.test	reg-29.2.execute	fail	fail	internals	code 1/0,2: testregexp: REG_EXPECT has no stand-in \| want: 0 {1 2} {}
+reg.test	reg-29.2.execute	pass	pass		
 reg.test	reg-29.3.compile	pass	pass		
-reg.test	reg-29.3.execute	fail	fail	internals	code 1/0,2: testregexp: REG_EXPECT has no stand-in \| want: 0 {0 3} {}
+reg.test	reg-29.3.execute	pass	pass		
 reg.test	reg-29.4.compile	pass	pass		
-reg.test	reg-29.4.execute	fail	fail	internals	code 1/0,2: testregexp: REG_EXPECT has no stand-in \| want: 0 {3 4} {}
+reg.test	reg-29.4.execute	pass	pass		
 reg.test	reg-29.5.compile	pass	pass		
-reg.test	reg-29.5.execute	fail	fail	internals	code 1/0,2: testregexp: REG_EXPECT has no stand-in \| want: 1 {0 2} {0 2}
+reg.test	reg-29.5.execute	pass	pass		
 reg.test	reg-29.6.compile	pass	pass		
-reg.test	reg-29.6.execute	fail	fail	internals	code 1/0,2: testregexp: REG_EXPECT has no stand-in \| want: 1 {2 4} {2 4}
+reg.test	reg-29.6.execute	pass	pass		
 reg.test	reg-29.7.compile	pass	pass		
-reg.test	reg-29.7.execute	fail	fail	internals	code 1/0,2: testregexp: REG_EXPECT has no stand-in \| want: 0 {2 3} {}
+reg.test	reg-29.7.execute	pass	pass		
 reg.test	reg-29.8.compile	pass	pass		
-reg.test	reg-29.8.execute	fail	fail	internals	code 1/0,2: testregexp: REG_EXPECT has no stand-in \| want: 1 {2 4} {2 4}
+reg.test	reg-29.8.execute	pass	pass		
 reg.test	reg-29.9.compile	skip	skip	tcl	knownBug
 reg.test	reg-29.9.execute	skip	skip	tcl	knownBug
 reg.test	reg-3.1 ARE.compile	pass	pass		
@@ -39426,10 +39426,10 @@ reg.test	reg-30.8.execute	pass	pass
 reg.test	reg-30.9.compile	pass	pass		
 reg.test	reg-30.9.execute	pass	pass		
 reg.test	reg-31.1	pass	pass		
-reg.test	reg-32.1	fail	fail	bug	code 1/0,2: can't read "resvar": no such variable \| want: 0 7
-reg.test	reg-32.2	fail	fail	bug	code 1/0,2: can't read "resvar": no such variable \| want: 0 7
-reg.test	reg-32.3	fail	fail	bug	code 1/0,2: can't read "resvar": no such variable \| want: 0 7
-reg.test	reg-32.3.1	fail	fail	bug	code 1/0,2: can't read "resvar": no such variable \| want: 0 -1
+reg.test	reg-32.1	pass	pass		
+reg.test	reg-32.2	pass	pass		
+reg.test	reg-32.3	pass	pass		
+reg.test	reg-32.3.1	pass	pass		
 reg.test	reg-32.4	skip	skip	tcl	knownBug
 reg.test	reg-32.4.1	skip	skip	tcl	knownBug
 reg.test	reg-32.5	skip	skip	tcl	knownBug
@@ -40334,7 +40334,7 @@ rename.test	rename-4.5	skip	skip	internals	testdel
 rename.test	rename-4.6	skip	skip	internals	testdel
 rename.test	rename-4.7	skip	skip	internals	testdel
 rename.test	rename-4.8	skip	skip	internals	testdel
-rename.test	rename-5.1	fail	fail	bug	code 1/0,2: invalid command name "tcl_wordBreakBefore" \| want: 
+rename.test	rename-5.1	pass	pass		
 rename.test	rename-6.1	pass	pass		
 resolver.test	resolver-1.1	skip	skip	internals	testinterpresolver
 resolver.test	resolver-1.2	skip	skip	internals	testinterpresolver
@@ -40802,7 +40802,7 @@ set-old.test	set-old-8.7	pass	pass
 set-old.test	set-old-8.8	pass	pass		
 set-old.test	set-old-8.9	pass	pass		
 set-old.test	set-old-9.1	pass	pass		
-set-old.test	set-old-9.10	fail	fail	bug	code 0/0,2: 0 a 0 a \| want: 1 {couldn't find search "s-1-a"} 1 {couldn't find search "s-2-a"}
+set-old.test	set-old-9.10	pass	pass		
 set-old.test	set-old-9.11	pass	pass		
 set-old.test	set-old-9.12	pass	pass		
 set-old.test	set-old-9.2	pass	pass		
@@ -40875,7 +40875,7 @@ set.test	set-4.3	pass	pass
 set.test	set-4.4	pass	pass		
 set.test	set-4.5	pass	pass		
 set.test	set-4.6	pass	pass		
-set.test	set-5.1	skip	skip	internals	testset2
+set.test	set-5.1	pass	pass		
 set.test	set-5.2	pass	pass		
 socket.test	socket-14.0.0	pass	pass		
 socket.test	socket-14.0.1	pass	pass		
@@ -41613,10 +41613,10 @@ string.test	string-20.5.0	pass	pass
 string.test	string-20.5.1	pass	pass		
 string.test	string-20.6.0	pass	pass		
 string.test	string-20.6.1	pass	pass		
-string.test	string-20.7.0	skip	skip	internals	testbytestring
-string.test	string-20.7.1	skip	skip	internals	testbytestring
-string.test	string-20.8.0	skip	skip	internals	testbytestring
-string.test	string-20.8.1	skip	skip	internals	testbytestring
+string.test	string-20.7.0	fail	fail	bug	code 0/0,2: fooUW fooUW foo UW W UW W \| want: fooUV fooUV fooUV UV V UV V
+string.test	string-20.7.1	fail	fail	bug	code 0/0,2: fooUW fooUW foo UW W UW W \| want: fooUV fooUV fooUV UV V UV V
+string.test	string-20.8.0	fail	fail	bug	code 0/0,2: fooWX\] fooWX\] foo foo fooWX\] fooWX\] foo foo fooWX\] \| want: fooUV fooUV fooUV fooUV fooU fooU foo foo fooUV
+string.test	string-20.8.1	fail	fail	bug	code 0/0,2: fooWX\] fooWX\] foo foo fooWX\] fooWX\] foo foo fooWX\] \| want: fooUV fooUV fooUV fooUV fooU fooU foo foo fooUV
 string.test	string-21.1.0	pass	pass		
 string.test	string-21.1.1	pass	pass		
 string.test	string-21.10.0	pass	pass		
@@ -41673,8 +41673,8 @@ string.test	string-22.12.0	pass	pass
 string.test	string-22.12.1	pass	pass		
 string.test	string-22.13.0	pass	pass		
 string.test	string-22.13.1	pass	pass		
-string.test	string-22.14.0	skip	skip	internals	testbytestring
-string.test	string-22.14.1	skip	skip	internals	testbytestring
+string.test	string-22.14.0	fail	fail	bug	code 0/0,2: h \| want: g
+string.test	string-22.14.1	fail	fail	bug	code 0/0,2: h \| want: g
 string.test	string-22.2.0	pass	pass		
 string.test	string-22.2.1	pass	pass		
 string.test	string-22.3.0	pass	pass		
@@ -41691,8 +41691,8 @@ string.test	string-22.8.0	pass	pass
 string.test	string-22.8.1	pass	pass		
 string.test	string-22.9.0	pass	pass		
 string.test	string-22.9.1	pass	pass		
-string.test	string-23.0.0	skip	skip	internals	testindexobj
-string.test	string-23.0.1	skip	skip	internals	testindexobj
+string.test	string-23.0.0	pass	pass		
+string.test	string-23.0.1	pass	pass		
 string.test	string-23.1.0	pass	pass		
 string.test	string-23.1.1	pass	pass		
 string.test	string-23.2.0	pass	pass		
@@ -42023,8 +42023,8 @@ string.test	string-5.2.0	pass	pass
 string.test	string-5.2.1	pass	pass		
 string.test	string-5.20.0	pass	pass		
 string.test	string-5.20.1	pass	pass		
-string.test	string-5.22.0	skip	skip	internals	testbytestring
-string.test	string-5.22.1	skip	skip	internals	testbytestring
+string.test	string-5.22.0	pass	pass		
+string.test	string-5.22.1	pass	pass		
 string.test	string-5.3.0	pass	pass		
 string.test	string-5.3.1	pass	pass		
 string.test	string-5.4.0	pass	pass		
@@ -42741,7 +42741,7 @@ subst.test	subst-13.2	pass	pass
 subst.test	subst-2.1	pass	pass		
 subst.test	subst-2.2	pass	pass		
 subst.test	subst-2.3	pass	pass		
-subst.test	subst-2.4	skip	skip	internals	testbytestring
+subst.test	subst-2.4	pass	pass		
 subst.test	subst-3.1	pass	pass		
 subst.test	subst-3.2	pass	pass		
 subst.test	subst-4.1	pass	pass		
@@ -43205,7 +43205,7 @@ trace.test	trace-16.1	pass	pass
 trace.test	trace-16.10	pass	pass		
 trace.test	trace-16.11	pass	pass		
 trace.test	trace-16.12	pass	pass		
-trace.test	trace-16.13	fail	fail	bug	code 0/0,2: 0 {} 0 xyzzy 0 {} 0 xyzzy \| want: 0 {} 1 {can't set "y": upvar refers to element in deleted array} 0 {} 1 {can't read "y(0)": no such variable}
+trace.test	trace-16.13	pass	pass		
 trace.test	trace-16.14	pass	pass		
 trace.test	trace-16.15	pass	pass		
 trace.test	trace-16.16	pass	pass		
@@ -43219,7 +43219,7 @@ trace.test	trace-16.22	pass	pass
 trace.test	trace-16.3	pass	pass		
 trace.test	trace-16.4	pass	pass		
 trace.test	trace-16.5	pass	pass		
-trace.test	trace-16.6	fail	fail	bug	code 0/0,2: 0 {} 0 xyzzy 1 {can't read "y(0)": no such element in array} 0 xyzzy \| want: 0 {} 1 {can't set "y": upvar refers to element in deleted array} 1 {can't read "y(0)": no such variable} 1 ...
+trace.test	trace-16.6	pass	pass		
 trace.test	trace-16.7	pass	pass		
 trace.test	trace-16.8	pass	pass		
 trace.test	trace-16.9	pass	pass		
@@ -43339,7 +43339,7 @@ trace.test	trace-33.1	pass	pass
 trace.test	trace-34.1	pass	pass		
 trace.test	trace-34.2	pass	pass		
 trace.test	trace-34.3	pass	pass		
-trace.test	trace-34.4	fail	fail	bug	code 0/0,2: ::foo::bar exists:  \| want: ::foo::bar exists: ::foo::bar
+trace.test	trace-34.4	pass	pass		
 trace.test	trace-34.5	pass	pass		
 trace.test	trace-34.6	pass	pass		
 trace.test	trace-35.1	pass	pass		
@@ -43356,7 +43356,7 @@ trace.test	trace-38.2	pass	pass
 trace.test	trace-38.3	pass	pass		
 trace.test	trace-38.4	pass	pass		
 trace.test	trace-39	pass	pass		
-trace.test	trace-39.1	fail	fail	bug	code 0/0,2: 3 \| 0 0 0 \| want: 3 \| 0 1 1
+trace.test	trace-39.1	pass	pass		
 trace.test	trace-4.1	pass	pass		
 trace.test	trace-4.2	pass	pass		
 trace.test	trace-4.3	pass	pass		
@@ -43442,13 +43442,13 @@ unixFCmd.test	unixFCmd-6.1	skip	skip	tcl	emptyTest
 unixFCmd.test	unixFCmd-7.1	skip	skip	tcl	emptyTest
 unixFCmd.test	unixFCmd-8.1	skip	skip	tcl	emptyTest
 unixFCmd.test	unixFCmd-9.1	skip	skip	tcl	emptyTest
-unixFile.test	unixFile-1.1	skip	skip	internals	testfindexecutable
-unixFile.test	unixFile-1.2	skip	skip	internals	testfindexecutable
-unixFile.test	unixFile-1.3	skip	skip	internals	testfindexecutable
-unixFile.test	unixFile-1.4	skip	skip	internals	testfindexecutable
-unixFile.test	unixFile-1.5	skip	skip	internals	testfindexecutable
-unixFile.test	unixFile-1.6	skip	skip	internals	testfindexecutable
-unixFile.test	unixFile-1.7	skip	skip	internals	testfindexecutable
+unixFile.test	unixFile-1.1	pass	pass		
+unixFile.test	unixFile-1.2	pass	pass		
+unixFile.test	unixFile-1.3	pass	pass		
+unixFile.test	unixFile-1.4	pass	pass		
+unixFile.test	unixFile-1.5	pass	pass		
+unixFile.test	unixFile-1.6	pass	pass		
+unixFile.test	unixFile-1.7	pass	pass		
 unixForkEvent.test	unixforkevent-1.1	skip	skip	internals	testfork
 unixInit.test	unixInit-1.1	pass	pass		
 unixInit.test	unixInit-1.2	pass	pass		
@@ -43618,33 +43618,33 @@ upvar.test	upvar-NS-2.2	pass	pass
 upvar.test	upvar-NS-3.1	pass	pass		
 upvar.test	upvar-NS-3.2	pass	pass		
 upvar.test	upvar-NS-3.3	pass	pass		
-utf.test	getunichar-1.1	skip	skip	internals	testgetunichar
-utf.test	getunichar-1.10	skip	skip	internals	testgetunichar
-utf.test	getunichar-1.11	skip	skip	internals	testgetunichar
-utf.test	getunichar-1.12	skip	skip	internals	testgetunichar
-utf.test	getunichar-1.2	skip	skip	internals	testgetunichar
-utf.test	getunichar-1.3	skip	skip	internals	testgetunichar
-utf.test	getunichar-1.4	skip	skip	internals	testgetunichar
-utf.test	getunichar-1.5	skip	skip	internals	testgetunichar
-utf.test	getunichar-1.6	skip	skip	internals	testgetunichar
-utf.test	getunichar-1.7	skip	skip	internals	testgetunichar
-utf.test	getunichar-1.8	skip	skip	internals	testgetunichar
-utf.test	getunichar-1.9	skip	skip	internals	testgetunichar
-utf.test	utf-1.1	skip	skip	internals	testbytestring
-utf.test	utf-1.10	skip	skip	internals	testbytestring
-utf.test	utf-1.11	skip	skip	internals	testbytestring
+utf.test	getunichar-1.1	fail	fail	bug	code 0/0,2: -1 \| want: 65533
+utf.test	getunichar-1.10	pass	pass		
+utf.test	getunichar-1.11	fail	fail	bug	code 0/0,2: -1 \| want: 65533
+utf.test	getunichar-1.12	fail	fail	bug	code 0/0,2: -1 \| want: 65533
+utf.test	getunichar-1.2	fail	fail	bug	code 0/0,2: -1 \| want: 65533
+utf.test	getunichar-1.3	pass	pass		
+utf.test	getunichar-1.4	pass	pass		
+utf.test	getunichar-1.5	fail	fail	bug	code 0/0,2: -1 \| want: 65533
+utf.test	getunichar-1.6	fail	fail	bug	code 0/0,2: -1 \| want: 65533
+utf.test	getunichar-1.7	fail	fail	bug	code 0/0,2: -1 \| want: 65533
+utf.test	getunichar-1.8	fail	fail	bug	code 0/0,2: -1 \| want: 65533
+utf.test	getunichar-1.9	pass	pass		
+utf.test	utf-1.1	pass	pass		
+utf.test	utf-1.10	pass	pass		
+utf.test	utf-1.11	pass	pass		
 utf.test	utf-1.12	skip	skip	internals	pairsTo4bytes
 utf.test	utf-1.13.0	skip	skip	platform	ucs2
-utf.test	utf-1.13.1	skip	skip	internals	testbytestring
-utf.test	utf-1.2	skip	skip	internals	testbytestring
-utf.test	utf-1.3	skip	skip	internals	testbytestring
-utf.test	utf-1.4	skip	skip	internals	testbytestring
-utf.test	utf-1.5	skip	skip	internals	testbytestring
-utf.test	utf-1.6	skip	skip	internals	testbytestring
-utf.test	utf-1.7.0	skip	skip	internals	testbytestring
+utf.test	utf-1.13.1	fail	fail	bug	code 0/0,2: 0 \| want: 1
+utf.test	utf-1.2	pass	pass		
+utf.test	utf-1.3	pass	pass		
+utf.test	utf-1.4	pass	pass		
+utf.test	utf-1.5	pass	pass		
+utf.test	utf-1.6	pass	pass		
+utf.test	utf-1.7.0	pass	pass		
 utf.test	utf-1.7.1	skip	skip	platform	ucs2
-utf.test	utf-1.8	skip	skip	internals	testbytestring
-utf.test	utf-1.9	skip	skip	internals	testbytestring
+utf.test	utf-1.8	pass	pass		
+utf.test	utf-1.9	pass	pass		
 utf.test	utf-10.1	pass	pass		
 utf.test	utf-10.10	pass	pass		
 utf.test	utf-10.11	pass	pass		
@@ -43656,7 +43656,7 @@ utf.test	utf-10.16	pass	pass
 utf.test	utf-10.17	pass	pass		
 utf.test	utf-10.18	pass	pass		
 utf.test	utf-10.19	pass	pass		
-utf.test	utf-10.2	skip	skip	internals	testbytestring
+utf.test	utf-10.2	pass	pass		
 utf.test	utf-10.20	pass	pass		
 utf.test	utf-10.21	pass	pass		
 utf.test	utf-10.22	pass	pass		
@@ -43667,7 +43667,7 @@ utf.test	utf-10.26	pass	pass
 utf.test	utf-10.27	pass	pass		
 utf.test	utf-10.28	pass	pass		
 utf.test	utf-10.29	pass	pass		
-utf.test	utf-10.3	skip	skip	internals	testbytestring
+utf.test	utf-10.3	pass	pass		
 utf.test	utf-10.30	pass	pass		
 utf.test	utf-10.31	pass	pass		
 utf.test	utf-10.32	pass	pass		
@@ -43678,7 +43678,7 @@ utf.test	utf-10.36	pass	pass
 utf.test	utf-10.37	pass	pass		
 utf.test	utf-10.38	pass	pass		
 utf.test	utf-10.39	pass	pass		
-utf.test	utf-10.4	skip	skip	internals	testbytestring
+utf.test	utf-10.4	pass	pass		
 utf.test	utf-10.40	pass	pass		
 utf.test	utf-10.41	pass	pass		
 utf.test	utf-10.42	pass	pass		
@@ -43689,7 +43689,7 @@ utf.test	utf-10.46	pass	pass
 utf.test	utf-10.47	pass	pass		
 utf.test	utf-10.48	pass	pass		
 utf.test	utf-10.49	pass	pass		
-utf.test	utf-10.5	skip	skip	internals	testbytestring
+utf.test	utf-10.5	pass	pass		
 utf.test	utf-10.50	pass	pass		
 utf.test	utf-10.51	pass	pass		
 utf.test	utf-10.52	pass	pass		
@@ -43700,11 +43700,11 @@ utf.test	utf-10.56	pass	pass
 utf.test	utf-10.57	pass	pass		
 utf.test	utf-10.58	pass	pass		
 utf.test	utf-10.59	pass	pass		
-utf.test	utf-10.6	skip	skip	internals	testbytestring
+utf.test	utf-10.6	pass	pass		
 utf.test	utf-10.60	pass	pass		
 utf.test	utf-10.61	pass	pass		
 utf.test	utf-10.62	pass	pass		
-utf.test	utf-10.7	skip	skip	internals	testbytestring
+utf.test	utf-10.7	pass	pass		
 utf.test	utf-10.8	pass	pass		
 utf.test	utf-10.9	pass	pass		
 utf.test	utf-11.1	pass	pass		
@@ -43749,15 +43749,15 @@ utf.test	utf-18.4	pass	pass
 utf.test	utf-18.5	pass	pass		
 utf.test	utf-19.1	pass	pass		
 utf.test	utf-2.1	pass	pass		
-utf.test	utf-2.10	skip	skip	internals	testbytestring
-utf.test	utf-2.11	skip	skip	internals	testbytestring
-utf.test	utf-2.12	skip	skip	internals	testbytestring
-utf.test	utf-2.2	skip	skip	internals	testbytestring
-utf.test	utf-2.3	skip	skip	internals	testbytestring
+utf.test	utf-2.10	fail	fail	bug	code 0/0,2: 1 \| want: 4
+utf.test	utf-2.11	fail	fail	bug	code 0/0,2: 1 \| want: 4
+utf.test	utf-2.12	fail	fail	bug	code 0/0,2: 1 \| want: 5
+utf.test	utf-2.2	fail	fail	bug	code 0/0,2: 0 \| want: 3
+utf.test	utf-2.3	pass	pass		
 utf.test	utf-2.4	pass	pass		
-utf.test	utf-2.5	skip	skip	internals	testbytestring
-utf.test	utf-2.6	skip	skip	internals	testbytestring
-utf.test	utf-2.7	skip	skip	internals	testbytestring
+utf.test	utf-2.5	pass	pass		
+utf.test	utf-2.6	fail	fail	bug	code 0/0,2: 1 \| want: 2
+utf.test	utf-2.7	pass	pass		
 utf.test	utf-2.8.0	skip	skip	platform	ucs2
 utf.test	utf-2.8.1	skip	skip	design	utf16
 utf.test	utf-2.8.2	pass	pass		
@@ -43798,278 +43798,278 @@ utf.test	utf-25.7	skip	skip	internals	teststringobj
 utf.test	utf-25.8	skip	skip	internals	teststringobj
 utf.test	utf-26.1	skip	skip	internals	teststringobj
 utf.test	utf-3.1	pass	pass		
-utf.test	utf-4.1	skip	skip	internals	testnumutfchars
-utf.test	utf-4.10	skip	skip	internals	testnumutfchars
-utf.test	utf-4.11	skip	skip	internals	testnumutfchars
-utf.test	utf-4.12.0	skip	skip	internals	testnumutfchars
-utf.test	utf-4.12.1	skip	skip	internals	testnumutfchars
-utf.test	utf-4.13	skip	skip	internals	testnumutfchars
-utf.test	utf-4.14	skip	skip	internals	testnumutfchars
-utf.test	utf-4.2	skip	skip	internals	testnumutfchars
-utf.test	utf-4.3	skip	skip	internals	testnumutfchars
-utf.test	utf-4.4	skip	skip	internals	testnumutfchars
-utf.test	utf-4.5	skip	skip	internals	testnumutfchars
-utf.test	utf-4.6	skip	skip	internals	testnumutfchars
-utf.test	utf-4.7	skip	skip	internals	testnumutfchars
-utf.test	utf-4.8	skip	skip	internals	testnumutfchars
-utf.test	utf-4.9	skip	skip	internals	testnumutfchars
-utf.test	utf-5.1	skip	skip	internals	testfindfirst
-utf.test	utf-5.2	skip	skip	internals	testfindlast
-utf.test	utf-6.1	skip	skip	internals	testutfnext
-utf.test	utf-6.10	skip	skip	internals	testutfnext
-utf.test	utf-6.100	skip	skip	internals	testutfnext
-utf.test	utf-6.101	skip	skip	internals	testutfnext
-utf.test	utf-6.102	skip	skip	internals	testutfnext
-utf.test	utf-6.103	skip	skip	internals	testutfnext
-utf.test	utf-6.104	skip	skip	internals	testutfnext
-utf.test	utf-6.105	skip	skip	internals	testutfnext
-utf.test	utf-6.106	skip	skip	internals	testutfnext
-utf.test	utf-6.107	skip	skip	internals	testutfnext
-utf.test	utf-6.108	skip	skip	internals	testutfnext
-utf.test	utf-6.109	skip	skip	internals	testutfnext
-utf.test	utf-6.11.0	skip	skip	internals	testutfnext
-utf.test	utf-6.11.1	skip	skip	internals	testutfnext
-utf.test	utf-6.110	skip	skip	internals	testutfnext
-utf.test	utf-6.111	skip	skip	internals	testutfnext
-utf.test	utf-6.112.0	skip	skip	internals	testutfnext
-utf.test	utf-6.112.1	skip	skip	internals	testutfnext
-utf.test	utf-6.113.0	skip	skip	internals	testutfnext
-utf.test	utf-6.113.1	skip	skip	internals	testutfnext
-utf.test	utf-6.114	skip	skip	internals	testutfnext
-utf.test	utf-6.115	skip	skip	internals	testutfnext
-utf.test	utf-6.116.0	skip	skip	internals	testutfnext
-utf.test	utf-6.116.1	skip	skip	internals	testutfnext
-utf.test	utf-6.117.0	skip	skip	internals	testutfnext
-utf.test	utf-6.117.1	skip	skip	internals	testutfnext
-utf.test	utf-6.118	skip	skip	internals	testutfnext
-utf.test	utf-6.119	skip	skip	internals	testutfnext
-utf.test	utf-6.12	skip	skip	internals	testutfnext
-utf.test	utf-6.120	skip	skip	internals	testutfnext
-utf.test	utf-6.121	skip	skip	internals	testutfnext
-utf.test	utf-6.122	skip	skip	internals	testutfnext
-utf.test	utf-6.123.0	skip	skip	internals	testutfnext
-utf.test	utf-6.123.1	skip	skip	internals	testutfnext
-utf.test	utf-6.124.0	skip	skip	internals	testutfnext
-utf.test	utf-6.124.1	skip	skip	internals	testutfnext
-utf.test	utf-6.125.0	skip	skip	internals	testutfnext
-utf.test	utf-6.125.1	skip	skip	internals	testutfnext
-utf.test	utf-6.126.0	skip	skip	internals	testutfnext
-utf.test	utf-6.126.1	skip	skip	internals	testutfnext
-utf.test	utf-6.13	skip	skip	internals	testutfnext
-utf.test	utf-6.14	skip	skip	internals	testutfnext
-utf.test	utf-6.15	skip	skip	internals	testutfnext
-utf.test	utf-6.16	skip	skip	internals	testutfnext
-utf.test	utf-6.17	skip	skip	internals	testutfnext
-utf.test	utf-6.18	skip	skip	internals	testutfnext
-utf.test	utf-6.19	skip	skip	internals	testutfnext
-utf.test	utf-6.2	skip	skip	internals	testutfnext
-utf.test	utf-6.20	skip	skip	internals	testutfnext
-utf.test	utf-6.21	skip	skip	internals	testutfnext
-utf.test	utf-6.22	skip	skip	internals	testutfnext
-utf.test	utf-6.23	skip	skip	internals	testutfnext
-utf.test	utf-6.24	skip	skip	internals	testutfnext
-utf.test	utf-6.25	skip	skip	internals	testutfnext
-utf.test	utf-6.26	skip	skip	internals	testutfnext
-utf.test	utf-6.27	skip	skip	internals	testutfnext
-utf.test	utf-6.28	skip	skip	internals	testutfnext
-utf.test	utf-6.29	skip	skip	internals	testutfnext
-utf.test	utf-6.3	skip	skip	internals	testutfnext
-utf.test	utf-6.30.0	skip	skip	internals	testutfnext
-utf.test	utf-6.30.1	skip	skip	internals	testutfnext
-utf.test	utf-6.31	skip	skip	internals	testutfnext
-utf.test	utf-6.32.0	skip	skip	internals	testutfnext
-utf.test	utf-6.32.1	skip	skip	internals	testutfnext
-utf.test	utf-6.33	skip	skip	internals	testutfnext
-utf.test	utf-6.34	skip	skip	internals	testutfnext
-utf.test	utf-6.35	skip	skip	internals	testutfnext
-utf.test	utf-6.36	skip	skip	internals	testutfnext
-utf.test	utf-6.37	skip	skip	internals	testutfnext
-utf.test	utf-6.38	skip	skip	internals	testutfnext
-utf.test	utf-6.39	skip	skip	internals	testutfnext
-utf.test	utf-6.4	skip	skip	internals	testutfnext
-utf.test	utf-6.40	skip	skip	internals	testutfnext
-utf.test	utf-6.41	skip	skip	internals	testutfnext
-utf.test	utf-6.42	skip	skip	internals	testutfnext
-utf.test	utf-6.43	skip	skip	internals	testutfnext
-utf.test	utf-6.44	skip	skip	internals	testutfnext
-utf.test	utf-6.45	skip	skip	internals	testutfnext
-utf.test	utf-6.46	skip	skip	internals	testutfnext
-utf.test	utf-6.47	skip	skip	internals	testutfnext
-utf.test	utf-6.48	skip	skip	internals	testutfnext
-utf.test	utf-6.49	skip	skip	internals	testutfnext
-utf.test	utf-6.5	skip	skip	internals	testutfnext
-utf.test	utf-6.50	skip	skip	internals	testutfnext
-utf.test	utf-6.51	skip	skip	internals	testutfnext
-utf.test	utf-6.52	skip	skip	internals	testutfnext
-utf.test	utf-6.53	skip	skip	internals	testutfnext
-utf.test	utf-6.54	skip	skip	internals	testutfnext
-utf.test	utf-6.55	skip	skip	internals	testutfnext
-utf.test	utf-6.56	skip	skip	internals	testutfnext
-utf.test	utf-6.57	skip	skip	internals	testutfnext
-utf.test	utf-6.58	skip	skip	internals	testutfnext
-utf.test	utf-6.59	skip	skip	internals	testutfnext
-utf.test	utf-6.6	skip	skip	internals	testutfnext
-utf.test	utf-6.60	skip	skip	internals	testutfnext
-utf.test	utf-6.61	skip	skip	internals	testutfnext
-utf.test	utf-6.62	skip	skip	internals	testutfnext
-utf.test	utf-6.63	skip	skip	internals	testutfnext
-utf.test	utf-6.64	skip	skip	internals	testutfnext
-utf.test	utf-6.65	skip	skip	internals	testutfnext
-utf.test	utf-6.66	skip	skip	internals	testutfnext
-utf.test	utf-6.67	skip	skip	internals	testutfnext
-utf.test	utf-6.68	skip	skip	internals	testutfnext
-utf.test	utf-6.69.0	skip	skip	internals	testutfnext
-utf.test	utf-6.69.1	skip	skip	internals	testutfnext
-utf.test	utf-6.7	skip	skip	internals	testutfnext
-utf.test	utf-6.70	skip	skip	internals	testutfnext
-utf.test	utf-6.71	skip	skip	internals	testutfnext
-utf.test	utf-6.72	skip	skip	internals	testutfnext
-utf.test	utf-6.73	skip	skip	internals	testutfnext
-utf.test	utf-6.74.0	skip	skip	internals	testutfnext
-utf.test	utf-6.74.1	skip	skip	internals	testutfnext
-utf.test	utf-6.75.0	skip	skip	internals	testutfnext
-utf.test	utf-6.75.1	skip	skip	internals	testutfnext
-utf.test	utf-6.76.0	skip	skip	internals	testutfnext
-utf.test	utf-6.76.1	skip	skip	internals	testutfnext
-utf.test	utf-6.77.0	skip	skip	internals	testutfnext
-utf.test	utf-6.77.1	skip	skip	internals	testutfnext
-utf.test	utf-6.78.0	skip	skip	internals	testutfnext
-utf.test	utf-6.78.1	skip	skip	internals	testutfnext
-utf.test	utf-6.79.0	skip	skip	internals	testutfnext
-utf.test	utf-6.79.1	skip	skip	internals	testutfnext
-utf.test	utf-6.8	skip	skip	internals	testutfnext
-utf.test	utf-6.80	skip	skip	internals	testutfnext
-utf.test	utf-6.81	skip	skip	internals	testutfnext
-utf.test	utf-6.82	skip	skip	internals	testutfnext
-utf.test	utf-6.83	skip	skip	internals	testutfnext
-utf.test	utf-6.84	skip	skip	internals	testutfnext
-utf.test	utf-6.85	skip	skip	internals	testutfnext
-utf.test	utf-6.86	skip	skip	internals	testutfnext
-utf.test	utf-6.87.0	skip	skip	internals	testutfnext
-utf.test	utf-6.87.1	skip	skip	internals	testutfnext
-utf.test	utf-6.88.0	skip	skip	internals	testutfnext
-utf.test	utf-6.88.1	skip	skip	internals	testutfnext
-utf.test	utf-6.89.0	skip	skip	internals	testutfnext
-utf.test	utf-6.89.1	skip	skip	internals	testutfnext
-utf.test	utf-6.9	skip	skip	internals	testutfnext
-utf.test	utf-6.90.0	skip	skip	internals	testutfnext
-utf.test	utf-6.90.1	skip	skip	internals	testutfnext
-utf.test	utf-6.91	skip	skip	internals	testutfnext
-utf.test	utf-6.92.0	skip	skip	internals	testutfnext
-utf.test	utf-6.92.1	skip	skip	internals	testutfnext
-utf.test	utf-6.93.0	skip	skip	internals	testutfnext
-utf.test	utf-6.93.1	skip	skip	internals	testutfnext
-utf.test	utf-6.94.0	skip	skip	internals	testutfnext
-utf.test	utf-6.94.1	skip	skip	internals	testutfnext
-utf.test	utf-6.95.0	skip	skip	internals	testutfnext
-utf.test	utf-6.95.1	skip	skip	internals	testutfnext
-utf.test	utf-6.96	skip	skip	internals	testutfnext
-utf.test	utf-6.97	skip	skip	internals	testutfnext
-utf.test	utf-6.98	skip	skip	internals	testutfnext
-utf.test	utf-6.99	skip	skip	internals	testutfnext
-utf.test	utf-7.1	skip	skip	internals	testutfprev
-utf.test	utf-7.10.0	skip	skip	internals	testutfprev
-utf.test	utf-7.10.1	skip	skip	internals	testutfprev
-utf.test	utf-7.10.2	skip	skip	internals	testutfprev
-utf.test	utf-7.10.3	skip	skip	internals	testutfprev
-utf.test	utf-7.10.4	skip	skip	internals	testutfprev
-utf.test	utf-7.10.5	skip	skip	internals	testutfprev
-utf.test	utf-7.11	skip	skip	internals	testutfprev
-utf.test	utf-7.11.1	skip	skip	internals	testutfprev
-utf.test	utf-7.11.2	skip	skip	internals	testutfprev
-utf.test	utf-7.11.3	skip	skip	internals	testutfprev
-utf.test	utf-7.12	skip	skip	internals	testutfprev
-utf.test	utf-7.12.1	skip	skip	internals	testutfprev
-utf.test	utf-7.12.2	skip	skip	internals	testutfprev
-utf.test	utf-7.13	skip	skip	internals	testutfprev
-utf.test	utf-7.13.1	skip	skip	internals	testutfprev
-utf.test	utf-7.13.2	skip	skip	internals	testutfprev
-utf.test	utf-7.14	skip	skip	internals	testutfprev
-utf.test	utf-7.14.1	skip	skip	internals	testutfprev
-utf.test	utf-7.14.2	skip	skip	internals	testutfprev
-utf.test	utf-7.15.0	skip	skip	internals	testutfprev
-utf.test	utf-7.15.1	skip	skip	internals	testutfprev
-utf.test	utf-7.15.2	skip	skip	internals	testutfprev
-utf.test	utf-7.15.3	skip	skip	internals	testutfprev
-utf.test	utf-7.15.4	skip	skip	internals	testutfprev
-utf.test	utf-7.15.5	skip	skip	internals	testutfprev
-utf.test	utf-7.16	skip	skip	internals	testutfprev
-utf.test	utf-7.16.1	skip	skip	internals	testutfprev
-utf.test	utf-7.16.2	skip	skip	internals	testutfprev
-utf.test	utf-7.17	skip	skip	internals	testutfprev
-utf.test	utf-7.17.1	skip	skip	internals	testutfprev
-utf.test	utf-7.17.2	skip	skip	internals	testutfprev
-utf.test	utf-7.18.0	skip	skip	internals	testutfprev
-utf.test	utf-7.18.1	skip	skip	internals	testutfprev
-utf.test	utf-7.18.2	skip	skip	internals	testutfprev
-utf.test	utf-7.19	skip	skip	internals	testutfprev
-utf.test	utf-7.2	skip	skip	internals	testutfprev
-utf.test	utf-7.20.0	skip	skip	internals	testutfprev
-utf.test	utf-7.20.1	skip	skip	internals	testutfprev
-utf.test	utf-7.21	skip	skip	internals	testutfprev
-utf.test	utf-7.22	skip	skip	internals	testutfprev
-utf.test	utf-7.23	skip	skip	internals	testutfprev
-utf.test	utf-7.24	skip	skip	internals	testutfprev
-utf.test	utf-7.25	skip	skip	internals	testutfprev
-utf.test	utf-7.26	skip	skip	internals	testutfprev
-utf.test	utf-7.27	skip	skip	internals	testutfprev
-utf.test	utf-7.27.1	skip	skip	internals	testutfprev
-utf.test	utf-7.28	skip	skip	internals	testutfprev
-utf.test	utf-7.28.1	skip	skip	internals	testutfprev
-utf.test	utf-7.29	skip	skip	internals	testutfprev
-utf.test	utf-7.3	skip	skip	internals	testutfprev
-utf.test	utf-7.30	skip	skip	internals	testutfprev
-utf.test	utf-7.31	skip	skip	internals	testutfprev
-utf.test	utf-7.32	skip	skip	internals	testutfprev
-utf.test	utf-7.33	skip	skip	internals	testutfprev
-utf.test	utf-7.34	skip	skip	internals	testutfprev
-utf.test	utf-7.35	skip	skip	internals	testutfprev
-utf.test	utf-7.36	skip	skip	internals	testutfprev
-utf.test	utf-7.37	skip	skip	internals	testutfprev
-utf.test	utf-7.38	skip	skip	internals	testutfprev
-utf.test	utf-7.39.0	skip	skip	internals	testutfprev
-utf.test	utf-7.39.1	skip	skip	internals	testutfprev
-utf.test	utf-7.4	skip	skip	internals	testutfprev
-utf.test	utf-7.4.1	skip	skip	internals	testutfprev
-utf.test	utf-7.4.2	skip	skip	internals	testutfprev
-utf.test	utf-7.40.0	skip	skip	internals	testutfprev
-utf.test	utf-7.40.1	skip	skip	internals	testutfprev
-utf.test	utf-7.41.0	skip	skip	internals	testutfprev
-utf.test	utf-7.41.1	skip	skip	internals	testutfprev
-utf.test	utf-7.42	skip	skip	internals	testutfprev
-utf.test	utf-7.43	skip	skip	internals	testutfprev
-utf.test	utf-7.44	skip	skip	internals	testutfprev
-utf.test	utf-7.45	skip	skip	internals	testutfprev
-utf.test	utf-7.46	skip	skip	internals	testutfprev
-utf.test	utf-7.47	skip	skip	internals	testutfprev
-utf.test	utf-7.47.1	skip	skip	internals	testutfprev
-utf.test	utf-7.47.2	skip	skip	internals	testutfprev
-utf.test	utf-7.48.0	skip	skip	internals	testutfprev
-utf.test	utf-7.48.1	skip	skip	internals	testutfprev
-utf.test	utf-7.48.2	skip	skip	internals	testutfprev
-utf.test	utf-7.48.3	skip	skip	internals	testutfprev
-utf.test	utf-7.48.4	skip	skip	internals	testutfprev
-utf.test	utf-7.48.5	skip	skip	internals	testutfprev
-utf.test	utf-7.48.6	skip	skip	internals	testutfprev
-utf.test	utf-7.49.0	skip	skip	internals	testutfprev
-utf.test	utf-7.49.1	skip	skip	internals	testutfprev
-utf.test	utf-7.49.2	skip	skip	internals	testutfprev
-utf.test	utf-7.49.3	skip	skip	internals	testutfprev
-utf.test	utf-7.5	skip	skip	internals	testutfprev
-utf.test	utf-7.5.1	skip	skip	internals	testutfprev
-utf.test	utf-7.5.2	skip	skip	internals	testutfprev
-utf.test	utf-7.6	skip	skip	internals	testutfprev
-utf.test	utf-7.6.1	skip	skip	internals	testutfprev
-utf.test	utf-7.6.2	skip	skip	internals	testutfprev
-utf.test	utf-7.7	skip	skip	internals	testutfprev
-utf.test	utf-7.7.1	skip	skip	internals	testutfprev
-utf.test	utf-7.7.2	skip	skip	internals	testutfprev
-utf.test	utf-7.8	skip	skip	internals	testutfprev
-utf.test	utf-7.8.1	skip	skip	internals	testutfprev
-utf.test	utf-7.8.2	skip	skip	internals	testutfprev
-utf.test	utf-7.9	skip	skip	internals	testutfprev
-utf.test	utf-7.9.1	skip	skip	internals	testutfprev
-utf.test	utf-7.9.2	skip	skip	internals	testutfprev
+utf.test	utf-4.1	pass	pass		
+utf.test	utf-4.10	pass	pass		
+utf.test	utf-4.11	pass	pass		
+utf.test	utf-4.12.0	skip	skip	platform	ucs2
+utf.test	utf-4.12.1	pass	pass		
+utf.test	utf-4.13	pass	pass		
+utf.test	utf-4.14	pass	pass		
+utf.test	utf-4.2	pass	pass		
+utf.test	utf-4.3	pass	pass		
+utf.test	utf-4.4	pass	pass		
+utf.test	utf-4.5	pass	pass		
+utf.test	utf-4.6	pass	pass		
+utf.test	utf-4.7	pass	pass		
+utf.test	utf-4.8	pass	pass		
+utf.test	utf-4.9	pass	pass		
+utf.test	utf-5.1	pass	pass		
+utf.test	utf-5.2	pass	pass		
+utf.test	utf-6.1	fail	fail	bug	code 0/0,2: 2 \| want: 1
+utf.test	utf-6.10	pass	pass		
+utf.test	utf-6.100	fail	fail	bug	code 1/0,2: wrong # args: should be "testutfnext string" \| want: 0
+utf.test	utf-6.101	fail	fail	bug	code 1/0,2: wrong # args: should be "testutfnext string" \| want: 2
+utf.test	utf-6.102	fail	fail	bug	code 1/0,2: wrong # args: should be "testutfnext string" \| want: 0
+utf.test	utf-6.103	fail	fail	bug	code 1/0,2: wrong # args: should be "testutfnext string" \| want: 2
+utf.test	utf-6.104	fail	fail	bug	code 1/0,2: wrong # args: should be "testutfnext string" \| want: 0
+utf.test	utf-6.105	fail	fail	bug	code 1/0,2: wrong # args: should be "testutfnext string" \| want: 0
+utf.test	utf-6.106	fail	fail	bug	code 1/0,2: wrong # args: should be "testutfnext string" \| want: 3
+utf.test	utf-6.107	fail	fail	bug	code 1/0,2: wrong # args: should be "testutfnext string" \| want: 0
+utf.test	utf-6.108	fail	fail	bug	code 1/0,2: wrong # args: should be "testutfnext string" \| want: 0
+utf.test	utf-6.109	fail	fail	bug	code 1/0,2: wrong # args: should be "testutfnext string" \| want: 3
+utf.test	utf-6.11.0	skip	skip	platform	ucs2
+utf.test	utf-6.11.1	pass	pass		
+utf.test	utf-6.110	fail	fail	bug	code 1/0,2: wrong # args: should be "testutfnext string" \| want: 0
+utf.test	utf-6.111	fail	fail	bug	code 1/0,2: wrong # args: should be "testutfnext string" \| want: 0
+utf.test	utf-6.112.0	skip	skip	platform	ucs2
+utf.test	utf-6.112.1	fail	fail	bug	code 1/0,2: wrong # args: should be "testutfnext string" \| want: 0
+utf.test	utf-6.113.0	skip	skip	platform	ucs2
+utf.test	utf-6.113.1	fail	fail	bug	code 1/0,2: wrong # args: should be "testutfnext string" \| want: 4
+utf.test	utf-6.114	fail	fail	bug	code 1/0,2: wrong # args: should be "testutfnext string" \| want: 0
+utf.test	utf-6.115	fail	fail	bug	code 1/0,2: wrong # args: should be "testutfnext string" \| want: 0
+utf.test	utf-6.116.0	skip	skip	platform	ucs2
+utf.test	utf-6.116.1	fail	fail	bug	code 1/0,2: wrong # args: should be "testutfnext string" \| want: 0
+utf.test	utf-6.117.0	skip	skip	platform	ucs2
+utf.test	utf-6.117.1	fail	fail	bug	code 1/0,2: wrong # args: should be "testutfnext string" \| want: 4
+utf.test	utf-6.118	fail	fail	bug	code 1/0,2: wrong # args: should be "testutfnext string" \| want: 0
+utf.test	utf-6.119	fail	fail	bug	code 1/0,2: wrong # args: should be "testutfnext string" \| want: 0
+utf.test	utf-6.12	pass	pass		
+utf.test	utf-6.120	fail	fail	bug	code 1/0,2: wrong # args: should be "testutfnext string" \| want: 0
+utf.test	utf-6.121	fail	fail	bug	code 1/0,2: wrong # args: should be "testutfnext string" \| want: 0
+utf.test	utf-6.122	fail	fail	bug	code 1/0,2: wrong # args: should be "testutfnext string" \| want: 0
+utf.test	utf-6.123.0	skip	skip	platform	ucs2
+utf.test	utf-6.123.1	fail	fail	bug	code 1/0,2: wrong # args: should be "testutfnext string" \| want: 3
+utf.test	utf-6.124.0	skip	skip	platform	ucs2
+utf.test	utf-6.124.1	fail	fail	bug	code 1/0,2: wrong # args: should be "testutfnext string" \| want: 3
+utf.test	utf-6.125.0	skip	skip	platform	ucs2
+utf.test	utf-6.125.1	fail	fail	bug	code 1/0,2: wrong # args: should be "testutfnext string" \| want: 3
+utf.test	utf-6.126.0	skip	skip	platform	ucs2
+utf.test	utf-6.126.1	fail	fail	bug	code 1/0,2: wrong # args: should be "testutfnext string" \| want: 3
+utf.test	utf-6.13	pass	pass		
+utf.test	utf-6.14	pass	pass		
+utf.test	utf-6.15	pass	pass		
+utf.test	utf-6.16	pass	pass		
+utf.test	utf-6.17	pass	pass		
+utf.test	utf-6.18	pass	pass		
+utf.test	utf-6.19	pass	pass		
+utf.test	utf-6.2	pass	pass		
+utf.test	utf-6.20	pass	pass		
+utf.test	utf-6.21	pass	pass		
+utf.test	utf-6.22	pass	pass		
+utf.test	utf-6.23	pass	pass		
+utf.test	utf-6.24	pass	pass		
+utf.test	utf-6.25	pass	pass		
+utf.test	utf-6.26	pass	pass		
+utf.test	utf-6.27	pass	pass		
+utf.test	utf-6.28	pass	pass		
+utf.test	utf-6.29	pass	pass		
+utf.test	utf-6.3	pass	pass		
+utf.test	utf-6.30.0	skip	skip	platform	ucs2
+utf.test	utf-6.30.1	pass	pass		
+utf.test	utf-6.31	pass	pass		
+utf.test	utf-6.32.0	skip	skip	platform	ucs2
+utf.test	utf-6.32.1	pass	pass		
+utf.test	utf-6.33	pass	pass		
+utf.test	utf-6.34	pass	pass		
+utf.test	utf-6.35	pass	pass		
+utf.test	utf-6.36	pass	pass		
+utf.test	utf-6.37	pass	pass		
+utf.test	utf-6.38	pass	pass		
+utf.test	utf-6.39	pass	pass		
+utf.test	utf-6.4	pass	pass		
+utf.test	utf-6.40	pass	pass		
+utf.test	utf-6.41	pass	pass		
+utf.test	utf-6.42	pass	pass		
+utf.test	utf-6.43	pass	pass		
+utf.test	utf-6.44	pass	pass		
+utf.test	utf-6.45	pass	pass		
+utf.test	utf-6.46	pass	pass		
+utf.test	utf-6.47	pass	pass		
+utf.test	utf-6.48	pass	pass		
+utf.test	utf-6.49	pass	pass		
+utf.test	utf-6.5	pass	pass		
+utf.test	utf-6.50	pass	pass		
+utf.test	utf-6.51	pass	pass		
+utf.test	utf-6.52	pass	pass		
+utf.test	utf-6.53	pass	pass		
+utf.test	utf-6.54	pass	pass		
+utf.test	utf-6.55	pass	pass		
+utf.test	utf-6.56	pass	pass		
+utf.test	utf-6.57	pass	pass		
+utf.test	utf-6.58	pass	pass		
+utf.test	utf-6.59	pass	pass		
+utf.test	utf-6.6	pass	pass		
+utf.test	utf-6.60	pass	pass		
+utf.test	utf-6.61	pass	pass		
+utf.test	utf-6.62	pass	pass		
+utf.test	utf-6.63	pass	pass		
+utf.test	utf-6.64	pass	pass		
+utf.test	utf-6.65	pass	pass		
+utf.test	utf-6.66	pass	pass		
+utf.test	utf-6.67	pass	pass		
+utf.test	utf-6.68	pass	pass		
+utf.test	utf-6.69.0	skip	skip	platform	ucs2
+utf.test	utf-6.69.1	pass	pass		
+utf.test	utf-6.7	pass	pass		
+utf.test	utf-6.70	pass	pass		
+utf.test	utf-6.71	pass	pass		
+utf.test	utf-6.72	pass	pass		
+utf.test	utf-6.73	pass	pass		
+utf.test	utf-6.74.0	skip	skip	platform	ucs2
+utf.test	utf-6.74.1	pass	pass		
+utf.test	utf-6.75.0	skip	skip	platform	ucs2
+utf.test	utf-6.75.1	pass	pass		
+utf.test	utf-6.76.0	skip	skip	platform	ucs2
+utf.test	utf-6.76.1	pass	pass		
+utf.test	utf-6.77.0	skip	skip	platform	ucs2
+utf.test	utf-6.77.1	pass	pass		
+utf.test	utf-6.78.0	skip	skip	platform	ucs2
+utf.test	utf-6.78.1	pass	pass		
+utf.test	utf-6.79.0	skip	skip	platform	ucs2
+utf.test	utf-6.79.1	pass	pass		
+utf.test	utf-6.8	pass	pass		
+utf.test	utf-6.80	pass	pass		
+utf.test	utf-6.81	pass	pass		
+utf.test	utf-6.82	pass	pass		
+utf.test	utf-6.83	pass	pass		
+utf.test	utf-6.84	pass	pass		
+utf.test	utf-6.85	pass	pass		
+utf.test	utf-6.86	pass	pass		
+utf.test	utf-6.87.0	skip	skip	platform	ucs2
+utf.test	utf-6.87.1	pass	pass		
+utf.test	utf-6.88.0	skip	skip	platform	ucs2
+utf.test	utf-6.88.1	pass	pass		
+utf.test	utf-6.89.0	skip	skip	platform	ucs2
+utf.test	utf-6.89.1	pass	pass		
+utf.test	utf-6.9	pass	pass		
+utf.test	utf-6.90.0	skip	skip	platform	ucs2
+utf.test	utf-6.90.1	pass	pass		
+utf.test	utf-6.91	pass	pass		
+utf.test	utf-6.92.0	skip	skip	platform	ucs2
+utf.test	utf-6.92.1	pass	pass		
+utf.test	utf-6.93.0	skip	skip	platform	ucs2
+utf.test	utf-6.93.1	pass	pass		
+utf.test	utf-6.94.0	skip	skip	platform	ucs2
+utf.test	utf-6.94.1	pass	pass		
+utf.test	utf-6.95.0	skip	skip	platform	ucs2
+utf.test	utf-6.95.1	pass	pass		
+utf.test	utf-6.96	fail	fail	bug	code 1/0,2: wrong # args: should be "testutfnext string" \| want: 0
+utf.test	utf-6.97	fail	fail	bug	code 1/0,2: wrong # args: should be "testutfnext string" \| want: 0
+utf.test	utf-6.98	fail	fail	bug	code 1/0,2: wrong # args: should be "testutfnext string" \| want: 1
+utf.test	utf-6.99	fail	fail	bug	code 1/0,2: wrong # args: should be "testutfnext string" \| want: 1
+utf.test	utf-7.1	pass	pass		
+utf.test	utf-7.10.0	skip	skip	platform	ucs2
+utf.test	utf-7.10.1	pass	pass		
+utf.test	utf-7.10.2	skip	skip	platform	ucs2
+utf.test	utf-7.10.3	pass	pass		
+utf.test	utf-7.10.4	skip	skip	platform	ucs2
+utf.test	utf-7.10.5	pass	pass		
+utf.test	utf-7.11	pass	pass		
+utf.test	utf-7.11.1	pass	pass		
+utf.test	utf-7.11.2	pass	pass		
+utf.test	utf-7.11.3	pass	pass		
+utf.test	utf-7.12	pass	pass		
+utf.test	utf-7.12.1	pass	pass		
+utf.test	utf-7.12.2	pass	pass		
+utf.test	utf-7.13	pass	pass		
+utf.test	utf-7.13.1	pass	pass		
+utf.test	utf-7.13.2	pass	pass		
+utf.test	utf-7.14	pass	pass		
+utf.test	utf-7.14.1	pass	pass		
+utf.test	utf-7.14.2	pass	pass		
+utf.test	utf-7.15.0	skip	skip	platform	ucs2
+utf.test	utf-7.15.1	pass	pass		
+utf.test	utf-7.15.2	skip	skip	platform	ucs2
+utf.test	utf-7.15.3	pass	pass		
+utf.test	utf-7.15.4	skip	skip	platform	ucs2
+utf.test	utf-7.15.5	pass	pass		
+utf.test	utf-7.16	pass	pass		
+utf.test	utf-7.16.1	pass	pass		
+utf.test	utf-7.16.2	pass	pass		
+utf.test	utf-7.17	pass	pass		
+utf.test	utf-7.17.1	pass	pass		
+utf.test	utf-7.17.2	pass	pass		
+utf.test	utf-7.18.0	pass	pass		
+utf.test	utf-7.18.1	pass	pass		
+utf.test	utf-7.18.2	pass	pass		
+utf.test	utf-7.19	pass	pass		
+utf.test	utf-7.2	pass	pass		
+utf.test	utf-7.20.0	skip	skip	platform	ucs2
+utf.test	utf-7.20.1	pass	pass		
+utf.test	utf-7.21	pass	pass		
+utf.test	utf-7.22	pass	pass		
+utf.test	utf-7.23	pass	pass		
+utf.test	utf-7.24	pass	pass		
+utf.test	utf-7.25	pass	pass		
+utf.test	utf-7.26	pass	pass		
+utf.test	utf-7.27	pass	pass		
+utf.test	utf-7.27.1	pass	pass		
+utf.test	utf-7.28	pass	pass		
+utf.test	utf-7.28.1	pass	pass		
+utf.test	utf-7.29	pass	pass		
+utf.test	utf-7.3	pass	pass		
+utf.test	utf-7.30	pass	pass		
+utf.test	utf-7.31	pass	pass		
+utf.test	utf-7.32	pass	pass		
+utf.test	utf-7.33	pass	pass		
+utf.test	utf-7.34	pass	pass		
+utf.test	utf-7.35	pass	pass		
+utf.test	utf-7.36	pass	pass		
+utf.test	utf-7.37	pass	pass		
+utf.test	utf-7.38	pass	pass		
+utf.test	utf-7.39.0	skip	skip	platform	ucs2
+utf.test	utf-7.39.1	pass	pass		
+utf.test	utf-7.4	pass	pass		
+utf.test	utf-7.4.1	pass	pass		
+utf.test	utf-7.4.2	pass	pass		
+utf.test	utf-7.40.0	skip	skip	platform	ucs2
+utf.test	utf-7.40.1	pass	pass		
+utf.test	utf-7.41.0	skip	skip	platform	ucs2
+utf.test	utf-7.41.1	pass	pass		
+utf.test	utf-7.42	pass	pass		
+utf.test	utf-7.43	pass	pass		
+utf.test	utf-7.44	pass	pass		
+utf.test	utf-7.45	pass	pass		
+utf.test	utf-7.46	pass	pass		
+utf.test	utf-7.47	pass	pass		
+utf.test	utf-7.47.1	pass	pass		
+utf.test	utf-7.47.2	pass	pass		
+utf.test	utf-7.48.0	skip	skip	platform	ucs2
+utf.test	utf-7.48.1	pass	pass		
+utf.test	utf-7.48.2	skip	skip	platform	ucs2
+utf.test	utf-7.48.3	pass	pass		
+utf.test	utf-7.48.4	skip	skip	platform	ucs2
+utf.test	utf-7.48.5	pass	pass		
+utf.test	utf-7.48.6	pass	pass		
+utf.test	utf-7.49.0	pass	pass		
+utf.test	utf-7.49.1	pass	pass		
+utf.test	utf-7.49.2	pass	pass		
+utf.test	utf-7.49.3	pass	pass		
+utf.test	utf-7.5	pass	pass		
+utf.test	utf-7.5.1	pass	pass		
+utf.test	utf-7.5.2	pass	pass		
+utf.test	utf-7.6	pass	pass		
+utf.test	utf-7.6.1	pass	pass		
+utf.test	utf-7.6.2	pass	pass		
+utf.test	utf-7.7	pass	pass		
+utf.test	utf-7.7.1	pass	pass		
+utf.test	utf-7.7.2	pass	pass		
+utf.test	utf-7.8	pass	pass		
+utf.test	utf-7.8.1	pass	pass		
+utf.test	utf-7.8.2	pass	pass		
+utf.test	utf-7.9	pass	pass		
+utf.test	utf-7.9.1	pass	pass		
+utf.test	utf-7.9.2	pass	pass		
 utf.test	utf-8.1	pass	pass		
 utf.test	utf-8.10.0	skip	skip	platform	ucs2
 utf.test	utf-8.10.1	pass	pass		
@@ -46283,7 +46283,7 @@ util.test	util-5.14	pass	pass
 util.test	util-5.15	pass	pass		
 util.test	util-5.16	pass	pass		
 util.test	util-5.17	pass	pass		
-util.test	util-5.18	skip	skip	internals	testbytestring
+util.test	util-5.18	pass	pass		
 util.test	util-5.19	pass	pass		
 util.test	util-5.2	pass	pass		
 util.test	util-5.20	pass	pass		
@@ -46337,16 +46337,16 @@ util.test	util-7.2	pass	pass
 util.test	util-7.3	pass	pass		
 util.test	util-7.4	pass	pass		
 util.test	util-8.1	pass	pass		
-util.test	util-8.10	skip	skip	internals	testdstring
-util.test	util-8.11	skip	skip	internals	testdstring
-util.test	util-8.2	skip	skip	internals	testdstring
-util.test	util-8.3	skip	skip	internals	testdstring
-util.test	util-8.4	skip	skip	internals	testdstring
-util.test	util-8.5	skip	skip	internals	testdstring
-util.test	util-8.6	skip	skip	internals	testdstring
-util.test	util-8.7	skip	skip	internals	testdstring
-util.test	util-8.8	skip	skip	internals	testdstring
-util.test	util-8.9	skip	skip	internals	testdstring
+util.test	util-8.10	pass	pass		
+util.test	util-8.11	pass	pass		
+util.test	util-8.2	pass	pass		
+util.test	util-8.3	pass	pass		
+util.test	util-8.4	pass	pass		
+util.test	util-8.5	pass	pass		
+util.test	util-8.6	pass	pass		
+util.test	util-8.7	pass	pass		
+util.test	util-8.8	pass	pass		
+util.test	util-8.9	pass	pass		
 util.test	util-9.0.0	pass	pass		
 util.test	util-9.0.1	pass	pass		
 util.test	util-9.0.2	pass	pass		
@@ -46951,10 +46951,10 @@ zlib.test	zlib-10.2	fail	fail	bug	code 0/0,2: error {invalid compressed data} \|
 zlib.test	zlib-11.1	pass	pass		
 zlib.test	zlib-11.2	pass	pass		
 zlib.test	zlib-11.3	pass	pass		
-zlib.test	zlib-12.1	fail	fail	bug	code 0/0,2: 12025 18000 \| want: 12026 18000
-zlib.test	zlib-12.2	fail	fail	bug	code 0/0,2: 55 \| want: 56
+zlib.test	zlib-12.1	pass	pass		
+zlib.test	zlib-12.2	pass	pass		
 zlib.test	zlib-13.1	pass	pass		
-zlib.test	zlib-13.2	fail	fail	bug	code 0/0,2: 458752 0 \| want: 458752 458752
+zlib.test	zlib-13.2	pass	pass		
 zlib.test	zlib-14.1	skip	skip	tcl	knownBug
 zlib.test	zlib-15.1	pass	pass		
 zlib.test	zlib-2.1	pass	pass		
@@ -46979,16 +46979,16 @@ zlib.test	zlib-7.4	pass	pass
 zlib.test	zlib-7.5	pass	pass		
 zlib.test	zlib-7.6	pass	pass		
 zlib.test	zlib-7.7	pass	pass		
-zlib.test	zlib-7.8	fail	fail	bug	code 0/0,2: 120183 18003000 \| want: 120185 18003000
+zlib.test	zlib-7.8	pass	pass		
 zlib.test	zlib-7.9	pass	pass		
 zlib.test	zlib-8.1	pass	pass		
-zlib.test	zlib-8.10	fail	fail	bug	code 1/0,2: zlib dictionaries are not supported yet \| want: 254 212 {data error} {TCL ZLIB DATA}
-zlib.test	zlib-8.11	fail	fail	bug	code 1/0,2: zlib dictionaries are not supported yet \| want: 358 358
-zlib.test	zlib-8.12	fail	fail	bug	code 1/0,2: zlib dictionaries are not supported yet \| want: 358 358 3064818174
-zlib.test	zlib-8.13	fail	fail	bug	code 1/0,2: zlib dictionaries are not supported yet \| want: 358 358 3064818174
-zlib.test	zlib-8.14	fail	fail	bug	code 1/0,2: zlib dictionaries are not supported yet \| want: 358 358
-zlib.test	zlib-8.15	fail	fail	bug	code 1/0,2: zlib dictionaries are not supported yet \| want: 358 358
-zlib.test	zlib-8.16	fail	fail	bug	code 0/0,2: 0 \| want: 1
+zlib.test	zlib-8.10	pass	pass		
+zlib.test	zlib-8.11	pass	pass		
+zlib.test	zlib-8.12	pass	pass		
+zlib.test	zlib-8.13	pass	pass		
+zlib.test	zlib-8.14	pass	pass		
+zlib.test	zlib-8.15	pass	pass		
+zlib.test	zlib-8.16	pass	pass		
 zlib.test	zlib-8.17	pass	pass		
 zlib.test	zlib-8.18	pass	pass		
 zlib.test	zlib-8.19	pass	pass		
@@ -46999,10 +46999,10 @@ zlib.test	zlib-8.22	pass	pass
 zlib.test	zlib-8.3	fail	fail	bug	code 0/0,2: zlib push does not read a channel with -blocking 0 yet-->0 \| want: 81920-->81920
 zlib.test	zlib-8.4	pass	pass		
 zlib.test	zlib-8.5	pass	pass		
-zlib.test	zlib-8.6	fail	fail	bug	code 0/0,2: {-blocking 1 -buffering full -buffersize 4096 -encoding binary -eofchar {} -translation lf} {-blocking 1 -buffering full -buffersize 4096 -e \| want: {-blocking 1 -buffering full -buffe...
-zlib.test	zlib-8.7	fail	fail	bug	code 0/0,2: {-blocking 1 -buffering full -buffersize 4096 -encoding binary -eofchar {} -translation lf} {-blocking 1 -buffering full -buffersize 4096 -e \| want: {-blocking 1 -buffering full -buffe...
-zlib.test	zlib-8.8	fail	fail	bug	code 1/0,2: zlib dictionaries are not supported yet \| want: 358 {need dictionary} {TCL ZLIB NEED_DICT 2381337010} 2381337010
-zlib.test	zlib-8.9	fail	fail	bug	code 1/0,2: zlib dictionaries are not supported yet \| want: 3064818174 358 358
+zlib.test	zlib-8.6	pass	pass		
+zlib.test	zlib-8.7	pass	pass		
+zlib.test	zlib-8.8	pass	pass		
+zlib.test	zlib-8.9	pass	pass		
 zlib.test	zlib-9.1	pass	pass		
 zlib.test	zlib-9.10	fail	fail	bug	code 0/0,2: error {invalid compressed data} \| want: error {invalid stored block lengths}
 zlib.test	zlib-9.11	pass	pass		

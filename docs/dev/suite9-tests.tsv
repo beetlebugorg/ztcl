@@ -573,11 +573,11 @@ async.test	async-4.1	fail	fail	internals	code 1/0,2: bad option "marklater": mus
 async.test	async-4.2	fail	fail	internals	code 1/0,2: bad option "marklater": must be create, delete, or mark \| want: test pattern
 async.test	async-4.3	skip	skip	tcl	knownMsvcBug
 autoMkindex.test	autoMkindex-1.1	pass	pass		
-autoMkindex.test	autoMkindex-1.2	fail	fail	bug	code 1/0,2: error reading "file4": invalid or incomplete multibyte or wide character \| want: 1
-autoMkindex.test	autoMkindex-1.3	fail	fail	bug	cleanup: unknown namespace "tcl_autoMkindex_tmp" in namespace delete command
-autoMkindex.test	autoMkindex-2.1	fail	fail	bug	code 1/0,2: error reading "file7": invalid or incomplete multibyte or wide character \| want: 0 {} pub_one ::buried::pub_one pub_two ::buried::pub_two
-autoMkindex.test	autoMkindex-3.1	fail	fail	bug	code 1/0,2: error reading "file6": invalid or incomplete multibyte or wide character \| want: 1
-autoMkindex.test	autoMkindex-3.2	fail	fail	bug	cleanup: unknown namespace "tcl_autoMkindex_tmp" in namespace delete command
+autoMkindex.test	autoMkindex-1.2	pass	pass		
+autoMkindex.test	autoMkindex-1.3	pass	pass		
+autoMkindex.test	autoMkindex-2.1	pass	pass		
+autoMkindex.test	autoMkindex-3.1	pass	pass		
+autoMkindex.test	autoMkindex-3.2	pass	pass		
 autoMkindex.test	autoMkindex-3.3	skip	skip	tcl	knownBug
 autoMkindex.test	autoMkindex-3.4	pass	pass		
 autoMkindex.test	autoMkindex-4.1	pass	pass		
@@ -2369,7 +2369,7 @@ chanio.test	chan-io-41.4	pass	pass
 chanio.test	chan-io-41.5	pass	pass		
 chanio.test	chan-io-41.6	pass	pass		
 chanio.test	chan-io-41.7	skip	skip	tcl	specialfiles
-chanio.test	chan-io-41.8	fail	fail	bug	cleanup: can not find channel named "file5"
+chanio.test	chan-io-41.8	fail	fail	bug	cleanup: can not find channel named "file6"
 chanio.test	chan-io-42.1	pass	pass		
 chanio.test	chan-io-42.2	pass	pass		
 chanio.test	chan-io-42.3	pass	pass		
@@ -2426,7 +2426,7 @@ chanio.test	chan-io-50.6	skip	skip	internals	testchannelevent
 chanio.test	chan-io-51.1	pass	pass		
 chanio.test	chan-io-52.1	pass	pass		
 chanio.test	chan-io-52.10	pass	pass		
-chanio.test	chan-io-52.11	fail	fail	bug	code 2/0,2: 5 \| want: error writing "*": invalid or incomplete multibyte or wide character
+chanio.test	chan-io-52.11	pass	pass		
 chanio.test	chan-io-52.2	pass	pass		
 chanio.test	chan-io-52.3	pass	pass		
 chanio.test	chan-io-52.4	pass	pass		
@@ -9506,10 +9506,10 @@ clock.test	clock-31.3.vm:1	skip	skip	platform	win
 clock.test	clock-31.4.vm:1	skip	skip	platform	win
 clock.test	clock-31.5.vm:1	skip	skip	platform	win
 clock.test	clock-31.6.vm:1	skip	skip	platform	win
-clock.test	clock-32.1.vm:1	fail	fail	bug	code 1/0,2: unable to convert input string: invalid day \| want: 
+clock.test	clock-32.1.vm:1	pass	pass		
 clock.test	clock-32.2.vm:1	pass	pass		
 clock.test	clock-32.3.vm:1	pass	pass		
-clock.test	clock-32.4.vm:1	fail	fail	bug	code 0/0,2: 02/29/1500 03/10/1600 03/11/1700 02/29/2000 \| want: 02/29/1500 02/29/1600 02/29/1700 02/29/2000
+clock.test	clock-32.4.vm:1	pass	pass		
 clock.test	clock-32.5.vm:1	pass	pass		
 clock.test	clock-33.1.vm:1	pass	pass		
 clock.test	clock-33.10-noncmpl.vm:1	pass	pass		
@@ -9554,14 +9554,14 @@ clock.test	clock-34.16.vm:1	pass	pass
 clock.test	clock-34.17.2a.vm:1	pass	pass		
 clock.test	clock-34.17.2b.vm:1	pass	pass		
 clock.test	clock-34.17.2c.vm:1	pass	pass		
-clock.test	clock-34.17.2d.vm:1	fail	fail	feature	code 1/0,2: unable to convert date-time string "1992-10-23T23:59": syntax error (characters 16-16) \| want: Oct 23, 1992 23:59:00
+clock.test	clock-34.17.2d.vm:1	pass	pass		
 clock.test	clock-34.17.3.vm:1	pass	pass		
-clock.test	clock-34.17.4.vm:1	fail	fail	feature	code 1/0,2: unable to convert date-time string "1992-10-23 Z 23:59:59":  \| want: Oct 23, 1992 23:59:59
+clock.test	clock-34.17.4.vm:1	pass	pass		
 clock.test	clock-34.17.5.vm:1	pass	pass		
 clock.test	clock-34.17.vm:1	pass	pass		
 clock.test	clock-34.18.2.vm:1	pass	pass		
 clock.test	clock-34.18.3.vm:1	pass	pass		
-clock.test	clock-34.18.4.vm:1	fail	fail	feature	code 1/0,2: unable to convert date-time string "1992-10-23 Z 00:00:00":  \| want: Oct 23, 1992 00:00:00
+clock.test	clock-34.18.4.vm:1	pass	pass		
 clock.test	clock-34.18.5.vm:1	pass	pass		
 clock.test	clock-34.18.vm:1	pass	pass		
 clock.test	clock-34.19.vm:1	pass	pass		
@@ -9610,8 +9610,8 @@ clock.test	clock-34.38.vm:1	pass	pass
 clock.test	clock-34.39.vm:1	pass	pass		
 clock.test	clock-34.4.vm:1	pass	pass		
 clock.test	clock-34.40.1.vm:1	pass	pass		
-clock.test	clock-34.40.2.vm:1	fail	fail	bug	code 0/0,2: Sun, Jul 23, 1978 \| want: Mon, Jan 23, 1978
-clock.test	clock-34.40.3.vm:1	fail	fail	bug	code 0/0,2: Sat, Jul 29, 1978 \| want: Fri, Jan 27, 1978
+clock.test	clock-34.40.2.vm:1	pass	pass		
+clock.test	clock-34.40.3.vm:1	pass	pass		
 clock.test	clock-34.40.vm:1	pass	pass		
 clock.test	clock-34.41.vm:1	pass	pass		
 clock.test	clock-34.42.vm:1	pass	pass		
@@ -9666,8 +9666,8 @@ clock.test	clock-38.1.vm:1	pass	pass
 clock.test	clock-38.2.vm:1	pass	pass		
 clock.test	clock-38.3fm.vm:1	pass	pass		
 clock.test	clock-38.3sc.vm:1	pass	pass		
-clock.test	clock-38.4fm.vm:1	fail	fail	bug	setup: can't rename "tcl::clock::_hasRegistry": command doesn't exist
-clock.test	clock-38.4sc.vm:1	fail	fail	bug	setup: can't rename "tcl::clock::_hasRegistry": command doesn't exist
+clock.test	clock-38.4fm.vm:1	fail	fail	bug	setup: can't rename "::tcl::clock::_hasRegistry": command doesn't exist
+clock.test	clock-38.4sc.vm:1	fail	fail	bug	setup: can't rename "::tcl::clock::_hasRegistry": command doesn't exist
 clock.test	clock-39.1.vm:1	pass	pass		
 clock.test	clock-4.1.vm:1	pass	pass		
 clock.test	clock-4.10.vm:1	pass	pass		
@@ -9783,10 +9783,10 @@ clock.test	clock-44.3.vm:1	pass	pass
 clock.test	clock-44.4.vm:1	pass	pass		
 clock.test	clock-45.1.vm:1	pass	pass		
 clock.test	clock-45.2.vm:1	pass	pass		
-clock.test	clock-45.3.vm:1	fail	fail	bug	code 1/0,2: input string does not match supplied format \| want: 978310920 978310920 978310920 978310920 978310920
+clock.test	clock-45.3.vm:1	pass	pass		
 clock.test	clock-45.4.vm:1	pass	pass		
-clock.test	clock-45.5.vm:1	fail	fail	feature	code 1/0,2: unable to convert date-time string "+596524 hours": syntax error (characters 1-6) \| want: 3747513600 3743193600 3777408000 3747486400 3747483700 3747483647
-clock.test	clock-45.6.vm:1	fail	fail	feature	code 1/0,2: unable to convert date-time string "-596524 hours": syntax error (characters 1-6) \| want: 29894400 34214400 0 29966400 29969100 29969153
+clock.test	clock-45.5.vm:1	pass	pass		
+clock.test	clock-45.6.vm:1	pass	pass		
 clock.test	clock-46.1.vm:1	skip	skip	untriaged	valid_off
 clock.test	clock-46.10+rel.vm:1	pass	pass		
 clock.test	clock-46.10.vm:1	pass	pass		
@@ -10654,17 +10654,17 @@ clock.test	clock-55.6.vm:1	pass	pass
 clock.test	clock-55.7.vm:1	pass	pass		
 clock.test	clock-55.8.vm:1	pass	pass		
 clock.test	clock-55.9.vm:1	pass	pass		
-clock.test	clock-56.1.vm:1	fail	fail	internals	setup: can't read "::tcl::clock::ZoneinfoPaths": no such variable
-clock.test	clock-56.10.vm:1	fail	fail	bug	code 1/0,2: time zone ":Test/NuukV2negMin" not found \| want: {2030-03-30 22:29:59 -0200 -02} {2030-03-30 23:30:00 -0100 -01}
-clock.test	clock-56.11.vm:1	fail	fail	bug	code 1/0,2: time zone ":Test/NuukV2negZero" not found \| want: {2030-03-30 23:29:59 -0200 -02} {2030-03-31 00:30:00 -0100 -01}
-clock.test	clock-56.2.vm:1	fail	fail	bug	code 1/0,2: time zone ":Test/PhoenixTwo" not found \| want: 2004-01-01 00:00:00 MST
-clock.test	clock-56.3.vm:1	fail	fail	bug	code 1/0,2: time zone ":Test/TijuanaTwo" not found \| want: 2040-07-01 00:00:00 PDT
-clock.test	clock-56.4.vm:1	fail	fail	bug	code 1/0,2: time zone ":Test/Windhoek" not found \| want: Sun Jan 08 22:30:06 WAST 2012
-clock.test	clock-56.5.vm:1	fail	fail	bug	code 1/0,2: time zone ":Test/CetV3" not found \| want: {2030-01-08 01:00:00 +0100 CET} {2030-07-08 14:00:00 +0200 CEST}
-clock.test	clock-56.6.vm:1	fail	fail	bug	code 1/0,2: time zone ":Test/CetV4" not found \| want: {2030-01-08 01:00:00 +0100 CET} {2030-07-08 14:00:00 +0200 CEST}
-clock.test	clock-56.7.vm:1	fail	fail	bug	code 1/0,2: time zone ":Test/JerusalemV3" not found \| want: {2030-01-08 02:00:00 +0200 IST} {2030-07-08 15:00:00 +0300 IDT}
-clock.test	clock-56.8.vm:1	fail	fail	bug	code 1/0,2: time zone ":Test/CetV2h100" not found \| want: {2030-04-04 03:59:59 +0100 CET} {2030-04-04 05:00:00 +0200 CEST}
-clock.test	clock-56.9.vm:1	fail	fail	bug	code 1/0,2: time zone ":Test/NuukV2neg" not found \| want: {2030-03-30 22:59:59 -0200 -02} {2030-03-31 00:00:00 -0100 -01}
+clock.test	clock-56.1.vm:1	pass	pass		
+clock.test	clock-56.10.vm:1	pass	pass		
+clock.test	clock-56.11.vm:1	pass	pass		
+clock.test	clock-56.2.vm:1	pass	pass		
+clock.test	clock-56.3.vm:1	pass	pass		
+clock.test	clock-56.4.vm:1	pass	pass		
+clock.test	clock-56.5.vm:1	pass	pass		
+clock.test	clock-56.6.vm:1	pass	pass		
+clock.test	clock-56.7.vm:1	pass	pass		
+clock.test	clock-56.8.vm:1	pass	pass		
+clock.test	clock-56.9.vm:1	pass	pass		
 clock.test	clock-57.1.vm:1	pass	pass		
 clock.test	clock-57.2.vm:1	pass	pass		
 clock.test	clock-57.3.vm:1	pass	pass		
@@ -10684,19 +10684,19 @@ clock.test	clock-6.10c.vm:1	pass	pass
 clock.test	clock-6.10d-.vm:1	pass	pass		
 clock.test	clock-6.10d.vm:1	pass	pass		
 clock.test	clock-6.10e-.vm:1	pass	pass		
-clock.test	clock-6.10e.vm:1	fail	fail	feature	code 0/0,2: 1 {unable to convert input string: invalid month} {CLOCK invInpStr month} \| want: 1 {unable to convert date-time string "*": syntax error *} {TCL VALUE DATE PARSE}
+clock.test	clock-6.10e.vm:1	pass	pass		
 clock.test	clock-6.10f-.vm:1	pass	pass		
-clock.test	clock-6.10f.vm:1	fail	fail	feature	code 0/0,2: 1 {unable to convert input string: invalid month} {CLOCK invInpStr month} \| want: 1 {unable to convert date-time string "*": syntax error *} {TCL VALUE DATE PARSE}
+clock.test	clock-6.10f.vm:1	pass	pass		
 clock.test	clock-6.11.vm:1	pass	pass		
 clock.test	clock-6.12.0.vm:1	pass	pass		
-clock.test	clock-6.12.1.vm:1	fail	fail	bug	code 0/0,2: {unexpected result converting 12 Janu 2001, expected "12 January 2001", got "input string does not match supplied format"} {unexpected resul \| want: 
+clock.test	clock-6.12.1.vm:1	pass	pass		
 clock.test	clock-6.13.vm:1	pass	pass		
 clock.test	clock-6.14.vm:1	pass	pass		
 clock.test	clock-6.15.vm:1	pass	pass		
 clock.test	clock-6.16.vm:1	pass	pass		
 clock.test	clock-6.17.vm:1	pass	pass		
 clock.test	clock-6.18.vm:1	pass	pass		
-clock.test	clock-6.19.vm:1	fail	fail	bug	code 0/0,2: 1 0 \| want: 0 0
+clock.test	clock-6.19.vm:1	pass	pass		
 clock.test	clock-6.2.vm:1	pass	pass		
 clock.test	clock-6.20.vm:1	pass	pass		
 clock.test	clock-6.21.0.1.vm:1	pass	pass		
@@ -10709,7 +10709,7 @@ clock.test	clock-6.21.3.vm:1	pass	pass
 clock.test	clock-6.22.1.vm:1	pass	pass		
 clock.test	clock-6.22.10.vm:1	pass	pass		
 clock.test	clock-6.22.11.vm:1	pass	pass		
-clock.test	clock-6.22.12.vm:1	fail	fail	bug	code 1/0,2: input string does not match supplied format \| want: Mon Jan 01 01:02:00 GMT 2001
+clock.test	clock-6.22.12.vm:1	pass	pass		
 clock.test	clock-6.22.13.vm:1	pass	pass		
 clock.test	clock-6.22.14.vm:1	pass	pass		
 clock.test	clock-6.22.15.vm:1	pass	pass		
@@ -10803,7 +10803,7 @@ clock.test	clock-7.9.vm:1	pass	pass
 clock.test	clock-70.1.vm:1	pass	pass		
 clock.test	clock-70.2.vm:1	pass	pass		
 clock.test	clock-70.3.vm:1	pass	pass		
-clock.test	clock-70.4.vm:1	fail	fail	bug	code 1/0,2: time zone ":Test/JDay" not found \| want: {2030-01-07 19:00:00 -0500 EST} {2030-07-08 08:00:00 -0400 EDT}
+clock.test	clock-70.4.vm:1	pass	pass		
 clock.test	clock-70.5.vm:1	pass	pass		
 clock.test	clock-70.6.vm:1	pass	pass		
 clock.test	clock-8.1.vm:1	pass	pass		
@@ -11852,7 +11852,7 @@ cmdAH.test	cmdAH-33.1	pass	pass
 cmdAH.test	cmdAH-33.2	pass	pass		
 cmdAH.test	cmdAH-33.3	pass	pass		
 cmdAH.test	cmdAH-33.4	pass	pass		
-cmdAH.test	cmdAH-33.5	fail	fail	bug	code 0/0,2: GORP:GORP:_1ar12C 1 directory {} {} \| want: GORP:/gorp_* 1 directory {} {}
+cmdAH.test	cmdAH-33.5	fail	fail	bug	code 0/0,2: GORP:GORP:_tbe2DU 1 directory {} {} \| want: GORP:/gorp_* 1 directory {} {}
 cmdAH.test	cmdAH-33.6	pass	pass		
 cmdAH.test	cmdAH-33.7	pass	pass		
 cmdAH.test	cmdAH-4.1.1	pass	pass		
@@ -24659,7 +24659,7 @@ cmdIL.test	cmdIL-3.11	pass	pass
 cmdIL.test	cmdIL-3.12	pass	pass		
 cmdIL.test	cmdIL-3.13	pass	pass		
 cmdIL.test	cmdIL-3.14	pass	pass		
-cmdIL.test	cmdIL-3.15	fail	fail	bug	code 0/0,2: 1 {comparison error} {comparison error     while executing "error "comparison error""     (procedure "cmp" line 2)     invoked from within " \| want: 1 {comparison error} {comparison er...
+cmdIL.test	cmdIL-3.15	pass	pass		
 cmdIL.test	cmdIL-3.16	pass	pass		
 cmdIL.test	cmdIL-3.17	pass	pass		
 cmdIL.test	cmdIL-3.18	pass	pass		
@@ -24673,7 +24673,7 @@ cmdIL.test	cmdIL-3.5.1	pass	pass
 cmdIL.test	cmdIL-3.5.10	pass	pass		
 cmdIL.test	cmdIL-3.5.2	pass	pass		
 cmdIL.test	cmdIL-3.5.3	pass	pass		
-cmdIL.test	cmdIL-3.5.4	fail	fail	message	code 1/1: element -2 missing from sublist "1 . c" \| want: element end-4 missing from sublist "1 . c"
+cmdIL.test	cmdIL-3.5.4	pass	pass		
 cmdIL.test	cmdIL-3.5.5	pass	pass		
 cmdIL.test	cmdIL-3.5.6	pass	pass		
 cmdIL.test	cmdIL-3.5.7	pass	pass		
@@ -24712,7 +24712,7 @@ cmdIL.test	cmdIL-4.32	pass	pass
 cmdIL.test	cmdIL-4.33	pass	pass		
 cmdIL.test	cmdIL-4.34	pass	pass		
 cmdIL.test	cmdIL-4.35	pass	pass		
-cmdIL.test	cmdIL-4.36	fail	fail	bug	code 0/0,2: 256 32 257 \| want: 257 32 256
+cmdIL.test	cmdIL-4.36	pass	pass		
 cmdIL.test	cmdIL-4.37	pass	pass		
 cmdIL.test	cmdIL-4.38	pass	pass		
 cmdIL.test	cmdIL-4.4	pass	pass		
@@ -25856,7 +25856,7 @@ encoding.test	encoding-1.1	fail	fail	bug	cleanup: testencoding delete: the encod
 encoding.test	encoding-1.2	fail	fail	bug	code 1/0,2: testencoding create: the encoding command of ztcl does not use the encodings of the C API \| want: {fromutf }
 encoding.test	encoding-1.3	pass	pass		
 encoding.test	encoding-10.1	pass	pass		
-encoding.test	encoding-11.1	fail	fail	feature	code 0/0,2: 0 8C 8C \| want: 1 {unknown encoding "jis0208"} 8C
+encoding.test	encoding-11.1	pass	pass		
 encoding.test	encoding-11.10	pass	pass		
 encoding.test	encoding-11.11	pass	pass		
 encoding.test	encoding-11.2	pass	pass		
@@ -25864,7 +25864,7 @@ encoding.test	encoding-11.3	pass	pass
 encoding.test	encoding-11.4	pass	pass		
 encoding.test	encoding-11.5	pass	pass		
 encoding.test	encoding-11.5.1	pass	pass		
-encoding.test	encoding-11.6	fail	fail	feature	code 1/1: unknown encoding "splat" \| want: invalid encoding file "splat"
+encoding.test	encoding-11.6	pass	pass		
 encoding.test	encoding-11.8	pass	pass		
 encoding.test	encoding-11.9	pass	pass		
 encoding.test	encoding-12.1	pass	pass		
@@ -25902,14 +25902,16 @@ encoding.test	encoding-15.30	pass	pass
 encoding.test	encoding-15.31	pass	pass		
 encoding.test	encoding-15.32	pass	pass		
 encoding.test	encoding-15.33	pass	pass		
-encoding.test	encoding-15.4	fail	fail	bug	code 0/0,2: 6 tt	pass	encoding-15.5	
+encoding.test	encoding-15.4	pass	pass		
+encoding.test	encoding-15.5	pass	pass		
 encoding.test	encoding-15.6	pass	pass		
 encoding.test	encoding-15.7	pass	pass		
 encoding.test	encoding-15.8	pass	pass		
 encoding.test	encoding-15.9	pass	pass		
 encoding.test	encoding-16.1	pass	pass		
 encoding.test	encoding-16.10	pass	pass		
-encoding.test	encoding-16.11	fail	fail	bug	code 0/0,2: tt	pass	encoding-16.12	
+encoding.test	encoding-16.11	pass	pass		
+encoding.test	encoding-16.12	pass	pass		
 encoding.test	encoding-16.13	pass	pass		
 encoding.test	encoding-16.14	pass	pass		
 encoding.test	encoding-16.15	pass	pass		
@@ -25960,7 +25962,7 @@ encoding.test	encoding-19.4	pass	pass
 encoding.test	encoding-19.5	pass	pass		
 encoding.test	encoding-19.6	pass	pass		
 encoding.test	encoding-2.1	pass	pass		
-encoding.test	encoding-2.2	fail	fail	feature	code 0/0,2: Á 0 Á \| want: Á 1 {unknown encoding "shiftjis"}
+encoding.test	encoding-2.2	pass	pass		
 encoding.test	encoding-20.1	pass	pass		
 encoding.test	encoding-21.1	pass	pass		
 encoding.test	encoding-22.1	pass	pass		
@@ -25978,11 +25980,11 @@ encoding.test	encoding-24.14	pass	pass
 encoding.test	encoding-24.15.strict	pass	pass		
 encoding.test	encoding-24.15.tcl8	pass	pass		
 encoding.test	encoding-24.16	pass	pass		
-encoding.test	encoding-24.17	fail	fail	bug	code 0/0,2: Zà \| want: ZÃ â¬
-encoding.test	encoding-24.18	fail	fail	bug	code 0/0,2: Zàxxxxxx \| want: ZÃ â¬xxxxxx
+encoding.test	encoding-24.17	pass	pass		
+encoding.test	encoding-24.18	pass	pass		
 encoding.test	encoding-24.19.1	pass	pass		
 encoding.test	encoding-24.19.2	pass	pass		
-encoding.test	encoding-24.2	fail	fail	bug	code 0/0,2: ab??g \| want: ab$B8C$(DD%(Bg
+encoding.test	encoding-24.2	pass	pass		
 encoding.test	encoding-24.20	pass	pass		
 encoding.test	encoding-24.21	pass	pass		
 encoding.test	encoding-24.22	pass	pass		
@@ -25993,7 +25995,7 @@ encoding.test	encoding-24.26	pass	pass
 encoding.test	encoding-24.27	pass	pass		
 encoding.test	encoding-24.28	pass	pass		
 encoding.test	encoding-24.29	pass	pass		
-encoding.test	encoding-24.3	fail	fail	bug	code 0/0,2: 3 ??? \| want: 3 tt	pass	encoding-24.4.strict	
+encoding.test	encoding-24.3	pass	pass		
 encoding.test	encoding-24.30	pass	pass		
 encoding.test	encoding-24.31	pass	pass		
 encoding.test	encoding-24.32	pass	pass		
@@ -26005,6 +26007,7 @@ encoding.test	encoding-24.37	pass	pass
 encoding.test	encoding-24.38.1	pass	pass		
 encoding.test	encoding-24.38.2	pass	pass		
 encoding.test	encoding-24.39	pass	pass		
+encoding.test	encoding-24.4.strict	pass	pass		
 encoding.test	encoding-24.4.tcl8	pass	pass		
 encoding.test	encoding-24.40	pass	pass		
 encoding.test	encoding-24.41	pass	pass		
@@ -26050,7 +26053,7 @@ encoding.test	encoding-31.1	pass	pass
 encoding.test	encoding-31.2	skip	skip	platform	win
 encoding.test	encoding-31.3	pass	pass		
 encoding.test	encoding-31.4	pass	pass		
-encoding.test	encoding-4.1	fail	fail	bug	code 1/0,2: can't read "x": no such variable \| want: junk junk2
+encoding.test	encoding-4.1	pass	pass		
 encoding.test	encoding-5.1	pass	pass		
 encoding.test	encoding-5.2	pass	pass		
 encoding.test	encoding-6.1	fail	fail	bug	code 1/0,2: testencoding create: the encoding command of ztcl does not use the encodings of the C API \| want: {toutf 1} {fromutf 2}
@@ -26082,7 +26085,7 @@ encoding.test	encoding-bug-7346adc50f-replace	pass	pass
 encoding.test	encoding-bug-7346adc50f-strict	pass	pass		
 encoding.test	encoding-bug-7346adc50f-tcl8	pass	pass		
 encoding.test	encoding-dirs-bug-87b69745be	pass	pass		
-encoding.test	encoding-user-maxargs-1	fail	fail	message	code 1/1: wrong # args: should be "encoding user" \| want: wrong # args: should be "encoding user "
+encoding.test	encoding-user-maxargs-1	pass	pass		
 env.test	env-1.1	pass	pass		
 env.test	env-1.2	pass	pass		
 env.test	env-1.3	pass	pass		
@@ -26510,7 +26513,7 @@ event.test	event-7.1	pass	pass
 event.test	event-7.2	pass	pass		
 event.test	event-7.3	pass	pass		
 event.test	event-7.4	pass	pass		
-event.test	event-7.5	fail	fail	bug	code 0/1: hello     while executing "error hello"     ("after" script) \| want: hello     while executing "error hello"     ("after" script)
+event.test	event-7.5	pass	pass		
 event.test	event-7.6	pass	pass		
 event.test	event-7.7	pass	pass		
 event.test	event-8.1	fail	fail	bug	code 1/0,2: can't read "::tcltestlib": no such variable \| want: even 6 even 4 odd 41 
@@ -29681,16 +29684,16 @@ fCmd.test	fCmd-3.9	pass	pass
 fCmd.test	fCmd-30.1	skip	skip	platform	win
 fCmd.test	fCmd-30.2	skip	skip	platform	win
 fCmd.test	fCmd-30.3	skip	skip	platform	win
-fCmd.test	fCmd-31.1	fail	fail	bug	code 0/0,2: / \| want: /tmp/ztcl-suite-2155412/39
-fCmd.test	fCmd-31.2	fail	fail	bug	code 0/0,2: / \| want: /tmp/ztcl-suite-2155412/39/xxx
+fCmd.test	fCmd-31.1	fail	fail	design	code 0/0,2: / \| want: /tmp/ztcl-suite-1753995/39
+fCmd.test	fCmd-31.2	fail	fail	design	code 0/0,2: / \| want: /tmp/ztcl-suite-1753995/39/xxx
 fCmd.test	fCmd-31.3	skip	skip	platform	win
-fCmd.test	fCmd-31.4	fail	fail	bug	code 0/1: / \| want: couldn't find HOME environment variable to expand path
-fCmd.test	fCmd-31.5	fail	fail	bug	code 0/0,2: / \| want: relative/path
-fCmd.test	fCmd-31.6	fail	fail	bug	code 1/0,2: user "jcollins" doesn't exist \| want: *jcollins*
+fCmd.test	fCmd-31.4	fail	fail	design	code 0/1: / \| want: couldn't find HOME environment variable to expand path
+fCmd.test	fCmd-31.5	fail	fail	design	code 0/0,2: / \| want: relative/path
+fCmd.test	fCmd-31.6	fail	fail	design	code 1/0,2: user "jcollins" doesn't exist \| want: *jcollins*
 fCmd.test	fCmd-31.7	pass	pass		
 fCmd.test	fCmd-31.8	pass	pass		
-fCmd.test	fCmd-31.9	fail	fail	bug	code 1/0,2: user "jcollins" doesn't exist \| want: *jcollins*
-fCmd.test	fCmd-32.1	fail	fail	bug	code 0/0,2: / \| want: /tmp/ztcl-suite-2155412/39
+fCmd.test	fCmd-31.9	fail	fail	design	code 1/0,2: user "jcollins" doesn't exist \| want: *jcollins*
+fCmd.test	fCmd-32.1	fail	fail	design	code 0/0,2: / \| want: /tmp/ztcl-suite-1753995/39
 fCmd.test	fCmd-32.1.1	skip	skip	internals	testfstildeexpand
 fCmd.test	fCmd-32.10	pass	pass		
 fCmd.test	fCmd-32.10.1	skip	skip	internals	testfstildeexpand
@@ -29706,23 +29709,23 @@ fCmd.test	fCmd-32.15	skip	skip	platform	win
 fCmd.test	fCmd-32.15.1	skip	skip	platform	win
 fCmd.test	fCmd-32.16	skip	skip	platform	win
 fCmd.test	fCmd-32.16.1	skip	skip	platform	win
-fCmd.test	fCmd-32.17	fail	fail	bug	code 1/0,2: user "jcollins" doesn't exist \| want: *jcollins*
+fCmd.test	fCmd-32.17	fail	fail	design	code 1/0,2: user "jcollins" doesn't exist \| want: *jcollins*
 fCmd.test	fCmd-32.17.1	skip	skip	internals	testfstildeexpand
-fCmd.test	fCmd-32.2	fail	fail	bug	code 0/0,2: / \| want: /tmp/ztcl-suite-2155412/39/xxx
+fCmd.test	fCmd-32.2	fail	fail	design	code 0/0,2: / \| want: /tmp/ztcl-suite-1753995/39/xxx
 fCmd.test	fCmd-32.2.1	skip	skip	internals	testfstildeexpand
-fCmd.test	fCmd-32.3	fail	fail	bug	code 0/1: / \| want: couldn't find HOME environment variable to expand path
+fCmd.test	fCmd-32.3	fail	fail	design	code 0/1: / \| want: couldn't find HOME environment variable to expand path
 fCmd.test	fCmd-32.3.1	skip	skip	internals	testfstildeexpand
-fCmd.test	fCmd-32.4	fail	fail	bug	code 0/0,2: / \| want: relative/path
+fCmd.test	fCmd-32.4	fail	fail	design	code 0/0,2: / \| want: relative/path
 fCmd.test	fCmd-32.4.1	skip	skip	internals	testfstildeexpand
-fCmd.test	fCmd-32.5	fail	fail	bug	code 1/0,2: user "jcollins" doesn't exist \| want: *jcollins*
+fCmd.test	fCmd-32.5	fail	fail	design	code 1/0,2: user "jcollins" doesn't exist \| want: *jcollins*
 fCmd.test	fCmd-32.5.1	skip	skip	internals	testfstildeexpand
 fCmd.test	fCmd-32.6	pass	pass		
 fCmd.test	fCmd-32.6.1	skip	skip	internals	testfstildeexpand
 fCmd.test	fCmd-32.7	pass	pass		
 fCmd.test	fCmd-32.7.1	skip	skip	internals	testfstildeexpand
-fCmd.test	fCmd-32.8	fail	fail	bug	code 0/0,2: /foo \| want: /tmp/ztcl-suite-2155412/39/foo
+fCmd.test	fCmd-32.8	fail	fail	design	code 0/0,2: /foo \| want: /tmp/ztcl-suite-1753995/39/foo
 fCmd.test	fCmd-32.8.1	skip	skip	internals	testfstildeexpand
-fCmd.test	fCmd-32.9	fail	fail	bug	code 1/0,2: user "jcollins" doesn't exist \| want: *jcollins*/bar
+fCmd.test	fCmd-32.9	fail	fail	design	code 1/0,2: user "jcollins" doesn't exist \| want: *jcollins*/bar
 fCmd.test	fCmd-32.9.1	skip	skip	internals	testfstildeexpand
 fCmd.test	fCmd-4.1	pass	pass		
 fCmd.test	fCmd-4.10	pass	pass		
@@ -29769,7 +29772,7 @@ fCmd.test	fCmd-6.22	pass	pass
 fCmd.test	fCmd-6.23	skip	skip	platform	xdev
 fCmd.test	fCmd-6.24	fail	fail	message	code 1/1: error copying "//td1" to "td1": trying to copy a directory into itself \| want: error copying "//td1": permission denied
 fCmd.test	fCmd-6.25	fail	fail	message	code 1/1: can't create directory "td2": permission denied \| want: error copying "td2" to "//td1/td2": permission denied
-fCmd.test	fCmd-6.26	fail	fail	message	code 1/1: error copying "//td1" to "td1": trying to copy a directory into itself \| want: error copying "//td1" to "td1": "/tmp/ztcl-suite-2155412/39/td1/td2": permission denied
+fCmd.test	fCmd-6.26	fail	fail	message	code 1/1: error copying "//td1" to "td1": trying to copy a directory into itself \| want: error copying "//td1" to "td1": "/tmp/ztcl-suite-1753995/39/td1/td2": permission denied
 fCmd.test	fCmd-6.27	skip	skip	platform	xdev
 fCmd.test	fCmd-6.28	skip	skip	platform	xdev
 fCmd.test	fCmd-6.29	skip	skip	platform	xdev
@@ -29949,7 +29952,7 @@ fileName.test	filename-14.1	pass	pass
 fileName.test	filename-14.11	pass	pass		
 fileName.test	filename-14.13	pass	pass		
 fileName.test	filename-14.15	pass	pass		
-fileName.test	filename-14.17	fail	fail	bug	code 0/0,2: /ztclsh \| want: /tcl2156028/globTest/z1.c
+fileName.test	filename-14.17	fail	fail	bug	code 0/0,2: //ztclsh \| want: /tcl1754677/globTest/z1.c
 fileName.test	filename-14.18	pass	pass		
 fileName.test	filename-14.20	pass	pass		
 fileName.test	filename-14.21	pass	pass		
@@ -30143,7 +30146,7 @@ fileSystem.test	filesystem-1.29.1	skip	skip	design	hasLinks
 fileSystem.test	filesystem-1.3	skip	skip	design	hasLinks
 fileSystem.test	filesystem-1.30	pass	pass		
 fileSystem.test	filesystem-1.30.1	pass	pass		
-fileSystem.test	filesystem-1.30.3	fail	fail	bug	setup: user "jcollins" doesn't exist
+fileSystem.test	filesystem-1.30.3	fail	fail	design	setup: user "jcollins" doesn't exist
 fileSystem.test	filesystem-1.31	skip	skip	internals	testsetplatform
 fileSystem.test	filesystem-1.32	skip	skip	internals	testsetplatform
 fileSystem.test	filesystem-1.33	skip	skip	internals	testsetplatform
@@ -30181,7 +30184,7 @@ fileSystem.test	filesystem-1.7	skip	skip	design	hasLinks
 fileSystem.test	filesystem-1.8	skip	skip	design	hasLinks
 fileSystem.test	filesystem-1.9	skip	skip	design	hasLinks
 fileSystem.test	filesystem-10.1	pass	pass		
-fileSystem.test	filesystem-11.1	fail	fail	bug	code 0/0,2: /MixedCase.File \| want: //MixedCase.File
+fileSystem.test	filesystem-11.1	pass	pass		
 fileSystem.test	filesystem-11.2	pass	pass		
 fileSystem.test	filesystem-11.3	pass	pass		
 fileSystem.test	filesystem-11.4	pass	pass		
@@ -37856,9 +37859,9 @@ info.test	info-24.8	pass	pass
 info.test	info-24.9	pass	pass		
 info.test	info-25.0	pass	pass		
 info.test	info-25.1	pass	pass		
-info.test	info-3.1	fail	fail	bug	code 0/0,2: 3 \| want: 4
-info.test	info-3.2	fail	fail	bug	code 0/0,2: 3 \| want: 4
-info.test	info-3.3	fail	fail	bug	code 0/0,2: 3 \| want: 4
+info.test	info-3.1	pass	pass		
+info.test	info-3.2	pass	pass		
+info.test	info-3.3	pass	pass		
 info.test	info-3.4	pass	pass		
 info.test	info-30.0	pass	pass		
 info.test	info-30.1	pass	pass		
@@ -37867,10 +37870,10 @@ info.test	info-30.11	pass	pass
 info.test	info-30.12	pass	pass		
 info.test	info-30.13	fail	fail	bug	code 0/0,2: type eval line 3 cmd {info frame 0} level 0 \| want: type source line 1550 file info.test cmd {info frame 0} level 0
 info.test	info-30.14	fail	fail	bug	code 0/0,2:  type eval line 2 cmd {info frame 0} proc ::abra \| want:  type source line 1562 file info.test cmd {info frame 0} proc ::abra
-info.test	info-30.15	fail	fail	bug	code 0/0,2: type source line 1572 file info.test cmd {info frame 0} proc ::b level 0 \| want: type source line 1574 file info.test cmd {info frame 0} proc ::b level 0
+info.test	info-30.15	pass	pass		
 info.test	info-30.16	pass	pass		
 info.test	info-30.17	pass	pass		
-info.test	info-30.18	fail	fail	bug	code 0/0,2:  type eval line 2 cmd {info frame 0} proc ::abra \| want:  type eval line 3 cmd {info frame 0} proc ::abra
+info.test	info-30.18	pass	pass		
 info.test	info-30.19	pass	pass		
 info.test	info-30.2	pass	pass		
 info.test	info-30.20	pass	pass		
@@ -37879,7 +37882,7 @@ info.test	info-30.22	pass	pass
 info.test	info-30.23	pass	pass		
 info.test	info-30.24	pass	pass		
 info.test	info-30.25	pass	pass		
-info.test	info-30.26	fail	fail	bug	code 0/0,2: type source line 1715 file info.test cmd {info frame 0} proc ::tcltest::RunTest \| want: type source line 1716 file info.test cmd {info frame 0} proc ::tcltest::RunTest
+info.test	info-30.26	pass	pass		
 info.test	info-30.27	pass	pass		
 info.test	info-30.28	pass	pass		
 info.test	info-30.29	pass	pass		
@@ -38354,10 +38357,10 @@ interp.test	interp-31.1	pass	pass
 interp.test	interp-32.1	pass	pass		
 interp.test	interp-33.1	pass	pass		
 interp.test	interp-34.1	pass	pass		
-interp.test	interp-34.10	fail	fail	bug	code 0/0,2: 1 2 {1 2} \| want: 1 {time limit exceeded}
+interp.test	interp-34.10	pass	pass		
 interp.test	interp-34.11	skip	skip	tcl	knownBug
-interp.test	interp-34.12	fail	fail	bug	code 2/0,2: 0 {} ok \| want: cb1 cb1 0 {} ok
-interp.test	interp-34.13	fail	fail	bug	code 0/1: timeout \| want: limit exceeded
+interp.test	interp-34.12	pass	pass		
+interp.test	interp-34.13	pass	pass		
 interp.test	interp-34.14	pass	pass		
 interp.test	interp-34.2	pass	pass		
 interp.test	interp-34.3	pass	pass		
@@ -38365,9 +38368,9 @@ interp.test	interp-34.3.1	pass	pass
 interp.test	interp-34.4	fail	fail	bug	code 0/0,2: 3 7 b \| want: 6 4 b
 interp.test	interp-34.5	fail	fail	bug	code 0/0,2: 3 7 b \| want: 6 4 b
 interp.test	interp-34.6	fail	fail	bug	code 0/0,2: 3 7 b \| want: 6 4 b
-interp.test	interp-34.7	fail	fail	bug	code 1/0,2: attempt to call eval in deleted interpreter \| want: 4 0
-interp.test	interp-34.8	fail	fail	message	code 1/1: can't wait for variable "x": would wait forever \| want: limit exceeded
-interp.test	interp-34.9	fail	fail	bug	code 0/0,2: 0 {} 10001 \| want: 1 {time limit exceeded} OK
+interp.test	interp-34.7	fail	fail	bug	code 0/0,2: 7 0 \| want: 4 0
+interp.test	interp-34.8	pass	pass		
+interp.test	interp-34.9	pass	pass		
 interp.test	interp-35.1	pass	pass		
 interp.test	interp-35.10	pass	pass		
 interp.test	interp-35.11	pass	pass		
@@ -38505,8 +38508,8 @@ io.test	io-13.1	pass	pass
 io.test	io-13.10	pass	pass		
 io.test	io-13.11	pass	pass		
 io.test	io-13.12	pass	pass		
-io.test	io-13.13	fail	fail	bug	code 1/0,2: key "-data" not known in dictionary \| want: xxxxxxx 1 {POSIX EILSEQ {invalid or incomplete multibyte or wide character}}
-io.test	io-13.14	fail	fail	bug	code 1/0,2: key "-data" not known in dictionary \| want: xxxxxxx 1 {POSIX EILSEQ {invalid or incomplete multibyte or wide character}}
+io.test	io-13.13	pass	pass		
+io.test	io-13.14	pass	pass		
 io.test	io-13.2	pass	pass		
 io.test	io-13.3	pass	pass		
 io.test	io-13.4	pass	pass		
@@ -38875,7 +38878,7 @@ io.test	io-50.6	skip	skip	internals	testchannelevent
 io.test	io-51.1	pass	pass		
 io.test	io-52.1	pass	pass		
 io.test	io-52.10	pass	pass		
-io.test	io-52.11	fail	fail	bug	code 2/0,2: 5 \| want: error writing "*": invalid or incomplete multibyte or wide character
+io.test	io-52.11	pass	pass		
 io.test	io-52.12	pass	pass		
 io.test	io-52.13	pass	pass		
 io.test	io-52.14	pass	pass		
@@ -38891,9 +38894,9 @@ io.test	io-52.20	pass	pass
 io.test	io-52.20.2	pass	pass		
 io.test	io-52.21	pass	pass		
 io.test	io-52.22	pass	pass		
-io.test	io-52.22.1	fail	fail	bug	code 0/0,2: 0 0 0 {error reading "file5": invalid or incomplete multibyte or wide character} \| want: 1 1 1 {error reading "file*": invalid or incomplete multibyte or wide character}
+io.test	io-52.22.1	pass	pass		
 io.test	io-52.23	pass	pass		
-io.test	io-52.24	fail	fail	bug	code 0/0,2: Ã \| want: Á
+io.test	io-52.24	pass	pass		
 io.test	io-52.3	pass	pass		
 io.test	io-52.4	pass	pass		
 io.test	io-52.4.1	pass	pass		
@@ -39313,11 +39316,11 @@ io.test	io-73.5	pass	pass
 io.test	io-74.1	skip	skip	internals	testobj
 io.test	io-75.1	pass	pass		
 io.test	io-75.10	pass	pass		
-io.test	io-75.11	fail	fail	bug	cleanup: can't unset "data": no such variable
+io.test	io-75.11	pass	pass		
 io.test	io-75.12	pass	pass		
-io.test	io-75.13	fail	fail	bug	cleanup: can't unset "msg": no such variable
-io.test	io-75.14	fail	fail	bug	code 2/0,2: a b 1 {error reading "file5": invalid or incomplete multibyte or wide character} 1 cÀ d \| want: a b 1 {error reading "*": invalid or incomplete multibyte or wide character} 0 cÀ d
-io.test	io-75.15	fail	fail	bug	code 2/0,2: hello AB 1 {error reading "file5": invalid or incomplete multibyte or wide character} 1 1 {error reading "file5": invalid or incomplete mult \| want: hello AB 1 {error reading "*": inva...
+io.test	io-75.13	pass	pass		
+io.test	io-75.14	pass	pass		
+io.test	io-75.15	pass	pass		
 io.test	io-75.2	pass	pass		
 io.test	io-75.3	pass	pass		
 io.test	io-75.4	pass	pass		
@@ -39325,11 +39328,11 @@ io.test	io-75.5	pass	pass
 io.test	io-75.6	pass	pass		
 io.test	io-75.6.1	pass	pass		
 io.test	io-75.6.2	pass	pass		
-io.test	io-75.6.3	fail	fail	bug	code 0/1:  \| want: error reading "file*": invalid or incomplete multibyte or wide character
+io.test	io-75.6.3	pass	pass		
 io.test	io-75.6.4	pass	pass		
 io.test	io-75.7	pass	pass		
 io.test	io-75.8	pass	pass		
-io.test	io-75.8.eoflater	fail	fail	bug	code 1/0,2: key "-data" not known in dictionary \| want: 1 0 A  1 {error reading "*": invalid or incomplete multibyte or wide character} {}
+io.test	io-75.8.eoflater	pass	pass		
 io.test	io-75.9	pass	pass		
 io.test	io-76.0	skip	skip	internals	testchannel
 io.test	io-76.1	skip	skip	internals	testchannel
@@ -39352,8 +39355,8 @@ io.test	io-8.5	skip	skip	internals	testchannel
 io.test	io-8.6	skip	skip	internals	testchannel
 io.test	io-8.7	skip	skip	internals	testchannel
 io.test	io-9.1	skip	skip	tcl	emptyTest
-io.test	io-bug-73bb42fb-1	fail	fail	bug	code 0/0,2: 1 {error reading "file5": invalid or incomplete multibyte or wide character} 1 {POSIX EILSEQ {invalid or incomplete multibyte or wide charac \| want: 1 {error reading *} 1 {POSIX EILSEQ...
-io.test	io-bug-73bb43fb-2	fail	fail	bug	code 1/0,2: error reading "file5": invalid or incomplete multibyte or wide character \| want: X 1 1 {error reading *} 1 {POSIX EILSEQ {invalid or incomplete multibyte or wide character}} 1
+io.test	io-bug-73bb42fb-1	pass	pass		
+io.test	io-bug-73bb43fb-2	pass	pass		
 io.test	io-bug-73bb43fb-3	pass	pass		
 io.test	io-bug-73bb43fb-4	pass	pass		
 io.test	io-strict-multibyte-eof	pass	pass		
@@ -39622,7 +39625,7 @@ ioCmd.test	iocmd.foreachLine-1.4	pass	pass
 ioCmd.test	iocmd.foreachLine-2.1	pass	pass		
 ioCmd.test	iocmd.foreachLine-2.2	pass	pass		
 ioCmd.test	iocmd.foreachLine-2.3	pass	pass		
-ioCmd.test	iocmd.foreachLine-2.4	fail	fail	bug	code 0/0,2: a bb \| want: ccc
+ioCmd.test	iocmd.foreachLine-2.4	pass	pass		
 ioCmd.test	iocmd.foreachLine-2.5	pass	pass		
 ioCmd.test	iocmd.readFile-1.1	pass	pass		
 ioCmd.test	iocmd.readFile-1.2	pass	pass		
@@ -55809,7 +55812,7 @@ lseq.test	lseq-4.18	fail	fail	bug	code 0/0,2: {8 10 12 14 A b C x Y z} list list
 lseq.test	lseq-4.19	fail	fail	bug	cleanup: can't read "varlist": no such variable
 lseq.test	lseq-4.2	pass	pass		
 lseq.test	lseq-4.20	pass	pass		
-lseq.test	lseq-4.21.1	fail	fail	bug	code 0/0,2: 1 {expected integer but got "-1e5555"} 1 {expected integer but got "1e5555"} 1 {expected integer but got "-Inf"} 1 {expected integer but got \| want: 1 {expected integer but got "-1e555...
+lseq.test	lseq-4.21.1	pass	pass		
 lseq.test	lseq-4.21.2	pass	pass		
 lseq.test	lseq-4.21.3	pass	pass		
 lseq.test	lseq-4.21.4	pass	pass		
@@ -56528,7 +56531,7 @@ mathop.test	mathop-8.7	pass	pass
 mathop.test	mathop-8.8	pass	pass		
 mathop.test	mathop-8.9	pass	pass		
 misc.test	misc-1.1	pass	pass		
-misc.test	misc-1.2	fail	fail	bug	code 0/0,2: 1 missing close-brace for variable name missing close-brace for variable name     while executing "tstProc" \| want: 1 missing close-brace for variable name missing close-brace for vari...
+misc.test	misc-1.2	pass	pass		
 misc.test	misc-2.1	pass	pass		
 misc.test	misc-2.10	pass	pass		
 misc.test	misc-2.100	pass	pass		
@@ -56892,12 +56895,12 @@ msgcat.test	msgcat-16.4	pass	pass
 msgcat.test	msgcat-16.5	pass	pass		
 msgcat.test	msgcat-17.1	pass	pass		
 msgcat.test	msgcat-17.2	pass	pass		
-msgcat.test	msgcat-18.1	fail	fail	feature	code 1/1: wrong # args: should be "msgcat::mcutil subcommand ?arg ...?" \| want: wrong # args: should be "mcutil subcommand ?arg ...?"
+msgcat.test	msgcat-18.1	pass	pass		
 msgcat.test	msgcat-18.2	pass	pass		
 msgcat.test	msgcat-18.3	pass	pass		
-msgcat.test	msgcat-18.4	fail	fail	feature	code 1/1: wrong # args: should be "msgcat::mcutil getpreferences locale" \| want: wrong # args: should be "mcutil getpreferences locale"
+msgcat.test	msgcat-18.4	pass	pass		
 msgcat.test	msgcat-18.5	pass	pass		
-msgcat.test	msgcat-18.6	fail	fail	feature	code 1/1: wrong # args: should be "msgcat::mcutil getsystemlocale" \| want: wrong # args: should be "mcutil getsystemlocale"
+msgcat.test	msgcat-18.6	pass	pass		
 msgcat.test	msgcat-18.7	pass	pass		
 msgcat.test	msgcat-2.1	pass	pass		
 msgcat.test	msgcat-2.2	pass	pass		
@@ -58353,8 +58356,8 @@ package.test	package-3.11	pass	pass
 package.test	package-3.12	pass	pass		
 package.test	package-3.13	pass	pass		
 package.test	package-3.14	pass	pass		
-package.test	package-3.15	fail	fail	bug	code 0/0,2: {a b} \| want: {a b} 0-
-package.test	package-3.16	fail	fail	bug	code 0/0,2: 1 {testing package unknown} {testing package unknown     while executing "error "testing package unknown""     (procedure "pkgUnknown" line  \| want: 1 {testing package unknown} {testin...
+package.test	package-3.15	pass	pass		
+package.test	package-3.16	pass	pass		
 package.test	package-3.17	pass	pass		
 package.test	package-3.18	pass	pass		
 package.test	package-3.19	pass	pass		
@@ -58384,10 +58387,10 @@ package.test	package-3.37	pass	pass
 package.test	package-3.38	pass	pass		
 package.test	package-3.39	pass	pass		
 package.test	package-3.4	pass	pass		
-package.test	package-3.40	fail	fail	message	code 1/1: wrong # args: should be "break" \| want: bad return code:*
-package.test	package-3.41	fail	fail	message	code 1/1: wrong # args: should be "continue" \| want: bad return code:*
-package.test	package-3.42	fail	fail	bug	code 2/1: ;# \| want: bad return code:*
-package.test	package-3.43	fail	fail	bug	code 10/1: ;# \| want: bad return code:*
+package.test	package-3.40	pass	pass		
+package.test	package-3.41	pass	pass		
+package.test	package-3.42	pass	pass		
+package.test	package-3.43	pass	pass		
 package.test	package-3.44	pass	pass		
 package.test	package-3.5	pass	pass		
 package.test	package-3.50	skip	skip	internals	testpreferstable
@@ -58721,7 +58724,7 @@ parse.test	parse-20.7	skip	skip	internals	testparser
 parse.test	parse-20.8	skip	skip	internals	testparser
 parse.test	parse-20.9	skip	skip	internals	testparser
 parse.test	parse-21.0	pass	pass		
-parse.test	parse-21.1	fail	fail	bug	code 0/0,2: 1 \| want: 2
+parse.test	parse-21.1	pass	pass		
 parse.test	parse-3.1	skip	skip	internals	testparser
 parse.test	parse-3.2	skip	skip	internals	testparser
 parse.test	parse-3.3	skip	skip	internals	testparser
@@ -58788,7 +58791,7 @@ parse.test	parse-7.1	skip	skip	internals	testparser
 parse.test	parse-8.1	skip	skip	internals	testevalobjv
 parse.test	parse-8.10	skip	skip	internals	testevalobjv
 parse.test	parse-8.11	skip	skip	internals	testevalobjv
-parse.test	parse-8.12	fail	fail	bug	code 0/0,2: ns \| want: global
+parse.test	parse-8.12	pass	pass		
 parse.test	parse-8.2	skip	skip	internals	testevalobjv
 parse.test	parse-8.3	skip	skip	internals	testevalobjv
 parse.test	parse-8.4	skip	skip	internals	testevalobjv
@@ -59091,7 +59094,7 @@ parseOld.test	parseOld-10.10	pass	pass
 parseOld.test	parseOld-10.11	pass	pass		
 parseOld.test	parseOld-10.12	pass	pass		
 parseOld.test	parseOld-10.13	pass	pass		
-parseOld.test	parseOld-10.14	fail	fail	bug	code 0/0,2: 1 {missing )} {missing )     while executing "eval \$x[format "%01000d" 0]("} \| want: 1 {missing )} {missing )     while executing "$x00000000000000000000000000000000000000000000000000...
+parseOld.test	parseOld-10.14	pass	pass		
 parseOld.test	parseOld-10.15	pass	pass		
 parseOld.test	parseOld-10.16	pass	pass		
 parseOld.test	parseOld-10.17	pass	pass		
@@ -59280,9 +59283,9 @@ platform.test	platform-2.1	skip	skip	internals	testlongsize
 platform.test	platform-3.1	skip	skip	internals	testCPUID
 platform.test	platform-4.1	pass	pass		
 platform.test	platform-4.2	pass	pass		
-platform.test	platform-5.0	fail	fail	bug	code 0/0,2: macosx-arm {macosx-arm tcl} macosx-arm {macosx-arm tcl} macosx-arm {macosx-arm tcl} macosx-arm {macosx-arm tcl} macosx-arm {macosx-arm tcl}  \| want: macos11-arm 1 macos12-arm 1 macos13...
-platform.test	platform-5.1	fail	fail	bug	code 0/0,2: macos26-x86_64 tcl \| want: macos26-x86_64 macos15-x86_64 macos14-x86_64 macos13-x86_64 macos12-x86_64 macos11-x86_64 macosx10.15-x86_64 macosx10.14-x86_64 macosx10.13-
-platform.test	platform-5.2	fail	fail	bug	code 0/0,2: macos26-arm tcl \| want: macos26-arm macos26-x86_64 macos15-arm macos15-x86_64 macos14-arm macos14-x86_64 macos13-arm macos13-x86_64 macos12-arm macos12-x86_64 macos
+platform.test	platform-5.0	pass	pass		
+platform.test	platform-5.1	pass	pass		
+platform.test	platform-5.2	pass	pass		
 proc-old.test	proc-old-1.1	pass	pass		
 proc-old.test	proc-old-1.2	pass	pass		
 proc-old.test	proc-old-1.3	pass	pass		
@@ -60146,37 +60149,37 @@ reg.test	reg-28.8.execute	pass	pass
 reg.test	reg-28.9.compile	pass	pass		
 reg.test	reg-28.9.execute	pass	pass		
 reg.test	reg-29.1.compile	pass	pass		
-reg.test	reg-29.1.execute	fail	fail	internals	code 1/0,2: testregexp: REG_EXPECT has no stand-in \| want: 0 {3 2} {}
+reg.test	reg-29.1.execute	pass	pass		
 reg.test	reg-29.10.compile	pass	pass		
-reg.test	reg-29.10.execute	fail	fail	internals	code 1/0,2: testregexp: REG_EXPECT has no stand-in \| want: 1 {2 4} {7 6}
+reg.test	reg-29.10.execute	pass	pass		
 reg.test	reg-29.11.compile	pass	pass		
-reg.test	reg-29.11.execute	fail	fail	internals	code 1/0,2: testregexp: REG_EXPECT has no stand-in \| want: 0 {2 3} {}
+reg.test	reg-29.11.execute	pass	pass		
 reg.test	reg-29.12.compile	pass	pass		
-reg.test	reg-29.12.execute	fail	fail	internals	code 1/0,2: testregexp: REG_EXPECT has no stand-in \| want: 1 {2 4} {5 4}
+reg.test	reg-29.12.execute	pass	pass		
 reg.test	reg-29.13.compile	pass	pass		
-reg.test	reg-29.13.execute	fail	fail	internals	code 1/0,2: testregexp: REG_EXPECT has no stand-in \| want: 1 {2 4} {6 5}
+reg.test	reg-29.13.execute	pass	pass		
 reg.test	reg-29.14.compile	pass	pass		
-reg.test	reg-29.14.execute	fail	fail	internals	code 1/0,2: testregexp: REG_EXPECT has no stand-in \| want: 1 {2 4} {6 5}
+reg.test	reg-29.14.execute	pass	pass		
 reg.test	reg-29.15.compile	pass	pass		
-reg.test	reg-29.15.execute	fail	fail	internals	code 1/0,2: testregexp: REG_EXPECT has no stand-in \| want: 1 {2 4} {7 6}
+reg.test	reg-29.15.execute	pass	pass		
 reg.test	reg-29.16.compile	pass	pass		
-reg.test	reg-29.16.execute	fail	fail	internals	code 1/0,2: testregexp: REG_EXPECT has no stand-in \| want: 1 {3 4} {2 4}
+reg.test	reg-29.16.execute	pass	pass		
 reg.test	reg-29.17.compile	pass	pass		
-reg.test	reg-29.17.execute	fail	fail	internals	code 1/0,2: testregexp: REG_EXPECT has no stand-in \| want: 0 {3 5} {}
+reg.test	reg-29.17.execute	pass	pass		
 reg.test	reg-29.2.compile	pass	pass		
-reg.test	reg-29.2.execute	fail	fail	internals	code 1/0,2: testregexp: REG_EXPECT has no stand-in \| want: 0 {1 2} {}
+reg.test	reg-29.2.execute	pass	pass		
 reg.test	reg-29.3.compile	pass	pass		
-reg.test	reg-29.3.execute	fail	fail	internals	code 1/0,2: testregexp: REG_EXPECT has no stand-in \| want: 0 {0 3} {}
+reg.test	reg-29.3.execute	pass	pass		
 reg.test	reg-29.4.compile	pass	pass		
-reg.test	reg-29.4.execute	fail	fail	internals	code 1/0,2: testregexp: REG_EXPECT has no stand-in \| want: 0 {3 4} {}
+reg.test	reg-29.4.execute	pass	pass		
 reg.test	reg-29.5.compile	pass	pass		
-reg.test	reg-29.5.execute	fail	fail	internals	code 1/0,2: testregexp: REG_EXPECT has no stand-in \| want: 1 {0 2} {0 2}
+reg.test	reg-29.5.execute	pass	pass		
 reg.test	reg-29.6.compile	pass	pass		
-reg.test	reg-29.6.execute	fail	fail	internals	code 1/0,2: testregexp: REG_EXPECT has no stand-in \| want: 1 {2 4} {2 4}
+reg.test	reg-29.6.execute	pass	pass		
 reg.test	reg-29.7.compile	pass	pass		
-reg.test	reg-29.7.execute	fail	fail	internals	code 1/0,2: testregexp: REG_EXPECT has no stand-in \| want: 0 {2 3} {}
+reg.test	reg-29.7.execute	pass	pass		
 reg.test	reg-29.8.compile	pass	pass		
-reg.test	reg-29.8.execute	fail	fail	internals	code 1/0,2: testregexp: REG_EXPECT has no stand-in \| want: 1 {2 4} {2 4}
+reg.test	reg-29.8.execute	pass	pass		
 reg.test	reg-29.9.compile	skip	skip	tcl	knownBug
 reg.test	reg-29.9.execute	skip	skip	tcl	knownBug
 reg.test	reg-3.1 ARE.compile	pass	pass		
@@ -60220,11 +60223,11 @@ reg.test	reg-30.8.execute	pass	pass
 reg.test	reg-30.9.compile	pass	pass		
 reg.test	reg-30.9.execute	pass	pass		
 reg.test	reg-31.1	pass	pass		
-reg.test	reg-32.1	fail	fail	bug	code 1/0,2: can't read "resvar": no such variable \| want: 0 7
-reg.test	reg-32.2	fail	fail	bug	code 1/0,2: can't read "resvar": no such variable \| want: 0 7
-reg.test	reg-32.3	fail	fail	bug	code 1/0,2: can't read "resvar": no such variable \| want: 0 7
-reg.test	reg-32.3.1	fail	fail	bug	code 1/0,2: can't read "resvar": no such variable \| want: 0 -1
-reg.test	reg-32.3.2	fail	fail	bug	code 1/0,2: can't read "resvar": no such variable \| want: 0 -1
+reg.test	reg-32.1	pass	pass		
+reg.test	reg-32.2	pass	pass		
+reg.test	reg-32.3	pass	pass		
+reg.test	reg-32.3.1	pass	pass		
+reg.test	reg-32.3.2	pass	pass		
 reg.test	reg-32.4	skip	skip	tcl	knownBug
 reg.test	reg-32.4.1	skip	skip	tcl	knownBug
 reg.test	reg-32.5	skip	skip	tcl	knownBug
@@ -61144,7 +61147,7 @@ rename.test	rename-4.5	skip	skip	internals	testdel
 rename.test	rename-4.6	skip	skip	internals	testdel
 rename.test	rename-4.7	skip	skip	internals	testdel
 rename.test	rename-4.8	skip	skip	internals	testdel
-rename.test	rename-5.1	fail	fail	bug	code 1/0,2: invalid command name "tcl_wordBreakBefore" \| want: 
+rename.test	rename-5.1	pass	pass		
 rename.test	rename-6.1	pass	pass		
 resolver.test	resolver-1.1	skip	skip	internals	testinterpresolver
 resolver.test	resolver-1.2	skip	skip	internals	testinterpresolver
@@ -61202,16 +61205,16 @@ safe.test	safe-10.2	skip	skip	internals	tcl::test
 safe.test	safe-10.3	skip	skip	internals	tcl::test
 safe.test	safe-10.4	skip	skip	internals	tcl::test
 safe.test	safe-10.4.1	skip	skip	internals	tcl::test
-safe.test	safe-11.1	fail	fail	feature	code 1/1: wrong # args: should be "encoding option ?arg ...?" \| want: wrong # args: should be "encoding subcommand ?arg ...?"
-safe.test	safe-11.1a	fail	fail	feature	code 1/1: bad option "foobar": must be convertfrom, convertto, names, or system \| want: unknown or ambiguous subcommand "foobar": must be *
+safe.test	safe-11.1	pass	pass		
+safe.test	safe-11.1a	pass	pass		
 safe.test	safe-11.2	pass	pass		
 safe.test	safe-11.3	pass	pass		
 safe.test	safe-11.4	pass	pass		
 safe.test	safe-11.5	pass	pass		
 safe.test	safe-11.6	pass	pass		
-safe.test	safe-11.7	fail	fail	feature	code 1/1: unmatched open quote in list \| want: wrong # args: should be "encoding convertfrom ?-profile profile? ?-failindex var? encoding data" or "encoding convertfrom data"
+safe.test	safe-11.7	pass	pass		
 safe.test	safe-11.7.1	fail	fail	feature	code 0/0,2: wrong # args: should be "encoding convertfrom ?-profile profile? ?-failindex var? encoding data" or "encoding convertfrom data"     while ex \| want: wrong # args: should be "encoding c...
-safe.test	safe-11.8	fail	fail	feature	code 1/1: unmatched open quote in list \| want: wrong # args: should be "encoding convertto ?-profile profile? ?-failindex var? encoding data" or "encoding convertto data"
+safe.test	safe-11.8	pass	pass		
 safe.test	safe-11.8.1	fail	fail	feature	code 0/0,2: wrong # args: should be "encoding convertto ?-profile profile? ?-failindex var? encoding data" or "encoding convertto data"     while execut \| want: wrong # args: should be "encoding c...
 safe.test	safe-12.1	pass	pass		
 safe.test	safe-12.2	pass	pass		
@@ -61242,10 +61245,10 @@ safe.test	safe-16.1	pass	pass
 safe.test	safe-16.2	pass	pass		
 safe.test	safe-16.3	pass	pass		
 safe.test	safe-16.4	pass	pass		
-safe.test	safe-16.5	fail	fail	feature	code 0/0,2: ~ \| want: $p(:0:)/~
-safe.test	safe-16.6	fail	fail	feature	code 0/0,2: ~ \| want: $p(:0:)/foo/bar/~
-safe.test	safe-16.7	fail	fail	feature	code 0/0,2: ~USER \| want: $p(:0:)/~USER
-safe.test	safe-16.8	fail	fail	feature	code 0/0,2: ~USER \| want: $p(:0:)/foo/bar/~USER
+safe.test	safe-16.5	pass	pass		
+safe.test	safe-16.6	pass	pass		
+safe.test	safe-16.7	pass	pass		
+safe.test	safe-16.8	pass	pass		
 safe.test	safe-17.1	pass	pass		
 safe.test	safe-17.2	fail	fail	feature	code 0/0,2: {} {$p(:0:)} {$p(:1:)} {$p(:2:)} 1 {can't find package SafeTestPackage1} {-accessPath {/usr/lib/tcl8.6 /dummy/unixlike/test/path /auto0} -st \| want: {} {$p(:0:)} {$p(:*:)} {$p(:*:)} 1 ...
 safe.test	safe-17.3	pass	pass		
@@ -61675,7 +61678,7 @@ set-old.test	set-old-8.7	pass	pass
 set-old.test	set-old-8.8	pass	pass		
 set-old.test	set-old-8.9	pass	pass		
 set-old.test	set-old-9.1	pass	pass		
-set-old.test	set-old-9.10	fail	fail	bug	code 0/0,2: 0 a 0 a \| want: 1 {couldn't find search "s-1-a"} 1 {couldn't find search "s-2-a"}
+set-old.test	set-old-9.10	pass	pass		
 set-old.test	set-old-9.11	pass	pass		
 set-old.test	set-old-9.12	pass	pass		
 set-old.test	set-old-9.2	pass	pass		
@@ -63887,7 +63890,7 @@ tcltest.test	tcltest-8.3	pass	pass
 tcltest.test	tcltest-8.4	pass	pass		
 tcltest.test	tcltest-8.5	pass	pass		
 tcltest.test	tcltest-8.6	fail	fail	feature	code 0/0,2: / / / \| want: [list $normaldirectory [workingDirectory] [workingDirectory]]
-tcltest.test	tcltest-8.60	fail	fail	feature	code 0/0,2: /normaldirectory /normaldirectory /normaldirectory /normaldirectory /normaldirectory \| want: [list $normaldirectory  $normaldirectory  $current  $current  $current]
+tcltest.test	tcltest-8.60	fail	fail	feature	code 0/0,2: / /normaldirectory / /normaldirectory / \| want: [list $normaldirectory  $normaldirectory  $current  $current  $current]
 tcltest.test	tcltest-8.6a	fail	fail	feature	code 0/0,2: / / / \| want: /normaldirectory / /
 tcltest.test	tcltest-9.1	fail	fail	feature	code 2/0,2: Tests running in interp:   Tests located in:  / Tests running in:  / Temporary files stored in / Test files run in separate interpreters Run \| want: dstring\.test
 tcltest.test	tcltest-9.2	pass	pass		
@@ -63961,7 +63964,7 @@ timer.test	timer-12.5	pass	pass
 timer.test	timer-12.6	pass	pass		
 timer.test	timer-12.7	pass	pass		
 timer.test	timer-12.8	pass	pass		
-timer.test	timer-12.9	fail	fail	bug	code 0/1: after#170 \| want: time too far away
+timer.test	timer-12.9	pass	pass		
 timer.test	timer-13.1	pass	pass		
 timer.test	timer-13.2	pass	pass		
 timer.test	timer-13.3	pass	pass		
@@ -64203,7 +64206,7 @@ trace.test	trace-16.1	pass	pass
 trace.test	trace-16.10	pass	pass		
 trace.test	trace-16.11	pass	pass		
 trace.test	trace-16.12	pass	pass		
-trace.test	trace-16.13	fail	fail	bug	code 0/0,2: 0 {} 0 xyzzy 0 {} 0 xyzzy \| want: 0 {} 1 {can't set "y": upvar refers to element in deleted array} 0 {} 1 {can't read "y(0)": no such variable}
+trace.test	trace-16.13	pass	pass		
 trace.test	trace-16.14	pass	pass		
 trace.test	trace-16.15	pass	pass		
 trace.test	trace-16.16	pass	pass		
@@ -64217,7 +64220,7 @@ trace.test	trace-16.22	pass	pass
 trace.test	trace-16.3	pass	pass		
 trace.test	trace-16.4	pass	pass		
 trace.test	trace-16.5	pass	pass		
-trace.test	trace-16.6	fail	fail	bug	code 0/0,2: 0 {} 0 xyzzy 1 {can't read "y(0)": no such element in array} 0 xyzzy \| want: 0 {} 1 {can't set "y": upvar refers to element in deleted array} 1 {can't read "y(0)": no such variable} 1 ...
+trace.test	trace-16.6	pass	pass		
 trace.test	trace-16.7	pass	pass		
 trace.test	trace-16.8	pass	pass		
 trace.test	trace-16.9	pass	pass		
@@ -64337,7 +64340,7 @@ trace.test	trace-33.1	pass	pass
 trace.test	trace-34.1	pass	pass		
 trace.test	trace-34.2	pass	pass		
 trace.test	trace-34.3	pass	pass		
-trace.test	trace-34.4	fail	fail	bug	code 0/0,2: ::foo::bar exists:  \| want: ::foo::bar exists: ::foo::bar
+trace.test	trace-34.4	pass	pass		
 trace.test	trace-34.5	pass	pass		
 trace.test	trace-34.6	pass	pass		
 trace.test	trace-35.1	pass	pass		
@@ -64354,7 +64357,7 @@ trace.test	trace-38.2	pass	pass
 trace.test	trace-38.3	pass	pass		
 trace.test	trace-38.4	pass	pass		
 trace.test	trace-39	pass	pass		
-trace.test	trace-39.1	fail	fail	bug	code 0/0,2: 3 \| 0 0 0 \| want: 3 \| 0 1 1
+trace.test	trace-39.1	pass	pass		
 trace.test	trace-4.1	pass	pass		
 trace.test	trace-4.2	pass	pass		
 trace.test	trace-4.3	pass	pass		
@@ -67836,7 +67839,7 @@ util.test	util-8.10	pass	pass
 util.test	util-8.11	pass	pass		
 util.test	util-8.2	pass	pass		
 util.test	util-8.3	pass	pass		
-util.test	util-8.4	fail	fail	bug	code 0/0,2: 1 \| want: 2
+util.test	util-8.4	pass	pass		
 util.test	util-8.5	pass	pass		
 util.test	util-8.6	pass	pass		
 util.test	util-8.7	pass	pass		
@@ -68681,8 +68684,8 @@ zipfs.test	bug-4676f5c78-1	pass	pass
 zipfs.test	bug-4676f5c78-2	skip	skip	design	zipfslib
 zipfs.test	bug-4676f5c78-3	pass	pass		
 zipfs.test	bug-4676f5c78-4	pass	pass		
-zipfs.test	bug-6ed3447a7e	fail	fail	message	code 1/1: can not find channel named "file119" \| want: file size error (may be zip64)
-zipfs.test	bug-7d5f1c1308	fail	fail	bug	code 0/0,2: //zipfs:/bug-7d5f1c1308-mt/bug-7d5f1c1308/.ext \| want: //zipfs:/bug-7d5f1c1308-mt/bug-7d5f1c1308 //zipfs:/bug-7d5f1c1308-mt/bug-7d5f1c1308/.ext
+zipfs.test	bug-6ed3447a7e	pass	pass		
+zipfs.test	bug-7d5f1c1308	pass	pass		
 zipfs.test	bug-8259d74a64	pass	pass		
 zipfs.test	bug-9525f4c8bc	pass	pass		
 zipfs.test	zipfs-0.1	pass	pass		
@@ -68747,7 +68750,7 @@ zipfs.test	zipfs-canonical-root-relative-1	pass	pass
 zipfs.test	zipfs-canonical-root-relative-2	pass	pass		
 zipfs.test	zipfs-canonical-zipfspath	pass	pass		
 zipfs.test	zipfs-canonical-zipfspath-1	pass	pass		
-zipfs.test	zipfs-content-paths-1	fail	fail	bug	code 0/0,2: //zipfs:/testmount/C: //zipfs:/testmount/C:/src //zipfs:/testmount/C:/src/tcltk //zipfs:/testmount/C:/src/tcltk/wip //zipfs:/testmount/C:/sr \| want: //zipfs:/testmount/filename.txt //z...
+zipfs.test	zipfs-content-paths-1	pass	pass		
 zipfs.test	zipfs-crc-deflate-crc	pass	pass		
 zipfs.test	zipfs-crc-false-positives	skip	skip	design	zipfslib
 zipfs.test	zipfs-crc-local	pass	pass		
@@ -68998,7 +69001,7 @@ zipfs.test	zipfs-info-file	pass	pass
 zipfs.test	zipfs-info-maxargs-1	pass	pass		
 zipfs.test	zipfs-info-mezzo	pass	pass		
 zipfs.test	zipfs-info-minargs-1	pass	pass		
-zipfs.test	zipfs-info-mountpoint	fail	fail	bug	code 1/0,2: path "//zipfs:/testmount" not found in any zipfs volume \| want: /zipfiles/junk-at-start.zip 0 0 4
+zipfs.test	zipfs-info-mountpoint	pass	pass		
 zipfs.test	zipfs-info-native-file	pass	pass		
 zipfs.test	zipfs-info-native-nosuchfile	pass	pass		
 zipfs.test	zipfs-info-nosuchfile	pass	pass		
@@ -69055,7 +69058,7 @@ zipfs.test	zipfs-mount-basic-on-slash	pass	pass
 zipfs.test	zipfs-mount-busy-1	pass	pass		
 zipfs.test	zipfs-mount-maxargs-1	pass	pass		
 zipfs.test	zipfs-mount-nested-1	pass	pass		
-zipfs.test	zipfs-mount-nested-2	fail	fail	bug	code 0/0,2: {test testdir} {test2 test3} test2-overlay \| want: {test testdir} {test2 test3} {test }
+zipfs.test	zipfs-mount-nested-2	pass	pass		
 zipfs.test	zipfs-mount-no-args-1	pass	pass		
 zipfs.test	zipfs-mount-non-existent-file	pass	pass		
 zipfs.test	zipfs-mount-not-zipfile	pass	pass		
@@ -69068,8 +69071,8 @@ zipfs.test	zipfs-mount-password-2	pass	pass
 zipfs.test	zipfs-mount-password-3	pass	pass		
 zipfs.test	zipfs-mount-relative-mount-point	pass	pass		
 zipfs.test	zipfs-mount-zip-at-end	pass	pass		
-zipfs.test	zipfs-mount-zip-at-start	fail	fail	bug	code 1/0,2: archive "/zipfiles/junk-at-end.zip" is not a valid zip archive: NotZip \| want: 1 /zipfiles/junk-at-end.zip /zipfiles/junk-at-end.zip
-zipfs.test	zipfs-mount-zip-in-zip	fail	fail	bug	code 1/0,2: couldn't open "//zipfs:/test2/test.zip": no such file or directory \| want: 1 //zipfs:/test2/test.zip //zipfs:/test2/test.zip
+zipfs.test	zipfs-mount-zip-at-start	pass	pass		
+zipfs.test	zipfs-mount-zip-in-zip	pass	pass		
 zipfs.test	zipfs-mount-zip64-unsupported	pass	pass		
 zipfs.test	zipfs-mountdata-bad-directory-magic	pass	pass		
 zipfs.test	zipfs-mountdata-bad-directory-offset	pass	pass		
@@ -69092,7 +69095,7 @@ zipfs.test	zipfs-mountdata-on-drive	skip	skip	platform	win
 zipfs.test	zipfs-mountdata-on-unc	pass	pass		
 zipfs.test	zipfs-mountdata-relative-mount-point	pass	pass		
 zipfs.test	zipfs-mountdata-zip-at-end	pass	pass		
-zipfs.test	zipfs-mountdata-zip-at-start	fail	fail	bug	code 1/0,2: archive directory end signature not found \| want: 1 {Memory Buffer} {Memory Buffer}
+zipfs.test	zipfs-mountdata-zip-at-start	pass	pass		
 zipfs.test	zipfs-mountdata-zip-in-zip	pass	pass		
 zipfs.test	zipfs-mountdata-zip64-unsupported	pass	pass		
 zipfs.test	zipfs-password-read-cipher-1	pass	pass		
@@ -69169,7 +69172,7 @@ zipfs.test	zipfs-rw-store-a+	pass	pass
 zipfs.test	zipfs-rw-store-r+	pass	pass		
 zipfs.test	zipfs-rw-store-w+	pass	pass		
 zipfs.test	zipfs-unmount-1	pass	pass		
-zipfs.test	zipfs-unmount-2	fail	fail	bug	code 0/1:  \| want: filesystem is busy
+zipfs.test	zipfs-unmount-2	pass	pass		
 zipfs.test	zipfs-unmount-3	pass	pass		
 zipfs.test	zipfs-unmount-maxargs-1	pass	pass		
 zipfs.test	zipfs-unmount-minargs-1	pass	pass		
@@ -69218,10 +69221,10 @@ zlib.test	zlib-10.2	pass	pass
 zlib.test	zlib-11.1	pass	pass		
 zlib.test	zlib-11.2	pass	pass		
 zlib.test	zlib-11.3	pass	pass		
-zlib.test	zlib-12.1	fail	fail	bug	code 0/0,2: 12025 18000 \| want: 12026 18000
-zlib.test	zlib-12.2	fail	fail	bug	code 0/0,2: 55 \| want: 56
+zlib.test	zlib-12.1	pass	pass		
+zlib.test	zlib-12.2	pass	pass		
 zlib.test	zlib-13.1	pass	pass		
-zlib.test	zlib-13.2	fail	fail	bug	code 0/0,2: 458752 0 \| want: 458752 458752
+zlib.test	zlib-13.2	pass	pass		
 zlib.test	zlib-14.1	skip	skip	tcl	knownBug
 zlib.test	zlib-15.1	pass	pass		
 zlib.test	zlib-16.1	skip	skip	tcl	nonPortable
@@ -69247,16 +69250,16 @@ zlib.test	zlib-7.4	pass	pass
 zlib.test	zlib-7.5	pass	pass		
 zlib.test	zlib-7.6	pass	pass		
 zlib.test	zlib-7.7	pass	pass		
-zlib.test	zlib-7.8	fail	fail	bug	code 0/0,2: 120183 18003000 \| want: 120185 18003000
+zlib.test	zlib-7.8	pass	pass		
 zlib.test	zlib-7.9	pass	pass		
 zlib.test	zlib-8.1	pass	pass		
-zlib.test	zlib-8.10	fail	fail	bug	code 1/0,2: zlib dictionaries are not supported yet \| want: 254 212 {data error} {TCL ZLIB DATA}
-zlib.test	zlib-8.11	fail	fail	bug	code 1/0,2: zlib dictionaries are not supported yet \| want: 358 358
-zlib.test	zlib-8.12	fail	fail	bug	code 1/0,2: zlib dictionaries are not supported yet \| want: 358 358 3064818174
-zlib.test	zlib-8.13	fail	fail	bug	code 1/0,2: zlib dictionaries are not supported yet \| want: 358 358 3064818174
-zlib.test	zlib-8.14	fail	fail	bug	code 1/0,2: zlib dictionaries are not supported yet \| want: 358 358
-zlib.test	zlib-8.15	fail	fail	bug	code 1/0,2: zlib dictionaries are not supported yet \| want: 358 358
-zlib.test	zlib-8.16	fail	fail	bug	code 0/0,2: 0 \| want: 1
+zlib.test	zlib-8.10	pass	pass		
+zlib.test	zlib-8.11	pass	pass		
+zlib.test	zlib-8.12	pass	pass		
+zlib.test	zlib-8.13	pass	pass		
+zlib.test	zlib-8.14	pass	pass		
+zlib.test	zlib-8.15	pass	pass		
+zlib.test	zlib-8.16	pass	pass		
 zlib.test	zlib-8.17	pass	pass		
 zlib.test	zlib-8.18	pass	pass		
 zlib.test	zlib-8.19	pass	pass		
@@ -69267,10 +69270,10 @@ zlib.test	zlib-8.22	pass	pass
 zlib.test	zlib-8.3	fail	fail	bug	code 0/0,2: zlib push does not read a channel with -blocking 0 yet-->0 \| want: 81920-->81920
 zlib.test	zlib-8.4	pass	pass		
 zlib.test	zlib-8.5	pass	pass		
-zlib.test	zlib-8.6	fail	fail	bug	code 0/0,2: {-blocking 1 -buffering full -buffersize 4096 -encoding iso8859-1 -eofchar {} -profile strict -translation lf} {-blocking 1 -buffering full  \| want: {-blocking 1 -buffering full -buffe...
-zlib.test	zlib-8.7	fail	fail	bug	code 0/0,2: {-blocking 1 -buffering full -buffersize 4096 -encoding iso8859-1 -eofchar {} -profile strict -translation lf} {-blocking 1 -buffering full  \| want: {-blocking 1 -buffering full -buffe...
-zlib.test	zlib-8.8	fail	fail	bug	code 1/0,2: zlib dictionaries are not supported yet \| want: 358 {need dictionary} {TCL ZLIB NEED_DICT 2381337010} 2381337010
-zlib.test	zlib-8.9	fail	fail	bug	code 1/0,2: zlib dictionaries are not supported yet \| want: 3064818174 358 358
+zlib.test	zlib-8.6	pass	pass		
+zlib.test	zlib-8.7	pass	pass		
+zlib.test	zlib-8.8	pass	pass		
+zlib.test	zlib-8.9	pass	pass		
 zlib.test	zlib-9.1	pass	pass		
 zlib.test	zlib-9.10	pass	pass		
 zlib.test	zlib-9.11	pass	pass		

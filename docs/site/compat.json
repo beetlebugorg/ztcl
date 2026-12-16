@@ -2,11 +2,11 @@
  "suite": "Tcl 8.6.16",
  "files": 152,
  "total": 47133,
- "applicable": 40499,
- "pass": 40243,
+ "applicable": 41328,
+ "pass": 41052,
  "run": {
-  "date": "2026-12-15",
-  "commit": "49c595c5"
+  "date": "2026-12-16",
+  "commit": "0ef9be42"
  },
  "page": "compatibility/",
  "results": [
@@ -14,13 +14,13 @@
    "key": "pass",
    "label": "Pass",
    "group": "pass",
-   "count": 40243
+   "count": 41052
   },
   {
    "key": "bug",
    "label": "Bug",
    "group": "open",
-   "count": 109
+   "count": 130
   },
   {
    "key": "feature",
@@ -32,13 +32,13 @@
    "key": "message",
    "label": "Message differs",
    "group": "open",
-   "count": 9
+   "count": 8
   },
   {
    "key": "internals",
    "label": "Tcl internals",
    "group": "na",
-   "count": 3165
+   "count": 2295
   },
   {
    "key": "tcl",
@@ -50,7 +50,7 @@
    "key": "platform",
    "label": "Other platform",
    "group": "na",
-   "count": 727
+   "count": 768
   },
   {
    "key": "design",
@@ -75,35 +75,47 @@
   {
    "name": "Interpreters and safety",
    "files": 4,
-   "applicable": 438,
-   "pass": 400,
-   "open": 38,
+   "applicable": 444,
+   "pass": 412,
+   "open": 32,
    "counts": {
-    "bug": 13,
+    "bug": 8,
     "feature": 20,
-    "message": 5
+    "message": 4
    }
   },
   {
-   "name": "Binary and compression",
+   "name": "Encodings",
    "files": 2,
-   "applicable": 710,
-   "pass": 689,
-   "open": 21,
+   "applicable": 97,
+   "pass": 92,
+   "open": 5,
    "counts": {
-    "bug": 21,
+    "bug": 5,
     "feature": 0,
     "message": 0
    }
   },
   {
-   "name": "Commands and variables",
-   "files": 22,
-   "applicable": 1651,
-   "pass": 1625,
-   "open": 26,
+   "name": "Events, timers, and threads",
+   "files": 4,
+   "applicable": 116,
+   "pass": 111,
+   "open": 5,
    "counts": {
-    "bug": 26,
+    "bug": 5,
+    "feature": 0,
+    "message": 0
+   }
+  },
+  {
+   "name": "Strings",
+   "files": 7,
+   "applicable": 2414,
+   "pass": 2361,
+   "open": 53,
+   "counts": {
+    "bug": 53,
     "feature": 0,
     "message": 0
    }
@@ -111,8 +123,8 @@
   {
    "name": "Files and paths",
    "files": 9,
-   "applicable": 578,
-   "pass": 569,
+   "applicable": 585,
+   "pass": 576,
    "open": 9,
    "counts": {
     "bug": 9,
@@ -123,35 +135,35 @@
   {
    "name": "Parser and bytecode",
    "files": 10,
-   "applicable": 681,
-   "pass": 672,
-   "open": 9,
+   "applicable": 693,
+   "pass": 686,
+   "open": 7,
    "counts": {
-    "bug": 9,
+    "bug": 7,
     "feature": 0,
     "message": 0
    }
   },
   {
-   "name": "Encodings",
+   "name": "Binary and compression",
    "files": 2,
-   "applicable": 84,
-   "pass": 83,
-   "open": 1,
+   "applicable": 710,
+   "pass": 704,
+   "open": 6,
    "counts": {
-    "bug": 1,
+    "bug": 6,
     "feature": 0,
     "message": 0
    }
   },
   {
-   "name": "Events, timers, and threads",
-   "files": 4,
-   "applicable": 111,
-   "pass": 110,
-   "open": 1,
+   "name": "Commands and variables",
+   "files": 22,
+   "applicable": 1951,
+   "pass": 1938,
+   "open": 13,
    "counts": {
-    "bug": 1,
+    "bug": 13,
     "feature": 0,
     "message": 0
    }
@@ -181,6 +193,18 @@
    }
   },
   {
+   "name": "Channels",
+   "files": 6,
+   "applicable": 1192,
+   "pass": 1185,
+   "open": 7,
+   "counts": {
+    "bug": 7,
+    "feature": 0,
+    "message": 0
+   }
+  },
+  {
    "name": "Control flow and procs",
    "files": 16,
    "applicable": 705,
@@ -193,13 +217,13 @@
    }
   },
   {
-   "name": "Channels",
-   "files": 6,
-   "applicable": 1190,
-   "pass": 1185,
-   "open": 5,
+   "name": "Lists and dicts",
+   "files": 12,
+   "applicable": 2731,
+   "pass": 2727,
+   "open": 4,
    "counts": {
-    "bug": 5,
+    "bug": 4,
     "feature": 0,
     "message": 0
    }
@@ -207,35 +231,11 @@
   {
    "name": "Regular expressions",
    "files": 3,
-   "applicable": 1435,
-   "pass": 1429,
-   "open": 6,
+   "applicable": 1451,
+   "pass": 1449,
+   "open": 2,
    "counts": {
-    "bug": 6,
-    "feature": 0,
-    "message": 0
-   }
-  },
-  {
-   "name": "Lists and dicts",
-   "files": 12,
-   "applicable": 2731,
-   "pass": 2725,
-   "open": 6,
-   "counts": {
-    "bug": 6,
-    "feature": 0,
-    "message": 0
-   }
-  },
-  {
-   "name": "Strings",
-   "files": 7,
-   "applicable": 2134,
-   "pass": 2133,
-   "open": 1,
-   "counts": {
-    "bug": 1,
+    "bug": 2,
     "feature": 0,
     "message": 0
    }
@@ -255,8 +255,8 @@
   {
    "name": "C API of Tcl",
    "files": 12,
-   "applicable": 2192,
-   "pass": 2191,
+   "applicable": 2376,
+   "pass": 2375,
    "open": 1,
    "counts": {
     "bug": 1,
@@ -267,8 +267,8 @@
   {
    "name": "Time and clock",
    "files": 1,
-   "applicable": 8520,
-   "pass": 8519,
+   "applicable": 8524,
+   "pass": 8523,
    "open": 1,
    "counts": {
     "bug": 0,
@@ -305,9 +305,9 @@
   {
    "suite": "Tcl 9.1.0",
    "files": 176,
-   "total": 69285,
-   "applicable": 48309,
-   "pass": 47582
+   "total": 69288,
+   "applicable": 48314,
+   "pass": 47737
   }
  ]
 }

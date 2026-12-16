@@ -84,7 +84,7 @@ fib.tcl:2: compute limit reached
 
 ## Status
 
-ztcl is experimental, and its APIs can change in any release. It passes 40,243 of the 40,499 tests of the Tcl 8.6.16 suite that apply to it (99.4 %), and 47,582 of the 48,309 tests of the Tcl 9.1.0 suite that apply to it (98.5 %), so it is not yet a drop-in replacement for Tcl. [Compatibility](https://beetlebug.org/ztcl/compatibility/) has the open tests by area and by file. AI coding agents wrote the code and the docs, under human direction. Review the code before you depend on it. The [issues](https://github.com/beetlebugorg/ztcl/issues) and the [milestones](https://github.com/beetlebugorg/ztcl/milestones) have the roadmap.
+ztcl is experimental, and its APIs can change in any release. It passes 41,052 of the 41,328 tests of the Tcl 8.6.16 suite that apply to it (99.3 %), and 47,737 of the 48,314 tests of the Tcl 9.1.0 suite that apply to it (98.8 %), so it is not yet a drop-in replacement for Tcl. [Compatibility](https://beetlebug.org/ztcl/compatibility/) has the open tests by area and by file. AI coding agents wrote the code and the docs, under human direction. Review the code before you depend on it. The [issues](https://github.com/beetlebugorg/ztcl/issues) and the [milestones](https://github.com/beetlebugorg/ztcl/milestones) have the roadmap.
 
 ## Contributing
 
