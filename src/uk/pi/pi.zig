@@ -1,0 +1,95 @@
+//! The board layer of the Raspberry Pi for an image with no operating
+//! system (ztcl#2440): the Tcl OS of `src/tclos.zig`, and an embedder
+//! such as the image of ztk, which imports it as `ztcl.pi`.
+//!
+//! `init` turns on the UART and the MMU, gives the RAM above the image
+//! to the heap of the unikernel (`uk/heap.zig`, ztcl#471) up to the end
+//! that the firmware gives, and starts the generic timer. The start code
+//! of `uk/a64/boot.zig` calls `tclos_main`, which the root of the image
+//! exports. The root also takes `panic`, `log`, and `os` from here:
+//!
+//!     pub const panic = std.debug.FullPanic(pi.panic);
+//!     pub const std_options: std.Options = .{ .logFn = pi.log, .page_size_min = 4096, .page_size_max = 4096 };
+//!     pub const os = pi.os;
+//!
+//! Copyright (c) 2026 Jeremy Collins
+//! SPDX-License-Identifier: BSD-2-Clause
+const std = @import("std");
+pub const board = @import("board.zig");
+pub const uart = @import("pl011.zig");
+pub const mailbox = @import("mailbox.zig");
+pub const fb = @import("fb.zig");
+pub const mmu = @import("../a64/mmu.zig");
+pub const timer = @import("../a64/timer.zig");
+pub const boot = @import("../a64/boot.zig");
+pub const heap = @import("../heap.zig");
+
+comptime {
+    _ = boot;
+}
+
+/// `std.heap.page_allocator` of the image: the board has no pages of an
+/// operating system, so the root sets `os` to this.
+pub const os = struct {
+    pub const heap = struct {
+        pub const page_allocator = @import("../heap.zig").allocator;
+    };
+};
+
+extern const __image_end: u8;
+
+pub fn printf(comptime fmt: []const u8, args: anytype) void {
+    var buf: [512]u8 = undefined;
+    uart.write(std.fmt.bufPrint(&buf, fmt, args) catch &buf);
+}
+
+pub fn log(comptime level: std.log.Level, comptime scope: @EnumLiteral(), comptime fmt: []const u8, args: anytype) void {
+    _ = scope;
+    printf("[" ++ @tagName(level) ++ "] " ++ fmt ++ "\n", args);
+}
+
+pub fn panic(msg: []const u8, ra: ?usize) noreturn {
+    printf("tclos: panic: {s} at 0x{x}\n", .{ msg, ra orelse @returnAddress() });
+    halt(70);
+}
+
+/// With true, `halt` ends QEMU with the semihosting call SYS_EXIT (Arm,
+/// "Semihosting for AArch32 and AArch64"), for the tests. The board
+/// has no semihosting, so an image for the board keeps it false.
+pub var qemu_exit = false;
+
+/// Stops the core. With `qemu_exit`, ends QEMU with the exit code.
+pub fn halt(code: u32) noreturn {
+    if (qemu_exit) {
+        // SYS_EXIT (0x18) with ADP_Stopped_ApplicationExit (0x20026).
+        const block = [2]u64{ 0x20026, code };
+        asm volatile ("hlt #0xf000"
+            :
+            : [op] "{w0}" (@as(u32, 0x18)),
+              [arg] "{x1}" (&block),
+            : .{ .memory = true });
+    }
+    while (true) asm volatile ("wfe");
+}
+
+export fn tclos_exception(index: u64, esr: u64, elr: u64, far: u64) callconv(.c) noreturn {
+    printf("tclos: {s} exception from {s}: ESR 0x{x} ELR 0x{x} FAR 0x{x}\n", .{ boot.kinds[index & 3], boot.groups[(index >> 2) & 3], esr, elr, far });
+    halt(71);
+}
+
+/// Starts the board: the UART with `banner`, the MMU, the heap, and the
+/// timer.
+pub fn init(banner: []const u8) void {
+    uart.init();
+    uart.write(banner);
+    mmu.enable(board.peri_base, board.local_base);
+    // The firmware gives the end of the RAM of the ARM. Without an
+    // answer, the end of the board table holds.
+    var end: usize = board.ram_end;
+    if (mailbox.armMemory()) |m| {
+        if (m.base == 0 and m.size > @intFromPtr(&__image_end)) end = m.size;
+    }
+    heap.init(@intFromPtr(&__image_end), end);
+    timer.init();
+    board.routeTimer();
+}

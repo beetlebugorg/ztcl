@@ -18,8 +18,11 @@
 //! - Entry 1 is one Device block of 1 GB for the local peripherals.
 //! - Entries 2 and 3 are invalid, so an access there faults.
 //!
-//! MAIR_EL1 has attribute 0 for Normal memory (0xff) and attribute 1 for
-//! Device-nGnRnE memory (0x00).
+//! MAIR_EL1 has attribute 0 for Normal memory (0xff), attribute 1 for
+//! Device-nGnRnE memory (0x00), and attribute 2 for Normal memory with no
+//! caches (0x44). `setUncached` moves blocks to attribute 2 after the
+//! start: the memory that the GPU reads, such as a framebuffer, then
+//! needs no cache maintenance.
 //!
 //! Copyright (c) 2026 Jeremy Collins
 //! SPDX-License-Identifier: BSD-2-Clause
@@ -29,6 +32,7 @@ const valid_block: u64 = 0b01;
 const valid_table: u64 = 0b11;
 const attr_normal: u64 = 0 << 2;
 const attr_device: u64 = 1 << 2;
+const attr_uncached: u64 = 2 << 2;
 const inner_shareable: u64 = 0b11 << 8;
 const access_flag: u64 = 1 << 10;
 const pxn: u64 = 1 << 53;
@@ -43,12 +47,18 @@ pub fn l2Entry(i: usize, peri_base: usize) u64 {
     return addr | valid_block | attr_normal | inner_shareable | access_flag;
 }
 
+/// The level 2 entry of the 2 MB block at `addr`, as Normal memory with
+/// no caches.
+pub fn l2Uncached(addr: u64) u64 {
+    return addr | valid_block | attr_uncached | inner_shareable | access_flag | pxn | uxn;
+}
+
 /// The level 1 block of the device memory at `addr` (1 GB aligned).
 pub fn l1Device(addr: u64) u64 {
     return addr | valid_block | attr_device | access_flag | pxn | uxn;
 }
 
-pub const mair: u64 = 0x00ff;
+pub const mair: u64 = 0x44_00_ff;
 /// T0SZ = 32, IRGN0 and ORGN0 write-back, SH0 inner shareable, a 4 KB
 /// granule, no walks for TTBR1 (EPD1), and a 32-bit physical space.
 pub const tcr: u64 = 32 | (1 << 8) | (1 << 10) | (3 << 12) | (1 << 23);
@@ -90,6 +100,21 @@ pub fn enable(peri_base: usize, local_base: usize) void {
         : .{ .x9 = true, .memory = true });
 }
 
+/// Maps the blocks from `from` to `to` (below the peripherals) as Normal
+/// memory with no caches. The code uses no address in the range before
+/// the call, so the change needs no break of the old entries.
+pub fn setUncached(from: usize, to: usize) void {
+    const t2: [*]volatile u64 = &l2;
+    var a = from & ~(block2m - 1);
+    while (a < to and a / block2m < 512) : (a += block2m) t2[a / block2m] = l2Uncached(a);
+    asm volatile (
+        \\  dsb ishst
+        \\  tlbi vmalle1
+        \\  dsb ish
+        \\  isb
+        ::: .{ .memory = true });
+}
+
 test "the identity map of the BCM2710" {
     const board = @import("../pi/board.zig");
     const e0 = l2Entry(0, board.peri_base);
@@ -100,4 +125,5 @@ test "the identity map of the BCM2710" {
     try std.testing.expectEqual(@as(u64, board.peri_base) | 0x405 | pxn | uxn, dev);
     try std.testing.expectEqual(@as(u64, 0x4000_0000) | 0x405 | pxn | uxn, l1Device(board.local_base));
     try std.testing.expectEqual(@as(u64, 0x803520), tcr);
+    try std.testing.expectEqual(@as(u64, 0x3c00_0000) | 0x709 | pxn | uxn, l2Uncached(0x3c00_0000));
 }

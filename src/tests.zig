@@ -23,6 +23,7 @@ test {
     _ = @import("uk/pi/pl011.zig");
     _ = @import("uk/a64/mmu.zig");
     _ = @import("uk/a64/timer.zig");
+    _ = @import("uk/pi/fb.zig");
     _ = @import("text/bidi.zig");
     _ = @import("crypto/tests.zig");
     _ = @import("tensor/tests.zig");

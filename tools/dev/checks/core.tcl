@@ -59,6 +59,17 @@ check tclos core -needs {qemu-system-aarch64} {
     ztcl tools/tclos/qemu.tcl [file join $out tclos pizero2w kernel8.img]
 }
 
+# The framebuffer of the Tcl OS (ztcl#2440): the image draws the test
+# pattern of src/tclos.zig, and the screendump of QEMU raspi3b has
+# the same pixels (tools/tclos/qemu-fb.tcl, 30 seconds at most).
+check tclos-fb core -needs {qemu-system-aarch64} {
+    set out [dev::path .dev out tclos-fb]
+    step "build the image"
+    zig build tclos -Dtclos-fb-test=true -p $out
+    step "boot it and take a picture"
+    sh [shellQuote [runner]] --allow file,channels,exec,env,event --tclsh tools/tclos/qemu-fb.tcl [shellQuote [file join $out tclos pizero2w kernel8.img]]
+}
+
 # The gate of main (./dev gate, ztcl#2408) on a test repo: red, the
 # freeze of the lander, and green.
 check gate core {

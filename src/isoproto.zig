@@ -81,8 +81,9 @@ pub fn entropy(buf: []u8) void {
         },
         .windows => _ = ProcessPrng(buf.ptr, buf.len),
         // The ztcl unikernel: RDRAND, mixed with the bootstrap secret of
-        // the command line when RDRAND fails (`uk/transport.zig`).
-        .freestanding => @import("uk/transport.zig").entropy(buf),
+        // the command line when RDRAND fails (`uk/transport.zig`). The
+        // image of the Raspberry Pi (`uk/pi/`) has no isolated thread.
+        .freestanding => if (on_uk) @import("uk/transport.zig").entropy(buf) else @panic("no entropy on this board"),
         else => @compileError("no entropy for this platform"),
     }
 }
@@ -96,7 +97,7 @@ extern "bcryptprimitives" fn ProcessPrng(data: [*]u8, len: usize) callconv(.wina
 /// a read that blocks, from another thread, and the read gives
 /// `error.Canceled`.
 pub const Transport = if (on_win) WinTransport else if (on_uk) @import("uk/transport.zig").Transport else PosixTransport;
-const on_uk = builtin.os.tag == .freestanding;
+const on_uk = builtin.os.tag == .freestanding and builtin.cpu.arch == .x86_64;
 
 /// Descriptor passing (`SCM_RIGHTS`) on the socket pair: macOS and
 /// Linux. Windows moves handles in its own way (`docs/dev/isolation.md`).

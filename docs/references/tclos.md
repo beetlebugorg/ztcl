@@ -50,7 +50,7 @@ The wiki of the firmware of the Raspberry Pi: "Mailboxes", "Accessing mailboxes"
 
 **License:** the text of the wiki. ztcl copies no text and no code from it.
 
-**How ztcl uses it:** the registers of mailbox 0 and 1, the property channel 8, the layout of a property buffer and its tags, the tag "Get ARM memory" (0x00010005), and the uncached bus alias 0xC0000000 of the RAM.
+**How ztcl uses it:** the registers of mailbox 0 and 1, the property channel 8, the layout of a property buffer and its tags, the tag "Get ARM memory" (0x00010005), the framebuffer tags (0x00040001, 0x00040003, 0x00040008, 0x00048003 to 0x00048006), and the uncached bus alias 0xC0000000 of the RAM.
 
 ## The local peripherals of the BCM2836
 
