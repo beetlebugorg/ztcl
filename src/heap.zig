@@ -222,6 +222,9 @@ pub const Heap = struct {
     par_marks: u32 = 0,
     /// False when the work list could not grow: the sweep must not run.
     mark_ok: bool = true,
+    /// The marks that stopped early: a bad stack range, or no memory for
+    /// the work list. Such a collection frees nothing.
+    mark_fails: u32 = 0,
     live_bytes: usize = 0,
     collections: u64 = 0,
     /// The counts of the collections, for `ztcl::gc stats`.
@@ -1008,7 +1011,10 @@ fn marker(h: *Heap) Marker {
 
 fn sync(h: *Heap, m: Marker) void {
     h.last = m.last;
-    if (!m.ok) h.mark_ok = false;
+    if (!m.ok) {
+        if (h.mark_ok) h.mark_fails +%= 1;
+        h.mark_ok = false;
+    }
 }
 
 /// Marks the block that holds the word `w`, when the word is an address
@@ -1556,6 +1562,7 @@ fn collectOnce(h: *Heap) void {
     if (!roots(h.roots_ctx, h)) {
         // A mark that stopped early leaves mark bits.
         h.mark_ok = false;
+        h.mark_fails +%= 1;
         h.work.clearRetainingCapacity();
         for (h.spans.items) |s| @memset(s.mark, 0);
         return;
