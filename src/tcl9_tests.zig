@@ -209,3 +209,15 @@ test "info cmdtype gives zlibStream for a zlib stream (ztcl#2383)" {
     try it.setTclVersion(.v9_1);
     try std.testing.expectEqualStrings("zlibStream", try run(&it, "set s [zlib stream gzip]; set t [info cmdtype $s]; $s close; set t"));
 }
+
+test "namespace delete: a delete trace finds a command of the namespace by a path, then the path drops it (ztcl#2383)" {
+    const script =
+        \\set ::res {}
+        \\namespace eval ns2 {proc p1 caller {lappend ::res $caller}}
+        \\namespace eval ns2a {namespace path ::ns2; proc t1 {old new op} {[namespace tail $old] t2}}
+        \\trace add command ns2::p1 delete ns2a::t1
+        \\namespace delete ns2
+        \\list $::res [namespace eval ns2a {namespace path}]
+    ;
+    try check(0, &.{.{ script, "t2 {}", "t2 {}" }});
+}

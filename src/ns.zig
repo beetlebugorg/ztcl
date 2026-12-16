@@ -215,7 +215,7 @@ pub fn tail(name: []const u8) []const u8 {
 }
 
 /// The full name of a namespace word, with no leading "::".
-fn resolve(it: *Interp, word: []const u8) Error![]const u8 {
+pub fn resolve(it: *Interp, word: []const u8) Error![]const u8 {
     const full = try it.qualify(std.mem.trimEnd(u8, word, ":"));
     if (std.mem.startsWith(u8, word, "::")) return squeeze(it.alloc(), std.mem.trimStart(u8, std.mem.trimEnd(u8, word, ":"), ":"));
     return squeeze(it.alloc(), std.mem.trimEnd(u8, full, ":"));
@@ -826,7 +826,7 @@ pub fn dispatchUnknown(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
 }
 
 /// Runs a script in a namespace.
-fn evalIn(it: *Interp, space: []const u8, script: *interp.Script, argv: []const Value) Error!Value {
+pub fn evalIn(it: *Interp, space: []const u8, script: *interp.Script, argv: []const Value) Error!Value {
     const saved_ns = it.ns;
     it.setNs(try it.internNs(space));
     defer it.setNs(saved_ns);
@@ -1110,9 +1110,6 @@ pub fn deleteSpaces(it: *Interp, args: []const Value) Error!Value {
         // its unknown handler, goes with it.
         for (drop.items) |i| it.setNsPath(it.namespaces.values()[i], null);
         try it.namespaces.orderedRemoveAtMany(a, drop.items);
-        // A path of another namespace drops a namespace that is gone,
-        // as TclTeardownNamespace of Tcl.
-        try dropGonePaths(it, null);
         // The unset traces of the variables of the namespace run after
         // the namespace is gone from the table and before the variables
         // and the commands go, as in tclsh 8.6, which runs them with
@@ -1139,6 +1136,10 @@ pub fn deleteSpaces(it: *Interp, args: []const Value) Error!Value {
         // commands of a namespace that does not run go now.
         const active = space.len > 0 and (eql(it.ns, space) or std.mem.startsWith(u8, it.ns, prefix));
         if (!active) try dropCommands(it, space, prefix, false);
+        // A path of another namespace drops a namespace that is gone
+        // after its commands go, so a delete trace still finds them by
+        // the path (namespace-7.9 of Tcl 9.1, ztcl#2383).
+        try dropGonePaths(it, null);
         // The entries of the variables go from the global frame, so
         // the table does not grow with each namespace that a script
         // makes and deletes (#1840). A link to a cell keeps the cell,

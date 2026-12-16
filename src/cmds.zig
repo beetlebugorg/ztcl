@@ -352,7 +352,7 @@ pub fn levelFrame(it: *Interp, word: []const u8) Error!*interp.Frame {
 /// `uplevel` for a native caller.
 pub const uplevel = cmdUplevel;
 
-fn cmdUplevel(it: *Interp, argv: []const Value, cmd: ?*Cmd) Error!Value {
+pub fn cmdUplevel(it: *Interp, argv: []const Value, cmd: ?*Cmd) Error!Value {
     if (argv.len < 2) return it.wrongArgs("uplevel ?level? command ?arg ...?");
     var i: usize = 1;
     var frame = it.frame.parent orelse it.frame;

@@ -55,6 +55,13 @@ const Method = struct {
     /// method from one whose body links by command.
     bind: []const []const u8 = &.{},
     bound: bool = false,
+    /// The place of a literal body in a file, for `info frame` (TIP 280),
+    /// as `infoframe.bodyOrigin` gives it for a proc: a line of 0 is no
+    /// place.
+    file: []const u8 = "",
+    line: u32 = 0,
+    body_source: []const u8 = "",
+    body_value: []const u8 = "",
     forward: []const Value = &.{},
     native: ?Native = null,
     /// The export flag, or null for the rule of the name.
@@ -306,6 +313,10 @@ const Call = struct {
 
 pub const State = struct {
     next_id: u32 = 1,
+    /// The command of the definition that runs now, `method NAME ARGS
+    /// BODY` or `oo::define CLASS method NAME ARGS BODY`, whose last word
+    /// is the body: a new method keeps the place of that word.
+    def_cmd: ?*const Cmd = null,
     /// Changes at each change of a method table, a mixin, a filter, a
     /// superclass, the class of an object, or the set of objects. The
     /// chains of the object caches are valid for one epoch.
@@ -433,6 +444,7 @@ fn state(it: *Interp) Error!*State {
     if (it.tcl9()) try it.register("oo::define::classmethod", defineCmd);
     if (it.tcl9()) try it.register("oo::define::definitionnamespace", defineCmd);
     if (it.tcl9()) try it.register("oo::define::private", defineCmd);
+    try it.register("oo::configuresupport::Held", heldCmd);
     if (it.tcl9()) try it.register("oo::objdefine::private", defineCmd);
     try it.register("oo::LinkPrivate", cmdLinkPrivate);
     try it.register("oo::Link", cmdLink);
@@ -674,7 +686,7 @@ const prelude_script =
     \\            if {[llength $args] == 0} {
     \\                set out {}
     \\                foreach p $rd {
-    \\                    set code [catch {my <ReadProp$p>} v o]
+    \\                    set code [catch {::oo::configuresupport::Held 0 [list my <ReadProp$p>]} v o]
     \\                    dict set out $p [::oo::configuresupport::Result getter $p $code $v $o]
     \\                }
     \\                return $out
@@ -683,7 +695,7 @@ const prelude_script =
     \\                if {[catch {my Match $rd [info object properties $self -all -writable] [lindex $args 0] write} p o]} {
     \\                    return -code error -errorcode [dict get $o -errorcode] $p
     \\                }
-    \\                set code [catch {my <ReadProp$p>} v o]
+    \\                set code [catch {::oo::configuresupport::Held 0 [list my <ReadProp$p>]} v o]
     \\                return [::oo::configuresupport::Result getter $p $code $v $o]
     \\            }
     \\            if {[llength $args] % 2} {
@@ -694,7 +706,7 @@ const prelude_script =
     \\                if {[catch {my Match $wr $rd $k read} p o]} {
     \\                    return -code error -errorcode [dict get $o -errorcode] $p
     \\                }
-    \\                set code [catch {my <WriteProp$p> $v} r o]
+    \\                set code [catch {::oo::configuresupport::Held 0 [list my <WriteProp$p> $v]} r o]
     \\                ::oo::configuresupport::Result setter $p $code $r $o
     \\            }
     \\            return
@@ -1559,6 +1571,7 @@ fn procOf(it: *Interp, st: *State, m: *Method) Error!*interp.Proc {
     };
     const a = it.alloc();
     var body = m.body;
+    var prefixed = false;
     m.lazy = &.{};
     m.bind = &.{};
     m.bound = false;
@@ -1605,12 +1618,32 @@ fn procOf(it: *Interp, st: *State, m: *Method) Error!*interp.Proc {
         }
         try text.appendSlice(a, try it.str(m.body));
         body = .{ .str = text.items };
+        prefixed = true;
     }
     const p = try cmds.makeProc(it, m.params, body);
+    // The place of the body, when the body runs as written.
+    if (m.line != 0 and !prefixed) {
+        p.file = m.file;
+        p.line = m.line;
+        p.body_source = m.body_source;
+        p.body_value = m.body_value;
+    }
     m.proc = p;
     m.stamp = stamp;
     m.proc_epoch = st.epoch;
     return p;
+}
+
+/// Keeps in `m` the place of its body in a file, from the command of
+/// the definition (`State.def_cmd`), whose last word is the body.
+fn keepBodyOrigin(it: *Interp, st: *const State, m: *Method) Error!void {
+    const c = st.def_cmd orelse return;
+    var tmp: interp.Proc = .{ .params = &.{}, .has_args = false, .body = m.body, .params_text = Value.empty };
+    try @import("infoframe.zig").bodyOrigin(it, &tmp, c, c.words.len - 1);
+    m.file = tmp.file;
+    m.line = tmp.line;
+    m.body_source = tmp.body_source;
+    m.body_value = tmp.body_value;
 }
 
 fn usage(it: *Interp, call: *const Call, p: *const interp.Proc) Error {
@@ -2440,7 +2473,7 @@ fn mClassCtor(it: *Interp, st: *State, call: *Call, args: []const Value) Error!V
         it.err.code = .{ .str = "TCL WRONGARGS" };
         return error.TclError;
     }
-    if (args.len == 1) _ = try defineScript(it, st, call.obj, false, args[0]);
+    if (args.len == 1) _ = try defineScript(it, st, call.obj, false, args[0], .{ .argv = call.argv, .i = call.skip, .cmd = null });
     return Value.empty;
 }
 
@@ -2524,20 +2557,27 @@ fn defKind(it: *Interp, v: Value) Error!bool {
     return it.failWord("TCL LOOKUP INDEX kind", w, "bad kind \"{s}\": must be -class or -instance", .{w});
 }
 
-fn defineScript(it: *Interp, st: *State, o: *Object, on_object: bool, script: Value) Error!Value {
+/// The words of a command whose word `i` is a definition script, for
+/// the place of the script in its file (`Interp.scriptOf`).
+const ScriptSite = struct { argv: []const Value, i: usize, cmd: ?*Cmd };
+
+fn defineScript(it: *Interp, st: *State, o: *Object, on_object: bool, script: Value, site: ?ScriptSite) Error!Value {
     const a = it.alloc();
     const from = if (std.mem.startsWith(u8, it.ns, "oo::define") or std.mem.startsWith(u8, it.ns, "oo::objdefine") or std.mem.startsWith(u8, it.ns, "oo::Obj")) ns_mod.qualifiers(o.name) else it.ns;
     try st.defs.append(a, .{ .obj = o, .on_object = on_object, .from = from, .level = it.frame.level + 1 });
     defer _ = st.defs.pop();
     const space = defineSpace(it, o, on_object);
     const words = try a.dupe(Value, &.{ .{ .str = "namespace" }, .{ .str = "eval" }, .{ .str = space }, script });
-    return it.callWords(words) catch |e| {
+    // A script with a place in a file runs with that place, so a method
+    // of it has the file and the line of its body (oo-22.7 of Tcl 9.1).
+    const ran = if (site) |w| @import("ns.zig").evalIn(it, try @import("ns.zig").resolve(it, space), try it.scriptOf(w.argv, w.i, w.cmd), words) else it.callWords(words);
+    return ran catch |e| {
         if (e == error.TclError and it.err.active) retitle(it, "in definition script for {s} \"{s}\"", .{ if (on_object) "object" else "class", try shortName(it, o) });
         return e;
     };
 }
 
-fn cmdDefine(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
+fn cmdDefine(it: *Interp, argv: []const Value, cmd: ?*Cmd) Error!Value {
     const st = try state(it);
     const on_object = eql(tail(try it.str(argv[0])), "objdefine");
     if (argv.len < 3) {
@@ -2547,7 +2587,7 @@ fn cmdDefine(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
     const o = try need(it, argv[1]);
     if (!on_object and o.cls == null) return it.failCode(try std.fmt.allocPrint(it.alloc(), "TCL LOOKUP CLASS {s}", .{try it.str(argv[1])}), "{s} does not refer to a class", .{try it.str(argv[1])});
     if (argv.len == 3) {
-        return defineScript(it, st, o, on_object, argv[2]);
+        return defineScript(it, st, o, on_object, argv[2], .{ .argv = argv, .i = 2, .cmd = cmd });
     }
     try st.defs.append(it.alloc(), .{ .obj = o, .on_object = on_object, .from = it.ns });
     defer _ = st.defs.pop();
@@ -2590,6 +2630,9 @@ fn cmdDefine(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
     // The usage text of an error starts with the words of this call.
     const words = try it.alloc().dupe(Value, argv[2..]);
     words[0] = .{ .str = try std.fmt.allocPrint(it.alloc(), "{s} {s} {s}", .{ try it.str(argv[0]), try it.str(argv[1]), try it.str(argv[2]) }) };
+    const saved = st.def_cmd;
+    st.def_cmd = if (cmd) |c| (if (c.words.len == argv.len) c else null) else null;
+    defer st.def_cmd = saved;
     return defineOne(it, st, try it.str(argv[2]), words);
 }
 
@@ -2614,8 +2657,11 @@ fn prefixIn(it: *Interp, space: []const u8, word: []const u8) Error![]const u8 {
     return hit orelse word;
 }
 
-fn defineCmd(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
+fn defineCmd(it: *Interp, argv: []const Value, cmd: ?*Cmd) Error!Value {
     const st = try state(it);
+    const saved = st.def_cmd;
+    st.def_cmd = if (cmd) |c| (if (c.words.len == argv.len) c else null) else null;
+    defer st.def_cmd = saved;
     if (st.defs.items.len == 0) return it.failCode("TCL OO MONKEY_BUSINESS", "this command may only be called from within the context of an ::oo::define or ::oo::objdefine command", .{});
     const word = try it.str(argv[0]);
     const on_object = st.defs.items[st.defs.items.len - 1].on_object;
@@ -2726,6 +2772,17 @@ fn subsFor(it: *Interp, on_object: bool) []const []const u8 {
     return if (it.tcl9()) &objdefine_subs_91 else &objdefine_subs;
 }
 
+/// `::oo::configuresupport::Held level script`: `uplevel` with the
+/// running coroutine held, for the getters and the setters of
+/// `configure`. They run in C in Tcl 9.1, so a `yield` in one is the
+/// error "cannot yield: C stack busy" (ooProp-5.x of Tcl 9.1, ztcl#2383).
+fn heldCmd(it: *Interp, argv: []const Value, cmd: ?*Cmd) Error!Value {
+    const coro = @import("coro.zig");
+    coro.hold(it, 1);
+    defer coro.hold(it, -1);
+    return @import("cmds.zig").cmdUplevel(it, argv, cmd);
+}
+
 /// The slot operation of a word: -append, -clear, or -set.
 fn slotOp(word: []const u8) ?u8 {
     if (eql(word, "-append")) return 'a';
@@ -2785,6 +2842,7 @@ fn defineOne(it: *Interp, st: *State, sub_in: []const u8, argv: []const Value) E
         _ = try cmds.makeProc(it, args[args.len - 2], args[args.len - 1]);
         const m = try a.create(Method);
         m.* = .{ .name = try a.dupe(u8, name), .kind = .proc, .params = args[args.len - 2], .body = args[args.len - 1], .owner = o, .exported = exported, .private = private };
+        try keepBodyOrigin(it, st, m);
         if (private) {
             st.has_private = true;
             o.has_private = true;
@@ -2818,6 +2876,7 @@ fn defineOne(it: *Interp, st: *State, sub_in: []const u8, argv: []const Value) E
         _ = try cmds.makeProc(it, params, body);
         const m = try a.create(Method);
         m.* = .{ .name = if (is_ctor) "<constructor>" else "<destructor>", .kind = .proc, .params = params, .body = body, .owner = o };
+        try keepBodyOrigin(it, st, m);
         slot.* = m;
         return Value.empty;
     }
@@ -3485,6 +3544,26 @@ test "oo 9.1: oo::configurable, properties, and the classes of the prelude as th
     defer it8.deinit();
     try it8.setTclVersion(.v8_6);
     try std.testing.expectEqualStrings("", try ev(&it8, "oo::class create K; info commands oo::configurable"));
+}
+
+test "oo 9.1: a yield in a property setter or getter of configure is an error, as in C (ztcl#2383)" {
+    const tcl = @import("ztcl.zig");
+    const ev = @import("testkit.zig").eval;
+    var it: tcl.Interp = undefined;
+    try it.init(std.testing.allocator);
+    defer it.deinit();
+    try it.setTclVersion(.v9_1);
+    try std.testing.expectEqualStrings("1 {cannot yield: C stack busy} 1 {cannot yield: C stack busy} 7", try ev(&it,
+        \\oo::configurable create P {
+        \\    property x -set {yield; return ok} -get {yield; return 1}
+        \\    property y
+        \\}
+        \\set p [P new]
+        \\set a [catch {coroutine c1 $p configure -x 1} m]
+        \\set b [catch {coroutine c2 $p configure -x} n]
+        \\$p configure -y 7
+        \\list $a $m $b $n [coroutine c3 $p configure -y]
+    ));
 }
 
 test "oo 9.1: private methods and variables (TIP 500)" {

@@ -24,7 +24,7 @@ namespace eval refcov {
     # the built-in ensembles (src/builtinens.zig), and the test commands
     # of the Tcl suite, which only `ztcl --test-commands` registers
     # (src/cli/testcmds.zig).
-    variable SKIP {^(test[a-z0-9_]+$|memory$|ztcl::json::_|ztcl::speech::_|oo::Obj\d+::my(class)?$|oo::Link$|oo::LinkPrivate$|oo::configuresupport::(PropertyDef|Result)$|oo::SingletonInstance$|oo::Helpers::LinkDrop$|oo::UnknownDefinition$|tcl::SourceIndex$|tcl::InitAutoPath$|tcl::UnknownBuiltin$|tcl::LibraryIndex$|tcl::AutoWordIndex$|tcl::word::|tcl::tm::(Add|Defaults)$|auto_mkindex_parser::([A-Z]|mkindex$)|tcl::clock::SetMsg$|tcl::string::|tcl::(array|binary|chan|clock|dict|encoding|file|info|namespace|prefix|zipfs)::|oo::Info(Class|Object)|msgcat::[A-Z]|tcl::history::)}
+    variable SKIP {^(test[a-z0-9_]+$|memory$|ztcl::json::_|ztcl::speech::_|oo::Obj\d+::my(class)?$|oo::Link$|oo::LinkPrivate$|oo::configuresupport::(PropertyDef|Result|Held)$|oo::SingletonInstance$|oo::Helpers::LinkDrop$|oo::UnknownDefinition$|tcl::SourceIndex$|tcl::InitAutoPath$|tcl::UnknownBuiltin$|tcl::LibraryIndex$|tcl::AutoWordIndex$|tcl::word::|tcl::tm::(Add|Defaults)$|auto_mkindex_parser::([A-Z]|mkindex$)|tcl::clock::SetMsg$|tcl::string::|tcl::(array|binary|chan|clock|dict|encoding|file|info|namespace|prefix|zipfs)::|oo::Info(Class|Object)|msgcat::[A-Z]|tcl::history::)}
     # The script of RUNNER: the names of the commands, and the
     # subcommands of each ensemble.
     variable SCRIPT {

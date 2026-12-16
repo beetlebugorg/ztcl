@@ -7349,3 +7349,23 @@ test "commands: a loop that makes and removes commands keeps free slots in the t
     try std.testing.expect(free >= (t.capacity() - t.count()) / 2);
     try std.testing.expectEqualStrings("", try it.str(try it.eval("info commands zq*")));
 }
+
+test "info frame: a method of oo::define has the line of its body, as a proc (ztcl#2383)" {
+    var it: tcl.Interp = undefined;
+    try it.init(std.testing.allocator);
+    defer it.deinit();
+    try it.setTclVersion(.v9_1);
+    const script =
+        \\oo::class create C
+        \\oo::define C {
+        \\    method a {} {dict get [info frame 0] line}
+        \\    method b {} {
+        \\        dict get [info frame 0] line
+        \\    }
+        \\}
+        \\oo::define C method c {} {dict get [info frame 0] line}
+        \\set o [C new]
+        \\list [$o a] [$o b] [$o c]
+    ;
+    try std.testing.expectEqualStrings("3 5 8", try it.str(try it.evalFile(script)));
+}

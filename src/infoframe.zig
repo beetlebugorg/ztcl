@@ -800,6 +800,13 @@ pub fn procOrigin(it: *Interp, p: *Proc, c: *const Cmd) Error!void {
     try keepOrigin(it, p, c, 3, 0);
 }
 
+/// `procOrigin` for the body of a method: word `word` of `c`, when it is
+/// a literal word.
+pub fn bodyOrigin(it: *Interp, p: *Proc, c: *const Cmd, word: usize) Error!void {
+    if (c.has_expand or word >= c.words.len or c.words[word].kind != .lit) return;
+    try keepOrigin(it, p, c, word, 0);
+}
+
 /// `procOrigin` for the lambda of `apply`: the body is the second item
 /// of the literal word 1.
 pub fn lambdaOrigin(it: *Interp, p: *Proc, c: *const Cmd) Error!void {
