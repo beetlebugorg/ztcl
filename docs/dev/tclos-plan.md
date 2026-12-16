@@ -33,6 +33,27 @@ Each part is a step that lands on its own with its tests.
 7. **The sound.** Two PWM pins of the header (GPIO 12 and 13, or 18 and 19) or an I2S audio HAT, fed by DMA from a ring buffer. The audio engine of ztcl (`src/audio/engine.zig`) gets a backend for it. HDMI audio comes later.
 8. **The build.** Any Tk or ztk app builds as a unikernel and boots straight to the app, with no change to the app; the legacy Tk names work, as on the other platforms of ztk. `ztk bundle --board pizero2w main.tcl [files]` writes the boot files, as `ztk bundle` writes an app for the other platforms. A project with `kind firmware` and `board pizero2w` in its `ztcl.project` does the same with `ztcl build`, which writes `kernel8.img`, `config.txt`, and the firmware files of the Raspberry Pi into `build/boot/`, with the scripts and the fonts of the app in the image. A page in `docs/` tells a user how to make the card.
 
+## The boards
+
+The OS supports three GPU generations. The order follows the boards on hand for tests.
+
+| Order | Board | SoC | GPU | Board name |
+|---|---|---|---|---|
+| 1 | Pi Zero 2 W (also Pi 3) | BCM2710 | VideoCore IV | `pizero2w`, `pi3` |
+| 2 | Pi 5 | BCM2712 + RP1 | VideoCore VII | `pi5` |
+| 3 | Pi 4 | BCM2711 | VideoCore VI | `pi4` |
+
+The parts of the Pi 5 differ from the Zero 2 W:
+
+- **The GPU.** The V3D unit of the VideoCore VI and VII is a later version of the one of the VideoCore IV, with its own control list and shader formats. Broadcom has no public reference guide for it. The source is the V3D driver of Mesa (MIT license), read for the register and packet formats and credited in `docs/references/`; the code follows the structure of the VideoCore IV renderer of step 4, not the code of Mesa. Both use the same draw batches.
+- **The I/O.** The USB, GPIO, PWM, and I2S of the Pi 5 are in the RP1 chip on PCIe, which the firmware sets up. The RP1 peripherals document of the Raspberry Pi Foundation is public.
+- **The touch.** The USB host is xHCI, a public standard, in place of the DWC2 of the Zero 2 W. The HID part is the same.
+- **The disk.** The SD controller is SDHCI, a public standard.
+- **The screen.** The firmware gives the framebuffer from the mailbox, as on the Zero 2 W.
+- **The boot.** The EEPROM bootloader loads `kernel_2712.img` from the boot partition; the Pi 5 needs no `bootcode.bin`.
+
+The Pi 4 follows the Pi 5: the same V3D family, a DWC2 and a VL805 xHCI for USB, and the EMMC2 controller for the disk.
+
 ## Decisions
 
 - One core runs ztcl and ztk. The other three cores stay parked. Threads come later.
