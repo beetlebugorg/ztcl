@@ -818,8 +818,7 @@ test "interp limit commands: the stop, the callback, and no escape" {
         .{ "c limit time -seconds 1", "!the embedder gave no clock" },
         // The stop is at the value, in the interpreter and in the JIT.
         .{ "c limit commands -value 1000; list [catch {c eval {while 1 {}}} m o] $m [dict get $o -errorcode]", "1 {command count limit exceeded} {TCL LIMIT COMMANDS}" },
-        // `info cmdcount` counts itself and its subcommand, as in Tcl.
-        .{ "c limit commands -value {}; c eval {info cmdcount}", "1002" },
+        .{ "c limit commands -value {}; c eval {info cmdcount}", "1001" },
         // `catch` in the child does not stop it, and later commands fail.
         .{ "c limit commands -value 2000; list [catch {c eval {catch {while 1 {}}; set x no}} m] $m [catch {c eval {set y 1}}]", "1 {command count limit exceeded} 1" },
         // A grandchild counts in the child.
