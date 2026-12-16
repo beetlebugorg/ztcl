@@ -51,6 +51,7 @@ const ipv6_v6only: i32 = 27;
 const sol_socket: i32 = 0xffff;
 const so_error: i32 = 0x1007;
 const so_exclusiveaddruse: i32 = ~@as(i32, 4);
+const so_reuseaddr: i32 = 4;
 const fionbio: u32 = 0x8004_667e;
 const wsa_flag_no_handle_inherit: u32 = 0x80;
 const handle_flag_inherit: DWORD = 1;
@@ -663,6 +664,9 @@ fn newSocket(v6: bool) sys.SockResult {
 
 /// `reuse` needs no option: Windows binds over a closed connection
 /// that waits, and SO_EXCLUSIVEADDRUSE keeps other sockets off the port.
+/// Windows has no SO_REUSEPORT: for `-reuseport` (TIP 456) SO_REUSEADDR
+/// lets more servers bind the port, as in Tcl on Windows (socket-14.19).
+/// The backlog is the one of `-backlog`.
 pub fn listenAt(addr: Addr, reuse: bool) sys.SockResult {
     _ = reuse;
     const fd = switch (newSocket(addr.v6)) {
@@ -671,9 +675,10 @@ pub fn listenAt(addr: Addr, reuse: bool) sys.SockResult {
     };
     const s = socketOf(fd);
     const one: u32 = 1;
-    _ = setsockopt(s, sol_socket, so_exclusiveaddruse, std.mem.asBytes(&one), 4);
+    const opt = if (sys.listen_reuseport) so_reuseaddr else so_exclusiveaddruse;
+    _ = setsockopt(s, sol_socket, opt, std.mem.asBytes(&one), 4);
     const sa, const len = toSock(addr);
-    if (bind(s, &sa, len) != 0 or listen(s, 128) != 0) {
+    if (bind(s, &sa, len) != 0 or listen(s, sys.listen_backlog) != 0) {
         const e = wsaError();
         close(fd);
         return .{ .err = failCode(e) };
