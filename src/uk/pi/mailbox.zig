@@ -91,3 +91,10 @@ pub fn clockRate(id: u32) u32 {
     if (!call(&g)) return 0;
     return g[6];
 }
+
+/// Turns a clock of the firmware on (tag 0x00038001). Clock id 1 is the
+/// EMMC host. Gives false when the firmware did not answer.
+pub fn clockOn(id: u32) bool {
+    var g: [8]u32 align(16) = .{ 8 * 4, 0, 0x0003_8001, 8, 0, id, 1, 0 };
+    return call(&g);
+}

@@ -57,6 +57,9 @@ fn waitUs(us: i64) void {
 
 /// The last error, for the status of the Wi-Fi.
 pub var err: []const u8 = "";
+var err_buf: [96]u8 = undefined;
+/// The interrupt register at the last error of a command.
+var last_int: u32 = 0;
 var rca: u32 = 0;
 var base_hz: u32 = 0;
 
@@ -64,6 +67,8 @@ var base_hz: u32 = 0;
 pub fn init() bool {
     pins();
     powerChip();
+    // With no OS the EMMC clock of the firmware can be off.
+    _ = mailbox.clockOn(1);
     base_hz = mailbox.clockRate(1);
     if (base_hz == 0) base_hz = 250_000_000;
     // Reset the host, then a clock of 400 kHz.
@@ -76,7 +81,10 @@ pub fn init() bool {
     waitUs(2000);
     // CMD0, then CMD5 until the card is ready, with 3.2 to 3.4 V.
     _ = cmd(0, 0, .none);
-    var ocr = cmd(5, 0, .r4) orelse return fail("no answer to CMD5: no SDIO card");
+    var ocr = cmd(5, 0, .r4) orelse {
+        err = std.fmt.bufPrint(&err_buf, "no answer to CMD5 (int 0x{x}, status 0x{x}, clock {d} MHz)", .{ last_int, reg(STATUS).*, base_hz / 1_000_000 }) catch "no answer to CMD5";
+        return false;
+    };
     var tries: u32 = 0;
     while (true) : (tries += 1) {
         ocr = cmd(5, 0x0030_0000, .r4) orelse return fail("CMD5 failed");
@@ -148,11 +156,13 @@ fn setClock(hz: u32) bool {
     var c = reg(CONTROL1).*;
     c &= ~@as(u32, 1 << 2); // SD clock off
     reg(CONTROL1).* = c;
+    waitUs(10);
     var div: u32 = (base_hz + 2 * hz - 1) / (2 * hz);
     if (div > 0x3ff) div = 0x3ff;
     c &= ~@as(u32, 0x000f_ffe0);
     c |= ((div & 0xff) << 8) | (((div >> 8) & 3) << 6) | (0xe << 16) | 1;
     reg(CONTROL1).* = c;
+    waitUs(10);
     if (!waitSet(CONTROL1, 1 << 1)) return false;
     reg(CONTROL1).* = reg(CONTROL1).* | (1 << 2);
     waitUs(2000);
@@ -177,13 +187,18 @@ fn cmdData(index: u32, arg: u32, r: Resp, data_flags: u32) ?u32 {
         .r1, .r5, .r6 => (2 << 16) | (1 << 19) | (1 << 20),
         .r1b => (3 << 16) | (1 << 19) | (1 << 20),
     };
+    // The EMMC host of the BCM2835 family loses a write that comes within
+    // two SD clocks of the last one: at 400 kHz, wait 10 us between them.
     reg(INTERRUPT).* = 0xffff_ffff;
+    waitUs(10);
     reg(ARG1).* = arg;
+    waitUs(10);
     reg(CMDTM).* = (index << 24) | rt | data_flags;
     const t0 = timer.monoNow(null);
     while (true) {
         const i = reg(INTERRUPT).*;
         if (i & int_err != 0) {
+            last_int = i;
             reg(INTERRUPT).* = i;
             reset_cmd();
             err = "an SD command gave an error";
@@ -194,6 +209,7 @@ fn cmdData(index: u32, arg: u32, r: Resp, data_flags: u32) ?u32 {
             break;
         }
         if (timer.monoNow(null) - t0 > 100_000) {
+            last_int = i;
             reset_cmd();
             err = "an SD command timed out";
             return null;
