@@ -7412,3 +7412,26 @@ test "info frame: the backslash-newlines of a literal of interp eval count in th
     ;
     try std.testing.expectEqualStrings("5 10", try it.str(try it.evalFile(script)));
 }
+
+test "coroutine: a yield in a handler of vwait or update in a coroutine is an error, as in Tcl (ztcl#2383)" {
+    const cap = tcl.interp.Capability;
+    for ([_]tcl.interp.TclVersion{ .v8_6, .v9_1 }) |v| {
+        var it: tcl.Interp = undefined;
+        try it.init(std.testing.allocator);
+        defer it.deinit();
+        try it.allow(@backingInt(cap.event));
+        testkit.clock = 0;
+        testkit.fakeEvents(&it);
+        try it.setTclVersion(v);
+        try std.testing.expectEqualStrings("1 {cannot yield: C stack busy} 1 {cannot yield: C stack busy}", try it.str(try it.eval(
+            \\coroutine c apply {{} {
+            \\    after 0 {set ::r [catch {yield} ::m]}
+            \\    vwait ::r
+            \\    after 0 {set ::r2 [catch {yieldto string cat x} ::m2]}
+            \\    update
+            \\    set ::out [list $::r $::m $::r2 $::m2]
+            \\}}
+            \\set ::out
+        )));
+    }
+}

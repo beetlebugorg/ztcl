@@ -952,6 +952,11 @@ fn limitExceeded(it: *Interp) Error {
 }
 
 fn cmdVwait(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
+    // The event loop of vwait and update runs on the native stack of the
+    // command: a coroutine cannot yield in a handler of it, as in Tcl,
+    // where they are not NRE-enabled (coroutine-7.13, ztcl#2383).
+    @import("coro.zig").hold(it, 1);
+    defer @import("coro.zig").hold(it, -1);
     if (it.tcl9()) return vwait9(it, argv);
     if (argv.len != 2) return it.wrongArgs("vwait name");
     const name = try it.str(argv[1]);
@@ -1197,6 +1202,9 @@ pub fn vwait9(it: *Interp, argv: []const Value) Error!Value {
 }
 
 fn cmdUpdate(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
+    // As vwait: no yield of the running coroutine in the handlers.
+    @import("coro.zig").hold(it, 1);
+    defer @import("coro.zig").hold(it, -1);
     var idle_only = false;
     if (argv.len == 2) {
         const o = try it.str(argv[1]);
