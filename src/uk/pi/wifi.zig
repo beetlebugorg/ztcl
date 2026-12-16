@@ -329,11 +329,17 @@ fn f2Send(channel: u8, payload: []const u8) bool {
     }
     const total = 12 + payload.len;
     if (total > txbuf.len) return false;
-    // Wait for credit: the chip takes sequence numbers below `credit`.
+    // Wait for credit: the chip takes the sequence numbers below
+    // `credit`, a window that wraps at 256. The wait reads frames for a
+    // new credit, but it does not handle data frames: a data frame can
+    // send an answer, which would wait here again inside this wait.
     var tries: u32 = 0;
-    while (tx_seq == credit and tries < 10_000) : (tries += 1) {
+    while (!hasCredit() and tries < 10_000) : (tries += 1) {
         credit_waits +%= 1;
-        _ = poll();
+        while (f2Recv()) |f| {
+            if (f.channel == 1) event(f.data);
+            if (f.channel == 2) rx_dropped +%= 1;
+        }
         delayUs(20);
     }
     @memset(&txbuf, 0);
@@ -402,7 +408,10 @@ fn f2RecvBus() ?F2Frame {
         if (!sdio.cmd53(false, 2, f2_addr, rxbuf[got..][0..want])) return abortFrame();
         got += want;
     }
+    // The credit of the header. A window larger than 0x40 is not real
+    // (a header of the chip with no credit): take two more, as WHD does.
     credit = rxbuf[9];
+    if (credit -% tx_seq > 0x40) credit = tx_seq +% 2;
     const hl = rxbuf[7];
     if (hl < 12 or hl > len) return null;
     return .{ .channel = rxbuf[5] & 0x0f, .data = rxbuf[hl..len] };
@@ -426,6 +435,14 @@ const frame_ctrl = 0x1000d;
 const rf_term: u8 = 0x01;
 /// The count of the waits of 20 us for the credit of a send.
 pub var credit_waits: u32 = 0;
+/// The data frames that a wait for credit dropped.
+pub var rx_dropped: u32 = 0;
+
+/// True when the chip takes the sequence number `tx_seq`.
+fn hasCredit() bool {
+    const d = credit -% tx_seq;
+    return d != 0 and d & 0x80 == 0;
+}
 /// The count of the frames that `abortFrame` ended.
 pub var rx_aborts: u32 = 0;
 

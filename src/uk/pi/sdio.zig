@@ -208,6 +208,9 @@ fn waitSet(off: usize, bits: u32) bool {
 
 /// The SD clock: base / (2 * div), with the 10 bits of div in the
 /// fields of CONTROL1, and a data time-out of 2^27 clocks.
+/// The wait between two writes of a command: more than two SD clocks.
+var gap_us: i64 = 10;
+
 fn setClock(hz: u32) bool {
     var c = reg(CONTROL1).*;
     c &= ~@as(u32, 1 << 2); // SD clock off
@@ -222,6 +225,7 @@ fn setClock(hz: u32) bool {
     if (!waitSet(CONTROL1, 1 << 1)) return false;
     reg(CONTROL1).* = reg(CONTROL1).* | (1 << 2);
     waitUs(2000);
+    gap_us = if (hz >= 1_000_000) 1 else 10;
     return true;
 }
 
@@ -244,11 +248,12 @@ fn cmdData(index: u32, arg: u32, r: Resp, data_flags: u32) ?u32 {
         .r1b => (3 << 16) | (1 << 19) | (1 << 20),
     };
     // The EMMC host of the BCM2835 family loses a write that comes within
-    // two SD clocks of the last one: at 400 kHz, wait 10 us between them.
+    // two SD clocks of the last one: at 400 kHz, wait 10 us between them,
+    // and 1 us at 25 MHz (`gap_us`, which `setClock` sets).
     reg(INTERRUPT).* = 0xffff_ffff;
-    waitUs(10);
+    waitUs(gap_us);
     reg(ARG1).* = arg;
-    waitUs(10);
+    waitUs(gap_us);
     reg(CMDTM).* = (index << 24) | rt | data_flags;
     const t0 = timer.monoNow(null);
     while (true) {
