@@ -121,3 +121,6 @@ test {binary takes a unique prefix of a subcommand/3} {binary e hex ab} 6162
 test {binary takes a unique prefix of a subcommand/4} {binary fo a2 x} "x\u0000"
 test {binary takes a unique prefix of a subcommand/5} {binary x} -error {unknown or ambiguous subcommand "x": must be decode, encode, format, or scan}
 test {binary takes a unique prefix of a subcommand/6} {binary {}} -error {unknown or ambiguous subcommand "": must be decode, encode, format, or scan}
+
+# A NaN with a payload shows it in hex with no quiet bit (binary-64.2).
+test {a NaN shows its payload} {lmap w {0x7ff0123456789aBc 0xfff0000000000001 0x7ff8000000000000 0xfff8000000000000 0x7ff8000000000001} {binary scan [binary format w $w] q d; set d}} {NaN(123456789abc) -NaN(1) NaN -NaN NaN(1)}

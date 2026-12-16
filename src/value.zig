@@ -991,7 +991,14 @@ pub fn exactDigits(x: f64, p: usize, out: []u8) i32 {
 /// The string form of a double as Tcl prints it: the shortest digits
 /// that read back to the same double, with ".0" on a whole number.
 pub fn formatDouble(a: Allocator, x: f64) Allocator.Error![]const u8 {
-    if (std.math.isNan(x)) return if (std.math.signbit(x)) "-NaN" else "NaN";
+    if (std.math.isNan(x)) {
+        // A NaN with a payload shows it in hex, with no quiet bit, as
+        // NaN(123456789abc) (binary-64.2).
+        const sign = if (std.math.signbit(x)) "-" else "";
+        const payload = @as(u64, @bitCast(x)) & 0x7_ffff_ffff_ffff;
+        if (payload == 0) return if (sign.len > 0) "-NaN" else "NaN";
+        return std.fmt.allocPrint(a, "{s}NaN({x})", .{ sign, payload });
+    }
     if (std.math.isInf(x)) return if (x < 0) "-Inf" else "Inf";
     var buf: [64]u8 = undefined;
     var digs: [32]u8 = undefined;
