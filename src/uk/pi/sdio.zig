@@ -57,7 +57,7 @@ fn waitUs(us: i64) void {
 
 /// The last error, for the status of the Wi-Fi.
 pub var err: []const u8 = "";
-var err_buf: [96]u8 = undefined;
+var err_buf: [128]u8 = undefined;
 /// The interrupt register at the last error of a command.
 var last_int: u32 = 0;
 var rca: u32 = 0;
@@ -83,7 +83,7 @@ pub fn init() bool {
     // CMD0, then CMD5 until the card is ready, with 3.2 to 3.4 V.
     _ = cmd(0, 0, .none);
     var ocr = cmd(5, 0, .r4) orelse {
-        err = std.fmt.bufPrint(&err_buf, "no answer to CMD5 (int 0x{x}, status 0x{x}, clock {d} MHz)", .{ last_int, reg(STATUS).*, base_hz / 1_000_000 }) catch "no answer to CMD5";
+        err = std.fmt.bufPrint(&err_buf, "no CMD5 answer: int {x} st {x} {d} MHz; fsel {x} {x} {x} now {x} {x}", .{ last_int, reg(STATUS).*, base_hz / 1_000_000, fsel_boot[0], fsel_boot[1], fsel_boot[2], greg(0x0c).*, greg(0x10).* }) catch "no answer to CMD5";
         return false;
     };
     var tries: u32 = 0;
@@ -110,7 +110,23 @@ fn fail(why: []const u8) bool {
 
 /// GPIO 34 to 39 to ALT3 (the EMMC host), with pull-ups on 35 to 39
 /// (CMD and DATA0-3); GPIO 34 is the clock.
+/// The pin functions as the firmware left them, for the error text.
+var fsel_boot: [3]u32 = .{ 0, 0, 0 };
+
 fn pins() void {
+    fsel_boot = .{ greg(0x0c).*, greg(0x10).*, greg(0x14).* };
+    // GPIO 48 to 53 to ALT0 (SDHOST, the SD card). The EMMC host takes
+    // its inputs from the pins that select it; if the firmware left the
+    // pins of the SD card on ALT3, the EMMC host hears the SD card and
+    // not the Wi-Fi chip.
+    var s4 = greg(0x10).*; // GPFSEL4: GPIO 48, 49 (bits 24 to 29)
+    s4 &= ~(@as(u32, 0o77) << 24);
+    s4 |= @as(u32, 0o44) << 24;
+    greg(0x10).* = s4;
+    var s5 = greg(0x14).*; // GPFSEL5: GPIO 50 to 53 (bits 0 to 11)
+    s5 &= ~@as(u32, 0o7777);
+    s5 |= 0o4444;
+    greg(0x14).* = s5;
     var sel = greg(0x0c).*; // GPFSEL3: GPIO 30 to 39
     var p: u32 = 34;
     while (p <= 39) : (p += 1) {

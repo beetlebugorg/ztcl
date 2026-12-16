@@ -24,6 +24,7 @@ pub const qpu = @import("qpu.zig");
 pub const smp = @import("smp.zig");
 pub const sdio = @import("sdio.zig");
 pub const wifi = @import("wifi.zig");
+pub const pwm = @import("pwm.zig");
 pub const mmu = @import("../a64/mmu.zig");
 pub const timer = @import("../a64/timer.zig");
 pub const boot = @import("../a64/boot.zig");
