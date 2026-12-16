@@ -7450,3 +7450,14 @@ test "coroutine: a yield in a handler of vwait or update in a coroutine is an er
         )));
     }
 }
+
+test "cd with no folder goes to $env(HOME) in a root folder (#2383)" {
+    if (!tcl.fsroot.supported or @import("builtin").os.tag == .windows) return error.SkipZigTest;
+    var it: tcl.Interp = undefined;
+    try it.init(std.testing.allocator);
+    defer it.deinit();
+    const cap = tcl.interp.Capability;
+    try it.allow(@backingInt(cap.file) | @backingInt(cap.env));
+    try tcl.fsroot.setRoot(&it, ".");
+    try std.testing.expectEqualStrings("/src", try it.str(try it.eval("set env(HOME) /src; cd; pwd")));
+}
