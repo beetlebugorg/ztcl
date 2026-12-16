@@ -67,25 +67,41 @@ var base_hz: u32 = 0;
 pub fn init() bool {
     pins();
     sleepClock();
-    powerChip();
     // With no OS the EMMC clock of the firmware can be off.
     _ = mailbox.clockOn(1);
     base_hz = mailbox.clockRate(1);
     if (base_hz == 0) base_hz = 250_000_000;
-    // Reset the host, then a clock of 400 kHz.
+    // Reset the host, bus power on (3.3 V, SDHCI bits 8 to 11), then a
+    // clock of 400 kHz. The chip gets its power after this, so it starts
+    // with a host in a known state.
     reg(CONTROL1).* = 1 << 24;
     if (!waitClear(CONTROL1, 1 << 24)) return fail("the SD host did not reset");
+    waitUs(10);
+    reg(CONTROL0).* = reg(CONTROL0).* | (0xf << 8);
+    waitUs(10);
     if (!setClock(400_000)) return fail("the SD clock did not start");
     reg(IRPT_EN).* = 0;
+    waitUs(10);
     reg(IRPT_MASK).* = 0xffff_ffff;
+    waitUs(10);
     reg(INTERRUPT).* = 0xffff_ffff;
-    waitUs(2000);
-    // CMD0, then CMD5 until the card is ready, with 3.2 to 3.4 V.
-    _ = cmd(0, 0, .none);
-    var ocr = cmd(5, 0, .r4) orelse {
+    powerChip();
+    // CMD5 until the chip answers: it can need some time after power on.
+    // An SDIO card takes no CMD0.
+    var ocr: u32 = 0;
+    var t5: u32 = 0;
+    while (true) : (t5 += 1) {
+        if (cmd(5, 0, .r4)) |o| {
+            ocr = o;
+            break;
+        }
+        if (t5 < 100) {
+            waitUs(10_000);
+            continue;
+        }
         err = std.fmt.bufPrint(&err_buf, "no CMD5 answer: int {x} st {x} {d} MHz; fsel {x} {x} {x} now {x} {x}", .{ last_int, reg(STATUS).*, base_hz / 1_000_000, fsel_boot[0], fsel_boot[1], fsel_boot[2], greg(0x0c).*, greg(0x10).* }) catch "no answer to CMD5";
         return false;
-    };
+    }
     var tries: u32 = 0;
     while (true) : (tries += 1) {
         ocr = cmd(5, 0x0030_0000, .r4) orelse return fail("CMD5 failed");
@@ -137,8 +153,8 @@ fn pins() void {
     greg(0x0c).* = sel;
     greg(0x94).* = 2; // GPPUD: up
     waitUs(10);
-    greg(0x9c).* = 0x3e << 3; // GPPUDCLK1: GPIO 35 to 39 (bits 3 to 7)
-    waitUs(10);
+    greg(0x9c).* = 0x1f << 3; // GPPUDCLK1: GPIO 35 to 39 (bits 3 to 7)
+    waitUs(150);
     greg(0x94).* = 0;
     greg(0x9c).* = 0;
 }
@@ -175,7 +191,7 @@ fn powerChip() void {
     greg(0x2c).* = 1 << 9; // GPCLR1
     waitUs(20_000);
     greg(0x20).* = 1 << 9; // GPSET1
-    waitUs(150_000);
+    waitUs(250_000);
 }
 
 fn waitClear(off: usize, bits: u32) bool {
