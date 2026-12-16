@@ -17,3 +17,22 @@ test {gets and read in the mode auto drop an LF that comes after the CR in a lat
     set out
 } {a {bc
 } d {}} -allow channels
+
+test {an error of finalize of a transform is the result of chan pop, and the error of close} {
+    namespace eval ::popf {
+        proc initialize {c m} {return {initialize finalize read write}}
+        proc read {c b} {return $b}
+        proc write {c b} {return $b}
+        proc finalize c {error boom}
+        namespace ensemble create
+        namespace export *
+    }
+    lassign [chan pipe] r ch
+    chan push $ch ::popf
+    set out [list [catch {chan pop $ch} m] $m]
+    chan push $ch ::popf
+    lappend out [catch {close $ch} m] $m
+    close $r
+    namespace delete ::popf
+    set out
+} {0 boom 1 boom} -allow channels

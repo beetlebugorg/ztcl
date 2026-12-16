@@ -377,7 +377,13 @@ pub fn pop(it: *Interp, argv: []const Value) Error!Value {
     }
     c.filter = x.below;
     c.xform = x.under;
-    try x.finalize();
+    // An error of `finalize` is the result of the pop, with no error,
+    // as in Tcl (iortrans-ea69b0258a9833cb).
+    x.finalize() catch |e| {
+        if (e != error.TclError or it.uncatchable()) return e;
+        try it.finishError();
+        return it.result;
+    };
     return Value.empty;
 }
 
