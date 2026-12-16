@@ -74,7 +74,15 @@ pub fn initJoin(fw: []const u8, nvram: []const u8, clm: []const u8, ssid: []cons
     if (!f2_ready) return;
     if (clm.len > 0 and !clmLoad(clm)) return;
     if (ssid.len == 0) return;
-    if (join(ssid, pass)) serve(ssid);
+    // A scan can miss the network (status 3: no network): try again.
+    var tries: u32 = 0;
+    while (tries < 5) : (tries += 1) {
+        joined = false;
+        keyed = false;
+        join_fail = 0;
+        if (join(ssid, pass)) serve(ssid);
+        delayUs(2_000_000);
+    }
 }
 
 /// Loads the CLM blob, the rules of the radio for each country, with the
