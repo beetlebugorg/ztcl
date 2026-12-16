@@ -4319,7 +4319,7 @@ pub const Interp = struct {
     pub fn qualify(it: *Interp, name: []const u8) Allocator.Error![]const u8 {
         if (name.len >= 2 and name[0] == ':' and name[1] == ':') return it.alloc().dupe(u8, std.mem.trimStart(u8, name, ":"));
         if (it.ns.len == 0) return it.alloc().dupe(u8, name);
-        return std.fmt.allocPrint(it.alloc(), "{s}::{s}", .{ it.ns, name });
+        return std.mem.concat(it.alloc(), u8, &.{ it.ns, "::", name });
     }
 
     /// The error of the memory limit in place of an allocation error
@@ -5296,7 +5296,7 @@ pub const Interp = struct {
             // A frame of `namespace eval`: the variable of the namespace,
             // then, in Tcl 8.6, the global variable.
             // The global namespace has the plain name.
-            const full = try std.fmt.allocPrint(it.alloc(), "{s}::{s}", .{ space, name });
+            const full = try std.mem.concat(it.alloc(), u8, &.{ space, "::", name });
             var target = it.liveGlobal(keep, full);
             if (target == null and !it.tcl9()) target = it.liveGlobal(keep, name);
             if (target == null and !create) return null;
