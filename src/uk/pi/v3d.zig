@@ -197,15 +197,57 @@ fn pack(rgba: [4]u8) u32 {
 
 const line: usize = 64;
 
+/// A job of the cores: the embedder sets `parallel` to the pool of
+/// `smp.run`, so the cache work of a frame runs on each core. A line
+/// operation by address reaches each core of the inner shareable domain.
+pub const Job = *const fn (ctx: *anyopaque, index: u32) void;
+pub var parallel: ?*const fn (ctx: *anyopaque, job: Job, count: u32) void = null;
+
+const Op = enum { clean_invalidate, invalidate };
+
+fn opRange(op: Op, addr: usize, len: usize) void {
+    var a = addr & ~(line - 1);
+    switch (op) {
+        .clean_invalidate => while (a < addr + len) : (a += line) asm volatile ("dc civac, %[a]"
+            :
+            : [a] "r" (a),
+            : .{ .memory = true }),
+        .invalidate => while (a < addr + len) : (a += line) asm volatile ("dc ivac, %[a]"
+            :
+            : [a] "r" (a),
+            : .{ .memory = true }),
+    }
+    asm volatile ("dsb sy" ::: .{ .memory = true });
+}
+
+const Span = struct {
+    op: Op,
+    addr: usize,
+    len: usize,
+    parts: u32,
+
+    fn part(ctx: *anyopaque, i: u32) void {
+        const s: *const Span = @ptrCast(@alignCast(ctx));
+        const step = ((s.len / s.parts) + line - 1) & ~(line - 1);
+        const a = s.addr + step * i;
+        if (a >= s.addr + s.len) return;
+        opRange(s.op, a, @min(step, s.addr + s.len - a));
+    }
+};
+
+/// The cache operation on a range, split on the cores when it can be.
+fn cacheRange(op: Op, addr: usize, len: usize) void {
+    if (parallel) |pool| if (len >= 64 * 1024) {
+        var s: Span = .{ .op = op, .addr = addr, .len = len, .parts = 8 };
+        return pool(&s, Span.part, s.parts);
+    };
+    opRange(op, addr, len);
+}
+
 /// Writes back and drops the cache lines of a range, so that the cache
 /// has no old copy of the pixels that the V3D writes.
 fn flushRange(addr: usize, len: usize) void {
-    var a = addr & ~(line - 1);
-    while (a < addr + len) : (a += line) asm volatile ("dc civac, %[a]"
-        :
-        : [a] "r" (a),
-        : .{ .memory = true });
-    asm volatile ("dsb sy" ::: .{ .memory = true });
+    cacheRange(.clean_invalidate, addr, len);
 }
 
 /// Clears the image at the ARM address `pixels` (`width` by `height`
@@ -215,9 +257,12 @@ fn flushRange(addr: usize, len: usize) void {
 pub fn fill(pixels: usize, width: u32, height: u32, clear: [4]u8, fills: []const Fill) bool {
     if (!on) return false;
     const len = @as(usize, width) * height * 4;
+    // Before: the dirty lines go to memory, so that no later write-back
+    // covers the pixels of the V3D. After: only a drop of the lines that a
+    // prefetch can have read in the meantime; none is dirty.
     flushRange(pixels, len);
     const ok = run(bus(pixels), width, height, clear, fills);
-    flushRange(pixels, len);
+    cacheRange(.invalidate, pixels, len);
     if (!ok) fail("a job of the V3D failed");
     return ok;
 }
