@@ -2256,14 +2256,15 @@ fn cmdInfo(it: *Interp, argv: []const Value, cmd: ?*Cmd) Error!Value {
         .cmdcount, .nameofexecutable, .patchlevel, .sharedlibextension, .tclversion, .library => if (argv.len != 2) return it.failCode("TCL WRONGARGS", "wrong # args: should be \"info {s}\"", .{sub}),
         else => {},
     };
-    // Tcl runs a subcommand of `info` with no bytecode through the
-    // ensemble: the subcommand is a second command of the count
-    // (info-3.1 of Tcl 8.6 and 9.1).
-    if (which) |w| switch (w) {
-        .commands, .coroutine, .exists, .level, .object, .class => {},
-        else => it.info_extra +%= 1,
-    };
-    if (which == .cmdcount) return .{ .int = cmdCount(it) };
+    if (which == .cmdcount) {
+        // Tcl runs `info cmdcount` through the ensemble: its subcommand
+        // is a second command, which counts after the read. A fresh
+        // interpreter gives 1, and two reads with two commands between
+        // them differ by 4 (info-3.1 of Tcl 8.6 and 9.1).
+        const n = cmdCount(it);
+        it.info_extra +%= 1;
+        return .{ .int = n };
+    }
     if (which == .coroutine) {
         if (argv.len != 2) return it.wrongArgs("info coroutine");
         return coro.current(it);
