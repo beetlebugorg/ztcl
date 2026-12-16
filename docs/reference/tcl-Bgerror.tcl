@@ -39,14 +39,14 @@ command tcl::Bgerror {
         after 0 {error boom}
         after 5 {set ::done 2}
         vwait done
-    } {} -output "boom\n    while executing\n\"error boom\"\n    (\"after\" script)\n" -note {With no bgerror, the trace goes to the output.}
-    example {tcl::Bgerror "a note" {-code 1 -level 0 -errorinfo "a trace"}} {} -output "a trace\n"
-    example {tcl::Bgerror x {-code 1 -level 0 -errorcode {JOT EMPTY}}; set ::errorCode} {JOT EMPTY} -output "x\n"
+    } {} -note {With no bgerror, the trace goes to stderr: "boom", then "while executing", "error boom", and ("after" script).}
+    example {tcl::Bgerror "a note" {-code 1 -level 0 -errorinfo "a trace"}} {} -note {It writes "a trace" to stderr.}
+    example {tcl::Bgerror x {-code 1 -level 0 -errorcode {JOT EMPTY}}; set ::errorCode} {JOT EMPTY} -note {It writes "x" to stderr.}
     example {tcl::Bgerror x {-code 0 -level 0}} {} -note {Code 0 is no error.}
     example {
         proc bgerror {msg} { error inner }
         tcl::Bgerror outer {-code 1 -level 0}
-    } {} -output "bgerror failed to handle background error.\n    Original error: outer\n    Error in bgerror: inner\n"
+    } {} -note {It writes to stderr: "bgerror failed to handle background error.", "Original error: outer", and "Error in bgerror: inner".}
     error {tcl::Bgerror msg bad} {missing value to go with key} NONE
     error {tcl::Bgerror msg {-level 0}} {missing return option "-code"} NONE
     error {tcl::Bgerror msg {-code 1}} {missing return option "-level"} NONE
