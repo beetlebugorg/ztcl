@@ -203,6 +203,16 @@ g $wc tag -d v1.0.0-beta.1 v1.0.0-beta.2
 check "next: past the tags of origin" [lindex [dev lander next t] 1] v1.0.0-beta.3
 wfile $settings "work [list $tmp/work]\nrepos [list [list t $wc]]\nnext beta\n"
 
+# The repo check of a repository (tools/check-repo.tcl) runs on the tip.
+set repocheck "set w FORB; append w IDDEN\nif {!\[catch {exec git grep -q \$w}\]} { puts stderr \"error: a file has the word\"; exit 1 }\n"
+branch land/badword "Add a word" [list tools/check-repo.tcl $repocheck notes.txt "FORBIDDEN here\n"]
+lassign [dev lander check t origin/main origin/land/badword] rc out
+check "repocheck: exit code" $rc 1
+check "repocheck: the reason" [string match "*fails tools/check-repo.tcl: error: a file has the word*" $out] 1
+branch land/goodword "Add notes" [list tools/check-repo.tcl $repocheck notes.txt "plain\n"]
+lassign [dev lander check t origin/main origin/land/goodword] rc out
+check "repocheck: a clean tip passes" [list $rc [string match *check-repo* $out]] {0 0}
+
 if {!$fails && ![info exists env(KEEP)]} { file delete -force $tmp }
 puts [expr {$fails ? "lander: $fails failed" : "lander: all passed"}]
 exit [expr {$fails > 0}]

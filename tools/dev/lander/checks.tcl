@@ -94,6 +94,25 @@ dev::lander::rule localpath ztk {
     return ""
 }
 
+dev::lander::rule repocheck * {
+    # A repository with tools/check-repo.tcl (the repo check of its CI: the
+    # names of AI models, local paths, the version) runs it on the tip in a
+    # worktree, with no compile. A branch that fails it does not land and
+    # turn main red, as the emoji data of ztk did on 2026-12-15.
+    if {[catch {gitOrFail $c cat-file -e [dict get $c tip]:tools/check-repo.tcl}]} { return "" }
+    set wt [workFile repocheck-[pid]]
+    catch {gitOrFail $c worktree remove --force $wt}
+    gitOrFail $c worktree add -q --detach $wt [dict get $c tip]
+    try {
+        set rc [catch {exec sh -c {cd "$1" && exec "$2" tools/check-repo.tcl} sh $wt [info nameofexecutable] 2>@1} out]
+    } finally {
+        catch {gitOrFail $c worktree remove --force $wt}
+    }
+    if {!$rc} { return "" }
+    set lines [lsearch -all -inline -glob [split $out \n] error:*]
+    return "fails tools/check-repo.tcl: [string range [lindex [concat $lines [list [lindex [split $out \n] end]]] 0] 0 149]"
+}
+
 dev::lander::rule reference ztcl {
     # Each command that the range adds has an entry in docs/reference/: the
     # new register("NAME") of src/ (not in a test block, a test file, or a
