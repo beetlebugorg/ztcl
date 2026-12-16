@@ -628,15 +628,17 @@ proc ::safe::AliasEncoding {child args} {
 # The file subcommands that read no file. A name that starts with ~ is
 # a plain name.
 proc ::safe::AliasFile {child sub args} {
+    # Tcl 9 reads ~ as a plain name, so only Tcl 8.6 needs the ./ form.
+    set tilde [expr {$::tcl_version < 9}]
     set plain {}
     foreach a $args {
-        if {[string match ~* $a]} {set a ./$a}
+        if {$tilde && [string match ~* $a]} {set a ./$a}
         lappend plain $a
     }
     if {[catch {::file $sub {*}$plain} r]} {
         return -code error [string map [list ./~ ~] $r]
     }
-    if {$sub eq "tail" && [string match ~* $r]} {set r ./$r}
+    if {$tilde && $sub eq "tail" && [string match ~* $r]} {set r ./$r}
     if {$sub eq "dirname"} {
         if {$r eq "./" || $r eq "."} {return .}
     }
@@ -742,10 +744,11 @@ proc ::safe::MathFuncs {} {
 
 proc ::safe::ChildFile {} {
     return {
-        namespace eval ::tcl::file {}
+        # Tcl 9 reads ~ as a plain name; Tcl 8.6 reads it as a home.
+        namespace eval ::tcl::file {variable tilde [expr {$::tcl_version < 9}]}
         proc ::tcl::file::separator {{name ""}} {return /}
         proc ::tcl::file::pathtype {name} {
-            if {[string match /* $name] || [string match ~* $name]} {return absolute}
+            if {[string match /* $name] || ($::tcl::file::tilde && [string match ~* $name])} {return absolute}
             return relative
         }
         proc ::tcl::file::split {name} {
@@ -753,7 +756,7 @@ proc ::safe::ChildFile {} {
             if {[string match /* $name]} {lappend out /}
             foreach part [::split $name /] {
                 if {$part eq ""} continue
-                if {[llength $out] && [string match ~* $part]} {set part ./$part}
+                if {$::tcl::file::tilde && [llength $out] && [string match ~* $part]} {set part ./$part}
                 lappend out $part
             }
             return $out
@@ -761,12 +764,12 @@ proc ::safe::ChildFile {} {
         proc ::tcl::file::join {name args} {
             set out ""
             foreach part [linsert $args 0 $name] {
-                if {$out ne "" && [string match ./~* $part]} {
+                if {$::tcl::file::tilde && $out ne "" && [string match ./~* $part]} {
                     set part [string range $part 2 end]
                     set out [string trimright $out /]/$part
                     continue
                 }
-                if {[string match /* $part] || [string match ~* $part] || $out eq ""} {
+                if {[string match /* $part] || ($::tcl::file::tilde && [string match ~* $part]) || $out eq ""} {
                     set out $part
                 } elseif {$part ne ""} {
                     set out [string trimright $out /]/$part
