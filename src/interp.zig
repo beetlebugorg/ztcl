@@ -1602,6 +1602,10 @@ pub const Interp = struct {
     max_native: usize = 5 << 20,
     /// The address of the stack at the outermost script.
     native_base: usize = 0,
+    /// The top of the stack scan that `enterHost` sets, or 0: the scan
+    /// reads past `native_base` to it while `native_base` stays on the
+    /// same stack (#2513).
+    host_top: usize = 0,
     output: ?Output = null,
     /// The command values (`commandValue`): a string of the heap, by its
     /// address and length, and its command. The collector keeps an entry
@@ -4507,6 +4511,7 @@ pub const Interp = struct {
     pub inline fn enterHost(it: *Interp) void {
         if (it.heap.scopes == 0) {
             it.native_base = @frameAddress() + host_margin;
+            it.host_top = @import("gc.zig").scanTop(it.native_base);
             it.gc.scope = 1;
             scrubBase(it);
         }
@@ -4517,7 +4522,10 @@ pub const Interp = struct {
     pub fn leaveHost(it: *Interp) void {
         it.nest -= 1;
         it.heap.scopes -= 1;
-        if (it.heap.scopes == 0) it.gc.scope = 0;
+        if (it.heap.scopes == 0) {
+            it.gc.scope = 0;
+            it.host_top = 0;
+        }
     }
 
     /// Runs a native command that a host calls at nest 0. The frames of

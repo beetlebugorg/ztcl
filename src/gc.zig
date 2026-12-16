@@ -147,6 +147,21 @@ const Job = extern struct { h: *Heap, base: usize, ok: bool };
 
 extern fn ztcl_gc_spill(job: *Job, f: *const fn (*Job, usize) callconv(.c) void) callconv(.c) void;
 
+/// The top of the stack scan of a host. `enterHost` sets `native_base`
+/// to the frame address of the host plus a margin, and a target can keep
+/// locals of that frame above the margin: on Windows x86-64 a large host
+/// frame kept a parsed script there, and a collection freed it (#2513).
+/// On Windows the scan of a host goes to the top of the running stack,
+/// from the thread block, which a switch of a coroutine also sets.
+pub fn scanTop(base: usize) usize {
+    if (comptime @import("builtin").os.tag != .windows) return base;
+    const tib = &std.os.windows.teb().NtTib;
+    const top = @intFromPtr(tib.StackBase);
+    const low = @intFromPtr(tib.StackLimit);
+    if (base > low and base <= top) return top;
+    return base;
+}
+
 fn scanFrom(job: *Job, sp: usize) callconv(.c) void {
     if (job.base <= sp or job.base - sp >= max_stack) {
         job.ok = false;
@@ -323,7 +338,8 @@ pub fn markLive(ctx: *anyopaque, h: *Heap) bool {
     if (!markInterp(root, h)) return false;
     for (root.kids.items) |k| if (!markInterp(k, h)) return false;
     if (native_scan and it.gc.scope != 0) {
-        var job: Job = .{ .h = h, .base = it.native_base, .ok = true };
+        const top = if (it.host_top != 0 and scanTop(it.native_base) == it.host_top) it.host_top else it.native_base;
+        var job: Job = .{ .h = h, .base = top, .ok = true };
         ztcl_gc_spill(&job, &scanFrom);
         if (!job.ok) return false;
     }
@@ -340,4 +356,15 @@ pub fn inCleanCommand(it: *const Interp) bool {
     var root = it;
     while (root.parent) |p| root = p;
     return root.gc.on and it.gc.scope != 0 and it.nest != 0 and isClean(it);
+}
+
+test "scanTop reads to the top of the running stack on Windows (#2513)" {
+    const here = @frameAddress();
+    const top = scanTop(here + 128);
+    if (comptime @import("builtin").os.tag == .windows) {
+        try std.testing.expectEqual(@intFromPtr(std.os.windows.teb().NtTib.StackBase), top);
+        try std.testing.expect(top > here + 128);
+    } else {
+        try std.testing.expectEqual(here + 128, top);
+    }
 }
