@@ -133,6 +133,9 @@ pub const Object = struct {
     next_chain: u8 = 0,
     /// The slot of the object in the list of all objects and in the
     /// instances of its class (`Roster`).
+    /// A method of the object or of its class was private at some time
+    /// (TIP 500). With false, `privateOf` looks up no name.
+    has_private: bool = false,
     all_at: u32 = no_slot,
     inst_at: u32 = no_slot,
     /// The cells of the declared variables of the object: the global
@@ -1851,6 +1854,7 @@ fn invoke(it: *Interp, st: *State, o: *Object, argv: []const Value, skip: usize,
 fn privateOf(it: *Interp, st: *State, o: *Object, name: []const u8) ?*Method {
     const c = current(it, st) orelse return null;
     const m = c.chain[c.at].m;
+    if (!m.owner.has_private) return null;
     if (ofClass(m)) {
         if (!isA(o, m.owner)) return null;
         const pm = m.owner.cls.?.methods.get(name) orelse return null;
@@ -2781,7 +2785,10 @@ fn defineOne(it: *Interp, st: *State, sub_in: []const u8, argv: []const Value) E
         _ = try cmds.makeProc(it, args[args.len - 2], args[args.len - 1]);
         const m = try a.create(Method);
         m.* = .{ .name = try a.dupe(u8, name), .kind = .proc, .params = args[args.len - 2], .body = args[args.len - 1], .owner = o, .exported = exported, .private = private };
-        if (private) st.has_private = true;
+        if (private) {
+            st.has_private = true;
+            o.has_private = true;
+        }
         try methods.put(a, m.name, m);
         return Value.empty;
     }
@@ -2790,7 +2797,10 @@ fn defineOne(it: *Interp, st: *State, sub_in: []const u8, argv: []const Value) E
         const name = try it.str(args[0]);
         const m = try a.create(Method);
         m.* = .{ .name = try a.dupe(u8, name), .kind = .forward, .forward = try a.dupe(Value, args[1..]), .owner = o, .private = def.private };
-        if (def.private) st.has_private = true;
+        if (def.private) {
+            st.has_private = true;
+            o.has_private = true;
+        }
         try methods.put(a, m.name, m);
         return Value.empty;
     }
@@ -3010,6 +3020,7 @@ fn cmdCopy(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
         c.* = m.*;
         c.owner = o;
         c.proc = null;
+        if (c.private) o.has_private = true;
         try (try o.wr(a)).methods.put(a, k, c);
     }
     if (src.more) |sm| {
@@ -3031,6 +3042,7 @@ fn cmdCopy(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
             c.* = m.*;
             c.owner = o;
             c.proc = null;
+            if (c.private) o.has_private = true;
             try oc.methods.put(a, k, c);
         }
         try oc.mixins.appendSlice(a, sc.mixins.items);
