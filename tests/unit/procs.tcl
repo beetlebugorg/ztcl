@@ -228,3 +228,21 @@ t {
 test {an integer level of upvar and uplevel/1} {proc f {} {upvar [expr {1}] x v; incr v; uplevel [expr {1}] {incr x}}; proc g {} {set x 1; f; f; set x} ; g} 5
 test {an integer level of upvar and uplevel/2} {proc f {} {upvar 0 a b; set b 3; list $a [catch {upvar [expr {7}] x y} m] $m}; f} {3 1 {bad level "7"}}
 test {an integer level of upvar and uplevel/3} {proc f {} {uplevel [expr {1}]}; list [catch f m] $m} {1 {wrong # args: should be "uplevel ?level? command ?arg ...?"}}
+
+# The -errorline of a computed script caught in a proc is the line of
+# the catch in the body (execute-8.5).
+test {catch of a computed script in a proc gives the line of the catch} {
+    proc el1 {} {
+	set s "set a 1\nerror FOO"
+	catch $s m o
+	return [dict get $o -errorline]
+    }
+    proc el2 {} {
+	catch [list error FOO] m o
+	return [dict get $o -errorline]
+    }
+    list [el1] [el2] [apply {{} {
+	catch [list error FOO] m o
+	dict get $o -errorline
+    }}]
+} {3 2 2}

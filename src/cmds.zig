@@ -1549,6 +1549,11 @@ fn cmdCatch(it: *Interp, argv: []const Value, cmd: ?*Cmd) Error!Value {
             const at = @import("infoframe.zig").bodyLine(it, cmd.?) orelse cmd.?.line;
             c.error_line = at + (cmd.?.words[1].line -| cmd.?.line) + c.error_line -| 1;
         }
+    } else if (c.code == 1 and cmd != null and it.frame != &it.global and it.frame.ns == null) {
+        // A computed script has no lines in the proc body: Tcl gives the
+        // line of the `catch` in the body, as tclsh 8.6 and 9.1 do
+        // (execute-8.5).
+        c.error_line = @import("infoframe.zig").bodyLine(it, cmd.?) orelse cmd.?.line;
     }
     if (argv.len >= 3) try it.setVar(try it.str(argv[2]), c.res);
     if (argv.len == 4) try it.setVar(try it.str(argv[3]), try c.options(it));
