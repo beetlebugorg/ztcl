@@ -257,6 +257,16 @@ const Users = struct {
     }
 };
 
+/// The name of the user `uid` in /etc/passwd, a copy in `a`, or null
+/// when the file has no such user.
+pub fn userName(a: Allocator, uid: u32) Allocator.Error!?[]const u8 {
+    var buf: [1 << 16]u8 = undefined;
+    const t = readFile("/etc/passwd", &buf) orelse return null;
+    var it = parsePasswd(t);
+    while (it.next()) |e| if (e.uid == uid) return try a.dupe(u8, e.name);
+    return null;
+}
+
 // ---- parsers: the input of each is the text of one file ----
 
 pub const PasswdEntry = struct { name: []const u8, uid: u32 };

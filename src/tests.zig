@@ -3531,7 +3531,10 @@ test "tcl_platform has fixed values in the sandbox and real values after hostpla
     try std.testing.expectEqualStrings("", try it.str(try it.eval("info nameofexecutable")));
     try tcl.hostplatform.set(&it, "me");
     try std.testing.expect(!std.mem.eql(u8, "ztcl", try it.str(try it.eval("set tcl_platform(os)"))));
-    try std.testing.expectEqualStrings("me", try it.str(try it.eval("set tcl_platform(user)")));
+    // On Linux the name comes from /etc/passwd, as in tclsh, and not
+    // from the name that the caller read from $USER.
+    const want = try tcl.hostplatform.userName(&it, "me");
+    try std.testing.expectEqualStrings(want, try it.str(try it.eval("set tcl_platform(user)")));
 }
 
 test "format and scan keep 32 bits with no size in Tcl 9.1 only (TIP 697)" {

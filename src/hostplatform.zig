@@ -10,9 +10,19 @@ const std = @import("std");
 const builtin = @import("builtin");
 const Interp = @import("interp.zig").Interp;
 
+/// The name of the user that runs ztcl: on Linux the name of the user
+/// ID in /etc/passwd, else `fallback`.
+pub fn userName(it: *Interp, fallback: []const u8) ![]const u8 {
+    if (comptime builtin.os.tag != .linux) return fallback;
+    return (try @import("sysinfo_linux.zig").userName(it.alloc(), std.os.linux.getuid())) orelse fallback;
+}
+
 /// Sets the platform, the system, the machine, the path separator, and
-/// the version of the system of the host, and `user`.
+/// the version of the system of the host, and the user. On Linux the
+/// user is the name of the user ID in /etc/passwd, as in tclsh, which
+/// does not read $USER; `user` is the name when the file has none.
 pub fn set(it: *Interp, user: []const u8) !void {
+    const name = try userName(it, user);
     const tag = builtin.os.tag;
     const arch = builtin.cpu.arch;
     try it.setVar("::tcl_platform(platform)", .{ .str = if (tag == .windows) "windows" else "unix" });
@@ -30,7 +40,7 @@ pub fn set(it: *Interp, user: []const u8) !void {
         .aarch64 => if (tag == .linux) "aarch64" else "arm64",
         else => @tagName(arch),
     } });
-    try it.setVar("::tcl_platform(user)", .{ .str = user });
+    try it.setVar("::tcl_platform(user)", .{ .str = name });
     // A tclsh gives the engine Tcl.
     try it.setVar("::tcl_platform(engine)", .{ .str = "Tcl" });
     try it.setVar("::tcl_platform(pathSeparator)", .{ .str = if (tag == .windows) ";" else ":" });
