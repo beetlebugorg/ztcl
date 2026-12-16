@@ -1,7 +1,8 @@
 # Are We Fast Yet: Towers. Moves 13 disks between three piles by the
 # rules of the towers of Hanoi. A pile is a list of disk sizes with the
 # top at the end. The result is the count of moves, 8191 for each run.
-# A port of the Towers benchmark of Are We Fast Yet (MIT license, see docs/references/).
+# A port of Towers of the Are We Fast Yet suite (Marr, Daloze, and Mössenböck, DLS 2016).
+# License: MIT, see licenses/awfy-MIT.txt.
 # Copyright (c) 2026 Jeremy Collins
 # SPDX-License-Identifier: BSD-2-Clause
 

@@ -1,7 +1,8 @@
 # Are We Fast Yet: Storage. Builds a tree of depth 7 with 4 children at
 # each node and lists of random length at the leaves. The result is the
 # count of nodes, 5461 for each run.
-# A port of the Storage benchmark of Are We Fast Yet (MIT license, see docs/references/).
+# A port of Storage of the Are We Fast Yet suite (Marr, Daloze, and Mössenböck, DLS 2016).
+# License: MIT, see licenses/awfy-MIT.txt.
 # Copyright (c) 2026 Jeremy Collins
 # SPDX-License-Identifier: BSD-2-Clause
 

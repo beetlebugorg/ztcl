@@ -1,0 +1,13 @@
+Richards and DeltaBlue of Are We Fast Yet
+(https://github.com/smarr/are-we-fast-yet)
+
+The file LICENSE.md of Are We Fast Yet says: "These benchmark are derived
+from the Smalltalk sources provided by Mario Wolczko."
+
+It gives the license details at:
+  http://web.archive.org/web/20050825101121/http://www.sunlabs.com/people/mario/java_benchmarking/index.html
+
+It gives more information at:
+  http://www.wolczko.com/java_benchmarking.html
+
+This file does not copy those terms. Read them at the addresses above.

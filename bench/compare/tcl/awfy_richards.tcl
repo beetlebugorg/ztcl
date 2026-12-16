@@ -4,7 +4,8 @@
 # TclOO object, and its fields have accessor methods, as in the suite.
 # The result is 1 when the scheduler queued 23246 packets and held
 # 9297 times.
-# A port of the Richards benchmark of Are We Fast Yet (MIT license, see docs/references/).
+# A port of Richards of the Are We Fast Yet suite (Marr, Daloze, and Mössenböck, DLS 2016).
+# License: terms of Mario Wolczko, see licenses/awfy-wolczko.txt.
 # Copyright (c) 2026 Jeremy Collins
 # SPDX-License-Identifier: BSD-2-Clause
 

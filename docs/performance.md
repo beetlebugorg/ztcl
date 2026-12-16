@@ -6,7 +6,7 @@ Each ratio is the time of tclsh divided by the time of ztcl. Above 1, ztcl is fa
 
 ## Are We Fast Yet
 
-[Are We Fast Yet](https://github.com/smarr/are-we-fast-yet) is a set of 14 programs that compare languages on the same work: objects, closures, lists, and loops. `bench/compare/tcl/` has the Tcl versions. ztcl 1.0.0-beta.22 runs each program faster than tclsh 8.6.16 in instructions, and 13 of the 14 faster in time. Over the 14 programs, tclsh runs 2.09 times the instructions of ztcl, and ztcl is 1.91 times as fast.
+[Are We Fast Yet](https://github.com/smarr/are-we-fast-yet) is a set of 14 programs that compare languages on the same work: objects, closures, lists, and loops. `bench/compare/tcl/` has the Tcl versions. ztcl 1.0.0-beta.22 runs each program faster than tclsh 8.6.16 in instructions, and 13 of the 14 faster in time. Over the 14 programs, tclsh runs 2.09 times the instructions of ztcl, and ztcl is 1.91 times as fast. The suite is the work of Marr, Daloze, and Mössenböck (DLS 2016): see [the reference](references/awfy.md).
 
 | Program | Args | Instructions | Time | tclsh ms | ztcl ms |
 |---|---|---:|---:|---:|---:|

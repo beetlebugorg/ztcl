@@ -2,7 +2,8 @@
 # recursive Takeuchi function "tail". An element is a pair {value next},
 # and the empty list is the empty string. The result is the length of
 # the list that "tail" returns, 10 for each run.
-# A port of the List benchmark of Are We Fast Yet (MIT license, see docs/references/).
+# A port of List of the Are We Fast Yet suite (Marr, Daloze, and Mössenböck, DLS 2016).
+# License: MIT, see licenses/awfy-MIT.txt.
 # Copyright (c) 2026 Jeremy Collins
 # SPDX-License-Identifier: BSD-2-Clause
 

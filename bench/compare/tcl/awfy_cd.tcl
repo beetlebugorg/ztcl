@@ -5,7 +5,8 @@
 # vector is a Tcl list of numbers. The collision detector and the
 # simulator are TclOO classes. The result is the count of collisions:
 # 4305 for 100 aircraft.
-# A port of the CD benchmark of Are We Fast Yet (MIT license, see docs/references/).
+# A port of CD of the Are We Fast Yet suite (Marr, Daloze, and Mössenböck, DLS 2016).
+# License: MIT, see licenses/awfy-MIT.txt.
 # Copyright (c) 2026 Jeremy Collins
 # SPDX-License-Identifier: BSD-2-Clause
 

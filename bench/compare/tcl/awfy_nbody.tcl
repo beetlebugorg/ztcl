@@ -3,7 +3,8 @@
 # the bodies is an array indexed by the number of the body. The energy
 # is -0.1690859889909308 after 250000 steps and -0.16907495402506745
 # after 1 step.
-# A port of the NBody benchmark of Are We Fast Yet (MIT license, see docs/references/).
+# A port of NBody of the Are We Fast Yet suite (Marr, Daloze, and Mössenböck, DLS 2016).
+# License: Revised BSD, see licenses/awfy-benchmarks-game-BSD.txt.
 # Copyright (c) 2026 Jeremy Collins
 # SPDX-License-Identifier: BSD-2-Clause
 

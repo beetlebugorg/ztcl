@@ -8,7 +8,8 @@
 # with a new loop graph each time; these searches do not change the
 # result, and the third argument gives their count (5 by default, to keep
 # the time of tclsh short).
-# A port of the Havlak benchmark of Are We Fast Yet (MIT license, see docs/references/).
+# A port of Havlak of the Are We Fast Yet suite (Marr, Daloze, and Mössenböck, DLS 2016).
+# License: MIT, see licenses/awfy-MIT.txt.
 # Copyright (c) 2026 Jeremy Collins
 # SPDX-License-Identifier: BSD-2-Clause
 

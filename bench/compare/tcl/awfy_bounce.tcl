@@ -1,7 +1,8 @@
 # Are We Fast Yet: Bounce. 100 balls move in a box for 50 steps and
 # bounce off the walls. A ball is a list {x y xVel yVel}. The result is
 # the count of bounces, 1331 for each run.
-# A port of the Bounce benchmark of Are We Fast Yet (MIT license, see docs/references/).
+# A port of Bounce of the Are We Fast Yet suite (Marr, Daloze, and Mössenböck, DLS 2016).
+# License: MIT, see licenses/awfy-MIT.txt.
 # Copyright (c) 2026 Jeremy Collins
 # SPDX-License-Identifier: BSD-2-Clause
 

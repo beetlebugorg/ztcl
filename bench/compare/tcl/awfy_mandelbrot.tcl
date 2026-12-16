@@ -2,7 +2,8 @@
 # Mandelbrot set with 50 iterations at most for each point, and folds
 # the bytes of the bitmap into one number with xor. The result is 191
 # for size 500, 50 for size 750, and 128 for size 1.
-# A port of the Mandelbrot benchmark of Are We Fast Yet (MIT license, see docs/references/).
+# A port of Mandelbrot of the Are We Fast Yet suite (Marr, Daloze, and Mössenböck, DLS 2016).
+# License: Revised BSD, see licenses/awfy-benchmarks-game-BSD.txt.
 # Copyright (c) 2026 Jeremy Collins
 # SPDX-License-Identifier: BSD-2-Clause
 

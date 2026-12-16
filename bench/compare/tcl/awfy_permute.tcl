@@ -1,6 +1,7 @@
 # Are We Fast Yet: Permute. Makes each permutation of 6 elements by
 # swaps. The result is the count of calls of permute, 8660 for each run.
-# A port of the Permute benchmark of Are We Fast Yet (MIT license, see docs/references/).
+# A port of Permute of the Are We Fast Yet suite (Marr, Daloze, and Mössenböck, DLS 2016).
+# License: MIT, see licenses/awfy-MIT.txt.
 # Copyright (c) 2026 Jeremy Collins
 # SPDX-License-Identifier: BSD-2-Clause
 

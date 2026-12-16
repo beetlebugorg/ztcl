@@ -3,7 +3,8 @@
 # each value. The input is the message of the RAP benchmark of the
 # suite. The result is 1 when the parse gives an object with an object
 # "head" and an array "operations" of 156 items.
-# A port of the Json benchmark of Are We Fast Yet (MIT license, see docs/references/).
+# A port of RAP of the Are We Fast Yet suite (Marr, Daloze, and Mössenböck, DLS 2016).
+# License: MIT, see licenses/awfy-MIT.txt.
 # Copyright (c) 2026 Jeremy Collins
 # SPDX-License-Identifier: BSD-2-Clause
 

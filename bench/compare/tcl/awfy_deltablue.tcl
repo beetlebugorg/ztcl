@@ -4,7 +4,8 @@
 # variable, constraint, and plan is a TclOO object. A strength is its
 # number: a smaller number is stronger. The result is 1 when each check
 # of the chain test and the projection test passes.
-# A port of the DeltaBlue benchmark of Are We Fast Yet (MIT license, see docs/references/).
+# A port of DeltaBlue of the Are We Fast Yet suite (Marr, Daloze, and Mössenböck, DLS 2016).
+# License: terms of Mario Wolczko, see licenses/awfy-wolczko.txt.
 # Copyright (c) 2026 Jeremy Collins
 # SPDX-License-Identifier: BSD-2-Clause
 

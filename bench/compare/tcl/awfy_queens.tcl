@@ -1,7 +1,8 @@
 # Are We Fast Yet: Queens. Solves the eight queens problem ten times by
 # backtracking. The state is four global lists of flags. The result is
 # 1 when each solve finds a solution.
-# A port of the Queens benchmark of Are We Fast Yet (MIT license, see docs/references/).
+# A port of Queens of the Are We Fast Yet suite (Marr, Daloze, and Mössenböck, DLS 2016).
+# License: MIT, see licenses/awfy-MIT.txt.
 # Copyright (c) 2026 Jeremy Collins
 # SPDX-License-Identifier: BSD-2-Clause
 
