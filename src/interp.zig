@@ -1342,6 +1342,10 @@ pub const Traces = struct {
     /// A write trace unset the variable: the `set` that wrote gives the
     /// empty string (`trace.after`).
     write_wiped: bool = false,
+    /// The rename and delete traces of each import, by its key: an
+    /// import has the command of its target, but traces of its own, as
+    /// the imported command of Tcl (`trace.commandEvent`).
+    imports: std.StringHashMapUnmanaged(*trace.CmdTraces) = .empty,
     /// The probes and their records (`probe.zig`), or null with no
     /// probe. The state lives in the allocator of the embedder.
     probes: ?*@import("probe.zig").State = null,

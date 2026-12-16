@@ -503,6 +503,11 @@ pub fn dropImportsOf(it: *Interp, key: []const u8) Error!void {
         var iter = it.import_from.iterator();
         while (iter.next()) |e| if (eql(e.value_ptr.*, k)) try gone.append(a, e.key_ptr.*);
         for (gone.items) |g| {
+            // The delete traces of the import run, as in Tcl, while the
+            // import is still there.
+            if (it.traces.imports.contains(g)) if (it.commands.get(g)) |live| {
+                trace.commandEvent(it, live, g, "", 2) catch |e| if (e == error.OutOfMemory or it.uncatchable()) return e;
+            };
             _ = it.import_from.remove(g);
             _ = it.commands.remove(g);
             try work.append(a, g);
@@ -1440,6 +1445,10 @@ fn forgetHere(it: *Interp, args: []const Value) Error!Value {
             if (try cmds.globSteps(it, pat, mname, false)) try gone.append(a, key);
         }
         for (gone.items) |k| {
+            // The delete traces of the import run, as in Tcl.
+            if (it.traces.imports.contains(k)) if (it.commands.get(k)) |live| {
+                trace.commandEvent(it, live, k, "", 2) catch |e| if (e == error.OutOfMemory or it.uncatchable()) return e;
+            };
             _ = it.commands.remove(k);
             try dropImportsOf(it, k);
         }

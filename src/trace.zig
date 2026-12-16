@@ -988,6 +988,34 @@ pub fn removeFlag(it: *Interp, name: []const u8, flag: *Flag) void {
     if (t.list.items.len == 0) drop(it, cell);
 }
 
+/// The rename and delete traces of the command `c` of the key `key`: the
+/// traces of the import when the key is an import, else those of `c`.
+/// The traces of an import follow a rename (bit 1) to `new` and go with
+/// a delete (bit 2).
+fn cmdTracesOf(it: *Interp, c: *interp.Command, key: []const u8, new: []const u8, bit: u8) Error!?*CmdTraces {
+    if (it.import_from.count() == 0 and it.traces.imports.count() == 0) return c.traces;
+    if (!it.import_from.contains(key) and !it.traces.imports.contains(key)) return c.traces;
+    const kv = it.traces.imports.fetchRemove(key) orelse return null;
+    if (bit == 1 and new.len > 0) try it.traces.imports.put(it.alloc(), try it.alloc().dupe(u8, std.mem.trimStart(u8, new, ":")), kv.value);
+    return kv.value;
+}
+
+/// The traces of `trace add command`, `trace remove command`, and `trace
+/// info command` for the name `name` of the command `c`: those of the
+/// import when the name is an import.
+fn commandTraces(it: *Interp, c: *interp.Command, name: []const u8, make: bool) Error!?*CmdTraces {
+    if (it.import_from.count() != 0) if (it.commandKey(name)) |key| if (it.import_from.contains(key)) {
+        if (it.traces.imports.get(key)) |t| return t;
+        if (!make) return null;
+        const t = try it.alloc().create(CmdTraces);
+        t.* = .{};
+        try it.traces.imports.put(it.alloc(), key, t);
+        return t;
+    };
+    if (!make) return c.traces;
+    return try traceData(it, c);
+}
+
 fn traceData(it: *Interp, c: *interp.Command) Error!*CmdTraces {
     if (c.traces) |t| return t;
     const t = try it.alloc().create(CmdTraces);
@@ -1171,7 +1199,7 @@ fn execCallNamed(it: *Interp, lname: []const u8, argv: []const Value, c: ?*Cmd) 
 
 /// Runs the rename or delete traces of a command.
 pub fn commandEvent(it: *Interp, c: *interp.Command, old: []const u8, new: []const u8, bit: u8) Error!void {
-    const t = c.traces orelse return;
+    const t = (try cmdTracesOf(it, c, std.mem.trimStart(u8, old, ":"), new, bit)) orelse return;
     if (t.busy) return;
     t.busy = true;
     defer t.busy = false;
@@ -1259,7 +1287,7 @@ pub fn cmdTrace(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
         const name = try it.str(argv[3]);
         if (k == .variable) return varInfo(it, name, false);
         const c = try needCommand(it, name);
-        const t = c.traces orelse return Value.empty;
+        const t = (if (k == .command) try commandTraces(it, c, name, false) else c.traces) orelse return Value.empty;
         var out: std.ArrayList(Value) = .empty;
         for (if (k == .command) t.cmds.items else t.execs.items) |tr| {
             if (tr.target != null) continue;
@@ -1291,7 +1319,7 @@ pub fn cmdTrace(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
     }
     const ops = if (k == .command) try parseCmdOps(it, argv[4]) else try parseExecOps(it, argv[4]);
     const c = try needCommand(it, name);
-    const t = try traceData(it, c);
+    const t = if (k == .command) (try commandTraces(it, c, name, true)).? else try traceData(it, c);
     const list = if (k == .command) &t.cmds else &t.execs;
     // An insert or a remove moves each trace of the list.
     try cmds.chargeEntries(it, list.items.len);
