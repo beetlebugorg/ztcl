@@ -299,6 +299,7 @@ const frame_ind: u32 = 0x40;
 
 const wlc_up = 2;
 const wlc_set_infra = 20;
+const wlc_set_pm = 86;
 const wlc_set_auth = 22;
 const wlc_set_ssid = 26;
 const wlc_set_wsec = 134;
@@ -586,6 +587,9 @@ fn join(ssid: []const u8, pass: []const u8) bool {
         return false;
     }
     setStatus("firmware up; joining");
+    // No power save: with it, the chip sleeps and the access point keeps
+    // the frames for it, so a burst of frames loses many.
+    _ = setU32(wlc_set_pm, 0);
     _ = setU32(wlc_set_wsec, 4); // AES
     _ = iovarBss("bsscfg:sup_wpa", 1);
     _ = iovarBss("bsscfg:sup_wpa2_eapver", 0xffff_ffff);
