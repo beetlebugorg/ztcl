@@ -4459,6 +4459,9 @@ test "lseq gives an error for a range or a count above the limit of a list" {
         "lseq -9223372036854775808 9223372036854775807",
         "lseq 9223372036854775807 to -9223372036854775808 by -1",
         "lseq 0 count 16777217",
+        // An infinite start and end: a NaN distance (lseq-4.21.1).
+        "lseq Inf Inf",
+        "lseq -Inf -Inf",
     }) |script| {
         const text = try std.fmt.allocPrint(std.testing.allocator, "catch {{{s}}} r; set r", .{script});
         defer std.testing.allocator.free(text);

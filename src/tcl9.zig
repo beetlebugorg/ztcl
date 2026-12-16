@@ -548,7 +548,9 @@ fn cmdLseq(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
             len = @max(@divTrunc(idist, istep) + 1, 0);
         } else {
             const f = dist / sst + 1;
-            len = if (f <= 0) 1 else if (f >= max_items + 1) max_items + 1 else @intFromFloat(f);
+            // An infinite start and end give a NaN distance: above the
+            // limit of a list, as in Tcl (lseq-4.21.1).
+            len = if (std.math.isNan(f) or f >= max_items + 1) max_items + 1 else if (f <= 0) 1 else @intFromFloat(f);
         }
     }
     return series(it, start, .{ .double = st }, len, false, p);
