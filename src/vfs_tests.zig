@@ -305,7 +305,11 @@ test "vfs: Tcl 9 stat, access, and errors of writes, and a mount on the root" {
     try tcl.vfs.mountBytes(&it, "", "", deflate_zip);
     try expectEv(&it, "file exists //zipfs:/lib/util.tcl", "1");
     try expectEv(&it, "dict get [file stat //zipfs:/lib/util.tcl] mode", "33133");
-    try expectEv(&it, "dict get [file stat //zipfs:/lib] blksize", "0");
+    // Tcl on Windows leaves blksize and blocks out of file stat.
+    if (@import("builtin").os.tag == .windows)
+        try expectEv(&it, "dict exists [file stat //zipfs:/lib] blksize", "0")
+    else
+        try expectEv(&it, "dict get [file stat //zipfs:/lib] blksize", "0");
     try expectEv(&it, "list [file executable //zipfs:/lib/util.tcl] [file writable //zipfs:/lib/util.tcl] [file writable //zipfs:/lib]", "0 1 0");
     try expectEv(&it, "list [file dirname //zipfs:/lib] [file dirname //zipfs:/]", "//zipfs:/ //zipfs:/");
     try std.testing.expectEqualStrings("can't create directory \"//zipfs:/new\": operation not supported", try evErr(&it, "file mkdir //zipfs:/new"));
