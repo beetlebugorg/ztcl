@@ -869,7 +869,7 @@ pub fn homeOf(it: *Interp, path: []const u8) Error![]const u8 {
 /// The path `home` of `~` in `path0` in the jail: a $env(HOME) that is
 /// the host path of the root folder, or a path below it, becomes the
 /// same folder from `/` of the jail. Each other path stays.
-fn jailHome(it: *Interp, path0: []const u8, home: []const u8) Error![]const u8 {
+pub fn jailHome(it: *Interp, path0: []const u8, home: []const u8) Error![]const u8 {
     if (home.ptr == path0.ptr or it.fs.path.len == 0) return home;
     const root = it.fs.path;
     const end = std.mem.indexOfScalar(u8, path0, '/') orelse path0.len;

@@ -106,24 +106,29 @@ proc dev::suite::prepare {cfg file} {
     set runner [dict get $cfg runner]
     set root [file join [dict get $cfg tmp] [incr ::dev::suite::seq]]
     file mkdir $root
-    # The support scripts and the test file.
-    foreach s [glob -nocomplain -directory $tests *.tcl httpd] {file copy $s $root}
-    file copy [file join $tests $file] $root
+    # The test file and its support scripts are in the folder /tests of
+    # the root, the start folder of the run, as the folder tests of Tcl
+    # is not the root of its machine: safe.test maps the folder of the
+    # tests to a name in its paths.
+    set dir [file join $root tests]
+    file mkdir $dir
+    foreach s [glob -nocomplain -directory $tests *.tcl httpd] {file copy $s $dir}
+    file copy [file join $tests $file] $dir
     # A file that sources other test files gets them too.
     variable companions
     if {[dict exists $companions $file]} {
         foreach f [dict get $companions $file] {
-            if {[file exists [file join $tests $f]]} {file copy [file join $tests $f] $root}
+            if {[file exists [file join $tests $f]]} {file copy [file join $tests $f] $dir}
         }
     }
     # The zip files of zipfs.test, in the folder zipfiles next to it.
     if {$file eq "zipfs.test" && [file isdirectory [file join $tests zipfiles]]} {
-        file copy [file join $tests zipfiles] $root
+        file copy [file join $tests zipfiles] $dir
     }
     # The packages, modules, and tclIndex files of safe.test, in the
     # folder auto0 next to it.
     if {$file eq "safe.test" && [file isdirectory [file join $tests auto0]]} {
-        file copy [file join $tests auto0] $root
+        file copy [file join $tests auto0] $dir
     }
     # The encoding files of Tcl, for a file that uses an encoding.
     set enc [file join $tests .. library encoding]
@@ -204,10 +209,10 @@ proc dev::suite::prepare {cfg file} {
     # Only a run of Tcl 9.1: the files of Tcl 8.6 have no such helpers, and the constraints of this file skip tests there.
     # The file calls testConstraint, so it goes after tcltest.tcl.
     set helpers {}
-    if {"9.1" in [dict get $cfg opts] && [file exists [file join $root tcltests.tcl]]} {
+    if {"9.1" in [dict get $cfg opts] && [file exists [file join $dir tcltests.tcl]]} {
         # tcltest.test tests the package tcltest itself, and runs 108 tests
         # only with the helpers before tcltest.tcl, as before (42 after).
-        if {$file eq "tcltest.test"} {lappend extra [file join $root tcltests.tcl]} else {set helpers [list [file join $root tcltests.tcl]]}
+        if {$file eq "tcltest.test"} {lappend extra [file join $dir tcltests.tcl]} else {set helpers [list [file join $dir tcltests.tcl]]}
     }
     if {[file exists $root.main.tcl]} {lappend extra $root.main.tcl}
     if {$winFile} {
@@ -225,7 +230,7 @@ proc dev::suite::prepare {cfg file} {
         dev::write $root.platform.tcl $platform
         lappend extra $root.platform.tcl
     }
-    set cmd [concat $env [timeLimit] [list $runner] $options --tclsh-mode --keep-going --scripts $extra \
+    set cmd [concat $env [timeLimit] [list $runner] $options --cwd $dir --tclsh-mode --keep-going --scripts $extra \
         [list [dev::path tools suite tcltest.tcl]] $helpers [list $file [dev::path tools suite tcltest-end.tcl]]]
     list $root $cmd
 }
@@ -260,7 +265,7 @@ proc dev::suite::start {cfg file} {
     variable running
     lassign [prepare $cfg $file] root cmd
     set here [pwd]
-    cd $root
+    cd [file join $root tests]
     set ch [open |[concat $cmd [list 2>@1]] r]
     cd $here
     fconfigure $ch -translation binary -blocking 0

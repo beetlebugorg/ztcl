@@ -1415,6 +1415,15 @@ fn initRun(it: *Interp) !void {
     const exe = try std.process.executablePathAlloc(std.Io.Threaded.global_single_threaded.io(), it.alloc());
     const dir = std.fs.path.dirname(exe) orelse ".";
     try tcl.fsroot.setRoot(it, dir);
+    // The start folder is the folder of the process in the root, as the
+    // suite runs its files in /tests (tools/dev/suite.tcl).
+    var buf: [4096]u8 = undefined;
+    if (std.c.getcwd(&buf, buf.len)) |p| {
+        const here = std.mem.sliceTo(p, 0);
+        if (here.len > dir.len and std.mem.startsWith(u8, here, dir) and here[dir.len] == '/') {
+            it.fs.cwd = try it.alloc().dupe(u8, std.mem.trim(u8, here[dir.len..], "/"));
+        }
+    }
     it.exe_name = "/tcltest";
     try register(it);
     _ = try it.eval(

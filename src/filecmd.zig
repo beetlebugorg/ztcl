@@ -754,7 +754,17 @@ const file_subs9 = [_][]const u8{ "atime", "attributes", "channels", "copy", "de
 /// root folder the home folder of the current user is `/`.
 fn homeOf(it: *Interp, user: []const u8) Error![]const u8 {
     if (user.len == 0) {
-        if (!it.fs.host) return fsroot.shown(it, "");
+        if (!it.fs.host) {
+            // In a root folder, $env(HOME) when the script has it: a
+            // host path of the root becomes its path in the root, as for
+            // ~ (cmdAH-2.3). Else the root.
+            const home = it.getVarOpt("::env(HOME)") catch null;
+            if (home) |h| {
+                const p = try fsroot.jailHome(it, "~", try it.str(h));
+                if (p.len > 0 and p[0] == '/') return p;
+            }
+            return fsroot.shown(it, "");
+        }
         // Tcl 9 on Windows sets HOME from USERPROFILE when it is not set.
         for ([_][]const u8{ "::env(HOME)", if (on_win) "::env(USERPROFILE)" else "::env(HOME)" }) |name| {
             const home = it.getVarOpt(name) catch null;
@@ -1314,7 +1324,8 @@ fn cmdPwd(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
 
 fn cmdCd(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
     if (argv.len > 2) return it.wrongArgs("cd ?dirName?");
-    const p = if (argv.len == 2) try it.str(argv[1]) else "/";
+    // With no folder, the home folder of `file home`, as in Tcl.
+    const p = if (argv.len == 2) try it.str(argv[1]) else try homeOf(it, "");
     if (try vfs.find(it, p)) |h| {
         // tclZipfs.c: a folder of the table is a current folder.
         if (vfs.kind(it, h) != .dir) return fsroot.posixError(it, if (vfs.kind(it, h) == .none) .NOENT else .NOTDIR, try std.fmt.allocPrint(it.alloc(), "couldn't change working directory to \"{s}\": ", .{p}));

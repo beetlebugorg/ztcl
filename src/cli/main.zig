@@ -2170,6 +2170,11 @@ pub fn runHost(h: *const Host, setup: ?*const fn (*tcl.Interp) anyerror!void) !v
         // tclsh (scriptArgv).
         if (!ran) {
             if (tclsh_mode) tclshMode(&it);
+            // The start folder in the root, as runTclsh has it: the
+            // suite runs each file in the folder /tests of its root.
+            if (root != null and cwd != null and std.mem.startsWith(u8, cwd.?, root.?)) {
+                it.fs.cwd = std.mem.trim(u8, cwd.?[root.?.len..], "/");
+            }
             const words = tcl.usage.scriptArgv(args[i + 1 ..], many);
             var list: std.ArrayList(tcl.Value) = .empty;
             for (words) |w| try list.append(arena, .{ .str = w });
