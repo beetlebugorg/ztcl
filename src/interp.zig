@@ -1413,6 +1413,29 @@ pub const Err = struct {
     caught_frame: ?*Frame = null,
 };
 
+/// The namespaces of an `Interp` (`Interp.spaces`): their names, members,
+/// exports, paths, and deletes. The current namespace is `Interp.ns`.
+pub const Spaces = struct {
+    names: std.StringArrayHashMapUnmanaged(void) = .empty,
+    /// The members of each namespace, for the fast path of `namespace
+    /// delete` (`ns.NsIndex`).
+    index: ns_mod.NsIndex = .{},
+    /// The namespace of the object that `oo` destroys now, while it
+    /// deletes the namespace, or "".
+    object_ending: []const u8 = "",
+    /// The export patterns of each namespace.
+    exports: std.StringHashMapUnmanaged(std.ArrayList([]const u8)) = .empty,
+    /// The `namespace path` of each namespace: full names with no
+    /// leading "::".
+    paths: std.StringHashMapUnmanaged([]const []const u8) = .empty,
+    /// For each deleted namespace, the count of `namespace delete` at its
+    /// last delete. `yieldto` in a namespace deleted after the start of
+    /// its coroutine is an error, as in Tcl, even when a new namespace of
+    /// the same name exists.
+    gone: std.StringHashMapUnmanaged(u64) = .empty,
+    deletes: u64 = 0,
+};
+
 pub const Interp = struct {
     counter: Counting,
     /// The heap of this interpreter when it is the root of a tree.
@@ -1616,7 +1639,8 @@ pub const Interp = struct {
     /// global namespace is "". Each name has one address (`internNs`).
     /// Change it only with `setNs`.
     ns: []const u8 = "",
-    namespaces: std.StringArrayHashMapUnmanaged(void) = .empty,
+    /// The namespaces (`Spaces`).
+    spaces: Spaces = .{},
     /// The full names that `variable` declared with no value. An unset
     /// variable keeps its cell in the global frame, so these names tell
     /// a declared variable (which exists in Tcl) from one that `unset`
@@ -1626,17 +1650,6 @@ pub const Interp = struct {
     /// a global cell, such as the links of an object, is valid only while
     /// this count stays the same.
     global_drops: u32 = 0,
-    /// The members of each namespace, for the fast path of `namespace
-    /// delete` (`ns.NsIndex`).
-    ns_index: ns_mod.NsIndex = .{},
-    /// The namespace of the object that `oo` destroys now, while it
-    /// deletes the namespace, or "".
-    object_ns_ending: []const u8 = "",
-    /// The export patterns of each namespace.
-    exports: std.StringHashMapUnmanaged(std.ArrayList([]const u8)) = .empty,
-    /// The `namespace path` of each namespace: full names with no
-    /// leading "::".
-    ns_paths: std.StringHashMapUnmanaged([]const []const u8) = .empty,
 
     /// The newest level of `info frame` (`Level`).
     levels: ?*Level = null,
@@ -1659,12 +1672,6 @@ pub const Interp = struct {
     coro_count: u32 = 0,
     /// The count of `zlib stream` commands made in this interpreter: it names them.
     zlib_streams: u32 = 0,
-    /// For each deleted namespace, the count of `namespace delete` at its
-    /// last delete. `yieldto` in a namespace deleted after the start of
-    /// its coroutine is an error, as in Tcl, even when a new namespace of
-    /// the same name exists.
-    ns_gone: std.StringHashMapUnmanaged(u64) = .empty,
-    ns_deletes: u64 = 0,
     coro_stacks: std.ArrayList([]u8) = .empty,
     /// The size of a new chunk of the word stack, in values. The first
     /// chunk is small, and each new chunk doubles up to `chunk_size`, so
@@ -2861,7 +2868,7 @@ pub const Interp = struct {
         const name = Commands.bare(key);
         if (std.mem.indexOf(u8, name, "::") == null) {
             // A path can name the global namespace before another one.
-            if (it.ns_paths.count() != 0) it.epoch += 1;
+            if (it.spaces.paths.count() != 0) it.epoch += 1;
             return;
         }
         if (Commands.objPart(name)) |obj| {
@@ -4125,8 +4132,8 @@ pub const Interp = struct {
                         if (it.commands.get(full)) |c| return c;
                     } else |_| {}
                 }
-                if (it.ns_paths.count() != 0) {
-                    if (it.ns_paths.get(it.ns)) |path| {
+                if (it.spaces.paths.count() != 0) {
+                    if (it.spaces.paths.get(it.ns)) |path| {
                         var buf: [256]u8 = undefined;
                         for (path) |space| {
                             const full = if (space.len == 0) name else std.fmt.bufPrint(&buf, "{s}::{s}", .{ space, name }) catch continue;
@@ -4177,8 +4184,8 @@ pub const Interp = struct {
                 if (it.commands.getKey(full)) |k| return k;
             } else |_| {}
         }
-        if (it.ns_paths.count() != 0) {
-            if (it.ns_paths.get(it.ns)) |path| {
+        if (it.spaces.paths.count() != 0) {
+            if (it.spaces.paths.get(it.ns)) |path| {
                 var buf: [256]u8 = undefined;
                 for (path) |space| {
                     const full = if (space.len == 0) name else std.fmt.bufPrint(&buf, "{s}::{s}", .{ space, name }) catch continue;
@@ -4220,16 +4227,16 @@ pub const Interp = struct {
     /// parents when they are new.
     pub fn internNs(it: *Interp, name: []const u8) Allocator.Error![]const u8 {
         if (name.len == 0) return "";
-        if (it.namespaces.getKey(name)) |k| return k;
+        if (it.spaces.names.getKey(name)) |k| return k;
         const copy = try it.alloc().dupe(u8, name);
-        try it.namespaces.put(it.alloc(), copy, {});
+        try it.spaces.names.put(it.alloc(), copy, {});
         if (!it.making_obj_ns and !it.obj_ns_odd and Commands.isObjNs(copy)) {
             it.obj_ns_odd = true;
             it.epoch += 1;
         }
         if (std.mem.lastIndexOf(u8, copy, "::")) |i| {
             const parent = try it.internNs(copy[0..i]);
-            try it.ns_index.childAdded(it, parent);
+            try it.spaces.index.childAdded(it, parent);
         }
         return copy;
     }
@@ -4832,7 +4839,7 @@ pub const Interp = struct {
             const words = it.tail_words orelse unreachable;
             it.tail_words = null;
             const space = it.tail_ns;
-            if (space.len > 0 and !it.namespaces.contains(space)) return it.fail("namespace \"::{s}\" not found", .{space});
+            if (space.len > 0 and !it.spaces.names.contains(space)) return it.fail("namespace \"::{s}\" not found", .{space});
             if (it.compute_limit == 0) try it.limitOut();
             it.compute_limit -= 1;
             const name = try it.str(it.tail_name);
@@ -5253,7 +5260,7 @@ pub const Interp = struct {
         const cell = try it.newCell();
         const owned = try it.alloc().dupe(u8, full);
         try it.global.vars.append(it.alloc(), .{ .name = owned, .cell = cell });
-        try it.ns_index.varAdded(it, owned);
+        try it.spaces.index.varAdded(it, owned);
         return cell;
     }
 
@@ -5502,17 +5509,17 @@ pub const Interp = struct {
         var space = std.mem.trimEnd(u8, name[0..at], ":");
         if (std.mem.startsWith(u8, name, "::")) {
             space = std.mem.trimStart(u8, space, ":");
-            return space.len == 0 or it.namespaces.contains(space);
+            return space.len == 0 or it.spaces.names.contains(space);
         }
         // A relative name makes its variable below the current namespace
         // only: the fall-back to the global namespace is for a lookup, not
         // for a new variable (TclLookupSimpleVar of tclVar.c, Tcl 8.6.16:
         // TclGetNamespaceForQualName gives varNsPtr from the current
         // namespace).
-        if (it.ns.len == 0) return it.namespaces.contains(space);
+        if (it.ns.len == 0) return it.spaces.names.contains(space);
         var buf: [512]u8 = undefined;
         const full = std.fmt.bufPrint(&buf, "{s}::{s}", .{ it.ns, space }) catch return true;
-        return it.namespaces.contains(full);
+        return it.spaces.names.contains(full);
     }
 
     /// Removes a variable. Returns false when there is none.
@@ -5626,7 +5633,7 @@ pub const Interp = struct {
         const g = &it.global;
         const i = g.find(it.alloc(), full) orelse return;
         if (g.vars.items[i].cell != cell) return;
-        it.ns_index.varGone(g.vars.items[i].name);
+        it.spaces.index.varGone(g.vars.items[i].name);
         it.removeGlobalAt(i);
         it.global_drops +%= 1;
     }

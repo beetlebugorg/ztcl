@@ -351,9 +351,9 @@ pub fn run(it: *Interp, roots: []Value, opts: Options) Error!void {
         try c.text(@constCast(gop.key_ptr));
     }
 
-    var namespaces: @TypeOf(it.namespaces) = .empty;
-    try namespaces.ensureTotalCapacity(a, it.namespaces.count());
-    for (it.namespaces.keys()) |k| namespaces.putAssumeCapacity(k, {});
+    var namespaces: @TypeOf(it.spaces.names) = .empty;
+    try namespaces.ensureTotalCapacity(a, it.spaces.names.count());
+    for (it.spaces.names.keys()) |k| namespaces.putAssumeCapacity(k, {});
     for (namespaces.keys()) |*k| try c.text(k);
 
     var declared: @TypeOf(it.declared) = .empty;
@@ -361,9 +361,9 @@ pub fn run(it: *Interp, roots: []Value, opts: Options) Error!void {
     for (it.declared.keys()) |k| declared.putAssumeCapacity(k, {});
     for (declared.keys()) |*k| try c.text(k);
 
-    var exports: @TypeOf(it.exports) = .empty;
-    try exports.ensureTotalCapacity(a, it.exports.count());
-    var eit = it.exports.iterator();
+    var exports: @TypeOf(it.spaces.exports) = .empty;
+    try exports.ensureTotalCapacity(a, it.spaces.exports.count());
+    var eit = it.spaces.exports.iterator();
     while (eit.next()) |e| {
         const items = try a.dupe([]const u8, e.value_ptr.items);
         const gop = exports.getOrPutAssumeCapacity(e.key_ptr.*);
@@ -372,9 +372,9 @@ pub fn run(it: *Interp, roots: []Value, opts: Options) Error!void {
         for (gop.value_ptr.items) |*s| try c.text(s);
     }
 
-    var ns_paths: @TypeOf(it.ns_paths) = .empty;
-    try ns_paths.ensureTotalCapacity(a, it.ns_paths.count());
-    var pit = it.ns_paths.iterator();
+    var ns_paths: @TypeOf(it.spaces.paths) = .empty;
+    try ns_paths.ensureTotalCapacity(a, it.spaces.paths.count());
+    var pit = it.spaces.paths.iterator();
     while (pit.next()) |e| {
         const items = try a.dupe([]const u8, e.value_ptr.*);
         for (items) |*s| try c.text(s);
@@ -458,10 +458,10 @@ pub fn run(it: *Interp, roots: []Value, opts: Options) Error!void {
     }
     it.commands = commands;
     it.sys_encoding = sys_encoding;
-    it.namespaces = namespaces;
+    it.spaces.names = namespaces;
     it.declared = declared;
-    it.exports = exports;
-    it.ns_paths = ns_paths;
+    it.spaces.exports = exports;
+    it.spaces.paths = ns_paths;
     var dying: @TypeOf(it.ns_dying) = .empty;
     for (it.ns_dying.items) |d| try dying.append(a, try a.dupe(u8, d));
     it.ns_dying = dying;
@@ -491,7 +491,7 @@ pub fn run(it: *Interp, roots: []Value, opts: Options) Error!void {
     }
     it.global.vars = globals;
     // The index of the members of the namespaces names the old heap.
-    it.ns_index.invalidate();
+    it.spaces.index.invalidate();
     it.global.index = .empty;
     it.global.indexed = 0;
     it.err.code = error_code;
