@@ -221,3 +221,24 @@ test "namespace delete: a delete trace finds a command of the namespace by a pat
     ;
     try check(0, &.{.{ script, "t2 {}", "t2 {}" }});
 }
+
+test "error: an error msg info after a caught error at the global level has the line of its own error (ztcl#2383)" {
+    // A `catch` at the global level, then an `error msg info` in a body
+    // of package require, uplevel #0, and eval.
+    const script =
+        \\uplevel #0 {
+        \\
+        \\    catch {error first}
+        \\}
+        \\set r {}
+        \\package ifneeded t 2.1 {package provide t 2.1; foreach x 1 {error E EI}}
+        \\catch {package require t 2.1}
+        \\lappend r [lindex [split $::errorInfo "\n"] 1]
+        \\catch {uplevel #0 {foreach x 1 {error E EI}}}
+        \\lappend r [lindex [split $::errorInfo "\n"] 1]
+        \\catch {eval {foreach x 1 {error E EI}}}
+        \\lappend r [lindex [split $::errorInfo "\n"] 1]
+    ;
+    const want = "{    (\"foreach\" body line 1)} {    (\"foreach\" body line 1)} {    (\"foreach\" body line 1)}";
+    try check(@backingInt(cap.package), &.{.{ script, want, want }});
+}

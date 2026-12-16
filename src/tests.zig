@@ -7461,3 +7461,22 @@ test "cd with no folder goes to $env(HOME) in a root folder (#2383)" {
     try tcl.fsroot.setRoot(&it, ".");
     try std.testing.expectEqualStrings("/src", try it.str(try it.eval("set env(HOME) /src; cd; pwd")));
 }
+
+test "error: an error msg info in an after handler after a caught error at the global level has the line of its own error (ztcl#2383)" {
+    const cap = tcl.interp.Capability;
+    var it: tcl.Interp = undefined;
+    try it.init(std.testing.allocator);
+    defer it.deinit();
+    try it.allow(@backingInt(cap.event));
+    testkit.clock = 0;
+    testkit.fakeEvents(&it);
+    try std.testing.expectEqualStrings("    (\"foreach\" body line 1)", try it.str(try it.eval(
+        \\uplevel #0 {
+        \\
+        \\    catch {error first}
+        \\}
+        \\after 0 {catch {foreach x 1 {error E EI}}; set ::done 1}
+        \\vwait ::done
+        \\lindex [split $::errorInfo "\n"] 1
+    )));
+}

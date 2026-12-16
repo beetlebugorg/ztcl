@@ -1543,6 +1543,7 @@ fn cmdCatch(it: *Interp, argv: []const Value, cmd: ?*Cmd) Error!Value {
     if (c.code == 1 and literalWord(cmd, 1)) {
         it.err.proc_line = cmd.?.words[1].line + c.error_line -| 1;
         it.err.caught_frame = it.frame;
+        it.err.caught_nest = it.nest;
         // Tcl compiles a `catch` of a literal script in a proc body into
         // the body (TclCompileCatchCmd, tclCompCmds.c), so -errorline
         // counts from the first line of the body, not of the script.

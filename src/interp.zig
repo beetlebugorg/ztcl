@@ -1456,6 +1456,11 @@ pub const Err = struct {
     /// The frame of the last `catch` of an error, for the line of a
     /// later `error msg info` in the same frame.
     caught_frame: ?*Frame = null,
+    /// The nesting of scripts at that `catch`: an `error msg info` in a
+    /// script nested deeper, or in a later script of the same frame,
+    /// such as a body of `uplevel #0` or of an `after` handler, has the
+    /// line of its own error (package-3.26).
+    caught_nest: u32 = 0,
 };
 
 /// The limit of the nesting of scripts in scripts of a new interp.
@@ -4432,7 +4437,7 @@ pub const Interp = struct {
         }
         // After `error msg info` in the frame of a caught error, the line
         // stays the line of that error, as in Tcl.
-        if ((it.err.skip_info and it.err.caught_frame == it.frame) or it.err.line_fixed == it.frame) {
+        if ((it.err.skip_info and it.err.caught_frame == it.frame and it.err.caught_nest == it.nest) or it.err.line_fixed == it.frame) {
             it.err.log_cmd = null;
         } else {
             it.err.proc_line = c.line;
