@@ -5,9 +5,9 @@ notices that those licenses require.
 - libm.zig: exp of src/math/exp.c and exp_data.c of musl (MIT,
   Copyright (c) 2018, Arm Limited), from the musl source in the lib
   folder of TinyGo 0.44.0 (#1607); log, log10, sin, cos, tan of
-  compiler_rt/*.zig of Zig 0.17.0, ports of musl (MIT); cosh, sinh, and expo2 of std/math/*.zig
-  of Zig (MIT), ports of musl (MIT); pow of std/math/pow.zig of Zig
-  (MIT), a port of Go (BSD 3-Clause).
+  compiler_rt/*.zig of Zig 0.17.0, ports of musl (MIT); pow of src/math/pow.c and pow_data.c
+  of musl (MIT, Copyright (c) 2018, Arm Limited) (#2514); cosh, sinh,
+  and expo2 of std/math/*.zig of Zig (MIT), ports of musl (MIT).
 - trig.zig, rem_pio2.zig, rem_pio2_large.zig: compiler_rt/*.zig of Zig
   0.17.0 (MIT), ports of musl (MIT).
 
@@ -244,35 +244,3 @@ to be subject to copyright, resulting in confusion over whether it
 negated the permissions granted in the license. In the spirit of
 permissive licensing, and of not having licensing issues being an
 obstacle to adoption, that text has been removed.
-
-======================================================================
-Go (BSD 3-Clause)
-======================================================================
-
-Copyright 2009 The Go Authors.
-
-Redistribution and use in source and binary forms, with or without
-modification, are permitted provided that the following conditions are
-met:
-
-   * Redistributions of source code must retain the above copyright
-notice, this list of conditions and the following disclaimer.
-   * Redistributions in binary form must reproduce the above
-copyright notice, this list of conditions and the following disclaimer
-in the documentation and/or other materials provided with the
-distribution.
-   * Neither the name of Google LLC nor the names of its
-contributors may be used to endorse or promote products derived from
-this software without specific prior written permission.
-
-THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS
-"AS IS" AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT
-LIMITED TO, THE IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR
-A PARTICULAR PURPOSE ARE DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT
-OWNER OR CONTRIBUTORS BE LIABLE FOR ANY DIRECT, INDIRECT, INCIDENTAL,
-SPECIAL, EXEMPLARY, OR CONSEQUENTIAL DAMAGES (INCLUDING, BUT NOT
-LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS OR SERVICES; LOSS OF USE,
-DATA, OR PROFITS; OR BUSINESS INTERRUPTION) HOWEVER CAUSED AND ON ANY
-THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT
-(INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE
-OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
