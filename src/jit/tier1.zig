@@ -60,6 +60,10 @@ pub const Fn = struct {
     /// them, so a proc call has no test of `named`.
     helpers: [*]const *const anyopaque,
     min_vars: u32 = 0,
+    /// The tier 2 code of the whole body (docs/dev/tier2-procs.md), and
+    /// the count of direct calls before its compile (`jit.bodyTick`).
+    body: Loop = .{},
+    body_wait: u32 = 0,
 
     /// The bytes of the executable pages of the function.
     pub fn pages(f: *const Fn, page: usize) usize {

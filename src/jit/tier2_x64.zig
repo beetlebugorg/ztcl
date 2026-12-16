@@ -630,6 +630,7 @@ const Emitter = struct {
         const i = e.code.ins[pc];
         const d = e.depth(pc);
         const l = e.l;
+        if (i.op == .ret and e.p.body) return e.bodyReturn(pc);
         if (i.op == .ret) {
             // A `return` in the loop: an exit before the instruction,
             // and tier 1 runs it.
@@ -775,6 +776,27 @@ const Emitter = struct {
     }
 
     // ---- Doubles ----
+
+    /// `ret` of a whole proc body (`tier2.planBody`): the result to its
+    /// place in the value stack and each slot register to its cell, so
+    /// the frame has the values of the interpreter. Then the steps of the
+    /// part that did not run go back, and the code returns the status
+    /// "done" with the depth of the result, as `ret` of tier 1 does.
+    fn bodyReturn(e: *Emitter, pc: u32) Error!bool {
+        const s = e.s;
+        const d = e.depth(pc);
+        try e.settle(pc);
+        const kind = e.p.kindAt(pc, d - 1);
+        if (kind != .any) try e.writePlace(d - 1, kind, e.xplace(d - 1));
+        try e.writeSlots();
+        const refund = e.left[pc - e.p.head];
+        if (refund > 0) try s.aluMI(.add, itAt(e.l.it_compute_limit), @intCast(refund));
+        try s.movRM(.rcx, ctxSlot());
+        try s.movMI32(.{ .base = .rcx, .disp = @offsetOf(jit.EnterCtx, "sp") }, @intCast(d));
+        try s.movRI32(.rax, tier1.status_done);
+        try s.jmp(e.epilogue);
+        return true;
+    }
 
     fn ucond(op: expr.BinOp) Cond {
         return switch (op) {

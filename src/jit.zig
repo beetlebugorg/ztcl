@@ -857,6 +857,20 @@ fn retryLater(f: *Fn, k: usize, pc: u32) bool {
     return true;
 }
 
+/// Drops the tier 2 code of the body of `f` after `max_exits` failed
+/// guards. It compiles again after a wait of calls, 4 times longer at
+/// each try, and after `max_retries` tries the body runs in tier 1 only.
+fn bodyDrop(it: *Interp, f: *Fn) void {
+    f.body.code = null;
+    f.body.exits = 0;
+    const full = if (it.jit) |st| st.stopped else true;
+    if (full or f.body.retries >= max_retries) return;
+    const wait: u32 = @as(u32, 128) << @intCast(2 * f.body.retries);
+    f.body.retries += 1;
+    f.body.tried = false;
+    f.body_wait = wait;
+}
+
 /// The entries of a loop with calls before the check of its passes, and
 /// the least mean count of passes for each entry that keeps it in tier 2.
 pub const probe_entries = 64;
@@ -877,7 +891,16 @@ pub fn resumeAt(ctx: *EnterCtx, pc: u32, sp: u32, kind: u32) callconv(cc) usize 
     if (kind & (tier2_x64.exit_guard | tier2_x64.exit_forced) != 0) {
         if (ctx.it.jit) |s| s.stats.exits += 1;
     }
-    if (k < f.loops.len and f.counters.len == 2 * f.loops.len + 1) {
+    if (k == f.loops.len and f.counters.len == 2 * f.loops.len + 1) {
+        // An exit of the tier 2 code of the whole body.
+        if (kind & tier2_x64.exit_forced != 0) {
+            f.stress_at = @intCast((f.stress_at + 1) % tier1.stress_counts.len);
+            f.counters[f.loops.len] = tier1.stress_counts[f.stress_at];
+        } else if (kind & tier2_x64.exit_guard != 0) {
+            f.body.exits +|= 1;
+            if (f.body.exits >= max_exits) bodyDrop(ctx.it, f);
+        }
+    } else if (k < f.loops.len and f.counters.len == 2 * f.loops.len + 1) {
         if (kind & tier2_x64.exit_forced != 0) {
             f.stress_at = @intCast((f.stress_at + 1) % tier1.stress_counts.len);
             f.counters[f.loops.len] = tier1.stress_counts[f.stress_at];
@@ -930,8 +953,137 @@ fn compileLoop(s: *State, it: *Interp, code: *const vm.Code, frame: *interp.Fram
     defer compileDone(s, &fa);
     var info = (verify.verify(a, code) catch return null) orelse return null;
     defer info.deinit(a);
-    const kinds = a.alloc(tier2.Kind, code.names.len) catch return null;
+    const kinds = entryKinds(a, code, frame) orelse return null;
     defer a.free(kinds);
+    const back = tier2.backOf(code, head) orelse return null;
+    const results = a.alloc(tier2.Kind, back - head + 1) catch return null;
+    defer a.free(results);
+    for (results, head..) |*r, pc| r.* = if (code.ins[pc].op == .lindex_slots) itemKind(code, frame, code.tables[code.ins[pc].a]) else .any;
+    const sites = inlineSites(a, it, code, head, back) catch return null;
+    defer a.free(sites);
+    // The region flushes the instruction cache of the new code on arm64.
+    var buf = if (t2_arm) @import("jit/a64.zig").Asm.init(a) else @import("jit/x64.zig").Asm.init(a);
+    defer buf.deinit();
+    // A plan with inline calls that has no room for them runs again with
+    // none.
+    var tries: []const tier2.InlineSite = sites;
+    while (true) {
+        var p = (tier2.planInline(a, code, &info, head, kinds, results, tries) catch return null) orelse return null;
+        defer p.deinit();
+        if (tier2_be.eligible(code, &info, &p)) {
+            counts.* = p.calls;
+            buf.deinit();
+            buf = if (t2_arm) @import("jit/a64.zig").Asm.init(a) else @import("jit/x64.zig").Asm.init(a);
+            if (tier2_be.assemble(a, &buf, code, &info, &p, s.layout, loop, heads, s.options.stress & stress_guards != 0)) |_| break else |err| {
+                if (err != error.Layout or tries.len == 0) return null;
+            }
+        } else if (tries.len == 0) return null;
+        tries = &.{};
+    }
+    return placeTier2(s, code, buf.bytes());
+}
+
+/// Puts the tier 2 code `bytes` of `code` in the executable region.
+fn placeTier2(s: *State, code: *const vm.Code, bytes: []const u8) ?[]const u8 {
+    const r = &(s.region orelse return null);
+    const pages = std.mem.alignForward(usize, bytes.len, r.page);
+    // Tier 2 code counts in the part of named code as tier 1 code does.
+    // A named Code does not get here now, but the count stays right.
+    if (pages > (if (code.named) s.namedBudget() else s.budget())) return null;
+    const placed = r.append(bytes) orelse {
+        if (r.stopped) s.stopped = true;
+        return null;
+    };
+    if (s.options.on_code) |cb| cb(s.options.on_code_ctx, null, placed);
+    s.charge(pages, code.named);
+    if (code.named) s.stats.named_bytes += pages;
+    s.stats.tier2 += 1;
+    s.stats.code_bytes += placed.len;
+    return placed;
+}
+
+/// Counts a direct call of the body `code` with the function `f`
+/// (`call.direct`), with the frame of the call. At `tier2_count` calls,
+/// it compiles the whole body in tier 2 (docs/dev/tier2-procs.md). The
+/// count is of calls, so the compute units and the output do not depend
+/// on it.
+pub inline fn bodyTick(it: *Interp, f: *Fn, code: *vm.Code) void {
+    if (f.body.code != null or f.body.tried) return;
+    if (f.body_wait > 1) {
+        f.body_wait -= 1;
+        return;
+    }
+    bodyCompile(it, f, code);
+}
+
+const dbg = false;
+
+noinline fn bodyCompile(it: *Interp, f: *Fn, code: *vm.Code) void {
+    const s = it.jit orelse return;
+    if (f.body_wait == 0) {
+        f.body_wait = @max(s.options.tier2_count, 1);
+        return;
+    }
+    f.body.tried = true;
+    // The stress counter of tier 2 follows the pass counters, so a body
+    // compiles only with the counters of tier 2.
+    if (dbg) std.debug.print("DBG body try t2={} cnt={d} loops={d} named={}\n", .{ s.options.tier2, f.counters.len, f.loops.len, code.named });
+    if (!s.options.tier2 or builtin.cpu.arch != .x86_64 or gc.precise or f.counters.len != 2 * f.loops.len + 1) return;
+    const placed = compileBody(s, it, code, it.frame, @intCast(f.loops.len), @intCast(f.heads.len), f.body.retries) orelse return;
+    if (dbg) std.debug.print("DBG body ok {d} bytes\n", .{placed.len});
+    f.body.code = placed.ptr;
+    f.body.len = @intCast(placed.len);
+    if (s.options.stress & stress_sum != 0) f.body.sum = std.hash.Wyhash.hash(0, placed);
+}
+
+/// Compiles the whole body `code` in tier 2 with the kinds of the cells
+/// of `frame` now: the frame of a call, with the arguments in the cells
+/// of the parameters. The result of each call of a proc gets the kind
+/// `int` at the first try, and the code checks it after the call; a
+/// later try gives it the kind `any`. Null when the body is not
+/// eligible.
+fn compileBody(s: *State, it: *Interp, code: *const vm.Code, frame: *interp.Frame, loop: u32, heads: u32, retries: u8) ?[]const u8 {
+    _ = it;
+    if (s.stopped or code.named) return null;
+    var fa: FailAlloc = .{ .child = s.backing, .at = 0 };
+    const a = compileAlloc(s, &fa);
+    defer compileDone(s, &fa);
+    var info = (verify.verify(a, code) catch return null) orelse return null;
+    defer info.deinit(a);
+    const kinds = entryKinds(a, code, frame) orelse return null;
+    defer a.free(kinds);
+    const end = tier2.mainEnd(code);
+    const results = a.alloc(tier2.Kind, end) catch return null;
+    defer a.free(results);
+    for (results, 0..) |*r, pc| {
+        r.* = .any;
+        const i = code.ins[pc];
+        if (retries > 0 or i.op != .invoke or i.a >= code.sites.len) continue;
+        const cmd = code.sites[i.a].resolved orelse continue;
+        if (cmd.impl == .proc) r.* = .int;
+    }
+    if (dbg) std.debug.print("DBG kinds {any} end {d}\n", .{ kinds, end });
+    var p = (tier2.planBody(a, code, &info, kinds, results) catch return null) orelse {
+        if (dbg) std.debug.print("DBG plan null\n", .{});
+        return null;
+    };
+    defer p.deinit();
+    if (!tier2_be.eligible(code, &info, &p)) {
+        if (dbg) std.debug.print("DBG not eligible\n", .{});
+        return null;
+    }
+    var buf = @import("jit/x64.zig").Asm.init(a);
+    defer buf.deinit();
+    tier2_x64.assemble(a, &buf, code, &info, &p, s.layout, loop, heads, s.options.stress & stress_guards != 0) catch |err| {
+        if (dbg) std.debug.print("DBG asm {t}\n", .{err});
+        return null;
+    };
+    return placeTier2(s, code, buf.bytes());
+}
+
+/// The kind of each slot of `code` from the cells of `frame` now.
+fn entryKinds(a: Allocator, code: *const vm.Code, frame: *interp.Frame) ?[]tier2.Kind {
+    const kinds = a.alloc(tier2.Kind, code.names.len) catch return null;
     for (kinds, 0..) |*kd, slot| {
         kd.* = .any;
         if (slot >= frame.vars.items.len) continue;
@@ -958,46 +1110,7 @@ fn compileLoop(s: *State, it: *Interp, code: *const vm.Code, frame: *interp.Fram
             if (other != slot and linkedCell(frame, other) == cell) kd.* = .any;
         }
     };
-    const back = tier2.backOf(code, head) orelse return null;
-    const results = a.alloc(tier2.Kind, back - head + 1) catch return null;
-    defer a.free(results);
-    for (results, head..) |*r, pc| r.* = if (code.ins[pc].op == .lindex_slots) itemKind(code, frame, code.tables[code.ins[pc].a]) else .any;
-    const sites = inlineSites(a, it, code, head, back) catch return null;
-    defer a.free(sites);
-    // The region flushes the instruction cache of the new code on arm64.
-    var buf = if (t2_arm) @import("jit/a64.zig").Asm.init(a) else @import("jit/x64.zig").Asm.init(a);
-    defer buf.deinit();
-    // A plan with inline calls that has no room for them runs again with
-    // none.
-    var tries: []const tier2.InlineSite = sites;
-    while (true) {
-        var p = (tier2.planInline(a, code, &info, head, kinds, results, tries) catch return null) orelse return null;
-        defer p.deinit();
-        if (tier2_be.eligible(code, &info, &p)) {
-            counts.* = p.calls;
-            buf.deinit();
-            buf = if (t2_arm) @import("jit/a64.zig").Asm.init(a) else @import("jit/x64.zig").Asm.init(a);
-            if (tier2_be.assemble(a, &buf, code, &info, &p, s.layout, loop, heads, s.options.stress & stress_guards != 0)) |_| break else |err| {
-                if (err != error.Layout or tries.len == 0) return null;
-            }
-        } else if (tries.len == 0) return null;
-        tries = &.{};
-    }
-    const r = &(s.region orelse return null);
-    const pages = std.mem.alignForward(usize, buf.bytes().len, r.page);
-    // Tier 2 code counts in the part of named code as tier 1 code does.
-    // A named Code does not get here now, but the count stays right.
-    if (pages > (if (code.named) s.namedBudget() else s.budget())) return null;
-    const placed = r.append(buf.bytes()) orelse {
-        if (r.stopped) s.stopped = true;
-        return null;
-    };
-    if (s.options.on_code) |cb| cb(s.options.on_code_ctx, null, placed);
-    s.charge(pages, code.named);
-    if (code.named) s.stats.named_bytes += pages;
-    s.stats.tier2 += 1;
-    s.stats.code_bytes += placed.len;
-    return placed;
+    return kinds;
 }
 
 /// The calls of the loop from `head` to `back` that tier 2 on x86-64 can

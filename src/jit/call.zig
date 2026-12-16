@@ -61,6 +61,7 @@ pub fn direct(ctx: *EnterCtx, pc: u32, sp: u32) callconv(jit.cc) u32 {
     const argv = ctx.stack[sp - i.b .. sp];
     vm.step(it) catch |e| return fail(ctx, e);
     const saved_ns = it.enterProcDirect(p, bc, argv, code.sites[i.a]) catch |e| return fail(ctx, e);
+    jit.bodyTick(it, f, bc);
     // The frame of the body, as `vm.dropHint` and `runProcFast` give it.
     if (vm.procDropped(it, code.sites[i.a].resolved.?, i)) it.frame.drop_code = bc;
     // The part of `vm.runReady` before the entry.
@@ -79,7 +80,9 @@ pub fn direct(ctx: *EnterCtx, pc: u32, sp: u32) callconv(jit.cc) u32 {
         .frame = it.frame,
         .stack = stack,
         .helpers = f.helpers,
-        .target = @intFromPtr(f.base) + f.entries[0],
+        // The tier 2 code of the whole body when it has one: the prologue
+        // of tier 1 jumps to it (docs/dev/tier2-procs.md).
+        .target = if (f.body.code) |b| @intFromPtr(b) else @intFromPtr(f.base) + f.entries[0],
         .pc = 0,
         .sp = 0,
         .err = 0,

@@ -181,6 +181,8 @@ pub const LoopPlan = struct {
     /// True for each instruction of the loop that a path from the head
     /// reaches.
     seen: []const bool,
+    /// True for the plan of a whole proc body (`planBody`).
+    body: bool = false,
     /// The memory of the plan.
     arena: std.heap.ArenaAllocator,
 
@@ -266,7 +268,7 @@ fn falls(op: vm.Op) bool {
 
 /// The last address before the cold blocks: a cold block is after the
 /// last `ret`, and its jump back is no loop.
-fn mainEnd(code: *const vm.Code) usize {
+pub fn mainEnd(code: *const vm.Code) usize {
     var end: usize = code.ins.len;
     while (end > 0 and code.ins[end - 1].op != .ret) end -= 1;
     return end;
@@ -375,6 +377,9 @@ const Builder = struct {
     /// that a jump back to it gives another kind, so they have the kind
     /// `any` there (#2448).
     wide: []?[]bool = &.{},
+    /// True for the plan of a whole proc body (`planBody`): the region
+    /// ends at its last `ret`, and it has no jump back.
+    body: bool = false,
 
     fn slotIndex(b: *const Builder, slot: u32) usize {
         for (b.slots, 0..) |u, k| if (u.slot == slot) return k;
@@ -486,6 +491,8 @@ const Builder = struct {
             if (targetOf(i)) |t| {
                 if (t > pc and t <= b.back) {
                     try b.merge(t, try b.after(i, stack.items), slots);
+                } else if (t <= pc and b.body) {
+                    return null;
                 } else if (t <= pc and t != b.head) {
                     // A jump back to the head of an inner loop.
                     if (t <= b.head or b.wide.len == 0 or !isInnerHead(b, t)) return null;
@@ -528,7 +535,10 @@ const Builder = struct {
             } else {
                 b.calls = true;
                 pop(stack, i.b - 1);
-                stack.items[top - i.b] = .any;
+                // The result of a call of a proc of tier 2 gets the
+                // kind of `results`: the code checks its tag after the
+                // call (`planBody`).
+                stack.items[top - i.b] = if (b.results) |r| r[pc - b.head] else .any;
             },
             .jump_false, .jump_true => pop(stack, 1),
             .jf_vv, .jf_vi => {},
@@ -642,6 +652,23 @@ pub fn planInline(a: Allocator, code: *const vm.Code, info: *const verify.Info, 
     // The code of a loop ends at its jump back, with no fall through. A
     // conditional jump back, as in a changed Code, stays in tier 1.
     if (code.ins[back].op != .jump) return null;
+    return planRegion(a, code, info, head, back, entry, results, sites, false);
+}
+
+/// The plan of a whole proc body (docs/dev/tier2-procs.md): the region
+/// from address 0 to the last `ret` of the main code, with no jump
+/// back. `entry` gives the kind of each slot at the entry, from the
+/// cells of the parameters. `results` gives the kind of the result of
+/// each `invoke`, by address. A `ret` returns from the body.
+pub fn planBody(a: Allocator, code: *const vm.Code, info: *const verify.Info, entry: []const Kind, results: []const Kind) Allocator.Error!?LoopPlan {
+    const end = mainEnd(code);
+    if (end == 0 or code.named) return null;
+    const back: u32 = @intCast(end - 1);
+    if (results.len != end) return null;
+    return planRegion(a, code, info, 0, back, entry, results, &.{}, true);
+}
+
+fn planRegion(a: Allocator, code: *const vm.Code, info: *const verify.Info, head: u32, back: u32, entry: []const Kind, results: ?[]const Kind, sites: []const InlineSite, body: bool) Allocator.Error!?LoopPlan {
     var arena = std.heap.ArenaAllocator.init(a);
     errdefer arena.deinit();
     const ar = arena.allocator();
@@ -686,6 +713,7 @@ pub fn planInline(a: Allocator, code: *const vm.Code, info: *const verify.Info, 
         .results = results,
         .sites = sites,
         .wide = try ar.alloc(?[]bool, n),
+        .body = body,
     };
     @memset(b.wide, null);
     var tries: u32 = 0;
@@ -695,6 +723,9 @@ pub fn planInline(a: Allocator, code: *const vm.Code, info: *const verify.Info, 
             arena.deinit();
             return null;
         };
+        // A body has no jump back: the kinds at its end need not
+        // equal the kinds at its entry.
+        if (body) break;
         var same = true;
         for (b.slots, at_back) |*u, k| if (u.entry != k) {
             same = false;
@@ -709,7 +740,7 @@ pub fn planInline(a: Allocator, code: *const vm.Code, info: *const verify.Info, 
     // The parts and the exits.
     var parts: std.ArrayList(Part) = .empty;
     var exits: std.ArrayList(u32) = .empty;
-    const proven = provenIncr(code, &b, head, back);
+    const proven = if (body) null else provenIncr(code, &b, head, back);
     const starts = try ar.alloc(bool, n);
     @memset(starts, false);
     starts[0] = true;
@@ -754,6 +785,7 @@ pub fn planInline(a: Allocator, code: *const vm.Code, info: *const verify.Info, 
         .calls = b.calls,
         .sites = try ar.dupe(InlineSite, sites),
         .seen = b.seen,
+        .body = body,
         .arena = arena,
     };
 }
