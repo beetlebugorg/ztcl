@@ -1,5 +1,7 @@
 # Changelog
 
+## Unreleased
+
 ## v1.0.0-beta.22 (2026-12-16)
 
 Speed: each of the 14 programs of Are We Fast Yet now runs in fewer instructions than tclsh 8.6.16, and havlak went from 2.99 times the instructions of tclsh to 0.98; TclOO objects, methods, and namespaces with small records and links in place; tier 2 of the JIT with inline procs, nested loops, and loops at the top level of a script; Tcl 9.1 compatibility of zipfs, zlib, clock, encodings, safe interpreters, and `exec` on Windows; `ztcl::c64` for the 6502 of the C64 and the C128; and the Tcl 9.1 suite on one Debug build of `ztcl`.

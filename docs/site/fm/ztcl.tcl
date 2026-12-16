@@ -967,7 +967,12 @@ proc z::changelogPage {p text} {
     set nav "<nav class=\"cl-releases\" aria-label=\"Releases\">[join $links {}]</nav>"
     if {$here eq ""} {
         set end [expr {[llength $rels] > 1 ? [lindex $rels 1 2] - 1 : [string length $text] - 1}]
-        return [list "# Changelog\n\nFMZCLNAV\n\n[string trim [string range $text [string first "## Unreleased" $text] $end]]\n" $nav]
+        # The Latest page starts at "## Unreleased", or at the first
+        # release when the file has no Unreleased section, so the title
+        # of the file never shows on the page.
+        set from [string first "## Unreleased" $text]
+        if {$from < 0} { set from [lindex $rels 0 2] }
+        return [list "# Changelog\n\nFMZCLNAV\n\n[string trim [string range $text $from $end]]\n" $nav]
     }
     if {$here eq "all"} {
         # Each release with its date and the first line of its summary.
