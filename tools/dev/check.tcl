@@ -64,7 +64,7 @@ namespace eval dev::check {
     variable later {
         unit-gc unit-nojit sqlite-fresh proc-fuzz virtio-fuzz dns-fuzz tls-wycheproof tls-x509
         ports aot-build jit-perf build-native strip wasm-point wasm-aot check-targets windows
-        suite-runner suite-runner-9.1 suite-8.6 suite-8.6-jit suite-9.1 suite-9.1-jit suite-nojit
+        suite-9.1-all suite-9.1-jit
     }
     variable loud {
         docs/dev/suite-counts.tsv docs/dev/suite-counts-9.tsv bench/*.tcl bench/size/**

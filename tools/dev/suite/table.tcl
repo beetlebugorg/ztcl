@@ -4,9 +4,10 @@
 # ./dev suite table: writes docs/dev/compatibility.md, one row for each test
 # file of tools/suite/suite-scope.tsv, from two logs of `./dev suite run -all -out`.
 #
-# The full log is a run with zig-out/bin/ztcl-suite, which has the test
-# commands of tools/build/suite_cmds.zig. The plain log is a run with the default
-# runner. The column "Stand-in" is the difference in passes.
+# The full log is a run with the test commands of src/cli/testcmds.zig
+# (`ztcl --test-commands`). The plain log is a run without them
+# (`./dev suite run -plain`). The
+# column "Stand-in" is the difference in passes.
 #
 # tools/suite/suite-scope.tsv has the scope, the reason, and the test count of
 # each file. The total of a file is the larger of that count and the tests

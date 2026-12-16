@@ -1,7 +1,9 @@
-//! The stand-ins of the suite runner for the `test*` commands of Tcl
-//! that call the C API: they call the functions of libztcl (`src/cext/`)
-//! in a build with `-Dcext=true`, as the test binary of Tcl calls the
-//! functions of libtcl. The tests of Tcl 9.1 need `-Dtcl-api=9.1`.
+//! The test commands of the suite for the `test*` commands of Tcl that
+//! call the C API: they call the functions of libztcl (`src/cext/`) in a
+//! build with `-Dcext=true`, as the test binary of Tcl calls the
+//! functions of libtcl. `ztcl --test-commands` registers them in such a
+//! build (testcmds.zig). The tests of Tcl 9.1 need the C API level 9.1,
+//! the default of `-Dtcl-api`.
 //!
 //! A command takes the text of its words in the modified UTF-8 of the C
 //! API, where U+0000 is C0 80 (`cext.toObj`). `testbytestring` gives the

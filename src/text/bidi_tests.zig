@@ -113,7 +113,17 @@ fn check(text: []const u21, dir: bidi.Direction, want_para: ?u8, want: []const ?
     return true;
 }
 
-test "BidiCharacterTest-18.0.0" {
+// The two files run 150 s in a Debug build, so each test checks one
+// part of the cases: the cases with index % parts == part. The test
+// runner puts the parts on different shards (tools/build/test_runner.zig).
+test "BidiCharacterTest-18.0.0, part 1 of 2" {
+    try characterTest(0, 2);
+}
+test "BidiCharacterTest-18.0.0, part 2 of 2" {
+    try characterTest(1, 2);
+}
+
+fn characterTest(part: usize, parts: usize) !void {
     const a = t.allocator;
     const data = try unxz("BidiCharacterTest.txt.xz");
     defer a.free(data);
@@ -141,6 +151,7 @@ test "BidiCharacterTest-18.0.0" {
         var oit = std.mem.tokenizeScalar(u8, f.next() orelse "", ' ');
         while (oit.next()) |o| try order.append(a, try std.fmt.parseInt(usize, o, 10));
         n += 1;
+        if (n % parts != part) continue;
         if (!try check(text, dir, para, want.items, order.items)) {
             failed += 1;
             if (failed <= 5) std.debug.print("BidiCharacterTest fails: {s}\n", .{line});
@@ -163,7 +174,32 @@ fn sample(name: []const u8) !u21 {
     return error.NoClass;
 }
 
-test "BidiTest-18.0.0" {
+test "BidiTest-18.0.0, part 1 of 8" {
+    try bidiTest(0, 8);
+}
+test "BidiTest-18.0.0, part 2 of 8" {
+    try bidiTest(1, 8);
+}
+test "BidiTest-18.0.0, part 3 of 8" {
+    try bidiTest(2, 8);
+}
+test "BidiTest-18.0.0, part 4 of 8" {
+    try bidiTest(3, 8);
+}
+test "BidiTest-18.0.0, part 5 of 8" {
+    try bidiTest(4, 8);
+}
+test "BidiTest-18.0.0, part 6 of 8" {
+    try bidiTest(5, 8);
+}
+test "BidiTest-18.0.0, part 7 of 8" {
+    try bidiTest(6, 8);
+}
+test "BidiTest-18.0.0, part 8 of 8" {
+    try bidiTest(7, 8);
+}
+
+fn bidiTest(part: usize, parts: usize) !void {
     const a = t.allocator;
     const data = try unxz("BidiTest.txt.xz");
     defer a.free(data);
@@ -199,6 +235,7 @@ test "BidiTest-18.0.0" {
         for ([_]struct { u8, bidi.Direction }{ .{ 1, .auto }, .{ 2, .ltr }, .{ 4, .rtl } }) |d| {
             if (bits & d[0] == 0) continue;
             n += 1;
+            if (n % parts != part) continue;
             if (!try check(text.items, d[1], null, want.items, order.items)) {
                 failed += 1;
                 if (failed <= 5) std.debug.print("BidiTest fails ({s}): {s}\n", .{ @tagName(d[1]), line });

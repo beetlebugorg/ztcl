@@ -4,10 +4,10 @@
 # ./dev suite: runs the test files of the Tcl source on ztcl and prints
 # the counts, and writes the pages of the results (suite/pages.tcl).
 #
-#   ./dev suite run                         the 37 core files of core-8-6-16
-#   ./dev suite run -all -j 0               all 152 files, one run per core
+#   ./dev suite run                         the 37 core files of core-9-1-0
+#   ./dev suite run -all -j 0               all files, one run per core
 #   ./dev suite run -jit string.test        one file, with the JIT at 0
-#   ./dev suite run -tag core-9-1-0 -all    the suite of Tcl 9.1
+#   ./dev suite run -tag core-8-6-16 -all   the suite of Tcl 8.6
 #
 # The output has one line for each file (the counts of the tests that
 # pass, fail, and are skipped) in the order of the files, then the
@@ -340,14 +340,15 @@ dev::sub suite run {
     file and the totals. With no file and no -all, it runs the 37 core
     files.
 } {
-    -runner  ""          "the runner (default zig-out/bin/ztcl-suite, or zig-out/suite-9.1/bin/ztcl-suite for a tag of Tcl 9, else zig-out/bin/ztcl)"
-    -tag     core-8-6-16 "the Tcl release of the tests; a tag of Tcl 9 runs with --tcl 9.1"
+    -runner  ""          "the runner (default zig-out/bin/ztcl, from zig build -Dcext=true)"
+    -tag     core-9-1-0  "the Tcl release of the tests; a tag of Tcl 9 runs with --tcl 9.1"
     -tests   ""          "a folder of test files, in place of -tag"
     -all     flag        "run each .test file of the folder"
     -j       1           "the count of files that run at one time; 0 is one for each core"
     -jit     flag        "compile each proc before its first run, tier 1 only"
     -jit2    flag        "compile each proc before its first run, and each loop after 2 passes"
     -nojit   flag        "run with no JIT"
+    -plain   flag        "run without the test commands of src/cli/testcmds.zig"
     -noinline flag       "run each command in its plain form"
     -gc      ""          "start a collection at each Nth allocation"
     -out     ""          "write file, pass, fail, skip, status, and the skip reasons to this file"
@@ -360,17 +361,15 @@ dev::sub suite run {
     if {$runner eq ""} {
         # The programs of Windows end in .exe.
         set x [expr {$::tcl_platform(platform) eq "windows" ? ".exe" : ""}]
-        set runner [dev::path zig-out bin ztcl-suite$x]
-        # The tests of Tcl 9 use the runner with the C API at 9.1, when it
-        # is built: zig build -Dcext=true -Dtcl-api=9.1
-        # -Doptimize=ReleaseSafe --prefix zig-out/suite-9.1 suite-runner
-        set capi [dev::path zig-out suite-9.1 bin ztcl-suite$x]
-        if {[string match core-9-* $tag] && [file exists $capi]} {set runner $capi}
-        if {![file exists $runner]} {set runner [dev::path zig-out bin ztcl$x]}
+        # The `ztcl` program of `zig build -Dcext=true`, with
+        # --test-commands. The C API gives the test commands that call it
+        # (src/cli/testcmds_capi.zig).
+        set runner [dev::path zig-out bin ztcl$x]
     }
     set runner [file normalize $runner]
-    if {![file exists $runner]} {dev::fail "no runner $runner: zig build -Doptimize=ReleaseSafe -Dtcl-api=8.6 suite-runner"}
-    set opts {}
+    if {![file exists $runner]} {dev::fail "no runner $runner: zig build -Dcext=true"}
+    # The test commands of the suite (src/cli/testcmds.zig).
+    set opts [expr {$plain ? {} : {--test-commands}}]
     if {$jit} {lappend opts --jit-threshold 0 --no-jit-tier2}
     if {$jit2} {lappend opts --jit-threshold 0 --jit-tier2-count 2}
     if {$nojit} {lappend opts --no-jit}

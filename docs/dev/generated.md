@@ -53,7 +53,7 @@ The Go and Rust files of the bindings (`bindings/go/ztcl/ztcl.go`, `bindings/rus
 
 ## The floors of the suites
 
-The pass count of each file of the Tcl suites is a floor in `docs/dev/suite-counts.tsv` (Tcl 8.6.16) and `docs/dev/suite-counts-9.tsv` (Tcl 9.1.0). The checks `suite-8.6`, `suite-8.6-jit`, `suite-9.1`, and `suite-9.1-jit` fail when a count is under its floor.
+The pass count of each file of the Tcl suites is a floor in `docs/dev/suite-counts.tsv` (Tcl 8.6.16) and `docs/dev/suite-counts-9.tsv` (Tcl 9.1.0). The checks `suite-9.1`, `suite-9.1-all`, and `suite-9.1-jit` fail when a count of Tcl 9.1.0 is under its floor.
 
 - Only the nightly job changes the floors, the records, and the pages of the results: `./dev suite pages -run`, then a commit of the files. A change does not edit them.
 - A floor only goes up. When a count of the run is under its floor, `./dev suite pages` keeps the floor, so the check fails until a change fixes the drop.

@@ -33,14 +33,17 @@ proc dev::gate::steps {repo list} {
 
 dev::gate::steps ztcl {
     {zig fmt --check build.zig src}
-    {zig build}
+    {zig build -Dcext=true}
     {zig build test}
     {zig build -Dtarget=x86_64-windows-gnu -p zig-out/cross-windows}
     {zig build -Dtarget=aarch64-macos -p zig-out/cross-macos}
     {zig build wasm wasm-threads wasm-shell wasm-host wasm-aot}
     {zig build -Dtarget=wasm32-wasi -p zig-out/cross-wasi}
-    {./dev check run jit-diff}
+    {./dev check run jit-diff suite-9.1-all}
 }
+# One Debug `ztcl` program with the C API (-Dcext=true) serves jit-diff
+# and the Tcl 9.1 suite: no check compiles a program of its own
+# (ztcl#2507). The unit tests are a test binary of their own.
 # The JIT and the interpreter give the same results on tests/jit/ (rule 10
 # of AGENTS.md): a change of src/interp.zig once broke a test of the JIT,
 # and no check of the lander ran it, because the area of the JIT does not

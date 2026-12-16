@@ -1,0 +1,2 @@
+<!-- area: Tools -->
+- **`ztcl --test-commands`** (#2507): the option adds the test commands of the Tcl suite (`testregexp`, `testevalex`, `memory`, and others), and in a build with `-Dcext=true` the test commands of the C API. `./dev suite run` runs the Tcl 9.1 suite by default, with the Debug `ztcl` program of `zig build -Dcext=true`. The suite and jit-diff use this one program. `-tag core-8-6-16` runs the suite of Tcl 8.6.

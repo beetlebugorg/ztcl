@@ -1,50 +1,33 @@
 # Copyright (c) 2026 Jeremy Collins
 # SPDX-License-Identifier: BSD-2-Clause
 #
-# The checks of the area suite: the Tcl test suite with the suite runner
-# (docs/dev/dev-tool.md). Each test file of the suite is a case: it passes
-# when its pass count is at least the count of docs/dev/suite-counts.tsv
-# (or suite-counts-9.tsv for Tcl 9.1), for the interpreter or the JIT.
+# The checks of the area suite: the Tcl 9.1 test suite (core-9-1-0) on the
+# Debug `ztcl` program of zig-out, a build with the C API (-Dcext=true),
+# with --test-commands (docs/dev/dev-tool.md). The unit tests and
+# jit-diff use the same program. Each test file of the suite is a case:
+# it passes when its pass count is at least the count of
+# docs/dev/suite-counts-9.tsv, for the interpreter or the JIT.
 
 namespace eval dev::check {
 
-# The suite runner: an optimized runner with the safety checks and the
-# commands of the suite.
+# The runner of the suite: the Debug `ztcl` program of zig-out.
 check suite-runner suite {
-    zig build -Doptimize=ReleaseSafe -Dtcl-api=8.6 suite-runner
-    metric size [expr {[file size [exe zig-out/bin/ztcl-suite]] / 1024}] KiB
+    metric size [expr {[file size [runner]] / 1024}] KiB
 }
 
-# The suite runner with the C API of Tcl 9.1: the runner of the Tcl 9.1
-# suite. The counts of suite-counts-9.tsv come from it.
-check suite-runner-9.1 suite {
-    zig build -Dcext=true -Dtcl-api=9.1 -Doptimize=ReleaseSafe --prefix zig-out/suite-9.1 suite-runner
+# Tcl 9.1.0, the 37 core files, with the interpreter.
+check suite-9.1 suite -uses suite-runner -limit 7200 {
+    suite {} docs/dev/suite-counts-9.tsv 0
 }
 
-# Tcl 8.6.16, the 152 files, with the interpreter.
-check suite-8.6 suite -uses suite-runner -limit 7200 {
-    suite {-all} docs/dev/suite-counts.tsv 0
+# Tcl 9.1.0, all files, with the interpreter.
+check suite-9.1-all suite -uses suite-runner -limit 7200 {
+    suite {-all} docs/dev/suite-counts-9.tsv 0
 }
 
-# Tcl 8.6.16, the 152 files, with the JIT.
-check suite-8.6-jit suite -uses suite-runner -limit 7200 {
-    suite {-all -jit} docs/dev/suite-counts.tsv 1
-}
-
-# Tcl 9.1.0, the core files, with the interpreter.
-check suite-9.1 suite -uses suite-runner-9.1 -limit 7200 {
-    suite {-tag core-9-1-0} docs/dev/suite-counts-9.tsv 0 [exe zig-out/suite-9.1/bin/ztcl-suite]
-}
-
-# Tcl 9.1.0, the core files, with the JIT.
-check suite-9.1-jit suite -uses suite-runner-9.1 -limit 7200 {
-    suite {-tag core-9-1-0 -jit} docs/dev/suite-counts-9.tsv 1 [exe zig-out/suite-9.1/bin/ztcl-suite]
-}
-
-# The 37 core files of 8.6 in a `ztcl` program with no JIT: at least 19,241 pass.
-check suite-nojit suite -uses suite-runner {
-    set total [suite {-nojit} "" 0]
-    expect $total >= 19241 "the pass count with no JIT dropped"
+# Tcl 9.1.0, all files, with the JIT.
+check suite-9.1-jit suite -uses suite-runner -limit 7200 {
+    suite {-all -jit} docs/dev/suite-counts-9.tsv 1
 }
 
 }
@@ -62,11 +45,11 @@ namespace eval dev::ck {
 # Runs the suite with the suite runner and these options of ./dev suite
 # run. Records a case for each file against the column of the counts, and
 # the metrics of the totals. Gives the total pass count. RUNNER is the
-# suite runner to use (default: the runner of zig-out/bin).
+# runner to use (default: the Debug `ztcl` program of zig-out/bin).
 proc dev::ck::suite {opts counts column {runner ""}} {
     variable loose
     variable platformSkips
-    if {$runner eq ""} {set runner [exe zig-out/bin/ztcl-suite]}
+    if {$runner eq ""} {set runner [runner]}
     set table [dev::path zig-out suite-check-[pid].tsv]
     set out [sh [shellQuote [dev::path dev]] suite run -j 0 -runner [shellQuote [file normalize $runner]] -out [shellQuote $table] {*}$opts]
     # The tests of each file that a constraint of this platform skips.

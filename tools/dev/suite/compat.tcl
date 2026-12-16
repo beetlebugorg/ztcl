@@ -331,10 +331,10 @@ proc dev::pages::compatMd {} {
     lappend out "\[The suite results\](https://github.com/beetlebugorg/ztcl/blob/main/docs/dev/suite.md) list each test that does not pass, with its result and the rule of its bucket. \[suite-tests.tsv\](https://github.com/beetlebugorg/ztcl/blob/main/docs/dev/suite-tests.tsv) has one line for each test." ""
     lappend out "The \[issues with the label `area: Compatibility`\]($issues) track the work on the open tests." ""
     lappend out "## Run the suite" ""
-    lappend out "The repository has no copy of the tests. `./dev suite run` fetches the Tcl source at the tag `core-8-6-16`. Build the suite runner, then run all files:" ""
-    lappend out "```sh" "zig build -Doptimize=ReleaseSafe -Dtcl-api=8.6 suite-runner" "./dev suite run -all -j 0" "```" ""
-    lappend out "The tag `core-9-1-0` runs the suite of Tcl 9.1.0. Its suite runner has the C API at 9.1:" ""
-    lappend out "```sh" "zig build -Dcext=true -Dtcl-api=9.1 -Doptimize=ReleaseSafe --prefix zig-out/suite-9.1 suite-runner" "./dev suite run -tag core-9-1-0 -all -j 0" "```" ""
+    lappend out "The repository has no copy of the tests. `./dev suite run` fetches the Tcl source at the tag `core-8-6-16`. Build the `ztcl` program, then run all files:" ""
+    lappend out "```sh" "zig build -Dcext=true" "./dev suite run -tag core-8-6-16 -all -j 0" "```" ""
+    lappend out "The default tag `core-9-1-0` runs the suite of Tcl 9.1.0, with the test commands of the C API:" ""
+    lappend out "```sh" "zig build -Dcext=true" "./dev suite run -all -j 0" "```" ""
     lappend out "To make this page again, run `./dev suite pages -run`. It runs both suites with and without the JIT, and then writes this page and the pages of the suite results."
     dev::write [dev::path docs compatibility.md] [join $out \n]\n
     return [dict create total $total applicable $applicable pass $npass suite {Tcl 8.6.16} \

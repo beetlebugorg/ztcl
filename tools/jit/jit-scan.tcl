@@ -18,8 +18,8 @@
 #    calls each one two times with `--mem 2147483648`. It ends,
 #    `code_bytes + data_bytes` is at most the JIT memory limit, and the
 #    output equals the output with no JIT.
-# 4. The maps. The suite runner runs `expr.test` of the Tcl source with
-#    the JIT at threshold 0, then `testjitmaps`: no mapping of the
+# 4. The maps. The `ztcl` program with --test-commands runs `expr.test`
+#    of the Tcl source with the JIT at threshold 0, then `testjitmaps`: no mapping of the
 #    process is writable and executable. On macOS, the `MAP_JIT` region
 #    of arm64 has both rights by design, and the check is that a write
 #    of the calling thread to it faults.
@@ -41,7 +41,6 @@ if {[file pathtype $runner] ne "absolute"} {set runner [file join [pwd] $runner]
 set src [fetch::tcl $root core-8-6-16]
 set work [run::tmpdir ztcl-scan]
 set tests $src/tests
-set suite [file join [file dirname $runner] ztcl-suite]
 set bad 0
 set limit [expr {16 << 20}]
 
@@ -132,24 +131,20 @@ check "limits: 100 000 procs" \
     "compiled=[expr {[dict exists $st compiled] ? [dict get $st compiled] : "None"}] failed=[expr {[dict exists $st failed] ? [dict get $st failed] : "None"}] code_bytes+data_bytes=$used limit=$limit"
 
 # 4. The maps after expr.test.
-if {![file exists $suite]} {
-    check "maps: the suite runner exists" 0 $suite
-} else {
-    file mkdir $work/root
-    set f [open $work/end.tcl w]
-    puts $f {puts "jit-wx [testjitmaps]"}
-    close $f
-    set r [run::split -timeout 1200 $suite --jit-threshold 0 --no-jit-tier2 --jit-stats --compute 200000000 --mem 2147483648 \
-        --allow package,interp,clock,channels,file,event --root $work/root --keep-going --scripts \
-        $root/tools/suite/tcltest.tcl $tests/expr.test $root/tools/suite/tcltest-end.tcl $work/end.tcl]
-    set text [encoding convertfrom utf-8 [dict get $r out]]
-    set m [expr {[regexp -line {^jit-wx (-?[0-9]+)$} $text - wx] ? $wx : "None"}]
-    set pass [expr {[regexp -line {^pass ([0-9]+) fail} $text - p] ? $p : "None"}]
-    set comp [expr {[regexp {compiled=([0-9]+)} [encoding convertfrom utf-8 [dict get $r err]] - c] ? $c : "None"}]
-    check "maps: no writable and executable mapping after expr.test" \
-        [expr {$m eq "0" && $comp ne "None" && $comp > 0}] \
-        "testjitmaps=$m, expr.test pass=$pass, compiled=$comp"
-}
+file mkdir $work/root
+set f [open $work/end.tcl w]
+puts $f {puts "jit-wx [testjitmaps]"}
+close $f
+set r [run::split -timeout 1200 $runner --test-commands --jit-threshold 0 --no-jit-tier2 --jit-stats --compute 200000000 --mem 2147483648 \
+    --allow package,interp,clock,channels,file,event --root $work/root --keep-going --scripts \
+    $root/tools/suite/tcltest.tcl $tests/expr.test $root/tools/suite/tcltest-end.tcl $work/end.tcl]
+set text [encoding convertfrom utf-8 [dict get $r out]]
+set m [expr {[regexp -line {^jit-wx (-?[0-9]+)$} $text - wx] ? $wx : "None"}]
+set pass [expr {[regexp -line {^pass ([0-9]+) fail} $text - p] ? $p : "None"}]
+set comp [expr {[regexp {compiled=([0-9]+)} [encoding convertfrom utf-8 [dict get $r err]] - c] ? $c : "None"}]
+check "maps: no writable and executable mapping after expr.test" \
+    [expr {$m eq "0" && $comp ne "None" && $comp > 0}] \
+    "testjitmaps=$m, expr.test pass=$pass, compiled=$comp"
 puts "total: $bad failed"
 run::cleanup
 file delete -force $work

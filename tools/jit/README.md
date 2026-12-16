@@ -25,7 +25,7 @@ Checks the security rules of the JIT that need the `ztcl` program: no script con
 zig-out/bin/ztcl --allow file,channels,exec,env --tclsh tools/jit/jit-scan.tcl [-r runner]
 ```
 
-Not run here: it needs the suite runner (`zig build -Doptimize=ReleaseSafe -Dtcl-api=8.6 suite-runner`). With no suite runner it prints `maps: the suite runner exists: FAIL`.
+The check of the maps runs the `ztcl` program with `--test-commands` (`testjitmaps`).
 
 ## jit-asm-golden.tcl and jit-asm-a64.tcl
 

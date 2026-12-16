@@ -164,7 +164,26 @@ fn addLibraryPath(it: *tcl.Interp, lib: []const u8) !void {
 pub fn main(init: std.process.Init) !void {
     if (comptime builtin.os.tag == .windows) _ = SetDefaultDllDirectories(0x800);
     if (comptime tcl.app_only) return appMain(init);
+    if (comptime debug_stack) {
+        var result: anyerror!void = {};
+        const t = try std.Thread.spawn(.{ .stack_size = 256 << 20 }, runOnThread, .{ init, &result });
+        t.join();
+        return result;
+    }
     return runWith(init, null);
+}
+
+/// A Debug build on Linux runs the program on a thread with a stack of
+/// 256 MiB, and the scripts get 64 MiB of it (`mainStack`). A proc call
+/// level of the interpreter with no JIT uses about 37 KB of native stack
+/// in a Debug build, so 300 nested calls of tests/jit/depth.tcl pass
+/// the 5 MiB of a release build, and the 500 calls of the stack check
+/// of jit-diff need about 19 MB. The main thread of Linux has the stack
+/// of `ulimit -s`, often 8 MiB.
+const debug_stack = builtin.mode == .debug and builtin.os.tag == .linux;
+
+fn runOnThread(init: std.process.Init, result: *anyerror!void) void {
+    result.* = runWith(init, null);
 }
 
 /// The entry of the app runtime of a stripped build: it runs only the
@@ -217,6 +236,8 @@ pub const Host = struct {
 
 var host: *const Host = undefined;
 const codecmd = @import("codecmd.zig");
+/// The test commands of the suite, for `--test-commands`.
+pub const testcmds = @import("testcmds.zig");
 /// The environment of the programs of `exec` in `ztcl code`.
 var code_env: []const [:0]const u8 = &.{};
 
@@ -902,6 +923,7 @@ fn envPairs(a: std.mem.Allocator, map: *std.process.Environ.Map) ![]const [:0]co
 /// (thread.nativeFor).
 fn mainStack(it: *tcl.Interp) void {
     if (comptime builtin.os.tag == .windows) it.max_native = 8 << 20;
+    if (comptime debug_stack) it.max_native = 64 << 20;
 }
 
 pub fn runPayload(h: *const Host, program: []const u8, payload: []const u8) !void {
@@ -1079,10 +1101,14 @@ pub fn runWith(init: std.process.Init, setup: ?*const fn (*tcl.Interp) anyerror!
     host_io = io;
     var args = try init.minimal.args.toSlice(arena);
     host_preopens = init.preopens;
-    // On Windows only the suite runner looks; elsewhere a program with
-    // the name ztclsh, so that the `ztcl` program runs the suite too.
+    // A program with the name ztclsh looks, so that the `ztcl` program
+    // runs the suite too. On Windows the suite runner looks too.
     if (std.process.executablePathAlloc(io, arena)) |exe| {
-        const look = if (builtin.os.tag == .windows) setup != null else std.mem.eql(u8, std.fs.path.basename(exe), "ztclsh");
+        const name = std.fs.path.basename(exe);
+        const look = if (builtin.os.tag == .windows)
+            setup != null or std.ascii.eqlIgnoreCase(name, "ztclsh.exe")
+        else
+            std.mem.eql(u8, name, "ztclsh");
         if (look) {
             const p = try std.fmt.allocPrint(arena, "{s}.args", .{std.fs.path.dirname(exe) orelse "."});
             if (Io.Dir.cwd().access(io, p, .{})) |_| {
@@ -1090,6 +1116,8 @@ pub fn runWith(init: std.process.Init, setup: ?*const fn (*tcl.Interp) anyerror!
             } else |_| {}
         }
     } else |_| {}
+    // The program `tcltest` of main.test, in a build with the C API.
+    try testcmds.tcltestMain(arena, args);
     // The child process of an isolated thread (ztcl#209): `--iso-fd N`,
     // or `--iso-handle 0x...` on Windows, the value of an inherited handle.
     if (comptime tcl.isothread.supported) {
@@ -1781,6 +1809,11 @@ pub fn runHost(h: *const Host, setup: ?*const fn (*tcl.Interp) anyerror!void) !v
         }
         if (std.mem.eql(u8, arg, "--tclsh-mode")) {
             tclsh_mode = true;
+            continue;
+        }
+        // The test commands of the suite (src/cli/testcmds.zig).
+        if (std.mem.eql(u8, arg, "--test-commands")) {
+            try testcmds.register(&it);
             continue;
         }
         // The fixed host of the device APIs, for the docs and the tests.

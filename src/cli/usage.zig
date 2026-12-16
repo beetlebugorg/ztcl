@@ -72,6 +72,7 @@ pub const main =
     \\  --scripts             each word after it is a script or a flag: run more scripts in one interpreter
     \\  --keep-going          run each command of the file: an error does not stop the file
     \\  --verbose             with --keep-going, print each error
+    \\  --test-commands       add the test commands of the Tcl test suite (./dev suite run)
     \\  --time                print the run time of each script: the best run of --repeat
     \\  --repeat N            run each script N times
     \\  --report              print the compute units and the memory at the end

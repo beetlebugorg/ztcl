@@ -342,15 +342,13 @@ dev::sub suite pages {
     rates in README.md, docs/faq.md, and docs/language.md. The counts are
     floors: a floor only goes up. Only the nightly job runs this command
     and commits the files; a change does not edit them. With -run, run
-    both suites first, with and without the JIT. Build the two suite
-    runners first: zig build -Doptimize=ReleaseSafe -Dtcl-api=8.6 suite-runner, and zig
-    build -Dcext=true -Dtcl-api=9.1 -Doptimize=ReleaseSafe --prefix
-    zig-out/suite-9.1 suite-runner.
+    both suites first, with and without the JIT. Build the runner first:
+    zig build -Dcext=true (the Debug `ztcl` program with the C API).
 } {
     -dir      ""            "the folder of the logs (default with -run: a new folder in the temp folder)"
     -run      flag          "run all files of both suites with the suite runners, without and with the JIT, into the folder"
     -j        1             "with -run, the count of files that run at one time; 0 is one for each core"
-    -optimize ReleaseSafe   "the optimize mode of the build, for the page"
+    -optimize Debug         "the optimize mode of the build, for the page"
     -lower    flag          "let a floor of docs/dev/suite-counts*.tsv go down, for a test that left the suite"
 } {
     if {$run} {
@@ -360,9 +358,8 @@ dev::sub suite pages {
         }
         file mkdir $dir
         set x [expr {$::tcl_platform(platform) eq "windows" ? ".exe" : ""}]
-        set runner [dev::path zig-out bin ztcl-suite$x]
-        set runner9 [dev::path zig-out suite-9.1 bin ztcl-suite$x]
-        if {![file exists $runner9]} {set runner9 $runner}
+        set runner [dev::path zig-out bin ztcl$x]
+        set runner9 $runner
         # The runs go one after the other: the http tests of the runs use
         # the same local port.
         foreach {tag run extra suffix} [list \

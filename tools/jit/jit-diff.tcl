@@ -20,8 +20,8 @@
 # mode. A script of tests/mem/ runs with `--tclsh` and a small pass
 # count.
 #
-# With the suite runner next to the runner, it runs tests/jit/stack/
-# with and without the JIT: the JIT must use no more native stack.
+# It runs tests/jit/stack/ with --test-commands, with and without the
+# JIT: the JIT must use no more native stack.
 #
 # Then it runs the compute limit sweep on each script of tests/jit/sweep/:
 # for each compute limit from 0 to the full count of compute units of the script (at
@@ -217,12 +217,11 @@ if {[llength $only] == 0} {
     puts "sweep: $sweeps compute limits compared"
 }
 # The native stack of one proc call level: the JIT uses no more.
-set suite [file join [file dirname $runner] ztcl-suite]
-if {[llength $only] == 0 && [file exists $suite]} {
+if {[llength $only] == 0} {
     set path tests/jit/stack/depth.tcl
     set got {}
     foreach m {{--no-jit} {--jit-threshold 0 --no-jit-tier2}} {
-        set r [run::split -cwd $root $suite {*}$m $path]
+        set r [run::split -cwd $root $runner --test-commands {*}$m $path]
         set w [string trim [dict get $r out]]
         lappend got [expr {[dict get $r code] == 0 && $w ne "" ? [lindex $w end] : -1}]
     }

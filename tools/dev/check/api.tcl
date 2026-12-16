@@ -120,13 +120,15 @@ proc dev::ck::exe {path} {
 }
 
 # Builds the `ztcl` program in a mode, one time in each run, and gives its path.
-# debug is the `ztcl` program of zig-out; safe and fast go to .dev/out/MODE, so a
-# release build replaces no file that another check reads.
+# debug is the `ztcl` program of zig-out, a build with the C API
+# (-Dcext=true): the suite and jit-diff use it. safe and
+# fast go to .dev/out/MODE, so a release build replaces no file that
+# another check reads.
 proc dev::ck::runner {{mode debug}} {
     set exe [exe ztcl]
     set stamp [file join [env DEV_RUN] .built-$mode]
     switch -- $mode {
-        debug {set prefix [dev::path zig-out]; set opt {}}
+        debug {set prefix [dev::path zig-out]; set opt -Dcext=true}
         safe {set prefix [dev::path .dev out safe]; set opt -Doptimize=ReleaseSafe}
         fast {set prefix [dev::path .dev out fast]; set opt -Doptimize=ReleaseFast}
         default {error "runner: no mode $mode (debug, safe, fast)"}

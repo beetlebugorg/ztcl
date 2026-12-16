@@ -43,7 +43,7 @@ tools/suite.sh set.test expr.test     # some files
 
 `tools/suite/suite-count.tcl` counts the tests of a file with a real `tclsh`, in a safe interpreter. `tools/suite/suite-scope.tsv` has the count and the scope of each file.
 
-`zig build suite-runner` builds `zig-out/bin/ztcl-suite`, the `ztcl` program with the test commands of `tools/build/suite_cmds.zig`: `testregexp`, `testevalex`, and the `testexpr` commands. Each one calls real ztcl code. The library, the default `ztcl` program, and the WebAssembly build do not have them.
+`ztcl --test-commands` adds the test commands of `src/cli/testcmds.zig`: `testregexp`, `testevalex`, `memory`, and the `testexpr` commands. In a build with the C API (`-Dcext=true`) it adds the commands of `src/cli/testcmds_capi.zig` too, and the program has the name `tcltest` of main.test. Each one calls real ztcl code. The library, the `ztcl` program without the option, and the WebAssembly build do not have them. `./dev suite run` gives the option to the Debug `ztcl` program of `zig build -Dcext=true`, so the Tcl 9.1 suite and jit-diff use one program. `zig build suite-runner` builds `zig-out/bin/ztcl-suite`, the same program with the commands on at all times, for a run on another system (docs/android.md).
 
 `tools/suite.sh` gives each test file a fresh root folder with a copy of the support scripts of the Tcl tests, and it deletes that folder after the file. It turns on each capability: `package`, `interp`, `clock`, `channels`, `file`, `event`, `socket`, and `exec`. The suite stays offline and inside the root folder:
 
@@ -73,7 +73,7 @@ tools/suite.sh -a -r zig-out/bin/ztcl-suite -o full.tsv
 `tools/suite/suite-buckets.tsv` puts each test that does not pass in one bucket: a bug in ztcl, a missing feature, a different message or -errorcode, Tcl internals, absent by design, another platform, or skipped by tclsh too. Regenerate the files in each PR that changes a count:
 
 ```sh
-zig build -Doptimize=ReleaseSafe -Dtcl-api=8.6 suite-runner
+zig build -Dcext=true
 ./dev suite pages -run
 ```
 
