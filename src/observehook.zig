@@ -90,6 +90,8 @@ pub inline fn aside(it: *Interp, f: *const fn (*anyopaque) callconv(.c) bool) bo
 }
 
 pub fn freeAside(it: *Interp) void {
+    // A target with no routine has no page allocator to name (wasm32).
+    if (comptime !aside_ok) return;
     const top = it.observe_slot.aside;
     if (top == 0) return;
     it.observe_slot.aside = 0;
@@ -144,12 +146,15 @@ pub const Copy = struct {
 
 /// Asks `it` to publish at its next limit check. Another thread calls it.
 pub fn request(it: *Interp) void {
-    if (aside_ok and @atomicLoad(usize, &it.observe_slot.aside, .acquire) == 0) {
-        if (std.heap.page_allocator.alloc(u8, aside_bytes)) |m| {
-            const top = @intFromPtr(m.ptr) + m.len;
-            if (@cmpxchgStrong(usize, &it.observe_slot.aside, 0, top, .release, .monotonic) != null)
-                std.heap.page_allocator.free(m);
-        } else |_| {}
+    // A target with no routine has no page allocator to name (wasm32).
+    if (comptime aside_ok) {
+        if (@atomicLoad(usize, &it.observe_slot.aside, .acquire) == 0) {
+            if (std.heap.page_allocator.alloc(u8, aside_bytes)) |m| {
+                const top = @intFromPtr(m.ptr) + m.len;
+                if (@cmpxchgStrong(usize, &it.observe_slot.aside, 0, top, .release, .monotonic) != null)
+                    std.heap.page_allocator.free(m);
+            } else |_| {}
+        }
     }
     it.observe_slot.want.store(true, .monotonic);
     @atomicStore(usize, &it.counter.trip, std.math.maxInt(usize), .monotonic);

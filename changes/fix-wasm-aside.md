@@ -1,0 +1,1 @@
+- The wasm libraries build again: the observe service names the page allocator of its stack only on the targets that switch stacks (#2484).
