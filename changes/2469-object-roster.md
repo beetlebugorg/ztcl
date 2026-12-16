@@ -1,0 +1,1 @@
+- **The end of an object takes constant time in the list of all objects** (#2469): the list of all objects and the instances of a class keep the slot of each object, and an end leaves a hole in place of a search and a shift. Havlak of Are We Fast Yet runs 16% fewer instructions (1.42e9 to 1.19e9 on x86-64), and the order of `info class instances` stays the same.

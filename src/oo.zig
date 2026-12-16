@@ -70,7 +70,7 @@ const Methods = std.StringArrayHashMapUnmanaged(*Method);
 const Class = struct {
     supers: std.ArrayList(*Object) = .empty,
     subs: std.ArrayList(*Object) = .empty,
-    instances: std.ArrayList(*Object) = .empty,
+    instances: Roster("inst_at") = .{},
     /// The call chains of the plain instances of the class
     /// (`plainObject`), valid for one epoch of the state. A new instance
     /// uses them at its first call (ztcl#2469). A hash of the method name
@@ -131,6 +131,10 @@ pub const Object = struct {
     /// class, and keeps no bytes for this cache.
     chains: ?*[chain_ways]ChainEntry = null,
     next_chain: u8 = 0,
+    /// The slot of the object in the list of all objects and in the
+    /// instances of its class (`Roster`).
+    all_at: u32 = no_slot,
+    inst_at: u32 = no_slot,
     /// The cells of the declared variables of the object: the global
     /// entry of each name that `::oo::Link` linked. Each cell counts one
     /// link for the object (`Interp.pinCell`), so an unset keeps its
@@ -168,6 +172,77 @@ const ObjMore = struct {
 };
 
 const no_more: ObjMore = .{};
+
+const no_slot = std.math.maxInt(u32);
+
+/// A list of objects in the order of their start, with a removal in
+/// constant time. Each object keeps its slot in the field `at`. A removal
+/// leaves a hole (null), and the list closes its holes when they are half
+/// of the slots. The list of all objects and the instances of a class are
+/// long in a program that makes and ends many objects: a search and a
+/// shift at each end took time in the square of the count (ztcl#2469).
+fn Roster(comptime at: []const u8) type {
+    return struct {
+        slots: std.ArrayList(?*Object) = .empty,
+        holes: usize = 0,
+
+        const Self = @This();
+
+        fn append(r: *Self, a: std.mem.Allocator, o: *Object) Error!void {
+            try r.slots.ensureUnusedCapacity(a, 1);
+            @field(o, at) = @intCast(r.slots.items.len);
+            r.slots.appendAssumeCapacity(o);
+        }
+
+        /// The count of the objects in the list.
+        fn count(r: *const Self) usize {
+            return r.slots.items.len - r.holes;
+        }
+
+        fn remove(r: *Self, o: *Object) void {
+            const i = @field(o, at);
+            if (i >= r.slots.items.len or r.slots.items[i] != o) return;
+            r.slots.items[i] = null;
+            @field(o, at) = no_slot;
+            r.holes += 1;
+            r.trim();
+            if (r.holes >= 32 and r.holes * 2 >= r.slots.items.len) r.compact();
+        }
+
+        /// Removes the holes at the end.
+        fn trim(r: *Self) void {
+            while (r.slots.items.len > 0 and r.slots.items[r.slots.items.len - 1] == null) {
+                r.slots.items.len -= 1;
+                r.holes -= 1;
+            }
+        }
+
+        /// The last object, or null when the list is empty.
+        fn last(r: *Self) ?*Object {
+            r.trim();
+            return if (r.slots.items.len == 0) null else r.slots.items[r.slots.items.len - 1];
+        }
+
+        /// Removes the last object and gives it.
+        fn pop(r: *Self) ?*Object {
+            const o = r.last() orelse return null;
+            r.slots.items.len -= 1;
+            @field(o, at) = no_slot;
+            return o;
+        }
+
+        fn compact(r: *Self) void {
+            var n: usize = 0;
+            for (r.slots.items) |x| if (x) |o| {
+                r.slots.items[n] = o;
+                @field(o, at) = @intCast(n);
+                n += 1;
+            };
+            r.slots.items.len = n;
+            r.holes = 0;
+        }
+    };
+}
 
 const chain_ways = 4;
 const inst_ways = 4;
@@ -235,7 +310,7 @@ pub const State = struct {
     defs: std.ArrayList(Def) = .empty,
     object_class: *Object = undefined,
     class_class: *Object = undefined,
-    all: std.ArrayList(*Object) = .empty,
+    all: Roster("all_at") = .{},
     /// A private method exists: a call looks for the private methods of
     /// its caller (TIP 500).
     has_private: bool = false,
@@ -1121,8 +1196,7 @@ fn destroyMode(it: *Interp, st: *State, o: *Object, run_dtor: bool, explicit: bo
     }
     o.dead = true;
     if (o.cls) |c| {
-        while (c.instances.items.len > 0) {
-            const x = c.instances.items[c.instances.items.len - 1];
+        while (c.instances.last()) |x| {
             if (x == o or x.dead or x.in_dtor) {
                 _ = c.instances.pop();
                 continue;
@@ -1141,8 +1215,11 @@ fn destroyMode(it: *Interp, st: *State, o: *Object, run_dtor: bool, explicit: bo
         // The classes and the objects that mix the class in end too, as
         // ReleaseClassContents of Tcl.
         var k: usize = 0;
-        while (k < st.all.items.len) {
-            const x = st.all.items[k];
+        while (k < st.all.slots.items.len) {
+            const x = st.all.slots.items[k] orelse {
+                k += 1;
+                continue;
+            };
             if (x.cls) |xc| if (has(xc.mixins.items, o)) {
                 drop(&xc.mixins, o);
                 if (!x.dead and !x.in_dtor and x != st.object_class and x != st.class_class) {
@@ -1162,9 +1239,9 @@ fn destroyMode(it: *Interp, st: *State, o: *Object, run_dtor: bool, explicit: bo
     }
     // The drops below and the restarts of the callers each scan the
     // list of all objects.
-    try cmds.chargeEntries(it, st.all.items.len);
-    if (o.class.cls) |cc| drop(&cc.instances, o);
-    drop(&st.all, o);
+    try cmds.chargeEntries(it, st.all.count());
+    if (o.class.cls) |cc| cc.instances.remove(o);
+    st.all.remove(o);
     try removeCommand(it, o, myCmd);
     it.epoch += 1;
     unpinCells(it, o);
@@ -1219,8 +1296,11 @@ fn removeCommand(it: *Interp, o: *Object, f: interp.NativeFn) Error!void {
 pub fn namespaceGone(it: *Interp, space: []const u8, prefix: []const u8) Error!void {
     const st: *State = @ptrCast(@alignCast(it.oo orelse return));
     var i: usize = 0;
-    while (i < st.all.items.len) {
-        const o = st.all.items[i];
+    while (i < st.all.slots.items.len) {
+        const o = st.all.slots.items[i] orelse {
+            i += 1;
+            continue;
+        };
         const inside = eql(o.ns, space) or std.mem.startsWith(u8, o.ns, prefix) or std.mem.startsWith(u8, o.name, prefix);
         if (inside and !o.dead and !o.in_dtor and o != st.object_class and o != st.class_class) {
             try destroy(it, st, o, true);
@@ -2871,8 +2951,7 @@ fn defineOne(it: *Interp, st: *State, sub_in: []const u8, argv: []const Value) E
         // The object stops being a class: its instances and its
         // subclasses end.
         const old = o.cls.?;
-        while (old.instances.items.len > 0) {
-            const x = old.instances.pop().?;
+        while (old.instances.pop()) |x| {
             if (x != o) try destroy(it, st, x, true);
         }
         while (old.subs.items.len > 0) try destroy(it, st, old.subs.pop().?, true);
@@ -2884,7 +2963,7 @@ fn defineOne(it: *Interp, st: *State, sub_in: []const u8, argv: []const Value) E
         try o.cls.?.supers.append(a, st.object_class);
         try st.object_class.cls.?.subs.append(a, o);
     }
-    drop(&o.class.cls.?.instances, o);
+    o.class.cls.?.instances.remove(o);
     o.class = c;
     try c.cls.?.instances.append(a, o);
     return Value.empty;
@@ -3231,9 +3310,10 @@ pub fn infoClass(it: *Interp, argv: []const Value) Error!Value {
     if (eql(s, "filters")) return strings(it, cls.filters.items);
     if (eql(s, "variables")) return strings(it, (try varsOption(it, args, "info class variables className ?-private?")).pick(cls.vars.items, cls.pvars.items));
     if (eql(s, "subclasses") or eql(s, "instances")) {
-        const list = if (eql(s, "instances")) cls.instances.items else cls.subs.items;
+        const list: []const ?*Object = if (eql(s, "instances")) cls.instances.slots.items else cls.subs.items;
         var out: std.ArrayList(Value) = .empty;
-        for (list) |x| {
+        for (list) |slot| {
+            const x = slot orelse continue;
             if (x.dead) continue;
             const n = try full(it, x);
             if (args.len > 1 and !cmds.globMatch(try it.str(args[1]), n, false)) continue;
