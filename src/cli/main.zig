@@ -478,7 +478,20 @@ fn cmdExit(it: *tcl.Interp, argv: []const tcl.Value, _: ?*tcl.interp.Cmd) tcl.Er
     if (argv.len > 2) return it.wrongArgs("exit ?returnCode?");
     var code: i64 = 0;
     if (argv.len == 2) code = argv[1].asInt() orelse return it.fail("expected integer but got \"{s}\"", .{try it.str(argv[1])});
-    leave(it, @truncate(@as(u64, @bitCast(code))));
+    leaveWide(it, @truncate(@as(u64, @bitCast(code))));
+}
+
+/// The exit status of a program on Windows has 32 bits: `exit 0x101`
+/// gives 257, as tclsh on Windows (exec-13.4 of Tcl 9.1). Other systems
+/// keep the low 8 bits.
+fn leaveWide(it: *tcl.Interp, code: u32) noreturn {
+    if (comptime builtin.os.tag == .windows) if (host.io != null) {
+        exit_out.flush() catch {};
+        report(it);
+        it.deinit();
+        std.os.windows.ntdll.RtlExitUserProcess(code);
+    };
+    leave(it, @truncate(code));
 }
 
 /// True for `--report`.

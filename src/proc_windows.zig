@@ -1070,7 +1070,9 @@ fn signalOf(code: u32) ?struct { []const u8, []const u8 } {
         0xC000001D => .{ "SIGILL", "illegal instruction" },
         0xC0000094, 0xC0000095 => .{ "SIGFPE", "floating-point exception" },
         0xC000013A => .{ "SIGINT", "interrupt" },
-        else => null,
+        // Another exception code of Windows is an abort in Tcl
+        // (exec-13.6 of Tcl 9.1).
+        else => if (code & 0xC0000000 == 0xC0000000) .{ "SIGABRT", "SIGABRT" } else null,
     };
 }
 
