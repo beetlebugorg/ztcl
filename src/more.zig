@@ -196,7 +196,7 @@ const SortCtx = struct {
 
     fn order(c: *SortCtx, x: Key, y: Key) std.math.Order {
         const o: std.math.Order = switch (c.mode) {
-            .ascii => asciiOrder(x.s, y.s),
+            .ascii => asciiOrder(x.s, y.s, c.it.tcl == .v8_6),
             .nocase => foldOrder(x.s, y.s),
             .dictionary => dictOrder(x.s, y.s),
             .integer => std.math.order(x.i, y.i),
@@ -283,6 +283,8 @@ const StrKey = struct { pre: u64, s: [*]const u8, len: u32, pos: u32 };
 const StrCtx = struct {
     mode: Mode,
     desc: bool,
+    /// Tcl 8.6: a NUL sorts as the byte 0xC0 (`asciiOrder`).
+    nul_high: bool,
 
     fn less(c: *const StrCtx, x: StrKey, y: StrKey) bool {
         const xs = x.s[0..x.len];
@@ -290,7 +292,7 @@ const StrCtx = struct {
         const o: std.math.Order = if (x.pre != y.pre) std.math.order(x.pre, y.pre) else switch (c.mode) {
             .nocase => foldOrder(xs, ys),
             .dictionary => dictOrder(xs, ys),
-            else => asciiOrder(xs, ys),
+            else => asciiOrder(xs, ys, c.nul_high),
         };
         return o == (if (c.desc) std.math.Order.gt else std.math.Order.lt);
     }
@@ -300,8 +302,11 @@ const StrCtx = struct {
 /// the byte 0xC0. Tcl keeps a NUL as the two bytes C0 80, so a NUL sorts
 /// after each ASCII character and before each other character. Valid
 /// UTF-8 has no byte 0xC0, so two strings that differ at a NUL differ at
-/// that byte. `string compare` keeps the order of the characters.
-fn asciiOrder(a: []const u8, b: []const u8) std.math.Order {
+/// that byte. `string compare` keeps the order of the characters. Tcl 9
+/// keeps a NUL as the byte 0, so with `nul_high` false a NUL sorts first
+/// (cmdIL-1.37 of Tcl 9.1).
+fn asciiOrder(a: []const u8, b: []const u8, nul_high: bool) std.math.Order {
+    if (!nul_high) return std.mem.order(u8, a, b);
     const n = @min(a.len, b.len);
     const i = std.mem.indexOfDiff(u8, a[0..n], b[0..n]) orelse return std.math.order(a.len, b.len);
     return std.math.order(nulHigh(a[i]), nulHigh(b[i]));
@@ -314,10 +319,10 @@ fn nulHigh(c: u8) u8 {
 /// The first 8 bytes of a string as a key whose order is the order of
 /// the strings when the keys differ: lower case for `-nocase`, a NUL as
 /// 0xC0 for `-ascii` (`asciiOrder`), and zeros after a short string.
-fn prefixOf(s: []const u8, lower: bool) u64 {
+fn prefixOf(s: []const u8, lower: bool, nul_high: bool) u64 {
     var b: [8]u8 = @splat(0);
     const n = @min(s.len, 8);
-    for (b[0..n], s[0..n]) |*d, c| d.* = if (lower) std.ascii.toLower(c) else nulHigh(c);
+    for (b[0..n], s[0..n]) |*d, c| d.* = if (lower) std.ascii.toLower(c) else if (nul_high) nulHigh(c) else c;
     return std.mem.readInt(u64, &b, .big);
 }
 
@@ -427,6 +432,7 @@ fn fastSort(it: *Interp, keys: []const Key, ctx: *const SortCtx) Error!Sorted {
             perm = p;
         },
         .ascii, .nocase, .dictionary => {
+            const nul_high = ctx.it.tcl == .v8_6;
             const sk = try a.alloc(StrKey, n);
             // A folded compare of non-ASCII text has no byte prefix.
             var wide = false;
@@ -436,9 +442,9 @@ fn fastSort(it: *Interp, keys: []const Key, ctx: *const SortCtx) Error!Sorted {
             };
             for (keys, sk, 0..) |k, *d, i| {
                 if (k.s.len > std.math.maxInt(u32)) return .none;
-                d.* = .{ .pre = if (ctx.mode == .dictionary or wide) 0 else prefixOf(k.s, ctx.mode == .nocase), .s = k.s.ptr, .len = @intCast(k.s.len), .pos = @intCast(i) };
+                d.* = .{ .pre = if (ctx.mode == .dictionary or wide) 0 else prefixOf(k.s, ctx.mode == .nocase, nul_high), .s = k.s.ptr, .len = @intCast(k.s.len), .pos = @intCast(i) };
             }
-            const sc: StrCtx = .{ .mode = ctx.mode, .desc = ctx.desc };
+            const sc: StrCtx = .{ .mode = ctx.mode, .desc = ctx.desc, .nul_high = nul_high };
             if (radix_strings and ctx.mode != .dictionary and !wide and n >= radix_min) {
                 try radixStrings(a, sk, &sc);
             } else listsort.sort(StrKey, sk, try a.alloc(StrKey, n / 2 + 1), &sc, StrCtx.less);
@@ -1826,4 +1832,17 @@ test "lsort: a NUL sorts after each ASCII character, as in Tcl 8.6" {
         \\set r
     );
     try std.testing.expectEqualStrings("2-1 2-127 2-0 2-233 1-98", try it.str(v));
+}
+
+test "lsort: a NUL sorts first in Tcl 9, as in cmdIL-1.37" {
+    var it: Interp = undefined;
+    try it.init(std.testing.allocator);
+    defer it.deinit();
+    it.tcl = .v9_1;
+    const v = try it.eval(
+        \\set r {}
+        \\foreach x [lsort -ascii [list \x7f \x00 \x80 \uffff]] {lappend r [scan $x %c]}
+        \\set r
+    );
+    try std.testing.expectEqualStrings("0 127 128 65535", try it.str(v));
 }
