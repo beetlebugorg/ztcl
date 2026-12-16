@@ -338,12 +338,13 @@ pub fn tick(now_us: i64) void {
 /// and the counts.
 pub fn describe(buf: []u8) []const u8 {
     const h = hop();
-    return std.fmt.bufPrint(buf, "{d}.{d}.{d}.{d}/{d}.{d}.{d}.{d} gw {d}.{d}.{d}.{d} hop {d}.{d}.{d}.{d} {s} tx {d} rx {d}", .{
+    return std.fmt.bufPrint(buf, "{d}.{d}.{d}.{d}/{d}.{d}.{d}.{d} gw {d}.{d}.{d}.{d} hop {d}.{d}.{d}.{d} {s} tx {d} rx {d} ab {d} k {d}", .{
         ip[0],                                      ip[1],     ip[2],     ip[3],
         mask[0],                                    mask[1],   mask[2],   mask[3],
         router[0],                                  router[1], router[2], router[3],
         h[0],                                       h[1],      h[2],      h[3],
-        if (hop_mac != null) "known" else "no MAC", sent,      received,
+        if (hop_mac != null) "known" else "no MAC", sent,      received,  @import("wifi.zig").rx_aborts,
+        k_got,
     }) catch "net";
 }
 

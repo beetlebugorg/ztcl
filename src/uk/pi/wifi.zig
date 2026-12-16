@@ -314,7 +314,7 @@ var tx_seq: u8 = 0;
 var credit: u8 = 1;
 var req_id: u16 = 0;
 var txbuf: [512]u8 align(4) = undefined;
-var rxbuf: [2048]u8 align(4) = undefined;
+var rxbuf: [16 * 1024]u8 align(4) = undefined;
 
 /// The F2 address of a transfer: the window of the chipcommon core with
 /// the 4-byte flag, as for function 1; the FIFO of F2 does not read it.
@@ -346,7 +346,9 @@ fn f2Send(channel: u8, payload: []const u8) bool {
 /// its payload (after the SDPCM header), or null.
 var rx_more = false;
 
-fn f2Recv() ?struct { channel: u8, data: []u8 } {
+const F2Frame = struct { channel: u8, data: []u8 };
+
+fn f2Recv() ?F2Frame {
     // The flag tells that frames came; it does not rise again for the
     // frames that wait behind the first one. So after a frame, the next
     // call reads again, until a read gives an empty header.
@@ -356,15 +358,16 @@ fn f2Recv() ?struct { channel: u8, data: []u8 } {
         _ = write32(sdio_core + int_status, frame_ind);
     }
     rx_more = false;
-    if (!sdio.cmd53(false, 2, f2_addr, rxbuf[0..4])) return null;
+    if (!sdio.cmd53(false, 2, f2_addr, rxbuf[0..4])) return abortFrame();
     const len = std.mem.readInt(u16, rxbuf[0..2], .little);
     const chk = std.mem.readInt(u16, rxbuf[2..4], .little);
-    if (len == 0 or len ^ chk != 0xffff or len < 12 or len > rxbuf.len) return null;
+    if (len == 0 and chk == 0) return null;
+    if (len ^ chk != 0xffff or len < 12 or len > rxbuf.len) return abortFrame();
     rx_more = true;
     var got: usize = 4;
     while (got < len) {
         const want = @min(512, ((len - got) + 3) & ~@as(usize, 3));
-        if (!sdio.cmd53(false, 2, f2_addr, rxbuf[got..][0..want])) return null;
+        if (!sdio.cmd53(false, 2, f2_addr, rxbuf[got..][0..want])) return abortFrame();
         got += want;
     }
     credit = rxbuf[9];
@@ -372,6 +375,23 @@ fn f2Recv() ?struct { channel: u8, data: []u8 } {
     if (hl < 12 or hl > len) return null;
     return .{ .channel = rxbuf[5] & 0x0f, .data = rxbuf[hl..len] };
 }
+
+/// Ends a frame that was read in part: a failed read, a bad header, or a
+/// frame larger than `rxbuf`. Else the next read starts in the middle of
+/// the frame, each header after it is bad, and no frame comes again.
+/// The bit RF_TERM of the frame control register of function 1 tells the
+/// chip to drop the rest of the frame.
+fn abortFrame() ?F2Frame {
+    _ = sdio.cmd52(true, 1, frame_ctrl, rf_term, null);
+    rx_aborts +%= 1;
+    rx_more = true;
+    return null;
+}
+
+const frame_ctrl = 0x1000d;
+const rf_term: u8 = 0x01;
+/// The count of the frames that `abortFrame` ended.
+pub var rx_aborts: u32 = 0;
 
 /// The state of the join, from the events of the chip.
 var joined = false;
@@ -552,6 +572,9 @@ fn join(ssid: []const u8, pass: []const u8) bool {
     // All events on.
     const mask: [16]u8 = @splat(0xff);
     _ = iovar("event_msgs", &mask);
+    // One frame for each read: no superframes (glom), which a burst of
+    // frames can make.
+    _ = iovarU32("bus:rxglom", 0);
     // The country: the world setting of the firmware.
     var cc: [12]u8 = @splat(0);
     @memcpy(cc[0..2], "XX");
