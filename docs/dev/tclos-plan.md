@@ -1,0 +1,48 @@
+# A small Tcl OS for the Raspberry Pi Zero 2 W: plan
+
+Issue #2440. The image boots from an SD card with no operating system. It runs ztcl and ztk on bare metal, and it drives the screen, the touch panel, the sound, and the disk. Any Tk or ztk app compiles as a unikernel: the build writes the files of the boot partition, and the board boots straight to the app.
+
+The test board is a Pi Zero 2 W (BCM2710A1, four Cortex-A53 cores, 512 MB) with an 800x480 HDMI panel and a USB touch panel (a Microchip AR1100 HID digitizer). Raspberry Pi OS on the same board runs the same apps in the direct mode of ztk today, and that is the reference for each step.
+
+## The approach
+
+ztcl and ztk already run with no operating system in one place: the wasm32-freestanding build, where the embedder gives the output, the clock, and the files. The bare-metal target is the same kind of build for aarch64. The board code takes the place of the embedder.
+
+ztk already draws with no display server: the direct mode has the CPU renderer (`src/render/cpu.zig`) and the backends of the Linux kernel (`src/platform/fbdev.zig`, `kms.zig`, `evdev.zig`, `touch.zig`). Each part of the board gets a backend of the same shape, so the code above the backends does not change.
+
+| Part | The Linux backend today | The bare-metal backend |
+|---|---|---|
+| Screen | `fbdev.zig`, `kms.zig` | A framebuffer from the mailbox of the VideoCore firmware |
+| GPU | `vulkan.zig` (and `metal.zig`, `d3d12.zig` on the other platforms) | A renderer for the V3D unit of the VideoCore IV, from the draw batches of `batch.zig` |
+| Touch | `evdev.zig`, `touch.zig` | A USB host driver (DWC2) and the HID report of a digitizer |
+| Sound | `src/audio/alsa.zig` | The PWM of the board with DMA |
+| Disk | the files of the host | The EMMC controller and a FAT32 file system |
+| Clock, timers | the clock of the host | The system timer and the generic timer of the CPU |
+| Output | stdout | The UART (mini UART or PL011) |
+
+## The parts, in order
+
+Each part is a step that lands on its own with its tests.
+
+1. **Boot and the UART.** A target `aarch64-freestanding` with a linker script at 0x80000, start code (park cores 1 to 3, set the stack, clear the BSS, drop to EL1), the exception vectors, and the UART. `puts` writes to the UART. Test: QEMU `raspi3b` prints the output of a Tcl script.
+2. **Memory and time.** The MMU with an identity map (normal memory with caches, device memory for the peripherals), an allocator over the free RAM, and the clock and the timers from the system timer. The event loop of ztcl (`after`, `vwait`) runs on the timer. Test: the unit tests of ztcl that need no host, in QEMU.
+3. **The screen.** The mailbox calls for the EDID, the size, the depth, and the address of a framebuffer. The CPU renderer of ztk draws a frame, and the backend copies the damaged rectangles. Test: a picture of the QEMU framebuffer compared with the headless renderer of ztk. This step is the base and the fallback of the next one.
+4. **The GPU.** A renderer of ztk for the V3D unit of the VideoCore IV, the GPU of the board. It takes the draw batches of `src/render/batch.zig`, as the Vulkan, Metal, and D3D12 renderers do. It writes the binning and rendering control lists, the shaders for the QPUs, and the textures of the glyph atlas and the images into GPU memory from the mailbox, and it renders into the framebuffer of step 3. The source is the VideoCore IV 3D Architecture Reference Guide of Broadcom, which is public. Test: QEMU has no V3D, so the board renders a set of scenes and the UART sends a checksum of each frame to the host, which compares it with the CPU renderer within a set tolerance.
+5. **The disk.** A driver of the EMMC controller (the SD protocol, single and multiple block reads and writes), the MBR partition table, and a FAT32 file system with long names. The data partition is the root folder of `file` and channels, as `fsroot` gives on the other targets. Test: QEMU with an SD image made on the host.
+6. **The touch.** A USB host driver for the DWC2 controller in host mode: the root port, control transfers, enumeration of one device, and interrupt transfers. A HID report parser turns the reports of a digitizer into the touch events of ztk. This is the largest part and the main risk; the board is the only test, since QEMU `raspi3b` has no USB touch device. A USB keyboard follows on the same driver.
+7. **The sound.** Two PWM pins of the header (GPIO 12 and 13, or 18 and 19) or an I2S audio HAT, fed by DMA from a ring buffer. The audio engine of ztcl (`src/audio/engine.zig`) gets a backend for it. HDMI audio comes later.
+8. **The build.** Any Tk or ztk app builds as a unikernel and boots straight to the app, with no change to the app; the legacy Tk names work, as on the other platforms of ztk. `ztk bundle --board pizero2w main.tcl [files]` writes the boot files, as `ztk bundle` writes an app for the other platforms. A project with `kind firmware` and `board pizero2w` in its `ztcl.project` does the same with `ztcl build`, which writes `kernel8.img`, `config.txt`, and the firmware files of the Raspberry Pi into `build/boot/`, with the scripts and the fonts of the app in the image. A page in `docs/` tells a user how to make the card.
+
+## Decisions
+
+- One core runs ztcl and ztk. The other three cores stay parked. Threads come later.
+- The firmware files of the Raspberry Pi (`bootcode.bin`, `start.elf`, `fixup.dat`) come from the firmware release of the Raspberry Pi Foundation, which permits redistribution. The build downloads them at a fixed version and hash, and the repo holds none of them.
+- The drivers follow the public documents only: the BCM2835 ARM peripherals document, the documentation of the mailbox property interface, the SD Physical Layer specification (the simplified version), the USB 2.0 and HID specifications, and the Microsoft FAT32 specification. No code comes from another project. Each source is in `docs/references/`.
+- The default interpreter does not change. The board build turns on `file`, channels, `clock`, and the event loop, since the image is the whole system and the user owns the board. It has no `exec`, no `socket`, and no `env`.
+- The full interpreter runs on the board, not the compiled subset of the AVR back end: ztk needs the interpreter, and the board has the memory for it.
+
+## Open items
+
+- Wi-Fi (the CYW43438 chip on SDIO) is outside this plan.
+- The GPU renderer is the default on the board. The CPU renderer stays as the fallback: for a GPU error at the start, and for the tests in QEMU.
+- A watchdog and a crash screen: what the board shows when a script stops with an error.
