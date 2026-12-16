@@ -106,6 +106,10 @@ pub const Channel = struct {
     rpos: usize = 0,
     wbuf: std.ArrayList(u8) = .empty,
     at_eof: bool = false,
+    /// `gets` in the mode auto ended a line at a CR that was the last
+    /// byte of the buffer: an LF that comes next is part of that line
+    /// end, as in Tcl.
+    auto_cr: bool = false,
     hit_eof: bool = false,
     /// The background `fcopy` (with `-command`) that reads from the
     /// channel, and the one that writes to it. Each direction is busy on
@@ -1676,6 +1680,14 @@ const Line = struct { line: []const u8, got_any: bool };
 
 /// Reads one line of `c` for `gets`. `got_any` is false at the end of
 /// the data, or for a partial line of a channel that does not block.
+/// Drops the LF after a CR that ended the last line of `gets` in the
+/// mode auto, when the LF came in a later read of the channel.
+fn dropAutoLf(c: *Channel, unit: usize) void {
+    if (!c.auto_cr or c.rpos >= c.rbuf.items.len) return;
+    c.auto_cr = false;
+    if (c.input == .auto and c.rbuf.items[c.rpos] == '\n') c.rpos += unit;
+}
+
 fn readLine(it: *Interp, c: *Channel) Error!Line {
     if (!c.readable) return it.fail("channel \"{s}\" wasn't opened for reading", .{c.name});
     try flushOut(it, c);
@@ -1688,6 +1700,8 @@ fn readLine(it: *Interp, c: *Channel) Error!Line {
     const unit: usize = if (c.enc != null and c.enc.? == .utf16) 2 else 1;
     var short = false;
     while (true) {
+        dropAutoLf(c, unit);
+        if (scan < c.rpos) scan = c.rpos;
         var k = scan;
         while (k + unit <= c.rbuf.items.len) : (k += unit) {
             const ch = c.rbuf.items[k];
@@ -1719,6 +1733,7 @@ fn readLine(it: *Interp, c: *Channel) Error!Line {
         line = try decode(it, c, c.rbuf.items[c.rpos..e], true);
         var next = e + unit;
         if (c.rbuf.items[e] == '\r' and next < c.rbuf.items.len and c.rbuf.items[next] == '\n' and c.input != .cr) next += unit;
+        c.auto_cr = c.input == .auto and c.rbuf.items[e] == '\r' and next >= c.rbuf.items.len and !c.at_eof;
         c.rpos = next;
     } else if (c.blocked) {
         // A partial line stays in the buffer for the next call. A bad
@@ -1854,6 +1869,7 @@ fn cmdRead(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
         // the file shows at the next read.
         if (!c.blocking and c.rbuf.items.len < c.rbuf.capacity) break;
     }
+    dropAutoLf(c, if (c.enc != null and c.enc.? == .utf16) 2 else 1);
     if (c.enc) |e| return readTable(it, c, e, want, nonl);
     var raw = c.rbuf.items[c.rpos..];
     if (want) |n| {
@@ -1882,6 +1898,7 @@ fn cmdRead(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
     if (c.binary and c.input == .lf) return readData(it, c, raw, nonl);
     const at = c.rpos;
     c.rpos += raw.len;
+    c.auto_cr = c.input == .auto and !c.binary and raw.len > 0 and raw[raw.len - 1] == '\r' and c.rpos >= c.rbuf.items.len;
     // The slice ends at a character, or at the end of the input: a
     // partial character at its end waits in the buffer above, so a cut
     // sequence in it is invalid.
