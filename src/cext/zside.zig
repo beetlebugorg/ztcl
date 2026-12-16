@@ -104,20 +104,36 @@ pub fn toModified(it: *Interp, s: []const u8) Error![]const u8 {
     return out;
 }
 
-/// `s` with each C0 80 as U+0000. With `copy`, the text is always a
-/// copy in the interp; else only text with a C0 80 is copied.
+/// `s` with each C0 80 as U+0000, and each byte that starts no valid
+/// UTF-8 sequence as the character of its value, as Tcl 9 reads the
+/// text of an object (`string length` of the bytes C0 3F is 2). With
+/// `copy`, the text is always a copy in the interp; else only text that
+/// changes is copied.
 pub fn fromModified(it: *Interp, s: []const u8, copy: bool) Error![]const u8 {
-    if (std.mem.indexOf(u8, s, "\xc0\x80") == null) return if (copy) try it.alloc().dupe(u8, s) else s;
-    const out = try it.alloc().alloc(u8, s.len);
+    // Valid UTF-8 has no C0 80: it stays as it is.
+    if (std.unicode.utf8ValidateSlice(s)) return if (copy) try it.alloc().dupe(u8, s) else s;
+    // A byte becomes at most 2 bytes.
+    const out = try it.alloc().alloc(u8, s.len * 2);
     var n: usize = 0;
     var i: usize = 0;
-    while (i < s.len) : (i += 1) {
-        out[n] = s[i];
+    while (i < s.len) {
         if (s[i] == 0xC0 and i + 1 < s.len and s[i + 1] == 0x80) {
             out[n] = 0;
-            i += 1;
+            n += 1;
+            i += 2;
+            continue;
         }
-        n += 1;
+        const len = std.unicode.utf8ByteSequenceLength(s[i]) catch 0;
+        if (len > 0 and i + len <= s.len) {
+            if (std.unicode.utf8Decode(s[i..][0..len])) |_| {
+                @memcpy(out[n..][0..len], s[i..][0..len]);
+                n += len;
+                i += len;
+                continue;
+            } else |_| {}
+        }
+        n += std.unicode.utf8Encode(s[i], out[n..]) catch unreachable;
+        i += 1;
     }
     return out[0..n];
 }

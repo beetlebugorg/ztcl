@@ -325,6 +325,29 @@ test "cext: the bridge keeps the kind of a value" {
     try std.testing.expectEqualStrings("a\x00b", items[2].str);
 }
 
+test "cext: a byte that starts no valid UTF-8 sequence is the character of its value (ztcl#2383)" {
+    if (comptime !supported) return error.SkipZigTest;
+    var it: Interp = undefined;
+    try it.init(std.testing.allocator);
+    defer it.deinit();
+    const cases = [_][2][]const u8{
+        .{ "ab", "ab" },
+        .{ "a\xc0\x80b", "a\x00b" },
+        .{ "\xc0?", "\u{c0}?" },
+        .{ "\xc0\x80\xa0", "\x00\u{a0}" },
+        .{ "foo\xe8\xa0", "foo\u{e8}\u{a0}" },
+        .{ "def\xe0\xa9ghi", "def\u{e0}\u{a9}ghi" },
+        .{ "\xe2\x82\xac", "\u{20ac}" },
+    };
+    for (cases) |c| {
+        const o = obj.Tcl_NewStringObj(c[0].ptr, @intCast(c[0].len));
+        obj.incr(o);
+        defer obj.decr(o);
+        const v = try fromObj(&it, o);
+        try std.testing.expectEqualStrings(c[1], try it.str(v));
+    }
+}
+
 test "cext: the typed call runs the variable operations on the core" {
     if (comptime !supported) return error.SkipZigTest;
     var it: Interp = undefined;
