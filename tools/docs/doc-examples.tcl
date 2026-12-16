@@ -175,6 +175,11 @@ proc docex::run {runner flags script cwd} {
     cd $cwd
     set failed [catch {exec -keepnewline $runner {*}$flags $script 2> $errfile} out opts]
     cd $here
+    # The runner writes UTF-8, and exec reads in the system encoding,
+    # which follows the locale: iso8859-1 with no LANG.
+    if {[encoding system] ne "utf-8"} {
+        set out [encoding convertfrom utf-8 [encoding convertto [encoding system] $out]]
+    }
     set err ""
     if {[file exists $errfile]} {
         set err [reference::readfile $errfile]
