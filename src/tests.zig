@@ -4292,6 +4292,9 @@ test "file link, readlink, attributes, and a new mtime and atime in host mode an
     try std.testing.expectEqualStrings("n.txt n.txt n.txt", try it.str(try it.eval("cd $d; list [file link -symbolic lnk n.txt] [file readlink lnk] [file link lnk]")));
     // The SELinux policy of Android refuses a hard link to the shell and to an app.
     if (comptime !@import("builtin").abi.isAndroid()) try std.testing.expectEqualStrings("n.txt 2", try it.str(try it.eval("list [file link -hard h n.txt] [file stat n.txt s; set s(nlink)]")));
+    // A relative target of a symbolic link is a path from the folder of
+    // the link, and of a hard link from the current folder (fCmd-28.21).
+    if (comptime @import("builtin").os.tag != .windows) try std.testing.expectEqualStrings("../n.txt 1 0", try it.str(try it.eval("file mkdir sub; list [file link -symbolic sub/up ../n.txt] [catch {file link -symbolic sub/l3 n.txt}] [catch {file link -hard sub/h2 n.txt}]")));
     const errs = [_][3][]const u8{
         .{ "file link -symbolic lnk n.txt", "could not create new link \"lnk\": that path already exists", "POSIX EEXIST {file already exists}" },
         .{ "file link -symbolic l2 nope.txt", "could not create new link \"l2\": target \"nope.txt\" doesn't exist", "POSIX ENOENT {no such file or directory}" },

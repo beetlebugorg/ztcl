@@ -203,7 +203,14 @@ pub fn link(it: *Interp, args: []const Value) Error!Value {
     // there can see.
     if (try exists(it, name)) return it.failCode("POSIX EEXIST {file already exists}", "could not create new link \"{s}\": that path already exists", .{name});
     if (!try exists(it, dirname(name))) return it.failCode("POSIX ENOENT {no such file or directory}", "could not create new link \"{s}\": no such file or directory", .{name});
-    if (!try exists(it, target)) {
+    // A relative target of a symbolic link is a path from the folder of
+    // the link, as the link reads it (fCmd-28.21); a hard link takes it
+    // from the current folder.
+    const seen = if (!on_windows and kind != .hard and target.len > 0 and target[0] != '/')
+        try std.fmt.allocPrint(a, "{s}/{s}", .{ dirname(name), target })
+    else
+        target;
+    if (!try exists(it, seen)) {
         return it.failCode("POSIX ENOENT {no such file or directory}", "could not create new link \"{s}\": target \"{s}\" doesn't exist", .{ name, target });
     }
     if (!it.fs.host) return it.failCode("POSIX EACCES {permission denied}", "could not create new link \"{s}\": links are not available in the root folder", .{name});
