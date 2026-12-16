@@ -94,6 +94,9 @@ pub fn build(b: *std.Build) void {
     const no_inline = b.option(bool, "no-inline", "Start each interpreter with the inline forms off, for a comparison") orelse false;
     gc_options.addOption(bool, "no_inline", no_inline);
     lib_options.addOption(bool, "no_inline", no_inline);
+    const no_limits = b.option(bool, "no-limits", "Experiment: no compute, memory, or nesting checks (ztcl#2504)") orelse false;
+    gc_options.addOption(bool, "no_limits", no_limits);
+    lib_options.addOption(bool, "no_limits", no_limits);
     // The version of build.zig.zon, for `ztcl version` and `ztcl --version`.
     gc_options.addOption([]const u8, "version", ztcl_version);
     lib_options.addOption([]const u8, "version", ztcl_version);

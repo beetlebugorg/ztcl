@@ -1371,9 +1371,11 @@ const Emitter = struct {
         // sets CF when the limit is 0, and a cold stub adds the step back
         // before the slow path (the rule `tier2-foreach-step`).
         const undo = try s.newLabel();
-        try s.aluMI(.sub, itAt(l.it_compute_limit), 1);
-        try s.jcc(.b, undo);
-        try e.undos.append(e.a, .{ .at = undo, .pc = pc, .to = slow_l, .limit = true });
+        if (comptime !nolim_) {
+            try s.aluMI(.sub, itAt(l.it_compute_limit), 1);
+            try s.jcc(.b, undo);
+            try e.undos.append(e.a, .{ .at = undo, .pc = pc, .to = slow_l, .limit = true });
+        }
         var k: usize = table.len;
         while (k > 0) {
             k -= 1;
@@ -1799,7 +1801,7 @@ const Emitter = struct {
                     try e.writePlace(k, kind, e.xplace(k));
                 }
                 try e.writeSlots();
-                if (x.refund > 0) try s.aluMI(.add, itAt(l.it_compute_limit), @intCast(x.refund));
+                if (!nolim_ and x.refund > 0) try s.aluMI(.add, itAt(l.it_compute_limit), @intCast(x.refund));
             }
             try s.movRI32(abi.arg1, @intCast(x.pc));
             try s.movRI32(abi.arg2, @intCast(e.depth(x.pc)));
@@ -2008,8 +2010,10 @@ pub fn assemble(a: Allocator, s: *Asm, code: *const vm.Code, info: *const verify
             // each exit gives the steps back (the rule
             // `tier2-part-check`).
             const back = try e.exit(pc, pt.steps);
-            try s.aluMI(.sub, Emitter.itAt(l.it_compute_limit), @intCast(pt.steps));
-            try s.jcc(.b, back);
+            if (comptime !nolim_) {
+                try s.aluMI(.sub, Emitter.itAt(l.it_compute_limit), @intCast(pt.steps));
+                try s.jcc(.b, back);
+            }
             // The memory check of a step, as in tier 1: a stop of the
             // thread (`thread.stopWorker`) stores zero in `mem_limit`, and
             // a loop with no call sees it only here. `rax` holds no value
@@ -2038,3 +2042,4 @@ pub fn assemble(a: Allocator, s: *Asm, code: *const vm.Code, info: *const verify
     try e.emitExits();
     try s.finish();
 }
+const nolim_ = @import("../interp.zig").no_limits;

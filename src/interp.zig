@@ -40,6 +40,7 @@ const gc = @import("gc.zig");
 /// is checked against a fresh lookup (docs/dev/design.md, the table of
 /// caches).
 pub const check_caches = @hasDecl(@import("build_options"), "check_caches") and @import("build_options").check_caches;
+pub const no_limits = @hasDecl(@import("build_options"), "no_limits") and @import("build_options").no_limits;
 pub const Value = value.Value;
 
 /// The return codes of Tcl other than "ok". The result of the
@@ -876,6 +877,7 @@ pub const Counting = struct {
     /// this check. So the cap holds inside one command, before the next
     /// limit check. A request above the cap sets `refused` and fails.
     fn fits(c: *Counting, more: usize) bool {
+        if (comptime no_limits) return true;
         const root: *const Interp = @alignCast(@fieldParentPtr("counter", c));
         if (c.used +| more <= root.mem_limit +| root.mem_limit) return true;
         // A cancel stores zero in `mem_limit` until the next check point.
@@ -2402,6 +2404,7 @@ pub const Interp = struct {
 
     /// Spends `cost` units at once, for work on large data.
     pub fn spendUnits(it: *Interp, cost: u64) Error!void {
+        if (comptime no_limits) return;
         var left = cost;
         while (left > it.compute_limit) {
             left -= it.compute_limit;
@@ -3786,8 +3789,10 @@ pub const Interp = struct {
         if (it.nest == 0) return it.hostCmd(c);
         const from_exec = gc.precise and it.gc.from_exec;
         if (gc.precise) it.gc.from_exec = false;
-        if (it.compute_limit == 0) try it.limitOut();
-        it.compute_limit -= 1;
+        if (comptime !nolim_) {
+            if (it.compute_limit == 0) try it.limitOut();
+            it.compute_limit -= 1;
+        }
         try it.checkMem();
         if (c.fast != .none and c.epoch == it.epoch and it.sameNs(c.ns)) {
             if (comptime check_caches) it.checkFast(c);
@@ -4484,8 +4489,10 @@ pub const Interp = struct {
     /// Runs a command given as a list of words.
     pub fn callWords(it: *Interp, argv: []const Value) Error!Value {
         if (argv.len == 0) return Value.empty;
-        if (it.compute_limit == 0) try it.limitOut();
-        it.compute_limit -= 1;
+        if (comptime !nolim_) {
+            if (it.compute_limit == 0) try it.limitOut();
+            it.compute_limit -= 1;
+        }
         const name = try it.str(argv[0]);
         const command = it.findCommand(name) orelse &it.missing;
         if (it.traces.hooks.items.len != 0) return trace.callHooked(it, command, argv, null);
@@ -4497,8 +4504,10 @@ pub const Interp = struct {
     /// value of its frame and `argv`.
     pub fn callWordsDirect(it: *Interp, argv: []const Value) Error!Value {
         if (argv.len == 0 or it.traces.hooks.items.len != 0) return it.callWords(argv);
-        if (it.compute_limit == 0) try it.limitOut();
-        it.compute_limit -= 1;
+        if (comptime !nolim_) {
+            if (it.compute_limit == 0) try it.limitOut();
+            it.compute_limit -= 1;
+        }
         const command = it.findCommand(try it.str(argv[0])) orelse &it.missing;
         it.markDirect(command, argv.ptr);
         defer it.clearDirect();
@@ -4542,8 +4551,10 @@ pub const Interp = struct {
             it.chunk = mark_chunk;
             it.top = mark_top;
         }
-        if (it.compute_limit == 0) try it.limitOut();
-        it.compute_limit -= 1;
+        if (comptime !nolim_) {
+            if (it.compute_limit == 0) try it.limitOut();
+            it.compute_limit -= 1;
+        }
         try it.checkMem();
         const argv = try it.stackAlloc(items.len);
         @memcpy(argv, items);
@@ -4821,8 +4832,10 @@ pub const Interp = struct {
             it.tail_words = null;
             const space = it.tail_ns;
             if (space.len > 0 and !it.namespaces.contains(space)) return it.fail("namespace \"::{s}\" not found", .{space});
-            if (it.compute_limit == 0) try it.limitOut();
-            it.compute_limit -= 1;
+            if (comptime !nolim_) {
+                if (it.compute_limit == 0) try it.limitOut();
+                it.compute_limit -= 1;
+            }
             const name = try it.str(it.tail_name);
             // A name that did not resolve yet resolves in the namespace of
             // the proc that scheduled it.
@@ -5867,3 +5880,4 @@ fn hasTopLoop(s: *const parse.Script) bool {
     }
     return false;
 }
+const nolim_ = no_limits;

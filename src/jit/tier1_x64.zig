@@ -410,8 +410,10 @@ pub const Emitter = struct {
         const s = e.s;
         const l = e.l;
         const restore = try s.newLabel();
-        try s.aluMI(.sub, itAt(l.it_compute_limit), 1);
-        try s.jcc(.b, restore);
+        if (comptime !nolim_) {
+            try s.aluMI(.sub, itAt(l.it_compute_limit), 1);
+            try s.jcc(.b, restore);
+        }
         try s.movRM(.rax, itAt(l.it_mem_trip));
         try s.aluRM(.cmp, .rax, itAt(l.it_mem_limit));
         try s.jcc(.ae, restore);
@@ -448,8 +450,10 @@ pub const Emitter = struct {
         // restore stub adds them back before the slow path (the rule
         // `tier1-guard-n` of `tools/jit/rules/x64.rules`).
         const restore = try s.newLabel();
-        try s.aluMI(.sub, itAt(l.it_compute_limit), @intCast(i.b));
-        try s.jcc(.b, restore);
+        if (comptime !nolim_) {
+            try s.aluMI(.sub, itAt(l.it_compute_limit), @intCast(i.b));
+            try s.jcc(.b, restore);
+        }
         try s.movRM(.rax, itAt(l.it_mem_trip));
         try s.aluRM(.cmp, .rax, itAt(l.it_mem_limit));
         try s.jcc(.ae, restore);
@@ -885,7 +889,9 @@ pub const Emitter = struct {
                 },
                 .restore => |c| {
                     s.bind(c.at);
-                    if (c.by == 1) try s.incM(itAt(e.l.it_compute_limit)) else try s.aluMI(.add, itAt(e.l.it_compute_limit), @intCast(c.by));
+                    if (comptime !nolim_) {
+                        if (c.by == 1) try s.incM(itAt(e.l.it_compute_limit)) else try s.aluMI(.add, itAt(e.l.it_compute_limit), @intCast(c.by));
+                    }
                     try s.jmp(c.slow);
                 },
                 .tier_up => |c| {
@@ -970,3 +976,4 @@ pub fn assemble(a: Allocator, s: *Asm, code: *const vm.Code, info: *const verify
     try e.emitEpilogue();
     try s.finish();
 }
+const nolim_ = @import("../interp.zig").no_limits;

@@ -1999,8 +1999,10 @@ noinline fn slowForeach(it: *Interp, code: *const Code, table: []const u32, item
 }
 
 pub inline fn step(it: *Interp) Error!void {
-    if (it.compute_limit == 0) try it.limitOut();
-    it.compute_limit -= 1;
+    if (comptime !nolim_) {
+        if (it.compute_limit == 0) try it.limitOut();
+        it.compute_limit -= 1;
+    }
     // Each value of this run is on the value stack or in a cell here.
     if (it.counter.trip >= it.mem_limit) try it.memPoint(true);
 }
@@ -2735,9 +2737,9 @@ pub inline fn opGuard(comptime named: Named, it: *Interp, f: *Frame, code: *cons
 /// instruction of the run allocates, so the count stays below the trip
 /// point at each check, and the `n` checks only use `n` units.
 pub inline fn checksPass(it: *Interp, n: u32) bool {
-    if (it.epoch != it.safe_epoch or it.compute_limit < n or it.counter.trip >= it.mem_limit) return false;
+    if (it.epoch != it.safe_epoch or (!nolim_ and it.compute_limit < n) or it.counter.trip >= it.mem_limit) return false;
     if (comptime interp.check_caches) _ = guardJumps(it);
-    it.compute_limit -= n;
+    if (comptime !nolim_) it.compute_limit -= n;
     return true;
 }
 
@@ -2973,7 +2975,7 @@ noinline fn lspliceOp(comptime drop: bool, it: *Interp, f: *Frame, code: *const 
     const first_cell = f.vars.items[i.a].cell.target();
     const units = spliceUnits(k);
     const cur: ?Value = blk: {
-        if (it.compute_limit < units or it.traces.vars != 0) break :blk null;
+        if ((!nolim_ and it.compute_limit < units) or it.traces.vars != 0) break :blk null;
         if (k and !isK(it, site.words[1].kind.single.script.cmds[0].words[0].kind.lit.str)) break :blk null;
         const v = switch (first_cell.v) {
             .val => |v| v,
@@ -2985,13 +2987,13 @@ noinline fn lspliceOp(comptime drop: bool, it: *Interp, f: *Frame, code: *const 
     };
     if (cur == null) {
         // The general path charges the unit of `set` again.
-        it.compute_limit += 1;
+        if (comptime !nolim_) it.compute_limit += 1;
         const r = try it.evalCmd(outer);
         if (!drop) stack[sp] = r;
         return;
     }
     const was_owned = first_cell.v == .owned;
-    it.compute_limit -= units;
+    if (comptime !nolim_) it.compute_limit -= units;
     if (k) first_cell.v = .{ .val = Value.empty };
     // The words after the list.
     const words = site.words[2..];
@@ -4031,3 +4033,4 @@ fn exec(comptime named: Named, it: *Interp, code: *const Code, stack: [*]Value, 
         ip += 1;
     }
 }
+const nolim_ = @import("interp.zig").no_limits;

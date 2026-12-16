@@ -546,8 +546,10 @@ pub fn bodyContext(it: *Interp, e: Error, cmd: ?*Cmd, i: usize, need_proc: bool,
 }
 
 pub fn step(it: *Interp) Error!void {
-    if (it.compute_limit == 0) try it.limitOut();
-    it.compute_limit -= 1;
+    if (comptime !nolim_) {
+        if (it.compute_limit == 0) try it.limitOut();
+        it.compute_limit -= 1;
+    }
     try it.checkMem();
 }
 
@@ -2598,3 +2600,4 @@ pub fn mathFuncs(it: *Interp, pattern: ?[]const u8) Error!Value {
     }.less);
     return value.wrapList(a, out.items);
 }
+const nolim_ = @import("interp.zig").no_limits;
