@@ -247,7 +247,7 @@ The file `tools/dev/lander/settings.tcl` names the default of each key. `tests/d
 
 ```sh
 ./dev gate once ztcl     # one run on origin/main
-./dev gate watch         # each hour, and each 10 min while a main is red
+./dev gate watch         # each hour; while a main is red, only the red repositories, each 10 min and within 1 min of a new commit on main
 ```
 
 A run does these steps:

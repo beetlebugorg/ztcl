@@ -87,6 +87,28 @@ check "green: the freeze goes" [file exists $work/freeze-t] 0
 check "green: one GREEN line" [lines GREEN] 1
 check "green: no worktree stays" [file exists $work/gate-t] 0
 
+# The watch loop: while main is red, a new commit on main starts a run
+# within -poll seconds, not after -redwait.
+proc waitFor {kind n} {
+    for {set i 0} {$i < 60} {incr i} {
+        if {[lines $kind] >= $n} { return 1 }
+        after 500
+    }
+    return 0
+}
+g $wc checkout -q -B red origin/main
+g $wc rm -q ok
+g $wc commit -q -m "Break main"
+g $wc push -q origin red:main
+set watch [exec sh $top/dev gate watch -redwait 600 -poll 1 >& $tmp/watch.log &]
+check "watch: red main seen" [waitFor RED 2] 1
+wfile $wc/ok "\n"
+g $wc add -A
+g $wc commit -q -m "Fix main again"
+g $wc push -q origin red:main
+check "watch: the fix gets a run before -redwait" [waitFor GREEN 2] 1
+catch {exec kill $watch}
+
 if {!$fails} { file delete -force $tmp }
 puts [expr {$fails ? "gate: $fails failed" : "gate: all passed"}]
 exit [expr {$fails > 0}]

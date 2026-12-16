@@ -176,6 +176,14 @@ proc dev::gate::once {repo} {
     }
 }
 
+# The commit of main on the remote of a repository, or "" when the remote
+# does not answer.
+proc dev::gate::head {repo} {
+    set src [dev::lander::checkout $repo]
+    if {[catch {exec git -C $src ls-remote origin refs/heads/main} out]} { return "" }
+    return [lindex $out 0]
+}
+
 dev::command gate {
     Compile and test main; a red main stops the lands but land/fix-*.
 }
@@ -190,23 +198,43 @@ dev::sub gate once {
 
 dev::sub gate watch {
     A run on each repository of the settings with gate steps every hour,
-    and every 10 min while a main is red.
+    and every 10 min while a main is red (only the red repositories, and
+    within -poll seconds of a new commit on a red main).
 } {
     -every 3600 "the seconds between two rounds while each main is green"
     -redwait 600 "the seconds between two rounds while a main is red"
+    -poll 60 "the seconds between two looks at a red main for a new commit"
     -once flag "one round, then stop"
 } {
+    # A red main holds every land of its repository, so a round while a
+    # main is red runs only the red repositories, and a new commit on a red
+    # main (the fix) starts its run within -poll seconds. A full round still
+    # runs each hour.
+    set red {}
+    set full 0
     while 1 {
-        set red 0
-        dict for {repo dir} [dev::lander::setting repos] {
+        if {[llength $red] && [clock seconds] - $full < $every} {
+            set repos $red
+        } else {
+            set repos [dict keys [dev::lander::setting repos]]
+            set full [clock seconds]
+        }
+        set red {}
+        foreach repo $repos {
             if {[dev::gate::stepsOf $repo] eq ""} continue
             if {[catch {dev::gate::once $repo} green]} {
                 dev::lander::event ERROR $repo "gate: [lindex [split $green \n] 0]"
                 set green 1
             }
-            if {!$green} { set red 1 }
+            if {!$green} { lappend red $repo }
         }
         if {$once} break
-        after [expr {($red ? $redwait : $every) * 1000}]
+        if {![llength $red]} { after [expr {$every * 1000}]; continue }
+        set heads [lmap repo $red { dev::gate::head $repo }]
+        set end [expr {[clock seconds] + $redwait}]
+        while {[clock seconds] < $end} {
+            after [expr {$poll * 1000}]
+            if {[lmap repo $red { dev::gate::head $repo }] ne $heads} break
+        }
     }
 }
