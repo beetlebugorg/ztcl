@@ -314,6 +314,21 @@ test "a request above twice the memory limit stops the script, and catch cannot 
     try std.testing.expectEqual(@as(?i64, 0), v.asInt());
 }
 
+test "binary format of a count up to 256 MiB stops at the memory limit" {
+    // The count is below the cap of a value, so only the memory limit
+    // stops it, before the allocation (binary-17.4).
+    var it: tcl.Interp = undefined;
+    try it.init(std.testing.allocator);
+    defer it.deinit();
+    it.gc.on = false;
+    it.mem_limit = 8 << 20;
+    try std.testing.expectError(error.TclError, it.eval("binary format a200000000 A"));
+    try std.testing.expectEqualStrings("the script used too much memory", try it.str(it.result));
+    try std.testing.expect(it.counter.mem_peak <= 2 * it.mem_limit);
+    try std.testing.expectError(error.TclError, it.eval("binary format a268435457 A"));
+    try std.testing.expectEqualStrings("the count of a binary field is too large", try it.str(it.result));
+}
+
 test "after a memory error, the next eval runs and the limit still holds" {
     // The bomb leaves `s` live above the limit. The next eval must run,
     // and a second bomb must stop at the hard cap.

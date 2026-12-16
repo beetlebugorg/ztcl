@@ -777,8 +777,10 @@ pub fn fromBytes(it: *Interp, b: []const u8) Error![]const u8 {
 
 const Field = struct { type: u8, unsigned: bool, count: ?usize, star: bool };
 
-/// The largest count of a field of `binary format` and of `binary scan`.
-const format_max: usize = 1 << 24;
+/// The largest count of a field of `binary format`: the size limit of
+/// a value, as for `string repeat` and the width of `format`, 256 MiB.
+/// The memory limit is checked before each allocation.
+const format_max: usize = 1 << 28;
 const scan_max: usize = std.math.maxInt(usize);
 
 /// The next field of a format, or null at its end. A count above `max`
