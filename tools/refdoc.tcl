@@ -555,6 +555,11 @@ proc refdoc::run {runner flags release items {setup {}}} {
     }
     try {
         catch {exec -ignorestderr -- $runner {*}$args} out
+        # The runner writes UTF-8, and exec reads in the system encoding,
+        # which follows the locale: iso8859-1 with no LANG.
+        if {[encoding system] ne "utf-8"} {
+            set out [encoding convertfrom utf-8 [encoding convertto [encoding system] $out]]
+        }
     } finally {
         if {[array exists ::env]} {
             foreach k {HOME XDG_DATA_HOME} {
