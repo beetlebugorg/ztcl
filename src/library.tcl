@@ -198,7 +198,12 @@ proc ::auto_load {cmd {namespace {}}} {
                 }
             }
         }
-        if {$round == 0 && ![::tcl::AutoWordIndex] && ![::auto_load_index]} {return 0}
+        # Both indexes load: the words add theirs at the first call, and
+        # the tclIndex files of auto_path still load then.
+        if {$round == 0} {
+            set words [::tcl::AutoWordIndex]
+            if {![::auto_load_index] && !$words} {return 0}
+        }
     }
     return 0
 }
@@ -221,6 +226,7 @@ proc ::tcl::AutoWordIndex {} {
 # Reads the tclIndex file of each folder of auto_path into auto_index,
 # once for each value of auto_path. Gives 1 when it read a new file.
 proc ::auto_load_index {} {
+    variable ::auto_index
     if {[info commands ::file] eq ""} {return 0}
     if {[info exists ::tcl::autoIndexPath] && $::tcl::autoIndexPath eq $::auto_path} {return 0}
     set ::tcl::autoIndexPath $::auto_path
