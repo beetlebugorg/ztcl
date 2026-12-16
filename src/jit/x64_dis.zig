@@ -206,6 +206,12 @@ fn relLen(f: Form) usize {
 /// Decodes the instruction at `code[at..]`.
 pub fn decode(scratch: Allocator, code: []const u8, at: usize) Ins {
     const rest = code[at..];
+    // A multi-byte NOP of the pad of a loop head (`Asm.alignTo`).
+    var k: usize = x64.nop_forms.len;
+    while (k >= 2) : (k -= 1) {
+        const f = x64.nop_forms[k - 1];
+        if (std.mem.startsWith(u8, rest, f)) return .{ .len = @intCast(k), .row = .{ .f = .nop_n, .k = @intCast(k), .bytes = "" } };
+    }
     var p: Parts = .{};
     const row = guess(rest, &p) orelse return .{ .len = 1 };
     const n = p.at;
@@ -300,7 +306,7 @@ pub fn text(a: Allocator, ins: Ins, code: []const u8, at: usize) ![]const u8 {
         .pop => std.fmt.allocPrint(a, "pop {s}", .{r64(ra)}),
         .int3 => a.dupe(u8, "int3"),
         .ud2 => a.dupe(u8, "ud2"),
-        .nop => a.dupe(u8, "nop"),
+        .nop, .nop_n => a.dupe(u8, "nop"),
         .movsd_xm => std.fmt.allocPrint(a, "movsd xmm{d}, {s}", .{ ra, try memText(a, "", rb, row.d) }),
         .movsd_mx => std.fmt.allocPrint(a, "movsd {s}, xmm{d}", .{ try memText(a, "", ra, row.d), rb }),
         .movapd => std.fmt.allocPrint(a, "movapd xmm{d}, xmm{d}", .{ ra, rb }),

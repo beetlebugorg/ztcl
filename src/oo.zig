@@ -258,9 +258,13 @@ const chain_ways = 4;
 const inst_ways = 4;
 const inst_sets = 8;
 
-/// The entries of the set of a method name in `Class.inst_chains`.
+/// The entries of the set of a method name in `Class.inst_chains`. The
+/// set comes from the length and the first and last bytes of the name:
+/// a full hash of the name at each call cost more than the search of
+/// the set (ztcl#2469).
 fn instSet(c: *Class, name: []const u8) []ChainEntry {
-    const set: usize = @intCast(std.hash.Wyhash.hash(0, name) & (inst_sets - 1));
+    const mix: usize = if (name.len == 0) 0 else name.len *% 7 +% name[0] +% @as(usize, name[name.len - 1]) *% 3;
+    const set: usize = mix & (inst_sets - 1);
     return c.inst_chains[set * inst_ways ..][0..inst_ways];
 }
 
@@ -1732,7 +1736,7 @@ fn run(it: *Interp, st: *State, call: *Call) Error!Value {
             const mark = try it.beginProcBody(call.argv, &.{ @intFromPtr(call.obj), @intFromPtr(call.chain.ptr), @intFromPtr(call.name.ptr), @intFromPtr(m), @intFromPtr(p) });
             defer it.endProcBody(mark);
             const info: FrameInfo = .{ .call = call, .m = m };
-            return it.callMethod(p, call.argv, call.skip, null, &info) catch |e| {
+            return it.callMethodFast(p, call.argv, call.skip, null, &info) catch |e| {
                 if (e == error.TclError and it.err.active) rewriteTrace(it, call, m) catch {};
                 return e;
             };

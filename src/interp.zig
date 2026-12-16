@@ -4945,21 +4945,44 @@ pub const Interp = struct {
         it.setNs(p.ns);
         f.space = p.ns;
         defer it.setNs(saved_ns);
-        try it.bindFast(f, bc, argv);
+        try it.bindFast(f, bc, argv[1..]);
         return vm.runStart(it, bc) catch |e| it.procEnd(e, argv, null);
     }
 
+    /// `callMethod` for a method with a compiled body, exactly one word
+    /// for each parameter, and no `args`: the frame reuses its cells, as
+    /// `runProcFast` does. The frame, the level, the namespace, the
+    /// declared variables, and the result are those of `runProc`.
+    pub fn callMethodFast(it: *Interp, p: *Proc, argv: []const Value, skip: usize, site: ?*const Cmd, method: *const anyopaque) Error!Value {
+        const bc = p.code orelse return it.callMethod(p, argv, skip, site, method);
+        if (gc.precise or p.has_args or argv.len - skip != p.params.len) return it.callMethod(p, argv, skip, site, method);
+        return it.procTail(it.runMethodFast(p, bc, argv, skip, site, method), site);
+    }
+
+    inline fn runMethodFast(it: *Interp, p: *Proc, bc: *vm.Code, argv: []const Value, skip: usize, site: ?*const Cmd, method: *const anyopaque) Error!Value {
+        const f = try it.takeFrame(argv);
+        defer it.popFrame();
+        it.linkLevel(f, p, site, .method);
+        f.lv.method = method;
+        const saved_ns = it.ns;
+        it.setNs(p.ns);
+        f.space = p.ns;
+        defer it.setNs(saved_ns);
+        try it.bindFast(f, bc, argv[skip..]);
+        if (comptime features.on("oo")) try @import("oo.zig").bindMethod(it, method);
+        return vm.run(it, bc) catch |e| it.procEnd(e, argv, null);
+    }
+
     /// Makes the cells of the frame `f` for the body `bc`: one cell for
-    /// each name, and the words of `argv` after the first in the cells
-    /// of the parameters.
-    inline fn bindFast(it: *Interp, f: *Frame, bc: *vm.Code, argv: []const Value) Error!void {
+    /// each name, and the words of `args` in the cells of the parameters.
+    inline fn bindFast(it: *Interp, f: *Frame, bc: *vm.Code, args: []const Value) Error!void {
         const names = bc.names;
-        const np = argv.len - 1;
+        const np = args.len;
         if (f.own_code == bc and f.own == names.len) {
             // The entries of the last call of this Code: the same names
             // and cells. Each cell gets the start value of a call.
             const entries = f.vars.items.ptr[0..names.len];
-            for (entries[0..np], argv[1..]) |e, v| e.cell.* = .{ .v = .{ .val = v } };
+            for (entries[0..np], args) |e, v| e.cell.* = .{ .v = .{ .val = v } };
             for (entries[np..]) |e| e.cell.* = .{};
             f.vars.items.len = names.len;
         } else {
@@ -4967,7 +4990,7 @@ pub const Interp = struct {
             if (f.vars.capacity < names.len) try f.vars.ensureTotalCapacity(it.alloc(), names.len);
             for (names, 0..) |name, k| {
                 const cell = try it.newCell();
-                if (k < np) cell.v = .{ .val = argv[k + 1] };
+                if (k < np) cell.v = .{ .val = args[k] };
                 f.vars.appendAssumeCapacity(.{ .name = name, .cell = cell });
             }
             f.own = @intCast(names.len);
@@ -4987,7 +5010,7 @@ pub const Interp = struct {
         it.setNs(p.ns);
         f.space = p.ns;
         errdefer it.setNs(saved_ns);
-        try it.bindFast(f, bc, argv);
+        try it.bindFast(f, bc, argv[1..]);
         return saved_ns;
     }
 

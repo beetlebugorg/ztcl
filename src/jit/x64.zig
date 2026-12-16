@@ -546,6 +546,26 @@ pub const Asm = struct {
         try s.byte(0x90);
     }
 
+    /// One NOP of `n` bytes, 1 to 9 (`nop_forms`).
+    pub fn nopN(s: *Asm, n: u8) Allocator.Error!void {
+        try s.reserve();
+        try s.put(nop_forms[n - 1]);
+    }
+
+    /// Pads with NOPs to the next multiple of `n` bytes (a power of two).
+    /// The fetch of the decoder reads aligned blocks of 32 bytes, so a
+    /// hot loop that starts on a block runs with fewer fetches (ztcl#2469).
+    /// Each NOP is one of the multi-byte forms of the manuals of Intel and
+    /// AMD, so a pad costs at most 2 instructions.
+    pub fn alignTo(s: *Asm, n: u32) Allocator.Error!void {
+        var left = (n - s.here() % n) % n;
+        while (left > 0) {
+            const k = @min(left, nop_forms.len);
+            try s.nopN(@intCast(k));
+            left -= k;
+        }
+    }
+
     // ---- SSE2 ----
 
     fn rmX(v: Xmm) Rm {
@@ -592,6 +612,20 @@ pub const Asm = struct {
 /// Each instruction form of the golden table. The operands of a row are
 /// `a` and `b` (register numbers), `d` (a displacement), `i` (an
 /// immediate), and `c` (a condition).
+/// The NOP of each length from 1 to 9 bytes, as the manuals of Intel and
+/// AMD give them. `Asm.alignTo` pads with them.
+pub const nop_forms = [_][]const u8{
+    &.{0x90},
+    &.{ 0x66, 0x90 },
+    &.{ 0x0F, 0x1F, 0x00 },
+    &.{ 0x0F, 0x1F, 0x40, 0x00 },
+    &.{ 0x0F, 0x1F, 0x44, 0x00, 0x00 },
+    &.{ 0x66, 0x0F, 0x1F, 0x44, 0x00, 0x00 },
+    &.{ 0x0F, 0x1F, 0x80, 0x00, 0x00, 0x00, 0x00 },
+    &.{ 0x0F, 0x1F, 0x84, 0x00, 0x00, 0x00, 0x00, 0x00 },
+    &.{ 0x66, 0x0F, 0x1F, 0x84, 0x00, 0x00, 0x00, 0x00, 0x00 },
+};
+
 pub const Form = enum {
     mov_rr64,
     mov_rr32,
@@ -641,6 +675,8 @@ pub const Form = enum {
     int3,
     ud2,
     nop,
+    /// A NOP of `k` bytes, 2 to 9, from `nop_forms`.
+    nop_n,
     movsd_xm,
     movsd_mx,
     movapd,
@@ -723,6 +759,7 @@ pub fn encodeRow(s: *Asm, row: Row) Allocator.Error!void {
         .int3 => try s.int3(),
         .ud2 => try s.ud2(),
         .nop => try s.nop(),
+        .nop_n => try s.nopN(row.k),
         .movsd_xm => try s.movsdXM(xa, mb),
         .movsd_mx => try s.movsdMX(ma, xb),
         .movapd => try s.movapd(xa, xb),

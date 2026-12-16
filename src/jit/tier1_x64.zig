@@ -1067,6 +1067,8 @@ pub fn assemble(a: Allocator, s: *Asm, code: *const vm.Code, info: *const verify
             entries[pc] = no_entry;
             continue;
         }
+        // A loop head starts a block of 32 bytes of the fetch (ztcl#2469).
+        if (std.mem.indexOfScalar(u32, info.loop_heads, @intCast(pc)) != null) try s.alignTo(32);
         s.bind(labels[pc]);
         entries[pc] = s.here();
         s.mark(@intCast(pc));

@@ -9213,4 +9213,7 @@ pub const rows = [_]Row{
     .{ .f = .int3, .bytes = "\xcc" },
     .{ .f = .ud2, .bytes = "\x0f\x0b" },
     .{ .f = .nop, .bytes = "\x90" },
+    .{ .f = .nop_n, .k = 2, .bytes = "\x66\x90" },
+    .{ .f = .nop_n, .k = 5, .bytes = "\x0f\x1f\x44\x00\x00" },
+    .{ .f = .nop_n, .k = 9, .bytes = "\x66\x0f\x1f\x84\x00\x00\x00\x00\x00" },
 };
