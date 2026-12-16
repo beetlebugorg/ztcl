@@ -49,6 +49,12 @@ const Method = struct {
     /// `::oo::Link` links them only when a lookup by name in the frame
     /// of the method misses (`flushLazy`).
     lazy: []const []const u8 = &.{},
+    /// The declared variables that the text of the body has, which the
+    /// call links before the body runs (`bindMethod`), when the body has
+    /// no `::oo::Link` command: each name is plain. `bound` tells such a
+    /// method from one whose body links by command.
+    bind: []const []const u8 = &.{},
+    bound: bool = false,
     forward: []const Value = &.{},
     native: ?Native = null,
     /// The export flag, or null for the rule of the name.
@@ -1461,7 +1467,19 @@ fn procOf(it: *Interp, st: *State, m: *Method) Error!*interp.Proc {
     const a = it.alloc();
     var body = m.body;
     m.lazy = &.{};
-    if (vars.len > 0 or pvars.len > 0) {
+    m.bind = &.{};
+    m.bound = false;
+    if (vars.len > 0 and pvars.len == 0 and plainNames(vars)) {
+        // Each name is plain: the call links the names (`bindMethod`),
+        // and the body stays as it is.
+        const body_text = try it.str(m.body);
+        var bind: std.ArrayList([]const u8) = .empty;
+        var lazy: std.ArrayList([]const u8) = .empty;
+        for (vars) |v| try (if (std.mem.indexOf(u8, body_text, v) == null) &lazy else &bind).append(a, v);
+        m.bind = bind.items;
+        m.lazy = lazy.items;
+        m.bound = true;
+    } else if (vars.len > 0 or pvars.len > 0) {
         // The declared variables link at the start of the body, on the
         // first line, so the line numbers of the body stay.
         var text: std.ArrayList(u8) = .empty;
@@ -1971,6 +1989,32 @@ fn cmdLink(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
         }
     }
     return Value.empty;
+}
+
+/// True when no name has ":" or "(": such a name links with no command.
+fn plainNames(names: []const []const u8) bool {
+    for (names) |v| if (std.mem.indexOfAny(u8, v, ":(") != null) return false;
+    return true;
+}
+
+/// Links the declared variables of the method of a method frame `data`
+/// (`FrameInfo`) in the new frame, before its body runs: the work of
+/// `::oo::Link` for a method whose body has no such command.
+pub fn bindMethod(it: *Interp, data: *const anyopaque) Error!void {
+    const info: *const FrameInfo = @ptrCast(@alignCast(data));
+    const m = info.m;
+    if (!m.bound) return;
+    const owner = linkOwner(it);
+    for (m.bind) |name| try linkDeclared(it, owner, it.ns, name, null);
+    if (m.lazy.len == 0) return;
+    const c = @constCast(info.call);
+    if (c.level == it.frame.level and c.lazy_frame == null) {
+        if (owner != null) {
+            c.lazy_frame = it.frame;
+            c.lazy = m.lazy;
+            it.lazy_links += 1;
+        } else for (m.lazy) |name| try linkDeclared(it, null, it.ns, name, null);
+    }
 }
 
 /// The object of the method that runs when the current namespace is its

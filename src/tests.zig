@@ -6925,6 +6925,29 @@ test "an object keeps its own definitions apart, and a plain object keeps no byt
     try std.testing.expect(@sizeOf(@import("oo.zig").Object) <= 144);
 }
 
+test "a call links the plain declared variables of a method before its body (ztcl#2469)" {
+    var it: tcl.Interp = undefined;
+    try it.init(std.testing.allocator);
+    defer it.deinit();
+    // The line of an error, a name that the body reads by a dynamic name,
+    // and `info vars`, as in tclsh.
+    try std.testing.expectEqualStrings("{    (class \"::B\" method \"boom\" line 3)} 2 {{x y} 3}", try evalStr(&it,
+        \\oo::class create B {
+        \\    variable x y
+        \\    constructor {} { set x 1; set y 2 }
+        \\    method boom {} {
+        \\        set x 3
+        \\        error bad
+        \\    }
+        \\    method dyn {n} { set $n }
+        \\    method lv {} { list [lsort [info vars]] $x }
+        \\}
+        \\set b [B new]
+        \\catch {$b boom} m o
+        \\list [lsearch -inline -glob [split [dict get $o -errorinfo] \n] {*line*}] [$b dyn y] [$b lv]
+    ));
+}
+
 test "a method reads an object variable that an unset removed and a set made again (ztcl#2460)" {
     var it: tcl.Interp = undefined;
     try it.init(std.testing.allocator);

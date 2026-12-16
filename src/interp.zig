@@ -4956,6 +4956,8 @@ pub const Interp = struct {
             const cell = try it.newCell();
             try it.addEntry(.{ .name = name, .cell = cell });
         }
+        // The declared variables of a method link before its body runs.
+        if (comptime features.on("oo")) if (method) |mi| try @import("oo.zig").bindMethod(it, mi);
         return vm.run(it, bc) catch |e| it.procEnd(e, argv, lambda);
     }
 
