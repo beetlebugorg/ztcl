@@ -895,6 +895,7 @@ fn cmdProc(it: *Interp, argv: []const Value, cmd: ?*Cmd) Error!Value {
     const name = try it.qualify(given);
     const space = ns.qualifiers(name);
     if (space.len > 0 and !it.namespaces.contains(space) and !ns.isDying(it, space)) return it.failCode("TCL VALUE COMMAND", "can't create procedure \"{s}\": unknown namespace", .{given});
+    if (space.len > 0) try it.reviveNs(space);
     const p = try makeProc(it, argv[2], argv[3]);
     if (cmd) |c| try infoframe.procOrigin(it, p, c);
     // The proc runs in the namespace of its name.

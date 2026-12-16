@@ -4349,6 +4349,19 @@ pub const Interp = struct {
         // A namespace that a script deleted while it ran stays out of
         // the table: its name is the one of `ns_dying`.
         for (it.ns_dying.items) |d| if (std.mem.eql(u8, d, name)) return d;
+        return it.addNs(name);
+    }
+
+    /// Makes the namespace `name` again when a script deleted it while
+    /// it ran, as a proc of a dying namespace does in Tcl 9.1: the
+    /// namespace exists after the script leaves it (basic-15.3,
+    /// Tcl bug 24d7f1a695). `leftDying` then keeps it.
+    pub fn reviveNs(it: *Interp, name: []const u8) Allocator.Error!void {
+        if (name.len == 0 or it.namespaces.contains(name)) return;
+        _ = try it.addNs(name);
+    }
+
+    fn addNs(it: *Interp, name: []const u8) Allocator.Error![]const u8 {
         const copy = try it.alloc().dupe(u8, name);
         const rec = try it.alloc().create(ns_mod.Namespace);
         rec.* = .{ .name = copy, .parent = &it.global_ns };
