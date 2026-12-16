@@ -338,7 +338,7 @@ fn sameName(a: []const u8, b: []const u8) bool {
 }
 
 fn full(it: *Interp, o: *const Object) Error![]const u8 {
-    return std.fmt.allocPrint(it.alloc(), "::{s}", .{o.name});
+    return std.mem.concat(it.alloc(), u8, &.{ "::", o.name });
 }
 
 fn fullV(it: *Interp, o: *const Object) Error!Value {
@@ -399,8 +399,8 @@ fn state(it: *Interp) Error!*State {
     for ([_]*Object{ obj, cls }) |o| {
         _ = try it.internNs(o.ns);
         try command(it, o.name, objCmd, o, false);
-        try command(it, try std.fmt.allocPrint(a, "{s}::my", .{o.ns}), myCmd, o, false);
-        if (it.tcl9()) try command(it, try std.fmt.allocPrint(a, "{s}::myclass", .{o.ns}), myClassCmd, o, false);
+        try command(it, try std.mem.concat(a, u8, &.{ o.ns, "::my" }), myCmd, o, false);
+        if (it.tcl9()) try command(it, try std.mem.concat(a, u8, &.{ o.ns, "::myclass" }), myClassCmd, o, false);
     }
     const om = &obj.cls.?.methods;
     try native(it, om, obj, "destroy", mDestroy, true);
@@ -1142,8 +1142,8 @@ fn newObject(it: *Interp, st: *State, class: *Object, name_in: ?[]const u8, ns_i
     try class.cls.?.instances.append(a, o);
     try st.all.append(a, o);
     try command(it, key, objCmd, o, fresh);
-    try command(it, try std.fmt.allocPrint(a, "{s}::my", .{o.ns}), myCmd, o, fresh);
-    if (it.tcl9()) try command(it, try std.fmt.allocPrint(a, "{s}::myclass", .{o.ns}), myClassCmd, o, fresh);
+    try command(it, try std.mem.concat(a, u8, &.{ o.ns, "::my" }), myCmd, o, fresh);
+    if (it.tcl9()) try command(it, try std.mem.concat(a, u8, &.{ o.ns, "::myclass" }), myClassCmd, o, fresh);
     return o;
 }
 
@@ -1245,7 +1245,7 @@ fn destroyMode(it: *Interp, st: *State, o: *Object, run_dtor: bool, explicit: bo
     try removeCommand(it, o, myCmd);
     it.epoch += 1;
     unpinCells(it, o);
-    const words = try a.dupe(Value, &.{ .{ .str = "namespace" }, .{ .str = "delete" }, .{ .str = try std.fmt.allocPrint(a, "::{s}", .{o.ns}) } });
+    const words = try a.dupe(Value, &.{ .{ .str = "namespace" }, .{ .str = "delete" }, .{ .str = try std.mem.concat(a, u8, &.{ "::", o.ns }) } });
     const saved = it.result;
     // The namespace of an object whose destructor ran: `namespace delete`
     // can take its fast path (`ns.NsIndex`).
@@ -2205,7 +2205,7 @@ fn linkCell(it: *Interp, owner: ?*Object, space: []const u8, name: []const u8) E
         for (o.cells) |l| if (sameName(l.name, name)) return .{ l.cell, true };
     }
     const a = it.alloc();
-    const cell = try it.globalEntry(try std.fmt.allocPrint(a, "{s}::{s}", .{ space, name }));
+    const cell = try it.globalEntry(try std.mem.concat(a, u8, &.{ space, "::", name }));
     if (owner) |o| if (!o.dead and o.cells.len < max_cells) {
         // The list grows by one: most objects have few variables.
         const cells = try a.alloc(LinkCell, o.cells.len + 1);
@@ -2239,7 +2239,7 @@ fn mEval(it: *Interp, _: *State, call: *Call, args: []const Value) Error!Value {
     const words = try a.alloc(Value, args.len + 3);
     words[0] = .{ .str = "namespace" };
     words[1] = .{ .str = "eval" };
-    words[2] = .{ .str = try std.fmt.allocPrint(a, "::{s}", .{call.obj.ns}) };
+    words[2] = .{ .str = try std.mem.concat(a, u8, &.{ "::", call.obj.ns }) };
     @memcpy(words[3..], args);
     // The script runs in a frame of the method, as in Tcl: `self` works
     // there.
@@ -3269,7 +3269,7 @@ pub fn infoObject(it: *Interp, argv: []const Value) Error!Value {
         const c = try needClass(it, args[1]);
         return .{ .int = @intFromBool(isA(o, c)) };
     }
-    if (eql(s, "namespace")) return .{ .str = try std.fmt.allocPrint(a, "::{s}", .{o.ns}) };
+    if (eql(s, "namespace")) return .{ .str = try std.mem.concat(a, u8, &.{ "::", o.ns }) };
     if (eql(s, "mixins")) return objNames(it, o.rd().mixins.items);
     if (eql(s, "filters")) return strings(it, o.rd().filters.items);
     if (eql(s, "variables")) return strings(it, (try varsOption(it, args, "info object variables objName ?-private?")).pick(o.rd().vars.items, o.rd().pvars.items));

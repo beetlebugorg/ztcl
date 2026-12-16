@@ -1094,7 +1094,7 @@ pub fn deleteSpaces(it: *Interp, args: []const Value) Error!Value {
         it.ns_index.invalidate();
         // The global namespace loses each command, child, and
         // variable, as TclTeardownNamespace of Tcl; it stays itself.
-        const prefix = if (space.len == 0) "" else try std.fmt.allocPrint(a, "{s}::", .{space});
+        const prefix = if (space.len == 0) "" else try std.mem.concat(a, u8, &.{ space, "::" });
         // Each part below is a scan of a whole table.
         try cmds.chargeEntries(it, it.namespaces.count() +| it.commands.count() +| it.global.vars.items.len);
         // The objects of the namespace end first.
@@ -1206,7 +1206,7 @@ fn fastDelete(it: *Interp, space: []const u8) Error!bool {
     const have = it.commands.countIn(space);
     if (have != 0) {
         for ([_][]const u8{ "myclass", "my" }) |tail_name| {
-            const k = try std.fmt.allocPrint(a, "{s}::{s}", .{ space, tail_name });
+            const k = try std.mem.concat(a, u8, &.{ space, "::", tail_name });
             if (it.commands.contains(k)) {
                 own[n_own] = k;
                 n_own += 1;

@@ -1,0 +1,1 @@
+- **The full names of commands, variables, and namespaces of objects come from a plain copy** (#2469): the hot paths of objects and namespaces made each name such as `ns::name` with the formatter of the standard library, which costs several times a copy. Havlak of Are We Fast Yet runs 12% fewer instructions, and DeltaBlue 3%.
