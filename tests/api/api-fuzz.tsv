@@ -1421,7 +1421,7 @@
 8.6	{zlib compress x 1x} {} {}	1 {expected integer but got "1x"} {TCL VALUE NUMBER}	differs
 8.6	{zlib compress 1x} {} {}	0 x3¬\0\0\0Ü\0ª {}	same
 8.6	{zlib compress 1x 99999999999999999999} {} {}	1 {expected integer but got "99999999999999999999"} {TCL VALUE NUMBER}	differs
-8.6	{zlib compress 99999999999999999999} {} {}	0 x³Ä\0.Öu {}	differs
+8.6	{zlib compress 99999999999999999999} {} {}	0 x³´Ä\0.Öu {}	same
 8.6	{zlib compress 99999999999999999999 1.5} {} {}	1 {expected integer but got "1.5"} {TCL VALUE NUMBER}	differs
 8.6	{zlib compress 1.5} {} {}	0 x3Ô3\0'\0 {}	same
 8.6	{zlib compress 1.5 -1} {} {}	1 {level must be 0 to 9} NONE	differs
@@ -1429,7 +1429,7 @@
 8.6	{zlib compress -1 end-1} {} {}	1 {expected integer but got "end-1"} {TCL VALUE NUMBER}	differs
 8.6	{zlib compress end-1} {} {}	0 xKÍKÑ5\0m {}	same
 8.6	{zlib compress end-1 {a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a}} {} {}	1 {expected integer but got "a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a"} {TCL VALUE NUMBER}	differs
-8.6	{zlib compress {a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a}} {} {}	0 xKT\0©ad© {}	differs
+8.6	{zlib compress {a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a}} {} {}	0 xKTH\0©ad© {}	same
 8.6	{zlib compress {a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a} {{a {b c}} {d {e {f}}}}} {} {}	1 {expected integer but got "{a {b c}} {d {e {f}}}"} {TCL VALUE NUMBER}	differs
 8.6	{zlib compress {{a {b c}} {d {e {f}}}}} {} {}	0 x«NT¨NRH®­U¨NQ¨NU¨N«­­\0R\\]Î {}	same
 8.6	{zlib compress {{a {b c}} {d {e {f}}}} {a 1 b 2}} {} {}	1 {expected integer but got "a 1 b 2"} {TCL VALUE NUMBER}	differs
@@ -1479,7 +1479,7 @@
 8.6	{zlib deflate x 1x} {} {}	1 {expected integer but got "1x"} {TCL VALUE NUMBER}	differs
 8.6	{zlib deflate 1x} {} {}	0 3¬\0\0 {}	same
 8.6	{zlib deflate 1x 99999999999999999999} {} {}	1 {expected integer but got "99999999999999999999"} {TCL VALUE NUMBER}	differs
-8.6	{zlib deflate 99999999999999999999} {} {}	0 ³Ä\0 {}	differs
+8.6	{zlib deflate 99999999999999999999} {} {}	0 ³´Ä\0 {}	same
 8.6	{zlib deflate 99999999999999999999 1.5} {} {}	1 {expected integer but got "1.5"} {TCL VALUE NUMBER}	differs
 8.6	{zlib deflate 1.5} {} {}	0 3Ô3\0 {}	same
 8.6	{zlib deflate 1.5 -1} {} {}	1 {level must be 0 to 9} NONE	differs
@@ -1487,7 +1487,7 @@
 8.6	{zlib deflate -1 end-1} {} {}	1 {expected integer but got "end-1"} {TCL VALUE NUMBER}	differs
 8.6	{zlib deflate end-1} {} {}	0 KÍKÑ5\0 {}	same
 8.6	{zlib deflate end-1 {a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a}} {} {}	1 {expected integer but got "a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a"} {TCL VALUE NUMBER}	differs
-8.6	{zlib deflate {a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a}} {} {}	0 KT\0 {}	differs
+8.6	{zlib deflate {a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a}} {} {}	0 KTH\0 {}	same
 8.6	{zlib deflate {a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a} {{a {b c}} {d {e {f}}}}} {} {}	1 {expected integer but got "{a {b c}} {d {e {f}}}"} {TCL VALUE NUMBER}	differs
 8.6	{zlib deflate {{a {b c}} {d {e {f}}}}} {} {}	0 «NT¨NRH®­U¨NQ¨NU¨N«­­\0 {}	same
 8.6	{zlib deflate {{a {b c}} {d {e {f}}}} {a 1 b 2}} {} {}	1 {expected integer but got "a 1 b 2"} {TCL VALUE NUMBER}	differs
@@ -1531,33 +1531,33 @@
 8.6	{zlib inflate -no_such_option} {} {}	1 {data error} {TCL ZLIB DATA}	same
 8.6	{zlib inflate -no_such_option {}} {} {}	1 {expected integer but got ""} {TCL VALUE NUMBER}	differs
 8.6	{zlib gzip} {} {}	1 {wrong # args: should be "zlib gzip data ?-level level? ?-header header?"} {TCL WRONGARGS}	same
-8.6	{zlib gzip {}} {} {}	0 \0\0\0\0\0\0ÿ\0\0\0\0\0\0\0\0\0 {}	differs
+8.6	{zlib gzip {}} {} {}	0 \0\0\0\0\0\0\0\0\0\0\0\0\0\0\0 {}	same
 8.6	{zlib gzip {} x} {} {}	1 {wrong # args: should be "zlib gzip data ?-level level? ?-header header?"} {TCL WRONGARGS}	same
-8.6	{zlib gzip x} {} {}	0 \0\0\0\0\0\0ÿ«\0\0Ü\0\0\0 {}	differs
+8.6	{zlib gzip x} {} {}	0 \0\0\0\0\0\0«\0\0Ü\0\0\0 {}	same
 8.6	{zlib gzip x 1x} {} {}	1 {wrong # args: should be "zlib gzip data ?-level level? ?-header header?"} {TCL WRONGARGS}	same
-8.6	{zlib gzip 1x} {} {}	0 \0\0\0\0\0\0ÿ3¬\0\0CìZÙ\0\0\0 {}	differs
+8.6	{zlib gzip 1x} {} {}	0 \0\0\0\0\0\03¬\0\0CìZÙ\0\0\0 {}	same
 8.6	{zlib gzip 1x 99999999999999999999} {} {}	1 {wrong # args: should be "zlib gzip data ?-level level? ?-header header?"} {TCL WRONGARGS}	same
-8.6	{zlib gzip 99999999999999999999} {} {}	0 \0\0\0\0\0\0ÿ³Ä\0ÁX5\0\0\0 {}	differs
+8.6	{zlib gzip 99999999999999999999} {} {}	0 \0\0\0\0\0\0³´Ä\0ÁX5\0\0\0 {}	same
 8.6	{zlib gzip 99999999999999999999 1.5} {} {}	1 {wrong # args: should be "zlib gzip data ?-level level? ?-header header?"} {TCL WRONGARGS}	same
-8.6	{zlib gzip 1.5} {} {}	0 {\0\0\0\0\0\0ÿ3Ô3\0º\\\0\0\0} {}	differs
+8.6	{zlib gzip 1.5} {} {}	0 {\0\0\0\0\0\03Ô3\0º\\\0\0\0} {}	same
 8.6	{zlib gzip 1.5 -1} {} {}	1 {wrong # args: should be "zlib gzip data ?-level level? ?-header header?"} {TCL WRONGARGS}	differs
-8.6	{zlib gzip -1} {} {}	0 \0\0\0\0\0\0ÿÓ5\0*H-0\0\0\0 {}	differs
+8.6	{zlib gzip -1} {} {}	0 \0\0\0\0\0\0Ó5\0*H-0\0\0\0 {}	same
 8.6	{zlib gzip -1 end-1} {} {}	1 {wrong # args: should be "zlib gzip data ?-level level? ?-header header?"} {TCL WRONGARGS}	same
-8.6	{zlib gzip end-1} {} {}	0 \0\0\0\0\0\0ÿKÍKÑ5\09¶#r\0\0\0 {}	differs
+8.6	{zlib gzip end-1} {} {}	0 \0\0\0\0\0\0KÍKÑ5\09¶#r\0\0\0 {}	same
 8.6	{zlib gzip end-1 {a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a}} {} {}	1 {wrong # args: should be "zlib gzip data ?-level level? ?-header header?"} {TCL WRONGARGS}	same
-8.6	{zlib gzip {a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a}} {} {}	0 \0\0\0\0\0\0ÿKT\0qtõ\0\0 {}	differs
+8.6	{zlib gzip {a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a}} {} {}	0 \0\0\0\0\0\0KTH\0qtõ\0\0 {}	same
 8.6	{zlib gzip {a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a} {{a {b c}} {d {e {f}}}}} {} {}	1 {wrong # args: should be "zlib gzip data ?-level level? ?-header header?"} {TCL WRONGARGS}	same
-8.6	{zlib gzip {{a {b c}} {d {e {f}}}}} {} {}	0 \0\0\0\0\0\0ÿ«NT¨NRH®­U¨NQ¨NU¨N«­­\0iä\0\0\0 {}	differs
+8.6	{zlib gzip {{a {b c}} {d {e {f}}}}} {} {}	0 \0\0\0\0\0\0«NT¨NRH®­U¨NQ¨NU¨N«­­\0iä\0\0\0 {}	same
 8.6	{zlib gzip {{a {b c}} {d {e {f}}}} {a 1 b 2}} {} {}	1 {wrong # args: should be "zlib gzip data ?-level level? ?-header header?"} {TCL WRONGARGS}	same
-8.6	{zlib gzip {a 1 b 2}} {} {}	0 \0\0\0\0\0\0ÿKT0THR0\0\\}Ér\0\0\0 {}	differs
+8.6	{zlib gzip {a 1 b 2}} {} {}	0 \0\0\0\0\0\0KT0THR0\0\\}Ér\0\0\0 {}	same
 8.6	{zlib gzip {a 1 b 2} hé中😀} {} {}	1 {wrong # args: should be "zlib gzip data ?-level level? ?-header header?"} {TCL WRONGARGS}	same
-8.6	{zlib gzip hé中😀} {} {}	0 \0\0\0\0\0\0ÿËx©Ë\0\00±ÏY\0\0\0 {}	differs
+8.6	{zlib gzip hé中😀} {} {}	0 \0\0\0\0\0\0Ëx©Ë\0\00±ÏY\0\0\0 {}	differs
 8.6	{zlib gzip hé中😀 a\0b} {} {}	1 {wrong # args: should be "zlib gzip data ?-level level? ?-header header?"} {TCL WRONGARGS}	same
-8.6	{zlib gzip a\0b} {} {}	0 \0\0\0\0\0\0ÿKdH\0qxè\0\0\0 {}	differs
+8.6	{zlib gzip a\0b} {} {}	0 \0\0\0\0\0\0KdH\0qxè\0\0\0 {}	same
 8.6	{zlib gzip a\0b ::no_such_var} {} {}	1 {wrong # args: should be "zlib gzip data ?-level level? ?-header header?"} {TCL WRONGARGS}	same
-8.6	{zlib gzip ::no_such_var} {} {}	0 {\0\0\0\0\0\0ÿ³²ÊË/.MÎ/K,\0í»ù\r\0\0\0} {}	differs
+8.6	{zlib gzip ::no_such_var} {} {}	0 {\0\0\0\0\0\0³²ÊË/.MÎ/K,\0í»ù\r\0\0\0} {}	same
 8.6	{zlib gzip ::no_such_var -no_such_option} {} {}	1 {wrong # args: should be "zlib gzip data ?-level level? ?-header header?"} {TCL WRONGARGS}	same
-8.6	{zlib gzip -no_such_option} {} {}	0 \0\0\0\0\0\0ÿÓÍË/.MÎÏ/(ÉÌÏ\0Æ«¬\0\0\0 {}	differs
+8.6	{zlib gzip -no_such_option} {} {}	0 \0\0\0\0\0\0ÓÍË/.MÎÏ/(ÉÌÏ\0Æ«¬\0\0\0 {}	same
 8.6	{zlib gzip -no_such_option {}} {} {}	1 {wrong # args: should be "zlib gzip data ?-level level? ?-header header?"} {TCL WRONGARGS}	same
 8.6	{zlib gunzip} {} {}	1 {wrong # args: should be "zlib gunzip data ?-headerVar varName?"} {TCL WRONGARGS}	same
 8.6	{zlib gunzip {}} {} {}	1 {stream error} {TCL ZLIB STREAM}	same
@@ -4748,7 +4748,7 @@
 8.6	{info cmdcount ::no_such_var -no_such_option} {} {}	1 {wrong # args: should be "info cmdcount"} {TCL WRONGARGS}	same
 8.6	{info cmdcount -no_such_option} {} {}	1 {wrong # args: should be "info cmdcount"} {TCL WRONGARGS}	same
 8.6	{info cmdcount -no_such_option {}} {} {}	1 {wrong # args: should be "info cmdcount"} {TCL WRONGARGS}	same
-8.6	{info patchlevel} {} {}	0 8.6.16 {}	differs
+8.6	{info patchlevel} {} {}	0 8.6.16 {}	same
 8.6	{info patchlevel {}} {} {}	1 {wrong # args: should be "info patchlevel"} {TCL WRONGARGS}	same
 8.6	{info patchlevel {} x} {} {}	1 {wrong # args: should be "info patchlevel"} {TCL WRONGARGS}	same
 8.6	{info patchlevel x} {} {}	1 {wrong # args: should be "info patchlevel"} {TCL WRONGARGS}	same
@@ -6811,7 +6811,7 @@
 9.1	{zlib compress x 1x} {} {}	1 {expected integer but got "1x"} {TCL VALUE NUMBER}	same
 9.1	{zlib compress 1x} {} {}	0 x3¬\0\0\0Ü\0ª {}	same
 9.1	{zlib compress 1x 99999999999999999999} {} {}	1 {expected integer but got "99999999999999999999"} {TCL VALUE NUMBER}	differs
-9.1	{zlib compress 99999999999999999999} {} {}	0 x³Ä\0.Öu {}	differs
+9.1	{zlib compress 99999999999999999999} {} {}	0 x³´Ä\0.Öu {}	same
 9.1	{zlib compress 99999999999999999999 1.5} {} {}	1 {expected integer but got "1.5"} {TCL VALUE NUMBER}	same
 9.1	{zlib compress 1.5} {} {}	0 x3Ô3\0'\0 {}	same
 9.1	{zlib compress 1.5 -1} {} {}	1 {level must be 0 to 9} NONE	differs
@@ -6819,7 +6819,7 @@
 9.1	{zlib compress -1 end-1} {} {}	1 {expected integer but got "end-1"} {TCL VALUE NUMBER}	same
 9.1	{zlib compress end-1} {} {}	0 xKÍKÑ5\0m {}	same
 9.1	{zlib compress end-1 {a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a}} {} {}	1 {expected integer but got a list} {TCL VALUE NUMBER}	same
-9.1	{zlib compress {a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a}} {} {}	0 xKT\0©ad© {}	differs
+9.1	{zlib compress {a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a}} {} {}	0 xKTH\0©ad© {}	same
 9.1	{zlib compress {a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a} {{a {b c}} {d {e {f}}}}} {} {}	1 {expected integer but got a list} {TCL VALUE NUMBER}	same
 9.1	{zlib compress {{a {b c}} {d {e {f}}}}} {} {}	0 x«NT¨NRH®­U¨NQ¨NU¨N«­­\0R\\]Î {}	same
 9.1	{zlib compress {{a {b c}} {d {e {f}}}} {a 1 b 2}} {} {}	1 {expected integer but got a list} {TCL VALUE NUMBER}	same
@@ -6869,7 +6869,7 @@
 9.1	{zlib deflate x 1x} {} {}	1 {expected integer but got "1x"} {TCL VALUE NUMBER}	same
 9.1	{zlib deflate 1x} {} {}	0 3¬\0\0 {}	same
 9.1	{zlib deflate 1x 99999999999999999999} {} {}	1 {expected integer but got "99999999999999999999"} {TCL VALUE NUMBER}	differs
-9.1	{zlib deflate 99999999999999999999} {} {}	0 ³Ä\0 {}	differs
+9.1	{zlib deflate 99999999999999999999} {} {}	0 ³´Ä\0 {}	same
 9.1	{zlib deflate 99999999999999999999 1.5} {} {}	1 {expected integer but got "1.5"} {TCL VALUE NUMBER}	same
 9.1	{zlib deflate 1.5} {} {}	0 3Ô3\0 {}	same
 9.1	{zlib deflate 1.5 -1} {} {}	1 {level must be 0 to 9} NONE	differs
@@ -6877,7 +6877,7 @@
 9.1	{zlib deflate -1 end-1} {} {}	1 {expected integer but got "end-1"} {TCL VALUE NUMBER}	same
 9.1	{zlib deflate end-1} {} {}	0 KÍKÑ5\0 {}	same
 9.1	{zlib deflate end-1 {a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a}} {} {}	1 {expected integer but got a list} {TCL VALUE NUMBER}	same
-9.1	{zlib deflate {a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a}} {} {}	0 KT\0 {}	differs
+9.1	{zlib deflate {a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a}} {} {}	0 KTH\0 {}	same
 9.1	{zlib deflate {a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a} {{a {b c}} {d {e {f}}}}} {} {}	1 {expected integer but got a list} {TCL VALUE NUMBER}	same
 9.1	{zlib deflate {{a {b c}} {d {e {f}}}}} {} {}	0 «NT¨NRH®­U¨NQ¨NU¨N«­­\0 {}	same
 9.1	{zlib deflate {{a {b c}} {d {e {f}}}} {a 1 b 2}} {} {}	1 {expected integer but got a list} {TCL VALUE NUMBER}	same
@@ -6921,33 +6921,33 @@
 9.1	{zlib inflate -no_such_option} {} {}	1 {data error} {TCL ZLIB DATA}	same
 9.1	{zlib inflate -no_such_option {}} {} {}	1 {expected integer but got ""} {TCL VALUE NUMBER}	same
 9.1	{zlib gzip} {} {}	1 {wrong # args: should be "zlib gzip data ?-level level? ?-header header?"} {TCL WRONGARGS}	same
-9.1	{zlib gzip {}} {} {}	0 \0\0\0\0\0\0ÿ\0\0\0\0\0\0\0\0\0 {}	differs
+9.1	{zlib gzip {}} {} {}	0 \0\0\0\0\0\0\0\0\0\0\0\0\0\0\0 {}	same
 9.1	{zlib gzip {} x} {} {}	1 {wrong # args: should be "zlib gzip data ?-level level? ?-header header?"} {TCL WRONGARGS}	same
-9.1	{zlib gzip x} {} {}	0 \0\0\0\0\0\0ÿ«\0\0Ü\0\0\0 {}	differs
+9.1	{zlib gzip x} {} {}	0 \0\0\0\0\0\0«\0\0Ü\0\0\0 {}	same
 9.1	{zlib gzip x 1x} {} {}	1 {wrong # args: should be "zlib gzip data ?-level level? ?-header header?"} {TCL WRONGARGS}	same
-9.1	{zlib gzip 1x} {} {}	0 \0\0\0\0\0\0ÿ3¬\0\0CìZÙ\0\0\0 {}	differs
+9.1	{zlib gzip 1x} {} {}	0 \0\0\0\0\0\03¬\0\0CìZÙ\0\0\0 {}	same
 9.1	{zlib gzip 1x 99999999999999999999} {} {}	1 {wrong # args: should be "zlib gzip data ?-level level? ?-header header?"} {TCL WRONGARGS}	same
-9.1	{zlib gzip 99999999999999999999} {} {}	0 \0\0\0\0\0\0ÿ³Ä\0ÁX5\0\0\0 {}	differs
+9.1	{zlib gzip 99999999999999999999} {} {}	0 \0\0\0\0\0\0³´Ä\0ÁX5\0\0\0 {}	same
 9.1	{zlib gzip 99999999999999999999 1.5} {} {}	1 {wrong # args: should be "zlib gzip data ?-level level? ?-header header?"} {TCL WRONGARGS}	same
-9.1	{zlib gzip 1.5} {} {}	0 {\0\0\0\0\0\0ÿ3Ô3\0º\\\0\0\0} {}	differs
+9.1	{zlib gzip 1.5} {} {}	0 {\0\0\0\0\0\03Ô3\0º\\\0\0\0} {}	same
 9.1	{zlib gzip 1.5 -1} {} {}	1 {wrong # args: should be "zlib gzip data ?-level level? ?-header header?"} {TCL WRONGARGS}	differs
-9.1	{zlib gzip -1} {} {}	0 \0\0\0\0\0\0ÿÓ5\0*H-0\0\0\0 {}	differs
+9.1	{zlib gzip -1} {} {}	0 \0\0\0\0\0\0Ó5\0*H-0\0\0\0 {}	same
 9.1	{zlib gzip -1 end-1} {} {}	1 {wrong # args: should be "zlib gzip data ?-level level? ?-header header?"} {TCL WRONGARGS}	same
-9.1	{zlib gzip end-1} {} {}	0 \0\0\0\0\0\0ÿKÍKÑ5\09¶#r\0\0\0 {}	differs
+9.1	{zlib gzip end-1} {} {}	0 \0\0\0\0\0\0KÍKÑ5\09¶#r\0\0\0 {}	same
 9.1	{zlib gzip end-1 {a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a}} {} {}	1 {wrong # args: should be "zlib gzip data ?-level level? ?-header header?"} {TCL WRONGARGS}	same
-9.1	{zlib gzip {a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a}} {} {}	0 \0\0\0\0\0\0ÿKT\0qtõ\0\0 {}	differs
+9.1	{zlib gzip {a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a}} {} {}	0 \0\0\0\0\0\0KTH\0qtõ\0\0 {}	same
 9.1	{zlib gzip {a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a a} {{a {b c}} {d {e {f}}}}} {} {}	1 {wrong # args: should be "zlib gzip data ?-level level? ?-header header?"} {TCL WRONGARGS}	same
-9.1	{zlib gzip {{a {b c}} {d {e {f}}}}} {} {}	0 \0\0\0\0\0\0ÿ«NT¨NRH®­U¨NQ¨NU¨N«­­\0iä\0\0\0 {}	differs
+9.1	{zlib gzip {{a {b c}} {d {e {f}}}}} {} {}	0 \0\0\0\0\0\0«NT¨NRH®­U¨NQ¨NU¨N«­­\0iä\0\0\0 {}	same
 9.1	{zlib gzip {{a {b c}} {d {e {f}}}} {a 1 b 2}} {} {}	1 {wrong # args: should be "zlib gzip data ?-level level? ?-header header?"} {TCL WRONGARGS}	same
-9.1	{zlib gzip {a 1 b 2}} {} {}	0 \0\0\0\0\0\0ÿKT0THR0\0\\}Ér\0\0\0 {}	differs
+9.1	{zlib gzip {a 1 b 2}} {} {}	0 \0\0\0\0\0\0KT0THR0\0\\}Ér\0\0\0 {}	same
 9.1	{zlib gzip {a 1 b 2} hé中😀} {} {}	1 {wrong # args: should be "zlib gzip data ?-level level? ?-header header?"} {TCL WRONGARGS}	same
-9.1	{zlib gzip hé中😀} {} {}	0 \0\0\0\0\0\0ÿËx©Ë\0\00±ÏY\0\0\0 {}	differs
+9.1	{zlib gzip hé中😀} {} {}	0 \0\0\0\0\0\0Ëx©Ë\0\00±ÏY\0\0\0 {}	differs
 9.1	{zlib gzip hé中😀 a\0b} {} {}	1 {wrong # args: should be "zlib gzip data ?-level level? ?-header header?"} {TCL WRONGARGS}	same
-9.1	{zlib gzip a\0b} {} {}	0 \0\0\0\0\0\0ÿKdH\0qxè\0\0\0 {}	differs
+9.1	{zlib gzip a\0b} {} {}	0 \0\0\0\0\0\0KdH\0qxè\0\0\0 {}	same
 9.1	{zlib gzip a\0b ::no_such_var} {} {}	1 {wrong # args: should be "zlib gzip data ?-level level? ?-header header?"} {TCL WRONGARGS}	same
-9.1	{zlib gzip ::no_such_var} {} {}	0 {\0\0\0\0\0\0ÿ³²ÊË/.MÎ/K,\0í»ù\r\0\0\0} {}	differs
+9.1	{zlib gzip ::no_such_var} {} {}	0 {\0\0\0\0\0\0³²ÊË/.MÎ/K,\0í»ù\r\0\0\0} {}	same
 9.1	{zlib gzip ::no_such_var -no_such_option} {} {}	1 {wrong # args: should be "zlib gzip data ?-level level? ?-header header?"} {TCL WRONGARGS}	same
-9.1	{zlib gzip -no_such_option} {} {}	0 \0\0\0\0\0\0ÿÓÍË/.MÎÏ/(ÉÌÏ\0Æ«¬\0\0\0 {}	differs
+9.1	{zlib gzip -no_such_option} {} {}	0 \0\0\0\0\0\0ÓÍË/.MÎÏ/(ÉÌÏ\0Æ«¬\0\0\0 {}	same
 9.1	{zlib gzip -no_such_option {}} {} {}	1 {wrong # args: should be "zlib gzip data ?-level level? ?-header header?"} {TCL WRONGARGS}	same
 9.1	{zlib gunzip} {} {}	1 {wrong # args: should be "zlib gunzip data ?-headerVar varName?"} {TCL WRONGARGS}	differs
 9.1	{zlib gunzip {}} {} {}	1 {stream error} {TCL ZLIB STREAM}	same
