@@ -457,9 +457,10 @@ pub fn hostPrefix(it: *const Interp, path: []const u8) ?[]const u8 {
 /// Windows (`setWindowsPaths`): `\` is the native separator, and a path
 /// can start with a drive.
 /// True when the files ignore case: a file system of Windows, with each
-/// path rule. A file system in memory tells case apart.
+/// path rule, or of macOS, as glob of tclsh matches them there
+/// (filesystem-12.1 of Tcl 9.1). A file system in memory tells case apart.
 pub fn caseless(it: *Interp) bool {
-    return on_win and !inMem(it);
+    return (on_win or on_mac) and !inMem(it);
 }
 
 pub fn winSyntax(it: *const Interp) bool {
@@ -584,28 +585,33 @@ fn followName(a: std.mem.Allocator, cur: *std.ArrayList(u8), w: []const u8, link
 
 /// The path of a normal path for a script: in host mode the path itself,
 /// and in the jail `/` and the path below the root.
-/// On Windows, `rel` (a path of `normal`) with the case of each name on
-/// the disk, as `file normalize` gives in tclsh (filesystem-11.2): the
-/// file system ignores case, so `A.TXT` names the file `a.txt`. The
+/// On Windows and macOS, `rel` (a path of `normal`) with the case of each
+/// name on the disk, as `file normalize` gives in tclsh (filesystem-11.2):
+/// the file system ignores case, so `A.TXT` names the file `a.txt`. The
 /// first name that does not exist and the names after it stay as they
 /// are. Elsewhere `rel` as it is.
 pub fn diskCase(it: *Interp, rel: []const u8) Error![]const u8 {
-    if (comptime !on_win or !supported) return rel;
+    if (comptime !(on_win or on_mac) or !supported) return rel;
     if (inMem(it) or isNone(rel) or rel.len == 0) return rel;
     const a = it.alloc();
     // A path of the host starts with a drive: `C:/`. A share keeps its
     // case.
     var start: usize = 0;
     if (it.fs.host) {
-        if (!(rel.len >= 3 and rel[1] == ':' and rel[2] == '/')) return rel;
-        start = 3;
+        if (comptime on_mac) {
+            if (rel.len == 0 or rel[0] != '/') return rel;
+            start = 1;
+        } else {
+            if (!(rel.len >= 3 and rel[1] == ':' and rel[2] == '/')) return rel;
+            start = 3;
+        }
     }
     var out: std.ArrayList(u8) = .empty;
     try out.appendSlice(a, rel[0..start]);
     var names = std.mem.splitScalar(u8, rel[start..], '/');
     while (names.next()) |name| {
         const dir = if (out.items.len == start) rel[0..start] else out.items[0 .. out.items.len - 1];
-        const got = if (name.len == 0) null else try win.diskName(it, dir, name);
+        const got = if (name.len == 0) null else if (comptime on_win) try win.diskName(it, dir, name) else try macDiskName(it, dir, name);
         // Only a change of ASCII case: the file system also matches a
         // short name such as `PROGRA~1` to its long name.
         const same = if (got) |g| g.len == name.len and std.ascii.eqlIgnoreCase(g, name) else false;
@@ -617,6 +623,33 @@ pub fn diskCase(it: *Interp, rel: []const u8) Error![]const u8 {
         if (names.index != null) try out.append(a, '/');
     }
     return out.items;
+}
+
+/// The name of the entry `name` of the folder `dir` as the disk has it,
+/// on macOS. The entry opens with O_EVTONLY, which needs no right to read
+/// it, and O_SYMLINK, which keeps a link as itself, and F_GETPATH gives
+/// its path as the file system stores it: the last name of that path is
+/// the name on the disk. Null when the entry does not open.
+fn macDiskName(it: *Interp, dir: []const u8, name: []const u8) Error!?[]const u8 {
+    if (comptime !on_mac) return null;
+    const fd = switch (try openRel(it, dir, .{ .directory = true }, 0)) {
+        .fd => |x| x,
+        .err => return null,
+    };
+    defer sys.close(fd);
+    const z = try it.alloc().dupeSentinel(u8, name, 0);
+    const O_EVTONLY = 0x8000;
+    const O_SYMLINK = 0x200000;
+    const O_CLOEXEC = 0x1000000;
+    const child = std.c.openat(fd, z, @bitCast(@as(u32, O_EVTONLY | O_SYMLINK | O_CLOEXEC)));
+    if (child < 0) return null;
+    defer _ = std.c.close(child);
+    var buf: [std.c.PATH_MAX]u8 = undefined;
+    const F_GETPATH = 50;
+    if (std.c.fcntl(child, F_GETPATH, &buf) < 0) return null;
+    const path = std.mem.sliceTo(&buf, 0);
+    const slash = std.mem.lastIndexOfScalar(u8, path, '/') orelse return null;
+    return try it.alloc().dupe(u8, path[slash + 1 ..]);
 }
 
 pub fn shown(it: *Interp, rel: []const u8) Error![]const u8 {

@@ -291,6 +291,7 @@ test {
     _ = @import("watch_tests.zig");
     _ = @import("appdata_tests.zig");
     _ = @import("filesync_tests.zig");
+    _ = @import("diskcase_tests.zig");
     _ = @import("memfs_tests.zig");
     _ = @import("probe_tests.zig");
     _ = @import("debug_tests.zig");
