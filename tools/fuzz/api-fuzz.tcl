@@ -304,6 +304,11 @@ proc apifuzz::main {argv} {
         foreach call $calls a $mine b $theirs {
             if {$theirs eq ""} {
                 set state -
+            } elseif {[lrange $call 0 end] eq {info patchlevel}
+                    && [lindex $b 1] ne [dict get {8.6 8.6.16 9.1 9.1.0} $v]} {
+                # ztcl gives the patch level of the release that it
+                # follows; a tclsh of another patch level is no reference.
+                set state -
             } elseif {[show $a] eq [show $b]} {
                 set state same
             } else {
