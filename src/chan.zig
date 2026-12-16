@@ -1717,7 +1717,14 @@ fn readLine(it: *Interp, c: *Channel) Error!Line {
         if (c.rbuf.items[e] == '\r' and next < c.rbuf.items.len and c.rbuf.items[next] == '\n' and c.input != .cr) next += unit;
         c.rpos = next;
     } else if (c.blocked) {
-        // A partial line stays in the buffer for the next call.
+        // A partial line stays in the buffer for the next call. A bad
+        // byte in it with the profile strict is the error now: the line
+        // cannot end, as in Tcl 9 (io-75.6.3). A character cut at the
+        // end waits for its next bytes.
+        if (it.tcl9() and (c.profile orelse enc.defaultProfile(it)) == .strict) {
+            const pend = c.rbuf.items[c.rpos..];
+            _ = try decode(it, c, pend[0 .. pend.len - partialTail(pend)], true);
+        }
         got_any = false;
         line = "";
     } else {
