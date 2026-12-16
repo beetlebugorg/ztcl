@@ -55,9 +55,28 @@ pub fn fill(it: *Interp, pairs: []const [:0]const u8) Allocator.Error!void {
         if (eq == 0) continue;
         try setOwn(it, pair[0..eq], pair[eq + 1 ..]);
     }
+    if (comptime @import("builtin").os.tag == .windows) try windowsHome(it);
     const fam = try it.heap.backing.create(Family);
     fam.* = .{ .gpa = it.heap.backing };
     return attach(it, fam);
+}
+
+/// With no HOME, Tcl on Windows sets `env(HOME)` from HOMEDRIVE and
+/// HOMEPATH, or else from USERPROFILE (env-9.0, env-9.1).
+fn windowsHome(it: *Interp) Allocator.Error!void {
+    const map = try ownMap(it);
+    if (map.get("HOME") != null) return;
+    const drive = if (map.get("HOMEDRIVE")) |v| it.str(v) catch null else null;
+    const path = if (map.get("HOMEPATH")) |v| it.str(v) catch null else null;
+    if (drive != null and path != null) {
+        const home = try std.mem.concat(it.alloc(), u8, &.{ drive.?, path.? });
+        defer it.alloc().free(home);
+        return setOwn(it, "HOME", home);
+    }
+    if (map.get("USERPROFILE")) |v| {
+        const p = it.str(v) catch return;
+        return setOwn(it, "HOME", p);
+    }
 }
 
 /// Sets `::env(name)` of `it` with no trace and no reach to the family.
