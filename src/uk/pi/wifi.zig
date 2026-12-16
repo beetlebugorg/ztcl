@@ -322,6 +322,11 @@ var rxbuf: [16 * 1024]u8 align(4) = undefined;
 const f2_addr: u17 = access_32;
 
 fn f2Send(channel: u8, payload: []const u8) bool {
+    const t0 = timer.monoNow(null);
+    defer {
+        tx_us += timer.monoNow(null) - t0;
+        tx_n +%= 1;
+    }
     const total = 12 + payload.len;
     if (total > txbuf.len) return false;
     // Wait for credit: the chip takes sequence numbers below `credit`.
@@ -350,7 +355,23 @@ var rx_more = false;
 
 const F2Frame = struct { channel: u8, data: []u8 };
 
+/// The time in the reads and the sends of frames, and their counts, for
+/// the status: the cost of one frame on the bus.
+pub var rx_us: i64 = 0;
+pub var rx_n: u32 = 0;
+pub var tx_us: i64 = 0;
+pub var tx_n: u32 = 0;
+pub var loops: u32 = 0;
+
 fn f2Recv() ?F2Frame {
+    const t0 = timer.monoNow(null);
+    const f = f2RecvBus() orelse return null;
+    rx_us += timer.monoNow(null) - t0;
+    rx_n +%= 1;
+    return f;
+}
+
+fn f2RecvBus() ?F2Frame {
     // The flag tells that frames came; it does not rise again for the
     // frames that wait behind the first one. So after a frame, the next
     // call reads again, until a read gives an empty header.
@@ -571,6 +592,7 @@ pub fn serve(ssid: []const u8) noreturn {
     var which: usize = 0;
     while (true) {
         const busy = poll();
+        loops +%= 1;
         @import("chain.zig").parkPoint();
         const now = timer.monoNow(null);
         net.tick(now);
