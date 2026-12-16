@@ -11,6 +11,12 @@
 //!   else the router of DHCP; ARP gives its MAC address. With no host,
 //!   the datagram is a broadcast of the link.
 //!
+//! - A script on UDP port 5141: chunks with the magic "ZTKS", the total
+//!   length, and the offset (u32, little-endian), then the bytes. Each
+//!   chunk gets an answer "ZTKA" with the count of bytes that the board
+//!   has, so the sender sends a lost chunk again. A whole script goes to
+//!   another core through `takeScript`.
+//!
 //! The frames are Ethernet II frames. The checksum of a UDP datagram is
 //! 0 (no checksum), as IPv4 permits. There is no fragment.
 //! Copyright (c) 2026 Jeremy Collins
@@ -19,6 +25,7 @@
 const std = @import("std");
 
 pub const stats_port: u16 = 5140;
+pub const script_port: u16 = 5141;
 /// The most bytes of a UDP payload that one frame of the driver carries.
 pub const max_payload = 512 - 12 - 4 - 42;
 
@@ -209,6 +216,7 @@ pub fn rx(f: []const u8) void {
     const u = p[hl..tl];
     const dst = std.mem.readInt(u16, u[2..4], .big);
     if (dst == 68) dhcpRecv(u[8..]);
+    if (dst == script_port and dhcp == .bound) scriptChunk(f[6..12].*, p[12..16].*, std.mem.readInt(u16, u[0..2], .big), u[8..]);
 }
 
 /// The next hop to the host: the host on the link, else the router.
@@ -334,6 +342,47 @@ pub fn describe(buf: []u8) []const u8 {
         h[0],                                       h[1],      h[2],      h[3],
         if (hop_mac != null) "known" else "no MAC", sent,      received,
     }) catch "net";
+}
+
+// ---- A script from the host ----
+
+var script_buf: [1024 * 1024]u8 = undefined;
+var script_got: u32 = 0;
+var script_total: u32 = 0;
+/// The length of a whole script that waits for `takeScript`, or 0.
+var script_ready = std.atomic.Value(u32).init(0);
+
+fn scriptChunk(src_mac: [6]u8, src_ip: [4]u8, src_port: u16, d: []const u8) void {
+    if (d.len < 12 or !std.mem.eql(u8, d[0..4], "ZTKS")) return;
+    const total = std.mem.readInt(u32, d[4..8], .little);
+    const off = std.mem.readInt(u32, d[8..12], .little);
+    const data = d[12..];
+    // A new script starts at offset 0, when no script waits.
+    if (off == 0 and script_ready.load(.acquire) == 0 and total <= script_buf.len) {
+        script_total = total;
+        script_got = 0;
+    }
+    if (total == script_total and off == script_got and off + data.len <= total) {
+        @memcpy(script_buf[off..][0..data.len], data);
+        script_got += @intCast(data.len);
+        if (script_got == script_total and script_total > 0) script_ready.store(script_total, .release);
+    }
+    var ack: [8]u8 = undefined;
+    @memcpy(ack[0..4], "ZTKA");
+    std.mem.writeInt(u32, ack[4..8], script_got, .little);
+    _ = udpTo(src_mac, src_ip, script_port, src_port, ip, &ack);
+}
+
+/// A whole script from the host, once, or null. The caller runs it, then
+/// calls `doneScript` so that the next one can come.
+pub fn takeScript() ?[]const u8 {
+    const n = script_ready.load(.acquire);
+    if (n == 0) return null;
+    return script_buf[0..n];
+}
+
+pub fn doneScript() void {
+    script_ready.store(0, .release);
 }
 
 /// True when the board has an address.
