@@ -514,6 +514,22 @@ fn iovarBss(name: []const u8, v: u32) bool {
 }
 
 /// Reads the iovar NAME into OUT (command 262, get).
+/// Reads the 32-bit answer of the get command CMD.
+fn getI32(cmd: u32) ?i32 {
+    var out: [4]u8 = @splat(0);
+    reply = &out;
+    defer reply = null;
+    if (!ioctl(cmd, false, &out)) return null;
+    return std.mem.readInt(i32, &out, .little);
+}
+
+/// The signal strength in dBm and the rate of the link in units of
+/// 500 kbit/s, read each second for the status.
+pub var rssi: i32 = 0;
+pub var rate: i32 = 0;
+const wlc_get_rate = 12;
+const wlc_get_rssi = 127;
+
 fn getVar(name: []const u8, out: []u8) bool {
     var b: [64]u8 = @splat(0);
     if (name.len + 1 > b.len or out.len > b.len) return false;
@@ -534,7 +550,7 @@ fn dataFrame(d: []u8) void {
 
 /// Sends an Ethernet frame on channel 2, after a BDC header (version 2).
 pub fn sendEth(f: []const u8) bool {
-    var b: [500]u8 = undefined;
+    var b: [1600]u8 = undefined;
     if (4 + f.len > b.len) return false;
     b[0] = 0x20;
     b[1] = 0;
@@ -551,7 +567,7 @@ pub fn serve(ssid: []const u8) noreturn {
     if (getVar("cur_etheraddr", &mac)) net.mac = mac;
     net.send = sendEth;
     var next_show: i64 = 0;
-    var bufs: [2][160]u8 = undefined;
+    var bufs: [2][240]u8 = undefined;
     var which: usize = 0;
     while (true) {
         const busy = poll();
@@ -562,8 +578,10 @@ pub fn serve(ssid: []const u8) noreturn {
         // the one that this core does not write.
         if (net.bound() and now >= next_show) {
             next_show = now + 1_000_000;
+            rssi = getI32(wlc_get_rssi) orelse 0;
+            rate = getI32(wlc_get_rate) orelse 0;
             which = 1 - which;
-            var tmp: [140]u8 = undefined;
+            var tmp: [220]u8 = undefined;
             setStatus(std.fmt.bufPrint(&bufs[which], "{s} {s}", .{ ssid, net.describe(&tmp) }) catch "bound");
         }
         // A wait only when no frame came: a wait after each frame lets
