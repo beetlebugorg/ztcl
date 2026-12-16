@@ -47,6 +47,11 @@ pub fn Parser(comptime B: type) type {
         /// parser: the open delimiter with no close, or the byte after a
         /// close delimiter that does not end the word.
         term: usize = 0,
+        /// The rules of Tcl 9.x: a quote, a brace, or a paren with no
+        /// backslash in the index of `$name(...)` is an error.
+        tcl9: bool = false,
+        /// The open paren of the index that the parser reads now.
+        index_paren: usize = 0,
         /// The nesting of command substitutions. A limit keeps the parser
         /// off the end of the native stack.
         depth: u32 = 0,
@@ -410,7 +415,7 @@ pub fn Parser(comptime B: type) type {
                 .bare => subst.with(bytescan.Set.of(" \t\r\x0b\x0c;")),
                 .bare_bracket => subst.with(bytescan.Set.of(" \t\r\x0b\x0c;]")),
                 .quote => subst.with(bytescan.Set.of("\"")),
-                .index => subst.with(bytescan.Set.of(")")),
+                .index => subst.with(bytescan.Set.of(")\"{}(")),
                 .all => subst,
             };
         }
@@ -449,7 +454,20 @@ pub fn Parser(comptime B: type) type {
                     .bare => if (isWordSpace(c) or c == '\n' or c == ';') return,
                     .bare_bracket => if (isWordSpace(c) or c == '\n' or c == ';' or c == ']') return,
                     .quote => if (c == '"') return,
-                    .index => if (c == ')') return,
+                    .index => if (c == ')') {
+                        return;
+                    } else if (c == '"' or c == '{' or c == '}' or c == '(') {
+                        // Tcl 9.x refuses these in an index; Tcl 8.6
+                        // takes them as text.
+                        if (p.tcl9) {
+                            p.term = p.index_paren;
+                            return p.fail("invalid character in array index");
+                        }
+                        if (tokens) out.text(p.pos, p.pos + 1);
+                        try parts.buf.append(p.a, c);
+                        p.pos += 1;
+                        continue;
+                    },
                     .all => {},
                 }
                 if (c == '\\') {
@@ -534,6 +552,9 @@ pub fn Parser(comptime B: type) type {
                 if (tokens) out.varName(start, i);
                 p.pos = i + 1;
                 var parts: Parts = .{ .a = p.a };
+                const paren = p.index_paren;
+                p.index_paren = i;
+                defer p.index_paren = paren;
                 try p.partsOut(&parts, .index, O, out);
                 if (tokens) out.indexEnd(t, p.pos);
                 if (p.pos >= p.src.len) {

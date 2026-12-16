@@ -953,8 +953,8 @@ fn cmdApply(it: *Interp, argv: []const Value, cmd: ?*Cmd) Error!Value {
 /// compute unit, so a hit and a miss use the same units.
 fn lambdaProc(it: *Interp, lam: Value) Error!*interp.Proc {
     const key: Interp.SliceKey = switch (lam) {
-        .list => |l| .{ .ptr = @intFromPtr(l.obj.buf.ptr), .len = l.len | Interp.lambda_list_bit },
-        .str => |t| .{ .ptr = @intFromPtr(t.ptr), .len = t.len },
+        .list => |l| .{ .ptr = @intFromPtr(l.obj.buf.ptr), .len = l.len | Interp.lambda_list_bit | (it.textKey("").len) },
+        .str => |t| it.textKey(t),
         else => .{ .ptr = 0, .len = 0 },
     };
     var ns_word: ?Value = null;
@@ -1824,7 +1824,7 @@ fn cmdSubst(it: *Interp, argv: []const Value, site: ?*Cmd) Error!Value {
         if (c == '\\' and do_bs) {
             i = try value.backslashHalves(a, s, i, &out, it.tcl == .v8_6);
         } else if (c == '$' and do_var) {
-            var q: interp.Parser = .{ .a = a, .src = s, .pos = i, .join_halves = it.tcl == .v8_6 };
+            var q: interp.Parser = .{ .a = a, .src = s, .pos = i, .join_halves = it.tcl == .v8_6, .tcl9 = it.tcl != .v8_6 };
             const r = q.parseVar() catch |e| switch (e) {
                 error.OutOfMemory => return error.OutOfMemory,
                 error.TclError => return it.fail("{s}", .{q.message}),
@@ -1844,7 +1844,7 @@ fn cmdSubst(it: *Interp, argv: []const Value, site: ?*Cmd) Error!Value {
                 i += 1;
             }
         } else if (c == '[' and do_cmd) {
-            var q: interp.Parser = .{ .a = a, .src = s, .pos = i + 1, .join_halves = it.tcl == .v8_6 };
+            var q: interp.Parser = .{ .a = a, .src = s, .pos = i + 1, .join_halves = it.tcl == .v8_6, .tcl9 = it.tcl != .v8_6 };
             var bad = false;
             var whole: ?*interp.Script = null;
             const cmd_list: []interp.Cmd = if (q.parseScript(true)) |sc| blk: {
@@ -1957,7 +1957,7 @@ fn substParts(it: *Interp, s: []const u8, flags: u64) Error!?[]const interp.Part
             continue;
         }
         if (c == '$' and flags & 4 != 0) {
-            var q: interp.Parser = .{ .a = a, .src = s, .pos = i, .join_halves = it.tcl == .v8_6 };
+            var q: interp.Parser = .{ .a = a, .src = s, .pos = i, .join_halves = it.tcl == .v8_6, .tcl9 = it.tcl != .v8_6 };
             const r = q.parseVar() catch |e| switch (e) {
                 error.OutOfMemory => return error.OutOfMemory,
                 error.TclError => return null,
@@ -1969,7 +1969,7 @@ fn substParts(it: *Interp, s: []const u8, flags: u64) Error!?[]const interp.Part
                 continue;
             }
         } else if (c == '[' and flags & 2 != 0) {
-            var q: interp.Parser = .{ .a = a, .src = s, .pos = i + 1, .join_halves = it.tcl == .v8_6 };
+            var q: interp.Parser = .{ .a = a, .src = s, .pos = i + 1, .join_halves = it.tcl == .v8_6, .tcl9 = it.tcl != .v8_6 };
             const sc = q.parseScript(true) catch |e| switch (e) {
                 error.OutOfMemory => return error.OutOfMemory,
                 error.TclError => return null,
@@ -2464,12 +2464,9 @@ fn cmdInfo(it: *Interp, argv: []const Value, cmd: ?*Cmd) Error!Value {
             while (k > 0 and text[k - 1] == '\\') : (k -= 1) slashes += 1;
             if (slashes % 2 == 1) return .{ .int = 0 };
         }
-        var p: interp.Parser = .{ .a = a, .src = pattern.? };
+        var p: interp.Parser = .{ .a = a, .src = pattern.?, .tcl9 = it.tcl9() };
         if (p.parseScript(false)) |_| return .{ .int = 1 } else |e| {
             if (e == error.OutOfMemory) return error.OutOfMemory;
-            // In Tcl 9.1 an array index with no close paren is no open
-            // command: more text cannot close it (parse-15.17).
-            if (it.tcl9() and std.mem.eql(u8, p.message, "missing )")) return .{ .int = 1 };
             return .{ .int = @intFromBool(std.mem.indexOf(u8, p.message, "missing") == null) };
         }
     } else if (which == .tclversion) {

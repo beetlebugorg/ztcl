@@ -1,0 +1,2 @@
+<!-- area: Core -->
+- **Tcl 9.1 refuses a quote, a brace, or a paren in the index of `$name(...)`.** At the level 9.1, an unescaped `"`, `{`, `}`, or `(` in the index of a variable substitution is the error `invalid character in array index`, as in tclsh 9.1, and `info complete` gives 1 for it. A missing `)` alone is an open command again, so `info complete {word $a(}` gives 0 (parse-15.38). Tcl 8.6 takes the four characters as text, as before. The caches of parsed scripts, expressions, and lambdas keep the two levels apart.

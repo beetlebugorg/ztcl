@@ -62,6 +62,16 @@ test "a change of the release adds and removes the commands of 9.1" {
     try std.testing.expectEqualStrings("", try run(&it, "info commands lseq"));
 }
 
+test "a quote, a brace, or a paren in an array index is an error of Tcl 9.1 (ztcl#2383)" {
+    try check(0, &.{
+        .{ "info complete {word $a(}", "0", "0" },
+        .{ "info complete {set x $a(b\"c}", "0", "1" },
+        .{ "set a(x\"y) 1; catch {set z $a(x\"y)} m; set m", "1", "invalid character in array index" },
+        .{ "set a(x(y) 2; catch {set z $a(x(y)} m; set m", "2", "invalid character in array index" },
+        .{ "set a(x\"y) 3; set z $a(x\\\"y)", "3", "3" },
+    });
+}
+
 test "the encoding tables of the build work with no file (ztcl#1640)" {
     if (comptime !tcl.encdata.on) return error.SkipZigTest;
     const caps = @backingInt(cap.channels);

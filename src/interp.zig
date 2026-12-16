@@ -1919,6 +1919,14 @@ pub const Interp = struct {
     const StrTail = struct { base: usize = 0, end: usize = 0, limit: usize = 0 };
     pub const SliceKey = struct { ptr: usize, len: usize };
     pub const lambda_list_bit: usize = 1 << (@bitSizeOf(usize) - 1);
+    /// The bit of a cache key of a text that the parser of Tcl 9.x read:
+    /// the parsers of 8.6 and 9.x give other scripts for some texts.
+    pub const tcl9_key_bit: usize = 1 << (@bitSizeOf(usize) - 2);
+
+    /// The key of the caches of parsed text for `text` in `it`.
+    pub fn textKey(it: *const Interp, text: []const u8) SliceKey {
+        return .{ .ptr = @intFromPtr(text.ptr), .len = text.len | if (it.tcl9()) tcl9_key_bit else 0 };
+    }
     const chunk_size = 16 * 1024;
     const first_chunk = 256;
 
@@ -3440,7 +3448,7 @@ pub const Interp = struct {
     }
 
     pub fn compile(it: *Interp, text: []const u8) Error!*Script {
-        var p: Parser = .{ .a = it.alloc(), .src = text, .join_halves = it.tcl == .v8_6 };
+        var p: Parser = .{ .a = it.alloc(), .src = text, .join_halves = it.tcl == .v8_6, .tcl9 = it.tcl != .v8_6 };
         return p.parseScript(false) catch |e| switch (e) {
             error.OutOfMemory => return error.OutOfMemory,
             error.TclError => return it.syntaxScript(&p),
@@ -3560,7 +3568,7 @@ pub const Interp = struct {
             // commands have their place in the word (`infoframe.zig`).
             if (c.has_expand and argv[i_given] == .str and inBracedExpand(c, argv[i_given].str)) {
                 const text = argv[i_given].str;
-                const key: SliceKey = .{ .ptr = @intFromPtr(text.ptr), .len = text.len };
+                const key = it.textKey(text);
                 const s = it.caches.script.get(key) orelse put: {
                     const sc = try it.compile(text);
                     try it.caches.script.put(it.heap.backing, key, sc);
@@ -3610,10 +3618,10 @@ pub const Interp = struct {
     pub fn scriptOfValue(it: *Interp, v: Value, slot: ?*Cache) Error!*Script {
         if (slot) |s| if (s.script) |sc| return sc;
         const text = try it.str(v);
-        const key: SliceKey = .{ .ptr = @intFromPtr(text.ptr), .len = text.len };
+        const key = it.textKey(text);
         if (slot == null and v == .str) {
             if (it.caches.script.get(key)) |sc| return sc;
-            if (it.cmd_values.count() != 0 and it.cmd_values.contains(key)) {
+            if (it.cmd_values.count() != 0 and it.cmd_values.contains(.{ .ptr = key.ptr, .len = text.len })) {
                 const sc = try it.commandScript(v.str);
                 try it.caches.script.put(it.heap.backing, key, sc);
                 return sc;
@@ -3635,7 +3643,7 @@ pub const Interp = struct {
     /// in the script around it (#2413). The address names the script.
     pub fn scriptAt(it: *Interp, v: Value) Error!*Script {
         if (v != .str) return it.scriptOfValue(v, null);
-        const key: SliceKey = .{ .ptr = @intFromPtr(v.str.ptr), .len = v.str.len };
+        const key = it.textKey(v.str);
         if (it.caches.script.get(key)) |sc| if (sc.text.ptr == v.str.ptr) return sc;
         const sc = try it.compile(v.str);
         try it.caches.script.put(it.heap.backing, key, sc);
@@ -3689,7 +3697,7 @@ pub const Interp = struct {
         if (slot) |s| if (s.expr) |n| return n;
         const v = argv[i];
         const text = try it.str(v);
-        const key: SliceKey = .{ .ptr = @intFromPtr(text.ptr), .len = text.len };
+        const key = it.textKey(text);
         if (slot == null and v == .str) {
             if (it.caches.expr.get(key)) |n| return n;
         }
