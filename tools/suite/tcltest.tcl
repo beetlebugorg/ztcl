@@ -541,9 +541,14 @@ if {[llength [info commands interp]] == 0} {
 # The file helpers of tcltest, for a `ztcl` program with the `file` capability.
 # Each path is inside the root folder of the `ztcl` program.
 set tt_files {
-    proc tcltest::temporaryDirectory {args} { return [pwd] }
-    proc tcltest::testsDirectory {args} { return [pwd] }
-    proc tcltest::workingDirectory {args} { return [pwd] }
+    # The folder at the start, as tcltest keeps it: a `cd` of a test
+    # does not move the files of makeFile and makeDirectory
+    # (encoding-4.1 of Tcl 9.1 makes its files after a `cd`).
+    namespace eval tcltest {}
+    if {![info exists ::tcltest::tt_dir]} { set ::tcltest::tt_dir [pwd] }
+    proc tcltest::temporaryDirectory {args} { return $::tcltest::tt_dir }
+    proc tcltest::testsDirectory {args} { return $::tcltest::tt_dir }
+    proc tcltest::workingDirectory {args} { return $::tcltest::tt_dir }
     # tcltest::normalizeMsg of Tcl 8.6.16 (library/tcltest/tcltest.tcl).
     proc tcltest::normalizeMsg {msg} {
         regsub "\n$" [string tolower $msg] "" msg
@@ -551,7 +556,7 @@ set tt_files {
         return [string map [list "\n\}" "\}"] $msg]
     }
     proc tcltest::makeFile {contents name {dir {}}} {
-        if {$dir eq ""} { set dir [pwd] }
+        if {$dir eq ""} { set dir $::tcltest::tt_dir }
         set path [file join $dir $name]
         set f [open $path w]
         fconfigure $f -translation lf
@@ -566,23 +571,23 @@ set tt_files {
         return $path
     }
     proc tcltest::removeFile {name {dir {}}} {
-        if {$dir eq ""} { set dir [pwd] }
+        if {$dir eq ""} { set dir $::tcltest::tt_dir }
         file delete -force [file join $dir $name]
         return
     }
     proc tcltest::makeDirectory {name {dir {}}} {
-        if {$dir eq ""} { set dir [pwd] }
+        if {$dir eq ""} { set dir $::tcltest::tt_dir }
         set path [file join $dir $name]
         file mkdir $path
         return $path
     }
     proc tcltest::removeDirectory {name {dir {}}} {
-        if {$dir eq ""} { set dir [pwd] }
+        if {$dir eq ""} { set dir $::tcltest::tt_dir }
         file delete -force [file join $dir $name]
         return
     }
     proc tcltest::viewFile {name {dir {}}} {
-        if {$dir eq ""} { set dir [pwd] }
+        if {$dir eq ""} { set dir $::tcltest::tt_dir }
         set f [open [file join $dir $name]]
         set text [read -nonewline $f]
         close $f
