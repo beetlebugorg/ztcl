@@ -330,12 +330,14 @@ pub fn goodName(name: []const u8) bool {
     return true;
 }
 
+/// The end record: the last signature from the end whose comment fits in
+/// the bytes. Bytes after the archive, as in a file with data appended,
+/// are allowed, as ZipFSFindTOC of tclZipfs.c allows them (#2383).
 fn findEnd(bytes: []const u8) ?usize {
-    const lowest = bytes.len -| (22 + 0xffff);
     var i = bytes.len - 22;
     while (true) : (i -= 1) {
-        if (rd32(bytes, i) == 0x06054b50 and i + 22 + rd16(bytes, i + 20) == bytes.len) return i;
-        if (i == lowest) return null;
+        if (rd32(bytes, i) == 0x06054b50 and i + 22 + rd16(bytes, i + 20) <= bytes.len) return i;
+        if (i == 0) return null;
     }
 }
 
@@ -441,6 +443,19 @@ test "zipread: an archive after other bytes" {
     defer a.free(buf);
     @memset(buf[0..1000], 0x7f);
     @memcpy(buf[1000..], zip);
+    var z = try Archive.parse(a, buf);
+    defer z.deinit(a);
+    const text = try z.extract(a, z.find("lib/util.tcl").?);
+    a.free(text);
+}
+
+test "zipread: an archive before other bytes (#2383)" {
+    const a = std.testing.allocator;
+    const zip = fixtures[1];
+    const buf = try a.alloc(u8, zip.len + 1000);
+    defer a.free(buf);
+    @memcpy(buf[0..zip.len], zip);
+    @memset(buf[zip.len..], 0x7f);
     var z = try Archive.parse(a, buf);
     defer z.deinit(a);
     const text = try z.extract(a, z.find("lib/util.tcl").?);
