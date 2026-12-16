@@ -2461,16 +2461,27 @@ fn cmdInfo(it: *Interp, argv: []const Value, cmd: ?*Cmd) Error!Value {
         var p: interp.Parser = .{ .a = a, .src = pattern.? };
         if (p.parseScript(false)) |_| return .{ .int = 1 } else |e| {
             if (e == error.OutOfMemory) return error.OutOfMemory;
-            // In Tcl 9.1 an array index with no close paren is complete
-            // when a `"` with no backslash follows its open paren
-            // (parse-15.17), and open otherwise (parse-15.38).
+            // In Tcl 9.1 an array index with a `"`, `(`, `{`, or `}`
+            // with no backslash, outside a `[...]` and a `${...}`, is a
+            // parse error, not an open command: complete (parse-15.17).
+            // A plain missing close paren is open (parse-15.38).
             if (it.tcl9() and std.mem.eql(u8, p.message, "missing )")) {
-                const rest = text[@min(p.term, text.len)..];
+                const rest = text[@min(p.term + 1, text.len)..];
+                var depth: usize = 0;
                 var k: usize = 0;
                 while (k < rest.len) : (k += 1) {
-                    if (rest[k] == '\\') {
+                    const ch = rest[k];
+                    if (ch == '\\') {
                         k += 1;
-                    } else if (rest[k] == '"') return .{ .int = 1 };
+                    } else if (ch == '[') {
+                        depth += 1;
+                    } else if (ch == ']') {
+                        depth -|= 1;
+                    } else if (depth == 0 and ch == '$' and k + 1 < rest.len and rest[k + 1] == '{') {
+                        k = std.mem.indexOfScalarPos(u8, rest, k + 2, '}') orelse rest.len;
+                    } else if (depth == 0 and (ch == '"' or ch == '(' or ch == '{' or ch == '}')) {
+                        return .{ .int = 1 };
+                    }
                 }
                 return .{ .int = 0 };
             }
