@@ -1,0 +1,1 @@
+- **A namespace variable made by its full name is in the namespace index** (#2469): `set ::ns::v` in a proc made the entry of the global frame with no note in the index, so the fast delete of the namespace of an object kept the variable, and a Debug build stopped in `oo.test` of Tcl 9.1.

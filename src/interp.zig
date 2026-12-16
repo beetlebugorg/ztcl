@@ -5289,6 +5289,9 @@ pub const Interp = struct {
             return target;
         }
         if (!create) return null;
+        // A new entry of the global frame goes in the namespace index too
+        // (`globalEntry`): `set ::ns::v` makes a variable of `ns`.
+        if (f == &it.global) return try it.globalEntry(name);
         const cell = try it.newCell();
         try f.vars.append(it.alloc(), .{ .name = try it.alloc().dupe(u8, name), .cell = cell });
         return cell;
