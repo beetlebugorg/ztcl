@@ -2,10 +2,9 @@
 //! raw deflate form (RFC 1951), the zlib form (RFC 1950), and the gzip
 //! form (RFC 1952), and the checksums CRC-32 and Adler-32.
 //!
-//! The compressor is the one of the Zig standard library
-//! (`std.compress.flate.Compress`) in the raw form; this file writes the
-//! header and the trailer of the zlib and gzip forms itself. Level 0
-//! writes stored blocks. The decompressor is `inflate.zig`, which checks
+//! The compressor is `deflate.zig`, which gives the bytes of zlib at each
+//! level; this file writes the header and the trailer of the zlib and
+//! gzip forms itself. The decompressor is `inflate.zig`, which checks
 //! each read and gives an error on bad input, where the decoder of the
 //! standard library can panic. Its output buffer has a fixed size: the
 //! first size is four times the input (or `bufferSize`), and on
@@ -14,9 +13,9 @@
 //!
 //! The command reaches nothing outside the interpreter, so it needs no
 //! capability. Each call costs one compute unit for each 256 bytes of
-//! input and output. `zlib stream` keeps the input in memory: a compress
-//! stream writes the blocks at `flush` and `finalize`, and a decompress
-//! stream decodes the whole input that it holds.
+//! input and output. A compress stream keeps its compressor from put to
+//! put, as zlib does; a decompress stream keeps the input in memory and
+//! decodes the whole input that it holds.
 //!
 //! Copyright (c) 2026 Jeremy Collins
 //! SPDX-License-Identifier: BSD-2-Clause
@@ -27,6 +26,7 @@ const value = @import("value.zig");
 const moremod = @import("more.zig");
 const inflate = @import("inflate");
 const flate = std.compress.flate;
+const deflate = @import("deflate.zig");
 
 const Interp = interp.Interp;
 const Value = interp.Value;
@@ -264,14 +264,31 @@ fn parseHeader(it: *Interp, v: Value, head: *GzipHead) Error!void {
             if (is_name) head.name = b else head.comment = b;
         } else if (std.mem.eql(u8, key, "time")) {
             head.time = @truncate(@as(u64, @bitCast(try it.int(items[k + 1]))));
+        } else if (std.mem.eql(u8, key, "os")) {
+            head.os = @truncate(@as(u64, @bitCast(try it.int(items[k + 1]))));
+        } else if (std.mem.eql(u8, key, "type")) {
+            const t = try it.str(items[k + 1]);
+            if (std.mem.eql(u8, t, "text")) {
+                head.text = true;
+            } else if (!std.mem.eql(u8, t, "binary")) return it.fail("bad type \"{s}\": must be binary or text", .{t});
+        } else if (std.mem.eql(u8, key, "crc")) {
+            head.hcrc = try @import("expr.zig").truthy(it, items[k + 1]);
         }
     }
+    head.given = true;
 }
 
 pub const GzipHead = struct {
     name: ?[]const u8 = null,
     comment: ?[]const u8 = null,
     time: u32 = 0,
+    /// True when the script gave a header: zlib then writes its OS byte
+    /// (0 by default), else the OS code of Unix, 3.
+    given: bool = false,
+    os: u8 = 0,
+    text: bool = false,
+    /// The header ends with the low 16 bits of its CRC-32.
+    hcrc: bool = false,
 };
 
 /// The compressed form of `data` in `container`.
@@ -282,7 +299,9 @@ fn pack(it: *Interp, data: []const u8, level: u4, container: flate.Container, he
     errdefer w.deinit();
     const ww = &w.writer;
     try writeHead(ww, container, level, head);
-    try deflateRaw(it, ww, data, level, true);
+    const d = try newDeflate(it, level, container);
+    defer d.destroy();
+    try deflateRaw(it, ww, d, data, .finish, null);
     try writeTail(ww, container, switch (container) {
         .zlib => adler32(1, data),
         .gzip => crc32(0, data),
@@ -303,8 +322,8 @@ fn writeHead(ww: *std.Io.Writer, container: flate.Container, level: u4, head: Gz
             if (dict_now.len > 0) flg |= 0x20;
             flg += 31 - ((cmf << 8 | flg) % 31);
             ww.writeAll(&.{ @intCast(cmf), @intCast(flg) }) catch return error.OutOfMemory;
-            // FDICT: the Adler-32 of the dictionary. The data does not
-            // copy from it, which a decoder allows.
+            // FDICT: the Adler-32 of the dictionary, which the compressor
+            // puts in its window before the data.
             if (dict_now.len > 0) {
                 var id: [4]u8 = undefined;
                 std.mem.writeInt(u32, &id, adler32(1, dict_now), .big);
@@ -312,46 +331,53 @@ fn writeHead(ww: *std.Io.Writer, container: flate.Container, level: u4, head: Gz
             }
         },
         .gzip => {
+            // zlib: deflate.c, deflate: the gzip header, with the fields of
+            // deflateSetHeader when the script gave a header.
+            var hb: [10]u8 = undefined;
             var flags: u8 = 0;
+            if (head.text) flags |= 1;
+            if (head.hcrc) flags |= 2;
             if (head.name != null) flags |= 8;
             if (head.comment != null) flags |= 16;
             var t: [4]u8 = undefined;
             std.mem.writeInt(u32, &t, head.time, .little);
-            const xfl: u8 = if (level == 9) 2 else if (level == 1) 4 else 0;
-            ww.writeAll(&.{ 0x1f, 0x8b, 8, flags, t[0], t[1], t[2], t[3], xfl, 255 }) catch return error.OutOfMemory;
-            if (head.name) |n| ww.writeAll(n) catch return error.OutOfMemory;
-            if (head.name != null) ww.writeByte(0) catch return error.OutOfMemory;
-            if (head.comment) |c| ww.writeAll(c) catch return error.OutOfMemory;
-            if (head.comment != null) ww.writeByte(0) catch return error.OutOfMemory;
+            // XFL is 2 at level 9 and 4 below level 2.
+            const xfl: u8 = if (level == 9) 2 else if (level < 2) 4 else 0;
+            const os: u8 = if (head.given) head.os else 3;
+            hb = .{ 0x1f, 0x8b, 8, flags, t[0], t[1], t[2], t[3], xfl, os };
+            var crc = crc32(0, &hb);
+            ww.writeAll(&hb) catch return error.OutOfMemory;
+            inline for (.{ head.name, head.comment }) |field| {
+                if (field) |f| {
+                    ww.writeAll(f) catch return error.OutOfMemory;
+                    ww.writeByte(0) catch return error.OutOfMemory;
+                    crc = crc32(crc, f);
+                    crc = crc32(crc, "\x00");
+                }
+            }
+            if (head.hcrc) {
+                ww.writeAll(&.{ @truncate(crc), @truncate(crc >> 8) }) catch return error.OutOfMemory;
+            }
         },
         .raw => {},
     }
 }
 
-/// The raw deflate blocks of `data`; the last block ends the data.
-fn deflateRaw(it: *Interp, ww: *std.Io.Writer, data: []const u8, level: u4, last: bool) Error!void {
-    _ = last;
+/// A compressor at `level` with the preset dictionary of the stream at
+/// work. zlib takes no dictionary in the gzip form.
+fn newDeflate(it: *Interp, level: u4, container: flate.Container) Error!*deflate.Deflate {
+    return deflate.Deflate.create(it.alloc(), level, if (container == .gzip) "" else dict_now);
+}
+
+/// Compresses `data` with `d` and writes the raw deflate bytes to `ww`.
+/// `buf` is the size of the output buffer of each call of zlib, or null
+/// for one that never fills (`deflate.Deflate.compress`).
+fn deflateRaw(it: *Interp, ww: *std.Io.Writer, d: *deflate.Deflate, data: []const u8, flush: deflate.Flush, buf: ?u32) Error!void {
     const a = it.alloc();
-    if (level == 0) {
-        storedBlocks(ww, data) catch return error.OutOfMemory;
-    } else {
-        const opts: flate.Compress.Options = switch (level) {
-            1 => .level_1,
-            2 => .level_2,
-            3 => .level_3,
-            4 => .level_4,
-            5 => .level_5,
-            6 => .level_6,
-            7 => .level_7,
-            8 => .level_8,
-            else => .level_9,
-        };
-        const window = try a.alloc(u8, flate.max_window_len);
-        defer a.free(window);
-        var c = flate.Compress.init(ww, window, .raw, opts) catch return error.OutOfMemory;
-        c.writer.writeAll(data) catch return error.OutOfMemory;
-        c.finish() catch return error.OutOfMemory;
-    }
+    var o: std.ArrayList(u8) = .empty;
+    defer o.deinit(a);
+    try d.compress(&o, data, flush, buf);
+    ww.writeAll(o.items) catch return error.OutOfMemory;
 }
 
 /// The trailer of the zlib or gzip form: the checksum of the data.
@@ -369,23 +395,6 @@ fn writeTail(ww: *std.Io.Writer, container: flate.Container, sum: u32, len: usiz
             ww.writeAll(&s) catch return error.OutOfMemory;
         },
         .raw => {},
-    }
-}
-
-/// Raw deflate data of stored blocks only: level 0.
-fn storedBlocks(w: *std.Io.Writer, data: []const u8) std.Io.Writer.Error!void {
-    var rest = data;
-    while (true) {
-        const n: u16 = @intCast(@min(rest.len, 65535));
-        const last = rest.len <= 65535;
-        try w.writeByte(if (last) 1 else 0);
-        var hdr: [4]u8 = undefined;
-        std.mem.writeInt(u16, hdr[0..2], n, .little);
-        std.mem.writeInt(u16, hdr[2..4], ~n, .little);
-        try w.writeAll(&hdr);
-        try w.writeAll(rest[0..n]);
-        rest = rest[n..];
-        if (last) return;
     }
 }
 
@@ -605,6 +614,41 @@ test "zlib: bad data and the header of gzip" {
     try std.testing.expectEqualStrings("1 {data error} {TCL ZLIB DATA} 1 {data error} 1 {data error} hi a.txt note 7 2 1 {level must be 0 to 9}", got);
 }
 
+test "zlib: the compressor gives the bytes of zlib" {
+    // The lengths and CRC-32s of the output of tclsh 9.1 with zlib 1.3:
+    // levels 0 to 9, stored blocks past 64 KiB, a stream with a preset
+    // dictionary and flushes, the stored blocks of a stream, and the XFL
+    // and OS bytes of gzip.
+    const got = try evalOk(
+        \\set out {}
+        \\set t {}
+        \\for {set i 0} {$i < 3000} {incr i} { append t "line [expr {$i * 7919 % 1000}] of the text, " }
+        \\set r {}
+        \\set x 1
+        \\for {set i 0} {$i < 70000} {incr i} { set x [expr {($x * 69069 + 1) & 0xffffffff}]; lappend r [expr {$x >> 24}] }
+        \\set r [binary format c* $r]
+        \\foreach lv {0 1 3 4 6 9} { set c [zlib compress $t $lv]; lappend out [string length $c] [zlib crc32 $c] }
+        \\set c [zlib deflate $r 0]; lappend out [string length $c] [zlib crc32 $c]
+        \\set c [zlib deflate $r$t 6]; lappend out [string length $c] [zlib crc32 $c]
+        \\set s [zlib stream compress -level 6 -dictionary "line of the text"]
+        \\$s put [string range $t 0 999]
+        \\$s put -flush [string range $t 1000 4999]
+        \\$s put -fullflush [string range $t 5000 9999]
+        \\$s put -finalize [string range $t 10000 end]
+        \\set c [$s get]; $s close
+        \\lappend out [string length $c] [zlib crc32 $c]
+        \\set s [zlib stream deflate -level 0]
+        \\$s put [string repeat x 300000]
+        \\$s finalize
+        \\set c [$s get]; $s close
+        \\lappend out [string length $c] [zlib crc32 $c]
+        \\binary scan [zlib gzip abc -level 1] H* h; lappend out $h
+        \\set out
+    );
+    defer std.testing.allocator.free(got);
+    try std.testing.expectEqualStrings("65686 2338627820 3515 1560028178 3518 3677726191 3353 104087525 3228 623314170 2841 777552048 70010 1146732095 73949 909777432 4161 4237138602 300030 3131276535 1f8b08000000000004034b4c4a0600c241243503000000", got);
+}
+
 // ---- zlib stream ----
 
 pub const Mode = enum { compress, decompress, deflate, gunzip, gzip, inflate };
@@ -629,6 +673,15 @@ pub const Stream = struct {
     head_value: Value = Value.empty,
     /// The preset dictionary of the zlib and raw forms, or empty.
     dict: []const u8 = "",
+    /// The compressor of a compress stream, from the first put to the end.
+    def: ?*deflate.Deflate = null,
+    /// The write side of `zlib push`: a flush of no data flushes.
+    push: bool = false,
+
+    fn dropDeflate(s: *Stream) void {
+        if (s.def) |d| d.destroy();
+        s.def = null;
+    }
 
     fn container(s: *const Stream) flate.Container {
         return switch (s.mode) {
@@ -682,7 +735,16 @@ fn newStream(it: *Interp, args: []const Value) Error!Value {
     return .{ .str = name };
 }
 
-pub const Flush = enum { none, sync, finalize };
+/// The size of the output buffer of each call of zlib for a put of `n`
+/// bytes, as in Tcl: the bound of zlib and 100 bytes, at most 65,535.
+/// The stored blocks of level 0, and a second empty block of a flush
+/// whose first one does not fit, depend on it.
+fn streamBuf(d: *const deflate.Deflate, n: usize) u32 {
+    return @intCast(@min(d.bound(n) + 100, 65535));
+}
+
+/// The flush of a put: `sync` is -flush, `full` is -fullflush.
+pub const Flush = enum { none, sync, full, finalize };
 
 const stream_subs = [_][]const u8{ "add", "checksum", "close", "eof", "finalize", "flush", "fullflush", "get", "header", "put", "reset" };
 
@@ -707,6 +769,7 @@ pub fn streamCmd(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
         it.epoch += 1;
         s.input.clearAndFree(it.alloc());
         s.output.clearAndFree(it.alloc());
+        s.dropDeflate();
         s.opos = 0;
         return Value.empty;
     }
@@ -726,6 +789,7 @@ pub fn streamCmd(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
         if (args.len != 0) return it.wrongArgs("reset");
         s.input.clearRetainingCapacity();
         s.output.clearRetainingCapacity();
+        s.dropDeflate();
         s.opos = 0;
         s.sum = Stream.initSum(s.mode);
         s.total = 0;
@@ -761,7 +825,7 @@ pub fn streamCmd(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
         flush = .finalize;
     } else if (is(sub, "flush") or is(sub, "fullflush")) {
         if (args.len != 0) return it.wrongArgs("flush");
-        flush = .sync;
+        flush = if (sub.len == 5) .sync else .full;
     } else {
         // add and put: ?-flush|-fullflush|-finalize? ?-dictionary d? data
         if (args.len == 0) return it.wrongArgs("put ?-flush|-fullflush|-finalize? ?-dictionary dict? data");
@@ -769,7 +833,7 @@ pub fn streamCmd(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
         while (i + 1 < args.len) {
             const o = try it.str(args[i]);
             if (is(o, "-flush") or is(o, "-fullflush")) {
-                flush = .sync;
+                flush = if (o.len == 6) .sync else .full;
                 i += 1;
             } else if (is(o, "-finalize")) {
                 flush = .finalize;
@@ -794,40 +858,48 @@ pub fn feed(it: *Interp, s: *Stream, flush: Flush, payload: []const u8) Error!vo
     const a = it.alloc();
     if (s.compressing()) {
         if (s.done) return it.fail("stream is finalized", .{});
-        try s.input.appendSlice(a, payload);
+        // As in Tcl, a put of no data does nothing unless it ends the
+        // stream, so `flush` alone gives no bytes.
+        if (payload.len == 0 and flush != .finalize and !s.push) return;
         switch (s.mode) {
             .gzip => s.sum = crc32(s.sum, payload),
             .compress => s.sum = adler32(s.sum, payload),
             else => {},
         }
         s.total += payload.len;
-        if (flush == .none) return;
+        // As zlib's deflate at each put: the header at the first, then
+        // the blocks that the data ends, and the flush.
         var w: std.Io.Writer.Allocating = std.Io.Writer.Allocating.initCapacity(a, 4096) catch return error.OutOfMemory;
+        defer w.deinit();
         const ww = &w.writer;
         if (!s.started) {
             s.started = true;
+            s.def = try newDeflate(it, s.level, s.container());
             try writeHead(ww, s.container(), s.level, s.head);
+            const d = s.def.?;
+            d.head_len = @intCast(w.written().len);
+            d.wrap = switch (s.container()) {
+                .raw => 0,
+                .zlib => 1,
+                .gzip => 2,
+            };
+            if (s.head.given) {
+                if (s.head.name) |n| d.gz_extra += @intCast(n.len + 1);
+                if (s.head.comment) |c| d.gz_extra += @intCast(c.len + 1);
+                if (s.head.hcrc) d.gz_extra += 2;
+            }
         }
+        try deflateRaw(it, ww, s.def.?, payload, switch (flush) {
+            .none => .none,
+            .sync => .sync,
+            .full => .full,
+            .finalize => .finish,
+        }, streamBuf(s.def.?, payload.len));
         if (flush == .finalize) {
-            try deflateRaw(it, ww, s.input.items, s.level, true);
             try writeTail(ww, s.container(), s.sum, s.total);
             s.done = true;
-        } else {
-            // Non-final stored blocks, then the empty block of a sync flush.
-            var rest: []const u8 = s.input.items;
-            while (rest.len > 0) {
-                const n: u16 = @intCast(@min(rest.len, 65535));
-                ww.writeByte(0) catch return error.OutOfMemory;
-                var hdr: [4]u8 = undefined;
-                std.mem.writeInt(u16, hdr[0..2], n, .little);
-                std.mem.writeInt(u16, hdr[2..4], ~n, .little);
-                ww.writeAll(&hdr) catch return error.OutOfMemory;
-                ww.writeAll(rest[0..n]) catch return error.OutOfMemory;
-                rest = rest[n..];
-            }
-            ww.writeAll(&.{ 0, 0, 0, 0xff, 0xff }) catch return error.OutOfMemory;
+            s.dropDeflate();
         }
-        s.input.clearRetainingCapacity();
         try s.output.appendSlice(a, w.written());
         return;
     }
@@ -954,7 +1026,7 @@ fn pushCmd(it: *Interp, args: []const Value) Error!Value {
     };
     const a = it.alloc();
     const z = try a.create(Push);
-    z.* = .{ .wr = .{ .mode = wm, .sum = Stream.initSum(wm) }, .rd = .{ .mode = rm, .sum = Stream.initSum(rm) } };
+    z.* = .{ .wr = .{ .mode = wm, .sum = Stream.initSum(wm), .push = true }, .rd = .{ .mode = rm, .sum = Stream.initSum(rm) } };
     var i: usize = 2;
     while (i < args.len) : (i += 2) {
         const opt = try it.str(args[i]);

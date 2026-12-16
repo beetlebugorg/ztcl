@@ -40,7 +40,7 @@ command zlib {
             type int
             summary {The level of compression, 0 to 9, with 6 as the default.}
         }
-        example {string length [zlib compress [string repeat a 1000] 9]} 16
+        example {string length [zlib compress [string repeat a 1000] 9]} 17
         error {zlib compress x 10} {level must be 0 to 9} NONE
     }
 
