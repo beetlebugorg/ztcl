@@ -38,7 +38,7 @@ pub fn statusText() []const u8 {
 }
 pub var chip_id: u32 = 0;
 pub var chip_rev: u32 = 0;
-var status_buf: [64]u8 = undefined;
+var status_buf: [96]u8 = undefined;
 
 // The registers of function 1 of the chip.
 const sb_addr_low = 0x1000a;
@@ -68,11 +68,41 @@ pub fn init(fw: []const u8, nvram: []const u8) void {
 
 /// `init`, then a join of the network `ssid` with the WPA2 password
 /// `pass` (step 3). The status tells the last step that worked.
-pub fn initJoin(fw: []const u8, nvram: []const u8, ssid: []const u8, pass: []const u8) void {
+pub fn initJoin(fw: []const u8, nvram: []const u8, clm: []const u8, ssid: []const u8, pass: []const u8) void {
     init(fw, nvram);
     if (!f2_ready) return;
+    if (clm.len > 0 and !clmLoad(clm)) return;
     if (ssid.len == 0) return;
     join(ssid, pass);
+}
+
+/// Loads the CLM blob, the rules of the radio for each country, with the
+/// iovar "clmload" in chunks. Each chunk has a header: the flags (the
+/// version of the handler, 0x1000, with 2 on the first chunk and 4 on the
+/// last), the type 2 (CLM), the length, and a CRC of 0.
+fn clmLoad(clm: []const u8) bool {
+    setStatus("loading the CLM blob");
+    // A frame stays at 512 bytes: 12 SDPCM + 16 BCDC + 8 name + 12 head.
+    const chunk = 448;
+    var buf: [12 + chunk]u8 = undefined;
+    var off: usize = 0;
+    while (off < clm.len) {
+        const n = @min(chunk, clm.len - off);
+        var flag: u16 = 0x1000;
+        if (off == 0) flag |= 2;
+        if (off + n == clm.len) flag |= 4;
+        std.mem.writeInt(u16, buf[0..2], flag, .little);
+        std.mem.writeInt(u16, buf[2..4], 2, .little);
+        std.mem.writeInt(u32, buf[4..8], @intCast(n), .little);
+        std.mem.writeInt(u32, buf[8..12], 0, .little);
+        @memcpy(buf[12..][0..n], clm[off..][0..n]);
+        if (!iovar("clmload", buf[0 .. 12 + n])) {
+            fail("the chip did not take the CLM blob");
+            return false;
+        }
+        off += n;
+    }
+    return true;
 }
 
 fn probe() void {
@@ -93,8 +123,11 @@ fn probe() void {
     setStatus(std.fmt.bufPrint(&status_buf, "chip {x} rev {d}, ALP clock", .{ chip_id, chip_rev }) catch "chip found");
 }
 
+/// Sets the status to WHY, with the command and the status of the last
+/// answer of the firmware after the start of the messages.
 fn fail(why: []const u8) void {
-    setStatus(why);
+    if (last_cmd == 0) return setStatus(why);
+    setStatus(std.fmt.bufPrint(&status_buf, "{s} (cmd {d}, status {d})", .{ why, last_cmd, last_status }) catch why);
 }
 
 fn waitByte(func: u3, addr: u17, bits: u8) bool {
@@ -362,8 +395,15 @@ fn event(d: []u8) void {
 
 /// Sends a control command and waits for its answer. Gives false when
 /// the chip gave an error or no answer.
+/// The command and the status of the last answer of the firmware, for
+/// the status text: a negative status is a BCME error code.
+var last_cmd: u32 = 0;
+var last_status: i32 = 0;
+
 fn ioctl(cmd: u32, set: bool, data: []const u8) bool {
-    var msg: [400]u8 align(4) = undefined;
+    var msg: [500]u8 align(4) = undefined;
+    last_cmd = cmd;
+    last_status = 999;
     if (16 + data.len > msg.len) return false;
     req_id +%= 1;
     std.mem.writeInt(u32, msg[0..4], cmd, .little);
@@ -382,6 +422,8 @@ fn ioctl(cmd: u32, set: bool, data: []const u8) bool {
             if (f.channel != 0 or f.data.len < 16) continue;
             const fl = std.mem.readInt(u32, f.data[8..12], .little);
             if (fl >> 16 != req_id) continue;
+            last_status = std.mem.readInt(i32, f.data[12..16], .little);
+            last_cmd = cmd;
             return fl & 1 == 0;
         }
     }
@@ -395,7 +437,7 @@ fn setU32(cmd: u32, v: u32) bool {
 }
 
 fn iovar(name: []const u8, value: []const u8) bool {
-    var b: [200]u8 = undefined;
+    var b: [480]u8 = undefined;
     if (name.len + 1 + value.len > b.len) return false;
     @memcpy(b[0..name.len], name);
     b[name.len] = 0;
