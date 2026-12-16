@@ -1,0 +1,1 @@
+- **Faster `set a($i)` with an integer index**: a write to an array element in a proc makes no text on the heap for an integer index (#2487).

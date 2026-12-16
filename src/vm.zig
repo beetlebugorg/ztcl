@@ -2897,7 +2897,12 @@ pub inline fn opGlobalLink(comptime named: Named, it: *Interp, f: *Frame, code: 
 pub inline fn opStoreElem(comptime named: Named, it: *Interp, f: *Frame, code: *const Code, stack: [*]Value, sp: u32, i: *const Ins) Error!void {
     it.dropElem();
     const v = stack[sp - 1];
-    const idx = try it.str(stack[sp - 2]);
+    // An integer index gets its text on the native stack, as in
+    // `opLoadElem`: a new key is a copy, and a key that is there needs
+    // no text on the heap (#2487).
+    var buf: [24]u8 = undefined;
+    const key = stack[sp - 2];
+    const idx = if (key == .int) value.writeInt(&buf, key.int) else try it.str(key);
     const cell = try writeCell(named, it, f, code, i.a);
     switch (cell.v) {
         .undef => {
@@ -2908,7 +2913,11 @@ pub inline fn opStoreElem(comptime named: Named, it: *Interp, f: *Frame, code: *
         else => return storeElemSlow(it, code.names[i.a], idx, stack, sp),
     }
     const gop = try cell.v.arr.getOrPut(it.alloc(), idx);
-    if (!gop.found_existing) gop.key_ptr.* = try it.alloc().dupe(u8, idx);
+    if (!gop.found_existing) gop.key_ptr.* = it.alloc().dupe(u8, idx) catch |e| {
+        // The new entry is the last one, and its key is on the stack.
+        _ = cell.v.arr.pop();
+        return e;
+    };
     gop.value_ptr.* = v;
     stack[sp - 2] = v;
 }
