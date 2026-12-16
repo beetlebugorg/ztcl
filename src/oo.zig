@@ -65,10 +65,12 @@ const Class = struct {
     supers: std.ArrayList(*Object) = .empty,
     subs: std.ArrayList(*Object) = .empty,
     instances: std.ArrayList(*Object) = .empty,
-    /// The last call chains of the plain instances of the class
+    /// The call chains of the plain instances of the class
     /// (`plainObject`), valid for one epoch of the state. A new instance
-    /// uses them at its first call (ztcl#2469).
-    inst_chains: [inst_ways]ChainEntry = @splat(.{}),
+    /// uses them at its first call (ztcl#2469). A hash of the method name
+    /// gives a set of `inst_ways` entries (`instSet`), so a class with
+    /// many methods keeps the chain of each.
+    inst_chains: [inst_sets * inst_ways]ChainEntry = @splat(.{}),
     next_inst: u8 = 0,
     methods: Methods = .empty,
     mixins: std.ArrayList(*Object) = .empty,
@@ -131,7 +133,14 @@ pub const Object = struct {
 };
 
 const chain_ways = 4;
-const inst_ways = 8;
+const inst_ways = 4;
+const inst_sets = 8;
+
+/// The entries of the set of a method name in `Class.inst_chains`.
+fn instSet(c: *Class, name: []const u8) []ChainEntry {
+    const set: usize = @intCast(std.hash.Wyhash.hash(0, name) & (inst_sets - 1));
+    return c.inst_chains[set * inst_ways ..][0..inst_ways];
+}
 
 /// True when the call chains of `o` are the chains of its class: `o`
 /// is no class and has no methods, mixins, or filters of its own, so
@@ -1645,7 +1654,7 @@ fn invoke(it: *Interp, st: *State, o: *Object, argv: []const Value, skip: usize,
     // The chain depends on `filtering`, so a call from a filter does
     // not use the cache.
     const shared = plainObject(o);
-    const ways: []ChainEntry = if (shared) &o.class.cls.?.inst_chains else &o.chains;
+    const ways: []ChainEntry = if (shared) instSet(o.class.cls.?, name) else &o.chains;
     if (!o.filtering) {
         for (ways) |*e| {
             if (e.epoch != st.epoch or !sameName(e.name, name)) continue;
@@ -1664,10 +1673,12 @@ fn invoke(it: *Interp, st: *State, o: *Object, argv: []const Value, skip: usize,
     }
     if (real and !o.filtering) {
         const e = if (shared) blk: {
+            // An entry of an old epoch first, else the next in turn.
+            for (ways) |*w| if (w.epoch != st.epoch) break :blk w;
             const c = o.class.cls.?;
-            const e = &c.inst_chains[c.next_inst];
+            const w = &ways[c.next_inst];
             c.next_inst = (c.next_inst + 1) % inst_ways;
-            break :blk e;
+            break :blk w;
         } else blk: {
             const e = &o.chains[o.next_chain];
             o.next_chain = (o.next_chain + 1) % chain_ways;
