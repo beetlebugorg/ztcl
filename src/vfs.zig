@@ -778,6 +778,9 @@ fn walkDirs(it: *Interp, dir: []const u8, prefix: []const u8, out: *std.ArrayLis
 fn readHost(it: *Interp, path: []const u8) Error![]const u8 {
     const fsroot = @import("fsroot.zig");
     const what = try std.fmt.allocPrint(it.alloc(), "couldn't open \"{s}\": ", .{path});
+    // A file of a mount, such as an archive inside an archive, is read
+    // from the mount (zipfs-mount-zip-in-zip).
+    if (try find(it, path)) |h| return read(it, h, "couldn't open", path);
     const rel = (try fsroot.normal(it, path)) orelse return it.failCode("POSIX EACCES {permission denied}", "{s}permission denied", .{what});
     const fd = switch (try fsroot.openRel(it, rel, .{}, 0)) {
         .fd => |x| x,
