@@ -120,24 +120,24 @@ pub const Alu = struct {
 
 pub fn alu(i: Alu) u64 {
     var w: u64 = 0;
-    w |= @as(u64, @intFromEnum(i.sig)) << 60;
+    w |= @as(u64, @backingInt(i.sig)) << 60;
     w |= @as(u64, i.unpack) << 57;
     w |= @as(u64, i.pm) << 56;
     w |= @as(u64, i.pack) << 52;
-    w |= @as(u64, @intFromEnum(i.cond_add)) << 49;
-    w |= @as(u64, @intFromEnum(i.cond_mul)) << 46;
+    w |= @as(u64, @backingInt(i.cond_add)) << 49;
+    w |= @as(u64, @backingInt(i.cond_mul)) << 46;
     w |= @as(u64, i.sf) << 45;
     w |= @as(u64, i.ws) << 44;
-    w |= @as(u64, @intFromEnum(i.waddr_add)) << 38;
-    w |= @as(u64, @intFromEnum(i.waddr_mul)) << 32;
-    w |= @as(u64, @intFromEnum(i.op_mul)) << 29;
-    w |= @as(u64, @intFromEnum(i.op_add)) << 24;
-    w |= @as(u64, @intFromEnum(i.raddr_a)) << 18;
-    w |= @as(u64, @intFromEnum(i.raddr_b)) << 12;
-    w |= @as(u64, @intFromEnum(i.add_a)) << 9;
-    w |= @as(u64, @intFromEnum(i.add_b)) << 6;
-    w |= @as(u64, @intFromEnum(i.mul_a)) << 3;
-    w |= @as(u64, @intFromEnum(i.mul_b));
+    w |= @as(u64, @backingInt(i.waddr_add)) << 38;
+    w |= @as(u64, @backingInt(i.waddr_mul)) << 32;
+    w |= @as(u64, @backingInt(i.op_mul)) << 29;
+    w |= @as(u64, @backingInt(i.op_add)) << 24;
+    w |= @as(u64, @backingInt(i.raddr_a)) << 18;
+    w |= @as(u64, @backingInt(i.raddr_b)) << 12;
+    w |= @as(u64, @backingInt(i.add_a)) << 9;
+    w |= @as(u64, @backingInt(i.add_b)) << 6;
+    w |= @as(u64, @backingInt(i.mul_a)) << 3;
+    w |= @as(u64, @backingInt(i.mul_b));
     return w;
 }
 
