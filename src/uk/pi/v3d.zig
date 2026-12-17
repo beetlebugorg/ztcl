@@ -175,8 +175,17 @@ pub fn init() void {
     const code = setQpu(1);
     if (code != 0) return fail(std.fmt.bufPrint(&fail_buf, "the firmware did not turn on the V3D (code {x})", .{code}) catch "the firmware did not turn on the V3D");
     powered = true;
-    resetLine();
-    if (reg(IDENT0).* != 0x0244_3356) return fail("no V3D at its address");
+    // After a cold power on, the V3D can need more time and a second
+    // pulse before its registers answer (board, pipe36).
+    var ident: u32 = 0;
+    for (0..4) |_| {
+        resetLine();
+        ident = reg(IDENT0).*;
+        if (ident == 0x0244_3356) break;
+        const t2 = timer.monoNow(null);
+        while (timer.monoNow(null) - t2 < 2000) {}
+    }
+    if (ident != 0x0244_3356) return fail(std.fmt.bufPrint(&fail_buf, "no V3D at its address (ident {x})", .{ident}) catch "no V3D at its address");
     // The control lists stop, and their counters go to zero.
     reg(CT0CS).* = 1 << 15;
     reg(CT1CS).* = 1 << 15;
