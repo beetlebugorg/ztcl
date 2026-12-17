@@ -22,6 +22,7 @@ pub const fb = @import("fb.zig");
 pub const v3d = @import("v3d.zig");
 pub const qpu = @import("qpu.zig");
 pub const smp = @import("smp.zig");
+pub const pool = @import("../pool.zig");
 pub const sdio = @import("sdio.zig");
 pub const wifi = @import("wifi.zig");
 pub const pwm = @import("pwm.zig");

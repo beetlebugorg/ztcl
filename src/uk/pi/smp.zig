@@ -9,11 +9,19 @@
 //! are off until its MMU is on, so the boot core cleans each word that a
 //! new core reads before that point.
 //!
-//! The pool: `run(ctx, job, count)` calls `job(ctx, i)` once for each i
-//! below count, on all cores, the caller too, and returns when each call
-//! ended. A core takes the next index with an atomic add, so a slow job
-//! does not hold the others. Between runs a core waits with WFE; `run`
-//! wakes it with SEV. A job must not allocate: the heap has no lock.
+//! The jobs: `run(ctx, job, count)` calls `job(ctx, i)` once for each i
+//! below count and returns when each call ended (`uk/pool.zig`). The
+//! caller and each core in `idle` take the jobs.
+//!
+//! The wait: a core with no work calls `idle`, which takes a job of an
+//! open run or waits with WFE. `wake` ends the WFE of each core. The
+//! event stream of the generic timer ends it too, about each 0.1 ms, so a
+//! wait with a time limit needs no interrupt, and no lost wake can hold a
+//! core. `rest` waits for a time in this way.
+//!
+//! The tasks: `spawn` gives core 1 a task that does not return, such as
+//! the drawing of the frames. The task waits in `idle` too, so core 1
+//! helps the other cores while it has no work of its own.
 //! Copyright (c) 2026 Jeremy Collins
 //! SPDX-License-Identifier: BSD-2-Clause
 
@@ -21,40 +29,99 @@ const std = @import("std");
 const mmu = @import("../a64/mmu.zig");
 const timer = @import("../a64/timer.zig");
 const heap = @import("../heap.zig");
+const pool = @import("../pool.zig");
+const probe = @import("probe.zig");
 
 pub const max_cores = 4;
 const stack_size = 256 * 1024;
 
-pub const Job = *const fn (ctx: *anyopaque, index: u32) void;
+pub const Job = pool.Job;
 
 /// The stack top of each core, read by the start code with no cache.
 export var tclos_core_sp: [max_cores]u64 = .{ 0, 0, 0, 0 };
 
-/// The cores that run jobs of the pool: 1 until `start`.
+/// The cores that take jobs: 1 until `start`.
 pub var cores: u32 = 1;
 
-/// A core with a task of its own (`own`) runs that task and takes no job
-/// of the pool: a service such as the driver of the Wi-Fi.
+/// A core with a service of its own (`own`) runs it and takes no job: the
+/// driver of the Wi-Fi.
 var own_task: [max_cores]?*const fn () void = .{ null, null, null, null };
 
-/// Gives core `core` (1 to 3) a task of its own. Call it before `start`.
-pub fn own(core: u32, task: *const fn () void) void {
-    own_task[core] = task;
+/// Gives core `core` (1 to 3) a service of its own. Call it before `start`.
+pub fn own(core: u32, service: *const fn () void) void {
+    own_task[core] = service;
 }
 
 var up: u32 = 1;
+var pool_up: u32 = 1;
 
 /// The count of the cores 1 to 3 that run.
 pub fn others() u32 {
     return @atomicLoad(u32, &up, .acquire) - 1;
 }
-var pool_up: u32 = 1;
-var generation: u32 = 0;
-var next: u32 = 0;
-var done: u32 = 0;
-var job_fn: ?Job = null;
-var job_ctx: *anyopaque = undefined;
-var job_count: u32 = 0;
+
+const Task = struct { ctx: *anyopaque, run: *const fn (ctx: *anyopaque) void };
+/// The core that takes the task of `spawn`.
+const task_core = 1;
+var task: Task = undefined;
+/// 0: no task. 1: a task waits. 2: core 1 has it.
+var task_state = std.atomic.Value(u32).init(0);
+
+/// Gives core 1 a task that does not return and that waits only with
+/// `idle`. False when the core does not run or has a task.
+pub fn spawn(ctx: *anyopaque, run_task: *const fn (ctx: *anyopaque) void) bool {
+    if (cores == 1 or own_task[task_core] != null or task_state.load(.acquire) != 0) return false;
+    task = .{ .ctx = ctx, .run = run_task };
+    task_state.store(1, .release);
+    wake();
+    return true;
+}
+
+/// The number of this core, 0 to 3.
+pub fn id() u32 {
+    return @truncate(asm volatile ("mrs %[v], mpidr_el1"
+        : [v] "=r" (-> u64),
+    ) & 3);
+}
+
+/// Ends the wait of each core.
+pub fn wake() void {
+    asm volatile ("dsb ish\n sev" ::: .{ .memory = true });
+}
+
+/// Takes the jobs of an open run, or waits for a wake, 0.1 ms at most.
+pub fn idle() void {
+    if (jobs.help()) return;
+    asm volatile ("wfe" ::: .{ .memory = true });
+    if (id() != 0) @import("chain.zig").parkPoint();
+}
+
+/// Waits MICROS microseconds and takes jobs in that time.
+pub fn rest(micros: i64) void {
+    const end = timer.monoNow(null) + micros;
+    while (timer.monoNow(null) < end) idle();
+}
+
+/// The event stream of the virtual count for this core: an event each time
+/// bit 10 of the count goes from 0 to 1.
+fn eventStream() void {
+    var v = asm volatile ("mrs %[v], cntkctl_el1"
+        : [v] "=r" (-> u64),
+    );
+    v = (v & ~@as(u64, 0xf8)) | (10 << 4) | (1 << 2);
+    asm volatile ("msr cntkctl_el1, %[v]\n isb"
+        :
+        : [v] "r" (v),
+    );
+}
+
+var jobs: pool.Pool = .{ .wake = wake };
+
+/// Calls `job(ctx, i)` for each i below `count` on the cores that have
+/// time, and returns when each call ended.
+pub fn run(ctx: *anyopaque, job: Job, count: u32) void {
+    jobs.run(ctx, job, count);
+}
 
 const line = 64;
 
@@ -69,6 +136,8 @@ fn clean(addr: usize, len: usize) void {
 
 /// Starts cores 1 to 3. Gives the count of the cores that run.
 pub fn start() u32 {
+    heap.shared = true;
+    eventStream();
     for (1..max_cores) |c| {
         const s = heap.allocator.alignedAlloc(u8, .fromByteUnits(16), stack_size) catch return cores;
         tclos_core_sp[c] = @intFromPtr(s.ptr) + stack_size;
@@ -95,50 +164,19 @@ extern fn tclos_secondary_entry() callconv(.naked) noreturn;
 export fn tclos_secondary_main(core: u64) callconv(.c) noreturn {
     // A pool core counts itself in `pool_up` before `up`, so that `start`,
     // which waits for `up`, reads the final count of the pool.
-    if (own_task[core & 3]) |task| {
+    if (own_task[core & 3]) |service| {
         _ = @atomicRmw(u32, &up, .Add, 1, .acq_rel);
-        task();
+        service();
         while (true) asm volatile ("wfe");
     }
+    eventStream();
+    probe.start(probe.rate);
     _ = @atomicRmw(u32, &pool_up, .Add, 1, .acq_rel);
     _ = @atomicRmw(u32, &up, .Add, 1, .acq_rel);
-    var seen: u32 = @atomicLoad(u32, &generation, .acquire);
     while (true) {
-        while (@atomicLoad(u32, &generation, .acquire) == seen) {
-            asm volatile ("wfe");
-            @import("chain.zig").parkPoint();
-        }
-        seen = @atomicLoad(u32, &generation, .acquire);
-        work();
-        _ = @atomicRmw(u32, &done, .Add, 1, .acq_rel);
-        asm volatile ("sev");
+        if (core == task_core and task_state.cmpxchgStrong(1, 2, .acq_rel, .monotonic) == null) task.run(task.ctx);
+        idle();
     }
-}
-
-fn work() void {
-    while (true) {
-        const i = @atomicRmw(u32, &next, .Add, 1, .acq_rel);
-        if (i >= job_count) return;
-        job_fn.?(job_ctx, i);
-    }
-}
-
-/// Calls `job(ctx, i)` for each i below `count`, on all the cores, and
-/// returns when each call ended.
-pub fn run(ctx: *anyopaque, job: Job, count: u32) void {
-    if (cores == 1) {
-        for (0..count) |i| job(ctx, @intCast(i));
-        return;
-    }
-    job_fn = job;
-    job_ctx = ctx;
-    job_count = count;
-    @atomicStore(u32, &next, 0, .release);
-    @atomicStore(u32, &done, 0, .release);
-    _ = @atomicRmw(u32, &generation, .Add, 1, .acq_rel);
-    asm volatile ("dsb sy\n sev" ::: .{ .memory = true });
-    work();
-    while (@atomicLoad(u32, &done, .acquire) < cores - 1) asm volatile ("yield");
 }
 
 comptime {

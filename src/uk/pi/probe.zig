@@ -1,16 +1,17 @@
-//! The probe of the Pi: what core 0 does, for a host that asks over the
+//! The probe of the Pi: what cores 0 to 2 do, for a host that asks over the
 //! Wi-Fi (`net.zig`, "ZTKE" and "ZTKQ").
 //!
-//! The sampler. The physical timer of core 0 gives an IRQ 1,000 times a
-//! second. The handler (`tclos_irq_entry`) writes the address of the code
-//! that the IRQ stopped, and its link register, into a ring. It uses only
+//! The sampler. The physical timer of each core gives it an IRQ 1,000
+//! times a second. The handler (`tclos_irq_entry`) writes the address of the code
+//! that the IRQ stopped, and its link register, into the ring of
+//! its core. It uses only
 //! the registers that it saves, and no floating point. The sleep of the
 //! timer uses the virtual timer, whose IRQ the handler only turns off:
 //! the IRQ has then ended the WFI of the sleep. The ring is plain memory,
-//! so the core of the Wi-Fi can read it when core 0 hangs.
+//! so the core of the Wi-Fi can read it when another core hangs.
 //!
 //! The counters. The performance monitor of the Cortex-A53 counts the
-//! cycles and 6 events of core 0.
+//! cycles and 6 events of its core.
 //!
 //! Copyright (c) 2026 Jeremy Collins
 //! SPDX-License-Identifier: BSD-2-Clause
@@ -20,34 +21,36 @@ const board = @import("board.zig");
 const timer = @import("../a64/timer.zig");
 
 pub const Sample = extern struct { pc: u64, lr: u64 };
-/// 64 s of samples.
-pub const ring_len = 1 << 16;
-var ring: [ring_len]Sample align(64) = undefined;
+pub const cores = 3;
+/// 32 s of samples for each core.
+pub const ring_len = 1 << 15;
+/// The samples in a second.
+pub const rate = 1000;
+var rings: [cores][ring_len]Sample align(64) = undefined;
 
-/// The state of the handler, which reads the fields by offset.
-const State = extern struct {
-    ring: [*]Sample,
-    n: u64 = 0,
-    mask: u64 = ring_len - 1,
-    period: u64 = 0,
-};
-pub export var tclos_probe_state: State = .{ .ring = &ring };
+/// The state of the handler for one core: 32 bytes, read by offset.
+const State = extern struct { ring: [*]Sample, n: u64 = 0, mask: u64 = ring_len - 1, period: u64 = 0 };
+/// The entry of core 3 has no timer and stays as it is.
+pub export var tclos_probe_state: [4]State = .{ .{ .ring = &rings[0] }, .{ .ring = &rings[1] }, .{ .ring = &rings[2] }, .{ .ring = &rings[0] } };
 
-/// The count of the samples since the start.
-pub fn samples() u64 {
-    return @atomicLoad(u64, &tclos_probe_state.n, .acquire);
+/// The count of the samples of a core since its start.
+pub fn samples(core: u32) u64 {
+    return @atomicLoad(u64, &tclos_probe_state[core].n, .acquire);
 }
 
 /// The sample with the number `i` of `samples`.
-pub fn sample(i: u64) Sample {
-    return @as(*volatile Sample, &ring[@intCast(i & (ring_len - 1))]).*;
+pub fn sample(core: u32, i: u64) Sample {
+    return @as(*volatile Sample, &rings[core][@intCast(i & (ring_len - 1))]).*;
 }
 
-/// Starts the sampler and the counters. Core 0 calls it once.
+/// Starts the sampler and the counters of this core. Cores 0 to 2 call it
+/// once each.
 pub fn start(hz: u32) void {
-    tclos_probe_state.period = timer.freq / hz;
-    // The physical timer in EL1 is bit 1 of the IRQ lines of core 0.
-    const route: *volatile u32 = @ptrFromInt(board.local_base + 0x40);
+    const core = @import("smp.zig").id();
+    const period = timer.freq / hz;
+    tclos_probe_state[core].period = period;
+    // The physical timer in EL1 is bit 1 of the IRQ lines of a core.
+    const route: *volatile u32 = @ptrFromInt(board.local_base + 0x40 + 4 * @as(usize, core));
     route.* = route.* | (1 << 1);
     asm volatile (
         \\  msr cntp_tval_el0, %[p]
@@ -55,7 +58,7 @@ pub fn start(hz: u32) void {
         \\  isb
         \\  msr daifclr, #2
         :
-        : [p] "r" (tclos_probe_state.period),
+        : [p] "r" (period),
           [on] "r" (@as(u64, 1)),
     );
     countersOn();
@@ -118,6 +121,9 @@ comptime {
         \\  tbz x0, #2, 1f
         \\  adrp x0, tclos_probe_state
         \\  add x0, x0, :lo12:tclos_probe_state
+        \\  mrs x1, mpidr_el1
+        \\  and x1, x1, #3
+        \\  add x0, x0, x1, lsl #5
         \\  ldp x1, x2, [x0]
         \\  ldr x3, [x0, #16]
         \\  and x4, x2, x3

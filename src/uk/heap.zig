@@ -13,13 +13,15 @@
 //!   used part when no free run fits, and the top never goes past the
 //!   end of the memory.
 //!
-//! There is one CPU, and no interrupt handler allocates, so the heap has
-//! no lock. A page that no code touched has no host memory, so the
+//! No interrupt handler allocates. A guest with one CPU needs no lock. A
+//! board that starts more cores sets `shared` first, and each call then
+//! takes one spin lock for its few steps. A page that no code touched has no host memory, so the
 //! heap writes no page before it gives the page out.
 //!
 //! Copyright (c) 2026 Jeremy Collins
 //! SPDX-License-Identifier: BSD-2-Clause
 const std = @import("std");
+const Spin = @import("pool.zig").Spin;
 const Allocator = std.mem.Allocator;
 const Alignment = std.mem.Alignment;
 
@@ -39,6 +41,22 @@ var end: usize = 0;
 /// The bytes that the heap gave out and did not get back, and the most.
 pub var used: usize = 0;
 pub var peak: usize = 0;
+
+/// True when more than one core uses the heap. Set it before the start of
+/// the second core.
+pub var shared = false;
+var spin: Spin = .{};
+
+/// Takes the lock of a shared heap; true when `leave` must free it.
+fn enter() bool {
+    if (!shared) return false;
+    spin.lock();
+    return true;
+}
+
+fn leave(locked: bool) void {
+    if (locked) spin.unlock();
+}
 
 /// Gives the heap the memory from `start` to `stop`.
 pub fn init(start: usize, stop: usize) void {
@@ -159,6 +177,8 @@ fn note(addr: usize, len: usize, add: bool) void {
 
 /// The sites that hold the most bytes, largest first, into OUT.
 pub fn topSites(out: []Site) usize {
+    const locked = enter();
+    defer leave(locked);
     var n: usize = 0;
     for (sites) |s| {
         if (s.addr == 0 or s.bytes == 0) continue;
@@ -188,6 +208,8 @@ fn siteAddr(ra: usize) usize {
 }
 
 fn alloc(ctx: *anyopaque, len: usize, a: Alignment, ra0: usize) ?[*]u8 {
+    const locked = enter();
+    defer leave(locked);
     if (!track) return allocRaw(ctx, len, a, ra0);
     const ra = siteAddr(ra0);
     const h = headOf(a);
@@ -200,6 +222,8 @@ fn alloc(ctx: *anyopaque, len: usize, a: Alignment, ra0: usize) ?[*]u8 {
 }
 
 fn free(ctx: *anyopaque, mem: []u8, a: Alignment, ra: usize) void {
+    const locked = enter();
+    defer leave(locked);
     if (!track) return freeRaw(ctx, mem, a, ra);
     const h = headOf(a);
     const w: [*]usize = @ptrCast(@alignCast(mem.ptr - 16));
@@ -208,6 +232,8 @@ fn free(ctx: *anyopaque, mem: []u8, a: Alignment, ra: usize) void {
 }
 
 fn resize(ctx: *anyopaque, mem: []u8, a: Alignment, new_len: usize, ra: usize) bool {
+    const locked = enter();
+    defer leave(locked);
     if (!track) return resizeRaw(ctx, mem, a, new_len, ra);
     const h = headOf(a);
     if (!resizeRaw(ctx, (mem.ptr - h)[0 .. mem.len + h], a, new_len + h, ra)) return false;

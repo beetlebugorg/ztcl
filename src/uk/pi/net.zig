@@ -452,9 +452,9 @@ fn scriptChunk(src_mac: [6]u8, src_ip: [4]u8, src_port: u16, d: []const u8) void
 // comes, 1 while it waits or runs, 2 for a good result, 3 for an error,
 // and 4 when another question runs.
 //
-// The ID 0xffffffff asks for the last 24 samples of the probe and the
-// count of them: the core of the Wi-Fi answers alone, also when core 0
-// hangs.
+// The ID 0xffffffff asks for the last 24 samples of core 0 and the count
+// of its samples, 0xfffffffe for those of core 1, and 0xfffffffd of core
+// 2. The core of the Wi-Fi answers alone, also when the core hangs.
 
 var ev_buf: [256 * 1024]u8 = undefined;
 var ev_reply: [1024 * 1024]u8 = undefined;
@@ -507,14 +507,15 @@ fn evalQuery(src_mac: [6]u8, src_ip: [4]u8, src_port: u16, d: []const u8) void {
     var n: usize = 0;
     var total: u32 = 0;
     var state: u32 = 4;
-    if (id == 0xffff_ffff) {
-        const probe = @import("probe.zig");
-        const last = probe.samples();
+    const probe = @import("probe.zig");
+    if (0xffff_ffff - id < probe.cores) {
+        const core = 0xffff_ffff - id;
+        const last = probe.samples(core);
         std.mem.writeInt(u64, out[20..28], last, .little);
         n = 8;
         var i = last -| 24;
         while (i < last) : (i += 1) {
-            const s = probe.sample(i);
+            const s = probe.sample(core, i);
             std.mem.writeInt(u64, out[20 + n ..][0..8], s.pc, .little);
             std.mem.writeInt(u64, out[28 + n ..][0..8], s.lr, .little);
             n += 16;
