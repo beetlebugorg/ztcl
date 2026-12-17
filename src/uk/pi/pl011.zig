@@ -91,12 +91,15 @@ pub fn putc(c: u8) void {
 /// The bytes that wait for the FIFO. Each core puts bytes in, one at a
 /// time, and one core takes them out.
 const Queue = struct {
-    buf: [8192]u8 = undefined,
+    buf: [size]u8 = undefined,
     /// The counts of the bytes that went in and out. The place of a byte
     /// is its count modulo the size.
     in: std.atomic.Value(u32) = .init(0),
     out: std.atomic.Value(u32) = .init(0),
     lock: Spin = .{},
+
+    /// Of the type of the counts, so that each sum wraps as they do.
+    const size: u32 = 8192;
 
     /// Puts BYTES in, with a carriage return before each line feed. A
     /// byte with no place is lost: a writer never waits for the line.
@@ -104,15 +107,15 @@ const Queue = struct {
         q.lock.lock();
         defer q.lock.unlock();
         var at = q.in.load(.monotonic);
-        const end = q.out.load(.acquire) +% q.buf.len;
+        const end = q.out.load(.acquire) +% size;
         for (bytes) |c| {
             const need: u32 = if (c == '\n') 2 else 1;
             if (end -% at < need) break;
             if (c == '\n') {
-                q.buf[at % q.buf.len] = '\r';
+                q.buf[at % size] = '\r';
                 at +%= 1;
             }
-            q.buf[at % q.buf.len] = c;
+            q.buf[at % size] = c;
             at +%= 1;
         }
         q.in.store(at, .release);
@@ -121,7 +124,7 @@ const Queue = struct {
     fn take(q: *Queue) ?u8 {
         const at = q.out.load(.monotonic);
         if (at == q.in.load(.acquire)) return null;
-        const c = q.buf[at % q.buf.len];
+        const c = q.buf[at % size];
         q.out.store(at +% 1, .release);
         return c;
     }
@@ -177,7 +180,7 @@ test "the queue keeps the order, and a full queue loses only the new bytes" {
     q.put("one\ntwo");
     for ("one\r\ntwo") |c| try std.testing.expectEqual(c, q.take().?);
     try std.testing.expectEqual(null, q.take());
-    const long: [q.buf.len - 1]u8 = @splat('x');
+    const long: [Queue.size - 1]u8 = @splat('x');
     q.put(&long);
     // One place is free: a line feed needs two.
     q.put("\n");
