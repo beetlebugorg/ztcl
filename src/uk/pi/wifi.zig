@@ -641,6 +641,10 @@ pub fn sendEth(f: []const u8) bool {
     return f2Send(2, b[0 .. 4 + f.len]);
 }
 
+/// The seconds with no answer from the chip, after which the watchdog
+/// resets the board.
+const chip_mute_limit = 30;
+
 /// The loop of the Wi-Fi core after the join: the frames of the chip and
 /// the work of `net`. It does not return.
 pub fn serve(ssid: []const u8) noreturn {
@@ -653,6 +657,10 @@ pub fn serve(ssid: []const u8) noreturn {
     var next_show: i64 = 0;
     var bufs: [2][240]u8 = undefined;
     var which: usize = 0;
+    // The seconds in a row with no answer from the chip. The loop of a
+    // dead chip runs on, so it stops the watchdog ticks: the board then
+    // resets and joins again, and the host can reach it.
+    var mute: u32 = 0;
     // This core has time for the serial line.
     uart.queued();
     while (true) {
@@ -660,14 +668,20 @@ pub fn serve(ssid: []const u8) noreturn {
         const busy = poll();
         loops +%= 1;
         @import("chain.zig").parkPoint();
-        if (loops % 64 == 0) watchdog.tick();
+        if (loops % 64 == 0 and mute < chip_mute_limit) watchdog.tick();
         const now = timer.monoNow(null);
         net.tick(now);
         // The status each second, from two buffers: the other cores read
         // the one that this core does not write.
         if (net.bound() and now >= next_show) {
             next_show = now + 1_000_000;
-            rssi = getI32(wlc_get_rssi) orelse 0;
+            if (getI32(wlc_get_rssi)) |v| {
+                rssi = v;
+                mute = 0;
+            } else {
+                rssi = 0;
+                mute += 1;
+            }
             rate = getI32(wlc_get_rate) orelse 0;
             pm = getI32(wlc_get_pm) orelse -1;
             which = 1 - which;
