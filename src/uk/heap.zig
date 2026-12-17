@@ -36,6 +36,15 @@ const Run = struct { next: ?*Run, pages: usize };
 
 var lists: [classes]?*Free = @splat(null);
 var runs: ?*Run = null;
+/// The free runs of 1 to `bin_pages` pages that came back last, one stack
+/// for each count of pages. The collector frees and asks for the same
+/// sizes again and again, and a walk of `runs` costs a cache miss for
+/// each run. The stacks hold `bin_limit` pages at most, so that small
+/// runs still join into large ones.
+var bins: [bin_pages + 1]?*Run = @splat(null);
+var binned: usize = 0;
+const bin_pages = 64;
+const bin_limit = (8 << 20) / page;
 var top: usize = 0;
 var end: usize = 0;
 /// The bytes that the heap gave out and did not get back, and the most.
@@ -77,6 +86,23 @@ fn classOf(len: usize, a: Alignment) ?usize {
 }
 
 fn takePages(n: usize) ?usize {
+    if (n <= bin_pages) if (bins[n]) |r| {
+        bins[n] = r.next;
+        binned -= n;
+        return @intFromPtr(r);
+    };
+    if (takeRun(n)) |at| return at;
+    if (binned == 0) return null;
+    // No room: the runs of the stacks can join into one that fits.
+    for (&bins) |*b| while (b.*) |r| {
+        b.* = r.next;
+        joinRun(@intFromPtr(r), r.pages);
+    };
+    binned = 0;
+    return takeRun(n);
+}
+
+fn takeRun(n: usize) ?usize {
     var prev: *?*Run = &runs;
     while (prev.*) |r| : (prev = &r.next) {
         if (r.pages < n) continue;
@@ -97,6 +123,16 @@ fn takePages(n: usize) ?usize {
 }
 
 fn putPages(at: usize, n: usize) void {
+    if (n > bin_pages or binned + n > bin_limit) return joinRun(at, n);
+    const r: *Run = @ptrFromInt(at);
+    r.* = .{ .next = bins[n], .pages = n };
+    bins[n] = r;
+    binned += n;
+}
+
+/// Puts a run into the list in the order of the addresses, and joins it
+/// with the runs on both sides.
+fn joinRun(at: usize, n: usize) void {
     var prev: *?*Run = &runs;
     var before: ?*Run = null;
     while (prev.*) |r| {
@@ -317,3 +353,41 @@ pub const allocator: Allocator = .{ .ptr = undefined, .vtable = &.{
     .remap = remap,
     .free = free,
 } };
+
+test "the page runs never overlap, and all of them join again" {
+    const size = 6 << 20;
+    const mem = try std.testing.allocator.alignedAlloc(u8, .fromByteUnits(page), size);
+    defer std.testing.allocator.free(mem);
+    init(@intFromPtr(mem.ptr), @intFromPtr(mem.ptr) + size);
+    defer {
+        runs = null;
+        bins = @splat(null);
+        binned = 0;
+        lists = @splat(null);
+        used = 0;
+        peak = 0;
+        init(0, 0);
+    }
+    var prng = std.Random.DefaultPrng.init(0x9a);
+    const rnd = prng.random();
+    var held: [64]?[]u8 = @splat(null);
+    for (0..20_000) |k| {
+        const h = &held[rnd.uintLessThan(usize, held.len)];
+        if (h.*) |b| {
+            // Each byte still has the value of its owner.
+            const v = b[0];
+            for ([_]usize{ 0, b.len / 2, b.len - 1 }) |i| try std.testing.expectEqual(v, b[i]);
+            allocator.free(b);
+            h.* = null;
+        } else {
+            const len = page + 1 + rnd.uintLessThan(usize, 80 * page);
+            h.* = allocator.alloc(u8, len) catch continue;
+            @memset(h.*.?, @truncate(k));
+        }
+    }
+    for (held) |h| if (h) |b| allocator.free(b);
+    try std.testing.expectEqual(@as(usize, 0), used);
+    // The whole memory is free again: one block of nearly all of it fits.
+    const all = try allocator.alloc(u8, size - page);
+    allocator.free(all);
+}
