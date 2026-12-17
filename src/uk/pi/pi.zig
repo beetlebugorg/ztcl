@@ -59,6 +59,7 @@ pub fn log(comptime level: std.log.Level, comptime scope: @EnumLiteral(), compti
 }
 
 pub fn panic(msg: []const u8, ra: ?usize) noreturn {
+    uart.direct();
     printf("tclos: panic: {s} at 0x{x}\n", .{ msg, ra orelse @returnAddress() });
     halt(70);
 }
@@ -86,6 +87,7 @@ pub fn halt(code: u32) noreturn {
 }
 
 export fn tclos_exception(index: u64, esr: u64, elr: u64, far: u64) callconv(.c) noreturn {
+    uart.direct();
     printf("tclos: {s} exception from {s}: ESR 0x{x} ELR 0x{x} FAR 0x{x}\n", .{ boot.kinds[index & 3], boot.groups[(index >> 2) & 3], esr, elr, far });
     halt(71);
 }

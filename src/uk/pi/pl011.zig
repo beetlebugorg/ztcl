@@ -15,10 +15,16 @@
 //! part (IBRD) and a fraction in 64ths (FBRD). A write waits while the
 //! transmit FIFO is full (FR bit 5).
 //!
+//! One byte takes 0.09 ms, so a line of 200 characters holds its core for
+//! 17 ms. `queued` sends each write to a queue, which a core with time
+//! empties into the FIFO with `drain`. `direct` turns the queue off and
+//! writes what it holds: the last words of a board that stops.
+//!
 //! Copyright (c) 2026 Jeremy Collins
 //! SPDX-License-Identifier: BSD-2-Clause
 const std = @import("std");
 const board = @import("board.zig");
+const Spin = @import("../pool.zig").Spin;
 
 const gpio = board.peri_base + 0x20_0000;
 const uart = board.peri_base + 0x20_1000;
@@ -82,8 +88,68 @@ pub fn putc(c: u8) void {
     reg(uart + DR).* = c;
 }
 
+/// The bytes that wait for the FIFO. Each core puts bytes in, one at a
+/// time, and one core takes them out.
+const Queue = struct {
+    buf: [8192]u8 = undefined,
+    /// The counts of the bytes that went in and out. The place of a byte
+    /// is its count modulo the size.
+    in: std.atomic.Value(u32) = .init(0),
+    out: std.atomic.Value(u32) = .init(0),
+    lock: Spin = .{},
+
+    /// Puts BYTES in, with a carriage return before each line feed. A
+    /// byte with no place is lost: a writer never waits for the line.
+    fn put(q: *Queue, bytes: []const u8) void {
+        q.lock.lock();
+        defer q.lock.unlock();
+        var at = q.in.load(.monotonic);
+        const end = q.out.load(.acquire) +% q.buf.len;
+        for (bytes) |c| {
+            const need: u32 = if (c == '\n') 2 else 1;
+            if (end -% at < need) break;
+            if (c == '\n') {
+                q.buf[at % q.buf.len] = '\r';
+                at +%= 1;
+            }
+            q.buf[at % q.buf.len] = c;
+            at +%= 1;
+        }
+        q.in.store(at, .release);
+    }
+
+    fn take(q: *Queue) ?u8 {
+        const at = q.out.load(.monotonic);
+        if (at == q.in.load(.acquire)) return null;
+        const c = q.buf[at % q.buf.len];
+        q.out.store(at +% 1, .release);
+        return c;
+    }
+};
+
+var queue: Queue = .{};
+var use_queue: std.atomic.Value(bool) = .init(false);
+
+/// From now on a write does not wait. The caller calls `drain` often.
+pub fn queued() void {
+    use_queue.store(true, .release);
+}
+
+/// Gives the FIFO the bytes that it has room for.
+pub fn drain() void {
+    while (reg(uart + FR).* & (1 << 5) == 0) reg(uart + DR).* = queue.take() orelse return;
+}
+
+/// Writes the bytes of the queue, and from now on each write waits for
+/// the line. It takes no lock: the core that stops can hold it.
+pub fn direct() void {
+    use_queue.store(false, .release);
+    while (queue.take()) |c| putc(c);
+}
+
 /// Writes bytes, with a carriage return before each line feed.
 pub fn write(bytes: []const u8) void {
+    if (use_queue.load(.acquire)) return queue.put(bytes);
     for (bytes) |c| {
         if (c == '\n') putc('\r');
         putc(c);
@@ -101,4 +167,22 @@ test "divisor of 115200 at 3 MHz" {
     const d = divisor(3_000_000, 115_200);
     try std.testing.expectEqual(@as(u32, 1), d.ibrd);
     try std.testing.expectEqual(@as(u32, 40), d.fbrd);
+}
+
+test "the queue keeps the order, and a full queue loses only the new bytes" {
+    var q: Queue = .{};
+    // Start near the wrap of the counts.
+    q.in = .init(0xffff_fff0);
+    q.out = .init(0xffff_fff0);
+    q.put("one\ntwo");
+    for ("one\r\ntwo") |c| try std.testing.expectEqual(c, q.take().?);
+    try std.testing.expectEqual(null, q.take());
+    const long: [q.buf.len - 1]u8 = @splat('x');
+    q.put(&long);
+    // One place is free: a line feed needs two.
+    q.put("\n");
+    q.put("yz");
+    for (long) |c| try std.testing.expectEqual(c, q.take().?);
+    try std.testing.expectEqual('y', q.take().?);
+    try std.testing.expectEqual(null, q.take());
 }

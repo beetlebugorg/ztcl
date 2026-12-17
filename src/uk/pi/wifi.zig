@@ -21,6 +21,7 @@ const sdio = @import("sdio.zig");
 pub const net = @import("net.zig");
 const timer = @import("../a64/timer.zig");
 const watchdog = @import("watchdog.zig");
+const uart = @import("pl011.zig");
 
 /// The state of the start, as text, in two cells: the driver runs on a
 /// core of its own and writes the cell that the other cores do not read,
@@ -652,7 +653,10 @@ pub fn serve(ssid: []const u8) noreturn {
     var next_show: i64 = 0;
     var bufs: [2][240]u8 = undefined;
     var which: usize = 0;
+    // This core has time for the serial line.
+    uart.queued();
     while (true) {
+        uart.drain();
         const busy = poll();
         loops +%= 1;
         @import("chain.zig").parkPoint();
