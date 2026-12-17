@@ -28,6 +28,8 @@ test {
     _ = @import("uk/pool.zig");
     _ = @import("uk/heap.zig");
     _ = @import("uk/pi/watchdog.zig");
+    _ = @import("uk/pi/pwm.zig");
+    _ = @import("uk/bus.zig");
     _ = @import("uk/pi/qpu.zig");
     _ = @import("uk/pi/v3d.zig");
     _ = @import("text/bidi.zig");

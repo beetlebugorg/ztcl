@@ -10,51 +10,42 @@
 //! Copyright (c) 2026 Jeremy Collins
 //! SPDX-License-Identifier: BSD-2-Clause
 
+const std = @import("std");
 const board = @import("board.zig");
-const timer = @import("../a64/timer.zig");
+const bus = @import("../bus.zig");
 
-const gpio = board.peri_base + 0x20_0000;
-const pwm = board.peri_base + 0x20_c000;
-const cm = board.peri_base + 0x10_1000;
+const gpio: bus.Bus = .{ .base = board.peri_base + 0x20_0000 };
+const pwm: bus.Bus = .{ .base = board.peri_base + 0x20_c000 };
+const cm: bus.Bus = .{ .base = board.peri_base + 0x10_1000 };
 const pw: u32 = 0x5a00_0000;
 
 const CTL = 0x00;
 const RNG1 = 0x10;
 const DAT1 = 0x14;
-
-fn r(addr: usize) *volatile u32 {
-    return @ptrFromInt(addr);
-}
-
-fn waitUs(us: i64) void {
-    const t0 = timer.monoNow(null);
-    while (timer.monoNow(null) - t0 < us) {}
-}
+const CM_CTL = 0xa0;
+const CM_DIV = 0xa4;
 
 var on = false;
 
 /// Starts the PWM on GPIO 18 for a servo.
 pub fn initServo() void {
     // GPIO 18 to ALT5 (PWM0): GPFSEL1, bits 24 to 26, value 2.
-    var sel = r(gpio + 0x04).*;
-    sel &= ~(@as(u32, 7) << 24);
-    sel |= @as(u32, 2) << 24;
-    r(gpio + 0x04).* = sel;
-    // The PWM off, then its clock: off, wait, divisor, on.
-    r(pwm + CTL).* = 0;
-    waitUs(10);
-    r(cm + 0xa0).* = pw | 1;
-    const t0 = timer.monoNow(null);
-    while (r(cm + 0xa0).* & (1 << 7) != 0 and timer.monoNow(null) - t0 < 10_000) {}
-    r(cm + 0xa4).* = pw | (19 << 12) | 819;
-    r(cm + 0xa0).* = pw | (1 << 9) | 1;
-    r(cm + 0xa0).* = pw | (1 << 9) | (1 << 4) | 1;
-    waitUs(100);
-    r(pwm + RNG1).* = 20_000;
-    r(pwm + DAT1).* = 1500;
-    waitUs(10);
+    gpio.setField(0x04, 24, 3, 2);
+    // The PWM off, then its clock: off, wait until it stops (BUSY, bit
+    // 7), divisor, on.
+    pwm.write(CTL, 0);
+    bus.sleepUs(10);
+    cm.write(CM_CTL, pw | 1);
+    _ = cm.waitField(CM_CTL, 7, 1, 0, 10_000);
+    cm.write(CM_DIV, pw | (19 << 12) | 819);
+    cm.write(CM_CTL, pw | (1 << 9) | 1);
+    cm.write(CM_CTL, pw | (1 << 9) | (1 << 4) | 1);
+    bus.sleepUs(100);
+    pwm.write(RNG1, 20_000);
+    pwm.write(DAT1, 1500);
+    bus.sleepUs(10);
     // Channel 1 on (PWEN1), mark-space mode (MSEN1).
-    r(pwm + CTL).* = (1 << 0) | (1 << 7);
+    pwm.write(CTL, (1 << 0) | (1 << 7));
     on = true;
 }
 
@@ -62,5 +53,34 @@ pub fn initServo() void {
 pub fn servo(deg: f32) void {
     if (!on) initServo();
     const d = @min(@max(deg, 0), 180);
-    r(pwm + DAT1).* = @intFromFloat(500 + d * (2000.0 / 180.0));
+    pwm.write(DAT1, @intFromFloat(500 + d * (2000.0 / 180.0)));
+}
+
+test "the servo starts the clock, then turns to an angle" {
+    bus.fake.reset();
+    defer bus.fake.reset();
+    on = false;
+    defer on = false;
+    servo(90);
+    var buf: [16]bus.Fake.Op = undefined;
+    const w = bus.fake.writes(&buf);
+    const P = pwm.base;
+    const C = cm.base;
+    const want = [_][2]usize{
+        .{ gpio.base + 0x04, 2 << 24 },
+        .{ P + CTL, 0 },
+        .{ C + CM_CTL, pw | 1 },
+        .{ C + CM_DIV, pw | (19 << 12) | 819 },
+        .{ C + CM_CTL, pw | (1 << 9) | 1 },
+        .{ C + CM_CTL, pw | (1 << 9) | (1 << 4) | 1 },
+        .{ P + RNG1, 20_000 },
+        .{ P + DAT1, 1500 },
+        .{ P + CTL, (1 << 0) | (1 << 7) },
+        .{ P + DAT1, 1500 },
+    };
+    try std.testing.expectEqual(want.len, w.len);
+    for (want, w) |x, op| {
+        try std.testing.expectEqual(x[0], op.addr);
+        try std.testing.expectEqual(@as(u32, @intCast(x[1])), op.value);
+    }
 }

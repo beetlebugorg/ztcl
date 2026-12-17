@@ -17,20 +17,17 @@
 
 const std = @import("std");
 const board = @import("board.zig");
-const timer = @import("../a64/timer.zig");
+const bus = @import("../bus.zig");
 
 const password: u32 = 0x5a00_0000;
 /// The reset kind of RSTC, and its value for a full reset.
 const config_mask: u32 = 0x30;
 const full_reset: u32 = 0x20;
 
-fn rstc() *volatile u32 {
-    return @ptrFromInt(board.peri_base + 0x10_001c);
-}
-
-fn wdog() *volatile u32 {
-    return @ptrFromInt(board.peri_base + 0x10_0024);
-}
+/// The power manager: RSTC, the reset control, and WDOG, the timer.
+const pm: bus.Bus = .{ .base = board.peri_base + 0x10_0000 };
+const RSTC = 0x1c;
+const WDOG = 0x24;
 
 /// The count of the timer for S seconds, at most its 20 bits.
 fn count(s: u32) u32 {
@@ -47,20 +44,20 @@ var seen: u32 = 0;
 var seen_at: i64 = 0;
 
 fn set(time: u32) void {
-    wdog().* = password | time;
-    rstc().* = password | (rstc().* & 0x00ff_ffff & ~config_mask) | full_reset;
+    pm.write(WDOG, password | time);
+    pm.write(RSTC, password | (pm.read(RSTC) & 0x00ff_ffff & ~config_mask) | full_reset);
 }
 
 /// Turns the watchdog on.
 pub fn start() void {
-    seen_at = timer.monoNow(null);
+    seen_at = bus.nowUs();
     on.store(true, .release);
     set(count(seconds));
 }
 
 pub fn stop() void {
     on.store(false, .release);
-    rstc().* = password | (rstc().* & 0x00ff_ffff & ~config_mask);
+    pm.write(RSTC, password | (pm.read(RSTC) & 0x00ff_ffff & ~config_mask));
 }
 
 pub fn running() bool {
@@ -75,7 +72,7 @@ pub fn beat() void {
 /// Sets the timer again while core 0 works. The core of the Wi-Fi calls it.
 pub fn tick() void {
     if (!running()) return;
-    const now = timer.monoNow(null);
+    const now = bus.nowUs();
     const b = beats.load(.acquire);
     if (b != seen) {
         seen = b;
@@ -87,7 +84,7 @@ pub fn tick() void {
 /// The start of a new kernel, before it leaves the old one or right
 /// after: the full time again, when the watchdog was on.
 pub fn handOver() void {
-    if (running() or rstc().* & config_mask == full_reset) set(count(seconds));
+    if (running() or pm.read(RSTC) & config_mask == full_reset) set(count(seconds));
 }
 
 /// Resets the board now.
@@ -99,4 +96,29 @@ pub fn reset() noreturn {
 test "the timer has 20 bits" {
     try std.testing.expectEqual(@as(u32, 983_040), count(seconds));
     try std.testing.expectEqual(@as(u32, 0xf_ffff), count(16));
+}
+
+test "the watchdog sets its timer only while core 0 beats" {
+    bus.fake.reset();
+    defer bus.fake.reset();
+    defer on.store(false, .release);
+    const W = pm.base + WDOG;
+    start();
+    try std.testing.expectEqual(password | count(seconds), bus.fake.regs.get(W).?);
+    try std.testing.expectEqual(full_reset, bus.fake.regs.get(pm.base + RSTC).? & config_mask);
+    // A tick in the quiet time sets the timer again.
+    bus.fake.set(W, 0);
+    tick();
+    try std.testing.expectEqual(password | count(seconds), bus.fake.regs.get(W).?);
+    // With no beat past the quiet time, a tick leaves the timer to run out.
+    bus.fake.set(W, 0);
+    bus.fake.now += quiet_us + 1;
+    tick();
+    try std.testing.expectEqual(@as(u32, 0), bus.fake.regs.get(W).?);
+    // A beat starts the quiet time again.
+    beat();
+    tick();
+    try std.testing.expectEqual(password | count(seconds), bus.fake.regs.get(W).?);
+    stop();
+    try std.testing.expectEqual(@as(u32, 0), bus.fake.regs.get(pm.base + RSTC).? & config_mask);
 }
