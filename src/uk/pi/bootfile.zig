@@ -285,7 +285,19 @@ fn readN(dev: Dev, v: Volume, f: File, buf: []u8, size: u32) Error!usize {
 
 /// Overwrites the start of an existing file with `data`. The file must
 /// have at least `data.len` bytes. Only data sectors change.
+/// The report of a long write: the bytes written and the total.
+pub const Progress = struct {
+    ctx: *anyopaque,
+    f: *const fn (ctx: *anyopaque, done: usize, total: usize) void,
+};
+
 pub fn writeInPlace(dev: Dev, name: []const u8, data: []const u8) Error!void {
+    return writeInPlaceWith(dev, name, data, null);
+}
+
+/// `writeInPlace`, with a call of PROGRESS after each run of sectors of
+/// at most 1 MiB.
+pub fn writeInPlaceWith(dev: Dev, name: []const u8, data: []const u8, progress: ?Progress) Error!void {
     const v = try mount(dev);
     const f = try find(v, name);
     if (data.len > f.size) return error.TooShort;
@@ -302,10 +314,11 @@ pub fn writeInPlace(dev: Dev, name: []const u8, data: []const u8) Error!void {
         while (done < r.count) {
             const remain = data.len - pos;
             if (remain >= ss) {
-                const whole: u32 = @min(r.count - done, @as(u32, @intCast(remain / ss)));
+                const whole: u32 = @min(r.count - done, @as(u32, @intCast(remain / ss)), 2048);
                 try dev.wr(r.lba + done, data[pos..][0 .. whole * ss]);
                 pos += whole * ss;
                 done += whole;
+                if (progress) |p| p.f(p.ctx, pos, data.len);
             } else {
                 try dev.rd(r.lba + done, &tail);
                 @memcpy(tail[0..remain], data[pos..][0..remain]);

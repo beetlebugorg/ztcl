@@ -626,6 +626,13 @@ fn kernelChunk(src_mac: [6]u8, src_ip: [4]u8, src_port: u16, d: []const u8) void
     _ = udpTo(src_mac, src_ip, script_port, src_port, ip, &ack);
 }
 
+/// The share of a kernel that came so far, while one comes, else null.
+pub fn kernelProgress() ?f32 {
+    if (kernel_ready.load(.acquire) != 0 or k_total == 0) return null;
+    const n = (k_total + kchunk - 1) / kchunk;
+    return @as(f32, @floatFromInt(k_got)) / @as(f32, @floatFromInt(n));
+}
+
 /// Checks a whole image: its CRC, then for a gzip image the inflate into
 /// `kernel_buf`, then the script slot of ztk. A good image goes to core 0.
 fn finishKernel(got: []const u8, crc: u32, zip: bool) void {

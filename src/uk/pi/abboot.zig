@@ -74,6 +74,41 @@ pub fn format(l: Line, out: *[64]u8) void {
 
 const Mark = extern struct { magic: u64, at: i64 };
 
+/// The mark of a push over the Wi-Fi: the kernel before the chain
+/// writes it, with the size and the CRC-32 of the image in `kernel_buf`.
+/// The pushed kernel then runs on trial, and keeps that image on the
+/// card when it works (`keep`).
+const PushMark = extern struct { magic: u64, at: i64, size: u32, crc: u32 };
+const push_magic: u64 = 0x4846_5753_4f4c_4354; // "TCLOSWFH"
+const push_addr: usize = 0x6_ffd0;
+
+fn pushMark() *volatile PushMark {
+    return @ptrFromInt(push_addr);
+}
+
+/// Called just before the chain of a kernel from the Wi-Fi.
+pub fn markPush(img: []const u8) void {
+    pushMark().* = .{ .magic = push_magic, .at = timer.monoNow(null), .size = @intCast(img.len), .crc = std.hash.Crc32.hash(img) };
+    asm volatile ("dc civac, %[a]\n dsb sy"
+        :
+        : [a] "r" (push_addr),
+        : .{ .memory = true });
+}
+
+/// The size and the CRC of the image of this kernel, when it came over
+/// the Wi-Fi: it runs on trial.
+pub var pushed: ?struct { size: u32, crc: u32 } = null;
+
+/// The image of this kernel, still in `kernel_buf`, when it came over
+/// the Wi-Fi and its bytes are whole.
+pub fn pushedImage() ?[]const u8 {
+    const p = pushed orelse return null;
+    if (p.size > net.kernel_buf.len) return null;
+    const img = net.kernel_buf[0..p.size];
+    if (std.hash.Crc32.hash(img) != p.crc) return null;
+    return img;
+}
+
 fn mark() *volatile Mark {
     return @ptrFromInt(mark_addr);
 }
@@ -129,8 +164,16 @@ pub var note: []const u8 = "card not read";
 /// Runs at the start of the kernel, before the Wi-Fi and the other
 /// cores. It returns when this kernel runs on; a chain does not return.
 pub fn atStart() void {
-    const m = mark().*;
     const t = timer.monoNow(null);
+    const pm = pushMark().*;
+    pushMark().* = .{ .magic = 0, .at = 0, .size = 0, .crc = 0 };
+    if (pm.magic == push_magic and t >= pm.at and t - pm.at < mark_us) {
+        // A push: this kernel runs on trial, and the card waits.
+        pushed = .{ .size = pm.size, .crc = pm.crc };
+        note = "pushed over the Wi-Fi: on trial";
+        return;
+    }
+    const m = mark().*;
     const chained = m.magic == mark_magic and t >= m.at and t - m.at < mark_us;
     mark().* = .{ .magic = 0, .at = 0 };
     if (!sdcard.attach()) {
@@ -168,11 +211,11 @@ pub fn atStart() void {
 /// card takes the SDIO host, the kernel goes to `NEXT.IMG` with `try N`,
 /// and the board resets, so the fallback starts it. With an error the
 /// board resets too, and the fallback runs.
-pub fn keep(img: []const u8, others: u32) noreturn {
+pub fn keep(img: []const u8, others: u32, progress: ?bootfile.Progress) noreturn {
     chain.parkOthers(others);
     if (sdcard.attach()) {
         const dev = bootfile.sdDev();
-        if (bootfile.writeInPlace(dev, next_file, img)) |_| {
+        if (bootfile.writeInPlaceWith(dev, next_file, img, progress)) |_| {
             _ = writeState(dev, .{ .state = .try_, .size = @intCast(img.len) });
         } else |_| {}
         sdcard.detach();

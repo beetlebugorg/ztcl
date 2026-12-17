@@ -56,6 +56,11 @@ pub var jobs: u32 = 0;
 pub var last_us: i64 = 0;
 
 var on = false;
+/// This kernel turned the power of the V3D on and not off since. Its
+/// registers then answer, and a job that does not end clears with the
+/// reset line; a power off then on with such a job makes the firmware
+/// refuse the V3D (board, 2026-12-17).
+var powered = false;
 
 pub fn ready() bool {
     return on;
@@ -158,13 +163,18 @@ pub fn init() void {
     // job that does not end. Without the domain on again, a read of a
     // register hangs the bus; so the driver also reads none when the
     // firmware says no. Boards: pipe29 to pipe34, 2026-12-17.
-    _ = setQpu(0);
-    _ = setDomain(0);
-    const t0 = timer.monoNow(null);
-    while (timer.monoNow(null) - t0 < 2000) {}
-    _ = setDomain(1);
+    if (powered) {
+        resetLine();
+    } else {
+        _ = setQpu(0);
+        _ = setDomain(0);
+        const t0 = timer.monoNow(null);
+        while (timer.monoNow(null) - t0 < 2000) {}
+        _ = setDomain(1);
+    }
     const code = setQpu(1);
     if (code != 0) return fail(std.fmt.bufPrint(&fail_buf, "the firmware did not turn on the V3D (code {x})", .{code}) catch "the firmware did not turn on the V3D");
+    powered = true;
     resetLine();
     if (reg(IDENT0).* != 0x0244_3356) return fail("no V3D at its address");
     // The control lists stop, and their counters go to zero.
@@ -201,9 +211,11 @@ pub fn deinit() void {
         _ = mailbox.call(&r);
         mem_handle = 0;
     }
-    if (on) {
-        var q: [7]u32 align(16) = .{ 7 * 4, 0, 0x0003_0012, 4, 0, 0, 0 };
-        _ = mailbox.call(&q);
+    if (powered) {
+        // A job that does not end stops first, then the power goes off.
+        resetLine();
+        _ = setQpu(0);
+        powered = false;
     }
     on = false;
 }
