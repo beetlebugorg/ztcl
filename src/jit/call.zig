@@ -112,7 +112,7 @@ pub fn direct(ctx: *EnterCtx, pc: u32, sp: u32) callconv(jit.cc) u32 {
 /// The proc, its body, and the function of the body for the command of
 /// the site `c` with `n` words, or null when `direct` does not serve it.
 inline fn target(it: *Interp, c: *const interp.Cmd, n: u32) ?struct { *jit.Fn, *interp.Proc, *vm.Code } {
-    if (gc.precise) return null;
+    if (false) return null;
     const p = switch (c.resolved.?.impl) {
         .proc => |p| p,
         .native => return null,
