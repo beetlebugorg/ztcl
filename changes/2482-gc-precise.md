@@ -1,0 +1,1 @@
+- A native build scans no native stack in a collection. The collector reads only the roots of the interpreter, as in the WebAssembly build. The JIT and the interpreter then keep the same blocks, and stop at the same point under a memory limit (#2482). `-Dgc-precise=false` builds the old scan.

@@ -52,8 +52,9 @@ pub fn build(b: *std.Build) void {
     const target = b.standardTargetOptions(.{ .default_target = cpuQuery(b) });
     const optimize = b.standardOptimizeOption(.{});
 
-    // `-Dgc-precise=true` builds the root rules of WebAssembly on a
-    // native target, so the stress tests run them with safety checks.
+    // Native targets use the precise roots of WebAssembly by default, so
+    // a collection keeps the same blocks with the JIT on and off
+    // (ztcl#2482). `-Dgc-precise=false` scans the native stack.
     const gc_options = b.addOptions();
     // The options of libztcl: the same values, with `cext` on.
     const lib_options = b.addOptions();
@@ -80,7 +81,7 @@ pub fn build(b: *std.Build) void {
     wasm_enc_tables = enc_tables_given orelse false;
     gc_options.addOption(bool, "enc_tables", enc_tables_on);
     lib_options.addOption(bool, "enc_tables", enc_tables_on);
-    const gc_precise = b.option(bool, "gc-precise", "Use the precise roots of WebAssembly") orelse false;
+    const gc_precise = b.option(bool, "gc-precise", "Use precise roots: no scan of the native stack (default true; false scans the native stack conservatively)") orelse true;
     // `-Dcheck-caches` checks each hit of a cache against a fresh
     // computation, and stops at a difference (method 2 of
     // docs/dev/fast-path-proofs.md).
@@ -780,7 +781,7 @@ pub fn build(b: *std.Build) void {
         const rt = b.resolveTargetQuery(std.Target.Query.parse(.{ .arch_os_abi = name }) catch unreachable);
         const r = rt.result;
         const opts = b.addOptions();
-        opts.addOption(bool, "gc_precise", false);
+        opts.addOption(bool, "gc_precise", true);
         opts.addOption(bool, "aot", false);
         opts.addOption(bool, "jit", (r.cpu.arch == .x86_64 and (r.os.tag == .linux or r.os.tag == .windows)) or (r.cpu.arch == .aarch64 and (r.os.tag == .linux or r.os.tag == .macos)));
         opts.addOption(bool, "jit_bug", false);
@@ -897,7 +898,7 @@ pub fn build(b: *std.Build) void {
             b.resolveTargetQuery(std.Target.Query.parse(.{ .arch_os_abi = b.fmt("{s}-{s}", .{ @tagName(b.graph.host.result.cpu.arch), @tagName(b.graph.host.result.os.tag) }) }) catch unreachable);
         const r = at.result;
         const opts = b.addOptions();
-        opts.addOption(bool, "gc_precise", false);
+        opts.addOption(bool, "gc_precise", true);
         opts.addOption(bool, "aot", false);
         opts.addOption(bool, "jit", !features_table.listHas(drop, "jit") and ((r.cpu.arch == .x86_64 and (r.os.tag == .linux or r.os.tag == .windows)) or (r.cpu.arch == .aarch64 and (r.os.tag == .linux or r.os.tag == .macos))));
         opts.addOption(bool, "jit_bug", false);
@@ -927,7 +928,7 @@ pub fn build(b: *std.Build) void {
         // them (`ztcl_native_langs`). Position-independent, for the PIE
         // of a linker such as the one of cargo.
         const lopts = b.addOptions();
-        lopts.addOption(bool, "gc_precise", false);
+        lopts.addOption(bool, "gc_precise", true);
         lopts.addOption(bool, "aot", false);
         lopts.addOption(bool, "jit", !features_table.listHas(drop, "jit") and ((r.cpu.arch == .x86_64 and (r.os.tag == .linux or r.os.tag == .windows)) or (r.cpu.arch == .aarch64 and (r.os.tag == .linux or r.os.tag == .macos))));
         lopts.addOption(bool, "jit_bug", false);
@@ -1782,7 +1783,7 @@ fn addEmbed(b: *std.Build, target: std.Build.ResolvedTarget, optimize: std.built
     const r = target.result;
     const opts = b.addOptions();
     opts.addOption([]const u8, "version", version);
-    opts.addOption(bool, "gc_precise", false);
+    opts.addOption(bool, "gc_precise", true);
     opts.addOption(bool, "aot", false);
     opts.addOption(bool, "jit", (r.cpu.arch == .x86_64 and (r.os.tag == .linux or r.os.tag == .windows)) or (r.cpu.arch == .aarch64 and (r.os.tag == .linux or r.os.tag == .macos)));
     opts.addOption(bool, "jit_bug", false);
@@ -2165,7 +2166,7 @@ fn addEnclaveCore(b: *std.Build, size_plant: usize) *std.Build.Step.Compile {
         .red_zone = false,
     }) });
     const opts = b.addOptions();
-    opts.addOption(bool, "gc_precise", true);
+    opts.addOption(bool, "gc_precise", false);
     opts.addOption(bool, "jit", false);
     opts.addOption(bool, "aot", false);
     opts.addOption(bool, "shell", false);

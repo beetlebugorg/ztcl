@@ -34,8 +34,11 @@
 //! frame and passes the token to its body: `Interp.evalBody` for one
 //! run, `Interp.beginBodies` and `runBody` for a loop. With no token, a
 //! long loop at the top level runs with no collection (ztcl#1310).
-//! Native builds can build this mode with `-Dgc-precise=true`,
-//! so the stress tests run it with safety checks.
+//! Native builds use this mode by default too: the words that a native
+//! scan finds depend on the code that ran before, so the JIT and the
+//! interpreter kept different blocks and stopped at different points
+//! under a memory limit (ztcl#2482). `-Dgc-precise=false` builds the
+//! native scan below. The enclave, the unikernel, and tclos keep it.
 //!
 //! The address of a freed block can come back for another string, so a
 //! cache that keys a value by its address must not outlive the text.

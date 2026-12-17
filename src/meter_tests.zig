@@ -283,3 +283,19 @@ test "a script with the collector on still stops at the memory limit with its er
     try testing.expectError(error.TclError, r);
     try testing.expectEqualStrings("the script used too much memory", try it.str(it.result));
 }
+
+test "a native build scans no native stack, so a collection keeps the same blocks with the JIT on and off (ztcl#2482)" {
+    if (@import("builtin").cpu.arch.isWasm()) return error.SkipZigTest;
+    try testing.expect(@import("gc.zig").precise);
+    var used: [2]usize = undefined;
+    for ([_]bool{ true, false }, 0..) |jit, k| {
+        var it: tcl.Interp = undefined;
+        try host(&it, jit);
+        defer it.deinit();
+        if (it.jit) |s| s.options.threshold = 0;
+        it.mem_limit = it.counter.used + (24 << 20);
+        try testing.expectError(error.TclError, it.eval("proc f {} {set l {}; while 1 {lappend l [string repeat x 100]}}; f"));
+        used[k] = it.counter.used;
+    }
+    try testing.expectEqual(used[0], used[1]);
+}
