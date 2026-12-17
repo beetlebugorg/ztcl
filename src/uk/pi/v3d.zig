@@ -17,7 +17,7 @@
 //!    image.
 //!
 //! Each rectangle is two triangles of shaded vertices ("NV" mode: no
-//! vertex shader), and the fragment shader (`qpu.shaders.fill`) writes
+//! vertex shader), and the fragment shader (`qpu/shaders/fill.tcl`) writes
 //! its uniform, the packed color, to the tile buffer.
 //!
 //! The memory of the lists, the shader, and the tile state comes from the
@@ -40,7 +40,7 @@ const board = @import("board.zig");
 const mailbox = @import("mailbox.zig");
 const mmu = @import("../a64/mmu.zig");
 const timer = @import("../a64/timer.zig");
-const qpu = @import("qpu.zig");
+const qgen = @import("../../qpu/gen.zig");
 
 /// A rectangle (x0, y0) to (x1, y1), x1 and y1 not included, and its
 /// color as the 4 bytes of a pixel in memory (R, G, B, A for ztk).
@@ -101,7 +101,7 @@ const op_tile_coords = 115;
 // The layout of the memory of the driver, offsets from its base.
 const mem_size = 4 << 20;
 const off_shader = 0x0000_0000;
-/// The test shaders of the blend, 0x100 bytes for each.
+/// The test shader of the blend, up to `off_test`.
 const off_test_shaders = 0x0000_0400;
 /// The 256 floats of the test of the blend.
 const off_table = 0x0007_f000;
@@ -147,8 +147,7 @@ pub fn init() void {
     mem_bus = m;
     mem_arm = m & 0x3fff_ffff;
     mmu.setUncached(mem_arm, mem_arm + mem_size);
-    const code: [*]volatile u64 = @ptrFromInt(at(off_shader));
-    for (qpu.shaders.fill, 0..) |w, i| code[i] = w;
+    if (!loadShader(off_shader, off_test_shaders - off_shader, @embedFile("../../qpu/shaders/fill.tcl"))) return;
     if (!selfTest()) return;
     on = true;
     status = "on";
@@ -169,6 +168,28 @@ pub fn deinit() void {
         _ = mailbox.call(&q);
     }
     on = false;
+}
+
+var fail_buf: [160]u8 = undefined;
+
+/// Compiles the shader TEXT (`qpu/gen.zig`) into the memory of the
+/// driver at OFF, which has ROOM bytes. False when it does not compile
+/// or fit: the status gives the reason.
+fn loadShader(off: usize, room: usize, text: []const u8) bool {
+    var arena = std.heap.ArenaAllocator.init(std.heap.page_allocator);
+    defer arena.deinit();
+    var diag: @import("../../subset/front.zig").Diag = .{};
+    const sh = qgen.compile(arena.allocator(), text, &diag) catch {
+        fail(std.fmt.bufPrint(&fail_buf, "a shader does not compile: line {d}: {s}", .{ diag.line, diag.msg }) catch "a shader does not compile");
+        return false;
+    };
+    if (sh.code.len * 8 > room) {
+        fail("a shader is too large");
+        return false;
+    }
+    const code: [*]volatile u64 = @ptrFromInt(at(off));
+    for (sh.code, 0..) |w, i| code[i] = w;
+    return true;
 }
 
 fn fail(why: []const u8) void {
@@ -472,25 +493,19 @@ fn selfTest() bool {
     return true;
 }
 
-/// The test of the float math of the QPU (`qpu.blendTest`): for each
-/// pair of a color and an alpha, a job of 256 by 256 pixels gives `o` of
-/// each coverage and destination byte, and the CPU compares it with its
-/// own. BUF holds 256 * 256 pixels. Gives a line of counts: the pixels
-/// whose bits differ, and for the two roundings the pixels that differ
-/// from `@round` of the CPU (`round`: o + 0.5 to an integer; `trunc`: o
-/// to an integer, against `@trunc`).
+/// The test of the float math of the QPU (`qpu/shaders/blendtest.tcl`):
+/// for each pair of a color and an alpha, three jobs of 256 by 256 pixels
+/// give `o` of each coverage and destination byte as its bits, as
+/// `round(o)`, and as `int(o)`, and the CPU compares each with its own.
+/// BUF holds 256 * 256 pixels. Gives a line with the count of the pixels
+/// that differ in each mode, and the first of each.
 pub fn blendTest(buf: []align(64) u8, out: []u8) []const u8 {
     if (!on) return "the V3D is off";
     if (buf.len < 256 * 256 * 4) return "the buffer is too small";
-    const code: [*]volatile u64 = @ptrFromInt(at(off_test_shaders));
-    inline for (.{ qpu.BlendOut.bits, .round, .trunc }, 0..) |o, k| {
-        const prog = qpu.blendTest(o);
-        for (prog, 0..) |w, n| code[k * 32 + n] = w;
-    }
+    if (!loadShader(off_test_shaders, off_test - off_test_shaders, @embedFile("../../qpu/shaders/blendtest.tcl"))) return status;
     const colors = [_]f32{ 1, 0, 0.5, 0.2, 0.8627451, 0.33333334, 0.7019608 };
     const alphas = [_][2]f32{ .{ 1, 1 }, .{ 0.87, 1 }, .{ 1, 0.5 }, .{ 0.3, 0.77 }, .{ 0.95, 0.6 } };
     var diff = [3]u32{ 0, 0, 0 };
-    var floor_diff: u32 = 0;
     var first: [3]?[4]u32 = .{ null, null, null };
     const tbl: [*]volatile f32 = @ptrFromInt(at(off_table));
     const one = [1]Fill{.{ .x0 = 0, .y0 = 0, .x1 = 256, .y1 = 256, .rgba = .{ 0, 0, 0, 0 } }};
@@ -499,10 +514,10 @@ pub fn blendTest(buf: []align(64) u8, out: []u8) []const u8 {
         for (0..256) |cov| tbl[cov] = al[0] * (@as(f32, @floatFromInt(cov)) / 255) * al[1];
         for (colors) |c| {
             const c255 = c * 255;
-            inline for (0..3) |k| {
+            for (0..3) |mode| {
                 flushRange(@intFromPtr(px), 256 * 256 * 4);
-                const unis = [2]u32{ mem_bus + off_table, @bitCast(c255) };
-                if (!run(bus(@intFromPtr(px)), 256, 256, .{ 0, 0, 0, 0 }, &one, off_test_shaders + k * 0x100, &unis)) return "a test job of the V3D failed";
+                const unis = [3]u32{ mem_bus + off_table, @bitCast(c255), @intCast(mode) };
+                if (!run(bus(@intFromPtr(px)), 256, 256, .{ 0, 0, 0, 0 }, &one, off_test_shaders, &unis)) return "a test job of the V3D failed";
                 cacheRange(.invalidate, @intFromPtr(px), 256 * 256 * 4);
                 for (0..256) |y| for (0..256) |x| {
                     const p = px[(y * 256 + x) * 4 ..][0..4];
@@ -511,21 +526,20 @@ pub fn blendTest(buf: []align(64) u8, out: []u8) []const u8 {
                     const a = tbl[x];
                     const d: f32 = @floatFromInt(y);
                     const o = c255 * a + d * (1 - a);
-                    const want: u32 = switch (k) {
+                    const want: u32 = switch (mode) {
                         0 => @bitCast(o),
-                        1 => @intFromFloat(@round(o)),
-                        else => @intFromFloat(@trunc(o)),
+                        1 => @bitCast(@as(i32, @intFromFloat(@round(o)))),
+                        else => @bitCast(@as(i32, @intFromFloat(@trunc(o)))),
                     };
-                    if (k == 1 and word != @as(u32, @intFromFloat(@floor(o + 0.5)))) floor_diff += 1;
                     if (word != want) {
-                        diff[k] += 1;
-                        if (first[k] == null) first[k] = .{ @intCast(x), @intCast(y), word, want };
+                        diff[mode] += 1;
+                        if (first[mode] == null) first[mode] = .{ @intCast(x), @intCast(y), word, want };
                     }
                 };
             }
         }
     }
-    var n = (std.fmt.bufPrint(out, "pixels {d} bits {d} round {d} floor {d} trunc {d}", .{ alphas.len * colors.len * 65536, diff[0], diff[1], floor_diff, diff[2] }) catch return out).len;
+    var n = (std.fmt.bufPrint(out, "pixels {d} bits {d} round {d} trunc {d}", .{ alphas.len * colors.len * 65536, diff[0], diff[1], diff[2] }) catch return out).len;
     for (first, 0..) |f, k| if (f) |v| {
         n += (std.fmt.bufPrint(out[n..], " first{d} x {d} y {d} got {x} want {x}", .{ k, v[0], v[1], v[2], v[3] }) catch break).len;
     };

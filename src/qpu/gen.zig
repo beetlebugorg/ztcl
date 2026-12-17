@@ -1,0 +1,823 @@
+//! The shader compiler of the QPU: a back end of the subset compiler
+//! (`subset/front.zig`) for the fragment shaders of the VideoCore IV 3D
+//! block (docs/dev/tclos-drivers.md, "A shader language").
+//!
+//! A shader is a script of the subset. It runs once for each pixel; the
+//! QPU runs it for 16 pixels at a time, one in each lane. The commands
+//! of the profile:
+//!
+//!     qpu x, qpu y        the pixel                         int
+//!     qpu uniform         the next uniform, as an int       int
+//!     qpu uniformf        the next uniform, as a float      double
+//!     qpu load ADDR       32 bits of memory at a bus address  int
+//!     qpu loadf ADDR      the same, as a float              double
+//!     qpu tile            the color of the tile buffer      int
+//!     qpu write COLOR     the color of the pixel; the last command
+//!     qpu bits DOUBLE     the 32 bits of the float, as an int
+//!
+//! An int has 32 bits and wraps. A double is a float of 32 bits. `*` of
+//! two ints uses the low 24 bits of each. `/`, `%`, `sqrt`, loops, procs,
+//! and arrays are not in the language: the QPU has no exact division, and
+//! a shader has no branches. A comparison of two ints subtracts them, so
+//! the two must differ by less than 2**31. `round` rounds half away from
+//! zero, as `@round` and Tcl do.
+//!
+//! The steps:
+//!
+//! 1. Lowering: the typed tree of the front end becomes a list of ops on
+//!    virtual values, each written once (a conditional `set` writes its
+//!    value twice: the old value, then the new under the condition). A
+//!    `set` outside an `if` only binds the name to the value. An `if`
+//!    runs both arms on each lane; its `set` commands write under the
+//!    flags of the condition of the lane, so the code has no branch.
+//! 2. Allocation: a value lives from its first write to its last read.
+//!    It gets an accumulator r0 to r2 when one is free, else a register
+//!    of file A or B. r3 is the scratch register of the emission.
+//!    Register 14 is not used (a rule of the end of a program).
+//! 3. Emission: one op for each instruction. An op whose two inputs need
+//!    the same file, or the read port of a small immediate, first moves
+//!    one input to r3. A read of a register of a file that the
+//!    instruction before wrote gets a nop before it. The wait on the
+//!    scoreboard comes before the first access of the tile buffer, and
+//!    not in the first two instructions.
+//!
+//! The emulator (`sim.zig`) runs the code in the tests, and checks the
+//! rules of the guide on the order of the instructions.
+//!
+//! Copyright (c) 2026 Jeremy Collins
+//! SPDX-License-Identifier: BSD-2-Clause
+
+const std = @import("std");
+const enc = @import("enc.zig");
+const front = @import("../subset/front.zig");
+const Interp = @import("../interp.zig").Interp;
+
+pub const Cmd = enum { x, y, uniform, uniformf, load, loadf, tile, write, bits };
+
+pub const profile: front.Profile = .{
+    .name = "the QPU",
+    .doubles = true,
+    .funcs = &.{ .int, .double, .abs, .min, .max, .round },
+    .builtins = &.{
+        .{ .cmd = "qpu", .sub = "x", .result = .int, .usage = "qpu x" },
+        .{ .cmd = "qpu", .sub = "y", .result = .int, .usage = "qpu y" },
+        .{ .cmd = "qpu", .sub = "uniform", .result = .int, .usage = "qpu uniform" },
+        .{ .cmd = "qpu", .sub = "uniformf", .result = .double, .usage = "qpu uniformf" },
+        .{ .cmd = "qpu", .sub = "load", .args = &.{.{ .value = .int }}, .result = .int, .usage = "qpu load ADDR" },
+        .{ .cmd = "qpu", .sub = "loadf", .args = &.{.{ .value = .int }}, .result = .double, .usage = "qpu loadf ADDR" },
+        .{ .cmd = "qpu", .sub = "tile", .result = .int, .usage = "qpu tile" },
+        .{ .cmd = "qpu", .sub = "write", .args = &.{.{ .value = .int }}, .usage = "qpu write COLOR" },
+        .{ .cmd = "qpu", .sub = "bits", .args = &.{.{ .value = .double }}, .result = .int, .usage = "qpu bits DOUBLE" },
+    },
+    .hints = &.{
+        .{ .cmd = "while", .text = "a shader has no loops: it runs once for each pixel" },
+        .{ .cmd = "for", .text = "a shader has no loops: it runs once for each pixel" },
+        .{ .cmd = "foreach", .text = "a shader has no loops: it runs once for each pixel" },
+        .{ .cmd = "puts", .text = "a shader has no output other than qpu write" },
+    },
+};
+
+comptime {
+    std.debug.assert(profile.builtins.len == std.enums.values(Cmd).len);
+}
+
+pub const Error = front.Error;
+
+pub const Shader = struct {
+    code: []const u64,
+    /// The uniforms that one run of the shader reads.
+    uniforms: u32,
+};
+
+/// Checks and compiles the shader TEXT. `a` is an arena: the code lives
+/// in it.
+pub fn compile(a: std.mem.Allocator, text: []const u8, diag: *front.Diag) Error!Shader {
+    const it = try a.create(Interp);
+    try it.init(a);
+    defer it.deinit();
+    const prog = try front.check(it, a, &profile, text, diag);
+    return build(a, prog, diag);
+}
+
+/// A virtual value.
+const V = u16;
+
+/// The input of an op.
+const Src = union(enum) {
+    v: V,
+    /// A small immediate: its code in `raddr_b`.
+    imm: u6,
+    /// A read of file A or B with a fixed meaning: the uniform, the X
+    /// of the pixel (file A), or its Y (file B).
+    uni,
+    px,
+    py,
+    r4,
+};
+
+const Dst = union(enum) { none, v: V, tlb, tmu };
+
+const Op = struct {
+    unit: enum { add, mul, ldi } = .add,
+    add: enc.AddOp = .nop,
+    mul: enc.MulOp = .nop,
+    dst: Dst = .none,
+    a: Src = .{ .imm = 0 },
+    b: Src = .{ .imm = 0 },
+    imm32: u32 = 0,
+    cond: enc.Cond = .always,
+    sf: bool = false,
+    sig: enc.Sig = .none,
+    line: u32 = 0,
+};
+
+/// The code of the small immediate with the bits V, or null.
+fn immCode(v: u32) ?u6 {
+    var c: u6 = 0;
+    while (c < 48) : (c += 1) {
+        const x: u32 = switch (c) {
+            0...15 => c,
+            16...31 => @bitCast(@as(i32, c) - 32),
+            32...39 => @bitCast(std.math.ldexp(@as(f32, 1), @as(i32, c) - 32)),
+            else => @bitCast(std.math.ldexp(@as(f32, 1), @as(i32, c) - 48)),
+        };
+        if (x == v) return c;
+    }
+    return null;
+}
+
+const Gen = struct {
+    a: std.mem.Allocator,
+    prog: front.Program,
+    diag: *front.Diag,
+    ops: std.ArrayList(Op) = .empty,
+    nv: V = 0,
+    /// The value of each global and of each local of the top level.
+    globals: []?Src,
+    locals: []?Src,
+    /// The values that are 0 or 1.
+    bools: std.AutoHashMapUnmanaged(V, void) = .empty,
+    /// The mask of the current `if`: a value that is 1 on the lanes that
+    /// run the arm, or null for all lanes.
+    mask: ?Src = null,
+    line: u32 = 0,
+    uniforms: u32 = 0,
+    wrote: bool = false,
+
+    fn fail(g: *Gen, comptime fmt: []const u8, args: anytype) Error {
+        g.diag.line = g.line;
+        g.diag.msg = std.fmt.allocPrint(g.a, fmt, args) catch "out of memory";
+        return error.Subset;
+    }
+
+    fn newV(g: *Gen) Error!V {
+        if (g.nv == std.math.maxInt(V)) return g.fail("the shader is too large", .{});
+        g.nv += 1;
+        return g.nv - 1;
+    }
+
+    fn push(g: *Gen, op: Op) Error!void {
+        var o = op;
+        o.line = g.line;
+        try g.ops.append(g.a, o);
+    }
+
+    fn addOp(g: *Gen, op: enc.AddOp, x: Src, y: Src) Error!Src {
+        const v = try g.newV();
+        try g.push(.{ .add = op, .dst = .{ .v = v }, .a = x, .b = y });
+        return .{ .v = v };
+    }
+
+    fn mulOp(g: *Gen, op: enc.MulOp, x: Src, y: Src) Error!Src {
+        const v = try g.newV();
+        try g.push(.{ .unit = .mul, .mul = op, .dst = .{ .v = v }, .a = x, .b = y });
+        return .{ .v = v };
+    }
+
+    /// The constant with the bits K: a small immediate, or a load.
+    fn konst(g: *Gen, k: u32) Error!Src {
+        if (immCode(k)) |c| return .{ .imm = c };
+        const v = try g.newV();
+        try g.push(.{ .unit = .ldi, .dst = .{ .v = v }, .imm32 = k });
+        return .{ .v = v };
+    }
+
+    /// A copy of S into a new value: for the reads with a fixed meaning,
+    /// whose order matters.
+    fn copy(g: *Gen, s: Src) Error!Src {
+        return g.addOp(.@"or", s, s);
+    }
+
+    fn setFlags(g: *Gen, s: Src) Error!void {
+        try g.push(.{ .add = .@"or", .a = s, .b = s, .sf = true });
+    }
+
+    /// A value that is 1 where the flags of the op before meet COND,
+    /// else 0. The op before set the flags.
+    fn boolOf(g: *Gen, cond: enc.Cond) Error!Src {
+        const r = try g.newV();
+        try g.push(.{ .add = .@"or", .dst = .{ .v = r }, .a = .{ .imm = 0 }, .b = .{ .imm = 0 } });
+        try g.push(.{ .add = .@"or", .dst = .{ .v = r }, .a = .{ .imm = 1 }, .b = .{ .imm = 1 }, .cond = cond });
+        try g.bools.put(g.a, r, {});
+        return .{ .v = r };
+    }
+
+    fn isBool(g: *Gen, s: Src) bool {
+        return switch (s) {
+            .v => |v| g.bools.contains(v),
+            .imm => |c| c <= 1,
+            else => false,
+        };
+    }
+
+    /// S as 0 or 1.
+    fn truth(g: *Gen, s: Src) Error!Src {
+        if (g.isBool(s)) return s;
+        try g.setFlags(s);
+        return g.boolOf(.zc);
+    }
+
+    fn compare(g: *Gen, op: front.BinOp, x: Src, y: Src, dbl: bool) Error!Src {
+        const sub: enc.AddOp = if (dbl) .fsub else .sub;
+        // lt: x - y < 0. gt: y - x < 0. ge: x - y >= 0. le: y - x >= 0.
+        const swap = op == .gt or op == .le;
+        try g.push(.{ .add = sub, .a = if (swap) y else x, .b = if (swap) x else y, .sf = true });
+        return g.boolOf(switch (op) {
+            .lt, .gt => .ns,
+            .ge, .le => .nc,
+            .eq => .zs,
+            .ne => .zc,
+            else => unreachable,
+        });
+    }
+
+    fn expr(g: *Gen, e: *const front.Expr) Error!Src {
+        if (e.line != 0) g.line = e.line;
+        const dbl = e.ty == .double;
+        switch (e.k) {
+            .int => |i| return g.konst(@bitCast(i)),
+            .dbl => |d| return g.konst(@bitCast(@as(f32, @floatCast(d)))),
+            .global => |id| return g.globals[id] orelse g.fail("\"{s}\" has no value here", .{g.prog.globals[id].name}),
+            .local => |slot| return g.locals[slot] orelse g.fail("a variable has no value here", .{}),
+            .elem => return g.fail("a shader has no arrays", .{}),
+            .call => return g.fail("a shader has no procs yet: write the code in place", .{}),
+            .un => |u| {
+                const x = try g.expr(u.a);
+                return switch (u.op) {
+                    .neg => if (dbl) g.addOp(.xor, x, try g.konst(0x8000_0000)) else g.addOp(.sub, .{ .imm = 0 }, x),
+                    .not => blk: {
+                        try g.setFlags(x);
+                        break :blk g.boolOf(.zs);
+                    },
+                    .bitnot => g.addOp(.not, x, x),
+                };
+            },
+            .bin => |b| {
+                const x = try g.expr(b.a);
+                const y = try g.expr(b.b);
+                const fl = b.a.ty == .double;
+                return switch (b.op) {
+                    .add => if (dbl) g.addOp(.fadd, x, y) else g.addOp(.add, x, y),
+                    .sub => if (dbl) g.addOp(.fsub, x, y) else g.addOp(.sub, x, y),
+                    .mul => if (dbl) g.mulOp(.fmul, x, y) else g.mulOp(.mul24, x, y),
+                    .div, .mod => g.fail("the QPU has no exact division: multiply by a uniform that holds the inverse", .{}),
+                    .shl => g.addOp(.shl, x, y),
+                    .shr => g.addOp(.asr, x, y),
+                    .band => g.addOp(.@"and", x, y),
+                    .bor => g.addOp(.@"or", x, y),
+                    .bxor => g.addOp(.xor, x, y),
+                    .lt, .gt, .le, .ge, .eq, .ne => g.compare(b.op, x, y, fl),
+                    .land, .lor => blk: {
+                        const r = try g.addOp(if (b.op == .land) .@"and" else .@"or", try g.truth(x), try g.truth(y));
+                        try g.bools.put(g.a, r.v, {});
+                        break :blk r;
+                    },
+                };
+            },
+            .cond => |c| {
+                const t = try g.truth(try g.expr(c[0]));
+                const x = try g.expr(c[1]);
+                const y = try g.expr(c[2]);
+                const r = try g.newV();
+                try g.push(.{ .add = .@"or", .dst = .{ .v = r }, .a = y, .b = y });
+                try g.setFlags(t);
+                try g.push(.{ .add = .@"or", .dst = .{ .v = r }, .a = x, .b = x, .cond = .zc });
+                return .{ .v = r };
+            },
+            .func => |fc| return g.func(fc.f, fc.args, dbl),
+            .builtin => |bi| return g.builtin(@fromBackingInt(@intCast(bi.id)), bi.args),
+        }
+    }
+
+    fn func(g: *Gen, f: front.Func, args: []*front.Expr, dbl: bool) Error!Src {
+        const x = try g.expr(args[0]);
+        const in_dbl = args[0].ty == .double;
+        switch (f) {
+            .int => return if (in_dbl) g.addOp(.ftoi, x, x) else x,
+            .double => return if (in_dbl) x else g.addOp(.itof, x, x),
+            .abs => return if (dbl) g.addOp(.@"and", x, try g.konst(0x7fff_ffff)) else g.addOp(.max, x, try g.addOp(.sub, .{ .imm = 0 }, x)),
+            .min, .max => {
+                var r = x;
+                for (args[1..]) |e| {
+                    const y = try g.expr(e);
+                    r = try g.addOp(if (dbl) (if (f == .min) .fmin else .fmax) else (if (f == .min) .min else .max), r, y);
+                }
+                return r;
+            },
+            .round => {
+                if (!in_dbl) return x;
+                // t = trunc(x); d = x - t, exact. Then t + 1 where d >= 0.5,
+                // and t - 1 where d <= -0.5: half away from zero.
+                const t = try g.addOp(.ftoi, x, x);
+                const d = try g.addOp(.fsub, x, try g.addOp(.itof, t, t));
+                const r = try g.newV();
+                try g.push(.{ .add = .@"or", .dst = .{ .v = r }, .a = t, .b = t });
+                try g.push(.{ .add = .fsub, .a = d, .b = .{ .imm = 47 }, .sf = true });
+                try g.push(.{ .add = .add, .dst = .{ .v = r }, .a = .{ .v = r }, .b = .{ .imm = 1 }, .cond = .nc });
+                try g.push(.{ .add = .fadd, .a = d, .b = .{ .imm = 47 }, .sf = true });
+                try g.push(.{ .add = .sub, .dst = .{ .v = r }, .a = .{ .v = r }, .b = .{ .imm = 1 }, .cond = .ns });
+                try g.push(.{ .add = .sub, .dst = .{ .v = r }, .a = .{ .v = r }, .b = .{ .imm = 1 }, .cond = .zs });
+                return .{ .v = r };
+            },
+            .sqrt => return g.fail("the QPU has no exact sqrt", .{}),
+        }
+    }
+
+    fn builtin(g: *Gen, cmd: Cmd, args: []*front.Expr) Error!Src {
+        switch (cmd) {
+            .x => return g.copy(.px),
+            .y => return g.copy(.py),
+            .uniform, .uniformf => {
+                g.uniforms += 1;
+                return g.copy(.uni);
+            },
+            .load, .loadf => {
+                const addr = try g.expr(args[0]);
+                try g.push(.{ .add = .@"or", .dst = .tmu, .a = addr, .b = addr });
+                try g.push(.{ .sig = .tmu0_load });
+                return g.copy(.r4);
+            },
+            .tile => {
+                try g.push(.{ .sig = .color_load });
+                return g.copy(.r4);
+            },
+            .write => return g.fail("qpu write is a command, and the last one of the shader", .{}),
+            // The same register: only the type changes.
+            .bits => return g.expr(args[0]),
+        }
+    }
+
+    fn stmts(g: *Gen, body: []const front.Stmt, top: bool) Error!void {
+        for (body, 0..) |*s, i| {
+            g.line = s.line;
+            if (g.wrote) return g.fail("qpu write must be the last command of the shader", .{});
+            switch (s.k) {
+                .set_global => |x| g.globals[x.id] = try g.set(g.globals[x.id], x.e),
+                .set_local => |x| g.locals[x.slot] = try g.set(g.locals[x.slot], x.e),
+                .@"if" => |x| try g.ifStmt(x.arms, x.els),
+                .eval => |e| {
+                    if (e.k == .builtin and @as(Cmd, @fromBackingInt(@intCast(e.k.builtin.id))) == .write) {
+                        if (!top or i + 1 != body.len) return g.fail("qpu write must be the last command of the shader", .{});
+                        const c = try g.expr(e.k.builtin.args[0]);
+                        try g.push(.{ .add = .@"or", .dst = .tlb, .a = c, .b = c, .sig = .thread_end });
+                        g.wrote = true;
+                    } else _ = try g.expr(e);
+                },
+                .loop => return g.fail("a shader has no loops: it runs once for each pixel", .{}),
+                .brk, .cont => return g.fail("a shader has no loops", .{}),
+                .ret => return g.fail("a shader has no procs", .{}),
+                .set_elem, .append => return g.fail("a shader has no arrays", .{}),
+                .puts => return g.fail("a shader has no output other than qpu write", .{}),
+            }
+        }
+    }
+
+    fn set(g: *Gen, old: ?Src, e: *const front.Expr) Error!Src {
+        const x = try g.expr(e);
+        const m = g.mask orelse return x;
+        // Under a mask: the old value on all lanes, then the new one on
+        // the lanes of the mask.
+        const r = try g.newV();
+        const o = old orelse Src{ .imm = 0 };
+        try g.push(.{ .add = .@"or", .dst = .{ .v = r }, .a = o, .b = o });
+        try g.setFlags(m);
+        try g.push(.{ .add = .@"or", .dst = .{ .v = r }, .a = x, .b = x, .cond = .zc });
+        return .{ .v = r };
+    }
+
+    fn ifStmt(g: *Gen, arms: []const front.Arm, els: []const front.Stmt) Error!void {
+        const outer = g.mask;
+        // The lanes that no arm before took.
+        var rest = outer;
+        for (arms) |arm| {
+            g.line = arm.cond.line;
+            if (arm.cond.ty != .int) return g.fail("a condition must be an int: compare the value", .{});
+            const c = try g.truth(try g.expr(arm.cond));
+            const m = if (rest) |r| try g.addOp(.@"and", r, c) else c;
+            const not_c = try g.addOp(.xor, c, .{ .imm = 1 });
+            rest = if (rest) |r| try g.addOp(.@"and", r, not_c) else not_c;
+            g.mask = m;
+            try g.stmts(arm.body, false);
+        }
+        if (els.len != 0) {
+            g.mask = rest;
+            try g.stmts(els, false);
+        }
+        g.mask = outer;
+    }
+};
+
+pub fn build(a: std.mem.Allocator, prog: front.Program, diag: *front.Diag) Error!Shader {
+    if (prog.procs.len != 1) {
+        diag.line = prog.procs[1].line;
+        diag.msg = "a shader has no procs yet: write the code in place";
+        return error.Subset;
+    }
+    if (prog.arrays.len != 0) {
+        diag.line = prog.arrays[0].line;
+        diag.msg = "a shader has no arrays";
+        return error.Subset;
+    }
+    var g: Gen = .{
+        .a = a,
+        .prog = prog,
+        .diag = diag,
+        .globals = try a.alloc(?Src, prog.globals.len),
+        .locals = try a.alloc(?Src, prog.procs[0].slots.items.len),
+    };
+    @memset(g.globals, null);
+    @memset(g.locals, null);
+    try g.stmts(prog.procs[0].body, true);
+    if (!g.wrote) {
+        diag.line = g.line;
+        diag.msg = "a shader ends with qpu write COLOR";
+        return error.Subset;
+    }
+    return .{ .code = try emit(a, g.ops.items, g.nv, diag), .uniforms = g.uniforms };
+}
+
+/// The place of a value.
+const Loc = union(enum) { acc: u2, a: u5, b: u5 };
+
+const scratch: enc.Waddr = .r3;
+
+fn emit(a: std.mem.Allocator, ops: []const Op, nv: V, diag: *front.Diag) Error![]const u64 {
+    // The last op that reads each value.
+    const last = try a.alloc(usize, nv);
+    @memset(last, 0);
+    for (ops, 0..) |o, i| {
+        for ([2]Src{ o.a, o.b }) |s| if (s == .v) {
+            last[s.v] = i;
+        };
+    }
+    const loc = try a.alloc(?Loc, nv);
+    @memset(loc, null);
+    // The value in each place, or null.
+    var acc_by: [3]?V = @splat(null);
+    var a_by: [32]?V = @splat(null);
+    var b_by: [32]?V = @splat(null);
+    var flip = false;
+
+    var out: std.ArrayList(u64) = .empty;
+    // The registers of the files that the last instruction wrote.
+    var wrote_a: ?u5 = null;
+    var wrote_b: ?u5 = null;
+    var waited = false;
+
+    for (ops, 0..) |o, i| {
+        // Free the places of the values that no later op reads.
+        for (&acc_by) |*p| if (p.*) |v| if (last[v] < i and !writes(o, v)) {
+            p.* = null;
+        };
+        for (&a_by) |*p| if (p.*) |v| if (last[v] < i and !writes(o, v)) {
+            p.* = null;
+        };
+        for (&b_by) |*p| if (p.*) |v| if (last[v] < i and !writes(o, v)) {
+            p.* = null;
+        };
+        // A place for a new value.
+        if (o.dst == .v and loc[o.dst.v] == null) {
+            const v = o.dst.v;
+            loc[v] = blk: {
+                for (&acc_by, 0..) |*p, k| if (p.* == null) {
+                    p.* = v;
+                    break :blk Loc{ .acc = @intCast(k) };
+                };
+                flip = !flip;
+                const order = if (flip) [2]bool{ true, false } else [2]bool{ false, true };
+                for (order) |file_a| {
+                    const regs = if (file_a) &a_by else &b_by;
+                    for (regs, 0..) |*p, k| if (k != 14 and p.* == null) {
+                        p.* = v;
+                        break :blk if (file_a) Loc{ .a = @intCast(k) } else Loc{ .b = @intCast(k) };
+                    };
+                }
+                diag.line = o.line;
+                diag.msg = "the shader has too many values at once";
+                return error.Subset;
+            };
+        }
+
+        // The wait on the scoreboard before the first access of the tile.
+        const tile = o.dst == .tlb or o.sig == .color_load;
+        if (tile and !waited) {
+            while (out.items.len < 2) try out.append(a, enc.nop(.none));
+            try out.append(a, enc.nop(.scoreboard_wait));
+            wrote_a = null;
+            wrote_b = null;
+            waited = true;
+        }
+
+        // The inputs: each needs a mux, and at most one read of each
+        // file. A conflict moves an input to r3 first.
+        var raddr_a: enc.Raddr = .nop;
+        var raddr_b: enc.Raddr = .nop;
+        var small = false;
+        var muxes: [2]enc.Mux = .{ .r0, .r0 };
+        const srcs = [2]Src{ o.a, o.b };
+        for (srcs, 0..) |s, k| {
+            if (k == 1 and std.meta.eql(s, srcs[0])) {
+                muxes[1] = muxes[0];
+                break;
+            }
+            var m = try place(s, loc, &raddr_a, &raddr_b, &small, o.sig);
+            if (m == null) {
+                // Move S to r3 with an instruction of its own.
+                var ra: enc.Raddr = .nop;
+                var rb: enc.Raddr = .nop;
+                var sm = false;
+                const mm = (try place(s, loc, &ra, &rb, &sm, .none)).?;
+                if (readsWritten(ra, rb, sm, wrote_a, wrote_b)) try out.append(a, enc.nop(.none));
+                try out.append(a, enc.alu(.{ .sig = if (sm) .small_imm else .none, .cond_add = .always, .op_add = .@"or", .waddr_add = scratch, .add_a = mm, .add_b = mm, .raddr_a = ra, .raddr_b = rb }));
+                wrote_a = null;
+                wrote_b = null;
+                m = .r3;
+            }
+            muxes[k] = m.?;
+        }
+        if (readsWritten(raddr_a, raddr_b, small, wrote_a, wrote_b)) try out.append(a, enc.nop(.none));
+
+        // The destination.
+        var waddr: enc.Waddr = .nop;
+        var file_b = false;
+        switch (o.dst) {
+            .none => {},
+            .tlb => waddr = .tlb_color_all,
+            .tmu => waddr = .tmu0_s,
+            .v => |v| switch (loc[v].?) {
+                .acc => |k| waddr = @fromBackingInt(@intCast(32 + @as(u6, k))),
+                .a => |r| waddr = @fromBackingInt(@intCast(r)),
+                .b => |r| {
+                    waddr = @fromBackingInt(@intCast(r));
+                    file_b = true;
+                },
+            },
+        }
+        const sig: enc.Sig = if (small) .small_imm else o.sig;
+        const word = switch (o.unit) {
+            .ldi => enc.loadImm(waddr, file_b, o.cond, o.imm32),
+            .add => if (o.add == .nop and o.dst == .none and !o.sf)
+                enc.nop(o.sig)
+            else
+                enc.alu(.{ .sig = sig, .cond_add = o.cond, .sf = @intFromBool(o.sf), .ws = @intFromBool(file_b), .op_add = o.add, .waddr_add = waddr, .add_a = muxes[0], .add_b = muxes[1], .raddr_a = raddr_a, .raddr_b = raddr_b }),
+            // The multiply writes file B, or file A with `ws`.
+            .mul => enc.alu(.{ .sig = sig, .cond_mul = o.cond, .sf = @intFromBool(o.sf), .ws = @intFromBool(o.dst == .v and loc[o.dst.v].? == .a), .op_mul = o.mul, .waddr_mul = waddr, .mul_a = muxes[0], .mul_b = muxes[1], .raddr_a = raddr_a, .raddr_b = raddr_b }),
+        };
+        try out.append(a, word);
+        wrote_a = null;
+        wrote_b = null;
+        if (o.dst == .v) switch (loc[o.dst.v].?) {
+            .a => |r| wrote_a = r,
+            .b => |r| wrote_b = r,
+            .acc => {},
+        };
+        if (o.sig == .thread_end) {
+            try out.append(a, enc.nop(.none));
+            try out.append(a, enc.nop(.scoreboard_unlock));
+        }
+    }
+    return out.items;
+}
+
+/// True when op O writes the value V (the second write of a value).
+fn writes(o: Op, v: V) bool {
+    return o.dst == .v and o.dst.v == v;
+}
+
+fn readsWritten(ra: enc.Raddr, rb: enc.Raddr, small: bool, wa: ?u5, wb: ?u5) bool {
+    if (wa) |r| if (@backingInt(ra) == r) return true;
+    if (!small) if (wb) |r| if (@backingInt(rb) == r) return true;
+    return false;
+}
+
+/// The mux of S, with the read ports that it takes, or null when a port
+/// is taken by another input.
+fn place(s: Src, loc: []const ?Loc, ra: *enc.Raddr, rb: *enc.Raddr, small: *bool, sig: enc.Sig) Error!?enc.Mux {
+    switch (s) {
+        .r4 => return .r4,
+        .imm => |c| {
+            if (sig != .none) return null;
+            if (small.*) return if (@backingInt(rb.*) == c) .rb else null;
+            if (rb.* != .nop) return null;
+            small.* = true;
+            rb.* = @fromBackingInt(@intCast(c));
+            return .rb;
+        },
+        .uni => {
+            if (ra.* != .nop) return null;
+            ra.* = .uniform;
+            return .ra;
+        },
+        .px => {
+            if (ra.* != .nop) return null;
+            ra.* = .pixel_coord;
+            return .ra;
+        },
+        .py => {
+            if (rb.* != .nop or small.*) return null;
+            rb.* = .pixel_coord;
+            return .rb;
+        },
+        .v => |v| switch (loc[v].?) {
+            .acc => |k| return @fromBackingInt(@intCast(k)),
+            .a => |r| {
+                if (ra.* != .nop) return if (@backingInt(ra.*) == r) .ra else null;
+                ra.* = @fromBackingInt(@intCast(r));
+                return .ra;
+            },
+            .b => |r| {
+                if (small.*) return null;
+                if (rb.* != .nop) return if (@backingInt(rb.*) == r) .rb else null;
+                rb.* = @fromBackingInt(@intCast(r));
+                return .rb;
+            },
+        },
+    }
+}
+
+const sim = @import("sim.zig");
+
+fn testCompile(a: std.mem.Allocator, text: []const u8) !Shader {
+    var diag: front.Diag = .{};
+    return compile(a, text, &diag) catch |e| {
+        std.debug.print("line {d}: {s}\n", .{ diag.line, diag.msg });
+        return e;
+    };
+}
+
+fn lanesOf(base: u32) sim.Vec {
+    var v: sim.Vec = undefined;
+    for (&v, 0..) |*x, i| x.* = base + @as(u32, @intCast(i));
+    return v;
+}
+
+test "the fill shader writes its uniform" {
+    var arena = std.heap.ArenaAllocator.init(std.testing.allocator);
+    defer arena.deinit();
+    const sh = try testCompile(arena.allocator(), "qpu write [qpu uniform]");
+    try std.testing.expectEqual(@as(u32, 1), sh.uniforms);
+    var b: sim.Batch = .{ .x = lanesOf(0), .y = @splat(0), .color = @splat(0), .uniforms = &.{0x11223344} };
+    try sim.run(sh.code, &b);
+    try std.testing.expectEqual(@as(u16, 0xffff), b.wrote);
+    for (b.color) |c| try std.testing.expectEqual(@as(u32, 0x11223344), c);
+}
+
+/// The blend of the CPU raster for one channel (`raster.blend`).
+fn cpuBlend(c255: f32, a: f32, d: u8) u32 {
+    const o = c255 * a + @as(f32, @floatFromInt(d)) * (1 - a);
+    return @intFromFloat(std.math.clamp(@round(o), 0, 255));
+}
+
+test "the blend shader gives the bytes of the CPU raster" {
+    var arena = std.heap.ArenaAllocator.init(std.testing.allocator);
+    defer arena.deinit();
+    const sh = try testCompile(arena.allocator(),
+        \\set a [qpu loadf [expr {[qpu uniform] + [qpu x] * 4}]]
+        \\set c255 [qpu uniformf]
+        \\set d [qpu y]
+        \\set o [expr {$c255 * $a + $d * (1.0 - $a)}]
+        \\qpu write [expr {min(max(round($o), 0), 255)}]
+    );
+    var mem: [1024]u8 = undefined;
+    const base: u32 = 0xC000_0000;
+    for ([_][2]f32{ .{ 1, 1 }, .{ 0.87, 1 }, .{ 0.3, 0.77 } }) |al| {
+        var tbl: [256]f32 = undefined;
+        for (&tbl, 0..) |*t, cov| {
+            t.* = al[0] * (@as(f32, @floatFromInt(cov)) / 255) * al[1];
+            std.mem.writeInt(u32, mem[cov * 4 ..][0..4], @bitCast(t.*), .little);
+        }
+        for ([_]f32{ 1, 0, 0.5, 0.8627451, 0.33333334 }) |c| {
+            const c255 = c * 255;
+            var cov: u32 = 0;
+            while (cov < 256) : (cov += 16) {
+                var d: u32 = 0;
+                while (d < 256) : (d += 1) {
+                    var b: sim.Batch = .{ .x = lanesOf(cov), .y = @splat(d), .color = @splat(0), .uniforms = &.{ base, @bitCast(c255) }, .mem = &mem, .mem_base = base };
+                    sim.run(sh.code, &b) catch |e| {
+                        std.debug.print("{s} at {d}\n", .{ b.why, b.at });
+                        return e;
+                    };
+                    for (0..16) |l| try std.testing.expectEqual(cpuBlend(c255, tbl[cov + l], @intCast(d)), b.color[l]);
+                }
+            }
+        }
+    }
+}
+
+test "the board test of the blend gives the CPU result in each mode" {
+    var arena = std.heap.ArenaAllocator.init(std.testing.allocator);
+    defer arena.deinit();
+    const sh = try testCompile(arena.allocator(), @embedFile("shaders/blendtest.tcl"));
+    try std.testing.expectEqual(@as(u32, 3), sh.uniforms);
+    var mem: [1024]u8 = undefined;
+    const base: u32 = 0xC000_0000;
+    var tbl: [256]f32 = undefined;
+    for (&tbl, 0..) |*t, cov| {
+        t.* = 0.95 * (@as(f32, @floatFromInt(cov)) / 255) * 0.6;
+        std.mem.writeInt(u32, mem[cov * 4 ..][0..4], @bitCast(t.*), .little);
+    }
+    const c255: f32 = 0.7019608 * 255;
+    for (0..3) |mode| {
+        var cov: u32 = 0;
+        while (cov < 256) : (cov += 16) {
+            var d: u32 = 0;
+            while (d < 256) : (d += 5) {
+                var b: sim.Batch = .{ .x = lanesOf(cov), .y = @splat(d), .color = @splat(0), .uniforms = &.{ base, @bitCast(c255), @intCast(mode) }, .mem = &mem, .mem_base = base };
+                try sim.run(sh.code, &b);
+                for (0..16) |l| {
+                    const a = tbl[cov + l];
+                    const o = c255 * a + @as(f32, @floatFromInt(d)) * (1 - a);
+                    const want: u32 = switch (mode) {
+                        0 => @bitCast(o),
+                        1 => @bitCast(@as(i32, @intFromFloat(@round(o)))),
+                        else => @bitCast(@as(i32, @intFromFloat(@trunc(o)))),
+                    };
+                    try std.testing.expectEqual(want, b.color[l]);
+                }
+            }
+        }
+    }
+}
+
+test "an if writes only the lanes of its condition" {
+    var arena = std.heap.ArenaAllocator.init(std.testing.allocator);
+    defer arena.deinit();
+    const sh = try testCompile(arena.allocator(),
+        \\set x [qpu x]
+        \\set c [qpu tile]
+        \\if {$x < 4} {
+        \\    set c 100
+        \\} elseif {$x >= 12} {
+        \\    set c [expr {$x * 1000}]
+        \\} else {
+        \\    if {$x == 6} { set c -7 }
+        \\}
+        \\qpu write $c
+    );
+    var b: sim.Batch = .{ .x = lanesOf(0), .y = @splat(0), .color = @splat(5), .uniforms = &.{} };
+    try sim.run(sh.code, &b);
+    for (b.color, 0..) |c, x| {
+        const want: u32 = if (x < 4) 100 else if (x >= 12) @intCast(x * 1000) else if (x == 6) @bitCast(@as(i32, -7)) else 5;
+        try std.testing.expectEqual(want, c);
+    }
+}
+
+test "round, abs, and the comparisons of floats" {
+    var arena = std.heap.ArenaAllocator.init(std.testing.allocator);
+    defer arena.deinit();
+    const sh = try testCompile(arena.allocator(),
+        \\set f [expr {([qpu x] - 8) * 0.25 + [qpu uniformf]}]
+        \\set r [expr {round($f) + 100}]
+        \\set n [expr {abs($f) > 1.0}]
+        \\qpu write [expr {$r | ($n << 16)}]
+    );
+    for ([_]f32{ 0, 0.125, -0.125, 0.5, 2.0e-8 }) |off| {
+        var b: sim.Batch = .{ .x = lanesOf(0), .y = @splat(0), .color = @splat(0), .uniforms = &.{@bitCast(off)} };
+        try sim.run(sh.code, &b);
+        for (b.color, 0..) |c, x| {
+            const f = (@as(f32, @floatFromInt(@as(i32, @intCast(x)) - 8))) * 0.25 + off;
+            const r: i32 = @as(i32, @intFromFloat(@round(f))) + 100;
+            const n: u32 = @intFromBool(@abs(f) > 1.0);
+            try std.testing.expectEqual(@as(u32, @bitCast(r)) | (n << 16), c);
+        }
+    }
+}
+
+test "the errors name the missing parts" {
+    var arena = std.heap.ArenaAllocator.init(std.testing.allocator);
+    defer arena.deinit();
+    const cases = [_][2][]const u8{
+        .{ "set x 1\nwhile {$x} {set x 0}\nqpu write 1", "loops" },
+        .{ "qpu write [expr {[qpu x] / 2}]", "division" },
+        .{ "set x [qpu x]", "qpu write" },
+        .{ "qpu write 1\nset x 2", "last command" },
+    };
+    for (cases) |c| {
+        var diag: front.Diag = .{};
+        try std.testing.expectError(error.Subset, compile(arena.allocator(), c[0], &diag));
+        if (std.mem.indexOf(u8, diag.msg, c[1]) == null) {
+            std.debug.print("{s}: {s}\n", .{ c[0], diag.msg });
+            return error.TestUnexpectedResult;
+        }
+    }
+}

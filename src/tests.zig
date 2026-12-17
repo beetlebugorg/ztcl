@@ -31,7 +31,9 @@ test {
     _ = @import("uk/pi/pwm.zig");
     _ = @import("uk/bus.zig");
     _ = @import("uk/class.zig");
-    _ = @import("uk/pi/qpu.zig");
+    _ = @import("qpu/enc.zig");
+    _ = @import("qpu/gen.zig");
+    _ = @import("qpu/sim.zig");
     _ = @import("uk/pi/v3d.zig");
     _ = @import("text/bidi.zig");
     _ = @import("crypto/tests.zig");

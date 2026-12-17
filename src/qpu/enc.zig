@@ -15,8 +15,8 @@
 //!     ws 1 | waddr_add 6 | waddr_mul 6 | op_mul 3 | op_add 5 |
 //!     raddr_a 6 | raddr_b 6 | add_a 3 | add_b 3 | mul_a 3 | mul_b 3
 //!
-//! `shaders` has the programs of the V3D driver (`v3d.zig`). A test
-//! checks the encoder against words that the guide gives.
+//! The shader compiler (`gen.zig`) writes its code with these functions.
+//! A test checks the encoder against words that the guide gives.
 //! Copyright (c) 2026 Jeremy Collins
 //! SPDX-License-Identifier: BSD-2-Clause
 
@@ -146,6 +146,13 @@ pub fn alu(i: Alu) u64 {
     return w;
 }
 
+/// A load of the 32-bit value IMM into DST on every lane, under COND.
+/// The value replaces the low half of the word (guide, "Load Immediate").
+pub fn loadImm(dst: Waddr, file_b: bool, cond: Cond, imm: u32) u64 {
+    const w = alu(.{ .sig = .load_imm, .cond_add = cond, .waddr_add = dst, .ws = @intFromBool(file_b) });
+    return (w & ~@as(u64, 0xffff_ffff)) | imm;
+}
+
 /// A nop with a signal.
 pub fn nop(sig: Sig) u64 {
     return alu(.{ .sig = sig });
@@ -156,72 +163,6 @@ pub fn mov(sig: Sig, dst: Waddr, src: Mux, raddr_a: Raddr) u64 {
     return alu(.{ .sig = sig, .cond_add = .always, .op_add = .@"or", .waddr_add = dst, .add_a = src, .add_b = src, .raddr_a = raddr_a });
 }
 
-/// The small immediates that the shaders use (the code in `raddr_b`
-/// with the signal `small_imm`).
-pub const imm_2: Raddr = @fromBackingInt(@intCast(2));
-pub const imm_1f: Raddr = @fromBackingInt(@intCast(32));
-pub const imm_half: Raddr = @fromBackingInt(@intCast(47));
-
-/// What the test shader of the blend writes: the bits of the float, the
-/// float plus 0.5 to an integer, or the float to an integer.
-pub const BlendOut = enum { bits, round, trunc };
-
-/// A test of the float math of the QPU against the blend of the CPU
-/// raster. The X of the pixel is the coverage, its Y the byte of the
-/// destination. Uniforms: the bus address of 256 floats `a` (one for
-/// each coverage), and the color byte times 255. The shader computes
-/// `o = c255 * a + d * (1 - a)` in the order of the CPU, then writes
-/// `o` as OUT says.
-pub fn blendTest(comptime out: BlendOut) [if (out == .round) 14 else if (out == .trunc) 13 else 12]u64 {
-    const head = [_]u64{
-        nop(.scoreboard_wait),
-        // r0 = x, r1 = y.
-        alu(.{ .cond_add = .always, .op_add = .@"or", .waddr_add = .r0, .add_a = .ra, .add_b = .ra, .cond_mul = .always, .op_mul = .v8min, .waddr_mul = .r1, .mul_a = .rb, .mul_b = .rb, .raddr_a = .pixel_coord, .raddr_b = .pixel_coord }),
-        // r0 = x * 4.
-        alu(.{ .sig = .small_imm, .cond_add = .always, .op_add = .shl, .waddr_add = .r0, .add_a = .r0, .add_b = .rb, .raddr_b = imm_2 }),
-        // The load of a[x].
-        alu(.{ .cond_add = .always, .op_add = .add, .waddr_add = .tmu0_s, .add_a = .r0, .add_b = .ra, .raddr_a = .uniform }),
-        // r1 = float(d).
-        alu(.{ .cond_add = .always, .op_add = .itof, .waddr_add = .r1, .add_a = .r1, .add_b = .r1 }),
-        nop(.tmu0_load),
-        // r2 = 1 - a; r3 = c255 * a.
-        alu(.{ .sig = .small_imm, .cond_add = .always, .op_add = .fsub, .waddr_add = .r2, .add_a = .rb, .add_b = .r4, .raddr_b = imm_1f, .cond_mul = .always, .op_mul = .fmul, .waddr_mul = .r3, .mul_a = .ra, .mul_b = .r4, .raddr_a = .uniform }),
-        // r2 = d * (1 - a).
-        alu(.{ .cond_mul = .always, .op_mul = .fmul, .waddr_mul = .r2, .mul_a = .r1, .mul_b = .r2 }),
-        // r3 = o.
-        alu(.{ .cond_add = .always, .op_add = .fadd, .waddr_add = .r3, .add_a = .r3, .add_b = .r2 }),
-    };
-    const tail = [_]u64{
-        mov(.thread_end, .tlb_color_all, .r3, .nop),
-        nop(.none),
-        nop(.scoreboard_unlock),
-    };
-    const mid: []const u64 = switch (out) {
-        .bits => &.{},
-        .round => &.{
-            alu(.{ .sig = .small_imm, .cond_add = .always, .op_add = .fadd, .waddr_add = .r3, .add_a = .r3, .add_b = .rb, .raddr_b = imm_half }),
-            alu(.{ .cond_add = .always, .op_add = .ftoi, .waddr_add = .r3, .add_a = .r3, .add_b = .r3 }),
-        },
-        .trunc => &.{
-            alu(.{ .cond_add = .always, .op_add = .ftoi, .waddr_add = .r3, .add_a = .r3, .add_b = .r3 }),
-        },
-    };
-    return (head ++ mid[0..mid.len].* ++ tail);
-}
-
-pub const shaders = struct {
-    /// The fragment shader of a fill: it waits for the scoreboard of the
-    /// tile buffer, writes the one uniform (the packed color) to the tile
-    /// buffer, and ends. The two instructions after the end of the thread
-    /// still run; the last unlocks the scoreboard.
-    pub const fill = [_]u64{
-        nop(.scoreboard_wait),
-        mov(.thread_end, .tlb_color_all, .ra, .uniform),
-        nop(.none),
-        nop(.scoreboard_unlock),
-    };
-};
-
 test "the encoder gives the words of the guide" {
     // nop: no signal, both writes to nop, both reads of nop.
     try std.testing.expectEqual(@as(u64, 0x100009e7_009e7000), nop(.none));
@@ -229,14 +170,5 @@ test "the encoder gives the words of the guide" {
     // mov tlbc, r3 ; thrend
     try std.testing.expectEqual(@as(u64, 0x30020ba7_159e76c0), mov(.thread_end, .tlb_color_all, .r3, .nop));
     // mov tlbc, unif ; thrend
-    try std.testing.expectEqual(@as(u64, 0x30020ba7_15827d80), shaders.fill[1]);
-}
-
-test "the test shaders of the blend end as the fill ends" {
-    inline for (.{ BlendOut.bits, .round, .trunc }) |o| {
-        const p = comptime blendTest(o);
-        try std.testing.expectEqual(nop(.scoreboard_wait), p[0]);
-        try std.testing.expectEqual(nop(.scoreboard_unlock), p[p.len - 1]);
-        try std.testing.expectEqual(@as(u64, 0x30020ba7_159e76c0), p[p.len - 3]);
-    }
+    try std.testing.expectEqual(@as(u64, 0x30020ba7_15827d80), mov(.thread_end, .tlb_color_all, .ra, .uniform));
 }
