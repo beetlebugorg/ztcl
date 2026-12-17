@@ -293,7 +293,7 @@ pub const Availability = enum {
 };
 
 pub fn availability(it: *const Interp) Availability {
-    if (!built or gc.precise) return .not_built;
+    if (!built) return .not_built;
     if (it.jit != null) return .on;
     if (usable_state.load(.acquire) == 2 or layout_mod.probe() == null) return .refused;
     return .off;
@@ -307,7 +307,7 @@ pub fn enable(it: *Interp, opts: Options) bool {
 }
 
 fn enableWith(it: *Interp, opts: Options, a: Allocator) bool {
-    if (!built or gc.precise) return false;
+    if (!built) return false;
     if (it.jit) |s| {
         s.options = opts;
         return true;
@@ -367,7 +367,7 @@ pub const AotLoad = enum {
 /// Reads the AOT table `bytes` of the payload. `a` keeps the table for
 /// the process.
 pub fn loadAot(a: Allocator, bytes: []const u8) Allocator.Error!AotLoad {
-    if (!built or gc.precise) return .no_region;
+    if (!built) return .no_region;
     const region = aotregion.code() orelse return .no_region;
     const t = (try aot.readTable(a, bytes)) orelse return .bad_table;
     const l = layout_mod.probe();
@@ -389,7 +389,7 @@ pub fn loadAot(a: Allocator, bytes: []const u8) Allocator.Error!AotLoad {
 /// memory. Without it the state maps no executable memory. False when
 /// no table is loaded or the layout probe fails.
 pub fn useAot(it: *Interp, jit_on: bool) bool {
-    if (!built or gc.precise or aot_table == null) return false;
+    if (!built or aot_table == null) return false;
     if (!jit_on) destroy(it);
     if (it.jit == null) {
         const l = layout_mod.probe() orelse return false;
