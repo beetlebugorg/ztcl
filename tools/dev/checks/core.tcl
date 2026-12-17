@@ -39,7 +39,7 @@ check guard core {
 # The fast lander (./dev lander, ztcl#2408) on a test repo with a bare
 # origin: the lands, the skips, the union of the test imports, the freeze.
 check lander core {
-    sh [shellQuote [runner]] --allow file,channels,exec,env --tclsh tests/dev/lander.tcl
+    sh [shellQuote [runner]] --allow file,channels,exec,env,clock --tclsh tests/dev/lander.tcl
 }
 
 # The AVR compiler (src/avr/): each script of tests/avr/ gives the same

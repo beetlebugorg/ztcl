@@ -14,7 +14,8 @@
 #    adds lines. Any other conflict skips the branch.
 # 4. Run the basic checks (checks.tcl) and, for a change of the Docs
 #    build, the proof: a green Docs run on check/NAME.
-# 5. Push the stack to main, log LANDED, comment on each issue that a
+# 5. Push the stack to main, log LANDED, write a row of the ledger for
+#    each branch (tools/dev/ledger.tcl), comment on each issue that a
 #    commit names, and delete the branches.
 #
 # A skip goes to the events log once for each branch and tip.
@@ -258,6 +259,11 @@ proc dev::lander::pass {repo {dry 0}} {
                 if {$pics ne ""} { append text "\n\n$pics" }
                 catch {exec gh issue comment $n -R $slug -b $text 2>@1}
             }
+        }
+        # The row of each branch in the ledger (tools/dev/ledger.tcl). It
+        # never stops the pass.
+        foreach name $landed {
+            catch {dev::ledger::record $wt $repo $name $base $sha}
         }
         foreach name $landed {
             git $c push -q origin :refs/heads/$name

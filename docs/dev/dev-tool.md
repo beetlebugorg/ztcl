@@ -283,6 +283,21 @@ cloud-worker1    now ztk#2374       next ztk#2245       +1  | land/2374-hide pus
 
 An item is an issue, such as `ztk#2374`, with optional words after it. The file `WORK/queue.tcl` of the settings of the lander holds the queues, and each change writes a line QUEUE to the events log. `tests/dev/queue.tcl` (the check `queue`) runs each subcommand, and `sync` with a fake `gh`.
 
+## The ledger
+
+`./dev ledger` measures the work (ztcl#2520): the lander writes one row of numbers for each land to `WORK/ledger.tsv`, so that a change of the process or of a tool shows in the time and the cost. The file stays in the work folder of the lander, not in git, and a row has no host and no user name.
+
+```sh
+./dev ledger                   # a summary for each day
+./dev ledger -week             # a summary for each week
+./dev ledger -json             # the rows, with the rework of each one
+./dev ledger mark land/fix-x   # before the push: the numbers of the worker
+```
+
+A row has the time of the land, the repository, the commit of main, the branch, the issues, the model, the wall time in seconds from `./dev start N`, the tool calls, the tokens, and the count of failed checks of the lander before the green land. The rework is the count of the later commits of main with a line `Fixes main:` that names the commit; `./dev ledger` counts it when it prints.
+
+The numbers of the worker cross from its host to the host of the lander as the ref `refs/ledger/land/NAME`: `./dev start N` writes the start time to `.git/dev-start/N`, and `./dev ledger mark` pushes a commit with an empty tree and one line, `START MODEL CALLS TOKENS`, each a number or `-`. With `-log FILE` it takes the calls, the tokens, and the model from a session log of Claude Code. The lander reads the line as 4 fields and rejects any other text, writes the row after the push to main, and deletes the ref of the branch that it landed. A missing or a bad ref gives empty fields: it never stops or delays a land.
+
 ## The rules of the coordinator
 
 `./dev coord` has the rules of the coordinator as code (ztcl#2408, jcode#41). A coordinator, such as an agent of jcode, runs `./dev coord tick` in a loop and carries out its actions. Only the action `wake` needs a decision of a model.

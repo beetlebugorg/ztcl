@@ -15,9 +15,13 @@
 # - with a freeze file, only a land/fix-* branch with a line "Fixes main:"
 #   that names a failure of the freeze lands;
 # - a failed run of GitHub on main makes the freeze, and a pass ends it;
-# - ./dev lander check gives exit code 1 and the reason.
+# - ./dev lander check gives exit code 1 and the reason;
+# - a landed branch writes a row of the ledger with the numbers of its
+#   ref refs/ledger/NAME: a good ref gives them, and a bad or an absent
+#   ref gives empty fields and still lands; the pass deletes the ref of
+#   a branch that it lands, and keeps the ref of a branch that stays.
 #
-# Use: ztcl --allow file,channels,exec,env --tclsh tests/dev/lander.tcl
+# Use: ztcl --allow file,channels,exec,env,clock --tclsh tests/dev/lander.tcl
 # It needs git and zig on the PATH.
 
 set top [file dirname [file dirname [file dirname [file normalize [info script]]]]]
@@ -212,6 +216,66 @@ check "repocheck: the reason" [string match "*fails tools/check-repo.tcl: error:
 branch land/goodword "Add notes" [list tools/check-repo.tcl $repocheck notes.txt "plain\n"]
 lassign [dev lander check t origin/main origin/land/goodword] rc out
 check "repocheck: a clean tip passes" [list $rc [string match *check-repo* $out]] {0 0}
+
+# 7. The ledger (ztcl#2520). A ref with a message of 4 fields.
+proc ledgerRef {branch text} {
+    global wc
+    set tree [g $wc hash-object -w -t tree --stdin << ""]
+    set commit [g $wc commit-tree $tree -m $text]
+    g $wc push -q -f origin $commit:refs/ledger/$branch
+}
+proc ledgerRefs {} {
+    global wc
+    lsort [lmap l [split [g $wc ls-remote origin refs/ledger/*] \n] {
+        if {$l eq ""} continue
+        string range [lindex $l 1] [string length refs/ledger/] end
+    }]
+}
+set start [expr {[clock seconds] - 3600}]
+branch land/led-good "Ledger good\n\nCloses #31" [list changes/led-good.md "G.\n"]
+ledgerRef land/led-good "$start claude-x-1 12 3400"
+branch land/led-bad "Ledger bad\n\nPart of #32" [list changes/led-bad.md "B.\n"]
+ledgerRef land/led-bad "$start a b"
+branch land/led-none "Ledger none" [list changes/led-none.md "N.\n"]
+ledgerRef land/notest "$start m 1 1"
+lassign [dev lander once t] rc out
+check "ledger: the three branches land" [list [onMain changes/led-good.md] [onMain changes/led-bad.md] [onMain changes/led-none.md]] {1 1 1}
+set fh [open [file join $tmp work ledger.tsv]]; set rows [split [string trim [read $fh]] \n]; close $fh
+set byName [dict create]
+foreach r $rows { set v [split $r \t]; dict set byName [lindex $v 3] $v }
+set good [dict get $byName land/led-good]
+check "ledger: good ref, issue and numbers" [lrange $good 4 5] {31 claude-x-1}
+check "ledger: good ref, calls and tokens" [lrange $good 7 8] {12 3400}
+check "ledger: good ref, the wall time" [expr {[lindex $good 6] >= 3600 && [lindex $good 6] < 3700}] 1
+check "ledger: bad ref, empty fields" [lrange [dict get $byName land/led-bad] 4 8] {32 {} {} {} {}}
+check "ledger: absent ref, empty fields" [lrange [dict get $byName land/led-none] 5 8] {{} {} {} {}}
+check "ledger: no host or user name" [string match *[info hostname]* [join $rows]] 0
+check "ledger: only the ref of a branch that stays" [ledgerRefs] land/notest
+lassign [dev ledger -json] rc out
+check "ledger: json" [list $rc [regexp {"branch":"land/led-good".*"rework":0} $out]] {0 1}
+lassign [dev ledger] rc out
+check "ledger: the summary" [list $rc [regexp -line {^\d{4}-\d\d-\d\d +\d+ } $out]] {0 1}
+
+# ./dev ledger mark pushes the ref of the worker; a missing number is "-".
+proc devIn {dir args} {
+    global top
+    set rc [catch {exec sh -c "cd [list $dir] && sh [list $top/dev] [join $args { }]" 2>@1} out]
+    list $rc $out
+}
+g $wc fetch -q origin
+g $wc checkout -q -B mk origin/main
+lassign [devIn $wc ledger mark land/mk -model m-2 -calls 5] rc out
+check "mark: exit code" $rc 0
+check "mark: the text of the ref" [lindex [split [g $wc ls-remote origin refs/ledger/land/mk] \t] 1] refs/ledger/land/mk
+g $wc fetch -q origin refs/ledger/land/mk
+check "mark: the fields" [string trim [g $wc log -1 --format=%B FETCH_HEAD]] "- m-2 5 -"
+g $wc push -q origin :refs/ledger/land/mk
+# A later commit of main with "Fixes main:" that names a land is rework.
+set goodSha [lindex [dict get $byName land/led-good] 2]
+branch land/fix-led "Fix the ledger land\n\nFixes main: the test of [string range $goodSha 0 9]" [list changes/fix-led.md "F.\n"]
+dev lander once t
+lassign [dev ledger -json] rc out
+check "rework: one for the land that the fix names" [regexp {"sha":"[0-9a-f]+","branch":"land/led-good"[^\}]*"rework":1} $out] 1
 
 if {!$fails && ![info exists env(KEEP)]} { file delete -force $tmp }
 puts [expr {$fails ? "lander: $fails failed" : "lander: all passed"}]

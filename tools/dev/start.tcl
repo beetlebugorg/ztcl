@@ -63,6 +63,8 @@ dev::sub start "" {
         dev::git worktree add -q -b $branch $dir origin/main
         puts "start: $dir on $branch, from origin/main"
     }
+    # The start time of the issue, for the ledger (ztcl#2520).
+    catch {dev::ledger::noteStart $n}
     set cache [dev::land::cacheDir]
     file mkdir $cache
     dev::land::linkCache $dir $cache
