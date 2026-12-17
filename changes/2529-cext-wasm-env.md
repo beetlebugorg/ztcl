@@ -1,0 +1,1 @@
+- A C package in wasm gets `utf-8` from `Tcl_GetEncodingNameFromEnvironment` again, in place of `iso8859-1`: the wasm engine gives the package no environment to read (#2529).

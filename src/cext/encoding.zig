@@ -233,10 +233,20 @@ pub fn Tcl_GetEncodingNameFromEnvironment(ds: *DString) callconv(.c) [*:0]const 
 }
 
 /// The encoding name of the locale variables of `env`. Windows gives
-/// utf-8, as Tcl 9 on Windows 10 and later does.
+/// utf-8, as Tcl 9 on Windows 10 and later does. A build that cannot read
+/// the environment, such as a package in wasm, gives utf-8 too: the
+/// encoding of the locale of most hosts, and not the iso8859-1 of a C
+/// locale that no variable set (#2529).
 fn envName(env: []const [:0]const u8) []const u8 {
-    if (builtin.os.tag == .windows) return "utf-8";
+    if (builtin.os.tag == .windows or !envReadable()) return "utf-8";
     return enc.envEncoding(env);
+}
+
+/// True when `processEnv` can read the environment of the process. A
+/// package in wasm has an `environ` of wasi-libc, but the engine gives it
+/// no variables.
+fn envReadable() bool {
+    return builtin.link_libc and builtin.os.tag != .windows and !builtin.cpu.arch.isWasm();
 }
 
 /// The locale variables of the environment of the process.
@@ -244,7 +254,7 @@ fn processEnv() []const [:0]const u8 {
     const S = struct {
         threadlocal var buf: [3][:0]const u8 = undefined;
     };
-    if (comptime !builtin.link_libc or builtin.os.tag == .windows) return &.{};
+    if (comptime !envReadable()) return &.{};
     var n: usize = 0;
     var p = std.c.environ;
     while (p[0]) |e| : (p += 1) {
@@ -268,7 +278,7 @@ pub fn Tcl_GetEncodingNameForUser(ds: *DString) callconv(.c) [*:0]const u8 {
 test "Tcl_GetEncodingNameFromEnvironment reads the locale variables" {
     // On Windows the name comes from the code page, as in Tcl, and the
     // locale variables have no part in it (#2419).
-    const c_name = if (builtin.os.tag == .windows) "utf-8" else "iso8859-1";
+    const c_name = if (builtin.os.tag == .windows or !envReadable()) "utf-8" else "iso8859-1";
     try std.testing.expectEqualStrings(c_name, envName(&.{"LANG=C"}));
     try std.testing.expectEqualStrings(c_name, envName(&.{}));
     try std.testing.expectEqualStrings("utf-8", envName(&.{ "LC_ALL=", "LANG=en_US.UTF-8" }));
