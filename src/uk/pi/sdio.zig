@@ -21,36 +21,36 @@ const board = @import("board.zig");
 const mailbox = @import("mailbox.zig");
 const timer = @import("../a64/timer.zig");
 
-const base = board.peri_base + 0x30_0000;
-const gpio = board.peri_base + 0x20_0000;
+pub const base = board.peri_base + 0x30_0000;
+pub const gpio = board.peri_base + 0x20_0000;
 
-const BLKSIZECNT = 0x04;
-const ARG1 = 0x08;
-const CMDTM = 0x0c;
-const RESP0 = 0x10;
-const DATA = 0x20;
-const STATUS = 0x24;
-const CONTROL0 = 0x28;
-const CONTROL1 = 0x2c;
-const INTERRUPT = 0x30;
-const IRPT_MASK = 0x34;
-const IRPT_EN = 0x38;
+pub const BLKSIZECNT = 0x04;
+pub const ARG1 = 0x08;
+pub const CMDTM = 0x0c;
+pub const RESP0 = 0x10;
+pub const DATA = 0x20;
+pub const STATUS = 0x24;
+pub const CONTROL0 = 0x28;
+pub const CONTROL1 = 0x2c;
+pub const INTERRUPT = 0x30;
+pub const IRPT_MASK = 0x34;
+pub const IRPT_EN = 0x38;
 
-const int_cmd_done: u32 = 1 << 0;
-const int_data_done: u32 = 1 << 1;
-const int_write_rdy: u32 = 1 << 4;
-const int_read_rdy: u32 = 1 << 5;
-const int_err: u32 = 0xffff_0000 | (1 << 15);
+pub const int_cmd_done: u32 = 1 << 0;
+pub const int_data_done: u32 = 1 << 1;
+pub const int_write_rdy: u32 = 1 << 4;
+pub const int_read_rdy: u32 = 1 << 5;
+pub const int_err: u32 = 0xffff_0000 | (1 << 15);
 
-fn reg(off: usize) *volatile u32 {
+pub fn reg(off: usize) *volatile u32 {
     return @ptrFromInt(base + off);
 }
 
-fn greg(off: usize) *volatile u32 {
+pub fn greg(off: usize) *volatile u32 {
     return @ptrFromInt(gpio + off);
 }
 
-fn waitUs(us: i64) void {
+pub fn waitUs(us: i64) void {
     const t0 = timer.monoNow(null);
     while (timer.monoNow(null) - t0 < us) {}
 }
@@ -61,7 +61,7 @@ var err_buf: [128]u8 = undefined;
 /// The interrupt register at the last error of a command.
 var last_int: u32 = 0;
 var rca: u32 = 0;
-var base_hz: u32 = 0;
+pub var base_hz: u32 = 0;
 
 /// Turns on the chip and starts the card. False with a reason in `err`.
 pub fn init() bool {
@@ -119,7 +119,7 @@ pub fn init() bool {
     return true;
 }
 
-fn fail(why: []const u8) bool {
+pub fn fail(why: []const u8) bool {
     err = why;
     return false;
 }
@@ -194,13 +194,13 @@ fn powerChip() void {
     waitUs(250_000);
 }
 
-fn waitClear(off: usize, bits: u32) bool {
+pub fn waitClear(off: usize, bits: u32) bool {
     const t0 = timer.monoNow(null);
     while (reg(off).* & bits != 0) if (timer.monoNow(null) - t0 > 100_000) return false;
     return true;
 }
 
-fn waitSet(off: usize, bits: u32) bool {
+pub fn waitSet(off: usize, bits: u32) bool {
     const t0 = timer.monoNow(null);
     while (reg(off).* & bits == 0) if (timer.monoNow(null) - t0 > 100_000) return false;
     return true;
@@ -211,7 +211,7 @@ fn waitSet(off: usize, bits: u32) bool {
 /// The wait between two writes of a command: more than two SD clocks.
 var gap_us: i64 = 10;
 
-fn setClock(hz: u32) bool {
+pub fn setClock(hz: u32) bool {
     var c = reg(CONTROL1).*;
     c &= ~@as(u32, 1 << 2); // SD clock off
     reg(CONTROL1).* = c;
@@ -229,14 +229,14 @@ fn setClock(hz: u32) bool {
     return true;
 }
 
-const Resp = enum { none, r1b, r4, r5, r6, r1 };
+pub const Resp = enum { none, r1b, r4, r5, r6, r1, r2 };
 
 /// Sends a command with no data and gives RESP0, or null on an error.
-fn cmd(index: u32, arg: u32, r: Resp) ?u32 {
+pub fn cmd(index: u32, arg: u32, r: Resp) ?u32 {
     return cmdData(index, arg, r, 0);
 }
 
-fn cmdData(index: u32, arg: u32, r: Resp, data_flags: u32) ?u32 {
+pub fn cmdData(index: u32, arg: u32, r: Resp, data_flags: u32) ?u32 {
     if (!waitClear(STATUS, 1)) {
         err = "the command line stayed busy";
         return null;
@@ -244,6 +244,7 @@ fn cmdData(index: u32, arg: u32, r: Resp, data_flags: u32) ?u32 {
     const rt: u32 = switch (r) {
         .none => 0,
         .r4 => 2 << 16,
+        .r2 => (1 << 16) | (1 << 19),
         .r1, .r5, .r6 => (2 << 16) | (1 << 19) | (1 << 20),
         .r1b => (3 << 16) | (1 << 19) | (1 << 20),
     };
