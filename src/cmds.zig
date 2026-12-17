@@ -1724,7 +1724,7 @@ fn isPureList(v: Value) bool {
 
 fn evalRun(it: *Interp, argv: []const Value, cmd: ?*Cmd) Error!Value {
     // A list value has its words already, as in Tcl: no text, no parse.
-    if (argv.len == 2 and isPureList(argv[1]) and it.nest != 0) return it.evalWordsAt(argv[1].list.items(), cmd);
+    if (argv.len == 2 and isPureList(argv[1]) and it.nest != 0) return it.evalWordsBody(argv, argv[1].list.items(), cmd);
     if (argv.len == 2) return it.evalBody(try it.scriptOf(argv, 1, cmd), argv, &.{});
     // A first word with a command value keeps it: the words are its
     // words and the items of each other word, with no text to parse

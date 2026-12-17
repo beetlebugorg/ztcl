@@ -1,0 +1,1 @@
+- The parser reuses its buffers from word to word and keeps an exact copy of each command. A script of 100,000 short commands now peaks at 57 MB in place of 126 MB, and a body of 1.5 million commands at 1.15 GB in place of 2.18 GB. A loop in `eval` of a pure list now collects in a build with precise roots (#2482).

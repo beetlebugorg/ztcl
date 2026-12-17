@@ -283,3 +283,25 @@ test "a script with the collector on still stops at the memory limit with its er
     try testing.expectError(error.TclError, r);
     try testing.expectEqualStrings("the script used too much memory", try it.str(it.result));
 }
+
+fn gcRun(script: []const u8, jit: bool, limit: usize) !u64 {
+    var it: tcl.Interp = undefined;
+    try host(&it, jit);
+    defer it.deinit();
+    if (it.jit) |s| s.options.threshold = 0;
+    it.mem_limit = it.counter.used + limit;
+    _ = try evalStr(&it, script);
+    return it.gcCount();
+}
+
+test "a loop in eval of a pure list collects (ztcl#2482)" {
+    const s = "set s {set i 0; while {$i<20000} {set y [string repeat x 1000]; incr i}}; eval [list eval $s]";
+    for ([_]bool{ true, false }) |jit| try testing.expect(try gcRun(s, jit, 8 << 20) > 0);
+}
+
+test "a long body of apply built as a list fits in a small multiple of its text (ztcl#2482)" {
+    // 20000 commands of 8 bytes: the parse of each word made buffers of
+    // 160 bytes before, about 25 MB in all.
+    const s = "apply [list {} [concat {set i 0} [string repeat {;incr i;} 20000] {return $i}]]";
+    for ([_]bool{ true, false }) |jit| _ = try gcRun(s, jit, 16 << 20);
+}

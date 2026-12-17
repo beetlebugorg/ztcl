@@ -4749,6 +4749,21 @@ pub const Interp = struct {
     /// error has the text of the list.
     /// `evalWords` for the list of `eval` or `uplevel` in the command
     /// `site`. The list is a level of `info frame`, as in Tcl.
+    /// `evalWordsAt` for the body of a command, such as `eval` of a pure
+    /// list. In a direct call of a precise build, the words stay in the
+    /// clean chain, so a loop that they run collects (#2482).
+    pub fn evalWordsBody(it: *Interp, argv: []const Value, items: []const Value, site: ?*const Cmd) Error!Value {
+        if (!it.takeDirect(argv)) return it.evalWordsAt(items, site);
+        const mark = it.gc.pins.items.len;
+        defer {
+            it.gc.pins.items.len = mark;
+            it.gc.token = false;
+        }
+        try it.gc.pins.append(it.heap.backing, @intFromPtr(argv.ptr));
+        it.gc.token = true;
+        return it.evalWordsAt(items, site);
+    }
+
     pub fn evalWordsAt(it: *Interp, items: []const Value, site: ?*const Cmd) Error!Value {
         var lv: Level = .{ .kind = .words, .words = items, .site = site orelse it.next_site };
         it.next_site = null;
@@ -4764,10 +4779,19 @@ pub const Interp = struct {
     /// `evalWords` with the command of the first word found before, as
     /// `findCommand` gives it in the same epoch and namespace.
     pub fn evalWordsOf(it: *Interp, items: []const Value, found: ?*Command) Error!Value {
+        // As in `vm.run`: a caller that sets the token keeps the chain
+        // clean, and each other caller ends it.
+        const clean = gc.precise and it.gc.token;
+        if (gc.precise) it.gc.token = false;
         try it.checkNative();
         if (it.nest >= it.max_nest) return it.fail("too many nested evaluations (infinite loop?)", .{});
         it.nest += 1;
         defer it.nest -= 1;
+        const outer_clean = it.gc.clean_nest;
+        defer if (clean) {
+            it.gc.clean_nest = outer_clean;
+        };
+        if (clean) it.gc.clean_nest = it.nest;
         // A list that `eval` or `uplevel` runs is one level, as its
         // script would be.
         it.lev += 1;
@@ -4789,6 +4813,7 @@ pub const Interp = struct {
             break :blk it.findCommand(name) orelse &it.missing;
         };
         if (it.traces.hooks.items.len != 0) return trace.callHooked(it, command, argv, null) catch |e| it.noteWords(argv, e);
+        if (clean) it.markDirect(command, argv.ptr);
         return it.call(command, argv, null) catch |e| it.noteWords(argv, e);
     }
 

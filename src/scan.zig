@@ -40,6 +40,14 @@ pub fn Parser(comptime B: type) type {
         a: Allocator,
         src: []const u8,
         pos: usize = 0,
+        /// The buffers of the word and the command that the parser reads
+        /// now, kept for the next one. The heap frees a block only in a
+        /// collection, so a new buffer for each word made a long script
+        /// cost several times its size before a collection (#2482). A
+        /// nested read takes fresh buffers.
+        spare_text: std.ArrayList(u8) = .empty,
+        spare_parts: std.ArrayList(Part) = .empty,
+        spare_words: std.ArrayList(Word) = .empty,
         line: u32 = 1,
         /// What is wrong, after error.TclError.
         message: []const u8 = "",
@@ -152,7 +160,12 @@ pub fn Parser(comptime B: type) type {
                     continue;
                 }
                 const line = p.line;
-                var words: std.ArrayList(Word) = .empty;
+                var words = p.spare_words;
+                p.spare_words = .empty;
+                defer {
+                    words.clearRetainingCapacity();
+                    p.spare_words = words;
+                }
                 var conts: std.ArrayList(ContWord) = .empty;
                 var has_expand = false;
                 const text_start = p.pos;
@@ -189,7 +202,11 @@ pub fn Parser(comptime B: type) type {
                     try words.append(p.a, w);
                 }
                 if (words.items.len == 0) continue;
-                try list.append(p.a, try B.cmd(p.a, words.items, line, has_expand, p.src[text_start..text_end], conts.items));
+                // The command keeps an exact copy of its words: the list
+                // grows with room to spare, which a long script would keep
+                // for each command (#2482).
+                const exact = try p.a.dupe(Word, words.items);
+                try list.append(p.a, try B.cmd(p.a, exact, line, has_expand, p.src[text_start..text_end], conts.items));
             }
             return B.script(p.a, list.items, p.src);
         }
@@ -221,6 +238,7 @@ pub fn Parser(comptime B: type) type {
                 }
             }
             if (tokens) out.partBegin();
+            const word_start = p.pos;
             const c = p.src[p.pos];
             if (c == '{') {
                 // Rule 6: braces quote with no substitution.
@@ -233,7 +251,15 @@ pub fn Parser(comptime B: type) type {
                 }
                 return B.litWord(expand, text);
             }
-            var parts: Parts = .{ .a = p.a };
+            var parts: Parts = .{ .a = p.a, .buf = p.spare_text, .list = p.spare_parts };
+            p.spare_text = .empty;
+            p.spare_parts = .empty;
+            defer {
+                parts.buf.clearRetainingCapacity();
+                parts.list.clearRetainingCapacity();
+                p.spare_text = parts.buf;
+                p.spare_parts = parts.list;
+            }
             var quoted_start: usize = 0;
             var quoted_end: usize = 0;
             if (c == '"') {
@@ -265,12 +291,18 @@ pub fn Parser(comptime B: type) type {
                     // source, as a braced word is, so its parts keep their
                     // place (`infoframe.zig`).
                     var text = list[0].lit;
+                    // A word with no escape is the text of the source, which
+                    // the script keeps: the copy of the parts is then garbage
+                    // (#2482).
+                    if (std.mem.eql(u8, text, p.src[word_start..p.pos])) {
+                        text = p.src[word_start..p.pos];
+                    }
                     if (expand and quoted_end > quoted_start and quoted_end - quoted_start == text.len) text = p.src[quoted_start..quoted_end];
                     return B.litWord(expand, text);
                 }
                 return B.partWord(expand, list[0]);
             }
-            return B.multiWord(expand, list);
+            return B.multiWord(expand, try p.a.dupe(Part, list));
         }
 
         /// One command in the token mode of `Tcl_ParseCommand` (tclParse.c):
@@ -589,8 +621,10 @@ pub fn PartsOf(comptime Part: type) type {
 
         fn flush(s: *Self) !void {
             if (s.buf.items.len > 0) {
-                try s.list.append(s.a, .{ .lit = s.buf.items });
-                s.buf = .empty;
+                // The buffer stays for the next run: each literal gets an
+                // exact copy (#2482).
+                try s.list.append(s.a, .{ .lit = try s.a.dupe(u8, s.buf.items) });
+                s.buf.clearRetainingCapacity();
             }
         }
 
