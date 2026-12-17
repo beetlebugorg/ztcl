@@ -1,0 +1,1 @@
+- `regexp` and `regsub` look for the text that each match needs, such as `ERROR ` in `{ERROR (\w+)}`, before they run the engine. A search of a long text with no such text runs 4 times as fast (#2489).

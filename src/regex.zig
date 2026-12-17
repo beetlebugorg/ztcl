@@ -286,7 +286,47 @@ pub const Regex = struct {
     whole: ?*Part = null,
     /// True when the program has a lookahead, so it has no `whole`.
     whole_none: bool = false,
+    /// Text that each match has, as UTF-8, or empty: a search with no
+    /// such text after its start fails with no run of the engine
+    /// (`needOf`, #2489).
+    need: []const u8 = "",
 };
+
+/// The longest run of plain characters in a row that each match of
+/// `root` has: the characters of the concatenation at the top, under
+/// groups. Empty for none, and for `nocase`.
+fn needOf(a: std.mem.Allocator, root: *const Node, opts: Options) std.mem.Allocator.Error![]const u8 {
+    if (opts.nocase) return "";
+    var n = root;
+    while (n.kind == .group) n = n.kind.group.sub;
+    const items: []const *Node = switch (n.kind) {
+        .cat => |c| c,
+        .char => @as(*const [1]*Node, @ptrCast(&n)),
+        else => return "",
+    };
+    var best: []const *Node = &.{};
+    var i: usize = 0;
+    while (i < items.len) {
+        if (items[i].kind != .char) {
+            i += 1;
+            continue;
+        }
+        var j = i;
+        while (j < items.len and items[j].kind == .char) j += 1;
+        if (j - i > best.len) best = items[i..j];
+        i = j;
+    }
+    if (best.len == 0) return "";
+    var out: std.ArrayList(u8) = .empty;
+    for (best) |c| {
+        // The text keeps a NUL as two bytes (`C0 80`) in some forms.
+        if (c.kind.char == 0) return "";
+        var b: [4]u8 = undefined;
+        const k = std.unicode.utf8Encode(c.kind.char, &b) catch return "";
+        try out.appendSlice(a, b[0..k]);
+    }
+    return out.items;
+}
 
 /// The start of the threads of `list` that the simulation does not
 /// skip, when they have one start, else null.
@@ -1607,7 +1647,7 @@ fn compileNew(it: *Interp, pat: []const u8, opts: Options) Error!*Regex {
     if (root.pref == .lazy) info |= Info.shortest;
     if (canBeEmpty(root)) info |= Info.emptymatch;
     const re = try it.alloc().create(Regex);
-    re.* = .{ .prog = e.prog.items, .root = root, .ncap = p.ncap, .nodes = p.nodes, .opts = p.opts, .shortest = root.pref == .lazy, .has_backref = p.has_backref, .info = info, .start = try startOf(it.alloc(), e.prog.items), .anchored = try anchoredOf(it.alloc(), e.prog.items), .dfa = dfaOk(e.prog.items), .dfa_end = hasEndAssert(e.prog.items), .empty = canBeEmpty(root) };
+    re.* = .{ .prog = e.prog.items, .root = root, .ncap = p.ncap, .nodes = p.nodes, .opts = p.opts, .shortest = root.pref == .lazy, .has_backref = p.has_backref, .info = info, .start = try startOf(it.alloc(), e.prog.items), .anchored = try anchoredOf(it.alloc(), e.prog.items), .dfa = dfaOk(e.prog.items), .dfa_end = hasEndAssert(e.prog.items), .empty = canBeEmpty(root), .need = try needOf(it.alloc(), root, p.opts) };
     return re;
 }
 
@@ -2917,6 +2957,7 @@ pub const Matcher = struct {
         m.run_node = inf;
         m.clearMemo();
         var span: ?[2]usize = null;
+        if (m.re.need.len != 0 and bytescan.indexOf(m.s, @min(from_byte, m.s.len), m.re.need) == null) return false;
         if (!m.re.has_backref) {
             span = try m.simulate(from);
             if (span) |b| {

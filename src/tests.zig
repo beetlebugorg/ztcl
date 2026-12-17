@@ -4995,6 +4995,20 @@ test "regexp: no match variables, -all, -inline, and fewer variables than groups
     });
 }
 
+test "regexp: a literal that each match needs, missing, found, after -start, and in regsub (#2489)" {
+    try check(&.{
+        .{ "regexp {ERROR (\\w+)} {INFO ok\nWARN x}", "0" },
+        .{ "list [regexp {ERROR (\\w+)} {INFO ok\nERROR timeout} -> w] $w", "1 timeout" },
+        .{ "regexp -start 5 {ab+c} abbcx", "0" },
+        .{ "regexp -start 1 {ab+c} xabbcx", "1" },
+        .{ "regexp -all {id=\\d+} {id=1 id=22 x}", "2" },
+        .{ "regsub -all {to(do)} {a todo b todo} {<\\1>}", "a <do> b <do>" },
+        .{ "regsub {miss} abc X", "abc" },
+        .{ "regexp {(?:é日)+x} aé日é日x", "1" },
+        .{ "regexp -nocase {ERROR} {an error}", "1" },
+    });
+}
+
 test "oo: an object in its destroy is still an object (#2383)" {
     try check(&.{
         .{ "set r {}; oo::class create C { variable x; constructor {} { trace add variable x unset [list apply {{s args} { lappend ::r [info object isa object $s] }} [self]] } }; [C new] destroy; set r", "1" },
