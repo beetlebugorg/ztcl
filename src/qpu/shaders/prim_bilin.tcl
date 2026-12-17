@@ -1,7 +1,7 @@
 # The bilin primitive: the bilinear sample of an RGBA texture at an affine
 # position (the four texels around it, mixed with 8-bit fractions), with
 # the weight mul8(sample alpha, a).
-# Uniforms: a sr sg sb x0 y0, the bus address of texel (0, 0), its width,
+# Uniforms: a sr sg sb sa af x0 y0, the bus address of texel (0, 0), its width,
 # height, and bytes of a row, u0 v0 in 16.16, the steps ux uy vx vy (a
 # magnitude and a sign each), then edge: 0 for a texture with a border
 # texel (the start of a read stops 2 texels before the end), 1 with none.
@@ -13,6 +13,8 @@ set a [qpu uniform]
 set sr [qpu uniform]
 set sg [qpu uniform]
 set sb [qpu uniform]
+set sa [qpu uniform]
+set af [qpu uniform]
 set x0 [qpu uniform]
 set y0 [qpu uniform]
 set t0 [qpu uniform]
@@ -53,5 +55,5 @@ set oy [expr {256 - $fy}]
 set r [lerp4 $c00 $c10 $c01 $c11 0 $fx $ox $fy $oy]
 set g [lerp4 $c00 $c10 $c01 $c11 8 $fx $ox $fy $oy]
 set b [lerp4 $c00 $c10 $c01 $c11 16 $fx $ox $fy $oy]
-set al [lerp4 $c00 $c10 $c01 $c11 24 $fx $ox $fy $oy]
-qpu write [over [qpu tile] $r $g $b [mul8 $al $a] $sr $sg $sb]
+set ta [lerp4 $c00 $c10 $c01 $c11 24 $fx $ox $fy $oy]
+qpu write [over [qpu tile] $r $g $b [mul8 $ta $a] $sr $sg $sb $sa $af]

@@ -54,21 +54,21 @@ pub fn shaderIndex(k: Kind) usize {
     return @backingInt(k);
 }
 
-pub const max_uniforms = 24;
+pub const max_uniforms = 26;
 
 /// The uniforms of P in OUT, and their count. BUS gives the bus address
 /// of an address of memory; SH the bit of each channel in the word of the
-/// tile.
-pub fn uniforms(p: *const Prim, bus: *const fn (u64) u32, sh: [3]u32, out: *[max_uniforms]u32) usize {
+/// tile (r, g, b, a); AF 1 for a target with alpha.
+pub fn uniforms(p: *const Prim, bus: *const fn (u64) u32, sh: [4]u32, af: u32, out: *[max_uniforms]u32) usize {
     const c = p.color;
     const v: []const u32 = switch (p.kind) {
-        .fill => &.{ c[0], c[1], c[2], p.a, sh[0], sh[1], sh[2] },
-        .mask, .lcd => &.{ c[0], c[1], c[2], p.a, sh[0], sh[1], sh[2], bus(p.m_addr), p.m_sx, p.m_sy, p.x0, p.y0 },
+        .fill => &.{ c[0], c[1], c[2], p.a, sh[0], sh[1], sh[2], sh[3], af },
+        .mask, .lcd => &.{ c[0], c[1], c[2], p.a, sh[0], sh[1], sh[2], sh[3], af, bus(p.m_addr), p.m_sx, p.m_sy, p.x0, p.y0 },
         .tex, .texmask, .bilin => &.{
-            p.a,           sh[0],    sh[1],                                                              sh[2],                                        p.x0,            p.y0,
-            bus(p.t_addr), p.t_w,    p.t_h,                                                              p.t_stride,                                   @bitCast(p.tu0), @bitCast(p.tv0),
-            p.ux.mag,      p.ux.neg, p.uy.mag,                                                           p.uy.neg,                                     p.vx.mag,        p.vx.neg,
-            p.vy.mag,      p.vy.neg, if (p.kind == .bilin) p.edge else @intFromBool(p.kind == .texmask), if (p.kind == .texmask) bus(p.m_addr) else 0, p.m_sx,          p.m_sy,
+            p.a,           sh[0],    sh[1],    sh[2],      sh[3],           af,              p.x0,                                                               p.y0,
+            bus(p.t_addr), p.t_w,    p.t_h,    p.t_stride, @bitCast(p.tu0), @bitCast(p.tv0), p.ux.mag,                                                           p.ux.neg,
+            p.uy.mag,      p.uy.neg, p.vx.mag, p.vx.neg,   p.vy.mag,        p.vy.neg,        if (p.kind == .bilin) p.edge else @intFromBool(p.kind == .texmask), if (p.kind == .texmask) bus(p.m_addr) else 0,
+            p.m_sx,        p.m_sy,
         },
     };
     @memcpy(out[0..v.len], v);

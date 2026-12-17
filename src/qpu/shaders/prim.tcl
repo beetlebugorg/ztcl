@@ -1,7 +1,8 @@
 # The procs of the integer raster spec of ztk (docs/dev/raster-spec.md
 # of ztk), for the shaders of its primitives. Each shader of a primitive
-# is this text, then its own. The target is opaque: the alpha byte of the
-# tile stays.
+# is this text, then its own. On a target with alpha (the flag AF is 1)
+# the alpha byte blends as a color of 255; on an opaque target (AF 0) it
+# stays, as mix(255, d, 0) is d.
 #
 # Copyright (c) 2026 Jeremy Collins
 # SPDX-License-Identifier: BSD-2-Clause
@@ -27,13 +28,14 @@ proc chan {dst s} {
 }
 
 # The tile word DST with the color R G B blended with the weight W. SR SG
-# SB are the bits of the channels in the word.
-proc over {dst r g b w sr sg sb} {
-    set keep [expr {~((255 << $sr) | (255 << $sg) | (255 << $sb))}]
+# SB SA are the bits of the channels in the word, and AF the flag of a
+# target with alpha.
+proc over {dst r g b w sr sg sb sa af} {
     set nr [mix $r [chan $dst $sr] $w]
     set ng [mix $g [chan $dst $sg] $w]
     set nb [mix $b [chan $dst $sb] $w]
-    return [expr {($dst & $keep) | ($nr << $sr) | ($ng << $sg) | ($nb << $sb)}]
+    set na [mix 255 [chan $dst $sa] [expr {$w * $af}]]
+    return [expr {($nr << $sr) | ($ng << $sg) | ($nb << $sb) | ($na << $sa)}]
 }
 
 # The byte of memory at the bus address ADDR.

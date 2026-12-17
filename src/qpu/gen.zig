@@ -1018,7 +1018,7 @@ test "the shaders of the primitives follow the integer raster spec" {
         var b: sim.Batch = .{ .x = xs, .y = @splat(y), .color = dst, .uniforms = &.{}, .mem = &mem, .mem_base = base };
         switch (n % 5) {
             0 => {
-                b.uniforms = try A.dupe(u32, &.{ rgb[0], rgb[1], rgb[2], a, sh[0], sh[1], sh[2] });
+                b.uniforms = try A.dupe(u32, &.{ rgb[0], rgb[1], rgb[2], a, sh[0], sh[1], sh[2], 24, 0 });
                 for (0..16) |l| want[l] = over(dst[l], rgb, .{ a, a, a }, sh);
                 try sim.run(fill.code, &b);
             },
@@ -1027,7 +1027,7 @@ test "the shaders of the primitives follow the integer raster spec" {
                 const sx: u32 = if (lcd_on) 3 else if (n % 5 == 1) 1 else 0;
                 const sy: u32 = rnd.intRangeAtMost(u32, 0, 64);
                 const m0: u32 = rnd.intRangeAtMost(u32, 0, 200);
-                b.uniforms = try A.dupe(u32, &.{ rgb[0], rgb[1], rgb[2], a, sh[0], sh[1], sh[2], base + m0, sx, sy, x0, y0 });
+                b.uniforms = try A.dupe(u32, &.{ rgb[0], rgb[1], rgb[2], a, sh[0], sh[1], sh[2], 24, 0, base + m0, sx, sy, x0, y0 });
                 for (0..16) |l| {
                     const at = m0 + (xs[l] - x0) * sx + (y - y0) * sy;
                     if (lcd_on) {
@@ -1055,7 +1055,7 @@ test "the shaders of the primitives follow the integer raster spec" {
                 const masked: u32 = @intFromBool(n % 5 == 4);
                 const m0: u32 = rnd.intRangeAtMost(u32, 0, 200);
                 const sy: u32 = rnd.intRangeAtMost(u32, 0, 64);
-                b.uniforms = try A.dupe(u32, &.{ a, sh[0], sh[1], sh[2], x0, y0, base + t0, tw, th, ts, @bitCast(ua), @bitCast(va), st[0], st[1], st[2], st[3], st[4], st[5], st[6], st[7], masked, base + m0, 1, sy });
+                b.uniforms = try A.dupe(u32, &.{ a, sh[0], sh[1], sh[2], 24, 0, x0, y0, base + t0, tw, th, ts, @bitCast(ua), @bitCast(va), st[0], st[1], st[2], st[3], st[4], st[5], st[6], st[7], masked, base + m0, 1, sy });
                 for (0..16) |l| {
                     const dx: i64 = xs[l] - x0;
                     const dy: i64 = y - y0;

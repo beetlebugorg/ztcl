@@ -1,6 +1,6 @@
 # The tex primitive: the nearest texel of an RGBA texture at an affine
 # position, with the weight mul8(texel alpha, a).
-# Uniforms: a sr sg sb x0 y0, the bus address of texel (0, 0), its width,
+# Uniforms: a sr sg sb sa af x0 y0, the bus address of texel (0, 0), its width,
 # height, and bytes of a row, u0 v0 in 16.16, the steps ux uy vx vy (a
 # magnitude and a sign each). The uniforms of a mask that follow (the
 # texmask primitive) are not read.
@@ -12,6 +12,8 @@ set a [qpu uniform]
 set sr [qpu uniform]
 set sg [qpu uniform]
 set sb [qpu uniform]
+set sa [qpu uniform]
+set af [qpu uniform]
 set x0 [qpu uniform]
 set y0 [qpu uniform]
 set t0 [qpu uniform]
@@ -36,4 +38,4 @@ set tu [clampto $u [expr {$tw - 1}]]
 set tv [clampto $v [expr {$th - 1}]]
 set c [qpu load [expr {$t0 + $tv * $ts + $tu * 4}]]
 set w [mul8 [expr {($c >> 24) & 255}] $a]
-qpu write [over [qpu tile] [expr {$c & 255}] [expr {($c >> 8) & 255}] [expr {($c >> 16) & 255}] $w $sr $sg $sb]
+qpu write [over [qpu tile] [expr {$c & 255}] [expr {($c >> 8) & 255}] [expr {($c >> 16) & 255}] $w $sr $sg $sb $sa $af]
