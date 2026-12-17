@@ -16,9 +16,10 @@
 //!     qpu bits DOUBLE     the 32 bits of the float, as an int
 //!
 //! An int has 32 bits and wraps. A double is a float of 32 bits. `*` of
-//! two ints uses the low 24 bits of each. `/`, `%`, `sqrt`, loops, procs,
-//! and arrays are not in the language: the QPU has no exact division, and
-//! a shader has no branches. A comparison of two ints subtracts them, so
+//! two ints uses the low 24 bits of each. `/`, `%`, `sqrt`, loops, and
+//! arrays are not in the language: the QPU has no exact division, and a
+//! shader has no branches. A proc ends with `return VALUE`; each call
+//! puts its code in place. A comparison of two ints subtracts them, so
 //! the two must differ by less than 2**31. `round` rounds half away from
 //! zero, as `@round` and Tcl do.
 //!
@@ -163,6 +164,7 @@ const Gen = struct {
     line: u32 = 0,
     uniforms: u32 = 0,
     wrote: bool = false,
+    depth: u32 = 0,
 
     fn fail(g: *Gen, comptime fmt: []const u8, args: anytype) Error {
         g.diag.line = g.line;
@@ -260,7 +262,7 @@ const Gen = struct {
             .global => |id| return g.globals[id] orelse g.fail("\"{s}\" has no value here", .{g.prog.globals[id].name}),
             .local => |slot| return g.locals[slot] orelse g.fail("a variable has no value here", .{}),
             .elem => return g.fail("a shader has no arrays", .{}),
-            .call => return g.fail("a shader has no procs yet: write the code in place", .{}),
+            .call => |c| return g.call(c.proc, c.args),
             .un => |u| {
                 const x = try g.expr(u.a);
                 return switch (u.op) {
@@ -307,6 +309,28 @@ const Gen = struct {
             .func => |fc| return g.func(fc.f, fc.args, dbl),
             .builtin => |bi| return g.builtin(@fromBackingInt(@intCast(bi.id)), bi.args),
         }
+    }
+
+    /// A call of a proc: its code in place. The body ends with `return
+    /// VALUE`; other statements before it set the locals of the proc.
+    fn call(g: *Gen, id: u16, args: []*front.Expr) Error!Src {
+        const p = &g.prog.procs[id];
+        if (g.depth > 16) return g.fail("the calls of {s} go too deep", .{p.name});
+        var vals = try g.a.alloc(Src, args.len);
+        for (args, 0..) |e, i| vals[i] = try g.expr(e);
+        const saved = g.locals;
+        defer g.locals = saved;
+        g.locals = try g.a.alloc(?Src, p.slots.items.len);
+        @memset(g.locals, null);
+        for (vals, 0..) |v, i| g.locals[i] = v;
+        g.depth += 1;
+        defer g.depth -= 1;
+        const body = p.body;
+        if (body.len == 0 or body[body.len - 1].k != .ret) return g.fail("{s}: a proc of a shader ends with return", .{p.name});
+        try g.stmts(body[0 .. body.len - 1], false);
+        g.line = body[body.len - 1].line;
+        const e = body[body.len - 1].k.ret orelse return g.fail("{s}: return needs a value", .{p.name});
+        return g.expr(e);
     }
 
     fn func(g: *Gen, f: front.Func, args: []*front.Expr, dbl: bool) Error!Src {
@@ -385,7 +409,7 @@ const Gen = struct {
                 },
                 .loop => return g.fail("a shader has no loops: it runs once for each pixel", .{}),
                 .brk, .cont => return g.fail("a shader has no loops", .{}),
-                .ret => return g.fail("a shader has no procs", .{}),
+                .ret => return g.fail("return goes only at the end of a proc", .{}),
                 .set_elem, .append => return g.fail("a shader has no arrays", .{}),
                 .puts => return g.fail("a shader has no output other than qpu write", .{}),
             }
@@ -428,11 +452,6 @@ const Gen = struct {
 };
 
 pub fn build(a: std.mem.Allocator, prog: front.Program, diag: *front.Diag) Error!Shader {
-    if (prog.procs.len != 1) {
-        diag.line = prog.procs[1].line;
-        diag.msg = "a shader has no procs yet: write the code in place";
-        return error.Subset;
-    }
     if (prog.arrays.len != 0) {
         diag.line = prog.arrays[0].line;
         diag.msg = "a shader has no arrays";
@@ -831,6 +850,129 @@ test "the glyph shader gives the bytes of the CPU raster" {
             for (0..4) |j| w |= @as(u32, want[l][j]) << lane[j];
             try std.testing.expectEqual(w, b.color[l]);
         }
+    }
+}
+
+// The rules of the integer raster spec (docs/dev/raster-spec.md of the
+// UI toolkit), for the tests of the shaders of its primitives.
+fn div255(x: u32) u32 {
+    const t = x + 128;
+    return (t + (t >> 8)) >> 8;
+}
+fn mix(c: u32, d: u32, w: u32) u32 {
+    return div255(c * w + d * (255 - w));
+}
+fn over(dst: u32, rgb: [3]u32, w: [3]u32, sh: [3]u5) u32 {
+    var out = dst;
+    for (0..3) |i| {
+        const d = (dst >> sh[i]) & 255;
+        out = (out & ~(@as(u32, 255) << sh[i])) | (mix(rgb[i], d, w[i]) << sh[i]);
+    }
+    return out;
+}
+
+const prim_src = @embedFile("shaders/prim.tcl");
+
+fn sgnStep(m: u32, ng: u32, k: i64) i64 {
+    const p = @as(i64, m) * k;
+    return if (ng != 0) -p else p;
+}
+
+test "the shaders of the primitives follow the integer raster spec" {
+    var arena = std.heap.ArenaAllocator.init(std.testing.allocator);
+    defer arena.deinit();
+    const A = arena.allocator();
+    const fill = try testCompile(A, prim_src ++ @embedFile("shaders/prim_fill.tcl"));
+    const mask = try testCompile(A, prim_src ++ @embedFile("shaders/prim_mask.tcl"));
+    const lcd = try testCompile(A, prim_src ++ @embedFile("shaders/prim_lcd.tcl"));
+    const tex = try testCompile(A, prim_src ++ @embedFile("shaders/prim_tex.tcl"));
+    var prng = std.Random.DefaultPrng.init(17);
+    const rnd = prng.random();
+    const base: u32 = 0xC000_0000;
+    var mem: [4096]u8 = undefined;
+    rnd.bytes(&mem);
+    for (mem[0..256]) |*m| m.* = switch (rnd.uintLessThan(u8, 4)) {
+        0 => 0,
+        1 => 255,
+        else => m.*,
+    };
+    const shs = [_][3]u5{ .{ 0, 8, 16 }, .{ 16, 8, 0 } };
+    for (0..300) |n| {
+        const sh = shs[n % 2];
+        const rgb = [3]u32{ rnd.int(u8), rnd.int(u8), rnd.int(u8) };
+        const a: u32 = switch (n % 3) {
+            0 => 255,
+            1 => 0,
+            else => rnd.int(u8),
+        };
+        const x0 = rnd.intRangeAtMost(u32, 0, 20);
+        const y0 = rnd.intRangeAtMost(u32, 0, 20);
+        const x = x0 + rnd.intRangeAtMost(u32, 0, 8);
+        const y = y0 + rnd.intRangeAtMost(u32, 0, 8);
+        var dst: sim.Vec = undefined;
+        for (&dst) |*d| d.* = rnd.int(u32);
+        const xs = lanesOf(x);
+        var want: sim.Vec = undefined;
+        var b: sim.Batch = .{ .x = xs, .y = @splat(y), .color = dst, .uniforms = &.{}, .mem = &mem, .mem_base = base };
+        switch (n % 5) {
+            0 => {
+                b.uniforms = try A.dupe(u32, &.{ rgb[0], rgb[1], rgb[2], a, sh[0], sh[1], sh[2] });
+                for (0..16) |l| want[l] = over(dst[l], rgb, .{ a, a, a }, sh);
+                try sim.run(fill.code, &b);
+            },
+            1, 2 => {
+                const lcd_on = n % 5 == 2 and n % 2 == 0;
+                const sx: u32 = if (lcd_on) 3 else if (n % 5 == 1) 1 else 0;
+                const sy: u32 = rnd.intRangeAtMost(u32, 0, 64);
+                const m0: u32 = rnd.intRangeAtMost(u32, 0, 200);
+                b.uniforms = try A.dupe(u32, &.{ rgb[0], rgb[1], rgb[2], a, sh[0], sh[1], sh[2], base + m0, sx, sy, x0, y0 });
+                for (0..16) |l| {
+                    const at = m0 + (xs[l] - x0) * sx + (y - y0) * sy;
+                    if (lcd_on) {
+                        const w = [3]u32{ div255(@as(u32, mem[at]) * a), div255(@as(u32, mem[at + 1]) * a), div255(@as(u32, mem[at + 2]) * a) };
+                        want[l] = over(dst[l], rgb, w, sh);
+                    } else {
+                        const w = div255(@as(u32, mem[at]) * a);
+                        want[l] = over(dst[l], rgb, .{ w, w, w }, sh);
+                    }
+                }
+                try sim.run(if (lcd_on) lcd.code else mask.code, &b);
+            },
+            else => {
+                const tw = rnd.intRangeAtMost(u32, 1, 8);
+                const th = rnd.intRangeAtMost(u32, 1, 8);
+                const ts: u32 = 64;
+                const t0: u32 = 1024;
+                const ua = rnd.intRangeAtMost(i32, -(2 << 16), 9 << 16);
+                const va = rnd.intRangeAtMost(i32, -(2 << 16), 9 << 16);
+                var st: [8]u32 = undefined;
+                for (0..4) |k| {
+                    st[2 * k] = rnd.intRangeAtMost(u32, 0, 3 << 16);
+                    st[2 * k + 1] = rnd.int(u1);
+                }
+                const masked: u32 = @intFromBool(n % 5 == 4);
+                const m0: u32 = rnd.intRangeAtMost(u32, 0, 200);
+                const sy: u32 = rnd.intRangeAtMost(u32, 0, 64);
+                b.uniforms = try A.dupe(u32, &.{ a, sh[0], sh[1], sh[2], x0, y0, base + t0, tw, th, ts, @bitCast(ua), @bitCast(va), st[0], st[1], st[2], st[3], st[4], st[5], st[6], st[7], masked, base + m0, 1, sy });
+                for (0..16) |l| {
+                    const dx: i64 = xs[l] - x0;
+                    const dy: i64 = y - y0;
+                    const u = @as(i32, @truncate(ua + sgnStep(st[0], st[1], dx) + sgnStep(st[2], st[3], dy))) >> 16;
+                    const v = @as(i32, @truncate(va + sgnStep(st[4], st[5], dx) + sgnStep(st[6], st[7], dy))) >> 16;
+                    const tu: u32 = @intCast(std.math.clamp(u, 0, @as(i32, @intCast(tw)) - 1));
+                    const tv: u32 = @intCast(std.math.clamp(v, 0, @as(i32, @intCast(th)) - 1));
+                    const c = mem[t0 + tv * ts + tu * 4 ..][0..4];
+                    var w = div255(@as(u32, c[3]) * a);
+                    if (masked == 1) w = div255(div255(@as(u32, c[3]) * mem[m0 + @as(u32, @intCast(dx)) + @as(u32, @intCast(dy)) * sy]) * a);
+                    want[l] = over(dst[l], .{ c[0], c[1], c[2] }, .{ w, w, w }, sh);
+                }
+                try sim.run(tex.code, &b);
+            },
+        }
+        for (0..16) |l| if (want[l] != b.color[l]) {
+            std.debug.print("case {d} kind {d} lane {d}: got {x} want {x}\n", .{ n, n % 5, l, b.color[l], want[l] });
+            return error.TestUnexpectedResult;
+        };
     }
 }
 

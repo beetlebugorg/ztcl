@@ -1,0 +1,53 @@
+# The procs of the integer raster spec of ztk (docs/dev/raster-spec.md
+# of ztk), for the shaders of its primitives. Each shader of a primitive
+# is this text, then its own. The target is opaque: the alpha byte of the
+# tile stays.
+#
+# Copyright (c) 2026 Jeremy Collins
+# SPDX-License-Identifier: BSD-2-Clause
+
+# x / 255, rounded to the nearest, for 0 <= x <= 255 * 255.
+proc div255 {x} {
+    set t [expr {$x + 128}]
+    return [expr {($t + ($t >> 8)) >> 8}]
+}
+
+proc mul8 {a b} {
+    return [div255 [expr {$a * $b}]]
+}
+
+# The blend of the color byte c with the weight w over the byte d.
+proc mix {c d w} {
+    return [div255 [expr {$c * $w + $d * (255 - $w)}]]
+}
+
+# The byte of the tile word DST at the bit S.
+proc chan {dst s} {
+    return [expr {($dst >> $s) & 255}]
+}
+
+# The tile word DST with the color R G B blended with the weight W. SR SG
+# SB are the bits of the channels in the word.
+proc over {dst r g b w sr sg sb} {
+    set keep [expr {~((255 << $sr) | (255 << $sg) | (255 << $sb))}]
+    set nr [mix $r [chan $dst $sr] $w]
+    set ng [mix $g [chan $dst $sg] $w]
+    set nb [mix $b [chan $dst $sb] $w]
+    return [expr {($dst & $keep) | ($nr << $sr) | ($ng << $sg) | ($nb << $sb)}]
+}
+
+# The byte of memory at the bus address ADDR.
+proc byteat {addr} {
+    return [expr {([qpu load $addr] >> (($addr & 3) * 8)) & 255}]
+}
+
+# The step MAG (with NEG 1 for a step down) times N.
+proc step {mag neg n} {
+    set p [expr {$mag * $n}]
+    return [expr {$neg != 0 ? -$p : $p}]
+}
+
+# min(max(v, 0), hi)
+proc clampto {v hi} {
+    return [expr {min(max($v, 0), $hi)}]
+}

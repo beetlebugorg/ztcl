@@ -101,11 +101,13 @@ const op_tile_coords = 115;
 // The layout of the memory of the driver, offsets from its base.
 const mem_size = 4 << 20;
 const off_shader = 0x0000_0000;
-/// The test shader of the blend, up to `off_test`.
+/// The test shader of the blend, up to the glyph shader.
 const off_test_shaders = 0x0000_0400;
+/// The glyph shader (`qpu/shaders/glyph.tcl`), up to `off_test`.
+const off_glyph = 0x0000_1000;
 /// The 256 floats of the test of the blend.
 const off_table = 0x0007_f000;
-const off_test = 0x0000_1000; // 64 x 64 pixels
+const off_test = 0x0000_3000; // 64 x 64 pixels
 const off_tile_state = 0x0000_8000; // 48 bytes for each tile
 const off_bin_cl = 0x0002_0000;
 const off_render_cl = 0x0003_0000;
@@ -114,7 +116,14 @@ const off_uniforms = 0x0004_4000; // 4 bytes for each fill
 const off_vertices = 0x0004_8000; // 6 vertices of 12 bytes for each fill
 const off_overflow = 0x0008_0000;
 const size_overflow = 0x0008_0000;
-const off_tile_alloc = 0x0010_0000;
+/// The uniforms of the items of a tile job, `item_uni` bytes for each.
+const off_items_uni = 0x0010_0000;
+const item_uni = 64;
+/// The tables of the alpha of each coverage, 256 floats for each pair of
+/// a fill alpha and an opacity.
+const off_tables = 0x0011_0000;
+const max_tables = 32;
+const off_tile_alloc = 0x0020_0000;
 const size_tile_alloc = mem_size - off_tile_alloc;
 const max_tiles = (off_bin_cl - off_tile_state) / 48;
 
@@ -148,6 +157,7 @@ pub fn init() void {
     mem_arm = m & 0x3fff_ffff;
     mmu.setUncached(mem_arm, mem_arm + mem_size);
     if (!loadShader(off_shader, off_test_shaders - off_shader, @embedFile("../../qpu/shaders/fill.tcl"))) return;
+    if (!loadShader(off_glyph, off_test - off_glyph, @embedFile("../../qpu/shaders/glyph.tcl"))) return;
     if (!selfTest()) return;
     on = true;
     status = "on";
@@ -249,7 +259,7 @@ const line: usize = 64;
 pub const Job = *const fn (ctx: *anyopaque, index: u32) void;
 pub var parallel: ?*const fn (ctx: *anyopaque, job: Job, count: u32) void = null;
 
-const Op = enum { clean_invalidate, invalidate };
+const Op = enum { clean_invalidate, invalidate, clean };
 
 fn opRange(op: Op, addr: usize, len: usize) void {
     var a = addr & ~(line - 1);
@@ -259,6 +269,10 @@ fn opRange(op: Op, addr: usize, len: usize) void {
             : [a] "r" (a),
             : .{ .memory = true }),
         .invalidate => while (a < addr + len) : (a += line) asm volatile ("dc ivac, %[a]"
+            :
+            : [a] "r" (a),
+            : .{ .memory = true }),
+        .clean => while (a < addr + len) : (a += line) asm volatile ("dc cvac, %[a]"
             :
             : [a] "r" (a),
             : .{ .memory = true }),
@@ -323,7 +337,6 @@ fn run(target: u32, width: u32, height: u32, clear: [4]u8, fills_in: []const Fil
     const fills = fills_in[0..@min(fills_in.len, max_fills)];
 
     // The shader records, the uniforms, and the vertices of the fills.
-    const rec: [*]volatile u32 = @ptrFromInt(at(off_records));
     const uni: [*]volatile u32 = @ptrFromInt(at(off_uniforms));
     for (fills, 0..) |f, i| {
         if (unis) |u| {
@@ -331,27 +344,45 @@ fn run(target: u32, width: u32, height: u32, clear: [4]u8, fills_in: []const Fil
                 uni[k] = v;
             };
         } else uni[i] = pack(f.rgba);
-        // Single-threaded fragment shader, 12 bytes for each vertex, no
-        // varyings; then the code, the uniforms, and the vertices.
-        rec[i * 4 + 0] = 0x01 | (12 << 8);
-        rec[i * 4 + 1] = mem_bus + shader;
-        rec[i * 4 + 2] = mem_bus + off_uniforms + if (unis == null) @as(u32, @intCast(i * 4)) else 0;
-        rec[i * 4 + 3] = mem_bus + off_vertices + @as(u32, @intCast(i * 72));
-        const x0: u16 = @min(f.x0, width);
-        const y0: u16 = @min(f.y0, height);
-        const x1: u16 = @min(f.x1, width);
-        const y1: u16 = @min(f.y1, height);
-        const corners = [6][2]u16{ .{ x0, y0 }, .{ x1, y0 }, .{ x1, y1 }, .{ x0, y0 }, .{ x1, y1 }, .{ x0, y1 } };
-        var v = List{ .p = @ptrFromInt(at(off_vertices + i * 72)) };
-        for (corners) |c| {
-            // X and Y in 12.4 fixed point, Z, and 1/W.
-            v.h(c[0] * 16);
-            v.h(c[1] * 16);
-            v.w(@bitCast(@as(f32, 0)));
-            v.w(@bitCast(@as(f32, 1)));
-        }
+        record(i, shader, off_uniforms + if (unis == null) @as(u32, @intCast(i * 4)) else 0, .{ f.x0, f.y0, f.x1, f.y1 }, width, height);
     }
+    return start(target, width, height, clear, fills.len, null, true);
+}
 
+/// Writes the shader record and the two triangles of draw I: the code at
+/// SHADER, the uniforms at UNI (offsets in the memory of the driver), and
+/// the rectangle R of pixels, cut to the image.
+fn record(i: usize, shader: u32, uni: u32, r: [4]u16, width: u32, height: u32) void {
+    const rec: [*]volatile u32 = @ptrFromInt(at(off_records));
+    // Single-threaded fragment shader, 12 bytes for each vertex, no
+    // varyings; then the code, the uniforms, and the vertices.
+    rec[i * 4 + 0] = 0x01 | (12 << 8);
+    rec[i * 4 + 1] = mem_bus + shader;
+    rec[i * 4 + 2] = mem_bus + uni;
+    rec[i * 4 + 3] = mem_bus + off_vertices + @as(u32, @intCast(i * 72));
+    const x0: u16 = @min(r[0], width);
+    const y0: u16 = @min(r[1], height);
+    const x1: u16 = @min(r[2], width);
+    const y1: u16 = @min(r[3], height);
+    const corners = [6][2]u16{ .{ x0, y0 }, .{ x1, y0 }, .{ x1, y1 }, .{ x0, y0 }, .{ x1, y1 }, .{ x0, y1 } };
+    var v = List{ .p = @ptrFromInt(at(off_vertices + i * 72)) };
+    for (corners) |c| {
+        // X and Y in 12.4 fixed point, Z, and 1/W.
+        v.h(c[0] * 16);
+        v.h(c[1] * 16);
+        v.w(@bitCast(@as(f32, 0)));
+        v.w(@bitCast(@as(f32, 1)));
+    }
+}
+
+/// Writes the binning list of N draws and the render list of the tiles
+/// TILES (the index row * columns + column of each, in order), or of all
+/// tiles for null, then runs the binning and starts the render. With
+/// SYNC it waits for the render; else `pending` keeps the start time for
+/// `waitTiles`.
+fn start(target: u32, width: u32, height: u32, clear: [4]u8, n: usize, tiles: ?[]const u16, sync: bool) bool {
+    const wt = (width + tile - 1) / tile;
+    const ht = (height + tile - 1) / tile;
     var bl = List{ .p = @ptrFromInt(at(off_bin_cl)) };
     bl.b(op_bin_config);
     bl.w(mem_bus + off_tile_alloc);
@@ -373,7 +404,7 @@ fn run(target: u32, width: u32, height: u32, clear: [4]u8, fills_in: []const Fil
     bl.b(op_viewport_offset);
     bl.h(0);
     bl.h(0);
-    for (fills, 0..) |_, i| {
+    for (0..n) |i| {
         bl.b(op_nv_shader);
         bl.w(mem_bus + off_records + @as(u32, @intCast(i * 16)));
         bl.b(op_vertex_array);
@@ -395,24 +426,24 @@ fn run(target: u32, width: u32, height: u32, clear: [4]u8, fills_in: []const Fil
     rl.h(@intCast(width));
     rl.h(@intCast(height));
     rl.h(0x0004); // RGBA8888, linear
-    // A store of no buffer at tile 0, 0, so that the clear takes effect.
+    // A store of no buffer at the first tile, so that the clear takes
+    // effect.
+    const first: u32 = if (tiles) |t| t[0] else 0;
     rl.b(op_tile_coords);
-    rl.b(0);
-    rl.b(0);
+    rl.b(@intCast(first % wt));
+    rl.b(@intCast(first / wt));
     rl.b(op_store_general);
     rl.h(0);
     rl.w(0);
-    var y: u32 = 0;
-    while (y < ht) : (y += 1) {
-        var x: u32 = 0;
-        while (x < wt) : (x += 1) {
-            rl.b(op_tile_coords);
-            rl.b(@intCast(x));
-            rl.b(@intCast(y));
-            rl.b(op_branch_sub);
-            rl.w(mem_bus + off_tile_alloc + (y * wt + x) * 32);
-            rl.b(if (x + 1 == wt and y + 1 == ht) op_store_ms_end else op_store_ms);
-        }
+    const count: u32 = if (tiles) |t| @intCast(t.len) else wt * ht;
+    for (0..count) |k| {
+        const idx: u32 = if (tiles) |t| t[k] else @intCast(k);
+        rl.b(op_tile_coords);
+        rl.b(@intCast(idx % wt));
+        rl.b(@intCast(idx / wt));
+        rl.b(op_branch_sub);
+        rl.w(mem_bus + off_tile_alloc + idx * 32);
+        rl.b(if (k + 1 == count) op_store_ms_end else op_store_ms);
     }
     asm volatile ("dsb sy" ::: .{ .memory = true });
 
@@ -431,7 +462,157 @@ fn run(target: u32, width: u32, height: u32, clear: [4]u8, fills_in: []const Fil
     if (!wait(BFC, t0)) return false;
     reg(CT1CA).* = mem_bus + off_render_cl;
     reg(CT1EA).* = mem_bus + off_render_cl + @as(u32, @intCast(rl.n));
+    if (!sync) {
+        pending_t0 = t0;
+        return true;
+    }
     if (!wait(RFC, t0)) return false;
+    jobs += 1;
+    last_us = timer.monoNow(null) - t0;
+    return true;
+}
+
+/// An item of a tile job: a box of one opaque color (`kind` 0), or a
+/// glyph of the atlas (`kind` 1) over the pixels X0, Y0 to X1, Y1. A
+/// glyph reads texel (x + dx, y + dy) of the page, and blends `rgb255`
+/// with the alpha `fa * coverage / 255 * op`, as the CPU raster does.
+pub const Item = extern struct {
+    x0: u16,
+    y0: u16,
+    x1: u16,
+    y1: u16,
+    kind: u32,
+    rgba: [4]u8,
+    dx: i32,
+    dy: i32,
+    rgb255: [3]f32,
+    fa: f32,
+    op: f32,
+};
+
+pub const max_items = 1024;
+
+/// The glyph page of a tile job: its ARM address and the bytes of a row.
+pub const Page = struct { ptr: usize, stride: u32 };
+
+/// The start time of a tile job that runs, or null.
+var pending_t0: ?i64 = null;
+var pending_tiles: [max_tiles]u16 = undefined;
+var pending_n: usize = 0;
+var pending_pixels: usize = 0;
+var pending_width: u32 = 0;
+var pending_height: u32 = 0;
+
+/// The key (the bits of the fill alpha and of the opacity) of each table.
+var table_keys: [max_tables]?u64 = @splat(null);
+var table_next: usize = 0;
+
+/// The bus address of the table of the alpha of each coverage for FA and
+/// OP, or null when the tables of this job are full. JOB_USE marks the
+/// tables that the job uses, so that no other pair takes their place.
+fn tableFor(fa: f32, op: f32, job_use: *u32) ?u32 {
+    const key = (@as(u64, @as(u32, @bitCast(fa))) << 32) | @as(u32, @bitCast(op));
+    for (table_keys, 0..) |k, i| if (k == key) {
+        job_use.* |= @as(u32, 1) << @intCast(i);
+        return mem_bus + off_tables + @as(u32, @intCast(i * 1024));
+    };
+    var tries: usize = 0;
+    while (tries < max_tables) : (tries += 1) {
+        const i = table_next;
+        table_next = (table_next + 1) % max_tables;
+        if (job_use.* & (@as(u32, 1) << @intCast(i)) != 0) continue;
+        const t: [*]volatile f32 = @ptrFromInt(at(off_tables + i * 1024));
+        // The order of the CPU raster: fill alpha * (coverage / 255) *
+        // opacity.
+        for (0..256) |cov| t[cov] = fa * (@as(f32, @floatFromInt(cov)) / 255) * op;
+        table_keys[i] = key;
+        job_use.* |= @as(u32, 1) << @intCast(i);
+        return mem_bus + off_tables + @as(u32, @intCast(i * 1024));
+    }
+    return null;
+}
+
+/// The cache operation OP on the pixels of each tile of TILES.
+fn tileLines(op: Op, pixels: usize, width: u32, height: u32, tiles: []const u16) void {
+    const wt = (width + tile - 1) / tile;
+    const pitch = @as(usize, width) * 4;
+    for (tiles) |t| {
+        const tx = t % wt;
+        const ty = t / wt;
+        const x0 = @as(usize, tx) * tile * 4;
+        const x1 = @min(x0 + tile * 4, pitch);
+        var y: usize = @as(usize, ty) * tile;
+        const y1 = @min(y + tile, height);
+        while (y < y1) : (y += 1) opRange(op, pixels + y * pitch + x0, x1 - x0);
+    }
+}
+
+/// Starts the draw of TILES of the image at the ARM address PIXELS
+/// (`width` by `height` pixels of 4 bytes, no gap between rows): the
+/// clear, then each item in order, in each tile. It returns before the
+/// GPU ends; `waitTiles` joins it. The caller draws no pixel of TILES
+/// until then. Gives false when the job does not start: the caller then
+/// draws the tiles itself.
+pub fn submitTiles(pixels: usize, width: u32, height: u32, clear: [4]u8, items: []const Item, tiles: []const u16, page: Page) bool {
+    if (!on or pending_t0 != null or tiles.len == 0 or tiles.len > max_tiles or items.len > max_items) return false;
+    const wt = (width + tile - 1) / tile;
+    const ht = (height + tile - 1) / tile;
+    if (width == 0 or height == 0 or width > 2048 or height > 2048 or wt * ht > max_tiles) return false;
+    // A tile must own whole cache lines, so that no line has pixels of
+    // the GPU and of a core.
+    if (pixels % line != 0 or (@as(usize, width) * 4) % line != 0) return false;
+    var use: u32 = 0;
+    for (items, 0..) |it, i| {
+        const u: [*]volatile u32 = @ptrFromInt(at(off_items_uni + i * item_uni));
+        const uoff: u32 = @intCast(off_items_uni + i * item_uni);
+        switch (it.kind) {
+            0 => {
+                u[0] = pack(it.rgba);
+                record(i, off_shader, uoff, .{ it.x0, it.y0, it.x1, it.y1 }, width, height);
+            },
+            1 => {
+                const tb = tableFor(it.fa, it.op, &use) orelse return false;
+                const vals = [11]u32{ bus(page.ptr), page.stride, @bitCast(it.dx), @bitCast(it.dy), tb, @bitCast(it.rgb255[0]), @bitCast(it.rgb255[1]), @bitCast(it.rgb255[2]), lane[0], lane[1], lane[2] };
+                for (vals, 0..) |v, k| u[k] = v;
+                record(i, off_glyph, uoff, .{ it.x0, it.y0, it.x1, it.y1 }, width, height);
+                // The texels go to memory, where the GPU reads them.
+                var y: i32 = @as(i32, it.y0) + it.dy;
+                const y1: i32 = @as(i32, it.y1) + it.dy;
+                const x0: usize = @intCast(@as(i32, it.x0) + it.dx);
+                const w: usize = it.x1 -| it.x0;
+                while (y < y1) : (y += 1) opRange(.clean, page.ptr + @as(usize, @intCast(y)) * page.stride + x0, w);
+            },
+            else => return false,
+        }
+    }
+    @memcpy(pending_tiles[0..tiles.len], tiles);
+    pending_n = tiles.len;
+    pending_pixels = pixels;
+    pending_width = width;
+    pending_height = height;
+    // Before: the dirty lines of the tiles go to memory, so that no later
+    // write-back covers the pixels of the GPU.
+    tileLines(.clean_invalidate, pixels, width, height, tiles);
+    if (!start(bus(pixels), width, height, clear, items.len, tiles, false)) {
+        pending_t0 = null;
+        fail("a tile job of the V3D failed");
+        return false;
+    }
+    return true;
+}
+
+/// Waits for the tile job of `submitTiles`, with a limit. False when the
+/// job failed: the caller then draws its tiles. True when no job runs.
+pub fn waitTiles() bool {
+    const t0 = pending_t0 orelse return true;
+    pending_t0 = null;
+    const ok = wait(RFC, t0);
+    // After: a drop of the lines that a prefetch can have read meanwhile.
+    tileLines(.invalidate, pending_pixels, pending_width, pending_height, pending_tiles[0..pending_n]);
+    if (!ok) {
+        fail("a tile job of the V3D did not end");
+        return false;
+    }
     jobs += 1;
     last_us = timer.monoNow(null) - t0;
     return true;
@@ -502,7 +683,7 @@ fn selfTest() bool {
 pub fn blendTest(buf: []align(64) u8, out: []u8) []const u8 {
     if (!on) return "the V3D is off";
     if (buf.len < 256 * 256 * 4) return "the buffer is too small";
-    if (!loadShader(off_test_shaders, off_test - off_test_shaders, @embedFile("../../qpu/shaders/blendtest.tcl"))) return status;
+    if (!loadShader(off_test_shaders, off_glyph - off_test_shaders, @embedFile("../../qpu/shaders/blendtest.tcl"))) return status;
     const colors = [_]f32{ 1, 0, 0.5, 0.2, 0.8627451, 0.33333334, 0.7019608 };
     const alphas = [_][2]f32{ .{ 1, 1 }, .{ 0.87, 1 }, .{ 1, 0.5 }, .{ 0.3, 0.77 }, .{ 0.95, 0.6 } };
     var diff = [3]u32{ 0, 0, 0 };
