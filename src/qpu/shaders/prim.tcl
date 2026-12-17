@@ -2,7 +2,7 @@
 # of ztk), for the shaders of its primitives. Each shader of a primitive
 # is this text, then its own. On a target with alpha (the flag AF is 1)
 # the alpha byte blends as a color of 255; on an opaque target (AF 0) it
-# stays, as mix(255, d, 0) is d.
+# is 255, as mix(255, d, 255) is 255.
 #
 # Copyright (c) 2026 Jeremy Collins
 # SPDX-License-Identifier: BSD-2-Clause
@@ -34,7 +34,7 @@ proc over {dst r g b w sr sg sb sa af} {
     set nr [mix $r [chan $dst $sr] $w]
     set ng [mix $g [chan $dst $sg] $w]
     set nb [mix $b [chan $dst $sb] $w]
-    set na [mix 255 [chan $dst $sa] [expr {$w * $af}]]
+    set na [mix 255 [chan $dst $sa] [expr {$w * $af + 255 * (1 - $af)}]]
     return [expr {($nr << $sr) | ($ng << $sg) | ($nb << $sb) | ($na << $sa)}]
 }
 
