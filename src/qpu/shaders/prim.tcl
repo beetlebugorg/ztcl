@@ -51,3 +51,11 @@ proc step {mag neg n} {
 proc clampto {v hi} {
     return [expr {min(max($v, 0), $hi)}]
 }
+
+# The bilinear mix of the byte at bit S of four texel words, with the
+# 8-bit fractions FX FY and their rests OX = 256 - FX, OY = 256 - FY.
+proc lerp4 {c00 c10 c01 c11 s fx ox fy oy} {
+    set top [expr {(($c00 >> $s) & 255) * $ox + (($c10 >> $s) & 255) * $fx}]
+    set bot [expr {(($c01 >> $s) & 255) * $ox + (($c11 >> $s) & 255) * $fx}]
+    return [expr {($top * $oy + $bot * $fy + 32768) >> 16}]
+}
