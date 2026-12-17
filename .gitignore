@@ -46,3 +46,4 @@ sdk/rust/ztcl/target/
 
 # Token files that the observe tests leave after a failed run.
 observe-test-*.token
+zig-fast/
