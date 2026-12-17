@@ -91,6 +91,38 @@ fn writeState(dev: bootfile.Dev, l: Line) bool {
     return true;
 }
 
+/// What the boot does with the state of the card.
+pub const Step = struct {
+    /// The line to write first, or null.
+    write: ?Line = null,
+    /// Start the kernel of NEXT.IMG.
+    chain: bool = false,
+    note: []const u8,
+};
+
+/// The step of the boot for a line of BOOT.TXT. CHAINED: the fallback
+/// started this kernel a moment ago. ROOM: the bytes that a kernel can
+/// have.
+pub fn decide(l: Line, chained: bool, room: usize) Step {
+    if (chained) return .{
+        .write = if (l.state == .trying) .{ .state = .good, .size = l.size } else null,
+        .note = "chained from the card",
+    };
+    return switch (l.state) {
+        .none => .{ .note = "fallback" },
+        .bad => .{ .note = "fallback: the last try failed" },
+        .trying => .{ .write = .{ .state = .bad, .size = l.size }, .note = "fallback: the try did not start" },
+        .try_, .good => if (l.size > room)
+            .{ .note = "fallback: the next kernel is too large" }
+        else
+            .{
+                .write = if (l.state == .try_) .{ .state = .trying, .size = l.size } else null,
+                .chain = true,
+                .note = "start NEXT.IMG",
+            },
+    };
+}
+
 /// What the boot did, for `tclos::boot`.
 pub var note: []const u8 = "card not read";
 
@@ -111,41 +143,25 @@ pub fn atStart() void {
         note = "no BOOT.TXT";
         return;
     };
-    if (chained) {
-        if (l.state == .trying) _ = writeState(dev, .{ .state = .good, .size = l.size });
-        note = "chained from the card";
+    const st = decide(l, chained, net.kernel_buf.len);
+    note = st.note;
+    if (st.write) |w| if (!writeState(dev, w)) {
+        note = "fallback: BOOT.TXT not written";
         return;
-    }
-    switch (l.state) {
-        .none => note = "fallback",
-        .bad => note = "fallback: the last try failed",
-        .trying => {
-            _ = writeState(dev, .{ .state = .bad, .size = l.size });
-            note = "fallback: the try did not start";
-        },
-        .try_, .good => {
-            if (l.size > net.kernel_buf.len) {
-                note = "fallback: the next kernel is too large";
-                return;
-            }
-            if (l.state == .try_ and !writeState(dev, .{ .state = .trying, .size = l.size })) {
-                note = "fallback: BOOT.TXT not written";
-                return;
-            }
-            const img = net.kernel_buf[0..l.size];
-            bootfile.readPart(dev, next_file, img) catch {
-                note = "fallback: NEXT.IMG not read";
-                return;
-            };
-            sdcard.detach();
-            mark().* = .{ .magic = mark_magic, .at = timer.monoNow(null) };
-            asm volatile ("dc civac, %[a]\n dsb sy"
-                :
-                : [a] "r" (mark_addr),
-                : .{ .memory = true });
-            chain.boot(img, 0);
-        },
-    }
+    };
+    if (!st.chain) return;
+    const img = net.kernel_buf[0..l.size];
+    bootfile.readPart(dev, next_file, img) catch {
+        note = "fallback: NEXT.IMG not read";
+        return;
+    };
+    sdcard.detach();
+    mark().* = .{ .magic = mark_magic, .at = timer.monoNow(null) };
+    asm volatile ("dc civac, %[a]\n dsb sy"
+        :
+        : [a] "r" (mark_addr),
+        : .{ .memory = true });
+    chain.boot(img, 0);
 }
 
 /// Keeps a kernel that came over the Wi-Fi: the other cores park, the
@@ -173,4 +189,29 @@ test "a line of BOOT.TXT reads back" {
     try std.testing.expectEqual(State.none, parse("none      \n").state);
     try std.testing.expectEqual(State.none, parse("try").state);
     try std.testing.expectEqual(State.none, parse("junk 5").state);
+}
+
+test "the boot tries a new kernel once, and falls back after a failed try" {
+    const room = 1 << 20;
+    // A push: try, then the chained kernel marks it good.
+    var st = decide(.{ .state = .try_, .size = 900 }, false, room);
+    try std.testing.expect(st.chain);
+    try std.testing.expectEqual(State.trying, st.write.?.state);
+    st = decide(.{ .state = .trying, .size = 900 }, true, room);
+    try std.testing.expect(!st.chain);
+    try std.testing.expectEqual(State.good, st.write.?.state);
+    // A good kernel starts at each boot, with no write.
+    st = decide(.{ .state = .good, .size = 900 }, false, room);
+    try std.testing.expect(st.chain and st.write == null);
+    // A reset during the try: bad, and the fallback runs from then on.
+    st = decide(.{ .state = .trying, .size = 900 }, false, room);
+    try std.testing.expect(!st.chain);
+    try std.testing.expectEqual(State.bad, st.write.?.state);
+    st = decide(.{ .state = .bad, .size = 900 }, false, room);
+    try std.testing.expect(!st.chain and st.write == null);
+    // A kernel larger than the room is not read.
+    st = decide(.{ .state = .try_, .size = room + 1 }, false, room);
+    try std.testing.expect(!st.chain and st.write == null);
+    // The chained kernel writes nothing for a state other than trying.
+    try std.testing.expect(decide(.{ .state = .good, .size = 900 }, true, room).write == null);
 }
