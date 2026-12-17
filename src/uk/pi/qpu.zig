@@ -79,6 +79,8 @@ pub const Mux = enum(u3) { r0 = 0, r1 = 1, r2 = 2, r3 = 3, r4 = 4, r5 = 5, ra = 
 /// 31 are the registers of the file.
 pub const Raddr = enum(u6) {
     uniform = 32,
+    /// File A: the X of the pixel of each element. File B: its Y.
+    pixel_coord = 41,
     varying = 35,
     nop = 39,
     _,
@@ -93,6 +95,9 @@ pub const Waddr = enum(u6) {
     /// The color of the fragment to the tile buffer, for each sample.
     tlb_color_all = 46,
     nop = 39,
+    /// A write of an address starts a load of 32 bits from memory; the
+    /// signal `tmu0_load` later puts the value in r4.
+    tmu0_s = 56,
     _,
 };
 
@@ -151,6 +156,59 @@ pub fn mov(sig: Sig, dst: Waddr, src: Mux, raddr_a: Raddr) u64 {
     return alu(.{ .sig = sig, .cond_add = .always, .op_add = .@"or", .waddr_add = dst, .add_a = src, .add_b = src, .raddr_a = raddr_a });
 }
 
+/// The small immediates that the shaders use (the code in `raddr_b`
+/// with the signal `small_imm`).
+pub const imm_2: Raddr = @fromBackingInt(@intCast(2));
+pub const imm_1f: Raddr = @fromBackingInt(@intCast(32));
+pub const imm_half: Raddr = @fromBackingInt(@intCast(47));
+
+/// What the test shader of the blend writes: the bits of the float, the
+/// float plus 0.5 to an integer, or the float to an integer.
+pub const BlendOut = enum { bits, round, trunc };
+
+/// A test of the float math of the QPU against the blend of the CPU
+/// raster. The X of the pixel is the coverage, its Y the byte of the
+/// destination. Uniforms: the bus address of 256 floats `a` (one for
+/// each coverage), and the color byte times 255. The shader computes
+/// `o = c255 * a + d * (1 - a)` in the order of the CPU, then writes
+/// `o` as OUT says.
+pub fn blendTest(comptime out: BlendOut) [if (out == .round) 14 else if (out == .trunc) 13 else 12]u64 {
+    const head = [_]u64{
+        nop(.scoreboard_wait),
+        // r0 = x, r1 = y.
+        alu(.{ .cond_add = .always, .op_add = .@"or", .waddr_add = .r0, .add_a = .ra, .add_b = .ra, .cond_mul = .always, .op_mul = .v8min, .waddr_mul = .r1, .mul_a = .rb, .mul_b = .rb, .raddr_a = .pixel_coord, .raddr_b = .pixel_coord }),
+        // r0 = x * 4.
+        alu(.{ .sig = .small_imm, .cond_add = .always, .op_add = .shl, .waddr_add = .r0, .add_a = .r0, .add_b = .rb, .raddr_b = imm_2 }),
+        // The load of a[x].
+        alu(.{ .cond_add = .always, .op_add = .add, .waddr_add = .tmu0_s, .add_a = .r0, .add_b = .ra, .raddr_a = .uniform }),
+        // r1 = float(d).
+        alu(.{ .cond_add = .always, .op_add = .itof, .waddr_add = .r1, .add_a = .r1, .add_b = .r1 }),
+        nop(.tmu0_load),
+        // r2 = 1 - a; r3 = c255 * a.
+        alu(.{ .sig = .small_imm, .cond_add = .always, .op_add = .fsub, .waddr_add = .r2, .add_a = .rb, .add_b = .r4, .raddr_b = imm_1f, .cond_mul = .always, .op_mul = .fmul, .waddr_mul = .r3, .mul_a = .ra, .mul_b = .r4, .raddr_a = .uniform }),
+        // r2 = d * (1 - a).
+        alu(.{ .cond_mul = .always, .op_mul = .fmul, .waddr_mul = .r2, .mul_a = .r1, .mul_b = .r2 }),
+        // r3 = o.
+        alu(.{ .cond_add = .always, .op_add = .fadd, .waddr_add = .r3, .add_a = .r3, .add_b = .r2 }),
+    };
+    const tail = [_]u64{
+        mov(.thread_end, .tlb_color_all, .r3, .nop),
+        nop(.none),
+        nop(.scoreboard_unlock),
+    };
+    const mid: []const u64 = switch (out) {
+        .bits => &.{},
+        .round => &.{
+            alu(.{ .sig = .small_imm, .cond_add = .always, .op_add = .fadd, .waddr_add = .r3, .add_a = .r3, .add_b = .rb, .raddr_b = imm_half }),
+            alu(.{ .cond_add = .always, .op_add = .ftoi, .waddr_add = .r3, .add_a = .r3, .add_b = .r3 }),
+        },
+        .trunc => &.{
+            alu(.{ .cond_add = .always, .op_add = .ftoi, .waddr_add = .r3, .add_a = .r3, .add_b = .r3 }),
+        },
+    };
+    return (head ++ mid[0..mid.len].* ++ tail);
+}
+
 pub const shaders = struct {
     /// The fragment shader of a fill: it waits for the scoreboard of the
     /// tile buffer, writes the one uniform (the packed color) to the tile
@@ -172,4 +230,13 @@ test "the encoder gives the words of the guide" {
     try std.testing.expectEqual(@as(u64, 0x30020ba7_159e76c0), mov(.thread_end, .tlb_color_all, .r3, .nop));
     // mov tlbc, unif ; thrend
     try std.testing.expectEqual(@as(u64, 0x30020ba7_15827d80), shaders.fill[1]);
+}
+
+test "the test shaders of the blend end as the fill ends" {
+    inline for (.{ BlendOut.bits, .round, .trunc }) |o| {
+        const p = comptime blendTest(o);
+        try std.testing.expectEqual(nop(.scoreboard_wait), p[0]);
+        try std.testing.expectEqual(nop(.scoreboard_unlock), p[p.len - 1]);
+        try std.testing.expectEqual(@as(u64, 0x30020ba7_159e76c0), p[p.len - 3]);
+    }
 }

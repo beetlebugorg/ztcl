@@ -197,6 +197,41 @@ The rest is the AVR subset: integers of 8, 16, 32, and 64 bits, `proc`, `set`, `
 
 **Speed.** A register access in the language compiles to the same instructions as in Zig: a load or a store, and a barrier. A packet compiles to stores of constants and of variables. The driver language is for the control path; the data path stays in Zig and on the GPU, so the speed of a frame does not depend on it.
 
+## A shader language: the same Tcl for the GPU
+
+The owner's goal: each shader of the GPU is written in the same typed Tcl subset, and nothing is written as hand-encoded words. Today the V3D has one shader of 4 hand-encoded instructions (`qpu.shaders.fill`) and the test shaders of the blend (`qpu.blendTest`). They become the first programs of the language, and the encoder of `qpu.zig` becomes its back end.
+
+A shader is a proc that runs for each pixel. A value is a vector of 16 lanes, one for each pixel of a batch of the QPU, but the source reads as code for one pixel:
+
+```tcl
+shader fragment glyph {
+    uniform u32 page        ;# the bus address of the atlas page
+    uniform u32 stride      ;# the bytes of a row of the page
+    uniform i32 dx dy       ;# the page position minus the screen position
+    uniform u32 table       ;# 256 floats: the alpha of each coverage
+    uniform f32 r255 g255 b255
+} {
+    set cov [load u8 [expr {$page + ([pixel y] + $dy) * $stride + [pixel x] + $dx}]]
+    if {$cov == 0} { discard }
+    set a [load f32 [expr {$table + $cov * 4}]]
+    set dst [tile color]
+    set ia [expr {1.0 - $a}]
+    tile write [rgba \
+        [round [expr {$r255 * $a + [byte $dst 0] * $ia}]] \
+        [round [expr {$g255 * $a + [byte $dst 1] * $ia}]] \
+        [round [expr {$b255 * $a + [byte $dst 2] * $ia}]] \
+        [byte $dst 3]]
+}
+```
+
+- **Types:** `i32`, `u32`, `f32`, and `u8x4` (a packed color). Each operation of `expr` maps to one operation of the QPU, with no reorder of float operations, because the bytes must equal the CPU raster.
+- **The GPU commands:** `pixel x|y`, `uniform`, `load TYPE ADDR` (a general load of the texture unit), `tile color` and `tile write` (the tile buffer, with the waits of the scoreboard), `discard`, `byte`, `rgba`, and `round`. `round` compiles to the form that the board test shows to be equal to `@round` of the CPU.
+- **Control:** `if` on a vector compiles to conditions for each lane, not to a branch. A loop needs a uniform count.
+- **The compiler:** the front end of the driver language (parse, subset check, types), then a back end for the QPU. The back end allocates the accumulators r0 to r3 and the two register files with their read latency, puts an add and a multiply in one instruction when it can, and uses the small immediates.
+- **One source, two runs.** On the host, an emulator of the QPU runs the compiled code with the float rules that the board test measured. A unit test then compares each shader with the CPU raster on the random scenes of the raster comparison, with no board. On the board, the compiler runs at the start, or the build puts the code into the image.
+
+The order: the board test of the float math (in progress), then the compiler and the emulator with `fill` and the test shaders of the blend in the language, then the glyph shader, then the split of a frame by tile between the GPU and the cores.
+
 ## Steps
 
 Each step lands on its own with its tests.

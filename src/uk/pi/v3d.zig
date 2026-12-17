@@ -101,6 +101,10 @@ const op_tile_coords = 115;
 // The layout of the memory of the driver, offsets from its base.
 const mem_size = 4 << 20;
 const off_shader = 0x0000_0000;
+/// The test shaders of the blend, 0x100 bytes for each.
+const off_test_shaders = 0x0000_0400;
+/// The 256 floats of the test of the blend.
+const off_table = 0x0007_f000;
 const off_test = 0x0000_1000; // 64 x 64 pixels
 const off_tile_state = 0x0000_8000; // 48 bytes for each tile
 const off_bin_cl = 0x0002_0000;
@@ -282,14 +286,16 @@ pub fn fill(pixels: usize, width: u32, height: u32, clear: [4]u8, fills: []const
     // covers the pixels of the V3D. After: only a drop of the lines that a
     // prefetch can have read in the meantime; none is dirty.
     flushRange(pixels, len);
-    const ok = run(bus(pixels), width, height, clear, fills);
+    const ok = run(bus(pixels), width, height, clear, fills, off_shader, null);
     cacheRange(.invalidate, pixels, len);
     if (!ok) fail("a job of the V3D failed");
     return ok;
 }
 
 /// Builds the two lists and runs them.
-fn run(target: u32, width: u32, height: u32, clear: [4]u8, fills_in: []const Fill) bool {
+/// SHADER is the offset of the code of the fills; UNIS, when not null,
+/// are the uniforms of each fill in place of its color.
+fn run(target: u32, width: u32, height: u32, clear: [4]u8, fills_in: []const Fill, shader: u32, unis: ?[]const u32) bool {
     const wt = (width + tile - 1) / tile;
     const ht = (height + tile - 1) / tile;
     if (width == 0 or height == 0 or width > 2048 or height > 2048 or wt * ht > max_tiles) return false;
@@ -299,12 +305,16 @@ fn run(target: u32, width: u32, height: u32, clear: [4]u8, fills_in: []const Fil
     const rec: [*]volatile u32 = @ptrFromInt(at(off_records));
     const uni: [*]volatile u32 = @ptrFromInt(at(off_uniforms));
     for (fills, 0..) |f, i| {
-        uni[i] = pack(f.rgba);
+        if (unis) |u| {
+            if (i == 0) for (u, 0..) |v, k| {
+                uni[k] = v;
+            };
+        } else uni[i] = pack(f.rgba);
         // Single-threaded fragment shader, 12 bytes for each vertex, no
         // varyings; then the code, the uniforms, and the vertices.
         rec[i * 4 + 0] = 0x01 | (12 << 8);
-        rec[i * 4 + 1] = mem_bus + off_shader;
-        rec[i * 4 + 2] = mem_bus + off_uniforms + @as(u32, @intCast(i * 4));
+        rec[i * 4 + 1] = mem_bus + shader;
+        rec[i * 4 + 2] = mem_bus + off_uniforms + if (unis == null) @as(u32, @intCast(i * 4)) else 0;
         rec[i * 4 + 3] = mem_bus + off_vertices + @as(u32, @intCast(i * 72));
         const x0: u16 = @min(f.x0, width);
         const y0: u16 = @min(f.y0, height);
@@ -425,7 +435,7 @@ fn selfTest() bool {
     for (0..64 * 64 * 4) |i| px[i] = 0;
     lane = .{ 0, 8, 16, 24 };
     const f = [1]Fill{.{ .x0 = 0, .y0 = 0, .x1 = 8, .y1 = 8, .rgba = .{ 0x11, 0x22, 0x33, 0x44 } }};
-    if (!run(bus(at(off_test)), 64, 64, .{ 0x99, 0xaa, 0xbb, 0xcc }, &f)) {
+    if (!run(bus(at(off_test)), 64, 64, .{ 0x99, 0xaa, 0xbb, 0xcc }, &f, off_shader, null)) {
         fail("the test job of the V3D did not end");
         return false;
     }
@@ -460,6 +470,66 @@ fn selfTest() bool {
     };
     lane = got;
     return true;
+}
+
+/// The test of the float math of the QPU (`qpu.blendTest`): for each
+/// pair of a color and an alpha, a job of 256 by 256 pixels gives `o` of
+/// each coverage and destination byte, and the CPU compares it with its
+/// own. BUF holds 256 * 256 pixels. Gives a line of counts: the pixels
+/// whose bits differ, and for the two roundings the pixels that differ
+/// from `@round` of the CPU (`round`: o + 0.5 to an integer; `trunc`: o
+/// to an integer, against `@trunc`).
+pub fn blendTest(buf: []align(64) u8, out: []u8) []const u8 {
+    if (!on) return "the V3D is off";
+    if (buf.len < 256 * 256 * 4) return "the buffer is too small";
+    const code: [*]volatile u64 = @ptrFromInt(at(off_test_shaders));
+    inline for (.{ qpu.BlendOut.bits, .round, .trunc }, 0..) |o, k| {
+        const prog = qpu.blendTest(o);
+        for (prog, 0..) |w, n| code[k * 32 + n] = w;
+    }
+    const colors = [_]f32{ 1, 0, 0.5, 0.2, 0.8627451, 0.33333334, 0.7019608 };
+    const alphas = [_][2]f32{ .{ 1, 1 }, .{ 0.87, 1 }, .{ 1, 0.5 }, .{ 0.3, 0.77 }, .{ 0.95, 0.6 } };
+    var diff = [3]u32{ 0, 0, 0 };
+    var floor_diff: u32 = 0;
+    var first: [3]?[4]u32 = .{ null, null, null };
+    const tbl: [*]volatile f32 = @ptrFromInt(at(off_table));
+    const one = [1]Fill{.{ .x0 = 0, .y0 = 0, .x1 = 256, .y1 = 256, .rgba = .{ 0, 0, 0, 0 } }};
+    const px: [*]u8 = buf.ptr;
+    for (alphas) |al| {
+        for (0..256) |cov| tbl[cov] = al[0] * (@as(f32, @floatFromInt(cov)) / 255) * al[1];
+        for (colors) |c| {
+            const c255 = c * 255;
+            inline for (0..3) |k| {
+                flushRange(@intFromPtr(px), 256 * 256 * 4);
+                const unis = [2]u32{ mem_bus + off_table, @bitCast(c255) };
+                if (!run(bus(@intFromPtr(px)), 256, 256, .{ 0, 0, 0, 0 }, &one, off_test_shaders + k * 0x100, &unis)) return "a test job of the V3D failed";
+                cacheRange(.invalidate, @intFromPtr(px), 256 * 256 * 4);
+                for (0..256) |y| for (0..256) |x| {
+                    const p = px[(y * 256 + x) * 4 ..][0..4];
+                    var word: u32 = 0;
+                    for (0..4) |j| word |= @as(u32, p[j]) << lane[j];
+                    const a = tbl[x];
+                    const d: f32 = @floatFromInt(y);
+                    const o = c255 * a + d * (1 - a);
+                    const want: u32 = switch (k) {
+                        0 => @bitCast(o),
+                        1 => @intFromFloat(@round(o)),
+                        else => @intFromFloat(@trunc(o)),
+                    };
+                    if (k == 1 and word != @as(u32, @intFromFloat(@floor(o + 0.5)))) floor_diff += 1;
+                    if (word != want) {
+                        diff[k] += 1;
+                        if (first[k] == null) first[k] = .{ @intCast(x), @intCast(y), word, want };
+                    }
+                };
+            }
+        }
+    }
+    var n = (std.fmt.bufPrint(out, "pixels {d} bits {d} round {d} floor {d} trunc {d}", .{ alphas.len * colors.len * 65536, diff[0], diff[1], floor_diff, diff[2] }) catch return out).len;
+    for (first, 0..) |f, k| if (f) |v| {
+        n += (std.fmt.bufPrint(out[n..], " first{d} x {d} y {d} got {x} want {x}", .{ k, v[0], v[1], v[2], v[3] }) catch break).len;
+    };
+    return out[0..n];
 }
 
 test "the size of a fill" {
