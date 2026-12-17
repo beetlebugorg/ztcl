@@ -1,0 +1,1 @@
+- `regexp` with no match variables, as in `if {[regexp $re $line]}`, finds only the span of the match and skips the pass of the capture groups. A loop of such calls runs 2.5 times as fast (#2489).

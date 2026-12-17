@@ -1694,6 +1694,10 @@ pub const Matcher = struct {
     /// The index of `-start` is after the end of the text: the search
     /// starts at the end, and that place is not the start of a line.
     past_end: bool = false,
+    /// The groups that the caller reads, the whole match counted. With
+    /// 1, a search finds only the span of the match: no capture pass
+    /// (#2489).
+    want: usize = std.math.maxInt(usize),
     /// The count of characters from the end of the text to that index.
     /// Tcl adds it to each index that `regexp -indices` gives.
     shift: usize = 0,
@@ -2916,7 +2920,7 @@ pub const Matcher = struct {
         if (!m.re.has_backref) {
             span = try m.simulate(from);
             if (span) |b| {
-                if (m.re.ncap > 1) {
+                if (m.re.ncap > 1 and m.want > 1) {
                     try m.memoBits(b);
                     if (!try m.dissect(m.re.root, b[0], b[1])) @memset(m.spans, null);
                 }
@@ -3077,6 +3081,7 @@ pub fn cmdRegexp(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
     const re = try compile(it, try it.str(argv[i]), opts);
     const s = try it.str(argv[i + 1]);
     var m = try Matcher.init(it, re, s);
+    m.want = if (inl) re.ncap else vars.len;
     var out: std.ArrayList(Value) = .empty;
     var count: i64 = 0;
     var at: usize = 0;

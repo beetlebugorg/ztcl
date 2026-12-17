@@ -4982,6 +4982,19 @@ test "regexp: a text with a wide character keeps the offsets of its characters (
     });
 }
 
+test "regexp: no match variables, -all, -inline, and fewer variables than groups (#2489)" {
+    try check(&.{
+        .{ "regexp {(a)(b)?c} xxabcxx", "1" },
+        .{ "regexp -all {(\\d)(\\d)?} a12b3c456", "4" },
+        .{ "regexp -inline -all {(\\d)(\\d)?} a12b3c4", "12 1 2 3 3 {} 4 4 {}" },
+        .{ "list [regexp {(a)(b)(c)} xabcx m] $m", "1 abc" },
+        .{ "list [regexp {(a)(b)(c)} xabcx m g] $m $g", "1 abc a" },
+        .{ "regexp -all {a*} baaac", "3" },
+        .{ "regexp -all -start 2 {(x)} xxxx", "2" },
+        .{ "list [regexp -indices {(b+)} abbbc m g] $m $g", "1 {1 3} {1 3}" },
+    });
+}
+
 test "oo: an object in its destroy is still an object (#2383)" {
     try check(&.{
         .{ "set r {}; oo::class create C { variable x; constructor {} { trace add variable x unset [list apply {{s args} { lappend ::r [info object isa object $s] }} [self]] } }; [C new] destroy; set r", "1" },
