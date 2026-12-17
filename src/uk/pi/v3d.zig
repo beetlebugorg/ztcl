@@ -197,7 +197,7 @@ pub fn deinit() void {
     on = false;
 }
 
-var fail_buf: [160]u8 = undefined;
+var fail_buf: [320]u8 = undefined;
 
 /// Compiles the shader TEXT (`qpu/gen.zig`) into the memory of the
 /// driver at OFF, which has ROOM bytes. False when it does not compile
@@ -568,6 +568,9 @@ pub const max_programs = (off_tile_alloc - off_prim_shaders) / prim_room;
 /// The most uniforms of one item of a tile job.
 pub const max_uniforms = prim_uni / 4;
 var programs: usize = 0;
+/// The items of each program in the last tile job, for the reason of a
+/// job that does not end.
+var job_counts: [16]u16 = @splat(0);
 
 /// Compiles the shader TEXTS (`qpu/gen.zig`) as the programs of the
 /// tile jobs: an item of `submitTiles` names its program by its index in
@@ -609,8 +612,10 @@ pub fn submitTiles(pixels: usize, width: u32, height: u32, clear: [4]u8, items: 
     // the GPU and of a core.
     if (pixels % line != 0 or (@as(usize, width) * 4) % line != 0) return false;
     var n: usize = 0;
+    @memset(&job_counts, 0);
     for (items) |it| {
         if (it.program >= programs or it.uniforms.len > max_uniforms) return false;
+        if (it.program < job_counts.len) job_counts[it.program] +|= 1;
         const u: [*]volatile u32 = @ptrFromInt(at(off_prims_uni + n * prim_uni));
         for (it.uniforms, 0..) |v, k| u[k] = v;
         const shader: u32 = @intCast(off_prim_shaders + @as(usize, it.program) * prim_room);
@@ -642,7 +647,11 @@ pub fn waitTiles() bool {
     // After: a drop of the lines that a prefetch can have read meanwhile.
     tileLines(.invalidate, pending_pixels, pending_width, pending_height, pending_tiles[0..pending_n]);
     if (!ok) {
-        fail("a tile job of the V3D did not end");
+        var w = std.Io.Writer.fixed(&fail_buf);
+        w.print("a tile job of the V3D did not end: items of each program", .{}) catch {};
+        for (job_counts[0..@min(programs, job_counts.len)]) |c| w.print(" {d}", .{c}) catch {};
+        w.print("; ct0cs {x} ct1cs {x} pcs {x} bfc {x} rfc {x} errstat {x} dbge {x}", .{ stuck[0], stuck[1], stuck[4], stuck[5], stuck[6], stuck[7], stuck[8] }) catch {};
+        fail(w.buffered());
         return false;
     }
     jobs += 1;
