@@ -283,3 +283,17 @@ test "a script with the collector on still stops at the memory limit with its er
     try testing.expectError(error.TclError, r);
     try testing.expectEqualStrings("the script used too much memory", try it.str(it.result));
 }
+
+test "a collection gives the same memory count with the JIT on and off (ztcl#2482)" {
+    var used: [2]usize = undefined;
+    for ([_]bool{ true, false }, 0..) |jit, k| {
+        var it: tcl.Interp = undefined;
+        try host(&it, jit);
+        defer it.deinit();
+        if (it.jit) |s| s.options.threshold = 0;
+        _ = try evalStr(&it, "proc f {} {set i 0; while {$i<1} {set y [string repeat x 10]; incr i}}; f");
+        it.collect();
+        used[k] = it.counter.used;
+    }
+    try testing.expectEqual(used[0], used[1]);
+}

@@ -2059,7 +2059,7 @@ pub const Interp = struct {
         it.gc.manual = true;
         defer it.gc.manual = false;
         it.heap.roots_ctx = it;
-        if (gc.allowed(it)) @import("heap.zig").collect(it.heap);
+        if (gc.allowed(it)) collectClean(it, it.heap);
     }
 
     /// The limit check of a safe point. `trip` is at or above the limit:
@@ -2137,9 +2137,44 @@ pub const Interp = struct {
         @memset(@as(*volatile [scrub_bytes]u8, &buf), 0);
     }
 
+    /// Runs a collection with no stale word in its roots. The collector
+    /// scans the native stack and the chunks of the value stack
+    /// conservatively. A slot of the native frames of the collector
+    /// that it does not write, and a slot of a chunk above the top,
+    /// still hold a word of an earlier call: a value that the JIT and
+    /// the interpreter leave in different places, which kept a block or
+    /// a whole list of a returned proc alive in one mode only. So the
+    /// collection first clears both, and the two modes keep the same
+    /// blocks (#2482).
+    noinline fn collectClean(it: *Interp, h: *@import("heap.zig").Heap) void {
+        var root = it;
+        while (root.parent) |p| root = p;
+        clearSpare(root);
+        clearStack();
+        @import("heap.zig").collect(h);
+    }
+
+    /// Clears the slots of the value stack above the top, and the value
+    /// of each free cell, in each interpreter of the tree.
+    fn clearSpare(it: *Interp) void {
+        if (it.chunk < it.chunks.items.len) {
+            for (it.chunks.items[it.chunk..], it.chunk..) |c, k| {
+                const from = if (k == it.chunk) @min(it.top, c.len) else 0;
+                @memset(std.mem.sliceAsBytes(c[from..]), 0);
+            }
+        }
+        var c = it.free_vars;
+        while (c) |v| : (c = v.next_free) v.v = .undef;
+        for (it.kids.items) |k| clearSpare(k);
+    }
+
+    noinline fn clearStack() void {
+        var pad: [16 << 10]u8 = undefined;
+        @memset(@as([*]volatile u8, &pad)[0..pad.len], 0);
+    }
+
     noinline fn memPointBody(it: *Interp, vm_point: bool) Error!void {
         @branchHint(.cold);
-        const heap_mod = @import("heap.zig");
         const h = it.heap;
         var root = it;
         while (root.parent) |p| root = p;
@@ -2160,7 +2195,7 @@ pub const Interp = struct {
             defer it.gc.vm_point = false;
             h.roots_ctx = it;
             if (gc.allowed(it)) {
-                heap_mod.collect(h);
+                collectClean(it, h);
                 collected = h.mark_ok;
                 // The threshold counts the live bytes of the heap, and the
                 // counter all memory of the interpreter: the room before
