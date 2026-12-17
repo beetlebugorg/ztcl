@@ -110,7 +110,7 @@ pub fn counters() [1 + events.len]u64 {
 comptime {
     asm (
         \\.section .text
-        \\.globl tclos_irq_entry
+        \\.weak tclos_irq_entry
         \\.balign 4
         \\tclos_irq_entry:
         \\  sub sp, sp, #48

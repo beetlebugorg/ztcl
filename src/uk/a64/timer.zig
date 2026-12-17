@@ -51,6 +51,9 @@ pub fn toCount(micros: u64, rate: u64) u64 {
 }
 
 pub fn monoNow(_: ?*anyopaque) i64 {
+    // A driver, such as the mailbox, can ask for the time before the
+    // kernel calls `init`.
+    if (freq == 0) init();
     return toMicros(count(), freq);
 }
 

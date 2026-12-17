@@ -107,9 +107,13 @@ fn vectors() []const u8 {
             \\tclos_vectors:
             \\
         ;
-        // Entry 5 is the IRQ of the running code: it saves the registers
-        // and returns (`pi/probe.zig`). The other entries are faults.
-        for (0..16) |i| s = s ++ if (i == 5) ".balign 128\n  b tclos_irq_entry\n" else std.fmt.comptimePrint(
+        // Entry 5 is the IRQ of the running code: the probe of the Pi
+        // saves the registers and returns (`pi/probe.zig`). A kernel with
+        // no probe leaves the weak symbol undefined, so the linker makes
+        // the branch go to the next instruction, and entry 5 is a fault.
+        // The other entries are faults.
+        s = s ++ ".weak tclos_irq_entry\n";
+        for (0..16) |i| s = s ++ if (i == 5) ".balign 128\n  b tclos_irq_entry\n  mov x0, #5\n  b tclos_exc_entry\n" else std.fmt.comptimePrint(
             \\.balign 128
             \\  mov x0, #{d}
             \\  b tclos_exc_entry
