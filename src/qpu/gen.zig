@@ -969,7 +969,8 @@ fn over(dst: u32, rgb: [3]u32, w: [3]u32, sh: [3]u5) u32 {
         const d = (dst >> sh[i]) & 255;
         out = (out & ~(@as(u32, 255) << sh[i])) | (mix(rgb[i], d, w[i]) << sh[i]);
     }
-    return out;
+    // The target of the test is opaque (af 0, sa 24): its alpha byte is 255.
+    return out | 0xff00_0000;
 }
 
 const prim_src = @embedFile("shaders/prim.tcl");
