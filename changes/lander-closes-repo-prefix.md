@@ -1,0 +1,1 @@
+- The lander closes an issue that a commit names as `Closes REPO#N` or `Closes OWNER/REPO#N` of its own repo, as well as `Closes #N` (#2527).

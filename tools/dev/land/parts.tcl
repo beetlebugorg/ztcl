@@ -206,12 +206,23 @@ proc dev::land::issues {wt base head} {
     set text [exec git -C $wt log --format=%B $base..$head]
     # Only the forms "Closes #N", "Fixes #N", "Resolves #N", "Refs #N",
     # and "Part of #N" name an issue of the work. A bare "#15" can be the
-    # number of a test or of a TIP.
-    foreach {- verb n} [regexp -all -inline -nocase {\m(close[sd]?|fix(?:e[sd])?|resolve[sd]?|refs?|part of)\s+#(\d+)\M} $text] {
+    # number of a test or of a TIP. The number can have the name of the
+    # repo of the work in front, as "ztk#N" or "beetlebugorg/ztk#N"; an
+    # issue of another repo is not one of the work.
+    set repo [dev::land::repoName $wt]
+    set pre [expr {$repo eq "" ? "" : "(?:(?:\[\\w.-\]+/)?[regsub -all {\W} $repo {\\&}])?"}]
+    foreach {- verb n} [regexp -all -inline -nocase "\\m(close\[sd\]?|fix(?:e\[sd\])?|resolve\[sd\]?|refs?|part of)\\s+$pre#(\\d+)\\M" $text] {
         set closes [regexp -nocase {^(close|fix|resolve)} $verb]
         if {![dict exists $out $n] || $closes} {dict set out $n $closes}
     }
     return $out
+}
+
+# The name of the repo of the worktree WT, from the URL of origin: "ztk"
+# for git@github.com:beetlebugorg/ztk.git. "" with no origin.
+proc dev::land::repoName {wt} {
+    if {[catch {exec git -C $wt remote get-url origin} url]} {return ""}
+    return [file rootname [file tail [string trimright $url /]]]
 }
 
 # The text of stage N (1 the base, 2 main, 3 the branch) of a file with a

@@ -42,6 +42,12 @@ check lander core {
     sh [shellQuote [runner]] --allow file,channels,exec,env,clock --tclsh tests/dev/lander.tcl
 }
 
+# The issues of the commits of a land: "Closes #N" and "Closes REPO#N" of
+# the repo of the work (ztcl#2527).
+check land-issues core {
+    sh [shellQuote [runner]] --allow file,channels,exec,env --tclsh tests/dev/land-issues.tcl
+}
+
 # The AVR compiler (src/avr/): each script of tests/avr/ gives the same
 # output on the fake board in Tcl and in the simulator of each chip.
 check avr core {
