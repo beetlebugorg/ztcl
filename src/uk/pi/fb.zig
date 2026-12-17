@@ -51,6 +51,16 @@ pub const Framebuffer = struct {
     format: Format,
 };
 
+/// The last result of `open`, for `status`.
+var opened: ?Framebuffer = null;
+var status_buf: [64]u8 = undefined;
+var status_text: []const u8 = "no framebuffer";
+
+/// Class display: the size and format of the framebuffer.
+pub fn status() []const u8 {
+    return status_text;
+}
+
 pub const default_width: u32 = 800;
 pub const default_height: u32 = 480;
 
@@ -94,6 +104,8 @@ pub fn open(width: u32, height: u32) ?Framebuffer {
     if (!mailbox.call(&buf)) return null;
     const f = answer(&buf) orelse return null;
     mmu.setUncached(f.base, f.base + f.size);
+    opened = f;
+    status_text = std.fmt.bufPrint(&status_buf, "framebuffer {d}x{d} {s}", .{ f.width, f.height, @tagName(f.format) }) catch "framebuffer";
     return f;
 }
 

@@ -39,6 +39,11 @@ const seconds = 15;
 const quiet_us = 120_000_000;
 
 var on = std.atomic.Value(bool).init(false);
+
+/// Class watchdog: whether the timer runs.
+pub fn status() []const u8 {
+    return if (on.load(.acquire)) "watchdog on, 15 s" else "watchdog off";
+}
 var beats = std.atomic.Value(u32).init(0);
 var seen: u32 = 0;
 var seen_at: i64 = 0;

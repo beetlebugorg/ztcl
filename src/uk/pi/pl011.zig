@@ -25,9 +25,10 @@
 const std = @import("std");
 const board = @import("board.zig");
 const Spin = @import("../pool.zig").Spin;
+const Bus = @import("../bus.zig").Bus;
 
-const gpio = board.peri_base + 0x20_0000;
-const uart = board.peri_base + 0x20_1000;
+const gpio: Bus = .{ .base = board.peri_base + 0x20_0000 };
+const uart: Bus = .{ .base = board.peri_base + 0x20_1000 };
 
 const GPFSEL1 = 0x04;
 const GPPUD = 0x94;
@@ -44,10 +45,6 @@ const ICR = 0x44;
 
 pub const baud: u32 = 115_200;
 
-fn reg(addr: usize) *volatile u32 {
-    return @ptrFromInt(addr);
-}
-
 fn wait(cycles: usize) void {
     for (0..cycles) |_| asm volatile ("nop");
 }
@@ -60,32 +57,39 @@ pub fn divisor(clock: u32, rate: u32) struct { ibrd: u32, fbrd: u32 } {
 }
 
 pub fn init() void {
-    reg(uart + CR).* = 0;
+    uart.write(CR, 0);
     // ALT0 is 0b100 in the three bits of each pin: bits 12 to 14 for
     // GPIO 14 and bits 15 to 17 for GPIO 15.
-    var sel = reg(gpio + GPFSEL1).*;
-    sel &= ~@as(u32, 0o77 << 12);
-    sel |= (4 << 12) | (4 << 15);
-    reg(gpio + GPFSEL1).* = sel;
-    reg(gpio + GPPUD).* = 0;
+    gpio.setField(GPFSEL1, 12, 6, 0o44);
+    gpio.write(GPPUD, 0);
     wait(150);
-    reg(gpio + GPPUDCLK0).* = (1 << 14) | (1 << 15);
+    gpio.write(GPPUDCLK0, (1 << 14) | (1 << 15));
     wait(150);
-    reg(gpio + GPPUDCLK0).* = 0;
-    reg(uart + ICR).* = 0x7ff;
+    gpio.write(GPPUDCLK0, 0);
+    uart.write(ICR, 0x7ff);
     const d = divisor(board.uart_clock, baud);
-    reg(uart + IBRD).* = d.ibrd;
-    reg(uart + FBRD).* = d.fbrd;
+    uart.write(IBRD, d.ibrd);
+    uart.write(FBRD, d.fbrd);
     // WLEN = 0b11 (8 bits), FEN (the FIFOs).
-    reg(uart + LCRH).* = (3 << 5) | (1 << 4);
-    reg(uart + IMSC).* = 0;
+    uart.write(LCRH, (3 << 5) | (1 << 4));
+    uart.write(IMSC, 0);
     // UARTEN, TXE, RXE.
-    reg(uart + CR).* = (1 << 0) | (1 << 8) | (1 << 9);
+    uart.write(CR, (1 << 0) | (1 << 8) | (1 << 9));
+}
+
+/// The line of the console for the stats.
+pub fn status() []const u8 {
+    return if (use_queue.load(.acquire)) "pl011 115200, queued" else "pl011 115200";
+}
+
+/// TXFF: the FIFO of the transmitter is full.
+fn full() bool {
+    return uart.read(FR) & (1 << 5) != 0;
 }
 
 pub fn putc(c: u8) void {
-    while (reg(uart + FR).* & (1 << 5) != 0) {}
-    reg(uart + DR).* = c;
+    while (full()) {}
+    uart.write(DR, c);
 }
 
 /// The bytes that wait for the FIFO. Each core puts bytes in, one at a
@@ -140,7 +144,17 @@ pub fn queued() void {
 
 /// Gives the FIFO the bytes that it has room for.
 pub fn drain() void {
-    while (reg(uart + FR).* & (1 << 5) == 0) reg(uart + DR).* = queue.take() orelse return;
+    _ = poll();
+}
+
+/// `drain` for the class: true when a byte went to the FIFO.
+pub fn poll() bool {
+    var any = false;
+    while (!full()) {
+        uart.write(DR, queue.take() orelse return any);
+        any = true;
+    }
+    return any;
 }
 
 /// Writes the bytes of the queue, and from now on each write waits for

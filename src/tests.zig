@@ -30,6 +30,7 @@ test {
     _ = @import("uk/pi/watchdog.zig");
     _ = @import("uk/pi/pwm.zig");
     _ = @import("uk/bus.zig");
+    _ = @import("uk/class.zig");
     _ = @import("uk/pi/qpu.zig");
     _ = @import("uk/pi/v3d.zig");
     _ = @import("text/bidi.zig");

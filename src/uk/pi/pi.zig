@@ -34,8 +34,25 @@ pub const timer = @import("../a64/timer.zig");
 pub const boot = @import("../a64/boot.zig");
 pub const heap = @import("../heap.zig");
 
+pub const class = @import("../class.zig");
+
+/// The drivers of the board, one for each class. The build stops when a
+/// driver lacks a function of its class (`class.zig`).
+pub const drivers = struct {
+    pub const console = uart;
+    pub const display = fb;
+    pub const net = wifi;
+    pub const servo = pwm;
+    pub const dog = watchdog;
+};
+
 comptime {
     _ = boot;
+    class.check(.console, drivers.console);
+    class.check(.display, drivers.display);
+    class.check(.net, drivers.net);
+    class.check(.servo, drivers.servo);
+    class.check(.watchdog, drivers.dog);
 }
 
 /// `std.heap.page_allocator` of the image: the board has no pages of an

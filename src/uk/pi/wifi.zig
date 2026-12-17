@@ -481,7 +481,7 @@ var keyed = false;
 var join_fail: u32 = 0;
 
 /// Reads the frames that the chip has, and handles the events.
-fn poll() bool {
+fn pollChip() bool {
     var any = false;
     while (f2Recv()) |f| {
         any = true;
@@ -629,8 +629,9 @@ fn dataFrame(d: []u8) void {
     net.rx(d[off..]);
 }
 
-/// Sends an Ethernet frame on channel 2, after a BDC header (version 2).
-pub fn sendEth(f: []const u8) bool {
+/// Class net: sends an Ethernet frame on channel 2, after a BDC header
+/// (version 2).
+pub fn send(f: []const u8) bool {
     var b: [1600]u8 = undefined;
     if (4 + f.len > b.len) return false;
     b[0] = 0x20;
@@ -645,53 +646,79 @@ pub fn sendEth(f: []const u8) bool {
 /// resets the board.
 const chip_mute_limit = 30;
 
-/// The loop of the Wi-Fi core after the join: the frames of the chip and
-/// the work of `net`. It does not return.
+// The state of the loop of `serve` and `poll`.
+var serve_ssid: []const u8 = "";
+var next_show: i64 = 0;
+var show_bufs: [2][240]u8 = undefined;
+var show_which: usize = 0;
+/// The seconds in a row with no answer from the chip. The loop of a dead
+/// chip runs on, so it stops the watchdog ticks: the board then resets
+/// and joins again, and the host can reach it.
+var mute: u32 = 0;
+
+/// The loop of the Wi-Fi core after the join: `poll`, and a short wait
+/// when it found no work. It does not return.
 pub fn serve(ssid: []const u8) noreturn {
-    var mac: [6]u8 = undefined;
-    if (getVar("cur_etheraddr", &mac)) net.mac = mac;
-    net.send = sendEth;
+    var addr: [6]u8 = undefined;
+    if (getVar("cur_etheraddr", &addr)) net.mac = addr;
+    net.send = send;
+    serve_ssid = ssid;
     // No power save, also after the join: the join can turn it on again.
     _ = iovarU32("mpc", 0);
     _ = setU32(wlc_set_pm, 0);
-    var next_show: i64 = 0;
-    var bufs: [2][240]u8 = undefined;
-    var which: usize = 0;
-    // The seconds in a row with no answer from the chip. The loop of a
-    // dead chip runs on, so it stops the watchdog ticks: the board then
-    // resets and joins again, and the host can reach it.
-    var mute: u32 = 0;
     // This core has time for the serial line.
     uart.queued();
     while (true) {
-        uart.drain();
-        const busy = poll();
-        loops +%= 1;
-        @import("chain.zig").parkPoint();
-        if (loops % 64 == 0 and mute < chip_mute_limit) watchdog.tick();
-        const now = timer.monoNow(null);
-        net.tick(now);
-        // The status each second, from two buffers: the other cores read
-        // the one that this core does not write.
-        if (net.bound() and now >= next_show) {
-            next_show = now + 1_000_000;
-            if (getI32(wlc_get_rssi)) |v| {
-                rssi = v;
-                mute = 0;
-            } else {
-                rssi = 0;
-                mute += 1;
-            }
-            rate = getI32(wlc_get_rate) orelse 0;
-            pm = getI32(wlc_get_pm) orelse -1;
-            which = 1 - which;
-            var tmp: [220]u8 = undefined;
-            setStatus(std.fmt.bufPrint(&bufs[which], "{s} {s}", .{ ssid, net.describe(&tmp) }) catch "bound");
-        }
         // A wait only when no frame came: a wait after each frame lets
         // the queue of the chip fill, and it drops frames.
-        if (!busy) delayUs(200);
+        if (!poll()) delayUs(200);
     }
+}
+
+/// One turn of the loop of the Wi-Fi core (class net): the serial line,
+/// the frames of the chip, the stack, the watchdog, and the status each
+/// second. True when a frame came.
+pub fn poll() bool {
+    uart.drain();
+    const busy = pollChip();
+    loops +%= 1;
+    @import("chain.zig").parkPoint();
+    if (loops % 64 == 0 and mute < chip_mute_limit) watchdog.tick();
+    const now = timer.monoNow(null);
+    net.tick(now);
+    // The status each second, from two buffers: the other cores read the
+    // one that this core does not write.
+    if (net.bound() and now >= next_show) {
+        next_show = now + 1_000_000;
+        if (getI32(wlc_get_rssi)) |v| {
+            rssi = v;
+            mute = 0;
+        } else {
+            rssi = 0;
+            mute += 1;
+        }
+        rate = getI32(wlc_get_rate) orelse 0;
+        pm = getI32(wlc_get_pm) orelse -1;
+        show_which = 1 - show_which;
+        var tmp: [220]u8 = undefined;
+        setStatus(std.fmt.bufPrint(&show_bufs[show_which], "{s} {s}", .{ serve_ssid, net.describe(&tmp) }) catch "bound");
+    }
+    return busy;
+}
+
+/// Class net: the address of the chip.
+pub fn mac() [6]u8 {
+    return net.mac;
+}
+
+/// Class net: the link is up and the board has an address.
+pub fn link() bool {
+    return net.bound();
+}
+
+/// Class net: the state of the chip and the link, as text.
+pub fn status() []const u8 {
+    return statusText();
 }
 
 /// Step 3: a join of a WPA2 network, with the supplicant of the firmware.
@@ -744,7 +771,7 @@ fn join(ssid: []const u8, pass: []const u8) bool {
     }
     const t0 = timer.monoNow(null);
     while (timer.monoNow(null) - t0 < 15_000_000) {
-        _ = poll();
+        _ = pollChip();
         if (join_fail != 0) {
             setStatus(std.fmt.bufPrint(&status_buf, "join failed, status {d}", .{join_fail - 1}) catch "join failed");
             return false;

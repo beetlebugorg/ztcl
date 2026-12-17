@@ -27,6 +27,11 @@ const CM_DIV = 0xa4;
 
 var on = false;
 
+/// Class servo: the state of the PWM.
+pub fn status() []const u8 {
+    return if (on) "pwm on GPIO 18, 50 Hz" else "pwm off";
+}
+
 /// Starts the PWM on GPIO 18 for a servo.
 pub fn initServo() void {
     // GPIO 18 to ALT5 (PWM0): GPFSEL1, bits 24 to 26, value 2.

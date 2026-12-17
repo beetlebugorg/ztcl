@@ -29,7 +29,7 @@ pub const script_port: u16 = 5141;
 /// The most bytes of a UDP payload that one frame of the driver carries.
 pub const max_payload = 512 - 12 - 4 - 42;
 
-/// The function that sends a frame: `wifi.sendEth`.
+/// The function that sends a frame: `send` of the net driver.
 pub var send: ?*const fn (frame: []const u8) bool = null;
 
 pub var mac: [6]u8 = .{ 0, 0, 0, 0, 0, 0 };
