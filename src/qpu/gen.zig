@@ -759,6 +759,81 @@ test "the board test of the blend gives the CPU result in each mode" {
     }
 }
 
+/// The glyph of the CPU raster for one pixel of an opaque target
+/// (`raster.drawGlyph` and `raster.blend` of ztk), on the bytes R, G, B.
+fn cpuGlyph(px: *[4]u8, rgb: [3]f32, fa: f32, op: f32, cov: u8) void {
+    if (cov == 0) return;
+    const a = fa * (@as(f32, @floatFromInt(cov)) / 255) * op;
+    if (!(a > 0)) return;
+    const ia = 1 - a;
+    inline for (0..3) |i| {
+        const d: f32 = @floatFromInt(px[i]);
+        const o = rgb[i] * 255 * a + d * ia;
+        px[i] = @intFromFloat(std.math.clamp(@round(o), 0, 255));
+    }
+}
+
+test "the glyph shader gives the bytes of the CPU raster" {
+    var arena = std.heap.ArenaAllocator.init(std.testing.allocator);
+    defer arena.deinit();
+    const sh = try testCompile(arena.allocator(), @embedFile("shaders/glyph.tcl"));
+    try std.testing.expectEqual(@as(u32, 11), sh.uniforms);
+    var prng = std.Random.DefaultPrng.init(2437);
+    const rnd = prng.random();
+    // Memory: the page of 64 by 64 texels, then the table.
+    const base: u32 = 0xC000_0000;
+    const size = 64;
+    var mem: [size * size + 1024]u8 = undefined;
+    for (mem[0 .. size * size]) |*t| t.* = switch (rnd.uintLessThan(u8, 4)) {
+        0 => 0,
+        1 => 255,
+        else => rnd.int(u8),
+    };
+    // The bytes of a pixel in memory sit at these bits of the word.
+    const lanes_of = [_][4]u5{ .{ 0, 8, 16, 24 }, .{ 16, 8, 0, 24 } };
+    for (0..200) |round| {
+        const rgb = [3]f32{ rnd.float(f32), @as(f32, @floatFromInt(rnd.int(u8))) / 255, if (round % 3 == 0) 1 else 0 };
+        const fa: f32 = if (round % 4 == 0) 1 else rnd.float(f32);
+        const op: f32 = if (round % 5 == 0) 1 else rnd.float(f32);
+        const lane = lanes_of[round % 2];
+        for (0..256) |cov| {
+            const t = fa * (@as(f32, @floatFromInt(cov)) / 255) * op;
+            std.mem.writeInt(u32, mem[size * size + cov * 4 ..][0..4], @bitCast(t), .little);
+        }
+        const dx = rnd.intRangeAtMost(i32, 0, 40);
+        const dy = rnd.intRangeAtMost(i32, 0, 40);
+        const x0 = rnd.intRangeAtMost(u32, 0, 7);
+        const y = rnd.intRangeAtMost(u32, 0, 23);
+        var b: sim.Batch = .{
+            .x = lanesOf(x0),
+            .y = @splat(y),
+            .color = undefined,
+            .uniforms = &.{ base, size, @bitCast(dx - @as(i32, 0)), @bitCast(dy), base + size * size, @bitCast(rgb[0] * 255), @bitCast(rgb[1] * 255), @bitCast(rgb[2] * 255), lane[0], lane[1], lane[2] },
+            .mem = &mem,
+            .mem_base = base,
+        };
+        var want: [16][4]u8 = undefined;
+        for (0..16) |l| {
+            for (&want[l]) |*c| c.* = rnd.int(u8);
+            var w: u32 = 0;
+            for (0..4) |j| w |= @as(u32, want[l][j]) << lane[j];
+            b.color[l] = w;
+            const tx: usize = @intCast(@as(i32, @intCast(x0 + l)) + dx);
+            const ty: usize = @intCast(@as(i32, @intCast(y)) + dy);
+            cpuGlyph(&want[l], rgb, fa, op, mem[ty * size + tx]);
+        }
+        sim.run(sh.code, &b) catch |e| {
+            std.debug.print("{s} at {d}\n", .{ b.why, b.at });
+            return e;
+        };
+        for (0..16) |l| {
+            var w: u32 = 0;
+            for (0..4) |j| w |= @as(u32, want[l][j]) << lane[j];
+            try std.testing.expectEqual(w, b.color[l]);
+        }
+    }
+}
+
 test "an if writes only the lanes of its condition" {
     var arena = std.heap.ArenaAllocator.init(std.testing.allocator);
     defer arena.deinit();
