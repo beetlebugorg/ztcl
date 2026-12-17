@@ -452,6 +452,12 @@ const Gen = struct {
 };
 
 pub fn build(a: std.mem.Allocator, prog: front.Program, diag: *front.Diag) Error!Shader {
+    const g = try lowerProg(a, prog, diag);
+    return .{ .code = try emit(a, g.ops.items, g.nv, diag), .uniforms = g.uniforms };
+}
+
+/// The ops of the program PROG, before the places of the values.
+fn lowerProg(a: std.mem.Allocator, prog: front.Program, diag: *front.Diag) Error!Gen {
     if (prog.arrays.len != 0) {
         diag.line = prog.arrays[0].line;
         diag.msg = "a shader has no arrays";
@@ -472,7 +478,102 @@ pub fn build(a: std.mem.Allocator, prog: front.Program, diag: *front.Diag) Error
         diag.msg = "a shader ends with qpu write COLOR";
         return error.Subset;
     }
-    return .{ .code = try emit(a, g.ops.items, g.nv, diag), .uniforms = g.uniforms };
+    return g;
+}
+
+/// The support code of the Zig that `compileZig` writes.
+pub const lanes_src = @embedFile("lanes.zig");
+
+/// Writes the shader TEXT as a Zig function NAME of 16 lanes, for the
+/// CPU, in OUT:
+///
+///     pub fn NAME(u: []const u32, x: V, y: V, tile: V, mem: Mem) V
+///
+/// with the uniforms U, the pixel X and Y of each lane, the tile color
+/// of each lane, and the memory of `qpu load`. It gives the color that
+/// `qpu write` writes. The ops are those of the QPU code, in the same
+/// order, with the functions of `lanes.zig`: the same bits as the QPU.
+/// The file needs `lanes_src` before the functions, one time.
+pub fn compileZig(a: std.mem.Allocator, text: []const u8, name: []const u8, out: *std.ArrayList(u8), diag: *front.Diag) Error!void {
+    const it = try a.create(Interp);
+    try it.init(a);
+    defer it.deinit();
+    const prog = try front.check(it, a, &profile, text, diag);
+    const g = try lowerProg(a, prog, diag);
+    try out.print(a, "pub fn {s}(u: []const u32, x: V, y: V, tile: V, mem: Mem) V {{\n", .{name});
+    try out.print(a, "    var v: [{d}]V = undefined;\n    var z: B = @splat(false);\n    var n: B = @splat(false);\n    var r4: V = @splat(0);\n    var tmu: V = @splat(0);\n    var res: V = @splat(0);\n", .{@max(g.nv, 1)});
+    var uni: u32 = 0;
+    for (g.ops.items) |o| {
+        var srcs: [2][]const u8 = undefined;
+        for ([2]Src{ o.a, o.b }, 0..) |src, k| {
+            srcs[k] = switch (src) {
+                .v => |i| try std.fmt.allocPrint(a, "v[{d}]", .{i}),
+                .imm => |c| try std.fmt.allocPrint(a, "splat(0x{x})", .{sim.smallImm(c).?}),
+                // One read of the uniform for each op, as on the QPU.
+                .uni => try std.fmt.allocPrint(a, "splat(u[{d}])", .{uni}),
+                .px => "x",
+                .py => "y",
+                .r4 => "r4",
+            };
+        }
+        if (o.a == .uni or o.b == .uni) uni += 1;
+        const busy = switch (o.unit) {
+            .add => o.add != .nop,
+            .mul => o.mul != .nop,
+            .ldi => true,
+        };
+        if (busy) {
+            const expr = switch (o.unit) {
+                .add => try std.fmt.allocPrint(a, "@\"{s}\"({s}, {s})", .{ @tagName(o.add), srcs[0], srcs[1] }),
+                .mul => try std.fmt.allocPrint(a, "@\"{s}\"({s}, {s})", .{ @tagName(o.mul), srcs[0], srcs[1] }),
+                .ldi => try std.fmt.allocPrint(a, "splat(0x{x})", .{o.imm32}),
+            };
+            const dst: []const u8 = switch (o.dst) {
+                .none => "_",
+                .v => |i| try std.fmt.allocPrint(a, "v[{d}]", .{i}),
+                .tlb => "res",
+                .tmu => "tmu",
+            };
+            const cond: ?[]const u8 = switch (o.cond) {
+                .always => null,
+                .zs => "z",
+                .zc => "!z",
+                .ns => "n",
+                .nc => "!n",
+                else => {
+                    diag.line = o.line;
+                    diag.msg = "the CPU writer has no such condition";
+                    return error.Subset;
+                },
+            };
+            if (o.sf or cond != null) {
+                try out.print(a, "    {{\n        const t = {s};\n", .{expr});
+                if (cond) |c| {
+                    if (o.dst != .none) try out.print(a, "        {s} = @select(u32, {s}{s}, t, {s});\n", .{ dst, if (c[0] == '!') "!" else "", c[if (c[0] == '!') 1 else 0..], dst });
+                } else if (o.dst != .none) try out.print(a, "        {s} = t;\n", .{dst});
+                if (o.sf) {
+                    const float = switch (o.unit) {
+                        .add => switch (o.add) {
+                            .fadd, .fsub, .fmin, .fmax, .itof => true,
+                            else => false,
+                        },
+                        .mul => o.mul == .fmul,
+                        .ldi => false,
+                    };
+                    try out.print(a, "        z = zero(t, {});\n        n = neg(t);\n", .{float});
+                }
+                try out.print(a, "    }}\n", .{});
+            } else if (o.dst != .none) {
+                try out.print(a, "    {s} = {s};\n", .{ dst, expr });
+            }
+        }
+        switch (o.sig) {
+            .tmu0_load => try out.print(a, "    r4 = load(mem, tmu);\n", .{}),
+            .color_load => try out.print(a, "    r4 = tile;\n", .{}),
+            else => {},
+        }
+    }
+    try out.print(a, "    _ = &v;\n    _ = &z;\n    _ = &n;\n    _ = &r4;\n    _ = &tmu;\n    _ = .{{ u, x, y, tile, mem }};\n    return res;\n}}\n", .{});
 }
 
 /// The place of a value.

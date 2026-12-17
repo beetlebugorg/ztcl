@@ -87,7 +87,7 @@ fn bad(b: *Batch, at: usize, why: []const u8, e: Error) Error {
 }
 
 /// The float of the small immediate CODE, or the int.
-fn smallImm(code: u32) ?u32 {
+pub fn smallImm(code: u32) ?u32 {
     return switch (code) {
         0...15 => code,
         16...31 => @bitCast(@as(i32, @intCast(code)) - 32),

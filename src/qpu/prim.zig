@@ -51,7 +51,7 @@ pub const texts = struct {
 
 /// The shader of a kind, in the order of `Kind` and of `texts`.
 pub fn shaderIndex(k: Kind) usize {
-    return @intFromEnum(k);
+    return @backingInt(k);
 }
 
 pub const max_uniforms = 24;
@@ -65,9 +65,9 @@ pub fn uniforms(p: *const Prim, bus: *const fn (u64) u32, sh: [3]u32, out: *[max
         .fill => &.{ c[0], c[1], c[2], p.a, sh[0], sh[1], sh[2] },
         .mask, .lcd => &.{ c[0], c[1], c[2], p.a, sh[0], sh[1], sh[2], bus(p.m_addr), p.m_sx, p.m_sy, p.x0, p.y0 },
         .tex, .texmask, .bilin => &.{
-            p.a,           sh[0],    sh[1],                            sh[2],                                        p.x0,            p.y0,
-            bus(p.t_addr), p.t_w,    p.t_h,                            p.t_stride,                                   @bitCast(p.tu0), @bitCast(p.tv0),
-            p.ux.mag,      p.ux.neg, p.uy.mag,                         p.uy.neg,                                     p.vx.mag,        p.vx.neg,
+            p.a,           sh[0],    sh[1],                                                              sh[2],                                        p.x0,            p.y0,
+            bus(p.t_addr), p.t_w,    p.t_h,                                                              p.t_stride,                                   @bitCast(p.tu0), @bitCast(p.tv0),
+            p.ux.mag,      p.ux.neg, p.uy.mag,                                                           p.uy.neg,                                     p.vx.mag,        p.vx.neg,
             p.vy.mag,      p.vy.neg, if (p.kind == .bilin) p.edge else @intFromBool(p.kind == .texmask), if (p.kind == .texmask) bus(p.m_addr) else 0, p.m_sx,          p.m_sy,
         },
     };
