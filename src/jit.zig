@@ -275,14 +275,12 @@ fn newGen() u64 {
 
 /// Turns the JIT on for `it`. Returns false and changes no state when
 /// the build has no JIT, the layout probe fails, or the system has no
-/// executable memory. A build with the precise roots of WebAssembly
-/// (`-Dgc-precise`) has no JIT.
+/// executable memory.
 /// Why an interpreter runs with no JIT, for `--jit-stats` and the
 /// embedder. A script cannot read it.
 pub const Availability = enum {
     on,
-    /// The target has no backend, or the build has `-Djit=false` or
-    /// `-Dgc-precise`.
+    /// The target has no backend, or the build has `-Djit=false`.
     not_built,
     /// The system refused executable memory, or the layout probe failed:
     /// for example SELinux `deny_execmem`, `PR_SET_MDWE`, or a hardened

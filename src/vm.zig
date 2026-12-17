@@ -2304,7 +2304,7 @@ pub fn run(it: *Interp, code: *Code) Error!Value {
 pub inline fn runInline(it: *Interp, code: *Code) Error!Value {
     // A call from a script with machine code that is ready takes the
     // short entry. A host entry (nest 0) takes the full path.
-    if (jit.built and !gc.precise and it.jit != null and it.nest != 0 and code.jit_state == .ready) {
+    if (jit.built and it.jit != null and it.nest != 0 and code.jit_state == .ready) {
         if (jit.readyFn(it, code)) |f| return runReady(it, code, f, false);
     }
     return runFull(it, code);
@@ -2314,7 +2314,7 @@ pub inline fn runInline(it: *Interp, code: *Code) Error!Value {
 /// body: the machine code starts at address 0 with no check of the
 /// entry table.
 pub inline fn runStart(it: *Interp, code: *Code) Error!Value {
-    if (jit.built and !gc.precise and it.jit != null and it.nest != 0 and code.jit_state == .ready) {
+    if (jit.built and it.jit != null and it.nest != 0 and code.jit_state == .ready) {
         if (jit.readyFn(it, code)) |f| return runReady(it, code, f, true);
     }
     return runFull(it, code);
@@ -2323,10 +2323,24 @@ pub inline fn runStart(it: *Interp, code: *Code) Error!Value {
 /// `run` for machine code that is ready, not at a host entry. The
 /// checks and the limits are those of `runFull`.
 inline fn runReady(it: *Interp, code: *Code, f: *jit.Fn, comptime start: bool) Error!Value {
+    const clean = gc.precise and it.gc.token;
+    if (gc.precise) it.gc.token = false;
     try it.checkNative();
     if (it.nest >= it.max_nest) return it.fail("too many nested evaluations (infinite loop?)", .{});
     it.nest += 1;
     defer it.nest -= 1;
+    // The clean chain of a precise build, as in `runFull`: the code of
+    // the JIT keeps each value on the word stack or in a cell (#2526).
+    const outer_clean = it.gc.clean_nest;
+    const pin_mark = if (gc.precise) it.gc.pins.items.len else 0;
+    defer if (clean) {
+        it.gc.clean_nest = outer_clean;
+        it.gc.pins.items.len = pin_mark;
+    };
+    if (clean) {
+        try it.pin(@intFromPtr(code));
+        it.gc.clean_nest = it.nest;
+    }
     const mark = it.stackMark();
     defer it.stackRelease(mark);
     const stack = try it.stackAllocPub(code.max_stack);
@@ -3216,8 +3230,8 @@ inline fn tailDropped(f: *Frame, code: *const Code, i: *const Ins) bool {
 
 /// `opInvoke` for a site whose cached command is valid: the JIT checks
 /// `resolved`, `epoch`, and `ns` of the site inline, as `resolve` does.
-/// The JIT never runs with the precise roots, and that build takes the
-/// full path. A shared inline part made `exec` longer: 1.3 % more
+/// A build with precise roots takes the full path of `opInvoke`, which
+/// keeps the clean chain (`Interp.markDirect`). A shared inline part made `exec` longer: 1.3 % more
 /// instructions for bench/foreach.tcl.
 pub fn opInvokeCached(it: *Interp, code: *const Code, stack: [*]Value, sp: u32, i: *const Ins) Error!void {
     if (gc.precise) return opInvoke(.no, it, it.frame, code, stack, sp, i);

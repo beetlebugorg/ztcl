@@ -50,9 +50,9 @@ test "the JIT is on by default when the build and the system have it" {
     var it: Interp = undefined;
     try it.init(testing.allocator);
     defer it.deinit();
-    const want = jit.built and !tcl.gc.precise and mem.selfTest();
+    const want = jit.built and mem.selfTest();
     try testing.expectEqual(want, it.jit != null);
-    try testing.expectEqual(if (want) jit.Availability.on else if (jit.built and !tcl.gc.precise) jit.Availability.refused else jit.Availability.not_built, it.jitState());
+    try testing.expectEqual(if (want) jit.Availability.on else if (jit.built) jit.Availability.refused else jit.Availability.not_built, it.jitState());
     if (want) try testing.expect(it.jit.?.options.tier2);
     _ = try it.eval("proc f {x} {expr {$x + 1}}; f 1; f 2");
     it.disableJit();
@@ -66,8 +66,7 @@ test "enableJit follows the build, and reset keeps the state" {
     const it = try newInterp();
     defer freeInterp(it);
     const on = it.enableJit(.{});
-    // A gc-precise build has no JIT: enable returns false.
-    try testing.expectEqual(jit.built and !tcl.gc.precise, on);
+    try testing.expectEqual(jit.built, on);
     if (!on) {
         try testing.expect(it.jit == null);
         return;
