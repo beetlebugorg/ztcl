@@ -78,6 +78,25 @@ test "enableJit follows the build, and reset keeps the state" {
     try testing.expectEqual(@as(i64, 42), v.asInt().?);
 }
 
+test "a proc compiles again after a flush" {
+    if (!jit.built) return error.SkipZigTest;
+    var it: Interp = undefined;
+    try it.init(testing.allocator);
+    defer it.deinit();
+    if (!jit.enable(&it, .{ .threshold = 1 })) return error.SkipZigTest;
+    _ = try it.eval("proc f {} { set s 0; for {set i 0} {$i < 50} {incr i} {incr s $i}; return $s }");
+    try testing.expectEqualStrings("1225", try it.str(try it.eval("f")));
+    const s = it.jit.?;
+    const before = s.stats.compiled;
+    try testing.expect(before > 0);
+    // More flushes than the state keeps generations for: the last counts.
+    for (0..20) |k| {
+        jit.flush(&it);
+        try testing.expectEqualStrings("1225", try it.str(try it.eval("f")));
+        try testing.expect(s.stats.compiled >= before + k + 1);
+    }
+}
+
 test "a child has the JIT only when its parent has it" {
     for ([_]bool{ false, true }) |want| {
         const it = try newInterp();

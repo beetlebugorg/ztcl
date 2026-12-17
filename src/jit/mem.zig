@@ -448,9 +448,11 @@ pub const Region = struct {
         return at[0..code.len];
     }
 
-    /// The copy and the flush of the instruction cache on the Pi.
+    /// The copy and the flush of the instruction cache on the Pi. The
+    /// region has no protection, so a function needs no page of its own:
+    /// it starts at a cache line.
     fn appendPi(r: *Region, code: []const u8) ?[]const u8 {
-        const len = std.mem.alignForward(usize, code.len, r.page);
+        const len = std.mem.alignForward(usize, code.len, 64);
         const end = std.math.add(usize, r.used, len) catch return null;
         if (end > r.limit) return null;
         const at = r.base + r.used;

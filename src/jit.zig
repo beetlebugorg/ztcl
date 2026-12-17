@@ -164,6 +164,10 @@ pub const State = struct {
     /// The generation of the compiled functions. Each flush and each new
     /// state gets a new number from `next_gen`.
     gen: u64,
+    /// The generations that `flush` of this state ended, the last 16. A
+    /// proc of one of them compiles again.
+    flushed: [16]u64 = @splat(0),
+    flushes: u32 = 0,
     /// The facts of the layout probe.
     layout: layout_mod.Layout,
     /// The executable region. The first compile reserves it.
@@ -460,6 +464,8 @@ pub fn flush(it: *Interp) void {
     if (s.region) |*r| r.deinit();
     s.region = null;
     s.uncharge();
+    s.flushed[s.flushes % s.flushed.len] = s.gen;
+    s.flushes += 1;
     s.gen = newGen();
 }
 
@@ -498,9 +504,13 @@ pub fn prepare(it: *Interp, code: *vm.Code) ?*Fn {
     switch (code.jit_state) {
         .ready => {
             // A function of another generation or another state is never
-            // read. The code then stays in the interpreter.
-            if (code.jit_gen != s.gen) return null;
-            return @ptrCast(@alignCast(code.jit.?));
+            // read. The code of another state stays in the interpreter:
+            // two states that share it would compile it in turn. The code
+            // that `flush` of this state freed compiles again.
+            if (code.jit_gen == s.gen) return @ptrCast(@alignCast(code.jit.?));
+            if (std.mem.indexOfScalar(u64, &s.flushed, code.jit_gen) == null) return null;
+            code.jit = null;
+            code.jit_state = .untried;
         },
         .failed => return null,
         .untried => {},
