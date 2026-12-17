@@ -153,10 +153,16 @@ var mem_handle: u32 = 0;
 
 /// Turns on the V3D and tests it. Call it once, after the MMU is on.
 pub fn init() void {
-    // On, then a pulse of the reset line: a kernel before this one can
-    // leave a job of the V3D that does not end (a push starts the new
-    // kernel with no deinit). A register of a V3D with no power hangs the
-    // bus, so the driver reads none when the firmware says no.
+    // Off and on, the power domain too, then a pulse of the reset line:
+    // the kernel before this one turned the V3D off (`deinit`), or left a
+    // job that does not end. Without the domain on again, a read of a
+    // register hangs the bus; so the driver also reads none when the
+    // firmware says no. Boards: pipe29 to pipe34, 2026-12-17.
+    _ = setQpu(0);
+    _ = setDomain(0);
+    const t0 = timer.monoNow(null);
+    while (timer.monoNow(null) - t0 < 2000) {}
+    _ = setDomain(1);
     const code = setQpu(1);
     if (code != 0) return fail(std.fmt.bufPrint(&fail_buf, "the firmware did not turn on the V3D (code {x})", .{code}) catch "the firmware did not turn on the V3D");
     resetLine();
