@@ -2577,7 +2577,7 @@ pub inline fn opStorePop(comptime named: Named, it: *Interp, f: *Frame, code: *c
 pub inline fn opLlength(comptime named: Named, it: *Interp, f: *Frame, code: *const Code, stack: [*]Value, sp: u32, i: *const Ins) Error!void {
     _ = .{ named, f, code, i };
     const v = stack[sp - 1];
-    const n = if (v == .list) v.list.len else (try it.list(v)).len;
+    const n = if (v == .list) v.list.len else try lengthOf(it, v);
     stack[sp - 1] = .{ .int = @intCast(n) };
 }
 
@@ -2586,8 +2586,9 @@ pub inline fn opLindex(comptime named: Named, it: *Interp, f: *Frame, code: *con
     const l = stack[sp - 2];
     const at = stack[sp - 1];
     // An index out of the list in 8.6 runs the general command, for the
-    // 32-bit rule of `cmds.index`.
-    if (at == .int and (it.tcl9() or (at.int >= 0 and at.int < (try it.list(l)).len))) {
+    // 32-bit rule of `cmds.index`. A series of `lseq` goes to the command
+    // too, which reads it with no list (#2519).
+    if (at == .int and l != .series and (it.tcl9() or (at.int >= 0 and at.int < (try it.list(l)).len))) {
         const items = try it.list(l);
         stack[sp - 2] = if (at.int >= 0 and at.int < items.len) items[@intCast(at.int)] else Value.empty;
     } else if (try lindexText(it, l, at)) |item| {
@@ -2598,6 +2599,32 @@ pub inline fn opLindex(comptime named: Named, it: *Interp, f: *Frame, code: *con
     }
     // The item now has a second holder.
     value.dropStamp(stack[sp - 2]);
+}
+
+/// The length of a value that is no list value. A series of `lseq` makes
+/// no list (#2519). Not inline, as `seriesCmd`.
+noinline fn lengthOf(it: *Interp, v: Value) Error!usize {
+    if (v == .series) return @intCast(v.series.len);
+    return (try it.list(v)).len;
+}
+
+/// Puts the list of the series at `v` in its place (#2519). Not inline,
+/// as `seriesCmd`.
+noinline fn seriesToList(it: *Interp, v: *Value) Error!void {
+    @branchHint(.cold);
+    const l = try it.seriesList(v.series);
+    v.* = .{ .list = l };
+}
+
+/// Runs the command `f` on a series of `lseq` (#2519). Not inline: the
+/// words of the call would make the frame of `exec` larger, and a deep
+/// recursion would end at another depth than with the JIT.
+noinline fn seriesCmd(it: *Interp, f: *const fn (*Interp, []const Value, ?*Cmd) Error!Value, name: []const u8, args: []const Value) Error!Value {
+    @branchHint(.cold);
+    var argv: [4]Value = undefined;
+    argv[0] = .{ .str = name };
+    @memcpy(argv[1 .. 1 + args.len], args);
+    return f(it, argv[0 .. 1 + args.len], null);
 }
 
 /// The item of a list value `l` at an index text `at`, such as `end` or
@@ -2710,6 +2737,10 @@ pub inline fn opDictSize(comptime named: Named, it: *Interp, f: *Frame, code: *c
 pub inline fn opLrange(comptime named: Named, it: *Interp, f: *Frame, code: *const Code, stack: [*]Value, sp: u32, i: *const Ins) Error!void {
     _ = .{ named, f, code, i };
     const l = stack[sp - 3];
+    if (l == .series) {
+        stack[sp - 3] = try seriesCmd(it, listcmd.cmdLrange, "lrange", &.{ l, stack[sp - 2], stack[sp - 1] });
+        return;
+    }
     const items = try it.list(l);
     const first = try listcmd.index(it, stack[sp - 2], items.len);
     const last = try listcmd.index(it, stack[sp - 1], items.len);
@@ -3474,6 +3505,9 @@ pub inline fn opForeachInit(comptime named: Named, it: *Interp, f: *Frame, code:
     if (i.b != 0) {
         // `dict for`: the pairs of the dict, each key one time.
         stack[sp - 1] = try @call(.never_inline, @import("dict.zig").forPairs, .{ it, stack[sp - 1] });
+    } else if (stack[sp - 1] == .series) {
+        // A series of `lseq` makes its list once and keeps it (#2519).
+        try seriesToList(it, &stack[sp - 1]);
     } else {
         const items = try it.list(stack[sp - 1]);
         if (stack[sp - 1] != .list) stack[sp - 1] = try value.newList(it.alloc(), items);

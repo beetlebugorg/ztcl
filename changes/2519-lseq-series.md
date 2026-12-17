@@ -1,0 +1,1 @@
+- `lseq` keeps a series of more than 1024 numbers as its start, step, and count, as Tcl 9.1 does. `llength`, `lindex`, `lrange`, and `lreverse` read it with no list, so `llength [lseq 0x7fffffffffffffff]` works. Each other reader makes the list once, and the series keeps it (#2519).

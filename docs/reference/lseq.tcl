@@ -22,7 +22,7 @@ command lseq {
     }
     returns {The list of numbers.}
     see {lrepeat for foreach}
-    difference {tclsh 9.1 makes a list that computes each element when a script reads it, so a long series uses little memory. ztcl makes the whole list, with the list limit of `lrepeat`.}
+    difference {As in tclsh 9.1, a series of more than 1024 numbers is kept as its start, step, and count: `llength`, `lindex`, `lrange`, and `lreverse` read it with no list, so `llength [lseq 0x7fffffffffffffff]` uses little memory. `foreach` and each other command make the list one time, with the list limit of `lrepeat`, and the series keeps it for the next reader.}
     argument COUNT {
         type integer
         summary {The count of numbers.}

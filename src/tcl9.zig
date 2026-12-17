@@ -504,10 +504,9 @@ fn cmdLseq(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
         if (op == .count and start == .double and std.math.isInf(start.double) and std.math.isInf(d) and (start.double < 0) != (d < 0)) return expr.domainError(it);
     };
     if (op == .count) {
-        // A count that is no number of an i64 (a large double, or
-        // infinity) is above the limit of a list, and `series` gives the
-        // error. NaN and a count below 1 give no element.
-        const n: i64 = if (end.int > max_items) max_items + 1 else end.int;
+        // NaN and a count below 1 give no element. A long series makes
+        // no item (#2519).
+        const n: i64 = end.int;
         const st = step orelse Value{ .int = 1 };
         const cnt_int = start == .int and (step == null or step.? == .int);
         return series(it, start, st, if (n < 0) 0 else n, cnt_int, try precision(it, start_v, start, step_v, st, null, null));
@@ -522,10 +521,11 @@ fn cmdLseq(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
         } else if (!((st < 0 and s1 > s0) or (st > 0 and s1 < s0))) {
             // In 128 bits: the distance of two 64-bit integers does not
             // fit in 64 bits, and the smallest integer divided by -1
-            // does not either. A length above the limit of a list is the
-            // limit plus 1, and `series` gives the error.
+            // does not either. A length of more than 64 bits is above the
+            // limit of a list.
             const count = @divTrunc(@as(i128, s1) - s0, st) + 1;
-            len = if (count > max_items) max_items + 1 else @intCast(count);
+            if (count > std.math.maxInt(i64)) return tooLong(it);
+            len = @intCast(count);
         }
         return series(it, start, .{ .int = st }, len, true, 0);
     }
@@ -550,7 +550,8 @@ fn cmdLseq(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
             const f = dist / sst + 1;
             // An infinite start and end give a NaN distance: above the
             // limit of a list, as in Tcl (lseq-4.21.1).
-            len = if (std.math.isNan(f) or f >= max_items + 1) max_items + 1 else if (f <= 0) 1 else @intFromFloat(f);
+            if (std.math.isNan(f) or f >= 0x1p63) return tooLong(it);
+            len = if (f <= 0) 1 else @intFromFloat(f);
         }
     }
     return series(it, start, .{ .double = st }, len, false, p);
@@ -563,16 +564,36 @@ fn precision(it: *Interp, sv: Value, s: Value, stv: ?Value, st: Value, ev: ?Valu
     return p;
 }
 
+fn tooLong(it: *Interp) Error {
+    return it.failCode("TCL MEMORY", "max length of a Tcl list exceeded", .{});
+}
+
+const lazy_min = value.Series.lazy_min;
+
 fn series(it: *Interp, start: Value, step: Value, len: i64, all_int: bool, p: u32) Error!Value {
     if (len <= 0) return Value.empty;
-    if (len > max_items) return it.failCode("TCL MEMORY", "max length of a Tcl list exceeded", .{});
+    if (all_int) {
+        // The last element must fit in 64 bits.
+        const last = @as(i128, start.int) + (@as(i128, len) - 1) * @as(i128, step.int);
+        if (last > std.math.maxInt(i64) or last < std.math.minInt(i64)) return it.fail("invalid arithmetic series parameter values", .{});
+    }
+    if (len > lazy_min) {
+        const sr = try it.alloc().create(value.Series);
+        sr.* = .{ .all_int = all_int, .len = @intCast(len) };
+        if (all_int) {
+            sr.int_start = start.int;
+            sr.int_step = step.int;
+        } else {
+            sr.d0 = asF64(start);
+            sr.st = asF64(step);
+            sr.scale = pow10[p];
+        }
+        return .{ .series = sr };
+    }
     const n: usize = @intCast(len);
     try cmds.chargeEntries(it, n);
     const out = try it.alloc().alloc(Value, n);
     if (all_int) {
-        // The last element must fit in 64 bits.
-        const last = @as(i128, start.int) + (@as(i128, @intCast(n)) - 1) * @as(i128, step.int);
-        if (last > std.math.maxInt(i64) or last < std.math.minInt(i64)) return it.fail("invalid arithmetic series parameter values", .{});
         for (out, 0..) |*o, k| o.* = .{ .int = start.int +% @as(i64, @intCast(k)) *% step.int };
     } else {
         const scale = pow10[p];

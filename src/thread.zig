@@ -326,11 +326,14 @@ pub fn share(a: Allocator, it: *Interp, v: Value) ShareError!Shared {
 }
 
 fn shareDepth(a: Allocator, it: *Interp, v: Value, depth: u32) ShareError!Shared {
+    // A series goes to the other thread as its list.
+    if (v == .series) return shareDepth(a, it, .{ .list = v.series.expand(it.alloc()) catch return error.GroupFull }, depth);
     switch (v) {
         .int => |i| return .{ .int = i },
         .double => |d| return .{ .double = d },
         .str => |s| return .{ .str = a.dupe(u8, s) catch return error.GroupFull },
         .bytes => |b| return .{ .bytes = a.dupe(u8, b.data) catch return error.GroupFull },
+        .series => unreachable,
         // A tensor on the GPU crosses with a copy of its elements.
         .tensor => |t| return .{ .tensor = .{ .dtype = t.dtype, .rank = t.rank, .shape = t.shape, .bytes = a.dupe(u8, try value.tensor.hostBytes(t, it.alloc())) catch return error.GroupFull } },
         .list => |l| {

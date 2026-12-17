@@ -603,7 +603,7 @@ pub fn numberOf(it: *Interp, v: Value) Error!?Value {
             }
             return cur.asNumber();
         },
-        .tensor => return null,
+        .tensor, .series => return null,
         .list, .bytes => unreachable,
     }
 }

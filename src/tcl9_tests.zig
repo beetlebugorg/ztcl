@@ -242,3 +242,31 @@ test "error: an error msg info after a caught error at the global level has the 
     const want = "{    (\"foreach\" body line 1)} {    (\"foreach\" body line 1)} {    (\"foreach\" body line 1)}";
     try check(@backingInt(cap.package), &.{.{ script, want, want }});
 }
+
+test "a long series of lseq makes no list for llength, lindex, lrange, and lreverse (ztcl#2519)" {
+    const cases = [_][2][]const u8{
+        .{ "llength [lseq 0x7fffffffffffffff]", "9223372036854775807" },
+        .{ "lindex [lseq 0x7fffffffffffffff] end", "9223372036854775806" },
+        .{ "lindex [lseq 0x7fffffff] 0x80000000", "" },
+        .{ "llength [lseq 0x100000000]", "4294967296" },
+        .{ "llength [lseq 0 count 16777217]", "16777217" },
+        .{ "lindex [lrange [lseq 10 9223372036854775000] 5 end] end-1", "9223372036854774999" },
+        .{ "lindex [lreverse [lseq 0.5 to 2000 by 0.25]] 1", "1999.75" },
+        .{ "lrange [lreverse [lseq 5000]] 0 2", "4999 4998 4997" },
+        .{ "expr {[lrange [lseq 5000] 7 7] + 1}", "8" },
+        .{ "string range [lseq 2000] 0 9", "0 1 2 3 4 " },
+        .{ "tcl::unsupported::representation [lseq 2000]", "value is a arithseries with a refcount of 1, object pointer at 0x0, internal representation 0x0:0x0, no string representation" },
+        .{ "catch {lsort [lseq 0x100000000]} m; set m", "max length of a Tcl list exceeded" },
+        .{ "set s [lseq 3000]; set t 0; foreach x $s {incr t $x}; foreach x $s {incr t $x}; set t", "8997000" },
+    };
+    for (cases) |c| {
+        var it: tcl.Interp = undefined;
+        try it.init(std.testing.allocator);
+        defer it.deinit();
+        try it.setTclVersion(.v9_1);
+        const before = it.counter.used;
+        try std.testing.expectEqualStrings(c[1], try run(&it, c[0]));
+        // Each case makes at most a list of a few thousand items.
+        try std.testing.expect(it.counter.used - before < 1 << 20);
+    }
+}

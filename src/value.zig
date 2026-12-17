@@ -42,6 +42,9 @@ pub const Value = union(enum) {
     /// A byte array: one character from U+0000 to U+00FF for each byte.
     /// It comes after the tensor for the same reason.
     bytes: *Bytes,
+    /// A long arithmetic series of `lseq`, kept as its start, step, and
+    /// count (#2519). It comes last for the same reason.
+    series: *Series,
 
     pub const empty: Value = .{ .str = "" };
 
@@ -65,6 +68,7 @@ pub const Value = union(enum) {
             .list => |l| if (l.obj.str_for == l.len and l.obj.own_stamp == 0) l.obj.str else listToString(a, l.items()),
             .tensor => |t| t.text(a),
             .bytes => |b| b.text(a),
+            .series => |s| (Value{ .list = try s.expand(a) }).toStrSlow(a),
         };
     }
 
@@ -75,7 +79,7 @@ pub const Value = union(enum) {
             .double => null,
             .str => |s| parseInt(s),
             .list => |l| if (l.len == 1) l.items()[0].asInt() else null,
-            .tensor => null,
+            .tensor, .series => null,
             // A byte of 0x80 or more is not part of a number, in the
             // bytes and in their UTF-8 text.
             .bytes => |b| parseInt(b.data),
@@ -92,7 +96,7 @@ pub const Value = union(enum) {
                 return null;
             },
             .list => |l| return if (l.len == 1) l.items()[0].asNumber() else null,
-            .tensor => return null,
+            .tensor, .series => return null,
             .bytes => |b| return (Value{ .str = b.data }).asNumber(),
         }
     }
@@ -109,6 +113,7 @@ pub const Value = union(enum) {
             .str => |s| return parseList(a, s),
             .tensor => |t| return tensorItems(a, t),
             .bytes => |b| return parseList(a, try b.text(a)),
+            .series => |s| return (try s.expand(a)).items(),
         }
     }
 
@@ -357,6 +362,75 @@ pub const List = struct {
         buf[l.len] = v;
         n.obj.used = l.len + 1;
         return .{ .obj = n.obj, .len = l.len + 1 };
+    }
+};
+
+/// An arithmetic series of `lseq`, as Tcl 9 keeps one (#2519): the
+/// start, the step, and the count, with no item made. `llength`,
+/// `lindex`, `lrange`, `lreverse`, and `foreach` read it in place. Each
+/// other reader takes its items from `expand`, which makes them once:
+/// the series keeps the list, so a second reader pays nothing.
+pub const Series = struct {
+    all_int: bool,
+    len: u64,
+    int_start: i64 = 0,
+    int_step: i64 = 0,
+    /// The start and the step of a series of doubles, and the scale of
+    /// its rounding: each item has the decimal places of the arguments.
+    d0: f64 = 0,
+    st: f64 = 0,
+    scale: f64 = 1,
+    /// The place of item 0 in the series of `lseq`, and the direction:
+    /// `lrange` and `lreverse` keep the start and the step, so each item
+    /// is the same number as in the series that `lseq` made.
+    off: u64 = 0,
+    rev: bool = false,
+    list: ?List = null,
+
+    /// The most items that `expand` makes: the limit of a list of `lseq`.
+    pub const max_items: u64 = 1 << 24;
+    /// The count above which `lseq`, `lrange`, and `lreverse` keep a
+    /// series in place of a list.
+    pub const lazy_min: u64 = 1024;
+
+    /// The item `k`, below `len`.
+    pub fn at(s: *const Series, i: u64) Value {
+        const k = if (s.rev) s.off - i else s.off + i;
+        if (s.all_int) return .{ .int = s.int_start +% @as(i64, @intCast(k)) *% s.int_step };
+        // The first item is the start itself, also for an infinite step.
+        const d = if (k == 0) s.d0 else s.d0 + @as(f64, @floatFromInt(k)) * s.st;
+        return .{ .double = if (s.scale == 1) d else @round(d * s.scale) / s.scale };
+    }
+
+    /// The `n` items from `from`, reversed or not: the result of
+    /// `lrange` and of `lreverse`. A short part is a list.
+    pub fn slice(s: *const Series, a: Allocator, from: u64, n: u64, reverse: bool) Allocator.Error!Value {
+        const last = from + n - 1;
+        const first = if (reverse) last else from;
+        if (n <= lazy_min) {
+            const k: usize = @intCast(n);
+            const l = try allocListFill(a, k, k);
+            for (l.obj.buf[0..k], 0..) |*o, j| o.* = s.at(if (reverse) last - j else from + j);
+            return .{ .list = l };
+        }
+        const out = try a.create(Series);
+        out.* = s.*;
+        out.len = n;
+        out.list = null;
+        out.off = if (s.rev) s.off - first else s.off + first;
+        out.rev = s.rev != reverse;
+        return .{ .series = out };
+    }
+
+    /// The items as a list, made at the first call.
+    pub fn expand(s: *Series, a: Allocator) Allocator.Error!List {
+        if (s.list) |l| return l;
+        if (s.len > max_items) return error.OutOfMemory;
+        const n: usize = @intCast(s.len);
+        const l = try allocListFill(a, n, n);
+        for (l.obj.buf[0..n], 0..) |*o, k| o.* = s.at(k);
+        s.list = l;
+        return l;
     }
 };
 
@@ -1325,6 +1399,7 @@ pub fn listToString(a: Allocator, items: []const Value) Allocator.Error![]const 
             .str => |s| try appendElement(a, &out, s, n == 0),
             .tensor => |t| try appendElement(a, &out, try t.text(a), n == 0),
             .bytes => |b| try appendElement(a, &out, try b.text(a), n == 0),
+            .series => try appendElement(a, &out, try it.toStr(a), n == 0),
             .list => unreachable,
         }
     }
@@ -1357,6 +1432,7 @@ fn nestedToString(a: Allocator, items: []const Value) Allocator.Error![]const u8
             .str => |s| try appendElement(a, &cur.out, s, cur.n == 0),
             .tensor => |t| try appendElement(a, &cur.out, try t.text(a), cur.n == 0),
             .bytes => |b| try appendElement(a, &cur.out, try b.text(a), cur.n == 0),
+            .series => |sr| try appendElement(a, &cur.out, try (Value{ .series = sr }).toStr(a), cur.n == 0),
             .list => |l| {
                 // A list that has its string uses it, as `toStr` does:
                 // the text of a script stays as it was (#284).

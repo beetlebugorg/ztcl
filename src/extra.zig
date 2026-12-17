@@ -276,6 +276,7 @@ fn cmdRepresentation(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
         .list => "list",
         .bytes => "bytearray",
         .tensor => "tensor",
+        .series => "arithseries",
     };
     try out.print(a, "value is a {s} with a refcount of 1, object pointer at 0x0", .{kind});
     switch (v) {

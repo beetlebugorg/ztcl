@@ -261,6 +261,7 @@ pub const Holds = struct {
             .list => |l| .{ .tag = 3, .a = @intFromPtr(l.obj), .b = l.len },
             .tensor => |t| .{ .tag = 4, .a = @intFromPtr(t), .b = 0 },
             .bytes => |b| .{ .tag = 5, .a = @intFromPtr(b), .b = 0 },
+            .series => |s| .{ .tag = 6, .a = @intFromPtr(s), .b = 0 },
         };
     }
 
@@ -3169,6 +3170,7 @@ pub const Interp = struct {
 
     fn strSlow(it: *Interp, v: Value) Allocator.Error![]const u8 {
         if (v == .list) return it.listStr(v.list);
+        if (v == .series) return it.listStr(try v.series.expand(it.alloc()));
         return v.toStr(it.alloc());
     }
 
@@ -3192,7 +3194,18 @@ pub const Interp = struct {
         return it.listSlow(v);
     }
 
+    /// The items of a series of `lseq`, made at the first call and kept
+    /// on the series (#2519). The charge of the items is the one of a
+    /// list that `lseq` makes, and comes only once.
+    pub noinline fn seriesList(it: *Interp, s: *value.Series) Error!value.List {
+        if (s.list) |l| return l;
+        if (s.len > value.Series.max_items) return it.failCode("TCL MEMORY", "max length of a Tcl list exceeded", .{});
+        try @import("stringcmd.zig").chargeEntries(it, @intCast(s.len));
+        return s.expand(it.alloc());
+    }
+
     fn listSlow(it: *Interp, v: Value) Error![]const Value {
+        if (v == .series) return (try it.seriesList(v.series)).items();
         if (v == .str and v.str.len >= list_cache_min) return it.cachedList(v.str);
         return it.parseList(v);
     }

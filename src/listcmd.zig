@@ -96,6 +96,17 @@ pub fn cmdLindex(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
     var idxs = argv[2..];
     if (idxs.len == 1 and idxs[0] != .int) idxs = try indexWords(it, idxs[0]);
     for (idxs, 0..) |iv, k| {
+        // A series of `lseq` gives its item with no list (#2519).
+        if (cur == .series) {
+            const sr = cur.series;
+            const i = try index(it, iv, @intCast(sr.len));
+            if (i < 0 or i >= sr.len) {
+                for (idxs[k + 1 ..]) |rest| _ = try index(it, rest, 0);
+                return Value.empty;
+            }
+            cur = sr.at(@intCast(i));
+            continue;
+        }
         const items = try it.list(cur);
         const i = try index(it, iv, items.len);
         if (i < 0 or i >= items.len) {
@@ -110,6 +121,7 @@ pub fn cmdLindex(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
 
 pub fn cmdLlength(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
     if (argv.len != 2) return it.wrongArgs("llength list");
+    if (argv[1] == .series) return .{ .int = @intCast(argv[1].series.len) };
     return .{ .int = @intCast((try it.list(argv[1])).len) };
 }
 
@@ -179,6 +191,12 @@ pub fn clampRange(first: i64, last: i64, len: usize) ?[2]usize {
 
 pub fn cmdLrange(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
     if (argv.len != 4) return it.wrongArgs("lrange list first last");
+    if (argv[1] == .series) {
+        const sr = argv[1].series;
+        const n: usize = @intCast(sr.len);
+        const r = clampRange(try index(it, argv[2], n), try index(it, argv[3], n), n) orelse return Value.empty;
+        return sr.slice(it.alloc(), r[0], r[1] + 1 - r[0], false);
+    }
     const items = try it.list(argv[1]);
     const r = clampRange(try index(it, argv[2], items.len), try index(it, argv[3], items.len), items.len) orelse return Value.empty;
     if (argv[1] == .list) return value.sublist(it.alloc(), argv[1].list, r[0], r[1] + 1);
@@ -190,6 +208,7 @@ pub fn cmdLreverse(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
     // One block for the list object and the items, written in one pass
     // from the end: a copy and then a reverse in place read and wrote
     // each item twice, and the object was a second block (#1654).
+    if (argv[1] == .series) return argv[1].series.slice(it.alloc(), 0, argv[1].series.len, true);
     const items = try it.list(argv[1]);
     const l = try value.allocList(it.alloc(), items.len);
     for (items, 0..) |v, k| l.obj.buf[items.len - 1 - k] = v;
