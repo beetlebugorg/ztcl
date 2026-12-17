@@ -50,18 +50,31 @@ fn clean(buf: []align(16) u32) void {
     asm volatile ("dsb sy" ::: .{ .memory = true });
 }
 
+/// The buffer that the firmware reads and writes. It has its cache lines
+/// for itself. A buffer on the stack shares its lines with other
+/// variables: a write to one of them during the wait made the line dirty,
+/// and the clean after the wait then wrote the old line over the answer.
+var shared: [64]u32 align(line) = @splat(0);
+/// Core 0 and the core of the Wi-Fi use the mailbox.
+var busy = std.atomic.Value(bool).init(false);
+
 /// Sends a property buffer and waits for the answer. Gives false when
-/// the firmware gives no success code.
+/// the firmware gives no success code, or when the buffer is too long.
 pub fn call(buf: []align(16) u32) bool {
-    clean(buf);
-    const addr: u32 = @intCast(@intFromPtr(buf.ptr) | 0xC000_0000);
+    if (buf.len > shared.len) return false;
+    while (busy.swap(true, .acquire)) std.atomic.spinLoopHint();
+    defer busy.store(false, .release);
+    @memcpy(shared[0..buf.len], buf);
+    clean(&shared);
+    const addr: u32 = @intCast(@intFromPtr(&shared) | 0xC000_0000);
     while (reg(STATUS1).* & full != 0) {}
     reg(WRITE1).* = addr | channel_props;
     while (true) {
         while (reg(STATUS0).* & empty != 0) {}
         if (reg(READ).* == addr | channel_props) break;
     }
-    clean(buf);
+    clean(&shared);
+    @memcpy(buf, shared[0..buf.len]);
     return buf[1] == 0x8000_0000;
 }
 
