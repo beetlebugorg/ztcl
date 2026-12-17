@@ -38,6 +38,7 @@ test {
     _ = @import("uk/pi/v3d.zig");
     _ = @import("uk/pi/bootfile.zig");
     _ = @import("uk/pi/sdcard.zig");
+    _ = @import("uk/pi/abboot.zig");
     _ = @import("text/bidi.zig");
     _ = @import("crypto/tests.zig");
     _ = @import("tensor/tests.zig");

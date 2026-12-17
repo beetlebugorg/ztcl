@@ -246,14 +246,27 @@ pub fn readFile(dev: Dev, name: []const u8, buf: []u8) Error!usize {
     const v = try mount(dev);
     const f = try find(v, name);
     if (buf.len < f.size) return error.BufferTooSmall;
-    const total = sectorsOf(f.size);
+    return readN(dev, v, f, buf, f.size);
+}
+
+/// Copies the first `buf.len` bytes of the file into `buf`: a file made
+/// larger than its content, such as the room of the next kernel.
+pub fn readPart(dev: Dev, name: []const u8, buf: []u8) Error!void {
+    const v = try mount(dev);
+    const f = try find(v, name);
+    if (buf.len > f.size) return error.TooShort;
+    _ = try readN(dev, v, f, buf, @intCast(buf.len));
+}
+
+fn readN(dev: Dev, v: Volume, f: File, buf: []u8, size: u32) Error!usize {
+    const total = sectorsOf(size);
     var it = RunIter.init(v, f, total);
     var pos: usize = 0;
     var tail: [ss]u8 = undefined;
     while (try it.nextRun()) |r| {
         var done: u32 = 0;
         while (done < r.count) {
-            const remain = f.size - pos;
+            const remain = size - pos;
             if (remain >= ss) {
                 const whole: u32 = @min(r.count - done, @as(u32, @intCast(remain / ss)));
                 try dev.rd(r.lba + done, buf[pos..][0 .. whole * ss]);
@@ -267,7 +280,7 @@ pub fn readFile(dev: Dev, name: []const u8, buf: []u8) Error!usize {
             }
         }
     }
-    return f.size;
+    return size;
 }
 
 /// Overwrites the start of an existing file with `data`. The file must

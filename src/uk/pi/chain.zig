@@ -62,6 +62,28 @@ fn cleanRange(addr: usize, len: usize) void {
 
 /// Starts IMG, a kernel image for 0x80000, in place of this kernel.
 /// OTHERS is the count of the cores 1 to 3 that run. Core 0 calls it.
+/// Asks cores 1 to 3 to park (`parkPoint`) and waits for OTHERS of
+/// them, at most `park_us`.
+fn waitParked(others: u32) void {
+    park_req.store(1, .release);
+    const t0 = timer.monoNow(null);
+    while (parked.load(.acquire) < others and timer.monoNow(null) - t0 < park_us) asm volatile ("sev");
+}
+
+/// Parks the other cores with no new kernel: the A/B boot (`abboot.keep`)
+/// then has the board to itself, and ends with a reset. The park loop
+/// goes to its page first, as in `boot`.
+pub fn parkOthers(others: u32) void {
+    v3d.deinit();
+    const start = @intFromPtr(&tclos_park_blob);
+    const len = @intFromPtr(&tclos_park_blob_end) - start;
+    const dst: [*]u8 = @ptrFromInt(park_page);
+    @memcpy(dst[0..len], @as([*]const u8, @ptrFromInt(start))[0..len]);
+    cleanRange(park_page, len);
+    asm volatile ("ic iallu\n dsb sy\n isb" ::: .{ .memory = true });
+    waitParked(others);
+}
+
 pub fn boot(img: []const u8, others: u32) noreturn {
     // The new kernel starts the V3D and takes its memory again.
     v3d.deinit();
@@ -77,9 +99,7 @@ pub fn boot(img: []const u8, others: u32) noreturn {
     }
     cleanRange(0xd8, 32);
     asm volatile ("ic iallu\n dsb sy\n isb" ::: .{ .memory = true });
-    park_req.store(1, .release);
-    const t0 = timer.monoNow(null);
-    while (parked.load(.acquire) < others and timer.monoNow(null) - t0 < park_us) asm volatile ("sev");
+    waitParked(others);
     // A core that still runs would execute the image while the copy
     // overwrites it. The cores that parked do not come back, so a reset
     // is the only clean way on.

@@ -1,0 +1,176 @@
+//! The A/B boot of TclOS: the image of the card (`ztk.img`) is the
+//! fallback, and `NEXT.IMG` on the same partition is the kernel to try.
+//!
+//! `BOOT.TXT` holds one line of state, padded with spaces to its size:
+//!
+//! - `none`: the fallback runs. Nothing changes.
+//! - `try N`: a new kernel of N bytes is in `NEXT.IMG`. The fallback
+//!   writes `trying N`, reads the kernel, and starts it with the chain
+//!   loader.
+//! - `trying N`: the last try did not reach the start of its code, so
+//!   the fallback writes `bad N` and runs itself.
+//! - `good N`: the kernel of `NEXT.IMG` started once, so the fallback
+//!   starts it again at each boot.
+//! - `bad N`: the fallback runs, until the next push.
+//!
+//! A chained kernel knows that it was chained by a mark in RAM at
+//! `mark_addr`, below the park page: a word and the time of the system
+//! timer. The fallback writes the mark just before the chain. The chained
+//! kernel clears it at once, and takes it only when it is less than
+//! `mark_us` old: a mark that a crash left in RAM is older than the 15 s of
+//! the watchdog, or from before the reset of the timer. So the fallback is
+//! in charge after each reset.
+//!
+//! The card and the Wi-Fi chip share the one SDIO host (`sdcard.zig`):
+//! each step runs before the Wi-Fi starts, or after the other cores park
+//! (`keep`).
+//!
+//! Copyright (c) 2026 Jeremy Collins
+//! SPDX-License-Identifier: BSD-2-Clause
+
+const std = @import("std");
+const sdcard = @import("sdcard.zig");
+const bootfile = @import("bootfile.zig");
+const chain = @import("chain.zig");
+const watchdog = @import("watchdog.zig");
+const net = @import("net.zig");
+const timer = @import("../a64/timer.zig");
+
+pub const state_file = "BOOT.TXT";
+pub const next_file = "NEXT.IMG";
+/// The word of the mark: "TCLOSABN" in ASCII.
+const mark_magic: u64 = 0x4e42_4153_4f4c_4354;
+const mark_addr: usize = 0x6_fff0;
+const mark_us: i64 = 5_000_000;
+
+pub const State = enum { none, try_, trying, good, bad };
+
+pub const Line = struct { state: State, size: u32 };
+
+/// Reads a line of `BOOT.TXT`. A line it does not know is `none`.
+pub fn parse(text: []const u8) Line {
+    var it = std.mem.tokenizeAny(u8, text, " \t\r\n\x00");
+    const word = it.next() orelse return .{ .state = .none, .size = 0 };
+    const n = std.fmt.parseInt(u32, it.next() orelse "0", 10) catch 0;
+    const st: State = if (std.mem.eql(u8, word, "try")) .try_ else if (std.mem.eql(u8, word, "trying")) .trying else if (std.mem.eql(u8, word, "good")) .good else if (std.mem.eql(u8, word, "bad")) .bad else .none;
+    if (st != .none and n == 0) return .{ .state = .none, .size = 0 };
+    return .{ .state = st, .size = n };
+}
+
+/// Writes a line into the 64 bytes of `out`, padded with spaces and a
+/// newline at the end.
+pub fn format(l: Line, out: *[64]u8) void {
+    @memset(out, ' ');
+    out[63] = '\n';
+    const word = switch (l.state) {
+        .none => "none",
+        .try_ => "try",
+        .trying => "trying",
+        .good => "good",
+        .bad => "bad",
+    };
+    _ = std.fmt.bufPrint(out[0..62], "{s} {d}", .{ word, l.size }) catch {};
+}
+
+const Mark = extern struct { magic: u64, at: i64 };
+
+fn mark() *volatile Mark {
+    return @ptrFromInt(mark_addr);
+}
+
+fn readState(dev: bootfile.Dev) ?Line {
+    var buf: [64]u8 = undefined;
+    bootfile.readPart(dev, state_file, &buf) catch return null;
+    return parse(&buf);
+}
+
+fn writeState(dev: bootfile.Dev, l: Line) bool {
+    var buf: [64]u8 = undefined;
+    format(l, &buf);
+    bootfile.writeInPlace(dev, state_file, &buf) catch return false;
+    return true;
+}
+
+/// What the boot did, for `tclos::boot`.
+pub var note: []const u8 = "card not read";
+
+/// Runs at the start of the kernel, before the Wi-Fi and the other
+/// cores. It returns when this kernel runs on; a chain does not return.
+pub fn atStart() void {
+    const m = mark().*;
+    const t = timer.monoNow(null);
+    const chained = m.magic == mark_magic and t >= m.at and t - m.at < mark_us;
+    mark().* = .{ .magic = 0, .at = 0 };
+    if (!sdcard.attach()) {
+        note = "no card";
+        return;
+    }
+    defer sdcard.detach();
+    const dev = bootfile.sdDev();
+    const l = readState(dev) orelse {
+        note = "no BOOT.TXT";
+        return;
+    };
+    if (chained) {
+        if (l.state == .trying) _ = writeState(dev, .{ .state = .good, .size = l.size });
+        note = "chained from the card";
+        return;
+    }
+    switch (l.state) {
+        .none => note = "fallback",
+        .bad => note = "fallback: the last try failed",
+        .trying => {
+            _ = writeState(dev, .{ .state = .bad, .size = l.size });
+            note = "fallback: the try did not start";
+        },
+        .try_, .good => {
+            if (l.size > net.kernel_buf.len) {
+                note = "fallback: the next kernel is too large";
+                return;
+            }
+            if (l.state == .try_ and !writeState(dev, .{ .state = .trying, .size = l.size })) {
+                note = "fallback: BOOT.TXT not written";
+                return;
+            }
+            const img = net.kernel_buf[0..l.size];
+            bootfile.readPart(dev, next_file, img) catch {
+                note = "fallback: NEXT.IMG not read";
+                return;
+            };
+            sdcard.detach();
+            mark().* = .{ .magic = mark_magic, .at = timer.monoNow(null) };
+            asm volatile ("dc civac, %[a]\n dsb sy"
+                :
+                : [a] "r" (mark_addr),
+                : .{ .memory = true });
+            chain.boot(img, 0);
+        },
+    }
+}
+
+/// Keeps a kernel that came over the Wi-Fi: the other cores park, the
+/// card takes the SDIO host, the kernel goes to `NEXT.IMG` with `try N`,
+/// and the board resets, so the fallback starts it. With an error the
+/// board resets too, and the fallback runs.
+pub fn keep(img: []const u8, others: u32) noreturn {
+    chain.parkOthers(others);
+    if (sdcard.attach()) {
+        const dev = bootfile.sdDev();
+        if (bootfile.writeInPlace(dev, next_file, img)) |_| {
+            _ = writeState(dev, .{ .state = .try_, .size = @intCast(img.len) });
+        } else |_| {}
+        sdcard.detach();
+    }
+    watchdog.reset();
+}
+
+test "a line of BOOT.TXT reads back" {
+    var b: [64]u8 = undefined;
+    format(.{ .state = .trying, .size = 21557768 }, &b);
+    const l = parse(&b);
+    try std.testing.expectEqual(State.trying, l.state);
+    try std.testing.expectEqual(@as(u32, 21557768), l.size);
+    try std.testing.expectEqual(State.none, parse("none      \n").state);
+    try std.testing.expectEqual(State.none, parse("try").state);
+    try std.testing.expectEqual(State.none, parse("junk 5").state);
+}
