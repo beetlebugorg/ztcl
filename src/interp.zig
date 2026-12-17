@@ -5002,7 +5002,7 @@ pub const Interp = struct {
     /// cells, the namespace, and the result are the same on both paths.
     pub fn callProcFast(it: *Interp, p: *Proc, argv: []const Value, site: ?*const Cmd) Error!Value {
         const bc = p.code orelse return it.callProc(p, argv, site);
-        if (gc.precise or p.has_args or argv.len - 1 != p.params.len) return it.callProc(p, argv, site);
+        if (p.has_args or argv.len - 1 != p.params.len) return it.callProc(p, argv, site);
         return it.procTail(it.runProcFast(p, bc, argv, site), site);
     }
 
@@ -5031,6 +5031,14 @@ pub const Interp = struct {
         it.setNs(p.ns);
         f.space = p.ns;
         defer it.setNs(saved_ns);
+        // A clean frame holds the name of the old namespace only here, as
+        // in `runProc`.
+        const pinned = gc.precise and it.gc.token;
+        const pin_mark = if (gc.precise) it.gc.pins.items.len else 0;
+        defer if (pinned) {
+            it.gc.pins.items.len = pin_mark;
+        };
+        if (pinned) try it.pin(@intFromPtr(saved_ns.ptr));
         try it.bindFast(f, bc, argv[1..]);
         return vm.runStart(it, bc) catch |e| it.procEnd(e, argv, null);
     }
@@ -5041,7 +5049,7 @@ pub const Interp = struct {
     /// declared variables, and the result are those of `runProc`.
     pub fn callMethodFast(it: *Interp, p: *Proc, argv: []const Value, skip: usize, site: ?*const Cmd, method: *const anyopaque) Error!Value {
         const bc = p.code orelse return it.callMethod(p, argv, skip, site, method);
-        if (gc.precise or p.has_args or argv.len - skip != p.params.len) return it.callMethod(p, argv, skip, site, method);
+        if (p.has_args or argv.len - skip != p.params.len) return it.callMethod(p, argv, skip, site, method);
         return it.procTail(it.runMethodFast(p, bc, argv, skip, site, method), site);
     }
 
@@ -5054,6 +5062,14 @@ pub const Interp = struct {
         it.setNs(p.ns);
         f.space = p.ns;
         defer it.setNs(saved_ns);
+        // A clean frame holds the name of the old namespace only here, as
+        // in `runProc`.
+        const pinned = gc.precise and it.gc.token;
+        const pin_mark = if (gc.precise) it.gc.pins.items.len else 0;
+        defer if (pinned) {
+            it.gc.pins.items.len = pin_mark;
+        };
+        if (pinned) try it.pin(@intFromPtr(saved_ns.ptr));
         try it.bindFast(f, bc, argv[skip..]);
         if (comptime features.on("oo")) try @import("oo.zig").bindMethod(it, method);
         return vm.run(it, bc) catch |e| it.procEnd(e, argv, null);
