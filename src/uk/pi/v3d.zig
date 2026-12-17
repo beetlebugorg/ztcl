@@ -153,28 +153,28 @@ var mem_handle: u32 = 0;
 
 /// Turns on the V3D and tests it. Call it once, after the MMU is on.
 pub fn init() void {
-    // Off, then on: a kernel before this one can leave a job of the V3D
-    // that does not end (a push starts the new kernel with no deinit).
-    // The power cycle of the firmware resets the block.
-    _ = setQpu(0);
-    const t0 = timer.monoNow(null);
-    while (timer.monoNow(null) - t0 < 2000) {}
+    // On, then a pulse of the reset line: a kernel before this one can
+    // leave a job of the V3D that does not end (a push starts the new
+    // kernel with no deinit). A register of a V3D with no power hangs the
+    // bus, so the driver reads none when the firmware says no.
     const code = setQpu(1);
+    if (code != 0) return fail(std.fmt.bufPrint(&fail_buf, "the firmware did not turn on the V3D (code {x})", .{code}) catch "the firmware did not turn on the V3D");
     resetLine();
-    // The id of the V3D, not the answer of the firmware, says whether
-    // the block is on.
-    if (reg(IDENT0).* != 0x0244_3356) {
-        _ = setDomain(1);
-        _ = setQpu(1);
-        resetLine();
-    }
-    if (reg(IDENT0).* != 0x0244_3356) return fail(std.fmt.bufPrint(&fail_buf, "the V3D does not answer after the firmware turned it on (code {x})", .{code}) catch "the V3D does not answer");
+    if (reg(IDENT0).* != 0x0244_3356) return fail("no V3D at its address");
     // The control lists stop, and their counters go to zero.
     reg(CT0CS).* = 1 << 15;
     reg(CT1CS).* = 1 << 15;
     reg(BFC).* = 1;
     reg(RFC).* = 1;
     reg(INTCTL).* = 0xf;
+    if (mem_handle != 0) {
+        // A second init (`tclos::gpu reset`) keeps the memory.
+        if (!loadShader(off_shader, off_test_shaders - off_shader, @embedFile("../../qpu/shaders/fill.tcl"))) return;
+        if (!selfTest()) return;
+        on = true;
+        status = "on";
+        return;
+    }
     const m = allocMemory(mem_size) orelse return fail("the firmware gave no memory");
     mem_bus = m;
     mem_arm = m & 0x3fff_ffff;
