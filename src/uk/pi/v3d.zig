@@ -131,7 +131,7 @@ const size_tile_alloc = mem_size - off_tile_alloc;
 const max_tiles = (off_bin_cl - off_tile_state) / 48;
 
 const tile = 64;
-const timeout_us: i64 = 250_000;
+const timeout_us: i64 = 1_000_000;
 
 /// The ARM address and the bus address of the memory of the driver.
 var mem_arm: usize = 0;
