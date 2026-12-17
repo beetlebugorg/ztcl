@@ -61,7 +61,6 @@ pub const subset = @import("subset/front.zig");
 pub const qpu = struct {
     pub const gen = @import("qpu/gen.zig");
     pub const sim = @import("qpu/sim.zig");
-    pub const prim = @import("qpu/prim.zig");
 };
 pub const avr = struct {
     pub const board = @import("avr/board.zig");

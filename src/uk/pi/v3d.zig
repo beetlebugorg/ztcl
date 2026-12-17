@@ -37,11 +37,11 @@
 
 const std = @import("std");
 const board = @import("board.zig");
+const kbus = @import("../bus.zig");
 const mailbox = @import("mailbox.zig");
 const mmu = @import("../a64/mmu.zig");
 const timer = @import("../a64/timer.zig");
 const qgen = @import("../../qpu/gen.zig");
-const qprim = @import("../../qpu/prim.zig");
 
 /// A rectangle (x0, y0) to (x1, y1), x1 and y1 not included, and its
 /// color as the 4 bytes of a pixel in memory (R, G, B, A for ztk).
@@ -122,9 +122,8 @@ const size_overflow = 0x0008_0000;
 /// each.
 const off_prims_uni = 0x0010_0000;
 const prim_uni = 128;
-/// The shaders of the primitives of the integer raster spec
-/// (`qpu/shaders/prim_*.tcl`), `prim_room` bytes for each, in the order
-/// of `qprim.Kind`.
+/// The programs of the tile jobs (`loadPrograms`), `prim_room` bytes
+/// for each.
 const off_prim_shaders = 0x0012_0000;
 const prim_room = 0x4000;
 const off_tile_alloc = 0x0020_0000;
@@ -163,6 +162,7 @@ pub fn init() void {
     while (timer.monoNow(null) - t0 < 2000) {}
     _ = setDomain(1);
     if (!setQpu(1)) return fail("the firmware did not turn on the V3D");
+    resetLine();
     if (reg(IDENT0).* != 0x0244_3356) return fail("no V3D at its address");
     // The control lists stop, and their counters go to zero.
     reg(CT0CS).* = 1 << 15;
@@ -175,9 +175,6 @@ pub fn init() void {
     mem_arm = m & 0x3fff_ffff;
     mmu.setUncached(mem_arm, mem_arm + mem_size);
     if (!loadShader(off_shader, off_test_shaders - off_shader, @embedFile("../../qpu/shaders/fill.tcl"))) return;
-    inline for (.{ qprim.texts.fill, qprim.texts.mask, qprim.texts.lcd, qprim.texts.tex, qprim.texts.texmask, qprim.texts.bilin, qprim.texts.erase, qprim.texts.rbox }, 0..) |text, k| {
-        if (!loadShader(off_prim_shaders + k * prim_room, prim_room, text)) return;
-    }
     if (!selfTest()) return;
     on = true;
     status = "on";
@@ -225,6 +222,27 @@ fn loadShader(off: usize, room: usize, text: []const u8) bool {
 fn fail(why: []const u8) void {
     status = why;
     on = false;
+}
+
+/// The power manager: its register GRAFX holds the reset line of the
+/// V3D (bit 6, V3DRSTN, low for a reset). A write needs the password in
+/// the top byte. The power driver of Linux (bcm2835-power) uses the same
+/// line.
+const pm: kbus.Bus = .{ .base = board.peri_base + 0x10_0000 };
+const PM_GRAFX = 0x10c;
+const pm_password: u32 = 0x5a00_0000;
+
+/// Holds the V3D in reset for 10 us: the control lists, the QPUs, and
+/// the caches stop. A job that a kernel before this one left running
+/// does not end on its own.
+fn resetLine() void {
+    const v = pm.read(PM_GRAFX) & 0x00ff_ffff;
+    pm.write(PM_GRAFX, pm_password | (v & ~@as(u32, 1 << 6)));
+    const t0 = timer.monoNow(null);
+    while (timer.monoNow(null) - t0 < 10) {}
+    pm.write(PM_GRAFX, pm_password | v | (1 << 6));
+    const t1 = timer.monoNow(null);
+    while (timer.monoNow(null) - t1 < 100) {}
 }
 
 /// Mailbox tag 0x00038030: turns the power domain of the V3D (10) on (1)
@@ -512,38 +530,22 @@ var pending_height: u32 = 0;
 
 /// The address of the bus of an ARM address of memory, for the loads of
 /// a shader.
-fn busOf(addr: u64) u32 {
+pub fn busOf(addr: u64) u32 {
     return bus(@intCast(addr));
 }
 
-/// The bytes that the primitive P reads from its mask and its texture go
-/// to memory, where the QPU reads them.
-fn cleanInputs(p: *const qprim.Prim) void {
-    const w: usize = p.x1 -| p.x0;
-    const h: usize = p.y1 -| p.y0;
-    if (w == 0 or h == 0) return;
-    switch (p.kind) {
-        .fill, .rbox => {},
-        .mask, .lcd, .erase => {
-            // Row by row: a mask with sy 0 is one row.
-            const row = (w - 1) * p.m_sx + 3;
-            var y: usize = 0;
-            while (y < h) : (y += 1) {
-                opRange(.clean, @as(usize, @intCast(p.m_addr)) + y * p.m_sy, row + 1);
-                if (p.m_sy == 0) break;
-            }
-        },
-        .tex, .texmask, .bilin => {
-            opRange(.clean, @intCast(p.t_addr), @as(usize, p.t_h) * p.t_stride);
-            if (p.kind == .texmask) {
-                var y: usize = 0;
-                while (y < h) : (y += 1) {
-                    opRange(.clean, @as(usize, @intCast(p.m_addr)) + y * p.m_sy, (w - 1) * p.m_sx + 4);
-                    if (p.m_sy == 0) break;
-                }
-            }
-        },
-    }
+/// Writes the dirty lines of LEN bytes at the ARM address ADDR to
+/// memory, where the QPU reads them: the masks and the textures that a
+/// program of a tile job loads.
+pub fn cleanRange(addr: usize, len: usize) void {
+    opRange(.clean, addr, len);
+}
+
+/// For each byte of a pixel in memory, the bit of the color word of the
+/// V3D that goes there (after `init`): the programs place their channels
+/// with it.
+pub fn lanes() [4]u5 {
+    return lane;
 }
 
 /// The cache operation OP on the pixels of each tile of TILES.
@@ -561,16 +563,45 @@ fn tileLines(op: Op, pixels: usize, width: u32, height: u32, tiles: []const u16)
     }
 }
 
+/// The most programs of `loadPrograms`.
+pub const max_programs = (off_tile_alloc - off_prim_shaders) / prim_room;
+/// The most uniforms of one item of a tile job.
+pub const max_uniforms = prim_uni / 4;
+var programs: usize = 0;
+
+/// Compiles the shader TEXTS (`qpu/gen.zig`) as the programs of the
+/// tile jobs: an item of `submitTiles` names its program by its index in
+/// TEXTS. False when one does not compile or fit: the status gives the
+/// reason, and the driver is off.
+pub fn loadPrograms(texts: []const []const u8) bool {
+    if (!on) return false;
+    if (texts.len > max_programs) {
+        fail("too many programs for the tile jobs");
+        return false;
+    }
+    for (texts, 0..) |text, k| if (!loadShader(off_prim_shaders + k * prim_room, prim_room, text)) return false;
+    programs = texts.len;
+    return true;
+}
+
+/// One item of a tile job: the program of index `program` of
+/// `loadPrograms` over the pixels X0 Y0 X1 Y1, with its uniforms. The
+/// caller cleans the memory that the program loads (`cleanRange`).
+pub const Item = struct {
+    rect: [4]u16,
+    program: u8,
+    uniforms: []const u32,
+};
+
 /// Starts the draw of TILES of the image at the ARM address PIXELS
 /// (`width` by `height` pixels of 4 bytes, no gap between rows): the
-/// clear, then each primitive of PRIMS in order (the integer raster spec,
-/// `qpu/prim.zig`), in each tile. ALPHA for an image with alpha. The
-/// masks and the textures of the primitives stay in place until
-/// `waitTiles`. It returns before the GPU ends; `waitTiles` joins it. The
-/// caller draws no pixel of TILES until then. Gives false when the job
-/// does not start: the caller then draws the tiles itself.
-pub fn submitTiles(pixels: usize, width: u32, height: u32, clear: [4]u8, prims: []const qprim.Prim, tiles: []const u16, alpha: bool) bool {
-    if (!on or pending_t0 != null or tiles.len == 0 or tiles.len > max_tiles or prims.len > max_prims) return false;
+/// clear, then each item of ITEMS in order, in each tile. The memory
+/// that the items load stays in place until `waitTiles`. It returns
+/// before the GPU ends; `waitTiles` joins it. The caller draws no pixel
+/// of TILES until then. Gives false when the job does not start: the
+/// caller then draws the tiles itself.
+pub fn submitTiles(pixels: usize, width: u32, height: u32, clear: [4]u8, items: []const Item, tiles: []const u16) bool {
+    if (!on or pending_t0 != null or tiles.len == 0 or tiles.len > max_tiles or items.len > max_prims) return false;
     const wt = (width + tile - 1) / tile;
     const ht = (height + tile - 1) / tile;
     if (width == 0 or height == 0 or width > 2048 or height > 2048 or wt * ht > max_tiles) return false;
@@ -578,16 +609,12 @@ pub fn submitTiles(pixels: usize, width: u32, height: u32, clear: [4]u8, prims: 
     // the GPU and of a core.
     if (pixels % line != 0 or (@as(usize, width) * 4) % line != 0) return false;
     var n: usize = 0;
-    for (prims) |*p| {
-        // A primitive of weight 0 changes no pixel.
-        if (p.a == 0) continue;
-        var vals: [qprim.max_uniforms]u32 = undefined;
-        const nu = qprim.uniforms(p, busOf, .{ lane[0], lane[1], lane[2], lane[3] }, @intFromBool(alpha), &vals);
+    for (items) |it| {
+        if (it.program >= programs or it.uniforms.len > max_uniforms) return false;
         const u: [*]volatile u32 = @ptrFromInt(at(off_prims_uni + n * prim_uni));
-        for (vals[0..nu], 0..) |v, k| u[k] = v;
-        const shader: u32 = @intCast(off_prim_shaders + qprim.shaderIndex(p.kind) * prim_room);
-        record(n, shader, @intCast(off_prims_uni + n * prim_uni), .{ p.x0, p.y0, p.x1, p.y1 }, width, height);
-        cleanInputs(p);
+        for (it.uniforms, 0..) |v, k| u[k] = v;
+        const shader: u32 = @intCast(off_prim_shaders + @as(usize, it.program) * prim_room);
+        record(n, shader, @intCast(off_prims_uni + n * prim_uni), it.rect, width, height);
         n += 1;
     }
     @memcpy(pending_tiles[0..tiles.len], tiles);
