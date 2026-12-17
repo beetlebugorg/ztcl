@@ -157,13 +157,18 @@ pub fn init() void {
     // that does not end (a push starts the new kernel with no deinit).
     // The power cycle of the firmware resets the block.
     _ = setQpu(0);
-    _ = setDomain(0);
     const t0 = timer.monoNow(null);
     while (timer.monoNow(null) - t0 < 2000) {}
-    _ = setDomain(1);
-    if (!setQpu(1)) return fail("the firmware did not turn on the V3D");
+    const code = setQpu(1);
     resetLine();
-    if (reg(IDENT0).* != 0x0244_3356) return fail("no V3D at its address");
+    // The id of the V3D, not the answer of the firmware, says whether
+    // the block is on.
+    if (reg(IDENT0).* != 0x0244_3356) {
+        _ = setDomain(1);
+        _ = setQpu(1);
+        resetLine();
+    }
+    if (reg(IDENT0).* != 0x0244_3356) return fail(std.fmt.bufPrint(&fail_buf, "the V3D does not answer after the firmware turned it on (code {x})", .{code}) catch "the V3D does not answer");
     // The control lists stop, and their counters go to zero.
     reg(CT0CS).* = 1 << 15;
     reg(CT1CS).* = 1 << 15;
@@ -253,9 +258,11 @@ fn setDomain(v: u32) bool {
 }
 
 /// Mailbox tag 0x00030012: turns the QPUs and the V3D on (1) or off (0).
-fn setQpu(v: u32) bool {
+/// Gives the answer of the firmware: 0 when it did, else its code.
+fn setQpu(v: u32) u32 {
     var buf: [7]u32 align(16) = .{ 7 * 4, 0, 0x0003_0012, 4, 0, v, 0 };
-    return mailbox.call(&buf) and buf[5] == 0;
+    if (!mailbox.call(&buf)) return 0xffff_ffff;
+    return buf[5];
 }
 
 /// Mailbox tags 0x0003000c and 0x0003000d: allocates memory of the
