@@ -158,7 +158,7 @@ pub fn init() void {
     mem_arm = m & 0x3fff_ffff;
     mmu.setUncached(mem_arm, mem_arm + mem_size);
     if (!loadShader(off_shader, off_test_shaders - off_shader, @embedFile("../../qpu/shaders/fill.tcl"))) return;
-    inline for (.{ qprim.texts.fill, qprim.texts.mask, qprim.texts.lcd, qprim.texts.tex, qprim.texts.texmask, qprim.texts.bilin, qprim.texts.erase }, 0..) |text, k| {
+    inline for (.{ qprim.texts.fill, qprim.texts.mask, qprim.texts.lcd, qprim.texts.tex, qprim.texts.texmask, qprim.texts.bilin, qprim.texts.erase, qprim.texts.rbox }, 0..) |text, k| {
         if (!loadShader(off_prim_shaders + k * prim_room, prim_room, text)) return;
     }
     if (!selfTest()) return;
@@ -499,7 +499,7 @@ fn cleanInputs(p: *const qprim.Prim) void {
     const h: usize = p.y1 -| p.y0;
     if (w == 0 or h == 0) return;
     switch (p.kind) {
-        .fill => {},
+        .fill, .rbox => {},
         .mask, .lcd, .erase => {
             // Row by row: a mask with sy 0 is one row.
             const row = (w - 1) * p.m_sx + 3;

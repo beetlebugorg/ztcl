@@ -9,7 +9,7 @@
 
 const std = @import("std");
 
-pub const Kind = enum(u8) { fill, mask, lcd, tex, texmask, bilin, erase };
+pub const Kind = enum(u8) { fill, mask, lcd, tex, texmask, bilin, erase, rbox };
 
 pub const Step = extern struct { mag: u32 = 0, neg: u32 = 0 };
 
@@ -48,6 +48,7 @@ pub const texts = struct {
     pub const texmask = prelude ++ @embedFile("shaders/prim_texmask.tcl");
     pub const bilin = prelude ++ @embedFile("shaders/prim_bilin.tcl");
     pub const erase = prelude ++ @embedFile("shaders/prim_erase.tcl");
+    pub const rbox = prelude ++ @embedFile("shaders/prim_rbox.tcl");
 };
 
 /// The shader of a kind, in the order of `Kind` and of `texts`.
@@ -65,6 +66,7 @@ pub fn uniforms(p: *const Prim, bus: *const fn (u64) u32, sh: [4]u32, af: u32, o
     const v: []const u32 = switch (p.kind) {
         .erase => &.{ p.a, bus(p.m_addr), p.m_sx, p.m_sy, p.x0, p.y0 },
         .fill => &.{ c[0], c[1], c[2], p.a, sh[0], sh[1], sh[2], sh[3], af },
+        .rbox => &.{ c[0], c[1], c[2], c[3], p.m_sx & 255, (p.m_sx >> 8) & 255, (p.m_sx >> 16) & 255, p.m_sx >> 24, sh[0], sh[1], sh[2], sh[3], af, @bitCast(p.tu0), @bitCast(p.tv0), p.ux.mag, p.ux.neg, p.uy.mag, p.uy.neg, p.vx.mag },
         .mask, .lcd => &.{ c[0], c[1], c[2], p.a, sh[0], sh[1], sh[2], sh[3], af, bus(p.m_addr), p.m_sx, p.m_sy, p.x0, p.y0 },
         .tex, .texmask, .bilin => &.{
             p.a,           sh[0],    sh[1],    sh[2],      sh[3],           af,              p.x0,                                                               p.y0,

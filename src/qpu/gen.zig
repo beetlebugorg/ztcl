@@ -501,6 +501,9 @@ pub fn compileZig(a: std.mem.Allocator, text: []const u8, name: []const u8, out:
     const prog = try front.check(it, a, &profile, text, diag);
     const g = try lowerProg(a, prog, diag);
     try out.print(a, "pub fn {s}(u: []const u32, x: V, y: V, tile: V, mem: Mem) V {{\n", .{name});
+    // A long shader has more inline ops than the default quota of
+    // compile-time branches.
+    try out.appendSlice(a, "    @setEvalBranchQuota(1 << 20);\n");
     try out.print(a, "    var v: [{d}]V = undefined;\n    var z: B = @splat(false);\n    var n: B = @splat(false);\n    var r4: V = @splat(0);\n    var tmu: V = @splat(0);\n    var res: V = @splat(0);\n", .{@max(g.nv, 1)});
     var uni: u32 = 0;
     for (g.ops.items) |o| {
