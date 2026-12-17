@@ -358,13 +358,15 @@ fn f2Send(channel: u8, payload: []const u8) bool {
     // Wait for credit: the chip takes the sequence numbers below
     // `credit`, a window that wraps at 256. The wait reads frames for a
     // new credit, but it does not handle data frames: a data frame can
-    // send an answer, which would wait here again inside this wait.
+    // send an answer, which would wait here again inside this wait. It
+    // keeps them in `held`, and `pollChip` handles them after the send.
+    // A frame that does not fit is dropped.
     var tries: u32 = 0;
     while (!hasCredit() and tries < 10_000) : (tries += 1) {
         credit_waits +%= 1;
         while (f2Recv()) |f| {
             if (f.channel == 1) event(f.data);
-            if (f.channel == 2) rx_dropped +%= 1;
+            if (f.channel == 2) hold(f.data);
         }
         delayUs(20);
     }
@@ -481,12 +483,50 @@ var keyed = false;
 var join_fail: u32 = 0;
 
 /// Reads the frames that the chip has, and handles the events.
-fn pollChip() bool {
+/// The data frames that a wait for credit read: a ring of slots, which
+/// `pollChip` empties, oldest first.
+const held_slots = 16;
+var held: [held_slots][1600]u8 = undefined;
+var held_len: [held_slots]u16 = @splat(0);
+var held_first: usize = 0;
+var held_n: usize = 0;
+
+fn hold(d: []const u8) void {
+    if (held_n == held_slots or d.len > held[0].len) {
+        rx_dropped +%= 1;
+        return;
+    }
+    const k = (held_first + held_n) % held_slots;
+    @memcpy(held[k][0..d.len], d);
+    held_len[k] = @intCast(d.len);
+    held_n += 1;
+}
+
+/// Handles the held frames. A frame can send an answer, and the wait of
+/// that send can hold more frames: the loop takes them too.
+fn drainHeld() bool {
     var any = false;
+    while (held_n > 0) {
+        const k = held_first;
+        held_first = (held_first + 1) % held_slots;
+        held_n -= 1;
+        // A copy: the wait of an answer can reuse the slot.
+        var buf: [1600]u8 = undefined;
+        const n = held_len[k];
+        @memcpy(buf[0..n], held[k][0..n]);
+        dataFrame(buf[0..n]);
+        any = true;
+    }
+    return any;
+}
+
+fn pollChip() bool {
+    var any = drainHeld();
     while (f2Recv()) |f| {
         any = true;
         if (f.channel == 1) event(f.data);
         if (f.channel == 2) dataFrame(f.data);
+        if (drainHeld()) any = true;
     }
     return any;
 }
@@ -784,4 +824,21 @@ fn join(ssid: []const u8, pass: []const u8) bool {
     }
     setStatus(if (joined) "associated, but no WPA2 keys" else "no join after 15 s");
     return false;
+}
+
+test "a wait for credit keeps the data frames, and drops only past the ring" {
+    held_first = 0;
+    held_n = 0;
+    const drop0 = rx_dropped;
+    var f: [64]u8 = @splat(0);
+    for (0..held_slots + 2) |_| hold(&f);
+    try std.testing.expectEqual(@as(usize, held_slots), held_n);
+    try std.testing.expectEqual(drop0 +% 2, rx_dropped);
+    // A frame larger than a slot is dropped too.
+    var big: [1601]u8 = @splat(0);
+    hold(&big);
+    try std.testing.expectEqual(drop0 +% 3, rx_dropped);
+    try std.testing.expect(drainHeld());
+    try std.testing.expectEqual(@as(usize, 0), held_n);
+    try std.testing.expect(!drainHeld());
 }
