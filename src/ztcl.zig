@@ -196,6 +196,7 @@ pub const webasync = @import("webasync.zig");
 /// The limit flags of threads for each program (ztcl#1269).
 pub const limitflags = @import("limitflags.zig");
 pub const observe = @import("observe.zig");
+pub const meter = @import("meter.zig");
 pub const observehook = @import("observehook.zig");
 pub const localsock = @import("localsock.zig");
 pub const chan = @import("chan.zig");
