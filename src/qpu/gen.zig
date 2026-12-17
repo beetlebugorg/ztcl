@@ -16,9 +16,9 @@
 //!     qpu bits DOUBLE     the 32 bits of the float, as an int
 //!
 //! An int has 32 bits and wraps. A double is a float of 32 bits. `*` of
-//! two ints uses the low 24 bits of each. `/`, `%`, `sqrt`, loops, and
-//! arrays are not in the language: the QPU has no exact division, and a
-//! shader has no branches. A proc ends with `return VALUE`; each call
+//! two ints uses the low 24 bits of each. `/`, `%`, `sqrt`, and arrays
+//! are not in the language: the QPU has no exact division. A proc ends
+//! with `return VALUE`; each call
 //! puts its code in place. A comparison of two ints subtracts them, so
 //! the two must differ by less than 2**31. `round` rounds half away from
 //! zero, as `@round` and Tcl do.
@@ -30,7 +30,15 @@
 //!    value twice: the old value, then the new under the condition). A
 //!    `set` outside an `if` only binds the name to the value. An `if`
 //!    runs both arms on each lane; its `set` commands write under the
-//!    flags of the condition of the lane, so the code has no branch.
+//!    flags of the condition of the lane, so an `if` has no branch. A
+//!    loop (`while`, `for`) is the one branch: each turn tests its
+//!    condition on each lane, and the code leaves the loop when no lane
+//!    holds it. The body runs under the mask of the condition, as an
+//!    arm of an `if`, so a lane that is done keeps its values. A name
+//!    that the loop sets gets a value of its own before the loop, which
+//!    each `set` in the loop writes again. A value from before the loop
+//!    that the loop reads lives to the end of the loop. A loop has no
+//!    `qpu uniform`, `qpu tile`, or `qpu write`, and no loop in it.
 //! 2. Allocation: a value lives from its first write to its last read.
 //!    It gets an accumulator r0 to r2 when one is free, else a register
 //!    of file A or B. r3 is the scratch register of the emission.
@@ -71,9 +79,7 @@ pub const profile: front.Profile = .{
         .{ .cmd = "qpu", .sub = "bits", .args = &.{.{ .value = .double }}, .result = .int, .usage = "qpu bits DOUBLE" },
     },
     .hints = &.{
-        .{ .cmd = "while", .text = "a shader has no loops: it runs once for each pixel" },
-        .{ .cmd = "for", .text = "a shader has no loops: it runs once for each pixel" },
-        .{ .cmd = "foreach", .text = "a shader has no loops: it runs once for each pixel" },
+        .{ .cmd = "foreach", .text = "a shader has no lists: use for with a count" },
         .{ .cmd = "puts", .text = "a shader has no output other than qpu write" },
     },
 };
@@ -119,7 +125,10 @@ const Src = union(enum) {
 const Dst = union(enum) { none, v: V, tlb, tmu };
 
 const Op = struct {
-    unit: enum { add, mul, ldi } = .add,
+    /// `top`, `exit`, and `back` mark a loop: its start, the branch out
+    /// when no lane holds the condition (the flags of the op before),
+    /// and the branch back to the start.
+    unit: enum { add, mul, ldi, top, exit, back } = .add,
     add: enc.AddOp = .nop,
     mul: enc.MulOp = .nop,
     dst: Dst = .none,
@@ -165,6 +174,10 @@ const Gen = struct {
     uniforms: u32 = 0,
     wrote: bool = false,
     depth: u32 = 0,
+    /// The values of the names that the current loop sets: each `set`
+    /// writes the value again in place of a new value.
+    carried: std.AutoHashMapUnmanaged(V, void) = .empty,
+    in_loop: bool = false,
 
     fn fail(g: *Gen, comptime fmt: []const u8, args: anytype) Error {
         g.diag.line = g.line;
@@ -317,7 +330,12 @@ const Gen = struct {
         const p = &g.prog.procs[id];
         if (g.depth > 16) return g.fail("the calls of {s} go too deep", .{p.name});
         var vals = try g.a.alloc(Src, args.len);
-        for (args, 0..) |e, i| vals[i] = try g.expr(e);
+        for (args, 0..) |e, i| {
+            vals[i] = try g.expr(e);
+            // A parameter gets its own value: a set of it must not write
+            // the value of a name of the loop.
+            if (vals[i] == .v and g.carried.contains(vals[i].v)) vals[i] = try g.copy(vals[i]);
+        }
         const saved = g.locals;
         defer g.locals = saved;
         g.locals = try g.a.alloc(?Src, p.slots.items.len);
@@ -372,6 +390,7 @@ const Gen = struct {
             .x => return g.copy(.px),
             .y => return g.copy(.py),
             .uniform, .uniformf => {
+                if (g.in_loop) return g.fail("qpu uniform goes before the loop: each uniform is read once", .{});
                 g.uniforms += 1;
                 return g.copy(.uni);
             },
@@ -382,6 +401,7 @@ const Gen = struct {
                 return g.copy(.r4);
             },
             .tile => {
+                if (g.in_loop) return g.fail("qpu tile goes before the loop", .{});
                 try g.push(.{ .sig = .color_load });
                 return g.copy(.r4);
             },
@@ -407,8 +427,8 @@ const Gen = struct {
                         g.wrote = true;
                     } else _ = try g.expr(e);
                 },
-                .loop => return g.fail("a shader has no loops: it runs once for each pixel", .{}),
-                .brk, .cont => return g.fail("a shader has no loops", .{}),
+                .loop => |l| try g.loopStmt(l.cond, l.body, l.step),
+                .brk, .cont => return g.fail("a loop of a shader has no break or continue: put the test in the condition", .{}),
                 .ret => return g.fail("return goes only at the end of a proc", .{}),
                 .set_elem, .append => return g.fail("a shader has no arrays", .{}),
                 .puts => return g.fail("a shader has no output other than qpu write", .{}),
@@ -418,6 +438,13 @@ const Gen = struct {
 
     fn set(g: *Gen, old: ?Src, e: *const front.Expr) Error!Src {
         const x = try g.expr(e);
+        if (old) |o| if (o == .v and g.carried.contains(o.v)) {
+            // A name of the loop: write its value again, under the mask
+            // of the loop.
+            if (g.mask) |m| try g.setFlags(m);
+            try g.push(.{ .add = .@"or", .dst = .{ .v = o.v }, .a = x, .b = x, .cond = if (g.mask != null) .zc else .always });
+            return o;
+        };
         const m = g.mask orelse return x;
         // Under a mask: the old value on all lanes, then the new one on
         // the lanes of the mask.
@@ -429,7 +456,72 @@ const Gen = struct {
         return .{ .v = r };
     }
 
+    /// The names that BODY sets, in the globals G and the locals L.
+    fn setsOf(body: []const front.Stmt, gl: []bool, lo: []bool) void {
+        for (body) |*s| switch (s.k) {
+            .set_global => |x| gl[x.id] = true,
+            .set_local => |x| lo[x.slot] = true,
+            .@"if" => |x| {
+                for (x.arms) |arm| setsOf(arm.body, gl, lo);
+                setsOf(x.els, gl, lo);
+            },
+            .loop => |l| {
+                setsOf(l.body, gl, lo);
+                setsOf(l.step, gl, lo);
+            },
+            else => {},
+        };
+    }
+
+    fn loopStmt(g: *Gen, cond: *const front.Expr, body: []const front.Stmt, step: []const front.Stmt) Error!void {
+        if (g.in_loop) return g.fail("a loop of a shader has no loop in it", .{});
+        if (g.mask != null) return g.fail("a loop of a shader goes outside each if", .{});
+        const gl = try g.a.alloc(bool, g.globals.len);
+        const lo = try g.a.alloc(bool, g.locals.len);
+        @memset(gl, false);
+        @memset(lo, false);
+        setsOf(body, gl, lo);
+        setsOf(step, gl, lo);
+        // A value of its own for each name that the loop sets.
+        for (gl, g.globals) |on, *v| if (on) {
+            v.* = try g.copy(v.* orelse .{ .imm = 0 });
+            try g.carried.put(g.a, v.*.?.v, {});
+        };
+        for (lo, g.locals) |on, *v| if (on) {
+            v.* = try g.copy(v.* orelse .{ .imm = 0 });
+            try g.carried.put(g.a, v.*.?.v, {});
+        };
+        const before_g = try g.a.dupe(?Src, g.globals);
+        const before_l = try g.a.dupe(?Src, g.locals);
+        try g.push(.{ .unit = .top });
+        g.line = cond.line;
+        if (cond.ty != .int) return g.fail("a condition must be an int: compare the value", .{});
+        const m = try g.truth(try g.expr(cond));
+        try g.setFlags(m);
+        try g.push(.{ .unit = .exit });
+        g.mask = m;
+        g.in_loop = true;
+        try g.stmts(body, false);
+        try g.stmts(step, false);
+        g.mask = null;
+        g.in_loop = false;
+        try g.push(.{ .unit = .back });
+        // Each name keeps the value of before the loop or its own value:
+        // a proc that the loop calls must not set a global.
+        for (before_g, g.globals, 0..) |b, v, k| if (!std.meta.eql(b, v))
+            return g.fail("a proc in the loop sets the global {s}: set it in the loop", .{g.prog.globals[k].name});
+        for (before_l, g.locals) |b, v| if (!std.meta.eql(b, v))
+            return g.fail("the loop sets a name in a way that the shader cannot carry", .{});
+        g.carried.clearRetainingCapacity();
+    }
+
     fn ifStmt(g: *Gen, arms: []const front.Arm, els: []const front.Stmt) Error!void {
+        // An arm that is always true (the front end puts the start and
+        // the loop of a for in one) runs with no mask of its own.
+        if (arms.len != 0 and arms[0].cond.k == .int and arms[0].cond.k.int != 0) {
+            g.line = arms[0].cond.line;
+            return g.stmts(arms[0].body, false);
+        }
         const outer = g.mask;
         // The lanes that no arm before took.
         var rest = outer;
@@ -507,6 +599,21 @@ pub fn compileZig(a: std.mem.Allocator, text: []const u8, name: []const u8, out:
     try out.print(a, "    var v: [{d}]V = undefined;\n    var z: B = @splat(false);\n    var n: B = @splat(false);\n    var r4: V = @splat(0);\n    var tmu: V = @splat(0);\n    var res: V = @splat(0);\n", .{@max(g.nv, 1)});
     var uni: u32 = 0;
     for (g.ops.items) |o| {
+        switch (o.unit) {
+            .top => {
+                try out.appendSlice(a, "    while (true) {\n");
+                continue;
+            },
+            .exit => {
+                try out.appendSlice(a, "    if (@reduce(.And, z)) break;\n");
+                continue;
+            },
+            .back => {
+                try out.appendSlice(a, "    }\n");
+                continue;
+            },
+            else => {},
+        }
         var srcs: [2][]const u8 = undefined;
         for ([2]Src{ o.a, o.b }, 0..) |src, k| {
             srcs[k] = switch (src) {
@@ -524,12 +631,14 @@ pub fn compileZig(a: std.mem.Allocator, text: []const u8, name: []const u8, out:
             .add => o.add != .nop,
             .mul => o.mul != .nop,
             .ldi => true,
+            .top, .exit, .back => unreachable,
         };
         if (busy) {
             const expr = switch (o.unit) {
                 .add => try std.fmt.allocPrint(a, "@\"{s}\"({s}, {s})", .{ @tagName(o.add), srcs[0], srcs[1] }),
                 .mul => try std.fmt.allocPrint(a, "@\"{s}\"({s}, {s})", .{ @tagName(o.mul), srcs[0], srcs[1] }),
                 .ldi => try std.fmt.allocPrint(a, "splat(0x{x})", .{o.imm32}),
+                .top, .exit, .back => unreachable,
             };
             const dst: []const u8 = switch (o.dst) {
                 .none => "_",
@@ -561,7 +670,7 @@ pub fn compileZig(a: std.mem.Allocator, text: []const u8, name: []const u8, out:
                             else => false,
                         },
                         .mul => o.mul == .fmul,
-                        .ldi => false,
+                        .ldi, .top, .exit, .back => false,
                     };
                     try out.print(a, "        z = zero(t, {});\n        n = neg(t);\n", .{float});
                 }
@@ -588,12 +697,31 @@ fn emit(a: std.mem.Allocator, ops: []const Op, nv: V, diag: *front.Diag) Error![
     // The last op that reads each value.
     const last = try a.alloc(usize, nv);
     @memset(last, 0);
+    const first = try a.alloc(usize, nv);
+    @memset(first, std.math.maxInt(usize));
+    var top_at: ?usize = null;
     for (ops, 0..) |o, i| {
         for ([2]Src{ o.a, o.b }) |s| if (s == .v) {
             last[s.v] = i;
         };
+        if (o.dst == .v and first[o.dst.v] == std.math.maxInt(usize)) first[o.dst.v] = i;
+        switch (o.unit) {
+            .top => top_at = i,
+            // A value from before the loop that the loop reads lives to
+            // the end of the loop: the next turn reads it again.
+            .back => {
+                const t = top_at.?;
+                for (ops[t..i]) |q| for ([2]Src{ q.a, q.b }) |s| if (s == .v and first[s.v] < t) {
+                    last[s.v] = @max(last[s.v], i);
+                };
+            },
+            else => {},
+        }
     }
     const loc = try a.alloc(?Loc, nv);
+    // The loop: the index of the code of its start, and of its branch out.
+    var loop_top: usize = 0;
+    var loop_exit: usize = 0;
     @memset(loc, null);
     // The value in each place, or null.
     var acc_by: [3]?V = @splat(null);
@@ -618,6 +746,33 @@ fn emit(a: std.mem.Allocator, ops: []const Op, nv: V, diag: *front.Diag) Error![
         for (&b_by) |*p| if (p.*) |v| if (last[v] < i and !writes(o, v)) {
             p.* = null;
         };
+        switch (o.unit) {
+            .top => {
+                loop_top = out.items.len;
+                continue;
+            },
+            .exit => {
+                // A nop between the op that sets the flags and the branch.
+                try out.append(a, enc.nop(.none));
+                loop_exit = out.items.len;
+                try out.append(a, enc.nop(.none));
+                for (0..3) |_| try out.append(a, enc.nop(.none));
+                wrote_a = null;
+                wrote_b = null;
+                continue;
+            },
+            .back => {
+                const at = out.items.len;
+                try out.append(a, enc.branch(.always, (@as(i32, @intCast(loop_top)) - @as(i32, @intCast(at + 4))) * 8));
+                for (0..3) |_| try out.append(a, enc.nop(.none));
+                const end = out.items.len;
+                out.items[loop_exit] = enc.branch(.all_zs, (@as(i32, @intCast(end)) - @as(i32, @intCast(loop_exit + 4))) * 8);
+                wrote_a = null;
+                wrote_b = null;
+                continue;
+            },
+            else => {},
+        }
         // A place for a new value.
         if (o.dst == .v and loc[o.dst.v] == null) {
             const v = o.dst.v;
@@ -698,6 +853,7 @@ fn emit(a: std.mem.Allocator, ops: []const Op, nv: V, diag: *front.Diag) Error![
         }
         const sig: enc.Sig = if (small) .small_imm else o.sig;
         const word = switch (o.unit) {
+            .top, .exit, .back => unreachable,
             .ldi => enc.loadImm(waddr, file_b, o.cond, o.imm32),
             .add => if (o.add == .nop and o.dst == .none and !o.sf)
                 enc.nop(o.sig)
@@ -1105,6 +1261,68 @@ test "an if writes only the lanes of its condition" {
     }
 }
 
+test "a loop runs on each lane until its own condition ends" {
+    var arena = std.heap.ArenaAllocator.init(std.testing.allocator);
+    defer arena.deinit();
+    const sh = try testCompile(arena.allocator(),
+        \\set n [qpu uniform]
+        \\set x [qpu x]
+        \\set s 0
+        \\set k 1
+        \\for {set i 0} {$i < $x + $n} {incr i} {
+        \\    set s [expr {$s + $i * $k}]
+        \\    if {$i == 3} { set k 2 }
+        \\}
+        \\qpu write [expr {$s * 100 + $i}]
+    );
+    var b: sim.Batch = .{ .x = lanesOf(0), .y = @splat(0), .color = @splat(0), .uniforms = &.{2} };
+    try sim.run(sh.code, &b);
+    for (b.color, 0..) |c, x| {
+        var want: u32 = 0;
+        var k: u32 = 1;
+        for (0..x + 2) |i| {
+            want += @as(u32, @intCast(i)) * k;
+            if (i == 3) k = 2;
+        }
+        try std.testing.expectEqual(want * 100 + @as(u32, @intCast(x + 2)), c);
+    }
+}
+
+test "a loop reads memory with qpu load" {
+    var arena = std.heap.ArenaAllocator.init(std.testing.allocator);
+    defer arena.deinit();
+    const sh = try testCompile(arena.allocator(),
+        \\set base [qpu uniform]
+        \\set s 0
+        \\for {set i 0} {$i < 4} {incr i} {
+        \\    set s [expr {$s + [qpu load [expr {$base + ($i << 2) + ([qpu x] << 4)}]]}]
+        \\}
+        \\qpu write $s
+    );
+    var mem: [256]u8 = undefined;
+    for (0..64) |w| std.mem.writeInt(u32, mem[w * 4 ..][0..4], @intCast(w * w), .little);
+    var b: sim.Batch = .{ .x = lanesOf(0), .y = @splat(0), .color = @splat(0), .uniforms = &.{0x1000}, .mem = &mem, .mem_base = 0x1000 };
+    try sim.run(sh.code, &b);
+    for (b.color, 0..) |c, x| {
+        var want: u32 = 0;
+        for (0..4) |i| want += @intCast((x * 4 + i) * (x * 4 + i));
+        try std.testing.expectEqual(want, c);
+    }
+}
+
+test "a loop has no uniform, no tile, and no loop in it" {
+    var arena = std.heap.ArenaAllocator.init(std.testing.allocator);
+    defer arena.deinit();
+    for ([_][]const u8{
+        "set s 0\nfor {set i 0} {$i < 3} {incr i} { set s [expr {$s + [qpu uniform]}] }\nqpu write $s",
+        "set s 0\nfor {set i 0} {$i < 3} {incr i} { set s [qpu tile] }\nqpu write $s",
+        "set s 0\nfor {set i 0} {$i < 3} {incr i} { for {set j 0} {$j < 2} {incr j} { incr s } }\nqpu write $s",
+    }) |text| {
+        var diag: front.Diag = .{};
+        try std.testing.expectError(error.Subset, compile(arena.allocator(), text, &diag));
+    }
+}
+
 test "round, abs, and the comparisons of floats" {
     var arena = std.heap.ArenaAllocator.init(std.testing.allocator);
     defer arena.deinit();
@@ -1130,7 +1348,7 @@ test "the errors name the missing parts" {
     var arena = std.heap.ArenaAllocator.init(std.testing.allocator);
     defer arena.deinit();
     const cases = [_][2][]const u8{
-        .{ "set x 1\nwhile {$x} {set x 0}\nqpu write 1", "loops" },
+        .{ "set x 1\nwhile {$x} {set x [qpu uniform]}\nqpu write 1", "uniform" },
         .{ "qpu write [expr {[qpu x] / 2}]", "division" },
         .{ "set x [qpu x]", "qpu write" },
         .{ "qpu write 1\nset x 2", "last command" },

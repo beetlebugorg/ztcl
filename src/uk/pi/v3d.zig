@@ -151,8 +151,20 @@ var mem_handle: u32 = 0;
 
 /// Turns on the V3D and tests it. Call it once, after the MMU is on.
 pub fn init() void {
-    if (!enableQpu()) return fail("the firmware did not turn on the V3D");
+    // Off, then on: a kernel before this one can leave a job of the V3D
+    // that does not end (a push starts the new kernel with no deinit).
+    // The power cycle of the firmware resets the block.
+    _ = setQpu(0);
+    const t0 = timer.monoNow(null);
+    while (timer.monoNow(null) - t0 < 2000) {}
+    if (!setQpu(1)) return fail("the firmware did not turn on the V3D");
     if (reg(IDENT0).* != 0x0244_3356) return fail("no V3D at its address");
+    // The control lists stop, and their counters go to zero.
+    reg(CT0CS).* = 1 << 15;
+    reg(CT1CS).* = 1 << 15;
+    reg(BFC).* = 1;
+    reg(RFC).* = 1;
+    reg(INTCTL).* = 0xf;
     const m = allocMemory(mem_size) orelse return fail("the firmware gave no memory");
     mem_bus = m;
     mem_arm = m & 0x3fff_ffff;
@@ -210,9 +222,9 @@ fn fail(why: []const u8) void {
     on = false;
 }
 
-/// Mailbox tag 0x00030012: turns the QPUs and the V3D on or off.
-fn enableQpu() bool {
-    var buf: [7]u32 align(16) = .{ 7 * 4, 0, 0x0003_0012, 4, 0, 1, 0 };
+/// Mailbox tag 0x00030012: turns the QPUs and the V3D on (1) or off (0).
+fn setQpu(v: u32) bool {
+    var buf: [7]u32 align(16) = .{ 7 * 4, 0, 0x0003_0012, 4, 0, v, 0 };
     return mailbox.call(&buf) and buf[5] == 0;
 }
 

@@ -59,6 +59,9 @@ pub const Batch = struct {
     at: usize = 0,
 };
 
+/// The most instructions of one run: a loop that does not end stops here.
+const max_steps = 1 << 20;
+
 const Flags = struct { z: bool = false, n: bool = false, c: bool = false };
 
 const State = struct {
@@ -174,13 +177,53 @@ pub fn run(code: []const u64, b: *Batch) Error!void {
     var pc: usize = 0;
     var end_at: ?usize = null;
     const n = code.len;
+    // A taken branch: the code goes on at `to` after the three delay
+    // slots of the branch at `at`.
+    var jump: ?struct { at: usize, to: usize } = null;
     while (pc < n) : (pc += 1) {
+        if (jump) |j| if (pc == j.at + 4) {
+            pc = j.to;
+            jump = null;
+            if (pc >= n) return bad(b, j.at, "a branch past the end", error.Decode);
+        };
         const w = code[pc];
         b.steps += 1;
+        if (b.steps > max_steps) return bad(b, pc, "too many steps", error.Runaway);
         const sig = field(w, 60, 4);
         if (end_at) |e| if (pc > e + 2) break;
         const last3 = if (end_at) |e| pc <= e + 2 else false;
-        if (sig == @backingInt(enc.Sig.branch)) return bad(b, pc, "a branch", error.Decode);
+        if (sig == @backingInt(enc.Sig.branch)) {
+            if (end_at != null) return bad(b, pc, "a branch after the end of the thread", error.Rule);
+            if (jump) |j| if (pc <= j.at + 3) return bad(b, pc, "a branch in the delay slots of a branch", error.Rule);
+            if (field(w, 51, 1) != 1 or field(w, 50, 1) != 0) return bad(b, pc, "a branch that is not relative", error.Decode);
+            const c = field(w, 52, 4);
+            var all = true;
+            var any = false;
+            for (s.flags) |fl| {
+                const on = switch (c >> 1) {
+                    0, 1 => fl.z,
+                    2, 3 => fl.n,
+                    else => fl.c,
+                };
+                const want = c & 1 == 0;
+                all = all and on == want;
+                any = any or on == want;
+            }
+            const taken = switch (c) {
+                15 => true,
+                0, 1, 4, 5, 8, 9 => all,
+                2, 3, 6, 7, 10, 11 => any,
+                else => return bad(b, pc, "a branch condition", error.Decode),
+            };
+            if (taken) {
+                const off: i32 = @bitCast(@as(u32, @truncate(w)));
+                if (@rem(off, 8) != 0) return bad(b, pc, "a branch offset that is not a whole instruction", error.Decode);
+                const to = @as(i64, @intCast(pc)) + 4 + @divExact(off, 8);
+                if (to < 0) return bad(b, pc, "a branch before the start", error.Decode);
+                jump = .{ .at = pc, .to = @intCast(to) };
+            }
+            continue;
+        }
         if (field(w, 57, 3) != 0 or field(w, 56, 1) != 0 or field(w, 52, 4) != 0) return bad(b, pc, "pack or unpack", error.Decode);
         const cond_add = field(w, 49, 3);
         const cond_mul = field(w, 46, 3);
@@ -210,7 +253,7 @@ pub fn run(code: []const u64, b: *Batch) Error!void {
             var rb: Vec = @splat(0);
             switch (raddr_a) {
                 0...31 => {
-                    if (s.a_at[raddr_a] != 0 and s.a_at[raddr_a] == pc) return bad(b, pc, "a read of file A after its write", error.Rule);
+                    if (s.a_at[raddr_a] != 0 and s.a_at[raddr_a] == b.steps) return bad(b, pc, "a read of file A after its write", error.Rule);
                     ra = s.a[raddr_a];
                 },
                 32 => {
@@ -227,7 +270,7 @@ pub fn run(code: []const u64, b: *Batch) Error!void {
                 rb = @splat(smallImm(raddr_b) orelse return bad(b, pc, "a rotation", error.Decode));
             } else switch (raddr_b) {
                 0...31 => {
-                    if (s.b_at[raddr_b] != 0 and s.b_at[raddr_b] == pc) return bad(b, pc, "a read of file B after its write", error.Rule);
+                    if (s.b_at[raddr_b] != 0 and s.b_at[raddr_b] == b.steps) return bad(b, pc, "a read of file B after its write", error.Rule);
                     rb = s.b[raddr_b];
                 },
                 32 => {
@@ -318,7 +361,7 @@ pub fn run(code: []const u64, b: *Batch) Error!void {
                     for (0..lanes) |l| if (condOk(wr.cond, s.flags[l])) {
                         reg[l] = wr.res[l];
                     };
-                    if (wr.file_a) s.a_at[wr.addr] = pc + 1 else s.b_at[wr.addr] = pc + 1;
+                    if (wr.file_a) s.a_at[wr.addr] = b.steps + 1 else s.b_at[wr.addr] = b.steps + 1;
                 },
                 32...35 => for (0..lanes) |l| if (condOk(wr.cond, s.flags[l])) {
                     s.acc[wr.addr - 32][l] = wr.res[l];

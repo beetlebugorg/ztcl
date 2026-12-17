@@ -43,6 +43,19 @@ pub const Sig = enum(u4) {
 
 pub const Cond = enum(u3) { never = 0, always = 1, zs = 2, zc = 3, ns = 4, nc = 5, cs = 6, cc = 7 };
 
+/// The condition of a branch: on all lanes or on any lane, of the flags
+/// of the last instruction that set them.
+pub const BranchCond = enum(u4) { all_zs = 0, all_zc = 1, any_zs = 2, any_zc = 3, all_ns = 4, all_nc = 5, any_ns = 6, any_nc = 7, always = 15 };
+
+/// A relative branch: when COND holds, the code goes on at OFFSET bytes
+/// past the fourth instruction after the branch. The three instructions
+/// after a branch run in each case (the delay slots). The branch writes
+/// no link address.
+pub fn branch(cond: BranchCond, offset: i32) u64 {
+    return @as(u64, 15) << 60 | @as(u64, @backingInt(cond)) << 52 | @as(u64, 1) << 51 |
+        @as(u64, @backingInt(Waddr.nop)) << 38 | @as(u64, @backingInt(Waddr.nop)) << 32 | @as(u32, @bitCast(offset));
+}
+
 pub const AddOp = enum(u5) {
     nop = 0,
     fadd = 1,
