@@ -1,5 +1,9 @@
 # The fill primitive: the color with the weight a.
 # Uniforms: r g b a sr sg sb.
+#
+# Copyright (c) 2026 Jeremy Collins
+# SPDX-License-Identifier: BSD-2-Clause
+
 set r [qpu uniform]
 set g [qpu uniform]
 set b [qpu uniform]

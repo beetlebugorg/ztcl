@@ -1,5 +1,9 @@
 # The lcd primitive: each channel with the weight mul8(its coverage, a).
 # Uniforms: as the mask primitive; a pixel has 3 bytes of coverage.
+#
+# Copyright (c) 2026 Jeremy Collins
+# SPDX-License-Identifier: BSD-2-Clause
+
 set r [qpu uniform]
 set g [qpu uniform]
 set b [qpu uniform]

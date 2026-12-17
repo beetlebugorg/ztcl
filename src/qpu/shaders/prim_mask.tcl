@@ -1,6 +1,10 @@
 # The mask primitive: the color with the weight mul8(mask, a).
 # Uniforms: r g b a sr sg sb, the bus address of the texel of (x0, y0),
 # sx, sy, x0, y0.
+#
+# Copyright (c) 2026 Jeremy Collins
+# SPDX-License-Identifier: BSD-2-Clause
+
 set r [qpu uniform]
 set g [qpu uniform]
 set b [qpu uniform]

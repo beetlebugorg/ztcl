@@ -886,6 +886,7 @@ test "the shaders of the primitives follow the integer raster spec" {
     const mask = try testCompile(A, prim_src ++ @embedFile("shaders/prim_mask.tcl"));
     const lcd = try testCompile(A, prim_src ++ @embedFile("shaders/prim_lcd.tcl"));
     const tex = try testCompile(A, prim_src ++ @embedFile("shaders/prim_tex.tcl"));
+    const texmask = try testCompile(A, prim_src ++ @embedFile("shaders/prim_texmask.tcl"));
     var prng = std.Random.DefaultPrng.init(17);
     const rnd = prng.random();
     const base: u32 = 0xC000_0000;
@@ -966,7 +967,7 @@ test "the shaders of the primitives follow the integer raster spec" {
                     if (masked == 1) w = div255(div255(@as(u32, c[3]) * mem[m0 + @as(u32, @intCast(dx)) + @as(u32, @intCast(dy)) * sy]) * a);
                     want[l] = over(dst[l], .{ c[0], c[1], c[2] }, .{ w, w, w }, sh);
                 }
-                try sim.run(tex.code, &b);
+                try sim.run(if (masked == 1) texmask.code else tex.code, &b);
             },
         }
         for (0..16) |l| if (want[l] != b.color[l]) {

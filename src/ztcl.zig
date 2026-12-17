@@ -55,6 +55,14 @@ pub const wasm_link = @import("wasm_link.zig");
 pub const point_wasm = @import("point_wasm.zig");
 /// The compilers of a strict subset of Tcl (docs/dev/avr-aot.md).
 pub const subset = @import("subset/front.zig");
+/// The shader compiler of the QPU of the VideoCore IV (src/qpu), its
+/// emulator, and the text of its shaders, for the tests of the GPU path
+/// of ztk.
+pub const qpu = struct {
+    pub const gen = @import("qpu/gen.zig");
+    pub const sim = @import("qpu/sim.zig");
+    pub const prim = @import("qpu/prim.zig");
+};
 pub const avr = struct {
     pub const board = @import("avr/board.zig");
     pub const gen = @import("avr/gen.zig");

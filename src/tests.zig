@@ -34,6 +34,7 @@ test {
     _ = @import("qpu/enc.zig");
     _ = @import("qpu/gen.zig");
     _ = @import("qpu/sim.zig");
+    _ = @import("qpu/prim.zig");
     _ = @import("uk/pi/v3d.zig");
     _ = @import("text/bidi.zig");
     _ = @import("crypto/tests.zig");
