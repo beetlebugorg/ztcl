@@ -591,13 +591,13 @@ var aot_bytes: usize = 0;
 var aot_ins: usize = 0;
 
 /// `--jit-aot-check`: the AOT code of each function of tier 1 must be
-/// the bytes of the JIT. The JIT compiles with tier 2 for a `Code` that
-/// is not named when tier 2 is on, so the AOT code does too.
+/// the bytes of the JIT. The JIT compiles with tier 2 when tier 2 is on
+/// and `jit.hasTier2` takes the `Code`, so the AOT code does too.
 fn aotCheck(ctx: ?*anyopaque, code: ?*const tcl.jit.parts.vm.Code, bytes: []const u8) void {
     const c = code orelse return;
     const it: *tcl.Interp = @ptrCast(@alignCast(ctx.?));
     const s = it.jit orelse return;
-    const tier2 = s.options.tier2 and !c.named;
+    const tier2 = s.options.tier2 and tcl.jit.hasTier2(c);
     aot_checked += 1;
     var line: [160]u8 = undefined;
     const a = std.heap.page_allocator;

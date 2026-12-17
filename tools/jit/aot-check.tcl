@@ -24,6 +24,9 @@ proc treeDiff {a b} {
     set out {}
     set names [lsort -unique [concat [treeFiles $a ""] [treeFiles $b ""]]]
     foreach n $names {
+        # A file `fn-N.at` holds the address of the code, which differs
+        # from run to run.
+        if {[file extension $n] eq ".at"} continue
         set fa [file join $a $n]
         set fb [file join $b $n]
         if {![file exists $fa]} {

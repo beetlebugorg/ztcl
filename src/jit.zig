@@ -98,6 +98,12 @@ pub const backend = (builtin.cpu.arch == .x86_64 and builtin.os.tag == .linux) o
 /// which the Microsoft ABI keeps and System V does not.
 pub const cc: std.builtin.CallingConvention = if (builtin.os.tag == .windows and builtin.cpu.arch == .x86_64) .{ .x86_64_sysv = .{} } else .c;
 const t2_arm = builtin.cpu.arch == .aarch64;
+
+/// True when tier 2 can compile the loops of `code`: a named Code gets
+/// tier 2 on x86-64 only (#629). The AOT check follows the same rule.
+pub fn hasTier2(code: *const vm.Code) bool {
+    return !code.named or !t2_arm;
+}
 const tier2_be = if (t2_arm) @import("jit/tier2_a64.zig") else tier2_x64;
 
 /// True when the build has the JIT and the target has a backend.
@@ -628,7 +634,7 @@ fn compileCode(s: *State, code: *vm.Code) ?*Fn {
     };
     // A named Code gets tier 2 on x86-64 only: its code reads the cells
     // of the slots from `EnterCtx.slots` (#629).
-    const tier2_count: u32 = if (s.options.tier2 and (!code.named or !t2_arm)) @max(s.options.tier2_count, 1) else 0;
+    const tier2_count: u32 = if (s.options.tier2 and hasTier2(code)) @max(s.options.tier2_count, 1) else 0;
     const bud = if (code.named) s.namedBudget() else s.budget();
     switch (tier1.compile(a, r, s.layout, code, bud, tier2_count)) {
         .ok => |f| {
