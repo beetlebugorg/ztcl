@@ -1,0 +1,2 @@
+- **TclOS on the Raspberry Pi Zero 2 W** (#2440): a unikernel image runs ztcl and ztk with no OS. It has drivers for the V3D GPU, the Wi-Fi chip, and the SD card, a job for each of the four cores, a push of a new kernel over the Wi-Fi, and an A/B boot that falls back to the old kernel when a new one fails. Shaders for the QPUs of the GPU are in a subset of Tcl, and one source compiles to GPU code and to the CPU code of the same integer raster spec.
+<!-- area: Platforms -->
