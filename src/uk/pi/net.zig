@@ -261,8 +261,13 @@ pub fn rx(f: []const u8) void {
     const dst = std.mem.readInt(u16, u[2..4], .big);
     if (dst == 68) dhcpRecv(u[8..]);
     if (dst == script_port and dhcp == .bound) {
-        scriptChunk(f[6..12].*, p[12..16].*, std.mem.readInt(u16, u[0..2], .big), u[8..]);
-        kernelChunk(f[6..12].*, p[12..16].*, std.mem.readInt(u16, u[0..2], .big), u[8..]);
+        // One handler for each datagram: an answer can wait for credit, and
+        // that wait reads new frames into the buffer of this one.
+        const from = std.mem.readInt(u16, u[0..2], .big);
+        const d = u[8..];
+        if (std.mem.startsWith(u8, d, "ZTKS")) {
+            scriptChunk(f[6..12].*, p[12..16].*, from, d);
+        } else kernelChunk(f[6..12].*, p[12..16].*, from, d);
     }
 }
 
@@ -460,10 +465,12 @@ fn kernelChunk(src_mac: [6]u8, src_ip: [4]u8, src_port: u16, d: []const u8) void
     const off = std.mem.readInt(u32, d[12..16], .little);
     const data = d[16..];
     if (kernel_ready.load(.acquire) == 0) {
+        // The length comes from the network: the check is before the sum.
+        const room = if (zip) zip_buf.len else kernel_buf.len;
+        if (total == 0 or total > room) return;
         const n = (total + kchunk - 1) / kchunk;
         if (total != k_total or crc != k_crc or zip != k_zip) {
-            const room = if (zip) zip_buf.len else kernel_buf.len;
-            if (total == 0 or total > room or n > kbits.len * 8) return;
+            if (n > kbits.len * 8) return;
             k_total = total;
             k_crc = crc;
             k_zip = zip;
@@ -557,4 +564,70 @@ test "the checksum of an IPv4 header" {
     // 0xffff gives 0.
     const h = [_]u8{ 0x45, 0x00, 0x00, 0x73, 0x00, 0x00, 0x40, 0x00, 0x40, 0x11, 0xb8, 0x61, 0xc0, 0xa8, 0x00, 0x01, 0xc0, 0xa8, 0x00, 0xc7 };
     try std.testing.expectEqual(@as(u16, 0), checksum(&h));
+}
+
+/// A UDP datagram to the push port, as a frame of the driver, for the tests.
+fn testFrame(buf: []u8, d: []const u8) []const u8 {
+    @memset(buf[0..42], 0);
+    put16(buf[12..14], 0x0800);
+    buf[14] = 0x45;
+    put16(buf[16..18], @intCast(28 + d.len));
+    buf[23] = 17;
+    put16(buf[34..36], 5141);
+    put16(buf[36..38], script_port);
+    @memcpy(buf[42..][0..d.len], d);
+    return buf[0 .. 42 + d.len];
+}
+
+var test_rx: [1500]u8 = undefined;
+var test_sends: u32 = 0;
+
+/// A send that waits: a new frame lands in the buffer of the last one.
+fn testSend(f: []const u8) bool {
+    _ = f;
+    test_sends += 1;
+    var d: [16]u8 = @splat(0);
+    @memcpy(d[0..4], "ZTKK");
+    std.mem.writeInt(u32, d[4..8], 4096, .little);
+    _ = testFrame(&test_rx, &d);
+    return true;
+}
+
+test "a kernel length near 4 GB gives no overflow and no answer" {
+    var room: [4096]u8 = undefined;
+    kernel_buf = &room;
+    send = testSend;
+    dhcp = .bound;
+    defer {
+        kernel_buf = &.{};
+        send = null;
+        dhcp = .idle;
+    }
+    var d: [16]u8 = @splat(0);
+    @memcpy(d[0..4], "ZTKK");
+    std.mem.writeInt(u32, d[4..8], 0xffff_ffff, .little);
+    test_sends = 0;
+    rx(testFrame(&test_rx, &d));
+    try std.testing.expectEqual(0, test_sends);
+    try std.testing.expectEqual(0, k_total);
+}
+
+test "the frame that comes during the answer to a script chunk is not read as a kernel chunk" {
+    var room: [4096]u8 = undefined;
+    kernel_buf = &room;
+    send = testSend;
+    dhcp = .bound;
+    defer {
+        kernel_buf = &.{};
+        send = null;
+        dhcp = .idle;
+    }
+    // As long as the header of a kernel chunk, which reads no shorter one.
+    var d: [16]u8 = @splat(0);
+    @memcpy(d[0..4], "ZTKS");
+    std.mem.writeInt(u32, d[4..8], 5, .little);
+    test_sends = 0;
+    rx(testFrame(&test_rx, &d));
+    try std.testing.expectEqual(1, test_sends);
+    try std.testing.expectEqual(0, k_total);
 }

@@ -24,6 +24,7 @@ test {
     _ = @import("uk/a64/mmu.zig");
     _ = @import("uk/a64/timer.zig");
     _ = @import("uk/pi/fb.zig");
+    _ = @import("uk/pi/net.zig");
     _ = @import("uk/pi/qpu.zig");
     _ = @import("uk/pi/v3d.zig");
     _ = @import("text/bidi.zig");
