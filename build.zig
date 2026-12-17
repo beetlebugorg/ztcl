@@ -134,7 +134,7 @@ pub fn build(b: *std.Build) void {
     };
     gc_options.addOption([]const u8, "tcl_api", tcl_api);
     lib_options.addOption([]const u8, "tcl_api", tcl_api);
-    const jit_backend = (t.cpu.arch == .x86_64 and (t.os.tag == .linux or t.os.tag == .windows)) or (t.cpu.arch == .aarch64 and (t.os.tag == .linux or t.os.tag == .macos));
+    const jit_backend = (t.cpu.arch == .x86_64 and (t.os.tag == .linux or t.os.tag == .windows)) or (t.cpu.arch == .aarch64 and (t.os.tag == .linux or t.os.tag == .macos or t.os.tag == .freestanding));
     // `-Ddrop=a,b` leaves out the features of src/features_table.zig:
     // groups of commands, capabilities, modules, and the JIT. It is the
     // build of `ztcl build --strip` (docs/strip.md).

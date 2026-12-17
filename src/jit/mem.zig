@@ -73,6 +73,12 @@ const on_win = builtin.os.tag == .windows;
 /// The ztcl unikernel (ztcl#471): the region is a part of the JIT window
 /// of `uk/paging.zig`, with the same three steps as on Linux.
 const on_uk = builtin.os.tag == .freestanding and builtin.cpu.arch == .x86_64;
+/// The kernel of the Raspberry Pi (`uk/pi/`): the whole RAM is one
+/// identity map that EL1 can read, write, and run (`uk/a64/mmu.zig`), so
+/// the region is a block of the heap, with no protection change and no
+/// guard page. The kernel has no other process to protect.
+const on_pi = builtin.os.tag == .freestanding and builtin.cpu.arch == .aarch64;
+const uk_heap = if (on_pi) @import("../uk/heap.zig") else struct {};
 const uk_paging = if (on_uk) @import("../uk/paging.zig") else struct {};
 const cc = @import("../jit.zig").cc;
 
@@ -282,6 +288,12 @@ pub const Region = struct {
             const at = uk_paging.reserve(usable + 2 * page) orelse return null;
             return .{ .base = @ptrFromInt(at + page), .limit = usable, .page = page };
         }
+        if (comptime on_pi) {
+            const page = uk_heap.page;
+            const usable = std.mem.alignForward(usize, @max(limit, page), page);
+            const b = uk_heap.allocator.alignedAlloc(u8, .fromByteUnits(page), usable) catch return null;
+            return .{ .base = b.ptr, .limit = usable, .page = page };
+        }
         if (comptime builtin.os.tag != .linux) return null;
         const page = std.heap.pageSize();
         const usable = std.mem.alignForward(usize, @max(limit, page), page);
@@ -383,6 +395,12 @@ pub const Region = struct {
     }
 
     pub fn deinit(r: *Region) void {
+        if (comptime on_pi) {
+            const b: []align(uk_heap.page) u8 = @alignCast(r.base[0..r.limit]);
+            uk_heap.allocator.free(b);
+            r.* = undefined;
+            return;
+        }
         if (comptime on_uk) {
             _ = uk_paging.protect(@intFromPtr(r.base), r.limit, .none);
             r.* = undefined;
@@ -408,6 +426,7 @@ pub const Region = struct {
         if (comptime darwin) return if (r.pages) r.appendPages(code) else r.appendDarwin(code);
         if (comptime on_win) return r.appendWindows(code);
         if (comptime on_uk) return r.appendUnikernel(code);
+        if (comptime on_pi) return r.appendPi(code);
         const len = std.mem.alignForward(usize, code.len, r.page);
         const end = std.math.add(usize, r.used, len) catch return null;
         if (end > r.limit) return null;
@@ -425,6 +444,19 @@ pub const Region = struct {
             r.stopped = true;
             return null;
         }
+        r.used = end;
+        return at[0..code.len];
+    }
+
+    /// The copy and the flush of the instruction cache on the Pi.
+    fn appendPi(r: *Region, code: []const u8) ?[]const u8 {
+        const len = std.mem.alignForward(usize, code.len, r.page);
+        const end = std.math.add(usize, r.used, len) catch return null;
+        if (end > r.limit) return null;
+        const at = r.base + r.used;
+        @memcpy(at[0..code.len], code);
+        @memset(at[code.len..len], trap_byte);
+        clearCache(at, at + len);
         r.used = end;
         return at[0..code.len];
     }
@@ -515,7 +547,7 @@ pub fn selfTest() bool {
 
 /// Copies `code` to a new region, calls it, and compares the result.
 pub fn runConst(code: []const u8, want: u32) bool {
-    var r = Region.init(std.heap.pageSize()) orelse return false;
+    var r = Region.init(if (on_pi) uk_heap.page else std.heap.pageSize()) orelse return false;
     defer r.deinit();
     const f = r.append(code) orelse return false;
     const func: *const fn () callconv(cc) u32 = @ptrCast(@alignCast(f.ptr));
