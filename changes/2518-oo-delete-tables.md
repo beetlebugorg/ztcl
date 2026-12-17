@@ -1,0 +1,1 @@
+- `namespace delete` and the delete of TclOO objects take constant time on average again: the tables of namespaces rehash when removed keys fill them. havlak at its full size took 25.2 s and now takes 14.2 s (#2518).

@@ -99,6 +99,10 @@ pub const NsIndex = struct {
     /// lives. A namespace out of this set is in no path, so its delete
     /// needs no scan of the paths: each object of Tcl 9 has a path.
     path_targets: std.StringHashMapUnmanaged(void) = .empty,
+    /// The removes of `kids` and of `vars` since their last rehash
+    /// (`interp.removeTidy`).
+    kids_removed: u32 = 0,
+    vars_removed: u32 = 0,
 
     fn spaceOfVar(name: []const u8) ?[]const u8 {
         const i = std.mem.lastIndexOf(u8, name, "::") orelse return null;
@@ -1249,7 +1253,7 @@ fn fastDelete(it: *Interp, space: []const u8) Error!bool {
     if (std.mem.lastIndexOf(u8, space, "::")) |i| {
         if (x.kids.getPtr(space[0..i])) |n| {
             n.* -= 1;
-            if (n.* == 0) _ = x.kids.remove(space[0..i]);
+            if (n.* == 0) _ = interp.removeTidy(&x.kids, &x.kids_removed, space[0..i]);
         } else x.invalidate();
     }
     if (in_paths) try dropGonePaths(it, key);
@@ -1286,7 +1290,7 @@ fn fastDelete(it: *Interp, space: []const u8) Error!bool {
         x.varGone(e.name);
         it.removeGlobalAt(i);
     }
-    if (x.valid) _ = x.vars.remove(space);
+    if (x.valid) _ = interp.removeTidy(&x.vars, &x.vars_removed, space);
     // The epochs of `dropVars` and of the general path.
     it.epoch += 2;
     return true;

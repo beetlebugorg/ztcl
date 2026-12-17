@@ -514,6 +514,46 @@ pub fn callTarget(it: *Interp, c: *Command, argv: []const Value) Error!Value {
 /// The first check counts the keys one time. Each later change of the
 /// table then updates the count, so the start of an interpreter does
 /// not test each new key.
+/// Removes `key` from the string map `m`, and gives true when it was
+/// there. A remove leaves a tombstone, and the map of the standard library
+/// gives the slot back to its room with no rehash: the map then never
+/// grows, and a search for a missing key walks over each tombstone. A map
+/// that gains and loses one key for each object fills up with them, and
+/// the time of a script grows with the square of its objects (#2518). So
+/// the map rehashes in place when the tombstones fill half of its free
+/// slots, as `Frame.tidy` and `Commands.tidy` do. `removed` counts the
+/// removes since the last rehash.
+pub fn removeTidy(m: anytype, removed: *u32, key: []const u8) bool {
+    if (!m.remove(key)) return false;
+    removed.* +|= 1;
+    const room = m.capacity() - m.count();
+    if (removed.* < room / 2) return true;
+    m.rehash(std.hash_map.StringContext{});
+    removed.* = 0;
+    return true;
+}
+
+test "removeTidy keeps a string map with no tombstones in its way (ztcl#2518)" {
+    const a = std.testing.allocator;
+    var m: std.StringHashMapUnmanaged(u32) = .empty;
+    defer m.deinit(a);
+    var removed: u32 = 0;
+    var buf: [32]u8 = undefined;
+    // One key in, one key out, many times: the room stays as it was, and
+    // each search still finds a free slot soon.
+    try m.put(a, "keep", 1);
+    const cap = m.capacity();
+    for (0..10_000) |i| {
+        const k = try std.fmt.bufPrint(&buf, "oo::Obj{d}", .{i});
+        try m.put(a, k, 1);
+        try std.testing.expect(removeTidy(&m, &removed, k));
+        try std.testing.expect(removed <= (m.capacity() - m.count()) / 2);
+    }
+    try std.testing.expectEqual(cap, m.capacity());
+    try std.testing.expect(!removeTidy(&m, &removed, "gone"));
+    try std.testing.expectEqual(@as(?u32, 1), m.get("keep"));
+}
+
 pub const Commands = struct {
     /// The map keeps each key as a full name, with its leading "::", so
     /// a stored name reads as a name from the global namespace (#1905).
@@ -536,6 +576,8 @@ pub const Commands = struct {
     /// when `per_ns_valid` is true.
     per_ns: std.StringHashMapUnmanaged(u32) = .empty,
     per_ns_valid: bool = false,
+    /// The removes of `per_ns` since its last rehash (`removeTidy`).
+    per_ns_removed: u32 = 0,
     /// The keys with "::" whose last part is an inlined name. It is
     /// valid only when `counted` is true.
     shadows: u32 = 0,
@@ -665,6 +707,7 @@ pub const Commands = struct {
     /// Counts the commands of each namespace again.
     pub fn recount(t: *Commands, a: Allocator) Allocator.Error!void {
         t.per_ns = .empty;
+        t.per_ns_removed = 0;
         t.per_ns_valid = false;
         var iter = t.map.keyIterator();
         while (iter.next()) |k| {
@@ -784,7 +827,7 @@ pub const Commands = struct {
             const space = spaceOf(kv.key);
             if (t.per_ns.getPtr(space)) |n| {
                 n.* -= 1;
-                if (n.* == 0) _ = t.per_ns.remove(space);
+                if (n.* == 0) _ = removeTidy(&t.per_ns, &t.per_ns_removed, space);
             } else t.per_ns_valid = false;
         }
         if (objNsExtra(kv.key)) t.obj_ns_cmds -= 1;
