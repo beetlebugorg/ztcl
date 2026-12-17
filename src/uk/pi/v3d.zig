@@ -73,9 +73,12 @@ const CT0EA = 0x108;
 const CT1EA = 0x10c;
 const CT0CA = 0x110;
 const CT1CA = 0x114;
+const PCS = 0x130;
 const BFC = 0x134;
 const RFC = 0x138;
 const BPOA = 0x308;
+const DBGE = 0xf00;
+const ERRSTAT = 0xf20;
 const BPOS = 0x30c;
 
 fn reg(off: usize) *volatile u32 {
@@ -155,8 +158,10 @@ pub fn init() void {
     // that does not end (a push starts the new kernel with no deinit).
     // The power cycle of the firmware resets the block.
     _ = setQpu(0);
+    _ = setDomain(0);
     const t0 = timer.monoNow(null);
     while (timer.monoNow(null) - t0 < 2000) {}
+    _ = setDomain(1);
     if (!setQpu(1)) return fail("the firmware did not turn on the V3D");
     if (reg(IDENT0).* != 0x0244_3356) return fail("no V3D at its address");
     // The control lists stop, and their counters go to zero.
@@ -220,6 +225,13 @@ fn loadShader(off: usize, room: usize, text: []const u8) bool {
 fn fail(why: []const u8) void {
     status = why;
     on = false;
+}
+
+/// Mailbox tag 0x00038030: turns the power domain of the V3D (10) on (1)
+/// or off (0), as the power driver of Linux does.
+fn setDomain(v: u32) bool {
+    var buf: [8]u32 align(16) = .{ 8 * 4, 0, 0x0003_8030, 8, 0, 10, v, 0 };
+    return mailbox.call(&buf);
 }
 
 /// Mailbox tag 0x00030012: turns the QPUs and the V3D on (1) or off (0).
@@ -611,9 +623,14 @@ pub fn waitTiles() bool {
     return true;
 }
 
+/// The state registers of the V3D at the last job that did not end:
+/// CT0CS CT1CS CT0CA CT1CA PCS BFC RFC ERRSTAT DBGE.
+var stuck: [9]u32 = @splat(0);
+
 fn wait(count: usize, t0: i64) bool {
     while (reg(count).* & 0xff == 0) {
         if (timer.monoNow(null) - t0 > timeout_us) {
+            inline for (.{ CT0CS, CT1CS, CT0CA, CT1CA, PCS, BFC, RFC, ERRSTAT, DBGE }, 0..) |r, k| stuck[k] = reg(r).*;
             reg(CT0CS).* = 1 << 15;
             reg(CT1CS).* = 1 << 15;
             return false;
@@ -631,7 +648,9 @@ fn selfTest() bool {
     lane = .{ 0, 8, 16, 24 };
     const f = [1]Fill{.{ .x0 = 0, .y0 = 0, .x1 = 8, .y1 = 8, .rgba = .{ 0x11, 0x22, 0x33, 0x44 } }};
     if (!run(bus(at(off_test)), 64, 64, .{ 0x99, 0xaa, 0xbb, 0xcc }, &f, off_shader, null)) {
-        fail("the test job of the V3D did not end");
+        fail(std.fmt.bufPrint(&fail_buf, "the test job of the V3D did not end: ct0cs {x} ct1cs {x} ct0ca {x} ct1ca {x} pcs {x} bfc {x} rfc {x} errstat {x} dbge {x}", .{
+            stuck[0], stuck[1], stuck[2], stuck[3], stuck[4], stuck[5], stuck[6], stuck[7], stuck[8],
+        }) catch "the test job of the V3D did not end");
         return false;
     }
     // The fill wrote the word 0x44332211. Find where each byte went.
