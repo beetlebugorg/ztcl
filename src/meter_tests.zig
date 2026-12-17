@@ -248,3 +248,38 @@ test "lset stays in place after the proc of an upvar to an array element returns
     try testing.expect(try evalInt(&it, "set before") < 2_000_000);
     try testing.expect(try evalInt(&it, "set after") < 2_000_000);
 }
+
+test "a heap with free slots of one size collects garbage of another size at the pace of its live bytes (ztcl#2518)" {
+    if (!tcl.gc.supported) return error.SkipZigTest;
+    var it: tcl.Interp = undefined;
+    try host(&it, false);
+    defer it.deinit();
+    // One string of 8 stays, so the spans of its size keep free slots and
+    // hold more than the threshold. Garbage of another size needs new
+    // spans. The next collection waits for the threshold less the live
+    // bytes, not for 1 MiB more than the counter: with that, this loop
+    // ran about 8 times as many collections.
+    _ = try evalStr(&it,
+        \\set keep {}
+        \\for {set i 0} {$i < 200000} {incr i} {
+        \\    set s [string repeat x 100]
+        \\    if {$i % 8 == 0} {lappend keep $s}
+        \\}
+        \\ztcl::gc reset
+        \\for {set i 0} {$i < 100000} {incr i} {set g [string repeat y 1000]}
+    );
+    const n = try evalInt(&it, "dict get [ztcl::gc stats] collections");
+    try testing.expect(n >= 1);
+    try testing.expect(n <= 30);
+}
+
+test "a script with the collector on still stops at the memory limit with its error (ztcl#2518)" {
+    if (!tcl.gc.supported) return error.SkipZigTest;
+    var it: tcl.Interp = undefined;
+    try host(&it, false);
+    defer it.deinit();
+    it.mem_limit = it.memUsed() + (32 << 20);
+    const r = it.eval("set keep {}; while 1 {lappend keep [string repeat x 1000]; set g [string repeat y 3000]}");
+    try testing.expectError(error.TclError, r);
+    try testing.expectEqualStrings("the script used too much memory", try it.str(it.result));
+}

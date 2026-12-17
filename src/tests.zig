@@ -2793,8 +2793,11 @@ test "a collection frees the garbage of a long loop" {
     it.compute_limit = 100_000_000;
     it.collect();
     const start = it.memUsed();
+    it.counter.mem_peak = start;
     _ = try it.eval("proc go {n} {for {set i 0} {$i < $n} {incr i} {set s x$i; set l [list $i $i]; set d [dict create a $i]}}; go 200000");
-    try std.testing.expect(it.memUsed() > start + (1 << 20));
+    // The loop makes garbage. The count at its end depends on when the
+    // last collection ran, so the test reads the peak.
+    try std.testing.expect(it.counter.mem_peak > start + (1 << 20));
     it.collect();
     try std.testing.expect(it.memUsed() < start + (1 << 20));
 }

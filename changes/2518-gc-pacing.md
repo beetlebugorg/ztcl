@@ -1,0 +1,1 @@
+- The collector waits for the room of its threshold after each collection. When memory out of the heap, or the free slots of other sizes, held the counter above the threshold, the next collection came after 1 MiB, so a script with many objects ran far more collections: havlak at its full size ran 119 and now runs 9 (#2518).

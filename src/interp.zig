@@ -2162,7 +2162,12 @@ pub const Interp = struct {
             if (gc.allowed(it)) {
                 heap_mod.collect(h);
                 collected = h.mark_ok;
-                if (collected) next = @max(h.threshold, c.used +| (1 << 20));
+                // The threshold counts the live bytes of the heap, and the
+                // counter all memory of the interpreter: the room before
+                // the next collection is the threshold less the live
+                // bytes. A counter above the threshold with memory out of
+                // the heap would else collect again after 1 MiB (#2518).
+                if (collected) next = c.used +| @max(h.threshold -| h.live_bytes, 1 << 20);
                 if (collected and c.used <= root.mem_limit) c.over_start = false;
             }
         }
