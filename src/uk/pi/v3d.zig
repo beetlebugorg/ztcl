@@ -132,6 +132,9 @@ fn at(off: usize) usize {
     return mem_arm + off;
 }
 
+/// The handle of the memory of the firmware, or 0.
+var mem_handle: u32 = 0;
+
 /// Turns on the V3D and tests it. Call it once, after the MMU is on.
 pub fn init() void {
     if (!enableQpu()) return fail("the firmware did not turn on the V3D");
@@ -145,6 +148,23 @@ pub fn init() void {
     if (!selfTest()) return;
     on = true;
     status = "on";
+}
+
+/// Gives the memory back to the firmware and turns the V3D off, before
+/// another kernel starts.
+pub fn deinit() void {
+    if (mem_handle != 0) {
+        var u: [7]u32 align(16) = .{ 7 * 4, 0, 0x0003_000e, 4, 0, mem_handle, 0 };
+        _ = mailbox.call(&u);
+        var r: [7]u32 align(16) = .{ 7 * 4, 0, 0x0003_000f, 4, 0, mem_handle, 0 };
+        _ = mailbox.call(&r);
+        mem_handle = 0;
+    }
+    if (on) {
+        var q: [7]u32 align(16) = .{ 7 * 4, 0, 0x0003_0012, 4, 0, 0, 0 };
+        _ = mailbox.call(&q);
+    }
+    on = false;
 }
 
 fn fail(why: []const u8) void {
@@ -165,6 +185,7 @@ fn allocMemory(size: u32) ?u32 {
     const flags: u32 = (1 << 2) | (1 << 4);
     var a: [9]u32 align(16) = .{ 9 * 4, 0, 0x0003_000c, 12, 0, size, 4096, flags, 0 };
     if (!mailbox.call(&a) or a[5] == 0) return null;
+    mem_handle = a[5];
     var l: [7]u32 align(16) = .{ 7 * 4, 0, 0x0003_000d, 4, 0, a[5], 0 };
     if (!mailbox.call(&l) or l[5] == 0) return null;
     return l[5];

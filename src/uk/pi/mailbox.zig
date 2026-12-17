@@ -22,6 +22,7 @@
 //! SPDX-License-Identifier: BSD-2-Clause
 const std = @import("std");
 const board = @import("board.zig");
+const timer = @import("../a64/timer.zig");
 
 const base = board.peri_base + 0xb880;
 const READ = 0x00;
@@ -55,11 +56,13 @@ fn clean(buf: []align(16) u32) void {
 /// variables: a write to one of them during the wait made the line dirty,
 /// and the clean after the wait then wrote the old line over the answer.
 var shared: [64]u32 align(line) = @splat(0);
+const limit_us = 2_000_000;
 /// Core 0 and the core of the Wi-Fi use the mailbox.
 var busy = std.atomic.Value(bool).init(false);
 
 /// Sends a property buffer and waits for the answer. Gives false when
-/// the firmware gives no success code, or when the buffer is too long.
+/// the firmware gives no success code or no answer in `limit_us`, or when
+/// the buffer is too long.
 pub fn call(buf: []align(16) u32) bool {
     if (buf.len > shared.len) return false;
     while (busy.swap(true, .acquire)) std.atomic.spinLoopHint();
@@ -67,10 +70,11 @@ pub fn call(buf: []align(16) u32) bool {
     @memcpy(shared[0..buf.len], buf);
     clean(&shared);
     const addr: u32 = @intCast(@intFromPtr(&shared) | 0xC000_0000);
-    while (reg(STATUS1).* & full != 0) {}
+    const t0 = timer.monoNow(null);
+    while (reg(STATUS1).* & full != 0) if (timer.monoNow(null) - t0 > limit_us) return false;
     reg(WRITE1).* = addr | channel_props;
     while (true) {
-        while (reg(STATUS0).* & empty != 0) {}
+        while (reg(STATUS0).* & empty != 0) if (timer.monoNow(null) - t0 > limit_us) return false;
         if (reg(READ).* == addr | channel_props) break;
     }
     clean(&shared);

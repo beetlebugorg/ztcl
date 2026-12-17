@@ -24,12 +24,16 @@
 
 const std = @import("std");
 const timer = @import("../a64/timer.zig");
+const watchdog = @import("watchdog.zig");
+const v3d = @import("v3d.zig");
 
 /// The page of the park loop and the copy. The stub of the firmware and
 /// its spin table end below 0x100, and the image starts at 0x80000.
 pub const park_page: usize = 0x7_0000;
 /// The copy starts at this offset of `park_page`.
 const copy_offset = 64;
+/// The Wi-Fi core can wait 1 s for each of three answers of its chip.
+const park_us = 5_000_000;
 pub const load_address: usize = 0x8_0000;
 
 var park_req = std.atomic.Value(u32).init(0);
@@ -59,6 +63,9 @@ fn cleanRange(addr: usize, len: usize) void {
 /// Starts IMG, a kernel image for 0x80000, in place of this kernel.
 /// OTHERS is the count of the cores 1 to 3 that run. Core 0 calls it.
 pub fn boot(img: []const u8, others: u32) noreturn {
+    // The new kernel starts the V3D and takes its memory again.
+    v3d.deinit();
+    watchdog.handOver();
     const start = @intFromPtr(&tclos_park_blob);
     const len = @intFromPtr(&tclos_park_blob_end) - start;
     const dst: [*]u8 = @ptrFromInt(park_page);
@@ -72,7 +79,11 @@ pub fn boot(img: []const u8, others: u32) noreturn {
     asm volatile ("ic iallu\n dsb sy\n isb" ::: .{ .memory = true });
     park_req.store(1, .release);
     const t0 = timer.monoNow(null);
-    while (parked.load(.acquire) < others and timer.monoNow(null) - t0 < 500_000) asm volatile ("sev");
+    while (parked.load(.acquire) < others and timer.monoNow(null) - t0 < park_us) asm volatile ("sev");
+    // A core that still runs would execute the image while the copy
+    // overwrites it. The cores that parked do not come back, so a reset
+    // is the only clean way on.
+    if (parked.load(.acquire) < others and watchdog.running()) watchdog.reset();
     // A core counts itself before it cleans its caches: time for that.
     const t1 = timer.monoNow(null);
     while (timer.monoNow(null) - t1 < 5_000) {}

@@ -26,6 +26,7 @@ pub const sdio = @import("sdio.zig");
 pub const wifi = @import("wifi.zig");
 pub const pwm = @import("pwm.zig");
 pub const chain = @import("chain.zig");
+pub const watchdog = @import("watchdog.zig");
 pub const mmu = @import("../a64/mmu.zig");
 pub const timer = @import("../a64/timer.zig");
 pub const boot = @import("../a64/boot.zig");
@@ -107,6 +108,7 @@ pub fn init(banner: []const u8) void {
     wifi.net.zip_buf = @as([*]u8, @ptrFromInt(end - kres - zres))[0..zres];
     heap.init(@intFromPtr(&__image_end), end - kres - zres);
     timer.init();
+    watchdog.handOver();
     board.routeTimer();
     arm_hz = mailbox.armClockMax();
 }

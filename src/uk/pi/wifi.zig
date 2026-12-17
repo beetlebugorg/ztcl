@@ -20,6 +20,7 @@ const std = @import("std");
 const sdio = @import("sdio.zig");
 pub const net = @import("net.zig");
 const timer = @import("../a64/timer.zig");
+const watchdog = @import("watchdog.zig");
 
 /// The state of the start, as text, in two cells: the driver runs on a
 /// core of its own and writes the cell that the other cores do not read,
@@ -72,6 +73,9 @@ pub fn init(fw: []const u8, nvram: []const u8) void {
 pub fn initJoin(fw: []const u8, nvram: []const u8, clm: []const u8, ssid: []const u8, pass: []const u8) void {
     init(fw, nvram);
     if (!f2_ready) return;
+    watchdog.start();
+    // With no network, the board runs on with no watchdog.
+    defer watchdog.stop();
     if (clm.len > 0 and !clmLoad(clm)) return;
     if (ssid.len == 0) return;
     // A scan can miss the network (status 3: no network): try again.
@@ -208,6 +212,7 @@ fn coreReset(core: u32) bool {
 fn delayUs(us: i64) void {
     const t0 = timer.monoNow(null);
     while (timer.monoNow(null) - t0 < us) {}
+    watchdog.tick();
 }
 
 /// Writes `data` into the RAM of the chip at `addr`, in pieces of 64
@@ -651,6 +656,7 @@ pub fn serve(ssid: []const u8) noreturn {
         const busy = poll();
         loops +%= 1;
         @import("chain.zig").parkPoint();
+        if (loops % 64 == 0) watchdog.tick();
         const now = timer.monoNow(null);
         net.tick(now);
         // The status each second, from two buffers: the other cores read
