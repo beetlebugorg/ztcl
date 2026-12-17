@@ -41,6 +41,7 @@ const mailbox = @import("mailbox.zig");
 const mmu = @import("../a64/mmu.zig");
 const timer = @import("../a64/timer.zig");
 const qgen = @import("../../qpu/gen.zig");
+const qprim = @import("../../qpu/prim.zig");
 
 /// A rectangle (x0, y0) to (x1, y1), x1 and y1 not included, and its
 /// color as the 4 bytes of a pixel in memory (R, G, B, A for ztk).
@@ -101,10 +102,8 @@ const op_tile_coords = 115;
 // The layout of the memory of the driver, offsets from its base.
 const mem_size = 4 << 20;
 const off_shader = 0x0000_0000;
-/// The test shader of the blend, up to the glyph shader.
+/// The test shader of the blend, up to `off_test`.
 const off_test_shaders = 0x0000_0400;
-/// The glyph shader (`qpu/shaders/glyph.tcl`), up to `off_test`.
-const off_glyph = 0x0000_1000;
 /// The 256 floats of the test of the blend.
 const off_table = 0x0007_f000;
 const off_test = 0x0000_3000; // 64 x 64 pixels
@@ -116,13 +115,15 @@ const off_uniforms = 0x0004_4000; // 4 bytes for each fill
 const off_vertices = 0x0004_8000; // 6 vertices of 12 bytes for each fill
 const off_overflow = 0x0008_0000;
 const size_overflow = 0x0008_0000;
-/// The uniforms of the items of a tile job, `item_uni` bytes for each.
-const off_items_uni = 0x0010_0000;
-const item_uni = 64;
-/// The tables of the alpha of each coverage, 256 floats for each pair of
-/// a fill alpha and an opacity.
-const off_tables = 0x0011_0000;
-const max_tables = 32;
+/// The uniforms of the primitives of a tile job, `prim_uni` bytes for
+/// each.
+const off_prims_uni = 0x0010_0000;
+const prim_uni = 128;
+/// The shaders of the primitives of the integer raster spec
+/// (`qpu/shaders/prim_*.tcl`), `prim_room` bytes for each, in the order
+/// of `qprim.Kind`.
+const off_prim_shaders = 0x0012_0000;
+const prim_room = 0x4000;
 const off_tile_alloc = 0x0020_0000;
 const size_tile_alloc = mem_size - off_tile_alloc;
 const max_tiles = (off_bin_cl - off_tile_state) / 48;
@@ -157,7 +158,9 @@ pub fn init() void {
     mem_arm = m & 0x3fff_ffff;
     mmu.setUncached(mem_arm, mem_arm + mem_size);
     if (!loadShader(off_shader, off_test_shaders - off_shader, @embedFile("../../qpu/shaders/fill.tcl"))) return;
-    if (!loadShader(off_glyph, off_test - off_glyph, @embedFile("../../qpu/shaders/glyph.tcl"))) return;
+    inline for (.{ qprim.texts.fill, qprim.texts.mask, qprim.texts.lcd, qprim.texts.tex, qprim.texts.texmask, qprim.texts.bilin, qprim.texts.erase }, 0..) |text, k| {
+        if (!loadShader(off_prim_shaders + k * prim_room, prim_room, text)) return;
+    }
     if (!selfTest()) return;
     on = true;
     status = "on";
@@ -472,28 +475,8 @@ fn start(target: u32, width: u32, height: u32, clear: [4]u8, n: usize, tiles: ?[
     return true;
 }
 
-/// An item of a tile job: a box of one opaque color (`kind` 0), or a
-/// glyph of the atlas (`kind` 1) over the pixels X0, Y0 to X1, Y1. A
-/// glyph reads texel (x + dx, y + dy) of the page, and blends `rgb255`
-/// with the alpha `fa * coverage / 255 * op`, as the CPU raster does.
-pub const Item = extern struct {
-    x0: u16,
-    y0: u16,
-    x1: u16,
-    y1: u16,
-    kind: u32,
-    rgba: [4]u8,
-    dx: i32,
-    dy: i32,
-    rgb255: [3]f32,
-    fa: f32,
-    op: f32,
-};
-
-pub const max_items = 1024;
-
-/// The glyph page of a tile job: its ARM address and the bytes of a row.
-pub const Page = struct { ptr: usize, stride: u32 };
+/// The most primitives of a tile job.
+pub const max_prims = 1024;
 
 /// The start time of a tile job that runs, or null.
 var pending_t0: ?i64 = null;
@@ -503,33 +486,40 @@ var pending_pixels: usize = 0;
 var pending_width: u32 = 0;
 var pending_height: u32 = 0;
 
-/// The key (the bits of the fill alpha and of the opacity) of each table.
-var table_keys: [max_tables]?u64 = @splat(null);
-var table_next: usize = 0;
+/// The address of the bus of an ARM address of memory, for the loads of
+/// a shader.
+fn busOf(addr: u64) u32 {
+    return bus(@intCast(addr));
+}
 
-/// The bus address of the table of the alpha of each coverage for FA and
-/// OP, or null when the tables of this job are full. JOB_USE marks the
-/// tables that the job uses, so that no other pair takes their place.
-fn tableFor(fa: f32, op: f32, job_use: *u32) ?u32 {
-    const key = (@as(u64, @as(u32, @bitCast(fa))) << 32) | @as(u32, @bitCast(op));
-    for (table_keys, 0..) |k, i| if (k == key) {
-        job_use.* |= @as(u32, 1) << @intCast(i);
-        return mem_bus + off_tables + @as(u32, @intCast(i * 1024));
-    };
-    var tries: usize = 0;
-    while (tries < max_tables) : (tries += 1) {
-        const i = table_next;
-        table_next = (table_next + 1) % max_tables;
-        if (job_use.* & (@as(u32, 1) << @intCast(i)) != 0) continue;
-        const t: [*]volatile f32 = @ptrFromInt(at(off_tables + i * 1024));
-        // The order of the CPU raster: fill alpha * (coverage / 255) *
-        // opacity.
-        for (0..256) |cov| t[cov] = fa * (@as(f32, @floatFromInt(cov)) / 255) * op;
-        table_keys[i] = key;
-        job_use.* |= @as(u32, 1) << @intCast(i);
-        return mem_bus + off_tables + @as(u32, @intCast(i * 1024));
+/// The bytes that the primitive P reads from its mask and its texture go
+/// to memory, where the QPU reads them.
+fn cleanInputs(p: *const qprim.Prim) void {
+    const w: usize = p.x1 -| p.x0;
+    const h: usize = p.y1 -| p.y0;
+    if (w == 0 or h == 0) return;
+    switch (p.kind) {
+        .fill => {},
+        .mask, .lcd, .erase => {
+            // Row by row: a mask with sy 0 is one row.
+            const row = (w - 1) * p.m_sx + 3;
+            var y: usize = 0;
+            while (y < h) : (y += 1) {
+                opRange(.clean, @as(usize, @intCast(p.m_addr)) + y * p.m_sy, row + 1);
+                if (p.m_sy == 0) break;
+            }
+        },
+        .tex, .texmask, .bilin => {
+            opRange(.clean, @intCast(p.t_addr), @as(usize, p.t_h) * p.t_stride);
+            if (p.kind == .texmask) {
+                var y: usize = 0;
+                while (y < h) : (y += 1) {
+                    opRange(.clean, @as(usize, @intCast(p.m_addr)) + y * p.m_sy, (w - 1) * p.m_sx + 4);
+                    if (p.m_sy == 0) break;
+                }
+            }
+        },
     }
-    return null;
 }
 
 /// The cache operation OP on the pixels of each tile of TILES.
@@ -549,41 +539,32 @@ fn tileLines(op: Op, pixels: usize, width: u32, height: u32, tiles: []const u16)
 
 /// Starts the draw of TILES of the image at the ARM address PIXELS
 /// (`width` by `height` pixels of 4 bytes, no gap between rows): the
-/// clear, then each item in order, in each tile. It returns before the
-/// GPU ends; `waitTiles` joins it. The caller draws no pixel of TILES
-/// until then. Gives false when the job does not start: the caller then
-/// draws the tiles itself.
-pub fn submitTiles(pixels: usize, width: u32, height: u32, clear: [4]u8, items: []const Item, tiles: []const u16, page: Page) bool {
-    if (!on or pending_t0 != null or tiles.len == 0 or tiles.len > max_tiles or items.len > max_items) return false;
+/// clear, then each primitive of PRIMS in order (the integer raster spec,
+/// `qpu/prim.zig`), in each tile. ALPHA for an image with alpha. The
+/// masks and the textures of the primitives stay in place until
+/// `waitTiles`. It returns before the GPU ends; `waitTiles` joins it. The
+/// caller draws no pixel of TILES until then. Gives false when the job
+/// does not start: the caller then draws the tiles itself.
+pub fn submitTiles(pixels: usize, width: u32, height: u32, clear: [4]u8, prims: []const qprim.Prim, tiles: []const u16, alpha: bool) bool {
+    if (!on or pending_t0 != null or tiles.len == 0 or tiles.len > max_tiles or prims.len > max_prims) return false;
     const wt = (width + tile - 1) / tile;
     const ht = (height + tile - 1) / tile;
     if (width == 0 or height == 0 or width > 2048 or height > 2048 or wt * ht > max_tiles) return false;
     // A tile must own whole cache lines, so that no line has pixels of
     // the GPU and of a core.
     if (pixels % line != 0 or (@as(usize, width) * 4) % line != 0) return false;
-    var use: u32 = 0;
-    for (items, 0..) |it, i| {
-        const u: [*]volatile u32 = @ptrFromInt(at(off_items_uni + i * item_uni));
-        const uoff: u32 = @intCast(off_items_uni + i * item_uni);
-        switch (it.kind) {
-            0 => {
-                u[0] = pack(it.rgba);
-                record(i, off_shader, uoff, .{ it.x0, it.y0, it.x1, it.y1 }, width, height);
-            },
-            1 => {
-                const tb = tableFor(it.fa, it.op, &use) orelse return false;
-                const vals = [11]u32{ bus(page.ptr), page.stride, @bitCast(it.dx), @bitCast(it.dy), tb, @bitCast(it.rgb255[0]), @bitCast(it.rgb255[1]), @bitCast(it.rgb255[2]), lane[0], lane[1], lane[2] };
-                for (vals, 0..) |v, k| u[k] = v;
-                record(i, off_glyph, uoff, .{ it.x0, it.y0, it.x1, it.y1 }, width, height);
-                // The texels go to memory, where the GPU reads them.
-                var y: i32 = @as(i32, it.y0) + it.dy;
-                const y1: i32 = @as(i32, it.y1) + it.dy;
-                const x0: usize = @intCast(@as(i32, it.x0) + it.dx);
-                const w: usize = it.x1 -| it.x0;
-                while (y < y1) : (y += 1) opRange(.clean, page.ptr + @as(usize, @intCast(y)) * page.stride + x0, w);
-            },
-            else => return false,
-        }
+    var n: usize = 0;
+    for (prims) |*p| {
+        // A primitive of weight 0 changes no pixel.
+        if (p.a == 0) continue;
+        var vals: [qprim.max_uniforms]u32 = undefined;
+        const nu = qprim.uniforms(p, busOf, .{ lane[0], lane[1], lane[2], lane[3] }, @intFromBool(alpha), &vals);
+        const u: [*]volatile u32 = @ptrFromInt(at(off_prims_uni + n * prim_uni));
+        for (vals[0..nu], 0..) |v, k| u[k] = v;
+        const shader: u32 = @intCast(off_prim_shaders + qprim.shaderIndex(p.kind) * prim_room);
+        record(n, shader, @intCast(off_prims_uni + n * prim_uni), .{ p.x0, p.y0, p.x1, p.y1 }, width, height);
+        cleanInputs(p);
+        n += 1;
     }
     @memcpy(pending_tiles[0..tiles.len], tiles);
     pending_n = tiles.len;
@@ -593,7 +574,7 @@ pub fn submitTiles(pixels: usize, width: u32, height: u32, clear: [4]u8, items: 
     // Before: the dirty lines of the tiles go to memory, so that no later
     // write-back covers the pixels of the GPU.
     tileLines(.clean_invalidate, pixels, width, height, tiles);
-    if (!start(bus(pixels), width, height, clear, items.len, tiles, false)) {
+    if (!start(bus(pixels), width, height, clear, n, tiles, false)) {
         pending_t0 = null;
         fail("a tile job of the V3D failed");
         return false;
@@ -683,7 +664,7 @@ fn selfTest() bool {
 pub fn blendTest(buf: []align(64) u8, out: []u8) []const u8 {
     if (!on) return "the V3D is off";
     if (buf.len < 256 * 256 * 4) return "the buffer is too small";
-    if (!loadShader(off_test_shaders, off_glyph - off_test_shaders, @embedFile("../../qpu/shaders/blendtest.tcl"))) return status;
+    if (!loadShader(off_test_shaders, off_test - off_test_shaders, @embedFile("../../qpu/shaders/blendtest.tcl"))) return status;
     const colors = [_]f32{ 1, 0, 0.5, 0.2, 0.8627451, 0.33333334, 0.7019608 };
     const alphas = [_][2]f32{ .{ 1, 1 }, .{ 0.87, 1 }, .{ 1, 0.5 }, .{ 0.3, 0.77 }, .{ 0.95, 0.6 } };
     var diff = [3]u32{ 0, 0, 0 };
