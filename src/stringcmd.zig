@@ -290,21 +290,204 @@ test "charCountTcl counts a stray byte as one character, as Tcl does" {
     try std.testing.expectEqual(@as(usize, 2), charCountTcl("\xff\xfe"));
 }
 
+/// True once text from C has come into ztcl (`zside.fromModified`). Only
+/// such text can hold bytes that start no whole UTF-8 sequence (raw
+/// text): ztcl makes valid UTF-8. Before, the commands take the paths of
+/// valid UTF-8 with no test of runs.
+var foreign_text = std.atomic.Value(bool).init(false);
+
+/// Notes that text from C comes into ztcl. It stays noted for the life
+/// of the process.
+pub fn noteForeignText() void {
+    if (!foreign_text.load(.monotonic)) foreign_text.store(true, .monotonic);
+}
+
+inline fn rawPossible() bool {
+    return foreign_text.load(.monotonic);
+}
+
 pub fn charCountOf(it: *Interp, s: []const u8) usize {
-    if (s.len < 256) return charCount(s);
-    if (it.heap.cachedCount(s)) |n| return n;
+    if (s.len < 256) {
+        if (!rawPossible() or validRuns(s)) return charCount(s);
+        return tclCount(s);
+    }
+    if (it.heap.cachedCount(s)) |n| return n & ~raw_bit;
     // An ASCII start has one character for each byte: a test of the top
     // bits of 4 vectors at a time, with no count.
     const ascii = @import("more.zig").asciiPrefix(s);
-    const n = ascii + charCount(s[ascii..]);
-    it.heap.putCount(s, n);
+    const rest = s[ascii..];
+    const valid = !rawPossible() or validRuns(rest);
+    const n = ascii + if (valid) charCount(rest) else tclCount(rest);
+    it.heap.putCount(s, if (valid) n else n | raw_bit);
     return n;
 }
 
-/// The byte offset of character `k` of a string with `n` characters.
+/// The bit of a count in the count cache of the heap that marks text with
+/// bytes that are not UTF-8 (raw text). A sweep clears the cache, and the
+/// next count sets the bit again.
+const raw_bit: usize = @as(usize, 1) << (@bitSizeOf(usize) - 1);
+
+/// The count of `charCountTcl` with no check first: one walk, 8 ASCII
+/// bytes at a time.
+fn tclCount(s: []const u8) usize {
+    var n: usize = 0;
+    var i: usize = 0;
+    while (i < s.len) {
+        if (i + 8 <= s.len and std.mem.readInt(u64, s[i..][0..8], .little) & 0x8080808080808080 == 0) {
+            i += 8;
+            n += 8;
+            continue;
+        }
+        i += rawStep(s, i);
+        n += 1;
+    }
+    return n;
+}
+
+/// True when each lead byte of `s` has its whole run of continuation
+/// bytes, and each continuation byte belongs to a lead byte. Then the
+/// characters of `charCountTcl` are the characters of `charCount`, and
+/// the walks of valid UTF-8 hold. Raw text, such as the bytes of an
+/// object of a C package, fails: its characters follow `charCountTcl`.
+///
+/// A byte must continue a character when one of the 3 bytes before it is
+/// a lead byte whose run reaches it: C0-F7 one byte on, E0-F7 two, F0-F7
+/// three. The test compares that need with the continuation bytes, a
+/// vector at a time, with loads at offsets 1, 2, and 3 back.
+fn validText(s: []const u8) bool {
+    return validRuns(s);
+}
+
+fn validRuns(s: []const u8) bool {
+    const lead = struct {
+        inline fn need(b1: u8, b2: u8, b3: u8) bool {
+            return b1 >= 0xC0 or b2 >= 0xE0 or b3 >= 0xF0;
+        }
+        inline fn at(t: []const u8, i: usize) bool {
+            return need(if (i >= 1) t[i - 1] else 0, if (i >= 2) t[i - 2] else 0, if (i >= 3) t[i - 3] else 0);
+        }
+    };
+    var i: usize = 0;
+    if (comptime value.byteLanes()) |n| {
+        const V = @Vector(n, u8);
+        const B = @Vector(n, bool);
+        if (s.len >= n) {
+            const c0: V = @splat(0xC0);
+            const e0: V = @splat(0xE0);
+            const f0: V = @splat(0xF0);
+            const f8: V = @splat(0xF8);
+            while (true) {
+                const a: V = s[i..][0..n].*;
+                // The first window shifts in zero bytes; the others load
+                // the bytes before them.
+                const zero: V = @splat(0);
+                const p1: V = if (i == 0) std.simd.mergeShift(zero, a, n - 1) else s[i - 1 ..][0..n].*;
+                const p2: V = if (i == 0) std.simd.mergeShift(zero, a, n - 2) else s[i - 2 ..][0..n].*;
+                const p3: V = if (i == 0) std.simd.mergeShift(zero, a, n - 3) else s[i - 3 ..][0..n].*;
+                const n1: B = p1 >= c0;
+                const need: B = @select(bool, n1, n1, @select(bool, p2 >= e0, p2 >= e0, p3 >= f0));
+                const cont: B = (a & c0) == @as(V, @splat(0x80));
+                // A byte of F8-FF is one character by both rules, but it is
+                // no lead byte: the walk of `charCountTcl` takes it.
+                if (@reduce(.Or, need != cont) or @reduce(.Or, a >= f8)) return false;
+                if (i + n >= s.len) return !lead.at(s, s.len);
+                // The last window ends at the end, over some bytes again.
+                // It needs 3 bytes before it.
+                const next = @min(i + n, s.len - n);
+                if (next < 3) {
+                    i += n;
+                    break;
+                }
+                i = next;
+            }
+        }
+    }
+    while (i < s.len) : (i += 1) {
+        if (s[i] >= 0xF8) return false;
+        if (lead.at(s, i) != (s[i] & 0xC0 == 0x80)) return false;
+    }
+    // A lead byte at the end with its run past the end.
+    return !lead.at(s, s.len);
+}
+
+test "validText: whole runs only" {
+    const ok = [_][]const u8{ "", "abc", "h\xc3\xa9llo", "\xe2\x82\xac", "\xf0\x9f\x98\x80!", "\xc0\x80", "\xed\xa0\x80" };
+    const bad = [_][]const u8{ "\x80", "\xa0G", "a\xe2\x82", "\xc3", "\xc3\x80\x80", "\xe2\xc3\xa9", "\xe2\x82\xac\x80" };
+    for (ok) |t| try std.testing.expect(validText(t));
+    for (bad) |t| try std.testing.expect(!validText(t));
+    // Long text, past the vector loop, with a bad byte at each place.
+    var buf: [200]u8 = undefined;
+    for (0..buf.len / 2) |j| @memcpy(buf[2 * j ..][0..2], "\xc3\xa9");
+    try std.testing.expect(validText(&buf));
+    // The count of each length, with the last window over bytes again.
+    const unit = "a\xc3\xa9\xe6\x97\xa5";
+    var long: [unit.len * 40]u8 = undefined;
+    for (0..40) |j| @memcpy(long[j * unit.len ..][0..unit.len], unit);
+    for (0..41) |j| {
+        const t = long[0 .. j * unit.len];
+        try std.testing.expect(validRuns(t));
+        if (t.len > 0) try std.testing.expect(!validRuns(t[0 .. t.len - 1]));
+    }
+    for (0..buf.len) |j| {
+        const was = buf[j];
+        buf[j] = 0x80 ^ (was & 0x40);
+        try std.testing.expect(!validText(&buf) or tclCount(&buf) == charCount(&buf));
+        buf[j] = was;
+    }
+}
+
+/// True when `s` is raw text. A long string reads the bit of the count
+/// cache, which `charCountOf` of `s` set before.
+fn rawText(it: *Interp, s: []const u8) bool {
+    if (!rawPossible()) return false;
+    if (s.len >= 256) if (it.heap.cachedCount(s)) |n| return n & raw_bit != 0;
+    return !validText(s);
+}
+
+/// The byte count of the character at `i` of raw text, by the rule of
+/// `charCountTcl`: a whole sequence, else one byte.
+fn rawStep(s: []const u8, i: usize) usize {
+    const c = s[i];
+    const tail: usize = if (c < 0xC0) 0 else if (c < 0xE0) 1 else if (c < 0xF0) 2 else if (c < 0xF8) 3 else 0;
+    if (i + tail >= s.len) return 1;
+    for (s[i + 1 ..][0..tail]) |x| if (x & 0xC0 != 0x80) return 1;
+    return 1 + tail;
+}
+
+/// The byte offset of character `k` of raw text, from the character
+/// start `from` with the index `c`.
+fn rawByte(s: []const u8, from: usize, c: usize, k: usize) usize {
+    var i = from;
+    var j = c;
+    while (j < k and i < s.len) : (j += 1) i += rawStep(s, i);
+    return i;
+}
+
+/// The character index of the byte offset `pos` of raw text, from the
+/// character start `from` with the index `c`.
+fn rawChar(s: []const u8, from: usize, c: usize, pos: usize) usize {
+    var i = from;
+    var j = c;
+    while (i < pos) : (j += 1) i += rawStep(s, i);
+    return j;
+}
+
+/// The byte offset of character `k` of a string with `n` characters, by
+/// the rule of `charCountTcl`: in valid UTF-8 the same as the rule of
+/// `charCount`.
 pub fn byteOf(s: []const u8, n: usize, k: usize) usize {
     if (n == s.len) return @min(k, s.len);
     if (k >= n) return s.len;
+    // Raw text has more characters than the bytes that continue none: a
+    // byte that continues no whole run counts too. With no such byte, the
+    // two rules find the same characters.
+    return plainByte(s, k, !rawPossible() or charCount(s) == n);
+}
+
+/// The byte offset of character `k` of a short string: by the rule of
+/// `charCount` when `plain`, else by the rule of `charCountTcl`.
+fn plainByte(s: []const u8, k: usize, plain: bool) usize {
+    if (!plain) return rawByte(s, 0, 0, k);
     var seen: usize = 0;
     for (s, 0..) |c, i| {
         if (c & 0xC0 != 0x80) {
@@ -357,6 +540,13 @@ pub fn byteAt(it: *Interp, s: []const u8, n: usize, k: usize) usize {
         c = h.char;
         b = h.byte;
     }
+    if (rawText(it, s)) {
+        // Raw text walks forward only: a byte that ends a sequence can
+        // also be a character of its own.
+        const at = if (k >= c) rawByte(s, b, c, k) else rawByte(s, 0, 0, k);
+        it.heap.putHint(s, k, at);
+        return at;
+    }
     const at = if (k >= c)
         (if (n - k < k - c) walkBack(s, s.len, n - k) else walkForward(s, b, k - c))
     else
@@ -370,12 +560,17 @@ pub fn byteAt(it: *Interp, s: []const u8, n: usize, k: usize) usize {
 pub fn charAt(it: *Interp, s: []const u8, n: usize, pos: usize) usize {
     if (n == s.len) return pos;
     if (pos >= s.len) return n;
-    if (s.len < 256 or s[0] & 0xC0 == 0x80) return charCount(s[0..pos]);
+    if (s.len < 256 or s[0] & 0xC0 == 0x80) return if (!rawPossible() or charCount(s) == n) charCount(s[0..pos]) else rawChar(s, 0, 0, pos);
     var c: usize = 0;
     var b: usize = 0;
     if (it.heap.hintOf(s)) |h| {
         c = h.char;
         b = h.byte;
+    }
+    if (rawText(it, s)) {
+        const k = if (pos >= b) rawChar(s, b, c, pos) else rawChar(s, 0, 0, pos);
+        it.heap.putHint(s, k, pos);
+        return k;
     }
     const k = if (pos >= b)
         (if (s.len - pos < pos - b) n - charCount(s[pos..]) else c + charCount(s[b..pos]))
@@ -466,7 +661,9 @@ pub fn cmdString(it: *Interp, argv: []const Value, cmd: ?*Cmd) Error!Value {
             const i = try index(it, args[1], n);
             if (i < 0 or i >= n) return Value.empty;
             const at = byteAt(it, s, n, @intCast(i));
-            return .{ .str = s[at..byteAt(it, s, n, @intCast(i + 1))] };
+            // The character runs to the next start: one step by the rule of
+            // `charCountTcl`, with no second walk.
+            return .{ .str = s[at..][0..rawStep(s, at)] };
         },
         .range => {
             if (args.len == 4 and try isGrapheme(it, args[0])) return text_cmd.range(it, try it.str(args[1]), args[2], args[3]);
@@ -486,6 +683,12 @@ pub fn cmdString(it: *Interp, argv: []const Value, cmd: ?*Cmd) Error!Value {
             const s = try it.str(args[0]);
             const n = charCountOf(it, s);
             const r = clampRange(try index(it, args[1], n), try index(it, args[2], n), n) orelse return Value.empty;
+            if (s.len < 256 and n != s.len) {
+                // A short string tests its runs once for both ends.
+                const plain = !rawPossible() or charCount(s) == n;
+                const to = if (r[1] + 1 >= n) s.len else plainByte(s, r[1] + 1, plain);
+                return .{ .str = s[plainByte(s, r[0], plain)..to] };
+            }
             const from = byteAt(it, s, n, r[0]);
             return .{ .str = s[from..byteAt(it, s, n, r[1] + 1)] };
         },

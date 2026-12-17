@@ -1,0 +1,1 @@
+- `string length`, `string index`, `string range`, `string replace`, and the other commands that count characters count each byte of text that starts no whole UTF-8 sequence as one character, as Tcl does. Such text comes from a C package, such as the bytes of `testbytestring` (#2383).

@@ -7483,3 +7483,26 @@ test "error: an error msg info in an after handler after a caught error at the g
         \\lindex [split $::errorInfo "\n"] 1
     )));
 }
+
+test "raw text: each byte that starts no whole sequence is one character (ztcl#2383)" {
+    const cmds = @import("cmds.zig");
+    // Raw text comes from C: the commands test runs from then on.
+    @import("stringcmd.zig").noteForeignText();
+    var it: tcl.Interp = undefined;
+    try it.init(std.testing.allocator);
+    defer it.deinit();
+    // Short text, and long text with the count cache and the hints.
+    try std.testing.expectEqual(@as(usize, 2), cmds.charCountOf(&it, "\xa0G"));
+    try std.testing.expectEqual(@as(usize, 1), cmds.byteOf("\xa0G", 2, 1));
+    try std.testing.expectEqual(@as(usize, 1), cmds.charAt(&it, "\xa0G", 2, 1));
+    const s = try it.alloc().alloc(u8, 600);
+    for (s, 0..) |*c, i| c.* = if (i % 3 == 0) 0xA0 else 'x';
+    try std.testing.expectEqual(@as(usize, 600), cmds.charCountOf(&it, s));
+    try std.testing.expectEqual(@as(usize, 600), cmds.charCountOf(&it, s));
+    for ([_]usize{ 5, 500, 7, 599 }) |k| {
+        try std.testing.expectEqual(k, cmds.byteAt(&it, s, 600, k));
+        try std.testing.expectEqual(k, cmds.charAt(&it, s, 600, k));
+    }
+    // A whole sequence is one character in raw text too.
+    try std.testing.expectEqual(@as(usize, 3), cmds.charCountOf(&it, "\xe2\x82\xac\x80!"));
+}
