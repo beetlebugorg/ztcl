@@ -400,6 +400,16 @@ const Hammer = struct {
     }
 };
 
+/// Writes zeros to 640 KB of the stack below the caller. The collector
+/// reads each word of the stack that can be an address, so an old word in
+/// a part that a frame does not set can keep a block. With the same words
+/// before each run, the counts of two runs are comparable.
+noinline fn clearStack(depth: usize) usize {
+    var b: [4096]usize = undefined;
+    for (&b) |*x| @as(*volatile usize, x).* = 0;
+    return if (depth == 0) b[0] else clearStack(depth - 1) + b[1];
+}
+
 fn measure(a: std.mem.Allocator, script: []const u8, jit: bool, observed: bool) !Run {
     var it: tcl.Interp = undefined;
     try host(&it);
@@ -445,7 +455,9 @@ test "observe: the output, units, memory, and collections are the same with the 
     };
     for (scripts) |script| {
         for ([_]bool{ true, false }) |jit| {
+            _ = clearStack(20);
             const off = try measure(a, script, jit, false);
+            _ = clearStack(20);
             const on = try measure(a, script, jit, true);
             errdefer std.debug.print("script: {s}\njit: {}\n", .{ script, jit });
             try testing.expectEqualStrings(off.out, on.out);
