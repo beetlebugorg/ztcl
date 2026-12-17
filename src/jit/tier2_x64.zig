@@ -477,7 +477,11 @@ const Emitter = struct {
 
     /// Loads the cell of `slot` into `r`, from the frame.
     fn cellPtr(e: *Emitter, slot: u32, r: Reg) Error!void {
-        try e.s.movRM(r, .{ .base = abi.frame, .disp = @intCast(e.l.frame_items) });
+        // A named Code has its cells in `EnterCtx.slots` (#629).
+        if (e.code.named) {
+            try e.s.movRM(r, .{ .base = abi.fp, .disp = abi.ctx_slot });
+            try e.s.movRM(r, .{ .base = r, .disp = @offsetOf(jit.EnterCtx, "slots") });
+        } else try e.s.movRM(r, .{ .base = abi.frame, .disp = @intCast(e.l.frame_items) });
         try e.s.movRM(r, try x64.at(r, @as(i64, slot) * e.l.entry_size + e.l.entry_cell));
     }
 

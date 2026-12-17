@@ -1,0 +1,12 @@
+plain 399980000 20000
+double 235666.697759
+trace 3000 3000
+read 2000 2001
+made 10500
+kind 1 1 0 
+kind 2 1 1 can't read "k": variable is array
+kind 3 1 0 
+upvar 5000 5000
+global 5000
+namespace 7998000 7998000
+error stop 3334 3333

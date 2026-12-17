@@ -190,6 +190,8 @@ pub const LoopPlan = struct {
     untraced: bool = false,
     /// True when the loop calls a helper that tier 2 has no inline form for.
     calls: bool,
+    /// True when a call of the loop can run a script (`Builder.scripts`).
+    scripts: bool = false,
     /// The calls that may run inline, as `planWith` got them.
     sites: []const InlineSite = &.{},
     /// True for each instruction of the loop that a path from the head
@@ -781,6 +783,7 @@ pub fn planInline(a: Allocator, code: *const vm.Code, info: *const verify.Info, 
         .bounded = bounded,
         .untraced = b.calls and (proven != null or bounded.len != 0),
         .calls = b.calls,
+        .scripts = b.scripts,
         .sites = try ar.dupe(InlineSite, sites),
         .seen = b.seen,
         .arena = arena,

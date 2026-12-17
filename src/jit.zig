@@ -78,6 +78,9 @@ pub const EnterCtx = extern struct {
     counters: [*]u32,
     /// The function (`Fn`).
     func: *anyopaque,
+    /// For a named Code in tier 2 on x86-64: the cell of each slot, in
+    /// the order of `code.names`, found by name at the entry (#629).
+    slots: ?[*]const interp.VarEntry = null,
 };
 
 /// True when this target has a backend: x86-64 Linux and Windows, and
@@ -623,9 +626,9 @@ fn compileCode(s: *State, code: *vm.Code) ?*Fn {
         s.stats.failed += 1;
         return null;
     };
-    // A named Code stays in tier 1. Tier 2 reads each slot from its cell
-    // in the frame, and a named Code reads each variable by its name.
-    const tier2_count: u32 = if (s.options.tier2 and !code.named) @max(s.options.tier2_count, 1) else 0;
+    // A named Code gets tier 2 on x86-64 only: its code reads the cells
+    // of the slots from `EnterCtx.slots` (#629).
+    const tier2_count: u32 = if (s.options.tier2 and (!code.named or !t2_arm)) @max(s.options.tier2_count, 1) else 0;
     const bud = if (code.named) s.namedBudget() else s.budget();
     switch (tier1.compile(a, r, s.layout, code, bud, tier2_count)) {
         .ok => |f| {
@@ -794,9 +797,24 @@ pub fn tierUp(ctx: *EnterCtx, pc: u32, sp: u32) callconv(cc) usize {
         f.counters[k] = std.math.maxInt(u32);
         return 0;
     }
+    // A named Code finds the cell of each slot by name at each entry. A
+    // name with no variable stays in tier 1 for now: the loop can make
+    // it, and a later entry finds it.
+    var view: interp.Frame = .{};
+    var frame = ctx.frame;
+    if (ctx.code.named) {
+        if (!namedSlots(ctx.it, ctx.code, rec)) {
+            f.counters[k] = 1;
+            return 0;
+        }
+        view.vars.items = rec.slots;
+        view.vars.capacity = rec.slots.len;
+        frame = &view;
+        ctx.slots = rec.slots.ptr;
+    }
     if (!rec.tried) {
         rec.tried = true;
-        if (compileLoop(s, ctx.it, ctx.code, ctx.frame, pc, @intCast(k), @intCast(f.heads.len), &rec.counts)) |placed| {
+        if (compileLoop(s, ctx.it, ctx.code, frame, pc, @intCast(k), @intCast(f.heads.len), &rec.counts)) |placed| {
             rec.code = placed.ptr;
             rec.len = @intCast(placed.len);
             if (s.options.stress & stress_sum != 0) rec.sum = std.hash.Wyhash.hash(0, placed);
@@ -824,6 +842,22 @@ pub fn tierUp(ctx: *EnterCtx, pc: u32, sp: u32) callconv(cc) usize {
     mem.checkClosed();
     f.counters[k] = 1;
     return @intFromPtr(c);
+}
+
+/// Fills `rec.slots` with the cell of each name of the named Code
+/// `code`, as `Interp.slotTarget` finds it. False when a name has no
+/// variable, or when there is no memory for the slots.
+fn namedSlots(it: *Interp, code: *const vm.Code, rec: *tier1.Loop) bool {
+    if (rec.slots.len != code.names.len) {
+        const a = it.jit.?.backing;
+        a.free(rec.slots);
+        rec.slots = &.{};
+        rec.slots = a.alloc(interp.VarEntry, code.names.len) catch return false;
+    }
+    for (rec.slots, code.names, code.hints) |*e, name, *hint| {
+        e.* = .{ .name = name, .cell = it.slotTarget(name, hint) orelse return false };
+    }
+    return true;
 }
 
 /// The stress mode of tier 2: each guard fails on a schedule.
@@ -924,7 +958,7 @@ fn linkedCell(frame: *const interp.Frame, slot: usize) ?*interp.Var {
 /// Compiles the loop at `head` with the kinds of the cells of `frame`
 /// now. Null when the loop is not eligible or a step fails.
 fn compileLoop(s: *State, it: *Interp, code: *const vm.Code, frame: *interp.Frame, head: u32, loop: u32, heads: u32, counts: *bool) ?[]const u8 {
-    if (s.stopped or code.named) return null;
+    if (s.stopped or (code.named and t2_arm)) return null;
     var fa: FailAlloc = .{ .child = s.backing, .at = 0 };
     const a = compileAlloc(s, &fa);
     defer compileDone(s, &fa);
@@ -948,7 +982,8 @@ fn compileLoop(s: *State, it: *Interp, code: *const vm.Code, frame: *interp.Fram
     }
     // Two slots that reach one cell stay in their cells: a register of
     // one would miss the writes of the other. The entry checks the same.
-    const links = for (frame.vars.items) |v| {
+    // The cells of a named Code are targets: two names can reach one.
+    const links = code.named or for (frame.vars.items) |v| {
         if (v.cell.v == .link) break true;
     } else false;
     if (links) for (kinds, 0..) |*kd, slot| {
@@ -973,7 +1008,11 @@ fn compileLoop(s: *State, it: *Interp, code: *const vm.Code, frame: *interp.Fram
     while (true) {
         var p = (tier2.planInline(a, code, &info, head, kinds, results, tries) catch return null) orelse return null;
         defer p.deinit();
-        if (tier2_be.eligible(code, &info, &p)) {
+        // A named Code reads its cells from the slots of the entry: a
+        // script of the loop could unset a cell, and an inline body
+        // reads a frame of its own.
+        const named_ok = !code.named or (!p.scripts and p.sites.len == 0);
+        if (named_ok and tier2_be.eligible(code, &info, &p)) {
             counts.* = p.calls;
             buf.deinit();
             buf = if (t2_arm) @import("jit/a64.zig").Asm.init(a) else @import("jit/x64.zig").Asm.init(a);

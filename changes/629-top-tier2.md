@@ -1,0 +1,1 @@
+- On x86-64, the JIT compiles a loop at the top level, or in `namespace eval`, to tier 2, as it compiles a loop of a proc. It finds the variables of the loop by name at each entry. A loop of 10 million passes at the top level runs in 68 ms, down from 420 ms (#629).
