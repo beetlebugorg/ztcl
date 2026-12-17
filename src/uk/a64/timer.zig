@@ -24,7 +24,7 @@
 //! SPDX-License-Identifier: BSD-2-Clause
 const std = @import("std");
 pub var epoch_us: i64 = 0;
-var freq: u64 = 0;
+pub var freq: u64 = 0;
 
 pub fn init() void {
     freq = asm volatile ("mrs %[f], cntfrq_el0"

@@ -60,9 +60,13 @@ fn io() std.Io {
     return @import("procio.zig").io();
 }
 
+/// The clock of a board with no system, in nanoseconds: an embedder sets
+/// it, so that the collector can time its pauses.
+pub var board_clock: ?*const fn () u64 = null;
+
 /// Nanoseconds of a clock that does not go back, or 0 with no clock.
 pub fn monoNs() u64 {
-    if (comptime !has_clock) return 0;
+    if (comptime !has_clock) return if (board_clock) |f| f() else 0;
     const t = std.Io.Clock.awake.now(io()).nanoseconds;
     return if (t < 0) 0 else @intCast(t);
 }

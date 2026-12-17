@@ -107,7 +107,9 @@ fn vectors() []const u8 {
             \\tclos_vectors:
             \\
         ;
-        for (0..16) |i| s = s ++ std.fmt.comptimePrint(
+        // Entry 5 is the IRQ of the running code: it saves the registers
+        // and returns (`pi/probe.zig`). The other entries are faults.
+        for (0..16) |i| s = s ++ if (i == 5) ".balign 128\n  b tclos_irq_entry\n" else std.fmt.comptimePrint(
             \\.balign 128
             \\  mov x0, #{d}
             \\  b tclos_exc_entry

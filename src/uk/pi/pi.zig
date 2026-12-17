@@ -27,6 +27,7 @@ pub const wifi = @import("wifi.zig");
 pub const pwm = @import("pwm.zig");
 pub const chain = @import("chain.zig");
 pub const watchdog = @import("watchdog.zig");
+pub const probe = @import("probe.zig");
 pub const mmu = @import("../a64/mmu.zig");
 pub const timer = @import("../a64/timer.zig");
 pub const boot = @import("../a64/boot.zig");

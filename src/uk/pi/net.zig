@@ -258,15 +258,23 @@ pub fn rx(f: []const u8) void {
     if (p[9] == 1) return icmp(f[6..12], p[0..tl], hl);
     if (p[9] != 17) return;
     const u = p[hl..tl];
+    // A script or a kernel comes only from the host of the image, when
+    // the image names one. An address can be false, so this stops a
+    // mistake and not an attack.
+    const any_host = std.mem.eql(u8, &host, &.{ 0, 0, 0, 0 });
     const dst = std.mem.readInt(u16, u[2..4], .big);
     if (dst == 68) dhcpRecv(u[8..]);
-    if (dst == script_port and dhcp == .bound) {
+    if (dst == script_port and dhcp == .bound and (any_host or std.mem.eql(u8, p[12..16], &host))) {
         // One handler for each datagram: an answer can wait for credit, and
         // that wait reads new frames into the buffer of this one.
         const from = std.mem.readInt(u16, u[0..2], .big);
         const d = u[8..];
         if (std.mem.startsWith(u8, d, "ZTKS")) {
             scriptChunk(f[6..12].*, p[12..16].*, from, d);
+        } else if (std.mem.startsWith(u8, d, "ZTKE")) {
+            evalChunk(f[6..12].*, p[12..16].*, from, d);
+        } else if (std.mem.startsWith(u8, d, "ZTKQ")) {
+            evalQuery(f[6..12].*, p[12..16].*, from, d);
         } else kernelChunk(f[6..12].*, p[12..16].*, from, d);
     }
 }
@@ -427,6 +435,125 @@ fn scriptChunk(src_mac: [6]u8, src_ip: [4]u8, src_port: u16, d: []const u8) void
     @memcpy(ack[0..4], "ZTKA");
     std.mem.writeInt(u32, ack[4..8], script_got, .little);
     _ = udpTo(src_mac, src_ip, script_port, src_port, ip, &ack);
+}
+
+// ---- A question of the host ----
+//
+// The host sends a script that core 0 evaluates in the running interp,
+// between two steps of the event loop, and reads the result. The app of
+// the board runs on.
+//
+// "ZTKE" ID TOTAL OFFSET DATA: a part of the script, in order. The answer
+// is "ZTKe" ID GOT STATE. A new ID starts a new question, when no other
+// one runs.
+// "ZTKQ" ID OFFSET: a part of the result. The answer is "ZTKq" ID STATE
+// TOTAL OFFSET DATA, with at most 400 bytes of data.
+// Each number has 4 bytes, little-endian. STATE is 0 while the script
+// comes, 1 while it waits or runs, 2 for a good result, 3 for an error,
+// and 4 when another question runs.
+//
+// The ID 0xffffffff asks for the last 24 samples of the probe and the
+// count of them: the core of the Wi-Fi answers alone, also when core 0
+// hangs.
+
+var ev_buf: [256 * 1024]u8 = undefined;
+var ev_reply: [1024 * 1024]u8 = undefined;
+var ev_id: u32 = 0;
+var ev_total: u32 = 0;
+var ev_got: u32 = 0;
+var ev_len: u32 = 0;
+var ev_state = std.atomic.Value(u32).init(0);
+const ev_part = 400;
+
+fn le(b: []const u8, at: usize) u32 {
+    return std.mem.readInt(u32, b[at..][0..4], .little);
+}
+
+fn evalChunk(src_mac: [6]u8, src_ip: [4]u8, src_port: u16, d: []const u8) void {
+    if (d.len < 16) return;
+    const id = le(d, 4);
+    const total = le(d, 8);
+    const off = le(d, 12);
+    const data = d[16..];
+    var state = ev_state.load(.acquire);
+    if (id != ev_id and state != 1 and off == 0 and total > 0 and total <= ev_buf.len) {
+        ev_id = id;
+        ev_total = total;
+        ev_got = 0;
+        state = 0;
+        ev_state.store(0, .release);
+    }
+    if (id == ev_id and state == 0 and total == ev_total and off == ev_got and data.len <= ev_total - ev_got) {
+        @memcpy(ev_buf[off..][0..data.len], data);
+        ev_got += @intCast(data.len);
+        if (ev_got == ev_total) {
+            state = 1;
+            ev_state.store(1, .release);
+        }
+    }
+    var ack: [16]u8 = undefined;
+    @memcpy(ack[0..4], "ZTKe");
+    std.mem.writeInt(u32, ack[4..8], id, .little);
+    std.mem.writeInt(u32, ack[8..12], if (id == ev_id) ev_got else 0, .little);
+    std.mem.writeInt(u32, ack[12..16], if (id == ev_id) state else 4, .little);
+    _ = udpTo(src_mac, src_ip, script_port, src_port, ip, &ack);
+}
+
+fn evalQuery(src_mac: [6]u8, src_ip: [4]u8, src_port: u16, d: []const u8) void {
+    if (d.len < 12) return;
+    const id = le(d, 4);
+    const off = le(d, 8);
+    var out: [20 + ev_part]u8 = undefined;
+    var n: usize = 0;
+    var total: u32 = 0;
+    var state: u32 = 4;
+    if (id == 0xffff_ffff) {
+        const probe = @import("probe.zig");
+        const last = probe.samples();
+        std.mem.writeInt(u64, out[20..28], last, .little);
+        n = 8;
+        var i = last -| 24;
+        while (i < last) : (i += 1) {
+            const s = probe.sample(i);
+            std.mem.writeInt(u64, out[20 + n ..][0..8], s.pc, .little);
+            std.mem.writeInt(u64, out[28 + n ..][0..8], s.lr, .little);
+            n += 16;
+        }
+        state = 2;
+        total = @intCast(n);
+    } else if (id == ev_id) {
+        state = ev_state.load(.acquire);
+        if (state == 2 or state == 3) {
+            total = ev_len;
+            if (off < total) {
+                n = @min(ev_part, total - off);
+                @memcpy(out[20..][0..n], ev_reply[off..][0..n]);
+            }
+        }
+    }
+    @memcpy(out[0..4], "ZTKq");
+    std.mem.writeInt(u32, out[4..8], id, .little);
+    std.mem.writeInt(u32, out[8..12], state, .little);
+    std.mem.writeInt(u32, out[12..16], total, .little);
+    std.mem.writeInt(u32, out[16..20], off, .little);
+    _ = udpTo(src_mac, src_ip, script_port, src_port, ip, out[0 .. 20 + n]);
+}
+
+/// The question of the host, or null. Core 0 evaluates it, then calls
+/// `doneEval`.
+pub fn takeEval() ?[]const u8 {
+    if (ev_state.load(.acquire) != 1) return null;
+    return ev_buf[0..ev_total];
+}
+
+/// The result for the host: OUTPUT, then RESULT. What does not fit is cut.
+pub fn doneEval(good: bool, output: []const u8, result: []const u8) void {
+    const a = @min(output.len, ev_reply.len);
+    @memcpy(ev_reply[0..a], output[0..a]);
+    const b = @min(result.len, ev_reply.len - a);
+    @memcpy(ev_reply[a..][0..b], result[0..b]);
+    ev_len = @intCast(a + b);
+    ev_state.store(if (good) 2 else 3, .release);
 }
 
 // ---- A kernel from the host ----
@@ -630,4 +757,61 @@ test "the frame that comes during the answer to a script chunk is not read as a 
     rx(testFrame(&test_rx, &d));
     try std.testing.expectEqual(1, test_sends);
     try std.testing.expectEqual(0, k_total);
+}
+
+var test_out: [600]u8 = undefined;
+var test_out_len: usize = 0;
+
+fn testKeep(f: []const u8) bool {
+    @memcpy(test_out[0..f.len], f);
+    test_out_len = f.len;
+    return true;
+}
+
+test "a question comes in parts, runs once, and its result goes back in parts" {
+    send = testKeep;
+    dhcp = .bound;
+    defer {
+        send = null;
+        dhcp = .idle;
+    }
+    var buf: [600]u8 = undefined;
+    const src = "set a 1; set b 2";
+    for ([_]usize{ 0, 10, 0 }) |off| {
+        var d: [26]u8 = undefined;
+        @memcpy(d[0..4], "ZTKE");
+        std.mem.writeInt(u32, d[4..8], 7, .little);
+        std.mem.writeInt(u32, d[8..12], src.len, .little);
+        std.mem.writeInt(u32, d[12..16], @intCast(off), .little);
+        const n: usize = @min(10, src.len - off);
+        @memcpy(d[16..][0..n], src[off..][0..n]);
+        rx(testFrame(&buf, d[0 .. 16 + n]));
+    }
+    try std.testing.expectEqualStrings(src, takeEval().?);
+    // The state 1, and no result yet.
+    try std.testing.expectEqual(@as(u32, 1), le(test_out[42..], 12));
+    var long: [900]u8 = @splat('x');
+    long[899] = 'y';
+    doneEval(true, "out\n", &long);
+    try std.testing.expect(takeEval() == null);
+    var q: [12]u8 = undefined;
+    @memcpy(q[0..4], "ZTKQ");
+    std.mem.writeInt(u32, q[4..8], 7, .little);
+    std.mem.writeInt(u32, q[8..12], 800, .little);
+    rx(testFrame(&buf, &q));
+    const a = test_out[42..test_out_len];
+    try std.testing.expectEqualStrings("ZTKq", a[0..4]);
+    try std.testing.expectEqual(@as(u32, 2), le(a, 8));
+    try std.testing.expectEqual(@as(u32, 904), le(a, 12));
+    try std.testing.expectEqual(@as(usize, 104), a.len - 20);
+    try std.testing.expectEqual(@as(u8, 'y'), a[a.len - 1]);
+    // An offset past the end, and a question of another host.
+    std.mem.writeInt(u32, q[8..12], 0xffff_fff0, .little);
+    rx(testFrame(&buf, &q));
+    try std.testing.expectEqual(@as(usize, 42 + 20), test_out_len);
+    host = .{ 10, 0, 0, 1 };
+    defer host = .{ 0, 0, 0, 0 };
+    test_out_len = 0;
+    rx(testFrame(&buf, &q));
+    try std.testing.expectEqual(@as(usize, 0), test_out_len);
 }
