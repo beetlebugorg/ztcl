@@ -296,6 +296,26 @@ var f2_ready = false;
 const sdio_core: u32 = 0x1800_2000;
 const int_status: u32 = 0x20;
 const frame_ind: u32 = 0x40;
+/// The firmware has data in the mailbox to the host (I_HMB_HOST_INT).
+const host_int: u32 = 0x80;
+const to_sb_mailbox: u32 = 0x40;
+const to_host_mailbox_data: u32 = 0x4c;
+const smb_int_ack: u32 = 1 << 1;
+/// The count of the mails of the firmware, and the data of the last one.
+pub var mails: u32 = 0;
+pub var last_mail: u32 = 0;
+
+/// Reads the mail of the firmware and acknowledges it (SMB_INT_ACK), as
+/// the cyw43 driver of Embassy does. The firmware waits for the
+/// acknowledgement: with none, it sends no more frames to the host,
+/// while the frames of the host still go out.
+fn hostMail() void {
+    const d = read32(sdio_core + to_host_mailbox_data) orelse return;
+    mails +%= 1;
+    last_mail = d;
+    if (d != 0) _ = write32(sdio_core + to_sb_mailbox, smb_int_ack);
+    _ = write32(sdio_core + int_status, host_int);
+}
 
 const wlc_up = 2;
 const wlc_set_infra = 20;
@@ -392,7 +412,10 @@ fn f2RecvBus() ?F2Frame {
         rx_check +%= 1;
         if (rx_check % 32 == 0) {
             const st = read32(sdio_core + int_status) orelse return null;
-            if (st & frame_ind != 0) _ = write32(sdio_core + int_status, frame_ind);
+            if (st & host_int != 0) hostMail();
+            // Clear each bit that was read: the register is write 1 to
+            // clear, so a bit that comes after the read stays.
+            if (st & ~host_int != 0) _ = write32(sdio_core + int_status, st & ~host_int);
         }
     }
     rx_more = false;

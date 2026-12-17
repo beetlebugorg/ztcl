@@ -127,7 +127,8 @@ pub const Service = struct {
     nodes: std.ArrayList(Node) = .empty,
     next_id: u32 = 1,
     main: *Interp,
-    listener: localsock.Listener,
+    /// The socket of the clients, or null in push mode (`startPush`).
+    listener: ?localsock.Listener = null,
     stopping: std.atomic.Value(bool) = .init(false),
     /// The count of wrong tokens.
     failed: std.atomic.Value(u32) = .init(0),
@@ -178,7 +179,7 @@ pub const Service = struct {
     pub fn sample(s: *Service) void {
         reg_lock.lock();
         defer reg_lock.unlock();
-        const now = meter.monoNs();
+        const now = nowNs();
         const dt = @max(now -| s.last_ns, 1);
         s.last_ns = now;
         for (s.nodes.items) |*n| {
@@ -193,20 +194,20 @@ pub const Service = struct {
     }
 
     fn ms(s: *const Service) u64 {
-        return (meter.monoNs() -| s.start_ns) / std.time.ns_per_ms;
+        return (nowNs() -| s.start_ns) / std.time.ns_per_ms;
     }
 
     fn loop(s: *Service) void {
         const tick = std.time.ns_per_s / s.hz;
-        var next = meter.monoNs() + tick;
+        var next = nowNs() + tick;
         while (!s.stopping.load(.acquire)) {
-            const now = meter.monoNs();
+            const now = nowNs();
             if (now >= next) {
                 s.sample();
                 next = now + tick;
             }
-            const wait: i32 = @intCast(@max((next -| meter.monoNs()) / std.time.ns_per_ms, 1));
-            var conn = (s.listener.accept(wait) catch null) orelse continue;
+            const wait: i32 = @intCast(@max((next -| nowNs()) / std.time.ns_per_ms, 1));
+            var conn = (s.listener.?.accept(wait) catch null) orelse continue;
             if (s.failed.load(.monotonic) >= max_failed or !s.startClient(conn)) conn.close();
         }
     }
@@ -523,14 +524,14 @@ fn clientMain(s: *Service, conn: localsock.Conn, slot: *Slot) void {
     out.writer.writeAll("}\n") catch return;
     if (!c.send(out.written())) return;
     while (!s.stopping.load(.acquire)) {
-        const now = meter.monoNs();
+        const now = nowNs();
         if (c.every != 0 and now >= c.next) {
             if (!c.update(&out, &scratch)) return;
             c.next = now + c.every;
         }
         // A short wait, so `stop` ends a client in 20 ms at most.
         var wait: i32 = 20;
-        if (c.every != 0) wait = @intCast(@min(@max((c.next -| meter.monoNs()) / std.time.ns_per_ms, 1), 20));
+        if (c.every != 0) wait = @intCast(@min(@max((c.next -| nowNs()) / std.time.ns_per_ms, 1), 20));
         const l = (c.line(wait) catch return) orelse continue;
         const n = l.len;
         const ok = c.reply(&out, std.mem.trimEnd(u8, l, "\r"));
@@ -562,6 +563,69 @@ fn hookRemove(_: *anyopaque, it: *Interp) void {
     };
 }
 
+/// The clock of the service: the monotonic clock of the host, or the
+/// clock of a board in push mode (`clock_hook`, in nanoseconds).
+pub var clock_hook: ?*const fn () u64 = null;
+
+fn nowNs() u64 {
+    if (clock_hook) |f| return f();
+    return meter.monoNs();
+}
+
+/// True when this build has the service in push mode: no socket and no
+/// thread, as on a board (`startPush`).
+pub const push_supported = build_on;
+
+/// The options of push mode.
+pub const PushOptions = struct {
+    program: []const u8,
+    section: ?[]const u8 = null,
+    hz: u32 = 4,
+    pid: u32 = 1,
+};
+
+/// Starts the service in push mode, for a target with no local socket and
+/// no thread, such as a board. The registry and the hooks are as with
+/// `start`, but no client connects: the embedder calls `sample`, then
+/// `snapshotLine`, and sends the line on its own transport, where a relay
+/// serves the clients of the panel. The line has the id 0; the relay puts
+/// the id of each request in its place.
+pub fn startPush(gpa: Allocator, opts: PushOptions, main: *Interp) (Allocator.Error || error{ Running, BadSection })!*Service {
+    if (opts.section) |name| if (!validSection(name)) return error.BadSection;
+    if (@atomicLoad(?*Service, &running, .acquire) != null) return error.Running;
+    const s = try gpa.create(Service);
+    errdefer gpa.destroy(s);
+    const now = nowNs();
+    s.* = .{
+        .gpa = gpa,
+        .main = main,
+        .start_ns = now,
+        .last_ns = now,
+        .hz = std.math.clamp(opts.hz, 1, 60),
+        .pid = opts.pid,
+        .token_hex = @splat('0'),
+        .program = &.{},
+        .token_path = &.{},
+    };
+    s.program = try gpa.dupe(u8, opts.program);
+    errdefer gpa.free(s.program);
+    if (opts.section) |name| s.section_name = try gpa.dupe(u8, name);
+    {
+        reg_lock.lock();
+        defer reg_lock.unlock();
+        s.addLocked(main);
+        for (main.kids.items) |k| s.addLocked(k);
+        running = s;
+    }
+    hook.hooks.store(&table, .release);
+    return s;
+}
+
+/// Writes one snapshot line, with the id 0, for push mode.
+pub fn snapshotLine(s: *Service, w: *std.Io.Writer) std.Io.Writer.Error!void {
+    return s.snapshot(w, 0);
+}
+
 /// Starts the service: writes the token file, listens at the address,
 /// and adds `main` and its child interpreters to the registry. One
 /// service runs in a process.
@@ -575,7 +639,7 @@ pub fn start(gpa: Allocator, opts: Options, main: *Interp) Error!*Service {
     const hex = std.fmt.bytesToHex(opts.token, .lower);
     try localsock.writeSecret(opts.token_path, &hex);
     errdefer localsock.remove(opts.token_path);
-    const now = meter.monoNs();
+    const now = nowNs();
     s.* = .{
         .gpa = gpa,
         .main = main,
@@ -588,7 +652,7 @@ pub fn start(gpa: Allocator, opts: Options, main: *Interp) Error!*Service {
         .program = &.{},
         .token_path = &.{},
     };
-    errdefer s.listener.close();
+    errdefer s.listener.?.close();
     s.program = try gpa.dupe(u8, opts.program);
     errdefer gpa.free(s.program);
     s.token_path = try gpa.dupe(u8, opts.token_path);
@@ -619,7 +683,7 @@ pub fn start(gpa: Allocator, opts: Options, main: *Interp) Error!*Service {
 pub fn stop(s: *Service) void {
     hook.hooks.store(null, .release);
     s.stopping.store(true, .release);
-    s.listener.wake();
+    if (s.listener) |*l| l.wake();
     if (s.thread) |t| t.join();
     for (&s.slots) |*slot| if (slot.thread) |t| t.join();
     {
@@ -628,8 +692,8 @@ pub fn stop(s: *Service) void {
         running = null;
         s.nodes.deinit(s.gpa);
     }
-    s.listener.close();
-    localsock.remove(s.token_path);
+    if (s.listener) |*l| l.close();
+    if (s.token_path.len != 0) localsock.remove(s.token_path);
     s.gpa.free(s.program);
     s.gpa.free(s.token_path);
     s.gpa.free(s.section_name);

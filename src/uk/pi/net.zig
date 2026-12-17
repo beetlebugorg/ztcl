@@ -69,6 +69,50 @@ pub fn publish(text: []const u8) void {
     have_text.store(true, .release);
 }
 
+// ---- The observe snapshot ----
+//
+// A line of the observe service in push mode (`observe.snapshotLine` of
+// ztcl), sent to the host on port 5142 in parts: "ZTKO", the number of
+// the line (u32), the part and the count of parts (u16 each), then at
+// most `obs_part` bytes. A relay on the host joins the parts and serves
+// the clients of the panel. Core 0 fills the buffer only when core 3 has
+// sent the last line, so neither core waits.
+
+pub const observe_port: u16 = 5142;
+const obs_part = 430;
+var obs_buf: [32 * 1024]u8 = undefined;
+var obs_len = std.atomic.Value(u32).init(0);
+var obs_seq: u32 = 0;
+
+/// Gives a snapshot line to send. False when the last one is not sent
+/// yet, or the line is too long: the caller tries again later.
+pub fn pushObserve(line: []const u8) bool {
+    if (obs_len.load(.acquire) != 0 or line.len == 0 or line.len > obs_buf.len) return false;
+    @memcpy(obs_buf[0..line.len], line);
+    obs_len.store(@intCast(line.len), .release);
+    return true;
+}
+
+fn sendObserve(m: [6]u8) void {
+    const n = obs_len.load(.acquire);
+    if (n == 0) return;
+    obs_seq +%= 1;
+    const parts: u16 = @intCast((n + obs_part - 1) / obs_part);
+    var b: [12 + obs_part]u8 = undefined;
+    @memcpy(b[0..4], "ZTKO");
+    std.mem.writeInt(u32, b[4..8], obs_seq, .little);
+    std.mem.writeInt(u16, b[10..12], parts, .little);
+    var k: u16 = 0;
+    while (k < parts) : (k += 1) {
+        const off = @as(usize, k) * obs_part;
+        const len = @min(obs_part, n - off);
+        std.mem.writeInt(u16, b[8..10], k, .little);
+        @memcpy(b[12..][0..len], obs_buf[off..][0..len]);
+        _ = udpTo(m, host, observe_port, observe_port, ip, b[0 .. 12 + len]);
+    }
+    obs_len.store(0, .release);
+}
+
 // ---- Frames ----
 
 var frame: [600]u8 = undefined;
@@ -318,6 +362,7 @@ pub fn tick(now_us: i64) void {
                 arpRequest(hop());
                 next_arp = now_us + 1_000_000;
             }
+            if (to_host) if (hop_mac) |m| sendObserve(m);
             if (now_us >= next_stats) {
                 next_stats = now_us + 1_000_000;
                 if (have_text.load(.acquire)) {
@@ -338,7 +383,7 @@ pub fn tick(now_us: i64) void {
 /// and the counts.
 pub fn describe(buf: []u8) []const u8 {
     const h = hop();
-    return std.fmt.bufPrint(buf, "{d}.{d}.{d}.{d}/{d}.{d}.{d}.{d} gw {d}.{d}.{d}.{d} hop {d}.{d}.{d}.{d} {s} tx {d} rx {d} ab {d} cw {d} rssi {d} {d}M pm {d} k {d} rx {d}us tx {d}us loops {d}", .{
+    return std.fmt.bufPrint(buf, "{d}.{d}.{d}.{d}/{d}.{d}.{d}.{d} gw {d}.{d}.{d}.{d} hop {d}.{d}.{d}.{d} {s} tx {d} rx {d} ab {d} cw {d} rssi {d} {d}M pm {d} k {d} rx {d}us tx {d}us loops {d} mail {d}/{x}", .{
         ip[0],                                      ip[1],                                                                   ip[2],                                                                   ip[3],
         mask[0],                                    mask[1],                                                                 mask[2],                                                                 mask[3],
         router[0],                                  router[1],                                                               router[2],                                                               router[3],
@@ -346,6 +391,7 @@ pub fn describe(buf: []u8) []const u8 {
         if (hop_mac != null) "known" else "no MAC", sent,                                                                    received,                                                                @import("wifi.zig").rx_aborts,
         @import("wifi.zig").credit_waits,           @import("wifi.zig").rssi,                                                @divTrunc(@import("wifi.zig").rate, 2),                                  @import("wifi.zig").pm,
         k_got,                                      @divTrunc(@import("wifi.zig").rx_us, @max(1, @import("wifi.zig").rx_n)), @divTrunc(@import("wifi.zig").tx_us, @max(1, @import("wifi.zig").tx_n)), @import("wifi.zig").loops,
+        @import("wifi.zig").mails,                  @import("wifi.zig").last_mail,
     }) catch "net";
 }
 
