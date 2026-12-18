@@ -62,3 +62,13 @@ Source: the DeepWiki page "Power Management Domains" of rpi-open-firmware (prose
 - Each write to a PM register carries the PM password.
 - Timeouts: POWOK 20 polls for each of 4 CFG values; MRDONE 20 polls. Each poll waits a few ticks of the oscillator (CM_OSCCOUNT), so the time does not depend on the CPU clock.
 - The image domain powers up twice: CFG 1, then CFG 3.
+
+## H.264 (later)
+
+Source: the DeepWiki page "H.264 Video Codec" of rpi-open-firmware (prose; owner approved 2026-12-18).
+
+- Decode and encode up to 1080p30, Level 4.0, no B-frames (IPPP), widths up to 2032 pixels.
+- The block works on SAND: columns of 128 pixels, Y with NV12 UV. The ISP of the firmware converts each frame for an encode.
+- The HVS can scan SAND as a plane (zero copy of decoded video).
+- An encode writes its reference frames in 16-byte pieces: about 16 times the bytes of the frame.
+- On bare metal the path is the firmware, through VCHIQ (the BSD userland of Raspberry Pi documents it).
