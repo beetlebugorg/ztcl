@@ -20,7 +20,7 @@ const roots = @import("../../tls/roots.zig");
 const smp = @import("smp.zig");
 const timer = @import("../a64/timer.zig");
 
-pub const fd_base: sys.Fd = 0x7100_0000;
+pub const fd_base: sys.Fd = @import("../../memfs.zig").fd_end;
 const connect_us: i64 = 30_000_000;
 const lookup_us: i64 = 6_000_000;
 const step_us: i64 = 200;
@@ -188,4 +188,11 @@ test "a dotted address" {
     try std.testing.expectEqual(@as(?[4]u8, null), parse4("api.anthropic.com"));
     try std.testing.expectEqual(@as(?[4]u8, null), parse4("1.2.3"));
     try std.testing.expectEqual(@as(?[4]u8, null), parse4("1.2.3.256"));
+}
+
+test "the sockets of the board are not descriptors of memfs" {
+    const memfs = @import("../../memfs.zig");
+    try std.testing.expect(!memfs.isMem(fd_base));
+    try std.testing.expect(!memfs.isMem(fd_base + 3));
+    try std.testing.expect(memfs.isMem(memfs.fd_base));
 }

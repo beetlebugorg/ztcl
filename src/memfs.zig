@@ -43,8 +43,12 @@ const E = sys.Errno;
 pub const fd_base: i32 = 0x7000_0000;
 
 /// True for a descriptor of the memory file system.
+/// The end of the descriptors of memfs: the network table of an
+/// embedder (`sys.NetworkService`) starts here (TclOS: `uk/pi/netfd.zig`).
+pub const fd_end: i32 = 0x7100_0000;
+
 pub fn isMem(fd: i32) bool {
-    return fd >= fd_base;
+    return fd >= fd_base and fd < fd_end;
 }
 
 pub const Hooks = struct {
