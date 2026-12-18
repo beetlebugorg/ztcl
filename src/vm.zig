@@ -3324,12 +3324,16 @@ pub inline fn opInvoke(comptime named: Named, it: *Interp, f: *Frame, code: *con
     try step(it);
     const c = code.sites[i.a];
     const argv = stack[sp - i.b .. sp];
-    const command = try it.resolve(c, argv);
+    // The cached command of the site, checked here as in `resolve`.
+    const command = if (!interp.check_caches and c.resolved != null and c.epoch == it.epoch and it.sameNs(c.ns)) c.resolved.? else try it.resolve(c, argv);
     // A proc call keeps its values in the frame and the word
     // stack. A native command can hold values in locals.
     if (gc.precise) it.markDirect(command, argv.ptr);
     dropHint(it, command, argv, i);
-    const called = it.call(command, argv, c);
+    const called = switch (command.impl) {
+        .proc => |p| it.callProcFast(p, argv, c),
+        .native => it.call(command, argv, c),
+    };
     it.drop_argv = 0;
     it.drop_proc = 0;
     if (gc.precise) it.clearDirect();
