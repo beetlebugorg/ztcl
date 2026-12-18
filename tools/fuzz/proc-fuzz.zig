@@ -600,7 +600,7 @@ fn aotHook(ctx: ?*anyopaque, code: ?*const tcl.jit.parts.vm.Code, bytes: []const
     const c = code orelse return;
     const s = x.it.jit orelse return;
     aot_checked += 1;
-    const tier2 = s.options.tier2 and !c.named;
+    const tier2 = tcl.jit.tier2For(s.options.tier2, c);
     const a = std.heap.page_allocator;
     const out = tcl.jit.parts.aot.tier1Code(a, s.layout, c, tier2) catch null;
     if (out) |o| {
