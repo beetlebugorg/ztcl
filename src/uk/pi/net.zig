@@ -23,6 +23,7 @@
 //! SPDX-License-Identifier: BSD-2-Clause
 
 const std = @import("std");
+const tcp = @import("tcp.zig");
 
 pub const stats_port: u16 = 5140;
 pub const script_port: u16 = 5141;
@@ -218,6 +219,7 @@ fn dhcpRecv(d: []const u8) void {
         if (d[i] == 54 and len >= 4) @memcpy(&sid, v[0..4]);
         if (d[i] == 1 and len >= 4) @memcpy(&got_mask, v[0..4]);
         if (d[i] == 3 and len >= 4) @memcpy(&got_router, v[0..4]);
+        if (d[i] == 6 and len >= 4) @memcpy(&tcp.dns_server, v[0..4]);
         i += 2 + len;
     }
     switch (kind) {
@@ -256,8 +258,10 @@ pub fn rx(f: []const u8) void {
     // MAC address is that hop, also when ARP gave no answer.
     if (dhcp == .bound and std.mem.eql(u8, p[12..16], &host)) hop_mac = f[6..12].*;
     if (p[9] == 1) return icmp(f[6..12], p[0..tl], hl);
+    if (p[9] == 6 and dhcp == .bound and std.mem.eql(u8, p[16..20], &ip)) return tcp.rx(p[12..16].*, p[hl..tl]);
     if (p[9] != 17) return;
     const u = p[hl..tl];
+    if (dhcp == .bound and std.mem.readInt(u16, u[2..4], .big) == 5353 and std.mem.readInt(u16, u[0..2], .big) == 53) return tcp.dnsRx(u[8..]);
     // A script or a kernel comes only from the host of the image, when
     // the image names one. An address can be false, so this stops a
     // mistake and not an attack.
@@ -285,7 +289,7 @@ fn hop() [4]u8 {
     return host;
 }
 
-fn arpRequest(target: [4]u8) void {
+pub fn arpRequest(target: [4]u8) void {
     const f = send orelse return;
     var b: [42]u8 = undefined;
     @memset(b[0..6], 0xff);
@@ -332,6 +336,7 @@ fn arp(p: []const u8) void {
     if (op == 2) {
         // A reply: the MAC address of the next hop.
         if (std.mem.eql(u8, p[14..18], &hop())) hop_mac = p[8..14].*;
+        tcp.arpLearn(p[14..18].*, p[8..14].*);
         return;
     }
     if (op != 1) return; // a request
@@ -370,6 +375,8 @@ pub fn tick(now_us: i64) void {
             next_dhcp = now_us + 2_000_000;
         },
         .bound => {
+            if (tcp.link == null) tcp.link = .{ .send = send.?, .arp_request = arpRequest, .mac = &mac, .ip = &ip, .mask = &mask, .router = &router };
+            tcp.tick(now_us);
             const to_host = !std.mem.eql(u8, &host, &.{ 0, 0, 0, 0 });
             if (to_host and hop_mac == null and now_us >= next_arp) {
                 arpRequest(hop());

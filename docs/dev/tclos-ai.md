@@ -11,6 +11,26 @@ The goal: a person boots a new TclOS card, types or talks to an AI, and builds a
 5. The program runs in a child interpreter with only those capabilities. An error goes back to the model, which sends a new version.
 6. A program that works is kept on the card. The person can pin it to the home screen, or make it the program that starts at boot. Thus the person builds the OS.
 
+## Security
+
+A program from a model is code that nobody read. So each program runs in its own VM, and the OS trusts no program.
+
+- **A hypervisor at EL2.** The four Cortex-A53 cores of the Pi Zero 2 W have the virtualization extensions. TclOS runs at EL2. Each program runs at EL1 in a VM of its own, with its own ztcl, and with stage 2 page tables that map only its own memory.
+- **No device in a VM.** A VM has no MMIO of the board. It reaches each granted service through one shared ring with TclOS, and TclOS checks each request against the manifest. A service that is not granted has no ring.
+- **The key of the API stays in TclOS.** A program asks the model through the `ai` service. It never sees the key, the Wi-Fi password, or the files of another program.
+- **Limits in each VM:** the compute limit, the memory limit, and a time slice. A program that hangs or crashes ends its own VM, and nothing else.
+- **The Workshop is a program too**, with more grants: the model, the list of programs, and the grants of the others. It also runs in a VM.
+- **The boot is checked.** The A/B boot keeps a hash of each kept image. A changed image does not start.
+
+## Memory
+
+The board has 512 MB, shared with the GPU. A VM must be small, so that the person can keep many programs open.
+
+- **Targets:** TclOS with the Wi-Fi, TLS, and the GPU in 24 MB; a VM with ztcl and a small ztk program in 4 MB; the Workshop in 16 MB.
+- **One copy of the code.** The code of ztcl and ztk is the same in each VM: stage 2 maps the same read-only pages into each VM. Only the data of a VM is its own.
+- **No large static buffers.** Each buffer has a size from a measurement on the board, and a line in the stats. Network rings are small (TCP: 96 KB for 4 sockets).
+- **Measure each step.** The stats stream gives the memory of TclOS and of each VM, and each step of this plan records its numbers.
+
 ## What exists
 
 | Part | State |
@@ -41,6 +61,8 @@ Each step ends with a test on the board.
 9. **USB**: the host driver of the Pi (DWC2), then a HID keyboard and a gamepad.
 10. **Voice**: a USB microphone (USB audio), then the speech to text of an API. Sound out for the answers.
 11. **The services** of `services.md` that remain: `audio`, the gamepad events, `bt`.
+12. **The hypervisor**: TclOS at EL2, programs in VMs at EL1, the service rings, and the shared read-only code pages. The Workshop moves into a VM.
+13. **The memory budget**: measure TclOS and a VM on the board, and cut until the targets hold.
 
 ## Who does what
 
