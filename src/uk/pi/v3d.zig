@@ -158,28 +158,25 @@ var mem_handle: u32 = 0;
 
 /// Turns on the V3D and tests it. Call it once, after the MMU is on.
 pub fn init() void {
-    // A powered V3D clears with the reset line. A cold one gets its
-    // domain off and on first: with no toggle, the first read of a
-    // register hung the bus (board, pipe38 and pipe39); with it, the reads
-    // give deadbeef until a later call of the firmware gives the clock.
+    // The V3D turns on and off only through the firmware: mailbox tag
+    // 0x00030012 (enable the QPUs), as `qpu_enable` of hello_fft does
+    // (raspberrypi/userland, BSD-3-Clause). The call powers and clocks the
+    // block. A powered V3D goes off first, so it starts from its reset
+    // state (docs/dev/pi-hw-rules.md).
     if (powered) {
-        resetLine();
-    } else {
         _ = setQpu(0);
-        _ = setDomain(0);
         const t0 = timer.monoNow(null);
         while (timer.monoNow(null) - t0 < 2000) {}
-        _ = setDomain(1);
     }
     const code = setQpu(1);
     if (code != 0) return fail(std.fmt.bufPrint(&fail_buf, "the firmware did not turn on the V3D (code {x})", .{code}) catch "the firmware did not turn on the V3D");
     powered = true;
-    // After a cold power on, the V3D can need more time and a second
-    // pulse before its registers answer (board, pipe36).
+    // IDENT0 (0x0000) reads "V3D" and the version, 0x0244_3356, on a V3D
+    // that runs (3D guide, Table 79). After a cold power on it can need
+    // more time and a second call (board, pipe36 and pipe41).
     var ident: u32 = 0;
     for (0..100) |k| {
         if (k > 0 and k % 10 == 0) _ = setQpu(1);
-        resetLine();
         ident = reg(IDENT0).*;
         if (ident == 0x0244_3356) break;
         const t2 = timer.monoNow(null);
@@ -221,21 +218,15 @@ pub fn deinit() void {
         mem_handle = 0;
     }
     if (powered) {
-        // The pulse of the reset line during a job that reads or writes
-        // the bus hangs the bus, and the watchdog resets the board (board,
-        // pipe45 and pipe46: a push while core 1 drew). So the pulse and
-        // the power off come only when the binner and the renderer are
+        // The power goes off only when the binner and the renderer are
         // idle (V3D_PCS bits 0 to 3: BMACTIVE, BMBUSY, RMACTIVE, RMBUSY;
-        // VideoCore IV 3D Architecture Reference Guide, Table 55), after a
-        // wait of at most 200 ms. A job
-        // that does not end keeps the power: the next kernel toggles the
-        // domain.
+        // 3D guide, Table 55), after a wait of at most 200 ms: a power off
+        // during a job that hangs made the firmware refuse the next power
+        // on (board, the bisect after pipe35). A job that does not end
+        // keeps the power, and the next kernel turns it off and on (`init`).
         const t0 = timer.monoNow(null);
         while (reg(PCS).* & 0xf != 0 and timer.monoNow(null) - t0 < 200_000) {}
-        if (reg(PCS).* & 0xf == 0) {
-            resetLine();
-            _ = setQpu(0);
-        }
+        if (reg(PCS).* & 0xf == 0) _ = setQpu(0);
         powered = false;
     }
     on = false;
@@ -266,34 +257,6 @@ fn loadShader(off: usize, room: usize, text: []const u8) bool {
 fn fail(why: []const u8) void {
     status = why;
     on = false;
-}
-
-/// The power manager: its register GRAFX holds the reset line of the
-/// V3D (bit 6, V3DRSTN, low for a reset). A write needs the password in
-/// the top byte. The power driver of Linux (bcm2835-power) uses the same
-/// line.
-const pm: kbus.Bus = .{ .base = board.peri_base + 0x10_0000 };
-const PM_GRAFX = 0x10c;
-const pm_password: u32 = 0x5a00_0000;
-
-/// Holds the V3D in reset for 10 us: the control lists, the QPUs, and
-/// the caches stop. A job that a kernel before this one left running
-/// does not end on its own.
-fn resetLine() void {
-    const v = pm.read(PM_GRAFX) & 0x00ff_ffff;
-    pm.write(PM_GRAFX, pm_password | (v & ~@as(u32, 1 << 6)));
-    const t0 = timer.monoNow(null);
-    while (timer.monoNow(null) - t0 < 10) {}
-    pm.write(PM_GRAFX, pm_password | v | (1 << 6));
-    const t1 = timer.monoNow(null);
-    while (timer.monoNow(null) - t1 < 100) {}
-}
-
-/// Mailbox tag 0x00038030: turns the power domain of the V3D (10) on (1)
-/// or off (0), as the power driver of Linux does.
-fn setDomain(v: u32) bool {
-    var buf: [8]u32 align(16) = .{ 8 * 4, 0, 0x0003_8030, 8, 0, 10, v, 0 };
-    return mailbox.call(&buf);
 }
 
 /// Mailbox tag 0x00030012: turns the QPUs and the V3D on (1) or off (0).
