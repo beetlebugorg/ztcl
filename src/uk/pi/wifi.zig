@@ -19,6 +19,7 @@
 const std = @import("std");
 const sdio = @import("sdio.zig");
 pub const net = @import("net.zig");
+const escan = @import("escan.zig");
 const timer = @import("../a64/timer.zig");
 const watchdog = @import("watchdog.zig");
 const uart = @import("pl011.zig");
@@ -550,6 +551,10 @@ fn event(d: []u8) void {
         ev_psk_sup => {
             if (st == 6) keyed = true;
         },
+        escan.ev_escan_result => {
+            const hdr = off + 24 + escan.event_header;
+            if (d.len > hdr) escan.onEvent(st, d[hdr..]);
+        },
         else => {},
     }
 }
@@ -760,6 +765,11 @@ pub fn poll() bool {
     uart.drain();
     cardWindow();
     const busy = pollChip();
+    if (escan.takeRequest()) {
+        var req: [escan.request_len]u8 = undefined;
+        escan.buildRequest(&req);
+        if (!iovar("escan", &req)) escan.failed();
+    }
     loops +%= 1;
     @import("chain.zig").parkPoint();
     if (loops % 64 == 0 and mute < chip_mute_limit) watchdog.tick();
@@ -783,6 +793,23 @@ pub fn poll() bool {
         setStatus(std.fmt.bufPrint(&show_bufs[show_which], "{s} {s}", .{ serve_ssid, net.describe(&tmp) }) catch "bound");
     }
     return busy;
+}
+
+pub const Bss = escan.Bss;
+
+/// Asks for a network scan, from any core. False when a scan runs.
+pub fn scanStart() bool {
+    return escan.start();
+}
+
+/// A scan runs, from any core.
+pub fn scanRunning() bool {
+    return escan.isRunning();
+}
+
+/// The results of the last scan, strongest first, from any core.
+pub fn scanResults(out: []Bss) usize {
+    return escan.results(out);
 }
 
 /// Class net: the address of the chip.

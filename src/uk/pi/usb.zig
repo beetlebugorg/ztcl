@@ -517,6 +517,9 @@ var intr_last_err: u32 = 0;
 pub fn rawText(buf: []u8) []const u8 {
     var w: std.Io.Writer = .fixed(buf);
     w.print("n {d} last {x} xfers {d} nak {d} err {d} hcint {x} rdesc {x}", .{ raw_count, raw[0..raw_len], intr_done, intr_nak, intr_err, intr_last_err, report_desc[0..report_desc_len] }) catch {};
+    // The live state of the interrupt channel, to see a transfer that
+    // does not end: HCCHAR, HCTSIZ, HCINT of channel 1, and HFNUM.
+    if (state == .ready) w.print(" flight {d} hcchar {x} hctsiz {x} now {x} hfnum {x}", .{ @intFromBool(in_flight), regs.read(hcReg(1, HCCHAR)), regs.read(hcReg(1, HCTSIZ)), regs.read(hcReg(1, HCINT)), regs.read(HFNUM) }) catch {};
     return w.buffered();
 }
 
