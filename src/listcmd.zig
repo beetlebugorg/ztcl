@@ -41,6 +41,13 @@ pub fn index(it: *Interp, v: Value, len: usize) Error!i64 {
         return badIndex(it, try it.str(v), "");
     }
     const s = try it.str(v);
+    if (endIndex(s)) |back| return @as(i64, @intCast(len)) - 1 - back;
+    return parsedIndex(it, s, len, wide);
+}
+
+/// The full parse of an index word. Not inline: it keeps the frame of
+/// `index` small for the common words (#2487).
+noinline fn parsedIndex(it: *Interp, s: []const u8, len: usize, wide: bool) Error!i64 {
     const w = switch (scalar.parseIndex(s, wide)) {
         .word => |w| w,
         .bad => |part| return badIndex(it, s, part),
@@ -50,6 +57,21 @@ pub fn index(it: *Interp, v: Value, len: usize) Error!i64 {
     // is exact before the clamp to 64 bits.
     const base: i128 = if (w.from_end) @as(i128, @intCast(len)) - 1 else 0;
     return clampIndex(base +| w.n);
+}
+
+/// The offset of the common words `end` and `end-N`, with N of at most 9
+/// digits and no leading 0: the parse of `scalar.parseIndex` gives the
+/// same index in Tcl 8.6 and 9 (#2487). Null for each other word.
+fn endIndex(s: []const u8) ?i64 {
+    if (s.len < 3 or s.len > 13 or !std.mem.eql(u8, s[0..3], "end")) return null;
+    if (s.len == 3) return 0;
+    if (s[3] != '-' or s.len == 4 or s[4] == '0') return null;
+    var n: i64 = 0;
+    for (s[4..]) |c| {
+        if (c < '0' or c > '9') return null;
+        n = n * 10 + (c - '0');
+    }
+    return n;
 }
 
 /// An index of Tcl 9 in 64 bits: a value outside is before the start or
@@ -646,4 +668,20 @@ pub fn concat(it: *Interp, args: []const Value) Error![]const u8 {
 
 pub fn cmdConcat(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
     return .{ .str = try concat(it, argv[1..]) };
+}
+
+test "the fast words end and end-N give the index of the full parse (#2487)" {
+    const words = [_][]const u8{ "end", "end-1", "end-9", "end-10", "end-123456789", "end-0", "end-01", "end+1", "end-1x", "end-", "en", "end-1234567890", "3", " end" };
+    for ([_]bool{ false, true }) |wide| {
+        for (words) |w| {
+            const fast = endIndex(w) orelse continue;
+            const full = switch (scalar.parseIndex(w, wide)) {
+                .word => |x| x,
+                .bad => return error.TestUnexpectedResult,
+            };
+            try std.testing.expect(full.from_end);
+            try std.testing.expectEqual(@as(i128, -fast), full.n);
+        }
+    }
+    try std.testing.expect(endIndex("end-0") == null and endIndex("end+1") == null and endIndex("end-1234567890") == null);
 }
