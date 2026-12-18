@@ -225,7 +225,9 @@ pub fn deinit() void {
         // the bus hangs the bus, and the watchdog resets the board (board,
         // pipe45 and pipe46: a push while core 1 drew). So the pulse and
         // the power off come only when the binner and the renderer are
-        // idle (PCS bits 0 to 3), after a wait of at most 200 ms. A job
+        // idle (V3D_PCS bits 0 to 3: BMACTIVE, BMBUSY, RMACTIVE, RMBUSY;
+        // VideoCore IV 3D Architecture Reference Guide, Table 55), after a
+        // wait of at most 200 ms. A job
         // that does not end keeps the power: the next kernel toggles the
         // domain.
         const t0 = timer.monoNow(null);
