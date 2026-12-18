@@ -419,6 +419,19 @@ fn getDescriptor(typ: u8, len: u16) Error!u32 {
     return control(request(0x80, 6, @as(u16, typ) << 8, 0, len), len);
 }
 
+/// The descriptors of the last device that enumerated, for `descText`.
+var last_device: [18]u8 = @splat(0);
+var last_config: [96]u8 = @splat(0);
+var last_config_len: usize = 0;
+
+/// The device descriptor and the start of the configuration of the last
+/// device, in hex: what a device that is no boot keyboard is.
+pub fn descText(buf: []u8) []const u8 {
+    var w: std.Io.Writer = .fixed(buf);
+    w.print("dev {x} cfg {x}", .{ last_device, last_config[0..last_config_len] }) catch {};
+    return w.buffered();
+}
+
 fn enumerate() Error!void {
     ep0_mps = 8;
     dev_addr = 0;
@@ -430,9 +443,12 @@ fn enumerate() Error!void {
     dev_addr = 1;
     bus.sleepUs(10_000); // note 6: the device needs 2 ms; this is more
     if (try getDescriptor(1, 18) < 18) return error.BadDescriptor;
+    @memcpy(&last_device, dma[data_off..][0..18]);
     if (try getDescriptor(2, 9) < 9) return error.BadDescriptor;
     const total: u16 = @min(data_max, @as(u16, dma[data_off + 2]) | @as(u16, dma[data_off + 3]) << 8);
     const n = try getDescriptor(2, total);
+    last_config_len = @min(n, last_config.len);
+    @memcpy(last_config[0..last_config_len], dma[data_off..][0..last_config_len]);
     kb = parseConfig(dma[data_off..][0..n]) orelse return error.NoKeyboard;
     _ = try control(request(0x00, 9, kb.config_value, 0, 0), 0); // SET_CONFIGURATION
     _ = try control(request(0x21, 0x0b, 0, kb.iface, 0), 0); // SET_PROTOCOL(boot), note 9
