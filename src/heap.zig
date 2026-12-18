@@ -191,6 +191,11 @@ pub const Heap = struct {
     backing: Allocator,
     /// The bytes of the heap at which the next collection starts.
     threshold: usize = min_threshold,
+    /// The least bytes of free pages that the pool keeps after a sweep.
+    /// A host with little memory, such as a board with 512 MiB, sets a
+    /// smaller value: the pages then go back to the system after a peak,
+    /// at the cost of more maps after the next one.
+    keep_min: usize = 4 << 20,
     /// The spans, sorted by address.
     spans: std.ArrayList(*Span) = .empty,
     lo: usize = std.math.maxInt(usize),
@@ -449,11 +454,11 @@ pub const Heap = struct {
 
     /// The bytes of free pages that the pool keeps after a sweep: the pages
     /// that the heap fills before its next collection (the threshold less
-    /// the bytes of its spans), and at least 4 MiB. A heap at a steady
+    /// the bytes of its spans), and at least `keep_min`. A heap at a steady
     /// size then gives back no page, and a heap after a peak gives back
     /// the pages above its new threshold.
     fn keepFree(h: *const Heap) usize {
-        return @max(4 << 20, h.threshold -| h.bytes);
+        return @max(h.keep_min, h.threshold -| h.bytes);
     }
 
     /// Frees all memory of the heap.
@@ -474,7 +479,7 @@ pub const Heap = struct {
     pub fn reset(h: *Heap) void {
         h.dropSpareLarge();
         for (h.spans.items) |s| h.freeSpan(s);
-        if (h.pool) |*p| _ = p.trim(4 << 20);
+        if (h.pool) |*p| _ = p.trim(h.keep_min);
         h.spans.clearRetainingCapacity();
         h.cur = @splat(null);
         h.partial = @splat(null);
@@ -1822,6 +1827,20 @@ const TestCharge = struct {
         return true;
     }
 };
+
+test "keep_min sets the least free pages that a sweep keeps" {
+    var h = Heap.init(std.testing.allocator);
+    defer h.deinit();
+    // A heap of flat strings: the next collection is a quarter above the
+    // live bytes, less than the 4 MiB of the default.
+    h.threshold = 10 << 20;
+    h.bytes = 9 << 20;
+    try std.testing.expectEqual(@as(usize, 4 << 20), h.keepFree());
+    h.keep_min = 256 << 10;
+    try std.testing.expectEqual(@as(usize, 1 << 20), h.keepFree());
+    h.bytes = 10 << 20;
+    try std.testing.expectEqual(@as(usize, 256 << 10), h.keepFree());
+}
 
 test "the page pool charges each span, and a sweep gives the free pages back" {
     if (!pagepool.supported) return error.SkipZigTest;

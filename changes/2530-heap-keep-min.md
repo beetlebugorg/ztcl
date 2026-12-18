@@ -1,0 +1,1 @@
+- **The heap keeps fewer free pages when the host asks** (ztcl#2530). `Heap.keep_min`, 4 MiB by default, is the least that a sweep keeps of free pages. A host on a board with little memory sets a smaller value, and the pages go back to the system after a peak.
