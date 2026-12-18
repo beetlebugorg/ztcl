@@ -8,7 +8,9 @@
 //! fast, and with forward secrecy, as it rekeys after each call.
 //!
 //! The RNG warms up first: the first 0x40000 values are thrown away, as
-//! the RNG driver of Linux does (the count is a fact of the hardware).
+//! the FreeBSD driver does (sys/arm/broadcom/bcm2835/bcm2835_rng.c,
+//! two-clause BSD: BCM2835_RND_VAL_WARM_CNT = 0x40000, written to the
+//! status register at 0x04).
 //!
 //! Copyright (c) 2026 Jeremy Collins
 //! SPDX-License-Identifier: BSD-2-Clause
