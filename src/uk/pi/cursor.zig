@@ -39,8 +39,9 @@ pub var state_answer: [4]u32 = @splat(0);
 var pixels: [max_side * max_side]u32 align(64) = @splat(0);
 
 /// The ARGB value of a round dot of SIDE pixels at (X, Y): COLOR inside,
-/// a dark ring of 2 pixels at the edge, and clear outside. Coverage of
-/// 4 by 4 samples gives a smooth edge.
+/// a white ring of 1.5 pixels at the edge, so the dot shows on a dark and
+/// on a light app, and clear outside. Coverage of 4 by 4 samples gives a
+/// smooth edge.
 pub fn dotPixel(side: u32, x: u32, y: u32, color: u32) u32 {
     const r: f32 = @as(f32, @floatFromInt(side)) / 2;
     var inside: u32 = 0;
@@ -50,11 +51,11 @@ pub fn dotPixel(side: u32, x: u32, y: u32, color: u32) u32 {
         const py = @as(f32, @floatFromInt(y)) + (@as(f32, @floatFromInt(sy)) + 0.5) / 4 - r;
         const d = @sqrt(px * px + py * py);
         if (d < r - 0.5) inside += 1;
-        if (d < r - 2.5) core += 1;
+        if (d < r - 2.0) core += 1;
     };
     if (inside == 0) return 0;
     const a: u32 = inside * 255 / 16;
-    const rgb: u32 = if (core * 2 >= inside) color & 0xffffff else 0x1a1a1a;
+    const rgb: u32 = if (core * 2 >= inside) color & 0xffffff else 0xffffff;
     return a << 24 | rgb;
 }
 
@@ -90,8 +91,8 @@ pub fn show(on: bool, x: u32, y: u32) bool {
     return ok and buf[5] == 0;
 }
 
-test "cursor: a dot is clear at the corner, solid at the middle, with a dark ring" {
+test "cursor: a dot is clear at the corner, solid at the middle, with a white ring" {
     try std.testing.expectEqual(@as(u32, 0), dotPixel(32, 0, 0, 0xff7a45));
     try std.testing.expectEqual(@as(u32, 0xffff7a45), dotPixel(32, 16, 16, 0xff7a45));
-    try std.testing.expectEqual(@as(u32, 0xff1a1a1a), dotPixel(32, 16, 1, 0xff7a45) | 0xff000000);
+    try std.testing.expectEqual(@as(u32, 0xffffffff), dotPixel(32, 16, 1, 0xff7a45) | 0xff000000);
 }
