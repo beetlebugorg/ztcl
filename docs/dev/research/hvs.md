@@ -228,3 +228,10 @@ Source W: https://deepwiki.com/librerpi/rpi-open-firmware/8-display-subsystem, a
 3. A smaller render: the app renders at a smaller size, and the HVS scales it to the screen, where the look stays good.
 
 Each step needs the board tests of the open items above first: the alpha mode of a pixel, the scale words, and the vsync bit.
+
+## Board tests of PV2, 2026-12-18 (pipe86, `tclos::pv`)
+
+- Confirmed: PV2 at 0x7e807000 drives the HDMI panel. C = 0x00177005, VC = 0x00000003. HORZA 0x00600048 (hsync 72, hbp 96), HORZB 0x00180320 (active 800, hfp 24), VERTA 0x000a0007 (vsync 7, vbp 10), VERTB 0x000301e0 (active 480, vfp 3). The layout of the wiki holds: 992 x 500 clocks a frame.
+- Confirmed: INTSTAT bit 7 latches only while INTEN bit 7 is set (with INTEN = 0 it stayed 0 for 2 s). A write of 1 clears it.
+- Measured: with INTEN = 0x80, bit 7 comes each 16.81 ms (59.5 Hz; pixel clock 29.5 MHz). The firmware leaves INTEN at 0.
+- Not yet known: whether the firmware's VPU takes the PV2 interrupt when INTEN is set; the test held it 2 s and reset INTEN to 0 with no fault.
