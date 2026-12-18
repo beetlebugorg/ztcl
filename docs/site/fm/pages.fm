@@ -120,6 +120,7 @@ docs/modules/disasm.md modules/disasm/ ztcl::disasm
 docs/modules/code.md modules/code/ ztcl::code
 group "Modules/Agents and metering"
 docs/modules/agent.md modules/agent/ ztcl::agent
+docs/modules/ai.md modules/ai/ ztcl::ai
 docs/modules/meter.md modules/meter/ ztcl::meter
 docs/modules/gc.md modules/gc/ ztcl::gc
 group "Use cases"
