@@ -42,6 +42,8 @@ flowchart TB
 
 The build puts one Tcl script in the image. For ztk, the script is a ztk app, and ztk draws to the framebuffer of the board. Nothing reaches the host unless the image turns the capability on, as in every ztcl embedder.
 
+[Services of TclOS](services.md) is the draft of the services that a program can use: the manifest, the grants, and the rules for a model that writes programs from a prompt.
+
 [↑ Back to the map](#the-map)
 
 ---
