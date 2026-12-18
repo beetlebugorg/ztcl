@@ -506,11 +506,17 @@ var report_desc_len: u32 = 0;
 var raw: [64]u8 = @splat(0);
 var raw_len: u32 = 0;
 pub var raw_count: u32 = 0;
+/// The counts of the interrupt transfers: ended, NAK, other ends, and the
+/// HCINT of the last other end.
+var intr_done: u32 = 0;
+var intr_nak: u32 = 0;
+var intr_err: u32 = 0;
+var intr_last_err: u32 = 0;
 
 /// The last raw report in hex, its count, and the report descriptor.
 pub fn rawText(buf: []u8) []const u8 {
     var w: std.Io.Writer = .fixed(buf);
-    w.print("n {d} last {x} rdesc {x}", .{ raw_count, raw[0..raw_len], report_desc[0..report_desc_len] }) catch {};
+    w.print("n {d} last {x} xfers {d} nak {d} err {d} hcint {x} rdesc {x}", .{ raw_count, raw[0..raw_len], intr_done, intr_nak, intr_err, intr_last_err, report_desc[0..report_desc_len] }) catch {};
     return w.buffered();
 }
 
@@ -540,7 +546,14 @@ fn pollIntr() void {
     next_start = bus.nowUs() + @as(i64, @max(kb.interval, 1)) * 1000;
     const st = regs.read(hcReg(1, HCINT));
     regs.write(hcReg(1, HCINT), 0xffff_ffff);
-    if (st & XFRC == 0) return; // NAK is the normal answer when idle (note 9)
+    intr_done +%= 1;
+    if (st & XFRC == 0) { // NAK is the normal answer when idle (note 9)
+        if (st & (1 << 4) != 0) intr_nak +%= 1 else {
+            intr_err +%= 1;
+            intr_last_err = st;
+        }
+        return;
+    }
     const got = intrSize() - (regs.read(hcReg(1, HCTSIZ)) & 0x7ffff);
     cacheOp(intr_off, intrSize());
     toggle ^= 2;
