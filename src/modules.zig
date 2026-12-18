@@ -58,7 +58,7 @@ pub const table: []const Module = blk: {
     if (options.mod_template) list = list ++ @import("template/cmd.zig").modules;
     // TLS needs the TCP sockets of `sys.zig` (not on aarch64 Windows)
     // and the entropy and clock of the host.
-    if (options.mod_tls and @import("sys.zig").supported and !@import("builtin").cpu.arch.isWasm()) list = list ++ @import("tls/cmd.zig").modules;
+    if (options.mod_tls and (@import("sys.zig").supported or @import("sys.zig").network_service_build) and !@import("builtin").cpu.arch.isWasm()) list = list ++ @import("tls/cmd.zig").modules;
     // The agent loop is Tcl code on ztcl::json. In a build without json
     // its `package require ztcl::json` fails, and the size rows of the
     // two stay apart.
