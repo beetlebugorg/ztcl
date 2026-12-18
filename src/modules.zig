@@ -63,6 +63,8 @@ pub const table: []const Module = blk: {
     // its `package require ztcl::json` fails, and the size rows of the
     // two stay apart.
     if (options.mod_agent) list = list ++ @import("agent.zig").modules;
+    // The client of the Messages API is Tcl code on ztcl::json.
+    if (options.mod_ai) list = list ++ @import("ai.zig").modules;
     if (options.mod_code) list = list ++ @import("codetools.zig").modules;
     // The compiler of the AVR subset of Tcl and its fake board.
     if (options.mod_avr) list = list ++ @import("avr/cmd.zig").modules;
