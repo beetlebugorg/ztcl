@@ -34,6 +34,7 @@ pub const netfd = @import("netfd.zig");
 pub const osstore = @import("osstore.zig");
 pub const usb = @import("usb.zig");
 pub const wifiset = @import("wifiset.zig");
+pub const cursor = @import("cursor.zig");
 pub const files = @import("files.zig");
 pub const store = @import("store.zig");
 pub const sdcard = @import("sdcard.zig");

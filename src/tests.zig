@@ -46,6 +46,7 @@ test {
     _ = @import("uk/pi/abboot.zig");
     _ = @import("uk/pi/usb.zig");
     _ = @import("uk/pi/wifiset.zig");
+    _ = @import("uk/pi/cursor.zig");
     _ = @import("text/bidi.zig");
     _ = @import("crypto/tests.zig");
     _ = @import("tensor/tests.zig");
