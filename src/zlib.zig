@@ -408,6 +408,43 @@ const More = struct { set: bool = false, part: []const u8 = "" };
 /// output before the data, so the data can copy from it.
 threadlocal var dict_now: []const u8 = "";
 
+/// The decompress stream at work: `unpack` goes on from its mark in
+/// place of a decode of all of its input (#2533).
+threadlocal var stream_now: ?*Stream = null;
+
+/// `unpack` for a stream: the decode goes on from the mark of the
+/// stream, so each block of its input decodes one time. `data` starts at
+/// the same byte of the input on each call, and only grows.
+fn unpackStream(it: *Interp, s: *Stream, data: []const u8, more: *More) Error!Unpacked {
+    const a = it.alloc();
+    const d = dict_now;
+    if (s.dec.items.len == 0 and s.mark.n == 0) {
+        try s.dec.appendSlice(a, d);
+        s.mark.n = d.len;
+    }
+    try charge(it, data.len -| s.mark.pos);
+    while (true) {
+        if (s.dec.capacity < s.mark.n + 1024) try s.dec.ensureTotalCapacity(a, @max(2 * s.dec.capacity, s.mark.n + @max(data.len * 4, 1024)));
+        const room = s.dec.allocatedSlice();
+        const r = inflate.inflateResume(room, data, &s.mark);
+        s.dec.items.len = r.n;
+        const e = r.err orelse return .{ .bytes = s.dec.items[d.len..], .used = r.used };
+        switch (e) {
+            error.TooLong => {
+                try charge(it, s.dec.capacity);
+                s.dec.items.len = s.mark.n;
+                try s.dec.ensureTotalCapacity(a, 2 * s.dec.capacity);
+            },
+            error.Truncated => {
+                more.set = true;
+                more.part = s.dec.items[d.len..];
+                return .{ .bytes = more.part, .used = 0 };
+            },
+            error.BadData => return it.failCode(data_code, "{s}", .{if (it.tcl9()) inflate.msg else "invalid compressed data"}),
+        }
+    }
+}
+
 /// The bytes that the raw deflate `data` gives before it ends. Tcl gives
 /// the same on a cut stream (tclZlib.c, Tcl_ZlibStreamGet: Z_BUF_ERROR is no error).
 fn partialBytes(it: *Interp, data: []const u8) Error![]const u8 {
@@ -433,6 +470,7 @@ const Unpacked = struct { bytes: []const u8, used: usize };
 /// Decodes the raw deflate data at the start of `data`. Gives the output
 /// and the count of input bytes that the data used.
 fn unpack(it: *Interp, data: []const u8, size: ?usize, more: ?*More) Error!Unpacked {
+    if (stream_now) |s| if (more) |m| return unpackStream(it, s, data, m);
     try charge(it, data.len);
     const a = it.alloc();
     var cap: usize = size orelse @max(data.len * 4, 1024);
@@ -683,6 +721,10 @@ pub const Stream = struct {
     /// input in the stream. The bytes after it are the data of the
     /// channel after the stream, which `chan pop` gives back.
     used: usize = 0,
+    /// Decompress: the output of the deflate data so far, after the
+    /// dictionary, and the place where the decode goes on (#2533).
+    dec: std.ArrayList(u8) = .empty,
+    mark: inflate.Mark = .{},
 
     fn dropDeflate(s: *Stream) void {
         if (s.def) |d| d.destroy();
@@ -774,6 +816,7 @@ pub fn streamCmd(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
         _ = it.commands.fetchRemove(self.name);
         it.epoch += 1;
         s.input.clearAndFree(it.alloc());
+        s.dec.clearAndFree(it.alloc());
         s.output.clearAndFree(it.alloc());
         s.dropDeflate();
         s.opos = 0;
@@ -803,6 +846,8 @@ pub fn streamCmd(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
         s.done = false;
         s.emitted = 0;
         s.seen = 0;
+        s.dec.clearRetainingCapacity();
+        s.mark = .{};
         s.head_value = Value.empty;
         return Value.empty;
     }
@@ -934,6 +979,9 @@ pub fn pump(it: *Interp, s: *Stream) Error!void {
     defer dict_now = before;
     var more: More = .{};
     used_now = s.input.items.len;
+    const was = stream_now;
+    stream_now = s;
+    defer stream_now = was;
     const r = decodeStream(it, s, &more) catch |e| {
         if (e == error.TclError and !chan_mode and it.err.code == .str and std.mem.eql(u8, it.err.code.str, data_code))
             it.result = .{ .str = "data error" };
@@ -1101,4 +1149,45 @@ test "zlib: a compute limit error of a stream put goes up" {
     _ = try it.eval("$s put $big");
     try std.testing.expectError(error.TclError, it.eval("$s get"));
     try std.testing.expect(!std.mem.eql(u8, "data error", try it.str(it.result)));
+}
+
+test "zlib: a decompress stream gives the bytes of one decode at any split of its input (#2533)" {
+    const got = try evalOk(
+        \\set data {}
+        \\for {set i 0} {$i < 30000} {incr i} { append data "[expr {($i * 7919) % 1013}] [expr {$i % 5 ? {abc} : {xyz}}]\n" }
+        \\set dict [string range $data 0 4000]
+        \\set ok 1
+        \\set seed 2533
+        \\foreach mode {gunzip decompress inflate} pack {gzip compress deflate} {
+        \\    set z [zlib $pack $data]
+        \\    for {set round 0} {$round < 6} {incr round} {
+        \\        set s [zlib stream $mode]
+        \\        set out {}
+        \\        set i 0
+        \\        while {$i < [string length $z]} {
+        \\            set seed [expr {($seed * 1103515245 + 12345) % 2147483648}]
+        \\            set n [expr {1 + $seed % 7000}]
+        \\            $s put [string range $z $i [expr {$i + $n - 1}]]
+        \\            incr i $n
+        \\            append out [$s get]
+        \\        }
+        \\        append out [$s get]
+        \\        $s close
+        \\        if {$out ne $data} { set ok "$mode $round" }
+        \\    }
+        \\}
+        \\set s [zlib stream inflate -dictionary $dict]
+        \\set z [zlib stream deflate -dictionary $dict]
+        \\$z put $data
+        \\$z finalize
+        \\set zz [$z get]
+        \\$z close
+        \\set out {}
+        \\for {set i 0} {$i < [string length $zz]} {incr i 333} { $s put [string range $zz $i $i+332]; append out [$s get] }
+        \\$s close
+        \\if {$out ne $data} { set ok dict }
+        \\set ok
+    );
+    defer std.testing.allocator.free(got);
+    try std.testing.expectEqualStrings("1", got);
 }

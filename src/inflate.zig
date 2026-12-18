@@ -353,6 +353,73 @@ pub fn inflatePartialFrom(out: []u8, in: []const u8, start: usize) Partial {
     }
 }
 
+/// The place where a decode of a growing input goes on: the state of
+/// the bits after the last whole block, and the output up to it. The
+/// output before `n` stays in the buffer, so a block that goes on can
+/// copy from it. `done` is set after the last block.
+pub const Mark = struct {
+    pos: usize = 0,
+    bitbuf: u32 = 0,
+    bitcnt: u5 = 0,
+    n: usize = 0,
+    done: bool = false,
+};
+
+/// `inflatePartialFrom` that starts at `mark` and moves it past each
+/// whole block, so a stream that gets more input decodes each block one
+/// time (#2533). `out[0..mark.n]` must hold the output of the earlier
+/// calls. A block that the input cuts gives its part in `n`, and the
+/// next call decodes that block again from its start. `error.TooLong`
+/// leaves `mark` at the block that did not fit: the caller gives a
+/// larger buffer with the same output before `mark.n`.
+pub fn inflateResume(out: []u8, in: []const u8, mark: *Mark) Partial {
+    if (mark.done) return .{ .n = mark.n, .used = mark.pos, .err = null };
+    var s: State = .{ .in = in, .out = out, .pos = mark.pos, .bitbuf = mark.bitbuf, .bitcnt = mark.bitcnt, .n = mark.n };
+    while (true) {
+        const last = s.bits(1) catch |e| return .{ .n = s.n, .used = s.pos, .err = e };
+        const kind = s.bits(2) catch |e| return .{ .n = s.n, .used = s.pos, .err = e };
+        (switch (kind) {
+            0 => stored(&s),
+            1 => fixed(&s),
+            2 => dynamic(&s),
+            else => bad("invalid block type"),
+        }) catch |e| return .{ .n = s.n, .used = s.pos, .err = e };
+        mark.* = .{ .pos = s.pos, .bitbuf = s.bitbuf, .bitcnt = s.bitcnt, .n = s.n, .done = last == 1 };
+        if (last == 1) return .{ .n = s.n, .used = s.pos, .err = null };
+    }
+}
+
+test "inflateResume: any split of the input gives the output of one decode (#2533)" {
+    const a = std.testing.allocator;
+    var text: std.ArrayList(u8) = .empty;
+    defer text.deinit(a);
+    var prng = std.Random.DefaultPrng.init(2533);
+    const r = prng.random();
+    for (0..40000) |i| try text.print(a, "{d} {s}\n", .{ r.int(u16) % 997, if (i % 3 == 0) "abc" else "xyz" });
+    var cw: std.Io.Writer.Allocating = try .initCapacity(a, 1 << 16);
+    defer cw.deinit();
+    var buf: [std.compress.flate.max_window_len]u8 = undefined;
+    var c = try std.compress.flate.Compress.init(&cw.writer, &buf, .raw, .default);
+    try c.writer.writeAll(text.items);
+    try c.finish();
+    const z = cw.written();
+    const out = try a.alloc(u8, text.items.len);
+    defer a.free(out);
+    for (0..20) |_| {
+        var mark: Mark = .{};
+        var have: usize = 0;
+        var got: Partial = undefined;
+        while (true) {
+            have = @min(z.len, have + 1 + r.int(u16) % 9000);
+            got = inflateResume(out, z[0..have], &mark);
+            if (got.err) |e| try std.testing.expectEqual(error.Truncated, e) else break;
+            try std.testing.expect(got.n >= mark.n);
+        }
+        try std.testing.expectEqual(z.len, got.used);
+        try std.testing.expectEqualSlices(u8, text.items, out[0..got.n]);
+    }
+}
+
 test "inflatePartial keeps the output before a cut" {
     // "hello hello hello" as raw deflate, from gzip -9.
     const full = [_]u8{ 0xcb, 0x48, 0xcd, 0xc9, 0xc9, 0x57, 0xc8, 0x40, 0x90, 0x00 };
