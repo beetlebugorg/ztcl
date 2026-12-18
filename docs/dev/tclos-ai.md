@@ -59,6 +59,8 @@ Each step ends with a test on the board.
 7. **Files on the card**, in two places:
    - **The store** (`src/uk/pi/store.zig`): the state of the OS (settings, the key, the programs and their versions) in one file, `TCLOS.DAT`, as a journal with a CRC on each record. A power cut never harms it or the boot partition, and the RAM holds only an index.
    - **A FAT32 driver** with writes, for the shared library (`audio/`, `images/`, `documents/`), so that a PC reads the files of the person from the card. No ext4: the firmware of the Pi boots only from FAT, and ext4 adds code and memory for Linux access alone.
+   - **The card host.** The card and the Wi-Fi share the Arasan host by a switch of the pins, so a write of the card stops the Wi-Fi. First, the store mounts at boot before the Wi-Fi, and its writes go in short windows. Then a driver of the second host of the Pi (SDHOST) gives the card its own host, and the two work at the same time.
+   - **The files of a program**: a `memfs` root for each program, loaded from its prefix in the store, with each change written back (`Hooks.changed`). The bytes count in the memory limit of the program.
 8. **The run of a program**: a child interpreter from the manifest, the trial and the keep of a version, and the errors back to the model.
 9. **USB**: the host driver of the Pi (DWC2), then a HID keyboard and a gamepad.
 10. **Voice**: a USB microphone (USB audio), then the speech to text of an API. Sound out for the answers.
