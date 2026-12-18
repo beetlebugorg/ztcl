@@ -29,6 +29,7 @@ pub const Error = error{
     BufferTooSmall,
     BadChain,
     BadName,
+    NoRoom,
 };
 
 /// A block device: whole sectors only.
@@ -71,6 +72,10 @@ pub const Volume = struct {
     root_cluster: u32, // FAT32 only
     data_lba: u32,
     clusters: u32,
+    fats: u32,
+    fat_sectors: u32,
+    /// FAT32: the sector of FSInfo, or 0.
+    fsinfo_lba: u32,
 
     fn clusterLba(v: Volume, c: u32) u32 {
         return v.data_lba + (c - 2) * v.spc;
@@ -134,6 +139,9 @@ pub fn mount(dev: Dev) Error!Volume {
         .root_cluster = if (fat32) std.mem.readInt(u32, sec[44..][0..4], .little) else 0,
         .data_lba = start + meta,
         .clusters = clusters,
+        .fats = nfats,
+        .fat_sectors = fatsz,
+        .fsinfo_lba = if (fat32 and std.mem.readInt(u16, sec[48..][0..2], .little) != 0) start + std.mem.readInt(u16, sec[48..][0..2], .little) else 0,
     };
 }
 
@@ -332,6 +340,126 @@ pub fn writeInPlaceWith(dev: Dev, name: []const u8, data: []const u8, progress: 
 
 // Tests: a FAT image in memory.
 
+/// Makes the file NAME in the root directory with SIZE bytes in one run
+/// of free clusters, or gives the file that has the name. The data of
+/// the clusters stays as it was: the owner of the file writes a header
+/// of its own. The FAT chain goes first, in each copy of the FAT, then
+/// the directory entry: a reset between them leaves only clusters with
+/// no file, and no file with a bad chain. The free count of FSInfo
+/// becomes "unknown", as the specification permits.
+pub fn createContiguous(dev: Dev, name: []const u8, size: u32) Error!File {
+    const v = try mount(dev);
+    if (find(v, name)) |f| return f else |e| if (e != error.NotFound) return e;
+    const want = try shortName(name);
+    const per = v.spc * ss;
+    const need = (size + per - 1) / per;
+    if (need == 0) return error.BadName;
+    const first = try freeRun(v, need);
+    try chain(v, first, need);
+    try addEntry(v, &want, first, size);
+    if (v.fsinfo_lba != 0) {
+        var sec: [ss]u8 = undefined;
+        try dev.rd(v.fsinfo_lba, &sec);
+        if (std.mem.readInt(u32, sec[0..4], .little) == 0x4161_5252) {
+            std.mem.writeInt(u32, sec[488..][0..4], 0xffff_ffff, .little);
+            std.mem.writeInt(u32, sec[492..][0..4], 0xffff_ffff, .little);
+            try dev.wr(v.fsinfo_lba, &sec);
+        }
+    }
+    return .{ .first = first, .size = size };
+}
+
+fn fatEntry(v: Volume, sec: *const [ss]u8, k: usize) u32 {
+    return if (v.fat32)
+        std.mem.readInt(u32, sec[k * 4 ..][0..4], .little) & 0x0fff_ffff
+    else
+        std.mem.readInt(u16, sec[k * 2 ..][0..2], .little);
+}
+
+/// The first cluster of a run of NEED free clusters.
+fn freeRun(v: Volume, need: u32) Error!u32 {
+    const per_sec: u32 = if (v.fat32) ss / 4 else ss / 2;
+    var sec: [ss]u8 = undefined;
+    var run_start: u32 = 2;
+    var run_len: u32 = 0;
+    var loaded: u32 = std.math.maxInt(u32);
+    var c: u32 = 2;
+    while (c < v.clusters + 2) : (c += 1) {
+        const s = c / per_sec;
+        if (s != loaded) {
+            try v.dev.rd(v.fat_lba + s, &sec);
+            loaded = s;
+        }
+        if (fatEntry(v, &sec, c % per_sec) == 0) {
+            if (run_len == 0) run_start = c;
+            run_len += 1;
+            if (run_len == need) return run_start;
+        } else run_len = 0;
+    }
+    return error.NoRoom;
+}
+
+/// Writes the chain FIRST, FIRST+1, ... of N clusters in each FAT.
+fn chain(v: Volume, first: u32, n: u32) Error!void {
+    const per_sec: u32 = if (v.fat32) ss / 4 else ss / 2;
+    var sec: [ss]u8 = undefined;
+    var s = first / per_sec;
+    const last_s = (first + n - 1) / per_sec;
+    while (s <= last_s) : (s += 1) {
+        try v.dev.rd(v.fat_lba + s, &sec);
+        var k: u32 = 0;
+        while (k < per_sec) : (k += 1) {
+            const c = s * per_sec + k;
+            if (c < first or c >= first + n) continue;
+            const val: u32 = if (c == first + n - 1) (if (v.fat32) 0x0fff_ffff else 0xffff) else c + 1;
+            if (v.fat32) {
+                const old = std.mem.readInt(u32, sec[k * 4 ..][0..4], .little);
+                std.mem.writeInt(u32, sec[k * 4 ..][0..4], (old & 0xf000_0000) | val, .little);
+            } else std.mem.writeInt(u16, sec[k * 2 ..][0..2], @intCast(val), .little);
+        }
+        var f: u32 = 0;
+        while (f < v.fats) : (f += 1) try v.dev.wr(v.fat_lba + f * v.fat_sectors + s, &sec);
+    }
+}
+
+/// Writes a directory entry of a file in a free slot of the root.
+fn addEntry(v: Volume, name: *const [11]u8, first: u32, size: u32) Error!void {
+    var sec: [ss]u8 = undefined;
+    if (!v.fat32) {
+        var s: u32 = 0;
+        while (s < v.root_sectors) : (s += 1) {
+            if (try putEntry(v, v.root_lba + s, &sec, name, first, size)) return;
+        }
+        return error.NoRoom;
+    }
+    var c = v.root_cluster;
+    while (true) {
+        var s: u32 = 0;
+        while (s < v.spc) : (s += 1) {
+            if (try putEntry(v, v.clusterLba(c) + s, &sec, name, first, size)) return;
+        }
+        c = (try v.next(c)) orelse return error.NoRoom;
+    }
+}
+
+fn putEntry(v: Volume, lba: u32, sec: *[ss]u8, name: *const [11]u8, first: u32, size: u32) Error!bool {
+    try v.dev.rd(lba, sec);
+    var i: usize = 0;
+    while (i < ss) : (i += 32) {
+        if (sec[i] != 0 and sec[i] != 0xe5) continue;
+        const e = sec[i..][0..32];
+        @memset(e, 0);
+        @memcpy(e[0..11], name);
+        e[11] = 0x20; // an archive file
+        std.mem.writeInt(u16, e[20..22], @intCast(first >> 16), .little);
+        std.mem.writeInt(u16, e[26..28], @intCast(first & 0xffff), .little);
+        std.mem.writeInt(u32, e[28..32], size, .little);
+        try v.dev.wr(lba, sec);
+        return true;
+    }
+    return false;
+}
+
 const Img = struct {
     bytes: []u8,
     writes: std.ArrayList(u32) = .empty,
@@ -499,4 +627,32 @@ test "write in place changes only data sectors" {
 test "short names" {
     try std.testing.expectEqualSlices(u8, "KERNEL8 IMG", &(try shortName("kernel8.img")));
     try std.testing.expectError(error.BadName, shortName("toolongname.img"));
+}
+
+test "a contiguous file goes in the first free run, in both FATs, and reads back" {
+    const gpa = std.testing.allocator;
+    const bytes = try buildImage(gpa);
+    defer gpa.free(bytes);
+    var img = Img{ .bytes = bytes, .gpa = gpa };
+    defer img.writes.deinit(gpa);
+    // 10000 bytes: 5 clusters of 2048. Clusters 3-9 are free: the run
+    // starts at 3.
+    const f = try createContiguous(img.dev(), "tclos.dat", 10000);
+    try std.testing.expectEqual(@as(u32, 3), f.first);
+    const v = try mount(img.dev());
+    for (0..2) |k| {
+        const o = (t_start + t_res + k * t_fatsz) * ss;
+        for (3..7) |c| try std.testing.expectEqual(@as(u32, @intCast(c + 1)), std.mem.readInt(u32, bytes[o + c * 4 ..][0..4], .little));
+        try std.testing.expectEqual(@as(u32, 0x0fff_ffff), std.mem.readInt(u32, bytes[o + 7 * 4 ..][0..4], .little));
+    }
+    const g = try find(v, "TCLOS.DAT");
+    try std.testing.expectEqual(f.first, g.first);
+    try std.testing.expectEqual(@as(u32, 10000), g.size);
+    // A second call gives the same file and writes nothing.
+    const before = img.writes.items.len;
+    _ = try createContiguous(img.dev(), "TCLOS.DAT", 10000);
+    try std.testing.expectEqual(before, img.writes.items.len);
+    // A file larger than the free run before cluster 10 starts after 30.
+    const h = try createContiguous(img.dev(), "big.dat", 40 * 2048);
+    try std.testing.expectEqual(@as(u32, 31), h.first);
 }
