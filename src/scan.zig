@@ -328,6 +328,8 @@ pub fn Parser(comptime B: type) type {
                     // the script keeps: the copy of the parts is then garbage
                     // (#2482).
                     if (std.mem.eql(u8, text, p.src[word_start..p.pos])) {
+                        // The free of `tmp` frees the copy at once (#2534).
+                        if (p.tmp) |t| t.free(text);
                         text = p.src[word_start..p.pos];
                     }
                     if (expand and quoted_end > quoted_start and quoted_end - quoted_start == text.len) text = p.src[quoted_start..quoted_end];
