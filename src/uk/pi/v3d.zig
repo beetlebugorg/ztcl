@@ -225,7 +225,7 @@ pub fn deinit() void {
     on = false;
 }
 
-var fail_buf: [320]u8 = undefined;
+var fail_buf: [400]u8 = undefined;
 
 /// Compiles the shader TEXT (`qpu/gen.zig`) into the memory of the
 /// driver at OFF, which has ROOM bytes. False when it does not compile
@@ -684,7 +684,7 @@ pub fn waitTiles() bool {
         var w = std.Io.Writer.fixed(&fail_buf);
         w.print("a tile job of the V3D did not end: items of each program", .{}) catch {};
         for (job_counts[0..@min(programs, job_counts.len)]) |c| w.print(" {d}", .{c}) catch {};
-        w.print("; ct0cs {x} ct1cs {x} pcs {x} bfc {x} rfc {x} errstat {x} dbge {x}", .{ stuck[0], stuck[1], stuck[4], stuck[5], stuck[6], stuck[7], stuck[8] }) catch {};
+        w.print("; ct0cs {x} ct1cs {x} ct1ca {x} pcs {x} bfc {x} rfc {x} errstat {x} dbge {x} srqcs {x} fdbg {x} {x} {x} {x}", .{ stuck[0], stuck[1], stuck[3], stuck[4], stuck[5], stuck[6], stuck[7], stuck[8], stuck[9], stuck[10], stuck[11], stuck[12], stuck[13] }) catch {};
         fail(w.buffered());
         return false;
     }
@@ -694,13 +694,20 @@ pub fn waitTiles() bool {
 }
 
 /// The state registers of the V3D at the last job that did not end:
-/// CT0CS CT1CS CT0CA CT1CA PCS BFC RFC ERRSTAT DBGE.
-var stuck: [9]u32 = @splat(0);
+/// CT0CS CT1CS CT0CA CT1CA PCS BFC RFC ERRSTAT DBGE, then SRQCS and the
+/// debug registers of the front end: FDBGO FDBGB FDBGR FDBGS. A QPU that
+/// waits on a read of memory and a stop in a control list differ there.
+var stuck: [14]u32 = @splat(0);
+const SRQCS = 0x418;
+const FDBGO = 0xf04;
+const FDBGB = 0xf08;
+const FDBGR = 0xf0c;
+const FDBGS = 0xf10;
 
 fn wait(count: usize, t0: i64) bool {
     while (reg(count).* & 0xff == 0) {
         if (timer.monoNow(null) - t0 > timeout_us) {
-            inline for (.{ CT0CS, CT1CS, CT0CA, CT1CA, PCS, BFC, RFC, ERRSTAT, DBGE }, 0..) |r, k| stuck[k] = reg(r).*;
+            inline for (.{ CT0CS, CT1CS, CT0CA, CT1CA, PCS, BFC, RFC, ERRSTAT, DBGE, SRQCS, FDBGO, FDBGB, FDBGR, FDBGS }, 0..) |r, k| stuck[k] = reg(r).*;
             reg(CT0CS).* = 1 << 15;
             reg(CT1CS).* = 1 << 15;
             return false;
