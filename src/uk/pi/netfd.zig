@@ -14,6 +14,9 @@
 const std = @import("std");
 const sys = @import("../../sys.zig");
 const tcp = @import("tcp.zig");
+const rng = @import("rng.zig");
+const procio = @import("../../procio.zig");
+const roots = @import("../../tls/roots.zig");
 const smp = @import("smp.zig");
 const timer = @import("../a64/timer.zig");
 
@@ -37,6 +40,16 @@ pub const table: sys.NetworkService = .{
 /// interpreter.
 pub fn install() void {
     sys.network_service = &table;
+    // The random bytes of TLS. The first call of `io` builds its table,
+    // here, while only core 0 runs.
+    procio.bare_random = rng.fill;
+    procio.bare_real_ns = realNs;
+    roots.bare_pem = @embedFile("roots.pem");
+    _ = procio.io();
+}
+
+fn realNs() ?i64 {
+    return tcp.wallNs(timer.monoNow(null));
 }
 
 fn now() i64 {

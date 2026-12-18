@@ -26,7 +26,50 @@ pub const ios = builtin.os.tag == .ios;
 
 pub fn io() Io {
     if (comptime ios) return libc_io;
+    if (comptime bare) return bareIo();
     return Io.Threaded.global_single_threaded.io();
+}
+
+/// TclOS on the Pi: freestanding on aarch64. The OS has no source of
+/// random bytes for `Io.Threaded`, so the embedder gives one
+/// (`uk/pi/rng.zig`), for the keys of TLS. Each other call is that of
+/// `Io.Threaded`.
+const bare = builtin.os.tag == .freestanding and builtin.cpu.arch == .aarch64;
+pub var bare_random: ?*const fn (buf: []u8) void = null;
+/// The Unix time in ns, or null while the OS does not know it (TclOS
+/// learns it over SNTP).
+pub var bare_real_ns: ?*const fn () ?i64 = null;
+
+var bare_vtable: Io.VTable = undefined;
+var bare_ready = false;
+
+fn bareIo() Io {
+    const base = Io.Threaded.global_single_threaded.io();
+    if (!bare_ready) {
+        bare_vtable = base.vtable.*;
+        bare_vtable.random = bareRandom;
+        bare_vtable.randomSecure = bareRandomSecure;
+        bare_base_now = base.vtable.now;
+        bare_vtable.now = bareNow;
+        bare_ready = true;
+    }
+    return .{ .userdata = base.userdata, .vtable = &bare_vtable };
+}
+
+var bare_base_now: *const fn (?*anyopaque, Io.Clock) Io.Timestamp = undefined;
+
+fn bareNow(u: ?*anyopaque, clock: Io.Clock) Io.Timestamp {
+    if (clock == .real) if (bare_real_ns) |f| if (f()) |ns| return .{ .nanoseconds = ns };
+    return bare_base_now(u, clock);
+}
+
+fn bareRandom(_: ?*anyopaque, buffer: []u8) void {
+    (bare_random orelse @panic("no source of random bytes")) (buffer);
+}
+
+fn bareRandomSecure(_: ?*anyopaque, buffer: []u8) Io.RandomSecureError!void {
+    const f = bare_random orelse return error.EntropyUnavailable;
+    f(buffer);
 }
 
 /// The `Io` of iOS. It links on each Apple system, so the tests of macOS

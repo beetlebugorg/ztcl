@@ -220,6 +220,7 @@ fn dhcpRecv(d: []const u8) void {
         if (d[i] == 1 and len >= 4) @memcpy(&got_mask, v[0..4]);
         if (d[i] == 3 and len >= 4) @memcpy(&got_router, v[0..4]);
         if (d[i] == 6 and len >= 4) @memcpy(&tcp.dns_server, v[0..4]);
+        if (d[i] == 42 and len >= 4) @memcpy(&tcp.ntp_server, v[0..4]);
         i += 2 + len;
     }
     switch (kind) {
@@ -262,6 +263,7 @@ pub fn rx(f: []const u8) void {
     if (p[9] != 17) return;
     const u = p[hl..tl];
     if (dhcp == .bound and std.mem.readInt(u16, u[2..4], .big) == 5353 and std.mem.readInt(u16, u[0..2], .big) == 53) return tcp.dnsRx(u[8..]);
+    if (dhcp == .bound and std.mem.readInt(u16, u[2..4], .big) == 5123 and std.mem.readInt(u16, u[0..2], .big) == 123) return tcp.ntpRx(u[8..]);
     // A script or a kernel comes only from the host of the image, when
     // the image names one. An address can be false, so this stops a
     // mistake and not an attack.

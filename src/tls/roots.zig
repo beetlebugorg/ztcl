@@ -23,6 +23,11 @@ const der = @import("der.zig");
 const pem = @import("pem.zig");
 const x509 = @import("x509.zig");
 
+/// TclOS on the Pi: freestanding on aarch64, with the trust anchors in
+/// the image.
+const bare = builtin.os.tag == .freestanding and builtin.cpu.arch == .aarch64;
+pub var bare_pem: ?[]const u8 = null;
+
 pub const Roots = struct {
     arena: std.heap.ArenaAllocator,
     certs: std.ArrayList(x509.Cert) = .empty,
@@ -86,8 +91,11 @@ pub const Roots = struct {
         "/etc/ssl/cert.pem",
     };
 
-    /// Adds the trust anchors of the system, and gives the count.
+    /// Adds the trust anchors of the system, and gives the count. TclOS
+    /// on the Pi has no files: its anchors are the PEM text that the
+    /// image embeds (`bare_pem`).
     pub fn addSystem(r: *Roots, io: Io) !usize {
+        if (comptime bare) return r.addPem(bare_pem orelse return 0);
         if (builtin.os.tag == .linux) {
             for (linux_files) |f| {
                 return r.addFile(io, Io.Dir.cwd(), f) catch |e| switch (e) {

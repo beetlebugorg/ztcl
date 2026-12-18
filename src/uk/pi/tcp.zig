@@ -416,6 +416,7 @@ pub fn tick(now_us: i64) void {
     now = now_us;
     const l = link orelse return;
     dnsTick(l);
+    ntpTick(l);
     for (&socks) |*s| {
         switch (s.state.load(.acquire)) {
             .free => {},
@@ -642,6 +643,66 @@ fn skipName(d: []const u8, start: usize) ?usize {
     return null;
 }
 
+// ---- SNTP ----
+
+/// The server of the time: option 42 of DHCP, else time.google.com.
+pub var ntp_server: [4]u8 = .{ 216, 239, 35, 0 };
+const ntp_port: u16 = 123;
+const ntp_local: u16 = 5123;
+/// The Unix time in ns at monotonic time 0, once the server answered.
+var wall_offset = std.atomic.Value(i64).init(0);
+var ntp_synced = std.atomic.Value(bool).init(false);
+var ntp_at: i64 = 0;
+var ntp_sent_at: i64 = 0;
+/// The tests of TCP turn the queries off.
+var ntp_on = true;
+/// The seconds from 1900 (NTP) to 1970 (Unix).
+const ntp_epoch: i64 = 2_208_988_800;
+
+/// The Unix time in ns, or null before the first answer of the server.
+pub fn wallNs(mono_us: i64) ?i64 {
+    if (!ntp_synced.load(.acquire)) return null;
+    return wall_offset.load(.monotonic) + mono_us * 1000;
+}
+
+fn ntpTick(l: Link) void {
+    if (!ntp_on) return;
+    // A query each 2 s until the first answer, then each 15 minutes.
+    const every: i64 = if (ntp_synced.load(.monotonic)) 900_000_000 else 2_000_000;
+    if (now - ntp_at < every and ntp_at != 0) return;
+    ntp_at = now;
+    const u = obuf[34..];
+    put16(u[0..2], ntp_local);
+    put16(u[2..4], ntp_port);
+    put16(u[4..6], 8 + 48);
+    const q = u[8..56];
+    @memset(q, 0);
+    q[0] = 0x23; // no leap warning, version 4, a client
+    ntp_sent_at = now;
+    _ = sendIp(l, ntp_server, 17, 8 + 48);
+}
+
+/// A UDP datagram to the SNTP port of the board.
+pub fn ntpRx(d: []const u8) void {
+    if (ntpTime(d)) |unix_ns| {
+        // The answer left the server about half the round trip ago.
+        const half = @divTrunc(now - ntp_sent_at, 2);
+        wall_offset.store(unix_ns - (now - half) * 1000, .monotonic);
+        ntp_synced.store(true, .release);
+    }
+}
+
+/// The transmit time of an answer of a server, in Unix ns.
+pub fn ntpTime(d: []const u8) ?i64 {
+    if (d.len < 48 or d[0] & 0x07 != 4) return null;
+    if (d[1] == 0 or d[1] > 15) return null; // a kiss of death or no stratum
+    const sec = std.mem.readInt(u32, d[40..44], .big);
+    const frac = std.mem.readInt(u32, d[44..48], .big);
+    const unix = @as(i64, sec) - ntp_epoch;
+    if (unix < 1_700_000_000) return null;
+    return unix * 1_000_000_000 + @as(i64, @intCast((@as(u64, frac) * 1_000_000_000) >> 32));
+}
+
 // ---- Tests: a peer in memory ----
 
 const testing = std.testing;
@@ -670,6 +731,7 @@ fn tReset() void {
     arp_cache = @splat(.{});
     t_n = 0;
     t_arps = 0;
+    ntp_on = false;
     link = .{ .send = tSend, .arp_request = tArp, .mac = &t_mac, .ip = &t_ip, .mask = &t_mask, .router = &t_router };
 }
 
@@ -799,4 +861,16 @@ test "a DNS query and its answer" {
     at += rr2.len;
     try testing.expectEqual([4]u8{ 160, 79, 104, 10 }, dnsAnswer(a[0..at], 0x1234).?);
     try testing.expectEqual(@as(?[4]u8, null), dnsAnswer(a[0..at], 0x1235));
+}
+
+test "the time of an answer of SNTP" {
+    var d: [48]u8 = @splat(0);
+    d[0] = 0x24; // version 4, a server
+    d[1] = 2;
+    // 2026-12-17 00:00:00 UTC is Unix 1_797_465_600.
+    std.mem.writeInt(u32, d[40..44], @intCast(1_797_465_600 + ntp_epoch), .big);
+    std.mem.writeInt(u32, d[44..48], 1 << 31, .big);
+    try testing.expectEqual(@as(i64, 1_797_465_600_500_000_000), ntpTime(&d).?);
+    d[1] = 0;
+    try testing.expectEqual(@as(?i64, null), ntpTime(&d));
 }
