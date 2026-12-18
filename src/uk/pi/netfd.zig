@@ -26,6 +26,9 @@ pub const Wait = enum(u8) { none, poll, connect, resolve };
 pub var waiting = std.atomic.Value(Wait).init(.none);
 pub var wait_fd = std.atomic.Value(i32).init(0);
 pub var wait_since = std.atomic.Value(i64).init(0);
+/// The count of the calls of `poll`, and the timeout of the last one.
+pub var polls = std.atomic.Value(u32).init(0);
+pub var poll_timeout = std.atomic.Value(i32).init(0);
 
 fn startWait(w: Wait, fd: i32) void {
     wait_fd.store(fd, .monotonic);
@@ -116,6 +119,8 @@ fn ready(w: *sys.Want) bool {
 
 fn poll(wants: []sys.Want, timeout_ms: i32) void {
     const t0 = now();
+    _ = polls.fetchAdd(1, .monotonic);
+    poll_timeout.store(timeout_ms, .monotonic);
     startWait(.poll, if (wants.len > 0) wants[0].fd else 0);
     defer endWait();
     while (true) {
