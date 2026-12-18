@@ -553,6 +553,7 @@ fn publish(r: []const u8) void {
 /// Wi-Fi core, calls it, so the queue of the device stays empty and the
 /// newest report waits for the reader (`takeReport`).
 pub fn pollReports() void {
+    report_calls +%= 1;
     if (state != .ready or kb.boot) return;
     if (regs.read(HPRT) & PCSTS == 0) return;
     pollIntr();
@@ -569,11 +570,18 @@ pub fn rawText(buf: []u8) []const u8 {
     w.print("n {d} last {x} xfers {d} nak {d} err {d} hcint {x} rdesc {x}", .{ raw_count, raw[0..raw_len], intr_done, intr_nak, intr_err, intr_last_err, report_desc[0..report_desc_len] }) catch {};
     // The live state of the interrupt channel, to see a transfer that
     // does not end: HCCHAR, HCTSIZ, HCINT of channel 1, and HFNUM.
-    if (state == .ready) w.print(" flight {d} hcchar {x} hctsiz {x} now {x} hfnum {x}", .{ @intFromBool(in_flight), regs.read(hcReg(1, HCCHAR)), regs.read(hcReg(1, HCTSIZ)), regs.read(hcReg(1, HCINT)), regs.read(HFNUM) }) catch {};
+    if (state == .ready) w.print(" calls {d} starts {d} stalls {d} flight {d} hcchar {x} hctsiz {x} now {x} hfnum {x}", .{ report_calls, intr_starts, intr_stalls, @intFromBool(in_flight), regs.read(hcReg(1, HCCHAR)), regs.read(hcReg(1, HCTSIZ)), regs.read(hcReg(1, HCINT)), regs.read(HFNUM) }) catch {};
     return w.buffered();
 }
 
+var report_calls: u32 = 0;
+var intr_starts: u32 = 0;
+var intr_started_us: i64 = 0;
+var intr_stalls: u32 = 0;
+
 fn startIntr() void {
+    intr_starts +%= 1;
+    intr_started_us = bus.nowUs();
     const ep = intrEp();
     regs.write(hcReg(1, HCINT), 0xffff_ffff);
     regs.write(hcReg(1, HCINTMSK), CHH);
@@ -593,7 +601,16 @@ fn pollIntr() void {
         if (bus.nowUs() >= next_start) startIntr();
         return;
     }
-    if (regs.read(hcReg(1, HCINT)) & CHH == 0) return;
+    if (regs.read(hcReg(1, HCINT)) & CHH == 0) {
+        // A transfer has 1 ms of frames: a channel that runs for 20 ms
+        // missed its frame. Disable it and start again.
+        if (bus.nowUs() - intr_started_us > 20_000) {
+            intr_stalls +%= 1;
+            regs.write(hcReg(1, HCCHAR), regs.read(hcReg(1, HCCHAR)) | 1 << 30 | 1 << 31);
+            intr_started_us = bus.nowUs();
+        }
+        return;
+    }
     in_flight = false;
     // A low-speed bInterval is in frames of 1 ms: a guess for FS and LS.
     next_start = bus.nowUs() + @as(i64, @max(kb.interval, 1)) * 1000;
