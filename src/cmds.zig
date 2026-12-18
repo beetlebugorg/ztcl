@@ -80,7 +80,7 @@ pub fn classify(command: *interp.Command, c: *Cmd) interp.Fast {
             return .incr;
         }
         if (w.len == 3 and w[2].kind == .lit and w[2].kind.lit == .int) {
-            c.by = w[2].kind.lit.int;
+            c.by = std.math.cast(i32, w[2].kind.lit.int) orelse return .none;
             return .incr;
         }
         return .none;

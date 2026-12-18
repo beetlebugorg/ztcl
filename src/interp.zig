@@ -528,7 +528,7 @@ pub const Command = struct {
 /// the target gets has the command resolved for the current epoch.
 /// `argv[0]` is the name word of the call.
 pub fn callTarget(it: *Interp, c: *Command, argv: []const Value) Error!Value {
-    var site: Cmd = .{ .words = &.{}, .cache = &.{}, .line = 0, .has_expand = false, .resolved = c, .epoch = it.epoch, .ns = it.ns.ptr };
+    var site: Cmd = .{ .words = &.{}, .cache = undefined, .line = 0, .has_expand = false, .resolved = c, .epoch = it.epoch, .ns = it.ns.ptr };
     return switch (c.impl) {
         .native => |f| f(it, argv, &site),
         .proc => it.fail("a command value needs a native target", .{}),
@@ -4043,7 +4043,7 @@ pub const Interp = struct {
                     // The items of a literal word keep their place in its text
                     // (`inBracedExpand`), so no parse cache copies them. The
                     // command keeps them for its next run.
-                    const slot: ?*Cache = if (k < c.cache.len) &c.cache[k] else null;
+                    const slot: ?*Cache = if (k < c.words.len) &c.cache[k] else null;
                     try tmp.appendSlice(it.alloc(), try it.expandItems(w, v, slot));
                 } else try tmp.append(it.alloc(), v);
             }
@@ -4116,7 +4116,7 @@ pub const Interp = struct {
             return c.resolved.?;
         }
         if (argv[0] == .str and c.dyn_epoch == it.epoch and it.sameNs(c.dyn_ns) and
-            argv[0].str.ptr == c.dyn_name.ptr and argv[0].str.len == c.dyn_name.len)
+            c.dynIs(argv[0].str))
         {
             if (c.dyn) |d| {
                 if (comptime check_caches) it.checkSite(d, argv[0], "the command of a dynamic name");
@@ -4129,7 +4129,7 @@ pub const Interp = struct {
             if (e.cmd != null and e.epoch == it.epoch and e.name.ptr == name.ptr and e.name.len == name.len and it.sameNs(e.ns)) {
                 if (comptime check_caches) it.checkSite(e.cmd.?, argv[0], "the command of a recent dynamic name");
                 c.dyn = e.cmd;
-                c.dyn_name = name;
+                c.setDyn(name);
                 c.dyn_epoch = it.epoch;
                 c.dyn_ns = e.ns;
                 return e.cmd.?;
@@ -4144,7 +4144,7 @@ pub const Interp = struct {
             c.fast = if (it.no_inline) .none else cmds.classify(command, c);
         } else if (argv[0] == .str and !c.has_expand) {
             c.dyn = command;
-            c.dyn_name = argv[0].str;
+            c.setDyn(argv[0].str);
             c.dyn_epoch = it.epoch;
             c.dyn_ns = it.siteNs(name);
             it.dyn_names[(@intFromPtr(name.ptr) >> 4) % dyn_names_len] = .{ .name = name, .epoch = it.epoch, .ns = c.dyn_ns, .cmd = command };
@@ -4176,7 +4176,7 @@ pub const Interp = struct {
             }
         }
         if (s.dyn != null and s.dyn_epoch == it.epoch and it.sameNs(s.dyn_ns) and
-            s.dyn_name.ptr == name.ptr and s.dyn_name.len == name.len)
+            s.dynIs(name))
         {
             if (comptime check_caches) it.checkSite(s.dyn.?, argv[0], "siteCommand of a dynamic name");
             return s.dyn.?;
@@ -4564,7 +4564,7 @@ pub const Interp = struct {
     fn outerLine(it: *Interp, c: *const Cmd) u32 {
         const inner = it.err.log_cmd orelse return c.line;
         const at = @intFromPtr(inner);
-        for (c.cache, 0..) |slot, k| {
+        for (c.caches(), 0..) |slot, k| {
             const sc = slot.getScript() orelse continue;
             if (k >= c.words.len or sc.cmds.len == 0) continue;
             const lo = @intFromPtr(sc.cmds.ptr);

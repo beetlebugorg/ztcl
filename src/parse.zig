@@ -103,7 +103,8 @@ pub const Cache = struct {
 
 pub const Cmd = struct {
     words: []Word,
-    cache: []Cache,
+    /// The parse cache of each word: `words.len` entries.
+    cache: [*]Cache,
     line: u32,
     has_expand: bool,
     /// True for a command of the top level of a file (`Interp.markFile`).
@@ -119,13 +120,14 @@ pub const Cmd = struct {
     /// The slot of the variable of a direct `set` or `incr`.
     hint: u32 = 0,
     /// The step of a direct `incr`.
-    by: i64 = 1,
+    by: i32 = 1,
     /// The command of a name word that is not a literal, such as
     /// `$obj`. It is valid for the same epoch, the same namespace, and a
     /// name at the same address with the same length. The slice keeps
     /// the string alive, and a string does not change while it lives.
     dyn: ?*Command = null,
-    dyn_name: []const u8 = "",
+    dyn_name: [*]const u8 = "",
+    dyn_len: u32 = 0,
     dyn_epoch: u32 = 0,
     dyn_ns: [*]const u8 = "",
     /// The subcommand of a native ensemble at this site: the address of
@@ -136,8 +138,30 @@ pub const Cmd = struct {
     /// their value has a space in its place, and `source` is their text
     /// in the script. `info frame` counts the lines of the backslash-
     /// newlines from it (`infoframe.contsBefore`).
-    conts: []const ContWord = &.{},
+    conts_ptr: [*]const ContWord = &.{},
+    conts_len: u16 = 0,
     sub: u16 = 0,
+
+    pub fn conts(c: *const Cmd) []const ContWord {
+        return c.conts_ptr[0..c.conts_len];
+    }
+
+    pub fn caches(c: *const Cmd) []Cache {
+        return c.cache[0..c.words.len];
+    }
+
+    pub fn dynIs(c: *const Cmd, name: []const u8) bool {
+        return c.dyn_name == name.ptr and c.dyn_len == name.len;
+    }
+
+    pub fn setDyn(c: *Cmd, name: []const u8) void {
+        // A name of 4 GiB or more keeps no cache.
+        c.dyn_len = std.math.cast(u32, name.len) orelse {
+            c.dyn = null;
+            return;
+        };
+        c.dyn_name = name.ptr;
+    }
 };
 
 /// The commands that run with no word stack. `evalCmd` selects the
@@ -283,9 +307,10 @@ const Build = struct {
     }
 
     pub fn cmd(a: Allocator, words: []parse.Word, line: u32, has_expand: bool, text: []const u8, conts: []const ContWord) !parse.Cmd {
+        if (conts.len > std.math.maxInt(u16)) return error.OutOfMemory;
         const cache = try a.alloc(Cache, words.len);
         @memset(cache, .{});
-        return .{ .words = words, .cache = cache, .line = line, .has_expand = has_expand, .text = text, .conts = conts };
+        return .{ .words = words, .cache = cache.ptr, .line = line, .has_expand = has_expand, .text = text, .conts_ptr = conts.ptr, .conts_len = @intCast(conts.len) };
     }
 
     pub fn script(a: Allocator, cmds: []parse.Cmd, src: []const u8) !*parse.Script {

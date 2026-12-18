@@ -237,7 +237,7 @@ const Loc = struct { kind: Type, file: []const u8 = "", base: i64 = 1, cont_src:
 /// The source text of the braced word `k` of `c`, when it had a
 /// backslash-newline, or empty.
 fn contSource(c: *const Cmd, k: usize) []const u8 {
-    for (c.conts) |cw| if (cw.word == k) return cw.source;
+    for (c.conts()) |cw| if (cw.word == k) return cw.source;
     return "";
 }
 
@@ -465,7 +465,7 @@ fn lineIn(s: *const Script, x: *const Cmd, depth: u32) ?i64 {
 /// them. A walk of the source text and of the value side by side counts
 /// them up to the place of `x` in the value.
 fn contsBefore(c: *const Cmd, k: usize, text: []const u8, x: *const Cmd) i64 {
-    const src = for (c.conts) |cw| {
+    const src = for (c.conts()) |cw| {
         if (cw.word == k) break cw.source;
     } else return 0;
     return contsIn(src, text, x);
@@ -661,7 +661,7 @@ fn locateNew(es: []Entry, i: usize) Loc {
     // command of a level below, such as the body of a test.
     for (es[i + 1 ..]) |e| {
         const x = e.cmd orelse continue;
-        for (x.conts) |cw| {
+        for (x.conts()) |cw| {
             if (cw.word >= x.words.len) continue;
             const outer = litStr(&x.words[cw.word]) orelse continue;
             for (es[i + 1 ..]) |e2| {
