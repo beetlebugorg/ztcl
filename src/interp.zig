@@ -203,7 +203,7 @@ test "the tag of a cell is the byte of heap.cell_tag, and its address the first 
     const heap = @import("heap.zig");
     var other: Var = .{};
     const cells = [_]Var{ .{}, .{ .v = .{ .val = .{ .int = 3 } } }, .{ .v = .{ .link = &other } } };
-    for (cells) |c| try std.testing.expectEqual(@as(u8, @intFromEnum(c.v)), std.mem.asBytes(&c)[heap.cell_tag]);
+    for (cells) |c| try std.testing.expectEqual(@as(u8, @backingInt(c.v)), std.mem.asBytes(&c)[heap.cell_tag]);
     const w: *const usize = @ptrCast(@alignCast(std.mem.asBytes(&cells[2])));
     try std.testing.expectEqual(@intFromPtr(&other), w.*);
 }

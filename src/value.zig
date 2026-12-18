@@ -325,7 +325,7 @@ test "the tag of a value is the byte of heap.record_tag, and its address the fir
     const heap = @import("heap.zig");
     const text: []const u8 = "abc";
     const vals = [_]Value{ .{ .int = 7 }, .{ .double = 1.5 }, .{ .str = text } };
-    for (vals) |v| try std.testing.expectEqual(@as(u8, @intFromEnum(v)), std.mem.asBytes(&v)[heap.record_tag]);
+    for (vals) |v| try std.testing.expectEqual(@as(u8, @backingInt(v)), std.mem.asBytes(&v)[heap.record_tag]);
     const w: *const usize = @ptrCast(@alignCast(std.mem.asBytes(&vals[2])));
     try std.testing.expectEqual(@intFromPtr(text.ptr), w.*);
 }
@@ -543,8 +543,8 @@ comptime {
     const heap = @import("heap.zig");
     std.debug.assert(@sizeOf(Value) == heap.record_size);
     std.debug.assert(head_places * @sizeOf(Value) == heap.values_head);
-    std.debug.assert(@intFromEnum(std.meta.Tag(Value).int) == 0);
-    std.debug.assert(@intFromEnum(std.meta.Tag(Value).double) == 1);
+    std.debug.assert(@backingInt(std.meta.Tag(Value).int) == 0);
+    std.debug.assert(@backingInt(std.meta.Tag(Value).double) == 1);
     std.debug.assert(heap.plain_tags == 0b11);
 }
 
