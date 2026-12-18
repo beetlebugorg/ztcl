@@ -199,3 +199,15 @@ A safe plan for a cursor (to test):
 - Use the BSD-3 Broadcom headers of rpi-open-firmware as the source of the register names and offsets.
 - Use no code of x03, and no field name that only x03 or the asurati post gives. Their author read the Linux vc4 driver.
 - Each fact that only the asurati post gives is a hypothesis. It enters the driver only after a board test confirms it, with `tclos::hvs` (a register dump, or one register changed at a time). The driver then cites the board test, not the post.
+
+## Facts from the DeepWiki page "Display Subsystem" (W)
+
+Source W: https://deepwiki.com/librerpi/rpi-open-firmware/8-display-subsystem, a prose summary of docs/*.txt of rpi-open-firmware (GPLv2+ outside the Broadcom code). The owner approved the use of the wiki prose on 2026-12-18; the code of the repo stays unread. Each fact is a hypothesis until a board test confirms it.
+
+- **H** VC4 routing is fixed: HVS0 to PV0, HVS1 to PV2, HVS2 to PV1 or the transposer. PV2 (0x7e807000) drives HDMI.
+- **H** PV registers: 0x00 C, 0x04 VC, 0x0c HORZA, 0x10 HORZB, 0x14 VERTA, 0x18 VERTB, 0x24 INTEN, 0x28 INTSTAT.
+- **H** PV interrupt bits: 0 H-sync start, 1 H-back porch, 2 H-active, 3 H-front porch, 4 V-sync start, 5 V-back porch, 6 V-active, 7 V-front porch start (the point for a page flip), 8 V-front porch end, 9 video idle.
+- **H** TPZ scale: 5.16 fixed point, scale = (dst << 16) / src; the word is (scale << 8) | iphase (8 bits), then the reciprocal ~0 / scale.
+- **H** HVS rate: 4 pixels a cycle unscaled, 2 scaled, 1 palettized.
+- **O** Context memory: W says 48 KB; the Broadcom header says 16 KiB at +0x2000. Test on the board.
+- Board test 2026-12-18: a list written at index 0xd00 with the firmware plane and a second unity plane went live. `DISPLACT1` changed from 0x994 to 0xd00 at the next frame, and the context words of the new plane changed (the HVS reads it).
