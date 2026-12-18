@@ -28,25 +28,75 @@ pub const Program = struct {
     fs: ?*memfs.Fs = null,
     /// The last error of a write to the store, for the Workshop.
     failed: ?anyerror = null,
+    /// Runs a call of the store in a window of the card (`osstore.window`
+    /// on the board), or null to call it at once.
+    window: ?*const fn (f: *const fn (ctx: ?*anyopaque) void, ctx: ?*anyopaque) void = null,
+
+    fn inWindow(p: *Program, f: *const fn (ctx: ?*anyopaque) void, ctx: ?*anyopaque) void {
+        if (p.window) |w| w(f, ctx) else f(ctx);
+    }
 };
 
-/// Gives IT a root folder with the files of P.
+/// Gives IT a root folder with the files of P, in one window of the card.
 pub fn mount(it: *Interp, p: *Program) !void {
     const fs = try memfs.mount(it, .{ .ctx = p, .changed = changed });
     p.fs = fs;
-    const gpa = it.alloc();
-    var buf: std.ArrayList(u8) = .empty;
-    defer buf.deinit(gpa);
-    var names = p.st.names();
-    while (names.next()) |k| {
-        const name = k.*;
-        if (!std.mem.startsWith(u8, name, p.prefix) or name.len == p.prefix.len) continue;
-        const n = p.st.size(name).?;
-        try buf.resize(gpa, n);
-        _ = try p.st.read(name, buf.items);
-        try memfs.load(fs, name[p.prefix.len..], buf.items, 0);
-    }
+    var load: Load = .{ .it = it, .p = p, .fs = fs };
+    p.inWindow(Load.run, &load);
+    if (load.err) |e| return e;
 }
+
+const Load = struct {
+    it: *Interp,
+    p: *Program,
+    fs: *memfs.Fs,
+    err: ?anyerror = null,
+
+    fn run(ctx: ?*anyopaque) void {
+        const l: *Load = @ptrCast(@alignCast(ctx.?));
+        l.go() catch |e| {
+            l.err = e;
+        };
+    }
+
+    fn go(l: *Load) !void {
+        const it = l.it;
+        const p = l.p;
+        const fs = l.fs;
+        const gpa = it.alloc();
+        var buf: std.ArrayList(u8) = .empty;
+        defer buf.deinit(gpa);
+        var names = p.st.names();
+        while (names.next()) |k| {
+            const name = k.*;
+            if (!std.mem.startsWith(u8, name, p.prefix) or name.len == p.prefix.len) continue;
+            const n = p.st.size(name).?;
+            try buf.resize(gpa, n);
+            _ = try p.st.read(name, buf.items);
+            try memfs.load(fs, name[p.prefix.len..], buf.items, 0);
+        }
+    }
+};
+
+const Change = struct {
+    p: *Program,
+    full: []const u8,
+    data: ?[]const u8,
+
+    fn run(ctx: ?*anyopaque) void {
+        const c: *Change = @ptrCast(@alignCast(ctx.?));
+        if (c.data) |d| {
+            c.p.st.put(c.full, d) catch |err| {
+                c.p.failed = err;
+            };
+        } else {
+            c.p.st.remove(c.full) catch |err| switch (err) {
+                error.NotFound => {},
+                else => c.p.failed = err,
+            };
+        }
+    }
+};
 
 fn changed(ctx: ?*anyopaque, path: []const u8) void {
     const p: *Program = @ptrCast(@alignCast(ctx.?));
@@ -59,17 +109,12 @@ fn changed(ctx: ?*anyopaque, path: []const u8) void {
     @memcpy(full_buf[0..p.prefix.len], p.prefix);
     @memcpy(full_buf[p.prefix.len..][0..path.len], path);
     const full = full_buf[0 .. p.prefix.len + path.len];
+    var c: Change = .{ .p = p, .full = full, .data = null };
     if (memfs.get(fs, path)) |e| {
         if (e.dir) return;
-        p.st.put(full, e.data) catch |err| {
-            p.failed = err;
-        };
-    } else {
-        p.st.remove(full) catch |err| switch (err) {
-            error.NotFound => {},
-            else => p.failed = err,
-        };
+        c.data = e.data;
     }
+    p.inWindow(Change.run, &c);
 }
 
 // ---- Tests ----
