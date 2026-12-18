@@ -761,6 +761,10 @@ fn cardWindow() void {
 /// One turn of the loop of the Wi-Fi core (class net): the serial line,
 /// the frames of the chip, the stack, the watchdog, and the status each
 /// second. True when a frame came.
+/// A poll that the embedder adds to each turn of the loop of the Wi-Fi
+/// core, such as the USB port (`usb.pollReports`).
+pub var extra_poll: ?*const fn () void = null;
+
 pub fn poll() bool {
     uart.drain();
     cardWindow();
@@ -770,6 +774,7 @@ pub fn poll() bool {
         escan.buildRequest(&req);
         if (!iovar("escan", &req)) escan.failed();
     }
+    if (extra_poll) |f| f();
     loops +%= 1;
     @import("chain.zig").parkPoint();
     if (loops % 64 == 0 and mute < chip_mute_limit) watchdog.tick();

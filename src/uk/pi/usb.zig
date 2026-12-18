@@ -513,17 +513,49 @@ var intr_nak: u32 = 0;
 var intr_err: u32 = 0;
 var intr_last_err: u32 = 0;
 
-var taken_count: u32 = 0;
-
 /// The last report of a HID device that is not a boot keyboard, such as
 /// a touch panel, when it is new since the last call: its bytes go to
 /// OUT, and the result is their count. 0 when no new report came.
 pub fn takeReport(out: []u8) usize {
-    if (raw_count == taken_count) return 0;
-    taken_count = raw_count;
-    const n = @min(out.len, raw_len);
-    @memcpy(out[0..n], raw[0..n]);
-    return n;
+    // The newest report, from the two cells that `pollIntr` writes on
+    // its core: a sequence number around the copy finds a write that ran
+    // at the same time, and the read then tries again.
+    while (true) {
+        const s0 = @atomicLoad(u32, &pub_seq, .acquire);
+        if (s0 & 1 != 0) continue;
+        if (s0 == taken_seq) return 0;
+        const n = @min(out.len, pub_len);
+        for (out[0..n], pub_buf[0..n]) |*d, *src| d.* = @atomicLoad(u8, src, .monotonic);
+        if (@atomicLoad(u32, &pub_seq, .acquire) != s0) continue;
+        taken_seq = s0;
+        return n;
+    }
+}
+
+var pub_buf: [64]u8 = @splat(0);
+var pub_len: u32 = 0;
+var pub_seq: u32 = 0;
+var taken_seq: u32 = 0;
+/// The time of the newest report on the board clock, in microseconds:
+/// the reader measures the delay from the device to the app with it.
+pub var pub_us: i64 = 0;
+
+fn publish(r: []const u8) void {
+    _ = @atomicRmw(u32, &pub_seq, .Add, 1, .acq_rel);
+    for (pub_buf[0..r.len], r) |*d, b| @atomicStore(u8, d, b, .monotonic);
+    pub_len = @intCast(r.len);
+    @atomicStore(i64, &pub_us, bus.nowUs(), .monotonic);
+    _ = @atomicRmw(u32, &pub_seq, .Add, 1, .acq_rel);
+}
+
+/// The poll of the USB port from another core than the one that reads
+/// the reports: a loop that runs all the time, such as the loop of the
+/// Wi-Fi core, calls it, so the queue of the device stays empty and the
+/// newest report waits for the reader (`takeReport`).
+pub fn pollReports() void {
+    if (state != .ready or kb.boot) return;
+    if (regs.read(HPRT) & PCSTS == 0) return;
+    pollIntr();
 }
 
 /// True when the device is ready and is not a boot keyboard.
@@ -582,6 +614,7 @@ fn pollIntr() void {
         raw_len = @min(got, raw.len);
         @memcpy(raw[0..raw_len], dma[intr_off..][0..raw_len]);
         raw_count +%= 1;
+        publish(raw[0..raw_len]);
         return;
     }
     var cur: Report = undefined;
