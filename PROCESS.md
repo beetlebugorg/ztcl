@@ -50,6 +50,23 @@ The model has two aims: `main` stays correct, and the work goes in at a steady p
 - The plan of a day is about 8 hours of work. The milestone of the day holds about that much. The count of PRs never stops a day.
 - The work of a day ends at 8 pm, Eastern time. The QA pass follows. The work of the next day starts when the release is out.
 
+## Before the work: the research
+
+Each task that starts in an area new to the team starts with research, before any code. An area is new when the team has no notes on it in `docs/dev/research/`: a block of hardware, a protocol, a file format, a part of the Tcl language, or an outside API.
+
+1. The worker reads the specifications of the area first: the datasheet, the reference manual, the RFC, or the manual of the API, with their errata.
+2. The worker writes a research page in `docs/dev/research/AREA.md`. The page has:
+   - each source, with its URL and its license;
+   - the rules that the code must keep, each with its source (a section, a table, or a page);
+   - the known traps;
+   - the parts that no document covers, and the test that measures each part;
+   - the open drivers or programs that the worker read for facts. Code with a copyleft license is a source of facts only: copy none of it.
+3. A large or a risky area gets a deep research run (several research agents in parallel and one report) before the page.
+4. Each comment of the code that keeps a rule cites the source of the rule. A rule from a test names the test.
+5. A failure that shows a new rule adds the rule to the page, with the test that found it.
+
+A task in an area with a research page starts with a read of the page.
+
 ## The loop
 
 1. A worker pushes a PR and sends one line to the coordinator.
