@@ -1,0 +1,76 @@
+//! Random bytes for the keys of TLS: the hardware RNG of the BCM2710,
+//! through a ChaCha20 generator.
+//!
+//! The RNG of the board (at 0x104000 of the peripherals) gives a 32-bit
+//! word at a time, and slowly. It seeds the generator with 32 bytes at
+//! the start, and again with 32 bytes after each 1 MB of output, mixed
+//! with the time. The generator (`std.Random.ChaCha`) gives the bytes:
+//! fast, and with forward secrecy, as it rekeys after each call.
+//!
+//! The RNG warms up first: the first 0x40000 values are thrown away, as
+//! the RNG driver of Linux does (the count is a fact of the hardware).
+//!
+//! Copyright (c) 2026 Jeremy Collins
+//! SPDX-License-Identifier: BSD-2-Clause
+
+const std = @import("std");
+const board = @import("board.zig");
+const bus = @import("../bus.zig");
+
+const regs: bus.Bus = .{ .base = board.peri_base + 0x10_4000 };
+const CTRL = 0x0;
+const STATUS = 0x4;
+const DATA = 0x8;
+const warmup: u32 = 0x40000;
+
+var on = false;
+var gen: std.Random.ChaCha = undefined;
+var since_seed: usize = 0;
+var mutex: std.atomic.Mutex = .unlocked;
+
+/// Starts the RNG. The emulator has none: `word` then gives the time.
+pub fn init() void {
+    regs.write(STATUS, warmup);
+    regs.write(CTRL, 1);
+    on = true;
+    var seed: [std.Random.ChaCha.secret_seed_length]u8 = undefined;
+    hardware(&seed);
+    gen = .init(seed);
+    std.crypto.secureZero(u8, &seed);
+}
+
+/// One word of the RNG, or of the time when the RNG gives none within
+/// a limit (an emulator with no RNG).
+fn word() u32 {
+    const t0 = bus.nowUs();
+    while (regs.read(STATUS) >> 24 == 0) {
+        if (bus.nowUs() - t0 > 10_000) return @truncate(@as(u64, @bitCast(bus.nowUs())) *% 0x9e37_79b9_7f4a_7c15 >> 32);
+    }
+    return regs.read(DATA);
+}
+
+fn hardware(out: []u8) void {
+    var i: usize = 0;
+    while (i < out.len) : (i += 4) {
+        const w = word();
+        const n = @min(4, out.len - i);
+        @memcpy(out[i..][0..n], std.mem.asBytes(&w)[0..n]);
+    }
+}
+
+/// Fills OUT with random bytes. Any core can call it.
+pub fn fill(out: []u8) void {
+    while (!mutex.tryLock()) std.atomic.spinLoopHint();
+    defer mutex.unlock();
+    if (!on) init();
+    if (since_seed >= 1 << 20) {
+        var more: [32 + 8]u8 = undefined;
+        hardware(more[0..32]);
+        std.mem.writeInt(i64, more[32..40], bus.nowUs(), .little);
+        gen.addEntropy(&more);
+        std.crypto.secureZero(u8, &more);
+        since_seed = 0;
+    }
+    gen.fill(out);
+    since_seed += out.len;
+}
