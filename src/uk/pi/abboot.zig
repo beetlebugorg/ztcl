@@ -213,20 +213,33 @@ pub fn atStart() void {
 /// and the board resets, so the fallback starts it. With an error the
 /// board resets too, and the fallback runs.
 pub fn keep(img: []const u8, others: u32, progress: ?bootfile.Progress) noreturn {
+    // The SD host is shared with the Wi-Fi chip: the write runs as a card
+    // job of the Wi-Fi core (`wifi.withCard`), which attaches the card
+    // between two polls and gives the host back to the chip after it.
+    // Core 0 cannot attach the card itself while the Wi-Fi core owns the
+    // host (measured: "no card" in `last_keep`).
+    var job: KeepJob = .{ .img = img, .progress = progress };
+    @import("wifi.zig").withCard(KeepJob.run, &job);
     chain.parkOthers(others);
-    var result: []const u8 = "no card";
-    if (sdcard.attach()) {
-        const dev = bootfile.sdDev();
-        if (bootfile.writeInPlaceWith(dev, next_file, img, progress)) |_| {
-            result = if (writeState(dev, .{ .state = .try_, .size = @intCast(img.len) })) "kept" else "BOOT.TXT not written";
-        } else |e| {
-            result = @errorName(e);
-        }
-        sdcard.detach();
-    }
-    markKeep(result);
+    markKeep(job.result);
     watchdog.reset();
 }
+
+const KeepJob = struct {
+    img: []const u8,
+    progress: ?bootfile.Progress,
+    result: []const u8 = "no card",
+
+    fn run(ctx: ?*anyopaque) void {
+        const j: *KeepJob = @ptrCast(@alignCast(ctx.?));
+        const dev = bootfile.sdDev();
+        if (bootfile.writeInPlaceWith(dev, next_file, j.img, j.progress)) |_| {
+            j.result = if (writeState(dev, .{ .state = .try_, .size = @intCast(j.img.len) })) "kept" else "BOOT.TXT not written";
+        } else |e| {
+            j.result = @errorName(e);
+        }
+    }
+};
 
 /// The result of the last `keep`, in RAM below the push mark: the reset
 /// of the watchdog keeps the RAM, so the next kernel reads it
