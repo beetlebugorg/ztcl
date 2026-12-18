@@ -53,3 +53,12 @@ Source: the DeepWiki page "Peripheral Register Map" of rpi-open-firmware (prose;
 - 0x7e100000 PM and watchdog, 0x7e101000 CM, 0x7e102000 A2W (PLLs)
 - 0x7e200000 GPIO, 0x7e201000 PL011, 0x7e202000 SDHOST, 0x7e203000 PCM/I2S, 0x7e204000 SPI0, 0x7e205000 I2C0, 0x7e20c000 PWM0, 0x7e215040 mini UART
 - 0x7e300000 EMMC, 0x7e400000 HVS, 0x7e807000 PV2 (HDMI), 0x7e808000 HD, 0x7e902000 HDMI, 0x7ec00000 V3D, 0x7f000000 H.264
+
+## Power domains (PM)
+
+Source: the DeepWiki page "Power Management Domains" of rpi-open-firmware (prose; owner approved 2026-12-18). It replaces the facts of the PM_GRAFX step in `v3d.zig` that came from a GPL driver (audit item).
+
+- The order of a power-up: clear the reset bits (RSTN); wait 15 us; set POWUP; poll POWOK (on a timeout, try CFG 1 to 3); set ISPOW (isolation power); set MEMREP; poll MRDONE; set ISFUNC (functional isolation).
+- Each write to a PM register carries the PM password.
+- Timeouts: POWOK 20 polls for each of 4 CFG values; MRDONE 20 polls. Each poll waits a few ticks of the oscillator (CM_OSCCOUNT), so the time does not depend on the CPU clock.
+- The image domain powers up twice: CFG 1, then CFG 3.
