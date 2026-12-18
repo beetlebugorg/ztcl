@@ -351,6 +351,30 @@ const is_wasi = builtin.os.tag == .wasi;
 /// A system with no files and no sockets of its own: only the
 /// descriptors of `memfs.zig` work, and each other call fails.
 const is_free = builtin.os.tag == .freestanding;
+/// TclOS on the Pi: freestanding on aarch64. Its embedder gives the
+/// network through `free_net` (the TCP of the board).
+pub const free_net_build = is_free and builtin.cpu.arch == .aarch64;
+
+/// The network of a freestanding embedder, which sets it before the
+/// first interpreter. The descriptors of the network are those for
+/// which `owns` is true. `resolve` writes at most `out.len` addresses.
+pub const FreeNet = struct {
+    owns: *const fn (fd: Fd) bool,
+    read: *const fn (fd: Fd, buf: []u8) IoResult,
+    write: *const fn (fd: Fd, buf: []const u8) IoResult,
+    close: *const fn (fd: Fd) void,
+    poll: *const fn (wants: []Want, timeout_ms: i32) void,
+    connectTo: *const fn (addr: Addr, wait: bool) SockResult,
+    connectError: *const fn (fd: Fd) ?Fail,
+    resolve: *const fn (host: []const u8, out: []Addr) usize,
+};
+
+pub var free_net: ?*const FreeNet = null;
+
+fn freeNet(fd: Fd) ?*const FreeNet {
+    const n = free_net orelse return null;
+    return if (n.owns(fd)) n else null;
+}
 pub const wasi_p3 = is_wasi and @hasDecl(@import("root"), "ztcl_wasi_p3");
 const wasi = if (wasi_p3) @import("sys_wasi3.zig") else @import("sys_wasi.zig");
 /// The host part of WASI 0.3.2 for `src/cli/wasi_run.zig`.
@@ -359,7 +383,7 @@ pub const supported = builtin.os.tag == .linux or is_win or on_mac or is_wasi;
 /// The targets with the channel commands: the targets of `supported`,
 /// and wasm32-freestanding with `-Dmemfs=true`, with the files of
 /// `memfs.zig` only.
-pub const channels = supported or (is_free and memfs_on);
+pub const channels = supported or (is_free and memfs_on) or free_net_build;
 /// `-Dmemfs=true` of build.zig.
 pub const memfs_on = blk: {
     const o = @import("build_options");
@@ -432,6 +456,7 @@ pub const IoResult = union(enum) {
 
 pub fn read(fd: Fd, buf: []u8) IoResult {
     if (memfs.isMem(fd)) return memfs.read(fd, buf);
+    if (comptime free_net_build) if (freeNet(fd)) |n| return n.read(fd, buf);
     if (comptime is_free) return .{ .err = .{ .name = "ENOSYS", .text = "function not implemented" } };
     if (comptime is_win) return win.read(fd, buf);
     if (comptime is_wasi) return wasi.read(fd, buf);
@@ -485,6 +510,7 @@ pub fn writeFile(fd: Fd, buf: []const u8) FileRead {
 
 pub fn write(fd: Fd, buf: []const u8) IoResult {
     if (memfs.isMem(fd)) return memfs.write(fd, buf);
+    if (comptime free_net_build) if (freeNet(fd)) |n| return n.write(fd, buf);
     if (comptime is_free) return .{ .err = .{ .name = "ENOSYS", .text = "function not implemented" } };
     if (comptime is_win) return win.write(fd, buf);
     if (comptime is_wasi) return wasi.write(fd, buf);
@@ -503,6 +529,7 @@ pub fn write(fd: Fd, buf: []const u8) IoResult {
 
 pub fn close(fd: Fd) void {
     if (memfs.isMem(fd)) return memfs.close(fd);
+    if (comptime free_net_build) if (freeNet(fd)) |n| return n.close(fd);
     if (comptime is_free) return;
     if (comptime is_win) return win.close(fd);
     if (comptime is_wasi) return wasi.close(fd);
@@ -608,6 +635,7 @@ pub fn poll(a: std.mem.Allocator, wants: []Want, timeout_ms: i32) void {
 }
 
 fn pollHost(a: std.mem.Allocator, wants: []Want, timeout_ms: i32) void {
+    if (comptime free_net_build) if (free_net) |n| return n.poll(wants, timeout_ms);
     if (comptime is_free) return;
     if (comptime is_win) return win.poll(a, wants, timeout_ms);
     if (comptime is_wasi) return wasi.poll(a, wants, timeout_ms);
@@ -722,6 +750,7 @@ pub fn listenAt(addr: Addr, reuse: bool) SockResult {
 /// and `connectError` gives its end. The caller checks the address
 /// against the network policy first.
 pub fn connectTo(addr: Addr, mine: ?Addr, wait: bool) SockResult {
+    if (comptime free_net_build) if (free_net) |n| return n.connectTo(addr, wait);
     if (comptime is_free) return .{ .err = .{ .name = "ENOSYS", .text = "function not implemented" } };
     if (comptime is_win) return win.connectTo(addr, mine, wait);
     if (comptime is_wasi) return wasi.connectTo(addr, mine, wait);
@@ -883,6 +912,11 @@ pub fn parseAddr(text: []const u8) ?Addr {
 /// and the hosts file of the system. It sends no query to a name
 /// server: `sock.zig` calls `dns.zig` after its policy check.
 pub fn resolve(a: std.mem.Allocator, host: []const u8, out: *std.ArrayList(Addr)) std.mem.Allocator.Error!void {
+    if (comptime free_net_build) if (free_net) |n| {
+        var got: [8]Addr = undefined;
+        for (got[0..n.resolve(host, &got)]) |x| try out.append(a, x);
+        return;
+    };
     if (comptime is_free) return;
     if (comptime is_win) return win.resolve(a, host, out);
     if (comptime is_wasi) return wasi.resolve(a, host, out);
@@ -933,6 +967,7 @@ pub fn hostsMatch(a: std.mem.Allocator, text: []const u8, host: []const u8, out:
 
 /// The pending error of a socket, or null. The call clears the error.
 pub fn connectError(fd: Fd) ?Fail {
+    if (comptime free_net_build) if (freeNet(fd)) |n| return n.connectError(fd);
     if (comptime is_free) return .{ .name = "ENOSYS", .text = "function not implemented" };
     if (comptime is_win) return win.connectError(fd);
     if (comptime is_wasi) return wasi.connectError(fd);

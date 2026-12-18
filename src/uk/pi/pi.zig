@@ -30,6 +30,7 @@ pub const chain = @import("chain.zig");
 pub const abboot = @import("abboot.zig");
 pub const rng = @import("rng.zig");
 pub const tcp = @import("tcp.zig");
+pub const netfd = @import("netfd.zig");
 pub const sdcard = @import("sdcard.zig");
 pub const bootfile = @import("bootfile.zig");
 pub const watchdog = @import("watchdog.zig");
@@ -132,6 +133,8 @@ pub fn init(banner: []const u8) void {
     const zres: usize = 24 * 1024 * 1024;
     wifi.net.kernel_buf = @as([*]u8, @ptrFromInt(end - kres))[0..kres];
     wifi.net.zip_buf = @as([*]u8, @ptrFromInt(end - kres - zres))[0..zres];
+    // The sockets of ztcl go to the TCP of the board.
+    netfd.install();
     heap.init(@intFromPtr(&__image_end), end - kres - zres);
     timer.init();
     watchdog.handOver();
