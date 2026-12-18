@@ -63,8 +63,9 @@ Each step ends with a test on the board.
    - **The files of a program**: a `memfs` root for each program, loaded from its prefix in the store, with each change written back (`Hooks.changed`). The bytes count in the memory limit of the program.
    - **The DNS of the network first, encrypted when it can be.** The resolver of TclOS (`netfd.resolve`) uses the DNS server that DHCP gives (option 6) first:
      1. At the join, it asks that server for `_dns.resolver.arpa` (type SVCB, RFC 9462). When the server names an encrypted resolver at its own address, each query goes there as DNS over HTTPS (RFC 8484).
-     2. Else each query goes to that server as plain DNS, as now.
-     3. When the server of DHCP gives no answer, each query goes over HTTPS to 1.1.1.1, then to 8.8.8.8. TLS checks the name `cloudflare-dns.com` (or `dns.google`) in the certificate.
+     2. Else, when the server is a known public resolver, each query goes to the DNS over HTTPS of the same provider, as browsers do: Cloudflare (1.1.1.1), Google (8.8.8.8), Quad9 (9.9.9.9), and NextDNS (45.90.28.0/24, 45.90.30.0/24). NextDNS needs the ID of the profile (`dns.nextdns.io/ID`), so the filters of the person stay on: the setup of TclOS asks for it. With no ID, the queries stay plain to the server, and the filters stay on.
+     3. Else each query goes to that server as plain DNS, as now.
+     4. When the server of DHCP gives no answer, each query goes over HTTPS to 1.1.1.1, then to 8.8.8.8. TLS checks the name `cloudflare-dns.com` (or `dns.google`) in the certificate.
      - One HTTPS connection stays open for all queries, and answers stay in a cache for their TTL. SNTP needs no name. A program sees no change: `socket` and `http::geturl` resolve through the same table.
 8. **The run of a program**: a child interpreter from the manifest, the trial and the keep of a version, and the errors back to the model.
 9. **USB**: the host driver of the Pi (DWC2), then a HID keyboard and a gamepad.
