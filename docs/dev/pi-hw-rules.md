@@ -37,3 +37,9 @@ Each rule of the hardware that the code of TclOS (`src/uk/pi/`) must keep, with 
 | Rule | Source |
 |---|---|
 | The cores have no Cryptographic Extension: no AES, SHA1, or SHA2 instructions. Build with `aes`, `sha2`, `sha3`, `sm4`, and `crypto` taken out of the `cortex_a53` model. An AES instruction stops the core with an undefined instruction. | Board: `tclos::cpu isar0` reads `0x10000` (AES 7:4, SHA1 11:8, SHA2 15:12 are 0; CRC32 19:16 is 1). Field layout: Arm ref, https://arm.jonpalmisc.com/latest_sysreg/AArch64-id_aa64isar0_el1.html. |
+
+## The hardware cursor
+
+- Two tags of the mailbox property interface: 0x00008010 (set cursor info: width, height, a word that is not used, the bus address of the pixels, hot spot x, hot spot y) and 0x00008011 (set cursor state: enable, x, y, flags). Source: the wiki of the firmware, "Mailbox property interface".
+- The pixels are 32-bit ARGB, at most 64 by 64. The firmware reads them from the RAM: clean their lines before the info call.
+- Flags bit 0 = 1 gives the position in the coordinates of the frame buffer. Measure on the board that the hot spot is under the finger.
