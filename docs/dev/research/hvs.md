@@ -220,3 +220,11 @@ Source W: https://deepwiki.com/librerpi/rpi-open-firmware/8-display-subsystem, a
 - **H** HVS channel 2 can feed the transposer: a write-back to memory, with an optional 90 degree turn, up to 1920 pixels a side.
 - **H** PV2 (0x7e807000) registers: 0x00 C (bit 0 enable, 1 FIFO clear, 3:2 clock select, 20:15 FIFO full level), 0x04 VC (bit 0 video enable, 1 continuous, 4 interlace), 0x0c HORZA (15:0 hsync, 31:16 hbp), 0x10 HORZB (15:0 h active, 31:16 hfp), 0x14 VERTA, 0x18 VERTB (same layout, in lines), 0x24 INTEN, 0x28 INTSTAT (write 1 to clear), 0x2c STAT.
 - **H** A vsync wait: clear INTSTAT bit 7, then poll until bit 7 is set (the start of the vertical front porch, the point for a flip).
+
+## The plan for the HVS in TclOS (2026-12-18)
+
+1. The smoke plane: an ARGB plane at a quarter of the size of the screen, scaled up by the HVS, over the app. The touch smoke and the rings draw only into it: no save of the pixels of the app, no repair after a frame.
+2. Flips with no copy: the V3D renders to a linear buffer that the HVS scans (W, "V3D Graphics and Texture Formatting"). The app plane flips between two buffers at the vsync point (PV2 INTSTAT bit 7). This takes the copy of each frame away.
+3. A smaller render: the app renders at a smaller size, and the HVS scales it to the screen, where the look stays good.
+
+Each step needs the board tests of the open items above first: the alpha mode of a pixel, the scale words, and the vsync bit.
