@@ -74,7 +74,6 @@ fn waitParked(others: u32) void {
 /// then has the board to itself, and ends with a reset. The park loop
 /// goes to its page first, as in `boot`.
 pub fn parkOthers(others: u32) void {
-    v3d.deinit();
     const start = @intFromPtr(&tclos_park_blob);
     const len = @intFromPtr(&tclos_park_blob_end) - start;
     const dst: [*]u8 = @ptrFromInt(park_page);
@@ -82,11 +81,11 @@ pub fn parkOthers(others: u32) void {
     cleanRange(park_page, len);
     asm volatile ("ic iallu\n dsb sy\n isb" ::: .{ .memory = true });
     waitParked(others);
+    // After the park: no core sends a job to the V3D now.
+    v3d.deinit();
 }
 
 pub fn boot(img: []const u8, others: u32) noreturn {
-    // The new kernel starts the V3D and takes its memory again.
-    v3d.deinit();
     watchdog.handOver();
     const start = @intFromPtr(&tclos_park_blob);
     const len = @intFromPtr(&tclos_park_blob_end) - start;
@@ -104,6 +103,9 @@ pub fn boot(img: []const u8, others: u32) noreturn {
     // overwrites it. The cores that parked do not come back, so a reset
     // is the only clean way on.
     if (parked.load(.acquire) < others and watchdog.running()) watchdog.reset();
+    // The new kernel starts the V3D and takes its memory again. After
+    // the park, so that no core is in a job of the V3D (`v3d.deinit`).
+    v3d.deinit();
     // A core counts itself before it cleans its caches: time for that.
     const t1 = timer.monoNow(null);
     while (timer.monoNow(null) - t1 < 5_000) {}

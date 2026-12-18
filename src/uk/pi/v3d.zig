@@ -221,9 +221,19 @@ pub fn deinit() void {
         mem_handle = 0;
     }
     if (powered) {
-        // A job that does not end stops first, then the power goes off.
-        resetLine();
-        _ = setQpu(0);
+        // The pulse of the reset line during a job that reads or writes
+        // the bus hangs the bus, and the watchdog resets the board (board,
+        // pipe45 and pipe46: a push while core 1 drew). So the pulse and
+        // the power off come only when the binner and the renderer are
+        // idle (PCS bits 0 to 3), after a wait of at most 200 ms. A job
+        // that does not end keeps the power: the next kernel toggles the
+        // domain.
+        const t0 = timer.monoNow(null);
+        while (reg(PCS).* & 0xf != 0 and timer.monoNow(null) - t0 < 200_000) {}
+        if (reg(PCS).* & 0xf == 0) {
+            resetLine();
+            _ = setQpu(0);
+        }
         powered = false;
     }
     on = false;
