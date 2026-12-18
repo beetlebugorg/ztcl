@@ -17,7 +17,7 @@ command ztcl::crypto {
     returns {The result of the subcommand.}
     cost {One compute unit for each 4,096 bytes of the message, the data, and the key, 64 more units for a signature command with Ed25519 or P-256, and 256 more units with ML-DSA.}
     page modules/crypto/
-    names {ztcl::crypto::verify ztcl::crypto::sign ztcl::crypto::pubkey ztcl::crypto::hash ztcl::crypto::hmac}
+    names {ztcl::crypto::verify ztcl::crypto::sign ztcl::crypto::pubkey ztcl::crypto::hash ztcl::crypto::hmac ztcl::crypto::random}
     see {binary}
     example {
         set seed [binary decode hex 9d61b19deffd5a60ba844af492ec2cc44449c5697b326919703bac031cae7f60]
@@ -190,5 +190,24 @@ command ztcl::crypto {
         example {binary encode hex [ztcl::crypto hmac sha256 Jefe {what do ya want for nothing?}]} 5bdcc146bf60754e6a042426089575c75a003f089d2739839dec58b964ec3843
         error {ztcl::crypto hmac sha3 k d} {bad algorithm "sha3": must be md5, sha1, sha256, sha384, or sha512} {ZTCL CRYPTO ALG}
         error {ztcl::crypto hmac sha256 k} {wrong # args: should be "ztcl::crypto hmac algorithm key data"} {TCL WRONGARGS}
+    }
+
+    subcommand random {
+        synopsis {ztcl::crypto random COUNT}
+        since 1.0.0-beta.23
+        summary {Gives bytes of entropy from the embedder.}
+        description {Gives COUNT bytes of entropy, for a new seed, a nonce, or the code of a pairing. The bytes come from the embedder: the `ztcl` program and the C API give the entropy of the system. With no source of entropy it is an error, and no pseudo-random generator takes its place. A recorded tape keeps the bytes, so a replay gives the same bytes. The command exists only with the `random` capability, and the ensemble lists it only then.}
+        returns {COUNT bytes.}
+        capability random
+        flags {--allow random}
+        cost {One compute unit for each 4,096 bytes.}
+        see {{ztcl::crypto sign} {ztcl::crypto pubkey}}
+        argument COUNT {
+            type integer
+            summary {The count of bytes, from 0 to 65,536.}
+        }
+        example {string length [ztcl::crypto random 32]} 32
+        error {ztcl::crypto random 65537} {bad count "65537": must be from 0 to 65536} {ZTCL CRYPTO RANDOM}
+        error {ztcl::crypto random} {wrong # args: should be "ztcl::crypto random count"} {TCL WRONGARGS}
     }
 }

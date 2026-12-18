@@ -172,3 +172,50 @@ test "the errors of hash and hmac" {
     try eval("package require ztcl::crypto; binary encode hex [ztcl::crypto hmac sha1 key {The quick brown fox jumps over the lazy dog}]", "de7c9b85b8b78aa6bc8a7a36f70a90701c9db4d9");
     try eval("package require ztcl::crypto; catch {ztcl::crypto hmac sha256 k} m; set m", "wrong # args: should be \"ztcl::crypto hmac algorithm key data\"");
 }
+
+/// A hook of the embedder that gives the bytes 0, 1, 2, ... in turn.
+fn countFill(ctx: ?*anyopaque, buf: []u8) bool {
+    const next: *u8 = @ptrCast(ctx.?);
+    for (buf) |*b| {
+        b.* = next.*;
+        next.* +%= 1;
+    }
+    return true;
+}
+
+fn noFill(_: ?*anyopaque, _: []u8) bool {
+    return false;
+}
+
+fn evalRandom(host: ?tcl.interp.RandomHost, script: []const u8, want: []const u8) !void {
+    if (modules.find("ztcl::crypto") == null) return error.SkipZigTest;
+    var it: tcl.Interp = undefined;
+    try it.init(std.testing.allocator);
+    defer it.deinit();
+    it.hosts.random = host;
+    try it.allow(@backingInt(tcl.interp.Capability.random));
+    const got = if (it.eval(script)) |v| try it.str(v) else |e| blk: {
+        if (e != error.TclError) return e;
+        break :blk try std.fmt.allocPrint(it.alloc(), "!{s} {s}", .{ try it.str(it.result), try it.str(try it.eval("set ::errorCode")) });
+    };
+    try std.testing.expectEqualStrings(want, got);
+}
+
+test "random: the bytes of the hook of the embedder (ztcl#2536)" {
+    var next: u8 = 0;
+    const host: tcl.interp.RandomHost = .{ .ctx = &next, .fill = countFill };
+    try evalRandom(host, "package require ztcl::crypto; list [binary encode hex [ztcl::crypto random 4]] [binary encode hex [ztcl::crypto::random 3]] [string length [ztcl::crypto random 0]]", "00010203 040506 0");
+    try evalRandom(host, "ztcl::crypto::random -1", "!bad count \"-1\": must be from 0 to 65536 ZTCL CRYPTO RANDOM");
+    try evalRandom(host, "ztcl::crypto::random 65537", "!bad count \"65537\": must be from 0 to 65536 ZTCL CRYPTO RANDOM");
+    try evalRandom(host, "ztcl::crypto::random", "!wrong # args: should be \"ztcl::crypto random count\" TCL WRONGARGS");
+}
+
+test "random: no hook, or a hook with no entropy, is an error and no PRNG (ztcl#2536)" {
+    const msg = "!no entropy: the embedder gives no source of random bytes ZTCL CRYPTO RANDOM";
+    try evalRandom(null, "ztcl::crypto::random 8", msg);
+    try evalRandom(.{ .fill = noFill }, "ztcl::crypto::random 8", msg);
+}
+
+test "random: absent without the capability, and the ensemble does not list it (ztcl#2536)" {
+    try eval("package require ztcl::crypto; list [info commands ztcl::crypto::random] [catch {ztcl::crypto random 4} m] $m", "{} 1 {unknown or ambiguous subcommand \"random\": must be hash, hmac, pubkey, sign, or verify}");
+}

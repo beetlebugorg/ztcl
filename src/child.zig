@@ -298,6 +298,7 @@ fn create(it: *Interp, name: []const u8, safe: bool, strict: bool, ver: interp.T
     child.hosts.clock = it.hosts.clock;
     child.hosts.event = it.hosts.event;
     child.hosts.launch = it.hosts.launch;
+    child.hosts.random = it.hosts.random;
     child.hosts.registry_allow = it.hosts.registry_allow;
     child.hosts.credential_allow = it.hosts.credential_allow;
     child.hosts.keychain_allow = it.hosts.keychain_allow;

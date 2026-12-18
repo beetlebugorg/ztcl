@@ -10,7 +10,21 @@ set sig [ztcl::crypto sign ed25519 $seed hello]
 puts [ztcl::crypto verify ed25519 [ztcl::crypto pubkey ed25519 $seed] hello $sig]   ;# 1
 ```
 
-The module needs no capability. It is in each native build, and not in the WebAssembly builds: a page has the Web Crypto API. Each command is a pure function of its arguments and reads no entropy, so a script with the module stays deterministic. The module has no command that makes a new key: that needs entropy.
+The module needs no capability. It is in each native build, and not in the WebAssembly builds: a page has the Web Crypto API. Each command is a pure function of its arguments and reads no entropy, so a script with the module stays deterministic. The one exception is `random`, which the `random` capability adds.
+
+## Random bytes
+
+`ztcl::crypto random COUNT` gives COUNT bytes of entropy, from 0 to 65,536, for a new seed, a nonce, or the code of a pairing. It needs the `random` capability: the default interpreter has no such command, and the ensemble does not list it.
+
+<!-- run: native --allow random -->
+```tcl
+package require ztcl::crypto
+set seed [ztcl::crypto random 32]
+puts [string length $seed]   ;# 32
+puts [string length [ztcl::crypto pubkey ed25519 $seed]]   ;# 32
+```
+
+The bytes come from the embedder. The `ztcl` program and the C API give the entropy of the system: `getrandom` on Linux, `arc4random_buf` on macOS, and `ProcessPrng` on Windows. An embedder of the Zig API sets `Interp.hosts.random`, a `RandomHost` with a function that fills a buffer. With no host, or a host that has no entropy, the command is an error with the code `ZTCL CRYPTO RANDOM`: no pseudo-random generator takes the place of the entropy. A recorded tape (`ztcl debug --record`) keeps the bytes, so a replay gives the same bytes.
 
 ## Algorithms
 
@@ -51,7 +65,8 @@ Each command charges one compute unit for each 4,096 bytes of the message, the d
 | `ZTCL CRYPTO ALG` | An unknown algorithm, or an algorithm that the subcommand does not have. |
 | `ZTCL CRYPTO KEY` | A public key or a seed of the wrong length or form. |
 | `ZTCL CRYPTO ENCODING` | `-encoding` with `ed25519` or ML-DSA. |
+| `ZTCL CRYPTO RANDOM` | A count of `random` below 0 or above 65,536, or no entropy from the embedder. |
 
 ## Tests
 
-`src/crypto/tests.zig` has the vectors of FIPS 180-4 ("abc", the empty string, and the two-block message), the 256 byte values, the vectors of RFC 4231 (tests 1, 2, and 6), the vectors of RFC 8032 (Ed25519, tests 1 and 2) and of RFC 6979 (P-256 with SHA-256, the message "sample"), the keys and the deterministic signatures of ML-DSA-44, ML-DSA-65, and ML-DSA-87 from OpenSSL 3.6, changed messages, changed signatures, and the errors.
+`src/crypto/tests.zig` has the vectors of FIPS 180-4 ("abc", the empty string, and the two-block message), the 256 byte values, the vectors of RFC 4231 (tests 1, 2, and 6), the vectors of RFC 8032 (Ed25519, tests 1 and 2) and of RFC 6979 (P-256 with SHA-256, the message "sample"), the keys and the deterministic signatures of ML-DSA-44, ML-DSA-65, and ML-DSA-87 from OpenSSL 3.6, changed messages, changed signatures, and the errors. For `random`, a host of the embedder that gives known bytes, a host with no entropy, no host, and the command absent without the capability.

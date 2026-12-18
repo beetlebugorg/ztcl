@@ -149,6 +149,12 @@ pub const core = struct {
         try h.it.allow(@backingInt(ztcl.interp.Capability.file) | @backingInt(ztcl.interp.Capability.channels));
     }
 
+    /// The entropy of the system for `ztcl::crypto random` (ztcl#2536).
+    fn systemEntropy(_: ?*anyopaque, buf: []u8) bool {
+        ztcl.isoproto.entropy(buf);
+        return true;
+    }
+
     pub fn allow(h: *Handle, names: []const u8) error{ UnknownName, OutOfMemory }!void {
         const bits = ztcl.interp.Capability.parse(names) orelse return error.UnknownName;
         const timed = @backingInt(ztcl.interp.Capability.clock) | @backingInt(ztcl.interp.Capability.event);
@@ -156,6 +162,9 @@ pub const core = struct {
         if (bits & env_bits != 0 and h.env.len == 0) {
             h.env = try copyEnv();
             h.it.hosts.env = h.env;
+        }
+        if (comptime !@import("builtin").cpu.arch.isWasm()) {
+            if (bits & @backingInt(ztcl.interp.Capability.random) != 0 and h.it.hosts.random == null) h.it.hosts.random = .{ .fill = systemEntropy };
         }
         if (bits & timed != 0) {
             if (h.it.hosts.clock == null) h.it.hosts.clock = .{ .now = realNow };

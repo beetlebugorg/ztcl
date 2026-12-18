@@ -104,6 +104,9 @@ const hosts_tcl91: u8 = 8;
 /// With `hosts_tcl91`: the parent follows Tcl 9.0, so the child does
 /// too. An older child ignores the bit and follows 9.1.
 const hosts_tcl90: u8 = 16;
+/// The parent has the entropy of `ztcl::crypto random`, so the child
+/// takes its own (ztcl#2536). An older child ignores the bit.
+const hosts_random: u8 = 32;
 
 // ---- Payloads ----
 
@@ -710,7 +713,7 @@ pub fn prepare(it: *Interp, w: *Worker, st: anytype, host_files: bool, write: []
         .w = w,
         .runner = root.iso_runner,
         .spawner = if (vm) vm_spawner else root.iso_spawn,
-        .hosts = (if (st.clock_host != null) hosts_clock else 0) | (if (st.event_host != null) hosts_event else 0) | (if (st.tcl != .v8_6) hosts_tcl91 else 0) | (if (st.tcl == .v9_0) hosts_tcl90 else 0),
+        .hosts = (if (st.clock_host != null) hosts_clock else 0) | (if (st.event_host != null) hosts_event else 0) | (if (st.random_host != null) hosts_random else 0) | (if (st.tcl != .v8_6) hosts_tcl91 else 0) | (if (st.tcl == .v9_0) hosts_tcl90 else 0),
         .caps = if (vm) st.caps & ~vm_masked else st.caps,
         .root = if (vm) "" else st.fs_path,
         .cwd = if (vm) "" else st.fs_cwd,
@@ -740,7 +743,7 @@ fn prepareVm(it: *Interp, w: *Worker, st: anytype) Error!*Bridge {
         .w = w,
         .runner = null,
         .spawner = null,
-        .hosts = (if (st.clock_host != null) hosts_clock else 0) | (if (st.event_host != null) hosts_event else 0),
+        .hosts = (if (st.clock_host != null) hosts_clock else 0) | (if (st.event_host != null) hosts_event else 0) | (if (st.random_host != null) hosts_random else 0),
         .caps = st.caps & uk_caps,
         .jit = st.jit != null,
         .mem_limit = st.mem_limit,
@@ -1387,6 +1390,7 @@ fn endBridge(w: *Worker, b: *Bridge, reader: ?std.Thread) void {
 pub const Hosts = struct {
     clock: ?@import("clock.zig").Host = null,
     event: ?@import("event.zig").Host = null,
+    random: ?interp.RandomHost = null,
     /// Enter the sandbox of the platform before the first script. The
     /// runner sets it; a test child in the same process does not.
     sandbox: bool = false,
@@ -1653,6 +1657,7 @@ pub fn childMain(a: Allocator, t: iso.Transport, hosts: Hosts) u8 {
     x.output = .{ .ctx = &c, .write = Child.outWrite };
     if (st.hosts & hosts_clock != 0) x.hosts.clock = hosts.clock;
     if (st.hosts & hosts_event != 0) x.hosts.event = hosts.event;
+    if (st.hosts & hosts_random != 0) x.hosts.random = hosts.random;
     // The thread of the child makes no thread of its own in this version.
     x.thread_limits.noThreads();
     const thread_bit = @backingInt(interp.Capability.thread);

@@ -223,6 +223,8 @@ pub const Host = struct {
     /// A monotonic time in nanoseconds, for `--time`.
     nanos: *const fn () i96,
     clock: @typeInfo(@FieldType(@FieldType(tcl.Interp, "hosts"), "clock")).optional.child,
+    /// The entropy of `ztcl::crypto random`, or null for none.
+    random: ?tcl.interp.RandomHost = null,
     event: tcl.event.Host,
     /// True when the `ztcl` program reads the capability lines of a script
     /// (`scriptallow.zig`): the native `ztcl` program. The WebAssembly build and
@@ -368,6 +370,14 @@ fn hostLocal(ctx: ?*anyopaque, a: std.mem.Allocator) ?[]const u8 {
 /// The clock of the `ztcl` program. tclsh on Windows reads the zone data of its
 /// own library, with `+0400` for Dubai, and tclsh on Linux and macOS
 /// reads the zoneinfo of the system, with `+04`.
+/// The entropy of the system for `ztcl::crypto random` (ztcl#2536).
+const native_random: tcl.interp.RandomHost = .{ .fill = hostEntropy };
+
+fn hostEntropy(_: ?*anyopaque, buf: []u8) bool {
+    tcl.isoproto.entropy(buf);
+    return true;
+}
+
 const native_clock: @typeInfo(@FieldType(@FieldType(tcl.Interp, "hosts"), "clock")).optional.child = .{
     .now = hostNow,
     .zone = hostZone,
@@ -913,6 +923,7 @@ fn nativeHost(init: std.process.Init, args: []const []const u8, out: *Io.Writer,
         .exit = nativeExit,
         .nanos = nativeNanos,
         .clock = native_clock,
+        .random = native_random,
         .event = .{ .now = hostTicks, .sleep = hostSleep },
         .script_lines = true,
         .env_pairs = envPairs(init.arena.allocator(), init.environ_map) catch &.{},
@@ -970,6 +981,7 @@ pub fn runPayload(h: *const Host, program: []const u8, payload: []const u8) !voi
     const bits = (tcl.interp.Capability.parse(m.allow) orelse 0) | @backingInt(tcl.interp.Capability.embedded);
     it.hosts.clock = h.clock;
     it.hosts.event = h.event;
+    it.hosts.random = h.random;
     if (comptime chan_ok) tcl.sys.ignorePipeSignal();
     if (comptime chan_ok) {
         if (m.read_only.len > 0 or m.writable.len > 0) {
@@ -1143,6 +1155,7 @@ pub fn runWith(init: std.process.Init, setup: ?*const fn (*tcl.Interp) anyerror!
                 std.fmt.parseInt(i32, args[2], 10) catch std.process.exit(2);
             std.process.exit(tcl.isothread.childProcess(init.gpa, fd, .{
                 .clock = native_clock,
+                .random = native_random,
                 .event = .{ .now = hostTicks, .sleep = hostSleep },
                 .sandbox = true,
             }));
@@ -1156,6 +1169,7 @@ pub fn runWith(init: std.process.Init, setup: ?*const fn (*tcl.Interp) anyerror!
             const port = std.fmt.parseInt(u32, args[args.len - 1], 10) catch std.process.exit(2);
             std.process.exit(tcl.isovm.guestMain(init.gpa, port, .{
                 .clock = native_clock,
+                .random = native_random,
                 .event = .{ .now = hostTicks, .sleep = hostSleep },
             }));
         }
@@ -2336,6 +2350,7 @@ fn topWhy(e: anyerror) []const u8 {
 fn allowCaps(it: *tcl.Interp, h: *const Host, bits: u64, root: ?[]const u8) !void {
     it.hosts.clock = h.clock;
     it.hosts.event = h.event;
+    it.hosts.random = h.random;
     // A write to a closed pipe or socket is an error of the script. It
     // must not end the `ztcl` program.
     if (comptime chan_ok) tcl.sys.ignorePipeSignal();

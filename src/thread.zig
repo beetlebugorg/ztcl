@@ -526,6 +526,7 @@ const Start = struct {
     output: ?interp.Output,
     clock_host: ?@import("clock.zig").Host,
     event_host: ?@import("event.zig").Host,
+    random_host: ?interp.RandomHost = null,
     net: @import("sock.zig").Policy,
     exe_name: []const u8,
     noise_seed: u32,
@@ -1117,6 +1118,7 @@ fn startOf(it: *Interp) Error!Start {
         .output = .{ .ctx = g, .write = lockedWrite, .err = lockedErr, .err_ctx = g },
         .clock_host = root.hosts.clock,
         .event_host = root.hosts.event,
+        .random_host = root.hosts.random,
         .net = root.hosts.net,
         .exe_name = root.exe_name,
         .noise_seed = root.noise_seed,
@@ -1181,6 +1183,7 @@ fn setup(w: *Worker, x: *Interp, st: Start) Allocator.Error!void {
     x.max_native = st.max_native;
     x.hosts.clock = st.clock_host;
     x.hosts.event = st.event_host;
+    x.hosts.random = st.random_host;
     x.hosts.net = st.net;
     x.exe_name = st.exe_name;
     x.noise_seed = st.noise_seed;

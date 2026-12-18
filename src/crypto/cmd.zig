@@ -16,13 +16,16 @@
 //! is the post-quantum choice. P-256 is only for compatibility
 //! (ztcl#2171): `sign` does not make it.
 //!
-//! The commands are pure functions of their arguments. They read no
+//! `random` gives bytes of entropy from a hook of the embedder. It is the
+//! only command that reads entropy, and only the `random` capability
+//! registers it. With no hook it is an error, never a PRNG (ztcl#2536).
+//!
+//! The other commands are pure functions of their arguments. They read no
 //! entropy: Ed25519 signs with no noise, and ML-DSA uses the
 //! deterministic variant of FIPS 204 (rnd is 32 zero bytes), so a seed
 //! and a message give the same signature each time. The ML-DSA
 //! signature has an empty context string. So the module needs no capability, and
-//! the default interpreter has it. A command that makes a new key needs
-//! entropy and is not in this module.
+//! the default interpreter has it, with no `random`.
 //!
 //! The arguments and the results are byte strings, as `binary` gives
 //! them. A key is raw bytes: 32 bytes for Ed25519, the encoded public
@@ -58,7 +61,7 @@ const modules_list = [_]mods.Module{.{
     .install = install,
     .script =
     \\namespace eval ::ztcl::crypto {
-    \\    namespace export verify sign pubkey hash hmac
+    \\    namespace export verify sign pubkey hash hmac random
     \\    namespace ensemble create
     \\}
     ,
@@ -72,6 +75,36 @@ fn install(it: *Interp) Error!void {
     try it.register("ztcl::crypto::pubkey", cmdPubkey);
     try it.register("ztcl::crypto::hash", cmdHash);
     try it.register("ztcl::crypto::hmac", cmdHmac);
+}
+
+/// The most bytes of one `random`.
+const random_max = 65536;
+
+/// ztcl::crypto random COUNT: COUNT bytes of entropy from the hook of
+/// the embedder (`Hosts.random`). With no hook, an error: no PRNG takes
+/// its place. A tape records the bytes, and a replay gives them again.
+/// The interpreter registers the command with the `random` capability
+/// (`Interp.allowCommands`), so the default interpreter has none.
+pub fn cmdRandom(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
+    if (argv.len != 2) return it.wrongArgs("ztcl::crypto random count");
+    const n = try it.int(argv[1]);
+    if (n < 0 or n > random_max) return it.failCode("ZTCL CRYPTO RANDOM", "bad count \"{d}\": must be from 0 to {d}", .{ n, random_max });
+    try cmds.chargeWork(it, @intCast(n));
+    var ask: Ask = .{ .host = it.hosts.random, .n = @intCast(n) };
+    const got = try @import("../tape.zig").bytes(it, .random, &ask, fillRandom);
+    const b = got orelse return it.failCode("ZTCL CRYPTO RANDOM", "no entropy: the embedder gives no source of random bytes", .{});
+    if (b.len != ask.n) return it.failCode("ZTCL CRYPTO RANDOM", "no entropy: the embedder gives no source of random bytes", .{});
+    return more.bytesValue(it, b);
+}
+
+const Ask = struct { host: ?interp.RandomHost, n: usize };
+
+fn fillRandom(ctx: ?*anyopaque, a: std.mem.Allocator) std.mem.Allocator.Error!?[]const u8 {
+    const ask: *const Ask = @ptrCast(@alignCast(ctx.?));
+    const h = ask.host orelse return null;
+    const buf = try a.alloc(u8, ask.n);
+    if (!h.fill(h.ctx, buf)) return null;
+    return buf;
 }
 
 /// The compute units of one curve operation.

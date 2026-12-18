@@ -1164,6 +1164,7 @@ const on_free = @import("builtin").os.tag == .freestanding;
 const chan_supported = @import("sys.zig").channels;
 /// True with the module sqlite (`-Dmod-sqlite=true`), on a target with
 /// a file system: the command `sqlite3` (src/sqlite/cmd.zig).
+const crypto_on = @hasDecl(@import("build_options"), "mod_crypto") and @import("build_options").mod_crypto and !@import("builtin").cpu.arch.isWasm();
 const sqlite_on = @hasDecl(@import("build_options"), "mod_sqlite") and @import("build_options").mod_sqlite and !@import("builtin").cpu.arch.isWasm();
 const fs_supported = @import("fsroot.zig").files;
 const exec_supported = proc_mod.supported;
@@ -1334,6 +1335,14 @@ pub const Gc = struct {
 /// The services that the embedder gives an interpreter: the hosts of
 /// the clock, the events, the processes, and the devices, the grants
 /// of the capabilities, and the network policy (ztcl#1638).
+/// Entropy from the embedder: `fill` writes each byte of `buf` and gives
+/// true, or gives false when it has no entropy. The threads of a group
+/// share the host, so `fill` must be safe to call from each thread.
+pub const RandomHost = struct {
+    ctx: ?*anyopaque = null,
+    fill: *const fn (ctx: ?*anyopaque, buf: []u8) bool,
+};
+
 pub const Hosts = struct {
     /// The time and zone callbacks of the `clock` capability.
     clock: ?@import("clock.zig").Host = null,
@@ -1341,6 +1350,10 @@ pub const Hosts = struct {
     event: ?@import("event.zig").Host = null,
     /// The opener of `ztcl::open`, from the embedder. Null: the system.
     launch: ?@import("launch.zig").Host = null,
+    /// The source of the bytes of `ztcl::crypto random`, from the
+    /// embedder. Null: the command fails. No PRNG takes its place
+    /// (ztcl#2536).
+    random: ?RandomHost = null,
     /// The registry keys that `ztcl::win::registry` reaches, with the keys
     /// below them. Empty: no key.
     registry_allow: []const []const u8 = &.{},
@@ -2447,6 +2460,7 @@ pub const Interp = struct {
         it.hosts.clock = keep.hosts.clock;
         it.hosts.event = keep.hosts.event;
         it.hosts.launch = keep.hosts.launch;
+        it.hosts.random = keep.hosts.random;
         it.hosts.registry_allow = keep.hosts.registry_allow;
         it.hosts.credential_allow = keep.hosts.credential_allow;
         it.hosts.keychain_allow = keep.hosts.keychain_allow;
@@ -2887,6 +2901,10 @@ pub const Interp = struct {
                 try it.register("socket", @import("sock.zig").cmdSocket);
                 try it.register("ztcl::socket", @import("udp.zig").cmdSocket);
             }
+        }
+        // The crypto commands are for native builds (`modules.zig`).
+        if (comptime crypto_on) {
+            if (new & @backingInt(Capability.random) != 0) try it.register("ztcl::crypto::random", @import("crypto/cmd.zig").cmdRandom);
         }
         if (comptime thread_mod.supported and features.on("thread")) {
             // The thread commands depend on the other bits, so each new
