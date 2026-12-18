@@ -399,6 +399,18 @@ pub fn tick(now_us: i64) void {
                         _ = udpBroadcast(stats_port, stats_port, ip, t);
                     } else if (hop_mac) |m| _ = udpTo(m, host, stats_port, stats_port, ip, t);
                 }
+                // A wait of core 0 on the network of 3 s or more: the Wi-Fi
+                // core names it, since a hung core 0 sends no stats.
+                if (netfd.waiting.load(.acquire) != .none) {
+                    var wb: [96]u8 = undefined;
+                    const waited = @divTrunc(now_us - netfd.wait_since.load(.monotonic), 1_000_000);
+                    if (waited >= 3) {
+                        const w = std.fmt.bufPrint(&wb, "netwait {s} fd {x} {d}s socks {s}", .{ @tagName(netfd.waiting.load(.acquire)), netfd.wait_fd.load(.monotonic), waited, tcp.statesText(&socks_buf) }) catch "netwait";
+                        if (!to_host) {
+                            _ = udpBroadcast(stats_port, stats_port, ip, w);
+                        } else if (hop_mac) |m| _ = udpTo(m, host, stats_port, stats_port, ip, w);
+                    }
+                }
             }
         },
     }
