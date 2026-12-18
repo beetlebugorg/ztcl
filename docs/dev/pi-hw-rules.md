@@ -30,3 +30,9 @@ Each rule of the hardware that the code of TclOS (`src/uk/pi/`) must keep, with 
 |---|---|---|
 | The card and the Wi-Fi chip share the one Arasan EMMC host by the function of GPIO 48 to 53 (ALT3 for the card). Only one may use it at a time. | Peripherals, GPIO alternate functions; Board | `sdcard.attach`, `wifi.withCard` |
 | After a window of the card, the host needs its bus power, a bus of 4 bits, and its clock again before the Wi-Fi chip. | Board | `sdio.resumeHost` |
+
+## CPU
+
+| Rule | Source |
+|---|---|
+| The cores have no Cryptographic Extension: no AES, SHA1, or SHA2 instructions. Build with `aes`, `sha2`, `sha3`, `sm4`, and `crypto` taken out of the `cortex_a53` model. An AES instruction stops the core with an undefined instruction. | Board: `tclos::cpu isar0` reads `0x10000` (AES 7:4, SHA1 11:8, SHA2 15:12 are 0; CRC32 19:16 is 1). Field layout: Arm ARM, ID_AA64ISAR0_EL1. |
