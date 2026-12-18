@@ -43,6 +43,9 @@ pub const Keyboard = struct {
     ep_addr: u8,
     ep_mps: u16,
     interval: u8,
+    /// A boot keyboard (class 3/1/1). False: another HID device, such as
+    /// a touch panel, whose reports `rawReport` gives.
+    boot: bool = true,
 };
 
 /// Finds the first interface of class 3, subclass 1, protocol 1 (note 9)
@@ -51,15 +54,25 @@ pub fn parseConfig(cfg: []const u8) ?Keyboard {
     if (cfg.len < 9 or cfg[1] != 2) return null;
     const total = @min(cfg.len, @as(usize, cfg[2]) | @as(usize, cfg[3]) << 8);
     var found: ?Keyboard = null;
+    var other: ?Keyboard = null;
     var i: usize = cfg[0];
     var in_kbd = false;
+    var in_hid = false;
+    var cur_iface: u8 = 0;
     while (i + 2 <= total) {
         const len = cfg[i];
         if (len < 2 or i + len > total) return null;
         const typ = cfg[i + 1];
         if (typ == 4 and len >= 9) { // INTERFACE
+            cur_iface = cfg[i + 2];
             in_kbd = cfg[i + 5] == 3 and cfg[i + 6] == 1 and cfg[i + 7] == 1;
+            in_hid = cfg[i + 5] == 3 and !in_kbd;
             if (in_kbd) found = .{ .config_value = cfg[5], .iface = cfg[i + 2], .ep_addr = 0, .ep_mps = 0, .interval = 0 };
+        } else if (typ == 5 and len >= 7 and in_hid and other == null) { // the first other HID device
+            const addr = cfg[i + 2];
+            if (addr & 0x80 != 0 and cfg[i + 3] & 3 == 3) {
+                other = .{ .config_value = cfg[5], .iface = cur_iface, .ep_addr = addr, .ep_mps = @as(u16, cfg[i + 4]) | @as(u16, cfg[i + 5]) << 8, .interval = cfg[i + 6], .boot = false };
+            }
         } else if (typ == 5 and len >= 7 and in_kbd) { // ENDPOINT
             const addr = cfg[i + 2];
             if (addr & 0x80 != 0 and cfg[i + 3] & 3 == 3) {
@@ -72,7 +85,7 @@ pub fn parseConfig(cfg: []const u8) ?Keyboard {
         }
         i += len;
     }
-    return null;
+    return other;
 }
 
 /// The two shift bits of the modifier byte (left 0x02, right 0x20).
@@ -451,7 +464,12 @@ fn enumerate() Error!void {
     @memcpy(last_config[0..last_config_len], dma[data_off..][0..last_config_len]);
     kb = parseConfig(dma[data_off..][0..n]) orelse return error.NoKeyboard;
     _ = try control(request(0x00, 9, kb.config_value, 0, 0), 0); // SET_CONFIGURATION
-    _ = try control(request(0x21, 0x0b, 0, kb.iface, 0), 0); // SET_PROTOCOL(boot), note 9
+    if (kb.boot) _ = try control(request(0x21, 0x0b, 0, kb.iface, 0), 0); // SET_PROTOCOL(boot), note 9
+    // The report descriptor of the interface (HID 1.11 7.1.1: GET_DESCRIPTOR
+    // to the interface, type 0x22), to read the reports of another device.
+    report_desc_len = control(request(0x81, 6, 0x22 << 8, kb.iface, data_max), data_max) catch 0;
+    report_desc_len = @min(report_desc_len, report_desc.len);
+    @memcpy(report_desc[0..report_desc_len], dma[data_off..][0..report_desc_len]);
     _ = control(request(0x21, 0x0a, 0, kb.iface, 0), 0) catch {}; // SET_IDLE(0): a keyboard may STALL it
 }
 
@@ -475,16 +493,38 @@ fn intrEp() Ep {
     return .{ .num = @intCast(kb.ep_addr & 0xf), .mps = 8, .in = true, .kind = 3 };
 }
 
+/// The bytes of one interrupt IN transfer: 8 for a boot keyboard, else
+/// the packet size of the endpoint, at most the 64 bytes of the buffer.
+fn intrSize() u32 {
+    return if (kb.boot) 8 else @min(kb.ep_mps, 64);
+}
+
+/// The report descriptor of the device, and the last report of a device
+/// that is no boot keyboard, with a count of the reports.
+var report_desc: [256]u8 = @splat(0);
+var report_desc_len: u32 = 0;
+var raw: [64]u8 = @splat(0);
+var raw_len: u32 = 0;
+pub var raw_count: u32 = 0;
+
+/// The last raw report in hex, its count, and the report descriptor.
+pub fn rawText(buf: []u8) []const u8 {
+    var w: std.Io.Writer = .fixed(buf);
+    w.print("n {d} last {x} rdesc {x}", .{ raw_count, raw[0..raw_len], report_desc[0..report_desc_len] }) catch {};
+    return w.buffered();
+}
+
 fn startIntr() void {
     const ep = intrEp();
     regs.write(hcReg(1, HCINT), 0xffff_ffff);
     regs.write(hcReg(1, HCINTMSK), CHH);
-    regs.write(hcReg(1, HCTSIZ), 8 | 1 << 19 | toggle << 29);
-    cacheOp(intr_off, 8);
+    const size: u32 = intrSize();
+    regs.write(hcReg(1, HCTSIZ), size | 1 << 19 | toggle << 29);
+    cacheOp(intr_off, size);
     regs.write(hcReg(1, HCDMA), dmaBus(intr_off));
     const odd = (regs.read(HFNUM) & 1) ^ 1;
     const ls: u32 = if (speed == 2) 1 else 0;
-    regs.write(hcReg(1, HCCHAR), 8 | @as(u32, ep.num) << 11 | 1 << 15 | ls << 17 | 3 << 18 | 1 << 20 |
+    regs.write(hcReg(1, HCCHAR), @as(u32, @min(kb.ep_mps, 64)) | @as(u32, ep.num) << 11 | 1 << 15 | ls << 17 | 3 << 18 | 1 << 20 |
         @as(u32, dev_addr) << 22 | odd << 29 | 1 << 31);
     in_flight = true;
 }
@@ -501,8 +541,15 @@ fn pollIntr() void {
     const st = regs.read(hcReg(1, HCINT));
     regs.write(hcReg(1, HCINT), 0xffff_ffff);
     if (st & XFRC == 0) return; // NAK is the normal answer when idle (note 9)
-    cacheOp(intr_off, 8);
+    const got = intrSize() - (regs.read(hcReg(1, HCTSIZ)) & 0x7ffff);
+    cacheOp(intr_off, intrSize());
     toggle ^= 2;
+    if (!kb.boot) {
+        raw_len = @min(got, raw.len);
+        @memcpy(raw[0..raw_len], dma[intr_off..][0..raw_len]);
+        raw_count +%= 1;
+        return;
+    }
     var cur: Report = undefined;
     @memcpy(&cur, dma[intr_off..][0..8]);
     var evs: [20]KeyEvent = undefined;
@@ -587,13 +634,30 @@ test "parseConfig finds the boot keyboard" {
     try testing.expectEqual(@as(u8, 10), k.interval);
 }
 
-test "parseConfig skips a mouse and rejects bad data" {
+test "parseConfig takes another HID device, such as a mouse, as not boot, and rejects bad data" {
     const mouse = [_]u8{
         9, 2, 25, 0, 1, 1, 0, 0xa0, 50,
         9, 4, 0, 0, 1, 3, 1, 2, 0,
         7, 5, 0x81, 3, 4, 0, 10,
     };
-    try testing.expect(parseConfig(&mouse) == null);
+    const m = parseConfig(&mouse).?;
+    try testing.expect(!m.boot);
+    try testing.expectEqual(@as(u8, 0x81), m.ep_addr);
+    try testing.expectEqual(@as(u16, 4), m.ep_mps);
+    // The touch panel of the board (measured: `tclos::usb desc`), a HID
+    // device with protocol 0, a 64-byte IN endpoint, and an OUT endpoint.
+    const touch = [_]u8{
+        0x09, 0x02, 0x29, 0x00, 0x01, 0x01, 0x00, 0xe0, 0x32,
+        0x09, 0x04, 0x00, 0x00, 0x02, 0x03, 0x00, 0x00, 0x00,
+        0x09, 0x21, 0x11, 0x01, 0x00, 0x01, 0x22, 0x4c, 0x00,
+        0x07, 0x05, 0x81, 0x03, 0x40, 0x00, 0x01,
+        0x07, 0x05, 0x01, 0x03, 0x40, 0x00, 0x01,
+    };
+    const t = parseConfig(&touch).?;
+    try testing.expect(!t.boot);
+    try testing.expectEqual(@as(u8, 0x81), t.ep_addr);
+    try testing.expectEqual(@as(u16, 64), t.ep_mps);
+    try testing.expectEqual(@as(u8, 0), t.iface);
     const bad = [_]u8{ 9, 2, 20, 0, 1, 1, 0, 0xa0, 50, 9, 4, 0, 0, 1, 3, 1, 1, 0, 0, 5 };
     try testing.expect(parseConfig(&bad) == null);
     try testing.expect(parseConfig(&[_]u8{ 9, 2 }) == null);

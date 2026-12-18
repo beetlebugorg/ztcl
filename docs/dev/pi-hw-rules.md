@@ -8,6 +8,7 @@ Each rule of the hardware that the code of TclOS (`src/uk/pi/`) must keep, with 
 |---|---|
 | **3D guide** | Broadcom, *VideoCore IV 3D Architecture Reference Guide* (VideoCoreIV-AG100-R), https://docs.broadcom.com/doc/12358545 |
 | **Peripherals** | Broadcom, *BCM2835 ARM Peripherals*, https://datasheets.raspberrypi.com/bcm2835/bcm2835-peripherals.pdf. The BCM2710A1 of the Pi Zero 2 W has the same peripherals at the base 0x3F00_0000. |
+| **Arm ref** | The registers and the instructions of Armv8-A, from Arm DDI0601: https://arm.jonpalmisc.com/ (a register: `latest_sysreg/AArch64-<name>.html`). |
 | **Board** | A test on the board, by the name of its build (`pipeNN`), for the parts with no public document. |
 | **Permissive code** | Code under MIT, BSD, ISC, Apache-2.0, or public domain, with its license. No copyleft code is a source, not even for facts (PROCESS.md). |
 
@@ -35,4 +36,4 @@ Each rule of the hardware that the code of TclOS (`src/uk/pi/`) must keep, with 
 
 | Rule | Source |
 |---|---|
-| The cores have no Cryptographic Extension: no AES, SHA1, or SHA2 instructions. Build with `aes`, `sha2`, `sha3`, `sm4`, and `crypto` taken out of the `cortex_a53` model. An AES instruction stops the core with an undefined instruction. | Board: `tclos::cpu isar0` reads `0x10000` (AES 7:4, SHA1 11:8, SHA2 15:12 are 0; CRC32 19:16 is 1). Field layout: Arm ARM, ID_AA64ISAR0_EL1. |
+| The cores have no Cryptographic Extension: no AES, SHA1, or SHA2 instructions. Build with `aes`, `sha2`, `sha3`, `sm4`, and `crypto` taken out of the `cortex_a53` model. An AES instruction stops the core with an undefined instruction. | Board: `tclos::cpu isar0` reads `0x10000` (AES 7:4, SHA1 11:8, SHA2 15:12 are 0; CRC32 19:16 is 1). Field layout: Arm ref, https://arm.jonpalmisc.com/latest_sysreg/AArch64-id_aa64isar0_el1.html. |
