@@ -275,7 +275,7 @@ fn coreInit() Error!void {
     if (regs.read(GSNPSID) >> 16 != 0x4f54) return error.NoCore;
     regs.write(GAHBCFG, 0); // note 4 step 2: GINT off
     // Note 4 step 3: UTMI+ PHY with 8 bits: PHYSEL, ULPI_UTMI_SEL, PHYIF16 = 0.
-    regs.write(GUSBCFG, regs.read(GUSBCFG) & ~((1 << 6) | (1 << 4) | (1 << 3)));
+    regs.write(GUSBCFG, regs.read(GUSBCFG) & ~@as(u32, (1 << 6) | (1 << 4) | (1 << 3));
     // Note 4 step 4: core reset.
     if (!waitUntil(GRSTCTL, 1 << 31, 1 << 31, 100_000)) return error.Timeout; // AHBIDL
     _ = regs.read(GSNPSID);
