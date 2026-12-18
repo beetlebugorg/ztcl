@@ -211,3 +211,12 @@ Source W: https://deepwiki.com/librerpi/rpi-open-firmware/8-display-subsystem, a
 - **H** HVS rate: 4 pixels a cycle unscaled, 2 scaled, 1 palettized.
 - **O** Context memory: W says 48 KB; the Broadcom header says 16 KiB at +0x2000. Test on the board.
 - Board test 2026-12-18: a list written at index 0xd00 with the firmware plane and a second unity plane went live. `DISPLACT1` changed from 0x994 to 0xd00 at the next frame, and the context words of the new plane changed (the HVS reads it).
+
+## Facts from the DeepWiki pages "Hardware Video Scaler (HVS)" and "Pixel Valves and Display Outputs" (W)
+
+- **H** Context memory is 16 KB (lists, palettes, kernels); the FIFO RAM (16K pixels, 48 KB) is separate. This settles the conflict above.
+- **H** Scale word (HVS page): scale = (source << 16) / dest, 5.16; word = (scale << 8) | iphase, then the reciprocal. The "Display Subsystem" page gives dest/source: a board test decides.
+- **H** The up-scale kernel is cached: a change takes effect only when the kernel index in the list changes.
+- **H** HVS channel 2 can feed the transposer: a write-back to memory, with an optional 90 degree turn, up to 1920 pixels a side.
+- **H** PV2 (0x7e807000) registers: 0x00 C (bit 0 enable, 1 FIFO clear, 3:2 clock select, 20:15 FIFO full level), 0x04 VC (bit 0 video enable, 1 continuous, 4 interlace), 0x0c HORZA (15:0 hsync, 31:16 hbp), 0x10 HORZB (15:0 h active, 31:16 hfp), 0x14 VERTA, 0x18 VERTB (same layout, in lines), 0x24 INTEN, 0x28 INTSTAT (write 1 to clear), 0x2c STAT.
+- **H** A vsync wait: clear INTSTAT bit 7, then poll until bit 7 is set (the start of the vertical front porch, the point for a flip).
