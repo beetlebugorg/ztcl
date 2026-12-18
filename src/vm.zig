@@ -82,6 +82,10 @@ pub const Op = enum(u8) {
     incr_value,
     /// Appends the top of the stack to the list in slot `a`.
     lappend,
+    /// Appends the top `x` values of the stack to the list in slot `a`,
+    /// or with `x` 0 each item of the list at the top, as `{*}` does. A
+    /// list that the cell owns stays owned (#2487).
+    lappend_items,
     /// Ends the proc with the top of the stack.
     ret,
     /// Makes the top of the stack a list and pushes the index 0.
@@ -889,6 +893,7 @@ const Compiler = struct {
             c.outer_line = line;
         }
         if (cmd.has_expand) {
+            if (c.nest < max_nest and try c.compileLappendExpand(cmd)) return;
             _ = try c.emit(.{ .op = .eval_cmd, .a = try c.site(cmd) });
             c.push(1);
             return;
@@ -1228,7 +1233,7 @@ const Compiler = struct {
         } else if (eql(u8, name, "incr")) {
             if ((n != 2 and n != 3) or nameWord(cmd, 1) == null) return false;
         } else if (eql(u8, name, "lappend")) {
-            if (n != 3 or nameWord(cmd, 1) == null) return false;
+            if (n < 3 or n - 2 > max_lappend or nameWord(cmd, 1) == null) return false;
         } else if (eql(u8, name, "append")) {
             if (n != 3 or nameWord(cmd, 1) == null) return false;
         } else if (eql(u8, name, "expr")) {
@@ -1315,8 +1320,16 @@ const Compiler = struct {
             },
             'l' => {
                 const s = try c.slot(nameWord(cmd, 1).?);
-                try c.compileWord(&cmd.words[2]);
-                _ = try c.emit(.{ .op = .lappend, .a = s });
+                for (cmd.words[2..]) |*w| try c.compileWord(w);
+                if (n == 3) {
+                    _ = try c.emit(.{ .op = .lappend, .a = s });
+                } else {
+                    _ = try c.emit(.{ .op = .lappend_items, .x = @intCast(n - 2), .a = s });
+                    c.depth -= @intCast(n - 3);
+                }
+                // In an arm whose result is dropped, a `pop` after the op
+                // lets the cell own its list, as for a statement (#2487).
+                if (arm_drop) _ = try c.emit(.{ .op = .pop });
             },
             'a' => {
                 const s = try c.slot(nameWord(cmd, 1).?);
@@ -1363,7 +1376,7 @@ const Compiler = struct {
             else => unreachable,
         }
         try c.closeGuard(cmd, base, g, start);
-        if (name[0] == 'd' and arm_drop) try c.armDropped();
+        if ((name[0] == 'd' or name[0] == 'l') and arm_drop) try c.armDropped();
         return true;
     }
 
@@ -1619,6 +1632,24 @@ const Compiler = struct {
         if (at == 0) return;
         const prev = &c.ins.items[at - 1];
         if (prev.op == .access and prev.x == @backingInt(Access.lrange)) prev.x = @backingInt(Access.lrange_assign);
+    }
+
+    /// `lappend name {*}WORD`: one `lappend_items` with `x` 0 (#2487).
+    fn compileLappendExpand(c: *Compiler, cmd: *Cmd) Error!bool {
+        if (cmd.words.len != 3 or cmd.words[0].expand or cmd.words[1].expand or !cmd.words[2].expand) return false;
+        if (!isWord(cmd.words[0], "lappend")) return false;
+        const name = nameWord(cmd, 1) orelse return false;
+        const arm_drop = c.arm_drop;
+        const base = c.depth;
+        const g = try c.emit(.{ .op = .guard });
+        const start = c.here();
+        const s = try c.slot(name);
+        try c.compileWord(&cmd.words[2]);
+        _ = try c.emit(.{ .op = .lappend_items, .a = s });
+        if (arm_drop) _ = try c.emit(.{ .op = .pop });
+        try c.closeGuard(cmd, base, g, start);
+        if (arm_drop) try c.armDropped();
+        return true;
     }
 
     /// `lassign list name ...` with 1 to 8 literal plain names.
@@ -3432,6 +3463,59 @@ pub inline fn opLappend(comptime named: Named, it: *Interp, f: *Frame, code: *co
     }
 }
 
+/// The most values of a `lappend` with `lappend_items`.
+const max_lappend = 16;
+
+/// `lappend_items`: as `lappend`, with each value of `x`, or with `x` 0
+/// each item of the list at the top. The result takes the place of the
+/// first value.
+pub inline fn opLappendItems(comptime named: Named, it: *Interp, f: *Frame, code: *const Code, stack: [*]Value, sp: u32, i: *const Ins) Error!void {
+    const n: u32 = @max(i.x, 1);
+    const vals: []const Value = if (i.x == 0) try it.list(stack[sp - 1]) else stack[sp - n .. sp];
+    // With more than one value, tclsh reads the variable with its read
+    // traces, as the general command does. With `{*}` it reads none, as
+    // `lappend` with one value.
+    const general = i.x != 0 and it.traces.vars != 0;
+    if (!general) if (appendDropped(f, code, i)) if (targetCell(named, it, f, code, i.a)) |cell| {
+        if (cell.v == .owned and cell.v.owned == .list) {
+            const stamp = cell.v.owned.list.obj.own_stamp;
+            var l = cell.v.owned.list;
+            for (vals) |v| l = try l.append(it.alloc(), v);
+            // A new buffer holds the same inner lists: it keeps the stamp.
+            l.obj.own_stamp = stamp;
+            cell.v = .{ .owned = .{ .list = l } };
+            stack[sp - n] = .{ .list = l };
+            return;
+        }
+    };
+    const found = if (general) null else readCell(named, it, f, code, i.a);
+    if (found != null and found.?.v == .val and found.?.v.val == .list) {
+        const cell = found.?;
+        const old = cell.v.val.list.obj;
+        var l = cell.v.val.list;
+        for (vals) |v| l = try l.append(it.alloc(), v);
+        const out: Value = .{ .list = l };
+        // As `opLappend`: a new buffer has no other holder.
+        if (out.list.obj != old and appendDropped(f, code, i)) {
+            out.list.obj.own_stamp = value.newOwnStamp();
+            cell.v = .{ .owned = out };
+        } else cell.v = .{ .val = out };
+        stack[sp - n] = out;
+        return;
+    }
+    var argv: [2 + max_lappend]Value = undefined;
+    var big: ?[]Value = null;
+    defer if (big) |b| it.alloc().free(b);
+    const all: []Value = if (vals.len <= max_lappend) argv[0 .. 2 + vals.len] else blk: {
+        big = try it.alloc().alloc(Value, 2 + vals.len);
+        break :blk big.?;
+    };
+    all[0] = .{ .str = "lappend" };
+    all[1] = .{ .str = code.names[i.a] };
+    @memcpy(all[2..], vals);
+    stack[sp - n] = if (!general and !isNamed(named, code)) try listcmd.lappendQuiet(it, all) else try cmds.cmdLappend(it, all, null);
+}
+
 /// The stack has the list of `lmap`, the list and the index of the loop,
 /// and the result of the pass. The list starts as the empty string, and
 /// only this instruction sees it, so it grows in place.
@@ -4035,6 +4119,13 @@ fn exec(comptime named: Named, it: *Interp, code: *const Code, stack: [*]Value, 
             },
             .lappend => {
                 try opLappend(named, it, f, code, stack, sp, i);
+                ip += 1;
+                i = &ip[0];
+                continue :sw i.op;
+            },
+            .lappend_items => {
+                try outOfLine(opLappendItems, named, it, f, code, stack, sp, i);
+                sp -= @max(i.x, 1) - 1;
                 ip += 1;
                 i = &ip[0];
                 continue :sw i.op;

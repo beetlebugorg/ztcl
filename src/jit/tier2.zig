@@ -303,7 +303,7 @@ pub fn backOf(code: *const vm.Code, head: u32) ?u32 {
 /// The slots that an instruction reads and writes.
 fn slotsOf(code: *const vm.Code, i: vm.Ins, out: *std.ArrayList(u32), a: Allocator) Allocator.Error!void {
     switch (i.op) {
-        .load, .store, .store_pop, .incr, .incr_drop, .incr_value, .lappend, .append, .lset, .lset_drop, .lsplice, .lsplice_drop, .list_shimmer, .dict_update, .dict_update_drop, .store_elem => try out.append(a, i.a),
+        .load, .store, .store_pop, .incr, .incr_drop, .incr_value, .lappend, .lappend_items, .append, .lset, .lset_drop, .lsplice, .lsplice_drop, .list_shimmer, .dict_update, .dict_update_drop, .store_elem => try out.append(a, i.a),
         .bin_vv, .jf_vv => {
             try out.append(a, i.a);
             try out.append(a, i.b);
@@ -626,7 +626,7 @@ const Builder = struct {
                 // that the helper writes get `any`.
                 b.calls = true;
                 switch (i.op) {
-                    .lappend, .append, .lset, .lset_drop, .lsplice, .lsplice_drop, .list_shimmer, .dict_update, .dict_update_drop, .store_elem => slots[b.slotIndex(i.a)] = .any,
+                    .lappend, .lappend_items, .append, .lset, .lset_drop, .lsplice, .lsplice_drop, .list_shimmer, .dict_update, .dict_update_drop, .store_elem => slots[b.slotIndex(i.a)] = .any,
                     .lassign, .lassign_drop => for (code.tables[i.a]) |s| {
                         slots[b.slotIndex(s)] = .any;
                     },
@@ -692,7 +692,7 @@ pub fn planInline(a: Allocator, code: *const vm.Code, info: *const verify.Info, 
             const u = &list.items[at];
             u.uses += 1;
             const is_write = switch (i.op) {
-                .store, .store_pop, .incr, .incr_drop, .incr_value, .lappend, .append, .lset, .lset_drop, .lsplice, .lsplice_drop, .list_shimmer, .dict_update, .dict_update_drop, .store_elem, .foreach_next, .foreach_next_lists, .lassign, .lassign_drop => k == 0 or i.op == .foreach_next or i.op == .foreach_next_lists or i.op == .lassign or i.op == .lassign_drop,
+                .store, .store_pop, .incr, .incr_drop, .incr_value, .lappend, .lappend_items, .append, .lset, .lset_drop, .lsplice, .lsplice_drop, .list_shimmer, .dict_update, .dict_update_drop, .store_elem, .foreach_next, .foreach_next_lists, .lassign, .lassign_drop => k == 0 or i.op == .foreach_next or i.op == .foreach_next_lists or i.op == .lassign or i.op == .lassign_drop,
                 else => false,
             };
             if (is_write) u.written = true else u.read = true;

@@ -166,6 +166,10 @@ fn effect(code: *const Code, pc: u32) ?Effect {
             if (i.a >= slots) return null;
             return .{ .need = 1, .push = 1 };
         },
+        .lappend_items => {
+            if (i.a >= slots or i.x > 16) return null;
+            return .{ .need = @max(i.x, 1), .push = 1 };
+        },
         .var_exists => {
             if (i.a >= slots) return null;
             return .{ .need = 0, .push = 1 };

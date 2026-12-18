@@ -1,0 +1,18 @@
+t1: a b c
+t2: a b c d
+t3: {a b c} {a b c}
+t4: x y
+t5: a a a a
+t6: {unmatched open brace in list} a
+t7: {unmatched open brace in list}
+t8: {1 2 3 4 5} 2
+t9: a b 0 1 2 3 4
+t10: 1 2 3 0 1 2 3
+t11: 0
+t12: 19
+t13: can't set "a": variable is array
+t14: w x y z
+top: 1 2 3 4
+t15: 2
+t16: {4 5} {4 5}
+t17: 1 {1 2 3 4}
