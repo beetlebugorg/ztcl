@@ -513,6 +513,24 @@ var intr_nak: u32 = 0;
 var intr_err: u32 = 0;
 var intr_last_err: u32 = 0;
 
+var taken_count: u32 = 0;
+
+/// The last report of a HID device that is not a boot keyboard, such as
+/// a touch panel, when it is new since the last call: its bytes go to
+/// OUT, and the result is their count. 0 when no new report came.
+pub fn takeReport(out: []u8) usize {
+    if (raw_count == taken_count) return 0;
+    taken_count = raw_count;
+    const n = @min(out.len, raw_len);
+    @memcpy(out[0..n], raw[0..n]);
+    return n;
+}
+
+/// True when the device is ready and is not a boot keyboard.
+pub fn isReportDevice() bool {
+    return state == .ready and !kb.boot;
+}
+
 /// The last raw report in hex, its count, and the report descriptor.
 pub fn rawText(buf: []u8) []const u8 {
     var w: std.Io.Writer = .fixed(buf);
