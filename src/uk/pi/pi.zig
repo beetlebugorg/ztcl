@@ -32,6 +32,7 @@ pub const rng = @import("rng.zig");
 pub const tcp = @import("tcp.zig");
 pub const netfd = @import("netfd.zig");
 pub const osstore = @import("osstore.zig");
+pub const usb = @import("usb.zig");
 pub const files = @import("files.zig");
 pub const store = @import("store.zig");
 pub const sdcard = @import("sdcard.zig");
