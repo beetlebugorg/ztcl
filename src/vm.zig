@@ -267,7 +267,8 @@ const inline_names = [_][]const u8{
 /// The read forms of the `access` instruction.
 /// `lrange_assign` is `lrange` before a `lassign_drop`: the interpreter
 /// writes the items of the range to the slots of the `lassign_drop`, with
-/// no new list, and steps over it (#2487). The JIT runs it as `lrange`.
+/// no new list, and steps over it (#2487). The JIT runs it too, and then
+/// runs the `lassign_drop`, which has no work (#2534).
 pub const Access = enum(u8) { llength, lindex, string_length, string_index, dict_get, dict_exists, dict_size, lrange, lrange_assign };
 
 /// True when each inlined name is the original core command, in the
@@ -854,7 +855,7 @@ const Compiler = struct {
     /// The parsed expression of a literal word, or null when it does not
     /// parse. The error then comes from the general path, at run time.
     fn exprNode(c: *Compiler, cmd: *Cmd, i: usize) Error!?*Node {
-        if (cmd.cache[i].expr) |n| return n;
+        if (cmd.cache[i].getExpr()) |n| return n;
         const it = c.it;
         const r, const code, const line = .{ it.result, it.err.code, it.err.line };
         const text = try it.str(cmd.words[i].kind.lit);
@@ -863,7 +864,7 @@ const Compiler = struct {
             it.result, it.err.code, it.err.line = .{ r, code, line };
             return null;
         };
-        cmd.cache[i].expr = n;
+        cmd.cache[i].setExpr(n);
         return n;
     }
 
@@ -898,7 +899,7 @@ const Compiler = struct {
     }
 
     fn bodyScriptOf(c: *Compiler, cmd: *Cmd, i: usize) Error!?*interp.Script {
-        if (cmd.cache[i].script) |s| return s;
+        if (cmd.cache[i].getScript()) |s| return s;
         const it = c.it;
         const r, const code, const line = .{ it.result, it.err.code, it.err.line };
         const text = try it.str(cmd.words[i].kind.lit);
@@ -907,7 +908,7 @@ const Compiler = struct {
             it.result, it.err.code, it.err.line = .{ r, code, line };
             return null;
         };
-        cmd.cache[i].script = s;
+        cmd.cache[i].setScript(s);
         s.own(cmd, i);
         return s;
     }
@@ -2980,6 +2981,14 @@ pub inline fn opLassign(comptime named: Named, it: *Interp, f: *Frame, code: *co
 }
 
 pub inline fn opLassignDrop(comptime named: Named, it: *Interp, f: *Frame, code: *const Code, stack: [*]Value, sp: u32, i: *const Ins) Error!void {
+    // The integer of a `lrange_assign` marks the names as written. The
+    // interpreter steps over this instruction; the JIT runs it, and it
+    // has no work. The JIT then makes no list, as the interpreter, and
+    // the memory counts agree (#2534).
+    if (stack[sp - 1] == .int) {
+        const prev = (@as([*]const Ins, @ptrCast(i)) - 1)[0];
+        if (prev.op == .access and prev.x == @backingInt(Access.lrange_assign)) return;
+    }
     return lassignOp(named, true, it, f, code, stack, sp, i);
 }
 

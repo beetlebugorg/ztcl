@@ -43,6 +43,7 @@ pub const Helper = enum(u8) {
     dict_exists,
     dict_size,
     lrange,
+    lrange_assign,
     guard,
     step,
     jump,
@@ -121,7 +122,8 @@ pub fn accessHelper(x: u8) Helper {
         4 => .dict_get,
         5 => .dict_exists,
         6 => .dict_size,
-        else => .lrange,
+        7 => .lrange,
+        else => .lrange_assign,
     };
 }
 
@@ -165,6 +167,7 @@ fn opOf(comptime h: Helper) @TypeOf(vm.opLoad) {
         .dict_exists => vm.opDictExists,
         .dict_size => vm.opDictSize,
         .lrange => vm.opLrange,
+        .lrange_assign => vm.opLrangeAssign,
         .step => vm.opStep,
         .probe => vm.opProbe,
         .jump => vm.opJump,
@@ -305,7 +308,8 @@ pub fn forIns(i: *const vm.Ins) ?Helper {
             4 => .dict_get,
             5 => .dict_exists,
             6 => .dict_size,
-            else => .lrange,
+            7 => .lrange,
+            else => .lrange_assign,
         },
         inline else => |op| @field(Helper, @tagName(op)),
     };

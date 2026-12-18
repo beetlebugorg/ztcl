@@ -3756,7 +3756,7 @@ pub const Interp = struct {
     }
 
     pub fn scriptOfValue(it: *Interp, v: Value, slot: ?*Cache) Error!*Script {
-        if (slot) |s| if (s.script) |sc| return sc;
+        if (slot) |s| if (s.getScript()) |sc| return sc;
         const text = try it.str(v);
         const key = it.textKey(text);
         if (slot == null and v == .str) {
@@ -3769,7 +3769,7 @@ pub const Interp = struct {
         }
         const sc = if (slot == null) try it.scriptOfText(text) else try it.compile(text);
         if (slot) |s| {
-            s.script = sc;
+            s.setScript(sc);
         } else if (v == .str) {
             // Strings live in the arena and do not change, so the address
             // and the length name the text.
@@ -3834,7 +3834,7 @@ pub const Interp = struct {
     /// The compiled expression of argument `i` of a command.
     pub fn exprOf(it: *Interp, argv: []const Value, i: usize, cmd: ?*Cmd) Error!*expr.Node {
         const slot = if (cmd) |c| slotOf(c, i) else null;
-        if (slot) |s| if (s.expr) |n| return n;
+        if (slot) |s| if (s.getExpr()) |n| return n;
         const v = argv[i];
         const text = try it.str(v);
         const key = it.textKey(text);
@@ -3854,7 +3854,7 @@ pub const Interp = struct {
             return e;
         };
         if (slot) |s| {
-            s.expr = n;
+            s.setExpr(n);
         } else if (v == .str) {
             try it.caches.expr.put(it.heap.backing, key, n);
         }
@@ -4047,9 +4047,9 @@ pub const Interp = struct {
             return one;
         }
         if (w.kind == .lit and v == .str) {
-            if (slot) |sl| if (sl.items) |items| return items;
+            if (slot) |sl| if (sl.getItems()) |items| return items;
             const items = try it.parseList(v);
-            if (slot) |sl| sl.items = items;
+            if (slot) |sl| try sl.setItems(it.alloc(), items);
             return items;
         }
         return it.list(v);
@@ -4229,12 +4229,12 @@ pub const Interp = struct {
                 }
             },
             .expr => {
-                const n = c.cache[1].expr orelse return null;
+                const n = c.cache[1].getExpr() orelse return null;
                 const v = try expr.eval(it, n);
                 return try expr.numberForm(it, v);
             },
             .if_then, .if_else => {
-                const n = c.cache[1].expr orelse return null;
+                const n = c.cache[1].getExpr() orelse return null;
                 if (try expr.truthy(it, try expr.eval(it, n))) {
                     return try it.evalScript(try it.slotScript(c, 2));
                 }
@@ -4547,7 +4547,7 @@ pub const Interp = struct {
         const inner = it.err.log_cmd orelse return c.line;
         const at = @intFromPtr(inner);
         for (c.cache, 0..) |slot, k| {
-            const sc = slot.script orelse continue;
+            const sc = slot.getScript() orelse continue;
             if (k >= c.words.len or sc.cmds.len == 0) continue;
             const lo = @intFromPtr(sc.cmds.ptr);
             if (at >= lo and at < lo + sc.cmds.len * @sizeOf(Cmd)) return c.words[k].line + it.err.proc_line -| 1;

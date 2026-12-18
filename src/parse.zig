@@ -52,12 +52,53 @@ pub const Word = struct {
 
 pub const ContWord = scan.ContWord;
 
-/// The compiled forms of the literal text of one word.
+/// The compiled form of the literal text of one word: a script, an
+/// expression, or the items of a literal word with `{*}` (ztcl#2222).
+/// One word of 8 bytes: the address, with the kind in its low two bits.
+/// A word holds one form, and a form of another kind takes its place.
+/// Three fields of 32 bytes for each word of each command were 9% of
+/// the live bytes of a compiled script (#2534). An address with a low
+/// bit set is still inside its block, so the collector keeps the block.
 pub const Cache = struct {
-    script: ?*Script = null,
-    expr: ?*expr.Node = null,
-    /// The items of a literal word with `{*}` (ztcl#2222).
-    items: ?[]const Value = null,
+    bits: usize = 0,
+
+    const kind_mask: usize = 3;
+    const as_script: usize = 1;
+    const as_expr: usize = 2;
+    const as_items: usize = 3;
+
+    fn get(c: Cache, comptime T: type, kind: usize) ?*T {
+        if (c.bits & kind_mask != kind) return null;
+        return @ptrFromInt(c.bits & ~kind_mask);
+    }
+
+    pub fn getScript(c: Cache) ?*Script {
+        return c.get(Script, as_script);
+    }
+
+    pub fn setScript(c: *Cache, s: *Script) void {
+        c.bits = @intFromPtr(s) | as_script;
+    }
+
+    pub fn getExpr(c: Cache) ?*expr.Node {
+        return c.get(expr.Node, as_expr);
+    }
+
+    pub fn setExpr(c: *Cache, n: *expr.Node) void {
+        c.bits = @intFromPtr(n) | as_expr;
+    }
+
+    pub fn getItems(c: Cache) ?[]const Value {
+        const p = c.get([]const Value, as_items) orelse return null;
+        return p.*;
+    }
+
+    /// Keeps `list` in a block of `a`.
+    pub fn setItems(c: *Cache, a: Allocator, list: []const Value) Allocator.Error!void {
+        const p = try a.create([]const Value);
+        p.* = list;
+        c.bits = @intFromPtr(p) | as_items;
+    }
 };
 
 pub const Cmd = struct {

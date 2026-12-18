@@ -446,8 +446,8 @@ fn lineIn(s: *const Script, x: *const Cmd, depth: u32) ?i64 {
     for (s.cmds) |*c| {
         for (c.words, 0..) |*w, k| {
             const slot = c.cache[k];
-            if (slot.script) |inner| if (lineIn(inner, x, depth + 1)) |l| return @as(i64, w.line) - 1 + l + contsBefore(c, k, inner.text, x);
-            if (slot.expr) |n| if (lineInNode(n, x, depth + 1)) |l| return @as(i64, w.line) - 1 + l;
+            if (slot.getScript()) |inner| if (lineIn(inner, x, depth + 1)) |l| return @as(i64, w.line) - 1 + l + contsBefore(c, k, inner.text, x);
+            if (slot.getExpr()) |n| if (lineInNode(n, x, depth + 1)) |l| return @as(i64, w.line) - 1 + l;
             switch (w.kind) {
                 .lit => {},
                 .single => |p| if (lineInPart(p, x, depth)) |l| return l,

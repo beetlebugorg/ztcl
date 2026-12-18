@@ -185,7 +185,8 @@ fn effect(code: *const Code, pc: u32) ?Effect {
         .access => return switch (i.x) {
             0, 2, 6 => .{ .need = 1, .push = 1 },
             1, 3, 4, 5 => .{ .need = 2, .push = 1 },
-            // 8, `lrange_assign`, runs as `lrange` in the JIT (#2487).
+            // 8, `lrange_assign`: the list, or the integer 0 when the
+            // names are written (#2487).
             7, 8 => .{ .need = 3, .push = 1 },
             else => null,
         },
