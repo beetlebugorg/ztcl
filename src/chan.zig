@@ -610,7 +610,18 @@ fn fillMore(it: *Interp, c: *Channel) Error!Fill {
             if (c.rbuf.items.len == old) return .eof;
             return .data;
         },
-        .again => return .again,
+        .again => {
+            // A socket of the network table of an embedder (TclOS) gives
+            // `.again` also in blocking mode, where a socket of a host
+            // blocks in its read: wait for the data here, as `flushOut`
+            // waits for room.
+            if (comptime sys.network_service_build) if (c.blocking and c.kind != .udp and sys.isNetworkService(c.fd)) {
+                var w = [_]sys.Want{.{ .fd = c.fd, .read = true }};
+                sys.poll(it.alloc(), &w, -1);
+                return fillMore(it, c);
+            };
+            return .again;
+        },
         .err => |f| {
             // A reset connection reads as the end of the data.
             // A PTY whose other side closed reads EIO on Linux.

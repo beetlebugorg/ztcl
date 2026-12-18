@@ -374,6 +374,11 @@ pub const NetworkService = struct {
 
 pub var network_service: ?*const NetworkService = null;
 
+/// True when FD is a socket of the network table of the embedder.
+pub fn isNetworkService(fd: Fd) bool {
+    return networkService(fd) != null;
+}
+
 fn networkService(fd: Fd) ?*const NetworkService {
     const n = network_service orelse return null;
     return if (n.owns(fd)) n else null;
