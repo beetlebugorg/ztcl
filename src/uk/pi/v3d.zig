@@ -467,6 +467,10 @@ fn start(target: u32, width: u32, height: u32, clear: [4]u8, n: usize, tiles: ?[
     bl.b(@intCast(ht));
     bl.b(0x04); // the binner sets up the tile state itself
     bl.b(op_start_binning);
+    // The binner keeps the primitive list format from job to job, so each
+    // list sets it, as Mesa does: 16-bit indexes, triangles.
+    bl.b(56);
+    bl.b(0x32);
     bl.b(op_clip_window);
     bl.h(0);
     bl.h(0);
