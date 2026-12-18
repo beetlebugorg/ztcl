@@ -1586,6 +1586,15 @@ const Compiler = struct {
             try c.lits.append(c.a, .{ .str = arm.pat });
             tests[k] = try c.emit(.{ .op = .str_eq_jump, .x = @intFromBool(glob), .a = @intCast(c.lits.items.len - 1) });
         }
+        // A long exact chain: the head gets the hashes of the patterns.
+        const count = arms.items.len - @intFromBool(has_default);
+        if (!glob and count >= switch_table) {
+            const hashes = try c.a.alloc(u32, count);
+            for (hashes, arms.items[0..count]) |*h, arm| h.* = textHash(arm.pat);
+            const head = &c.ins.items[tests[0]];
+            head.x = 2;
+            head.c = try c.addTable(hashes);
+        }
         var ends: std.ArrayList(u32) = .empty;
         var default_jump: u32 = no_target;
         if (has_default) {
@@ -3219,13 +3228,39 @@ pub inline fn opStrEqJump(comptime named: Named, it: *Interp, f: *Frame, code: *
     _ = .{ named, f };
     const top = stack[sp - 1];
     const lit = code.lits[i.a].str;
-    if (i.x == 0 and top == .str) return sameText(top.str, lit);
+    if (i.x != 1 and top == .str) return sameText(top.str, lit);
     var buf: [24]u8 = undefined;
     const s: []const u8 = if (top == .int) value.writeInt(&buf, top.int) else try it.str(top);
     // `switch -glob`: the match of the command, with its compute units.
-    if (i.x != 0) return @import("cmds.zig").globSteps(it, lit, s, false);
+    if (i.x == 1) return @import("cmds.zig").globSteps(it, lit, s, false);
     return sameText(s, lit);
 }
+
+/// The head of a chain of exact tests (`str_eq_jump` with `x` 2): the
+/// count of instructions to skip to the one test of the chain whose
+/// pattern can equal the string at the top, or past the chain when none
+/// can. Table `c` has the hash of each pattern (`textHash`), and the tests
+/// follow the head. 0 runs the test of the head. Only the interpreter
+/// reads the table; the JIT runs the head as a plain test (#2487).
+noinline fn strSwitch(it: *Interp, code: *const Code, stack: [*]Value, sp: u32, i: *const Ins) u32 {
+    _ = it;
+    const top = stack[sp - 1];
+    if (top != .str) return 0;
+    const h = textHash(top.str);
+    const hashes = code.tables[i.c];
+    for (hashes, 0..) |x, k| {
+        if (x == h) return @intCast(k);
+    }
+    return @intCast(hashes.len);
+}
+
+/// The hash of a pattern of `switch` for `strSwitch`.
+pub fn textHash(s: []const u8) u32 {
+    return @truncate(std.hash.Wyhash.hash(0, s));
+}
+
+/// The fewest exact tests of a `switch` that get a table (`strSwitch`).
+const switch_table = 4;
 
 /// True when the two strings have the same bytes. A pattern of `switch`
 /// is short, so the bytes compare inline.
@@ -4014,6 +4049,14 @@ fn exec(comptime named: Named, it: *Interp, code: *const Code, stack: [*]Value, 
                 continue :sw i.op;
             },
             .str_eq_jump => {
+                if (i.x == 2) {
+                    const skip = strSwitch(it, code, stack, sp, i);
+                    if (skip != 0) {
+                        ip += skip;
+                        i = &ip[0];
+                        continue :sw i.op;
+                    }
+                }
                 if (try opStrEqJump(named, it, f, code, stack, sp, i)) {
                     ip = ins + i.b;
                 } else ip += 1;
