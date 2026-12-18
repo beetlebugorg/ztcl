@@ -30,37 +30,34 @@ pub fn io() Io {
     return Io.Threaded.global_single_threaded.io();
 }
 
-/// TclOS on the Pi: freestanding on aarch64. The OS has no source of
-/// random bytes for `Io.Threaded`, so the embedder gives one
-/// (`uk/pi/rng.zig`), for the keys of TLS. Each other call is that of
-/// `Io.Threaded`.
+/// TclOS on the Pi: freestanding on aarch64. `Io.Threaded` needs an OS,
+/// so the `Io` of TclOS is `Io.failing` with the calls that the TLS code
+/// needs from the embedder: random bytes (`uk/pi/rng.zig`) for its keys,
+/// and the clocks for the dates of a certificate.
 const bare = builtin.os.tag == .freestanding and builtin.cpu.arch == .aarch64;
 pub var bare_random: ?*const fn (buf: []u8) void = null;
 /// The Unix time in ns, or null while the OS does not know it (TclOS
 /// learns it over SNTP).
 pub var bare_real_ns: ?*const fn () ?i64 = null;
+/// The ns since the start of the board.
+pub var bare_mono_ns: ?*const fn () i64 = null;
 
-var bare_vtable: Io.VTable = undefined;
-var bare_ready = false;
+const bare_vtable: Io.VTable = v: {
+    var t = Io.failing.vtable.*;
+    t.random = bareRandom;
+    t.randomSecure = bareRandomSecure;
+    t.now = bareNow;
+    break :v t;
+};
 
 fn bareIo() Io {
-    const base = Io.Threaded.global_single_threaded.io();
-    if (!bare_ready) {
-        bare_vtable = base.vtable.*;
-        bare_vtable.random = bareRandom;
-        bare_vtable.randomSecure = bareRandomSecure;
-        bare_base_now = base.vtable.now;
-        bare_vtable.now = bareNow;
-        bare_ready = true;
-    }
-    return .{ .userdata = base.userdata, .vtable = &bare_vtable };
+    return .{ .userdata = null, .vtable = &bare_vtable };
 }
 
-var bare_base_now: *const fn (?*anyopaque, Io.Clock) Io.Timestamp = undefined;
-
-fn bareNow(u: ?*anyopaque, clock: Io.Clock) Io.Timestamp {
+fn bareNow(_: ?*anyopaque, clock: Io.Clock) Io.Timestamp {
     if (clock == .real) if (bare_real_ns) |f| if (f()) |ns| return .{ .nanoseconds = ns };
-    return bare_base_now(u, clock);
+    const m = if (bare_mono_ns) |f| f() else 0;
+    return .{ .nanoseconds = m };
 }
 
 fn bareRandom(_: ?*anyopaque, buffer: []u8) void {

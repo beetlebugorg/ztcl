@@ -45,6 +45,7 @@ pub fn install() void {
     // here, while only core 0 runs.
     procio.bare_random = rng.fill;
     procio.bare_real_ns = realNs;
+    procio.bare_mono_ns = monoNs;
     roots.bare_pem = @embedFile("roots.pem");
     _ = procio.io();
 }
@@ -106,6 +107,10 @@ fn poll(wants: []sys.Want, timeout_ms: i32) void {
         if (timeout_ms > 0 and now() - t0 >= @as(i64, timeout_ms) * 1000) return;
         smp.rest(step_us);
     }
+}
+
+fn monoNs() i64 {
+    return now() * 1000;
 }
 
 fn connectTo(addr: sys.Addr, wait: bool) sys.SockResult {
