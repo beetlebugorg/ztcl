@@ -3587,7 +3587,8 @@ pub const Interp = struct {
     }
 
     pub fn compile(it: *Interp, text: []const u8) Error!*Script {
-        var p: Parser = .{ .a = it.alloc(), .src = text, .join_halves = it.tcl == .v8_6, .tcl9 = it.tcl != .v8_6 };
+        var p: Parser = .{ .a = it.alloc(), .tmp = it.heap.eagerAllocator(), .src = text, .join_halves = it.tcl == .v8_6, .tcl9 = it.tcl != .v8_6 };
+        defer p.deinit();
         return p.parseScript(false) catch |e| switch (e) {
             error.OutOfMemory => return error.OutOfMemory,
             error.TclError => return it.syntaxScript(&p),

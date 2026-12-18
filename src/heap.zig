@@ -580,6 +580,15 @@ pub const Heap = struct {
         return .{ .ptr = h, .vtable = &.{ .alloc = alloc, .resize = resize, .remap = remap, .free = free } };
     }
 
+    /// An allocator whose `free` frees a small block at once, for a list
+    /// that only its owner reads, such as a list of the parser that
+    /// grows. Each step of growth then fills the hole of the last step,
+    /// where `free` of `allocator` leaves a hole until a collection
+    /// (#2534).
+    pub fn eagerAllocator(h: *Heap) Allocator {
+        return .{ .ptr = h, .vtable = &.{ .alloc = alloc, .resize = resize, .remap = remap, .free = freeNow } };
+    }
+
     /// Allocates a span record with its two bitmaps after it.
     fn makeSpan(h: *Heap, words: usize, t: Span) ?*Span {
         const raw = h.backing.rawAlloc(span_bits_at + words * 32, record_align, 0) orelse return null;
@@ -992,6 +1001,25 @@ pub const Heap = struct {
     }
 
     fn free(_: *anyopaque, _: []u8, _: Alignment, _: usize) void {}
+
+    fn freeNow(ctx: *anyopaque, memory: []u8, _: Alignment, _: usize) void {
+        const h: *Heap = @ptrCast(@alignCast(ctx));
+        if (memory.len == 0) return;
+        const s = h.find(@intFromPtr(memory.ptr)) orelse return;
+        if (s.large) {
+            if (@intFromPtr(memory.ptr) != s.base) return;
+            _ = h.spans.orderedRemove(h.lowerBound(s.base));
+            h.last = null;
+            h.bytes -= s.len;
+            h.freeSpan(s);
+            return;
+        }
+        const i = (@intFromPtr(memory.ptr) - s.base) / s.size;
+        if (fill_dead) @memset(@as([*]u8, @ptrFromInt(s.base + i * s.size))[0..s.size], dead_byte);
+        const w = i >> 6;
+        s.free[w] |= @as(u64, 1) << @intCast(i & 63);
+        if (w < s.cursor) s.cursor = @intCast(w);
+    }
 };
 
 // ---- The mark and the sweep ----

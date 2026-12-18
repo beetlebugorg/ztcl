@@ -38,6 +38,11 @@ pub fn Parser(comptime B: type) type {
         pub const Parts = PartsOf(Part);
 
         a: Allocator,
+        /// The allocator of the lists that grow, or null for `a`. Its
+        /// `free` frees a block (`Heap.eagerAllocator`), and the result keeps
+        /// exact copies in `a`: with `a` alone, each step of growth
+        /// stayed as a hole in a page until a collection (#2534).
+        tmp: ?Allocator = null,
         src: []const u8,
         pos: usize = 0,
         /// The buffers of the word and the command that the parser reads
@@ -111,6 +116,24 @@ pub fn Parser(comptime B: type) type {
 
         /// Parses commands to the end of the text, or to the `]` that closes
         /// a command substitution when `bracket` is true.
+        /// Frees the spare buffers, when `tmp` is set.
+        pub fn deinit(p: *Self) void {
+            if (p.tmp == null) return;
+            p.spare_text.deinit(p.grow());
+            p.spare_parts.deinit(p.grow());
+            p.spare_words.deinit(p.grow());
+        }
+
+        fn grow(p: *const Self) Allocator {
+            return p.tmp orelse p.a;
+        }
+
+        /// The items of a list of `tmp`, as an exact copy in `a`.
+        fn keep(p: *const Self, comptime T: type, items: []const T) Allocator.Error![]T {
+            if (p.tmp == null or items.len == 0) return @constCast(items);
+            return p.a.dupe(T, items);
+        }
+
         pub fn parseScript(p: *Self, bracket: bool) PError!*Script {
             if (p.depth >= max_depth) return p.fail("too many nested command substitutions");
             const open = p.pos -| 1;
@@ -164,6 +187,7 @@ pub fn Parser(comptime B: type) type {
                 p.spare_words = .empty;
                 defer {
                     words.clearRetainingCapacity();
+                    if (p.tmp != null) p.spare_words.deinit(p.grow());
                     p.spare_words = words;
                 }
                 var conts: std.ArrayList(ContWord) = .empty;
@@ -195,22 +219,24 @@ pub fn Parser(comptime B: type) type {
                     // A braced word ends with its braces, so the source of the
                     // parser is the source of this word.
                     if (p.cont_source) |src| if (B.isLit(w) and p.pos > 0 and p.src[p.pos - 1] == '}') {
-                        try conts.append(p.a, .{ .word = @intCast(words.items.len), .source = src });
+                        try conts.append(p.grow(), .{ .word = @intCast(words.items.len), .source = src });
                     };
                     text_end = p.pos;
                     has_expand = has_expand or B.expandOf(w);
-                    try words.append(p.a, w);
+                    try words.append(p.grow(), w);
                 }
                 if (words.items.len == 0) continue;
                 // The command keeps an exact copy of its words: the list
                 // grows with room to spare, which a long script would keep
                 // for each command (#2482).
                 const exact = try p.a.dupe(Word, words.items);
-                try list.append(p.a, try B.cmd(p.a, exact, line, has_expand, p.src[text_start..text_end], conts.items));
+                try list.append(p.grow(), try B.cmd(p.a, exact, line, has_expand, p.src[text_start..text_end], try p.keep(ContWord, conts.items)));
+                if (p.tmp != null) conts.deinit(p.grow());
             }
             // An exact copy of the commands too: the list grows with room
             // to spare, half of the bytes of a short script (#2534).
             const cmds = try p.a.dupe(Cmd, list.items);
+            if (p.tmp != null) list.deinit(p.grow());
             return B.script(p.a, cmds, p.src);
         }
 
@@ -254,12 +280,16 @@ pub fn Parser(comptime B: type) type {
                 }
                 return B.litWord(expand, text);
             }
-            var parts: Parts = .{ .a = p.a, .buf = p.spare_text, .list = p.spare_parts };
+            var parts: Parts = .{ .a = p.grow(), .keep = p.a, .buf = p.spare_text, .list = p.spare_parts };
             p.spare_text = .empty;
             p.spare_parts = .empty;
             defer {
                 parts.buf.clearRetainingCapacity();
                 parts.list.clearRetainingCapacity();
+                if (p.tmp != null) {
+                    p.spare_text.deinit(parts.a);
+                    p.spare_parts.deinit(parts.a);
+                }
                 p.spare_text = parts.buf;
                 p.spare_parts = parts.list;
             }
@@ -480,7 +510,7 @@ pub fn Parser(comptime B: type) type {
                 };
                 if (run_end > p.pos) {
                     if (tokens) out.text(p.pos, run_end);
-                    try parts.buf.appendSlice(p.a, p.src[p.pos..run_end]);
+                    try parts.buf.appendSlice(parts.a, p.src[p.pos..run_end]);
                     p.pos = run_end;
                     continue;
                 }
@@ -499,7 +529,7 @@ pub fn Parser(comptime B: type) type {
                             return p.fail("invalid character in array index");
                         }
                         if (tokens) out.text(p.pos, p.pos + 1);
-                        try parts.buf.append(p.a, c);
+                        try parts.buf.append(parts.a, c);
                         p.pos += 1;
                         continue;
                     },
@@ -509,13 +539,13 @@ pub fn Parser(comptime B: type) type {
                     if (mode != .quote and mode != .all and mode != .index and p.atBsNewline()) return;
                     if (p.pos + 1 < p.src.len and p.src[p.pos + 1] == '\n') p.line += 1;
                     const from = p.pos;
-                    p.pos = try value.backslashHalves(p.a, p.src, p.pos, &parts.buf, p.join_halves);
+                    p.pos = try value.backslashHalves(parts.a, p.src, p.pos, &parts.buf, p.join_halves);
                     if (tokens) out.backslash(from, p.pos);
                 } else if (c == '$') {
                     if (try p.varOut(O, out)) |v| {
                         try parts.add(.{ .variable = v });
                     } else {
-                        try parts.buf.append(p.a, '$');
+                        try parts.buf.append(parts.a, '$');
                         p.pos += 1;
                     }
                 } else if (c == '[') {
@@ -527,7 +557,7 @@ pub fn Parser(comptime B: type) type {
                 } else {
                     if (c == '\n') p.line += 1;
                     if (tokens) out.text(p.pos, p.pos + 1);
-                    try parts.buf.append(p.a, c);
+                    try parts.buf.append(parts.a, c);
                     p.pos += 1;
                 }
             }
@@ -586,7 +616,7 @@ pub fn Parser(comptime B: type) type {
                 defer p.index_depth -= 1;
                 if (tokens) out.varName(start, i);
                 p.pos = i + 1;
-                var parts: Parts = .{ .a = p.a };
+                var parts: Parts = .{ .a = p.grow(), .keep = p.a };
                 const paren = p.index_paren;
                 p.index_paren = i;
                 defer p.index_paren = paren;
@@ -598,7 +628,9 @@ pub fn Parser(comptime B: type) type {
                 }
                 p.pos += 1;
                 if (tokens) out.varEnd(t, p.pos);
-                return .{ .name = p.src[start..i], .index = try parts.finish() };
+                const index = try p.keep(Part, try parts.finish());
+                if (p.tmp != null) parts.deinit();
+                return .{ .name = p.src[start..i], .index = index };
             }
             if (i == start) {
                 if (tokens) out.varNone(t);
@@ -619,6 +651,8 @@ pub fn PartsOf(comptime Part: type) type {
     return struct {
         const Self = @This();
         a: Allocator,
+        /// The allocator of the literals, or null for `a`.
+        keep: ?Allocator = null,
         buf: std.ArrayList(u8) = .empty,
         list: std.ArrayList(Part) = .empty,
 
@@ -626,7 +660,7 @@ pub fn PartsOf(comptime Part: type) type {
             if (s.buf.items.len > 0) {
                 // The buffer stays for the next run: each literal gets an
                 // exact copy (#2482).
-                try s.list.append(s.a, .{ .lit = try s.a.dupe(u8, s.buf.items) });
+                try s.list.append(s.a, .{ .lit = try (s.keep orelse s.a).dupe(u8, s.buf.items) });
                 s.buf.clearRetainingCapacity();
             }
         }
@@ -634,6 +668,11 @@ pub fn PartsOf(comptime Part: type) type {
         pub fn add(s: *Self, part: Part) !void {
             try s.flush();
             try s.list.append(s.a, part);
+        }
+
+        pub fn deinit(s: *Self) void {
+            s.buf.deinit(s.a);
+            s.list.deinit(s.a);
         }
 
         pub fn finish(s: *Self) ![]const Part {
