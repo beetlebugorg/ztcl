@@ -432,7 +432,7 @@ fn has(list: []const *Timer, t: *Timer) ?usize {
     return std.mem.indexOfScalar(*Timer, list, t);
 }
 
-const chan_ok = sys.supported or sys.net_driver_build;
+const chan_ok = sys.supported or sys.network_service_build;
 
 /// One pass of the loop. Gives true when a script ran. With `wait`, it
 /// blocks until a script can run, and gives false only when no timer

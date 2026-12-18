@@ -2882,7 +2882,7 @@ pub const Interp = struct {
             }
         }
         // WASI preview 1 has no sockets.
-        if (comptime chan_supported and @import("builtin").os.tag != .wasi and (!on_free or @import("sys.zig").net_driver_build) and features.on("socket")) {
+        if (comptime chan_supported and @import("builtin").os.tag != .wasi and (!on_free or @import("sys.zig").network_service_build) and features.on("socket")) {
             if (new & @backingInt(Capability.socket) != 0) {
                 try it.register("socket", @import("sock.zig").cmdSocket);
                 try it.register("ztcl::socket", @import("udp.zig").cmdSocket);

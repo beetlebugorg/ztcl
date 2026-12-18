@@ -352,13 +352,13 @@ const is_wasi = builtin.os.tag == .wasi;
 /// descriptors of `memfs.zig` work, and each other call fails.
 const is_free = builtin.os.tag == .freestanding;
 /// TclOS on the Pi: freestanding on aarch64. Its embedder gives the
-/// network through `net_driver` (the TCP of the board).
-pub const net_driver_build = is_free and builtin.cpu.arch == .aarch64;
+/// network through `network_service` (the TCP of the board).
+pub const network_service_build = is_free and builtin.cpu.arch == .aarch64;
 
 /// The network of a freestanding embedder, which sets it before the
 /// first interpreter. The descriptors of the network are those for
 /// which `owns` is true. `resolve` writes at most `out.len` addresses.
-pub const NetDriver = struct {
+pub const NetworkService = struct {
     owns: *const fn (fd: Fd) bool,
     read: *const fn (fd: Fd, buf: []u8) IoResult,
     write: *const fn (fd: Fd, buf: []const u8) IoResult,
@@ -369,10 +369,10 @@ pub const NetDriver = struct {
     resolve: *const fn (host: []const u8, out: []Addr) usize,
 };
 
-pub var net_driver: ?*const NetDriver = null;
+pub var network_service: ?*const NetworkService = null;
 
-fn netDriver(fd: Fd) ?*const NetDriver {
-    const n = net_driver orelse return null;
+fn networkService(fd: Fd) ?*const NetworkService {
+    const n = network_service orelse return null;
     return if (n.owns(fd)) n else null;
 }
 pub const wasi_p3 = is_wasi and @hasDecl(@import("root"), "ztcl_wasi_p3");
@@ -383,7 +383,7 @@ pub const supported = builtin.os.tag == .linux or is_win or on_mac or is_wasi;
 /// The targets with the channel commands: the targets of `supported`,
 /// and wasm32-freestanding with `-Dmemfs=true`, with the files of
 /// `memfs.zig` only.
-pub const channels = supported or (is_free and memfs_on) or net_driver_build;
+pub const channels = supported or (is_free and memfs_on) or network_service_build;
 /// `-Dmemfs=true` of build.zig.
 pub const memfs_on = blk: {
     const o = @import("build_options");
@@ -456,7 +456,7 @@ pub const IoResult = union(enum) {
 
 pub fn read(fd: Fd, buf: []u8) IoResult {
     if (memfs.isMem(fd)) return memfs.read(fd, buf);
-    if (comptime net_driver_build) if (netDriver(fd)) |n| return n.read(fd, buf);
+    if (comptime network_service_build) if (networkService(fd)) |n| return n.read(fd, buf);
     if (comptime is_free) return .{ .err = .{ .name = "ENOSYS", .text = "function not implemented" } };
     if (comptime is_win) return win.read(fd, buf);
     if (comptime is_wasi) return wasi.read(fd, buf);
@@ -510,7 +510,7 @@ pub fn writeFile(fd: Fd, buf: []const u8) FileRead {
 
 pub fn write(fd: Fd, buf: []const u8) IoResult {
     if (memfs.isMem(fd)) return memfs.write(fd, buf);
-    if (comptime net_driver_build) if (netDriver(fd)) |n| return n.write(fd, buf);
+    if (comptime network_service_build) if (networkService(fd)) |n| return n.write(fd, buf);
     if (comptime is_free) return .{ .err = .{ .name = "ENOSYS", .text = "function not implemented" } };
     if (comptime is_win) return win.write(fd, buf);
     if (comptime is_wasi) return wasi.write(fd, buf);
@@ -529,7 +529,7 @@ pub fn write(fd: Fd, buf: []const u8) IoResult {
 
 pub fn close(fd: Fd) void {
     if (memfs.isMem(fd)) return memfs.close(fd);
-    if (comptime net_driver_build) if (netDriver(fd)) |n| return n.close(fd);
+    if (comptime network_service_build) if (networkService(fd)) |n| return n.close(fd);
     if (comptime is_free) return;
     if (comptime is_win) return win.close(fd);
     if (comptime is_wasi) return wasi.close(fd);
@@ -635,7 +635,7 @@ pub fn poll(a: std.mem.Allocator, wants: []Want, timeout_ms: i32) void {
 }
 
 fn pollHost(a: std.mem.Allocator, wants: []Want, timeout_ms: i32) void {
-    if (comptime net_driver_build) if (net_driver) |n| return n.poll(wants, timeout_ms);
+    if (comptime network_service_build) if (network_service) |n| return n.poll(wants, timeout_ms);
     if (comptime is_free) return;
     if (comptime is_win) return win.poll(a, wants, timeout_ms);
     if (comptime is_wasi) return wasi.poll(a, wants, timeout_ms);
@@ -750,7 +750,7 @@ pub fn listenAt(addr: Addr, reuse: bool) SockResult {
 /// and `connectError` gives its end. The caller checks the address
 /// against the network policy first.
 pub fn connectTo(addr: Addr, mine: ?Addr, wait: bool) SockResult {
-    if (comptime net_driver_build) if (net_driver) |n| return n.connectTo(addr, wait);
+    if (comptime network_service_build) if (network_service) |n| return n.connectTo(addr, wait);
     if (comptime is_free) return .{ .err = .{ .name = "ENOSYS", .text = "function not implemented" } };
     if (comptime is_win) return win.connectTo(addr, mine, wait);
     if (comptime is_wasi) return wasi.connectTo(addr, mine, wait);
@@ -912,7 +912,7 @@ pub fn parseAddr(text: []const u8) ?Addr {
 /// and the hosts file of the system. It sends no query to a name
 /// server: `sock.zig` calls `dns.zig` after its policy check.
 pub fn resolve(a: std.mem.Allocator, host: []const u8, out: *std.ArrayList(Addr)) std.mem.Allocator.Error!void {
-    if (comptime net_driver_build) if (net_driver) |n| {
+    if (comptime network_service_build) if (network_service) |n| {
         var got: [8]Addr = undefined;
         for (got[0..n.resolve(host, &got)]) |x| try out.append(a, x);
         return;
@@ -967,7 +967,7 @@ pub fn hostsMatch(a: std.mem.Allocator, text: []const u8, host: []const u8, out:
 
 /// The pending error of a socket, or null. The call clears the error.
 pub fn connectError(fd: Fd) ?Fail {
-    if (comptime net_driver_build) if (netDriver(fd)) |n| return n.connectError(fd);
+    if (comptime network_service_build) if (networkService(fd)) |n| return n.connectError(fd);
     if (comptime is_free) return .{ .name = "ENOSYS", .text = "function not implemented" };
     if (comptime is_win) return win.connectError(fd);
     if (comptime is_wasi) return wasi.connectError(fd);

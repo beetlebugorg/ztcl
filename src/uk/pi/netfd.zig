@@ -1,4 +1,4 @@
-//! The sockets of ztcl on the TCP of the board: the table `sys.NetDriver`
+//! The sockets of ztcl on the TCP of the board: the table `sys.NetworkService`
 //! over `tcp.zig`. With it, `socket`, `fileevent`, `http.tcl`, and TLS
 //! work on TclOS as on a host OS.
 //!
@@ -22,7 +22,7 @@ const connect_us: i64 = 30_000_000;
 const lookup_us: i64 = 6_000_000;
 const step_us: i64 = 200;
 
-pub const table: sys.NetDriver = .{
+pub const table: sys.NetworkService = .{
     .owns = owns,
     .read = read,
     .write = write,
@@ -36,7 +36,7 @@ pub const table: sys.NetDriver = .{
 /// Gives the sockets of the board to ztcl. Call it before the first
 /// interpreter.
 pub fn install() void {
-    sys.net_driver = &table;
+    sys.network_service = &table;
 }
 
 fn now() i64 {
