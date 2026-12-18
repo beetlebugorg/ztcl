@@ -60,10 +60,11 @@ Each task that starts in an area new to the team starts with research, before an
    - the rules that the code must keep, each with its source (a section, a table, or a page);
    - the known traps;
    - the parts that no document covers, and the test that measures each part;
-   - the open drivers or programs that the worker read for facts. Code with a copyleft license is a source of facts only: copy none of it.
+   - the open drivers or programs that the worker read, each with its license. Read only code with a permissive license (MIT, BSD, ISC, Apache-2.0, or public domain). Do not read code with a copyleft license (GPL, LGPL, AGPL, MPL), not even for facts, and do not read notes or summaries made from it. For a part that only copyleft code explains, measure the hardware or the program instead.
 3. A large or a risky area gets a deep research run (several research agents in parallel and one report) before the page.
-4. Each comment of the code that keeps a rule cites the source of the rule. A rule from a test names the test.
-5. A failure that shows a new rule adds the rule to the page, with the test that found it.
+4. A research agent gets the same rule of licenses in its brief.
+5. Each comment of the code that keeps a rule cites the source of the rule. A rule from a test names the test.
+6. A failure that shows a new rule adds the rule to the page, with the test that found it.
 
 A task in an area with a research page starts with a read of the page.
 
