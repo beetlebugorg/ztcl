@@ -38,10 +38,10 @@ pub const Dev = struct {
     readFn: *const fn (ctx: ?*anyopaque, lba: u32, buf: []u8) bool,
     writeFn: *const fn (ctx: ?*anyopaque, lba: u32, buf: []const u8) bool,
 
-    fn rd(d: Dev, lba: u32, buf: []u8) Error!void {
+    pub fn rd(d: Dev, lba: u32, buf: []u8) Error!void {
         if (!d.readFn(d.ctx, lba, buf)) return error.IoError;
     }
-    fn wr(d: Dev, lba: u32, buf: []const u8) Error!void {
+    pub fn wr(d: Dev, lba: u32, buf: []const u8) Error!void {
         if (!d.writeFn(d.ctx, lba, buf)) return error.IoError;
     }
 };
