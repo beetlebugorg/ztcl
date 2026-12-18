@@ -122,13 +122,14 @@ pub fn codeHash(code: *const vm.Code) u64 {
     for (code.ranges) |r| {
         h.int(r.start);
         h.int(r.end);
-        h.int(r.brk);
-        h.int(r.cont);
-        h.int(r.depth);
-        h.int(r.ctx);
-        h.int(r.word);
-        h.int(r.cmd != null);
-        h.int(r.loop != null);
+        const l = r.info();
+        h.int(l.brk);
+        h.int(l.cont);
+        h.int(l.depth);
+        h.int(l.ctx);
+        h.int(l.word);
+        h.int(r.cmd() != null);
+        h.int(l.loop != null);
     }
     h.int(code.hints.len);
     for (code.hints) |x| h.int(x);

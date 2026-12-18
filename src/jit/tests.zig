@@ -967,9 +967,9 @@ test "the verifier passes each proc of the benchmarks" {
                 if (ins.op != .foreach_next) continue;
                 foreach_seen += 1;
                 const r = for (code.ranges) |r| {
-                    if (r.cont == pc) break r;
+                    if (r.info().cont == pc) break r;
                 } else return error.NoRange;
-                try testing.expectEqual(r.depth, info.depth[pc]);
+                try testing.expectEqual(r.info().depth, info.depth[pc]);
             }
         }
     }
@@ -1188,10 +1188,13 @@ test "the verifier fails a Code that breaks one check" {
         }.f },
         // 10. break and continue targets.
         .{ .name = "range depth", .f = struct {
-            fn f(m: *Mutable, _: std.mem.Allocator) !void {
+            fn f(m: *Mutable, al: std.mem.Allocator) !void {
                 for (m.ranges) |*r| {
-                    if (r.brk != std.math.maxInt(u32)) {
-                        r.depth += 1;
+                    if (r.info().brk != std.math.maxInt(u32)) {
+                        const l = try al.create(vm.LoopRange);
+                        l.* = r.info().*;
+                        l.depth += 1;
+                        r.* = .ofLoop(r.start, r.end, l);
                         return;
                     }
                 }
@@ -1199,10 +1202,13 @@ test "the verifier fails a Code that breaks one check" {
             }
         }.f },
         .{ .name = "range target", .f = struct {
-            fn f(m: *Mutable, _: std.mem.Allocator) !void {
+            fn f(m: *Mutable, al: std.mem.Allocator) !void {
                 for (m.ranges) |*r| {
-                    if (r.brk != std.math.maxInt(u32)) {
-                        r.brk = @intCast(m.ins.len);
+                    if (r.info().brk != std.math.maxInt(u32)) {
+                        const l = try al.create(vm.LoopRange);
+                        l.* = r.info().*;
+                        l.brk = @intCast(m.ins.len);
+                        r.* = .ofLoop(r.start, r.end, l);
                         return;
                     }
                 }

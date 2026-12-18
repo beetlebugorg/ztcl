@@ -141,8 +141,8 @@ fn machineLines(it: *Interp, out: *std.ArrayList(u8), code: *const vm.Code, line
             } else if (!seen[ln.pc]) {
                 seen[ln.pc] = true;
                 for (rangesAt(code, ln.pc, &buf)) |r| {
-                    try out.print(a, "  # line {d}: ", .{r.cmd.?.line});
-                    try short(a, out, r.cmd.?.text);
+                    try out.print(a, "  # line {d}: ", .{r.cmd().?.line});
+                    try short(a, out, r.cmd().?.text);
                     try out.append(a, '\n');
                 }
                 try out.print(a, "  {d:>4} ", .{ln.pc});
@@ -198,7 +198,7 @@ fn rangesAt(code: *const vm.Code, pc: u32, buf: []*const vm.Range) []*const vm.R
         k -= 1;
         const r = &code.ranges[k];
         const here = (r.start == pc and !after_guard) or (guard and r.start == pc + 1);
-        if (!here or r.cmd == null or n == buf.len) continue;
+        if (!here or r.cmd() == null or n == buf.len) continue;
         buf[n] = r;
         n += 1;
     }
@@ -219,8 +219,8 @@ fn list(it: *Interp, out: *std.ArrayList(u8), t: Target) Error!void {
     var buf: [16]*const vm.Range = undefined;
     for (code.ins, 0..) |*ins, pc| {
         for (rangesAt(code, @intCast(pc), &buf)) |r| {
-            try out.print(a, "  # line {d}: ", .{r.cmd.?.line});
-            try short(a, out, r.cmd.?.text);
+            try out.print(a, "  # line {d}: ", .{r.cmd().?.line});
+            try short(a, out, r.cmd().?.text);
             try out.append(a, '\n');
         }
         try out.print(a, "  {d:>4} ", .{pc});
@@ -280,7 +280,7 @@ fn cmdTcl(it: *Interp, argv: []const Value, _: ?*interp.Cmd) Error!Value {
     const code = t.code;
     var out: std.ArrayList(u8) = .empty;
     var cmds: std.ArrayList(*const vm.Range) = .empty;
-    for (code.ranges) |*r| if (r.cmd != null) try cmds.append(a, r);
+    for (code.ranges) |*r| if (r.cmd() != null) try cmds.append(a, r);
     // The outer commands first, in the order of their start, as Tcl does.
     std.mem.sort(*const vm.Range, cmds.items, {}, struct {
         fn lt(_: void, x: *const vm.Range, y: *const vm.Range) bool {
@@ -299,9 +299,9 @@ fn cmdTcl(it: *Interp, argv: []const Value, _: ?*interp.Cmd) Error!Value {
     }
     try out.print(a, "  Commands {d}:\n", .{cmds.items.len});
     for (cmds.items, 1..) |r, k| {
-        const lo, const hi = srcRange(t.source, r.cmd.?.text);
+        const lo, const hi = srcRange(t.source, r.cmd().?.text);
         try out.print(a, "      {d}: pc {d}-{d}, src {d}-{d}        ", .{ k, r.start, r.end -| 1, lo, hi });
-        try short(a, &out, r.cmd.?.text);
+        try short(a, &out, r.cmd().?.text);
         try out.append(a, '\n');
     }
     for (code.ins, 0..) |*ins, pc| {
@@ -310,7 +310,7 @@ fn cmdTcl(it: *Interp, argv: []const Value, _: ?*interp.Cmd) Error!Value {
         for (cmds.items, 1..) |r, k| {
             if (!((r.start == pc and !after_guard) or (guard and r.start == pc + 1))) continue;
             try out.print(a, "  Command {d}: ", .{k});
-            try short(a, &out, r.cmd.?.text);
+            try short(a, &out, r.cmd().?.text);
             try out.append(a, '\n');
         }
         try out.print(a, "    ({d}) ", .{pc});

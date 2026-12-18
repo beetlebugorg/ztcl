@@ -200,12 +200,39 @@ pub const Ins = extern struct {
 
 const no_target = std.math.maxInt(u32);
 
-/// A part of the instructions that belongs to a command or a loop.
+/// A part of the instructions that belongs to a command or a loop: 16
+/// bytes. `ref` is the command for the error trace, or the address of
+/// the `LoopRange` of a loop body with its low bit set. Most ranges are of a
+/// command, so the fields of a loop take no room in them: 48 bytes for
+/// each range were 7% of the live bytes of a compiled script (#2534).
 pub const Range = struct {
     start: u32,
     end: u32,
-    /// The command for the error trace, or null for a loop body.
-    cmd: ?*Cmd = null,
+    ref: usize = 0,
+
+    pub fn ofCmd(start: u32, end: u32, c: *Cmd) Range {
+        return .{ .start = start, .end = end, .ref = @intFromPtr(c) };
+    }
+
+    pub fn ofLoop(start: u32, end: u32, l: *LoopRange) Range {
+        return .{ .start = start, .end = end, .ref = @intFromPtr(l) | 1 };
+    }
+
+    /// The command of the range, or null for a loop body.
+    pub fn cmd(r: Range) ?*Cmd {
+        if (r.ref & 1 != 0) return null;
+        return @ptrFromInt(r.ref);
+    }
+
+    /// The loop of the range. A range of a command has no target.
+    pub fn info(r: Range) *LoopRange {
+        if (r.ref & 1 == 0) return @constCast(&no_loop);
+        return @ptrFromInt(r.ref & ~@as(usize, 1));
+    }
+};
+
+/// The targets of `break` and `continue` in a loop body, and its context.
+pub const LoopRange = struct {
     brk: u32 = no_target,
     cont: u32 = no_target,
     depth: u32 = 0,
@@ -217,6 +244,8 @@ pub const Range = struct {
     /// The word of `loop` with the body, for `if_body`.
     word: u32 = 0,
 };
+
+const no_loop: LoopRange = .{};
 
 pub const Code = struct {
     ins: []const Ins,
@@ -588,6 +617,7 @@ const Compiler = struct {
         c.names.deinit(c.big);
         c.words.deinit(c.big);
         c.nodes.deinit(c.big);
+        for (c.ranges.items) |r| if (r.cmd() == null) c.big.destroy(r.info());
         c.ranges.deinit(c.big);
         c.colds.deinit(c.big);
         c.loops.deinit(c.big);
@@ -941,7 +971,7 @@ const Compiler = struct {
         _ = try c.emit(.{ .op = .invoke, .a = try c.site(cmd), .b = @intCast(cmd.words.len), .x = @intFromBool(drop) });
         c.depth = base;
         c.push(1);
-        try c.ranges.append(c.big, .{ .start = start, .end = c.here(), .cmd = cmd });
+        try c.ranges.append(c.big, .ofCmd(start, c.here(), cmd));
     }
 
     /// `set name(index) value`, where the word of the name starts with a
@@ -1409,9 +1439,29 @@ const Compiler = struct {
         return true;
     }
 
+    /// Adds the range of a loop body. Its `LoopRange` stays with the
+    /// list of ranges until `keepRanges`.
+    fn loopRange(c: *Compiler, start: u32, end: u32, l: LoopRange) Error!void {
+        const p = try c.big.create(LoopRange);
+        p.* = l;
+        try c.ranges.append(c.big, .ofLoop(start, end, p));
+    }
+
+    /// The ranges in `a`, each `LoopRange` with them: the collector
+    /// reads no block of `big`.
+    fn keepRanges(c: *Compiler, a: Allocator) Allocator.Error![]const Range {
+        const out = try a.dupe(Range, c.ranges.items);
+        for (out) |*r| if (r.cmd() == null) {
+            const l = try a.create(LoopRange);
+            l.* = r.info().*;
+            r.* = .ofLoop(r.start, r.end, l);
+        };
+        return out;
+    }
+
     /// Ends an inline form: adds its range and its general path.
     fn closeGuard(c: *Compiler, cmd: *Cmd, base: u32, g: u32, start: u32) Error!void {
-        try c.ranges.append(c.big, .{ .start = start, .end = c.here(), .cmd = cmd });
+        try c.ranges.append(c.big, .ofCmd(start, c.here(), cmd));
         try c.colds.append(c.big, .{ .guard = g, .site = try c.site(cmd), .back = c.here() });
         c.depth = base;
         c.push(1);
@@ -1752,7 +1802,7 @@ const Compiler = struct {
             c.depth = base;
             const at = c.here();
             try c.compileScriptAs(cl.body, use);
-            try c.ranges.append(c.big, .{ .start = at, .end = c.here(), .ctx = .if_body, .loop = cmd, .word = cl.word });
+            try c.loopRange(at, c.here(), .{ .ctx = .if_body, .loop = cmd, .word = cl.word });
             try ends.append(c.a, try c.emit(.{ .op = .jump }));
             c.patch(next);
             c.depth = base;
@@ -1760,7 +1810,7 @@ const Compiler = struct {
         if (other) |s| {
             const at = c.here();
             try c.compileScriptAs(s, use);
-            try c.ranges.append(c.big, .{ .start = at, .end = c.here(), .ctx = .if_body, .loop = cmd, .word = @intCast(w.len - 1) });
+            try c.loopRange(at, c.here(), .{ .ctx = .if_body, .loop = cmd, .word = @intCast(w.len - 1) });
         } else {
             _ = try c.emit(.{ .op = .push_empty });
             c.push(1);
@@ -1803,7 +1853,7 @@ const Compiler = struct {
         const end = c.here();
         for (loop.breaks.items) |j| c.ins.items[j].a = end;
         for (loop.conts.items) |j| c.ins.items[j].a = top;
-        try c.ranges.append(c.big, .{ .start = body_start, .end = body_end, .brk = end, .cont = top, .depth = base, .ctx = .while_body, .loop = cmd });
+        try c.loopRange(body_start, body_end, .{ .brk = end, .cont = top, .depth = base, .ctx = .while_body, .loop = cmd });
         _ = try c.emit(.{ .op = .push_empty });
         c.push(1);
         try c.closeGuard(cmd, base, g, start);
@@ -1820,7 +1870,7 @@ const Compiler = struct {
         const g = try c.emit(.{ .op = .guard });
         const start = c.here();
         try c.compileScript(first);
-        try c.ranges.append(c.big, .{ .start = start, .end = c.here(), .ctx = .for_start, .loop = cmd });
+        try c.loopRange(start, c.here(), .{ .ctx = .for_start, .loop = cmd });
         try c.emitPop();
         c.depth = base;
         const top = c.here();
@@ -1842,8 +1892,8 @@ const Compiler = struct {
         const end = c.here();
         for (loop.breaks.items) |j| c.ins.items[j].a = end;
         for (loop.conts.items) |j| c.ins.items[j].a = next_at;
-        try c.ranges.append(c.big, .{ .start = body_start, .end = body_end, .brk = end, .cont = next_at, .depth = base, .ctx = .for_body, .loop = cmd });
-        try c.ranges.append(c.big, .{ .start = next_at, .end = next_end, .brk = end, .depth = base, .ctx = .for_next, .loop = cmd });
+        try c.loopRange(body_start, body_end, .{ .brk = end, .cont = next_at, .depth = base, .ctx = .for_body, .loop = cmd });
+        try c.loopRange(next_at, next_end, .{ .brk = end, .depth = base, .ctx = .for_next, .loop = cmd });
         _ = try c.emit(.{ .op = .push_empty });
         c.push(1);
         try c.closeGuard(cmd, base, g, start);
@@ -1928,15 +1978,7 @@ const Compiler = struct {
         c.ins.items[top].b = end;
         for (loop.breaks.items) |j| c.ins.items[j].a = end;
         for (loop.conts.items) |j| c.ins.items[j].a = top;
-        try c.ranges.append(c.big, .{
-            .start = body_start,
-            .end = body_end,
-            .brk = end,
-            .cont = top,
-            .depth = state,
-            .ctx = if (pairs) .dict_for else if (collect) .lmap else .foreach,
-            .loop = cmd,
-        });
+        try c.loopRange(body_start, body_end, .{ .brk = end, .cont = top, .depth = state, .ctx = if (pairs) .dict_for else if (collect) .lmap else .foreach, .loop = cmd });
         _ = try c.emit(.{ .op = .pop });
         _ = try c.emit(.{ .op = .pop });
         c.depth = base;
@@ -1982,7 +2024,7 @@ pub fn compileProc(it: *Interp, p: *interp.Proc, s: *interp.Script) Error!*Code 
         .words = try a.dupe(*const Word, c.words.items),
         .nodes = try a.dupe(*const Node, c.nodes.items),
         .tables = try c.keepTables(a),
-        .ranges = try a.dupe(Range, c.ranges.items),
+        .ranges = try c.keepRanges(a),
         .names = try a.dupe([]const u8, c.names.items),
         .max_stack = c.max + 1,
         .params = params,
@@ -2049,7 +2091,7 @@ fn compileNamedAs(it: *Interp, s: *interp.Script, drop: bool) Error!*Code {
         .words = try a.dupe(*const Word, c.words.items),
         .nodes = try a.dupe(*const Node, c.nodes.items),
         .tables = try c.keepTables(a),
-        .ranges = try a.dupe(Range, c.ranges.items),
+        .ranges = try c.keepRanges(a),
         .names = try a.dupe([]const u8, c.names.items),
         .max_stack = c.max + 1,
         .params = 0,
@@ -2521,12 +2563,12 @@ inline fn runLoop(it: *Interp, code: *Code, jf: ?*jit.Fn, af: ?u32, stack: [*]Va
                     if (err != error.TclError) return err;
                     for (code.ranges) |r| {
                         if (pc < r.start or pc >= r.end) continue;
-                        if (r.cmd) |cmd| {
+                        if (r.cmd()) |cmd| {
                             _ = it.noteLine(cmd, err) catch {};
-                        } else if (r.loop) |lc| {
+                        } else if (r.info().loop) |lc| {
                             const last = lc.words.len - 1;
                             // The result is `err`.
-                            switch (r.ctx) {
+                            switch (r.info().ctx) {
                                 .none => {},
                                 .foreach => cmds.bodyContext(it, err, lc, last, true, "(\"foreach\" body line {d})") catch {},
                                 .lmap => cmds.bodyContext(it, err, lc, last, true, "(\"lmap\" body line {d})") catch {},
@@ -2535,7 +2577,7 @@ inline fn runLoop(it: *Interp, code: *Code, jf: ?*jit.Fn, af: ?u32, stack: [*]Va
                                 .for_body => cmds.bodyContext(it, err, lc, 4, false, "(\"for\" body line {d})") catch {},
                                 .for_start => cmds.bodyContext(it, err, lc, 1, false, "(\"for\" initial command)") catch {},
                                 .for_next => cmds.bodyContext(it, err, lc, 3, false, "(\"for\" loop-end command)") catch {},
-                                .if_body => cmds.ifBodyContext(it, lc, r.word),
+                                .if_body => cmds.ifBodyContext(it, lc, r.info().word),
                             }
                         }
                     }
@@ -2543,16 +2585,17 @@ inline fn runLoop(it: *Interp, code: *Code, jf: ?*jit.Fn, af: ?u32, stack: [*]Va
                 },
                 error.TclBreak, error.TclContinue => {
                     for (code.ranges) |r| {
-                        if (pc >= r.start and pc < r.end) if (r.cmd) |cmd| {
+                        if (pc >= r.start and pc < r.end) if (r.cmd()) |cmd| {
                             it.err.exc_cmd = cmd;
                             break;
                         };
                     }
                     const target = for (code.ranges) |r| {
-                        if (pc < r.start or pc >= r.end or r.cmd != null) continue;
-                        const t = if (e == error.TclBreak) r.brk else r.cont;
+                        if (pc < r.start or pc >= r.end or r.cmd() != null) continue;
+                        const l = r.info();
+                        const t = if (e == error.TclBreak) l.brk else l.cont;
                         if (t == no_target) continue;
-                        sp = r.depth;
+                        sp = l.depth;
                         break t;
                     } else return e;
                     // A loop caught it: no command keeps the trace of it.
@@ -2562,7 +2605,7 @@ inline fn runLoop(it: *Interp, code: *Code, jf: ?*jit.Fn, af: ?u32, stack: [*]Va
                 },
                 error.TclReturn, error.TclCustom => {
                     for (code.ranges) |r| {
-                        if (pc >= r.start and pc < r.end) if (r.cmd) |cmd| {
+                        if (pc >= r.start and pc < r.end) if (r.cmd()) |cmd| {
                             it.err.exc_cmd = cmd;
                             break;
                         };

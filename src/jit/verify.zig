@@ -461,14 +461,15 @@ pub fn verify(a: Allocator, code: *const Code) Allocator.Error!?Info {
     // The targets of `break` and `continue`.
     for (code.ranges) |r| {
         if (r.start > r.end or r.end > n) return null;
-        for ([_]u32{ r.brk, r.cont }) |t| {
+        const l = r.info();
+        for ([_]u32{ l.brk, l.cont }) |t| {
             if (t == no_target) continue;
-            if (t >= n or !reachable[t] or depth[t] != r.depth) return null;
-            const want = below(marks[t], r.depth);
+            if (t >= n or !reachable[t] or depth[t] != l.depth) return null;
+            const want = below(marks[t], l.depth);
             for (r.start..r.end) |pc| {
                 if (!reachable[pc]) continue;
-                if (depth[pc] < r.depth) return null;
-                if (!sameMarks(below(marks[pc], r.depth), want)) return null;
+                if (depth[pc] < l.depth) return null;
+                if (!sameMarks(below(marks[pc], l.depth), want)) return null;
             }
         }
     }

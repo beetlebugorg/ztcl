@@ -246,7 +246,7 @@ pub fn entries(a: Allocator, code: *const vm.Code, info: *const verify.Info) All
     errdefer list.deinit(a);
     try list.append(a, 0);
     for (code.ranges) |r| {
-        for ([_]u32{ r.brk, r.cont }) |t| {
+        for ([_]u32{ r.info().brk, r.info().cont }) |t| {
             if (t >= code.ins.len or !info.reachable[t]) continue;
             if (std.mem.indexOfScalar(u32, list.items, t) == null) try list.append(a, t);
         }
