@@ -70,7 +70,16 @@ Each step ends with a test on the board.
      - One HTTPS connection stays open for all queries, and answers stay in a cache for their TTL. SNTP needs no name. A program sees no change: `socket` and `http::geturl` resolve through the same table.
 8. **The run of a program**: a child interpreter from the manifest, the trial and the keep of a version, and the errors back to the model.
 9. **USB**: the host driver of the Pi (DWC2), then a HID keyboard and a gamepad.
-10. **Voice**: a USB microphone (USB audio), then the speech to text of an API. Sound out for the answers.
+10. **Voice: always on, and it costs nothing until it must.** The board listens all the time, and each stage below runs only when the stage before it fires. The audio never leaves the board, and no stage calls the model until the last one.
+    1. **The microphone**: an I2S MEMS microphone (such as the INMP441) on the PCM pins (GPIO 18 to 20), with DMA into a ring of 2 s in RAM. It needs no USB. A USB microphone comes after step 9.
+    2. **Voice activity** on the core of the sound, each 10 ms frame: the energy and the zero crossings against a floor that follows the room. Silence costs almost no CPU.
+    3. **The wake word**, only during speech: a small keyword model (MFCC features, a small CNN, under 100 KB) for "TclOS", or a name that the person picks.
+    4. **Local commands**, after the wake word: a small grammar ("stop", "run drums", "louder", "what time is it") that TclOS runs with no model.
+    5. **Speech to text on the board**, only for speech that is for the AI: a small model (Whisper tiny in int8, about 40 MB, or smaller), on the cores and the QPU.
+    6. **The model gets text**, never audio, and only when the person addressed it and no local command matched.
+    - The strip shows the state at all times: listening, heard, thinking. A mute command stops the microphone. The ring of audio stays in RAM and is overwritten after 2 s.
+    - Tcl: `tclos::voice listen -command CB` gives the events `wake`, `command TEXT` (matched local), `partial TEXT`, `final TEXT` (for the AI), and `error MSG`. `tclos::voice start` and `stop` give push to talk with the same events.
+    - Sound out for the answers.
 11. **The services** of `services.md` that remain: `audio`, the gamepad events, `bt`.
 12. **The hypervisor**: TclOS at EL2, programs in VMs at EL1, the service rings, and the shared read-only code pages. The Workshop moves into a VM.
 13. **The memory budget**: measure TclOS and a VM on the board, and cut until the targets hold.
