@@ -1,0 +1,2 @@
+<!-- area: TclOS -->
+- **TclOS keeps the Wi-Fi network on the card, and scans for networks** (ztcl#2530). The name and the password of the network are in `WIFI.TXT` on the boot card, not in the image of the kernel. The FAT code of the card can now make a small file in the root folder. The Wi-Fi driver scans the 2.4 GHz networks with the escan of the chip, and gives the name, the signal, the channel, and the security of each.
