@@ -27,6 +27,15 @@ const tag_info = 0x0000_8010;
 const tag_state = 0x0000_8011;
 pub const max_side = 64;
 
+/// The last answers of the firmware, for a status: the result of the
+/// call, the code of the buffer, the code of the tag, and its value.
+/// The flags of the state call: 1 for the coordinates of the frame
+/// buffer, 0 for those of the display.
+pub var flags: u32 = 1;
+
+pub var info_answer: [4]u32 = @splat(0);
+pub var state_answer: [4]u32 = @splat(0);
+
 var pixels: [max_side * max_side]u32 align(64) = @splat(0);
 
 /// The ARGB value of a round dot of SIDE pixels at (X, Y): COLOR inside,
@@ -66,15 +75,19 @@ pub fn setDot(side: u32, color: u32) bool {
     asm volatile ("dsb sy" ::: .{ .memory = true });
     const bus: u32 = @intCast(@intFromPtr(&pixels) | 0xC000_0000);
     var buf: [12]u32 align(16) = .{ 12 * 4, 0, tag_info, 24, 0, s, s, 0, bus, s / 2, s / 2, 0 };
-    return mailbox.call(&buf) and buf[5] == 0;
+    const ok = mailbox.call(&buf);
+    info_answer = .{ @intFromBool(ok), buf[1], buf[4], buf[5] };
+    return ok and buf[5] == 0;
 }
 
 /// Shows the cursor at (X, Y) in the coordinates of the frame buffer, or
 /// hides it. Gives false when the firmware refuses it.
 pub fn show(on: bool, x: u32, y: u32) bool {
     if (builtin.cpu.arch != .aarch64 or builtin.is_test) return true;
-    var buf: [10]u32 align(16) = .{ 10 * 4, 0, tag_state, 16, 0, @intFromBool(on), x, y, 1, 0 };
-    return mailbox.call(&buf) and buf[5] == 0;
+    var buf: [10]u32 align(16) = .{ 10 * 4, 0, tag_state, 16, 0, @intFromBool(on), x, y, flags, 0 };
+    const ok = mailbox.call(&buf);
+    state_answer = .{ @intFromBool(ok), buf[1], buf[4], buf[5] };
+    return ok and buf[5] == 0;
 }
 
 test "cursor: a dot is clear at the corner, solid at the middle, with a dark ring" {
