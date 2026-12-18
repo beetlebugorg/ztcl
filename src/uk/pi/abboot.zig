@@ -164,6 +164,7 @@ pub var note: []const u8 = "card not read";
 /// Runs at the start of the kernel, before the Wi-Fi and the other
 /// cores. It returns when this kernel runs on; a chain does not return.
 pub fn atStart() void {
+    readKeep();
     const t = timer.monoNow(null);
     const pm = pushMark().*;
     pushMark().* = .{ .magic = 0, .at = 0, .size = 0, .crc = 0 };
@@ -213,14 +214,54 @@ pub fn atStart() void {
 /// board resets too, and the fallback runs.
 pub fn keep(img: []const u8, others: u32, progress: ?bootfile.Progress) noreturn {
     chain.parkOthers(others);
+    var result: []const u8 = "no card";
     if (sdcard.attach()) {
         const dev = bootfile.sdDev();
         if (bootfile.writeInPlaceWith(dev, next_file, img, progress)) |_| {
-            _ = writeState(dev, .{ .state = .try_, .size = @intCast(img.len) });
-        } else |_| {}
+            result = if (writeState(dev, .{ .state = .try_, .size = @intCast(img.len) })) "kept" else "BOOT.TXT not written";
+        } else |e| {
+            result = @errorName(e);
+        }
         sdcard.detach();
     }
+    markKeep(result);
     watchdog.reset();
+}
+
+/// The result of the last `keep`, in RAM below the push mark: the reset
+/// of the watchdog keeps the RAM, so the next kernel reads it
+/// (`last_keep`, `tclos::boot`).
+const keep_addr: usize = 0x6_ff80;
+const keep_magic: u64 = 0x5045_454b_534f_4c43; // "CLOSKEEP"
+const KeepMark = extern struct { magic: u64, len: u64, text: [32]u8 };
+
+fn keepMark() *volatile KeepMark {
+    return @ptrFromInt(keep_addr);
+}
+
+fn markKeep(text: []const u8) void {
+    const k = keepMark();
+    const n = @min(text.len, 32);
+    for (0..n) |i| k.text[i] = text[i];
+    k.len = n;
+    k.magic = keep_magic;
+    asm volatile ("dc civac, %[a]\n dsb sy"
+        :
+        : [a] "r" (keep_addr),
+        : .{ .memory = true });
+}
+
+var keep_buf: [32]u8 = undefined;
+/// What the last `keep` before this boot did, or "".
+pub var last_keep: []const u8 = "";
+
+fn readKeep() void {
+    const k = keepMark();
+    if (k.magic != keep_magic) return;
+    const n: usize = @intCast(@min(k.len, 32));
+    for (0..n) |i| keep_buf[i] = k.text[i];
+    last_keep = keep_buf[0..n];
+    k.magic = 0;
 }
 
 test "a line of BOOT.TXT reads back" {

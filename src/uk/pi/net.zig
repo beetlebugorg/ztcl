@@ -220,7 +220,10 @@ fn dhcpRecv(d: []const u8) void {
         if (d[i] == 1 and len >= 4) @memcpy(&got_mask, v[0..4]);
         if (d[i] == 3 and len >= 4) @memcpy(&got_router, v[0..4]);
         if (d[i] == 6 and len >= 4) @memcpy(&tcp.dns_server, v[0..4]);
-        if (d[i] == 42 and len >= 4) @memcpy(&tcp.ntp_server, v[0..4]);
+        if (d[i] == 42 and len >= 4) {
+            @memcpy(&tcp.ntp_server, v[0..4]);
+            @memcpy(&tcp.ntp_dhcp, v[0..4]);
+        }
         i += 2 + len;
     }
     switch (kind) {

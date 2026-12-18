@@ -652,6 +652,12 @@ fn skipName(d: []const u8, start: usize) ?usize {
 
 /// The server of the time: option 42 of DHCP, else time.google.com.
 pub var ntp_server: [4]u8 = .{ 216, 239, 35, 0 };
+/// time.google.com, for a server of DHCP that does not answer: many
+/// routers name themselves in option 42 and run no server of the time.
+const ntp_public: [4]u8 = .{ 216, 239, 35, 0 };
+var ntp_unanswered: u32 = 0;
+/// The server of option 42 of DHCP, or zeros.
+pub var ntp_dhcp: [4]u8 = .{ 0, 0, 0, 0 };
 const ntp_port: u16 = 123;
 const ntp_local: u16 = 5123;
 /// The Unix time in ns at monotonic time 0, once the server answered.
@@ -676,6 +682,14 @@ fn ntpTick(l: Link) void {
     const every: i64 = if (ntp_synced.load(.monotonic)) 900_000_000 else 2_000_000;
     if (now - ntp_at < every and ntp_at != 0) return;
     ntp_at = now;
+    if (!ntp_synced.load(.monotonic)) {
+        ntp_unanswered += 1;
+        // After 5 queries with no answer, the other server.
+        if (ntp_unanswered % 5 == 0) {
+            const other = if (std.mem.eql(u8, &ntp_server, &ntp_public)) ntp_dhcp else ntp_public;
+            if (!std.mem.eql(u8, &other, &.{ 0, 0, 0, 0 })) ntp_server = other;
+        }
+    }
     const u = obuf[34..];
     put16(u[0..2], ntp_local);
     put16(u[2..4], ntp_port);
