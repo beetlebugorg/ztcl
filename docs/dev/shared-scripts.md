@@ -54,6 +54,22 @@ would be wrong in another, and its literals are records of one heap.
 - Threads: each thread has its own heap today. The store needs a lock
   for its table only; its entries are read-only.
 
+## First numbers
+
+`ztcl::meter` gives the peak bytes of a child. A child that sources
+`src/codetools.tcl` (56,825 bytes of text, all procs) in a namespace,
+x86-64 Debug, main at 0f2d933d:
+
+| Child | Peak bytes |
+|---|---|
+| Empty | 598,784 |
+| After the source (the procs are defined, the bodies are not compiled) | +280,024 |
+| After a call of each proc (compiled bodies, and what the calls made) | +1,208,240 |
+
+So the compiled form of a library is about 25 bytes for each byte of
+its text, and an empty child already costs 0.6 MB. Both are targets:
+the base of a child may be a cheaper first step than the store.
+
 ## Decision needed
 
 Step 1 is small and lands on its own. Steps 2 and 3 are weeks of work.
