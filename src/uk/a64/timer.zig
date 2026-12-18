@@ -57,8 +57,14 @@ pub fn monoNow(_: ?*anyopaque) i64 {
     return toMicros(count(), freq);
 }
 
+/// The real time in us for a monotonic time, or null while it is not
+/// known: TclOS sets it to the time of its SNTP client (`pi/netfd.zig`).
+pub var wall_source: ?*const fn (mono_us: i64) ?i64 = null;
+
 fn wallNow(_: ?*anyopaque) i64 {
-    return epoch_us + monoNow(null);
+    const m = monoNow(null);
+    if (wall_source) |f| if (f(m)) |us| return us;
+    return epoch_us + m;
 }
 
 fn sleep(_: ?*anyopaque, micros: i64) void {

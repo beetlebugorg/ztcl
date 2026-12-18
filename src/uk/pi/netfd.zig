@@ -46,6 +46,7 @@ pub fn install() void {
     procio.bare_random = rng.fill;
     procio.bare_real_ns = realNs;
     procio.bare_mono_ns = monoNs;
+    timer.wall_source = wallUs;
     roots.bare_pem = @embedFile("roots.pem");
     _ = procio.io();
 }
@@ -107,6 +108,11 @@ fn poll(wants: []sys.Want, timeout_ms: i32) void {
         if (timeout_ms > 0 and now() - t0 >= @as(i64, timeout_ms) * 1000) return;
         smp.rest(step_us);
     }
+}
+
+fn wallUs(mono_us: i64) ?i64 {
+    const ns = tcp.wallNs(mono_us) orelse return null;
+    return @divTrunc(ns, 1000);
 }
 
 fn monoNs() i64 {
