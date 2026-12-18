@@ -208,7 +208,10 @@ pub fn Parser(comptime B: type) type {
                 const exact = try p.a.dupe(Word, words.items);
                 try list.append(p.a, try B.cmd(p.a, exact, line, has_expand, p.src[text_start..text_end], conts.items));
             }
-            return B.script(p.a, list.items, p.src);
+            // An exact copy of the commands too: the list grows with room
+            // to spare, half of the bytes of a short script (#2534).
+            const cmds = try p.a.dupe(Cmd, list.items);
+            return B.script(p.a, cmds, p.src);
         }
 
         fn wordEnd(p: *Self, bracket: bool) bool {
