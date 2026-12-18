@@ -77,7 +77,12 @@ Each step ends with a test on the board.
     4. **Local commands**, after the wake word: a small grammar ("stop", "run drums", "louder", "what time is it") that TclOS runs with no model.
     5. **Speech to text on the board**, only for speech that is for the AI: a small model (Whisper tiny in int8, about 40 MB, or smaller), on the cores and the QPU.
     6. **The model gets text**, never audio, and only when the person addressed it and no local command matched.
-    - The strip shows the state at all times: listening, heard, thinking. A mute command stops the microphone. The ring of audio stays in RAM and is overwritten after 2 s.
+    - **Privacy rules:**
+      - No audio leaves the board, and no audio goes to the card. The ring stays in RAM and is overwritten after 2 s.
+      - Only text goes out, and only after the wake word. The strip shows the text before it goes; a tap or "cancel" in 2 s stops it.
+      - Mute takes the power from the microphone (a GPIO line), so no code can listen while it is muted. The strip shows the state at all times: muted, listening, heard, thinking.
+      - A program never gets the microphone. It gets only the text of a command that is for it, through its grant `voice`.
+      - The local stages keep no log of what they heard.
     - Tcl: `tclos::voice listen -command CB` gives the events `wake`, `command TEXT` (matched local), `partial TEXT`, `final TEXT` (for the AI), and `error MSG`. `tclos::voice start` and `stop` give push to talk with the same events.
     - Sound out for the answers.
 11. **The services** of `services.md` that remain: `audio`, the gamepad events, `bt`.
