@@ -452,7 +452,16 @@ pub fn isCheck(op: Op) bool {
 
 const Compiler = struct {
     it: *Interp,
+    /// The scratch memory of the compile, outside the heap: its lists grow
+    /// there, and `Code` gets an exact copy of each (`keepParts`), so a
+    /// compile leaves no garbage between the blocks that it keeps (#2534).
     a: Allocator,
+    /// The heap, for the literals: a literal is a value that the collector
+    /// must see while the compile runs.
+    keep: Allocator,
+    /// The allocator of the lists of `Code` while they grow: an outgrown
+    /// buffer goes back at once, and `freeLists` frees the rest.
+    big: Allocator,
     ins: std.ArrayList(Ins) = .empty,
     lits: std.ArrayList(Value) = .empty,
     sites: std.ArrayList(*Cmd) = .empty,
@@ -492,7 +501,7 @@ const Compiler = struct {
 
     fn emit(c: *Compiler, i: Ins) Allocator.Error!u32 {
         const at = c.here();
-        try c.ins.append(c.a, i);
+        try c.ins.append(c.big, i);
         return at;
     }
 
@@ -563,7 +572,7 @@ const Compiler = struct {
     }
 
     fn intLit(c: *Compiler, n: *const Node) Allocator.Error!u32 {
-        try c.lits.append(c.a, n.constant);
+        try c.lits.append(c.keep, n.constant);
         return @intCast(c.lits.items.len - 1);
     }
 
@@ -571,8 +580,27 @@ const Compiler = struct {
     /// here, before it compiles its words: a nested command in a word adds
     /// tables of its own, so the last table is not the table of the command
     /// after that (ztcl#1230).
+    fn freeLists(c: *Compiler) void {
+        c.ins.deinit(c.big);
+        c.tables.deinit(c.big);
+        c.sites.deinit(c.big);
+        c.names.deinit(c.big);
+        c.words.deinit(c.big);
+        c.nodes.deinit(c.big);
+        c.ranges.deinit(c.big);
+        c.colds.deinit(c.big);
+        c.loops.deinit(c.big);
+    }
+
+    /// An exact copy of each table on the heap, for `Code`.
+    fn keepTables(c: *Compiler, a: Allocator) Allocator.Error![]const []const u32 {
+        const out = try a.alloc([]const u32, c.tables.items.len);
+        for (out, c.tables.items) |*o, t| o.* = try a.dupe(u32, t);
+        return out;
+    }
+
     fn addTable(c: *Compiler, table: []const u32) Allocator.Error!u32 {
-        try c.tables.append(c.a, table);
+        try c.tables.append(c.big, table);
         return @intCast(c.tables.items.len - 1);
     }
 
@@ -614,19 +642,19 @@ const Compiler = struct {
     }
 
     fn site(c: *Compiler, cmd: *Cmd) Allocator.Error!u32 {
-        try c.sites.append(c.a, cmd);
+        try c.sites.append(c.big, cmd);
         return @intCast(c.sites.items.len - 1);
     }
 
     fn lit(c: *Compiler, v: Value) Allocator.Error!void {
-        try c.lits.append(c.a, v);
+        try c.lits.append(c.keep, v);
         _ = try c.emit(.{ .op = .push, .a = @intCast(c.lits.items.len - 1) });
         c.push(1);
     }
 
     fn slot(c: *Compiler, name: []const u8) Allocator.Error!u32 {
         for (c.names.items, 0..) |n, i| if (std.mem.eql(u8, n, name)) return @intCast(i);
-        try c.names.append(c.a, name);
+        try c.names.append(c.big, name);
         return @intCast(c.names.items.len - 1);
     }
 
@@ -635,7 +663,7 @@ const Compiler = struct {
     }
 
     fn fallbackWord(c: *Compiler, w: *const Word) Allocator.Error!void {
-        try c.words.append(c.a, w);
+        try c.words.append(c.big, w);
         _ = try c.emit(.{ .op = .word, .a = @intCast(c.words.items.len - 1) });
         c.push(1);
     }
@@ -818,7 +846,7 @@ const Compiler = struct {
     }
 
     fn fallbackNode(c: *Compiler, n: *const Node) Allocator.Error!void {
-        try c.nodes.append(c.a, n);
+        try c.nodes.append(c.big, n);
         _ = try c.emit(.{ .op = .node, .a = @intCast(c.nodes.items.len - 1) });
         c.push(1);
     }
@@ -912,7 +940,7 @@ const Compiler = struct {
         _ = try c.emit(.{ .op = .invoke, .a = try c.site(cmd), .b = @intCast(cmd.words.len), .x = @intFromBool(drop) });
         c.depth = base;
         c.push(1);
-        try c.ranges.append(c.a, .{ .start = start, .end = c.here(), .cmd = cmd });
+        try c.ranges.append(c.big, .{ .start = start, .end = c.here(), .cmd = cmd });
     }
 
     /// `set name(index) value`, where the word of the name starts with a
@@ -1115,7 +1143,7 @@ const Compiler = struct {
         table[0] = try c.slot(list);
         for (w[2..], table[1..]) |word, *t| {
             if (word.kind == .lit) {
-                try c.lits.append(c.a, word.kind.lit);
+                try c.lits.append(c.keep, word.kind.lit);
                 t.* = lit_bit | @as(u32, @intCast(c.lits.items.len - 1));
             } else t.* = try c.slot(plainVar(word).?);
         }
@@ -1382,8 +1410,8 @@ const Compiler = struct {
 
     /// Ends an inline form: adds its range and its general path.
     fn closeGuard(c: *Compiler, cmd: *Cmd, base: u32, g: u32, start: u32) Error!void {
-        try c.ranges.append(c.a, .{ .start = start, .end = c.here(), .cmd = cmd });
-        try c.colds.append(c.a, .{ .guard = g, .site = try c.site(cmd), .back = c.here() });
+        try c.ranges.append(c.big, .{ .start = start, .end = c.here(), .cmd = cmd });
+        try c.colds.append(c.big, .{ .guard = g, .site = try c.site(cmd), .back = c.here() });
         c.depth = base;
         c.push(1);
     }
@@ -1409,7 +1437,7 @@ const Compiler = struct {
         const g = try c.emit(.{ .op = .guard });
         const s = try c.slot(name);
         _ = try c.emit(.{ .op = if (drop) .lsplice_drop else .lsplice, .a = s, .b = try c.site(inner), .c = try c.site(cmd) });
-        try c.colds.append(c.a, .{ .guard = g, .site = try c.site(cmd), .back = c.here() });
+        try c.colds.append(c.big, .{ .guard = g, .site = try c.site(cmd), .back = c.here() });
         c.depth = base;
         c.push(1);
         if (drop) try c.armDropped();
@@ -1583,7 +1611,7 @@ const Compiler = struct {
                 tests[k] = no_target;
                 continue;
             }
-            try c.lits.append(c.a, .{ .str = arm.pat });
+            try c.lits.append(c.keep, .{ .str = arm.pat });
             tests[k] = try c.emit(.{ .op = .str_eq_jump, .x = @intFromBool(glob), .a = @intCast(c.lits.items.len - 1) });
         }
         // A long exact chain: the head gets the hashes of the patterns.
@@ -1723,7 +1751,7 @@ const Compiler = struct {
             c.depth = base;
             const at = c.here();
             try c.compileScriptAs(cl.body, use);
-            try c.ranges.append(c.a, .{ .start = at, .end = c.here(), .ctx = .if_body, .loop = cmd, .word = cl.word });
+            try c.ranges.append(c.big, .{ .start = at, .end = c.here(), .ctx = .if_body, .loop = cmd, .word = cl.word });
             try ends.append(c.a, try c.emit(.{ .op = .jump }));
             c.patch(next);
             c.depth = base;
@@ -1731,7 +1759,7 @@ const Compiler = struct {
         if (other) |s| {
             const at = c.here();
             try c.compileScriptAs(s, use);
-            try c.ranges.append(c.a, .{ .start = at, .end = c.here(), .ctx = .if_body, .loop = cmd, .word = @intCast(w.len - 1) });
+            try c.ranges.append(c.big, .{ .start = at, .end = c.here(), .ctx = .if_body, .loop = cmd, .word = @intCast(w.len - 1) });
         } else {
             _ = try c.emit(.{ .op = .push_empty });
             c.push(1);
@@ -1747,7 +1775,7 @@ const Compiler = struct {
 
     /// Compiles a loop body with its range. Inner jumps go in `loop`.
     fn loopBody(c: *Compiler, loop: *Loop, s: *interp.Script) Error!void {
-        try c.loops.append(c.a, loop);
+        try c.loops.append(c.big, loop);
         defer _ = c.loops.pop();
         try c.compileScriptAs(s, .pop);
         try c.emitPop();
@@ -1774,7 +1802,7 @@ const Compiler = struct {
         const end = c.here();
         for (loop.breaks.items) |j| c.ins.items[j].a = end;
         for (loop.conts.items) |j| c.ins.items[j].a = top;
-        try c.ranges.append(c.a, .{ .start = body_start, .end = body_end, .brk = end, .cont = top, .depth = base, .ctx = .while_body, .loop = cmd });
+        try c.ranges.append(c.big, .{ .start = body_start, .end = body_end, .brk = end, .cont = top, .depth = base, .ctx = .while_body, .loop = cmd });
         _ = try c.emit(.{ .op = .push_empty });
         c.push(1);
         try c.closeGuard(cmd, base, g, start);
@@ -1791,7 +1819,7 @@ const Compiler = struct {
         const g = try c.emit(.{ .op = .guard });
         const start = c.here();
         try c.compileScript(first);
-        try c.ranges.append(c.a, .{ .start = start, .end = c.here(), .ctx = .for_start, .loop = cmd });
+        try c.ranges.append(c.big, .{ .start = start, .end = c.here(), .ctx = .for_start, .loop = cmd });
         try c.emitPop();
         c.depth = base;
         const top = c.here();
@@ -1813,8 +1841,8 @@ const Compiler = struct {
         const end = c.here();
         for (loop.breaks.items) |j| c.ins.items[j].a = end;
         for (loop.conts.items) |j| c.ins.items[j].a = next_at;
-        try c.ranges.append(c.a, .{ .start = body_start, .end = body_end, .brk = end, .cont = next_at, .depth = base, .ctx = .for_body, .loop = cmd });
-        try c.ranges.append(c.a, .{ .start = next_at, .end = next_end, .brk = end, .depth = base, .ctx = .for_next, .loop = cmd });
+        try c.ranges.append(c.big, .{ .start = body_start, .end = body_end, .brk = end, .cont = next_at, .depth = base, .ctx = .for_body, .loop = cmd });
+        try c.ranges.append(c.big, .{ .start = next_at, .end = next_end, .brk = end, .depth = base, .ctx = .for_next, .loop = cmd });
         _ = try c.emit(.{ .op = .push_empty });
         c.push(1);
         try c.closeGuard(cmd, base, g, start);
@@ -1886,7 +1914,7 @@ const Compiler = struct {
         var loop: Loop = .{ .body_depth = state };
         const body_start = c.here();
         if (collect) {
-            try c.loops.append(c.a, &loop);
+            try c.loops.append(c.big, &loop);
             defer _ = c.loops.pop();
             try c.compileScriptAs(body, .used);
             _ = try c.emit(.{ .op = .lmap_add });
@@ -1899,7 +1927,7 @@ const Compiler = struct {
         c.ins.items[top].b = end;
         for (loop.breaks.items) |j| c.ins.items[j].a = end;
         for (loop.conts.items) |j| c.ins.items[j].a = top;
-        try c.ranges.append(c.a, .{
+        try c.ranges.append(c.big, .{
             .start = body_start,
             .end = body_end,
             .brk = end,
@@ -1924,9 +1952,12 @@ const probe_on = @import("probe.zig").enabled;
 
 pub fn compileProc(it: *Interp, p: *interp.Proc, s: *interp.Script) Error!*Code {
     const a = it.alloc();
-    var c: Compiler = .{ .it = it, .a = a };
-    for (p.params) |prm| try c.names.append(a, prm.name);
-    if (p.has_args) try c.names.append(a, "args");
+    var scratch: std.heap.ArenaAllocator = .init(it.heap.backing);
+    defer scratch.deinit();
+    var c: Compiler = .{ .it = it, .a = scratch.allocator(), .keep = a, .big = it.heap.backing };
+    defer c.freeLists();
+    for (p.params) |prm| try c.names.append(c.big, prm.name);
+    if (p.has_args) try c.names.append(c.big, "args");
     const params: u32 = @intCast(c.names.items.len);
     const lines = if (probe_on and it.traces.probes != null) try @import("probe.zig").linesFor(it, p) else null;
     defer if (lines) |l| {
@@ -1944,14 +1975,14 @@ pub fn compileProc(it: *Interp, p: *interp.Proc, s: *interp.Script) Error!*Code 
     if (lines != null) try @import("probe.zig").noteScripts(it, p, &c.bases);
     const code = try a.create(Code);
     code.* = .{
-        .ins = c.ins.items,
+        .ins = try a.dupe(Ins, c.ins.items),
         .lits = c.lits.items,
-        .sites = c.sites.items,
-        .words = c.words.items,
-        .nodes = c.nodes.items,
-        .tables = c.tables.items,
-        .ranges = c.ranges.items,
-        .names = c.names.items,
+        .sites = try a.dupe(*Cmd, c.sites.items),
+        .words = try a.dupe(*const Word, c.words.items),
+        .nodes = try a.dupe(*const Node, c.nodes.items),
+        .tables = try c.keepTables(a),
+        .ranges = try a.dupe(Range, c.ranges.items),
+        .names = try a.dupe([]const u8, c.names.items),
         .max_stack = c.max + 1,
         .params = params,
         .probed = if (lines != null) p else null,
@@ -1976,7 +2007,10 @@ pub fn compileDropped(it: *Interp, s: *interp.Script) Error!*Code {
 
 fn compileNamedAs(it: *Interp, s: *interp.Script, drop: bool) Error!*Code {
     const a = it.alloc();
-    var c: Compiler = .{ .it = it, .a = a, .named = true };
+    var scratch: std.heap.ArenaAllocator = .init(it.heap.backing);
+    defer scratch.deinit();
+    var c: Compiler = .{ .it = it, .a = scratch.allocator(), .keep = a, .big = it.heap.backing, .named = true };
+    defer c.freeLists();
     // A script of a proc body with probes gets the probes of its lines.
     const of = if (probe_on and it.traces.probes != null) @import("probe.zig").scriptOf(it, s) else null;
     const lines = if (of) |e| try @import("probe.zig").linesFor(it, e.proc) else null;
@@ -2008,14 +2042,14 @@ fn compileNamedAs(it: *Interp, s: *interp.Script, drop: bool) Error!*Code {
     @memset(hints, 0);
     const code = try a.create(Code);
     code.* = .{
-        .ins = c.ins.items,
+        .ins = try a.dupe(Ins, c.ins.items),
         .lits = c.lits.items,
-        .sites = c.sites.items,
-        .words = c.words.items,
-        .nodes = c.nodes.items,
-        .tables = c.tables.items,
-        .ranges = c.ranges.items,
-        .names = c.names.items,
+        .sites = try a.dupe(*Cmd, c.sites.items),
+        .words = try a.dupe(*const Word, c.words.items),
+        .nodes = try a.dupe(*const Node, c.nodes.items),
+        .tables = try c.keepTables(a),
+        .ranges = try a.dupe(Range, c.ranges.items),
+        .names = try a.dupe([]const u8, c.names.items),
         .max_stack = c.max + 1,
         .params = 0,
         .named = true,
