@@ -1132,7 +1132,6 @@ fn over(dst: u32, rgb: [3]u32, w: [3]u32, sh: [3]u5) u32 {
     return out | 0xff00_0000;
 }
 
-
 test "an if writes only the lanes of its condition" {
     var arena = std.heap.ArenaAllocator.init(std.testing.allocator);
     defer arena.deinit();

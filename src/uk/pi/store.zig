@@ -208,7 +208,7 @@ fn writeRecord(dev: bootfile.Dev, lba: u32, epoch: u32, seq: u64, kind: Kind, na
         .magic = rec_magic.*,
         .epoch = epoch,
         .seq = seq,
-        .kind = @intFromEnum(kind),
+        .kind = @backingInt(kind),
         .name_len = @intCast(name.len),
         .data_len = @intCast(data.len),
         .body_crc = 0,
@@ -325,7 +325,7 @@ pub fn open(gpa: std.mem.Allocator, dev: bootfile.Dev, base: u32, sectors: u32) 
         if (at + n > s.halfEnd(s.half) or !try bodyOk(dev, at, &h)) break;
         var name: [max_name]u8 = undefined;
         try readBody(dev, at, 0, name[0..h.name_len], 0);
-        try s.note(@enumFromInt(h.kind), name[0..h.name_len], at, h.data_len);
+        try s.note(@fromBackingInt(@intCast(h.kind)), name[0..h.name_len], at, h.data_len);
         s.seq = @max(s.seq, h.seq);
         at += n;
     }
