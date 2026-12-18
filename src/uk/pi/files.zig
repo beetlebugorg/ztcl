@@ -156,11 +156,9 @@ test "a program sees its own files, and its writes reach the store" {
     defer it.deinit();
     try mount(&it, &p);
     try it.allow(@backingInt(tcl.interp.Capability.file) | @backingInt(tcl.interp.Capability.channels));
-    _ = try it.eval("set f [open main.tcl]; set d [read $f]; close $f; set d");
-    try testing.expectEqualStrings("puts hi", try it.str(it.result));
+    try testing.expectEqualStrings("puts hi", try it.str(try it.eval("set f [open main.tcl]; set d [read $f]; close $f; set d")));
     // The files of another program are not in the root.
-    _ = try it.eval("glob -nocomplain *");
-    try testing.expectEqualStrings("main.tcl", try it.str(it.result));
+    try testing.expectEqualStrings("main.tcl", try it.str(try it.eval("glob -nocomplain *")));
     _ = try it.eval("file mkdir data; set f [open data/pattern.json w]; puts -nonewline $f {[1,0,1]}; close $f; file delete main.tcl");
     try testing.expectEqual(@as(?u32, 7), st.size("programs/drums/data/pattern.json"));
     try testing.expectEqual(@as(?u32, null), st.size("programs/drums/main.tcl"));
