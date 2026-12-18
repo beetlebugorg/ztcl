@@ -708,6 +708,7 @@ pub fn serve(ssid: []const u8) noreturn {
     _ = setU32(wlc_set_pm, 0);
     // This core has time for the serial line.
     uart.queued();
+    serving.store(true, .release);
     while (true) {
         // A wait only when no frame came: a wait after each frame lets
         // the queue of the chip fill, and it drops frames.
@@ -715,11 +716,49 @@ pub fn serve(ssid: []const u8) noreturn {
     }
 }
 
+/// The work of a window of the SD card, which the Wi-Fi core runs
+/// between two polls: the card and the chip share the host.
+const CardJob = struct {
+    f: *const fn (ctx: ?*anyopaque) void,
+    ctx: ?*anyopaque,
+    done: std.atomic.Value(bool) = .init(false),
+};
+var card_job = std.atomic.Value(?*CardJob).init(null);
+var serving = std.atomic.Value(bool).init(false);
+
+/// Runs F with the SD card attached. Before the loop of the Wi-Fi core
+/// runs, it runs here; then the Wi-Fi core runs it between two polls,
+/// and this core waits. One caller at a time.
+pub fn withCard(f: *const fn (ctx: ?*anyopaque) void, ctx: ?*anyopaque) void {
+    const sdcard = @import("sdcard.zig");
+    if (!serving.load(.acquire)) {
+        if (sdcard.attach()) {
+            f(ctx);
+            sdcard.detach();
+        }
+        return;
+    }
+    var job: CardJob = .{ .f = f, .ctx = ctx };
+    card_job.store(&job, .release);
+    while (!job.done.load(.acquire)) @import("smp.zig").rest(200);
+}
+
+fn cardWindow() void {
+    const job = card_job.load(.acquire) orelse return;
+    const sdcard = @import("sdcard.zig");
+    if (sdcard.attach()) job.f(job.ctx);
+    sdcard.detach();
+    _ = sdio.resumeHost();
+    card_job.store(null, .release);
+    job.done.store(true, .release);
+}
+
 /// One turn of the loop of the Wi-Fi core (class net): the serial line,
 /// the frames of the chip, the stack, the watchdog, and the status each
 /// second. True when a frame came.
 pub fn poll() bool {
     uart.drain();
+    cardWindow();
     const busy = pollChip();
     loops +%= 1;
     @import("chain.zig").parkPoint();

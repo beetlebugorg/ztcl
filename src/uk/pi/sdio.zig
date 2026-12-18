@@ -119,6 +119,24 @@ pub fn init() bool {
     return true;
 }
 
+/// Sets the host up again for the Wi-Fi chip after a window of the SD
+/// card (`wifi.withCard`): the card driver reset the host. The chip kept
+/// its power and its state, so only the host changes: the bus power, a
+/// bus of 4 bits, the fast clock, and the interrupt registers.
+pub fn resumeHost() bool {
+    pins();
+    reg(CONTROL1).* = 1 << 24;
+    if (!waitClear(CONTROL1, 1 << 24)) return fail("the SD host did not reset");
+    waitUs(10);
+    reg(CONTROL0).* = reg(CONTROL0).* | (0xf << 8) | (1 << 1);
+    waitUs(10);
+    if (!setClock(25_000_000)) return fail("the fast SD clock did not start");
+    reg(IRPT_EN).* = 0;
+    reg(IRPT_MASK).* = 0xffff_ffff;
+    reg(INTERRUPT).* = 0xffff_ffff;
+    return true;
+}
+
 pub fn fail(why: []const u8) bool {
     err = why;
     return false;
