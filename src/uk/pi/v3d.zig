@@ -234,6 +234,23 @@ pub fn deinit() void {
 
 var fail_buf: [400]u8 = undefined;
 
+/// The registers of the register map of the 3D guide (section 10, the
+/// register map), with no performance counter: their offsets.
+const map_regs = [_]u16{ 0x000, 0x004, 0x008, 0x010, 0x020, 0x024, 0x030, 0x034, 0x038, 0x100, 0x104, 0x108, 0x10c, 0x110, 0x114, 0x118, 0x11c, 0x120, 0x124, 0x128, 0x12c, 0x130, 0x134, 0x138, 0x300, 0x304, 0x308, 0x30c, 0x310, 0x410, 0x414, 0x418, 0x430, 0x434, 0x438, 0x43c, 0x500, 0x504, 0xf00, 0xf04, 0xf08, 0xf0c, 0xf10, 0xf20 };
+
+/// The text "OFFSET=VALUE ..." of each register of `map_regs`, for a diff
+/// of two states (docs/dev/pi-hw-rules.md, the method). Empty while the
+/// V3D has no power: a read then can hang the bus (board, pipe38).
+pub fn regsText(out: []u8) []const u8 {
+    if (!powered) return "";
+    var n: usize = 0;
+    for (map_regs) |off| {
+        const t = std.fmt.bufPrint(out[n..], "{x:0>3}={x:0>8} ", .{ off, reg(off).* }) catch break;
+        n += t.len;
+    }
+    return out[0..n];
+}
+
 /// Compiles the shader TEXT (`qpu/gen.zig`) into the memory of the
 /// driver at OFF, which has ROOM bytes. False when it does not compile
 /// or fit: the status gives the reason.
