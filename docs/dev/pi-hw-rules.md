@@ -43,3 +43,13 @@ Each rule of the hardware that the code of TclOS (`src/uk/pi/`) must keep, with 
 - Two tags of the mailbox property interface: 0x00008010 (set cursor info: width, height, a word that is not used, the bus address of the pixels, hot spot x, hot spot y) and 0x00008011 (set cursor state: enable, x, y, flags). Source: the wiki of the firmware, "Mailbox property interface".
 - The pixels are 32-bit ARGB, at most 64 by 64. The firmware reads them from the RAM: clean their lines before the info call.
 - Flags bit 0 = 1 gives the position in the coordinates of the frame buffer. Measure on the board that the hot spot is under the finger.
+
+## The map of the peripherals (bus addresses; ARM = bus - 0x7e000000 + 0x3f000000)
+
+Source: the DeepWiki page "Peripheral Register Map" of rpi-open-firmware (prose; the owner approved the wiki 2026-12-18), from the Broadcom headers (BSD-3). Confirm each block on the board before a driver uses it.
+
+- 0x7e004000 TXP (transposer), 0x7e007000 DMA 0-14 (0x100 apart), 0x7ee05000 DMA 15
+- 0x7e00b000 ARM control: IRQ 0x200-0x224, SP804 timer 0x400, mailboxes 0x800
+- 0x7e100000 PM and watchdog, 0x7e101000 CM, 0x7e102000 A2W (PLLs)
+- 0x7e200000 GPIO, 0x7e201000 PL011, 0x7e202000 SDHOST, 0x7e203000 PCM/I2S, 0x7e204000 SPI0, 0x7e205000 I2C0, 0x7e20c000 PWM0, 0x7e215040 mini UART
+- 0x7e300000 EMMC, 0x7e400000 HVS, 0x7e807000 PV2 (HDMI), 0x7e808000 HD, 0x7e902000 HDMI, 0x7ec00000 V3D, 0x7f000000 H.264
