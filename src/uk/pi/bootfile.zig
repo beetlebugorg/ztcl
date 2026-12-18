@@ -369,6 +369,176 @@ pub fn createContiguous(dev: Dev, name: []const u8, size: u32) Error!File {
     return .{ .first = first, .size = size };
 }
 
+/// Makes the file NAME in the root directory with SIZE bytes of spaces
+/// (0x20), or gives the file that has the name when its size is at least
+/// SIZE (a smaller file gives `TooShort`). The clusters need not be
+/// adjacent. A root directory of FAT32 that is full gets one more
+/// cluster, zeroed (FAT specification, section 6, the root directory).
+/// All checks of room go before the first write. The order of the writes
+/// is the chain in each copy of the FAT (NumFATs, BPB), the data, and the
+/// directory entry last: a reset between them leaves clusters with no
+/// file. The counts of FSInfo become "unknown", as the specification
+/// permits (FSInfo, FSI_Free_Count and FSI_Nxt_Free are hints).
+pub fn create(dev: Dev, name: []const u8, size: u32) Error!File {
+    const v = try mount(dev);
+    if (find(v, name)) |f| {
+        if (f.size >= size) return f;
+        return error.TooShort;
+    } else |e| if (e != error.NotFound) return e;
+    const want = try shortName(name);
+    const per = v.spc * ss;
+    const need = (size + per - 1) / per;
+    if (need == 0) return error.BadName;
+    const slot = try findSlot(v);
+    const extra: u32 = if (slot.lba == null) 1 else 0;
+    if (!try hasFree(v, need + extra)) return error.NoRoom;
+    // The new directory cluster first: the file then skips it.
+    var dir_new: u32 = 0;
+    if (extra == 1) {
+        dir_new = (try nextFree(v, 2)).?;
+        try setFatEntry(v, dir_new, eocValue(v));
+    }
+    const first = (try nextFree(v, 2)).?;
+    var cur = first;
+    var k: u32 = 1;
+    while (k < need) : (k += 1) {
+        const nx = (try nextFree(v, cur + 1)).?;
+        try setFatEntry(v, cur, nx);
+        cur = nx;
+    }
+    try setFatEntry(v, cur, eocValue(v));
+    // The data: spaces in each sector of each cluster.
+    var spaces: [ss]u8 = undefined;
+    @memset(&spaces, ' ');
+    var c: u32 = first;
+    while (true) {
+        var s: u32 = 0;
+        while (s < v.spc) : (s += 1) try dev.wr(v.clusterLba(c) + s, &spaces);
+        c = (try v.next(c)) orelse break;
+    }
+    var lba = slot.lba orelse 0;
+    var off = slot.off;
+    if (extra == 1) {
+        var zero: [ss]u8 = undefined;
+        @memset(&zero, 0);
+        var s: u32 = 0;
+        while (s < v.spc) : (s += 1) try dev.wr(v.clusterLba(dir_new) + s, &zero);
+        try setFatEntry(v, slot.tail, dir_new);
+        lba = v.clusterLba(dir_new);
+        off = 0;
+    }
+    var sec: [ss]u8 = undefined;
+    try dev.rd(lba, &sec);
+    const e = sec[off..][0..32];
+    @memset(e, 0);
+    @memcpy(e[0..11], &want);
+    e[11] = 0x20; // an archive file
+    std.mem.writeInt(u16, e[20..22], @intCast(first >> 16), .little);
+    std.mem.writeInt(u16, e[26..28], @intCast(first & 0xffff), .little);
+    std.mem.writeInt(u32, e[28..32], size, .little);
+    try dev.wr(lba, &sec);
+    try invalidateFsinfo(v);
+    return .{ .first = first, .size = size };
+}
+
+const Slot = struct {
+    /// The sector of a free entry, or null when the root is full.
+    lba: ?u32,
+    off: usize,
+    /// FAT32: the last cluster of the root directory.
+    tail: u32,
+};
+
+/// The first free entry of the root directory (first byte 0x00 or 0xE5).
+fn findSlot(v: Volume) Error!Slot {
+    var sec: [ss]u8 = undefined;
+    if (!v.fat32) {
+        var s: u32 = 0;
+        while (s < v.root_sectors) : (s += 1) {
+            try v.dev.rd(v.root_lba + s, &sec);
+            if (freeIn(&sec)) |o| return .{ .lba = v.root_lba + s, .off = o, .tail = 0 };
+        }
+        return error.NoRoom;
+    }
+    var c = v.root_cluster;
+    while (true) {
+        var s: u32 = 0;
+        while (s < v.spc) : (s += 1) {
+            try v.dev.rd(v.clusterLba(c) + s, &sec);
+            if (freeIn(&sec)) |o| return .{ .lba = v.clusterLba(c) + s, .off = o, .tail = c };
+        }
+        c = (try v.next(c)) orelse return .{ .lba = null, .off = 0, .tail = c };
+    }
+}
+
+fn freeIn(sec: *const [ss]u8) ?usize {
+    var i: usize = 0;
+    while (i < ss) : (i += 32) {
+        if (sec[i] == 0 or sec[i] == 0xe5) return i;
+    }
+    return null;
+}
+
+fn eocValue(v: Volume) u32 {
+    return if (v.fat32) 0x0fff_ffff else 0xffff;
+}
+
+/// The first free cluster at or after FROM, or null.
+fn nextFree(v: Volume, from: u32) Error!?u32 {
+    const per_sec: u32 = if (v.fat32) ss / 4 else ss / 2;
+    var sec: [ss]u8 = undefined;
+    var loaded: u32 = std.math.maxInt(u32);
+    var c = from;
+    while (c < v.clusters + 2) : (c += 1) {
+        const s = c / per_sec;
+        if (s != loaded) {
+            try v.dev.rd(v.fat_lba + s, &sec);
+            loaded = s;
+        }
+        if (fatEntry(v, &sec, c % per_sec) == 0) return c;
+    }
+    return null;
+}
+
+/// True when the FAT has at least N free clusters.
+fn hasFree(v: Volume, n: u32) Error!bool {
+    var got: u32 = 0;
+    var c: u32 = 2;
+    while (got < n) {
+        c = (try nextFree(v, c)) orelse return false;
+        got += 1;
+        c += 1;
+    }
+    return true;
+}
+
+/// Sets the FAT entry of cluster C in each copy of the FAT. A FAT32
+/// entry keeps its top 4 bits.
+fn setFatEntry(v: Volume, c: u32, val: u32) Error!void {
+    const off: u32 = if (v.fat32) c * 4 else c * 2;
+    const s = off / ss;
+    const o = off % ss;
+    var sec: [ss]u8 = undefined;
+    try v.dev.rd(v.fat_lba + s, &sec);
+    if (v.fat32) {
+        const old = std.mem.readInt(u32, sec[o..][0..4], .little);
+        std.mem.writeInt(u32, sec[o..][0..4], (old & 0xf000_0000) | (val & 0x0fff_ffff), .little);
+    } else std.mem.writeInt(u16, sec[o..][0..2], @intCast(val), .little);
+    var f: u32 = 0;
+    while (f < v.fats) : (f += 1) try v.dev.wr(v.fat_lba + f * v.fat_sectors + s, &sec);
+}
+
+fn invalidateFsinfo(v: Volume) Error!void {
+    if (v.fsinfo_lba == 0) return;
+    var sec: [ss]u8 = undefined;
+    try v.dev.rd(v.fsinfo_lba, &sec);
+    if (std.mem.readInt(u32, sec[0..4], .little) == 0x4161_5252) {
+        std.mem.writeInt(u32, sec[488..][0..4], 0xffff_ffff, .little);
+        std.mem.writeInt(u32, sec[492..][0..4], 0xffff_ffff, .little);
+        try v.dev.wr(v.fsinfo_lba, &sec);
+    }
+}
+
 fn fatEntry(v: Volume, sec: *const [ss]u8, k: usize) u32 {
     return if (v.fat32)
         std.mem.readInt(u32, sec[k * 4 ..][0..4], .little) & 0x0fff_ffff
@@ -655,4 +825,85 @@ test "a contiguous file goes in the first free run, in both FATs, and reads back
     // A file larger than the free run before cluster 10 starts after 30.
     const h = try createContiguous(img.dev(), "big.dat", 40 * 2048);
     try std.testing.expectEqual(@as(u32, 31), h.first);
+}
+
+fn fatsEqual(bytes: []const u8) bool {
+    const a = (t_start + t_res) * ss;
+    return std.mem.eql(u8, bytes[a..][0 .. t_fatsz * ss], bytes[a + t_fatsz * ss ..][0 .. t_fatsz * ss]);
+}
+
+test "create makes a file of spaces that reads and writes back" {
+    const gpa = std.testing.allocator;
+    const bytes = try buildImage(gpa);
+    defer gpa.free(bytes);
+    var img = Img{ .bytes = bytes, .gpa = gpa };
+    defer img.writes.deinit(gpa);
+    const f = try create(img.dev(), "wifi.txt", 256);
+    try std.testing.expectEqual(@as(u32, 256), f.size);
+    var out: [256]u8 = undefined;
+    try readPart(img.dev(), "WIFI.TXT", &out);
+    for (out) |b| try std.testing.expectEqual(@as(u8, ' '), b);
+    try writeInPlace(img.dev(), "WIFI.TXT", "ssid=home\n");
+    try readPart(img.dev(), "WIFI.TXT", &out);
+    try std.testing.expectEqualSlices(u8, "ssid=home\n", out[0..10]);
+    try std.testing.expectEqual(@as(u8, ' '), out[10]);
+    try std.testing.expect(fatsEqual(bytes));
+    // A second call gives the same file and writes nothing.
+    const n = img.writes.items.len;
+    const g = try create(img.dev(), "WIFI.TXT", 100);
+    try std.testing.expectEqual(f.first, g.first);
+    try std.testing.expectEqual(n, img.writes.items.len);
+    // A larger size for an existing smaller file is an error.
+    try std.testing.expectError(error.TooShort, create(img.dev(), "WIFI.TXT", 257));
+    // Two clusters that are not adjacent: size 5000 needs 3 clusters.
+    const h = try create(img.dev(), "big.bin", 5000);
+    var big: [5000]u8 = undefined;
+    try readPart(img.dev(), "BIG.BIN", &big);
+    for (big) |b| try std.testing.expectEqual(@as(u8, ' '), b);
+    try std.testing.expect(h.first != f.first);
+    try std.testing.expect(fatsEqual(bytes));
+}
+
+test "create extends a full root directory" {
+    const gpa = std.testing.allocator;
+    const bytes = try buildImage(gpa);
+    defer gpa.free(bytes);
+    var img = Img{ .bytes = bytes, .gpa = gpa };
+    defer img.writes.deinit(gpa);
+    // Cluster 2 has 4 sectors of 16 entries: fill slots 2 to 63.
+    var nm: [11]u8 = "F0      DAT".*;
+    for (2..64) |i| {
+        nm[1] = @intCast('A' + i / 26);
+        nm[2] = @intCast('A' + i % 26);
+        dirEntry(bytes, i, &nm, 30, 700);
+    }
+    const f = try create(img.dev(), "wifi.txt", 256);
+    const v = try mount(img.dev());
+    // The root chain is now 2 -> the new cluster 3; the file has cluster 4.
+    try std.testing.expectEqual(@as(?u32, 3), try v.next(2));
+    try std.testing.expectEqual(@as(u32, 4), f.first);
+    const g = try find(v, "WIFI.TXT");
+    try std.testing.expectEqual(f.first, g.first);
+    var out: [256]u8 = undefined;
+    try readPart(img.dev(), "WIFI.TXT", &out);
+    for (out) |b| try std.testing.expectEqual(@as(u8, ' '), b);
+    try std.testing.expect(fatsEqual(bytes));
+}
+
+test "create with no free cluster changes nothing" {
+    const gpa = std.testing.allocator;
+    const bytes = try buildImage(gpa);
+    defer gpa.free(bytes);
+    var img = Img{ .bytes = bytes, .gpa = gpa };
+    defer img.writes.deinit(gpa);
+    var c: u32 = 3;
+    while (c < t_clusters + 2) : (c += 1) {
+        if (c == 10 or c == 11 or c == 20 or c == 30) continue;
+        setFat(bytes, c, 0x0fff_ffff);
+    }
+    const before = try gpa.dupe(u8, bytes);
+    defer gpa.free(before);
+    try std.testing.expectError(error.NoRoom, create(img.dev(), "wifi.txt", 256));
+    try std.testing.expectEqual(@as(usize, 0), img.writes.items.len);
+    try std.testing.expectEqualSlices(u8, before, bytes);
 }
