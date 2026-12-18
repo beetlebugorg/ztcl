@@ -37,14 +37,16 @@ proc treeDiff {a b} {
     return $out
 }
 
-# The paths of the files under dir, relative to it.
+# The paths of the files under dir, relative to it. A file `.at` of
+# --jit-dump holds the address of the code, for tools/jit/jit-hot.zig:
+# it differs in each run, so the check reads only the code.
 proc treeFiles {dir prefix} {
     set out {}
     foreach p [glob -nocomplain -directory $dir *] {
         set n [expr {$prefix eq "" ? [file tail $p] : "$prefix/[file tail $p]"}]
         if {[file isdirectory $p]} {
             lappend out {*}[treeFiles $p $n]
-        } else {
+        } elseif {[file extension $p] ne ".at"} {
             lappend out $n
         }
     }
