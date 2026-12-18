@@ -158,28 +158,32 @@ var mem_handle: u32 = 0;
 
 /// Turns on the V3D and tests it. Call it once, after the MMU is on.
 pub fn init() void {
-    // Off and on, the power domain too, then a pulse of the reset line:
-    // the kernel before this one turned the V3D off (`deinit`), or left a
-    // job that does not end. Without the domain on again, a read of a
-    // register hangs the bus; so the driver also reads none when the
-    // firmware says no. Boards: pipe29 to pipe34, 2026-12-17.
-    // A powered V3D clears with the reset line. A cold one gets only the
-    // call of the firmware: an off and on of its power domain before it
-    // left the V3D with no clock (ident deadbeef) or with a test job that
-    // did not end (board, pipe35 to pipe37).
-    if (powered) resetLine();
+    // A powered V3D clears with the reset line. A cold one gets its
+    // domain off and on first: with no toggle, the first read of a
+    // register hung the bus (board, pipe38 and pipe39); with it, the reads
+    // give deadbeef until a later call of the firmware gives the clock.
+    if (powered) {
+        resetLine();
+    } else {
+        _ = setQpu(0);
+        _ = setDomain(0);
+        const t0 = timer.monoNow(null);
+        while (timer.monoNow(null) - t0 < 2000) {}
+        _ = setDomain(1);
+    }
     const code = setQpu(1);
     if (code != 0) return fail(std.fmt.bufPrint(&fail_buf, "the firmware did not turn on the V3D (code {x})", .{code}) catch "the firmware did not turn on the V3D");
     powered = true;
     // After a cold power on, the V3D can need more time and a second
     // pulse before its registers answer (board, pipe36).
     var ident: u32 = 0;
-    for (0..4) |_| {
+    for (0..100) |k| {
+        if (k > 0 and k % 10 == 0) _ = setQpu(1);
         resetLine();
         ident = reg(IDENT0).*;
         if (ident == 0x0244_3356) break;
         const t2 = timer.monoNow(null);
-        while (timer.monoNow(null) - t2 < 2000) {}
+        while (timer.monoNow(null) - t2 < 10_000) {}
     }
     if (ident != 0x0244_3356) return fail(std.fmt.bufPrint(&fail_buf, "no V3D at its address (ident {x})", .{ident}) catch "no V3D at its address");
     // The control lists stop, and their counters go to zero.
