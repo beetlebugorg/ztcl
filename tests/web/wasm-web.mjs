@@ -43,7 +43,9 @@ r = big.eval("set x 1; expr {$x+1}");
 check(r.ok && r.result === "2", "eval after the memory error");
 r = big.eval("set s x; catch {while 1 {append s $s}}");
 check(!r.ok && r.result === "the script used too much memory", "memory limit after the memory error");
-check(big.memorySize <= 3 * (16 << 20) + (16 << 20), "linear memory near the cap after two errors");
+// One more MiB: the place of the free blocks of the first bomb decides
+// a page or two of the growth (#2526).
+check(big.memorySize <= 3 * (16 << 20) + (17 << 20), "linear memory near the cap after two errors");
 big.close();
 
 // Interp.call and the proxy tcl (ztcl#1516): each argument is one word.

@@ -83,8 +83,10 @@ const kinds = 2;
 /// not use, which can keep an old value, keep no block alive. The head
 /// is read word by word. `value.zig` checks these numbers against
 /// `Value` and `ListObj`.
-pub const record_size: usize = 24;
-pub const record_tag: usize = 16;
+/// The numbers follow the size of an address: 8 bytes, or 4 on wasm32.
+const word_size: usize = @sizeOf(usize);
+pub const record_size: usize = if (word_size == 8) 24 else 16;
+pub const record_tag: usize = record_size - 8;
 pub const plain_tags: u64 = 0b11;
 pub const values_head: usize = 3 * record_size;
 
@@ -93,11 +95,11 @@ pub const values_head: usize = 3 * record_size;
 /// `cell_value_tags` holds a value at the start, read as a record; a tag
 /// in `cell_ptr_tags` holds an address in the first word. The word at
 /// `cell_next` is an address. `interp.zig` checks these numbers.
-pub const cell_size: usize = 40;
-pub const cell_tag: usize = 24;
+pub const cell_size: usize = if (word_size == 8) 40 else 32;
+pub const cell_tag: usize = cell_next - 8;
 pub const cell_value_tags: u64 = 0b110;
 pub const cell_ptr_tags: u64 = 0b1111000;
-pub const cell_next: usize = 32;
+pub const cell_next: usize = if (word_size == 8) 32 else 24;
 /// The least heap size for a collection. Below 16 MiB the young blocks stay in the cache (#1654).
 pub const min_threshold: usize = 4 * 1024 * 1024;
 
