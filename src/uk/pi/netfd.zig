@@ -34,6 +34,7 @@ pub const table: sys.NetworkService = .{
     .connectTo = connectTo,
     .connectError = connectError,
     .resolve = resolve,
+    .peerName = peerName,
 };
 
 /// Gives the sockets of the board to ztcl. Call it before the first
@@ -122,6 +123,14 @@ fn connectTo(addr: sys.Addr, wait: bool) sys.SockResult {
         smp.rest(step_us);
     }
     return .{ .fd = fd };
+}
+
+fn peerName(fd: sys.Fd) ?sys.Addr {
+    const id = idOf(fd) orelse return null;
+    const p = tcp.peer(id);
+    var a: sys.Addr = .{ .port = p.port };
+    a.bytes[0..4].* = p.ip;
+    return a;
 }
 
 fn connectError(fd: sys.Fd) ?sys.Fail {

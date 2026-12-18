@@ -367,6 +367,9 @@ pub const NetworkService = struct {
     connectTo: *const fn (addr: Addr, wait: bool) SockResult,
     connectError: *const fn (fd: Fd) ?Fail,
     resolve: *const fn (host: []const u8, out: []Addr) usize,
+    /// The address of the peer of a connected socket. The policy checks
+    /// it after each connection (`sock.zig`).
+    peerName: *const fn (fd: Fd) ?Addr,
 };
 
 pub var network_service: ?*const NetworkService = null;
@@ -1254,6 +1257,7 @@ pub fn sockName(fd: Fd) ?Addr {
 }
 
 pub fn peerName(fd: Fd) ?Addr {
+    if (comptime network_service_build) if (networkService(fd)) |n| return n.peerName(fd);
     if (comptime is_free) return null;
     if (comptime is_win) return win.peerName(fd);
     if (comptime is_wasi) return wasi.peerName(fd);

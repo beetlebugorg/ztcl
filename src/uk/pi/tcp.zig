@@ -139,6 +139,11 @@ pub fn connect(ip: [4]u8, port: u16) ?u8 {
     return null;
 }
 
+/// The address and the port of the peer of socket ID.
+pub fn peer(id: u8) struct { ip: [4]u8, port: u16 } {
+    return .{ .ip = socks[id].dst_ip, .port = socks[id].dst_port };
+}
+
 pub fn state(id: u8) State {
     return socks[id].state.load(.acquire);
 }
