@@ -496,10 +496,16 @@ pub inline fn readyFn(it: *Interp, code: *vm.Code) ?*Fn {
     return @ptrCast(@alignCast(code.jit.?));
 }
 
+/// True when `flush` of `s` ended the generation `gen`.
+fn wasFlushed(s: *const State, gen: u64) bool {
+    return std.mem.indexOfScalar(u64, &s.flushed, gen) != null;
+}
+
 /// The function of `code`, after a compile when the count of calls
 /// reaches the threshold. Null runs the interpreter. No failure is an
-/// error of a script.
-pub fn prepare(it: *Interp, code: *vm.Code) ?*Fn {
+/// error of a script. Not inline: inline in `vm.runFull`, its body grew
+/// the frame of each proc call of the interpreter by about 800 bytes.
+pub noinline fn prepare(it: *Interp, code: *vm.Code) ?*Fn {
     const s = it.jit.?;
     switch (code.jit_state) {
         .ready => {
@@ -508,7 +514,7 @@ pub fn prepare(it: *Interp, code: *vm.Code) ?*Fn {
             // two states that share it would compile it in turn. The code
             // that `flush` of this state freed compiles again.
             if (code.jit_gen == s.gen) return @ptrCast(@alignCast(code.jit.?));
-            if (std.mem.indexOfScalar(u64, &s.flushed, code.jit_gen) == null) return null;
+            if (!wasFlushed(s, code.jit_gen)) return null;
             code.jit = null;
             code.jit_state = .untried;
         },
