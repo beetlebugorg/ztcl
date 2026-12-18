@@ -2144,7 +2144,7 @@ pub const Interp = struct {
         return it.memPointBody(vm_point);
     }
 
-    const scrub_bytes = 16 * 1024;
+    const scrub_bytes = 64 * 1024;
 
     /// Writes zeros on the native stack below the base of an outermost
     /// script. Its frames go on stack that the host used before: an
