@@ -261,7 +261,10 @@ const inline_names = [_][]const u8{
 };
 
 /// The read forms of the `access` instruction.
-pub const Access = enum(u8) { llength, lindex, string_length, string_index, dict_get, dict_exists, dict_size, lrange };
+/// `lrange_assign` is `lrange` before a `lassign_drop`: the interpreter
+/// writes the items of the range to the slots of the `lassign_drop`, with
+/// no new list, and steps over it (#2487). The JIT runs it as `lrange`.
+pub const Access = enum(u8) { llength, lindex, string_length, string_index, dict_get, dict_exists, dict_size, lrange, lrange_assign };
 
 /// True when each inlined name is the original core command, in the
 /// global namespace, and the current namespace reaches no other command
@@ -512,7 +515,10 @@ const Compiler = struct {
                 last.op = switch (last.op) {
                     .store => .store_pop,
                     .incr => .incr_drop,
-                    .lassign => .lassign_drop,
+                    .lassign => blk: {
+                        c.fuseRange(n - 1);
+                        break :blk .lassign_drop;
+                    },
                     .lset => .lset_drop,
                     .lsplice => .lsplice_drop,
                     else => .dict_update_drop,
@@ -1607,6 +1613,14 @@ const Compiler = struct {
         return true;
     }
 
+    /// Makes the `lrange` just before `at`, where a `lassign_drop` goes,
+    /// a `lrange_assign` (#2487).
+    fn fuseRange(c: *Compiler, at: usize) void {
+        if (at == 0) return;
+        const prev = &c.ins.items[at - 1];
+        if (prev.op == .access and prev.x == @backingInt(Access.lrange)) prev.x = @backingInt(Access.lrange_assign);
+    }
+
     /// `lassign list name ...` with 1 to 8 literal plain names.
     fn compileLassign(c: *Compiler, cmd: *Cmd) Error!bool {
         const n = cmd.words.len;
@@ -1623,6 +1637,9 @@ const Compiler = struct {
         const g = try c.emit(.{ .op = .guard });
         const start = c.here();
         try c.compileWord(&cmd.words[1]);
+        // `lassign [lrange ...] name ...` with no result: one op writes the
+        // range to the names (#2487).
+        if (drop and c.here() > start) c.fuseRange(c.here());
         _ = try c.emit(.{ .op = if (drop) .lassign_drop else .lassign, .a = ti });
         try c.closeGuard(cmd, base, g, start);
         if (drop) try c.armDropped();
@@ -2748,6 +2765,46 @@ pub inline fn opDictSize(comptime named: Named, it: *Interp, f: *Frame, code: *c
 /// result is a copy: a later write in place changes no item of the
 /// result (#2487). A list that no cell owns can give a view, as the
 /// command does.
+/// `lrange_assign`: the items of the range go to the slots of the next
+/// instruction, a `lassign_drop`, as `lrange` then `lassign_drop` would
+/// write them, and the integer 0 takes the place of the list. A series or
+/// a long `lassign` leaves the range on the stack, as `lrange` does.
+pub inline fn opLrangeAssign(comptime named: Named, it: *Interp, f: *Frame, code: *const Code, stack: [*]Value, sp: u32, i: *const Ins) Error!void {
+    const l = stack[sp - 3];
+    const next = &@as([*]const Ins, @ptrCast(i))[1];
+    std.debug.assert(next.op == .lassign_drop);
+    const table = code.tables[next.a];
+    if (l == .series or table.len > max_assign) {
+        return opLrange(named, it, f, code, stack, sp, i);
+    }
+    const items = try it.list(l);
+    const first = try listcmd.index(it, stack[sp - 2], items.len);
+    const last = try listcmd.index(it, stack[sp - 1], items.len);
+    const r = listcmd.clampRange(first, last, items.len);
+    // A copy first: a store with a trace can run a script that changes
+    // the list of an owned cell.
+    var vals: [max_assign]Value = undefined;
+    for (vals[0..table.len], 0..) |*v, k| {
+        v.* = if (r != null and r.?[0] + k <= r.?[1]) items[r.?[0] + k] else Value.empty;
+        // The item now has a second holder.
+        value.dropStamp(v.*);
+    }
+    for (table, vals[0..table.len]) |slot, *v| {
+        const cell = try writeCell(named, it, f, code, slot);
+        if (cell.v == .val) {
+            cell.v.val = v.*;
+        } else if (cell.plainStore()) {
+            cell.v = .{ .val = v.* };
+        } else {
+            try slowStore(it, code.names[slot], v);
+        }
+    }
+    stack[sp - 3] = .{ .int = 0 };
+}
+
+/// The most names of a `lassign` of the compiler (`compileLassign`).
+const max_assign = 8;
+
 pub inline fn opLrange(comptime named: Named, it: *Interp, f: *Frame, code: *const Code, stack: [*]Value, sp: u32, i: *const Ins) Error!void {
     _ = .{ named, f, code, i };
     const l = stack[sp - 3];
@@ -3761,6 +3818,16 @@ fn exec(comptime named: Named, it: *Interp, code: *const Code, stack: [*]Value, 
                 .lrange => {
                     try outOfLine(opLrange, named, it, f, code, stack, sp, i);
                     sp -= 2;
+                },
+                .lrange_assign => {
+                    try outOfLine(opLrangeAssign, named, it, f, code, stack, sp, i);
+                    sp -= 2;
+                    // An integer, which no range is, marks the names as
+                    // written: the `lassign_drop` has no work.
+                    if (stack[sp - 1] == .int) {
+                        sp -= 1;
+                        ip += 1;
+                    }
                 },
             },
             .guard => {

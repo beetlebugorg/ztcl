@@ -1,0 +1,13 @@
+t1: c d
+t2: b c {}
+t3: {} {}
+t4: a b
+t5: {a q} b
+t6: 3 4
+t7: bad index "bogus": must be integer?[+-]integer? or end?[+-]integer?
+t8: a b {a b c T}
+t9: b
+t10: b c {}
+t11: a {b c}
+t12: 1 2 {1 2 3 0 1 2}
+t13: {qr r3} {p q r 3}
