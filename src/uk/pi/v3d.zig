@@ -163,15 +163,11 @@ pub fn init() void {
     // job that does not end. Without the domain on again, a read of a
     // register hangs the bus; so the driver also reads none when the
     // firmware says no. Boards: pipe29 to pipe34, 2026-12-17.
-    if (powered) {
-        resetLine();
-    } else {
-        _ = setQpu(0);
-        _ = setDomain(0);
-        const t0 = timer.monoNow(null);
-        while (timer.monoNow(null) - t0 < 2000) {}
-        _ = setDomain(1);
-    }
+    // A powered V3D clears with the reset line. A cold one gets only the
+    // call of the firmware: an off and on of its power domain before it
+    // left the V3D with no clock (ident deadbeef) or with a test job that
+    // did not end (board, pipe35 to pipe37).
+    if (powered) resetLine();
     const code = setQpu(1);
     if (code != 0) return fail(std.fmt.bufPrint(&fail_buf, "the firmware did not turn on the V3D (code {x})", .{code}) catch "the firmware did not turn on the V3D");
     powered = true;
