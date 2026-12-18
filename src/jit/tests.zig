@@ -3089,7 +3089,8 @@ test "jit: stress mode 1 fails each allocation of the compiler in turn" {
     // The first compiles fail, then one passes, and the count starts again.
     try testing.expect(st.failed > 0);
     try testing.expect(st.compiled > 0);
-    try testing.expectEqual(@as(u64, 40), st.failed + st.compiled);
+    // The precise build also compiles the top-level script (#2526).
+    try testing.expectEqual(@as(u64, 40) + @intFromBool(tcl.gc.precise), st.failed + st.compiled);
 }
 
 test "jit: stress mode 1 fails the allocations of tier 2 compiles in turn" {
@@ -3296,6 +3297,7 @@ test "hardening: reset, compact, and deinit free the region" {
         if (!it.enableJit(.{ .threshold = 0 })) return error.SkipZigTest;
         _ = try it.eval("proc f {n} {set s 0; for {set i 0} {$i < $n} {incr i} {incr s $i}; return $s}; f 10");
         const base = @intFromPtr(it.jit.?.region.?.base);
+        const gen = it.jit.?.gen;
         try testing.expect(try mapped(base));
         switch (k) {
             0 => try it.reset(),
@@ -3305,7 +3307,11 @@ test "hardening: reset, compact, and deinit free the region" {
                 freed = true;
             },
         }
-        try testing.expect(!try mapped(base));
+        // A reset runs the init scripts again, and the JIT can compile their named
+        // code into a new region (#2526). The old region is gone when its generation is.
+        if (k < 2 and it.jit.?.region != null) {
+            try testing.expect(it.jit.?.gen != gen);
+        } else try testing.expect(!try mapped(base));
     }
 }
 

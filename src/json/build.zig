@@ -51,6 +51,7 @@ const number_mod = @import("number.zig");
 const walk = if (@import("builtin").target.cpu.arch.isWasm()) @import("walk_wasm.zig") else @import("walk.zig");
 const interp = @import("../interp.zig");
 const value = @import("../value.zig");
+const Heap = @import("../heap.zig").Heap;
 const Interp = interp.Interp;
 const Error = interp.Error;
 const Value = value.Value;
@@ -369,6 +370,7 @@ pub fn Parser(comptime kind: Kind) type {
             }
             const obj = try a.create(value.ListObj);
             obj.* = .{ .buf = out, .used = m, .dict_len = m };
+            Heap.markValues(a, @intFromPtr(out.ptr), false);
             return .{ .list = .{ .obj = obj, .len = m } };
         }
 

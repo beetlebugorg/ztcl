@@ -25,6 +25,7 @@
 const std = @import("std");
 const interp = @import("interp.zig");
 const value = @import("value.zig");
+const Heap = @import("heap.zig").Heap;
 const cmds = @import("cmds.zig");
 const expr = @import("expr.zig");
 const Value = value.Value;
@@ -339,6 +340,7 @@ fn appendPair(it: *Interp, d: Value, items: []const Value, key: Value, v: Value)
     @memcpy(buf[0..n], items);
     buf[n] = key;
     buf[n + 1] = v;
+    Heap.markValues(a, @intFromPtr(buf.ptr), false);
     const obj = try a.create(value.ListObj);
     obj.* = .{ .buf = buf, .used = n + 2, .dict_len = n + 2 };
     try copyIndex(it, d, obj);

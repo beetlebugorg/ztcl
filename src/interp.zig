@@ -181,6 +181,33 @@ pub const Var = struct {
 /// Why a cell is dead: its namespace or its array went away.
 pub const Dead = enum { namespace, array };
 
+// The mark reads a cell by its tag (`Heap.markCell`, #2526): the numbers
+// of `heap.zig` must be those of `Var`. A test checks the place of the tag.
+comptime {
+    const heap = @import("heap.zig");
+    const Tag = std.meta.Tag(@FieldType(Var, "v"));
+    std.debug.assert(@sizeOf(Var) == heap.cell_size);
+    std.debug.assert(@offsetOf(Var, "next_free") == heap.cell_next);
+    std.debug.assert(@offsetOf(Var, "v") == 0);
+    var vt: u64 = 0;
+    var pt: u64 = 0;
+    for (@typeInfo(Tag).@"enum".field_names, @typeInfo(Tag).@"enum".field_values) |name, val| {
+        const bit = @as(u64, 1) << val;
+        if (std.mem.eql(u8, name, "val") or std.mem.eql(u8, name, "owned")) vt |= bit;
+        if (std.mem.eql(u8, name, "arr") or std.mem.eql(u8, name, "link") or std.mem.eql(u8, name, "traced") or std.mem.eql(u8, name, "elem")) pt |= bit;
+    }
+    std.debug.assert(vt == heap.cell_value_tags and pt == heap.cell_ptr_tags);
+}
+
+test "the tag of a cell is the byte of heap.cell_tag, and its address the first word (#2526)" {
+    const heap = @import("heap.zig");
+    var other: Var = .{};
+    const cells = [_]Var{ .{}, .{ .v = .{ .val = .{ .int = 3 } } }, .{ .v = .{ .link = &other } } };
+    for (cells) |c| try std.testing.expectEqual(@as(u8, @intFromEnum(c.v)), std.mem.asBytes(&c)[heap.cell_tag]);
+    const w: *const usize = @ptrCast(@alignCast(std.mem.asBytes(&cells[2])));
+    try std.testing.expectEqual(@intFromPtr(&other), w.*);
+}
+
 pub const ElemLink = struct {
     /// The cell of the array and its name.
     array: *Var,
@@ -3949,10 +3976,14 @@ pub const Interp = struct {
         if (it.chunks.items.len == 0 or it.top + n > it.chunks.items[it.chunk].len) {
             if (it.chunks.items.len != 0) it.chunk += 1;
             if (it.chunk >= it.chunks.items.len) {
-                try it.chunks.append(it.alloc(), try it.alloc().alloc(Value, @max(it.word_chunk, n)));
+                const c = try it.alloc().alloc(Value, @max(it.word_chunk, n));
+                Heap.markValues(it.alloc(), @intFromPtr(c.ptr), false);
+                try it.chunks.append(it.alloc(), c);
                 it.word_chunk = @min(it.word_chunk * 2, @max(it.word_chunk, chunk_size));
             } else if (it.chunks.items[it.chunk].len < n) {
-                it.chunks.items[it.chunk] = try it.alloc().alloc(Value, n);
+                const c = try it.alloc().alloc(Value, n);
+                Heap.markValues(it.alloc(), @intFromPtr(c.ptr), false);
+                it.chunks.items[it.chunk] = c;
             }
             it.top = 0;
         }
@@ -5430,8 +5461,16 @@ pub const Interp = struct {
             c.v = .undef;
             return c;
         }
+        return it.makeCell();
+    }
+
+    /// A new cell from the heap, which the mark reads by its tag
+    /// (`Heap.markCell`). Out of line, so the frames of the calls keep
+    /// their size.
+    noinline fn makeCell(it: *Interp) Allocator.Error!*Var {
         const c = try it.alloc().create(Var);
         c.* = .{};
+        Heap.markCell(it.alloc(), @intFromPtr(c));
         return c;
     }
 

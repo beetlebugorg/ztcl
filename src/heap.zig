@@ -72,6 +72,32 @@ const chunk_shift = 12;
 const span_align: Alignment = .fromByteUnits(1 << chunk_shift);
 pub const class_count = 32;
 const kinds = 2;
+
+/// The layout of a block of values (#2526). A list sets the bit `vals`
+/// of the block of its items (`markValues`), and the mark then reads the
+/// block as records of `record_size` bytes, after a head of `values_head`
+/// bytes when the bit `vhead` is set too. The byte at `record_tag` of a
+/// record is its tag. A record with a tag in `plain_tags` has no
+/// address; each other record has its address in its first word. A word
+/// after the first is never an address, so the bytes that a variant does
+/// not use, which can keep an old value, keep no block alive. The head
+/// is read word by word. `value.zig` checks these numbers against
+/// `Value` and `ListObj`.
+pub const record_size: usize = 24;
+pub const record_tag: usize = 16;
+pub const plain_tags: u64 = 0b11;
+pub const values_head: usize = 3 * record_size;
+
+/// The layout of a variable cell (`interp.Var`), which `markCell` marks:
+/// the tag of the cell is the byte at `cell_tag`. A tag in
+/// `cell_value_tags` holds a value at the start, read as a record; a tag
+/// in `cell_ptr_tags` holds an address in the first word. The word at
+/// `cell_next` is an address. `interp.zig` checks these numbers.
+pub const cell_size: usize = 40;
+pub const cell_tag: usize = 24;
+pub const cell_value_tags: u64 = 0b110;
+pub const cell_ptr_tags: u64 = 0b1111000;
+pub const cell_next: usize = 32;
 /// The least heap size for a collection. Below 16 MiB the young blocks stay in the cache (#1654).
 pub const min_threshold: usize = 4 * 1024 * 1024;
 
@@ -130,6 +156,11 @@ pub const Span = struct {
     free: []u64,
     /// A set bit: a root reaches the block.
     mark: []u64,
+    /// A set bit: the block holds values (`record_size`).
+    vals: []u64 = &.{},
+    /// A set bit: the values follow a head (`values_head`). With no bit
+    /// of `vals`, the block is a variable cell (`cell_size`).
+    vhead: []u64 = &.{},
 
     fn isFree(s: *const Span, i: usize) bool {
         return s.free[i >> 6] >> @intCast(i & 63) & 1 != 0;
@@ -327,7 +358,65 @@ pub const Heap = struct {
         h.alloc_base = h.usedBytes();
     }
 
-    pub const Range = struct { ptr: usize, len: usize, stack: bool = false };
+    pub const Range = struct {
+        ptr: usize,
+        len: usize,
+        stack: bool = false,
+        vals: Vals = .none,
+
+        /// A range of a block of values: `head` starts at the block and
+        /// has its head, `items` has records only. `cell` is a variable
+        /// cell.
+        pub const Vals = enum(u2) { none, head, items, cell };
+
+        /// The piece of `r` at offset `at`, at most `chunk` bytes.
+        fn piece(r: Range, at: usize, chunk: usize) Range {
+            const v: Vals = if (r.vals == .head and at > 0) .items else if (r.vals == .cell and at > 0) .none else r.vals;
+            return .{ .ptr = r.ptr + at, .len = @min(chunk, r.len - at), .stack = r.stack, .vals = v };
+        }
+
+        /// The size of the pieces of `r`: `chunk`, or for values the
+        /// multiple of `record_size` below it. A head is a whole number
+        /// of records, so each piece starts at a record.
+        fn step(r: Range, chunk: usize) usize {
+            return if (r.vals == .none) chunk else chunk - chunk % record_size;
+        }
+    };
+
+    /// Sets the bits of a block of values (`record_size`) at `ptr`, with
+    /// a head (`values_head`) when `head` is true. Nothing changes when
+    /// `a` is not a heap or when `ptr` is not the start of a block: the
+    /// mark then reads the block word by word.
+    pub noinline fn markValues(a: Allocator, ptr: usize, head: bool) void {
+        if (a.vtable.alloc != &alloc) return;
+        const h: *Heap = @ptrCast(@alignCast(a.ptr));
+        if (ptr < h.lo or ptr >= h.hi) return;
+        const s = h.lookup(ptr) orelse return;
+        if (s.noscan) return;
+        var idx: usize = 0;
+        if (!s.large) {
+            idx = s.blockAt(ptr - s.base);
+            if (idx >= s.count or s.base + idx * s.size != ptr) return;
+        } else if (ptr != s.base) return;
+        const bit = @as(u64, 1) << @intCast(idx & 63);
+        s.vals[idx >> 6] |= bit;
+        if (head) s.vhead[idx >> 6] |= bit else s.vhead[idx >> 6] &= ~bit;
+    }
+
+    /// Sets the bit of a variable cell (`cell_size`) at `ptr`, as
+    /// `markValues` does for values.
+    pub noinline fn markCell(a: Allocator, ptr: usize) void {
+        if (a.vtable.alloc != &alloc) return;
+        const h: *Heap = @ptrCast(@alignCast(a.ptr));
+        if (ptr < h.lo or ptr >= h.hi) return;
+        const s = h.lookup(ptr) orelse return;
+        if (s.noscan or s.large or s.size < cell_size) return;
+        const idx = s.blockAt(ptr - s.base);
+        if (idx >= s.count or s.base + idx * s.size != ptr) return;
+        const bit = @as(u64, 1) << @intCast(idx & 63);
+        s.vals[idx >> 6] &= ~bit;
+        s.vhead[idx >> 6] |= bit;
+    }
 
     pub fn init(backing: Allocator) Heap {
         return .{ .backing = backing };
@@ -478,15 +567,16 @@ pub const Heap = struct {
 
     /// Allocates a span record with its two bitmaps after it.
     fn makeSpan(h: *Heap, words: usize, t: Span) ?*Span {
-        const raw = h.backing.rawAlloc(span_bits_at + words * 16, record_align, 0) orelse return null;
+        const raw = h.backing.rawAlloc(span_bits_at + words * 32, record_align, 0) orelse return null;
         const s: *Span = @ptrCast(@alignCast(raw));
         const bits: [*]u64 = @ptrCast(@alignCast(raw + span_bits_at));
         s.* = t;
         s.nwords = @intCast(words);
         s.free = bits[0..words];
         s.mark = bits[words .. words * 2];
-        @memset(s.free, 0);
-        @memset(s.mark, 0);
+        s.vals = bits[words * 2 .. words * 3];
+        s.vhead = bits[words * 3 .. words * 4];
+        @memset(bits[0 .. words * 4], 0);
         return s;
     }
 
@@ -497,7 +587,7 @@ pub const Heap = struct {
             h.find_gen = 1;
         }
         const raw: [*]u8 = @ptrCast(s);
-        h.backing.rawFree(raw[0 .. span_bits_at + s.nwords * 16], record_align, 0);
+        h.backing.rawFree(raw[0 .. span_bits_at + s.nwords * 32], record_align, 0);
     }
 
     fn freeSpan(h: *Heap, s: *Span) void {
@@ -973,7 +1063,10 @@ inline fn markIn(comptime parallel: bool, m: *Marker, s: *Span, w: usize) void {
     if (s.noscan) return;
     const start = if (s.large) s.base else s.base + idx * s.size;
     const is_stack = s.large and s.len == coro_stack_bytes;
-    push(parallel, m, .{ .ptr = start, .len = if (s.large) s.len else s.size, .stack = is_stack });
+    const vals: Heap.Range.Vals = if (s.vals[word] & bit == 0)
+        (if (s.vhead[word] & bit != 0) .cell else .none)
+    else if (s.vhead[word] & bit != 0) .head else .items;
+    push(parallel, m, .{ .ptr = start, .len = if (s.large) s.len else s.size, .stack = is_stack, .vals = vals });
 }
 
 /// Puts a range on the work list of `m`. In a parallel mark a large range
@@ -981,9 +1074,10 @@ inline fn markIn(comptime parallel: bool, m: *Marker, s: *Span, w: usize) void {
 /// one large list, and a long list gives half of its ranges to the others.
 fn push(comptime parallel: bool, m: *Marker, r: Heap.Range) void {
     if (parallel and r.len > par.chunk) {
+        const chunk = r.step(par.chunk);
         var at: usize = 0;
-        while (at < r.len) : (at += par.chunk) {
-            m.work.append(m.gpa, .{ .ptr = r.ptr + at, .len = @min(par.chunk, r.len - at), .stack = r.stack }) catch {
+        while (at < r.len) : (at += chunk) {
+            m.work.append(m.gpa, r.piece(at, chunk)) catch {
                 m.ok = false;
                 return;
             };
@@ -998,7 +1092,53 @@ fn push(comptime parallel: bool, m: *Marker, r: Heap.Range) void {
 }
 
 fn scanRange(comptime parallel: bool, m: *Marker, r: Heap.Range) void {
-    if (r.stack) scanStack(parallel, m, r.ptr, r.len) else scan(parallel, m, r.ptr, r.len);
+    if (r.stack) {
+        scanStack(parallel, m, r.ptr, r.len);
+    } else if (r.vals == .cell) {
+        scanCell(parallel, m, r.ptr, r.len);
+    } else if (r.vals != .none) {
+        scanValues(parallel, m, r.ptr, r.len, r.vals == .head);
+    } else scan(parallel, m, r.ptr, r.len);
+}
+
+/// The scan of a variable cell (`cell_size`): the address of its value
+/// or of its link, by its tag, and the word of `cell_next`.
+fn scanCell(comptime parallel: bool, m: *Marker, ptr: usize, len: usize) void {
+    if (len < cell_size) return scan(parallel, m, ptr, len);
+    const lo = m.h.lo;
+    const span = m.h.hi -% lo;
+    const tag = @as(*const u8, @ptrFromInt(ptr + cell_tag)).*;
+    var has = false;
+    if (tag < 64 and (cell_value_tags >> @intCast(tag)) & 1 != 0) {
+        const t = @as(*const u8, @ptrFromInt(ptr + record_tag)).*;
+        has = !(t < 64 and (plain_tags >> @intCast(t)) & 1 != 0);
+    } else if (tag < 64 and (cell_ptr_tags >> @intCast(tag)) & 1 != 0) has = true;
+    if (has) {
+        const w = @as(*const usize, @ptrFromInt(ptr)).*;
+        if (w -% lo < span) markHit(parallel, m, w);
+    }
+    const n = @as(*const usize, @ptrFromInt(ptr + cell_next)).*;
+    if (n -% lo < span) markHit(parallel, m, n);
+}
+
+/// The scan of a block of values (`record_size`): the head word by word,
+/// then the first word of each record whose tag can have an address.
+fn scanValues(comptime parallel: bool, m: *Marker, ptr: usize, len: usize, head: bool) void {
+    var p = ptr;
+    const end = ptr +| len;
+    if (head) {
+        const n = @min(values_head, len);
+        scan(parallel, m, ptr, n);
+        p += n;
+    }
+    const lo = m.h.lo;
+    const span = m.h.hi -% lo;
+    while (p + record_size <= end) : (p += record_size) {
+        const tag = @as(*const u8, @ptrFromInt(p + record_tag)).*;
+        if (tag < 64 and (plain_tags >> @intCast(tag)) & 1 != 0) continue;
+        const w = @as(*const usize, @ptrFromInt(p)).*;
+        if (w -% lo < span) markHit(parallel, m, w);
+    }
 }
 
 /// True when the block of `addr` has its mark bit. An address outside
@@ -1312,9 +1452,10 @@ const par = struct {
             // The mark on one thread puts a large block on its list whole:
             // it goes to the queue in pieces, for each thread to steal some.
             for (h.work.items) |r| {
+                const c = r.step(chunk);
                 var at: usize = 0;
-                while (at < r.len) : (at += chunk) {
-                    sh.queue.append(ga, .{ .ptr = r.ptr + at, .len = @min(chunk, r.len - at), .stack = r.stack }) catch return false;
+                while (at < r.len) : (at += c) {
+                    sh.queue.append(ga, r.piece(at, c)) catch return false;
                 }
             }
             sh.queued.store(sh.queue.items.len, .release);
@@ -1503,6 +1644,9 @@ fn sweep(h: *Heap) void {
                 }
             }
             s.free[w] = new_free;
+            // A freed block holds values no more.
+            s.vals[w] &= m;
+            s.vhead[w] &= m;
             s.mark[w] = 0;
             live += @popCount(m);
             if (new_free != 0) any_free = true;

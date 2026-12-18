@@ -1,0 +1,1 @@
+- The JIT and the fast proc call run in a build with precise roots (`-Dgc-precise`). The mark reads only the live words of each value in a list, a dict, a variable cell, and a chunk of the word stack, so stale bytes of an integer no longer keep a block alive, and the JIT and the interpreter keep the same blocks (#2526, #2482).

@@ -321,6 +321,15 @@ pub fn writeInt(buf: *[24]u8, i: i64) []const u8 {
     return buf[w..];
 }
 
+test "the tag of a value is the byte of heap.record_tag, and its address the first word (#2526)" {
+    const heap = @import("heap.zig");
+    const text: []const u8 = "abc";
+    const vals = [_]Value{ .{ .int = 7 }, .{ .double = 1.5 }, .{ .str = text } };
+    for (vals) |v| try std.testing.expectEqual(@as(u8, @intFromEnum(v)), std.mem.asBytes(&v)[heap.record_tag]);
+    const w: *const usize = @ptrCast(@alignCast(std.mem.asBytes(&vals[2])));
+    try std.testing.expectEqual(@intFromPtr(text.ptr), w.*);
+}
+
 test "writeInt equals the standard format" {
     var arena = std.heap.ArenaAllocator.init(std.testing.allocator);
     defer arena.deinit();
@@ -524,10 +533,19 @@ const head_places = (@sizeOf(ListObj) + @sizeOf(Value) - 1) / @sizeOf(Value);
 /// A list of `n` items in one block: the list object, then the buffer.
 /// The items have no value yet.
 pub fn allocList(a: Allocator, n: usize) Allocator.Error!List {
-    const block = try a.alloc(Value, head_places + n);
-    const obj: *ListObj = @ptrCast(block.ptr);
-    obj.* = .{ .buf = block[head_places..], .used = n };
-    return .{ .obj = obj, .len = n };
+    return allocListFill(a, n, 0);
+}
+
+// The mark reads the items of a list as records (`Heap.markValues`,
+// #2526): the numbers of `heap.zig` must be those of `Value` and
+// `ListObj`. A test below checks the place of the tag.
+comptime {
+    const heap = @import("heap.zig");
+    std.debug.assert(@sizeOf(Value) == heap.record_size);
+    std.debug.assert(head_places * @sizeOf(Value) == heap.values_head);
+    std.debug.assert(@intFromEnum(std.meta.Tag(Value).int) == 0);
+    std.debug.assert(@intFromEnum(std.meta.Tag(Value).double) == 1);
+    std.debug.assert(heap.plain_tags == 0b11);
 }
 
 /// A list of `n` items, as `allocList`, whose first `filled` items the
@@ -546,6 +564,7 @@ pub fn allocListFill(a: Allocator, n: usize, filled: usize) Allocator.Error!List
     @memset(raw[0 .. head_places * @sizeOf(Value)], 0);
     const obj: *ListObj = @ptrCast(block);
     obj.* = .{ .buf = block[head_places..places], .used = n };
+    Heap.markValues(a, @intFromPtr(raw), true);
     return .{ .obj = obj, .len = n };
 }
 
@@ -570,6 +589,7 @@ pub fn sublist(a: Allocator, l: List, from: usize, to: usize) Allocator.Error!Va
 
 /// A new list value that owns `buf` (no copy).
 pub fn wrapList(a: Allocator, buf: []Value) Allocator.Error!Value {
+    Heap.markValues(a, @intFromPtr(buf.ptr), false);
     const obj = try a.create(ListObj);
     obj.* = .{ .buf = buf, .used = buf.len };
     return .{ .list = .{ .obj = obj, .len = buf.len } };
