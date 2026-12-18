@@ -20,6 +20,23 @@ const roots = @import("../../tls/roots.zig");
 const smp = @import("smp.zig");
 const timer = @import("../a64/timer.zig");
 
+/// What a wait of this file waits for, for the status text of the board
+/// (`net.describe`): a hang then names its wait.
+pub const Wait = enum(u8) { none, poll, connect, resolve };
+pub var waiting = std.atomic.Value(Wait).init(.none);
+pub var wait_fd = std.atomic.Value(i32).init(0);
+pub var wait_since = std.atomic.Value(i64).init(0);
+
+fn startWait(w: Wait, fd: i32) void {
+    wait_fd.store(fd, .monotonic);
+    wait_since.store(now(), .monotonic);
+    waiting.store(w, .release);
+}
+
+fn endWait() void {
+    waiting.store(.none, .release);
+}
+
 pub const fd_base: sys.Fd = @import("../../memfs.zig").fd_end;
 const connect_us: i64 = 30_000_000;
 const lookup_us: i64 = 6_000_000;
@@ -99,6 +116,8 @@ fn ready(w: *sys.Want) bool {
 
 fn poll(wants: []sys.Want, timeout_ms: i32) void {
     const t0 = now();
+    startWait(.poll, if (wants.len > 0) wants[0].fd else 0);
+    defer endWait();
     while (true) {
         var any = false;
         for (wants) |*w| {
@@ -126,6 +145,8 @@ fn connectTo(addr: sys.Addr, wait: bool) sys.SockResult {
     const fd = fd_base + @as(sys.Fd, id);
     if (!wait) return .{ .fd = fd };
     const t0 = now();
+    startWait(.connect, fd);
+    defer endWait();
     while (tcp.state(id) != .open) {
         if (tcp.state(id) == .failed or now() - t0 >= connect_us) {
             tcp.close(id);
@@ -159,6 +180,8 @@ fn resolve(host: []const u8, out: []sys.Addr) usize {
         return 1;
     }
     const t0 = now();
+    startWait(.resolve, 0);
+    defer endWait();
     while (!tcp.resolve(host)) {
         if (now() - t0 >= lookup_us) return 0;
         smp.rest(step_us);

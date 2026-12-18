@@ -144,6 +144,20 @@ pub fn peer(id: u8) struct { ip: [4]u8, port: u16 } {
     return .{ .ip = socks[id].dst_ip, .port = socks[id].dst_port };
 }
 
+/// One letter for the state of each socket, for the status text:
+/// f free, a asked, s syn sent, o open, c closing, x failed.
+pub fn statesText(out: *[8]u8) []const u8 {
+    for (&socks, 0..) |*s, i| out[i] = switch (s.state.load(.acquire)) {
+        .free => 'f',
+        .asked => 'a',
+        .syn_sent => 's',
+        .open => 'o',
+        .closing => 'c',
+        .failed => 'x',
+    };
+    return out[0..socks.len];
+}
+
 pub fn state(id: u8) State {
     return socks[id].state.load(.acquire);
 }

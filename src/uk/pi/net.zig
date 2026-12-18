@@ -406,9 +406,12 @@ pub fn tick(now_us: i64) void {
 
 /// The state for the status text: the mask, the router, the next hop,
 /// and the counts.
+var socks_buf: [8]u8 = undefined;
+const netfd = @import("netfd.zig");
+
 pub fn describe(buf: []u8) []const u8 {
     const h = hop();
-    return std.fmt.bufPrint(buf, "{d}.{d}.{d}.{d}/{d}.{d}.{d}.{d} gw {d}.{d}.{d}.{d} hop {d}.{d}.{d}.{d} {s} tx {d} rx {d} ab {d} cw {d} rssi {d} {d}M pm {d} k {d} rx {d}us tx {d}us loops {d} mail {d}/{x}", .{
+    return std.fmt.bufPrint(buf, "{d}.{d}.{d}.{d}/{d}.{d}.{d}.{d} gw {d}.{d}.{d}.{d} hop {d}.{d}.{d}.{d} {s} tx {d} rx {d} ab {d} cw {d} rssi {d} {d}M pm {d} k {d} rx {d}us tx {d}us loops {d} mail {d}/{x} wait {s} {x} {d}s socks {s}", .{
         ip[0],                                      ip[1],                                                                   ip[2],                                                                   ip[3],
         mask[0],                                    mask[1],                                                                 mask[2],                                                                 mask[3],
         router[0],                                  router[1],                                                               router[2],                                                               router[3],
@@ -417,6 +420,9 @@ pub fn describe(buf: []u8) []const u8 {
         @import("wifi.zig").credit_waits,           @import("wifi.zig").rssi,                                                @divTrunc(@import("wifi.zig").rate, 2),                                  @import("wifi.zig").pm,
         k_got,                                      @divTrunc(@import("wifi.zig").rx_us, @max(1, @import("wifi.zig").rx_n)), @divTrunc(@import("wifi.zig").tx_us, @max(1, @import("wifi.zig").tx_n)), @import("wifi.zig").loops,
         @import("wifi.zig").mails,                  @import("wifi.zig").last_mail,
+        @tagName(netfd.waiting.load(.acquire)),     netfd.wait_fd.load(.monotonic),
+        if (netfd.waiting.load(.acquire) == .none) 0 else @divTrunc(@import("../a64/timer.zig").monoNow(null) - netfd.wait_since.load(.monotonic), 1_000_000),
+        tcp.statesText(&socks_buf),
     }) catch "net";
 }
 
