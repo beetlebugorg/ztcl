@@ -61,7 +61,7 @@ fn bareNow(_: ?*anyopaque, clock: Io.Clock) Io.Timestamp {
 }
 
 fn bareRandom(_: ?*anyopaque, buffer: []u8) void {
-    (bare_random orelse @panic("no source of random bytes")) (buffer);
+    (bare_random orelse @panic("no source of random bytes"))(buffer);
 }
 
 fn bareRandomSecure(_: ?*anyopaque, buffer: []u8) Io.RandomSecureError!void {
