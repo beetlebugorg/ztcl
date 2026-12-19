@@ -318,8 +318,26 @@ jobs:
             gh release upload "$TAG" dist/* --clobber
             gh release edit "$TAG" --prerelease=false --latest
           else
-            awk -v t="## $TAG " 'index($0, t) == 1 {on = 1; next} on && /^## / {exit} on' CHANGELOG.md > notes.md
-            test -s notes.md || { echo "CHANGELOG.md has no section $TAG"; exit 1; }
+            # The release text starts with the files that most people
+            # need, so no one looks through each file of the release.
+            V="${TAG#v}"; u="https://github.com/beetlebugorg/ztcl/releases/download/$TAG"
+            {
+              echo "**Which file do I need?** [Download](https://beetlebug.org/ztcl/download/) tells it for each computer. In short:"
+              echo
+              echo "| Your computer | The file |"
+              echo "|---|---|"
+              echo "| macOS, Apple silicon | [ztcl-$V-aarch64-macos.tar.gz]($u/ztcl-$V-aarch64-macos.tar.gz) |"
+              echo "| macOS, Intel | [ztcl-$V-x86_64-macos.tar.gz]($u/ztcl-$V-x86_64-macos.tar.gz) |"
+              echo "| Windows, x86-64 | [ztcl-$V-x86_64-windows.zip]($u/ztcl-$V-x86_64-windows.zip) |"
+              echo "| Linux, x86-64 | [ztcl-$V-x86_64-linux-musl.tar.gz]($u/ztcl-$V-x86_64-linux-musl.tar.gz) |"
+              echo "| Linux, arm64 | [ztcl-$V-aarch64-linux-musl.tar.gz]($u/ztcl-$V-aarch64-linux-musl.tar.gz) |"
+              echo
+              echo "The other files are libraries, runtimes, and debug symbols: the tools download the ones they need."
+              echo
+            } > notes.md
+            awk -v t="## $TAG " 'index($0, t) == 1 {on = 1; next} on && /^## / {exit} on' CHANGELOG.md > changes.md
+            test -s changes.md || { echo "CHANGELOG.md has no section $TAG"; exit 1; }
+            cat changes.md >> notes.md
             gh release create "$TAG" dist/* --verify-tag --title "ztcl $TAG" --notes-file notes.md --latest
           fi
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
