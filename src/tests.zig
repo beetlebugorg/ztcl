@@ -7582,3 +7582,26 @@ test "open with NONBLOCK of a named pipe with no writer returns at once (#2535)"
     , .{ path, path });
     try std.testing.expectEqualStrings("fifo", try it.str(try it.eval(script)));
 }
+
+test "ztcl code def finds a definition and skips a file that only uses the name" {
+    if (!tcl.fsroot.supported or @import("builtin").os.tag == .windows) return error.SkipZigTest;
+    var name: [64:0]u8 = undefined;
+    const dir = try tmpFolder(&name, "codedef");
+    defer removeFolder(dir);
+    var it: tcl.Interp = undefined;
+    try it.init(std.testing.allocator);
+    defer it.deinit();
+    const cap = tcl.interp.Capability;
+    try it.allow(@backingInt(cap.channels) | @backingInt(cap.file) | @backingInt(cap.package));
+    try tcl.fsroot.setHost(&it);
+    const script = try std.fmt.allocPrint(it.alloc(),
+        \\set d {{{s}}}
+        \\set f [open $d/a.zig w]; puts $f "const x = 1;\npub fn widget(a: u8) u8 {{\n    return a;\n}}"; close $f
+        \\set f [open $d/b.zig w]; puts $f "const y = widget(2);\nconst z = widget;"; close $f
+        \\package require ztcl::code
+        \\ztcl::code::def widget $d
+    , .{dir});
+    const got = try it.str(try it.eval(script));
+    try std.testing.expect(std.mem.indexOf(u8, got, "a.zig:2-4 pub fn widget(a: u8) u8") != null);
+    try std.testing.expect(std.mem.indexOf(u8, got, "b.zig") == null);
+}

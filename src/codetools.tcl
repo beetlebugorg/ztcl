@@ -685,6 +685,26 @@ proc ::ztcl::code::Find {path data name} {
     set parts [split $name .]
     set want [lindex $parts end]
     set outer [lrange $parts 0 end-1]
+    # Outline parses each line of the file. First test only the lines
+    # with the name: a file where no rule of a definition gives the name
+    # on such a line has no definition of it.
+    variable rules
+    set lang [Lang $path]
+    if {$lang ne "md" && [dict exists $rules $lang]} {
+        set hit 0
+        foreach line [lsearch -all -inline -glob [split $data \n] *[string map {* \\* ? \\? [ \\[ \\ \\\\} $want]*] {
+            foreach r [dict get $rules $lang] {
+                if {[regexp -- $r $line -> n] && ($n eq $want || [namespace tail $n] eq $want)} {
+                    set hit 1
+                    break
+                }
+            }
+            if {$hit} break
+        }
+        if {!$hit} {
+            return {}
+        }
+    }
     set entries [Outline $path $data]
     set found {}
     set stack {}
