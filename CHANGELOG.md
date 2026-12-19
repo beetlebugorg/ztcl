@@ -2,6 +2,46 @@
 
 ## Unreleased
 
+## v1.0.0-beta.24 (2026-12-19)
+
+`ztcl::websocket` in the browser, through the WebSocket of the page, for `ztcl-host.wasm` and for a WebAssembly module that links ztcl, such as `ztk.wasm`; `tcl_platform` with the real values in the browser and in Node.js; a page Download on the site; a parsed command in 104 bytes, down from 152, and a word in 40 bytes, down from 64; a pop from a list in place; `open` with `NONBLOCK`; Tcl tools for the TclOS board.
+
+### TclOS
+
+- **`tools/pi/bench.tcl`** (#2524) measures the app on a TclOS board for N seconds and prints a before/after table of two labels: the frames a second, the work share of core 0, and the time of each stage for each frame.
+- **The TclOS board tools are Tcl** (#2524): `tools/pi/push.tcl` sends a kernel image over Wi-Fi, `tools/pi/ask.tcl` runs a script on the board, and `tools/pi/listen.tcl` logs the stats of the board.
+
+### Core
+
+- **The namespace state of an interpreter is one group.** The fields `namespaces`, `global_ns`, `ns_path_count`, `ns_index`, `ns_gone`, `ns_deletes`, `unknown_global`, `unknown_depth`, `ns_dying`, and `ns_hidden` of `Interp` are now the fields of `it.spaces`, such as `it.spaces.names` and `it.spaces.global`. The group is `spaces` because `it.ns` is the current namespace (#1638).
+- **A pop from a list in place (#2486).** `set q [lrange $q first last]` in a proc changes the list of the variable in place, as `lreplace` does. A queue or a stack that pops with `lrange` and pushes with `lappend` no longer copies the list at each pop.
+- **A parsed command takes 128 bytes, down from 152.** Its word caches, its continued words, and the name of its dynamic lookup keep an address and a short length. The live bytes of a compiled script drop by about 4% (#2534).
+- **A parsed command takes 104 bytes, down from 128.** The cache of a command name that is not a literal, such as `$obj`, is a record of its own, made at the first lookup of such a name. The live bytes of a compiled script drop by about 4% (#2534).
+- **A word of a parsed command takes 40 bytes, down from 64.** A variable part keeps the address of its reference, so a part takes 24 bytes. The live bytes of a compiled script drop by about 6%. The report of the error of the memory limit at the top level can now take 64 KiB above the hard cap, so the error reaches the caller in place of an allocation failure (#2534).
+
+### Compatibility
+
+- **`open` with `NONBLOCK` gives O_NONBLOCK to the open** (#2535), as in Tcl: an open of a named pipe with no writer returns at once, where it blocked.
+
+### Modules
+
+- **`ztcl::websocket` runs in the browser.** In `ztcl-host.wasm`, the grant `web:websocket` gives `ztcl::websocket` on the `WebSocket` of the page, with the same `connect`, `send`, `-onmessage`, `close`, and `state`. The new `web::new INTERFACE ?ARG ...?` makes an object of an interface with a constructor, `web::call -bytes` sends a byte array where a method takes text or bytes, and `web::on` has `%binary`. The page `docs/modules/websocket.md` has each difference in the browser (#2538).
+
+### Web
+
+- **A demo of `ztcl::websocket` in the browser.** The playground page `websocket.html` sends messages from a script in `ztcl-host.wasm` to the echo server `examples/websocket/echo-server.tcl` in the `ztcl` program. `tools/docs/playground.tcl` serves the playground on the loopback address, and `tools/docs/web-demos.tcl` runs the demo in a headless Chromium against a server in the same `ztcl` (#2538).
+- **`tcl_platform` in the browser and Node.js**: the JS module sets `os web` in a page and the os of the process in Node.js, with `machine wasm32`; `wordSize` and `pointerSize` follow the target in each build.
+- **`web::` for embedders**: `ztcl.zig` exports `wasmweb`, so a WebAssembly module that links ztcl, such as `ztk.wasm`, can register the commands `web::` and load the Tcl wrappers of their groups with `loadLib`.
+- **A page Download** on the site names the one file of each computer, how to tell which one a computer needs, and the commands to install it. The text of each release starts with a table of these files.
+
+### Tools
+
+- **`ztcl code` notes the cost of each command** (#2521): one line in `ztcl-code/cost.tsv` of the git folder with the command, the bytes of its output, and its run time, and `./dev ledger tools` lists the commands by cost.
+- **`ztcl code def` is about twice as fast** (#2521): a file outlines only when a line with the name matches a rule of a definition, so the files that only use the name cost one scan.
+- **The ledger scores each review agent** (#2522): a land commit carries `Reviewer: NAME MODEL` and `Review: F1 fixed, F2 false, ...`; the lander counts the marks, `./dev ledger reviews` gives the true rate of each reviewer and model, and `./dev land` warns on a review with no marks.
+- **`./dev retro`** (#2523) gives one proposal a day from the numbers of the lander: a red gate, a common reason of a skip, a weak reviewer, or many failed checks before a land, and names the command of `ztcl code` with the most output.
+- **`./dev retro -issue`** (#2525) files the command of `ztcl code` with the most output of the day as an issue with the numbers, once, with no milestone.
+
 ## v1.0.0-beta.23 (2026-12-18)
 
 TclOS: ztcl runs with no OS on the Raspberry Pi Zero 2 W, with a framebuffer, the GPU, the other cores, `clock`, and the event loop; the module `ztcl::ai`, a client of the Messages API of Claude; `ztcl::crypto random` with entropy from the embedder; Tcl 9.1 compatibility of `catch`, `info frame`, `zipfs mkzip`, namespaces, and the Safe Base; less memory for each word, range, and namespace; a faster interpreter for `end-N` indexes, `lassign`, a long `switch`, and `regexp`.
