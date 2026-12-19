@@ -48,6 +48,12 @@ check land-issues core {
     sh [shellQuote [runner]] --allow file,channels,exec,env --tclsh tests/dev/land-issues.tcl
 }
 
+# The review marks of the ledger: the lines "Reviewer:" and "Review:" of
+# a land (ztcl#2522).
+check ledger-reviews core {
+    sh [shellQuote [runner]] --allow file,channels --tclsh tests/dev/ledger-reviews.tcl
+}
+
 # The AVR compiler (src/avr/): each script of tests/avr/ gives the same
 # output on the fake board in Tcl and in the simulator of each chip.
 check avr core {

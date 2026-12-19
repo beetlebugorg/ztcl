@@ -233,6 +233,13 @@ proc dev::land::attempt {items o mode} {
         catch {lappend nums {*}[lmap n [dict keys [issuesOf $item [dev::git rev-parse origin/main]]] {set n "#$n"}]}
     }
     event "START ztcl $id $path [join [lmap item $items {dict get $item ref}] ,] [expr {[llength $nums] ? [join [lsort -unique $nums] ,] : "-"}]"
+    # A branch with a review and no marks of its findings (#2522).
+    foreach item $items {
+        catch {
+            set w [dev::ledger::reviewWarning [dev::git log --format=%B origin/main..[dict get $item ref]]]
+            if {$w ne ""} { puts "land: warning: $w" }
+        }
+    }
     set t0 [clock seconds]
     try {
         set out [attemptRuns $items $o $mode $dir $wt $cache $dev $out]

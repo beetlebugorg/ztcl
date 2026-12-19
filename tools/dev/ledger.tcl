@@ -9,6 +9,7 @@
 #   ./dev ledger -week            a summary for each week
 #   ./dev ledger -json            the rows as JSON
 #   ./dev ledger tools            the commands of `ztcl code` by cost (#2521)
+#   ./dev ledger reviews          the reviewers by the true rate (#2522)
 #   ./dev ledger mark BRANCH      before the push of land/NAME: the numbers
 #                                 of the worker as the ref refs/ledger/NAME
 #
@@ -107,6 +108,50 @@ proc dev::ledger::record {wt repo name base sha} {
     }
     set row [list $now $repo $sha $name $issues [dict get $d model] $wall [dict get $d calls] [dict get $d tokens] $failed]
     dev::write [store] [join $row \t]\n a
+    catch {
+        foreach r [reviewsIn [exec git -C $wt log --format=%B $base..origin/$name]] {
+            dev::write [reviewStore] [join [list $now $repo $sha {*}$r] \t]\n a
+        }
+    }
+}
+
+# The reviews of a land (#2522). A commit that a review agent checked has
+# the line `Reviewer: NAME MODEL` and the line `Review: F1 fixed, F2
+# false, F3 skipped`, with one mark for each finding of the review. Gives
+# a list of {reviewer model fixed false skipped}, one for each Reviewer
+# line, with the counts of the Review line after it.
+proc dev::ledger::reviewsIn {text} {
+    set out {}
+    set who ""
+    foreach line [split $text \n] {
+        if {[regexp {^Reviewer:\s+(\S+)\s+(\S+)\s*$} $line - name model]} {
+            if {$who ne ""} { lappend out [list {*}$who 0 0 0] }
+            set who [list $name $model]
+        } elseif {$who ne "" && [regexp {^Review:\s+(.*)$} $line - marks]} {
+            set n [dict create fixed 0 false 0 skipped 0]
+            foreach {- f k} [regexp -all -inline {\m(F\d+)\s+(fixed|false|skipped)\M} $marks] { dict incr n $k }
+            lappend out [list {*}$who [dict get $n fixed] [dict get $n false] [dict get $n skipped]]
+            set who ""
+        }
+    }
+    if {$who ne ""} { lappend out [list {*}$who 0 0 0] }
+    return $out
+}
+
+# The file of the review rows of the lander: the time, the repository,
+# the commit of main, the reviewer, the model, and the counts.
+proc dev::ledger::reviewStore {} { dev::lander::workFile reviews.tsv }
+
+# The warning of a branch with a review and no marks: the text of its
+# commits has a Reviewer line with no Review line after it. "" if none.
+proc dev::ledger::reviewWarning {text} {
+    foreach r [reviewsIn $text] {
+        lassign $r name model fixed false skipped
+        if {$fixed + $false + $skipped == 0} {
+            return "the review of $name ($model) has no line \"Review: F1 fixed, F2 false, ...\""
+        }
+    }
+    return ""
 }
 
 # The rows of the ledger: a list of dicts.
@@ -298,5 +343,34 @@ dev::sub ledger tools {
     foreach r [lsort -integer -decreasing -index 2 $rows] {
         lassign $r w c b u
         puts [format "%-14s %6d %10d %9d %9.1f" $w $c $b [expr {$b / $c}] [expr {$u / 1000.0 / $c}]]
+    }
+}
+
+dev::sub ledger reviews {
+    List the reviewers by the true rate of their findings: the share of
+    the marked findings that the land fixed, from the Review lines of
+    the lands (#2522).
+} {
+    -days 30 "the days to count"
+} {
+    set f [dev::ledger::reviewStore]
+    set since [expr {[clock seconds] - $days * 86400}]
+    set d [dict create]
+    if {[file exists $f]} {
+        foreach l [split [dev::read $f] \n] {
+            lassign [split $l \t] t repo sha name model fixed false skipped
+            if {![string is entier -strict $t] || $t < $since} continue
+            set k [list $name $model]
+            lassign [expr {[dict exists $d $k] ? [dict get $d $k] : {0 0 0 0}}] n a b c
+            dict set d $k [list [incr n] [incr a $fixed] [incr b $false] [incr c $skipped]]
+        }
+    }
+    if {![dict size $d]} { puts "ledger reviews: no review in $days days"; return }
+    puts [format "%-16s %-18s %5s %6s %6s %8s %6s" reviewer model lands fixed false skipped true%]
+    dict for {k v} $d {
+        lassign $k name model
+        lassign $v n a b c
+        set pct [expr {$a + $b ? round(100.0 * $a / ($a + $b)) : 0}]
+        puts [format "%-16s %-18s %5d %6d %6d %8d %5d%%" $name $model $n $a $b $c $pct]
     }
 }
