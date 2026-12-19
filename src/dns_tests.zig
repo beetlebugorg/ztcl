@@ -483,6 +483,39 @@ test "dns: an address rule lets a name of a host rule reach this machine" {
     try t.expect(s.queries.load(.monotonic) >= 1);
 }
 
+test "dns: a rule of in: takes peers, and allows no connection out and no DNS answer (#2542)" {
+    if (!on) return error.SkipZigTest;
+    var s: Server = undefined;
+    s = .{ .fd = undefined, .addr = undefined };
+    try s.start();
+    defer s.end();
+    var it: tcl.Interp = undefined;
+    try testInterp(&it, &s, "allow=here.example.test,in:127.0.0.0/8");
+    defer it.deinit();
+    // The rule takes the server's address and port.
+    const port = try ev(&it, "set srv [socket -server {apply {{c a p} {set ::peer $a; close $c}}} -myaddr 127.0.0.1 0]; lindex [fconfigure $srv -sockname] 2");
+    // It allows no connection out to its range.
+    const out = try std.fmt.allocPrint(it.alloc(), "catch {{socket 127.0.0.1 {s}}} m o; dict get $o -errorcode", .{port});
+    try t.expectEqualStrings("ZTCL NET DENIED", try ev(&it, out));
+    // A DNS answer in its range is refused: the guard against rebinding holds.
+    const name = try std.fmt.allocPrint(it.alloc(), "catch {{socket here.example.test {s}}} m o; dict get $o -errorcode", .{port});
+    try t.expectEqualStrings("ZTCL NET DENIED", try ev(&it, name));
+    // A peer of the range connects, and the server takes it.
+    var other: tcl.Interp = undefined;
+    try other.init(t.allocator);
+    defer other.deinit();
+    try other.allow(@backingInt(tcl.interp.Capability.socket) | @backingInt(tcl.interp.Capability.channels));
+    const dial = try std.fmt.allocPrint(other.alloc(), "close [socket 127.0.0.1 {s}]", .{port});
+    _ = try ev(&other, dial);
+    it.hosts.event = .{ .now = evNow, .sleep = evSleep };
+    try t.expectEqualStrings("127.0.0.1", try ev(&it, "after 2000 {set ::peer timeout}; vwait ::peer; close $srv; set ::peer"));
+    // A rule with a port takes only that port, and a rule of in: names
+    // an address, not a host.
+    it.hosts.net = (try tcl.sock.parsePolicy(it.alloc(), "allow=in:127.0.0.1:1")).?;
+    try t.expectEqualStrings("ZTCL NET DENIED", try ev(&it, "catch {socket -server {apply {{c a p} {}}} -myaddr 127.0.0.1 0} m o; dict get $o -errorcode"));
+    try t.expect((try tcl.sock.parsePolicy(it.alloc(), "allow=in:printer.example.test:80")) == null);
+}
+
 test "dns: a name below local goes to mDNS with no search name, and the policy holds" {
     if (!on) return error.SkipZigTest;
     var s: Server = undefined;

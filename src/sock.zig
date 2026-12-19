@@ -43,6 +43,9 @@ pub const Rule = struct {
     bits: u8 = 0,
     port_lo: u16 = 0,
     port_hi: u16 = 65535,
+    /// A rule of `in:`: it takes connections to a server of the script,
+    /// and allows no connection out and no DNS answer (ztcl#2542).
+    in_only: bool = false,
 };
 
 pub const Policy = union(enum) {
@@ -97,7 +100,7 @@ pub fn hostRule(policy: Policy, name: []const u8, port: u16) bool {
         else => return false,
     };
     for (rules) |r| {
-        if (port < r.port_lo or port > r.port_hi) continue;
+        if (r.in_only or port < r.port_lo or port > r.port_hi) continue;
         if (r.host) |h| if (hostMatch(h, name)) return true;
     }
     return false;
@@ -110,7 +113,7 @@ fn addressRule(policy: Policy, addr: sys.Addr, port: u16) bool {
         else => return false,
     };
     for (rules) |r| {
-        if (port < r.port_lo or port > r.port_hi) continue;
+        if (r.in_only or port < r.port_lo or port > r.port_hi) continue;
         if (r.net) |net| if (inRange(addr, net, r.bits)) return true;
     }
     return false;
@@ -146,12 +149,25 @@ pub fn isLocal(addr: sys.Addr) bool {
 
 /// True when the policy allows a connection with this address and
 /// port. `host` is the name that the script gave, or null for a peer.
+/// A rule of `in:` does not count: see `permitsIn`.
 pub fn permits(policy: Policy, addr: sys.Addr, port: u16, host: ?[]const u8) bool {
+    return check(policy, addr, port, host, false);
+}
+
+/// `permits` for a server of the script: the address that it listens on,
+/// and each peer that it accepts. A rule of `in:` counts here, and only
+/// here.
+pub fn permitsIn(policy: Policy, addr: sys.Addr, port: u16, host: ?[]const u8) bool {
+    return check(policy, addr, port, host, true);
+}
+
+fn check(policy: Policy, addr: sys.Addr, port: u16, host: ?[]const u8, in: bool) bool {
     switch (policy) {
         .any => return true,
         .loopback => return isLoop(addr),
         .allow => |rules| {
             for (rules) |r| {
+                if (r.in_only and !in) continue;
                 if (port < r.port_lo or port > r.port_hi) continue;
                 if (r.net) |net| {
                     if (inRange(addr, net, r.bits)) return true;
@@ -169,7 +185,8 @@ pub fn permits(policy: Policy, addr: sys.Addr, port: u16, host: ?[]const u8) boo
 /// with commas between them. A rule is `host`, `*.SUFFIX` (each host
 /// below SUFFIX), `address`, or `address/bits`, with an optional
 /// `:port` or `:port-port`. An IPv6
-/// address is in brackets. Gives null for a bad text.
+/// address is in brackets. A rule of an address that starts with `in:`
+/// takes connections to a server only. Gives null for a bad text.
 pub fn parsePolicy(a: std.mem.Allocator, text: []const u8) std.mem.Allocator.Error!?Policy {
     if (eql(text, "loopback")) return .loopback;
     if (eql(text, "any")) return .any;
@@ -179,13 +196,18 @@ pub fn parsePolicy(a: std.mem.Allocator, text: []const u8) std.mem.Allocator.Err
     while (items.next()) |item| {
         var r: Rule = .{};
         var head = item;
+        if (std.mem.startsWith(u8, item, "in:")) {
+            r.in_only = true;
+            head = item[3..];
+        }
+        const whole = head;
         // The port part follows the last colon outside brackets.
-        const close = std.mem.lastIndexOfScalar(u8, item, ']');
-        if (std.mem.lastIndexOfScalar(u8, item, ':')) |k| {
+        const close = std.mem.lastIndexOfScalar(u8, whole, ']');
+        if (std.mem.lastIndexOfScalar(u8, whole, ':')) |k| {
             if (close == null or k > close.?) {
-                if (close != null or std.mem.count(u8, item, ":") == 1) {
-                    const ports = item[k + 1 ..];
-                    head = item[0..k];
+                if (close != null or std.mem.count(u8, whole, ":") == 1) {
+                    const ports = whole[k + 1 ..];
+                    head = whole[0..k];
                     const dash = std.mem.indexOfScalar(u8, ports, '-');
                     r.port_lo = std.fmt.parseInt(u16, ports[0 .. dash orelse ports.len], 10) catch return null;
                     r.port_hi = if (dash) |d| std.fmt.parseInt(u16, ports[d + 1 ..], 10) catch return null else r.port_lo;
@@ -204,7 +226,8 @@ pub fn parsePolicy(a: std.mem.Allocator, text: []const u8) std.mem.Allocator.Err
             r.bits = bits orelse if (addr.v6) 128 else 32;
             if (r.bits > (if (addr.v6) @as(u8, 128) else 32)) return null;
         } else {
-            if (bits != null) return null;
+            // A rule of `in:` names addresses: a name has no peer to match.
+            if (bits != null or r.in_only) return null;
             r.host = try a.dupe(u8, head);
         }
         try rules.append(a, r);
@@ -639,7 +662,7 @@ pub fn checkHost(it: *Interp, host: []const u8, port: u16) Error!void {
 /// when the policy does not allow the peer.
 pub fn acceptable(it: *Interp, server: *chan.Channel, conn: sys.Accepted) bool {
     const local = sys.sockName(server.fd) orelse return false;
-    return permits(it.hosts.net, conn.peer, local.port, null);
+    return permitsIn(it.hosts.net, conn.peer, local.port, null);
 }
 
 pub fn cmdSocket(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
@@ -709,7 +732,7 @@ pub fn cmdSocket(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
             if (found.items.len == 0) return it.fail("couldn't open socket: host is unreachable (Name or service not known)", .{});
             for (found.items) |addr| {
                 const wild = std.mem.allEqual(u8, &addr.bytes, 0);
-                if (permits(it.hosts.net, addr, p, m) or (wild and it.hosts.net != .loopback)) try binds.append(a, addr);
+                if (permitsIn(it.hosts.net, addr, p, m) or (wild and it.hosts.net != .loopback)) try binds.append(a, addr);
             }
             if (binds.items.len == 0) return denied(it, "address", m);
         } else if (it.hosts.net == .loopback) {
