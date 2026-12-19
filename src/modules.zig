@@ -83,6 +83,9 @@ pub const table: []const Module = blk: {
     // The commands of tcludp are Tcl code on `ztcl::socket udp`, which
     // has the sockets of `sys.zig`.
     if (options.mod_udp and @import("sys.zig").supported and !@import("builtin").cpu.arch.isWasm()) list = list ++ @import("udp.zig").modules;
+    // A board with no files (TclOS) has no library folder for the
+    // package http, so the program carries it; a host loads lib/http.tcl.
+    if (@import("builtin").os.tag == .freestanding and options.mod_tls) list = list ++ @import("httpmod.zig").modules;
     break :blk list;
 };
 

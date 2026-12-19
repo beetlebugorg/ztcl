@@ -1,0 +1,1 @@
+- TclOS: the board has the package `http`, so `http::geturl` fetches an https URL on the board with no files (#2530).
