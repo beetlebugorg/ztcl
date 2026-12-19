@@ -8,6 +8,11 @@
 //!   web::call obj method ?arg ...? ?-command script?
 //!                                    calls a method; for a promise, the
 //!                                    script gets the result later
+//!   web::call -bytes obj method ?arg ...?
+//!                                    the same; a union of text and bytes
+//!                                    takes the bytes
+//!   web::new interface ?arg ...?     a new object of an interface with a
+//!                                    constructor, such as WebSocket
 //!   web::on obj event script         runs script for each event of obj
 //!   web::off obj event               ends the script of `web::on`
 //!   web::release obj                 ends the handle
@@ -84,11 +89,13 @@ pub const Op = enum(u32) {
     serial_ports = 15,
     gamepads = 16,
     usb_stream = 17,
+    new = 18,
+    call_bytes = 19,
 };
 
 /// The names of the substitutions of `web::on`, in the order of the
 /// values of an event.
-pub const subs = [_][]const u8{ "type", "target", "detail", "value", "data", "event" };
+pub const subs = [_][]const u8{ "type", "target", "detail", "value", "data", "event", "binary" };
 
 const host = struct {
     extern "ztcl_host" fn web(op: u32, handle: i32, a: [*]const u8, a_len: usize, b: [*]const u8, b_len: usize) i32;
@@ -183,7 +190,10 @@ pub fn Commands(comptime gpa: std.mem.Allocator) type {
         }
 
         fn cmdCall(it: *Interp, argv: []const Value, _: ?*ztcl.interp.Cmd) Error!Value {
-            if (argv.len < 3) return it.wrongArgs("web::call obj method ?arg ...? ?-command script?");
+            if (argv.len >= 4 and std.mem.eql(u8, try it.str(argv[1]), "-bytes")) {
+                return (try call(it, gpa, .call_bytes, try handleOf(it, argv[2]), try it.str(argv[3]), try words(it, argv[4..]))).value;
+            }
+            if (argv.len < 3) return it.wrongArgs("web::call ?-bytes? obj method ?arg ...? ?-command script?");
             const n = argv.len;
             if (n >= 5 and std.mem.eql(u8, try it.str(argv[n - 2]), "-command")) {
                 var out: std.ArrayList(u8) = .empty;
@@ -193,6 +203,11 @@ pub fn Commands(comptime gpa: std.mem.Allocator) type {
                 return Value.empty;
             }
             return (try call(it, gpa, .call, try handleOf(it, argv[1]), try it.str(argv[2]), try words(it, argv[3..]))).value;
+        }
+
+        fn cmdNew(it: *Interp, argv: []const Value, _: ?*ztcl.interp.Cmd) Error!Value {
+            if (argv.len < 2) return it.wrongArgs("web::new interface ?arg ...?");
+            return (try call(it, gpa, .new, 0, try it.str(argv[1]), try words(it, argv[2..]))).value;
         }
 
         fn cmdOn(it: *Interp, argv: []const Value, _: ?*ztcl.interp.Cmd) Error!Value {
@@ -284,6 +299,7 @@ pub fn Commands(comptime gpa: std.mem.Allocator) type {
             try it.register("web::get", cmdGet);
             try it.register("web::set", cmdSet);
             try it.register("web::call", cmdCall);
+            try it.register("web::new", cmdNew);
             try it.register("web::on", cmdOn);
             try it.register("web::off", cmdOff);
             try it.register("web::release", cmdRelease);

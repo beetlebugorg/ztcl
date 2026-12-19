@@ -1,0 +1,2 @@
+- **`ztcl::websocket` runs in the browser.** In `ztcl-host.wasm`, the grant `web:websocket` gives `ztcl::websocket` on the `WebSocket` of the page, with the same `connect`, `send`, `-onmessage`, `close`, and `state`. The new `web::new INTERFACE ?ARG ...?` makes an object of an interface with a constructor, `web::call -bytes` sends a byte array where a method takes text or bytes, and `web::on` has `%binary`. The page `docs/modules/websocket.md` has each difference in the browser (#2538).
+<!-- area: Modules -->

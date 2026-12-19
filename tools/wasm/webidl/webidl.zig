@@ -9,7 +9,8 @@
 //! roots and the types of other specs.
 //!
 //! The parser reads the definitions of the Web IDL spec that the tables
-//! use. It skips constructors, constants, static members, stringifiers,
+//! use. A constructor gives the arguments of `web::new` (the first one
+//! of an interface). It skips constants, static members, stringifiers,
 //! iterables, callbacks, and namespaces. A `maplike` gives `size`, `get`,
 //! `has`, `keys`, and `values`, and a `setlike` gives `size`, `has`, and
 //! `values`. `keys` and `values` give a sequence. A second operation
@@ -47,6 +48,8 @@ const Iface = struct {
     inherits: ?[]const u8 = null,
     group: ?[]const u8 = null,
     mixin: bool = false,
+    /// The arguments of the constructor, or null for none.
+    ctor: ?[]const Arg = null,
     members: std.ArrayList(Member) = .empty,
 };
 
@@ -286,7 +289,13 @@ const Parser = struct {
         try p.expect("{");
         while (!p.eat("}")) {
             try p.skipExt();
-            if (p.is("constructor") or p.is("const") or p.is("static") or p.is("stringifier") or p.is("iterable") or p.is("async")) {
+            if (p.eat("constructor")) {
+                const a = try p.args();
+                try p.expect(";");
+                if (i.ctor == null) i.ctor = a;
+                continue;
+            }
+            if (p.is("const") or p.is("static") or p.is("stringifier") or p.is("iterable") or p.is("async")) {
                 try p.skipStatement();
                 continue;
             }
@@ -469,6 +478,11 @@ pub fn generate(a: Allocator, sources: []const Source) Error![]const u8 {
         try optStr(a, &out, i.group);
         try out.appendSlice(a, ",\n    \"inherits\": ");
         try optStr(a, &out, i.inherits);
+        if (i.ctor) |args| {
+            try out.appendSlice(a, ",\n    \"constructor\": [");
+            try argList(a, &out, args);
+            try out.append(a, ']');
+        }
         for ([_]bool{ false, true }) |want_op| {
             try out.appendSlice(a, if (want_op) ",\n    \"operations\": {" else ",\n    \"attributes\": {");
             var any = false;
@@ -479,16 +493,7 @@ pub fn generate(a: Allocator, sources: []const Source) Error![]const u8 {
                 try str(a, &out, m.name);
                 if (want_op) {
                     try out.appendSlice(a, ": { \"args\": [");
-                    for (m.args, 0..) |arg, k| {
-                        if (k > 0) try out.appendSlice(a, ", ");
-                        try out.appendSlice(a, "{ \"name\": ");
-                        try str(a, &out, arg.name);
-                        try out.appendSlice(a, ", \"type\": ");
-                        try str(a, &out, arg.type);
-                        if (arg.optional) try out.appendSlice(a, ", \"optional\": true");
-                        if (arg.variadic) try out.appendSlice(a, ", \"variadic\": true");
-                        try out.appendSlice(a, " }");
-                    }
+                    try argList(a, &out, m.args);
                     try out.appendSlice(a, "], \"returns\": ");
                     try str(a, &out, m.type);
                 } else {
@@ -564,6 +569,20 @@ pub fn generate(a: Allocator, sources: []const Source) Error![]const u8 {
     return out.items;
 }
 
+/// The arguments `args` as the elements of a JSON array.
+fn argList(a: Allocator, out: *std.ArrayList(u8), args: []const Arg) Error!void {
+    for (args, 0..) |arg, k| {
+        if (k > 0) try out.appendSlice(a, ", ");
+        try out.appendSlice(a, "{ \"name\": ");
+        try str(a, out, arg.name);
+        try out.appendSlice(a, ", \"type\": ");
+        try str(a, out, arg.type);
+        if (arg.optional) try out.appendSlice(a, ", \"optional\": true");
+        if (arg.variadic) try out.appendSlice(a, ", \"variadic\": true");
+        try out.appendSlice(a, " }");
+    }
+}
+
 test "an interface, a partial interface, a mixin, and a dictionary" {
     var arena = std.heap.ArenaAllocator.init(std.testing.allocator);
     defer arena.deinit();
@@ -600,6 +619,7 @@ test "an interface, a partial interface, a mixin, and a dictionary" {
         "\"u\": { \"type\": \"(DOMString or long)?\" }",
         "\"E\": [\"a\", \"b\"]",
         "\"U\": \"(DOMString or unsigned long)\"",
+        "\"constructor\": [{ \"name\": \"type\", \"type\": \"DOMString\" }]",
     };
     for (want) |w| {
         if (std.mem.indexOf(u8, out, w) == null) {

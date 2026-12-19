@@ -27,6 +27,8 @@ web::root NAME
 web::get OBJ ATTR
 web::set OBJ ATTR VALUE
 web::call OBJ METHOD ?ARG ...? ?-command SCRIPT?
+web::call -bytes OBJ METHOD ?ARG ...?
+web::new INTERFACE ?ARG ...?
 web::on OBJ EVENT SCRIPT
 web::off OBJ EVENT
 web::release OBJ
@@ -39,6 +41,8 @@ web::release OBJ
 | `web::set OBJ ATTR VALUE` | Sets an attribute and gives an empty string. |
 | `web::call OBJ METHOD ?ARG ...?` | Calls a method and gives its value. |
 | `web::call OBJ METHOD ?ARG ...? -command SCRIPT` | Calls a method that gives a promise, and gives an empty string. The script gets the result later. |
+| `web::call -bytes OBJ METHOD ?ARG ...?` | The same, but an argument of a union of text and bytes, such as the data of `WebSocket.send`, is bytes. With no `-bytes`, such an argument is text. |
+| `web::new INTERFACE ?ARG ...?` | Makes an object of an interface with a constructor, such as `WebSocket`, and gives its handle. The arguments follow the constructor of the table. |
 | `web::on OBJ EVENT SCRIPT` | Runs the script for each event of the type `event` of `obj`. A second `web::on` of the same event replaces the script. |
 | `web::off OBJ EVENT` | Ends the script of `web::on`. |
 | `web::release OBJ` | Ends the handle and the scripts of `web::on` of the object. |
@@ -62,6 +66,7 @@ Each script of a result has its own compute limit: the option `webComputeLimit` 
 | `%detail` | The `detail` of a `CustomEvent` when it is a string or a number, or an empty string. |
 | `%value` | The attribute `value` of the event, or else the attribute `value` of the target, such as the bytes of a `BluetoothRemoteGATTCharacteristic`. The bridge reads it at the time of the event, so a later event does not change it. It is an empty string when neither interface of the table has the attribute. |
 | `%data` | The attribute `data` of the event, such as the bytes of a `MIDIMessageEvent`, or an empty string. |
+| `%binary` | 1 when the `data` of the event is an `ArrayBuffer` or a view of one, such as a binary message of a `WebSocket`, else 0. |
 | `%event` | A handle of the event, such as a `GamepadEvent`, for `web::get`. The handle stays until `web::release`, so a script that uses `%event` releases it. |
 | `%%` | One `%`. |
 
@@ -116,6 +121,7 @@ Web Serial has no mark or space parity, no 5 or 6 data bits, and no `xonxoff`, s
 | a dictionary | a dict of the members; a required member must be in the dict |
 | an interface | a handle |
 | `BufferSource`, `ArrayBuffer`, `Uint8Array` | a byte array: a string of the characters U+0000 to U+00FF |
+| `any` | a string, a number, or for an `ArrayBuffer` a byte array |
 | `undefined`, `null` | an empty string |
 
 ## Groups
@@ -130,10 +136,11 @@ Each interface of the table is in a group. The page grants a group with `allow`,
 | `hid` | [WebHID API](https://hid.spec.whatwg.org/) | `navigator.hid` |
 | `midi` | [Web MIDI API](https://webaudio.github.io/web-midi-api/) | `navigator` with the method `requestMIDIAccess` |
 | `gamepad` | [Gamepad](https://w3c.github.io/gamepad/) | `navigator` with the method `getGamepads`, and `window` with the events `gamepadconnected` and `gamepaddisconnected` |
+| `websocket` | [WebSockets](https://websockets.spec.whatwg.org/) | `web::new WebSocket URL ?PROTOCOLS?`; the group also runs the browser backend of [`ztcl::websocket`](websocket.md#in-the-browser) |
 
 The roots `navigator` and `window` have no group. Each of their members has the group of its spec, so `web::call [web::root navigator] getGamepads` needs `web:gamepad`.
 
-The table is `web/webidl-table.mjs`. The generator `tools/wasm/webidl/` writes it from the IDL blocks of the specs in `tools/wasm/webidl/idl/`, one file for each group, with the URL of the spec in the header. `zig build webidl` writes the table again, and `zig build test` checks that the file is the output of the generator. A new API needs a new file of IDL and no new code. The generator leaves out constructors, constants, static members, iterables, and callbacks, so the commands cannot call them. A `maplike` gives `size`, `get`, `has`, `keys`, and `values`, where `keys` and `values` give a list.
+The table is `web/webidl-table.mjs`. The generator `tools/wasm/webidl/` writes it from the IDL blocks of the specs in `tools/wasm/webidl/idl/`, one file for each group, with the URL of the spec in the header. `zig build webidl` writes the table again, and `zig build test` checks that the file is the output of the generator. A new API needs a new file of IDL and no new code. The first constructor of an interface gives the arguments of `web::new`. The generator leaves out constants, static members, iterables, and callbacks, so the commands cannot call them. A `maplike` gives `size`, `get`, `has`, `keys`, and `values`, where `keys` and `values` give a list.
 
 ## Errors
 

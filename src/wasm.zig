@@ -459,6 +459,8 @@ const web_libs = [_]struct { group: []const u8, script: []const u8 }{
     .{ .group = "midi", .script = @embedFile("web/midi.tcl") },
     .{ .group = "usb", .script = @embedFile("web/usb.tcl") },
     .{ .group = "hid", .script = @embedFile("web/hid.tcl") },
+    // The browser backend of the package ztcl::websocket (#2538).
+    .{ .group = "websocket", .script = @embedFile("lib/websocket.tcl") },
 };
 
 /// Runs the Tcl wrapper of the group `ptr[0..len]`, such as

@@ -21,10 +21,202 @@
 # tls::socket. The network policy of socket applies to each address.
 # The package needs the event loop (after, vwait, fileevent).
 
+# In the browser (ztcl-host.wasm with the group "websocket" of web::
+# granted), a connection is a WebSocket of the page: the browser does
+# the handshake, the frames, and TLS. Each event of the WebSocket runs
+# from runEvents of the page. connect gives the token at once, in the
+# state connecting, and send keeps each message until the open event.
+# recv cannot wait, so a script takes its messages with -onmessage.
+# src/wasm.zig runs this file when the page grants the group.
+if {[info commands ::socket] eq "" && [info commands ::web::new] ne ""} {
+    namespace eval ::ztcl::websocket {
+        variable count 0
+        namespace export accept connect server send recv ping close onmessage state
+        namespace ensemble create -subcommands {accept connect server send recv ping close onmessage state}
+    }
+
+    proc ::ztcl::websocket::Options {args defaults} {
+        if {[llength $args] & 1} {
+            return -code error -errorcode {ZTCL WEBSOCKET OPTION} "missing value for option \"[lindex $args end]\""
+        }
+        set opts $defaults
+        foreach {k v} $args {
+            if {![dict exists $defaults $k]} {
+                return -code error -errorcode {ZTCL WEBSOCKET OPTION} "bad option \"$k\": must be [join [dict keys $defaults] {, }]"
+            }
+            dict set opts $k $v
+        }
+        return $opts
+    }
+
+    proc ::ztcl::websocket::Conn {tok} {
+        upvar #0 $tok s
+        if {![info exists s(state)]} {return -code error -errorcode {ZTCL WEBSOCKET TOKEN} "no connection \"$tok\""}
+    }
+
+    # Gives a message to -onmessage, or to the queue of the connection.
+    proc ::ztcl::websocket::Deliver {tok type data} {
+        upvar #0 $tok s
+        if {![info exists s(state)]} return
+        if {$s(onmessage) ne ""} {
+            uplevel #0 [list {*}$s(onmessage) $tok $type $data]
+        } else {
+            lappend s(queue) [list $type $data]
+        }
+    }
+
+    proc ::ztcl::websocket::Opened {tok} {
+        upvar #0 $tok s
+        if {![info exists s(state)] || $s(state) ne "connecting"} return
+        set s(state) open
+        foreach m $s(pending) {send $tok {*}$m}
+        set s(pending) {}
+    }
+
+    proc ::ztcl::websocket::Got {tok binary data} {
+        Deliver $tok [expr {$binary ? "binary" : "text"}] $data
+    }
+
+    proc ::ztcl::websocket::Gone {tok event} {
+        upvar #0 $tok s
+        set code 1006
+        set reason ""
+        if {$event ne ""} {
+            catch {set code [web::get $event code]}
+            catch {set reason [web::get $event reason]}
+            web::release $event
+        }
+        if {![info exists s(state)] || $s(state) eq "closed"} return
+        set s(state) closed
+        set s(code) $code
+        set s(reason) $reason
+        Deliver $tok close [list $code $reason]
+    }
+
+    # ztcl::websocket connect URL ?-protocols LIST? ?-onmessage SCRIPT?
+    #     ?-timeout MS? ?-maxframe N? ?-maxmessage N?
+    # The browser has its own timeout and limits: the options of the
+    # native client are taken and not used. -headers is an error.
+    proc ::ztcl::websocket::connect {url args} {
+        variable count
+        set o [Options $args {-timeout 10000 -headers {} -maxframe 16777216 -maxmessage 67108864 -onmessage {} -protocols {}}]
+        if {[dict get $o -headers] ne ""} {
+            return -code error -errorcode {ZTCL WEBSOCKET BROWSER} "the browser sets the headers of a WebSocket: leave out -headers, and give the subprotocols with -protocols"
+        }
+        if {![regexp {^wss?://} $url]} {
+            return -code error -errorcode {ZTCL WEBSOCKET URL} "bad URL \"$url\": must be ws://HOST?:PORT?/PATH or wss://..."
+        }
+        set w [web::new WebSocket $url [dict get $o -protocols]]
+        web::set $w binaryType arraybuffer
+        set tok ::ztcl::websocket::ws[incr count]
+        upvar #0 $tok s
+        array set s {state connecting code {} reason {} queue {} pending {}}
+        set s(web) $w
+        set s(onmessage) [dict get $o -onmessage]
+        web::on $w open [list ::ztcl::websocket::Opened $tok]
+        web::on $w message [list ::ztcl::websocket::Got $tok %binary %data]
+        web::on $w close [list ::ztcl::websocket::Gone $tok %event]
+        return $tok
+    }
+
+    proc ::ztcl::websocket::server {args} {
+        return -code error -errorcode {ZTCL WEBSOCKET BROWSER} "a page cannot listen: ztcl::websocket server is not in the browser"
+    }
+
+    proc ::ztcl::websocket::accept {args} {
+        return -code error -errorcode {ZTCL WEBSOCKET BROWSER} "a page has no sockets: ztcl::websocket accept is not in the browser"
+    }
+
+    # ztcl::websocket send TOKEN ?text|binary? DATA
+    proc ::ztcl::websocket::send {tok args} {
+        Conn $tok
+        upvar #0 $tok s
+        switch [llength $args] {
+            1 {set type text; set data [lindex $args 0]}
+            2 {lassign $args type data}
+            default {return -code error -errorcode {TCL WRONGARGS} "wrong # args: should be \"ztcl::websocket send token ?text|binary? data\""}
+        }
+        if {$type ni {text binary}} {return -code error -errorcode {ZTCL WEBSOCKET TYPE} "bad type \"$type\": must be text or binary"}
+        switch -- $s(state) {
+            connecting {lappend s(pending) [list $type $data]}
+            open {
+                if {$type eq "text"} {
+                    web::call $s(web) send $data
+                } else {
+                    web::call -bytes $s(web) send $data
+                }
+            }
+            default {return -code error -errorcode {ZTCL WEBSOCKET CLOSED} "the connection is closed: $s(code) $s(reason)"}
+        }
+        return
+    }
+
+    # ztcl::websocket recv TOKEN ?-timeout MS?
+    # Gives a message of the queue. The browser cannot wait in a call.
+    proc ::ztcl::websocket::recv {tok args} {
+        Conn $tok
+        upvar #0 $tok s
+        Options $args {-timeout 10000}
+        if {$s(onmessage) ne ""} {return -code error -errorcode {ZTCL WEBSOCKET MODE} "the connection has -onmessage"}
+        if {![llength $s(queue)]} {
+            return -code error -errorcode {ZTCL WEBSOCKET MODE} "recv cannot wait in the browser: take the messages with -onmessage"
+        }
+        set m [lindex $s(queue) 0]
+        set s(queue) [lrange $s(queue) 1 end]
+        return $m
+    }
+
+    proc ::ztcl::websocket::ping {tok {data ""}} {
+        Conn $tok
+        return -code error -errorcode {ZTCL WEBSOCKET BROWSER} "the browser sends the pings of a WebSocket: ping is not in the browser"
+    }
+
+    # ztcl::websocket close TOKEN ?CODE? ?REASON?
+    # Starts the close and frees the token. The browser takes the code
+    # 1000 or a code of 3000 to 4999 from a script.
+    proc ::ztcl::websocket::close {tok {code 1000} {reason ""}} {
+        Conn $tok
+        upvar #0 $tok s
+        if {![string is integer -strict $code] || ($code != 1000 && ($code < 3000 || $code > 4999))} {
+            return -code error -errorcode {ZTCL WEBSOCKET CODE} "bad close code \"$code\": the browser takes 1000 or 3000 to 4999"
+        }
+        # The browser refuses a reason of more than 123 bytes of UTF-8.
+        if {$s(state) in {connecting open}} {web::call $s(web) close $code $reason}
+        web::release $s(web)
+        unset s
+        return
+    }
+
+    # ztcl::websocket onmessage TOKEN ?SCRIPT?
+    proc ::ztcl::websocket::onmessage {tok args} {
+        Conn $tok
+        upvar #0 $tok s
+        if {[llength $args] > 1} {return -code error -errorcode {TCL WRONGARGS} "wrong # args: should be \"ztcl::websocket onmessage token ?script?\""}
+        if {![llength $args]} {return $s(onmessage)}
+        set s(onmessage) [lindex $args 0]
+        set q $s(queue)
+        set s(queue) {}
+        foreach m $q {Deliver $tok {*}$m}
+        return
+    }
+
+    # ztcl::websocket state TOKEN
+    # Gives connecting, open, or closed, and the code and reason of a close.
+    proc ::ztcl::websocket::state {tok} {
+        Conn $tok
+        upvar #0 $tok s
+        return [list $s(state) $s(code) $s(reason)]
+    }
+
+    # A page with no full package command has the commands all the same.
+    catch {package provide ztcl::websocket 1.0}
+    return
+}
+
 # The package needs the capabilities socket, channels, and event.
 foreach cmd {socket fileevent vwait after} {
     if {[info commands $cmd] eq ""} {
-        error "ztcl::websocket needs the capabilities socket, channels, and event: no command \"$cmd\"" {} {ZTCL WEBSOCKET CAPABILITY}
+        error "ztcl::websocket needs the capabilities socket, channels, and event, or in the browser the group \"websocket\" of web::: no command \"$cmd\"" {} {ZTCL WEBSOCKET CAPABILITY}
     }
 }
 

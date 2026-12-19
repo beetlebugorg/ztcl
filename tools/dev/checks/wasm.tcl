@@ -43,6 +43,8 @@ foreach {name limit about command} {
         {node tests/web/web-api.mjs zig-out/lib/ztcl.wasm zig-out/lib/ztcl-host.wasm}
     web-groups 3600 "The Tcl wrappers of the groups of web:: and the demo scripts, with fake device APIs."
         {node tests/web/web-groups.mjs zig-out/lib/ztcl-host.wasm}
+    web-websocket 600 "web::new and the browser backend of ztcl::websocket with a fake WebSocket."
+        {node tests/web/websocket.mjs zig-out/lib/ztcl-host.wasm}
     wasm-threads 3600 "The threads of the wasm library in Node.js."
         {node tests/web/wasm-threads.mjs node}
 } {

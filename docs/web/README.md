@@ -16,6 +16,7 @@ const tcl = await Interp.create("ztcl-host.wasm", { allow: ["dom", "event", "web
 | WebHID | [HID devices](hid.md) | [`web::hid::`](../modules/web-hid.md) | `web:hid` |
 | Web MIDI | [MIDI ports](midi.md) | [`web::midi::`](../modules/web-midi.md) | `web:midi` |
 | Gamepad | [Gamepads](gamepad.md) | [`web::gamepad::`](../modules/web-gamepad.md) | `web:gamepad` |
+| WebSockets | [In the browser](../modules/websocket.md#in-the-browser) | [`ztcl::websocket`](../modules/websocket.md) | `web:websocket` |
 
 A group with its own commands has a Tcl wrapper in `ztcl-host.wasm`, and the grant of the group adds the commands. The other groups use the commands of `web::` directly.
 

@@ -424,8 +424,12 @@ export class Bridge {
     if (p.kind === "nullable") return s === "" ? null : this.toJS(p.of, s);
     if (p.kind === "sequence") return this.split(s).map((w) => this.toJS(p.of, w));
     if (p.kind === "union") {
+      // A Tcl word can be text or bytes. A union of both takes the text
+      // first, or the bytes first in a call of `web::call -bytes`.
+      const isBytes = (k) => BYTES.includes(parseType(k).name);
+      const order = [...p.of].sort((x, y) => (isBytes(x) === isBytes(y) ? 0 : isBytes(x) === !!this.preferBytes ? -1 : 1));
       let last;
-      for (const k of p.of) {
+      for (const k of order) {
         try {
           return this.toJS(k, s);
         } catch (e) {
@@ -520,6 +524,7 @@ export class Bridge {
     if (n === "undefined") return "";
     if (n === "boolean") return v ? "1" : "0";
     if (n in INTEGERS || FLOATS.includes(n)) return String(v);
+    if (n === "any" && (v instanceof ArrayBuffer || ArrayBuffer.isView(v))) return this.fromJS("ArrayBuffer", v);
     if (STRINGS.includes(n) || this.table.enums?.[n]) return String(v);
     if (BYTES.includes(n)) {
       const b = v instanceof ArrayBuffer ? new Uint8Array(v) : new Uint8Array(v.buffer, v.byteOffset, v.byteLength);
@@ -591,6 +596,31 @@ export class Bridge {
           const ret = parseType(m.returns);
           if (ret.kind === "promise") fail(`web: the method "${sa}" gives a promise: use -command`);
           reply(this.fromJS(m.returns, o.obj[sa](...this.args(o.type, sa, m, args))));
+          return 0;
+        }
+        case 19: {
+          // web::call -bytes: a union of text and bytes takes the bytes.
+          this.preferBytes = true;
+          try {
+            const o = this.obj(h);
+            const m = this.member(o.type, "operations", sa);
+            if (parseType(m.returns).kind === "promise") fail(`web: the method "${sa}" gives a promise: use -command`);
+            reply(this.fromJS(m.returns, o.obj[sa](...this.args(o.type, sa, m, args))));
+          } finally {
+            this.preferBytes = false;
+          }
+          return 0;
+        }
+        case 18: {
+          // web::new: an object of an interface with a constructor.
+          const i = this.table.interfaces[sa];
+          if (!i) fail(`web: no interface "${sa}"`);
+          if (i.group != null && !this.groups.has(i.group)) fail(`web: the group "${i.group}" is not allowed`);
+          if (!Object.hasOwn(i, "constructor")) fail(`web: the interface "${sa}" has no constructor`);
+          const C = this.root[sa];
+          if (typeof C !== "function") fail(`web: this browser has no ${sa}`);
+          const obj = new C(...this.args(sa, sa, { args: i.constructor }, args, `web::new ${sa}`));
+          reply(this.wrap(obj, sa));
           return 0;
         }
         case 5:
@@ -698,7 +728,9 @@ export class Bridge {
             // `%event`: a handle of the event, only for a script that
             // names it, so other events add no handle.
             const event = script.includes("%event") ? this.wrap(ev, this.typeOf(ev, "Event")) : "";
-            this.push(script, [String(ev.type), target, detail, value, data, event], true);
+            const raw = ev.data;
+            const binary = raw instanceof ArrayBuffer || ArrayBuffer.isView(raw) ? "1" : "0";
+            this.push(script, [String(ev.type), target, detail, value, data, event, binary], true);
           };
           o.obj.addEventListener(sa, fn);
           this.listeners.set(key, { obj: o.obj, type: sa, fn });
@@ -717,12 +749,12 @@ export class Bridge {
   }
 
   // The JavaScript arguments of the method `name` from the words of Tcl.
-  args(type, name, m, words) {
+  args(type, name, m, words, head = `web::call obj ${name}`) {
     const need = m.args.filter((p) => !p.optional && !p.variadic).length;
     const variadic = m.args.length && m.args[m.args.length - 1].variadic;
     if (words.length < need || (!variadic && words.length > m.args.length)) {
       const usage = m.args.map((p) => (p.optional ? `?${p.name}?` : p.variadic ? `?${p.name} ...?` : p.name)).join(" ");
-      fail(`web: wrong # args: should be "web::call obj ${name}${usage ? " " + usage : ""}"`);
+      fail(`web: wrong # args: should be "${head}${usage ? " " + usage : ""}"`);
     }
     return words.map((w, i) => this.toJS(m.args[Math.min(i, m.args.length - 1)].type, w));
   }

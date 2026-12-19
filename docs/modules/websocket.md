@@ -98,6 +98,51 @@ lassign [ztcl::websocket state $c] state code reason
 
 `close` sends a close frame, waits up to 1 second for the answer, and frees the token. Close each token, also after a `close` message.
 
+## In the browser
+
+In `ztcl-host.wasm`, `ztcl::websocket` uses the `WebSocket` of the page through the bridge [`web::`](web.md). The page grants the group `websocket`, and the commands are there with no `package require`:
+
+```js
+import { Interp } from "./ztcl.mjs";
+import * as web from "./ztcl-web.mjs";
+const tcl = await Interp.create("ztcl-host.wasm", { allow: ["web:websocket"], web });
+```
+
+```tcl
+proc show {tok type data} {puts "$type: $data"}
+set c [ztcl::websocket connect wss://echo.example.org/chat -onmessage show]
+ztcl::websocket send $c "hello"
+```
+
+The same script with `-onmessage` runs in the `ztcl` program and in the page. These are the differences in the page:
+
+- **The group must be granted.** Without `web:websocket` in `allow`, there is no `ztcl::websocket`, and `web::new WebSocket` gives `web: the group "websocket" is not allowed`.
+- **`connect` does not wait.** It gives the token at once, in the state `connecting`. `send` keeps each message until the connection opens, and then sends them in order. A failed connection gives a `close` message with the code 1006.
+- **`recv` cannot wait.** A call of the page cannot stop until a message comes. `recv` gives the next message of the queue, and with an empty queue the error `ZTCL WEBSOCKET MODE`. Take the messages with `-onmessage`, or with `onmessage` after `connect`.
+- **The events run only in `runEvents`.** The open, message, and close events of the WebSocket go into the queue of the interpreter, and the page runs them with `runEvents` (or `onEvents`). A page that stops the loop of its events gets no more messages.
+- **No server.** A page cannot listen: `server` and `accept` give the error `ZTCL WEBSOCKET BROWSER`.
+- **No `-headers`.** The browser sets the headers of the handshake, also the cookies of the site and `Origin`, so `-headers` gives the error `ZTCL WEBSOCKET BROWSER`. Give the subprotocols with `-protocols LIST`. `web::get` of the `protocol` attribute gives the subprotocol of the server.
+
+  ```tcl
+  set c [ztcl::websocket connect wss://chat.example.org/ -protocols {chat.v2 chat.v1} -onmessage show]
+  ```
+
+- **No `ws://` from an `https://` page.** The browser blocks such mixed content. Use `wss://`. The browser does the TLS with its own certificates, so `ztcl::tls` is not needed.
+- **A binary message is bytes.** The backend sets `binaryType` to `arraybuffer`, and `-onmessage` gets the type `binary` with one character below 256 for each byte. `send TOKEN binary DATA` sends the bytes of DATA.
+- **The limits are the browser's.** `-timeout`, `-maxframe`, and `-maxmessage` are accepted and not used.
+- **The close codes of a script.** The browser takes the code 1000 or a code from 3000 to 4999 from a script. Another code gives the error `ZTCL WEBSOCKET CODE`, and a reason of more than 123 bytes is an error of the browser. `close` does not wait: it starts the close and frees the token.
+
+  ```tcl
+  ztcl::websocket close $c 4000 "the user left"
+  ```
+
+- **No ping.** The browser answers the pings of the server and sends none of its own: `ping` gives the error `ZTCL WEBSOCKET BROWSER`.
+- **No backpressure on `send`.** `send` gives the message to the browser and does not wait. The browser keeps the bytes that it did not send yet in `bufferedAmount`. A script that sends much reads it before the next `send`:
+
+  ```tcl
+  if {[web::get [set ${c}(web)] bufferedAmount] < 1048576} {ztcl::websocket send $c $chunk}
+  ```
+
 ## Errors
 
 | Error code | Cause |
@@ -109,9 +154,11 @@ lassign [ztcl::websocket state $c] state code reason
 | `ZTCL WEBSOCKET TOKEN` | The token does not exist. |
 | `ZTCL WEBSOCKET CLOSED` | The connection is not open. The message has the code and the reason. |
 | `ZTCL WEBSOCKET TYPE` | The type is not `text` or `binary`. |
-| `ZTCL WEBSOCKET MODE` | `recv` on a connection with `-onmessage`. |
+| `ZTCL WEBSOCKET MODE` | `recv` on a connection with `-onmessage`. In the browser: `recv` with an empty queue. |
 | `ZTCL WEBSOCKET PING`, `ZTCL WEBSOCKET REASON` | A ping or a close reason is too long. |
 | `ZTCL WEBSOCKET CAPABILITY` | The capabilities `socket` and `event` are off. |
+| `ZTCL WEBSOCKET BROWSER` | In the browser: `server`, `accept`, `ping`, or `-headers`. |
+| `ZTCL WEBSOCKET CODE` | In the browser: a close code other than 1000 or 3000 to 4999. |
 | `ZTCL NET DENIED` | The network policy does not allow the address. |
 
 ## Limits of this version
