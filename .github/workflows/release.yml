@@ -322,7 +322,7 @@ jobs:
             # need, so no one looks through each file of the release.
             V="${TAG#v}"; u="https://github.com/beetlebugorg/ztcl/releases/download/$TAG"
             {
-              echo "**Which file do I need?** [Download](https://beetlebug.org/ztcl/download/) tells it for each computer. In short:"
+              echo "**Download** the file for your computer. The [download page](https://beetlebug.org/ztcl/download/) has the install steps."
               echo
               echo "| Your computer | The file |"
               echo "|---|---|"
@@ -332,7 +332,7 @@ jobs:
               echo "| Linux, x86-64 | [ztcl-$V-x86_64-linux-musl.tar.gz]($u/ztcl-$V-x86_64-linux-musl.tar.gz) |"
               echo "| Linux, arm64 | [ztcl-$V-aarch64-linux-musl.tar.gz]($u/ztcl-$V-aarch64-linux-musl.tar.gz) |"
               echo
-              echo "The other files are libraries, runtimes, and debug symbols: the tools download the ones they need."
+              echo "The other files are libraries, runtimes, and debug symbols. You do not need them to run ztcl."
               echo
             } > notes.md
             awk -v t="## $TAG " 'index($0, t) == 1 {on = 1; next} on && /^## / {exit} on' CHANGELOG.md > changes.md
