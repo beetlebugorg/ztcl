@@ -1111,7 +1111,9 @@ fn parseMode(it: *Interp, text: []const u8) Error!struct { flags: sys.OpenFlags,
                 f.truncate = true;
             } else if (eql(m, "BINARY")) {
                 bin = true;
-            } else if (!eql(m, "NOCTTY") and !eql(m, "NONBLOCK")) {
+            } else if (eql(m, "NONBLOCK")) {
+                f.nonblock = true;
+            } else if (!eql(m, "NOCTTY")) {
                 if (!it.tcl9()) return it.failCode("TCL LOOKUP INDEX flag", "invalid access mode \"{s}\": must be RDONLY, WRONLY, RDWR, APPEND, BINARY, CREAT, EXCL, NOCTTY, NONBLOCK, or TRUNC", .{m});
                 return it.failCode("TCL OPENMODE INVALID", "invalid access mode \"{s}\": must be APPEND, BINARY, CREAT, EXCL, NOCTTY, NONBLOCK, RDONLY, RDWR, TRUNC, or WRONLY", .{m});
             }

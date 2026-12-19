@@ -425,6 +425,9 @@ pub const OpenFlags = struct {
     directory: bool = false,
     /// A descriptor for path operations, with no access to the data.
     path_only: bool = false,
+    /// O_NONBLOCK: the open itself does not wait, as for a reader of a
+    /// named pipe with no writer (the NONBLOCK word of `open`).
+    nonblock: bool = false,
 };
 
 /// A host error, as the POSIX name and the text of Tcl.

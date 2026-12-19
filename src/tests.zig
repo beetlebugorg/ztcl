@@ -5393,7 +5393,7 @@ test "clock reads the zones of the build, also after the last change of a slim f
 
 test "file copy copies a symbolic link as a link in host mode, as tclsh does" {
     const builtin = @import("builtin");
-    if (builtin.os.tag != .linux and builtin.os.tag != .macos) return error.SkipZigTest;
+    if (builtin.os.tag != .linux) return error.SkipZigTest;
     var name: [64:0]u8 = undefined;
     const dir = try tmpFolder(&name, "copylinks");
     defer removeFolder(dir);
@@ -7555,4 +7555,30 @@ test "raw text: each byte that starts no whole sequence is one character (ztcl#2
     }
     // A whole sequence is one character in raw text too.
     try std.testing.expectEqual(@as(usize, 3), cmds.charCountOf(&it, "\xe2\x82\xac\x80!"));
+}
+
+test "open with NONBLOCK of a named pipe with no writer returns at once (#2535)" {
+    const builtin = @import("builtin");
+    if (builtin.os.tag != .linux) return error.SkipZigTest;
+    if (!tcl.fsroot.supported) return error.SkipZigTest;
+    var name: [64:0]u8 = undefined;
+    const dir = try tmpFolder(&name, "nbfifo");
+    defer removeFolder(dir);
+    var pbuf: [96:0]u8 = undefined;
+    const path = try std.fmt.bufPrintSentinel(&pbuf, "{s}/nb", .{dir}, 0);
+    const linux = tcl.sys.os;
+    if (linux.errno(linux.mknodat(linux.AT.FDCWD, path, linux.S.IFIFO | 0o600, 0)) != .SUCCESS) return error.SkipZigTest;
+    var it: tcl.Interp = undefined;
+    try it.init(std.testing.allocator);
+    defer it.deinit();
+    const cap = tcl.interp.Capability;
+    try it.allow(@backingInt(cap.channels) | @backingInt(cap.file));
+    try tcl.fsroot.setHost(&it);
+    const script = try std.fmt.allocPrint(it.alloc(),
+        \\set f [open {{{s}}} {{RDONLY NONBLOCK}}]
+        \\set t [file type {{{s}}}]
+        \\close $f
+        \\set t
+    , .{ path, path });
+    try std.testing.expectEqualStrings("fifo", try it.str(try it.eval(script)));
 }

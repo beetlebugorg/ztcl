@@ -992,6 +992,7 @@ fn lastFlags(flags: sys.OpenFlags) linux.O {
         .APPEND = flags.append,
         .DIRECTORY = flags.directory,
         .NOFOLLOW = true,
+        .NONBLOCK = flags.nonblock,
         .CLOEXEC = true,
     };
     var bits: u32 = @bitCast(f);
@@ -1101,6 +1102,7 @@ pub fn hostFlags(flags: sys.OpenFlags) linux.O {
         .APPEND = flags.append,
         .DIRECTORY = flags.directory,
         .PATH = flags.path_only,
+        .NONBLOCK = flags.nonblock,
         .CLOEXEC = true,
     };
 }
