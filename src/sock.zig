@@ -665,6 +665,20 @@ pub fn acceptable(it: *Interp, server: *chan.Channel, conn: sys.Accepted) bool {
     return permitsIn(it.hosts.net, conn.peer, local.port, null);
 }
 
+/// `ztcl::socket::entropy N`: N random bytes of the system. The package
+/// `ztcl::websocket` uses it for the handshake key and the frame masks,
+/// which RFC 6455 requires to be unpredictable. It needs the `socket`
+/// capability, not `random`, so that a client with no `random` does not
+/// get a key from a generator with a fixed seed.
+pub fn cmdEntropy(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
+    if (argv.len != 2) return it.wrongArgs("ztcl::socket::entropy count");
+    const n = try it.int(argv[1]);
+    if (n < 0 or n > 4096) return it.failCode("ZTCL SOCKET ENTROPY", "bad count \"{d}\": must be from 0 to 4096", .{n});
+    const buf = try it.alloc().alloc(u8, @intCast(n));
+    @import("isoproto.zig").entropy(buf);
+    return @import("more.zig").bytesValue(it, buf);
+}
+
 pub fn cmdSocket(it: *Interp, argv: []const Value, _: ?*Cmd) Error!Value {
     var server: ?[]const u8 = null;
     var my_addr: ?[]const u8 = null;

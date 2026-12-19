@@ -69,6 +69,7 @@ const prelude =
     \\proc rawreply {ch} {
     \\    fileevent $ch readable {}
     \\    foreach l $::hd($ch) {if {[regexp -nocase {^Sec-WebSocket-Key: (.*)$} $l - k]} break}
+    \\    lappend ::keys $k
     \\    set acc [binary encode base64 [ztcl::crypto hash sha1 ${k}258EAFA5-E914-47DA-95CA-C5AB0DC85B11]]
     \\    if {$::rawbad} {set acc AAAA$acc}
     \\    fconfigure $ch -translation binary
@@ -302,6 +303,24 @@ test "websocket: timeouts of connect and recv" {
         \\close $srv; close $mute
         \\list $r1 [dict get $o1 -errorcode] $r2 [dict get $o2 -errorcode] $m2
     , "1 {ZTCL WEBSOCKET TIMEOUT} 1 {ZTCL WEBSOCKET TIMEOUT} {no message in 100 ms}");
+}
+
+test "websocket: the handshake key and the frame mask are unpredictable" {
+    try run(
+        \\set ::keys {}
+        \\set srv [rawsrv {apply {{ch} {}}}]
+        \\set a [ztcl::websocket connect ws://127.0.0.1:$port/]
+        \\set b [ztcl::websocket connect ws://127.0.0.1:$port/]
+        \\lassign $::keys k1 k2
+        \\set f1 [ztcl::websocket::Frame 1 hello 1]
+        \\set f2 [ztcl::websocket::Frame 1 hello 1]
+        \\ztcl::websocket close $a
+        \\ztcl::websocket close $b
+        \\close $srv
+        \\list [expr {$k1 ne $k2}] [string length [binary decode base64 $k1]] [expr {$f1 ne $f2}]
+    ,
+        "1 16 1",
+    );
 }
 
 test "websocket: bad options, URLs, and tokens" {

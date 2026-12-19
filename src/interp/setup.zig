@@ -433,6 +433,7 @@ pub fn allowCommands(it: *Interp, req: u64) Allocator.Error!void {
         if (new & @backingInt(Capability.socket) != 0) {
             try it.register("socket", @import("../sock.zig").cmdSocket);
             try it.register("ztcl::socket", @import("../udp.zig").cmdSocket);
+            try it.register("ztcl::socket::entropy", @import("../sock.zig").cmdEntropy);
         }
     }
     // The crypto commands are for native builds (`modules.zig`).

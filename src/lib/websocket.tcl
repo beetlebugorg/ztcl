@@ -263,10 +263,11 @@ proc ::ztcl::websocket::Mask {key data} {
     return [binary format c* $out]
 }
 
+# N unpredictable bytes of the system. The command needs the capability
+# socket, which the package needs too. The generator of expr has a fixed
+# seed with no capability random, so it must not give a key or a mask.
 proc ::ztcl::websocket::Random {n} {
-    set out {}
-    for {set i 0} {$i < $n} {incr i} {lappend out [expr {int(rand() * 256)}]}
-    return [binary format c* $out]
+    return [::ztcl::socket::entropy $n]
 }
 
 # Takes the whole frames from the buffer of a connection, and returns
